@@ -16,6 +16,7 @@ const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
 const JournalScript = preload("res://scripts/logic/journal/journal.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+const View = preload("res://scripts/integration/hexy_view.gd")
 const NET_SCRIPTS: PackedStringArray = [
 	"res://scripts/logic/mesh/wmn.gd", "res://scripts/logic/mesh/mesh_fabric.gd",
 	"res://scripts/logic/mesh/mesh_peer.gd", "res://scripts/logic/mesh/lan_mesh.gd",
@@ -44,6 +45,10 @@ func _initialize() -> void:
 	check(out.k == _k_from_needs(ch), "k = the line nearest 0.5 inside the 0.15 band (0 = none): %d" % int(out.k))
 	check(out.moving == _moving_from_needs(ch), "moving = every line inside the band, as a mask")
 	check(out.becoming == (int(out.X) ^ int(out.moving)), "becoming = X ^ moving")
+	check(out.fed == [false, false, false, false, false, false], "at launch no need is fed: fed is six false")
+	var first_page: String = View.render(out)
+	check(first_page.contains("needs (unfed since launch): ") and first_page.contains("k (unfed since launch): 1 (body)"),
+		"page 01 marks the seeded needs and the k read from them as unfed since launch")
 
 	for i in range(1, 11):
 		out = ring.tick(t0 + i * 1000)
@@ -73,6 +78,14 @@ func _initialize() -> void:
 	out = ring.tick(now)
 	check(ch.get_fullness(open_line) < 0.5, "need %d pushed below 0.5" % (open_line + 1))
 	check((x_before ^ int(out.X)) == (1 << open_line), "exactly its line closed (X %d -> %d)" % [x_before, int(out.X)])
+	var touched: int = 0
+	for i in range(6):
+		if out.fed[i]:
+			touched |= 1 << i
+	check((touched & (1 << open_line)) != 0, "the act that drained need %d marks it fed" % (open_line + 1))
+	var page: String = View.render(out)
+	check(not page.contains("needs (unfed since launch)") and page.contains("(unfed)"),
+		"once one need is touched the others are marked unfed one by one")
 
 	# -- sense / judge: no lines, no H, no d ---------------------------------
 	check(out.H == null and out.d == null and out.geodesic == null, "no sensed lines: H, d and geodesic absent")

@@ -106,7 +106,7 @@ func tick(now_ms: int) -> Dictionary:
 		"geodesic": judgement.geodesic,
 		"name_X": judgement.name_X, "number_X": judgement.number_X,
 		"name_H": judgement.name_H, "number_H": judgement.number_H,
-		"needs": state.needs, "tier": state.tier,
+		"needs": state.needs, "fed": state.fed, "tier": state.tier,
 		"human_lines": sample.lines,
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,

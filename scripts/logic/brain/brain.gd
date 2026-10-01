@@ -10,6 +10,9 @@ extends RefCounted
 ##             inside CHANGING_BAND (0.15), 0 = none
 ##   moving    every line strictly inside the band, as a six-bit mask (the
 ##             glossary's "moving lines"; becoming = X ^ moving)
+##   fed[6]    Character.fed(i): a real feed or act touched need i since
+##             launch. All false means the needs are still the seed fills
+##             [0.6 x5, 0.0], and a k read from them comes from the seed alone.
 ##
 ## The Character is HANDED IN (the shell builds it through HexyStore, as the
 ## frozen app did: store.get_character()). With none, nothing is inferred:
@@ -30,18 +33,22 @@ func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 	var now_ms: Variant = sample.get("time_ms")
 	if character == null or not (now_ms is int):
 		return {"time_ms": now_ms, "needs": [null, null, null, null, null, null],
-			"moving": null, "k": null, "X": null, "tier": null}
+			"moving": null, "k": null, "X": null, "tier": null,
+			"fed": [null, null, null, null, null, null]}
 	character.bus_tick(int(now_ms), dt)
 	var needs: Array = []
+	var fed: Array = []
 	var moving: int = 0
 	for i in range(CharacterScript.NEED_COUNT):
 		var f: float = float(character.get_fullness(i))
 		needs.append(f)
+		fed.append(bool(character.fed(i)))
 		if absf(f - CharacterScript.OPEN_THRESHOLD) < CharacterScript.CHANGING_BAND:
 			moving |= 1 << i
 	return {
 		"time_ms": now_ms,
 		"needs": needs,
+		"fed": fed,
 		"X": int(character.lines()),
 		"k": int(character.changing_line(int(now_ms))),
 		"moving": moving,
