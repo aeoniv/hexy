@@ -1,5 +1,40 @@
 extends RefCounted
-## One tick through the six techs: senses -> brain -> q6 -> voice -> mesh -> journal.
+## THE RING: one tick through the six techs, the tick the only clock.
+##   sense    Senses.tick(now, telemetry)  the sixteen + their elections
+##            Senses.sample(now)           clock + six add-on signals -> H
+##   feel     Brain.step(sample)           Character.bus_tick: needs decay,
+##                                         X = lines(), k, moving
+##   judge    Q6.judge(H, X, k, moving)    d, geodesic, becoming, King Wen
+##   speak    Voice.speak(judgement)       Mnn: no model -> NO_VOICE, no card
+##   share    Mesh.share(judgement)        never started here (offline rule)
+##   remember Journal.remember(...)        a tick mints nothing
+##
+## BUILD ORDER (wire before constructing -- tests/test_shell_wiring.gd):
+##   1. HandIns.wire()                 every static hand-in
+##   2. the config drawer              HexyConfig.instance(): reads
+##                                     user://hexy.cfg and hands itself in
+##                                     (HandIns.wire_config) to Pacing, Qwen,
+##                                     Senses, Wmn -- before they are built
+##   3. Senses                         reads senses.period_ms from the drawer
+##   4. HexyStore -> its Character     (character_script handed in in 1.)
+##   5. Brain(character), Q6
+##   6. Mnn -> Voice(mnn)
+##   7. Mesh (absent facade), ActionReceipts -> Journal(receipts)
+##
+## OWNERSHIP. The ring is a RefCounted that builds Nodes (HexyConfig, Senses,
+## HexyStore, Mnn). Nodes are not reference counted, so the ring frees what it
+## built in close(), and close() also runs when the ring itself is released
+## (NOTIFICATION_PREDELETE). A drawer that already existed (someone else's
+## instance) is used and left alone.
+##
+## DESKTOP ZEROS. Input.get_accelerometer/gravity/gyroscope/magnetometer read
+## zero on a platform without the sensor. The ring hands the sixteen
+## gate_telemetry(telemetry_from_input(), has_motion_sensors): with no motion
+## sensor (anything but Android/iOS) the accel, gravity, gyro, magnet and
+## heading_deg keys are dropped, so an absent sensor stays absent rather than
+## reading "perfectly still". H never reads telemetry at all: it is built only
+## from Senses.put_signal readings with a named source. The learning sources
+## (motion/magnetic/tilt_source) and SensorOracle are not built by the ring.
 
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
@@ -8,33 +43,115 @@ const Voice = preload("res://scripts/logic/voice/voice.gd")
 const MeshLogic = preload("res://scripts/logic/mesh/mesh.gd")
 const Journal = preload("res://scripts/logic/journal/journal.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
+const StoreScript = preload("res://scripts/logic/journal/store.gd")
+const MnnScript = preload("res://scripts/logic/voice/mnn.gd")
+const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 
-## The six techs. Built in _init, AFTER the hand-ins are wired: a field
-## initializer runs before _init, and a tech that reads a hand-in when it is
-## built (Senses reads debounce_script in its own _init) would otherwise be
-## built unwired on the first Ring of the process.
+## Telemetry keys only a motion/magnetic sensor can fill.
+const MOTION_KEYS: PackedStringArray = ["accel", "gravity", "gyro", "magnet", "heading_deg"]
+
+## The techs and the parts the ring built. Set in _init, AFTER the wiring: a
+## field initializer runs before _init.
+var config: Object = null
 var senses = null
+var store = null
 var brain = null
 var q6 = null
+var mnn = null
 var voice = null
 var mesh = null
+var receipts = null
 var journal = null
 
-func _init() -> void:
+## Whether this platform has motion sensors to read at all.
+var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
+
+var _owns_config: bool = false
+var _closed: bool = false
+
+
+func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH) -> void:
 	HandIns.wire()
+	var had: Object = ConfigScript.peek()
+	if had != null:
+		config = had
+	else:
+		config = ConfigScript.instance()
+		_owns_config = true
 	senses = Senses.new()
-	brain = Brain.new()
+	store = StoreScript.new()
+	brain = Brain.new(store.get_character())
 	q6 = Q6.new()
-	voice = Voice.new()
+	mnn = MnnScript.new()
+	voice = Voice.new(mnn)
 	mesh = MeshLogic.new()
-	journal = Journal.new()
+	receipts = ReceiptsScript.new(receipts_path)
+	receipts.load_records()
+	journal = Journal.new(receipts)
+
 
 func tick(now_ms: int) -> Dictionary:
+	var ran: bool = bool(senses.tick(now_ms, gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)))
 	var sample: Dictionary = senses.sample(now_ms)
 	var state: Dictionary = brain.step(sample)
-	var judgement: Dictionary = q6.judge(sample.human, state.X)
+	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
 	var spoken: Dictionary = voice.speak(judgement)
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
-	return {"time_ms": now_ms, "X": judgement.X, "H": judgement.H, "d": judgement.d,
-		"line": spoken.line, "receipt": receipt}
+	return {
+		"time_ms": now_ms,
+		"X": judgement.X, "H": judgement.H, "d": judgement.d,
+		"k": judgement.k, "moving": judgement.moving, "becoming": judgement.becoming,
+		"geodesic": judgement.geodesic,
+		"name_X": judgement.name_X, "number_X": judgement.number_X,
+		"name_H": judgement.name_H, "number_H": judgement.number_H,
+		"needs": state.needs, "tier": state.tier,
+		"human_lines": sample.lines,
+		"sixteen_ran": ran,
+		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
+		"voice_why": spoken.get("why"),
+		"mesh_available": sharing.available,
+		"receipt": receipt,
+	}
+
+
+## The telemetry the sixteen may read on this platform: with no motion sensor
+## the keys only such a sensor fills are dropped (see DESKTOP ZEROS above).
+static func gate_telemetry(telemetry: Dictionary, motion_sensors: bool) -> Dictionary:
+	if motion_sensors:
+		return telemetry
+	var out: Dictionary = telemetry.duplicate()
+	for key in MOTION_KEYS:
+		out.erase(key)
+	return out
+
+
+## Free every Node the ring built. Idempotent; also run on release.
+func close() -> void:
+	if _closed:
+		return
+	_closed = true
+	if brain != null:
+		brain.character = null
+	if voice != null:
+		voice.mnn = null
+	_free_built([senses, store, mnn], config if _owns_config else null)
+	config = null
+
+
+## The freeing itself, static: on NOTIFICATION_PREDELETE a RefCounted's own
+## methods can no longer be called through self, so release goes through here.
+static func _free_built(nodes: Array, owned_config: Variant) -> void:
+	for n in nodes:
+		if is_instance_valid(n):
+			(n as Node).free()
+	if is_instance_valid(owned_config):
+		ConfigScript.forget()
+		(owned_config as Node).free()
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and not _closed:
+		_closed = true
+		_free_built([senses, store, mnn], config if _owns_config else null)
