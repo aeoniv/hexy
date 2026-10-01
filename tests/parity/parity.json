@@ -131,7 +131,7 @@
    "frozen": "tests/q6_cast_version.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd -> brain/character.gd"
+   "reason": "loads scripts/core/store.gd (HexyStore, journal; not ported)"
   },
   {
    "frozen": "tests/q6_core.gd",
@@ -219,7 +219,7 @@
    "frozen": "tests/test_cast_bus.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd -> brain/character.gd"
+   "reason": "loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported"
   },
   {
    "frozen": "tests/test_character_changing_line.gd",
@@ -316,8 +316,15 @@
   {
    "frozen": "tests/test_core_iching.gd",
    "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_core_iching.gd"
+  },
+  {
+   "frozen": "tests/test_core_iching_store.gd",
+   "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd -> brain/character.gd"
+   "reason": "_test_store, _test_two_figures (38 checks): load scripts/core/store.gd (HexyStore, journal; not ported)",
+   "split_of": "tests/test_core_iching.gd"
   },
   {
    "frozen": "tests/test_core_learning_active_prediction.gd",
@@ -367,7 +374,22 @@
   {
    "frozen": "tests/test_core_pacing.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/q6/test_core_pacing.gd"
+  },
+  {
+   "frozen": "tests/test_core_pacing_voice.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "one check of _test_pacing_rides_one_cube (Q6Embed.cloud width): loads scripts/core/mnn/q6_embed.gd (voice, build step 2)",
+   "split_of": "tests/test_core_pacing.gd"
+  },
+  {
+   "frozen": "tests/test_core_pacing_store.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_alchemy (10 checks): loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported",
+   "split_of": "tests/test_core_pacing.gd"
   },
   {
    "frozen": "tests/test_core_qwen.gd",
