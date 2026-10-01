@@ -1,6 +1,9 @@
 {
  "about": "Parity ledger: one entry per GREEN test of the frozen source (sdlc/hexy/baseline.json). status: ported (here = the test in this repo) | deferred | dropped (reason required) | todo. Seeded by tools/parity_seed.py; checked by tests/test_parity.gd.",
  "frozen_green": 217,
+ "notes": {
+  "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd."
+ },
  "entries": [
   {
    "frozen": "tests/acts_smoke.gd",
