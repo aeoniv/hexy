@@ -30,7 +30,8 @@
   {
    "frozen": "tests/clock_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_clock_smoke.gd"
   },
   {
    "frozen": "tests/consents_smoke.gd",
@@ -68,12 +69,14 @@
   {
    "frozen": "tests/geo_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_geo_smoke.gd"
   },
   {
    "frozen": "tests/heading_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_heading_smoke.gd"
   },
   {
    "frozen": "tests/ixmnn_seam_smoke.gd",
