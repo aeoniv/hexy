@@ -5,6 +5,7 @@ extends RefCounted
 ##
 ##   receiver (tech)                    provider (tech)          frozen source did
 ##   OracleSense.manifest_reader (q6)   FlySkillMemory (brain)   preload brain/fly_skill_memory.gd
+##   Senses.debounce_script (senses)    Lattice (q6)             class Debounce (core/iching/debounce.gd)
 ##
 ## Hand-ins whose provider is not ported yet stay unset, and each receiver
 ## documents what it does then:
@@ -13,10 +14,16 @@ extends RefCounted
 ##   FlyConnectome.external_models_dir     voice: ModelStore.get_external_storage_dir()
 ##   FlySkillMemory.encoder_factory        voice: MnnRuntime.new
 ##   Character.msg_schema                  bus schema HexyMsg (scripts/core/msg.gd)
+##   Consents.store                        journal: SafeWrite (scripts/core/safe_write.gd)
+##   Senses.config                         HexyConfig.peek()
+##   Senses.bind(store) / bind_bus(topic)  journal HexyStore / mesh HexyTopic, per instance
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
+const SensesScript = preload("res://scripts/logic/senses/senses.gd")
+const LatticeScript = preload("res://scripts/logic/q6/lattice.gd")
 
 
 static func wire() -> void:
 	OracleSenseScript.manifest_reader = FlySkillMemoryScript
+	SensesScript.debounce_script = LatticeScript

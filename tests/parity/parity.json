@@ -36,7 +36,15 @@
   {
    "frozen": "tests/consents_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_consents_smoke.gd"
+  },
+  {
+   "frozen": "tests/consents_smoke_store.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_remember_round_trips, _no_timestamps_no_device_id_no_history, _clear_forgets (15 checks): need a durable store; Consents.store is scripts/core/safe_write.gd (SafeWrite, journal; not ported), handed in by the shell",
+   "split_of": "tests/consents_smoke.gd"
   },
   {
    "frozen": "tests/device_facts_smoke.gd",
@@ -420,7 +428,15 @@
   {
    "frozen": "tests/test_core_senses.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_core_senses.gd"
+  },
+  {
+   "frozen": "tests/test_core_senses_store.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_election, _test_tap_blocks_figure, _test_lattice_spike (14 checks): bind and read back a HexyStore, scripts/core/store.gd (journal; not ported)",
+   "split_of": "tests/test_core_senses.gd"
   },
   {
    "frozen": "tests/test_core_teaching_support.gd",
