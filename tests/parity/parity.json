@@ -221,6 +221,13 @@
    "status": "todo"
   },
   {
+   "frozen": "tests/test_card_actions_receipts.gd",
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_card_actions_receipts.gd",
+   "split_of": "tests/test_card_actions.gd"
+  },
+  {
    "frozen": "tests/test_card_shadow.gd",
    "tech": "shell",
    "status": "todo"
