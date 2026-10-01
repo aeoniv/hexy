@@ -453,7 +453,8 @@
   {
    "frozen": "tests/test_core_wmn.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_core_wmn.gd"
   },
   {
    "frozen": "tests/test_creature_rd_animation.gd",
@@ -866,7 +867,8 @@
   {
    "frozen": "tests/test_peer_body_presence.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_peer_body_presence.gd"
   },
   {
    "frozen": "tests/test_peer_hypergram_integration.gd",
@@ -963,7 +965,8 @@
   {
    "frozen": "tests/test_relation_live.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_relation_live.gd"
   },
   {
    "frozen": "tests/test_rig_lesson_persist.gd",
@@ -1259,12 +1262,14 @@
   {
    "frozen": "tests/test_wmn_relation.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_wmn_relation.gd"
   },
   {
    "frozen": "tests/test_wmn_restart.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_wmn_restart.gd"
   },
   {
    "frozen": "tests/topic_smoke.gd",

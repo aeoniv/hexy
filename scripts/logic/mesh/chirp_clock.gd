@@ -1,0 +1,250 @@
+class_name ChirpClock
+extends RefCounted
+
+## A tiny NTP for a room full of phones.
+##
+## Two phones cannot compare figures cast "at the same moment" unless they
+## agree what the moment was, and `Clock.now_ms()` is boot-relative, so
+## two devices in the same room differ by hours. This holds the single integer
+## that reconciles them: `now_ms() == get_ticks_msec() + offset_ms()`.
+##
+## Each sample is the classic four-timestamp exchange:
+##   t1 my_send_ms            (my clock, when I chirped)
+##   t2 peer_recv_of_mine_ms  (their clock, when they heard it)
+##   t3 peer_send_ms          (their clock, when they chirped back)
+##   t4 local_recv_ms         (my clock, when I heard that)
+## offset = ((t2 - t1) + (t3 - t4)) / 2, which cancels the flight time exactly
+## when the path is symmetric. With only (t3, t4) the honest estimate is
+## t3 - t4, biased by one flight; it is kept because a peer that only beacons
+## is still better than no peer, and the MEDIAN is what survives to the answer.
+##
+## Median, not mean, on purpose: one phone whose radio stalled for 400 ms
+## produces one wild sample, and a mean would hand that stall to the whole room.
+## Deterministic and network-free: every number comes in through note().
+
+const MAX_SAMPLES := 32
+
+## How many (offset, instant) points the drift line keeps. A chirp every few
+## seconds for a few minutes; the slope wants the RECENT crystal.
+const DRIFT_HISTORY := 128
+## One dot is not a line.
+const DRIFT_MIN_POINTS := 2
+## THE BASELINE FLOOR, seconds. Derived in the original from a 0.2 ms round
+## jitter and a 5 ppm error budget: ppm error ≈ 1000·0.2·√2 / S = 283/S, so
+## S ≥ 57 s. Below it the slope is the jitter with a decimal point on it.
+const DRIFT_MIN_SPAN_S := 60.0
+## Consumer crystals are ±20 ppm; ±50 is a hot phone in a pocket. Past 200 it is
+## a bad fit, not a crystal, and the honest answer is "no slope".
+const DRIFT_MAX_PPM := 200.0
+## The round jitter the span floor was derived from, so a test can re-derive.
+const DRIFT_JITTER_MS := 0.2
+
+var _samples: Array[int] = ([] as Array[int])
+var _offset := 0
+var _dirty := false
+## THE DRIFT TABLE (N11 step 5.1, ported from the original `chirp_clock.gd`'s
+## R2-drift `track_offset`/`rate_ppm`): every `observe()` books one
+## `{ms, at_ms}` point, and a least-squares line through them has a slope in
+## ms/s — a thousand parts per million per ms/s. The offset table above says
+## how far apart the clocks are; this one says how fast that is changing.
+var _drift: Array[Dictionary] = ([] as Array[Dictionary])
+
+
+## One observation. Pass all four timestamps when a round trip completed;
+## pass the first two alone for a one-way beacon.
+func note(peer_send_ms: int, local_recv_ms: int,
+		peer_recv_of_mine_ms: int = -1, my_send_ms: int = -1) -> int:
+	var est := 0
+	if peer_recv_of_mine_ms >= 0 and my_send_ms >= 0:
+		est = int(round(((peer_recv_of_mine_ms - my_send_ms) + (peer_send_ms - local_recv_ms)) / 2.0))
+	else:
+		est = peer_send_ms - local_recv_ms
+	_samples.append(est)
+	while _samples.size() > MAX_SAMPLES:
+		_samples.pop_front()
+	_dirty = true
+	return est
+
+
+func sample_count() -> int:
+	return _samples.size()
+
+
+func clear() -> void:
+	_samples.clear()
+	_offset = 0
+	_dirty = false
+	_drift.clear()
+
+
+func offset_ms() -> int:
+	if _dirty:
+		_offset = _median(_samples)
+		_dirty = false
+	return _offset
+
+
+## The room's clock. This is the number every cast is stamped with.
+func now_ms() -> int:
+	# PORT CUT (s3 mesh): was Clock.now_ms() (scripts/core/clock.gd, not mesh),
+	# which is exactly Time.get_ticks_msec().
+	return Time.get_ticks_msec() + offset_ms()
+
+
+## How far apart the samples are — a rough confidence. 0 with fewer than two.
+func spread_ms() -> int:
+	if _samples.size() < 2:
+		return 0
+	var lo: int = _samples[0]
+	var hi: int = _samples[0]
+	for s in _samples:
+		lo = mini(lo, s)
+		hi = maxi(hi, s)
+	return hi - lo
+
+
+static func _median(xs: Array[int]) -> int:
+	if xs.is_empty():
+		return 0
+	var sorted: Array[int] = xs.duplicate()
+	sorted.sort()
+	var n := sorted.size()
+	if n % 2 == 1:
+		return sorted[n / 2]
+	return int(round((sorted[n / 2 - 1] + sorted[n / 2]) / 2.0))
+
+
+# ── the drift (N11 step 5.1) ─────────────────────────────────────────────────
+#
+# PURE MATH, NO DEVICE. `local_ms` is this phone's clock at the instant a chirp
+# arrived here; `remote_ms` is the peer's clock at the instant THE SAME chirp
+# arrived there (or, one-way, when it left). Their difference is the offset in
+# this file's own sign: `now_ms() == local + offset`, so offset = remote − local.
+# The device gate — two phones, `chirp_emit`/`chirp_record_window`, offset
+# stable within 2 ms over 60 s — is what `tests/test_chirp_clock.gd` rehearses
+# with synthetic samples, and it stays OPEN until the field says so.
+
+
+## One simultaneous reading of both clocks. Feeds the median table (so
+## `offset_ms()` answers) AND books a drift point. Returns the estimate.
+## Only acquisition code may assert real_source; synthetic callers leave false.
+## Provenance does not change offset, drift or stable() arithmetic.
+func observe(local_ms: int, remote_ms: int, real_source: bool = false) -> int:
+	var est := remote_ms - local_ms
+	_samples.append(est)
+	while _samples.size() > MAX_SAMPLES:
+		_samples.pop_front()
+	_dirty = true
+	_drift.append({"ms": est, "at_ms": local_ms, "real_source": real_source})
+	while _drift.size() > DRIFT_HISTORY:
+		_drift.pop_front()
+	return est
+
+
+func drift_points() -> int:
+	return _drift.size()
+
+
+## Detached observation history for provenance and freshness checks.
+## at_ms uses the caller's local monotonic millisecond clock.
+func observations() -> Array[Dictionary]:
+	return _drift.duplicate(true)
+
+
+## Median absolute deviation of the offset samples, ms. 0 with fewer than two.
+func jitter_ms() -> float:
+	if _samples.size() < 2:
+		return 0.0
+	var m := _median(_samples)
+	var dev: Array[int] = ([] as Array[int])
+	for v in _samples:
+		dev.append(absi(v - m))
+	return float(_median(dev))
+
+
+## `{ok, ppm, span_s, n, why}`. A refusal always carries its `why`: too few
+## points, too short a baseline, or a slope no crystal could produce. Ordinary
+## least squares with times taken from the first point, so the sums stay small.
+func drift() -> Dictionary:
+	var n := _drift.size()
+	var out := {"ok": false, "ppm": 0.0, "span_s": 0.0, "n": n, "why": ""}
+	if n < DRIFT_MIN_POINTS:
+		out["why"] = "only %d clock reading%s - a slope needs %d" % [n, "" if n == 1 else "s", DRIFT_MIN_POINTS]
+		return out
+	var t0 := int(_drift[0]["at_ms"])
+	var span_s := float(int(_drift[n - 1]["at_ms"]) - t0) / 1000.0
+	out["span_s"] = span_s
+	if span_s < DRIFT_MIN_SPAN_S:
+		var noise := 0.0 if span_s <= 0.0 else 1000.0 * DRIFT_JITTER_MS * sqrt(2.0) / span_s
+		out["why"] = "only %.0f seconds between readings - a slope from that is worth ±%.0f ppm of noise, and I need %.0f seconds" % [span_s, noise, DRIFT_MIN_SPAN_S]
+		return out
+	var sx := 0.0
+	var sy := 0.0
+	var sxx := 0.0
+	var sxy := 0.0
+	for p in _drift:
+		var x := float(int(p["at_ms"]) - t0) / 1000.0
+		var y := float(int(p["ms"]))
+		sx += x
+		sy += y
+		sxx += x * x
+		sxy += x * y
+	var denom := float(n) * sxx - sx * sx
+	if absf(denom) <= 1e-12:
+		out["why"] = "every reading landed at the same instant - no baseline at all"
+		return out
+	var ppm := (float(n) * sxy - sx * sy) / denom * 1000.0
+	out["ppm"] = ppm
+	if absf(ppm) > DRIFT_MAX_PPM:
+		out["why"] = "%.0f ppm is not a crystal - a reading is on the wrong clock base" % ppm
+		return out
+	out["ok"] = true
+	return out
+
+
+## The slope, ppm, POSITIVE when the remote clock gains on ours. NAN when
+## `drift()` refuses — never a confident zero.
+func drift_ppm() -> float:
+	var d := drift()
+	return float(d["ppm"]) if bool(d["ok"]) else NAN
+
+
+## THE GATE, AS ARITHMETIC: over the last `window_s` of readings (measured from
+## the newest), the offsets stay within `tol_ms` of each other. False when the
+## readings do not yet span the window — a 5 s history cannot claim 60 s of
+## calm. `stable(60.0, 2.0)` is N11 step 5.1's device gate.
+func stable(window_s: float, tol_ms: float) -> bool:
+	var n := _drift.size()
+	if n < DRIFT_MIN_POINTS or window_s <= 0.0:
+		return false
+	var newest := int(_drift[n - 1]["at_ms"])
+	var oldest := int(_drift[0]["at_ms"])
+	if float(newest - oldest) < window_s * 1000.0:
+		return false
+	var since := newest - int(round(window_s * 1000.0))
+	var lo := 0
+	var hi := 0
+	var first := true
+	for p in _drift:
+		if int(p["at_ms"]) < since:
+			continue
+		var v := int(p["ms"])
+		if first:
+			lo = v
+			hi = v
+			first = false
+		else:
+			lo = mini(lo, v)
+			hi = maxi(hi, v)
+	return not first and float(hi - lo) <= tol_ms
+
+
+## The offset carried forward to `at_local_ms` along the slope, when there is
+## one; the plain median otherwise. 30 ppm for 100 s moves the offset 3 ms.
+func offset_at_ms(at_local_ms: int) -> float:
+	var base := float(offset_ms())
+	var d := drift()
+	if not bool(d["ok"]) or _drift.is_empty():
+		return base
+	var newest := int(_drift[_drift.size() - 1]["at_ms"])
+	return base + float(d["ppm"]) * (float(at_local_ms - newest) / 1000.0) / 1000.0

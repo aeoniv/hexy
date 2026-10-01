@@ -15,6 +15,11 @@ const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
+const RoomScript = preload("res://scripts/logic/mesh/room.gd")
+const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
+const CastScript = preload("res://scripts/logic/q6/cast.gd")
+const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
+const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 
 var failed: bool = false
 
@@ -22,6 +27,7 @@ var failed: bool = false
 func _initialize() -> void:
 	_schema_out()
 	_mesh_peer_door()
+	_q6_in()
 	quit(1 if failed else 0)
 
 
@@ -93,6 +99,46 @@ func _mesh_peer_door() -> void:
 	FakeDoor.plugin = null
 	MeshPeerScript.adapter_script = null
 	plugin.free()
+
+
+## IN: Cast, Q6 and PairRelation (q6) handed to Room and Wmn.
+func _q6_in() -> void:
+	RoomScript.cast_script = null
+	RoomScript.graph_script = null
+	WmnScript.cast_script = null
+	WmnScript.relation_script = null
+	# Built before anything is handed in: both read the hand-ins at call time.
+	var room: RefCounted = RoomScript.new()
+	room.set_self(0b000111, 0, 1000, "a")
+	room.set_peer("b", 0b000111, 0, 1000)
+	room.set_peer("c", 0b111000, 0, 1000)
+	check(room.figure().is_empty(), "no Cast: the room has no figure ({})")
+	var sr: Dictionary = room.as_store_room()
+	check(int(sr["bits"]) == room.majority() and int(sr["moving"]) == 0 and int(sr["peers"]) == 2,
+		"and as_store_room still carries the majority and the count, moving 0")
+	check(room.drifting().is_empty(), "and nobody is listed as drifting (no centre)")
+	check(WmnScript.relation(5, 6, "a", "b").is_empty(), "no PairRelation: Wmn.relation answers {}")
+	check(WmnScript._throws_of({}, 5, 1).is_empty() and (WmnScript._figure_from("x", 5, {"moving": 1})["throws"] as Array).is_empty(),
+		"no Cast: a figure without six throws carries throws []")
+
+	HandIns.wire()
+	check(RoomScript.cast_script == CastScript and RoomScript.graph_script == Q6GraphScript
+		and WmnScript.cast_script == CastScript and WmnScript.relation_script == PairRelationScript,
+		"HandIns.wire() hands Cast + Q6 to Room and Cast + PairRelation to Wmn")
+	check(room.figure() == CastScript.room_cast(room.all_bits(), room.all_ids()),
+		"a room built before the wiring now casts its figure with Cast.room_cast")
+	var centre: int = int(room.figure()["bits"])
+	var expect: Array[String] = ([] as Array[String])
+	for k: String in room.names():
+		if Q6GraphScript.distance(int(room.peers[k]["bits"]), centre) > RoomScript.DRIFT_HOPS:
+			expect.append(k)
+	check(room.drifting() == expect, "and drifting() is measured in Q6 hops from it")
+	check(WmnScript.relation(5, 6, "a", "b") == PairRelationScript.relate("a", 5, "b", 6),
+		"Wmn.relation is PairRelation.relate")
+	var throws: Array = []
+	for v: int in CastScript.throws_of(5, 1):
+		throws.append(v)
+	check(WmnScript._throws_of({}, 5, 1) == throws, "and derived throws are Cast.throws_of")
 
 
 func check(ok: bool, label: String) -> void:
