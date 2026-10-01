@@ -1034,13 +1034,13 @@
    "frozen": "tests/test_sense_from_skill.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/*, core/topic.gd, senses/* (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2) and senses/* (senses), not ported; core/topic.gd is ported (scripts/logic/mesh/topic.gd)"
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd, senses/sense.gd, core/topic.gd, core/msg.gd (senses + bus, build step 3)"
+   "reason": "loads scripts/senses/senses.gd and senses/sense.gd (senses, build step 3), not ported; the bus it also loads (core/topic.gd, core/msg.gd) is ported (scripts/logic/mesh/)"
   },
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
