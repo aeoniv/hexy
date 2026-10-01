@@ -15,8 +15,6 @@ extends SceneTree
 ## Prints === ALL PASS === or fails.
 ##
 ## PORT SPLIT (s3 senses). Deferred to tests/gauge_smoke_bus.gd:
-##   _chapters' Journey grid (27 checks): Journey.stage_of_path,
-##     scripts/core/iching/journey.gd (q6; not ported);
 ##   _words' Sentence loop (6 checks): Sentence.word_for_line,
 ##     scripts/core/sentence.gd (voice; not ported);
 ##   _fit (whole): builds its input with HexyMsg.sense, scripts/core/msg.gd
@@ -137,6 +135,28 @@ func _phase_bands() -> void:
 func _chapters() -> void:
 	print("\n- chapter_rules reproduce Journey.stage_of_path")
 	var g := HexyGauge.new(MAIN_PATH)
+
+	## A grid of paths wide enough to hit every rule row that bits can reach.
+	var paths: Array = [
+		[0b000100, 0b000101],            # one lower line: THRESHOLD
+		[0b000100, 0b001100],            # one upper line: MENTOR
+		[0b000100, 0b010101],            # three lines: TRIALS
+		[0b000100, 0b111011],            # many lines: ORDEAL
+		[0b000100, 0b000100],            # nothing moved
+		[0b010101, 0b001100, 0b010101],  # old ground
+		[0b000100, 0b111111],            # Qian: RETURN
+		[0b000100, 0b000000],            # Kun: RETURN
+		[0b101010],                      # no predecessor at all
+	]
+	for days in [0, 14, 28]:
+		for p in paths:
+			var typed: Array[int] = ([] as Array[int])
+			for b in p:
+				typed.append(int(b))
+			var got: int = g.stage_of(typed, days)
+			var want: int = Journey.stage_of_path(typed, days)
+			_check(got == want, "path %s at %d days still is stage %d (got %d)"
+				% [str(p), days, want, got])
 
 	_check(g.stage_name(0) == "Ordinary World", "stage 0 is named the ordinary world")
 	_check(g.stage_name(9) == "Return", "stage 9 is named the return")

@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# Blocks a red merge into port/skeleton or main; other branches skip.
+TOP="$(git rev-parse --show-toplevel)"
+BR="$(git symbolic-ref --short -q HEAD)"
+case "$BR" in port/skeleton|main) ;; *) exit 0 ;; esac
+"$TOP/tools/gate.sh" "$TOP" "$(git rev-parse --short HEAD)+merge" >&2 || {
+  echo "pre-merge-commit: gate RED -- merge into $BR blocked (bypass: HEXY_GATE=skip)" >&2; exit 1; }

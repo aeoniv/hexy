@@ -4,12 +4,11 @@ extends SceneTree
 ## them. Headless, no device, no plugin: every reading here is a Dictionary
 ## written by hand, which is the whole point of the telemetry contract.
 
-## PORT SPLIT (s3 senses): _test_election, _test_tap_blocks_figure and
-## _test_lattice_spike bind a HexyStore (scripts/core/store.gd, journal; not
-## ported) to read the elected trigrams back; they are the deferred part
-## tests/test_core_senses_store.gd. The sixteen, their absence, their
-## sentences, the motion filter and the tools run here.
-
+## PORT (s3 senses): Senses no longer builds the frozen Debounce (q6); the
+## election debounce is handed in as Senses.debounce_script. This test hands
+## in q6's Lattice (the frozen Debounce verbatim), as the shell does.
+const LatticeScript = preload("res://scripts/logic/q6/lattice.gd")
+const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 
 var failures: int = 0
@@ -24,12 +23,16 @@ func check(ok: bool, label: String) -> void:
 
 
 func _init() -> void:
+	SensesScript.debounce_script = LatticeScript
 	print("\n--- TEST CORE SENSES (16 senses + election) ---")
 
 	_test_absent()
 	_test_crafted()
 	_test_negative_states()
+	_test_election()
+	_test_tap_blocks_figure()
 	_test_motion()
+	_test_lattice_spike()
 	_test_tools()
 
 	if failures == 0:
@@ -242,6 +245,61 @@ func _test_negative_states() -> void:
 	rig.free()
 
 
+# -- 3. the election ---------------------------------------------------------
+
+## Low battery is the machine's loudest voice (2, Water); a face on the glass
+## is the human's (5, Fire). (5 << 3) | 2 == 42.
+static func election_telemetry() -> Dictionary:
+	return {"battery_pct": 8.0, "face_on": true, "touch_rate": 2.0}
+
+
+func _test_election() -> void:
+	var store: HexyStore = HexyStoreScript.new() as HexyStore
+	var rig: Senses = new_senses()
+	rig.bind(store)
+
+	rig.tick(100000, election_telemetry())
+	rig.tick(104000, election_telemetry())
+
+	check(store.machine["trigram"] == 2, "machine elects 2 (Water, battery)")
+	check(store.human["trigram"] == 5, "human elects 5 (Fire, gaze)")
+	check(rig.target_bits() == 42, "two elections ask for bits 42")
+	check(store.hexagram["bits"] == 0,
+		"the senses do NOT write the figure; only Alchemy turns a line")
+	check(store.machine["score"] > 0.6 and store.machine["sentence"] != "",
+		"machine dict carries a score and a sentence")
+	check(store.human["score"] > 0.6 and store.human["sentence"] != "",
+		"human dict carries a score and a sentence")
+
+	rig.free()
+	store.free()
+
+
+# -- 4. the senses ask, they do not write ------------------------------------
+
+func _test_tap_blocks_figure() -> void:
+	var store: HexyStore = HexyStoreScript.new() as HexyStore
+	var rig: Senses = new_senses()
+	rig.bind(store)
+
+	var now: int = 1000000
+	store.set_hexagram({
+		"bits": 63, "moving": 0, "throws": [], "when": now - 60000,
+		"who": "me", "source": "tap", "sig": "",
+	})
+	rig.tick(now, election_telemetry())
+	rig.tick(now + 4000, election_telemetry())
+
+	check(store.hexagram["bits"] == 63, "a tap's figure survives any number of ticks")
+	check(String(store.hexagram["source"]) == "tap", "the tap keeps its source")
+	check(store.machine["trigram"] == 2 and store.human["trigram"] == 5,
+		"machine and human lines keep updating under a tap")
+	check(rig.target_bits() == 42, "the senses go on asking for 42 underneath")
+
+	rig.free()
+	store.free()
+
+
 # -- 4b. stillness and excitation --------------------------------------------
 
 func _test_motion() -> void:
@@ -278,6 +336,33 @@ func _test_motion() -> void:
 	check(rig.target_bits() == 0 and rig.excitation() == 0.0,
 		"reset empties the target and the fire")
 	rig.free()
+
+
+# -- 5. one tick of anything is not a figure ---------------------------------
+
+func _test_lattice_spike() -> void:
+	var store: HexyStore = HexyStoreScript.new() as HexyStore
+	var rig: Senses = new_senses()
+	rig.bind(store)
+
+	rig.tick(0, election_telemetry())
+	rig.tick(4000, election_telemetry())
+	check(rig.target_bits() == 42, "the asked-for figure settles at 42")
+
+	# One tick of blazing light and a walk. Neither may take the seat.
+	var spike: Dictionary = {"lux": 20000.0, "steps_per_min": 140.0}
+	rig.tick(8000, spike)
+	check(rig.target_bits() == 42, "a one-tick spike does not change the target")
+	check(store.machine["trigram"] == 2 and store.human["trigram"] == 5,
+		"a one-tick spike does not change either trigram")
+
+	# Held for a second tick, it is no longer a spike and the seat changes.
+	rig.tick(12000, spike)
+	check(store.machine["trigram"] == 5 and store.human["trigram"] == 1,
+		"a challenger held for two ticks takes the seat")
+
+	rig.free()
+	store.free()
 
 
 # -- 6. the plus sheet -------------------------------------------------------

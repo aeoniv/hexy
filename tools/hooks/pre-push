@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# Blocks the push when the gate is red on any pushed commit.
+TOP="$(git rev-parse --show-toplevel)"
+ZERO=0000000000000000000000000000000000000000
+RC=0
+while read -r lref lsha rref rsha; do
+  [ "$lsha" = "$ZERO" ] && continue
+  SHORT="$(git rev-parse --short "$lsha")"
+  if [ "$(git rev-parse HEAD)" = "$lsha" ]; then
+    "$TOP/tools/gate.sh" "$TOP" "$SHORT" >&2 || RC=1
+  else
+    W="$(mktemp -d)"
+    git worktree add --detach -q "$W" "$lsha" || { RC=1; continue; }
+    HEXY_GATE_OUT="$TOP/build/gate" "$TOP/tools/gate.sh" "$W" "$SHORT" >&2 || RC=1
+    git worktree remove --force "$W"
+  fi
+done
+[ $RC -eq 0 ] || echo "pre-push: gate RED -- push blocked (bypass: HEXY_GATE=skip)" >&2
+exit $RC
