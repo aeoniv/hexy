@@ -12,13 +12,34 @@ extends SceneTree
 ##      is no card; the runtime has no canned chat line either;
 ##   4. a cancel before the idle frame drops the no-voice answer;
 ##   5. Voice.speak (the ring's door) still says the fixed line, available
-##      false, card null.
+##      false, card null;
+##   6. no embedder, no vector: Mnn/MnnRuntime.embed answer EMPTY (dim 0,
+##      embedding_name "none") -- absence over a fake -- and a test stand-in
+##      with embed() is the only way a vector appears off device;
+##   7. with nothing handed in (Qwen.config null) a two-sentence answer reaches
+##      the store cut to one sentence (the frozen config defaults).
 
 const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 
 var failed: bool = false
+
+
+## A stand-in that answers a two-sentence reply and carries an embedder.
+class TwoSentences extends Node:
+	signal token(t: String)
+	signal done(text: String)
+	func start(_prompt: String, _max_tokens: int = 80) -> void:
+		_finish.call_deferred()
+	func _finish() -> void:
+		done.emit("The light is low. The room is quiet.")
+	func cancel() -> void:
+		pass
+	func embed(_text: String) -> PackedFloat32Array:
+		return PackedFloat32Array([1.0, 0.0])
+	func embed_dim() -> int:
+		return 2
 
 
 func _initialize() -> void:
@@ -91,6 +112,37 @@ func _run() -> void:
 	store.queue_free()
 	qwen.queue_free()
 	m.queue_free()
+
+	# 6. Embedding: absent, not faked.
+	var bare: Mnn = Mnn.new()
+	root.add_child(bare)
+	var rt2: MnnRuntimeScript = MnnRuntimeScript.new()
+	check(rt2.embed("hello").is_empty() and rt2.embed_start() == 0 and rt2.embed_dim() == 0,
+		"MnnRuntime.embed off device is EMPTY, width 0 (no sin(hash) vector)")
+	check(rt2.embedding_name() == "none", "embedding_name says 'none', not 'mock_hash'")
+	check(bare.embed("hello").is_empty() and bare.embed_dim() == 0, "Mnn.embed off device is EMPTY too")
+	var two := TwoSentences.new()
+	bare.use_stand_in(two)
+	check(bare.embed("hello") == PackedFloat32Array([1.0, 0.0]) and bare.embed_dim() == 2,
+		"only a test stand-in can answer a vector off device")
+
+	# 7. One sentence on the glass with nothing handed in.
+	check(Qwen.config == null, "no config handed in")
+	var store2: Node = HexyStoreScript.new()
+	var qwen2: Qwen = Qwen.new()
+	root.add_child(store2)
+	root.add_child(qwen2)
+	qwen2.bind(store2, bare)
+	var said: Array[String] = []
+	qwen2.answer_ready.connect(func(a: String) -> void: said.append(a))
+	qwen2.ask("What is this moment?")
+	await process_frame
+	await process_frame
+	check(said == ["The light is low."] and store2.answer == "The light is low.",
+		"a two-sentence answer is cut to one with nothing handed in (%s)" % str(said))
+	store2.queue_free()
+	qwen2.queue_free()
+	bare.queue_free()
 
 	# 5. The ring's door.
 	var spoken: Dictionary = VoiceScript.new().speak({"H": null, "X": null, "d": null})

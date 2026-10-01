@@ -12,12 +12,15 @@ extends Node
 ##     with the store's surface (head_bits/body_bits/primary, head/body/
 ##     hexagram/machine/human/last_flip, set_answer, hexagram_changed,
 ##     get_character). The shell binds the real HexyStore, as the frozen app did.
-##   - Time.get_ticks_msec() (scripts/core/clock.gd, senses) was Time.get_ticks_msec()
+##   - Clock.now_ms() (scripts/core/clock.gd, senses) was Time.get_ticks_msec()
 ##     and nothing else; it is called directly. Same numbers.
 ##   - HexyConfig.peek() (scripts/core/config.gd) is HANDED IN as `config`
 ##     (any Object with get_value(key)). Null -- the default, and every run
-##     until the config is ported -- is exactly the frozen "no HexyConfig"
-##     branch: MAX_TOKENS and no clipping.
+##     until the config is ported -- is the frozen config's DEFAULTS built in
+##     (scripts/core/config.gd: qwen.max_tokens 80, qwen.one_line_only true,
+##     qwen.max_sentences 1): one sentence on the glass. (The frozen code with
+##     no HexyConfig at all cut nothing; only tests ran that way, the app
+##     always had the config.) A handed-in config overrides all three.
 ##   - With no model pack Mnn answers Voice.NO_VOICE; that line is stored and
 ##     published like any answer, and reply_to_card() turns it into NO card.
 
@@ -66,8 +69,13 @@ var _ask_is_thought: bool = false
 var _skill_lesson: Object = null
 
 ## HexyConfig, handed in by the shell (scripts/integration/hand_ins.gd) once
-## the config is ported. Null: no drawer -- MAX_TOKENS, nothing clipped.
+## the config is ported. Null: the frozen config defaults below.
 static var config: Object = null
+
+## The frozen HexyConfig defaults (scripts/core/config.gd, cb18a61), used when
+## no config is handed in. qwen.max_tokens' default is MAX_TOKENS (80).
+const DEFAULT_ONE_LINE_ONLY: bool = true
+const DEFAULT_MAX_SENTENCES: int = 1
 
 ## N15 §2: the creature's needs and doors, set by whoever reads Needs (app.gd
 ## `_needs_edge_step`); appended to every ground() built by prompt_now().
@@ -543,9 +551,8 @@ func _on_done(text: String) -> void:
 
 # --- the shape of an answer -------------------------------------------------
 
-## THE TOKEN BUDGET, from the drawer when there is one. MAX_TOKENS stays the
-## default and the fallback, so a Qwen built in a test with no HexyConfig asks
-## for exactly the eighty tokens it always did.
+## THE TOKEN BUDGET, from the drawer when there is one. MAX_TOKENS (the frozen
+## config default, 80) is the budget with none handed in.
 func max_tokens() -> int:
 	var cfg: Object = config
 	if cfg == null:
@@ -555,11 +562,15 @@ func max_tokens() -> int:
 
 ## CUT THE ANSWER DOWN TO THE GLASS. A model asked for one or two short
 ## sentences will sometimes give five, and the bubble is one line wide, so the
-## answer is trimmed HERE rather than hoped for in the prompt. Off by default
-## of the drawer: with no config, nothing is cut.
+## answer is trimmed HERE rather than hoped for in the prompt. With no config
+## handed in, the frozen defaults hold: one line, one sentence.
 func clip(text: String) -> String:
 	var cfg: Object = config
-	if cfg == null or not bool(cfg.get_value("qwen.one_line_only")):
+	if cfg == null:
+		if not DEFAULT_ONE_LINE_ONLY:
+			return text
+		return first_sentences(text, DEFAULT_MAX_SENTENCES)
+	if not bool(cfg.get_value("qwen.one_line_only")):
 		return text
 	return first_sentences(text, int(cfg.get_value("qwen.max_sentences")))
 

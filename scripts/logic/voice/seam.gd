@@ -13,8 +13,11 @@ extends RefCounted
 ## and answers it through `@UsedByGodot fun plugin_version()`. Each GDScript seam
 ## carries a `const REQUIRES` with the string it was written against. At attach, and
 ## only at attach, [check] compares them. On a mismatch the seam prints one loud
-## line, drops the singleton and runs its mock — a mock that says it is a mock is
-## strictly better than a plugin that lies about its age.
+## line and drops the singleton; the caller then runs without the native
+## runtime -- its answers are absent (no voice, empty embedding) and the cube
+## does the desktop maths. Absence that says so is strictly better than a
+## plugin that lies about its age. (s2 voice: the frozen text said "runs its
+## mock"; the voice keeps no mock.)
 ##
 ## WHY THE CALL IS NOT GUARDED, and this is the same law body_sense.gd,
 ## pose_sense.gd and lens_sense.gd all record in their own words: a JNISingleton
@@ -36,8 +39,9 @@ extends RefCounted
 ## `scripts/brain/mnn_runtime.gd` carried such a fence over its whole ixmnn/4
 ## extension surface (tokenize, get_perf, set_sampling, trim_history,
 ## apply_template, and the versioned `chat_at`/`chat_stream_at`) and every
-## device silently ran the desktop mock while blaming a stale aar. Two states
-## only: handshake passed, call bare; no singleton, run the mock.
+## device silently ran the desktop fallback while blaming a stale aar. Two
+## states only: handshake passed, call bare; no singleton, run without it
+## (absent answers, desktop maths).
 
 ## The method every plugin answers. Named once, here.
 const CALL := "plugin_version"
@@ -62,12 +66,12 @@ static func version_of(node: Object) -> String:
 static func mismatch_line(tag: String, needs: String, got: String) -> String:
 	return "%s: STALE PLUGIN — this script needs %s, the aar answers %s. " % [
 		tag, needs, got] + \
-		"Falling back to mock. Run `./gradlew exportAllAars` and re-export."
+		"Running without it (voice absent, desktop maths). Run `./gradlew exportAllAars` and re-export."
 
 
 ## True when the seam may keep its singleton. False means: set `_android = null`
-## and degrade to the mock, which the caller does so the degrade is visible in
-## the seam's own file rather than hidden in this one.
+## and run without the native runtime (absent / desktop maths), which the caller
+## does so the degrade is visible in the seam's own file rather than hidden here.
 static func check(node: Object, needs: String, tag: String) -> bool:
 	var got := version_of(node)
 	if got == needs:
@@ -97,7 +101,8 @@ static func check(node: Object, needs: String, tag: String) -> bool:
 # and, new at /3, the N7 rate network: ffbrain_load, ffbrain_step,
 # ffbrain_count, ffbrain_release.
 
-## The handshake's verdict, cached: null means "no plugin, run your mock".
+## The handshake's verdict, cached: null means "no plugin: run without it
+## (absent answers, desktop maths)".
 ## The extra flag is what separates "checked, and it is null" from "not asked
 ## yet", which a plain null cannot say.
 static var _ixmnn: Object = null

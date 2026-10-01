@@ -9,13 +9,14 @@ const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 ##     mock_llm.gd): the product Mnn keeps no mock, and _test_ask/_test_cooldown
 ##     read the mock's echo.
 ##   - the three HexyConfig setup lines (instance, autosave off,
-##     qwen.one_line_only = false) are gone: HexyConfig (scripts/core/config.gd)
-##     is not ported, and with no config handed in Qwen.clip() cuts nothing,
-##     which is the state those lines set.
+##     qwen.one_line_only = false) become the same setting on a handed-in
+##     test config (tests/voice/support/qwen_config.gd -> Qwen.config):
+##     HexyConfig (scripts/core/config.gd) is not ported.
 ##   - the one check `Needs.DOOR_ORDER matches Cards.DOORS` needs
 ##     scripts/core/needs.gd (Needs, not ported): the deferred part
 ##     tests/test_core_qwen_needs.gd.
 const MockLlmScript := preload("res://tests/voice/support/mock_llm.gd")
+const QwenConfigScript := preload("res://tests/voice/support/qwen_config.gd")
 
 var failures: int = 0
 
@@ -36,6 +37,9 @@ func _initialize() -> void:
 	# first full stop, so it is turned off here: what is under test below is that
 	# the whole prompt reaches the store, not how a real answer is trimmed for
 	# the glass. The trimming has its own checks in tests/test_config.gd.
+	var cfg = QwenConfigScript.new()
+	cfg.set_value("qwen.one_line_only", false)
+	Qwen.config = cfg
 	_test_judgements()
 	_test_ground()
 	_test_organism_line()

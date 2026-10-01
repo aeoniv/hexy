@@ -2,9 +2,10 @@ extends RefCounted
 class_name MnnRuntime
 ## Alibaba MNN Runtime bridge for on-device Qwen LLM and GTE embeddings.
 ## Connects to the native IxMnn Android plugin on device. Off device there is no
-## model: chat answers nothing (NO MOCK MODEL IN THE PRODUCT -- the voice says
-## Voice.NO_VOICE instead, see mnn.gd); the embedding/tokenizer desktop
-## fallbacks below are kept (deterministic, never shown as speech).
+## model and nothing pretends to be one (NO MOCK MODEL IN THE PRODUCT): chat
+## answers "" (the voice says Voice.NO_VOICE instead, see mnn.gd) and embed
+## answers an EMPTY vector (absent, dim 0). The tokenizer/template desktop
+## helpers below are kept (deterministic shapes, never shown as speech).
 ## Integrates canonical ix64-hexy ModelStore for RAM-gated tiers (0.6B Floor, 0.8B Mid, 1.7B High).
 
 const ModelStore = preload("res://scripts/logic/voice/model_store.gd")
@@ -17,14 +18,15 @@ signal chat_thought(text: String)
 signal chat_done(text: String)
 signal chat_cancelled
 ## Fires once, right after `_init` decides there is no usable native plugin
-## and every `chat`/`embed` call will run the offline mock instead. UI/logs
+## and every `chat`/`embed` call will answer absent ("" / empty) instead. UI/logs
 ## that only check `backend_name()` after the fact can miss this; the signal
-## and `is_mock()` below make the fallback loud instead of silent.
+## and `is_mock()` below make the absence loud instead of silent.
+## NAMES KEPT FROM THE FROZEN API (s2 voice): `mock_fallback_active`,
+## `is_mock()` and `mock_reason()` now mean "no native runtime", not "a mock answers".
 signal mock_fallback_active(reason: String)
 
 const EMBED_MODEL := "gte-embedding-mnn"
 const CHAT_MODEL := "qwen3-0.6b-mnn"
-const MOCK_DIM := 64
 const QWEN_NO_THINK := " /no_think"
 
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, checked at attach by
@@ -42,7 +44,8 @@ const REQUIRES := "ixmnn/9"
 const REQUIRES_TAG := "mnn"
 
 var _android: Object = null
-var _dim := MOCK_DIM
+## 0 until a real embedder says its width; off device it stays 0 (absent).
+var _dim := 0
 var _chat_ready := false
 var _chat_model := ""
 var _lane_info: Dictionary = {}
@@ -90,7 +93,7 @@ func _warn_mock_fallback(reason: String) -> void:
 
 var _mock_reason := ""
 
-## Why the mock is answering ("" when native). Latched so late listeners can poll.
+## Why there is no native runtime ("" when native). Latched so late listeners can poll.
 func mock_reason() -> String:
 	return _mock_reason
 
@@ -125,8 +128,8 @@ func available() -> bool:
 func backend_name() -> String:
 	return "mnn" if available() else "none"
 
-## True whenever every chat/embed call below is answered by the offline mock
-## rather than the native plugin. The flip side of `backend_name()`, named for
+## True whenever there is no native runtime, so every chat/embed call below
+## answers absent ("" / empty) rather than through the plugin. The flip side of `backend_name()`, named for
 ## callers that just need a boolean gate on UI/logs.
 func is_mock() -> bool:
 	return not available()
@@ -152,7 +155,8 @@ func embed_start(model_name: String = EMBED_MODEL) -> int:
 		if ret > 0:
 			_dim = ret
 		return _dim
-	_dim = MOCK_DIM
+	## PORT EDIT (s2 voice): no runtime, no width (the frozen 64 was the mock's).
+	_dim = 0
 	return _dim
 
 func embed_dim() -> int:
@@ -163,20 +167,11 @@ func embed(text: String) -> PackedFloat32Array:
 		var raw = _android.call("embed", text)
 		if raw is PackedFloat32Array:
 			return raw
-	# Fallback deterministic mock
-	var vec := PackedFloat32Array()
-	vec.resize(_dim)
-	var hash_val := text.hash()
-	var sum_sq := 0.0
-	for i in range(_dim):
-		var v := sin(float((hash_val ^ (i * 7919)) % 65536))
-		vec[i] = v
-		sum_sq += v * v
-	var norm := sqrt(sum_sq)
-	if norm > 0.0001:
-		for i in range(_dim):
-			vec[i] /= norm
-	return vec
+	## PORT EDIT (s2 voice, owner decision "absence over a fake"): the frozen
+	## fallback here was a sin(hash) pseudo-vector of MOCK_DIM floats -- a mock
+	## embedding. No runtime, no vector: EMPTY. Tests stand an embedder in
+	## through Mnn.use_stand_in (tests/voice/support/).
+	return PackedFloat32Array()
 
 func chat_start(model_name: String = "") -> bool:
 	if model_name == "":
@@ -419,8 +414,9 @@ func chat_loaded() -> bool:
 	return chat_ready()
 
 
+## PORT EDIT (s2 voice): "none" off device (frozen: "mock_hash").
 func embedding_name() -> String:
-	return "mnn" if available() else "mock_hash"
+	return "mnn" if available() else "none"
 
 
 ## THE PROMPT SWITCH, FENCED BY FAMILY. True only for the Qwen3 line, the only
@@ -571,21 +567,6 @@ func apply_template(prompt: String) -> String:
 	return "<|im_start|>user\n" + prompt.strip_edges() + "<|im_end|>\n<|im_start|>assistant\n"
 
 
-## THE DESKTOP FALLBACK, named so a caller can reach it on purpose.
-## PORT EDIT (s2 voice): its frozen twin `_mock_chat` ("[mock] heard: ...") is
-## gone -- a mock chat is a mock model; nothing called it.
-## Deterministic 64-dim pseudo-embedding: same text, same vector, unit length.
-func _mock_embed(text: String) -> PackedFloat32Array:
-	var v := PackedFloat32Array()
-	v.resize(MOCK_DIM)
-	var h := hash(text)
-	var norm := 0.0
-	for i in MOCK_DIM:
-		h = int((h * 1103515245 + 12345 + i) & 0x7FFFFFFF)
-		v[i] = float(h % 2000 - 1000) / 1000.0
-		norm += v[i] * v[i]
-	norm = sqrt(norm)
-	if norm > 0.00001:
-		for i in MOCK_DIM:
-			v[i] /= norm
-	return v
+## PORT EDIT (s2 voice): the frozen desktop fallbacks `_mock_chat` ("[mock]
+## heard: ...") and `_mock_embed` (a hash pseudo-vector) are gone -- mock
+## models, and nothing called them.

@@ -49,7 +49,8 @@ const TIER_LANE: Dictionary = {
 
 var _runtime: MnnRuntime = null
 ## TEST ONLY: a node with `token`/`done` signals and start(prompt, max_tokens)
-## / cancel(), standing where the frozen MockLlm stood. Null in the product.
+## / cancel(), standing where the frozen MockLlm stood, optionally with
+## embed(text)/embed_dim() to stand in for an embedder. Null in the product.
 var _stand_in: Node = null
 ## Bumped by every no-voice answer and every cancel, so a deferred no-voice
 ## answer from a cancelled request never lands.
@@ -423,9 +424,16 @@ func runtime() -> Object:
 	return _runtime
 
 
+## The text vector, or EMPTY when there is no embedder (absence over a fake:
+## off device the runtime answers empty). A test's stand-in may answer instead
+## when it carries embed()/embed_dim().
 func embed(text: String) -> PackedFloat32Array:
+	if not _runtime.available() and _stand_in != null and _stand_in.has_method("embed"):
+		return _stand_in.embed(text)
 	return _runtime.embed(text)
 
 
 func embed_dim() -> int:
+	if not _runtime.available() and _stand_in != null and _stand_in.has_method("embed_dim"):
+		return int(_stand_in.embed_dim())
 	return _runtime.embed_dim()
