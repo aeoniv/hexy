@@ -22,9 +22,10 @@ extends SceneTree
 
 const FlyConnectomeRefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 ## PORT SPLIT (s1 brain): gates 1-3 call MnnRuntime.ffbrain_encode
-## (scripts/brain/mnn_runtime.gd, the voice tech, build step 2); they are the
-## deferred part tests/test_ffbrain_encode_ref_parity_voice.gd, and the golden
-## tests/fixtures/ffbrain_encode_golden.txt moves with them. Gate 4 -- the
+## (scripts/logic/voice/mnn_runtime.gd); they are the part
+## tests/voice/test_ffbrain_encode_ref_parity_voice.gd (ported s2 voice), and
+## the golden moved with them to tests/voice/fixtures/ffbrain_encode_golden.txt
+## (GOLDEN below is unused here). Gate 4 -- the
 ## FlySkillMemory.encode call site, which with no runtime handed in runs the ref
 ## path itself -- runs here unchanged.
 const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memory.gd")

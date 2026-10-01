@@ -1,10 +1,10 @@
 extends MainLoop
 
 ## PORT SPLIT (s3 senses): the three chat_lane checks (fold4 unfolded "high",
-## a22 "floor", generic "mid") need the voice's RAM thresholds from
-## scripts/brain/model_store.gd (ModelStore; not ported), handed in as
-## DeviceProfile.model_store; they are the deferred part
-## tests/test_device_profile_lane.gd. Every other check runs here.
+## a22 "floor", generic "mid") need the voice's RAM thresholds (ModelStore,
+## scripts/logic/voice/model_store.gd), handed in as DeviceProfile.model_store;
+## they are the part tests/senses/test_device_profile_lane.gd (ported s2 voice,
+## wires the hand-ins first). Every other check runs here.
 
 const DeviceProfileScript := preload("res://scripts/logic/senses/device_profile.gd")
 
