@@ -1177,7 +1177,8 @@
   {
    "frozen": "tests/test_watcher_consent.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_consent.gd"
   },
   {
    "frozen": "tests/test_watcher_contracts.gd",
@@ -1192,22 +1193,26 @@
   {
    "frozen": "tests/test_watcher_dedupe.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_dedupe.gd"
   },
   {
    "frozen": "tests/test_watcher_detector.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_detector.gd"
   },
   {
    "frozen": "tests/test_watcher_eval.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_eval.gd"
   },
   {
    "frozen": "tests/test_watcher_events.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_events.gd"
   },
   {
    "frozen": "tests/test_watcher_learning_v3.gd",
@@ -1218,32 +1223,45 @@
   {
    "frozen": "tests/test_watcher_machine.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_machine.gd"
   },
   {
    "frozen": "tests/test_watcher_output.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_output.gd"
+  },
+  {
+   "frozen": "tests/test_watcher_output_acts.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_no_receipt_executed_without_perform_true, _test_haptic_accepted_by_real_hexy_acts (4 checks): the live dispatch shapes its Act with HexyMsg.act, scripts/core/msg.gd (mesh; handed in as WatcherOutput.msg_schema), and performs it on the real HexyActs, scripts/core/acts.gd (mesh); not ported",
+   "split_of": "tests/test_watcher_output.gd"
   },
   {
    "frozen": "tests/test_watcher_sensor_coverage.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_sensor_coverage.gd"
   },
   {
    "frozen": "tests/test_watcher_sources_v3.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_sources_v3.gd"
   },
   {
    "frozen": "tests/test_watcher_stale.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_stale.gd"
   },
   {
    "frozen": "tests/test_watcher_store.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/watcher/store.gd (WatcherStore; port-map keeps it under journal) and scripts/core/safe_write.gd (SafeWrite, journal); every check is a WatcherStore round trip; not ported"
   },
   {
    "frozen": "tests/test_wedge_trigram_table.gd",

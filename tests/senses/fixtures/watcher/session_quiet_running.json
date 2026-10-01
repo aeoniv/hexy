@@ -1,0 +1,19 @@
+{
+  "version": "watcher/fixture/1",
+  "session_id": "fx_quiet_running",
+  "source": "mic_fixture",
+  "hop_s": 1.0,
+  "feature_schema": "watcher/features/band_energy/1",
+  "feature_dim": 4,
+  "windows": [
+    {"t": 0.0, "f": [0.70, 0.52, 0.27, 0.18], "q": 1.0, "missing": false},
+    {"t": 1.0, "f": [0.68, 0.53, 0.26, 0.17], "q": 1.0, "missing": false},
+    {"t": 2.0, "f": [0.69, 0.52, 0.27, 0.18], "q": 1.0, "missing": false},
+    {"t": 3.0, "f": [0.70, 0.53, 0.28, 0.18], "q": 1.0, "missing": false},
+    {"t": 4.0, "f": [0.09, 0.06, 0.03, 0.02], "q": 1.0, "missing": false},
+    {"t": 5.0, "f": [0.09, 0.06, 0.03, 0.02], "q": 1.0, "missing": false},
+    {"t": 6.0, "f": [0.09, 0.05, 0.03, 0.02], "q": 1.0, "missing": false}
+  ],
+  "now_offsets": {},
+  "truth": {"finish_at": 6.0, "label_note": "synthetic, not a recording -- genuine low-energy silence, not a gap"}
+}

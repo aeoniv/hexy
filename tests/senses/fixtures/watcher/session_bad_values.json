@@ -1,0 +1,16 @@
+{
+  "version": "watcher/fixture/1",
+  "session_id": "fx_bad_values",
+  "source": "mic_fixture",
+  "hop_s": 1.0,
+  "feature_schema": "watcher/features/band_energy/1",
+  "feature_dim": 4,
+  "windows": [
+    {"t": 0.0, "f": [0.80, 0.60, 0.30, 0.20], "q": 1.0, "missing": false},
+    {"t": 1.0, "f": ["NaN", 0.60, 0.30, 0.20], "q": 1.0, "missing": false},
+    {"t": 2.0, "f": [0.80, 0.60, 0.30], "q": 1.0, "missing": false},
+    {"t": 3.0, "f": [0.80, 0.60, 0.30, 0.20], "q": 1.0, "missing": false}
+  ],
+  "now_offsets": {},
+  "truth": {"finish_at": null, "label_note": "synthetic, not a recording -- NaN and wrong-dim windows must be rejected, never repaired"}
+}
