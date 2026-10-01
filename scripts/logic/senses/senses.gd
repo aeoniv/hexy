@@ -143,7 +143,8 @@ var _focused: bool = true
 func _init() -> void:
 	# THE BEAT, from the drawer when there is one. `peek` and not `instance`:
 	# a Senses built in a test that never asked for a config keeps its 3500.
-	var cfg: Object = config
+	# A freed drawer is no drawer (frozen HexyConfig.peek() checked validity).
+	var cfg: Object = config if is_instance_valid(config) else null
 	if cfg != null:
 		period_ms = int(cfg.call("get_value", "senses.period_ms"))
 		if not cfg.is_connected("changed", _on_config_changed):

@@ -554,7 +554,8 @@ func _on_done(text: String) -> void:
 ## THE TOKEN BUDGET, from the drawer when there is one. MAX_TOKENS (the frozen
 ## config default, 80) is the budget with none handed in.
 func max_tokens() -> int:
-	var cfg: Object = config
+	# A freed drawer is no drawer (frozen HexyConfig.peek() checked validity).
+	var cfg: Object = config if is_instance_valid(config) else null
 	if cfg == null:
 		return MAX_TOKENS
 	return int(cfg.get_value("qwen.max_tokens"))
@@ -565,7 +566,8 @@ func max_tokens() -> int:
 ## answer is trimmed HERE rather than hoped for in the prompt. With no config
 ## handed in, the frozen defaults hold: one line, one sentence.
 func clip(text: String) -> String:
-	var cfg: Object = config
+	# A freed drawer is no drawer (frozen HexyConfig.peek() checked validity).
+	var cfg: Object = config if is_instance_valid(config) else null
 	if cfg == null:
 		if not DEFAULT_ONE_LINE_ONLY:
 			return text

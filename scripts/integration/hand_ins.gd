@@ -25,16 +25,26 @@ extends RefCounted
 ##   FlyConnectome.external_models_dir (brain) ModelStore.get_external_storage_dir() (voice)
 ##                                                                 called ModelStore directly
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
+##   LightAdapter.skill_window (senses)   SkillWindow (brain)      preload core/learning/skill_window.gd
+##   SensorRig.skill_window (senses)      SkillWindow (brain)      preload core/learning/skill_window.gd
+##   SensorRig.oracle_rig (senses)        OracleRig (q6)           preload core/iching/oracle_rig.gd
+##   SensorRig.oracle_feed_script (senses) OracleFeed (q6)         preload core/iching/oracle_feed.gd
+##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
+##   SkillLesson.msg_schema (brain)       HexyMsg (mesh)           preload core/msg.gd (+ named HexyTopic)
+##   DuetCue.name_rule (mesh)             TeachingSupport (brain)  called TeachingSupport.validate_skill_name
+##   SensorOracle.seam (senses)           Seam (voice)             preload scripts/seam.gd
+##   SensorOracle.msg_schema (senses)     HexyMsg (mesh)           called HexyMsg.sense
+##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
+##   MicBandFeed.seam (senses)            Seam (voice)             preload scripts/seam.gd
+##   Pacing.use_config(cfg) (q6)          HexyConfig (shell)       HexyConfig.peek()
+##   Qwen.config (voice)                  HexyConfig (shell)       HexyConfig.peek()
+##   Senses.config (senses)               HexyConfig (shell)       HexyConfig.peek()
+##   Wmn.config_peek (mesh)               HexyConfig.peek (shell)  HexyConfig.peek()
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
 ##   receiver (tech)                      provider                                    with none
-##   Pacing.use_config(cfg) (q6)          HexyConfig                                  the consts
-##   Qwen.config (voice)                  HexyConfig                                  frozen defaults: 80 tokens, one sentence
-##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
-##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
-##   DuetCue.name_rule (mesh)             brain: TeachingSupport (learning/teaching_support.gd) no learned cue minted or accepted
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus):
@@ -44,6 +54,8 @@ extends RefCounted
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
 ##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)
+## (MicBandFeed has no class_name: the row names the script
+## scripts/logic/senses/learning/mic_band_feed.gd.)
 ##
 ## What each voice hand-in is with no plugin (desktop, headless, every test):
 ##   Q6Core gets null -> the desktop arithmetic, exactly as when the seam
@@ -91,6 +103,20 @@ const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.g
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
+const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
+const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_window.gd")
+const SensorRigScript = preload("res://scripts/logic/senses/learning/sensor_rig.gd")
+const OracleRigScript = preload("res://scripts/logic/q6/oracle_rig.gd")
+const OracleFeedScript = preload("res://scripts/logic/q6/oracle_feed.gd")
+const SkillLessonScript = preload("res://scripts/logic/brain/learning/skill_lesson.gd")
+const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
+const TeachingSupportScript = preload("res://scripts/logic/brain/learning/teaching_support.gd")
+const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
+const SessionAnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
+const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
+const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
+const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 
 
 static func wire() -> void:
@@ -111,3 +137,29 @@ static func wire() -> void:
 	FlySkillMemoryScript.encoder_factory = Callable(MnnRuntimeScript, "new")
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
 	DeviceProfileScript.model_store = ModelStoreScript
+	LightAdapterScript.skill_window = SkillWindowScript
+	SensorRigScript.skill_window = SkillWindowScript
+	SensorRigScript.oracle_rig = OracleRigScript
+	SensorRigScript.oracle_feed_script = OracleFeedScript
+	SensorRigScript.safe_write = SafeWriteScript
+	SkillLessonScript.msg_schema = HexyMsgScript
+	DuetCueScript.name_rule = TeachingSupportScript
+	SensorOracleScript.seam = SeamScript
+	SensorOracleScript.msg_schema = HexyMsgScript
+	SessionAnchorScript.seam = SeamScript
+	MicBandFeedScript.seam = SeamScript
+	wire_config(ConfigScript.peek())
+
+
+## THE CONFIG DRAWER (HexyConfig, scripts/integration/config.gd). Handed to its
+## four readers; the drawer calls this itself when it is built (cfg = itself)
+## and when it is forgotten (cfg = null), so the readers always see what
+## HexyConfig.peek() would answer -- the frozen readers' own call. wire()
+## hands in the drawer that exists; it never builds one (nothing here reads
+## or writes user://hexy.cfg). With none: each reader's documented defaults,
+## equal to the drawer's schema defaults.
+static func wire_config(cfg: Object) -> void:
+	PacingScript.use_config(cfg)
+	QwenScript.config = cfg
+	SensesScript.config = cfg
+	WmnScript.config_peek = Callable(ConfigScript, "peek")

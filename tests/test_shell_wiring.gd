@@ -41,6 +41,28 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/q6/relation.gd"],
 	"DeviceProfile.model_store": ["res://scripts/logic/senses/device_profile.gd", "model_store",
 		"res://scripts/logic/voice/model_store.gd"],
+	"LightAdapter.skill_window": ["res://scripts/logic/senses/learning/adapters/light_adapter.gd", "skill_window",
+		"res://scripts/logic/brain/learning/skill_window.gd"],
+	"SensorRig.skill_window": ["res://scripts/logic/senses/learning/sensor_rig.gd", "skill_window",
+		"res://scripts/logic/brain/learning/skill_window.gd"],
+	"SensorRig.oracle_rig": ["res://scripts/logic/senses/learning/sensor_rig.gd", "oracle_rig",
+		"res://scripts/logic/q6/oracle_rig.gd"],
+	"SensorRig.oracle_feed_script": ["res://scripts/logic/senses/learning/sensor_rig.gd", "oracle_feed_script",
+		"res://scripts/logic/q6/oracle_feed.gd"],
+	"SensorRig.safe_write": ["res://scripts/logic/senses/learning/sensor_rig.gd", "safe_write",
+		"res://scripts/logic/journal/safe_write.gd"],
+	"SkillLesson.msg_schema": ["res://scripts/logic/brain/learning/skill_lesson.gd", "msg_schema",
+		"res://scripts/logic/mesh/msg.gd"],
+	"DuetCue.name_rule": ["res://scripts/logic/mesh/duet_cue.gd", "name_rule",
+		"res://scripts/logic/brain/learning/teaching_support.gd"],
+	"SensorOracle.seam": ["res://scripts/logic/senses/sensor_oracle.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
+	"SensorOracle.msg_schema": ["res://scripts/logic/senses/sensor_oracle.gd", "msg_schema",
+		"res://scripts/logic/mesh/msg.gd"],
+	"WatcherSessionAnchor.seam": ["res://scripts/logic/senses/watcher/session_anchor.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
+	"MicBandFeed.seam": ["res://scripts/logic/senses/learning/mic_band_feed.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->
@@ -55,6 +77,17 @@ var VALUES: Dictionary = {
 		func() -> Variant: return Callable(load("res://scripts/logic/voice/mnn_runtime.gd"), "new")],
 	"FlyConnectome.external_models_dir": ["res://scripts/logic/brain/fly_connectome.gd", "external_models_dir", "",
 		func() -> Variant: return load("res://scripts/logic/voice/model_store.gd").get_external_storage_dir()],
+	## (s2 learning) The config drawer: whatever HexyConfig.peek() answers (no
+	## Ring builds one, so null here; tests/integration/test_config_hand_ins.gd
+	## proves a built drawer reaches all four and a forgotten one leaves them).
+	"Pacing.use_config(cfg)": ["res://scripts/logic/q6/pacing.gd", "_config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Qwen.config": ["res://scripts/logic/voice/qwen.gd", "config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Senses.config": ["res://scripts/logic/senses/senses.gd", "config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Wmn.config_peek": ["res://scripts/logic/mesh/wmn.gd", "config_peek", Callable(),
+		func() -> Variant: return Callable(load("res://scripts/integration/config.gd"), "peek")],
 }
 
 var failed: bool = false

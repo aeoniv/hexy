@@ -8,15 +8,12 @@ const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 ##   - _build() stands the MockLlm test double in (tests/voice/support/
 ##     mock_llm.gd): the product Mnn keeps no mock, and _test_ask/_test_cooldown
 ##     read the mock's echo.
-##   - the three HexyConfig setup lines (instance, autosave off,
-##     qwen.one_line_only = false) become the same setting on a handed-in
-##     test config (tests/voice/support/qwen_config.gd -> Qwen.config):
-##     HexyConfig (scripts/core/config.gd) is not ported.
-##   - the one check `Needs.DOOR_ORDER matches Cards.DOORS` needs
-##     scripts/core/needs.gd (Needs, not ported): the deferred part
-##     tests/test_core_qwen_needs.gd.
+##   - (s2 learning) the three HexyConfig setup lines are the frozen ones
+##     again: HexyConfig is ported (scripts/integration/config.gd) and hands
+##     itself to Qwen.config when built (hand_ins.gd wire_config).
+##   - (s2 learning) the one check `Needs.DOOR_ORDER matches Cards.DOORS` is
+##     back: Needs is ported (scripts/logic/brain/needs.gd).
 const MockLlmScript := preload("res://tests/voice/support/mock_llm.gd")
-const QwenConfigScript := preload("res://tests/voice/support/qwen_config.gd")
 
 var failures: int = 0
 
@@ -37,9 +34,9 @@ func _initialize() -> void:
 	# first full stop, so it is turned off here: what is under test below is that
 	# the whole prompt reaches the store, not how a real answer is trimmed for
 	# the glass. The trimming has its own checks in tests/test_config.gd.
-	var cfg = QwenConfigScript.new()
+	var cfg: HexyConfig = HexyConfig.instance()
+	cfg.autosave = false
 	cfg.set_value("qwen.one_line_only", false)
-	Qwen.config = cfg
 	_test_judgements()
 	_test_ground()
 	_test_organism_line()
@@ -177,6 +174,7 @@ func _test_ground() -> void:
 	check(CardPrompt.is_speech_line("line two moves."), "'line ...' prose is speech")
 	check(CardPrompt.speech_of("6:15 the light dims. more.") == "6:15 the light dims.",
 		"speech_of keeps a clock-time sentence")
+	check(Array(Needs.DOOR_ORDER) == Cards.DOORS, "Needs.DOOR_ORDER matches Cards.DOORS")
 
 	check(qwen.label(63) == IChing.name_of(63), "cached label matches KingWen")
 	check(qwen.label(63) == IChing.name_of(63), "cached label is stable on the second call")

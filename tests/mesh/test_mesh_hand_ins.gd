@@ -147,7 +147,7 @@ func _q6_in() -> void:
 	check(WmnScript._throws_of({}, 5, 1) == throws, "and derived throws are Cast.throws_of")
 
 
-## IN: DuetCue.name_rule, the skill-name rule (TeachingSupport, not ported).
+## IN: DuetCue.name_rule, the skill-name rule (TeachingSupport, wired since s2 learning).
 class FakeLesson extends RefCounted:
 	var skill_id: String = "skill-1"
 	func consent_granted() -> bool:
@@ -193,7 +193,7 @@ func _duet_name_rule() -> void:
 	session.free()
 
 
-## IN: Wmn.config_peek (HexyConfig, not ported). Observed at the fabric:
+## IN: Wmn.config_peek (HexyConfig.peek, wired since s2 learning). Observed at the fabric:
 ## a spy fabric records what the bio beat hands broadcast_bio_state. No socket.
 class SpyFabric extends MeshFabric:
 	var got: Array = []

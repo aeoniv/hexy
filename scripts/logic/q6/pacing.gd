@@ -135,9 +135,7 @@ func _init() -> void:
 ## Pull the tunables across, but only when the drawer has actually moved. Also
 ## the manual door: `configure` hands the same dictionary in by hand.
 func _sync_config() -> void:
-	var cfg: Object = _config
-	if cfg != null and not is_instance_valid(cfg):
-		cfg = null
+	var cfg: Object = _config if is_instance_valid(_config) else null
 	if cfg == null or int(cfg.call("revision")) == _cfg_revision:
 		return
 	_cfg_revision = int(cfg.call("revision"))
