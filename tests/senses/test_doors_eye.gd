@@ -20,6 +20,7 @@ func _check(ok: bool, what: String) -> void:
 func _init() -> void:
 	var topic := HexyTopic.new()
 	var broker := Broker.new()
+	broker.autosave = false  # (port) the shared test user:// must not keep broker_stats.json
 	var store: HexyStore = HexyStoreScript.new()
 	store.attach_bus(topic)
 	var loader := HexyAddons.new()

@@ -186,8 +186,15 @@
   {
    "frozen": "tests/oracle_feed_smoke.gd",
    "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_oracle_feed_smoke.gd"
+  },
+  {
+   "frozen": "tests/oracle_feed_smoke_sheet.gd",
+   "tech": "shell",
    "status": "deferred",
-   "reason": "loads scripts/glass/doors_sheet.gd"
+   "reason": "_sheet (2 checks: the DOORS ORACLE row's glyph and pill) loads scripts/glass/doors_sheet.gd (shell UI, screen step); OracleFeed is ported (scripts/logic/q6/oracle_feed.gd)",
+   "split_of": "tests/oracle_feed_smoke.gd"
   },
   {
    "frozen": "tests/oracle_rig_smoke.gd",
@@ -628,7 +635,7 @@
    "frozen": "tests/test_duet_device_flow.gd",
    "tech": "mesh",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd and scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (brain memory corner), not ported"
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell; screen step), not ported. Its other loads are ported since s2 learning: Cards (voice), SkillLesson, SkillWindow (brain), the learning adapters (senses)"
   },
   {
    "frozen": "tests/test_duet_exchange.gd",
@@ -640,7 +647,7 @@
    "frozen": "tests/test_duet_glass.gd",
    "tech": "mesh",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd (Cards) and scripts/core/learning/skill_lesson.gd (SkillLesson, brain memory corner), not ported"
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell; screen step), not ported. Cards (voice) and SkillLesson (brain, s2 learning) are ported"
   },
   {
    "frozen": "tests/test_duet_lifecycle.gd",
@@ -795,7 +802,7 @@
    "frozen": "tests/test_gauge_wall.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "a source-text wall over the frozen tree: reads scripts/core/store.gd (set_body), scripts/sensor_oracle.gd, scripts/seam.gd, scripts/core/senses.gd door half, journey.gd, sentence.gd (none ported); its brain-knows-no-interpreter rule is what tests/test_layers.gd now enforces structurally"
+   "reason": "a source-text wall over the frozen tree: reads scripts/core/store.gd (set_body), scripts/sensor_oracle.gd, scripts/seam.gd, scripts/core/senses.gd door half, journey.gd, sentence.gd (as frozen paths: a text wall over the frozen tree; sensor_oracle.gd is ported since s2 learning, but the wall reads the frozen files by path); its brain-knows-no-interpreter rule is what tests/test_layers.gd now enforces structurally"
   },
   {
    "frozen": "tests/test_glass_context_routes.gd",
@@ -832,7 +839,7 @@
    "frozen": "tests/test_hexy_growth.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/creature/hexy_character_3d.gd, glass/hexy_character_sheet.gd and core/needs_edge.gd (3D creature/UI/needs; not ported)"
+   "reason": "loads scripts/creature/hexy_character_3d.gd and glass/hexy_character_sheet.gd (3D creature / UI, screen step), not ported; core/needs_edge.gd is ported (scripts/logic/voice/needs_edge.gd, s2 learning)"
   },
   {
    "frozen": "tests/test_hud3_lines.gd",
@@ -992,13 +999,13 @@
    "frozen": "tests/test_needs_lab.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd and core/needs_edge.gd (whole glass app)"
+   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); core/needs_edge.gd is ported (scripts/logic/voice/needs_edge.gd)"
   },
   {
    "frozen": "tests/test_needs_probe.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd, core/needs.gd, core/needs_edge.gd, core/qwen/cards.gd (whole glass app)"
+   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); Needs (brain), NeedsEdge and Cards (voice) are ported"
   },
   {
    "frozen": "tests/test_needs_wiring.gd",
@@ -1310,13 +1317,13 @@
    "frozen": "tests/test_skill_studio_panel.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_studio_panel.gd (+ core/iching/oracle_feed.gd, core/learning/skill_lesson.gd, core/msg.gd) (memory corner, build step 2; not ported)"
+   "reason": "loads scripts/core/learning/skill_studio_panel.gd (SkillStudioPanel extends CanvasLayer: screen UI, kept to the screen step by owner decision); its other loads are ported (OracleFeed q6, SkillLesson brain, HexyMsg mesh)"
   },
   {
    "frozen": "tests/test_skill_studio_panel_teach_path.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_studio_panel.gd, skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/skill_studio_panel.gd (SkillStudioPanel extends CanvasLayer: screen UI, kept to the screen step by owner decision); SkillLesson, SkillWindow and the adapters are ported"
   },
   {
    "frozen": "tests/test_skill_window_contract.gd",
