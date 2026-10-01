@@ -951,8 +951,8 @@
   {
    "frozen": "tests/test_own_caps_mesh.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "_test_needs_cover_relation (6 checks) reads PairRelation, scripts/core/relation/relation.gd; the 'wmn not started' check and _test_loopback (11) run two Wmn phones, scripts/core/wmn/wmn.gd (mesh; not ported)",
+   "status": "ported",
+   "here": "tests/senses/test_own_caps.gd",
    "split_of": "tests/test_own_caps.gd"
   },
   {
@@ -1102,9 +1102,9 @@
   },
   {
    "frozen": "tests/test_seat_bus.gd",
-   "tech": "mesh",
-   "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd (Senses) with senses/sense.gd, senses/human/* and senses/machine/* (senses, build step 3), not ported; the bus (HexyTopic, HexyMsg), the store and Pacing are ported"
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_seat_bus.gd"
   },
   {
    "frozen": "tests/test_sense_from_skill.gd",
@@ -1339,8 +1339,8 @@
   {
    "frozen": "tests/test_watcher_output_acts.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "_test_no_receipt_executed_without_perform_true, _test_haptic_accepted_by_real_hexy_acts (4 checks): the live dispatch shapes its Act with HexyMsg.act, scripts/core/msg.gd (mesh; handed in as WatcherOutput.msg_schema), and performs it on the real HexyActs, scripts/core/acts.gd (mesh); not ported",
+   "status": "ported",
+   "here": "tests/senses/test_watcher_output.gd",
    "split_of": "tests/test_watcher_output.gd"
   },
   {
