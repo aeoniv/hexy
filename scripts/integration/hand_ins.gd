@@ -47,7 +47,8 @@ extends RefCounted
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
-## of these yet -- its Senses has no store and no bus):
+## of these yet -- its Senses has no store and no bus, and no add-on is
+## loaded, so no Senses.put_signal arrives and H stays absent):
 ##   Senses.bind(store) / bind_bus(topic)        journal HexyStore / mesh HexyTopic
 ##   IxBodyAdapter.bind_deps(broker, consent)    mesh Broker / Consents.resolve
 ##   IxLocAdapter.bind_deps(consent, place_sink) Consents.resolve / the place sink
