@@ -10,7 +10,15 @@
   {
    "frozen": "tests/bag_replay.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_bag_replay.gd"
+  },
+  {
+   "frozen": "tests/bag_replay_bus.gd",
+   "tech": "journal",
+   "status": "deferred",
+   "reason": "HexyMsg.validate check, _test_determinism, _test_gauge_does_not_touch_the_body, _test_senses_matter, temp-gauge cleanup (13 checks): load scripts/core/msg.gd (HexyMsg), scripts/core/topic.gd (HexyTopic), scripts/core/gauge.gd (HexyGauge, senses), scripts/core/sentence.gd (Sentence) and drive the store Character on a bus; not ported",
+   "split_of": "tests/bag_replay.gd"
   },
   {
    "frozen": "tests/brain_bus_smoke.gd",
