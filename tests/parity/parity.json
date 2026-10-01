@@ -34,8 +34,8 @@
   {
    "frozen": "tests/bag_replay_gauge.gd",
    "tech": "journal",
-   "status": "deferred",
-   "reason": "_test_gauge_does_not_touch_the_body and the temp-gauge cleanup (6 checks): its one loop reads HexyGauge (ported: scripts/logic/senses/gauge.gd) and Sentence.of (scripts/core/sentence.gd, voice, not ported) side by side; Sentence is the remaining blocker",
+   "status": "ported",
+   "here": "tests/journal/test_bag_replay.gd",
    "split_of": "tests/bag_replay.gd"
   },
   {
@@ -71,7 +71,7 @@
    "frozen": "tests/device_facts_smoke.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "loads scripts/core/device_facts.gd, which delegates to scripts/brain/model_store.gd (ModelStore, the model runtime: voice), not ported. A device fact (senses: device_profile), not mesh"
+   "reason": "loads scripts/core/device_facts.gd (DeviceFacts), not ported. It delegates RAM parsing to ModelStore, which is ported in voice (scripts/logic/voice/model_store.gd); senses may not load voice, so a senses DeviceFacts would take it as a hand-in, as DeviceProfile.model_store does. A senses subject, not mesh"
   },
   {
    "frozen": "tests/fabric_smoke.gd",
@@ -108,8 +108,8 @@
   {
    "frozen": "tests/gauge_smoke_sentence.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "_words' Sentence loop (6 checks): Sentence.word_for_line, scripts/core/sentence.gd (voice), not ported. The _fit half of the old bus part (11 checks) runs in tests/senses/test_gauge_smoke.gd",
+   "status": "ported",
+   "here": "tests/senses/test_gauge_smoke.gd",
    "split_of": "tests/gauge_smoke.gd"
   },
   {

@@ -39,8 +39,11 @@ extends RefCounted
 ## scripts/seam.gd for `Seam.check`; seam.gd also carries the ixmnn accessor,
 ## which loads scripts/brain/mnn_runtime.gd (voice), and senses may load
 ## nothing outside itself. So the handshake's three pure statics --
-## version_of, mismatch_line, check -- live here, byte for byte as seam.gd
-## wrote them, and `Seam.check` below is this file's own [method check].
+## version_of, mismatch_line, check -- live here as seam.gd wrote them, and
+## `Seam.check` below is this file's own [method check]. The degrade sentence
+## follows the voice seam's wording (scripts/logic/voice/seam.gd: "Running
+## without it (...)"), with the door's own absence in the brackets where the
+## seam names voice and the desktop maths.
 ## The ixmnn accessor stays seam.gd's and is not ported here.
 
 ## The method every plugin answers. Named once, here.
@@ -66,12 +69,12 @@ static func version_of(node: Object) -> String:
 static func mismatch_line(tag: String, needs: String, got: String) -> String:
 	return "%s: STALE PLUGIN — this script needs %s, the aar answers %s. " % [
 		tag, needs, got] + \
-		"Falling back to mock. Run `./gradlew exportAllAars` and re-export."
+		"Running without it (the door reads absent). Run `./gradlew exportAllAars` and re-export."
 
 
 ## True when the seam may keep its singleton. False means: set `_android = null`
-## and degrade to the mock, which the caller does so the degrade is visible in
-## the seam's own file rather than hidden in this one.
+## and run without the plugin (the door reads absent), which the caller does so
+## the degrade is visible in the seam's own file rather than hidden in this one.
 static func check(node: Object, needs: String, tag: String) -> bool:
 	var got := version_of(node)
 	if got == needs:
@@ -138,7 +141,7 @@ func attach(absent_line: String = "") -> Object:
 	var got: Object = fetch()
 	# THE VERSION HANDSHAKE, before a single signal is connected. A stale aar
 	# under a fresh script is the silent failure `scripts/seam.gd` exists for;
-	# on a mismatch the seam above runs its mock and says so once, loudly.
+	# on a mismatch the seam above runs without the plugin and says so once, loudly.
 	if needs != "" and not check(got, needs, tag):
 		return null
 	_node = got

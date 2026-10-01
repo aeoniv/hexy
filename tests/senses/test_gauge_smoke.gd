@@ -14,13 +14,14 @@ extends SceneTree
 ##
 ## Prints === ALL PASS === or fails.
 ##
-## PORT SPLIT (s3 senses). Deferred to tests/gauge_smoke_bus.gd:
-##   _words' Sentence loop (6 checks): Sentence.word_for_line,
-##     scripts/core/sentence.gd (voice; not ported);
-## (s3 mesh) _fit runs here again: it builds its input with HexyMsg.sense,
-##   now scripts/logic/mesh/msg.gd (a test may load mesh); ledger part
-##   tests/gauge_smoke_bus.gd. Only the Sentence loop stays deferred
-##   (tests/gauge_smoke_sentence.gd).
+## PORT SPLIT (s3 senses) deferred _fit and _words' Sentence loop while
+## msg.gd and sentence.gd were unported.
+## (s3 mesh) Both deferred parts run here again: _fit builds its input with
+##   HexyMsg.sense (scripts/logic/mesh/msg.gd) -- ledger part
+##   tests/gauge_smoke_bus.gd -- and _words' Sentence loop reads
+##   Sentence.word_for_line (scripts/logic/voice/sentence.gd) -- ledger part
+##   tests/gauge_smoke_sentence.gd. A test may load mesh and voice; the gauge
+##   itself loads neither.
 ## The gauge no longer preloads king_wen.gd (q6); it is handed in as
 ## HexyGauge.king_wen, and this test hands in the same script the frozen
 ## gauge preloaded (the KingWen const below), as the shell does.
@@ -175,6 +176,14 @@ func _chapters() -> void:
 func _words() -> void:
 	print("\n- word tables reproduce Sentence")
 	var g := HexyGauge.new(MAIN_PATH)
+	for line in range(6):
+		var ok := true
+		for value in [-1, 0, 1]:
+			for lean in [-0.9, -0.2, 0.0, 0.2, 0.9]:
+				if g.word_for_line(line, value, lean) != Sentence.word_for_line(line, value, lean):
+					ok = false
+		_check(ok, "line %d says the same word Sentence does, for every bit and lean" % line)
+
 	_check(g.day_word("dawn") == "dawn", "a dawn phase is one word")
 	_check(g.day_word("midday") == "midday", "and midday is its own")
 	_check(g.day_word("twilight blue") == "dusk", "twilight reads as dusk")
