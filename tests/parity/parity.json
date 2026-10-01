@@ -543,8 +543,9 @@
   },
   {
    "frozen": "tests/test_dyad.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_dyad.gd"
   },
   {
    "frozen": "tests/test_dyad_bridge.gd",
@@ -955,8 +956,9 @@
   },
   {
    "frozen": "tests/test_relation.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_relation.gd"
   },
   {
    "frozen": "tests/test_relation_live.gd",
