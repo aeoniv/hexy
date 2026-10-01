@@ -26,6 +26,10 @@ extends RefCounted
 ##                                                                 called ModelStore directly
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
 ##   LightAdapter.skill_window (senses)   SkillWindow (brain)      preload core/learning/skill_window.gd
+##   SensorRig.skill_window (senses)      SkillWindow (brain)      preload core/learning/skill_window.gd
+##   SensorRig.oracle_rig (senses)        OracleRig (q6)           preload core/iching/oracle_rig.gd
+##   SensorRig.oracle_feed_script (senses) OracleFeed (q6)         preload core/iching/oracle_feed.gd
+##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
@@ -94,6 +98,9 @@ const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
 const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
 const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_window.gd")
+const SensorRigScript = preload("res://scripts/logic/senses/learning/sensor_rig.gd")
+const OracleRigScript = preload("res://scripts/logic/q6/oracle_rig.gd")
+const OracleFeedScript = preload("res://scripts/logic/q6/oracle_feed.gd")
 
 
 static func wire() -> void:
@@ -115,3 +122,7 @@ static func wire() -> void:
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
 	DeviceProfileScript.model_store = ModelStoreScript
 	LightAdapterScript.skill_window = SkillWindowScript
+	SensorRigScript.skill_window = SkillWindowScript
+	SensorRigScript.oracle_rig = OracleRigScript
+	SensorRigScript.oracle_feed_script = OracleFeedScript
+	SensorRigScript.safe_write = SafeWriteScript

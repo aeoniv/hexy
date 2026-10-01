@@ -43,6 +43,14 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/voice/model_store.gd"],
 	"LightAdapter.skill_window": ["res://scripts/logic/senses/learning/adapters/light_adapter.gd", "skill_window",
 		"res://scripts/logic/brain/learning/skill_window.gd"],
+	"SensorRig.skill_window": ["res://scripts/logic/senses/learning/sensor_rig.gd", "skill_window",
+		"res://scripts/logic/brain/learning/skill_window.gd"],
+	"SensorRig.oracle_rig": ["res://scripts/logic/senses/learning/sensor_rig.gd", "oracle_rig",
+		"res://scripts/logic/q6/oracle_rig.gd"],
+	"SensorRig.oracle_feed_script": ["res://scripts/logic/senses/learning/sensor_rig.gd", "oracle_feed_script",
+		"res://scripts/logic/q6/oracle_feed.gd"],
+	"SensorRig.safe_write": ["res://scripts/logic/senses/learning/sensor_rig.gd", "safe_write",
+		"res://scripts/logic/journal/safe_write.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->
