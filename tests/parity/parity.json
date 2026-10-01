@@ -69,9 +69,9 @@
   },
   {
    "frozen": "tests/device_facts_smoke.gd",
-   "tech": "mesh",
+   "tech": "senses",
    "status": "deferred",
-   "reason": "loads scripts/core/device_facts.gd, which delegates to scripts/brain/model_store.gd (ModelStore, the model runtime: voice), not ported"
+   "reason": "loads scripts/core/device_facts.gd, which delegates to scripts/brain/model_store.gd (ModelStore, the model runtime: voice), not ported. A device fact (senses: device_profile), not mesh"
   },
   {
    "frozen": "tests/fabric_smoke.gd",
@@ -215,25 +215,32 @@
    "frozen": "tests/test_addon_baro.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_baro wait for the bus"
+   "reason": "loads addons/hexy_baro/addon.gd, which build-order step 3 lists as a REWRITE (stub -> real or honest-absent), not a keep; not ported. The bus (HexyTopic, HexyMsg via HexyAddon.msg_schema, Broker) and the scanner (scripts/logic/senses/addons.gd, addon.gd) are ported"
   },
   {
    "frozen": "tests/test_addon_bus.gd",
-   "tech": "mesh",
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_addon_bus.gd"
+  },
+  {
+   "frozen": "tests/test_addon_bus_example.gd",
+   "tech": "senses",
    "status": "deferred",
-   "reason": "loads scripts/core/addon.gd (HexyAddon) and scripts/core/addons.gd (HexyAddons, the add-on scanner: senses, build step 3) and scripts/core/config.gd (HexyConfig), not ported; HexyTopic, Broker and the store are ported"
+   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) and HexyConfig (scripts/core/config.gd, not ported). The scan_paths loop checks one line per hexy_* folder present: 1 here (hexy_ecoloc) against 5 in the frozen tree",
+   "split_of": "tests/test_addon_bus.gd"
   },
   {
    "frozen": "tests/test_addon_ecoloc.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_ecoloc wait for the bus"
+   "status": "ported",
+   "here": "tests/senses/test_addon_ecoloc.gd"
   },
   {
    "frozen": "tests/test_addon_wificsi.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check runs on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported); it also reads addons/hexy_example's Sense, and hexy_example is dropped (build-order step 3), so it needs a rewrite when the bus lands"
+   "reason": "loads addons/hexy_wificsi/addon.gd (a REWRITE in build-order step 3, not ported) and reads addons/hexy_example's Sense (hexy_example is dropped); the bus and the scanner are ported"
   },
   {
    "frozen": "tests/test_backend_geometry.gd",

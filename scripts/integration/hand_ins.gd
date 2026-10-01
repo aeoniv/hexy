@@ -21,6 +21,7 @@ extends RefCounted
 ##   Character.msg_schema (brain)         HexyMsg (mesh)           called HexyMsg (core/msg.gd)
 ##   HexyStore.msg_schema (journal)       HexyMsg (mesh)           called HexyMsg (core/msg.gd)
 ##   WatcherOutput.msg_schema (senses)    HexyMsg (mesh)           called HexyMsg (core/msg.gd)
+##   HexyAddon.msg_schema (senses)        HexyMsg (mesh)           called HexyMsg (core/msg.gd) in add-ons
 ##   Room.cast_script (mesh)              Cast (q6)                called Cast.room_cast
 ##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
 ##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
@@ -59,6 +60,7 @@ const ConsentsScript = preload("res://scripts/logic/senses/consents.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
 const WatcherOutputScript = preload("res://scripts/logic/senses/watcher/output.gd")
+const HexyAddonScript = preload("res://scripts/logic/senses/addon.gd")
 const CastScript = preload("res://scripts/logic/q6/cast.gd")
 const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
@@ -75,6 +77,7 @@ static func wire() -> void:
 	CharacterScript.msg_schema = HexyMsgScript
 	HexyStoreScript.msg_schema = HexyMsgScript
 	WatcherOutputScript.msg_schema = HexyMsgScript
+	HexyAddonScript.msg_schema = HexyMsgScript
 	RoomScript.cast_script = CastScript
 	RoomScript.graph_script = Q6GraphScript
 	WmnScript.cast_script = CastScript

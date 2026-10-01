@@ -29,6 +29,8 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/mesh/msg.gd"],
 	"WatcherOutput.msg_schema": ["res://scripts/logic/senses/watcher/output.gd", "msg_schema",
 		"res://scripts/logic/mesh/msg.gd"],
+	"HexyAddon.msg_schema": ["res://scripts/logic/senses/addon.gd", "msg_schema",
+		"res://scripts/logic/mesh/msg.gd"],
 	"Room.cast_script": ["res://scripts/logic/mesh/room.gd", "cast_script",
 		"res://scripts/logic/q6/cast.gd"],
 	"Room.graph_script": ["res://scripts/logic/mesh/room.gd", "graph_script",
