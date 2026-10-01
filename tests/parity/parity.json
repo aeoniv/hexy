@@ -264,7 +264,7 @@
    "frozen": "tests/test_addon_bus_example.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) and HexyConfig (scripts/core/config.gd, not ported). The scan_paths loop checks one line per hexy_* folder present: 2 here (hexy_ecoloc; hexy_sight since s2 learning) against 5 in the frozen tree",
+   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) (HexyConfig is ported since s2 learning: scripts/integration/config.gd). The scan_paths loop checks one line per hexy_* folder present: 2 here (hexy_ecoloc; hexy_sight since s2 learning) against 5 in the frozen tree",
    "split_of": "tests/test_addon_bus.gd"
   },
   {
@@ -368,12 +368,14 @@
   {
    "frozen": "tests/test_config.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/integration/test_config.gd"
   },
   {
    "frozen": "tests/test_config_schema_json.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads res://tools/visualizer/config_schema.json, the dev visualizer's generated copy of the schema (tools/visualizer/ and tools/gen_config_schema.gd are not in this repo); HexyConfig itself is ported (scripts/integration/config.gd)"
   },
   {
    "frozen": "tests/test_connectome_escape.gd",
@@ -1073,8 +1075,8 @@
   {
    "frozen": "tests/test_prior_stillness_store.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "_test_flag_off, _test_q6_mass (6 checks): load scripts/core/config.gd (HexyConfig) and scripts/senses/senses.gd (Senses, senses.bind(store)); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)",
+   "status": "ported",
+   "here": "tests/q6/test_prior_stillness.gd",
    "split_of": "tests/test_prior_stillness.gd"
   },
   {

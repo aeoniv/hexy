@@ -14,7 +14,7 @@ extends SceneTree
 ## (scripts/logic/senses/addons.gd, addon.gd) with a real HexyTopic and Broker
 ## (mesh) handed in through the bus dictionary. "The real example add-on,
 ## scanned off disk" (15 checks) needs addons/hexy_example (dropped, build-order
-## step 3) and HexyConfig (scripts/core/config.gd, not ported); it is the
+## step 3) (HexyConfig is ported since s2 learning); it is the
 ## deferred part tests/test_addon_bus_example.gd.
 
 var failures: int = 0

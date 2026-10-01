@@ -85,6 +85,17 @@ var VALUES: Dictionary = {
 		func() -> Variant: return Callable(load("res://scripts/logic/voice/mnn_runtime.gd"), "new")],
 	"FlyConnectome.external_models_dir": ["res://scripts/logic/brain/fly_connectome.gd", "external_models_dir", "",
 		func() -> Variant: return load("res://scripts/logic/voice/model_store.gd").get_external_storage_dir()],
+	## (s2 learning) The config drawer: whatever HexyConfig.peek() answers (no
+	## Ring builds one, so null here; tests/integration/test_config_hand_ins.gd
+	## proves a built drawer reaches all four and a forgotten one leaves them).
+	"Pacing.use_config(cfg)": ["res://scripts/logic/q6/pacing.gd", "_config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Qwen.config": ["res://scripts/logic/voice/qwen.gd", "config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Senses.config": ["res://scripts/logic/senses/senses.gd", "config", null,
+		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
+	"Wmn.config_peek": ["res://scripts/logic/mesh/wmn.gd", "config_peek", Callable(),
+		func() -> Variant: return Callable(load("res://scripts/integration/config.gd"), "peek")],
 }
 
 var failed: bool = false

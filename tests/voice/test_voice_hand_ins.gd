@@ -16,9 +16,10 @@ extends SceneTree
 ##      (tests/voice/fixtures/ffbrain_encode_golden.txt, the file the C++
 ##      FFBrain::encode test is held to) on the toy pack, with nothing handed
 ##      in (the brain's own ref path) and with the voice runtime handed in.
-##   6. Qwen.config (HexyConfig's place; not wired until the config is
-##      ported): null is the frozen config defaults (80 tokens, one sentence),
-##      a handed-in config overrides them.
+##   6. Qwen.config (HexyConfig; since s2 learning wired by hand_ins.gd
+##      wire_config, which hands in whatever HexyConfig.peek() answers): null
+##      is the frozen config defaults (80 tokens, one sentence), a handed-in
+##      config overrides them.
 
 const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
@@ -99,7 +100,7 @@ func _initialize() -> void:
 		check(_same(rates2, g["golden_rates"]),
 			"wired: FlySkillMemory._encode_rates == the native golden, to the float")
 
-	# 6. Qwen.config (HexyConfig's place, provider not ported, not wired).
+	# 6. Qwen.config (HexyConfig; null until a drawer is built).
 	_reset()
 	var q: Qwen = Qwen.new()
 	check(Qwen.config == null and q.max_tokens() == 80

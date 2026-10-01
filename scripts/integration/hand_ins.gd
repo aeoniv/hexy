@@ -40,15 +40,15 @@ extends RefCounted
 ##   SensorOracle.msg_schema (senses)     HexyMsg (mesh)           called HexyMsg.sense
 ##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
 ##   MicBandFeed.seam (senses)            Seam (voice)             preload scripts/seam.gd
+##   Pacing.use_config(cfg) (q6)          HexyConfig (shell)       HexyConfig.peek()
+##   Qwen.config (voice)                  HexyConfig (shell)       HexyConfig.peek()
+##   Senses.config (senses)               HexyConfig (shell)       HexyConfig.peek()
+##   Wmn.config_peek (mesh)               HexyConfig.peek (shell)  HexyConfig.peek()
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
 ##   receiver (tech)                      provider                                    with none
-##   Pacing.use_config(cfg) (q6)          HexyConfig                                  the consts
-##   Qwen.config (voice)                  HexyConfig                                  frozen defaults: 80 tokens, one sentence
-##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
-##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus):
@@ -122,6 +122,9 @@ const LearningContractsScript = preload("res://scripts/logic/brain/learning/cont
 const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
 const SessionAnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
 const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
+const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
+const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 
 
 static func wire() -> void:
@@ -157,3 +160,18 @@ static func wire() -> void:
 	SensorOracleScript.msg_schema = HexyMsgScript
 	SessionAnchorScript.seam = SeamScript
 	MicBandFeedScript.seam = SeamScript
+	wire_config(ConfigScript.peek())
+
+
+## THE CONFIG DRAWER (HexyConfig, scripts/integration/config.gd). Handed to its
+## four readers; the drawer calls this itself when it is built (cfg = itself)
+## and when it is forgotten (cfg = null), so the readers always see what
+## HexyConfig.peek() would answer -- the frozen readers' own call. wire()
+## hands in the drawer that exists; it never builds one (nothing here reads
+## or writes user://hexy.cfg). With none: each reader's documented defaults,
+## equal to the drawer's schema defaults.
+static func wire_config(cfg: Object) -> void:
+	PacingScript.use_config(cfg)
+	QwenScript.config = cfg
+	SensesScript.config = cfg
+	WmnScript.config_peek = Callable(ConfigScript, "peek")
