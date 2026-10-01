@@ -50,7 +50,15 @@
   {
    "frozen": "tests/fly_brain_smoke.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_fly_brain_smoke.gd"
+  },
+  {
+   "frozen": "tests/fly_brain_smoke_words.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "test 4, ReadingWords tri-lingual observations (39 checks): loads scripts/creature/reading_words.gd (words for the screen/voice, not brain)",
+   "split_of": "tests/fly_brain_smoke.gd"
   },
   {
    "frozen": "tests/gauge_smoke.gd",
@@ -85,7 +93,15 @@
   {
    "frozen": "tests/optic_lobe_smoke.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_optic_lobe_smoke.gd"
+  },
+  {
+   "frozen": "tests/optic_lobe_smoke_bus.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "[E]/[E'] the eye on the bus (9 checks): loads scripts/core/topic.gd (HexyTopic) and scripts/core/msg.gd (HexyMsg, Character.msg_schema hand-in), not ported",
+   "split_of": "tests/optic_lobe_smoke.gd"
   },
   {
    "frozen": "tests/oracle_feed_smoke.gd",
