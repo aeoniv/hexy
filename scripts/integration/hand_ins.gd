@@ -36,7 +36,7 @@ extends RefCounted
 ##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
 ##   DeviceProfile.model_store (senses)   voice: ModelStore                           chat_lane "", RAM engine-only
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
-##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire whole, topk 0
+##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
 ##   DuetCue.name_rule (mesh)             brain: TeachingSupport (learning/teaching_support.gd) no learned cue minted or accepted
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none

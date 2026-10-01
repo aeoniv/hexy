@@ -23,6 +23,7 @@ const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
 const DuetSessionScript = preload("res://scripts/logic/mesh/duet_session.gd")
 const DuetExchangeScript = preload("res://scripts/logic/mesh/duet_exchange.gd")
+const MeshFabricScript = preload("res://scripts/logic/mesh/mesh_fabric.gd")
 
 var failed: bool = false
 
@@ -32,6 +33,7 @@ func _initialize() -> void:
 	_mesh_peer_door()
 	_q6_in()
 	_duet_name_rule()
+	_config_peek()
 	quit(1 if failed else 0)
 
 
@@ -189,6 +191,66 @@ func _duet_name_rule() -> void:
 		"DuetExchange attaches to one DuetSession, and a second exchange is refused")
 	check(exchange.issue_call("sid", cue) == "", "with no fabric an exchange issues no call")
 	session.free()
+
+
+## IN: Wmn.config_peek (HexyConfig, not ported). Observed at the fabric:
+## a spy fabric records what the bio beat hands broadcast_bio_state. No socket.
+class SpyFabric extends MeshFabric:
+	var got: Array = []
+	func broadcast_bio_state(heading_rad: float, oa: float, habit_bias: Array = [],
+			q6: PackedFloat32Array = PackedFloat32Array(), q6_topk: int = 0,
+			phase: float = -1.0, stage: int = -1) -> Dictionary:
+		got = [q6.size(), q6_topk]
+		return {}
+
+
+class FlyStub extends RefCounted:
+	func get_fly_state() -> Dictionary:
+		return {"heading_rad": 0.5, "octopamine": 0.5}
+
+
+class StoreStub extends Node:
+	var ch := FlyStub.new()
+	func get_character() -> Object:
+		return ch
+	func q6_mass() -> PackedFloat32Array:
+		var m := PackedFloat32Array()
+		m.resize(64)
+		m.fill(1.0 / 64.0)
+		return m
+
+
+class CfgStub extends RefCounted:
+	var on_wire: bool = true
+	var topk: int = 0
+	func get_value(key: String) -> Variant:
+		return on_wire if key == "mesh.q6_on_wire" else topk
+
+
+func _bio(wmn: Node, spy: SpyFabric) -> Array:
+	wmn.set("_bio_next_ms", 0)
+	wmn.call("_bio_beat", 1000)
+	return spy.got
+
+
+func _config_peek() -> void:
+	WmnScript.config_peek = Callable()
+	var wmn: Node = WmnScript.new()
+	var spy := SpyFabric.new()
+	var store := StoreStub.new()
+	wmn.fabric = spy
+	wmn.set("_store", store)
+	check(_bio(wmn, spy) == [64, 8], "no config handed in: the cube rides the pulse at topk 8, the config default")
+	var cfg := CfgStub.new()
+	WmnScript.config_peek = func() -> Object: return cfg
+	check(_bio(wmn, spy) == [64, 0], "a handed-in config's topk 0 sends all 64")
+	cfg.on_wire = false
+	cfg.topk = 8
+	check(_bio(wmn, spy)[0] == 0, "and its q6_on_wire false keeps the cube off the wire")
+	WmnScript.config_peek = Callable()
+	wmn.free()
+	spy.free()
+	store.free()
 
 
 func check(ok: bool, label: String) -> void:

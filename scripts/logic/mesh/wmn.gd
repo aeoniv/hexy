@@ -55,14 +55,20 @@ const HexyTopicScript := preload("res://scripts/logic/mesh/topic.gd")
 ##                           emitted (frozen: PairRelation.relate's snapshot);
 ##   cast_script null     -> a figure whose payload carries no six throws gets
 ##                           throws [] (frozen: derived by Cast.throws_of);
-##   config_peek invalid  -> exactly frozen with no config: the q6 mass rides
-##                           the bio pulse whole, topk 0.
+##   config_peek invalid  -> the frozen config's own defaults: the q6 mass
+##                           rides the bio pulse (mesh.q6_on_wire true),
+##                           thinned to the Q6_TOPK_DEFAULT = 8 heaviest
+##                           corners (mesh.q6_topk 8). (The frozen file read
+##                           topk 0 -- all 64 -- only when no HexyConfig
+##                           instance existed, i.e. in headless tests.)
 ## The chirp stamps read Time.get_ticks_msec(), which is what the frozen
 ## Clock.now_ms() (scripts/core/clock.gd, not mesh) returns.
 static var relation_script: Script = null
 static var cast_script: Script = null
 ## Answers the config object (get_value(key)) or null, like HexyConfig.peek().
 static var config_peek: Callable = Callable()
+## The frozen config's default for mesh.q6_topk (scripts/core/config.gd).
+const Q6_TOPK_DEFAULT: int = 8
 ## Figure-payload key for this phone's activity capabilities {name: bool},
 ## present only once set_own_caps() is called. Absent = unknown = blocked.
 const CAPS_KEY := "caps"
@@ -825,9 +831,9 @@ func _bio_beat(now: int) -> void:
 		return
 	var heading := float(fly.get("heading_rad", 0.0))
 	# THE DRAWER DECIDES WHAT THE CUBE COSTS ON THE WIRE: whether it rides at
-	# all, and how many corners of it. No config, no change from before.
+	# all, and how many corners of it. No config: the config's own defaults.
 	var mass: PackedFloat32Array = _q6_mass()
-	var topk: int = 0
+	var topk: int = Q6_TOPK_DEFAULT
 	var cfg: Object = config_peek.call() if config_peek.is_valid() else null
 	if cfg != null:
 		if not bool(cfg.get_value("mesh.q6_on_wire")):
