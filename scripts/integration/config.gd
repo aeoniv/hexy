@@ -205,6 +205,15 @@ func _init() -> void:
 	_hand_in(self)
 
 
+## (port) A drawer freed without forget() takes itself back from its readers,
+## so none of them is left holding a freed object (the readers also check
+## is_instance_valid, as the frozen peek() did).
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _instance == self:
+		_instance = null
+		_hand_in(null)
+
+
 func _enter_tree() -> void:
 	# The autoload path: whoever the tree registers wins the static.
 	_instance = self

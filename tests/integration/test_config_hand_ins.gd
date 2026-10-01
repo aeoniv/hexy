@@ -37,6 +37,26 @@ func _initialize() -> void:
 	check(_readers_hold(null), "a forgotten drawer is taken back from every reader")
 	check(WmnScript.config_peek.call() == null, "and Wmn.config_peek finds nothing again")
 	cfg.free()
+
+	# A drawer freed WITHOUT forget(): every reader still answers its default.
+	var gone = ConfigScript.instance()
+	gone.autosave = false
+	gone.set_value("qwen.max_tokens", 200)
+	gone.set_value("senses.period_ms", 1200)
+	gone.set_value("pacing.civil_fire_s", 0.5)
+	gone.free()
+	check(ConfigScript.peek() == null, "a freed drawer is no drawer to peek()")
+	var q = QwenScript.new()
+	check(q.max_tokens() == 80 and q.clip("One. Two.") == "One.",
+		"Qwen answers its defaults after the drawer is freed")
+	q.free()
+	var s = SensesScript.new()
+	check(int(s.get("period_ms")) == 3500, "a Senses built after it keeps 3500")
+	s.free()
+	var p2 = PacingScript.new()
+	check(is_equal_approx(p2.civil_fire_s, PacingScript.CIVIL_FIRE_THRESHOLD),
+		"a Pacing built after it keeps its consts")
+	check(WmnScript.config_peek.call() == null, "Wmn.config_peek finds nothing")
 	quit(1 if failed else 0)
 
 
