@@ -92,7 +92,8 @@
   {
    "frozen": "tests/journey_smoke.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/q6/test_journey_smoke.gd"
   },
   {
    "frozen": "tests/mesh_smoke.gd",
@@ -785,12 +786,14 @@
   {
    "frozen": "tests/test_model_fetch.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/model_fetch.gd (+ model_store.gd), which port-map moves to voice (language); port with voice (build step 2)"
   },
   {
    "frozen": "tests/test_model_store.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/model_store.gd (+ core/device_profile.gd), which port-map moves to voice (language: mnn_runtime + model_store + model_fetch); mnn_runtime, mnn.gd and device_profile preload it and voice may not load journal; port with voice (build step 2)"
   },
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
@@ -1131,7 +1134,8 @@
   {
    "frozen": "tests/test_storage_budget_lru.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_memory_policy.gd (SkillMemoryPolicy), which port-map puts in the memory corner (brain): skill_lesson.gd and fusion.gd preload it and brain may not load journal, so it cannot live in journal; port with the memory corner (build step 2)"
   },
   {
    "frozen": "tests/test_studio_app_composition.gd",
