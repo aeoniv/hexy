@@ -894,7 +894,7 @@
    "frozen": "tests/test_sensor_oracle_8x8.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/sensor_oracle.gd -> brain"
+   "reason": "loads scripts/sensor_oracle.gd (senses/UI; it loads core/clock.gd, core/msg.gd, seam.gd -> brain/mnn_runtime.gd)"
   },
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
@@ -1105,8 +1105,15 @@
   {
    "frozen": "tests/test_wedge_trigram_table.gd",
    "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_wedge_trigram_table.gd"
+  },
+  {
+   "frozen": "tests/test_wedge_trigram_table_ui.gd",
+   "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/brain/fly_calcium_radar_2d.gd, fly_brain.gd, fly_connectome.gd"
+   "reason": "the radar checks (TRIGRAM_NAMES, BIO_SECTOR_NAMES) load scripts/brain/fly_calcium_radar_2d.gd (UI, screen step; it loads core/clock.gd, core/geo.gd, social/identity.gd)",
+   "split_of": "tests/test_wedge_trigram_table.gd"
   },
   {
    "frozen": "tests/test_wmn_relation.gd",

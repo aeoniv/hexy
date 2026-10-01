@@ -15,6 +15,12 @@ extends SceneTree
 ##   - a test file the runner would collect (tests/**/test_*.gd,
 ##     tests/acceptance/*.gd) is named by no ported entry -- except the guard
 ##     tests themselves and test_ring.
+## SPLIT PARTS. A frozen file that is mostly pure but has a section needing a
+## load this layer forbids is ported under its own name and the rest is a
+## PART entry: {frozen: "tests/<parent stem>_<part>.gd", split_of: "tests/<parent>.gd",
+## status, reason?}. A part is not a frozen file of its own, so parts are not
+## counted against frozen_green; split_of must name a non-part entry of the
+## ledger and the part's name must extend that entry's stem with "_<part>".
 ## `todo` never fails. Whether a ported test is GREEN is the runner's job:
 ## nothing is run from here.
 ## Negative controls prove each detector fires before trusting its silence.
@@ -24,7 +30,7 @@ const TESTS_ROOT: String = "res://tests"
 const ACCEPTANCE_DIR: String = "res://tests/acceptance"
 const STATUSES: PackedStringArray = ["ported", "deferred", "dropped", "todo"]
 const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal", "shell", "other"]
-const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason"]
+const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
 	"res://tests/test_parity.gd",
@@ -48,10 +54,16 @@ func _initialize() -> void:
 		return
 	var entries: Array = doc["entries"]
 	var total: int = int(doc.get("frozen_green", -1))
-	check(total > 0 and entries.size() == total,
-		"ledger holds %d entries for frozen_green %d" % [entries.size(), total])
+	var parents: Dictionary = {}
+	for e: Variant in entries:
+		if e is Dictionary and not e.has("split_of"):
+			parents[String(e.get("frozen", "?"))] = true
+	check(total > 0 and parents.size() == total and _count_parents(entries) == total,
+		"ledger holds %d frozen entries for frozen_green %d (+%d split parts)" % [
+			_count_parents(entries), total, entries.size() - _count_parents(entries)])
 
 	var counts: Dictionary = {"ported": 0, "deferred": 0, "dropped": 0, "todo": 0}
+	var part_counts: Dictionary = {"ported": 0, "deferred": 0, "dropped": 0, "todo": 0}
 	var seen: Dictionary = {}
 	var claimed: Dictionary = {}
 	var bad: int = 0
@@ -61,11 +73,16 @@ func _initialize() -> void:
 		if e is Dictionary and seen.has(frozen):
 			errs.append("duplicate frozen file")
 		seen[frozen] = true
+		if errs.is_empty() and e.has("split_of"):
+			errs.append_array(_part_errors(e, parents))
 		if not errs.is_empty():
 			bad += 1
 			check(false, "%s: %s" % [frozen, ", ".join(errs)])
 			continue
-		counts[e["status"]] += 1
+		if e.has("split_of"):
+			part_counts[e["status"]] += 1
+		else:
+			counts[e["status"]] += 1
 		if e["status"] == "ported":
 			claimed["res://" + String(e["here"])] = true
 	check(bad == 0, "every ledger entry is well formed (%d bad)" % bad)
@@ -77,7 +94,31 @@ func _initialize() -> void:
 
 	check(true, "parity: ported %d · deferred %d · dropped %d · todo %d of %d" % [
 		counts.ported, counts.deferred, counts.dropped, counts.todo, total])
+	check(true, "split parts: ported %d · deferred %d · dropped %d · todo %d" % [
+		part_counts.ported, part_counts.deferred, part_counts.dropped, part_counts.todo])
 	quit(1 if failed else 0)
+
+
+func _count_parents(entries: Array) -> int:
+	var n: int = 0
+	for e: Variant in entries:
+		if not (e is Dictionary and e.has("split_of")):
+			n += 1
+	return n
+
+
+## Problems with a split part, given the set of non-part frozen names.
+func _part_errors(e: Dictionary, parents: Dictionary) -> PackedStringArray:
+	var errs: PackedStringArray = PackedStringArray()
+	var parent: Variant = e.get("split_of")
+	if not (parent is String and parents.has(parent)):
+		errs.append("split_of %s names no frozen entry" % parent)
+		return errs
+	var stem: String = String(parent).trim_suffix(".gd") + "_"
+	var frozen: String = String(e.get("frozen", ""))
+	if not (frozen.begins_with(stem) and frozen.length() > stem.length() + 3):
+		errs.append("a part of %s must be named %s<part>.gd" % [parent, stem])
+	return errs
 
 
 ## Problems with one entry; `exists` answers whether a res:// file exists.
@@ -175,6 +216,15 @@ func _controls() -> void:
 		"control: an unknown tech is caught")
 	check(not _entry_errors({"frozen": "tests/a.gd", "tech": "q6", "status": "todo", "note": 1}, yes).is_empty(),
 		"control: an unknown key is caught")
+	var parents: Dictionary = {"tests/a.gd": true}
+	check(_part_errors({"frozen": "tests/a_ui.gd", "tech": "q6", "status": "deferred", "reason": "r",
+		"split_of": "tests/a.gd"}, parents).is_empty(), "control: a split part of a known entry is well formed")
+	check(not _part_errors({"frozen": "tests/a_ui.gd", "tech": "q6", "status": "deferred", "reason": "r",
+		"split_of": "tests/b.gd"}, parents).is_empty(), "control: a split part of an unknown entry is caught")
+	check(not _part_errors({"frozen": "tests/b_ui.gd", "tech": "q6", "status": "deferred", "reason": "r",
+		"split_of": "tests/a.gd"}, parents).is_empty(), "control: a split part not named after its parent is caught")
+	check(_count_parents([{"frozen": "tests/a.gd"}, {"frozen": "tests/a_ui.gd", "split_of": "tests/a.gd"}]) == 1,
+		"control: split parts do not count against frozen_green")
 	var orphans: PackedStringArray = _orphans(PackedStringArray([
 		"res://tests/q6/test_a.gd", "res://tests/q6/test_b.gd", "res://tests/test_ring.gd"]),
 		{"res://tests/q6/test_a.gd": true})
