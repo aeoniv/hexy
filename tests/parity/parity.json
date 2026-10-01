@@ -86,8 +86,22 @@
   {
    "frozen": "tests/ixmnn_seam_smoke.gd",
    "tech": "brain",
+   "status": "ported",
+   "here": "tests/voice/test_ixmnn_seam_smoke.gd"
+  },
+  {
+   "frozen": "tests/ixmnn_seam_smoke_cube_seam.gd",
+   "tech": "brain",
+   "status": "dropped",
+   "reason": "1 check (_source: scripts/core/iching/q6.gd contains 'Seam.ixmnn()'): by design q6 may not load voice, so the ported cube (scripts/logic/q6/q6_core.gd) never names the seam; the shell hands the seam's singleton in via Q6Core.attach_native (scripts/integration/hand_ins.gd), proven by tests/voice/test_voice_hand_ins.gd and by _q6 in tests/voice/test_ixmnn_seam_smoke.gd",
+   "split_of": "tests/ixmnn_seam_smoke.gd"
+  },
+  {
+   "frozen": "tests/ixmnn_seam_smoke_senses.gd",
+   "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/brain/mnn_runtime.gd, scripts/seam.gd, scripts/core/mic.gd, scripts/sensor_oracle.gd, core/iching/graph.gd+q6.gd via Seam (voice/senses; build step 2/3)"
+   "reason": "_mic (11 checks), _oracle (8), _desktop (1) and the _source checks of scripts/core/mic.gd and scripts/sensor_oracle.gd (30): load scripts/core/mic.gd (Mic) and scripts/sensor_oracle.gd (SensorOracle), senses, not ported",
+   "split_of": "tests/ixmnn_seam_smoke.gd"
   },
   {
    "frozen": "tests/journey_smoke.gd",
@@ -309,9 +323,9 @@
   {
    "frozen": "tests/test_connectome_plugin_compatibility_voice.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "2 checks (REQUIRED_PLUGIN_VERSION == MnnRuntime.REQUIRES; the current generation is accepted) read scripts/brain/mnn_runtime.gd (voice, build step 2)",
-   "split_of": "tests/test_connectome_plugin_compatibility.gd"
+   "status": "ported",
+   "split_of": "tests/test_connectome_plugin_compatibility.gd",
+   "here": "tests/voice/test_connectome_plugin_compatibility_voice.gd"
   },
   {
    "frozen": "tests/test_connectome_realpack.gd",
@@ -567,9 +581,9 @@
   {
    "frozen": "tests/test_ffbrain_encode_ref_parity_voice.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "gates 1-3 (11 checks: seam == manual loop, reset between calls, == tests/fixtures/ffbrain_encode_golden.txt): call MnnRuntime.ffbrain_encode, scripts/brain/mnn_runtime.gd (voice, build step 2); the golden fixture moves with them",
-   "split_of": "tests/test_ffbrain_encode_ref_parity.gd"
+   "status": "ported",
+   "split_of": "tests/test_ffbrain_encode_ref_parity.gd",
+   "here": "tests/voice/test_ffbrain_encode_ref_parity_voice.gd"
   },
   {
    "frozen": "tests/test_ffbrain_full.gd",
@@ -788,14 +802,21 @@
   {
    "frozen": "tests/test_model_fetch.gd",
    "tech": "journal",
-   "status": "deferred",
-   "reason": "loads scripts/brain/model_fetch.gd (+ model_store.gd), which port-map moves to voice (language); port with voice (build step 2)"
+   "status": "ported",
+   "here": "tests/voice/test_model_fetch.gd"
   },
   {
    "frozen": "tests/test_model_store.gd",
    "tech": "journal",
+   "status": "ported",
+   "here": "tests/voice/test_model_store.gd"
+  },
+  {
+   "frozen": "tests/test_model_store_device.gd",
+   "tech": "journal",
    "status": "deferred",
-   "reason": "loads scripts/brain/model_store.gd (+ core/device_profile.gd), which port-map moves to voice (language: mnn_runtime + model_store + model_fetch); mnn_runtime, mnn.gd and device_profile preload it and voice may not load journal; port with voice (build step 2)"
+   "reason": "Test 6 (DeviceProfile.resolve on a Fold-sized page, 2 asserts): loads scripts/core/device_profile.gd (DeviceProfile; baseline tech senses, tests/test_device_profile.gd todo) -- it preloads model_store.gd (voice), and senses may load nothing, so its owner must place it (voice or shell) before this part can run",
+   "split_of": "tests/test_model_store.gd"
   },
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",

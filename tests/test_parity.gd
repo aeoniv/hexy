@@ -39,6 +39,7 @@ const OWN: PackedStringArray = [
 	"res://tests/test_ring.gd",
 	"res://tests/brain/test_oracle_manifest_reader.gd",
 	"res://tests/journal/test_store_hand_ins.gd",
+	"res://tests/voice/test_voice_hand_ins.gd",
 ]
 
 var failed: bool = false
