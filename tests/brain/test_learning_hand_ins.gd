@@ -2,8 +2,7 @@ extends SceneTree
 ## OWN TEST (s2 learning): what each learning-cluster receiver does with
 ## NOTHING handed in, then that HandIns.wire() makes the same call work. The
 ## hand-ins are the ones scripts/integration/hand_ins.gd lists for the memory
-## corner (LightAdapter, SensorRig, SkillLesson, LearningCoordinator,
-## LearningTrainingBackend, LearningMotionCapture, SensorOracle,
+## corner (LightAdapter, SensorRig, SkillLesson, SensorOracle,
 ## WatcherSessionAnchor, MicBandFeed). Each static is reset to null first, so
 ## the order of this file does not depend on a fresh process.
 
@@ -11,9 +10,6 @@ const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
 const SensorRigScript = preload("res://scripts/logic/senses/learning/sensor_rig.gd")
 const SkillLessonScript = preload("res://scripts/logic/brain/learning/skill_lesson.gd")
-const CoordinatorScript = preload("res://scripts/logic/brain/learning/coordinator.gd")
-const BackendScript = preload("res://scripts/logic/brain/learning/training_backend.gd")
-const MotionCaptureScript = preload("res://scripts/logic/senses/learning/motion_capture.gd")
 const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
 const AnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
 const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
@@ -62,14 +58,10 @@ func _initialize() -> void:
 	_light(false)
 	_rig(false)
 	_lesson_names()
-	_coordinator(false)
-	_backend_and_capture(false)
 	_oracle_and_anchor(false)
 	HandIns.wire()
 	_light(true)
 	_rig(true)
-	_coordinator(true)
-	_backend_and_capture(true)
 	_oracle_and_anchor(true)
 	_unwire()
 	quit(1 if failed else 0)
@@ -82,10 +74,6 @@ func _unwire() -> void:
 	SensorRigScript.oracle_feed_script = null
 	SensorRigScript.safe_write = null
 	SkillLessonScript.msg_schema = null
-	CoordinatorScript.consents = null
-	BackendScript.seam = null
-	MotionCaptureScript.seam = null
-	MotionCaptureScript.contracts = null
 	SensorOracleScript.seam = null
 	SensorOracleScript.msg_schema = null
 	AnchorScript.seam = null
@@ -144,36 +132,6 @@ func _lesson_names() -> void:
 	probe.fill(1.0)
 	check(lesson.recall_skills(probe, 5).is_empty(), "but never recalled by a vector it does not have")
 	lesson.free()
-
-
-func _coordinator(wired: bool) -> void:
-	var c = CoordinatorScript.new()
-	var body: bool = bool(c._consent_resolver.call("body"))
-	if wired:
-		check(body == bool(load("res://scripts/logic/senses/consents.gd").resolve("body", false)),
-			"wired: the coordinator asks Consents")
-	else:
-		check(not body, "no Consents handed in: every consent reads not granted")
-	c.free()
-
-
-func _backend_and_capture(wired: bool) -> void:
-	var backend = BackendScript.new()
-	check(not bool(backend.learning_capabilities().get("available", true)),
-		"headless the trainer is unavailable (wired=%s)" % wired)
-	var capture = MotionCaptureScript.new(FakePlugin.new())
-	var caps: Dictionary = capture.learning_capabilities()
-	if wired:
-		check(String(caps.get("reason_code", "")) != "capture_plugin_version_missing",
-			"wired: the capture reads the plugin's version through the seam")
-		check(capture._validate_request({}) != "learning_contracts_absent",
-			"wired: requests are checked against LearningContracts")
-	else:
-		check(String(caps.get("reason_code", "")) == "capture_plugin_version_missing",
-			"no Seam handed in: an injected plugin's version reads empty")
-		check(capture._validate_request({"session_id": "a"}) == "learning_contracts_absent",
-			"no LearningContracts handed in: every request is refused")
-	capture.free()
 
 
 func _oracle_and_anchor(wired: bool) -> void:

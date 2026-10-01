@@ -1,8 +1,12 @@
 extends SceneTree
 
 const Contracts := preload("res://scripts/logic/brain/learning/contracts.gd")
-const Coordinator := preload("res://scripts/logic/brain/learning/coordinator.gd")
-const StoreScript := preload("res://scripts/logic/brain/learning/store.gd")
+## PORT SPLIT (s2 learning, owner decision): the LearningContracts checks run
+## here (contracts.gd stays: skill_contracts and teaching_support load it).
+## _test_action_acknowledgement, _test_organism_context and
+## _test_pause_cancels_training (8 checks) exercise the coordinator and its
+## store, the core_learning trainer cluster, dropped: the dropped part
+## tests/test_core_learning_contracts_coordinator.gd.
 
 class FakeCharacter:
 	extends RefCounted
@@ -69,9 +73,6 @@ func _initialize() -> void:
 	_check(Contracts.validate_evidence(fixture) == "fixture_is_not_physical_evidence",
 		"unit fixture cannot become physical evidence")
 	_test_evaluation(records, by_id, snapshot)
-	_test_action_acknowledgement()
-	_test_organism_context()
-	_test_pause_cancels_training()
 	quit(0 if _failures == 0 else 1)
 
 
@@ -114,62 +115,6 @@ func _test_evaluation(records: Array, by_id: Dictionary, snapshot: Dictionary) -
 	wrong_lineage["heldout_trial_ids"] = ["trial-other"]
 	_check(Contracts.validate_evaluation(wrong_lineage, candidate, by_id, snapshot, true) == "heldout_lineage_mismatch",
 		"evaluation must name the registered held-out trials")
-
-
-func _test_action_acknowledgement() -> void:
-	var coordinator := Coordinator.new()
-	var attempt_result := coordinator.record_action_attempt("event-1", "binding-1", "revision-1")
-	_check(bool(attempt_result.get("ok", false)), "action attempt is separately recorded")
-	var attempt_id := String(attempt_result["attempt"]["attempt_id"])
-	var submitted := coordinator.acknowledge_action(attempt_id,
-		{"attempt_id": attempt_id, "event_id": "event-1", "binding_id": "binding-1",
-			"revision_id": "revision-1", "status": "submitted", "delivery_level": "none"})
-	_check(not bool(submitted.get("ok", true)), "software submission is not execution acknowledgement")
-	var executed := coordinator.acknowledge_action(attempt_id, {"attempt_id": attempt_id,
-		"event_id": "event-1", "binding_id": "binding-1", "revision_id": "revision-1",
-		"status": "executed", "delivery_level": "physical_actuation",
-		"executed_at_usec": int(attempt_result["attempt"]["requested_at_usec"]) + 1})
-	_check(bool(executed.get("executed", false)), "physical receipt acknowledges execution")
-	coordinator.free()
-
-
-func _test_organism_context() -> void:
-	var state := {"kc_active": [9, 2, 5], "kc_count": 3,
-		"dominant_trigram": "Thunder", "phase": "Day"}
-	var coordinator := Coordinator.new()
-	coordinator.bind(null, null, StoreScript.new("res://scratch/core-learning-context-test"),
-		FakeOrganismStore.new(state))
-	var first: Dictionary = coordinator.organism_context_snapshot()
-	var second: Dictionary = coordinator.organism_context_snapshot()
-	_check(String(first.get("context_id", "")).begins_with("orgctx-"),
-		"coordinator derives a versioned organism context id")
-	_check(first == second and first.get("kc_active", []) == [2, 5, 9],
-		"organism context id uses stable sorted sparse state")
-	coordinator.free()
-
-
-func _test_pause_cancels_training() -> void:
-	var backend := FakeLifecycleBackend.new()
-	var store := FakeLifecycleStore.new()
-	var coordinator := Coordinator.new()
-	var emitted_errors: Array = []
-	coordinator.learning_error.connect(func(value: Dictionary) -> void: emitted_errors.append(value))
-	coordinator.bind(null, backend, store)
-	coordinator.set("_jobs", {"job-foreground": {"candidate": {"state": "training",
-		"candidate_id": "candidate-foreground", "revision_id": "revision-foreground",
-		"dataset_hash": "d".repeat(64)}}})
-	coordinator.notification(Node.NOTIFICATION_APPLICATION_PAUSED)
-	_check(backend.cancelled == ["job-foreground"],
-		"application pause cancels native foreground training")
-	_check((coordinator.get("_jobs") as Dictionary).is_empty() \
-			and not store.saved.is_empty() and String(store.saved[0].get("state", "")) == "cancelled",
-		"pause persists a terminal cancelled candidate instead of leaving a live job")
-	backend.training_result.emit({"ok": false, "job_id": "job-foreground",
-		"candidate_id": "candidate-foreground", "revision_id": "revision-foreground",
-		"dataset_hash": "d".repeat(64), "error": {"code": "cancelled"}})
-	_check(emitted_errors.is_empty() and store.saved.size() == 1,
-		"identity-matched late cancellation completion is ignored without a false error")
-	coordinator.free()
 
 
 func _records() -> Array:

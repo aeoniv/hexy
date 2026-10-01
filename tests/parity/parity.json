@@ -2,7 +2,11 @@
  "about": "Parity ledger: one entry per GREEN test of the frozen source (sdlc/hexy/baseline.json). status: ported (here = the test in this repo) | deferred | dropped (reason required) | todo. Seeded by tools/parity_seed.py; checked by tests/test_parity.gd.",
  "frozen_green": 217,
  "notes": {
-  "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd."
+  "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd.",
+  "tests/test_fusion_disabled_below_minimums.gd": "fusion.gd (scripts/logic/brain/learning/fusion.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision. Same for tests/test_fusion_weights_shrinkage.gd.",
+  "tests/test_core_learning_input_catalog.gd": "input_catalog.gd (scripts/logic/senses/learning/input_catalog.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision.",
+  "scripts/logic/senses/sensor_oracle.gd": "SensorOracle emits unmeasured defaults as readings with no seam (frozen behaviour); must be made absent-aware before the ring uses it",
+  "scripts/logic/senses/learning/sources/motion_source.gd": "MotionSource, MagneticSource and TiltSource report available with no provider and read Input.get_accelerometer/gyroscope/magnetometer/gravity, zeros on desktop recorded as samples (frozen behaviour). Not changed in s2 learning: tests/senses/test_sensor_sources_headless.gd:39-43 (frozen tests/test_sensor_sources_headless.gd:38-43) asserts they are available from the live Input feed with no provider. Owner decision needed before making them absent-aware."
  },
  "entries": [
   {
@@ -154,8 +158,8 @@
   {
    "frozen": "tests/ixmnn_seam_smoke_oracle_seam.gd",
    "tech": "senses",
-   "status": "dropped",
-   "reason": "1 check (_source: scripts/sensor_oracle.gd contains 'Seam.ixmnn()'): senses may not load voice, so the ported oracle (scripts/logic/senses/sensor_oracle.gd) reaches the singleton through the handed-in SensorOracle.seam (scripts/integration/hand_ins.gd); proven by _oracle in tests/voice/test_ixmnn_seam_smoke.gd. (The ported file still carries the frozen comment naming `Seam.ixmnn()`, so a text match would pass for the wrong reason.)",
+   "status": "ported",
+   "here": "tests/voice/test_ixmnn_seam_smoke.gd",
    "split_of": "tests/ixmnn_seam_smoke.gd"
   },
   {
@@ -460,14 +464,14 @@
   {
    "frozen": "tests/test_core_learning_active_prediction.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_learning_active_prediction.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/coordinator.gd, motion_capture.gd, removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_core_learning_backend.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_learning_backend.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/training_backend.gd, removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
@@ -476,10 +480,17 @@
    "here": "tests/brain/test_core_learning_contracts.gd"
   },
   {
+   "frozen": "tests/test_core_learning_contracts_coordinator.gd",
+   "tech": "brain",
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. _test_action_acknowledgement, _test_organism_context, _test_pause_cancels_training (8 checks) drive scripts/core/learning/coordinator.gd and learning/store.gd, removed from the port; the LearningContracts checks stay ported (contracts.gd is loaded by skill_contracts and teaching_support)",
+   "split_of": "tests/test_core_learning_contracts.gd"
+  },
+  {
    "frozen": "tests/test_core_learning_evaluator.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_learning_evaluator.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/coordinator.gd, motion_capture.gd, removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_core_learning_input_catalog.gd",
@@ -496,14 +507,14 @@
   {
    "frozen": "tests/test_core_learning_motion_capture.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_core_learning_motion_capture.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/motion_capture.gd, removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_core_learning_training_metrics.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_learning_training_metrics.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/coordinator.gd (+ learning store.gd), removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_core_mnn.gd",
@@ -1184,8 +1195,8 @@
   {
    "frozen": "tests/test_robust_state_scorer.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_robust_state_scorer.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/scorers/robust_state_v1.gd (no reference outside tests), removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_safe_write.gd",
@@ -1340,8 +1351,8 @@
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_state_skill_end_to_end.gd"
+   "status": "dropped",
+   "reason": "core_learning trainer cluster: constructed but never used by the frozen product (app.gd binds it and nothing calls it); the fly brain learns. Exercises scripts/core/learning/scorers/robust_state_v1.gd (no reference outside tests), removed from the port (s2 learning, owner decision)"
   },
   {
    "frozen": "tests/test_storage_budget_lru.gd",

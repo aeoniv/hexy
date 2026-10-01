@@ -24,10 +24,16 @@ extends SceneTree
 ##     oracle are back (part tests/ixmnn_seam_smoke_oracle.gd): SensorOracle is
 ##     ported (scripts/logic/senses/sensor_oracle.gd) and takes the seam as a
 ##     hand-in (SensorOracle.seam), so _oracle calls HandIns.wire() first (TEST
-##     EDIT: one added line, no assertion changed). "the oracle reaches for it
-##     through the one accessor" (sensor_oracle.gd contains "Seam.ixmnn()") is
-##     the dropped part tests/ixmnn_seam_smoke_oracle_seam.gd, as for the cube:
-##     senses may not load voice, the shell hands the seam in.
+##     EDIT: one added line, no assertion changed).
+##   - "the oracle reaches for it through the one accessor" (part
+##     tests/ixmnn_seam_smoke_oracle_seam.gd): frozen, a source-text check that
+##     sensor_oracle.gd contains "Seam.ixmnn()". Senses may not load voice, so
+##     the ported oracle reaches the seam only through the handed-in
+##     SensorOracle.seam; the same label is now asserted IN CODE at the end of
+##     _oracle: with the seam attached but SensorOracle.seam taken away, the
+##     oracle reaches nothing (TEST EDIT: a behavioural check in place of the
+##     text match, which the frozen comment in the ported file would satisfy
+##     for the wrong reason).
 ##   - "the cube reaches for it through the one accessor" (q6.gd contains
 ##     "Seam.ixmnn()") is the dropped part tests/ixmnn_seam_smoke_cube_seam.gd:
 ##     q6 may not load voice, so the ported cube never names the seam; the
@@ -223,6 +229,18 @@ func _oracle() -> void:
 	check(absf(oracle.current_proximity - 2.0) < 0.001, "a missing sensor does not overwrite")
 	check(absf(oracle.current_battery - 0.75) < 0.001, "nor does a missing battery")
 	oracle.free()
+
+	# The one accessor: the seam still answers the fake, but with the hand-in
+	# taken away the oracle has no other road to the singleton.
+	SensorOracle.seam = null
+	fake.calls.clear()
+	var unwired := SensorOracle.new()
+	unwired._sample_hardware_extensions()
+	check(Seam.ixmnn() == fake and not fake.calls.has("get_ambient_lux")
+			and not fake.calls.has("get_proximity") and not fake.calls.has("get_battery_level"),
+		"the oracle reaches for it through the one accessor")
+	unwired.free()
+	HandIns.wire()
 
 
 func _desktop() -> void:

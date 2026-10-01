@@ -32,10 +32,6 @@ extends RefCounted
 ##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
 ##   SkillLesson.msg_schema (brain)       HexyMsg (mesh)           preload core/msg.gd (+ named HexyTopic)
 ##   DuetCue.name_rule (mesh)             TeachingSupport (brain)  called TeachingSupport.validate_skill_name
-##   LearningCoordinator.consents (brain) Consents (senses)        called Consents.resolve / BODY / VOICE
-##   LearningTrainingBackend.seam (brain) Seam (voice)             preload scripts/seam.gd
-##   LearningMotionCapture.seam (senses)  Seam (voice)             preload scripts/seam.gd
-##   LearningMotionCapture.contracts (senses) LearningContracts (brain) preload core/learning/contracts.gd
 ##   SensorOracle.seam (senses)           Seam (voice)             preload scripts/seam.gd
 ##   SensorOracle.msg_schema (senses)     HexyMsg (mesh)           called HexyMsg.sense
 ##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
@@ -115,10 +111,6 @@ const OracleFeedScript = preload("res://scripts/logic/q6/oracle_feed.gd")
 const SkillLessonScript = preload("res://scripts/logic/brain/learning/skill_lesson.gd")
 const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
 const TeachingSupportScript = preload("res://scripts/logic/brain/learning/teaching_support.gd")
-const LearningCoordinatorScript = preload("res://scripts/logic/brain/learning/coordinator.gd")
-const LearningTrainingBackendScript = preload("res://scripts/logic/brain/learning/training_backend.gd")
-const LearningMotionCaptureScript = preload("res://scripts/logic/senses/learning/motion_capture.gd")
-const LearningContractsScript = preload("res://scripts/logic/brain/learning/contracts.gd")
 const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
 const SessionAnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
 const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
@@ -152,10 +144,6 @@ static func wire() -> void:
 	SensorRigScript.safe_write = SafeWriteScript
 	SkillLessonScript.msg_schema = HexyMsgScript
 	DuetCueScript.name_rule = TeachingSupportScript
-	LearningCoordinatorScript.consents = ConsentsScript
-	LearningTrainingBackendScript.seam = SeamScript
-	LearningMotionCaptureScript.seam = SeamScript
-	LearningMotionCaptureScript.contracts = LearningContractsScript
 	SensorOracleScript.seam = SeamScript
 	SensorOracleScript.msg_schema = HexyMsgScript
 	SessionAnchorScript.seam = SeamScript
