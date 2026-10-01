@@ -139,8 +139,8 @@
   {
    "frozen": "tests/q6_cast_version.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal; not ported)"
+   "status": "ported",
+   "here": "tests/q6/test_q6_cast_version.gd"
   },
   {
    "frozen": "tests/q6_core.gd",
@@ -229,7 +229,7 @@
    "frozen": "tests/test_cast_bus.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported"
+   "reason": "loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)"
   },
   {
    "frozen": "tests/test_character_changing_line.gd",
@@ -340,8 +340,8 @@
   {
    "frozen": "tests/test_core_iching_store.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "_test_store, _test_two_figures (38 checks): load scripts/core/store.gd (HexyStore, journal; not ported)",
+   "status": "ported",
+   "here": "tests/journal/test_core_iching_store.gd",
    "split_of": "tests/test_core_iching.gd"
   },
   {
@@ -414,7 +414,7 @@
    "frozen": "tests/test_core_pacing_store.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "_test_alchemy (10 checks): loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported",
+   "reason": "_test_alchemy (10 checks): loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)",
    "split_of": "tests/test_core_pacing.gd"
   },
   {
@@ -881,7 +881,7 @@
    "frozen": "tests/test_prior_stillness_store.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "_test_flag_off, _test_q6_mass (6 checks) load scripts/core/config.gd (HexyConfig) and scripts/core/store.gd (HexyStore, journal)",
+   "reason": "_test_flag_off, _test_q6_mass (6 checks): load scripts/core/config.gd (HexyConfig) and scripts/senses/senses.gd (Senses, senses.bind(store)); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)",
    "split_of": "tests/test_prior_stillness.gd"
   },
   {
