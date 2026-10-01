@@ -567,7 +567,7 @@
    "frozen": "tests/test_duet_exchange.gd",
    "tech": "mesh",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/* (brain memory corner, build step 2), not ported; scripts/core/wmn/duet_exchange.gd, which only this test drives, waits with it"
+   "reason": "every lesson in it is a real SkillLesson: loads scripts/core/learning/skill_lesson.gd, skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported. duet_exchange.gd itself is ported (scripts/logic/mesh/duet_exchange.gd; the frozen app also loads it, glass/app.gd)"
   },
   {
    "frozen": "tests/test_duet_glass.gd",

@@ -21,6 +21,8 @@ const CastScript = preload("res://scripts/logic/q6/cast.gd")
 const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
+const DuetSessionScript = preload("res://scripts/logic/mesh/duet_session.gd")
+const DuetExchangeScript = preload("res://scripts/logic/mesh/duet_exchange.gd")
 
 var failed: bool = false
 
@@ -178,6 +180,15 @@ func _duet_name_rule() -> void:
 	check(minted == cue and DuetCueScript.validate(cue),
 		"a handed-in rule mints and accepts the same cue the frozen file did")
 	DuetCueScript.name_rule = null
+	# DuetExchange (ported, its frozen test waits on SkillLesson): it attaches
+	# to one session, and with no fabric it issues nothing.
+	var session: Node = DuetSessionScript.new()
+	var exchange: RefCounted = DuetExchangeScript.new()
+	exchange.attach(session)
+	check(session.register_exchange(exchange) and not session.register_exchange(DuetExchangeScript.new()),
+		"DuetExchange attaches to one DuetSession, and a second exchange is refused")
+	check(exchange.issue_call("sid", cue) == "", "with no fabric an exchange issues no call")
+	session.free()
 
 
 func check(ok: bool, label: String) -> void:
