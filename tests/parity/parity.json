@@ -5,7 +5,15 @@
   {
    "frozen": "tests/acts_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_acts_smoke.gd"
+  },
+  {
+   "frozen": "tests/acts_smoke_app.gd",
+   "tech": "shell",
+   "status": "deferred",
+   "reason": "_test_the_app_producer (11 checks): load(\"res://scenes/hexy.tscn\") boots the frozen app, whose script scripts/glass/app.gd (HexyApp, shell) is the pheromone -> speaker Act producer; not ported. HexyActs, HexyTopic, HexyMsg and Broker are ported (scripts/logic/mesh/)",
+   "split_of": "tests/acts_smoke.gd"
   },
   {
    "frozen": "tests/bag_replay.gd",
@@ -29,8 +37,9 @@
   },
   {
    "frozen": "tests/brain_bus_smoke.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_brain_bus_smoke.gd"
   },
   {
    "frozen": "tests/broker_smoke.gd",
@@ -56,7 +65,8 @@
   {
    "frozen": "tests/device_facts_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/device_facts.gd, which delegates to scripts/brain/model_store.gd (ModelStore, the model runtime: voice), not ported"
   },
   {
    "frozen": "tests/fabric_smoke.gd",
@@ -193,7 +203,8 @@
   {
    "frozen": "tests/test_addon_bus.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/addon.gd (HexyAddon) and scripts/core/addons.gd (HexyAddons, the add-on scanner: senses, build step 3) and scripts/core/config.gd (HexyConfig), not ported; HexyTopic, Broker and the store are ported"
   },
   {
    "frozen": "tests/test_addon_ecoloc.gd",
@@ -376,8 +387,9 @@
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, store.gd, teaching_support.gd (+ consents.gd, safe_write.gd) (memory corner, build step 2); not a mesh file among them"
   },
   {
    "frozen": "tests/test_core_learning_evaluator.gd",
@@ -505,42 +517,50 @@
   {
    "frozen": "tests/test_duet_cues.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported; duet_cue.gd and duet_session.gd are ported (scripts/logic/mesh/)"
   },
   {
    "frozen": "tests/test_duet_device_flow.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd and scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (brain memory corner), not ported"
   },
   {
    "frozen": "tests/test_duet_exchange.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/* (brain memory corner, build step 2), not ported; scripts/core/wmn/duet_exchange.gd, which only this test drives, waits with it"
   },
   {
    "frozen": "tests/test_duet_glass.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd (Cards) and scripts/core/learning/skill_lesson.gd (SkillLesson, brain memory corner), not ported"
   },
   {
    "frozen": "tests/test_duet_lifecycle.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_lifecycle.gd"
   },
   {
    "frozen": "tests/test_duet_pairing.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell) and scripts/core/qwen/cards.gd (Cards), not ported; Wmn is ported"
   },
   {
    "frozen": "tests/test_duet_session.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_session.gd"
   },
   {
    "frozen": "tests/test_duet_sound_gate.gd",
-   "tech": "voice",
-   "status": "todo"
+   "tech": "mesh",
+   "status": "ported",
+   "here": "tests/mesh/test_duet_sound_gate.gd"
   },
   {
    "frozen": "tests/test_dyad.gd",
@@ -551,7 +571,8 @@
   {
    "frozen": "tests/test_dyad_bridge.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/dyad_bridge.gd (glass, shell), not ported; Dyad is ported (scripts/logic/q6/dyad.gd)"
   },
   {
    "frozen": "tests/test_eight_views.gd",
@@ -873,7 +894,8 @@
   {
    "frozen": "tests/test_peer_hypergram_integration.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/peer_sheet.gd, bubble.gd and dyad_bridge.gd (glass, shell; peer_sheet reaches seam.gd -> brain/mnn_runtime.gd), not ported; Dyad and Identity are ported"
   },
   {
    "frozen": "tests/test_practice_lifecycle.gd",
@@ -1005,7 +1027,8 @@
   {
    "frozen": "tests/test_seat_bus.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/senses/senses.gd (Senses) with senses/sense.gd, senses/human/* and senses/machine/* (senses, build step 3), not ported; the bus (HexyTopic, HexyMsg), the store and Pacing are ported"
   },
   {
    "frozen": "tests/test_sense_from_skill.gd",
@@ -1110,7 +1133,8 @@
   {
    "frozen": "tests/test_skill_record_exchange.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/* (brain memory corner, build step 2), not ported; Wmn.send_skill_record/ingest_skill are ported"
   },
   {
    "frozen": "tests/test_skill_reward_event.gd",
@@ -1183,12 +1207,14 @@
   {
    "frozen": "tests/test_watcher_contracts.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/watcher/contracts.gd (WatcherContracts) and scripts/core/watcher/receipts.gd (WatcherReceipts): the skill watcher, not a mesh file, not ported"
   },
   {
    "frozen": "tests/test_watcher_contracts_v3.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/watcher/contracts_v3.gd (WatcherContractsV3): the skill watcher, not a mesh file, not ported"
   },
   {
    "frozen": "tests/test_watcher_dedupe.gd",

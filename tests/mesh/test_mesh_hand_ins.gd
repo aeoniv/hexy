@@ -20,6 +20,7 @@ const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const CastScript = preload("res://scripts/logic/q6/cast.gd")
 const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
+const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
 
 var failed: bool = false
 
@@ -28,6 +29,7 @@ func _initialize() -> void:
 	_schema_out()
 	_mesh_peer_door()
 	_q6_in()
+	_duet_name_rule()
 	quit(1 if failed else 0)
 
 
@@ -139,6 +141,43 @@ func _q6_in() -> void:
 	for v: int in CastScript.throws_of(5, 1):
 		throws.append(v)
 	check(WmnScript._throws_of({}, 5, 1) == throws, "and derived throws are Cast.throws_of")
+
+
+## IN: DuetCue.name_rule, the skill-name rule (TeachingSupport, not ported).
+class FakeLesson extends RefCounted:
+	var skill_id: String = "skill-1"
+	func consent_granted() -> bool:
+		return true
+	func confirmed_skill_name() -> String:
+		return "wave hello"
+	func exemplar_count() -> int:
+		return 2
+	func revision() -> int:
+		return 3
+	func last_scored_ms() -> int:
+		return 5000
+
+
+class LettersRule extends RefCounted:
+	static func validate_skill_name(raw: Variant) -> String:
+		return "" if raw is String and not String(raw).is_empty() else "bad"
+
+
+func _duet_name_rule() -> void:
+	DuetCueScript.name_rule = null
+	var lesson := FakeLesson.new()
+	var score: Dictionary = {"ok": true, "verdict": "recognized", "revision": 3, "s": 0.9}
+	check(DuetCueScript.from_lesson(lesson, score, 1000).is_empty(),
+		"no name rule: no learned cue is minted")
+	var cue: Dictionary = {"v": DuetCueScript.VERSION, "skill_id": "skill-1", "name": "wave hello",
+		"revision": 3, "consent": true,
+		"recognition": {"verdict": "recognized", "s": 0.9, "t_ns": 1000, "scored_ms": 5000}}
+	check(not DuetCueScript.validate(cue), "and none is accepted")
+	DuetCueScript.name_rule = LettersRule
+	var minted: Dictionary = DuetCueScript.from_lesson(lesson, score, 1000)
+	check(minted == cue and DuetCueScript.validate(cue),
+		"a handed-in rule mints and accepts the same cue the frozen file did")
+	DuetCueScript.name_rule = null
 
 
 func check(ok: bool, label: String) -> void:

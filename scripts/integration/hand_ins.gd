@@ -21,6 +21,7 @@ extends RefCounted
 ##   FlySkillMemory.encoder_factory        voice: MnnRuntime.new
 ##   MeshPeer.adapter_script (mesh)        senses: MeshAdapter (scripts/adapters/mesh_adapter.gd)
 ##   Wmn.config_peek (mesh)                HexyConfig.peek (scripts/core/config.gd)
+##   DuetCue.name_rule (mesh)              brain: TeachingSupport (scripts/core/learning/teaching_support.gd)
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
