@@ -416,7 +416,8 @@
   {
    "frozen": "tests/test_dtw_ruler_generic_dims.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/q6/test_dtw_ruler_generic_dims.gd"
   },
   {
    "frozen": "tests/test_duet_cues.gd",
@@ -580,8 +581,8 @@
   {
    "frozen": "tests/test_habits_q6.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/brain/character.gd"
+   "status": "ported",
+   "here": "tests/q6/test_habits_q6.gd"
   },
   {
    "frozen": "tests/test_hexy_character.gd",
