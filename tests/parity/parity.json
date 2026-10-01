@@ -64,9 +64,9 @@
   {
    "frozen": "tests/fly_brain_smoke_words.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "test 4, ReadingWords tri-lingual observations (39 checks): loads scripts/creature/reading_words.gd (words for the screen/voice, not brain)",
-   "split_of": "tests/fly_brain_smoke.gd"
+   "status": "ported",
+   "split_of": "tests/fly_brain_smoke.gd",
+   "here": "tests/voice/test_fly_brain_smoke_words.gd"
   },
   {
    "frozen": "tests/gauge_smoke.gd",
@@ -158,7 +158,8 @@
   {
    "frozen": "tests/qwen_cards_smoke.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/voice/test_qwen_cards_smoke.gd"
   },
   {
    "frozen": "tests/senses_smoke.gd",
@@ -168,7 +169,8 @@
   {
    "frozen": "tests/sentence_smoke.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/voice/test_sentence_smoke.gd"
   },
   {
    "frozen": "tests/stage_smoke.gd",
@@ -414,9 +416,9 @@
   {
    "frozen": "tests/test_core_pacing_voice.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "one check of _test_pacing_rides_one_cube (Q6Embed.cloud width): loads scripts/core/mnn/q6_embed.gd (voice, build step 2)",
-   "split_of": "tests/test_core_pacing.gd"
+   "status": "ported",
+   "split_of": "tests/test_core_pacing.gd",
+   "here": "tests/voice/test_core_pacing_voice.gd"
   },
   {
    "frozen": "tests/test_core_pacing_store.gd",
@@ -1150,8 +1152,8 @@
   {
    "frozen": "tests/test_thought_drive.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/qwen/thought_drive.gd (voice, build step 2)"
+   "status": "ported",
+   "here": "tests/voice/test_thought_drive.gd"
   },
   {
    "frozen": "tests/test_vision_source_gates.gd",
