@@ -934,9 +934,9 @@
   },
   {
    "frozen": "tests/test_mic_band_feed.gd",
-   "tech": "voice",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd, core/learning/mic_band_feed.gd, core/learning/sources/mic_source.gd + sensor_source.gd (learning), core/watcher/plugin_surface.gd + session_anchor.gd (senses watcher) and core/broker.gd (mesh) -- not ported; its voice loads (mnn_runtime, model_store, seam) are ported"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_mic_band_feed.gd"
   },
   {
    "frozen": "tests/test_mic_consent_revocation_voids_window.gd",

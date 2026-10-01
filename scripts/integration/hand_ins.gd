@@ -38,6 +38,8 @@ extends RefCounted
 ##   LearningMotionCapture.contracts (senses) LearningContracts (brain) preload core/learning/contracts.gd
 ##   SensorOracle.seam (senses)           Seam (voice)             preload scripts/seam.gd
 ##   SensorOracle.msg_schema (senses)     HexyMsg (mesh)           called HexyMsg.sense
+##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
+##   MicBandFeed.seam (senses)            Seam (voice)             preload scripts/seam.gd
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
@@ -56,6 +58,8 @@ extends RefCounted
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
 ##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)
+## (MicBandFeed has no class_name: the row names the script
+## scripts/logic/senses/learning/mic_band_feed.gd.)
 ##
 ## What each voice hand-in is with no plugin (desktop, headless, every test):
 ##   Q6Core gets null -> the desktop arithmetic, exactly as when the seam
@@ -116,6 +120,8 @@ const LearningTrainingBackendScript = preload("res://scripts/logic/brain/learnin
 const LearningMotionCaptureScript = preload("res://scripts/logic/senses/learning/motion_capture.gd")
 const LearningContractsScript = preload("res://scripts/logic/brain/learning/contracts.gd")
 const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
+const SessionAnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
+const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
 
 
 static func wire() -> void:
@@ -149,3 +155,5 @@ static func wire() -> void:
 	LearningMotionCaptureScript.contracts = LearningContractsScript
 	SensorOracleScript.seam = SeamScript
 	SensorOracleScript.msg_schema = HexyMsgScript
+	SessionAnchorScript.seam = SeamScript
+	MicBandFeedScript.seam = SeamScript

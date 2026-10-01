@@ -67,6 +67,10 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/voice/seam.gd"],
 	"SensorOracle.msg_schema": ["res://scripts/logic/senses/sensor_oracle.gd", "msg_schema",
 		"res://scripts/logic/mesh/msg.gd"],
+	"WatcherSessionAnchor.seam": ["res://scripts/logic/senses/watcher/session_anchor.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
+	"MicBandFeed.seam": ["res://scripts/logic/senses/learning/mic_band_feed.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->
