@@ -525,7 +525,15 @@
   {
    "frozen": "tests/test_ffbrain_encode_ref_parity.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_ffbrain_encode_ref_parity.gd"
+  },
+  {
+   "frozen": "tests/test_ffbrain_encode_ref_parity_voice.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "gates 1-3 (11 checks: seam == manual loop, reset between calls, == tests/fixtures/ffbrain_encode_golden.txt): call MnnRuntime.ffbrain_encode, scripts/brain/mnn_runtime.gd (voice, build step 2); the golden fixture moves with them",
+   "split_of": "tests/test_ffbrain_encode_ref_parity.gd"
   },
   {
    "frozen": "tests/test_ffbrain_full.gd",
