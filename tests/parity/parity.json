@@ -437,32 +437,32 @@
   {
    "frozen": "tests/test_core_learning_active_prediction.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, motion_capture.gd (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_core_learning_active_prediction.gd"
   },
   {
    "frozen": "tests/test_core_learning_backend.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/training_backend.gd (memory corner, build step 2; not ported)"
+   "status": "ported",
+   "here": "tests/brain/test_core_learning_backend.gd"
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, store.gd, teaching_support.gd (+ consents.gd, safe_write.gd) (memory corner, build step 2); not a mesh file among them"
+   "status": "ported",
+   "here": "tests/brain/test_core_learning_contracts.gd"
   },
   {
    "frozen": "tests/test_core_learning_evaluator.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, motion_capture.gd (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_core_learning_evaluator.gd"
   },
   {
    "frozen": "tests/test_core_learning_input_catalog.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/input_catalog.gd (memory corner, build step 2)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_core_learning_input_catalog.gd"
   },
   {
    "frozen": "tests/test_core_learning_integration.gd",
@@ -472,15 +472,15 @@
   },
   {
    "frozen": "tests/test_core_learning_motion_capture.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/contracts.gd, motion_capture.gd (+ consents.gd, seam.gd) (memory corner, build step 2)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_core_learning_motion_capture.gd"
   },
   {
    "frozen": "tests/test_core_learning_training_metrics.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd (+ store, consents) (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_core_learning_training_metrics.gd"
   },
   {
    "frozen": "tests/test_core_mnn.gd",

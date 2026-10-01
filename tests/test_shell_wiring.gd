@@ -55,6 +55,14 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/mesh/msg.gd"],
 	"DuetCue.name_rule": ["res://scripts/logic/mesh/duet_cue.gd", "name_rule",
 		"res://scripts/logic/brain/learning/teaching_support.gd"],
+	"LearningCoordinator.consents": ["res://scripts/logic/brain/learning/coordinator.gd", "consents",
+		"res://scripts/logic/senses/consents.gd"],
+	"LearningTrainingBackend.seam": ["res://scripts/logic/brain/learning/training_backend.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
+	"LearningMotionCapture.seam": ["res://scripts/logic/senses/learning/motion_capture.gd", "seam",
+		"res://scripts/logic/voice/seam.gd"],
+	"LearningMotionCapture.contracts": ["res://scripts/logic/senses/learning/motion_capture.gd", "contracts",
+		"res://scripts/logic/brain/learning/contracts.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->
