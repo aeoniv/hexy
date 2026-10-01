@@ -298,8 +298,8 @@
   {
    "frozen": "tests/test_cast_bus.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)"
+   "status": "ported",
+   "here": "tests/q6/test_cast_bus.gd"
   },
   {
    "frozen": "tests/test_character_changing_line.gd",
