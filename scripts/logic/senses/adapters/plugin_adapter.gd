@@ -65,7 +65,8 @@ static func version_of(node: Object) -> String:
 ## person reading it in logcat is three hours from the answer otherwise.
 static func mismatch_line(tag: String, needs: String, got: String) -> String:
 	return "%s: STALE PLUGIN — this script needs %s, the aar answers %s. " % [
-		tag, needs, got] + 		"Falling back to mock. Run `./gradlew exportAllAars` and re-export."
+		tag, needs, got] + \
+		"Falling back to mock. Run `./gradlew exportAllAars` and re-export."
 
 
 ## True when the seam may keep its singleton. False means: set `_android = null`
