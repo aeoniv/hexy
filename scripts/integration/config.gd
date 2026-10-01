@@ -122,6 +122,9 @@ static func _schema_rows() -> Array[Dictionary]:
 		{"key": "senses.period_ms", "group": "senses", "type": "int",
 			"min": 100.0, "max": 60000.0, "step": 50.0, "default": 3500, "options": [],
 			"doc": "Milliseconds between readings of the sixteen senses."},
+		{"key": "senses.signal_fresh_ms", "group": "senses", "type": "int",
+			"min": 1000.0, "max": 600000.0, "step": 500.0, "default": 10000, "options": [],
+			"doc": "Milliseconds an add-on signal stays a reading; older, its line is absent. Not from the records: owner to confirm."},
 
 		# -- hud: what the glass draws ----------------------------------------
 		{"key": "hud.dwell_ring", "group": "hud", "type": "bool",

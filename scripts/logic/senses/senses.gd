@@ -246,6 +246,7 @@ func _on_bus_sense(msg: Dictionary) -> void:
 ## call that arrives before `period_ms` has passed is a no-op, so a host may
 ## call this every frame without thinking about it.
 func tick(now_ms: int, telemetry: Dictionary) -> bool:
+	_clock_ms = maxi(_clock_ms, now_ms)
 	var delta_s: float = 0.0
 	if _last_tick_ms >= 0:
 		if (now_ms - _last_tick_ms) < period_ms:
@@ -499,28 +500,53 @@ func telemetry_from_input() -> Dictionary:
 ## (s5 ring) THE SIX ADD-ON SIGNALS, contract Senses.sample() (NEW in
 ## sdlc/hexy/design/contracts.json; glossary H: "six add-on lines, s_i >=
 ## theta_i"). One slot per human line. A slot is written ONLY by
-## [method put_signal] with a named source; the sixteen, Input and the clock
-## never write one. An empty slot, or one older than SIGNAL_FRESH_MS, is
-## ABSENT (null) -- never a zero -- and H exists only when all six are present.
+## [method put_signal]; the sixteen, Input and the clock never write one. An
+## empty slot, or one older than the freshness window, is ABSENT (null) --
+## never a zero -- and H exists only when all six are present.
+## A reading is refused when: the line is outside 1..6; the source is blank;
+## the value is not finite or outside [0, 1] (the unit theta is given in: the
+## glossary's s_i against theta 0.5); or it is stamped after the latest clock
+## this Senses has seen (tick/sample) -- a reading from the future would
+## never go stale. A slot stamped after the sampled `now` is absent too.
+## OPEN: any non-blank string passes as a source today; binding a source to
+## a real add-on identity (HexyAddons' attached names, its door) is not done.
 ## No add-on calls put_signal yet (no add-on -> line mapping exists in the
 ## records), so on every build today H is absent until one is wired.
 
 ## Per-line threshold, glossary theta (default 0.5).
 const LINE_THETA: float = 0.5
-## A reading this old is no longer a reading: the source went quiet.
+## How long a reading stays a reading (the source went quiet after it).
+## NOT FROM THE RECORDS -- owner to confirm. The live value is the drawer's
+## `senses.signal_fresh_ms` when one is handed in; this is its default.
 const SIGNAL_FRESH_MS: int = 10000
 const SIGNAL_COUNT: int = 6
 
 ## line - 1 -> {value: float, source: String, at_ms: int} or null.
 var _signals: Array = [null, null, null, null, null, null]
+## The latest clock this Senses was handed (tick or sample); -1 before any.
+var _clock_ms: int = -1
 
 
-## One reading of human line `line` (1..6) from a NAMED source. Refused (false)
-## for a line outside 1..6, an empty source or a non-finite value.
-func put_signal(line: int, value: float, source: String, now_ms: int) -> bool:
-	if line < 1 or line > SIGNAL_COUNT or source.strip_edges() == "" or is_nan(value) or is_inf(value):
+## The freshness window: the drawer's `senses.signal_fresh_ms`, else the const.
+func signal_fresh_ms() -> int:
+	var cfg: Object = config if is_instance_valid(config) else null
+	if cfg != null:
+		var v: Variant = cfg.call("get_value", "senses.signal_fresh_ms")
+		if v != null:
+			return int(v)
+	return SIGNAL_FRESH_MS
+
+
+## One reading of human line `line` (1..6), value in [0, 1], from a named
+## source, stamped `at_ms` on the ring's clock. False when refused (see above).
+func put_signal(line: int, value: float, source: String, at_ms: int) -> bool:
+	if line < 1 or line > SIGNAL_COUNT or source.strip_edges() == "":
 		return false
-	_signals[line - 1] = {"value": value, "source": source, "at_ms": now_ms}
+	if is_nan(value) or is_inf(value) or value < 0.0 or value > 1.0:
+		return false
+	if _clock_ms >= 0 and at_ms > _clock_ms:
+		return false
+	_signals[line - 1] = {"value": value, "source": source, "at_ms": at_ms}
 	return true
 
 
@@ -534,14 +560,18 @@ func forget_signal(line: int) -> void:
 ## null), the six human lines they make (1 / 0 / null) and H, the human
 ## hexagram, which is null unless all six lines were sensed.
 func sample(now_ms: int) -> Dictionary:
+	_clock_ms = maxi(_clock_ms, now_ms)
+	var fresh_ms: int = signal_fresh_ms()
 	var signals: Array = []
 	var lines: Array = []
 	var bits: int = 0
 	var complete: bool = true
 	for i in range(SIGNAL_COUNT):
 		var sig: Variant = _signals[i]
-		if sig != null and now_ms - int((sig as Dictionary)["at_ms"]) > SIGNAL_FRESH_MS:
-			sig = null
+		if sig != null:
+			var age: int = now_ms - int((sig as Dictionary)["at_ms"])
+			if age < 0 or age > fresh_ms:
+				sig = null
 		if sig == null:
 			signals.append(null)
 			lines.append(null)
