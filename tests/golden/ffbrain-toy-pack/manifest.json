@@ -1,0 +1,908 @@
+[
+	{
+		"id": 0,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w0",
+			"readout_epg_w0"
+		]
+	},
+	{
+		"id": 1,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w0",
+			"readout_epg_w0"
+		]
+	},
+	{
+		"id": 2,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w0",
+			"readout_epg_w0"
+		]
+	},
+	{
+		"id": 3,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w0",
+			"readout_epg_w0"
+		]
+	},
+	{
+		"id": 4,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w1",
+			"readout_epg_w1"
+		]
+	},
+	{
+		"id": 5,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w1",
+			"readout_epg_w1"
+		]
+	},
+	{
+		"id": 6,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w1",
+			"readout_epg_w1"
+		]
+	},
+	{
+		"id": 7,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w1",
+			"readout_epg_w1"
+		]
+	},
+	{
+		"id": 8,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w2",
+			"readout_epg_w2"
+		]
+	},
+	{
+		"id": 9,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w2",
+			"readout_epg_w2"
+		]
+	},
+	{
+		"id": 10,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w2",
+			"readout_epg_w2"
+		]
+	},
+	{
+		"id": 11,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w2",
+			"readout_epg_w2"
+		]
+	},
+	{
+		"id": 12,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w3",
+			"readout_epg_w3"
+		]
+	},
+	{
+		"id": 13,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w3",
+			"readout_epg_w3"
+		]
+	},
+	{
+		"id": 14,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w3",
+			"readout_epg_w3"
+		]
+	},
+	{
+		"id": 15,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w3",
+			"readout_epg_w3"
+		]
+	},
+	{
+		"id": 16,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w4",
+			"readout_epg_w4"
+		]
+	},
+	{
+		"id": 17,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w4",
+			"readout_epg_w4"
+		]
+	},
+	{
+		"id": 18,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w4",
+			"readout_epg_w4"
+		]
+	},
+	{
+		"id": 19,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w4",
+			"readout_epg_w4"
+		]
+	},
+	{
+		"id": 20,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w5",
+			"readout_epg_w5"
+		]
+	},
+	{
+		"id": 21,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w5",
+			"readout_epg_w5"
+		]
+	},
+	{
+		"id": 22,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w5",
+			"readout_epg_w5"
+		]
+	},
+	{
+		"id": 23,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w5",
+			"readout_epg_w5"
+		]
+	},
+	{
+		"id": 24,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w6",
+			"readout_epg_w6"
+		]
+	},
+	{
+		"id": 25,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w6",
+			"readout_epg_w6"
+		]
+	},
+	{
+		"id": 26,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w6",
+			"readout_epg_w6"
+		]
+	},
+	{
+		"id": 27,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w6",
+			"readout_epg_w6"
+		]
+	},
+	{
+		"id": 28,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w7",
+			"readout_epg_w7"
+		]
+	},
+	{
+		"id": 29,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w7",
+			"readout_epg_w7"
+		]
+	},
+	{
+		"id": 30,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w7",
+			"readout_epg_w7"
+		]
+	},
+	{
+		"id": 31,
+		"type": "EPG",
+		"region": "EB",
+		"role": [
+			"sensory_epg_w7",
+			"readout_epg_w7"
+		]
+	},
+	{
+		"id": 32,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 33,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 34,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 35,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 36,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 37,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 38,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 39,
+		"type": "PEN",
+		"region": "PB-L",
+		"role": [
+			"sensory_pen_l"
+		]
+	},
+	{
+		"id": 40,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 41,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 42,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 43,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 44,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 45,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 46,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 47,
+		"type": "PEN",
+		"region": "PB-R",
+		"role": [
+			"sensory_pen_r"
+		]
+	},
+	{
+		"id": 48,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb0"
+		]
+	},
+	{
+		"id": 49,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb1"
+		]
+	},
+	{
+		"id": 50,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb2"
+		]
+	},
+	{
+		"id": 51,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb3"
+		]
+	},
+	{
+		"id": 52,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb4"
+		]
+	},
+	{
+		"id": 53,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb5"
+		]
+	},
+	{
+		"id": 54,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb6"
+		]
+	},
+	{
+		"id": 55,
+		"type": "FBt",
+		"region": "FB",
+		"role": [
+			"sensory_fb7"
+		]
+	},
+	{
+		"id": 56,
+		"type": "LPLC2",
+		"region": "LO",
+		"role": [
+			"sensory_lplc2"
+		]
+	},
+	{
+		"id": 57,
+		"type": "LPLC2",
+		"region": "LO",
+		"role": [
+			"sensory_lplc2"
+		]
+	},
+	{
+		"id": 58,
+		"type": "GF",
+		"region": "GNG",
+		"role": [
+			"sensory_gf",
+			"readout_gf"
+		]
+	},
+	{
+		"id": 59,
+		"type": "GF",
+		"region": "GNG",
+		"role": [
+			"sensory_gf",
+			"readout_gf"
+		]
+	},
+	{
+		"id": 60,
+		"type": "PPL1",
+		"region": "MB",
+		"role": [
+			"sensory_ppl1",
+			"readout_ppl1"
+		]
+	},
+	{
+		"id": 61,
+		"type": "PPL1",
+		"region": "MB",
+		"role": [
+			"sensory_ppl1",
+			"readout_ppl1"
+		]
+	},
+	{
+		"id": 62,
+		"type": "PAM",
+		"region": "MB",
+		"role": [
+			"sensory_pam",
+			"readout_pam"
+		]
+	},
+	{
+		"id": 63,
+		"type": "PAM",
+		"region": "MB",
+		"role": [
+			"sensory_pam",
+			"readout_pam"
+		]
+	},
+	{
+		"id": 64,
+		"type": "s-LNv",
+		"region": "AME",
+		"role": [
+			"sensory_lnv",
+			"readout_slnv"
+		]
+	},
+	{
+		"id": 65,
+		"type": "s-LNv",
+		"region": "AME",
+		"role": [
+			"sensory_lnv",
+			"readout_slnv"
+		]
+	},
+	{
+		"id": 66,
+		"type": "l-LNv",
+		"region": "AME",
+		"role": [
+			"sensory_lnv",
+			"readout_llnv"
+		]
+	},
+	{
+		"id": 67,
+		"type": "l-LNv",
+		"region": "AME",
+		"role": [
+			"sensory_lnv",
+			"readout_llnv"
+		]
+	},
+	{
+		"id": 68,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 69,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 70,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 71,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 72,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 73,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 74,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 75,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 76,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 77,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 78,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 79,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 80,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 81,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 82,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 83,
+		"type": "KC-g",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_a",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 84,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 85,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 86,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 87,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 88,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 89,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 90,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 91,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 92,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 93,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 94,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 95,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 96,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 97,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 98,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 99,
+		"type": "KC-ab",
+		"region": "MB-CA",
+		"role": [
+			"sensory_kc_b",
+			"readout_kc"
+		]
+	},
+	{
+		"id": 100,
+		"type": "MBON-app",
+		"region": "MB-LOBE",
+		"role": [
+			"readout_mbon_approach"
+		]
+	},
+	{
+		"id": 101,
+		"type": "MBON-app",
+		"region": "MB-LOBE",
+		"role": [
+			"readout_mbon_approach"
+		]
+	},
+	{
+		"id": 102,
+		"type": "MBON-avo",
+		"region": "MB-LOBE",
+		"role": [
+			"readout_mbon_avoid"
+		]
+	},
+	{
+		"id": 103,
+		"type": "MBON-avo",
+		"region": "MB-LOBE",
+		"role": [
+			"readout_mbon_avoid"
+		]
+	}
+]
