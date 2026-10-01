@@ -12,9 +12,8 @@ const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 ##     qwen.one_line_only = false) become the same setting on a handed-in
 ##     test config (tests/voice/support/qwen_config.gd -> Qwen.config):
 ##     HexyConfig (scripts/core/config.gd) is not ported.
-##   - the one check `Needs.DOOR_ORDER matches Cards.DOORS` needs
-##     scripts/core/needs.gd (Needs, not ported): the deferred part
-##     tests/test_core_qwen_needs.gd.
+##   - (s2 learning) the one check `Needs.DOOR_ORDER matches Cards.DOORS` is
+##     back: Needs is ported (scripts/logic/brain/needs.gd).
 const MockLlmScript := preload("res://tests/voice/support/mock_llm.gd")
 const QwenConfigScript := preload("res://tests/voice/support/qwen_config.gd")
 
@@ -177,6 +176,7 @@ func _test_ground() -> void:
 	check(CardPrompt.is_speech_line("line two moves."), "'line ...' prose is speech")
 	check(CardPrompt.speech_of("6:15 the light dims. more.") == "6:15 the light dims.",
 		"speech_of keeps a clock-time sentence")
+	check(Array(Needs.DOOR_ORDER) == Cards.DOORS, "Needs.DOOR_ORDER matches Cards.DOORS")
 
 	check(qwen.label(63) == IChing.name_of(63), "cached label matches KingWen")
 	check(qwen.label(63) == IChing.name_of(63), "cached label is stable on the second call")

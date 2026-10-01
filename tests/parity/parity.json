@@ -250,7 +250,7 @@
    "frozen": "tests/test_addon_bus_example.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) and HexyConfig (scripts/core/config.gd, not ported). The scan_paths loop checks one line per hexy_* folder present: 1 here (hexy_ecoloc) against 5 in the frozen tree",
+   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) and HexyConfig (scripts/core/config.gd, not ported). The scan_paths loop checks one line per hexy_* folder present: 2 here (hexy_ecoloc; hexy_sight since s2 learning) against 5 in the frozen tree",
    "split_of": "tests/test_addon_bus.gd"
   },
   {
@@ -524,9 +524,9 @@
   {
    "frozen": "tests/test_core_qwen_needs.gd",
    "tech": "voice",
-   "status": "deferred",
-   "reason": "1 check (Needs.DOOR_ORDER matches Cards.DOORS, in _test_ground): loads scripts/core/needs.gd (Needs), not ported (test_needs.gd deferred: owner to place)",
-   "split_of": "tests/test_core_qwen.gd"
+   "status": "ported",
+   "split_of": "tests/test_core_qwen.gd",
+   "here": "tests/voice/test_core_qwen.gd"
   },
   {
    "frozen": "tests/test_core_senses.gd",
@@ -588,8 +588,8 @@
   {
    "frozen": "tests/test_doors_eye.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/needs.gd (Needs), not ported. Its other loads are ported: HexyStore (journal), HexyAddons (senses), HexyTopic and Broker (mesh)"
+   "status": "ported",
+   "here": "tests/senses/test_doors_eye.gd"
   },
   {
    "frozen": "tests/test_doors_sheet.gd",
@@ -969,8 +969,8 @@
   {
    "frozen": "tests/test_needs.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/needs.gd (Needs: need meters for qwen cards); not in the build-step-1 brain keep list, owner to place (brain or voice)"
+   "status": "ported",
+   "here": "tests/brain/test_needs.gd"
   },
   {
    "frozen": "tests/test_needs_lab.gd",
@@ -986,9 +986,9 @@
   },
   {
    "frozen": "tests/test_needs_wiring.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/needs.gd and core/needs_edge.gd (Needs; not ported, owner to place)"
+   "tech": "voice",
+   "status": "ported",
+   "here": "tests/voice/test_needs_wiring.gd"
   },
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
