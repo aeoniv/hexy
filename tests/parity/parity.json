@@ -418,8 +418,15 @@
   {
    "frozen": "tests/test_core_mnn.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/mnn/mnn.gd, q6_embed.gd, figure_net.gd (+ mnn_runtime, model_store, mock_llm; voice, build step 2)"
+   "status": "ported",
+   "here": "tests/voice/test_core_mnn.gd"
+  },
+  {
+   "frozen": "tests/test_core_mnn_figure_net.gd",
+   "tech": "brain",
+   "status": "dropped",
+   "reason": "_test_figure_net (8 checks): loads scripts/core/mnn/figure_net.gd (FigureNet), which port-map drops (language group: 'figure_net.gd (edge predictor, used nowhere)')",
+   "split_of": "tests/test_core_mnn.gd"
   },
   {
    "frozen": "tests/test_core_pacing.gd",
@@ -444,7 +451,15 @@
   {
    "frozen": "tests/test_core_qwen.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/voice/test_core_qwen.gd"
+  },
+  {
+   "frozen": "tests/test_core_qwen_needs.gd",
+   "tech": "voice",
+   "status": "deferred",
+   "reason": "1 check (Needs.DOOR_ORDER matches Cards.DOORS, in _test_ground): loads scripts/core/needs.gd (Needs), not ported (test_needs.gd deferred: owner to place)",
+   "split_of": "tests/test_core_qwen.gd"
   },
   {
    "frozen": "tests/test_core_senses.gd",
@@ -926,12 +941,21 @@
   {
    "frozen": "tests/test_qwen_cancel_lane.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/voice/test_qwen_cancel_lane.gd"
+  },
+  {
+   "frozen": "tests/test_qwen_cancel_lane_front.gd",
+   "tech": "voice",
+   "status": "deferred",
+   "reason": "7 checks (composer refused while the lane is held, draft kept, no 'Could not send', busy wording, composer accepted after the terminal, the new ask owns the lane, fresh answer completes): load scripts/glass/front.gd (shell UI, not ported)",
+   "split_of": "tests/test_qwen_cancel_lane.gd"
   },
   {
    "frozen": "tests/test_qwen_inference_backpressure.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/voice/test_qwen_inference_backpressure.gd"
   },
   {
    "frozen": "tests/test_qwen_menu_rejects_free_text.gd",

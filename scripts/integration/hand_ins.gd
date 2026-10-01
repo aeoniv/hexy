@@ -28,6 +28,7 @@ extends RefCounted
 ## Hand-ins whose provider is not ported yet stay unset, and each receiver
 ## documents what it does then:
 ##   Pacing.use_config(cfg)                HexyConfig
+##   Qwen.config (voice)                   HexyConfig (null: MAX_TOKENS, answers not clipped)
 ##   Character.msg_schema                  bus schema HexyMsg (scripts/core/msg.gd)
 ##   HexyStore.msg_schema                  bus schema HexyMsg (scripts/core/msg.gd)
 

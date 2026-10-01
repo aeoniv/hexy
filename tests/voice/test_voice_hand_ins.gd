@@ -16,6 +16,8 @@ extends SceneTree
 ##      (tests/voice/fixtures/ffbrain_encode_golden.txt, the file the C++
 ##      FFBrain::encode test is held to) on the toy pack, with nothing handed
 ##      in (the brain's own ref path) and with the voice runtime handed in.
+##   6. Qwen.config (HexyConfig's place; not wired until the config is
+##      ported): null is MAX_TOKENS and no clipping, a handed-in config governs.
 
 const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
@@ -96,8 +98,25 @@ func _initialize() -> void:
 		check(_same(rates2, g["golden_rates"]),
 			"wired: FlySkillMemory._encode_rates == the native golden, to the float")
 
+	# 6. Qwen.config (HexyConfig's place, provider not ported, not wired).
+	_reset()
+	var q: Qwen = Qwen.new()
+	check(Qwen.config == null and q.max_tokens() == Qwen.MAX_TOKENS
+		and q.clip("One. Two. Three.") == "One. Two. Three.",
+		"no config handed in: MAX_TOKENS and nothing clipped (the frozen no-HexyConfig branch)")
+	Qwen.config = ConfigStub.new()
+	check(q.max_tokens() == 40 and q.clip("One. Two. Three.") == "One.",
+		"a handed-in config sets the token budget and clips to its sentence count")
+	Qwen.config = null
+	q.free()
+
 	_reset()
 	quit(1 if failed else 0)
+
+
+class ConfigStub extends RefCounted:
+	func get_value(key: String) -> Variant:
+		return {"qwen.max_tokens": 40, "qwen.one_line_only": true, "qwen.max_sentences": 1}.get(key)
 
 
 func _reset() -> void:
