@@ -605,8 +605,8 @@
   {
    "frozen": "tests/test_duet_cues.gd",
    "tech": "mesh",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported; duet_cue.gd and duet_session.gd are ported (scripts/logic/mesh/)"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_cues.gd"
   },
   {
    "frozen": "tests/test_duet_device_flow.gd",
@@ -617,8 +617,8 @@
   {
    "frozen": "tests/test_duet_exchange.gd",
    "tech": "mesh",
-   "status": "deferred",
-   "reason": "every lesson in it is a real SkillLesson: loads scripts/core/learning/skill_lesson.gd, skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported. duet_exchange.gd itself is ported (scripts/logic/mesh/duet_exchange.gd; the frozen app also loads it, glass/app.gd)"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_exchange.gd"
   },
   {
    "frozen": "tests/test_duet_glass.gd",
@@ -1090,9 +1090,9 @@
   },
   {
    "frozen": "tests/test_qwen_menu_rejects_free_text.gd",
-   "tech": "voice",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, teaching_support.gd and adapters/{light,magnetic,proximity,pressure}_adapter.gd (memory corner, port-map 'memory (learning)', tech brain; build step 2, not voice); its voice loads (mnn_runtime, model_store, seam) are ported"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_qwen_menu_rejects_free_text.gd"
   },
   {
    "frozen": "tests/test_radar_capabilities.gd",
@@ -1136,15 +1136,15 @@
   },
   {
    "frozen": "tests/test_rig_lesson_persist.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/sensor_rig.gd, skill_lesson.gd, sources/* (memory corner, build step 2)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_rig_lesson_persist.gd"
   },
   {
    "frozen": "tests/test_rig_manifest_stable.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/sensor_rig.gd, skill_window.gd, sources/* (memory corner, port-map groups[1]) and scripts/core/iching/oracle_feed.gd (not ported), scripts/seam.gd -> brain/mnn_runtime.gd (voice)"
+   "status": "ported",
+   "here": "tests/senses/test_rig_manifest_stable.gd"
   },
   {
    "frozen": "tests/test_rig_oracle_channels.gd",
@@ -1179,8 +1179,8 @@
   {
    "frozen": "tests/test_sense_from_skill.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2) and senses/* (senses), not ported; core/topic.gd is ported (scripts/logic/mesh/topic.gd)"
+   "status": "ported",
+   "here": "tests/brain/test_sense_from_skill.gd"
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
@@ -1197,8 +1197,8 @@
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/sensor_rig.gd, sources/*, adapters/* (memory corner, port-map groups[1]) and scripts/core/iching/oracle_feed.gd (not ported), scripts/seam.gd -> brain/mnn_runtime.gd (voice)"
+   "status": "ported",
+   "here": "tests/senses/test_sensor_rig_compose.gd"
   },
   {
    "frozen": "tests/test_sensor_sources_headless.gd",
@@ -1209,32 +1209,32 @@
   {
    "frozen": "tests/test_skill_episodic_recall.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_episodic_recall.gd"
   },
   {
    "frozen": "tests/test_skill_lesson_ask_counterexample.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_lesson_ask_counterexample.gd"
   },
   {
    "frozen": "tests/test_skill_lesson_fly_alone.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_lesson_fly_alone.gd"
   },
   {
    "frozen": "tests/test_skill_lesson_loop.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, skill_contracts.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_lesson_loop.gd"
   },
   {
    "frozen": "tests/test_skill_lesson_reward_gain.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_lesson_reward_gain.gd"
   },
   {
    "frozen": "tests/test_skill_memory.gd",
@@ -1275,20 +1275,20 @@
   {
    "frozen": "tests/test_skill_recall_by_name.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd and core/learning/adapters/* (memory corner, build step 2; not ported)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_recall_by_name.gd"
   },
   {
    "frozen": "tests/test_skill_record_exchange.gd",
    "tech": "mesh",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/* (brain memory corner, build step 2), not ported; Wmn.send_skill_record/ingest_skill are ported"
+   "status": "ported",
+   "here": "tests/mesh/test_skill_record_exchange.gd"
   },
   {
    "frozen": "tests/test_skill_reward_event.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_reward_event.gd"
   },
   {
    "frozen": "tests/test_skill_studio_panel.gd",

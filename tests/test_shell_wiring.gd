@@ -51,6 +51,10 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/q6/oracle_feed.gd"],
 	"SensorRig.safe_write": ["res://scripts/logic/senses/learning/sensor_rig.gd", "safe_write",
 		"res://scripts/logic/journal/safe_write.gd"],
+	"SkillLesson.msg_schema": ["res://scripts/logic/brain/learning/skill_lesson.gd", "msg_schema",
+		"res://scripts/logic/mesh/msg.gd"],
+	"DuetCue.name_rule": ["res://scripts/logic/mesh/duet_cue.gd", "name_rule",
+		"res://scripts/logic/brain/learning/teaching_support.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->

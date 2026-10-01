@@ -30,6 +30,8 @@ extends RefCounted
 ##   SensorRig.oracle_rig (senses)        OracleRig (q6)           preload core/iching/oracle_rig.gd
 ##   SensorRig.oracle_feed_script (senses) OracleFeed (q6)         preload core/iching/oracle_feed.gd
 ##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
+##   SkillLesson.msg_schema (brain)       HexyMsg (mesh)           preload core/msg.gd (+ named HexyTopic)
+##   DuetCue.name_rule (mesh)             TeachingSupport (brain)  called TeachingSupport.validate_skill_name
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
@@ -39,7 +41,6 @@ extends RefCounted
 ##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
 ##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
-##   DuetCue.name_rule (mesh)             brain: TeachingSupport (learning/teaching_support.gd) no learned cue minted or accepted
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus):
@@ -101,6 +102,9 @@ const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_wind
 const SensorRigScript = preload("res://scripts/logic/senses/learning/sensor_rig.gd")
 const OracleRigScript = preload("res://scripts/logic/q6/oracle_rig.gd")
 const OracleFeedScript = preload("res://scripts/logic/q6/oracle_feed.gd")
+const SkillLessonScript = preload("res://scripts/logic/brain/learning/skill_lesson.gd")
+const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
+const TeachingSupportScript = preload("res://scripts/logic/brain/learning/teaching_support.gd")
 
 
 static func wire() -> void:
@@ -126,3 +130,5 @@ static func wire() -> void:
 	SensorRigScript.oracle_rig = OracleRigScript
 	SensorRigScript.oracle_feed_script = OracleFeedScript
 	SensorRigScript.safe_write = SafeWriteScript
+	SkillLessonScript.msg_schema = HexyMsgScript
+	DuetCueScript.name_rule = TeachingSupportScript
