@@ -1,8 +1,9 @@
 extends SceneTree
 
 ## PORT SPLIT (s1 brain): _test_store and _test_two_figures need
-## scripts/core/store.gd (HexyStore, journal); they are the deferred part
-## tests/test_core_iching_store.gd in the ledger.
+## scripts/core/store.gd (HexyStore, journal); they are the part
+## tests/test_core_iching_store.gd in the ledger, ported (s4 journal) to
+## tests/journal/test_core_iching_store.gd.
 
 var failures: int = 0
 

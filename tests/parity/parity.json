@@ -10,7 +10,15 @@
   {
    "frozen": "tests/bag_replay.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_bag_replay.gd"
+  },
+  {
+   "frozen": "tests/bag_replay_bus.gd",
+   "tech": "journal",
+   "status": "deferred",
+   "reason": "HexyMsg.validate check, _test_determinism, _test_gauge_does_not_touch_the_body, _test_senses_matter, temp-gauge cleanup (13 checks): load scripts/core/msg.gd (HexyMsg), scripts/core/topic.gd (HexyTopic), scripts/core/gauge.gd (HexyGauge, senses), scripts/core/sentence.gd (Sentence) and drive the store Character on a bus; not ported",
+   "split_of": "tests/bag_replay.gd"
   },
   {
    "frozen": "tests/brain_bus_smoke.gd",
@@ -84,7 +92,8 @@
   {
    "frozen": "tests/journey_smoke.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/q6/test_journey_smoke.gd"
   },
   {
    "frozen": "tests/mesh_smoke.gd",
@@ -131,8 +140,8 @@
   {
    "frozen": "tests/q6_cast_version.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal; not ported)"
+   "status": "ported",
+   "here": "tests/q6/test_q6_cast_version.gd"
   },
   {
    "frozen": "tests/q6_core.gd",
@@ -213,6 +222,13 @@
    "status": "todo"
   },
   {
+   "frozen": "tests/test_card_actions_receipts.gd",
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_card_actions_receipts.gd",
+   "split_of": "tests/test_card_actions.gd"
+  },
+  {
    "frozen": "tests/test_card_shadow.gd",
    "tech": "shell",
    "status": "todo"
@@ -221,7 +237,7 @@
    "frozen": "tests/test_cast_bus.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported"
+   "reason": "loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)"
   },
   {
    "frozen": "tests/test_character_changing_line.gd",
@@ -332,8 +348,8 @@
   {
    "frozen": "tests/test_core_iching_store.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "_test_store, _test_two_figures (38 checks): load scripts/core/store.gd (HexyStore, journal; not ported)",
+   "status": "ported",
+   "here": "tests/journal/test_core_iching_store.gd",
    "split_of": "tests/test_core_iching.gd"
   },
   {
@@ -406,7 +422,7 @@
    "frozen": "tests/test_core_pacing_store.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "_test_alchemy (10 checks): loads scripts/core/store.gd (HexyStore, journal) and scripts/senses/senses.gd (Senses); not ported",
+   "reason": "_test_alchemy (10 checks): loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)",
    "split_of": "tests/test_core_pacing.gd"
   },
   {
@@ -770,12 +786,14 @@
   {
    "frozen": "tests/test_model_fetch.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/model_fetch.gd (+ model_store.gd), which port-map moves to voice (language); port with voice (build step 2)"
   },
   {
    "frozen": "tests/test_model_store.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/model_store.gd (+ core/device_profile.gd), which port-map moves to voice (language: mnn_runtime + model_store + model_fetch); mnn_runtime, mnn.gd and device_profile preload it and voice may not load journal; port with voice (build step 2)"
   },
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
@@ -850,7 +868,8 @@
   {
    "frozen": "tests/test_practice_log.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_practice_log.gd"
   },
   {
    "frozen": "tests/test_pressure_adapter_resample.gd",
@@ -872,7 +891,7 @@
    "frozen": "tests/test_prior_stillness_store.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "_test_flag_off, _test_q6_mass (6 checks) load scripts/core/config.gd (HexyConfig) and scripts/core/store.gd (HexyStore, journal)",
+   "reason": "_test_flag_off, _test_q6_mass (6 checks): load scripts/core/config.gd (HexyConfig) and scripts/senses/senses.gd (Senses, senses.bind(store)); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)",
    "split_of": "tests/test_prior_stillness.gd"
   },
   {
@@ -963,7 +982,8 @@
   {
    "frozen": "tests/test_safe_write.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_safe_write.gd"
   },
   {
    "frozen": "tests/test_seat_bus.gd",
@@ -1101,8 +1121,9 @@
   },
   {
    "frozen": "tests/test_sound_skill_session.gd",
-   "tech": "voice",
-   "status": "todo"
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_sound_skill_session.gd"
   },
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
@@ -1113,7 +1134,8 @@
   {
    "frozen": "tests/test_storage_budget_lru.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_memory_policy.gd (SkillMemoryPolicy): pure and portable (loads nothing), but it belongs to the brain memory corner (port-map memory; skill_lesson.gd and fusion.gd use it), which is not yet assigned; port it with that corner"
   },
   {
    "frozen": "tests/test_studio_app_composition.gd",
