@@ -18,9 +18,16 @@ extends SceneTree
 ## PORT SPLIT (s2 voice). Ported here: _source for the two files that are
 ## ported (the cube scripts/core/iching/q6.gd -> scripts/logic/q6/q6_core.gd,
 ## the runtime -> scripts/logic/voice/mnn_runtime.gd), _accessor, and _q6.
-##   - _mic, _oracle, _desktop and the _source checks of scripts/core/mic.gd and
-##     scripts/sensor_oracle.gd load Mic / SensorOracle (senses, not ported):
-##     the deferred part tests/ixmnn_seam_smoke_senses.gd.
+##   - _mic and the _source checks of scripts/core/mic.gd load Mic (not
+##     ported): the deferred part tests/ixmnn_seam_smoke_senses.gd.
+##   - (s2 learning) _oracle, _desktop and the _source has_method checks of the
+##     oracle are back (part tests/ixmnn_seam_smoke_oracle.gd): SensorOracle is
+##     ported (scripts/logic/senses/sensor_oracle.gd) and takes the seam as a
+##     hand-in (SensorOracle.seam), so _oracle calls HandIns.wire() first (TEST
+##     EDIT: one added line, no assertion changed). "the oracle reaches for it
+##     through the one accessor" (sensor_oracle.gd contains "Seam.ixmnn()") is
+##     the dropped part tests/ixmnn_seam_smoke_oracle_seam.gd, as for the cube:
+##     senses may not load voice, the shell hands the seam in.
 ##   - "the cube reaches for it through the one accessor" (q6.gd contains
 ##     "Seam.ixmnn()") is the dropped part tests/ixmnn_seam_smoke_cube_seam.gd:
 ##     q6 may not load voice, so the ported cube never names the seam; the
@@ -34,6 +41,7 @@ const Seam := preload("res://scripts/logic/voice/seam.gd")
 const MnnRuntime := preload("res://scripts/logic/voice/mnn_runtime.gd")
 const Q6 := preload("res://scripts/logic/q6/q6_core.gd")
 const HandIns := preload("res://scripts/integration/hand_ins.gd")
+const SensorOracle := preload("res://scripts/logic/senses/sensor_oracle.gd")
 
 var _fails := 0
 var _checks := 0
@@ -125,6 +133,8 @@ func _initialize() -> void:
 	_source()
 	_accessor()
 	_q6()
+	_oracle()
+	_desktop()
 	Seam.reset_for_test()
 	Q6.release_lease_for_test()
 	print("--- IXMNN SEAM: %d checks, %d failures ---" % [_checks, _fails])
@@ -140,7 +150,8 @@ func _source() -> void:
 		"get_ambient_lux", "get_proximity", "get_battery_level",
 		"chat_at", "chat_stream_at", "tokenize", "get_perf",
 	]
-	for path in ["res://scripts/logic/q6/q6_core.gd", "res://scripts/logic/voice/mnn_runtime.gd"]:
+	for path in ["res://scripts/logic/q6/q6_core.gd", "res://scripts/logic/senses/sensor_oracle.gd",
+			"res://scripts/logic/voice/mnn_runtime.gd"]:
 		var src := FileAccess.get_file_as_string(path)
 		check(src != "", "%s is readable" % path)
 		for name in banned:
@@ -190,3 +201,34 @@ func _q6() -> void:
 	check(Q6.prior_mismatches() == 0, "and reports no mismatches")
 	check(Q6.native_figure_version() == -1, "and no native figure version")
 
+
+func _oracle() -> void:
+	var fake := FakeIxMnn.new()
+	Seam._attach_for_test(fake)
+	HandIns.wire()  # (port) SensorOracle.seam is a hand-in now
+	var oracle := SensorOracle.new()
+	oracle.current_lux = 321.0
+	oracle._sample_hardware_extensions()
+	check(fake.calls.has("get_ambient_lux"), "lux is read on device")
+	check(fake.calls.has("get_proximity"), "proximity is read on device")
+	check(fake.calls.has("get_battery_level"), "battery is read on device")
+	check(absf(oracle.current_proximity - 2.0) < 0.001, "proximity lands in the oracle")
+	check(absf(oracle.current_battery - 0.75) < 0.001, "battery lands in the oracle")
+	check(absf(oracle.current_lux - 321.0) < 0.5, "lux lands in the oracle")
+
+	# A negative reading is the plugin saying "no such sensor": it must not land.
+	fake.prox = -1.0
+	fake.battery = -1.0
+	oracle._sample_hardware_extensions()
+	check(absf(oracle.current_proximity - 2.0) < 0.001, "a missing sensor does not overwrite")
+	check(absf(oracle.current_battery - 0.75) < 0.001, "nor does a missing battery")
+	oracle.free()
+
+
+func _desktop() -> void:
+	Seam.reset_for_test()
+	var oracle := SensorOracle.new()
+	var before := oracle.current_lux
+	oracle._sample_hardware_extensions()
+	check(is_equal_approx(oracle.current_lux, before), "headless, nothing is sampled")
+	oracle.free()

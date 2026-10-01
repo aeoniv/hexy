@@ -141,7 +141,21 @@
    "frozen": "tests/ixmnn_seam_smoke_senses.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "_mic (11 checks), _oracle (8), _desktop (1) and the _source checks of scripts/core/mic.gd and scripts/sensor_oracle.gd (30): load scripts/core/mic.gd (Mic) and scripts/sensor_oracle.gd (SensorOracle), senses, not ported",
+   "reason": "_mic (11 checks) and the _source checks of scripts/core/mic.gd (15: readable, 13 has_method fences, 'mic reaches for the singleton through the one accessor'): load scripts/core/mic.gd (Mic), not ported (its headless backend is a mock recogniser; outside the s2 learning step). The SensorOracle checks moved to the ported part tests/ixmnn_seam_smoke_oracle.gd",
+   "split_of": "tests/ixmnn_seam_smoke.gd"
+  },
+  {
+   "frozen": "tests/ixmnn_seam_smoke_oracle.gd",
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/voice/test_ixmnn_seam_smoke.gd",
+   "split_of": "tests/ixmnn_seam_smoke.gd"
+  },
+  {
+   "frozen": "tests/ixmnn_seam_smoke_oracle_seam.gd",
+   "tech": "senses",
+   "status": "dropped",
+   "reason": "1 check (_source: scripts/sensor_oracle.gd contains 'Seam.ixmnn()'): senses may not load voice, so the ported oracle (scripts/logic/senses/sensor_oracle.gd) reaches the singleton through the handed-in SensorOracle.seam (scripts/integration/hand_ins.gd); proven by _oracle in tests/voice/test_ixmnn_seam_smoke.gd. (The ported file still carries the frozen comment naming `Seam.ixmnn()`, so a text match would pass for the wrong reason.)",
    "split_of": "tests/ixmnn_seam_smoke.gd"
   },
   {
@@ -742,9 +756,9 @@
   },
   {
    "frozen": "tests/test_fold4_gating.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/sensor_oracle.gd (SensorOracle, senses/UI; not ported)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_fold4_gating.gd"
   },
   {
    "frozen": "tests/test_front_card_reading.gd",
@@ -1190,9 +1204,9 @@
   },
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
-   "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/sensor_oracle.gd (SensorOracle, senses/UI; it also loads core/msg.gd, mesh) -- not ported"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_sensor_oracle_8x8.gd"
   },
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
