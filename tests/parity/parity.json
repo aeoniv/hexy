@@ -38,12 +38,14 @@
   {
    "frozen": "tests/clock_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_clock_smoke.gd"
   },
   {
    "frozen": "tests/consents_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_consents_smoke.gd"
   },
   {
    "frozen": "tests/device_facts_smoke.gd",
@@ -71,17 +73,27 @@
   {
    "frozen": "tests/gauge_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_gauge_smoke.gd"
+  },
+  {
+   "frozen": "tests/gauge_smoke_bus.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "17 checks: _words' Sentence loop (6) needs scripts/core/sentence.gd (voice; not ported); _fit (11) builds its input with HexyMsg.sense, scripts/core/msg.gd (mesh; not ported)",
+   "split_of": "tests/gauge_smoke.gd"
   },
   {
    "frozen": "tests/geo_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_geo_smoke.gd"
   },
   {
    "frozen": "tests/heading_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_heading_smoke.gd"
   },
   {
    "frozen": "tests/ixmnn_seam_smoke.gd",
@@ -178,7 +190,8 @@
   {
    "frozen": "tests/senses_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "every check publishes through HexySenses' organ doors (scripts/core/senses.gd door half, not ported without a test that can run it) onto a real HexyTopic, validates with HexyMsg and contends a real Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported)"
   },
   {
    "frozen": "tests/sentence_smoke.gd",
@@ -194,7 +207,8 @@
   {
    "frozen": "tests/test_addon_baro.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_baro wait for the bus"
   },
   {
    "frozen": "tests/test_addon_bus.gd",
@@ -204,17 +218,27 @@
   {
    "frozen": "tests/test_addon_ecoloc.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_ecoloc wait for the bus"
   },
   {
    "frozen": "tests/test_addon_wificsi.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "every check runs on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported); it also reads addons/hexy_example's Sense, and hexy_example is dropped (build-order step 3), so it needs a rewrite when the bus lands"
   },
   {
    "frozen": "tests/test_backend_geometry.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_backend_geometry.gd"
+  },
+  {
+   "frozen": "tests/test_backend_geometry_bus.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "B1 (9 checks), B2's imu/telemetry/sense loop (3), B3's told-hour pair (2): publish through HexySenses' organ doors (scripts/core/senses.gd door half) onto a real HexyTopic, or route a HexyMsg Sense (scripts/core/topic.gd, msg.gd; mesh, not ported)",
+   "split_of": "tests/test_backend_geometry.gd"
   },
   {
    "frozen": "tests/test_body_provenance_roundtrip.gd",
@@ -274,12 +298,14 @@
   {
    "frozen": "tests/test_circadian_radar_smoke.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/fly_calcium_radar_2d.gd (UI, port-map rewrite to a shell scene) and the whole glass app (92 files: scripts/glass/*, core/store.gd, config.gd, net/*, wmn/*, qwen/*, creature/*); not ported"
   },
   {
    "frozen": "tests/test_clock_phase_wraps.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/context_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_composer_attribution.gd",
@@ -349,7 +375,8 @@
   {
    "frozen": "tests/test_context_heading_no_absolute_north.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/context_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_context_sheet_close.gd",
@@ -465,7 +492,8 @@
   {
    "frozen": "tests/test_core_senses.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_core_senses.gd"
   },
   {
    "frozen": "tests/test_core_teaching_support.gd",
@@ -500,7 +528,15 @@
   {
    "frozen": "tests/test_device_profile.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_device_profile.gd"
+  },
+  {
+   "frozen": "tests/test_device_profile_lane.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "the 3 chat_lane checks: need ModelStore's RAM thresholds, scripts/brain/model_store.gd (voice; not ported), handed in as DeviceProfile.model_store",
+   "split_of": "tests/test_device_profile.gd"
   },
   {
    "frozen": "tests/test_dials_page.gd",
@@ -510,7 +546,8 @@
   {
    "frozen": "tests/test_doors_eye.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/store.gd (HexyStore, journal), scripts/core/needs.gd (not ported), HexyAddons on a HexyTopic (scripts/core/addons.gd, topic.gd; mesh bus, not ported)"
   },
   {
    "frozen": "tests/test_doors_sheet.gd",
@@ -581,12 +618,14 @@
   {
    "frozen": "tests/test_event_rate_channel.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/event_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_event_zero_is_not_missing.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/event_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_ffbrain_encode_ref_parity.gd",
@@ -675,17 +714,20 @@
   {
    "frozen": "tests/test_fusion_disabled_below_minimums.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/fusion.gd (port-map groups[1] rewrite list, memory corner) -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_fusion_weights_shrinkage.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/fusion.gd (port-map groups[1] rewrite list, memory corner) -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_gauge_wall.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "a source-text wall over the frozen tree: reads scripts/core/store.gd (set_body), scripts/sensor_oracle.gd, scripts/seam.gd, scripts/core/senses.gd door half, journey.gd, sentence.gd (none ported); its brain-knows-no-interpreter rule is what tests/test_layers.gd now enforces structurally"
   },
   {
    "frozen": "tests/test_glass_context_routes.gd",
@@ -743,27 +785,39 @@
   {
    "frozen": "tests/test_ideal_window_c11.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/light_adapter.gd, mic_band_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_ixbody_adapter_absent.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_ixbody_adapter_absent.gd"
+  },
+  {
+   "frozen": "tests/test_ixbody_adapter_absent_bus.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_senses_publish_nothing_new, _test_the_old_mock_path_is_untouched (7 checks): drive HexySenses' organ doors (scripts/core/senses.gd door half, unported with them) onto a real HexyTopic, scripts/core/topic.gd + msg.gd (mesh; not ported)",
+   "split_of": "tests/test_ixbody_adapter_absent.gd"
   },
   {
    "frozen": "tests/test_ixbody_adapter_signals.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_ixbody_adapter_signals.gd"
   },
   {
    "frozen": "tests/test_ixcap_adapter.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "build-order step 3 drops addons/ixcap (disabled, no binary) and scripts/adapters/ixcap_adapter.gd with it; this test loads only that adapter"
   },
   {
    "frozen": "tests/test_ixloc_adapter.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_ixloc_adapter.gd"
   },
   {
    "frozen": "tests/test_ixvoice_adapter.gd",
@@ -783,12 +837,14 @@
   {
    "frozen": "tests/test_light_adapter_resample.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/light_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_magnetic_adapter_resample.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/magnetic_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_mb_line_is_pure.gd",
@@ -838,12 +894,14 @@
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_motion_adapter_resample.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_native_cube_shell.gd",
@@ -877,7 +935,8 @@
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/battery_adapter.gd, proximity_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_optic_lobe_from_thumbnail.gd",
@@ -888,7 +947,15 @@
   {
    "frozen": "tests/test_own_caps.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_own_caps.gd"
+  },
+  {
+   "frozen": "tests/test_own_caps_mesh.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_needs_cover_relation (6 checks) reads PairRelation, scripts/core/relation/relation.gd; the 'wmn not started' check and _test_loopback (11) run two Wmn phones, scripts/core/wmn/wmn.gd (mesh; not ported)",
+   "split_of": "tests/test_own_caps.gd"
   },
   {
    "frozen": "tests/test_peer_body_presence.gd",
@@ -914,12 +981,14 @@
   {
    "frozen": "tests/test_pressure_adapter_resample.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/pressure_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_pressure_not_exposed_reports_honestly.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/pressure_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_prior_stillness.gd",
@@ -968,12 +1037,14 @@
   {
    "frozen": "tests/test_radar_capabilities.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/fly_calcium_radar_2d.gd (UI, port-map rewrite to a shell scene) and the whole glass app (scripts/glass/*, core/store.gd, net/*, wmn/*, qwen/*); not ported"
   },
   {
    "frozen": "tests/test_radar_one_frame.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/fly_calcium_radar_2d.gd (1176 lines of UI; port-map groups[0] rewrite to a shell scene, not ported) and scripts/social/identity.gd (mesh)"
   },
   {
    "frozen": "tests/test_rd_editor_sheet.gd",
@@ -1010,7 +1081,8 @@
   {
    "frozen": "tests/test_rig_manifest_stable.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sensor_rig.gd, skill_window.gd, sources/* (memory corner, port-map groups[1]) and scripts/core/iching/oracle_feed.gd (not ported), scripts/seam.gd -> brain/mnn_runtime.gd (voice)"
   },
   {
    "frozen": "tests/test_rig_oracle_channels.gd",
@@ -1021,7 +1093,8 @@
   {
    "frozen": "tests/test_rig_variable_span.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sensor_rig.gd, skill_window.gd, sources/sensor_source.gd (memory corner, port-map groups[1]) and scripts/core/iching/oracle_feed.gd (not ported), scripts/seam.gd -> brain/mnn_runtime.gd (voice)"
   },
   {
    "frozen": "tests/test_robust_state_scorer.gd",
@@ -1061,12 +1134,14 @@
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sensor_rig.gd, sources/*, adapters/* (memory corner, port-map groups[1]) and scripts/core/iching/oracle_feed.gd (not ported), scripts/seam.gd -> brain/mnn_runtime.gd (voice)"
   },
   {
    "frozen": "tests/test_sensor_sources_headless.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sources/* (battery, clock, light, magnetic, mic, motion, pressure, proximity, tilt, sensor_source) and learning/adapters/* -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_skill_episodic_recall.gd",
@@ -1206,42 +1281,48 @@
   {
    "frozen": "tests/test_vision_source_gates.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sources/vision_source.gd, sensor_source.gd (and scripts/seam.gd -> brain/mnn_runtime.gd, voice) -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
   },
   {
    "frozen": "tests/test_watcher_consent.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_contracts.gd",
-   "tech": "mesh",
+   "tech": "senses",
    "status": "todo"
   },
   {
    "frozen": "tests/test_watcher_contracts_v3.gd",
-   "tech": "mesh",
+   "tech": "senses",
    "status": "todo"
   },
   {
    "frozen": "tests/test_watcher_dedupe.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_detector.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_eval.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_events.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_learning_v3.gd",
@@ -1252,32 +1333,45 @@
   {
    "frozen": "tests/test_watcher_machine.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_output.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_output.gd"
+  },
+  {
+   "frozen": "tests/test_watcher_output_acts.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "_test_no_receipt_executed_without_perform_true, _test_haptic_accepted_by_real_hexy_acts (4 checks): the live dispatch shapes its Act with HexyMsg.act, scripts/core/msg.gd (mesh; handed in as WatcherOutput.msg_schema), and performs it on the real HexyActs, scripts/core/acts.gd (mesh); not ported",
+   "split_of": "tests/test_watcher_output.gd"
   },
   {
    "frozen": "tests/test_watcher_sensor_coverage.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_sensor_coverage.gd"
   },
   {
    "frozen": "tests/test_watcher_sources_v3.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/senses/test_watcher_sources_v3.gd"
   },
   {
    "frozen": "tests/test_watcher_stale.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_watcher_store.gd",
    "tech": "senses",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "watcher v1: not reachable from the frozen product (project.godot + scenes); build-order step 4 drops watcher v1 duplicates"
   },
   {
    "frozen": "tests/test_wedge_trigram_table.gd",
