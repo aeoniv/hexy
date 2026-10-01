@@ -11,6 +11,7 @@ const Q6 = preload("res://scripts/logic/q6/q6.gd")
 const Voice = preload("res://scripts/logic/voice/voice.gd")
 const MeshLogic = preload("res://scripts/logic/mesh/mesh.gd")
 const Journal = preload("res://scripts/logic/journal/journal.gd")
+const View = preload("res://scripts/integration/hexy_view.gd")
 const RECEIPTS: String = "user://test_ring_receipts.json"
 
 var failed: bool = false
@@ -26,7 +27,15 @@ func _initialize() -> void:
 	check(sample.signals.size() == 6 and sample.signals.all(func(v): return v == null), "missing add-ons stay absent")
 	var state: Dictionary = Brain.new().step(sample)
 	check(state.time_ms == now_ms and state.X == null, "a brain with no Character invents no needs")
+	check(state.k == null and state.moving == null, "and no moving line: k and moving are absent, not 0")
 	var q6 = Q6.new()
+	var no_x: Dictionary = q6.judge(null, state.X, state.k, state.moving)
+	check(no_x.k == null and no_x.moving == null and no_x.becoming == null and no_x.geodesic == null,
+		"no X: k, moving, becoming and geodesic are absent")
+	var page: String = View.render({"X": null, "H": null, "d": null, "k": null, "needs": [null, null, null, null, null, null],
+		"human_lines": [null, null, null, null, null, null], "line": Voice.NO_VOICE})
+	check(page.contains("X: absent") and page.contains("k: absent") and not page.contains("none"),
+		"page 01 draws an absent X's moving line as absent, never as none")
 	check(q6.vertex(0) == {"lines": 0, "dimension": 6} and q6.vertex(64).is_empty(), "Q6 has bounded vertices")
 	check(q6.judge(sample.human, state.X).d == null, "distance is absent without H and X")
 	var spoken: Dictionary = Voice.new().speak({})

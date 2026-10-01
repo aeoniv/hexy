@@ -13,7 +13,7 @@ extends RefCounted
 ##
 ## The Character is HANDED IN (the shell builds it through HexyStore, as the
 ## frozen app did: store.get_character()). With none, nothing is inferred:
-## needs are six nulls and X is null. Nothing here persists the needs: the
+## needs are six nulls and X, k and moving are null (absent, never 0). Nothing here persists the needs: the
 ## frozen product never saved them (Character.to_dict had no product caller),
 ## so each launch starts from Character's own initial fills.
 
@@ -30,7 +30,7 @@ func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 	var now_ms: Variant = sample.get("time_ms")
 	if character == null or not (now_ms is int):
 		return {"time_ms": now_ms, "needs": [null, null, null, null, null, null],
-			"moving": 0, "k": 0, "X": null, "tier": null}
+			"moving": null, "k": null, "X": null, "tier": null}
 	character.bus_tick(int(now_ms), dt)
 	var needs: Array = []
 	var moving: int = 0

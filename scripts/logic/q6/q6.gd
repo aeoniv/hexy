@@ -27,17 +27,20 @@ func distance(a: Variant, b: Variant) -> Variant:
 	return Lattice.popcount(int(a) ^ int(b))
 
 
-func judge(human: Variant, hexy: Variant, k: int = 0, moving: int = 0) -> Dictionary:
+## k, moving and becoming belong to X: absent (null) when X is not a vertex,
+## never 0 ("no moving line" is only said about a figure that exists).
+func judge(human: Variant, hexy: Variant, k: Variant = null, moving: Variant = null) -> Dictionary:
 	var h_ok: bool = _is_vertex(human)
 	var x_ok: bool = _is_vertex(hexy)
+	var km_ok: bool = x_ok and k is int and moving is int
 	return {
 		"H": human if h_ok else null,
 		"X": hexy if x_ok else null,
 		"d": distance(human, hexy),
-		"k": k if x_ok else 0,
-		"moving": (moving & 63) if x_ok else 0,
+		"k": k if km_ok else null,
+		"moving": (int(moving) & 63) if km_ok else null,
 		"geodesic": Lattice.geodesic(int(hexy), int(human)) if (h_ok and x_ok) else null,
-		"becoming": Lattice.becoming(int(hexy), moving) if x_ok else null,
+		"becoming": Lattice.becoming(int(hexy), int(moving)) if km_ok else null,
 		"name_X": KingWenScript.name(int(hexy)) if x_ok else null,
 		"number_X": KingWenScript.number(int(hexy)) if x_ok else null,
 		"name_H": KingWenScript.name(int(human)) if h_ok else null,
