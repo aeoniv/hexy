@@ -35,7 +35,7 @@
    "frozen": "tests/bag_replay_gauge.gd",
    "tech": "journal",
    "status": "deferred",
-   "reason": "_test_gauge_does_not_touch_the_body and the temp-gauge cleanup (6 checks): load scripts/core/gauge.gd (HexyGauge, senses) and scripts/core/sentence.gd (Sentence), neither ported; the bus half (HexyMsg/HexyTopic) is ported as tests/bag_replay_bus.gd",
+   "reason": "_test_gauge_does_not_touch_the_body and the temp-gauge cleanup (6 checks): its one loop reads HexyGauge (ported: scripts/logic/senses/gauge.gd) and Sentence.of (scripts/core/sentence.gd, voice, not ported) side by side; Sentence is the remaining blocker",
    "split_of": "tests/bag_replay.gd"
   },
   {
@@ -101,8 +101,15 @@
   {
    "frozen": "tests/gauge_smoke_bus.gd",
    "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_gauge_smoke.gd",
+   "split_of": "tests/gauge_smoke.gd"
+  },
+  {
+   "frozen": "tests/gauge_smoke_sentence.gd",
+   "tech": "senses",
    "status": "deferred",
-   "reason": "17 checks: _words' Sentence loop (6) needs scripts/core/sentence.gd (voice; not ported); _fit (11) builds its input with HexyMsg.sense, scripts/core/msg.gd (mesh; not ported)",
+   "reason": "_words' Sentence loop (6 checks): Sentence.word_for_line, scripts/core/sentence.gd (voice), not ported. The _fit half of the old bus part (11 checks) runs in tests/senses/test_gauge_smoke.gd",
    "split_of": "tests/gauge_smoke.gd"
   },
   {
@@ -199,7 +206,7 @@
    "frozen": "tests/senses_smoke.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check publishes through HexySenses' organ doors (scripts/core/senses.gd door half, not ported without a test that can run it) onto a real HexyTopic, validates with HexyMsg and contends a real Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported)"
+   "reason": "every check drives HexySenses' organ doors (scripts/core/senses.gd, the door half), which build-order step 3 rewrites into the one senses.gd (senses-owned rewrite, not done). The bus it publishes on is ported (HexyTopic, HexyMsg, Broker: scripts/logic/mesh/; senses would take them as hand-ins)"
   },
   {
    "frozen": "tests/sentence_smoke.gd",
@@ -252,7 +259,7 @@
    "frozen": "tests/test_backend_geometry_bus.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "B1 (9 checks), B2's imu/telemetry/sense loop (3), B3's told-hour pair (2): publish through HexySenses' organ doors (scripts/core/senses.gd door half) onto a real HexyTopic, or route a HexyMsg Sense (scripts/core/topic.gd, msg.gd; mesh, not ported)",
+   "reason": "B1 (9), B2's imu/telemetry/sense loop (3), B3's told-hour pair (2) publish through HexySenses' organ doors (scripts/core/senses.gd door half; build-order step 3 merges it into the one senses.gd, not done). HexyTopic/HexyMsg are ported (scripts/logic/mesh/)",
    "split_of": "tests/test_backend_geometry.gd"
   },
   {
@@ -808,7 +815,7 @@
    "frozen": "tests/test_ixbody_adapter_absent_bus.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "_test_senses_publish_nothing_new, _test_the_old_mock_path_is_untouched (7 checks): drive HexySenses' organ doors (scripts/core/senses.gd door half, unported with them) onto a real HexyTopic, scripts/core/topic.gd + msg.gd (mesh; not ported)",
+   "reason": "_test_senses_publish_nothing_new, _test_the_old_mock_path_is_untouched (7 checks) drive HexySenses' organ doors (scripts/core/senses.gd door half; build-order step 3 merges it into the one senses.gd, not done). The bus is ported (scripts/logic/mesh/)",
    "split_of": "tests/test_ixbody_adapter_absent.gd"
   },
   {
