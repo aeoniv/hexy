@@ -96,7 +96,7 @@ var human: Dictionary = _empty_family()
 ## store does is the frozen behaviour.
 static var character_script: Script = null
 
-## HAND-IN: THE BUS SCHEMA (HexyMsg, scripts/core/msg.gd -- not ported). With
+## HAND-IN: THE BUS SCHEMA (HexyMsg, mesh: scripts/logic/mesh/msg.gd). With
 ## none, `note_cast` puts nothing on a bus and returns 0.0, exactly as it does
 ## with no bus attached.
 static var msg_schema: Object = null

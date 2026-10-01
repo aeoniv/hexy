@@ -9,13 +9,18 @@ extends SceneTree
 ## Time is driven entirely by HexyBag.play()'s simulated tick loop -- nothing
 ## here waits on a clock.
 
-## PORT SPLIT (s4 journal): the bag file itself (header, load, sort, the two
-## days side by side) is pure HexyBag and runs here. The HexyMsg.validate
-## check, _test_determinism, _test_gauge_does_not_touch_the_body,
-## _test_senses_matter and the temp-gauge cleanup need scripts/core/msg.gd
-## (HexyMsg), scripts/core/topic.gd (HexyTopic), scripts/core/gauge.gd
-## (HexyGauge), scripts/core/sentence.gd (Sentence) and the store's Character
-## on a bus; they are the deferred part tests/bag_replay_bus.gd.
+## PORT SPLIT (s4 journal, s3 mesh): the bag file itself (header, load, sort,
+## the two days side by side) is pure HexyBag. The HexyMsg.validate check,
+## _test_determinism and _test_senses_matter need the bus -- HexyMsg and
+## HexyTopic, now scripts/logic/mesh/ -- and the store's Character on it,
+## which the shell hands in (HandIns.wire); they run here too (ledger part
+## tests/bag_replay_bus.gd). _test_gauge_does_not_touch_the_body and the
+## temp-gauge cleanup need scripts/core/gauge.gd (HexyGauge, senses) and
+## scripts/core/sentence.gd (Sentence); they are the deferred part
+## tests/bag_replay_gauge.gd.
+
+const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
+const HandIns = preload("res://scripts/integration/hand_ins.gd")
 
 const QUIET_PATH: String = "res://tests/journal/bag/quiet_day.json"
 const BUSY_PATH: String = "res://tests/journal/bag/busy_day.json"
@@ -49,6 +54,12 @@ func _initialize() -> void:
 		if int((senses[i - 1] as Dictionary)["t_ns"]) > int((senses[i] as Dictionary)["t_ns"]):
 			sorted = false
 	check(sorted, "and HexyBag.load returns them sorted by t_ns")
+	var all_valid: bool = true
+	for s in senses:
+		if not HexyMsg.validate(s):
+			all_valid = false
+			break
+	check(all_valid, "every sense in quiet_day.json is a valid HexyMsg")
 
 	var hdr_busy: Dictionary = HexyBag.header(BUSY_PATH)
 	var senses_busy: Array = HexyBag.load(BUSY_PATH)
@@ -57,6 +68,10 @@ func _initialize() -> void:
 	check(senses_busy.size() > senses.size(),
 		"busy_day.json carries more senses than quiet_day.json (%d vs %d)"
 		% [senses_busy.size(), senses.size()])
+
+	HandIns.wire()
+	_test_determinism()
+	_test_senses_matter()
 
 	var elapsed_s: float = float(Time.get_ticks_msec() - t_start) / 1000.0
 	print("\nreplay wall time: %.2fs" % elapsed_s)
@@ -69,3 +84,82 @@ func _initialize() -> void:
 	else:
 		print("--- BAG REPLAY TESTS FAILED: ", failures, " ---\n")
 		quit(1)
+
+
+func _rig() -> Dictionary:
+	var topic := HexyTopic.new()
+	var store: HexyStore = HexyStoreScript.new()
+	var ch: RefCounted = store.get_character()
+	ch.attach_bus(topic)
+	store.attach_bus(topic)
+	return {"topic": topic, "store": store, "ch": ch}
+
+
+func _snapshot(b: Dictionary) -> Dictionary:
+	var lines: Array = []
+	for v in (b.get("lines", []) as Array):
+		lines.append(snappedf(float(v), 0.000001))
+	return {
+		"bits": int(b.get("bits", 0)),
+		"lines": lines,
+		"heading": snappedf(float(b.get("heading_rad", 0.0)), 0.000001),
+	}
+
+
+## Plays one bag through a fresh rig and returns the whole /body sequence,
+## one snapshot per tick.
+func _play(path: String) -> Array:
+	var rig: Dictionary = _rig()
+	var topic: HexyTopic = rig["topic"]
+	var ch: RefCounted = rig["ch"]
+	var senses: Array = HexyBag.load(path)
+	var hdr: Dictionary = HexyBag.header(path)
+	var dt_ms: int = int(hdr.get("dt_ms", 60000))
+	var ticks: int = int(hdr.get("tick", 0))
+	var bodies: Array = []
+	var cb := func(t_ns: int) -> void:
+		ch.bus_tick(int(t_ns / 1_000_000), float(dt_ms) / 1000.0)
+		var b: Dictionary = topic.last("/body")
+		if not b.is_empty():
+			bodies.append(_snapshot(b))
+	HexyBag.play(topic, senses, cb, dt_ms, ticks)
+	ch.detach_bus()
+	(rig["store"] as HexyStore).detach_bus()
+	return bodies
+
+
+## --- 1. determinism: the same bag, played twice, is the same body path ---
+func _test_determinism() -> void:
+	print("\n[ the same recorded day plays back the same body, twice ]")
+	var run1: Array = _play(QUIET_PATH)
+	var run2: Array = _play(QUIET_PATH)
+	check(run1.size() == run2.size() and run1.size() > 0,
+		"both runs produced the same number of Bodies (%d, %d)" % [run1.size(), run2.size()])
+	check(run1 == run2, "and the whole bits/lines/heading sequence is byte-identical across runs")
+	var all_in_range: bool = true
+	for s in run1:
+		for v in (s as Dictionary)["lines"]:
+			if float(v) < 0.0 or float(v) > 1.0:
+				all_in_range = false
+	check(all_in_range, "every line fill in the replayed body stays within 0..1")
+	_last_quiet_run = run1
+
+
+var _last_quiet_run: Array = []
+
+
+## --- 3. senses matter: a different day plays back a different body -------
+func _test_senses_matter() -> void:
+	print("\n[ a busier day writes a different body ]")
+	var quiet: Array = _last_quiet_run if not _last_quiet_run.is_empty() else _play(QUIET_PATH)
+	var busy: Array = _play(BUSY_PATH)
+	check(busy.size() > 0, "busy_day.json plays back at all (%d bodies)" % busy.size())
+	var lines_quiet: Array = []
+	var lines_busy: Array = []
+	for s in quiet:
+		lines_quiet.append((s as Dictionary)["lines"])
+	for s in busy:
+		lines_busy.append((s as Dictionary)["lines"])
+	check(lines_quiet != lines_busy, "the busy day's line sequence differs from the quiet day's")
+	check(lines_quiet.size() == lines_busy.size(),
+		"both days still cover the same number of ticks (%d)" % lines_quiet.size())
