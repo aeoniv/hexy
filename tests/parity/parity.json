@@ -208,8 +208,8 @@
   {
    "frozen": "tests/test_character_changing_line.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/brain/character.gd"
+   "status": "ported",
+   "here": "tests/brain/test_character_changing_line.gd"
   },
   {
    "frozen": "tests/test_character_struts.gd",
@@ -485,7 +485,8 @@
   {
    "frozen": "tests/test_ffbrain_full.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_ffbrain_full.gd"
   },
   {
    "frozen": "tests/test_finder_wide.gd",
@@ -505,7 +506,8 @@
   {
    "frozen": "tests/test_fly_memory.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_fly_memory.gd"
   },
   {
    "frozen": "tests/test_fly_outputs.gd",
@@ -515,7 +517,8 @@
   {
    "frozen": "tests/test_fly_perf.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_fly_perf.gd"
   },
   {
    "frozen": "tests/test_fold4_gating.gd",
@@ -734,7 +737,8 @@
   {
    "frozen": "tests/test_optic_lobe_from_thumbnail.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_optic_lobe_from_thumbnail.gd"
   },
   {
    "frozen": "tests/test_own_caps.gd",
