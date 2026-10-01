@@ -28,23 +28,8 @@ func load_records() -> bool:
 		records.pop_front()
 	return true
 
-## AC-ECO1: A RECEIPT REQUIRES A SENSED ACT. A row must name the act it
-## answers -- the tapped card (`card_id`) or a sensed event (`event_id`).
-## One that names neither is refused: not stored, not written, returned with
-## durable=false and reason "no_sensed_act". Every frozen caller (glass/app.gd)
-## appends only rows carrying a card_id, so for them nothing changes; a clock
-## tick (scripts/logic/journal/journal.gd `remember`) names neither and so
-## can never mint here.
-static func names_sensed_act(receipt: Dictionary) -> bool:
-	return String(receipt.get("card_id", "")) != "" or String(receipt.get("event_id", "")) != ""
-
-
 func append(receipt: Dictionary) -> Dictionary:
 	var row := receipt.duplicate(true)
-	if not names_sensed_act(row):
-		row["durable"] = false
-		row["reason"] = "no_sensed_act"
-		return row
 	var crypto := Crypto.new()
 	if String(row.get("request_id", "")) == "":
 		row["request_id"] = crypto.generate_random_bytes(16).hex_encode()

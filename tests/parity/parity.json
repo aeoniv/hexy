@@ -1121,7 +1121,7 @@
   },
   {
    "frozen": "tests/test_sound_skill_session.gd",
-   "tech": "voice",
+   "tech": "journal",
    "status": "ported",
    "here": "tests/journal/test_sound_skill_session.gd"
   },
@@ -1135,7 +1135,7 @@
    "frozen": "tests/test_storage_budget_lru.gd",
    "tech": "journal",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_memory_policy.gd (SkillMemoryPolicy), which port-map puts in the memory corner (brain): skill_lesson.gd and fusion.gd preload it and brain may not load journal, so it cannot live in journal; port with the memory corner (build step 2)"
+   "reason": "loads scripts/core/learning/skill_memory_policy.gd (SkillMemoryPolicy): pure and portable (loads nothing), but it belongs to the brain memory corner (port-map memory; skill_lesson.gd and fusion.gd use it), which is not yet assigned; port it with that corner"
   },
   {
    "frozen": "tests/test_studio_app_composition.gd",
