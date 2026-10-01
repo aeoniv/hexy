@@ -536,8 +536,9 @@
   },
   {
    "frozen": "tests/test_core_teaching_support.gd",
-   "tech": "shell",
-   "status": "todo"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_core_teaching_support.gd"
   },
   {
    "frozen": "tests/test_core_wmn.gd",
@@ -562,8 +563,9 @@
   },
   {
    "frozen": "tests/test_decay_and_caps.gd",
-   "tech": "shell",
-   "status": "todo"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_decay_and_caps.gd"
   },
   {
    "frozen": "tests/test_device_profile.gd",
@@ -763,15 +765,15 @@
   },
   {
    "frozen": "tests/test_fusion_disabled_below_minimums.gd",
-   "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/fusion.gd (port-map groups[1] rewrite list, memory corner) -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_fusion_disabled_below_minimums.gd"
   },
   {
    "frozen": "tests/test_fusion_weights_shrinkage.gd",
-   "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/fusion.gd (port-map groups[1] rewrite list, memory corner) -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_fusion_weights_shrinkage.gd"
   },
   {
    "frozen": "tests/test_gauge_wall.gd",
@@ -1159,8 +1161,8 @@
   {
    "frozen": "tests/test_robust_state_scorer.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/scorers/robust_state_v1.gd (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_robust_state_scorer.gd"
   },
   {
    "frozen": "tests/test_safe_write.gd",
@@ -1320,9 +1322,9 @@
   },
   {
    "frozen": "tests/test_storage_budget_lru.gd",
-   "tech": "journal",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_memory_policy.gd (SkillMemoryPolicy): pure and portable (loads nothing), but it belongs to the brain memory corner (port-map memory; skill_lesson.gd and fusion.gd use it), which is not yet assigned; port it with that corner"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_storage_budget_lru.gd"
   },
   {
    "frozen": "tests/test_studio_app_composition.gd",
