@@ -555,7 +555,7 @@
    "frozen": "tests/test_doors_eye.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal), scripts/core/needs.gd (not ported), HexyAddons on a HexyTopic (scripts/core/addons.gd, topic.gd; mesh bus, not ported)"
+   "reason": "loads scripts/core/needs.gd (Needs), not ported. Its other loads are ported: HexyStore (journal), HexyAddons (senses), HexyTopic and Broker (mesh)"
   },
   {
    "frozen": "tests/test_doors_sheet.gd",
@@ -1128,9 +1128,9 @@
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd and senses/sense.gd (senses, build step 3), not ported; the bus it also loads (core/topic.gd, core/msg.gd) is ported (scripts/logic/mesh/)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_sense_skill_hop.gd"
   },
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
