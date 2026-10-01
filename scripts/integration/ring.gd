@@ -92,6 +92,8 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH) -> void:
 
 
 func tick(now_ms: int) -> Dictionary:
+	if _closed:
+		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
 	var ran: bool = bool(senses.tick(now_ms, gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)))
 	var sample: Dictionary = senses.sample(now_ms)
 	var state: Dictionary = brain.step(sample)

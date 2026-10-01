@@ -31,6 +31,10 @@ signal changed(key: String, value: Variant)
 ## Where the drawer is written. ConfigFile, so a person may open it in a text
 ## editor on desktop and read what their own phone decided.
 const SAVE_PATH: String = "user://hexy.cfg"
+## (s5 ring) Where THIS process's drawer reads and writes: SAVE_PATH, unless a
+## test hands in its own file before the drawer is built, so it never touches
+## the person's user://hexy.cfg.
+static var save_path: String = SAVE_PATH
 
 ## Milliseconds of quiet after the last write before the drawer is persisted.
 ## A slider dragged across its range is one save, not two hundred.
@@ -430,12 +434,12 @@ func save() -> void:
 	for row in _rows:
 		var key: String = String(row["key"])
 		cf.set_value(String(row["group"]), key, _values[key])
-	cf.save(SAVE_PATH)
+	cf.save(save_path)
 
 
 func _load() -> void:
 	var cf := ConfigFile.new()
-	if cf.load(SAVE_PATH) != OK:
+	if cf.load(save_path) != OK:
 		return
 	for row in _rows:
 		var key: String = String(row["key"])

@@ -37,6 +37,7 @@ func _initialize() -> void:
 	check(ch != null and ch.get_script() == CharacterScript, "the ring's brain holds the real Character (built by HexyStore)")
 	var t0: int = 5_000_000
 	var out: Dictionary = ring.tick(t0)
+	check(out.sixteen_ran == true, "the first tick reads the sixteen")
 
 	# -- feel: X from the needs -------------------------------------------
 	check(out.X is int and int(out.X) >= 0 and int(out.X) <= 63, "X is a 6-bit value (%s)" % str(out.X))
@@ -50,6 +51,9 @@ func _initialize() -> void:
 	check(first_page.contains("needs (unfed since launch): ") and first_page.contains("k (unfed since launch): 1 (body)"),
 		"page 01 marks the seeded needs and the k read from them as unfed since launch")
 
+	var one_s_later: bool = bool(ring.tick(t0 + 1000).sixteen_ran)
+	check(one_s_later == (1000 >= int(ring.senses.period_ms)),
+		"a tick 1 s later reads them only if the period (%d ms) has passed" % int(ring.senses.period_ms))
 	for i in range(1, 11):
 		out = ring.tick(t0 + i * 1000)
 	check(out.X == _bits_from_needs(ch), "after 10 ticks of 1 s X still equals the needs")
@@ -90,7 +94,6 @@ func _initialize() -> void:
 	# -- sense / judge: no lines, no H, no d ---------------------------------
 	check(out.H == null and out.d == null and out.geodesic == null, "no sensed lines: H, d and geodesic absent")
 	check(out.human_lines == [null, null, null, null, null, null], "no sensed lines: six absent human lines")
-	check(out.sixteen_ran == true or out.sixteen_ran == false, "the sixteen were offered the tick")
 	check(ring.senses.get("_last_tick_ms") >= t0, "the sixteen ran on the ring's clock")
 
 	# Five lines are not a hexagram.
@@ -148,6 +151,9 @@ func _initialize() -> void:
 	var nodes: Array = [ring.senses, ring.store, ring.mnn]
 	ring.close()
 	check(nodes.all(func(n): return not is_instance_valid(n)), "close() frees every node the ring built")
+	var after: Dictionary = ring.tick(now + 1000)
+	check(after.get("closed") == true and after.get("X") == null and after.get("H") == null,
+		"a tick after close() answers closed, touches no freed node")
 	ring = null
 	_clean()
 	quit(1 if failed else 0)

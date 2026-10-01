@@ -2,7 +2,8 @@ extends SceneTree
 ## OWN TEST (s5 ring): the shell builds the config drawer. The frozen app had
 ## an autoload Config (scripts/core/config.gd) reading user://hexy.cfg; here
 ## the Ring builds HexyConfig (scripts/integration/config.gd) after
-## HandIns.wire() and before any tech, so a value in user://hexy.cfg reaches
+## HandIns.wire() and before any tech, so a value in the drawer's file
+## (user://hexy.cfg in the app; a test file here, via HexyConfig.save_path) reaches
 ## its readers (Senses.period_ms, Qwen.max_tokens, Pacing.civil_fire_s)
 ## through HandIns.wire_config. Closing the ring frees the drawer it built
 ## and takes it back from every reader; a drawer that already existed is
@@ -13,24 +14,25 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
-const CFG: String = "user://hexy.cfg"
+## The test's own drawer file, handed in through HexyConfig.save_path: the
+## person's user://hexy.cfg is never read, written or deleted here.
+const CFG: String = "user://test_config_drawer.cfg"
 const RECEIPTS: String = "user://test_config_drawer_receipts.json"
 
 var failed: bool = false
 
 
 func _initialize() -> void:
-	var backup: PackedByteArray = PackedByteArray()
-	var had_file: bool = FileAccess.file_exists(CFG)
-	if had_file:
-		backup = FileAccess.get_file_as_bytes(CFG)
 	ConfigScript.forget()
+	ConfigScript.save_path = CFG
+	var real_cfg_before: bool = FileAccess.file_exists(ConfigScript.SAVE_PATH)
+	var real_bytes_before: PackedByteArray = FileAccess.get_file_as_bytes(ConfigScript.SAVE_PATH) if real_cfg_before else PackedByteArray()
 
 	var cf := ConfigFile.new()
 	cf.set_value("senses", "senses.period_ms", 1200)
 	cf.set_value("qwen", "qwen.max_tokens", 200)
 	cf.set_value("pacing", "pacing.civil_fire_s", 0.5)
-	check(cf.save(CFG) == OK, "a user://hexy.cfg with three tunables is written")
+	check(cf.save(CFG) == OK, "a drawer file with three tunables is written (the test's own path)")
 
 	var ring = Ring.new(RECEIPTS)
 	check(ring.config != null and ring.config == ConfigScript.peek(), "the Ring built the drawer")
@@ -60,10 +62,11 @@ func _initialize() -> void:
 	mine.free()
 
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(CFG))
-	if had_file:
-		var f := FileAccess.open(CFG, FileAccess.WRITE)
-		f.store_buffer(backup)
-		f.close()
+	ConfigScript.save_path = ConfigScript.SAVE_PATH
+	var real_after: bool = FileAccess.file_exists(ConfigScript.SAVE_PATH)
+	check(real_after == real_cfg_before and (not real_after
+		or FileAccess.get_file_as_bytes(ConfigScript.SAVE_PATH) == real_bytes_before),
+		"the person's user://hexy.cfg is untouched")
 	quit(1 if failed else 0)
 
 
