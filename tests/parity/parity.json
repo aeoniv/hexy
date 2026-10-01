@@ -78,7 +78,8 @@
   {
    "frozen": "tests/ixmnn_seam_smoke.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/mnn_runtime.gd, scripts/seam.gd, scripts/core/mic.gd, scripts/sensor_oracle.gd, core/iching/graph.gd+q6.gd via Seam (voice/senses; build step 2/3)"
   },
   {
    "frozen": "tests/journey_smoke.gd",
@@ -203,7 +204,8 @@
   {
    "frozen": "tests/test_brain_fed.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads the frozen scenes/hexy.tscn (whole glass app: app.gd, Store, ticker); this repo's scene is the new ring, not that app"
   },
   {
    "frozen": "tests/test_card_actions.gd",
@@ -283,7 +285,15 @@
   {
    "frozen": "tests/test_connectome_plugin_compatibility.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_connectome_plugin_compatibility.gd"
+  },
+  {
+   "frozen": "tests/test_connectome_plugin_compatibility_voice.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "2 checks (REQUIRED_PLUGIN_VERSION == MnnRuntime.REQUIRES; the current generation is accepted) read scripts/brain/mnn_runtime.gd (voice, build step 2)",
+   "split_of": "tests/test_connectome_plugin_compatibility.gd"
   },
   {
    "frozen": "tests/test_connectome_realpack.gd",
@@ -329,12 +339,14 @@
   {
    "frozen": "tests/test_core_learning_active_prediction.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, motion_capture.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_learning_backend.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/training_backend.gd (+ seam.gd -> mnn_runtime.gd) (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
@@ -344,32 +356,38 @@
   {
    "frozen": "tests/test_core_learning_evaluator.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, motion_capture.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_learning_input_catalog.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/input_catalog.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_learning_integration.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (the whole glass app: UI, store, senses, voice, mesh)"
   },
   {
    "frozen": "tests/test_core_learning_motion_capture.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, motion_capture.gd (+ consents.gd, seam.gd) (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_learning_training_metrics.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd (+ store, consents) (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_core_mnn.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/mnn/mnn.gd, q6_embed.gd, figure_net.gd (+ mnn_runtime, model_store, mock_llm; voice, build step 2)"
   },
   {
    "frozen": "tests/test_core_pacing.gd",
@@ -549,12 +567,21 @@
   {
    "frozen": "tests/test_fly_boot_wiring.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads the frozen scenes/hexy.tscn (whole glass app boot); this repo's scene is the new ring"
   },
   {
    "frozen": "tests/test_fly_brain_wiring.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/brain/test_fly_brain_wiring.gd"
+  },
+  {
+   "frozen": "tests/test_fly_brain_wiring_ui.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "_test_glass_names_nothing_that_does_not_exist (6 checks) reads scripts/glass/hud3.gd (UI, screen step)",
+   "split_of": "tests/test_fly_brain_wiring.gd"
   },
   {
    "frozen": "tests/test_fly_memory.gd",
@@ -565,7 +592,8 @@
   {
    "frozen": "tests/test_fly_outputs.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scenes/hexy.tscn, scripts/brain/fly_calcium_radar_2d.gd, glass/front.gd, glass/hud3.gd, core/store.gd, core/device_profile.gd, net/mesh_fabric.gd (UI/journal/mesh)"
   },
   {
    "frozen": "tests/test_fly_perf.gd",
@@ -576,7 +604,8 @@
   {
    "frozen": "tests/test_fold4_gating.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/brain/model_store.gd and scripts/sensor_oracle.gd (voice/senses)"
   },
   {
    "frozen": "tests/test_front_card_reading.gd",
@@ -643,7 +672,8 @@
   {
    "frozen": "tests/test_hexy_growth.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/creature/hexy_character_3d.gd, glass/hexy_character_sheet.gd, core/needs_edge.gd (-> qwen/cards.gd) (3D creature/UI/voice)"
   },
   {
    "frozen": "tests/test_hud3_lines.gd",
@@ -765,22 +795,26 @@
   {
    "frozen": "tests/test_needs.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/needs.gd (Needs: need meters for qwen cards); not in the build-step-1 brain keep list, owner to place (brain or voice)"
   },
   {
    "frozen": "tests/test_needs_lab.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd and core/needs_edge.gd (whole glass app)"
   },
   {
    "frozen": "tests/test_needs_probe.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd, core/needs.gd, core/needs_edge.gd, core/qwen/cards.gd (whole glass app)"
   },
   {
    "frozen": "tests/test_needs_wiring.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/needs.gd, needs_edge.gd, qwen/cards.gd, qwen/card_prompt.gd (voice, build step 2)"
   },
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
@@ -831,7 +865,15 @@
   {
    "frozen": "tests/test_prior_stillness.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/q6/test_prior_stillness.gd"
+  },
+  {
+   "frozen": "tests/test_prior_stillness_store.gd",
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "_test_flag_off, _test_q6_mass (6 checks) load scripts/core/config.gd (HexyConfig) and scripts/core/store.gd (HexyStore, journal)",
+   "split_of": "tests/test_prior_stillness.gd"
   },
   {
    "frozen": "tests/test_q6_equivariance.gd",
@@ -893,7 +935,8 @@
   {
    "frozen": "tests/test_rig_lesson_persist.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/sensor_rig.gd, skill_lesson.gd, sources/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_rig_manifest_stable.gd",
@@ -914,7 +957,8 @@
   {
    "frozen": "tests/test_robust_state_scorer.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/scorers/robust_state_v1.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_safe_write.gd",
@@ -929,12 +973,14 @@
   {
    "frozen": "tests/test_sense_from_skill.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/*, core/topic.gd, senses/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/senses/senses.gd, senses/sense.gd, core/topic.gd, core/msg.gd (senses + bus, build step 3)"
   },
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
@@ -955,27 +1001,32 @@
   {
    "frozen": "tests/test_skill_episodic_recall.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_lesson_ask_counterexample.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_lesson_fly_alone.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_lesson_loop.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, skill_contracts.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_lesson_reward_gain.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_memory.gd",
@@ -1016,7 +1067,8 @@
   {
    "frozen": "tests/test_skill_recall_by_name.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/*, core/qwen/qwen.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_record_exchange.gd",
@@ -1026,22 +1078,26 @@
   {
    "frozen": "tests/test_skill_reward_event.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_studio_panel.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_studio_panel.gd (+ model_store, oracle_feed, skill_lesson, msg) (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_studio_panel_teach_path.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_studio_panel.gd, skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_skill_window_contract.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_window.gd, skill_contracts.gd, contracts.gd, adapters/light_adapter.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_sound_skill_session.gd",
@@ -1051,7 +1107,8 @@
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/scorers/robust_state_v1.gd, adapters/proximity_adapter.gd (memory corner, build step 2)"
   },
   {
    "frozen": "tests/test_storage_budget_lru.gd",
@@ -1071,7 +1128,8 @@
   {
    "frozen": "tests/test_thought_drive.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/qwen/thought_drive.gd (voice, build step 2)"
   },
   {
    "frozen": "tests/test_vision_source_gates.gd",
@@ -1116,7 +1174,8 @@
   {
    "frozen": "tests/test_watcher_learning_v3.gd",
    "tech": "brain",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/watcher/detector_v3.gd, evaluate_v3.gd, machine_v3.gd, revisions_v3.gd (watcher; not in the brain keep list)"
   },
   {
    "frozen": "tests/test_watcher_machine.gd",
