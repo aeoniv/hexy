@@ -5,12 +5,6 @@ extends RefCounted
 ## (scripts/integration/ring.gd wires first, then builds; tests/test_shell_wiring.gd
 ## pins it).
 ##
-## OFFLINE: NO SURPRISE NETWORK. The shell may start the mesh (Wmn.start,
-## MeshFabric.start, MeshPeer.start, LanMesh.start -- each opens a socket and
-## broadcasts) ONLY from an explicit user action, never from wire(), the Ring,
-## a tick or a boot path. Nothing here starts it. tests/mesh/test_no_surprise_network.gd
-## pins it.
-##
 ## WIRED HERE (static hand-ins, set by wire()):
 ##   receiver (tech)                      provider (tech)          frozen source did
 ##   OracleSense.manifest_reader (q6)     FlySkillMemory (brain)   preload brain/fly_skill_memory.gd
@@ -26,16 +20,18 @@ extends RefCounted
 ##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
 ##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
 ##   Wmn.relation_script (mesh)           PairRelation (q6)        preload core/relation/relation.gd
+##   Q6Core.attach_native(plugin) (q6)    Seam.ixmnn() (voice)     q6.gd called Seam.ixmnn()
+##   FlySkillMemory.encoder_factory (brain) MnnRuntime.new (voice) preload brain/mnn_runtime.gd
+##   FlyConnectome.external_models_dir (brain) ModelStore.get_external_storage_dir() (voice)
+##                                                                 called ModelStore directly
+##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
 ##   receiver (tech)                      provider                                    with none
-##   Q6Core.attach_native(plugin) (q6)    senses/voice: the IxMnn singleton          the desktop arithmetic
 ##   Pacing.use_config(cfg) (q6)          HexyConfig                                  the consts
-##   FlyConnectome.external_models_dir    voice: ModelStore.get_external_storage_dir() user://models only (desktop answer)
-##   FlySkillMemory.encoder_factory       voice: MnnRuntime.new                       the ref path (desktop answer)
+##   Qwen.config (voice)                  HexyConfig                                  frozen defaults: 80 tokens, one sentence
 ##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
-##   DeviceProfile.model_store (senses)   voice: ModelStore                           chat_lane "", RAM engine-only
 ##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
 ##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
 ##   DuetCue.name_rule (mesh)             brain: TeachingSupport (learning/teaching_support.gd) no learned cue minted or accepted
@@ -46,10 +42,35 @@ extends RefCounted
 ##   IxBodyAdapter.bind_deps(broker, consent)    mesh Broker / Consents.resolve
 ##   IxLocAdapter.bind_deps(consent, place_sink) Consents.resolve / the place sink
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
+##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)
+##
+## What each voice hand-in is with no plugin (desktop, headless, every test):
+##   Q6Core gets null -> the desktop arithmetic, exactly as when the seam
+##     answered null; FlySkillMemory gets an MnnRuntime whose ffbrain_encode is
+##     the ref path, the same floats as no hand-in; FlyConnectome gets
+##     "user://models", the dir it already tried; DeviceProfile gets the RAM
+##     thresholds and detect_total_ram_bytes it had frozen. On a phone: the
+##     handshaken IxMnn, the native encode, /storage/emulated/0/Android/data/<pkg>/files.
+## FlyConnectome.REQUIRED_PLUGIN_VERSION is a literal in brain; it is held
+## equal to MnnRuntime.REQUIRES by tests/voice/test_voice_hand_ins.gd and
+## tests/voice/test_connectome_plugin_compatibility_voice.gd.
+##
+## >>> OFFLINE RULE: the shell may call ModelFetch.ensure(key) / ensure_all()
+## >>> (or any fetch) ONLY from an explicit user action (a tap on "download the
+## >>> pack"); never at boot, on a timer, or from wire(). tests/voice/test_offline.gd
+## >>> scans scripts/ for it.
+##
+## >>> OFFLINE RULE (mesh): the shell may start the mesh (Wmn.start,
+## >>> MeshFabric.start, MeshPeer.start, LanMesh.start -- each opens a socket and
+## >>> broadcasts) ONLY from an explicit user action; never from wire(), the
+## >>> Ring, a tick or a boot path. Nothing here starts it.
+## >>> tests/mesh/test_no_surprise_network.gd pins it.
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
+const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
+const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const LatticeScript = preload("res://scripts/logic/q6/lattice.gd")
 const GaugeScript = preload("res://scripts/logic/senses/gauge.gd")
@@ -66,6 +87,10 @@ const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 const RoomScript = preload("res://scripts/logic/mesh/room.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
+const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.gd")
+const SeamScript = preload("res://scripts/logic/voice/seam.gd")
+const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
+const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
 
 
 static func wire() -> void:
@@ -82,3 +107,7 @@ static func wire() -> void:
 	RoomScript.graph_script = Q6GraphScript
 	WmnScript.cast_script = CastScript
 	WmnScript.relation_script = PairRelationScript
+	Q6CoreScript.attach_native(SeamScript.ixmnn())
+	FlySkillMemoryScript.encoder_factory = Callable(MnnRuntimeScript, "new")
+	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
+	DeviceProfileScript.model_store = ModelStoreScript

@@ -39,6 +39,22 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/q6/cast.gd"],
 	"Wmn.relation_script": ["res://scripts/logic/mesh/wmn.gd", "relation_script",
 		"res://scripts/logic/q6/relation.gd"],
+	"DeviceProfile.model_store": ["res://scripts/logic/senses/device_profile.gd", "model_store",
+		"res://scripts/logic/voice/model_store.gd"],
+}
+
+## (s2 voice) Hand-ins whose value is not a script. header receiver ->
+## [receiver script, static name, value before any wiring, Callable giving the
+## value the wiring must set]. Headless, the seam's singleton is null, so the
+## Q6Core row expects null after wiring too; tests/voice/test_voice_hand_ins.gd
+## proves a plugin at the seam does reach Q6Core.
+var VALUES: Dictionary = {
+	"Q6Core.attach_native(plugin)": ["res://scripts/logic/q6/q6_core.gd", "_native_source", null,
+		func() -> Variant: return load("res://scripts/logic/voice/seam.gd").ixmnn()],
+	"FlySkillMemory.encoder_factory": ["res://scripts/logic/brain/fly_skill_memory.gd", "encoder_factory", Callable(),
+		func() -> Variant: return Callable(load("res://scripts/logic/voice/mnn_runtime.gd"), "new")],
+	"FlyConnectome.external_models_dir": ["res://scripts/logic/brain/fly_connectome.gd", "external_models_dir", "",
+		func() -> Variant: return load("res://scripts/logic/voice/model_store.gd").get_external_storage_dir()],
 }
 
 var failed: bool = false
@@ -48,8 +64,8 @@ func _initialize() -> void:
 	var listed: PackedStringArray = _wired_rows()
 	check(listed.size() > 0, "the hand_ins.gd header lists %d wired hand-ins" % listed.size())
 	for name: String in listed:
-		check(TABLE.has(name), "header row %s has a check here" % name)
-	for name: String in TABLE:
+		check(TABLE.has(name) or VALUES.has(name), "header row %s has a check here" % name)
+	for name: String in TABLE.keys() + VALUES.keys():
 		check(listed.has(name), "checked hand-in %s is listed in the header" % name)
 
 	# A fresh process: nothing is wired before the first Ring.
@@ -58,6 +74,10 @@ func _initialize() -> void:
 		var row: Array = TABLE[name]
 		if (load(row[0]) as Script).get(row[1]) != null:
 			unset_before = false
+	for name: String in VALUES:
+		var vrow: Array = VALUES[name]
+		if (load(vrow[0]) as Script).get(vrow[1]) != vrow[2]:
+			unset_before = false
 	check(unset_before, "before the first Ring every hand-in is unset (a fresh process)")
 
 	var ring = Ring.new()
@@ -65,6 +85,12 @@ func _initialize() -> void:
 		var row: Array = TABLE[name]
 		var got: Variant = (load(row[0]) as Script).get(row[1])
 		check(got != null and got == load(row[2]), "%s is %s after the first Ring" % [name, row[2]])
+	for name: String in VALUES:
+		var vrow: Array = VALUES[name]
+		var vgot: Variant = (load(vrow[0]) as Script).get(vrow[1])
+		var want: Variant = (vrow[3] as Callable).call()
+		check(vgot == want and (want == null or vgot != vrow[2]),
+			"%s is %s after the first Ring" % [name, str(want)])
 
 	var senses: Object = ring.senses
 	check(senses != null, "the Ring built its Senses")
