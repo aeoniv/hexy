@@ -61,7 +61,8 @@
   {
    "frozen": "tests/fabric_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_fabric_smoke.gd"
   },
   {
    "frozen": "tests/fly_brain_smoke.gd",
@@ -776,7 +777,8 @@
   {
    "frozen": "tests/test_mesh_live.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_mesh_live.gd"
   },
   {
    "frozen": "tests/test_mic_band_adapter_resample.gd",

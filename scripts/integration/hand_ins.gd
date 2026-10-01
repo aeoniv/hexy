@@ -15,6 +15,7 @@ extends RefCounted
 ##   Pacing.use_config(cfg)                HexyConfig
 ##   FlyConnectome.external_models_dir     voice: ModelStore.get_external_storage_dir()
 ##   FlySkillMemory.encoder_factory        voice: MnnRuntime.new
+##   MeshPeer.adapter_script (mesh)        senses: MeshAdapter (scripts/adapters/mesh_adapter.gd)
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
