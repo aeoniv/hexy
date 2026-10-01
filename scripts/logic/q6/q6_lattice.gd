@@ -181,6 +181,26 @@ static func flip(h: int) -> int:
 	return h ^ ALL_LINES
 
 
+## (s5 ring) Q6.geodesic(X, H), contract NEW (sdlc/hexy/design/contracts.json,
+## q6.json laws.geodesic): the shortest walk on the cube from `x` to `h` as the
+## ordered list of lines (1..6, bottom first) to flip, ascending; its length is
+## the Hamming distance. One line per step: each entry is one edge of Q6.
+static func geodesic(x: int, h: int) -> Array[int]:
+	var out: Array[int] = []
+	var diff: int = (x ^ h) & ALL_LINES
+	for i in LINES:
+		if (diff & (1 << i)) != 0:
+			out.append(i + 1)
+	return out
+
+
+## (s5 ring) Q6.becoming(X, moving), contract NEW: X with every moving line
+## flipped (glossary "becoming": tomorrow if nothing is done). `moving` is a
+## six-bit mask, line i = bit i - 1.
+static func becoming(x: int, moving: int) -> int:
+	return (x ^ moving) & ALL_LINES
+
+
 ## The hexagram turned upside down: bit order reversed over six lines.
 static func reverse(h: int) -> int:
 	var r := 0

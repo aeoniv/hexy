@@ -48,6 +48,7 @@ const OWN: PackedStringArray = [
 	"res://tests/test_shell_wiring.gd",
 	"res://tests/brain/test_learning_hand_ins.gd",
 	"res://tests/integration/test_config_hand_ins.gd",
+	"res://tests/q6/test_q6_geodesic.gd",
 ]
 
 var failed: bool = false
