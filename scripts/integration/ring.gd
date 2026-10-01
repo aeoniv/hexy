@@ -36,6 +36,28 @@ extends RefCounted
 ## from Senses.put_signal readings with a named source. The learning sources
 ## (motion/magnetic/tilt_source) and SensorOracle are not built by the ring.
 
+## CONTRACT GAPS (s5 ring) -- the facades against sdlc/hexy/design/
+## contracts.json and sequences.mmd (Loop). Recorded, not built; also in
+## tests/parity/parity.json notes["scripts/integration/ring.gd"].
+##   where                 record says                      facade does / missing
+##   Brain.step            out {heading, needs[6], moving[6]} no heading; moving is
+##                                                          one int mask, not [6]
+##   Brain.feed/tick/      Character methods as Brain API    not on the facade (the
+##     lines/changing_line                                  ring reaches Character
+##                                                          through Brain.step only)
+##   Q6.becoming           contracts: (X, moving mask);      mask (contracts); the
+##                         sequences.mmd: becoming(X, k)     two records disagree
+##   Q6.complement/inverse/ contract methods                 not on the facade
+##     nuclear/name/number                                  (name/number via KingWen)
+##   Journal.sign/path     receipt / vertex list on Q6       not built; remember()
+##                                                          mints nothing (owner rule)
+##   Loop Journal->Brain   character.feed(k, strength)       not built
+##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
+##   Mesh.peers/send       NEW                               not built; share() absent
+##   add-on -> line i      "human line i: add-on i signal"   no mapping in the
+##                                                          records; nothing calls
+##                                                          Senses.put_signal
+
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
 const Q6 = preload("res://scripts/logic/q6/q6.gd")

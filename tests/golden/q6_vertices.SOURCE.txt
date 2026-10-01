@@ -1,0 +1,9 @@
+tests/golden/q6_vertices.json -- a verbatim copy of `vertices` from the record
+  source path : D:/GitHub/ix64-core/sdlc/hexy/design/q6.json  (repo ix64-core, sdlc/hexy/design/q6.json)
+  record 'updated' field : 2026-10-01T13:30:00.000Z
+  sha256 of the whole source file (as copied, 2026-10-01) : 0321d19e260222e477ac07b739883ce722f6acd7dc88f928246170699431ea37
+  sha256 of json.dumps(vertices, ensure_ascii=False, sort_keys=True, separators=(',',':')) : c98c09b47cef4974c21c2094ecf0af69d5dc5ccdaa15f737dbff4ca496972101
+The record lives outside this repo, so nothing checks drift automatically. To
+re-sync: recompute the second hash from the record's `vertices`; if it differs
+from the line above, recopy the vertices into q6_vertices.json and update both
+hashes. Read by tests/integration/test_ring_live.gd (King Wen names).
