@@ -6,8 +6,9 @@ extends SceneTree
 ## PORT SPLIT (s1 brain): _test_alchemy (10 checks) needs scripts/core/store.gd
 ## (HexyStore, journal) and scripts/senses/senses.gd (Senses); it is the
 ## deferred part tests/test_core_pacing_store.gd. One check of
-## _test_pacing_rides_one_cube needs scripts/core/mnn/q6_embed.gd (Q6Embed,
-## voice); it is the deferred part tests/test_core_pacing_voice.gd.
+## _test_pacing_rides_one_cube needs Q6Embed (voice:
+## scripts/logic/voice/q6_embed.gd); it is the part
+## tests/voice/test_core_pacing_voice.gd (ported s2 voice).
 
 var failures: int = 0
 

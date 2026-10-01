@@ -2,10 +2,10 @@ extends SceneTree
 
 const Connectome := preload("res://scripts/logic/brain/fly_connectome.gd")
 ## PORT SPLIT (s1 brain): the two checks that read MnnRuntime.REQUIRES
-## (scripts/brain/mnn_runtime.gd, voice, build step 2) -- "FFBrain reads the
-## canonical MnnRuntime requirement" and "the current IxMnn generation is
-## accepted" -- are the deferred part
-## tests/test_connectome_plugin_compatibility_voice.gd.
+## (scripts/logic/voice/mnn_runtime.gd) -- "FFBrain reads the canonical
+## MnnRuntime requirement" and "the current IxMnn generation is accepted" --
+## are the part tests/voice/test_connectome_plugin_compatibility_voice.gd
+## (ported s2 voice).
 
 class VersionedPlugin extends RefCounted:
 	var version: String

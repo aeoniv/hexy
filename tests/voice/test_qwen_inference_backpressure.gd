@@ -2,9 +2,7 @@ extends SceneTree
 
 ## Delayed inference and a native-style synchronous refusal, without a model.
 ##
-## PORT (s2 voice). TEST EDITS, no assertion changed:
-##   - `Clock.now_ms()` -> `Time.get_ticks_msec()`: Clock (scripts/core/clock.gd,
-##     senses) is not ported, and its now_ms() is exactly that call.
+## PORT (s2 voice). TEST EDIT, no assertion changed:
 ##   - the "mock" Mnn in _cancelled_stream stands the MockLlm test double in
 ##     (tests/voice/support/mock_llm.gd); the product Mnn keeps no mock.
 
@@ -110,7 +108,7 @@ func _delayed_thoughts_and_requests() -> void:
 	store.set_hexagram({"bits": 5, "moving": 0})
 	check(mnn.prompts.size() == 1 and qwen.busy(), "first figure starts one delayed stream")
 	var first_prompt: String = mnn.prompts[0]
-	qwen._last_thought_ms = Time.get_ticks_msec() - Qwen.COOLDOWN_MS - 1
+	qwen._last_thought_ms = Clock.now_ms() - Qwen.COOLDOWN_MS - 1
 	store.set_head({"bits": 9, "moving": 0})
 	store.set_hexagram({"bits": 9, "moving": 0})
 	check(mnn.prompts.size() == 1 and qwen.thoughts_fired() == 1,

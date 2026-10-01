@@ -17,7 +17,7 @@
    "frozen": "tests/bag_replay_bus.gd",
    "tech": "journal",
    "status": "deferred",
-   "reason": "HexyMsg.validate check, _test_determinism, _test_gauge_does_not_touch_the_body, _test_senses_matter, temp-gauge cleanup (13 checks): load scripts/core/msg.gd (HexyMsg), scripts/core/topic.gd (HexyTopic), scripts/core/gauge.gd (HexyGauge, senses), scripts/core/sentence.gd (Sentence) and drive the store Character on a bus; not ported",
+   "reason": "HexyMsg.validate check, _test_determinism, _test_gauge_does_not_touch_the_body, _test_senses_matter, temp-gauge cleanup (13 checks): load scripts/core/msg.gd (HexyMsg) and scripts/core/topic.gd (HexyTopic) (mesh, not ported) and drive the store Character on a bus",
    "split_of": "tests/bag_replay.gd"
   },
   {
@@ -406,7 +406,7 @@
    "frozen": "tests/test_core_learning_backend.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/training_backend.gd (+ seam.gd -> mnn_runtime.gd) (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/training_backend.gd (memory corner, build step 2; not ported)"
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
@@ -692,7 +692,7 @@
    "frozen": "tests/test_fold4_gating.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/brain/model_store.gd and scripts/sensor_oracle.gd (voice/senses)"
+   "reason": "loads scripts/sensor_oracle.gd (SensorOracle, senses/UI; not ported)"
   },
   {
    "frozen": "tests/test_front_card_reading.gd",
@@ -764,7 +764,7 @@
    "frozen": "tests/test_hexy_growth.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/creature/hexy_character_3d.gd, glass/hexy_character_sheet.gd, core/needs_edge.gd (-> qwen/cards.gd) (3D creature/UI/voice)"
+   "reason": "loads scripts/creature/hexy_character_3d.gd, glass/hexy_character_sheet.gd and core/needs_edge.gd (3D creature/UI/needs; not ported)"
   },
   {
    "frozen": "tests/test_hud3_lines.gd",
@@ -822,7 +822,8 @@
   {
    "frozen": "tests/test_ixvoice_adapter.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/adapters/ixvoice_adapter.gd (IxVoice plugin adapter, senses add-on; not ported -- s3 ported only ixbody/ixloc/plugin_adapter); its voice loads (mnn_runtime, model_store, seam) are ported"
   },
   {
    "frozen": "tests/test_lab_sheet.gd",
@@ -860,17 +861,20 @@
   {
    "frozen": "tests/test_mic_band_adapter_resample.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd (learning adapter, memory corner/senses; not ported)"
   },
   {
    "frozen": "tests/test_mic_band_feed.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd, core/learning/mic_band_feed.gd, core/learning/sources/mic_source.gd + sensor_source.gd (learning), core/watcher/plugin_surface.gd + session_anchor.gd (senses watcher) and core/broker.gd (mesh) -- not ported; its voice loads (mnn_runtime, model_store, seam) are ported"
   },
   {
    "frozen": "tests/test_mic_consent_revocation_voids_window.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd (learning adapter; not ported); consents.gd and safe_write.gd are ported"
   },
   {
    "frozen": "tests/test_model_fetch.gd",
@@ -930,7 +934,7 @@
    "frozen": "tests/test_needs_wiring.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/needs.gd, needs_edge.gd, qwen/cards.gd, qwen/card_prompt.gd (voice, build step 2)"
+   "reason": "loads scripts/core/needs.gd and core/needs_edge.gd (Needs; not ported, owner to place)"
   },
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
@@ -1129,7 +1133,7 @@
    "frozen": "tests/test_sensor_oracle_8x8.gd",
    "tech": "q6",
    "status": "deferred",
-   "reason": "loads scripts/sensor_oracle.gd (senses/UI; it loads core/clock.gd, core/msg.gd, seam.gd -> brain/mnn_runtime.gd)"
+   "reason": "loads scripts/sensor_oracle.gd (SensorOracle, senses/UI; it also loads core/msg.gd, mesh) -- not ported"
   },
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
@@ -1213,7 +1217,7 @@
    "frozen": "tests/test_skill_recall_by_name.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/*, core/qwen/qwen.gd (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd and core/learning/adapters/* (memory corner, build step 2; not ported)"
   },
   {
    "frozen": "tests/test_skill_record_exchange.gd",
@@ -1230,7 +1234,7 @@
    "frozen": "tests/test_skill_studio_panel.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_studio_panel.gd (+ model_store, oracle_feed, skill_lesson, msg) (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/skill_studio_panel.gd (+ core/iching/oracle_feed.gd, core/learning/skill_lesson.gd, core/msg.gd) (memory corner, build step 2; not ported)"
   },
   {
    "frozen": "tests/test_skill_studio_panel_teach_path.gd",

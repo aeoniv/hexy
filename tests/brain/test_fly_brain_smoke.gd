@@ -14,8 +14,9 @@ const FlyConductanceScript := preload("res://scripts/logic/brain/fly_conductance
 const FlyCentralComplexScript := preload("res://scripts/logic/brain/fly_central_complex.gd")
 const CharacterScript := preload("res://scripts/logic/brain/character.gd")
 ## PORT SPLIT (s1 brain): test 4 (ReadingWords, 39 checks) needs
-## scripts/creature/reading_words.gd, which is not a brain file; it is the
-## deferred part tests/fly_brain_smoke_words.gd in the ledger.
+## ReadingWords, which is not a brain file (voice: scripts/logic/voice/
+## reading_words.gd); it is the part tests/voice/test_fly_brain_smoke_words.gd
+## (ported s2 voice).
 const Q6Script := preload("res://scripts/logic/q6/q6_lattice.gd")
 
 var _fails := 0
