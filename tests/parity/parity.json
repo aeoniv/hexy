@@ -35,7 +35,8 @@
   {
    "frozen": "tests/broker_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_broker_smoke.gd"
   },
   {
    "frozen": "tests/cards_smoke.gd",
@@ -105,7 +106,8 @@
   {
    "frozen": "tests/mesh_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_mesh_smoke.gd"
   },
   {
    "frozen": "tests/optic_lobe_smoke.gd",
@@ -752,7 +754,8 @@
   {
    "frozen": "tests/test_lan_mesh_dedupe.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_lan_mesh_dedupe.gd"
   },
   {
    "frozen": "tests/test_light_adapter_resample.gd",
