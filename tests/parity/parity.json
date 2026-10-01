@@ -1104,7 +1104,8 @@
   {
    "frozen": "tests/test_sound_skill_session.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_sound_skill_session.gd"
   },
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
