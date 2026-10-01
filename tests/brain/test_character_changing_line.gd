@@ -1,0 +1,31 @@
+extends SceneTree
+
+var _fail := 0
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS " if ok else "FAIL ") + label)
+	if not ok:
+		_fail += 1
+
+func _make(vals: Array) -> Character:
+	var c := Character.new()
+	c.enable_connectome_coupling = false
+	var needs := {}
+	for i in Character.NEED_COUNT:
+		needs[Character.NEED_NAMES[i]] = vals[i]
+	c.from_dict({"schema": 2, "needs": needs, "last_tick_ms": 1000})
+	return c
+
+func _initialize() -> void:
+	# Tie: line 2 (0.4375) and line 4 (0.5625) both 0.0625 from 0.5 -> lowest wins.
+	var c := _make([0.0, 0.4375, 1.0, 0.5625, 1.0, 0.0])
+	check(c.changing_line(1000) == 2, "equidistant tie -> lowest line")
+	# Inside band.
+	var b: float = Character.CHANGING_BAND
+	c = _make([0.0, 0.0, 0.5 + b - 0.01, 1.0, 1.0, 0.0])
+	check(c.changing_line(1000) == 3, "just inside band -> changing")
+	# Outside band.
+	c = _make([0.0, 0.0, 0.5 + b + 0.01, 1.0, 1.0, 0.0])
+	check(c.changing_line(1000) == 0, "just outside band -> none")
+	print("changing_line: %s" % ("OK" if _fail == 0 else "%d FAIL" % _fail))
+	quit(1 if _fail > 0 else 0)

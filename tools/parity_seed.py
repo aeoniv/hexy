@@ -65,11 +65,19 @@ def main():
             for e in json.load(fh).get("entries", []):
                 existing[e["frozen"]] = e
 
+    # Split parts (entries with split_of, see tests/test_parity.gd) are not
+    # frozen files: they are kept, right after their parent, while it is green.
+    parts = {}
+    for e in existing.values():
+        if "split_of" in e:
+            parts.setdefault(e["split_of"], []).append(e)
+
     entries = []
     for t in green:
         e = existing.get(t["file"]) or seed_entry(t["file"], t["tech"])
         e["tech"] = t["tech"]
         entries.append(e)
+        entries.extend(parts.get(t["file"], []))
 
     os.makedirs(os.path.dirname(OUT), exist_ok=True)
     doc = {
@@ -77,7 +85,7 @@ def main():
                  "(sdlc/hexy/baseline.json). status: ported (here = the test in this repo) | "
                  "deferred | dropped (reason required) | todo. Seeded by tools/parity_seed.py; "
                  "checked by tests/test_parity.gd.",
-        "frozen_green": len(green),
+        "frozen_green": len(green),  # parts are not counted (see tests/test_parity.gd)
         "entries": entries,
     }
     with open(OUT, "w", encoding="utf-8", newline="\n") as fh:
