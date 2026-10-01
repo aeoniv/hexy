@@ -273,6 +273,10 @@ func tick(now_ms: int, telemetry: Dictionary) -> bool:
 	var m_scores: Array[float] = _scores_of(machine)
 	var h_scores: Array[float] = _scores_of(human)
 
+	if machine_lattice == null and debounce_script != null:
+		machine_lattice = debounce_script.new(0)  # handed in after this Senses was built
+	if human_lattice == null and debounce_script != null:
+		human_lattice = debounce_script.new(0)
 	if machine_lattice == null or human_lattice == null:
 		return true  # no judge handed in: the sixteen read, nobody is seated
 	var m_win: int = int(machine_lattice.call("push", m_scores))

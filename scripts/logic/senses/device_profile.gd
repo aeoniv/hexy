@@ -183,7 +183,15 @@ static func resolve(ram_bytes: int = -1, viewport: Vector2i = Vector2i.ZERO, os_
 		if model_store != null:
 			resolved_ram = int(model_store.call("detect_total_ram_bytes"))
 		else:
-			resolved_ram = int(OS.get_memory_info().get("physical", -1))
+			# NO STORE HANDED IN: only the engine's own figure, ModelStore's
+			# step 2 with its frozen `> 0` guard; anything else is -1 (unknown).
+			# These frozen ModelStore.detect_total_ram_bytes behaviours
+			# (scripts/brain/model_store.gd:63-90) return only when voice hands
+			# the store in: the HEXY_RAM_BYTES env override (step 1), the
+			# /proc/meminfo fallback (step 3), the 16 GiB desktop guess on
+			# Windows/macOS/Linux (step 4) and the 4 GiB floor.
+			var physical: int = int(OS.get_memory_info().get("physical", -1))
+			resolved_ram = physical if physical > 0 else -1
 
 	var resolved_viewport := viewport
 	if resolved_viewport == Vector2i.ZERO:
