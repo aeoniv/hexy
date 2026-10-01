@@ -8,6 +8,15 @@ extends Node
 ## Upper Trigram (Outer / Action)    = 8 Human Activity & Habit Disciplines
 ## Combined: 8 x 8 = 64 King Wen Hexagrams
 
+## >>> NOT ABSENT-AWARE (s2 learning port note; logic unchanged, frozen behaviour).
+## >>> The readings start at INVENTED values -- current_lux 250, proximity 5.0,
+## >>> battery 100, solar_hour 12, gravity (0, -9.8, 0) -- and
+## >>> build_sense_vector() emits them as if measured whenever no seam ever
+## >>> overwrote them (desktop, headless, or a phone without that sensor).
+## >>> Nothing in the port constructs a SensorOracle yet. It MUST be made
+## >>> absent-aware (an unmeasured reading is absent, never a default) before
+## >>> the ring or any shell code uses it. Ledger: tests/parity/parity.json notes.
+
 ## HAND-INS (senses may load only itself; the frozen file preloaded
 ## scripts/seam.gd and called HexyMsg), set by scripts/integration/hand_ins.gd
 ## and read at call time:
