@@ -7,7 +7,7 @@ extends SceneTree
 ##   judge    real Q6: d = Hamming(X, H), geodesic, becoming, King Wen names
 ##   speak    real Mnn: no model -> Voice.NO_VOICE, no card
 ##   share    mesh never started by a tick
-##   remember a tick mints no receipt; a sensed act (named source) mints one
+##   remember nothing mints: not a tick, not an act entry (the rule is the owner's)
 ## Expected names and distances are read from sdlc's q6.json copy of the
 ## record (vertices[i].name), recomputed here independently of the techs.
 
@@ -120,8 +120,7 @@ func _initialize() -> void:
 	check(not bool(out.receipt.minted) and out.receipt.kind == "tick", "a tick mints nothing")
 	check(ring.receipts.records.is_empty() and not FileAccess.file_exists(RECEIPTS),
 		"no receipt row and no receipts file after %d ticks" % 14)
-	var minted_rows: int = _mint_check()
-	check(minted_rows == 1, "a sensed act with a named source mints exactly one receipt; an unnamed one none")
+	check(_mint_check() == 0, "an act entry mints nothing yet, whatever its source (typed, add-on named, unnamed)")
 
 	# -- desktop zeros never reach the sixteen --------------------------------
 	var zeros: Dictionary = {"accel": Vector3.ZERO, "gravity": Vector3.ZERO, "gyro": Vector3.ZERO,
@@ -175,16 +174,19 @@ func _moving_from_needs(ch: Object) -> int:
 	return m
 
 
+## Nothing mints yet: the rule for "an act an add-on sensed" is the owner's
+## (economy work). An act entry of any kind -- a typed one, an add-on-named
+## one, an unnamed one -- mints nothing and writes no row.
 func _mint_check() -> int:
 	var r = ReceiptsScript.new(MINT)
 	var j = JournalScript.new(r)
-	var j0: Dictionary = j.remember({"time_ms": 1, "acts": [{"door": "tarsi", "source": ""}]}, {}, {}, {})
-	if bool(j0.minted) or not r.records.is_empty():
-		return -1
-	var j1: Dictionary = j.remember({"time_ms": 2, "acts": [{"door": "tarsi", "source": "test_addon"}]}, {}, {}, {})
-	if not bool(j1.minted):
-		return -2
-	return r.records.size()
+	var minted: int = 0
+	for act in [{"door": "keyboard", "source": "keyboard"}, {"door": "tarsi", "source": "hexy_sight"},
+			{"door": "tarsi", "source": ""}]:
+		var row: Dictionary = j.remember({"time_ms": 1, "acts": [act]}, {}, {}, {})
+		if bool(row.minted):
+			minted += 1
+	return minted + r.records.size() + (1 if FileAccess.file_exists(MINT) else 0)
 
 
 func _q6_names() -> Array:
