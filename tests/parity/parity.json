@@ -850,7 +850,8 @@
   {
    "frozen": "tests/test_practice_log.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_practice_log.gd"
   },
   {
    "frozen": "tests/test_pressure_adapter_resample.gd",
@@ -963,7 +964,8 @@
   {
    "frozen": "tests/test_safe_write.gd",
    "tech": "journal",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/journal/test_safe_write.gd"
   },
   {
    "frozen": "tests/test_seat_bus.gd",
