@@ -1,11 +1,22 @@
 {
  "about": "Parity ledger: one entry per GREEN test of the frozen source (sdlc/hexy/baseline.json). status: ported (here = the test in this repo) | deferred | dropped (reason required) | todo. Seeded by tools/parity_seed.py; checked by tests/test_parity.gd.",
  "frozen_green": 217,
+ "notes": {
+  "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd."
+ },
  "entries": [
   {
    "frozen": "tests/acts_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_acts_smoke.gd"
+  },
+  {
+   "frozen": "tests/acts_smoke_app.gd",
+   "tech": "shell",
+   "status": "deferred",
+   "reason": "_test_the_app_producer (11 checks): load(\"res://scenes/hexy.tscn\") boots the frozen app, whose script scripts/glass/app.gd (HexyApp, shell) is the pheromone -> speaker Act producer; not ported. HexyActs, HexyTopic, HexyMsg and Broker are ported (scripts/logic/mesh/)",
+   "split_of": "tests/acts_smoke.gd"
   },
   {
    "frozen": "tests/bag_replay.gd",
@@ -16,19 +27,28 @@
   {
    "frozen": "tests/bag_replay_bus.gd",
    "tech": "journal",
-   "status": "deferred",
-   "reason": "HexyMsg.validate check, _test_determinism, _test_gauge_does_not_touch_the_body, _test_senses_matter, temp-gauge cleanup (13 checks): load scripts/core/msg.gd (HexyMsg) and scripts/core/topic.gd (HexyTopic) (mesh, not ported) and drive the store Character on a bus",
+   "status": "ported",
+   "here": "tests/journal/test_bag_replay.gd",
+   "split_of": "tests/bag_replay.gd"
+  },
+  {
+   "frozen": "tests/bag_replay_gauge.gd",
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_bag_replay.gd",
    "split_of": "tests/bag_replay.gd"
   },
   {
    "frozen": "tests/brain_bus_smoke.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "brain",
+   "status": "ported",
+   "here": "tests/brain/test_brain_bus_smoke.gd"
   },
   {
    "frozen": "tests/broker_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_broker_smoke.gd"
   },
   {
    "frozen": "tests/cards_smoke.gd",
@@ -49,13 +69,15 @@
   },
   {
    "frozen": "tests/device_facts_smoke.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "loads scripts/core/device_facts.gd (DeviceFacts), not ported. It delegates RAM parsing to ModelStore, which is ported in voice (scripts/logic/voice/model_store.gd); senses may not load voice, so a senses DeviceFacts would take it as a hand-in, as DeviceProfile.model_store does. A senses subject, not mesh"
   },
   {
    "frozen": "tests/fabric_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_fabric_smoke.gd"
   },
   {
    "frozen": "tests/fly_brain_smoke.gd",
@@ -79,8 +101,15 @@
   {
    "frozen": "tests/gauge_smoke_bus.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "17 checks: _words' Sentence loop (6) needs scripts/core/sentence.gd (voice; not ported); _fit (11) builds its input with HexyMsg.sense, scripts/core/msg.gd (mesh; not ported)",
+   "status": "ported",
+   "here": "tests/senses/test_gauge_smoke.gd",
+   "split_of": "tests/gauge_smoke.gd"
+  },
+  {
+   "frozen": "tests/gauge_smoke_sentence.gd",
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_gauge_smoke.gd",
    "split_of": "tests/gauge_smoke.gd"
   },
   {
@@ -124,7 +153,8 @@
   {
    "frozen": "tests/mesh_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_mesh_smoke.gd"
   },
   {
    "frozen": "tests/optic_lobe_smoke.gd",
@@ -135,8 +165,8 @@
   {
    "frozen": "tests/optic_lobe_smoke_bus.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "[E]/[E'] the eye on the bus (9 checks): loads scripts/core/topic.gd (HexyTopic) and scripts/core/msg.gd (HexyMsg, Character.msg_schema hand-in), not ported",
+   "status": "ported",
+   "here": "tests/brain/test_optic_lobe_smoke.gd",
    "split_of": "tests/optic_lobe_smoke.gd"
   },
   {
@@ -191,7 +221,7 @@
    "frozen": "tests/senses_smoke.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check publishes through HexySenses' organ doors (scripts/core/senses.gd door half, not ported without a test that can run it) onto a real HexyTopic, validates with HexyMsg and contends a real Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported)"
+   "reason": "every check drives HexySenses' organ doors (scripts/core/senses.gd, the door half), which build-order step 3 rewrites into the one senses.gd (senses-owned rewrite, not done). The bus it publishes on is ported (HexyTopic, HexyMsg, Broker: scripts/logic/mesh/; senses would take them as hand-ins)"
   },
   {
    "frozen": "tests/sentence_smoke.gd",
@@ -208,24 +238,32 @@
    "frozen": "tests/test_addon_baro.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_baro wait for the bus"
+   "reason": "loads addons/hexy_baro/addon.gd, which build-order step 3 lists as a REWRITE (stub -> real or honest-absent), not a keep; not ported. The bus (HexyTopic, HexyMsg via HexyAddon.msg_schema, Broker) and the scanner (scripts/logic/senses/addons.gd, addon.gd) are ported"
   },
   {
    "frozen": "tests/test_addon_bus.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_addon_bus.gd"
+  },
+  {
+   "frozen": "tests/test_addon_bus_example.gd",
+   "tech": "senses",
+   "status": "deferred",
+   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) and HexyConfig (scripts/core/config.gd, not ported). The scan_paths loop checks one line per hexy_* folder present: 1 here (hexy_ecoloc) against 5 in the frozen tree",
+   "split_of": "tests/test_addon_bus.gd"
   },
   {
    "frozen": "tests/test_addon_ecoloc.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "every check runs the add-on on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported) through HexyAddons/HexyAddon (scripts/core/addons.gd, addon.gd), so the scanner and addons/hexy_ecoloc wait for the bus"
+   "status": "ported",
+   "here": "tests/senses/test_addon_ecoloc.gd"
   },
   {
    "frozen": "tests/test_addon_wificsi.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "every check runs on the add-on bus: HexyTopic, HexyMsg, Broker (scripts/core/topic.gd, msg.gd, broker.gd; mesh, not ported); it also reads addons/hexy_example's Sense, and hexy_example is dropped (build-order step 3), so it needs a rewrite when the bus lands"
+   "reason": "loads addons/hexy_wificsi/addon.gd (a REWRITE in build-order step 3, not ported) and reads addons/hexy_example's Sense (hexy_example is dropped); the bus and the scanner are ported"
   },
   {
    "frozen": "tests/test_backend_geometry.gd",
@@ -237,7 +275,7 @@
    "frozen": "tests/test_backend_geometry_bus.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "B1 (9 checks), B2's imu/telemetry/sense loop (3), B3's told-hour pair (2): publish through HexySenses' organ doors (scripts/core/senses.gd door half) onto a real HexyTopic, or route a HexyMsg Sense (scripts/core/topic.gd, msg.gd; mesh, not ported)",
+   "reason": "B1 (9), B2's imu/telemetry/sense loop (3), B3's told-hour pair (2) publish through HexySenses' organ doors (scripts/core/senses.gd door half; build-order step 3 merges it into the one senses.gd, not done). HexyTopic/HexyMsg are ported (scripts/logic/mesh/)",
    "split_of": "tests/test_backend_geometry.gd"
   },
   {
@@ -276,8 +314,8 @@
   {
    "frozen": "tests/test_cast_bus.gd",
    "tech": "q6",
-   "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd (Senses; senses, build step 3); scripts/core/store.gd is ported (scripts/logic/journal/store.gd)"
+   "status": "ported",
+   "here": "tests/q6/test_cast_bus.gd"
   },
   {
    "frozen": "tests/test_character_changing_line.gd",
@@ -410,8 +448,9 @@
   },
   {
    "frozen": "tests/test_core_learning_contracts.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "brain",
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/contracts.gd, coordinator.gd, store.gd, teaching_support.gd (+ consents.gd, safe_write.gd) (memory corner, build step 2); not a mesh file among them"
   },
   {
    "frozen": "tests/test_core_learning_evaluator.gd",
@@ -503,7 +542,8 @@
   {
    "frozen": "tests/test_core_wmn.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_core_wmn.gd"
   },
   {
    "frozen": "tests/test_creature_rd_animation.gd",
@@ -547,7 +587,7 @@
    "frozen": "tests/test_doors_eye.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "loads scripts/core/store.gd (HexyStore, journal), scripts/core/needs.gd (not ported), HexyAddons on a HexyTopic (scripts/core/addons.gd, topic.gd; mesh bus, not ported)"
+   "reason": "loads scripts/core/needs.gd (Needs), not ported. Its other loads are ported: HexyStore (journal), HexyAddons (senses), HexyTopic and Broker (mesh)"
   },
   {
    "frozen": "tests/test_doors_sheet.gd",
@@ -563,52 +603,62 @@
   {
    "frozen": "tests/test_duet_cues.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported; duet_cue.gd and duet_session.gd are ported (scripts/logic/mesh/)"
   },
   {
    "frozen": "tests/test_duet_device_flow.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd and scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (brain memory corner), not ported"
   },
   {
    "frozen": "tests/test_duet_exchange.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "every lesson in it is a real SkillLesson: loads scripts/core/learning/skill_lesson.gd, skill_window.gd and learning/adapters/{light,magnetic,pressure,proximity}_adapter.gd (brain memory corner, build step 2), not ported. duet_exchange.gd itself is ported (scripts/logic/mesh/duet_exchange.gd; the frozen app also loads it, glass/app.gd)"
   },
   {
    "frozen": "tests/test_duet_glass.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell), scripts/core/qwen/cards.gd (Cards) and scripts/core/learning/skill_lesson.gd (SkillLesson, brain memory corner), not ported"
   },
   {
    "frozen": "tests/test_duet_lifecycle.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_lifecycle.gd"
   },
   {
    "frozen": "tests/test_duet_pairing.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/app.gd (HexyApp, shell) and scripts/core/qwen/cards.gd (Cards), not ported; Wmn is ported"
   },
   {
    "frozen": "tests/test_duet_session.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_duet_session.gd"
   },
   {
    "frozen": "tests/test_duet_sound_gate.gd",
-   "tech": "voice",
-   "status": "todo"
+   "tech": "mesh",
+   "status": "ported",
+   "here": "tests/mesh/test_duet_sound_gate.gd"
   },
   {
    "frozen": "tests/test_dyad.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_dyad.gd"
   },
   {
    "frozen": "tests/test_dyad_bridge.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/dyad_bridge.gd (glass, shell), not ported; Dyad is ported (scripts/logic/q6/dyad.gd)"
   },
   {
    "frozen": "tests/test_eight_views.gd",
@@ -798,7 +848,7 @@
    "frozen": "tests/test_ixbody_adapter_absent_bus.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "_test_senses_publish_nothing_new, _test_the_old_mock_path_is_untouched (7 checks): drive HexySenses' organ doors (scripts/core/senses.gd door half, unported with them) onto a real HexyTopic, scripts/core/topic.gd + msg.gd (mesh; not ported)",
+   "reason": "_test_senses_publish_nothing_new, _test_the_old_mock_path_is_untouched (7 checks) drive HexySenses' organ doors (scripts/core/senses.gd door half; build-order step 3 merges it into the one senses.gd, not done). The bus is ported (scripts/logic/mesh/)",
    "split_of": "tests/test_ixbody_adapter_absent.gd"
   },
   {
@@ -833,7 +883,8 @@
   {
    "frozen": "tests/test_lan_mesh_dedupe.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_lan_mesh_dedupe.gd"
   },
   {
    "frozen": "tests/test_light_adapter_resample.gd",
@@ -856,7 +907,8 @@
   {
    "frozen": "tests/test_mesh_live.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_mesh_live.gd"
   },
   {
    "frozen": "tests/test_mic_band_adapter_resample.gd",
@@ -957,19 +1009,21 @@
   {
    "frozen": "tests/test_own_caps_mesh.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "_test_needs_cover_relation (6 checks) reads PairRelation, scripts/core/relation/relation.gd; the 'wmn not started' check and _test_loopback (11) run two Wmn phones, scripts/core/wmn/wmn.gd (mesh; not ported)",
+   "status": "ported",
+   "here": "tests/senses/test_own_caps.gd",
    "split_of": "tests/test_own_caps.gd"
   },
   {
    "frozen": "tests/test_peer_body_presence.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_peer_body_presence.gd"
   },
   {
    "frozen": "tests/test_peer_hypergram_integration.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/peer_sheet.gd, bubble.gd and dyad_bridge.gd (glass, shell; peer_sheet reaches seam.gd -> brain/mnn_runtime.gd), not ported; Dyad and Identity are ported"
   },
   {
    "frozen": "tests/test_practice_lifecycle.gd",
@@ -1068,13 +1122,15 @@
   },
   {
    "frozen": "tests/test_relation.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "q6",
+   "status": "ported",
+   "here": "tests/q6/test_relation.gd"
   },
   {
    "frozen": "tests/test_relation_live.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_relation_live.gd"
   },
   {
    "frozen": "tests/test_rig_lesson_persist.gd",
@@ -1114,20 +1170,21 @@
   },
   {
    "frozen": "tests/test_seat_bus.gd",
-   "tech": "mesh",
-   "status": "todo"
+   "tech": "journal",
+   "status": "ported",
+   "here": "tests/journal/test_seat_bus.gd"
   },
   {
    "frozen": "tests/test_sense_from_skill.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/*, core/topic.gd, senses/* (memory corner, build step 2)"
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, adapters/* (memory corner, build step 2) and senses/* (senses), not ported; core/topic.gd is ported (scripts/logic/mesh/topic.gd)"
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
-   "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/senses/senses.gd, senses/sense.gd, core/topic.gd, core/msg.gd (senses + bus, build step 3)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_sense_skill_hop.gd"
   },
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
@@ -1222,7 +1279,8 @@
   {
    "frozen": "tests/test_skill_record_exchange.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd (SkillLesson), skill_window.gd and learning/adapters/* (brain memory corner, build step 2), not ported; Wmn.send_skill_record/ingest_skill are ported"
   },
   {
    "frozen": "tests/test_skill_reward_event.gd",
@@ -1349,8 +1407,8 @@
   {
    "frozen": "tests/test_watcher_output_acts.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "_test_no_receipt_executed_without_perform_true, _test_haptic_accepted_by_real_hexy_acts (4 checks): the live dispatch shapes its Act with HexyMsg.act, scripts/core/msg.gd (mesh; handed in as WatcherOutput.msg_schema), and performs it on the real HexyActs, scripts/core/acts.gd (mesh); not ported",
+   "status": "ported",
+   "here": "tests/senses/test_watcher_output.gd",
    "split_of": "tests/test_watcher_output.gd"
   },
   {
@@ -1393,17 +1451,20 @@
   {
    "frozen": "tests/test_wmn_relation.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_wmn_relation.gd"
   },
   {
    "frozen": "tests/test_wmn_restart.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_wmn_restart.gd"
   },
   {
    "frozen": "tests/topic_smoke.gd",
    "tech": "mesh",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_topic_smoke.gd"
   }
  ]
 }

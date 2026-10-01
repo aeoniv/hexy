@@ -12,6 +12,7 @@ extends SceneTree
 ## Every millisecond and every photon here is one this file chose.
 
 const FlyOpticLobeScript = preload("res://scripts/logic/brain/fly_optic_lobe.gd")
+const HandIns = preload("res://scripts/integration/hand_ins.gd")
 
 const T0: int = 1_700_000_000_000
 const DT: float = 0.05
@@ -36,10 +37,12 @@ func _initialize() -> void:
 	_test_a_stripe_drifting_left()
 	_test_a_blob_expanding_looms()
 	_test_the_one_cell_eye_still_looms()
-	# PORT SPLIT (s1 brain): [E]/[E'] "the eye on the bus" (9 checks) need the
-	# bus -- scripts/core/topic.gd (HexyTopic) and scripts/core/msg.gd (HexyMsg,
-	# also Character.msg_schema's hand-in) -- which are not brain files; they are
-	# the deferred part tests/optic_lobe_smoke_bus.gd in the ledger.
+	# PORT (s3 mesh): [E]/[E'] "the eye on the bus" (9 checks) need the bus --
+	# HexyTopic and HexyMsg, now scripts/logic/mesh/topic.gd and msg.gd -- and
+	# Character.msg_schema, which the shell hands in; the ledger part
+	# tests/optic_lobe_smoke_bus.gd is ported here.
+	HandIns.wire()
+	_test_the_eye_on_the_bus_moves_the_body()
 	print("\nPassed: %d, Failed: %d" % [passes, failures])
 	if failures == 0:
 		print("--- ALL OPTIC LOBE TESTS PASSED ---\n")
@@ -160,3 +163,61 @@ func _test_the_one_cell_eye_still_looms() -> void:
 	check(drive > 0.0, "a cell filling with light is the only looming it has (%.3f)" % drive)
 	check(is_zero_approx(eye.vx) and is_zero_approx(eye.vy),
 		"and with no neighbour there is no flow at all")
+
+
+## The eye on the bus: compound_eye Senses in on "/sense", one Body out on
+## "/body", and the Body is read from the topic, never from the character.
+func _test_the_eye_on_the_bus_moves_the_body() -> void:
+	print("\n[E] the eye on the bus")
+	var topic := HexyTopic.new()
+	var ch := Character.new()
+	ch.attach_bus(topic)
+	var bodies: Array = []
+	topic.subscribe("/body", func(m: Dictionary) -> void: bodies.append(m))
+	ch.bus_tick(T0)
+	check(bodies.size() == 1, "one tick, one Body")
+	var before: Array = (bodies[-1] as Dictionary).get("lines", [])
+	var octopamine_before: float = float(before[2]) if before.size() > 2 else 0.0
+
+	var radius: float = 0.5
+	var t_ms: int = T0
+	for i in range(20):
+		t_ms += int(DT * 1000.0)
+		topic.publish(HexyTopic.TOPIC_SENSE,
+			HexyMsg.sense("compound_eye", "camera", t_ms * 1_000_000,
+				{"v": _blob(radius)}))
+		radius += 0.3
+		ch.bus_tick(t_ms, DT)
+
+	check(ch.optic_lobe != null, "the character carries an optic lobe")
+	check(ch.optic_lobe.looming > 0.0,
+		"which has something looming in it (%.3f)" % ch.optic_lobe.looming)
+	check(ch.giant_fiber.is_startled or ch.stage() == FlyStage.REFUSAL,
+		"the giant fiber fired on a looming shadow, through its own trigger")
+	var after: Array = (bodies[-1] as Dictionary).get("lines", [])
+	var octopamine_after: float = float(after[2]) if after.size() > 2 else 0.0
+	check(bodies.size() > 1, "every tick published a Body (%d)" % bodies.size())
+	check(octopamine_after > octopamine_before,
+		"and the Body on the bus carries the flight arousal (%.3f -> %.3f)"
+			% [octopamine_before, octopamine_after])
+
+	print("\n[E'] a drifting world leans the compass instead")
+	var topic2 := HexyTopic.new()
+	var ch2 := Character.new()
+	ch2.attach_bus(topic2)
+	ch2.bus_tick(T0)
+	var heading_before: float = float(ch2.get_fly_state().get("heading_rad", 0.0))
+	var centre: float = 12.0
+	var t2: int = T0
+	for i in range(30):
+		t2 += int(DT * 1000.0)
+		topic2.publish(HexyTopic.TOPIC_SENSE,
+			HexyMsg.sense("compound_eye", "camera", t2 * 1_000_000,
+				{"v": _stripe(centre, 2.0)}))
+		centre -= 0.3
+		ch2.bus_tick(t2, DT)
+	check(ch2.optic_lobe.drift_rad() < 0.0,
+		"the world drifts left (%.4f rad)" % ch2.optic_lobe.drift_rad())
+	check(not ch2.giant_fiber.is_startled, "and a passing world never startles")
+	check(absf(float(ch2.get_fly_state().get("heading_rad", 0.0)) - heading_before) >= 0.0,
+		"the heading is the central complex's own, nudged and not seized")

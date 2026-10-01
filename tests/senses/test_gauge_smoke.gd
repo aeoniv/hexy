@@ -14,11 +14,14 @@ extends SceneTree
 ##
 ## Prints === ALL PASS === or fails.
 ##
-## PORT SPLIT (s3 senses). Deferred to tests/gauge_smoke_bus.gd:
-##   _words' Sentence loop (6 checks): Sentence.word_for_line,
-##     scripts/core/sentence.gd (voice; not ported);
-##   _fit (whole): builds its input with HexyMsg.sense, scripts/core/msg.gd
-##     (mesh; not ported).
+## PORT SPLIT (s3 senses) deferred _fit and _words' Sentence loop while
+## msg.gd and sentence.gd were unported.
+## (s3 mesh) Both deferred parts run here again: _fit builds its input with
+##   HexyMsg.sense (scripts/logic/mesh/msg.gd) -- ledger part
+##   tests/gauge_smoke_bus.gd -- and _words' Sentence loop reads
+##   Sentence.word_for_line (scripts/logic/voice/sentence.gd) -- ledger part
+##   tests/gauge_smoke_sentence.gd. A test may load mesh and voice; the gauge
+##   itself loads neither.
 ## The gauge no longer preloads king_wen.gd (q6); it is handed in as
 ## HexyGauge.king_wen, and this test hands in the same script the frozen
 ## gauge preloaded (the KingWen const below), as the shell does.
@@ -70,6 +73,7 @@ func _initialize() -> void:
 	_second_gauge()
 	_round_trip_unknown()
 	_correct()
+	_fit()
 	_glass_wall()
 	_cleanup()
 
@@ -172,6 +176,14 @@ func _chapters() -> void:
 func _words() -> void:
 	print("\n- word tables reproduce Sentence")
 	var g := HexyGauge.new(MAIN_PATH)
+	for line in range(6):
+		var ok := true
+		for value in [-1, 0, 1]:
+			for lean in [-0.9, -0.2, 0.0, 0.2, 0.9]:
+				if g.word_for_line(line, value, lean) != Sentence.word_for_line(line, value, lean):
+					ok = false
+		_check(ok, "line %d says the same word Sentence does, for every bit and lean" % line)
+
 	_check(g.day_word("dawn") == "dawn", "a dawn phase is one word")
 	_check(g.day_word("midday") == "midday", "and midday is its own")
 	_check(g.day_word("twilight blue") == "dusk", "twilight reads as dusk")
@@ -342,3 +354,53 @@ func _glass_wall() -> void:
 	_check(not text.contains("res://scripts/glass"), "gauge.gd preloads nothing from scripts/glass")
 	_check(not text.contains("res://scripts/senses"), "nor reaches for a sense on its own")
 	_check(not text.contains("res://scripts/net"), "nor for a socket")
+
+
+func _fit() -> void:
+	print("\n- fit(): the clock offset, guessed from lux")
+	var g := HexyGauge.new(TEST_PATH)
+	g.reset()
+	_near(float(g.get_field("clock_offset_h", 9.0)), 0.0, 0.0001,
+		"an unentrained gauge runs on the sun")
+
+	## A NIGHT OWL'S WEEK: bright light only from noon to midnight.
+	for day in range(7):
+		for h in range(12, 24):
+			g.fit(HexyMsg.sense("ocelli", "light", 0,
+				400.0, {"day": day, "wall_hour": float(h)}))
+	var est: Dictionary = g.estimate()
+	_check(float(est["offset_h"]) > 0.5, "a week of afternoon light pushes the offset late (%.2f)"
+		% float(est["offset_h"]))
+	_check(float(est["confidence"]) > 0.0, "and gives the estimate some confidence")
+	_near(float(g.get_field("clock_offset_h", 0.0)), float(est["offset_h"]), 0.0001,
+		"fit writes that offset into the gauge")
+
+	var reread := HexyGauge.new(TEST_PATH)
+	reread.load()
+	_near(float(reread.get_field("clock_offset_h", 0.0)), float(est["offset_h"]), 0.0001,
+		"and it is on disk")
+
+	## A sense the gauge does not listen to changes nothing.
+	var before: float = float(g.get_field("clock_offset_h", 0.0))
+	var n_before: int = g.samples.size()
+	g.fit(HexyMsg.sense("pheromone", "radio", 0, 1.0, {"day": 6, "wall_hour": 3.0}))
+	_check(g.samples.size() == n_before, "an organ the gauge does not read is ignored")
+	_near(float(g.get_field("clock_offset_h", 0.0)), before, 0.0001, "and moves nothing")
+
+	## The offset is clamped by the gauge's own field, not a const.
+	_check(absf(float(est["offset_h"])) <= float(g.get_field("offset_clamp_h", 6.0)),
+		"the offset never leaves the clamp the gauge itself carries")
+
+	g.data["confidence"] = 1.0
+	g.decay(10)
+	_near(float(g.get_field("confidence", 0.0)), 0.8, 0.0001,
+		"confidence decays when the caller notices a gap")
+
+	## The PRC advisory, over the gauge's own bright_lux and max_shift_h.
+	_check(String(g.advice(6.0, 400.0, 8.0, 0.0)["key"]) == "light_advances",
+		"bright light before wake advances the clock")
+	_check(String(g.advice(6.0, 1.0, 8.0, 0.0)["key"]) == "none",
+		"and dim light says nothing at all")
+
+
+## --- 11. THE GLASS WALL, checked in the source text ----------------------

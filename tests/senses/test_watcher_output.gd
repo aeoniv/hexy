@@ -5,13 +5,14 @@ extends SceneTree
 ## receipt ever executed without perform true; no peer fields (Receipt v2
 ## carries none, and this asserts none creep in).
 
-## PORT SPLIT (s3 senses): _test_no_receipt_executed_without_perform_true and
-## _test_haptic_accepted_by_real_hexy_acts reach the live dispatch, which
-## shapes its Act with HexyMsg.act (scripts/core/msg.gd, mesh; handed in as
-## WatcherOutput.msg_schema) and the second performs it on the real HexyActs
-## (scripts/core/acts.gd, mesh); neither is ported. They are the deferred part
+## PORT (s3 senses, s3 mesh): the live dispatch shapes its Act with HexyMsg
+## (mesh), handed to WatcherOutput.msg_schema by the shell -- wired first --
+## and _test_haptic_accepted_by_real_hexy_acts performs it on the real HexyActs
+## (scripts/logic/mesh/acts.gd). Those two checks are the ledger part
 ## tests/test_watcher_output_acts.gd. With no schema handed in a live dispatch
 ## refuses as refused:no_schema before perform() is ever asked.
+
+const HandIns = preload("res://scripts/integration/hand_ins.gd")
 
 var failures: int = 0
 
@@ -25,14 +26,17 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	HandIns.wire()
 	print("\n--- TEST WATCHER OUTPUT ---")
 	_test_fixture_provenance()
 	_test_request_is_not_success()
 	_test_screen_radio_noop()
 	_test_broker_contention()
+	_test_no_receipt_executed_without_perform_true()
 	_test_no_peer_fields()
 	_test_no_sink_refused()
 	_test_live_with_null_acts_fails()
+	_test_haptic_accepted_by_real_hexy_acts()
 	print("\nFailures: %d" % failures)
 	if failures == 0:
 		print("--- ALL WATCHER OUTPUT TESTS PASSED ---\n")
@@ -92,6 +96,15 @@ func _test_broker_contention() -> void:
 		"a broker-held speaker fails as contention (got %s)" % r)
 
 
+func _test_no_receipt_executed_without_perform_true() -> void:
+	print("\n[ no receipt is ever executed without perform() true ]")
+	var acts := _FakeActs.new()  # perform() always false
+	var output := WatcherOutput.new("live", acts, Callable(), "s1")
+	output.arm(true)
+	var r := output.request("e1", "haptic", 1.0, true)
+	check(r["status"] != "executed", "perform()==false never yields executed (got %s)" % r["status"])
+
+
 func _test_no_peer_fields() -> void:
 	print("\n[ a receipt carries no peer state ]")
 	var output := WatcherOutput.new("fixture", null, Callable(), "s1")
@@ -120,3 +133,20 @@ func _test_live_with_null_acts_fails() -> void:
 		"live provenance with no HexyActs fails, not executes (got %s)" % r)
 
 
+## Uses the real HexyActs class (scripts/core/acts.gd), not a fake, so this
+## catches drift between what WatcherOutput sends and what HexyActs._buzz
+## actually accepts. _buzz refuses `value == null` ("a haptic act with no
+## duration") since int(null) clamps to 0ms; WatcherOutput must supply a
+## bounded, nonzero, validated haptic value instead.
+func _test_haptic_accepted_by_real_hexy_acts() -> void:
+	print("\n[ a live haptic act is accepted by the real HexyActs._buzz, not just a fake ]")
+	var acts := HexyActs.new()
+	var output := WatcherOutput.new("live", acts, Callable(), "s1")
+	output.arm(true)
+	var r := output.request("e1", "haptic", 1.0, true)
+	check(r["status"] == "executed",
+		"HexyActs.perform() accepts the watcher's haptic message (got status=%s reason=%s, last_refusal=%s)" %
+		[r["status"], r.get("reason", ""), acts.last_refusal])
+	check(acts.buzzes == 1, "HexyActs recorded exactly one buzz")
+	check(acts.refused == 0, "HexyActs recorded no refusal")
+	acts.free()

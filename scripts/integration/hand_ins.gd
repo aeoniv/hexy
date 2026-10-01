@@ -12,6 +12,14 @@ extends RefCounted
 ##   HexyGauge.king_wen (senses)          KingWen (q6)             preload core/iching/king_wen.gd
 ##   HexyStore.character_script (journal) Character (brain)        preload brain/character.gd
 ##   Consents.store (senses)              SafeWrite (journal)      preload core/safe_write.gd
+##   Character.msg_schema (brain)         HexyMsg (mesh)           called HexyMsg (core/msg.gd)
+##   HexyStore.msg_schema (journal)       HexyMsg (mesh)           called HexyMsg (core/msg.gd)
+##   WatcherOutput.msg_schema (senses)    HexyMsg (mesh)           called HexyMsg (core/msg.gd)
+##   HexyAddon.msg_schema (senses)        HexyMsg (mesh)           called HexyMsg (core/msg.gd) in add-ons
+##   Room.cast_script (mesh)              Cast (q6)                called Cast.room_cast
+##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
+##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
+##   Wmn.relation_script (mesh)           PairRelation (q6)        preload core/relation/relation.gd
 ##   Q6Core.attach_native(plugin) (q6)    Seam.ixmnn() (voice)     q6.gd called Seam.ixmnn()
 ##   FlySkillMemory.encoder_factory (brain) MnnRuntime.new (voice) preload brain/mnn_runtime.gd
 ##   FlyConnectome.external_models_dir (brain) ModelStore.get_external_storage_dir() (voice)
@@ -23,10 +31,10 @@ extends RefCounted
 ##   receiver (tech)                      provider                                    with none
 ##   Pacing.use_config(cfg) (q6)          HexyConfig                                  the consts
 ##   Qwen.config (voice)                  HexyConfig                                  frozen defaults: 80 tokens, one sentence
-##   Character.msg_schema (brain)         mesh: HexyMsg (scripts/core/msg.gd)         body_msg/phase_msg {} (nothing published)
-##   HexyStore.msg_schema (journal)       mesh: HexyMsg                               note_cast puts nothing on a bus
-##   WatcherOutput.msg_schema (senses)    mesh: HexyMsg                               live dispatch refused:no_schema
 ##   Senses.config (senses)               HexyConfig.peek()                           period_ms 3500
+##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
+##   Wmn.config_peek (mesh)               HexyConfig.peek()                           q6 mass on the wire, topk 8 (config defaults)
+##   DuetCue.name_rule (mesh)             brain: TeachingSupport (learning/teaching_support.gd) no learned cue minted or accepted
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus):
@@ -52,6 +60,12 @@ extends RefCounted
 ## >>> (or any fetch) ONLY from an explicit user action (a tap on "download the
 ## >>> pack"); never at boot, on a timer, or from wire(). tests/voice/test_offline.gd
 ## >>> scans scripts/ for it.
+##
+## >>> OFFLINE RULE (mesh): the shell may start the mesh (Wmn.start,
+## >>> MeshFabric.start, MeshPeer.start, LanMesh.start -- each opens a socket and
+## >>> broadcasts) ONLY from an explicit user action; never from wire(), the
+## >>> Ring, a tick or a boot path. Nothing here starts it.
+## >>> tests/mesh/test_no_surprise_network.gd pins it.
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
@@ -65,6 +79,14 @@ const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const ConsentsScript = preload("res://scripts/logic/senses/consents.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
+const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
+const WatcherOutputScript = preload("res://scripts/logic/senses/watcher/output.gd")
+const HexyAddonScript = preload("res://scripts/logic/senses/addon.gd")
+const CastScript = preload("res://scripts/logic/q6/cast.gd")
+const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
+const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
+const RoomScript = preload("res://scripts/logic/mesh/room.gd")
+const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.gd")
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
@@ -77,6 +99,14 @@ static func wire() -> void:
 	GaugeScript.king_wen = KingWenScript
 	HexyStoreScript.character_script = CharacterScript
 	ConsentsScript.store = SafeWriteScript
+	CharacterScript.msg_schema = HexyMsgScript
+	HexyStoreScript.msg_schema = HexyMsgScript
+	WatcherOutputScript.msg_schema = HexyMsgScript
+	HexyAddonScript.msg_schema = HexyMsgScript
+	RoomScript.cast_script = CastScript
+	RoomScript.graph_script = Q6GraphScript
+	WmnScript.cast_script = CastScript
+	WmnScript.relation_script = PairRelationScript
 	Q6CoreScript.attach_native(SeamScript.ixmnn())
 	FlySkillMemoryScript.encoder_factory = Callable(MnnRuntimeScript, "new")
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()

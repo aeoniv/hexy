@@ -1,0 +1,182 @@
+class_name Room
+extends RefCounted
+
+## Who is here, and what the room as a whole is saying.
+##
+## A peer is a who -> {bits, moving, seen} row, `seen` being a room-clock
+## millisecond (ChirpClock.now_ms), never a boot-relative tick — the whole
+## point of the clock is that this number is comparable across phones.
+##
+## The room's figure is Cast.room_cast over every bit set present INCLUDING
+## our own: a room of one is that one person's figure, which is the honest
+## answer, and a room that quietly excluded itself would make the last peer to
+## leave watch the room become a stranger.
+##
+## Drift is measured in Q6 hops, because that is the only distance the 64
+## figures actually have. Two moving lines away is a room still holding one
+## conversation; three is somebody talking about something else.
+
+## PORT CUT (s3 mesh): HANDED IN. The frozen file called Cast.room_cast and
+## Q6.distance (scripts/core/iching/, q6), which mesh may not load. The shell
+## (scripts/integration/hand_ins.gd) hands the two q6 scripts in; they are read
+## at call time, never at construction. With nothing handed in the room still
+## keeps its rows, names, counts, majority and expiry exactly as frozen, but it
+## has no figure of its own: figure() answers {} (the room cast is unavailable),
+## as_store_room() carries moving 0, and drifting() lists nobody -- there is
+## no centre to drift from.
+static var cast_script: Script = null
+static var graph_script: Script = null
+
+const SELF_KEY := "_self"
+const EXPIRY_MS := 30_000
+const DRIFT_HOPS := 2
+
+var peers := {}
+## The name the rest of the room knows us by. Set by set_self; without it we
+## fall back to SELF_KEY, which is honest for a room of one and harmless,
+## since a tie needs two.
+var self_id := ""
+
+
+func clear() -> void:
+	peers.clear()
+
+
+## Our own figure sits in the same map as everyone else's so that `figure()`
+## has exactly one code path. `who` is our fabric id: the room is read in id
+## order, and a room that called itself "_self" would sort differently on
+## every phone, and so cast a different figure on every phone.
+func set_self(bits: int, moving: int, seen_ms: int, who: String = "") -> void:
+	if who != "":
+		self_id = who
+	_put(SELF_KEY, bits, moving, seen_ms)
+
+
+func set_peer(who: String, bits: int, moving: int, seen_ms: int) -> void:
+	if who == "" or who == SELF_KEY:
+		return
+	_put(who, bits, moving, seen_ms)
+
+
+func _put(key: String, bits: int, moving: int, seen_ms: int) -> void:
+	peers[key] = {"bits": bits & 63, "moving": moving & 63, "seen": seen_ms}
+
+
+func forget(who: String) -> bool:
+	return peers.erase(who)
+
+
+func has(who: String) -> bool:
+	return peers.has(who)
+
+
+## Everyone but us, by name, in a stable order.
+func names() -> Array[String]:
+	var out: Array[String] = ([] as Array[String])
+	for k in peers:
+		if String(k) != SELF_KEY:
+			out.append(String(k))
+	out.sort()
+	return out
+
+
+## Peers only — the number a person would count in the room, not counting
+## themselves.
+func peer_count() -> int:
+	return names().size()
+
+
+## Everybody, us included, in id order: the one order every phone in the room
+## agrees on, and the order Cast.room_cast reads ties in.
+func _rows() -> Array:
+	var rows: Array = []
+	if peers.has(SELF_KEY):
+		rows.append([self_id if self_id != "" else SELF_KEY,
+			int(peers[SELF_KEY]["bits"]) & 63])
+	for k in names():
+		rows.append([k, int(peers[k]["bits"]) & 63])
+	rows.sort_custom(func(x: Array, y: Array) -> bool: return String(x[0]) < String(y[0]))
+	return rows
+
+
+## Everybody's name, in the same order as all_bits().
+func all_ids() -> Array[String]:
+	var out: Array[String] = ([] as Array[String])
+	for r in _rows():
+		out.append(String(r[0]))
+	return out
+
+
+func all_bits() -> Array[int]:
+	var out: Array[int] = ([] as Array[int])
+	for r in _rows():
+		out.append(int(r[1]))
+	return out
+
+
+## {bits, moving, throws} — the room as one figure.
+func figure() -> Dictionary:
+	if cast_script == null:
+		return {}
+	return cast_script.room_cast(all_bits(), all_ids())
+
+
+## THE ROOM'S OWN LINE-BY-LINE VOTE over the HEAD figures, ties to yang.
+## Cast.room_cast reads a tie off the id set, which is right for a cast; a
+## majority is the plainer question -- how many of us are carrying this line.
+func majority() -> int:
+	var rows: Array[int] = all_bits()
+	if rows.is_empty():
+		return 0
+	var out: int = 0
+	for b in range(6):
+		var yang: int = 0
+		for bits in rows:
+			yang += (bits >> b) & 1
+		if yang * 2 >= rows.size():
+			out |= 1 << b
+	return out
+
+
+## The shape HexyStore.set_room takes. `bits` is the majority; `moving` stays
+## the room cast's, because a line nobody agrees on is the line that moves.
+func as_store_room() -> Dictionary:
+	var f := figure()
+	return {"bits": majority(), "moving": int(f.get("moving", 0)), "peers": peer_count()}
+
+
+## Peers further than DRIFT_HOPS from the room's figure. Self is never listed:
+## a person cannot drift from a room they are half of.
+func drifting() -> Array[String]:
+	var out: Array[String] = ([] as Array[String])
+	var f := figure()
+	if f.is_empty() or graph_script == null:
+		return out
+	var centre := int(f["bits"])
+	for k in names():
+		if int(graph_script.distance(int(peers[k]["bits"]), centre)) > DRIFT_HOPS:
+			out.append(k)
+	return out
+
+
+## Drops peers unheard for EXPIRY_MS and returns their names. Self never
+## expires. `now_ms` is room-clock time.
+func expire(now_ms: int, window_ms: int = EXPIRY_MS) -> Array[String]:
+	var gone: Array[String] = ([] as Array[String])
+	for k in names():
+		if now_ms - int(peers[k]["seen"]) > window_ms:
+			gone.append(k)
+	for k in gone:
+		peers.erase(k)
+	return gone
+
+
+## who -> age in ms, for presence banding.
+func age_of(who: String, now_ms: int) -> int:
+	if not peers.has(who):
+		return -1
+	return now_ms - int(peers[who]["seen"])
+
+
+func to_dict() -> Dictionary:
+	return peers.duplicate(true)
