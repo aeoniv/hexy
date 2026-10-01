@@ -58,9 +58,8 @@ MemFree:         1234 kB
 	assert(ModelStore.parse_meminfo("MemFree: 12 kB") == 0, "only MemTotal counts")
 
 	# PORT SPLIT (s2 voice): Test 6 (DeviceProfile.resolve on a Fold-sized
-	# page, 2 asserts) needs scripts/core/device_profile.gd (DeviceProfile,
-	# baseline tech senses, not ported); it is the deferred part
-	# tests/test_model_store_device.gd.
+	# page, 2 asserts) needs DeviceProfile (senses, with ModelStore handed in);
+	# it is the part tests/senses/test_model_store_device.gd.
 
 	# Test 7: THE ONE GATE. Three phones, four tiers, one pure function.
 	var GIB := 1024 * 1024 * 1024

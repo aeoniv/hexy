@@ -534,9 +534,9 @@
   {
    "frozen": "tests/test_device_profile_lane.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "the 3 chat_lane checks: need ModelStore's RAM thresholds, scripts/brain/model_store.gd (voice; not ported), handed in as DeviceProfile.model_store",
-   "split_of": "tests/test_device_profile.gd"
+   "status": "ported",
+   "split_of": "tests/test_device_profile.gd",
+   "here": "tests/senses/test_device_profile_lane.gd"
   },
   {
    "frozen": "tests/test_dials_page.gd",
@@ -887,9 +887,9 @@
   {
    "frozen": "tests/test_model_store_device.gd",
    "tech": "journal",
-   "status": "deferred",
-   "reason": "Test 6 (DeviceProfile.resolve on a Fold-sized page, 2 asserts): loads scripts/core/device_profile.gd (DeviceProfile; baseline tech senses, tests/test_device_profile.gd todo) -- it preloads model_store.gd (voice), and senses may load nothing, so its owner must place it (voice or shell) before this part can run",
-   "split_of": "tests/test_model_store.gd"
+   "status": "ported",
+   "split_of": "tests/test_model_store.gd",
+   "here": "tests/senses/test_model_store_device.gd"
   },
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
