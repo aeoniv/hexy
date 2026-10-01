@@ -284,7 +284,8 @@
   {
    "frozen": "tests/test_composer_attribution.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/front.gd (the composer; port-map 'clock + screen' group, shell UI) -- the whole glass app comes with it; its voice side (Qwen, Cards.CardStream) is ported, the front is not"
   },
   {
    "frozen": "tests/test_config.gd",
@@ -663,7 +664,8 @@
   {
    "frozen": "tests/test_front_composer_backpressure.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/glass/front.gd (the composer; port-map 'clock + screen' group, shell UI); its voice side (Qwen busy/refusal) is ported and covered by tests/voice/test_qwen_cancel_lane.gd + test_qwen_inference_backpressure.gd, the front is not"
   },
   {
    "frozen": "tests/test_front_smoke.gd",
@@ -960,7 +962,8 @@
   {
    "frozen": "tests/test_qwen_menu_rejects_free_text.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "loads scripts/core/learning/skill_lesson.gd, skill_window.gd, teaching_support.gd and adapters/{light,magnetic,proximity,pressure}_adapter.gd (memory corner, port-map 'memory (learning)', tech brain; build step 2, not voice); its voice loads (mnn_runtime, model_store, seam) are ported"
   },
   {
    "frozen": "tests/test_radar_capabilities.gd",
