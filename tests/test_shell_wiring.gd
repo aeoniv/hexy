@@ -41,6 +41,8 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/q6/relation.gd"],
 	"DeviceProfile.model_store": ["res://scripts/logic/senses/device_profile.gd", "model_store",
 		"res://scripts/logic/voice/model_store.gd"],
+	"LightAdapter.skill_window": ["res://scripts/logic/senses/learning/adapters/light_adapter.gd", "skill_window",
+		"res://scripts/logic/brain/learning/skill_window.gd"],
 }
 
 ## (s2 voice) Hand-ins whose value is not a script. header receiver ->

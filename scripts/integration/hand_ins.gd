@@ -25,6 +25,7 @@ extends RefCounted
 ##   FlyConnectome.external_models_dir (brain) ModelStore.get_external_storage_dir() (voice)
 ##                                                                 called ModelStore directly
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
+##   LightAdapter.skill_window (senses)   SkillWindow (brain)      preload core/learning/skill_window.gd
 ##
 ## UNWIRED: the provider is not ported yet. Each receiver documents what it
 ## does with nothing handed in:
@@ -91,6 +92,8 @@ const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.g
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
+const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
+const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_window.gd")
 
 
 static func wire() -> void:
@@ -111,3 +114,4 @@ static func wire() -> void:
 	FlySkillMemoryScript.encoder_factory = Callable(MnnRuntimeScript, "new")
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
 	DeviceProfileScript.model_store = ModelStoreScript
+	LightAdapterScript.skill_window = SkillWindowScript

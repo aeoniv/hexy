@@ -342,8 +342,8 @@
   {
    "frozen": "tests/test_clock_phase_wraps.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/context_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_clock_phase_wraps.gd"
   },
   {
    "frozen": "tests/test_composer_attribution.gd",
@@ -413,8 +413,8 @@
   {
    "frozen": "tests/test_context_heading_no_absolute_north.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/context_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_context_heading_no_absolute_north.gd"
   },
   {
    "frozen": "tests/test_context_sheet_close.gd",
@@ -670,14 +670,14 @@
   {
    "frozen": "tests/test_event_rate_channel.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/event_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_event_rate_channel.gd"
   },
   {
    "frozen": "tests/test_event_zero_is_not_missing.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/event_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_event_zero_is_not_missing.gd"
   },
   {
    "frozen": "tests/test_ffbrain_encode_ref_parity.gd",
@@ -837,8 +837,8 @@
   {
    "frozen": "tests/test_ideal_window_c11.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/light_adapter.gd, mic_band_adapter.gd, motion_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_ideal_window_c11.gd"
   },
   {
    "frozen": "tests/test_ixbody_adapter_absent.gd",
@@ -891,14 +891,14 @@
   {
    "frozen": "tests/test_light_adapter_resample.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/light_adapter.gd, learning/contracts.gd, skill_contracts.gd, skill_window.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_light_adapter_resample.gd"
   },
   {
    "frozen": "tests/test_magnetic_adapter_resample.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/magnetic_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_magnetic_adapter_resample.gd"
   },
   {
    "frozen": "tests/test_mb_line_is_pure.gd",
@@ -914,9 +914,9 @@
   },
   {
    "frozen": "tests/test_mic_band_adapter_resample.gd",
-   "tech": "voice",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd (learning adapter, memory corner/senses; not ported)"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_mic_band_adapter_resample.gd"
   },
   {
    "frozen": "tests/test_mic_band_feed.gd",
@@ -926,9 +926,9 @@
   },
   {
    "frozen": "tests/test_mic_consent_revocation_voids_window.gd",
-   "tech": "voice",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/mic_band_adapter.gd (learning adapter; not ported); consents.gd and safe_write.gd are ported"
+   "tech": "senses",
+   "status": "ported",
+   "here": "tests/senses/test_mic_consent_revocation_voids_window.gd"
   },
   {
    "frozen": "tests/test_model_fetch.gd",
@@ -952,14 +952,14 @@
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_motion_adapter_gap_voids.gd"
   },
   {
    "frozen": "tests/test_motion_adapter_resample.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_motion_adapter_resample.gd"
   },
   {
    "frozen": "tests/test_native_cube_shell.gd",
@@ -993,8 +993,8 @@
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/battery_adapter.gd, proximity_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_on_change_age_voiding.gd"
   },
   {
    "frozen": "tests/test_optic_lobe_from_thumbnail.gd",
@@ -1041,14 +1041,14 @@
   {
    "frozen": "tests/test_pressure_adapter_resample.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/pressure_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_pressure_adapter_resample.gd"
   },
   {
    "frozen": "tests/test_pressure_not_exposed_reports_honestly.gd",
    "tech": "senses",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/pressure_adapter.gd -- learning, not senses: the s3 brief forbids carrying scripts/core/learning into senses and port-map groups[1] keeps learning/adapters + sources under the memory corner (tech brain), which may load only q6; owner decision needed (build-order step 3 nevertheless gates test_pressure_not_exposed_reports_honestly)"
+   "status": "ported",
+   "here": "tests/senses/test_pressure_not_exposed_reports_honestly.gd"
   },
   {
    "frozen": "tests/test_prior_stillness.gd",
@@ -1251,8 +1251,8 @@
   {
    "frozen": "tests/test_skill_memory_knobs.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd (Motion.channel_manifest; memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_memory_knobs.gd"
   },
   {
    "frozen": "tests/test_skill_memory_reward_gain.gd",
@@ -1269,8 +1269,8 @@
   {
    "frozen": "tests/test_skill_memory_still_vs_wave.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/adapters/motion_adapter.gd (Motion.channel_manifest; memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_memory_still_vs_wave.gd"
   },
   {
    "frozen": "tests/test_skill_recall_by_name.gd",
@@ -1305,8 +1305,8 @@
   {
    "frozen": "tests/test_skill_window_contract.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/skill_window.gd, skill_contracts.gd, contracts.gd, adapters/light_adapter.gd (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_skill_window_contract.gd"
   },
   {
    "frozen": "tests/test_sound_skill_session.gd",
@@ -1317,8 +1317,8 @@
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads scripts/core/learning/scorers/robust_state_v1.gd, adapters/proximity_adapter.gd (memory corner, build step 2)"
+   "status": "ported",
+   "here": "tests/brain/test_state_skill_end_to_end.gd"
   },
   {
    "frozen": "tests/test_storage_budget_lru.gd",

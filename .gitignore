@@ -40,3 +40,6 @@ keystore.properties
 # Derived
 graphify-out/
 __pycache__/
+
+# Test scratch (tests write tensors under res://scratch/)
+/scratch/
