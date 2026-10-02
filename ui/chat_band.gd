@@ -1,139 +1,158 @@
 extends Control
-## THE CHAT BAND (s6 screen), 150 px at the bottom, reserved for the chatbot
-## (interface.layout.chat, screen.chat): three rows
-##   line    one row, 'Hexy · {text}', elided; a tap repeats it whole (two
-##           rows) for 4 s
-##   card    the state's component: left = kind + text, right = accept
-##           (filled) + dismiss (outline). No model -> no card: the row stays
-##           reserved, drawn dashed, "no card", both buttons disabled
-##           (interface.honesty.absent.card)
-##   prompt  text field + send; send is disabled while the field is empty
+## THE CHAT BAND (s6 screen): extras.ts bandHtml in interface.css .chat-band:
+## 150 px, padding 6 14 12, rows 18 / 52 / 48, gap 6 (its background and top
+## border are drawn by ui/screen.gd across the whole width).
+##   line    .hexy-line: 'Hexy · {text}', 600 11px mono, accent, padding 0 6,
+##           one row elided; tapped: the last line whole for 4 s (9px, two
+##           rows)
+##   card    .chat-component, 52 px: rgba(10,16,28,0.88), 1 px
+##           rgba(56,189,248,0.35), radius 18, padding 0 10 0 14; the text
+##           (12px #e2e8f0) left, accept (filled accent, #04121c, bold) and
+##           dismiss (1 px rgba(255,255,255,0.15), #cbd5e1) right, 11px,
+##           radius 12, min-height 36. Hidden = the row stays reserved
+##           (visibility hidden): no model, no card
+##   prompt  .floating-bar, 48 px: rgba(10,16,28,0.7), 1 px
+##           rgba(56,189,248,0.25), radius 24, padding 0 8 0 18; the field
+##           13px white, placeholder 12px rgba(148,163,184,0.4); send "↑"
+##           15px accent in a 34 px circle, at 0.3 while the field is empty
 
 const Kit = preload("res://ui/kit.gd")
-const LINE_H: float = 30.0
-const CARD_H: float = 66.0
-const PROMPT_H: float = 42.0
-const GAP: float = 4.0
+## interface.json prompt.
+const PLACEHOLDER: String = "Type, or tap the scene..."
 
 var on_gesture: Callable = Callable()
 var u: float = 1.0
 var card: Dictionary = {}
+var line: Dictionary = {}
 
-var line_label: Label
-var card_kind: Label
-var card_text: Label
 var accept_button: Button
 var dismiss_button: Button
+var field: LineEdit
 var prompt: LineEdit
 var send_button: Button
 
 
 func _init() -> void:
-	mouse_filter = Control.MOUSE_FILTER_PASS
-	line_label = Label.new()
-	line_label.name = "Line"
-	line_label.mouse_filter = Control.MOUSE_FILTER_STOP
-	line_label.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	line_label.clip_text = true
-	line_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	line_label.gui_input.connect(_on_line_input)
-	add_child(line_label)
-	card_kind = Label.new()
-	card_kind.name = "CardKind"
-	card_kind.clip_text = true
-	card_kind.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	add_child(card_kind)
-	card_text = Label.new()
-	card_text.name = "CardText"
-	card_text.clip_text = true
-	card_text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	add_child(card_text)
-	accept_button = Button.new()
-	accept_button.name = "Accept"
-	accept_button.clip_text = true
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	accept_button = _button("Accept")
 	accept_button.pressed.connect(func(): _emit("card_accept", null))
-	add_child(accept_button)
-	dismiss_button = Button.new()
-	dismiss_button.name = "Dismiss"
-	dismiss_button.flat = true
-	dismiss_button.clip_text = true
+	dismiss_button = _button("Dismiss")
 	dismiss_button.pressed.connect(func(): _emit("card_dismiss", null))
-	add_child(dismiss_button)
+	field = LineEdit.new()
+	field.name = "CardField"
+	field.placeholder_text = "…"
+	field.text_changed.connect(func(t: String): _emit("card_field", t))
+	field.text_submitted.connect(func(_t: String): _emit("card_accept", null))
+	add_child(field)
 	prompt = LineEdit.new()
 	prompt.name = "Prompt"
-	prompt.placeholder_text = "type to Hexy…"
-	prompt.text_changed.connect(func(_t: String): _sync_send())
+	prompt.placeholder_text = PLACEHOLDER
+	prompt.text_changed.connect(func(t: String):
+		_sync_send()
+		_emit("typing", t.length()))
 	prompt.text_submitted.connect(func(_t: String): _send())
+	prompt.focus_entered.connect(queue_redraw)
+	prompt.focus_exited.connect(queue_redraw)
 	add_child(prompt)
-	send_button = Button.new()
-	send_button.name = "Send"
-	send_button.text = "➤"
+	send_button = _button("Send")
 	send_button.pressed.connect(_send)
-	add_child(send_button)
+	_style()
 	_sync_send()
 
 
-## Lay the three rows out at the band's width.
-func layout(unit: float) -> void:
-	u = unit
-	var w: float = size.x
-	var pad: float = 6.0 * u
-	line_label.position = Vector2(pad, 0)
-	line_label.size = Vector2(w - 2.0 * pad, LINE_H * u)
-	var card_top: float = (LINE_H + GAP) * u
-	var bw: float = w * 0.24
-	var bh: float = 40.0 * u
-	var by: float = card_top + (CARD_H * u - bh) / 2.0
-	dismiss_button.position = Vector2(w - pad - bw, by)
-	dismiss_button.size = Vector2(bw, bh)
-	accept_button.position = Vector2(w - pad - 2.0 * bw - 4.0 * u, by)
-	accept_button.size = Vector2(bw, bh)
-	var text_w: float = accept_button.position.x - 2.0 * pad - 4.0 * u
-	card_kind.position = Vector2(2.0 * pad, card_top + 4.0 * u)
-	card_kind.size = Vector2(text_w, 18.0 * u)
-	card_text.position = Vector2(2.0 * pad, card_top + 24.0 * u)
-	card_text.size = Vector2(text_w, CARD_H * u - 30.0 * u)
-	var prompt_top: float = (LINE_H + GAP + CARD_H + GAP) * u
-	var sw: float = 44.0 * u
-	prompt.position = Vector2(pad, prompt_top)
-	prompt.size = Vector2(w - 2.0 * pad - sw - 4.0 * u, PROMPT_H * u)
-	send_button.position = Vector2(w - pad - sw, prompt_top)
-	send_button.size = Vector2(sw, PROMPT_H * u)
-	for c: Control in [line_label, card_text, prompt, send_button, accept_button, dismiss_button]:
-		c.add_theme_font_size_override("font_size", maxi(8, int(round(13.0 * u))))
-	card_kind.add_theme_font_size_override("font_size", maxi(8, int(round(10.0 * u))))
-	queue_redraw()
+func _button(n: String) -> Button:
+	var b: Button = Button.new()
+	b.name = n
+	b.flat = true
+	b.clip_text = true
+	b.focus_mode = Control.FOCUS_NONE
+	add_child(b)
+	return b
+
+
+## The controls draw only their text; the band draws the shapes.
+func _style() -> void:
+	var empty := StyleBoxEmpty.new()
+	for b: Button in [accept_button, dismiss_button, send_button]:
+		for st in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+			b.add_theme_stylebox_override(st, empty)
+		b.add_theme_font_override("font", Kit.bold())
+	for le: LineEdit in [prompt, field]:
+		for st in ["normal", "focus", "read_only"]:
+			le.add_theme_stylebox_override(st, empty)
+		le.add_theme_font_override("font", Kit.font())
+		le.add_theme_color_override("font_color", Color.WHITE)
+		le.add_theme_color_override("caret_color", Kit.ACCENT)
+	prompt.add_theme_color_override("font_placeholder_color", Color(148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.4))
+	field.add_theme_color_override("font_placeholder_color", Kit.MUTED)
+	send_button.text = ""
+
+
+func line_rect() -> Rect2:
+	return Rect2(Vector2(14.0 * u, 6.0 * u), Vector2(size.x - 28.0 * u, 18.0 * u))
 
 
 func card_rect() -> Rect2:
-	return Rect2(Vector2(6.0 * u, (LINE_H + GAP) * u), Vector2(size.x - 12.0 * u, CARD_H * u))
+	return Rect2(Vector2(14.0 * u, 30.0 * u), Vector2(size.x - 28.0 * u, 52.0 * u))
 
 
-func show_view(line: Dictionary, p_card: Dictionary) -> void:
-	show_line(line)
-	_show_card(p_card)
+func prompt_rect() -> Rect2:
+	return Rect2(Vector2(14.0 * u, 88.0 * u), Vector2(size.x - 28.0 * u, 48.0 * u))
 
 
-## The line row alone (redrawn while a timed line runs).
-func show_line(line: Dictionary) -> void:
-	var full: bool = bool(line.get("full", false))
-	line_label.text = String(line.get("text", ""))
-	line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if full else TextServer.AUTOWRAP_OFF
-	line_label.max_lines_visible = 2 if full else 1
-	line_label.size = Vector2(line_label.size.x, LINE_H * u * (2.0 if full else 1.0))
-	line_label.z_index = 1 if full else 0
+## Lay the rows out at the band's width.
+func layout(unit: float) -> void:
+	u = unit
+	var pr: Rect2 = prompt_rect()
+	var sw: float = 34.0 * u
+	send_button.position = Vector2(pr.end.x - 8.0 * u - sw, pr.get_center().y - sw / 2.0)
+	send_button.size = Vector2(sw, sw)
+	prompt.position = Vector2(pr.position.x + 18.0 * u, pr.position.y + 4.0 * u)
+	prompt.size = Vector2(send_button.position.x - prompt.position.x - 4.0 * u, pr.size.y - 8.0 * u)
+	prompt.add_theme_font_size_override("font_size", maxi(8, int(round(13.0 * u))))
+	_layout_card()
 	queue_redraw()
 
 
-func _show_card(p_card: Dictionary) -> void:
+func _layout_card() -> void:
+	var cr: Rect2 = card_rect()
+	var fs: int = maxi(8, int(round(11.0 * u)))
+	var bh: float = 36.0 * u
+	var x: float = cr.end.x - 10.0 * u
+	for b: Button in [dismiss_button, accept_button]:
+		var w: float = Kit.width_of(b.text, fs, Kit.bold()) + 20.0 * u + 2.0 * u
+		x -= w
+		b.position = Vector2(x, cr.get_center().y - bh / 2.0)
+		b.size = Vector2(w, bh)
+		b.add_theme_font_size_override("font_size", fs)
+		x -= 6.0 * u
+	accept_button.add_theme_color_override("font_color", Kit.DARK)
+	accept_button.add_theme_color_override("font_hover_color", Kit.DARK)
+	accept_button.add_theme_color_override("font_pressed_color", Kit.DARK)
+	dismiss_button.add_theme_color_override("font_color", Kit.TEXT_2)
+	dismiss_button.add_theme_color_override("font_hover_color", Kit.TEXT_2)
+	var text_x: float = cr.position.x + 14.0 * u
+	field.position = Vector2(text_x, cr.get_center().y)
+	field.size = Vector2(maxf(10.0, accept_button.position.x - 8.0 * u - text_x), 22.0 * u)
+	field.add_theme_font_size_override("font_size", maxi(8, int(round(12.0 * u))))
+
+
+func show_view(p_line: Dictionary, p_card: Dictionary) -> void:
+	show_line(p_line)
 	card = p_card
-	var avail: bool = bool(card.get("available", false))
-	card_kind.text = String(card.get("kind", "")).to_upper()
-	card_text.text = String(card.get("text", "no card")) if avail else "no card"
+	var vis: bool = bool(card.get("visible", false))
 	accept_button.text = String(card.get("accept", ""))
 	dismiss_button.text = String(card.get("dismiss", ""))
-	accept_button.disabled = not avail
-	dismiss_button.disabled = not avail
+	accept_button.visible = vis
+	dismiss_button.visible = vis
+	field.visible = vis and bool(card.get("field", false))
+	_layout_card()
+	queue_redraw()
+
+
+## The line row alone (redrawn while a timed line runs).
+func show_line(p_line: Dictionary) -> void:
+	line = p_line
 	queue_redraw()
 
 
@@ -142,8 +161,14 @@ func focus_prompt() -> void:
 		prompt.grab_focus()
 
 
+func focus_field() -> void:
+	if field.is_inside_tree() and field.visible:
+		field.grab_focus()
+
+
 func _sync_send() -> void:
 	send_button.disabled = prompt.text.strip_edges() == ""
+	queue_redraw()
 
 
 func _send() -> void:
@@ -155,10 +180,12 @@ func _send() -> void:
 	_emit("send", t)
 
 
-func _on_line_input(event: InputEvent) -> void:
+func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_emit("chat_line", null)
+		if line_rect().grow(6.0 * u).has_point((event as InputEventMouseButton).position):
+			_emit("chat_line", null)
+			accept_event()
 
 
 func _emit(kind: String, arg: Variant) -> void:
@@ -166,10 +193,50 @@ func _emit(kind: String, arg: Variant) -> void:
 		on_gesture.call(kind, arg)
 
 
+## The line's rows as drawn: one elided row, or two at 9px when full.
+func line_rows() -> PackedStringArray:
+	var lr: Rect2 = line_rect()
+	var full: bool = bool(line.get("full", false))
+	var fs: int = maxi(6, int(round((9.0 if full else 11.0) * u)))
+	return Kit.fit(String(line.get("text", "")), fs, lr.size.x - 12.0 * u, 2 if full else 1, Kit.bold())
+
+
 func _draw() -> void:
-	draw_rect(Rect2(line_label.position - Vector2(0, 0), line_label.size), Kit.PANEL_2, true)
-	var r: Rect2 = card_rect()
-	if bool(card.get("available", false)):
-		draw_rect(r, Kit.FACE_EDGE, false, 1.0 * u)
-	else:
-		Kit.dashed_rect(self, r, Kit.DIM, 1.0 * u, 4.0 * u)
+	# The Hexy line.
+	var lr: Rect2 = line_rect()
+	var full: bool = bool(line.get("full", false))
+	var fs: int = maxi(6, int(round((9.0 if full else 11.0) * u)))
+	var rows: PackedStringArray = line_rows()
+	var lh: float = (9.0 if full else 18.0) * u
+	for i in range(rows.size()):
+		var base: float = lr.position.y + i * lh + (lh + Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0
+		draw_string(Kit.bold(), Vector2(lr.position.x + 6.0 * u, base), rows[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Kit.ACCENT)
+	# The card (hidden: nothing drawn, the row reserved).
+	if bool(card.get("visible", false)):
+		var cr: Rect2 = card_rect()
+		Kit.round_rect(self, cr, 18.0 * u, Color(10.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.88), Color(Kit.ACCENT, 0.35), 1.0 * u)
+		var tx: float = cr.position.x + 14.0 * u
+		var tw: float = accept_button.position.x - 8.0 * u - tx
+		if bool(card.get("field", false)):
+			var sfs: int = maxi(6, int(round(10.0 * u)))
+			var r1: PackedStringArray = Kit.fit(String(card.get("text", "")), sfs, tw, 1)
+			if r1.size() > 0:
+				draw_string(Kit.font(), Vector2(tx, cr.position.y + 8.0 * u + Kit.font().get_ascent(sfs)), r1[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Kit.MUTED)
+			draw_line(Vector2(field.position.x, field.position.y + field.size.y), field.position + field.size, Color(Kit.ACCENT, 0.4), 1.0 * u)
+		else:
+			var cfs: int = maxi(6, int(round(12.0 * u)))
+			var r2: PackedStringArray = Kit.fit(String(card.get("text", "")), cfs, tw, 2)
+			var lh2: float = Kit.font().get_height(cfs)
+			var t0: float = cr.get_center().y - r2.size() * lh2 / 2.0
+			for i in range(r2.size()):
+				draw_string(Kit.font(), Vector2(tx, t0 + i * lh2 + Kit.font().get_ascent(cfs)), r2[i], HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Kit.TEXT)
+		Kit.round_rect(self, Rect2(accept_button.position, accept_button.size), 12.0 * u, Kit.ACCENT, Kit.ACCENT, 1.0 * u)
+		Kit.round_rect(self, Rect2(dismiss_button.position, dismiss_button.size), 12.0 * u, Color(0, 0, 0, 0), Color(1, 1, 1, 0.15), 1.0 * u)
+	# The prompt.
+	var pr: Rect2 = prompt_rect()
+	var focused: bool = prompt.has_focus()
+	Kit.round_rect(self, pr, 24.0 * u,
+		Color(12.0 / 255.0, 20.0 / 255.0, 34.0 / 255.0, 0.9) if focused else Color(10.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.7),
+		Kit.ACCENT if focused else Color(Kit.ACCENT, 0.25), 1.0 * u)
+	var c: Vector2 = send_button.position + send_button.size / 2.0
+	Kit.text_centre(self, c, "↑", maxi(8, int(round(15.0 * u))), Color(Kit.ACCENT, 0.3 if send_button.disabled else 1.0), Kit.bold())

@@ -1,19 +1,24 @@
 extends Control
-## ONE FACE'S DRAWING (s6 screen), the base of ui/faces/*. A face is drawn
-## inside the active cube face, inset 14 %, clipped (interface.screen.cube
-## faceContent). It is laid out in build() from the model's face view --
-## never in _draw -- into two lists:
-##   items  what is drawn (text rows, lines, circles, rects), each with the
-##          rect it covers, so a test can prove nothing leaves the face;
-##   hits   tap targets {rect, action}; a tap lands on the nearest one
-##          (interface.screen.cube hit: targets >= 40 px).
-## The face takes no input itself (mouse_filter IGNORE): the cube under it
-## reads every gesture and asks hit_at() what a tap landed on.
+## ONE FACE'S CONTENT (s6 screen), the base of ui/faces/*: what extras.ts
+## FACES draws inside the active face's .face-content -- the face inset 14 %
+## (interface.css .face-content inset: 14%), square, clipped. Frames:
+##   v(x, y)  the drawings' svg viewBox "-50 -50 100 100" over 100 cqmin
+##            (interface.css .radar / .fc-art: width / height 100cqmin)
+##   cq(n)    n cqmin = n % of the content's side
+##   px(n)    a CSS px of the prototype = n x u (ui/screen.gd)
+## A face is laid out in build() from the model's face view -- never in
+## _draw -- into two lists:
+##   items  what is drawn, each with the rect it covers (the fit tests)
+##   hits   tap targets {rect, action}; a tap lands on the nearest one, every
+##          target at least 40 px (interface.screen.cube hit)
+## The face takes no input (it is drawn into the cube's SubViewport); the
+## cube reads every gesture and asks hit_at() what a tap landed on.
 
 const Kit = preload("res://ui/kit.gd")
 
 var items: Array[Dictionary] = []
 var hits: Array[Dictionary] = []
+## CSS px -> px (ui/screen.gd u).
 var u: float = 1.0
 var view: Dictionary = {}
 
@@ -43,100 +48,214 @@ func hit_at(p: Vector2) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for h in hits:
-		var r: Rect2 = h["rect"]
-		var grown: Rect2 = r.grow(maxf(0.0, (40.0 * u - minf(r.size.x, r.size.y)) / 2.0))
-		if grown.has_point(p):
-			var d: float = p.distance_to(r.get_center())
-			if d < best_d:
-				best_d = d
-				best = h["action"]
+		var d: float = INF
+		if h.has("ring"):
+			# A circle's stroke (svg .fc-hit stroke-width 9): hit within the band.
+			var off: float = absf(p.distance_to(h["c"]) - float(h["ring"]))
+			if off <= maxf(float(h["band"]), 20.0 * u) / 2.0:
+				d = off
+		else:
+			var r: Rect2 = h["rect"]
+			var grown: Rect2 = r.grow(maxf(0.0, (40.0 * u - minf(r.size.x, r.size.y)) / 2.0))
+			if grown.has_point(p):
+				d = p.distance_to(r.get_center())
+		if d < best_d:
+			best_d = d
+			best = h["action"]
 	return best
 
 
-# --- the layout primitives ------------------------------------------------------
+## Where a swipe that starts at p goes (engine.ts pointerdown `ignore`): on a
+## button or tap target it is ignored; on a scrolling area it scrolls; else
+## the cube moves ("").
+func swipe_mode(p: Vector2) -> String:
+	for h in hits:
+		if not h.has("ring") and (h["rect"] as Rect2).has_point(p):
+			return "ignore"
+	return ""
 
-func fs(px: float) -> int:
-	return maxi(8, int(round(px * u)))
+
+func hit_ring(c: Vector2, r: float, band: float, action: Dictionary) -> void:
+	hits.append({"rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), "c": c, "ring": r, "band": band, "action": action})
 
 
-## Text fitted into `box` (rows of `size`), aligned left / centre. Returns the
-## rect the rows really cover.
-func text(box: Rect2, s: String, size: int, color: Color, centred: bool = false, max_rows: int = 1) -> Rect2:
-	var rows: PackedStringArray = Kit.fit(s, size, box.size.x, max_rows)
-	var line_h: float = Kit.font().get_height(size)
+# --- frames ------------------------------------------------------------------------
+
+func side() -> float:
+	return minf(size.x, size.y)
+
+
+## svg viewBox -50..50 -> px, centred.
+func v(x: float, y: float) -> Vector2:
+	return size / 2.0 + Vector2(x, y) * side() / 100.0
+
+
+func vl(n: float) -> float:
+	return n * side() / 100.0
+
+
+func cq(n: float) -> float:
+	return n * side() / 100.0
+
+
+func px(n: float) -> float:
+	return n * u
+
+
+func fpx(n: float) -> int:
+	return maxi(6, int(round(n * u)))
+
+
+## An svg font size (user units) -> px.
+func vfs(n: float) -> int:
+	return maxi(6, int(round(vl(n))))
+
+
+# --- primitives --------------------------------------------------------------------
+
+## Rows of text fitted to `box` (width), from its top; centred or left.
+## Returns the rect the rows cover.
+func text(box: Rect2, s: String, fsize: int, color: Color, centred: bool = false, max_rows: int = 1, f: Font = null, line_h: float = -1.0) -> Rect2:
+	var fo: Font = Kit.font() if f == null else f
+	var rows: PackedStringArray = Kit.fit(s, fsize, box.size.x, max_rows, fo)
+	var lh: float = fo.get_height(fsize) if line_h <= 0.0 else line_h
 	var covered: Rect2 = Rect2(box.position, Vector2.ZERO)
 	for i in range(rows.size()):
-		var w: float = Kit.width_of(rows[i], size)
-		var x: float = box.position.x + ((box.size.x - w) / 2.0 if centred else 0.0)
-		var r: Rect2 = Rect2(Vector2(x, box.position.y + i * line_h), Vector2(w, line_h))
-		items.append({"type": "text", "rect": r, "text": rows[i], "size": size, "color": color})
+		var tw: float = Kit.width_of(rows[i], fsize, fo)
+		var x: float = box.position.x + ((box.size.x - tw) / 2.0 if centred else 0.0)
+		var r: Rect2 = Rect2(Vector2(x, box.position.y + i * lh), Vector2(tw, lh))
+		items.append({"type": "text", "rect": r, "text": rows[i], "size": fsize, "color": color, "font": fo,
+			"base": r.position.y + (lh - fo.get_height(fsize)) / 2.0 + fo.get_ascent(fsize)})
 		covered = r if i == 0 else covered.merge(r)
 	return covered
 
 
-func line(a: Vector2, b: Vector2, color: Color, width: float = 1.0, is_dashed: bool = false) -> void:
+## One row with its baseline at `at` (svg text, text-anchor middle / start).
+func label(at: Vector2, s: String, fsize: int, color: Color, anchor_mid: bool = true, f: Font = null) -> Rect2:
+	var fo: Font = Kit.font() if f == null else f
+	var tw: float = Kit.width_of(s, fsize, fo)
+	var x: float = at.x - tw / 2.0 if anchor_mid else at.x
+	var r: Rect2 = Rect2(Vector2(x, at.y - fo.get_ascent(fsize)), Vector2(tw, fo.get_height(fsize)))
+	items.append({"type": "text", "rect": r, "text": s, "size": fsize, "color": color, "font": fo, "base": at.y})
+	return r
+
+
+func line(a: Vector2, b: Vector2, color: Color, width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
 	var r: Rect2 = Rect2(a, Vector2.ZERO).expand(b).grow(width / 2.0)
-	items.append({"type": "line", "rect": r, "a": a, "b": b, "color": color, "width": width, "dashed": is_dashed})
+	items.append({"type": "line", "rect": r, "a": a, "b": b, "color": color, "width": width, "dash": dash, "gap": gap})
 
 
-func circle(c: Vector2, r: float, color: Color, filled: bool = false, width: float = 1.0, is_dashed: bool = false) -> void:
-	items.append({"type": "circle", "rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0).grow(width / 2.0),
-		"c": c, "r": r, "color": color, "filled": filled, "width": width, "dashed": is_dashed})
+func polyline(pts: PackedVector2Array, color: Color, width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	items.append({"type": "polyline", "rect": r.grow(width / 2.0), "pts": pts, "color": color, "width": width, "dash": dash, "gap": gap})
 
 
-func box(r: Rect2, color: Color, filled: bool = false, width: float = 1.0, is_dashed: bool = false) -> void:
-	# The stroke is drawn inside the box, so the box is all it covers.
-	items.append({"type": "rect", "rect": r, "box": r if filled else r.grow(-width / 2.0),
-		"color": color, "filled": filled, "width": width, "dashed": is_dashed})
+func circle(c: Vector2, r: float, color: Color, filled: bool = false, width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+	items.append({"type": "circle", "rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0).grow(0.0 if filled else width / 2.0),
+		"c": c, "r": r, "color": color, "filled": filled, "width": width, "dash": dash, "gap": gap})
+
+
+func arc(c: Vector2, r: float, a0: float, a1: float, color: Color, width: float) -> void:
+	items.append({"type": "arc", "rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0).grow(width / 2.0),
+		"c": c, "r": r, "a0": a0, "a1": a1, "color": color, "width": width})
+
+
+## A rect (CSS box): fill and / or border, radius, dashed border.
+func box(r: Rect2, fill: Color, stroke: Color = Color(0, 0, 0, 0), width: float = 1.0, radius: float = 0.0, dash: float = 0.0, gap: float = -1.0) -> void:
+	items.append({"type": "rect", "rect": r, "fill": fill, "stroke": stroke, "width": width, "radius": radius, "dash": dash, "gap": gap})
+
+
+func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Color(0, 0, 0, 0), width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	items.append({"type": "poly", "rect": r.grow(width / 2.0), "pts": pts, "fill": fill, "stroke": stroke, "width": width, "dash": dash, "gap": gap})
 
 
 func hit(r: Rect2, action: Dictionary) -> void:
 	hits.append({"rect": r, "action": action})
 
 
-## The face's absent line: what is missing (bright) and why (dim), centred in
-## the lower part of the face; tapping it takes the face's one action.
-func absent_line(v: Dictionary, top: float, action: Dictionary = {"do": "absent"}) -> void:
-	var w: float = size.x
-	var r1: Rect2 = text(Rect2(0, top, w, 0), String(v.get("line", "")), fs(12), Kit.TEXT, true, rows_left(top, fs(12), 2))
-	var why_top: float = r1.end.y + 2.0 * u
-	var r2: Rect2 = text(Rect2(0, why_top, w, 0), String(v.get("why", "")), fs(10), Kit.DIM, true, rows_left(why_top, fs(10), 3))
-	hit(r1.merge(r2) if r2.size != Vector2.ZERO else r1, action)
+## extras.ts empty(): the absent drawing behind (drawn by the caller), then
+## .fc-missing (600 11px/1.3 mono, muted, max 70 %) and the .fc-act button
+## (min-height 30, padding 0 12, radius 10, accent border, 600 11px mono),
+## gap 6, centred in the face (.fc-empty padding 10 %). Returns the button
+## rect (Rect2() when none).
+func missing(line_text: String, button: String, action: Dictionary, area: Rect2 = Rect2()) -> Rect2:
+	var a: Rect2 = Rect2(Vector2.ZERO, size) if area.size == Vector2.ZERO else area
+	var inner_w: float = a.size.x * 0.8
+	var max_w: float = inner_w * 0.7
+	var fs: int = fpx(11)
+	var lh: float = 1.3 * 11.0 * u
+	var rows: PackedStringArray = Kit.fit(line_text, fs, max_w, 4, Kit.bold())
+	var btn_h: float = 30.0 * u
+	var btn_w: float = Kit.width_of(button, fs, Kit.bold()) + 24.0 * u + 2.0 * u
+	var total: float = rows.size() * lh + (6.0 * u + btn_h if button != "" else 0.0)
+	var top: float = a.position.y + (a.size.y - total) / 2.0
+	var cx: float = a.get_center().x
+	for i in range(rows.size()):
+		var tw: float = Kit.width_of(rows[i], fs, Kit.bold())
+		var r: Rect2 = Rect2(Vector2(cx - tw / 2.0, top + i * lh), Vector2(tw, lh))
+		items.append({"type": "text", "rect": r, "text": rows[i], "size": fs, "color": Kit.MUTED, "font": Kit.bold(),
+			"base": r.position.y + (lh - Kit.bold().get_height(fs)) / 2.0 + Kit.bold().get_ascent(fs)})
+	if button == "":
+		return Rect2()
+	var br: Rect2 = Rect2(Vector2(cx - btn_w / 2.0, top + rows.size() * lh + 6.0 * u), Vector2(btn_w, btn_h))
+	button_at(br, button, action)
+	return br
 
 
-## How many rows of `font_size` still fit between `top` and the face's bottom
-## (at most `most`): what does not fit is elided, never drawn outside.
-func rows_left(top: float, font_size: int, most: int) -> int:
-	return clampi(int(floor((size.y - top) / Kit.font().get_height(font_size))), 0, most)
+## A .fc-act button: transparent, accent border 1 px, radius 10, accent text.
+func button_at(br: Rect2, label_text: String, action: Dictionary) -> void:
+	box(br, Color(0, 0, 0, 0), Kit.ACCENT, 1.0 * u, 10.0 * u)
+	var fs: int = fpx(11)
+	items.append({"type": "text", "rect": br, "text": label_text, "size": fs, "color": Kit.ACCENT, "font": Kit.bold(),
+		"base": br.get_center().y + (Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0,
+		"x": br.get_center().x - Kit.width_of(label_text, fs, Kit.bold()) / 2.0})
+	hit(br, action)
 
 
-# --- drawing -----------------------------------------------------------------------
+# --- drawing -------------------------------------------------------------------------
 
 func _draw() -> void:
 	for it in items:
-		var col: Color = it["color"]
+		var col: Color = it["color"] if it.has("color") else Color.WHITE
 		match String(it["type"]):
 			"text":
 				var r: Rect2 = it["rect"]
-				draw_string(Kit.font(), Vector2(r.position.x, r.position.y + Kit.font().get_ascent(int(it["size"]))),
-					String(it["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(it["size"]), col)
+				var fo: Font = it["font"]
+				var x: float = float(it.get("x", r.position.x))
+				draw_string(fo, Vector2(x, float(it["base"])), String(it["text"]), HORIZONTAL_ALIGNMENT_LEFT, -1, int(it["size"]), col)
 			"line":
-				if bool(it["dashed"]):
-					Kit.dashed(self, it["a"], it["b"], col, float(it["width"]), 4.0 * u)
+				if float(it["dash"]) > 0.0:
+					Kit.dash_line(self, it["a"], it["b"], col, float(it["width"]), float(it["dash"]), float(it["gap"]))
 				else:
-					draw_line(it["a"], it["b"], col, float(it["width"]))
+					draw_line(it["a"], it["b"], col, float(it["width"]), true)
+			"polyline":
+				var pts: PackedVector2Array = it["pts"]
+				if float(it["dash"]) > 0.0:
+					for i in range(pts.size() - 1):
+						Kit.dash_line(self, pts[i], pts[i + 1], col, float(it["width"]), float(it["dash"]), float(it["gap"]))
+				else:
+					draw_polyline(pts, col, float(it["width"]), true)
 			"circle":
 				if bool(it["filled"]):
 					draw_circle(it["c"], float(it["r"]), col)
-				elif bool(it["dashed"]):
-					Kit.dashed_circle(self, it["c"], float(it["r"]), col, float(it["width"]))
+				elif float(it["dash"]) > 0.0:
+					Kit.dash_circle(self, it["c"], float(it["r"]), col, float(it["width"]), float(it["dash"]), float(it["gap"]))
 				else:
-					draw_arc(it["c"], float(it["r"]), 0.0, TAU, 32, col, float(it["width"]))
+					draw_arc(it["c"], float(it["r"]), 0.0, TAU, 64, col, float(it["width"]), true)
+			"arc":
+				draw_arc(it["c"], float(it["r"]), float(it["a0"]), float(it["a1"]), 32, col, float(it["width"]), true)
 			"rect":
-				var b: Rect2 = it["box"]
-				if bool(it["filled"]):
-					draw_rect(b, col, true)
-				elif bool(it["dashed"]):
-					Kit.dashed_rect(self, b, col, float(it["width"]), 4.0 * u)
-				else:
-					draw_rect(b, col, false, float(it["width"]))
+				Kit.round_rect(self, it["rect"], float(it["radius"]), it["fill"], it["stroke"], float(it["width"]), float(it["dash"]), float(it["gap"]))
+			"poly":
+				var pp: PackedVector2Array = it["pts"]
+				var fill: Color = it["fill"]
+				if fill.a > 0.0:
+					draw_colored_polygon(pp, fill)
+				var st: Color = it["stroke"]
+				if st.a > 0.0:
+					Kit.outline(self, pp, st, float(it["width"]), float(it["dash"]), float(it["gap"]))

@@ -1,24 +1,48 @@
 extends "res://ui/face.gd"
-## 04 TEACH (states[3].face, kind record): the red dot + elapsed seconds, the
-## live trace of the main sense, step marks, the sense chips. With no recorder
-## on the ring the dot is drawn dashed and never records; the line says why.
+## 04 Teach (extras.ts FACES.record). No add-on granted: the empty drawing --
+## the red dot dashed (.fc-rec.absent r 5 at -26, -36), the elapsed "—", the
+## flat dashed trace -- with "nothing to record — no add-on granted" and
+## Allow all (data-do allow).
+## Recording on the ring (tick.teach): the red dot (paused: dark), the
+## elapsed seconds, the step marks, the chips of the senses (tap: off for
+## this record). The prototype's live trace is simulated; the ring has none,
+## so the trace is a flat line.
 
 
 func build(v: Dictionary) -> void:
-	var s: float = size.x
-	var h: float = size.y
-	var dot: Vector2 = Vector2(10.0 * u, h * 0.06)
-	circle(dot, 6.0 * u, Kit.DIM, false, 1.5 * u, true)
-	text(Rect2(dot.x + 12.0 * u, 0, s * 0.6, 0), "— s", fs(11), Kit.DIM)
-	hit(Rect2(dot - Vector2(10, 10) * u, Vector2(20, 20) * u), {"do": "say", "text": "recording — " + String(v.get("why", ""))})
-	var trace: Rect2 = Rect2(0, h * 0.16, s, h * 0.34)
-	box(trace, Kit.DIM, false, 1.0 * u, true)
-	text(Rect2(trace.position + Vector2(4, 4) * u, Vector2(s * 0.6, 0)), "live trace —", fs(9), Kit.DIM)
-	var chips: Array = v.get("chips", [])
-	var cw: float = s / 3.0
-	var ch: float = h * 0.09
-	for i in range(chips.size()):
-		var r: Rect2 = Rect2(cw * (i % 3), h * 0.54 + (ch + 3.0 * u) * int(i / 3), cw - 3.0 * u, ch)
-		box(r, Kit.DIM, false, 1.0 * u, true)
-		text(Rect2(r.position + Vector2(2, 2) * u, Vector2(r.size.x - 4.0 * u, 0)), String(chips[i]), fs(9), Kit.DIM, true)
-	absent_line(v, h * 0.76)
+	if bool(v["absent"]):
+		var a: float = 0.6
+		circle(v(-26, -36), vl(5.0), Color(Kit.RED, 0.6 * a), false, vl(1.0), vl(2.0), vl(2.0))
+		label(v(-16, -33), "—", vfs(6.0), Color(Kit.INK, a), false, Kit.bold())
+		line(v(-38, -4), v(38, -4), Color(Kit.GREY, 0.45 * a), vl(1.4), vl(3.0), vl(3.0))
+		missing(String(v["line"]), String(v["button"]), {"do": "allow"})
+		return
+	var rec: bool = bool(v["recording"])
+	circle(v(-26, -36), vl(5.0), Kit.RED if rec else Color("#7f1d1d"), true)
+	hit(Rect2(v(-35, -45), Vector2(vl(18), vl(18))), {"do": "rec"})
+	var el: Variant = v["elapsed"]
+	label(v(-16, -33), "—" if el == null else "%ds" % int(el), vfs(6.0), Kit.INK, false, Kit.bold())
+	line(v(-38, -4), v(38, -4), Kit.ACCENT, vl(1.4))
+	hit(Rect2(v(-38, -11), Vector2(vl(76), vl(14))), {"do": "trace"})
+	var steps: int = int(v["steps"])
+	for k in range(steps):
+		var mx: float = -38.0 + 76.0 * float(k + 1) / float(steps) - (3.0 if k == steps - 1 else 0.0)
+		line(v(mx, -22), v(mx, 14), Kit.GOLD, vl(0.6), vl(1.5), vl(1.5))
+		label(v(mx, 22), str(k + 1), vfs(5.0), Kit.MUTED, true, Kit.bold())
+		hit(Rect2(v(mx - 7, -22), Vector2(vl(14), vl(36))), {"do": "mark", "k": k + 1})
+	var off: Array = v["off"]
+	var senses: Array = v["senses"]
+	var fs: int = fpx(9)
+	var x: float = px(4)
+	var y: float = v(0, 30).y
+	for s in senses:
+		var name: String = str(s)
+		var w: float = Kit.width_of(name, fs, Kit.bold()) + px(10)
+		if x + w > size.x:
+			break
+		var r: Rect2 = Rect2(Vector2(x, y), Vector2(w, px(18)))
+		var dim: bool = off.has(name)
+		box(r, Color(0, 0, 0, 0), Color(Kit.ACCENT, 0.4 * (0.4 if dim else 1.0)), 1.0 * u, px(9))
+		label(Vector2(r.get_center().x, r.position.y + px(13)), name, fs, Color(Kit.ACCENT, 0.4 if dim else 1.0), true, Kit.bold())
+		hit(r, {"do": "chip", "sense": name})
+		x += w + px(4)
