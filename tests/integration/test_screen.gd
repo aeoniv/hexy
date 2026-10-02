@@ -654,6 +654,21 @@ func _test_backend() -> void:
 	_feed(m, fb, 8000)
 	check((m.face_view(1)["notes"] as PackedStringArray).has("receipts 2"), "01: the receipts so far")
 	s.free()
+	# A level bar narrower than it is tall still triangulates (A22 logcat: "triangulation failed").
+	var KitScript: GDScript = load("res://ui/kit.gd")
+	var bar: PackedVector2Array = KitScript.call("round_points", Rect2(0, 0, 3.0, 10.0), 10.0)
+	check(not Geometry2D.triangulate_polygon(bar).is_empty(), "kit: a 3 x 10 rounded bar triangulates")
+	# Backend (actions.gd): after Allow all, while the OS dialog is open, the
+	# sound line does not claim a denial the person has not given.
+	var ring = Ring.new(RECEIPTS)
+	ring.actions.is_android = true
+	ring.actions.os_granted = func() -> PackedStringArray: return PackedStringArray()
+	ring.actions.os_request = func() -> bool: return true
+	ring.act("allow_all", {})
+	var why: String = String(ring.actions.readings(0)["sound"]["absent"])
+	check(why.contains("asked the OS") and not why.begins_with("microphone permission denied"),
+		"actions: after Allow all the mic line says the OS was asked, not 'denied' outright (%s)" % why)
+	ring.close()
 
 
 func _test_real_ring() -> void:

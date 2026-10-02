@@ -168,7 +168,9 @@ static func dash_arc(ci: CanvasItem, c: Vector2, r: float, a0: float, a1: float,
 
 ## The outline of a rounded rect (CSS border-radius), clockwise from the top left.
 static func round_points(r: Rect2, radius: float) -> PackedVector2Array:
-	var rad: float = clampf(radius, 0.0, minf(r.size.x, r.size.y) / 2.0)
+	# Just under half the short side: at exactly half two arcs share points
+	# and the polygon no longer triangulates (a 0.1 level bar on 02).
+	var rad: float = clampf(radius, 0.0, minf(r.size.x, r.size.y) / 2.0 * 0.96)
 	if rad <= 0.01:
 		return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
 	var pts: PackedVector2Array = PackedVector2Array()
@@ -212,6 +214,8 @@ static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width
 ## A rounded rect: filled and / or stroked (dashed when dash > 0). The
 ## stroke is drawn inside the box (CSS border-box).
 static func round_rect(ci: CanvasItem, r: Rect2, radius: float, fill: Color, stroke: Color, width: float, dash: float = 0.0, gap: float = -1.0) -> void:
+	if r.size.x < 0.5 or r.size.y < 0.5:
+		return
 	if fill.a > 0.0:
 		ci.draw_colored_polygon(round_points(r, radius), fill)
 	if stroke.a > 0.0 and width > 0.0:

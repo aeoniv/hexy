@@ -227,7 +227,7 @@ func readings(now_ms: int) -> Dictionary:
 		"people": {"absent": PEOPLE_ABSENT},
 	}
 	if not _mic_granted():
-		out["sound"] = {"absent": "microphone permission denied" if _asked else "the microphone is not allowed yet (Allow all)"}
+		out["sound"] = {"absent": "the microphone is not granted: asked the OS -- its dialog is open, or it was denied" if _asked else "the microphone is not allowed yet (Allow all)"}
 	else:
 		out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
 	if is_instance_valid(live):
