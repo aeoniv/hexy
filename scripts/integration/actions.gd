@@ -63,6 +63,18 @@ extends RefCounted
 ## leave saves the six needs, the next launch restores them and lets them
 ## decay for the wall-clock time away, and replays once any committed
 ## restoration that was never applied (a crash between commit and feed).
+##
+## MESH (slice 6; the facade's header in scripts/logic/mesh/mesh.gd has the
+## protocol). mesh_start is the ONLY way the LAN mesh opens (user_mesh_start:
+## the offline rule). Then: people (human line 5) reads 1 while any Hexy is
+## heard, else 0; a Hexy heard without a break for mesh.link_after_s links by
+## itself (AC-S06) and that link is the connection act the mesh add-on sensed
+## -- committed, attested, once per peer per day, then fed (need connection,
+## line 6). link_request only reports the link. share_send offers a saved
+## skill to a linked Hexy; its state moves only on the recipient's evidence
+## (ack -> delivered, Keep/Refuse -> kept/refused). share_keep imports an
+## incoming skill into this brain (same pack, or refused with why) and the
+## journal; share_refuse applies nothing. An exchange mints no receipt.
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
@@ -191,6 +203,9 @@ func readings(now_ms: int) -> Dictionary:
 		out["sound"] = {"absent": "microphone permission denied" if _asked else "the microphone is not allowed yet (Allow all)"}
 	else:
 		out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
+	var rr: Object = ring()
+	if rr != null and bool(rr.mesh.started):
+		out["people"] = {"value": 1.0 if int(rr.mesh.peer_count()) > 0 else 0.0, "source": "lan_mesh"}
 	var r: Object = ring()
 	var fresh: int = int(r.senses.signal_fresh_ms()) if r != null else SensesScript.SIGNAL_FRESH_MS
 	var typed: bool = _prompt_ms >= 0 and now_ms - _prompt_ms <= fresh and now_ms >= _prompt_ms
@@ -364,6 +379,98 @@ func _cfg_float(key: String, fallback: float) -> float:
 	return float(v) if v != null else fallback
 
 
+# -- the mesh ------------------------------------------------------------------------
+
+## THE PERSON STARTED THE MESH (the only caller of Mesh.start).
+func user_mesh_start() -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	r.mesh.link_after_ms = _cfg_int("mesh.link_after_s", 10) * 1000
+	return r.mesh.start("hexy")
+
+
+## Called by the ring after the brain stepped: one beat of the mesh; each new
+## link is the connection act, committed (attested) then fed.
+func after_step(state: Dictionary, now_ms: int) -> Array:
+	var r: Object = ring()
+	if r == null or not bool(r.mesh.started):
+		return []
+	var out: Array = []
+	var day: String = Time.get_date_string_from_unix_time(int(int(wall_ms.call()) / 1000))
+	for link in r.mesh.pump(now_ms, state.get("X")):
+		out.append(commit({"kind": "sensed", "completion_id": "link:%s:%s" % [String(link.id), day],
+			"addon": "people", "source": "lan_mesh", "line": 6, "need": "connection",
+			"act": "another Hexy near: %s" % String(link.name), "attested": true, "peer_id": String(link.id),
+			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
+	return out
+
+
+func _link_state(peer: String) -> Dictionary:
+	var r: Object = ring()
+	if r == null or not bool(r.mesh.started):
+		return {"ok": false, "reason": "the mesh is not started (Connect)"}
+	for p in r.mesh.peers():
+		if String(p.id) == peer or String(p.name) == peer:
+			if bool(p.linked):
+				return {"ok": true, "reason": "linked with %s" % String(p.name), "linked": true}
+			return {"ok": false, "reason": "not linked yet: %s near %.0f s of %d" % [String(p.name), float(p.near_s),
+				int(r.mesh.link_after_ms) / 1000], "linked": false}
+	return {"ok": false, "reason": "no Hexy '%s' near" % peer, "linked": false}
+
+
+func _share_send(name: String, peer: String) -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	var rec: Dictionary = skill_store.by_name(name)
+	if rec.is_empty():
+		return {"ok": false, "reason": "no record named '%s'" % name}
+	var payload: Dictionary = {}
+	for k in ["name", "need", "line", "senses", "channels", "samples", "steps", "step_seconds", "columns"]:
+		payload[k] = rec.get(k)
+	return r.mesh.send_offer(peer, String(rec.name), payload)
+
+
+func _share_keep(tid: String) -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	var inc: Dictionary = r.mesh.incoming(tid)
+	if inc.is_empty():
+		return {"ok": false, "reason": "no such incoming item"}
+	if String(inc.state) != "offered":
+		return {"ok": false, "reason": "already %s" % String(inc.state)}
+	var got: Dictionary = inc.get("record", {}) as Dictionary
+	var name: String = String(got.get("name", inc.item))
+	if not skill_store.by_name(name).is_empty():
+		name = "%s from %s" % [name, String(inc.from_name)]
+	var id: String = "skill-%d-in-%d" % [int(wall_ms.call()), skill_store.records.size()]
+	var columns: Array = []
+	for c in got.get("columns", []):
+		var col: Dictionary = (c as Dictionary).duplicate(true)
+		var k: int = columns.size()
+		col["skill_id"] = "%s#%d" % [id, k]
+		columns.append(col)
+	var rec: Dictionary = {"id": id, "name": name, "need": String(got.get("need", "")), "line": int(got.get("line", 0)),
+		"senses": got.get("senses", []), "channels": int(got.get("channels", 0)), "samples": int(got.get("samples", 0)),
+		"steps": int(got.get("steps", 0)), "step_seconds": got.get("step_seconds", []), "at_ms": int(wall_ms.call()),
+		"columns": columns, "from": String(inc.from_name)}
+	if rec.steps <= 0 or columns.size() != int(rec.steps):
+		return {"ok": false, "reason": "the item is not a whole skill: cannot keep it"}
+	var restored: Dictionary = practice.skills.restore(columns, int(rec.channels))
+	if not bool(restored.ok):
+		return {"ok": false, "reason": "this brain cannot hold it: %s" % String(restored.reason)}
+	var kept: Dictionary = skill_store.add(rec)
+	if not bool(kept.ok):
+		practice.skills.forget(id, int(rec.steps), int(rec.channels))
+		return {"ok": false, "reason": String(kept.reason)}
+	_skill_why[id] = ""
+	var answered: Dictionary = r.mesh.answer(tid, "kept")
+	return {"ok": true, "reason": "kept %s from %s" % [name, String(inc.from_name)], "skill": _skill_row(rec),
+		"answered": bool(answered.ok)}
+
+
 # -- settings, leave, the needs -----------------------------------------------------
 
 func _setting_set(key: String, value: Variant) -> Dictionary:
@@ -516,6 +623,17 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _learned(practice.learn_skip(_now_ms))
 		"setting_set":
 			return _setting_set(String(args.get("key", "")), args.get("value"))
+		"mesh_start":
+			return user_mesh_start()
+		"link_request":
+			return _link_state(String(args.get("peer", "")))
+		"share_send":
+			return _share_send(String(args.get("record", "")), String(args.get("peer", "")))
+		"share_keep":
+			return _share_keep(String(args.get("event", "")))
+		"share_refuse":
+			var r: Object = ring()
+			return r.mesh.answer(String(args.get("event", "")), "refused") if r != null else {"ok": false, "reason": "the ring is gone"}
 		"leave":
 			return _leave()
 	return {"ok": false, "reason": "not built: %s" % id}

@@ -6,7 +6,8 @@ extends RefCounted
 ##                                         X = lines(), k, moving
 ##   judge    Q6.judge(H, X, k, moving)    d, geodesic, becoming, King Wen
 ##   speak    Voice.speak(judgement)       Mnn: no model -> NO_VOICE, no card
-##   share    Mesh.share(judgement)        never started here (offline rule)
+##   share    Mesh.share(judgement)        never started here (offline rule);
+##            (s7) pumped each tick once the person started it (mesh_start)
 ##   remember Journal.remember(...)        a tick mints nothing
 ##
 ## BUILD ORDER (wire before constructing -- tests/test_shell_wiring.gd):
@@ -78,7 +79,10 @@ extends RefCounted
 ##                                                          FlySkillMemory; Teach /
 ##                                                          Learn in practice.gd
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
-##   Mesh.peers/send       NEW                               not built; share() absent
+##   Mesh.peers/send       NEW                               CLOSED (s7): mesh.gd over
+##                                                          LanMesh, started only by
+##                                                          mesh_start; bearing null
+##                                                          (no ecoloc)
 ##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
 ##                                                          interface.json
 ##                                                          synthesis.user.lines;
@@ -163,6 +167,7 @@ func tick(now_ms: int) -> Dictionary:
 	var sample: Dictionary = senses.sample(now_ms)
 	var sensed: Array = actions.after_sample(sample, now_ms)
 	var state: Dictionary = brain.step(sample)
+	sensed.append_array(actions.after_step(state, now_ms))
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
 	var spoken: Dictionary = voice.speak(judgement)
 	var sharing: Dictionary = mesh.share(judgement)
@@ -181,6 +186,9 @@ func tick(now_ms: int) -> Dictionary:
 		"grants": actions.grants(), "sensed": sensed,
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
 		"skills": actions.skill_rows(), "records": actions.skill_rows(),
+		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],
+		"mesh": {"state": "on" if mesh.started else "off",
+			"why": null if mesh.started else "the mesh is not started (Connect)"},
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
@@ -212,6 +220,8 @@ func close() -> void:
 		voice.mnn = null
 	if actions != null:
 		actions.close()
+	if mesh != null:
+		mesh.stop()
 	_free_built([senses, store, mnn], config if _owns_config else null)
 	config = null
 
@@ -232,4 +242,6 @@ func _notification(what: int) -> void:
 		_closed = true
 		if actions != null:
 			actions.close()
+		if mesh != null:
+			mesh.stop()
 		_free_built([senses, store, mnn], config if _owns_config else null)

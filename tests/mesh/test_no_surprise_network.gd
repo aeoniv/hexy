@@ -56,6 +56,7 @@ func _initialize() -> void:
 
 	_controls()
 	_ring_starts_nothing()
+	_actions_start_nothing()
 	_scan()
 	quit(1 if failed else 0)
 
@@ -73,6 +74,27 @@ func _ring_starts_nothing() -> void:
 	check(found.is_empty(), "no Wmn/MeshFabric/MeshPeer/LanMesh node exists after the tick %s" % str(found))
 	if ring.senses is Node:
 		(ring.senses as Node).free()
+
+
+## (s7 actions) Every action of the seam but mesh_start, tapped on a ticked
+## ring, opens no socket: only the person's mesh_start starts the mesh.
+func _actions_start_nothing() -> void:
+	var ring = Ring.new("user://test_nsn_receipts.json")
+	ring.tick(1_700_000_001_000)
+	var ids: PackedStringArray = ring.actions.IDS
+	for id in ids:
+		if id == "mesh_start" or id == "leave":
+			continue
+		ring.act(id, {"need": "body", "skill": "x", "peer": "x", "record": "x", "event": "x", "pack": "voice",
+			"key": "acts.feed_strength", "value": 0.25, "name": "x", "text": "hi"})
+		ring.tick(1_700_000_002_000)
+	check(not bool(ring.mesh.started) and ring.mesh.lan == null,
+		"every action but mesh_start leaves the mesh closed (%d actions tapped)" % (ids.size() - 2))
+	check(ring.tick(1_700_000_003_000).peers == null, "and the tick's peers stay absent")
+	ring.close()
+	for f in ["user://test_nsn_receipts.json", "user://test_nsn_receipts.json.bak"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 func _find_net_nodes(n: Node, found: PackedStringArray) -> void:

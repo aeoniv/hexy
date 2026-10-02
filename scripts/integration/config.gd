@@ -175,6 +175,10 @@ static func _schema_rows() -> Array[Dictionary]:
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": false, "options": [],
 			"doc": "Keep the six needs between launches (saved on Leave, restored and decayed for the time away). Off = the frozen app: every launch starts from the Character's own fills. The owner has not ruled."},
 
+		{"key": "mesh.link_after_s", "group": "mesh", "type": "int",
+			"min": 1.0, "max": 600.0, "step": 1.0, "default": 10, "options": [],
+			"doc": "Seconds another Hexy must be heard without a break before the two link by themselves (states[n=5]: within the room ring for 10 s; AC-S06)."},
+
 		# -- creature ----------------------------------------------------------
 		{"key": "creature.breathe_with_dwell", "group": "creature", "type": "bool",
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": true, "options": [],
