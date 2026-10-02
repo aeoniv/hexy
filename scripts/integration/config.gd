@@ -156,6 +156,20 @@ static func _schema_rows() -> Array[Dictionary]:
 			"min": 0.0, "max": 64.0, "step": 1.0, "default": 8, "options": [],
 			"doc": "Send only the k heaviest corners as (index, mass) pairs. 0 sends the full 64."},
 
+		# -- acts (s7): what counts as an add-on sensing the act for a need ---
+		# NOT FROM THE RECORDS as numbers for the phone: each is the narrowest
+		# reading of interface.json loop.acts this build can sense, listed as
+		# a decision for the owner.
+		{"key": "acts.body_hold_s", "group": "acts", "type": "int",
+			"min": 30.0, "max": 7200.0, "step": 30.0, "default": 600, "options": [],
+			"doc": "Seconds the body add-on must read moving, without a gap, to count as the walk the body need asks for (loop.acts 'walk / move'; AC-S02 'walk 10 minutes')."},
+		{"key": "acts.focus_hold_s", "group": "acts", "type": "int",
+			"min": 60.0, "max": 7200.0, "step": 60.0, "default": 1200, "options": [],
+			"doc": "Seconds the body add-on must read still, without a gap, while Hexy is in front, to count as the focus act (loop.acts 'still 20 min')."},
+		{"key": "acts.feed_strength", "group": "acts", "type": "float",
+			"min": 0.05, "max": 0.5, "step": 0.05, "default": 0.25, "options": [],
+			"doc": "How much one sensed act restores its need (0.5 is the most one touch may pour, Character.TARSI_MAX_STRENGTH)."},
+
 		# -- creature ----------------------------------------------------------
 		{"key": "creature.breathe_with_dwell", "group": "creature", "type": "bool",
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": true, "options": [],

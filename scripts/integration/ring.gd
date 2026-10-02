@@ -57,16 +57,22 @@ extends RefCounted
 ##   where                 record says                      facade does / missing
 ##   Brain.step            out {heading, needs[6], moving[6]} no heading; moving is
 ##                                                          one int mask, not [6]
-##   Brain.feed/tick/      Character methods as Brain API    not on the facade (the
-##     lines/changing_line                                  ring reaches Character
-##                                                          through Brain.step only)
+##   Brain.tick/lines/     Character methods as Brain API    not on the facade (read
+##     changing_line                                        through Brain.step);
+##                                                          Brain.feed CLOSED (s7)
 ##   Q6.becoming           contracts: (X, moving mask);      mask (contracts); the
 ##                         sequences.mmd: becoming(X, k)     two records disagree
 ##   Q6.complement/inverse/ contract methods                 not on the facade
 ##     nuclear/name/number                                  (name/number via KingWen)
-##   Journal.sign/path     receipt / vertex list on Q6       not built; remember()
-##                                                          mints nothing (owner rule)
-##   Loop Journal->Brain   character.feed(k, strength)       not built
+##   Journal.path          vertex list on Q6                 not built
+##   Journal.sign          receipt                           CLOSED (s7): commits a
+##                                                          SENSED act only (stable
+##                                                          completion_id, parents,
+##                                                          dedupe); remember()
+##                                                          still mints nothing
+##   Loop Journal->Brain   character.feed(k, strength)       CLOSED (s7): commit, then
+##                                                          Brain.feed once, then
+##                                                          mark_applied (actions.gd)
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
 ##   Mesh.peers/send       NEW                               not built; share() absent
 ##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
@@ -149,6 +155,7 @@ func tick(now_ms: int) -> Dictionary:
 	actions.before_sample(now_ms)
 	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
+	var sensed: Array = actions.after_sample(sample, now_ms)
 	var state: Dictionary = brain.step(sample)
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
 	var spoken: Dictionary = voice.speak(judgement)
@@ -165,7 +172,7 @@ func tick(now_ms: int) -> Dictionary:
 		"human_lines": sample.lines,
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
-		"grants": actions.grants(),
+		"grants": actions.grants(), "sensed": sensed,
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,

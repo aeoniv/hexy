@@ -31,8 +31,19 @@ extends RefCounted
 ## every tick and never claims what the OS has not said. On a desktop there
 ## is no permission system: the tap itself is the person's yes. grants per
 ## sense: true / false, or null for a sense with no source in this build.
+##
+## SENSED ACT -> COMMIT -> FEED (slice 3; sequences.mmd Loop + Receipt;
+## design review C05). After the sample, HeldActs (senses) reports the acts
+## the body add-on sensed (walk -> need body, still in front -> need focus;
+## its header has the rules and what is NOT sensed). Each act is committed
+## FIRST -- Journal.sign: one receipt, a stable completion_id, its parents,
+## the restoration it carries -- and only then fed once (Brain.feed) and
+## marked applied. A duplicate completion feeds nothing. Nothing else ever
+## feeds a need from here: not a tap, not a prompt, not a timer, not a typed
+## act (the seam has no "feed" id at all).
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
+const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 
 ## The ids of the seam, in the order the screen meets them.
@@ -66,6 +77,16 @@ var os_granted: Callable = Callable(OS, "get_granted_permissions")
 var os_request: Callable = Callable(OS, "request_permissions")
 ## Whether the person tapped Allow all in this session.
 var _asked: bool = false
+## The acts the add-ons sense (senses), held on the ring's clock.
+var held = HeldActsScript.new()
+## The wall clock in unix ms (TEST SEAM: a test hands in its own).
+var wall_ms: Callable = func() -> int: return int(Time.get_unix_time_from_system() * 1000.0)
+## Needs no add-on in this build can sense the act for, and why.
+const UNSENSED: Dictionary = {
+	"food": "a meal is not sensed here: a typed check-in is not a sensed act and ixvoice is not in this build",
+	"breath": "no breath detector over the microphone in this build",
+	"rest": "no light sensor: the clock alone is a timer, not an act",
+}
 
 
 func _init(p_ring: Object) -> void:
@@ -143,6 +164,74 @@ func before_sample(now_ms: int) -> void:
 	elif not mic and live.mic_open():
 		live.close_mic()
 	live.poll(now_ms)
+
+
+## Called by the ring after the sample, before the brain steps: the acts the
+## add-ons sensed on this sample, each committed then fed. Returns the
+## commits (the tick's `sensed`).
+func after_sample(sample: Dictionary, now_ms: int) -> Array:
+	var r: Object = ring()
+	if r == null:
+		return []
+	held.hold_s = {"walk": _cfg_int("acts.body_hold_s", 600), "still": _cfg_int("acts.focus_hold_s", 1200)}
+	var focused: bool = bool(r.senses.screen_on())
+	var out: Array = []
+	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
+		out.append(commit(act as Dictionary, now_ms))
+	return out
+
+
+## THE ONE COMPLETION ROUTE: commit the sensed act, then feed it once.
+## {ok, reason, completion_id, receipt?, fed?}.
+func commit(act: Dictionary, now_ms: int) -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	var line: int = int(act.get("line", 0))
+	var attested: bool = bool(act.get("attested", false))
+	if line == 6 and not attested:
+		return {"ok": false, "reason": "the connection need is restored only by another Hexy (attested)",
+			"completion_id": String(act.get("completion_id", ""))}
+	var row: Dictionary = act.duplicate(true)
+	var strength: float = _cfg_float("acts.feed_strength", 0.25)
+	row["restore"] = {"line": line, "strength": strength}
+	var signed: Dictionary = r.journal.sign(row)
+	var cid: String = String(act.get("completion_id", ""))
+	if not bool(signed.get("ok", false)):
+		return {"ok": false, "reason": String(signed.get("reason", "")), "completion_id": cid}
+	if bool(signed.get("duplicate", false)):
+		return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
+	return _apply(signed, now_ms)
+
+
+## Apply a committed restoration once, then mark it applied.
+func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
+	var r: Object = ring()
+	var restore: Dictionary = receipt.get("restore", {}) as Dictionary
+	var cid: String = String(receipt.get("completion_id", ""))
+	var source: String = "attested" if bool(receipt.get("attested", false)) else String(receipt.get("addon", ""))
+	var fed: Dictionary = r.brain.feed(int(restore.get("line", 0)), float(restore.get("strength", 0.0)), source, now_ms)
+	if bool(fed.get("ok", false)):
+		r.journal.mark_applied(cid, now_ms)
+	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else String(fed.get("reason", "")),
+		"completion_id": cid, "receipt": String(receipt.get("event_id", "")), "line": int(restore.get("line", 0)),
+		"need": String(receipt.get("need", "")), "act": String(receipt.get("act", "")), "fed": bool(fed.get("ok", false))}
+
+
+func _cfg_int(key: String, fallback: int) -> int:
+	var r: Object = ring()
+	if r == null or r.config == null:
+		return fallback
+	var v: Variant = r.config.call("get_value", key)
+	return int(v) if v != null else fallback
+
+
+func _cfg_float(key: String, fallback: float) -> float:
+	var r: Object = ring()
+	if r == null or r.config == null:
+		return fallback
+	var v: Variant = r.config.call("get_value", key)
+	return float(v) if v != null else fallback
 
 
 # -- permissions -----------------------------------------------------------------

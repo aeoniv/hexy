@@ -57,6 +57,7 @@ const OWN: PackedStringArray = [
 	"res://tests/senses/test_addon_lines.gd",
 	"res://tests/integration/test_tick_frame.gd",
 	"res://tests/integration/test_allow_all.gd",
+	"res://tests/integration/test_sensed_act.gd",
 ]
 
 var failed: bool = false
