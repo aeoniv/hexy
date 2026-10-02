@@ -68,7 +68,7 @@ func note_rect(i: int) -> Rect2:
 
 
 func _note_text(i: int) -> String:
-	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(10), size.x * 0.22, 1)
+	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(10), size.x * 0.26, 1)
 	return rows[0] if rows.size() > 0 else ""
 
 
