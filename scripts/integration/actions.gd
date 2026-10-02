@@ -41,9 +41,21 @@ extends RefCounted
 ## marked applied. A duplicate completion feeds nothing. Nothing else ever
 ## feeds a need from here: not a tap, not a prompt, not a timer, not a typed
 ## act (the seam has no "feed" id at all).
+##
+## TEACH / LEARN (slice 4; the loops are brain's practice.gd, its header has
+## the rules). The live rows reach a recording through LiveSenses.sampled;
+## teach_save hands the brain's step columns to the journal (SkillStore,
+## user://skills.json) and the draft is done only once the row is on disk;
+## a launch restores every stored skill into the brain (same pack, or the
+## skill reads unavailable with why). A learn completion -- every step passed,
+## none skipped -- takes the one completion route (commit, then feed the
+## skill's need) and is written to the practice log (sensor_confirmed).
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
+const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
+const SkillStoreScript = preload("res://scripts/logic/journal/skill_store.gd")
+const PracticeLogScript = preload("res://scripts/logic/journal/practice_log.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 
 ## The ids of the seam, in the order the screen meets them.
@@ -81,6 +93,19 @@ var _asked: bool = false
 var held = HeldActsScript.new()
 ## The wall clock in unix ms (TEST SEAM: a test hands in its own).
 var wall_ms: Callable = func() -> int: return int(Time.get_unix_time_from_system() * 1000.0)
+## Where the skills and the practice log live (TEST SEAM: set before the ring
+## is built; the product keeps the defaults).
+static var skills_path: String = SkillStoreScript.DEFAULT_PATH
+static var practice_path: String = PracticeLogScript.DEFAULT_PATH
+var practice = PracticeScript.new()
+var skill_store = null
+var practice_log = null
+## The ring's clock at the last tick (actions arrive between ticks).
+var _now_ms: int = -1
+## The last sample's frame, for the receipts of acts committed off the tick.
+var _frame: Variant = null
+## stored skill id -> why it is not in the brain ("" = it is).
+var _skill_why: Dictionary = {}
 ## Needs no add-on in this build can sense the act for, and why.
 const UNSENSED: Dictionary = {
 	"food": "a meal is not sensed here: a typed check-in is not a sensed act and ixvoice is not in this build",
@@ -93,7 +118,14 @@ func _init(p_ring: Object) -> void:
 	_ring = weakref(p_ring)
 	live = LiveScript.new()
 	live.name = "HexyLive"
+	live.sampled.connect(practice.teach_row)
 	_adopt(live)
+	skill_store = SkillStoreScript.new(skills_path)
+	skill_store.load_records()
+	practice_log = PracticeLogScript.new(practice_path)
+	for rec in skill_store.records:
+		var r: Dictionary = practice.skills.restore((rec as Dictionary).get("columns", []) as Array, int((rec as Dictionary).get("channels", 0)))
+		_skill_why[String((rec as Dictionary).id)] = "" if bool(r.ok) else String(r.reason)
 
 
 ## The live senses sample in _process and hold the mic player, so they need
@@ -156,6 +188,7 @@ func readings(now_ms: int) -> Dictionary:
 ## once it is allowed, close it if the grant is gone) and poll the live
 ## senses on the ring's clock.
 func before_sample(now_ms: int) -> void:
+	_now_ms = now_ms
 	if not is_instance_valid(live):
 		return
 	var mic: bool = _mic_granted()
@@ -175,9 +208,88 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 		return []
 	held.hold_s = {"walk": _cfg_int("acts.body_hold_s", 600), "still": _cfg_int("acts.focus_hold_s", 1200)}
 	var focused: bool = bool(r.senses.screen_on())
+	_frame = sample.get("frame")
 	var out: Array = []
 	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
 		out.append(commit(act as Dictionary, now_ms))
+	if is_instance_valid(live):
+		practice.learn_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
+	return out
+
+
+# -- teach / learn ----------------------------------------------------------------
+
+## The senses the newest live row carries, if it is fresh.
+func live_senses() -> Array:
+	if not is_instance_valid(live) or live.row_count() == 0:
+		return []
+	var rows: Array = live.rows_between(_now_ms - PracticeScript.FRESH_MS, _now_ms)
+	if rows.is_empty():
+		return []
+	return PracticeScript.row_senses(rows[rows.size() - 1] as Dictionary)
+
+
+func _teach_save(name: String) -> Dictionary:
+	var id: String = "skill-%d-%d" % [int(wall_ms.call()), skill_store.records.size()]
+	var r: Dictionary = practice.teach_save(name, id, int(wall_ms.call()))
+	if not bool(r.ok):
+		return r
+	var rec: Dictionary = r.record
+	var kept: Dictionary = skill_store.add(rec)
+	if not bool(kept.ok):
+		practice.teach_unsaved(rec)
+		return {"ok": false, "reason": String(kept.reason)}
+	practice.teach_saved()
+	_skill_why[String(rec.id)] = ""
+	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec)}
+
+
+func _learn_start(name: String) -> Dictionary:
+	var rec: Dictionary = skill_store.by_name(name)
+	if rec.is_empty():
+		rec = skill_store.by_id(name)
+	if rec.is_empty():
+		if skill_store.records.is_empty():
+			return {"ok": false, "reason": "nothing taught yet — show me something"}
+		return {"ok": false, "reason": "no skill named '%s'" % name}
+	return practice.learn_start(rec, live_senses(), _now_ms, int(wall_ms.call()))
+
+
+## A learn step result; a completion takes the one route (commit, then feed).
+func _learned(r: Dictionary) -> Dictionary:
+	if not r.has("completion"):
+		return r
+	var c: Dictionary = r.completion
+	var act: Dictionary = {"kind": "sensed", "completion_id": String(c.completion_id),
+		"addon": "+".join(PackedStringArray(c.senses)), "source": "skill:%s" % String(c.name),
+		"line": int(c.line), "need": String(c.need), "act": "learn:%s" % String(c.name),
+		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null},
+		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)}}
+	var committed: Dictionary = commit(act, _now_ms)
+	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
+		"self_reported": false, "elapsed_ms": int(c.to_ms) - int(c.from_ms)})
+	var out: Dictionary = r.duplicate()
+	out.erase("completion")
+	out["completed"] = committed
+	if bool(committed.get("fed", false)):
+		out["reason"] = String(r.reason) + " · %s restored" % String(c.need)
+	else:
+		out["reason"] = String(r.reason) + " · not credited: %s" % String(committed.get("reason", ""))
+	return out
+
+
+func _skill_row(rec: Dictionary) -> Dictionary:
+	var why: String = String(_skill_why.get(String(rec.id), ""))
+	return {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
+		"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
+		"at_ms": int(rec.get("at_ms", 0)), "available": why == "", "why": why if why != "" else null}
+
+
+## The saved skills, for the tick (skills and records read the same store).
+func skill_rows() -> Array:
+	var out: Array = []
+	for rec in skill_store.records:
+		out.append(_skill_row(rec as Dictionary))
 	return out
 
 
@@ -283,4 +395,22 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 	match id:
 		"allow_all":
 			return _allow_all()
+		"teach_start":
+			return practice.teach_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
+		"teach_pause":
+			return practice.teach_pause(_now_ms)
+		"teach_resume":
+			return practice.teach_resume(_now_ms)
+		"teach_finish":
+			return practice.teach_finish(_now_ms)
+		"teach_save":
+			return _teach_save(String(args.get("name", "")))
+		"teach_discard":
+			return practice.teach_discard()
+		"learn_start":
+			return _learn_start(String(args.get("skill", "")))
+		"learn_done":
+			return _learned(practice.learn_done(_now_ms))
+		"learn_skip":
+			return _learned(practice.learn_skip(_now_ms))
 	return {"ok": false, "reason": "not built: %s" % id}

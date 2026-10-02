@@ -1,0 +1,354 @@
+extends RefCounted
+## (s7 actions, slice 4) TEACH AND LEARN: the two practice loops over the
+## skill facade (skills.gd), on the ring's clock. Brain only: the live rows
+## are handed in by the shell (senses), the saved records go out to the
+## shell (journal). interface.json states[n=4] (Teach) and states[n=3]
+## (Learn); sequences.mmd 04 Teach, 03 Learn; design review C12.
+##
+## A ROW is the live senses' {t_ms, motion: [6] | null, sound: float | null}.
+## A skill's senses are "body" (the six motion channels) and/or "sound" (the
+## mic level), in that order -- the channels the row vector carries.
+##
+## TEACH (a draft until the person says yes):
+##   start(need, senses)  recording; refused for an unknown need, no sense
+##                        live, no brain pack, or a draft already open
+##   pause / resume       "pauses cut steps": a pause closes the step
+##   finish               stops recording; refused when no step was recorded
+##   save(name)           Skill.record -> the record for the journal; refused
+##                        with no name, a step too short, a step that formed
+##                        no code; the draft stays (retry or discard) on any
+##                        refusal (C12: a failed save stays unsaved)
+##   discard              the draft is dropped, nothing kept
+## A sense that missed a row while recording is dropped from the skill; if
+## none is left on every row the save is refused.
+##
+## LEARN (practice a saved skill, step by step):
+##   start(record)        refused when the brain does not hold it or a sense
+##                        it needs is not live
+##   each tick            the last T rows, fresh and contiguous, carrying the
+##                        skill's senses -> Skill.match = s; s >= 0.7 starts or
+##                        continues the hold; anything else (lower s, a stale
+##                        or broken window, a missing sense) RESETS it
+##   done                 passes the step only while the hold has lasted
+##                        >= 2 s on a fresh score; else refused with the
+##                        match and the hold so far ("not yet, match 0.4")
+##   skip                 next step, no credit
+## The last step passed with no step skipped is a COMPLETION: {skill, need,
+## line, senses, steps, match, held_s, completion_id} for the shell to commit
+## (the one route: commit, then feed). A skipped step means no completion.
+
+const SkillsScript = preload("res://scripts/logic/brain/skills.gd")
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+
+## A window is fresh when its last row is this recent, and contiguous when
+## no two rows are further apart than this.
+const FRESH_MS: int = 500
+const MAX_ROW_GAP_MS: int = 250
+## The most rows one recording keeps (5 min at 16 Hz).
+const MAX_ROWS: int = 4800
+
+var skills = SkillsScript.new()
+
+var _draft: Dictionary = {}
+var _learn: Dictionary = {}
+
+
+# -- helpers --------------------------------------------------------------------
+
+static func need_line(need: String) -> int:
+	return CharacterScript.NEED_NAMES.find(need) + 1
+
+
+## The senses this row carries, in channel order.
+static func row_senses(row: Dictionary) -> Array:
+	var out: Array = []
+	if row.get("motion") is Array and (row.get("motion") as Array).size() == 6:
+		out.append("body")
+	if row.get("sound") != null:
+		out.append("sound")
+	return out
+
+
+static func channels_of(senses: Array) -> int:
+	return (6 if senses.has("body") else 0) + (1 if senses.has("sound") else 0)
+
+
+## The row as the skill's channel vector, or an empty array when a sense is missing.
+static func vector_of(row: Dictionary, senses: Array) -> PackedFloat32Array:
+	var v: PackedFloat32Array = PackedFloat32Array()
+	if senses.has("body"):
+		if not (row.get("motion") is Array) or (row.get("motion") as Array).size() != 6:
+			return PackedFloat32Array()
+		for x in row["motion"]:
+			v.append(float(x))
+	if senses.has("sound"):
+		if row.get("sound") == null:
+			return PackedFloat32Array()
+		v.append(float(row["sound"]))
+	return v
+
+
+# -- teach ----------------------------------------------------------------------
+
+func teach_start(need: String, live_senses: Array, wanted: Array, now_ms: int) -> Dictionary:
+	if not _draft.is_empty():
+		return {"ok": false, "reason": "a recording is already open: finish, save or discard it first"}
+	if need_line(need) <= 0:
+		return {"ok": false, "reason": "no such need '%s' (body, food, breath, rest, focus, connection)" % need}
+	var senses: Array = []
+	for s in ["body", "sound"]:
+		if live_senses.has(s) and (wanted.is_empty() or wanted.has(s)):
+			senses.append(s)
+	if senses.is_empty():
+		return {"ok": false, "reason": "nothing to record: no sense is reading now (Allow all)"}
+	var av: Dictionary = skills.available()
+	if not bool(av.ok):
+		return {"ok": false, "reason": String(av.reason)}
+	_draft = {"state": "recording", "need": need, "line": need_line(need), "senses": senses,
+		"rows": [], "steps": [], "seg_from": 0, "elapsed_ms": 0, "seg_ms": now_ms}
+	return {"ok": true, "reason": "recording (%s)" % ", ".join(PackedStringArray(senses))}
+
+
+## One live row while recording; ignored otherwise.
+func teach_row(row: Dictionary) -> void:
+	if _draft.is_empty() or String(_draft["state"]) != "recording":
+		return
+	var rows: Array = _draft["rows"]
+	if rows.size() < MAX_ROWS:
+		rows.append(row)
+
+
+func _close_step(now_ms: int) -> void:
+	var rows: Array = _draft["rows"]
+	var from: int = int(_draft["seg_from"])
+	if rows.size() > from:
+		(_draft["steps"] as Array).append([from, rows.size()])
+	_draft["seg_from"] = rows.size()
+	_draft["elapsed_ms"] = int(_draft["elapsed_ms"]) + maxi(0, now_ms - int(_draft["seg_ms"]))
+
+
+func teach_pause(now_ms: int) -> Dictionary:
+	if _draft.is_empty() or String(_draft["state"]) != "recording":
+		return {"ok": false, "reason": "not recording"}
+	_close_step(now_ms)
+	_draft["state"] = "paused"
+	return {"ok": true, "reason": "paused: step %d cut" % (_draft["steps"] as Array).size()}
+
+
+func teach_resume(now_ms: int) -> Dictionary:
+	if _draft.is_empty() or String(_draft["state"]) != "paused":
+		return {"ok": false, "reason": "not paused"}
+	_draft["state"] = "recording"
+	_draft["seg_ms"] = now_ms
+	return {"ok": true, "reason": "recording step %d" % ((_draft["steps"] as Array).size() + 1)}
+
+
+func teach_finish(now_ms: int) -> Dictionary:
+	if _draft.is_empty() or String(_draft["state"]) == "finished":
+		return {"ok": false, "reason": "nothing is being recorded"}
+	if String(_draft["state"]) == "recording":
+		_close_step(now_ms)
+	_draft["state"] = "finished"
+	if (_draft["steps"] as Array).is_empty():
+		return {"ok": false, "reason": "nothing recorded: no sense row arrived while recording", "state": "finished"}
+	return {"ok": true, "reason": "%d steps recorded · what is this called?" % (_draft["steps"] as Array).size()}
+
+
+## {ok, reason, record?}. record is what the journal keeps.
+func teach_save(name: String, id: String, wall_ms: int) -> Dictionary:
+	if _draft.is_empty():
+		return {"ok": false, "reason": "nothing recorded to save"}
+	if String(_draft["state"]) != "finished":
+		return {"ok": false, "reason": "finish the recording first"}
+	if name.strip_edges() == "":
+		return {"ok": false, "reason": "a skill needs a name"}
+	var rows: Array = _draft["rows"]
+	var senses: Array = []
+	for s in _draft["senses"]:
+		var everywhere: bool = not rows.is_empty()
+		for r in rows:
+			if not row_senses(r as Dictionary).has(s):
+				everywhere = false
+				break
+		if everywhere:
+			senses.append(s)
+	if senses.is_empty():
+		return {"ok": false, "reason": "no sense read on every row of the recording: nothing to keep"}
+	var channels: int = channels_of(senses)
+	var steps: Array = []
+	var seconds: Array = []
+	for seg in _draft["steps"]:
+		var vecs: Array = []
+		for i in range(int(seg[0]), int(seg[1])):
+			vecs.append(vector_of(rows[i] as Dictionary, senses))
+		steps.append(vecs)
+		seconds.append(float(vecs.size()) / SkillsScript.RATE_HZ)
+	if steps.is_empty():
+		return {"ok": false, "reason": "nothing recorded to save"}
+	var taught: Dictionary = skills.record(id, steps, channels, String(_draft["need"]))
+	if not bool(taught.ok):
+		return {"ok": false, "reason": String(taught.reason)}
+	var rec: Dictionary = {
+		"id": id, "name": name.strip_edges(), "need": String(_draft["need"]), "line": int(_draft["line"]),
+		"senses": senses, "channels": channels, "samples": SkillsScript.SAMPLES, "steps": steps.size(),
+		"step_seconds": seconds, "at_ms": wall_ms, "columns": taught.columns,
+	}
+	return {"ok": true, "reason": "saved %s: %d steps (%s)" % [rec.name, steps.size(), ", ".join(PackedStringArray(senses))],
+		"record": rec}
+
+
+## The journal kept the record: the draft is done.
+func teach_saved() -> void:
+	_draft = {}
+
+
+## The journal could not keep it: the brain forgets the columns, the draft stays.
+func teach_unsaved(rec: Dictionary) -> void:
+	skills.forget(String(rec.get("id", "")), int(rec.get("steps", 0)), int(rec.get("channels", 0)))
+
+
+func teach_discard() -> Dictionary:
+	if _draft.is_empty():
+		return {"ok": false, "reason": "nothing to discard"}
+	_draft = {}
+	return {"ok": true, "reason": "discarded"}
+
+
+## {state, need, elapsed_s, senses, steps} or null when no draft is open.
+func teach_state(now_ms: int) -> Variant:
+	if _draft.is_empty():
+		return null
+	var elapsed: int = int(_draft["elapsed_ms"])
+	if String(_draft["state"]) == "recording":
+		elapsed += maxi(0, now_ms - int(_draft["seg_ms"]))
+	var steps: int = (_draft["steps"] as Array).size()
+	if String(_draft["state"]) == "recording":
+		steps += 1
+	return {"state": String(_draft["state"]), "need": String(_draft["need"]), "elapsed_s": float(elapsed) / 1000.0,
+		"senses": (_draft["senses"] as Array).duplicate(), "steps": steps}
+
+
+# -- learn ----------------------------------------------------------------------
+
+func learn_start(rec: Dictionary, live_senses: Array, now_ms: int, wall_ms: int) -> Dictionary:
+	if rec.is_empty():
+		return {"ok": false, "reason": "no such skill"}
+	if not _learn.is_empty():
+		return {"ok": false, "reason": "already practising %s: done or skip its steps first" % String(_learn["name"])}
+	var senses: Array = rec.get("senses", []) as Array
+	for s in senses:
+		if not live_senses.has(s):
+			return {"ok": false, "reason": "%s needs %s, and %s is not reading now" % [String(rec.name), String(s), String(s)]}
+	var channels: int = int(rec.get("channels", 0))
+	var held: Dictionary = skills.holds(String(rec.id), int(rec.get("steps", 0)), channels)
+	if not bool(held.ok):
+		return {"ok": false, "reason": String(held.reason)}
+	_learn = {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
+		"senses": senses.duplicate(), "channels": channels, "steps": int(rec.steps), "step": 0,
+		"s": null, "scored_ms": -1, "hold_from": -1, "credited": [], "skipped": [], "why": "no window yet",
+		"wall_from": wall_ms, "from_ms": now_ms}
+	return {"ok": true, "reason": "step 1 of %d: %s" % [int(rec.steps), String(rec.name)]}
+
+
+## The last T rows of `rows` as a window for the skill's senses, or a reason.
+func window_of(rows: Array, senses: Array, now_ms: int) -> Dictionary:
+	var n: int = SkillsScript.SAMPLES
+	if rows.size() < n:
+		return {"why": "not enough rows yet (%d of %d)" % [rows.size(), n]}
+	var tail: Array = rows.slice(rows.size() - n)
+	if now_ms - int((tail[n - 1] as Dictionary)["t_ms"]) > FRESH_MS:
+		return {"why": "the window is stale"}
+	var vecs: Array = []
+	var prev: int = -1
+	for r in tail:
+		var t: int = int((r as Dictionary)["t_ms"])
+		if prev >= 0 and t - prev > MAX_ROW_GAP_MS:
+			return {"why": "the window has a gap"}
+		prev = t
+		var v: PackedFloat32Array = vector_of(r as Dictionary, senses)
+		if v.is_empty():
+			return {"why": "a sense dropped out of the window"}
+		vecs.append(v)
+	return {"window": SkillsScript.window_at(vecs, 0, channels_of(senses))}
+
+
+## One tick of practice over the live rows.
+func learn_tick(rows: Array, now_ms: int) -> void:
+	if _learn.is_empty():
+		return
+	var w: Dictionary = window_of(rows, _learn["senses"] as Array, now_ms)
+	if not w.has("window"):
+		_learn["s"] = null
+		_learn["hold_from"] = -1
+		_learn["why"] = String(w["why"])
+		return
+	var m: Dictionary = skills.match_step(String(_learn["id"]), int(_learn["step"]), w["window"], int(_learn["channels"]))
+	if not bool(m.ok):
+		_learn["s"] = null
+		_learn["hold_from"] = -1
+		_learn["why"] = String(m.reason)
+		return
+	var s: float = float(m.s)
+	_learn["s"] = s
+	_learn["scored_ms"] = now_ms
+	_learn["why"] = ""
+	if s >= SkillsScript.PASS_S:
+		if int(_learn["hold_from"]) < 0:
+			_learn["hold_from"] = now_ms
+	else:
+		_learn["hold_from"] = -1
+
+
+func _held_s(now_ms: int) -> float:
+	if _learn.is_empty() or int(_learn["hold_from"]) < 0:
+		return 0.0
+	return float(int(_learn["scored_ms"]) - int(_learn["hold_from"])) / 1000.0
+
+
+func learn_done(now_ms: int) -> Dictionary:
+	if _learn.is_empty():
+		return {"ok": false, "reason": "not practising"}
+	var fresh: bool = int(_learn["scored_ms"]) >= 0 and now_ms - int(_learn["scored_ms"]) <= 1500
+	var held: float = _held_s(now_ms)
+	if _learn["s"] == null or not fresh:
+		return {"ok": false, "reason": "not yet: no live match (%s)" % String(_learn["why"])}
+	if held < SkillsScript.PASS_HOLD_S:
+		return {"ok": false, "reason": "not yet, match %.1f, held %.1f s of %.0f" % [float(_learn["s"]), held, SkillsScript.PASS_HOLD_S],
+			"match": float(_learn["s"]), "held_s": held}
+	(_learn["credited"] as Array).append(int(_learn["step"]))
+	return _next(now_ms, "%s: %d of %d" % [String(_learn["name"]), int(_learn["step"]) + 1, int(_learn["steps"])],
+		float(_learn["s"]), held)
+
+
+func learn_skip(now_ms: int) -> Dictionary:
+	if _learn.is_empty():
+		return {"ok": false, "reason": "not practising"}
+	(_learn["skipped"] as Array).append(int(_learn["step"]))
+	return _next(now_ms, "skipped step %d of %d: no credit" % [int(_learn["step"]) + 1, int(_learn["steps"])], -1.0, 0.0)
+
+
+func _next(now_ms: int, reason: String, s: float, held: float) -> Dictionary:
+	_learn["step"] = int(_learn["step"]) + 1
+	_learn["hold_from"] = -1
+	_learn["s"] = null
+	_learn["scored_ms"] = -1
+	if int(_learn["step"]) < int(_learn["steps"]):
+		return {"ok": true, "reason": reason}
+	var done: Dictionary = _learn
+	_learn = {}
+	if not (done["skipped"] as Array).is_empty():
+		return {"ok": true, "reason": reason + " · finished without credit (%d skipped)" % (done["skipped"] as Array).size(),
+			"finished": true}
+	return {"ok": true, "reason": reason, "finished": true, "completion": {
+		"skill": String(done["id"]), "name": String(done["name"]), "need": String(done["need"]),
+		"line": int(done["line"]), "senses": done["senses"], "steps": int(done["steps"]),
+		"match": s, "held_s": held, "from_ms": int(done["from_ms"]), "to_ms": now_ms,
+		"completion_id": "learn:%s:%d" % [String(done["id"]), int(done["wall_from"])]}}
+
+
+## {skill, step, steps, match, held_s, why} or null when not practising.
+func learn_state(now_ms: int) -> Variant:
+	if _learn.is_empty():
+		return null
+	return {"skill": String(_learn["name"]), "step": int(_learn["step"]) + 1, "steps": int(_learn["steps"]),
+		"match": _learn["s"], "held_s": _held_s(now_ms), "why": String(_learn["why"]) if _learn["s"] == null else null}

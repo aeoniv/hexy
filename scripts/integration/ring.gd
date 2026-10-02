@@ -73,6 +73,10 @@ extends RefCounted
 ##   Loop Journal->Brain   character.feed(k, strength)       CLOSED (s7): commit, then
 ##                                                          Brain.feed once, then
 ##                                                          mark_applied (actions.gd)
+##   Skill.record/match    Memory corner (NEW)               CLOSED (s7): brain
+##                                                          skills.gd over
+##                                                          FlySkillMemory; Teach /
+##                                                          Learn in practice.gd
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
 ##   Mesh.peers/send       NEW                               not built; share() absent
 ##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
@@ -173,6 +177,8 @@ func tick(now_ms: int) -> Dictionary:
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
 		"grants": actions.grants(), "sensed": sensed,
+		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
+		"skills": actions.skill_rows(), "records": actions.skill_rows(),
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,

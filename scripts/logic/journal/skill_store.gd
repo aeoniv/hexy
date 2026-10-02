@@ -1,0 +1,76 @@
+extends RefCounted
+## (s7 actions, slice 4) THE SKILL RECORDS, on disk. One JSON array (SafeWrite:
+## tmp + verify + rename, .bak kept) of the skills a person taught and saved
+## -- "a named record in memory" (interface states[n=4].output), "tagged with
+## the need it serves" (states[n=4].how). Each row:
+##   {id, name, need, line, senses: [...], channels, samples, steps,
+##    step_seconds: [...], at_ms (wall clock), columns: [the brain's step
+##    columns, FlySkillMemory.export_skill records]}
+## Nothing is kept without the person's yes (states[n=4].unique): a row is
+## written only by add(), which the shell calls on teach_save. add() reports
+## a write that did not reach the disk and keeps nothing (design review C12:
+## a failed save stays unsaved).
+
+const SafeWriteScript := preload("res://scripts/logic/journal/safe_write.gd")
+const DEFAULT_PATH := "user://skills.json"
+
+var path: String = DEFAULT_PATH
+var records: Array = []
+
+
+func _init(p: String = DEFAULT_PATH) -> void:
+	path = p
+
+
+func load_records() -> bool:
+	records = []
+	if not FileAccess.file_exists(path) and not FileAccess.file_exists(path + ".bak"):
+		return true
+	var got: Dictionary = SafeWriteScript.read_json(path)
+	if not bool(got.get("ok", false)) or not (got.get("value") is Array):
+		return false
+	for r in got["value"]:
+		if r is Dictionary and String((r as Dictionary).get("id", "")) != "":
+			records.append(r)
+	return true
+
+
+## {ok, reason}. A name already taken is refused (a skill is found by name).
+func add(rec: Dictionary) -> Dictionary:
+	var name: String = String(rec.get("name", "")).strip_edges()
+	if name == "":
+		return {"ok": false, "reason": "a skill needs a name"}
+	if not by_name(name).is_empty():
+		return {"ok": false, "reason": "'%s' is already a skill" % name}
+	records.append(rec.duplicate(true))
+	if not SafeWriteScript.write_json(path, records):
+		records.pop_back()
+		return {"ok": false, "reason": "the skill could not be written: unsaved"}
+	return {"ok": true, "reason": "saved"}
+
+
+func remove(id: String) -> bool:
+	for i in range(records.size()):
+		if String((records[i] as Dictionary).get("id", "")) == id:
+			var gone: Variant = records[i]
+			records.remove_at(i)
+			if SafeWriteScript.write_json(path, records):
+				return true
+			records.insert(i, gone)
+			return false
+	return false
+
+
+func by_name(name: String) -> Dictionary:
+	var want: String = name.strip_edges().to_lower()
+	for r in records:
+		if String((r as Dictionary).get("name", "")).to_lower() == want:
+			return r as Dictionary
+	return {}
+
+
+func by_id(id: String) -> Dictionary:
+	for r in records:
+		if String((r as Dictionary).get("id", "")) == id:
+			return r as Dictionary
+	return {}
