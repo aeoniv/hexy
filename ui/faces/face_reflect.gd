@@ -45,6 +45,8 @@ func build(v: Dictionary) -> void:
 	var body_h: float = 0.0
 	if sec == "pair":
 		body_h = _pair_height(v)
+	elif sec == "time":
+		body_h = (v["history"] as Array).size() * px(26)
 	else:
 		body_h = _nbrs_height()
 	var title_h: float = Kit.bold().get_height(h_fs)
@@ -53,6 +55,8 @@ func build(v: Dictionary) -> void:
 	var y: float = top + title_h + px(4)
 	if sec == "pair":
 		_pair(v, area, y)
+	elif sec == "time":
+		_time(v, area, y)
 	else:
 		_nbrs(v, area, y)
 
@@ -162,3 +166,14 @@ func _nbrs(v: Dictionary, area: Rect2, y: float) -> void:
 		var name: String = "%s #%d" % [nb["need"], int(nb["number"])] if present else "%s —" % nb["need"]
 		text(Rect2(Vector2(cx, cy + _bars_h(true) + px(2)), Vector2(cell_w, 0)), name, fpx(9), Kit.INK if present else Kit.MUTED, true, 1, Kit.bold())
 		hit(Rect2(Vector2(cx, cy), Vector2(cell_w, cell_h)), {"do": "nbr", "need": nb["need"], "line": int(nb["line"])})
+
+
+## time: the journal's receipts, newest first -- act → need, applied or not.
+func _time(v: Dictionary, area: Rect2, y: float) -> void:
+	for row in v["history"]:
+		var r: Dictionary = row
+		var t: String = "%s → %s%s" % [r.get("act", ""), r.get("need", ""), " ✓" if r.get("applied", false) else ""]
+		var rr: Rect2 = text(Rect2(Vector2(area.position.x + px(4), y), Vector2(area.size.x - px(8), 0)), t, fpx(9),
+			Kit.EMERALD if r.get("applied", false) else Kit.INK, true, 1, Kit.bold())
+		hit(Rect2(Vector2(area.position.x, y), Vector2(area.size.x, px(24))), {"do": "receipt", "row": r})
+		y += px(26)

@@ -51,14 +51,18 @@ func build(v: Dictionary) -> void:
 		if lvl > 0.0:
 			box(Rect2(br.position, Vector2(br.size.x * lvl, bar_h)), Color(Kit.ACCENT, alpha), Color(0, 0, 0, 0), 0.0, bar_h)
 		var inst_fs: int = maxi(5, int(round(cq(2.6))))
-		var lr: Rect2 = label(Vector2(inner.get_center().x, br.end.y + gap + Kit.bold().get_ascent(inst_fs)), "+ install", inst_fs,
-			Color(Kit.MUTED, alpha), true, Kit.bold())
-		var hold: String = "%s: on, always" % t["title"] if fixed else "%s: off · no add-on granted" % t["title"]
+		# The tile's real state where the prototype writes "+ install": the
+		# reading, "allow" (the OS has not granted it), or the backend's why.
+		var hint: String = String(t.get("hint", "+ install"))
+		var hint_col: Color = Kit.ACCENT if String(t.get("status", "")) == "live" else (Kit.GOLD if String(t.get("status", "")) == "allow" else Kit.MUTED)
+		var hfs: int = maxi(inst_fs, fpx(8))
+		var lr: Rect2 = text(Rect2(Vector2(inner.position.x - pad, br.end.y + gap), Vector2(inner.size.x + 2.0 * pad, 0)), hint, hfs,
+			Color(hint_col, maxf(alpha, 0.8)), true, 1, Kit.bold())
+		var hold: String = "%s: on, always" % t["title"] if fixed else "%s: %s" % [t["title"], ("%.2f" % float(t["value"])) if t["value"] != null else (String(t["why"]) if String(t["why"]) != "" else "no reading")]
 		# .tile-bar::after inset -14px -4px: the bar's own hit strip.
 		hit(Rect2(br.position - Vector2(4, 14) * u, br.size + Vector2(8, 28) * u), {"do": "bar", "i": i, "hold": hold})
-		hit(lr.grow(2.0 * u), {"do": "install", "i": i, "hold": hold})
 		hit(r, {"do": "tile", "i": i, "hold": hold})
-	if absent:
+	if String(v["button"]) != "" or absent:
 		var w: float = cq(34.0)
 		var area: Rect2 = Rect2(size / 2.0 - Vector2(w, w) / 2.0, Vector2(w, w))
 		_centre(area, String(v["line"]), String(v["button"]))
@@ -69,6 +73,12 @@ func _centre(area: Rect2, line_text: String, button: String) -> void:
 	var fs: int = fpx(9)
 	var lh: float = 1.3 * 9.0 * u
 	var rows: PackedStringArray = Kit.fit(line_text, fs, area.size.x, 3, Kit.bold())
+	if button == "":
+		var rows0: PackedStringArray = Kit.fit(line_text, fs, area.size.x, 3, Kit.bold())
+		for i in range(rows0.size()):
+			text(Rect2(Vector2(area.position.x, area.get_center().y - rows0.size() * lh / 2.0 + i * lh), Vector2(area.size.x, 0)),
+				rows0[i], fs, Kit.MUTED, true, 1, Kit.bold(), lh)
+		return
 	var btn_fs: int = fpx(11)
 	var bw: float = Kit.width_of(button, btn_fs, Kit.bold()) + 26.0 * u
 	var btn_rows: PackedStringArray = Kit.fit(button, btn_fs, area.size.x - 26.0 * u, 2, Kit.bold())

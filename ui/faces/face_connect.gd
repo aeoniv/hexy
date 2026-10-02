@@ -48,22 +48,31 @@ func build(v: Dictionary) -> void:
 		line(v(0, 0), v(cos(na) * (R - 8.0), sin(na) * (R - 8.0)), Kit.GOLD, vl(0.8))
 	circle(v(0, 0), vl(2.0), Kit.ACCENT, true)
 	var peers: Array = v["peers"]
-	for p in peers:
-		if not (p is Dictionary):
-			continue
-		var pd: Dictionary = p
-		var ring_v: float = 0.82
-		for ring2 in v["rings"]:
-			if String(ring2["k"]) == String(pd.get("ring", "far")):
-				ring_v = float(ring2["v"])
-		var ba: float = deg_to_rad(float(pd.get("bearing", 0.0)) - 90.0)
-		var at: Vector2 = Vector2(cos(ba), sin(ba)) * (R - 6.0) * ring_v
-		var linked: bool = pd.get("linked", false) == true
-		circle(v(at.x, at.y), vl(3.0), Kit.EMERALD if String(pd.get("ring", "")) == "room" else Kit.PURPLE, true)
-		if linked:
-			circle(v(at.x, at.y), vl(5.5), Kit.EMERALD, false, vl(0.8))
-		label(v(at.x, at.y + 10.0), String(pd.get("name", "")), vfs(5.0), Kit.INK, true, Kit.bold())
-		hit(Rect2(v(at.x - 8, at.y - 8), Vector2(vl(16), vl(16))), {"do": "peer", "name": String(pd.get("name", ""))})
 	if peers.is_empty():
 		label(v(0, -R * 0.56 - 4.0), String(v["line"]), vfs(5.0), Kit.MUTED, true, Kit.bold())
+	if not bool(v["mesh_on"]):
+		# The mesh is off: the one act that opens it (mesh_start), and why.
+		var bw: float = px(96)
+		button_at(Rect2(Vector2(size.x / 2.0 - bw / 2.0, v(0, 12).y), Vector2(bw, px(30))), String(v["button"]), {"do": "mesh_start"})
+		text(Rect2(Vector2(px(8), v(0, 12).y + px(34)), Vector2(size.x - px(16), 0)), String(v["mesh_why"]), fpx(9), Kit.MUTED, true, 2)
+	# Peers heard: the mesh gives no bearing (no ecoloc), so they are listed
+	# under the centre, not placed on the radar.
+	var y: float = v(0, 8).y
+	for p in peers:
+		if not (p is Dictionary) or y + px(30) > size.y:
+			continue
+		var pd: Dictionary = p
+		var linked: bool = pd.get("linked", false) == true
+		var name: String = String(pd.get("name", ""))
+		var sub: String = "linked" if linked else "near %ds" % int(float(pd.get("near_s", 0.0)))
+		if pd.get("d") != null:
+			sub += " · d%d" % int(pd["d"])
+		var t: String = "%s · %s" % [name, sub]
+		var w: float = minf(size.x - px(16), Kit.width_of(t, fpx(10), Kit.bold()) + px(16))
+		var r: Rect2 = Rect2(Vector2(size.x / 2.0 - w / 2.0, y), Vector2(w, px(28)))
+		box(r, Color(0, 0, 0, 0), Kit.EMERALD if linked else Kit.PURPLE, 1.0 * u, px(9))
+		text(Rect2(Vector2(r.position.x, r.get_center().y - Kit.bold().get_height(fpx(10)) / 2.0), Vector2(w, 0)), t, fpx(10),
+			Kit.EMERALD if linked else Kit.PURPLE, true, 1, Kit.bold())
+		hit(r, {"do": "peer", "name": name})
+		y += px(32)
 	hit(Rect2(v(-8, -8), Vector2(vl(16), vl(16))), {"do": "me"})
