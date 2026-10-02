@@ -8,7 +8,8 @@
   "scripts/logic/senses/sensor_oracle.gd": "SensorOracle emits unmeasured defaults as readings with no seam (frozen behaviour); must be made absent-aware before the ring uses it",
   "scripts/logic/senses/learning/sources/motion_source.gd": "MotionSource, MagneticSource and TiltSource report available with no provider and read Input.get_accelerometer/gyroscope/magnetometer/gravity, zeros on desktop recorded as samples (frozen behaviour). Not changed in s2 learning: tests/senses/test_sensor_sources_headless.gd:39-43 (frozen tests/test_sensor_sources_headless.gd:38-43) asserts they are available from the live Input feed with no provider. Owner decision needed before making them absent-aware.",
   "scripts/logic/brain/character.gd": "(s5 ring) needs are not persisted (frozen behaviour: Character.to_dict had no product caller); every launch starts at the seed fills [0.6 x5, 0.0], X = 31, and 0.6 sits inside the 0.15 changing band, so k = 1 comes from the seed alone. Page 01 marks the needs and k 'unfed since launch' (Character.fed, bookkeeping only, not persisted). Owner to decide persistence.",
-  "scripts/integration/ring.gd": "(s5 ring) contract gaps of the ring facades vs sdlc/hexy/design/contracts.json + sequences.mmd, recorded not built: Brain.step lacks heading and returns moving as an int mask (contract moving[6]); sequences.mmd says becoming(X, k) while contracts say becoming(X, moving mask) (mask used); Brain.feed/tick/lines/changing_line, Q6.complement/inverse/nuclear/name/number, Journal.sign/path not on the facades; the Loop's Journal -> character.feed step, Cards.word, Mesh.peers/send and the add-on -> line mapping are missing. Table in the header of scripts/integration/ring.gd."
+  "scripts/integration/ring.gd": "(s5 ring) contract gaps of the ring facades vs sdlc/hexy/design/contracts.json + sequences.mmd, recorded not built: Brain.step lacks heading and returns moving as an int mask (contract moving[6]); sequences.mmd says becoming(X, k) while contracts say becoming(X, moving mask) (mask used); Brain.feed/tick/lines/changing_line, Q6.complement/inverse/nuclear/name/number, Journal.sign/path not on the facades; the Loop's Journal -> character.feed step, Cards.word, Mesh.peers/send and the add-on -> line mapping are missing. Table in the header of scripts/integration/ring.gd.",
+  "scripts/integration/screen_model.gd": "(s6 screen) the screen draws only what the ring holds; the absent states and their missing sources are listed in ScreenModel.GAPS. Records conflict: build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd, *_sheet.gd ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke, while wireframes.json (the screen spec) has none of those widgets; s6 followed the wireframes and dropped those tests with reasons. Owner to confirm."
  },
  "entries": [
   {
@@ -313,13 +314,14 @@
   {
    "frozen": "tests/test_body_sheet_camera.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen body context sheet's 3D brain preview; the wireframes have no body sheet: the body is drawn on 01 only, as cells (interface.evolution)"
   },
   {
    "frozen": "tests/test_brain_fed.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads the frozen scenes/hexy.tscn (whole glass app: app.gd, Store, ticker); this repo's scene is the new ring, not that app"
+   "status": "ported",
+   "here": "tests/integration/test_brain_fed.gd"
   },
   {
    "frozen": "tests/test_card_actions.gd",
@@ -353,7 +355,8 @@
   {
    "frozen": "tests/test_character_struts.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives creature_ball_3d.gd (Ball.fresh_mask, 3D strut albedo) and hexy_character_3d.gd; build-order step 5 drops creature_ball_3d.gd and the wireframes draw the struts in 2D on 01 from the needs (tests/integration/test_screen.gd)"
   },
   {
    "frozen": "tests/test_chirp_clock.gd",
@@ -448,7 +451,8 @@
   {
    "frozen": "tests/test_context_sheet_close.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Front's competencies / practice / together sheets; the wireframes have no sheets: Learn (03), Teach (04) and Share (06) are faces of the cube"
   },
   {
    "frozen": "tests/test_core_iching.gd",
@@ -585,17 +589,20 @@
   {
    "frozen": "tests/test_creature_rd_animation.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives creature_ball_3d.gd / creature.gd (RD tips breathing, wobble); build-order step 5 drops creature_ball_3d.gd; no 3D creature in the wireframes"
   },
   {
    "frozen": "tests/test_creature_rd_shell.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives creature_ball_3d.gd's RD shell material; build-order step 5 drops creature_ball_3d.gd; no 3D creature in the wireframes"
   },
   {
    "frozen": "tests/test_dashboard.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen HexyDashboard (11 panels, tunable sliders, borrowed radar); the wireframes' configuration is the 08 Out face (groups Dials · Senses · Connect · Language model · Memory · Screen · Leave · Brain), drawn by ui/faces/face_out.gd and asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_decay_and_caps.gd",
@@ -619,7 +626,8 @@
   {
    "frozen": "tests/test_dials_page.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen dials page Hud3 (HEAD/BODY/EARTH captions, head joystick, earth scrub, back bar, borrowed radar). The wireframes replace it with the dials band of three round dials human | world | hexy (tap = value, hold = six signals) in every state; asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_doors_eye.gd",
@@ -630,7 +638,8 @@
   {
    "frozen": "tests/test_doors_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen DOORS sheet (plugin status pills and buttons); the wireframes have no doors sheet"
   },
   {
    "frozen": "tests/test_dtw_ruler_generic_dims.gd",
@@ -701,7 +710,8 @@
   {
    "frozen": "tests/test_eight_views.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Front's Explore directory (8 routes: home, competencies, practice, reading, together, instruments, growth, brain; front.open_explore / explore_sheet). The wireframes' screen has no Explore and none of those routes: the 8 states are the cube's (sdlc/hexy/design/wireframes.json cards 01..08), reached by swipe / double tap / centre / gear / keys 1-8, which tests/integration/test_screen.gd asserts"
   },
   {
    "frozen": "tests/test_event_rate_channel.gd",
@@ -797,7 +807,8 @@
   {
    "frozen": "tests/test_front_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Front (icosahedron room creature, quiet radar, sentence bar, swipe-up dashboard, dials page, peer bearing). None of these widgets is in the wireframes' screen (dials band, cube, chat band); the chat band and navigation are asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_fusion_disabled_below_minimums.gd",
@@ -820,17 +831,20 @@
   {
    "frozen": "tests/test_glass_context_routes.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Explore routes (body, doors) and their sheets; the wireframes have no Explore and no sheets: one screen, 8 states"
   },
   {
    "frozen": "tests/test_glass_home_touch.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Front home (3-row card stream, skill studio panel, bubble chips >= 44 px); the wireframes' chat band holds one card at most (interface.chat.rules), asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_glass_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Hud3 dials page (MandalaDialTap, BodyDialTap, EarthDial2D, ring taps writing store.head, GlassBubble) and the boot line; the wireframes' dials are the three round dials of the dials band (tests/integration/test_screen.gd)"
   },
   {
    "frozen": "tests/test_habits_q6.gd",
@@ -841,12 +855,14 @@
   {
    "frozen": "tests/test_hexy_character.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen 3D humanoid character (11-bone skeleton, IK reach); the wireframes draw no 3D character: 01 is six struts on the cell body, and interface.noCosmeticElement"
   },
   {
    "frozen": "tests/test_hexy_character_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen 3D character sheet; not in the wireframes (see tests/test_hexy_character.gd)"
   },
   {
    "frozen": "tests/test_hexy_growth.gd",
@@ -857,12 +873,14 @@
   {
    "frozen": "tests/test_hud3_lines.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Hud3 earth band (EarthLinesDial, day line, station methods); not in the wireframes (dials band: human | world | hexy)"
   },
   {
    "frozen": "tests/test_hud_telemetry_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Hud3 text panels (figures_phrase, telemetry_text, brain_text, config_text); not in the wireframes"
   },
   {
    "frozen": "tests/test_huohoutu_dual_mandala.gd",
@@ -916,7 +934,8 @@
   {
    "frozen": "tests/test_lab_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Lab sheet (LabSheet, readiness, evidence save); the wireframes have no Lab sheet"
   },
   {
    "frozen": "tests/test_lan_mesh_dedupe.gd",
@@ -1000,7 +1019,8 @@
   {
    "frozen": "tests/test_native_cube_shell.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen glass cube_shell.gd (24 orientations under turn left/right/up/down, child-owned gestures). The wireframes' cube is one flat face with bit-flip moves (time / reach / giving) and no orientation state; reaching all 8 states by gesture is asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_needs.gd",
@@ -1066,7 +1086,8 @@
   {
    "frozen": "tests/test_practice_lifecycle.gd",
    "tech": "other",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen PracticeSheet (pick a confirmed skill, start/stop, self-reported report); the wireframes have no practice sheet: 03 Learn replays a skill step by step"
   },
   {
    "frozen": "tests/test_practice_log.gd",
@@ -1145,12 +1166,14 @@
   {
    "frozen": "tests/test_rd_editor_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen 3D rhombic-dodecahedron editor sheet (cell assembly, joint chain, 11-cell character); the wireframes draw the body on 01 as 2D cells only, from receipts (interface.evolution, evolution.json rules: a cell is added only from receipts, never edited)"
   },
   {
    "frozen": "tests/test_rd_tensegrity_joint.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen 3D tensegrity joint (struts, tips, articulation); the wireframes draw no 3D joint (01: 2D struts on the cell body)"
   },
   {
    "frozen": "tests/test_reading_configuration.gd",
@@ -1365,7 +1388,8 @@
   {
    "frozen": "tests/test_studio_app_composition.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) asserts the frozen app.gd's children (SkillStudioPanel, SensorRig, one Studio launcher in Front's room header) and its growth_stats; build-order step 5 rewrites app.gd into the 8-state screen, which has none of these children"
   },
   {
    "frozen": "tests/test_studio_cards.gd",
