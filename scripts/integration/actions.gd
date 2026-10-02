@@ -50,6 +50,19 @@ extends RefCounted
 ## skill reads unavailable with why). A learn completion -- every step passed,
 ## none skipped -- takes the one completion route (commit, then feed the
 ## skill's need) and is written to the practice log (sensor_confirmed).
+##
+## SETTINGS AND LEAVE (slice 5). setting_set writes one key of the config
+## drawer (clamped by its schema; an unknown key is refused) and the drawer
+## persists itself. leave (states[n=8].face "Leave: saves H and X as the next
+## before"; AC-S12 "leave with H and X saved") writes user://leave.json: H and
+## X as they are now -- a figure, or null with why (design review: an absent
+## H is saved as absent, never synthesised) -- d, the wall clock, and the
+## drawer. THE NEEDS persist only behind the drawer key needs.persist
+## (default false = the frozen app: needs were never saved, every launch
+## starts from Character's own fills -- the owner has not ruled): with it on,
+## leave saves the six needs, the next launch restores them and lets them
+## decay for the wall-clock time away, and replays once any committed
+## restoration that was never applied (a crash between commit and feed).
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
@@ -57,6 +70,7 @@ const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 const SkillStoreScript = preload("res://scripts/logic/journal/skill_store.gd")
 const PracticeLogScript = preload("res://scripts/logic/journal/practice_log.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
+const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
@@ -91,12 +105,15 @@ var os_request: Callable = Callable(OS, "request_permissions")
 var _asked: bool = false
 ## The acts the add-ons sense (senses), held on the ring's clock.
 var held = HeldActsScript.new()
-## The wall clock in unix ms (TEST SEAM: a test hands in its own).
-var wall_ms: Callable = func() -> int: return int(Time.get_unix_time_from_system() * 1000.0)
+## The wall clock in unix ms (TEST SEAM: a test hands in its own, on the
+## instance or, for what runs while the ring is built, as wall_override).
+static var wall_override: Callable = Callable()
+var wall_ms: Callable = wall_override if wall_override.is_valid() 	else func() -> int: return int(Time.get_unix_time_from_system() * 1000.0)
 ## Where the skills and the practice log live (TEST SEAM: set before the ring
 ## is built; the product keeps the defaults).
 static var skills_path: String = SkillStoreScript.DEFAULT_PATH
 static var practice_path: String = PracticeLogScript.DEFAULT_PATH
+static var leave_path: String = "user://leave.json"
 var practice = PracticeScript.new()
 var skill_store = null
 var practice_log = null
@@ -126,6 +143,7 @@ func _init(p_ring: Object) -> void:
 	for rec in skill_store.records:
 		var r: Dictionary = practice.skills.restore((rec as Dictionary).get("columns", []) as Array, int((rec as Dictionary).get("channels", 0)))
 		_skill_why[String((rec as Dictionary).id)] = "" if bool(r.ok) else String(r.reason)
+	_restore_needs()
 
 
 ## The live senses sample in _process and hold the mic player, so they need
@@ -346,6 +364,89 @@ func _cfg_float(key: String, fallback: float) -> float:
 	return float(v) if v != null else fallback
 
 
+# -- settings, leave, the needs -----------------------------------------------------
+
+func _setting_set(key: String, value: Variant) -> Dictionary:
+	var r: Object = ring()
+	if r == null or r.config == null:
+		return {"ok": false, "reason": "no config drawer"}
+	if (r.config.call("row", key) as Dictionary).is_empty():
+		return {"ok": false, "reason": "no such setting '%s'" % key}
+	if value == null:
+		return {"ok": false, "reason": "no value for '%s'" % key}
+	r.config.call("set_value", key, value)
+	var now: Variant = r.config.call("get_value", key)
+	return {"ok": true, "reason": "%s = %s" % [key, str(now)], "key": key, "value": now}
+
+
+func _persist_needs() -> bool:
+	var r: Object = ring()
+	if r == null or r.config == null:
+		return false
+	return bool(r.config.call("get_value", "needs.persist"))
+
+
+func _leave() -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	var last: Dictionary = r.last_tick if r.get("last_tick") is Dictionary else {}
+	var doc: Dictionary = {
+		"at_ms": int(wall_ms.call()),
+		"H": last.get("H"), "X": last.get("X"), "d": last.get("d"),
+		"H_why": null if last.get("H") != null else "absent at leave: " + _absent_lines(last),
+		"X_why": null if last.get("X") != null else "no character",
+		"needs": null, "needs_why": "needs are not persisted (needs.persist is off)",
+	}
+	var ch: Object = r.brain.character if r.brain != null else null
+	if _persist_needs() and ch != null:
+		doc["needs"] = ch.to_dict()
+		doc["needs_why"] = null
+	if r.config != null:
+		r.config.call("save")
+	var ok: bool = bool(SafeWriteScript.write_json(leave_path, doc))
+	if not ok:
+		return {"ok": false, "reason": "could not write what leaving saves: unsaved", "saved": doc}
+	var parts: PackedStringArray = PackedStringArray()
+	parts.append("H %s" % (str(doc.H) if doc.H != null else "absent"))
+	parts.append("X %s" % (str(doc.X) if doc.X != null else "absent"))
+	parts.append("needs" if doc.needs != null else "needs not kept")
+	parts.append("settings")
+	return {"ok": true, "reason": "saved: " + " · ".join(parts), "saved": doc}
+
+
+static func _absent_lines(tick: Dictionary) -> String:
+	var why: Array = tick.get("human_why", []) as Array
+	var names: PackedStringArray = PackedStringArray()
+	for i in range(why.size()):
+		if why[i] != null:
+			names.append(SensesScript.ADDON_LINES[i])
+	return ", ".join(names) if not names.is_empty() else "no tick yet"
+
+
+## On launch, with needs.persist on: the needs left last time, decayed for
+## the wall-clock time away, then any committed restoration never applied.
+func _restore_needs() -> void:
+	var r: Object = ring()
+	if r == null or not _persist_needs():
+		return
+	var ch: Object = r.brain.character if r.brain != null else null
+	if ch == null:
+		return
+	var got: Dictionary = SafeWriteScript.read_json(leave_path)
+	if bool(got.get("ok", false)) and got.get("value") is Dictionary:
+		var doc: Dictionary = got["value"]
+		if doc.get("needs") is Dictionary:
+			var needs: Dictionary = (doc["needs"] as Dictionary).duplicate(true)
+			needs["last_tick_ms"] = -1
+			ch.from_dict(needs)
+			var away: int = maxi(0, int(wall_ms.call()) - int(doc.get("at_ms", 0)))
+			ch.tick(0)
+			ch.tick(away)
+	for row in r.journal.pending():
+		_apply(row as Dictionary, 0)
+
+
 # -- permissions -----------------------------------------------------------------
 
 ## The microphone grant: the OS's word on Android; elsewhere the person's tap.
@@ -413,4 +514,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _learned(practice.learn_done(_now_ms))
 		"learn_skip":
 			return _learned(practice.learn_skip(_now_ms))
+		"setting_set":
+			return _setting_set(String(args.get("key", "")), args.get("value"))
+		"leave":
+			return _leave()
 	return {"ok": false, "reason": "not built: %s" % id}

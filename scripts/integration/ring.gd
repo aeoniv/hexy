@@ -116,6 +116,8 @@ var mesh = null
 var receipts = null
 var journal = null
 var actions = null
+## (s7) The last tick returned, for what leaving saves.
+var last_tick: Dictionary = {}
 
 ## Whether this platform has motion sensors to read at all.
 var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
@@ -165,7 +167,7 @@ func tick(now_ms: int) -> Dictionary:
 	var spoken: Dictionary = voice.speak(judgement)
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
-	return {
+	last_tick = {
 		"time_ms": now_ms,
 		"X": judgement.X, "H": judgement.H, "d": judgement.d,
 		"k": judgement.k, "moving": judgement.moving, "becoming": judgement.becoming,
@@ -185,6 +187,7 @@ func tick(now_ms: int) -> Dictionary:
 		"mesh_available": sharing.available,
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
+	return last_tick
 
 
 ## The telemetry the sixteen may read on this platform: with no motion sensor

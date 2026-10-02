@@ -170,6 +170,11 @@ static func _schema_rows() -> Array[Dictionary]:
 			"min": 0.05, "max": 0.5, "step": 0.05, "default": 0.25, "options": [],
 			"doc": "How much one sensed act restores its need (0.5 is the most one touch may pour, Character.TARSI_MAX_STRENGTH)."},
 
+		# -- needs (s7) ------------------------------------------------------
+		{"key": "needs.persist", "group": "needs", "type": "bool",
+			"min": 0.0, "max": 0.0, "step": 0.0, "default": false, "options": [],
+			"doc": "Keep the six needs between launches (saved on Leave, restored and decayed for the time away). Off = the frozen app: every launch starts from the Character's own fills. The owner has not ruled."},
+
 		# -- creature ----------------------------------------------------------
 		{"key": "creature.breathe_with_dwell", "group": "creature", "type": "bool",
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": true, "options": [],
