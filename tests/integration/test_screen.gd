@@ -197,7 +197,10 @@ func _test_layout() -> void:
 		for n in range(1, 9):
 			m.go(n, 10000 * n)
 			s.call("refresh", 10000 * n + 5000)
-			var sizes: Array = (cube.get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return int(it["size"]))
+			var sizes: Array = (cube.get("face").get("items") as Array).filter(func(it): return it["type"] == "text" and not it.get("fitted", false)).map(func(it): return int(it["size"]))
+			var fitted: Array = (cube.get("face").get("items") as Array).filter(func(it): return it.get("fitted", false))
+			check(fitted.all(func(it): return int(it["size"]) >= int(round(10.0 * k))),
+				"%s %02d: a word shrunk to fit its tile stays >= 10 px x edge / 376" % [tag, n])
 			if sizes.is_empty():
 				continue
 			var lo: int = sizes.min()
@@ -208,7 +211,7 @@ func _test_layout() -> void:
 				"%s %02d: face text never under 12 px x edge / 376 (min %d, k %.2f)" % [tag, n, lo, k])
 			if design_fonts.has(n):
 				var d: Array = design_fonts[n]
-				check(absf(lo - d[0] * k) <= 1.0 and absf(hi - d[1] * k) <= 1.0,
+				check(absf(lo - d[0] * k) <= 0.5 * k + 0.5 and absf(hi - d[1] * k) <= 0.5 * k + 0.5,
 					"%s %02d: face fonts scale with the edge (%d..%d = %d..%d x %.2f)" % [tag, n, lo, hi, d[0], d[1], k])
 		m.go(2, 200000)
 		s.call("refresh", 205000)
@@ -254,10 +257,18 @@ func _misfits(s: Control, n: int, tag: String = "") -> PackedStringArray:
 	var cube: Control = s.get("cube")
 	var cube_rect: Rect2 = Rect2(Vector2.ZERO, cube.size).grow(0.5)
 	var slots: Array = cube.get("slots")
-	for i in range(slots.size()):
-		var rr: float = float(cube.call("corner_radius", i)) + 3.0 * float(cube.get("k"))
+	for q: Dictionary in (cube.get("view") as Dictionary)["corners"]:
+		var i: int = int(q["slot"])
+		# The person's corner carries the blue ring, 3 k outside the disc.
+		var rr: float = float(cube.call("corner_radius", i)) + (4.0 * float(cube.get("k")) if bool(q["user"]) else 0.5)
 		if not cube_rect.encloses(Rect2(slots[i] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)):
 			out.append("%s corner %d" % [where, i])
+	for word: Dictionary in cube.call("cube_words"):
+		if not cube_rect.encloses(word["rect"]):
+			out.append("%s cube word '%s' %s" % [where, word["text"], word["rect"]])
+	if cube_rect.intersects(cube.call("hint_rect")) and not (cube.call("cube_words") as Array).all(
+			func(wd): return not (wd["rect"] as Rect2).intersects(cube.call("hint_rect"))):
+		out.append("%s a cube word overlaps the hint" % where)
 	if not cube_rect.encloses(cube.call("hint_rect")):
 		out.append("%s hint" % where)
 	var face: Control = cube.get("face")

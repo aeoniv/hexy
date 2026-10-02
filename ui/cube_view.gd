@@ -5,22 +5,29 @@ extends Control
 ##                   above the hint row -- the back corners sit on it; the
 ##                   front face is 0.875 of it (wireframes: 196 / 224).
 ##                   Everything on the cube and in the face scales with the
-##                   edge: k = edge / 376 (the edge at the 400 px design)
-##   front face    flat fill; 1.0 on a face state, 0.3 in 01 / 08 (no active
-##                 face: the outlined last face)
-##   12 edges      the 4 of the active face 2 px bright, the other 8 1 px faint
-##   8 corners     icons ON the corners, 1.0 on the active face, else 0.3
-##                 (the icon glyph drawn untinted: a colour emoji multiplied
-##                 by the text colour read dim even at 1.0);
-##                 the blue ring on the person's corner (Hexy's green ring is
-##                 absent: the model says why)
-##   face content  inset 14 % of the front face, clipped (ui/face.gd)
-##   hint row      "↕ time · ×2 reach · ⇔ giving", just under the cube (24 px kept)
+##                   edge: k = edge / 376 (the edge at the 400 px design);
+##                   the marks are drawn in the wireframe's own units,
+##                   wu = front / 196 (wireframes.json svg: front rect 196)
+##   front face    flat fill #26375a with a 2 wu #8fb4e8 edge; 1.0 on a face
+##                 state, 0.3 in 01 / 08 (no active face: the outlined face)
+##   12 edges      the 4 of the active face 2 wu light, the other 8 1 wu faint;
+##                 each active edge carries its name, as the cards draw it
+##                 (top / bottom level, left / right turned along the edge)
+##   8 corners     icons ON the corners: front r 14 wu, icon 17 wu; back r 7,
+##                 icon 8 -- 1.0 on the active face, else 0.3 (the glyph drawn
+##                 untinted: a colour emoji multiplied by the text colour read
+##                 dim even at 1.0); the blue ring on the person's corner
+##                 (Hexy's green ring is absent: the model says why)
+##   face          the whole front face, clipped; the face draws in the card's
+##                 geometry, its content group at the record's 14 % inset
+##                 (ui/face.gd); 01's caption under the face (svg y 304)
+##   hint row      "↕ time · ×2 reach · ⇔ giving", just under the cube (24 u kept)
 ## Every gesture on the scene lands here and is handed to the screen:
 ##   tap / double tap / long press 600 ms / swipe >= 40 px / corner hold.
 ## A single tap acts only after the 300 ms double-tap window has passed.
 
 const Kit = preload("res://ui/kit.gd")
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const FACE_SCRIPTS: Array[Script] = [
 	preload("res://ui/faces/face_hexy.gd"), preload("res://ui/faces/face_live.gd"),
 	preload("res://ui/faces/face_learn.gd"), preload("res://ui/faces/face_teach.gd"),
@@ -38,6 +45,8 @@ var on_gesture: Callable = Callable()
 var u: float = 1.0
 ## The cube's own unit: edge / 376. The face and every cube mark scale by it.
 var k: float = 1.0
+## px per wireframe unit: front / 196.
+var wu: float = 1.0
 var view: Dictionary = {}
 var face: Control = null
 var face_state: int = 0
@@ -118,7 +127,8 @@ func _geometry() -> void:
 	outer = Rect2((avail - Vector2(edge, edge)) / 2.0, Vector2(edge, edge))
 	var f: float = edge * 0.875
 	front = Rect2(outer.position + Vector2(edge - f, edge - f) / 2.0, Vector2(f, f))
-	content = Rect2(front.position + front.size * 0.14, front.size * 0.72)
+	wu = f / 196.0
+	content = front
 	slots = [front.position, Vector2(front.end.x, front.position.y), Vector2(front.position.x, front.end.y), front.end,
 		outer.position, Vector2(outer.end.x, outer.position.y), Vector2(outer.position.x, outer.end.y), outer.end]
 
@@ -128,13 +138,77 @@ static func corner_alpha(corner: Dictionary) -> float:
 	return 1.0 if bool(corner["active"]) else Kit.FAINT
 
 
-## The icon size: 17 px in the 28 px front disc, 12 px in the back's 18 px.
+## The icon size (svg font-size 17 in the r 14 front disc, 8 in the r 7 back).
 func corner_font(slot: int) -> int:
-	return int(round((17.0 if slot < 4 else 12.0) * k))
+	return int(round(maxf((17.0 if slot < 4 else 8.0) * wu, 12.0 * k)))
 
 
 func corner_radius(slot: int) -> float:
-	return (14.0 if slot < 4 else 9.0) * k
+	return (14.0 if slot < 4 else 7.0) * wu
+
+
+## The type size of the cube's own words (edge names, 01's caption): svg 7,
+## never under 12 px at the design.
+func label_size() -> int:
+	return int(round(maxf(7.0 * wu, 12.0 * k)))
+
+
+## The name of an active edge: the between's link words ("Senses ⟷ Memory:
+## record / replay — ..." -> "record / replay").
+static func edge_name(between: String) -> String:
+	var after: String = between.get_slice(": ", 1) if between.contains(": ") else between
+	return after.get_slice(" — ", 0)
+
+
+## The words drawn on the cube, each {text, at, angle, rect, color}: the four
+## active edges' names (svg: top y 90, bottom y 303, left x 15 turned -90,
+## right x 229 turned +90) and, with no active face, the face's caption under
+## it (svg y 304). Unsquashed coordinates.
+func cube_words() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if view.is_empty():
+		return out
+	var sz: int = label_size()
+	var asc: float = Kit.font().get_ascent(sz)
+	var desc: float = Kit.font().get_descent(sz)
+	var c: Vector2 = front.get_center()
+	for e in view["edges"]:
+		if not bool(e["active"]):
+			continue
+		var sa: int = int(e["slot_a"])
+		var sb: int = int(e["slot_b"])
+		var pair: Array = [mini(sa, sb), maxi(sa, sb)]
+		var t: String = edge_name(String(ScreenModel.EDGES[int(e["n"]) - 1]["between"]))
+		var tw: float = Kit.width_of(t, sz)
+		var at: Vector2
+		var angle: float = 0.0
+		var r: Rect2
+		if pair == [0, 1]:
+			at = Vector2(c.x, front.position.y - 6.0 * wu)
+			r = Rect2(at.x - tw / 2.0, at.y - asc, tw, asc + desc)
+		elif pair == [2, 3]:
+			at = Vector2(c.x, front.end.y + 11.0 * wu)
+			r = Rect2(at.x - tw / 2.0, at.y - asc, tw, asc + desc)
+		elif pair == [0, 2]:
+			at = Vector2(front.position.x - 7.0 * wu, c.y)
+			angle = -PI / 2.0
+			r = Rect2(at.x - asc, at.y - tw / 2.0, asc + desc, tw)
+		elif pair == [1, 3]:
+			at = Vector2(front.end.x + 11.0 * wu, c.y)
+			angle = PI / 2.0
+			r = Rect2(at.x - desc, at.y - tw / 2.0, asc + desc, tw)
+		else:
+			continue
+		out.append({"text": t, "at": at, "angle": angle, "rect": r, "color": Kit.FACE_EDGE, "width": tw})
+	if String(view["face"]) == "" and face != null and not (face.get("below") as Dictionary).is_empty():
+		var b: Dictionary = face.get("below")
+		var rows: PackedStringArray = Kit.fit(String(b["text"]), sz, outer.size.x, 1)
+		if rows.size() > 0:
+			var tw2: float = Kit.width_of(rows[0], sz)
+			var at2: Vector2 = Vector2(c.x, front.end.y + 12.0 * wu)
+			out.append({"text": rows[0], "at": at2, "angle": 0.0, "rect": Rect2(at2.x - tw2 / 2.0, at2.y - asc, tw2, asc + desc),
+				"color": b["color"], "width": tw2})
+	return out
 
 
 func hint_rect() -> Rect2:
@@ -301,25 +375,31 @@ func _draw() -> void:
 	var c: Vector2 = front.get_center()
 	var sc: Vector2 = squash_scale()
 	draw_set_transform(c - c * sc, 0.0, sc)
-	var fill: Color = Kit.FACE
-	fill.a = 1.0 if on_face else Kit.FAINT
-	draw_rect(front, fill, true)
+	var face_a: float = 1.0 if on_face else Kit.FAINT
+	draw_rect(front, Color(Kit.FACE, face_a), true)
+	draw_rect(front, Color(Kit.FACE_EDGE, face_a), false, 2.0 * wu)
 	for e in view["edges"]:
 		var a: Vector2 = slots[int(e["slot_a"])]
 		var b: Vector2 = slots[int(e["slot_b"])]
 		if bool(e["bright"]):
-			draw_line(a, b, Kit.BRIGHT, 2.0 * k)
+			draw_line(a, b, Kit.BRIGHT, 2.0 * wu, true)
 		elif bool(e["active"]):
-			draw_line(a, b, Kit.FACE_EDGE, 2.0 * k)
-		else:
-			draw_line(a, b, Kit.EDGE, 1.0 * k)
+			draw_line(a, b, Kit.FACE_EDGE, 2.0 * wu, true)
+		elif int(e["slot_a"]) >= 4 or int(e["slot_b"]) >= 4:
+			draw_line(a, b, Kit.EDGE, 1.0 * wu, true)
+	for word in cube_words():
+		var sz: int = label_size()
+		draw_set_transform(c - c * sc + Vector2(word["at"]) * sc, float(word["angle"]), sc)
+		draw_string(Kit.font(), Vector2(-float(word["width"]) / 2.0, 0.0), String(word["text"]),
+			HORIZONTAL_ALIGNMENT_LEFT, -1, sz, word["color"])
+		draw_set_transform(c - c * sc, 0.0, sc)
 	for q in view["corners"]:
 		var slot: int = int(q["slot"])
 		var p: Vector2 = slots[slot]
 		var r: float = corner_radius(slot)
 		var alpha: float = corner_alpha(q)
 		draw_circle(p, r, Color(Kit.PANEL, alpha))
-		draw_arc(p, r, 0.0, TAU, 32, Color(Kit.FACE_EDGE if slot < 4 else Kit.EDGE, alpha), 1.0 * k)
+		draw_arc(p, r, 0.0, TAU, 48, Color(Kit.FACE_EDGE if slot < 4 else Kit.EDGE, alpha), 1.0 * wu, true)
 		var fsz: int = corner_font(slot)
 		var icon: String = String(q["icon"])
 		var w: float = Kit.width_of(icon, fsz)

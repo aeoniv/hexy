@@ -1,33 +1,32 @@
 extends "res://ui/face.gd"
-## 06 SHARE (states[5].face, kind exchange): record chips from memory on the
-## left, the arrow with the picked record, linked peers on the right, the
-## state chip. No records and no peers on the ring: every chip dashed with
-## "—", the records line jumps to Teach, the peers line says "no Hexy near".
+## 06 SHARE (states[5].face, kind exchange), drawn as wireframes card 06: a
+## record chip from memory on the left, a linked peer on the right (rx 4),
+## the outgoing arrow between them and the incoming one under it. No records
+## and no peers on the ring: both chips dashed with "—", the records line
+## jumps to Teach, the peers line says "no Hexy near".
 
 
 func build(v: Dictionary) -> void:
-	var s: float = size.x
-	var h: float = size.y
-	var cw: float = s * 0.32
-	var ch: float = h * 0.12
-	var left: Rect2 = Rect2(0, h * 0.18, cw, ch)
-	var right: Rect2 = Rect2(s - cw, h * 0.18, cw, ch)
-	box(left, Kit.DIM, false, 1.0 * u, true)
-	text(Rect2(left.position + Vector2(3, 3) * u, Vector2(cw - 6.0 * u, 0)), "record —", fs(9), Kit.DIM, true)
-	box(right, Kit.DIM, false, 1.0 * u, true)
-	text(Rect2(right.position + Vector2(3, 3) * u, Vector2(cw - 6.0 * u, 0)), "Hexy —", fs(9), Kit.DIM, true)
-	var y: float = left.get_center().y
-	line(Vector2(left.end.x + 4.0 * u, y), Vector2(right.position.x - 4.0 * u, y), Kit.DIM, 1.0 * u, true)
-	line(Vector2(right.position.x - 10.0 * u, y - 5.0 * u), Vector2(right.position.x - 4.0 * u, y), Kit.DIM, 1.0 * u)
-	line(Vector2(right.position.x - 10.0 * u, y + 5.0 * u), Vector2(right.position.x - 4.0 * u, y), Kit.DIM, 1.0 * u)
-	var state_chip: Rect2 = Rect2(s * 0.34, h * 0.36, s * 0.32, h * 0.09)
-	box(state_chip, Kit.DIM, false, 1.0 * u, true)
-	text(Rect2(state_chip.position + Vector2(2, 2) * u, Vector2(state_chip.size.x - 4.0 * u, 0)), "—", fs(9), Kit.DIM, true)
+	var left: Rect2 = gr(4, 36, 28, 22)
+	var right: Rect2 = gr(68, 36, 28, 22)
+	box(left, Kit.DIM, false, 1.0 * w, true, gl(4))
+	label_at(left.get_center(), "—", gfs(7), Kit.DIM, left.size.x - gl(2))
+	box(right, Kit.DIM, false, 1.0 * w, true, gl(4))
+	label_at(right.get_center(), "—", gfs(7), Kit.DIM, right.size.x - gl(2))
+	line(g(34, 47), g(66, 47), Kit.DIM, 1.5 * w, true)
+	line(g(66, 47) + Vector2(-gl(4), -gl(3)), g(66, 47), Kit.DIM, 1.0 * w)
+	line(g(66, 47) + Vector2(-gl(4), gl(3)), g(66, 47), Kit.DIM, 1.0 * w)
+	line(g(66, 62), g(34, 62), Kit.DIM, 1.0 * w, true)
+	line(g(34, 62) + Vector2(gl(4), -gl(3)), g(34, 62), Kit.DIM, 1.0 * w)
+	line(g(34, 62) + Vector2(gl(4), gl(3)), g(34, 62), Kit.DIM, 1.0 * w)
 	hit(left, {"do": "absent"})
-	hit(right, {"do": "say", "text": String(v.get("peers_line", "")) + " — " + String(v.get("why", ""))})
-	var top: float = h * 0.52
-	var r: Rect2 = text(Rect2(0, top, s, 0), String(v.get("line", "")), fs(12), Kit.TEXT, true)
-	var p: Rect2 = text(Rect2(0, r.end.y + 4.0 * u, s, 0), String(v.get("peers_line", "")), fs(12), Kit.TEXT, true)
+	var peers_say: Dictionary = {"do": "say", "text": String(v.get("peers_line", "")) + " — " + String(v.get("why", ""))}
+	hit(right, peers_say)
+	var x0: float = strip_x()
+	var aw: float = size.x - 2.0 * x0
+	var top: float = g(0, 72).y
+	var r: Rect2 = text(Rect2(x0, top, aw, 0), String(v.get("line", "")), fs(7), Kit.TEXT, true)
+	var p: Rect2 = text(Rect2(x0, r.end.y, aw, 0), String(v.get("peers_line", "")), fs(7), Kit.TEXT, true)
 	hit(r, {"do": "absent"})
-	hit(p, {"do": "say", "text": String(v.get("peers_line", "")) + " — " + String(v.get("why", ""))})
-	text(Rect2(0, p.end.y + 4.0 * u, s, 0), String(v.get("why", "")), fs(10), Kit.DIM, true, rows_left(p.end.y + 4.0 * u, fs(10), 3))
+	hit(p, peers_say)
+	text(Rect2(x0, p.end.y, aw, 0), String(v.get("why", "")), fs(6.5), Kit.DIM, true, rows_left(p.end.y, fs(6.5), 3))

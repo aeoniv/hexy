@@ -15,6 +15,8 @@ const X_AT: Array[float] = [38.0 / 240.0, 92.0 / 240.0, 146.0 / 240.0]
 const GEAR_AT: float = 210.0 / 240.0
 const COLORS: Array[Color] = [Kit.ACCENT, Kit.AMBER, Kit.HEXY]
 const LONG_MS: int = 600
+## px per wireframe unit at the 400 px design (the cards are 240 wide).
+const WU: float = 400.0 / 240.0
 
 var on_gesture: Callable = Callable()
 var dials: Array[Dictionary] = []
@@ -44,6 +46,11 @@ func centre(i: int) -> Vector2:
 	return Vector2(size.x * X_AT[i], 6.0 * u + radius())
 
 
+## The gear disc: the card's r 12 against the dials' r 18.
+func gear_radius() -> float:
+	return radius() * 12.0 / 18.0
+
+
 func gear_centre() -> Vector2:
 	return Vector2(size.x * GEAR_AT, 6.0 * u + radius())
 
@@ -68,7 +75,7 @@ func note_rect(i: int) -> Rect2:
 
 
 func _note_text(i: int) -> String:
-	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(10), size.x * 0.26, 1)
+	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(10), size.x * 0.30, 1)
 	return rows[0] if rows.size() > 0 else ""
 
 
@@ -81,7 +88,8 @@ func element_rects() -> Array[Rect2]:
 		out.append(label_rect(i))
 		if note_rect(i) != Rect2():
 			out.append(note_rect(i))
-	out.append(Rect2(gear_centre() - Vector2(r, r) * 0.6, Vector2(r, r) * 1.2))
+	var gr: float = gear_radius() + 1.0 * u
+	out.append(Rect2(gear_centre() - Vector2(gr, gr), Vector2(gr, gr) * 2.0))
 	return out
 
 
@@ -91,7 +99,7 @@ func target_at(p: Vector2) -> int:
 	for i in range(3):
 		if p.distance_to(centre(i)) <= reach:
 			return i
-	if p.distance_to(gear_centre()) <= maxf(radius() * 0.6, 20.0 * u):
+	if p.distance_to(gear_centre()) <= maxf(gear_radius(), 20.0 * u):
 		return 3
 	return -1
 
@@ -150,7 +158,7 @@ func _draw() -> void:
 		var c: Vector2 = centre(i)
 		draw_circle(c, r, Kit.PANEL)
 		if bool(d["absent"]):
-			Kit.dashed_circle(self, c, r, Kit.DIM, 1.5 * u)
+			Kit.outline(self, Kit.circle_points(c, r), Kit.DIM, 1.5 * WU * u, 3.0 * WU * u)
 		else:
 			var segs: Array = d["segments"]
 			for k in range(6):
@@ -164,7 +172,7 @@ func _draw() -> void:
 			var needle: Vector2 = Vector2.from_angle(deg_to_rad(90.0 + 360.0 * int(d["needle"]) / 7.0))
 			draw_line(c, c + needle * (r - 8.0 * u), Kit.BRIGHT, 1.5 * u)
 		var lab: String = String(d["label"])
-		var lsz: int = _fs(14)
+		var lsz: int = _fs(18)
 		draw_string(Kit.font(), c + Vector2(-Kit.width_of(lab, lsz) / 2.0, Kit.font().get_ascent(lsz) / 2.0 - 1.0),
 			lab, HORIZONTAL_ALIGNMENT_LEFT, -1, lsz, Kit.DIM if bool(d["absent"]) else Kit.BRIGHT)
 		var lr: Rect2 = label_rect(i)
@@ -175,8 +183,8 @@ func _draw() -> void:
 			draw_string(Kit.font(), Vector2(nr.position.x, nr.position.y + Kit.font().get_ascent(_fs(10))),
 				_note_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(10), Kit.AMBER)
 	var g: Vector2 = gear_centre()
-	draw_circle(g, r * 0.6, Kit.PANEL)
-	draw_arc(g, r * 0.6, 0.0, TAU, 24, Kit.EDGE, 1.5 * u)
-	var gs: int = _fs(16)
+	draw_circle(g, gear_radius(), Kit.PANEL)
+	draw_arc(g, gear_radius(), 0.0, TAU, 48, Kit.EDGE, 1.5 * WU * u, true)
+	var gs: int = _fs(20)
 	draw_string(Kit.font(), g + Vector2(-Kit.width_of("⚙", gs) / 2.0, Kit.font().get_ascent(gs) / 2.0 - 1.0),
 		"⚙", HORIZONTAL_ALIGNMENT_LEFT, -1, gs, Kit.DIM)

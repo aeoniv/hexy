@@ -22,9 +22,16 @@ const AMBER := Color("#f59e0b")
 ## Opacity of everything not on the active face (interface.screen.cube).
 const FAINT: float = 0.3
 
+## The wireframes' type is monospace (font-family "Consolas, Menlo,
+## monospace"). Consolas / Menlo are not on Android, so the screen bundles
+## DejaVu Sans Mono (ui/fonts, Bitstream Vera licence + public-domain DejaVu
+## changes: free to redistribute, ui/fonts/LICENSE_DEJAVU.txt). Glyphs it has
+## not got (the colour emoji icons) come from the system fallback fonts.
+const MONO: FontFile = preload("res://ui/fonts/DejaVuSansMono.ttf")
+
 
 static func font() -> Font:
-	return ThemeDB.fallback_font
+	return MONO
 
 
 static func width_of(text: String, size: int) -> float:
@@ -80,7 +87,7 @@ static func dashed(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: 
 	var t: float = 0.0
 	while t < length:
 		ci.draw_line(a + dir * t, a + dir * minf(t + dash, length), color, width)
-		t += dash * 1.6
+		t += dash * 5.0 / 3.0
 
 
 static func dashed_circle(ci: CanvasItem, c: Vector2, r: float, color: Color, width: float) -> void:
@@ -94,3 +101,64 @@ static func dashed_rect(ci: CanvasItem, r: Rect2, color: Color, width: float, da
 	dashed(ci, Vector2(r.end.x, r.position.y), r.end, color, width, dash)
 	dashed(ci, r.end, Vector2(r.position.x, r.end.y), color, width, dash)
 	dashed(ci, Vector2(r.position.x, r.end.y), r.position, color, width, dash)
+
+
+## The outline of a rounded rect (svg rect rx), clockwise from the top left.
+static func round_points(r: Rect2, radius: float) -> PackedVector2Array:
+	var rad: float = clampf(radius, 0.0, minf(r.size.x, r.size.y) / 2.0)
+	var pts: PackedVector2Array = PackedVector2Array()
+	if rad <= 0.01:
+		return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	var centres: Array[Vector2] = [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad),
+		Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
+	var start: Array[float] = [-PI / 2.0, 0.0, PI / 2.0, PI]
+	for c in range(4):
+		for i in range(7):
+			pts.append(centres[c] + Vector2.from_angle(start[c] + PI / 2.0 * i / 6.0) * rad)
+	return pts
+
+
+## A closed outline, solid or dashed (svg stroke-dasharray "3 2": dash, then
+## two thirds of it as the gap).
+static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width: float, dash: float = 0.0) -> void:
+	if pts.size() < 2:
+		return
+	var closed: PackedVector2Array = pts.duplicate()
+	closed.append(pts[0])
+	if dash <= 0.0:
+		ci.draw_polyline(closed, color, width, true)
+		return
+	var on: bool = true
+	var left: float = dash
+	for i in range(closed.size() - 1):
+		var a: Vector2 = closed[i]
+		var b: Vector2 = closed[i + 1]
+		var seg: float = a.distance_to(b)
+		var t: float = 0.0
+		while t < seg:
+			var step: float = minf(left, seg - t)
+			if on:
+				ci.draw_line(a.lerp(b, t / seg), a.lerp(b, (t + step) / seg), color, width)
+			t += step
+			left -= step
+			if left <= 0.0001:
+				on = not on
+				left = dash if on else dash * 2.0 / 3.0
+
+
+## A rounded rect: filled and / or stroked (dashed when dash > 0).
+static func round_rect(ci: CanvasItem, r: Rect2, radius: float, fill: Color, stroke: Color, width: float, dash: float = 0.0) -> void:
+	var pts: PackedVector2Array = round_points(r, radius)
+	if fill.a > 0.0:
+		ci.draw_colored_polygon(pts, fill)
+	if stroke.a > 0.0 and width > 0.0:
+		outline(ci, pts, stroke, width, dash)
+
+
+## A circle outline as points (for dashed circles in the svg's dash rhythm).
+static func circle_points(c: Vector2, r: float) -> PackedVector2Array:
+	var n: int = clampi(int(r), 16, 72)
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i in range(n):
+		pts.append(c + Vector2.from_angle(TAU * i / n) * r)
+	return pts
