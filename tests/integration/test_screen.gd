@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_lines()
 	_test_real_ring()
 	_test_ui_gestures()
+	await _test_alive()
 	_clean()
 	quit(1 if failed else 0)
 
@@ -278,6 +279,7 @@ func _test_lines() -> void:
 	tick["needs"] = [0.6, 0.6, 0.6, 0.6, 0.6, 0.0]
 	tick["moving"] = 31
 	tick["k"] = 1
+	tick["fed"] = [true, true, true, true, true, true]
 	m.update(tick, 0)
 	m.tap_dial(2, 1000)
 	check(m.chat_line(1000)["text"] == "Hexy · Hexy: hexagram 43", "hexy dial tap: 'Hexy: hexagram 43' (%s)" % m.chat_line(1000)["text"])
@@ -310,6 +312,31 @@ func _test_lines() -> void:
 	m.go(1, 100000)
 	m.tap_strut(5, 101000)
 	check(String(m.chat_line(101000)["text"]).begins_with("Hexy · connection: 0.00 (fruitless / pC1)"), "strut tap: need, value, chemistry")
+	var partly: Dictionary = tick.duplicate()
+	partly["fed"] = [true, false, true, true, true, true]
+	m.update(partly, 0)
+	check(m.dials_view()[2]["note"] == "unfed: food", "some needs fed: the dial names the unfed ones")
+	m.hold_dial(2, 102000)
+	check(String(m.chat_line(102000)["text"]).contains("food 0.60/0.5 (unfed)"), "the hold marks each unfed need")
+	m.update(tick, 0)
+	# Voice: NO_VOICE only while the voice is not available.
+	var avail: Dictionary = tick.duplicate()
+	avail["voice_available"] = true
+	avail["line"] = null
+	m.update(avail, 0)
+	check(m.chat_line(200000)["text"] == "", "voice available with no line: no line is drawn, not the no-voice line")
+	m.update(tick, 0)
+	check(m.chat_line(200000)["text"] == NO_VOICE, "voice not available: the fixed no-voice line")
+	# 08: every dial tap opens the Dials group, the world dial too.
+	m.go(8, 300000)
+	m.tap_dial(1, 301000)
+	check(m.out_group == "Dials", "08: a world dial tap opens the Dials thresholds")
+	# A jump during the turn is ignored, like a move.
+	m.go(3, 400000)
+	check(not m.go(5, 400300) and not m.key(1, 400300) and m.state == 3, "keys / jumps during the 0.65 s turn are ignored")
+	m.gear(400400)
+	m.centre_tap(400500)
+	check(m.state == 3, "gear and centre during the turn are ignored")
 	m.tap_chat_line(102000)
 	check(m.chat_line(102000)["full"] and not m.chat_line(106100)["full"], "a chat line tap shows it whole for 4 s")
 
@@ -322,6 +349,12 @@ func _test_real_ring() -> void:
 	m.update(out, 0)
 	var hexy: Dictionary = m.dials_view()[2]
 	check(not hexy["absent"] and (hexy["segments"] as Array).size() == 6, "real tick: the hexy dial reads X")
+	check(out.fed == [false, false, false, false, false, false] and hexy["note"] == ScreenModel.UNFED,
+		"real tick at launch: the hexy dial is marked 'unfed since launch' (the seed fills, not a reading)")
+	m.hold_dial(2, 100)
+	check(String(m.chat_line(100)["text"]).contains("— unfed since launch"), "real tick: the hexy dial hold says unfed since launch")
+	m.tap_dial(2, 200)
+	check(String(m.chat_line(200)["text"]).ends_with("— unfed since launch"), "real tick: the hexy dial tap says unfed since launch")
 	var lit: int = 0
 	for i in range(6):
 		if (int(out.X) >> i) & 1 == 1:
@@ -336,11 +369,16 @@ func _test_real_ring() -> void:
 	for nb in v7["neighbours"]:
 		nb_ok = nb_ok and (int(nb["bits"]) ^ int(out.X)) == 1 << (int(nb["line"]) - 1)
 	check(nb_ok, "07: each neighbour is X with one line flipped")
+	check(v7["unfed_note"] == ScreenModel.UNFED, "07: the pair and neighbours of a launch X are marked unfed since launch")
 	var v1: Dictionary = m.face_view(1)
-	var same: bool = true
-	for i in range(6):
-		same = same and is_equal_approx(float(v1["struts"][i]["value"]), float(out.needs[i]))
-	check(same and not v1["absent"], "01: the six struts are the ring's six needs")
+	check((v1["struts"] as Array).all(func(st): return st["unfed"]) and v1["unfed_note"] == ScreenModel.UNFED,
+		"01 at launch: every strut is marked unfed (grey, 'needs unfed since launch'), not drawn as a reading")
+	m.go(1, 1000)
+	var sh: Control = _screen(m, SIZES[0])
+	sh.call("refresh", 2000)
+	var texts: Array = (sh.get("cube").get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return it["text"])
+	check(texts.has("needs unfed since launch"), "01 draws 'needs unfed since launch'")
+	sh.free()
 	check(v1["dashed"] == (out.tier != "real"), "01: struts dashed exactly while the brain tier is not real (%s)" % str(out.tier))
 	m.out_group = "Language model"
 	var rows: Array = m.face_view(8)["rows"]
@@ -350,10 +388,36 @@ func _test_real_ring() -> void:
 	var period: Array = m.face_view(8)["rows"].filter(func(r): return r["label"] == "period_ms")
 	check(period.size() == 1 and period[0]["value"] == str(ring.config.get_value("senses.period_ms")),
 		"08 senses: the config drawer's real value")
+	m.out_group = "Connect"
+	check(m.face_view(8)["rows"][0]["value"] == "unavailable", "08 connect: the mesh is 'unavailable' while the ring says so")
+	var mt: Dictionary = out.duplicate()
+	mt["mesh_available"] = true
+	m.update(mt, 0)
+	check(m.face_view(8)["rows"][0]["value"] == "available, not started", "08 connect: available is not started")
+	ring.close()
+
+
+## With the tree alive -- the app scene itself (hexy_view, its ring, its
+## screen) ticking, plus a screen of our own -- no HTTPRequest exists.
+func _test_alive() -> void:
+	var m = ScreenModel.new()
+	m.update(_nothing(), 0)
+	var live: Control = _screen(m, SIZES[1])
+	var app: Node = (load("res://scenes/hexy.tscn") as PackedScene).instantiate()
+	root.add_child(app)
+	await process_frame
+	await process_frame
+	for n in range(1, 9):
+		app.get("model").call("go", n, Time.get_ticks_msec() + n * 1000)
+		app.call("step")
+	await process_frame
 	var http: Array = []
 	_find_http(root, http)
-	check(http.is_empty(), "no HTTPRequest exists: nothing fetched without a tap")
-	ring.close()
+	check(app.get("screen") != null and (app.get("screen") as Control).is_inside_tree() and live.is_inside_tree()
+		and http.is_empty(), "with the app (all 8 states) and a screen alive and ticking, no HTTPRequest exists %s" % str(http))
+	app.queue_free()
+	live.queue_free()
+	await process_frame
 
 
 func _test_ui_gestures() -> void:
@@ -366,17 +430,38 @@ func _test_ui_gestures() -> void:
 	cube.call("press", c, 1000)
 	cube.call("release", c + Vector2(0, -80), 1100)
 	check(m.state == 7, "a real press/release on the scene: swipe up -> 07 (%d)" % m.state)
+	m.turn_until_ms = 0
 	var dials: Control = s.get("dials")
 	dials.call("press", dials.call("gear_centre"), 5000)
 	dials.call("release", 5050)
 	check(m.state == 8, "the gear opens 08")
-	m.go(2, 10000)
+	m.turn_until_ms = 0
+	m.go(2, 0)
+	m.turn_until_ms = 0
 	s.call("refresh", 20000)
 	cube.call("press", (cube.get("slots") as Array)[0], 21000)
 	cube.call("poll_long", 21700)
 	check(m.held_corner == "111", "holding a corner 600 ms holds it")
 	cube.call("release", (cube.get("slots") as Array)[0], 21800)
 	check(m.held_corner == "", "release restores")
+	# Double tap: only the reach flip, the single tap's action never fires.
+	var corner: Vector2 = (cube.get("slots") as Array)[0]
+	m.say("before", Time.get_ticks_msec())
+	cube.call("press", corner, 30000)
+	cube.call("release", corner, 30050)
+	cube.call("press", corner, 30150)
+	cube.call("release", corner, 30200)
+	cube.call("poll_tap", 31000)
+	check(m.state == 5 and m.chat_line(Time.get_ticks_msec())["text"] == "Hexy · before",
+		"a double tap fires only the reach flip (02 -> %02d), no corner line" % m.state)
+	m.turn_until_ms = 0
+	s.call("refresh")
+	corner = (cube.get("slots") as Array)[0]
+	cube.call("press", corner, 40000)
+	cube.call("release", corner, 40050)
+	check(m.chat_line(Time.get_ticks_msec())["text"] == "Hexy · before", "a single tap waits out the double-tap window")
+	cube.call("poll_tap", 40400)
+	check(String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · Brain:"), "then it acts: the corner's situation (05: Brain top-left)")
 	var chat: Control = s.get("chat")
 	var prompt: LineEdit = chat.get("prompt")
 	check((chat.get("send_button") as Button).disabled, "send disabled while the prompt is empty")
