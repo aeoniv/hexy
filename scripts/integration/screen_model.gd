@@ -263,12 +263,17 @@ var rec_off: Array[String] = []
 var picked: int = 0
 var to_peer: String = ""
 var peer: String = ""
-## 04: the need picked before recording.
+## 04: the need picked before recording -- the one the skill RESTORES when
+## someone completes it in 03 (completion -> receipt -> feeds that need).
 var teach_need: String = "body"
+const TEACH_NEEDS_LABEL: String = "this skill restores:"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
 var override: Dictionary = {}
 var card_field: String = ""
+## 04: the backend's reason for the last refused Save, kept on the name card
+## while the finished draft is open (cleared when it closes).
+var teach_why: String = ""
 
 var _line: String = ""
 var _line_until_ms: int = 0
@@ -666,6 +671,8 @@ func tap_edge(i: int, now_ms: int) -> void:
 func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
+	if _dict("teach").get("state") != "finished":
+		teach_why = ""
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
@@ -855,8 +862,12 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 	if ring != null and is_instance_valid(ring) and ring.has_method("act"):
 		var r: Variant = ring.call("act", id, args)
 		if r is Dictionary:
-			var d: Dictionary = r
-			return {"ok": d.get("ok") == true, "reason": String(d.get("reason", "")) if d.get("reason") != null else ""}
+			# ok / reason normalised; the backend's other fields (a saved
+			# skill's row, ...) pass through.
+			var d: Dictionary = (r as Dictionary).duplicate()
+			d["ok"] = d.get("ok") == true
+			d["reason"] = String(d.get("reason", "")) if d.get("reason") != null else ""
+			return d
 		return {"ok": false, "reason": "no answer: " + id}
 	return {"ok": false, "reason": "not built: " + id}
 
@@ -887,8 +898,9 @@ func card_view() -> Dictionary:
 				return {"visible": true, "kind": "keep", "text": "Keep %s from %s?" % [e.get("item", ""), e.get("peer_name", "")],
 					"accept": "Keep", "dismiss": "Refuse", "field": false, "event": String(e.get("id", ""))}
 	if override.is_empty() and state == 4 and _dict("teach").get("state") == "finished":
+		# A refused Save keeps the backend's reason on the card, next to Save.
 		return {"visible": true, "kind": "name", "text": "%d steps recorded · what is this called?" % int(_dict("teach").get("steps", 0)),
-			"accept": "Save", "dismiss": "Discard", "field": true}
+			"accept": "Save", "dismiss": "Discard", "field": true, "why": teach_why}
 	if not override.is_empty():
 		return {"visible": true, "kind": "choice", "text": String(override["text"]), "accept": String(override["accept"]),
 			"dismiss": String(override["dismiss"]), "field": false}
@@ -942,11 +954,7 @@ func card_accept(now_ms: int) -> Dictionary:
 		_do_reason("share_keep", {"event": String(c["event"])}, now_ms)
 		return {}
 	if String(c["kind"]) == "name" and state == 4:
-		if card_field.strip_edges() == "":
-			return {"focus_field": true}
-		if bool(_do_reason("teach_save", {"name": card_field.strip_edges()}, now_ms)["ok"]):
-			card_field = ""
-		return {}
+		return teach_save(now_ms)
 	match String(c["kind"]):
 		"permission":
 			ok = _do("allow_all", {}, "", now_ms)
@@ -986,8 +994,10 @@ func card_dismiss(now_ms: int) -> void:
 		_do_reason("share_refuse", {"event": String(c["event"])}, now_ms)
 		return
 	if String(c["kind"]) == "name" and state == 4:
-		_do_reason("teach_discard", {}, now_ms)
+		if bool(_do_reason("teach_discard", {}, now_ms)["ok"]):
+			_draft_closed()
 		card_field = ""
+		teach_why = ""
 		return
 	match String(c["kind"]):
 		"step":
@@ -1002,7 +1012,48 @@ func card_dismiss(now_ms: int) -> void:
 		_fold()
 
 
-# --- dials (extras.ts readDial) ------------------------------------------------------------
+## 04 Save (the name card's accept, or Enter in its field): the name goes to
+## the backend as typed. Saved -> the draft closes here at once (the skill
+## joins 03 / 06's lists without waiting for the next tick) and the line
+## says the backend's "saved ..."; refused -> the backend's reason stays on
+## the line until the next tap and on the card while the draft is open.
+## Returns {focus_field} when the name is what is missing.
+func teach_save(now_ms: int) -> Dictionary:
+	_tapped()
+	var name: String = card_field.strip_edges()
+	var r: Dictionary = act("teach_save", {"name": name})
+	var reason: String = String(r["reason"])
+	if bool(r["ok"]):
+		card_field = ""
+		teach_why = ""
+		_draft_closed(r.get("skill"))
+		say(reason if reason != "" else "saved " + name, now_ms)
+		return {"saved": true}
+	teach_why = reason if reason != "" else "not built: teach_save"
+	say(teach_why, now_ms, true)
+	return {"focus_field": name == ""}
+
+
+## The draft closed by a Save or Discard the backend accepted: the tick this
+## model holds says so until the ring's next tick (which agrees).
+func _draft_closed(skill: Variant = null) -> void:
+	var t: Dictionary = tick.duplicate()
+	t["teach"] = null
+	if skill is Dictionary:
+		var sk: Dictionary = skill
+		for k in ["skills", "records"]:
+			var rows: Array = (t.get(k) as Array).duplicate() if t.get(k) is Array else []
+			var have: bool = false
+			for x in rows:
+				if x is Dictionary and String((x as Dictionary).get("id", "")) == String(sk.get("id", "")):
+					have = true
+			if not have:
+				rows.append(sk.duplicate())
+			t[k] = rows
+	tick = t
+
+
+# --- dials (extras.ts readDial)------------------------------------------------------------
 
 ## The three dials: absent (dashed ring, no needle, '—') or lit segments,
 ## needle = count of lit (world: the distance), marks on changing lines.
@@ -1275,10 +1326,29 @@ func _record_view() -> Dictionary:
 	if t.is_empty() and not human_here():
 		return {"kind": "record", "absent": true, "line": NO_RECORD_SENSE, "button": "Allow all", "why": GAPS["recorder"]}
 	var need: String = String(t.get("need", teach_need))
+	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
 	return {"kind": "record", "absent": false, "state": st, "recording": st == "recording", "need": need,
 		"needs": STRUTS.map(func(s): return String(s["need"])), "elapsed": t.get("elapsed_s"),
-		"steps": int(t.get("steps", 0)), "senses": t.get("senses", []) if t.get("senses") is Array else [],
-		"off": rec_off.duplicate()}
+		"steps": int(t.get("steps", 0)), "senses": senses, "off": rec_off.duplicate(),
+		"needs_label": TEACH_NEEDS_LABEL, "hint": _record_hint(st, senses)}
+
+
+## 04: what the recorder takes in, in plain words -- the draft's own senses,
+## else the ones reading now (the backend records the live body / sound rows).
+func _record_hint(st: String, senses: Array) -> String:
+	var src: Array = senses
+	if st == "":
+		src = []
+		if _signal_value(human_signals()[2]) != null:
+			src.append("body")
+		if _signal_value(human_signals()[1]) != null:
+			src.append("sound")
+	var words: PackedStringArray = PackedStringArray()
+	for s in src:
+		words.append({"body": "your movement", "sound": "sound"}.get(String(s), String(s)))
+	if words.is_empty():
+		return "records movement or sound — none is reading now"
+	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
 
 
 ## 05 radar: the mesh off -> Connect (mesh_start) with why; on -> the rings
@@ -1443,7 +1513,7 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		# 04
 		"need":
 			teach_need = String(a["need"])
-			say("record for %s" % teach_need, now_ms)
+			say("this skill will restore %s" % teach_need, now_ms)
 		"rec":
 			var st: String = String(v.get("state", ""))
 			if st == "recording":
@@ -1457,7 +1527,10 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		"teach_finish":
 			_do_reason("teach_finish", {}, now_ms)
 		"teach_discard":
-			_do_reason("teach_discard", {}, now_ms)
+			if bool(_do_reason("teach_discard", {}, now_ms)["ok"]):
+				_draft_closed()
+				card_field = ""
+				teach_why = ""
 		"mark":
 			say("step %d" % int(a["k"]), now_ms)
 		"chip":
@@ -1603,7 +1676,9 @@ func _group_items(g: String) -> Array[Dictionary]:
 			out.append({"type": "row", "label": "pack", "sub": str(packs.get("brain", "ffbrain-flywire-v1 hash")),
 				"value": "present" if String(packs.get("brain", "")) == "present" else "—"})
 			out.append({"type": "row", "label": "needs", "sub": "six needs and their chemistries", "value": "DA · NPF · OA · GABA/5-HT · ACh · Fru"})
-			out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
+			# The pack on the device: nothing to download.
+			if String(packs.get("brain", "")) != "present":
+				out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
 		"Add-ons":
 			var grants: Dictionary = _dict("grants")
 			for i in range(6):
@@ -1629,7 +1704,8 @@ func _group_items(g: String) -> Array[Dictionary]:
 				"value": "present" if String(packs.get("voice", "")) == "present" else "—"})
 			out.append({"type": "row", "label": "Qwen", "sub": str(tick.get("voice_why", "")) if tick.get("voice_why") != null else "",
 				"value": "loaded" if has_voice() else "unavailable"})
-			out.append({"type": "act", "label": "Download", "do": "download", "pack": "voice"})
+			if String(packs.get("voice", "")) != "present":
+				out.append({"type": "act", "label": "Download", "do": "download", "pack": "voice"})
 		"Memory":
 			var recs: Array = _list("records")
 			out.append({"type": "row", "label": "records", "sub": "skills taught or kept", "value": str(recs.size()) if not recs.is_empty() else "—"})

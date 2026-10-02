@@ -325,6 +325,13 @@ func _draw_item(ci: CanvasItem, e: Dictionary, r: Rect2) -> void:
 	var x: float = r.position.x + 14.0 * u
 	var right_w: float = r.size.x * 0.45 + 14.0 * u
 	var label_w: float = r.size.x - 28.0 * u - (right_w if t in ["slider", "text", "select"] else 60.0 * u)
+	# A row's value takes what it needs up to 45 % of the row (elided past
+	# that); the label and sub get the rest, so the two never overlap.
+	var row_val: String = str(e.get("value", "—"))
+	var val_w: float = 0.0
+	if t == "row":
+		val_w = minf(Kit.width_of(row_val, _fs(13), Kit.sans_bold()), r.size.x * 0.45)
+		label_w = r.size.x - 28.0 * u - val_w - 10.0 * u
 	var sub: String = String(e.get("sub", ""))
 	var lh: float = Kit.sans().get_height(_fs(13))
 	var top: float = r.get_center().y - (lh + (Kit.font().get_height(_fs(10)) if sub != "" else 0.0)) / 2.0
@@ -338,10 +345,11 @@ func _draw_item(ci: CanvasItem, e: Dictionary, r: Rect2) -> void:
 	var rx: float = r.end.x - 14.0 * u
 	match t:
 		"row":
-			var val: String = str(e.get("value", "—"))
+			var vrows: PackedStringArray = Kit.fit(row_val, _fs(13), val_w + 1.0, 1, Kit.sans_bold())
+			var val: String = vrows[0] if vrows.size() > 0 else ""
 			var vw: float = Kit.width_of(val, _fs(13), Kit.sans_bold())
-			ci.draw_string(Kit.sans_bold(), Vector2(rx - minf(vw, 120.0 * u), r.get_center().y + Kit.sans_bold().get_ascent(_fs(13)) / 2.0 - 2.0 * u), val,
-				HORIZONTAL_ALIGNMENT_LEFT, 120.0 * u, _fs(13), Kit.INK)
+			ci.draw_string(Kit.sans_bold(), Vector2(rx - vw, r.get_center().y + Kit.sans_bold().get_ascent(_fs(13)) / 2.0 - 2.0 * u), val,
+				HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(13), Kit.INK)
 		"switch":
 			var on: Variant = e.get("on")
 			var box: Rect2 = Rect2(Vector2(rx - 18.0 * u, r.get_center().y - 9.0 * u), Vector2(18.0, 18.0) * u)

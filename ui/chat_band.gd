@@ -10,7 +10,10 @@ extends Control
 ##           (12px #e2e8f0) left, accept (filled accent, #04121c, bold) and
 ##           dismiss (1 px rgba(255,255,255,0.15), #cbd5e1) right, 11px,
 ##           radius 12, min-height 36. Hidden = the row stays reserved
-##           (visibility hidden): no model, no card
+##           (visibility hidden): no model, no card. A name card (04)
+##           holds a field; Save and Enter hand its text; a refused Save's
+##           reason replaces the question above the field (gold). While the
+##           soft keyboard is open the screen lifts the band onto it
 ##   prompt  .floating-bar, 48 px: rgba(10,16,28,0.7), 1 px
 ##           rgba(56,189,248,0.25), radius 24, padding 0 8 0 18; the field
 ##           13px white, placeholder 12px rgba(148,163,184,0.4); send "↑"
@@ -35,14 +38,19 @@ var send_button: Button
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	accept_button = _button("Accept")
-	accept_button.pressed.connect(func(): _emit("card_accept", null))
+	# Save hands the field's text as it is now; Enter on the keyboard does
+	# the same as Save.
+	accept_button.pressed.connect(func(): _emit("card_accept", field.text if field.visible else null))
 	dismiss_button = _button("Dismiss")
 	dismiss_button.pressed.connect(func(): _emit("card_dismiss", null))
 	field = LineEdit.new()
 	field.name = "CardField"
 	field.placeholder_text = "…"
+	field.keep_editing_on_text_submit = true
 	field.text_changed.connect(func(t: String): _emit("card_field", t))
-	field.text_submitted.connect(func(_t: String): _emit("card_accept", null))
+	field.text_submitted.connect(func(t: String): _emit("card_accept", t))
+	field.focus_entered.connect(func(): _emit("editing", null))
+	field.focus_exited.connect(func(): _emit("editing", null))
 	add_child(field)
 	prompt = LineEdit.new()
 	prompt.name = "Prompt"
@@ -51,8 +59,12 @@ func _init() -> void:
 		_sync_send()
 		_emit("typing", t.length()))
 	prompt.text_submitted.connect(func(_t: String): _send())
-	prompt.focus_entered.connect(queue_redraw)
-	prompt.focus_exited.connect(queue_redraw)
+	prompt.focus_entered.connect(func():
+		queue_redraw()
+		_emit("editing", null))
+	prompt.focus_exited.connect(func():
+		queue_redraw()
+		_emit("editing", null))
 	add_child(prompt)
 	send_button = _button("Send")
 	send_button.pressed.connect(_send)
@@ -146,8 +158,19 @@ func show_view(p_line: Dictionary, p_card: Dictionary) -> void:
 	accept_button.visible = vis
 	dismiss_button.visible = vis
 	field.visible = vis and bool(card.get("field", false))
+	if not field.visible:
+		# The card closed (saved / discarded): the next one starts empty and
+		# the keyboard goes with the focus.
+		if field.has_focus():
+			field.release_focus()
+		field.text = ""
 	_layout_card()
 	queue_redraw()
+
+
+## A field of the band has focus (the keyboard may be open).
+func editing() -> bool:
+	return field.has_focus() or prompt.has_focus()
 
 
 ## The line row alone (redrawn while a timed line runs).
@@ -218,10 +241,21 @@ func _draw() -> void:
 		var tx: float = cr.position.x + 14.0 * u
 		var tw: float = accept_button.position.x - 8.0 * u - tx
 		if bool(card.get("field", false)):
-			var sfs: int = maxi(6, int(round(10.0 * u)))
-			var r1: PackedStringArray = Kit.fit(String(card.get("text", "")), sfs, tw, 1)
-			if r1.size() > 0:
-				draw_string(Kit.font(), Vector2(tx, cr.position.y + 8.0 * u + Kit.font().get_ascent(sfs)), r1[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Kit.MUTED)
+			# The question, or -- after a refused Save -- the backend's reason,
+			# next to Save while the card is open.
+			var why: String = String(card.get("why", ""))
+			if why != "":
+				# Two small rows above the field.
+				var wfs: int = maxi(6, int(round(8.0 * u)))
+				var wl: float = 10.0 * u
+				var wr: PackedStringArray = Kit.fit(why, wfs, tw, 2)
+				for i in range(wr.size()):
+					draw_string(Kit.font(), Vector2(tx, cr.position.y + 4.0 * u + i * wl + Kit.font().get_ascent(wfs)), wr[i], HORIZONTAL_ALIGNMENT_LEFT, -1, wfs, Kit.GOLD)
+			else:
+				var sfs: int = maxi(6, int(round(10.0 * u)))
+				var r1: PackedStringArray = Kit.fit(String(card.get("text", "")), sfs, tw, 1)
+				if r1.size() > 0:
+					draw_string(Kit.font(), Vector2(tx, cr.position.y + 8.0 * u + Kit.font().get_ascent(sfs)), r1[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Kit.MUTED)
 			draw_line(Vector2(field.position.x, field.position.y + field.size.y), field.position + field.size, Color(Kit.ACCENT, 0.4), 1.0 * u)
 		else:
 			var cfs: int = maxi(6, int(round(12.0 * u)))

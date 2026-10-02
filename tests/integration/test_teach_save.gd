@@ -1,0 +1,256 @@
+extends SceneTree
+## OWN TEST (s8 teach fix): 04 Teach's Save through the SAME path the phone
+## uses -- the screen (ui/screen.gd) over the model over a real ring with the
+## real skill engine on the toy pack, rows fed through the live senses'
+## provider seam at 16 Hz (the clock of tests/integration/test_teach_learn.gd).
+## A22 report: Save after a recording on a still phone did nothing visible.
+##   refused   a still recording: Save (button, the field's text as it is
+##             now) -> the backend refuses; its reason stays on the chat line
+##             (no 4 s timeout) and on the name card while the draft is open;
+##             nothing is written; Enter (text_submitted) does the same
+##   saved     a moving recording: Enter -> saved; the draft closes at once,
+##             the skill is in 03's and 06's lists before the next tick, the
+##             line says "saved ...", the field empties; the next ring tick's
+##             `skills` holds it
+##   keyboard  with the soft keyboard open the chat band (name field, Save)
+##             sits above it
+##   words     04 says what the need chips mean and what is recorded
+##   08        Brain: no Download while the pack is present
+
+const Ring = preload("res://scripts/integration/ring.gd")
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const ScreenScript = preload("res://ui/screen.gd")
+const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+const TOY_PACK: String = "res://tests/golden/ffbrain-toy-pack"
+const RECEIPTS: String = "user://test_ts_receipts.json"
+
+var failed: bool = false
+var _iso: Array = []
+var _mode: String = "none"
+var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
+var _t: int = 0
+var ring = null
+var m = null
+var s: Control = null
+
+
+func _initialize() -> void:
+	_iso = Isolate.paths("ts")
+	_clean()
+	_rng.seed = 7
+	FlyConnectomeScript.override_pack_dir = TOY_PACK
+	ring = Ring.new(RECEIPTS)
+	ring.config.autosave = false
+	ring.actions.live.motion_provider = _motion
+	ring.actions.live.has_motion_sensors = true
+	_t = 50_000_000
+	m = ScreenModel.new()
+	m.config = ring.config
+	m.ring = ring
+	s = ScreenScript.new()
+	root.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.position = Vector2.ZERO
+	s.size = Vector2(720, 1605)
+	_tick()
+	s.call("bind", m)
+	m.turn_until_ms = 0
+	m.go(4, 0)
+	m.turn_until_ms = 0
+	_run(1.0, "still")
+	_refused()
+	_saved()
+	_keyboard()
+	_brain_fold()
+	s.free()
+	m.ring = null
+	m.config = null
+	ring.close()
+	FlyConnectomeScript.override_pack_dir = ""
+	_clean()
+	Isolate.clean(_iso)
+	quit(1 if failed else 0)
+
+
+func _motion() -> Dictionary:
+	if _mode == "none":
+		return {}
+	var j: float = 0.08
+	var accel: Vector3 = Vector3(_rng.randfn(0.0, j), -9.6 + _rng.randfn(0.0, j), _rng.randfn(0.0, j))
+	var gyro: Vector3 = Vector3(_rng.randfn(0.0, j * 0.4), _rng.randfn(0.0, j * 0.4), _rng.randfn(0.0, j * 0.4))
+	if _mode == "still":
+		# A phone lying on a table: gravity and a sensor's noise floor.
+		accel = Vector3(_rng.randfn(0.0, 0.002), -9.81 + _rng.randfn(0.0, 0.002), _rng.randfn(0.0, 0.002))
+		gyro = Vector3(_rng.randfn(0.0, 0.0005), _rng.randfn(0.0, 0.0005), _rng.randfn(0.0, 0.0005))
+	elif _mode == "wave":
+		var sw: float = float(_t - 40_000_000) / 1000.0
+		accel += Vector3(3.0 * sw, 0.0, 0.0)
+		gyro.z += 1.0 * sw
+	return {"accel": accel, "gyro": gyro}
+
+
+## One ring tick handed to the model and drawn, as hexy_view.step does.
+func _tick() -> Dictionary:
+	var out: Dictionary = ring.tick(_t)
+	m.update(out, _t)
+	if s.get("model") != null:
+		s.call("refresh", _t)
+	return out
+
+
+func _run(seconds: float, mode: String) -> void:
+	_mode = mode
+	var end: int = _t + int(seconds * 1000.0)
+	var next_tick: int = _t + 1000
+	while _t < end:
+		_t += 63
+		ring.actions.live.poll(_t)
+		if _t >= next_tick:
+			_tick()
+			next_tick += 1000
+
+
+func _chat() -> Control:
+	return s.get("chat")
+
+
+func _field() -> LineEdit:
+	return _chat().get("field")
+
+
+## The face's drawn texts.
+func _texts() -> String:
+	var f: Control = s.get("cube").get("face")
+	return " | ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
+
+
+func _record(seconds: float, mode: String, need: String) -> void:
+	s.call("gesture", "face", {"do": "need", "need": need})
+	s.call("gesture", "face", {"do": "rec"})
+	check(m.tick.get("teach") != null or _tick().get("teach") != null, "04: the red dot starts a recording (%s)" % m.chat_line(Time.get_ticks_msec())["text"])
+	_run(seconds, mode)
+	s.call("gesture", "face", {"do": "teach_finish"})
+	_tick()
+
+
+func _refused() -> void:
+	_record(5.0, "still", "rest")
+	var card: Dictionary = m.card_view()
+	check(card["visible"] and card["kind"] == "name" and _field().visible, "a finished draft: the name card with its field and Save")
+	# The field holds a name the model never heard through text_changed (an
+	# IME that did not report it): Save hands the field's text as it is.
+	_field().text = "lying still"
+	var acc: Button = _chat().get("accept_button")
+	check(acc.visible and acc.text == "Save", "Save is on the card")
+	acc.pressed.emit()
+	var t_ui: int = Time.get_ticks_msec()
+	var direct: Dictionary = ring.act("teach_save", {"name": "lying still"})
+	var why: String = String(direct.reason)
+	check(not bool(direct.ok) and why != "", "a still recording: the backend refuses the save (%s)" % why)
+	check(m.teach_why == why and m.card_view()["why"] == why, "the refusal's reason is on the name card, next to Save (%s)" % m.teach_why)
+	check(String(m.chat_line(t_ui + 20_000)["text"]) == "Hexy · " + why, "and stays on the chat line long enough to read (still there 20 s later)")
+	_tick()
+	_run(2.0, "still")
+	check(m.card_view()["why"] == why and String(m.tick.teach.state) == "finished",
+		"ticks later the draft is still open and the card still says why")
+	check(m.tick.skills.is_empty() and ring.actions.skill_store.records.is_empty()
+		and not FileAccess.file_exists(ring.actions.skill_store.path), "nothing saved, nothing written")
+	# Enter on the keyboard: the same as Save.
+	var before: int = m.teach_why.length()
+	m.teach_why = ""
+	_field().text_submitted.emit("lying still")
+	check(m.teach_why == why and before > 0, "Enter (text_submitted) does what Save does: the same refusal")
+	# An empty name: the backend's own reason, the field takes focus.
+	_field().text = ""
+	acc.pressed.emit()
+	check(m.teach_why == "a skill needs a name" and String(m.chat_line(Time.get_ticks_msec() + 10_000)["text"]).ends_with("a skill needs a name"),
+		"an empty name: the backend's reason, kept")
+	# Discard the still draft.
+	(_chat().get("dismiss_button") as Button).pressed.emit()
+	check(m.tick.get("teach") == null and m.teach_why == "" and not _field().visible, "Discard: the draft and its reason are gone")
+
+
+func _saved() -> void:
+	_record(5.0, "wave", "body")
+	check(m.card_view()["visible"] and m.card_view()["why"] == "", "a moving recording: the name card, no reason yet")
+	_field().text = "wave"
+	_field().text_changed.emit("wave")
+	_field().text_submitted.emit("wave")
+	var now: int = Time.get_ticks_msec()
+	check(String(m.chat_line(now)["text"]).begins_with("Hexy · saved wave"), "Enter saves: the line says '%s'" % m.chat_line(now)["text"])
+	check(m.tick.get("teach") == null and not m.card_view()["visible"] and not _field().visible and _field().text == "",
+		"the draft closes at once; the field is gone and empty")
+	var names3: Array = (m.face_view(3)["skills"] as Array).map(func(r): return String(r.get("name", "")))
+	check(names3.has("wave"), "03 Learn lists it before the next tick %s" % str(names3))
+	m.turn_until_ms = 0
+	m.go(6, 0)
+	m.turn_until_ms = 0
+	check(int(m.face_view(6)["records"]) >= 1 and String(m.face_view(6)["record"]) == "wave", "06 Share has it to send")
+	m.turn_until_ms = 0
+	m.go(4, 0)
+	m.turn_until_ms = 0
+	var out: Dictionary = _tick()
+	check((out.skills as Array).size() == 1 and String(out.skills[0].name) == "wave" and String(out.skills[0].need) == "body"
+		and out.teach == null, "the ring's next tick: skills holds wave (need body), no draft")
+	check(FileAccess.file_exists(ring.actions.skill_store.path), "the skill file is written")
+
+
+func _keyboard() -> void:
+	s.call("gesture", "face", {"do": "rec"})
+	_run(4.0, "wave")
+	s.call("gesture", "face", {"do": "teach_finish"})
+	_tick()
+	s.set("keyboard_override", 600.0)
+	s.call("refresh", _t)
+	var chat: Control = _chat()
+	var acc: Button = chat.get("accept_button")
+	var top_of_kb: float = s.size.y - 600.0
+	var acc_r: Rect2 = Rect2(chat.position + acc.position, acc.size)
+	var fld_r: Rect2 = Rect2(chat.position + _field().position, _field().size)
+	check(chat.position.y + chat.size.y <= top_of_kb + 0.5 and acc_r.end.y <= top_of_kb and fld_r.end.y <= top_of_kb and acc.visible,
+		"keyboard open: the band, the name field and Save sit above it (%s, kb top %.0f)" % [str(acc_r), top_of_kb])
+	var cube: Control = s.get("cube")
+	check(cube.position.y + cube.size.y <= chat.position.y + 0.5, "and the scene shrinks above the band")
+	s.set("keyboard_override", 0.0)
+	s.call("refresh", _t)
+	check(absf(chat.position.y + chat.size.y - s.size.y) < 0.5, "keyboard closed: the band is back at the bottom")
+	s.set("keyboard_override", -1.0)
+	(chat.get("dismiss_button") as Button).pressed.emit()
+	# The words on 04.
+	_tick()
+	var v: Dictionary = m.face_view(4)
+	var texts: String = _texts()
+	check(String(v["needs_label"]) == "this skill restores:" and texts.contains("this skill restores:"),
+		"04 says what the need chips mean (%s)" % texts.left(120))
+	check(String(v["hint"]).contains("movement") and texts.contains(String(v["hint"])), "04 says what is recorded (%s)" % v["hint"])
+	# Recording, with the label and hint added, everything still fits the face.
+	s.call("gesture", "face", {"do": "rec"})
+	_run(1.0, "wave")
+	var f: Control = s.get("cube").get("face")
+	var fr: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
+	var out_of: Array = (f.get("items") as Array).filter(func(it): return not fr.encloses(it["rect"]))
+	check(out_of.is_empty() and _texts().contains("Finish"), "04 recording at 1080 x 2408: every element inside the face %s" % str(out_of.slice(0, 2)))
+	s.call("gesture", "face", {"do": "teach_discard"})
+
+
+func _brain_fold() -> void:
+	m.turn_until_ms = 0
+	m.go(8, 0)
+	m.tap_fold("Brain")
+	var items: Array = (m.face_view(8)["groups"] as Array).filter(func(g): return g["title"] == "Brain")[0]["items"]
+	var present: bool = String(m.tick.packs.brain) == "present"
+	check(present and not items.any(func(it): return String(it.get("type", "")) == "act" and String(it.get("label", "")) == "Download"),
+		"08 Brain: the pack is present -> no Download button (%s)" % str(m.tick.packs.brain))
+
+
+func _clean() -> void:
+	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp"]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
