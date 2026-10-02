@@ -18,15 +18,20 @@ const Ring = preload("res://scripts/integration/ring.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const RECEIPTS: String = "user://test_allow_all_receipts.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("aa")
 	_android()
 	_already_granted()
 	_desktop()
 	_presets()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(RECEIPTS))
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

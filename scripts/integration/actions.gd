@@ -61,9 +61,11 @@ extends RefCounted
 ## drawer. THE NEEDS persist only behind the drawer key needs.persist
 ## (default false = the frozen app: needs were never saved, every launch
 ## starts from Character's own fills -- the owner has not ruled): with it on,
-## leave saves the six needs, the next launch restores them and lets them
-## decay for the wall-clock time away, and replays once any committed
-## restoration that was never applied (a crash between commit and feed).
+## the six needs are snapshot to user://needs.json on leave AND whenever a
+## receipt's restoration is applied (so a kill before Leave loses nothing);
+## the next launch restores them, decays them for the wall-clock time away,
+## re-bases the Character's clock on the ring's, and replays once any
+## committed restoration the snapshot does not already hold.
 ##
 ## MESH (slice 6; the facade's header in scripts/logic/mesh/mesh.gd has the
 ## protocol). mesh_start is the ONLY way the LAN mesh opens (user_mesh_start:

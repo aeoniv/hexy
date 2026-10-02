@@ -27,10 +27,14 @@ const MINT: String = "user://test_ring_live_mint.json"
 ## sum bit_i 2^i, line 1 = bit 0), copied verbatim; see _q6_names().
 const Q6_JSON: String = "res://tests/golden/q6_vertices.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("rl")
 	_clean()
 	var ring = Ring.new(RECEIPTS)
 	var ch: Object = ring.brain.character
@@ -165,6 +169,7 @@ func _initialize() -> void:
 		"a tick after close() answers closed, touches no freed node")
 	ring = null
 	_clean()
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

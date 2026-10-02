@@ -10,10 +10,14 @@ extends SceneTree
 const Ring = preload("res://scripts/integration/ring.gd")
 const RECEIPTS: String = "user://test_pa_receipts.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("pa")
 	var ring = Ring.new(RECEIPTS)
 	var t0: int = 97_000_000
 	var out: Dictionary = ring.tick(t0)
@@ -33,6 +37,7 @@ func _initialize() -> void:
 	for f in [RECEIPTS, RECEIPTS + ".bak"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

@@ -19,10 +19,14 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 const Q6Script = preload("res://scripts/logic/q6/q6.gd")
 const RECEIPTS: String = "user://test_tick_frame_receipts.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("tf")
 	var ring = Ring.new(RECEIPTS)
 	ring.has_motion_sensors = false
 	ring.actions.live.has_motion_sensors = false
@@ -84,6 +88,7 @@ func _initialize() -> void:
 		"with motion rows: line 3 and the frame's body are the same reading (%s)" % str(out.frame.body))
 	ring.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(RECEIPTS))
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

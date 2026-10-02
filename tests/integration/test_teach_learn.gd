@@ -24,13 +24,17 @@ const SKILLS: String = "user://test_tl_skills.json"
 const PRACTICE: String = "user://test_tl_practice.json"
 const BLOCKER: String = "user://test_tl_blocker"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 var _mode: String = "none"
 var _rng: RandomNumberGenerator = RandomNumberGenerator.new()
 var _t: int = 0
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("tl")
 	_clean()
 	ActionsScript.skills_path = SKILLS
 	ActionsScript.practice_path = PRACTICE
@@ -44,6 +48,7 @@ func _initialize() -> void:
 	_restore()
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

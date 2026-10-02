@@ -25,15 +25,20 @@ const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const RECEIPTS: String = "user://test_sensed_act_receipts.json"
 const SIGN: String = "user://test_sensed_act_sign.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("sa")
 	_clean()
 	_sign()
 	_walk()
 	_focus()
 	_clean()
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 

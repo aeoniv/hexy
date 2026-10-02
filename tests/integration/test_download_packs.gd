@@ -10,10 +10,14 @@ const ModelFetchScript = preload("res://scripts/logic/voice/model_fetch.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const RECEIPTS: String = "user://test_dp_receipts.json"
 
+const Isolate = preload("res://tests/integration/support/isolate.gd")
+
 var failed: bool = false
+var _iso: Array = []
 
 
 func _initialize() -> void:
+	_iso = Isolate.paths("dp")
 	var ring = Ring.new(RECEIPTS)
 	var out: Dictionary = ring.tick(95_000_000)
 	check(out.packs is Dictionary and out.packs.has("voice") and out.packs.has("brain"), "the tick carries packs {voice, brain}")
@@ -39,6 +43,7 @@ func _initialize() -> void:
 	for f in [RECEIPTS, RECEIPTS + ".bak"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+	Isolate.clean(_iso)
 	quit(1 if failed else 0)
 
 
