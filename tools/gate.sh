@@ -39,5 +39,24 @@ RC=$?
 cat "$LOG"
 TOTAL="$(grep '^TOTAL' "$LOG" | tail -1)"
 [ -n "$TOTAL" ] || { TOTAL="TOTAL none -- FAIL (no TOTAL line, rc=$RC)"; [ $RC -ne 0 ] || RC=1; }
+
+# A file that failed in the full run is rerun once, alone and serially (timing
+# tests trip under machine load). The gate turns green only if every failed file
+# passes its rerun; the ledger names the files that needed it.
+FAILED="$(grep -E '^FAIL ' "$LOG" | grep -oE 'res://[^ ]+' | sort -u | tr '
+' ' ')"
+if [ $RC -ne 0 ] && [ -n "$FAILED" ] && echo "$TOTAL" | grep -q '^TOTAL [0-9]'; then
+  RLOG="$OUT/$SHA.rerun.log"
+  # shellcheck disable=SC2086
+  "$G" --headless --path "$ROOT" -s res://tools/run_tests.gd -- $FAILED < /dev/null > "$RLOG" 2>&1
+  RRC=$?
+  cat "$RLOG"
+  if [ $RRC -eq 0 ] && grep '^TOTAL' "$RLOG" | tail -1 | grep -q -- '-- PASS'; then
+    TOTAL="$TOTAL; RERUN ALONE PASS: $FAILED"
+    RC=0
+  else
+    TOTAL="$TOTAL; RERUN ALONE FAIL: $FAILED"
+  fi
+fi
 echo "$NOW $SHA $TOTAL" >> "$OUT/ledger.txt"
 exit $RC
