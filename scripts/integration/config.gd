@@ -179,6 +179,10 @@ static func _schema_rows() -> Array[Dictionary]:
 			"min": 1.0, "max": 600.0, "step": 1.0, "default": 10, "options": [],
 			"doc": "Seconds another Hexy must be heard without a break before the two link by themselves (states[n=5]: within the room ring for 10 s; AC-S06)."},
 
+		{"key": "mesh.link_receipts_per_day", "group": "mesh", "type": "int",
+			"min": 0.0, "max": 50.0, "step": 1.0, "default": 3, "options": [],
+			"doc": "Most connection receipts (auto-links) minted in one day, whatever peer ids are claimed. Not from the records: owner to decide."},
+
 		# -- creature ----------------------------------------------------------
 		{"key": "creature.breathe_with_dwell", "group": "creature", "type": "bool",
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": true, "options": [],

@@ -10,7 +10,10 @@ extends RefCounted
 ## then share() reports absent and peers() is null.
 ##
 ## PEERS (contracts Mesh.peers() -> [{id, bearing, ring, hexagram}], NEW):
-##   id, name    LanMesh's beacon identity (new on every start)
+##   id, name    the peer's install id as its beacon claims it: each install
+##               beacons its persistent id (Identity.stable_fabric_id, minted
+##               once, kept in user://identity.cfg). CLAIMED, NOT PROVEN: no
+##               signature scheme is ported, so nothing here is attested
 ##   ring        what the LAN can honestly say: "touch" for a peer on this very
 ##               machine, "room" for anyone else on the LAN; no RSSI exists
 ##   bearing     null: needs heading + ecoloc, not in this build
@@ -34,6 +37,12 @@ extends RefCounted
 ## incoming event (state "offered") until its person keeps or refuses it;
 ## keep()/refuse() send the outcome back. A transport acknowledgement is only
 ## a transfer outcome: it proves no act and mints no receipt.
+## BOUNDS (remote peers drive this state): offers are taken only from a
+## LINKED peer, at most MAX_OPEN_OFFERS waiting and MAX_OPEN_BYTES of records
+## held; past that an offer is not acknowledged (the sender sees no
+## delivery). Offers, acks and outcomes go to the addressed peer only
+## (LanMesh.send_to), never to everyone heard. A sent payload is dropped once
+## delivered or failed; finished exchanges past MAX_EVENTS are pruned.
 
 const LanMeshScript = preload("res://scripts/logic/mesh/lan_mesh.gd")
 
@@ -42,6 +51,9 @@ const RESEND_MS: int = 5000
 const GIVE_UP_MS: int = 60000
 ## One offer must fit in one UDP datagram (65507 bytes); kept well under it.
 const MAX_OFFER_BYTES: int = 60000
+const MAX_OPEN_OFFERS: int = 8
+const MAX_OPEN_BYTES: int = 262144
+const MAX_EVENTS: int = 32
 
 var lan: Node = null
 var started: bool = false
@@ -61,11 +73,15 @@ var _own_x: Variant = null
 var _seq: int = 0
 
 
-## Open the LAN mesh. Only the person's mesh_start may call this.
-func start(display_name: String) -> Dictionary:
+## Open the LAN mesh as install `fabric_id`. Only the person's mesh_start
+## may call this.
+func start(display_name: String, fabric_id: String) -> Dictionary:
 	if started:
 		return {"ok": true, "reason": "already started"}
+	if fabric_id == "":
+		return {"ok": false, "reason": "no install id"}
 	lan = LanMeshScript.new()
+	lan.my_id = fabric_id
 	var err: int = int(lan.start(display_name, token))
 	if err != OK:
 		lan.free()
@@ -113,10 +129,12 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		if now_ms - int(t.first_ms) >= GIVE_UP_MS:
 			t.state = "failed"
 			t.why = "no acknowledgement in %d s" % (GIVE_UP_MS / 1000)
+			t.erase("payload")
 		elif now_ms - int(t.sent_ms) >= RESEND_MS:
 			t.sent_ms = now_ms
 			t.attempts = int(t.attempts) + 1
-			lan.broadcast(t.payload)
+			lan.send_to(String(t.peer), t.payload)
+	_prune()
 	var links: Array = []
 	for id in _peers:
 		var p: Dictionary = _peers[id]
@@ -152,19 +170,25 @@ func _on_event(src: String, data: Dictionary) -> void:
 				(_peers[src] as Dictionary).x = int(x)
 		"offer":
 			var tid: String = String(data.get("tid", ""))
-			if tid == "":
-				return
-			lan.broadcast({"k6": "ack", "to": src, "tid": tid})
+			if tid == "" or not is_linked(src):
+				return  # only a linked peer may offer
 			if _incoming.has(tid):
+				lan.send_to(src, {"k6": "ack", "to": src, "tid": tid})
 				return  # a re-send: acknowledged again, held once
+			var rec: Variant = data.get("record", {})
+			var size: int = JSON.stringify(rec).length()
+			if not (rec is Dictionary) or _open_offers() >= MAX_OPEN_OFFERS or _open_bytes() + size > MAX_OPEN_BYTES:
+				return  # full: not taken, not acknowledged
+			lan.send_to(src, {"k6": "ack", "to": src, "tid": tid})
 			var from_name: String = String((_peers.get(src, {}) as Dictionary).get("name", "?"))
 			_incoming[tid] = {"id": tid, "from": src, "from_name": from_name, "item": String(data.get("item", "")),
-				"record": data.get("record", {}), "state": "offered", "dir": "in"}
+				"record": rec, "bytes": size, "state": "offered", "dir": "in"}
 			_order.append(tid)
 		"ack":
 			var t: Dictionary = _transfers.get(String(data.get("tid", "")), {}) as Dictionary
 			if not t.is_empty() and String(t.peer) == src and String(t.state) in ["pending", "failed"]:
 				t.state = "delivered"
+				t.erase("payload")
 		"outcome":
 			var t2: Dictionary = _transfers.get(String(data.get("tid", "")), {}) as Dictionary
 			var o: String = String(data.get("outcome", ""))
@@ -215,7 +239,7 @@ func send_offer(peer: String, item: String, record: Dictionary) -> Dictionary:
 	_transfers[tid] = {"id": tid, "peer": peer, "peer_name": String((_peers[peer] as Dictionary).name), "item": item,
 		"state": "pending", "sent_ms": _now_ms, "first_ms": _now_ms, "attempts": 1, "payload": payload, "dir": "out"}
 	_order.append(tid)
-	lan.broadcast(payload)
+	lan.send_to(peer, payload)
 	return {"ok": true, "reason": "sent %s to %s: pending" % [item, String((_peers[peer] as Dictionary).name)],
 		"event": event(tid)}
 
@@ -233,9 +257,40 @@ func answer(tid: String, outcome: String) -> Dictionary:
 	if String(e.state) != "offered":
 		return {"ok": false, "reason": "already %s" % String(e.state)}
 	e.state = outcome
+	e.erase("record")
+	e.bytes = 0
 	if lan != null:
-		lan.broadcast({"k6": "outcome", "to": String(e.from), "tid": tid, "outcome": outcome})
+		lan.send_to(String(e.from), {"k6": "outcome", "to": String(e.from), "tid": tid, "outcome": outcome})
 	return {"ok": true, "reason": "%s %s" % [outcome, String(e.item)]}
+
+
+func _open_offers() -> int:
+	var n: int = 0
+	for tid in _incoming:
+		if String((_incoming[tid] as Dictionary).state) == "offered":
+			n += 1
+	return n
+
+
+func _open_bytes() -> int:
+	var n: int = 0
+	for tid in _incoming:
+		n += int((_incoming[tid] as Dictionary).get("bytes", 0))
+	return n
+
+
+## Drop the oldest finished exchanges past MAX_EVENTS (open ones are kept).
+func _prune() -> void:
+	var i: int = 0
+	while _order.size() > MAX_EVENTS and i < _order.size():
+		var tid: String = String(_order[i])
+		var st: String = String(event(tid).get("state", ""))
+		if st in ["pending", "offered"]:
+			i += 1
+			continue
+		_transfers.erase(tid)
+		_incoming.erase(tid)
+		_order.remove_at(i)
 
 
 func event(tid: String) -> Dictionary:

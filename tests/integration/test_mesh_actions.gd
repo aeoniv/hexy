@@ -8,7 +8,10 @@ extends SceneTree
 ##     while a Hexy is heard; peers carry ring, hexagram (the peer's beaconed
 ##     X) and d; bearing is null (no ecoloc);
 ##   - AUTO-LINK (AC-S06): heard for mesh.link_after_s -> linked by itself; the
-##     link is the connection act: one receipt (attested), need connection fed;
+##     link is the connection act: one receipt keyed by the peer's persistent
+##     install id and the day, NOT attested (no signature scheme is ported) and
+##     so feeding nothing; a restart the same day mints nothing again; rotating
+##     claimed ids cannot mint past mesh.link_receipts_per_day;
 ##     link_request only reports the state;
 ##   - share_send: refused for an unknown record or an unlinked peer; to a
 ##     linked peer it is pending and STAYS pending while the peer's mesh says
@@ -21,6 +24,8 @@ extends SceneTree
 const Ring = preload("res://scripts/integration/ring.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
 const NET_SCRIPTS: PackedStringArray = ["res://scripts/logic/mesh/lan_mesh.gd"]
 
 var failed: bool = false
@@ -31,7 +36,9 @@ var _files: Array = []
 
 func _initialize() -> void:
 	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
+	ConfigScript.save_path = _f("user://test_ma.cfg")
 	for tag in ["a", "b"]:
+		_f("user://test_ma_identity_%s.cfg" % tag)
 		_f("user://test_ma_skills_%s.json" % tag)
 		_f("user://test_ma_receipts_%s.json" % tag)
 	_clean()
@@ -54,8 +61,8 @@ func _initialize() -> void:
 	# A skill on a to share later.
 	_teach(a)
 
-	var ma: Dictionary = a.act("mesh_start")
-	var mb: Dictionary = b.act("mesh_start")
+	var ma: Dictionary = _start(a, "a")
+	var mb: Dictionary = _start(b, "b")
 	check(ma.ok and mb.ok, "mesh_start opens the LAN mesh on both (%s / %s)" % [ma.reason, mb.reason])
 	if not (ma.ok and mb.ok):
 		a.close()
@@ -86,9 +93,10 @@ func _initialize() -> void:
 	check(out.peers[0].linked == true and a.act("link_request", {"peer": pa.id}).ok, "linked by itself after 3 s near")
 	check(links == 1, "one link -> one connection act on a (%d)" % links)
 	var row: Dictionary = a.receipts.records[a.receipts.records.size() - 1]
-	check(row.act.begins_with("another Hexy near") and row.line == 6 and row.need == "connection" and row.attested == true
-		and row.addon == "people" and bool(row.applied), "the receipt: connection, attested, applied")
-	check(out.fed[5] == true, "need connection fed")
+	check(row.act.begins_with("another Hexy near") and row.line == 6 and row.need == "connection" and row.attested == false
+		and row.addon == "people" and not row.has("restore") and row.completion_id.begins_with("link:" + b.mesh.my_id()),
+		"the receipt: connection, keyed by b's install id, NOT attested, no restoration (%s)" % row.completion_id)
+	check(out.fed[5] == false, "need connection not fed: the link is claimed, not signed")
 	var n_receipts: int = a.receipts.records.size()
 
 	check(not a.act("share_send", {"record": "nope", "peer": pa.id}).ok, "share an unknown record: refused")
@@ -127,13 +135,51 @@ func _initialize() -> void:
 	check(a.receipts.records.size() == n_receipts and b.receipts.records.size() == 1,
 		"exchanges minted no receipt (b's one is its own link)")
 
-	var lans: Array = [a.mesh.lan, b.mesh.lan]
-	a.close()
+	# Rotating claimed ids cannot mint past the cap (3 a day, 1 already).
+	var rot: Array = []
+	for i in range(6):
+		rot.append({"id": "rotating-%d" % i, "name": "x"})
+	var minted: int = 0
+	for c in a.actions.commit_links(rot, _t):
+		if bool(c.ok):
+			minted += 1
+	check(minted == 2 and _links(a) == 3, "six rotating ids from one host: 2 more minted, capped at 3 a day (%d)" % _links(a))
+
+	# b restarts the same day: same install id, so relinking mints nothing.
+	var b_links: int = _links(b)
+	var a_links: int = _links(a)
+	var old_lan: Object = b.mesh.lan
 	b.close()
+	check(not is_instance_valid(old_lan), "b closed: its socket freed")
+	b = _ring("b", token)
+	check(_start(b, "b").ok, "b starts again")
+	for i in range(6):
+		_both(a, b)
+	check(b.tick(_t).peers.size() == 1 and b.tick(_t).peers[0].linked, "b relinked with a")
+	check(_links(b) == b_links and _links(a) == a_links, "a restart the same day mints no new link receipt on either side")
+
+	var lans: Array = [a.mesh.lan, b.mesh.lan]
+	b.close()
+	a.close()
 	check(not is_instance_valid(lans[0]) and not is_instance_valid(lans[1]), "closing the rings frees the mesh sockets")
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
 	quit(1 if failed else 0)
+
+
+func _start(ring: Object, tag: String) -> Dictionary:
+	IdentityScript.config_path = _f("user://test_ma_identity_%s.cfg" % tag)
+	var r: Dictionary = ring.act("mesh_start")
+	IdentityScript.config_path = IdentityScript.CONFIG_PATH
+	return r
+
+
+func _links(ring: Object) -> int:
+	var n: int = 0
+	for row in ring.receipts.records:
+		if String(row.get("completion_id", "")).begins_with("link:"):
+			n += 1
+	return n
 
 
 func _clean() -> void:

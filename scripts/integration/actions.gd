@@ -70,8 +70,8 @@ extends RefCounted
 ## the offline rule). Then: people (human line 5) reads 1 while any Hexy is
 ## heard, else 0; a Hexy heard without a break for mesh.link_after_s links by
 ## itself (AC-S06) and that link is the connection act the mesh add-on sensed
-## -- committed, attested, once per peer per day, then fed (need connection,
-## line 6). link_request only reports the link. share_send offers a saved
+## -- see commit_links: a receipt per peer per day, capped, NOT attested and
+## so NOT fed (no signature scheme is ported). link_request only reports the link. share_send offers a saved
 ## skill to a linked Hexy; its state moves only on the recipient's evidence
 ## (ack -> delivered, Keep/Refuse -> kept/refused). share_keep imports an
 ## incoming skill into this brain (same pack, or refused with why) and the
@@ -100,6 +100,7 @@ const PracticeLogScript = preload("res://scripts/logic/journal/practice_log.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
@@ -355,18 +356,24 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 		return {"ok": false, "reason": "the ring is gone"}
 	var line: int = int(act.get("line", 0))
 	var attested: bool = bool(act.get("attested", false))
-	if line == 6 and not attested:
+	var feeds: bool = bool(act.get("feeds", true))
+	if line == 6 and not attested and feeds:
 		return {"ok": false, "reason": "the connection need is restored only by another Hexy (attested)",
 			"completion_id": String(act.get("completion_id", ""))}
 	var row: Dictionary = act.duplicate(true)
-	var strength: float = _cfg_float("acts.feed_strength", 0.25)
-	row["restore"] = {"line": line, "strength": strength}
+	row.erase("feeds")
+	if feeds:
+		row["restore"] = {"line": line, "strength": _cfg_float("acts.feed_strength", 0.25)}
 	var signed: Dictionary = r.journal.sign(row)
 	var cid: String = String(act.get("completion_id", ""))
 	if not bool(signed.get("ok", false)):
 		return {"ok": false, "reason": String(signed.get("reason", "")), "completion_id": cid}
 	if bool(signed.get("duplicate", false)):
 		return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
+	if not feeds:
+		return {"ok": true, "reason": String(act.get("why_unfed", "committed, nothing fed")), "completion_id": cid,
+			"receipt": String(signed.get("event_id", "")), "line": line, "need": String(act.get("need", "")),
+			"act": String(act.get("act", "")), "fed": false}
 	return _apply(signed, now_ms)
 
 
@@ -408,7 +415,8 @@ func user_mesh_start() -> Dictionary:
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
 	r.mesh.link_after_ms = _cfg_int("mesh.link_after_s", 10) * 1000
-	return r.mesh.start("hexy")
+	var id: String = IdentityScript.stable_fabric_id()
+	return r.mesh.start(IdentityScript.short_name(id), id)
 
 
 ## Called by the ring after the brain stepped: one beat of the mesh; each new
@@ -417,12 +425,37 @@ func after_step(state: Dictionary, now_ms: int) -> Array:
 	var r: Object = ring()
 	if r == null or not bool(r.mesh.started):
 		return []
+	return commit_links(r.mesh.pump(now_ms, state.get("X")), now_ms)
+
+
+## THE CONNECTION ACT, per link: a receipt keyed "link:<peer install id>:<day>"
+## (a restart the same day mints nothing again), at most
+## mesh.link_receipts_per_day a day whatever ids are claimed. NOT ATTESTED:
+## the peer's id is its beacon's claim and no signature scheme is ported, so
+## the receipt is minted with attested = false and feeds nothing -- the
+## connection need stays the Character's rule (only an attested source).
+func commit_links(links: Array, now_ms: int) -> Array:
+	var r: Object = ring()
 	var out: Array = []
 	var day: String = Time.get_date_string_from_unix_time(int(int(wall_ms.call()) / 1000))
-	for link in r.mesh.pump(now_ms, state.get("X")):
-		out.append(commit({"kind": "sensed", "completion_id": "link:%s:%s" % [String(link.id), day],
+	var cap: int = _cfg_int("mesh.link_receipts_per_day", 3)
+	for link in links:
+		var cid: String = "link:%s:%s" % [String(link.id), day]
+		if not r.journal.find(cid).is_empty():
+			out.append({"ok": false, "reason": "already committed today", "completion_id": cid, "duplicate": true})
+			continue
+		var today: int = 0
+		for row in r.receipts.records:
+			if String((row as Dictionary).get("completion_id", "")).begins_with("link:") 					and String((row as Dictionary).get("day", "")) == day:
+				today += 1
+		if today >= cap:
+			out.append({"ok": false, "reason": "%d link receipts today: the cap" % cap, "completion_id": cid})
+			continue
+		out.append(commit({"kind": "sensed", "completion_id": cid, "day": day,
 			"addon": "people", "source": "lan_mesh", "line": 6, "need": "connection",
-			"act": "another Hexy near: %s" % String(link.name), "attested": true, "peer_id": String(link.id),
+			"act": "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
+			"why_unfed": "linked; connection not restored: the peer's id is claimed, not signed (no signature scheme ported)",
+			"peer_id": String(link.id),
 			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
 	return out
 
@@ -453,6 +486,28 @@ func _share_send(name: String, peer: String) -> Dictionary:
 	return r.mesh.send_offer(peer, String(rec.name), payload)
 
 
+## Why a received skill record is not one this build can hold ("" = fine):
+## the channel count must be one the live senses make (body 6, sound 1, both
+## 7) and match its senses; the line 1..6 must be its need's line; 1..16
+## steps. So no remote record makes this brain load a pack for an arbitrary
+## contract.
+static func _invalid_skill(rec: Dictionary) -> String:
+	var senses: Array = rec.get("senses", []) as Array if rec.get("senses") is Array else []
+	for x in senses:
+		if not (String(x) in ["body", "sound"]):
+			return "unknown sense '%s'" % str(x)
+	var channels: int = int(rec.get("channels", 0))
+	if not (channels in [1, 6, 7]) or channels != PracticeScript.channels_of(senses):
+		return "channels %d do not match senses %s" % [channels, str(senses)]
+	var line: int = int(rec.get("line", 0))
+	if line < 1 or line > 6 or PracticeScript.need_line(String(rec.get("need", ""))) != line:
+		return "need '%s' is not line %d" % [String(rec.get("need", "")), line]
+	var steps: int = int(rec.get("steps", 0))
+	if steps < 1 or steps > 16:
+		return "%d steps" % steps
+	return ""
+
+
 func _share_keep(tid: String) -> Dictionary:
 	var r: Object = ring()
 	if r == null:
@@ -477,8 +532,9 @@ func _share_keep(tid: String) -> Dictionary:
 		"senses": got.get("senses", []), "channels": int(got.get("channels", 0)), "samples": int(got.get("samples", 0)),
 		"steps": int(got.get("steps", 0)), "step_seconds": got.get("step_seconds", []), "at_ms": int(wall_ms.call()),
 		"columns": columns, "from": String(inc.from_name)}
-	if rec.steps <= 0 or columns.size() != int(rec.steps):
-		return {"ok": false, "reason": "the item is not a whole skill: cannot keep it"}
+	var bad: String = _invalid_skill(rec)
+	if bad != "" or columns.size() != int(rec.steps):
+		return {"ok": false, "reason": "cannot keep it: %s" % (bad if bad != "" else "its steps and columns disagree")}
 	var restored: Dictionary = practice.skills.restore(columns, int(rec.channels))
 	if not bool(restored.ok):
 		return {"ok": false, "reason": "this brain cannot hold it: %s" % String(restored.reason)}

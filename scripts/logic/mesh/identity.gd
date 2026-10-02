@@ -8,6 +8,9 @@ extends RefCounted
 ## two-instances-on-one-desktop proof.
 
 const CONFIG_PATH := "user://identity.cfg"
+## (s7) Where this process keeps it: CONFIG_PATH, unless a test hands in its
+## own file first (so it never touches the person's identity).
+static var config_path: String = CONFIG_PATH
 const SECTION := "identity"
 
 var display_name := "hexy"
@@ -80,13 +83,13 @@ const FABRIC_KEY := "fabric"
 
 static func stable_fabric_id() -> String:
 	var cfg := ConfigFile.new()
-	var loaded := cfg.load(CONFIG_PATH) == OK
+	var loaded := cfg.load(config_path) == OK
 	var stored := String(cfg.get_value(SECTION, FABRIC_KEY, "")) if loaded else ""
 	if stored != "":
 		return stored
 	var minted := "%08x%08x" % [randi(), randi()]
 	cfg.set_value(SECTION, FABRIC_KEY, minted)
-	cfg.save(CONFIG_PATH)
+	cfg.save(config_path)
 	return minted
 
 
@@ -117,7 +120,7 @@ static func load_or_mint(fabric_id: String, name_override: String = "") -> Objec
 	me.display_name = short_name(fabric_id)
 	me.hue = hue_from_id(fabric_id)
 	var cfg := ConfigFile.new()
-	if cfg.load(CONFIG_PATH) == OK:
+	if cfg.load(config_path) == OK:
 		# A CHOSEN NAME WINS; A MINTED ONE DOES NOT. The file used to hand back
 		# whatever was written on first run, which after the fabric id moved was
 		# a word for a phone that no longer exists. Only a name a person typed
@@ -128,7 +131,7 @@ static func load_or_mint(fabric_id: String, name_override: String = "") -> Objec
 		me.hue = float(cfg.get_value(SECTION, "hue", me.hue))
 	else:
 		cfg.set_value(SECTION, "hue", me.hue)
-		cfg.save(CONFIG_PATH)
+		cfg.save(config_path)
 	if name_override != "":
 		me.display_name = name_override
 		# A named instance gets a hue from its name, not from the shared file:

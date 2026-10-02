@@ -76,6 +76,16 @@ func broadcast(data: Dictionary) -> void:
 		_send(msg, _peers[pid].ip, _peers[pid].port)
 
 
+## (s7) One event to one discovered peer only (an addressed offer, ack or
+## outcome is not sent to everyone heard). False when the peer is unknown.
+func send_to(pid: String, data: Dictionary) -> bool:
+	if not _peers.has(pid):
+		return false
+	_seq += 1
+	_send(JSON.stringify({"k": "ev", "id": my_id, "seq": _seq, "data": data}), _peers[pid].ip, _peers[pid].port)
+	return true
+
+
 func peer_count() -> int:
 	return _peers.size()
 
