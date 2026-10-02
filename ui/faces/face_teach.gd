@@ -3,11 +3,13 @@ extends "res://ui/face.gd"
 ## all: the empty drawing -- red dot dashed, "—", the flat dashed trace --
 ## with "nothing to record — no add-on granted" and Allow all.
 ## Else the recorder (practice.gd's loop, through act):
-##   need     six chips (body … connection), the picked one filled; tap picks
+##   need     "this skill restores:" over six chips (body … connection), the
+##            picked one filled; tap picks
 ##   red dot  idle: start (teach_start {need}); recording: pause (teach_pause,
 ##            cuts a step); paused: resume (teach_resume) -- filled while
 ##            recording, dark otherwise
-##   elapsed  the recording's seconds; steps so far; the senses it records
+##   elapsed  the recording's seconds; steps so far; a hint line saying what
+##            is recorded (movement / sound); the senses it records
 ##   Finish   teach_finish -> the chat card asks the name (Save / Discard)
 ##   Discard  teach_discard
 ## Every refusal (no brain pack, nothing reading, ...) is the backend's own
@@ -23,11 +25,13 @@ func build(v: Dictionary) -> void:
 		missing(String(v["line"]), String(v["button"]), {"do": "allow"})
 		return
 	var st: String = String(v["state"])
-	# The need chips (pick before recording).
+	# The need chips (pick before recording), under the line saying what the
+	# pick means: the need this skill restores when it is completed in 03.
 	var fs: int = fpx(10)
 	var needs: Array = v["needs"]
 	var x: float = px(2)
-	var y: float = px(2)
+	var lab: Rect2 = text(Rect2(Vector2(px(2), px(2)), Vector2(size.x - px(4), 0)), String(v.get("needs_label", "")), fpx(10), Kit.MUTED, false, 1, Kit.bold())
+	var y: float = lab.end.y + px(4)
 	for n in needs:
 		var name: String = str(n)
 		var w: float = Kit.width_of(name, fs, Kit.bold()) + px(12)
@@ -64,9 +68,10 @@ func build(v: Dictionary) -> void:
 		var mx: float = px(8) + (size.x - px(16)) * float(k + 1) / float(maxi(1, steps))
 		line(Vector2(mx, ly - px(10)), Vector2(mx, ly + px(10)), Kit.GOLD, px(1), px(3), px(3))
 		hit(Rect2(Vector2(mx - px(7), ly - px(10)), Vector2(px(14), px(20))), {"do": "mark", "k": k + 1})
-	# The senses it records.
+	# What is recorded, in words, then the senses it records.
+	var hint: Rect2 = text(Rect2(Vector2(px(4), ly + px(14)), Vector2(size.x - px(8), 0)), String(v.get("hint", "")), fpx(10), Kit.MUTED, false, 2, Kit.bold())
 	var sx: float = px(4)
-	var sy: float = ly + px(18)
+	var sy: float = maxf(ly + px(18), hint.end.y + px(4))
 	for s in v["senses"]:
 		var sn: String = str(s)
 		var w2: float = Kit.width_of(sn, fs, Kit.bold()) + px(12)

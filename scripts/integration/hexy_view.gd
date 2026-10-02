@@ -36,6 +36,8 @@ func _ready() -> void:
 
 
 func _exit_tree() -> void:
+	if model != null:
+		model.finish_save()
 	if ring != null:
 		ring.close()
 		ring = null
@@ -46,6 +48,10 @@ func _exit_tree() -> void:
 
 func step() -> void:
 	if ring == null:
+		return
+	# A 04 Save is encoding on its worker over the ring's skill state: the
+	# ring waits (the screen keeps drawing "saving ...").
+	if model != null and model.saving_now():
 		return
 	var now: int = Time.get_ticks_msec()
 	last = ring.tick(now)

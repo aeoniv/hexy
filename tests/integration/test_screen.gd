@@ -73,6 +73,8 @@ class FakeBackend:
 				teach["state"] = "finished"
 				return {"ok": true, "reason": "1 steps recorded · what is this called?"}
 			"teach_save":
+				if String(args.get("name", "")).strip_edges() == "":
+					return {"ok": false, "reason": "a skill needs a name"}
 				teach = null
 				return {"ok": true, "reason": "saved %s: 1 steps (body)" % String(args.get("name", ""))}
 			"learn_start":
@@ -569,6 +571,9 @@ func _test_backend() -> void:
 	check(String(m.chat_line(1100)["text"]) == "Hexy · sight: — (no camera reader in this build (motion in view is not read))",
 		"02: a tile with no source says the backend's own reason (human_why)")
 	var s: Control = _screen(m, SIZES[0])
+	# Model-level calls below: Save runs at once (the deferred, screen-driven
+	# Save is tests/integration/test_teach_save.gd's).
+	m.defer_save = false
 	s.call("refresh", 1200)
 	var texts: String = " ".join(PackedStringArray((s.get("cube").get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
 	check(texts.contains("Allow all") and texts.contains("0.7") and not texts.contains("+ install"), "02 drawn: Allow all, the body reading, no '+ install'")
@@ -590,10 +595,12 @@ func _test_backend() -> void:
 	_feed(m, fb, 2300)
 	var card: Dictionary = m.card_view()
 	check(card["visible"] and card["kind"] == "name" and card["field"], "04 finished: the card asks the name (no voice needed)")
-	check(m.card_accept(2300).get("focus_field", false), "04: Save with no name focuses the field")
+	check(m.card_accept(2300).get("focus_field", false) and String(m.chat_line(9000)["text"]) == "Hexy · a skill needs a name"
+		and m.card_view()["why"] == "a skill needs a name", "04: Save with no name: the backend's reason stays (line + card), the field takes focus")
 	m.card_field = "stretch"
 	m.card_accept(2400)
-	check(fb.calls[-1] == ["teach_save", {"name": "stretch"}] and String(m.chat_line(2400)["text"]).contains("saved stretch"), "04: Save -> teach_save {name}")
+	check(fb.calls[-1] == ["teach_save", {"name": "stretch"}] and String(m.chat_line(2400)["text"]).contains("saved stretch")
+		and m.tick.get("teach") == null and not m.card_view()["visible"], "04: Save -> teach_save {name}; the draft closes at once")
 	fb.refuse["teach_start"] = "no brain pack: ffbrain-flywire-v1 is not on this device"
 	_feed(m, fb, 2500)
 	m.face_tap({"do": "rec"}, 2500)

@@ -35,6 +35,10 @@ var out: Control
 var title_label: Label
 var u: float = 1.0
 var column: Rect2 = Rect2()
+## >= 0: the keyboard height to lay out for (tests); < 0: the OS's.
+var keyboard_override: float = -1.0
+var _kb_h: float = 0.0
+var _anim: bool = false
 var _bg: GradientTexture2D
 
 
@@ -75,6 +79,9 @@ func _init() -> void:
 
 func bind(p_model: Object) -> void:
 	model = p_model
+	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
+	if "defer_save" in model:
+		model.set("defer_save", true)
 	refresh()
 
 
@@ -92,16 +99,46 @@ func layout() -> void:
 	var ch: float = CHAT_H * u
 	dials.position = column.position
 	dials.size = Vector2(w, (176.0 if big else DIALS_H) * u)
-	chat.position = Vector2(column.position.x, size.y - ch)
+	# The soft keyboard, when open, lifts the chat band (and its card's name
+	# field, Save / Discard) to sit on top of it; the scene shrinks above.
+	_kb_h = keyboard_height()
+	var chat_top: float = maxf(dh, size.y - ch - _kb_h)
+	chat.position = Vector2(column.position.x, chat_top)
 	chat.size = Vector2(w, ch)
 	cube.position = Vector2(0, dh)
-	cube.size = Vector2(size.x, maxf(0.0, size.y - dh - ch))
+	cube.size = Vector2(size.x, maxf(0.0, chat_top - dh))
 	out.position = Vector2(column.position.x + 16.0 * u, 176.0 * u)
-	out.size = Vector2(w - 32.0 * u, maxf(0.0, size.y - ch - 176.0 * u))
+	out.size = Vector2(w - 32.0 * u, maxf(0.0, chat_top - 176.0 * u))
 	title_label.position = Vector2(column.position.x, 90.0 * u)
 	title_label.size = Vector2(w, 14.0 * u)
 	title_label.add_theme_font_size_override("font_size", maxi(6, int(round(10.0 * u))))
 	chat.call("layout", u)
+
+
+## The soft keyboard's height in this screen's units (0 when closed, and on
+## desktop). DisplayServer gives window pixels; the canvas is stretched.
+func keyboard_height() -> float:
+	if keyboard_override >= 0.0:
+		return keyboard_override
+	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		return 0.0
+	var kb: int = DisplayServer.virtual_keyboard_get_height()
+	if kb <= 0 or not is_inside_tree():
+		return 0.0
+	var win: Vector2i = DisplayServer.window_get_size()
+	var vp: Vector2 = get_viewport_rect().size
+	return float(kb) * (vp.y / float(win.y)) if win.y > 0 else 0.0
+
+
+## A name field or the prompt has focus: watch the keyboard each frame
+## (Android sends no signal when it opens or closes).
+func _editing() -> bool:
+	return bool(chat.call("editing"))
+
+
+## A 04 Save is running on its worker (the model polls it per frame).
+func _saving() -> bool:
+	return model != null and model.has_method("saving_now") and bool(model.call("saving_now"))
 
 
 ## Redraw every part from the model at `now_ms` (default: the clock).
@@ -119,7 +156,8 @@ func refresh(now_ms: int = -1) -> void:
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
 	title_label.text = String(model.call("title"))
-	set_process(_moving(now))
+	_anim = _moving(now)
+	set_process(_anim or _editing() or _kb_h > 0.0 or _saving())
 	queue_redraw()
 
 
@@ -130,7 +168,16 @@ func _moving(now: int) -> bool:
 
 
 func _process(_dt: float) -> void:
-	animate(Time.get_ticks_msec())
+	var now: int = Time.get_ticks_msec()
+	if absf(keyboard_height() - _kb_h) > 0.5:
+		refresh(now)
+	# A Save running on its worker: its answer lands here.
+	if _saving() and bool(model.call("poll_save", now)):
+		refresh(now)
+	if _anim:
+		animate(now)
+	elif not _editing() and _kb_h <= 0.0 and not _saving():
+		set_process(false)
 
 
 ## Per frame while something moves: the cube's redraw and the chat line;
@@ -141,7 +188,9 @@ func animate(now_ms: int) -> void:
 	cube.call("animate", now_ms)
 	chat.call("show_line", model.call("chat_line", now_ms))
 	if not _moving(now_ms):
-		set_process(false)
+		_anim = false
+		if not _editing() and _kb_h <= 0.0 and not _saving():
+			set_process(false)
 		cube.call("animate", now_ms)
 
 
@@ -213,13 +262,22 @@ func gesture(kind: String, arg: Variant) -> void:
 		"chat_line":
 			model.call("tap_chat_line", now)
 		"card_accept":
+			# The name as the field holds it now (Save or Enter): the model
+			# never acts on a stale copy of what was typed.
+			if arg is String:
+				model.set("card_field", String(arg))
 			var r2: Dictionary = model.call("card_accept", now)
 			if r2.get("focus_field", false):
 				chat.call("focus_field")
+
 		"card_dismiss":
 			model.call("card_dismiss", now)
 		"card_field":
 			model.set("card_field", String(arg))
+			return
+		"editing":
+			# A field took or left focus: watch the keyboard.
+			refresh(now)
 			return
 		"typing":
 			model.call("set_typing", int(arg))
@@ -266,6 +324,6 @@ func _draw() -> void:
 	var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.4)
 	var r: Vector2 = Vector2(size.x * 0.7071, size.y * 0.8485)
 	draw_texture_rect(_bg, Rect2(c - r, r * 2.0), false)
-	var top: float = size.y - CHAT_H * u
-	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, CHAT_H * u)), Color(6.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.92), true)
+	var top: float = chat.position.y
+	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, size.y - top)), Color(6.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.92), true)
 	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, maxf(1.0, 1.0 * u))), Color(Kit.ACCENT, 0.18), true)

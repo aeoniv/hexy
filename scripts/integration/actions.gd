@@ -298,6 +298,10 @@ func live_senses() -> Array:
 
 
 func _teach_save(name: String) -> Dictionary:
+	# A name already taken is refused before the brain encodes anything: the
+	# encode is the slow part (seconds on a phone without the native brain).
+	if name.strip_edges() != "" and not skill_store.by_name(name).is_empty():
+		return {"ok": false, "reason": "'%s' is already a skill" % name.strip_edges()}
 	var id: String = "skill-%d-%d" % [int(wall_ms.call()), skill_store.records.size()]
 	var r: Dictionary = practice.teach_save(name, id, int(wall_ms.call()))
 	if not bool(r.ok):
