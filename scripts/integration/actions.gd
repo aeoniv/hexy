@@ -12,7 +12,8 @@ extends RefCounted
 ##             Android camera feed, but reading motion out of its frames is
 ##             not built)
 ##   2 sound   the microphone level (LiveSenses), once the person allowed it
-##   3 body    movement, read by the sixteen's motion filter (Senses)
+##   3 body    movement over the last second of 16 Hz motion rows
+##             (LiveSenses.body_reading); with none, Senses' own filter
 ##   4 place   ABSENT: no location source (ixloc is a native plugin, not in
 ##             this build)
 ##   5 people  peers heard on the LAN mesh, once the person started it
@@ -219,6 +220,10 @@ func readings(now_ms: int) -> Dictionary:
 		out["sound"] = {"absent": "microphone permission denied" if _asked else "the microphone is not allowed yet (Allow all)"}
 	else:
 		out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
+	if is_instance_valid(live):
+		var body: Dictionary = live.body_reading(now_ms)
+		if body.has("value"):
+			out["body"] = body  # else Senses reads its own (absent with why on a desktop)
 	var rr: Object = ring()
 	if rr != null and bool(rr.mesh.started):
 		out["people"] = {"value": 1.0 if int(rr.mesh.peer_count()) > 0 else 0.0, "source": "lan_mesh"}

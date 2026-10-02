@@ -70,6 +70,18 @@ func _initialize() -> void:
 	check(b3 == (x ^ 4), "becoming with k = 3 flips only line 3 (%d -> %d)" % [x, b3])
 	check(int(q.judge(null, x, 0, Q6Script.line_mask(0)).becoming) == x, "k = 0 leaves X unchanged")
 	check(out.becoming == (int(out.X) ^ int(out.moving)), "the tick's becoming is X ^ the moving mask")
+
+	# The frame's body is line 3's own reading (one source, one value).
+	ring.actions.live.motion_provider = func() -> Dictionary:
+		return {"accel": Vector3(0.0, 9.81, 0.0), "gyro": Vector3.ZERO}
+	var t: int = t0 + 8000
+	for i in range(20):
+		t += 63
+		ring.actions.live.poll(t)
+	out = ring.tick(t)
+	check(out.human_why[2] == null and out.human_signals[2].source == "accelerometer+gyroscope"
+		and out.frame.body is Dictionary and is_equal_approx(float(out.frame.body.level), float(out.human_signals[2].value)),
+		"with motion rows: line 3 and the frame's body are the same reading (%s)" % str(out.frame.body))
 	ring.close()
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(RECEIPTS))
 	quit(1 if failed else 0)

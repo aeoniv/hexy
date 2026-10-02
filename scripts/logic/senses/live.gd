@@ -19,6 +19,13 @@ extends Node
 ## Nothing else is read here: sight (camera), place (location) and people
 ## (the mesh) are not this node's.
 ##
+## BODY, the line-3 reading, from these rows (body_reading): movement over
+## the last BODY_WINDOW_MS = mean | |a| - g | / 1.6 + mean |gyro| / 1.2,
+## clamped 0..1 -- the scale Senses.stillness() reads its filter on (jerk/1.6
+## + gyro/1.2), averaged over a second of 16 Hz rows instead of one instant
+## every period_ms, so one quiet instant inside a walk does not read "still".
+## Fewer than BODY_MIN_ROWS motion rows in the window: absent.
+##
 ## THE ROWS. Each poll that is due appends one row {t_ms, motion: [ax, ay, az,
 ## gx, gy, gz] | null, sound: float | null} to a ring of RING_S seconds and
 ## emits `sampled(row)`. Teach records from these rows; Learn scores the last
@@ -42,6 +49,9 @@ const FLOOR_DB: float = -60.0
 const MIC_BUS: String = "HexyMic"
 ## A mic that delivered no frame for this long after opening reads absent.
 const MIC_SILENT_MS: int = 2000
+const GRAVITY: float = 9.80665
+const BODY_WINDOW_MS: int = 1000
+const BODY_MIN_ROWS: int = 8
 
 var motion_provider: Callable = Callable()
 var sound_provider: Callable = Callable()
@@ -160,6 +170,26 @@ func sound_reading(now_ms: int) -> Dictionary:
 			return {"absent": "the microphone is open but the platform delivered no audio frames"}
 		return {"absent": "the microphone is opening"}
 	return {"value": _mic_level, "source": "microphone"}
+
+
+## Line 3 from the last second of rows: {value, source} or {absent}.
+func body_reading(now_ms: int) -> Dictionary:
+	var lin: float = 0.0
+	var rot: float = 0.0
+	var n: int = 0
+	for r in rows_between(now_ms - BODY_WINDOW_MS, now_ms):
+		var m: Variant = (r as Dictionary).get("motion")
+		if not (m is Array) or (m as Array).size() != 6:
+			continue
+		var a: Vector3 = Vector3(float(m[0]), float(m[1]), float(m[2]))
+		var g: Vector3 = Vector3(float(m[3]), float(m[4]), float(m[5]))
+		lin += absf(a.length() - GRAVITY)
+		rot += g.length()
+		n += 1
+	if n < BODY_MIN_ROWS:
+		return {"absent": "no motion rows in the last second"}
+	var v: float = clampf((lin / float(n)) / 1.6 + (rot / float(n)) / 1.2, 0.0, 1.0)
+	return {"value": v, "source": "accelerometer+gyroscope"}
 
 
 ## The motion row [ax, ay, az, gx, gy, gz] or null when there is none.

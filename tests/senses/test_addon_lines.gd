@@ -134,6 +134,36 @@ func _live() -> void:
 	check(live.poll(t0 + 200).motion == null, "a motion provider with nothing to say leaves the channel null")
 	check(live.rows_between(t0 + 50, t0 + 250).size() == 2, "rows_between returns the rows in range")
 	live.free()
+	_live_body()
+
+
+## Line 3 from a second of 16 Hz rows: a walk reads moving, a phone at rest
+## still, too few rows absent.
+func _live_body() -> void:
+	var live = LiveScript.new()
+	var t: Array = [6_000_000]
+	var walking: Array = [true]
+	live.motion_provider = func() -> Dictionary:
+		if not walking[0]:
+			return {"accel": Vector3(0.02, 9.79, 0.03), "gyro": Vector3(0.01, 0.0, 0.01)}
+		var ph: float = float(t[0] % 500) / 500.0 * TAU
+		return {"accel": Vector3(1.5 * sin(ph), 9.8 + 2.5 * sin(2.0 * ph), 0.8 * cos(ph)), "gyro": Vector3(0.6 * cos(ph), 0.3, 0.2)}
+	live.poll(t[0])
+	check(live.body_reading(t[0]).has("absent"), "one row is not a second of motion: absent")
+	for i in range(20):
+		t[0] += 63
+		live.poll(t[0])
+	var w: Dictionary = live.body_reading(t[0])
+	check(w.has("value") and float(w.value) >= SensesScript.LINE_THETA and w.source == "accelerometer+gyroscope",
+		"a second of walking rows reads moving (%.2f)" % float(w.get("value", -1)))
+	walking[0] = false
+	for i in range(20):
+		t[0] += 63
+		live.poll(t[0])
+	var r: Dictionary = live.body_reading(t[0])
+	check(r.has("value") and float(r.value) < 0.1, "a second at rest reads still (%.3f)" % float(r.get("value", -1)))
+	check(live.body_reading(t[0] + 5000).has("absent"), "no rows in the last second: absent")
+	live.free()
 
 
 func check(ok: bool, label: String) -> void:

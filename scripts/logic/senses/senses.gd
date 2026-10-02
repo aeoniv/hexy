@@ -620,6 +620,10 @@ const ADDON_LINES: PackedStringArray = ["sight", "sound", "body", "place", "peop
 var _why: Array = [null, null, null, null, null, null]
 ## When the sixteen last read a motion sensor (the "accel" key); -1 never.
 var _motion_at_ms: int = -1
+## The body reading line 3 was fed this sample (the frame's body is the same
+## reading); {} when feed_addons has not run.
+var _body_fed: Dictionary = {}
+var _body_fed_ms: int = -1
 
 
 ## Line 3, body: movement, read from the motion filter the sixteen already
@@ -654,6 +658,9 @@ func feed_addons(readings: Dictionary, now_ms: int) -> Dictionary:
 			r = body_reading(now_ms)
 		else:
 			r = {"absent": "no add-on for this line"}
+		if addon == "body":
+			_body_fed = r.duplicate()
+			_body_fed_ms = now_ms
 		if r.has("value") and r.get("value") != null:
 			var v: float = float(r["value"])
 			var src: String = String(r.get("source", ""))
@@ -682,7 +689,7 @@ func frame(now_ms: int) -> Dictionary:
 	var clock: Dictionary = Time.get_time_dict_from_system()
 	var body: Variant = null
 	var body_why: Variant = null
-	var b: Dictionary = body_reading(now_ms)
+	var b: Dictionary = _body_fed if _body_fed_ms == now_ms else body_reading(now_ms)
 	if b.has("value"):
 		body = {"moving": float(b["value"]) >= LINE_THETA, "level": float(b["value"]), "source": String(b["source"])}
 	else:
