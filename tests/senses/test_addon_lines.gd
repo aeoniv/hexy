@@ -33,6 +33,7 @@ func _initialize() -> void:
 	_body()
 	_frame()
 	_live()
+	await _live_mic()
 	quit(1 if failed else 0)
 
 
@@ -135,6 +136,37 @@ func _live() -> void:
 	check(live.rows_between(t0 + 50, t0 + 250).size() == 2, "rows_between returns the rows in range")
 	live.free()
 	_live_body()
+
+
+## The real capture path (the engine's mic on a muted bus), fed frames by
+## hand: a level is a reading only while frames keep coming, and a batch of
+## exact zeros is the platform delivering silence, not a measured 0.
+func _live_mic() -> void:
+	var live = LiveScript.new()
+	root.add_child(live)
+	await process_frame
+	var opened: Dictionary = live.open_mic()
+	check(opened.ok, "open_mic opens the engine's capture (%s)" % opened.reason)
+	var t: int = 7_000_000
+	var loud: PackedVector2Array = PackedVector2Array()
+	for i in range(256):
+		loud.append(Vector2(0.1 * sin(i * 0.3), 0.1 * sin(i * 0.3)))
+	live.ingest_frames(loud, t)
+	var r: Dictionary = live.sound_reading(t + 100)
+	check(r.has("value") and float(r.value) > 0.5, "fresh frames: a level (%s)" % str(r))
+	r = live.sound_reading(t + 1500)
+	check(r.has("absent") and String(r.absent).begins_with("no audio frames"),
+		"frames stopped 1.5 s ago: absent, never the old level (%s)" % str(r))
+	var zeros: PackedVector2Array = PackedVector2Array()
+	zeros.resize(256)
+	live.ingest_frames(zeros, t + 2000)
+	r = live.sound_reading(t + 2000)
+	check(r.has("absent") and String(r.absent).contains("zero frames"), "exact zero frames: absent, not a measured 0 (%s)" % str(r))
+	var row: Dictionary = live.poll(t + 2000)
+	check(row.sound == null, "and the row's sound channel is null")
+	live.close_mic()
+	root.remove_child(live)
+	live.free()
 
 
 ## Line 3 from a second of 16 Hz rows: a walk reads moving, a phone at rest

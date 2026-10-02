@@ -49,6 +49,8 @@ const FLOOR_DB: float = -60.0
 const MIC_BUS: String = "HexyMic"
 ## A mic that delivered no frame for this long after opening reads absent.
 const MIC_SILENT_MS: int = 2000
+## A level older than this is no reading: the frames stopped.
+const MIC_STALE_MS: int = 1000
 const GRAVITY: float = 9.80665
 const BODY_WINDOW_MS: int = 1000
 const BODY_MIN_ROWS: int = 8
@@ -58,7 +60,15 @@ var sound_provider: Callable = Callable()
 ## Whether this platform has motion sensors at all (the ring's own gate).
 var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
 
+## The row ring: a fixed array written at _head, _count rows held (no
+## pop_front on the hot path).
+const RING_CAP: int = int(RING_S * RATE_HZ) + 16
 var _rows: Array = []
+var _head: int = 0
+var _count: int = 0
+## Whether the last captured frames were all exactly zero (a muted or
+## zero-filling input: silence from the platform, not a measured 0).
+var _mic_zero: bool = false
 var _last_ms: int = -1
 var _mic_player: AudioStreamPlayer = null
 var _mic_capture: AudioEffectCapture = null
@@ -111,6 +121,7 @@ func open_mic() -> Dictionary:
 	_mic_player.play()
 	_mic_opened_ms = Time.get_ticks_msec()
 	_mic_frame_ms = -1
+	_mic_zero = false
 	_mic_why = ""
 	return {"ok": true, "reason": "opened"}
 
@@ -126,6 +137,7 @@ func close_mic() -> void:
 	_mic_capture = null
 	_mic_opened_ms = -1
 	_mic_frame_ms = -1
+	_mic_zero = false
 	_mic_why = "the microphone is closed"
 
 
@@ -140,15 +152,22 @@ func _read_mic(now_ms: int) -> void:
 	var n: int = _mic_capture.get_frames_available()
 	if n <= 0:
 		return
-	var buf: PackedVector2Array = _mic_capture.get_buffer(n)
+	ingest_frames(_mic_capture.get_buffer(n), now_ms)
+
+
+## One batch of captured frames (stereo), stamped `now_ms`: the level is
+## their RMS in dBFS. A batch of exact zeros is remembered as zero frames,
+## never turned into a measured silence.
+func ingest_frames(buf: PackedVector2Array, now_ms: int) -> void:
 	if buf.is_empty():
 		return
 	var acc: float = 0.0
 	for f in buf:
 		acc += (f.x * f.x + f.y * f.y) * 0.5
 	var rms: float = sqrt(acc / float(buf.size()))
-	var db: float = linear_to_db(rms) if rms > 0.0 else FLOOR_DB
-	_mic_level = clampf((db - FLOOR_DB) / -FLOOR_DB, 0.0, 1.0)
+	_mic_zero = rms == 0.0
+	if not _mic_zero:
+		_mic_level = clampf((linear_to_db(rms) - FLOOR_DB) / -FLOOR_DB, 0.0, 1.0)
 	_mic_frame_ms = now_ms
 
 
@@ -169,6 +188,10 @@ func sound_reading(now_ms: int) -> Dictionary:
 		if _mic_opened_ms >= 0 and Time.get_ticks_msec() - _mic_opened_ms > MIC_SILENT_MS:
 			return {"absent": "the microphone is open but the platform delivered no audio frames"}
 		return {"absent": "the microphone is opening"}
+	if now_ms - _mic_frame_ms > MIC_STALE_MS:
+		return {"absent": "no audio frames for %.1f s" % (float(now_ms - _mic_frame_ms) / 1000.0)}
+	if _mic_zero:
+		return {"absent": "the microphone delivers silence: zero frames"}
 	return {"value": _mic_level, "source": "microphone"}
 
 
@@ -224,23 +247,29 @@ func poll(now_ms: int) -> Dictionary:
 		"motion": _motion_now(),
 		"sound": float(s["value"]) if s.has("value") else null,
 	}
-	_rows.append(row)
-	var keep_from: int = now_ms - int(RING_S * 1000.0)
-	while not _rows.is_empty() and int((_rows[0] as Dictionary)["t_ms"]) < keep_from:
-		_rows.pop_front()
+	if _rows.size() < RING_CAP:
+		_rows.resize(RING_CAP)
+	_rows[_head] = row
+	_head = (_head + 1) % RING_CAP
+	_count = mini(_count + 1, RING_CAP)
 	sampled.emit(row)
 	return row
 
 
 ## The rows with t_ms in [from_ms, to_ms], oldest first.
+## Walks back from the newest row and stops at the first older than from_ms.
 func rows_between(from_ms: int, to_ms: int) -> Array:
 	var out: Array = []
-	for r in _rows:
-		var t: int = int((r as Dictionary)["t_ms"])
-		if t >= from_ms and t <= to_ms:
+	for k in range(_count):
+		var r: Dictionary = _rows[(_head - 1 - k + RING_CAP) % RING_CAP]
+		var t: int = int(r["t_ms"])
+		if t < from_ms:
+			break
+		if t <= to_ms:
 			out.append(r)
+	out.reverse()
 	return out
 
 
 func row_count() -> int:
-	return _rows.size()
+	return _count
