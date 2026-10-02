@@ -4,10 +4,15 @@ extends Control
 ##   dials  88 px   ui/dials_band.gd   human | world | hexy + the gear
 ##   scene  fills   ui/cube_view.gd    the cube, the active face inside it
 ##   chat   150 px  ui/chat_band.gd    line · card · prompt
-## Phone first: the bands are drawn for a 400 px column and scaled by
-## u = min(column / 400, height / 890); the column is at most 720 logical px
-## wide and centred, so the Fold's wide inner display shows the phone column,
-## not a stretched one.
+## One unit for the bands: u = min(width / 400, height / 890), the record's
+## 400 px design scaled to the display. The dials and chat bands are drawn in
+## that unit: 88 u and 150 u tall, 400 u wide, centred -- on a phone 400 u is
+## the whole width; on a wide display (the Fold's inner screen) the bands
+## keep their designed proportions (dial spacing, button widths) instead of
+## stretching, and their text grows with u.
+## The scene band is NOT capped: it is the real rect between the two bands,
+## full width, and the cube takes it (screen.cube.size: edge = 0.94 x
+## min(scene width, scene height - 24 u), centred) -- ui/cube_view.gd.
 ## The screen holds no state of its own: it draws the model it is handed
 ## (scripts/integration/screen_model.gd, built by the shell) and hands every
 ## gesture back to it. Keys 1-8 jump to that state (interface.keys).
@@ -19,7 +24,6 @@ const ChatBand = preload("res://ui/chat_band.gd")
 
 const DESIGN_W: float = 400.0
 const DESIGN_H: float = 890.0
-const MAX_W: float = 720.0
 const DIALS_H: float = 88.0
 const CHAT_H: float = 150.0
 
@@ -60,8 +64,9 @@ func _notification(what: int) -> void:
 
 
 func layout() -> void:
-	var w: float = minf(size.x, MAX_W)
-	u = maxf(0.25, minf(w / DESIGN_W, size.y / DESIGN_H))
+	u = maxf(0.25, minf(size.x / DESIGN_W, size.y / DESIGN_H))
+	# 400 u <= width by the min above: the bands' column, centred.
+	var w: float = minf(size.x, DESIGN_W * u)
 	column = Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
 	var dh: float = DIALS_H * u
 	var ch: float = CHAT_H * u
@@ -69,8 +74,8 @@ func layout() -> void:
 	dials.size = Vector2(w, dh)
 	chat.position = column.position + Vector2(0, size.y - ch)
 	chat.size = Vector2(w, ch)
-	cube.position = column.position + Vector2(0, dh)
-	cube.size = Vector2(w, maxf(0.0, size.y - dh - ch))
+	cube.position = Vector2(0, dh)
+	cube.size = Vector2(size.x, maxf(0.0, size.y - dh - ch))
 	chat.call("layout", u)
 
 

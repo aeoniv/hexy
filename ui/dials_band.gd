@@ -49,11 +49,11 @@ func gear_centre() -> Vector2:
 
 
 func label_rect(i: int) -> Rect2:
-	var fsz: int = _fs(10)
+	var fsz: int = _fs(12)
 	var name: String = String(dials[i]["name"]) if i < dials.size() else ""
 	var w: float = Kit.width_of(name, fsz)
 	var c: Vector2 = centre(i)
-	return Rect2(Vector2(c.x - w / 2.0, c.y + radius() + 4.0 * u), Vector2(w, Kit.font().get_height(fsz)))
+	return Rect2(Vector2(c.x - w / 2.0, c.y + radius() + 2.0 * u), Vector2(w, Kit.font().get_height(fsz)))
 
 
 ## The "unfed since launch" mark under a dial's name ({} rect when none).
@@ -63,12 +63,12 @@ func note_rect(i: int) -> Rect2:
 		return Rect2()
 	var lr: Rect2 = label_rect(i)
 	var fit: String = _note_text(i)
-	var w: float = Kit.width_of(fit, _fs(7))
-	return Rect2(Vector2(lr.get_center().x - w / 2.0, lr.end.y), Vector2(w, Kit.font().get_height(_fs(7))))
+	var w: float = Kit.width_of(fit, _fs(10))
+	return Rect2(Vector2(lr.get_center().x - w / 2.0, lr.end.y), Vector2(w, Kit.font().get_height(_fs(10))))
 
 
 func _note_text(i: int) -> String:
-	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(7), size.x * 0.22, 1)
+	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(10), size.x * 0.22, 1)
 	return rows[0] if rows.size() > 0 else ""
 
 
@@ -168,12 +168,12 @@ func _draw() -> void:
 		draw_string(Kit.font(), c + Vector2(-Kit.width_of(lab, lsz) / 2.0, Kit.font().get_ascent(lsz) / 2.0 - 1.0),
 			lab, HORIZONTAL_ALIGNMENT_LEFT, -1, lsz, Kit.DIM if bool(d["absent"]) else Kit.BRIGHT)
 		var lr: Rect2 = label_rect(i)
-		draw_string(Kit.font(), Vector2(lr.position.x, lr.position.y + Kit.font().get_ascent(_fs(10))),
-			String(d["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(10), Kit.DIM)
+		draw_string(Kit.font(), Vector2(lr.position.x, lr.position.y + Kit.font().get_ascent(_fs(12))),
+			String(d["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(12), Kit.DIM)
 		var nr: Rect2 = note_rect(i)
 		if nr != Rect2():
-			draw_string(Kit.font(), Vector2(nr.position.x, nr.position.y + Kit.font().get_ascent(_fs(7))),
-				_note_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(7), Kit.AMBER)
+			draw_string(Kit.font(), Vector2(nr.position.x, nr.position.y + Kit.font().get_ascent(_fs(10))),
+				_note_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(10), Kit.AMBER)
 	var g: Vector2 = gear_centre()
 	draw_circle(g, r * 0.6, Kit.PANEL)
 	draw_arc(g, r * 0.6, 0.0, TAU, 24, Kit.EDGE, 1.5 * u)

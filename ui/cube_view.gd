@@ -1,12 +1,17 @@
 extends Control
 ## THE SCENE BAND (s6 screen): the cube and, inside its front face, the face
 ## of the active state (interface.screen.cube). Drawn, not built of widgets:
-##   outer square  = 0.94 x min(width, height - 24) -- the back corners sit on
-##                   it; the front face is 0.875 of it (wireframes: 196 / 224)
+##   outer square  = 0.94 x min(width, height - 24 u), centred in the scene
+##                   above the hint row -- the back corners sit on it; the
+##                   front face is 0.875 of it (wireframes: 196 / 224).
+##                   Everything on the cube and in the face scales with the
+##                   edge: k = edge / 376 (the edge at the 400 px design)
 ##   front face    flat fill; 1.0 on a face state, 0.3 in 01 / 08 (no active
 ##                 face: the outlined last face)
 ##   12 edges      the 4 of the active face 2 px bright, the other 8 1 px faint
-##   8 corners     icons ON the corners, 1.0 on the active face, else 0.3;
+##   8 corners     icons ON the corners, 1.0 on the active face, else 0.3
+##                 (the icon glyph drawn untinted: a colour emoji multiplied
+##                 by the text colour read dim even at 1.0);
 ##                 the blue ring on the person's corner (Hexy's green ring is
 ##                 absent: the model says why)
 ##   face content  inset 14 % of the front face, clipped (ui/face.gd)
@@ -24,11 +29,15 @@ const FACE_SCRIPTS: Array[Script] = [
 ]
 const HINT: String = "↕ time · ×2 reach · ⇔ giving"
 const LONG_MS: int = 600
+## The cube edge at the 400 px design (400 x 890: 0.94 x 400).
+const DESIGN_EDGE: float = 376.0
 const DOUBLE_MS: int = 300
 
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
 var u: float = 1.0
+## The cube's own unit: edge / 376. The face and every cube mark scale by it.
+var k: float = 1.0
 var view: Dictionary = {}
 var face: Control = null
 var face_state: int = 0
@@ -75,9 +84,8 @@ func show_view(cube: Dictionary, state: int, face_view: Dictionary, unit: float,
 	face.position = content.position
 	face.size = content.size
 	face.pivot_offset = content.size / 2.0
-	var squash: float = absf(cos(PI * turn)) if turn > 0.0 else 1.0
-	face.scale = Vector2(squash, 1.0) if turn_axis != 0 else Vector2(1.0, squash)
-	face.call("show_view", face_view, u)
+	face.scale = squash_scale()
+	face.call("show_view", face_view, k)
 	queue_redraw()
 
 
@@ -86,15 +94,27 @@ func set_turn(turn_progress: float, axis: int) -> void:
 	turn = turn_progress
 	turn_axis = axis
 	if face != null:
-		var squash: float = absf(cos(PI * turn)) if turn > 0.0 else 1.0
-		face.scale = Vector2(squash, 1.0) if turn_axis != 0 else Vector2(1.0, squash)
+		face.scale = squash_scale()
 	queue_redraw()
+
+
+## The turn's squash, 1 at rest. |cos(pi t)|^(1/3): the face still passes
+## edge-on at mid-turn (it is a turn), but stays above half width for all
+## but ~50 ms of the 0.65 s, so it is never left unreadably flat.
+static func squash_at(t: float) -> float:
+	return pow(absf(cos(PI * t)), 1.0 / 3.0) if t > 0.0 and t < 1.0 else 1.0
+
+
+func squash_scale() -> Vector2:
+	var q: float = squash_at(turn)
+	return Vector2(q, 1.0) if turn_axis != 0 else Vector2(1.0, q)
 
 
 func _geometry() -> void:
 	var hint_h: float = 24.0 * u
 	var avail: Vector2 = Vector2(size.x, maxf(0.0, size.y - hint_h))
 	var edge: float = 0.94 * minf(avail.x, avail.y)
+	k = maxf(0.05, edge / DESIGN_EDGE)
 	outer = Rect2((avail - Vector2(edge, edge)) / 2.0, Vector2(edge, edge))
 	var f: float = edge * 0.875
 	front = Rect2(outer.position + Vector2(edge - f, edge - f) / 2.0, Vector2(f, f))
@@ -103,8 +123,18 @@ func _geometry() -> void:
 		outer.position, Vector2(outer.end.x, outer.position.y), Vector2(outer.position.x, outer.end.y), outer.end]
 
 
+## A corner's opacity (screen.cube.corners): 1.0 on the active face, else 0.3.
+static func corner_alpha(corner: Dictionary) -> float:
+	return 1.0 if bool(corner["active"]) else Kit.FAINT
+
+
+## The icon size: 17 px in the 28 px front disc, 12 px in the back's 18 px.
+func corner_font(slot: int) -> int:
+	return int(round((17.0 if slot < 4 else 12.0) * k))
+
+
 func corner_radius(slot: int) -> float:
-	return (14.0 if slot < 4 else 7.0) * u
+	return (14.0 if slot < 4 else 9.0) * k
 
 
 func hint_rect() -> Rect2:
@@ -113,7 +143,7 @@ func hint_rect() -> Rect2:
 
 
 func _hint_size() -> int:
-	return maxi(8, int(round(11.0 * u)))
+	return int(round(12.0 * u))
 
 
 ## The corner bits whose icon is under p ("" = none); hit radius >= 20 px.
@@ -121,7 +151,7 @@ func corner_at(p: Vector2) -> String:
 	if view.is_empty():
 		return ""
 	var best: String = ""
-	var best_d: float = 20.0 * u
+	var best_d: float = maxf(20.0 * u, 20.0 * k)
 	for c in view["corners"]:
 		var d: float = p.distance_to(slots[int(c["slot"])])
 		if d <= maxf(best_d, corner_radius(int(c["slot"]))) and (best == "" or d < best_d):
@@ -268,9 +298,8 @@ func _draw() -> void:
 	if view.is_empty():
 		return
 	var on_face: bool = String(view["face"]) != ""
-	var squash: float = absf(cos(PI * turn)) if turn > 0.0 else 1.0
 	var c: Vector2 = front.get_center()
-	var sc: Vector2 = Vector2(squash, 1.0) if turn_axis != 0 else Vector2(1.0, squash)
+	var sc: Vector2 = squash_scale()
 	draw_set_transform(c - c * sc, 0.0, sc)
 	var fill: Color = Kit.FACE
 	fill.a = 1.0 if on_face else Kit.FAINT
@@ -279,24 +308,26 @@ func _draw() -> void:
 		var a: Vector2 = slots[int(e["slot_a"])]
 		var b: Vector2 = slots[int(e["slot_b"])]
 		if bool(e["bright"]):
-			draw_line(a, b, Kit.BRIGHT, 2.0 * u)
+			draw_line(a, b, Kit.BRIGHT, 2.0 * k)
 		elif bool(e["active"]):
-			draw_line(a, b, Kit.FACE_EDGE, 2.0 * u)
+			draw_line(a, b, Kit.FACE_EDGE, 2.0 * k)
 		else:
-			draw_line(a, b, Kit.EDGE, 1.0 * u)
-	for k in view["corners"]:
-		var slot: int = int(k["slot"])
+			draw_line(a, b, Kit.EDGE, 1.0 * k)
+	for q in view["corners"]:
+		var slot: int = int(q["slot"])
 		var p: Vector2 = slots[slot]
 		var r: float = corner_radius(slot)
-		var alpha: float = 1.0 if bool(k["active"]) else Kit.FAINT
+		var alpha: float = corner_alpha(q)
 		draw_circle(p, r, Color(Kit.PANEL, alpha))
-		draw_arc(p, r, 0.0, TAU, 24, Color(Kit.FACE_EDGE if slot < 4 else Kit.EDGE, alpha), 1.0 * u)
-		var fsz: int = maxi(8, int(round((17.0 if slot < 4 else 8.0) * u)))
-		var w: float = Kit.width_of(String(k["icon"]), fsz)
-		draw_string(Kit.font(), p + Vector2(-w / 2.0, Kit.font().get_ascent(fsz) / 2.0 - 1.0),
-			String(k["icon"]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(Kit.TEXT, alpha))
-		if bool(k["user"]):
-			draw_arc(p, r + 3.0 * u, 0.0, TAU, 32, Kit.ACCENT, 2.0 * u)
+		draw_arc(p, r, 0.0, TAU, 32, Color(Kit.FACE_EDGE if slot < 4 else Kit.EDGE, alpha), 1.0 * k)
+		var fsz: int = corner_font(slot)
+		var icon: String = String(q["icon"])
+		var w: float = Kit.width_of(icon, fsz)
+		# Untinted: the glyph's own colours at exactly 1.0 / 0.3.
+		draw_string(Kit.font(), p + Vector2(-w / 2.0, Kit.font().get_ascent(fsz) / 2.0 - 1.0 * k),
+			icon, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, Color(1.0, 1.0, 1.0, alpha))
+		if bool(q["user"]):
+			draw_arc(p, r + 3.0 * k, 0.0, TAU, 32, Kit.ACCENT, 2.0 * k)
 	draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 	var hr: Rect2 = hint_rect()
 	draw_string(Kit.font(), Vector2(hr.position.x, hr.position.y + Kit.font().get_ascent(_hint_size())),

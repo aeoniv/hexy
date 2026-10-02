@@ -101,7 +101,7 @@ func layout(unit: float) -> void:
 	send_button.size = Vector2(sw, PROMPT_H * u)
 	for c: Control in [line_label, card_text, prompt, send_button, accept_button, dismiss_button]:
 		c.add_theme_font_size_override("font_size", maxi(8, int(round(13.0 * u))))
-	card_kind.add_theme_font_size_override("font_size", maxi(8, int(round(10.0 * u))))
+	card_kind.add_theme_font_size_override("font_size", maxi(8, int(round(12.0 * u))))
 	queue_redraw()
 
 

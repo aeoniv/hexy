@@ -28,18 +28,19 @@ func build(v: Dictionary) -> void:
 	var nbs: Array = v.get("neighbours", [])
 	var top: float = h * 0.60
 	var note: String = String(v.get("unfed_note", ""))
-	text(Rect2(14.0 * u, top, s - 14.0 * u, 0), "neighbours" + ((" of X (" + note + ")") if note != "" else ""), fs(9), Kit.DIM)
+	var head: Rect2 = text(Rect2(14.0 * u, top, s - 14.0 * u, 0), "neighbours" + ((" of X (" + note + ")") if note != "" else ""), fs(9), Kit.DIM)
+	var cells_top: float = maxf(top + 14.0 * u, head.end.y)
 	var cell_w: float = (s - 14.0 * u) / 6.0
 	var cell: Rect2
 	for i in range(6):
-		cell = Rect2(14.0 * u + cell_w * i, top + 14.0 * u, cell_w - 3.0 * u, h * 0.10)
+		cell = Rect2(14.0 * u + cell_w * i, cells_top, cell_w - 3.0 * u, h * 0.10)
 		var has: bool = i < nbs.size()
 		box(cell, Kit.TEXT if has else Kit.DIM, false, 1.0 * u, not has)
 		text(Rect2(cell.position + Vector2(1, 2) * u, Vector2(cell.size.x - 2.0 * u, 0)),
 			"#%d" % int(nbs[i]["number"]) if has else "—", fs(9), Kit.TEXT if has else Kit.DIM, true)
 		if has:
 			hit(cell, {"do": "neighbour", "i": i})
-	var bottom: float = top + 14.0 * u + h * 0.10 + 4.0 * u
+	var bottom: float = cells_top + h * 0.10 + 4.0 * u
 	if bool(v.get("absent", false)):
 		absent_line(v, bottom)
 	else:
@@ -47,12 +48,12 @@ func build(v: Dictionary) -> void:
 
 
 func _figure(f: Variant, title: String, r: Rect2, who: String) -> void:
-	text(Rect2(r.position, Vector2(r.size.x, 0)), title, fs(9), Kit.DIM, true)
+	var head: Rect2 = text(Rect2(r.position, Vector2(r.size.x, 0)), title, fs(9), Kit.DIM, true)
 	var bar_w: float = r.size.x * 0.62
 	var x0: float = r.position.x + (r.size.x - bar_w) / 2.0
 	var bar_h: float = maxf(2.0, r.size.y * 0.045)
 	var step: float = r.size.y * 0.085
-	var base: float = r.position.y + 16.0 * u + step * 5.0
+	var base: float = maxf(r.position.y + 16.0 * u, head.end.y + bar_h) + step * 5.0
 	for i in range(6):
 		var y: float = base - step * i
 		var row: Rect2 = Rect2(x0, y, bar_w, bar_h)
@@ -72,7 +73,7 @@ func _figure(f: Variant, title: String, r: Rect2, who: String) -> void:
 	if f == null:
 		text(Rect2(r.position.x, name_top, r.size.x, 0), "—", fs(10), Kit.DIM, true)
 	else:
-		text(Rect2(r.position.x, name_top, r.size.x, 0), "#%d %s" % [int(f["number"]), f["name"]], fs(10), Kit.TEXT, true)
-		text(Rect2(r.position.x, name_top + 14.0 * u, r.size.x, 0), "%s / %s" % [f["upper"], f["lower"]], fs(9), Kit.DIM, true)
+		var nm: Rect2 = text(Rect2(r.position.x, name_top, r.size.x, 0), "#%d %s" % [int(f["number"]), f["name"]], fs(10), Kit.TEXT, true)
+		var tg: Rect2 = text(Rect2(r.position.x, nm.end.y, r.size.x, 0), "%s / %s" % [f["upper"], f["lower"]], fs(9), Kit.DIM, true)
 		if who == "X" and String(view.get("unfed_note", "")) != "":
-			text(Rect2(r.position.x, name_top + 28.0 * u, r.size.x, 0), String(view["unfed_note"]), fs(8), Kit.AMBER, true)
+			text(Rect2(r.position.x, tg.end.y, r.size.x, 0), String(view["unfed_note"]), fs(8), Kit.AMBER, true)

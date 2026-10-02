@@ -11,9 +11,12 @@ extends Control
 ## reads every gesture and asks hit_at() what a tap landed on.
 
 const Kit = preload("res://ui/kit.gd")
+## The smallest face text at the 400 px design (cube edge 376).
+const MIN_PX: float = 12.0
 
 var items: Array[Dictionary] = []
 var hits: Array[Dictionary] = []
+## The cube's unit (edge / 376): sizes, insets, strokes and fonts scale by it.
 var u: float = 1.0
 var view: Dictionary = {}
 
@@ -55,8 +58,11 @@ func hit_at(p: Vector2) -> Dictionary:
 
 # --- the layout primitives ------------------------------------------------------
 
+## A face's font size: the design size, never below MIN_PX, times the cube's
+## unit (u here = edge / 376, handed in by ui/cube_view.gd), so face text
+## grows with the cube and is never under 12 px at the 400 px design.
 func fs(px: float) -> int:
-	return maxi(8, int(round(px * u)))
+	return int(round(maxf(px, MIN_PX) * u))
 
 
 ## Text fitted into `box` (rows of `size`), aligned left / centre. Returns the

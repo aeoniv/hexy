@@ -2,11 +2,18 @@ extends SceneTree
 ## OWN TEST (s6 screen): THE SCREEN SHELL (ui/screen.gd over
 ## scripts/integration/screen_model.gd), headless.
 ##   fit         every state's screen at 400 x 890 (the phone), 720 x 1280
-##               (the project viewport) and 1066 x 1280 (the Fold4's inner
-##               display, logical): every Control inside the screen and its
+##               (the project viewport), 720 x 1605 (the A22, 1080 x 2408),
+##               906 x 1088 and 1066 x 1280 (Fold4-like inner displays,
+##               logical): every Control inside the screen and its
 ##               own band, no Control smaller than its minimum, every drawn
 ##               element (dials, corners, hint, each face's items) inside its
 ##               band / face
+##   layout      at every size: bands 88 u / 150 u (u = min(w / 400, h / 890)),
+##               400 u wide and centred; the scene the whole rect between
+##               them; cube edge = 0.94 x min(scene w, scene h - 24 u) and
+##               centred; face fonts = design size (>= 12) x edge / 376;
+##               corners 1.0 on the active face, 0.3 elsewhere; the turn's
+##               squash is under half width for at most ~50 ms
 ##   navigate    gestures alone (swipe, double tap, centre, gear, Back) reach
 ##               all 8 states; keys 1-8 jump; a move during the 0.65 s turn is
 ##               ignored; a real press/release on the scene swipes
@@ -24,7 +31,8 @@ const ScreenScript = preload("res://ui/screen.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const CFG: String = "user://test_screen.cfg"
 const RECEIPTS: String = "user://test_screen_receipts.json"
-const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1280), Vector2(1066, 1280)]
+const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1280), Vector2(720, 1605), Vector2(906, 1088), Vector2(1066, 1280)]
+const CubeViewScript = preload("res://ui/cube_view.gd")
 const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 
 var failed: bool = false
@@ -36,6 +44,7 @@ func _initialize() -> void:
 	_clean()
 	_test_absent()
 	_test_fit()
+	_test_layout()
 	_test_navigation()
 	_test_lines()
 	_test_real_ring()
@@ -140,11 +149,83 @@ func _test_fit() -> void:
 					m.out_group = ""
 			check(bad.is_empty(), "%s at %dx%d: every control and drawn element fits %s" % [
 				"real tick" if tick.has("sixteen_ran") else "absent tick", int(sz.x), int(sz.y), str(bad.slice(0, 6))])
-			var col: Rect2 = s.get("column")
-			check(col.size.x <= ScreenScript.MAX_W and is_equal_approx(col.get_center().x, sz.x / 2.0),
-				"%dx%d: the phone column is centred, at most %d wide" % [int(sz.x), int(sz.y), int(ScreenScript.MAX_W)])
 			s.free()
 	ring.close()
+
+
+func _test_layout() -> void:
+	var design_fonts: Dictionary = {}
+	for sz in SIZES:
+		var tag: String = "%dx%d" % [int(sz.x), int(sz.y)]
+		var m = ScreenModel.new()
+		m.update(_nothing(), 1000)
+		var s: Control = _screen(m, sz)
+		var u: float = minf(sz.x / 400.0, sz.y / 890.0)
+		var dials: Control = s.get("dials")
+		var chat: Control = s.get("chat")
+		var cube: Control = s.get("cube")
+		var bw: float = minf(sz.x, 400.0 * u)
+		check(absf(float(s.get("u")) - u) < 0.001
+			and absf(dials.size.y - 88.0 * u) < 0.5 and absf(chat.size.y - 150.0 * u) < 0.5
+			and absf(dials.size.x - bw) < 0.5 and absf(chat.size.x - bw) < 0.5
+			and absf(dials.position.x + bw / 2.0 - sz.x / 2.0) < 0.5 and absf(chat.position.x + bw / 2.0 - sz.x / 2.0) < 0.5
+			and dials.position.y == 0.0 and absf(chat.position.y + chat.size.y - sz.y) < 0.5,
+			"%s: dials 88 u on top, chat 150 u at the bottom, both 400 u wide and centred (u %.3f)" % [tag, u])
+		var scene: Rect2 = Rect2(cube.position, cube.size)
+		check(absf(scene.position.x) < 0.5 and absf(scene.size.x - sz.x) < 0.5
+			and absf(scene.position.y - dials.size.y) < 0.5 and absf(scene.end.y - chat.position.y) < 0.5,
+			"%s: the scene is the whole rect between the bands, full width, no column cap %s" % [tag, scene])
+		var outer: Rect2 = cube.get("outer")
+		var avail_h: float = scene.size.y - 24.0 * u
+		var want: float = 0.94 * minf(scene.size.x, avail_h)
+		check(absf(outer.size.x - want) <= 1.0 and absf(outer.size.y - want) <= 1.0,
+			"%s: cube edge %.1f = 0.94 x min(scene w %.0f, scene h - 24 u %.0f) = %.1f" % [tag, outer.size.x, scene.size.x, avail_h, want])
+		var oc: Vector2 = outer.get_center()
+		check(absf(oc.x - scene.size.x / 2.0) <= 1.0 and absf(oc.y - avail_h / 2.0) <= 1.0,
+			"%s: the cube is centred in the scene (above the 24 u hint row)" % tag)
+		var k: float = float(cube.get("k"))
+		check(absf(k - outer.size.x / 376.0) < 0.001, "%s: the cube unit is edge / 376 (%.3f)" % [tag, k])
+		var vp: Rect2 = Rect2(Vector2.ZERO, sz).grow(0.5)
+		var outside: Array = []
+		for band in [dials, cube, chat]:
+			if not vp.encloses(Rect2(band.position, band.size)):
+				outside.append(band.name)
+			for c in _controls(band):
+				if not vp.encloses(Rect2(band.position + c.position, c.size * c.scale)):
+					outside.append(c.name)
+		check(outside.is_empty(), "%s: no control outside the viewport %s" % [tag, str(outside)])
+		for n in range(1, 9):
+			m.go(n, 10000 * n)
+			s.call("refresh", 10000 * n + 5000)
+			var sizes: Array = (cube.get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return int(it["size"]))
+			if sizes.is_empty():
+				continue
+			var lo: int = sizes.min()
+			var hi: int = sizes.max()
+			if sz == SIZES[0]:
+				design_fonts[n] = [lo, hi]
+			check(lo >= int(round(12.0 * k)) and lo >= 12,
+				"%s %02d: face text never under 12 px x edge / 376 (min %d, k %.2f)" % [tag, n, lo, k])
+			if design_fonts.has(n):
+				var d: Array = design_fonts[n]
+				check(absf(lo - d[0] * k) <= 1.0 and absf(hi - d[1] * k) <= 1.0,
+					"%s %02d: face fonts scale with the edge (%d..%d = %d..%d x %.2f)" % [tag, n, lo, hi, d[0], d[1], k])
+		m.go(2, 200000)
+		s.call("refresh", 205000)
+		var corners: Array = (cube.get("view") as Dictionary)["corners"]
+		check(corners.all(func(c): return CubeViewScript.corner_alpha(c) == (1.0 if int(c["slot"]) < 4 else 0.3)),
+			"%s 02: the 4 corners of the active (front) face at 1.0, the other 4 at 0.3" % tag)
+		m.go(1, 300000)
+		s.call("refresh", 305000)
+		corners = (cube.get("view") as Dictionary)["corners"]
+		check(corners.all(func(c): return CubeViewScript.corner_alpha(c) == 0.3), "%s 01: no active face, all 8 corners at 0.3" % tag)
+		s.free()
+	var flat_ms: int = 0
+	for t_ms in range(0, 650):
+		if CubeViewScript.squash_at(t_ms / 650.0) < 0.5:
+			flat_ms += 1
+	check(flat_ms <= 60 and CubeViewScript.squash_at(0.0) == 1.0 and CubeViewScript.squash_at(1.0) == 1.0,
+		"the 0.65 s turn: the face is under half width for %d ms only, whole at rest" % flat_ms)
 
 
 ## What does not fit in screen s showing state n.
@@ -174,7 +255,7 @@ func _misfits(s: Control, n: int, tag: String = "") -> PackedStringArray:
 	var cube_rect: Rect2 = Rect2(Vector2.ZERO, cube.size).grow(0.5)
 	var slots: Array = cube.get("slots")
 	for i in range(slots.size()):
-		var rr: float = float(cube.call("corner_radius", i)) + 3.0 * float(s.get("u"))
+		var rr: float = float(cube.call("corner_radius", i)) + 3.0 * float(cube.get("k"))
 		if not cube_rect.encloses(Rect2(slots[i] - Vector2(rr, rr), Vector2(rr, rr) * 2.0)):
 			out.append("%s corner %d" % [where, i])
 	if not cube_rect.encloses(cube.call("hint_rect")):
