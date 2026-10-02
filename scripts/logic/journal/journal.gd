@@ -83,7 +83,11 @@ func mark_applied(completion_id: String, at_ms: int) -> bool:
 		return false
 	r["applied"] = true
 	r["applied_at_ms"] = at_ms
-	return bool(SafeWrite.write_json(receipts.path, receipts.records))
+	if SafeWrite.write_json(receipts.path, receipts.records):
+		return true
+	r["applied"] = false  # not on disk: not applied as far as anyone can read
+	r.erase("applied_at_ms")
+	return false
 
 
 ## Committed rows whose restoration was never applied (a crash between the

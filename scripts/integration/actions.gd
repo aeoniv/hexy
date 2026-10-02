@@ -144,6 +144,13 @@ var wall_ms: Callable = wall_override if wall_override.is_valid() 	else func() -
 static var skills_path: String = SkillStoreScript.DEFAULT_PATH
 static var practice_path: String = PracticeLogScript.DEFAULT_PATH
 static var leave_path: String = "user://leave.json"
+## The needs snapshot (needs.persist on): written on Leave AND each time a
+## receipt's restoration is applied, with the completion ids it already holds.
+static var needs_path: String = "user://needs.json"
+## completion ids fed in this process (a replay feeds none of them again).
+var _fed_here: Dictionary = {}
+## completion ids fed whose applied mark did not reach the disk.
+var _unmarked: Array = []
 var practice = PracticeScript.new()
 var skill_store = null
 var practice_log = null
@@ -264,6 +271,9 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 	held.hold_s = {"walk": _cfg_int("acts.body_hold_s", 600), "still": _cfg_int("acts.focus_hold_s", 1200)}
 	var focused: bool = bool(r.senses.screen_on())
 	_frame = sample.get("frame")
+	for cid in _unmarked.duplicate():
+		if r.journal.mark_applied(cid, now_ms) or bool(r.journal.find(cid).get("applied", false)):
+			_unmarked.erase(cid)
 	var out: Array = []
 	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
 		out.append(commit(act as Dictionary, now_ms))
@@ -383,9 +393,17 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 	var restore: Dictionary = receipt.get("restore", {}) as Dictionary
 	var cid: String = String(receipt.get("completion_id", ""))
 	var source: String = "attested" if bool(receipt.get("attested", false)) else String(receipt.get("addon", ""))
-	var fed: Dictionary = r.brain.feed(int(restore.get("line", 0)), float(restore.get("strength", 0.0)), source, now_ms)
-	if bool(fed.get("ok", false)):
-		r.journal.mark_applied(cid, now_ms)
+	var fed: Dictionary = {"ok": true}
+	if _fed_here.has(cid):
+		fed = {"ok": true, "again": true}  # already fed in this process: only the mark is missing
+	else:
+		fed = r.brain.feed(int(restore.get("line", 0)), float(restore.get("strength", 0.0)), source, now_ms)
+		if bool(fed.get("ok", false)):
+			_fed_here[cid] = true
+			_save_needs([cid])
+	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
+		if not bool(r.journal.find(cid).get("applied", false)):
+			_unmarked.append(cid)  # the write failed: retried every tick, never fed again
 	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else String(fed.get("reason", "")),
 		"completion_id": cid, "receipt": String(receipt.get("event_id", "")), "line": int(restore.get("line", 0)),
 		"need": String(receipt.get("need", "")), "act": String(receipt.get("act", "")), "fed": bool(fed.get("ok", false))}
@@ -613,6 +631,7 @@ func _leave() -> Dictionary:
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
 	var last: Dictionary = r.last_tick if r.get("last_tick") is Dictionary else {}
+	_save_needs([])
 	var doc: Dictionary = {
 		"at_ms": int(wall_ms.call()),
 		"H": last.get("H"), "X": last.get("X"), "d": last.get("d"),
@@ -655,9 +674,11 @@ func _restore_needs() -> void:
 	var ch: Object = r.brain.character if r.brain != null else null
 	if ch == null:
 		return
-	var got: Dictionary = SafeWriteScript.read_json(leave_path)
+	var held: Array = []
+	var got: Dictionary = SafeWriteScript.read_json(needs_path)
 	if bool(got.get("ok", false)) and got.get("value") is Dictionary:
 		var doc: Dictionary = got["value"]
+		held = doc.get("applied", []) as Array if doc.get("applied") is Array else []
 		if doc.get("needs") is Dictionary:
 			var needs: Dictionary = (doc["needs"] as Dictionary).duplicate(true)
 			needs["last_tick_ms"] = -1
@@ -665,8 +686,35 @@ func _restore_needs() -> void:
 			var away: int = maxi(0, int(wall_ms.call()) - int(doc.get("at_ms", 0)))
 			ch.tick(0)
 			ch.tick(away)
+			ch.rebase_clock()  # the ring's first tick sets the clock; decay continues from there
+	_held_applied = held
 	for row in r.journal.pending():
-		_apply(row as Dictionary, 0)
+		var cid: String = String((row as Dictionary).get("completion_id", ""))
+		if held.has(cid):
+			r.journal.mark_applied(cid, 0)  # already in the restored needs: only the mark was lost
+		else:
+			_apply(row as Dictionary, 0)
+	ch.rebase_clock()
+
+
+## completion ids the restored snapshot already held.
+var _held_applied: Array = []
+
+
+## With needs.persist on: the six needs now, the wall clock, and the newest
+## completion ids they include. One SafeWrite; a failure is not fatal (the
+## receipt row still says applied or not).
+func _save_needs(new_ids: Array) -> bool:
+	var r: Object = ring()
+	if r == null or not _persist_needs() or r.brain == null or r.brain.character == null:
+		return false
+	for cid in new_ids:
+		if not _held_applied.has(cid):
+			_held_applied.append(cid)
+	while _held_applied.size() > 128:
+		_held_applied.pop_front()
+	return bool(SafeWriteScript.write_json(needs_path, {"at_ms": int(wall_ms.call()),
+		"needs": r.brain.character.to_dict(), "applied": _held_applied}))
 
 
 # -- permissions -----------------------------------------------------------------
