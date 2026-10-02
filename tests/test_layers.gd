@@ -9,11 +9,14 @@ extends SceneTree
 ##   voice    scripts/logic/voice/                           q6, brain
 ##   mesh     scripts/logic/mesh/                            journal
 ##   journal  scripts/logic/journal/                         q6
-##   shell    scripts/integration/                           all six (and anything else)
-##   ui       ui/, scenes/                                   shell
+##   shell    scripts/integration/, scenes/                  all six (and anything else)
+##   ui       ui/                                            the screen model only
 ## A layer always may load its own folders. (s6 screen) The UI is its own
-## layer: it draws what the shell hands it (scripts/integration/screen_model.gd)
-## and loads no tech -- not a preload, not a class_name (Q6Core, KingWen, ...).
+## layer: it draws what the shell hands it and may load, of the shell, ONLY
+## scripts/integration/screen_model.gd (UI_SHELL_FILES) -- not the ring, not
+## the hand-ins, not the drawer -- and no tech: not a preload, not a
+## class_name (Q6Core, KingWen, HexyConfig ...). scenes/ is the app's entry
+## (hexy.tscn -> scripts/integration/hexy_view.gd), so it sits with the shell.
 ## The shell may load the UI (it builds the screen); no tech may load either. For the six techs anything not in
 ## the table -- the shell, tools/, tests/, a stray res:// folder, an unknown
 ## uid -- is forbidden (the rule test_q6_pure.gd enforces for q6, applied to all).
@@ -39,8 +42,8 @@ const ROOTS: Dictionary = {
 	"voice": ["res://scripts/logic/voice/"],
 	"mesh": ["res://scripts/logic/mesh/"],
 	"journal": ["res://scripts/logic/journal/"],
-	"shell": ["res://scripts/integration/"],
-	"ui": ["res://ui/", "res://scenes/"],
+	"shell": ["res://scripts/integration/", "res://scenes/"],
+	"ui": ["res://ui/"],
 }
 const MAY_LOAD: Dictionary = {
 	"senses": [],
@@ -52,6 +55,8 @@ const MAY_LOAD: Dictionary = {
 	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal", "ui"],
 	"ui": ["shell"],
 }
+## The only shell files the ui layer may load.
+const UI_SHELL_FILES: PackedStringArray = ["res://scripts/integration/screen_model.gd"]
 const SIX: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal"]
 
 var failed: bool = false
@@ -114,6 +119,8 @@ func _allowed(layer: String, target: String) -> bool:
 		return true
 	if layer == "shell":
 		return true  # the shell may load all six and anything outside the techs
+	if layer == "ui" and owner == "shell":
+		return UI_SHELL_FILES.has(target)
 	return owner != "" and MAY_LOAD[layer].has(owner)
 
 
@@ -199,7 +206,14 @@ func _controls() -> void:
 		ui_loads_no_tech = ui_loads_no_tech and not _allowed("ui", ROOTS[t][0] + "x.gd")
 	check(ui_loads_no_tech, "control: ui may load no tech")
 	check(_allowed("ui", "res://scripts/integration/screen_model.gd") and _allowed("shell", "res://ui/screen.gd"),
-		"control: ui may load the shell, the shell may load ui")
+		"control: ui may load the screen model, the shell may load ui")
+	check(not _allowed("ui", "res://scripts/integration/ring.gd") and not _allowed("ui", "res://scripts/integration/hand_ins.gd")
+		and not _allowed("ui", "res://scripts/integration/config.gd"),
+		"control: ui may not load the ring, the hand-ins or the drawer")
+	check(not _violations("ui", "res://ui/a.gd", "const R = preload(\"res://scripts/integration/ring.gd\")").is_empty(),
+		"control: a ui preload of ring.gd is caught")
+	check(not _violations("ui", "res://ui/a.gd", "var c = HexyConfig.peek()").is_empty(),
+		"control: a ui use of the shell's class_name HexyConfig is caught")
 	check(not _violations("ui", "res://ui/a.gd", "const K = preload(\"res://scripts/logic/q6/king_wen.gd\")").is_empty(),
 		"control: a ui preload of a tech is caught")
 	var shell_loads_all: bool = true
