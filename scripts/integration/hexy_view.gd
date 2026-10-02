@@ -1,19 +1,32 @@
 extends Control
-## Page 01, plain text: ticks the ring once per second and draws X, H, d, the
-## moving line, the six need levels and the voice line. An absent value is
-## drawn as "absent", never as a number.
+## THE APP (s6 screen): builds the ring, ticks it once per second, and hands
+## each tick to the screen model (scripts/integration/screen_model.gd), which
+## the screen (ui/screen.gd) draws: dials, the cube with the active face, the
+## chat band. The ring and the model are the shell; ui/ sees only the model.
+## Each tick is also printed as one plain-text readout of page 01 (render()
+## below; logcat on a phone, the clean-exit test on desktop). An absent value
+## is "absent", never a number.
 
 const Ring = preload("res://scripts/integration/ring.gd")
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const ScreenScript = preload("res://ui/screen.gd")
 const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "connection"]
 
 var ring = null
+var model = null
+var screen: Control = null
 var last: Dictionary = {}
 
-@onready var label: Label = $Readout
 
 func _ready() -> void:
 	ring = Ring.new()
+	model = ScreenModel.new()
+	model.config = ring.config
+	model.close_requested.connect(_on_close_requested)
+	screen = ScreenScript.new()
+	add_child(screen)
 	step()
+	screen.call("bind", model)
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
@@ -25,14 +38,24 @@ func _exit_tree() -> void:
 	if ring != null:
 		ring.close()
 		ring = null
+	if model != null:
+		model.config = null
 
 
 func step() -> void:
 	if ring == null:
 		return
-	last = ring.tick(Time.get_ticks_msec())
-	label.text = render(last)
-	print(label.text.replace("\n", " | "))
+	var now: int = Time.get_ticks_msec()
+	last = ring.tick(now)
+	model.update(last, now)
+	if screen != null and screen.get("model") != null:
+		screen.call("refresh", now)
+	print(render(last).replace("\n", " | "))
+
+
+## 08 Leave · Close: the app closes; the ring is closed on exit.
+func _on_close_requested() -> void:
+	get_tree().quit()
 
 
 static func render(r: Dictionary) -> String:

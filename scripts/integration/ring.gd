@@ -36,6 +36,12 @@ extends RefCounted
 ## from Senses.put_signal readings with a named source. The learning sources
 ## (motion/magnetic/tilt_source) and SensorOracle are not built by the ring.
 
+## (s6 screen) The tick also carries what the screen draws and the ring
+## already holds: human_signals + human_theta (the six add-on readings vs θ,
+## for 02's tiles and the human dial's hold), voice_tier (Mnn.tier) and
+## receipts_count (the journal's receipts, for 01's phase caption). Read only;
+## nothing new is computed.
+
 ## CONTRACT GAPS (s5 ring) -- the facades against sdlc/hexy/design/
 ## contracts.json and sequences.mmd (Loop). Recorded, not built; also in
 ## tests/parity/parity.json notes["scripts/integration/ring.gd"].
@@ -132,11 +138,12 @@ func tick(now_ms: int) -> Dictionary:
 		"name_H": judgement.name_H, "number_H": judgement.number_H,
 		"needs": state.needs, "fed": state.fed, "tier": state.tier,
 		"human_lines": sample.lines,
+		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
-		"voice_why": spoken.get("why"),
+		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
 		"mesh_available": sharing.available,
-		"receipt": receipt,
+		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 
 

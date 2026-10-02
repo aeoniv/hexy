@@ -8,7 +8,8 @@
   "scripts/logic/senses/sensor_oracle.gd": "SensorOracle emits unmeasured defaults as readings with no seam (frozen behaviour); must be made absent-aware before the ring uses it",
   "scripts/logic/senses/learning/sources/motion_source.gd": "MotionSource, MagneticSource and TiltSource report available with no provider and read Input.get_accelerometer/gyroscope/magnetometer/gravity, zeros on desktop recorded as samples (frozen behaviour). Not changed in s2 learning: tests/senses/test_sensor_sources_headless.gd:39-43 (frozen tests/test_sensor_sources_headless.gd:38-43) asserts they are available from the live Input feed with no provider. Owner decision needed before making them absent-aware.",
   "scripts/logic/brain/character.gd": "(s5 ring) needs are not persisted (frozen behaviour: Character.to_dict had no product caller); every launch starts at the seed fills [0.6 x5, 0.0], X = 31, and 0.6 sits inside the 0.15 changing band, so k = 1 comes from the seed alone. Page 01 marks the needs and k 'unfed since launch' (Character.fed, bookkeeping only, not persisted). Owner to decide persistence.",
-  "scripts/integration/ring.gd": "(s5 ring) contract gaps of the ring facades vs sdlc/hexy/design/contracts.json + sequences.mmd, recorded not built: Brain.step lacks heading and returns moving as an int mask (contract moving[6]); sequences.mmd says becoming(X, k) while contracts say becoming(X, moving mask) (mask used); Brain.feed/tick/lines/changing_line, Q6.complement/inverse/nuclear/name/number, Journal.sign/path not on the facades; the Loop's Journal -> character.feed step, Cards.word, Mesh.peers/send and the add-on -> line mapping are missing. Table in the header of scripts/integration/ring.gd."
+  "scripts/integration/ring.gd": "(s5 ring) contract gaps of the ring facades vs sdlc/hexy/design/contracts.json + sequences.mmd, recorded not built: Brain.step lacks heading and returns moving as an int mask (contract moving[6]); sequences.mmd says becoming(X, k) while contracts say becoming(X, moving mask) (mask used); Brain.feed/tick/lines/changing_line, Q6.complement/inverse/nuclear/name/number, Journal.sign/path not on the facades; the Loop's Journal -> character.feed step, Cards.word, Mesh.peers/send and the add-on -> line mapping are missing. Table in the header of scripts/integration/ring.gd.",
+  "scripts/integration/screen_model.gd": "(s6 screen) the screen draws only what the ring holds; absent states and their missing sources are listed in ScreenModel.GAPS; values read from needs nothing has fed since launch are marked 'unfed since launch'. Records conflict, owner decision pending: build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke, while wireframes.json has none of those widgets; those tests are deferred until the owner decides. Dropped (s6) only where the wireframes plainly have no such UI and nothing in build-order keeps it: glass_context_routes, glass_home_touch, hud3_lines, hud_telemetry_smoke, native_cube_shell, studio_app_composition. Deferred to build-order step 6 (body phases): the 3D creature / character / tensegrity tests."
  },
  "entries": [
   {
@@ -313,13 +314,14 @@
   {
    "frozen": "tests/test_body_sheet_camera.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen body context sheet's 3D brain preview."
   },
   {
    "frozen": "tests/test_brain_fed.gd",
    "tech": "brain",
-   "status": "deferred",
-   "reason": "loads the frozen scenes/hexy.tscn (whole glass app: app.gd, Store, ticker); this repo's scene is the new ring, not that app"
+   "status": "ported",
+   "here": "tests/integration/test_brain_fed.gd"
   },
   {
    "frozen": "tests/test_card_actions.gd",
@@ -353,7 +355,8 @@
   {
    "frozen": "tests/test_character_struts.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) unported logic: Ball.fresh_mask honesty (creature_ball_3d.gd) -- the clock line stays grey without a clock_synced stamp, a mocked imu must not stamp a strut, a stale source (older than its window) is closed. The screen's 01 struts read the needs only and do not carry this per-source freshness yet."
   },
   {
    "frozen": "tests/test_chirp_clock.gd",
@@ -448,7 +451,8 @@
   {
    "frozen": "tests/test_context_sheet_close.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen Front's competencies / practice / together sheets."
   },
   {
    "frozen": "tests/test_core_iching.gd",
@@ -585,17 +589,20 @@
   {
    "frozen": "tests/test_creature_rd_animation.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) build-order step 6 body phases not ported: creature_ball_3d.gd / creature.gd (RD tips breathing, wobble)."
   },
   {
    "frozen": "tests/test_creature_rd_shell.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) build-order step 6 body phases not ported: creature_ball_3d.gd's RD shell material."
   },
   {
    "frozen": "tests/test_dashboard.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen HexyDashboard (11 panels, tunables)."
   },
   {
    "frozen": "tests/test_decay_and_caps.gd",
@@ -619,7 +626,8 @@
   {
    "frozen": "tests/test_dials_page.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen dials page Hud3 (HEAD/BODY/EARTH, joystick, earth scrub)."
   },
   {
    "frozen": "tests/test_doors_eye.gd",
@@ -630,7 +638,8 @@
   {
    "frozen": "tests/test_doors_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen DOORS sheet (plugin pills and buttons)."
   },
   {
    "frozen": "tests/test_dtw_ruler_generic_dims.gd",
@@ -701,7 +710,8 @@
   {
    "frozen": "tests/test_eight_views.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen Front's Explore directory (8 routes)."
   },
   {
    "frozen": "tests/test_event_rate_channel.gd",
@@ -797,7 +807,8 @@
   {
    "frozen": "tests/test_front_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen Front (room creature, radar, sentence bar, swipe-up dashboard)."
   },
   {
    "frozen": "tests/test_fusion_disabled_below_minimums.gd",
@@ -820,17 +831,20 @@
   {
    "frozen": "tests/test_glass_context_routes.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Explore routes (body, doors) and their sheets; the wireframes have no Explore and no sheets: one screen, 8 states"
   },
   {
    "frozen": "tests/test_glass_home_touch.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Front home (3-row card stream, skill studio panel, bubble chips >= 44 px); the wireframes' chat band holds one card at most (interface.chat.rules), asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_glass_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen Hud3 dials page and the boot line."
   },
   {
    "frozen": "tests/test_habits_q6.gd",
@@ -841,12 +855,14 @@
   {
    "frozen": "tests/test_hexy_character.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) build-order step 6 body phases not ported: hexy_character_3d.gd (skeleton, IK reach)."
   },
   {
    "frozen": "tests/test_hexy_character_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) build-order step 6 body phases not ported: hexy_character_sheet.gd over hexy_character_3d.gd."
   },
   {
    "frozen": "tests/test_hexy_growth.gd",
@@ -857,12 +873,14 @@
   {
    "frozen": "tests/test_hud3_lines.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Hud3 earth band (EarthLinesDial, day line, station methods); not in the wireframes (dials band: human | world | hexy)"
   },
   {
    "frozen": "tests/test_hud_telemetry_smoke.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen Hud3 text panels (figures_phrase, telemetry_text, brain_text, config_text); not in the wireframes"
   },
   {
    "frozen": "tests/test_huohoutu_dual_mandala.gd",
@@ -916,7 +934,8 @@
   {
    "frozen": "tests/test_lab_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen Lab sheet (readiness, evidence save)."
   },
   {
    "frozen": "tests/test_lan_mesh_dedupe.gd",
@@ -1000,7 +1019,8 @@
   {
    "frozen": "tests/test_native_cube_shell.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) drives the frozen glass cube_shell.gd (24 orientations under turn left/right/up/down, child-owned gestures). The wireframes' cube is one flat face with bit-flip moves (time / reach / giving) and no orientation state; reaching all 8 states by gesture is asserted by tests/integration/test_screen.gd"
   },
   {
    "frozen": "tests/test_needs.gd",
@@ -1066,7 +1086,8 @@
   {
    "frozen": "tests/test_practice_lifecycle.gd",
    "tech": "other",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) unported logic: the practice evidence rules of PracticeSheet -- no report before practice (Start/Stop alone report nothing), a report carries provenance self_reported, no duplicate report, only confirmed skills (plus unbound) are offered. 03 Learn has no skill records on the ring yet, so nothing here can carry them."
   },
   {
    "frozen": "tests/test_practice_log.gd",
@@ -1145,12 +1166,14 @@
   {
    "frozen": "tests/test_rd_editor_sheet.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) owner decision pending: build-order step 5 vs wireframes. build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets ('port front/dashboard pieces last') and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke; sdlc/hexy/design/wireframes.json (the screen spec) has none of these widgets. The frozen test drives the frozen 3D rhombic-dodecahedron editor sheet."
   },
   {
    "frozen": "tests/test_rd_tensegrity_joint.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "deferred",
+   "reason": "(s6 screen) build-order step 6 body phases not ported: rd_tensegrity_joint_3d.gd (struts, tips, articulation)."
   },
   {
    "frozen": "tests/test_reading_configuration.gd",
@@ -1365,7 +1388,8 @@
   {
    "frozen": "tests/test_studio_app_composition.gd",
    "tech": "shell",
-   "status": "todo"
+   "status": "dropped",
+   "reason": "(s6 screen) asserts the frozen app.gd's children (SkillStudioPanel, SensorRig, one Studio launcher in Front's room header) and its growth_stats; build-order step 5 rewrites app.gd into the 8-state screen, which has none of these children"
   },
   {
    "frozen": "tests/test_studio_cards.gd",
