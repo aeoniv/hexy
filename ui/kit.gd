@@ -1,46 +1,98 @@
 extends RefCounted
-## THE DRAWING KIT (s6 screen): the wireframes' colours and the one text rule
-## every band and face uses -- a string is fitted to the width it is given
-## (wrapped, then the last row elided), so no drawn text ever leaves its box.
-## Colours are the wireframes' (sdlc/hexy/design/wireframes.json svg): flat
-## fills, 1 px edges, no gradient, glow, blur or shadow (interface.screen.cube).
+## THE DRAWING KIT (s6 screen): the prototype's colours and type
+## (apps/hive/src/views/playground/design/interface.css, .hc-scope variables
+## and the "discrete" cube block) and the one text rule every band and face
+## uses -- a string is fitted to the width it is given (wrapped, then the last
+## row elided), so no drawn text ever leaves its box.
+## Sizes everywhere are CSS px of the prototype's phone times u (ui/screen.gd).
 
-const BG := Color("#070b14")
-const PANEL := Color("#0b1322")
-const PANEL_2 := Color("#0d1626")
-const EDGE := Color("#2b3a52")
-const DIM := Color("#6b7d99")
-const TEXT := Color("#c7d4ea")
-const BRIGHT := Color("#e2e8f0")
-const FACE := Color("#26375a")
-const FACE_EDGE := Color("#8fb4e8")
+## interface.css:3 .hc-scope variables.
+const INK := Color("#f0f6fc")
+const MUTED := Color("#8ea3b5")
+const LINE := Color("#213244")
 const ACCENT := Color("#38bdf8")
-const HEXY := Color("#34d399")
-const PURPLE := Color("#a78bfa")
-const AMBER := Color("#f59e0b")
+const GOLD := Color("#f59e0b")
+const EMERALD := Color("#10b981")
+const PURPLE := Color("#a855f7")
+const RED := Color("#ef4444")
+## interface.css:317-325: face fill, active face fill, the one edge colour.
+const FACE := Color("#0b1626")
+const FACE_ACTIVE := Color("#16304a")
+const EDGE := Color("#5aa9d6")
+## interface.css:22 phone-frame radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%).
+const BG_IN := Color("#0d1e30")
+const BG_OUT := Color("#02050b")
+## rgba(142, 163, 181, a): the prototype's grey for empty / absent strokes.
+const GREY := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0)
+## Text greys: #e2e8f0 (component), #cbd5e1 (buttons), #94a3b8 (gear, close),
+## #64748b (config sub).
+const TEXT := Color("#e2e8f0")
+const TEXT_2 := Color("#cbd5e1")
+const SLATE := Color("#94a3b8")
+const SLATE_DIM := Color("#64748b")
+const DARK := Color("#04121c")
 
-## Opacity of everything not on the active face (interface.screen.cube).
+## Opacity of everything not on the active face (screen.cube "1.0 or 0.3").
 const FAINT: float = 0.3
 
-## The wireframes' type is monospace (font-family "Consolas, Menlo,
-## monospace"). Consolas / Menlo are not on Android, so the screen bundles
-## DejaVu Sans Mono (ui/fonts, Bitstream Vera licence + public-domain DejaVu
-## changes: free to redistribute, ui/fonts/LICENSE_DEJAVU.txt). Glyphs it has
-## not got (the colour emoji icons) come from the system fallback fonts.
+## --mono "JetBrains Mono", ui-monospace (design.css:134): not on Android, so
+## the screen bundles DejaVu Sans Mono (ui/fonts, free licence,
+## ui/fonts/LICENSE_DEJAVU.txt). Emoji come from the system fallback fonts.
 const MONO: FontFile = preload("res://ui/fonts/DejaVuSansMono.ttf")
+
+static var _bold: FontVariation = null
+static var _sans: SystemFont = null
+static var _sans_bold: FontVariation = null
 
 
 static func font() -> Font:
 	return MONO
 
 
-static func width_of(text: String, size: int) -> float:
-	return font().get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+## The mono at weight 600 / 700 (the prototype's labels): emboldened.
+static func bold() -> Font:
+	if _bold == null:
+		_bold = FontVariation.new()
+		_bold.base_font = MONO
+		_bold.variation_embolden = 0.6
+	return _bold
+
+
+## --sans Inter, system-ui: the system sans (08's labels).
+static func sans() -> Font:
+	if _sans == null:
+		_sans = SystemFont.new()
+		_sans.font_names = PackedStringArray(["Inter", "Roboto", "Segoe UI", "sans-serif"])
+	return _sans
+
+
+static func sans_bold() -> Font:
+	if _sans_bold == null:
+		_sans_bold = FontVariation.new()
+		_sans_bold.base_font = sans()
+		_sans_bold.variation_embolden = 0.8
+	return _sans_bold
+
+
+static func width_of(text: String, size: int, f: Font = null) -> float:
+	return (font() if f == null else f).get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+
+
+## Draws `text` centred on (x, baseline y) (svg text-anchor middle).
+static func text_mid(ci: CanvasItem, at: Vector2, text: String, size: int, color: Color, f: Font = null) -> void:
+	var fo: Font = font() if f == null else f
+	ci.draw_string(fo, Vector2(at.x - width_of(text, size, fo) / 2.0, at.y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+
+
+## Draws `text` centred on a point both ways (dominant-baseline middle).
+static func text_centre(ci: CanvasItem, at: Vector2, text: String, size: int, color: Color, f: Font = null) -> void:
+	var fo: Font = font() if f == null else f
+	text_mid(ci, Vector2(at.x, at.y + (fo.get_ascent(size) - fo.get_descent(size)) / 2.0), text, size, color, fo)
 
 
 ## `text` in rows no wider than `width`, at most `max_rows`; the last row is
 ## elided with "…" when the text does not fit.
-static func fit(text: String, size: int, width: float, max_rows: int = 1) -> PackedStringArray:
+static func fit(text: String, size: int, width: float, max_rows: int = 1, f: Font = null) -> PackedStringArray:
 	var rows: PackedStringArray = PackedStringArray()
 	if width <= 0.0 or max_rows <= 0:
 		return rows
@@ -49,7 +101,7 @@ static func fit(text: String, size: int, width: float, max_rows: int = 1) -> Pac
 	var i: int = 0
 	while i < words.size():
 		var trial: String = words[i] if row == "" else row + " " + words[i]
-		if width_of(trial, size) <= width:
+		if width_of(trial, size, f) <= width:
 			row = trial
 			i += 1
 			continue
@@ -58,57 +110,68 @@ static func fit(text: String, size: int, width: float, max_rows: int = 1) -> Pac
 			i += 1
 		if rows.size() == max_rows - 1:
 			break
-		rows.append(_elide(row, size, width))
+		rows.append(_elide(row, size, width, f))
 		row = ""
 	var rest: String = row
 	while i < words.size():
 		rest += (" " if rest != "" else "") + words[i]
 		i += 1
 	if rest != "":
-		rows.append(_elide(rest, size, width))
+		rows.append(_elide(rest, size, width, f))
 	return rows
 
 
-static func _elide(text: String, size: int, width: float) -> String:
-	if width_of(text, size) <= width:
+static func _elide(text: String, size: int, width: float, f: Font = null) -> String:
+	if width_of(text, size, f) <= width:
 		return text
 	var t: String = text
-	while t.length() > 0 and width_of(t + "…", size) > width:
+	while t.length() > 0 and width_of(t + "…", size, f) > width:
 		t = t.substr(0, t.length() - 1)
-	return t + "…" if width_of(t + "…", size) <= width else ""
+	return t + "…" if width_of(t + "…", size, f) <= width else ""
 
 
-## A dashed segment a -> b (dash and gap in px).
-static func dashed(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float, dash: float) -> void:
+## A dashed segment a -> b (svg stroke-dasharray dash gap).
+static func dash_line(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float, dash: float, gap: float) -> void:
 	var length: float = a.distance_to(b)
-	if length <= 0.0:
+	if length <= 0.0 or dash <= 0.0:
 		return
 	var dir: Vector2 = (b - a) / length
 	var t: float = 0.0
 	while t < length:
 		ci.draw_line(a + dir * t, a + dir * minf(t + dash, length), color, width)
-		t += dash * 5.0 / 3.0
+		t += dash + gap
 
 
-static func dashed_circle(ci: CanvasItem, c: Vector2, r: float, color: Color, width: float) -> void:
-	var n: int = maxi(12, int(r / 2.0))
-	for i in range(0, n, 2):
-		ci.draw_arc(c, r, TAU * i / n, TAU * (i + 1) / n, 4, color, width)
+## A dashed circle (dash and gap measured along the circumference).
+static func dash_circle(ci: CanvasItem, c: Vector2, r: float, color: Color, width: float, dash: float, gap: float) -> void:
+	if r <= 0.0 or dash <= 0.0:
+		return
+	var circ: float = TAU * r
+	var t: float = 0.0
+	while t < circ:
+		var a0: float = t / r
+		var a1: float = minf(t + dash, circ) / r
+		ci.draw_arc(c, r, a0, a1, maxi(2, int((a1 - a0) * r / 3.0) + 2), color, width)
+		t += dash + gap
 
 
-static func dashed_rect(ci: CanvasItem, r: Rect2, color: Color, width: float, dash: float) -> void:
-	dashed(ci, r.position, Vector2(r.end.x, r.position.y), color, width, dash)
-	dashed(ci, Vector2(r.end.x, r.position.y), r.end, color, width, dash)
-	dashed(ci, r.end, Vector2(r.position.x, r.end.y), color, width, dash)
-	dashed(ci, Vector2(r.position.x, r.end.y), r.position, color, width, dash)
+## A dashed arc from a0 to a1 (radians).
+static func dash_arc(ci: CanvasItem, c: Vector2, r: float, a0: float, a1: float, color: Color, width: float, dash: float, gap: float) -> void:
+	var total: float = (a1 - a0) * r
+	var t: float = 0.0
+	while t < total:
+		var s0: float = a0 + t / r
+		var s1: float = a0 + minf(t + dash, total) / r
+		ci.draw_arc(c, r, s0, s1, maxi(2, int((s1 - s0) * r / 3.0) + 2), color, width)
+		t += dash + gap
 
 
-## The outline of a rounded rect (svg rect rx), clockwise from the top left.
+## The outline of a rounded rect (CSS border-radius), clockwise from the top left.
 static func round_points(r: Rect2, radius: float) -> PackedVector2Array:
 	var rad: float = clampf(radius, 0.0, minf(r.size.x, r.size.y) / 2.0)
-	var pts: PackedVector2Array = PackedVector2Array()
 	if rad <= 0.01:
 		return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+	var pts: PackedVector2Array = PackedVector2Array()
 	var centres: Array[Vector2] = [Vector2(r.end.x - rad, r.position.y + rad), Vector2(r.end.x - rad, r.end.y - rad),
 		Vector2(r.position.x + rad, r.end.y - rad), Vector2(r.position.x + rad, r.position.y + rad)]
 	var start: Array[float] = [-PI / 2.0, 0.0, PI / 2.0, PI]
@@ -118,9 +181,8 @@ static func round_points(r: Rect2, radius: float) -> PackedVector2Array:
 	return pts
 
 
-## A closed outline, solid or dashed (svg stroke-dasharray "3 2": dash, then
-## two thirds of it as the gap).
-static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width: float, dash: float = 0.0) -> void:
+## A closed outline, solid or dashed.
+static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width: float, dash: float = 0.0, gap: float = -1.0) -> void:
 	if pts.size() < 2:
 		return
 	var closed: PackedVector2Array = pts.duplicate()
@@ -128,6 +190,7 @@ static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width
 	if dash <= 0.0:
 		ci.draw_polyline(closed, color, width, true)
 		return
+	var g: float = dash if gap < 0.0 else gap
 	var on: bool = true
 	var left: float = dash
 	for i in range(closed.size() - 1):
@@ -143,22 +206,26 @@ static func outline(ci: CanvasItem, pts: PackedVector2Array, color: Color, width
 			left -= step
 			if left <= 0.0001:
 				on = not on
-				left = dash if on else dash * 2.0 / 3.0
+				left = dash if on else g
 
 
-## A rounded rect: filled and / or stroked (dashed when dash > 0).
-static func round_rect(ci: CanvasItem, r: Rect2, radius: float, fill: Color, stroke: Color, width: float, dash: float = 0.0) -> void:
-	var pts: PackedVector2Array = round_points(r, radius)
+## A rounded rect: filled and / or stroked (dashed when dash > 0). The
+## stroke is drawn inside the box (CSS border-box).
+static func round_rect(ci: CanvasItem, r: Rect2, radius: float, fill: Color, stroke: Color, width: float, dash: float = 0.0, gap: float = -1.0) -> void:
 	if fill.a > 0.0:
-		ci.draw_colored_polygon(pts, fill)
+		ci.draw_colored_polygon(round_points(r, radius), fill)
 	if stroke.a > 0.0 and width > 0.0:
-		outline(ci, pts, stroke, width, dash)
+		var inner: Rect2 = r.grow(-width / 2.0)
+		outline(ci, round_points(inner, maxf(0.0, radius - width / 2.0)), stroke, width, dash, gap)
 
 
-## A circle outline as points (for dashed circles in the svg's dash rhythm).
-static func circle_points(c: Vector2, r: float) -> PackedVector2Array:
-	var n: int = clampi(int(r), 16, 72)
-	var pts: PackedVector2Array = PackedVector2Array()
-	for i in range(n):
-		pts.append(c + Vector2.from_angle(TAU * i / n) * r)
-	return pts
+## A soft glow (CSS box-shadow 0 0 blur colour) around a segment: a few wide
+## translucent strokes. Cheap enough for the 01 core at 60 fps.
+static func glow_line(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float, blur: float) -> void:
+	for k in [1.0, 0.6, 0.3]:
+		ci.draw_line(a, b, Color(color, color.a * 0.12), width + blur * k, true)
+
+
+static func glow_circle(ci: CanvasItem, c: Vector2, r: float, color: Color, blur: float) -> void:
+	for k in [1.0, 0.6, 0.3]:
+		ci.draw_circle(c, r + blur * k, Color(color, color.a * 0.12))

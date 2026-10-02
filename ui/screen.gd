@@ -1,26 +1,26 @@
 extends Control
-## THE SCREEN (s6 screen): one phone screen, three bands top to bottom
-## (interface.layout.order, screen.bands):
-##   dials  88 px   ui/dials_band.gd   human | world | hexy + the gear
-##   scene  fills   ui/cube_view.gd    the cube, the active face inside it
-##   chat   150 px  ui/chat_band.gd    line · card · prompt
-## One unit for the bands: u = min(width / 400, height / 890), the record's
-## 400 px design scaled to the display. The dials and chat bands are drawn in
-## that unit: 88 u and 150 u tall, 400 u wide, centred -- on a phone 400 u is
-## the whole width; on a wide display (the Fold's inner screen) the bands
-## keep their designed proportions (dial spacing, button widths) instead of
-## stretching, and their text grows with u.
-## The scene band is NOT capped: it is the real rect between the two bands,
-## full width, and the cube takes it (screen.cube.size: edge = 0.94 x
-## min(scene width, scene height - 24 u), centred) -- ui/cube_view.gd.
-## The screen holds no state of its own: it draws the model it is handed
-## (scripts/integration/screen_model.gd, built by the shell) and hands every
-## gesture back to it. Keys 1-8 jump to that state (interface.keys).
+## THE SCREEN (s6 screen): the prototype's phone (interface.css .phone-frame
+## and its "Bands" block), top to bottom:
+##   dials   88 px   ui/dials_band.gd  human | world | hexy + the gear
+##   title   top 90  the state's name ("01 Hexy"), 600 10px mono, muted
+##   scene   fills   ui/cube_view.gd   the 3D cube, the core in 01
+##   chat    150 px  ui/chat_band.gd   line · card · prompt
+## and in 08 the settings panel (ui/out_panel.gd) over the scene, inset 176
+## 16 (band) 16, with the dials drawn large. The background is the frame's
+## radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%); the chat
+## band rgba(6,10,18,0.92) under a 1 px rgba(56,189,248,0.18) rule.
+## One unit for every size: u = min(width / 400, height / 890), the
+## prototype's CSS px scaled to the display. The dials, title, chat and panel
+## sit in a 400 u column, centred; the scene is the whole rect between the
+## bands. The screen holds no state: it draws the model it is handed
+## (scripts/integration/screen_model.gd) and hands every gesture back to it.
+## Keys 1-8 jump to that state (interface.keys).
 
 const Kit = preload("res://ui/kit.gd")
 const DialsBand = preload("res://ui/dials_band.gd")
 const CubeView = preload("res://ui/cube_view.gd")
 const ChatBand = preload("res://ui/chat_band.gd")
+const OutPanel = preload("res://ui/out_panel.gd")
 
 const DESIGN_W: float = 400.0
 const DESIGN_H: float = 890.0
@@ -31,25 +31,45 @@ var model: Object = null
 var dials: Control
 var cube: Control
 var chat: Control
+var out: Control
+var title_label: Label
 var u: float = 1.0
 var column: Rect2 = Rect2()
+var _bg: GradientTexture2D
 
 
 func _init() -> void:
 	name = "Screen"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	dials = DialsBand.new()
-	dials.name = "Dials"
 	cube = CubeView.new()
 	cube.name = "Scene"
+	dials = DialsBand.new()
+	dials.name = "Dials"
 	chat = ChatBand.new()
 	chat.name = "Chat"
-	for c in [dials, cube, chat]:
+	out = OutPanel.new()
+	out.name = "Out"
+	title_label = Label.new()
+	title_label.name = "Title"
+	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title_label.add_theme_font_override("font", Kit.bold())
+	title_label.add_theme_color_override("font_color", Kit.MUTED)
+	for c in [cube, out, dials, chat, title_label]:
 		add_child(c)
-	dials.set("on_gesture", gesture)
-	cube.set("on_gesture", gesture)
-	chat.set("on_gesture", gesture)
+	for c in [dials, cube, chat, out]:
+		c.set("on_gesture", gesture)
+	var g: Gradient = Gradient.new()
+	g.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
+	g.colors = PackedColorArray([Kit.BG_IN, Kit.BG_OUT, Kit.BG_OUT])
+	_bg = GradientTexture2D.new()
+	_bg.gradient = g
+	_bg.fill = GradientTexture2D.FILL_RADIAL
+	_bg.fill_from = Vector2(0.5, 0.5)
+	_bg.fill_to = Vector2(1.0, 0.5)
+	_bg.width = 256
+	_bg.height = 256
 	set_process(false)
 
 
@@ -65,51 +85,89 @@ func _notification(what: int) -> void:
 
 func layout() -> void:
 	u = maxf(0.25, minf(size.x / DESIGN_W, size.y / DESIGN_H))
-	# 400 u <= width by the min above: the bands' column, centred.
 	var w: float = minf(size.x, DESIGN_W * u)
 	column = Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
+	var big: bool = model != null and int(model.get("state")) == 8
 	var dh: float = DIALS_H * u
 	var ch: float = CHAT_H * u
 	dials.position = column.position
-	dials.size = Vector2(w, dh)
-	chat.position = column.position + Vector2(0, size.y - ch)
+	dials.size = Vector2(w, (176.0 if big else DIALS_H) * u)
+	chat.position = Vector2(column.position.x, size.y - ch)
 	chat.size = Vector2(w, ch)
 	cube.position = Vector2(0, dh)
 	cube.size = Vector2(size.x, maxf(0.0, size.y - dh - ch))
+	out.position = Vector2(column.position.x + 16.0 * u, 176.0 * u)
+	out.size = Vector2(w - 32.0 * u, maxf(0.0, size.y - ch - 176.0 * u))
+	title_label.position = Vector2(column.position.x, 90.0 * u)
+	title_label.size = Vector2(w, 14.0 * u)
+	title_label.add_theme_font_size_override("font_size", maxi(6, int(round(10.0 * u))))
 	chat.call("layout", u)
 
 
-## Redraw every band from the model, at `now_ms` (default: the clock).
+## Redraw every part from the model at `now_ms` (default: the clock).
 func refresh(now_ms: int = -1) -> void:
 	if model == null:
 		return
 	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
 	layout()
-	dials.call("show_view", model.call("dials_view"), u)
-	cube.call("show_view", model.call("cube_view"), int(model.get("state")), model.call("face_view"), u,
-		float(model.call("turn_progress", now)), int(model.get("turn_axis")))
+	var st: int = int(model.get("state"))
+	var hold: int = int(model.get("dial_hold"))
+	dials.call("show_view", model.call("dials_view"), u, st == 8, hold, dial_values(hold))
+	cube.call("show_model", model, u, now)
 	chat.call("show_view", model.call("chat_line", now), model.call("card_view"))
-	set_process(now < int(model.call("busy_until")) + 50)
+	out.visible = st == 8
+	if st == 8:
+		out.call("show_view", model.call("face_view", 8), u)
+	title_label.text = String(model.call("title"))
+	set_process(_moving(now))
 	queue_redraw()
 
 
-## While something moves (the turn, a timed chat line) only that is redrawn:
-## the cube's squash and the chat line. The views and the face are rebuilt on
-## a tick or a gesture (refresh), never per frame.
+## Something moves: a turn, a timed line, a flash, a fade, or the 01 core
+## breathing (engine.ts breathe runs while 01 is on screen).
+func _moving(now: int) -> bool:
+	return now < int(model.call("busy_until")) + 50 or bool(model.get("core_mode")) and not bool(model.get("config_mode"))
+
+
 func _process(_dt: float) -> void:
 	animate(Time.get_ticks_msec())
 
 
+## Per frame while something moves: the cube's redraw and the chat line;
+## the views are rebuilt on a tick or a gesture (refresh), never per frame.
 func animate(now_ms: int) -> void:
 	if model == null:
 		return
-	cube.call("set_turn", float(model.call("turn_progress", now_ms)), int(model.get("turn_axis")))
+	cube.call("animate", now_ms)
 	chat.call("show_line", model.call("chat_line", now_ms))
-	if now_ms >= int(model.call("busy_until")) + 50:
+	if not _moving(now_ms):
 		set_process(false)
+		cube.call("animate", now_ms)
 
 
-## Every gesture of every band comes here and goes to the model.
+## The six values a held dial shows on its segments (extras dial vals).
+func dial_values(i: int) -> Array:
+	if i < 0 or model == null:
+		return []
+	var t: Dictionary = model.get("tick")
+	var out_v: Array = []
+	match i:
+		0:
+			for s in model.call("human_signals"):
+				var v: Variant = (s as Dictionary).get("value") if s is Dictionary else s
+				out_v.append("—" if v == null else "%.1f" % float(v))
+		1:
+			for on in (model.call("dials_view")[1] as Dictionary)["segments"]:
+				out_v.append("≠" if bool(on) else "=")
+		2:
+			var needs: Variant = t.get("needs")
+			for j in range(6):
+				var nv: Variant = (needs as Array)[j] if needs is Array and (needs as Array).size() == 6 else null
+				out_v.append("—" if nv == null else "%.1f" % float(nv))
+	return out_v
+
+
+## Every gesture of every part comes here and goes to the model.
 func gesture(kind: String, arg: Variant) -> void:
 	if model == null:
 		return
@@ -119,6 +177,8 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.call("tap_dial", int(arg), now)
 		"hold_dial":
 			model.call("hold_dial", int(arg), now)
+		"release_dial":
+			model.call("release_dial")
 		"gear":
 			model.call("gear", now)
 		"corner":
@@ -130,48 +190,62 @@ func gesture(kind: String, arg: Variant) -> void:
 		"edge":
 			model.call("tap_edge", int(arg), now)
 		"swipe_edge":
-			model.call("swipe_edge", int(arg), now)
+			var a: Array = arg
+			model.call("swipe_edge", int(a[0]), (a[1] as Vector2).x, (a[1] as Vector2).y, now)
 		"swipe":
 			model.call("swipe", (arg as Vector2).x, (arg as Vector2).y, now, u)
+		"wheel":
+			model.call("wheel", int(arg), now)
 		"double_tap":
 			model.call("double_tap", now)
 		"long_press":
 			model.call("long_press", now)
+		"say_held":
+			model.call("say", String(arg), now, true)
 		"centre":
 			model.call("centre_tap", now)
-		"empty_face":
+		"raise":
 			model.call("raise_card", now)
 		"face":
-			_face_action(arg as Dictionary, now)
+			var r: Dictionary = model.call("face_tap", arg as Dictionary, now)
+			if r.get("focus_prompt", false):
+				chat.call("focus_prompt")
 		"chat_line":
 			model.call("tap_chat_line", now)
 		"card_accept":
-			model.call("card_accept", now)
+			var r2: Dictionary = model.call("card_accept", now)
+			if r2.get("focus_field", false):
+				chat.call("focus_field")
 		"card_dismiss":
 			model.call("card_dismiss", now)
+		"card_field":
+			model.set("card_field", String(arg))
+			return
+		"typing":
+			model.call("set_typing", int(arg))
+			if int(model.get("state")) == 2:
+				cube.call("show_model", model, u, now)
+			return
 		"send":
 			model.call("send", String(arg), now)
+		"setting":
+			var s: Array = arg
+			model.call("set_setting", String(s[0]), s[1], now)
+		"out":
+			_out(arg as Dictionary, now)
 	refresh(now)
 
 
-func _face_action(a: Dictionary, now: int) -> void:
+func _out(a: Dictionary, now: int) -> void:
 	match String(a.get("do", "")):
-		"strut":
-			model.call("tap_strut", int(a["i"]), now)
-		"tile":
-			var r: Dictionary = model.call("tap_tile", int(a["i"]), now)
-			if r.get("focus_prompt", false):
-				chat.call("focus_prompt")
-		"line":
-			model.call("tap_line", String(a["who"]), int(a["i"]), now)
-		"neighbour":
-			model.call("tap_neighbour", int(a["i"]), now)
-		"out_row":
-			model.call("tap_out_row", int(a["i"]), now)
-		"centre":
-			model.call("centre_tap", now)
-		"absent":
-			model.call("tap_absent", now)
+		"close":
+			model.call("close_config", now)
+		"fold":
+			model.call("tap_fold", String(a["group"]))
+		"subfold":
+			model.call("tap_subfold", now)
+		"act":
+			model.call("out_act", a["item"], now)
 		"say":
 			model.call("say", String(a["text"]), now)
 
@@ -187,4 +261,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), Kit.BG, true)
+	draw_rect(Rect2(Vector2.ZERO, size), Kit.BG_OUT, true)
+	# radial-gradient(ellipse at 50% 40%) farthest-corner: rx = 0.707 w, ry = 0.849 h.
+	var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.4)
+	var r: Vector2 = Vector2(size.x * 0.7071, size.y * 0.8485)
+	draw_texture_rect(_bg, Rect2(c - r, r * 2.0), false)
+	var top: float = size.y - CHAT_H * u
+	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, CHAT_H * u)), Color(6.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.92), true)
+	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, maxf(1.0, 1.0 * u))), Color(Kit.ACCENT, 0.18), true)
