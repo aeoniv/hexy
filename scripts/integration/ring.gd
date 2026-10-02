@@ -186,6 +186,7 @@ func tick(now_ms: int) -> Dictionary:
 		"grants": actions.grants(), "sensed": sensed,
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
 		"skills": actions.skill_rows(), "records": actions.skill_rows(),
+		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],
 		"mesh": {"state": "on" if mesh.started else "off",
 			"why": null if mesh.started else "the mesh is not started (Connect)"},

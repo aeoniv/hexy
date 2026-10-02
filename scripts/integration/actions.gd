@@ -75,6 +75,13 @@ extends RefCounted
 ## (ack -> delivered, Keep/Refuse -> kept/refused). share_keep imports an
 ## incoming skill into this brain (same pack, or refused with why) and the
 ## journal; share_refuse applies nothing. An exchange mints no receipt.
+##
+## PACKS (slice 7). download {pack} is NOT BUILT, honestly: neither the
+## records nor the frozen app name a URL for the voice pack (qwen3-*-mnn) or
+## the brain pack (ffbrain-flywire-v1) -- ModelFetch.MODELS holds only the
+## finder models -- and the native voice runtime (the ixmnn plugin) is not in
+## this build, so a voice pack could not run. Nothing is fetched (the offline
+## rule). `packs` reports each pack's real state on this device.
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
@@ -83,6 +90,7 @@ const SkillStoreScript = preload("res://scripts/logic/journal/skill_store.gd")
 const PracticeLogScript = preload("res://scripts/logic/journal/practice_log.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
+const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
@@ -471,6 +479,34 @@ func _share_keep(tid: String) -> Dictionary:
 		"answered": bool(answered.ok)}
 
 
+# -- packs ---------------------------------------------------------------------------
+
+func _download(pack: String) -> Dictionary:
+	match pack:
+		"voice":
+			return {"ok": false, "reason": "not built: download voice -- no URL for the voice pack in the records or the frozen app, and the native voice plugin (ixmnn) is not in this build"}
+		"brain":
+			return {"ok": false, "reason": "not built: download brain -- no URL for the brain pack (%s) in the records or the frozen app" % FlyConnectomeScript.PACK_DIR_NAME}
+	return {"ok": false, "reason": "no such pack '%s' (voice, brain)" % pack}
+
+
+## {voice, brain -> state}: "present" or "absent: why". Read, never fetched.
+func packs() -> Dictionary:
+	var r: Object = ring()
+	var voice: String = "absent: no voice runtime"
+	if r != null and r.mnn != null and is_instance_valid(r.mnn):
+		var why: String = String(r.mnn.why_unavailable())
+		if why == "":
+			voice = "present"
+		elif why == "plugin":
+			voice = "absent: the native voice plugin (ixmnn) is not in this build"
+		else:
+			voice = "absent: no voice pack on this device (%s); no download in this build" % why
+	var dir: String = FlyConnectomeScript.resolve_pack_dir()
+	var brain: String = "present" if dir != "" else "absent: no %s on this device; no download in this build" % FlyConnectomeScript.PACK_DIR_NAME
+	return {"voice": voice, "brain": brain}
+
+
 # -- settings, leave, the needs -----------------------------------------------------
 
 func _setting_set(key: String, value: Variant) -> Dictionary:
@@ -623,6 +659,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _learned(practice.learn_skip(_now_ms))
 		"setting_set":
 			return _setting_set(String(args.get("key", "")), args.get("value"))
+		"download":
+			return _download(String(args.get("pack", "")))
 		"mesh_start":
 			return user_mesh_start()
 		"link_request":
