@@ -88,8 +88,20 @@ func refresh(now_ms: int = -1) -> void:
 	queue_redraw()
 
 
+## While something moves (the turn, a timed chat line) only that is redrawn:
+## the cube's squash and the chat line. The views and the face are rebuilt on
+## a tick or a gesture (refresh), never per frame.
 func _process(_dt: float) -> void:
-	refresh()
+	animate(Time.get_ticks_msec())
+
+
+func animate(now_ms: int) -> void:
+	if model == null:
+		return
+	cube.call("set_turn", float(model.call("turn_progress", now_ms)), int(model.get("turn_axis")))
+	chat.call("show_line", model.call("chat_line", now_ms))
+	if now_ms >= int(model.call("busy_until")) + 50:
+		set_process(false)
 
 
 ## Every gesture of every band comes here and goes to the model.

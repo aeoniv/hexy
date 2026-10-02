@@ -13,6 +13,7 @@ extends Control
 ##   hint row      "↕ time · ×2 reach · ⇔ giving", just under the cube (24 px kept)
 ## Every gesture on the scene lands here and is handed to the screen:
 ##   tap / double tap / long press 600 ms / swipe >= 40 px / corner hold.
+## A single tap acts only after the 300 ms double-tap window has passed.
 
 const Kit = preload("res://ui/kit.gd")
 const FACE_SCRIPTS: Array[Script] = [
@@ -46,6 +47,9 @@ var _press_corner: String = ""
 var _long_fired: bool = false
 var _last_tap_ms: int = -10000
 var _last_tap_pos: Vector2 = Vector2.ZERO
+## A single tap waits out the double-tap window (300 ms) before it acts, so a
+## double tap fires only the reach flip.
+var _tap_pending: bool = false
 
 
 func _init() -> void:
@@ -74,6 +78,16 @@ func show_view(cube: Dictionary, state: int, face_view: Dictionary, unit: float,
 	var squash: float = absf(cos(PI * turn)) if turn > 0.0 else 1.0
 	face.scale = Vector2(squash, 1.0) if turn_axis != 0 else Vector2(1.0, squash)
 	face.call("show_view", face_view, u)
+	queue_redraw()
+
+
+## Only the turn moves: squash the drawn cube and the face, no relayout.
+func set_turn(turn_progress: float, axis: int) -> void:
+	turn = turn_progress
+	turn_axis = axis
+	if face != null:
+		var squash: float = absf(cos(PI * turn)) if turn > 0.0 else 1.0
+		face.scale = Vector2(squash, 1.0) if turn_axis != 0 else Vector2(1.0, squash)
 	queue_redraw()
 
 
@@ -169,10 +183,19 @@ func press(p: Vector2, now_ms: int) -> void:
 
 
 func _process(_dt: float) -> void:
+	var now: int = Time.get_ticks_msec()
 	if _pressing and not _long_fired:
-		poll_long(Time.get_ticks_msec())
-	if not _pressing:
+		poll_long(now)
+	poll_tap(now)
+	if not _pressing and not _tap_pending:
 		set_process(false)
+
+
+## The pending single tap acts once the double-tap window has closed.
+func poll_tap(now_ms: int) -> void:
+	if _tap_pending and now_ms - _last_tap_ms > DOUBLE_MS:
+		_tap_pending = false
+		tap(_last_tap_pos)
 
 
 ## Fires the long press / corner hold once the press has lasted 600 ms.
@@ -199,13 +222,16 @@ func release(p: Vector2, now_ms: int) -> void:
 		return
 	if _long_fired:
 		return
-	if now_ms - _last_tap_ms <= DOUBLE_MS and p.distance_to(_last_tap_pos) < 40.0 * u:
+	if _tap_pending and now_ms - _last_tap_ms <= DOUBLE_MS and p.distance_to(_last_tap_pos) < 40.0 * u:
+		_tap_pending = false
 		_last_tap_ms = -10000
 		_emit("double_tap", null)
 		return
+	poll_tap(now_ms)
 	_last_tap_ms = now_ms
 	_last_tap_pos = p
-	tap(p)
+	_tap_pending = true
+	set_process(true)
 
 
 ## One tap: corner, then edge, then a face element, then the centre, then the

@@ -110,12 +110,22 @@ func card_rect() -> Rect2:
 
 
 func show_view(line: Dictionary, p_card: Dictionary) -> void:
+	show_line(line)
+	_show_card(p_card)
+
+
+## The line row alone (redrawn while a timed line runs).
+func show_line(line: Dictionary) -> void:
 	var full: bool = bool(line.get("full", false))
 	line_label.text = String(line.get("text", ""))
 	line_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART if full else TextServer.AUTOWRAP_OFF
 	line_label.max_lines_visible = 2 if full else 1
 	line_label.size = Vector2(line_label.size.x, LINE_H * u * (2.0 if full else 1.0))
 	line_label.z_index = 1 if full else 0
+	queue_redraw()
+
+
+func _show_card(p_card: Dictionary) -> void:
 	card = p_card
 	var avail: bool = bool(card.get("available", false))
 	card_kind.text = String(card.get("kind", "")).to_upper()
