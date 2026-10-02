@@ -115,6 +115,8 @@ func close_mic() -> void:
 	_mic_bus = -1
 	_mic_capture = null
 	_mic_opened_ms = -1
+	_mic_frame_ms = -1
+	_mic_why = "the microphone is closed"
 
 
 func mic_open() -> bool:

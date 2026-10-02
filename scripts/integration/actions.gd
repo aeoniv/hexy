@@ -20,6 +20,17 @@ extends RefCounted
 ##             freshness window, else 0 (the field is always on)
 ## So on this build H stays absent (sight and place have no source); d and
 ## the geodesic follow it. The tick says why, line by line (human_why).
+##
+## ALLOW ALL (slice 2; interface principles[0], states[n=2].component). One
+## tap asks the OS, once, for what the senses that exist in this build need:
+## only sound needs a runtime permission (RECORD_AUDIO, the one dangerous
+## permission export_presets.cfg declares; OS.request_permissions() asks for
+## exactly the manifest's). body needs none (the motion sensors), people none
+## (INTERNET is granted at install), prompt none. The answer arrives later
+## (the OS dialog); `grants` is re-read from OS.get_granted_permissions()
+## every tick and never claims what the OS has not said. On a desktop there
+## is no permission system: the tap itself is the person's yes. grants per
+## sense: true / false, or null for a sense with no source in this build.
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
@@ -32,6 +43,7 @@ const IDS: PackedStringArray = [
 	"download", "setting_set", "prompt", "leave",
 ]
 
+const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
 const SIGHT_ABSENT: String = "no camera reader in this build (motion in view is not read)"
 const PLACE_ABSENT: String = "no location source: the ixloc plugin is not in this build"
 const PEOPLE_ABSENT: String = "the mesh is not started (Connect)"
@@ -46,6 +58,14 @@ var _prompt_ms: int = -1
 ## (now_ms) -> a reading {value, source} | {absent}. A set provider stands in
 ## for that add-on's live source; the product never sets one.
 var providers: Dictionary = {}
+
+## The OS, as callables (TEST SEAM: a test hands in its own; the product
+## keeps these). os_granted() -> PackedStringArray; os_request() -> bool.
+var is_android: bool = OS.has_feature("android")
+var os_granted: Callable = Callable(OS, "get_granted_permissions")
+var os_request: Callable = Callable(OS, "request_permissions")
+## Whether the person tapped Allow all in this session.
+var _asked: bool = false
 
 
 func _init(p_ring: Object) -> void:
@@ -96,7 +116,10 @@ func readings(now_ms: int) -> Dictionary:
 		"place": {"absent": PLACE_ABSENT},
 		"people": {"absent": PEOPLE_ABSENT},
 	}
-	out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
+	if not _mic_granted():
+		out["sound"] = {"absent": "microphone permission denied" if _asked else "the microphone is not allowed yet (Allow all)"}
+	else:
+		out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
 	var r: Object = ring()
 	var fresh: int = int(r.senses.signal_fresh_ms()) if r != null else SensesScript.SIGNAL_FRESH_MS
 	var typed: bool = _prompt_ms >= 0 and now_ms - _prompt_ms <= fresh and now_ms >= _prompt_ms
@@ -108,10 +131,59 @@ func readings(now_ms: int) -> Dictionary:
 	return out
 
 
-## Called by the ring before the sample: poll the live senses on the ring's clock.
+## Called by the ring before the sample: follow the grants (open the mic
+## once it is allowed, close it if the grant is gone) and poll the live
+## senses on the ring's clock.
 func before_sample(now_ms: int) -> void:
-	if is_instance_valid(live):
-		live.poll(now_ms)
+	if not is_instance_valid(live):
+		return
+	var mic: bool = _mic_granted()
+	if mic and not live.mic_open():
+		live.open_mic()
+	elif not mic and live.mic_open():
+		live.close_mic()
+	live.poll(now_ms)
+
+
+# -- permissions -----------------------------------------------------------------
+
+## The microphone grant: the OS's word on Android; elsewhere the person's tap.
+func _mic_granted() -> bool:
+	if is_android:
+		var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
+		var granted: PackedStringArray = PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
+		return granted.has(MIC_PERMISSION) or granted.has("RECORD_AUDIO")
+	return _asked
+
+
+## What the OS (or, off Android, the person) actually granted, per sense.
+func grants() -> Dictionary:
+	var r: Object = ring()
+	var motion: bool = bool(r.has_motion_sensors) if r != null else false
+	return {
+		"sight": null, "place": null,
+		"sound": _mic_granted(),
+		"body": true if motion else null,
+		"people": true,
+		"prompt": true,
+	}
+
+
+func _allow_all() -> Dictionary:
+	_asked = true
+	var before: bool = _mic_granted()
+	var asked: PackedStringArray = PackedStringArray()
+	if is_android and not before:
+		asked.append("sound")
+		if os_request.is_valid():
+			os_request.call()
+	var g: Dictionary = grants()
+	var pending: PackedStringArray = PackedStringArray()
+	if is_android and not bool(g["sound"]):
+		pending.append("sound")
+	var reason: String = "asked the OS for the microphone; the answer comes from its dialog" if not asked.is_empty() 		else ("already granted" if is_android else "no permission system on this platform: allowed by your tap")
+	return {"ok": true, "reason": reason, "asked": asked, "pending": pending, "grants": g,
+		"absent": ["sight", "place"]}
 
 
 # -- the seam -------------------------------------------------------------------
@@ -119,4 +191,7 @@ func before_sample(now_ms: int) -> void:
 func act(id: String, args: Dictionary = {}) -> Dictionary:
 	if not IDS.has(id):
 		return {"ok": false, "reason": "not built: %s" % id}
+	match id:
+		"allow_all":
+			return _allow_all()
 	return {"ok": false, "reason": "not built: %s" % id}
