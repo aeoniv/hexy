@@ -59,8 +59,8 @@ func _initialize() -> void:
 	m.go(4, 0)
 	m.turn_until_ms = 0
 	_run(1.0, "still")
-	_refused()
-	_saved()
+	await _refused()
+	await _saved()
 	_keyboard()
 	_brain_fold()
 	s.free()
@@ -111,6 +111,16 @@ func _run(seconds: float, mode: String) -> void:
 			next_tick += 1000
 
 
+## Frames until the Save's worker answered and the screen applied it
+## (screen._process -> model.poll_save), as on the phone.
+func _settle() -> void:
+	var frames: int = 0
+	while frames < 4 or (m.saving_now() and frames < 6000):
+		await process_frame
+		frames += 1
+	check(not m.saving_now(), "the Save's worker answered (%d frames)" % frames)
+
+
 func _chat() -> Control:
 	return s.get("chat")
 
@@ -144,6 +154,10 @@ func _refused() -> void:
 	var acc: Button = _chat().get("accept_button")
 	check(acc.visible and acc.text == "Save", "Save is on the card")
 	acc.pressed.emit()
+	check(m.saving == "lying still" and String(m.chat_line(Time.get_ticks_msec())["text"]).contains("saving 'lying still'")
+		and String(m.card_view()["why"]).begins_with("saving") and s.is_processing(),
+		"Save says 'saving ...' at once (line + card); the encode runs on a worker while the screen keeps drawing")
+	await _settle()
 	var t_ui: int = Time.get_ticks_msec()
 	var direct: Dictionary = ring.act("teach_save", {"name": "lying still"})
 	var why: String = String(direct.reason)
@@ -160,10 +174,12 @@ func _refused() -> void:
 	var before: int = m.teach_why.length()
 	m.teach_why = ""
 	_field().text_submitted.emit("lying still")
+	await _settle()
 	check(m.teach_why == why and before > 0, "Enter (text_submitted) does what Save does: the same refusal")
 	# An empty name: the backend's own reason, the field takes focus.
 	_field().text = ""
 	acc.pressed.emit()
+	await _settle()
 	check(m.teach_why == "a skill needs a name" and String(m.chat_line(Time.get_ticks_msec() + 10_000)["text"]).ends_with("a skill needs a name"),
 		"an empty name: the backend's reason, kept")
 	# Discard the still draft.
@@ -177,6 +193,7 @@ func _saved() -> void:
 	_field().text = "wave"
 	_field().text_changed.emit("wave")
 	_field().text_submitted.emit("wave")
+	await _settle()
 	var now: int = Time.get_ticks_msec()
 	check(String(m.chat_line(now)["text"]).begins_with("Hexy · saved wave"), "Enter saves: the line says '%s'" % m.chat_line(now)["text"])
 	check(m.tick.get("teach") == null and not m.card_view()["visible"] and not _field().visible and _field().text == "",
@@ -201,6 +218,10 @@ func _keyboard() -> void:
 	_run(4.0, "wave")
 	s.call("gesture", "face", {"do": "teach_finish"})
 	_tick()
+	var t0: int = Time.get_ticks_usec()
+	var dup: Dictionary = ring.act("teach_save", {"name": "WAVE"})
+	check(not bool(dup.ok) and String(dup.reason) == "'WAVE' is already a skill" and String(_tick().teach.state) == "finished",
+		"a name already taken: refused before the brain encodes (%d us), the draft stays" % (Time.get_ticks_usec() - t0))
 	s.set("keyboard_override", 600.0)
 	s.call("refresh", _t)
 	var chat: Control = _chat()
@@ -223,7 +244,7 @@ func _keyboard() -> void:
 	var texts: String = _texts()
 	check(String(v["needs_label"]) == "this skill restores:" and texts.contains("this skill restores:"),
 		"04 says what the need chips mean (%s)" % texts.left(120))
-	check(String(v["hint"]).contains("movement") and texts.contains(String(v["hint"])), "04 says what is recorded (%s)" % v["hint"])
+	check(String(v["hint"]).contains("movement") and texts.replace(" | ", " ").contains(String(v["hint"])) and not texts.contains("…"), "04 says what is recorded (%s)" % v["hint"])
 	# Recording, with the label and hint added, everything still fits the face.
 	s.call("gesture", "face", {"do": "rec"})
 	_run(1.0, "wave")

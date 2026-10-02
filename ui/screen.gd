@@ -79,6 +79,9 @@ func _init() -> void:
 
 func bind(p_model: Object) -> void:
 	model = p_model
+	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
+	if "defer_save" in model:
+		model.set("defer_save", true)
 	refresh()
 
 
@@ -133,6 +136,11 @@ func _editing() -> bool:
 	return bool(chat.call("editing"))
 
 
+## A 04 Save is running on its worker (the model polls it per frame).
+func _saving() -> bool:
+	return model != null and model.has_method("saving_now") and bool(model.call("saving_now"))
+
+
 ## Redraw every part from the model at `now_ms` (default: the clock).
 func refresh(now_ms: int = -1) -> void:
 	if model == null:
@@ -149,7 +157,7 @@ func refresh(now_ms: int = -1) -> void:
 		out.call("show_view", model.call("face_view", 8), u)
 	title_label.text = String(model.call("title"))
 	_anim = _moving(now)
-	set_process(_anim or _editing() or _kb_h > 0.0)
+	set_process(_anim or _editing() or _kb_h > 0.0 or _saving())
 	queue_redraw()
 
 
@@ -163,9 +171,12 @@ func _process(_dt: float) -> void:
 	var now: int = Time.get_ticks_msec()
 	if absf(keyboard_height() - _kb_h) > 0.5:
 		refresh(now)
+	# A Save running on its worker: its answer lands here.
+	if _saving() and bool(model.call("poll_save", now)):
+		refresh(now)
 	if _anim:
 		animate(now)
-	elif not _editing() and _kb_h <= 0.0:
+	elif not _editing() and _kb_h <= 0.0 and not _saving():
 		set_process(false)
 
 
@@ -178,7 +189,7 @@ func animate(now_ms: int) -> void:
 	chat.call("show_line", model.call("chat_line", now_ms))
 	if not _moving(now_ms):
 		_anim = false
-		if not _editing() and _kb_h <= 0.0:
+		if not _editing() and _kb_h <= 0.0 and not _saving():
 			set_process(false)
 		cube.call("animate", now_ms)
 
@@ -258,6 +269,7 @@ func gesture(kind: String, arg: Variant) -> void:
 			var r2: Dictionary = model.call("card_accept", now)
 			if r2.get("focus_field", false):
 				chat.call("focus_field")
+
 		"card_dismiss":
 			model.call("card_dismiss", now)
 		"card_field":

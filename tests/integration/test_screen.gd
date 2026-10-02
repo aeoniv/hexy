@@ -571,6 +571,9 @@ func _test_backend() -> void:
 	check(String(m.chat_line(1100)["text"]) == "Hexy · sight: — (no camera reader in this build (motion in view is not read))",
 		"02: a tile with no source says the backend's own reason (human_why)")
 	var s: Control = _screen(m, SIZES[0])
+	# Model-level calls below: Save runs at once (the deferred, screen-driven
+	# Save is tests/integration/test_teach_save.gd's).
+	m.defer_save = false
 	s.call("refresh", 1200)
 	var texts: String = " ".join(PackedStringArray((s.get("cube").get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
 	check(texts.contains("Allow all") and texts.contains("0.7") and not texts.contains("+ install"), "02 drawn: Allow all, the body reading, no '+ install'")

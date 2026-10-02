@@ -69,7 +69,7 @@ func build(v: Dictionary) -> void:
 		line(Vector2(mx, ly - px(10)), Vector2(mx, ly + px(10)), Kit.GOLD, px(1), px(3), px(3))
 		hit(Rect2(Vector2(mx - px(7), ly - px(10)), Vector2(px(14), px(20))), {"do": "mark", "k": k + 1})
 	# What is recorded, in words, then the senses it records.
-	var hint: Rect2 = text(Rect2(Vector2(px(4), ly + px(14)), Vector2(size.x - px(8), 0)), String(v.get("hint", "")), fpx(10), Kit.MUTED, false, 1, Kit.bold())
+	var hint: Rect2 = text(Rect2(Vector2(px(4), ly + px(14)), Vector2(size.x - px(8), 0)), String(v.get("hint", "")), fpx(10), Kit.MUTED, false, 2, Kit.bold())
 	var sx: float = px(4)
 	var sy: float = maxf(ly + px(18), hint.end.y + px(4))
 	for s in v["senses"]:

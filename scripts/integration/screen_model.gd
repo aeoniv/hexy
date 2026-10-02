@@ -274,6 +274,13 @@ var card_field: String = ""
 ## 04: the backend's reason for the last refused Save, kept on the name card
 ## while the finished draft is open (cleared when it closes).
 var teach_why: String = ""
+## 04: the name a deferred Save is encoding now ("" when none).
+var saving: String = ""
+## The screen sets it: Save says "saving ..." and draws before the encode.
+var defer_save: bool = false
+const SAVING: String = "saving '%s' — the brain is encoding the recording…"
+var _save_task: int = -1
+var _save_result: Dictionary = {}
 
 var _line: String = ""
 var _line_until_ms: int = 0
@@ -900,7 +907,7 @@ func card_view() -> Dictionary:
 	if override.is_empty() and state == 4 and _dict("teach").get("state") == "finished":
 		# A refused Save keeps the backend's reason on the card, next to Save.
 		return {"visible": true, "kind": "name", "text": "%d steps recorded · what is this called?" % int(_dict("teach").get("steps", 0)),
-			"accept": "Save", "dismiss": "Discard", "field": true, "why": teach_why}
+			"accept": "Save", "dismiss": "Discard", "field": true, "why": (SAVING % saving) if saving != "" else teach_why}
 	if not override.is_empty():
 		return {"visible": true, "kind": "choice", "text": String(override["text"]), "accept": String(override["accept"]),
 			"dismiss": String(override["dismiss"]), "field": false}
@@ -994,6 +1001,8 @@ func card_dismiss(now_ms: int) -> void:
 		_do_reason("share_refuse", {"event": String(c["event"])}, now_ms)
 		return
 	if String(c["kind"]) == "name" and state == 4:
+		if saving != "":
+			return
 		if bool(_do_reason("teach_discard", {}, now_ms)["ok"]):
 			_draft_closed()
 		card_field = ""
@@ -1018,16 +1027,63 @@ func card_dismiss(now_ms: int) -> void:
 ## says the backend's "saved ..."; refused -> the backend's reason stays on
 ## the line until the next tap and on the card while the draft is open.
 ## Returns {focus_field} when the name is what is missing.
+## The brain's encode behind teach_save takes long on a phone without the
+## native brain (~28 s for a 13 s recording on the A22, GDScript fallback),
+## so with defer_save (the screen sets it) a Save says "saving ..." at once
+## (line + card) and runs the backend on a worker thread; poll_save() (each
+## frame, from the screen) applies its answer. Meanwhile the ring does not
+## tick (hexy_view.step asks saving_now()) and a second Save / Discard is
+## ignored.
 func teach_save(now_ms: int) -> Dictionary:
 	_tapped()
+	if saving != "":
+		return {}
 	var name: String = card_field.strip_edges()
-	var r: Dictionary = act("teach_save", {"name": name})
+	if defer_save and name != "":
+		saving = name
+		say(SAVING % name, now_ms, true)
+		_save_result = {}
+		_save_task = WorkerThreadPool.add_task(func(): _save_result = act("teach_save", {"name": name}), false, "hexy teach_save")
+		return {"run_save": true}
+	return _save_done(act("teach_save", {"name": name}), name, now_ms)
+
+
+## A threaded Save still running.
+func saving_now() -> bool:
+	return saving != ""
+
+
+## Leaving: a Save still on its worker is waited for (its answer dropped).
+func finish_save() -> void:
+	if _save_task >= 0:
+		WorkerThreadPool.wait_for_task_completion(_save_task)
+		_save_task = -1
+		saving = ""
+
+
+## Each frame while saving: when the worker is done, its answer lands (true).
+func poll_save(now_ms: int) -> bool:
+	if _save_task < 0 or not WorkerThreadPool.is_task_completed(_save_task):
+		return false
+	WorkerThreadPool.wait_for_task_completion(_save_task)
+	_save_task = -1
+	var name: String = saving
+	saving = ""
+	var r: Dictionary = _save_result if not _save_result.is_empty() else {"ok": false, "reason": "no answer: teach_save"}
+	_save_result = {}
+	_save_done(r, name, now_ms)
+	return true
+
+
+## The backend's answer to a Save, ok or refused (see teach_save). Either
+## stays on the line until the next tap.
+func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 	var reason: String = String(r["reason"])
 	if bool(r["ok"]):
 		card_field = ""
 		teach_why = ""
 		_draft_closed(r.get("skill"))
-		say(reason if reason != "" else "saved " + name, now_ms)
+		say(reason if reason != "" else "saved " + name, now_ms, true)
 		return {"saved": true}
 	teach_why = reason if reason != "" else "not built: teach_save"
 	say(teach_why, now_ms, true)
@@ -1345,7 +1401,7 @@ func _record_hint(st: String, senses: Array) -> String:
 			src.append("sound")
 	var words: PackedStringArray = PackedStringArray()
 	for s in src:
-		words.append({"body": "your movement", "sound": "sound"}.get(String(s), String(s)))
+		words.append({"body": "movement", "sound": "sound"}.get(String(s), String(s)))
 	if words.is_empty():
 		return "records movement or sound — none is reading now"
 	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
