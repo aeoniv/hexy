@@ -82,6 +82,14 @@ extends RefCounted
 ## finder models -- and the native voice runtime (the ixmnn plugin) is not in
 ## this build, so a voice pack could not run. Nothing is fetched (the offline
 ## rule). `packs` reports each pack's real state on this device.
+##
+## PROMPT (slice 8; interface interactions "type + send": chat line
+## 'Hexy · heard: {text}'; send disabled while empty). An acknowledgement
+## only: the text is not stored, is never an act and feeds nothing (AC-ECO1:
+## a typed act mints nothing). The one thing it moves is the prompt add-on's
+## own reading -- human line 6 "prompt: typing or speaking" reads 1 for the
+## freshness window after a send. The language model's answer in 01 needs a
+## voice pack, which this build cannot run.
 
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
@@ -479,6 +487,16 @@ func _share_keep(tid: String) -> Dictionary:
 		"answered": bool(answered.ok)}
 
 
+# -- the prompt ----------------------------------------------------------------------
+
+func _prompt(text: String) -> Dictionary:
+	var t: String = text.strip_edges()
+	if t == "":
+		return {"ok": false, "reason": "nothing to send: the prompt is empty"}
+	_prompt_ms = _now_ms
+	return {"ok": true, "reason": "heard", "line": "Hexy · heard: %s" % t}
+
+
 # -- packs ---------------------------------------------------------------------------
 
 func _download(pack: String) -> Dictionary:
@@ -661,6 +679,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _setting_set(String(args.get("key", "")), args.get("value"))
 		"download":
 			return _download(String(args.get("pack", "")))
+		"prompt":
+			return _prompt(String(args.get("text", "")))
 		"mesh_start":
 			return user_mesh_start()
 		"link_request":
