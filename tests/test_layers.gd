@@ -9,8 +9,12 @@ extends SceneTree
 ##   voice    scripts/logic/voice/                           q6, brain
 ##   mesh     scripts/logic/mesh/                            journal
 ##   journal  scripts/logic/journal/                         q6
-##   shell    ui/, scenes/, scripts/integration/             all six (and anything else)
-## A layer always may load its own folders. For the six techs anything not in
+##   shell    scripts/integration/                           all six (and anything else)
+##   ui       ui/, scenes/                                   shell
+## A layer always may load its own folders. (s6 screen) The UI is its own
+## layer: it draws what the shell hands it (scripts/integration/screen_model.gd)
+## and loads no tech -- not a preload, not a class_name (Q6Core, KingWen, ...).
+## The shell may load the UI (it builds the screen); no tech may load either. For the six techs anything not in
 ## the table -- the shell, tools/, tests/, a stray res:// folder, an unknown
 ## uid -- is forbidden (the rule test_q6_pure.gd enforces for q6, applied to all).
 ##
@@ -35,7 +39,8 @@ const ROOTS: Dictionary = {
 	"voice": ["res://scripts/logic/voice/"],
 	"mesh": ["res://scripts/logic/mesh/"],
 	"journal": ["res://scripts/logic/journal/"],
-	"shell": ["res://ui/", "res://scenes/", "res://scripts/integration/"],
+	"shell": ["res://scripts/integration/"],
+	"ui": ["res://ui/", "res://scenes/"],
 }
 const MAY_LOAD: Dictionary = {
 	"senses": [],
@@ -44,7 +49,8 @@ const MAY_LOAD: Dictionary = {
 	"voice": ["q6", "brain"],
 	"mesh": ["journal"],
 	"journal": ["q6"],
-	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal"],
+	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal", "ui"],
+	"ui": ["shell"],
 }
 const SIX: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal"]
 
@@ -185,9 +191,17 @@ func _controls() -> void:
 	check(not _allowed("journal", "res://addons/x/plugin.gd"), "control: journal may not load addons/ (senses)")
 	var no_tech_loads_shell: bool = true
 	for t: String in SIX:
-		for r: String in ROOTS["shell"]:
+		for r: String in ROOTS["shell"] + ROOTS["ui"]:
 			no_tech_loads_shell = no_tech_loads_shell and not _allowed(t, r + "x.gd")
-	check(no_tech_loads_shell, "control: no tech may load any shell folder")
+	check(no_tech_loads_shell, "control: no tech may load any shell or ui folder")
+	var ui_loads_no_tech: bool = true
+	for t: String in SIX:
+		ui_loads_no_tech = ui_loads_no_tech and not _allowed("ui", ROOTS[t][0] + "x.gd")
+	check(ui_loads_no_tech, "control: ui may load no tech")
+	check(_allowed("ui", "res://scripts/integration/screen_model.gd") and _allowed("shell", "res://ui/screen.gd"),
+		"control: ui may load the shell, the shell may load ui")
+	check(not _violations("ui", "res://ui/a.gd", "const K = preload(\"res://scripts/logic/q6/king_wen.gd\")").is_empty(),
+		"control: a ui preload of a tech is caught")
 	var shell_loads_all: bool = true
 	for t: String in SIX:
 		shell_loads_all = shell_loads_all and _allowed("shell", ROOTS[t][0] + "x.gd")
@@ -223,6 +237,8 @@ func _controls() -> void:
 	var fake: Dictionary = _classes.duplicate()
 	fake["BrainThing"] = "res://scripts/logic/brain/thing.gd"
 	fake["ShellThing"] = "res://ui/thing.gd"
+	check(not _violations("ui", "res://ui/a.gd", "var x = BrainThing.new()", fake).is_empty(),
+		"control: a ui use of a tech class_name is caught")
 	check(not _violations("q6", "res://scripts/logic/q6/a.gd", "var x = BrainThing.new()", fake).is_empty(),
 		"control: a global class from a forbidden tech is caught")
 	check(_violations("voice", "res://scripts/logic/voice/a.gd", "var x = BrainThing.new()", fake).is_empty(),
