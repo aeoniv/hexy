@@ -254,6 +254,8 @@ func tick(now_ms: int, telemetry: Dictionary) -> bool:
 		delta_s = minf(1.0, float(now_ms - _last_tick_ms) / 1000.0)
 	_last_tick_ms = now_ms
 	_update_motion(delta_s, telemetry)
+	if telemetry.has("accel"):
+		_motion_at_ms = now_ms
 
 	# N10 STEP 7 -- fold in the skill hop, unless the caller already carries
 	# its own "skill" key (a caller's own telemetry always wins) or nothing
@@ -434,6 +436,7 @@ func reset() -> void:
 	_human_margin = 0.0
 	_skill_event = {}
 	_skill_recv_ms = -1
+	_motion_at_ms = -1
 
 
 static func _scores_of(row: Array[Sense]) -> Array[float]:
@@ -582,10 +585,112 @@ func sample(now_ms: int) -> Dictionary:
 		lines.append(1 if yang else 0)
 		if yang:
 			bits |= 1 << i
+	var why: Array = []
+	for i in range(SIGNAL_COUNT):
+		if signals[i] != null:
+			why.append(null)
+		elif _why[i] != null:
+			why.append(String(_why[i]))
+		elif _signals[i] != null:
+			why.append("the reading went stale")
+		else:
+			why.append("no reading yet")
 	return {
 		"time_ms": now_ms,
 		"clock": {"source": "system_clock", "time_ms": now_ms},
 		"signals": signals,
 		"lines": lines,
 		"human": bits if complete else null,
+		"why": why,
+		"frame": frame(now_ms),
+	}
+
+
+# -- (s7 actions) the add-ons, line by line ------------------------------------
+
+## THE ADD-ON -> LINE MAP, from the records: interface.json synthesis.user.lines
+## ("1 sight: motion in view, 2 sound: level or speech, 3 body: movement,
+## 4 place: distance moved, 5 people: peers nearby, 6 prompt: typing or
+## speaking") and interface.json config.remap (the same six, in line order).
+## Line i is ADDON_LINES[i - 1]. The remap select of 08 is not built: the
+## order is the record's default.
+const ADDON_LINES: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+
+## Why each line is absent, set by feed_addons (null = it has a reading).
+var _why: Array = [null, null, null, null, null, null]
+## When the sixteen last read a motion sensor (the "accel" key); -1 never.
+var _motion_at_ms: int = -1
+
+
+## Line 3, body: movement, read from the motion filter the sixteen already
+## run (stillness(): "one is a phone on a table; zero is a walk"), so the
+## reading is 1 - stillness(). Present only while a motion sensor has been
+## read within the freshness window -- a desktop has none, and a phone that
+## stopped reporting is not a phone lying still.
+func body_reading(now_ms: int) -> Dictionary:
+	if _motion_at_ms < 0:
+		return {"absent": "no motion sensor read on this device"}
+	if now_ms - _motion_at_ms > signal_fresh_ms():
+		return {"absent": "the motion sensor went quiet"}
+	return {"value": clampf(1.0 - stillness(), 0.0, 1.0), "source": "accelerometer+gyroscope"}
+
+
+## THE SIX ADD-ONS, FED. `readings` maps an add-on name (ADDON_LINES) to
+## {value: float 0..1, source: String} or {absent: String reason}; a name
+## left out reads absent with "no add-on for this line". "body" is read here
+## (body_reading) unless the caller hands one. A reading becomes
+## put_signal(line, value, source, now_ms); an absent one empties the slot
+## (forget_signal) and keeps its reason, so a line never keeps a stale value
+## from a source that went away. Returns line -> "ok" | the reason.
+func feed_addons(readings: Dictionary, now_ms: int) -> Dictionary:
+	_clock_ms = maxi(_clock_ms, now_ms)
+	var out: Dictionary = {}
+	for i in range(SIGNAL_COUNT):
+		var addon: String = ADDON_LINES[i]
+		var r: Dictionary = {}
+		if readings.has(addon) and readings[addon] is Dictionary:
+			r = readings[addon] as Dictionary
+		elif addon == "body":
+			r = body_reading(now_ms)
+		else:
+			r = {"absent": "no add-on for this line"}
+		if r.has("value") and r.get("value") != null:
+			var v: float = float(r["value"])
+			var src: String = String(r.get("source", ""))
+			if put_signal(i + 1, v, src, now_ms):
+				_why[i] = null
+				out[addon] = "ok"
+				continue
+			forget_signal(i + 1)
+			_why[i] = "refused reading from '%s'" % src
+		else:
+			forget_signal(i + 1)
+			_why[i] = String(r.get("absent", "no reading"))
+		out[addon] = String(_why[i])
+	return out
+
+
+## THE GAUGE (contracts invariants.laws.sixG.gauge: "every value carries its
+## local frame (place, time, body)"). One frame per sample, each part a
+## reading with its source or null with the reason beside it -- never a
+## default place, never "still" for a body nobody sensed.
+##   place  null: no location source in this build (ixloc is a native plugin
+##          that is not in it)
+##   time   the system clock: t_ms on the ring's clock and the local hour
+##   body   line 3's reading: moving (>= theta) or still, its level, its source
+func frame(now_ms: int) -> Dictionary:
+	var clock: Dictionary = Time.get_time_dict_from_system()
+	var body: Variant = null
+	var body_why: Variant = null
+	var b: Dictionary = body_reading(now_ms)
+	if b.has("value"):
+		body = {"moving": float(b["value"]) >= LINE_THETA, "level": float(b["value"]), "source": String(b["source"])}
+	else:
+		body_why = String(b["absent"])
+	return {
+		"place": null,
+		"time": {"t_ms": now_ms, "local_hour": float(clock.get("hour", 0)) + float(clock.get("minute", 0)) / 60.0,
+			"source": "system_clock"},
+		"body": body,
+		"why": {"place": "no location source: the ixloc plugin is not in this build", "body": body_why},
 	}

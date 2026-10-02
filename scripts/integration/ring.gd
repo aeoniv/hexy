@@ -20,6 +20,9 @@ extends RefCounted
 ##   5. Brain(character), Q6
 ##   6. Mnn -> Voice(mnn)
 ##   7. Mesh (absent facade), ActionReceipts -> Journal(receipts)
+##   8. Actions(self)                  (s7) the seam act(id, args) and the
+##                                     live add-ons; built last, it reads the
+##                                     techs above and starts nothing
 ##
 ## OWNERSHIP. The ring is a RefCounted that builds Nodes (HexyConfig, Senses,
 ## HexyStore, Mnn). Nodes are not reference counted, so the ring frees what it
@@ -35,6 +38,12 @@ extends RefCounted
 ## reading "perfectly still". H never reads telemetry at all: it is built only
 ## from Senses.put_signal readings with a named source. The learning sources
 ## (motion/magnetic/tilt_source) and SensorOracle are not built by the ring.
+
+## (s7 actions) Each tick, before the sample, the actions poll the live
+## add-ons and Senses.feed_addons(actions.readings(now)) fills or empties the
+## six slots (a reading with its named source, or absent with its reason);
+## the tick carries human_why (per line) and frame {place, time, body} (the
+## gauge). ring.act(id, args) is the seam a person's actions go through.
 
 ## (s6 screen) The tick also carries what the screen draws and the ring
 ## already holds: human_signals + human_theta (the six add-on readings vs θ,
@@ -60,9 +69,13 @@ extends RefCounted
 ##   Loop Journal->Brain   character.feed(k, strength)       not built
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
 ##   Mesh.peers/send       NEW                               not built; share() absent
-##   add-on -> line i      "human line i: add-on i signal"   no mapping in the
-##                                                          records; nothing calls
-##                                                          Senses.put_signal
+##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
+##                                                          interface.json
+##                                                          synthesis.user.lines;
+##                                                          Senses.feed_addons each
+##                                                          tick (actions.gd header:
+##                                                          sight and place have no
+##                                                          source, so H stays absent)
 
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
@@ -75,6 +88,7 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const StoreScript = preload("res://scripts/logic/journal/store.gd")
 const MnnScript = preload("res://scripts/logic/voice/mnn.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
+const ActionsScript = preload("res://scripts/integration/actions.gd")
 
 ## Telemetry keys only a motion/magnetic sensor can fill.
 const MOTION_KEYS: PackedStringArray = ["accel", "gravity", "gyro", "magnet", "heading_deg"]
@@ -91,6 +105,7 @@ var voice = null
 var mesh = null
 var receipts = null
 var journal = null
+var actions = null
 
 ## Whether this platform has motion sensors to read at all.
 var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
@@ -117,12 +132,22 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH) -> void:
 	receipts = ReceiptsScript.new(receipts_path)
 	receipts.load_records()
 	journal = Journal.new(receipts)
+	actions = ActionsScript.new(self)
+
+
+## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
+func act(id: String, args: Dictionary = {}) -> Dictionary:
+	if _closed or actions == null:
+		return {"ok": false, "reason": "the ring is closed"}
+	return actions.act(id, args)
 
 
 func tick(now_ms: int) -> Dictionary:
 	if _closed:
 		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
 	var ran: bool = bool(senses.tick(now_ms, gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)))
+	actions.before_sample(now_ms)
+	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
 	var state: Dictionary = brain.step(sample)
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
@@ -139,6 +164,7 @@ func tick(now_ms: int) -> Dictionary:
 		"needs": state.needs, "fed": state.fed, "tier": state.tier,
 		"human_lines": sample.lines,
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
+		"human_why": sample.why, "frame": sample.frame,
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
@@ -167,6 +193,8 @@ func close() -> void:
 		brain.character = null
 	if voice != null:
 		voice.mnn = null
+	if actions != null:
+		actions.close()
 	_free_built([senses, store, mnn], config if _owns_config else null)
 	config = null
 
@@ -185,4 +213,6 @@ static func _free_built(nodes: Array, owned_config: Variant) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and not _closed:
 		_closed = true
+		if actions != null:
+			actions.close()
 		_free_built([senses, store, mnn], config if _owns_config else null)

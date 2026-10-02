@@ -93,16 +93,25 @@ func _initialize() -> void:
 
 	# -- sense / judge: no lines, no H, no d ---------------------------------
 	check(out.H == null and out.d == null and out.geodesic == null, "no sensed lines: H, d and geodesic absent")
-	check(out.human_lines == [null, null, null, null, null, null], "no sensed lines: six absent human lines")
+	check(out.human_lines == [null, null, null, null, null, 0],
+		"(s7) only the prompt is read on a desktop (0, nobody typed): five absent human lines")
 	check(ring.senses.get("_last_tick_ms") >= t0, "the sixteen ran on the ring's clock")
 
 	# Five lines are not a hexagram.
+	# (s7) The ring feeds the six slots from the add-ons every tick, so the
+	# readings come in through the actions' provider seam (the
+	# SensorSource.set_provider pattern), one named source per line.
 	var vals: Array[float] = [0.8, 0.2, 0.9, 0.1, 0.6, 0.4]
-	for i in range(5):
-		ring.senses.put_signal(i + 1, vals[i], "test_addon_%d" % (i + 1), now)
+	var addons: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+	for i in range(6):
+		var v: float = vals[i]
+		var src: String = "test_addon_%d" % (i + 1)
+		ring.actions.providers[addons[i]] = func(_now: int) -> Dictionary: return {"value": v, "source": src}
+	ring.actions.providers["prompt"] = func(_now: int) -> Dictionary: return {"absent": "test: the sixth line withheld"}
 	out = ring.tick(now)
 	check(out.H == null and out.d == null, "five sensed lines: H and d still absent")
-	ring.senses.put_signal(6, vals[5], "test_addon_6", now)
+	ring.actions.providers.erase("prompt")
+	ring.actions.providers["prompt"] = func(_now: int) -> Dictionary: return {"value": vals[5], "source": "test_addon_6"}
 	out = ring.tick(now)
 	var want_h: int = 0b010101
 	check(out.H == want_h, "six sensed lines through Senses.put_signal: H = %d (got %s)" % [want_h, str(out.H)])
