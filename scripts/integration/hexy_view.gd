@@ -22,6 +22,7 @@ func _ready() -> void:
 	ring = Ring.new()
 	model = ScreenModel.new()
 	model.config = ring.config
+	model.ring = ring
 	model.close_requested.connect(_on_close_requested)
 	screen = ScreenScript.new()
 	add_child(screen)
@@ -40,6 +41,7 @@ func _exit_tree() -> void:
 		ring = null
 	if model != null:
 		model.config = null
+		model.ring = null
 
 
 func step() -> void:

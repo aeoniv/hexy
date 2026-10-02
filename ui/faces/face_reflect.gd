@@ -1,78 +1,164 @@
 extends "res://ui/face.gd"
-## 07 REFLECT · I CHING (states[6].face, kind iching): the only face that
-## draws hexagram lines. A dot rail for the six sections (pair · becoming ·
-## neighbours · symmetries · board · time); with an empty journal only pair and
-## neighbours are drawn (states[6].face.elements) and the rail's other four
-## dots are dim -- tapping one says why.
-##   pair        X (Hexy) and H (human) as six bars, line 1 at the bottom,
-##               ○ / × on moving lines, King Wen number + name, trigrams;
-##               H dashed and "—" while absent
-##   neighbours  the six vertices one line from X, King Wen number each
+## 07 Reflect (extras.ts FACES.iching): sections scrolling in the face, one
+## in view (.ich scroll-snap, 12 px kept for the rail), each titled (.ich-h
+## 700 9px muted, uppercase); the dot rail on the right (7 px dots, gap 6;
+## the section in view accent, sections the journal cannot draw at 0.3).
+## With the journal empty only pair and neighbours are drawn (states[6].face).
+##   pair        human and hexy as six-line bars (38 px, lines 4 px, gap 3,
+##               bottom line first; yin = two bars, gap 5), ○ / × on changing
+##               lines, the two trigrams, "#n name"; absent: six dashed lines
+##               and "—"
+##   neighbours  hexy with line i flipped, one per need (small bars 22 px,
+##               lines 3 px, gap 2), "{need} #n"; absent: "{need} —"
+## A vertical swipe in the face scrolls the sections (engine.ts: the .ich
+## area is [data-scroll], the cube does not move); every bar, name and
+## trigram says its line.
+
+const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
+
+var scroll_rect: Rect2 = Rect2()
+
+
+func swipe_mode(p: Vector2) -> String:
+	if scroll_rect.has_point(p):
+		return "scroll"
+	return super.swipe_mode(p)
 
 
 func build(v: Dictionary) -> void:
-	var s: float = size.x
-	var h: float = size.y
-	var sections: Array = v.get("sections", [])
-	var rail_x: float = 4.0 * u
-	for i in range(sections.size()):
-		var sec: Dictionary = sections[i]
-		var p: Vector2 = Vector2(rail_x, h * (0.08 + 0.10 * i))
-		var on: bool = not bool(sec["absent"])
-		circle(p, 3.0 * u, Kit.TEXT if on else Kit.EDGE, on, 1.0 * u)
-		hit(Rect2(p - Vector2(6, 6) * u, Vector2(12, 12) * u), {"do": "say",
-			"text": "%s%s" % [sec["name"], "" if on else " — " + String(sec.get("why", "no hexagram yet"))]})
-	var col_w: float = (s - 14.0 * u) / 2.0
-	_figure(v.get("X"), "X · Hexy", Rect2(14.0 * u, 0, col_w, h * 0.56), "X")
-	_figure(v.get("H"), "H · human", Rect2(14.0 * u + col_w, 0, col_w, h * 0.56), "H")
-	var nbs: Array = v.get("neighbours", [])
-	var top: float = h * 0.60
-	var note: String = String(v.get("unfed_note", ""))
-	text(Rect2(14.0 * u, top, s - 14.0 * u, 0), "neighbours" + ((" of X (" + note + ")") if note != "" else ""), fs(9), Kit.DIM)
-	var cell_w: float = (s - 14.0 * u) / 6.0
-	var cell: Rect2
-	for i in range(6):
-		cell = Rect2(14.0 * u + cell_w * i, top + 14.0 * u, cell_w - 3.0 * u, h * 0.10)
-		var has: bool = i < nbs.size()
-		box(cell, Kit.TEXT if has else Kit.DIM, false, 1.0 * u, not has)
-		text(Rect2(cell.position + Vector2(1, 2) * u, Vector2(cell.size.x - 2.0 * u, 0)),
-			"#%d" % int(nbs[i]["number"]) if has else "—", fs(9), Kit.TEXT if has else Kit.DIM, true)
-		if has:
-			hit(cell, {"do": "neighbour", "i": i})
-	var bottom: float = top + 14.0 * u + h * 0.10 + 4.0 * u
-	if bool(v.get("absent", false)):
-		absent_line(v, bottom)
+	var drawn: PackedStringArray = v["drawn"]
+	var sec: String = drawn[clampi(int(v["section"]), 0, drawn.size() - 1)]
+	scroll_rect = Rect2(Vector2.ZERO, Vector2(size.x - px(12), size.y))
+	# The rail.
+	var dot: float = px(7)
+	var rail_h: float = SECTIONS.size() * dot + (SECTIONS.size() - 1) * px(6)
+	var y0: float = size.y / 2.0 - rail_h / 2.0
+	for i in range(SECTIONS.size()):
+		var c: Vector2 = Vector2(size.x - dot / 2.0, y0 + i * (dot + px(6)) + dot / 2.0)
+		var on: bool = SECTIONS[i] == sec
+		var absent: bool = not drawn.has(SECTIONS[i])
+		var col: Color = Kit.ACCENT if on else Color(Kit.GREY, 0.35)
+		circle(c, dot / 2.0, Color(col, col.a * (0.3 if absent else 1.0)), true)
+		hit(Rect2(c - Vector2(dot, dot) / 2.0, Vector2(dot, dot)), {"do": "goto", "sec": SECTIONS[i]})
+	var area: Rect2 = scroll_rect
+	var h_fs: int = fpx(9)
+	var body_h: float = 0.0
+	if sec == "pair":
+		body_h = _pair_height(v)
 	else:
-		text(Rect2(0, bottom, s, 0), String(v.get("journal", "")), fs(10), Kit.DIM, true, rows_left(bottom, fs(10), 1))
+		body_h = _nbrs_height()
+	var title_h: float = Kit.bold().get_height(h_fs)
+	var top: float = area.get_center().y - (title_h + px(4) + body_h) / 2.0
+	label(Vector2(area.get_center().x, top + Kit.bold().get_ascent(h_fs)), sec.to_upper(), h_fs, Kit.MUTED, true, Kit.bold())
+	var y: float = top + title_h + px(4)
+	if sec == "pair":
+		_pair(v, area, y)
+	else:
+		_nbrs(v, area, y)
 
 
-func _figure(f: Variant, title: String, r: Rect2, who: String) -> void:
-	text(Rect2(r.position, Vector2(r.size.x, 0)), title, fs(9), Kit.DIM, true)
-	var bar_w: float = r.size.x * 0.62
-	var x0: float = r.position.x + (r.size.x - bar_w) / 2.0
-	var bar_h: float = maxf(2.0, r.size.y * 0.045)
-	var step: float = r.size.y * 0.085
-	var base: float = r.position.y + 16.0 * u + step * 5.0
+# --- bars ------------------------------------------------------------------------------
+
+## Height of a six-line figure: 6 lines, 5 gaps.
+func _bars_h(small: bool) -> float:
+	return 6.0 * px(3 if small else 4) + 5.0 * px(2 if small else 3)
+
+
+## The bars of `bits` (line 1 at the bottom) with their top-left at `at`.
+func _bars(at: Vector2, bits: Variant, moving: int, color: Color, small: bool, who: String) -> void:
+	var w: float = px(22 if small else 38)
+	var lh: float = px(3 if small else 4)
+	var gap: float = px(2 if small else 3)
 	for i in range(6):
-		var y: float = base - step * i
-		var row: Rect2 = Rect2(x0, y, bar_w, bar_h)
-		if f == null:
-			box(row, Kit.DIM, false, 1.0 * u, true)
+		var y: float = at.y + (5 - i) * (lh + gap)
+		var r: Rect2 = Rect2(Vector2(at.x, y), Vector2(w, lh))
+		if bits == null:
+			line(Vector2(at.x, y + px(1)), Vector2(at.x + w, y + px(1)), Color(Kit.GREY, 0.5), px(2), px(4), px(2))
 		else:
-			var on: bool = ((int(f["bits"]) >> i) & 1) == 1
-			if on:
-				box(row, Kit.TEXT, true)
+			var yang: bool = ((int(bits) >> i) & 1) == 1
+			if yang:
+				box(r, color, Color(0, 0, 0, 0), 0.0, px(1))
 			else:
-				box(Rect2(x0, y, bar_w * 0.42, bar_h), Kit.TEXT, true)
-				box(Rect2(x0 + bar_w * 0.58, y, bar_w * 0.42, bar_h), Kit.TEXT, true)
-			if ((int(f["moving"]) >> i) & 1) == 1:
-				text(Rect2(x0 + bar_w + 2.0 * u, y - 5.0 * u, 10.0 * u, 0), "×" if on else "○", fs(9), Kit.AMBER)
-		hit(Rect2(x0, y - step * 0.4, bar_w, step * 0.8), {"do": "line", "who": who, "i": i})
-	var name_top: float = base + bar_h + 6.0 * u
-	if f == null:
-		text(Rect2(r.position.x, name_top, r.size.x, 0), "—", fs(10), Kit.DIM, true)
+				var half: float = (w - px(5)) / 2.0
+				box(Rect2(r.position, Vector2(half, lh)), color, Color(0, 0, 0, 0), 0.0, px(1))
+				box(Rect2(Vector2(r.end.x - half, y), Vector2(half, lh)), color, Color(0, 0, 0, 0), 0.0, px(1))
+			if ((moving >> i) & 1) == 1:
+				label(Vector2(r.end.x + px(2), y + px(5)), "×" if yang else "○", fpx(10), Color.WHITE, false, Kit.bold())
+		if not small and who != "":
+			hit(Rect2(Vector2(at.x, y - gap / 2.0), Vector2(w, lh + gap)), {"do": "hline", "who": who, "i": i})
+
+
+func _pair_height(v: Dictionary) -> float:
+	var nh: float = Kit.bold().get_height(fpx(9))
+	var tri: float = (Kit.sans().get_height(fpx(10)) + px(3)) * 2.0 if v["X"] != null or v["H"] != null else 0.0
+	var note: float = nh if String(v.get("unfed_note", "")) != "" else 0.0
+	return _bars_h(false) + px(3) + tri + nh + note
+
+
+func _pair(v: Dictionary, area: Rect2, y: float) -> void:
+	var col_w: float = px(72)
+	var gap: float = px(12)
+	var x_user: float = area.get_center().x - gap / 2.0 - col_w
+	var x_hexy: float = area.get_center().x + gap / 2.0
+	_figure(v["H"], "H", Kit.ACCENT, Rect2(Vector2(x_user, y), Vector2(col_w, 0)), v)
+	_figure(v["X"], "X", Kit.EMERALD, Rect2(Vector2(x_hexy, y), Vector2(col_w, 0)), v)
+	var note: String = String(v.get("unfed_note", ""))
+	if note != "" and v["X"] != null:
+		text(Rect2(Vector2(area.position.x, y + _pair_height(v) - Kit.bold().get_height(fpx(9))), Vector2(area.size.x, 0)),
+			note, fpx(9), Kit.GOLD, true, 1, Kit.bold())
+
+
+## One side of the pair: bars (38 px, margin-right 10), trigrams, name.
+func _figure(f: Variant, who: String, color: Color, col: Rect2, v: Dictionary) -> void:
+	var bx: float = col.get_center().x - (px(38) + px(10)) / 2.0
+	var bits: Variant = null if f == null else int((f as Dictionary)["bits"])
+	var moving: int = 0 if f == null else int((f as Dictionary)["moving"])
+	_bars(Vector2(bx, col.position.y), bits, moving, color, false, who)
+	var y: float = col.position.y + _bars_h(false) + px(3)
+	var nfs: int = fpx(9)
+	if f != null:
+		var fd: Dictionary = f
+		var tfs: int = fpx(10)
+		for t in [[fd["upper"], 4], [fd["lower"], 1]]:
+			var key: String = String(t[0])
+			var s: String = "%s %s" % [_tri(key), _tri_name(key)]
+			var r: Rect2 = label(Vector2(col.get_center().x, y + Kit.sans().get_ascent(tfs)), s, tfs, color, true, Kit.sans())
+			hit(r, {"do": "tri", "name": _tri_name(key), "lines": "%d %d %d" % [int(t[1]), int(t[1]) + 1, int(t[1]) + 2]})
+			y += Kit.sans().get_height(tfs) + px(3)
+		var name: String = "#%d %s" % [int(fd["number"]), fd["name"]]
+		var nr: Rect2 = text(Rect2(Vector2(col.position.x - px(8), y), Vector2(col.size.x + px(16), 0)), name, nfs, Kit.INK, true, 1, Kit.bold())
+		hit(nr, {"do": "kw", "who": who})
 	else:
-		text(Rect2(r.position.x, name_top, r.size.x, 0), "#%d %s" % [int(f["number"]), f["name"]], fs(10), Kit.TEXT, true)
-		text(Rect2(r.position.x, name_top + 14.0 * u, r.size.x, 0), "%s / %s" % [f["upper"], f["lower"]], fs(9), Kit.DIM, true)
-		if who == "X" and String(view.get("unfed_note", "")) != "":
-			text(Rect2(r.position.x, name_top + 28.0 * u, r.size.x, 0), String(view["unfed_note"]), fs(8), Kit.AMBER, true)
+		var nr2: Rect2 = text(Rect2(Vector2(col.position.x, y), Vector2(col.size.x, 0)), "—", nfs, Kit.MUTED, true, 1, Kit.bold())
+		hit(nr2, {"do": "kw", "who": who})
+
+
+func _tri(k: String) -> String:
+	var m: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳", "011": "☴", "010": "☵", "001": "☶", "000": "☷"}
+	return String(m.get(k, ""))
+
+
+func _tri_name(k: String) -> String:
+	var m: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
+	return String(m.get(k, ""))
+
+
+func _nbrs_height() -> float:
+	return 2.0 * (_bars_h(true) + px(2) + Kit.bold().get_height(fpx(9))) + px(6)
+
+
+## .ich-nbrs: 3 columns, gap 6 x 10; each cell small bars + "{need} #n".
+func _nbrs(v: Dictionary, area: Rect2, y: float) -> void:
+	var nbs: Array = v["neighbours"]
+	var cell_w: float = minf(px(72), (area.size.x - 2.0 * px(10)) / 3.0)
+	var cell_h: float = _bars_h(true) + px(2) + Kit.bold().get_height(fpx(9))
+	var x0: float = area.get_center().x - (3.0 * cell_w + 2.0 * px(10)) / 2.0
+	for i in range(nbs.size()):
+		var nb: Dictionary = nbs[i]
+		var cx: float = x0 + (i % 3) * (cell_w + px(10))
+		var cy: float = y + floorf(i / 3.0) * (cell_h + px(6))
+		var present: bool = nb.has("bits")
+		_bars(Vector2(cx + cell_w / 2.0 - px(11), cy), nb["bits"] if present else null, 0, Kit.EMERALD, true, "")
+		var name: String = "%s #%d" % [nb["need"], int(nb["number"])] if present else "%s —" % nb["need"]
+		text(Rect2(Vector2(cx, cy + _bars_h(true) + px(2)), Vector2(cell_w, 0)), name, fpx(9), Kit.INK if present else Kit.MUTED, true, 1, Kit.bold())
+		hit(Rect2(Vector2(cx, cy), Vector2(cell_w, cell_h)), {"do": "nbr", "need": nb["need"], "line": int(nb["line"])})
