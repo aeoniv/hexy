@@ -278,7 +278,8 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
 		out.append(commit(act as Dictionary, now_ms))
 	if is_instance_valid(live):
-		practice.learn_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
+		if practice.learn_state(now_ms) != null:  # no scan, no score while nobody practises
+			practice.learn_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
 	return out
 
 
@@ -329,8 +330,17 @@ func _learned(r: Dictionary) -> Dictionary:
 		"addon": "+".join(PackedStringArray(c.senses)), "source": "skill:%s" % String(c.name),
 		"line": int(c.line), "need": String(c.need), "act": "learn:%s" % String(c.name),
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null},
-		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)}}
-	var committed: Dictionary = commit(act, _now_ms)
+		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
+		"skill_id": String(c.skill)}
+	var committed: Dictionary = {}
+	var cooldown_h: int = _cfg_int("learn.skill_cooldown_h", 24)
+	var last_at: int = _last_credit_ms(String(c.skill))
+	var now_unix: int = int(Time.get_unix_time_from_system() * 1000.0)
+	if last_at >= 0 and now_unix - last_at < cooldown_h * 3_600_000:
+		committed = {"ok": false, "fed": false,
+			"reason": "%s already restored %s in the last %d h (learn.skill_cooldown_h)" % [String(c.name), String(c.need), cooldown_h]}
+	else:
+		committed = commit(act, _now_ms)
 	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
 		"self_reported": false, "elapsed_ms": int(c.to_ms) - int(c.from_ms)})
 	var out: Dictionary = r.duplicate()
@@ -343,6 +353,18 @@ func _learned(r: Dictionary) -> Dictionary:
 	return out
 
 
+## When this skill last earned a credited completion (receipt wall clock), or -1.
+func _last_credit_ms(skill_id: String) -> int:
+	var r: Object = ring()
+	if r == null:
+		return -1
+	for i in range(r.receipts.records.size() - 1, -1, -1):
+		var row: Dictionary = r.receipts.records[i]
+		if String(row.get("skill_id", "")) == skill_id and String(row.get("act", "")).begins_with("learn:"):
+			return int(row.get("at", -1))
+	return -1
+
+
 func _skill_row(rec: Dictionary) -> Dictionary:
 	var why: String = String(_skill_why.get(String(rec.id), ""))
 	return {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
@@ -352,10 +374,19 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 
 ## The saved skills, for the tick (skills and records read the same store).
 func skill_rows() -> Array:
-	var out: Array = []
-	for rec in skill_store.records:
-		out.append(_skill_row(rec as Dictionary))
-	return out
+	if _rows_cache_n != skill_store.records.size() or _rows_dirty:
+		_rows_cache = []
+		for rec in skill_store.records:
+			_rows_cache.append(_skill_row(rec as Dictionary))
+		_rows_cache_n = skill_store.records.size()
+		_rows_dirty = false
+	return _rows_cache.duplicate(true)
+
+
+## skill_rows() rebuilt only when the store changed.
+var _rows_cache: Array = []
+var _rows_cache_n: int = -1
+var _rows_dirty: bool = true
 
 
 ## THE ONE COMPLETION ROUTE: commit the sensed act, then feed it once.
@@ -589,6 +620,20 @@ func _download(pack: String) -> Dictionary:
 
 ## {voice, brain -> state}: "present" or "absent: why". Read, never fetched.
 func packs() -> Dictionary:
+	if not _packs.is_empty() and _now_ms >= 0 and _now_ms - _packs_ms < PACKS_EVERY_MS:
+		return _packs.duplicate()
+	_packs = _read_packs()
+	_packs_ms = _now_ms
+	return _packs.duplicate()
+
+
+## packs() is re-read every PACKS_EVERY_MS of the ring's clock or after an action.
+const PACKS_EVERY_MS: int = 5000
+var _packs: Dictionary = {}
+var _packs_ms: int = -1
+
+
+func _read_packs() -> Dictionary:
 	var r: Object = ring()
 	var voice: String = "absent: no voice runtime"
 	if r != null and r.mnn != null and is_instance_valid(r.mnn):
@@ -724,7 +769,7 @@ func _mic_granted() -> bool:
 	if is_android:
 		var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
 		var granted: PackedStringArray = PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
-		return granted.has(MIC_PERMISSION) or granted.has("RECORD_AUDIO")
+		return granted.has(MIC_PERMISSION)
 	return _asked
 
 
@@ -763,6 +808,8 @@ func _allow_all() -> Dictionary:
 func act(id: String, args: Dictionary = {}) -> Dictionary:
 	if not IDS.has(id):
 		return {"ok": false, "reason": "not built: %s" % id}
+	_packs = {}  # an action may change what is on the device
+	_rows_dirty = true
 	match id:
 		"allow_all":
 			return _allow_all()

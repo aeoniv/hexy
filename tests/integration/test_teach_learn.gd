@@ -212,6 +212,16 @@ func _learn(ring: Object) -> void:
 	check(r.ok and r.get("finished") == true and not r.has("completed") and ring.receipts.records.size() == n,
 		"skipping to the end: finished, no completion, no receipt (%s)" % r.reason)
 
+	# The same skill passed again within learn.skill_cooldown_h: no second credit.
+	var before_cd: int = ring.receipts.records.size()
+	check(ring.act("learn_start", {"skill": "wave"}).ok, "learn a third time")
+	_run(ring, 5.0, "wave")
+	ring.act("learn_done")
+	_run(ring, 5.0, "wave")
+	r = ring.act("learn_done")
+	check(r.ok and r.get("finished") == true and r.completed.fed == false and r.reason.contains("skill_cooldown_h")
+		and ring.receipts.records.size() == before_cd, "passed again within the cooldown: not credited, no receipt (%s)" % r.reason)
+
 
 func _restore() -> void:
 	var ring = _ring()

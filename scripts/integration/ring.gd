@@ -172,6 +172,7 @@ func tick(now_ms: int) -> Dictionary:
 	var spoken: Dictionary = voice.speak(judgement)
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
+	var skill_rows: Array = actions.skill_rows()
 	last_tick = {
 		"time_ms": now_ms,
 		"X": judgement.X, "H": judgement.H, "d": judgement.d,
@@ -185,7 +186,7 @@ func tick(now_ms: int) -> Dictionary:
 		"human_why": sample.why, "frame": sample.frame,
 		"grants": actions.grants(), "sensed": sensed,
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
-		"skills": actions.skill_rows(), "records": actions.skill_rows(),
+		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],
 		"mesh": {"state": "on" if mesh.started else "off",

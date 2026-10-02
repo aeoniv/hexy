@@ -269,7 +269,8 @@ func window_of(rows: Array, senses: Array, now_ms: int) -> Dictionary:
 		if v.is_empty():
 			return {"why": "a sense dropped out of the window"}
 		vecs.append(v)
-	return {"window": SkillsScript.window_at(vecs, 0, channels_of(senses))}
+	return {"window": SkillsScript.window_at(vecs, 0, channels_of(senses)),
+		"from_t": int((tail[0] as Dictionary)["t_ms"]), "to_t": int((tail[n - 1] as Dictionary)["t_ms"])}
 
 
 ## One tick of practice over the live rows.
@@ -289,12 +290,17 @@ func learn_tick(rows: Array, now_ms: int) -> void:
 		_learn["why"] = String(m.reason)
 		return
 	var s: float = float(m.s)
+	var prev_end: int = int(_learn["scored_ms"])
 	_learn["s"] = s
-	_learn["scored_ms"] = now_ms
+	_learn["scored_ms"] = int(w["to_t"])
 	_learn["why"] = ""
+	# THE HOLD IS MEASURED IN ROWS: it runs from the last row of the first
+	# passing window to the last row of this one, and continues only when this
+	# window reaches back over the previous one's end (one contiguous run of
+	# rows, every window of it passing); otherwise it starts again here.
 	if s >= SkillsScript.PASS_S:
-		if int(_learn["hold_from"]) < 0:
-			_learn["hold_from"] = now_ms
+		if int(_learn["hold_from"]) < 0 or prev_end < 0 or int(w["from_t"]) > prev_end:
+			_learn["hold_from"] = int(w["to_t"])
 	else:
 		_learn["hold_from"] = -1
 
@@ -308,7 +314,7 @@ func _held_s(now_ms: int) -> float:
 func learn_done(now_ms: int) -> Dictionary:
 	if _learn.is_empty():
 		return {"ok": false, "reason": "not practising"}
-	var fresh: bool = int(_learn["scored_ms"]) >= 0 and now_ms - int(_learn["scored_ms"]) <= 1500
+	var fresh: bool = int(_learn["scored_ms"]) >= 0 and now_ms - int(_learn["scored_ms"]) <= 1500 + FRESH_MS
 	var held: float = _held_s(now_ms)
 	if _learn["s"] == null or not fresh:
 		return {"ok": false, "reason": "not yet: no live match (%s)" % String(_learn["why"])}

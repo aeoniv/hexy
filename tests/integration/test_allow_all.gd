@@ -79,6 +79,9 @@ func _already_granted() -> void:
 	check(out.grants.sound == true and ring.actions.live.mic_open() and requests.is_empty(),
 		"a grant the OS already holds opens the mic without a tap or a request")
 	ring.close()
+	var short = _ring_with(["RECORD_AUDIO"], [])
+	check(short.tick(10_100_000).grants.sound == false, "only the full android.permission.RECORD_AUDIO name counts")
+	short.close()
 
 
 func _desktop() -> void:

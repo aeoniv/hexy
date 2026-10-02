@@ -170,6 +170,10 @@ static func _schema_rows() -> Array[Dictionary]:
 			"min": 0.05, "max": 0.5, "step": 0.05, "default": 0.25, "options": [],
 			"doc": "How much one sensed act restores its need (0.5 is the most one touch may pour, Character.TARSI_MAX_STRENGTH)."},
 
+		{"key": "learn.skill_cooldown_h", "group": "acts", "type": "int",
+			"min": 0.0, "max": 168.0, "step": 1.0, "default": 24, "options": [],
+			"doc": "Hours before the same skill may restore its need again through Learn (a replayed gesture is not a meal or a night's rest). Not from the records: owner to decide."},
+
 		# -- needs (s7) ------------------------------------------------------
 		{"key": "needs.persist", "group": "needs", "type": "bool",
 			"min": 0.0, "max": 0.0, "step": 0.0, "default": false, "options": [],
