@@ -474,7 +474,7 @@ func release(p: Vector2, now: int) -> void:
 	var d: Vector2 = p - Vector2(pr["at"])
 	if maxf(absf(d.x), absf(d.y)) >= MOVE_PX * u:
 		var mode: String = String(pr["mode"])
-		if mode == "scroll":
+		if mode == "scroll" and absf(d.y) >= absf(d.x):
 			_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 			return
 		if mode == "ignore":
