@@ -27,7 +27,8 @@ func build(v: Dictionary) -> void:
 	_figure(v.get("H"), "H · human", Rect2(14.0 * u + col_w, 0, col_w, h * 0.56), "H")
 	var nbs: Array = v.get("neighbours", [])
 	var top: float = h * 0.60
-	text(Rect2(14.0 * u, top, s - 14.0 * u, 0), "neighbours", fs(9), Kit.DIM)
+	var note: String = String(v.get("unfed_note", ""))
+	text(Rect2(14.0 * u, top, s - 14.0 * u, 0), "neighbours" + ((" of X (" + note + ")") if note != "" else ""), fs(9), Kit.DIM)
 	var cell_w: float = (s - 14.0 * u) / 6.0
 	var cell: Rect2
 	for i in range(6):
@@ -73,3 +74,5 @@ func _figure(f: Variant, title: String, r: Rect2, who: String) -> void:
 	else:
 		text(Rect2(r.position.x, name_top, r.size.x, 0), "#%d %s" % [int(f["number"]), f["name"]], fs(10), Kit.TEXT, true)
 		text(Rect2(r.position.x, name_top + 14.0 * u, r.size.x, 0), "%s / %s" % [f["upper"], f["lower"]], fs(9), Kit.DIM, true)
+		if who == "X" and String(view.get("unfed_note", "")) != "":
+			text(Rect2(r.position.x, name_top + 28.0 * u, r.size.x, 0), String(view["unfed_note"]), fs(8), Kit.AMBER, true)

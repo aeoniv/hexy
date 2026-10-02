@@ -6,6 +6,8 @@ extends Control
 ## An absent dial: ring dashed, needle hidden, label "—"
 ## (interface.honesty.absent.dial). The gear opens 08.
 ## Tap a dial: its value in the chat line; hold 600 ms: its six signals.
+## A value read from needs nothing has fed since launch (the seed fills) is
+## marked under the dial's name: "unfed since launch".
 
 const Kit = preload("res://ui/kit.gd")
 ## wireframes: dial centres at 38 / 92 / 146 and the gear at 210 of 240.
@@ -35,15 +37,15 @@ func show_view(p_dials: Array[Dictionary], unit: float) -> void:
 
 
 func radius() -> float:
-	return minf(26.0 * u, size.y * 0.30)
+	return minf(24.0 * u, size.y * 0.27)
 
 
 func centre(i: int) -> Vector2:
-	return Vector2(size.x * X_AT[i], 8.0 * u + radius())
+	return Vector2(size.x * X_AT[i], 6.0 * u + radius())
 
 
 func gear_centre() -> Vector2:
-	return Vector2(size.x * GEAR_AT, 8.0 * u + radius())
+	return Vector2(size.x * GEAR_AT, 6.0 * u + radius())
 
 
 func label_rect(i: int) -> Rect2:
@@ -54,6 +56,22 @@ func label_rect(i: int) -> Rect2:
 	return Rect2(Vector2(c.x - w / 2.0, c.y + radius() + 4.0 * u), Vector2(w, Kit.font().get_height(fsz)))
 
 
+## The "unfed since launch" mark under a dial's name ({} rect when none).
+func note_rect(i: int) -> Rect2:
+	var note: String = String(dials[i].get("note", "")) if i < dials.size() else ""
+	if note == "":
+		return Rect2()
+	var lr: Rect2 = label_rect(i)
+	var fit: String = _note_text(i)
+	var w: float = Kit.width_of(fit, _fs(7))
+	return Rect2(Vector2(lr.get_center().x - w / 2.0, lr.end.y), Vector2(w, Kit.font().get_height(_fs(7))))
+
+
+func _note_text(i: int) -> String:
+	var rows: PackedStringArray = Kit.fit(String(dials[i].get("note", "")), _fs(7), size.x * 0.22, 1)
+	return rows[0] if rows.size() > 0 else ""
+
+
 ## Every drawn element's rect, for the fit tests.
 func element_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
@@ -61,6 +79,8 @@ func element_rects() -> Array[Rect2]:
 	for i in range(3):
 		out.append(Rect2(centre(i) - Vector2(r, r), Vector2(r, r) * 2.0))
 		out.append(label_rect(i))
+		if note_rect(i) != Rect2():
+			out.append(note_rect(i))
 	out.append(Rect2(gear_centre() - Vector2(r, r) * 0.6, Vector2(r, r) * 1.2))
 	return out
 
@@ -150,6 +170,10 @@ func _draw() -> void:
 		var lr: Rect2 = label_rect(i)
 		draw_string(Kit.font(), Vector2(lr.position.x, lr.position.y + Kit.font().get_ascent(_fs(10))),
 			String(d["name"]), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(10), Kit.DIM)
+		var nr: Rect2 = note_rect(i)
+		if nr != Rect2():
+			draw_string(Kit.font(), Vector2(nr.position.x, nr.position.y + Kit.font().get_ascent(_fs(7))),
+				_note_text(i), HORIZONTAL_ALIGNMENT_LEFT, -1, _fs(7), Kit.AMBER)
 	var g: Vector2 = gear_centre()
 	draw_circle(g, r * 0.6, Kit.PANEL)
 	draw_arc(g, r * 0.6, 0.0, TAU, 24, Kit.EDGE, 1.5 * u)

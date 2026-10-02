@@ -179,6 +179,7 @@ const OUT_GROUPS: PackedStringArray = ["Dials", "Senses", "Connect", "Language m
 const NO_BRAIN: String = "no brain yet — download the pack"
 const NO_RECORDS: String = "nothing taught yet — show me something"
 const NO_PEERS: String = "no Hexy near"
+const UNFED: String = "unfed since launch"
 
 ## THE GAPS this step draws as absent, each with the missing source. The same
 ## names appear in the views' `why` and in the s6 report.
@@ -247,7 +248,7 @@ func turn_progress(now_ms: int) -> float:
 ## Jump to state n (keys 1-8, a face's jump, a card's accept). A face state
 ## puts the person's corner on that face.
 func go(n: int, now_ms: int) -> bool:
-	if n < 1 or n > 8:
+	if n < 1 or n > 8 or turning(now_ms):
 		return false
 	if n == 8 and state != 8:
 		came_from = state
@@ -320,9 +321,44 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_now_ms = now_ms
 
 
+## The voice's own line. NO_VOICE only while the voice is not available; a
+## voice that is available and has said nothing draws no line ("").
 func voice_line() -> String:
 	var v: Variant = tick.get("line")
-	return String(v) if v != null else NO_VOICE
+	if v != null:
+		return String(v)
+	return "" if tick.get("voice_available") == true else NO_VOICE
+
+
+# --- unfed since launch -----------------------------------------------------------
+
+## The needs no feed or act has touched since launch (Character.fed): their
+## values are the seed fills, not measurements. A mask, bit i = need i + 1.
+func unfed_mask() -> int:
+	var fed: Array = tick.get("fed", [])
+	if fed.size() != 6 or tick.get("X") == null:
+		return 0
+	var m: int = 0
+	for i in range(6):
+		if fed[i] != true:
+			m |= 1 << i
+	return m
+
+
+## The mark a value read from unfed needs carries: "unfed since launch" when no
+## need was touched (the old readout's wording), "unfed: body, food" when some
+## were, "" when all were fed.
+func unfed_note() -> String:
+	var m: int = unfed_mask()
+	if m == 0:
+		return ""
+	if m == 63:
+		return UNFED
+	var names: PackedStringArray = PackedStringArray()
+	for i in range(6):
+		if (m >> i) & 1 == 1:
+			names.append(String(STRUTS[i]["need"]))
+	return "unfed: " + ", ".join(names)
 
 
 # --- the chat line ------------------------------------------------------------
@@ -389,7 +425,7 @@ func card_view() -> Dictionary:
 func raise_card(now_ms: int) -> void:
 	_tapped()
 	if tick.get("card") == null:
-		say(voice_line(), now_ms)
+		say(voice_line() if tick.get("voice_available") != true else "no card — " + GAPS["card"], now_ms)
 
 
 ## Accept / dismiss: as states[].component says, on a card the ring raised.
@@ -416,13 +452,15 @@ func dials_view() -> Array[Dictionary]:
 		out.append(_dial("world", int(x) ^ int(h), int(d), null))
 	else:
 		out.append(_dial("world", null, null, null))
-	out.append(_dial("hexy", x, null, moving))
+	var hexy: Dictionary = _dial("hexy", x, null, moving)
+	hexy["note"] = unfed_note() if x != null else ""
+	out.append(hexy)
 	return out
 
 
 func _dial(name: String, lit: Variant, needle: Variant, moving: Variant) -> Dictionary:
 	if lit == null:
-		return {"name": name, "absent": true, "segments": [], "needle": null, "label": "—", "marks": []}
+		return {"name": name, "absent": true, "segments": [], "needle": null, "label": "—", "marks": [], "note": ""}
 	var segs: Array[bool] = []
 	var marks: Array[String] = []
 	var n: int = 0
@@ -436,12 +474,12 @@ func _dial(name: String, lit: Variant, needle: Variant, moving: Variant) -> Dict
 			m = "×" if on else "○"
 		marks.append(m)
 	var nd: int = n if needle == null else int(needle)
-	return {"name": name, "absent": false, "segments": segs, "needle": nd, "label": str(nd), "marks": marks}
+	return {"name": name, "absent": false, "segments": segs, "needle": nd, "label": str(nd), "marks": marks, "note": ""}
 
 
 func tap_dial(i: int, now_ms: int) -> void:
 	_tapped()
-	if state == 8 and i != 1:
+	if state == 8:
 		out_group = "Dials"
 		say("%s thresholds: %s" % [String(DIALS[i]["name"]), GAPS["thresholds"]], now_ms)
 		return
@@ -449,7 +487,8 @@ func tap_dial(i: int, now_ms: int) -> void:
 	if v == null:
 		say("%s: absent — %s" % [String(DIALS[i]["name"]).capitalize(), _dial_why(i)], now_ms)
 	else:
-		say(String(DIALS[i]["message"]) % str(v), now_ms)
+		var note: String = unfed_note() if i == 2 else ""
+		say(String(DIALS[i]["message"]) % str(v) + (" — " + note if note != "" else ""), now_ms)
 
 
 func _dial_why(i: int) -> String:
@@ -467,10 +506,12 @@ func hold_dial(i: int, now_ms: int) -> void:
 	var parts: PackedStringArray = PackedStringArray()
 	if i == 2:
 		var needs: Array = tick.get("needs", [])
+		var m: int = unfed_mask()
 		for j in range(6):
 			var v: Variant = needs[j] if needs.size() == 6 else null
-			parts.append("%s %s/0.5" % [STRUTS[j]["need"], "—" if v == null else "%.2f" % float(v)])
-		say("Hexy: " + " · ".join(parts) + " (needs, character.gd)", now_ms)
+			parts.append("%s %s/0.5%s" % [STRUTS[j]["need"], "—" if v == null else "%.2f" % float(v),
+				" (unfed)" if v != null and m != 63 and (m >> j) & 1 == 1 else ""])
+		say("Hexy: " + " · ".join(parts) + (" — " + UNFED if m == 63 else "") + " (needs, character.gd)", now_ms)
 	elif i == 0:
 		var sig: Array = tick.get("human_signals", [])
 		var theta: Variant = tick.get("human_theta")
@@ -598,7 +639,7 @@ func _hexy_view() -> Dictionary:
 	var tier: Variant = tick.get("tier")
 	var dashed: bool = not have or tier != "real"
 	var receipts: Variant = tick.get("receipts_count")
-	return {"kind": "core", "struts": struts, "dashed": dashed, "absent": not have,
+	return {"kind": "core", "struts": struts, "dashed": dashed, "absent": not have, "unfed_note": unfed_note(),
 		"line": NO_BRAIN if dashed else "",
 		"why": "no needs on the tick" if not have else ("brain tier: %s" % str(tier) if dashed else ""),
 		"k": k,
@@ -681,7 +722,7 @@ func _reflect_view() -> Dictionary:
 			neighbours.append({"line": i + 1, "bits": nb, "number": KingWenScript.number(nb),
 				"name": KingWenScript.name(nb), "need": STRUTS[i]["need"]})
 	return {"kind": "iching", "absent": x == null,
-		"X": _figure(x, moving), "H": _figure(h, null),
+		"X": _figure(x, moving), "H": _figure(h, null), "unfed_note": unfed_note(),
 		"neighbours": neighbours,
 		"sections": [
 			{"name": "pair", "absent": x == null},
@@ -713,7 +754,9 @@ func tap_line(who: String, i: int, now_ms: int) -> void:
 		return
 	var on: bool = ((int(f["bits"]) >> i) & 1) == 1
 	var mv: bool = ((int(f["moving"]) >> i) & 1) == 1
-	say("line %d: %s%s — %s" % [i + 1, "yang" if on else "yin", ", moving" if mv else "", GAPS["line_text"]], now_ms)
+	var note: String = unfed_note() if who == "X" else ""
+	say("line %d: %s%s%s — %s" % [i + 1, "yang" if on else "yin", ", moving" if mv else "",
+		(" (" + note + ")") if note != "" else "", GAPS["line_text"]], now_ms)
 
 
 func tap_neighbour(i: int, now_ms: int) -> void:
@@ -724,7 +767,10 @@ func tap_neighbour(i: int, now_ms: int) -> void:
 	var nb: Dictionary = nbs[i]
 	raise_card(now_ms)
 	if tick.get("card") == null:
-		say("#%d %s (line %d, %s): %s" % [nb["number"], nb["name"], nb["line"], nb["need"], NO_VOICE.trim_prefix("Hexy · ")], now_ms)
+		var note: String = unfed_note()
+		var why: String = NO_VOICE.trim_prefix("Hexy · ") if tick.get("voice_available") != true else "no card — " + GAPS["card"]
+		say("#%d %s (line %d, %s)%s: %s" % [nb["number"], nb["name"], nb["line"], nb["need"],
+			(" — one line from an X " + note) if note != "" else "", why], now_ms)
 
 
 ## 08: the settings groups; only what the ring and the drawer really hold.
@@ -740,8 +786,12 @@ func _out_view() -> Dictionary:
 			rows = [{"label": "add-ons", "value": "—", "why": GAPS["addon_list"]}]
 			rows.append_array(_config_rows("senses"))
 		"Connect":
-			rows = [{"label": "mesh", "value": "off" if tick.get("mesh_available") != true else "on",
-				"why": GAPS["peers"]}]
+			var mesh_value: String = "unavailable"
+			if tick.get("mesh_started") == true:
+				mesh_value = "on"
+			elif tick.get("mesh_available") == true:
+				mesh_value = "available, not started"
+			rows = [{"label": "mesh", "value": mesh_value, "why": GAPS["peers"]}]
 			rows.append_array(_config_rows("mesh"))
 		"Language model":
 			var avail: bool = tick.get("voice_available") == true

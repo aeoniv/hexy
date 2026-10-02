@@ -2,7 +2,13 @@ extends "res://ui/face.gd"
 ## 01 HEXY (states[0].face, kind core): the six struts = the six needs, at the
 ## add-on angles (interface.addons note: struts use the same angles), lit while
 ## need i >= 0.5 and dimming as it decays; the moving strut pulses; the
-## icosahedron brain is the core. Dashed struts + "no brain yet — download the
+## icosahedron brain is the core. Needs nothing has fed since launch are the
+## seed fills, not measurements: their struts are grey and the face says
+## "needs unfed since launch" (or which ones). The pulse is the record's own
+## animation: interface.states[0].face.elements[1] "the moving strut pulses
+## (|need − 0.5| < δ)" -- the one exception to screen.cube.discrete's
+## "nothing animates while idle"; nothing else on the screen moves at rest.
+## Dashed struts + "no brain yet — download the
 ## pack" while the brain is not the connectome pack (tier != real). The body
 ## (phase cells) is drawn only from receipts: none minted -> no cell, and the
 ## caption says so.
@@ -26,7 +32,9 @@ func build(v: Dictionary) -> void:
 		var val: Variant = st["value"]
 		var col: Color = Kit.DIM
 		if val != null:
-			col = Color(Kit.HEXY if bool(st["lit"]) else Kit.TEXT, clampf(float(val), 0.2, 1.0))
+			# A seed fill is not a measurement: an unfed need is drawn grey, never lit green.
+			var hue: Color = Kit.DIM if bool(st["unfed"]) else (Kit.HEXY if bool(st["lit"]) else Kit.TEXT)
+			col = Color(hue, clampf(float(val), 0.2, 1.0))
 		if bool(st["moving"]):
 			col = Color(Kit.AMBER, col.a)
 			_pulse = true
@@ -46,6 +54,12 @@ func build(v: Dictionary) -> void:
 	hit(Rect2(c - Vector2(10, 10) * u, Vector2(20, 20) * u), {"do": "centre"})
 	var y: float = size.y * 0.72
 	var cap: Rect2 = text(Rect2(0, y, s, 0), String(v.get("caption", "")), fs(10), Kit.PURPLE, true)
+	var note: String = String(v.get("unfed_note", ""))
+	if note != "":
+		var shown: String = "needs " + note if note == "unfed since launch" else note
+		var nr: Rect2 = text(Rect2(0, cap.end.y, s, 0), shown, fs(10), Kit.AMBER, true)
+		hit(nr, {"do": "say", "text": shown + ": the seed fills, not a measurement"})
+		cap = nr
 	if String(v.get("line", "")) != "":
 		absent_line(v, cap.end.y + 4.0 * u)
 	set_process(_pulse)
