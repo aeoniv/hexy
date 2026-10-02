@@ -1,6 +1,56 @@
 extends RefCounted
+## THE BRAIN FACADE the ring calls: feel. One step = one beat of the real
+## Character (scripts/logic/brain/character.gd), exactly the frozen app's
+## _on_tick: `bus_tick(now_ms)` -- the six needs decay (half-life) and couple
+## (FlyConductance), the fly brain (connectome tier with the pack, the sketch
+## circuits without it) spends what it was handed -- then the readout:
+##   needs[6]  the six fills, 0..1, line 1 (body) first
+##   X         Character.lines(): need_i >= 0.5 -> line i (bit i - 1)
+##   k         Character.changing_line(now): the line nearest 0.5 strictly
+##             inside CHANGING_BAND (0.15), 0 = none
+##   moving    every line strictly inside the band, as a six-bit mask (the
+##             glossary's "moving lines"; becoming = X ^ moving)
+##   fed[6]    Character.fed(i): a real feed or act touched need i since
+##             launch. All false means the needs are still the seed fills
+##             [0.6 x5, 0.0], and a k read from them comes from the seed alone.
+##
+## The Character is HANDED IN (the shell builds it through HexyStore, as the
+## frozen app did: store.get_character()). With none, nothing is inferred:
+## needs are six nulls and X, k and moving are null (absent, never 0). Nothing here persists the needs: the
+## frozen product never saved them (Character.to_dict had no product caller),
+## so each launch starts from Character's own initial fills.
 
-## No need is inferred from a clock reading.
-func step(sample: Dictionary, _dt: float = 1.0) -> Dictionary:
-	var needs: Array = [null, null, null, null, null, null]
-	return {"time_ms": sample.get("time_ms"), "needs": needs, "moving": [], "heading": null, "X": null}
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+
+var character: Object = null
+
+
+func _init(p_character: Object = null) -> void:
+	character = p_character
+
+
+func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
+	var now_ms: Variant = sample.get("time_ms")
+	if character == null or not (now_ms is int):
+		return {"time_ms": now_ms, "needs": [null, null, null, null, null, null],
+			"moving": null, "k": null, "X": null, "tier": null,
+			"fed": [null, null, null, null, null, null]}
+	character.bus_tick(int(now_ms), dt)
+	var needs: Array = []
+	var fed: Array = []
+	var moving: int = 0
+	for i in range(CharacterScript.NEED_COUNT):
+		var f: float = float(character.get_fullness(i))
+		needs.append(f)
+		fed.append(bool(character.fed(i)))
+		if absf(f - CharacterScript.OPEN_THRESHOLD) < CharacterScript.CHANGING_BAND:
+			moving |= 1 << i
+	return {
+		"time_ms": now_ms,
+		"needs": needs,
+		"fed": fed,
+		"X": int(character.lines()),
+		"k": int(character.changing_line(int(now_ms))),
+		"moving": moving,
+		"tier": String(character.ffbrain_tier()),
+	}

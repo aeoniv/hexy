@@ -45,9 +45,10 @@ extends Node
 ## empty (target_bits 0, margins 0) rather than an undebounced argmax standing
 ## in for one. The sixteen still read and speak.
 ##
-## THE RING'S ONE CALL, [method sample], is kept: the clock is the only sense
-## the ring reads today, and the six add-on signals and the human lines stay
-## absent (null) until a real source fills them.
+## THE RING'S CALLS: [method tick] (the sixteen and their elections, on the
+## ring's clock) and [method sample] (the clock and the six add-on signals;
+## a signal slot is filled only by [method put_signal] from a named source,
+## and stays absent (null) until one does -- see the s5 note above sample()).
 
 ## The topic a Sense is published on. HexyTopic.TOPIC_SENSE, spelled here so
 ## the bus is reached by its handed-in object and never by its class.
@@ -245,6 +246,7 @@ func _on_bus_sense(msg: Dictionary) -> void:
 ## call that arrives before `period_ms` has passed is a no-op, so a host may
 ## call this every frame without thinking about it.
 func tick(now_ms: int, telemetry: Dictionary) -> bool:
+	_clock_ms = maxi(_clock_ms, now_ms)
 	var delta_s: float = 0.0
 	if _last_tick_ms >= 0:
 		if (now_ms - _last_tick_ms) < period_ms:
@@ -495,13 +497,95 @@ func telemetry_from_input() -> Dictionary:
 
 # -- the ring ------------------------------------------------------------------
 
-## ONE TICK OF THE RING. The clock is the only sense the ring reads today; the
-## six add-on signals and the human lines are absent (null) until a real,
-## named source fills them -- an absent reading is never drawn as a zero.
+## (s5 ring) THE SIX ADD-ON SIGNALS, contract Senses.sample() (NEW in
+## sdlc/hexy/design/contracts.json; glossary H: "six add-on lines, s_i >=
+## theta_i"). One slot per human line. A slot is written ONLY by
+## [method put_signal]; the sixteen, Input and the clock never write one. An
+## empty slot, or one older than the freshness window, is ABSENT (null) --
+## never a zero -- and H exists only when all six are present.
+## A reading is refused when: the line is outside 1..6; the source is blank;
+## the value is not finite or outside [0, 1] (the unit theta is given in: the
+## glossary's s_i against theta 0.5); or it is stamped after the latest clock
+## this Senses has seen (tick/sample) -- a reading from the future would
+## never go stale. A slot stamped after the sampled `now` is absent too.
+## OPEN: any non-blank string passes as a source today; binding a source to
+## a real add-on identity (HexyAddons' attached names, its door) is not done.
+## No add-on calls put_signal yet (no add-on -> line mapping exists in the
+## records), so on every build today H is absent until one is wired.
+
+## Per-line threshold, glossary theta (default 0.5).
+const LINE_THETA: float = 0.5
+## How long a reading stays a reading (the source went quiet after it).
+## NOT FROM THE RECORDS -- owner to confirm. The live value is the drawer's
+## `senses.signal_fresh_ms` when one is handed in; this is its default.
+const SIGNAL_FRESH_MS: int = 10000
+const SIGNAL_COUNT: int = 6
+
+## line - 1 -> {value: float, source: String, at_ms: int} or null.
+var _signals: Array = [null, null, null, null, null, null]
+## The latest clock this Senses was handed (tick or sample); -1 before any.
+var _clock_ms: int = -1
+
+
+## The freshness window: the drawer's `senses.signal_fresh_ms`, else the const.
+func signal_fresh_ms() -> int:
+	var cfg: Object = config if is_instance_valid(config) else null
+	if cfg != null:
+		var v: Variant = cfg.call("get_value", "senses.signal_fresh_ms")
+		if v != null:
+			return int(v)
+	return SIGNAL_FRESH_MS
+
+
+## One reading of human line `line` (1..6), value in [0, 1], from a named
+## source, stamped `at_ms` on the ring's clock. False when refused (see above).
+func put_signal(line: int, value: float, source: String, at_ms: int) -> bool:
+	if line < 1 or line > SIGNAL_COUNT or source.strip_edges() == "":
+		return false
+	if is_nan(value) or is_inf(value) or value < 0.0 or value > 1.0:
+		return false
+	if _clock_ms >= 0 and at_ms > _clock_ms:
+		return false
+	_signals[line - 1] = {"value": value, "source": source, "at_ms": at_ms}
+	return true
+
+
+## The source of line `line` went away (an add-on detached): its slot is absent.
+func forget_signal(line: int) -> void:
+	if line >= 1 and line <= SIGNAL_COUNT:
+		_signals[line - 1] = null
+
+
+## ONE TICK OF THE RING. The clock, the six add-on signals (each a reading or
+## null), the six human lines they make (1 / 0 / null) and H, the human
+## hexagram, which is null unless all six lines were sensed.
 func sample(now_ms: int) -> Dictionary:
+	_clock_ms = maxi(_clock_ms, now_ms)
+	var fresh_ms: int = signal_fresh_ms()
+	var signals: Array = []
+	var lines: Array = []
+	var bits: int = 0
+	var complete: bool = true
+	for i in range(SIGNAL_COUNT):
+		var sig: Variant = _signals[i]
+		if sig != null:
+			var age: int = now_ms - int((sig as Dictionary)["at_ms"])
+			if age < 0 or age > fresh_ms:
+				sig = null
+		if sig == null:
+			signals.append(null)
+			lines.append(null)
+			complete = false
+			continue
+		signals.append((sig as Dictionary).duplicate())
+		var yang: bool = float((sig as Dictionary)["value"]) >= LINE_THETA
+		lines.append(1 if yang else 0)
+		if yang:
+			bits |= 1 << i
 	return {
 		"time_ms": now_ms,
 		"clock": {"source": "system_clock", "time_ms": now_ms},
-		"signals": [null, null, null, null, null, null],
-		"human": null,
+		"signals": signals,
+		"lines": lines,
+		"human": bits if complete else null,
 	}

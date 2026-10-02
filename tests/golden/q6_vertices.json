@@ -1,0 +1,646 @@
+{
+ "source": "sdlc/hexy/design/q6.json (updated 2026-10-01T13:30:00.000Z): vertices, verbatim",
+ "bitOrder": "six bits, line 1 = bit 0 (bottom first), yang = 1",
+ "vertices": [
+  {
+   "index": 0,
+   "bits": "000000",
+   "kingWen": 2,
+   "name": "Field",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 1,
+   "bits": "100000",
+   "kingWen": 24,
+   "name": "Returning",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 2,
+   "bits": "010000",
+   "kingWen": 7,
+   "name": "Leading",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 3,
+   "bits": "110000",
+   "kingWen": 19,
+   "name": "Nearing",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 4,
+   "bits": "001000",
+   "kingWen": 15,
+   "name": "Humbling",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 5,
+   "bits": "101000",
+   "kingWen": 36,
+   "name": "Brightness Hiding",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 6,
+   "bits": "011000",
+   "kingWen": 46,
+   "name": "Ascending",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 7,
+   "bits": "111000",
+   "kingWen": 11,
+   "name": "Pervading",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Earth"
+   }
+  },
+  {
+   "index": 8,
+   "bits": "000100",
+   "kingWen": 16,
+   "name": "Providing-For",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 9,
+   "bits": "100100",
+   "kingWen": 51,
+   "name": "Shake",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 10,
+   "bits": "010100",
+   "kingWen": 40,
+   "name": "Taking-Apart",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 11,
+   "bits": "110100",
+   "kingWen": 54,
+   "name": "Converting The Maiden",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 12,
+   "bits": "001100",
+   "kingWen": 62,
+   "name": "Small Exceeding",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 13,
+   "bits": "101100",
+   "kingWen": 55,
+   "name": "Abounding",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 14,
+   "bits": "011100",
+   "kingWen": 32,
+   "name": "Persevering",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 15,
+   "bits": "111100",
+   "kingWen": 34,
+   "name": "Great Invigorating",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Thunder"
+   }
+  },
+  {
+   "index": 16,
+   "bits": "000010",
+   "kingWen": 8,
+   "name": "Grouping",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 17,
+   "bits": "100010",
+   "kingWen": 3,
+   "name": "Sprouting",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 18,
+   "bits": "010010",
+   "kingWen": 29,
+   "name": "Gorge",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 19,
+   "bits": "110010",
+   "kingWen": 60,
+   "name": "Articulating",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 20,
+   "bits": "001010",
+   "kingWen": 39,
+   "name": "Limping",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 21,
+   "bits": "101010",
+   "kingWen": 63,
+   "name": "Already_Fording",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 22,
+   "bits": "011010",
+   "kingWen": 48,
+   "name": "Welling",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 23,
+   "bits": "111010",
+   "kingWen": 5,
+   "name": "Attending",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Water"
+   }
+  },
+  {
+   "index": 24,
+   "bits": "000110",
+   "kingWen": 45,
+   "name": "Clustering",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 25,
+   "bits": "100110",
+   "kingWen": 17,
+   "name": "Following",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 26,
+   "bits": "010110",
+   "kingWen": 47,
+   "name": "Confining",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 27,
+   "bits": "110110",
+   "kingWen": 58,
+   "name": "Open",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 28,
+   "bits": "001110",
+   "kingWen": 31,
+   "name": "Conjoining",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 29,
+   "bits": "101110",
+   "kingWen": 49,
+   "name": "Skinning",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 30,
+   "bits": "011110",
+   "kingWen": 28,
+   "name": "Great Exceeding",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 31,
+   "bits": "111110",
+   "kingWen": 43,
+   "name": "Parting",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Lake"
+   }
+  },
+  {
+   "index": 32,
+   "bits": "000001",
+   "kingWen": 23,
+   "name": "Stripping",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 33,
+   "bits": "100001",
+   "kingWen": 27,
+   "name": "Swallowing",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 34,
+   "bits": "010001",
+   "kingWen": 4,
+   "name": "Enveloping",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 35,
+   "bits": "110001",
+   "kingWen": 41,
+   "name": "Diminishing",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 36,
+   "bits": "001001",
+   "kingWen": 52,
+   "name": "Bound",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 37,
+   "bits": "101001",
+   "kingWen": 22,
+   "name": "Adorning",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 38,
+   "bits": "011001",
+   "kingWen": 18,
+   "name": "Corrupting",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 39,
+   "bits": "111001",
+   "kingWen": 26,
+   "name": "Great Accumulating",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Mountain"
+   }
+  },
+  {
+   "index": 40,
+   "bits": "000101",
+   "kingWen": 35,
+   "name": "Prospering",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 41,
+   "bits": "100101",
+   "kingWen": 21,
+   "name": "Gnawing Bite",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 42,
+   "bits": "010101",
+   "kingWen": 64,
+   "name": "Not-Yet Fording",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 43,
+   "bits": "110101",
+   "kingWen": 38,
+   "name": "Polarising",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 44,
+   "bits": "001101",
+   "kingWen": 56,
+   "name": "Sojourning",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 45,
+   "bits": "101101",
+   "kingWen": 30,
+   "name": "Radiance",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 46,
+   "bits": "011101",
+   "kingWen": 50,
+   "name": "Holding",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 47,
+   "bits": "111101",
+   "kingWen": 14,
+   "name": "Great Possessing",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Fire"
+   }
+  },
+  {
+   "index": 48,
+   "bits": "000011",
+   "kingWen": 20,
+   "name": "Viewing",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 49,
+   "bits": "100011",
+   "kingWen": 42,
+   "name": "Augmenting",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 50,
+   "bits": "010011",
+   "kingWen": 59,
+   "name": "Dispersing",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 51,
+   "bits": "110011",
+   "kingWen": 61,
+   "name": "Centre Confirming",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 52,
+   "bits": "001011",
+   "kingWen": 53,
+   "name": "Infiltrating",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 53,
+   "bits": "101011",
+   "kingWen": 37,
+   "name": "Dwelling People",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 54,
+   "bits": "011011",
+   "kingWen": 57,
+   "name": "Ground",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 55,
+   "bits": "111011",
+   "kingWen": 9,
+   "name": "Small Accumulating",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Wind"
+   }
+  },
+  {
+   "index": 56,
+   "bits": "000111",
+   "kingWen": 12,
+   "name": "Obstruction",
+   "trigrams": {
+    "lower": "Earth",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 57,
+   "bits": "100111",
+   "kingWen": 25,
+   "name": "Without Embroiling",
+   "trigrams": {
+    "lower": "Thunder",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 58,
+   "bits": "010111",
+   "kingWen": 6,
+   "name": "Arguing",
+   "trigrams": {
+    "lower": "Water",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 59,
+   "bits": "110111",
+   "kingWen": 10,
+   "name": "Treading",
+   "trigrams": {
+    "lower": "Lake",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 60,
+   "bits": "001111",
+   "kingWen": 33,
+   "name": "Retiring",
+   "trigrams": {
+    "lower": "Mountain",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 61,
+   "bits": "101111",
+   "kingWen": 13,
+   "name": "Concording People",
+   "trigrams": {
+    "lower": "Fire",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 62,
+   "bits": "011111",
+   "kingWen": 44,
+   "name": "Coupling",
+   "trigrams": {
+    "lower": "Wind",
+    "upper": "Heaven"
+   }
+  },
+  {
+   "index": 63,
+   "bits": "111111",
+   "kingWen": 1,
+   "name": "Force",
+   "trigrams": {
+    "lower": "Heaven",
+    "upper": "Heaven"
+   }
+  }
+ ]
+}

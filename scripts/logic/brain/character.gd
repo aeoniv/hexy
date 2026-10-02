@@ -78,6 +78,12 @@ var _last_tick_ms := -1
 var _was_open: Array[bool] = [true, true, true, true, true, false]
 var _last_spoke_ms := -1
 var enable_connectome_coupling: bool = true
+## (s5 ring) BOOKKEEPING ONLY, the simulation never reads it: whether a real
+## feed (feed()) or a signed act (route_sense tarsi) has touched need i since
+## this Character was built. Nothing persists it (nor the needs: the frozen
+## product never saved them), so it reads "since launch". Lets the glass say
+## that the seeded fills [0.6 x5, 0.0] have not been fed.
+var _fed: Array[bool] = [false, false, false, false, false, false]
 
 ## THE ONE BRAIN. Built here, stepped by whoever owns the sample loop, and read
 ## by everybody through get_fly_state(). The three names below are kept as
@@ -268,6 +274,12 @@ func feed(line: int, strength: float, source: String, now_ms: int) -> void:
 		return
 	tick(now_ms)
 	_set_fullness(line0, _fullness[line0] + strength)
+	_fed[line0] = true
+
+
+## (s5 ring) Whether need `line0` (0..5) was fed or touched by an act since launch.
+func fed(line0: int) -> bool:
+	return line0 >= 0 and line0 < NEED_COUNT and _fed[line0]
 
 
 func is_open(line: int) -> bool:
@@ -488,6 +500,7 @@ func route_sense(msg: Dictionary) -> String:
 			else:
 				tick(when)
 				_set_fullness(line, _fullness[line] + amount)
+				_fed[line] = true
 			return organ
 		"pheromone":
 			## THE ONLY ATTESTED SOURCE. A body cannot talk itself into being

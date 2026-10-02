@@ -77,9 +77,11 @@ var VALUES: Dictionary = {
 		func() -> Variant: return Callable(load("res://scripts/logic/voice/mnn_runtime.gd"), "new")],
 	"FlyConnectome.external_models_dir": ["res://scripts/logic/brain/fly_connectome.gd", "external_models_dir", "",
 		func() -> Variant: return load("res://scripts/logic/voice/model_store.gd").get_external_storage_dir()],
-	## (s2 learning) The config drawer: whatever HexyConfig.peek() answers (no
-	## Ring builds one, so null here; tests/integration/test_config_hand_ins.gd
-	## proves a built drawer reaches all four and a forgotten one leaves them).
+	## (s2 learning) The config drawer: whatever HexyConfig.peek() answers. Since
+	## s5 ring the Ring builds the drawer right after wire(), so after the first
+	## Ring this is that drawer (tests/integration/test_config_drawer.gd: a
+	## value in user://hexy.cfg reaches the readers; test_config_hand_ins.gd: a
+	## built drawer reaches all four and a forgotten one leaves them).
 	"Pacing.use_config(cfg)": ["res://scripts/logic/q6/pacing.gd", "_config", null,
 		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
 	"Qwen.config": ["res://scripts/logic/voice/qwen.gd", "config", null,
