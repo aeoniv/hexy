@@ -244,6 +244,13 @@ func tick(now_ms: int) -> void:
 	_last_tick_ms = now_ms
 
 
+## (s7) Forget the last tick's clock: the next tick(now) only sets it, so
+## fills restored from another process (another clock) keep decaying on this
+## one from there.
+func rebase_clock() -> void:
+	_last_tick_ms = -1
+
+
 func _set_fullness(line0: int, value: float) -> void:
 	var clamped := clampf(value, 0.0, 1.0)
 	_fullness[line0] = clamped

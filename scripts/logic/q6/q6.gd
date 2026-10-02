@@ -21,6 +21,18 @@ static func _is_vertex(v: Variant) -> bool:
 	return v is int and int(v) >= 0 and int(v) <= 63
 
 
+## (s7) k IS AN INDEX, becoming TAKES A MASK (design review C02). One moving
+## line k (1..6) is the mask 1 << (k - 1) -- line 1 = bit 0 (q6.json
+## bitOrder); k = 0 (no moving line) is the mask 0. Index 3 is mask 4, never
+## mask 3 (which would flip lines 1 and 2). Anything else is refused (-1).
+static func line_mask(k: int) -> int:
+	if k == 0:
+		return 0
+	if k < 1 or k > 6:
+		return -1
+	return 1 << (k - 1)
+
+
 func distance(a: Variant, b: Variant) -> Variant:
 	if not (_is_vertex(a) and _is_vertex(b)):
 		return null

@@ -17,6 +17,10 @@ config/version="0.0.0"
 config/features=PackedStringArray("4.7", "Mobile")
 config/quit_on_go_back=false
 
+[audio]
+
+driver/enable_input=true
+
 [display]
 
 window/size/viewport_width=720

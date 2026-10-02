@@ -47,7 +47,40 @@ func _initialize() -> void:
 		str(bad) if not bad.is_empty() else ""))
 	check(FileAccess.get_file_as_string("res://scripts/integration/hand_ins.gd").contains("OFFLINE RULE"),
 		"the rule is written in the hand_ins.gd header")
+	_actions_fetch_nothing()
 	quit(1 if failed else 0)
+
+
+## (s7 actions) Every action of the ring's seam, tapped on a ticked ring --
+## download included -- builds no fetcher and opens no HTTP request: no URL
+## for a pack exists in this build, and download says so.
+func _actions_fetch_nothing() -> void:
+	var Isolate: Script = load("res://tests/integration/support/isolate.gd")
+	var iso: Array = Isolate.call("paths", "off")
+	var ring = load("res://scripts/integration/ring.gd").new("user://t_off_receipts.json")
+	ring.tick(1_800_000_000_000)
+	for id in ring.actions.IDS:
+		if id == "mesh_start" or id == "leave":
+			continue
+		ring.act(id, {"pack": "voice", "need": "body", "skill": "x", "peer": "x", "record": "x", "event": "x",
+			"key": "acts.feed_strength", "value": 0.25, "name": "x", "text": "hi"})
+	ring.act("download", {"pack": "brain"})
+	ring.tick(1_800_000_001_000)
+	var found: Array = []
+	_find_fetch(root, found)
+	check(found.is_empty(), "no action of the seam builds a fetcher or opens an HTTP request %s" % str(found))
+	check(not bool(ring.act("download", {"pack": "voice"}).ok), "download answers, honestly, not built")
+	ring.close()
+	iso.append("user://t_off_receipts.json")
+	Isolate.call("clean", iso)
+
+
+func _find_fetch(n: Node, found: Array) -> void:
+	var sc: Script = n.get_script() as Script
+	if n is HTTPRequest or (sc != null and sc.resource_path == EXEMPT):
+		found.append(str(n.get_path()))
+	for c: Node in n.get_children():
+		_find_fetch(c, found)
 
 
 ## file:line for each call to ensure/ensure_all outside a user-action function.

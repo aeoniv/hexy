@@ -54,6 +54,16 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_config_drawer.gd",
 	"res://tests/integration/test_clean_exit.gd",
 	"res://tests/integration/test_screen.gd",
+	"res://tests/senses/test_addon_lines.gd",
+	"res://tests/integration/test_tick_frame.gd",
+	"res://tests/integration/test_allow_all.gd",
+	"res://tests/integration/test_sensed_act.gd",
+	"res://tests/integration/test_teach_learn.gd",
+	"res://tests/integration/test_leave_settings.gd",
+	"res://tests/integration/test_mesh_actions.gd",
+	"res://tests/integration/test_download_packs.gd",
+	"res://tests/integration/test_prompt_ack.gd",
+	"res://tests/mesh/test_mesh_bounds.gd",
 ]
 
 var failed: bool = false

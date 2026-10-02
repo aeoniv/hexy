@@ -6,7 +6,8 @@ extends RefCounted
 ##                                         X = lines(), k, moving
 ##   judge    Q6.judge(H, X, k, moving)    d, geodesic, becoming, King Wen
 ##   speak    Voice.speak(judgement)       Mnn: no model -> NO_VOICE, no card
-##   share    Mesh.share(judgement)        never started here (offline rule)
+##   share    Mesh.share(judgement)        never started here (offline rule);
+##            (s7) pumped each tick once the person started it (mesh_start)
 ##   remember Journal.remember(...)        a tick mints nothing
 ##
 ## BUILD ORDER (wire before constructing -- tests/test_shell_wiring.gd):
@@ -20,6 +21,9 @@ extends RefCounted
 ##   5. Brain(character), Q6
 ##   6. Mnn -> Voice(mnn)
 ##   7. Mesh (absent facade), ActionReceipts -> Journal(receipts)
+##   8. Actions(self)                  (s7) the seam act(id, args) and the
+##                                     live add-ons; built last, it reads the
+##                                     techs above and starts nothing
 ##
 ## OWNERSHIP. The ring is a RefCounted that builds Nodes (HexyConfig, Senses,
 ## HexyStore, Mnn). Nodes are not reference counted, so the ring frees what it
@@ -36,6 +40,12 @@ extends RefCounted
 ## from Senses.put_signal readings with a named source. The learning sources
 ## (motion/magnetic/tilt_source) and SensorOracle are not built by the ring.
 
+## (s7 actions) Each tick, before the sample, the actions poll the live
+## add-ons and Senses.feed_addons(actions.readings(now)) fills or empties the
+## six slots (a reading with its named source, or absent with its reason);
+## the tick carries human_why (per line) and frame {place, time, body} (the
+## gauge). ring.act(id, args) is the seam a person's actions go through.
+
 ## (s6 screen) The tick also carries what the screen draws and the ring
 ## already holds: human_signals + human_theta (the six add-on readings vs θ,
 ## for 02's tiles and the human dial's hold), voice_tier (Mnn.tier) and
@@ -48,21 +58,38 @@ extends RefCounted
 ##   where                 record says                      facade does / missing
 ##   Brain.step            out {heading, needs[6], moving[6]} no heading; moving is
 ##                                                          one int mask, not [6]
-##   Brain.feed/tick/      Character methods as Brain API    not on the facade (the
-##     lines/changing_line                                  ring reaches Character
-##                                                          through Brain.step only)
+##   Brain.tick/lines/     Character methods as Brain API    not on the facade (read
+##     changing_line                                        through Brain.step);
+##                                                          Brain.feed CLOSED (s7)
 ##   Q6.becoming           contracts: (X, moving mask);      mask (contracts); the
 ##                         sequences.mmd: becoming(X, k)     two records disagree
 ##   Q6.complement/inverse/ contract methods                 not on the facade
 ##     nuclear/name/number                                  (name/number via KingWen)
-##   Journal.sign/path     receipt / vertex list on Q6       not built; remember()
-##                                                          mints nothing (owner rule)
-##   Loop Journal->Brain   character.feed(k, strength)       not built
+##   Journal.path          vertex list on Q6                 not built
+##   Journal.sign          receipt                           CLOSED (s7): commits a
+##                                                          SENSED act only (stable
+##                                                          completion_id, parents,
+##                                                          dedupe); remember()
+##                                                          still mints nothing
+##   Loop Journal->Brain   character.feed(k, strength)       CLOSED (s7): commit, then
+##                                                          Brain.feed once, then
+##                                                          mark_applied (actions.gd)
+##   Skill.record/match    Memory corner (NEW)               CLOSED (s7): brain
+##                                                          skills.gd over
+##                                                          FlySkillMemory; Teach /
+##                                                          Learn in practice.gd
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
-##   Mesh.peers/send       NEW                               not built; share() absent
-##   add-on -> line i      "human line i: add-on i signal"   no mapping in the
-##                                                          records; nothing calls
-##                                                          Senses.put_signal
+##   Mesh.peers/send       NEW                               CLOSED (s7): mesh.gd over
+##                                                          LanMesh, started only by
+##                                                          mesh_start; bearing null
+##                                                          (no ecoloc)
+##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
+##                                                          interface.json
+##                                                          synthesis.user.lines;
+##                                                          Senses.feed_addons each
+##                                                          tick (actions.gd header:
+##                                                          sight and place have no
+##                                                          source, so H stays absent)
 
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
@@ -75,6 +102,7 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const StoreScript = preload("res://scripts/logic/journal/store.gd")
 const MnnScript = preload("res://scripts/logic/voice/mnn.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
+const ActionsScript = preload("res://scripts/integration/actions.gd")
 
 ## Telemetry keys only a motion/magnetic sensor can fill.
 const MOTION_KEYS: PackedStringArray = ["accel", "gravity", "gyro", "magnet", "heading_deg"]
@@ -91,6 +119,9 @@ var voice = null
 var mesh = null
 var receipts = null
 var journal = null
+var actions = null
+## (s7) The last tick returned, for what leaving saves.
+var last_tick: Dictionary = {}
 
 ## Whether this platform has motion sensors to read at all.
 var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
@@ -117,19 +148,32 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH) -> void:
 	receipts = ReceiptsScript.new(receipts_path)
 	receipts.load_records()
 	journal = Journal.new(receipts)
+	actions = ActionsScript.new(self)
+
+
+## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
+func act(id: String, args: Dictionary = {}) -> Dictionary:
+	if _closed or actions == null:
+		return {"ok": false, "reason": "the ring is closed"}
+	return actions.act(id, args)
 
 
 func tick(now_ms: int) -> Dictionary:
 	if _closed:
 		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
 	var ran: bool = bool(senses.tick(now_ms, gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)))
+	actions.before_sample(now_ms)
+	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
+	var sensed: Array = actions.after_sample(sample, now_ms)
 	var state: Dictionary = brain.step(sample)
+	sensed.append_array(actions.after_step(state, now_ms))
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
 	var spoken: Dictionary = voice.speak(judgement)
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
-	return {
+	var skill_rows: Array = actions.skill_rows()
+	last_tick = {
 		"time_ms": now_ms,
 		"X": judgement.X, "H": judgement.H, "d": judgement.d,
 		"k": judgement.k, "moving": judgement.moving, "becoming": judgement.becoming,
@@ -139,12 +183,21 @@ func tick(now_ms: int) -> Dictionary:
 		"needs": state.needs, "fed": state.fed, "tier": state.tier,
 		"human_lines": sample.lines,
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
+		"human_why": sample.why, "frame": sample.frame,
+		"grants": actions.grants(), "sensed": sensed,
+		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
+		"skills": skill_rows, "records": skill_rows.duplicate(true),
+		"packs": actions.packs(),
+		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],
+		"mesh": {"state": "on" if mesh.started else "off",
+			"why": null if mesh.started else "the mesh is not started (Connect)"},
 		"sixteen_ran": ran,
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
 		"mesh_available": sharing.available,
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
+	return last_tick
 
 
 ## The telemetry the sixteen may read on this platform: with no motion sensor
@@ -167,6 +220,10 @@ func close() -> void:
 		brain.character = null
 	if voice != null:
 		voice.mnn = null
+	if actions != null:
+		actions.close()
+	if mesh != null:
+		mesh.stop()
 	_free_built([senses, store, mnn], config if _owns_config else null)
 	config = null
 
@@ -185,4 +242,8 @@ static func _free_built(nodes: Array, owned_config: Variant) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and not _closed:
 		_closed = true
+		if actions != null:
+			actions.close()
+		if mesh != null:
+			mesh.stop()
 		_free_built([senses, store, mnn], config if _owns_config else null)

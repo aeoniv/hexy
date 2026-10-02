@@ -29,6 +29,25 @@ func _init(p_character: Object = null) -> void:
 	character = p_character
 
 
+## (s7) contracts.json Brain.feed(line, strength, source, now_ms): need
+## `line` restored by `strength` -- Character.feed, the one write path. Called
+## by the shell only for a restoration the journal has committed (a sensed
+## act). {ok, reason}: refused for no Character, a line outside 1..6, a
+## strength <= 0, or the connection line from a source that is not
+## "attested" (Character's own rule: only another body says so).
+func feed(line: int, strength: float, source: String, now_ms: int) -> Dictionary:
+	if character == null:
+		return {"ok": false, "reason": "no character"}
+	var why: Array = []
+	var on_refused: Callable = func(w: String) -> void: why.append(w)
+	character.refused.connect(on_refused)
+	character.feed(line, strength, source, now_ms)
+	character.refused.disconnect(on_refused)
+	if not why.is_empty():
+		return {"ok": false, "reason": String(why[0])}
+	return {"ok": true, "reason": "fed", "need": float(character.get_fullness(line - 1))}
+
+
 func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 	var now_ms: Variant = sample.get("time_ms")
 	if character == null or not (now_ms is int):
