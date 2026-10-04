@@ -5,6 +5,10 @@ extends "res://scripts/logic/senses/learning/sources/sensor_source.gd"
 ## touches audio: the only thing it ingests is the 4-value band-energy feature
 ## vector.
 ##
+## (B3) The permission is only checked (the shell's Allow all is the one
+## requester), and the feed opens the microphone only while a sound skill or a
+## shared act holds it (D34): until then the chip reads `closed_outside_session`.
+##
 ## ON THE PHONE the vector comes from `scripts/core/learning/mic_band_feed.gd`,
 ## which drives the app's existing native `audio_capture_start` /
 ## `audio_observation` path; the feed is ARMED when the chip is selected so the
@@ -63,14 +67,6 @@ func set_feed(feed: Object) -> void:
 
 func feed() -> Object:
 	return _feed
-
-
-## Asks Android for RECORD_AUDIO, once, when the person turns voice consent
-## on in the studio. The chip stays `permission_denied` until they answer.
-func request_permission() -> bool:
-	if _feed != null and _feed.has_method("request_permission"):
-		return bool(_feed.call("request_permission"))
-	return false
 
 
 func _on_arm() -> void:

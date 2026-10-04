@@ -134,12 +134,9 @@ func adapter() -> Object:
 	return _adapter
 
 
-## Asks Android for CAMERA, once, when the person turns vision consent on in
-## the studio. The chip stays `permission_denied` until they answer.
-func request_permission() -> bool:
-	if _adapter != null and _adapter.has_method("request_permission"):
-		return bool(_adapter.call("request_permission"))
-	return false
+## (B3) No request of its own: the camera's permission is asked only by the
+## shell's Allow all, from the step that ships its reader (B11); the chip
+## reads `permission_denied` until then.
 
 
 func _on_arm() -> void:

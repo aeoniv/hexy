@@ -10,11 +10,17 @@ extends Node
 ## band energies, never PCM. `MicSource` pulls that vector through
 ## `bands()` and hands it to `HexyMicBandAdapter`.
 ##
-## THREE GATES, ALL HONEST. Voice consent, the Android RECORD_AUDIO
-## permission and the broker's one mic door. `why_unavailable()` names the
-## first one that is shut, in the same vocabulary the chips already speak
-## (`plugin_unavailable`, `consent_missing`, `permission_denied`,
+## FOUR GATES, ALL HONEST. Voice consent, the Android RECORD_AUDIO
+## permission, a sound skill or a shared act holding the microphone (D34,
+## build-order step B3: `session`), and the broker's one mic door.
+## `why_unavailable()` names the first one that is shut, in the same
+## vocabulary the chips already speak (`plugin_unavailable`,
+## `consent_missing`, `permission_denied`, `closed_outside_session`,
 ## `plugin_busy`); nothing is opened while any of them is shut.
+##
+## (B3) THE PERMISSION IS ONLY CHECKED HERE. The one requester is the shell's
+## Allow all (scripts/integration/actions.gd); this feed has no request of its
+## own (the original asked for RECORD_AUDIO here and on arm()).
 ##
 ## ARMED, NOT RECORDED. The feed is armed the moment the mic chip is
 ## SELECTED, not when START is pressed, because a native capture takes a
@@ -54,6 +60,12 @@ const REASON_PLUGIN := "plugin_unavailable"
 const REASON_CONSENT := "consent_missing"
 const REASON_PERMISSION := "permission_denied"
 const REASON_BUSY := "plugin_busy"
+const REASON_SESSION := "closed_outside_session"
+
+## (D34) `func() -> bool`: true while a sound skill or a shared act holds the
+## microphone, bound by whoever runs one. Unbound: no session, the mic stays
+## closed.
+var session: Callable = Callable()
 
 var _plugin: Object = null
 var _broker: Object = null
@@ -122,19 +134,12 @@ func why_unavailable() -> String:
 		return REASON_CONSENT
 	if not has_permission():
 		return REASON_PERMISSION
+	if not (session.is_valid() and bool(session.call())):
+		return REASON_SESSION
 	if not _armed and _broker != null and _broker.has_method("holder_of") \
 			and String(_broker.call("holder_of", BROKER_MIC)) != "":
 		return REASON_BUSY
 	return ""
-
-
-## The Android permission ask, on its own, so the studio can make it the
-## moment voice consent is switched on. True when it is already granted.
-func request_permission() -> bool:
-	if has_permission():
-		return true
-	OS.request_permission("RECORD_AUDIO")
-	return false
 
 
 func is_armed() -> bool:
@@ -159,10 +164,6 @@ func bands() -> Array:
 func arm() -> bool:
 	if _armed:
 		return true
-	if _plugin != null and not has_permission() and _voice_consent():
-		# Same ask the watcher makes; the chip stays `permission_denied` until
-		# the person answers it.
-		OS.request_permission("RECORD_AUDIO")
 	var why := why_unavailable()
 	if why != "":
 		_last_error = why

@@ -102,11 +102,26 @@ func _test_reasons() -> void:
 	no_permission.free()
 	plugin.permission = true
 
+	# (D34, B3) Granted, consented, and no sound skill or shared act running:
+	# the microphone stays closed, whatever else is open.
+	var no_session := FeedScript.new(plugin)
+	no_session.bind_deps(null, func(_key: String) -> bool: return true)
+	_check(no_session.why_unavailable() == "closed_outside_session",
+		"no sound skill and no shared act: `closed_outside_session`")
+	_check(not no_session.arm() and plugin.started == "",
+		"and arm() opens nothing")
+	_check(not no_session.has_method("request_permission"),
+		"the feed has no permission request of its own (the one requester is Allow all)")
+	no_session.session = func() -> bool: return true
+	_check(no_session.why_unavailable() == "", "a sound skill holding the mic opens the gate")
+	no_session.free()
+
 	var broker := BrokerScript.new()
 	root.add_child(broker)
 	broker.take(BrokerScript.MIC, BrokerScript.HOLDER_EAR, "watcher")
 	var busy := FeedScript.new(plugin)
 	busy.bind_deps(broker, func(_key: String) -> bool: return true)
+	busy.session = func() -> bool: return true
 	_check(busy.why_unavailable() == "plugin_busy",
 		"another holder on the mic door is `plugin_busy`, not a steal")
 	_check(not busy.arm(), "and the busy door refuses to arm")
@@ -125,6 +140,7 @@ func _test_capture_and_bands() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> bool: return true  # (D34) a sound skill holds the mic
 	feed.set_anchor_for_test(UP_NS, Clock.fake(ENGINE_MS))
 
 	_check(feed.why_unavailable() == "", "every gate open: the mic really is available")
@@ -162,6 +178,7 @@ func _test_source_builds_a_part() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> bool: return true  # (D34) a sound skill holds the mic
 	var clock := Clock.fake(ENGINE_MS)
 	feed.set_anchor_for_test(UP_NS, clock)
 
@@ -206,6 +223,7 @@ func _test_stamps_on_the_one_clock() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> bool: return true  # (D34) a sound skill holds the mic
 	var clock := Clock.fake(ENGINE_MS)
 	var heard: Array = []
 	clock.refused.connect(func(why: String) -> void: heard.append(why))
