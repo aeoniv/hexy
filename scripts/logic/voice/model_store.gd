@@ -310,6 +310,195 @@ const TIER_SPECS := {
 }
 
 
+# -- THE GATE (D39) AND THE PACKS IT PICKS FROM (D40) ------------------------
+##
+## The phone's memory picks ONE size, as the original does (the CHAT_LANES walk
+## above): 8 GiB or more the 1.7B, 6 GiB or more the 0.8B, less the 0.6B. The
+## pick is a pure function of a number, so the screen, the download and the
+## load can each ask it and none can disagree. A memory that is not known
+## (zero, negative: nothing measured it) picks NOTHING: Hexy then speaks in
+## hexagrams (D41), it does not guess a size.
+##
+## The lines are in GiB (1024^3), as the original writes them, not in the
+## decimal gigabytes on a phone's box. A phone sold as "8 GB" reports a
+## MemTotal under 8 GiB, so it falls to the row below; the lines are held in
+## CHAT_BIG_MIN_RAM and CHAT_35_MIN_RAM, one place, for the owner to move.
+
+## What each file's SHA-256 rests on. PROOF_HF: Hugging Face's own record of the
+## file (the LFS sha256, or the git blob id the local copy equals), read from
+## the huggingface_hub cache of the 1.7B snapshot on this computer. PROOF_LOCAL:
+## computed from the copy under D:/ix64-models/hexy; its size agrees with the
+## listing the records took from Hugging Face, but no upstream digest of it was
+## on this computer. A phone's first download of such a file is its first check
+## against upstream.
+const PROOF_HF := "hf"
+const PROOF_LOCAL := "local_copy"
+
+## One row per chat tier: where it is fetched from and the files, in the order
+## they are fetched. Small files first, so a wrong name or a wrong digest shows
+## before the gigabyte; config.json LAST, because the loader gates on it
+## (check_model_files_exist): a pack whose config.json is there has every file
+## before it, verified. A size or digest that is not known is left OUT of the
+## row (never a made-up figure): the fetch refuses a pack with such a file.
+const PACKS := {
+	TIER_FLOOR: {
+		"repo": "taobao-mnn/Qwen3-0.6B-MNN",
+		"base_url": "https://huggingface.co/taobao-mnn/Qwen3-0.6B-MNN/resolve/main/",
+		"dir": "qwen3-0.6b-mnn",
+		"files": [
+			{"name": "tokenizer.txt", "bytes": 3193569, "proof": PROOF_LOCAL,
+				"sha256": "77009625db0b18e74315dd89557c76feaab57e1d54e3240b442649a3c16ec4fb"},
+			{"name": "llm_config.json", "bytes": 4880, "proof": PROOF_LOCAL,
+				"sha256": "63f9a2f67ec2ae98b4c2363b46355040c34ca5c87a740ab3c94e08288a53225a"},
+			{"name": "llm.mnn", "bytes": 461520, "proof": PROOF_LOCAL,
+				"sha256": "d426c65a5159c938ccc237cdfbd982137f276804f27b414ca0ecf3fc0a660f8c"},
+			{"name": "llm.mnn.weight", "bytes": 450810338, "proof": PROOF_LOCAL,
+				"sha256": "953afb7e0165818add34a7a6caf0af5d0ed9428da102eb22c9b98ee9da292e9f"},
+			{"name": "config.json", "bytes": 403, "proof": PROOF_LOCAL,
+				"sha256": "d74912484c7f0527494c9184d8d6806554be501e15ca559a1610370b80839ef7"},
+		],
+	},
+	# The 0.8B's repo name is the one tools/push_mnn_model.ps1 of the first
+	# prototype names; no listing of it was on this computer, so its files are
+	# the eight that tool pushes and its sizes and digests are those of the local
+	# copy. config.json is the SHIPPED one (enable_thinking true; the local copy
+	# beside it was patched to false for the Fold run of 2026-09-06): the
+	# runtime sets that switch, not the download.
+	TIER_MID: {
+		"repo": "taobao-mnn/Qwen3.5-0.8B-MNN",
+		"base_url": "https://huggingface.co/taobao-mnn/Qwen3.5-0.8B-MNN/resolve/main/",
+		"dir": "qwen3.5-0.8b-mnn",
+		"files": [
+			{"name": "llm_config.json", "bytes": 8691, "proof": PROOF_LOCAL,
+				"sha256": "33f2c15bda1911ed666418437f45900e78185b57b883545e5d02c14f92a0907b"},
+			{"name": "visual.mnn", "bytes": 251528, "proof": PROOF_LOCAL,
+				"sha256": "05e92b95a1295ee747b0436061b7ae7b1d1d3c7903306fe99e4af13e5aca3de3"},
+			{"name": "llm.mnn", "bytes": 2148136, "proof": PROOF_LOCAL,
+				"sha256": "94e0459e10584487a3bda77dc3c3322c0c01cfc9d223a7284e8d07345bf877d5"},
+			{"name": "llm.mnn.json", "bytes": 5343877, "proof": PROOF_LOCAL,
+				"sha256": "fe58a15987b391b443ade62a92221956349e11628fa36b1bfb9503af32923a1a"},
+			{"name": "tokenizer.txt", "bytes": 6465727, "proof": PROOF_LOCAL,
+				"sha256": "7e75de1f279a10b65bd9dc1a5207205cb8993823861c4c42bbbd74e48e1c23a4"},
+			{"name": "visual.mnn.weight", "bytes": 63043212, "proof": PROOF_LOCAL,
+				"sha256": "4c03fcac0d164d014e5cd1a1d7ab4fc95babbec724a268f3ba486c5db3511161"},
+			{"name": "llm.mnn.weight", "bytes": 470382614, "proof": PROOF_LOCAL,
+				"sha256": "4e25ef4cbfb49a33013d17300c2f68cd9c9ce8f2e3f7b947fd2c574ec297ca5e"},
+			{"name": "config.json", "bytes": 652, "proof": PROOF_LOCAL,
+				"sha256": "92853033efe602f95efca3e1c05cd8b108f973c8beed417843a9671f8147ed8d"},
+		],
+	},
+	# Pinned to the commit the local snapshot was taken at, so a digest below can
+	# never drift under a moved `main`.
+	TIER_HIGH: {
+		"repo": "taobao-mnn/Qwen3-1.7B-MNN",
+		"base_url": "https://huggingface.co/taobao-mnn/Qwen3-1.7B-MNN/resolve/1b12fe7da4acff8593fd20cc6007f0fa85c02682/",
+		"dir": "qwen3-1.7b-mnn",
+		"files": [
+			{"name": "tokenizer.txt", "bytes": 3193569, "proof": PROOF_HF,
+				"sha256": "77009625db0b18e74315dd89557c76feaab57e1d54e3240b442649a3c16ec4fb"},
+			{"name": "llm_config.json", "bytes": 4881, "proof": PROOF_HF,
+				"sha256": "dea06be377d9be7f6617fd421153032aee5ae75b16f53ebc3ef84417c5206aaf"},
+			{"name": "llm.mnn", "bytes": 461520, "proof": PROOF_HF,
+				"sha256": "a6352fda4a2063a73126d2b552e35603564545ae3ed9b1547f58736d00f880fc"},
+			{"name": "llm.mnn.weight", "bytes": 1231860194, "proof": PROOF_HF,
+				"sha256": "d53dfdb7b826e4103e58a30236312978ff98ee89a2e1b9d66dd6bf227afce823"},
+			{"name": "config.json", "bytes": 403, "proof": PROOF_HF,
+				"sha256": "d74912484c7f0527494c9184d8d6806554be501e15ca559a1610370b80839ef7"},
+		],
+	},
+}
+
+
+## The size the phone's memory picks, or {} when the memory is not known.
+## Pure. {tier, lane, dir, short, min_ram, ram_bytes}: tier is TIER_HIGH /
+## TIER_MID / TIER_FLOOR, the key of PACKS and of TIER_SPECS. The walk is the
+## original's: CHAT_LANES top to bottom, the first row whose line the memory
+## reaches (a line is reached AT its value: exactly 8 GiB picks the 1.7B).
+static func pick_for_ram(ram_bytes: int) -> Dictionary:
+	if ram_bytes <= 0:
+		return {}
+	for lane in CHAT_LANES:
+		if ram_bytes >= int(lane["min_ram"]):
+			return {
+				"tier": String(lane["tier"]).to_lower(),
+				"lane": String(lane["lane"]),
+				"dir": String(lane["dir"]),
+				"short": String(lane["short"]),
+				"min_ram": int(lane["min_ram"]),
+				"ram_bytes": ram_bytes,
+			}
+	return {}
+
+
+## The phone's memory from the three places it may be read, in the original's
+## order: the HEXY_RAM_BYTES override (text), the engine's own figure, the text
+## of /proc/meminfo. -1 when none says: unlike detect_total_ram_bytes this makes
+## no desktop (16 GiB) or floor (4 GiB) guess, so an unknown memory stays
+## unknown and picks nothing. Pure.
+static func ram_from_sources(env_text: String, engine_physical: int, meminfo_text: String) -> int:
+	var e: String = env_text.strip_edges()
+	if e.is_valid_int():
+		return e.to_int()
+	if engine_physical > 0:
+		return engine_physical
+	var parsed: int = parse_meminfo(meminfo_text)
+	if parsed > 0:
+		return parsed
+	return -1
+
+
+## This phone's memory, measured; -1 when nothing says (see ram_from_sources).
+static func measured_ram_bytes() -> int:
+	var env: String = OS.get_environment(ENV_RAM) if OS.has_environment(ENV_RAM) else ""
+	var physical: int = int(OS.get_memory_info().get("physical", -1))
+	var page: String = ""
+	if not env.strip_edges().is_valid_int() and physical <= 0:
+		page = _read_meminfo()
+	return ram_from_sources(env, physical, page)
+
+
+## The pick for this phone: {} until its memory is known.
+static func pick_for_phone() -> Dictionary:
+	return pick_for_ram(measured_ram_bytes())
+
+
+## The pack of a tier ({repo, base_url, dir, files}), or {} for no such tier.
+static func pack_for(tier: String) -> Dictionary:
+	if PACKS.has(tier):
+		return PACKS[tier]
+	return {}
+
+
+## The bytes of a pack's files in all; -1 when any file's size is not known.
+static func pack_bytes(pack: Dictionary) -> int:
+	var total: int = 0
+	for f in pack.get("files", []):
+		var n: int = int((f as Dictionary).get("bytes", -1))
+		if n < 0:
+			return -1
+		total += n
+	return total
+
+
+## True when every file of the pack has a size and a 64-hex SHA-256, so the
+## fetch can check it before the rename. A pack that is not, is not fetched.
+static func pack_checkable(pack: Dictionary) -> bool:
+	var files: Array = pack.get("files", [])
+	if files.is_empty():
+		return false
+	for f in files:
+		var d: Dictionary = f
+		var sha: String = String(d.get("sha256", ""))
+		if int(d.get("bytes", -1)) <= 0 or sha.length() != 64 or not sha.is_valid_hex_number(false):
+			return false
+	return true
+
+
+## The address of one file of a pack.
+static func file_url(pack: Dictionary, file_name: String) -> String:
+	return String(pack.get("base_url", "")) + file_name
+
+
 static func _gb(bytes: int) -> String:
 	return "%.1f GB" % (float(bytes) / (1024.0 * 1024.0 * 1024.0))
 
