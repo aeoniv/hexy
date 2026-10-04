@@ -175,9 +175,7 @@ func _test_the_eye_on_the_bus_moves_the_body() -> void:
 	var bodies: Array = []
 	topic.subscribe("/body", func(m: Dictionary) -> void: bodies.append(m))
 	ch.bus_tick(T0)
-	check(bodies.size() == 1, "one tick, one Body")
-	var before: Array = (bodies[-1] as Dictionary).get("lines", [])
-	var octopamine_before: float = float(before[2]) if before.size() > 2 else 0.0
+	check(bodies.is_empty() and ch.lines() == null, "sketch has no line populations: no invented Body")
 
 	var radius: float = 0.5
 	var t_ms: int = T0
@@ -194,12 +192,8 @@ func _test_the_eye_on_the_bus_moves_the_body() -> void:
 		"which has something looming in it (%.3f)" % ch.optic_lobe.looming)
 	check(ch.giant_fiber.is_startled or ch.stage() == FlyStage.REFUSAL,
 		"the giant fiber fired on a looming shadow, through its own trigger")
-	var after: Array = (bodies[-1] as Dictionary).get("lines", [])
-	var octopamine_after: float = float(after[2]) if after.size() > 2 else 0.0
-	check(bodies.size() > 1, "every tick published a Body (%d)" % bodies.size())
-	check(octopamine_after > octopamine_before,
-		"and the Body on the bus carries the flight arousal (%.3f -> %.3f)"
-			% [octopamine_before, octopamine_after])
+	check(bodies.is_empty(), "looming does not manufacture line populations")
+	check(ch.get_fullness(2) == null, "arousal remains absent on the sketch tier")
 
 	print("\n[E'] a drifting world leans the compass instead")
 	var topic2 := HexyTopic.new()

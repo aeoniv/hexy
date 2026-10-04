@@ -9,7 +9,8 @@ extends RefCounted
 
 ## Make the folder. "" when it cannot be made, or would land in the user folder.
 static func make(tag: String) -> String:
-	var base: String = OS.get_temp_dir().replace("\\", "/").trim_suffix("/")
+	var override: String = OS.get_environment("HEXY_TEST_SCRATCH")
+	var base: String = (override if override != "" else OS.get_temp_dir()).replace("\\", "/").trim_suffix("/")
 	if base == "":
 		return ""
 	var dir: String = base.path_join("hexy-test-%s-%d-%d" % [tag, OS.get_process_id(), Time.get_ticks_usec()])

@@ -28,8 +28,13 @@ var _iso: Array = []
 
 
 func _initialize() -> void:
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
+	_iso = Isolate.paths("tf")
+	Isolate.clean(_iso)
 	_iso = Isolate.paths("tf")
 	var ring = Ring.new(RECEIPTS)
+	Consents.clear()
+	ring.actions._asked_here.clear()
 	ring.has_motion_sensors = false
 	ring.actions.live.has_motion_sensors = false
 	var t0: int = 7_000_000

@@ -55,6 +55,7 @@ extends RefCounted
 ## element fakes success; nothing starts a fetch, the mesh or a model load
 ## except through act() from a person's tap.
 
+const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 const KingWenScript = preload("res://scripts/logic/q6/king_wen.gd")
 
 signal close_requested
@@ -161,14 +162,7 @@ const EDGES: Array[Dictionary] = [
 ]
 
 ## interface.core.struts: strut i = need i = hexy line i.
-const STRUTS: Array[Dictionary] = [
-	{"need": "body", "chemistry": "dopamine (DA)"},
-	{"need": "food", "chemistry": "neuropeptide F (NPF)"},
-	{"need": "breath", "chemistry": "octopamine (OA)"},
-	{"need": "rest", "chemistry": "GABA / 5-HT"},
-	{"need": "focus", "chemistry": "acetylcholine (ACh)"},
-	{"need": "connection", "chemistry": "fruitless / pC1"},
-]
+const STRUTS: Array[Dictionary] = LinesScript.TABLE
 
 ## interface.addons.items: the six tiles of 02, one per human line.
 const TILES: Array[Dictionary] = [
@@ -292,10 +286,9 @@ var rec_off: Array[String] = []
 var picked: int = 0
 var to_peer: String = ""
 var peer: String = ""
-## 04: the need picked before recording -- the one the skill RESTORES when
-## someone completes it in 03 (completion -> receipt -> feeds that need).
-var teach_need: String = "body"
-const TEACH_NEEDS_LABEL: String = "this skill restores:"
+## 04: the stored skill tag. Every sensed completion now feeds reward (B4).
+var teach_need: String = "reward"
+const TEACH_NEEDS_LABEL: String = "skill tag:"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
 ## (B3) 01's Allow all, folded by a swipe for this launch.
@@ -814,6 +807,8 @@ func unfed_note() -> String:
 ## The state's own line: 01 without a model says the no-voice line, else
 ## 'Hexy · ' + states[].line (extras onState frameText).
 func frame_text() -> String:
+	if tick.get("ask") is Dictionary:
+		return "Hexy · " + String(tick.ask.get("text", "The six lines are absent."))
 	if state == 1 and not has_voice():
 		return NO_VOICE
 	return "Hexy · " + String(STATES[state - 1]["line"])
@@ -1438,7 +1433,13 @@ func _hexagon_view() -> Dictionary:
 func tile_line(i: int) -> String:
 	var t: Dictionary = (_hexagon_view()["tiles"] as Array)[i]
 	var key: String = String(t["key"])
-	var f: Array = TILE_FEEDS.get(key, [key, "—", ""])
+	var f: Array = TILE_FEEDS.get(key, [key, "—", ""]).duplicate()
+	var feeds: PackedStringArray = PackedStringArray()
+	var rows: Array = _list("line_tiles")
+	if rows.is_empty(): rows = STRUTS
+	for row: Dictionary in rows:
+		if key in row.get("sources", []): feeds.append(String(row.key))
+	f[1] = ", ".join(feeds) if not feeds.is_empty() else "no line"
 	var reading: String = ""
 	match String(t["status"]):
 		"live":
@@ -1863,9 +1864,9 @@ func _group_items(g: String) -> Array[Dictionary]:
 		"Brain":
 			out.append({"type": "row", "label": "tier", "sub": "ffbrain: connectome pack or sketch",
 				"value": "—" if tick.get("tier") == null else str(tick.get("tier"))})
-			out.append({"type": "row", "label": "pack", "sub": str(packs.get("brain", "ffbrain-flywire-v1 hash")),
+			out.append({"type": "row", "label": "pack", "sub": str(packs.get("brain", "ffbrain-flywire-v2 hash")),
 				"value": "present" if String(packs.get("brain", "")) == "present" else "—"})
-			out.append({"type": "row", "label": "needs", "sub": "six needs and their chemistries", "value": "DA · NPF · OA · GABA/5-HT · ACh · Fru"})
+			out.append({"type": "row", "label": "needs", "sub": "six lines from their cells", "value": "DA · NPF · OA · 5-HT · ACh · Fru"})
 			# The pack on the device: nothing to download.
 			if String(packs.get("brain", "")) != "present":
 				out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
@@ -1908,10 +1909,6 @@ func _group_items(g: String) -> Array[Dictionary]:
 			var recs: Array = _list("records")
 			out.append({"type": "row", "label": "records", "sub": "skills taught or kept", "value": str(recs.size()) if not recs.is_empty() else "—"})
 			out.append({"type": "row", "label": "receipts", "sub": "sensed acts committed", "value": str(tick.get("receipts_count", "—"))})
-			for k2 in [["needs.persist", "keep the needs between launches"], ["learn.skill_cooldown_h", "skill cooldown (h)"]]:
-				var it2: Dictionary = _cfg_item(String(k2[0]), String(k2[1]))
-				if not it2.is_empty():
-					out.append(it2)
 			out.append({"type": "act", "label": "export all records", "do": "export"})
 			out.append({"type": "act", "label": "clear records", "do": "clear", "danger": true})
 		"Screen":
@@ -1924,7 +1921,7 @@ func _group_items(g: String) -> Array[Dictionary]:
 			else:
 				out.append({"type": "note", "label": "human thresholds θ1–θ6 (tap the human dial)"})
 				out.append({"type": "note", "label": "hexy thresholds θ1–θ6 (tap the hexy dial)"})
-			for k3 in [["acts.body_hold_s", "walk hold (s)"], ["acts.focus_hold_s", "still hold (s)"], ["acts.feed_strength", "feed strength"]]:
+			for k3 in [["acts.body_hold_s", "walk hold (s)"]]:
 				var it3: Dictionary = _cfg_item(String(k3[0]), String(k3[1]))
 				if not it3.is_empty():
 					out.append(it3)

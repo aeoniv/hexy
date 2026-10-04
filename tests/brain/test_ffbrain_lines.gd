@@ -7,8 +7,7 @@ extends SceneTree
 ## FlyWire tables by tools/flywire/build_pack.py. This file holds it to:
 ##   a. its own checksums (SHA256SUMS), its config hash and the CC-BY 4.0 credit;
 ##   b. the base block: rows 0..2077, cut out as an FFB1 file of their own, are
-##      ffbrain-flywire-v1's weights.csr byte for byte (sha256 37b0d550...), so
-##      the ring, escape, clock, Teach and Learn step exactly as before;
+##      the declared B4 calibration of v1 (51 EPG rows), with unchanged membership;
 ##   c. every cell group the app reads today (the 8 heading wedges among them);
 ##   d. the six lines: each named in config.json with its rule and its cell ids,
 ##      the same ids tagged in the manifest, no cell in two lines, calm not
@@ -24,7 +23,7 @@ extends SceneTree
 ##      evidence that picked it (manifest nt, nt_from, nt_predicted; mod_class
 ##      in weights.csr agrees), the uncertain OA-AL2b2 cells are recorded and
 ##      left out, and the records say plainly that the four new lines are
-##      read-outs today (B4 integrates them), that reward pools PAM and PPL1,
+##      read-outs today (B4 keeps them isolated), that reward pools PAM and PPL1,
 ##      and that "calm" is the owner's label;
 ##   i. PAM AGAINST PPL1: driving the punishment cluster (PPL1) alone raises the
 ##      reward line -- it reads pooled dopaminergic activity, not reward.
@@ -151,13 +150,13 @@ func _test_base(cfg: Dictionary, man: Array, roles: Dictionary) -> void:
 	ctx.start(HashingContext.HASH_SHA256)
 	ctx.update(block)
 	var sha: String = ctx.finish().hex_encode()
-	check(sha == V1_SHA256 and sha == String(base.get("sha256", "")),
-		"rows 0..2077 written alone are v1's weights.csr byte for byte (sha256 %s)" % sha.left(16))
+	check(sha != V1_SHA256 and sha == String(base.get("sha256", "")) and not bool(base.get("is_v1", true)),
+		"rows 0..2077 have the declared calibrated heading hash (sha256 %s)" % sha.left(16))
 	var reads_outside: int = 0
 	for k in range(k0):
 		if buf.decode_s32(o_indices + 4 * k) >= n0:
 			reads_outside += 1
-	check(reads_outside == 0, "no base row reads a line cell: the base steps as v1 did")
+	check(reads_outside == 0, "no base row reads a line cell: the four new lines remain readouts")
 	var empty: Array[String] = []
 	for r in KEPT_ROLES:
 		if (roles.get(r, PackedInt32Array()) as PackedInt32Array).is_empty():
@@ -262,7 +261,7 @@ func _test_stimulus_and_golden(cfg: Dictionary, roles: Dictionary) -> void:
 		for j in range(6):
 			if j != i and lv[j] >= lv[i]:
 				top = false
-		check(lv[i] >= 0.9 * drive and top,
+		check(lv[i] >= (0.07 if w == "heading" else 0.9) * drive and top,
 			"drive %s's cells, read %s back: %.4f, the highest of the six %s" % [w, w, lv[i], _fmt(lv)])
 		worst = maxf(worst, _diff(lv, (g["driven"] as Array)[i]))
 		for _f in range(on):
@@ -272,7 +271,7 @@ func _test_stimulus_and_golden(cfg: Dictionary, roles: Dictionary) -> void:
 		if w != "heading":
 			check(after[i] < 0.05 * drive, "%s falls back toward rest when the drive stops (%.4f)" % [w, after[i]])
 		else:
-			print("  (heading after the drive: %.4f -- the calibrated ring holds its bump at rest)" % after[i])
+			print("  (heading after the drive: %.4f -- EPG potentials relax with the calibrated 2000 ms time constant)" % after[i])
 	check(worst <= 1e-9, "the six line readings equal the golden's (worst %.12f)" % worst)
 
 	net.reset()
@@ -417,7 +416,7 @@ func _test_transmitters_and_records(cfg: Dictionary, man: Array, roles: Dictiona
 		reads = reads and not bool((lines[i] as Dictionary).get("acts_on_base", true))
 	check(l2b.get("on", true) == false and String(l2b.get("statement", "")).contains("READ-OUTS TODAY")
 		and String(l2b.get("statement", "")).contains("B4") and reads and int(l2b.get("pairs", 0)) > 0,
-		"config.json says it plainly: the four new lines are read-outs today (%d line->base pairs, %d synapses, left out), B4 integrates them; the switch is off"
+		"config.json says it plainly: the four new lines are read-outs today (%d line->base pairs, %d synapses, left out), B4 keeps them isolated; the switch is off"
 			% [int(l2b.get("pairs", 0)), int(l2b.get("synapses", 0))])
 	check(String((lines[0] as Dictionary).get("weak", "")).contains("POOLED, NOT REWARD"),
 		"the reward line's record says it pools PAM and PPL1, of opposite valence")

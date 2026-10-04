@@ -82,7 +82,7 @@ func _test_with_pack() -> void:
 	ch.feed_senses({"gyro_yaw_rate": 0.2}, 0.016)
 	var st: Dictionary = ch.get_fly_state()
 	check(String(st.get("tier", "")) == "real", "get_fly_state() carries tier=real")
-	check(st.has("dopamine"), "and the six neuromodulators are still merged in")
+	check(not st.has("dopamine") and ch.readout().figure() == null, "toy pack lacks line populations: no fabricated six-line readout")
 	check(absf(float(ch.reward_event("cast_confirmed")) - 1.0) < 1e-6,
 		"reward_event() still returns the table's valence")
 	check(ch.fly_stage != null and typeof(ch.stage()) == TYPE_STRING,

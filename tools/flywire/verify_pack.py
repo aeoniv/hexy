@@ -102,12 +102,21 @@ def main():
         assert bsha == b["sha256"], "base block sha %s != config %s" % (bsha, b["sha256"])
     if args.v1 and not l2b_on:
         v1 = hashlib.sha256(open(os.path.join(args.v1, "weights.csr"), "rb").read()).hexdigest()
-        assert v1 == bsha, "base block is not v1's weights.csr (%s vs %s)" % (bsha, v1)
+        if cfg.get("heading_drive"):
+            vn, vnnz, vp, vi, vd, vt, vb, vm = parse(open(os.path.join(args.v1, "weights.csr"), "rb").read())
+            vd, vt = vd.copy(), vt.copy()
+            for j in cfg["heading_drive"]["cells"]:
+                vd[vp[j]:vp[j+1]] = (vd[vp[j]:vp[j+1]].astype(np.float64) * cfg["heading_drive"]["incoming_scale"]).astype(np.float32)
+                vt[j] = cfg["heading_drive"]["tau_ms"]
+            assert base_block(vn, vp, vi, vd, vt, vb, vm) == bb, "base differs outside declared B4 calibration"
+            assert b.get("is_v1") is False
+        else:
+            assert v1 == bsha, "base block is not v1's weights.csr (%s vs %s)" % (bsha, v1)
         v1man = json.load(open(os.path.join(args.v1, "manifest.json")))
         for e, f in zip(man[:n0], v1man):
             assert e["root_id"] == f["root_id"] and e["type"] == f["type"], "base cell %d differs" % e["id"]
             assert e["role"][:len(f["role"])] == f["role"], "base cell %d lost a v1 role" % e["id"]
-        print("  base block == %s/weights.csr, every v1 role kept" % args.v1)
+        print("  base matches declared calibration of %s/weights.csr, every v1 role kept" % args.v1)
 
     # -- roles
     counts = {}

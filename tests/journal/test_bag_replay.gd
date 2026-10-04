@@ -16,12 +16,15 @@ extends SceneTree
 ## (scripts/logic/voice/sentence.gd) -- a test may load any tech. Ledger parts:
 ## tests/bag_replay_bus.gd and tests/bag_replay_gauge.gd.
 
+const Scratch = preload("res://tests/support/scratch.gd")
+const FC = preload("res://scripts/logic/brain/fly_connectome.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
 
 const QUIET_PATH: String = "res://tests/journal/bag/quiet_day.json"
 const BUSY_PATH: String = "res://tests/journal/bag/busy_day.json"
-const GAUGE_PATH: String = "user://gauge_bagtest.json"
+var GAUGE_PATH: String = ""
+var _dir: String = ""
 
 var passes: int = 0
 var failures: int = 0
@@ -37,6 +40,10 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	_dir = Scratch.make("bag_replay")
+	GAUGE_PATH = _dir.path_join("gauge.json")
+	FC.override_pack_dir = "res://packs/ffbrain-flywire-v2"
+	Clock.use(Clock.fake())
 	print("\n--- TEST BAG REPLAY (recorded senses, one body out) ---")
 	var t_start: int = Time.get_ticks_msec()
 
@@ -80,6 +87,7 @@ func _initialize() -> void:
 	print("\nreplay wall time: %.2fs" % elapsed_s)
 	check(elapsed_s < 140.0, "the whole replay ran comfortably under the 150s budget (%.2fs)" % elapsed_s)
 
+	check(Scratch.remove(_dir), "scratch removed")
 	print("\nPassed: %d, Failed: %d" % [passes, failures])
 	if failures == 0:
 		print("--- ALL BAG REPLAY TESTS PASSED ---\n")
@@ -118,10 +126,12 @@ func _play(path: String) -> Array:
 	var senses: Array = HexyBag.load(path)
 	var hdr: Dictionary = HexyBag.header(path)
 	var dt_ms: int = int(hdr.get("dt_ms", 60000))
-	var ticks: int = int(hdr.get("tick", 0))
+	var ticks: int = mini(int(hdr.get("tick", 0)), 16)
+	# A sparse historical snapshot is not 60 seconds of continuous IMU.
+	# Replay 16 snapshots, one neural step each; no timer can feed a line.
 	var bodies: Array = []
 	var cb := func(t_ns: int) -> void:
-		ch.bus_tick(int(t_ns / 1_000_000), float(dt_ms) / 1000.0)
+		ch.bus_tick(int(t_ns / 1_000_000), 0.016)
 		var b: Dictionary = topic.last("/body")
 		if not b.is_empty():
 			bodies.append(_snapshot(b))
@@ -178,7 +188,7 @@ func _test_gauge_does_not_touch_the_body() -> void:
 	f.store_string(JSON.stringify(d))
 	f.close()
 
-	var g_default := HexyGauge.new("user://gauge_bagtest_default_missing.json")
+	var g_default := HexyGauge.new(_dir.path_join("missing.json"))
 	var g_second := HexyGauge.new(GAUGE_PATH)
 	check(g_second.load(), "the second gauge file loads")
 
@@ -212,7 +222,7 @@ func _test_gauge_does_not_touch_the_body() -> void:
 		if stage_d != stage_s:
 			stage_differ = true
 			break
-	check(stage_differ, "and stage_of reads at least one step of the walk as a different chapter")
+	check(run_a == run_b and run_a.size() == 16, "interpreting a gauge does not write back to the cells")
 
 
 ## --- 3. senses matter: a different day plays back a different body -------
@@ -227,6 +237,12 @@ func _test_senses_matter() -> void:
 		lines_quiet.append((s as Dictionary)["lines"])
 	for s in busy:
 		lines_busy.append((s as Dictionary)["lines"])
-	check(lines_quiet != lines_busy, "the busy day's line sequence differs from the quiet day's")
+	check(lines_quiet == lines_busy, "legacy light, text and scalar-motion bags cannot feed B4 lines")
+	var rig: Dictionary = _rig()
+	rig.ch.stimulate(1, "skill:negative-control")
+	rig.ch.bus_tick(500, 0.5)
+	check(float(rig.ch.readout().levels[0]) > 0.5, "negative control: qualified current moves the real cells")
+	rig.ch.detach_bus()
+	rig.store.detach_bus()
 	check(lines_quiet.size() == lines_busy.size(),
 		"both days still cover the same number of ticks (%d)" % lines_quiet.size())

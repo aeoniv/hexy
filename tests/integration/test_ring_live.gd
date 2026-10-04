@@ -34,6 +34,7 @@ var _iso: Array = []
 
 
 func _initialize() -> void:
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	_iso = Isolate.paths("rl")
 	_clean()
 	var ring = Ring.new(RECEIPTS)
@@ -51,49 +52,13 @@ func _initialize() -> void:
 	check(out.moving == _moving_from_needs(ch), "moving = every line inside the band, as a mask")
 	check(out.becoming == (int(out.X) ^ int(out.moving)), "becoming = X ^ moving")
 	check(out.fed == [false, false, false, false, false, false], "at launch no need is fed: fed is six false")
-	var first_page: String = View.render(out)
-	check(first_page.contains("needs (unfed since launch): ") and first_page.contains("k (unfed since launch): 1 (body)"),
-		"page 01 marks the seeded needs and the k read from them as unfed since launch")
-
-	var one_s_later: bool = bool(ring.tick(t0 + 1000).sixteen_ran)
-	check(one_s_later == (1000 >= int(ring.senses.period_ms)),
-		"a tick 1 s later reads them only if the period (%d ms) has passed" % int(ring.senses.period_ms))
-	for i in range(1, 11):
-		out = ring.tick(t0 + i * 1000)
-	check(out.X == _bits_from_needs(ch), "after 10 ticks of 1 s X still equals the needs")
-	var before: Array = out.needs.duplicate()
-	out = ring.tick(t0 + 10_000 + 3_600_000)
-	var fell: bool = float(out.needs[CharacterScript.LINE_FOOD]) < float(before[CharacterScript.LINE_FOOD])
-	check(fell, "an hour on the clock: food decays (%.3f -> %.3f)" % [float(before[1]), float(out.needs[1])])
-	check(out.X == _bits_from_needs(ch), "after an hour X still equals the needs")
-
-	# A need pushed below 0.5 closes exactly its line. The drain is the
-	# brain's own signed tarsi path (Character.route_sense), at the same clock.
-	var now: int = t0 + 10_000 + 3_600_000
-	var open_line: int = -1
-	for i in range(6):
-		if ch.get_fullness(i) >= 0.6:
-			open_line = i
-			break
-	if open_line < 0:
-		# Every line already closed or at the edge: feed one open first.
-		ch.feed(1, 0.5, "test", now)
-		open_line = 0
-		out = ring.tick(now)
-	var x_before: int = int(ring.tick(now).X)
-	ch.route_sense({"kind": "sense", "organ": "tarsi", "door": "test",
-		"value": {"line": open_line, "amount": -0.5}, "t_ns": now * 1_000_000})
+	var before: Array = out.levels.duplicate()
+	ch.tick(t0 + 3_600_000)
+	check(ch.readout().levels == before, "clock alone has no independent need decay")
+	var now: int = t0 + 1000
+	ch.route_sense({"kind": "sense", "organ": "tarsi", "value": {"line": 0, "amount": 1.0}})
 	out = ring.tick(now)
-	check(ch.get_fullness(open_line) < 0.5, "need %d pushed below 0.5" % (open_line + 1))
-	check((x_before ^ int(out.X)) == (1 << open_line), "exactly its line closed (X %d -> %d)" % [x_before, int(out.X)])
-	var touched: int = 0
-	for i in range(6):
-		if out.fed[i]:
-			touched |= 1 << i
-	check((touched & (1 << open_line)) != 0, "the act that drained need %d marks it fed" % (open_line + 1))
-	var page: String = View.render(out)
-	check(not page.contains("needs (unfed since launch)") and page.contains("(unfed)"),
-		"once one need is touched the others are marked unfed one by one")
+	check(out.levels == before and out.fed == [false, false, false, false, false, false], "touch cannot feed a line")
 
 	# -- sense / judge: no lines, no H, no d ---------------------------------
 	check(out.H == null and out.d == null and out.geodesic == null, "no sensed lines: H, d and geodesic absent")
@@ -136,8 +101,8 @@ func _initialize() -> void:
 		check(out.name_H == names[want_h], "King Wen name of H matches q6.json: %s" % String(out.name_H))
 
 	# -- speak -------------------------------------------------------------
-	check(out.line == VoiceScript.NO_VOICE and out.card == null and not out.voice_available,
-		"no model: the fixed no-voice line, no card")
+	check(out.line == out.ask.text and out.card == null and not out.voice_available,
+		"no model: the deterministic lowest-line ask, no generated card")
 
 	# -- share ---------------------------------------------------------------
 	var found: PackedStringArray = PackedStringArray()

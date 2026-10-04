@@ -127,8 +127,8 @@ def main():
             fo, fn = rows(off), rows(on)
             reads_line = int((fn[3][:int(fn[2][n0])] >= n0).sum())
             check(c_on["line_to_base"]["on"] is True and c_on["base"]["is_v1"] is False
-                  and c_off["line_to_base"]["on"] is False and c_off["base"]["is_v1"] is True,
-                  "the config says which: off = base is v1, on = base is not v1")
+                  and c_off["line_to_base"]["on"] is False and c_off["base"]["is_v1"] is False and c_off["heading_drive"]["incoming_scale"] == 0.03,
+                  "the config says which: both bases declare the B4 EPG calibration; the line output switch is explicit")
             check(reads_line == c_on["line_to_base"]["fast_pairs"] > 0
                   and fn[1] == fo[1] + reads_line,
                   "switch on writes the %d fast line->base synapse pairs into the base rows (nnz %d -> %d)"
@@ -139,7 +139,7 @@ def main():
             check(bool(same_lines), "the line block rows are the same either way")
             check("READ-OUTS TODAY" in c_off["line_to_base"]["statement"]
                   and "B4" in c_off["line_to_base"]["statement"],
-                  "switch off: config.json says the four new lines are read-outs today and B4 integrates them")
+                  "switch off: config.json says the four new lines are read-outs today and B4 keeps them isolated")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
     print("%s (%d failed)" % ("ALL PASS" if fails == 0 else "FAILURES", fails))

@@ -28,6 +28,8 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	Clock.use(Clock.fake(T0))
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	# PORT (s3 mesh): Character publishes through the bus schema (HexyMsg, mesh)
 	# and the store builds its Character (brain) only through the shell's
 	# hand-ins; the frozen files loaded both directly.
@@ -84,30 +86,14 @@ func _test_a_lux_sense_reaches_the_clock() -> void:
 
 
 func _test_a_touch_moves_a_line() -> void:
-	print("\n[ the tarsi are how a line fill is written, and the only how ]")
 	var rig: Array = _rig()
 	var topic: HexyTopic = rig[0]
 	var ch: Character = rig[1]
-	ch.tick(T0)
-	var before: float = ch.get_fullness(Character.LINE_FOOD)
-	check(topic.publish("/sense", _touch(Character.LINE_FOOD, 0.3, T0 + 1000)),
-		"a touch Sense is a valid message")
-	var after: float = ch.get_fullness(Character.LINE_FOOD)
-	check(after > before, "the food line filled (%.3f -> %.3f)" % [before, after])
-	## Signed: a touch may drain a line as well as pour into one.
-	topic.publish("/sense", _touch(Character.LINE_FOOD, -0.2, T0 + 2000))
-	check(ch.get_fullness(Character.LINE_FOOD) < after, "and a negative touch drains it")
-	## The connection line is not a line a hand may open.
-	var conn: float = ch.get_fullness(Character.LINE_CONNECTION)
-	topic.publish("/sense", _touch(Character.LINE_CONNECTION, 0.4, T0 + 3000))
-	check(is_equal_approx(ch.get_fullness(Character.LINE_CONNECTION), conn)
-		or ch.get_fullness(Character.LINE_CONNECTION) <= conn,
-		"a bare touch cannot talk the connection line open")
-	## A conspecific can, because a conspecific is the attested source.
-	topic.publish("/sense", HexyMsg.sense("pheromone", "peer", (T0 + 4000) * 1_000_000,
-		{"strength": 1.0, "solar_hour": 18.0}))
-	check(ch.get_fullness(Character.LINE_CONNECTION) > conn,
-		"but another body reaching for it does")
+	var before: Array = ch.readout().levels.duplicate()
+	check(topic.publish("/sense", _touch(1, 0.3, T0)), "touch remains a valid bus message")
+	topic.publish("/sense", _touch(1, -0.3, T0))
+	topic.publish("/sense", HexyMsg.sense("pheromone", "peer", T0 * 1_000_000, {"strength": 1.0}))
+	check(ch.readout().levels == before, "touch and peer signal cannot write cell levels")
 	ch.detach_bus()
 
 
@@ -131,8 +117,8 @@ func _test_the_body_and_the_phase_come_out() -> void:
 	topic.publish("/sense", _touch(Character.LINE_BREATH, 0.4, T0 + 2000))
 	ch.bus_tick(T0 + 3000, 1.0)
 	var b2: Dictionary = topic.last("/body")
-	check(float(b2["lines"][Character.LINE_BREATH]) > float(lines0[Character.LINE_BREATH]),
-		"the second Body carries the line the touch moved (%.3f -> %.3f)" % [
+	check(float(b2["lines"][Character.LINE_BREATH]) == float(lines0[Character.LINE_BREATH]),
+		"the second Body retains the actual cells after touch (%.3f -> %.3f)" % [
 			float(lines0[Character.LINE_BREATH]), float(b2["lines"][Character.LINE_BREATH])])
 	check(b2.has("heading_rad") and b2.has("activity") and b2.has("glow"),
 		"and the whole one body shape, not a slice of it")
@@ -180,13 +166,10 @@ func _test_the_store_follows_the_body() -> void:
 	check(store.body_bits() == ch.lines(),
 		"the store stands on the readout of the six fills (%d)" % store.body_bits())
 	var was: int = store.body_bits()
-	## Drain the food line under the threshold and the figure must follow.
-	topic.publish("/sense", _touch(Character.LINE_FOOD, -0.5, T0 + 2000))
-	topic.publish("/sense", _touch(Character.LINE_FOOD, -0.5, T0 + 2500))
+	ch.stimulate(2, "coarse place")
 	ch.bus_tick(T0 + 3000, 1.0)
-	check(store.body_bits() != was, "a need that fell closed turned the line (%d -> %d)" % [
-		was, store.body_bits()])
-	check((store.body_bits() >> Character.LINE_FOOD) & 1 == 0, "and it is the food line that is yin")
-	check(store.body_path().size() >= 2, "the walk remembers both figures")
+	check(store.body_bits() != was, "a cell population crossed its threshold and turned the stored figure")
+	check((store.body_bits() >> 1) & 1 == 1, "seeking is now open")
+	check(store.body_path().size() >= 1, "the walk records the first change from the resting figure")
 	ch.detach_bus()
 	store.detach_bus()

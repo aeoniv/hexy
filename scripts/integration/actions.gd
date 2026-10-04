@@ -60,12 +60,12 @@ extends RefCounted
 ##
 ## SENSED ACT -> COMMIT -> FEED (slice 3; sequences.mmd Loop + Receipt;
 ## design review C05). After the sample, HeldActs (senses) reports the acts
-## the body add-on sensed (walk -> need body, still in front -> need focus;
+## the add-ons sensed (walk -> arousal, observed night -> calm;
 ## its header has the rules and what is NOT sensed). Each act is committed
 ## FIRST -- Journal.sign: one receipt, a stable completion_id, its parents,
-## the restoration it carries -- and only then fed once (Brain.feed) and
+## its act, source and wall time -- and only then queued once (Brain.feed) and
 ## marked applied. A duplicate completion feeds nothing. Nothing else ever
-## feeds a need from here: not a tap, not a prompt, not a timer, not a typed
+## feeds a line from here: not a tap, not a prompt, not a timer, not a typed
 ## act (the seam has no "feed" id at all).
 ##
 ## TEACH / LEARN (slice 4; the loops are brain's practice.gd, its header has
@@ -75,7 +75,7 @@ extends RefCounted
 ## a launch restores every stored skill into the brain (same pack, or the
 ## skill reads unavailable with why). A learn completion -- every step passed,
 ## none skipped -- takes the one completion route (commit, then feed the
-## skill's need) and is written to the practice log (sensor_confirmed).
+## reward cells) and is written to the practice log (sensor_confirmed).
 ##
 ## SETTINGS AND LEAVE (slice 5). setting_set writes one key of the config
 ## drawer (clamped by its schema; an unknown key is refused) and the drawer
@@ -83,14 +83,7 @@ extends RefCounted
 ## before"; AC-S12 "leave with H and X saved") writes user://leave.json: H and
 ## X as they are now -- a figure, or null with why (design review: an absent
 ## H is saved as absent, never synthesised) -- d, the wall clock, and the
-## drawer. THE NEEDS persist only behind the drawer key needs.persist
-## (default false = the frozen app: needs were never saved, every launch
-## starts from Character's own fills -- the owner has not ruled): with it on,
-## the six needs are snapshot to user://needs.json on leave AND whenever a
-## receipt's restoration is applied (so a kill before Leave loses nothing);
-## the next launch restores them, decays them for the wall-clock time away,
-## re-bases the Character's clock on the ring's, and replays once any
-## committed restoration the snapshot does not already hold.
+## drawer. Cell levels restart at rest; old need snapshots are never read.
 ##
 ## MESH (slice 6; the facade's header in scripts/logic/mesh/mesh.gd has the
 ## protocol). mesh_start is the ONLY way the LAN mesh opens (user_mesh_start:
@@ -202,6 +195,8 @@ static var places_path: String = "user://places.json"
 var _fix: Dictionary = {}
 var _visited: Dictionary = {}
 var _visited_loaded: bool = false
+var _fed_stays: Dictionary = {}
+var _place_feed_ids: Dictionary = {}
 var _stay_cell: String = ""
 var _stay_new: bool = false
 ## Where the motion frames for the brain were read up to (ring clock); -1 none.
@@ -220,8 +215,7 @@ var wall_ms: Callable = wall_override if wall_override.is_valid() 	else func() -
 static var skills_path: String = SkillStoreScript.DEFAULT_PATH
 static var practice_path: String = PracticeLogScript.DEFAULT_PATH
 static var leave_path: String = "user://leave.json"
-## The needs snapshot (needs.persist on): written on Leave AND each time a
-## receipt's restoration is applied, with the completion ids it already holds.
+## Legacy path retained for callers migrating their test/profile paths; never read or written.
 static var needs_path: String = "user://needs.json"
 ## completion ids fed in this process (a replay feeds none of them again).
 var _fed_here: Dictionary = {}
@@ -236,12 +230,6 @@ var _now_ms: int = -1
 var _frame: Variant = null
 ## stored skill id -> why it is not in the brain ("" = it is).
 var _skill_why: Dictionary = {}
-## Needs no add-on in this build can sense the act for, and why.
-const UNSENSED: Dictionary = {
-	"food": "a meal is not sensed here: a typed check-in is not a sensed act and ixvoice is not in this build",
-	"breath": "no breath detector over the microphone in this build",
-	"rest": "no light sensor: the clock alone is a timer, not an act",
-}
 
 
 func _init(p_ring: Object) -> void:
@@ -256,7 +244,7 @@ func _init(p_ring: Object) -> void:
 	for rec in skill_store.records:
 		var r: Dictionary = practice.skills.restore((rec as Dictionary).get("columns", []) as Array, int((rec as Dictionary).get("channels", 0)))
 		_skill_why[String((rec as Dictionary).id)] = "" if bool(r.ok) else String(r.reason)
-	_restore_needs()
+
 	place = IxLocAdapterScript.new(place_override)
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
@@ -474,13 +462,28 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 	var r: Object = ring()
 	if r == null:
 		return []
-	held.hold_s = {"walk": _cfg_int("acts.body_hold_s", 600), "still": _cfg_int("acts.focus_hold_s", 1200)}
+	held.hold_s = {"walk": _cfg_int("acts.body_hold_s", 600), "night": 21600, "heading": 60}
+	sample["local_hour"] = Clock.the().local_hour_f()
+	var bearing: Dictionary = compass(now_ms)
+	sample["compass"] = bearing.get("value")
 	var focused: bool = bool(r.senses.screen_on())
 	_frame = sample.get("frame")
+	for pending: Dictionary in r.journal.pending():
+		_apply(pending, now_ms)
 	for cid in _unmarked.duplicate():
 		if r.journal.mark_applied(cid, now_ms) or bool(r.journal.find(cid).get("applied", false)):
 			_unmarked.erase(cid)
 	var out: Array = []
+	var place_reading: Dictionary = _place_reading(now_ms)
+	if _stay_new and place_reading.has("value") and not _fed_stays.has(_stay_cell):
+		if not _place_feed_ids.has(_stay_cell):
+			_place_feed_ids[_stay_cell] = Crypto.new().generate_random_bytes(32).hex_encode()
+		var act: Dictionary = {"kind": "sensed", "completion_id": "place:" + String(_place_feed_ids[_stay_cell]),
+			"act": "new place", "line": 2, "need": "seeking", "addon": "place", "source": "coarse place", "frame": _frame}
+		var result: Dictionary = commit(act, now_ms)
+		if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):
+			_fed_stays[_stay_cell] = true
+		out.append(result)
 	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
 		out.append(commit(act as Dictionary, now_ms))
 	if is_instance_valid(live):
@@ -517,7 +520,11 @@ func _teach_save(name: String) -> Dictionary:
 		return {"ok": false, "reason": String(kept.reason)}
 	practice.teach_saved()
 	_skill_why[String(rec.id)] = ""
-	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec)}
+	var learned: Dictionary = commit({"kind": "sensed", "completion_id": "learned:" + String(rec.id),
+		"addon": "+".join(PackedStringArray(rec.senses)), "source": "skill:" + String(rec.name),
+		"line": 1, "need": "reward", "act": "learned:" + String(rec.name), "skill_id": String(rec.id),
+		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null}}, _now_ms)
+	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned}
 
 
 func _learn_start(name: String) -> Dictionary:
@@ -538,41 +545,21 @@ func _learned(r: Dictionary) -> Dictionary:
 	var c: Dictionary = r.completion
 	var act: Dictionary = {"kind": "sensed", "completion_id": String(c.completion_id),
 		"addon": "+".join(PackedStringArray(c.senses)), "source": "skill:%s" % String(c.name),
-		"line": int(c.line), "need": String(c.need), "act": "learn:%s" % String(c.name),
+		"line": 1, "need": "reward", "act": "recognised:%s" % String(c.name),
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null},
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
-	var committed: Dictionary = {}
-	var cooldown_h: int = _cfg_int("learn.skill_cooldown_h", 24)
-	var last_at: int = _last_credit_ms(String(c.skill))
-	var now_unix: int = Clock.wall_now_ms()
-	if last_at >= 0 and now_unix - last_at < cooldown_h * 3_600_000:
-		committed = {"ok": false, "fed": false,
-			"reason": "%s already restored %s in the last %d h (learn.skill_cooldown_h)" % [String(c.name), String(c.need), cooldown_h]}
-	else:
-		committed = commit(act, _now_ms)
+	var committed: Dictionary = commit(act, _now_ms)
 	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
 		"self_reported": false, "elapsed_ms": int(c.to_ms) - int(c.from_ms)})
 	var out: Dictionary = r.duplicate()
 	out.erase("completion")
 	out["completed"] = committed
 	if bool(committed.get("fed", false)):
-		out["reason"] = String(r.reason) + " · %s restored" % String(c.need)
+		out["reason"] = String(r.reason) + " · reward cells stimulated"
 	else:
 		out["reason"] = String(r.reason) + " · not credited: %s" % String(committed.get("reason", ""))
 	return out
-
-
-## When this skill last earned a credited completion (receipt wall clock), or -1.
-func _last_credit_ms(skill_id: String) -> int:
-	var r: Object = ring()
-	if r == null:
-		return -1
-	for i in range(r.receipts.records.size() - 1, -1, -1):
-		var row: Dictionary = r.receipts.records[i]
-		if String(row.get("skill_id", "")) == skill_id and String(row.get("act", "")).begins_with("learn:"):
-			return int(row.get("at", -1))
-	return -1
 
 
 func _skill_row(rec: Dictionary) -> Dictionary:
@@ -606,48 +593,55 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
 	var line: int = int(act.get("line", 0))
-	var attested: bool = bool(act.get("attested", false))
 	var feeds: bool = bool(act.get("feeds", true))
-	if line == 6 and not attested and feeds:
-		return {"ok": false, "reason": "the connection need is restored only by another Hexy (attested)",
-			"completion_id": String(act.get("completion_id", ""))}
+	if feeds and not _valid_feed(act):
+		return {"ok": false, "reason": "this act cannot confirm that line"}
+	if feeds and (r.brain.character == null or r.brain.character.get_fullness(line - 1) == null):
+		return {"ok": false, "reason": "no cells for this line"}
 	var row: Dictionary = act.duplicate(true)
 	row.erase("feeds")
+	row["time_ms"] = int(wall_ms.call())
 	if feeds:
-		row["restore"] = {"line": line, "strength": _cfg_float("acts.feed_strength", 0.25)}
+		row["feed"] = {"line": line, "act": String(act.get("act", "")), "source": String(act.get("source", ""))}
 	var signed: Dictionary = r.journal.sign(row)
 	var cid: String = String(act.get("completion_id", ""))
 	if not bool(signed.get("ok", false)):
-		return {"ok": false, "reason": String(signed.get("reason", "")), "completion_id": cid}
+		return {"ok": false, "reason": signed.get("reason", ""), "completion_id": cid}
 	if bool(signed.get("duplicate", false)):
 		return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
 	if not feeds:
-		return {"ok": true, "reason": String(act.get("why_unfed", "committed, nothing fed")), "completion_id": cid,
-			"receipt": String(signed.get("event_id", "")), "line": line, "need": String(act.get("need", "")),
-			"act": String(act.get("act", "")), "fed": false}
+		return {"ok": true, "fed": false, "reason": "committed, nothing fed", "completion_id": cid}
 	return _apply(signed, now_ms)
 
+func _valid_feed(act: Dictionary) -> bool:
+	if String(act.get("kind", "")) != "sensed" or String(act.get("source", "")).is_empty():
+		return false
+	var name: String = String(act.get("act", ""))
+	match int(act.get("line", 0)):
+		1:
+			if name.begins_with("learned:"):
+				var rec: Dictionary = skill_store.by_id(String(act.get("skill_id", "")))
+				return not rec.is_empty() and int(rec.get("steps", 0)) > 0 and not (rec.get("senses", []) as Array).is_empty()
+			return name.begins_with("recognised:") and float(act.get("evidence", {}).get("match", 0.0)) >= 0.7 and float(act.get("evidence", {}).get("held_s", 0.0)) >= 2.0
+		2: return name == "new place" and String(act.get("addon", "")) == "place"
+		3: return name == "walk" and String(act.get("addon", "")) == "body"
+		4: return name == "night" and String(act.get("addon", "")) == "body"
+		5: return name == "heading" and String(act.get("addon", "")) == "body"
+	return false # Social confirmations arrive in B6/B10/B11.
 
-## Apply a committed restoration once, then mark it applied.
+
 func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 	var r: Object = ring()
-	var restore: Dictionary = receipt.get("restore", {}) as Dictionary
+	var feed: Dictionary = receipt.get("feed", {})
 	var cid: String = String(receipt.get("completion_id", ""))
-	var source: String = "attested" if bool(receipt.get("attested", false)) else String(receipt.get("addon", ""))
 	var fed: Dictionary = {"ok": true}
-	if _fed_here.has(cid):
-		fed = {"ok": true, "again": true}  # already fed in this process: only the mark is missing
-	else:
-		fed = r.brain.feed(int(restore.get("line", 0)), float(restore.get("strength", 0.0)), source, now_ms)
+	if not _fed_here.has(cid):
+		fed = r.brain.feed(int(feed.get("line", 0)), String(feed.get("act", "")), String(feed.get("source", "")), now_ms)
 		if bool(fed.get("ok", false)):
 			_fed_here[cid] = true
-			_save_needs([cid])
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
-		if not bool(r.journal.find(cid).get("applied", false)):
-			_unmarked.append(cid)  # the write failed: retried every tick, never fed again
-	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else String(fed.get("reason", "")),
-		"completion_id": cid, "receipt": String(receipt.get("event_id", "")), "line": int(restore.get("line", 0)),
-		"need": String(receipt.get("need", "")), "act": String(receipt.get("act", "")), "fed": bool(fed.get("ok", false))}
+		_unmarked.append(cid)
+	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else fed.get("reason", ""), "completion_id": cid, "receipt": receipt.get("event_id"), "line": feed.get("line"), "need": receipt.get("need"), "act": feed.get("act"), "source": feed.get("source"), "time_ms": receipt.get("time_ms"), "fed": bool(fed.get("ok", false))}
 
 
 func _cfg_int(key: String, fallback: int) -> int:
@@ -874,30 +868,18 @@ func _setting_set(key: String, value: Variant) -> Dictionary:
 	return {"ok": true, "reason": "%s = %s" % [key, str(now)], "key": key, "value": now}
 
 
-func _persist_needs() -> bool:
-	var r: Object = ring()
-	if r == null or r.config == null:
-		return false
-	return bool(r.config.call("get_value", "needs.persist"))
-
-
 func _leave() -> Dictionary:
 	var r: Object = ring()
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
 	var last: Dictionary = r.last_tick if r.get("last_tick") is Dictionary else {}
-	_save_needs([])
 	var doc: Dictionary = {
 		"at_ms": int(wall_ms.call()),
 		"H": last.get("H"), "X": last.get("X"), "d": last.get("d"),
 		"H_why": null if last.get("H") != null else "absent at leave: " + _absent_lines(last),
 		"X_why": null if last.get("X") != null else "no character",
-		"needs": null, "needs_why": "needs are not persisted (needs.persist is off)",
+		"needs": null, "needs_why": "cell levels restart at rest",
 	}
-	var ch: Object = r.brain.character if r.brain != null else null
-	if _persist_needs() and ch != null:
-		doc["needs"] = ch.to_dict()
-		doc["needs_why"] = null
 	if r.config != null:
 		r.config.call("save")
 	var ok: bool = bool(SafeWriteScript.write_json(leave_path, doc))
@@ -920,62 +902,6 @@ static func _absent_lines(tick: Dictionary) -> String:
 	return ", ".join(names) if not names.is_empty() else "no tick yet"
 
 
-## On launch, with needs.persist on: the needs left last time, decayed for
-## the wall-clock time away, then any committed restoration never applied.
-func _restore_needs() -> void:
-	var r: Object = ring()
-	if r == null or not _persist_needs():
-		return
-	var ch: Object = r.brain.character if r.brain != null else null
-	if ch == null:
-		return
-	var held: Array = []
-	var got: Dictionary = SafeWriteScript.read_json(needs_path)
-	if bool(got.get("ok", false)) and got.get("value") is Dictionary:
-		var doc: Dictionary = got["value"]
-		held = doc.get("applied", []) as Array if doc.get("applied") is Array else []
-		if doc.get("needs") is Dictionary:
-			var needs: Dictionary = (doc["needs"] as Dictionary).duplicate(true)
-			needs["last_tick_ms"] = -1
-			ch.from_dict(needs)
-			var away: int = maxi(0, int(wall_ms.call()) - int(doc.get("at_ms", 0)))
-			ch.tick(0)
-			ch.tick(away)
-			ch.rebase_clock()  # the ring's first tick sets the clock; decay continues from there
-	_held_applied = held
-	for row in r.journal.pending():
-		var cid: String = String((row as Dictionary).get("completion_id", ""))
-		if held.has(cid):
-			r.journal.mark_applied(cid, 0)  # already in the restored needs: only the mark was lost
-		else:
-			_apply(row as Dictionary, 0)
-	ch.rebase_clock()
-
-
-## completion ids the restored snapshot already held.
-var _held_applied: Array = []
-
-
-## With needs.persist on: the six needs now, the wall clock, and the newest
-## completion ids they include. One SafeWrite; a failure is not fatal (the
-## receipt row still says applied or not).
-func _save_needs(new_ids: Array) -> bool:
-	var r: Object = ring()
-	if r == null or not _persist_needs() or r.brain == null or r.brain.character == null:
-		return false
-	for cid in new_ids:
-		if not _held_applied.has(cid):
-			_held_applied.append(cid)
-	while _held_applied.size() > 128:
-		_held_applied.pop_front()
-	return bool(SafeWriteScript.write_json(needs_path, {"at_ms": int(wall_ms.call()),
-		"needs": r.brain.character.to_dict(), "applied": _held_applied}))
-
-
-# -- permissions -----------------------------------------------------------------
-
-## The permissions the OS holds granted now (read fresh: an answer given
-## while the app was paused is seen on the next read).
 func _os_granted() -> PackedStringArray:
 	var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
 	return PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
@@ -1184,3 +1110,18 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		"open_settings":
 			return _open_settings()
 	return {"ok": false, "reason": "not built: %s" % id}
+
+## Availability controls the words, never which line is selected.
+func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
+	var signals: Array = sample.get("signals", [])
+	var body: bool = signals.size() > 2 and signals[2] is Dictionary and signals[2].has("value") and not String(signals[2].get("source", "")).is_empty()
+	var sound: bool = signals.size() > 1 and signals[1] is Dictionary and signals[1].has("value") and not String(signals[1].get("source", "")).is_empty()
+	var place_ok: bool = _place_reading(now_ms).has("value")
+	var heading_ok: bool = compass(now_ms).has("value")
+	var skill_ok: bool = (body or sound) and bool(practice.skills.available().get("ok", false))
+	return {"reward": {"ok": skill_ok, "why": "no live motion or sound source with a skill matcher"},
+		"seeking": {"ok": place_ok, "why": String(_place_reading(now_ms).get("absent", "no coarse place"))},
+		"arousal": {"ok": body, "why": "no motion reading"},
+		"calm": {"ok": body, "why": "no motion reading; night needs Hexy open"},
+		"heading": {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
+		"company": {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}

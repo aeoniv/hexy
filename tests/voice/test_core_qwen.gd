@@ -11,8 +11,7 @@ const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 ##   - (s2 learning) the three HexyConfig setup lines are the frozen ones
 ##     again: HexyConfig is ported (scripts/integration/config.gd) and hands
 ##     itself to Qwen.config when built (hand_ins.gd wire_config).
-##   - (s2 learning) the one check `Needs.DOOR_ORDER matches Cards.DOORS` is
-##     back: Needs is ported (scripts/logic/brain/needs.gd).
+## B4 removes the old needs formatting assertions; voice plumbing stays.
 const MockLlmScript := preload("res://tests/voice/support/mock_llm.gd")
 
 var failures: int = 0
@@ -174,7 +173,6 @@ func _test_ground() -> void:
 	check(CardPrompt.is_speech_line("line two moves."), "'line ...' prose is speech")
 	check(CardPrompt.speech_of("6:15 the light dims. more.") == "6:15 the light dims.",
 		"speech_of keeps a clock-time sentence")
-	check(Array(Needs.DOOR_ORDER) == Cards.DOORS, "Needs.DOOR_ORDER matches Cards.DOORS")
 
 	check(qwen.label(63) == IChing.name_of(63), "cached label matches KingWen")
 	check(qwen.label(63) == IChing.name_of(63), "cached label is stable on the second call")

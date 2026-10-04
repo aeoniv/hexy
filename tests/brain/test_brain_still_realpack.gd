@@ -2,7 +2,7 @@ extends SceneTree
 ## THE PACK IN USE TODAY, LYING STILL (B1). The same check as
 ## test_brain_realtime.gd on the real FlyWire pack the app carries
 ## (packs/ffbrain-flywire-v2: its config.json names n and dt_ms 16):
-##   - CONTROL: the old stepping (one 1000 ms step a tick) startles on it;
+##   - CONTROL: a sensed jolt still startles the real escape cells;
 ##   - stepped in its own steps, a phone lying still for STILL_S seconds
 ##     (default 60; HEXY_STILL_S=600 runs the ten minutes) gives no startle,
 ##     and the cells live through the time that passed, within one step;
@@ -38,9 +38,9 @@ func _initialize() -> void:
 		"the real pack loads from %s (%d cells, config.json n %d)" % [String(old.pack_dir), int(old.n), config_n])
 	var old_startles: Array = [0]
 	old.startled.connect(func(_i: float, _r: String) -> void: old_startles[0] += 1)
-	for i in range(10):
-		old.feed({"accel": Vector3(0.0, -9.8, 0.0)}, 1.0)
-	check(old_startles[0] > 0, "CONTROL: the old one-step-of-1000-ms startles on the real pack (%d in 10 s)" % old_startles[0])
+	for i in range(40):
+		old.feed({"accel": Vector3(0.0, -40.0, 0.0)}, 0.016)
+	check(old_startles[0] > 0, "CONTROL: a real jolt excites the escape cells (%d startles)" % old_startles[0])
 
 	var fc = FlyConnectomeScript.new()
 	check(is_equal_approx(fc.cell_step_ms, 16.0), "the real pack's step: %.1f ms (%s)" % [fc.cell_step_ms, String(fc.cell_clock().step_from)])

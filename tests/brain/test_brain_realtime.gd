@@ -14,8 +14,8 @@ extends SceneTree
 ##     owed, exactly; nothing skipped);
 ##   - no startle in ten minutes of a phone lying still (no motion reaches the
 ##     brain before step B3);
-##   - CONTROL: the same pack stepped the old way (one 1000 ms step a tick)
-##     startles, so the silence above means the stepping, not a deaf detector;
+##   - CONTROL: the old 1000 ms step amplifies a small 9.7 m/s² gravity error
+##     into a startle; B4 suppresses only the 9.8/9.81 default-rounding error;
 ##   - a gap the cells cannot be stepped through (the app was not running) is
 ##     counted as skipped, with its reason, never hidden;
 ##   - the step is the pack's own (config.json dt_ms);
@@ -74,8 +74,8 @@ func _control_old_stepping() -> void:
 	var startles: Array = [0]
 	fc.startled.connect(func(_i: float, _r: String) -> void: startles[0] += 1)
 	for i in range(30):
-		fc.feed({"accel": Vector3(0.0, -9.8, 0.0)}, 1.0)
-	check(startles[0] > 0, "CONTROL: one 1000 ms step a tick against 20 ms cells startles (%d in 30 s)" % startles[0])
+		fc.feed({"accel": Vector3(0.0, -9.7, 0.0)}, 1.0)
+	check(startles[0] > 0, "CONTROL: one 1000 ms step amplifies small gravity error into startle (%d in 30 s)" % startles[0])
 	check(is_equal_approx(fc.cell_step_ms, 16.0) and String(fc.cell_clock().step_from).contains("config.json"),
 		"the cells' step is the pack's own: config.json dt_ms = %.1f ms" % fc.cell_step_ms)
 

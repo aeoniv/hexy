@@ -31,6 +31,11 @@ extends RefCounted
 ## file, under fly_mushroom_body.gd's rule and its REWARDS table. THE CONNECTOME
 ## WEIGHTS ARE READ-ONLY: nothing here writes back into the pack.
 
+const LinesScript = preload("res://scripts/logic/brain/lines.gd")
+var line_readout: RefCounted = LinesScript.new()
+var line_input: Dictionary = {}
+var heading_drive: Dictionary = {}
+
 const FlyBrainScript := preload("res://scripts/logic/brain/fly_brain.gd")
 const FlyConnectomeRefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 const FlyMushroomBodyScript := preload("res://scripts/logic/brain/fly_mushroom_body.gd")
@@ -668,10 +673,16 @@ func _load() -> void:
 		why = ""
 	_read_manifest()
 	_read_cell_step()
+	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(pack_dir.path_join("config.json")))
+	if cfg is Dictionary:
+		heading_drive = (cfg as Dictionary).get("heading_drive", {})
 	if n <= 0:
 		n = _highest_role_index() + 1
 	_input.resize(n)
 	_input.fill(0.0)
+	_rates.resize(n)
+	_rates.fill(0.0)
+	line_readout.observe(_rates, roles, 0.0)
 	_kc_count = _role("readout_kc").size()
 	_kc_w.resize(_kc_count * 6)
 	_kc_w.fill(0.0)
@@ -836,6 +847,7 @@ func feed(sample: Dictionary, dt_sec: float) -> void:
 
 	# 4. The read-outs.
 	_read_out(int(dt * 1000.0))
+	line_readout.observe(_rates, roles, dt * 1000.0)
 
 	# 5. The compass bump is the heading the rest of the app asks the central
 	#    complex for, so the composed one is told where this tier put it. That
@@ -867,33 +879,27 @@ func _build_input(sample: Dictionary) -> void:
 	_input.fill(0.0)
 	var g: float = INJECT_GAIN
 
-	# THE RING'S OWN DRIVE, under the gain control. `rg` is 1.0 on a pack that
-	# sits comfortably below the clamp and falls toward 0 on one that does not,
-	# so a saturated ring is quietened rather than shouted at (see the constants).
-	var rg: float = _epg_gain
-
-	# the tonic that keeps a bias-less ring alive at all. Uniform over the eight
-	# wedges: it lights the ring, the pack's own recurrence shapes the bump.
-	if _epg_tonic != 0.0:
+	var rg: float = _epg_gain if heading_drive.is_empty() else 1.0
+	# Old fixture packs retain their calibrated drive. The B4 real pack has no
+	# autonomous tonic: absent compass supplies no EPG current.
+	if heading_drive.is_empty() and _epg_tonic != 0.0:
 		for w in range(8):
 			_inject("sensory_epg_w%d" % w, rg * _epg_tonic)
-
-	# gyro yaw (plus the eye's optomotor drift) -> P-EN.
 	var yaw: float = clampf(float(sample.get("gyro_yaw_rate", 0.0)) + optic_drift_rate(), -1.0, 1.0)
 	_inject_yaw(yaw, g, rg)
-
-	# an absolute bearing -> a cosine over the eight EPG wedges.
 	if sample.has("heading_deg"):
 		var bearing: float = fposmod(deg_to_rad(float(sample["heading_deg"])), TAU)
 		for w in range(8):
-			_inject("sensory_epg_w%d" % w,
-				rg * g * COMPASS_WEIGHT * cos(float(w) * PI * 0.25 - bearing))
-
-	# the eight trigram scores -> the fan-shaped body's tangential cells.
-	for k in range(8):
-		var s: float = last_senses[SLOT_COMPOUND_EYE + k]
-		if s != 0.0:
-			_inject("sensory_fb%d" % k, g * s)
+			var cosine: float = cos(float(w) * PI * 0.25 - bearing)
+			var current: float = rg * g * COMPASS_WEIGHT * cosine
+			if not heading_drive.is_empty():
+				current = float(heading_drive.pedestal) + float(heading_drive.cosine) * cosine
+			_inject("sensory_epg_w%d" % w, current)
+	# Confirmed acts are currents into named cells, never writes to a level.
+	var drives: Dictionary = sample.get("line_drives", {})
+	for row: Dictionary in LinesScript.TABLE:
+		if drives.has(row.key):
+			_inject("sensory_line_" + String(row.key), float(drives[row.key]))
 
 	# looming -> LPLC2. The eye's own drive, or an explicit one when a caller
 	# hands the brain a looming scalar instead of a frame.
@@ -905,42 +911,12 @@ func _build_input(sample: Dictionary) -> void:
 		_inject("sensory_lplc2", g * clampf(loom, 0.0, 1.0))
 
 	# a shock or a freefall -> the giant fibre's own current.
-	var accel: Vector3 = sample.get("accel", Vector3(0.0, -9.8, 0.0))
+	var accel: Vector3 = sample.get("accel", Vector3(0.0, -9.81, 0.0))
 	var shock: float = clampf(absf(accel.length() - 9.81) / 15.0, 0.0, 1.0)
-	if shock > 0.0:
+	if sample.has("accel") and shock > 0.001:
 		_inject("sensory_gf", g * shock)
 
-	# a hand on the glass -> PPL1 when it hurt, PAM when it did not.
-	var touch: float = clampf(_touch + float(sample.get("touch", 0.0)), -1.0, 1.0)
-	if touch < 0.0:
-		_inject("sensory_ppl1", g * -touch)
-	elif touch > 0.0:
-		_inject("sensory_pam", g * touch)
-
-	# a conspecific -> PAM, and the lateral neurons that keep the day.
-	var phero: float = last_senses[SLOT_PHEROMONE]
-	if phero != 0.0:
-		_inject("sensory_pam", g * phero)
-
-	# lux, and the peer's hour -> the lateral neurons.
-	var lnv_drive: float = last_senses[SLOT_OCELLI] + phero * 0.5
-	if lnv_drive != 0.0:
-		_inject("sensory_lnv", g * clampf(lnv_drive, 0.0, 1.0))
-
-	# radio presence -> the first Kenyon block; words -> the second. Each is
-	# spread over its block by a deterministic mask, so two different values
-	# land on two different cells and the KC code stays an address.
-	if _wificsi != 0.0:
-		_spread("sensory_kc_a", g * clampf(_wificsi, 0.0, 1.0),
-			hash(int(clampf(_wificsi, 0.0, 1.0) * 64.0)))
-	var word_sum: float = 0.0
-	for i in range(3):
-		word_sum += last_senses[SLOT_WORDS + i]
-	if word_sum != 0.0:
-		_spread("sensory_kc_b", g * clampf(word_sum / 3.0, 0.0, 1.0),
-			hash(int(last_senses[SLOT_WORDS] * 255.0) * 65537
-				+ int(last_senses[SLOT_WORDS + 1] * 255.0) * 257
-				+ int(last_senses[SLOT_WORDS + 2] * 255.0)))
+	# No typed text, touch, hardware level or radio signal is a line input.
 
 
 ## THE SHIFT. Two ways in, and the pack decides which:
@@ -1309,6 +1285,7 @@ func bus_tick(dt_sec: float) -> void:
 	if not is_nan(_sketch._heading_deg):
 		sample["heading_deg"] = _sketch._heading_deg
 	sample["solar_hour"] = bus_hour()
+	sample["line_drives"] = line_input.duplicate()
 	advance(sample, int(round(dt_sec * 1_000_000.0)))
 	_sketch._eye_frame = null
 	_sketch.routed = 0
@@ -1523,3 +1500,11 @@ static func _to_f32(src: Variant) -> PackedFloat32Array:
 		for i in range(src.size()):
 			out[i] = float(src[i])
 	return out
+
+## The manifest's exact cell group, or absent when it is missing.
+func cells(group: String) -> Variant:
+	var ids: PackedInt32Array = _role(group)
+	return _mean_of(ids) if not ids.is_empty() else null
+
+func clear_compass() -> void:
+	_sketch._heading_deg = NAN

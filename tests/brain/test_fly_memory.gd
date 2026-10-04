@@ -115,7 +115,7 @@ func _test_reward_events() -> void:
 	for i in range(6):
 		if absf(q_after[i] - q_before[i]) > 0.001:
 			moved = true
-	check(moved, "Character.reward_event moved the 85/15 habit blend in to_q6_bias")
+	check(not moved, "reward learning cannot mix an independent habit fill into the six cell readouts")
 
 
 # ------------------------------------------------------------------- 2. seed

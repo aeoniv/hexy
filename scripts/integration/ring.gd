@@ -193,12 +193,14 @@ func tick(now_ms: int) -> Dictionary:
 	actions.before_sample(now_ms)
 	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
-	var sensed: Array = actions.after_sample(sample, now_ms)
 	sample["halteres"] = actions.halteres(now_ms)
+	sample["compass_present"] = actions.compass(now_ms).has("value")
+	var sensed: Array = actions.after_sample(sample, now_ms)
 	var state: Dictionary = brain.step(sample)
 	sensed.append_array(actions.after_step(state, now_ms))
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
 	var spoken: Dictionary = voice.speak(judgement)
+	var ask: Dictionary = brain.ask(actions.line_senses(sample, now_ms), sample.frame)
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
 	var skill_rows: Array = actions.skill_rows()
@@ -209,7 +211,8 @@ func tick(now_ms: int) -> Dictionary:
 		"geodesic": judgement.geodesic,
 		"name_X": judgement.name_X, "number_X": judgement.number_X,
 		"name_H": judgement.name_H, "number_H": judgement.number_H,
-		"needs": state.needs, "fed": state.fed, "tier": state.tier,
+		"needs": state.needs, "levels": state.levels, "open": state.open, "figure": state.X, "lowest_line": state.lowest_line, "ask": ask, "line_tiles": state.line_tiles,
+		"last_feeds": journal.feeds_since(Clock.wall_now_ms() - 86_400_000), "me_today": journal.today_figure(Clock.wall_now_ms()), "feeds_why": journal.history_error(), "fed": state.fed, "tier": state.tier,
 		"human_lines": sample.lines,
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
@@ -223,7 +226,7 @@ func tick(now_ms: int) -> Dictionary:
 		"mesh": {"state": "on" if mesh.started else "off",
 			"why": null if mesh.started else "the mesh is not started (Connect)"},
 		"sixteen_ran": ran,
-		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
+		"line": ask.text, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
 		"mesh_available": sharing.available,
 		"receipt": receipt, "receipts_count": receipts.records.size(),

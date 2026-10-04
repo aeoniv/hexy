@@ -12,17 +12,18 @@ What it does, in order:
   1. BASE: the v1 selection, unchanged (central complex, mushroom body,
      escape, clock: 2078 cells), its edges, signs, normalisation, the 8-wedge
      EB azimuth map and the shipped ring calibration (CAL below, the s10 row of
-     the 2026-09-16 sweep that v1 was rebuilt with). Rows 0..2077 of v2 are
-     v1's weights.csr byte for byte; verify_pack.py checks it.
+     the 2026-09-16 sweep that v1 was rebuilt with). Verify those bytes first,
+     then multiply incoming EPG weights by 0.03 and set EPG tau to 2000 ms.
+     verify_pack.py checks that every other base value is unchanged.
   2. LINES (intent.md section 12, D26 to D31): the cells each of Hexy's six
      lines is read from, chosen by a written rule over what the tables say
      (LINES below). Cells the base lacks are APPENDED as rows 2078.. in
      annotation order. They LISTEN: every synapse into them from any pack cell
      is kept; their own synapses onto the base cells are not, so the base
-     brain (ring, escape, clock, Teach, Learn) steps exactly as v1 did.
+     cell identities, signs and memberships stay the same.
      THE FOUR NEW LINES ARE READ-OUTS TODAY: nothing they do reaches the
-     original 2078 cells. Wiring them in (the line->base edges) is unfinished
-     and belongs to build-order step B4; LINE_TO_BASE below is the one switch
+     original 2078 cells. B4 deliberately keeps these readouts isolated;
+     LINE_TO_BASE below is the one experimental switch
      that adds them, and it is OFF (off = today's bytes, tested by
      test_build_pack.py).
   3. A new cell is SIMULATED with the transmitter of the evidence that picked
@@ -95,11 +96,16 @@ TX_WORDS = ("acetylcholine", "gaba", "glutamate", "dopamine", "octopamine", "ser
 
 # THE ONE SWITCH for the new cells' synapses onto the 2078 original cells
 # (build-order step B4). OFF: the four new lines are read-outs and the base is
-# v1 byte for byte. ON (--line-to-base): those synapses are written into the
+# calibrated only at EPG destinations. ON (--line-to-base): those synapses enter
 # base rows, signed by the new cell's simulated transmitter and scaled by the
 # base wscale, UNCALIBRATED -- the ring calibration, Teach and Learn were tuned
 # without them, so an ON pack is a B4 working pack, never one to ship as is.
 LINE_TO_BASE = False
+
+# B4 measured current calibration: real EPG rows, no output-angle correction.
+# Keep all edges and their signs; reduce recurrent current at its destination.
+B4_EPG_INPUT_SCALE = 0.03
+B4_EPG_TAU_MS = 2000.0
 
 # The build environment the bytes depend on (config.json records it, and
 # numpy/pandas/scipy decide the wedge map and the float32 weights).
@@ -199,7 +205,7 @@ LINES = [
              "test_ffbrain_lines.gd measures it; FlySkillMemory's own signal is PAM minus PPL1, "
              "kept apart); a PAM cell whose predicted transmitter (top_nt) is not dopamine is kept "
              "by its type (see counts.top_nt) and, being a base cell, is simulated by v1's rule "
-             "with that prediction (the base is v1 unchanged)"},
+             "with that prediction (the base transmitter labels are unchanged)"},
     {"line": 2, "word": "seeking", "chemical": "NPF",
      "rule": "every cell whose known_nt names NPF (the word NPF, not sNPF)",
      "evidence": "known_nt, source Wolff et al. 2024 (EASI-FISH): all 31 are hDeltaK cells of the "
@@ -901,8 +907,8 @@ def build(sel, a, out=None, verbose=True, line_to_base=None, env=None):
                         "their cells listen to the pack, but none of their synapses onto the 2078 "
                         "original cells is in the pack, so nothing they do reaches the ring, escape, "
                         "clock, Teach or Learn, and driving them cannot act on the original brain. "
-                        "Integration is unfinished and belongs to build-order step B4; this switch "
-                        "adds those synapses (uncalibrated) and is OFF."}
+                        "B4 keeps this switch OFF: these are sensed-act readouts, not feedback to the "
+                        "base. The base transmitter defects and modulatory dynamics need separate work."}
     if line_to_base:
         l2b["statement"] = ("SWITCH ON (a B4 working pack, not one to ship): the fast synapses of the "
                             "new cells onto the 2078 original cells are written into the base rows, "
@@ -944,6 +950,16 @@ def build(sel, a, out=None, verbose=True, line_to_base=None, env=None):
     data = np.concatenate([data_b, ldata]).astype(np.float32)
     tau = np.concatenate([tau_b, np.full(n - nb, TAU_MS, dtype=np.float32)])
     bias = np.concatenate([bias_b, np.zeros(n - nb, dtype=np.float32)])
+    # The original base was verified above, before this explicit calibration.
+    epg_ids = sorted(epg_wedge)
+    epg_edges = 0
+    for j in epg_ids:
+        lo, hi = int(indptr[j]), int(indptr[j + 1])
+        data[lo:hi] = (data[lo:hi].astype(np.float64) * B4_EPG_INPUT_SCALE).astype(np.float32)
+        tau[j] = B4_EPG_TAU_MS
+        epg_edges += hi - lo
+    base_sha = hashlib.sha256(csr_bytes(nb, indptr[:nb + 1], indices[:indptr[nb]],
+        data[:indptr[nb]], tau[:nb], bias[:nb], allc.mod_class.values[:nb])).hexdigest()
     blob = csr_bytes(n, indptr, indices, data, tau, bias, allc.mod_class.values)
     nnz = len(data)
 
@@ -1027,14 +1043,16 @@ def build(sel, a, out=None, verbose=True, line_to_base=None, env=None):
         "wedge_map": wedge_info,
         "recal": CAL,
         "base": {"from": "ffbrain-flywire-v1", "rows": [0, nb - 1], "n": nb, "nnz": int(len(data_b)),
-                 "sha256": base_sha, "is_v1": not line_to_base,
-                 "rule": ("rows 0..%d with their indptr, indices, data, tau, bias and mod_class, written "
-                          "as an FFB1 file of their own, are ffbrain-flywire-v1's weights.csr byte for "
-                          "byte: the v1 selection, signs, wscale, wedge map and the recal values above"
-                          % (nb - 1)) if not line_to_base else
-                         ("rows 0..%d are v1's plus the new cells' fast synapses onto them "
-                          "(line_to_base on); v1's own rows were still checked against v1 before "
-                          "they were added" % (nb - 1))},
+                 "sha256": base_sha, "is_v1": False, "uncalibrated_sha256": V1_SHA256,
+                 "rule": "v1 verified before B4 calibration; the 51 EPG rows keep their edges and signs, "
+                         "incoming weights multiplied by 0.03 and tau 20 -> 2000 ms; other rows unchanged "
+                         "unless line_to_base is explicitly enabled"},
+        "heading_drive": {"incoming_scale": B4_EPG_INPUT_SCALE, "tau_ms": B4_EPG_TAU_MS,
+                          "cells": epg_ids, "edges": epg_edges, "pedestal": 4.5, "cosine": 2.0,
+                          "tonic_without_compass": 0.0,
+                          "rule": "externally driven EPG ring, no autonomous tonic; compass current "
+                                  "4.5 + 2*cos(wedge-bearing); heading remains the cell population vector; "
+                                  "the slow cell integration is a numerical calibration, not a measured biological tau"},
         "line_block": {"rows": [nb, n - 1], "n": int(n - nb), "nnz": int(lm.sum()),
                        "wscale": float(wscale_line),
                        "edges_line_to_base_left_out": dropped,

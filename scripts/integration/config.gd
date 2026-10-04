@@ -162,22 +162,11 @@ static func _schema_rows() -> Array[Dictionary]:
 		# a decision for the owner.
 		{"key": "acts.body_hold_s", "group": "acts", "type": "int",
 			"min": 30.0, "max": 7200.0, "step": 30.0, "default": 600, "options": [],
-			"doc": "Seconds the body add-on must read moving, without a gap, to count as the walk the body need asks for (loop.acts 'walk / move'; AC-S02 'walk 10 minutes')."},
-		{"key": "acts.focus_hold_s", "group": "acts", "type": "int",
-			"min": 60.0, "max": 7200.0, "step": 60.0, "default": 1200, "options": [],
-			"doc": "Seconds the body add-on must read still, without a gap, while Hexy is in front, to count as the focus act (loop.acts 'still 20 min')."},
-		{"key": "acts.feed_strength", "group": "acts", "type": "float",
-			"min": 0.05, "max": 0.5, "step": 0.05, "default": 0.25, "options": [],
-			"doc": "How much one sensed act restores its need (0.5 is the most one touch may pour, Character.TARSI_MAX_STRENGTH)."},
+			"doc": "Seconds the body add-on must read moving, without a gap, to count as a sensed walk for arousal (loop.acts 'walk / move'; AC-S02 'walk 10 minutes')."},
 
-		{"key": "learn.skill_cooldown_h", "group": "acts", "type": "int",
-			"min": 0.0, "max": 168.0, "step": 1.0, "default": 24, "options": [],
-			"doc": "Hours before the same skill may restore its need again through Learn (a replayed gesture is not a meal or a night's rest). Not from the records: owner to decide."},
+
 
 		# -- needs (s7) ------------------------------------------------------
-		{"key": "needs.persist", "group": "needs", "type": "bool",
-			"min": 0.0, "max": 0.0, "step": 0.0, "default": false, "options": [],
-			"doc": "Keep the six needs between launches (saved on Leave, restored and decayed for the time away). Off = the frozen app: every launch starts from the Character's own fills. The owner has not ruled."},
 
 		{"key": "mesh.link_after_s", "group": "mesh", "type": "int",
 			"min": 1.0, "max": 600.0, "step": 1.0, "default": 10, "options": [],

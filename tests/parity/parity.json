@@ -1026,8 +1026,8 @@
   {
    "frozen": "tests/test_needs.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_needs.gd"
+   "status": "dropped",
+   "reason": "D26/B4: the frozen needs engine and its tap thresholds are removed; lines read cells."
   },
   {
    "frozen": "tests/test_needs_lab.gd",
@@ -1044,8 +1044,8 @@
   {
    "frozen": "tests/test_needs_wiring.gd",
    "tech": "voice",
-   "status": "ported",
-   "here": "tests/voice/test_needs_wiring.gd"
+   "status": "dropped",
+   "reason": "D26/B4: the frozen needs engine and its tap thresholds are removed; lines read cells."
   },
   {
    "frozen": "tests/test_on_change_age_voiding.gd",

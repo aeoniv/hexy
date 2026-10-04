@@ -70,7 +70,11 @@ func _motion() -> Dictionary:
 
 
 func _ring() -> Object:
-	var ring = Ring.new(RECEIPTS)
+	var ring = Ring.new(RECEIPTS, Clock.fake(50_000_000))
+	# Keep this test's deterministic toy skill encoder, but exercise reward on real cells.
+	FlyConnectomeScript.override_pack_dir = "res://packs/ffbrain-flywire-v2"
+	ring.brain.character = Character.new()
+	FlyConnectomeScript.override_pack_dir = TOY_PACK
 	ring.config.autosave = false
 	ring.actions.live.motion_provider = _motion
 	ring.actions.live.has_motion_sensors = true
@@ -86,6 +90,7 @@ func _run(ring: Object, seconds: float, mode: String, gap_at_ms: int = -1) -> vo
 	var next_tick: int = _t + 1000
 	while _t < end:
 		_t += 63
+		Clock.the().advance_ms(63)
 		if gap_at_ms >= 0 and _t >= gap_at_ms and _t < gap_at_ms + 1000:
 			continue
 		ring.actions.live.poll(_t)
@@ -95,7 +100,7 @@ func _run(ring: Object, seconds: float, mode: String, gap_at_ms: int = -1) -> vo
 
 
 func _no_pack() -> void:
-	var ring = Ring.new(RECEIPTS)
+	var ring = Ring.new(RECEIPTS, Clock.fake(40_000_000))
 	ring.config.autosave = false
 	ring.actions.live.motion_provider = _motion
 	_t = 40_000_000
@@ -152,6 +157,7 @@ func _teach(ring: Object) -> void:
 	ring.actions.skill_store.path = good_path
 	r = ring.act("teach_save", {"name": "wave"})
 	check(r.ok and r.reason == "saved wave: 2 steps (body)", "save: %s" % r.reason)
+	check(r.feed.get("fed", false) and ring.journal.find("learned:" + String(r.skill.id)).act == "learned:wave", "a new sensed skill also commits a reward feed")
 	var out: Dictionary = ring.tick(_t)
 	check(out.teach == null and out.skills.size() == 1 and out.records.size() == 1, "one skill, the draft closed")
 	var sk: Dictionary = out.skills[0]
@@ -199,12 +205,13 @@ func _learn(ring: Object) -> void:
 	var need_before: float = float(ring.brain.character.get_fullness(0))
 	_run(ring, 5.0, "wave")
 	r = ring.act("learn_done")
-	check(r.ok and r.get("finished") == true and r.completed.fed == true, "the last step: a completion, fed (%s)" % r.reason)
+	check(r.ok and r.get("finished") == true and r.completed.get("fed", false), "the last step: a completion, fed (%s)" % r.reason)
 	check(ring.receipts.records.size() == receipts_before + 1, "one receipt for the completion")
 	var row: Dictionary = ring.receipts.records[ring.receipts.records.size() - 1]
-	check(row.act == "learn:wave" and row.line == 1 and row.need == "body" and row.addon == "body"
+	check(row.act == "recognised:wave" and row.line == 1 and row.need == "reward" and row.addon == "body"
 		and float(row.evidence.match) >= 0.7 and float(row.evidence.held_s) >= 2.0, "the receipt carries the skill and its evidence")
-	check(float(ring.brain.character.get_fullness(0)) > need_before + 0.2, "need body restored")
+	ring.brain.character.bus_tick(_t + 500, 0.5)
+	check(float(ring.brain.character.get_fullness(0)) >= 0.5, "recognised skill opens reward through its cell current")
 	check(ring.actions.practice_log.rows().size() == 1 and ring.actions.practice_log.rows()[0].sensor_confirmed == 2
 		and ring.actions.practice_log.rows()[0].self_reported == false, "the practice log holds one sensed practice")
 	check(ring.tick(_t).learn == null, "practice over")
@@ -217,15 +224,15 @@ func _learn(ring: Object) -> void:
 	check(r.ok and r.get("finished") == true and not r.has("completed") and ring.receipts.records.size() == n,
 		"skipping to the end: finished, no completion, no receipt (%s)" % r.reason)
 
-	# The same skill passed again within learn.skill_cooldown_h: no second credit.
+	# A second sensed recognition feeds reward; there is no 24-hour cooldown.
 	var before_cd: int = ring.receipts.records.size()
 	check(ring.act("learn_start", {"skill": "wave"}).ok, "learn a third time")
 	_run(ring, 5.0, "wave")
 	ring.act("learn_done")
 	_run(ring, 5.0, "wave")
 	r = ring.act("learn_done")
-	check(r.ok and r.get("finished") == true and r.completed.fed == false and r.reason.contains("skill_cooldown_h")
-		and ring.receipts.records.size() == before_cd, "passed again within the cooldown: not credited, no receipt (%s)" % r.reason)
+	check(r.ok and r.get("finished") == true and r.completed.get("fed", false)
+		and ring.receipts.records.size() == before_cd + 1, "another sensed completion: another reward feed (%s)" % r.reason)
 
 
 func _restore() -> void:
@@ -239,7 +246,7 @@ func _restore() -> void:
 
 func _clean() -> void:
 	for p in [RECEIPTS, SKILLS, PRACTICE]:
-		for f in [p, p + ".bak", p + ".tmp"]:
+		for f in [p, p + ".bak", p + ".tmp", p + ".feeds.json", p + ".feeds.json.bak", p + ".feeds.json.tmp"]:
 			if FileAccess.file_exists(f):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	if FileAccess.file_exists(BLOCKER):
