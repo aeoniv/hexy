@@ -33,6 +33,13 @@ extends SceneTree
 ##      strings -- whose script lives in a forbidden layer.
 ## Negative controls prove each detector and the table fire before trusting
 ## their silence.
+##
+## (B1 clock) THE ONE CLOCK is the one file every layer may load:
+## scripts/logic/senses/clock.gd (CLOCK_FILE), the law "grid" -- every part
+## reads time from it and nothing else reads system time
+## (tests/test_one_clock.gd). It takes the place the engine's Time singleton
+## had in every layer, so it may load nothing itself: a control below holds
+## it to that, so the exception can never be a door into senses.
 
 const TEXT_EXT: PackedStringArray = ["gd", "tscn", "tres", "json", "cfg", "gdshader", "txt"]
 const ROOTS: Dictionary = {
@@ -57,6 +64,8 @@ const MAY_LOAD: Dictionary = {
 }
 ## The only shell files the ui layer may load.
 const UI_SHELL_FILES: PackedStringArray = ["res://scripts/integration/screen_model.gd"]
+## The one file every layer may load: the one clock (see the header).
+const CLOCK_FILE: String = "res://scripts/logic/senses/clock.gd"
 const SIX: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal"]
 
 var failed: bool = false
@@ -114,6 +123,8 @@ func _owner(path: String) -> String:
 
 
 func _allowed(layer: String, target: String) -> bool:
+	if target == CLOCK_FILE:
+		return true
 	var owner: String = _owner(target)
 	if owner == layer:
 		return true
@@ -221,6 +232,37 @@ func _controls() -> void:
 		shell_loads_all = shell_loads_all and _allowed("shell", ROOTS[t][0] + "x.gd")
 	check(shell_loads_all, "control: shell may load all six")
 	check(not _allowed("mesh", "res://tools/run_tests.gd"), "control: a tech may not load outside the table")
+	# The one clock: every layer may load it, it loads nothing, and nothing
+	# else in senses rides on the exception.
+	var all_load_clock: bool = true
+	for l: String in ROOTS:
+		all_load_clock = all_load_clock and _allowed(l, CLOCK_FILE)
+	check(all_load_clock, "control: every layer may load the one clock")
+	check(not _allowed("brain", "res://scripts/logic/senses/senses.gd") and not _allowed("ui", "res://scripts/logic/senses/heading.gd"),
+		"control: the clock's exception opens no other senses file")
+	var clock_text: String = FileAccess.get_file_as_string(CLOCK_FILE)
+	var clock_out: PackedStringArray = PackedStringArray()
+	for m: RegExMatch in _path_re.search_all(clock_text):
+		clock_out.append(m.get_string())
+	for m: RegExMatch in _uid_re.search_all(clock_text):
+		clock_out.append(m.get_string())
+	for m: RegExMatch in _rel_re.search_all(clock_text):
+		clock_out.append(m.get_string())
+	var clock_classes: Dictionary = _classes.duplicate()
+	clock_classes.erase("Clock")
+	for raw: String in clock_text.split("
+"):
+		var code: String = _string_re.sub(raw, "\"\"", true)
+		var hash_at: int = code.find("#")
+		if hash_at >= 0:
+			code = code.substr(0, hash_at)
+		for m: RegExMatch in _ident_re.search_all(code):
+			if clock_classes.has(m.get_string()):
+				clock_out.append(m.get_string())
+	check(clock_text.length() > 0 and clock_out.is_empty(), "control: the one clock loads nothing (%s)" % str(clock_out))
+	check(_violations("brain", "res://scripts/logic/brain/a.gd", "var t: int = Clock.now_ms()").is_empty()
+		and _violations("ui", "res://ui/a.gd", "const C = preload(\"res://scripts/logic/senses/clock.gd\")").is_empty(),
+		"control: a brain or ui use of the one clock passes")
 	# Detector 1: res:// literals.
 	var f_mesh: String = "res://scripts/logic/mesh/m.gd"
 	check(not _violations("mesh", f_mesh, "const B = preload(\"res://scripts/logic/brain/brain.gd\")").is_empty(),

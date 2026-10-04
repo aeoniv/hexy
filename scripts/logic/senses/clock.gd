@@ -1,93 +1,377 @@
 class_name Clock
 extends RefCounted
 
-## THE ONE PLACE A CLOCK IS READ. Ported from ix64-hexy (M1b).
+## THE ONE CLOCK (B1, law "grid"; AC-SIXG2, AC-P5a, AC-P5h, AC-SIXG6).
 ##
-## Several files each grew their own `_now()`. That would be harmless if they
-## agreed, and they did not: incompatible return contracts were living
-## under one name — nanoseconds as an int, seconds as a float, and a
-## caller-supplied millisecond stamp with a fallback. A fix to any one of them
-## reached only its own file.
+## This file is the ONLY place in the app that reads system time
+## (tests/test_one_clock.gd scans scripts/, ui/, addons/ and scenes/ and fails
+## on any other call). Every part reads time from the clock in use, and the
+## ring hands that clock to every part: Ring builds one Clock and installs it
+## with [method use] before it builds anything else, then steps on it.
 ##
-## THE SIGNATURES ARE KEPT APART ON PURPOSE. There is no single `now()` here,
-## because ns, ms and s are not interchangeable and a helper that quietly
-## picked one would turn a compile error into a wrong number on a phone. Each
-## function says its unit in its name.
+## ITS BASE IS NAMED: "engine_ticks" -- the engine's own monotonic ticks since
+## the app started (Time.get_ticks_*). Every number this clock gives on its
+## base is on that base and nothing else; a stamp from a plugin on another
+## base (a boot clock, a camera's first frame, an audio window) is pinned to
+## it once, by a gap measured once ([method pin]), and a stamp that cannot be
+## true is refused aloud ([method to_base_ns]).
 ##
-## PURE AND STATIC. Nothing is cached: a clock that remembered its last answer
-## would be the exact bug these guards exist to catch.
+## INJECTABLE. [method fake] builds a clock whose ticks, wall time and local
+## zone a test drives ([method advance_ms], [method set_wall_ms],
+## [method set_zone_minutes]); [method use] installs it as the one clock.
+##
+## EVERY VALUE CARRIES ITS FRAME (law "gauge"): [method local_time] and
+## [method local_day] answer dictionaries that name their frame
+## ("local_time", "local_day"), the base, the zone and the source. The local
+## day and hour come from the wall time PLUS the zone, here and nowhere else;
+## no part computes a UTC date.
+##
+## THE UNITS STAY APART ON PURPOSE (kept from the M1b port): ns, us, ms and s
+## are not interchangeable, so each reader says its unit in its name.
+##
+## The static helpers at the bottom (now_ms, now_ns, seconds, ns, ms, ...) are
+## the older call sites' names; each reads [method the].
+
+## Said aloud when a plugin stamp is refused: why, in words.
+signal refused(why: String)
+
+## The name of this clock's base.
+const BASE := "engine_ticks"
+
+## HOW FAR A PINNED STAMP MAY SIT FROM NOW, in milliseconds, before it is not
+## on this base at all (ported from ix64-hexy scripts/voice/chirp_sense.gd,
+## BASE_SLACK_MS, git c3abd97): one window long in the past plus a stalled
+## frame's slack, four orders of magnitude under the 151,974,710 ms the field's
+## two bases were apart.
+const BASE_SLACK_MS := 5000
+
+## The clock in use. Built on first read (the system clock) unless the ring or
+## a test installed one with [method use].
+static var _the: Clock = null
+
+var _fake: bool = false
+var _fake_ticks_us: int = 0
+var _fake_wall_us: int = 0
+var _fake_zone_min: int = 0
+
+## base name -> {gap_ns, pinned_at_ns, since_boot}
+var _pins: Dictionary = {}
+## Every stamp refused, in words, oldest first (kept to the last 32).
+var _refusals: Array = []
 
 
-## NANOSECONDS FROM A WIRED SOURCE, or zero when nothing is wired.
-##
-## Zero and not `Time.get_ticks_*`: a seam clock where an unwired source means
-## the plugin never handed one over, and a plausible-looking local number
-## would be silently wrong against a peer's stamps. Zero reads as "no clock".
-static func ns(source: Callable) -> int:
-	return int(source.call()) if source.is_valid() else 0
+# -- the one clock ------------------------------------------------------------
+
+## The clock in use: the one the ring installed, else the system clock.
+static func the() -> Clock:
+	if _the == null:
+		_the = Clock.new()
+	return _the
 
 
-## NANOSECONDS, FALLING BACK TO THE LOCAL MONOTONIC CLOCK.
-##
-## For callers that only ever compare their own stamps to their own stamps,
-## `get_ticks_usec` scaled to ns keeps the unit constant whether wired or not.
-static func ns_or_ticks(source: Callable) -> int:
-	if source.is_valid():
-		return int(source.call())
-	return Time.get_ticks_usec() * 1000
+## Install `clock` as the one clock (the ring at build, a test with a fake).
+## null puts the system clock back.
+static func use(clock: Clock) -> void:
+	_the = clock
+
+
+## A clock a test drives: ticks start at `ticks_ms` on the engine base, the
+## wall reads `wall_ms` (unix ms, UTC) at that instant, the local zone is
+## `zone_minutes` east of UTC. Both advance together under [method advance_ms].
+static func fake(ticks_ms: int = 0, wall_ms: int = 1_790_000_000_000, zone_minutes: int = 0) -> Clock:
+	var c := Clock.new()
+	c._fake = true
+	c._fake_ticks_us = ticks_ms * 1000
+	c._fake_wall_us = wall_ms * 1000
+	c._fake_zone_min = zone_minutes
+	return c
+
+
+func base() -> String:
+	return BASE
+
+
+func is_fake() -> bool:
+	return _fake
+
+
+## "fake_clock" or "system_clock": where this clock's numbers come from.
+func source() -> String:
+	return "fake_clock" if _fake else "system_clock"
+
+
+## A fake clock moves forward `ms` (ticks and wall together). A system clock
+## cannot be moved: refused, false.
+func advance_ms(ms: int) -> bool:
+	return advance_us(ms * 1000)
+
+
+func advance_us(us: int) -> bool:
+	if not _fake or us < 0:
+		return false
+	_fake_ticks_us += us
+	_fake_wall_us += us
+	return true
+
+
+## A fake clock's wall jumps (the phone's date was set); its ticks do not.
+func set_wall_ms(wall_ms: int) -> bool:
+	if not _fake:
+		return false
+	_fake_wall_us = wall_ms * 1000
+	return true
+
+
+func set_zone_minutes(minutes: int) -> bool:
+	if not _fake:
+		return false
+	_fake_zone_min = minutes
+	return true
+
+
+# -- on the base: engine ticks -------------------------------------------------
+
+func ticks_us() -> int:
+	return _fake_ticks_us if _fake else Time.get_ticks_usec()
+
+
+func ticks_ms() -> int:
+	return ticks_us() / 1000
+
+
+func ticks_ns() -> int:
+	return ticks_us() * 1000
+
+
+func ticks_s() -> float:
+	return float(ticks_us()) / 1_000_000.0
+
+
+# -- the wall: unix time, UTC, for a stamp that is kept ------------------------
+
+func wall_ms() -> int:
+	return _fake_wall_us / 1000 if _fake else int(Time.get_unix_time_from_system() * 1000.0)
+
+
+func wall_s() -> int:
+	return int(floor(float(wall_ms()) / 1000.0))
+
+
+## Minutes east of UTC of the local zone (daylight saving included).
+func zone_minutes() -> int:
+	return _fake_zone_min if _fake else int(Time.get_time_zone_from_system().get("bias", 0))
+
+
+# -- the local frames ----------------------------------------------------------
+
+## The local wall time in milliseconds since the local epoch (wall + zone).
+func local_ms() -> int:
+	return wall_ms() + zone_minutes() * 60_000
+
+
+## The local day: days since 1970-01-01 in the local zone. Habits, coins and
+## the hourly history count days on this.
+func local_day_index() -> int:
+	return int(floor(float(local_ms()) / 86_400_000.0))
+
+
+## Seconds since local midnight.
+func local_seconds_of_day() -> int:
+	return int(posmod(int(floor(float(local_ms()) / 1000.0)), 86_400))
+
+
+## The local hour, [0, 24), with minutes and seconds.
+func local_hour_f() -> float:
+	return float(local_seconds_of_day()) / 3600.0
+
+
+## The local date of a kept wall stamp (unix ms), "YYYY-MM-DD", in this
+## clock's zone now.
+func local_date_of(stamp_wall_ms: int) -> String:
+	var local_s: int = int(floor(float(stamp_wall_ms + zone_minutes() * 60_000) / 1000.0))
+	return Time.get_date_string_from_unix_time(local_s)
+
+
+func local_date() -> String:
+	return local_date_of(wall_ms())
+
+
+## The local date now as {year, month, day, weekday}.
+func local_date_dict() -> Dictionary:
+	return Time.get_date_dict_from_unix_time(int(floor(float(local_ms()) / 1000.0)))
+
+
+## THE TIME FRAME: what a value's "when" is, on this clock.
+##   {frame: "local_time", base, t_ms (on the base), hour, minute, second,
+##    hour_f, zone_minutes, source}
+## `t_ms` is the caller's tick stamp when given (>= 0), else now on the base.
+func local_time(t_ms: int = -1) -> Dictionary:
+	var sod: int = local_seconds_of_day()
+	return {
+		"frame": "local_time", "base": BASE,
+		"t_ms": t_ms if t_ms >= 0 else ticks_ms(),
+		"hour": sod / 3600, "minute": (sod / 60) % 60, "second": sod % 60,
+		"hour_f": float(sod) / 3600.0,
+		"zone_minutes": zone_minutes(), "source": source(),
+	}
+
+
+## THE DAY FRAME: {frame: "local_day", day (local days since epoch), date
+## ("YYYY-MM-DD"), zone_minutes, source}.
+func local_day() -> Dictionary:
+	return {
+		"frame": "local_day", "day": local_day_index(), "date": local_date(),
+		"zone_minutes": zone_minutes(), "source": source(),
+	}
+
+
+# -- plugin stamps: pinned once, refused aloud ---------------------------------
+
+## PIN a plugin's base to this clock's, once, by the gap measured now.
+## `plugin_now_ns` is the plugin's own clock read at this instant (e.g. a
+## boot clock, System.nanoTime / elapsedRealtimeNanos). `since_boot`: the
+## plugin counts from the phone's boot, so it can never read less than the
+## engine's ticks (the engine started after the boot) -- such a reading is not
+## that clock and the pin is refused aloud.
+## A base already pinned keeps its first gap: the gap of two monotonic clocks
+## is a constant, and measuring it again could only add jitter.
+## {ok, gap_ns, why}
+func pin(plugin_base: String, plugin_now_ns: int, since_boot: bool = true) -> Dictionary:
+	if _pins.has(plugin_base):
+		return {"ok": true, "gap_ns": int(_pins[plugin_base]["gap_ns"]), "why": "pinned once already"}
+	var now_ns: int = ticks_ns()
+	if since_boot and plugin_now_ns < now_ns:
+		return _refuse("the clock '%s' reads %d ms, less than the engine's %d ms since start: it is not a boot clock, so it is not pinned"
+			% [plugin_base, plugin_now_ns / 1_000_000, now_ns / 1_000_000])
+	var gap: int = plugin_now_ns - now_ns
+	_pins[plugin_base] = {"gap_ns": gap, "pinned_at_ns": now_ns, "since_boot": since_boot}
+	print("clock: '%s' pinned to %s, %d ms apart" % [plugin_base, BASE, gap / 1_000_000])
+	return {"ok": true, "gap_ns": gap, "why": "pinned"}
+
+
+func pinned(plugin_base: String) -> bool:
+	return _pins.has(plugin_base)
+
+
+## The gap measured when `plugin_base` was pinned, ns; null when it was not.
+func gap_ns(plugin_base: String) -> Variant:
+	return int(_pins[plugin_base]["gap_ns"]) if _pins.has(plugin_base) else null
+
+
+## A PLUGIN STAMP ON THIS CLOCK'S BASE. `stamp_ns` is on `plugin_base`'s clock;
+## `window_ms` is how long the stamped thing may legitimately lie in the past
+## (an audio window's length). {ok, t_ns (on engine_ticks), why}.
+## Refused aloud: a base never pinned; a stamp that lands before the engine
+## started, in the future, or further back than window + BASE_SLACK_MS --
+## each is a stamp on another clock, not a moment on this one.
+func to_base_ns(plugin_base: String, stamp_ns: int, window_ms: int = 0) -> Dictionary:
+	if not _pins.has(plugin_base):
+		return _refuse("a stamp on '%s' was refused: that clock was never pinned to %s" % [plugin_base, BASE])
+	var t: int = stamp_ns - int(_pins[plugin_base]["gap_ns"])
+	var now_ns: int = ticks_ns()
+	var behind_ms: int = (now_ns - t) / 1_000_000
+	if t < 0:
+		return _refuse("a stamp on '%s' was refused: it lands %d ms before the engine started (another clock's stamp)"
+			% [plugin_base, -t / 1_000_000])
+	if behind_ms < -BASE_SLACK_MS:
+		return _refuse("a stamp on '%s' was refused: it lands %d ms in the future" % [plugin_base, -behind_ms])
+	if behind_ms > window_ms + BASE_SLACK_MS:
+		return _refuse("a stamp on '%s' was refused: it lands %d ms in the past, more than its window of %d ms"
+			% [plugin_base, behind_ms, window_ms])
+	return {"ok": true, "t_ns": t, "why": ""}
+
+
+## Every stamp or pin refused so far, in words (the last 32).
+func refusals() -> Array:
+	return _refusals.duplicate()
+
+
+func _refuse(why: String) -> Dictionary:
+	_refusals.append(why)
+	if _refusals.size() > 32:
+		_refusals.pop_front()
+	print("clock: refused -- %s" % why)
+	refused.emit(why)
+	return {"ok": false, "t_ns": null, "gap_ns": null, "why": why}
+
+
+# -- the older call sites' names, on the clock in use ---------------------------
+
+## NANOSECONDS FROM A WIRED SOURCE, or zero when nothing is wired. Zero reads
+## as "no clock": an unwired seam clock must not look like a peer's stamp.
+static func ns(src: Callable) -> int:
+	return int(src.call()) if src.is_valid() else 0
+
+
+## NANOSECONDS from a wired source, else the clock in use (engine base).
+static func ns_or_ticks(src: Callable) -> int:
+	if src.is_valid():
+		return int(src.call())
+	return the().ticks_ns()
 
 
 ## MILLISECONDS FROM A WIRED SOURCE, or zero when nothing is wired.
-static func ms(source: Callable) -> int:
-	return int(source.call()) if source.is_valid() else 0
+static func ms(src: Callable) -> int:
+	return int(src.call()) if src.is_valid() else 0
 
 
-## A CALLER-SUPPLIED MILLISECOND STAMP, or the local one when the caller passed
-## a negative. Seams that get their stamp injected per call so a suite can
-## drive time; -1 is the agreed "you decide".
-static func ms_or_ticks(now_ms: int) -> int:
-	return now_ms if now_ms >= 0 else Time.get_ticks_msec()
+## A caller-supplied millisecond stamp, or now on the clock in use when the
+## caller passed a negative (-1 is the agreed "you decide").
+static func ms_or_ticks(now_ms_value: int) -> int:
+	return now_ms_value if now_ms_value >= 0 else the().ticks_ms()
 
 
-## THE LOCAL MONOTONIC CLOCK, IN MILLISECONDS. The plain, uncached call site
-## for anything that just wants "now" off the engine's own ticker.
+## Now on the clock in use, in milliseconds on its base.
 static func now_ms() -> int:
-	return Time.get_ticks_msec()
+	return the().ticks_ms()
 
 
-## THE LOCAL MONOTONIC CLOCK, IN NANOSECONDS. Scaled from the engine's
-## microsecond ticker so the unit never changes across a call site that later
-## starts comparing stamps with a wired peer clock.
+## Now on the clock in use, in microseconds on its base.
+static func now_us() -> int:
+	return the().ticks_us()
+
+
+## Now on the clock in use, in nanoseconds on its base.
 static func now_ns() -> int:
-	return Time.get_ticks_usec() * 1000
+	return the().ticks_ns()
 
 
-## SECONDS AS A FLOAT, off the local monotonic clock. For tables that age in
-## seconds and never cross a wire with them.
+## Now on the clock in use, in seconds on its base.
 static func seconds() -> float:
-	return Time.get_ticks_msec() / 1000.0
+	return the().ticks_s()
 
 
-## SECONDS SINCE MIDNIGHT, WALL CLOCK, or a wired source when there is one.
-##
-## Distinct from [method seconds] because it is a different clock, not a
-## different unit — this one is for a stamp a PERSON reads.
-static func day_seconds(source: Callable) -> int:
-	if source.is_valid():
-		return int(source.call())
-	var t := Time.get_time_dict_from_system()
-	return int(t["hour"]) * 3600 + int(t["minute"]) * 60 + int(t["second"])
+## The wall, unix milliseconds (UTC), for a stamp that is kept.
+static func wall_now_ms() -> int:
+	return the().wall_ms()
 
 
-## WHICH DAY IT IS, as a plain days-since-epoch integer, or a wired source when
-## there is one.
-##
-## The companion to [method day_seconds], and it exists because that one
-## wraps. Seconds-since-midnight is the right stamp to SHOW a person and the
-## wrong thing to compare two rows with: 18:12 yesterday and 18:12 today are
-## the same number. Anything that has to know whether a stamp is stale needs
-## the day as well, and only the day — a date is not drawn, it is subtracted.
-static func day_index(source: Callable) -> int:
-	if source.is_valid():
-		return int(source.call())
-	return int(Time.get_unix_time_from_system() / 86400.0)
+## The wall, unix seconds (UTC), for a stamp that is kept.
+static func wall_now_s() -> int:
+	return the().wall_s()
+
+
+## SECONDS SINCE LOCAL MIDNIGHT, or a wired source when there is one.
+static func day_seconds(src: Callable) -> int:
+	if src.is_valid():
+		return int(src.call())
+	return the().local_seconds_of_day()
+
+
+## WHICH LOCAL DAY IT IS (days since epoch in the local zone), or a wired
+## source when there is one. The day comes from the frame, never from UTC.
+static func day_index(src: Callable) -> int:
+	if src.is_valid():
+		return int(src.call())
+	return the().local_day_index()
+
+
+## The local day (days since epoch in the local zone) on the clock in use --
+## the hand-in q6 counts days with (OracleTendency.day_source).
+static func local_day_now() -> int:
+	return the().local_day_index()
+
+
+## The local hour, [0, 24), with minutes and seconds, on the clock in use.
+static func hour_now() -> float:
+	return the().local_hour_f()
