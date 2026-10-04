@@ -278,14 +278,14 @@
    "frozen": "tests/test_addon_bus_example.gd",
    "tech": "senses",
    "status": "deferred",
-   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) (HexyConfig is ported since s2 learning: scripts/integration/config.gd). The scan_paths loop checks one line per hexy_* folder present: 2 here (hexy_ecoloc; hexy_sight since s2 learning) against 5 in the frozen tree",
+   "reason": "'the real example add-on, scanned off disk' (15 checks) loads addons/hexy_example (dropped, build-order step 3) (HexyConfig is ported since s2 learning: scripts/integration/config.gd). The scan_paths loop checks one line per hexy_* folder present: 1 here (hexy_sight since s2 learning; hexy_ecoloc dropped in B1) against 5 in the frozen tree",
    "split_of": "tests/test_addon_bus.gd"
   },
   {
    "frozen": "tests/test_addon_ecoloc.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_addon_ecoloc.gd"
+   "status": "dropped",
+   "reason": "addons/hexy_ecoloc (bearing and metres, which Hexy never shows: decision D2) is removed rather than swept to the one clock (build-order step B1, files.drop); nothing loaded it"
   },
   {
    "frozen": "tests/test_addon_wificsi.gd",
