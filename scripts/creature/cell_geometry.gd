@@ -13,7 +13,7 @@ const RD_CORDS: Array = [[0,6],[0,8],[0,10],[0,12],[1,7],[1,9],[1,11],[1,13],
 
 static func part_mesh(part: String) -> PrimitiveMesh:
 	# These Resources are losslessly decoded from the original compact parts
-	# by import_parts.py. ResourceLoader also works after Android .res remapping.
+	# by the external creature-import tool. ResourceLoader works after Android .res remapping.
 	var source: Resource = load("res://assets/creature/parts/%s.tres" % part)
 	var unique: PackedVector3Array = source.vertices.duplicate()
 	var indices: PackedInt32Array = source.indices
@@ -58,7 +58,7 @@ static func part_mesh(part: String) -> PrimitiveMesh:
 
 
 static func glass() -> StandardMaterial3D:
-	# CreatureBall3D's rd.glb shell skin, not the character's opaque grey skin.
+	# Recreated source glass material on the face-sharing character shells.
 	var mat := StandardMaterial3D.new()
 	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED

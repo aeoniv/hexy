@@ -9,6 +9,7 @@ const CORDS: Array = [[0, 5], [0, 7], [0, 10], [0, 11], [1, 5], [1, 7], [1, 8], 
 	[4, 9], [4, 11], [5, 9], [5, 11], [6, 8], [6, 10], [7, 8], [7, 10]]
 var tips: Array[MeshInstance3D] = []
 var struts: Array[MeshInstance3D] = []
+var absent_marks: Array[Node3D] = []
 var cords: Array[MeshInstance3D] = []
 var lines: Array = [null, null, null, null, null, null]
 var heading: Variant = null
@@ -30,13 +31,19 @@ func _init() -> void:
 		tips.append(Members.tip(self, "Tip%d" % i, Vector3.ZERO, 0.034, cyan))
 	for i in range(6):
 		struts.append(Members.rod(self, "Strut%d" % i, 0.024, Members.material(Color("595959"), true)))
+		var mark := Node3D.new()
+		mark.name = "Absent%d" % i
+		add_child(mark)
+		for j in range(2):
+			Members.rod(mark, "Slash%d" % j, 0.003, Members.material(Color("8b9eae")))
+		absent_marks.append(mark)
 	for i in range(24):
 		cords.append(Members.rod(self, "Cord%d" % i, 0.004, Members.material(Color("33d9ff"))))
 	set_lines(lines.duplicate())
 	advance(0.0)
 
 
-## null means unknown: dim rest geometry, never an inferred open/closed length.
+## null means unknown: a small X at the member centre, with no measured span.
 func set_lines(values: Array) -> void:
 	var points: Array[Vector3] = rest_vertices()
 	for i in range(6):
@@ -55,6 +62,12 @@ func set_lines(values: Array) -> void:
 		mat.emission = Color("d9941f") if lines[i] == true else Color("1a73cc")
 		mat.emission_energy_multiplier = 1.2 if lines[i] == true else 1.0
 		struts[i].set_meta("absent", lines[i] == null)
+		struts[i].visible = lines[i] != null
+		absent_marks[i].visible = lines[i] == null
+		absent_marks[i].position = mid * SCALE
+		var slash: float = 0.016
+		Members.endpoints(absent_marks[i].get_child(0), Vector3(-slash,-slash,0), Vector3(slash,slash,0))
+		Members.endpoints(absent_marks[i].get_child(1), Vector3(-slash,slash,0), Vector3(slash,-slash,0))
 	for i in range(12):
 		tips[i].position = points[i]
 	for i in range(6):

@@ -72,7 +72,11 @@ func _initialize() -> void:
 		check(isolated, "line %d alone controls strut %d, +/-15 percent" % [line+1,line+1])
 		ball.set_lines([])
 		var mat: StandardMaterial3D = ball.struts[line].material_override
-		check(ball.struts[line].get_meta("absent") and mat.albedo_color == Color("595959") and not mat.emission_enabled and is_equal_approx(ball.struts[line].basis.y.length(),length), "absent line %d: grey unlit rest member" % [line+1])
+		var mark: Node3D = ball.absent_marks[line]
+		var small_x: bool = mark.visible and mark.get_child_count() == 2
+		for slash: MeshInstance3D in mark.get_children():
+			small_x = small_x and slash.visible and slash.basis.y.length() < length * 0.2
+		check(ball.struts[line].get_meta("absent") and not ball.struts[line].visible and small_x and mark.position.distance_to(ball.struts[line].position) < 0.00001, "absent line %d: hidden measured strut, short X at its centre" % [line+1])
 	ball.free()
 	var body = Body.new()
 	check(body.cells.size() == 11, "eleven original part meshes loaded")

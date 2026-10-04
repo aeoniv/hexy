@@ -93,6 +93,8 @@ func hit_at(p: Vector2, box: Vector2) -> Dictionary:
 			return {"do": "anchor"}
 	for i in range(brain.struts.size()):
 		var rod: MeshInstance3D = brain.struts[i]
+		if not rod.visible:
+			continue
 		var a: Vector2 = camera.unproject_position(rod.to_global(Vector3(0,-0.5,0)))
 		var b: Vector2 = camera.unproject_position(rod.to_global(Vector3(0,0.5,0)))
 		if point.distance_to(Geometry2D.get_closest_point_to_segment(point,a,b)) <= 10.0:

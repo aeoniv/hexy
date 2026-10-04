@@ -11,8 +11,8 @@ extends SceneTree
 ##   navigate    the prototype's gestures and ADJ table reach all 8 states;
 ##               a turn is a rotation that ends exactly on the target face's
 ##               ROT; a move during the turn is ignored
-##   core        the tensegrity: 12 vertices (3 golden rectangles), 6 struts,
-##               24 cords all of length ICO, each vertex on 4 cords + 1 strut
+##   core        the built 3D brain: 12 tips, 6 struts, 24 cords,
+##               equal rest edges, each tip on 4 cords + 1 strut
 ##   absent      with the ring holding nothing: every face's absent drawing
 ##               and words, dials dashed '—', no card (row kept), the chat
 ##               line the prototype's frame text
@@ -28,6 +28,7 @@ const Ring = preload("res://scripts/integration/ring.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const CubeView = preload("res://ui/cube_view.gd")
+const CreatureBall = preload("res://scripts/creature/creature_ball_3d.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const CFG: String = "user://test_screen.cfg"
 const RECEIPTS: String = "user://test_screen_receipts.json"
@@ -294,30 +295,29 @@ func _test_turn() -> void:
 
 
 func _test_core() -> void:
-	var v: Array[Vector3] = CubeView.ico_verts()
-	check(v.size() == 12 and CubeView.STRUT_PAIRS.size() == 6 and CubeView.CORDS.size() == 24, "tensegrity: 12 nodes, 6 struts, 24 cords")
-	var lens_ok: bool = true
-	var deg: Array[int] = []
-	deg.resize(12)
-	for c in CubeView.CORDS:
-		lens_ok = lens_ok and absf(v[int(c[0])].distance_to(v[int(c[1])]) - CubeView.ICO) < 1e-3
-		deg[int(c[0])] += 1
-		deg[int(c[1])] += 1
-	var strut_ok: bool = true
-	for s in CubeView.STRUT_PAIRS:
-		strut_ok = strut_ok and absf(v[int(s[0])].distance_to(v[int(s[1])]) - CubeView.ICO) < 1e-3
-		deg[int(s[0])] += 10
-		deg[int(s[1])] += 10
-	check(lens_ok and deg.all(func(d: int) -> bool: return d == 14), "tensegrity: every cord = ICO 110; each node on 4 cords and 1 strut")
-	var rects: int = 0
-	for axis in range(3):
-		var zero: int = 0
-		for p in v:
-			if absf(p[axis]) < 1e-6:
-				zero += 1
-		if zero == 4:
-			rects += 1
-	check(rects == 3 and strut_ok, "tensegrity: 3 golden rectangles (4 vertices on each axis plane), struts their short sides")
+	var brain = CreatureBall.new()
+	var tips: Array[MeshInstance3D] = brain.tips
+	var members: Array = brain.struts + brain.cords
+	check(tips.size() == 12 and brain.struts.size() == 6 and brain.cords.size() == 24, "built tensegrity: 12 tips, 6 struts, 24 cords")
+	var degree: Array[int] = []
+	degree.resize(tips.size())
+	var length: float = brain.struts[0].basis.y.length()
+	var equal: bool = true
+	var attached: bool = true
+	for member: MeshInstance3D in members:
+		var rod_length: float = member.basis.y.length()
+		equal = equal and is_equal_approx(rod_length, length)
+		for sign_y: float in [-0.5, 0.5]:
+			var endpoint: Vector3 = member.transform * Vector3(0, sign_y, 0)
+			var found: int = -1
+			for i in range(tips.size()):
+				if tips[i].position.distance_to(endpoint) < 0.00001:
+					found = i
+			attached = attached and found >= 0
+			if found >= 0:
+				degree[found] += 1
+	check(equal and attached and degree.all(func(d: int) -> bool: return d == 5), "built tensegrity: equal members and five attached edges per tip")
+	brain.free()
 
 
 func _test_absent() -> void:

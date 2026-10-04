@@ -36,6 +36,11 @@ func run() -> void:
 	check(stage.key.light_color==Color(0.9,0.95,1) and is_equal_approx(stage.key.light_energy,1.2) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.6) and not stage.fill.shadow_enabled and stage.camera.fov==52.0, "source home light colours, energies, no shadows and 52 degree camera")
 	check((-stage.key.basis.z).y<0, "K2 corrected key light points downward")
 	var brain = stage.creature.body.brain
+	brain.set_lines([null, false, false, false, false, false])
+	var hidden_mid: Vector2 = stage.camera.unproject_position(brain.struts[0].global_position)
+	var absent_hit: Dictionary = stage.hit_at(hidden_mid, Vector2(stage.size))
+	check(not (absent_hit.get("do") == "strut" and absent_hit.get("i") == 0), "absent marker cannot be hit as its strut")
+	brain.set_lines([])
 	brain.heading=1.0
 	brain.yaw=0
 	brain.advance(1.0)
@@ -70,5 +75,7 @@ func run() -> void:
 		print("PICTURES unavailable: DisplayServer=%s; ViewportTexture.get_image() returned %s. No phase PNGs fabricated." % [DisplayServer.get_name(), "null" if picture==null else "empty"])
 	else:
 		print("PICTURES: rendering available; phase capture can use set_growth(0..4)")
+	var capture_script: Script = load("res://tools/creature_shots.gd")
+	check(capture_script != null, "windowed phase capture tool parses")
 	screen.free()
 	quit(1 if failed else 0)

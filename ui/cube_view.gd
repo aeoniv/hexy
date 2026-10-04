@@ -4,7 +4,6 @@ extends Control
 ##
 ## The cube and its flat faces keep their CSS projection. The integration
 ## shell hands in the real 3D creature viewport; no core is projected here.
-## The static ico_verts/edge tables remain only for the existing parity test.
 ##
 ## GEOMETRY (CSS px x u):
 ##   edge      0.94 x min(scene w, scene h - 24) (engine.ts:85 cubeEdge),
@@ -35,12 +34,6 @@ const CoreFace = preload("res://ui/faces/face_hexy.gd")
 
 ## interface.css:315 .stage perspective.
 const PERSPECTIVE: float = 1400.0
-## engine.ts:39-70.
-const PHI: float = 1.618033988749895
-const ICO: float = 110.0
-const STRUT_PAIRS: Array = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]
-const CORDS: Array = [[0, 5], [0, 7], [0, 10], [0, 11], [1, 5], [1, 7], [1, 8], [1, 9], [2, 4], [2, 6], [2, 10], [2, 11],
-	[3, 4], [3, 6], [3, 8], [3, 9], [4, 9], [4, 11], [5, 9], [5, 11], [6, 8], [6, 10], [7, 8], [7, 10]]
 const MOVE_PX: float = 40.0
 const HOLD_MS: int = 600
 const DOUBLE_MS: int = 300
@@ -70,15 +63,6 @@ var top_layer: Control = null
 
 var _press: Dictionary = {}
 var _last_tap_ms: int = -10000
-
-
-static func ico_verts() -> Array[Vector3]:
-	var h: float = 0.5 * ICO
-	var g: float = PHI * 0.5 * ICO
-	var out: Array[Vector3] = [Vector3(-h, g, 0), Vector3(h, g, 0), Vector3(-h, -g, 0), Vector3(h, -g, 0),
-		Vector3(0, -h, g), Vector3(0, h, g), Vector3(0, -h, -g), Vector3(0, h, -g),
-		Vector3(g, 0, -h), Vector3(g, 0, h), Vector3(-g, 0, -h), Vector3(-g, 0, h)]
-	return out
 
 
 func _init() -> void:
