@@ -20,7 +20,7 @@ extends SceneTree
 const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memory.gd")
 
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
-const REAL_PACK := "D:/ix64-models/hexy/ffbrain-flywire-v1"
+const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # B1: the rebuilt pack inside the app; rows 0..2077 are v1 byte for byte
 const C := 2
 const T := 32
 
