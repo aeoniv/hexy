@@ -41,6 +41,49 @@ static func tap_cast(seed: int) -> Dictionary:
 	return {"bits": bits, "moving": moving, "throws": throws}
 
 
+## (B8, D47) THE CAST FROM NOISE: three coins for each line, drawn from bytes
+## handed in (on the phone, the motion sensor's noise); three alike and that
+## line of the present figure changes -- one chance in four. No random number
+## generator of its own (tap_cast above keeps the original's): the same bytes
+## give the same cast.
+##
+## The bits are read in order, bit 0 of byte 0 first (bit n is bit n % 8 of
+## byte n / 8). Line i (0 = bottom) reads bits 6i .. 6i + 5; its coin k is the
+## parity of bits 6i + 2k and 6i + 2k + 1, so a noise bit that leans by e
+## leans the coin by only 2e^2. Six lines read 36 bits: the first
+## NOISE_BYTES bytes. Fewer bytes, or bytes all of one value (no noise at
+## all): no cast, {}.
+## {bits: the present figure, moving: the lines that change, throws,
+##  figure: the figure cast, coins: the 18 coins, line 1's three first,
+##  1 = heads}
+const NOISE_COINS: int = 3
+const NOISE_BITS_PER_COIN: int = 2
+const NOISE_BYTES: int = 5
+
+
+static func noise_cast(present: int, noise: PackedByteArray) -> Dictionary:
+	if noise.size() < NOISE_BYTES or noise.count(noise[0]) == noise.size():
+		return {}
+	present &= 63
+	var moving: int = 0
+	var coins: Array[int] = ([] as Array[int])
+	for i in range(6):
+		var heads: int = 0
+		for k in range(NOISE_COINS):
+			var n: int = (i * NOISE_COINS + k) * NOISE_BITS_PER_COIN
+			var coin: int = _noise_bit(noise, n) ^ _noise_bit(noise, n + 1)
+			coins.append(coin)
+			heads += coin
+		if heads == 0 or heads == NOISE_COINS:
+			moving |= 1 << i
+	return {"bits": present, "moving": moving, "throws": throws_of(present, moving),
+		"figure": transform(present, moving), "coins": coins}
+
+
+static func _noise_bit(noise: PackedByteArray, n: int) -> int:
+	return (noise[n >> 3] >> (n & 7)) & 1
+
+
 ## Two elections become one figure: machine is the lower (inner) trigram,
 ## human is the upper (outer) trigram.
 static func sense_cast(machine_scores: Array[float], human_scores: Array[float], prev_bits: int = -1) -> Dictionary:

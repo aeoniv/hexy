@@ -100,6 +100,9 @@ const OWN: PackedStringArray = [
 	"res://tests/journal/test_wallet.gd",
 	"res://tests/journal/test_wallet_merge.gd",
 	"res://tests/journal/test_wallet_trust.gd",
+	# build-order B8 (the lines' history and the oracle, pure part)
+	"res://tests/q6/test_oracle_forecast.gd",
+	"res://tests/journal/test_lines_history.gd",
 ]
 
 var failed: bool = false
