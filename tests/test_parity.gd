@@ -79,6 +79,10 @@ const OWN: PackedStringArray = [
 	"res://tests/android/test_version_stamp.gd",
 	"res://tests/android/test_plugin_versions.gd",
 	"res://tests/voice/test_plugin_seam_traps.gd",
+	# build-order B16 (the hour's figure, pure part): merged without its line here
+	"res://tests/q6/test_hour_figure.gd",
+	# build-order B17 / B18 (birth figure and match, pure parts)
+	"res://tests/q6/test_birth_figure.gd",
 ]
 
 var failed: bool = false
