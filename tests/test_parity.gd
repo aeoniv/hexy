@@ -92,6 +92,7 @@ const OWN: PackedStringArray = [
 	# build-order B10 (the wallet's web of signed entries, pure part)
 	"res://tests/journal/test_wallet.gd",
 	"res://tests/journal/test_wallet_merge.gd",
+	"res://tests/journal/test_wallet_trust.gd",
 ]
 
 var failed: bool = false
