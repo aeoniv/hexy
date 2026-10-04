@@ -87,8 +87,8 @@ func offset_ms() -> int:
 ## The room's clock. This is the number every cast is stamped with.
 func now_ms() -> int:
 	# PORT CUT (s3 mesh): was Clock.now_ms() (scripts/core/clock.gd, not mesh),
-	# which is exactly Time.get_ticks_msec().
-	return Time.get_ticks_msec() + offset_ms()
+	# (B1) it is again: the one clock.
+	return Clock.now_ms() + offset_ms()
 
 
 ## How far apart the samples are — a rough confidence. 0 with fewer than two.

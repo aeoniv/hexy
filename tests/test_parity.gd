@@ -66,6 +66,12 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_prompt_ack.gd",
 	"res://tests/mesh/test_mesh_bounds.gd",
 	"res://tests/brain/test_ffbrain_lines.gd",
+	# (B1 clock and stepper)
+	"res://tests/test_one_clock.gd",
+	"res://tests/senses/test_clock_frame.gd",
+	"res://tests/senses/test_clock_stamps.gd",
+	"res://tests/brain/test_brain_realtime.gd",
+	"res://tests/brain/test_brain_still_realpack.gd",
 ]
 
 var failed: bool = false

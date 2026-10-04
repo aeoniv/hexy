@@ -493,7 +493,7 @@ func bus_hour() -> float:
 func wall_hour() -> float:
 	if wall_hour_fn.is_valid():
 		return fposmod(float(wall_hour_fn.call()), 24.0)
-	var t: Dictionary = Time.get_time_dict_from_system()
+	var t: Dictionary = Clock.the().local_time()
 	return float(t.get("hour", 12)) + float(t.get("minute", 0)) / 60.0 \
 		+ float(t.get("second", 0)) / 3600.0
 

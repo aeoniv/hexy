@@ -53,7 +53,7 @@ func step() -> void:
 	# ring waits (the screen keeps drawing "saving ...").
 	if model != null and model.saving_now():
 		return
-	var now: int = Time.get_ticks_msec()
+	var now: int = ring.clock_ms()
 	last = ring.tick(now)
 	model.update(last, now)
 	if screen != null and screen.get("model") != null:

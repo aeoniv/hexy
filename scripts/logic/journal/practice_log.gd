@@ -30,7 +30,7 @@ func load_rows() -> void:
 ## Appends one report; returns whether it is on disk.
 func append(report: Dictionary, at_unix_ms: int = -1) -> bool:
 	if at_unix_ms < 0:
-		at_unix_ms = int(Time.get_unix_time_from_system() * 1000.0)
+		at_unix_ms = Clock.wall_now_ms()
 	# Three separate facts, never merged: what the sensor confirmed (count or
 	# bool; null when there was no sensor), whether the person self-reported,
 	# and how long the timer ran.

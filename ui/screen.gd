@@ -145,7 +145,7 @@ func _saving() -> bool:
 func refresh(now_ms: int = -1) -> void:
 	if model == null:
 		return
-	var now: int = Time.get_ticks_msec() if now_ms < 0 else now_ms
+	var now: int = Clock.now_ms() if now_ms < 0 else now_ms
 	layout()
 	var st: int = int(model.get("state"))
 	var hold: int = int(model.get("dial_hold"))
@@ -168,7 +168,7 @@ func _moving(now: int) -> bool:
 
 
 func _process(_dt: float) -> void:
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if absf(keyboard_height() - _kb_h) > 0.5:
 		refresh(now)
 	# A Save running on its worker: its answer lands here.
@@ -220,7 +220,7 @@ func dial_values(i: int) -> Array:
 func gesture(kind: String, arg: Variant) -> void:
 	if model == null:
 		return
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	match kind:
 		"dial":
 			model.call("tap_dial", int(arg), now)
@@ -313,7 +313,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		return
 	var k: Key = (event as InputEventKey).keycode
 	if k >= KEY_1 and k <= KEY_8:
-		model.call("key", int(k - KEY_1) + 1, Time.get_ticks_msec())
+		model.call("key", int(k - KEY_1) + 1, Clock.now_ms())
 		refresh()
 		get_viewport().set_input_as_handled()
 

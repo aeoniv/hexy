@@ -5,7 +5,7 @@ class_name LanMesh
 ## so callers never know which backend carried the event.
 ##
 ## PORT CUT (s3 mesh): the frozen file read Clock.now_ms() (scripts/core/clock.gd,
-## not a mesh file). That function is exactly Time.get_ticks_msec(), so the
+## not a mesh file). (B1) It reads the one clock again, Clock.now_ms(), so the
 ## engine's ticker is read here directly: same numbers, no load across layers.
 
 signal peer_found(id: String, peer_name: String)
@@ -105,7 +105,7 @@ func _process(delta: float) -> void:
 		var parsed = JSON.parse_string(pkt.get_string_from_utf8())
 		if parsed is Dictionary:
 			_handle(parsed, from_ip, from_port)
-	var now := Time.get_ticks_msec() / 1000.0
+	var now := Clock.now_ms() / 1000.0
 	_expire_peers(now)
 
 
@@ -129,7 +129,7 @@ func _handle(m: Dictionary, from_ip: String, from_port: int = -1) -> void:
 			if fresh and _peers.size() >= MAX_PEERS:
 				return
 			_peers[pid] = {"ip": from_ip, "port": int(m.get("port", 0)),
-				"name": m.get("name", "?"), "last_seen": Time.get_ticks_msec() / 1000.0}
+				"name": m.get("name", "?"), "last_seen": Clock.now_ms() / 1000.0}
 			if fresh:
 				peer_found.emit(pid, m.get("name", "?"))
 				peer_proximity.emit(pid, "touch" if _same_host(from_ip) else "room")
@@ -144,7 +144,7 @@ func _handle(m: Dictionary, from_ip: String, from_port: int = -1) -> void:
 			# spoofer knowing only the pid cannot inject from elsewhere.
 			if from_ip != _peers[pid].ip or (from_port >= 0 and from_port != _peers[pid].port):
 				return
-			_peers[pid].last_seen = Time.get_ticks_msec() / 1000.0
+			_peers[pid].last_seen = Clock.now_ms() / 1000.0
 			var seq_value: Variant = m.get("seq", null)
 			var data: Variant = m.get("data", null)
 			# All senders use a positive, monotonically increasing integer. Reject

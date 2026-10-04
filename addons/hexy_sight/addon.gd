@@ -51,7 +51,7 @@ func attach(bus: Dictionary) -> void:
 		_sub_id = int(_topic.subscribe(TOPIC_BODY, _on_body))
 		if HexyAddon.msg_schema != null:
 			_topic.publish(TOPIC_SENSE, HexyAddon.msg_schema.sense(ORGAN, DOOR,
-				Time.get_ticks_usec() * 1000, 0.0, {"source": "none"}))
+				Clock.now_ns(), 0.0, {"source": "none"}))
 
 
 func detach() -> void:

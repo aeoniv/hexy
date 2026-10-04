@@ -517,7 +517,7 @@ func _forget() -> void:
 
 
 static func _now_s() -> float:
-	return float(Time.get_ticks_msec()) / 1000.0
+	return float(Clock.now_ms()) / 1000.0
 
 
 func _fresh(at_s: float) -> bool:

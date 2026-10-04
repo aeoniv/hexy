@@ -90,6 +90,9 @@ var VALUES: Dictionary = {
 		func() -> Variant: return load("res://scripts/integration/config.gd").peek()],
 	"Wmn.config_peek": ["res://scripts/logic/mesh/wmn.gd", "config_peek", Callable(),
 		func() -> Variant: return Callable(load("res://scripts/integration/config.gd"), "peek")],
+	## (B1) q6 reads no clock: the local day is handed in from the one clock.
+	"OracleTendency.day_source": ["res://scripts/logic/q6/oracle_tendency.gd", "day_source", Callable(),
+		func() -> Variant: return Callable(load("res://scripts/logic/senses/clock.gd"), "local_day_now")],
 }
 
 var failed: bool = false

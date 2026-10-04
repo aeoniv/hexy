@@ -92,7 +92,7 @@ var _peer_src := {}
 var _peer_cls := {}
 ## transport peer id -> the ONE word shown for that link. See `peer_named`.
 var _peer_names := {}
-## fabric src id -> Time.get_ticks_msec() of the last envelope heard naming
+## fabric src id -> Clock.now_ms() of the last envelope heard naming
 ## it, direct or relayed. Used to age out indirect peers; see STALE_PEER_MSEC.
 var _peer_last_seen := {}
 
@@ -313,7 +313,7 @@ func peer_stage_by_src() -> Dictionary:
 ## gone. Peers with a live direct link are skipped — their own disconnect
 ## handles cleanup and a clock should never race that.
 func _prune_stale_relayed_peers() -> void:
-	var now := Time.get_ticks_msec()
+	var now := Clock.now_ms()
 	var direct_srcs := {}
 	for tid in _peer_src:
 		direct_srcs[String(_peer_src[tid])] = true
@@ -368,7 +368,7 @@ func _on_transport_event(peer_id: String, data: Dictionary) -> void:
 		peer_headings[src_id] = h_val
 		peer_respirations[src_id] = oa_val
 		peer_bio[src_id] = body_dict.duplicate(true)
-		_peer_last_seen[src_id] = Time.get_ticks_msec()
+		_peer_last_seen[src_id] = Clock.now_ms()
 		swarm_heading_received.emit(src_id, h_val, oa_val)
 		_prune_stale_relayed_peers()
 
@@ -428,8 +428,8 @@ static func bio_payload(heading_rad: float, oa: float, habit_bias: Array = [],
 		"oa": snappedf(oa, 0.001),
 		"habit_bias": habit,
 		# PORT CUT (s3 mesh): was Clock.now_ms() (scripts/core/clock.gd, not
-		# mesh), which is exactly Time.get_ticks_msec().
-		"t": Time.get_ticks_msec(),
+		# mesh); (B1) it is again: the one clock.
+		"t": Clock.now_ms(),
 		"phase": _wire_phase(phase),
 		"stage": stage if stage >= 0 else -1,
 	}

@@ -140,7 +140,7 @@ var held = HeldActsScript.new()
 ## The wall clock in unix ms (TEST SEAM: a test hands in its own, on the
 ## instance or, for what runs while the ring is built, as wall_override).
 static var wall_override: Callable = Callable()
-var wall_ms: Callable = wall_override if wall_override.is_valid() 	else func() -> int: return int(Time.get_unix_time_from_system() * 1000.0)
+var wall_ms: Callable = wall_override if wall_override.is_valid() 	else func() -> int: return Clock.wall_now_ms()
 ## Where the skills and the practice log live (TEST SEAM: set before the ring
 ## is built; the product keeps the defaults).
 static var skills_path: String = SkillStoreScript.DEFAULT_PATH
@@ -341,7 +341,7 @@ func _learned(r: Dictionary) -> Dictionary:
 	var committed: Dictionary = {}
 	var cooldown_h: int = _cfg_int("learn.skill_cooldown_h", 24)
 	var last_at: int = _last_credit_ms(String(c.skill))
-	var now_unix: int = int(Time.get_unix_time_from_system() * 1000.0)
+	var now_unix: int = Clock.wall_now_ms()
 	if last_at >= 0 and now_unix - last_at < cooldown_h * 3_600_000:
 		committed = {"ok": false, "fed": false,
 			"reason": "%s already restored %s in the last %d h (learn.skill_cooldown_h)" % [String(c.name), String(c.need), cooldown_h]}
@@ -492,7 +492,7 @@ func after_step(state: Dictionary, now_ms: int) -> Array:
 func commit_links(links: Array, now_ms: int) -> Array:
 	var r: Object = ring()
 	var out: Array = []
-	var day: String = Time.get_date_string_from_unix_time(int(int(wall_ms.call()) / 1000))
+	var day: String = Clock.the().local_date_of(int(wall_ms.call()))
 	var cap: int = _cfg_int("mesh.link_receipts_per_day", 3)
 	for link in links:
 		var cid: String = "link:%s:%s" % [String(link.id), day]

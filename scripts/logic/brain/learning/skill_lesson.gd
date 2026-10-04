@@ -476,7 +476,7 @@ func teach(window: Dictionary, values: PackedFloat32Array, user_label: String) -
 		"bag": int(scored.get("bag", 0)),
 		"user_label": user_label,
 		"absorbed": false,
-		"ts_mono": float(Time.get_ticks_msec()) / 1000.0,
+		"ts_mono": float(Clock.now_ms()) / 1000.0,
 		"exemplars_at_score": _yes_count,
 		"engine_verdicts": {"mb": taught_mb.duplicate(true)},
 	}
@@ -552,7 +552,7 @@ func attach_embedder(node: Object) -> void:
 ## The three consequences of a recognised window, in one place so score() and
 ## any future caller cannot get one of them and miss the others.
 func _on_recognized(values: PackedFloat32Array, s: float) -> void:
-	_last_recognized_ms = Time.get_unix_time_from_system() * 1000.0
+	_last_recognized_ms = float(Clock.wall_now_ms())
 	_publish_skill_sense(s, "recognized")
 	_remember_episode(values, s)
 
@@ -577,7 +577,7 @@ func last_scored_ms() -> int:
 func _publish_skill_sense(s: float, event: String) -> void:
 	if _topic == null or not _topic.has_method("publish") or msg_schema == null:
 		return
-	var t_ns: int = Time.get_ticks_usec() * 1000
+	var t_ns: int = Clock.now_ns()
 	_topic.publish(BUS_TOPIC_SENSE, msg_schema.call("sense", SENSE_ORGAN, SENSE_DOOR, t_ns, s,
 		{"name": skill_name_now(), "skill_id": skill_id, "event": event}))
 
@@ -686,7 +686,7 @@ func _remember_name(name: String) -> void:
 		# so recall_skills() can never find it by one.
 		payload["unkeyed"] = true
 		store.entries.append({"text": name, "hash": PackedInt32Array(),
-			"meta": payload, "t": int(Time.get_unix_time_from_system()), "used": 0})
+			"meta": payload, "t": Clock.wall_now_s(), "used": 0})
 	else:
 		store.remember(name, vec, payload)
 	_reindex_names()
@@ -968,7 +968,7 @@ func export_skill_record(for_skill_id: String = "") -> Dictionary:
 		"version": SKILL_RECORD_VERSION,
 		"skill_id": for_skill_id,
 		"from_peer": peer_id(),
-		"ts": int(Time.get_unix_time_from_system()),
+		"ts": Clock.wall_now_s(),
 		"skill": skill,
 	}
 	# N8 step 10: the human-confirmed name rides on the WRAPPER, never inside
@@ -1095,7 +1095,7 @@ func _log_provenance(id: String, record: Dictionary, skill: Dictionary) -> void:
 		"no": int(skill.get("no", 0)),
 		"ts": int(record.get("ts", 0)),
 		"revision": _revision,
-		"ts_mono": float(Time.get_ticks_msec()) / 1000.0,
+		"ts_mono": float(Clock.now_ms()) / 1000.0,
 	}
 	_observations.append(observation)
 	_observations = _SkillMemoryPolicy.trim_observation_log(_observations, OBSERVATION_RING)

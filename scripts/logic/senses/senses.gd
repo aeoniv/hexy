@@ -223,7 +223,7 @@ func bind_bus(topic: Object) -> void:
 func _now_ms() -> int:
 	if skill_clock_ms.is_valid():
 		return int(skill_clock_ms.call())
-	return Time.get_ticks_msec()
+	return Clock.now_ms()
 
 
 ## THE ONE MESSAGE THIS FILE LISTENS FOR. Everything else on /sense (ocelli,
@@ -480,7 +480,7 @@ func telemetry_from_input() -> Dictionary:
 		if hd >= 0.0:
 			t["heading_deg"] = hd
 
-	var clock: Dictionary = Time.get_time_dict_from_system()
+	var clock: Dictionary = Clock.the().local_time()
 	t["local_hour"] = float(clock.get("hour", 12)) + float(clock.get("minute", 0)) / 60.0
 	t["offset_ms"] = 0.0
 
@@ -597,7 +597,7 @@ func sample(now_ms: int) -> Dictionary:
 			why.append("no reading yet")
 	return {
 		"time_ms": now_ms,
-		"clock": {"source": "system_clock", "time_ms": now_ms},
+		"clock": {"source": Clock.the().source(), "base": Clock.BASE, "time_ms": now_ms},
 		"signals": signals,
 		"lines": lines,
 		"human": bits if complete else null,
@@ -683,10 +683,13 @@ func feed_addons(readings: Dictionary, now_ms: int) -> Dictionary:
 ## default place, never "still" for a body nobody sensed.
 ##   place  null: no location source in this build (ixloc is a native plugin
 ##          that is not in it)
-##   time   the system clock: t_ms on the ring's clock and the local hour
+##   time   the one clock's local-time frame: t_ms on the ring's clock (base
+##          engine_ticks), the local hour, the zone (B1, AC-SIXG6)
+##   day    the one clock's local-day frame: the local day and date, the zone
+##          (habits, coins and the hourly history count days on it)
 ##   body   line 3's reading: moving (>= theta) or still, its level, its source
 func frame(now_ms: int) -> Dictionary:
-	var clock: Dictionary = Time.get_time_dict_from_system()
+	var clock: Dictionary = Clock.the().local_time(now_ms)
 	var body: Variant = null
 	var body_why: Variant = null
 	var b: Dictionary = _body_fed if _body_fed_ms == now_ms else body_reading(now_ms)
@@ -696,8 +699,10 @@ func frame(now_ms: int) -> Dictionary:
 		body_why = String(b["absent"])
 	return {
 		"place": null,
-		"time": {"t_ms": now_ms, "local_hour": float(clock.get("hour", 0)) + float(clock.get("minute", 0)) / 60.0,
-			"source": "system_clock"},
+		"time": {"frame": "local_time", "base": String(clock.base), "t_ms": now_ms,
+			"local_hour": float(clock.get("hour", 0)) + float(clock.get("minute", 0)) / 60.0,
+			"zone_minutes": int(clock.zone_minutes), "source": String(clock.source)},
+		"day": Clock.the().local_day(),
 		"body": body,
 		"why": {"place": "no location source: the ixloc plugin is not in this build", "body": body_why},
 	}

@@ -43,7 +43,7 @@ func remember(text: String, vec: PackedFloat32Array, meta: Dictionary = {}) -> D
 		"text": text,
 		"hash": hasher.hash(vec),
 		"meta": meta.duplicate(true),
-		"t": int(Time.get_unix_time_from_system()),
+		"t": Clock.wall_now_s(),
 	}
 	_use_clock += 1
 	e["used"] = _use_clock
@@ -91,7 +91,7 @@ func remember_code(code: PackedInt32Array, text: String, meta: Dictionary = {}) 
 		"text": text,
 		"hash": code.duplicate(),
 		"meta": meta.duplicate(true),
-		"t": int(meta["t"]) if meta.has("t") else int(Time.get_unix_time_from_system()),
+		"t": int(meta["t"]) if meta.has("t") else Clock.wall_now_s(),
 	}
 	_use_clock += 1
 	e["used"] = _use_clock

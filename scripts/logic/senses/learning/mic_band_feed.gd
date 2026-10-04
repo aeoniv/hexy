@@ -155,12 +155,12 @@ func arm() -> bool:
 		if not _held_door:
 			_last_error = REASON_BUSY
 			return false
-	var anchor = _anchor_override if _anchor_override != null 		else AnchorScript.capture(float(Time.get_ticks_usec()) / 1e6)
+	var anchor = _anchor_override if _anchor_override != null 		else AnchorScript.capture(Clock.seconds())
 	if anchor == null or not anchor.has_anchor():
 		_release_door()
 		_last_error = "clock_anchor_unavailable"
 		return false
-	_session_id = "studio-mic-%d" % Time.get_ticks_msec()
+	_session_id = "studio-mic-%d" % Clock.now_ms()
 	if not _plugin.is_connected("audio_observation", _on_audio_observation):
 		_plugin.connect("audio_observation", _on_audio_observation)
 	if not bool(_plugin.call("audio_capture_start", _session_id,

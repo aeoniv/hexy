@@ -107,6 +107,9 @@ func _spike() -> void:
 ## N15 §4: tendency_stats() is read-only and stamps today through observe().
 func _stats() -> void:
 	print("\n- tendency_stats")
+	# (B1) q6 reads no clock: the shell hands it the one clock's local day
+	# (scripts/integration/hand_ins.gd); this test does the same.
+	OracleTendency.day_source = Callable(Clock, "local_day_now")
 	var rig := _rig()
 	var before: Dictionary = rig.tendency_stats()
 	_check(int(before["days"]) == 0 and float(before["novelty_mean"]) == 0.0, "fresh rig: 0 days, novelty 0")
@@ -114,7 +117,8 @@ func _stats() -> void:
 		rig.step(_win(), _fill([0, 0, 0, 0, 0, 0]), 12, k * 1000)
 	var st: Dictionary = rig.tendency_stats()
 	_check(int(st["days"]) == 1, "five windows today -> 1 day (%d)" % int(st["days"]))
-	_check(rig.tendency.last_day == OracleTendency.today(), "stamped with today's unix day")
+	_check(rig.tendency.last_day == OracleTendency.today() and OracleTendency.today() == Clock.the().local_day_index(),
+		"stamped with today's local day, from the one clock")
 	for key in ["regularity_mean", "novelty_mean", "dawn_cast_days_ago", "surprise_falling_weeks", "week_means"]:
 		_check(st.has(key), "stats has %s" % key)
 	_check(float(st["novelty_mean"]) >= 0.0 and float(st["novelty_mean"]) <= 1.0, "novelty_mean in 0..1")

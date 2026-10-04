@@ -2,7 +2,7 @@ class_name ClockSource
 extends "res://scripts/logic/senses/learning/sources/sensor_source.gd"
 
 ## Wall-clock phase -> `ContextAdapter.build_clock_window`, 1 channel, one
-## value held across the window. Live feed: `Time.get_time_dict_from_system()`.
+## value held across the window. Live feed: the one clock's `Clock.the().local_time()`.
 ## Provider seam: `func() -> float` seconds of day.
 
 const _ContextAdapter := preload("res://scripts/logic/senses/learning/adapters/context_adapter.gd")
@@ -49,7 +49,7 @@ func _read_seconds_of_day() -> float:
 		if typeof(reading) in [TYPE_FLOAT, TYPE_INT]:
 			return float(reading)
 		return _seconds_of_day
-	var now := Time.get_time_dict_from_system()
+	var now := Clock.the().local_time()
 	return float(int(now.get("hour", 0)) * 3600 + int(now.get("minute", 0)) * 60
 		+ int(now.get("second", 0)))
 

@@ -39,8 +39,8 @@ func why() -> String:
 
 func refresh() -> void:
 	# PORT CUT (s3 mesh): the fallback was Clock.now_ms() (scripts/core/clock.gd,
-	# not mesh), which is exactly Time.get_ticks_msec().
-	var now := int(_now.call()) if _now.is_valid() else Time.get_ticks_msec()
+	# not mesh); (B1) it is again: the one clock.
+	var now := int(_now.call()) if _now.is_valid() else Clock.now_ms()
 	var reason := _closed_reason(now)
 	var next_open := reason.is_empty()
 	_why = "Recent real clock samples and measured output timing are ready." if next_open else reason

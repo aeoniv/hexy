@@ -34,7 +34,7 @@ extends Node
 ##
 ## THE CLOCK. poll(now_ms) is the only writer; the shell calls it on the
 ## ring's tick and, while this node is in the tree, _process calls it with
-## Time.get_ticks_msec() -- the same clock the app hands the ring. A poll
+## Clock.now_ms() -- the one clock, the same the app hands the ring. A poll
 ## earlier than 1/RATE_HZ after the last row is a no-op.
 ##
 ## TEST SEAMS (the SensorSource provider pattern): motion_provider -> {accel:
@@ -84,7 +84,7 @@ func _ready() -> void:
 
 
 func _process(_delta: float) -> void:
-	poll(Time.get_ticks_msec())
+	poll(Clock.now_ms())
 
 
 func _exit_tree() -> void:
@@ -119,7 +119,7 @@ func open_mic() -> Dictionary:
 	_mic_player.bus = MIC_BUS
 	add_child(_mic_player)
 	_mic_player.play()
-	_mic_opened_ms = Time.get_ticks_msec()
+	_mic_opened_ms = Clock.now_ms()
 	_mic_frame_ms = -1
 	_mic_zero = false
 	_mic_why = ""
@@ -185,7 +185,7 @@ func sound_reading(now_ms: int) -> Dictionary:
 	if _mic_player == null:
 		return {"absent": _mic_why}
 	if _mic_frame_ms < 0:
-		if _mic_opened_ms >= 0 and Time.get_ticks_msec() - _mic_opened_ms > MIC_SILENT_MS:
+		if _mic_opened_ms >= 0 and Clock.now_ms() - _mic_opened_ms > MIC_SILENT_MS:
 			return {"absent": "the microphone is open but the platform delivered no audio frames"}
 		return {"absent": "the microphone is opening"}
 	if now_ms - _mic_frame_ms > MIC_STALE_MS:

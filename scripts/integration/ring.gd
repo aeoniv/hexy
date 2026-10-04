@@ -107,6 +107,13 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 ## Telemetry keys only a motion/magnetic sensor can fill.
 const MOTION_KEYS: PackedStringArray = ["accel", "gravity", "gyro", "magnet", "heading_deg"]
 
+## (B1) THE ONE CLOCK (scripts/logic/senses/clock.gd), base engine_ticks. The
+## ring is handed one (a test's fake) or takes the clock in use, and installs
+## it with Clock.use BEFORE it builds anything, so every part it builds reads
+## time from this clock and no other. tick(now) is stamped on it: the app
+## ticks with ring.now_ms().
+var clock: Clock = null
+
 ## The techs and the parts the ring built. Set in _init, AFTER the wiring: a
 ## field initializer runs before _init.
 var config: Object = null
@@ -130,7 +137,9 @@ var _owns_config: bool = false
 var _closed: bool = false
 
 
-func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH) -> void:
+func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock = null) -> void:
+	clock = p_clock if p_clock != null else Clock.the()
+	Clock.use(clock)
 	HandIns.wire()
 	var had: Object = ConfigScript.peek()
 	if had != null:
@@ -156,6 +165,11 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 	if _closed or actions == null:
 		return {"ok": false, "reason": "the ring is closed"}
 	return actions.act(id, args)
+
+
+## Now on the ring's clock, ms on its base (engine_ticks).
+func clock_ms() -> int:
+	return clock.ticks_ms()
 
 
 func tick(now_ms: int) -> Dictionary:

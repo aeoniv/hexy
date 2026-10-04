@@ -530,9 +530,12 @@ func route_sense(msg: Dictionary) -> String:
 ## everything the bus handed it, and exactly two messages go out: the Body the
 ## six lines now are, and the Phase the clock now stands in.
 func bus_tick(now_ms: int, dt_sec: float = -1.0) -> void:
+	# B1: the time handed to the brain is the time that passed on the one
+	# clock since the last beat -- none on the first beat, when nothing has
+	# passed yet (it was one invented 16.6 ms frame).
 	var dt: float = dt_sec
 	if dt <= 0.0:
-		dt = maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0001) if _last_tick_ms >= 0 else 0.0166
+		dt = maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0) if _last_tick_ms >= 0 else 0.0
 	tick(now_ms)
 	if fly_brain != null:
 		fly_brain.bus_tick(dt)

@@ -204,7 +204,7 @@ func _on_observation(obs: Dictionary) -> void:
 
 func _request_visual(kind: String) -> void:
 	_event_counter += 1
-	var id := "sound-%d-%d" % [Time.get_ticks_usec(), _event_counter]
+	var id := "sound-%d-%d" % [Clock.now_us(), _event_counter]
 	if _pending_events.size() >= 16: _pending_events.clear()
 	_pending_events[id] = true
 	visual_requested.emit({"event_id": id, "visual_id": _visual, "kind": kind,
@@ -274,7 +274,7 @@ func _load() -> void:
 	_visual = String(parsed["visual_id"])
 
 func _now() -> float:
-	return float(_test_now) if _test_now != null else Time.get_ticks_usec() / 1000000.0
+	return float(_test_now) if _test_now != null else Clock.seconds()
 
 func _fail(message: String) -> bool:
 	_error = message
