@@ -163,6 +163,27 @@ func stats(now_day: int = -1) -> Dictionary:
 	}
 
 
+## (B8) COUNT ONE TRANSITION, nothing else: no hour score, no day stamp, no
+## read of the clock's hand-in. The oracle of the lines (oracle_forecast.gd)
+## counts its tables from the lines' history with this, on tables of its own
+## that are never saved.
+func add(prev_h: int, h: int) -> void:
+	prev_h &= 63
+	h &= 63
+	counts[prev_h * N + h] += 1
+	rows[prev_h] += 1
+
+
+## (B8) The figure that most often followed `h` (a tie goes to the lower
+## figure), or -1 when nothing ever followed it: an empty row has no follower
+## (_argmax would answer 0, a figure never seen there).
+func follower(h: int) -> int:
+	h &= 63
+	if rows[h] == 0:
+		return -1
+	return _argmax(h)
+
+
 func _argmax(prev_h: int) -> int:
 	var best := 0
 	var best_c := -1
