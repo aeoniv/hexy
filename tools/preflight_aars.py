@@ -14,7 +14,10 @@ It compares, per module, the newest mtime of the module's source (its src/
 tree: Kotlin, C++, CMakeLists, manifest; its build.gradle.kts; and the shared
 build files every module is built with: the root settings and build scripts and
 buildSrc) with each staged AAR, and refuses when the source is newer or an AAR
-is missing. It also holds addons/<mod>/bin/VERSION to the Kotlin's
+is missing. The AAR checked is the exact file the export plugin loads: the
+path addons/<mod>/export_plugin.gd returns from _get_android_libraries for
+that flavour, never "some .aar in the folder" (a newer unrelated AAR beside a
+stale shipped one must not pass). It also holds addons/<mod>/bin/VERSION to the Kotlin's
 PLUGIN_VERSION, the other half of the handshake scripts/logic/voice/seam.gd
 runs on the phone. It builds nothing: the fix is
 `bash tools/android/build_plugins.sh`.
@@ -84,18 +87,39 @@ def newest_source(root: str, mod: str) -> tuple[float, str]:
     return best, best_path
 
 
+def loaded_aars(root: str, mod: str) -> dict[str, str]:
+    """{flavour: path} of the AAR addons/<mod>/export_plugin.gd hands the export.
+
+    The paths are the string literals in _get_android_libraries, relative to
+    addons/ as Godot reads them; the flavour is the bin/<flavour>/ folder the
+    literal names. A flavour the export plugin does not name is absent.
+    """
+    path = os.path.join(root, "addons", mod, "export_plugin.gd")
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as fh:
+        text = fh.read()
+    m = re.search(r"func\s+_get_android_libraries\b.*?(?=\n\s*func\s|\Z)", text, re.S)
+    if not m:
+        return {}
+    out: dict[str, str] = {}
+    for lit in re.findall(r'"([^"]+\.aar)"', m.group(0)):
+        parts = lit.replace("\\", "/").split("/")
+        if len(parts) >= 3 and parts[0] == mod and parts[1] == "bin" and parts[2] in FLAVOURS:
+            out.setdefault(parts[2], os.path.join(root, "addons", *parts))
+    return out
+
+
 def staged(root: str, mod: str) -> list[tuple[str, float, str]]:
-    """[(flavour, mtime, path)] for each staged AAR; mtime -1 when missing."""
+    """[(flavour, mtime, path)] for the exact AAR the export plugin loads per
+    flavour; mtime -1 when that file is missing, path "" when the export
+    plugin names none."""
+    want = loaded_aars(root, mod)
     out = []
     for flavour in FLAVOURS:
-        d = os.path.join(root, "addons", mod, "bin", flavour)
-        found = ""
-        if os.path.isdir(d):
-            for name in sorted(os.listdir(d)):
-                if name.endswith(".aar"):
-                    found = os.path.join(d, name)
-                    break
-        out.append((flavour, os.path.getmtime(found) if found else -1.0, found))
+        found = want.get(flavour, "")
+        ts = os.path.getmtime(found) if found and os.path.isfile(found) else -1.0
+        out.append((flavour, ts, found))
     return out
 
 
@@ -138,9 +162,13 @@ def check(root: str, mod: str) -> list[str]:
     if src_ts == 0.0:
         return ["%s: no source under android_plugin/%s/src/" % (mod, mod)]
     for flavour, aar_ts, aar_path in staged(root, mod):
-        if aar_ts < 0:
-            bad.append("%s/%s: NO AAR STAGED -- addons/%s/bin/%s/ is empty"
+        if not aar_path:
+            bad.append("%s/%s: addons/%s/export_plugin.gd names no %s AAR in _get_android_libraries"
                        % (mod, flavour, mod, flavour))
+            continue
+        if aar_ts < 0:
+            bad.append("%s/%s: NO AAR STAGED -- %s, the file the export plugin loads, is missing"
+                       % (mod, flavour, os.path.relpath(aar_path, root)))
             continue
         if aar_ts < src_ts:
             bad.append("%s/%s: STALE -- source %s (%s) is newer than %s (%s)"
