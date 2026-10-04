@@ -18,7 +18,6 @@ extends SceneTree
 ##     eight EPG wedges, the giant fibre's shock, the P-EN yaw drive) -- and the
 ##     compass drive turns when the compass turns; with no compass, no turn and
 ##     no shock the same detectors read nothing.
-## The settled heading on the real pack is tested by the brain slice.
 ## Every file the rings write is in this test's own scratch folder.
 
 const Ring = preload("res://scripts/integration/ring.gd")
