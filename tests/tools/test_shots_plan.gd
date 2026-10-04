@@ -120,8 +120,18 @@ func _initialize() -> void:
 			disagree.append(Shots.wkey(w))
 	check(misplaced.is_empty(), "the probe puts a real model at each of the 24 places (%d misplaced: %s)" % [misplaced.size(), ", ".join(misplaced.slice(0, 3))])
 	check(swipes_seen > 0, "the probe saw bare space for a swipe somewhere (%d place x swipe pairs): it looks at a drawn screen, not at nothing" % swipes_seen)
-	check(centre_hit.size() == 6 and not (centre_hit.get(0, {}) as Dictionary).is_empty() and String((centre_hit.get(0, {}) as Dictionary).get("do", "")) == "allow",
-		"the screen is the fresh computer's: the Live face has Allow all on its centre (%s), as the base picture of 02 shows" % str(centre_hit.get(0, {})))
+	check(centre_hit.size() == 6 and (centre_hit.get(0, {}) as Dictionary).is_empty(),
+		"the screen is the fresh computer's: all six face centres were probed, and Live's centre has no action (%s)" % str(centre_hit.get(0, {})))
+	var due_live: ScreenModel = _placed(0, false, false)
+	var due_tick: Dictionary = _fresh_computer()
+	due_tick["allow_all"] = {"due": true}
+	due_live.update(due_tick, NOW)
+	screen.call("bind", due_live)
+	screen.call("refresh", NOW)
+	var due_cube: Control = screen.get("cube")
+	var due_hit: Dictionary = due_cube.call("face_action_at", due_cube.get("centre"))
+	check(String(due_live.face_view()["button"]) == "01 Hexy" and String(due_hit.get("do", "")) == "jump" and int(due_hit.get("n", -1)) == 1,
+		"when Allow all is due, Live's centre says 01 Hexy and jumps to 01, not Allow all (%s)" % str(due_hit))
 	check(disagree.is_empty(), "the tool's `_available` for the centre tap and the cube's own hit test agree on all six faces (%d differ: %s)" % [disagree.size(), ", ".join(disagree)])
 	var learn: Array = [ScreenModel.START_POS, false, false, 3]
 	var learn_centre: String = Shots.wkey(learn) + "centre"
@@ -260,8 +270,8 @@ func _placed(pos: int, core: bool, config: bool) -> ScreenModel:
 
 ## The tick of a fresh install on a computer, as the base pictures show it: the
 ## ring holds nothing (every field absent), only the keyboard reads (0.0) and
-## the microphone is not allowed yet (its tile says "allow", 02's centre says
-## so with Allow all). No sight, place, body or people reader exists here.
+## the microphone is not allowed yet (its tile says "allow"; 02's centre has
+## no button until Allow all is due). No sight, place, body or people reader exists here.
 func _fresh_computer() -> Dictionary:
 	return {"X": null, "H": null, "d": null, "k": null, "moving": null, "becoming": null, "geodesic": null,
 		"name_X": null, "number_X": null, "name_H": null, "number_H": null,

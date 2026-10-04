@@ -72,10 +72,9 @@ whatever happens.
 - The Godot profile is redirected to a scratch folder on drive D: (emptied
   before each run: `HEXY_SHOTS_PROFILE`, default D:/ix64-work/hexy-build/tmp),
   so the pictures are of a fresh install and the real profile is never touched.
-- `--after-allow` takes the same eight after the Allow all control was pressed
-  through the shell's own action (the permission card's button when the ring
-  raised one, else 02's own Allow all button; on a computer no Android dialog
-  exists), to set the fresh screen beside the screen after the tap.
+- `--after-allow` takes the same eight after the permission card's Allow all
+  on 01 was pressed through the shell's own action (on a computer no Android
+  dialog exists), to set the fresh screen beside the screen after the tap.
 - `--without=gear,key_8` takes gestures away: a control for the failure path
   (08 then cannot be reached: it is named, no file, exit 1).
 - A window opens on the desktop for the run (ten to sixty seconds, by the

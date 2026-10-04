@@ -38,9 +38,8 @@ extends SceneTree
 ## those gestures away (a control for the failure path: without the gear and
 ## the key 8, 08 cannot be reached, is named, and the exit code is 1).
 ##
-## --after-allow: first the Allow all control is pressed through the shell's
-## own action (the permission card's Allow all when the ring raised one, else
-## 02's own Allow all button; on a computer no Android dialog exists), then
+## --after-allow: first the permission card's Allow all on 01 is pressed
+## through the shell's own action (on a computer no Android dialog exists), then
 ## the same eight pictures are taken, so the fresh screen and the screen
 ## after the tap can be set side by side. If no Allow all control can be
 ## pressed it says so and takes nothing.
@@ -543,43 +542,19 @@ func _mouse(at: Vector2, down: bool, button: MouseButton = MOUSE_BUTTON_LEFT) ->
 ## Press the Allow all control through the shell's own action. "" when pressed
 ## and the model answered, else why not.
 func _press_allow() -> String:
-	var why: String = await _reach(2)
+	var why: String = await _reach(1)
 	if why != "":
-		return "02 not reached: " + why
+		return "01 not reached: " + why
 	await _settle()
 	var card: Dictionary = _model.card_view()
 	if bool(card["visible"]) and String(card["kind"]) == "permission":
 		_screen.gesture("card_accept", null)
 		await _wait_ms(1300)
-		if not bool(_model.folded.get(_model.state, false)):
+		if bool((_model.tick.get("allow_all", {}) as Dictionary).get("due", false)):
 			return "the permission card's Allow all was pressed and the card did not answer"
 		print("shots: --after-allow: the permission card's Allow all pressed")
 		return ""
-	var p: Variant = _allow_button()
-	if p == null:
-		return "02 draws no Allow all button and the ring raised no permission card"
-	var before: String = String(_model.chat_line(Clock.now_ms())["text"])
-	await _tap(_cube.get_global_rect().position + (p as Vector2))
-	await _wait_ms(1300)
-	var said: String = String(_model.chat_line(Clock.now_ms())["text"])
-	if said == before or said == _model.frame_text():
-		return "the tap on 02's Allow all button changed nothing the model says (line: %s)" % said
-	print("shots: --after-allow: 02's Allow all button pressed; the model says: %s" % said)
-	return ""
-
-
-## Where 02's own Allow all button is, in scene coordinates, or null.
-func _allow_button() -> Variant:
-	var face: Control = _cube.face
-	if face == null or _cube.face_state != 2:
-		return null
-	for h: Dictionary in face.get("hits"):
-		var a: Dictionary = h["action"]
-		if String(a.get("do", "")) == "allow":
-			var p: Vector2 = _cube.content.position + (h["rect"] as Rect2).get_center()
-			if String(_cube.face_action_at(p).get("do", "")) == "allow":
-				return p
-	return null
+	return "01 has no permission card with Allow all"
 
 
 # --- waiting, checking, saving ----------------------------------------------------------------------
