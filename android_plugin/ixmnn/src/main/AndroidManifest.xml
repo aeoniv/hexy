@@ -1,11 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-	<!-- The microphone, and only the microphone. Its reader ships in this
-	     plugin (AudioCapture, opened by audio_capture_start while Hexy is on
-	     screen, during a sound skill or a shared act: D34), so this is the one
-	     place RECORD_AUDIO is declared; export_presets.cfg does not declare it
-	     again (each permission is declared in exactly one plugin).
+	<!-- No permission is declared here. The microphone this plugin reads
+	     (AudioCapture, opened by audio_capture_start while Hexy is on screen,
+	     during a sound skill or a shared act: D34) is declared once, by
+	     export_presets.cfg (permissions/record_audio), and only while this
+	     plugin is turned on in project.godot; a permission is declared in
+	     exactly one place (tests/android/test_android_manifest.gd).
 
 	     Removed in the port (build-order step B2), each with its reason:
 	       FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and the
@@ -14,8 +15,8 @@
 	         while Hexy is on screen;
 	       POST_NOTIFICATIONS: the notification belonged to that service
 	         (step B13);
-	       ACTIVITY_RECOGNITION: no reader of the step sensors ships. -->
-	<uses-permission android:name="android.permission.RECORD_AUDIO" />
+	       ACTIVITY_RECOGNITION: no reader of the step sensors ships;
+	       RECORD_AUDIO: declared once, in export_presets.cfg. -->
 
 	<application>
 		<!-- See ixmesh's manifest: this meta-data is the only thing that makes

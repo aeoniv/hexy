@@ -1,0 +1,89 @@
+#!/usr/bin/env bash
+# build_plugins.sh -- build the three Android plugin AARs from source
+# (build-order step B2, slice 1) and stage them in addons/<mod>/bin/.
+#
+#   bash tools/android/build_plugins.sh            # ixmnn, ixmesh, ixloc
+#
+# Needs, named and never guessed (the build machine's env file sets them):
+#   JAVA_HOME          a JDK 17+ (Android Studio's jbr)
+#   ANDROID_HOME       the SDK; ixmnn's NDK is pinned in its build file
+#                      (27.0.12077973) and CMake 3.22.1 must be installed in it
+#   GRADLE_USER_HOME   the Gradle cache (on drive D: on the owner's machine)
+#   TMP / TEMP         a temp folder (on drive D: on the owner's machine)
+# Optional:
+#   HEXY_MNN_JNI_SRC   where MNN's prebuilt .so files sit (16 MB, never in
+#                      git); default: the original app's tree, read only
+#   HEXY_GODOT_TEMPLATES  the Godot 4.7.1 export templates folder
+#   HEXY_GRADLE        the gradle command (default: gradle on PATH, 8.11.1)
+#
+# What it writes, all git-ignored: android_plugin/libs/mnn-jni/ (a copy),
+# android_plugin/libs/godot-lib.template_release.aar (extracted from the
+# templates), android_plugin/local.properties, the build folders, and
+# addons/<mod>/bin/{debug,release}/*.aar. addons/<mod>/bin/VERSION is
+# rewritten from the Kotlin's PLUGIN_VERSION (tracked; it changes only when
+# the Kotlin's version does).
+set -euo pipefail
+
+ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+PLUG="$ROOT/android_plugin"
+
+for v in JAVA_HOME ANDROID_HOME GRADLE_USER_HOME; do
+	if [ -z "${!v:-}" ]; then
+		echo "build_plugins: $v is not set (source the build machine's env file first)" >&2
+		exit 2
+	fi
+done
+NDK_VERSION="27.0.12077973"
+if [ ! -d "$ANDROID_HOME/ndk/$NDK_VERSION" ]; then
+	echo "build_plugins: NDK $NDK_VERSION is not installed under $ANDROID_HOME/ndk" >&2
+	exit 2
+fi
+if [ ! -d "$ANDROID_HOME/cmake/3.22.1" ]; then
+	echo "build_plugins: CMake 3.22.1 is not installed under $ANDROID_HOME/cmake" >&2
+	exit 2
+fi
+
+# MNN's prebuilt runtime: copied once from the named source, never committed.
+MNN_SRC="${HEXY_MNN_JNI_SRC:-D:/GitHub/hexy/android_plugin/libs/mnn-jni}"
+if [ ! -f "$PLUG/libs/mnn-jni/arm64-v8a/libMNN.so" ]; then
+	if [ ! -f "$MNN_SRC/arm64-v8a/libMNN.so" ]; then
+		echo "build_plugins: no MNN runtime at $MNN_SRC (set HEXY_MNN_JNI_SRC)" >&2
+		exit 2
+	fi
+	mkdir -p "$PLUG/libs"
+	cp -r "$MNN_SRC" "$PLUG/libs/mnn-jni"
+	echo "build_plugins: copied MNN runtime from $MNN_SRC"
+fi
+
+# The Godot library the plugins compile against, from the 4.7.1 templates.
+TEMPLATES="${HEXY_GODOT_TEMPLATES:-${APPDATA:-$HOME/AppData/Roaming}/Godot/export_templates/4.7.1.stable}"
+if [ ! -f "$PLUG/libs/godot-lib.template_release.aar" ]; then
+	if [ ! -f "$TEMPLATES/android_source.zip" ]; then
+		echo "build_plugins: no android_source.zip in $TEMPLATES (set HEXY_GODOT_TEMPLATES)" >&2
+		exit 2
+	fi
+	unzip -o -j -q "$TEMPLATES/android_source.zip" libs/release/godot-lib.template_release.aar -d "$PLUG/libs/"
+	echo "build_plugins: extracted godot-lib from $TEMPLATES"
+fi
+
+# The SDK path, machine-local.
+printf 'sdk.dir=%s\n' "$(printf '%s' "$ANDROID_HOME" | sed 's/:/\\:/')" > "$PLUG/local.properties"
+
+GRADLE="${HEXY_GRADLE:-gradle}"
+JTMP="${TMP:-${TEMP:-}}"
+GRADLE_ARGS=(--no-daemon -p "$PLUG")
+if [ -n "$JTMP" ]; then
+	export GRADLE_OPTS="${GRADLE_OPTS:-} -Djava.io.tmpdir=$JTMP"
+fi
+"$GRADLE" "${GRADLE_ARGS[@]}" exportAllAars
+
+for mod in ixmnn ixmesh ixloc; do
+	for flavour in debug release; do
+		aar="$ROOT/addons/$mod/bin/$flavour/$mod-$flavour.aar"
+		if [ ! -f "$aar" ]; then
+			echo "build_plugins: $mod/$flavour was not staged at $aar" >&2
+			exit 1
+		fi
+	done
+	echo "build_plugins: $mod $(cat "$ROOT/addons/$mod/bin/VERSION")"
+done

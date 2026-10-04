@@ -12,6 +12,9 @@ val pinnedRuntimeRoot = providers.gradleProperty("ixmnnPinnedRuntimeRoot").orNul
 
 android {
 	namespace = "com.ix64.hexy.mnn"
+	// The NDK is named, not left to the Android Gradle plugin's default, so every
+	// build machine compiles the bridge with the same one (build-order B2).
+	ndkVersion = "27.0.12077973"
 	defaultConfig {
 		// NOT an override of the convention's compileSdk/minSdk: those are
 		// inherited. This is the native half MNN needs and no sibling does —

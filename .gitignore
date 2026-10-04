@@ -9,8 +9,9 @@ build/
 *.aab
 *.idsig
 
-# Android custom build (installed per machine from the templates)
-android/
+# Android custom build (installed per machine from the templates); anchored
+# to the root so tools/android/ and tests/android/ stay tracked
+/android/
 
 # Android plugin build state
 android_plugin/.gradle/
