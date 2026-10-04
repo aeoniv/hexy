@@ -68,6 +68,8 @@ const OWN: PackedStringArray = [
 	"res://tests/brain/test_ffbrain_lines.gd",
 	# (B1 slice 3, fix-pack) the pack inside the app, first launch, old skills
 	"res://tests/integration/test_pack_install.gd",
+	# (batch1 fix 2) the pack swap killed at each point leaves a usable pack
+	"res://tests/integration/test_pack_swap.gd",
 	# (B1 clock and stepper)
 	"res://tests/test_one_clock.gd",
 	"res://tests/senses/test_clock_frame.gd",
