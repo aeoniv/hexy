@@ -4,7 +4,6 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.nearby.Nearby
 import com.google.android.gms.nearby.connection.*
@@ -29,15 +28,26 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/1"
+const val PLUGIN_VERSION = "ixmesh/2"
 
 /**
- * Mesh backend for MeshPeer (scripts/net/mesh_peer.gd) over Google Nearby
- * Connections, P2P_CLUSTER: every peer both advertises and discovers, so a
- * gym floor of phones forms a cluster with no host. Wire shape mirrors the
- * desktop LanMesh backend: events are JSON strings, never frames.
+ * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
+ * Nearby Connections, P2P_CLUSTER: every phone both advertises and discovers,
+ * so a room of phones forms a cluster with no host, Bluetooth and the Wi-Fi
+ * radio directly between phones. Events are JSON strings, never frames.
  *
- * UNVERIFIED on device until built against libs/godot-lib.template_release.aar.
+ * ixmesh/2 (build-order step B6):
+ *  - it never asks the OS for a permission. The one requester is the app's
+ *    Allow all tap (scripts/integration/actions.gd). start() with the grant
+ *    missing waits ("waiting"), and Nearby starts by itself on the grant's
+ *    result or on the resume after the dialog: the mesh starts with the app.
+ *  - Android 11 and older: Nearby needs precise location there, which Hexy
+ *    never declares (D33, coarse place only), so the mesh says "absent".
+ *  - the endpoint name is the one GDScript hands in (hexy- and the first 8 of
+ *    the Hexy's id, the SHA-256 of its key); no device id is read.
+ *  - no distance word: peer_proximity is gone (D2). bandwidth_changed stays,
+ *    a fact about the link's speed for the step that sends songs.
+ *  - mesh_state(state, why): "on", "waiting", "off" or "absent", and why.
  */
 class IxMesh(godot: Godot) : GodotPlugin(godot) {
 
@@ -69,15 +79,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 
 	companion object {
 		private const val TAG = "IxMesh"
-		private const val PERMISSION_REQUEST_CODE = 6401
 		/** How long the app must be truly away before the radios go down. A
 		 * dialog or a fold blink is milliseconds; a pocket is minutes. */
 		private const val PAUSE_GRACE_MS = 60_000L
-		// Mirrored from scripts/social/radar.gd. A distance class, never metres.
-		private const val CLS_TOUCH = "touch"
-		private const val CLS_ROOM = "room"
-		private const val CLS_FAR = "far"
-		private const val DEFAULT_CLASS = CLS_ROOM
 	}
 
 	override fun getPluginName() = "IxMesh"
@@ -94,10 +98,10 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		SignalInfo("peer_found", String::class.java, String::class.java),
 		SignalInfo("peer_lost", String::class.java),
 		SignalInfo("event_received", String::class.java, String::class.java),
-		SignalInfo("peer_proximity", String::class.java, String::class.java),
-		// The raw bandwidth class, unmapped — `peer_proximity` collapses HIGH and
-		// MEDIUM into two distance words and loses the one fact the Wi-Fi-upgrade
-		// probe exists to read. Both are emitted; neither replaces the other.
+		// The mesh's state and why: "on", "waiting", "off", "absent" (B6).
+		SignalInfo("mesh_state", String::class.java, String::class.java),
+		// The raw bandwidth class, unmapped: a fact about the link's speed for
+		// the Wi-Fi-upgrade probe, never a distance (D2).
 		SignalInfo("bandwidth_changed", String::class.java, String::class.java),
 		// endpoint, direction ("sent"/"received"), bytes, seconds.
 		// javaObjectType, NOT ::class.java: a primitive double in a SignalInfo
@@ -109,45 +113,12 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	)
 
 	/**
-	 * WHAT NEARBY ACTUALLY GIVES YOU, and what it does not.
-	 *
-	 * There is no RSSI in this API. `DiscoveredEndpointInfo` carries only the
-	 * service id, the endpoint name and whether the endpoint is incoming — no
-	 * signal strength, no TX power, nothing distance-shaped. Once a connection
-	 * is up, `ConnectionInfo` adds an auth token and `isIncomingConnection`,
-	 * and that is the end of it. Google exposes no raw radio measurement at any
-	 * point in the lifecycle, by design: Nearby picks and upgrades the medium
-	 * for you and does not report which one it landed on either.
-	 *
-	 * The single quantity it does surface that varies with the link is
-	 * [BandwidthInfo.getQuality] in [onBandwidthChanged]. That is a bandwidth
-	 * class, not a distance — but the mediums it stands for have very different
-	 * ranges, so it is a weak, honest lower bound on how near a peer must be:
-	 *
-	 *   HIGH    -> WiFi Direct / hotspot / LAN class link. Negotiating one of
-	 *              these means the radios held a high-rate link, which in
-	 *              practice is the same room or nearer. -> "room"
-	 *   MEDIUM  -> BLE L2CAP or an unupgraded WiFi-class path. -> "far"
-	 *   LOW     -> plain Bluetooth. Reachable, nothing more. -> "far"
-	 *   UNKNOWN -> it declined to say. -> DEFAULT
-	 *
-	 * "touch" is therefore never emitted by this backend. Nothing Nearby hands
-	 * over can distinguish a phone on the same table from a phone across the
-	 * room, and a class that cannot be earned is not going to be guessed. The
-	 * desktop LanMesh backend does emit "touch", for the one case it can prove
-	 * (a peer on this very machine — see scripts/net/lan_mesh.gd).
-	 *
-	 * A connected peer that has not yet had a bandwidth callback gets
-	 * [DEFAULT_CLASS]: we are meshed, so they are within a radio's reach, which
-	 * is "room" and no better. The radar draws them on its inner
-	 * "direction unknown" ring, which is exactly what that claim is worth.
+	 * WHAT NEARBY GIVES, AND WHAT HEXY TAKES OF IT (B6, D2). There is no RSSI in
+	 * this API and no distance: the one link fact that varies is the bandwidth
+	 * class in [onBandwidthChanged]. The original spent it on a distance word
+	 * ("room" / "far"); that is gone. It is passed on as what it is, the link's
+	 * speed, for the step that sends songs over the Wi-Fi radio.
 	 */
-	private fun classFor(quality: Int): String = when (quality) {
-		BandwidthInfo.Quality.HIGH -> CLS_ROOM
-		BandwidthInfo.Quality.MEDIUM, BandwidthInfo.Quality.LOW -> CLS_FAR
-		else -> DEFAULT_CLASS
-	}
-
 	/** The quality constant's own name, for the log and for `bandwidth_changed`. */
 	private fun qualityName(quality: Int): String = when (quality) {
 		BandwidthInfo.Quality.HIGH -> "HIGH"
@@ -155,9 +126,6 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		BandwidthInfo.Quality.LOW -> "LOW"
 		else -> "UNKNOWN"
 	}
-
-	/** Last class emitted per endpoint, so a repeat callback is not a repeat signal. */
-	private val proximity = ConcurrentHashMap<String, String>()
 
 	/**
 	 * Last bandwidth quality name per endpoint, kept for two reasons: a repeat
@@ -174,68 +142,72 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		emitSignal("bandwidth_changed", endpointId, name)
 	}
 
-	private fun emitProximity(endpointId: String, cls: String) {
-		if (proximity[endpointId] == cls) return
-		proximity[endpointId] = cls
-		Log.i(TAG, "peer_proximity $endpointId $cls")
-		emitSignal("peer_proximity", endpointId, cls)
+	/** The mesh's state, said once per change. */
+	private fun emitState(state: String, why: String) {
+		Log.i(TAG, "mesh_state $state $why")
+		emitSignal("mesh_state", state, why)
 	}
 
 	/**
-	 * Nearby's dangerous permissions for this device's API level. On 31+ the
-	 * Bluetooth trio replaced location; 33+ adds NEARBY_WIFI_DEVICES; below 31
-	 * Nearby still rides on ACCESS_FINE_LOCATION.
+	 * WHAT NEARBY NEEDS, BY ANDROID VERSION. Each is declared once, in
+	 * addons/ixmesh/export_plugin.gd, and named with its reason in
+	 * tests/android/test_android_manifest.gd:
+	 *   Android 12 and up (S, API 31+): BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT,
+	 *     BLUETOOTH_SCAN (neverForLocation): the "Nearby devices" group, one
+	 *     dialog;
+	 *   Android 13 and up (TIRAMISU, API 33+): and NEARBY_WIFI_DEVICES
+	 *     (neverForLocation), the same group, for the Wi-Fi radio between phones;
+	 *   Android 11 and older: Nearby asks for precise location instead, which
+	 *     Hexy never declares (D33, coarse place only): null, and the mesh says
+	 *     it is absent there.
 	 */
-	private fun requiredPermissions(): Array<String> {
-		val needed = ArrayList<String>()
-		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-			needed += Manifest.permission.BLUETOOTH_ADVERTISE
-			needed += Manifest.permission.BLUETOOTH_CONNECT
-			needed += Manifest.permission.BLUETOOTH_SCAN
-		} else {
-			needed += Manifest.permission.ACCESS_FINE_LOCATION
-		}
+	private fun requiredPermissions(): Array<String>? {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
+		val needed = arrayListOf(
+			Manifest.permission.BLUETOOTH_ADVERTISE,
+			Manifest.permission.BLUETOOTH_CONNECT,
+			Manifest.permission.BLUETOOTH_SCAN,
+		)
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
 			needed += Manifest.permission.NEARBY_WIFI_DEVICES
 		return needed.toTypedArray()
 	}
 
-	private fun deviceSuffix(): String {
-		val ctx = activity ?: return "0000"
-		val id = android.provider.Settings.Secure.getString(
-			ctx.contentResolver, android.provider.Settings.Secure.ANDROID_ID
-		) ?: return "0000"
-		return if (id.length >= 4) id.substring(0, 4) else id
-	}
-
 	private fun missingPermissions(): Array<String> {
 		val ctx = activity ?: return emptyArray()
-		return requiredPermissions().filter {
+		val needed = requiredPermissions() ?: return emptyArray()
+		return needed.filter {
 			ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
 		}.toTypedArray()
 	}
 
+	/**
+	 * Joins the mesh as [endpointName], with no dialog: with the grant missing it
+	 * waits, and starts by itself when Android grants it (the Allow all tap's
+	 * dialog: [onMainRequestPermissionsResult], or the resume after it).
+	 */
 	@UsedByGodot
-	fun start(displayName: String) {
-		val activity = activity ?: return
+	fun start(endpointName: String) {
+		activity ?: return
 		// start() is the one moment the plugin knows a listener exists, so say
 		// again everything already known. A signal emitted before GDScript
 		// connected is destroyed, not delayed — see ixloc's heading.
 		for ((endpointId, name) in peers) {
 			emitSignal("peer_found", endpointId, name)
 			bandwidth[endpointId]?.let { emitSignal("bandwidth_changed", endpointId, it) }
-			proximity[endpointId]?.let { emitSignal("peer_proximity", endpointId, it) }
 		}
-		// Endpoint names must differ between installs: the discovery tiebreak is
-		// lexicographic, and every phone ships the same GDScript display name.
-		myName = "$displayName-" + deviceSuffix()
+		// The name GDScript hands in is already unique per install (the first 8
+		// of the Hexy's id): the discovery tiebreak below compares it.
+		myName = endpointName
+		if (requiredPermissions() == null) {
+			emitState("absent", "Nearby on Android 11 and older needs precise location, which Hexy never asks for")
+			return
+		}
 		val missing = missingPermissions()
 		if (missing.isNotEmpty()) {
-			Log.i(TAG, "requesting ${missing.size} permission(s): ${missing.joinToString()}")
+			Log.i(TAG, "waiting for ${missing.size} permission(s): ${missing.joinToString()}")
 			pendingStart = true
-			runOnUiThread {
-				ActivityCompat.requestPermissions(activity, missing, PERMISSION_REQUEST_CODE)
-			}
+			emitState("waiting", "Nearby devices is not granted yet")
 			return
 		}
 		startNearby()
@@ -251,23 +223,38 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		client?.startAdvertising(
 			myName, serviceId, connectionCallback,
 			AdvertisingOptions.Builder().setStrategy(strategy).build()
-		)?.addOnFailureListener { Log.w(TAG, "startAdvertising failed", it) }
+		)?.addOnSuccessListener { emitState("on", "") }
+			?.addOnFailureListener { failed("advertising", it) }
 		client?.startDiscovery(
 			serviceId, discoveryCallback,
 			DiscoveryOptions.Builder().setStrategy(strategy).build()
-		)?.addOnFailureListener { Log.w(TAG, "startDiscovery failed", it) }
+		)?.addOnFailureListener { failed("discovery", it) }
 	}
 
+	/** A start Nearby refused, said aloud; the next resume tries again. */
+	private fun failed(what: String, e: Exception) {
+		Log.w(TAG, "start $what failed", e)
+		running = false
+		resumeMesh = true
+		emitState("absent", "Nearby refused $what: ${e.message ?: e.javaClass.simpleName}")
+	}
+
+	/**
+	 * ANY grant's result, not only one this plugin asked for: the Allow all tap
+	 * asks (the one requester), and the mesh starts the moment Nearby devices
+	 * is granted. Denied, it keeps waiting; a later grant in Settings is read on
+	 * the next resume.
+	 */
 	override fun onMainRequestPermissionsResult(
 		requestCode: Int, permissions: Array<out String>?, grantResults: IntArray?
 	) {
-		if (requestCode != PERMISSION_REQUEST_CODE) return
+		if (!pendingStart) return
 		val denied = missingPermissions()
 		if (denied.isEmpty()) {
 			startNearby()
 		} else {
-			Log.w(TAG, "permissions denied: ${denied.joinToString()} — mesh stays off")
-			pendingStart = false
+			Log.w(TAG, "still not granted: ${denied.joinToString()}; the mesh waits")
+			emitState("waiting", "Nearby devices is not granted")
 		}
 	}
 
@@ -295,13 +282,14 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		// An explicit stop is a decision, not an interruption: a later resume must
 		// not undo it.
 		resumeMesh = false
+		emitState("off", "")
 	}
 
 	/**
 	 * PUT THE RADIOS DOWN AND FORGET WHO WAS THERE.
 	 *
 	 * The forgetting is the half that was missing. `stop()` used to clear [peers]
-	 * and leave [proximity] and [bandwidth] behind, so the next `start()` — whose
+	 * and leave [bandwidth] behind, so the next `start()` — whose
 	 * whole job is to re-announce what is already known to a listener that has
 	 * only just connected — walked a map of peers that had been disconnected
 	 * minutes ago and told the radar about phones that were no longer in the
@@ -321,7 +309,6 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			Log.w(TAG, "nearby teardown", t)
 		}
 		peers.clear()
-		proximity.clear()
 		bandwidth.clear()
 		sending.clear()
 		receiving.clear()
@@ -591,7 +578,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				return
 			}
 			// Lexicographic tiebreak so exactly one side requests the connection.
-			if (myName <= info.endpointName)
+			// The phone whose name sorts lower asks; both accept.
+			if (myName < info.endpointName)
 				client?.requestConnection(myName, endpointId, connectionCallback)
 					?.addOnFailureListener { Log.w(TAG, "requestConnection failed", it) }
 		}
@@ -619,27 +607,21 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				// A baseline with a timestamp on it: whatever the link is at the
 				// moment it comes up, before any bulk traffic asks it to be more.
 				emitBandwidth(endpointId, "UNKNOWN")
-				// Connected is itself the weakest honest proximity claim there
-				// is: within radio reach. Say it now rather than leave the radar
-				// with nothing until a bandwidth callback that may never come.
-				emitProximity(endpointId, DEFAULT_CLASS)
 			}
 		}
 
 		/**
-		 * The one link measurement Nearby offers. See [classFor] for why a
-		 * bandwidth class is being read as a distance class, and how weakly.
+		 * The one link fact Nearby offers: its speed class, passed on as that
+		 * and never read as a distance (D2).
 		 */
 		override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
 			Log.i(TAG, "bandwidth $endpointId quality=${info.quality} " +
 				"(${qualityName(info.quality)})")
 			emitBandwidth(endpointId, qualityName(info.quality))
-			emitProximity(endpointId, classFor(info.quality))
 		}
 
 		override fun onDisconnected(endpointId: String) {
 			peers.remove(endpointId)
-			proximity.remove(endpointId)
 			bandwidth.remove(endpointId)
 			emitSignal("peer_lost", endpointId)
 		}

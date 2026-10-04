@@ -38,6 +38,17 @@ extends SceneTree
 ## with who brings it and why it may stay; play-services-location (ixloc)
 ## brings two of its own (GoogleApiActivity and the Play services version),
 ## allowed only while ixloc is on.
+##
+## (B6) The mesh ships (ixmesh on): exactly the permissions Nearby needs on each
+## Android version, each with its flags and its reason in READERS --
+## the Nearby devices group (BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT,
+## BLUETOOTH_SCAN neverForLocation; NEARBY_WIFI_DEVICES neverForLocation from
+## Android 13) and three with no dialog (ACCESS_WIFI_STATE, CHANGE_WIFI_STATE,
+## ACCESS_NETWORK_STATE). Never FINE location (on Android 11 and older Nearby
+## needs it, so the mesh is absent there) and never background location.
+## play-services-nearby's exposure-notification service is removed
+## (addons/ixmesh/export_plugin.gd); the Play services entries it shares with
+## play-services-location may come with either plugin.
 
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
 const Plugins := preload("res://tests/android/support/plugin_sources.gd")
@@ -65,20 +76,33 @@ const READERS: Dictionary = {
 	"android.permission.ACCESS_COARSE_LOCATION": {"dialog": true, "plugin": "ixloc",
 		"declared_in": "addons/ixloc/export_plugin.gd", "reader": "coarse place (D33)"},
 	"android.permission.BLUETOOTH_ADVERTISE": {"dialog": true, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)"},
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): to be found by the phones near, Android 12+ (Nearby devices)"},
 	"android.permission.BLUETOOTH_CONNECT": {"dialog": true, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)"},
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): to link with them, Android 12+ (Nearby devices)"},
 	"android.permission.BLUETOOTH_SCAN": {"dialog": true, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)",
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): to find them, Android 12+ (Nearby devices); no place read from the scan",
 		"flags": "neverForLocation"},
 	"android.permission.NEARBY_WIFI_DEVICES": {"dialog": true, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)",
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): the Wi-Fi radio directly between phones, Android 13+ (Nearby devices); no place read",
 		"flags": "neverForLocation"},
 	"android.permission.ACCESS_WIFI_STATE": {"dialog": false, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)"},
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): Nearby reads the Wi-Fi radio's state for a direct link"},
 	"android.permission.CHANGE_WIFI_STATE": {"dialog": false, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "reader": "the mesh (D35)"},
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): Nearby switches the Wi-Fi radio for a direct link between two phones"},
+	"android.permission.ACCESS_NETWORK_STATE": {"dialog": false, "plugin": "ixmesh",
+		"declared_in": "addons/ixmesh/export_plugin.gd",
+		"reader": "the mesh (D35): play-services-nearby's own manifest asks for it; named once here"},
 }
+## (B6) The Nearby devices group: what Allow all must ask for once the mesh ships.
+const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE",
+	"android.permission.BLUETOOTH_CONNECT", "android.permission.BLUETOOTH_SCAN",
+	"android.permission.NEARBY_WIFI_DEVICES"]
 
 ## Never in Hexy's manifest, with the reason.
 const NEVER: Dictionary = {
@@ -124,9 +148,9 @@ const ENTRIES: Dictionary = {
 	"org.godotengine.rendering.method": {"by": "", "why": "Godot's renderer choice"},
 	"org.godotengine.editor.version": {"by": "", "why": "the Godot version that exported the app"},
 	"org.godotengine.library.version": {"by": "", "why": "the Godot library version"},
-	"com.google.android.gms.common.api.GoogleApiActivity": {"by": "ixloc",
-		"why": "play-services-base, pulled in by play-services-location: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
-	"com.google.android.gms.version": {"by": "ixloc",
+	"com.google.android.gms.common.api.GoogleApiActivity": {"by": "ixloc|ixmesh",
+		"why": "play-services-base, pulled in by play-services-location or play-services-nearby: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
+	"com.google.android.gms.version": {"by": "ixloc|ixmesh",
 		"why": "play-services-base: the Play services version the app was built against"},
 }
 const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
@@ -259,8 +283,24 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	if on.has("ixloc"):
 		check(_merged_problems(gms, on).is_empty(), "play-services-location's two named entries pass while ixloc is on %s" % str(_merged_problems(gms, on)))
 	var off_loc := PackedStringArray(["ixmnn"])
-	check(_has(_merged_problems(gms.replace(Plugins.META_PREFIX + "IxLoc", "x.not.a.plugin"), off_loc), "ixloc, which is off"),
-		"play-services-location's entries with ixloc off are refused")
+	check(_has(_merged_problems(gms.replace(Plugins.META_PREFIX + "IxLoc", "x.not.a.plugin"), off_loc), "ixloc|ixmesh, which is off"),
+		"play-services-location's entries with ixloc and ixmesh off are refused")
+	if on.has("ixmesh"):
+		var wake := _fixture(on, "", "").replace("</application>",
+			"<service android:name=\"com.google.android.gms.nearby.exposurenotification.WakeUpService\" android:exported=\"true\" /></application>")
+		check(_has(_merged_problems(wake, on), "WakeUpService"),
+			"(B6) play-services-nearby's exposure-notification service, had it ridden in, is refused")
+		var noflag := _fixture(on, "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" />", "BLUETOOTH_SCAN")
+		check(_has(_merged_problems(noflag, on), "neverForLocation"), "(B6) BLUETOOTH_SCAN without neverForLocation is refused")
+		var fine := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />", "")
+		check(_has(_merged_problems(fine, on), "ACCESS_FINE_LOCATION"),
+			"(B6) FINE location, which Nearby wants on Android 11 and older, is refused")
+		var mesh_only := PackedStringArray(["ixmnn", "ixmesh"])
+		var gms_mesh := _fixture(mesh_only, "", "").replace("</application>",
+			"<activity android:name=\"com.google.android.gms.common.api.GoogleApiActivity\" android:exported=\"false\" />"
+			+ "<meta-data android:name=\"com.google.android.gms.version\" android:value=\"@0x7f080001\" /></application>")
+		check(_merged_problems(gms_mesh, mesh_only).is_empty(),
+			"(B6) the Play services entries may come with the mesh alone %s" % str(_merged_problems(gms_mesh, mesh_only)))
 
 
 # ── 1c. the rule follows the enabled set, whatever B3 and B6 turn on ─────────
@@ -483,7 +523,10 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 			bad.append("%s %s is in the manifest and named nowhere in this test" % [String(d["name"]), nm])
 			continue
 		var by := String((ENTRIES[nm] as Dictionary)["by"])
-		if by != "" and not on.has(by):
+		var by_on: bool = by == ""
+		for b in by.split("|", false):
+			by_on = by_on or on.has(b)
+		if not by_on:
 			bad.append("%s %s comes with %s, which is off" % [String(d["name"]), nm, by])
 	# No foreground service before B13.
 	for e in AndroidXml.find(els, "application/service"):
@@ -544,6 +587,16 @@ func _merged_half(on: PackedStringArray) -> void:
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
 			"(B3) the APK holds coarse location only: no FINE, no background location")
 	check(not perms.has(AP + "CAMERA"), "(B3) no camera permission before step B11")
+	if on.has("ixmesh"):
+		var flagged: bool = true
+		for p in NEARBY_DEVICES:
+			var list: Array = perms.get(p, [])
+			flagged = flagged and list.size() == 1
+			if list.size() == 1 and (READERS[p] as Dictionary).has("flags"):
+				flagged = flagged and String((list[0] as Dictionary).get("android:usesPermissionFlags", "")).contains("neverForLocation")
+		check(flagged, "(B6) the APK holds the Nearby devices group once each, neverForLocation on BLUETOOTH_SCAN and NEARBY_WIFI_DEVICES")
+		check(not perms.has(AP + "ACCESS_FINE_LOCATION") and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
+			"(B6) and still no FINE and no background location with the mesh on")
 	var names: Array = perms.keys()
 	names.sort()
 	print("  permissions in the APK's manifest: %s" % str(names))

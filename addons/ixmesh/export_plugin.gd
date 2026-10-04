@@ -3,8 +3,9 @@ extends EditorPlugin
 
 ## Ships the mesh AAR (built from `android_plugin/ixmesh`) into the Android
 ## export, declares its Maven dependency (play-services-nearby) so Godot's own
-## Gradle build resolves it, and declares the Nearby permissions. Runtime half
-## is `scripts/net/mesh_peer.gd`, which falls back to LanMesh off Android.
+## Gradle build resolves it, and declares the permissions Nearby needs. Runtime
+## half is `scripts/logic/mesh/mesh_peer.gd` (step B6); there is no fallback
+## off Android: the mesh is absent there and says so.
 
 var _export_plugin: IxMeshExportPlugin
 
@@ -46,29 +47,27 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 			"https://repo1.maven.org/maven2",
 		])
 
-	## Nearby Connections needs the full radio set. It does NOT declare
-	## ACCESS_FINE_LOCATION, and that omission is the whole geolocation fix.
-	##
-	## This plugin used to declare it with android:maxSdkVersion="32" (Nearby
-	## only needs location below API 33). The manifest merger takes the union of
-	## the *attributes* too, so on an API 33+ phone the merged manifest carried a
-	## capped FINE permission — the OS dropped it, the app could only ever hold
-	## COARSE, FusedLocationProvider answered with cell/wifi centroids at
-	## acc≈2000 m, Geo.is_placeable() was permanently false, and every peer sat on
-	## the radar's "direction unknown" ring. Two phones on one table, no bearing,
-	## no distance, forever.
-	##
-	## So FINE is declared in exactly one place — addons/ixloc/export_plugin.gd —
-	## uncapped, for every API level. That covers Nearby's own pre-33 need as
-	## well: one uncapped declaration is strictly more permissive than a capped
-	## one, and IxMesh.requiredPermissions() still only *asks* for FINE below
-	## API 31, so nothing about the Nearby flow changes on a modern phone.
-	## (Verified at API 35 on a Fold 4: Nearby needs the neverForLocation
-	## Bluetooth flags, not location.)
-	##
-	## The neverForLocation flags are load-bearing, not decoration: without them
-	## Nearby rejects startDiscovery() on Android 13+ with
-	## MISSING_PERMISSION_ACCESS_COARSE_LOCATION (verified on a Fold 4, API 35).
+	## WHAT NEARBY NEEDS ON EACH ANDROID VERSION (step B6), each declared here
+	## and nowhere else, uncapped, each named with its reason in
+	## tests/android/test_android_manifest.gd:
+	##   BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT   Android 12+: to be found by and
+	##       to link with the phones near (the "Nearby devices" group, one dialog);
+	##   BLUETOOTH_SCAN, neverForLocation        Android 12+: to find them; the
+	##       flag says no place is read from the scan, and without it Nearby
+	##       refuses to discover on Android 13+ unless location is granted;
+	##   NEARBY_WIFI_DEVICES, neverForLocation   Android 13+: the Wi-Fi radio
+	##       directly between phones, same group, same flag;
+	##   ACCESS_WIFI_STATE, CHANGE_WIFI_STATE    no dialog: Nearby reads and
+	##       switches the Wi-Fi radio for a direct link between two phones;
+	##   ACCESS_NETWORK_STATE                    no dialog: play-services-nearby's
+	##       own manifest asks for it; declared here so it is named once.
+	## Never ACCESS_FINE_LOCATION (D33): on Android 11 and older Nearby needs it,
+	## so there the mesh says it is absent (IxMesh.kt). Never background
+	## location, never the legacy BLUETOOTH / BLUETOOTH_ADMIN (Android 11 and
+	## older only, where the mesh does not run).
+	## The neverForLocation flags are load-bearing, not decoration (verified on a
+	## Fold 4, API 35, in the original: without them startDiscovery() fails with
+	## MISSING_PERMISSION_ACCESS_COARSE_LOCATION).
 	func _get_android_manifest_element_contents(_platform: EditorExportPlatform,
 			_debug: bool) -> String:
 		return """
@@ -78,6 +77,17 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 			android:usesPermissionFlags="neverForLocation" />
 		<uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
 		<uses-permission android:name="android.permission.CHANGE_WIFI_STATE" />
+		<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 		<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
 			android:usesPermissionFlags="neverForLocation" />
+		"""
+
+	## (B6) play-services-nearby brings an exported service for exposure
+	## notifications (COVID-era), which Hexy never uses: it is taken out of the
+	## merged manifest, so nothing the app does not run can be reached from
+	## outside it.
+	func _get_android_manifest_application_element_contents(_platform: EditorExportPlatform,
+			_debug: bool) -> String:
+		return """
+		<service android:name="com.google.android.gms.nearby.exposurenotification.WakeUpService" tools:node="remove" />
 		"""
