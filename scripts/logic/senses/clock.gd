@@ -38,12 +38,23 @@ signal refused(why: String)
 ## The name of this clock's base.
 const BASE := "engine_ticks"
 
-## HOW FAR A PINNED STAMP MAY SIT FROM NOW, in milliseconds, before it is not
+## HOW FAR A PINNED STAMP MAY SIT IN THE PAST, in milliseconds, before it is not
 ## on this base at all (ported from ix64-hexy scripts/voice/chirp_sense.gd,
 ## BASE_SLACK_MS, git c3abd97): one window long in the past plus a stalled
 ## frame's slack, four orders of magnitude under the 151,974,710 ms the field's
 ## two bases were apart.
 const BASE_SLACK_MS := 5000
+
+## HOW FAR A PINNED STAMP MAY SIT IN THE FUTURE: none, beyond what the pin's
+## own reads leave open. The plugin's clock and the engine's ticks cannot be
+## read at the same instant: the pin measures how long its two reads took
+## (the engine's ticks before the plugin read, and again at the pin) and that
+## span is how far the measured gap may be short, so how far a true stamp may
+## seem to lie ahead. READ_FLOOR_US is the floor under that measured span: the
+## engine reads microseconds and plugins often stamp whole milliseconds, so a
+## true stamp can read up to 1 ms ahead even when the reads took no time.
+## Anything further ahead is not a moment that has happened: it is refused.
+const READ_FLOOR_US := 1000
 
 ## The clock in use. Built on first read (the system clock) unless the ring or
 ## a test installed one with [method use].
@@ -54,7 +65,7 @@ var _fake_ticks_us: int = 0
 var _fake_wall_us: int = 0
 var _fake_zone_min: int = 0
 
-## base name -> {gap_ns, pinned_at_ns, since_boot}
+## base name -> {gap_ns, pinned_at_ns, since_boot, read_ns}
 var _pins: Dictionary = {}
 ## Every stamp refused, in words, oldest first (kept to the last 32).
 var _refusals: Array = []
@@ -235,17 +246,52 @@ func local_day() -> Dictionary:
 ## that clock and the pin is refused aloud.
 ## A base already pinned keeps its first gap: the gap of two monotonic clocks
 ## is a constant, and measuring it again could only add jitter.
+## `read_started_ns` is this clock's [method ticks_ns] read just BEFORE the
+## plugin's clock was read (-1: not measured). The span from it to the pin is
+## the pin's read tolerance: how far the gap may be short, so how far ahead a
+## true stamp may seem ([method read_tolerance_ns]).
 ## {ok, gap_ns, why}
-func pin(plugin_base: String, plugin_now_ns: int, since_boot: bool = true) -> Dictionary:
+func pin(plugin_base: String, plugin_now_ns: int, since_boot: bool = true, read_started_ns: int = -1) -> Dictionary:
 	if _pins.has(plugin_base):
 		return {"ok": true, "gap_ns": int(_pins[plugin_base]["gap_ns"]), "why": "pinned once already"}
+	return _pin_now(plugin_base, plugin_now_ns, since_boot, read_started_ns)
+
+
+## PIN BY READING: `read` returns the plugin's clock now, in ns. The engine's
+## ticks are read just before and at the pin, so the read tolerance is
+## measured, not assumed.
+func pin_read(plugin_base: String, read: Callable, since_boot: bool = true) -> Dictionary:
+	if _pins.has(plugin_base):
+		return {"ok": true, "gap_ns": int(_pins[plugin_base]["gap_ns"]), "why": "pinned once already"}
+	var before: int = ticks_ns()
+	return _pin_now(plugin_base, int(read.call()), since_boot, before)
+
+
+## RE-PIN, said aloud. The gap of two monotonic clocks is a constant only while
+## both run: a phone's elapsed-realtime clock keeps counting through deep sleep
+## and the engine's ticks do not, so after a sleep the kept gap is short by the
+## sleep. A session that reads the plugin's clock afresh and finds it AHEAD of
+## the kept gap by more than the read tolerance measures the gap again, and
+## says why. {ok, gap_ns, why}
+func repin(plugin_base: String, plugin_now_ns: int, since_boot: bool, read_started_ns: int, why: String) -> Dictionary:
+	var old: Variant = gap_ns(plugin_base)
+	_pins.erase(plugin_base)
+	var got: Dictionary = _pin_now(plugin_base, plugin_now_ns, since_boot, read_started_ns)
+	if bool(got.get("ok", false)):
+		print("clock: '%s' pinned again (%s): the gap was %s ms, it is %d ms"
+			% [plugin_base, why, "none" if old == null else str(int(old) / 1_000_000), int(got.gap_ns) / 1_000_000])
+	return got
+
+
+func _pin_now(plugin_base: String, plugin_now_ns: int, since_boot: bool, read_started_ns: int) -> Dictionary:
 	var now_ns: int = ticks_ns()
 	if since_boot and plugin_now_ns < now_ns:
 		return _refuse("the clock '%s' reads %d ms, less than the engine's %d ms since start: it is not a boot clock, so it is not pinned"
 			% [plugin_base, plugin_now_ns / 1_000_000, now_ns / 1_000_000])
 	var gap: int = plugin_now_ns - now_ns
-	_pins[plugin_base] = {"gap_ns": gap, "pinned_at_ns": now_ns, "since_boot": since_boot}
-	print("clock: '%s' pinned to %s, %d ms apart" % [plugin_base, BASE, gap / 1_000_000])
+	var read_ns: int = maxi(0, now_ns - read_started_ns) if read_started_ns >= 0 else 0
+	_pins[plugin_base] = {"gap_ns": gap, "pinned_at_ns": now_ns, "since_boot": since_boot, "read_ns": read_ns}
+	print("clock: '%s' pinned to %s, %d ms apart (reads took %d us)" % [plugin_base, BASE, gap / 1_000_000, read_ns / 1000])
 	return {"ok": true, "gap_ns": gap, "why": "pinned"}
 
 
@@ -258,23 +304,44 @@ func gap_ns(plugin_base: String) -> Variant:
 	return int(_pins[plugin_base]["gap_ns"]) if _pins.has(plugin_base) else null
 
 
+## HOW FAR AHEAD a true stamp on `plugin_base` may seem, ns: the measured span
+## of the pin's reads plus READ_FLOOR_US. null when the base was never pinned.
+func read_tolerance_ns(plugin_base: String) -> Variant:
+	if not _pins.has(plugin_base):
+		return null
+	return int(_pins[plugin_base].get("read_ns", 0)) + READ_FLOOR_US * 1000
+
+
+## WHERE A PLUGIN READING SITS against the kept gap, without refusing anything:
+## ns ahead of now on this base (> 0: ahead, the phone slept or another clock),
+## null when never pinned. For a session that reads the plugin's clock afresh.
+func ahead_ns(plugin_base: String, plugin_now_ns: int) -> Variant:
+	if not _pins.has(plugin_base):
+		return null
+	return (plugin_now_ns - int(_pins[plugin_base]["gap_ns"])) - ticks_ns()
+
+
 ## A PLUGIN STAMP ON THIS CLOCK'S BASE. `stamp_ns` is on `plugin_base`'s clock;
 ## `window_ms` is how long the stamped thing may legitimately lie in the past
 ## (an audio window's length). {ok, t_ns (on engine_ticks), why}.
 ## Refused aloud: a base never pinned; a stamp that lands before the engine
-## started, in the future, or further back than window + BASE_SLACK_MS --
-## each is a stamp on another clock, not a moment on this one.
+## started; one ahead of now by more than the pin's measured read tolerance
+## (a moment that has not happened); or one further back than window +
+## BASE_SLACK_MS -- each is a stamp on another clock, not a moment on this one.
 func to_base_ns(plugin_base: String, stamp_ns: int, window_ms: int = 0) -> Dictionary:
 	if not _pins.has(plugin_base):
 		return _refuse("a stamp on '%s' was refused: that clock was never pinned to %s" % [plugin_base, BASE])
 	var t: int = stamp_ns - int(_pins[plugin_base]["gap_ns"])
 	var now_ns: int = ticks_ns()
+	var ahead_by_ns: int = t - now_ns
 	var behind_ms: int = (now_ns - t) / 1_000_000
 	if t < 0:
 		return _refuse("a stamp on '%s' was refused: it lands %d ms before the engine started (another clock's stamp)"
 			% [plugin_base, -t / 1_000_000])
-	if behind_ms < -BASE_SLACK_MS:
-		return _refuse("a stamp on '%s' was refused: it lands %d ms in the future" % [plugin_base, -behind_ms])
+	var tolerance_ns: int = int(read_tolerance_ns(plugin_base))
+	if ahead_by_ns > tolerance_ns:
+		return _refuse("a stamp on '%s' was refused: it lands %d us in the future, past the pin's read tolerance of %d us"
+			% [plugin_base, ahead_by_ns / 1000, tolerance_ns / 1000])
 	if behind_ms > window_ms + BASE_SLACK_MS:
 		return _refuse("a stamp on '%s' was refused: it lands %d ms in the past, more than its window of %d ms"
 			% [plugin_base, behind_ms, window_ms])
