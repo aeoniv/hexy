@@ -141,7 +141,7 @@ func _oracle_and_anchor(wired: bool) -> void:
 	check(is_equal_approx(oracle.current_lux, before),
 		"headless the oracle samples nothing (wired=%s)" % wired)
 	oracle.free()
-	check(not AnchorScript.capture(1.0).has_anchor(), "headless no anchor pair (wired=%s)" % wired)
+	check(not AnchorScript.capture().has_anchor(), "headless no anchor pair (wired=%s)" % wired)
 	var feed = MicBandFeedScript.new()
 	check(feed.why_unavailable() == "plugin_unavailable", "headless the mic feed has no plugin (wired=%s)" % wired)
 	feed.free()

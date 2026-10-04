@@ -21,6 +21,15 @@ extends Node
 ## moment to come up and a window whose first second has no observation is a
 ## voided window. It is disarmed when the chip is dropped or the studio
 ## closes.
+##
+## EVERY STAMP ON THE ONE CLOCK (B1, AC-P5h). The anchor pair handed to the
+## capture is the one clock's pin of the plugin's elapsed_realtime clock
+## (WatcherSessionAnchor.capture -> Clock.pin, its read span measured), and
+## every observation's `source_elapsed_ns` is put on the one clock through it
+## (Clock.to_base_ns). A stamp the clock refuses -- before the engine started,
+## in the future past the pin's read tolerance, older than one window plus the
+## slack -- is refused aloud there, counted in [method refused_count], and its
+## bands are dropped; an observation with no stamp is refused too.
 
 const AnchorScript := preload("res://scripts/logic/senses/watcher/session_anchor.gd")
 
@@ -36,6 +45,9 @@ const BROKER_MIC := "mic"
 const BROKER_HOLDER_EAR := "ear"
 
 const BAND_COUNT := 4
+## One observation covers a 0.5 s window (AudioCapture WINDOW_SAMPLES at
+## 16 kHz): how far back its stamp may legitimately lie.
+const WINDOW_MS := 500
 const CONSENT_VOICE := "voice"
 
 const REASON_PLUGIN := "plugin_unavailable"
@@ -53,6 +65,11 @@ var _observations := 0
 var _last_error := ""
 var _session_id := ""
 var _anchor_override = null
+## The clock the session is pinned on (the one clock unless a test hands one).
+var _clock: Clock = null
+var _anchor = null
+var _refused := 0
+var _last_stamp_s := -1.0
 
 
 func _init(plugin_override: Object = null) -> void:
@@ -155,11 +172,15 @@ func arm() -> bool:
 		if not _held_door:
 			_last_error = REASON_BUSY
 			return false
-	var anchor = _anchor_override if _anchor_override != null 		else AnchorScript.capture(Clock.seconds())
+	var anchor = _anchor_override if _anchor_override != null \
+		else AnchorScript.capture(_clock if _clock != null else Clock.the())
 	if anchor == null or not anchor.has_anchor():
 		_release_door()
 		_last_error = "clock_anchor_unavailable"
+		if anchor != null:
+			print("hexy.mic feed: no clock anchor -- %s" % String(anchor.why))
 		return false
+	_anchor = anchor
 	_session_id = "studio-mic-%d" % Clock.now_ms()
 	if not _plugin.is_connected("audio_observation", _on_audio_observation):
 		_plugin.connect("audio_observation", _on_audio_observation)
@@ -173,6 +194,8 @@ func arm() -> bool:
 	_last_error = ""
 	_bands.clear()
 	_observations = 0
+	_refused = 0
+	_last_stamp_s = -1.0
 	print("hexy.mic feed armed session=%s" % _session_id)
 	return true
 
@@ -186,7 +209,8 @@ func disarm() -> void:
 	_release_door()
 	_armed = false
 	_bands.clear()
-	print("hexy.mic feed disarmed obs=%d" % _observations)
+	_anchor = null
+	print("hexy.mic feed disarmed obs=%d refused=%d" % [_observations, _refused])
 
 
 func _release_door() -> void:
@@ -207,6 +231,17 @@ func _on_audio_observation(raw: String) -> void:
 		return
 	if bool(obs.get("missing", false)):
 		return
+	# The stamp first: an observation whose moment the one clock refuses is
+	# not one this session heard.
+	var stamp_v: Variant = obs.get("source_elapsed_ns", null)
+	if stamp_v == null or _anchor == null:
+		_refuse_obs("an observation with no elapsed_realtime stamp" if stamp_v == null
+			else "an observation with no session anchor")
+		return
+	var on: Dictionary = _anchor.to_mono(int(stamp_v), WINDOW_MS)
+	if not bool(on.get("ok", false)):
+		_refuse_obs(String(on.get("why", "")))
+		return
 	var features_value: Variant = obs.get("features", null)
 	if typeof(features_value) not in [TYPE_ARRAY, TYPE_PACKED_FLOAT32_ARRAY]:
 		return
@@ -221,16 +256,38 @@ func _on_audio_observation(raw: String) -> void:
 		out.append(f)
 	_bands = out
 	_observations += 1
+	_last_stamp_s = float(on.t_s)
 
 
-## Test seam: a fixed clock anchor pair, so a headless test never asks the
-## plugin for one.
-func set_anchor_for_test(anchor_mono: float, anchor_elapsed_ns: int) -> void:
-	_anchor_override = AnchorScript.from_values(anchor_mono, anchor_elapsed_ns)
+## Observations whose stamp was refused this session (the clock said why).
+func refused_count() -> int:
+	return _refused
 
 
-## Test seam: drive the feed with one observation without a plugin.
-func ingest_for_test(features: Array) -> void:
+## The last kept observation's stamp, seconds on the one clock's base (-1:
+## none yet).
+func last_stamp_s() -> float:
+	return _last_stamp_s
+
+
+func _refuse_obs(why: String) -> void:
+	_refused += 1
+	_last_error = "stamp_refused"
+	print("hexy.mic feed: observation refused -- %s" % why)
+
+
+## Test seam: the session pinned on `clock` from the plugin's clock reading
+## `plugin_now_ns`, so a headless test never asks the plugin for one -- the
+## same pin and refusals as the live path.
+func set_anchor_for_test(plugin_now_ns: int, clock: Clock) -> void:
+	_clock = clock
+	_anchor_override = AnchorScript.pinned(plugin_now_ns, -1, clock)
+
+
+## Test seam: drive the feed with one observation, stamped `source_elapsed_ns`
+## on the plugin's clock, without a plugin.
+func ingest_for_test(features: Array, source_elapsed_ns: int) -> void:
 	_on_audio_observation(JSON.stringify({
 		"session_id": _session_id, "features": features, "missing": false,
+		"source_elapsed_ns": source_elapsed_ns,
 		"feature_schema": "watcher/features/band_energy/1"}))
