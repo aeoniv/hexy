@@ -20,16 +20,25 @@ extends SceneTree
 ## TWO HALVES.
 ##   1. The source half runs everywhere, in the gate: where each permission is
 ##      declared, with which attributes, and what the turned-on plugins add.
-##   2. The merged half reads the manifest of the APK that was built. It runs
-##      when this machine has one (build/android/merged_manifest.xml, written
-##      by tools/android/export_apk.sh, or HEXY_MERGED_MANIFEST); the export
-##      script runs this file with HEXY_REQUIRE_MERGED=1, where an absent
-##      manifest is a FAIL, not a skip. In the gate, absent is a SKIP line.
+##   2. The merged half reads the manifest packaged INSIDE the built APK (the
+##      binary AndroidManifest.xml the phone reads, extracted with aapt2 by
+##      tools/android/apk_manifest.py), never a Gradle intermediate, so a
+##      permission added at packaging cannot escape. The APK is HEXY_APK, or
+##      the one tools/android/export_apk.sh last built
+##      (build/android/last_apk.txt). The export script runs this file with
+##      HEXY_REQUIRE_MERGED=1, where no APK (or no aapt2) is a FAIL, not a
+##      skip. In the gate, absent is a SKIP line.
+##
+## The enabled set is not fixed here: the rules follow project.godot, and the
+## checker is shown on fixtures for every set of plugins B3 and B6 may turn on.
 
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
 const Plugins := preload("res://tests/android/support/plugin_sources.gd")
 
-const DEFAULT_MERGED := "res://build/android/merged_manifest.xml"
+const APK_TOOL := "res://tools/android/apk_manifest.py"
+const LAST_APK := "res://build/android/last_apk.txt"
+## aapt2's dump of the manifest packaged in the B2 debug APK (ixmnn on).
+const XMLTREE_FIXTURE := "res://tests/android/fixtures/aapt2_xmltree_b2_apk.txt"
 const AP := "android.permission."
 
 ## Every permission Hexy may ask for, the reader that needs it and the one
@@ -94,6 +103,7 @@ const CONFIG_TOKENS: PackedStringArray = ["screenSize", "smallestScreenSize",
 
 var _fails := 0
 var _checks := 0
+var _py := ""
 
 
 func check(ok: bool, what: String) -> void:
@@ -109,8 +119,15 @@ func _initialize() -> void:
 	print("\n--- ANDROID MANIFEST (B2) ---")
 	var on := Plugins.enabled()
 	print("plugins turned on in project.godot: %s" % str(on))
+	for exe in ["python", "python3"]:
+		var o: Array = []
+		if OS.execute(exe, ["--version"], o, true) == 0:
+			_py = exe
+			break
 	_source_half(on)
 	_checker_catches_what_it_should(on)
+	_checker_follows_any_enabled_set()
+	_apk_reader_on_fixture()
 	_merged_half(on)
 	print("--- %d checks, %d failures ---" % [_checks, _fails])
 	quit(0 if _fails == 0 else 1)
@@ -131,8 +148,8 @@ static func expected(on: PackedStringArray) -> PackedStringArray:
 func _source_half(on: PackedStringArray) -> void:
 	print("--- where each permission is declared ---")
 	check(on.has("ixmnn"), "ixmnn is turned on (B2 ships the model, the brain's native step and the microphone)")
-	check(not on.has("ixloc"), "ixloc stays off until B3 ships coarse place")
-	check(not on.has("ixmesh"), "ixmesh stays off until B6 ships the mesh")
+	# ixloc (B3) and ixmesh (B6) may be on or off: what they declare is held to
+	# their shipped readers below, whichever way project.godot sets them.
 	for m in on:
 		check(FileAccess.file_exists("res://addons/%s/plugin.cfg" % m)
 				and FileAccess.file_exists("res://android_plugin/%s/build.gradle.kts" % m),
@@ -194,6 +211,102 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	var service := _fixture(on, "", "").replace("</application>",
 		"<service android:name=\"x.Mic\" android:foregroundServiceType=\"microphone\" /></application>")
 	check(_has(_merged_problems(service, on), "service"), "a foreground service element is refused until B13")
+
+
+# ── 1c. the rule follows the enabled set, whatever B3 and B6 turn on ─────────
+## For every set of plugins (ixmnn with or without ixloc and ixmesh): the
+## manifest with exactly the shipped readers' permissions passes; a
+## permission of a plugin that is off is refused (no shipped reader); a
+## permission of a plugin that is on, missing, is refused (the reverse).
+func _checker_follows_any_enabled_set() -> void:
+	print("--- the checker follows the enabled set (fixtures for B3 and B6) ---")
+	var sets: Array = [
+		PackedStringArray(["ixmnn"]),
+		PackedStringArray(["ixmnn", "ixloc"]),
+		PackedStringArray(["ixmnn", "ixmesh"]),
+		PackedStringArray(["ixmnn", "ixmesh", "ixloc"]),
+	]
+	for s in sets:
+		var on: PackedStringArray = s
+		var label := "+".join(on)
+		var good := _fixture(on, "", "")
+		var probs := _merged_problems(good, on)
+		check(probs.is_empty(), "[%s] exactly the shipped readers' permissions pass %s" % [label, str(probs)])
+		for p in READERS:
+			var plugin := String((READERS[p] as Dictionary)["plugin"])
+			if plugin == "":
+				continue
+			var short := String(p).trim_prefix(AP)
+			if on.has(plugin):
+				check(_has(_merged_problems(_fixture(on, "", short), on), short + " is missing"),
+					"[%s] %s missing while %s is on: refused (the reverse)" % [label, short, plugin])
+			else:
+				var extra := "<uses-permission android:name=\"%s\" />" % p
+				check(_has(_merged_problems(_fixture(on, extra, ""), on), p + " has no reader"),
+					"[%s] %s while %s is off: refused (no shipped reader)" % [label, short, plugin])
+		for m in Plugins.MODULES:
+			if on.has(m):
+				continue
+			var info := Plugins.describe(m)
+			var stray := _fixture(on, "", "").replace("</application>",
+				"<meta-data android:name=\"%s%s\" android:value=\"%s\" /></application>" % [
+					Plugins.META_PREFIX, info["singleton"], info["init_class"]])
+			check(_has(_merged_problems(stray, on), m + " is off"),
+				"[%s] the meta-data line of %s, which is off: refused" % [label, m])
+
+
+# ── 1d. the APK reader on a real packaged manifest (no APK needed) ──────────
+## tools/android/apk_manifest.py turns aapt2's dump of the binary manifest
+## inside an APK into XML. Here it reads a saved dump of the B2 APK: decoded
+## right, it passes; one more uses-permission packaged into it is refused.
+func _apk_reader_on_fixture() -> void:
+	print("--- the APK's own manifest, through tools/android/apk_manifest.py ---")
+	check(_py != "", "a python is on PATH to run tools/android/apk_manifest.py")
+	check(FileAccess.file_exists(XMLTREE_FIXTURE), "the aapt2 dump fixture of the B2 APK is in the tree")
+	if _py == "" or not FileAccess.file_exists(XMLTREE_FIXTURE):
+		return
+	var dump := FileAccess.get_file_as_string(XMLTREE_FIXTURE)
+	var b2 := PackedStringArray(["ixmnn"])
+	var xml := _xml_from_dump(dump)
+	check(xml.begins_with("<?xml"), "the dump converts to XML")
+	var els := AndroidXml.elements(xml)
+	var acts := AndroidXml.find(els, "application/activity")
+	var mode := ""
+	for e in acts:
+		var a: Dictionary = (e as Dictionary)["attrs"]
+		if String(a.get("android:name", "")).ends_with(".GodotApp"):
+			mode = String(a.get("android:launchMode", ""))
+	check(mode == "singleTask", "launchMode 2 in the binary manifest reads as singleTask (%s)" % mode)
+	var probs := _merged_problems(xml, b2)
+	check(probs.is_empty(), "the B2 APK's packaged manifest passes the rule for [ixmnn] %s" % str(probs))
+	# A permission packaged into the APK (as a library's manifest would add it).
+	var camera := "      E: uses-permission (line=24)\n        A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.CAMERA\" (Raw: \"android.permission.CAMERA\")\n"
+	var at := dump.find("      E: uses-feature (line=25)")
+	check(at > 0, "the fixture has the line the injected permission goes before")
+	if at > 0:
+		var packed := _xml_from_dump(dump.substr(0, at) + camera + dump.substr(at))
+		check(_has(_merged_problems(packed, b2), "CAMERA"),
+			"a permission packaged into the APK but in no Gradle intermediate is refused (CAMERA)")
+	var per_task := _xml_from_dump(dump.replace("launchMode(0x0101001d)=2", "launchMode(0x0101001d)=4"))
+	check(_has(_merged_problems(per_task, b2), "launchMode"),
+		"launchMode 4 in the binary manifest reads as singleInstancePerTask and is refused")
+
+
+## XML from an aapt2 dump, through the same tool the export uses; "" on failure.
+func _xml_from_dump(dump: String) -> String:
+	var tmp := OS.get_user_data_dir().path_join("apk_manifest_fixture.txt")
+	var f := FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return ""
+	f.store_string(dump)
+	f.close()
+	var out: Array = []
+	var code := OS.execute(_py, [ProjectSettings.globalize_path(APK_TOOL), "--from-xmltree", tmp], out, true)
+	DirAccess.remove_absolute(tmp)
+	if code != 0:
+		print("  apk_manifest.py failed (%d): %s" % [code, "".join(out)])
+		return ""
+	return "".join(out)
 
 
 static func _has(problems: PackedStringArray, needle: String) -> bool:
@@ -324,29 +437,46 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 
 # ── 2. the merged half ────────────────────────────────────────────────────
 func _merged_half(on: PackedStringArray) -> void:
-	print("--- the merged manifest of the built APK ---")
-	var path := OS.get_environment("HEXY_MERGED_MANIFEST")
-	if path == "":
-		path = DEFAULT_MERGED
+	print("--- the manifest packaged inside the built APK ---")
 	var required := OS.get_environment("HEXY_REQUIRE_MERGED") == "1"
-	if not FileAccess.file_exists(path):
+	var apk := OS.get_environment("HEXY_APK")
+	if apk == "" and FileAccess.file_exists(LAST_APK):
+		apk = FileAccess.get_file_as_string(LAST_APK).strip_edges()
+	if apk == "" or not FileAccess.file_exists(apk):
 		if required:
-			check(false, "a merged manifest exists at %s (HEXY_REQUIRE_MERGED=1)" % path)
+			check(false, "an APK to read (HEXY_APK or build/android/last_apk.txt): '%s' (HEXY_REQUIRE_MERGED=1)" % apk)
 		else:
-			print("SKIP: no merged manifest at %s on this machine; tools/android/export_apk.sh runs this file against the APK it builds" % path)
+			print("SKIP: no built APK on this machine ('%s'); tools/android/export_apk.sh runs this file against the APK it builds" % apk)
 		return
-	print("reading %s" % path)
-	var text := FileAccess.get_file_as_string(path)
+	if _py == "":
+		if required:
+			check(false, "a python to read the APK's manifest (HEXY_REQUIRE_MERGED=1)")
+		else:
+			print("SKIP: no python on PATH to read the APK's manifest")
+		return
+	var out: Array = []
+	var code := OS.execute(_py, [ProjectSettings.globalize_path(APK_TOOL), apk], out, true)
+	var text := "".join(out)
+	if code != 0:
+		# 2 = no aapt2 on this machine: it cannot run here, so it is not a PASS.
+		if required or code != 2:
+			check(false, "the manifest inside %s is read with aapt2 (exit %d: %s)" % [apk, code, text.strip_edges()])
+		else:
+			print("SKIP: no aapt2 here to read the manifest inside %s (%s)" % [apk, text.strip_edges()])
+		return
+	var fa := FileAccess.open(apk, FileAccess.READ)
+	print("reading the AndroidManifest.xml packaged in %s (%d bytes)" % [apk, fa.get_length() if fa != null else -1])
+	fa = null
 	var problems := _merged_problems(text, on)
 	for p in problems:
 		print("  problem: ", p)
-	check(problems.is_empty(), "the merged manifest has exactly the shipped readers' permissions, one activity in one task, no foreground service and the turned-on plugins' meta-data (%d problems)" % problems.size())
+	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, no foreground service and the turned-on plugins' meta-data (%d problems)" % problems.size())
 	var perms := AndroidXml.permissions(AndroidXml.elements(text))
 	var names: Array = perms.keys()
 	names.sort()
-	print("  permissions in the merged manifest: %s" % str(names))
+	print("  permissions in the APK's manifest: %s" % str(names))
 	var want_version := OS.get_environment("HEXY_EXPECT_VERSION")
 	if want_version != "":
 		var root: Dictionary = AndroidXml.elements(text)[0]
 		check(String((root["attrs"] as Dictionary).get("android:versionName", "")) == want_version,
-			"the merged manifest's versionName is the stamped %s" % want_version)
+			"the APK's manifest versionName is the stamped %s" % want_version)

@@ -29,9 +29,13 @@ temp files and build output go to drive D: on the owner's machine.
    (singleTask, full configChanges) and `tools/preflight_aars.py` (an AAR older
    than its source stops it), stamps the version with the commit
    (`tools/android/stamp_version.py`, restored afterwards), exports the "Hexy"
-   preset with Godot's Gradle build, keeps the merged manifest
-   (`build/android/merged_manifest.xml`) and runs the manifest, seam-trap and
-   patch tests against it with absence a FAIL.
+   preset with Godot's Gradle build (the brain pack `packs/ffbrain-flywire-v2`
+   rides in through the preset's include_filter), extracts the manifest
+   packaged INSIDE the APK with aapt2 (`tools/android/apk_manifest.py`, kept
+   beside the APK; never a Gradle intermediate), lists the pack files inside
+   the APK, names the APK in `build/android/last_apk.txt` and runs the
+   manifest, APK-pack, seam-trap and patch tests against the APK itself
+   (HEXY_APK) with absence a FAIL.
 3. `bash tools/android/install_apk.sh <serial> <apk>` -- `adb install -r`, then
    reads the phone's versionName, versionCode and lastUpdateTime and fails
    unless they name this APK and the time moved. Never uninstalls; a build
@@ -39,11 +43,14 @@ temp files and build output go to drive D: on the owner's machine.
 
 Which B2 tests run where:
 - in the gate (no APK needed): `tests/android/test_android_manifest.gd` (source
-  half; merged half when a merged manifest exists, else SKIP),
+  half, fixtures for every enabled set and for the APK reader; the APK half
+  when `build/android/last_apk.txt` names a built APK, else SKIP),
+  `test_apk_pack.gd` (the preset carries the pack; the APK half likewise),
   `test_manifest_patch.gd`, `test_aar_preflight.gd`, `test_version_stamp.gd`,
   `test_plugin_versions.gd`, `tests/voice/test_plugin_seam_traps.gd`.
-- against the built APK (export_apk.sh, HEXY_REQUIRE_MERGED=1,
-  HEXY_REQUIRE_BUILD=1): the merged-manifest half, the staged AARs' meta-data.
+- against the built APK (export_apk.sh, HEXY_APK, HEXY_REQUIRE_MERGED=1,
+  HEXY_REQUIRE_BUILD=1): the APK's packaged manifest, the pack's bytes inside
+  the APK, the staged AARs' meta-data.
 - on the phone (B2 slice 3): the singleton answers, native parity, Teach Save,
   ten relaunches from recents.
 - the plugins' own Kotlin unit tests: `gradle -p android_plugin :ixmnn:testDebugUnitTest`.
