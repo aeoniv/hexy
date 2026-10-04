@@ -6,12 +6,14 @@ extends SceneTree
 ##     not calls), except scripts/integration/actions.gd, where the one
 ##     literal is the OS seam `os_request` and `os_request` is called only in
 ##     the body of _allow_all;
-##   - no script calls a native requester of a turned-on plugin (IxMnn's
-##     mic_permission and sensor_capture_request_permission ask Android
-##     themselves): their native requests stay unreachable;
-##   - the Kotlin of the turned-on plugins holds exactly the native requests
-##     this table names, and IxLoc (coarse place, B3) holds none: it only
-##     checks its grant;
+##   - THE KOTLIN TOO: no file of a turned-on plugin asks Android for a
+##     permission (requestPermissions(, ActivityCompat's, an
+##     ActivityResultContracts request, Godot's PermissionsUtil requests; a
+##     comment is words, not a call). IxMnn's permission doors (mic_permission,
+##     sensor_capture_request_permission) and IxLoc (coarse place) only check
+##     the grant, so nothing a script calls can raise a second dialog. A
+##     plugin turned on later (ixmesh, step B6, still asks itself) must route
+##     its permissions through Allow all before it passes here;
 ##   - negative controls prove each detector fires.
 
 const Plugins = preload("res://tests/android/support/plugin_sources.gd")
@@ -19,15 +21,8 @@ const Plugins = preload("res://tests/android/support/plugin_sources.gd")
 const ROOTS: PackedStringArray = ["res://scripts", "res://ui", "res://addons", "res://scenes"]
 const SHELL: String = "res://scripts/integration/actions.gd"
 const REQUESTER_FUNC: String = "_allow_all"
-## GDScript-callable doors to a native permission request (plugin -> names).
-const NATIVE_DOORS: Dictionary = {"ixmnn": ["mic_permission", "sensor_capture_request_permission"]}
-## How many `requestPermissions(` each turned-on plugin's Kotlin holds, and
-## behind which door (none reachable: no script calls the door).
-const NATIVE_REQUESTS: Dictionary = {
-	"ixmnn": {"IxMnn.kt": 1, "SensorCapture.kt": 1},
-	"ixloc": {},
-	"ixmesh": {"IxMesh.kt": 1},
-}
+## Android's ways to raise a permission dialog from Kotlin or Java.
+const KT_REQUEST: String = "requestPermissions\\(|ActivityResultContracts\\.Request(Multiple)?Permissions?\\b|PermissionsUtil\\.request"
 
 var failed: bool = false
 
@@ -39,13 +34,10 @@ func _initialize() -> void:
 		_walk(r, files)
 	check(files.size() > 50 and files.has(SHELL), "scanned %d scripts, the shell's actions among them" % files.size())
 	var bad: PackedStringArray = PackedStringArray()
-	var doors: PackedStringArray = PackedStringArray()
 	for f in files:
 		var text: String = FileAccess.get_file_as_string(f)
 		bad.append_array(_requests(f, text))
-		doors.append_array(_door_calls(f, text))
 	check(bad.is_empty(), "only the shell's allow_all asks the OS for a permission %s" % str(bad))
-	check(doors.is_empty(), "no script calls a plugin's native permission request %s" % str(doors))
 	var shell: String = FileAccess.get_file_as_string(SHELL)
 	check(_calls_in(shell, "os_request.call(") == PackedStringArray([REQUESTER_FUNC]),
 		"actions.gd calls its OS request in %s and nowhere else %s" % [REQUESTER_FUNC, str(_calls_in(shell, "os_request.call("))])
@@ -53,13 +45,16 @@ func _initialize() -> void:
 	quit(1 if failed else 0)
 
 
-## Lines of `text` (path `f`) that name a permission request in code.
+## Lines of `text` (path `f`) that name a permission request in code: the
+## name called or quoted. MainLoop's on_request_permissions_result is the
+## answer, heard, not a request.
 static func _requests(f: String, text: String) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
+	var re: RegEx = RegEx.create_from_string("\\brequest_permissions?\\s*[(\"']")
 	var lines: PackedStringArray = text.split("\n")
 	for i in range(lines.size()):
 		var code: String = _code(lines[i])
-		if not code.contains("request_permission"):
+		if re.search(code) == null:
 			continue
 		if f == SHELL and code.contains("var os_request: Callable = Callable(OS, \"request_permissions\")"):
 			continue
@@ -67,17 +62,22 @@ static func _requests(f: String, text: String) -> PackedStringArray:
 	return out
 
 
-## Lines of `text` that call a native requester door.
-static func _door_calls(f: String, text: String) -> PackedStringArray:
+## Lines of Kotlin `text` (path `f`) that ask Android for a permission. A
+## `//` comment and a KDoc or block-comment line are words, not calls.
+static func _kt_requests(f: String, text: String) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
+	var re: RegEx = RegEx.create_from_string(KT_REQUEST)
 	var lines: PackedStringArray = text.split("\n")
 	for i in range(lines.size()):
-		var code: String = _code(lines[i])
-		for m in NATIVE_DOORS:
-			for door in NATIVE_DOORS[m]:
-				var re: RegEx = RegEx.create_from_string("(\\.|\")%s(\\(|\")" % String(door))
-				if re.search(code) != null:
-					out.append("%s:%d %s" % [f, i + 1, String(door)])
+		var code: String = lines[i]
+		var t: String = code.strip_edges()
+		if t.begins_with("*") or t.begins_with("/*"):
+			continue
+		var c: int = code.find("//")
+		if c >= 0:
+			code = code.substr(0, c)
+		if re.search(code) != null:
+			out.append("%s:%d" % [f.get_file(), i + 1])
 	return out
 
 
@@ -116,17 +116,33 @@ static func _code(line: String) -> String:
 
 func _native() -> void:
 	var on: PackedStringArray = Plugins.enabled()
-	check(on.has("ixloc"), "coarse place's plugin is turned on (B3)")
+	check(on.has("ixmnn") and on.has("ixloc"), "the microphone's and coarse place's plugins are turned on (%s)" % str(on))
 	for m in on:
-		var want: Dictionary = NATIVE_REQUESTS.get(m, {})
-		var got: Dictionary = {}
 		var files: PackedStringArray = PackedStringArray()
 		_walk_kt("res://android_plugin/%s/src/main" % m, files)
+		var asks: PackedStringArray = PackedStringArray()
 		for f in files:
-			var n: int = FileAccess.get_file_as_string(f).count("requestPermissions(")
-			if n > 0:
-				got[f.get_file()] = n
-		check(got == want, "%s: the Kotlin's native requests are exactly %s (%s)" % [m, str(want), str(got)])
+			asks.append_array(_kt_requests(f, FileAccess.get_file_as_string(f)))
+		check(not files.is_empty() and asks.is_empty(),
+			"%s: none of its %d Kotlin files asks Android for a permission %s" % [m, files.size(), str(asks)])
+	# The doors a script can call only read the grant.
+	var mnn: String = FileAccess.get_file_as_string("res://android_plugin/ixmnn/src/main/kotlin/com/ix64/hexy/mnn/IxMnn.kt")
+	var mic_door: String = _kt_body(mnn, "fun mic_permission(")
+	check(mic_door.contains("checkSelfPermission(Manifest.permission.RECORD_AUDIO)") and _kt_requests("IxMnn.kt", mic_door).is_empty(),
+		"IxMnn.mic_permission reads the microphone's grant and asks nothing")
+	check(_kt_body(mnn, "fun sensor_capture_request_permission(") != "",
+		"IxMnn.sensor_capture_request_permission is still a door (a grant check, by the scan above)")
+
+
+## The text of the Kotlin member that starts with `header`, up to the next
+## member at the same indent ("" when there is none).
+static func _kt_body(src: String, header: String) -> String:
+	var at: int = src.find(header)
+	if at < 0:
+		return ""
+	var re: RegEx = RegEx.create_from_string("\\n\\t(@UsedByGodot|override fun|fun |private fun|/\\*\\*)")
+	var next: RegExMatch = re.search(src, at + header.length())
+	return src.substr(at, (next.get_start() if next != null else src.length()) - at)
 
 
 func _controls() -> void:
@@ -136,9 +152,26 @@ func _controls() -> void:
 		"control: a request named through a Callable is caught")
 	check(_requests("res://scripts/x.gd", "## only the shell calls OS.request_permissions()").is_empty(),
 		"control: a comment is words, not a call")
-	check(not _door_calls("res://scripts/x.gd", "\tplugin.call(\"mic_permission\")").is_empty()
-		and not _door_calls("res://scripts/x.gd", "\tixmnn.sensor_capture_request_permission(id)").is_empty(),
-		"control: a call to a native requester door is caught")
+	check(not _requests("res://scripts/x.gd", "\tOS.call(\"request_permission\", \"CAMERA\")").is_empty()
+		and not _requests("res://scripts/x.gd", "\tOS.request_permissions ()").is_empty(),
+		"control: a request by name through call(), or with a space, is caught")
+	check(_requests("res://scripts/x.gd", "\tloop.on_request_permissions_result.connect(answer)").is_empty(),
+		"control: hearing the answers (on_request_permissions_result) is not a request")
+	check(not _kt_requests("x.kt", "\t\t\t\tact.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7)").is_empty()
+		and not _kt_requests("x.kt", "        activity.runOnUiThread { activity.requestPermissions(arrayOf(permission), requestCode) }").is_empty(),
+		"control: an Activity's requestPermissions in Kotlin is caught")
+	check(not _kt_requests("x.kt", "\t\tActivityCompat.requestPermissions(activity, missing, PERMISSION_REQUEST_CODE)").is_empty()
+		and not _kt_requests("x.kt", "\tval ask = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { }").is_empty()
+		and not _kt_requests("x.kt", "\tval one = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }").is_empty()
+		and not _kt_requests("x.kt", "\tPermissionsUtil.requestPermission(\"RECORD_AUDIO\", activity)").is_empty(),
+		"control: ActivityCompat, ActivityResultContracts and Godot's PermissionsUtil requests are caught")
+	check(_kt_requests("x.kt", "\t\t// act.requestPermissions(arrayOf(p), 7)").is_empty()
+		and _kt_requests("x.kt", "\t * the dialog came from requestPermissions(...)").is_empty()
+		and _kt_requests("x.kt", "\toverride fun onMainRequestPermissionsResult(").is_empty(),
+		"control: a comment, a KDoc line and the result callback are not requests")
+	var door: String = "\t@UsedByGodot\n\tfun mic_permission(): String {\n\t\tact.requestPermissions(x, 1)\n\t}\n\n\t@UsedByGodot\n\tfun other() {}\n"
+	check(_kt_body(door, "fun mic_permission(").contains("requestPermissions(") and not _kt_body(door, "fun mic_permission(").contains("fun other"),
+		"control: a door's body is read up to the next member")
 	var shell: String = "func a() -> void:\n\tos_request.call()\n\n\nfunc _allow_all() -> Dictionary:\n\tos_request.call()\n"
 	check(_calls_in(shell, "os_request.call(") == PackedStringArray(["a", "_allow_all"]),
 		"control: a second caller of the OS request is caught")

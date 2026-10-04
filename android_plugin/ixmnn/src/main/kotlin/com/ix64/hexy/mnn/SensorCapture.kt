@@ -1,7 +1,6 @@
 package com.ix64.hexy.mnn
 
 import android.Manifest
-import android.app.Activity
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Sensor
@@ -47,7 +46,6 @@ internal interface SensorCapturePlatform {
     fun inventory(): List<SensorDescriptor>?
     fun nowElapsedNs(): Long
     fun permissionStatus(permission: String): String
-    fun requestPermission(permission: String, requestCode: Int): Boolean
     fun register(
         descriptor: SensorDescriptor,
         samplingPeriodUs: Int,
@@ -108,15 +106,6 @@ internal class AndroidSensorCapturePlatform(
             return "granted"
         }
         return if (context.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) "granted" else "denied"
-    }
-
-    override fun requestPermission(permission: String, requestCode: Int): Boolean {
-        val activity = contextProvider() as? Activity ?: return false
-        if (permission != Manifest.permission.ACTIVITY_RECOGNITION || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-            return false
-        }
-        activity.runOnUiThread { activity.requestPermissions(arrayOf(permission), requestCode) }
-        return true
     }
 
     override fun register(
@@ -208,7 +197,6 @@ internal class SensorCaptureService(
         const val MAX_DURATION_MS = 120_000L
         const val MAX_RATE_HZ = 100.0
         const val MAX_VALUES = 32
-        const val PERMISSION_REQUEST_CODE = 6421
         private const val MAX_REQUEST_CHARS = 64 * 1024
         private val SAFE_ID = Regex("^[A-Za-z0-9._:-]{1,160}$")
 
@@ -286,11 +274,8 @@ internal class SensorCaptureService(
         var accuracy: Int = SensorManager.SENSOR_STATUS_UNRELIABLE,
     )
 
-    private data class PendingPermission(val sensorId: String, val permission: String)
-
     private val lock = Any()
     private var active: Active? = null
-    private var pendingPermission: PendingPermission? = null
 
     fun capabilities(): String {
         val inventory = try { platform.inventory() } catch (_: Throwable) { null }
@@ -377,37 +362,23 @@ internal class SensorCaptureService(
         finish(generation, reason, false)
     }
 
-    fun requestPermission(sensorId: String): String {
+    /**
+     * The sensor's permission, checked and never asked for (B3): the one
+     * requester is the shell's Allow all, so no dialog is raised here.
+     * "granted" answers ok; "denied" answers a failure naming Allow all.
+     */
+    fun checkPermission(sensorId: String): String {
         val descriptor = platform.inventory()?.firstOrNull { it.sensorId == sensorId }
             ?: return failure("unknown_sensor", "The requested sensor_id is not present.")
         if (disposition(descriptor.type) != "supported") return failure("unsupported_sensor", "Sensor is not supported.")
         val permission = requiredPermission(descriptor.type)
             ?: return failure("permission_not_required", "This sensor has no runtime permission request.")
-        if (platform.permissionStatus(permission) == "granted") {
-            return JSONObject().put("ok", true).put("sensor_id", sensorId).put("permission", permission)
-                .put("status", "granted").put("request_started", false).toString()
-        }
-        synchronized(lock) {
-            if (pendingPermission != null) return failure("permission_request_busy", "Another sensor permission request is pending.")
-            pendingPermission = PendingPermission(sensorId, permission)
-        }
-        val started = try { platform.requestPermission(permission, PERMISSION_REQUEST_CODE) } catch (_: Throwable) { false }
-        if (!started) {
-            synchronized(lock) { pendingPermission = null }
-            return failure("permission_request_unsupported", "Android cannot request this sensor permission here.")
+        val status = platform.permissionStatus(permission)
+        if (status != "granted") {
+            return failure("permission_denied", "Required Android sensor permission is $status; only Allow all asks for permissions.")
         }
         return JSONObject().put("ok", true).put("sensor_id", sensorId).put("permission", permission)
-            .put("status", "pending").put("request_started", true).toString()
-    }
-
-    fun onPermissionResult(requestCode: Int, permissions: Array<out String>?, grantResults: IntArray?): String? {
-        if (requestCode != PERMISSION_REQUEST_CODE) return null
-        val pending = synchronized(lock) { pendingPermission.also { pendingPermission = null } } ?: return null
-        val index = permissions?.indexOf(pending.permission) ?: -1
-        val granted = index >= 0 && grantResults != null && index < grantResults.size &&
-            grantResults[index] == PackageManager.PERMISSION_GRANTED
-        return JSONObject().put("sensor_id", pending.sensorId).put("permission", pending.permission)
-            .put("granted", granted).put("status", if (granted) "granted" else "denied").toString()
+            .put("status", "granted").put("request_started", false).toString()
     }
 
     private fun onAccuracy(generation: Long, accuracy: Int) {
@@ -536,7 +507,8 @@ internal class SensorCaptureService(
             .put("validation_status", "unvalidated").put("schema_id", if (supported) SCHEMA_ID else JSONObject.NULL)
             .put("required_permission", permission ?: JSONObject.NULL)
             .put("permission_status", permission?.let(platform::permissionStatus) ?: "not_applicable")
-            .put("permission_request_supported", permission == Manifest.permission.ACTIVITY_RECOGNITION)
+            // No native request here (B3): Allow all is the one requester.
+            .put("permission_request_supported", false)
             .put("value_schema", if (supported) valueSchema(sensor.type) else JSONObject.NULL)
             .put("unavailable_reason", if (supported) "" else sensorDisposition)
     }

@@ -44,7 +44,6 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		const val MIC_NO_ENGINE = -1
 		const val MIC_NO_PERMISSION = -2
 		const val MIC_FAILED = -3
-		const val MIC_PERMISSION_REQUEST = 6401
 		const val FIND_ENGINE = "dfine-s/o365"
 		const val FIND_NOT_STARTED = "{\"ok\":false,\"reason\":\"not_started\"}"
 		const val FIND_INFER_FAILED = "{\"ok\":false,\"reason\":\"infer_failed\"}"
@@ -157,8 +156,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		SignalInfo("sensor_capture_state", String::class.java),
 		SignalInfo("sensor_capture_sample", String::class.java),
 		SignalInfo("sensor_capture_ready", String::class.java),
-		SignalInfo("sensor_capture_error", String::class.java),
-		SignalInfo("sensor_capture_permission_result", String::class.java)
+		SignalInfo("sensor_capture_error", String::class.java)
 	)
 
 	private fun <T> onWorker(default: T, body: () -> T): T = try {
@@ -281,9 +279,10 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun sensor_capture_stop(sessionId: String, reason: String): String =
 		sensorCaptureService.stop(sessionId, reason)
 
+	/** A grant check, never a request: the one requester is the shell's Allow all (B3). */
 	@UsedByGodot
 	fun sensor_capture_request_permission(sensorId: String): String =
-		sensorCaptureService.requestPermission(sensorId)
+		sensorCaptureService.checkPermission(sensorId)
 
 	// --- FIND: THE WIDE FINDER (N11 step 2b) ---------------------------------
 	//
@@ -924,44 +923,31 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		}
 	}
 
-	/** "granted", "denied" or "unknown" -- and a request is fired when denied. */
+	/**
+	 * "granted", "denied" or "unknown": the microphone's grant, read and never
+	 * asked for (B3). The one requester is the shell's Allow all; this door
+	 * raises no dialog.
+	 */
 	@UsedByGodot
 	fun mic_permission(): String {
 		val act = activity ?: return "unknown"
 		return try {
 			val have = act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
 				PackageManager.PERMISSION_GRANTED
-			if (have) {
-				emitSignal("mic_permission_result", true)
-				"granted"
-			} else {
-				ui {
-					// The microphone only: the notification permission belonged to
-					// the foreground service, which the port does not ship (step B13).
-					act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION_REQUEST)
-					emitSignal("mic_state", "permission")
-				}
-				"denied"
-			}
+			emitSignal("mic_permission_result", have)
+			if (have) "granted" else "denied"
 		} catch (t: Throwable) {
 			Log.w(TAG, "mic_permission", t)
 			"unknown"
 		}
 	}
 
+	/** Allow all's one request answered (any request code): the microphone's grant, said once. */
 	override fun onMainRequestPermissionsResult(
 		requestCode: Int, permissions: Array<out String>?, grantResults: IntArray?
 	) {
-		if (sensorCaptureServiceDelegate.isInitialized()) {
-			val sensorResult = sensorCaptureService.onPermissionResult(requestCode, permissions, grantResults)
-			if (sensorResult != null) {
-				emitSignal("sensor_capture_permission_result", sensorResult)
-				return
-			}
-		}
-		if (requestCode != MIC_PERMISSION_REQUEST) return
-		val granted = has_mic_permission()
-		emitSignal("mic_permission_result", granted)
+		if (permissions?.contains(Manifest.permission.RECORD_AUDIO) != true) return
+		emitSignal("mic_permission_result", has_mic_permission())
 	}
 
 	@UsedByGodot
@@ -970,14 +956,14 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun mic_start(lang: String) {
 		if (listening) return
-		// Off screen nothing starts listening (D34), not even a permission ask.
+		// Off screen nothing starts listening (D34).
 		if (!micGate.onScreen) return
 		val act = activity ?: return
 		if (!mic_available()) {
 			emitSignal("mic_error", MIC_NO_ENGINE, "no recognition engine on this device")
 			return
 		}
-		if (mic_permission() != "granted") {
+		if (!has_mic_permission()) {
 			emitSignal("mic_error", MIC_NO_PERMISSION, "RECORD_AUDIO not granted")
 			return
 		}
