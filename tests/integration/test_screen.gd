@@ -328,7 +328,7 @@ func _test_absent() -> void:
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
 	var want: Dictionary = {
 		1: [ScreenModel.NO_BRAIN, "Download pack"], 2: [ScreenModel.NO_SENSE_READING], 3: ["nothing taught yet", "Teach"],
-		4: [ScreenModel.NO_RECORD_SENSE], 5: ["no Hexy near"], 6: [ScreenModel.NO_SEND, "Connect"], 7: ["PAIR", "—"],
+		4: [ScreenModel.NO_RECORD_SENSE, "Allow all"], 5: ["no Hexy near"], 6: [ScreenModel.NO_SEND, "Connect"], 7: ["PAIR", "—"],
 	}
 	for n in range(1, 8):
 		_at(m, n)
@@ -340,6 +340,10 @@ func _test_absent() -> void:
 		for w in want[n]:
 			ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
 		check(ok, "absent %02d draws %s (%s)" % [n, str(want[n]), texts.left(90)])
+		if n == 4:
+			# 04's empty drawing is a later step's: its tap stays Allow all, as before B3.
+			var acts: Array = (f.get("hits") as Array).map(func(h): return h["action"])
+			check(acts == [{"do": "allow"}], "absent 04: its one tap is Allow all (%s)" % str(acts))
 		var card: Dictionary = m.card_view()
 		check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 			"absent %02d: no model, no card -- the row stays reserved" % n)

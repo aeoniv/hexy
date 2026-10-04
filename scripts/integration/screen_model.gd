@@ -214,11 +214,10 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 const NO_SEND: String = "nothing to send — no link yet"
 const NO_ADDON: String = "no add-on granted"
-## (B3) The prototype's empty 02 / 04 when no sense was ever granted, and its
-## jump to 01 where Allow all lives (interface.json core.jump).
+## (B3) The prototype's empty 02 when no sense was ever granted, and its jump
+## to 01 where Allow all lives (interface.json core.jump).
 const NO_SENSE_YET: String = "no sense granted yet: Allow all is on 01"
 const NO_SENSE_READING: String = "no sense reading yet"
-const NO_RECORD_YET: String = "nothing to record: no sense granted yet"
 const TO_HEXY: String = "01 Hexy"
 const DENIED: String = "denied: open Settings"
 const ALLOW_FOLDED: String = "Allow all folded for this launch; it is back at the next launch"
@@ -1515,9 +1514,7 @@ func _record_view() -> Dictionary:
 	var t: Dictionary = teach if teach is Dictionary else {}
 	var st: String = String(t.get("state", ""))
 	if t.is_empty() and not human_here():
-		var never: bool = bool(_dict("allow_all").get("due", false))
-		return {"kind": "record", "absent": true, "line": NO_RECORD_YET if never else NO_RECORD_SENSE,
-			"button": TO_HEXY if never else "", "jump": 1, "why": GAPS["recorder"]}
+		return {"kind": "record", "absent": true, "line": NO_RECORD_SENSE, "button": "Allow all", "why": GAPS["recorder"]}
 	var need: String = String(t.get("need", teach_need))
 	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
 	return {"kind": "record", "absent": false, "state": st, "recording": st == "recording", "need": need,

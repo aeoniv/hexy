@@ -171,7 +171,6 @@ func _android_round() -> void:
 	var hv: Dictionary = m.face_view(2)
 	check(String(hv.button) != "Allow all" and hv.line == ScreenModel.NO_SENSE_YET and hv.button == ScreenModel.TO_HEXY,
 		"02: no Allow all button; its empty centre says so and jumps to 01 (%s / %s)" % [hv.line, hv.button])
-	check(String(m.face_view(4).get("button", "")) != "Allow all", "04 carries no Allow all button")
 	# AC-I17: a swipe folds it for this launch.
 	check(m.go(1, t + 900) and m.state == 1, "back on 01")
 	check(not m.card_swipe(30.0, t) and m.card_view().visible, "a 30 px swipe does not fold it")
