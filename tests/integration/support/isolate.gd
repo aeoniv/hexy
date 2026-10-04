@@ -34,7 +34,8 @@ static func pack_root(tag: String) -> void:
 static func clean_pack() -> void:
 	var root: String = FlyConnectomeScript.bundled_install_root
 	if root != "user://models":
-		FlyConnectomeScript._remove_dir(root.path_join(FlyConnectomeScript.PACK_DIR_NAME) + ".part")
+		FlyConnectomeScript._remove_dir(root.path_join(FlyConnectomeScript.PACK_DIR_NAME) + FlyConnectomeScript.PART_SUFFIX)
+		FlyConnectomeScript._remove_dir(root.path_join(FlyConnectomeScript.PACK_DIR_NAME) + FlyConnectomeScript.OLD_SUFFIX)
 		FlyConnectomeScript._remove_dir(root.path_join(FlyConnectomeScript.PACK_DIR_NAME))
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(root))
 	FlyConnectomeScript.bundled_install_root = "user://models"

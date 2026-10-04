@@ -397,17 +397,45 @@ static func bundled_install_dir() -> String:
 	return bundled_install_root.path_join(PACK_DIR_NAME)
 
 
+## Beside bundled_install_dir() while a pack is replaced: the copy being written
+## and checked, and the old pack moved aside until the new one is in place.
+const PART_SUFFIX := ".part"
+const OLD_SUFFIX := ".old"
+
+
 ## FIRST LAUNCH: copy the pack inside the app (src_dir, handed in by the shell) to
 ## bundled_install_dir(), once. The app calls it before it builds the ring, so a
 ## fresh install with no network runs the brain from the pack it shipped with.
 ## Idempotent: when the installed SHA256SUMS equals the bundled one and every
 ## installed file still has its listed sha256, nothing is copied. Otherwise the
 ## listed files are written to "<dir>.part", each checked against SHA256SUMS,
-## and only then moved into place, so a killed copy never leaves a half pack
-## that resolves. Reads nothing from the network.
-## {ok, copied, dir, why}: why is "" on success, else what stopped it.
-static func install_bundled_pack(src_dir: String) -> Dictionary:
+## and only then swapped in, so a killed copy never leaves a half pack that
+## resolves. Reads nothing from the network.
+## THE SWAP KEEPS THE OLD PACK UNTIL THE NEW ONE IS IN PLACE: the old pack is
+## moved aside to "<dir>.old", the checked copy is moved in, and only then is the
+## old one deleted; when the move in fails, the old pack is put back. A process
+## killed at any point leaves a whole pack on disk (in place, or aside beside a
+## checked copy), and the next start finishes or undoes the swap
+## (recover_bundled_install, run first here).
+## `at_step` is a test's way in (tests/integration/test_pack_swap.gd): it is
+## called with the name of each point -- "part" (one file of the copy written),
+## "verified" (the copy whole and checked, nothing swapped yet), "aside" (the
+## old pack moved aside, the new one not yet in), "in" (the new pack in place,
+## the old one not yet deleted) -- and returning true stops the installer right
+## there, leaving the disk as a killed process would. The app passes none.
+## {ok, copied, dir, why, recovered}: why is "" on success, else what stopped
+## it; recovered is what the start-up recovery did ("" when nothing was half done).
+static func install_bundled_pack(src_dir: String, at_step: Callable = Callable()) -> Dictionary:
 	var dst: String = bundled_install_dir()
+	var recovered: String = recover_bundled_install(src_dir)
+	if recovered != "":
+		print("hexy ffbrain: the last pack install was cut short -- %s" % recovered)
+	var r: Dictionary = _install_bundled(src_dir, dst, at_step)
+	r["recovered"] = recovered
+	return r
+
+
+static func _install_bundled(src_dir: String, dst: String, at_step: Callable) -> Dictionary:
 	var src_sums: String = src_dir.path_join(SUMS_FILE)
 	if not FileAccess.file_exists(src_sums):
 		return {"ok": false, "copied": false, "dir": dst, "why": "no pack inside the app (%s)" % src_sums}
@@ -417,7 +445,7 @@ static func install_bundled_pack(src_dir: String) -> Dictionary:
 		return {"ok": false, "copied": false, "dir": dst, "why": "the pack inside the app lists no weights in %s" % src_sums}
 	if _installed_matches(dst, sums_text, listed):
 		return {"ok": true, "copied": false, "dir": dst, "why": ""}
-	var part: String = dst + ".part"
+	var part: String = dst + PART_SUFFIX
 	_remove_dir(part)
 	var mk: int = DirAccess.make_dir_recursive_absolute(part)
 	if mk != OK:
@@ -434,18 +462,94 @@ static func install_bundled_pack(src_dir: String) -> Dictionary:
 		if FileAccess.get_sha256(part.path_join(fname)) != String(item[0]):
 			_remove_dir(part)
 			return {"ok": false, "copied": false, "dir": dst, "why": "%s copied with the wrong sha256" % fname}
+		if _stop_at(at_step, "part"):
+			return _stopped(dst, "part")
 	var s := FileAccess.open(part.path_join(SUMS_FILE), FileAccess.WRITE)
 	if s == null:
 		_remove_dir(part)
 		return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s" % part.path_join(SUMS_FILE)}
 	s.store_string(sums_text)
 	s.close()
-	_remove_dir(dst)
-	var mv: int = DirAccess.rename_absolute(part, dst)
+	if _stop_at(at_step, "verified"):
+		return _stopped(dst, "verified")
+	# THE SWAP. The old pack stays on disk until the new one is in place.
+	var old: String = dst + OLD_SUFFIX
+	var had_old: bool = _dir_exists(dst)
+	if had_old:
+		# recovery left no old pack beside one in place; anything there is not a pack
+		_remove_dir(old)
+		var aside: int = _move(dst, old)
+		if aside != OK:
+			_remove_dir(part)
+			return {"ok": false, "copied": false, "dir": dst,
+				"why": "cannot move the installed pack aside to %s (error %d); it stays in place" % [old, aside]}
+		if _stop_at(at_step, "aside"):
+			return _stopped(dst, "aside")
+	var mv: int = _move(part, dst)
 	if mv != OK:
+		var said: String = "there was no pack in place"
+		if had_old:
+			var back: int = _move(old, dst)
+			said = "the old pack is back in place" if back == OK \
+				else "the old pack stays at %s for the next start to put back (error %d)" % [old, back]
 		_remove_dir(part)
-		return {"ok": false, "copied": false, "dir": dst, "why": "cannot move %s into place (error %d)" % [part, mv]}
+		return {"ok": false, "copied": false, "dir": dst, "why": "cannot move %s into place (error %d); %s" % [part, mv, said]}
+	if _stop_at(at_step, "in"):
+		return _stopped(dst, "in")
+	if had_old:
+		_remove_dir(old)
 	return {"ok": true, "copied": true, "dir": dst, "why": ""}
+
+
+## START-UP RECOVERY: finish or undo a pack swap a killed process left half
+## done, before anything resolves the pack (install_bundled_pack runs it first).
+##   no pack in place, the copy beside it whole and checked against the pack
+##     inside the app (src_dir's SHA256SUMS)    -> the copy is moved in;
+##   no pack in place, the old one moved aside  -> the old one is put back;
+##   a pack in place                            -> whatever is left beside it
+##     (a copy never swapped in, an old pack half deleted) is removed.
+## A copy that could not be moved in is removed too: it never resolved, and the
+## install writes it again. Returns what it did, "" when nothing was half done.
+static func recover_bundled_install(src_dir: String) -> String:
+	var dst: String = bundled_install_dir()
+	var part: String = dst + PART_SUFFIX
+	var old: String = dst + OLD_SUFFIX
+	var did: PackedStringArray = PackedStringArray()
+	if not _dir_exists(dst) and (_dir_exists(part) or _dir_exists(old)):
+		var sums_path: String = src_dir.path_join(SUMS_FILE)
+		var sums_text: String = FileAccess.get_file_as_string(sums_path) if FileAccess.file_exists(sums_path) else ""
+		var listed: Array = _listed(sums_text)
+		var whole_copy: bool = _dir_exists(part) and not listed.is_empty() and _has_weights(listed) \
+			and _installed_matches(part, sums_text, listed)
+		if whole_copy and _move(part, dst) == OK:
+			did.append("the checked copy is moved into place (%s)" % dst)
+		elif _dir_exists(old):
+			var back: int = _move(old, dst)
+			did.append("the old pack is put back in place (%s)" % dst if back == OK
+				else "the old pack could not be put back (error %d); it stays at %s" % [back, old])
+	if _dir_exists(dst) and _dir_exists(old):
+		_remove_dir(old)
+		did.append("the old pack left beside the new one is removed")
+	if _dir_exists(part):
+		_remove_dir(part)
+		did.append("the copy left unfinished is removed")
+	return "; ".join(did)
+
+
+static func _stop_at(at_step: Callable, step: String) -> bool:
+	return at_step.is_valid() and bool(at_step.call(step))
+
+
+static func _stopped(dst: String, step: String) -> Dictionary:
+	return {"ok": false, "copied": false, "dir": dst, "why": "stopped at '%s' (as a killed process would)" % step}
+
+
+static func _dir_exists(dir: String) -> bool:
+	return DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir))
+
+
+static func _move(from: String, to: String) -> int:
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(from), ProjectSettings.globalize_path(to))
 
 
 ## SHA256SUMS lines -> [[sha256, file], ...]; a malformed line empties it.
