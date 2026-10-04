@@ -79,7 +79,7 @@ var _size: Vector2i = DEFAULT_SIZE
 var _limit_s: float = DEFAULT_LIMIT_S
 var _fingers: PackedStringArray = GESTURES
 var _keys: PackedStringArray = KEYS
-var _t0_ms: int = 0
+var _t0_ms: int = -1
 var _sub: SubViewport = null
 var _app: Control = null
 var _model: ScreenModel = null
@@ -121,8 +121,16 @@ func _initialize() -> void:
 	root.add_child(view)
 	_app = (load(APP_SCENE) as PackedScene).instantiate() as Control
 	_sub.add_child(_app)
-	create_timer(_limit_s).timeout.connect(_on_limit)
+	_t0_ms = Clock.now_ms()
 	_run()
+
+
+## The time limit, on the clock and not on a SceneTree timer (the app's own
+## frames may run slow: a timer counts frame deltas and was seen to fire late).
+func _process(_delta: float) -> bool:
+	if not _done and _t0_ms >= 0 and Clock.now_ms() - _t0_ms > int(_limit_s * 1000.0):
+		_on_limit()
+	return false
 
 
 func _parse(args: PackedStringArray) -> bool:
@@ -171,7 +179,6 @@ func _parse(args: PackedStringArray) -> bool:
 # --- the walk -------------------------------------------------------------------------------
 
 func _run() -> void:
-	_t0_ms = Clock.now_ms()
 	await _wait_ms(WARM_MS)
 	_model = _app.get("model") as ScreenModel
 	_screen = _app.get("screen") as ScreenScript
