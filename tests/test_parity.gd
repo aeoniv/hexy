@@ -89,6 +89,9 @@ const OWN: PackedStringArray = [
 	# build-order B17 / B18 (birth figure and match, pure parts)
 	"res://tests/q6/test_birth_figure.gd",
 	"res://tests/q6/test_match_rule.gd",
+	# build-order B10 (the wallet's web of signed entries, pure part)
+	"res://tests/journal/test_wallet.gd",
+	"res://tests/journal/test_wallet_merge.gd",
 ]
 
 var failed: bool = false
