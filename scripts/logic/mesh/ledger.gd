@@ -7,9 +7,11 @@ extends RefCounted
 ##      ix64-hexy scripts/net/ledger.gd lines 88 to 98 and 159 to 174. It is
 ##      kept the way identity.gd keeps the install's id: a path that a test
 ##      hands in first (key_path), so a test never touches the person's key.
-##      The key signs the wallet's entries (scripts/logic/journal/tangle.gd);
-##      the Hexy that signs is named by its fabric id (identity.gd), never by a
-##      second id.
+##      The key signs the wallet's entries (scripts/logic/journal/tangle.gd),
+##      and it is who the Hexy is there: its id is the SHA-256 of the public
+##      key (hexy_id), nothing else. The name a person gives their Hexy is a
+##      label the entries carry, never an id. This is the one place a phone's
+##      key is made and loaded.
 ##   2. THE WALLET'S SYNC (step B10): when two Hexys link, each sends the
 ##      entries the other lacks (the first prototype's tangle.gd lines 563 to
 ##      621, sync when a Hexy is found: ledger.gd lines 70 to 72): a summary of
@@ -85,6 +87,12 @@ static func load_or_mint_key(path: String = "") -> CryptoKey:
 ## The public half, compact base64 DER: what an entry carries.
 static func public_key(key: CryptoKey) -> String:
 	return Tangle.public_of(key)
+
+
+## Who the Hexy holding this key is: the SHA-256 (hex) of its public key. The
+## id its wallet entries are signed under, and the one a payment names.
+static func hexy_id(key: CryptoKey) -> String:
+	return Tangle.id_of_key(Tangle.public_of(key))
 
 
 # -- 2. the wallet's sync -------------------------------------------------------------

@@ -14,8 +14,9 @@ extends SceneTree
 ##     funds it still counts after that coin, the same on every phone;
 ##   - a payment by a payer with no coin at that point stays in the web and
 ##     moves nothing, on every phone;
-##   - an entry in a Hexy's name under another key moves nothing (the key of
-##     its first entry holds the name), and that Hexy's own phone refuses it.
+##   - a Hexy is the SHA-256 of its key: an entry in a Hexy's name under
+##     another key is refused on every phone for one reason; a Hexy that
+##     takes another's name as its label is still itself.
 ## Keys and files go in this test's scratch folder (tests/support/scratch.gd).
 
 const Tangle := preload("res://scripts/logic/journal/tangle.gd")
@@ -30,6 +31,11 @@ var _dir: String = ""
 var _ka: CryptoKey = null
 var _kb: CryptoKey = null
 var _kc: CryptoKey = null
+## Each install's Hexy: the SHA-256 of its key (A and P share _ka, B and Q
+## _kb, C and R _kc, in webs of their own).
+var _ida: String = ""
+var _idb: String = ""
+var _idc: String = ""
 var _clock: Clock = null
 
 
@@ -56,6 +62,9 @@ func _initialize() -> void:
 	_kc = Ledger.load_or_mint_key(_dir.path_join("keys/c.pem"))
 	check(_ka != null and _kb != null and _kc != null, "three installs, three keys")
 	if _ka != null and _kb != null and _kc != null:
+		_ida = Ledger.hexy_id(_ka)
+		_idb = Ledger.hexy_id(_kb)
+		_idc = Ledger.hexy_id(_kc)
 		_three_webs()
 		_double_spend()
 		_clock_skew_and_void()
@@ -123,11 +132,11 @@ func _three_webs() -> void:
 	c.mint(_feed(3), day)
 	check(_meet(a, b) == 3 and _view(a) == _view(b), "A and B link: each takes the entries it lacks, and they count the same")
 	_clock.advance_ms(1000)
-	check(bool(a.pay("B", "wave", ["B"]).ok), "A learns 'wave' from B for one coin")
+	check(bool(a.pay(_idb, "wave", [_idb]).ok), "A learns 'wave' from B for one coin")
 	_clock.advance_ms(1000)
 	b.mint(_feed(2), day)
 	_clock.advance_ms(1000)
-	check(bool(b.pay("A", "hum", ["A"]).ok), "B learns 'hum' from A")
+	check(bool(b.pay(_ida, "hum", [_ida]).ok), "B learns 'hum' from A")
 	_clock.advance_ms(1000)
 	c.mint(_feed(4), day)
 	_clock.advance_ms(1000)
@@ -150,7 +159,7 @@ func _three_webs() -> void:
 			first = o
 		check(refused == 0 and o.size() == 9, "merged in the order %s, children first: 9 entries, none refused" % str(perm))
 	check(views.size() == 1, "every order gives one result: the same ids, walk and balances (%d results)" % views.size())
-	check(first.balances() == {"A": 3, "B": 2, "C": 2} and first.voids().is_empty(),
+	check(first.balances() == {_ida: 3, _idb: 2, _idc: 2} and first.voids().is_empty(),
 		"the balances, walked: A 3, B 2, C 2 (%s)" % str(first.balances()))
 
 	# Phone to phone, every order: the third links later and catches up.
@@ -196,15 +205,15 @@ func _double_spend() -> void:
 	var b: Tangle = Tangle.new("B", _kb, "")
 	var c: Tangle = Tangle.new("C", _kc, "")
 	_clock.advance_ms(60_000)
-	var to_b: Dictionary = a1.pay("B", "wave", ["B"])
+	var to_b: Dictionary = a1.pay(_idb, "wave", [_idb])
 	_clock.advance_ms(60_000)
-	var to_c: Dictionary = a2.pay("C", "hum", ["C"])
+	var to_c: Dictionary = a2.pay(_idc, "hum", [_idc])
 	check(bool(to_b.ok) and bool(to_c.ok), "each copy pays its one coin: to B, and a minute later to C")
 	if not (bool(to_b.ok) and bool(to_c.ok)):
 		return
 	_meet(b, a1)
 	_meet(c, a2)
-	check(b.balance("B") == 1 and c.balance("C") == 1, "apart, B and C each count the coin as theirs")
+	check(b.balance(_idb) == 1 and c.balance(_idc) == 1, "apart, B and C each count the coin as theirs")
 	var said: Array = []
 	c.voided.connect(func(id: String, why: String) -> void: said.append([id, why]))
 	var got: Dictionary = c.merge(_json(b.entries()))
@@ -219,7 +228,7 @@ func _double_spend() -> void:
 	_meet(a2, c)
 	for w: Array in [[a1, "A"], [a2, "A"], [b, "B"], [c, "C"]]:
 		var web: Tangle = w[0]
-		check(web.balance("A") == 0 and web.balance("B") == 1 and web.balance("C") == 0
+		check(web.balance(_ida) == 0 and web.balance(_idb) == 1 and web.balance(_idc) == 0
 			and bool(web.status(String(to_b.id)).moves) and not bool(web.status(String(to_c.id)).moves)
 			and web.has(String(to_c.id)),
 			"on %s's phone: the double-spend rule -- the payment first in the walk (the earlier time) keeps the coin, the later one stays in the web and moves nothing" % String(w[1]))
@@ -231,8 +240,8 @@ func _double_spend() -> void:
 	check(bool(a3.mint(_feed(2), _clock.local_day()).ok), "A holds one coin again (another web)")
 	var a4: Tangle = _copy(a3, "A", _ka)
 	_clock.advance_ms(60_000)
-	var p1: Dictionary = a3.pay("B", "wave", ["B"])
-	var p2: Dictionary = a4.pay("C", "hum", ["C"])
+	var p1: Dictionary = a3.pay(_idb, "wave", [_idb])
+	var p2: Dictionary = a4.pay(_idc, "hum", [_idc])
 	check(bool(p1.ok) and bool(p2.ok) and int(p1.entry.t) == int(p2.entry.t), "both copies pay at the same millisecond")
 	if not (bool(p1.ok) and bool(p2.ok)):
 		return
@@ -242,9 +251,9 @@ func _double_spend() -> void:
 		var o: Tangle = Tangle.new("", null, "")
 		o.merge(_json((perm[0] as Tangle).entries()))
 		o.merge(_json((perm[1] as Tangle).entries()))
-		check(bool(o.status(win).moves) and not bool(o.status(lose).moves) and o.balance("A") == 0
-			and o.balance("B") + o.balance("C") == 1,
-			"at the same time the smaller id keeps the coin, whichever arrives first (B %d, C %d)" % [o.balance("B"), o.balance("C")])
+		check(bool(o.status(win).moves) and not bool(o.status(lose).moves) and o.balance(_ida) == 0
+			and o.balance(_idb) + o.balance(_idc) == 1,
+			"at the same time the smaller id keeps the coin, whichever arrives first (B %d, C %d)" % [o.balance(_idb), o.balance(_idc)])
 
 
 # -- clocks hours apart, a void payment, a borrowed name ---------------------------------
@@ -258,11 +267,11 @@ func _clock_skew_and_void() -> void:
 	_clock.set_wall_ms(t0 + 5 * HOUR)
 	var coin: Dictionary = q.mint(_feed(1), _clock.local_day())
 	_clock.advance_ms(60_000)
-	var to_p: Dictionary = q.pay("P", "wave", ["P"])
+	var to_p: Dictionary = q.pay(_ida, "wave", [_ida])
 	check(bool(coin.ok) and bool(to_p.ok), "Q, its clock five hours ahead, mints a coin and pays it to P")
 	_meet(p, q)
 	_clock.set_wall_ms(t0 + 120_000)
-	var to_r: Dictionary = p.pay("R", "hum", ["R"])
+	var to_r: Dictionary = p.pay(_idc, "hum", [_idc])
 	check(bool(to_r.ok) and int(to_r.entry.t) < int(to_p.entry.t) and int(to_r.entry.t) < int(coin.entry.t),
 		"P pays R with that coin, stamped hours earlier than the coin and the payment that fund it")
 	if not bool(to_r.ok):
@@ -274,13 +283,13 @@ func _clock_skew_and_void() -> void:
 		"the walk puts the coin and its payment before P's payment: a parent always first")
 	for w: Array in [[p, "P"], [q, "Q"], [r, "R"]]:
 		var web: Tangle = w[0]
-		check(web.balance("P") == 0 and web.balance("Q") == 0 and web.balance("R") == 1 and web.voids().is_empty(),
+		check(web.balance(_ida) == 0 and web.balance(_idb) == 0 and web.balance(_idc) == 1 and web.voids().is_empty(),
 			"on %s's phone the payment counts: P 0, Q 0, R 1" % String(w[1]))
 	check(_view(p) == _view(q) and _view(q) == _view(r), "and the three phones count the same, clocks apart")
 
 	# Q, with no coin left, pays again (a phone that does not ask): kept, void
 	# on every phone.
-	var free: Dictionary = Tangle.make_entry("pay", "Q", "R", 0, 0, "wave", _clock.wall_ms() + 5 * HOUR, q.select_parents(), Ledger.public_key(_kb))
+	var free: Dictionary = Tangle.make_entry("pay", _idb, _idc, 0, 0, "wave", _clock.wall_ms() + 5 * HOUR, q.select_parents(), Ledger.public_key(_kb))
 	Tangle.sign_entry(free, _kb)
 	var before: Dictionary = r.balances()
 	for w: Array in [[p, "P"], [q, "Q"], [r, "R"]]:
@@ -290,14 +299,26 @@ func _clock_skew_and_void() -> void:
 			and String((got.void[0] as Dictionary).why) == "the payer held no coin at that point" and web.balances() == before,
 			"on %s's phone a payment by a payer with no coin stays in the web and moves nothing" % String(w[1]))
 
-	# An entry in P's name under R's key: R's phone keeps it and it moves
-	# nothing; P's own phone refuses it.
-	var borrowed: Dictionary = Tangle.make_entry("mint", "P", "", 2, int(_clock.local_day().day), "walk", _clock.wall_ms() + 6 * HOUR,
-		r.select_parents(), Ledger.public_key(_kc))
+	# An entry in P's name under R's key: every phone refuses it, R's as P's,
+	# for one reason (a Hexy is the SHA-256 of its key).
+	var borrowed: Dictionary = Tangle.make_entry("mint", p.me, "", 2, int(_clock.local_day().day), "walk", _clock.wall_ms() + 6 * HOUR,
+		r.select_parents(), Ledger.public_key(_kc), "P")
 	Tangle.sign_entry(borrowed, _kc)
-	var at_r: Dictionary = r.append(_json(borrowed) as Dictionary)
-	check(bool(at_r.ok) and not bool(r.status(String(borrowed.id)).moves) and r.balance("P") == 0
-		and String(r.status(String(borrowed.id)).why).contains("another key"),
-		"a mint in P's name under another key moves nothing: '%s'" % String(r.status(String(borrowed.id)).get("why", "")))
-	var at_p: Dictionary = p.append(_json(borrowed) as Dictionary)
-	check(not bool(at_p.ok) and not p.has(String(borrowed.id)), "P's own phone refuses it: '%s'" % String((at_p.refused[0] as Dictionary).why if not (at_p.refused as Array).is_empty() else ""))
+	var whys: Array = []
+	for w: Array in [[p, "P"], [q, "Q"], [r, "R"]]:
+		var web: Tangle = w[0]
+		var got: Dictionary = web.append(_json(borrowed) as Dictionary)
+		var why: String = String((got.refused[0] as Dictionary).why) if not (got.refused as Array).is_empty() else ""
+		whys.append(why)
+		check(not bool(got.ok) and not web.has(String(borrowed.id)) and why.begins_with("its author is not its key's"),
+			"on %s's phone a mint in P's name under another key is refused: '%s'" % [String(w[1]), why])
+	check(whys[0] == whys[1] and whys[1] == whys[2] and _view(p) == _view(q) and _view(q) == _view(r),
+		"one reason on every phone, and the three still count the same")
+	# A Hexy that calls itself 'P' is its own Hexy: taken everywhere, its coin its own.
+	var namesake: Tangle = _copy(r, "P", _kc)
+	var own: Dictionary = namesake.mint(_feed(5), _clock.local_day())
+	check(bool(own.ok) and String(own.entry.name) == "P" and String(own.entry.by) == _idc, "R names itself 'P' and mints: the entry is R's")
+	_meet(namesake, p)
+	_meet(p, q)
+	check(p.has(String(own.id)) and q.has(String(own.id)) and p.balance(_ida) == 0 and p.balance(_idc) == 2 and _view(p) == _view(q),
+		"P's phone and Q's take it, and the coin is R's, not P's")

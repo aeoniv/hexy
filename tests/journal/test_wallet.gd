@@ -7,8 +7,9 @@ extends SceneTree
 ##   - ids and signatures: the id is the SHA-256 of the entry's content; a
 ##     changed byte (content, id, signature, key) is refused aloud with the
 ##     reason; another key order, a JSON round trip or the parents' order keep
-##     the id (graph law); an entry in this Hexy's name under another key is
-##     refused; an unknown parent is refused;
+##     the id (graph law); a Hexy is the SHA-256 of its key, so an entry in a
+##     Hexy's name under another key is refused; an entry whose parent this
+##     web lacks waits and counts nothing;
 ##   - parents from the newest tips;
 ##   - the mint rule: six lines in one local day mint six, the seventh is
 ##     refused, the next local day mints again; a tap, typed text or a timer
@@ -30,6 +31,10 @@ var _dir: String = ""
 var _ka: CryptoKey = null
 var _kb: CryptoKey = null
 var _kc: CryptoKey = null
+## Each install's Hexy: the SHA-256 of its key.
+var _ida: String = ""
+var _idb: String = ""
+var _idc: String = ""
 var _clock: Clock = null
 
 
@@ -91,6 +96,11 @@ func _keys() -> void:
 	_kc = Ledger.load_or_mint_key(_dir.path_join("keys/c.pem"))
 	check(_kb != null and _kc != null and Ledger.public_key(_kb) != Ledger.public_key(_ka)
 		and Ledger.public_key(_kc) != Ledger.public_key(_kb), "each install has its own key")
+	_ida = Ledger.hexy_id(_ka)
+	_idb = Ledger.hexy_id(_kb)
+	_idc = Ledger.hexy_id(_kc)
+	check(Tangle.is_id(_ida) and Tangle.is_id(_idb) and _ida != _idb and _ida == Ledger.hexy_id(again),
+		"each install's Hexy is the SHA-256 of its key: its own, the same every launch")
 	var junk: String = _dir.path_join("keys/junk.pem")
 	var f := FileAccess.open(junk, FileAccess.WRITE)
 	f.store_string("not a key")
@@ -104,9 +114,10 @@ func _keys() -> void:
 func _fresh_install() -> void:
 	var a: Tangle = _web("A", _ka, "fresh/wallet.json")
 	var got: Dictionary = a.load_web()
-	check(bool(got.get("ok", false)) and int(got.get("loaded", -1)) == 0 and a.size() == 0 and a.balance("A") == 0,
+	check(bool(got.get("ok", false)) and int(got.get("loaded", -1)) == 0 and a.size() == 0 and a.balance(_ida) == 0,
 		"a fresh install holds no entry and 0 coins: nothing is given at install (AC-A-wallet)")
-	check(a.public_key() == Ledger.public_key(_ka), "the web signs with the key handed in")
+	check(a.public_key() == Ledger.public_key(_ka) and a.me == _ida and a.name == "A",
+		"the web signs with the key handed in, as that key's Hexy; 'A' is only its name")
 
 
 # -- the mint rule ------------------------------------------------------------------
@@ -130,25 +141,25 @@ func _mint_rule() -> void:
 	check(not bool(a.mint(_feed(0), day).ok) and not bool(a.mint(_feed(7), day).ok), "no line 0, no line 7")
 	check(not bool(a.mint(_feed(1), {}).ok) and not bool(a.mint(_feed(1), {"frame": "local_time", "day": 5}).ok),
 		"no coin without the local day frame")
-	check(a.size() == 0 and a.balance("A") == 0, "every refusal wrote nothing")
+	check(a.size() == 0 and a.balance(_ida) == 0, "every refusal wrote nothing")
 	check(said.size() >= 10 and a.refusals().size() == said.size(), "each refusal is said aloud, with its reason (%d)" % said.size())
 
 	var ids: Array[String] = []
 	for line in range(1, 7):
 		_clock.advance_ms(60_000)
 		var r: Dictionary = a.mint(_feed(line), day)
-		check(bool(r.ok) and int(r.balance) == line, "the first feed of line %d today mints one coin (%d)" % [line, a.balance("A")])
+		check(bool(r.ok) and int(r.balance) == line, "the first feed of line %d today mints one coin (%d)" % [line, a.balance(_ida)])
 		if bool(r.ok):
 			ids.append(String(r.id))
 	_clock.advance_ms(60_000)
 	var seventh: Dictionary = a.mint(_feed(1, "walk again"), day)
 	check(not bool(seventh.ok) and String(seventh.reason).contains("already fed today"),
 		"a second feed of line 1 the same local day mints nothing: '%s' (AC-ECO1)" % String(seventh.get("reason", "")))
-	check(a.balance("A") == 6 and a.size() == 6, "at most six coins a day for one Hexy")
+	check(a.balance(_ida) == 6 and a.size() == 6, "at most six coins a day for one Hexy")
 	var e: Dictionary = a.get_entry(ids[0])
-	check(String(e.kind) == "mint" and String(e.by) == "A" and int(e.n) == 1 and int(e.line) == 1
+	check(String(e.kind) == "mint" and String(e.by) == _ida and String(e.name) == "A" and int(e.n) == 1 and int(e.line) == 1
 		and int(e.day) == int(day.day) and String(e.act) == "walk" and String(e.to) == "",
-		"a mint names the Hexy, one coin, its line, its local day and the act sensed")
+		"a mint names the Hexy (its key's id, its name as a label), one coin, its line, its local day and the act sensed")
 
 	# The next local day, though the UTC day is the same: the local day counts.
 	_clock.advance_ms(3_600_000)
@@ -156,7 +167,7 @@ func _mint_rule() -> void:
 	var next: Dictionary = _clock.local_day()
 	check(int(next.day) == int(day.day) + 1, "the zone moved the clock's local day on (%d -> %d)" % [int(day.day), int(next.day)])
 	var r2: Dictionary = a.mint(_feed(1), next)
-	check(bool(r2.ok) and a.balance("A") == 7, "the next local day line 1 mints again (7 coins)")
+	check(bool(r2.ok) and a.balance(_ida) == 7, "the next local day line 1 mints again (7 coins)")
 	check(not bool(a.mint(_feed(1), next).ok), "and only once that day")
 	_clock.set_zone_minutes(0)
 
@@ -181,7 +192,7 @@ func _ids_and_signatures() -> void:
 		and String(e.pk) == Ledger.public_key(_ka), "the entry is signed with A's key, 256 bytes")
 
 	var b: Tangle = _web("B", _kb)
-	check(bool(b.append(first).ok) and bool(b.append(e).ok) and b.has(String(e.id)) and b.balance("A") == 2,
+	check(bool(b.append(first).ok) and bool(b.append(e).ok) and b.has(String(e.id)) and b.balance(_ida) == 2,
 		"another phone takes them and counts A's coins")
 
 	var bent: Dictionary = e.duplicate(true)
@@ -202,14 +213,19 @@ func _ids_and_signatures() -> void:
 	other_key["pk"] = Ledger.public_key(_kb)
 	other_key["id"] = Tangle.entry_id(other_key)
 	r = b.append(other_key)
+	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why).begins_with("its author is not its key's"),
+		"another key put in its place: refused, A is not that key's Hexy")
+	other_key["by"] = _idb
+	other_key["id"] = Tangle.entry_id(other_key)
+	r = b.append(other_key)
 	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why) == "bad signature",
-		"another key put in its place: refused, the signature is not that key's")
+		"another key and its Hexy put in their place: refused, the signature is not that key's")
 	for k in ["t", "line", "day"]:
 		var moved: Dictionary = e.duplicate(true)
 		moved[k] = int(moved[k]) + 1
 		check(not bool(b.append(moved).ok), "%s changed: refused" % k)
-	check(b.size() == 2 and b.balance("A") == 2, "nothing refused was kept or counted")
-	check(b.refusals().size() >= 7, "each refusal was said aloud (%d)" % b.refusals().size())
+	check(b.size() == 2 and b.balance(_ida) == 2, "nothing refused was kept or counted")
+	check(b.refusals().size() >= 8, "each refusal was said aloud (%d)" % b.refusals().size())
 
 	# Graph law (AC-P5d): another key order, a JSON round trip, the parents
 	# given the other way round: the same entry, the same id.
@@ -224,33 +240,40 @@ func _ids_and_signatures() -> void:
 	var wire: Variant = _json(relabelled)
 	var c: Tangle = _web("C", _kc)
 	r = c.merge([wire, _json(first)])
-	check(bool(r.ok) and _list(c.ids()) == _sorted([e.id, first.id]) and c.balance("A") == 2,
+	check(bool(r.ok) and _list(c.ids()) == _sorted([e.id, first.id]) and c.balance(_ida) == 2,
 		"keys reordered, numbers through JSON, parents reversed, the child first: the same ids and the same coins")
 	check(not c.get_entry(String(e.id)).has("note"), "a field outside the signed content is not kept")
 	check(int(b.append(_json(e) as Dictionary).duplicates) == 1 and b.size() == 2, "the same entry twice is held once")
 
-	# Signed in A's name with another key: A's own web refuses it.
-	var forged: Dictionary = Tangle.make_entry("mint", "A", "", 3, int(_clock.local_day().day), "walk", _clock.wall_ms() + 1,
-		["", ""], Ledger.public_key(_kc))
+	# Signed in A's name with another key: every web refuses it, A's own and
+	# another's, for one reason.
+	var forged: Dictionary = Tangle.make_entry("mint", _ida, "", 3, int(_clock.local_day().day), "walk", _clock.wall_ms() + 1,
+		["", ""], Ledger.public_key(_kc), "A")
 	Tangle.sign_entry(forged, _kc)
 	check(Tangle.signature_holds(forged), "a forger can sign an entry naming A with its own key")
 	var a: Tangle = _web("A", _ka)
 	r = a.append(forged)
-	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why).contains("another key") and a.size() == 0,
+	var at_c: Dictionary = c.append(forged)
+	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why).begins_with("its author is not its key's") and a.size() == 0,
 		"A's web refuses an entry in A's name under another key")
+	check(not bool(at_c.ok) and not c.has(String(forged.id)) and String((at_c.refused[0] as Dictionary).why) == String((r.refused[0] as Dictionary).why),
+		"and so does C's, for the same reason")
 
-	# Shapes: one coin, a line, a skill, never paying oneself.
-	var two: Dictionary = Tangle.make_entry("mint", "C", "", 1, 9, "walk", 5, ["", ""], Ledger.public_key(_kc))
+	# Shapes: one coin, a line, a skill, never paying oneself, ids for Hexys.
+	var two: Dictionary = Tangle.make_entry("mint", _idc, "", 1, 9, "walk", 5, ["", ""], Ledger.public_key(_kc))
 	two["n"] = 2
 	Tangle.sign_entry(two, _kc)
 	r = c.append(two)
 	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why).contains("one coin"), "an entry of two coins: refused")
 	var shapes: Array = [
-		[Tangle.make_entry("mint", "C", "", 7, 9, "walk", 5, ["", ""], Ledger.public_key(_kc)), "no such line"],
-		[Tangle.make_entry("mint", "C", "", 1, 0, "walk", 5, ["", ""], Ledger.public_key(_kc)), "local day"],
-		[Tangle.make_entry("pay", "C", "C", 0, 0, "wave", 5, ["", ""], Ledger.public_key(_kc)), "cannot pay itself"],
-		[Tangle.make_entry("pay", "C", "A", 0, 0, "", 5, ["", ""], Ledger.public_key(_kc)), "taught skill"],
-		[Tangle.make_entry("gift", "C", "A", 0, 0, "x", 5, ["", ""], Ledger.public_key(_kc)), "minted or paid"],
+		[Tangle.make_entry("mint", _idc, "", 7, 9, "walk", 5, ["", ""], Ledger.public_key(_kc)), "no such line"],
+		[Tangle.make_entry("mint", _idc, "", 1, 0, "walk", 5, ["", ""], Ledger.public_key(_kc)), "local day"],
+		[Tangle.make_entry("pay", _idc, _idc, 0, 0, "wave", 5, ["", ""], Ledger.public_key(_kc)), "cannot pay itself"],
+		[Tangle.make_entry("pay", _idc, _ida, 0, 0, "", 5, ["", ""], Ledger.public_key(_kc)), "taught skill"],
+		[Tangle.make_entry("pay", _idc, "A", 0, 0, "wave", 5, ["", ""], Ledger.public_key(_kc)), "by its id"],
+		[Tangle.make_entry("mint", "C", "", 1, 9, "walk", 5, ["", ""], Ledger.public_key(_kc)), "SHA-256 of a key"],
+		[Tangle.make_entry("mint", _idc, "", 1, 9, "walk", 5, ["", ""], Ledger.public_key(_kc), "x".repeat(65)), "at most 64 bytes"],
+		[Tangle.make_entry("gift", _idc, _ida, 0, 0, "x", 5, ["", ""], Ledger.public_key(_kc)), "minted or paid"],
 	]
 	for s: Array in shapes:
 		var bad: Dictionary = s[0]
@@ -261,12 +284,16 @@ func _ids_and_signatures() -> void:
 	r = c.append({"kind": "mint"})
 	check(not bool(r.ok), "not an entry: refused (%s)" % String((r.refused[0] as Dictionary).why))
 
-	# An unknown parent.
-	var orphan: Dictionary = Tangle.make_entry("mint", "C", "", 1, 9, "walk", 5, [Tangle.sha256_hex("nowhere"), ""], Ledger.public_key(_kc))
+	# An unknown parent: the entry waits, and counts nothing.
+	var nowhere: String = Tangle.sha256_hex("nowhere")
+	var orphan: Dictionary = Tangle.make_entry("mint", _idc, "", 1, 9, "walk", 5, [nowhere, ""], Ledger.public_key(_kc))
 	Tangle.sign_entry(orphan, _kc)
 	r = c.append(orphan)
-	check(not bool(r.ok) and String((r.refused[0] as Dictionary).why).begins_with("unknown parent") and not c.has(String(orphan.id)),
-		"an entry naming a parent this web lacks: refused")
+	var w: Array = r.get("waiting", [])
+	check(bool(r.ok) and not c.has(String(orphan.id)) and w.size() == 1 and String((w[0] as Dictionary).id) == String(orphan.id)
+		and _list((w[0] as Dictionary).missing) == [nowhere] and c.balance(_idc) == 0,
+		"an entry naming a parent this web lacks: not taken, it waits for that parent and counts nothing")
+	check(_list(c.lacking([orphan.id, nowhere])) == [nowhere], "it is not asked for again; its parent is")
 	check(c.size() == 2, "the web holds only what it took")
 
 
@@ -337,35 +364,35 @@ func _pay() -> void:
 	_clock.advance_ms(1000)
 	a.mint(_feed(2), day)
 	var before: Array[String] = a.ids()
-	var r: Dictionary = a.pay("B", "wave", [])
+	var r: Dictionary = a.pay(_idb, "wave", [])
 	check(not bool(r.ok) and String(r.reason).contains("no link"), "with no link a payment is refused: '%s'" % String(r.get("reason", "")))
-	r = a.pay("B", "wave", ["C"])
+	r = a.pay(_idb, "wave", [_idc])
 	check(not bool(r.ok), "a link to another Hexy is not a link to the teacher")
-	check(not bool(a.pay("B", "  ", ["B"]).ok), "a coin pays only for a taught skill: no skill, refused")
-	check(not bool(a.pay("A", "wave", ["A"]).ok), "a Hexy cannot pay itself")
-	check(a.ids() == before and a.balance("A") == 2, "the refusals moved nothing")
+	check(not bool(a.pay(_idb, "  ", [_idb]).ok), "a coin pays only for a taught skill: no skill, refused")
+	check(not bool(a.pay(_ida, "wave", [_ida]).ok), "a Hexy cannot pay itself")
+	check(a.ids() == before and a.balance(_ida) == 2, "the refusals moved nothing")
 	_clock.advance_ms(1000)
-	r = a.pay("B", "wave", ["B"])
-	check(bool(r.ok) and a.balance("A") == 1 and a.balance("B") == 1, "the learner pays the teacher one coin")
+	r = a.pay(_idb, "wave", [_idb])
+	check(bool(r.ok) and a.balance(_ida) == 1 and a.balance(_idb) == 1, "the learner pays the teacher one coin")
 	var e: Dictionary = r.entry if bool(r.ok) else {}
-	check(String(e.get("kind", "")) == "pay" and String(e.get("by", "")) == "A" and String(e.get("to", "")) == "B"
+	check(String(e.get("kind", "")) == "pay" and String(e.get("by", "")) == _ida and String(e.get("to", "")) == _idb
 		and int(e.get("n", 0)) == 1 and String(e.get("act", "")) == "wave", "the entry: one coin, A to B, for the skill 'wave'")
-	check(bool(b.merge(a.entries()).ok) and b.balance("A") == 1 and b.balance("B") == 1, "the teacher's phone counts the same")
+	check(bool(b.merge(a.entries()).ok) and b.balance(_ida) == 1 and b.balance(_idb) == 1, "the teacher's phone counts the same")
 
 	# A learner with no coin is refused at the tap, and nothing moves.
 	var c_before: Array[String] = c.ids()
-	r = c.pay("A", "wave", ["A"])
+	r = c.pay(_ida, "wave", [_ida])
 	check(not bool(r.ok) and String(r.reason).begins_with("no coin"), "a learner with no coin is refused: '%s'" % String(r.get("reason", "")))
-	check(c.ids() == c_before and c.balance("C") == 0, "and nothing moved")
-	check(bool(c.merge(a.entries()).ok) and not bool(c.pay("A", "wave", ["A"]).ok), "coins held by others are not the learner's")
+	check(c.ids() == c_before and c.balance(_idc) == 0, "and nothing moved")
+	check(bool(c.merge(a.entries()).ok) and not bool(c.pay(_ida, "wave", [_ida]).ok), "coins held by others are not the learner's")
 	_clock.advance_ms(1000)
-	r = a.pay("B", "wave", ["B"])
-	check(bool(r.ok) and a.balance("A") == 0 and a.balance("B") == 2, "the last coin pays too")
-	r = a.pay("B", "wave", ["B"])
-	check(not bool(r.ok) and a.balance("A") == 0 and a.balance("B") == 2, "then the learner is refused: no coin")
+	r = a.pay(_idb, "wave", [_idb])
+	check(bool(r.ok) and a.balance(_ida) == 0 and a.balance(_idb) == 2, "the last coin pays too")
+	r = a.pay(_idb, "wave", [_idb])
+	check(not bool(r.ok) and a.balance(_ida) == 0 and a.balance(_idb) == 2, "then the learner is refused: no coin")
 	var reader: Tangle = _web("", null)
 	reader.merge(a.entries())
-	check(not bool(reader.mint(_feed(3), day).ok) and not bool(reader.pay("A", "x", ["A"]).ok) and reader.balance("B") == 2,
+	check(not bool(reader.mint(_feed(3), day).ok) and not bool(reader.pay(_ida, "x", [_ida]).ok) and reader.balance(_idb) == 2,
 		"a web with no key counts and signs nothing")
 
 
@@ -383,7 +410,7 @@ func _save_and_load() -> void:
 	b.mint(_feed(4), day)
 	Ledger.wallet_take(a, Ledger.wallet_give(b, Ledger.wallet_want(a, Ledger.wallet_summary(b))))
 	_clock.advance_ms(1000)
-	check(bool(a.pay("B", "wave", ["B"]).ok), "a web with mints, a merge and a payment")
+	check(bool(a.pay(_idb, "wave", [_idb]).ok), "a web with mints, a merge and a payment")
 	var file: String = _dir.path_join("a/wallet.json")
 	check(FileAccess.file_exists(file), "each entry is written through SafeWrite as it is made")
 	var text: String = FileAccess.get_file_as_string(file)
@@ -417,6 +444,8 @@ func _save_and_load() -> void:
 	check(bool(got.ok) and not bent.has(String((rows[1] as Dictionary).id)) and whys.has("bad id: its co"),
 		"a tampered entry is refused on load (%s)" % str(whys))
 	check(bent.size() < a.size() and bent.size() > 0, "the rest loads (%d of %d)" % [bent.size(), a.size()])
+	check(bent.size() + (got.waiting as Array).size() == (rows as Array).size() - 1,
+		"what grew from it waits for it, counting nothing (%d waiting)" % (got.waiting as Array).size())
 
 	# A write that fails: the coin is not minted.
 	var blocker: String = _dir.path_join("blocked")
@@ -425,5 +454,5 @@ func _save_and_load() -> void:
 	f.close()
 	var stuck: Tangle = Tangle.new("A", _ka, blocker.path_join("wallet.json"))
 	var r: Dictionary = stuck.mint(_feed(1), day)
-	check(not bool(r.ok) and String(r.reason).contains("not written") and stuck.size() == 0 and stuck.balance("A") == 0,
+	check(not bool(r.ok) and String(r.reason).contains("not written") and stuck.size() == 0 and stuck.balance(_ida) == 0,
 		"a wallet that cannot be written mints nothing: '%s'" % String(r.get("reason", "")))

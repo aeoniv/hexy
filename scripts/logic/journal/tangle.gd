@@ -6,15 +6,23 @@ extends RefCounted
 ## merge as a union by id, lines 281 to 286) and the receipt half of
 ## scripts/net/ledger.gd (the id a SHA-256 of the entry, lines 229 and 279 to
 ## 287; RSA-2048 signatures, lines 97 and 535 to 537). The key that signs is
-## handed in (scripts/logic/mesh/ledger.gd keeps it, one per install); the
-## Hexy that signs is named by its fabric id (scripts/logic/mesh/identity.gd),
-## never by a second id.
+## handed in (scripts/logic/mesh/ledger.gd makes and keeps it, one per
+## install: Ledger.load_or_mint_key).
+##
+## WHO A HEXY IS: the SHA-256 (hex) of its public key (the key's DER bytes),
+## and nothing else. An entry names its author by that id and carries the key,
+## so any phone checks that the key hashes to the id and that the signature is
+## that key's. The name a person gives their Hexy is only a label its entries
+## carry, signed: two Hexys may share one, and no phone trusts "the first key
+## seen for a name". So every phone admits or refuses an entry by the same
+## rule, and the web cannot split on who is who.
 ##
 ## AN ENTRY is one mint or one payment of one coin:
 ##   v     format version (1)
 ##   kind  "mint": a sensed act, one coin to `by` | "pay": one coin from `by` to `to`
-##   by    the Hexy that made and signed it (its fabric id)
-##   to    the Hexy paid; "" for a mint
+##   by    the Hexy that made and signed it: the SHA-256 of `pk`
+##   name  the label its person gave that Hexy (at most 64 bytes; never an id)
+##   to    the Hexy paid, by its id; "" for a mint
 ##   n     coins moved: always 1 (D52: a taught skill always costs one coin)
 ##   line  the line the act fed, 1..6 (mint) | 0 (pay)
 ##   day   the local day of the feed, days since 1970-01-01 in the minter's
@@ -27,16 +35,21 @@ extends RefCounted
 ##   id    the SHA-256 (hex) of every field above, in canonical()'s spelling
 ##   sg    the signature over the id's 32 bytes, RSA-2048 with SHA-256, base64
 ##         (256 bytes)
+## Every number is a whole number a JSON number carries exactly (at most
+## 2^53 - 1 either way); any other number refuses the entry. So the entry kept
+## spells exactly the bytes that were hashed and signed.
 ##
-## TAKEN OR REFUSED ALOUD. An entry comes in through merge() (append() is
-## merge of one): it is refused, with the reason (the `refused` signal, the
-## result and refusals()), when it is not an entry, moves other than one coin,
-## names no line or no skill, has a bad id, a bad signature, an unknown parent,
-## or is signed in this phone's name with another key. Parents come first
-## whatever order a batch arrives in. A payment the payer cannot cover is
-## refused at the tap (pay()); one that comes from another phone is kept and
-## moves nothing (below), because whether it is covered depends on entries
-## this phone may not hold yet.
+## TAKEN, WAITING OR REFUSED ALOUD. An entry comes in through merge() (append()
+## is merge of one) or load_web(). It is refused, with the reason (the
+## `refused` signal, the result and refusals()), when it is not an entry,
+## moves other than one coin, names no line or no skill, has a bad id, an
+## author that is not its key's, or a bad signature. An entry whose parents
+## this web does not hold yet WAITS (at most WAIT_MAX, kept with the web, never
+## counted) and is taken when they come, in the same call or a later one: how
+## the entries were cut into batches changes nothing. A payment the payer
+## cannot cover is refused at the tap (pay()); one that comes from another
+## phone is kept and moves nothing (below), because whether it is covered
+## depends on entries this phone may not hold yet.
 ##
 ## THE WALK (Wallet.balance; AC-H12). A balance is counted by walking the web
 ## in one fixed order: an entry only after both its parents; among the entries
@@ -51,11 +64,15 @@ extends RefCounted
 ## THE DOUBLE-SPEND RULE: when one coin is paid twice (a Hexy restored from a
 ## copy of itself, or two phones with one key), the payment first in the walk
 ## keeps the coin and every later one is void, on every phone.
-## THE KEY RULE: a Hexy's entries answer to the key of its first entry in the
-## walk; an entry in its name under another key moves nothing. (Open: how a
-## Hexy's key is first learned; contracts.json mesh "open keys". A forger whose
-## entry walks before the real Hexy's first entry would hold that name here;
-## this phone's own name is guarded at intake.)
+##
+## KEPT. A web with a path writes every change through SafeWrite before it
+## counts it: a mint, a payment or a merge that cannot be written is undone and
+## said aloud ("the wallet was not written"), so a balance never counts an
+## entry the next load would not hold. load_web() takes the file's entries in
+## beside the ones held: it never clears the web. A file that is there and
+## cannot be read leaves the web as it is and stops every write until a load
+## succeeds (the file mended, put back or taken away by hand), so nothing is
+## ever written over a history that could not be read.
 ##
 ## CHANGED FROM THE FIRST PROTOTYPE: nothing is given at install (it gave 9,
 ## ledger.gd lines 56 and 113); a payer with no coin is refused (it paid from
@@ -64,10 +81,12 @@ extends RefCounted
 ## (it kept 128 bits, ledger.gd line 72); the canonical spelling gives each
 ## field its length (it joined fields with nothing between, lines 281 to 287,
 ## so two different receipts could share one); every entry carries its
-## signer's key, so every phone checks every entry (synced receipts could not
-## be checked there, tangle.gd rule 2); parents must be held (they were never
-## checked); and nothing is evicted (a cap of 512 evicted the oldest, lines 460
-## to 494, and a coin must not vanish with its entry).
+## signer's key and is named for it, so every phone checks every entry
+## (synced receipts could not be checked there, tangle.gd rule 2, and the key
+## was learned from the asker's own ask, ledger.gd lines 494 to 497); parents
+## must be held before an entry counts (they were never checked); and nothing
+## is evicted (a cap of 512 evicted the oldest, lines 460 to 494, and a coin
+## must not vanish with its entry).
 
 const SafeWrite := preload("res://scripts/logic/journal/safe_write.gd")
 
@@ -86,34 +105,54 @@ const LINES := 6
 ## RSA-2048: a signature is 256 bytes.
 const SIG_BYTES := 256
 const KEEP_REFUSALS := 32
+## The most entries that wait for their parents. Past it an entry is refused
+## aloud; it is still lacking, so it is asked for again at the next meeting.
+const WAIT_MAX := 256
+## A name (the label) is at most 64 bytes of UTF-8.
+const NAME_BYTES := 64
+## The largest whole number a JSON number carries exactly: 2^53 - 1.
+const WHOLE_MAX := 9007199254740991
 const PEM_PUBLIC_HEAD := "-----BEGIN PUBLIC KEY-----"
 const PEM_PUBLIC_TAIL := "-----END PUBLIC KEY-----"
-const FIELDS: PackedStringArray = ["v", "kind", "by", "to", "n", "line", "day", "act", "t", "p", "pk", "id", "sg"]
+const FIELDS: PackedStringArray = ["v", "kind", "by", "name", "to", "n", "line", "day", "act", "t", "p", "pk", "id", "sg"]
+const NUMBERS: PackedStringArray = ["v", "n", "line", "day", "t"]
+const TEXTS: PackedStringArray = ["kind", "by", "name", "to", "act", "pk", "id", "sg"]
+const HEX := "0123456789abcdef"
 
-## This Hexy's fabric id ("" for a web that only reads).
+## This Hexy's id: the SHA-256 of its public key ("" for a web that only reads).
 var me: String = ""
+## The name its person gave this Hexy: a label its entries carry, never an id.
+var name: String = ""
 ## Where the web is kept ("" keeps it in memory only).
 var path: String = ""
 var _key: CryptoKey = null
 var _pk: String = ""
 ## id -> the entry, as canonical() reads it
 var _by_id: Dictionary = {}
+## id -> an entry checked on its own whose parents this web does not hold yet
+var _waiting: Dictionary = {}
 var _dirty: bool = true
 var _order: Array[String] = []
 ## id -> {"moves": bool, "why": String}
 var _effect: Dictionary = {}
-## fabric id -> coins
+## Hexy id -> coins
 var _bal: Dictionary = {}
 var _refusals: Array[String] = []
+## Why the file at `path` could not be read; "" when it could, or is absent.
+## While it is set nothing is written and nothing is taken in.
+var _fault: String = ""
 
 
-## `key` is this phone's private key (scripts/logic/mesh/ledger.gd), null for
-## a web that only reads and merges. Nothing is read from disk here: a fresh
-## web holds nothing (nothing is given at install); load_web() reads `path`.
-func _init(p_me: String = "", p_key: CryptoKey = null, p_path: String = "") -> void:
-	me = p_me
+## `p_name` is the name its person gave this Hexy (a label only); `key` is this
+## phone's private key (Ledger.load_or_mint_key), null for a web that only
+## reads and merges: this Hexy's id is the SHA-256 of its public half. Nothing
+## is read from disk here: a fresh web holds nothing (nothing is given at
+## install); load_web() reads `path`.
+func _init(p_name: String = "", p_key: CryptoKey = null, p_path: String = "") -> void:
+	name = p_name
 	_key = p_key
 	_pk = public_of(p_key)
+	me = id_of_key(_pk)
 	path = p_path
 
 
@@ -124,6 +163,19 @@ static func public_of(key: CryptoKey) -> String:
 	if key == null:
 		return ""
 	return strip_pem(key.save_to_string(true))
+
+
+## WHO A HEXY IS: the SHA-256 (hex) of its public key's DER bytes; "" for no key.
+static func id_of_key(pk_b64: String) -> String:
+	if pk_b64 == "":
+		return ""
+	var der: PackedByteArray = Marshalls.base64_to_raw(pk_b64)
+	if der.is_empty():
+		return ""
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(der)
+	return ctx.finish().hex_encode()
 
 
 static func strip_pem(pem: String) -> String:
@@ -152,6 +204,28 @@ static func sha256_hex(text: String) -> String:
 	return ctx.finish().hex_encode()
 
 
+## A SHA-256 as this web spells it: 64 of 0-9 a-f.
+static func is_id(s: String) -> bool:
+	if s.length() != 64:
+		return false
+	for c: String in s:
+		if not HEX.contains(c):
+			return false
+	return true
+
+
+## A whole number a JSON number carries exactly: an int, or a float with no
+## fraction (a JSON round trip makes every number a float), within 2^53 - 1.
+static func is_whole(v: Variant) -> bool:
+	if v is int:
+		var i: int = v
+		return i >= -WHOLE_MAX and i <= WHOLE_MAX
+	if v is float:
+		var f: float = v
+		return is_finite(f) and f == floorf(f) and absf(f) <= float(WHOLE_MAX)
+	return false
+
+
 ## The two parents, sorted, padded with "".
 static func parents_of_entry(e: Dictionary) -> Array[String]:
 	var out: Array[String] = []
@@ -174,12 +248,15 @@ static func _field(s: String) -> String:
 
 
 ## The bytes the id is taken over: every field but the id and the signature,
-## in one order, numbers as integers (a JSON round trip turns them to floats).
+## in one order, numbers as integers. An entry is taken only when each number
+## is a whole number (shape_error), so int() changes no value: the bytes
+## checked are the bytes that were signed.
 static func canonical(e: Dictionary) -> String:
 	var p: Array[String] = parents_of_entry(e)
 	return "|".join(PackedStringArray([
 		"hexy-wallet-v%d" % int(e.get("v", 0)),
-		_field(str(e.get("kind", ""))), _field(str(e.get("by", ""))), _field(str(e.get("to", ""))),
+		_field(str(e.get("kind", ""))), _field(str(e.get("by", ""))), _field(str(e.get("name", ""))),
+		_field(str(e.get("to", ""))),
 		str(int(e.get("n", 0))), str(int(e.get("line", 0))), str(int(e.get("day", 0))),
 		_field(str(e.get("act", ""))), str(int(e.get("t", 0))),
 		_field(p[0]), _field(p[1]), _field(str(e.get("pk", ""))),
@@ -190,10 +267,11 @@ static func entry_id(e: Dictionary) -> String:
 	return sha256_hex(canonical(e))
 
 
-## An unsigned entry (no id, no signature): sign_entry() finishes it.
+## An unsigned entry (no id, no signature): sign_entry() finishes it. `by` is
+## the signer's id (id_of_key(pk)); `label` the name its person gave it.
 static func make_entry(kind: String, by: String, to: String, line: int, day: int,
-		act: String, t_ms: int, parents: Array, pk: String) -> Dictionary:
-	var e: Dictionary = {"v": VERSION, "kind": kind, "by": by, "to": to, "n": COIN,
+		act: String, t_ms: int, parents: Array, pk: String, label: String = "") -> Dictionary:
+	var e: Dictionary = {"v": VERSION, "kind": kind, "by": by, "name": label, "to": to, "n": COIN,
 		"line": line, "day": day, "act": act, "t": t_ms, "p": parents, "pk": pk, "id": "", "sg": ""}
 	e["p"] = parents_of_entry(e)
 	return e
@@ -234,22 +312,28 @@ static func shape_error(v: Variant) -> String:
 	if not (v is Dictionary):
 		return "not an entry"
 	var e: Dictionary = v
-	for k in ["kind", "by", "to", "act", "pk", "id", "sg"]:
+	for k: String in TEXTS:
 		if not (e.get(k) is String):
 			return "no %s" % k
-	for k in ["v", "n", "line", "day", "t"]:
-		var n: Variant = e.get(k)
-		if not (n is int or n is float):
+	for k: String in NUMBERS:
+		if not (e.get(k) is int or e.get(k) is float):
 			return "no %s" % k
+		if not is_whole(e[k]):
+			return "%s is not a whole number within 2^53: %s" % [k, str(e[k])]
 	if int(e["v"]) != VERSION:
 		return "format %d is not this wallet's" % int(e["v"])
 	var p: Variant = e.get("p")
 	if not (p is Array) or (p as Array).size() != 2 or not ((p as Array)[0] is String) or not ((p as Array)[1] is String):
 		return "an entry names two parents"
+	for q: Variant in (p as Array):
+		if String(q) != "" and not is_id(String(q)):
+			return "a parent is named by its id"
 	if String((p as Array)[0]) != "" and String((p as Array)[0]) == String((p as Array)[1]):
 		return "the same parent twice"
-	if String(e["by"]) == "":
-		return "no Hexy signed it"
+	if not is_id(String(e["by"])):
+		return "no Hexy signed it: an author is the SHA-256 of a key"
+	if String(e["name"]).to_utf8_buffer().size() > NAME_BYTES:
+		return "a name is at most %d bytes" % NAME_BYTES
 	if int(e["n"]) != COIN:
 		return "an entry moves one coin, never %d" % int(e["n"])
 	if int(e["t"]) <= 0:
@@ -267,6 +351,8 @@ static func shape_error(v: Variant) -> String:
 		KIND_PAY:
 			if String(e["to"]) == "":
 				return "a payment names whom it pays"
+			if not is_id(String(e["to"])):
+				return "a payment names whom it pays by its id"
 			if String(e["to"]) == String(e["by"]):
 				return "a Hexy cannot pay itself"
 			if int(e["line"]) != 0 or int(e["day"]) != 0:
@@ -280,16 +366,33 @@ static func shape_error(v: Variant) -> String:
 
 ## The entry as this web keeps it: its fields only, numbers as integers,
 ## parents sorted (a JSON round trip or another key order changes nothing).
+## Only for an entry whose shape holds: each number is whole, so nothing is cut.
 static func coerce(e: Dictionary) -> Dictionary:
 	var out: Dictionary = {}
 	for k: String in FIELDS:
 		out[k] = e.get(k)
-	for k in ["v", "n", "line", "day", "t"]:
+	for k: String in NUMBERS:
 		out[k] = int(out[k])
-	for k in ["kind", "by", "to", "act", "pk", "id", "sg"]:
-		out[k] = str(out[k])
+	for k: String in TEXTS:
+		out[k] = String(out[k])
 	out["p"] = parents_of_entry(e)
 	return out
+
+
+## Shape aside, what refuses this entry by itself, the same on every phone;
+## "" when nothing.
+static func alone_error(e: Dictionary) -> String:
+	if entry_id(e) != String(e["id"]):
+		return "bad id: its content is another entry"
+	var pk: String = e["pk"]
+	var der: PackedByteArray = Marshalls.base64_to_raw(pk)
+	if der.is_empty() or Marshalls.raw_to_base64(der) != pk:
+		return "no key: the key it carries is not spelled as one"
+	if id_of_key(pk) != String(e["by"]):
+		return "its author is not its key's: a Hexy is the SHA-256 of the key it signs with"
+	if not signature_holds(e):
+		return "bad signature"
+	return ""
 
 
 # -- reading the web -------------------------------------------------------------
@@ -342,15 +445,32 @@ func entries_for(wanted: Array) -> Array:
 	return out
 
 
-## Of the ids offered, the ones this web lacks, in the order offered.
+## Of the ids offered, the ones this web lacks (neither held nor waiting), in
+## the order offered.
 func lacking(offered: Array) -> Array[String]:
 	var out: Array[String] = []
 	for v: Variant in offered:
 		var id: String = str(v)
-		if id == "" or _by_id.has(id) or out.has(id):
+		if id == "" or _by_id.has(id) or _waiting.has(id) or out.has(id):
 			continue
 		out.append(id)
 	return out
+
+
+## The entries waiting for their parents, by id: [{id, missing: [parent ids]}].
+func waiting() -> Array:
+	var keys: Array = _waiting.keys()
+	keys.sort()
+	var out: Array = []
+	for id: String in keys:
+		out.append({"id": id, "missing": _missing(_waiting[id])})
+	return out
+
+
+## Why the file could not be read; "" when it could. While it is not "",
+## nothing is written and nothing is taken in.
+func fault() -> String:
+	return _fault
 
 
 func balance(who: String) -> int:
@@ -450,7 +570,7 @@ func _walk() -> void:
 	_effect.clear()
 	_bal.clear()
 	var children: Dictionary = {}
-	var waiting: Dictionary = {}
+	var waiting_on: Dictionary = {}
 	var ready: Array[String] = []
 	for id: String in _by_id:
 		var n: int = 0
@@ -461,30 +581,25 @@ func _walk() -> void:
 			if not children.has(p):
 				children[p] = []
 			(children[p] as Array).append(id)
-		waiting[id] = n
+		waiting_on[id] = n
 		if n == 0:
 			ready.append(id)
 	ready.sort_custom(_walk_before)
-	var keys: Dictionary = {}
 	var minted: Dictionary = {}
 	while not ready.is_empty():
 		var id: String = ready.pop_front()
 		_order.append(id)
-		_effect[id] = _apply(_by_id[id], keys, minted)
+		_effect[id] = _apply(_by_id[id], minted)
 		for c: Variant in children.get(id, []):
 			var cid: String = String(c)
-			waiting[cid] = int(waiting[cid]) - 1
-			if int(waiting[cid]) == 0:
+			waiting_on[cid] = int(waiting_on[cid]) - 1
+			if int(waiting_on[cid]) == 0:
 				ready.insert(ready.bsearch_custom(cid, _walk_before), cid)
 	_dirty = false
 
 
-func _apply(e: Dictionary, keys: Dictionary, minted: Dictionary) -> Dictionary:
+func _apply(e: Dictionary, minted: Dictionary) -> Dictionary:
 	var by: String = e["by"]
-	if not keys.has(by):
-		keys[by] = e["pk"]
-	elif String(keys[by]) != String(e["pk"]):
-		return {"moves": false, "why": "signed with another key than %s's first entry" % by}
 	if String(e["kind"]) == KIND_MINT:
 		var k: String = "%s|%d|%d" % [by, int(e["line"]), int(e["day"])]
 		if minted.has(k):
@@ -508,65 +623,133 @@ func append(entry: Dictionary) -> Dictionary:
 
 
 ## THE MERGE (Wallet.merge): a union by id. Each entry is checked on its own
-## (shape, id, signature, this phone's name), then taken once both its parents
-## are held, whatever order the batch came in; what is still missing a parent
-## at the end is refused. Saved when `path` is set and something was added.
-## {ok (nothing refused), added: [ids], duplicates, refused: [{id, why}],
-##  void: [{id, why}] (added and moving nothing), changed: [{id, moves, why}]
-##  (entries held before whose effect the new ones changed), saved}
+## (shape, id, author, signature: the same on every phone), then taken once
+## both its parents are held, whatever order and whatever call they came in;
+## until then it waits. With a path, what was taken is written before it
+## counts: a merge that cannot be written takes nothing and says so.
+## {ok (nothing refused, and written when there is a path), added: [ids],
+##  duplicates, refused: [{id, why}], waiting: [{id, missing}] (of this call's
+##  entries), void: [{id, why}] (added and moving nothing), changed: [{id,
+##  moves, why}] (entries held before whose effect the new ones changed),
+##  saved, reason (when nothing was taken)}
 func merge(entries_in: Array) -> Dictionary:
+	if _fault != "":
+		var why: String = "the wallet file could not be read (%s): nothing is taken in until it is" % _fault
+		_say(why)
+		return {"ok": false, "reason": why, "added": [], "duplicates": 0, "refused": [], "waiting": [],
+			"void": [], "changed": [], "saved": false}
+	_walk()
+	var before: Dictionary = _effect.duplicate(true)
+	var held: Dictionary = _by_id.duplicate()
+	var waited: Dictionary = _waiting.duplicate()
 	var got: Dictionary = _take(entries_in)
 	got["saved"] = false
-	if not (got["added"] as Array).is_empty() and path != "":
-		got["saved"] = save()
+	var grew: bool = not (got["added"] as Array).is_empty() or not (got["waiting"] as Array).is_empty()
+	if grew and path != "":
+		if not save():
+			_by_id = held
+			_waiting = waited
+			_dirty = true
+			var not_written: String = "the wallet was not written: nothing was taken in"
+			_say(not_written)
+			got["ok"] = false
+			got["reason"] = not_written
+			got["added"] = []
+			got["waiting"] = []
+			got["void"] = []
+			got["changed"] = []
+			return got
+		got["saved"] = true
+	_effects(got, before)
 	return got
 
 
+## Checks each entry on its own, then takes every entry whose parents are held
+## (this call's and the ones waiting from before, parents first); of this
+## call's entries the rest wait, while there is room. Writes nothing.
+## {ok, added, duplicates, refused, waiting}
 func _take(entries_in: Array) -> Dictionary:
-	_walk()
-	var before: Dictionary = _effect.duplicate(true)
-	var added: Array[String] = []
 	var refused_out: Array = []
 	var dup: int = 0
-	var waiting: Array[Dictionary] = []
+	var came: Dictionary = {}
 	for v: Variant in entries_in:
 		var why: String = shape_error(v)
 		if why != "":
 			refused_out.append(_refuse(_id_hint(v), why))
 			continue
 		var e: Dictionary = coerce(v as Dictionary)
-		why = _alone_error(e)
+		why = alone_error(e)
 		if why != "":
 			refused_out.append(_refuse(String(e["id"]), why))
 			continue
-		if _by_id.has(String(e["id"])):
+		var id: String = e["id"]
+		if _by_id.has(id) or _waiting.has(id) or came.has(id):
 			dup += 1
 			continue
-		waiting.append(e)
-	# Parents first, whatever order the entries came in.
-	var progress: bool = true
-	while progress and not waiting.is_empty():
-		progress = false
-		var still: Array[Dictionary] = []
-		for e: Dictionary in waiting:
-			var id: String = e["id"]
-			if _by_id.has(id):
-				dup += 1
-				continue
-			if _parents_held(e):
-				_by_id[id] = e
-				added.append(id)
-				progress = true
-			else:
-				still.append(e)
-		waiting = still
-	for e: Dictionary in waiting:
-		refused_out.append(_refuse(String(e["id"]), "unknown parent: %s" % _missing_parent(e)))
+		came[id] = e
+	var pool: Dictionary = _waiting.duplicate()
+	pool.merge(came)
+	var added: Array[String] = _admit_ready(pool)
+	var still: Dictionary = {}
+	for id: String in _waiting:
+		if pool.has(id):
+			still[id] = pool[id]
+	var waiting_out: Array = []
+	for id: String in came:
+		if not pool.has(id):
+			continue
+		if still.size() >= WAIT_MAX:
+			refused_out.append(_refuse(id, "%d entries already wait for their parents: it is asked for again at the next meeting" % WAIT_MAX))
+			continue
+		still[id] = pool[id]
+		waiting_out.append({"id": id, "missing": _missing(pool[id])})
+	_waiting = still
 	if not added.is_empty():
 		_dirty = true
+	return {"ok": refused_out.is_empty(), "added": added, "duplicates": dup, "refused": refused_out, "waiting": waiting_out}
+
+
+## Takes out of `pool` every entry whose parents are held or taken before it,
+## parents first. The ids taken, in the order taken.
+func _admit_ready(pool: Dictionary) -> Array[String]:
+	var added: Array[String] = []
+	var need: Dictionary = {}
+	var kids: Dictionary = {}
+	var ready: Array[String] = []
+	var in_pool: Array = pool.keys()
+	in_pool.sort()
+	for id: String in in_pool:
+		var n: int = 0
+		for p: String in (pool[id] as Dictionary)["p"]:
+			if p == "" or _by_id.has(p):
+				continue
+			n += 1
+			if not kids.has(p):
+				kids[p] = []
+			(kids[p] as Array).append(id)
+		need[id] = n
+		if n == 0:
+			ready.append(id)
+	while not ready.is_empty():
+		var id: String = ready.pop_front()
+		_by_id[id] = pool[id]
+		pool.erase(id)
+		added.append(id)
+		for c: Variant in kids.get(id, []):
+			var cid: String = String(c)
+			need[cid] = int(need[cid]) - 1
+			if int(need[cid]) == 0:
+				ready.append(cid)
+	return added
+
+
+## What the entries taken did to the walk: `void` and `changed` in `got`, and
+## the `voided` signal for each.
+func _effects(got: Dictionary, before: Dictionary) -> void:
 	_walk()
 	var voided_out: Array = []
-	for id: String in added:
+	for v: Variant in got["added"]:
+		var id: String = String(v)
 		var eff: Dictionary = _effect[id]
 		if not bool(eff["moves"]):
 			voided_out.append({"id": id, "why": String(eff["why"])})
@@ -579,33 +762,17 @@ func _take(entries_in: Array) -> Dictionary:
 			changed.append({"id": id, "moves": bool(now["moves"]), "why": String(now["why"])})
 			if not bool(now["moves"]):
 				voided.emit(id, String(now["why"]))
-	return {"ok": refused_out.is_empty(), "added": added, "duplicates": dup,
-		"refused": refused_out, "void": voided_out, "changed": changed}
+	got["void"] = voided_out
+	got["changed"] = changed
 
 
-## Shape aside, what refuses this entry by itself; "" when nothing.
-func _alone_error(e: Dictionary) -> String:
-	if entry_id(e) != String(e["id"]):
-		return "bad id: its content is another entry"
-	if not signature_holds(e):
-		return "bad signature"
-	if me != "" and _pk != "" and String(e["by"]) == me and String(e["pk"]) != _pk:
-		return "signed in this Hexy's name with another key"
-	return ""
-
-
-func _parents_held(e: Dictionary) -> bool:
+## The parents of `e` this web does not hold.
+func _missing(e: Dictionary) -> Array[String]:
+	var out: Array[String] = []
 	for p: String in e["p"]:
 		if p != "" and not _by_id.has(p):
-			return false
-	return true
-
-
-func _missing_parent(e: Dictionary) -> String:
-	for p: String in e["p"]:
-		if p != "" and not _by_id.has(p):
-			return p
-	return ""
+			out.append(p)
+	return out
 
 
 static func _id_hint(v: Variant) -> String:
@@ -648,10 +815,11 @@ func mint(feed: Dictionary, day: Dictionary) -> Dictionary:
 		return _no("no coin: this act fed no line")
 	if str(feed.get("addon", "")).strip_edges() == "":
 		return _no("no coin: nothing sensed the act")
-	var line: int = int(feed.get("line", 0))
-	if line < 1 or line > LINES:
-		return _no("no coin: no such line: %d" % line)
-	if str(day.get("frame", "")) != "local_day" or not (day.get("day") is int or day.get("day") is float) or int(day["day"]) <= 0:
+	var line_v: Variant = feed.get("line", 0)
+	if not is_whole(line_v) or int(line_v) < 1 or int(line_v) > LINES:
+		return _no("no coin: no such line: %s" % str(line_v))
+	var line: int = int(line_v)
+	if str(day.get("frame", "")) != "local_day" or not is_whole(day.get("day")) or int(day["day"]) <= 0:
 		return _no("no coin: no local day")
 	var d: int = int(day["day"])
 	if _minted(me, line, d):
@@ -663,17 +831,17 @@ func mint(feed: Dictionary, day: Dictionary) -> Dictionary:
 
 
 ## ONE COIN FOR A TAUGHT SKILL (Wallet.pay; D52, D51): this Hexy, the learner,
-## pays `to`, the teacher, one coin, always one. `linked` names the Hexys
-## linked in the mesh now: with no link to `to` the payment is refused (coins
-## live only inside the mesh). A learner with no coin is refused and nothing
-## moves. {ok, id, entry, balance} | {ok: false, reason}.
+## pays `to`, the teacher (by its id), one coin, always one. `linked` names the
+## Hexys linked in the mesh now, by their ids: with no link to `to` the
+## payment is refused (coins live only inside the mesh). A learner with no
+## coin is refused and nothing moves. {ok, id, entry, balance} | {ok: false, reason}.
 func pay(to: String, skill: String, linked: Array) -> Dictionary:
 	if to == "":
 		return _no("no one to pay")
 	if to == me:
 		return _no("a Hexy cannot pay itself")
 	if not linked.has(to):
-		return _no("no link to %s: coins move only inside the mesh" % to)
+		return _no("no link to %s: coins move only inside the mesh" % to.substr(0, 12))
 	if skill.strip_edges() == "":
 		return _no("a coin pays only for a taught skill: no skill named")
 	var have: int = balance(me)
@@ -683,17 +851,31 @@ func pay(to: String, skill: String, linked: Array) -> Dictionary:
 
 
 func _minted(by: String, line: int, day: int) -> bool:
-	for id: String in _by_id:
-		var e: Dictionary = _by_id[id]
-		if String(e["kind"]) == KIND_MINT and String(e["by"]) == by and int(e["line"]) == line and int(e["day"]) == day:
-			return true
+	for pool: Dictionary in [_by_id, _waiting]:
+		for id: String in pool:
+			var e: Dictionary = pool[id]
+			if String(e["kind"]) == KIND_MINT and String(e["by"]) == by and int(e["line"]) == line and int(e["day"]) == day:
+				return true
 	return false
+
+
+## The name its entries carry, cut to NAME_BYTES.
+func _label() -> String:
+	var s: String = name
+	while s.to_utf8_buffer().size() > NAME_BYTES:
+		s = s.substr(0, s.length() - 1)
+	return s
 
 
 func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dictionary:
 	if me == "" or _key == null:
 		return _no("this phone holds no key to sign with")
-	var e: Dictionary = make_entry(kind, me, to, line, day, act, Clock.the().wall_ms(), select_parents(), _pk)
+	if _fault != "":
+		return _no("nothing moved: the wallet file could not be read (%s), and nothing is written over it" % _fault)
+	var e: Dictionary = make_entry(kind, me, to, line, day, act, Clock.the().wall_ms(), select_parents(), _pk, _label())
+	var why: String = shape_error(e)
+	if why != "":
+		return _no("nothing moved: %s" % why)
 	if not sign_entry(e, _key):
 		return _no("the engine could not sign the entry")
 	var id: String = e["id"]
@@ -717,28 +899,53 @@ func _drop(id: String) -> void:
 
 # -- kept on the phone ---------------------------------------------------------------
 
-## Writes the web to `path` through SafeWrite, entries in the walk's order.
+## Writes the web to `path` through SafeWrite: the entries in the walk's order,
+## then the ones waiting for their parents, by id. Never over a file that
+## could not be read.
 func save() -> bool:
-	if path == "":
+	if path == "" or _fault != "":
 		return false
-	return SafeWrite.write_json(path, {"v": VERSION, "entries": entries()})
+	var keys: Array = _waiting.keys()
+	keys.sort()
+	var waits: Array = []
+	for id: String in keys:
+		waits.append((_waiting[id] as Dictionary).duplicate(true))
+	return SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": waits})
 
 
-## Reads the web at `path` (an absent file is a fresh install: nothing). Each
-## entry is checked again as it comes in, as from any phone.
-## {ok, loaded, refused: [{id, why}]} | {ok: false, reason}.
+## Reads the web at `path` (an absent file is a fresh install: nothing) and
+## takes its entries in beside the ones held, each checked again as from any
+## phone: nothing held is let go. A file that is there and cannot be read, or
+## holds no web, leaves the web as it is and stops every write until a load
+## succeeds. {ok, loaded, refused: [{id, why}], waiting: [{id, missing}],
+## used_backup} | {ok: false, reason}.
 func load_web() -> Dictionary:
-	_by_id.clear()
-	_dirty = true
 	if path == "":
 		return {"ok": false, "reason": "no path"}
 	var read: Dictionary = SafeWrite.read_json(path)
 	if not bool(read.get("ok", false)):
 		if String(read.get("error", "")) == "not_found":
-			return {"ok": true, "loaded": 0, "refused": []}
-		return _no("the wallet could not be read: %s" % String(read.get("error", "")))
+			_fault = ""
+			return {"ok": true, "loaded": 0, "refused": [], "waiting": [], "used_backup": false}
+		return _unreadable("the wallet could not be read: %s" % String(read.get("error", "")))
 	var value: Variant = read.get("value")
 	if not (value is Dictionary) or not ((value as Dictionary).get("entries") is Array):
-		return _no("the wallet file holds no entries")
-	var got: Dictionary = _take((value as Dictionary)["entries"])
-	return {"ok": true, "loaded": (got["added"] as Array).size(), "refused": got["refused"]}
+		return _unreadable("the wallet file holds no entries")
+	var rows: Array = ((value as Dictionary)["entries"] as Array).duplicate()
+	var waits: Variant = (value as Dictionary).get("waiting", [])
+	if waits is Array:
+		rows.append_array(waits as Array)
+	_walk()
+	var before: Dictionary = _effect.duplicate(true)
+	var got: Dictionary = _take(rows)
+	_fault = ""
+	_effects(got, before)
+	return {"ok": true, "loaded": (got["added"] as Array).size(), "refused": got["refused"], "waiting": got["waiting"],
+		"used_backup": bool(read.get("used_backup", false))}
+
+
+## The file is there and cannot be read: the web held stays as it is, and
+## nothing is written over the file until a load succeeds.
+func _unreadable(reason: String) -> Dictionary:
+	_fault = reason
+	return _no("%s: the web held is kept, and nothing is written until the file is mended" % reason)
