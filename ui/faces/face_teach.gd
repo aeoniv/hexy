@@ -1,7 +1,9 @@
 extends "res://ui/face.gd"
 ## 04 Teach (extras.ts FACES.record over tick.teach). No sense reading at
-## all: the empty drawing -- red dot dashed, "—", the flat dashed trace --
-## with "nothing to record — no add-on granted" and Allow all.
+## all: the empty drawing -- red dot dashed, the dash, the flat dashed trace
+## -- with the model's line ("nothing to record: no sense granted yet" and
+## the jump to 01, where Allow all lives, while it was never asked; else
+## "nothing to record — no add-on granted"). No Allow all here (B3).
 ## Else the recorder (practice.gd's loop, through act):
 ##   need     "this skill restores:" over six chips (body … connection), the
 ##            picked one filled; tap picks
@@ -22,7 +24,8 @@ func build(v: Dictionary) -> void:
 		circle(v(-26, -36), vl(5.0), Color(Kit.RED, 0.6 * a), false, vl(1.0), vl(2.0), vl(2.0))
 		label(v(-16, -33), "—", vfs(6.0), Color(Kit.INK, a), false, Kit.bold())
 		line(v(-38, -4), v(38, -4), Color(Kit.GREY, 0.45 * a), vl(1.4), vl(3.0), vl(3.0))
-		missing(String(v["line"]), String(v["button"]), {"do": "allow"})
+		# (B3) No Allow all here: never asked, the jump to 01 where it lives.
+		missing(String(v["line"]), String(v["button"]), {"do": "jump", "n": int(v.get("jump", 1))})
 		return
 	var st: String = String(v["state"])
 	# The need chips (pick before recording), under the line saying what the

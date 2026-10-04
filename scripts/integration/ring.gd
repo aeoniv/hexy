@@ -46,6 +46,19 @@ extends RefCounted
 ## the tick carries human_why (per line) and frame {place, time, body} (the
 ## gauge). ring.act(id, args) is the seam a person's actions go through.
 
+## (B3) MOTION AND COMPASS INTO THE BRAIN, EVERY TICK (D32), as the original
+## wires them at start (its scripts/glass/app.gd lines 455 to 475): after the
+## sample, actions.halteres(now) is every motion frame since the last beat,
+## each with its compass bearing, handed to Brain.step as sample.halteres; the
+## brain lives each over its own interval. The tick carries the bearing
+## (compass: the needle) and the brain's heading (heading: the bump), degrees
+## clockwise from north, the heading only while a bearing reaches the brain --
+## with no compass it reads absent (heading_why), never a made-up north. The
+## tick also carries permissions (each sense's state), allow_all (01's card)
+## and place (a place never visited or not; no coordinates). The Senses node
+## joins the scene tree so it hears the app's focus (the Allow all round is a
+## blink: Senses.open_dialog_round).
+
 ## (s6 screen) The tick also carries what the screen draws and the ring
 ## already holds: human_signals + human_theta (the six add-on readings vs θ,
 ## for 02's tiles and the human dial's hold), voice_tier (Mnn.tier) and
@@ -158,6 +171,7 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	receipts.load_records()
 	journal = Journal.new(receipts)
 	actions = ActionsScript.new(self)
+	ActionsScript._adopt(senses)
 
 
 ## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
@@ -180,6 +194,7 @@ func tick(now_ms: int) -> Dictionary:
 	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
 	var sensed: Array = actions.after_sample(sample, now_ms)
+	sample["halteres"] = actions.halteres(now_ms)
 	var state: Dictionary = brain.step(sample)
 	sensed.append_array(actions.after_step(state, now_ms))
 	var judgement: Dictionary = q6.judge(sample.human, state.X, int(state.k), int(state.moving))
@@ -199,6 +214,8 @@ func tick(now_ms: int) -> Dictionary:
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
 		"grants": actions.grants(), "sensed": sensed,
+		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
+		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
@@ -211,7 +228,23 @@ func tick(now_ms: int) -> Dictionary:
 		"mesh_available": sharing.available,
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
+	_heading(last_tick, state, now_ms)
 	return last_tick
+
+
+## The needle and the bump: the compass bearing now, and the brain's heading
+## while that bearing reaches it (degrees clockwise from north); else each
+## reads absent with why.
+func _heading(out: Dictionary, state: Dictionary, now_ms: int) -> void:
+	var c: Dictionary = actions.compass(now_ms)
+	out["compass"] = float(c["value"]) if c.has("value") else null
+	var hr: Variant = state.get("heading_rad")
+	if c.has("value") and hr != null:
+		out["heading"] = fposmod(rad_to_deg(float(hr)), 360.0)
+		out["heading_why"] = null
+	else:
+		out["heading"] = null
+		out["heading_why"] = String(c.get("absent", "no brain"))
 
 
 ## The telemetry the sixteen may read on this platform: with no motion sensor
@@ -247,7 +280,12 @@ func close() -> void:
 static func _free_built(nodes: Array, owned_config: Variant) -> void:
 	for n in nodes:
 		if is_instance_valid(n):
-			(n as Node).free()
+			# (B3) The Senses node is in the tree (it hears the app's focus):
+			# its parent may be busy (the app quitting), so it goes deferred.
+			if (n as Node).get_parent() != null:
+				(n as Node).queue_free()
+			else:
+				(n as Node).free()
 	if is_instance_valid(owned_config):
 		ConfigScript.forget()
 		(owned_config as Node).free()

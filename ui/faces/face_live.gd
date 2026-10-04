@@ -4,8 +4,11 @@ extends "res://ui/face.gd"
 ## each: icon (10 cqmin), level bar (2.4 cqmin), "+ install" (2.6 cqmin).
 ## An add-on with no grant is .off (opacity 0.4, grey dashed border); the
 ## Prompt tile is .fixed on (accent dashed border). The outline polygon is
-## dashed while absent. No grant: the centre (.hex-centre, 34 cqmin) says
-## "no add-on granted" with Allow all (data-do allow).
+## dashed while absent. (B3) A tile's foot is its state: the reading, "denied:
+## open Settings" (.tile-denied, gold; a tap opens Android's page), "no
+## reader in this build", "never asked", or the backend's few words. No Allow
+## all here: with no sense ever granted the centre (.hex-centre, 34 cqmin)
+## says "no sense granted yet: Allow all is on 01" with the jump to 01.
 ## Taps: tile -> its reading (or "— (no add-on granted)"); Prompt tile ->
 ## focus the prompt; bar -> value vs θ; "+ install" -> 06; hold a tile ->
 ## "{title}: off · no add-on granted" (held line).
@@ -54,7 +57,8 @@ func build(v: Dictionary) -> void:
 		# The tile's real state where the prototype writes "+ install": the
 		# reading, "allow" (the OS has not granted it), or the backend's why.
 		var hint: String = String(t.get("hint", "+ install"))
-		var hint_col: Color = Kit.ACCENT if String(t.get("status", "")) == "live" else (Kit.GOLD if String(t.get("status", "")) == "allow" else Kit.MUTED)
+		var st: String = String(t.get("status", ""))
+		var hint_col: Color = Kit.ACCENT if st == "live" else (Kit.GOLD if st in ["denied", "never", "allow"] else Kit.MUTED)
 		var hfs: int = maxi(inst_fs, fpx(8))
 		var lr: Rect2 = text(Rect2(Vector2(inner.position.x - pad, br.end.y + gap), Vector2(inner.size.x + 2.0 * pad, 0)), hint, hfs,
 			Color(hint_col, maxf(alpha, 0.8)), true, 1, Kit.bold())
@@ -99,4 +103,4 @@ func _centre(area: Rect2, line_text: String, button: String) -> void:
 		var tw2: float = Kit.width_of(btn_rows[k], btn_fs, Kit.bold())
 		items.append({"type": "text", "rect": Rect2(Vector2(br.get_center().x - tw2 / 2.0, t0 + k * lh2), Vector2(tw2, lh2)),
 			"text": btn_rows[k], "size": btn_fs, "color": Kit.ACCENT, "font": Kit.bold(), "base": t0 + k * lh2 + Kit.bold().get_ascent(btn_fs)})
-	hit(br, {"do": "allow"})
+	hit(br, {"do": "jump", "n": 1})

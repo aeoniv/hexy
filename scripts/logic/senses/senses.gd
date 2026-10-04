@@ -140,6 +140,27 @@ var _excitation: float = 0.0
 ## because an app that is running has just been looked at.
 var _focused: bool = true
 
+## (B3) THE ALLOW ALL ROUND IS A BLINK, NOT LEAVING. Android's permission
+## dialogs come up over the app, back to back, and take its focus; the first
+## prototype's mesh fell over on every dialog until it had a pause grace
+## (ix64-hexy docs/ROADMAP.md lines 4775 to 4781). So while the round Allow
+## all opened is on (open_dialog_round), a focus-out is not screen off: no
+## hold breaks and nothing is torn down. The round closes (settle_dialog_round,
+## each tick) once focus is back after the dialogs, or when no dialog took the
+## focus within ROUND_NO_DIALOG_MS (everything was already answered). A focus
+## that stays out past PAUSE_GRACE_MS is leaving after all: a dialog never
+## lasts that long, a pocket always does.
+const PAUSE_GRACE_MS: int = 60000
+const ROUND_NO_DIALOG_MS: int = 3000
+## The engine's own word on focus, round or not.
+var _focus_raw: bool = true
+var _round_open: bool = false
+var _round_ms: int = -1
+## Focus went out while the round was open (a dialog came up).
+var _round_out: bool = false
+## When focus last went out, on the one clock; -1 never.
+var _out_ms: int = -1
+
 
 func _init() -> void:
 	# THE BEAT, from the drawer when there is one. `peek` and not `instance`:
@@ -186,14 +207,49 @@ func _on_config_changed(key: String, value: Variant) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
+		_focus_raw = true
 		_focused = true
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
-		_focused = false
+		_focus_raw = false
+		_out_ms = Clock.now_ms()
+		if _round_open:
+			_round_out = true  # a dialog of the round: a blink
+		else:
+			_focused = false
 
 
 ## Whether the host believes the glass is lit. Tests may set this by hand.
+## During the Allow all round a focus-out is a blink, up to PAUSE_GRACE_MS.
 func screen_on() -> bool:
+	if _round_open and not _focus_raw and _out_ms >= 0 and Clock.now_ms() - _out_ms > PAUSE_GRACE_MS:
+		return false
 	return _focused
+
+
+## (B3) Allow all asked the OS: its dialogs are a blink (see PAUSE_GRACE_MS).
+func open_dialog_round(now_ms: int) -> void:
+	_round_open = true
+	_round_ms = now_ms
+	_round_out = false
+
+
+func dialog_round_open() -> bool:
+	return _round_open
+
+
+## Each tick: the round closes once focus is back after its dialogs, or when
+## no dialog took the focus within ROUND_NO_DIALOG_MS. True when it closed now
+## (the shell then reads the grants again: a dialog may have been answered
+## while the app was paused).
+func settle_dialog_round(now_ms: int) -> bool:
+	if not _round_open or not _focus_raw:
+		return false
+	if not _round_out and now_ms - _round_ms < ROUND_NO_DIALOG_MS:
+		return false
+	_round_open = false
+	_round_out = false
+	_focused = true
+	return true
 
 
 func set_screen_on(on: bool) -> void:

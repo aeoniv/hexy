@@ -13,7 +13,11 @@ extends Control
 ##           (visibility hidden): no model, no card. A name card (04)
 ##           holds a field; Save and Enter hand its text; a refused Save's
 ##           reason replaces the question above the field (gold). While the
-##           soft keyboard is open the screen lifts the band onto it
+##           soft keyboard is open the screen lifts the band onto it.
+##           (B3) A card with no dismiss (01's Allow all: one button, no Not
+##           now) draws its accept alone, its text and under it its second
+##           line (.cc-allow-line2, 9px muted); a horizontal swipe on the card
+##           of 40 px or more (in the prototype's px) folds it ("card_swipe")
 ##   prompt  .floating-bar, 48 px: rgba(10,16,28,0.7), 1 px
 ##           rgba(56,189,248,0.25), radius 24, padding 0 8 0 18; the field
 ##           13px white, placeholder 12px rgba(148,163,184,0.4); send "↑"
@@ -33,6 +37,8 @@ var dismiss_button: Button
 var field: LineEdit
 var prompt: LineEdit
 var send_button: Button
+## Where a press on the card started (a swipe folds it); null when none.
+var _card_press: Variant = null
 
 
 func _init() -> void:
@@ -132,6 +138,10 @@ func _layout_card() -> void:
 	var bh: float = 36.0 * u
 	var x: float = cr.end.x - 10.0 * u
 	for b: Button in [dismiss_button, accept_button]:
+		if b.text == "":
+			b.size = Vector2.ZERO
+			b.position = Vector2(x, cr.get_center().y)
+			continue
 		var w: float = Kit.width_of(b.text, fs, Kit.bold()) + 20.0 * u + 2.0 * u
 		x -= w
 		b.position = Vector2(x, cr.get_center().y - bh / 2.0)
@@ -155,8 +165,8 @@ func show_view(p_line: Dictionary, p_card: Dictionary) -> void:
 	var vis: bool = bool(card.get("visible", false))
 	accept_button.text = String(card.get("accept", ""))
 	dismiss_button.text = String(card.get("dismiss", ""))
-	accept_button.visible = vis
-	dismiss_button.visible = vis
+	accept_button.visible = vis and accept_button.text != ""
+	dismiss_button.visible = vis and dismiss_button.text != ""
 	field.visible = vis and bool(card.get("field", false))
 	if not field.visible:
 		# The card closed (saved / discarded): the next one starts empty and
@@ -204,6 +214,18 @@ func _send() -> void:
 
 
 func _gui_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb: InputEventMouseButton = event
+		if mb.pressed:
+			_card_press = mb.position if bool(card.get("visible", false)) and card_rect().has_point(mb.position) else null
+			return
+		if _card_press != null:
+			var dx: float = (mb.position.x - (_card_press as Vector2).x) / maxf(u, 0.0001)
+			_card_press = null
+			if absf(dx) >= 40.0:
+				_emit("card_swipe", dx)
+				accept_event()
+				return
 	if event is InputEventMouseButton and not (event as InputEventMouseButton).pressed \
 			and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		if line_rect().grow(6.0 * u).has_point((event as InputEventMouseButton).position):
@@ -257,6 +279,20 @@ func _draw() -> void:
 				if r1.size() > 0:
 					draw_string(Kit.font(), Vector2(tx, cr.position.y + 8.0 * u + Kit.font().get_ascent(sfs)), r1[0], HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Kit.MUTED)
 			draw_line(Vector2(field.position.x, field.position.y + field.size.y), field.position + field.size, Color(Kit.ACCENT, 0.4), 1.0 * u)
+		elif String(card.get("sub", "")) != "":
+			# One row of the card's words, then its second line, small.
+			var cfs1: int = maxi(6, int(round(11.0 * u)))
+			var sfs1: int = maxi(6, int(round(9.0 * u)))
+			var r1a: PackedStringArray = Kit.fit(String(card.get("text", "")), cfs1, tw, 2)
+			var r1b: PackedStringArray = Kit.fit(String(card.get("sub", "")), sfs1, tw, 2)
+			var lha: float = Kit.font().get_height(cfs1)
+			var lhb: float = Kit.font().get_height(sfs1)
+			var y0: float = cr.get_center().y - (r1a.size() * lha + r1b.size() * lhb) / 2.0
+			for i in range(r1a.size()):
+				draw_string(Kit.font(), Vector2(tx, y0 + i * lha + Kit.font().get_ascent(cfs1)), r1a[i], HORIZONTAL_ALIGNMENT_LEFT, -1, cfs1, Kit.TEXT)
+			y0 += r1a.size() * lha
+			for i in range(r1b.size()):
+				draw_string(Kit.font(), Vector2(tx, y0 + i * lhb + Kit.font().get_ascent(sfs1)), r1b[i], HORIZONTAL_ALIGNMENT_LEFT, -1, sfs1, Kit.MUTED)
 		else:
 			var cfs: int = maxi(6, int(round(12.0 * u)))
 			var r2: PackedStringArray = Kit.fit(String(card.get("text", "")), cfs, tw, 2)
@@ -264,8 +300,10 @@ func _draw() -> void:
 			var t0: float = cr.get_center().y - r2.size() * lh2 / 2.0
 			for i in range(r2.size()):
 				draw_string(Kit.font(), Vector2(tx, t0 + i * lh2 + Kit.font().get_ascent(cfs)), r2[i], HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Kit.TEXT)
-		Kit.round_rect(self, Rect2(accept_button.position, accept_button.size), 12.0 * u, Kit.ACCENT, Kit.ACCENT, 1.0 * u)
-		Kit.round_rect(self, Rect2(dismiss_button.position, dismiss_button.size), 12.0 * u, Color(0, 0, 0, 0), Color(1, 1, 1, 0.15), 1.0 * u)
+		if accept_button.visible:
+			Kit.round_rect(self, Rect2(accept_button.position, accept_button.size), 12.0 * u, Kit.ACCENT, Kit.ACCENT, 1.0 * u)
+		if dismiss_button.visible:
+			Kit.round_rect(self, Rect2(dismiss_button.position, dismiss_button.size), 12.0 * u, Color(0, 0, 0, 0), Color(1, 1, 1, 0.15), 1.0 * u)
 	# The prompt.
 	var pr: Rect2 = prompt_rect()
 	var focused: bool = prompt.has_focus()

@@ -1,6 +1,7 @@
 extends RefCounted
 ## (s7) Every file a ring may write, pointed at this test's own user:// paths
-## (skills, practice log, leave, needs snapshot, config drawer, identity), so
+## (skills, practice log, leave, needs snapshot, config drawer, identity; B3:
+## the consents and the places visited), so
 ## no test touches the defaults a person's install uses. clean() removes them
 ## and puts the defaults back.
 
@@ -21,6 +22,8 @@ static func paths(tag: String) -> Array:
 	ActionsScript.needs_path = _p(p, "user://t_%s_needs.json" % tag)
 	ConfigScript.save_path = _p(p, "user://t_%s.cfg" % tag)
 	IdentityScript.config_path = _p(p, "user://t_%s_identity.cfg" % tag)
+	Consents.set_path(_p(p, "user://t_%s_consents.json" % tag))
+	ActionsScript.places_path = _p(p, "user://t_%s_places.json" % tag)
 	return p
 
 
@@ -58,3 +61,5 @@ static func clean(list: Array) -> void:
 	ActionsScript.needs_path = "user://needs.json"
 	ConfigScript.save_path = ConfigScript.SAVE_PATH
 	IdentityScript.config_path = IdentityScript.CONFIG_PATH
+	Consents.set_path("")
+	ActionsScript.places_path = "user://places.json"

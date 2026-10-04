@@ -183,8 +183,8 @@ func action_at(p: Vector2) -> Dictionary:
 				"fold":
 					return {"do": "subfold"}
 				"switch":
-					if e.get("allow", false) == true:
-						return {"do": "act", "item": {"do": "allow"}}
+					if e.get("denied", false) == true:
+						return {"do": "act", "item": {"do": "open_settings", "sense": String(e.get("label", ""))}}
 					if bool(e.get("disabled", false)):
 						return {"do": "say", "text": "%s: %s" % [e["label"], e.get("sub", "fixed")]}
 					return {"do": "setting", "key": e["key"], "value": not (e.get("on") == true)}

@@ -272,6 +272,8 @@ func gesture(kind: String, arg: Variant) -> void:
 
 		"card_dismiss":
 			model.call("card_dismiss", now)
+		"card_swipe":
+			model.call("card_swipe", float(arg), now)
 		"card_field":
 			model.set("card_field", String(arg))
 			return

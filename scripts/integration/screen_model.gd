@@ -35,6 +35,16 @@ extends RefCounted
 ## drawing's words ('—', "no brain yet — download the pack", "nothing taught
 ## yet — show me something", "no Hexy near"); GAPS lists the missing sources.
 ##
+## ALLOW ALL (build-order step B3; interface.json states[0].allowAll). The
+## first and only card on 01 while a permission that can be asked was never
+## asked (tick.allow_all.due): the record's words for the senses this build
+## ships, one button, Allow all, and no Not now. A swipe of SWIPE_PX or more
+## folds it for this launch (this model is built once per launch); it is back
+## on the next launch while a permission was never asked. 02 and 04 carry no
+## Allow all: their empty drawing jumps to 01. A denial is a tile state on 02
+## ("denied: open Settings", a tap opens Android's page for the app) and a
+## row state in 08's Add-ons, never a card on 01.
+##
 ## ACTIONS. Every button the prototype draws is live. Pure UI (navigation, the
 ## chat lines, 07's rail, 08's groups) is done here. Anything that needs a
 ## backend goes through act(id, args) -> {ok, reason}: it forwards to
@@ -81,8 +91,8 @@ const STATES: Array[Dictionary] = [
 		"how": "Loop step: tick → needs decay → moving line k → I Ching (X, k) → Qwen ask → act sensed by add-on → need_k restored → line flips → d recomputed → journal event.",
 		"card": {"kind": "ask", "accept": "Do it", "dismiss": "Later"}},
 	{"n": 2, "key": "live", "name": "Live · Add-ons", "jump": "02 Live", "line": "the six ways to move a line",
-		"how": "Live = the six add-ons: each tick every granted add-on samples once (addons.gd → Senses.sample), the signal is compared with θ_i to give human line i (H); a tile shows the real reading and the need it serves; an ungranted add-on is dashed and its line reads absent, never yin by default; one Allow-all raises the single OS request; an empty line offers + install from a Hexy near (06).",
-		"card": {"kind": "permission", "accept": "Allow all", "dismiss": "Not now"}},
+		"how": "Live = the six add-ons: each tick every granted add-on samples once (addons.gd → Senses.sample), the signal is compared with θ_i to give human line i (H); a tile shows the real reading and the need it serves; an ungranted add-on is dashed and its line reads absent, never yin by default; Allow all lives on 01; a denied tile reads 'denied: open Settings'; an empty line offers + install from a Hexy near (06).",
+		"card": {"kind": "hold", "accept": "Keep going", "dismiss": "Stop"}},
 	{"n": 3, "key": "learn", "name": "Learn", "jump": "03 Learn", "line": "a recorded way to restore a line (bring its need back above 0.5)",
 		"how": "Learn = replay a skill that closes a line: FlySkillMemory holds the KC code per step; live window embedded the same way; s = PAM − PPL1; step passes at s ≥ 0.7 for 2 s. No skill for this line → 'nothing taught yet' with a jump to Teach. No pack → UNAVAILABLE.",
 		"card": {"kind": "step", "accept": "Done", "dismiss": "Skip"}},
@@ -204,6 +214,24 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 const NO_SEND: String = "nothing to send — no link yet"
 const NO_ADDON: String = "no add-on granted"
+## (B3) The prototype's empty 02 / 04 when no sense was ever granted, and its
+## jump to 01 where Allow all lives (interface.json core.jump).
+const NO_SENSE_YET: String = "no sense granted yet: Allow all is on 01"
+const NO_SENSE_READING: String = "no sense reading yet"
+const NO_RECORD_YET: String = "nothing to record: no sense granted yet"
+const TO_HEXY: String = "01 Hexy"
+const DENIED: String = "denied: open Settings"
+const ALLOW_FOLDED: String = "Allow all folded for this launch; it is back at the next launch"
+## The words of each sense's tile tap (AC-S03: '{source}: {last reading} ·
+## feeds {lines} · {always on | only during ...}'), by add-on key.
+const TILE_FEEDS: Dictionary = {
+	"sight": ["camera", "no line yet", "only during a shared shot"],
+	"sound": ["microphone", "no line yet", "only during a sound skill or a shared act"],
+	"body": ["motion and compass", "the brain", "always on"],
+	"place": ["coarse place", "seeking", "only to tell a place never visited; no place leaves the phone"],
+	"people": ["the mesh", "company", "always on, by itself"],
+	"prompt": ["the typed chat", "no line", "while the person types"],
+}
 const NO_PEERS: String = "no Hexy near"
 const UNFED: String = "unfed since launch"
 
@@ -269,6 +297,8 @@ var teach_need: String = "body"
 const TEACH_NEEDS_LABEL: String = "this skill restores:"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
+## (B3) 01's Allow all, folded by a swipe for this launch.
+var allow_folded: bool = false
 var override: Dictionary = {}
 var card_field: String = ""
 ## 04: the backend's reason for the last refused Save, kept on the name card
@@ -899,6 +929,10 @@ func _do(id: String, args: Dictionary, ok_line: String, now_ms: int) -> bool:
 ## reserved (interface.css .chat-component[hidden] visibility hidden).
 func card_view() -> Dictionary:
 	var c: Dictionary = STATES[state - 1]["card"]
+	if override.is_empty() and state == 1 and allow_due():
+		var a: Dictionary = _dict("allow_all")
+		return {"visible": true, "kind": "permission", "text": String(a.get("text", "")), "sub": String(a.get("line2", "")),
+			"accept": String(a.get("accept", "Allow all")), "dismiss": "", "field": false, "swipe": true}
 	if override.is_empty() and state == 6:
 		for e in _list("events"):
 			if e is Dictionary and String(e.get("dir", "")) == "in" and String(e.get("state", "")) == "offered":
@@ -920,6 +954,32 @@ func card_view() -> Dictionary:
 		text = String(card)
 	return {"visible": visible, "kind": String(c["kind"]), "text": text, "accept": String(c["accept"]),
 		"dismiss": String(c["dismiss"]), "field": String(c["kind"]) == "name", "why": GAPS["card"]}
+
+
+## (B3) 01's Allow all is due: a permission was never asked and the card was
+## not folded this launch.
+func allow_due() -> bool:
+	return bool(_dict("allow_all").get("due", false)) and not allow_folded
+
+
+## AC-I17: a swipe of SWIPE_PX or more folds the card. Allow all folds for this
+## launch and says so; another card folds as its dismiss would.
+func card_swipe(dx: float, now_ms: int) -> bool:
+	_tapped()
+	if absf(dx) < SWIPE_PX:
+		return false
+	var c: Dictionary = card_view()
+	if not bool(c["visible"]):
+		return false
+	if String(c["kind"]) == "permission":
+		allow_folded = true
+		say(ALLOW_FOLDED, now_ms)
+		return true
+	if not override.is_empty():
+		override = {}
+		return true
+	_fold()
+	return true
 
 
 ## extras raise(): without a model the line says no voice; else the card
@@ -964,7 +1024,18 @@ func card_accept(now_ms: int) -> Dictionary:
 		return teach_save(now_ms)
 	match String(c["kind"]):
 		"permission":
-			ok = _do("allow_all", {}, "", now_ms)
+			var r: Dictionary = _do_reason("allow_all", {}, now_ms)
+			if bool(r["ok"]):
+				# The tap asked: the card goes now, before the ring's next tick agrees.
+				var t: Dictionary = tick.duplicate()
+				var a: Dictionary = _dict("allow_all").duplicate()
+				a["due"] = false
+				t["allow_all"] = a
+				tick = t
+			return {}
+		"hold":
+			say("not built: the hold (step B4)", now_ms)
+			return {}
 		"step":
 			ok = _do("learn_done", {}, "", now_ms)
 		"name":
@@ -1009,6 +1080,8 @@ func card_dismiss(now_ms: int) -> void:
 		teach_why = ""
 		return
 	match String(c["kind"]):
+		"permission":
+			return  # no Not now: a swipe folds it (card_swipe)
 		"step":
 			ok = _do("learn_skip", {}, "", now_ms)
 		"name":
@@ -1295,42 +1368,100 @@ func _human_why(i: int) -> String:
 	return ""
 
 
-## 02 hexagon: each tile its real state -- a live reading (the bar), "allow"
-## while the OS has not granted it, else the backend's own reason. Allow all
-## stays while any grantable sense is not granted.
+## 02 hexagon (B3): the six tiles the prototype draws, each with its bar and
+## its foot: a live reading (the bar and its value), "denied: open Settings"
+## (asked, not granted: a tap opens Android's page), "no reader in this
+## build", "never asked" (Allow all on 01), or the backend's few words
+## ("closed": the microphone outside a sound skill or a shared act). No Allow
+## all here: with no sense ever granted the centre says so and jumps to 01.
 func _hexagon_view() -> Dictionary:
 	var sig: Array = human_signals()
 	var grants: Dictionary = _dict("grants")
+	var perms: Dictionary = _dict("permissions")
 	var tiles: Array[Dictionary] = []
 	var not_granted: PackedStringArray = PackedStringArray()
+	var denied: PackedStringArray = PackedStringArray()
 	var any: bool = false
 	for i in range(6):
 		var t: Dictionary = TILES[i]
+		var key: String = SENSE_KEYS[i]
 		var fixed: bool = t.get("fixed", false)
 		var v: Variant = _signal_value(sig[i])
-		var g: Variant = grants.get(SENSE_KEYS[i])
-		var status: String = "live" if v != null else ("allow" if g == false else "why")
-		if g == false:
-			not_granted.append(SENSE_KEYS[i])
+		var g: Variant = grants.get(key)
+		var perm: String = String(perms.get(key, ""))
+		var why: String = _human_why(i)
+		var status: String = "live"
+		var foot: String = ""
 		if v != null:
-			any = true
+			foot = "%.1f" % float(v)
+		elif perm == "denied":
+			status = "denied"
+			foot = DENIED
+		elif perm == "asked":
+			status = "asked"
+			foot = "asked"
+		elif perm == "no reader":
+			status = "none"
+			foot = "no reader in this build" if g == null and key == "sight" else "no reader on this device"
+		elif perm == "never asked":
+			status = "never"
+			foot = "never asked"
+		else:
+			status = "why"
+			foot = _short_why(why, g)
+		if g == false:
+			not_granted.append(key)
+		if status == "denied":
+			denied.append(key)
+		if v != null and not fixed:
+			any = true  # the prompt always reads (0 while nobody types): not a sense
 		var level: float = clampf(float(v), 0.0, 1.0) if v != null else 0.0
 		if fixed:
 			level = maxf(typing, level)
-		var why: String = _human_why(i)
-		var hint: String = "%.1f" % float(v) if v != null else ("allow" if g == false else _short_why(why, g))
 		tiles.append({"icon": t["icon"], "title": t["title"], "angle": t["angle"], "line": i + 1, "need": STRUTS[i]["need"],
-			"fixed": fixed, "on": v != null or (fixed and g == true), "level": level, "value": v, "grant": g,
-			"status": status, "why": why, "hint": hint})
+			"key": key, "fixed": fixed, "on": v != null or (fixed and g == true), "level": level, "value": v, "grant": g,
+			"permission": perm, "status": status, "why": why, "hint": foot, "foot": foot})
 	var line: String = ""
-	if not not_granted.is_empty():
-		var first: int = SENSE_KEYS.find(not_granted[0])
-		line = _human_why(first) if _human_why(first) != "" else "%s not allowed" % not_granted[0]
-	elif not any:
-		line = NO_ADDON
-	return {"kind": "hexagon", "tiles": tiles, "absent": not any, "line": line,
-		"button": "Allow all" if not not_granted.is_empty() else "", "not_granted": not_granted,
-		"why": "" if any else GAPS["addon_lines"]}
+	var button: String = ""
+	if not any:
+		var never: bool = bool(_dict("allow_all").get("due", false))
+		line = NO_SENSE_YET if never else NO_SENSE_READING
+		button = TO_HEXY if never else ""
+	return {"kind": "hexagon", "tiles": tiles, "absent": not any, "line": line, "button": button, "jump": 1,
+		"not_granted": not_granted, "denied": denied, "why": "" if any else GAPS["addon_lines"]}
+
+
+## A tile's tap line (AC-S03): '{source}: {last reading} · feeds {lines} ·
+## {always on | only during ...}', or why it reads nothing.
+func tile_line(i: int) -> String:
+	var t: Dictionary = (_hexagon_view()["tiles"] as Array)[i]
+	var key: String = String(t["key"])
+	var f: Array = TILE_FEEDS.get(key, [key, "—", ""])
+	var reading: String = ""
+	match String(t["status"]):
+		"live":
+			reading = _reading_words(key, float(t["value"]))
+		"denied":
+			return "%s: %s" % [String(t["title"]).to_lower(), DENIED]
+		"never":
+			return "%s: never asked · Allow all is on 01" % String(t["title"]).to_lower()
+		"asked":
+			return "%s: %s" % [String(t["title"]).to_lower(), String(t["why"])]
+		"none":
+			reading = String(t["foot"])
+		_:
+			reading = String(t["why"]) if String(t["why"]) != "" else "no reading"
+	return "%s: %s · feeds %s · %s" % [f[0], reading, f[1], f[2]]
+
+
+## A live reading in the tile's own words.
+func _reading_words(key: String, v: float) -> String:
+	match key:
+		"place":
+			return "a place never visited" if v >= 0.5 else "a place visited before"
+		"body":
+			return "moving %.1f" % v if v >= 0.5 else "still %.1f" % v
+	return "%.1f" % v
 
 
 ## The few words a tile shows for its reason.
@@ -1341,6 +1472,10 @@ static func _short_why(why: String, grant: Variant) -> String:
 		return "not in build"
 	if why.contains("mesh is not started"):
 		return "Connect"
+	if why.begins_with("closed"):
+		return "closed"
+	if why.contains("no coarse fix"):
+		return "no fix yet"
 	if why.contains("Allow all") or why.contains("not allowed") or why.contains("denied"):
 		return "allow"
 	if why.contains("stale"):
@@ -1380,7 +1515,9 @@ func _record_view() -> Dictionary:
 	var t: Dictionary = teach if teach is Dictionary else {}
 	var st: String = String(t.get("state", ""))
 	if t.is_empty() and not human_here():
-		return {"kind": "record", "absent": true, "line": NO_RECORD_SENSE, "button": "Allow all", "why": GAPS["recorder"]}
+		var never: bool = bool(_dict("allow_all").get("due", false))
+		return {"kind": "record", "absent": true, "line": NO_RECORD_YET if never else NO_RECORD_SENSE,
+			"button": TO_HEXY if never else "", "jump": 1, "why": GAPS["recorder"]}
 	var need: String = String(t.get("need", teach_need))
 	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
 	return {"kind": "record", "absent": false, "state": st, "recording": st == "recording", "need": need,
@@ -1528,13 +1665,10 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			var t: Dictionary = (v["tiles"] as Array)[int(a["i"])]
 			if bool(t["fixed"]):
 				return {"focus_prompt": true}
-			var name: String = String(t["title"]).to_lower()
-			if t["value"] != null:
-				say("%s: %.1f → %s" % [name, float(t["value"]), t["need"]], now_ms)
-			elif t["grant"] == false:
-				_do_reason("allow_all", {}, now_ms, "%s: " % name)
-			else:
-				say("%s: — (%s)" % [name, String(t["why"]) if String(t["why"]) != "" else "no reading"], now_ms)
+			if String(t["status"]) == "denied":
+				# Android's page for the app (a native door); the line names the state.
+				act("open_settings")
+			say(tile_line(int(a["i"])), now_ms)
 		"bar":
 			var t2: Dictionary = (v["tiles"] as Array)[int(a["i"])]
 			var th: Variant = tick.get("human_theta")
@@ -1736,14 +1870,22 @@ func _group_items(g: String) -> Array[Dictionary]:
 			if String(packs.get("brain", "")) != "present":
 				out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
 		"Add-ons":
+			# (B3) Each sense's permission state (granted · denied: open
+			# Settings · never asked: Allow all on 01 · no reader), and a
+			# denied one's own "open Settings". No Allow all here: it lives on 01.
 			var grants: Dictionary = _dict("grants")
+			var perms: Dictionary = _dict("permissions")
 			for i in range(6):
 				var gv: Variant = grants.get(SENSE_KEYS[i])
+				var perm: String = String(perms.get(SENSE_KEYS[i], ""))
 				var v: Variant = _signal_value(human_signals()[i])
-				var sub: String = ("reading %.1f" % float(v)) if v != null else (_human_why(i) if _human_why(i) != "" else "—")
+				var st: String = {"denied": DENIED, "never asked": "never asked: Allow all on 01", "asked": "asked: Android's dialog is open",
+					"no reader": "no reader in this build" if i == 0 else "no reader on this device"}.get(perm, perm)
+				var sub: String = (st + " · " if st != "" else "") + (("reading %.1f" % float(v)) if v != null else (_human_why(i) if _human_why(i) != "" and perm in ["granted", "built in"] else "—"))
 				out.append({"type": "switch", "label": SENSE_ITEMS[i], "key": "sense-%d" % i, "on": gv,
-					"disabled": gv != false, "sub": sub + " · serves " + String(STRUTS[i]["need"]), "allow": gv == false})
-			out.append({"type": "act", "label": "Allow all", "do": "allow"})
+					"disabled": true, "sub": sub, "denied": perm == "denied"})
+				if perm == "denied":
+					out.append({"type": "act", "label": "open Settings", "do": "open_settings", "sense": SENSE_KEYS[i]})
 		"Connect":
 			var mesh: Dictionary = _dict("mesh")
 			out.append({"type": "row", "label": "mesh", "sub": str(mesh.get("why", "")) if mesh.get("why") != null else "LAN mesh",
@@ -1827,6 +1969,9 @@ func out_act(item: Dictionary, now_ms: int) -> void:
 			_do("download", {"pack": String(item.get("pack", ""))}, "downloading the %s pack" % String(item.get("pack", "")), now_ms)
 		"allow":
 			_do_reason("allow_all", {}, now_ms)
+		"open_settings":
+			act("open_settings")
+			say("%s: %s" % [String(item.get("sense", "")), DENIED] if String(item.get("sense", "")) != "" else DENIED, now_ms)
 		"mesh_start":
 			_do_reason("mesh_start", {}, now_ms)
 		"export", "clear":

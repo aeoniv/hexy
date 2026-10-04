@@ -10,9 +10,16 @@ extends Node
 ##          AudioStreamMicrophone on a muted bus carrying an AudioEffectCapture
 ##          (mute is applied after a bus's effects, so the capture hears the
 ##          room and the speaker hears nothing). Opened ONLY by open_mic(),
-##          which the shell calls once the person has allowed it (allow_all);
-##          needs audio/driver/enable_input in project.godot and, on Android,
-##          RECORD_AUDIO. No frames from the platform -> absent, with why.
+##          which the shell calls only while the microphone is granted AND a
+##          sound skill or a shared act holds it (D34, build-order step B3:
+##          the grant alone never opens it); needs audio/driver/enable_input
+##          in project.godot and, on Android, RECORD_AUDIO. No frames from the
+##          platform -> absent, with why.
+##   compass the tilt-compensated bearing of Input.get_magnetometer() over
+##          Input.get_gravity(), through the one heading formula
+##          (SenseGeomagnetic.heading_of, Geo.heading_deg), on the same rows
+##          (B3: the shell hands each row's motion and bearing to the brain).
+##          No field -> null, never a made-up north.
 ##          The level is the RMS of the captured frames in dBFS, mapped
 ##          FLOOR_DB..0 dB -> 0..1 (theta 0.5 = -30 dBFS). NOT FROM THE
 ##          RECORDS: the mapping is this port's, owner to confirm.
@@ -27,7 +34,8 @@ extends Node
 ## Fewer than BODY_MIN_ROWS motion rows in the window: absent.
 ##
 ## THE ROWS. Each poll that is due appends one row {t_ms, motion: [ax, ay, az,
-## gx, gy, gz] | null, sound: float | null} to a ring of RING_S seconds and
+## gx, gy, gz] | null, sound: float | null, heading: degrees | null} to a ring
+## of RING_S seconds and
 ## emits `sampled(row)`. Teach records from these rows; Learn scores the last
 ## window of them. A row never carries an invented channel: a channel with no
 ## reading is null in that row.
@@ -38,8 +46,9 @@ extends Node
 ## earlier than 1/RATE_HZ after the last row is a no-op.
 ##
 ## TEST SEAMS (the SensorSource provider pattern): motion_provider -> {accel:
-## Vector3, gyro: Vector3} or {} for none; sound_provider -> float level 0..1
-## or null. With a provider set, the device is not read at all.
+## Vector3, gyro: Vector3, heading?: degrees, or magnet + gravity: Vector3} or
+## {} for none; sound_provider -> float level 0..1 or null. With a provider
+## set, the device is not read at all.
 
 signal sampled(row: Dictionary)
 
@@ -215,6 +224,32 @@ func body_reading(now_ms: int) -> Dictionary:
 	return {"value": v, "source": "accelerometer+gyroscope"}
 
 
+## The compass bearing now, degrees clockwise from north, or null: from the
+## provider's heading (or its magnet + gravity), else the engine's
+## magnetometer and gravity through the one heading formula.
+func _heading_now() -> Variant:
+	var mag: Vector3 = Vector3.ZERO
+	var grav: Vector3 = Vector3.ZERO
+	if motion_provider.is_valid():
+		var r: Variant = motion_provider.call()
+		if not (r is Dictionary):
+			return null
+		var d: Dictionary = r
+		if d.get("heading") != null:
+			return fposmod(float(d["heading"]), 360.0)
+		mag = d.get("magnet", Vector3.ZERO)
+		grav = d.get("gravity", Vector3.ZERO)
+	else:
+		if not has_motion_sensors:
+			return null
+		mag = Input.get_magnetometer()
+		grav = Input.get_gravity()
+	if mag.length_squared() <= 0.01:
+		return null  # no field: the engine's "no sensor" answer
+	var hd: float = SenseGeomagnetic.heading_of(mag, grav)
+	return hd if hd >= 0.0 else null
+
+
 ## The motion row [ax, ay, az, gx, gy, gz] or null when there is none.
 func _motion_now() -> Variant:
 	var accel: Vector3 = Vector3.ZERO
@@ -246,6 +281,7 @@ func poll(now_ms: int) -> Dictionary:
 		"t_ms": now_ms,
 		"motion": _motion_now(),
 		"sound": float(s["value"]) if s.has("value") else null,
+		"heading": _heading_now(),
 	}
 	if _rows.size() < RING_CAP:
 		_rows.resize(RING_CAP)

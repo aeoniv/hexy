@@ -53,7 +53,15 @@ extends RefCounted
 ## Senses.feed_addons, see scripts/integration/actions.gd):
 ##   Senses.bind(store) / bind_bus(topic)        journal HexyStore / mesh HexyTopic
 ##   IxBodyAdapter.bind_deps(broker, consent)    mesh Broker / Consents.resolve
-##   IxLocAdapter.bind_deps(consent, place_sink) Consents.resolve / the place sink
+##   IxLocAdapter.bind_deps(consent, place_sink) (B3) bound by the ring's actions
+##                                               (actions.gd): Consents.resolve
+##                                               ("place"); its `fixed` signal is
+##                                               the shell's place, no sink
+##   MicBandFeed.session                         (B3, D34) a sound skill or a
+##                                               shared act holding the mic; none
+##                                               in this build, so it stays closed
+## (B3) THE ONE REQUESTER: none of the above asks the OS for a permission;
+## only the shell's allow_all does (scripts/integration/actions.gd).
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
 ##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)

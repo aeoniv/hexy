@@ -8,9 +8,20 @@ extends RefCounted
 ## file gates still asks its own OS permission dialog and its own runtime
 ## gate before it opens anything.
 ##
-## WHAT IS IN THE FILE, EXHAUSTIVELY: four booleans and nothing else. No
-## timestamps, no device id, no history of switching.
-## `user://consents.json`, plain JSON, rewritten whole on every change.
+## WHAT IS IN THE FILE, EXHAUSTIVELY: one boolean per switch in KEYS and,
+## under ASKED, the Android permissions the shell's Allow all has asked for
+## (build-order step B3). No timestamps, no device id, no history of
+## switching. `user://consents.json`, plain JSON, rewritten whole on every
+## change.
+##
+## (B3) ALLOW ALL WRITES HERE. One tap on Allow all saves every switch on
+## (consents default on: the first prototype's owner ruled that stopping to
+## toggle things off is very annoying) and records which permissions its one
+## OS request covered, so a later launch resumes the senses with no tap and
+## the card does not come back for those permissions. From GDScript a
+## permission never asked, denied and blocked look alike; this record is what
+## tells "never asked" (the card on 01) from "asked and not granted" (denied:
+## open Settings, on 02 and 08).
 ##
 ## IT NEVER CROSSES THE WIRE. Nothing in this file, and nothing that reads
 ## it, may put a consent on a signal, a mesh event or a socket.
@@ -27,14 +38,18 @@ extends RefCounted
 ## keep. [Broker] (`scripts/core/broker.gd`), whose state can change several
 ## times a second, uses the debounced pattern instead.
 
-## The four switches. The strings are the file's keys and the app's names for
+## The switches. The strings are the file's keys and the app's names for
 ## them, deliberately the same: a rename that changed one and not the other
-## would silently forget a person's NO.
+## would silently forget a person's NO. VOICE is the microphone, BODY motion
+## and the compass, PLACE coarse place (B3; the ixloc adapter's gate).
 const VOICE := "voice"
 const VISION := "vision"
 const BODY := "body"
 const AGENT := "agent"
-const KEYS := [VOICE, VISION, BODY, AGENT]
+const PLACE := "place"
+const KEYS := [VOICE, VISION, BODY, AGENT, PLACE]
+## The file's one list: the permissions Allow all asked for (full Android names).
+const ASKED := "asked"
 
 const PATH := "user://consents.json"
 
@@ -68,14 +83,7 @@ static func path() -> String:
 ## an EMPTY dictionary and never an error: a profile that failed to parse must
 ## fall back to the defaults, not to a crash on the first frame of the app.
 static func load_all() -> Dictionary:
-	if store == null:
-		return {}
-	var loaded: Dictionary = store.call("read_json", _path)
-	if not bool(loaded.get("ok", false)):
-		return {}
-	var parsed: Variant = loaded["value"]
-	if typeof(parsed) != TYPE_DICTIONARY:
-		return {}
+	var parsed: Dictionary = _read_doc()
 	var out := {}
 	for k: Variant in (parsed as Dictionary):
 		var key := String(k)
@@ -84,6 +92,53 @@ static func load_all() -> Dictionary:
 			continue
 		out[key] = bool((parsed as Dictionary)[k])
 	return out
+
+
+## The whole file as it is on disk ({} when absent, unreadable or not an object).
+static func _read_doc() -> Dictionary:
+	if store == null:
+		return {}
+	var loaded: Dictionary = store.call("read_json", _path)
+	if not bool(loaded.get("ok", false)):
+		return {}
+	var parsed: Variant = loaded["value"]
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {}
+	return parsed as Dictionary
+
+
+## (B3) The permissions Allow all has asked for, ever, on this install.
+static func asked() -> PackedStringArray:
+	var out := PackedStringArray()
+	var list: Variant = _read_doc().get(ASKED)
+	if list is Array:
+		for p: Variant in list:
+			if p is String and not out.has(String(p)):
+				out.append(String(p))
+	return out
+
+
+## (B3) Allow all's one request covered `perms`: added to the record. True when
+## the file was written.
+static func remember_asked(perms: PackedStringArray) -> bool:
+	if store == null:
+		print("consents: no store handed in, nothing remembered for ", ASKED)
+		return false
+	var have := asked()
+	for p in perms:
+		if not have.has(p):
+			have.append(p)
+	return _write(load_all(), have)
+
+
+static func _write(switches: Dictionary, asked_list: PackedStringArray) -> bool:
+	var doc: Dictionary = switches.duplicate()
+	if not asked_list.is_empty():
+		doc[ASKED] = Array(asked_list)
+	if not bool(store.call("write_json", _path, doc)):
+		print("consents: could not write ", _path)
+		return false
+	return true
 
 
 ## What was saved for one switch, or `null` when nothing ever was. `null` and
@@ -114,10 +169,7 @@ static func remember(key: String, on: bool) -> bool:
 		return false
 	var all := load_all()
 	all[key] = on
-	if not bool(store.call("write_json", _path, all)):
-		print("consents: could not write ", _path)
-		return false
-	return true
+	return _write(all, asked())
 
 
 ## Forget everything. Not wired to any button — it exists so a test can start
