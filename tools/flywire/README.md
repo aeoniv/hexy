@@ -1,23 +1,115 @@
-# FlyWire → `ffbrain-flywire-v1` (N7 Step 1)
+# FlyWire → the Hexy brain pack (`ffbrain-flywire-v2`)
 
-Offline pipeline: FlyWire v783 connectome → a ~2k-neuron signed CSR pack the Hexy `ffbrain`
-runtime loads. Nothing here runs at game time; it is a one-shot asset build. `build_pack.py`
-turns the offline FlyWire v783 tables into the `ffbrain-flywire-v1` pack that
-`scripts/brain/fly_connectome.gd` (tier two) loads. It is dev-only and is not shipped.
+Offline pipeline, run on the build computer only, never on the phone: the raw FlyWire v783
+tables → a signed CSR pack that `scripts/logic/brain/fly_connectome.gd` (and its script twin
+`fly_connectome_ref.gd`, and the native `ffbrain_step`) loads. Step B1, slice 1 (intent.md
+section 12, D26 to D31). The pack ships inside the app at `packs/ffbrain-flywire-v2/`.
 
-- Scripts: `tools/flywire/build_pack.py` (selection + weights, `--dry-run` for counts only),
-  `tools/flywire/verify_pack.py`.
-- Inputs: `D:\ix64-models\flywire\`
-- Output pack: `D:\ix64-models\hexy\ffbrain-flywire-v1\`
+- `build_pack.py`: one command, one pack. Same inputs, same bytes.
+- `verify_pack.py`: re-reads a pack; checks the CSR, the hash, SHA256SUMS, the credit, every role,
+  the six lines, that rows 0..2077 are v1 byte for byte (`--v1`), and that a rebuild gives the same
+  SHA256SUMS (`--rebuild`).
+- `line_probe.py`: the six lines' stimulus and readout, stepped by an independent float32 twin of
+  `fly_connectome_ref.gd`; `--golden` writes `tests/golden/ffbrain_v2_lines.json`, which
+  `tests/brain/test_ffbrain_lines.gd` holds the script twin to, bit for bit.
+- Inputs: `D:/ix64-models/flywire/` (read only). Python 3.11 with numpy, pandas, pyarrow, scipy.
 
 ## Commands
 
-```bat
-python tools\flywire\build_pack.py --dry-run   :: selection counts, writes nothing
-python tools\flywire\build_pack.py             :: writes weights.csr / config.json / manifest.json
-python tools\flywire\verify_pack.py            :: re-reads pack, checks magic/sizes/hash/roles
+```sh
+python tools/flywire/build_pack.py --dry-run                     # counts only, writes nothing
+python tools/flywire/build_pack.py --out D:/ix64-work/hexy-build/pack/ffbrain-flywire-v2
+python tools/flywire/verify_pack.py D:/ix64-work/hexy-build/pack/ffbrain-flywire-v2 \
+    --v1 D:/ix64-models/hexy/ffbrain-flywire-v1 --rebuild
+# then copy the five files into packs/ffbrain-flywire-v2/ and refresh the golden:
+python tools/flywire/line_probe.py packs/ffbrain-flywire-v2 --golden tests/golden/ffbrain_v2_lines.json
 ```
-Requires Python 3 with `pandas`, `pyarrow`, `numpy` (verified 2.3.3 / 25.0.1 / 2.4.6).
+
+Any edit to `build_pack.py` changes `config.json` (it records the exporter's own sha256), so the
+pack in `packs/` is rebuilt and copied after it; `test_ffbrain_lines.gd` checks SHA256SUMS.
+
+## The pack's files
+
+| file | what |
+| --- | --- |
+| `weights.csr` | FFB1, little-endian (layout below, unchanged from v1). Rows 0..2077: the base; rows 2078..2303: the line cells |
+| `manifest.json` | one entry per row, in row order: `{id, root_id, type, region, side, nt, role[], line?}`; `id` is the row index |
+| `config.json` | n, nnz, wscale, dt_ms, hash, wedge map, calibration, `base`, `line_block`, `lines` (rule, evidence, weak points, counts, ids, root ids), `provenance` (exporter sha256, input files' sizes and sha256, tool versions), licence |
+| `CREDITS.txt` | the FlyWire CC-BY 4.0 credit and the citations |
+| `SHA256SUMS` | sha256 of the four files above |
+
+All text is written with LF line ends, fixed key order and no time stamp; `.gitattributes` marks
+`packs/**` `-text` so git never rewrites the bytes.
+
+## How v2 is made
+
+1. **Base = v1, exactly.** The v1 selection below (central complex, mushroom body, escape, clock:
+   2078 cells), its edges (Connectivity >= 5), signs (presynaptic `top_nt`), normalisation
+   (`wscale` 0.0093909444), the 8-wedge azimuth map and the ring calibration v1 shipped with
+   (`--er-mult 2.5 --epg-recur-mult 2.5 --d7-mult 4.0`, row s10 below), now applied inside the build.
+   Every build checks that rows 0..2077, written as an FFB1 file of their own, have v1's sha256
+   `37b0d550...` and stops if not. So the ring, escape, clock, Teach and Learn step exactly as on
+   v1, every v1 role tag is kept, and the v1 tests keep passing on v2.
+2. **Lines.** Each of the six lines is read from its own cells, chosen by a written rule over what
+   the tables say (table below). Cells the base lacks are appended as rows 2078.. in annotation order.
+3. **The line cells listen.** Every edge into a line cell from any pack cell is kept (same sign rule;
+   modulators dropped; the block scaled so its mean |row sum| is 1, the base's own rule), tau 20 ms,
+   bias 0. Their edges onto base cells are left out (973 edges, 537 of them fast transmitters: EL →
+   ER/EPG 341, the fly-odour PNs → Kenyon cells 140, others 56), because they would retune the
+   calibrated ring and the mushroom body; that is a choice, recorded in `config.json`
+   (`line_block.edges_line_to_base_left_out`), and the first thing to revisit when the base is
+   recalibrated.
+4. **Tags.** Every line cell carries `sensory_line_<word>` (where a stimulus is injected) and
+   `readout_line_<word>` (where its level is read: the mean rate of those cells) and `"line": "<word>"`.
+
+## The six lines (D31, bottom to top)
+
+| # | word | chemical | cells | rule (config.json `lines[].rule`) | the tables' evidence, and where it is weak |
+| --- | --- | --- | --- | --- | --- |
+| 1 | reward | dopamine | 323 (base) | every PAM and PPL1 cell (cell_class DAN) | strong: cell type; 322/323 also `top_nt` dopamine |
+| 2 | seeking | NPF | 31 new | `known_nt` names NPF (not sNPF) | **weak**: the only NPF rows in the table are the 31 hDeltaK cells (Wolff et al. 2024 EASI-FISH, a label of the type, co-expressed with ACh and two allatostatins); the hunger/foraging NPF cells carry no NPF mark; `top_nt` says serotonin for 28/31, which the same FISH contradicts |
+| 3 | arousal | octopamine | 68 new | `known_nt` names octopamine first, or type `OA-*` | medium: `top_nt` octopamine alone is not used (89 of its 216 cells are R1-6 photoreceptors, `known_nt` histamine); EL (17) by `known_nt` only; OA-AL2b2 by name though `known_nt` says tyramine; OA-ASM predicted dopamine |
+| 4 | calm | serotonin | 83 new | `known_nt` names serotonin first, or type `5-HT*` / `CSD` | medium: `top_nt` says dopamine for 44 of them; v1's 18 "serotonin" cells are `top_nt` guesses on clock, FB and PEN cells and are not calm's (the clock cells are another group) |
+| 5 | heading | acetylcholine | 51 (base) | the EPG heading ring, all 8 wedges | strong type; the wedges are inferred from wiring |
+| 6 | company | fruitless | 44 new | `fru_dsx` fru/coexpress, ALPN, glomerulus DA1, DL3, VA1v or VA1d | **weak link**: the fru mark is the table's; that these four glomeruli carry fly odours (Or67d and Or65a: cVA; Or47b; Or88a) is from the literature, not the tables; 3254 cells carry a fru mark and the line takes 44 |
+
+Four Delta7 / FB1H cells a rule also names are base cells; they keep their base role and are listed
+under `lines[].excluded_base`. Not every line cell has an input inside the pack (`counts.with_input`:
+reward 189/323, seeking 29/31, arousal 54/68, calm 46/83, heading 51/51, company 30/44); the others
+answer only to a stimulus injected into them.
+
+### Stimulus and readout (`line_probe.py`, `test_ffbrain_lines.gd`)
+
+From rest, +2.0 (one sense at `INJECT_GAIN`) on one line's cells for 10 frames of 16 ms, the six
+levels read back:
+
+```
+driven    reward  seeking  arousal     calm  heading  company
+reward    2.0000   0.0000   0.0000   0.0000   0.0000   0.0000
+seeking   0.0000   2.0098   0.0000   0.0004   0.0000   0.0000
+arousal   0.0000   0.0000   2.2083   0.0156   0.0000   0.0000
+calm      0.0000   0.0000   0.0000   1.9284   0.0000   0.0000
+heading   0.0000   0.6755   1.7249   0.5172   4.0713   0.0000
+company   0.0000   0.0000   0.0070   0.0081   0.0000   2.1160
+```
+
+Each driven line reads its own drive and is the highest of the six; cross-talk is the real wiring
+(the EPG ring drives EL, hDeltaK and serotonin cells). Every line but heading falls back to 0
+within 10 frames of rest; heading holds (3.11): the calibrated ring keeps its bump, as v1 did.
+
+### Known defect inherited from v1 (not changed: it would change the base)
+
+`top_nt` predicts **dopamine for all 498 Kenyon cells** (their `known_nt` is acetylcholine). By
+the sign rule their outputs are dropped as modulatory, so no Kenyon cell → MBON edge is in the
+pack and the 824 "dopamine" cells v1 counts include them. Fixing it (a `known_nt` override for
+the sign) changes the base, Teach and Learn; it is left for a step that recalibrates them.
+
+---
+
+# History: the base (v1), as it was built and calibrated
+
+Everything below describes how `ffbrain-flywire-v1` was built (2026-09-15/16); v2's base is that
+build, reproduced from the raw tables by `build_pack.py`.
 
 ## Real input columns (as read from disk)
 
