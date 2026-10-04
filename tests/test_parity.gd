@@ -82,8 +82,11 @@ const OWN: PackedStringArray = [
 	"res://tests/android/test_plugin_versions.gd",
 	"res://tests/android/test_apk_pack.gd",
 	"res://tests/voice/test_plugin_seam_traps.gd",
-	# (B1 the hour's figure): the port's own, no frozen source test
+	# build-order B16 (the hour's figure, pure part): the port's own, no frozen source test
 	"res://tests/q6/test_hour_figure.gd",
+	# build-order B17 / B18 (birth figure and match, pure parts)
+	"res://tests/q6/test_birth_figure.gd",
+	"res://tests/q6/test_match_rule.gd",
 ]
 
 var failed: bool = false
