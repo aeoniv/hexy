@@ -91,6 +91,8 @@ const OWN: PackedStringArray = [
 	"res://tests/q6/test_match_rule.gd",
 	# build-order B9 (the three distances, pure part)
 	"res://tests/q6/test_dials_pure.gd",
+	# (shots) the walk the picture tool takes through the eight states: the port's own
+	"res://tests/tools/test_shots_plan.gd",
 ]
 
 var failed: bool = false
