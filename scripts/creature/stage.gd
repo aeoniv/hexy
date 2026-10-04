@@ -1,0 +1,100 @@
+extends SubViewport
+## A real 3D world, supplied to the UI by the integration shell.
+const Creature = preload("res://scripts/creature/creature.gd")
+const Character = preload("res://scripts/creature/hexy_character_3d.gd")
+var creature: Node3D = Creature.new()
+var camera := Camera3D.new()
+var key := DirectionalLight3D.new()
+var fill := DirectionalLight3D.new()
+var world := WorldEnvironment.new()
+var field: Rect2 = Rect2(0, 0, 256, 256)
+
+
+func _init() -> void:
+	name = "CreatureStage"
+	size = Vector2i(256, 256)
+	own_world_3d = true
+	transparent_bg = false
+	gui_disable_input = true
+	msaa_3d = Viewport.MSAA_DISABLED
+	render_target_update_mode = SubViewport.UPDATE_DISABLED
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("0f1520")
+	env.glow_enabled = true
+	env.glow_intensity = 0.6
+	env.glow_bloom = 0.25
+	world.environment = env
+	add_child(world)
+	key.name = "Key"
+	# K2: transpose the source's mistaken column basis: upper-right light.
+	key.transform = Transform3D(Basis(Vector3(0.866025,-0.353553,0.353553),
+		Vector3(0,0.707107,0.707107),Vector3(-0.5,-0.612372,0.612372)).transposed(), Vector3(2,4,3))
+	key.light_color = Color(0.9,0.95,1)
+	key.light_energy = 1.2
+	key.shadow_enabled = false
+	add_child(key)
+	fill.name = "Fill"
+	fill.transform = Transform3D(Basis(Vector3(-0.707107,0,-0.707107),
+		Vector3(0,1,0),Vector3(0.707107,0,-0.707107)).transposed(), Vector3(-2,-2,-2))
+	fill.light_color = Color(0.2,0.6,1)
+	fill.light_energy = 0.6
+	fill.shadow_enabled = false
+	add_child(fill)
+	add_child(creature)
+	# K3: camera is a sibling, never underneath the breathing creature.
+	camera.name = "Eye"
+	camera.fov = 52.0
+	camera.current = true
+	camera.near = 0.001
+	add_child(camera)
+	frame()
+
+
+func set_growth(phase: int) -> void:
+	creature.body.set_growth(phase)
+	frame()
+
+
+func set_evidence(evidence: Dictionary) -> void:
+	set_growth(Character.growth_from_evidence(evidence))
+
+
+func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0) -> void:
+	var pixels: Vector2 = box * pixel_scale
+	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
+	field = Rect2(target.position * pixel_scale, target.size * pixel_scale)
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	creature.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	frame()
+
+
+func frame() -> void:
+	var bounds: AABB = creature.body.visible_bounds()
+	var mid: Vector3 = bounds.get_center()
+	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
+	# Source's perspective solution, with depth allowance for the whole cluster.
+	var per_pixel: float = maxf(bounds.size.x / maxf(1, field.size.x * 0.9), bounds.size.y / maxf(1, field.size.y * 0.9))
+	var z: float = per_pixel * size.y / (2.0 * tangent) + bounds.size.z * 0.5
+	var world_per_px: float = 2.0 * tangent * z / size.y
+	var screen_mid: Vector2 = field.get_center()
+	camera.position = mid + Vector3((size.x * 0.5 - screen_mid.x) * world_per_px,
+		(screen_mid.y - size.y * 0.5) * world_per_px, z)
+
+
+## Hit the real projected tips and struts, not a second 2D geometry.
+func hit_at(p: Vector2, box: Vector2) -> Dictionary:
+	if not is_inside_tree():
+		return {}
+	var point: Vector2 = p * Vector2(size) / box
+	var brain: Node3D = creature.body.brain
+	for tip: MeshInstance3D in brain.tips:
+		if point.distance_to(camera.unproject_position(tip.global_position)) <= 14.0:
+			return {"do": "anchor"}
+	for i in range(brain.struts.size()):
+		var rod: MeshInstance3D = brain.struts[i]
+		var a: Vector2 = camera.unproject_position(rod.to_global(Vector3(0,-0.5,0)))
+		var b: Vector2 = camera.unproject_position(rod.to_global(Vector3(0,0.5,0)))
+		if point.distance_to(Geometry2D.get_closest_point_to_segment(point,a,b)) <= 10.0:
+			return {"do": "strut", "i": i}
+	return {}
