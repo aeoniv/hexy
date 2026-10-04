@@ -24,6 +24,10 @@ extends SceneTree
 ##       nothing: no socket node, no HTTP request (on a desktop there is no
 ##       Nearby, so the mesh is absent and says so).
 ## Negative controls prove the scanner fires before trusting its silence.
+## (fix round 1) Every file the rings may write (receipts and their backups,
+## skills, practice, leave, needs, the drawer, identity, consents, places, the
+## brain pack's copy, the install key) lands in this test's own scratch folder
+## (tests/support/scratch.gd), never in the Godot user folder.
 ##
 ## BLIND SPOTS: a class reached through ClassDB.instantiate("...") or a string
 ## built at run time; code outside the scanned folders (tools/, tests/);
@@ -31,7 +35,11 @@ extends SceneTree
 ## phones' router check is the step's gate, not this file's).
 
 const Ring = preload("res://scripts/integration/ring.gd")
-const Isolate = preload("res://tests/integration/support/isolate.gd")
+const Scratch = preload("res://tests/support/scratch.gd")
+const ActionsScript = preload("res://scripts/integration/actions.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
+const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
+const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const ROOTS: PackedStringArray = ["res://scripts/", "res://ui/", "res://scenes/", "res://addons/"]
 ## The one file that may reach the internet (D40), whether or not it is here.
 const INTERNET_EXCEPTION: String = "res://scripts/logic/voice/model_fetch.gd"
@@ -39,13 +47,13 @@ const NET_WORDS: String = "PacketPeerUDP|UDPServer|StreamPeerTCP|TCPServer|HTTPR
 const IXMESH_KT: String = "res://android_plugin/ixmesh/src/main/kotlin/com/ix64/hexy/mesh/IxMesh.kt"
 
 var failed: bool = false
-var _iso: Array = []
+var _dir: String = ""
 var _net_re: RegEx = RegEx.new()
 var _string_re: RegEx = RegEx.new()
 
 
 func _initialize() -> void:
-	_iso = Isolate.paths("nsn")
+	_isolate()
 	_net_re.compile("\\b(" + NET_WORDS + ")\\b")
 	_string_re.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'")
 	_controls()
@@ -54,8 +62,40 @@ func _initialize() -> void:
 	_starts_with_no_tap()
 	_ring_opens_nothing()
 	_actions_open_nothing()
-	Isolate.clean(_iso)
+	_release()
 	quit(1 if failed else 0)
+
+
+## Every path a ring writes, into the scratch folder.
+func _isolate() -> void:
+	_dir = Scratch.make("nsn")
+	check(_dir != "" and Scratch.outside_user_folder(_dir),
+		"the test's files go to a new scratch folder outside the Godot user folder (%s)" % _dir)
+	ActionsScript.skills_path = _dir.path_join("skills.json")
+	ActionsScript.practice_path = _dir.path_join("practice.json")
+	ActionsScript.leave_path = _dir.path_join("leave.json")
+	ActionsScript.needs_path = _dir.path_join("needs.json")
+	ActionsScript.places_path = _dir.path_join("places.json")
+	ConfigScript.save_path = _dir.path_join("hexy.cfg")
+	IdentityScript.config_path = _dir.path_join("identity.cfg")
+	Consents.set_path(_dir.path_join("consents.json"))
+	FlyConnectomeScript.bundled_install_root = _dir.path_join("models")
+	Ledger.key_path = _dir.path_join("device_key.pem")
+
+
+## The defaults back, and the scratch folder gone.
+func _release() -> void:
+	ActionsScript.skills_path = "user://skills.json"
+	ActionsScript.practice_path = "user://practice_log.json"
+	ActionsScript.leave_path = "user://leave.json"
+	ActionsScript.needs_path = "user://needs.json"
+	ActionsScript.places_path = "user://places.json"
+	ConfigScript.save_path = ConfigScript.SAVE_PATH
+	IdentityScript.config_path = IdentityScript.CONFIG_PATH
+	Consents.set_path("")
+	FlyConnectomeScript.bundled_install_root = "user://models"
+	Ledger.key_path = Ledger.KEY_PATH
+	check(Scratch.remove(_dir), "the scratch folder is removed again (%s)" % _dir)
 
 
 ## Net classes used in code in `text` (comments and strings stripped).
@@ -184,7 +224,7 @@ func _starts_with_no_tap() -> void:
 
 ## (d) The Ring, built and ticked.
 func _ring_opens_nothing() -> void:
-	var ring = Ring.new()
+	var ring = Ring.new(_dir.path_join("receipts_a.json"))
 	var out: Dictionary = ring.tick(1_700_000_000_000)
 	var share: Dictionary = ring.mesh.share({})
 	check(not bool(share.get("available", true)) and not bool(share.get("sent", true)),
@@ -200,7 +240,7 @@ func _ring_opens_nothing() -> void:
 ## Every action of the seam, tapped on a ticked ring, opens no socket and makes
 ## no HTTP request (the model's download has its own test and its own tap).
 func _actions_open_nothing() -> void:
-	var ring = Ring.new("user://test_nsn_receipts.json")
+	var ring = Ring.new(_dir.path_join("receipts_b.json"))
 	ring.tick(1_700_000_001_000)
 	var ids: PackedStringArray = ring.actions.IDS
 	var tapped: int = 0
@@ -216,9 +256,6 @@ func _actions_open_nothing() -> void:
 	check(found.is_empty(), "%d actions tapped: no socket and no HTTP request %s" % [tapped, str(found)])
 	check(not ring.actions.live.mic_open(), "and none of them opened the microphone (only allow_all may)")
 	ring.close()
-	for f in ["user://test_nsn_receipts.json", "user://test_nsn_receipts.json.bak"]:
-		if FileAccess.file_exists(f):
-			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 func _find_net_nodes(n: Node, found: PackedStringArray) -> void:

@@ -34,22 +34,42 @@ class_name MeshFabric
 ##     never on the order it arrived in (the graph law, AC-P2q).
 ## Time is the one clock (Clock.now_ms); a test installs a fake one and hands
 ## the time in.
+##
+## WHO IS ON A LINK (fix round 1). A link is bound to a Hexy only by what the
+## far end proves ON THAT LINK: when a link comes up, each side sends a signed
+## hello (kind LINK_KIND, one hop, never relayed) naming the link tokens of
+## its links; the transport gives both ends of one link the same token and
+## every other link another (Nearby's connection authentication token). A
+## hello that arrives over a link and names that link's token binds it to the
+## hello's signer. Nothing a relay can write binds a link: the hops counter is
+## not signed, and a hello forwarded over another link names the wrong token.
+## Until its hello arrives a link carries only relayed traffic, and no
+## addressed send (Wmn.send_history, send_wallet) goes to it.
+##
+## WHICH CLAIM IS NEWEST (fix round 1). Every envelope carries its origin's
+## signed order [epoch, n] (EventEnvelope). A Hexy's links (nb) and the time
+## it was last heard are taken only from a message newer than the last one
+## taken, so a late old message changes nothing and the graph is the same in
+## any arrival order. epoch is fixed when this fabric starts: `epoch` when the
+## owner set it (Wmn: Identity.next_epoch, wall ms never below the last epoch
+## the install kept, so a restart is newer even if the clock went back), else
+## the one clock's wall ms, never below this process's last. n counts from 1.
 
 signal fabric_event(src: String, kind: String, body: Dictionary, prov: String)
 ## Whole envelope, for tests and introspection (EventEnvelope.view: ttl, hops,
 ## eid, body). Apps want the above.
 signal envelope_received(env: Dictionary)
 signal peer_found(id: String, peer_name: String)
-## THE NAME CORRECTION (field, m11): the moment the first verified hops-0
-## envelope names the Hexy behind a link, the link is renamed with
-## Identity.short_name of the Hexy's id, the one name every surface says.
+## THE NAME CORRECTION (field, m11): the moment a link's hello proves the Hexy
+## behind it, the link is renamed with Identity.short_name of the Hexy's id,
+## the one name every surface says.
 signal peer_named(id: String, peer_name: String)
 signal peer_lost(id: String)
 ## A Hexy left the set: its last direct link dropped, or (heard only through
 ## another) it went silent for STALE_PEER_MSEC.
 signal peer_lost_src(id: String)
-## A Hexy is linked to this phone directly (the first verified hops-0 envelope
-## over a link). The hook the wiring hangs the linking exchange on.
+## A Hexy is linked to this phone directly (the first hello over a link that
+## proves it). The hook the wiring hangs the linking exchange on.
 signal linked(id: String)
 ## A message refused, aloud: who it claimed to be ("" when not even that) and why.
 signal dropped(src: String, why: String)
@@ -76,6 +96,12 @@ const DEFAULT_TTL := Envelope.HOP_LIMIT
 ## A Hexy heard only through another has no link here to drop, so silence
 ## ages it out: 10 s with no envelope naming it.
 const STALE_PEER_MSEC := 10_000
+## The hello that proves a link (see the header). Consumed here, never
+## delivered to an app and never relayed.
+const LINK_KIND := "mesh_link"
+## How many origins' last orders are kept (they outlive the age-out, so a late
+## replay of an aged-out Hexy stays old).
+const ORDER_CAP := 4096
 
 ## This Hexy's id: the SHA-256 (hex) of its public key, set by use_key().
 var fabric_id := ""
@@ -85,18 +111,23 @@ var _pk := ""
 var _transports: Array[MeshPeer] = []
 var _started := false
 var _n := 0
-## fabric_id survives launches; the sequence does not. Each fabric instance
-## gets a fresh event namespace so a neighbour's seen-set does not discard new
-## events after our counter restarts.
-var _event_epoch := Crypto.new().generate_random_bytes(8).hex_encode()
+## This fabric's epoch (see the header); -1 until start() fixes it. The owner
+## may set it before start().
+var epoch: int = -1
+## The last epoch any fabric of this process took, so two starts in one
+## millisecond still order.
+static var _last_epoch: int = -1
 var _seen := {}
 var _seen_order: Array[String] = []
-## transport peer id -> Hexy id, learned only from verified hops-0 envelopes.
+## transport peer id -> Hexy id, learned only from a hello proving that link.
 var _peer_src := {}
+## Hexy id -> the last order taken from it, [epoch, n].
+var _order := {}
 ## transport peer id -> the ONE word shown for that link. See `peer_named`.
 var _peer_names := {}
 ## Hexy id -> {"ms": Clock.now_ms() last heard, "nb": its direct links as it
-## last said them (signed)}. Every Hexy heard, direct or relayed.
+## last said them (signed)}, both from its newest message only. Every Hexy
+## heard, direct or relayed.
 var _heard := {}
 var _drops := 0
 
@@ -119,9 +150,9 @@ func add_transport(link: Object = null) -> MeshPeer:
 	var p := MeshPeer.new()
 	p.link = link
 	add_child(p)
-	p.peer_found.connect(_on_transport_peer_found)
+	p.peer_found.connect(_on_transport_peer_found.bind(p))
 	p.peer_lost.connect(_on_transport_peer_lost)
-	p.event_received.connect(_on_transport_event)
+	p.event_received.connect(_on_transport_event.bind(p))
 	p.state_changed.connect(func(s: String, w: String) -> void: state_changed.emit(s, w))
 	p.bandwidth_changed.connect(func(id: String, q: String) -> void: bandwidth_changed.emit(id, q))
 	p.probe_done.connect(func(id: String, d: String, b: float, s: float) -> void: probe_done.emit(id, d, b, s))
@@ -136,6 +167,10 @@ func start(display_name: String = "") -> Error:
 	if _key == null or fabric_id == "":
 		push_warning("MeshFabric: no key, the mesh does not start")
 		return ERR_UNCONFIGURED
+	if epoch < 0:
+		epoch = maxi(Clock.the().wall_ms(), _last_epoch + 1)
+	_last_epoch = maxi(_last_epoch, epoch)
+	_n = 0
 	if _transports.is_empty():
 		add_transport()
 	var endpoint: String = display_name if display_name != "" else IdentityScript.NAME_PREFIX + fabric_id.substr(0, 8)
@@ -156,6 +191,8 @@ func stop() -> void:
 	for p in _transports:
 		p.stop()
 	_started = false
+	# The next start takes a new, later epoch (its counter starts again at 1).
+	epoch = -1
 
 
 func is_started() -> bool:
@@ -217,23 +254,68 @@ func witness(kind: String, body: Dictionary, ttl: int = DEFAULT_TTL) -> Dictiona
 
 
 func _originate(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
-	if _key == null:
+	var env: Dictionary = _envelope(kind, body, ttl, prov)
+	if env.is_empty():
 		return {}
-	_n += 1
-	var eid := "%s:%s:%d" % [fabric_id.substr(0, 16), _event_epoch, _n]
-	var env := Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), _key, _pk)
 	if JSON.stringify(env).to_utf8_buffer().size() > Envelope.MAX_WIRE_BYTES:
 		_drop(fabric_id, "a %s message is larger than one Nearby message (%d bytes)" % [kind, Envelope.MAX_WIRE_BYTES])
 		return {}
 	# Mark our own event seen so a neighbour's relay of it bounces off us.
-	_mark_seen(eid)
+	_mark_seen(String(env["eid"]))
 	_send(env)
 	return env
+
+
+## A signed envelope in this fabric's order ({} with no key).
+func _envelope(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
+	if _key == null:
+		return {}
+	if epoch < 0:
+		epoch = maxi(Clock.the().wall_ms(), _last_epoch + 1)
+		_last_epoch = maxi(_last_epoch, epoch)
+		_n = 0
+	_n += 1
+	var eid := "%s:%d:%d" % [fabric_id.substr(0, 16), epoch, _n]
+	return Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), _key, _pk, [epoch, _n])
 
 
 func _send(env: Dictionary) -> void:
 	for p in _transports:
 		p.broadcast(env)
+
+
+## THE HELLO: a signed message, one hop, on one transport, naming the tokens of
+## every link that transport holds now. Sent whenever a link comes up there.
+func _say_hello(p: MeshPeer) -> void:
+	if _key == null or p == null:
+		return
+	var tokens: Array = []
+	for id in p.connected_peers():
+		var t: String = p.link_token(id)
+		if t != "":
+			tokens.append(t)
+	if tokens.is_empty():
+		return
+	tokens.sort()
+	p.broadcast(_envelope(LINK_KIND, {"lt": tokens}, 1, Envelope.PROV_SELF))
+
+
+## A hello heard over `peer_id` on `via`: it binds that link to its signer only
+## when it names that link's own token.
+func _take_hello(peer_id: String, src_id: String, body: Dictionary, via: MeshPeer) -> void:
+	if via == null:
+		return
+	var mine: String = via.link_token(peer_id)
+	var named: Variant = body.get("lt", [])
+	if mine == "" or not (named is Array) or not (named as Array).has(mine):
+		return
+	var bound: String = String(_peer_src.get(peer_id, ""))
+	if bound == src_id:
+		return
+	if bound != "":
+		_drop(src_id, "a hello naming a link already proven by another Hexy")
+		return
+	_learn_peer_src(peer_id, src_id)
 
 
 ## The Hexys this phone is linked to directly now, sorted.
@@ -248,12 +330,13 @@ func direct_ids() -> Array:
 
 
 ## A LINK CAME UP. Its beacon word is the transport's, not a name anything
-## else says; until the first verified hops-0 envelope names the Hexy behind
-## it, `hexy-?` is the honest placeholder.
-func _on_transport_peer_found(id: String, _beacon_name: String) -> void:
+## else says; until its hello proves the Hexy behind it, `hexy-?` is the
+## honest placeholder. This side says its own hello at once.
+func _on_transport_peer_found(id: String, _beacon_name: String, via: MeshPeer = null) -> void:
 	if not _peer_names.has(id):
 		_peer_names[id] = peer_name_of(id)
 	peer_found.emit(id, String(_peer_names[id]))
+	_say_hello(via)
 
 
 ## The one word for a transport link: Identity.short_name of the Hexy behind it.
@@ -335,7 +418,9 @@ func _process(_delta: float) -> void:
 		tick()
 
 
-func _on_transport_event(peer_id: String, data: Dictionary) -> void:
+## `via` is the transport it came over (null when a test hands an envelope in
+## by hand: then no hello can bind anything).
+func _on_transport_event(peer_id: String, data: Dictionary, via: MeshPeer = null) -> void:
 	var shape: String = Envelope.shape_error(data)
 	if shape != "":
 		_drop(String(data.get("src", "")) if data.get("src") is String else "", shape)
@@ -344,25 +429,35 @@ func _on_transport_event(peer_id: String, data: Dictionary) -> void:
 	if src_id == fabric_id:
 		return  # our own words coming back
 	var eid: String = data["eid"]
-	var hops: int = Envelope.hops_of(data)
-	var bind: bool = hops == 0 and not _peer_src.has(peer_id)
-	if _seen.has(eid) and not bind:
+	if String(data["kind"]) == LINK_KIND:
+		# A hello is checked on every arrival (never through the seen-set: a
+		# copy raced in over another link must not block the real one).
+		var hello_why: String = Envelope.check(data)
+		if hello_why != "":
+			_drop(src_id, hello_why)
+			return
+		_take_hello(peer_id, src_id, Envelope.body_of(data), via)
+		return
+	if _seen.has(eid):
 		return  # handled once already: a copy changes nothing
 	var why: String = Envelope.check(data)
 	if why != "":
 		_drop(src_id, why)
 		return
-	# hops 0 means it came straight from the phone that wrote it, so this link
-	# is that Hexy's. The first verified one binds the link; a later hops-0
-	# naming another Hexy over the same link is a relay lying about hops and
-	# binds nothing.
-	if bind:
-		_learn_peer_src(peer_id, src_id)
-	if _seen.has(eid):
-		return
 	_mark_seen(eid)
 	var body: Dictionary = Envelope.body_of(data)
-	_heard[src_id] = {"ms": Clock.now_ms(), "nb": Envelope._strings(data["nb"])}
+	var order: Array = Envelope.order_of(data)
+	# Only the newest message from a Hexy says where its links are and when it
+	# was last heard: a late old one (or a replay past the seen-set) moves
+	# neither.
+	if not _order.has(src_id) or Envelope.newer(order, _order[src_id]):
+		_order[src_id] = order
+		_heard[src_id] = {"ms": Clock.now_ms(), "nb": Envelope._strings(data["nb"])}
+		if _order.size() > ORDER_CAP:
+			for old in _order.keys():
+				if not _heard.has(old):
+					_order.erase(old)
+					break
 	envelope_received.emit(Envelope.view(data, body))
 	var kind_str: String = data["kind"]
 	if kind_str == "fly_bio_pulse":
@@ -396,6 +491,15 @@ func _mark_seen(eid: String) -> void:
 
 func seen_count() -> int:
 	return _seen.size()
+
+
+## What each Hexy heard last said its direct links are (from its newest
+## message), Hexy id -> [ids].
+func claims() -> Dictionary:
+	var out := {}
+	for src in _heard:
+		out[src] = ((_heard[src] as Dictionary)["nb"] as Array).duplicate()
+	return out
 
 
 ## When each Hexy heard was last heard (Clock.now_ms), Hexy id -> ms.

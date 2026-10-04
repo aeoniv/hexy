@@ -68,6 +68,17 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * this class that Nearby writes to is concurrent for the same reason.
 	 */
 	private val peers = ConcurrentHashMap<String, String>() // endpointId -> name
+	/**
+	 * ENDPOINT ID -> THE LINK'S TOKEN (fix round 1): Nearby's authentication
+	 * token for that connection, the same bytes on both phones of one link and
+	 * different on every other link. GDScript's hello signs it, so a phone
+	 * proves it is the one on THIS link (MeshFabric); a relay cannot.
+	 */
+	private val tokens = ConcurrentHashMap<String, String>()
+	/** Which start the success and failure callbacks belong to. */
+	@Volatile private var startGeneration = 0
+	@Volatile private var advertisingUp = false
+	@Volatile private var discoveryUp = false
 	private var pendingStart = false
 	private var running = false
 	/**
@@ -82,6 +93,17 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		/** How long the app must be truly away before the radios go down. A
 		 * dialog or a fold blink is milliseconds; a pocket is minutes. */
 		private const val PAUSE_GRACE_MS = 60_000L
+		/**
+		 * BLUETOOTH ONLY: the one switch for the router check on the phones
+		 * (build-order B6, "Open: router"). Nearby's public options have no way
+		 * to leave out the Wi-Fi LAN medium (a link through an access point both
+		 * phones joined); its low-power mode keeps advertising, discovery and
+		 * every connection on Bluetooth Low Energy and never upgrades a link to
+		 * Wi-Fi. OFF: false is Nearby's own default, so nothing changes. If the
+		 * phones show a link through a router, this one line goes true (and the
+		 * Wi-Fi radio between phones, which songs need, goes with it).
+		 */
+		private const val BLUETOOTH_ONLY = false
 	}
 
 	override fun getPluginName() = "IxMesh"
@@ -219,21 +241,40 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		if (running) return
 		running = true
 		Log.i(TAG, "permissions granted; starting advertising + discovery as $myName")
+		val generation = ++startGeneration
+		advertisingUp = false
+		discoveryUp = false
 		client = Nearby.getConnectionsClient(activity)
 		client?.startAdvertising(
 			myName, serviceId, connectionCallback,
-			AdvertisingOptions.Builder().setStrategy(strategy).build()
-		)?.addOnSuccessListener { emitState("on", "") }
-			?.addOnFailureListener { failed("advertising", it) }
+			AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(BLUETOOTH_ONLY).build()
+		)?.addOnSuccessListener { started(generation, advertising = true) }
+			?.addOnFailureListener { failed(generation, "advertising", it) }
 		client?.startDiscovery(
 			serviceId, discoveryCallback,
-			DiscoveryOptions.Builder().setStrategy(strategy).build()
-		)?.addOnFailureListener { failed("discovery", it) }
+			DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(BLUETOOTH_ONLY).build()
+		)?.addOnSuccessListener { started(generation, advertising = false) }
+			?.addOnFailureListener { failed(generation, "discovery", it) }
 	}
 
-	/** A start Nearby refused, said aloud; the next resume tries again. */
-	private fun failed(what: String, e: Exception) {
+	/** "on" only once BOTH advertising and discovery have started. */
+	@Synchronized
+	private fun started(generation: Int, advertising: Boolean) {
+		if (generation != startGeneration || !running) return
+		if (advertising) advertisingUp = true else discoveryUp = true
+		if (advertisingUp && discoveryUp) emitState("on", "")
+	}
+
+	/**
+	 * A start Nearby refused, said aloud. Both halves are put down (the one that
+	 * did start must not run on alone) and the next resume tries again.
+	 */
+	@Synchronized
+	private fun failed(generation: Int, what: String, e: Exception) {
+		if (generation != startGeneration || !running) return
 		Log.w(TAG, "start $what failed", e)
+		startGeneration++
+		teardownNearby()
 		running = false
 		resumeMesh = true
 		emitState("absent", "Nearby refused $what: ${e.message ?: e.javaClass.simpleName}")
@@ -309,6 +350,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			Log.w(TAG, "nearby teardown", t)
 		}
 		peers.clear()
+		tokens.clear()
+		advertisingUp = false
+		discoveryUp = false
 		bandwidth.clear()
 		sending.clear()
 		receiving.clear()
@@ -366,6 +410,10 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	/** Comma-separated endpoint ids we are connected to. "" when alone. */
 	@UsedByGodot
 	fun connected_peers(): String = peers.keys.joinToString(",")
+
+	/** The token of the link to [endpointId], "" when unknown (see [tokens]). */
+	@UsedByGodot
+	fun link_token(endpointId: String): String = tokens[endpointId] ?: ""
 
 	// ---------------------------------------------------------------- the probe
 	//
@@ -580,7 +628,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			// Lexicographic tiebreak so exactly one side requests the connection.
 			// The phone whose name sorts lower asks; both accept.
 			if (myName < info.endpointName)
-				client?.requestConnection(myName, endpointId, connectionCallback)
+				client?.requestConnection(myName, endpointId, connectionCallback,
+					ConnectionOptions.Builder().setLowPower(BLUETOOTH_ONLY).build())
 					?.addOnFailureListener { Log.w(TAG, "requestConnection failed", it) }
 		}
 
@@ -597,6 +646,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				return
 			}
 			names[endpointId] = info.endpointName
+			val raw = info.rawAuthenticationToken
+			tokens[endpointId] = if (raw != null && raw.isNotEmpty())
+				raw.joinToString("") { "%02x".format(it) } else (info.authenticationToken ?: "")
 			client?.acceptConnection(endpointId, payloadCallback)
 		}
 
@@ -623,6 +675,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		override fun onDisconnected(endpointId: String) {
 			peers.remove(endpointId)
 			bandwidth.remove(endpointId)
+			tokens.remove(endpointId)
 			emitSignal("peer_lost", endpointId)
 		}
 	}

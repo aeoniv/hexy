@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## Each link() is one phone's plugin. It answers the plugin's surface exactly
 ## as MeshPeer calls it -- plugin_version(), start(endpoint_name), stop(),
-## broadcast(json), connected_peers() and the signals peer_found(endpoint,
+## broadcast(json), connected_peers(), link_token(endpoint) and the signals peer_found(endpoint,
 ## name), peer_lost(endpoint), event_received(endpoint, json),
 ## mesh_state(state, why), bandwidth_changed, probe_done -- and moves the bytes
 ## the way Nearby does: a started phone is linked to every started phone in its
@@ -26,6 +26,8 @@ var _links: Array = []
 ## Null: everyone hears everyone.
 var _reach: Variant = null
 var _queue: Array = []
+## "a|b" -> the token of the link between a and b while it is up.
+var _tokens: Dictionary = {}
 var _flush_pending: bool = false
 var delivered: int = 0
 
@@ -72,8 +74,12 @@ static func _pair(a: Link, b: Link) -> String:
 	return "%s|%s" % [a.endpoint, b.endpoint] if a.endpoint < b.endpoint else "%s|%s" % [b.endpoint, a.endpoint]
 
 
-## Links and unlinks every started pair to match the reach.
+## Links and unlinks every started pair to match the reach. Both ends of a
+## link are set (and given the link's token, the same on both ends, new for
+## every link, as Nearby's connection token is) before either end hears of it.
 func _relink() -> void:
+	var found: Array = []
+	var lost: Array = []
 	for a in _links:
 		for b in _links:
 			if a == b:
@@ -81,10 +87,20 @@ func _relink() -> void:
 			var want: bool = a.running and b.running and hears(a, b)
 			if want and not a.peers.has(b.endpoint):
 				a.peers[b.endpoint] = b
-				a.peer_found.emit(b.endpoint, b.endpoint_name)
+				var pair: String = _pair(a, b)
+				if not _tokens.has(pair):
+					_tokens[pair] = Crypto.new().generate_random_bytes(16).hex_encode()
+				a.tokens[b.endpoint] = _tokens[pair]
+				found.append([a, b])
 			elif not want and a.peers.has(b.endpoint):
 				a.peers.erase(b.endpoint)
-				a.peer_lost.emit(b.endpoint)
+				a.tokens.erase(b.endpoint)
+				_tokens.erase(_pair(a, b))
+				lost.append([a, b])
+	for f in found:
+		(f[0] as Link).peer_found.emit((f[1] as Link).endpoint, (f[1] as Link).endpoint_name)
+	for l in lost:
+		(l[0] as Link).peer_lost.emit((l[1] as Link).endpoint)
 
 
 func _send(from: Link, json: String) -> void:
@@ -156,6 +172,8 @@ class Link:
 	var version: String = REQUIRES
 	## endpoint -> Link, the phones linked to this one now.
 	var peers: Dictionary = {}
+	## endpoint -> the token of the link to it (the same on both ends).
+	var tokens: Dictionary = {}
 	var sent: int = 0
 
 	func plugin_version() -> String:
@@ -177,6 +195,9 @@ class Link:
 			return
 		sent += 1
 		air._send(self, json)
+
+	func link_token(endpoint: String) -> String:
+		return String(tokens.get(endpoint, ""))
 
 	func connected_peers() -> String:
 		var ids: Array = peers.keys()

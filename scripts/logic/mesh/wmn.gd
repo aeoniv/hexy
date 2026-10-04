@@ -280,6 +280,8 @@ func start(who: String) -> Error:
 	fabric.use_key(k)
 	identity = IdentityScript.load_or_mint(fabric.fabric_id, who)
 	ledger.identity = identity
+	# A restart is newer than anything this Hexy said before (Identity.next_epoch).
+	fabric.epoch = IdentityScript.next_epoch(Clock.the().wall_ms())
 	var err := fabric.start()
 	if err != OK:
 		return err

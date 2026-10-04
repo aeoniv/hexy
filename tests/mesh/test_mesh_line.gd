@@ -20,6 +20,16 @@ extends SceneTree
 ##   6. what each Hexy sends (name, figure with its six lines, wedge, skill
 ##      names) and never more; the linking hooks; absent with no link;
 ##   7. the facade the ring calls (mesh.gd) over the same stack.
+## Fix round 1:
+##   8. the signed links are spelled one by one ([A, B] and ["A,B"] no longer
+##      sign alike) and a link that is not a Hexy id is dropped aloud;
+##   9. a link is bound to a Hexy only by that Hexy's hello naming the link's
+##      own token: a relay that forwards the Hexy's words with hops 0, or its
+##      hello, never passes for it;
+##  10. a Hexy's links and its being heard come from its newest message only
+##      (the signed order [epoch, n]): any arrival order gives one graph, a
+##      late old message changes nothing, and after a restart its new claims
+##      are taken.
 
 const Air := preload("res://tests/mesh/support/air.gd")
 const Keys := preload("res://tests/mesh/support/keys.gd")
@@ -28,6 +38,7 @@ const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
 const MeshScript := preload("res://scripts/logic/mesh/mesh.gd")
 const HexyTopicScript := preload("res://scripts/logic/mesh/topic.gd")
 const HexyMsgScript := preload("res://scripts/logic/floor/msg.gd")
+const IdentityScript := preload("res://scripts/logic/mesh/identity.gd")
 
 var failed: bool = false
 var _clock: Clock = null
@@ -42,6 +53,7 @@ func _initialize() -> void:
 	_keys()
 	_line()
 	_order_free()
+	_newest_claim()
 	_wmn_sends()
 	_facade()
 	Clock.use(null)
@@ -212,6 +224,20 @@ func _line() -> void:
 	short_sig["src"] = ids[0]
 	short_sig["sg"] = Marshalls.raw_to_base64(PackedByteArray([1, 2, 3]))
 	forged.append(["a signature of the wrong size", short_sig, "not 256"])
+	# 8. The links, spelled one by one.
+	var pk0: String = Ledger.public_key(Keys.key(0))
+	var pair: Dictionary = Envelope.make("%s:9:1" % ids[0].substr(0, 16), ids[0], "fig", {"x": 9}, 3,
+		Envelope.PROV_SELF, [ids[1], ids[2]], Keys.key(0), pk0, [9, 1])
+	var joined: Dictionary = pair.duplicate(true)
+	joined["nb"] = [String(pair["nb"][0]) + "," + String(pair["nb"][1])]
+	check(Envelope.signed_text(pair) != Envelope.signed_text(joined),
+		"[A, B] and [\"A,B\"] are two different signed texts")
+	check(Envelope.signature_error(pair) == "" and Envelope.signature_error(joined) == "bad signature",
+		"so the signature of [A, B] does not hold for [\"A,B\"] (%s)" % Envelope.signature_error(joined))
+	forged.append(["two links joined into one entry", joined, "not a Hexy id"])
+	var odd: Dictionary = Envelope.make("%s:9:2" % ids[0].substr(0, 16), ids[0], "fig", {"x": 9}, 3,
+		Envelope.PROV_SELF, ["hexy-friend"], Keys.key(0), pk0, [9, 2])
+	forged.append(["a signed link that is not a Hexy id", odd, "not a Hexy id"])
 	for row in forged:
 		f1._on_transport_event(ep0, row[1])
 		check(not drops.is_empty() and String(drops[-1][1]).contains(String(row[2])),
@@ -228,6 +254,42 @@ func _line() -> void:
 	check(_count(log, ids[1], "fig") == 2, "a message under a new key is heard, as a stranger: that is all a forger can be")
 	check(not f1.graph()["nodes"].has(Ledger.hexy_id(stranger_key)),
 		"and a stranger nobody links to is no node of the ring")
+
+	# 9. Who is on a link: only a hello that names the link's own token.
+	var f2: MeshFabric = f[2]
+	var relay_link: Air.Link = air.link()
+	air.reach(relay_link, (f2._transports[0] as MeshPeer).link, true)
+	var relay := MeshFabric.new()
+	relay.use_key(Keys.key(6))
+	relay.add_transport(relay_link)
+	relay.start()
+	air._queue.clear()  # nothing the relay or f2 said has arrived: the link is unproven
+	var relay_ep: String = relay_link.endpoint
+	check((f2._transports[0] as MeshPeer).connected_peers().has(relay_ep) and not f2._peer_src.has(relay_ep),
+		"a new link is up and proves nobody yet: it carries only relayed traffic")
+	var words: Dictionary = (f[0] as MeshFabric).emit_event("solo", {"x": 1}, 1)
+	air._queue.clear()
+	var as_if_direct: Dictionary = words.duplicate(true)
+	as_if_direct["hops"] = 0
+	as_if_direct["ttl"] = 1
+	f2._on_transport_event(relay_ep, as_if_direct, f2._transports[0])
+	check(not f2.direct_ids().has(ids[0]) and _endpoint_of(f2, ids[0]) == "",
+		"a relay forwarding the first Hexy's signed words with hops 0 does not become that Hexy on its link")
+	var f1_tokens: Array = []
+	for ep in (f1._transports[0] as MeshPeer).connected_peers():
+		f1_tokens.append((f1._transports[0] as MeshPeer).link_token(ep))
+	var their_hello: Dictionary = f1._envelope(MeshFabric.LINK_KIND, {"lt": f1_tokens}, 1, Envelope.PROV_SELF)
+	f2._on_transport_event(relay_ep, their_hello, f2._transports[0])
+	check(not f2._peer_src.has(relay_ep),
+		"nor by forwarding another Hexy's hello: that hello names that Hexy's links, not this one")
+	var relay_id: String = relay.fabric_id
+	relay._say_hello(relay._transports[0])
+	air.flush()
+	check(String(f2._peer_src.get(relay_ep, "")) == relay_id and f2.direct_ids().has(relay_id),
+		"the relay's own hello binds its link to the relay itself")
+	relay.stop()
+	check(not f2.direct_ids().has(relay_id) and not f2._peer_src.has(relay_ep), "and its link's loss unbinds it")
+	relay.free()
 
 	# 4. The Hexys and their links, seen from one end.
 	var g: Dictionary = (f[0] as MeshFabric).graph()
@@ -336,6 +398,63 @@ func _order_free() -> void:
 		by_pos.append([edges, hops])
 		_free(f2)
 	check(by_pos[0] == by_pos[1], "relabelling the Hexys draws the same ring (by position: %s)" % str(by_pos[0]))
+
+
+# -- 10. the newest claim -------------------------------------------------------------
+
+func _newest_claim() -> void:
+	print("--- a Hexy's links come from its newest message ---")
+	var kx: CryptoKey = Keys.key(4)
+	var x: String = Ledger.hexy_id(kx)
+	var pkx: String = Ledger.public_key(kx)
+	var a: String = Ledger.hexy_id(Keys.key(0))
+	var b: String = Ledger.hexy_id(Keys.key(1))
+	var ab: Array = [a, b]
+	ab.sort()
+	var tag: String = x.substr(0, 16)
+	var m1: Dictionary = Envelope.make(tag + ":100:1", x, "hi", {}, 3, Envelope.PROV_SELF, [a], kx, pkx, [100, 1])
+	var m2: Dictionary = Envelope.make(tag + ":100:2", x, "hi", {}, 3, Envelope.PROV_SELF, [a, b], kx, pkx, [100, 2])
+	var r1 := MeshFabric.new()
+	var r2 := MeshFabric.new()
+	r1.use_key(Keys.key(5))
+	r2.use_key(Keys.key(5))
+	r1._on_transport_event("e1", m1)
+	r1._on_transport_event("e1", m2)
+	r2._on_transport_event("e1", m2)
+	r2._on_transport_event("e1", m1)
+	check(r1.claims().get(x) == ab and r2.claims().get(x) == ab,
+		"two arrival orders, one claim: the newer message's links (%s / %s)" % [str(r1.claims().get(x)), str(r2.claims().get(x))])
+	var heard: int = int(r2.heard_ms()[x])
+	_clock.advance_ms(4_000)
+	var late: Dictionary = Envelope.make(tag + ":100:0", x, "hi", {}, 3, Envelope.PROV_SELF, [], kx, pkx, [100, 0])
+	r2._on_transport_event("e1", late)
+	check(r2.claims().get(x) == ab and int(r2.heard_ms()[x]) == heard,
+		"a late old message moves neither the links nor the time it was last heard")
+	# The origin restarts: a later epoch, its counter at 1 again.
+	var m3: Dictionary = Envelope.make(tag + ":200:1", x, "hi", {}, 3, Envelope.PROV_SELF, [b], kx, pkx, [200, 1])
+	r2._on_transport_event("e1", m3)
+	check(r2.claims().get(x) == [b] and int(r2.heard_ms()[x]) > heard,
+		"after a restart its first claim is taken, though its counter started again")
+	var stale: Dictionary = Envelope.make(tag + ":100:9", x, "hi", {}, 3, Envelope.PROV_SELF, [a], kx, pkx, [100, 9])
+	r2._on_transport_event("e1", stale)
+	check(r2.claims().get(x) == [b], "and nothing from before the restart undoes it")
+	r1.free()
+	r2.free()
+	# The epoch a Hexy restarts with: never at or below the last one it kept.
+	var e1: int = IdentityScript.next_epoch(5_000)
+	var e2: int = IdentityScript.next_epoch(5_000)
+	var e3: int = IdentityScript.next_epoch(1_000)
+	var e4: int = IdentityScript.next_epoch(9_000_000)
+	check(e2 > e1 and e3 > e2 and e4 == 9_000_000,
+		"each start's epoch is later than the last, even with the clock unchanged or set back (%d, %d, %d, %d)" % [e1, e2, e3, e4])
+	var bare := MeshFabric.new()
+	bare.use_key(Keys.key(7))
+	var first: Dictionary = bare.emit_event("x", {}, 1)
+	bare.stop()
+	var second: Dictionary = bare.emit_event("x", {}, 1)
+	check(Envelope.newer(Envelope.order_of(second), Envelope.order_of(first)) and String(second.eid) != String(first.eid),
+		"a fabric started again in the same millisecond still speaks newer, under a new event id")
+	bare.free()
 
 
 # -- 6. what each Hexy sends; the hooks; absent -----------------------------------------

@@ -93,6 +93,26 @@ static func stable_fabric_id() -> String:
 	return minted
 
 
+## THE MESH'S EPOCH (step B6, fix round 1): the first half of the order every
+## message carries (EventEnvelope `o`). Taken once per start of the mesh: the
+## one clock's wall ms, never at or below the last epoch this install kept
+## (kept in the identity file). So a restart is always newer to everyone who
+## remembers this Hexy: a counter that restarted at 0 would be ignored by them,
+## the wall clock alone would be ignored after the clock was set back, and a
+## phone restored from a backup (an old kept epoch) still moves on with time.
+const EPOCH_KEY := "mesh_epoch"
+
+
+static func next_epoch(wall_ms: int) -> int:
+	var cfg := ConfigFile.new()
+	cfg.load(config_path)
+	var last: int = int(cfg.get_value(SECTION, EPOCH_KEY, -1))
+	var e: int = maxi(wall_ms, last + 1)
+	cfg.set_value(SECTION, EPOCH_KEY, e)
+	cfg.save(config_path)
+	return e
+
+
 ## Whether a stored name is one this code minted rather than one a person chose.
 ## A minted name is only ever as good as the id it came from, and an id that has
 ## been replaced makes it a stale word that reads exactly like a chosen one —

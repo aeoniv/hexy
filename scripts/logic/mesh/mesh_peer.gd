@@ -15,7 +15,8 @@ class_name MeshPeer
 ## hands the handshaken IxMesh singleton in as `plugin`, or null. A test hands
 ## its stand-in to one peer as `link`. Either way the object answers the same
 ## surface: plugin_version(), start(endpoint_name), stop(), broadcast(json),
-## connected_peers(), and the signals peer_found(endpoint, name),
+## connected_peers(), link_token(endpoint), and the signals
+## peer_found(endpoint, name),
 ## peer_lost(endpoint), event_received(endpoint, json),
 ## mesh_state(state, why), bandwidth_changed(endpoint, quality),
 ## probe_done(endpoint, direction, bytes, seconds).
@@ -124,6 +125,17 @@ func connected_peers() -> PackedStringArray:
 		return PackedStringArray()
 	var s := String(_link.call("connected_peers"))
 	return PackedStringArray() if s.is_empty() else s.split(",")
+
+
+## The token of the link to `id`: the same bytes on both ends of one link and
+## different on every other link (Nearby's authentication token for that
+## connection), "" when unknown. A hello that signs it proves who is on the
+## other end of THIS link (MeshFabric); nothing a relay writes can.
+func link_token(id: String) -> String:
+	if _link == null:
+		return ""
+	var t: Variant = _link.call("link_token", id)
+	return String(t) if typeof(t) == TYPE_STRING else ""
 
 
 ## Directly linked phones now.
