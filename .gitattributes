@@ -1,2 +1,5 @@
 # Auto detect text files and perform LF normalization
 * text=auto
+
+# The brain pack's bytes are checksummed (SHA256SUMS): never convert line ends
+packs/** -text

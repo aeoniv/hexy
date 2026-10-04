@@ -65,6 +65,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_download_packs.gd",
 	"res://tests/integration/test_prompt_ack.gd",
 	"res://tests/mesh/test_mesh_bounds.gd",
+	"res://tests/brain/test_ffbrain_lines.gd",
 ]
 
 var failed: bool = false

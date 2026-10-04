@@ -11,3 +11,5 @@ Ledger: `build/gate/ledger.txt`, one line per run: `<utc time> <sha> TOTAL n/n f
 Full output per run: `build/gate/<sha>.log`. Tests run with APPDATA redirected to a temp dir.
 
 Bypass (loud, recorded as `SKIPPED` in the ledger): `HEXY_GATE=skip git push`.
+
+Brain pack exporter (build computer only, Python): tools/flywire/README.md.

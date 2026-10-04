@@ -1,0 +1,31 @@
+Hexy brain pack ffbrain-flywire-v2
+
+Derived from the FlyWire connectome, release v783, and its annotation tables.
+Licence: Creative Commons Attribution 4.0 International (CC BY 4.0),
+https://creativecommons.org/licenses/by/4.0/ . This derived pack is shared
+under the same licence. Changes made: a subset of cells was selected, their
+synapse counts were signed by predicted transmitter, scaled and calibrated,
+and each cell was tagged with the roles and lines named in manifest.json and
+config.json (rules in config.json, exporter tools/flywire/build_pack.py).
+
+Credit the FlyWire Consortium and cite:
+- Dorkenwald S. et al. (2024) Neuronal wiring diagram of an adult brain.
+  Nature 634, 124-138. (FlyWire v783 connectome)
+- Schlegel P. et al. (2024) Whole-brain annotation and multi-connectome cell
+  typing of Drosophila. Nature 634, 139-152. (annotation table: cell types,
+  known_nt, fru_dsx)
+- Eckstein N. et al. (2024) Neurotransmitter classification from electron
+  microscopy images at synaptic sites in Drosophila melanogaster. Cell 187,
+  2574-2594. (top_nt, the predicted transmitter)
+- Shiu P.K. et al. (2024) A Drosophila computational brain model reveals
+  sensorimotor processing. Nature 634, 210-219. (connectivity table)
+- Wolff T. & Rubin G.M. (2015); Turner-Evans D.B. et al. (2017): the EB/PB
+  wedge convention the derived heading wedges are checked against.
+Line rules also lean on: Busch S. et al. (2009) (OA-* cell names); Couto A.
+et al. (2005), van der Goes van Naters W. & Carlson J.R. (2007), Kurtovic A.
+et al. (2007) (the fly-odour glomeruli); Wolff T. et al. (2024) (the hDeltaK
+NPF label, through the table's known_nt).
+
+Input files (sha256 in config.json, provenance.inputs):
+- flywire_annotations_v783_Supplemental_file1_neuron_annotations.tsv
+- flywire_v783_connectivity_shiu2024.parquet
