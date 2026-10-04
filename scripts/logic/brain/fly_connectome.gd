@@ -168,6 +168,28 @@ const PDF_SCALE := 2.0
 ## How many Kenyon cells are called active, matching the sketch's sparsity.
 const KC_SPARSITY := 16
 
+## B1 -- THE CELLS' OWN STEP. The cells are leaky units that live on tau_ms
+## (20 ms on the FlyWire pack); the pack names the step they are integrated at
+## (config.json dt_ms, 16 ms). One step of 1000 ms against a 20 ms cell is
+## dt/tau = 50: the explicit step overshoots, the potentials hit the clamp and
+## the giant fibre crosses its threshold -- a false startle every tick (found
+## 2026-10-03). So the time handed in is stepped in steps of the cells' own
+## size, and the remainder is carried to the next tick: the time the cells
+## live through equals the time that passed, within one cell step.
+## Used when the pack's config.json names no dt_ms: the reference loader's own
+## default (FlyConnectomeRef.dt_ms_default), and said so in cell_clock().why.
+const DEFAULT_CELL_STEP_MS := 16.0
+## A gap longer than this in one tick (the app was not running, the phone
+## slept) is not stepped through: the cells are stepped through this much of
+## it, and the rest is counted as skipped, with its reason, never hidden.
+const MAX_CATCHUP_MS := 3000
+## The compute one tick may spend stepping the cells (half of the app's 1 s
+## tick), measured on the one clock. Steps past it are left owed (carried) to
+## the next tick; owed time past MAX_CATCHUP_MS is skipped, aloud: the script
+## brain cannot keep up (the native step is step B2). On this build computer
+## the script brain spends ~340 ms per second of the 2078-cell pack.
+const STEP_BUDGET_US := 500_000
+
 ## FlyBrain's own constant, not a copy, so a caller that reaches for either
 ## finds the same thing on both tiers. Indexed by WEDGE through the one Gray
 ## ring table (B6), so dominant_wedge() below names what the radar prints.
@@ -287,6 +309,19 @@ var learning_rate: float = 0.05
 var _epg_tonic: float = 0.0
 var _epg_gain: float = 1.0
 var _epg_mean: float = 0.0
+
+## B1 -- THE CELL CLOCK (see DEFAULT_CELL_STEP_MS). Microseconds, integers:
+## passed = lived + skipped + owed, exactly, on every tick.
+var cell_step_ms: float = DEFAULT_CELL_STEP_MS
+var _cell_step_us: int = int(DEFAULT_CELL_STEP_MS * 1000.0)
+var _cell_step_why: String = "no pack loaded"
+var _passed_us: int = 0
+var _lived_us: int = 0
+var _skipped_us: int = 0
+var _owed_us: int = 0
+var _cell_steps: int = 0
+var _skip_events: int = 0
+var _skip_why: String = ""
 
 ## Senses FlyBrain's sixteen slots have no room for, captured on the way past.
 var _touch: float = 0.0
@@ -410,6 +445,7 @@ func _load() -> void:
 		n = int(ref.n)
 		why = ""
 	_read_manifest()
+	_read_cell_step()
 	if n <= 0:
 		n = _highest_role_index() + 1
 	_input.resize(n)
@@ -420,6 +456,48 @@ func _load() -> void:
 	var native_ok: bool = native != null
 	print("hexy ffbrain: tier=real native=%s n=%d pack=%s why=%s" %
 		[str(native_ok).to_lower(), n, pack_dir, reason if not native_ok else ""])
+
+
+## THE CELLS' STEP, from the pack: config.json dt_ms (the reference loader
+## read the same key), never longer than the shortest cell tau the reference
+## net holds -- a step longer than a cell's life is the overshoot this exists
+## to stop.
+func _read_cell_step() -> void:
+	var step: float = DEFAULT_CELL_STEP_MS
+	_cell_step_why = "config.json names no dt_ms: the reference default %.0f ms" % DEFAULT_CELL_STEP_MS
+	var path: String = pack_dir.path_join("config.json")
+	if FileAccess.file_exists(path):
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
+		if parsed is Dictionary and float((parsed as Dictionary).get("dt_ms", 0.0)) > 0.0:
+			step = float((parsed as Dictionary)["dt_ms"])
+			_cell_step_why = "the pack's config.json dt_ms"
+	if net != null and net.tau_ms.size() > 0:
+		var shortest: float = INF
+		for t in net.tau_ms:
+			shortest = minf(shortest, float(t))
+		if step > shortest:
+			step = shortest
+			_cell_step_why = "the shortest cell tau (%.1f ms), shorter than the pack's dt_ms" % shortest
+	set_cell_step_ms(step, _cell_step_why)
+
+
+## Set the cells' step (ms). Integer microseconds underneath, so the time
+## accounting is exact.
+func set_cell_step_ms(step_ms: float, why_step: String = "set") -> void:
+	cell_step_ms = maxf(step_ms, 0.001)
+	_cell_step_us = maxi(int(round(cell_step_ms * 1000.0)), 1)
+	_cell_step_why = why_step
+
+
+## THE CELL CLOCK, read-only: what the cells have lived through against what
+## passed. passed_ms = lived_ms + skipped_ms + owed_ms.
+func cell_clock() -> Dictionary:
+	return {
+		"step_ms": cell_step_ms, "step_from": _cell_step_why, "steps": _cell_steps,
+		"passed_ms": float(_passed_us) / 1000.0, "lived_ms": float(_lived_us) / 1000.0,
+		"skipped_ms": float(_skipped_us) / 1000.0, "owed_ms": float(_owed_us) / 1000.0,
+		"skip_events": _skip_events, "skip_why": _skip_why if _skip_why != "" else null,
+	}
 
 
 ## manifest.json is an array of {id, type, region, role[]}. Anything malformed
@@ -524,9 +602,9 @@ func feed(sample: Dictionary, dt_sec: float) -> void:
 
 	# 3. One step of the connectome, and nothing else steps.
 	if native != null:
-		var _t0: int = Time.get_ticks_usec()
+		var _t0: int = Clock.now_us()
 		_rates = _to_f32(native.call("ffbrain_step", _input, dt * 1000.0))
-		_record_step_time(Time.get_ticks_usec() - _t0)
+		_record_step_time(Clock.now_us() - _t0)
 	elif net != null:
 		_rates = net.step(_input, dt * 1000.0)
 	else:
@@ -1007,9 +1085,51 @@ func bus_tick(dt_sec: float) -> void:
 	if not is_nan(_sketch._heading_deg):
 		sample["heading_deg"] = _sketch._heading_deg
 	sample["solar_hour"] = bus_hour()
-	feed(sample, dt_sec)
+	advance(sample, int(round(maxf(dt_sec, 0.0) * 1_000_000.0)))
 	_sketch._eye_frame = null
 	_sketch.routed = 0
+
+
+## B1 -- `elapsed_us` OF REAL TIME, LIVED BY THE CELLS IN THEIR OWN STEPS.
+## The sample is held over the interval; the eye's frame is one frame and is
+## seen by the first step only. Returns the steps run. With no network loaded
+## nothing steps and nothing is counted.
+func advance(sample: Dictionary, elapsed_us: int) -> int:
+	if elapsed_us <= 0 or (native == null and net == null):
+		return 0
+	_passed_us += elapsed_us
+	_owed_us += elapsed_us
+	var cap_us: int = MAX_CATCHUP_MS * 1000
+	if _owed_us > cap_us:
+		_skip(_owed_us - cap_us, "a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)
+			if elapsed_us > cap_us else "the script brain cannot keep up: %d ms owed" % (_owed_us / 1000))
+		_owed_us = cap_us
+	var step_s: float = float(_cell_step_us) / 1_000_000.0
+	var t0: int = Clock.now_us()
+	var ran: int = 0
+	var held: Dictionary = sample
+	while _owed_us >= _cell_step_us:
+		feed(held, step_s)
+		_owed_us -= _cell_step_us
+		_lived_us += _cell_step_us
+		_cell_steps += 1
+		ran += 1
+		if ran == 1 and held.get("eye", null) != null:
+			held = sample.duplicate()
+			held["eye"] = null
+		if Clock.now_us() - t0 > STEP_BUDGET_US:
+			break
+	return ran
+
+
+## Time the cells did not live through, counted and said aloud (the first
+## time, then every 60th).
+func _skip(us: int, why_skip: String) -> void:
+	_skipped_us += us
+	_skip_events += 1
+	_skip_why = why_skip
+	if _skip_events == 1 or _skip_events % 60 == 0:
+		print("hexy ffbrain: %d ms not stepped -- %s (skipped %d ms in all)" % [us / 1000, why_skip, _skipped_us / 1000])
 
 
 ## B3 -- the hour this beat spends. One clock for both tiers: the composed
