@@ -44,11 +44,12 @@ signal startled(intensity: float, reason: String)
 const PACK_DIR_NAME := "ffbrain-flywire-v2"
 const WEIGHTS_FILE := "weights.csr"
 const MANIFEST_FILE := "manifest.json"
-## THE PACK INSIDE THE APP (B1 slice 3). It ships in the export; on first
-## launch install_bundled_pack() copies it once to bundled_install_root, a
-## real directory, because the native loader (IxMnn ffbrain_load) opens files
-## by an OS path and cannot read res:// inside the APK.
-const BUNDLED_PACK_DIR := "res://packs/" + PACK_DIR_NAME
+## THE PACK INSIDE THE APP (B1 slice 3). It ships in the export, in the
+## project's packs folder, which belongs to the shell (the layer table): the
+## shell hands its directory to install_bundled_pack() on first launch, and the
+## pack is copied once to bundled_install_root, a real directory, because the
+## native loader (IxMnn ffbrain_load) opens files by an OS path and cannot read
+## the files packed inside the APK.
 const SUMS_FILE := "SHA256SUMS"
 ## Where the bundled pack is installed (user://models/<PACK_DIR_NAME>), and the
 ## last place resolve_pack_dir() looks. A test that boots the app points it at
@@ -386,7 +387,7 @@ static func bundled_install_dir() -> String:
 	return bundled_install_root.path_join(PACK_DIR_NAME)
 
 
-## FIRST LAUNCH: copy the pack inside the app (BUNDLED_PACK_DIR) to
+## FIRST LAUNCH: copy the pack inside the app (src_dir, handed in by the shell) to
 ## bundled_install_dir(), once. The app calls it before it builds the ring, so a
 ## fresh install with no network runs the brain from the pack it shipped with.
 ## Idempotent: when the installed SHA256SUMS equals the bundled one and every
@@ -395,9 +396,9 @@ static func bundled_install_dir() -> String:
 ## and only then moved into place, so a killed copy never leaves a half pack
 ## that resolves. Reads nothing from the network.
 ## {ok, copied, dir, why}: why is "" on success, else what stopped it.
-static func install_bundled_pack() -> Dictionary:
+static func install_bundled_pack(src_dir: String) -> Dictionary:
 	var dst: String = bundled_install_dir()
-	var src_sums: String = BUNDLED_PACK_DIR.path_join(SUMS_FILE)
+	var src_sums: String = src_dir.path_join(SUMS_FILE)
 	if not FileAccess.file_exists(src_sums):
 		return {"ok": false, "copied": false, "dir": dst, "why": "no pack inside the app (%s)" % src_sums}
 	var sums_text: String = FileAccess.get_file_as_string(src_sums)
@@ -413,7 +414,7 @@ static func install_bundled_pack() -> Dictionary:
 		return {"ok": false, "copied": false, "dir": dst, "why": "cannot make %s (error %d)" % [part, mk]}
 	for item in listed:
 		var fname: String = String(item[1])
-		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(BUNDLED_PACK_DIR.path_join(fname))
+		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(src_dir.path_join(fname))
 		var w := FileAccess.open(part.path_join(fname), FileAccess.WRITE)
 		if w == null:
 			_remove_dir(part)

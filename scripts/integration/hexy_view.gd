@@ -9,6 +9,9 @@ extends Control
 
 const Ring = preload("res://scripts/integration/ring.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+## (B1 slice 3) The brain pack inside the app: the export carries packs/, the
+## shell's to read (the layer table), handed to the brain's first-launch copy.
+const BUNDLED_PACK_DIR: String = "res://packs/" + FlyConnectomeScript.PACK_DIR_NAME
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "connection"]
@@ -23,7 +26,7 @@ func _ready() -> void:
 	# (B1 slice 3) First launch: the brain pack inside the app is copied once to
 	# the app's storage, before the ring builds the brain, so a fresh install
 	# with no network runs the brain from it.
-	var pack: Dictionary = FlyConnectomeScript.install_bundled_pack()
+	var pack: Dictionary = FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR)
 	print("hexy pack: %s %s%s" % [FlyConnectomeScript.PACK_DIR_NAME,
 		("installed at " if bool(pack.copied) else "at ") + String(pack.dir) if bool(pack.ok) else "not installed",
 		"" if bool(pack.ok) else " (%s)" % String(pack.why)])

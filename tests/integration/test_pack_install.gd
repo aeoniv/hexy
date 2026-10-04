@@ -27,6 +27,7 @@ const CharacterScript := preload("res://scripts/logic/brain/character.gd")
 const SkillStoreScript := preload("res://scripts/logic/journal/skill_store.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const View = preload("res://scripts/integration/hexy_view.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const Isolate = preload("res://tests/integration/support/isolate.gd")
 
@@ -73,8 +74,8 @@ func _initialize() -> void:
 
 func _test_name() -> void:
 	check(FlyConnectomeScript.PACK_DIR_NAME == "ffbrain-flywire-v2", "the app looks for ffbrain-flywire-v2 (PACK_DIR_NAME)")
-	check(FlyConnectomeScript.BUNDLED_PACK_DIR == "res://packs/ffbrain-flywire-v2", "the pack inside the app is res://packs/ffbrain-flywire-v2")
-	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(FlyConnectomeScript.BUNDLED_PACK_DIR.path_join("config.json")))
+	check(View.BUNDLED_PACK_DIR == "res://packs/ffbrain-flywire-v2", "the pack inside the app is res://packs/ffbrain-flywire-v2")
+	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(View.BUNDLED_PACK_DIR.path_join("config.json")))
 	check(cfg is Dictionary and String((cfg as Dictionary).get("name", "")) == FlyConnectomeScript.PACK_DIR_NAME,
 		"the pack inside the app is the one it names (config.json name)")
 
@@ -90,12 +91,12 @@ func _test_first_launch() -> String:
 	else:
 		check(FlyConnectomeScript.resolve_pack_dir() == "" and FlyConnectomeScript.why_unavailable().begins_with("weights:"),
 			"before the first launch no pack resolves (%s)" % FlyConnectomeScript.why_unavailable())
-	var r: Dictionary = FlyConnectomeScript.install_bundled_pack()
+	var r: Dictionary = FlyConnectomeScript.install_bundled_pack(View.BUNDLED_PACK_DIR)
 	check(bool(r.ok) and bool(r.copied) and String(r.dir) == dir and String(r.why) == "",
 		"first launch: the pack inside the app is copied (%s)" % str(r))
 	if not bool(r.ok):
 		return ""
-	var sums: String = FileAccess.get_file_as_string(FlyConnectomeScript.BUNDLED_PACK_DIR.path_join("SHA256SUMS"))
+	var sums: String = FileAccess.get_file_as_string(View.BUNDLED_PACK_DIR.path_join("SHA256SUMS"))
 	var listed: int = 0
 	var bad: Array[String] = []
 	for line in sums.split("\n", false):
@@ -110,13 +111,13 @@ func _test_first_launch() -> String:
 		and FileAccess.file_exists(os_path.path_join("weights.csr")),
 		"the copy is a real directory the native loader can open (%s)" % os_path)
 	check(not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path(dir + ".part")), "no half copy is left beside it")
-	var again: Dictionary = FlyConnectomeScript.install_bundled_pack()
+	var again: Dictionary = FlyConnectomeScript.install_bundled_pack(View.BUNDLED_PACK_DIR)
 	check(bool(again.ok) and not bool(again.copied), "the next launch copies nothing: the pack is copied once (%s)" % str(again))
 	# a damaged copy (a truncated weights.csr) is found and replaced
 	var w := FileAccess.open(dir.path_join("weights.csr"), FileAccess.WRITE)
 	w.store_buffer(PackedByteArray([70, 70, 66, 49]))
 	w.close()
-	var fixed: Dictionary = FlyConnectomeScript.install_bundled_pack()
+	var fixed: Dictionary = FlyConnectomeScript.install_bundled_pack(View.BUNDLED_PACK_DIR)
 	var line0: PackedStringArray = Array(sums.split("\n", false)).filter(func(s): return String(s).ends_with("weights.csr"))[0].split("  ")
 	check(bool(fixed.ok) and bool(fixed.copied) and FileAccess.get_sha256(dir.path_join("weights.csr")) == line0[0],
 		"a damaged copy is replaced by the pack inside the app")
