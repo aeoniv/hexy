@@ -5,24 +5,41 @@ tables → a signed CSR pack that `scripts/logic/brain/fly_connectome.gd` (and i
 `fly_connectome_ref.gd`, and the native `ffbrain_step`) loads. Step B1, slice 1 (intent.md
 section 12, D26 to D31). The pack ships inside the app at `packs/ffbrain-flywire-v2/`.
 
-- `build_pack.py`: one command, one pack. Same inputs, same bytes.
+- `build_pack.py`: one command, one pack. Same inputs, same bytes **in the pinned environment**.
 - `verify_pack.py`: re-reads a pack; checks the CSR, the hash, SHA256SUMS, the credit, every role,
-  the six lines, that rows 0..2077 are v1 byte for byte (`--v1`), and that a rebuild gives the same
-  SHA256SUMS (`--rebuild`).
-- `line_probe.py`: the six lines' stimulus and readout, stepped by an independent float32 twin of
-  `fly_connectome_ref.gd`; `--golden` writes `tests/golden/ffbrain_v2_lines.json`, which
-  `tests/brain/test_ffbrain_lines.gd` holds the script twin to, bit for bit.
-- Inputs: `D:/ix64-models/flywire/` (read only). Python 3.11 with numpy, pandas, pyarrow, scipy.
+  the six lines, every new cell's transmitter against its line's evidence, that the uncertain
+  candidates are not in the pack, that rows 0..2077 are v1 byte for byte (`--v1`), and that a
+  rebuild gives the same SHA256SUMS (`--rebuild`).
+- `line_probe.py`: the six lines' stimulus and readout, and the PAM-against-PPL1 stimulus, stepped
+  by an independent float32 twin of `fly_connectome_ref.gd`; `--golden` writes
+  `tests/golden/ffbrain_v2_lines.json`, which `tests/brain/test_ffbrain_lines.gd` holds the script
+  twin to, bit for bit.
+- `test_build_pack.py`: the exporter's own checks (the B4 switch off gives today's bytes; the
+  transmitter rule; the pinned environment). PASS / FAIL / SKIP lines; it needs the tables.
+- `requirements.txt`: **the build environment, exact versions** (Python 3.11.9, numpy 2.4.6,
+  pandas 2.3.3, pyarrow 25.0.1, scipy 1.17.1 and pandas' own dependencies).
+- Inputs: `D:/ix64-models/flywire/` (read only).
+
+## Reproducible bytes
+
+The same inputs give the same bytes **only in the environment of `requirements.txt`**: numpy,
+pandas and scipy decide the wedge map and the float32 weights, and `config.json`
+(`provenance.built_with`) records the versions. The build reads `requirements.txt`, compares every
+pinned version with the running one and **stops on any difference**, so two builds never differ
+silently. `--unpinned` builds anyway and writes `UNPINNED` with both versions into `config.json`,
+which changes the bytes on purpose; such a pack is not the shipped one.
 
 ## Commands
 
 ```sh
+pip install -r tools/flywire/requirements.txt                   # with Python 3.11.9
 python tools/flywire/build_pack.py --dry-run                     # counts only, writes nothing
 python tools/flywire/build_pack.py --out D:/ix64-work/hexy-build/pack/ffbrain-flywire-v2
 python tools/flywire/verify_pack.py D:/ix64-work/hexy-build/pack/ffbrain-flywire-v2 \
     --v1 D:/ix64-models/hexy/ffbrain-flywire-v1 --rebuild
 # then copy the five files into packs/ffbrain-flywire-v2/ and refresh the golden:
 python tools/flywire/line_probe.py packs/ffbrain-flywire-v2 --golden tests/golden/ffbrain_v2_lines.json
+python tools/flywire/test_build_pack.py                          # switch off == the pack in packs/
 ```
 
 Any edit to `build_pack.py` changes `config.json` (it records the exporter's own sha256), so the
@@ -32,9 +49,9 @@ pack in `packs/` is rebuilt and copied after it; `test_ffbrain_lines.gd` checks 
 
 | file | what |
 | --- | --- |
-| `weights.csr` | FFB1, little-endian (layout below, unchanged from v1). Rows 0..2077: the base; rows 2078..2303: the line cells |
-| `manifest.json` | one entry per row, in row order: `{id, root_id, type, region, side, nt, role[], line?}`; `id` is the row index |
-| `config.json` | n, nnz, wscale, dt_ms, hash, wedge map, calibration, `base`, `line_block`, `lines` (rule, evidence, weak points, counts, ids, root ids), `provenance` (exporter sha256, input files' sizes and sha256, tool versions), licence |
+| `weights.csr` | FFB1, little-endian (layout below, unchanged from v1). Rows 0..2077: the base; rows 2078..2299: the line cells |
+| `manifest.json` | one entry per row, in row order: `{id, root_id, type, region, side, nt, role[], line?}`; `id` is the row index; a new cell adds `nt_from` (`known_nt`, `type name` or `top_nt`: where `nt`, the transmitter it is simulated with, comes from) and `nt_predicted` (the classifier's `top_nt`, kept even where the evidence contradicts it) |
+| `config.json` | n, nnz, wscale, dt_ms, hash, wedge map, calibration, `base`, `line_block`, `line_to_base` (the B4 switch and what it leaves out), `transmitters` (the rule), `lines` (rule, evidence, weak points, counts incl. `nt_simulated` / `nt_from` / `nt_against_prediction`, `uncertain_candidates`, `acts_on_base`, ids, root ids), `provenance` (exporter sha256, input files' sizes and sha256, the pinned environment), licence |
 | `CREDITS.txt` | the FlyWire CC-BY 4.0 credit and the citations |
 | `SHA256SUMS` | sha256 of the four files above |
 
@@ -52,30 +69,46 @@ All text is written with LF line ends, fixed key order and no time stamp; `.gita
    v1, every v1 role tag is kept, and the v1 tests keep passing on v2.
 2. **Lines.** Each of the six lines is read from its own cells, chosen by a written rule over what
    the tables say (table below). Cells the base lacks are appended as rows 2078.. in annotation order.
-3. **The line cells listen.** Every edge into a line cell from any pack cell is kept (same sign rule;
+3. **A new cell is simulated with the transmitter of the evidence that picked it** (`sim_transmitter`),
+   never with a prediction that contradicts it and never with one its `known_nt` negates: the
+   octopamine and serotonin cells as those modulators (their synapses are not in the CSR, the base's
+   own rule for modulators), the 31 hDeltaK (NPF) cells as the acetylcholine the same FISH names
+   (the NPF peptide itself is not simulated: the pack has no peptide channel), the fly-odour PNs by
+   their `known_nt` (40 acetylcholine, 4 gaba). Against the prediction `top_nt`: seeking 29 of 31,
+   arousal 27 of 64, calm 69 of 83, company 0. The manifest keeps the prediction as `nt_predicted`
+   and names the source of `nt` in `nt_from`. The base keeps v1's rule (`top_nt`), unchanged.
+4. **The line cells listen.** Every edge into a line cell from any pack cell is kept (same sign rule;
    modulators dropped; the block scaled so its mean |row sum| is 1, the base's own rule), tau 20 ms,
-   bias 0. Their edges onto base cells are left out (973 edges, 537 of them fast transmitters: EL →
-   ER/EPG 341, the fly-odour PNs → Kenyon cells 140, others 56), because they would retune the
-   calibrated ring and the mushroom body; that is a choice, recorded in `config.json`
-   (`line_block.edges_line_to_base_left_out`), and the first thing to revisit when the base is
-   recalibrated.
-4. **Tags.** Every line cell carries `sensory_line_<word>` (where a stimulus is injected) and
+   bias 0.
+5. **THE FOUR NEW LINES ARE READ-OUTS TODAY.** The new cells' synapses onto the 2078 original cells
+   are left out: **971 connection pairs carrying 13,766 synapses** (973 / 13,783 before the four
+   uncertain OA-AL2b2 cells left the pack). With the transmitters above, 204 of those pairs (3,508
+   synapses) are fast: fly-odour PNs → Kenyon cells 140, hDeltaK → FB 59, PNs → MBON/PAM 5; the
+   other 767 are octopamine/serotonin (EL → ER 291 among them) and would be dropped as modulators
+   anyway. So seeking, arousal, calm and company **cannot act on the original brain** (ring, escape,
+   clock, Teach, Learn): driving them moves only line cells. **Integration is unfinished and belongs
+   to build-order step B4**, which must also recalibrate the ring and the mushroom body.
+   `LINE_TO_BASE` in `build_pack.py` (`--line-to-base`) is the one switch that writes those synapses
+   into the base rows (uncalibrated, base no longer v1); it is **off**, and
+   `test_build_pack.py` checks that off gives today's bytes. `config.json` says the same in
+   `line_to_base` and `lines[].acts_on_base`.
+6. **Tags.** Every line cell carries `sensory_line_<word>` (where a stimulus is injected) and
    `readout_line_<word>` (where its level is read: the mean rate of those cells) and `"line": "<word>"`.
 
 ## The six lines (D31, bottom to top)
 
 | # | word | chemical | cells | rule (config.json `lines[].rule`) | the tables' evidence, and where it is weak |
 | --- | --- | --- | --- | --- | --- |
-| 1 | reward | dopamine | 323 (base) | every PAM and PPL1 cell (cell_class DAN) | strong: cell type; 322/323 also `top_nt` dopamine |
-| 2 | seeking | NPF | 31 new | `known_nt` names NPF (not sNPF) | **weak**: the only NPF rows in the table are the 31 hDeltaK cells (Wolff et al. 2024 EASI-FISH, a label of the type, co-expressed with ACh and two allatostatins); the hunger/foraging NPF cells carry no NPF mark; `top_nt` says serotonin for 28/31, which the same FISH contradicts |
-| 3 | arousal | octopamine | 68 new | `known_nt` names octopamine first, or type `OA-*` | medium: `top_nt` octopamine alone is not used (89 of its 216 cells are R1-6 photoreceptors, `known_nt` histamine); EL (17) by `known_nt` only; OA-AL2b2 by name though `known_nt` says tyramine; OA-ASM predicted dopamine |
-| 4 | calm | serotonin | 83 new | `known_nt` names serotonin first, or type `5-HT*` / `CSD` | medium: `top_nt` says dopamine for 44 of them; v1's 18 "serotonin" cells are `top_nt` guesses on clock, FB and PEN cells and are not calm's (the clock cells are another group) |
+| 1 | reward | dopamine | 323 (base) | every PAM and PPL1 cell (cell_class DAN) | strong cell type, 322/323 also `top_nt` dopamine; **but pooled, not reward**: PAM (mostly appetitive) and PPL1 (mostly aversive) carry opposite valence, and the level averages both, so punishment activity raises it too (PAM-against-PPL1 below); it reads pooled dopaminergic activity |
+| 2 | seeking | NPF | 31 new | `known_nt` names NPF (not sNPF) | **weak**: the only NPF rows in the table are the 31 hDeltaK cells (Wolff et al. 2024 EASI-FISH, a label of the type, co-expressed with ACh and two allatostatins); the hunger/foraging NPF cells carry no NPF mark; `top_nt` says serotonin for 28/31 and glutamate for 1, which the same FISH contradicts: simulated as acetylcholine |
+| 3 | arousal | octopamine | 64 new | `known_nt` names octopamine first, or type `OA-*` with no other transmitter in `known_nt` | medium: `top_nt` octopamine alone is not used (89 of its 216 cells are R1-6 photoreceptors, `known_nt` histamine); EL (17) by `known_nt` (gaba-negative) though `top_nt` says gaba; OA-ASM predicted dopamine; **OA-AL2b2 (4) is an uncertain candidate** (`known_nt` tyramine, an MCFO match marked unsure; its OA identity is questioned): recorded under `uncertain_candidates`, not in the pack, not read |
+| 4 | calm | serotonin | 83 new | `known_nt` names serotonin first, or type `5-HT*` / `CSD` | medium: transmitter identity only; **"calm" is the owner's label, not a measured meaning** (serotonergic activation can also promote aggression; effects depend on the downstream pathway); `top_nt` says dopamine for many; v1's 18 "serotonin" cells are `top_nt` guesses on clock, FB and PEN cells and are not calm's (the clock cells are another group) |
 | 5 | heading | acetylcholine | 51 (base) | the EPG heading ring, all 8 wedges | strong type; the wedges are inferred from wiring |
 | 6 | company | fruitless | 44 new | `fru_dsx` fru/coexpress, ALPN, glomerulus DA1, DL3, VA1v or VA1d | **weak link**: the fru mark is the table's; that these four glomeruli carry fly odours (Or67d and Or65a: cVA; Or47b; Or88a) is from the literature, not the tables; 3254 cells carry a fru mark and the line takes 44 |
 
 Four Delta7 / FB1H cells a rule also names are base cells; they keep their base role and are listed
 under `lines[].excluded_base`. Not every line cell has an input inside the pack (`counts.with_input`:
-reward 189/323, seeking 29/31, arousal 54/68, calm 46/83, heading 51/51, company 30/44); the others
+reward 189/323, seeking 29/31, arousal 49/64, calm 30/83, heading 51/51, company 30/44); the others
 answer only to a stimulus injected into them.
 
 ### Stimulus and readout (`line_probe.py`, `test_ffbrain_lines.gd`)
@@ -86,16 +119,36 @@ levels read back:
 ```
 driven    reward  seeking  arousal     calm  heading  company
 reward    2.0000   0.0000   0.0000   0.0000   0.0000   0.0000
-seeking   0.0000   2.0098   0.0000   0.0004   0.0000   0.0000
-arousal   0.0000   0.0000   2.2083   0.0156   0.0000   0.0000
-calm      0.0000   0.0000   0.0000   1.9284   0.0000   0.0000
-heading   0.0000   0.6755   1.7249   0.5172   4.0713   0.0000
-company   0.0000   0.0000   0.0070   0.0081   0.0000   2.1160
+seeking   0.0000   2.0190   0.0000   0.1430   0.0000   0.0000
+arousal   0.0000   0.0000   2.0000   0.0000   0.0000   0.0000
+calm      0.0000   0.0000   0.0000   2.0000   0.0000   0.0000
+heading   0.0000   0.6960   1.8439   0.5661   4.0713   0.0000
+company   0.0000   0.0000   0.0076   0.0083   0.0000   2.1189
 ```
 
 Each driven line reads its own drive and is the highest of the six; cross-talk is the real wiring
-(the EPG ring drives EL, hDeltaK and serotonin cells). Every line but heading falls back to 0
-within 10 frames of rest; heading holds (3.11): the calibrated ring keeps its bump, as v1 did.
+between pack cells (the EPG ring drives EL, hDeltaK and serotonin cells; hDeltaK, now simulated
+with its acetylcholine, excites serotonin cells; octopamine and serotonin cells, being modulators,
+excite nobody). None of it reaches the original brain (point 5). Every line but heading falls back
+to 0 within 10 frames of rest; heading holds (3.11): the calibrated ring keeps its bump, as v1 did.
+Against the first build (where the new cells took `top_nt`): arousal 2.2083 → 2.0000 and calm
+1.9284 → 2.0000 because EL and the serotonin cells no longer excite or inhibit each other through
+a predicted gaba/acetylcholine; seeking → calm 0.0004 → 0.1430 because hDeltaK's synapses are now
+excitatory instead of dropped as "serotonin".
+
+### PAM against PPL1 (`line_probe.py`, `test_ffbrain_lines.gd`)
+
+From rest, +2.0 on one dopamine cluster only, 10 frames:
+
+```
+driven   reward line   PAM mean   PPL1 mean
+PAM           1.9009     2.0000      0.0000
+PPL1          0.0991     0.0000      2.0000
+```
+
+Driving the punishment cells alone raises the "reward" line (by their share, 16 of 323 cells): the
+line reads pooled dopaminergic activity weighted by cell count, not reward strength or valence.
+Valence is PAM minus PPL1, which FlySkillMemory computes on its own; the line does not.
 
 ### Known defect inherited from v1 (not changed: it would change the base)
 

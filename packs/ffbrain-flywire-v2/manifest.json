@@ -24458,7 +24458,9 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
   "id": 2079,
@@ -24472,7 +24474,9 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
   "id": 2080,
@@ -24486,7 +24490,9 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
   "id": 2081,
@@ -24494,13 +24500,14 @@
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
   "id": 2082,
@@ -24514,51 +24521,44 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
   "id": 2083,
-  "root_id": "720575940626044942",
-  "type": "OA-AL2b2",
-  "region": "line",
-  "side": "R",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_arousal",
-   "readout_line_arousal"
-  ],
-  "line": "arousal"
- },
- {
-  "id": 2084,
   "root_id": "720575940623260201",
   "type": "FB4Y",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2085,
+  "id": 2084,
   "root_id": "720575940617244347",
   "type": "FB4Y",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2086,
+  "id": 2085,
   "root_id": "720575940620065694",
   "type": "OA-AL2i2",
   "region": "line",
@@ -24569,10 +24569,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2087,
+  "id": 2086,
   "root_id": "720575940609774434",
   "type": "hDeltaK",
   "region": "line",
@@ -24582,50 +24584,60 @@
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2088,
+  "id": 2087,
   "root_id": "720575940625934094",
   "type": "DPM",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2089,
+  "id": 2088,
   "root_id": "720575940610173048",
   "type": "DNg28",
   "region": "line",
   "side": "R",
-  "nt": "acetylcholine",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2090,
+  "id": 2089,
   "root_id": "720575940630665210",
   "type": "DNg28",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2091,
+  "id": 2090,
   "root_id": "720575940630778428",
   "type": "DL3_lPN",
   "region": "line",
@@ -24635,10 +24647,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2092,
+  "id": 2091,
   "root_id": "720575940640804853",
   "type": "VA1d_adPN",
   "region": "line",
@@ -24648,10 +24662,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2093,
+  "id": 2092,
   "root_id": "720575940623503318",
   "type": "DNg104",
   "region": "line",
@@ -24662,37 +24678,43 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2094,
+  "id": 2093,
   "root_id": "720575940641215104",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2095,
+  "id": 2094,
   "root_id": "720575940629902206",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2096,
+  "id": 2095,
   "root_id": "720575940636479668",
   "type": "OA-VUMa4",
   "region": "line",
@@ -24703,38 +24725,44 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2097,
+  "id": 2096,
   "root_id": "720575940627447939",
   "type": "OA-ASM2",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2098,
+  "id": 2097,
   "root_id": "720575940628916791",
   "type": "CL344",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2099,
+  "id": 2098,
   "root_id": "720575940629733626",
   "type": "VA1v_adPN",
   "region": "line",
@@ -24744,10 +24772,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2100,
+  "id": 2099,
   "root_id": "720575940621638534",
   "type": "OA-AL2b1",
   "region": "line",
@@ -24758,10 +24788,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2101,
+  "id": 2100,
   "root_id": "720575940604407468",
   "type": "DA1_lPN",
   "region": "line",
@@ -24771,10 +24803,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2102,
+  "id": 2101,
   "root_id": "720575940623543881",
   "type": "DA1_lPN",
   "region": "line",
@@ -24784,10 +24818,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2103,
+  "id": 2102,
   "root_id": "720575940629097922",
   "type": "VA1v_adPN",
   "region": "line",
@@ -24797,38 +24833,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2104,
+  "id": 2103,
   "root_id": "720575940624537578",
   "type": "OA-ASM1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2105,
+  "id": 2104,
   "root_id": "720575940624449318",
   "type": "SIP087",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2106,
+  "id": 2105,
   "root_id": "720575940628283560",
   "type": "VA1v_adPN",
   "region": "line",
@@ -24838,10 +24880,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2107,
+  "id": 2106,
   "root_id": "720575940622811430",
   "type": "VA1d_adPN",
   "region": "line",
@@ -24851,10 +24895,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2108,
+  "id": 2107,
   "root_id": "720575940611108676",
   "type": "DNge138",
   "region": "line",
@@ -24865,23 +24911,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2109,
+  "id": 2108,
   "root_id": "720575940631848791",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2110,
+  "id": 2109,
   "root_id": "720575940615160239",
   "type": "OA-VUMa6",
   "region": "line",
@@ -24892,24 +24943,27 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2111,
+  "id": 2110,
   "root_id": "720575940612973096",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2112,
+  "id": 2111,
   "root_id": "720575940629488902",
   "type": "OA-AL2i3",
   "region": "line",
@@ -24920,23 +24974,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2113,
+  "id": 2112,
   "root_id": "720575940622702576",
   "type": "CL360",
   "region": "line",
   "side": "L",
-  "nt": "acetylcholine",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2114,
+  "id": 2113,
   "root_id": "720575940622474899",
   "type": "CB0212",
   "region": "line",
@@ -24947,24 +25006,27 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2115,
+  "id": 2114,
   "root_id": "720575940631483167",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2116,
+  "id": 2115,
   "root_id": "720575940634407520",
   "type": "FB4Y",
   "region": "line",
@@ -24975,10 +25037,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2117,
+  "id": 2116,
   "root_id": "720575940634229615",
   "type": "VA1v_vPN",
   "region": "line",
@@ -24988,66 +25052,74 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2118,
+  "id": 2117,
   "root_id": "720575940623154407",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2119,
+  "id": 2118,
   "root_id": "720575940646735156",
   "type": "SMP384",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2119,
+  "root_id": "720575940631725087",
+  "type": "hDeltaK",
+  "region": "line",
+  "side": "R",
+  "nt": "acetylcholine",
+  "role": [
+   "sensory_line_seeking",
+   "readout_line_seeking"
+  ],
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
   "id": 2120,
-  "root_id": "720575940631725087",
-  "type": "hDeltaK",
+  "root_id": "720575940630980559",
+  "type": "DNg28",
   "region": "line",
   "side": "R",
   "nt": "serotonin",
   "role": [
    "modulator",
-   "sensory_line_seeking",
-   "readout_line_seeking"
-  ],
-  "line": "seeking"
- },
- {
-  "id": 2121,
-  "root_id": "720575940630980559",
-  "type": "DNg28",
-  "region": "line",
-  "side": "R",
-  "nt": "octopamine",
-  "role": [
-   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2122,
+  "id": 2121,
   "root_id": "720575940634710629",
   "type": "DL3_lPN",
   "region": "line",
@@ -25057,24 +25129,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2123,
+  "id": 2122,
   "root_id": "720575940637320567",
   "type": "CL344",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2124,
+  "id": 2123,
   "root_id": "720575940607384242",
   "type": "DNge149",
   "region": "line",
@@ -25085,23 +25161,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2125,
+  "id": 2124,
   "root_id": "720575940626806026",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2126,
+  "id": 2125,
   "root_id": "720575940620266406",
   "type": "VA1d_adPN",
   "region": "line",
@@ -25111,10 +25192,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2127,
+  "id": 2126,
   "root_id": "720575940621203632",
   "type": "DL3_lPN",
   "region": "line",
@@ -25124,50 +25207,60 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2128,
+  "id": 2127,
   "root_id": "720575940621381236",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2129,
+  "id": 2128,
   "root_id": "720575940636895406",
   "type": "CB0262",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2130,
+  "id": 2129,
   "root_id": "720575940630956345",
   "type": "DNg66",
   "region": "line",
   "side": "C",
-  "nt": "acetylcholine",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2131,
+  "id": 2130,
   "root_id": "720575940620199962",
   "type": "VA1v_adPN",
   "region": "line",
@@ -25177,10 +25270,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2132,
+  "id": 2131,
   "root_id": "720575940637469254",
   "type": "DA1_lPN",
   "region": "line",
@@ -25190,10 +25285,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2133,
+  "id": 2132,
   "root_id": "720575940630947384",
   "type": "IB118",
   "region": "line",
@@ -25204,10 +25301,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2134,
+  "id": 2133,
   "root_id": "720575940614309535",
   "type": "DA1_lPN",
   "region": "line",
@@ -25217,36 +25316,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2135,
+  "id": 2134,
   "root_id": "720575940625968115",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2136,
-  "root_id": "720575940632777320",
-  "type": "OA-AL2b2",
-  "region": "line",
-  "side": "R",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_arousal",
-   "readout_line_arousal"
-  ],
-  "line": "arousal"
- },
- {
-  "id": 2137,
+  "id": 2135,
   "root_id": "720575940617229632",
   "type": "DA1_lPN",
   "region": "line",
@@ -25256,117 +25347,124 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2138,
+  "id": 2136,
   "root_id": "720575940619893072",
   "type": "AC neuron",
   "region": "line",
   "side": "R",
-  "nt": "acetylcholine",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2139,
+  "id": 2137,
   "root_id": "720575940620975696",
   "type": "DPM",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2140,
+  "id": 2138,
   "root_id": "720575940627247802",
   "type": "5-HTPMPV03",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2141,
+  "id": 2139,
   "root_id": "720575940634854554",
   "type": "AVLP544",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2142,
-  "root_id": "720575940627996285",
-  "type": "OA-AL2b2",
-  "region": "line",
-  "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_arousal",
-   "readout_line_arousal"
-  ],
-  "line": "arousal"
- },
- {
-  "id": 2143,
-  "root_id": "720575940632652319",
-  "type": "CL352",
-  "region": "line",
-  "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2144,
-  "root_id": "720575940623805448",
-  "type": "CL352",
-  "region": "line",
-  "side": "R",
-  "nt": "glutamate",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2145,
-  "root_id": "720575940613010149",
-  "type": "SMP039",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2146,
+  "id": 2140,
+  "root_id": "720575940632652319",
+  "type": "CL352",
+  "region": "line",
+  "side": "L",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
+ },
+ {
+  "id": 2141,
+  "root_id": "720575940623805448",
+  "type": "CL352",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
+ },
+ {
+  "id": 2142,
+  "root_id": "720575940613010149",
+  "type": "SMP039",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2143,
   "root_id": "720575940610245827",
   "type": "CL360",
   "region": "line",
@@ -25377,10 +25475,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2147,
+  "id": 2144,
   "root_id": "720575940622785891",
   "type": "IB118",
   "region": "line",
@@ -25391,78 +25491,91 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2148,
+  "id": 2145,
   "root_id": "720575940629494022",
   "type": "OA-ASM1",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2149,
+  "id": 2146,
   "root_id": "720575940605619628",
   "type": "SMP039",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2150,
+  "id": 2147,
   "root_id": "720575940611117380",
   "type": "hDeltaK",
+  "region": "line",
+  "side": "R",
+  "nt": "acetylcholine",
+  "role": [
+   "sensory_line_seeking",
+   "readout_line_seeking"
+  ],
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
+ },
+ {
+  "id": 2148,
+  "root_id": "720575940621828534",
+  "type": "SMP039",
   "region": "line",
   "side": "R",
   "nt": "serotonin",
   "role": [
    "modulator",
-   "sensory_line_seeking",
-   "readout_line_seeking"
-  ],
-  "line": "seeking"
- },
- {
-  "id": 2151,
-  "root_id": "720575940621828534",
-  "type": "SMP039",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
-  "role": [
-   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2152,
+  "id": 2149,
   "root_id": "720575940616502175",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2153,
+  "id": 2150,
   "root_id": "720575940622313398",
   "type": "OA-AL2i2",
   "region": "line",
@@ -25473,37 +25586,44 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2154,
+  "id": 2151,
   "root_id": "720575940621829302",
   "type": "SMP039",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2155,
+  "id": 2152,
   "root_id": "720575940615032495",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2156,
+  "id": 2153,
   "root_id": "720575940620638335",
   "type": "DL3_lPN",
   "region": "line",
@@ -25513,36 +25633,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2157,
+  "id": 2154,
   "root_id": "720575940611964882",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2158,
+  "id": 2155,
   "root_id": "720575940635978926",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2159,
+  "id": 2156,
   "root_id": "720575940619385765",
   "type": "DA1_lPN",
   "region": "line",
@@ -25552,65 +25680,74 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2160,
+  "id": 2157,
   "root_id": "720575940630335596",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2161,
+  "id": 2158,
   "root_id": "720575940605583136",
   "type": "FB4Y",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2162,
+  "id": 2159,
   "root_id": "720575940623801125",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2163,
+  "id": 2160,
   "root_id": "720575940623973837",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2164,
+  "id": 2161,
   "root_id": "720575940621239679",
   "type": "DA1_lPN",
   "region": "line",
@@ -25620,36 +25757,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2165,
+  "id": 2162,
   "root_id": "720575940644765463",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2166,
+  "id": 2163,
   "root_id": "720575940626010554",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2167,
+  "id": 2164,
   "root_id": "720575940626034819",
   "type": "DA1_lPN",
   "region": "line",
@@ -25659,10 +25804,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2168,
+  "id": 2165,
   "root_id": "720575940627353426",
   "type": "DL3_lPN",
   "region": "line",
@@ -25672,10 +25819,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2169,
+  "id": 2166,
   "root_id": "720575940621185050",
   "type": "DA1_lPN",
   "region": "line",
@@ -25685,23 +25834,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2170,
+  "id": 2167,
   "root_id": "720575940615460754",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2171,
+  "id": 2168,
   "root_id": "720575940621926669",
   "type": "DL3_lPN",
   "region": "line",
@@ -25711,10 +25865,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2172,
+  "id": 2169,
   "root_id": "720575940630989354",
   "type": "VA1v_adPN",
   "region": "line",
@@ -25724,10 +25880,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2173,
+  "id": 2170,
   "root_id": "720575940632720026",
   "type": "VA1v_vPN",
   "region": "line",
@@ -25737,10 +25895,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2174,
+  "id": 2171,
   "root_id": "720575940625014928",
   "type": "VA1v_adPN",
   "region": "line",
@@ -25750,10 +25910,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2175,
+  "id": 2172,
   "root_id": "720575940628882450",
   "type": "DL3_lPN",
   "region": "line",
@@ -25763,23 +25925,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2176,
+  "id": 2173,
   "root_id": "720575940629459441",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2177,
+  "id": 2174,
   "root_id": "720575940621103743",
   "type": "VA1v_vPN",
   "region": "line",
@@ -25789,37 +25956,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2178,
+  "id": 2175,
   "root_id": "720575940615612066",
   "type": "FB4Y",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2179,
+  "id": 2176,
   "root_id": "720575940619007296",
   "type": "EL",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2180,
+  "id": 2177,
   "root_id": "720575940631742156",
   "type": "VA1v_vPN",
   "region": "line",
@@ -25829,51 +26003,58 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2181,
+  "id": 2178,
   "root_id": "720575940623413116",
   "type": "AVLP544",
   "region": "line",
   "side": "R",
-  "nt": "gaba",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2182,
+  "id": 2179,
   "root_id": "720575940624222014",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2183,
+  "id": 2180,
   "root_id": "720575940615783097",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2184,
+  "id": 2181,
   "root_id": "720575940623303108",
   "type": "DA1_lPN",
   "region": "line",
@@ -25883,105 +26064,120 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2185,
+  "id": 2182,
   "root_id": "720575940622136129",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
+  "nt": "acetylcholine",
   "role": [
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2186,
+  "id": 2183,
   "root_id": "720575940641591248",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2187,
+  "id": 2184,
   "root_id": "720575940625721331",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2188,
+  "id": 2185,
   "root_id": "720575940626530456",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2189,
+  "id": 2186,
   "root_id": "720575940621595888",
   "type": "FB4Y",
-  "region": "line",
-  "side": "L",
-  "nt": "dopamine",
-  "role": [
-   "modulator",
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2190,
-  "root_id": "720575940620957423",
-  "type": "SMP505",
-  "region": "line",
-  "side": "R",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2191,
-  "root_id": "720575940607837707",
-  "type": "hDeltaK",
   "region": "line",
   "side": "L",
   "nt": "serotonin",
   "role": [
    "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2187,
+  "root_id": "720575940620957423",
+  "type": "SMP505",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
+ },
+ {
+  "id": 2188,
+  "root_id": "720575940607837707",
+  "type": "hDeltaK",
+  "region": "line",
+  "side": "L",
+  "nt": "acetylcholine",
+  "role": [
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2192,
+  "id": 2189,
   "root_id": "720575940633165025",
   "type": "VA1v_adPN",
   "region": "line",
@@ -25991,10 +26187,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2193,
+  "id": 2190,
   "root_id": "720575940615255993",
   "type": "DL3_lPN",
   "region": "line",
@@ -26004,63 +26202,75 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2194,
+  "id": 2191,
   "root_id": "720575940626125331",
   "type": "LAL125,LAL108",
-  "region": "line",
-  "side": "L",
-  "nt": "glutamate",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2195,
-  "root_id": "720575940649828473",
-  "type": "SMP505",
-  "region": "line",
-  "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2196,
-  "root_id": "720575940631620689",
-  "type": "hDeltaK",
   "region": "line",
   "side": "L",
   "nt": "serotonin",
   "role": [
    "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
+ },
+ {
+  "id": 2192,
+  "root_id": "720575940649828473",
+  "type": "SMP505",
+  "region": "line",
+  "side": "L",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
+ },
+ {
+  "id": 2193,
+  "root_id": "720575940631620689",
+  "type": "hDeltaK",
+  "region": "line",
+  "side": "L",
+  "nt": "acetylcholine",
+  "role": [
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2197,
+  "id": 2194,
   "root_id": "720575940622237466",
   "type": "DNge152",
   "region": "line",
   "side": "C",
-  "nt": "glutamate",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2198,
+  "id": 2195,
   "root_id": "720575940623739076",
   "type": "VA1v_adPN",
   "region": "line",
@@ -26070,52 +26280,57 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2199,
+  "id": 2196,
   "root_id": "720575940626371898",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2200,
+  "id": 2197,
   "root_id": "720575940616103254",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2201,
+  "id": 2198,
   "root_id": "720575940641567885",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2202,
+  "id": 2199,
   "root_id": "720575940613345442",
   "type": "DA1_lPN",
   "region": "line",
@@ -26125,38 +26340,42 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2203,
+  "id": 2200,
   "root_id": "720575940622899453",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2204,
+  "id": 2201,
   "root_id": "720575940632718944",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2205,
+  "id": 2202,
   "root_id": "720575940619787678",
   "type": "5-HTPMPV01",
   "region": "line",
@@ -26167,23 +26386,28 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2206,
+  "id": 2203,
   "root_id": "720575940641997531",
   "type": "EL",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
+  "nt": "octopamine",
   "role": [
+   "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2207,
+  "id": 2204,
   "root_id": "720575940619807397",
   "type": "DL3_lPN",
   "region": "line",
@@ -26193,10 +26417,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2208,
+  "id": 2205,
   "root_id": "720575940621696747",
   "type": "VA1v_adPN",
   "region": "line",
@@ -26206,38 +26432,42 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2209,
+  "id": 2206,
   "root_id": "720575940606731529",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2210,
+  "id": 2207,
   "root_id": "720575940633412971",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2211,
+  "id": 2208,
   "root_id": "720575940633744747",
   "type": "hDeltaK",
   "region": "line",
@@ -26247,52 +26477,57 @@
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2212,
+  "id": 2209,
   "root_id": "720575940615687380",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2213,
+  "id": 2210,
   "root_id": "720575940636914287",
   "type": "hDeltaK",
   "region": "line",
   "side": "R",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2214,
+  "id": 2211,
   "root_id": "720575940636969182",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2215,
+  "id": 2212,
   "root_id": "720575940637208718",
   "type": "DA1_lPN",
   "region": "line",
@@ -26302,24 +26537,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2216,
+  "id": 2213,
   "root_id": "720575940618649920",
   "type": "OA-ASM3",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2217,
+  "id": 2214,
   "root_id": "720575940635604581",
   "type": "DL3_lPN",
   "region": "line",
@@ -26329,38 +26568,42 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2218,
+  "id": 2215,
   "root_id": "720575940641239181",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2219,
+  "id": 2216,
   "root_id": "720575940627228328",
   "type": "hDeltaK",
   "region": "line",
   "side": "L",
-  "nt": "serotonin",
+  "nt": "acetylcholine",
   "role": [
-   "modulator",
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2220,
+  "id": 2217,
   "root_id": "720575940636576948",
   "type": "OA-VUMa2",
   "region": "line",
@@ -26371,10 +26614,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2221,
+  "id": 2218,
   "root_id": "720575940603231916",
   "type": "DA1_lPN",
   "region": "line",
@@ -26384,23 +26629,28 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2222,
+  "id": 2219,
   "root_id": "720575940622910989",
   "type": "SMP504",
   "region": "line",
   "side": "L",
-  "nt": "acetylcholine",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2223,
+  "id": 2220,
   "root_id": "720575940630066007",
   "type": "DA1_lPN",
   "region": "line",
@@ -26410,38 +26660,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2224,
+  "id": 2221,
   "root_id": "720575940626525059",
   "type": "5-HTPMPD01",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2225,
+  "id": 2222,
   "root_id": "720575940631179831",
   "type": "CB0892",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2226,
+  "id": 2223,
   "root_id": "720575940622448589",
   "type": "VA1d_adPN",
   "region": "line",
@@ -26451,10 +26707,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2227,
+  "id": 2224,
   "root_id": "720575940612289010",
   "type": "CB0212",
   "region": "line",
@@ -26465,37 +26723,44 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2228,
+  "id": 2225,
   "root_id": "720575940613473959",
   "type": "LAL125,LAL108",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2229,
-  "root_id": "720575940631617347",
-  "type": "5-HTPMPD01",
-  "region": "line",
-  "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2230,
+  "id": 2226,
+  "root_id": "720575940631617347",
+  "type": "5-HTPMPD01",
+  "region": "line",
+  "side": "L",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2227,
   "root_id": "720575940627790991",
   "type": "DNge138",
   "region": "line",
@@ -26506,10 +26771,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2231,
+  "id": 2228,
   "root_id": "720575940635239672",
   "type": "CB0262",
   "region": "line",
@@ -26520,23 +26787,28 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2232,
+  "id": 2229,
   "root_id": "720575940624338068",
   "type": "SMP504",
   "region": "line",
   "side": "R",
-  "nt": "acetylcholine",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2233,
+  "id": 2230,
   "root_id": "720575940625489160",
   "type": "DNge150",
   "region": "line",
@@ -26547,50 +26819,60 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2234,
+  "id": 2231,
   "root_id": "720575940646419747",
   "type": "5-HTPLP01",
   "region": "line",
   "side": "L",
-  "nt": "glutamate",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2235,
-  "root_id": "720575940631260716",
-  "type": "SMP384",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2236,
+  "id": 2232,
+  "root_id": "720575940631260716",
+  "type": "SMP384",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2233,
   "root_id": "720575940631670615",
   "type": "5-HTPLP01",
   "region": "line",
   "side": "L",
-  "nt": "glutamate",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2237,
+  "id": 2234,
   "root_id": "720575940630547909",
   "type": "VA1d_adPN",
   "region": "line",
@@ -26600,37 +26882,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2238,
+  "id": 2235,
   "root_id": "720575940609765333",
   "type": "OA-ASM3",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2239,
+  "id": 2236,
   "root_id": "720575940622517956",
   "type": "LAL125,LAL108",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2240,
+  "id": 2237,
   "root_id": "720575940605102694",
   "type": "DA1_lPN",
   "region": "line",
@@ -26640,37 +26929,44 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2241,
+  "id": 2238,
   "root_id": "720575940628443962",
   "type": "OA-ASM1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2242,
+  "id": 2239,
   "root_id": "720575940615999489",
   "type": "LAL125,LAL108",
   "region": "line",
   "side": "L",
-  "nt": "glutamate",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2243,
+  "id": 2240,
   "root_id": "720575940631180599",
   "type": "OA-AL2i1",
   "region": "line",
@@ -26681,78 +26977,92 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2244,
+  "id": 2241,
   "root_id": "720575940618603009",
   "type": "5-HTPLP01",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2245,
+  "id": 2242,
   "root_id": "720575940623282985",
   "type": "SMP503",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2246,
+  "id": 2243,
   "root_id": "720575940631131436",
   "type": "5-HTPLP01",
   "region": "line",
   "side": "R",
-  "nt": "glutamate",
+  "nt": "serotonin",
   "role": [
+   "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "glutamate"
  },
  {
-  "id": 2247,
+  "id": 2244,
   "root_id": "720575940621684358",
   "type": "SIP087",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2248,
+  "id": 2245,
   "root_id": "720575940610980932",
   "type": "ExR3",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2249,
+  "id": 2246,
   "root_id": "720575940631282194",
   "type": "DNg104",
   "region": "line",
@@ -26763,10 +27073,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2250,
+  "id": 2247,
   "root_id": "720575940644745120",
   "type": "OA-VPM3",
   "region": "line",
@@ -26777,24 +27089,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2251,
+  "id": 2248,
   "root_id": "720575940635618711",
   "type": "OA-ASM2",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2252,
+  "id": 2249,
   "root_id": "720575940616984588",
   "type": "OA-AL2i3",
   "region": "line",
@@ -26805,37 +27121,44 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2253,
+  "id": 2250,
   "root_id": "720575940621667693",
   "type": "DNg28",
   "region": "line",
   "side": "L",
-  "nt": "gaba",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2254,
-  "root_id": "720575940627264062",
-  "type": "ExR3",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "gaba"
  },
  {
-  "id": 2255,
+  "id": 2251,
+  "root_id": "720575940627264062",
+  "type": "ExR3",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2252,
   "root_id": "720575940631584876",
   "type": "OA-AL2i4",
   "region": "line",
@@ -26846,10 +27169,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2256,
+  "id": 2253,
   "root_id": "720575940615429118",
   "type": "OA-AL2i3",
   "region": "line",
@@ -26860,10 +27185,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2257,
+  "id": 2254,
   "root_id": "720575940633631396",
   "type": "OA-VUMa1",
   "region": "line",
@@ -26874,10 +27201,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2258,
+  "id": 2255,
   "root_id": "720575940636574388",
   "type": "OA-VPM4",
   "region": "line",
@@ -26888,24 +27217,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2259,
+  "id": 2256,
   "root_id": "720575940625712688",
   "type": "SMP503",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2260,
+  "id": 2257,
   "root_id": "720575940637633678",
   "type": "CSD",
   "region": "line",
@@ -26916,24 +27249,28 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2261,
+  "id": 2258,
   "root_id": "720575940640062005",
   "type": "OA-ASM1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "octopamine",
   "role": [
    "modulator",
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2262,
+  "id": 2259,
   "root_id": "720575940623025413",
   "type": "OA-AL2i3",
   "region": "line",
@@ -26944,24 +27281,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2263,
+  "id": 2260,
   "root_id": "720575940629513478",
   "type": "AVLP538",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2264,
+  "id": 2261,
   "root_id": "720575940615127471",
   "type": "OA-AL2b1",
   "region": "line",
@@ -26972,10 +27313,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2265,
+  "id": 2262,
   "root_id": "720575940631608313",
   "type": "OA-AL2i2",
   "region": "line",
@@ -26986,37 +27329,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2266,
-  "root_id": "720575940625525740",
-  "type": "OA-AL2b2",
-  "region": "line",
-  "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_arousal",
-   "readout_line_arousal"
-  ],
-  "line": "arousal"
- },
- {
-  "id": 2267,
+  "id": 2263,
   "root_id": "720575940623113752",
   "type": "AVLP538",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2268,
+  "id": 2264,
   "root_id": "720575940611719378",
   "type": "OA-AL2i4",
   "region": "line",
@@ -27027,24 +27361,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2269,
+  "id": 2265,
   "root_id": "720575940618229051",
   "type": "5-HTPMPV03",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2270,
+  "id": 2266,
   "root_id": "720575940627349860",
   "type": "CSD",
   "region": "line",
@@ -27055,10 +27393,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2271,
+  "id": 2267,
   "root_id": "720575940625564676",
   "type": "VA1d_adPN",
   "region": "line",
@@ -27068,10 +27408,12 @@
    "sensory_line_company",
    "readout_line_company"
   ],
-  "line": "company"
+  "line": "company",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2272,
+  "id": 2268,
   "root_id": "720575940624394790",
   "type": "OA-VUMa8",
   "region": "line",
@@ -27082,10 +27424,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2273,
+  "id": 2269,
   "root_id": "720575940626741552",
   "type": "OA-VUMa5",
   "region": "line",
@@ -27096,24 +27440,28 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2274,
+  "id": 2270,
   "root_id": "720575940628676457",
   "type": "CB0892",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2275,
+  "id": 2271,
   "root_id": "720575940613891442",
   "type": "OA-VUMa1",
   "region": "line",
@@ -27124,10 +27472,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2276,
+  "id": 2272,
   "root_id": "720575940623164515",
   "type": "OA-VUMa3",
   "region": "line",
@@ -27138,10 +27488,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2277,
+  "id": 2273,
   "root_id": "720575940630460919",
   "type": "OA-VUMa4",
   "region": "line",
@@ -27152,10 +27504,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2278,
+  "id": 2274,
   "root_id": "720575940628861188",
   "type": "OA-VUMa5",
   "region": "line",
@@ -27166,10 +27520,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2279,
+  "id": 2275,
   "root_id": "720575940640356149",
   "type": "OA-VPM3",
   "region": "line",
@@ -27180,10 +27536,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2280,
+  "id": 2276,
   "root_id": "720575940625264457",
   "type": "OA-VPM4",
   "region": "line",
@@ -27194,10 +27552,12 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2281,
+  "id": 2277,
   "root_id": "720575940638720233",
   "type": "OA-AL2i2",
   "region": "line",
@@ -27208,91 +27568,107 @@
    "sensory_line_arousal",
    "readout_line_arousal"
   ],
-  "line": "arousal"
+  "line": "arousal",
+  "nt_from": "known_nt",
+  "nt_predicted": "octopamine"
  },
  {
-  "id": 2282,
+  "id": 2278,
   "root_id": "720575940618511033",
   "type": "5-HTPMPV01",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
-  "role": [
-   "modulator",
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2283,
-  "root_id": "720575940620932813",
-  "type": "hDeltaK",
   "region": "line",
   "side": "R",
   "nt": "serotonin",
   "role": [
    "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2279,
+  "root_id": "720575940620932813",
+  "type": "hDeltaK",
+  "region": "line",
+  "side": "R",
+  "nt": "acetylcholine",
+  "role": [
    "sensory_line_seeking",
    "readout_line_seeking"
   ],
-  "line": "seeking"
+  "line": "seeking",
+  "nt_from": "known_nt",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2284,
+  "id": 2280,
   "root_id": "720575940618005531",
   "type": "AC neuron",
   "region": "line",
   "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2285,
-  "root_id": "720575940612856854",
-  "type": "AC neuron",
-  "region": "line",
-  "side": "L",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2286,
-  "root_id": "720575940633990812",
-  "type": "AC neuron",
-  "region": "line",
-  "side": "R",
-  "nt": "acetylcholine",
-  "role": [
-   "sensory_line_calm",
-   "readout_line_calm"
-  ],
-  "line": "calm"
- },
- {
-  "id": 2287,
-  "root_id": "720575940640575293",
-  "type": "5-HT-IR  Tan",
-  "region": "line",
-  "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
  },
  {
-  "id": 2288,
+  "id": 2281,
+  "root_id": "720575940612856854",
+  "type": "AC neuron",
+  "region": "line",
+  "side": "L",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
+ },
+ {
+  "id": 2282,
+  "root_id": "720575940633990812",
+  "type": "AC neuron",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "acetylcholine"
+ },
+ {
+  "id": 2283,
+  "root_id": "720575940640575293",
+  "type": "5-HT-IR  Tan",
+  "region": "line",
+  "side": "R",
+  "nt": "serotonin",
+  "role": [
+   "modulator",
+   "sensory_line_calm",
+   "readout_line_calm"
+  ],
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
+ },
+ {
+  "id": 2284,
   "root_id": "720575940628359055",
   "type": "5-HT-IR  Tan",
   "region": "line",
@@ -27303,38 +27679,44 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2289,
+  "id": 2285,
   "root_id": "720575940618291549",
   "type": "PDt1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2290,
+  "id": 2286,
   "root_id": "720575940628141961",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2291,
+  "id": 2287,
   "root_id": "720575940608698633",
   "type": "5-HT-IR  Tan",
   "region": "line",
@@ -27345,10 +27727,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2292,
+  "id": 2288,
   "root_id": "720575940625014003",
   "type": "5-HT-IR  Tan",
   "region": "line",
@@ -27359,10 +27743,12 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2293,
+  "id": 2289,
   "root_id": "720575940606477246",
   "type": "5-HT-IR  Tan",
   "region": "line",
@@ -27373,146 +27759,168 @@
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "serotonin"
  },
  {
-  "id": 2294,
+  "id": 2290,
   "root_id": "720575940616118634",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2295,
+  "id": 2291,
   "root_id": "720575940627785758",
   "type": "PDt1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2296,
+  "id": 2292,
   "root_id": "720575940627722526",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2297,
+  "id": 2293,
   "root_id": "720575940621466817",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2298,
+  "id": 2294,
   "root_id": "720575940615039272",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2299,
+  "id": 2295,
   "root_id": "720575940613142514",
   "type": "PDt1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2300,
+  "id": 2296,
   "root_id": "720575940629465094",
   "type": "PDt1",
   "region": "line",
   "side": "R",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2301,
+  "id": 2297,
   "root_id": "720575940629158897",
   "type": "PDt1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2302,
+  "id": 2298,
   "root_id": "720575940613696022",
   "type": "PDt1",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "known_nt",
+  "nt_predicted": "dopamine"
  },
  {
-  "id": 2303,
+  "id": 2299,
   "root_id": "720575940628785863",
   "type": "5-HT-IR  Tan",
   "region": "line",
   "side": "L",
-  "nt": "dopamine",
+  "nt": "serotonin",
   "role": [
    "modulator",
    "sensory_line_calm",
    "readout_line_calm"
   ],
-  "line": "calm"
+  "line": "calm",
+  "nt_from": "type name",
+  "nt_predicted": "dopamine"
  }
 ]

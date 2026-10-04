@@ -20,6 +20,7 @@ REQUIRED = (["sensory_pen_l", "sensory_pen_r"]
                "readout_mbon_approach", "readout_mbon_avoid", "modulator"])
 LINE_WORDS = ["reward", "seeking", "arousal", "calm", "heading", "company"]
 LINE_CHEM = ["dopamine", "NPF", "octopamine", "serotonin", "acetylcholine", "fruitless"]
+MOD = {"dopamine": 1, "octopamine": 2, "serotonin": 3}
 
 
 def parse(blob):
@@ -88,13 +89,18 @@ def main():
     credits = open(os.path.join(out, "CREDITS.txt"), "rb").read().decode("ascii")
     assert "CC BY 4.0" in credits and "FlyWire" in credits, "CREDITS.txt lacks the CC-BY 4.0 credit"
 
-    # -- the base block is v1
+    # -- the base block is v1 (unless the B4 switch line_to_base was on)
     b = cfg["base"]
     n0 = int(b["n"])
-    bb = base_block(n0, indptr, indices, data, tau, bias, mod)
-    bsha = hashlib.sha256(bb).hexdigest()
-    assert bsha == b["sha256"], "base block sha %s != config %s" % (bsha, b["sha256"])
-    if args.v1:
+    l2b_on = bool(cfg.get("line_to_base", {}).get("on", False))
+    if l2b_on:
+        bsha = "(line_to_base on: base rows carry the new cells' synapses; not v1)"
+        assert b.get("is_v1") is False, "line_to_base on but the base claims to be v1"
+    else:
+        bb = base_block(n0, indptr, indices, data, tau, bias, mod)
+        bsha = hashlib.sha256(bb).hexdigest()
+        assert bsha == b["sha256"], "base block sha %s != config %s" % (bsha, b["sha256"])
+    if args.v1 and not l2b_on:
         v1 = hashlib.sha256(open(os.path.join(args.v1, "weights.csr"), "rb").read()).hexdigest()
         assert v1 == bsha, "base block is not v1's weights.csr (%s vs %s)" % (bsha, v1)
         v1man = json.load(open(os.path.join(args.v1, "manifest.json")))
@@ -129,6 +135,22 @@ def main():
         assert [man[i]["root_id"] for i in ids] == l["root_ids"], "line %s root_ids" % w
         for k in ("rule", "evidence", "weak"):
             assert l.get(k), "line %s has no %s" % (w, k)
+        # uncertain candidates are recorded, never in the pack, never read
+        rids = {e["root_id"] for e in man}
+        for c in l.get("uncertain_candidates", []):
+            assert c["root_id"] not in rids, "uncertain candidate %s is in the pack" % c["root_id"]
+
+    # -- the new cells' transmitters agree with the evidence that picked them
+    want = {"seeking": ("acetylcholine",), "arousal": ("octopamine",), "calm": ("serotonin",),
+            "company": ("acetylcholine", "gaba", "glutamate")}
+    for e in man[n0:]:
+        w = e.get("line", "")
+        assert w in want, "new cell %d is in no new line" % e["id"]
+        assert e["nt"] in want[w], "new %s cell %d simulated as %s" % (w, e["id"], e["nt"])
+        assert e.get("nt_from") in ("known_nt", "type name", "top_nt"), "cell %d nt_from" % e["id"]
+        assert "nt_predicted" in e, "cell %d lost nt_predicted" % e["id"]
+        assert int(mod[e["id"]]) == MOD.get(e["nt"], 0), "cell %d mod_class != its nt" % e["id"]
+    assert "READ-OUTS TODAY" in cfg["line_to_base"]["statement"] or l2b_on, "line_to_base statement"
 
     rowsum = np.zeros(n)
     np.add.at(rowsum, np.repeat(np.arange(n), np.diff(indptr)), np.abs(data))

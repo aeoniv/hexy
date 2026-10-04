@@ -1,11 +1,11 @@
 {
  "version": 2,
  "name": "ffbrain-flywire-v2",
- "n": 2304,
- "nnz": 18749,
+ "n": 2300,
+ "nnz": 18714,
  "wscale": 0.009390944381928534,
  "dt_ms": 16,
- "hash": "sha256:453723875a1406a5b02525b146ac7fc2c9fb6f806c9bba75e286ed85fca5da6f",
+ "hash": "sha256:417c098370a7d9e2b1ba1d4ec8f99b299596fb914601f6bd93bde89ae5a98a30",
  "source": "FlyWire v783 (Dorkenwald et al. 2024; Shiu et al. 2024 connectivity table; flyconnectome annotations CC-BY 4.0)",
  "licence": "CC-BY-4.0 (FlyWire data and annotations; this derived pack is shared under the same licence; credit and citations in CREDITS.txt)",
  "seed": 8,
@@ -68,18 +68,37 @@
   "n": 2078,
   "nnz": 15850,
   "sha256": "37b0d5500a3ce03fdb6c4cacbb90edef13dc833323a6466bd9a97ad9c47934d4",
+  "is_v1": true,
   "rule": "rows 0..2077 with their indptr, indices, data, tau, bias and mod_class, written as an FFB1 file of their own, are ffbrain-flywire-v1's weights.csr byte for byte: the v1 selection, signs, wscale, wedge map and the recal values above"
  },
  "line_block": {
   "rows": [
    2078,
-   2303
+   2299
   ],
-  "n": 226,
-  "nnz": 2899,
-  "wscale": 0.005448146183886986,
-  "edges_line_to_base_left_out": 973,
-  "rule": "the cells appended for the lines LISTEN: every edge with Connectivity >= 5 into them from any pack cell is kept, signed by the presynaptic top_nt as in the base (modulators dropped), and scaled so the mean |row sum| over these rows is 1 (the base's own rule, applied to this block); their edges onto base cells are left out so the base steps exactly as v1; tau 20 ms, bias 0"
+  "n": 222,
+  "nnz": 2864,
+  "wscale": 0.0055787304618786756,
+  "edges_line_to_base_left_out": 971,
+  "rule": "the cells appended for the lines LISTEN: every edge with Connectivity >= 5 into them from any pack cell is kept, signed by the presynaptic cell's simulated transmitter (a base cell: top_nt, as in v1; a new cell: its manifest nt, see nt_from) with modulators dropped, and scaled so the mean |row sum| over these rows is 1 (the base's own rule, applied to this block); tau 20 ms, bias 0; their edges onto base cells: see line_to_base"
+ },
+ "line_to_base": {
+  "switch": "LINE_TO_BASE in tools/flywire/build_pack.py (--line-to-base)",
+  "on": false,
+  "pairs": 971,
+  "synapses": 13766,
+  "fast_pairs": 204,
+  "fast_synapses": 3508,
+  "modulatory_pairs": 767,
+  "statement": "THE FOUR NEW LINES (seeking, arousal, calm, company) ARE READ-OUTS TODAY: their cells listen to the pack, but none of their synapses onto the 2078 original cells is in the pack, so nothing they do reaches the ring, escape, clock, Teach or Learn, and driving them cannot act on the original brain. Integration is unfinished and belongs to build-order step B4; this switch adds those synapses (uncalibrated) and is OFF."
+ },
+ "transmitters": {
+  "rule": "a base cell is simulated with its predicted transmitter top_nt (v1's rule, unchanged); a NEW cell with the transmitter of the evidence that picked it (manifest nt, nt_from 'known_nt' or 'type name'; 'top_nt' only where no evidence names one), never with a prediction that contradicts it, and never with a transmitter its known_nt negates; the prediction stays in the manifest as nt_predicted",
+  "acetylcholine": "+1",
+  "gaba": "-1",
+  "glutamate": "-1",
+  "dopamine, octopamine, serotonin": "modulator (mod_class 1, 2, 3): its synapses are not in the CSR",
+  "peptides": "not simulated (NPF, allatostatins: the pack has no peptide channel)"
  },
  "lines": [
   {
@@ -90,7 +109,7 @@
    "readout": "readout_line_reward",
    "rule": "the memory centre's dopamine cells: every PAM and PPL1 cell of the base selection (cell types PAM01-PAM15, PPL101-PPL108; cell_class DAN)",
    "evidence": "cell type: PAM and PPL1 are the mushroom body's dopaminergic neuron clusters (cell_class 'DAN' in the table); see counts.top_nt",
-   "weak": "a PAM cell whose predicted transmitter (top_nt) is not dopamine is kept by its type (see counts.top_nt)",
+   "weak": "POOLED, NOT REWARD: the line's level is the mean rate of PAM and PPL1 together, and the two clusters carry reinforcement of OPPOSITE valence (PAM mostly appetitive, PPL1 mostly aversive; Aso et al. 2012, Liu et al. 2012), so punishment activity raises this level as much as reward activity does: it reads pooled dopaminergic activity, not reward strength (the PAM-against-PPL1 stimulus in line_probe.py and test_ffbrain_lines.gd measures it; FlySkillMemory's own signal is PAM minus PPL1, kept apart); a PAM cell whose predicted transmitter (top_nt) is not dopamine is kept by its type (see counts.top_nt) and, being a base cell, is simulated by v1's rule with that prediction (the base is v1 unchanged)",
    "count": 323,
    "counts": {
     "type": {
@@ -125,6 +144,14 @@
     "known_nt_first": {
      "dopamine": 323
     },
+    "nt_simulated": {
+     "dopamine": 322,
+     "gaba": 1
+    },
+    "nt_from": {
+     "top_nt": 323
+    },
+    "nt_against_prediction": 0,
     "side": {
      "L": 162,
      "R": 161
@@ -133,6 +160,8 @@
     "with_input": 189
    },
    "excluded_base": [],
+   "uncertain_candidates": [],
+   "acts_on_base": true,
    "ids": [
     2,
     3,
@@ -791,8 +820,8 @@
    "sensory": "sensory_line_seeking",
    "readout": "readout_line_seeking",
    "rule": "every cell whose known_nt names NPF (the word NPF, not sNPF)",
-   "evidence": "known_nt, source Wolff et al. 2024 (EASI-FISH): all 31 are hDeltaK cells of the fan-shaped body, labelled 'acetylcholine, allatostatin-a, allatostatin-c, NPF'",
-   "weak": "WEAK. NPF is a peptide, not a transmitter label: the table names it only through known_nt, and only for one cell type (hDeltaK, 31 rows), by in-situ labelling of the type, not of each cell; the NPF is co-expressed with acetylcholine and two allatostatins; the classic NPF cells tied to hunger and foraging (the large dorsal NPF neurons) carry no NPF mark in this table, so they are not in the line; top_nt predicts serotonin for 28 of the 31, which the same FISH contradicts ('serotonin-negative'); the line's cells keep the pack's top_nt rule for their sign",
+   "evidence": "known_nt, source Wolff et al. 2024 (EASI-FISH): all 31 are hDeltaK cells of the fan-shaped body, labelled 'acetylcholine, allatostatin-a, allatostatin-c, NPF' and negative for gaba, glutamate, dopamine, serotonin, tyramine and octopamine; the pack simulates them with that acetylcholine (excitatory), nt_from known_nt",
+   "weak": "WEAK. NPF is a peptide, not a transmitter label: the table names it only through known_nt, and only for one cell type (hDeltaK, 31 rows), by in-situ labelling of the type, not of each cell; the NPF is co-expressed with acetylcholine and two allatostatins, and the pack has no peptide channel, so the NPF itself is not simulated, only the cells' acetylcholine; the classic NPF cells tied to hunger and foraging (the large dorsal NPF neurons) carry no NPF mark in this table, so they are not in the line; top_nt predicts serotonin for 28 of the 31 and glutamate for one, which the same FISH contradicts: kept as nt_predicted, never simulated",
    "count": 31,
    "counts": {
     "type": {
@@ -806,6 +835,13 @@
     "known_nt_first": {
      "acetylcholine": 31
     },
+    "nt_simulated": {
+     "acetylcholine": 31
+    },
+    "nt_from": {
+     "known_nt": 31
+    },
+    "nt_against_prediction": 29,
     "side": {
      "L": 16,
      "R": 15
@@ -814,38 +850,40 @@
     "with_input": 29
    },
    "excluded_base": [],
+   "uncertain_candidates": [],
+   "acts_on_base": false,
    "ids": [
     2081,
-    2087,
-    2094,
-    2111,
-    2115,
-    2118,
-    2120,
-    2150,
-    2160,
-    2162,
+    2086,
+    2093,
+    2110,
+    2114,
+    2117,
+    2119,
+    2147,
+    2157,
+    2159,
+    2179,
+    2180,
     2182,
     2183,
-    2185,
-    2186,
-    2187,
-    2191,
+    2184,
+    2188,
+    2193,
     2196,
-    2199,
+    2197,
+    2198,
     2200,
     2201,
-    2203,
-    2204,
+    2206,
+    2207,
+    2208,
     2209,
     2210,
     2211,
-    2212,
-    2213,
-    2214,
-    2218,
-    2219,
-    2283
+    2215,
+    2216,
+    2279
    ],
    "root_ids": [
     "720575940634046399",
@@ -887,14 +925,13 @@
    "chemical": "octopamine",
    "sensory": "sensory_line_arousal",
    "readout": "readout_line_arousal",
-   "rule": "every cell whose known_nt names octopamine first, or whose cell type is named OA-* (the Busch et al. 2009 octopaminergic/Tdc2 cell names), that is not already a base cell",
-   "evidence": "known_nt (literature transmitter) and cell-type names; where top_nt also says octopamine (counts.top_nt) two independent sources agree",
-   "weak": "the predicted transmitter (top_nt) alone was NOT used: of the 216 cells it calls octopamine, 89 are R1-6 photoreceptors whose known_nt is histamine; EL (17) is taken by known_nt only (top_nt gaba); OA-AL2b2 (4) is taken by its name though its known_nt is tyramine (octopamine's precursor, same Tdc2 cells); OA-ASM1-3 are predicted dopamine",
-   "count": 68,
+   "rule": "every cell whose known_nt names octopamine first, or whose cell type is named OA-* (the Busch et al. 2009 octopaminergic/Tdc2 cell names) and whose known_nt names no other transmitter, that is not already a base cell",
+   "evidence": "known_nt (literature transmitter) and cell-type names; every cell is simulated as octopamine (a modulator, nt_from known_nt or type name); where top_nt also says octopamine (counts.top_nt) two independent sources agree",
+   "weak": "the predicted transmitter (top_nt) alone was NOT used: of the 216 cells it calls octopamine, 89 are R1-6 photoreceptors whose known_nt is histamine; EL (17) is taken by known_nt (immuno and FISH: octopamine, gaba-negative) though top_nt says gaba, and is simulated as octopamine; OA-ASM1-3 are predicted dopamine; UNCERTAIN, NOT IN THE LINE: OA-AL2b2 (4) carries an OA name but its known_nt is tyramine from an MCFO match the source itself marks unsure (Chiang et al. 2011), and later work questions its octopamine identity (Nat. Commun. 2024, doi 10.1038/s41467-024-45971-z), so it is listed under uncertain_candidates, kept out of the pack and out of the read-out",
+   "count": 64,
    "counts": {
     "type": {
      "EL": 17,
-     "OA-AL2b2": 4,
      "OA-AL2i2": 4,
      "OA-AL2i3": 4,
      "OA-ASM1": 4,
@@ -923,21 +960,28 @@
      "octopamine": 37,
      "gaba": 17,
      "dopamine": 7,
-     "acetylcholine": 5,
-     "glutamate": 2
+     "glutamate": 2,
+     "acetylcholine": 1
     },
     "known_nt_first": {
      "octopamine": 60,
-     "(none)": 4,
-     "tyramine": 4
+     "(none)": 4
     },
+    "nt_simulated": {
+     "octopamine": 64
+    },
+    "nt_from": {
+     "known_nt": 60,
+     "type name": 4
+    },
+    "nt_against_prediction": 27,
     "side": {
-     "R": 25,
-     "L": 24,
+     "R": 23,
+     "L": 22,
      "C": 19
     },
     "in_base": 0,
-    "with_input": 54
+    "with_input": 49
    },
    "excluded_base": [
     {
@@ -951,82 +995,112 @@
      "reason": "already a base cell (Delta7); it keeps its base role"
     }
    ],
+   "uncertain_candidates": [
+    {
+     "root_id": "720575940626044942",
+     "type": "OA-AL2b2",
+     "known_nt": "tyramine",
+     "known_nt_source": "Chiang et al., 2011 (MCFO, unsure)",
+     "top_nt": "acetylcholine",
+     "reason": "named OA-* but known_nt names tyramine, not octopamine; uncertain candidate, not in the pack, not read"
+    },
+    {
+     "root_id": "720575940632777320",
+     "type": "OA-AL2b2",
+     "known_nt": "tyramine",
+     "known_nt_source": "Chiang et al., 2011 (MCFO, unsure)",
+     "top_nt": "acetylcholine",
+     "reason": "named OA-* but known_nt names tyramine, not octopamine; uncertain candidate, not in the pack, not read"
+    },
+    {
+     "root_id": "720575940627996285",
+     "type": "OA-AL2b2",
+     "known_nt": "tyramine",
+     "known_nt_source": "Chiang et al., 2011 (MCFO, unsure)",
+     "top_nt": "acetylcholine",
+     "reason": "named OA-* but known_nt names tyramine, not octopamine; uncertain candidate, not in the pack, not read"
+    },
+    {
+     "root_id": "720575940625525740",
+     "type": "OA-AL2b2",
+     "known_nt": "tyramine",
+     "known_nt_source": "Chiang et al., 2011 (MCFO, unsure)",
+     "top_nt": "acetylcholine",
+     "reason": "named OA-* but known_nt names tyramine, not octopamine; uncertain candidate, not in the pack, not read"
+    }
+   ],
+   "acts_on_base": false,
    "ids": [
     2078,
     2079,
     2080,
     2082,
-    2083,
-    2086,
-    2093,
+    2085,
+    2092,
+    2094,
     2095,
     2096,
-    2097,
-    2100,
-    2104,
+    2099,
+    2103,
+    2107,
     2108,
     2109,
-    2110,
-    2112,
+    2111,
+    2123,
     2124,
-    2125,
-    2128,
-    2130,
-    2135,
-    2136,
-    2142,
-    2148,
+    2127,
+    2129,
+    2134,
+    2145,
+    2149,
+    2150,
     2152,
-    2153,
+    2154,
     2155,
-    2157,
-    2158,
+    2160,
+    2162,
     2163,
-    2165,
-    2166,
-    2170,
+    2167,
+    2173,
     2176,
-    2179,
-    2188,
-    2197,
-    2206,
-    2216,
-    2220,
+    2185,
+    2194,
+    2203,
+    2213,
+    2217,
+    2227,
     2230,
-    2233,
+    2235,
     2238,
-    2241,
-    2243,
+    2240,
+    2246,
+    2247,
+    2248,
     2249,
-    2250,
-    2251,
     2252,
+    2253,
+    2254,
     2255,
-    2256,
-    2257,
     2258,
+    2259,
     2261,
     2262,
     2264,
-    2265,
-    2266,
     2268,
+    2269,
+    2271,
     2272,
     2273,
+    2274,
     2275,
     2276,
-    2277,
-    2278,
-    2279,
-    2280,
-    2281
+    2277
    ],
    "root_ids": [
     "720575940626051514",
     "720575940631942341",
     "720575940613635737",
     "720575940622516852",
-    "720575940626044942",
     "720575940620065694",
     "720575940623503318",
     "720575940629902206",
@@ -1043,8 +1117,6 @@
     "720575940621381236",
     "720575940630956345",
     "720575940625968115",
-    "720575940632777320",
-    "720575940627996285",
     "720575940629494022",
     "720575940616502175",
     "720575940622313398",
@@ -1079,7 +1151,6 @@
     "720575940623025413",
     "720575940615127471",
     "720575940631608313",
-    "720575940625525740",
     "720575940611719378",
     "720575940624394790",
     "720575940626741552",
@@ -1099,8 +1170,8 @@
    "sensory": "sensory_line_calm",
    "readout": "readout_line_calm",
    "rule": "every cell whose known_nt names serotonin first, or whose cell type is named for serotonin (5-HT*, CSD), that is not already a base cell",
-   "evidence": "known_nt (literature transmitter) and cell-type names; where top_nt also says serotonin (counts.top_nt) two independent sources agree",
-   "weak": "the 18 base cells v1 labelled serotonin by top_nt (8 l-LNv, s-LNv_a, DN1a, 7 FB, one PEN_b) are predictions on clock and compass cells that known_nt does not confirm; they stay in their base groups and calm does not read them (the clock cells are another group, intent.md section 4); top_nt predicts dopamine for many of the chosen cells (the classifier conflates the two monoamines)",
+   "evidence": "known_nt (literature transmitter) and cell-type names: TRANSMITTER IDENTITY only; every cell is simulated as serotonin (a modulator, nt_from known_nt or type name); where top_nt also says serotonin (counts.top_nt) two independent sources agree",
+   "weak": "'CALM' IS THE OWNER'S LABEL FOR THIS LINE, NOT A MEASURED MEANING: the tables support that these cells are serotonergic, not that their pooled activity means calm -- serotonergic activation can also promote aggression and its effects depend on the downstream pathway (e.g. Alekseyenko et al. 2014), and no behaviour was validated here; the 18 base cells v1 labelled serotonin by top_nt (8 l-LNv, s-LNv_a, DN1a, 7 FB, one PEN_b) are predictions on clock and compass cells that known_nt does not confirm; they stay in their base groups and calm does not read them (the clock cells are another group, intent.md section 4); top_nt predicts dopamine for many of the chosen cells (the classifier conflates the two monoamines): kept as nt_predicted, never simulated",
    "count": 83,
    "counts": {
     "type": {
@@ -1145,12 +1216,20 @@
      "serotonin": 73,
      "(none)": 10
     },
+    "nt_simulated": {
+     "serotonin": 83
+    },
+    "nt_from": {
+     "known_nt": 73,
+     "type name": 10
+    },
+    "nt_against_prediction": 69,
     "side": {
      "R": 45,
      "L": 38
     },
     "in_base": 0,
-    "with_input": 46
+    "with_input": 30
    },
    "excluded_base": [
     {
@@ -1164,70 +1243,76 @@
      "reason": "already a base cell (FB); it keeps its base role"
     }
    ],
+   "uncertain_candidates": [],
+   "acts_on_base": false,
    "ids": [
+    2083,
     2084,
-    2085,
+    2087,
     2088,
     2089,
-    2090,
-    2098,
-    2105,
+    2097,
+    2104,
+    2112,
     2113,
-    2114,
-    2116,
-    2119,
-    2121,
-    2123,
-    2129,
-    2133,
+    2115,
+    2118,
+    2120,
+    2122,
+    2128,
+    2132,
+    2136,
+    2137,
     2138,
     2139,
     2140,
     2141,
+    2142,
     2143,
     2144,
-    2145,
     2146,
-    2147,
-    2149,
+    2148,
     2151,
-    2154,
-    2161,
+    2158,
+    2175,
     2178,
-    2181,
-    2189,
-    2190,
-    2194,
-    2195,
-    2205,
+    2186,
+    2187,
+    2191,
+    2192,
+    2202,
+    2219,
+    2221,
     2222,
     2224,
     2225,
-    2227,
+    2226,
     2228,
     2229,
     2231,
     2232,
-    2234,
-    2235,
+    2233,
     2236,
     2239,
+    2241,
     2242,
+    2243,
     2244,
     2245,
-    2246,
-    2247,
-    2248,
-    2253,
-    2254,
-    2259,
+    2250,
+    2251,
+    2256,
+    2257,
     2260,
     2263,
-    2267,
-    2269,
+    2265,
+    2266,
     2270,
-    2274,
+    2278,
+    2280,
+    2281,
     2282,
+    2283,
     2284,
     2285,
     2286,
@@ -1243,11 +1328,7 @@
     2296,
     2297,
     2298,
-    2299,
-    2300,
-    2301,
-    2302,
-    2303
+    2299
    ],
    "root_ids": [
     "720575940623260201",
@@ -1356,6 +1437,13 @@
     "known_nt_first": {
      "acetylcholine": 51
     },
+    "nt_simulated": {
+     "acetylcholine": 51
+    },
+    "nt_from": {
+     "top_nt": 51
+    },
+    "nt_against_prediction": 0,
     "side": {
      "L": 26,
      "R": 25
@@ -1364,6 +1452,8 @@
     "with_input": 51
    },
    "excluded_base": [],
+   "uncertain_candidates": [],
+   "acts_on_base": true,
    "ids": [
     40,
     41,
@@ -1478,7 +1568,7 @@
    "sensory": "sensory_line_company",
    "readout": "readout_line_company",
    "rule": "every cell marked fru (or coexpress) in fru_dsx whose cell_class is ALPN and whose type is a projection neuron of glomerulus DA1, DL3, VA1v or VA1d",
-   "evidence": "fru_dsx (the table's fruitless/doublesex mark) and the PN's glomerulus in its type name. These four glomeruli are the fly-odour channels (Or67d and Or65a: the pheromone cVA; Or47b; Or88a): the cells by which a fly senses other flies",
+   "evidence": "fru_dsx (the table's fruitless/doublesex mark) and the PN's glomerulus in its type name. These four glomeruli are the fly-odour channels (Or67d and Or65a: the pheromone cVA; Or47b; Or88a): the cells by which a fly senses other flies; each cell is simulated with the transmitter its known_nt names (acetylcholine, or gaba for VA1v_vPN)",
    "weak": "fruitless is a gene that marks cells, not a transmitter; the glomerulus-to-receptor map and 'fly odour' come from the literature (Couto et al. 2005; van der Goes van Naters & Carlson 2007; Kurtovic et al. 2007), not from these tables; FlyWire's brain is female and the fru mark is matched from fru clone images; 3254 cells carry a fru or coexpress mark and this line takes only these 44",
    "count": 44,
    "counts": {
@@ -1497,6 +1587,14 @@
      "acetylcholine": 40,
      "gaba": 4
     },
+    "nt_simulated": {
+     "acetylcholine": 40,
+     "gaba": 4
+    },
+    "nt_from": {
+     "known_nt": 44
+    },
+    "nt_against_prediction": 0,
     "side": {
      "R": 23,
      "L": 21
@@ -1505,51 +1603,53 @@
     "with_input": 30
    },
    "excluded_base": [],
+   "uncertain_candidates": [],
+   "acts_on_base": false,
    "ids": [
+    2090,
     2091,
-    2092,
-    2099,
+    2098,
+    2100,
     2101,
     2102,
-    2103,
+    2105,
     2106,
-    2107,
-    2117,
-    2122,
+    2116,
+    2121,
+    2125,
     2126,
-    2127,
+    2130,
     2131,
-    2132,
-    2134,
-    2137,
+    2133,
+    2135,
+    2153,
     2156,
-    2159,
+    2161,
     2164,
-    2167,
+    2165,
+    2166,
     2168,
     2169,
+    2170,
     2171,
     2172,
-    2173,
     2174,
-    2175,
     2177,
-    2180,
-    2184,
-    2192,
-    2193,
-    2198,
-    2202,
-    2207,
-    2208,
-    2215,
-    2217,
-    2221,
+    2181,
+    2189,
+    2190,
+    2195,
+    2199,
+    2204,
+    2205,
+    2212,
+    2214,
+    2218,
+    2220,
     2223,
-    2226,
+    2234,
     2237,
-    2240,
-    2271
+    2267
    ],
    "root_ids": [
     "720575940630778428",
@@ -1601,7 +1701,7 @@
  ],
  "provenance": {
   "exporter": "tools/flywire/build_pack.py",
-  "exporter_sha256_lf": "ed7e0021b63a2ea5261fded64edfe08ed45a9ffb714ae62c29b52d51a6878293",
+  "exporter_sha256_lf": "cf423ac8e66ce0120f3234847177b9f10768e38508e0ae383939800a5851b6c2",
   "command": "python tools/flywire/build_pack.py --out <dir>",
   "inputs": [
    {
@@ -1619,12 +1719,20 @@
   "fb_cap": 240,
   "kc_cap": 500,
   "built_with": {
-   "python": "3.11.9",
-   "numpy": "2.4.6",
-   "pandas": "2.3.3",
-   "pyarrow": "25.0.1",
-   "scipy": "1.17.1"
+   "pinned_in": "tools/flywire/requirements.txt",
+   "requirements_sha256_lf": "d5437d11f71be28cfb7c1e7e9b8965f733d254de8edae811b29f74dd11ed78ff",
+   "versions": {
+    "numpy": "2.4.6",
+    "pandas": "2.3.3",
+    "pyarrow": "25.0.1",
+    "python": "3.11.9",
+    "python-dateutil": "2.9.0.post0",
+    "pytz": "2026.3.post1",
+    "scipy": "1.17.1",
+    "six": "1.17.0",
+    "tzdata": "2026.3"
+   }
   },
-  "deterministic": "no time stamp; json key order fixed; LF line ends; the base block is checked against v1's sha256 on every build"
+  "deterministic": "no time stamp; json key order fixed; LF line ends; the base block is checked against v1's sha256 on every build; THE SAME BYTES NEED THE PINNED ENVIRONMENT (tools/flywire/requirements.txt, exact versions, checked by the build, which stops on any difference)"
  }
 }

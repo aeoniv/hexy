@@ -183,8 +183,36 @@ func restore(columns: Array, channels: int) -> Dictionary:
 	for rec in columns:
 		var r: Dictionary = mb.import_skill(rec as Dictionary)
 		if not bool(r.get("ok", false)):
+			if String(r.get("error", "")) == "pack_hash_mismatch":
+				return {"ok": false, "reason": pack_refusal(String((rec as Dictionary).get("pack_hash", "")),
+					String(mb.pack_hash), _pack_dir.get_file())}
 			return {"ok": false, "reason": "a stored step would not load: %s" % String(r.get("error", ""))}
 	return {"ok": true, "reason": "restored"}
+
+
+## The packs a stored skill may name, by their weights.csr hash. v1 is the
+## pack the phones ran before the rebuilt pack (B1); its rows 0..2077 are v2's
+## base byte for byte, but a skill is gated on the whole pack's hash.
+const KNOWN_PACKS: Dictionary = {
+	"sha256:37b0d5500a3ce03fdb6c4cacbb90edef13dc833323a6466bd9a97ad9c47934d4": "ffbrain-flywire-v1",
+}
+
+
+## WHY A SKILL SAVED ON ANOTHER BRAIN PACK IS REFUSED (B1 slice 3), in the
+## words the app already shows for a refused skill (the skill row's why, the
+## 03 tap's chat line): which pack it was taught on, which pack this brain
+## runs, and what to do. A skill is held as the Kenyon-cell codes of the pack
+## it was taught on, so it does not load on another one.
+static func pack_refusal(saved_hash: String, here_hash: String, here_name: String) -> String:
+	var here: String = here_name if here_name != "" else _short(here_hash)
+	var saved: String = String(KNOWN_PACKS.get(saved_hash, ""))
+	if saved == "":
+		saved = "another brain pack (%s)" % _short(saved_hash) if saved_hash != "" else "an unknown brain pack"
+	return "taught on %s; this brain is %s, and a skill's cell codes do not carry over to another pack — teach it again" % [saved, here]
+
+
+static func _short(h: String) -> String:
+	return h.left(19) if h != "" else "no hash"
 
 
 ## Drop a skill's columns from the engine (discard / clear).

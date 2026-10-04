@@ -81,7 +81,8 @@ extends RefCounted
 ##
 ## PACKS (slice 7). download {pack} is NOT BUILT, honestly: neither the
 ## records nor the frozen app name a URL for the voice pack (qwen3-*-mnn) or
-## the brain pack (ffbrain-flywire-v1) -- ModelFetch.MODELS holds only the
+## the brain pack (ffbrain-flywire-v2, which since B1 ships inside the app and
+## is installed on first launch, FlyConnectome.install_bundled_pack) -- ModelFetch.MODELS holds only the
 ## finder models -- and the native voice runtime (the ixmnn plugin) is not in
 ## this build, so a voice pack could not run. Nothing is fetched (the offline
 ## rule). `packs` reports each pack's real state on this device.

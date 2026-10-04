@@ -107,6 +107,22 @@ def run(pack):
         for _ in range(ON):
             rates = tw.step(zero, dt)
         after.append(levels(rates))
+    # PAM AGAINST PPL1: the reward line pools two clusters of opposite valence
+    # (PAM mostly appetitive, PPL1 mostly aversive). Drive each alone from
+    # rest and read the reward line and both clusters: if driving the
+    # punishment cells raises "reward", the line reads pooled dopaminergic
+    # activity, not reward strength.
+    valence = {}
+    for grp in ("pam", "ppl1"):
+        tw = Twin(n, indptr, indices, data, tau, bias)
+        inp = zero.copy()
+        for i in roles.get("sensory_" + grp, []):
+            inp[i] = np.float32(inp[i] + np.float32(DRIVE))
+        for _ in range(ON):
+            rates = tw.step(inp, dt)
+        valence[grp] = {"reward": level(rates, roles.get("readout_line_reward", [])),
+                        "pam": level(rates, roles.get("readout_pam", [])),
+                        "ppl1": level(rates, roles.get("readout_ppl1", []))}
     # the golden state: all six lines driven at once from rest, ON frames
     tw = Twin(n, indptr, indices, data, tau, bias)
     inp = drive(words)
@@ -116,6 +132,7 @@ def run(pack):
             "drive": DRIVE, "frames_on": ON, "frames_off": ON, "words": words,
             "rest": rest, "driven": driven, "after": after,
             "all_driven": levels(rates),
+            "pam_vs_ppl1": valence,
             "golden_v": [float(x) for x in tw.v]}
 
 
@@ -134,6 +151,9 @@ def main():
     print("after (%d frames at rest)" % g["frames_off"])
     for w, row in zip(g["words"], g["after"]):
         print("%-8s" % w + " ".join("%8.4f" % x for x in row))
+    print("PAM against PPL1 (one cluster driven, %d frames): reward line, PAM mean, PPL1 mean" % g["frames_on"])
+    for grp, v in g["pam_vs_ppl1"].items():
+        print("  %-5s %8.4f %8.4f %8.4f" % (grp, v["reward"], v["pam"], v["ppl1"]))
     if args.golden:
         with open(args.golden, "wb") as f:
             f.write((json.dumps(g, indent=1) + "\n").encode("ascii"))

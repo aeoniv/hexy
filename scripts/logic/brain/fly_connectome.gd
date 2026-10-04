@@ -41,9 +41,20 @@ const FlyMushroomBodyScript := preload("res://scripts/logic/brain/fly_mushroom_b
 signal startled(intensity: float, reason: String)
 
 ## The pack this tier looks for, next to the qwen weights.
-const PACK_DIR_NAME := "ffbrain-flywire-v1"
+const PACK_DIR_NAME := "ffbrain-flywire-v2"
 const WEIGHTS_FILE := "weights.csr"
 const MANIFEST_FILE := "manifest.json"
+## THE PACK INSIDE THE APP (B1 slice 3). It ships in the export, in the
+## project's packs folder, which belongs to the shell (the layer table): the
+## shell hands its directory to install_bundled_pack() on first launch, and the
+## pack is copied once to bundled_install_root, a real directory, because the
+## native loader (IxMnn ffbrain_load) opens files by an OS path and cannot read
+## the files packed inside the APK.
+const SUMS_FILE := "SHA256SUMS"
+## Where the bundled pack is installed (user://models/<PACK_DIR_NAME>), and the
+## last place resolve_pack_dir() looks. A test that boots the app points it at
+## its own folder (tests/integration/support/isolate.gd) and removes it after.
+static var bundled_install_root: String = "user://models"
 
 ## FFBrain shares the one exact IxMnn handshake with the rest of the runtime.
 ## The /8 Kotlin surface still owns ffbrain_load/step/count/release.
@@ -364,7 +375,8 @@ static func why_unavailable() -> String:
 
 
 ## The first directory that holds a weights.csr: an explicit override, the
-## external models directory ModelStore already resolves, or user://models.
+## external models directory ModelStore already resolves, user://models, or
+## where install_bundled_pack() put the pack inside the app.
 ## "" when none of them does.
 static func resolve_pack_dir() -> String:
 	var candidates: Array[String] = []
@@ -373,10 +385,106 @@ static func resolve_pack_dir() -> String:
 	var models_dir: String = external_models_dir if external_models_dir != "" else "user://models"
 	candidates.append(models_dir.path_join(PACK_DIR_NAME))
 	candidates.append("user://models".path_join(PACK_DIR_NAME))
+	candidates.append(bundled_install_dir())
 	for c in candidates:
 		if FileAccess.file_exists(c.path_join(WEIGHTS_FILE)):
 			return c
 	return ""
+
+
+## Where the pack inside the app is installed.
+static func bundled_install_dir() -> String:
+	return bundled_install_root.path_join(PACK_DIR_NAME)
+
+
+## FIRST LAUNCH: copy the pack inside the app (src_dir, handed in by the shell) to
+## bundled_install_dir(), once. The app calls it before it builds the ring, so a
+## fresh install with no network runs the brain from the pack it shipped with.
+## Idempotent: when the installed SHA256SUMS equals the bundled one and every
+## installed file still has its listed sha256, nothing is copied. Otherwise the
+## listed files are written to "<dir>.part", each checked against SHA256SUMS,
+## and only then moved into place, so a killed copy never leaves a half pack
+## that resolves. Reads nothing from the network.
+## {ok, copied, dir, why}: why is "" on success, else what stopped it.
+static func install_bundled_pack(src_dir: String) -> Dictionary:
+	var dst: String = bundled_install_dir()
+	var src_sums: String = src_dir.path_join(SUMS_FILE)
+	if not FileAccess.file_exists(src_sums):
+		return {"ok": false, "copied": false, "dir": dst, "why": "no pack inside the app (%s)" % src_sums}
+	var sums_text: String = FileAccess.get_file_as_string(src_sums)
+	var listed: Array = _listed(sums_text)
+	if listed.is_empty() or not _has_weights(listed):
+		return {"ok": false, "copied": false, "dir": dst, "why": "the pack inside the app lists no weights in %s" % src_sums}
+	if _installed_matches(dst, sums_text, listed):
+		return {"ok": true, "copied": false, "dir": dst, "why": ""}
+	var part: String = dst + ".part"
+	_remove_dir(part)
+	var mk: int = DirAccess.make_dir_recursive_absolute(part)
+	if mk != OK:
+		return {"ok": false, "copied": false, "dir": dst, "why": "cannot make %s (error %d)" % [part, mk]}
+	for item in listed:
+		var fname: String = String(item[1])
+		var bytes: PackedByteArray = FileAccess.get_file_as_bytes(src_dir.path_join(fname))
+		var w := FileAccess.open(part.path_join(fname), FileAccess.WRITE)
+		if w == null:
+			_remove_dir(part)
+			return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s (error %d)" % [part.path_join(fname), FileAccess.get_open_error()]}
+		w.store_buffer(bytes)
+		w.close()
+		if FileAccess.get_sha256(part.path_join(fname)) != String(item[0]):
+			_remove_dir(part)
+			return {"ok": false, "copied": false, "dir": dst, "why": "%s copied with the wrong sha256" % fname}
+	var s := FileAccess.open(part.path_join(SUMS_FILE), FileAccess.WRITE)
+	if s == null:
+		_remove_dir(part)
+		return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s" % part.path_join(SUMS_FILE)}
+	s.store_string(sums_text)
+	s.close()
+	_remove_dir(dst)
+	var mv: int = DirAccess.rename_absolute(part, dst)
+	if mv != OK:
+		_remove_dir(part)
+		return {"ok": false, "copied": false, "dir": dst, "why": "cannot move %s into place (error %d)" % [part, mv]}
+	return {"ok": true, "copied": true, "dir": dst, "why": ""}
+
+
+## SHA256SUMS lines -> [[sha256, file], ...]; a malformed line empties it.
+static func _listed(sums_text: String) -> Array:
+	var out: Array = []
+	for line in sums_text.split("\n", false):
+		var parts: PackedStringArray = line.split("  ", false)
+		if parts.size() != 2 or parts[0].length() != 64 or parts[1].contains("/") or parts[1].contains(".."):
+			return []
+		out.append([parts[0], parts[1]])
+	return out
+
+
+static func _has_weights(listed: Array) -> bool:
+	for item in listed:
+		if String(item[1]) == WEIGHTS_FILE:
+			return true
+	return false
+
+
+static func _installed_matches(dir: String, sums_text: String, listed: Array) -> bool:
+	if not FileAccess.file_exists(dir.path_join(SUMS_FILE)):
+		return false
+	if FileAccess.get_file_as_string(dir.path_join(SUMS_FILE)) != sums_text:
+		return false
+	for item in listed:
+		if FileAccess.get_sha256(dir.path_join(String(item[1]))) != String(item[0]):
+			return false
+	return true
+
+
+## Remove a flat pack directory (files only, then the directory).
+static func _remove_dir(dir: String) -> void:
+	var d := DirAccess.open(dir)
+	if d == null:
+		return
+	for f in d.get_files():
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(dir.path_join(f)))
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(dir))
 
 
 ## The reason the last resolve_native_ex() call did not return a native op:

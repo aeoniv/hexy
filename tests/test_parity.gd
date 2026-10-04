@@ -66,6 +66,8 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_prompt_ack.gd",
 	"res://tests/mesh/test_mesh_bounds.gd",
 	"res://tests/brain/test_ffbrain_lines.gd",
+	# (B1 slice 3, fix-pack) the pack inside the app, first launch, old skills
+	"res://tests/integration/test_pack_install.gd",
 	# (B1 clock and stepper)
 	"res://tests/test_one_clock.gd",
 	"res://tests/senses/test_clock_frame.gd",

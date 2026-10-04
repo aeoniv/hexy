@@ -22,6 +22,8 @@ func check(ok: bool, msg: String) -> void:
 
 
 func _init() -> void:
+	var iso: Script = load("res://tests/integration/support/isolate.gd")
+	iso.call("pack_root", "bf")  # the app's first-launch pack copy: this test's folder
 	var app: Node = (load("res://scenes/hexy.tscn") as PackedScene).instantiate()
 	root.add_child(app)
 	await process_frame
@@ -30,6 +32,7 @@ func _init() -> void:
 	var ch: Variant = store.get_character() if store != null else null
 	check(ch != null and ch.has_method("brain_steps"), "the character exposes brain_steps")
 	if ch == null:
+		iso.call("clean_pack")
 		quit(1)
 		return
 	var before: int = int(ch.brain_steps())
@@ -44,4 +47,5 @@ func _init() -> void:
 	print("Passed: %d, Failed: %d" % [passes, failures])
 	app.queue_free()
 	await process_frame
+	iso.call("clean_pack")
 	quit(0 if failures == 0 else 1)
