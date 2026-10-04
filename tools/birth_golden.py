@@ -90,12 +90,13 @@ def natal_table() -> dict:
         rows.append(row(datetime(1990, m, dd, 12, 0, tzinfo=timezone.utc), "test_natal.py season instant"))
     # SPEC.md 13.2: the Rave New Year instant the anchor is derived from.
     rows.append(row(natal.RAVE_NEW_YEAR_UTC, "natal.py RAVE_NEW_YEAR_UTC"))
-    # B17 gate "bit order": the first noon of 2000 whose Sun natal.py puts in Gate 24.
+    # B17 gate "bit order": the first noon from 2000-01-01 on whose Sun natal.py
+    # puts in Gate 24 more than 0.1 deg from a line edge (2000's all lie nearer).
     day = datetime(2000, 1, 1, 12, 0, tzinfo=timezone.utc)
     while True:
         a = natal.compute_chart(day).personality["Sun"]
         if a.hexagram_id == 24 and _edge(a.longitude, anchor) > 0.1:
-            rows.append(row(day, "first noon of 2000 with the Sun in Gate 24 (natal.py)"))
+            rows.append(row(day, "first noon from 2000-01-01 with the Sun in Gate 24, 0.1 deg clear of a line edge (natal.py)"))
             break
         day += timedelta(days=1)
     for at in _random_instants(1717, 400):

@@ -11,10 +11,11 @@ extends RefCounted
 ##   get_profile_compatibility, lines 3912-3941 -> profile_relation()
 ##     the exact unordered pair {mine, theirs} in profile_compatibility, with
 ##     len(pair) == 2; anything else (a profile with itself included) -> "neutral".
-##   the result's shape, main(), lines 4242-4280: profile1, profile2,
+##   the result's shape, main(), lines 4242-4283: profile1, profile2,
 ##     profile_compatibility, lines_compatibility {aspect name -> compatibility,
-##     profile1/2_hexagram, profile1/2_line}, channel_, attributes_ and
-##     variables_compatibility.
+##     profile1/2_hexagram, profile1/2_line}, then channel_, attributes_ and
+##     variables_compatibility, the two charts, their books of lines, the
+##     unified diagnosis and the six-channel pairings (all ABSENT here).
 ## The tables are apps/humandesign/data_in/hd_knowledge_base.json's own,
 ## verbatim (lines_compatibility, lines 13-47; planets_aspects, lines 86-113;
 ## profile_compatibility, lines 461-486), its "1".."6" strings read as the ints
@@ -88,6 +89,20 @@ const ABSENT_BODY_REASON: String = "needs %s, which the phone does not compute: 
 const ABSENT_CHANNELS: String = "needs the gates of all 13 bodies on both sides (humandesign_app.py calculate_channel_compatibility, lines 3214-3252); a birth figure holds the Sun and the Earth only"
 const ABSENT_ATTRIBUTES: String = "needs digestion, diet, cognition, environment, perspective, awareness, motivation and the rest, from the whole chart's colours, tones, centres and type (calculate_attributes_compatibility, line 3547); not computed on the phone"
 const ABSENT_VARIABLES: String = "needs the four arrows: the colour of the Sun and of the North Node at both moments (calculate_variables, lines 2238-2312; calculate_variables_compatibility, lines 3431-3493); the nodes are not computed and colour is not given"
+const ABSENT_DIAGNOSIS: String = "not ported: a reading across the aspects (build_unified_hexagram_diagnosis, line 315; build_six_channels_pairings, line 3728); B18 names the line, profile, channel and attribute rules"
+const ABSENT_CHART: String = "never in the match: it is a person's whole chart, which stays on that person's phone; only the result is kept (D72)"
+## ix64-core's result blocks a birth figure does not supply, in main()'s order.
+const ABSENT_BLOCKS: Array = [
+	["channel_compatibility", ABSENT_CHANNELS],
+	["attributes_compatibility", ABSENT_ATTRIBUTES],
+	["variables_compatibility", ABSENT_VARIABLES],
+	["activated_body_profile1", ABSENT_CHART],
+	["activated_body_profile2", ABSENT_CHART],
+	["activated_lines_book_profile1", ABSENT_CHART],
+	["activated_lines_book_profile2", ABSENT_CHART],
+	["unified_hexagram_diagnosis", ABSENT_DIAGNOSIS],
+	["six_channels_pairings", ABSENT_DIAGNOSIS],
+]
 
 
 ## The relation of two lines 1..6 (calculate_lines_compatibility's inner loop).
@@ -156,14 +171,14 @@ static func compare(figure1: Dictionary, figure2: Dictionary) -> Dictionary:
 		}
 	var sun1: Dictionary = figure1["personality"]["sun"]
 	var sun2: Dictionary = figure2["personality"]["sun"]
-	return {
+	var out: Dictionary = {
 		"profile1": String(figure1["profile"]),
 		"profile2": String(figure2["profile"]),
 		"profile_compatibility": profile_relation(String(figure1["profile"]), String(figure2["profile"])),
 		"lines_compatibility": lines,
-		"channel_compatibility": {"absent": ABSENT_CHANNELS},
-		"attributes_compatibility": {"absent": ABSENT_ATTRIBUTES},
-		"variables_compatibility": {"absent": ABSENT_VARIABLES},
-		"sun_figure_distance": Q6Graph.distance(int(sun1["bits"]), int(sun2["bits"])),
-		"sun_line_distance": absi(int(sun1["line"]) - int(sun2["line"])),
 	}
+	for block: Array in ABSENT_BLOCKS:
+		out[block[0]] = {"absent": block[1]}
+	out["sun_figure_distance"] = Q6Graph.distance(int(sun1["bits"]), int(sun2["bits"]))
+	out["sun_line_distance"] = absi(int(sun1["line"]) - int(sun2["line"]))
+	return out

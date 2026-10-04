@@ -257,9 +257,15 @@ func _test_absent_and_refused() -> void:
 	check(String(lines["Personality Drive"]["absent"]).find("Moon") != -1
 			and String(lines["Design Destiny Path"]["absent"]).find("North Node") != -1,
 		"e.g. Personality Drive needs the Moon, Design Destiny Path the North Node")
-	for k: String in ["channel_compatibility", "attributes_compatibility", "variables_compatibility"]:
-		check(r[k] is Dictionary and r[k].size() == 1 and String(r[k].get("absent", "")) != "",
+	# Every other block of ix64-core's result (main(), lines 4263-4283) is absent with a reason.
+	var blocks: Array[String] = ["channel_compatibility", "attributes_compatibility", "variables_compatibility",
+		"activated_body_profile1", "activated_body_profile2", "activated_lines_book_profile1",
+		"activated_lines_book_profile2", "unified_hexagram_diagnosis", "six_channels_pairings"]
+	for k: String in blocks:
+		check(r.get(k) is Dictionary and r[k].size() == 1 and String(r[k].get("absent", "")) != "",
 			"%s is absent, with the reason" % k)
+	check(String(r["activated_body_profile2"]["absent"]).find("D72") != -1,
+		"the other person's whole chart is never part of the result (D72)")
 	var refused: Dictionary = BF.of_local(1988, 13, 1, 12, 0, 0)
 	check(BM.compare(refused, BF.of_utc(0)).has("absent") and BM.compare(BF.of_utc(0), {}).has("absent"),
 		"a refused or missing birth figure gives no match, only absent")

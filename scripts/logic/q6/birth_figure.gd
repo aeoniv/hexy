@@ -162,8 +162,8 @@ static func anchor_longitude() -> float:
 
 
 ## The instant arc_degrees of solar arc BEFORE jd_birth (natal.py design_jd,
-## lines 447-494: the same bracket, bisection and tolerance). NAN when the arc
-## is not in (0, 360) or the bracket fails.
+## lines 447-494: the same bracket, bisection and tolerance). NAN where natal.py
+## raises: the arc not in (0, 360), the bracket failing, no convergence.
 static func design_julian_day(jd_birth: float,
 		arc_degrees: float = DESIGN_SOLAR_ARC_DEGREES) -> float:
 	if not (arc_degrees > 0.0 and arc_degrees < 360.0):
@@ -183,7 +183,7 @@ static func design_julian_day(jd_birth: float,
 			lo = mid
 		else:
 			hi = mid
-	return (lo + hi) / 2.0
+	return NAN
 
 
 # --- the wheel ------------------------------------------------------------------
