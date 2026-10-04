@@ -31,7 +31,7 @@ func complete_report(sensors: Array, standard_types: Array) -> Dictionary:
 		row["disposition"] = row.get("disposition", "supported")
 		complete_standard.append(row)
 	return {"schema_version":1, "provider":"android_sensor_manager",
-		"plugin_version":"ixmnn/8", "status":"complete", "available":true,
+		"plugin_version":"ixmnn/9", "status":"complete", "available":true,
 		"schema_id":"android.sensor-event.v1",
 		"foreground_only":true,
 		"limits":{"max_samples":2048, "max_duration_ms":120000, "max_rate_hz":100},
