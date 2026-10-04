@@ -36,12 +36,14 @@ extends RefCounted
 ## yet — show me something", "no Hexy near"); GAPS lists the missing sources.
 ##
 ## ALLOW ALL (build-order step B3; interface.json states[0].allowAll). The
-## first and only card on 01 while a permission that can be asked was never
-## asked (tick.allow_all.due): the record's words for the senses this build
-## ships, one button, Allow all, and no Not now. A swipe of SWIPE_PX or more
-## folds it for this launch (this model is built once per launch); it is back
-## on the next launch while a permission was never asked. 02 and 04 carry no
-## Allow all: their empty drawing jumps to 01. A denial is a tile state on 02
+## first and only card on 01 while a permission is not granted and no Allow
+## all tap of this app is on record for it (tick.allow_all.due; its state is
+## "unknown": GDScript cannot know what Android did before): the record's
+## words for the senses this build ships, one button, Allow all, and no Not
+## now. A swipe of SWIPE_PX or more folds it for this launch (this model is
+## built once per launch); it is back on the next launch while that holds.
+## 02 carries no Allow all: its empty drawing jumps to 01 (04's empty drawing
+## is a later step's and keeps its own Allow all). A denial is a tile state on 02
 ## ("denied: open Settings", a tap opens Android's page for the app) and a
 ## row state in 08's Add-ons, never a card on 01.
 ##
@@ -955,8 +957,8 @@ func card_view() -> Dictionary:
 		"dismiss": String(c["dismiss"]), "field": String(c["kind"]) == "name", "why": GAPS["card"]}
 
 
-## (B3) 01's Allow all is due: a permission was never asked and the card was
-## not folded this launch.
+## (B3) 01's Allow all is due: a permission is not granted with no Allow all
+## tap on record, and the card was not folded this launch.
 func allow_due() -> bool:
 	return bool(_dict("allow_all").get("due", false)) and not allow_folded
 
@@ -1370,7 +1372,8 @@ func _human_why(i: int) -> String:
 ## 02 hexagon (B3): the six tiles the prototype draws, each with its bar and
 ## its foot: a live reading (the bar and its value), "denied: open Settings"
 ## (asked, not granted: a tap opens Android's page), "no reader in this
-## build", "never asked" (Allow all on 01), or the backend's few words
+## build", "unknown" (not granted, no Allow all tap on record: Allow all on
+## 01; the OS's history is not known here), or the backend's few words
 ## ("closed": the microphone outside a sound skill or a shared act). No Allow
 ## all here: with no sense ever granted the centre says so and jumps to 01.
 func _hexagon_view() -> Dictionary:
@@ -1402,9 +1405,9 @@ func _hexagon_view() -> Dictionary:
 		elif perm == "no reader":
 			status = "none"
 			foot = "no reader in this build" if g == null and key == "sight" else "no reader on this device"
-		elif perm == "never asked":
-			status = "never"
-			foot = "never asked"
+		elif perm == "unknown":
+			status = "unknown"
+			foot = "unknown"
 		else:
 			status = "why"
 			foot = _short_why(why, g)
@@ -1442,8 +1445,8 @@ func tile_line(i: int) -> String:
 			reading = _reading_words(key, float(t["value"]))
 		"denied":
 			return "%s: %s" % [String(t["title"]).to_lower(), DENIED]
-		"never":
-			return "%s: never asked · Allow all is on 01" % String(t["title"]).to_lower()
+		"unknown":
+			return "%s: unknown · Allow all is on 01" % String(t["title"]).to_lower()
 		"asked":
 			return "%s: %s" % [String(t["title"]).to_lower(), String(t["why"])]
 		"none":
@@ -1868,7 +1871,7 @@ func _group_items(g: String) -> Array[Dictionary]:
 				out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
 		"Add-ons":
 			# (B3) Each sense's permission state (granted · denied: open
-			# Settings · never asked: Allow all on 01 · no reader), and a
+			# Settings · unknown: Allow all on 01 · no reader), and a
 			# denied one's own "open Settings". No Allow all here: it lives on 01.
 			var grants: Dictionary = _dict("grants")
 			var perms: Dictionary = _dict("permissions")
@@ -1876,7 +1879,7 @@ func _group_items(g: String) -> Array[Dictionary]:
 				var gv: Variant = grants.get(SENSE_KEYS[i])
 				var perm: String = String(perms.get(SENSE_KEYS[i], ""))
 				var v: Variant = _signal_value(human_signals()[i])
-				var st: String = {"denied": DENIED, "never asked": "never asked: Allow all on 01", "asked": "asked: Android's dialog is open",
+				var st: String = {"denied": DENIED, "unknown": "unknown: Allow all on 01", "asked": "asked: Android's dialog is open",
 					"no reader": "no reader in this build" if i == 0 else "no reader on this device"}.get(perm, perm)
 				var sub: String = (st + " · " if st != "" else "") + (("reading %.1f" % float(v)) if v != null else (_human_why(i) if _human_why(i) != "" and perm in ["granted", "built in"] else "—"))
 				out.append({"type": "switch", "label": SENSE_ITEMS[i], "key": "sense-%d" % i, "on": gv,

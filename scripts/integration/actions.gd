@@ -37,15 +37,18 @@ extends RefCounted
 ## (Consents.remember_asked), so a relaunch resumes the senses with no tap and
 ## the card does not come back for them; a permission a later step declares
 ## is not in the record, and brings the card back once. The dialogs are a
-## blink (Senses.open_dialog_round): no hold breaks, nothing is torn down,
-## and the grants are read again when focus comes back -- as on every tick
-## (OS.get_granted_permissions()), so an answer given while the app was paused
-## is seen on resume. From GDScript never asked, denied and blocked look
-## alike; the asked record tells them apart as far as they can be: not
-## granted and never asked is "never asked" (the card on 01), not granted
+## blink (Senses.open_dialog_round, waiting for each asked permission's
+## answer): no hold breaks, nothing is torn down; a real screen-off during
+## them is still screen off (Senses: the engine's frames stop). The grants are
+## read on every tick (OS.get_granted_permissions()), so an answer given while
+## the app was paused is seen on resume. From GDScript never asked, denied
+## and blocked look alike, and the OS's history is not GDScript's to know
+## (another build, adb or Settings may have asked or answered before): the
+## asked record says only whether THIS app's Allow all tap is known. Not
+## granted with no tap on record is "unknown" (the card on 01); not granted
 ## after the tap is "denied: open Settings" (02's tile, 08's row; a tap opens
-## Android's page for the app through IxLoc.open_settings). On a desktop there
-## is no permission system: the tap itself is the person's yes.
+## Android's page for the app through IxLoc.open_settings). On a desktop
+## there is no permission system: the tap itself is the person's yes.
 ##
 ## MOTION AND COMPASS INTO THE BRAIN (D32). halteres(now) hands the brain
 ## every motion row of the live senses since the last beat, each with its
@@ -152,7 +155,9 @@ const CARD_ACCEPT: String = "Allow all"
 const SIGHT_ABSENT: String = "no camera reader in this build (motion in view is not read)"
 const PLACE_ABSENT: String = "no coarse place on this device: the ixloc plugin is not here"
 const PEOPLE_ABSENT: String = "the mesh is not started (Connect)"
-const NEVER_ASKED: String = "never asked: Allow all is on 01"
+## Not granted, and no Allow all tap of this app on record: whether Android
+## asked before is unknown.
+const UNKNOWN: String = "unknown: not granted, and no Allow all tap on record (Allow all is on 01)"
 const DENIED: String = "denied: open Settings"
 const ASKING: String = "asked the OS: Android's dialog is open"
 const MIC_CLOSED: String = "closed: the microphone opens only during a sound skill or a shared act"
@@ -1002,12 +1007,13 @@ func _mic_granted() -> bool:
 	return _granted("sound")
 
 
-## Why a declared sense reads nothing while not granted: never asked (the card
-## on 01), asked with the dialogs still up (never a denial the person has not
-## given), or asked and not granted (denied or blocked: open Settings).
+## Why a declared sense reads nothing while not granted: unknown (no Allow all
+## tap on record: the card on 01), asked with the dialogs still up (never a
+## denial the person has not given), or asked and not granted (denied or
+## blocked: open Settings).
 func _not_granted_why(sense: String) -> String:
 	if not asked().has(String(DECLARED.get(sense, ""))):
-		return NEVER_ASKED
+		return UNKNOWN
 	return ASKING if _round_open() else DENIED
 
 
@@ -1033,8 +1039,9 @@ func grants() -> Dictionary:
 
 
 ## Each sense's permission state, as 02's tiles and 08's rows name it:
-## "granted", "denied" (asked, not granted: denied or blocked), "asked" (the
-## dialogs are still up), "never asked",
+## "granted", "denied" (this app's Allow all asked, not granted: denied or
+## blocked), "asked" (the dialogs are still up), "unknown" (not granted, no
+## Allow all tap on record: what Android did before is not known here),
 ## "no reader" (none in this build or on this device), "built in" (no
 ## permission: motion and compass, the prompt, the mesh until step B6).
 func permissions() -> Dictionary:
@@ -1048,15 +1055,15 @@ func permissions() -> Dictionary:
 		elif _granted(sense):
 			out[sense] = "granted"
 		elif not asked().has(String(DECLARED[sense])):
-			out[sense] = "never asked"
+			out[sense] = "unknown"
 		else:
 			out[sense] = "asked" if _round_open() else "denied"
 	return out
 
 
-## The declared permissions that can be asked and never were (not granted, not
-## in the asked record): while any is, Allow all is due on 01.
-func never_asked() -> PackedStringArray:
+## The declared permissions not granted with no Allow all tap of this app on
+## record: while any is, Allow all is due on 01.
+func not_on_record() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	var had: PackedStringArray = asked()
 	for sense in DECLARED:
@@ -1066,11 +1073,13 @@ func never_asked() -> PackedStringArray:
 	return out
 
 
-## 01's one card: due while a permission was never asked; its words name the
-## senses whose readers ship in this build (intent.md section 6).
+## 01's one card: due while a permission is not granted and no Allow all tap
+## is on record for it; its words name the senses whose readers ship in this
+## build (intent.md section 6).
 func allow_all_card() -> Dictionary:
-	return {"due": not never_asked().is_empty(), "text": "Let Hexy sense: " + ", ".join(CARD_SENSES),
-		"line2": CARD_LINE2, "accept": CARD_ACCEPT, "never_asked": never_asked()}
+	var unasked: PackedStringArray = not_on_record()
+	return {"due": not unasked.is_empty(), "text": "Let Hexy sense: " + ", ".join(CARD_SENSES),
+		"line2": CARD_LINE2, "accept": CARD_ACCEPT, "not_on_record": unasked}
 
 
 ## THE ONE REQUESTER (see the header). One OS request for every declared

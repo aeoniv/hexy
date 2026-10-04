@@ -98,7 +98,7 @@ class FakeBackend:
 				"no location source: the ixloc plugin is not in this build", "the mesh is not started (Connect)", null],
 			"frame": {"place": null, "time": {"t_ms": 0}, "body": {"moving": body >= 0.5, "level": body, "source": "live_body"}},
 			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": true, "prompt": true},
-			"permissions": {"sight": "no reader", "sound": "never asked", "body": "built in", "place": "no reader", "people": "built in", "prompt": "built in"},
+			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "built in", "prompt": "built in"},
 			"allow_all": {"due": true, "text": "Let Hexy sense: motion, compass, coarse place",
 				"line2": "the microphone is used only during a sound skill or a shared act", "accept": "Allow all"},
 			"sensed": [], "teach": teach, "learn": learn, "skills": [skill], "records": [skill.duplicate()],
@@ -568,14 +568,14 @@ func _test_backend() -> void:
 	var v2: Dictionary = m.face_view(2)
 	var tiles: Array = v2["tiles"]
 	check(String(v2["button"]) == "" and (v2["not_granted"] as PackedStringArray).has("sound") and not bool(v2["absent"]),
-		"02: body live and the mic never asked -> no Allow all on 02")
-	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "never asked" and tiles[0]["hint"] == "no reader in this build"
+		"02: body live and the mic unknown (no Allow all tap on record) -> no Allow all on 02")
+	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "unknown" and tiles[0]["hint"] == "no reader in this build"
 		and tiles[4]["hint"] == "Connect" and not tiles.any(func(t): return t["hint"] == "+ install"),
-		"02 tiles: body 0.7, sound 'never asked', sight 'no reader in this build', people 'Connect'; no '+ install' where it is not the reason")
+		"02 tiles: body 0.7, sound 'unknown', sight 'no reader in this build', people 'Connect'; no '+ install' where it is not the reason")
 	var n_calls: int = fb.calls.size()
 	m.face_tap({"do": "tile", "i": 1}, 1000)
-	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: never asked · Allow all is on 01",
-		"02: tapping the never-asked mic tile asks nothing and says Allow all is on 01 (%s)" % m.chat_line(1000)["text"])
+	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: unknown · Allow all is on 01",
+		"02: tapping the mic tile with no Allow all tap on record asks nothing and says Allow all is on 01 (%s)" % m.chat_line(1000)["text"])
 	m.face_tap({"do": "tile", "i": 0}, 1100)
 	check(String(m.chat_line(1100)["text"]) == "Hexy · camera: no reader in this build · feeds no line yet · only during a shared shot",
 		"02: a tile with no reader says so, and when it would read (%s)" % m.chat_line(1100)["text"])

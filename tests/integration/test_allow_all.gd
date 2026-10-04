@@ -1,11 +1,13 @@
 extends SceneTree
 ## OWN TEST (build-order step B3; AC-P1a, AC-P1b, AC-P1c, AC-P1e, AC-I17,
 ## AC-P4d, AC-P4l): ALLOW ALL, the one card and the one request.
-##   - the card: the first and only card on 01 while a permission was never
-##     asked; its words name exactly the senses whose readers ship in this
-##     build (intent.md section 6); one button, Allow all, no Not now; a swipe
-##     of 40 px folds it for this launch, and the next launch (a new screen
-##     model) shows it again while a permission was never asked;
+##   - the card: the first and only card on 01 while a permission is not
+##     granted and no Allow all tap is on record for it (its state "unknown",
+##     never "never asked": what Android did before is not knowable here); its
+##     words name exactly the senses whose readers ship in this build
+##     (intent.md section 6); one button, Allow all, no Not now; a swipe of
+##     40 px folds it for this launch, and the next launch (a new screen
+##     model) shows it again while that holds;
 ##   - one tap, ONE OS request, and the declared permissions are exactly the
 ##     merged manifest's dialog permissions for the plugins turned on
 ##     (tests/android/test_android_manifest.gd's readers);
@@ -162,9 +164,22 @@ func _android_round() -> void:
 		"its words name exactly the senses that ship: '%s' / '%s'" % [card.text, card.sub])
 	check(card.accept == "Allow all" and card.dismiss == "" and not str(card).contains("Not now"),
 		"one button, Allow all; no Not now")
-	check(out.permissions.sound == "never asked" and out.permissions.place == "never asked"
-		and String(out.human_why[1]) == ActionsScript.NEVER_ASKED and String(out.human_why[3]) == ActionsScript.NEVER_ASKED,
-		"before the tap: the microphone and coarse place read never asked")
+	# No local record: GDScript cannot know whether Android asked before (another
+	# build, adb, Settings), so the state is unknown; the record only says this
+	# app's Allow all tap is not known yet.
+	var actions_script: Script = ActionsScript
+	var unknown_why: String = String(actions_script.get_script_constant_map().get("UNKNOWN", ""))
+	check(out.permissions.sound == "unknown" and out.permissions.place == "unknown" and unknown_why != ""
+		and String(out.human_why[1]) == unknown_why and String(out.human_why[3]) == unknown_why,
+		"before the tap, with no record: the microphone and coarse place read unknown (%s / %s)" % [out.permissions.sound, out.permissions.place])
+	var tiles0: Array = m.face_view(2).tiles
+	check(tiles0[1].foot == "unknown" and tiles0[1].status == "unknown" and tiles0[3].foot == "unknown",
+		"02's tiles keep their look, only the value is honest: 'unknown' (%s / %s)" % [tiles0[1].foot, tiles0[1].status])
+	m.out_open = "Add-ons"
+	var said: String = str(out) + str(m.face_view(2)) + str(m.face_view(8)) + m.tile_line(1)
+	m.out_open = ""
+	check(not said.contains("never asked") and not said.contains("never_asked"),
+		"nothing on the tick or the screen claims 'never asked'")
 	check(ring.senses.screen_on() and out.X != null, "Hexy is alive under the card (a tick, a figure)")
 	check(m.go(2, t + 1) and m.state == 2, "turned to 02")
 	check(not m.card_view().visible or m.card_view().kind != "permission", "02 carries no Allow all card")
@@ -181,7 +196,7 @@ func _android_round() -> void:
 	next_launch.update(ring.tick(t + 500), t + 500)
 	next_launch.go(1, t + 500)
 	check(next_launch.card_view().visible and next_launch.card_view().kind == "permission",
-		"the next launch: the card is back while a permission was never asked")
+		"the next launch: the card is back while a permission has no Allow all tap on record")
 	check(requests.is_empty(), "nothing was asked before the tap")
 
 	# AC-P1b: one tap, one OS request; consents saved; the round opens.
@@ -348,15 +363,15 @@ func _relaunch() -> void:
 		"the senses resume with no tap: coarse place armed")
 	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "the microphone stays closed")
 	ring.close()
-	# A later step declares a permission this install never asked: the card returns once.
+	# A later step declares a permission with no Allow all tap on record: the card returns once.
 	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC]}
 	var f := FileAccess.open(Consents.path(), FileAccess.WRITE)
 	f.store_string(JSON.stringify(doc))
 	f.close()
 	var later = _android_ring([MIC], requests, FakeLoc.new(), clock)
 	out = later.tick(9_002_000)
-	check(out.allow_all.due == true and Array(out.allow_all.never_asked) == [PLACE],
-		"a permission not in the asked record brings the card back (%s)" % str(out.allow_all.never_asked))
+	check(out.allow_all.due == true and Array(out.allow_all.get("not_on_record", [])) == [PLACE] and out.permissions.place == "unknown",
+		"a permission with no Allow all tap on record reads unknown and brings the card back (%s)" % str(out.allow_all.get("not_on_record")))
 	later.act("allow_all")
 	check(requests.size() == 2 and later.tick(9_003_000).allow_all.due == false, "one more tap, one more request, and it is gone")
 	later.close()

@@ -19,9 +19,11 @@ extends RefCounted
 ## toggle things off is very annoying) and records which permissions its one
 ## OS request covered, so a later launch resumes the senses with no tap and
 ## the card does not come back for those permissions. From GDScript a
-## permission never asked, denied and blocked look alike; this record is what
-## tells "never asked" (the card on 01) from "asked and not granted" (denied:
-## open Settings, on 02 and 08).
+## permission never asked, denied and blocked look alike, and what Android did
+## before this record existed is not knowable here: the record says only
+## whether THIS app's Allow all tap is known. With none, a permission not
+## granted reads "unknown" (the card on 01); after the tap, "asked and not
+## granted" (denied: open Settings, on 02 and 08).
 ##
 ## IT NEVER CROSSES THE WIRE. Nothing in this file, and nothing that reads
 ## it, may put a consent on a signal, a mesh event or a socket.
