@@ -2,6 +2,7 @@ package com.ix64.hexy.loc
 
 import android.Manifest
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorEvent
@@ -9,10 +10,11 @@ import android.hardware.SensorEventListener
 import android.hardware.SensorManager
 import android.hardware.GeomagneticField
 import android.location.Location
+import android.net.Uri
 import android.os.Looper
+import android.provider.Settings
 import android.util.Log
 import android.view.Surface
-import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import com.google.android.gms.location.FusedLocationProviderClient
 import com.google.android.gms.location.LocationCallback
@@ -44,7 +46,7 @@ import kotlin.math.sin
  * `./gradlew exportAllAars` copies this string into addons/ixloc/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixloc/1"
+const val PLUGIN_VERSION = "ixloc/2"
 
 /**
  * Where the owner's *body* is, and which way it is facing, for
@@ -87,11 +89,17 @@ const val PLUGIN_VERSION = "ixloc/1"
  * when they have moved, so a phone lying still on a table is silent instead of
  * pushing 50 samples a second into GDScript.
  *
- * Permission flow mirrors IxMesh: ask in-app with ActivityCompat, retry from
- * onMainRequestPermissionsResult, and catch a dialog answered while Godot was
- * paused in onMainResume. A denial is a state, not a crash: the plugin stays
- * quiet, available() keeps answering true (the plugin *is* here), and Geo
- * simply has no position to share.
+ * PERMISSION: COARSE PLACE ONLY, AND NEVER ASKED HERE (build-order step B3,
+ * D33). The port's one requester is the shell's Allow all
+ * (scripts/integration/actions.gd), whose one OS request covers every declared
+ * permission; this plugin only CHECKS the grant. start() with no grant waits:
+ * the updates start from onMainRequestPermissionsResult (any request's answer)
+ * or onMainResume (a dialog answered while Godot was paused). A denial is a
+ * state, not a crash: the plugin stays quiet, available() keeps answering true
+ * (the plugin *is* here), and nothing has a place. ixloc/2: FINE location is
+ * neither declared (addons/ixloc/export_plugin.gd) nor asked; has_permission()
+ * replaces has_fine_permission(); open_settings() opens this app's own page in
+ * Android's settings, where a denied permission is given back.
  */
 class IxLoc(godot: Godot) : GodotPlugin(godot) {
 
@@ -156,7 +164,6 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 
 	companion object {
 		private const val TAG = "IxLoc"
-		private const val PERMISSION_REQUEST_CODE = 6402
 
 		/** Idle: the dial is shut, nobody is being walked anywhere. */
 		private const val LOW_INTERVAL_MS = 10000L
@@ -268,62 +275,62 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 	)
 
 	/**
-	 * Fine *and* coarse, in that order, in one dialog.
-	 *
-	 * Android treats these as one runtime choice: the system shows "Precise" and
-	 * "Approximate" and grants COARSE alone if the user picks approximate. Asking
-	 * for both is how you get the precise option offered at all — and both are
-	 * now declared in the merged manifest (addons/ixloc/export_plugin.gd), which
-	 * is the other half of the fix. Asking for a permission the manifest does not
-	 * declare is an instant silent denial, which is exactly what used to happen.
-	 *
-	 * Granting only approximate is a supported outcome, not a failure: the fused
-	 * provider reports acc≈2000 m, Geo.is_placeable() refuses it, and the app
-	 * behaves precisely as it did before this change.
+	 * COARSE ONLY (D33). Place is used for one thing, to tell a place never
+	 * visited, and a ~2 km fix tells it; no precise and no background location
+	 * is declared or asked. The fused provider answers a coarse grant with
+	 * coarse fixes whatever priority is asked.
 	 */
-	private fun requiredPermissions(): Array<String> = arrayOf(
-		Manifest.permission.ACCESS_FINE_LOCATION,
-		Manifest.permission.ACCESS_COARSE_LOCATION,
-	)
-
 	private fun granted(permission: String): Boolean {
 		val ctx = activity ?: return false
 		return ContextCompat.checkSelfPermission(ctx, permission) ==
 			PackageManager.PERMISSION_GRANTED
 	}
 
-	private fun hasFine(): Boolean = granted(Manifest.permission.ACCESS_FINE_LOCATION)
-
 	private fun hasAnyLocationPermission(): Boolean =
-		granted(Manifest.permission.ACCESS_COARSE_LOCATION) || hasFine()
+		granted(Manifest.permission.ACCESS_COARSE_LOCATION)
 
 	/** True when the plugin is present and can be asked. Never a fix claim. */
 	@UsedByGodot
 	fun available(): Boolean = activity != null
 
-	/** For the log and for Geo: did we actually get precise location? */
+	/** The coarse grant, checked, never asked: the GDScript adapter's gate. */
 	@UsedByGodot
-	fun has_fine_permission(): Boolean = hasFine()
+	fun has_permission(): Boolean = hasAnyLocationPermission()
+
+	/**
+	 * THIS APP'S OWN PAGE IN ANDROID'S SETTINGS, where a denied or blocked
+	 * permission is given back (02's and 08's "denied: open Settings"). Opens a
+	 * page; asks nothing. False when there is no activity to start it from.
+	 */
+	@UsedByGodot
+	fun open_settings(): Boolean {
+		val act = activity ?: return false
+		return try {
+			val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+				Uri.fromParts("package", act.packageName, null))
+			intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+			runOnUiThread { act.startActivity(intent) }
+			true
+		} catch (t: Throwable) {
+			Log.w(TAG, "open_settings", t)
+			false
+		}
+	}
 
 	@UsedByGodot
 	fun start() {
-		val activity = activity ?: return
+		activity ?: return
 		startHeading()
 		// THE HANDSHAKE. Whatever the sensor has already said, say it again now,
 		// because *now* is the first moment anybody is listening. See below.
 		announceHeadingState("start()")
-		if (!hasFine()) {
-			// Re-ask even when COARSE is already held: the old build asked for
-			// coarse only, so an upgrade install arrives holding exactly the
-			// permission that cannot place anyone.
-			Log.i(TAG, "requesting location permission (fine + coarse)")
+		if (!hasAnyLocationPermission()) {
+			// No request here (the shell's Allow all is the one requester): the
+			// updates start when a grant arrives, on a request's answer or on
+			// resume.
+			Log.i(TAG, "coarse location not granted; waiting for a grant")
 			pendingStart = true
-			runOnUiThread {
-				ActivityCompat.requestPermissions(
-					activity, requiredPermissions(), PERMISSION_REQUEST_CODE
-				)
-			}
-			if (!hasAnyLocationPermission()) return
+			return
 		}
 		startUpdates()
 	}
@@ -367,7 +374,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		if (running) return
 		if (!hasAnyLocationPermission()) return
 		running = true
-		Log.i(TAG, "location permission granted (fine=${hasFine()}); " +
+		Log.i(TAG, "coarse location granted; " +
 			"starting updates, mode=" + (if (highAccuracy) "high" else "balanced"))
 		client = LocationServices.getFusedLocationProviderClient(activity)
 		val request = buildRequest()
@@ -400,18 +407,15 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		}
 	}
 
+	/** Any request's answer (the shell's Allow all asks for every declared permission). */
 	override fun onMainRequestPermissionsResult(
 		requestCode: Int, permissions: Array<out String>?, grantResults: IntArray?
 	) {
-		if (requestCode != PERMISSION_REQUEST_CODE) return
+		if (!pendingStart) return
 		if (hasAnyLocationPermission()) {
-			if (!hasFine()) Log.w(TAG,
-				"only approximate location granted — fixes will be ~2000 m and " +
-					"nothing will be placeable; this is a state, not an error")
 			startUpdates()
 		} else {
-			Log.w(TAG, "location denied — presence stays screen-relative")
-			pendingStart = false
+			Log.w(TAG, "coarse location not granted — no place")
 		}
 	}
 
