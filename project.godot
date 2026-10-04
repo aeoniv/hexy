@@ -4,8 +4,16 @@
 ;
 ; Card p0.shell writes only what an empty project needs. No main scene, no
 ; autoload, no icon, no editor plugin: none of their files exist yet.
-;   step 3   adds  [editor_plugins] for the add-ons under addons/
 ;   the card that adds icon.png sets config/icon
+;
+; Android plugins (build-order B2): a plugin is turned on here only by the step
+; that ships its reader, so the merged manifest never asks for a permission
+; nothing reads (tests/android/test_android_manifest.gd):
+;   ixmnn   on from B2   (the model, the brain's native step and encode, the mic)
+;   ixloc   off until B3 (coarse place)
+;   ixmesh  off until B6 (the mesh over Google Nearby)
+; config/version is the base the export stamps with the commit
+; (tools/android/stamp_version.py); the stamp is never committed.
 
 config_version=5
 
@@ -13,7 +21,7 @@ config_version=5
 
 config/name="Hexy"
 run/main_scene="res://scenes/hexy.tscn"
-config/version="0.0.0"
+config/version="0.1.0"
 config/features=PackedStringArray("4.7", "Mobile")
 config/quit_on_go_back=false
 
@@ -41,3 +49,7 @@ sensors/enable_accelerometer=true
 sensors/enable_gravity=true
 sensors/enable_gyroscope=true
 sensors/enable_magnetometer=true
+
+[editor_plugins]
+
+enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg")
