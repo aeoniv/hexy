@@ -1,4 +1,7 @@
-extends MainLoop
+extends SceneTree
+## (batch1 fix 2) A SceneTree, so the file run alone ends with quit(code): exit
+## 1 when any check failed, the same answer the runner reads from its FAIL lines
+## (a MainLoop that returns true from _process always exits 0).
 
 const FlyMushroomBodyScript := preload("res://scripts/logic/brain/fly_mushroom_body.gd")
 const FlyGiantFiberScript := preload("res://scripts/logic/brain/fly_giant_fiber.gd")
@@ -23,7 +26,7 @@ func check(condition: bool, msg: String) -> void:
 		printerr("  FAIL: %s" % msg)
 
 
-func _process(_delta: float) -> bool:
+func _initialize() -> void:
 	print("HEXY_TEST: Running Full Drosophila Connectome Test Suite...")
 	_test_mushroom_body()
 	_test_giant_fiber()
@@ -35,7 +38,9 @@ func _process(_delta: float) -> bool:
 	print("Passed: %d, Failed: %d" % [passes, failures])
 	if failures == 0:
 		print("=== ALL PASS === (Full Fly Brain Verified)")
-	return true
+	else:
+		print("=== FAILURES === (%d failed checks: exit 1)" % failures)
+	quit(0 if failures == 0 else 1)
 
 
 func _test_mushroom_body() -> void:
