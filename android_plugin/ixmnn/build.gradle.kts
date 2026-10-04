@@ -73,14 +73,8 @@ android {
 dependencies {
 	implementation("androidx.core:core-ktx:1.15.0")
 
-	// The one-shot back lens (IxLens, Phase 6). Same CameraX version ixbody
-	// pins — two plugins in one APK resolving to two CameraX versions is a
-	// dependency fight nobody wins, and the front and back lenses have no
-	// reason to disagree about which library they are.
-	val cameraX = "1.4.1"
-	implementation("androidx.camera:camera-core:$cameraX")
-	implementation("androidx.camera:camera-camera2:$cameraX")
-	implementation("androidx.camera:camera-lifecycle:$cameraX")
+	// No CameraX: the original declared it for a back lens (IxLens) whose
+	// source is not in this module; the camera comes with step B11.
 
 	testImplementation("junit:junit:4.13.2")
 	testImplementation("org.json:json:20240303")

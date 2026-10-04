@@ -1,12 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-	<!-- Permissions for mic observation and foreground service -->
+	<!-- The microphone, and only the microphone. Its reader ships in this
+	     plugin (AudioCapture, opened by audio_capture_start while Hexy is on
+	     screen, during a sound skill or a shared act: D34), so this is the one
+	     place RECORD_AUDIO is declared; export_presets.cfg does not declare it
+	     again (each permission is declared in exactly one plugin).
+
+	     Removed in the port (build-order step B2), each with its reason:
+	       FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and the
+	         HexyMicForegroundService element: the service that keeps Hexy
+	         running off screen comes with step B13; the microphone opens only
+	         while Hexy is on screen;
+	       POST_NOTIFICATIONS: the notification belonged to that service
+	         (step B13);
+	       ACTIVITY_RECOGNITION: no reader of the step sensors ships. -->
 	<uses-permission android:name="android.permission.RECORD_AUDIO" />
-	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
-	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-	<uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
 	<application>
 		<!-- See ixmesh's manifest: this meta-data is the only thing that makes
@@ -14,10 +23,5 @@
 		<meta-data
 			android:name="org.godotengine.plugin.v2.IxMnn"
 			android:value="com.ix64.hexy.mnn.IxMnn" />
-
-		<service
-			android:name="com.ix64.hexy.mnn.HexyMicForegroundService"
-			android:exported="false"
-			android:foregroundServiceType="microphone" />
 	</application>
 </manifest>

@@ -286,22 +286,6 @@ class AudioCaptureTest {
     }
 
     @Test
-    fun testGenerationRegistryIgnoresStaleStopAndDestroy() {
-        val registry = GenerationRegistry<Any>()
-        val oldOwner = Any()
-        val newOwner = Any()
-        val oldGeneration = registry.register(oldOwner) {}
-        val newGeneration = registry.register(newOwner) {}
-
-        assertFalse(registry.clear(oldGeneration))
-        assertEquals(null, registry.consume(oldGeneration))
-        assertTrue(registry.ownerFor(newGeneration) === newOwner)
-        assertTrue(registry.matches(newOwner, newGeneration))
-        assertTrue(registry.clear(newGeneration))
-        assertEquals(null, registry.ownerFor(newGeneration))
-    }
-
-    @Test
     fun testPendingStopEmitsTerminalStopped() {
         val states = mutableListOf<String>()
         val capture = AudioCapture(

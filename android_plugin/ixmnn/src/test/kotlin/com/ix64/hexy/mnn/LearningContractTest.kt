@@ -12,7 +12,8 @@ class LearningContractTest {
 		val root = JSONObject(LearningContract.capabilities(nativeRuntimeLoaded = true))
 		assertEquals(1, root.getInt("schema_version"))
 		assertEquals("ixmnn", root.getString("provider"))
-		assertEquals("ixmnn/8", root.getString("plugin_version"))
+		// The stray "ixmnn/8" (the plugin answers ixmnn/9): pinned to the one constant.
+		assertEquals(PLUGIN_VERSION, root.getString("plugin_version"))
 		assertFalse(root.getBoolean("available"))
 		assertEquals("mnn_train_runtime_missing", root.getString("reason_code"))
 

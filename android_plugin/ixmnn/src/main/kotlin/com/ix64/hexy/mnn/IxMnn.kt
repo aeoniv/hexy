@@ -107,70 +107,21 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@Volatile private var embedDim = 0
 	@Volatile private var chatHandle = 0L
 	private val streaming = AtomicBoolean(false)
-	private data class PendingAudioStart(
-		val sessionId: String,
-		val anchorMono: Double,
-		val anchorElapsedNs: Long
-	)
-	private val audioStartLock = Any()
-	private var pendingAudioStart: PendingAudioStart? = null
-	private var foregroundGeneration = 0L
-
-	private val audioCapture: AudioCapture by lazy {
+	// The microphone opens while Hexy is on screen, during a sound skill or a
+	// shared act (D34), so capture starts here directly. The original routed it
+	// through a microphone foreground service with a notification; that
+	// service, its two foreground-service permissions and its notification are
+	// gone from the port until step B13 brings back the one service that keeps
+	// Hexy running off screen.
+	private val audioCaptureDelegate = lazy {
 		AudioCapture(
 			activityProvider = { activity },
 			onObservation = { obsJson -> emitSignal("audio_observation", obsJson) },
 			onState = { state -> emitSignal("audio_state", state) },
-			onError = { code, msg ->
-				emitSignal("audio_error", code, msg)
-				val generation = synchronized(audioStartLock) {
-					foregroundGeneration.also { foregroundGeneration = 0L }
-				}
-				if (generation != 0L) {
-					activity?.let { HexyMicForegroundService.stopService(it, foregroundOwner, generation) }
-				}
-			}
+			onError = { code, msg -> emitSignal("audio_error", code, msg) }
 		)
 	}
-
-	private val foregroundOwner: HexyMicForegroundService.CaptureOwner = object : HexyMicForegroundService.CaptureOwner {
-		override fun onMicForegroundReady(generation: Long): Boolean {
-			val request = synchronized(audioStartLock) {
-				if (foregroundGeneration != generation) null
-				else pendingAudioStart.also { pendingAudioStart = null }
-			} ?: return false
-			return audioCapture.start(request.sessionId, request.anchorMono, request.anchorElapsedNs)
-		}
-
-		override fun onMicForegroundStartFailed(generation: Long, message: String) {
-			val isCurrent = synchronized(audioStartLock) {
-				if (foregroundGeneration != generation) false
-				else {
-					foregroundGeneration = 0L
-					pendingAudioStart = null
-					true
-				}
-			}
-			if (!isCurrent) return
-			emitSignal("audio_error", AudioCapture.ERROR_FOREGROUND_SERVICE, "Microphone foreground service failed: $message")
-			emitSignal("audio_state", "stopped")
-		}
-
-		override fun onMicForegroundLost(generation: Long) {
-			val state = synchronized(audioStartLock) {
-				if (foregroundGeneration != generation) null
-				else Pair(pendingAudioStart != null, audioCapture.isRunning()).also {
-					foregroundGeneration = 0L
-					pendingAudioStart = null
-				}
-			}
-			val (hadPending, wasRunning) = state ?: return
-			audioCapture.stop(emitStoppedIfIdle = true)
-			if (hadPending || wasRunning) {
-				emitSignal("audio_error", AudioCapture.ERROR_FOREGROUND_SERVICE, "Microphone foreground service stopped")
-			}
-		}
-	}
+	private val audioCapture: AudioCapture by audioCaptureDelegate
 
 	override fun getPluginName() = "IxMnn"
 
@@ -980,12 +931,9 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 				"granted"
 			} else {
 				ui {
-					val perms = mutableListOf(Manifest.permission.RECORD_AUDIO)
-					if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-						act.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-						perms.add(Manifest.permission.POST_NOTIFICATIONS)
-					}
-					act.requestPermissions(perms.toTypedArray(), MIC_PERMISSION_REQUEST)
+					// The microphone only: the notification permission belonged to
+					// the foreground service, which the port does not ship (step B13).
+					act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION_REQUEST)
 					emitSignal("mic_state", "permission")
 				}
 				"denied"
@@ -1181,30 +1129,14 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			return false
 		}
 		if (audioCapture.isRunning()) return true
-		synchronized(audioStartLock) {
-			if (pendingAudioStart != null) return true
-			pendingAudioStart = PendingAudioStart(sessionId, anchorMono, anchorElapsedNs)
-		}
-		// Capture is deliberately deferred until the service confirms that
-		// startForeground() succeeded. True means this request was accepted;
+		// Started directly: the activity is on screen, which is the only time
+		// the port opens the microphone. True means capture is starting;
 		// audio_state("running") is the authoritative startup result.
-		return HexyMicForegroundService.startService(act, foregroundOwner) { generation ->
-			synchronized(audioStartLock) { foregroundGeneration = generation }
-		}
+		return audioCapture.start(sessionId, anchorMono, anchorElapsedNs)
 	}
 
 	@UsedByGodot
-	fun audio_capture_stop(): Boolean {
-		val generation = synchronized(audioStartLock) {
-			pendingAudioStart = null
-			foregroundGeneration.also { foregroundGeneration = 0L }
-		}
-		val stopped = audioCapture.stop(emitStoppedIfIdle = generation != 0L)
-		if (generation != 0L) {
-			activity?.let { HexyMicForegroundService.stopService(it, foregroundOwner, generation) }
-		}
-		return stopped
-	}
+	fun audio_capture_stop(): Boolean = audioCapture.stop()
 
 	@UsedByGodot
 	fun audio_capture_set_preempted(preempted: Boolean) {
@@ -1226,14 +1158,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		if (learningServiceDelegate.isInitialized()) learningService.close()
 		IxMnnNative.learningProgressSink = null
 		if (motionTrainingCaptureDelegate.isInitialized()) motionTrainingCapture.shutdown("plugin_destroyed")
-		val generation = synchronized(audioStartLock) {
-			pendingAudioStart = null
-			foregroundGeneration.also { foregroundGeneration = 0L }
-		}
 		audioCapture.stop()
-		if (generation != 0L) {
-			activity?.let { HexyMicForegroundService.stopService(it, foregroundOwner, generation) }
-		}
 		micRelease()
 		sensorManager?.unregisterListener(this)
 		release()
@@ -1244,6 +1169,9 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 
 	override fun onMainPause() {
 		mainForeground = false
+		// Off screen the microphone closes (D34); with no foreground service
+		// Android would hand a background recorder silence anyway.
+		if (audioCaptureDelegate.isInitialized() && audioCapture.isRunning()) audioCapture.stop()
 		if (sensorCaptureServiceDelegate.isInitialized()) sensorCaptureService.shutdown("lifecycle_pause")
 		sensorManager?.unregisterListener(this)
 	}
