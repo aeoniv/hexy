@@ -707,6 +707,8 @@ func _test_real_ring() -> void:
 ## With the tree alive -- the app scene itself (hexy_view, its ring, its
 ## screen) ticking in all 8 states -- no HTTPRequest exists.
 func _test_alive() -> void:
+	var iso: Script = load("res://tests/integration/support/isolate.gd")
+	iso.call("pack_root", "screen")  # the app's first-launch pack copy: this test's folder
 	var app: Node = (load("res://scenes/hexy.tscn") as PackedScene).instantiate()
 	root.add_child(app)
 	await process_frame
@@ -721,6 +723,7 @@ func _test_alive() -> void:
 		"with the app (all 8 states) alive and ticking, no HTTPRequest exists %s" % str(http))
 	app.queue_free()
 	await process_frame
+	iso.call("clean_pack")
 
 
 func _find_http(n: Node, out: Array) -> void:

@@ -4,6 +4,11 @@ const FlyMushroomBodyScript := preload("res://scripts/logic/brain/fly_mushroom_b
 const FlyGiantFiberScript := preload("res://scripts/logic/brain/fly_giant_fiber.gd")
 const FlyCentralComplexScript := preload("res://scripts/logic/brain/fly_central_complex.gd")
 const CharacterScript := preload("res://scripts/logic/brain/character.gd")
+const FlyConnectomeScript := preload("res://scripts/logic/brain/fly_connectome.gd")
+## (B1, fix-pack) The rebuilt pack inside the app. The sketch circuits above
+## load no pack; _test_character_on_real_pack runs the same Character on it.
+const REAL_PACK := "res://packs/ffbrain-flywire-v2"
+const LINE_WORDS: Array[String] = ["reward", "seeking", "arousal", "calm", "heading", "company"]
 
 var passes := 0
 var failures := 0
@@ -24,7 +29,8 @@ func _process(_delta: float) -> bool:
 	_test_giant_fiber()
 	_test_central_complex_goal_vector()
 	_test_character_integration()
-	
+	_test_character_on_real_pack()
+
 	print("\n=== CONNECTOME TEST RESULTS ===")
 	print("Passed: %d, Failed: %d" % [passes, failures])
 	if failures == 0:
@@ -133,3 +139,65 @@ func _test_character_integration() -> void:
 	var bias_clean: PackedFloat64Array = ch.to_q6_bias(false)
 	var bias_habit: PackedFloat64Array = ch.to_q6_bias(true)
 	check(bias_clean.size() == 6 and bias_habit.size() == 6, "to_q6_bias returns 6-element bias vector")
+
+
+## (B1, fix-pack) THE SAME CHARACTER ON THE REBUILT PACK. The checks above run
+## the sketch circuits and load no pack; here the pack inside the app is put on
+## the path and the Character the app builds must come up on it, read every
+## line's cells from its manifest, keep the sketch's integration promises and
+## step the real network.
+func _test_character_on_real_pack() -> void:
+	print("\n• Testing Character on the rebuilt pack (%s)..." % REAL_PACK)
+	var cfg: Variant = JSON.parse_string(FileAccess.get_file_as_string(REAL_PACK.path_join("config.json")))
+	check(cfg is Dictionary, "the rebuilt pack is inside the app")
+	if not (cfg is Dictionary):
+		return
+	FlyConnectomeScript.override_pack_dir = REAL_PACK
+	check(FlyConnectomeScript.why_unavailable() == "", "the rebuilt pack resolves")
+	var ch: RefCounted = CharacterScript.new()
+	var fb: RefCounted = ch.fly_brain
+	check(ch.ffbrain_tier() == "real" and fb.get_script() == FlyConnectomeScript,
+		"Character comes up on the real tier (%s)" % ch.ffbrain_why())
+	if ch.ffbrain_tier() != "real":
+		FlyConnectomeScript.override_pack_dir = ""
+		return
+	check(int(fb.n) == int((cfg as Dictionary).get("n", -1)) and int(fb.n) == 2300,
+		"its network is the pack's %d cells" % int(fb.n))
+	var lines: Array = (cfg as Dictionary).get("lines", [])
+	var counted: Array[String] = []
+	var ok: bool = lines.size() == 6
+	for i in range(mini(6, lines.size())):
+		var w: String = LINE_WORDS[i]
+		var got: int = (fb.roles.get("readout_line_" + w, PackedInt32Array()) as PackedInt32Array).size()
+		var inj: int = (fb.roles.get("sensory_line_" + w, PackedInt32Array()) as PackedInt32Array).size()
+		ok = ok and got > 0 and got == int((lines[i] as Dictionary).get("count", -1)) and inj == got
+		counted.append("%s %d" % [w, got])
+	check(ok, "the app's tier reads the six lines' cells from the pack's manifest (%s)" % ", ".join(counted))
+	check(ch.mushroom_body != null and ch.giant_fiber != null, "Character still has its mushroom body and giant fiber")
+	check(ch.to_q6_bias(false).size() == 6 and ch.to_q6_bias(true).size() == 6, "to_q6_bias still returns 6 values")
+	# The startle on this tier is the pack's giant fibre read-out, not the
+	# sketch's: a looming ramp is fed through the senses, as the escape probe does.
+	var fired: Array = []
+	fb.startled.connect(func(i: float, why: String) -> void: fired.append([i, why]))
+	var init_oa: float = ch.get_fullness(ch.LINE_BREATH)
+	for i in range(40):
+		ch.feed_senses({"looming": minf(1.0, 0.05 * float(i + 1))}, 0.016)
+	check(not fired.is_empty() and ch.get_fullness(ch.LINE_BREATH) > init_oa,
+		"a looming ramp startles the pack's giant fibre (%d) and raises octopamine flight arousal (%.2f -> %.2f)"
+			% [fired.size(), init_oa, ch.get_fullness(ch.LINE_BREATH)])
+	var before: int = int(ch.brain_steps())
+	for i in range(30):
+		ch.feed_senses({"gyro_yaw_rate": 0.3}, 0.016)
+	var st: Dictionary = ch.get_fly_state()
+	check(int(ch.brain_steps()) - before == 30 and String(st.get("tier", "")) == "real",
+		"30 frames step the real network 30 times (tier %s)" % str(st.get("tier")))
+	var finite: bool = is_finite(float(st.get("heading_rad", NAN)))
+	var levels: Array[String] = []
+	for w in LINE_WORDS:
+		var lv: float = fb._mean_of(fb.roles.get("readout_line_" + w, PackedInt32Array()))
+		finite = finite and is_finite(lv) and lv >= 0.0
+		levels.append("%s %.3f" % [w, lv])
+	check(finite, "its heading and the six line read-outs are finite numbers (%s)" % ", ".join(levels))
+	check(fb._mean_of(fb.roles.get("readout_line_heading", PackedInt32Array())) > 0.0,
+		"the heading ring is alive on the real pack: its line reads above zero")
+	FlyConnectomeScript.override_pack_dir = ""
