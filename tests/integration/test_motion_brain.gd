@@ -12,9 +12,13 @@ extends SceneTree
 ##     that pull (the sketch circuits, which run when no pack is installed);
 ##   - with no compass the heading reads absent, never a made-up north; a
 ##     compass that goes quiet makes it absent again;
-##   - on the real pack the bearing reaches the brain's ring every tick; how
-##     far its bump follows is printed (INFO), measured, not asserted (see the
-##     B3 report).
+##   - on the real pack, every tick: the bearing and the motion of that
+##     second are the brain's inputs -- its latched halteres (bearing, accel,
+##     yaw rate) and the connectome's input vector (the compass cosine over the
+##     eight EPG wedges, the giant fibre's shock, the P-EN yaw drive) -- and the
+##     compass drive turns when the compass turns; with no compass, no turn and
+##     no shock the same detectors read nothing.
+## The settled heading on the real pack is tested by the brain slice.
 ## Every file the rings write is in this test's own scratch folder.
 
 const Ring = preload("res://scripts/integration/ring.gd")
@@ -50,7 +54,7 @@ func _initialize() -> void:
 	FlyConnectomeScript.bundled_install_root = _dir.path_join("models")
 	_jolt_on_the_real_pack()
 	_heading_pull_sketch()
-	_heading_on_the_real_pack()
+	_inputs_on_the_real_pack()
 	Input.set_accelerometer(Vector3.ZERO)
 	Input.set_gyroscope(Vector3.ZERO)
 	Input.set_magnetometer(Vector3.ZERO)
@@ -84,11 +88,12 @@ static func _field(deg: float) -> Vector3:
 
 
 ## One second of the phone: FRAMES frames read by the live senses, then the tick.
-## `accel_at` gives frame k's accelerometer; `bearing` the compass (< 0: none).
-func _second(ring: Object, clock: Clock, accel_at: Callable, bearing: float) -> Dictionary:
+## `accel_at` gives frame k's accelerometer; `bearing` the compass (< 0: none);
+## `gyro` the gyroscope over the whole second.
+func _second(ring: Object, clock: Clock, accel_at: Callable, bearing: float, gyro: Vector3 = Vector3.ZERO) -> Dictionary:
 	for k in range(FRAMES):
 		Input.set_accelerometer(accel_at.call(k))
-		Input.set_gyroscope(Vector3.ZERO)
+		Input.set_gyroscope(gyro)
 		Input.set_gravity(GRAVITY)
 		Input.set_magnetometer(_field(bearing) if bearing >= 0.0 else Vector3.ZERO)
 		_t += FRAME_MS
@@ -167,8 +172,12 @@ func _heading_pull_sketch() -> void:
 	ring.close()
 
 
-func _heading_on_the_real_pack() -> void:
-	print("--- the compass into the real pack's ring ---")
+## What this slice hands the real pack, read where the connectome reads it:
+## the halteres the brain latched from the tick's frames, and the input
+## vector of its last cell step (built from the last frame of the second).
+## The settled heading on the real pack is tested by the brain slice.
+func _inputs_on_the_real_pack() -> void:
+	print("--- motion and compass into the real pack's inputs, every tick ---")
 	if not FileAccess.file_exists(REAL_PACK.path_join("weights.csr")):
 		check(false, "the real pack is in the app at %s" % REAL_PACK)
 		return
@@ -176,19 +185,91 @@ func _heading_on_the_real_pack() -> void:
 	_t = 6_000_000
 	var clock: Clock = Clock.fake(_t)
 	var ring = _ring(clock)
-	var ch: Object = ring.brain.character
+	var fb: Object = ring.brain.character.fly_brain
+	check(String(ring.brain.character.ffbrain_tier()) == "real", "the real FlyWire pack is the brain")
+	check(fb._role("sensory_gf").size() > 0 and _wedges(fb) == 8, "the pack names the giant fibre's input and eight EPG compass wedges")
+	# The controls: no compass, no turn, a still phone -- the detectors read
+	# nothing, on a second the connectome really stepped (the first beat steps
+	# nothing: no time has passed yet).
 	var out: Dictionary = _second(ring, clock, _still, -1.0)
-	check(out.heading == null and out.compass == null, "the real pack with no compass: the heading reads absent")
-	var line: String = ""
-	for bearing in [0.0, 90.0]:
-		for s in range(4):
+	var steps: int = int(fb._cell_steps)
+	out = _second(ring, clock, _still, -1.0)
+	check(int(fb._cell_steps) > steps, "a second with no compass: the connectome stepped (%d cell steps)" % (int(fb._cell_steps) - steps))
+	var drive: Vector2 = _compass_drive(fb)
+	check(out.compass == null and out.heading == null and is_nan(float(fb._sketch._heading_deg)) and drive.length() < 1e-5,
+		"no compass: no bearing latched, no compass drive in the inputs (%.6f), the heading reads absent" % drive.length())
+	check(absf(_mean_input(fb, "sensory_gf")) < 0.01 and _pen_drive(fb) == 0.0,
+		"a still phone with no turn: no shock (%.4f) and no yaw drive (%.4f) in the inputs" % [_mean_input(fb, "sensory_gf"), _pen_drive(fb)])
+	# Each tick, the bearing of that second: latched, and the cosine over the
+	# eight wedges points at it; it turns with the compass.
+	var turned: Array = []
+	for bearing in [0.0, 90.0, 225.0]:
+		for s in range(2):
+			steps = int(fb._cell_steps)
 			out = _second(ring, clock, _still, bearing)
-			line += " %.0f->%.0f" % [bearing, float(out.heading)]
-	check(is_equal_approx(float(ch.fly_brain._sketch._heading_deg), 90.0) and out.heading != null,
-		"the bearing reaches the real pack's ring every tick (latched %.1f)" % float(ch.fly_brain._sketch._heading_deg))
-	print("INFO: real pack, bearing -> heading each second:%s" % line)
+			drive = _compass_drive(fb)
+			var at: float = fposmod(rad_to_deg(drive.angle()), 360.0)
+			check(int(fb._cell_steps) > steps and absf(float(fb._sketch._heading_deg) - bearing) < 0.5
+				and drive.length() > 0.01 and _err(at, bearing) < 1.0,
+				"tick at bearing %.0f: stepped, latched %.1f, the compass drive points at %.1f (strength %.3f)" % [bearing, float(fb._sketch._heading_deg), at, drive.length()])
+			turned.append(at)
+	check(_err(float(turned[0]), float(turned[2])) > 89.0 and _err(float(turned[2]), float(turned[4])) > 134.0,
+		"the inputs turn when the compass turns: %s" % str(turned.map(func(a): return snappedf(float(a), 0.1))))
+	# Motion, each tick: a push held over the second is the giant fibre's
+	# shock; a turn is the yaw rate and the P-EN drive.
+	var push: Vector3 = Vector3(0.0, 0.0, -15.0)
+	out = _second(ring, clock, func(_k: int) -> Vector3: return push, 225.0, Vector3(0.0, 0.5, 0.0))
+	var want_gf: float = FlyConnectomeScript.INJECT_GAIN * clampf(absf(push.length() - 9.81) / 15.0, 0.0, 1.0)
+	check(fb._sketch._accel.is_equal_approx(push) and absf(_mean_input(fb, "sensory_gf") - want_gf) < 0.01,
+		"a push held for the tick: accel latched %s, the giant fibre's input %.3f (the shock says %.3f)" % [str(fb._sketch._accel), _mean_input(fb, "sensory_gf"), want_gf])
+	check(is_equal_approx(float(fb._sketch._yaw_rate), 0.5) and _pen_drive(fb) > 0.0,
+		"a turn of 0.5 rad/s: the yaw rate latched (%.2f) and the P-EN drive in the inputs (%.4f)" % [float(fb._sketch._yaw_rate), _pen_drive(fb)])
+	out = _second(ring, clock, _still, 225.0)
+	check(fb._sketch._accel.is_equal_approx(GRAVITY) and absf(_mean_input(fb, "sensory_gf")) < 0.01 and _pen_drive(fb) == 0.0,
+		"the next still tick: the push and the turn are gone from the inputs")
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
+
+
+## The eight EPG compass wedges the pack names.
+static func _wedges(fb: Object) -> int:
+	var n: int = 0
+	for w in range(8):
+		if fb._role("sensory_epg_w%d" % w).size() > 0:
+			n += 1
+	return n
+
+
+## The mean input of a role's cells in the last cell step.
+static func _mean_input(fb: Object, role: String) -> float:
+	var idx: PackedInt32Array = fb._role(role)
+	var input: PackedFloat32Array = fb._input
+	var sum: float = 0.0
+	for i in idx:
+		sum += input[i]
+	return sum / float(idx.size()) if idx.size() > 0 else NAN
+
+
+## The compass drive in the inputs: the eight wedges' means as a population
+## vector (wedge w at w * 45 degrees clockwise from north, as the read-out
+## puts it). A uniform tonic cancels; only a bearing gives it a direction.
+static func _compass_drive(fb: Object) -> Vector2:
+	var v: Vector2 = Vector2.ZERO
+	for w in range(8):
+		var m: float = _mean_input(fb, "sensory_epg_w%d" % w)
+		v += m * Vector2(cos(float(w) * PI * 0.25), sin(float(w) * PI * 0.25))
+	return v
+
+
+## The P-EN yaw drive in the inputs: the sum of its cells' magnitudes.
+static func _pen_drive(fb: Object) -> float:
+	var sum: float = 0.0
+	var input: PackedFloat32Array = fb._input
+	for side in ["l", "r"]:
+		for w in range(8):
+			for i in fb._role("sensory_pen_%s_w%d" % [side, w]):
+				sum += absf(input[i])
+	return sum
 
 
 static func _err(a: float, b: float) -> float:
