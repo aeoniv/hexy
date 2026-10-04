@@ -336,7 +336,7 @@ func before_sample(now_ms: int) -> void:
 	_now_ms = now_ms
 	var r: Object = ring()
 	if r != null and r.senses != null:
-		r.senses.settle_dialog_round(now_ms)  # focus back: the grants below are read again
+		r.senses.settle_dialog_round(now_ms)  # a round no dialog took the focus from ends
 	_follow_place()
 	if not is_instance_valid(live):
 		return
@@ -1095,7 +1095,10 @@ func _allow_all() -> Dictionary:
 	if is_android and not missing.is_empty():
 		asked_now = missing
 		if r != null and r.senses != null:
-			r.senses.open_dialog_round(_now_ms)
+			var waiting: PackedStringArray = PackedStringArray()
+			for sense in missing:
+				waiting.append(String(DECLARED[sense]))
+			r.senses.open_dialog_round(_now_ms, waiting)  # until each has its answer
 		if os_request.is_valid():
 			os_request.call()
 	var saved: bool = true

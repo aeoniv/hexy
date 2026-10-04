@@ -20,7 +20,10 @@ extends SceneTree
 ##     a tap opens Android's page; no card is pinned on 01; Hexy stays alive;
 ##   - resume: a permission answered while the app was paused reads granted
 ##     once focus is back; the dialogs are a blink: focus-out during the round
-##     is not screen off and no hold breaks (outside the round it is, and does);
+##     is not screen off and no hold breaks, however long the dialog is up
+##     (outside the round it is, and does); the round ends at its real end
+##     (every answer in); a real screen-off during the round (the engine's
+##     frames stop) is screen off, in the telemetry too, and the hold breaks;
 ##   - relaunch: a new ring on the same files resumes the senses with no tap
 ##     and no card; a permission a later step adds (not in the asked record)
 ##     brings the card back once;
@@ -287,7 +290,12 @@ func _android_round() -> void:
 
 
 ## The dialogs are a blink: focus-out in the round is not screen off and no
-## hold breaks; outside the round it is screen off and the still hold breaks.
+## hold breaks, however long the person reads the dialog; the round ends at its
+## real end (every answer in, MainLoop.on_request_permissions_result); outside
+## the round a focus-out is screen off and the still hold breaks. A REAL
+## SCREEN-OFF during the round is not a dialog: the activity stops and the
+## engine's frames stop with it (a dialog leaves them running), so the screen
+## reads off -- in screen_on() and in the telemetry -- and the hold breaks.
 func _focus_rule() -> void:
 	print("--- the focus-out rule during the permission round ---")
 	Consents.clear()
@@ -297,6 +305,8 @@ func _focus_rule() -> void:
 	var ring = _android_ring(granted, requests, FakeLoc.new(), clock)
 	ring.actions.providers["body"] = func(_now: int) -> Dictionary:
 		return {"value": 0.1, "source": "accelerometer+gyroscope"}
+	var frames: bool = ring.senses.has_method("engine_frame")
+	check(frames, "the senses hear the engine's frames (a stopped app stops them; a dialog does not)")
 	var t: int = 8_000_000
 	for i in range(4):
 		ring.tick(t)
@@ -307,33 +317,79 @@ func _focus_rule() -> void:
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(ring.senses.screen_on(), "a dialog takes the focus during the round: not screen off")
 	for i in range(3):
+		if frames:
+			ring.senses.engine_frame(t)  # the app runs on under the dialog
 		ring.tick(t)
 		t += 1000
 		clock.advance_ms(1000)
 	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 5.9, "and the still hold does not break (%s)" % str(ring.actions.held.holding(t - 1000)))
-	granted.append(MIC)  # answered while the app was paused
+	check(ring.senses.telemetry_from_input().get("screen_on") == true, "the telemetry says the screen is on under the dialog")
+	# Read for 70 s: a dialog is a dialog for as long as it is up (no window).
+	for i in range(70):
+		if frames:
+			ring.senses.engine_frame(t)
+		t += 1000
+		clock.advance_ms(1000)
+	if frames:
+		ring.senses.engine_frame(t)
+	check(ring.senses.screen_on() and ring.senses.dialog_round_open(), "70 s on the dialog, the frames running: still a blink, the round still open")
+	# The answers arrive (Android's onRequestPermissionsResult, as Godot emits it).
+	granted.append(MIC)
+	emit_signal("on_request_permissions_result", MIC, true)
+	check(ring.senses.dialog_round_open(), "one answer of the two asked: the round stays open")
+	emit_signal("on_request_permissions_result", PLACE, false)
+	check(not ring.senses.dialog_round_open(), "every permission asked has its answer: the round ends there, at its real end")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	var out: Dictionary = ring.tick(t)
-	check(not ring.senses.dialog_round_open() and out.grants.sound == true,
-		"focus back: the round closes and the answer given while paused reads granted")
+	check(out.grants.sound == true and ring.senses.screen_on(), "focus back: the answer given while paused reads granted")
 	t += 1000
 	clock.advance_ms(1000)
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	check(not ring.senses.screen_on(), "outside the round a focus-out is screen off")
+	check(not ring.senses.screen_on(), "after the round a focus-out is screen off at once")
 	ring.tick(t)
 	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
-	# A round whose focus stays out past the grace is leaving after all.
+	# A real screen-off during the round.
 	granted.clear()
 	Consents.clear()
 	ring.actions._asked_here = PackedStringArray()
+	for i in range(4):
+		if frames:
+			ring.senses.engine_frame(t)
+		ring.tick(t)
+		t += 1000
+		clock.advance_ms(1000)
+	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 2.9, "in front again: a new still hold runs")
 	ring.act("allow_all")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
-	clock.advance_ms(30_000)
-	check(ring.senses.screen_on(), "30 s out during the round: still a blink")
-	clock.advance_ms(31_000)
-	check(not ring.senses.screen_on(), "past the 60 s grace: screen off (a pocket, not a dialog)")
+	if frames:
+		ring.senses.engine_frame(t)
+	check(ring.senses.screen_on(), "the dialog is up: a blink")
+	# The power key: the activity stops, no frame runs for 3 s.
+	t += 3000
+	clock.advance_ms(3000)
+	if frames:
+		ring.senses.engine_frame(t)  # the first frame after the stop
+	check(not ring.senses.screen_on(), "the frames stopped while the focus was out: the screen was off, not a dialog")
+	check(ring.senses.telemetry_from_input().get("screen_on") == false, "the telemetry reports the screen off too")
+	ring.tick(t)
+	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks (%s)" % str(ring.actions.held.holding(t)))
+	emit_signal("on_request_permissions_result", MIC, false)
+	emit_signal("on_request_permissions_result", PLACE, false)
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(ring.senses.screen_on() and not ring.senses.dialog_round_open(), "the focus back: the screen is on, the round over")
+	# A round no dialog took the focus from and no answer reached ends by itself.
+	ring.actions._asked_here = PackedStringArray()
+	Consents.clear()
+	ring.act("allow_all")
+	var closed_at: int = -1
+	for i in range(12):
+		t += 1000
+		clock.advance_ms(1000)
+		ring.tick(t)
+		if closed_at < 0 and not ring.senses.dialog_round_open():
+			closed_at = i + 1
+	check(closed_at > 0, "a round with no dialog and no answer closes by itself (after %d s)" % closed_at)
 	ring.close()
 
 

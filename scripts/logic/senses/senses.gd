@@ -144,22 +144,38 @@ var _focused: bool = true
 ## dialogs come up over the app, back to back, and take its focus; the first
 ## prototype's mesh fell over on every dialog until it had a pause grace
 ## (ix64-hexy docs/ROADMAP.md lines 4775 to 4781). So while the round Allow
-## all opened is on (open_dialog_round), a focus-out is not screen off: no
-## hold breaks and nothing is torn down. The round closes (settle_dialog_round,
-## each tick) once focus is back after the dialogs, or when no dialog took the
-## focus within ROUND_NO_DIALOG_MS (everything was already answered). A focus
-## that stays out past PAUSE_GRACE_MS is leaving after all: a dialog never
-## lasts that long, a pocket always does.
-const PAUSE_GRACE_MS: int = 60000
-const ROUND_NO_DIALOG_MS: int = 3000
+## all opened is on (open_dialog_round), a focus-out is the dialog: not screen
+## off, no hold breaks, nothing is torn down -- for as long as the dialog is
+## up, never on a timer.
+## THE ROUND ENDS AT ITS REAL END: every permission it asked has its answer
+## (MainLoop.on_request_permissions_result, which Godot emits from Android's
+## onRequestPermissionsResult; answer_dialog_round), or the focus is back
+## after the dialogs took it (the app resumed: they are gone), or no dialog
+## took the focus and no answer came within ROUND_NO_DIALOG_MS (Android had
+## nothing to show; settle_dialog_round, each tick).
+## A SCREEN-OFF IS NOT A DIALOG. On Godot 4.7.1 a dialog and a screen-off both
+## pause the activity, and the pause brings FOCUS_OUT and APPLICATION_PAUSED
+## together (godot-lib: GodotGLRenderView.onActivityPaused), so neither tells
+## them apart. The stop does: a dialog leaves the app visible and its frames
+## running; a screen going off, or another app taking the whole screen, stops
+## the activity, and the engine's frames stop with it (onActivityStopped
+## pauses the GL thread) while the clock runs on. So a frame gap of
+## STOP_GAP_MS or more while the focus is out (engine_frame) is the app
+## stopped: the screen reads off, round or not, until the focus is back.
+const STOP_GAP_MS: int = 2000
+const ROUND_NO_DIALOG_MS: int = 10000
 ## The engine's own word on focus, round or not.
 var _focus_raw: bool = true
 var _round_open: bool = false
 var _round_ms: int = -1
 ## Focus went out while the round was open (a dialog came up).
 var _round_out: bool = false
-## When focus last went out, on the one clock; -1 never.
-var _out_ms: int = -1
+## The permissions the round still waits an answer for.
+var _round_wait: PackedStringArray = PackedStringArray()
+## The engine's frames stopped while the focus was out: the app was stopped.
+var _stopped: bool = false
+## The last engine frame, on the one clock; -1 none yet.
+var _frame_ms: int = -1
 
 
 func _init() -> void:
@@ -208,48 +224,90 @@ func _on_config_changed(key: String, value: Variant) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_FOCUS_IN:
 		_focus_raw = true
+		_stopped = false
 		_focused = true
+		if _round_open and _round_out:
+			_close_round()  # the app resumed after its dialogs: they are gone
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT:
 		_focus_raw = false
-		_out_ms = Clock.now_ms()
 		if _round_open:
 			_round_out = true  # a dialog of the round: a blink
 		else:
 			_focused = false
 
 
+## The engine's frames, on the one clock (a Senses outside the tree is told
+## nothing, and a test calls engine_frame with its own clock).
+func _process(_delta: float) -> void:
+	engine_frame(Clock.now_ms())
+
+
+## One engine frame at `now_ms`. A gap of STOP_GAP_MS or more since the last
+## one while the focus is out means the frames stopped: the app was stopped
+## (screen off, or another app over the whole screen), not covered by a
+## dialog. The screen reads off until the focus is back.
+func engine_frame(now_ms: int) -> void:
+	if _frame_ms >= 0 and not _focus_raw and now_ms - _frame_ms >= STOP_GAP_MS:
+		_stopped = true
+	_frame_ms = now_ms
+
+
 ## Whether the host believes the glass is lit. Tests may set this by hand.
-## During the Allow all round a focus-out is a blink, up to PAUSE_GRACE_MS.
+## During the Allow all round a focus-out is a blink; a stop never is.
 func screen_on() -> bool:
-	if _round_open and not _focus_raw and _out_ms >= 0 and Clock.now_ms() - _out_ms > PAUSE_GRACE_MS:
-		return false
-	return _focused
+	return _focused and not _stopped
 
 
-## (B3) Allow all asked the OS: its dialogs are a blink (see PAUSE_GRACE_MS).
-func open_dialog_round(now_ms: int) -> void:
+## (B3) Allow all asked the OS for `asking` (full Android names): until each
+## has its answer its dialogs are a blink (see above).
+func open_dialog_round(now_ms: int, asking: PackedStringArray = PackedStringArray()) -> void:
 	_round_open = true
 	_round_ms = now_ms
 	_round_out = false
+	_round_wait = asking.duplicate()
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop != null and not loop.on_request_permissions_result.is_connected(answer_dialog_round):
+		loop.on_request_permissions_result.connect(answer_dialog_round)
 
 
 func dialog_round_open() -> bool:
 	return _round_open
 
 
-## Each tick: the round closes once focus is back after its dialogs, or when
-## no dialog took the focus within ROUND_NO_DIALOG_MS. True when it closed now
-## (the shell then reads the grants again: a dialog may have been answered
-## while the app was paused).
+## One answer of the round (MainLoop.on_request_permissions_result). The round
+## ends when every permission it asked has its answer; with none named, at the
+## first answer.
+func answer_dialog_round(permission: String, _granted: bool) -> void:
+	if not _round_open:
+		return
+	var i: int = _round_wait.find(permission)
+	if i >= 0:
+		_round_wait.remove_at(i)
+	if _round_wait.is_empty():
+		_close_round()
+
+
+## Each tick: a round that no dialog took the focus from and no answer reached
+## within ROUND_NO_DIALOG_MS closes (Android had nothing to show). A focus
+## loss is never timed. True when it closed now.
 func settle_dialog_round(now_ms: int) -> bool:
-	if not _round_open or not _focus_raw:
+	if not _round_open or _round_out or now_ms - _round_ms < ROUND_NO_DIALOG_MS:
 		return false
-	if not _round_out and now_ms - _round_ms < ROUND_NO_DIALOG_MS:
-		return false
+	_close_round()
+	return true
+
+
+## After the round a focus-out is what it is: the screen follows the focus.
+## The answers and the focus-in Godot queues back to back on its own thread,
+## so no tick falls between them.
+func _close_round() -> void:
 	_round_open = false
 	_round_out = false
-	_focused = true
-	return true
+	_round_wait = PackedStringArray()
+	_focused = _focus_raw
+	var loop: MainLoop = Engine.get_main_loop()
+	if loop != null and loop.on_request_permissions_result.is_connected(answer_dialog_round):
+		loop.on_request_permissions_result.disconnect(answer_dialog_round)
 
 
 func set_screen_on(on: bool) -> void:
@@ -549,7 +607,8 @@ func telemetry_from_input() -> Dictionary:
 		if pct >= 0:
 			t["battery_pct"] = float(pct)
 
-	t["screen_on"] = _focused
+	# The effective screen: the focus, the dialog round and the stop.
+	t["screen_on"] = screen_on()
 
 	return t
 
