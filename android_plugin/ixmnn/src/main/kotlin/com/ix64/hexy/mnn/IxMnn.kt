@@ -88,12 +88,17 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		)
 	}
 	private val motionTrainingCapture: MotionTrainingCapture by motionTrainingCaptureDelegate
-	@Volatile private var mainForeground = true
+	// Every listener (AudioCapture, SpeechRecognizer) opens through this gate
+	// and closes when Hexy leaves the screen (D34). See MicGate.
+	private val micGate = MicGate(
+		stopCapture = { if (audioCaptureDelegate.isInitialized()) audioCapture.stop() },
+		cancelRecognizer = { micCancelNow() },
+	)
 	private val sensorCapturePlatformDelegate = lazy { AndroidSensorCapturePlatform { activity } }
 	private val sensorCaptureServiceDelegate = lazy {
 		SensorCaptureService(
 			platform = sensorCapturePlatformDelegate.value,
-			isForeground = { mainForeground },
+			isForeground = { micGate.onScreen },
 			onState = { json -> emitSignal("sensor_capture_state", json) },
 			onSample = { json -> emitSignal("sensor_capture_sample", json) },
 			onReady = { json -> emitSignal("sensor_capture_ready", json) },
@@ -965,6 +970,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun mic_start(lang: String) {
 		if (listening) return
+		// Off screen nothing starts listening (D34), not even a permission ask.
+		if (!micGate.onScreen) return
 		val act = activity ?: return
 		if (!mic_available()) {
 			emitSignal("mic_error", MIC_NO_ENGINE, "no recognition engine on this device")
@@ -976,20 +983,27 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		}
 		micLang = if (lang.isBlank()) "en-US" else lang
 		ui {
-			val rec = recognizer ?: newRecognizer(act) ?: return@ui
-			val intent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-				putExtra(
-					RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-					RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-				putExtra(RecognizerIntent.EXTRA_LANGUAGE, micLang)
-				putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-				putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
-				putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.packageName)
-			}
-			listening = true
-			rec.startListening(intent)
-			emitSignal("mic_state", "listening")
+			// Posted to the UI thread: a pause can land between the call and
+			// this body, so the gate is asked here, on the thread that pauses.
+			micGate.whileOnScreen(Unit) { micStartNow(act) }
 		}
+	}
+
+	/** UI thread, inside the gate: Hexy is on screen. */
+	private fun micStartNow(act: android.app.Activity) {
+		val rec = recognizer ?: newRecognizer(act) ?: return
+		val intent = android.content.Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+			putExtra(
+				RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+				RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+			putExtra(RecognizerIntent.EXTRA_LANGUAGE, micLang)
+			putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+			putExtra(RecognizerIntent.EXTRA_PREFER_OFFLINE, true)
+			putExtra(RecognizerIntent.EXTRA_CALLING_PACKAGE, act.packageName)
+		}
+		listening = true
+		rec.startListening(intent)
+		emitSignal("mic_state", "listening")
 	}
 
 	@UsedByGodot
@@ -1000,12 +1014,15 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 
 	@UsedByGodot
 	fun mic_cancel() {
-		ui {
-			recognizer?.cancel()
-			if (listening) {
-				listening = false
-				emitSignal("mic_state", "stopped")
-			}
+		ui { micCancelNow() }
+	}
+
+	/** UI thread: cancel an active recognition (mic_cancel and the pause). */
+	private fun micCancelNow() {
+		recognizer?.cancel()
+		if (listening) {
+			listening = false
+			emitSignal("mic_state", "stopped")
 		}
 	}
 
@@ -1128,11 +1145,14 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			Log.w(TAG, "audio_capture_start: RECORD_AUDIO not granted")
 			return false
 		}
-		if (audioCapture.isRunning()) return true
-		// Started directly: the activity is on screen, which is the only time
-		// the port opens the microphone. True means capture is starting;
+		// Started directly, and only while the activity is on screen (D34): a
+		// call that arrives after the pause is refused, so a late start cannot
+		// reopen the microphone. True means capture is starting;
 		// audio_state("running") is the authoritative startup result.
-		return audioCapture.start(sessionId, anchorMono, anchorElapsedNs)
+		return micGate.whileOnScreen(false) {
+			if (audioCapture.isRunning()) true
+			else audioCapture.start(sessionId, anchorMono, anchorElapsedNs)
+		}.also { if (!it && !micGate.onScreen) Log.w(TAG, "audio_capture_start: refused, Hexy is off screen") }
 	}
 
 	@UsedByGodot
@@ -1153,7 +1173,11 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun audio_capture_anchor_elapsed_ns(): Long = audioCapture.getClockAnchorElapsedNs()
 
 	override fun onMainDestroy() {
-		mainForeground = false
+		try {
+			micGate.pause()
+		} catch (t: Throwable) {
+			Log.e(TAG, "closing the microphone on destroy failed", t)
+		}
 		if (sensorCaptureServiceDelegate.isInitialized()) sensorCaptureService.shutdown("plugin_destroyed")
 		if (learningServiceDelegate.isInitialized()) learningService.close()
 		IxMnnNative.learningProgressSink = null
@@ -1168,16 +1192,21 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	}
 
 	override fun onMainPause() {
-		mainForeground = false
-		// Off screen the microphone closes (D34); with no foreground service
+		// Off screen nothing listens (D34): the gate marks Hexy off screen, stops
+		// the capture and cancels an active recogniser (onMainPause runs on the
+		// UI thread, the recogniser's thread). With no foreground service
 		// Android would hand a background recorder silence anyway.
-		if (audioCaptureDelegate.isInitialized() && audioCapture.isRunning()) audioCapture.stop()
+		try {
+			micGate.pause()
+		} catch (t: Throwable) {
+			Log.e(TAG, "closing the microphone on pause failed", t)
+		}
 		if (sensorCaptureServiceDelegate.isInitialized()) sensorCaptureService.shutdown("lifecycle_pause")
 		sensorManager?.unregisterListener(this)
 	}
 
 	override fun onMainResume() {
-		mainForeground = true
+		micGate.resume()
 		val sm = sensorManager ?: return
 		lightSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 		proximitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
