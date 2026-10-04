@@ -19,7 +19,15 @@ extends SceneTree
 ##   f. THE GOLDEN: the reference step (the script twin) lands on the values
 ##      tools/flywire/line_probe.py computed with its own float32 twin, bit for
 ##      bit (tests/golden/ffbrain_v2_lines.json);
-##   g. AC-SIXG4: the cells relabelled by a permutation give the same levels.
+##   g. AC-SIXG4: the cells relabelled by a permutation give the same levels;
+##   h. (fix-pack) every new cell is simulated with the transmitter of the
+##      evidence that picked it (manifest nt, nt_from, nt_predicted; mod_class
+##      in weights.csr agrees), the uncertain OA-AL2b2 cells are recorded and
+##      left out, and the records say plainly that the four new lines are
+##      read-outs today (B4 integrates them), that reward pools PAM and PPL1,
+##      and that "calm" is the owner's label;
+##   i. PAM AGAINST PPL1: driving the punishment cluster (PPL1) alone raises the
+##      reward line -- it reads pooled dopaminergic activity, not reward.
 
 const RefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 
@@ -68,7 +76,9 @@ func _initialize() -> void:
 	var roles: Dictionary = _roles(man)
 	_test_base(cfg, man, roles)
 	_test_lines(cfg, man, roles)
+	_test_transmitters_and_records(cfg, man, roles)
 	_test_stimulus_and_golden(cfg, roles)
+	_test_pam_against_ppl1(cfg, roles)
 	_finish()
 
 
@@ -344,6 +354,128 @@ func _test_relabel(net: RefCounted, roles: Dictionary, all_in: PackedFloat32Arra
 	var b: Array[float] = _levels(twin.rates(), moved)
 	check(worst_v <= 1e-4 and _diff(a, b) <= 1e-5,
 		"relabelled cells: the same six line levels %s and potentials (worst cell %.9f, worst line %.9f)" % [_fmt(b), worst_v, _diff(a, b)])
+
+
+# -- h. transmitters, uncertain candidates, the records -----------------------
+
+## The transmitter each NEW line's cells may be simulated with: the evidence
+## that picked them (hDeltaK: the FISH's acetylcholine; the amines; the PNs'
+## known_nt). A contradicting prediction (top_nt) is kept as nt_predicted only.
+const SIM_NT: Dictionary = {
+	"seeking": ["acetylcholine"], "arousal": ["octopamine"], "calm": ["serotonin"],
+	"company": ["acetylcholine", "gaba", "glutamate"],
+}
+const MOD_OF: Dictionary = {"dopamine": 1, "octopamine": 2, "serotonin": 3}
+
+
+func _test_transmitters_and_records(cfg: Dictionary, man: Array, roles: Dictionary) -> void:
+	var n0: int = int((cfg.get("base", {}) as Dictionary).get("n", 0))
+	var f := FileAccess.open(PACK.path_join("weights.csr"), FileAccess.READ)
+	var buf: PackedByteArray = f.get_buffer(f.get_length())
+	f.close()
+	var n: int = buf.decode_s32(4)
+	var nnz: int = buf.decode_s32(8)
+	var o_mod: int = 12 + 4 * (n + 1) + 8 * nnz + 8 * n
+	var wrong: Array[String] = []
+	var against: Dictionary = {}
+	var hdk_ach: int = 0
+	var el_oa: int = 0
+	for i in range(n0, man.size()):
+		var e: Dictionary = man[i]
+		var w: String = String(e.get("line", ""))
+		var nt: String = String(e.get("nt", ""))
+		var ok: bool = SIM_NT.has(w) and (SIM_NT[w] as Array).has(nt) \
+			and ["known_nt", "type name", "top_nt"].has(String(e.get("nt_from", ""))) \
+			and e.has("nt_predicted") and int(buf[o_mod + i]) == int(MOD_OF.get(nt, 0))
+		if not ok:
+			wrong.append("%d %s %s" % [i, w, nt])
+		if String(e.get("nt_predicted", "")) != nt:
+			against[w] = int(against.get(w, 0)) + 1
+		if String(e.get("type", "")) == "hDeltaK" and nt == "acetylcholine":
+			hdk_ach += 1
+		if String(e.get("type", "")) == "EL" and nt == "octopamine":
+			el_oa += 1
+	check(wrong.is_empty(), "every new cell is simulated with its line's evidence (manifest nt, nt_from, nt_predicted; mod_class agrees) (wrong: %s)" % [wrong.slice(0, 5)])
+	check(hdk_ach == 31 and el_oa == 17,
+		"the 31 hDeltaK (NPF) cells are simulated with the FISH's acetylcholine and the 17 EL cells as octopamine (%d, %d)" % [hdk_ach, el_oa])
+	print("  (new cells whose simulated transmitter overrides the prediction top_nt: %s)" % [against])
+	var lines: Array = cfg.get("lines", [])
+	if lines.size() != 6:
+		return
+	var rids: Dictionary = {}
+	for e in man:
+		rids[String((e as Dictionary).get("root_id", ""))] = true
+	var unc: Array = (lines[2] as Dictionary).get("uncertain_candidates", [])
+	var unc_out: bool = unc.size() == 4
+	for c in unc:
+		unc_out = unc_out and String((c as Dictionary).get("type", "")) == "OA-AL2b2" \
+			and not rids.has(String((c as Dictionary).get("root_id", "")))
+	check(unc_out, "the 4 OA-AL2b2 cells are uncertain candidates: recorded with why, not in the pack, not read by arousal")
+	var l2b: Dictionary = cfg.get("line_to_base", {})
+	var reads: bool = true
+	for i in [1, 2, 3, 5]:
+		reads = reads and not bool((lines[i] as Dictionary).get("acts_on_base", true))
+	check(l2b.get("on", true) == false and String(l2b.get("statement", "")).contains("READ-OUTS TODAY")
+		and String(l2b.get("statement", "")).contains("B4") and reads and int(l2b.get("pairs", 0)) > 0,
+		"config.json says it plainly: the four new lines are read-outs today (%d line->base pairs, %d synapses, left out), B4 integrates them; the switch is off"
+			% [int(l2b.get("pairs", 0)), int(l2b.get("synapses", 0))])
+	check(String((lines[0] as Dictionary).get("weak", "")).contains("POOLED, NOT REWARD"),
+		"the reward line's record says it pools PAM and PPL1, of opposite valence")
+	check(String((lines[3] as Dictionary).get("weak", "")).contains("OWNER'S LABEL"),
+		"the calm line's record says 'calm' is the owner's label, not a measured meaning")
+	var env: Dictionary = (cfg.get("provenance", {}) as Dictionary).get("built_with", {})
+	check(String(env.get("pinned_in", "")) == "tools/flywire/requirements.txt" and not env.has("UNPINNED")
+		and FileAccess.file_exists("res://tools/flywire/requirements.txt"),
+		"the pack was built in the pinned environment (tools/flywire/requirements.txt)")
+
+
+# -- i. PAM against PPL1 ---------------------------------------------------------
+
+func _test_pam_against_ppl1(_cfg: Dictionary, roles: Dictionary) -> void:
+	var g: Dictionary = _json(GOLDEN)
+	var gv: Dictionary = g.get("pam_vs_ppl1", {})
+	var net: RefCounted = RefScript.new()
+	if not net.load_from_pack(PACK) or gv.is_empty():
+		check(false, "PAM against PPL1: the pack and the golden load")
+		return
+	var n: int = int(net.n)
+	var dt: float = float(g.get("dt_ms", 16.0))
+	var drive: float = float(g.get("drive", 2.0))
+	var on: int = int(g.get("frames_on", 10))
+	var got: Dictionary = {}
+	for grp in ["pam", "ppl1"]:
+		net.reset()
+		var inp := PackedFloat32Array()
+		inp.resize(n)
+		inp.fill(0.0)
+		for idx in (roles.get("sensory_" + grp, PackedInt32Array()) as PackedInt32Array):
+			inp[idx] = inp[idx] + drive
+		var rates := PackedFloat32Array()
+		for _f in range(on):
+			rates = net.step(inp, dt)
+		got[grp] = {"reward": _mean(rates, roles.get("readout_line_reward", PackedInt32Array())),
+			"pam": _mean(rates, roles.get("readout_pam", PackedInt32Array())),
+			"ppl1": _mean(rates, roles.get("readout_ppl1", PackedInt32Array()))}
+	var worst: float = 0.0
+	for grp in ["pam", "ppl1"]:
+		for k in ["reward", "pam", "ppl1"]:
+			worst = maxf(worst, absf(float(got[grp][k]) - float((gv.get(grp, {}) as Dictionary).get(k, INF))))
+	check(worst <= 1e-9, "PAM against PPL1: the script twin's readings equal the golden's (worst %.12f)" % worst)
+	var p: Dictionary = got["pam"]
+	var q: Dictionary = got["ppl1"]
+	check(float(q["ppl1"]) >= 0.9 * drive and float(q["pam"]) == 0.0 and float(q["reward"]) > 0.0,
+		"driving the punishment cells (PPL1) alone raises the reward line to %.4f: it reads pooled dopamine activity, not reward" % float(q["reward"]))
+	check(float(p["pam"]) >= 0.9 * drive and float(p["ppl1"]) == 0.0 and float(p["reward"]) > float(q["reward"]),
+		"driving PAM alone reads %.4f: the pool is weighted by cell count (PAM %d, PPL1 %d), not by valence"
+			% [float(p["reward"]), (roles.get("readout_pam", PackedInt32Array()) as PackedInt32Array).size(),
+				(roles.get("readout_ppl1", PackedInt32Array()) as PackedInt32Array).size()])
+
+
+func _mean(rates: PackedFloat32Array, ids: PackedInt32Array) -> float:
+	var s: float = 0.0
+	for idx in ids:
+		s += rates[idx]
+	return s / float(ids.size()) if ids.size() > 0 else 0.0
 
 
 func _drive(zero: PackedFloat32Array, roles: Dictionary, words: Array, amount: float) -> PackedFloat32Array:

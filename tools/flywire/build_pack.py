@@ -20,14 +20,29 @@ What it does, in order:
      annotation order. They LISTEN: every synapse into them from any pack cell
      is kept; their own synapses onto the base cells are not, so the base
      brain (ring, escape, clock, Teach, Learn) steps exactly as v1 did.
-  3. The manifest tags every line cell `sensory_line_<word>` and
+     THE FOUR NEW LINES ARE READ-OUTS TODAY: nothing they do reaches the
+     original 2078 cells. Wiring them in (the line->base edges) is unfinished
+     and belongs to build-order step B4; LINE_TO_BASE below is the one switch
+     that adds them, and it is OFF (off = today's bytes, tested by
+     test_build_pack.py).
+  3. A new cell is SIMULATED with the transmitter of the evidence that picked
+     it (sim_transmitter below), never with a contradicting prediction: the
+     octopamine and serotonin cells as those modulators, the NPF (hDeltaK)
+     cells as the acetylcholine the same FISH names, the fly-odour PNs by their
+     known_nt. The prediction (top_nt) stays in the manifest as nt_predicted,
+     with nt_from naming the source of `nt`.
+  4. The manifest tags every line cell `sensory_line_<word>` and
      `readout_line_<word>` and names its line; config.json writes each line's
-     rule, evidence, weak points and cell ids; CREDITS.txt carries the FlyWire
-     CC-BY 4.0 credit; SHA256SUMS holds every file's checksum.
+     rule, evidence, weak points, cell ids and uncertain candidates; CREDITS.txt
+     carries the FlyWire CC-BY 4.0 credit; SHA256SUMS holds every file's checksum.
 
 Files are written with "\\n" line ends, json key order fixed and no time
-stamp, so a rebuild on any machine is byte-identical (`verify_pack.py
---rebuild` rebuilds into a temp dir and compares SHA256SUMS).
+stamp. THE SAME BYTES NEED THE SAME ENVIRONMENT: Python and every library
+pinned in tools/flywire/requirements.txt (exact versions). The build checks
+the running versions against that file and stops on any difference, so two
+builds can never differ silently; `--unpinned` builds anyway and writes
+"UNPINNED" into config.json, which changes the bytes on purpose.
+`verify_pack.py --rebuild` rebuilds into a temp dir and compares SHA256SUMS.
 
 CALIBRATION (stage "recal", kept from the v1 history):
   The raw FlyWire pack is a dead net: bias is zero everywhere, so with no
@@ -47,7 +62,7 @@ CALIBRATION (stage "recal", kept from the v1 history):
   turn); --bias lifts everything; --gf-bias / --lnv-bias lift the escape and
   clock read-outs so their means can clear GF_THRESH / PDF_SCALE.
 """
-import argparse, hashlib, itertools, json, os, re, struct, sys
+import argparse, hashlib, importlib.metadata, itertools, json, os, re, struct, sys
 import numpy as np
 import pandas as pd
 import pyarrow
@@ -72,6 +87,24 @@ KC_CAP = 500      # KCs kept (stratified by subtype)
 
 MOD = {"dopamine": 1, "octopamine": 2, "serotonin": 3}
 SIGN = {"acetylcholine": 1, "gaba": -1, "glutamate": -1}
+# Every transmitter word known_nt uses that names a small-molecule transmitter
+# (positive, or "<word>-negative"). Peptides (NPF, allatostatins, ...) are not
+# in it: the pack has no peptide channel.
+TX_WORDS = ("acetylcholine", "gaba", "glutamate", "dopamine", "octopamine", "serotonin",
+            "tyramine", "histamine")
+
+# THE ONE SWITCH for the new cells' synapses onto the 2078 original cells
+# (build-order step B4). OFF: the four new lines are read-outs and the base is
+# v1 byte for byte. ON (--line-to-base): those synapses are written into the
+# base rows, signed by the new cell's simulated transmitter and scaled by the
+# base wscale, UNCALIBRATED -- the ring calibration, Teach and Learn were tuned
+# without them, so an ON pack is a B4 working pack, never one to ship as is.
+LINE_TO_BASE = False
+
+# The build environment the bytes depend on (config.json records it, and
+# numpy/pandas/scipy decide the wedge map and the float32 weights).
+HERE = os.path.dirname(os.path.abspath(__file__))
+REQUIREMENTS = os.path.join(HERE, "requirements.txt")
 
 # The ring calibration v1 shipped with (README: "Edge-class knobs", row s10),
 # applied here in the build instead of a second --recal-from pass. Same float
@@ -88,7 +121,7 @@ def load_ann(path=None):
     a = pd.read_csv(path or ANN, sep="\t", dtype=str, usecols=[
         "root_id", "super_class", "cell_class", "cell_sub_class", "supertype",
         "cell_type", "hemibrain_type", "flow", "side", "top_nt", "top_nt_conf", "known_nt",
-        "fru_dsx"])
+        "known_nt_source", "fru_dsx"])
     a = a.drop_duplicates("root_id").reset_index(drop=True)
     a["ct"] = a.cell_type.fillna("")
     a["hb"] = a.hemibrain_type.fillna("")
@@ -96,7 +129,51 @@ def load_ann(path=None):
     a["kn"] = a.known_nt.fillna("")
     a["kn_first"] = a.kn.map(lambda s: re.split(r"[;,]", s)[0].strip().lower())
     a["fru"] = a.fru_dsx.fillna("")
+    a["kn_src"] = a.known_nt_source.fillna("")
     return a
+
+
+def known_tx(kn):
+    """known_nt -> (positive transmitters in the table's order, negated ones).
+    "acetylcholine, NPF, gaba-negative" -> (["acetylcholine"], {"gaba"})."""
+    pos, neg = [], set()
+    for tok in re.split(r"[;,]", kn or ""):
+        t = tok.strip().lower()
+        if t.endswith("-negative"):
+            if t[:-len("-negative")] in TX_WORDS:
+                neg.add(t[:-len("-negative")])
+        elif t in TX_WORDS and t not in pos:
+            pos.append(t)
+    return pos, neg
+
+
+def sim_transmitter(word, kn, top_nt):
+    """THE TRANSMITTER A NEW CELL IS SIMULATED WITH, and where it comes from.
+
+    It agrees with the evidence that picked the cell, never with a prediction
+    that contradicts it:
+      arousal / calm: the line's own amine (octopamine / serotonin): the cell
+        was picked for carrying it (known_nt, or the cell-type name);
+      seeking (NPF, a peptide the pack cannot carry): the first transmitter
+        known_nt names -- for every hDeltaK cell the FISH says acetylcholine;
+      company (picked by the fru mark, not a transmitter): the first
+        transmitter known_nt names, else the prediction top_nt.
+    Returns (nt, nt_from), nt_from one of "known_nt", "type name", "top_nt".
+    A transmitter known_nt names as negative is never returned."""
+    pos, neg = known_tx(kn)
+    if word in ("arousal", "calm"):
+        nt = "octopamine" if word == "arousal" else "serotonin"
+        frm = "known_nt" if nt in pos else "type name"
+    else:
+        sim = [t for t in pos if t in SIGN or t in MOD]
+        if sim:
+            nt, frm = sim[0], "known_nt"
+        else:
+            nt, frm = (top_nt if isinstance(top_nt, str) else ""), "top_nt"
+    if nt in neg:
+        raise SystemExit("a %s cell would be simulated with %s, which its known_nt negates (%s)"
+                         % (word, nt, kn))
+    return nt, frm
 
 
 # -- THE SIX LINES (intent.md section 12, D26 to D31) --------------------------
@@ -114,38 +191,60 @@ LINES = [
              "(cell types PAM01-PAM15, PPL101-PPL108; cell_class DAN)",
      "evidence": "cell type: PAM and PPL1 are the mushroom body's dopaminergic neuron clusters "
                  "(cell_class 'DAN' in the table); see counts.top_nt",
-     "weak": "a PAM cell whose predicted transmitter (top_nt) is not dopamine is kept by its type "
-             "(see counts.top_nt)"},
+     "weak": "POOLED, NOT REWARD: the line's level is the mean rate of PAM and PPL1 together, and "
+             "the two clusters carry reinforcement of OPPOSITE valence (PAM mostly appetitive, "
+             "PPL1 mostly aversive; Aso et al. 2012, Liu et al. 2012), so punishment activity "
+             "raises this level as much as reward activity does: it reads pooled dopaminergic "
+             "activity, not reward strength (the PAM-against-PPL1 stimulus in line_probe.py and "
+             "test_ffbrain_lines.gd measures it; FlySkillMemory's own signal is PAM minus PPL1, "
+             "kept apart); a PAM cell whose predicted transmitter (top_nt) is not dopamine is kept "
+             "by its type (see counts.top_nt) and, being a base cell, is simulated by v1's rule "
+             "with that prediction (the base is v1 unchanged)"},
     {"line": 2, "word": "seeking", "chemical": "NPF",
      "rule": "every cell whose known_nt names NPF (the word NPF, not sNPF)",
      "evidence": "known_nt, source Wolff et al. 2024 (EASI-FISH): all 31 are hDeltaK cells of the "
-                 "fan-shaped body, labelled 'acetylcholine, allatostatin-a, allatostatin-c, NPF'",
+                 "fan-shaped body, labelled 'acetylcholine, allatostatin-a, allatostatin-c, NPF' and "
+                 "negative for gaba, glutamate, dopamine, serotonin, tyramine and octopamine; the "
+                 "pack simulates them with that acetylcholine (excitatory), nt_from known_nt",
      "weak": "WEAK. NPF is a peptide, not a transmitter label: the table names it only through "
              "known_nt, and only for one cell type (hDeltaK, 31 rows), by in-situ labelling of the "
              "type, not of each cell; the NPF is co-expressed with acetylcholine and two "
-             "allatostatins; the classic NPF cells tied to hunger and foraging (the large dorsal "
-             "NPF neurons) carry no NPF mark in this table, so they are not in the line; top_nt "
-             "predicts serotonin for 28 of the 31, which the same FISH contradicts "
-             "('serotonin-negative'); the line's cells keep the pack's top_nt rule for their sign"},
+             "allatostatins, and the pack has no peptide channel, so the NPF itself is not "
+             "simulated, only the cells' acetylcholine; the classic NPF cells tied to hunger and "
+             "foraging (the large dorsal NPF neurons) carry no NPF mark in this table, so they are "
+             "not in the line; top_nt predicts serotonin for 28 of the 31 and glutamate for one, "
+             "which the same FISH contradicts: kept as nt_predicted, never simulated"},
     {"line": 3, "word": "arousal", "chemical": "octopamine",
      "rule": "every cell whose known_nt names octopamine first, or whose cell type is named OA-* "
-             "(the Busch et al. 2009 octopaminergic/Tdc2 cell names), that is not already a base cell",
-     "evidence": "known_nt (literature transmitter) and cell-type names; where top_nt also says "
+             "(the Busch et al. 2009 octopaminergic/Tdc2 cell names) and whose known_nt names no "
+             "other transmitter, that is not already a base cell",
+     "evidence": "known_nt (literature transmitter) and cell-type names; every cell is simulated as "
+                 "octopamine (a modulator, nt_from known_nt or type name); where top_nt also says "
                  "octopamine (counts.top_nt) two independent sources agree",
      "weak": "the predicted transmitter (top_nt) alone was NOT used: of the 216 cells it calls "
              "octopamine, 89 are R1-6 photoreceptors whose known_nt is histamine; EL (17) is taken "
-             "by known_nt only (top_nt gaba); OA-AL2b2 (4) is taken by its name though its known_nt "
-             "is tyramine (octopamine's precursor, same Tdc2 cells); OA-ASM1-3 are predicted dopamine"},
+             "by known_nt (immuno and FISH: octopamine, gaba-negative) though top_nt says gaba, and "
+             "is simulated as octopamine; OA-ASM1-3 are predicted dopamine; UNCERTAIN, NOT IN THE "
+             "LINE: OA-AL2b2 (4) carries an OA name but its known_nt is tyramine from an MCFO match "
+             "the source itself marks unsure (Chiang et al. 2011), and later work questions its "
+             "octopamine identity (Nat. Commun. 2024, doi 10.1038/s41467-024-45971-z), so it is listed under uncertain_candidates, kept out of the pack "
+             "and out of the read-out"},
     {"line": 4, "word": "calm", "chemical": "serotonin",
      "rule": "every cell whose known_nt names serotonin first, or whose cell type is named for "
              "serotonin (5-HT*, CSD), that is not already a base cell",
-     "evidence": "known_nt (literature transmitter) and cell-type names; where top_nt also says "
-                 "serotonin (counts.top_nt) two independent sources agree",
-     "weak": "the 18 base cells v1 labelled serotonin by top_nt (8 l-LNv, s-LNv_a, DN1a, 7 FB, one "
-             "PEN_b) are predictions on clock and compass cells that known_nt does not confirm; "
-             "they stay in their base groups and calm does not read them (the clock cells are "
-             "another group, intent.md section 4); top_nt predicts dopamine for many of the chosen "
-             "cells (the classifier conflates the two monoamines)"},
+     "evidence": "known_nt (literature transmitter) and cell-type names: TRANSMITTER IDENTITY only; "
+                 "every cell is simulated as serotonin (a modulator, nt_from known_nt or type name); "
+                 "where top_nt also says serotonin (counts.top_nt) two independent sources agree",
+     "weak": "'CALM' IS THE OWNER'S LABEL FOR THIS LINE, NOT A MEASURED MEANING: the tables support "
+             "that these cells are serotonergic, not that their pooled activity means calm -- "
+             "serotonergic activation can also promote aggression and its effects depend on the "
+             "downstream pathway (e.g. Alekseyenko et al. 2014), and no behaviour was validated "
+             "here; the 18 base cells v1 labelled serotonin by top_nt (8 l-LNv, s-LNv_a, DN1a, 7 "
+             "FB, one PEN_b) are predictions on clock and compass cells that known_nt does not "
+             "confirm; they stay in their base groups and calm does not read them (the clock cells "
+             "are another group, intent.md section 4); top_nt predicts dopamine for many of the "
+             "chosen cells (the classifier conflates the two monoamines): kept as nt_predicted, "
+             "never simulated"},
     {"line": 5, "word": "heading", "chemical": "acetylcholine",
      "base": ("EPG",),
      "rule": "the heading ring: the 51 EPG cells of the base selection, in their 8 wedges",
@@ -157,7 +256,9 @@ LINES = [
              "type is a projection neuron of glomerulus DA1, DL3, VA1v or VA1d",
      "evidence": "fru_dsx (the table's fruitless/doublesex mark) and the PN's glomerulus in its type "
                  "name. These four glomeruli are the fly-odour channels (Or67d and Or65a: the "
-                 "pheromone cVA; Or47b; Or88a): the cells by which a fly senses other flies",
+                 "pheromone cVA; Or47b; Or88a): the cells by which a fly senses other flies; each "
+                 "cell is simulated with the transmitter its known_nt names (acetylcholine, or gaba "
+                 "for VA1v_vPN)",
      "weak": "fruitless is a gene that marks cells, not a transmitter; the glomerulus-to-receptor "
              "map and 'fly odour' come from the literature (Couto et al. 2005; van der Goes van "
              "Naters & Carlson 2007; Kurtovic et al. 2007), not from these tables; FlyWire's brain "
@@ -180,7 +281,7 @@ def line_masks(a, base_ids):
         if w == "seeking":
             m = a.kn.str.contains(r"(?<![A-Za-z])NPF(?![A-Za-z])", regex=True).values
         elif w == "arousal":
-            m = (a.kn_first == "octopamine").values | match(a, r"OA-")
+            m = (a.kn_first == "octopamine").values | (match(a, r"OA-") & ~other_tx(a, "octopamine"))
         elif w == "calm":
             m = (a.kn_first == "serotonin").values | match(a, r"(5-HT|CSD$)")
         elif w == "company":
@@ -195,6 +296,31 @@ def line_masks(a, base_ids):
 
 def match(a, pat):
     return (a.ct.str.match(pat) | a.hb.str.match(pat)).values
+
+
+def other_tx(a, own):
+    """Rows whose known_nt names a transmitter other than `own` and not `own`."""
+    def f(kn):
+        pos, _neg = known_tx(kn)
+        return bool(pos) and own not in pos
+    return a.kn.map(f).values
+
+
+def uncertain_candidates(a, base_ids):
+    """Cells a line's NAME rule would take but its transmitter evidence does not
+    support: kept out of the pack and out of the read-out, recorded here.
+    Today: OA-* cells whose known_nt names another transmitter (OA-AL2b2,
+    tyramine, an MCFO match marked unsure)."""
+    out = {w: [] for w in LINE_WORDS}
+    m = match(a, r"OA-") & other_tx(a, "octopamine") & ~a.root_id.isin(base_ids).values
+    for i in np.flatnonzero(m):
+        out["arousal"].append({
+            "root_id": str(a.root_id.values[i]), "type": a.name.values[i],
+            "known_nt": a.kn.values[i], "known_nt_source": a.kn_src.values[i],
+            "top_nt": a.top_nt.values[i] if isinstance(a.top_nt.values[i], str) else "",
+            "reason": "named OA-* but known_nt names %s, not octopamine; uncertain candidate, "
+                      "not in the pack, not read" % ", ".join(known_tx(a.kn.values[i])[0])})
+    return out
 
 
 def kc_sub(name):
@@ -501,6 +627,57 @@ def text_sha256_lf(path):
     return hashlib.sha256(open(path, "rb").read().replace(b"\r\n", b"\n")).hexdigest()
 
 
+def read_pins(path=None):
+    """requirements.txt -> {name: exact version}; the Python version is the
+    comment line `# python==X.Y.Z` (pip cannot pin the interpreter)."""
+    pins = {}
+    for raw in open(path or REQUIREMENTS, encoding="ascii"):
+        line = raw.strip()
+        m = re.match(r"#\s*python==(\S+)$", line)
+        if m:
+            pins["python"] = m.group(1)
+            continue
+        line = line.split("#", 1)[0].strip()
+        if not line:
+            continue
+        name, sep, ver = line.partition("==")
+        if not sep:
+            raise SystemExit("requirements.txt: %r is not pinned with ==" % line)
+        pins[name.strip().lower()] = ver.strip()
+    if "python" not in pins:
+        raise SystemExit("requirements.txt names no '# python==X.Y.Z'")
+    return pins
+
+
+def environment(allow_unpinned=False):
+    """The build environment, checked against requirements.txt. A difference
+    stops the build (two builds must never differ silently); with
+    allow_unpinned it is written into config.json as UNPINNED, which changes
+    the pack's bytes on purpose."""
+    pins = read_pins()
+    have = {}
+    for name in pins:
+        if name == "python":
+            have[name] = "%d.%d.%d" % sys.version_info[:3]
+        else:
+            try:
+                have[name] = importlib.metadata.version(name)
+            except importlib.metadata.PackageNotFoundError:
+                have[name] = "(not installed)"
+    diff = {k: {"pinned": pins[k], "running": have[k]} for k in pins if pins[k] != have[k]}
+    if diff and not allow_unpinned:
+        raise SystemExit("THE BUILD ENVIRONMENT IS NOT THE PINNED ONE (tools/flywire/requirements.txt): "
+                         "%s. The same bytes need that environment: install it "
+                         "(pip install -r tools/flywire/requirements.txt, Python %s), or pass "
+                         "--unpinned to build a pack marked UNPINNED." % (diff, pins["python"]))
+    rec = {"pinned_in": "tools/flywire/requirements.txt",
+           "requirements_sha256_lf": text_sha256_lf(REQUIREMENTS),
+           "versions": dict(sorted(have.items()))}
+    if diff:
+        rec["UNPINNED"] = diff
+    return rec
+
+
 def load_edges(ids, con=None):
     """Every edge with Connectivity >= MIN_SYN between two of `ids`, in the
     parquet's own order, as positions into `ids`."""
@@ -596,17 +773,27 @@ def choose_lines(a, sel, verbose=True):
             for i in np.flatnonzero(m_base)]}
         for i in np.flatnonzero(m & ~a.root_id.isin(base_ids).values):
             taken.setdefault(int(i), w)          # lines are visited bottom to top: ties go low
+    unc = uncertain_candidates(a, base_ids)
+    for w in LINE_WORDS:
+        info[w]["uncertain_candidates"] = unc[w]
     new_idx = np.array(sorted(taken), dtype=np.int64)
     new = a.iloc[new_idx].copy().reset_index(drop=True)
     new["region"] = "line"
     new["grp"] = ["line_" + taken[int(i)] for i in new_idx]
+    sim = [sim_transmitter(taken[int(i)], a.kn.values[i], a.top_nt.values[i]) for i in new_idx]
+    new["sim_nt"] = [s[0] for s in sim]
+    new["nt_from"] = [s[1] for s in sim]
     if verbose:
         print("line cells appended: %d" % len(new))
         for ln in LINES:
             if "base" not in ln:
-                print("  %-8s %4d new cells, %d named but already base"
-                      % (ln["word"], int((new.grp == "line_" + ln["word"]).sum()),
-                         len(info[ln["word"]]["excluded_base"])))
+                g = new[new.grp == "line_" + ln["word"]]
+                pred = g.top_nt.fillna("").values
+                print("  %-8s %4d new cells, %d named but already base, %d uncertain left out; "
+                      "simulated as %s, %d against the prediction top_nt"
+                      % (ln["word"], len(g), len(info[ln["word"]]["excluded_base"]),
+                         len(unc[ln["word"]]), _hist(g.sim_nt.values),
+                         int((pred != g.sim_nt.values).sum())))
     return new, info
 
 
@@ -656,14 +843,20 @@ Input files (sha256 in config.json, provenance.inputs):
 """
 
 
-def build(sel, a, out=None, verbose=True):
+def build(sel, a, out=None, verbose=True, line_to_base=None, env=None):
     out = out or OUT
+    line_to_base = LINE_TO_BASE if line_to_base is None else bool(line_to_base)
+    env = env if env is not None else environment()
     nb = len(sel)
     sel = sel.copy()
     new, line_info = choose_lines(a, sel, verbose)
     allc = pd.concat([sel, new], ignore_index=True)
     n = len(allc)
-    nt = allc.top_nt.fillna("").values
+    # THE TRANSMITTER EACH CELL IS SIMULATED WITH: the base keeps v1's rule
+    # (top_nt); a new cell takes the evidence that picked it (sim_transmitter).
+    nt = allc.top_nt.fillna("").values.astype(object)
+    nt[nb:] = new.sim_nt.values
+    nt_from = np.array(["top_nt"] * nb + list(new.nt_from.values), dtype=object)
     allc["mod_class"] = np.array([MOD.get(x, 0) for x in nt], dtype=np.uint8)
     sel["mod_class"] = allc.mod_class.values[:nb]
     names = np.array([x or "unknown" for x in allc.name.values])
@@ -694,9 +887,43 @@ def build(sel, a, out=None, verbose=True):
         raise SystemExit("BASE BLOCK IS NOT v1: %s != %s -- the inputs or the exporter changed"
                          % (base_sha, V1_SHA256))
 
+    # -- 1b. THE NEW CELLS' SYNAPSES ONTO THE BASE: the switch (B4) -------------
+    lb = (pre >= nb) & (post < nb)
+    lbpre, lbpost, lbconn = pre[lb], post[lb], conn[lb]
+    lbsgn, _ = signed(nt, lbpre, excit[lb])
+    lbm = lbsgn != 0
+    l2b = {"switch": "LINE_TO_BASE in tools/flywire/build_pack.py (--line-to-base)",
+           "on": line_to_base,
+           "pairs": int(lb.sum()), "synapses": int(lbconn.sum()),
+           "fast_pairs": int(lbm.sum()), "fast_synapses": int(lbconn[lbm].sum()),
+           "modulatory_pairs": int((~lbm).sum()),
+           "statement": "THE FOUR NEW LINES (seeking, arousal, calm, company) ARE READ-OUTS TODAY: "
+                        "their cells listen to the pack, but none of their synapses onto the 2078 "
+                        "original cells is in the pack, so nothing they do reaches the ring, escape, "
+                        "clock, Teach or Learn, and driving them cannot act on the original brain. "
+                        "Integration is unfinished and belongs to build-order step B4; this switch "
+                        "adds those synapses (uncalibrated) and is OFF."}
+    if line_to_base:
+        l2b["statement"] = ("SWITCH ON (a B4 working pack, not one to ship): the fast synapses of the "
+                            "new cells onto the 2078 original cells are written into the base rows, "
+                            "signed by the new cell's simulated transmitter and scaled by the base "
+                            "wscale, UNCALIBRATED; the base is no longer v1")
+        bpost_of = np.repeat(np.arange(nb), np.diff(indptr_b.astype(np.int64)))
+        xdata = (lbsgn[lbm] * lbconn[lbm].astype(np.float64) * wscale).astype(np.float32)
+        indptr_b, indices_b, data_b = to_csr(
+            nb, np.concatenate([indices_b.astype(np.int64), lbpre[lbm]]),
+            np.concatenate([bpost_of, lbpost[lbm]]),
+            np.concatenate([data_b, xdata]).astype(np.float32))
+        base_sha = hashlib.sha256(csr_bytes(nb, indptr_b, indices_b, data_b, tau_b, bias_b,
+                                            sel.mod_class.values)).hexdigest()
+    if verbose:
+        print("line->base: %d pairs (%d synapses), %d fast (%d synapses), %d modulatory: %s"
+              % (l2b["pairs"], l2b["synapses"], l2b["fast_pairs"], l2b["fast_synapses"],
+                 l2b["modulatory_pairs"], "WRITTEN (switch on)" if line_to_base else "left out"))
+
     # -- 2. THE LINE BLOCK: new cells listen to every pack cell ------------------
     into_line = post >= nb
-    dropped = int(((pre >= nb) & (post < nb)).sum())
+    dropped = l2b["modulatory_pairs"] if line_to_base else l2b["pairs"]
     lpre, lpost, lconn, lexc = pre[into_line], post[into_line], conn[into_line], excit[into_line]
     lsgn, lfall = signed(nt, lpre, lexc)
     lm = lsgn != 0
@@ -749,10 +976,15 @@ def build(sel, a, out=None, verbose=True):
              "type": names[i],
              "region": allc.region.values[i],
              "side": side(allc.side.values[i]),
-             "nt": (allc.top_nt.values[i] if isinstance(allc.top_nt.values[i], str) else ""),
+             "nt": nt[i],
              "role": tags[i]}
         if i in line_of:
             e["line"] = line_of[i]
+        if i >= nb:
+            # a new cell: `nt` is what it is simulated with, nt_from says from
+            # which evidence, nt_predicted is the classifier's guess (top_nt)
+            e["nt_from"] = nt_from[i]
+            e["nt_predicted"] = (allc.top_nt.values[i] if isinstance(allc.top_nt.values[i], str) else "")
         man.append(e)
 
     lines_cfg = []
@@ -766,10 +998,15 @@ def build(sel, a, out=None, verbose=True):
             "count": len(rows),
             "counts": {"type": _hist(names[rows]), "top_nt": _hist(allc.top_nt.values[rows]),
                        "known_nt_first": _hist(allc.kn_first.values[rows]),
+                       "nt_simulated": _hist(nt[rows]), "nt_from": _hist(nt_from[rows]),
+                       "nt_against_prediction": int(sum(1 for i in rows if nt[i] != (
+                           allc.top_nt.values[i] if isinstance(allc.top_nt.values[i], str) else ""))),
                        "side": _hist([side(s) for s in allc.side.values[rows]]),
                        "in_base": int(sum(1 for i in rows if i < nb)),
                        "with_input": int(sum(1 for i in rows if indptr[i + 1] > indptr[i]))},
             "excluded_base": line_info[w]["excluded_base"],
+            "uncertain_candidates": line_info[w]["uncertain_candidates"],
+            "acts_on_base": bool(w in ("reward", "heading") or line_to_base),
             "ids": rows,
             "root_ids": [str(allc.root_id.values[i]) for i in rows]})
 
@@ -790,32 +1027,50 @@ def build(sel, a, out=None, verbose=True):
         "wedge_map": wedge_info,
         "recal": CAL,
         "base": {"from": "ffbrain-flywire-v1", "rows": [0, nb - 1], "n": nb, "nnz": int(len(data_b)),
-                 "sha256": base_sha,
-                 "rule": "rows 0..%d with their indptr, indices, data, tau, bias and mod_class, written "
-                         "as an FFB1 file of their own, are ffbrain-flywire-v1's weights.csr byte for "
-                         "byte: the v1 selection, signs, wscale, wedge map and the recal values above"
-                         % (nb - 1)},
+                 "sha256": base_sha, "is_v1": not line_to_base,
+                 "rule": ("rows 0..%d with their indptr, indices, data, tau, bias and mod_class, written "
+                          "as an FFB1 file of their own, are ffbrain-flywire-v1's weights.csr byte for "
+                          "byte: the v1 selection, signs, wscale, wedge map and the recal values above"
+                          % (nb - 1)) if not line_to_base else
+                         ("rows 0..%d are v1's plus the new cells' fast synapses onto them "
+                          "(line_to_base on); v1's own rows were still checked against v1 before "
+                          "they were added" % (nb - 1))},
         "line_block": {"rows": [nb, n - 1], "n": int(n - nb), "nnz": int(lm.sum()),
                        "wscale": float(wscale_line),
                        "edges_line_to_base_left_out": dropped,
                        "rule": "the cells appended for the lines LISTEN: every edge with Connectivity "
                                ">= %d into them from any pack cell is kept, signed by the presynaptic "
-                               "top_nt as in the base (modulators dropped), and scaled so the mean "
-                               "|row sum| over these rows is 1 (the base's own rule, applied to this "
-                               "block); their edges onto base cells are left out so the base steps "
-                               "exactly as v1; tau %.0f ms, bias 0" % (MIN_SYN, TAU_MS)},
+                               "cell's simulated transmitter (a base cell: top_nt, as in v1; a new "
+                               "cell: its manifest nt, see nt_from) with modulators dropped, and "
+                               "scaled so the mean |row sum| over these rows is 1 (the base's own "
+                               "rule, applied to this block); tau %.0f ms, bias 0; their edges onto "
+                               "base cells: see line_to_base" % (MIN_SYN, TAU_MS)},
+        "line_to_base": l2b,
+        "transmitters": {
+            "rule": "a base cell is simulated with its predicted transmitter top_nt (v1's rule, "
+                    "unchanged); a NEW cell with the transmitter of the evidence that picked it "
+                    "(manifest nt, nt_from 'known_nt' or 'type name'; 'top_nt' only where no "
+                    "evidence names one), never with a prediction that contradicts it, and never "
+                    "with a transmitter its known_nt negates; the prediction stays in the manifest "
+                    "as nt_predicted",
+            "acetylcholine": "+1", "gaba": "-1", "glutamate": "-1",
+            "dopamine, octopamine, serotonin": "modulator (mod_class 1, 2, 3): its synapses are "
+                                               "not in the CSR",
+            "peptides": "not simulated (NPF, allatostatins: the pack has no peptide channel)"},
         "lines": lines_cfg,
         "provenance": {
             "exporter": "tools/flywire/build_pack.py",
             "exporter_sha256_lf": text_sha256_lf(script),
-            "command": "python tools/flywire/build_pack.py --out <dir>",
+            "command": "python tools/flywire/build_pack.py --out <dir>" + (
+                " --line-to-base" if line_to_base else ""),
             "inputs": [{"file": f, "bytes": os.path.getsize(os.path.join(SRC, f)),
                         "sha256": file_sha256(os.path.join(SRC, f))} for f in (ANN_FILE, CON_FILE)],
             "min_syn": MIN_SYN, "fb_cap": FB_CAP, "kc_cap": KC_CAP,
-            "built_with": {"python": "%d.%d.%d" % sys.version_info[:3], "numpy": np.__version__,
-                           "pandas": pd.__version__, "pyarrow": pyarrow.__version__, "scipy": scipy.__version__},
+            "built_with": env,
             "deterministic": "no time stamp; json key order fixed; LF line ends; the base block is "
-                             "checked against v1's sha256 on every build"},
+                             "checked against v1's sha256 on every build; THE SAME BYTES NEED THE "
+                             "PINNED ENVIRONMENT (tools/flywire/requirements.txt, exact versions, "
+                             "checked by the build, which stops on any difference)"},
     }
 
     os.makedirs(out, exist_ok=True)
@@ -976,17 +1231,24 @@ def main():
                     help="scale ER->EPG (the biological gain control)")
     ap.add_argument("--ring-tau-ms", type=float, default=0.0,
                     help="override tau for EPG/PEN/PEG/Delta7 only")
+    ap.add_argument("--line-to-base", action="store_true",
+                    help="THE B4 SWITCH (LINE_TO_BASE): also write the new cells' synapses onto the "
+                         "2078 original cells, uncalibrated. Off by default: off is the shipped pack")
+    ap.add_argument("--unpinned", action="store_true",
+                    help="build outside the pinned environment (requirements.txt); config.json "
+                         "then says UNPINNED, so the bytes differ on purpose")
     args = ap.parse_args()
     if args.recal_from:
         recal(args)
         return
+    env = environment(allow_unpinned=args.unpinned)
     a = load_ann()
     sel = select(a)
     if args.dry_run:
         choose_lines(a, sel)
         print("dry run: nothing written")
         return
-    build(sel, a, args.out or OUT)
+    build(sel, a, args.out or OUT, line_to_base=args.line_to_base or LINE_TO_BASE, env=env)
 
 
 if __name__ == "__main__":

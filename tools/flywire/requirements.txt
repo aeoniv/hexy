@@ -1,0 +1,15 @@
+# The environment the brain pack's bytes depend on (tools/flywire/build_pack.py).
+# EXACT versions: the same inputs give the same bytes ONLY in this environment.
+# build_pack.py reads this file, checks every version below against the running
+# ones and stops on any difference (or, with --unpinned, writes UNPINNED into
+# config.json, so the bytes differ on purpose and never silently).
+#   pip install -r tools/flywire/requirements.txt   (with the Python below)
+# python==3.11.9
+numpy==2.4.6
+pandas==2.3.3
+pyarrow==25.0.1
+scipy==1.17.1
+python-dateutil==2.9.0.post0
+pytz==2026.3.post1
+tzdata==2026.3
+six==1.17.0
