@@ -56,7 +56,7 @@ if [ ! -f "$ROOT/android/build/build.gradle" ] || [ "$(cat "$ROOT/android/.build
 	: > "$ROOT/android/build/.gdignore"
 	echo "export_apk: installed the $WANT_VERSION Android build template into android/"
 fi
-# The template's Gradle daemon asks for 4.5 GB; this machine has 8 GB in all.
+# The template's Gradle asks for 4.5 GB; this machine has 8 GB in all.
 XMX="${HEXY_GRADLE_XMX:-1536m}"
 JTMP="${TMP:-${TEMP:-}}"
 PROPS="$ROOT/android/build/gradle.properties"
@@ -66,6 +66,12 @@ path, xmx, tmp = sys.argv[1], sys.argv[2], sys.argv[3]
 text = open(path, encoding="utf-8-sig").read()
 args = "-Xmx%s" % xmx + (" -Djava.io.tmpdir=%s" % tmp if tmp else "")
 text = re.sub(r"(?m)^org\.gradle\.jvmargs=.*$", "org.gradle.jvmargs=" + args, text)
+# No daemon: a daemon that outlives the build keeps Godot's output pipe open,
+# and the headless export then never returns (seen on the first B2 export).
+if re.search(r"(?m)^org\.gradle\.daemon=", text):
+    text = re.sub(r"(?m)^org\.gradle\.daemon=.*$", "org.gradle.daemon=false", text)
+else:
+    text = text.rstrip("\n") + "\norg.gradle.daemon=false\n"
 open(path, "w", encoding="utf-8", newline="\n").write(text)
 PYEOF
 

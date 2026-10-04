@@ -11,3 +11,37 @@ Ledger: `build/gate/ledger.txt`, one line per run: `<utc time> <sha> TOTAL n/n f
 Full output per run: `build/gate/<sha>.log`. Tests run with APPDATA redirected to a temp dir.
 
 Bypass (loud, recorded as `SKIPPED` in the ledger): `HEXY_GATE=skip git push`.
+
+# Android build (build-order step B2)
+Every command needs the build machine's environment (JAVA_HOME, ANDROID_HOME,
+GRADLE_USER_HOME, TMP/TEMP; GODOT for the export; ADB for the phone). Caches,
+temp files and build output go to drive D: on the owner's machine.
+
+1. `bash tools/android/build_plugins.sh` -- ixmnn, ixmesh and ixloc from
+   `android_plugin/` (NDK 27.0.12077973, CMake 3.22.1) into
+   `addons/<mod>/bin/{debug,release}/`. Copies MNN's prebuilt .so files
+   (HEXY_MNN_JNI_SRC, default the original's tree, read only) and extracts
+   godot-lib from the 4.7.1 templates; none of it is committed.
+2. `bash tools/android/export_apk.sh [OUT_DIR]` -- installs the Android build
+   template into `android/` (git-ignored), runs `tools/patch_android_manifest.py`
+   (singleTask, full configChanges) and `tools/preflight_aars.py` (an AAR older
+   than its source stops it), stamps the version with the commit
+   (`tools/android/stamp_version.py`, restored afterwards), exports the "Hexy"
+   preset with Godot's Gradle build, keeps the merged manifest
+   (`build/android/merged_manifest.xml`) and runs the manifest, seam-trap and
+   patch tests against it with absence a FAIL.
+3. `bash tools/android/install_apk.sh <serial> <apk>` -- `adb install -r`, then
+   reads the phone's versionName, versionCode and lastUpdateTime and fails
+   unless they name this APK and the time moved. Never uninstalls; a build
+   signed with another key is reported (exit 3).
+
+Which B2 tests run where:
+- in the gate (no APK needed): `tests/android/test_android_manifest.gd` (source
+  half; merged half when a merged manifest exists, else SKIP),
+  `test_manifest_patch.gd`, `test_aar_preflight.gd`, `test_version_stamp.gd`,
+  `test_plugin_versions.gd`, `tests/voice/test_plugin_seam_traps.gd`.
+- against the built APK (export_apk.sh, HEXY_REQUIRE_MERGED=1,
+  HEXY_REQUIRE_BUILD=1): the merged-manifest half, the staged AARs' meta-data.
+- on the phone (B2 slice 3): the singleton answers, native parity, Teach Save,
+  ten relaunches from recents.
+- the plugins' own Kotlin unit tests: `gradle -p android_plugin :ixmnn:testDebugUnitTest`.
