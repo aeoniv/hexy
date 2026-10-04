@@ -43,3 +43,12 @@ __pycache__/
 
 # Test scratch (tests write tensors under res://scratch/)
 /scratch/
+
+# Android plugin inputs that live on each build machine, never in git:
+# the Godot library the plugins compile against (extracted from the 4.7.1
+# templates) and MNN's prebuilt .so files (16 MB, copied from the original's
+# tree by tools/android/build_plugins.sh)
+android_plugin/libs/*.aar
+android_plugin/libs/mnn-jni/
+android_plugin/buildSrc/build/
+android_plugin/buildSrc/.gradle/
