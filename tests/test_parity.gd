@@ -33,6 +33,10 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/creature/test_pack_swap_scratch.gd",
+	"res://tests/creature/test_geometry.gd",
+	"res://tests/creature/test_growth.gd",
+	"res://tests/creature/test_stage.gd",
 	"res://tests/test_parity.gd",
 	"res://tests/test_layers.gd",
 	"res://tests/test_q6_pure.gd",

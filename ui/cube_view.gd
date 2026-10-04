@@ -2,15 +2,8 @@ extends Control
 ## THE SCENE (s6 screen): the prototype's 3D cube (engine.ts + interface.css)
 ## drawn by projecting it ourselves in _draw.
 ##
-## WHY THIS WAY. The CSS cube is a handful of flat quads, 12 lines and 8
-## billboarded discs under one perspective; the core is 12 discs and 30
-## lines. Projecting them in GDScript is ~60 points a frame -- nothing for a
-## Galaxy A22 -- and gives the CSS numbers exactly (perspective 1400 px,
-## transform order, the 0.4 parallax), where a Node3D camera would need its
-## FOV / distance / pixel scale matched to CSS and a second render pass. The
-## active face's content (ui/faces/*) is drawn into a SubViewport (updated
-## only when it changes) and mapped onto the projected face: 1:1 at rest,
-## through an 8 x 8 grid of textured quads while the cube turns.
+## The cube and its flat faces keep their CSS projection. The integration
+## shell hands in the real 3D creature viewport; no core is projected here.
 ##
 ## GEOMETRY (CSS px x u):
 ##   edge      0.94 x min(scene w, scene h - 24) (engine.ts:85 cubeEdge),
@@ -26,10 +19,7 @@ extends Control
 ##             1 px #5aa9d6 border, the icon 16 px; 1.0 on the active face,
 ##             else 0.3 (interface.css:330-333); 0.3 in 01
 ##   content   the active face's .face-content, inset 14 %
-##   core      01 only: the tensegrity icosahedron (engine.ts:37-70: 12
-##             vertices of 3 golden rectangles, ICO 110, 6 struts, 24 cords),
-##             counter-rotated at 0.4 of the cube's rotation and breathing
-##             1.25 +- 0.05 (engine.ts breathe); faded 0.4 s in and out
+##   core      01 only: the real creature stage handed in by the shell.
 ## Every gesture on the scene lands here (engine.ts pointerdown / up):
 ##   tap / double tap (300 ms) / hold 600 ms / swipe >= 40 px / wheel.
 
@@ -44,12 +34,6 @@ const CoreFace = preload("res://ui/faces/face_hexy.gd")
 
 ## interface.css:315 .stage perspective.
 const PERSPECTIVE: float = 1400.0
-## engine.ts:39-70.
-const PHI: float = 1.618033988749895
-const ICO: float = 110.0
-const STRUT_PAIRS: Array = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]
-const CORDS: Array = [[0, 5], [0, 7], [0, 10], [0, 11], [1, 5], [1, 7], [1, 8], [1, 9], [2, 4], [2, 6], [2, 10], [2, 11],
-	[3, 4], [3, 6], [3, 8], [3, 9], [4, 9], [4, 11], [5, 9], [5, 11], [6, 8], [6, 10], [7, 8], [7, 10]]
 const MOVE_PX: float = 40.0
 const HOLD_MS: int = 600
 const DOUBLE_MS: int = 300
@@ -71,6 +55,7 @@ var face: Control = null
 var face_state: int = 0
 var core_face: Control = null
 var core_view: Dictionary = {}
+var creature_stage: SubViewport = null
 ## Layers over the cube's own drawing: the face content (premultiplied: the
 ## SubViewport's texture is), then the visible edges and corners.
 var content_layer: Control = null
@@ -78,15 +63,6 @@ var top_layer: Control = null
 
 var _press: Dictionary = {}
 var _last_tap_ms: int = -10000
-
-
-static func ico_verts() -> Array[Vector3]:
-	var h: float = 0.5 * ICO
-	var g: float = PHI * 0.5 * ICO
-	var out: Array[Vector3] = [Vector3(-h, g, 0), Vector3(h, g, 0), Vector3(-h, -g, 0), Vector3(h, -g, 0),
-		Vector3(0, -h, g), Vector3(0, h, g), Vector3(0, -h, -g), Vector3(0, h, -g),
-		Vector3(g, 0, -h), Vector3(g, 0, h), Vector3(-g, 0, -h), Vector3(-g, 0, h)]
-	return out
 
 
 func _init() -> void:
@@ -196,6 +172,7 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	u = unit
 	now_ms = now
 	layout_cube()
+	_sync_creature()
 	var st: int = int(model.get("state"))
 	if st >= 2 and st <= 7:
 		if face_state != st or face == null:
@@ -365,18 +342,10 @@ func edge_at(p: Vector2) -> int:
 ## 01: an anchor / strut of the core under p, outside the content box
 ## (.core-wrap .face-content covers the middle).
 func core_at(p: Vector2) -> Dictionary:
-	if model == null or not bool(model.get("core_mode")) or content.has_point(p):
+	if model == null or not bool(model.get("core_mode")) or creature_stage == null:
 		return {}
-	var tv: Array[Vector3] = _tens_points()
-	for i in range(tv.size()):
-		if p.distance_to(Vector2(tv[i].x, tv[i].y)) <= maxf(8.0 * u * tv[i].z, 20.0 * u):
-			return {"do": "anchor"}
-	for i in range(STRUT_PAIRS.size()):
-		var a: Vector3 = tv[int(STRUT_PAIRS[i][0])]
-		var b: Vector3 = tv[int(STRUT_PAIRS[i][1])]
-		if Geometry2D.get_closest_point_to_segment(p, Vector2(a.x, a.y), Vector2(b.x, b.y)).distance_to(p) <= 12.0 * u:
-			return {"do": "strut", "i": i}
-	return {}
+	return creature_stage.call("hit_at", p, size)
+
 
 
 ## The face action under p (face-local), {} none.
@@ -543,6 +512,10 @@ func _draw() -> void:
 	var corners: Array[Dictionary] = corners_now()
 	var edges: Array[Dictionary] = edges_now()
 	var face_a: float = Kit.FAINT if core else 1.0
+	# The source's navy 3D ground goes under every cube edge and face.
+	var ta: float = _core_alpha(now_ms, 400.0)
+	if ta > 0.0 and core and creature_stage != null:
+		draw_texture_rect(creature_stage.get_texture(), Rect2(Vector2.ZERO, size), false, Color(1, 1, 1, ta))
 	# 1. what is behind the faces: seen only through the 0.3 faces of 01.
 	if core:
 		for e in edges:
@@ -551,10 +524,6 @@ func _draw() -> void:
 		for c in _by_depth(corners):
 			if not bool(c["visible"]):
 				_corner(c)
-	# 2. the core, inside the cube.
-	var ta: float = _core_alpha(now_ms, 400.0)
-	if ta > 0.0:
-		_tensegrity(rot, ta)
 	# 3. the faces that face the viewer.
 	for p in range(6):
 		if front[p]:
@@ -633,65 +602,15 @@ func _content(p: int, rot: Vector2) -> void:
 			content_layer.draw_polygon(pts, PackedColorArray([Color.WHITE]), uvs, tex)
 
 
-## The core's points on screen: (x, y, scale) of the 12 vertices.
-func _tens_points() -> Array[Vector3]:
-	var rot: Vector2 = model.call("orientation", now_ms)
-	var core: bool = bool(model.get("core_mode"))
-	# engine.ts breathe: phase += 0.035 a frame (60 fps) -> 0.0021 / ms.
-	var pulse: float = 1.25 + sin(float(now_ms) * 0.0021) * 0.05 if core else 1.0
-	var out: Array[Vector3] = []
-	for v in ico_verts():
-		var t: Vector3 = rot_y(rot_x(v * pulse * u, -rot.x * 0.4), -rot.y * 0.4)
-		var q: Vector3 = cube_transform(t, rot, half)
-		var pr: Vector3 = perspective(q, centre, persp())
-		out.append(Vector3(pr.x, pr.y, pr.z))
-	return out
+## Only the shell constructs the stage: the UI has no access to app state.
+func set_creature_stage(stage: SubViewport) -> void:
+	creature_stage = stage
+	add_child(stage)
+	_sync_creature()
 
 
-## The tensegrity (engine.ts:160-192, interface.css .strut-3d / .cord-3d /
-## .ico-anchor-3d): cords 1.5 px blue (0.3 / 0.8 / 0.3) with an 8 px glow;
-## struts 4.5 px #38bdf8 with a 14 px glow -- lit ones pulse (hcstrut),
-## dim ones at 0.25, without the brain pack dashed 2 px at 0.35; anchors
-## 16 px white-to-blue discs with a white 1.5 px ring and a 14 px glow.
-func _tensegrity(rot: Vector2, alpha: float) -> void:
-	var pts: Array[Vector3] = _tens_points()
-	var blue: Color = Kit.ACCENT
-	for c in CORDS:
-		var a: Vector3 = pts[int(c[0])]
-		var b: Vector3 = pts[int(c[1])]
-		var pa: Vector2 = Vector2(a.x, a.y)
-		var pb: Vector2 = Vector2(b.x, b.y)
-		var w: float = 1.5 * u * (a.z + b.z) / 2.0
-		Kit.glow_line(self, pa, pb, Color(blue, 0.35 * alpha), w, 8.0 * u)
-		draw_polyline_colors(PackedVector2Array([pa, (pa + pb) / 2.0, pb]),
-			PackedColorArray([Color(blue, 0.3 * alpha), Color(blue, 0.8 * alpha), Color(blue, 0.3 * alpha)]), w, true)
-	var struts: Array = core_view.get("struts", [])
-	for i in range(STRUT_PAIRS.size()):
-		var a2: Vector3 = pts[int(STRUT_PAIRS[i][0])]
-		var b2: Vector3 = pts[int(STRUT_PAIRS[i][1])]
-		var s: Dictionary = struts[i] if i < struts.size() else {"absent": true}
-		var sa: Vector2 = Vector2(a2.x, a2.y)
-		var sb: Vector2 = Vector2(b2.x, b2.y)
-		var sc: float = (a2.z + b2.z) / 2.0
-		if bool(s.get("absent", false)):
-			Kit.dash_line(self, sa, sb, Color(blue, 0.35 * alpha), 2.0 * u * sc, 6.0 * u * sc, 6.0 * u * sc)
-			continue
-		var col: Color = blue
-		var op: float = 1.0
-		if bool(s.get("lit", false)):
-			var v: Variant = s.get("value")
-			var period: float = 2.4 - 1.8 * (clampf(float(v), 0.0, 1.0) if v != null else 0.0)
-			var k: float = 0.5 - 0.5 * cos(TAU * float(now_ms) / (period * 1000.0))
-			var br: float = lerpf(0.9, 1.8, k)
-			col = Color(minf(1.0, blue.r * br), minf(1.0, blue.g * br), minf(1.0, blue.b * br))
-		else:
-			op = 0.25
-		Kit.glow_line(self, sa, sb, Color(col, op * alpha), 4.5 * u * sc, 14.0 * u)
-		draw_line(sa, sb, Color(col, op * alpha), 4.5 * u * sc, true)
-	for p in pts:
-		var at: Vector2 = Vector2(p.x, p.y)
-		var r: float = 8.0 * u * p.z
-		Kit.glow_circle(self, at, r, Color(blue, alpha), 14.0 * u)
-		draw_circle(at, r, Color(blue, alpha))
-		draw_circle(at + Vector2(-0.3, -0.4) * r, r * 0.55, Color(1, 1, 1, 0.85 * alpha))
-		draw_arc(at, r - 0.75 * u, 0.0, TAU, 24, Color(1, 1, 1, alpha), 1.5 * u * p.z, true)
+func _sync_creature() -> void:
+	if creature_stage == null:
+		return
+	var active: bool = model != null and int(model.get("state")) == 1
+	creature_stage.call("show_in", size, content, active, canvas_scale())

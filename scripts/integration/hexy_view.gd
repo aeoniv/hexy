@@ -7,6 +7,7 @@ extends Control
 ## below; logcat on a phone, the clean-exit test on desktop). An absent value
 ## is "absent", never a number.
 
+const CreatureStage = preload("res://scripts/creature/stage.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 ## (B1 slice 3) The brain pack inside the app: the export carries packs/, the
@@ -20,6 +21,7 @@ var ring = null
 var model = null
 var screen: Control = null
 var last: Dictionary = {}
+var creature_stage: SubViewport = null
 
 
 func _ready() -> void:
@@ -37,6 +39,8 @@ func _ready() -> void:
 	model.close_requested.connect(_on_close_requested)
 	screen = ScreenScript.new()
 	add_child(screen)
+	creature_stage = CreatureStage.new()
+	screen.cube.call("set_creature_stage", creature_stage)
 	step()
 	screen.call("bind", model)
 	var timer := Timer.new()
@@ -67,6 +71,11 @@ func step() -> void:
 	var now: int = ring.clock_ms()
 	last = ring.tick(now)
 	model.update(last, now)
+	if creature_stage != null:
+		creature_stage.set_evidence(creature_evidence(last))
+		creature_stage.creature.body.brain.set_lines(creature_lines(last))
+		var heading: Variant = last.get("heading")
+		creature_stage.creature.body.brain.heading = deg_to_rad(float(heading)) if heading != null else null
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))
@@ -144,3 +153,33 @@ static func _sensed(lines: Array) -> int:
 
 static func fmt(v: Variant) -> String:
 	return "absent" if v == null else str(v)
+
+
+## Saved sensor skills are the only growth input supplied by today's tick.
+## Tendency days, reply rate and falling-surprise weeks remain absent.
+static func creature_evidence(tick: Dictionary) -> Dictionary:
+	if bool(tick.get("mock", false)):
+		return {"mock": true}
+	var evidence: Dictionary = {}
+	if tick.get("skills") is Array:
+		var count: int = 0
+		for row: Variant in tick.skills:
+			if row is Dictionary and not bool(row.get("mock", false)) and int(row.get("steps", 0)) > 0:
+				count += 1
+		evidence["skills"] = count
+	return evidence
+
+
+## Never expose the current port's seeded, unfed needs as known line lengths.
+## B4 replaces these legacy need bits with the new six-line readings.
+static func creature_lines(tick: Dictionary) -> Array:
+	var out: Array = [null, null, null, null, null, null]
+	var bits: Variant = tick.get("X")
+	var fed: Array = tick.get("fed", [])
+	var values: Array = tick.get("needs", [])
+	if bool(tick.get("mock", false)) or bits == null:
+		return out
+	for i in range(6):
+		if i < fed.size() and fed[i] == true and i < values.size() and values[i] != null:
+			out[i] = ((int(bits) >> i) & 1) == 1
+	return out
