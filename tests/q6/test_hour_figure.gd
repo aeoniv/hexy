@@ -41,6 +41,7 @@ func _init() -> void:
 	_test_source_scan()
 	_test_local_frame_and_zones()
 	_test_dict_and_absent()
+	_test_invalid_local_time()
 	if failures == 0:
 		print("--- ALL HOUR FIGURE TESTS PASSED ---\n")
 		quit(0)
@@ -240,3 +241,21 @@ func _test_dict_and_absent() -> void:
 	var r: Dictionary = HF.reading_of({"minute": 5})
 	check(r.has("absent") and not r.has("bits") and String(r["frame"]) == "local",
 		"no hour given: the reading says absent and why")
+
+
+func _test_invalid_local_time() -> void:
+	for bad: Variant in [1.5, "1", -1, NAN, INF, 24]:
+		var local: Dictionary = {"hour": bad, "minute": 0, "second": 0}
+		check(HF.local_seconds_of(local) == -1 and HF.figure_of(local) == -1
+			and HF.reading_of(local).has("absent"),
+			"invalid local hour %s is absent" % str(bad))
+	for bad: Variant in [0.5, "0", -1, NAN, INF, 60]:
+		var local: Dictionary = {"hour": 23, "minute": bad, "second": 0}
+		check(HF.local_seconds_of(local) == -1 and HF.figure_of(local) == -1,
+			"invalid local minute %s is absent" % str(bad))
+	for bad: Variant in [0.5, "0", -1, NAN, INF, 60]:
+		var local: Dictionary = {"hour": 23, "minute": 0, "second": bad}
+		check(HF.local_seconds_of(local) == -1 and HF.figure_of(local) == -1,
+			"invalid local second %s is absent" % str(bad))
+	check(HF.local_seconds_of({"hour": 23.0, "minute": 0.0, "second": 0.0}) == 82800,
+		"numeric whole local time is accepted")

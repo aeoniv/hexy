@@ -28,13 +28,9 @@ extends RefCounted
 ##  5. each line is what most of them had at the horizon (open at OPEN_AT or
 ##     more); a tie keeps the line as it is now;
 ##  6. no latest stretch, or no candidate: the original's 64 x 64 table
-##     (OracleTendency), counted over every history at the horizon's STEP of
-##     ahead / steps hours (which figure came that many hours after each
-##     figure); the figure that most often followed, taken `steps` times from
-##     the present figure. HORIZONS: later today one step of 6 hours; tomorrow
-##     the same kind of step twice, 12 hours each (see HORIZONS);
-##  7. a figure the table never saw followed at that step (the present one, or
-##     the one a first step lands on): no forecast, {}.
+##     (OracleTendency), counted over every history at the horizon's own gap
+##     (6 or 24 hours); the figure that most often followed in one transition.
+##  7. a figure the table never saw followed at that gap: no forecast, {}.
 ##
 ## A forecast is its own record: {made, for (hour indexes), ahead, horizon,
 ## from, figure, method ("stretch" | "table"), used, stretches}. settle()
@@ -48,6 +44,9 @@ const OracleRigScript := preload("res://scripts/logic/q6/oracle_rig.gd")
 
 const LINES: int = 6
 const HOURS: int = 24
+## Keeps the hour index within the integers exactly representable as floats.
+const MAX_DAY: int = 375299968947540
+const MAX_T: int = MAX_DAY * HOURS + HOURS - 1
 ## The latest stretch: the last 24 hours, one row an hour.
 const LENGTH: int = 24
 ## The warping's band, in samples: a sample meets only samples at most one away.
@@ -60,12 +59,11 @@ const OPEN_AT: float = 0.5
 ## What came is new above this surprise: the level the original's oracle wakes
 ## at (OracleRig.WAKE_SURPRISE).
 const NEW_ABOVE: float = OracleRigScript.WAKE_SURPRISE
-## The two horizons (interface.json oracle.horizons; D45). `steps`: how many
-## steps of the table make the horizon when no stretch votes, each step
-## ahead / steps hours ("for tomorrow the same step is taken twice").
+## The two horizons (interface.json oracle.horizons; D45). One table transition
+## at each horizon's own gap (B8, AC-H11).
 const HORIZONS: Array[Dictionary] = [
-	{"key": "today", "ahead": 6, "steps": 1},
-	{"key": "tomorrow", "ahead": 24, "steps": 2},
+	{"key": "today", "ahead": 6},
+	{"key": "tomorrow", "ahead": 24},
 ]
 
 
@@ -89,8 +87,18 @@ static func lines_right(a: int, b: int) -> int:
 
 
 ## The hour index of a local day and hour.
-static func hour_index(day: int, hour: int) -> int:
-	return day * HOURS + hour
+static func hour_index(day: Variant, hour: Variant) -> int:
+	if not _whole_in_range(day, 0, MAX_DAY) or not _whole_in_range(hour, 0, HOURS - 1):
+		return -1
+	return int(day) * HOURS + int(hour)
+
+
+## Only numeric whole values in the stated range may become timestamps.
+static func _whole_in_range(value: Variant, first: int, last: int) -> bool:
+	if not (value is int or value is float):
+		return false
+	var n: float = float(value)
+	return is_finite(n) and n >= float(first) and n <= float(last) and floor(n) == n
 
 
 ## A history as {t: PackedFloat32Array(six levels)}. A row that is not a
@@ -102,10 +110,10 @@ static func index(rows: Array) -> Dictionary:
 		if not (r is Array) or (r as Array).size() != 2 + LINES:
 			continue
 		var row: Array = r
+		if not _whole_in_range(row[0], 0, MAX_DAY) or not _whole_in_range(row[1], 0, HOURS - 1):
+			continue
 		var day: int = int(row[0])
 		var hour: int = int(row[1])
-		if day < 0 or hour < 0 or hour >= HOURS:
-			continue
 		var levels := PackedFloat32Array()
 		levels.resize(LINES)
 		var ok: bool = true
@@ -120,17 +128,18 @@ static func index(rows: Array) -> Dictionary:
 	return out
 
 
-## The forecast for one horizon ({key, ahead, steps}), or {} when there is
+## The forecast for one horizon ({key, ahead}), or {} when there is
 ## none. `mine`: my history; `others`: {hexy id: history} of the Hexys met.
 static func forecast(mine: Array, others: Dictionary, horizon: Dictionary) -> Dictionary:
-	var ahead: int = int(horizon.get("ahead", 0))
-	var steps: int = int(horizon.get("steps", 1))
-	if ahead <= 0 or steps <= 0 or ahead % steps != 0:
+	if not _whole_in_range(horizon.get("ahead", 0), 1, 87600):
 		return {}
+	var ahead: int = int(horizon.get("ahead", 0))
 	var my_t: Dictionary = index(mine)
 	if my_t.is_empty():
 		return {}
 	var now_t: int = _latest(my_t)
+	if now_t > MAX_T - ahead:
+		return {}
 	var now_fig: int = figure(my_t[now_t])
 	var ids: Array = others.keys()
 	ids.sort()
@@ -168,12 +177,10 @@ static func forecast(mine: Array, others: Dictionary, horizon: Dictionary) -> Di
 
 	var all: Array[Dictionary] = [my_t]
 	all.append_array(theirs)
-	var table: RefCounted = count_table(all, ahead / steps)
-	var g: int = now_fig
-	for s in range(steps):
-		g = table.follower(g)
-		if g < 0:
-			return {}
+	var table: RefCounted = count_table(all, ahead)
+	var g: int = table.follower(now_fig)
+	if g < 0:
+		return {}
 	out.merge({"figure": g, "method": "table", "used": 0, "stretches": []})
 	return out
 
@@ -196,14 +203,20 @@ static func no_forecast(mine: Array, others: Dictionary) -> bool:
 ## The 64 x 64 table over indexed histories ({t: levels}): figure at t ->
 ## figure at t + gap, both recorded. `before` >= 0 counts only the transitions
 ## that came before that hour (t + gap < before).
-static func count_table(histories: Array[Dictionary], gap: int, before: int = -1) -> RefCounted:
+static func count_table(histories: Array[Dictionary], gap: Variant, before: Variant = -1) -> RefCounted:
 	var table: RefCounted = TendencyScript.new()
+	if not _whole_in_range(gap, 1, 87600) or not _whole_in_range(before, -1, MAX_T):
+		return table
+	var gap_h: int = int(gap)
+	var before_t: int = int(before)
 	for h: Dictionary in histories:
 		var ts: Array = h.keys()
 		ts.sort()
 		for t: Variant in ts:
-			var later: int = int(t) + gap
-			if not h.has(later) or (before >= 0 and later >= before):
+			if not _whole_in_range(t, 0, MAX_T - gap_h):
+				continue
+			var later: int = int(t) + gap_h
+			if not h.has(later) or (before_t >= 0 and later >= before_t):
 				continue
 			table.add(figure(h[t]), figure(h[later]))
 	return table
@@ -237,11 +250,16 @@ static func settle(records: Array, mine: Array, others: Dictionary) -> int:
 		var rec: Dictionary = r
 		if String(rec.get("method", "")) == "cast" or rec.has("came") or not rec.has("for"):
 			continue
+		if not _whole_in_range(rec["for"], 0, MAX_T) or not _whole_in_range(rec.get("made", 0), 0, MAX_T):
+			continue
 		var due: int = int(rec["for"])
 		if not my_t.has(due):
 			continue
 		var came: int = figure(my_t[due])
-		var gap: int = int(rec.get("ahead", due - int(rec.get("made", due))))
+		var gap_value: Variant = rec.get("ahead", due - int(rec.get("made", due)))
+		if not _whole_in_range(gap_value, 1, 87600):
+			continue
+		var gap: int = int(gap_value)
 		var s: float = surprise(count_table(all, gap, due), int(rec.get("from", 0)), came)
 		rec["came"] = came
 		rec["right"] = lines_right(int(rec.get("figure", 0)), came)
@@ -273,11 +291,13 @@ static func running(records: Array, horizon_key: String) -> Dictionary:
 ## THE CAST (D47) as its record: the present figure (Hexy now), the bytes of
 ## noise (Cast.noise_cast) and the hour index it was made at. {} with no cast.
 ## Marked "cast", never scored, kept apart.
-static func cast(present: int, noise: PackedByteArray, at_t: int) -> Dictionary:
+static func cast(present: int, noise: PackedByteArray, at_t: Variant) -> Dictionary:
+	if not _whole_in_range(at_t, 0, MAX_T):
+		return {}
 	var c: Dictionary = CastScript.noise_cast(present, noise)
 	if c.is_empty():
 		return {}
-	return {"made": at_t, "from": present & 63, "figure": int(c["figure"]), "moving": int(c["moving"]),
+	return {"made": int(at_t), "from": present & 63, "figure": int(c["figure"]), "moving": int(c["moving"]),
 		"method": "cast", "coins": c["coins"]}
 
 

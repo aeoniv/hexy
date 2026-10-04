@@ -68,17 +68,26 @@ static func figure_of_minute(local_minute_of_day: int) -> int:
 
 
 ## Seconds since local midnight from a LOCAL datetime dictionary (the shape of
-## Godot's datetime dict: "hour", "minute", "second"). -1 when "hour" is absent:
-## absent time is reported as absent, never guessed.
+## Godot's datetime dict: "hour", "minute", "second"). -1 when the hour is
+## absent or a provided field is invalid: no malformed time becomes a figure.
 static func local_seconds_of(local_time: Dictionary) -> int:
-	if not local_time.has("hour"):
+	if not _whole_in_range(local_time.get("hour"), 0, 23) \
+			or not _whole_in_range(local_time.get("minute", 0), 0, 59) \
+			or not _whole_in_range(local_time.get("second", 0), 0, 59):
 		return -1
 	return int(local_time["hour"]) * 3600 \
 		+ int(local_time.get("minute", 0)) * 60 \
 		+ int(local_time.get("second", 0))
 
 
-## The hour's figure of a LOCAL datetime dictionary; -1 when the time is absent.
+static func _whole_in_range(value: Variant, first: int, last: int) -> bool:
+	if not (value is int or value is float):
+		return false
+	var n: float = float(value)
+	return is_finite(n) and n >= float(first) and n <= float(last) and floor(n) == n
+
+
+## The hour's figure of a LOCAL datetime dictionary; -1 when time is invalid.
 static func figure_of(local_time: Dictionary) -> int:
 	var s: int = local_seconds_of(local_time)
 	if s < 0:
@@ -102,9 +111,9 @@ static func reading_of_seconds(local_seconds_of_day: int) -> Dictionary:
 
 
 ## The same reading from a LOCAL datetime dictionary; {"frame": "local",
-## "absent": "no hour in the time given"} when the time is absent.
+## "absent": "invalid or missing local time"} when the time is invalid.
 static func reading_of(local_time: Dictionary) -> Dictionary:
 	var s: int = local_seconds_of(local_time)
 	if s < 0:
-		return {"frame": FRAME, "absent": "no hour in the time given"}
+		return {"frame": FRAME, "absent": "invalid or missing local time"}
 	return reading_of_seconds(s)

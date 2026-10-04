@@ -41,7 +41,8 @@ func _initialize() -> void:
 	_test_tie_keeps_the_line()
 	_test_mine_first_then_newer()
 	_test_band_of_one()
-	_test_table_and_two_step_tomorrow()
+	_test_table_and_one_step_tomorrow()
+	_test_invalid_timestamps()
 	_test_never_seen()
 	_test_scoring()
 	_test_surprise_mark()
@@ -123,10 +124,10 @@ func who(f: Dictionary) -> Array:
 # -- the rules -----------------------------------------------------------------
 
 func _test_rules() -> void:
-	check(String(today["key"]) == "today" and int(today["ahead"]) == 6 and int(today["steps"]) == 1,
+	check(String(today["key"]) == "today" and int(today["ahead"]) == 6,
 		"later today is 6 hours ahead, one step of the table")
-	check(String(tomorrow["key"]) == "tomorrow" and int(tomorrow["ahead"]) == 24 and int(tomorrow["steps"]) == 2,
-		"tomorrow is 24 hours ahead, the same kind of step twice (12 hours each)")
+	check(String(tomorrow["key"]) == "tomorrow" and int(tomorrow["ahead"]) == 24,
+		"tomorrow is 24 hours ahead, one table transition at that gap")
 	check(F.LENGTH == 24 and F.BAND == 1 and F.BEST == 3 and is_equal_approx(F.OPEN_AT, 0.5),
 		"the last 24 hours, a band of one sample, the three most alike, open at 0.5")
 	check(is_equal_approx(F.NEW_ABOVE, 3.0), "new above a surprise of 3.0 (the original's wake level)")
@@ -166,11 +167,11 @@ func _test_three_nearest_vote() -> void:
 		and String(f.get("horizon", "")) == "today",
 		"made at now (the latest row, t 263) for 6 hours later (t 269), from figure 0")
 	# Tomorrow: no stretch has its row 24 hours on recorded (a ends at t 143,
-	# its rows stop at t 149), so the table answers: at 12 hours 0 -> 0 was
-	# seen 24 times (12 in mine, 12 in a), 0 -> 7 6 times; 0 -> 0 -> 0.
+	# its rows stop at t 149), so the 24-hour table answers: a has six
+	# transitions from 0 at t 120..125 to 7 at t 144..149.
 	var ft: Dictionary = F.forecast(mine, base_others(), tomorrow)
-	check(String(ft.get("method", "")) == "table" and int(ft.get("figure", -1)) == 0 and int(ft.get("for", -1)) == 287,
-		"tomorrow: no stretch with its row 24 hours on, the table answers 0 for t 287 (got %s)" % str(ft))
+	check(String(ft.get("method", "")) == "table" and int(ft.get("figure", -1)) == 7 and int(ft.get("for", -1)) == 287,
+		"tomorrow: no stretch with its row 24 hours on, the table answers 7 for t 287 (got %s)" % str(ft))
 
 
 ## Same hour: e has a stretch of figure 0 (distance 0) ending at t 142, hour
@@ -293,38 +294,93 @@ func _test_band_of_one() -> void:
 ## other Hexy: the table answers.
 ##   later today (one step of 6 h): t -> t+6 counts A->B 12, B->C 6, C->A 6;
 ##     B was most often followed by C -> C = 4, for t 515.
-##   tomorrow (two steps of 12 h): t -> t+12 counts A->C 6, B->A 6, C->B 6;
-##     B -> A, then A -> C -> C = 4, for t 533.
-##   one step of 12 h would say A = 1; a 24-hour gap never saw B followed.
+##   tomorrow needs a separate 24-hour example: one row of B at t 600, and
+##   another Hexy's B x12, A x12, then figure 8 x12. At 24 h B -> 8 twelve times.
+##   At 12 h B -> A, then A -> 4 because a second history has A x12 -> 4 x12,
+##   tied with A -> 8 and the lower follower wins. Thus two 12 h steps say 4,
+##   while the required one 24 h transition says 8, due at t 624.
 func table_mine() -> Array:
 	return run(480, repeat(1, 6) + repeat(2, 6) + repeat(4, 6) + repeat(1, 6) + repeat(2, 6))
 
 
-func _test_table_and_two_step_tomorrow() -> void:
+func tomorrow_mine() -> Array:
+	return [row(600, 2)]
+
+
+func tomorrow_others() -> Dictionary:
+	return {"o": run(480, repeat(2, 12) + repeat(1, 12) + repeat(8, 12)),
+		"p": run(360, repeat(1, 12) + repeat(4, 12))}
+
+
+func _test_table_and_one_step_tomorrow() -> void:
 	var mine: Array = table_mine()
 	var f: Dictionary = F.forecast(mine, {}, today)
 	check(String(f.get("method", "")) == "table" and int(f.get("figure", -1)) == 4 and int(f.get("for", -1)) == 515,
 		"no like stretch: later today is the table's follower of B at 6 hours, C (got %s)" % str(f))
-	var ft: Dictionary = F.forecast(mine, {}, tomorrow)
-	check(String(ft.get("method", "")) == "table" and int(ft.get("figure", -1)) == 4 and int(ft.get("for", -1)) == 533,
-		"tomorrow is the same step twice: B -> A -> C (got %s)" % str(ft))
-	var t12: RefCounted = F.count_table([F.index(mine)], 12)
-	check(t12.follower(2) == 1, "control: one step of 12 hours would say A")
-	check(F.forecast(mine, {}, {"key": "x", "ahead": 24, "steps": 1}).is_empty(),
-		"control: a 24-hour gap never saw B followed: no forecast there")
+	check(F.forecast(mine, {}, tomorrow).is_empty(),
+		"the 24-hour table has no follower of B in this short history")
+	var ft: Dictionary = F.forecast(tomorrow_mine(), tomorrow_others(), tomorrow)
+	check(String(ft.get("method", "")) == "table" and int(ft.get("figure", -1)) == 8 and int(ft.get("for", -1)) == 624,
+		"tomorrow follows B to 8 at the 24-hour gap, due at t 624 (got %s)" % str(ft))
+	var t12: RefCounted = F.count_table([F.index(tomorrow_others()["o"]), F.index(tomorrow_others()["p"])], 12)
+	check(t12.follower(t12.follower(2)) == 4,
+		"control: two 12-hour transitions would say 4, a different figure")
 	# The met Hexys count in the table: mine holds one row of 8, never followed
 	# in mine; o went 8 x6 then 16 x6, so 8 -> 16 six times at 6 hours.
 	var fo: Dictionary = F.forecast([row(600, 8)], {"o": run(480, repeat(8, 6) + repeat(16, 6))}, today)
 	check(int(fo.get("figure", -1)) == 16 and String(fo.get("method", "")) == "table",
 		"the table counts the histories of the Hexys met: 8 -> 16")
-	# A tie in the table goes to the lower figure; tomorrow's second step can
-	# land on a figure never followed. o: 2 x12, then 1 x12. At 6 h: 2->2 6,
-	# 2->1 6, 1->1 6 -> 2's follower is 1 (tie, lower). At 12 h: 2->1 12 and
-	# nothing after 1 -> tomorrow 2 -> 1 -> none: no forecast.
+	# A tie in the table goes to the lower figure. At 6 h: 2->2 six times and
+	# 2->1 six times, so 1 wins. At 24 h this short history has no follower.
 	var o2: Dictionary = {"o": run(480, repeat(2, 12) + repeat(1, 12))}
 	check(int(F.forecast([row(600, 2)], o2, today).get("figure", -1)) == 1, "a tie in the table goes to the lower figure")
 	check(F.forecast([row(600, 2)], o2, tomorrow).is_empty(),
-		"tomorrow's first step lands on a figure never followed: no forecast")
+		"tomorrow has no 24-hour follower: no forecast")
+
+
+## A bad timestamp must stay a hole. Every row here otherwise has six valid
+## levels, so accepting any bad day or hour would create an indexed sample.
+func _test_invalid_timestamps() -> void:
+	var bad_days: Array = [1.5, "10", -1, NAN, INF]
+	for day: Variant in bad_days:
+		var sample: Array = row(240, 1)
+		sample[0] = day
+		check(F.index([sample]).is_empty(), "refuse day %s instead of turning it into a sample" % str(day))
+	var bad_hours: Array = [5.5, "5", -1, NAN, INF, 24, 25]
+	for hour: Variant in bad_hours:
+		var sample: Array = row(245, 1)
+		sample[1] = hour
+		check(F.index([sample]).is_empty(), "refuse hour %s instead of turning it into a sample" % str(hour))
+	var whole: Array = row(245, 1)
+	whole[0] = 10.0
+	whole[1] = 5.0
+	check(F.index([whole]).has(245), "numeric whole day and hour remain valid")
+	check(F.hour_index(10.5, 5) == -1 and F.hour_index(10, 24) == -1
+		and F.hour_index("10", 5) == -1 and F.hour_index(10, 5) == 245,
+		"hour_index refuses malformed day and hour before making a key")
+	var invalid_now: Array = row(600, 2)
+	invalid_now[1] = "0"
+	check(F.forecast([invalid_now], tomorrow_others(), tomorrow).is_empty(),
+		"a malformed present hour cannot make a valid-looking forecast")
+	check(F.forecast(tomorrow_mine(), tomorrow_others(), {"key": "bad", "ahead": 24.5}).is_empty(),
+		"a fractional horizon cannot be rounded into a due hour")
+	var rec: Dictionary = {"made": 600, "for": 624.5, "ahead": 24, "from": 2,
+		"figure": 8, "method": "table"}
+	var records: Array = [rec]
+	check(F.settle(records, [row(624, 8)], {}) == 0 and not rec.has("came"),
+		"a fractional due hour cannot score against a real hourly sample")
+	rec["for"] = "624"
+	check(F.settle(records, [row(624, 8)], {}) == 0 and not rec.has("came"),
+		"a textual due hour cannot score against a real hourly sample")
+	rec["for"] = 624
+	rec["ahead"] = 24.5
+	check(F.settle(records, [row(624, 8)], {}) == 0 and not rec.has("came"),
+		"a fractional gap cannot become the score's table hour")
+	var bad_table: RefCounted = F.count_table([F.index(tomorrow_others()["o"])], 24.5)
+	check(bad_table.follower(2) == -1,
+		"a fractional table gap cannot count a transition")
+	check(F.cast(6, PackedByteArray([0x55, 0xB4, 0xCD, 0x76, 0x06]), 700.5).is_empty(),
+		"a fractional cast hour cannot become a record")
 
 
 ## The present figure never seen followed: mine 1 x6 then 63 at t 486. The
@@ -343,17 +399,17 @@ func _test_never_seen() -> void:
 # -- the score -----------------------------------------------------------------
 
 ## The table forecasts above: today made t 509 for t 515, figure C = 4;
-## tomorrow for t 533, figure 4.
+## tomorrow made t 600 for t 624, figure 8.
 ##   a row at t 514 is not t 515: nothing is scored;
 ##   t 515 = 0b110 (6): today scored, came 6, 4 ^ 6 = 0b010, one line wrong,
 ##     5 of 6 right;
 ##   settled again with t 515 = 63: nothing changes (scored once);
-##   t 533 = 0: tomorrow scored, 4 ^ 0 one line wrong: 5 right.
+##   t 623 = 0: tomorrow still waits; t 624 = 0: scored, 8 ^ 0 one line wrong.
 ## A second today forecast (figure 63 for t 516, which comes 0): 0 right; the
 ## running average for later today is (5 + 0) / 2 = 2.5 over 2.
 func _test_scoring() -> void:
 	var mine: Array = table_mine()
-	var recs: Array = [F.forecast(mine, {}, today), F.forecast(mine, {}, tomorrow)]
+	var recs: Array = [F.forecast(mine, {}, today), F.forecast(tomorrow_mine(), tomorrow_others(), tomorrow)]
 	check(F.settle(recs, mine + [row(514, 4)], {}) == 0 and not recs[0].has("came"),
 		"a row at another hour scores nothing (t 515 is still a hole)")
 	var m2: Array = mine + [row(514, 4), row(515, 6)]
@@ -362,8 +418,11 @@ func _test_scoring() -> void:
 	check(not recs[1].has("came"), "tomorrow's forecast waits for its own hour")
 	check(F.settle(recs, mine + [row(515, 63)], {}) == 0 and int(recs[0]["came"]) == 6 and int(recs[0]["right"]) == 5,
 		"a forecast is scored once")
-	check(F.settle(recs, m2 + [row(533, 0)], {}) == 1 and int(recs[1].get("right", -1)) == 5,
-		"tomorrow is scored at t 533: 5 of 6")
+	check(F.settle(recs, m2 + [row(623, 0)], {}) == 0 and not recs[1].has("came"),
+		"tomorrow is not scored an hour before it is due")
+	check(F.settle(recs, m2 + [row(624, 0)], {}) == 1 and int(recs[1].get("came", -1)) == 0
+		and int(recs[1].get("right", -1)) == 5,
+		"tomorrow is scored at t 624: 5 of 6")
 	var r: Dictionary = F.running(recs, "today")
 	check(int(r["n"]) == 1 and is_equal_approx(float(r["mean"]), 5.0), "later today: 5 of 6 over 1")
 	recs.append({"made": 510, "for": 516, "ahead": 6, "horizon": "today", "from": 2, "figure": 63, "method": "table"})
