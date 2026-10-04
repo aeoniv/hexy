@@ -96,6 +96,10 @@ const OWN: PackedStringArray = [
 	"res://tests/q6/test_dials_pure.gd",
 	# (shots) the walk the picture tool takes through the eight states: the port's own
 	"res://tests/tools/test_shots_plan.gd",
+	# build-order B10 (the wallet's web of signed entries, pure part)
+	"res://tests/journal/test_wallet.gd",
+	"res://tests/journal/test_wallet_merge.gd",
+	"res://tests/journal/test_wallet_trust.gd",
 ]
 
 var failed: bool = false

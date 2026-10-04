@@ -1,7 +1,27 @@
 class_name Ledger
 extends RefCounted
 
-## Append-only record of the figures this install has cast or heard.
+## WHAT THIS INSTALL SIGNS, AND WHAT IT HAS CAST OR HEARD. Three parts:
+##   1. THE KEY (step B10, for B6): one RSA-2048 key per install, kept across
+##      launches (load_or_mint_key), ported from the first prototype's
+##      ix64-hexy scripts/net/ledger.gd lines 88 to 98 and 159 to 174. It is
+##      kept the way identity.gd keeps the install's id: a path that a test
+##      hands in first (key_path), so a test never touches the person's key.
+##      The key signs the wallet's entries (scripts/logic/journal/tangle.gd),
+##      and it is who the Hexy is there: its id is the SHA-256 of the public
+##      key (hexy_id), nothing else. The name a person gives their Hexy is a
+##      label the entries carry, never an id. This is the one place a phone's
+##      key is made and loaded.
+##   2. THE WALLET'S SYNC (step B10): when two Hexys link, each sends the
+##      entries the other lacks (the first prototype's tangle.gd lines 563 to
+##      621, sync when a Hexy is found: ledger.gd lines 70 to 72): a summary of
+##      the ids held, the ids wanted back, the entries given in the walk's
+##      order (parents first) and taken by the web's merge. These are the
+##      messages only; the mesh carries them (wmn.gd, the wiring part).
+##   3. THE CAST LOG (the original's, unchanged; wmn.gd and
+##      tests/mesh/test_core_wmn.gd read it): below.
+##
+## THE CAST LOG: append-only record of the figures this install has cast or heard.
 ##
 ## The id of a cast is the sha256 of its canonical JSON — the five fields that
 ## make a cast the cast it is (bits, moving, throws, when, who) and nothing
@@ -18,7 +38,23 @@ extends RefCounted
 ## ruling EventEnvelope.prov carries. A witness says "I was there", and an
 ## empty sig is an honest witness with nothing to sign with.
 
+const Tangle := preload("res://scripts/logic/journal/tangle.gd")
+
 const PATH := "user://ledger.json"
+
+## Godot 4.7's Crypto offers one asymmetric algorithm, generate_rsa, and no
+## ed25519 (the first prototype probed the 4.7.1 build): RSA it is, at 2048
+## bits, verifiable on every phone with the engine alone; a signature is 256
+## bytes.
+const RSA_BITS := 2048
+const KEY_PATH := "user://device_key.pem"
+## Where this process keeps the key: KEY_PATH, unless a test hands in its own
+## file first.
+static var key_path: String = KEY_PATH
+
+const SYNC_SUMMARY := "wallet_sum"
+const SYNC_WANT := "wallet_want"
+const SYNC_GIVE := "wallet_give"
 
 var _by_id := {}
 var _order: Array[String] = ([] as Array[String])
@@ -26,6 +62,66 @@ var _order: Array[String] = ([] as Array[String])
 ## checked; if not, verify() falls back to the structural check and says so.
 var identity: Object = null
 
+
+# -- 1. the key ---------------------------------------------------------------------
+
+## This install's private key: the one kept at `path` (key_path when ""), or
+## one made now and kept there. null when a file is there but is not a key
+## (it is never overwritten: a new key would sign as a stranger, and every
+## entry after it would move nothing), or when a new key cannot be kept.
+## RSA-2048 generation takes about a second; it is done once per install.
+static func load_or_mint_key(path: String = "") -> CryptoKey:
+	var at: String = path if path != "" else key_path
+	var k := CryptoKey.new()
+	if FileAccess.file_exists(at):
+		return k if k.load(at, false) == OK else null
+	var dir: String = at.get_base_dir()
+	if dir != "" and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir)) != OK:
+		return null
+	var made: CryptoKey = Crypto.new().generate_rsa(RSA_BITS)
+	if made == null or made.save(at, false) != OK:
+		return null
+	return made
+
+
+## The public half, compact base64 DER: what an entry carries.
+static func public_key(key: CryptoKey) -> String:
+	return Tangle.public_of(key)
+
+
+## Who the Hexy holding this key is: the SHA-256 (hex) of its public key. The
+## id its wallet entries are signed under, and the one a payment names.
+static func hexy_id(key: CryptoKey) -> String:
+	return Tangle.id_of_key(Tangle.public_of(key))
+
+
+# -- 2. the wallet's sync -------------------------------------------------------------
+
+## What this Hexy holds: every entry id.
+static func wallet_summary(web: Tangle) -> Dictionary:
+	return {"m": SYNC_SUMMARY, "ids": web.ids()}
+
+
+## Of a linked Hexy's summary, the ids this web lacks. An entry refused for
+## missing parents is not remembered, so the next meeting asks for it again.
+static func wallet_want(web: Tangle, summary: Dictionary) -> Dictionary:
+	var offered: Variant = summary.get("ids", [])
+	return {"m": SYNC_WANT, "ids": web.lacking(offered if offered is Array else [])}
+
+
+## The entries wanted, in the walk's order (parents first).
+static func wallet_give(web: Tangle, want: Dictionary) -> Dictionary:
+	var wanted: Variant = want.get("ids", [])
+	return {"m": SYNC_GIVE, "entries": web.entries_for(wanted if wanted is Array else [])}
+
+
+## The entries given, taken by the web's merge (each checked; refusals said).
+static func wallet_take(web: Tangle, give: Dictionary) -> Dictionary:
+	var got: Variant = give.get("entries", [])
+	return web.merge(got if got is Array else [])
+
+
+# -- 3. the cast log ------------------------------------------------------------------
 
 ## The exact bytes an id is taken over. Fixed key order, ints as ints, throws
 ## as a flat list. Anything not in this line cannot change a cast's name.
