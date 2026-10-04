@@ -24,13 +24,13 @@ const TABLE: Dictionary = {
 	"Consents.store": ["res://scripts/logic/senses/consents.gd", "store",
 		"res://scripts/logic/journal/safe_write.gd"],
 	"Character.msg_schema": ["res://scripts/logic/brain/character.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"HexyStore.msg_schema": ["res://scripts/logic/journal/store.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"WatcherOutput.msg_schema": ["res://scripts/logic/senses/watcher/output.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"HexyAddon.msg_schema": ["res://scripts/logic/senses/addon.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"Room.cast_script": ["res://scripts/logic/mesh/room.gd", "cast_script",
 		"res://scripts/logic/q6/cast.gd"],
 	"Room.graph_script": ["res://scripts/logic/mesh/room.gd", "graph_script",
@@ -52,13 +52,13 @@ const TABLE: Dictionary = {
 	"SensorRig.safe_write": ["res://scripts/logic/senses/learning/sensor_rig.gd", "safe_write",
 		"res://scripts/logic/journal/safe_write.gd"],
 	"SkillLesson.msg_schema": ["res://scripts/logic/brain/learning/skill_lesson.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"DuetCue.name_rule": ["res://scripts/logic/mesh/duet_cue.gd", "name_rule",
 		"res://scripts/logic/brain/learning/teaching_support.gd"],
 	"SensorOracle.seam": ["res://scripts/logic/senses/sensor_oracle.gd", "seam",
 		"res://scripts/logic/voice/seam.gd"],
 	"SensorOracle.msg_schema": ["res://scripts/logic/senses/sensor_oracle.gd", "msg_schema",
-		"res://scripts/logic/mesh/msg.gd"],
+		"res://scripts/logic/floor/msg.gd"],
 	"WatcherSessionAnchor.seam": ["res://scripts/logic/senses/watcher/session_anchor.gd", "seam",
 		"res://scripts/logic/voice/seam.gd"],
 	"MicBandFeed.seam": ["res://scripts/logic/senses/learning/mic_band_feed.gd", "seam",
@@ -93,6 +93,11 @@ var VALUES: Dictionary = {
 	## (B1) q6 reads no clock: the local day is handed in from the one clock.
 	"OracleTendency.day_source": ["res://scripts/logic/q6/oracle_tendency.gd", "day_source", Callable(),
 		func() -> Variant: return Callable(load("res://scripts/logic/senses/clock.gd"), "local_day_now")],
+	## (B6) The mesh plugin pointer, handshaken by the shell. Headless there is
+	## no IxMesh singleton, so null before and after; a stand-in reaching the
+	## mesh is tests/mesh/test_mesh_line.gd's.
+	"MeshPeer.plugin": ["res://scripts/logic/mesh/mesh_peer.gd", "plugin", null,
+		func() -> Variant: return load(HAND_INS).ixmesh()],
 }
 
 var failed: bool = false
@@ -156,6 +161,8 @@ func _wired_rows() -> PackedStringArray:
 		if line.begins_with("## UNWIRED") or not line.begins_with("##"):
 			break
 		var body: String = line.trim_prefix("##").strip_edges()
+		if body.is_empty() and not out.is_empty():
+			break  # (B6) the table ends at its first blank row
 		if body.is_empty() or body.begins_with("receiver"):
 			continue
 		var first: String = body.split(" ", false)[0]

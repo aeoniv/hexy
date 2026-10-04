@@ -8,24 +8,22 @@ extends RefCounted
 ## mesh, so absence is the only thing that can be observed, and absence is only
 ## observable against an expected rhythm.
 ##
-## Bands, not metres. A number in metres off a radio is a guess dressed as a
-## measurement — see LanMesh.peer_proximity for the same ruling one layer down.
-##   here  heard within HERE_MS   — in the room with you
-##   near  heard within NEAR_MS   — still around, gone quiet
-##   gone  everything else
-## An rssi, when a transport has one, can only pull a peer DOWN a band, never
-## up: a recent packet proves presence, while a weak signal only suggests
-## distance, and a suggestion may not overrule a proof.
+## How lately, never metres (D2). A number in metres off a radio is a guess
+## dressed as a measurement, and (B6) no signal strength either: Nearby gives
+## none, and a band is earned only by a message actually heard.
+##   here  heard within HERE_MS   -- in the room with you
+##   near  heard within NEAR_MS   -- still around, gone quiet
+##   away  everything else        -- linked, but silent; the node dims
+## These are the node's light on the ring, plain values the ring draws with no
+## caption; they are not the radar's circles, which count hops (D82).
 
 const HEARTBEAT_MS := 2000
 const HERE_MS := 5000
 const NEAR_MS := 15_000
 const BAND_HERE := "here"
 const BAND_NEAR := "near"
-const BAND_GONE := "gone"
-## Below this the link is weak enough to demote "here" to "near". -1 means the
-## transport did not say, which is the LAN backend's honest answer.
-const WEAK_RSSI := -85
+const BAND_AWAY := "away"
+const BANDS: PackedStringArray = [BAND_HERE, BAND_NEAR, BAND_AWAY]
 
 var _last_beat_ms := -HEARTBEAT_MS
 
@@ -47,17 +45,19 @@ func last_beat_ms() -> int:
 	return _last_beat_ms
 
 
-static func band(age_ms: int, rssi: int = -1) -> String:
+## The band of a Hexy last heard `age_ms` ago (now minus when, on one clock).
+## A negative age is a stamp from another clock: away, never a guess.
+static func band(age_ms: int) -> String:
 	if age_ms < 0 or age_ms > NEAR_MS:
-		return BAND_GONE
+		return BAND_AWAY
 	if age_ms <= HERE_MS:
-		return BAND_NEAR if (rssi != -1 and rssi < WEAK_RSSI) else BAND_HERE
+		return BAND_HERE
 	return BAND_NEAR
 
 
-## who -> band, over a Room. `rssi` is who -> int, empty when unknown.
-static func bands(room: Room, now_ms: int, rssi: Dictionary = {}) -> Dictionary:
+## who -> band, over a Room.
+static func bands(room: Room, now_ms: int) -> Dictionary:
 	var out := {}
 	for who in room.names():
-		out[who] = band(room.age_of(who, now_ms), int(rssi.get(who, -1)))
+		out[who] = band(room.age_of(who, now_ms))
 	return out

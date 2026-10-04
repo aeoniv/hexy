@@ -28,6 +28,12 @@ extends RefCounted
 ## and hands back `null` — which [check] reads as "too old", which is the right
 ## answer, and the noise is the point.
 ##
+## (B6, rule R10) THE SHELL RUNS THE HANDSHAKE AND HANDS POINTERS DOWN. A tech
+## below voice (q6's Q6Core, mesh's MeshPeer) never receives this script: the
+## shell (scripts/integration/hand_ins.gd) calls ixmnn() or check() here and
+## injects the plugin object it vouched for, so no hand-in carries voice code
+## into a tech voice loads.
+##
 ## THE GATE LIVES AT ATTACH, BESIDE THE has_signal GATING, and nowhere else. No
 ## call site anywhere in this app asks the version again; a seam that got past
 ## attach has already been told it may speak.

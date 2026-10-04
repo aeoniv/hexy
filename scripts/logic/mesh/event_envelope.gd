@@ -1,200 +1,218 @@
 extends RefCounted
 class_name EventEnvelope
-## The wire shape of every fabric event. Pure data, no transport knowledge:
-## the same dictionary rides LanMesh datagrams and Android IxMesh payloads.
+## The wire shape of every fabric event, SIGNED (step B6). Pure data, no
+## transport knowledge: the same dictionary rides every link.
 ##
-##   eid  unique event id, minted once at the origin. Dedup keys on this, not
-##        on transport sequence numbers — a relayed event keeps its eid while
-##        its transport seq is reminted on every hop.
-##   src  origin fabric id (NOT the transport peer id: after a relay the
-##        transport id is the relay's, the src still names who spoke).
-##   kind String tag the app matches on.
-##   body Dictionary payload.
-##   ttl  hops this envelope may still travel. Decremented on each relay; an
-##        envelope received with ttl 1 has spent its last hop and is delivered
-##        but not passed on.
-##   prov "self" (the origin claims it) or "witnessed" (the origin saw someone
-##        else do it). Provenance only — no scoring. Invitation, not gamification.
+##   eid   unique event id, minted once at the origin. Dedup keys on this, not
+##         on transport sequence numbers: a relayed event keeps its eid.
+##   src   who spoke: the Hexy's id, the SHA-256 (hex) of its public key
+##         (Ledger.hexy_id, the same id its wallet entries carry). Never the
+##         transport id: after a relay that one is the relay's.
+##   kind  String tag the app matches on.
+##   b     the body, as the exact JSON text the origin signed. Carried as text
+##         because a JSON round trip turns 1 into 1.0, and a signature must be
+##         over bytes every phone reads alike.
+##   t0    the hops the origin allowed (signed: a relay cannot widen it).
+##   nb    the Hexys the origin is linked to directly now, sorted (signed): the
+##         ring's edges are drawn from these.
+##   prov  "self" (the origin claims it) or "witnessed" (the origin saw someone
+##         else do it). Provenance only, no scoring.
+##   pk    the origin's public key, base64 DER (RSA-2048).
+##   sg    RSA-2048 over SHA-256 of signed_text(), base64: 256 bytes.
+##   ttl   hops this envelope may still travel; a relay lowers it (unsigned).
+##   hops  relays already crossed; a relay raises it (unsigned).
+##
+## HOW A KEY IS FIRST LEARNED: from the message itself. Every envelope carries
+## its key, and the id it speaks under is that key's SHA-256, so the first
+## message from a Hexy proves who it is with nothing learned before. There is
+## no trust on first use and no list of keys to keep.
+## WHAT A FORGER CAN DO: make a key of its own and speak as a new Hexy (a
+## stranger, never another Hexy); replay a message it heard, which is dropped
+## as seen while its eid is among the last SEEN_CAP held, and after that
+## counts only as the old figure heard once more; as a relay, lie in the two
+## unsigned counters (ttl, hops), never past the origin's t0.
+## WHAT IT CANNOT DO: speak as another Hexy, change a word of what another Hexy
+## said, put a Hexy's id on a link that Hexy did not announce, or widen a
+## message's reach past what its origin signed.
 
-const KEYS := ["eid", "src", "kind", "body", "ttl", "prov"]
+const LinkKeys := preload("res://scripts/logic/journal/tangle.gd")
+
+const WIRE := "hexy-mesh/1"
+const KEYS := ["eid", "src", "kind", "b", "t0", "nb", "prov", "pk", "sg", "ttl", "hops"]
 const PROV_SELF := "self"
 const PROV_WITNESSED := "witnessed"
-## Upper bound on hops an envelope may carry. Matches MeshFabric.DEFAULT_TTL's
-## neighborhood (3) with headroom for a caller that wants a wider spread —
-## unbounded ttl from a malformed or hostile peer would otherwise keep an
-## envelope circulating the mesh indefinitely.
-const MAX_TTL := 8
+## THE HOP RULE (settled in step B6). A message travels at most three hops: the
+## line of four phones the step checks, one hop past the original's 2 for
+## figures, the original's own default (mesh_fabric.gd DEFAULT_TTL 3), and the
+## radar's three circles, each a count of hops (D82). Below the original's
+## most (8, event_envelope.gd MAX_TTL) because the mesh is the room and its
+## doorways, not the building: every message is sent once by every phone within
+## reach, so a wider rule costs every phone in a crowd.
+const HOP_LIMIT := 3
+## Nearby's largest BYTES payload (ConnectionsClient.MAX_BYTES_DATA_SIZE).
+const MAX_WIRE_BYTES := 32768
+
+## pk text -> CryptoKey, so a key is parsed once, not per message.
+static var _keys: Dictionary = {}
 
 
-## Relays this envelope has already crossed. Additive and optional, exactly the
-## way `geo` is: a peer on an older build sends none and `hops_of()` reads that
-## as 0, which is what it was. ttl cannot answer this question — it is capped
-## per event kind (a geo heartbeat leaves at ttl=1) so the same number means
-## "fresh from the origin" and "one hop out" depending on the sender.
-##
-## The one thing that needs the answer: a transport-level fact about a peer —
-## how strong the link is, how near they are — describes the phone that HANDED
-## us the bytes, and only a hops=0 envelope proves that phone is also the one
-## that spoke. See MeshFabric._peer_src.
+## A signed envelope from `key` (whose public half `pk` is). `nb` is the
+## origin's direct links now. ttl is clamped to 1..HOP_LIMIT.
 static func make(eid: String, src: String, kind: String, body: Dictionary,
-		ttl: int, prov: String) -> Dictionary:
-	return {"eid": eid, "src": src, "kind": kind, "body": body,
-		"ttl": clampi(ttl, 0, MAX_TTL), "prov": prov, "hops": 0}
+		ttl: int, prov: String, nb: Array, key: CryptoKey, pk: String) -> Dictionary:
+	var hops_allowed: int = clampi(ttl, 1, HOP_LIMIT)
+	var links: Array = []
+	for id in nb:
+		links.append(String(id))
+	links.sort()
+	var env := {"eid": eid, "src": src, "kind": kind, "b": JSON.stringify(body),
+		"t0": hops_allowed, "nb": links, "prov": prov, "pk": pk, "sg": "",
+		"ttl": hops_allowed, "hops": 0}
+	if key != null:
+		var digest: PackedByteArray = _digest(signed_text(env))
+		env["sg"] = Marshalls.raw_to_base64(Crypto.new().sign(HashingContext.HASH_SHA256, digest, key))
+	return env
+
+
+## The bytes the signature covers: every field a relay must not change, each
+## with its length in front (no two different envelopes spell alike).
+static func signed_text(d: Dictionary) -> String:
+	var parts: Array = [WIRE, String(d.get("eid", "")), String(d.get("src", "")),
+		String(d.get("kind", "")), String(d.get("prov", "")), str(int(d.get("t0", 0))),
+		",".join(PackedStringArray(_strings(d.get("nb", [])))), String(d.get("b", ""))]
+	var out := ""
+	for p in parts:
+		out += "%d:%s;" % [String(p).to_utf8_buffer().size(), String(p)]
+	return out
+
+
+static func _strings(v: Variant) -> Array:
+	var out: Array = []
+	if v is Array:
+		for x in v:
+			out.append(String(x))
+	return out
+
+
+static func _digest(text: String) -> PackedByteArray:
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	ctx.update(text.to_utf8_buffer())
+	return ctx.finish()
+
+
+## Why `d` is not a whole envelope ("" when it is): the shape alone, no key.
+static func shape_error(d: Variant) -> String:
+	if not (d is Dictionary):
+		return "not an envelope"
+	for k in KEYS:
+		if not (d as Dictionary).has(k):
+			return "no %s" % k
+	for k in ["eid", "src", "kind", "b", "prov", "pk", "sg"]:
+		if not (d[k] is String):
+			return "%s is not text" % k
+	for k in ["t0", "ttl", "hops"]:
+		if not (d[k] is int or d[k] is float):
+			return "%s is not a number" % k
+	if not (d["nb"] is Array):
+		return "nb is not a list"
+	if d["prov"] != PROV_SELF and d["prov"] != PROV_WITNESSED:
+		return "unknown provenance"
+	return ""
+
+
+## Why `d` must be dropped ("" when it holds): its shape, then that its src is
+## its key's, then its signature. A message with no signature is refused here.
+static func check(d: Variant) -> String:
+	var shape: String = shape_error(d)
+	if shape != "":
+		return shape
+	var env: Dictionary = d
+	if String(env["sg"]) == "":
+		return "unsigned"
+	var pk: String = env["pk"]
+	if LinkKeys.id_of_key(pk) != String(env["src"]):
+		return "its src is not its key's"
+	var pub: CryptoKey = _public(pk)
+	if pub == null:
+		return "its key is not a key"
+	var sig: PackedByteArray = Marshalls.base64_to_raw(String(env["sg"]))
+	if sig.size() != 256:
+		return "a signature of %d bytes, not 256" % sig.size()
+	if not Crypto.new().verify(HashingContext.HASH_SHA256, _digest(signed_text(env)), sig, pub):
+		return "bad signature"
+	if not (JSON.parse_string(String(env["b"])) is Dictionary):
+		return "its body is not an object"
+	return ""
+
+
+static func _public(pk: String) -> CryptoKey:
+	if _keys.has(pk):
+		return _keys[pk]
+	var k := CryptoKey.new()
+	if k.load_from_string(LinkKeys.to_pem(pk), true) != OK:
+		return null
+	if _keys.size() >= 256:
+		_keys.clear()
+	_keys[pk] = k
+	return k
+
+
+## The body the origin signed, as a Dictionary ({} when it is not one).
+static func body_of(d: Dictionary) -> Dictionary:
+	var parsed: Variant = JSON.parse_string(String(d.get("b", "")))
+	return parsed if parsed is Dictionary else {}
 
 
 static func hops_of(d: Dictionary) -> int:
-	return int(d.get("hops", 0))
+	return maxi(0, int(d.get("hops", 0)))
 
 
-static func is_valid(d: Variant) -> bool:
-	if not (d is Dictionary):
-		return false
-	for k in KEYS:
-		if not d.has(k):
-			return false
-	if not (d["eid"] is String and d["src"] is String and d["kind"] is String):
-		return false
-	if not (d["body"] is Dictionary):
-		return false
-	# JSON round-trips ints as floats, so accept both and coerce on read.
-	if not (d["ttl"] is int or d["ttl"] is float):
-		return false
-	return d["prov"] == PROV_SELF or d["prov"] == PROV_WITNESSED
-
-
+## Hops this envelope may still travel: its ttl, never past what the origin
+## signed (t0 less the hops already crossed) nor the hop rule.
 static func ttl_of(d: Dictionary) -> int:
-	# Clamped here too, not just in make(): this is the read path for envelopes
-	# that arrived over the wire from a peer, and an unclamped ttl from a
-	# malformed or hostile sender must not be able to keep relaying forever.
-	return clampi(int(d.get("ttl", 0)), 0, MAX_TTL)
+	var left: int = mini(int(d.get("ttl", 0)), int(d.get("t0", 0)) - hops_of(d))
+	return clampi(left, 0, HOP_LIMIT - hops_of(d))
 
 
-## Body keys a relay refuses to carry. PRIVACY LAW (docs/ROADMAP.md): raw
-## coordinates are a gift between peers who are actually present with each
-## other, so they cross one session and stop. Presence already caps a
-## geo-bearing heartbeat at ttl=1 so it is never relayed at all — this is the
-## far half of the same law, the one that holds even if a peer (or a future
-## kind) forgets to set the ttl.
-## `head` joined `geo` for the same reason: which way a person is facing is a
-## fact about their body in a room, and it is a gift to the people standing in
-## that room with them — not something a stranger's phone gets to forward on.
-## `ask` and `answer` joined for a routing reason rather than a bodily one
-## (Phase 4, scripts/net/peer_minds.gd): a question is addressed to ONE peer and
-## is meaningless to everybody else, so a phone in the middle has no business
-## carrying it onward. Both already ride at ttl=1 and are never handed to a
-## relay; this is the half that holds anyway.
-##
-## NOT here, deliberately: `cap`. The capability beacon is an ADVERTISEMENT —
-## "there is a mind over here" — and a thing whose whole purpose is to be
-## findable loses nothing by being forwarded and gains the peer two hops out.
-## The rule this list encodes is not "everything optional is private"; it is
-## "facts about a body in a room stop in that room". A beacon is not one.
-## `receipt` joined for the same routing reason `ask` and `answer` did (Phase 4
-## step b, scripts/net/ledger.gd): a receipt settles ONE question between the
-## two phones that asked and answered it. It names them both, it is verifiable
-## only by the peer that holds the matching answer, and a phone in the middle
-## that forwarded it would be spreading a record of who owed whom around a room
-## that has no business holding one. Rides at ttl=1 like the ask it settles;
-## this is the half that holds anyway.
-##
-## NOT here, and this is step (c)'s one privacy ruling rather than an oversight:
-## `sync`, the tangle's summary/want/give messages (scripts/net/tangle.gd).
-## A MINTED receipt stays exactly where it is on this list — that message
-## settles one question between two phones and is nobody else's business. A SYNC
-## message is a different thing under a different key, and it RELAYS.
-##
-## The argument, since a receipt travels inside one of them. A receipt's fields
-## are two fabric ids, a correlation id, two parent hashes, an integer amount, a
-## unix timestamp and a signature. There are no coordinates in it, no heading,
-## no prompt text and no answer text. The law this list encodes is "facts about
-## a body and a mind in a room stop in that room" — geo and head are the body,
-## ask and answer are the mind, and a settled receipt is neither: it is a ledger
-## entry saying that one favour was done. A shared ledger that stopped at one
-## hop would not be shared, and being shared is the whole of what a tangle is
-## for; partition merge, approval weight and re-sync between long-separated
-## peers all require that a receipt outlive the two phones that made it.
-## The point-to-point mint is where the privacy lives; the sync is where the
-## ledger lives, and they are deliberately two different messages so that
-## keeping one private does not cost the other its purpose.
-##
-## `witness` joined in Phase 5 step 3 (scripts/body/practice.gd), and it joined
-## for BOTH reasons at once. Routing: an offer names one peer and the signature
-## comes back to one peer, so a phone in the middle has nothing to do with it.
-## Body: the thing being vouched for is a person practising in a room, which is
-## the same class of fact as `geo` and `head` — even reduced to a hash and a
-## minute count, "somebody was exercising here for twelve minutes" is not a
-## sentence a stranger's phone gets to forward. Rides at ttl=1 like the ask it
-## resembles; this is the half that holds anyway.
-##
-## `notes` joined in Phase 8 (scripts/brain/notes.gd), and it is the strictest
-## entry on this list because it is the only one with no wire kind at all. A
-## note is a line a person asked their own phone to keep - "gym bag in the car",
-## "call back on tuesday" - and there is no message in this app that carries
-## one, no peer path that could ask for one, and no relay that has ever seen
-## one. It is on this list anyway, and deliberately: this list is the half of
-## the privacy law that holds WHEN SOMEBODY FORGETS. A future kind that put a
-## note in a body by mistake would have it stripped at the first relay, and the
-## test that greps this constant is the reason that mistake gets caught in a
-## suite rather than in a room.
-##
-## `chirp`, `arrival` and `rave` joined in Phase 18b (scripts/net/chirp_sync.gd),
-## and they joined for BOTH reasons at once, like `witness` did. Routing: the
-## three of them settle one question — what time is it over there — between two
-## phones that are breathing the same body of air, and the arrival instant of a
-## 50 ms sweep is not merely uninteresting to a phone two hops away, it is
-## MEANINGLESS there: that phone could not have heard the sound, so the number
-## describes a room it was never in. Body: a chirp is a measurement of two
-## phones' distance from one speaker, which is the same class of fact as `geo` —
-## "these two devices were close enough to hear each other" is exactly the
-## co-presence proof the receipts ruling cares about, and it stops in the room
-## that made it. All three already ride at ttl=1 and are never handed to a
-## relay; this is the half that holds anyway.
-## `track_want` and `track_chunk` joined in R4 (scripts/net/track_pool.gd), and
-## they joined for the ROUTING reason alone — there is nothing bodily about a
-## song. A want names ONE holder ("send me chunks 8 through 15 of this hash") and
-## is meaningless to every other phone, exactly as `ask` is; a chunk is that
-## holder's answer to that one asker. Both ride at ttl=1 and are never handed to
-## a relay, and this is the half that holds if a future kind forgets. There is
-## also a blunter argument that the other entries on this list do not need: a
-## relayed chunk is the same kilobyte crossing a crowded room twice, and a
-## six-megabyte track is eight thousand of them.
-##
-## NOT here, and it is the same ruling `cap` got: `track_offer`. An offer is an
-## ADVERTISEMENT — "there is a song over here, 6 MB, here is its hash" — and a
-## thing whose whole purpose is to be findable loses nothing by being forwarded
-## and gains a phone two hops out a track it can then ask for and pull directly.
-## It carries no coordinates, no heading and no text; it carries a hash, a size
-## and a filename somebody deliberately handed to a room.
-##
-## `live_frame` joined in R5 (scripts/net/live_stream.gd), and it joined for BOTH
-## reasons, the way `chirp` did. Routing: a frame carries the instant it is meant
-## to SOUND, and a phone one relay-hop away receives it after that instant has
-## passed — the datagram is not merely uninteresting there, it is USELESS, and a
-## receiver would throw it away as late. Body: eight milliseconds of a room's air
-## is the most literal "fact about a body in a room" on this list; it is what the
-## people standing there can hear, and a stranger's phone does not get to forward
-## it onward. There is also the blunt argument `track_chunk` has, multiplied by a
-## hundred and twenty five: a relayed frame is the same kilobyte crossing a
-## crowded room twice, every eight milliseconds, forever.
-##
-## NOT here, and it is the ruling `cap` and `track_offer` got: `live_start` and
-## `live_stop`. They are ANNOUNCEMENTS — "there is a sound happening over here",
-## "it has finished" — carrying a stream id, a sample rate, a channel count and a
-## frame length. No coordinates, no heading, no text and no audio. A thing whose
-## whole purpose is to be findable loses nothing by being forwarded.
+## A body key a relay refuses to carry. PRIVACY LAW (docs/ROADMAP.md of the
+## original): facts about a body and a mind in a room stop in that room --
+## coordinates (geo), the exact heading (head), an ask and its answer, a
+## settled receipt, a witness, notes, the clock's chirps and the sound's
+## frames. (B6) The signature covers the body, so a relay can no longer strip
+## these keys as the original did: an envelope that carries one is not relayed
+## at all, which is the same law held more strictly. Each kind already rides at
+## ttl 1; this is the half that holds when somebody forgets.
 const PRIVATE_BODY_KEYS := ["geo", "head", "ask", "answer", "receipt", "witness",
 	"notes", "chirp", "ready", "arrival", "rave", "clock",
 	"track_want", "track_chunk", "live_frame"]
 
 
-## A copy of this envelope one hop further out. Everything but ttl and the
-## private keys is preserved, so dedup at the far end still recognises the
-## original event.
+## True when a phone that handled `d` passes it on: hops are left and its body
+## carries no private key.
+static func may_relay(d: Dictionary, body: Dictionary) -> bool:
+	if ttl_of(d) <= 1:
+		return false
+	for k in PRIVATE_BODY_KEYS:
+		if body.has(k):
+			return false
+	return true
+
+
+## A copy of this envelope one hop further out. Only the two unsigned counters
+## change, so the signature still holds at the far end and dedup still
+## recognises the original event.
 static func relayed(d: Dictionary) -> Dictionary:
 	var out := d.duplicate(true)
 	out["ttl"] = maxi(0, ttl_of(d) - 1)
 	out["hops"] = hops_of(d) + 1
-	if out.get("body") is Dictionary:
-		for k in PRIVATE_BODY_KEYS:
-			out["body"].erase(k)
 	return out
+
+
+## What a listener is handed: the envelope with its body as a Dictionary and
+## without the key and signature (they were checked; nobody downstream needs
+## them).
+static func view(d: Dictionary, body: Dictionary) -> Dictionary:
+	return {"eid": String(d["eid"]), "src": String(d["src"]), "kind": String(d["kind"]),
+		"body": body, "ttl": ttl_of(d), "t0": int(d["t0"]), "hops": hops_of(d), "prov": String(d["prov"]),
+		"nb": _strings(d.get("nb", []))}

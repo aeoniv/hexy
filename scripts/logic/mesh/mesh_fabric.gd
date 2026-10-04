@@ -1,56 +1,64 @@
 extends Node
 class_name MeshFabric
-## Store-and-forward event fabric over one or more MeshPeer transports.
+## Store-and-forward event fabric over one or more MeshPeer links (the
+## original's scripts/net/mesh_fabric.gd, built in step B6).
 ##
-## A MeshPeer only reaches the peers it can see directly. The fabric turns that
-## into a multi-hop mesh: an envelope that arrives for the first time is
-## delivered locally AND rebroadcast with ttl-1, so an event from A reaches C
-## through B even when A and C never discover each other.
+## A MeshPeer only reaches the phones it is linked to directly. The fabric
+## turns that into a mesh: an envelope that arrives for the first time is
+## delivered here AND sent on with one hop less while it has hops left
+## (EventEnvelope.HOP_LIMIT, the settled rule: 3), so a figure from A reaches D
+## through B and C when no two of them but neighbours can hear each other.
 ##
-## Loop control is the seen-set of eids, not the transport's sequence numbers:
-## a relayed event is a *new* transport message with the *same* eid, so every
-## node forwards it at most once no matter how many cycles the topology has.
+## Each message is handled once: the last SEEN_CAP event ids are remembered and
+## a copy of one of them is dropped. Nothing caps the number of phones.
 ##
-## Backend-agnostic by construction: it only ever touches MeshPeer's signals
-## and broadcast(), which behave the same over LanMesh and Android IxMesh.
+## SIGNED (B6). Every envelope this fabric speaks is signed with the install's
+## RSA-2048 key, and its src is that key's SHA-256: the Hexy's id. A message
+## whose signature is missing or does not hold, or whose src is not its key's,
+## is dropped ALOUD (the `dropped` signal and one printed line) and changes
+## nothing: it is not delivered, not relayed, not remembered as seen, and it
+## moves no Hexy, link or clock. See EventEnvelope for what a forger can and
+## cannot do.
+##
+## THE HEXYS AND THEIR LINKS. Every envelope carries the Hexys its origin is
+## linked to directly (signed). So each phone knows, from what it heard:
+##   - which Hexys are linked now: the ones it is linked to directly, and the
+##     ones heard through another in the last STALE_PEER_MSEC (a Hexy heard
+##     only through another ages out after 10 s of silence; a direct one stays
+##     while its link is up and only dims, Presence);
+##   - which pairs are linked: A and B are linked when each says so (me: when
+##     I hold a link to it and it names me), so no link is drawn that one end
+##     does not claim;
+##   - graph(): the nodes reachable from me over those links, the links among
+##     them and each one's hops from me. It depends only on what was heard,
+##     never on the order it arrived in (the graph law, AC-P2q).
+## Time is the one clock (Clock.now_ms); a test installs a fake one and hands
+## the time in.
 
 signal fabric_event(src: String, kind: String, body: Dictionary, prov: String)
-## Whole envelope, for tests and introspection (ttl, eid). Apps want the above.
+## Whole envelope, for tests and introspection (EventEnvelope.view: ttl, hops,
+## eid, body). Apps want the above.
 signal envelope_received(env: Dictionary)
 signal peer_found(id: String, peer_name: String)
-## THE NAME CORRECTION (field, m11). A transport beacon names a phone in the
-## transport's own id space — Nearby advertises `hexy-` + the first four of
-## ANDROID_ID, so the same visitor the door and the radar call `hexy-205c`
-## arrived in the workshop's RADIO section as `hexy-1e59`. Two words, one
-## person, and no way to tell from the glass that they were the same.
-##
-## The fabric already holds the only bridge between the two spaces: `_peer_src`,
-## learned first-hand from a hops-0 envelope. So the moment that bridge exists
-## the fabric re-names the link and says so here, and the name it says is minted
-## by `Identity.short_name` off the FABRIC id — the same call presence, the
-## radar and the PEERS door make. One source, one word.
+## THE NAME CORRECTION (field, m11): the moment the first verified hops-0
+## envelope names the Hexy behind a link, the link is renamed with
+## Identity.short_name of the Hexy's id, the one name every surface says.
 signal peer_named(id: String, peer_name: String)
 signal peer_lost(id: String)
+## A Hexy left the set: its last direct link dropped, or (heard only through
+## another) it went silent for STALE_PEER_MSEC.
 signal peer_lost_src(id: String)
+## A Hexy is linked to this phone directly (the first verified hops-0 envelope
+## over a link). The hook the wiring hangs the linking exchange on.
+signal linked(id: String)
+## A message refused, aloud: who it claimed to be ("" when not even that) and why.
+signal dropped(src: String, why: String)
+## The link's state, from MeshPeer: "off" | "waiting" | "on" | "absent", and why.
+signal state_changed(state: String, why: String)
 signal stopping
 signal started
-## Proximity class for a peer, re-keyed from the transport's id to the FABRIC
-## id the app knows them by — the only id presence and the radar ever see.
-##
-## The translation is the whole difficulty. A transport fact ("this link is
-## Bluetooth-grade") describes the phone that handed us the bytes; the fabric id
-## in an envelope names whoever originally spoke, and after a relay those are
-## two different people. So the map is only ever learned from an envelope with
-## `hops == 0`: heard first-hand, therefore the same phone. A peer reachable
-## only through a relay gets no class at all rather than the relay's, and the
-## radar falls back to its documented default for them.
-signal peer_proximity(id: String, cls: String)
-## Link facts, forwarded with their TRANSPORT id and deliberately not re-keyed.
-## The re-keying above exists because a distance class is drawn on the radar
-## next to a name; these two are not drawn anywhere. They describe the wire to
-## the phone that handed us the bytes, the probe is aimed at that same wire by
-## that same id, and translating them into fabric ids would only invite somebody
-## to aim a probe at a peer three hops away that no transport can reach.
+## Link facts, forwarded with their TRANSPORT id (a fact about the wire, never
+## about a Hexy's distance).
 signal bandwidth_changed(id: String, quality: String)
 signal probe_done(id: String, dir: String, bytes: float, seconds: float)
 signal swarm_heading_received(peer_id: String, heading_rad: float, oa: float)
@@ -64,68 +72,81 @@ var peer_bio: Dictionary = {}
 const Envelope := preload("res://scripts/logic/mesh/event_envelope.gd")
 const IdentityScript := preload("res://scripts/logic/mesh/identity.gd")
 const SEEN_CAP := 2048
-const DEFAULT_TTL := 3
-## A relayed (indirect) peer has no transport link to fire `peer_lost` when it
-## goes away, so it is aged out by the clock instead: no fresh envelope naming
-## it for this long and its bio state is dropped, the same fields a direct
-## peer's disconnect already clears in `_on_transport_peer_lost`.
+const DEFAULT_TTL := Envelope.HOP_LIMIT
+## A Hexy heard only through another has no link here to drop, so silence
+## ages it out: 10 s with no envelope naming it.
 const STALE_PEER_MSEC := 10_000
 
-## Fabric identity: independent of any transport, because after one relay the
-## transport id belongs to the relay and only this id still names the origin.
-var fabric_id := "%08x%08x" % [randi(), randi()]
+## This Hexy's id: the SHA-256 (hex) of its public key, set by use_key().
+var fabric_id := ""
 
+var _key: CryptoKey = null
+var _pk := ""
 var _transports: Array[MeshPeer] = []
-var _tokens: Array[String] = []
 var _started := false
 var _n := 0
-## fabric_id survives app launches; the sequence does not. Give each fabric
-## instance a fresh event namespace so a surviving neighbour's seen-set does
-## not discard new events after our counter restarts. The eid stays opaque to
-## receivers and relays, preserving dedup and compatibility with older peers.
-var _event_epoch := Crypto.new().generate_random_bytes(16).hex_encode()
+## fabric_id survives launches; the sequence does not. Each fabric instance
+## gets a fresh event namespace so a neighbour's seen-set does not discard new
+## events after our counter restarts.
+var _event_epoch := Crypto.new().generate_random_bytes(8).hex_encode()
 var _seen := {}
 var _seen_order: Array[String] = []
-## transport peer id -> fabric id, learned only from first-hand envelopes.
+## transport peer id -> Hexy id, learned only from verified hops-0 envelopes.
 var _peer_src := {}
-## transport peer id -> last class it reported, held until we can name them.
-var _peer_cls := {}
 ## transport peer id -> the ONE word shown for that link. See `peer_named`.
 var _peer_names := {}
-## fabric src id -> Clock.now_ms() of the last envelope heard naming
-## it, direct or relayed. Used to age out indirect peers; see STALE_PEER_MSEC.
-var _peer_last_seen := {}
+## Hexy id -> {"ms": Clock.now_ms() last heard, "nb": its direct links as it
+## last said them (signed)}. Every Hexy heard, direct or relayed.
+var _heard := {}
+var _drops := 0
 
 
-## Register an extra transport before start(). Each gets its own session token
-## so a single node can straddle two otherwise disjoint meshes — that is what
-## makes it a relay. Returns the MeshPeer for callers that want its backend.
-func add_transport(session_token: String = "") -> MeshPeer:
+## The install's key. Sets the id this fabric speaks under. Before start().
+func use_key(key: CryptoKey) -> void:
+	_key = key
+	_pk = Ledger.public_key(key) if key != null else ""
+	fabric_id = Ledger.hexy_id(key) if key != null else ""
+
+
+func public_key() -> String:
+	return _pk
+
+
+## Register a link before start(): `link` is a test's stand-in, null takes
+## the plugin the shell handed in (MeshPeer.plugin). Two links make this
+## phone a bridge between two otherwise separate meshes.
+func add_transport(link: Object = null) -> MeshPeer:
 	var p := MeshPeer.new()
+	p.link = link
 	add_child(p)
 	p.peer_found.connect(_on_transport_peer_found)
 	p.peer_lost.connect(_on_transport_peer_lost)
-	p.peer_proximity.connect(_on_transport_proximity)
 	p.event_received.connect(_on_transport_event)
-	p.bandwidth_changed.connect(func(id, q): bandwidth_changed.emit(id, q))
-	p.probe_done.connect(func(id, d, b, s): probe_done.emit(id, d, b, s))
+	p.state_changed.connect(func(s: String, w: String) -> void: state_changed.emit(s, w))
+	p.bandwidth_changed.connect(func(id: String, q: String) -> void: bandwidth_changed.emit(id, q))
+	p.probe_done.connect(func(id: String, d: String, b: float, s: float) -> void: probe_done.emit(id, d, b, s))
 	_transports.append(p)
-	_tokens.append(session_token)
 	return p
 
 
-## Starts every registered transport; registers a default one if none were
-## added. Returns OK only if all transports came up.
-func start(display_name: String, session_token: String = "") -> Error:
+## Starts every link (a default one when none was added), as `display_name`.
+## OK only if all came up. With no key nothing starts: a Hexy speaks signed or
+## not at all.
+func start(display_name: String = "") -> Error:
+	if _key == null or fabric_id == "":
+		push_warning("MeshFabric: no key, the mesh does not start")
+		return ERR_UNCONFIGURED
 	if _transports.is_empty():
-		add_transport(session_token)
+		add_transport()
+	var endpoint: String = display_name if display_name != "" else IdentityScript.NAME_PREFIX + fabric_id.substr(0, 8)
 	var result := OK
-	for i in _transports.size():
-		var err := _transports[i].start(display_name, _tokens[i])
+	for t in _transports:
+		var err := t.start(endpoint)
 		if err != OK:
 			result = err
-	_started = true
-	started.emit()
+	_started = result == OK
+	if _started:
+		started.emit()
 	return result
 
 
@@ -137,14 +158,19 @@ func stop() -> void:
 	_started = false
 
 
+func is_started() -> bool:
+	return _started
+
+
 func transport_count() -> int:
 	return _transports.size()
 
 
+## Directly linked phones now (links held), across every transport.
 func peer_count() -> int:
 	var n := 0
 	for p in _transports:
-		n += maxi(0, p.peer_count())
+		n += p.peer_count()
 	return n
 
 
@@ -159,23 +185,12 @@ func backend_name() -> String:
 	return "+".join(names)
 
 
-## How far away a fabric id is, in hops, or -1 for "not known". Only 0 is ever
-## returned as a positive answer, and that is the honest limit of what this node
-## learns: `_peer_src` is built exclusively from `hops == 0` envelopes, so a
-## fabric id in it is provably on the other end of a transport link we hold. A
-## peer reached only through a relay is genuinely unplaced here — the envelope
-## carries its own hop count, but nothing keeps a per-source tally, and inventing
-## one would be a distance we cannot stand behind. Read-only, no traffic; the
-## workshop panel is the only caller.
-func hops_of_peer(fabric_peer_id: String) -> int:
-	for tid in _peer_src:
-		if String(_peer_src[tid]) == fabric_peer_id:
-			return 0
-	return -1
+func drop_count() -> int:
+	return _drops
 
 
 ## Aim the payload probe at a transport peer id. Tries every transport, since
-## only the one holding that link will accept it. False = nobody could.
+## only the one holding that link will accept it.
 func probe(peer_id: String, total_bytes: int) -> bool:
 	for p in _transports:
 		if p.probe(peer_id, total_bytes):
@@ -190,21 +205,26 @@ func probe_chunks(peer_id: String, total_bytes: int, chunk_bytes: int) -> bool:
 	return false
 
 
-## Speak in your own voice.
+## Speak in your own voice. Returns the wire envelope sent ({} when nothing
+## went out: not started, no key, or too large for one message).
 func emit_event(kind: String, body: Dictionary, ttl: int = DEFAULT_TTL) -> Dictionary:
 	return _originate(kind, body, ttl, Envelope.PROV_SELF)
 
 
-## Report what you saw someone else do. Provenance only: the fabric records
-## that this node witnessed it and never turns that into a score.
+## Report what you saw someone else do. Provenance only.
 func witness(kind: String, body: Dictionary, ttl: int = DEFAULT_TTL) -> Dictionary:
 	return _originate(kind, body, ttl, Envelope.PROV_WITNESSED)
 
 
 func _originate(kind: String, body: Dictionary, ttl: int, prov: String) -> Dictionary:
+	if _key == null:
+		return {}
 	_n += 1
-	var eid := "%s:%s:%d" % [fabric_id, _event_epoch, _n]
-	var env := Envelope.make(eid, fabric_id, kind, body, ttl, prov)
+	var eid := "%s:%s:%d" % [fabric_id.substr(0, 16), _event_epoch, _n]
+	var env := Envelope.make(eid, fabric_id, kind, body, ttl, prov, direct_ids(), _key, _pk)
+	if JSON.stringify(env).to_utf8_buffer().size() > Envelope.MAX_WIRE_BYTES:
+		_drop(fabric_id, "a %s message is larger than one Nearby message (%d bytes)" % [kind, Envelope.MAX_WIRE_BYTES])
+		return {}
 	# Mark our own event seen so a neighbour's relay of it bounces off us.
 	_mark_seen(eid)
 	_send(env)
@@ -216,76 +236,63 @@ func _send(env: Dictionary) -> void:
 		p.broadcast(env)
 
 
-## A LINK CAME UP. Its beacon word is dropped on the floor on purpose: it was
-## minted in the transport's id space and is not the name anything else in the
-## app says. Until the first hops-0 envelope names the fabric id behind this
-## link there is no name to give, and `short_name("")` — `hexy-?` — is the
-## honest placeholder rather than a wrong word that reads as right.
+## The Hexys this phone is linked to directly now, sorted.
+func direct_ids() -> Array:
+	var out: Array = []
+	for tid in _peer_src:
+		var id := String(_peer_src[tid])
+		if not out.has(id):
+			out.append(id)
+	out.sort()
+	return out
+
+
+## A LINK CAME UP. Its beacon word is the transport's, not a name anything
+## else says; until the first verified hops-0 envelope names the Hexy behind
+## it, `hexy-?` is the honest placeholder.
 func _on_transport_peer_found(id: String, _beacon_name: String) -> void:
 	if not _peer_names.has(id):
 		_peer_names[id] = peer_name_of(id)
 	peer_found.emit(id, String(_peer_names[id]))
 
 
-## The one word for a transport link: `Identity.short_name` of the fabric id
-## behind it, or `hexy-?` while that is still unknown. Every screen that names a
-## link reads through here.
+## The one word for a transport link: Identity.short_name of the Hexy behind it.
 func peer_name_of(transport_id: String) -> String:
 	return IdentityScript.short_name(String(_peer_src.get(transport_id, "")))
 
 
-## Files the fabric id behind a link and, if that changed the word a person
-## reads, announces the correction. Called only from a hops-0 envelope.
 func _learn_peer_src(peer_id: String, src_id: String) -> void:
+	var was_direct: bool = direct_ids().has(src_id)
 	_peer_src[peer_id] = src_id
-	if _peer_cls.has(peer_id):
-		peer_proximity.emit(src_id, String(_peer_cls[peer_id]))
 	var named := peer_name_of(peer_id)
 	if String(_peer_names.get(peer_id, "")) != named:
 		_peer_names[peer_id] = named
 		peer_named.emit(peer_id, named)
+	if not was_direct:
+		linked.emit(src_id)
 
 
 func _on_transport_peer_lost(id: String) -> void:
-	# READ THE BRIDGE BEFORE BURNING IT. `_peer_src` is the only map from this
-	# transport id to the fabric id a heading/bio pulse was ever filed under;
-	# erase it first and `fid` is always "", which used to leave a gone peer's
-	# heading sitting in peer_headings forever -- exactly the stale entry
-	# `peer_proximity_by_src` must never resurrect on the cls side either, so
-	# both erasures happen off the same captured id.
+	# READ THE BRIDGE BEFORE BURNING IT: the Hexy id behind this link.
 	var fid: String = String(_peer_src.get(id, ""))
 	_peer_src.erase(id)
-	if fid != "" and not _peer_src.values().has(fid):
-		peer_lost_src.emit(fid)
-	_peer_cls.erase(id)
 	_peer_names.erase(id)
-	if fid != "":
-		peer_headings.erase(fid)
-		peer_respirations.erase(fid)
-		peer_bio.erase(fid)
-	peer_headings.erase(id)
-	peer_respirations.erase(id)
-	peer_bio.erase(id)
+	if fid != "" and not _peer_src.values().has(fid):
+		# Its last direct link is gone. It stays a Hexy heard through others
+		# while they relay it, and ages out after STALE_PEER_MSEC otherwise.
+		_forget_body(fid)
+		peer_lost_src.emit(fid)
 	peer_lost.emit(id)
 
 
-## The class lands before we know the peer's fabric id (a connection comes up
-## before its first heartbeat), so it is held and re-emitted the moment the
-## first-hand envelope names them. Nothing is dropped for arriving early.
-## fabric src id -> proximity class, for a radar that polls once a frame. Only
-## peers whose fabric id we have learnt appear; the rest wait in _peer_cls.
-func peer_proximity_by_src() -> Dictionary:
-	var out := {}
-	for tid in _peer_cls:
-		if _peer_src.has(tid):
-			out[String(_peer_src[tid])] = String(_peer_cls[tid])
-	return out
+func _forget_body(fid: String) -> void:
+	peer_headings.erase(fid)
+	peer_respirations.erase(fid)
+	peer_bio.erase(fid)
 
 
 ## fabric src id -> where in their own day that peer is, 0..1. A peer whose last
-## pulse said -1 -- no estimator on that phone yet -- is simply absent, the same
-## bargain `peer_proximity_by_src` strikes for an unplaced link: a radar draws
-## nobody it was told nothing about.
+## pulse said -1 is simply absent.
 func peer_phase_by_src() -> Dictionary:
 	var out := {}
 	for src in peer_bio:
@@ -295,8 +302,7 @@ func peer_phase_by_src() -> Dictionary:
 	return out
 
 
-## fabric src id -> which chapter of the journey that peer is in. Absent for a
-## peer who has not said, for the same reason as above.
+## fabric src id -> which chapter of the journey that peer is in.
 func peer_stage_by_src() -> Dictionary:
 	var out := {}
 	for src in peer_bio:
@@ -306,80 +312,79 @@ func peer_stage_by_src() -> Dictionary:
 	return out
 
 
-## Ages out a relayed (indirect) peer's bio state once nothing has named it
-## for STALE_PEER_MSEC. A direct peer is cleared by `_on_transport_peer_lost`
-## the moment its link drops; a peer we only ever hear about through a relay
-## holds no link here to drop, so the clock is the only signal that it is
-## gone. Peers with a live direct link are skipped — their own disconnect
-## handles cleanup and a clock should never race that.
-func _prune_stale_relayed_peers() -> void:
-	var now := Clock.now_ms()
-	var direct_srcs := {}
-	for tid in _peer_src:
-		direct_srcs[String(_peer_src[tid])] = true
+## One beat on the one clock: a Hexy heard only through another and silent for
+## STALE_PEER_MSEC leaves the set. A Hexy with a link here is never aged out by
+## the clock (its link's loss is the signal); it only dims.
+func tick(now_ms: int = -1) -> void:
+	var now: int = now_ms if now_ms >= 0 else Clock.now_ms()
+	var direct: Array = direct_ids()
 	var stale: Array[String] = []
-	for src in _peer_last_seen:
-		if direct_srcs.has(src):
+	for src in _heard:
+		if direct.has(src):
 			continue
-		if now - int(_peer_last_seen[src]) > STALE_PEER_MSEC:
+		if now - int((_heard[src] as Dictionary)["ms"]) > STALE_PEER_MSEC:
 			stale.append(String(src))
 	for src in stale:
-		_peer_last_seen.erase(src)
-		peer_headings.erase(src)
-		peer_respirations.erase(src)
-		peer_bio.erase(src)
+		_heard.erase(src)
+		_forget_body(src)
 		peer_lost_src.emit(src)
 
 
-func _on_transport_proximity(peer_id: String, cls: String) -> void:
-	_peer_cls[peer_id] = cls
-	if _peer_src.has(peer_id):
-		peer_proximity.emit(String(_peer_src[peer_id]), cls)
+func _process(_delta: float) -> void:
+	if _started:
+		tick()
 
 
 func _on_transport_event(peer_id: String, data: Dictionary) -> void:
-	if not Envelope.is_valid(data):
-		return  # not ours (or malformed); the fabric shares the wire with nothing else yet
-	# hops 0 means this envelope came straight from the phone that wrote it —
-	# the only case in which a link-level fact about the sending phone may be
-	# filed under this fabric id. See the peer_proximity signal above.
-	if Envelope.hops_of(data) == 0 and String(data["src"]) != fabric_id:
-		var src_id := String(data["src"])
-		var bound := String(_peer_src.get(peer_id, ""))
-		# First hops-0 envelope binds this transport peer to a fabric id
-		# (trust on first use); a later hops-0 claiming another src is a
-		# spoof and is dropped. Not a signature: relayed srcs stay unverified.
-		if bound != "" and bound != src_id:
-			return
-		if bound == "":
-			_learn_peer_src(peer_id, src_id)
+	var shape: String = Envelope.shape_error(data)
+	if shape != "":
+		_drop(String(data.get("src", "")) if data.get("src") is String else "", shape)
+		return
+	var src_id: String = data["src"]
+	if src_id == fabric_id:
+		return  # our own words coming back
 	var eid: String = data["eid"]
+	var hops: int = Envelope.hops_of(data)
+	var bind: bool = hops == 0 and not _peer_src.has(peer_id)
+	if _seen.has(eid) and not bind:
+		return  # handled once already: a copy changes nothing
+	var why: String = Envelope.check(data)
+	if why != "":
+		_drop(src_id, why)
+		return
+	# hops 0 means it came straight from the phone that wrote it, so this link
+	# is that Hexy's. The first verified one binds the link; a later hops-0
+	# naming another Hexy over the same link is a relay lying about hops and
+	# binds nothing.
+	if bind:
+		_learn_peer_src(peer_id, src_id)
 	if _seen.has(eid):
 		return
 	_mark_seen(eid)
-	envelope_received.emit(data)
-	var src_id: String = str(data["src"])
-	var kind_str: String = str(data["kind"])
-	var body_dict: Dictionary = data.get("body", {})
-	
+	var body: Dictionary = Envelope.body_of(data)
+	_heard[src_id] = {"ms": Clock.now_ms(), "nb": Envelope._strings(data["nb"])}
+	envelope_received.emit(Envelope.view(data, body))
+	var kind_str: String = data["kind"]
 	if kind_str == "fly_bio_pulse":
-		var h_val: float = float(body_dict.get("heading", 0.0))
-		var oa_val: float = float(body_dict.get("oa", 0.5))
+		var h_val: float = float(body.get("heading", 0.0))
+		var oa_val: float = float(body.get("oa", 0.5))
 		peer_headings[src_id] = h_val
 		peer_respirations[src_id] = oa_val
-		peer_bio[src_id] = body_dict.duplicate(true)
-		_peer_last_seen[src_id] = Clock.now_ms()
+		peer_bio[src_id] = body.duplicate(true)
 		swarm_heading_received.emit(src_id, h_val, oa_val)
-		_prune_stale_relayed_peers()
-
-	fabric_event.emit(src_id, kind_str, body_dict, str(data["prov"]))
-	# ttl counts hops the event may still travel, so an envelope that arrived
-	# with ttl 1 has spent its last hop: deliver it, do not pass it on.
-	if Envelope.ttl_of(data) > 1:
-		# Rebroadcast on every transport, including the one it arrived on:
-		# links are not one broadcast domain, and the receiver's seen-set
-		# makes the redundant copy free.
+	fabric_event.emit(src_id, kind_str, body, String(data["prov"]))
+	if Envelope.may_relay(data, body):
+		# Sent on every transport, including the one it arrived on: links are
+		# not one broadcast domain, and the receiver's seen-set makes the
+		# redundant copy free.
 		_send(Envelope.relayed(data))
+	tick()
+
+
+func _drop(src: String, why: String) -> void:
+	_drops += 1
+	print("hexy.mesh drop %s: %s" % [src if src != "" else "?", why])
+	dropped.emit(src, why)
 
 
 func _mark_seen(eid: String) -> void:
@@ -393,11 +398,69 @@ func seen_count() -> int:
 	return _seen.size()
 
 
+## When each Hexy heard was last heard (Clock.now_ms), Hexy id -> ms.
+func heard_ms() -> Dictionary:
+	var out := {}
+	for src in _heard:
+		out[src] = int((_heard[src] as Dictionary)["ms"])
+	return out
+
+
+## THE HEXYS LINKED NOW AND THEIR LINKS, from what was heard (see the header).
+##   nodes  ids reachable from me over the links, mine among them, sorted
+##   edges  [a, b] with a < b, both nodes, each end naming the other; sorted
+##   hops   id -> links from me on a shortest path (mine 0)
+##   via    id -> the neighbour of mine on its shortest path with the smallest
+##          id ("" for mine and for the ones linked to me directly)
+## Order-free: built from sets, read in sorted order.
+func graph() -> Dictionary:
+	var says := {fabric_id: direct_ids()}
+	for src in _heard:
+		says[src] = (_heard[src] as Dictionary)["nb"]
+	var adj := {}
+	for a in says:
+		for b in (says[a] as Array):
+			if b != a and says.has(b) and (says[b] as Array).has(a):
+				if not adj.has(a):
+					adj[a] = []
+				if not (adj[a] as Array).has(b):
+					(adj[a] as Array).append(b)
+	var hops := {fabric_id: 0}
+	var via := {fabric_id: ""}
+	var frontier: Array = [fabric_id]
+	while not frontier.is_empty():
+		var next: Array = []
+		frontier.sort()
+		for a in frontier:
+			var around: Array = (adj.get(a, []) as Array).duplicate()
+			around.sort()
+			for b in around:
+				if hops.has(b):
+					continue
+				hops[b] = int(hops[a]) + 1
+				if a == fabric_id:
+					via[b] = ""
+				elif int(hops[a]) == 1:
+					via[b] = String(a)
+				else:
+					via[b] = String(via[a])
+				next.append(b)
+		frontier = next
+	var nodes: Array = hops.keys()
+	nodes.sort()
+	var edges: Array = []
+	for a in nodes:
+		for b in (adj.get(a, []) as Array):
+			if String(a) < String(b) and hops.has(b):
+				edges.append([String(a), String(b)])
+	edges.sort_custom(func(x: Array, y: Array) -> bool: return x[0] < y[0] or (x[0] == y[0] and x[1] < y[1]))
+	return {"nodes": nodes, "edges": edges, "hops": hops, "via": via}
+
+
 ## THE ORGANISM ON THE WIRE. One pulse: which way the central complex is
 ## pointing, how hard the body is breathing, and the six-line habit the
 ## mushroom body has learned. It rides at ttl 1 on purpose -- a heading is a
-## fact about a body in a room and stops in that room (EventEnvelope's privacy
-## law, which also strips `head` from anything a relay touches).
+## fact about a body in a room and stops in that room.
 ## Returns the envelope so a caller (and a test) can read what went out.
 func broadcast_bio_state(heading_rad: float, oa: float, habit_bias: Array = [],
 		q6: PackedFloat32Array = PackedFloat32Array(), q6_topk: int = 0,
@@ -407,16 +470,11 @@ func broadcast_bio_state(heading_rad: float, oa: float, habit_bias: Array = [],
 
 
 ## The payload builder, pure and testable on its own. Floats are rounded to
-## three decimals because nothing downstream draws finer than that and a phone
-## should not pay for digits nobody reads.
+## three decimals because nothing downstream draws finer than that.
 ##
 ## WHERE IN THE DAY, AND WHERE IN THE STORY. `phase` is the fraction of the
-## internal day, 0..1, snapped to a hundredth -- about a quarter hour, which is
-## finer than any glass draws a circadian arc and two bytes on the wire rather
-## than five. `stage` is the journey chapter as a plain int. Both default to -1,
-## the ONE word for "unknown": the estimator that computes a phase and the map
-## that names a stage live elsewhere, and a pulse from a body that has neither
-## must say so rather than claim midnight and chapter zero.
+## internal day, 0..1, snapped to a hundredth; `stage` is the journey chapter.
+## Both default to -1, the ONE word for "unknown".
 static func bio_payload(heading_rad: float, oa: float, habit_bias: Array = [],
 		q6: PackedFloat32Array = PackedFloat32Array(), q6_topk: int = 0,
 		phase: float = -1.0, stage: int = -1) -> Dictionary:
@@ -427,8 +485,6 @@ static func bio_payload(heading_rad: float, oa: float, habit_bias: Array = [],
 		"heading": snappedf(heading_rad, 0.001),
 		"oa": snappedf(oa, 0.001),
 		"habit_bias": habit,
-		# PORT CUT (s3 mesh): was Clock.now_ms() (scripts/core/clock.gd, not
-		# mesh); (B1) it is again: the one clock.
 		"t": Clock.now_ms(),
 		"phase": _wire_phase(phase),
 		"stage": stage if stage >= 0 else -1,
@@ -445,9 +501,7 @@ static func bio_payload(heading_rad: float, oa: float, habit_bias: Array = [],
 
 
 ## A phase as the wire carries it: -1.0 for unknown, otherwise a hundredth of a
-## day in [0, 1). The day is a circle, so a phase that snapped up to a full turn
-## comes back round to 0 rather than becoming a second midnight nothing else
-## would compare equal to.
+## day in [0, 1). A phase that snapped up to a full turn comes back round to 0.
 static func _wire_phase(phase: float) -> float:
 	if not is_finite(phase) or phase < 0.0:
 		return -1.0
@@ -455,12 +509,8 @@ static func _wire_phase(phase: float) -> float:
 	return 0.0 if p >= 1.0 else p
 
 
-## THE CUBE, THINNED FOR THE WIRE. A 64-float mass is 256 bytes in a pulse that
-## goes out twice a second to every hexy in the room, and almost all of those
-## floats are noise around zero: the shape of the cloud is in its few heaviest
-## corners. `q6k` carries those as flat (index, mass) pairs -- [i0, m0, i1, m1,
-## ...] -- in descending mass, which is a third the size at k=8 and reconstructs
-## to a mass a reader can use.
+## THE CUBE, THINNED FOR THE WIRE: the k heaviest corners as flat (index, mass)
+## pairs in descending mass.
 static func _topk_pairs(q6: PackedFloat32Array, k: int) -> PackedFloat32Array:
 	var order: Array[int] = []
 	for i in range(q6.size()):
@@ -473,11 +523,8 @@ static func _topk_pairs(q6: PackedFloat32Array, k: int) -> PackedFloat32Array:
 	return out
 
 
-## READ EITHER SHAPE. A pulse from a peer may carry the full `q6` or the
-## thinned `q6k`, depending on how that peer's drawer is set, and neither end
-## negotiates: the reader simply understands both and answers 64 floats. A
-## pulse carrying neither answers an empty array, which is the third legal
-## thing a pulse may say about the cube.
+## READ EITHER SHAPE: the full `q6` or the thinned `q6k`; neither answers an
+## empty array.
 static func q6_of(body: Dictionary, states: int = 64) -> PackedFloat32Array:
 	if body.has("q6"):
 		return _as_floats(body["q6"])
@@ -495,8 +542,6 @@ static func q6_of(body: Dictionary, states: int = 64) -> PackedFloat32Array:
 	return out
 
 
-## JSON hands numbers back as an untyped Array; the local path hands the packed
-## one straight through. Both become the same 32-bit floats here.
 static func _as_floats(raw: Variant) -> PackedFloat32Array:
 	if raw is PackedFloat32Array:
 		return raw
@@ -507,10 +552,8 @@ static func _as_floats(raw: Variant) -> PackedFloat32Array:
 	return out
 
 
-## KURAMOTO, AND SOMEBODY LISTENS NOW. The value is an extra yaw rate, in
-## radians per second, that pulls this body toward the swarm consensus; Wmn
-## ticks it into HexyStore.swarm_yaw twice a second and the oracle adds it to
-## the gyro sample. Two peers at +0.5 and -0.5 cancel; one peer at +1.0 pulls.
+## KURAMOTO: an extra yaw rate, in radians per second, that pulls this body
+## toward the swarm consensus.
 func compute_kuramoto_coupling(current_heading: float, coupling_gain: float = 0.15) -> float:
 	if peer_headings.is_empty():
 		return 0.0

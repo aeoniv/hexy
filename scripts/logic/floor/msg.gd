@@ -3,6 +3,11 @@ extends RefCounted
 
 ## W8a — "msg + topic bus", the ROS shape without ROS.
 ##
+## THE FLOOR (step B6, the hand-in layer fix): this schema is the one shared
+## vocabulary, so it lives under every tech and loads nothing. It was mesh's
+## (scripts/logic/mesh/msg.gd) and was handed into journal while mesh loads
+## journal: a cycle. Any tech may load scripts/logic/floor/ (tests/test_layers.gd).
+##
 ## Four message kinds, all plain Dictionaries so they cross the wmn wire and
 ## JSON.stringify/parse unchanged (no Vector2, no typed Array, no custom
 ## objects inside a msg -- ints, floats, Strings, bools, Arrays and
@@ -147,8 +152,15 @@ static func body_to_radar_state(b: Dictionary) -> Dictionary:
 ## phase, stage. cls/band/rssi/last_seen_ms are receiver-side (room
 ## presence), not part of the body itself, so they are not carried here.
 static func body_to_wire(b: Dictionary) -> Dictionary:
+	## (B6) THE SIX LINES RIDE TOO, each to a thousandth: the original sent the
+	## six bits and dropped the six levels, so a received Body read all six
+	## needs as zero (the fix the step names).
+	var lines: Array = []
+	for v in (b.get("lines", []) as Array):
+		lines.append(snappedf(clampf(float(v), 0.0, 1.0), 0.001))
 	return {
 		"bits": int(b.get("bits", 0)) & 63,
+		"lines": lines,
 		"heading_rad": float(b.get("heading_rad", 0.0)),
 		"phase": b.get("phase", null),
 		"stage": b.get("stage", null),
@@ -160,11 +172,16 @@ static func body_to_wire(b: Dictionary) -> Dictionary:
 
 
 ## The inverse of body_to_wire(): a received peer row back into a (partial)
-## Body. Fields the wire never carried (lines, activity, glow) come back
-## zeroed/empty since the wire never sent them.
+## Body. The six lines come back as sent (B6); the eight-wedge activity the
+## wire never carried comes back zeroed. A row from a sender that put no lines
+## on the wire (an older build) reads its lines as zero, as before.
 static func body_from_wire(row: Dictionary, t_ns: int = 0) -> Dictionary:
+	var lines: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var sent: Variant = row.get("lines", [])
+	if sent is Array and (sent as Array).size() == 6:
+		lines = (sent as Array).duplicate()
 	return body(t_ns, int(row.get("bits", 0)),
-		[0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+		lines,
 		float(row.get("heading_rad", 0.0)),
 		[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
 		float(row.get("glow", 0.0)),

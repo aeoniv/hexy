@@ -3,15 +3,18 @@ extends SceneTree
 ##
 ## Two directions cross the layer table here, both through the shell
 ## (scripts/integration/hand_ins.gd):
-##   OUT  the bus schema HexyMsg lives in mesh now, and brain (Character) and
-##        journal (HexyStore) may not load mesh -- so the shell hands it to them;
+##   OUT  (B6) the bus schema HexyMsg lives on the floor now
+##        (scripts/logic/floor/msg.gd); the shell still hands it to brain and
+##        journal, which may load the floor;
 ##   IN   what the frozen mesh files loaded from techs mesh may not load is
-##        handed in to the mesh receivers below.
+##        handed in to the mesh receivers below, and (B6) the handshaken IxMesh
+##        plugin POINTER is handed to MeshPeer.plugin.
 ## Each receiver is checked twice: with nothing handed in (and what it does
 ## then), and after HandIns.wire().
 
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
-const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
+const HexyMsgScript = preload("res://scripts/logic/floor/msg.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
@@ -45,8 +48,8 @@ func _schema_out() -> void:
 	check(bare.body_msg(1000).is_empty() and bare.phase_msg(1000).is_empty(),
 		"no schema: a Character's body_msg/phase_msg answer {}")
 	HandIns.wire()
-	check(CharacterScript.msg_schema == HexyMsgScript, "HandIns.wire() hands HexyMsg (mesh) to Character.msg_schema")
-	check(HexyStoreScript.msg_schema == HexyMsgScript, "HandIns.wire() hands HexyMsg (mesh) to HexyStore.msg_schema")
+	check(CharacterScript.msg_schema == HexyMsgScript, "HandIns.wire() hands HexyMsg (floor) to Character.msg_schema")
+	check(HexyStoreScript.msg_schema == HexyMsgScript, "HandIns.wire() hands HexyMsg (floor) to HexyStore.msg_schema")
 	var ch: RefCounted = CharacterScript.new()
 	var body: Dictionary = ch.body_msg(1000)
 	check(HexyMsgScript.validate(body) and String(body.get("kind", "")) == "body",
@@ -54,57 +57,35 @@ func _schema_out() -> void:
 	check(HexyMsgScript.validate(ch.phase_msg(1000)), "and its phase_msg a valid HexyMsg Phase")
 
 
-## IN: MeshPeer.adapter_script, the add-on door to IxMesh (senses).
-class FakeIxMesh extends Object:
-	signal peer_found(id: String, peer_name: String)
-	signal peer_lost(id: String)
-	signal event_received(id: String, json: String)
-	var started_as: String = ""
-	func start(n: String) -> void:
-		started_as = n
-	func stop() -> void:
-		pass
-	func broadcast(_json: String) -> void:
-		pass
-
-
-class FakeDoor extends RefCounted:
-	static var plugin: Object = null
-	static var made: int = 0
-	func _init(_needs: String = "", _tag: String = "", _real: String = "", _mock: String = "") -> void:
-		made += 1
-	func present() -> bool:
-		return true
-	func attach(_absent_line: String = "") -> Object:
-		return plugin
-
-
+## IN (B6): MeshPeer.plugin, the handshaken IxMesh pointer the shell hands in.
 func _mesh_peer_door() -> void:
-	MeshPeerScript.adapter_script = null
+	MeshPeerScript.plugin = null
 	var bare: Node = MeshPeerScript.new()
 	root.add_child(bare)
-	var err: int = bare.start("hexy-handin", "handin-%d" % Time.get_ticks_usec())
-	check(err == OK and bare.backend_name() == "lan",
-		"no door handed in: MeshPeer.start takes the LAN backend (frozen desktop)")
-	bare.stop()
+	var err: int = bare.start("hexy-handin")
+	check(err == ERR_UNAVAILABLE and bare.backend_name() == "none" and bare.state == "absent",
+		"no plugin handed in: MeshPeer.start says the mesh is absent; there is no LAN to fall back on")
+	HandIns.wire()
+	check(MeshPeerScript.plugin == null, "headless, the shell hands in no plugin (no IxMesh singleton)")
 	bare.queue_free()
 
-	# Built BEFORE the hand-in: the door is read in start(), not at construction.
+	# Built BEFORE the hand-in: the pointer is read in start(), not at construction.
 	var early: Node = MeshPeerScript.new()
 	root.add_child(early)
-	var plugin := FakeIxMesh.new()
-	FakeDoor.plugin = plugin
-	MeshPeerScript.adapter_script = FakeDoor
-	check(FakeDoor.made == 0, "handing a door in builds nothing by itself")
+	var air := Air.new()
+	var plugin: Air.Link = air.link()
+	MeshPeerScript.plugin = plugin
 	err = early.start("hexy-handin")
-	check(err == OK and early.backend_name() == "nearby" and plugin.started_as == "hexy-handin",
-		"a peer built before the hand-in still starts through the handed-in door (nearby)")
-	check(early.peer_count() == -1, "and, as frozen, reports -1 peers on Nearby rather than a guessed 0")
+	check(err == OK and early.backend_name() == "nearby" and plugin.endpoint_name == "hexy-handin",
+		"a peer built before the hand-in still starts through the handed-in pointer (nearby)")
+	check(early.peer_count() == 0, "and counts the links it holds (none yet), never a guess")
 	early.stop()
+	check(not plugin.running and early.backend_name() == "none", "stop() stops the plugin and lets go of it")
+	plugin.version = "ixmesh/1"
+	check(early.start("hexy-handin") == ERR_UNAVAILABLE and early.state == "absent" and String(early.why).contains("ixmesh/1"),
+		"a pointer answering another version is refused aloud")
 	early.queue_free()
-	FakeDoor.plugin = null
-	MeshPeerScript.adapter_script = null
-	plugin.free()
+	MeshPeerScript.plugin = null
 
 
 ## IN: Cast, Q6 and PairRelation (q6) handed to Room and Wmn.

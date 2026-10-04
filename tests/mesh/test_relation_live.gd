@@ -5,6 +5,8 @@ extends SceneTree
 ## pair_id, a, b) with roles reversed, and unknown capabilities must be
 ## "blocked" with a reason, never a guessed suggestion.
 
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
@@ -18,6 +20,8 @@ const FIG_X := 0b010110
 const FIG_Y := 0b011111
 const BETA_CAPS := {"motion": false, "camera": true, "haptic": true, "audio": true, "mesh": true}
 
+var _air = Air.new()
+var _key_i := 0
 var _fails := 0
 var _checks := 0
 const MIN_CHECKS := 20
@@ -69,12 +73,13 @@ func _cast(w: Node, bits: int) -> void:
 
 
 func _test_live() -> void:
-	var token := "rel-%d" % Time.get_ticks_usec()
+	var air := Air.new()
 	var alpha: Node = WmnScript.new()
 	var beta: Node = WmnScript.new()
 	for w in [alpha, beta]:
-		w.session_token = token
-		w.force_lan = true
+		w.link = air.link()
+		w.key = Keys.key(_key_i)
+		_key_i += 1
 		w.keep_ledger = false
 		w.bio_pulse = false
 		root.add_child(w)

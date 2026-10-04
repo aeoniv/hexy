@@ -1,20 +1,24 @@
 extends SceneTree
-## Three fabrics in a line: A --T1-- B --T2-- C. A and C use disjoint session
-## tokens, so they never discover each other; the only way an event from A can
-## reach C is B relaying it. Proves multi-hop delivery, ttl decrement, no
-## echo back to the origin, and dedup killing the loop.
+## Three fabrics in a line: A --T1-- B --T2-- C. A and C are out of each
+## other's reach, so the only way an event from A can reach C is B relaying
+## it. Proves multi-hop delivery, ttl decrement, no echo back to the origin,
+## and dedup killing the loop.
 ##
-## B is a single fabric holding TWO transports — that is how one node bridges
-## two link-local meshes, exactly what a phone in the middle of a room does.
+## B is a single fabric holding TWO links -- that is how one node bridges two
+## separate meshes, exactly what a phone in the middle of a room does.
+## (B6) The links are the test's stand-in for the Nearby plugin
+## (tests/mesh/support/air.gd), and each fabric signs with its own key.
 
 const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
 const Envelope = preload("res://scripts/logic/mesh/event_envelope.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
 
 var _fails := 0
 ## EVERY CHECK IS COUNTED. A compile error in a depended script makes a whole
 ## section skip silently, and a suite that prints ALL PASS because it ran nothing
 ## is worse than a red one. Raise this floor when checks are added.
-const MIN_CHECKS := 30
+const MIN_CHECKS := 28
 var _checks := 0
 
 
@@ -28,20 +32,26 @@ func _check(cond: bool, what: String) -> void:
 
 
 func _initialize() -> void:
-	var stamp := Time.get_ticks_usec()
-	var t1 := "fab1-%d" % stamp
-	var t2 := "fab2-%d" % stamp
-
+	var air := Air.new()
 	var a := MeshFabric.new()
 	var b := MeshFabric.new()
 	var c := MeshFabric.new()
 	root.add_child(a)
 	root.add_child(b)
 	root.add_child(c)
-	a.add_transport(t1)
-	b.add_transport(t1)
-	b.add_transport(t2)
-	c.add_transport(t2)
+	a.use_key(Keys.key(0))
+	b.use_key(Keys.key(1))
+	c.use_key(Keys.key(2))
+	var la: Air.Link = air.link()
+	var lb1: Air.Link = air.link()
+	var lb2: Air.Link = air.link()
+	var lc: Air.Link = air.link()
+	for pair in [[la, lc], [la, lb2], [lb1, lc], [lb1, lb2]]:
+		air.reach(pair[0], pair[1], false)
+	a.add_transport(la)
+	b.add_transport(lb1)
+	b.add_transport(lb2)
+	c.add_transport(lc)
 	_check(a.start("alpha") == OK, "alpha transport up")
 	_check(b.start("bravo") == OK, "bravo bridges two transports")
 	_check(c.start("charlie") == OK, "charlie transport up")
@@ -54,17 +64,8 @@ func _initialize() -> void:
 	b.envelope_received.connect(func(e): got_b.append(e))
 	c.envelope_received.connect(func(e): got_c.append(e))
 
-	await _wait(5.0, func(): return a.peer_count() >= 1 and c.peer_count() >= 1 \
-		and b.peer_count() >= 2)
+	await _wait(5.0, func(): return a.peer_count() >= 1 and c.peer_count() >= 1 and b.peer_count() >= 2)
 	_check(a.peer_count() == 1, "alpha sees only bravo")
-	# The LAN backend reports loopback peers as "touch"; once the first-hand
-	# envelope has named bravo, the class is filed under bravo's FABRIC id, which
-	# is the key the radar plots by.
-	var prox: Dictionary = a.peer_proximity_by_src()
-	_check(prox.is_empty() or prox.values().all(func(v): return v in ["touch", "room", "far"]),
-		"proximity by src only ever says touch/room/far")
-	_check(prox.keys().all(func(k): return not String(k).begins_with("fab")),
-		"proximity by src is keyed by fabric id, never transport id")
 	_check(c.peer_count() == 1, "charlie sees only bravo")
 	_check(b.peer_count() == 2, "bravo sees alpha and charlie")
 
@@ -74,7 +75,7 @@ func _initialize() -> void:
 	_check(got_c.size() == 1, "charlie received it via bravo's relay (two hops)")
 	if got_c.size() == 1:
 		_check(got_c[0]["src"] == a.fabric_id, "src still names alpha after the relay")
-		_check(got_c[0]["kind"] == "greet" and got_c[0]["body"]["msg"] == "from-a",
+		_check(got_c[0]["kind"] == "greet" and String(got_c[0]["body"]["msg"]) == "from-a",
 			"payload intact across the hop")
 		_check(got_c[0]["prov"] == Envelope.PROV_SELF, "provenance is self")
 		_check(Envelope.ttl_of(got_b[0]) == 3, "bravo saw ttl 3")
@@ -145,17 +146,15 @@ func _initialize() -> void:
 		"a later pulse that says nothing takes the phase off the dial rather than freezing it")
 	_check(not b.peer_stage_by_src().has(a.fabric_id), "and the stage with it")
 
-	# A LOST PEER LEAVES NO PROXIMITY BEHIND. Bravo's link to alpha's transport
-	# goes down; the fabric id it was filed under must fall out of
-	# peer_proximity_by_src too, or a radar polling it would keep drawing a
-	# blip for someone who is no longer there.
+	# A LOST PEER LEAVES NOTHING BEHIND. Bravo's link to alpha goes down; the
+	# Hexy id behind it leaves bravo's direct links, and its heading and bio
+	# pulse go with it, or a radar polling them would keep drawing a blip for
+	# someone who is no longer there. (B6: no distance class is kept at all.)
 	var alpha_fid: String = a.fabric_id
-	_check(b.peer_proximity_by_src().has(alpha_fid),
-		"bravo has alpha's proximity class before the link drops")
+	_check(b.direct_ids().has(alpha_fid), "bravo is linked to alpha directly before the link drops")
 	a.stop()
-	await _wait(12.0, func(): return not b.peer_proximity_by_src().has(alpha_fid))
-	_check(not b.peer_proximity_by_src().has(alpha_fid),
-		"a lost peer's proximity class is gone, not resurrected under its fabric id")
+	await _wait(2.0, func(): return not b.direct_ids().has(alpha_fid))
+	_check(not b.direct_ids().has(alpha_fid), "a lost link is gone from bravo's direct links")
 	_check(not b.peer_headings.has(alpha_fid) and not b.peer_bio.has(alpha_fid),
 		"a lost peer's heading and bio pulse are gone too")
 
