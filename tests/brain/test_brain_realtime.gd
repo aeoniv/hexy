@@ -18,7 +18,9 @@ extends SceneTree
 ##     startles, so the silence above means the stepping, not a deaf detector;
 ##   - a gap the cells cannot be stepped through (the app was not running) is
 ##     counted as skipped, with its reason, never hidden;
-##   - the step is the pack's own (config.json dt_ms).
+##   - the step is the pack's own (config.json dt_ms);
+##   - owed time is lived with the sample it was owed for, never the newest:
+##     long frames, a pause and a clock that jumps back (_owed_samples).
 
 const Ring = preload("res://scripts/integration/ring.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -30,11 +32,29 @@ const TEN_MIN_MS: int = 600_000
 var failed: bool = false
 
 
+## The real stepper (advance, its owed intervals, its budget and its cap) with
+## feed() recording which sample each cell step was handed, where on the cell
+## clock it started, and the compute it costs (the fake clock moves by
+## cost_ms per step, so the real budget on the one clock cuts a slow tick).
+class Rec extends FlyConnectome:
+	var seen: Array = []
+	var cost_ms: int = 0
+	var clock: Clock = null
+
+	func feed(sample: Dictionary, dt_sec: float) -> void:
+		var cc: Dictionary = cell_clock()
+		seen.append({"mark": String(sample.get("mark", "")), "eye": sample.get("eye", null),
+			"p_ms": float(cc.lived_ms) + float(cc.skipped_ms), "dt": dt_sec})
+		if clock != null and cost_ms > 0:
+			clock.advance_ms(cost_ms)
+
+
 func _initialize() -> void:
 	FlyConnectomeScript.override_pack_dir = TOY
 	_control_old_stepping()
 	_ten_minutes()
 	_gap()
+	_owed_samples()
 	FlyConnectomeScript.override_pack_dir = ""
 	Clock.use(null)
 	quit(1 if failed else 0)
@@ -106,6 +126,111 @@ func _gap() -> void:
 		"the rest is counted as skipped (%.0f ms) and passed = lived + skipped + owed" % float(cc.skipped_ms))
 	check(cc.skip_why != null and String(cc.skip_why).contains("not running") and int(cc.skip_events) == 1,
 		"and said, with its reason (%s)" % str(cc.skip_why))
+
+
+## EACH SAMPLE KEEPS ITS OWN INTERVAL (checker finding, B1 review): after a
+## slow tick the owed steps are lived with the samples they were owed for,
+## never with the newest, so no input is dated before its interval. Long
+## frames (each step costs 200 ms of compute: three steps fit the 500 ms
+## budget), a pause (a ten-minute gap), and a clock that jumps back.
+func _owed_samples() -> void:
+	var clock: Clock = Clock.fake(0)
+	Clock.use(clock)
+	var fc := Rec.new()
+	fc.clock = clock
+	fc.cost_ms = 200
+	check(fc.is_loaded() and is_equal_approx(fc.cell_step_ms, 16.0), "the recorder steps the toy pack's real stepper at 16 ms")
+	var spans: Dictionary = {}  # mark -> [start_ms, end_ms] on the passed timeline
+	var hand := func(mark: String, ms: float, eye: Variant) -> int:
+		var before: float = float(fc.cell_clock().passed_ms)
+		var ran: int = fc.advance({"mark": mark, "eye": eye}, int(round(ms * 1000.0)))
+		spans[mark] = [before, float(fc.cell_clock().passed_ms)]
+		return ran
+
+	# Long frames: three steps a tick, the rest owed.
+	check(hand.call("A", 1000.0, "eyeA") == 3, "a slow tick runs three 200 ms steps and leaves the rest owed")
+	var n_a: int = fc.seen.size()
+	hand.call("B", 1000.0, null)
+	var b_steps: Array = fc.seen.slice(n_a)
+	var all_a: bool = b_steps.size() == 3
+	for s in b_steps:
+		all_a = all_a and String(s.mark) == "A"
+	check(all_a, "the next tick lives A's owed time with A's sample, not B's (marks %s)" % str(b_steps.map(func(s): return s.mark)))
+	check(int(fc.cell_clock().owed_intervals) == 2, "the owed time is kept as two intervals, each with its own sample")
+	hand.call("C", 1000.0, null)
+	hand.call("D", 1000.0, null)
+	var cc: Dictionary = fc.cell_clock()
+	check(cc.skip_why != null and String(cc.skip_why).contains("cannot keep up") and String(cc.skip_why).contains("stale")
+		and is_equal_approx(float(cc.skipped_ms), 856.0),
+		"owed past %d ms: the oldest 856 ms are dropped as stale, said aloud (%s)" % [FlyConnectomeScript.MAX_CATCHUP_MS, str(cc.skip_why)])
+	check(String(fc.seen[fc.seen.size() - 1].mark) == "B", "after A's stale tail is dropped, the steps go on in B's interval")
+
+	# The pause: ten minutes in one tick.
+	var pre: Dictionary = fc.cell_clock()
+	hand.call("G", 600_000.0, "eyeG")
+	cc = fc.cell_clock()
+	var dropped: float = float(cc.skipped_ms) - float(pre.skipped_ms)
+	check(String(cc.skip_why).contains("not running")
+		and is_equal_approx(dropped, float(pre.owed_ms) + 600_000.0 - float(FlyConnectomeScript.MAX_CATCHUP_MS)),
+		"a ten-minute pause: all older owed time (%.0f ms) and the gap's head are dropped, %.0f ms in all (%s)"
+		% [float(pre.owed_ms), dropped, str(cc.skip_why)])
+	var g_first: Dictionary = fc.seen[fc.seen.size() - 3]
+	check(String(g_first.mark) == "G" and is_equal_approx(float(g_first.p_ms), float(spans["G"][1]) - float(FlyConnectomeScript.MAX_CATCHUP_MS)),
+		"after the pause the cells live the gap's last %d ms, with the gap's own sample (first step at %.0f ms)"
+		% [FlyConnectomeScript.MAX_CATCHUP_MS, float(g_first.p_ms)])
+
+	# Fast again: every owed step runs.
+	fc.cost_ms = 0
+	hand.call("H", 1000.0, null)
+
+	# The clock jumps back.
+	var at_back: Dictionary = fc.cell_clock()
+	var n_back: int = fc.seen.size()
+	check(fc.advance({"mark": "J"}, -5_000_000) == 0, "a clock that jumps back 5 s steps nothing")
+	fc.bus_tick(-2.0)
+	var after_back: Dictionary = fc.cell_clock()
+	check(fc.seen.size() == n_back and is_equal_approx(float(after_back.passed_ms), float(at_back.passed_ms))
+		and is_equal_approx(float(after_back.lived_ms), float(at_back.lived_ms)),
+		"and counts nothing as passed or lived")
+	check(is_equal_approx(float(after_back.went_back_ms), 7000.0) and int(after_back.back_events) == 2,
+		"it is said aloud and counted apart: went back %.0f ms in %d events" % [float(after_back.went_back_ms), int(after_back.back_events)])
+
+	# Land the owed time on a whole number of steps, then an interval shorter
+	# than a step, with an eye frame, falls inside a step started before it.
+	var rem_us: int = int(round(float(fc.cell_clock().owed_ms) * 1000.0))
+	hand.call("K", float(16_000 * 63 - rem_us) / 1000.0, null)
+	check(is_equal_approx(float(fc.cell_clock().owed_ms), 0.0) and int(fc.cell_clock().owed_intervals) == 0,
+		"after the jump back the next tick steps on (nothing owed)")
+	hand.call("P", 10.0, null)
+	hand.call("S", 4.0, "eyeS")
+	var n_t: int = fc.seen.size()
+	hand.call("T", 30.0, null)
+	var t_steps: Array = fc.seen.slice(n_t)
+	check(t_steps.size() == 2 and String(t_steps[0].mark) == "P" and t_steps[0].eye == null
+		and String(t_steps[1].mark) == "T" and String(t_steps[1].eye) == "eyeS"
+		and float(t_steps[1].p_ms) >= float(spans["S"][1]),
+		"a 4 ms frame inside a step started earlier is seen by the next step, never an earlier one")
+
+	# THE LAW over every step taken: its sample's interval contains the
+	# moment the step starts; each eye frame is seen exactly once, and never
+	# before its interval.
+	var outside: Array = []
+	var eyes: Dictionary = {}
+	for s in fc.seen:
+		var span: Array = spans.get(String(s.mark), [INF, -INF])
+		if float(s.p_ms) < float(span[0]) - 0.001 or float(s.p_ms) >= float(span[1]) + 0.001:
+			outside.append("%s@%.0f" % [s.mark, float(s.p_ms)])
+		if s.eye != null:
+			eyes[String(s.eye)] = int(eyes.get(String(s.eye), 0)) + 1
+			var own: String = String(s.eye).substr(3)
+			if float(s.p_ms) < float(spans[own][0]):
+				outside.append("eye %s@%.0f" % [s.eye, float(s.p_ms)])
+	check(outside.is_empty(), "every one of %d steps starts inside its own sample's interval (outside: %s)" % [fc.seen.size(), str(outside)])
+	check(eyes == {"eyeA": 1, "eyeG": 1, "eyeS": 1}, "each eye frame is seen exactly once (%s)" % str(eyes))
+	cc = fc.cell_clock()
+	check(is_equal_approx(float(cc.passed_ms), float(cc.lived_ms) + float(cc.skipped_ms) + float(cc.owed_ms)),
+		"passed = lived + skipped + owed, through slow ticks, a pause and a jump back")
+	Clock.use(null)
 
 
 func check(ok: bool, label: String) -> void:

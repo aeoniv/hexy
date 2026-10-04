@@ -7,13 +7,24 @@ extends SceneTree
 ## script plugin in for the aar, so every branch — no plugin, no consent, no
 ## permission, a busy mic door, and a working capture — is exercised without a
 ## phone.
+##
+## EVERY STAMP ON THE ONE CLOCK (B1, AC-P5h): the session's anchor is the one
+## clock's pin of the plugin's elapsed_realtime clock, and each observation's
+## `source_elapsed_ns` goes through Clock.to_base_ns -- a stamp it refuses
+## (another clock's, the future, too old, none) is refused aloud and its bands
+## are dropped.
 
 const FeedScript := preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
 const MicSourceScript := preload("res://scripts/logic/senses/learning/sources/mic_source.gd")
 const BrokerScript := preload("res://scripts/logic/mesh/broker.gd")
+const AnchorScript := preload("res://scripts/logic/senses/watcher/session_anchor.gd")
 
 const RATE := 32.0
 const T := 64
+const MS := 1_000_000
+## This phone: up 42 h; the app started 3 min ago.
+const UP_NS := 42 * 3_600_000 * MS
+const ENGINE_MS := 180_000
 
 var _failures := 0
 
@@ -26,23 +37,32 @@ class FakePlugin extends Node:
 	var started := ""
 	var stopped := 0
 	var refuse := false
+	## The plugin's own elapsed_realtime clock now, ns (the test moves it).
+	var elapsed_ns := UP_NS
+	var anchor_ns := -1
 
 	func has_mic_permission() -> bool:
 		return permission
 
-	func audio_capture_start(session_id: String, _mono: float, _ns: int) -> bool:
+	func audio_capture_start(session_id: String, _mono: float, ns: int) -> bool:
 		if refuse:
 			return false
 		started = session_id
+		anchor_ns = ns
 		return true
 
 	func audio_capture_stop() -> void:
 		stopped += 1
 
-	func emit(features: Array) -> void:
-		audio_observation.emit(JSON.stringify({
+	## One window, stamped `stamp_ns` on the plugin's clock (now when -1;
+	## null sends no stamp at all).
+	func emit(features: Array, stamp_ns: Variant = -1) -> void:
+		var obs := {
 			"session_id": started, "features": features, "missing": false,
-			"feature_schema": "watcher/features/band_energy/1"}))
+			"feature_schema": "watcher/features/band_energy/1"}
+		if stamp_ns != null:
+			obs["source_elapsed_ns"] = elapsed_ns if int(stamp_ns) < 0 else int(stamp_ns)
+		audio_observation.emit(JSON.stringify(obs))
 
 
 func _initialize() -> void:
@@ -52,6 +72,8 @@ func _initialize() -> void:
 func _run() -> void:
 	_test_reasons()
 	_test_capture_and_bands()
+	_test_stamps_on_the_one_clock()
+	_test_anchor_pin()
 	await _test_source_builds_a_part()
 	quit(1 if _failures > 0 else 0)
 
@@ -103,7 +125,7 @@ func _test_capture_and_bands() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
-	feed.set_anchor_for_test(1.0, 1_000_000)
+	feed.set_anchor_for_test(UP_NS, Clock.fake(ENGINE_MS))
 
 	_check(feed.why_unavailable() == "", "every gate open: the mic really is available")
 	_check(feed.arm(), "arm() starts the native capture")
@@ -140,7 +162,8 @@ func _test_source_builds_a_part() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
-	feed.set_anchor_for_test(1.0, 1_000_000)
+	var clock := Clock.fake(ENGINE_MS)
+	feed.set_anchor_for_test(UP_NS, clock)
 
 	var source = MicSourceScript.new()
 	source.bind({"consent": func(_key: String) -> bool: return true})
@@ -157,6 +180,9 @@ func _test_source_builds_a_part() -> void:
 		plugin.emit([0.5 + 0.4 * sin(t * 6.0), 0.4, 0.3, 0.2])
 		source.poll(t)
 		t += 1.0 / 50.0
+		clock.advance_ms(20)
+		plugin.elapsed_ns += 20 * MS
+	_check(feed.refused_count() == 0, "three seconds of true stamps: none refused")
 	var part: Dictionary = source.part(RATE, T)
 	_check(String(part.get("status", "")) == "ok",
 		"the part is ok on the 32 Hz / 64 grid (%s)" % String(part.get("status_reason", "")))
@@ -170,6 +196,82 @@ func _test_source_builds_a_part() -> void:
 	feed.free()
 	root.remove_child(plugin)
 	plugin.free()
+
+
+## The live path's stamps go through the one clock: kept on its base, or
+## refused aloud and dropped.
+func _test_stamps_on_the_one_clock() -> void:
+	var plugin := FakePlugin.new()
+	root.add_child(plugin)
+	var feed := FeedScript.new(plugin)
+	root.add_child(feed)
+	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	var clock := Clock.fake(ENGINE_MS)
+	var heard: Array = []
+	clock.refused.connect(func(why: String) -> void: heard.append(why))
+	feed.set_anchor_for_test(UP_NS, clock)
+	_check(feed.arm(), "armed on the one clock's pin")
+	_check(clock.pinned(AnchorScript.BASE) and plugin.anchor_ns == UP_NS,
+		"the capture's anchor is the clock's pin of '%s'" % AnchorScript.BASE)
+
+	clock.advance_ms(250)
+	plugin.elapsed_ns += 250 * MS
+	plugin.emit([0.8, 0.6, 0.3, 0.2], plugin.elapsed_ns - 100 * MS)
+	_check(feed.observations() == 1 and is_equal_approx(feed.last_stamp_s(), float(ENGINE_MS + 150) / 1000.0),
+		"a window stamped 100 ms ago lands on engine_ticks at %.3f s" % feed.last_stamp_s())
+
+	plugin.emit([0.1, 0.1, 0.1, 0.1], plugin.elapsed_ns + 2_000 * MS)
+	_check(feed.observations() == 1 and feed.bands() == [0.8, 0.6, 0.3, 0.2] and feed.refused_count() == 1,
+		"a window stamped 2 s in the future is refused and dropped")
+	_check(heard.size() == 1 and String(heard[0]).contains("future"),
+		"refused aloud by the clock (%s)" % (String(heard[0]) if heard.size() > 0 else "nothing heard"))
+
+	plugin.emit([0.1, 0.1, 0.1, 0.1], 8 * 60_000 * MS)
+	_check(feed.observations() == 1 and feed.refused_count() == 2 and heard.size() == 2
+		and String(heard[1]).contains("before the engine started"),
+		"another phone's boot stamp (up 8 min) is refused aloud")
+
+	plugin.emit([0.1, 0.1, 0.1, 0.1], plugin.elapsed_ns - 30_000 * MS)
+	_check(feed.refused_count() == 3 and heard.size() == 3 and String(heard[2]).contains("past"),
+		"a window 30 s old (window %d ms + slack) is refused aloud" % FeedScript.WINDOW_MS)
+
+	plugin.emit([0.1, 0.1, 0.1, 0.1], null)
+	_check(feed.observations() == 1 and feed.refused_count() == 4,
+		"an observation with no stamp is refused, never dated by guess")
+	_check(feed.last_error() == "stamp_refused", "and the feed says so")
+
+	feed.disarm()
+	root.remove_child(feed)
+	feed.free()
+	root.remove_child(plugin)
+	plugin.free()
+
+
+## The session anchor IS the one clock's pin: a younger "boot clock" gets no
+## anchor; a phone that slept is pinned again, aloud.
+func _test_anchor_pin() -> void:
+	var c := Clock.fake(ENGINE_MS)
+	var a = AnchorScript.pinned(UP_NS, c.ticks_ns(), c)
+	_check(a.has_anchor() and a.anchor_elapsed_ns == UP_NS
+		and is_equal_approx(a.anchor_mono, float(ENGINE_MS) / 1000.0),
+		"the pair is the pin read now: elapsed %d ns <-> %.3f s on engine_ticks" % [a.anchor_elapsed_ns, a.anchor_mono])
+	_check(is_equal_approx(a.t_mono(UP_NS - 500 * MS, 1000), float(ENGINE_MS - 500) / 1000.0),
+		"t_mono converts through the pin")
+	_check(a.t_mono(UP_NS + 3_000 * MS) == -1.0, "t_mono of a future stamp is refused (-1), never a guess")
+
+	var young := Clock.fake(ENGINE_MS)
+	var b = AnchorScript.pinned(60_000 * MS, -1, young)
+	_check(not b.has_anchor() and String(b.why).contains("not a boot clock") and not young.pinned(AnchorScript.BASE),
+		"a 'boot clock' younger than the engine gets no anchor (%s)" % b.why)
+
+	# The phone slept 10 min: elapsed_realtime counted it, the engine's ticks did not.
+	c.advance_ms(5_000)
+	var woke := UP_NS + 5_000 * MS + 600_000 * MS
+	var s = AnchorScript.pinned(woke, c.ticks_ns(), c)
+	_check(s.has_anchor() and int(c.gap_ns(AnchorScript.BASE)) == woke - c.ticks_ns(),
+		"the next session after a 10 min sleep pins the base again, aloud")
+	_check(is_equal_approx(s.anchor_mono, float(ENGINE_MS + 5_000) / 1000.0),
+		"and its pair is still now on engine_ticks (%.3f s)" % s.anchor_mono)
 
 
 func _check(condition: bool, label: String) -> void:

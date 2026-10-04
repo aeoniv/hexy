@@ -185,7 +185,8 @@ const DEFAULT_CELL_STEP_MS := 16.0
 const MAX_CATCHUP_MS := 3000
 ## The compute one tick may spend stepping the cells (half of the app's 1 s
 ## tick), measured on the one clock. Steps past it are left owed (carried) to
-## the next tick; owed time past MAX_CATCHUP_MS is skipped, aloud: the script
+## the next tick, each interval with its own sample (see advance); owed time
+## past MAX_CATCHUP_MS is stale and skipped, oldest first, aloud: the script
 ## brain cannot keep up (the native step is step B2). On this build computer
 ## the script brain spends ~340 ms per second of the 2078-cell pack.
 const STEP_BUDGET_US := 500_000
@@ -319,9 +320,18 @@ var _passed_us: int = 0
 var _lived_us: int = 0
 var _skipped_us: int = 0
 var _owed_us: int = 0
+## The owed time, each interval with its own sample, oldest first:
+## [{sample, us (still owed), stepped (steps started in it)}]. Sums to _owed_us.
+var _owed: Array = []
+## An eye frame whose interval a step swallowed whole, for the next step.
+var _carried_eye: Variant = null
+## Time the clock went back (handed in negative): not passed, not lived.
+var _went_back_us: int = 0
+var _back_events: int = 0
 var _cell_steps: int = 0
 var _skip_events: int = 0
 var _skip_why: String = ""
+var _skip_kind: String = ""
 
 ## Senses FlyBrain's sixteen slots have no room for, captured on the way past.
 var _touch: float = 0.0
@@ -497,6 +507,8 @@ func cell_clock() -> Dictionary:
 		"passed_ms": float(_passed_us) / 1000.0, "lived_ms": float(_lived_us) / 1000.0,
 		"skipped_ms": float(_skipped_us) / 1000.0, "owed_ms": float(_owed_us) / 1000.0,
 		"skip_events": _skip_events, "skip_why": _skip_why if _skip_why != "" else null,
+		"owed_intervals": _owed.size(),
+		"went_back_ms": float(_went_back_us) / 1000.0, "back_events": _back_events,
 	}
 
 
@@ -1085,50 +1097,132 @@ func bus_tick(dt_sec: float) -> void:
 	if not is_nan(_sketch._heading_deg):
 		sample["heading_deg"] = _sketch._heading_deg
 	sample["solar_hour"] = bus_hour()
-	advance(sample, int(round(maxf(dt_sec, 0.0) * 1_000_000.0)))
+	advance(sample, int(round(dt_sec * 1_000_000.0)))
 	_sketch._eye_frame = null
 	_sketch.routed = 0
 
 
 ## B1 -- `elapsed_us` OF REAL TIME, LIVED BY THE CELLS IN THEIR OWN STEPS.
-## The sample is held over the interval; the eye's frame is one frame and is
-## seen by the first step only. Returns the steps run. With no network loaded
-## nothing steps and nothing is counted.
+## EACH SAMPLE KEEPS ITS OWN INTERVAL. The sample is held over the interval it
+## was handed with -- never over time that passed before it: time left owed
+## (a step remainder, or steps the compute budget left for the next tick) is
+## lived later with ITS OWN sample, oldest first. A cell step is fed the
+## sample of the interval it starts in, so an input is never dated before its
+## interval; a step that runs over into the next interval is at most one cell
+## step late for it. The eye's frame is one frame: seen by the first step of
+## its own interval, or, when its whole interval was shorter than a step and
+## fell inside another's, by the next step (never an earlier one).
+## Owed time past MAX_CATCHUP_MS is STALE: dropped oldest first, counted as
+## skipped and said in a log line. A negative `elapsed_us` (a clock that went
+## back) steps nothing, counts nothing as passed and is said aloud.
+## Returns the steps run. With no network loaded nothing steps and nothing is
+## counted.
 func advance(sample: Dictionary, elapsed_us: int) -> int:
-	if elapsed_us <= 0 or (native == null and net == null):
+	if native == null and net == null:
+		return 0
+	if elapsed_us < 0:
+		_went_back(-elapsed_us)
+		return 0
+	if elapsed_us == 0:
 		return 0
 	_passed_us += elapsed_us
+	_owed.append({"sample": sample, "us": elapsed_us, "stepped": 0})
 	_owed_us += elapsed_us
 	var cap_us: int = MAX_CATCHUP_MS * 1000
 	if _owed_us > cap_us:
-		_skip(_owed_us - cap_us, "a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)
-			if elapsed_us > cap_us else "the script brain cannot keep up: %d ms owed" % (_owed_us / 1000))
-		_owed_us = cap_us
+		var stale_us: int = _owed_us - cap_us
+		_drop_stale(stale_us)
+		_skip(stale_us, ("a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)) if elapsed_us > cap_us
+			else ("the script brain cannot keep up: %d ms owed; the oldest %d ms, stale, dropped with its samples"
+				% [(stale_us + cap_us) / 1000, stale_us / 1000]))
 	var step_s: float = float(_cell_step_us) / 1_000_000.0
 	var t0: int = Clock.now_us()
 	var ran: int = 0
-	var held: Dictionary = sample
 	while _owed_us >= _cell_step_us:
-		feed(held, step_s)
-		_owed_us -= _cell_step_us
+		feed(_step_sample(), step_s)
+		_consume_owed(_cell_step_us)
 		_lived_us += _cell_step_us
 		_cell_steps += 1
 		ran += 1
-		if ran == 1 and held.get("eye", null) != null:
-			held = sample.duplicate()
-			held["eye"] = null
 		if Clock.now_us() - t0 > STEP_BUDGET_US:
 			break
 	return ran
 
 
-## Time the cells did not live through, counted and said aloud (the first
-## time, then every 60th).
+## The sample of the owed interval the next step starts in (the oldest). Its
+## eye frame is seen once: by this interval's first step, or carried from an
+## interval a step swallowed whole -- unless this interval brings a newer one.
+func _step_sample() -> Dictionary:
+	var head: Dictionary = _owed[0]
+	var s: Dictionary = head["sample"]
+	head["stepped"] = int(head["stepped"]) + 1
+	if s.get("eye", null) != null:
+		# This interval's first step (the frame is stripped after it); a newer
+		# frame supersedes one carried from a swallowed interval.
+		head["sample"] = _without_eye(s)
+		_carried_eye = null
+		return s
+	if _carried_eye != null:
+		var with_eye: Dictionary = s.duplicate()
+		with_eye["eye"] = _carried_eye
+		_carried_eye = null
+		return with_eye
+	return s
+
+
+static func _without_eye(s: Dictionary) -> Dictionary:
+	var out: Dictionary = s.duplicate()
+	out["eye"] = null
+	return out
+
+
+## One step's time, taken from the oldest owed intervals. An interval a step
+## swallowed whole (no step started in it) hands its eye frame to the next step.
+func _consume_owed(us: int) -> void:
+	_owed_us -= us
+	while us > 0 and not _owed.is_empty():
+		var head: Dictionary = _owed[0]
+		var take: int = mini(us, int(head["us"]))
+		head["us"] = int(head["us"]) - take
+		us -= take
+		if int(head["us"]) <= 0:
+			if int(head["stepped"]) == 0 and (head["sample"] as Dictionary).get("eye", null) != null:
+				_carried_eye = (head["sample"] as Dictionary)["eye"]
+			_owed.pop_front()
+
+
+## Stale owed time, dropped oldest first, with the samples it was owed for.
+func _drop_stale(us: int) -> void:
+	_owed_us -= us
+	while us > 0 and not _owed.is_empty():
+		var head: Dictionary = _owed[0]
+		var take: int = mini(us, int(head["us"]))
+		head["us"] = int(head["us"]) - take
+		us -= take
+		if int(head["us"]) <= 0:
+			_owed.pop_front()
+	_carried_eye = null
+
+
+## A clock that went back: nothing stepped, nothing counted, said aloud.
+func _went_back(us: int) -> void:
+	_went_back_us += us
+	_back_events += 1
+	print("hexy ffbrain: the clock went back %d ms -- nothing stepped, nothing counted as passed (%d times, %d ms in all)"
+			% [us / 1000, _back_events, _went_back_us / 1000])
+
+
+## Time the cells did not live through, counted and said aloud: the first
+## time, whenever its kind changes (a pause, or falling behind), then every
+## 60th of a kind that repeats each tick.
 func _skip(us: int, why_skip: String) -> void:
 	_skipped_us += us
 	_skip_events += 1
+	var kind: String = "pause" if why_skip.contains("not running") else "behind"
+	var changed: bool = kind != _skip_kind
+	_skip_kind = kind
 	_skip_why = why_skip
-	if _skip_events == 1 or _skip_events % 60 == 0:
+	if _skip_events == 1 or changed or _skip_events % 60 == 0:
 		print("hexy ffbrain: %d ms not stepped -- %s (skipped %d ms in all)" % [us / 1000, why_skip, _skipped_us / 1000])
 
 

@@ -80,7 +80,59 @@ func _initialize() -> void:
 		"a boot clock reading less than the engine's ticks is refused aloud (%s)" % String(p.why))
 	check(d.pin("camera_session", 5_000 * MS, false).ok and d.to_base_ns("camera_session", 5_000 * MS).ok,
 		"a plugin base that is not a boot clock may be pinned when it says so")
+	_future_tolerance()
 	quit(1 if failed else 0)
+
+
+## THE FUTURE IS REFUSED past the pin's measured read tolerance, not 5 s of it.
+func _future_tolerance() -> void:
+	# Pinned with no measured span: the tolerance is the floor (1 ms).
+	var c: Clock = Clock.fake(180_000)
+	c.pin("ixvoice_boot", H42_MS * MS)
+	check(int(c.read_tolerance_ns("ixvoice_boot")) == Clock.READ_FLOOR_US * 1000,
+		"an unmeasured pin's read tolerance is the floor, %d us" % Clock.READ_FLOOR_US)
+	var now_on_plugin: int = H42_MS * MS
+	check(c.to_base_ns("ixvoice_boot", now_on_plugin).ok, "a stamp at exactly now lands")
+	check(c.to_base_ns("ixvoice_boot", now_on_plugin + 900_000).ok, "a stamp 0.9 ms ahead (under the 1 ms floor) lands")
+	var ahead_2ms: Dictionary = c.to_base_ns("ixvoice_boot", now_on_plugin + 2 * MS)
+	check(not ahead_2ms.ok and String(ahead_2ms.why).contains("future"),
+		"a stamp 2 ms ahead is refused aloud (%s)" % String(ahead_2ms.why))
+	var ahead_4s: Dictionary = c.to_base_ns("ixvoice_boot", now_on_plugin + 4_000 * MS)
+	check(not ahead_4s.ok and String(ahead_4s.why).contains("future"),
+		"a stamp 4 s ahead (the old 5 s slack kept it) is refused aloud (%s)" % String(ahead_4s.why))
+
+	# A MEASURED span: the plugin read took 3 ms between the engine's two reads.
+	var m: Clock = Clock.fake(180_000)
+	var read := func() -> int:
+		m.advance_ms(3)  # the plugin's read takes 3 ms on the engine's ticks
+		return H42_MS * MS  # its clock was read at the start of that span
+	var pr: Dictionary = m.pin_read("ixvoice_boot", read)
+	check(pr.ok and int(m.read_tolerance_ns("ixvoice_boot")) == 3 * MS + Clock.READ_FLOOR_US * 1000,
+		"pin_read measures its own reads: tolerance %d us = 3 ms span + floor"
+		% (int(m.read_tolerance_ns("ixvoice_boot")) / 1000))
+	# The gap came out 3 ms short, so a stamp made now on the plugin's clock
+	# reads 3 ms ahead -- inside the measured tolerance, kept.
+	check(m.to_base_ns("ixvoice_boot", H42_MS * MS + 3 * MS).ok,
+		"a true stamp that seems 3 ms ahead (the pin's own read span) lands")
+	check(not m.to_base_ns("ixvoice_boot", H42_MS * MS + 3 * MS + 2 * MS).ok,
+		"2 ms past the measured tolerance is refused")
+	var p2: Clock = Clock.fake(180_000)
+	check(p2.pin("cam", H42_MS * MS, true, p2.ticks_ns() - 7 * MS).ok
+		and int(p2.read_tolerance_ns("cam")) == 7 * MS + Clock.READ_FLOOR_US * 1000,
+		"pin() takes the engine read before the plugin read: tolerance = that span + floor")
+
+	# THE PHONE SLEPT: elapsed-realtime counted 10 min the engine's ticks did not.
+	var s: Clock = Clock.fake(180_000)
+	s.pin("elapsed_realtime", H42_MS * MS)
+	s.advance_ms(1_000)
+	var woke_ns: int = (H42_MS + 1_000 + 600_000) * MS
+	check(int(s.ahead_ns("elapsed_realtime", woke_ns)) == 600_000 * MS,
+		"after a 10 min sleep a fresh plugin read sits 600000 ms ahead of the kept gap (ahead_ns reads it, refuses nothing)")
+	check(not s.to_base_ns("elapsed_realtime", woke_ns).ok, "with the old gap, a stamp made now is refused as future")
+	var rp: Dictionary = s.repin("elapsed_realtime", woke_ns, true, s.ticks_ns(), "the phone slept")
+	check(rp.ok and int(rp.gap_ns) == (H42_MS + 600_000 - 180_000) * MS,
+		"repin measures the gap again, aloud (gap %d ms)" % (int(rp.get("gap_ns", 0)) / MS))
+	check(s.to_base_ns("elapsed_realtime", woke_ns - 200 * MS, 500).ok, "and a stamp from after the wake lands")
 
 
 func check(ok: bool, label: String) -> void:
