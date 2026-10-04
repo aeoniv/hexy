@@ -18,8 +18,12 @@ extends Node
 ##      the phone before any request. Too little: failed "no_space", nothing
 ##      fetched. A phone that will not say (-1) is not refused: the write itself
 ##      reports a full disk.
-##   2. EACH FILE goes to <name>.part. A file already full (its final name, the
-##      exact size) is never fetched again.
+##   2. EACH FILE goes to <name>.part. A file is FINISHED only if this fetcher
+##      verified it: after the check and the rename it writes <name>.sha256
+##      beside it, holding the digest verified. A final file whose sidecar holds
+##      the table's digest is never fetched and never hashed again. One with no
+##      sidecar (put there by hand, or damaged) is hashed once: right, it gets
+##      its sidecar; wrong, it is removed and fetched again.
 ##   3. A CUT DOWNLOAD RESUMES. A .part holding N bytes is asked for with
 ##      `Range: bytes=N-`; the server's 206 is appended. A server that answers
 ##      200 to a range request is sending the whole file again, so the file is
@@ -36,6 +40,8 @@ extends Node
 ##
 ## A pack whose file has no known size or digest is not fetched (failed
 ## "unchecked"): a file that cannot be checked before the rename is not renamed.
+## A file name that could leave the pack's folder (a separator, "..", a colon) is
+## refused before anything is touched (failed "bad_name").
 ##
 ## NO CLOCK OF ITS OWN. step(dt) takes the seconds since the last step; the one
 ## clock is scripts/logic/senses/clock.gd and nothing here reads system time.
@@ -58,6 +64,8 @@ const STAGE_FETCH := "fetch"
 const STAGE_CHECK := "check"
 
 const PART := ".part"
+## The sidecar beside a finished file: the SHA-256 this fetcher verified it by.
+const SIDE := ".sha256"
 ## HTTPClient.read_chunk_size.
 const CHUNK_BYTES := 131072
 ## At most this many chunk reads in one step: 2 MiB a frame at most.
@@ -97,6 +105,8 @@ var _need: int = -1
 var _free: int = -1
 var _restarts: int = 0
 var _last_had: int = -1
+var _hashed: int = 0
+var _dropped: Array = []
 
 var _client: HTTPClient = null
 var _out: FileAccess = null
@@ -113,6 +123,7 @@ var _head: bool = false
 var _since: float = 0.0
 
 var _check: FileAccess = null
+var _check_is_final: bool = false
 var _hash: HashingContext = null
 var _check_left: int = 0
 
@@ -121,9 +132,18 @@ var _check_left: int = 0
 
 ## Fetch the pack of `tier` (ModelStore.TIER_*): resume what is there, fetch
 ## what is not, check each file, rename. One download at a time: a call while
-## one is filling does nothing. A finished pack is never fetched again (state
-## full at once, reason "present", no request). Returns at once; the work is done
-## by step() (from _process when this node is in the tree).
+## one is filling does nothing. Returns at once; the work is done by step()
+## (from _process when this node is in the tree).
+##
+## WHAT COUNTS AS FINISHED. A file at its final name is finished only if THIS
+## fetcher verified it: its sidecar (<name>.sha256, written after the check and
+## the rename) holds the table's digest. Then there is no request and no hashing.
+## A final file of the right size with no sidecar, or another digest (put there
+## by hand, or damaged), is hashed once, here, a slice a frame: right, and it gets
+## its sidecar; wrong, and it is removed with its sidecar and fetched again (the
+## status lists it in `dropped`). A final file of another size is removed the
+## same way. A pack whose files are all finished is full at once (reason
+## "present", no request).
 func ensure(tier: String) -> void:
 	if _state == STATE_FILLING:
 		return
@@ -136,15 +156,14 @@ func ensure(tier: String) -> void:
 	var root: String = dir_override if dir_override != "" else ModelStore.get_external_storage_dir()
 	_dir = root.path_join(String(_pack.get("dir", "")))
 
-	var remaining: int = 0
 	for spec: Variant in _pack.get("files", []):
 		var d: Dictionary = spec
 		var fname: String = String(d.get("name", ""))
 		var bytes: int = int(d.get("bytes", -1))
 		var sha: String = String(d.get("sha256", "")).to_lower()
-		if fname == "" or fname.contains("/") or fname.contains("\\") or fname.contains(".."):
-			_file = fname
-			_fail("unchecked")
+		if not _safe_name(fname):
+			_file = fname  # a name that could leave the pack's folder: nothing is touched
+			_fail("bad_name")
 			return
 		if bytes <= 0 or sha.length() != 64 or not sha.is_valid_hex_number(false):
 			_file = fname
@@ -152,7 +171,7 @@ func ensure(tier: String) -> void:
 			return
 		var path: String = _dir.path_join(fname)
 		_files.append({"name": fname, "bytes": bytes, "sha256": sha, "path": path,
-			"url": ModelStore.file_url(_pack, fname), "done": false})
+			"url": ModelStore.file_url(_pack, fname), "done": false, "verify": false})
 		_total += bytes
 	if _files.is_empty():
 		_fail("unchecked")
@@ -163,29 +182,27 @@ func ensure(tier: String) -> void:
 		var path2: String = String(fd["path"])
 		var final_len: int = _len_of(path2)
 		if final_len == bytes2:
-			fd["done"] = true
-			_had_done += bytes2
+			if _sidecar_digest(path2) == String(fd["sha256"]):
+				fd["done"] = true  # verified by this fetcher: not hashed, not asked for
+				_had_done += bytes2
+			else:
+				fd["verify"] = true  # right size, nobody here has checked it: hashed once
 			continue
 		if final_len >= 0:
 			_remove(path2)  # a wrong-sized file is not a finished one
+			_dropped.append({"file": String(fd["name"]), "why": "wrong_size"})
+		_remove(path2 + SIDE)  # a sidecar with no file (or for a removed one) says nothing
 		var part_len: int = _len_of(path2 + PART)
 		if part_len > bytes2:
-			_remove(path2 + PART)
-			part_len = -1
-		remaining += bytes2 - maxi(part_len, 0)
+			_remove(path2 + PART)  # longer than the file can be: start again
+			_dropped.append({"file": String(fd["name"]), "why": "part_too_long"})
 
-	if remaining == 0 and _files.all(func(x: Variant) -> bool: return bool((x as Dictionary)["done"])):
+	if _files.all(func(x: Variant) -> bool: return bool((x as Dictionary)["done"])):
 		_state = STATE_FULL
 		_emit_progress()
 		fetched.emit(_tier, true, "present")
 		return
-
-	var need: int = remaining + ModelStore.STORAGE_HEADROOM if remaining > 0 else 0
-	var room: int = int(free_reader.call(_dir)) if free_reader.is_valid() else free_bytes()
-	if room >= 0 and room < need:
-		_need = need
-		_free = room
-		_fail("no_space")
+	if _room_short():
 		return
 	if DirAccess.make_dir_recursive_absolute(_dir) != OK and not DirAccess.dir_exists_absolute(_dir):
 		_fail("no_dir")
@@ -196,10 +213,14 @@ func ensure(tier: String) -> void:
 
 
 ## The value a screen draws. {state, tier, file, files_done, file_count, had,
-## total, stage, reason, need, free, restarts}. Before any ensure: absent, 0 of 0.
-## `reason` is "" unless failed; `need` and `free` (bytes) are set when the
-## reason is "no_space"; `restarts` counts files a server started over by
-## answering 200 to a range request.
+## total, stage, reason, need, free, restarts, hashed, dropped}. Before any
+## ensure: absent, 0 of 0. `reason` is "" unless failed; `need` and `free` (bytes)
+## are set when the reason is "no_space"; `restarts` counts files a server started
+## over by answering 200 to a range request; `hashed` is the bytes read through
+## SHA-256 in this ensure (0 for a pack whose files all carry their sidecar);
+## `dropped` lists [{file, why}] for what was found wrong on disk and removed:
+## "wrong_hash" (a final file of the right size and the wrong content),
+## "wrong_size", "part_too_long".
 func status() -> Dictionary:
 	var done: int = 0
 	for f: Variant in _files:
@@ -218,6 +239,8 @@ func status() -> Dictionary:
 		"need": _need,
 		"free": _free,
 		"restarts": _restarts,
+		"hashed": _hashed,
+		"dropped": _dropped.duplicate(true),
 	}
 
 
@@ -253,12 +276,18 @@ func step(dt: float) -> void:
 
 
 ## What a pack is on disk, with nothing running: {state: full|absent, had,
-## total, files_done, file_count}. Full only when every file is at its final
-## name and exact size. For a cold start (08's words row before any download).
+## total, files_done, file_count, unverified}. For a cold start (08's words row
+## before any download). It reads sidecars and sizes ONLY and never hashes: a file
+## is done when it is at its final name, of the exact size, and its sidecar holds
+## the table's digest. A file of the right size with no sidecar (or another
+## digest) is `unverified`: not yet checked by this fetcher, so never full (the
+## next ensure hashes it once). `had` counts verified files and the bytes of
+## .part files.
 static func disk_state(pack: Dictionary, dir: String) -> Dictionary:
 	var had: int = 0
 	var total: int = 0
 	var done: int = 0
+	var unverified: int = 0
 	var files: Array = pack.get("files", [])
 	for spec: Variant in files:
 		var d: Dictionary = spec
@@ -266,14 +295,17 @@ static func disk_state(pack: Dictionary, dir: String) -> Dictionary:
 		var path: String = dir.path_join(String(d.get("name", "")))
 		total += bytes
 		var n: int = _len_of(path)
-		if n >= 0 and n == bytes:
+		if n >= 0 and n == bytes and _sidecar_digest(path) == String(d.get("sha256", "")).to_lower() and bytes > 0:
 			done += 1
 			had += bytes
 		else:
+			if n >= 0 and n == bytes:
+				unverified += 1
 			had += mini(maxi(_len_of(path + PART), 0), bytes)
 	return {
 		"state": STATE_FULL if (done == files.size() and not files.is_empty()) else STATE_ABSENT,
 		"had": had, "total": total, "files_done": done, "file_count": files.size(),
+		"unverified": unverified,
 	}
 
 
@@ -312,6 +344,8 @@ func _reset() -> void:
 	_free = -1
 	_restarts = 0
 	_last_had = -1
+	_hashed = 0
+	_dropped = []
 
 
 ## The next file not yet full, or the end.
@@ -327,14 +361,23 @@ func _next() -> void:
 		_emit_progress()
 		fetched.emit(_tier, true, "ok")
 		return
-	var f: Dictionary = _files[_i]
+	_begin_file(_files[_i])
+
+
+## Start the file at _i: check it where it stands if it is there and unchecked,
+## check its .part if that already holds all of it, else fetch (resuming).
+func _begin_file(f: Dictionary) -> void:
 	_file = String(f["name"])
+	_got = 0
+	if bool(f["verify"]):
+		_begin_check(String(f["path"]), true)
+		return
 	_got = maxi(_len_of(String(f["path"]) + PART), 0)
 	_offset = _got
 	_redirects = 0
 	_range_retried = false
 	if _got == int(f["bytes"]):
-		_begin_check()  # everything is there, only the rename was missed
+		_begin_check(String(f["path"]) + PART, false)  # everything is there, only the rename was missed
 		return
 	_stage = STAGE_FETCH
 	_connect(String(f["url"]))
@@ -579,16 +622,19 @@ func _body_ended() -> void:
 		_out.close()
 		_out = null
 	if _got == int(f["bytes"]):
-		_begin_check()
+		_begin_check(String(f["path"]) + PART, false)
 	else:
 		_fail("cut")
 
 
-func _begin_check() -> void:
+## Hash `path` a slice a frame: the .part that was just filled (then renamed), or a
+## final file nobody here has checked (then kept or removed).
+func _begin_check(path: String, is_final: bool) -> void:
 	var f: Dictionary = _files[_i]
 	_close_client()
 	_stage = STAGE_CHECK
-	_check = FileAccess.open(String(f["path"]) + PART, FileAccess.READ)
+	_check_is_final = is_final
+	_check = FileAccess.open(path, FileAccess.READ)
 	if _check == null:
 		_fail("read_error")
 		return
@@ -605,6 +651,7 @@ func _step_check() -> void:
 		_fail("read_error")
 		return
 	_hash.update(buf)
+	_hashed += n
 	_check_left -= n
 	if _check_left > 0:
 		return
@@ -612,19 +659,34 @@ func _step_check() -> void:
 	_check = null
 	var digest: String = _hash.finish().hex_encode()
 	_hash = null
-	var part: String = String(f["path"]) + PART
+	var final_path: String = String(f["path"])
+	var part: String = final_path + PART
 	if digest != String(f["sha256"]):
+		if _check_is_final:
+			# a finished-looking file that is not the file: removed with its sidecar,
+			# and fetched again (the status says so in `dropped`)
+			_remove(final_path)
+			_remove(final_path + SIDE)
+			_dropped.append({"file": String(f["name"]), "why": "wrong_hash"})
+			f["verify"] = false
+			if _room_short():
+				return
+			_begin_file(f)
+			return
 		_remove(part)
 		_got = 0
 		_fail("wrong_hash")
 		return
-	var final_path: String = String(f["path"])
-	if FileAccess.file_exists(final_path):
+	if not _check_is_final:
 		_remove(final_path)
-	if DirAccess.rename_absolute(part, final_path) != OK:
-		_fail("rename_failed")
+		if DirAccess.rename_absolute(part, final_path) != OK:
+			_fail("rename_failed")
+			return
+	if not _write_sidecar(final_path, digest):
+		_fail("write_error")  # the file is right and stays; the next ensure checks it again
 		return
 	f["done"] = true
+	f["verify"] = false
 	_had_done += int(f["bytes"])
 	_got = 0
 	_next()
@@ -672,6 +734,65 @@ func _emit_progress() -> void:
 static func _remove(path: String) -> void:
 	if FileAccess.file_exists(path):
 		DirAccess.remove_absolute(path)
+
+
+## The digest in the sidecar of a final file, lowercase; "" when there is none or
+## it is not a SHA-256 (a torn write reads as no sidecar: the file is checked again).
+static func _sidecar_digest(path: String) -> String:
+	if not FileAccess.file_exists(path + SIDE):
+		return ""
+	var t: String = FileAccess.get_file_as_string(path + SIDE).strip_edges().to_lower()
+	if t.length() == 64 and t.is_valid_hex_number(false):
+		return t
+	return ""
+
+
+static func _write_sidecar(path: String, digest: String) -> bool:
+	var f: FileAccess = FileAccess.open(path + SIDE, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(digest + "\n")
+	var err: int = f.get_error()
+	f.close()
+	return err == OK
+
+
+## A file name that stays inside the pack's folder: not empty, not "." or "..",
+## no separator, no drive colon, nothing that would turn the address into a query.
+static func _safe_name(n: String) -> bool:
+	if n == "" or n == "." or n == "..":
+		return false
+	for bad: String in ["/", "\\", ":", "..", "?", "#", "%"]:
+		if n.contains(bad):
+			return false
+	return true
+
+
+## The bytes still to come: every file not done and not waiting for a check, less
+## what its .part already holds.
+func _missing_bytes() -> int:
+	var missing: int = 0
+	for f: Variant in _files:
+		var d: Dictionary = f
+		if bool(d["done"]) or bool(d["verify"]):
+			continue
+		missing += int(d["bytes"]) - mini(maxi(_len_of(String(d["path"]) + PART), 0), int(d["bytes"]))
+	return missing
+
+
+## Is there too little room for the bytes still to come (plus the headroom)? If so
+## the fetch has failed "no_space" with `need` and `free` set, and nothing more is
+## asked for. A phone that will not say (-1) is not refused.
+func _room_short() -> bool:
+	var missing: int = _missing_bytes()
+	var need: int = missing + ModelStore.STORAGE_HEADROOM if missing > 0 else 0
+	var room: int = int(free_reader.call(_dir)) if free_reader.is_valid() else free_bytes()
+	if room >= 0 and room < need:
+		_need = need
+		_free = room
+		_fail("no_space")
+		return true
+	return false
 
 
 ## Length of a file in bytes, -1 when there is no such file.

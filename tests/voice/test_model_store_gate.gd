@@ -129,9 +129,9 @@ func _packs() -> void:
 			var sha: String = String(d.get("sha256", ""))
 			if n == "" or n.contains("/") or n.contains("..") or int(d.get("bytes", 0)) <= 0 or sha.length() != 64 \
 					or not sha.is_valid_hex_number(false) or sha != sha.to_lower() \
-					or not [ModelStore.PROOF_HF, ModelStore.PROOF_LOCAL].has(String(d.get("proof", ""))):
+					or String(d.get("proof", "")) != ModelStore.PROOF_HF:
 				bad.append(n)
-		check(bad.is_empty() and names.size() == files.size(), "%s: every file has a name, a size, a lowercase 64-hex SHA-256 and a proof %s" % [t, str(bad)])
+		check(bad.is_empty() and names.size() == files.size(), "%s: every file has a name, a size, a lowercase 64-hex SHA-256 resting on Hugging Face's record %s" % [t, str(bad)])
 		var seen: Dictionary = {}
 		for n: String in names:
 			seen[n] = true
@@ -146,8 +146,12 @@ func _packs() -> void:
 	var want_floor: Dictionary = {"config.json": 403, "llm.mnn": 461520, "llm.mnn.weight": 450810338, "llm_config.json": 4880, "tokenizer.txt": 3193569}
 	check(_sizes(floor_pack) == want_floor, "0.6B: the five files and sizes of the records (%s)" % str(_sizes(floor_pack)))
 	check(ModelStore.pack_bytes(floor_pack) == 454470710, "0.6B: 454,470,710 bytes in all, as the records say")
-	check(String(floor_pack["repo"]) == "taobao-mnn/Qwen3-0.6B-MNN" and String(floor_pack["base_url"]).ends_with("/Qwen3-0.6B-MNN/resolve/main/"),
-		"0.6B: taobao-mnn/Qwen3-0.6B-MNN, resolve/main")
+	check(String(floor_pack["repo"]) == "taobao-mnn/Qwen3-0.6B-MNN"
+		and String(floor_pack["base_url"]).ends_with("/Qwen3-0.6B-MNN/resolve/34dfccda1187ded6e07ea06426da576b0b793c6b/"),
+		"0.6B: taobao-mnn/Qwen3-0.6B-MNN, pinned to commit 34dfccda")
+	check(_sha(floor_pack, "llm.mnn") == "d426c65a5159c938ccc237cdfbd982137f276804f27b414ca0ecf3fc0a660f8c"
+		and _sha(floor_pack, "llm.mnn.weight") == "953afb7e0165818add34a7a6caf0af5d0ed9428da102eb22c9b98ee9da292e9f",
+		"0.6B: the two LFS digests are Hugging Face's own")
 	# the 1.7B: Hugging Face's own listing of the snapshot on this computer
 	var want_high: Dictionary = {"config.json": 403, "llm.mnn": 461520, "llm.mnn.weight": 1231860194, "llm_config.json": 4881, "tokenizer.txt": 3193569}
 	check(_sizes(high_pack) == want_high, "1.7B: the five files and sizes of the Hugging Face listing")
@@ -168,6 +172,19 @@ func _packs() -> void:
 		"0.8B: the eight files (no llm.mnn.json, no load; the visual pair rides along)")
 	check(String(mid_pack["repo"]) == "taobao-mnn/Qwen3.5-0.8B-MNN" and ModelStore.pack_bytes(mid_pack) == 547644437,
 		"0.8B: taobao-mnn/Qwen3.5-0.8B-MNN, 547,644,437 bytes in all (the ~548 MB of the prototype's tool)")
+	check(String(mid_pack["base_url"]).ends_with("/Qwen3.5-0.8B-MNN/resolve/3208b55b2e3c948016c9d380a697be881a1f12f8/"),
+		"0.8B: pinned to commit 3208b55b")
+	check(_sha(mid_pack, "llm.mnn") == "94e0459e10584487a3bda77dc3c3322c0c01cfc9d223a7284e8d07345bf877d5"
+		and _sha(mid_pack, "llm.mnn.weight") == "4e25ef4cbfb49a33013d17300c2f68cd9c9ce8f2e3f7b947fd2c574ec297ca5e"
+		and _sha(mid_pack, "visual.mnn") == "05e92b95a1295ee747b0436061b7ae7b1d1d3c7903306fe99e4af13e5aca3de3"
+		and _sha(mid_pack, "visual.mnn.weight") == "4c03fcac0d164d014e5cd1a1d7ab4fc95babbec724a268f3ba486c5db3511161",
+		"0.8B: the four LFS digests are Hugging Face's own")
+	check(not names8.has("export_args.json"), "0.8B: export_args.json is not fetched (nothing in the engine reads it)")
+	for t: String in ["floor", "mid", "high"]:
+		var url: String = String(ModelStore.pack_for(t)["base_url"])
+		var tail: String = url.trim_suffix("/").get_file()
+		check(url.contains("/resolve/") and tail.length() == 40 and tail.is_valid_hex_number(false),
+			"%s: the address is pinned to a 40-hex commit, not to main (%s)" % [t, tail])
 	check(ModelStore.pack_bytes(floor_pack) < ModelStore.pack_bytes(mid_pack) and ModelStore.pack_bytes(mid_pack) < ModelStore.pack_bytes(high_pack),
 		"the bigger the size the bigger the pack")
 

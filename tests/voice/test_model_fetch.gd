@@ -63,6 +63,12 @@ func _initialize() -> void:
 	_t_stall_and_refused()
 	_t_cancel_and_one_at_a_time()
 	_t_disk_state()
+	_t_part_too_long()
+	_t_no_content_length()
+	_t_chunked()
+	_t_names_that_leave_the_folder()
+	_t_final_file_wrong_content()
+	_t_final_file_with_sidecar()
 	for d: String in _scratch:
 		Scratch.remove(d)
 	quit(1 if failed else 0)
@@ -108,6 +114,11 @@ func _t_whole_pack() -> void:
 	check(s["stage"] == "" and s["file"] == "" and s["restarts"] == 0, "full: no stage, no file in hand, no restart")
 	_check_files_right(r, FULL, "whole pack")
 	check(_no_part_left(r), "no .part file is left behind")
+	var sides_ok: bool = true
+	for spec: Variant in FULL:
+		var fname: String = String((spec as Dictionary)["name"])
+		sides_ok = sides_ok and _side(r, fname) == _sha((r["sources"] as Dictionary)[fname])
+	check(sides_ok and s["hashed"] == total, "each file ends with a sidecar holding the digest verified, and was hashed exactly once (%d bytes)" % s["hashed"])
 	check(ends == [["floor", true, "ok"]], "fetched is emitted once: ok (%s)" % str(ends))
 	var order: PackedStringArray = PackedStringArray()
 	for q: Variant in server.requests:
@@ -523,6 +534,271 @@ func _t_disk_state() -> void:
 	_end(r)
 
 
+func _t_part_too_long() -> void:
+	var r: Dictionary = _rig(TWO)
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	# a .part longer than the whole file can be has nothing to resume: it is dropped and
+	# the file starts again from byte 0 (a range of 605000 would be a 416 at best)
+	_write(r["dir"] + "/llm.mnn.weight.part", _bytes(605000, 41))
+	f.ensure("floor")
+	check(f.status()["dropped"] == [{"file": "llm.mnn.weight", "why": "part_too_long"}],
+		"a .part longer than the declared size is dropped, and the status says so")
+	_drive(r)
+	var weight: Array = server.asked("/pack/llm.mnn.weight")
+	check(weight.size() == 1 and String((weight[0] as Dictionary)["range"]) == "" and int((weight[0] as Dictionary)["code"]) == 200,
+		"and the file is asked for whole, with no Range header (%s)" % str(weight.map(func(q: Variant) -> Variant: return (q as Dictionary)["range"])))
+	check(f.status()["state"] == "full" and f.status()["restarts"] == 0, "it ends full")
+	_check_files_right(r, TWO, "after a too-long .part")
+	check(_no_part_left(r), "no .part left")
+	_end(r)
+
+
+func _t_no_content_length() -> void:
+	# a whole file whose answer has no Content-Length: only the server's close ends the body
+	var r: Dictionary = _rig(TWO)
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	server.rules["/pack/llm.mnn.weight"] = {"no_length": true}
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "full" and int((server.asked("/pack/llm.mnn.weight")[0] as Dictionary)["code"]) == 200,
+		"an answer with no Content-Length: the file comes down and checks")
+	_check_files_right(r, TWO, "no Content-Length")
+	_end(r)
+	# resumed: a 206 with a Content-Range and no Content-Length
+	r = _rig(TWO)
+	f = r["fetch"]
+	server = r["server"]
+	_write(r["dir"] + "/llm.mnn.weight.part", (r["sources"] as Dictionary)["llm.mnn.weight"].slice(0, 100000))
+	server.rules["/pack/llm.mnn.weight"] = {"no_length": true}
+	f.ensure("floor")
+	_drive(r)
+	var w: Array = server.asked("/pack/llm.mnn.weight")
+	check(f.status()["state"] == "full" and w.size() == 1 and int((w[0] as Dictionary)["code"]) == 206
+		and String((w[0] as Dictionary)["range"]) == "bytes=100000-",
+		"a resume answered 206 with no Content-Length: the tail is appended and checks")
+	_check_files_right(r, TWO, "resumed, no Content-Length")
+	_end(r)
+	# the size cannot be checked ahead, so the end of the body decides: shorter is a cut (bytes kept)
+	r = _rig(TWO)
+	f = r["fetch"]
+	server = r["server"]
+	server.files["/pack/llm.mnn.weight"] = _bytes(500000, 3)
+	server.rules["/pack/llm.mnn.weight"] = {"no_length": true}
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "failed" and f.status()["reason"] == "cut" and f.status()["had"] == 500000
+		and _len(r["dir"] + "/llm.mnn.weight.part") == 500000,
+		"no Content-Length and a body shorter than the table: failed, cut, the 500000 bytes kept")
+	_end(r)
+	# longer is refused as soon as it passes the table's size, and nothing of it is kept
+	r = _rig(TWO)
+	f = r["fetch"]
+	server = r["server"]
+	server.files["/pack/llm.mnn.weight"] = _bytes(650000, 3)
+	server.rules["/pack/llm.mnn.weight"] = {"no_length": true}
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "failed" and f.status()["reason"] == "too_long" and f.status()["had"] == 0
+		and _len(r["dir"] + "/llm.mnn.weight.part") == -1 and _len(r["dir"] + "/llm.mnn.weight") == -1,
+		"no Content-Length and a body longer than the table: failed, too_long, nothing kept")
+	_end(r)
+
+
+func _t_chunked() -> void:
+	var r: Dictionary = _rig(TWO)
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	server.rules["/pack/llm.mnn.weight"] = {"chunked": true}
+	server.rules["/pack/config.json"] = {"chunked": true}
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "full" and f.status()["hashed"] == _total(TWO), "a chunked body (no length, chunks of 10,000 bytes): the pack comes down and checks")
+	_check_files_right(r, TWO, "chunked")
+	_end(r)
+	r = _rig(TWO)
+	f = r["fetch"]
+	server = r["server"]
+	_write(r["dir"] + "/llm.mnn.weight.part", (r["sources"] as Dictionary)["llm.mnn.weight"].slice(0, 123456))
+	server.rules["/pack/llm.mnn.weight"] = {"chunked": true}
+	f.ensure("floor")
+	_drive(r)
+	var w: Array = server.asked("/pack/llm.mnn.weight")
+	check(f.status()["state"] == "full" and w.size() == 1 and int((w[0] as Dictionary)["code"]) == 206
+		and String((w[0] as Dictionary)["range"]) == "bytes=123456-", "a chunked 206 resumes from the bytes saved")
+	_check_files_right(r, TWO, "chunked resume")
+	_end(r)
+
+
+func _t_names_that_leave_the_folder() -> void:
+	var names: Array = ["../outside.txt", "sub/inner.txt", "..\\outside.txt", "C:outside.txt", "/abs.txt", ".", "..", "", "a?b", "x#y", "a%2e"]
+	for bad_name: String in names:
+		var r: Dictionary = _rig(TWO)
+		var f: MF = r["fetch"]
+		var server: LoopbackServer = r["server"]
+		var content: PackedByteArray = _bytes(1000, 9)
+		(f.packs_override["floor"] as Dictionary)["files"] = [{"name": bad_name, "bytes": 1000, "sha256": _sha(content)}]
+		# the server would serve it, so that if it were asked for and written, the test would see it
+		server.files["/pack/" + bad_name] = content
+		server.files["/pack/../outside.txt"] = content
+		f.ensure("floor")
+		_pump(r, 30)
+		var s: Dictionary = f.status()
+		check(s["state"] == "failed" and s["reason"] == "bad_name" and s["file"] == bad_name,
+			"the name %s is refused: failed, bad_name, the name given (%s %s)" % [JSON.stringify(bad_name), s["state"], s["reason"]])
+		check(server.requests.is_empty(), "%s: nothing is asked for" % JSON.stringify(bad_name))
+		check(DirAccess.get_files_at(r["root"]).is_empty() and DirAccess.get_directories_at(r["root"]).is_empty()
+			and not FileAccess.file_exists(String(r["root"]) + "/outside.txt"),
+			"%s: nothing is written, in the pack's folder or outside it" % JSON.stringify(bad_name))
+		_end(r)
+
+
+func _t_final_file_wrong_content() -> void:
+	var r: Dictionary = _rig(TWO)
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	var src: Dictionary = r["sources"]
+	var dir: String = r["dir"]
+	# put there by hand: llm.mnn.weight has the right size and the wrong content, config.json is right;
+	# neither has a sidecar, so nobody here has checked either
+	_write(dir + "/llm.mnn.weight", _bytes(600000, 77))
+	_write(dir + "/config.json", src["config.json"])
+	f.ensure("floor")
+	var s0: Dictionary = f.status()
+	check(s0["state"] == "filling" and s0["stage"] == "check" and s0["file"] == "llm.mnn.weight" and server.requests.is_empty(),
+		"files at their final names with no sidecar are checked, not trusted (filling, check stage, no request yet)")
+	_drive(r)
+	var s: Dictionary = f.status()
+	check(s["state"] == "full", "it ends full (%s %s)" % [s["state"], s["reason"]])
+	check(s["dropped"] == [{"file": "llm.mnn.weight", "why": "wrong_hash"}],
+		"the wrong file is removed and the status says why (%s)" % str(s["dropped"]))
+	var asks: Array = server.requests
+	check(asks.size() == 1 and String((asks[0] as Dictionary)["path"]) == "/pack/llm.mnn.weight" and String((asks[0] as Dictionary)["range"]) == "",
+		"only the wrong file is fetched again, whole; the right config.json is not asked for (%d requests)" % asks.size())
+	check(s["hashed"] == 600000 + 400 + 600000, "hashed: the wrong file, the right config.json, the new file (%d)" % s["hashed"])
+	check(_side(r, "llm.mnn.weight") == _sha(src["llm.mnn.weight"]) and _side(r, "config.json") == _sha(src["config.json"]),
+		"both end with a sidecar holding the digest verified")
+	_check_files_right(r, TWO, "after the wrong file")
+	check(_no_part_left(r), "no .part left")
+	_end(r)
+
+	# removed for being wrong, and then there is no room to fetch it again: nothing is asked for
+	r = _rig(TWO)
+	f = r["fetch"]
+	server = r["server"]
+	dir = r["dir"]
+	_write(dir + "/llm.mnn.weight", _bytes(600000, 77))
+	_write(dir + "/config.json", (r["sources"] as Dictionary)["config.json"])
+	var room: int = ModelStore.STORAGE_HEADROOM + 10  # enough while nothing is missing, not once the file is
+	f.free_reader = func(_d: String) -> int: return room
+	f.ensure("floor")
+	check(f.is_busy(), "with nothing missing yet the room is enough: the check starts")
+	_drive(r)
+	s = f.status()
+	check(s["state"] == "failed" and s["reason"] == "no_space" and s["need"] == 600000 + ModelStore.STORAGE_HEADROOM and s["free"] == room,
+		"after the drop the room is asked again: failed, no_space (need %d, free %d)" % [s["need"], s["free"]])
+	check(server.requests.is_empty() and _len(dir + "/llm.mnn.weight") == -1 and s["dropped"].size() == 1,
+		"nothing was asked for, and the wrong file stays removed")
+	_end(r)
+
+
+func _t_final_file_with_sidecar() -> void:
+	var r: Dictionary = _rig(FULL)
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	var src: Dictionary = r["sources"]
+	var dir: String = r["dir"]
+	var total: int = _total(FULL)
+	var pack: Dictionary = f.packs_override["floor"]
+	f.ensure("floor")
+	_drive(r)
+	var bad_side: PackedStringArray = PackedStringArray()
+	for spec: Variant in FULL:
+		var fname: String = String((spec as Dictionary)["name"])
+		if _side(r, fname) != _sha(src[fname]):
+			bad_side.append(fname)
+	check(f.status()["state"] == "full" and bad_side.is_empty(), "a fetched pack: every file carries a sidecar with the digest verified %s" % str(bad_side))
+	check(f.status()["hashed"] == total, "each file was hashed once on the way in (%d)" % f.status()["hashed"])
+	server.requests.clear()
+
+	# a. every file has its sidecar: full at once, no request, NO hashing
+	f.ensure("floor")
+	check(f.status()["state"] == "full" and not f.is_busy() and f.status()["hashed"] == 0, "files with a right sidecar: full at once, nothing hashed")
+	_pump(r, 50)
+	check(server.requests.is_empty() and f.status()["hashed"] == 0, "and no request is made")
+
+	# b. proof that it does not look: a file of the wrong content KEEPING its right sidecar is trusted
+	var wrong: PackedByteArray = _bytes(120000, 66)
+	_write(dir + "/llm.mnn", wrong)
+	f.ensure("floor")
+	check(f.status()["state"] == "full" and f.status()["hashed"] == 0 and server.requests.is_empty()
+		and FileAccess.get_sha256(dir + "/llm.mnn") == _sha(wrong),
+		"a right sidecar is taken on trust: the file (wrong content here, to prove it) is neither hashed nor replaced")
+	var cold: Dictionary = MF.disk_state(pack, dir)
+	check(cold["state"] == "full" and cold["unverified"] == 0, "the cold read reads sidecars only: the same folder reads full (it never hashes)")
+
+	# c. without its sidecar the file is not yet verified: the cold read never calls it full
+	DirAccess.remove_absolute(dir + "/llm.mnn.sha256")
+	cold = MF.disk_state(pack, dir)
+	check(cold["state"] == "absent" and cold["unverified"] == 1 and cold["files_done"] == 3 and cold["had"] == total - 120000,
+		"a file with no sidecar reads as not yet verified, never full (state %s, unverified %d, %d of 4)" % [cold["state"], cold["unverified"], cold["files_done"]])
+
+	# d. ensure hashes it once: wrong content is removed with its sidecar and fetched again
+	f.ensure("floor")
+	_drive(r)
+	var s: Dictionary = f.status()
+	check(s["state"] == "full" and s["dropped"] == [{"file": "llm.mnn", "why": "wrong_hash"}] and s["hashed"] == 240000,
+		"no sidecar, wrong content: hashed once (120000), removed, fetched again and checked (240000 in all) (%s)" % str(s["dropped"]))
+	check(server.requests.size() == 1 and String((server.requests[0] as Dictionary)["path"]) == "/pack/llm.mnn", "and only that file is asked for")
+	_check_files_right(r, FULL, "after d")
+
+	# e. right content, no sidecar (put there by hand): hashed once, kept, given its sidecar, not asked for
+	DirAccess.remove_absolute(dir + "/tokenizer.txt.sha256")
+	server.requests.clear()
+	f.ensure("floor")
+	_drive(r)
+	s = f.status()
+	check(s["state"] == "full" and s["hashed"] == 40000 and s["dropped"].is_empty() and server.requests.is_empty()
+		and _side(r, "tokenizer.txt") == _sha(src["tokenizer.txt"]),
+		"right content and no sidecar: hashed once (40000), kept, sidecar written, no request")
+
+	# f. a sidecar of another digest: the same, and the sidecar is put right
+	_write(dir + "/llm.mnn.sha256", "0".repeat(64).to_utf8_buffer())
+	f.ensure("floor")
+	_drive(r)
+	s = f.status()
+	check(s["state"] == "full" and s["hashed"] == 120000 and server.requests.is_empty() and _side(r, "llm.mnn") == _sha(src["llm.mnn"]),
+		"a sidecar with another digest is not trusted: hashed once, kept (right content), sidecar rewritten")
+
+	# g. a torn sidecar reads as none
+	_write(dir + "/config.json.sha256", "not a dig".to_utf8_buffer())
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "full" and f.status()["hashed"] == 400 and _side(r, "config.json") == _sha(src["config.json"]),
+		"a torn sidecar reads as no sidecar: hashed once, rewritten")
+
+	# h. a final file of another size is removed with its sidecar and fetched again
+	_write(dir + "/llm.mnn.weight", (src["llm.mnn.weight"] as PackedByteArray).slice(0, 1000))
+	server.requests.clear()
+	f.ensure("floor")
+	_drive(r)
+	s = f.status()
+	check(s["state"] == "full" and s["dropped"] == [{"file": "llm.mnn.weight", "why": "wrong_size"}] and server.requests.size() == 1
+		and s["hashed"] == 600000, "a wrong-sized final file (its sidecar stays behind): removed, fetched again, checked")
+	_check_files_right(r, FULL, "after h")
+
+	# i. a sidecar with no file is stale: the file is fetched, and the sidecar is the new file's
+	DirAccess.remove_absolute(dir + "/config.json")
+	server.requests.clear()
+	f.ensure("floor")
+	_drive(r)
+	check(f.status()["state"] == "full" and server.requests.size() == 1 and _side(r, "config.json") == _sha(src["config.json"])
+		and f.status()["hashed"] == 400, "a missing file with a sidecar left behind is fetched again and verified")
+	_check_files_right(r, FULL, "after i")
+	_end(r)
+
+
 # -- the rig -------------------------------------------------------------------
 
 ## A server holding `specs` under /pack/, a pack table that names them with their
@@ -659,6 +935,14 @@ func _write(path: String, b: PackedByteArray) -> void:
 	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	f.store_buffer(b)
 	f.close()
+
+
+## The digest in a file's sidecar ("" when there is none).
+func _side(r: Dictionary, fname: String) -> String:
+	var path: String = String(r["dir"]) + "/" + fname + ".sha256"
+	if not FileAccess.file_exists(path):
+		return ""
+	return FileAccess.get_file_as_string(path).strip_edges()
 
 
 func _len(path: String) -> int:

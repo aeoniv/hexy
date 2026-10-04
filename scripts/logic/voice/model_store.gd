@@ -325,14 +325,14 @@ const TIER_SPECS := {
 ## CHAT_BIG_MIN_RAM and CHAT_35_MIN_RAM, one place, for the owner to move.
 
 ## What each file's SHA-256 rests on. PROOF_HF: Hugging Face's own record of the
-## file (the LFS sha256, or the git blob id the local copy equals), read from
-## the huggingface_hub cache of the 1.7B snapshot on this computer. PROOF_LOCAL:
-## computed from the copy under D:/ix64-models/hexy; its size agrees with the
-## listing the records took from Hugging Face, but no upstream digest of it was
-## on this computer. A phone's first download of such a file is its first check
-## against upstream.
+## file at the commit the address is pinned to. For a file in LFS (the two or
+## four big ones of a pack) the digest IS Hugging Face's LFS sha256; for a small
+## file (config.json, llm_config.json, tokenizer.txt, llm.mnn.json) Hugging Face
+## records only its git blob id, so the digest is the SHA-256 of a local copy
+## whose `git hash-object` equals that blob id: the same bytes. Every file of
+## every pack rests on it. A file that could not be shown so is left without a
+## digest, and the fetch refuses a pack that has one.
 const PROOF_HF := "hf"
-const PROOF_LOCAL := "local_copy"
 
 ## One row per chat tier: where it is fetched from and the files, in the order
 ## they are fetched. Small files first, so a wrong name or a wrong digest shows
@@ -340,55 +340,57 @@ const PROOF_LOCAL := "local_copy"
 ## (check_model_files_exist): a pack whose config.json is there has every file
 ## before it, verified. A size or digest that is not known is left OUT of the
 ## row (never a made-up figure): the fetch refuses a pack with such a file.
+##
+## Every address is pinned to the commit of the listing the digests were read
+## from (resolve/<commit>/), so a digest cannot drift under a moved `main`.
 const PACKS := {
 	TIER_FLOOR: {
 		"repo": "taobao-mnn/Qwen3-0.6B-MNN",
-		"base_url": "https://huggingface.co/taobao-mnn/Qwen3-0.6B-MNN/resolve/main/",
+		"base_url": "https://huggingface.co/taobao-mnn/Qwen3-0.6B-MNN/resolve/34dfccda1187ded6e07ea06426da576b0b793c6b/",
 		"dir": "qwen3-0.6b-mnn",
 		"files": [
-			{"name": "tokenizer.txt", "bytes": 3193569, "proof": PROOF_LOCAL,
+			{"name": "tokenizer.txt", "bytes": 3193569, "proof": PROOF_HF,
 				"sha256": "77009625db0b18e74315dd89557c76feaab57e1d54e3240b442649a3c16ec4fb"},
-			{"name": "llm_config.json", "bytes": 4880, "proof": PROOF_LOCAL,
+			{"name": "llm_config.json", "bytes": 4880, "proof": PROOF_HF,
 				"sha256": "63f9a2f67ec2ae98b4c2363b46355040c34ca5c87a740ab3c94e08288a53225a"},
-			{"name": "llm.mnn", "bytes": 461520, "proof": PROOF_LOCAL,
+			{"name": "llm.mnn", "bytes": 461520, "proof": PROOF_HF,
 				"sha256": "d426c65a5159c938ccc237cdfbd982137f276804f27b414ca0ecf3fc0a660f8c"},
-			{"name": "llm.mnn.weight", "bytes": 450810338, "proof": PROOF_LOCAL,
+			{"name": "llm.mnn.weight", "bytes": 450810338, "proof": PROOF_HF,
 				"sha256": "953afb7e0165818add34a7a6caf0af5d0ed9428da102eb22c9b98ee9da292e9f"},
-			{"name": "config.json", "bytes": 403, "proof": PROOF_LOCAL,
+			{"name": "config.json", "bytes": 403, "proof": PROOF_HF,
 				"sha256": "d74912484c7f0527494c9184d8d6806554be501e15ca559a1610370b80839ef7"},
 		],
 	},
-	# The 0.8B's repo name is the one tools/push_mnn_model.ps1 of the first
-	# prototype names; no listing of it was on this computer, so its files are
-	# the eight that tool pushes and its sizes and digests are those of the local
-	# copy. config.json is the SHIPPED one (enable_thinking true; the local copy
-	# beside it was patched to false for the Fold run of 2026-09-06): the
+	# The 0.8B: eight files, the ones tools/push_mnn_model.ps1 of the first prototype
+	# pushes (no llm.mnn.json, no load; the visual pair rides along). The repo also
+	# holds export_args.json (1,044 bytes), which is not fetched: nothing in the MNN
+	# 3.6.1 engine the plugin is built from reads it, and the packs pushed to phones
+	# ran without it. config.json is the SHIPPED one (enable_thinking true; the local
+	# copy beside it was patched to false for the Fold run of 2026-09-06): the
 	# runtime sets that switch, not the download.
 	TIER_MID: {
 		"repo": "taobao-mnn/Qwen3.5-0.8B-MNN",
-		"base_url": "https://huggingface.co/taobao-mnn/Qwen3.5-0.8B-MNN/resolve/main/",
+		"base_url": "https://huggingface.co/taobao-mnn/Qwen3.5-0.8B-MNN/resolve/3208b55b2e3c948016c9d380a697be881a1f12f8/",
 		"dir": "qwen3.5-0.8b-mnn",
 		"files": [
-			{"name": "llm_config.json", "bytes": 8691, "proof": PROOF_LOCAL,
+			{"name": "llm_config.json", "bytes": 8691, "proof": PROOF_HF,
 				"sha256": "33f2c15bda1911ed666418437f45900e78185b57b883545e5d02c14f92a0907b"},
-			{"name": "visual.mnn", "bytes": 251528, "proof": PROOF_LOCAL,
+			{"name": "visual.mnn", "bytes": 251528, "proof": PROOF_HF,
 				"sha256": "05e92b95a1295ee747b0436061b7ae7b1d1d3c7903306fe99e4af13e5aca3de3"},
-			{"name": "llm.mnn", "bytes": 2148136, "proof": PROOF_LOCAL,
+			{"name": "llm.mnn", "bytes": 2148136, "proof": PROOF_HF,
 				"sha256": "94e0459e10584487a3bda77dc3c3322c0c01cfc9d223a7284e8d07345bf877d5"},
-			{"name": "llm.mnn.json", "bytes": 5343877, "proof": PROOF_LOCAL,
+			{"name": "llm.mnn.json", "bytes": 5343877, "proof": PROOF_HF,
 				"sha256": "fe58a15987b391b443ade62a92221956349e11628fa36b1bfb9503af32923a1a"},
-			{"name": "tokenizer.txt", "bytes": 6465727, "proof": PROOF_LOCAL,
+			{"name": "tokenizer.txt", "bytes": 6465727, "proof": PROOF_HF,
 				"sha256": "7e75de1f279a10b65bd9dc1a5207205cb8993823861c4c42bbbd74e48e1c23a4"},
-			{"name": "visual.mnn.weight", "bytes": 63043212, "proof": PROOF_LOCAL,
+			{"name": "visual.mnn.weight", "bytes": 63043212, "proof": PROOF_HF,
 				"sha256": "4c03fcac0d164d014e5cd1a1d7ab4fc95babbec724a268f3ba486c5db3511161"},
-			{"name": "llm.mnn.weight", "bytes": 470382614, "proof": PROOF_LOCAL,
+			{"name": "llm.mnn.weight", "bytes": 470382614, "proof": PROOF_HF,
 				"sha256": "4e25ef4cbfb49a33013d17300c2f68cd9c9ce8f2e3f7b947fd2c574ec297ca5e"},
-			{"name": "config.json", "bytes": 652, "proof": PROOF_LOCAL,
+			{"name": "config.json", "bytes": 652, "proof": PROOF_HF,
 				"sha256": "92853033efe602f95efca3e1c05cd8b108f973c8beed417843a9671f8147ed8d"},
 		],
 	},
-	# Pinned to the commit the local snapshot was taken at, so a digest below can
-	# never drift under a moved `main`.
 	TIER_HIGH: {
 		"repo": "taobao-mnn/Qwen3-1.7B-MNN",
 		"base_url": "https://huggingface.co/taobao-mnn/Qwen3-1.7B-MNN/resolve/1b12fe7da4acff8593fd20cc6007f0fa85c02682/",

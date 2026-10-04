@@ -14,6 +14,8 @@ extends RefCounted
 ##            ignore_range  bool   answer 200 with the whole file to a range request
 ##            cut_at        int    send only this many body bytes, then close
 ##            hold          bool   with cut_at: keep the connection open, send nothing more
+##            no_length     bool   answer with no Content-Length (the body ends when the server closes)
+##            chunked       bool   answer with Transfer-Encoding: chunked, the body in 10,000-byte chunks
 ##            redirect      String 302 to this (a path, or a whole URL)
 ##            status        int    answer with this code and no body
 ##            stall         bool   read the request and never answer
@@ -146,7 +148,27 @@ func _handle(c: Dictionary, text: String) -> void:
 		slice = slice.slice(0, int(rule["cut_at"]))
 		if bool(rule.get("hold", false)):
 			c["close_after"] = false  # send that much and then say nothing, connection open
+	if bool(rule.get("no_length", false)):
+		head.erase("Content-Length")
+	if bool(rule.get("chunked", false)):
+		head.erase("Content-Length")
+		head["Transfer-Encoding"] = "chunked"
+		slice = _chunked(slice)
 	_answer(c, req, 206 if ranged else 200, head, slice)
+
+
+## A body as HTTP/1.1 chunks of 10,000 bytes and the closing zero chunk.
+func _chunked(body: PackedByteArray) -> PackedByteArray:
+	var out: PackedByteArray = PackedByteArray()
+	var i: int = 0
+	while i < body.size():
+		var n: int = mini(10000, body.size() - i)
+		out.append_array(("%x\r\n" % n).to_utf8_buffer())
+		out.append_array(body.slice(i, i + n))
+		out.append_array("\r\n".to_utf8_buffer())
+		i += n
+	out.append_array("0\r\n\r\n".to_utf8_buffer())
+	return out
 
 
 func _answer(c: Dictionary, req: Dictionary, code: int, headers: Dictionary, body: PackedByteArray) -> void:
