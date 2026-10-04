@@ -43,8 +43,10 @@ func _initialize() -> void:
 	_test_band_of_one()
 	_test_table_and_one_step_tomorrow()
 	_test_invalid_timestamps()
+	_test_exact_hour_bound()
 	_test_never_seen()
 	_test_scoring()
+	_test_incomplete_score_hours()
 	_test_surprise_mark()
 	_test_cast_rate_exact()
 	_test_cast_same_bytes()
@@ -383,6 +385,16 @@ func _test_invalid_timestamps() -> void:
 		"a fractional cast hour cannot become a record")
 
 
+func _test_exact_hour_bound() -> void:
+	check(F.MAX_EXACT_FLOAT_INT == (1 << 53) - 1 and F.MAX_T <= F.MAX_EXACT_FLOAT_INT
+		and (F.MAX_DAY + 1) * 24 + 23 > F.MAX_EXACT_FLOAT_INT,
+		"the last accepted day is the largest whose every hour fits exactly in a float")
+	check(F.hour_index(F.MAX_DAY, 23) == F.MAX_T
+		and F.hour_index(float(F.MAX_DAY), 23.0) == F.MAX_T
+		and F.hour_index(F.MAX_DAY + 1, 0) == -1,
+		"the final hour is exact for integer and float inputs; the next day is refused")
+
+
 ## The present figure never seen followed: mine 1 x6 then 63 at t 486. The
 ## table at 6 h saw 1 -> 63 only, nothing after 63: no forecast. No history at
 ## all: no forecast (another Hexy's alone makes none: there is no now).
@@ -441,6 +453,23 @@ func _test_scoring() -> void:
 	check(int(F.running([counted], "today")["n"]) == 0, "and never counted in the average")
 	check(F.lines_right(37, 37) == 6 and F.lines_right(37, 37 ^ 63) == 0 and F.lines_right(4, 6) == 5,
 		"lines right out of six")
+
+
+func _test_incomplete_score_hours() -> void:
+	var base: Dictionary = {"made": 600, "for": 624, "ahead": 24, "horizon": "today",
+		"from": 2, "figure": 8, "method": "table"}
+	for field: String in ["made", "for", "ahead"]:
+		var missing: Dictionary = base.duplicate()
+		missing.erase(field)
+		check(F.settle([missing], [row(624, 8)], {}) == 0 and not missing.has("came")
+			and int(F.running([missing], "today")["n"]) == 0,
+			"a forecast missing %s is neither scored nor counted" % field)
+		for bad: Variant in [null, "24", 1.5, NAN, INF, -1]:
+			var malformed: Dictionary = base.duplicate()
+			malformed[field] = bad
+			check(F.settle([malformed], [row(624, 8)], {}) == 0 and not malformed.has("came")
+				and int(F.running([malformed], "today")["n"]) == 0,
+				"a forecast with %s=%s is neither scored nor counted" % [field, str(bad)])
 
 
 # -- the mark for new ----------------------------------------------------------

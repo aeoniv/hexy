@@ -44,8 +44,10 @@ const OracleRigScript := preload("res://scripts/logic/q6/oracle_rig.gd")
 
 const LINES: int = 6
 const HOURS: int = 24
-## Keeps the hour index within the integers exactly representable as floats.
-const MAX_DAY: int = 375299968947540
+## Last whole day whose 23rd hour is at most 2^53 - 1, the contiguous
+## exact-integer range of a 64-bit float.
+const MAX_EXACT_FLOAT_INT: int = (1 << 53) - 1
+const MAX_DAY: int = (MAX_EXACT_FLOAT_INT - (HOURS - 1)) / HOURS
 const MAX_T: int = MAX_DAY * HOURS + HOURS - 1
 ## The latest stretch: the last 24 hours, one row an hour.
 const LENGTH: int = 24
@@ -248,18 +250,19 @@ static func settle(records: Array, mine: Array, others: Dictionary) -> int:
 		if not (r is Dictionary):
 			continue
 		var rec: Dictionary = r
-		if String(rec.get("method", "")) == "cast" or rec.has("came") or not rec.has("for"):
+		if String(rec.get("method", "")) == "cast" or rec.has("came"):
 			continue
-		if not _whole_in_range(rec["for"], 0, MAX_T) or not _whole_in_range(rec.get("made", 0), 0, MAX_T):
+		if not rec.has("made") or not rec.has("for") or not rec.has("ahead"):
+			continue
+		if not _whole_in_range(rec["made"], 0, MAX_T) or not _whole_in_range(rec["for"], 0, MAX_T):
+			continue
+		if not _whole_in_range(rec["ahead"], 1, 87600):
 			continue
 		var due: int = int(rec["for"])
 		if not my_t.has(due):
 			continue
 		var came: int = figure(my_t[due])
-		var gap_value: Variant = rec.get("ahead", due - int(rec.get("made", due)))
-		if not _whole_in_range(gap_value, 1, 87600):
-			continue
-		var gap: int = int(gap_value)
+		var gap: int = int(rec["ahead"])
 		var s: float = surprise(count_table(all, gap, due), int(rec.get("from", 0)), came)
 		rec["came"] = came
 		rec["right"] = lines_right(int(rec.get("figure", 0)), came)
