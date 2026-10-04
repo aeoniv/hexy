@@ -7,6 +7,10 @@ extends SceneTree
 ## gate proves the refusal with no Gradle and no phone.
 
 const TOOL := "res://tools/preflight_aars.py"
+## The fixture tree lives in this test's own scratch folder (a new folder under
+## the system temp folder, removed at the end), never in the Godot user folder,
+## which is the real profile outside the gate.
+const Scratch := preload("res://tests/support/scratch.gd")
 
 var _fails := 0
 var _checks := 0
@@ -62,8 +66,11 @@ func _stage_aars(version: String) -> void:
 
 
 func _run_cases() -> void:
-	_root = OS.get_user_data_dir().path_join("aar_preflight_fixture")
-	DirAccess.make_dir_recursive_absolute(_root)
+	_root = Scratch.make("aar_preflight")
+	check(_root != "" and Scratch.outside_user_folder(_root),
+		"the fixture tree goes in a new scratch folder outside the Godot user folder (%s)" % _root)
+	if _root == "":
+		return
 	_write("project.godot", "[editor_plugins]\n\nenabled=PackedStringArray(\"res://addons/ixmnn/plugin.cfg\")\n")
 	_write("android_plugin/ixmnn/build.gradle.kts", "// fixture\n")
 	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/9\"\n")
@@ -145,15 +152,4 @@ func _run_cases() -> void:
 	check(int(r[0]) == 0, "a plugin project.godot keeps off (ixloc, no AAR) does not stop the export")
 	r = _preflight(PackedStringArray(["--all"]))
 	check(int(r[0]) != 0 and String(r[1]).contains("ixloc"), "--all checks every module and names ixloc")
-	_rm(_root)
-
-
-func _rm(path: String) -> void:
-	var d := DirAccess.open(path)
-	if d == null:
-		return
-	for sub in d.get_directories():
-		_rm(path.path_join(sub))
-	for f in d.get_files():
-		DirAccess.remove_absolute(path.path_join(f))
-	DirAccess.remove_absolute(path)
+	check(Scratch.remove(_root), "the scratch folder is removed again (%s)" % _root)

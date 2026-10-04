@@ -11,6 +11,11 @@ extends SceneTree
 ## stamp, and that the committed files carry no stamp.
 
 const TOOL := "res://tools/android/stamp_version.py"
+## The fixture tree (and the stamp's backup the tool writes in it) lives in this
+## test's own scratch folder (a new folder under the system temp folder, removed
+## at the end), never in the Godot user folder, which is the real profile
+## outside the gate.
+const Scratch := preload("res://tests/support/scratch.gd")
 
 var _fails := 0
 var _checks := 0
@@ -74,7 +79,11 @@ func _write(path: String, text: String) -> void:
 
 
 func _fixture() -> void:
-	var root := OS.get_user_data_dir().path_join("version_stamp_fixture")
+	var root := Scratch.make("version_stamp")
+	check(root != "" and Scratch.outside_user_folder(root),
+		"the fixture tree goes in a new scratch folder outside the Godot user folder (%s)" % root)
+	if root == "":
+		return
 	var project := "; fixture\n[application]\n\nconfig/name=\"Hexy\"\nconfig/version=\"0.1.0\"\n"
 	var presets := "[preset.0.options]\n\nversion/code=1\nversion/name=\"\"\npackage/unique_name=\"app.ix64.hexy.port\"\n"
 	_write(root.path_join("project.godot"), project)
@@ -101,8 +110,7 @@ func _fixture() -> void:
 	r = _run(PackedStringArray(["apply", "--root", root, "--sha", "345da1dabcde", "--count", "212"]))
 	check(int(r[0]) != 0, "a preset with its own version/name is refused (it would hide the commit)")
 	_run(PackedStringArray(["restore", "--root", root]))
-	for f in ["project.godot", "export_presets.cfg"]:
-		DirAccess.remove_absolute(root.path_join(f))
+	check(Scratch.remove(root), "the scratch folder, with the stamp's backup folder in it, is removed again (%s)" % root)
 
 
 ## On this tree, describe names HEAD.

@@ -20,6 +20,10 @@ const TOOL := "res://tools/patch_android_manifest.py"
 const FIXTURE := "res://tests/android/fixtures/godot_4.7.1_template_AndroidManifest.xml"
 const LIVE := "res://android/build/src/main/AndroidManifest.xml"
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
+## The copy the tool patches lives in this test's own scratch folder (a new
+## folder under the system temp folder, removed at the end), never in the Godot
+## user folder, which is the real profile outside the gate.
+const Scratch := preload("res://tests/support/scratch.gd")
 const TOKENS: PackedStringArray = ["screenSize", "smallestScreenSize", "screenLayout",
 	"density", "orientation", "uiMode", "keyboard", "keyboardHidden", "navigation"]
 
@@ -79,8 +83,11 @@ func _on_the_template_copy() -> void:
 	check(py != "", "a python is on PATH to run the tool")
 	if py == "":
 		return
-	var dir := OS.get_user_data_dir().path_join("manifest_patch_test")
-	DirAccess.make_dir_recursive_absolute(dir)
+	var dir := Scratch.make("manifest_patch")
+	check(dir != "" and Scratch.outside_user_folder(dir),
+		"the copy goes in a new scratch folder outside the Godot user folder (%s)" % dir)
+	if dir == "":
+		return
 	var copy := dir.path_join("AndroidManifest.xml")
 	var f := FileAccess.open(copy, FileAccess.WRITE)
 	f.store_string(original)
@@ -113,8 +120,7 @@ func _on_the_template_copy() -> void:
 	out.clear()
 	code = OS.execute(py, [ProjectSettings.globalize_path(TOOL), "--manifest", copy], out, true)
 	check(code != 0, "a manifest with no GodotApp activity is refused (exit %d)" % code)
-	DirAccess.remove_absolute(copy)
-	DirAccess.remove_absolute(dir)
+	check(Scratch.remove(dir), "the scratch folder is removed again (%s)" % dir)
 
 
 func _live() -> void:

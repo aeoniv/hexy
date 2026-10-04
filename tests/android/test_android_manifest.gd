@@ -34,6 +34,10 @@ extends SceneTree
 
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
 const Plugins := preload("res://tests/android/support/plugin_sources.gd")
+## The dump handed to apk_manifest.py is written in this test's own scratch
+## folder (a new folder under the system temp folder, removed at the end),
+## never in the Godot user folder, which is the real profile outside the gate.
+const Scratch := preload("res://tests/support/scratch.gd")
 
 const APK_TOOL := "res://tools/android/apk_manifest.py"
 const LAST_APK := "res://build/android/last_apk.txt"
@@ -104,6 +108,7 @@ const CONFIG_TOKENS: PackedStringArray = ["screenSize", "smallestScreenSize",
 var _fails := 0
 var _checks := 0
 var _py := ""
+var _scratch := ""
 
 
 func check(ok: bool, what: String) -> void:
@@ -124,11 +129,15 @@ func _initialize() -> void:
 		if OS.execute(exe, ["--version"], o, true) == 0:
 			_py = exe
 			break
+	_scratch = Scratch.make("android_manifest")
+	check(_scratch != "" and Scratch.outside_user_folder(_scratch),
+		"the test's scratch folder is a new folder outside the Godot user folder (%s)" % _scratch)
 	_source_half(on)
 	_checker_catches_what_it_should(on)
 	_checker_follows_any_enabled_set()
 	_apk_reader_on_fixture()
 	_merged_half(on)
+	check(Scratch.remove(_scratch), "the test's scratch folder is removed again (%s)" % _scratch)
 	print("--- %d checks, %d failures ---" % [_checks, _fails])
 	quit(0 if _fails == 0 else 1)
 
@@ -294,7 +303,9 @@ func _apk_reader_on_fixture() -> void:
 
 ## XML from an aapt2 dump, through the same tool the export uses; "" on failure.
 func _xml_from_dump(dump: String) -> String:
-	var tmp := OS.get_user_data_dir().path_join("apk_manifest_fixture.txt")
+	if _scratch == "":
+		return ""
+	var tmp := _scratch.path_join("apk_manifest_fixture.txt")
 	var f := FileAccess.open(tmp, FileAccess.WRITE)
 	if f == null:
 		return ""
