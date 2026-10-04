@@ -13,6 +13,13 @@ extends RefCounted
 ##   fed[6]    Character.fed(i): a real feed or act touched need i since
 ##             launch. All false means the needs are still the seed fills
 ##             [0.6 x5, 0.0], and a k read from them comes from the seed alone.
+##   heading_rad  (B3) the brain's own heading, the central complex's bump
+##             (Character.get_fly_state().heading_rad), read raw: whether it
+##             is a heading in the world is the shell's to say (only while a
+##             compass bearing reaches the brain; else absent)
+## (B3) sample.halteres, when the shell hands it, is every motion frame since
+## the last beat, each with its compass bearing: Character.bus_tick lives each
+## over its own interval (D32: motion and compass feed the brain every tick).
 ##
 ## The Character is HANDED IN (the shell builds it through HexyStore, as the
 ## frozen app did: store.get_character()). With none, nothing is inferred:
@@ -52,9 +59,9 @@ func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 	var now_ms: Variant = sample.get("time_ms")
 	if character == null or not (now_ms is int):
 		return {"time_ms": now_ms, "needs": [null, null, null, null, null, null],
-			"moving": null, "k": null, "X": null, "tier": null,
+			"moving": null, "k": null, "X": null, "tier": null, "heading_rad": null,
 			"fed": [null, null, null, null, null, null]}
-	character.bus_tick(int(now_ms), dt)
+	character.bus_tick(int(now_ms), dt, sample.get("halteres", []) as Array if sample.get("halteres") is Array else [])
 	var needs: Array = []
 	var fed: Array = []
 	var moving: int = 0
@@ -72,4 +79,5 @@ func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 		"k": int(character.changing_line(int(now_ms))),
 		"moving": moving,
 		"tier": String(character.ffbrain_tier()),
+		"heading_rad": float(character.get_fly_state().get("heading_rad", 0.0)),
 	}

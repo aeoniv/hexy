@@ -31,6 +31,7 @@ const CubeView = preload("res://ui/cube_view.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const CFG: String = "user://test_screen.cfg"
 const RECEIPTS: String = "user://test_screen_receipts.json"
+const CONSENTS: String = "user://test_screen_consents.json"
 const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1605), Vector2(906, 1088)]
 const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 
@@ -97,6 +98,9 @@ class FakeBackend:
 				"no location source: the ixloc plugin is not in this build", "the mesh is not started (Connect)", null],
 			"frame": {"place": null, "time": {"t_ms": 0}, "body": {"moving": body >= 0.5, "level": body, "source": "live_body"}},
 			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": true, "prompt": true},
+			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "built in", "prompt": "built in"},
+			"allow_all": {"due": true, "text": "Let Hexy sense: motion, compass, coarse place",
+				"line2": "the microphone is used only during a sound skill or a shared act", "accept": "Allow all"},
 			"sensed": [], "teach": teach, "learn": learn, "skills": [skill], "records": [skill.duplicate()],
 			"packs": {"voice": "absent: the native voice plugin (ixmnn) is not in this build", "brain": "absent: no ffbrain-flywire-v1 on this device; no download in this build"},
 			"peers": [{"id": "fab-b2", "name": "hexy-b2", "ring": "room", "bearing": null, "hexagram": 9, "d": 2, "linked": true, "near_s": 12.0}] if mesh_on else null,
@@ -323,7 +327,7 @@ func _test_absent() -> void:
 	var dials: Array = m.dials_view()
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
 	var want: Dictionary = {
-		1: [ScreenModel.NO_BRAIN, "Download pack"], 2: ["no add-on granted"], 3: ["nothing taught yet", "Teach"],
+		1: [ScreenModel.NO_BRAIN, "Download pack"], 2: [ScreenModel.NO_SENSE_READING], 3: ["nothing taught yet", "Teach"],
 		4: [ScreenModel.NO_RECORD_SENSE, "Allow all"], 5: ["no Hexy near"], 6: [ScreenModel.NO_SEND, "Connect"], 7: ["PAIR", "—"],
 	}
 	for n in range(1, 8):
@@ -336,6 +340,10 @@ func _test_absent() -> void:
 		for w in want[n]:
 			ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
 		check(ok, "absent %02d draws %s (%s)" % [n, str(want[n]), texts.left(90)])
+		if n == 4:
+			# 04's empty drawing is a later step's: its tap stays Allow all, as before B3.
+			var acts: Array = (f.get("hits") as Array).map(func(h): return h["action"])
+			check(acts == [{"do": "allow"}], "absent 04: its one tap is Allow all (%s)" % str(acts))
 		var card: Dictionary = m.card_view()
 		check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 			"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -382,7 +390,7 @@ func _test_actions() -> void:
 	_at(m, 2)
 	check(m.face_tap({"do": "tile", "i": 5}, 9000).get("focus_prompt", false), "02 Prompt tile focuses the prompt")
 	m.face_tap({"do": "tile", "i": 0}, 9000)
-	check(m.chat_line(9000)["text"] == "Hexy · sight: — (no reading)", "02 tile with nothing on the tick: '— (no reading)'")
+	check(String(m.chat_line(9000)["text"]).begins_with("Hexy · camera: no reading · feeds"), "02 tile with nothing on the tick: 'no reading' (%s)" % m.chat_line(9000)["text"])
 	m.face_tap({"do": "bar", "i": 1}, 9100)
 	check(m.chat_line(9100)["text"] == "Hexy · sound: — (no reading)", "02 bar with nothing on the tick")
 	_at(m, 5)
@@ -555,28 +563,29 @@ func _test_backend() -> void:
 	var m = ScreenModel.new()
 	m.ring = fb
 	_feed(m, fb, 0)
-	# 02: Allow all stays while sound is not granted, even with body live.
+	# 02 (B3): no Allow all here (it lives on 01); each tile's foot is its state.
 	_at(m, 2)
 	var v2: Dictionary = m.face_view(2)
 	var tiles: Array = v2["tiles"]
-	check(String(v2["button"]) == "Allow all" and (v2["not_granted"] as PackedStringArray).has("sound") and not bool(v2["absent"]),
-		"02: body live and the mic not granted -> Allow all stays reachable")
-	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "allow" and tiles[0]["hint"] == "not in build"
+	check(String(v2["button"]) == "" and (v2["not_granted"] as PackedStringArray).has("sound") and not bool(v2["absent"]),
+		"02: body live and the mic unknown (no Allow all tap on record) -> no Allow all on 02")
+	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "unknown" and tiles[0]["hint"] == "no reader in this build"
 		and tiles[4]["hint"] == "Connect" and not tiles.any(func(t): return t["hint"] == "+ install"),
-		"02 tiles: body 0.7, sound 'allow', sight 'not in build', people 'Connect'; no '+ install' where it is not the reason")
+		"02 tiles: body 0.7, sound 'unknown', sight 'no reader in this build', people 'Connect'; no '+ install' where it is not the reason")
+	var n_calls: int = fb.calls.size()
 	m.face_tap({"do": "tile", "i": 1}, 1000)
-	check(fb.calls[-1][0] == "allow_all" and String(m.chat_line(1000)["text"]).contains("asked the OS for the microphone"),
-		"02: tapping the not-granted mic tile asks for it (allow_all) and says the backend's answer")
+	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: unknown · Allow all is on 01",
+		"02: tapping the mic tile with no Allow all tap on record asks nothing and says Allow all is on 01 (%s)" % m.chat_line(1000)["text"])
 	m.face_tap({"do": "tile", "i": 0}, 1100)
-	check(String(m.chat_line(1100)["text"]) == "Hexy · sight: — (no camera reader in this build (motion in view is not read))",
-		"02: a tile with no source says the backend's own reason (human_why)")
+	check(String(m.chat_line(1100)["text"]) == "Hexy · camera: no reader in this build · feeds no line yet · only during a shared shot",
+		"02: a tile with no reader says so, and when it would read (%s)" % m.chat_line(1100)["text"])
 	var s: Control = _screen(m, SIZES[0])
 	# Model-level calls below: Save runs at once (the deferred, screen-driven
 	# Save is tests/integration/test_teach_save.gd's).
 	m.defer_save = false
 	s.call("refresh", 1200)
 	var texts: String = " ".join(PackedStringArray((s.get("cube").get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	check(texts.contains("Allow all") and texts.contains("0.7") and not texts.contains("+ install"), "02 drawn: Allow all, the body reading, no '+ install'")
+	check(not texts.contains("Allow all") and texts.contains("0.7") and not texts.contains("+ install"), "02 drawn: no Allow all, the body reading, no '+ install'")
 	var hd: Dictionary = m.dials_view()[0]
 	check(hd["absent"] and hd["note"] == "2/6 lines sensed", "human dial: absent with '2/6 lines sensed' under it")
 	m.tap_dial(0, 1300)
@@ -667,15 +676,19 @@ func _test_backend() -> void:
 	check(not Geometry2D.triangulate_polygon(bar).is_empty(), "kit: a 3 x 10 rounded bar triangulates")
 	# Backend (actions.gd): after Allow all, while the OS dialog is open, the
 	# sound line does not claim a denial the person has not given.
+	Consents.set_path(CONSENTS)
+	Consents.clear()
 	var ring = Ring.new(RECEIPTS)
 	ring.actions.is_android = true
 	ring.actions.os_granted = func() -> PackedStringArray: return PackedStringArray()
 	ring.actions.os_request = func() -> bool: return true
 	ring.act("allow_all", {})
 	var why: String = String(ring.actions.readings(0)["sound"]["absent"])
-	check(why.contains("asked the OS") and not why.begins_with("microphone permission denied"),
+	check(why.contains("asked the OS") and not why.contains("denied"),
 		"actions: after Allow all the mic line says the OS was asked, not 'denied' outright (%s)" % why)
 	ring.close()
+	Consents.clear()
+	Consents.set_path("")
 
 
 func _test_real_ring() -> void:

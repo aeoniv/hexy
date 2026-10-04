@@ -348,13 +348,9 @@ func has_permission() -> bool:
 	return bool(_call(CALL_PERMISSION, [], false))
 
 
-## The Android ask, on its own, so the studio can make it the moment vision
-## consent is switched on. True when it is already granted.
-func request_permission() -> bool:
-	if has_permission():
-		return true
-	OS.request_permission(PERMISSION)
-	return false
+## (B3) No request of its own: the grant is only checked (has_permission).
+## The one requester is the shell's Allow all, and the camera's permission is
+## declared only from step B11.
 
 
 ## "" when the camera can really be opened here and now; otherwise the FIRST

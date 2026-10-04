@@ -1,42 +1,124 @@
 extends SceneTree
-## OWN TEST (s7 actions, slice 2): allow_all -- one tap asks the OS for what
-## the senses in this build need, and `grants` reports what was actually
-## granted, per sense, never "all".
-##   - before the tap: the mic is closed and sound reads absent ("not allowed
-##     yet"); grants.sound false; sight/place null (no source in this build);
-##   - Android (the OS seams handed in): the tap makes ONE OS request; until
-##     the OS answers, grants.sound stays false and allow_all names it pending;
-##     a denial keeps sound absent ("permission denied"); a grant opens the
-##     mic on the next tick and the sound line is the microphone's;
-##   - a grant the OS already holds (an earlier session) opens the mic
-##     without a tap (the person's earlier yes);
-##   - a desktop has no permission system: the tap is the yes;
-##   - export_presets.cfg declares RECORD_AUDIO and no other dangerous
-##     permission (camera, location, ...).
+## OWN TEST (build-order step B3; AC-P1a, AC-P1b, AC-P1c, AC-P1e, AC-I17,
+## AC-P4d, AC-P4l): ALLOW ALL, the one card and the one request.
+##   - the card: the first and only card on 01 while a permission is not
+##     granted and no Allow all tap is on record for it (its state "unknown",
+##     never "never asked": what Android did before is not knowable here); its
+##     words name exactly the senses whose readers ship in this build
+##     (intent.md section 6); one button, Allow all, no Not now; a swipe of
+##     40 px folds it for this launch, and the next launch (a new screen
+##     model) shows it again while that holds;
+##   - one tap, ONE OS request, and the declared permissions are exactly the
+##     merged manifest's dialog permissions for the plugins turned on
+##     (tests/android/test_android_manifest.gd's readers);
+##   - the tap saves every consent on and records what it asked; the card does
+##     not return for those permissions;
+##   - grant: the senses resume (coarse place armed, its fix read as a place
+##     never visited); the microphone stays CLOSED outside a sound skill or a
+##     shared act (D34) and opens only while one holds it;
+##   - deny: the tile on 02 and the row on 08 read "denied: open Settings" and
+##     a tap opens Android's page; no card is pinned on 01; Hexy stays alive;
+##   - resume: a permission answered while the app was paused reads granted
+##     once focus is back; the dialogs are a blink: focus-out during the round
+##     is not screen off and no hold breaks, however long the dialog is up
+##     (outside the round it is, and does); the round ends at its real end
+##     (every answer in); a real screen-off during the round (the engine's
+##     frames stop) is screen off, in the telemetry too, and the hold breaks;
+##   - relaunch: a new ring on the same files resumes the senses with no tap
+##     and no card; a permission a later step adds (not in the asked record)
+##     brings the card back once;
+##   - a desktop has no permission system: the tap is the yes.
+## Every file the rings write is in this test's own scratch folder.
 
 const Ring = preload("res://scripts/integration/ring.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
-const RECEIPTS: String = "user://test_allow_all_receipts.json"
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const ConfigScript = preload("res://scripts/integration/config.gd")
+const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
+const Manifest = preload("res://tests/android/test_android_manifest.gd")
+const Plugins = preload("res://tests/android/support/plugin_sources.gd")
+const Scratch = preload("res://tests/support/scratch.gd")
 
-const Isolate = preload("res://tests/integration/support/isolate.gd")
+const MIC: String = "android.permission.RECORD_AUDIO"
+const PLACE: String = "android.permission.ACCESS_COARSE_LOCATION"
+
+
+## A stand-in for the IxLoc singleton (ixloc/2): has_permission reads the OS
+## list the test holds; open_settings is counted.
+class FakeLoc extends RefCounted:
+	signal location_changed(lat: float, lon: float, acc: float)
+	signal heading_changed(deg: float)
+	signal declination_changed(deg: float)
+	signal heading_accuracy_changed(level: int)
+	signal pose_changed(pose: String, tilt_deg: float)
+	var granted: Array = []
+	var started: int = 0
+	var settings_opened: int = 0
+	func plugin_version() -> String:
+		return "ixloc/2"
+	func available() -> bool:
+		return true
+	func has_permission() -> bool:
+		return granted.has("android.permission.ACCESS_COARSE_LOCATION")
+	func open_settings() -> bool:
+		settings_opened += 1
+		return true
+	func start() -> void:
+		started += 1
+	func set_mode(_h: bool) -> void:
+		pass
+	func high_accuracy() -> bool:
+		return false
+	func stop() -> void:
+		pass
+
 
 var failed: bool = false
-var _iso: Array = []
+var _dir: String = ""
 
 
 func _initialize() -> void:
-	_iso = Isolate.paths("aa")
-	_android()
-	_already_granted()
+	_dir = Scratch.make("allow_all")
+	check(_dir != "" and Scratch.outside_user_folder(_dir), "the test's own scratch folder (%s)" % _dir)
+	_paths()
+	_declared_is_the_manifest()
+	_android_round()
+	_focus_rule()
+	_relaunch()
 	_desktop()
-	_presets()
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(RECEIPTS))
-	Isolate.clean(_iso)
+	_reset_paths()
+	check(Scratch.remove(_dir), "the scratch folder is removed again")
 	quit(1 if failed else 0)
 
 
-func _ring_with(granted: Array, requests: Array) -> Object:
-	var ring = Ring.new(RECEIPTS)
+func _paths() -> void:
+	ActionsScript.skills_path = _dir.path_join("skills.json")
+	ActionsScript.practice_path = _dir.path_join("practice.json")
+	ActionsScript.leave_path = _dir.path_join("leave.json")
+	ActionsScript.needs_path = _dir.path_join("needs.json")
+	ActionsScript.places_path = _dir.path_join("places.json")
+	ConfigScript.save_path = _dir.path_join("hexy.cfg")
+	IdentityScript.config_path = _dir.path_join("identity.cfg")
+	Consents.set_path(_dir.path_join("consents.json"))
+
+
+func _reset_paths() -> void:
+	ActionsScript.skills_path = "user://skills.json"
+	ActionsScript.practice_path = "user://practice_log.json"
+	ActionsScript.leave_path = "user://leave.json"
+	ActionsScript.needs_path = "user://needs.json"
+	ActionsScript.places_path = "user://places.json"
+	ActionsScript.place_override = null
+	ConfigScript.save_path = ConfigScript.SAVE_PATH
+	IdentityScript.config_path = IdentityScript.CONFIG_PATH
+	Consents.set_path("")
+
+
+## An Android ring whose OS grants what `granted` holds, counting requests.
+func _android_ring(granted: Array, requests: Array, loc: FakeLoc, clock: Clock) -> Object:
+	ActionsScript.place_override = loc
+	var ring = Ring.new(_dir.path_join("receipts.json"), clock)
+	ActionsScript.place_override = null
 	var a = ring.actions
 	a.is_android = true
 	a.os_granted = func() -> PackedStringArray: return PackedStringArray(granted)
@@ -47,73 +129,327 @@ func _ring_with(granted: Array, requests: Array) -> Object:
 	return ring
 
 
-func _android() -> void:
+func _declared_is_the_manifest() -> void:
+	var on: PackedStringArray = Plugins.enabled()
+	var dialog: PackedStringArray = PackedStringArray()
+	for p in Manifest.expected(on):
+		if bool((Manifest.READERS[p] as Dictionary)["dialog"]):
+			dialog.append(p)
+	var declared: Array = ActionsScript.DECLARED.values()
+	declared.sort()
+	check(on.has("ixloc") and Array(dialog) == declared,
+		"the one request covers exactly the manifest's dialog permissions for %s: %s" % [str(on), str(declared)])
+	check(not declared.has("android.permission.ACCESS_FINE_LOCATION") and not declared.has("android.permission.CAMERA"),
+		"no FINE location and no camera asked in this build")
+
+
+func _android_round() -> void:
+	print("--- Android: the card, one request, deny, grant ---")
+	Consents.clear()
 	var granted: Array = []
 	var requests: Array = []
-	var ring = _ring_with(granted, requests)
-	var t0: int = 9_000_000
-	var out: Dictionary = ring.tick(t0)
-	check(out.grants.sound == false and not ring.actions.live.mic_open(), "before the tap: mic closed, grants.sound false")
-	check(String(out.human_why[1]).contains("not allowed yet"), "sound absent: not allowed yet (%s)" % str(out.human_why[1]))
-	check(out.grants.sight == null and out.grants.place == null, "sight and place: null, no source in this build")
-	check(out.grants.people == true and out.grants.prompt == true, "people and prompt need no runtime permission")
-	var r: Dictionary = ring.act("allow_all")
-	check(r.ok == true and requests.size() == 1, "one tap, one OS request")
-	check(r.pending == PackedStringArray(["sound"]) and r.grants.sound == false, "until the OS answers, sound is pending, not granted")
-	out = ring.tick(t0 + 1000)
-	check(out.grants.sound == false and String(out.human_why[1]).contains("denied"),
-		"the OS said nothing yet / denied: sound stays absent (%s)" % str(out.human_why[1]))
-	check(not ring.actions.live.mic_open(), "and the mic stays closed")
-	granted.append(ActionsScript.MIC_PERMISSION)
-	out = ring.tick(t0 + 2000)
-	check(out.grants.sound == true and ring.actions.live.mic_open(), "the OS granted RECORD_AUDIO: the mic opens on the next tick")
-	check(out.human_why[1] == null and out.human_signals[1].source == "microphone", "and the sound line is the microphone's")
-	r = ring.act("allow_all")
-	check(requests.size() == 1 and r.reason == "already granted", "a second tap asks the OS nothing more")
-	granted.clear()
-	out = ring.tick(t0 + 3000)
-	check(out.grants.sound == false and not ring.actions.live.mic_open() and out.human_why[1] != null,
-		"a grant taken back: the mic closes and sound reads absent")
+	var loc := FakeLoc.new()
+	loc.granted = granted
+	var clock: Clock = Clock.fake(5_000_000)
+	var ring = _android_ring(granted, requests, loc, clock)
+	var t: int = 5_000_000
+	var out: Dictionary = ring.tick(t)
+	var m = ScreenModel.new()
+	m.ring = ring
+	m.update(out, t)
+	m.go(1, t)
+	# AC-P1a: the only card on 01, its words, one button.
+	var card: Dictionary = m.card_view()
+	check(out.allow_all.due == true and card.visible == true and card.kind == "permission",
+		"a fresh install: the only card on 01 is Allow all")
+	check(card.text == "Let Hexy sense: motion, compass, coarse place"
+		and card.sub == "the microphone is used only during a sound skill or a shared act",
+		"its words name exactly the senses that ship: '%s' / '%s'" % [card.text, card.sub])
+	check(card.accept == "Allow all" and card.dismiss == "" and not str(card).contains("Not now"),
+		"one button, Allow all; no Not now")
+	# No local record: GDScript cannot know whether Android asked before (another
+	# build, adb, Settings), so the state is unknown; the record only says this
+	# app's Allow all tap is not known yet.
+	var actions_script: Script = ActionsScript
+	var unknown_why: String = String(actions_script.get_script_constant_map().get("UNKNOWN", ""))
+	check(out.permissions.sound == "unknown" and out.permissions.place == "unknown" and unknown_why != ""
+		and String(out.human_why[1]) == unknown_why and String(out.human_why[3]) == unknown_why,
+		"before the tap, with no record: the microphone and coarse place read unknown (%s / %s)" % [out.permissions.sound, out.permissions.place])
+	var tiles0: Array = m.face_view(2).tiles
+	check(tiles0[1].foot == "unknown" and tiles0[1].status == "unknown" and tiles0[3].foot == "unknown",
+		"02's tiles keep their look, only the value is honest: 'unknown' (%s / %s)" % [tiles0[1].foot, tiles0[1].status])
+	m.out_open = "Add-ons"
+	var said: String = str(out) + str(m.face_view(2)) + str(m.face_view(8)) + m.tile_line(1)
+	m.out_open = ""
+	check(not said.contains("never asked") and not said.contains("never_asked"),
+		"nothing on the tick or the screen claims 'never asked'")
+	check(ring.senses.screen_on() and out.X != null, "Hexy is alive under the card (a tick, a figure)")
+	check(m.go(2, t + 1) and m.state == 2, "turned to 02")
+	check(not m.card_view().visible or m.card_view().kind != "permission", "02 carries no Allow all card")
+	var hv: Dictionary = m.face_view(2)
+	check(String(hv.button) != "Allow all" and hv.line == ScreenModel.NO_SENSE_YET and hv.button == ScreenModel.TO_HEXY,
+		"02: no Allow all button; its empty centre says so and jumps to 01 (%s / %s)" % [hv.line, hv.button])
+	# AC-I17: a swipe folds it for this launch.
+	check(m.go(1, t + 900) and m.state == 1, "back on 01")
+	check(not m.card_swipe(30.0, t) and m.card_view().visible, "a 30 px swipe does not fold it")
+	check(m.card_swipe(-45.0, t) and not m.card_view().visible, "a 45 px swipe folds it")
+	check(String(m.chat_line(t).text).contains("folded for this launch"), "and the chat says it is back at the next launch")
+	var next_launch = ScreenModel.new()
+	next_launch.ring = ring
+	next_launch.update(ring.tick(t + 500), t + 500)
+	next_launch.go(1, t + 500)
+	check(next_launch.card_view().visible and next_launch.card_view().kind == "permission",
+		"the next launch: the card is back while a permission has no Allow all tap on record")
+	check(requests.is_empty(), "nothing was asked before the tap")
+
+	# AC-P1b: one tap, one OS request; consents saved; the round opens.
+	t += 1000
+	ring.tick(t)
+	var r: Dictionary = next_launch.card_accept(t)
+	check(requests.size() == 1, "one tap, ONE OS request (%d)" % requests.size())
+	check(ring.senses.dialog_round_open(), "the tap opened the dialogs' round (a blink, not leaving)")
+	var all_on: bool = true
+	for k in Consents.KEYS:
+		all_on = all_on and Consents.saved(String(k)) == true
+	check(all_on, "every consent is saved on %s" % str(Consents.load_all()))
+	check(Consents.asked().has(MIC) and Consents.asked().has(PLACE), "the asked record holds both permissions")
+	check(not next_launch.card_view().visible, "the card goes at the tap")
+	check(String(next_launch.chat_line(t).text).contains("asked the OS for the microphone and coarse place"),
+		"the chat says what was asked (%s)" % next_launch.chat_line(t).text)
+
+	# Android's dialogs take the focus; deny coarse place, grant the microphone.
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	granted.append(MIC)
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	t += 1000
+	clock.advance_ms(1000)
+	out = ring.tick(t)
+	next_launch.update(out, t)
+	check(not ring.senses.dialog_round_open(), "focus back after the dialogs: the round is closed")
+	check(out.permissions.place == "denied" and out.permissions.sound == "granted",
+		"place denied, the microphone granted: %s" % str(out.permissions))
+	check(out.allow_all.due == false and not next_launch.card_view().visible, "AC-P1c: no card is pinned on 01 after a denial")
+	check(out.X != null and out.human_why[2] != null or out.X != null, "Hexy stays alive with less")
+	var tiles: Array = next_launch.face_view(2).tiles
+	check(tiles[3].foot == "denied: open Settings" and tiles[3].status == "denied", "02: the place tile reads denied: open Settings")
+	check(next_launch.go(2, t) and next_launch.state == 2, "turned to 02")
+	next_launch.face_tap({"do": "tile", "i": 3}, t)
+	check(loc.settings_opened == 1 and String(next_launch.chat_line(t).text).contains("place: denied: open Settings"),
+		"a tap on it opens Android's page and says so (%s)" % next_launch.chat_line(t).text)
+	next_launch.out_open = "Add-ons"
+	var rows: Array = next_launch.face_view(8).groups[1].items
+	var place_row: Dictionary = {}
+	var has_allow: bool = false
+	var has_settings: bool = false
+	for it in rows:
+		if String(it.get("label", "")) == "Place · location":
+			place_row = it
+		if String(it.get("label", "")) == "Allow all":
+			has_allow = true
+		if String(it.get("do", "")) == "open_settings":
+			has_settings = true
+	check(String(place_row.get("sub", "")).begins_with("denied: open Settings") and has_settings and not has_allow,
+		"08 Add-ons: the place row reads denied with its open Settings; no Allow all there (%s)" % str(place_row.get("sub", "")))
+	check(String(out.human_why[3]) == ActionsScript.DENIED, "the place line reads denied, nothing made up")
+
+	# AC-P4l: granted, and still closed outside a sound skill or a shared act.
+	check(out.grants.sound == true and not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED,
+		"the microphone granted stays closed outside a sound skill or a shared act")
+	check(String(next_launch.tile_line(1)).contains("only during a sound skill or a shared act"),
+		"a tap on the sound tile says when it opens (%s)" % next_launch.tile_line(1))
+	ring.actions.hold_mic("sound skill", true)
+	t += 1000
+	clock.advance_ms(1000)
+	out = ring.tick(t)
+	check(ring.actions.live.mic_open() and out.human_signals[1] != null, "a sound skill holding it opens it")
+	ring.actions.hold_mic("sound skill", false)
+	t += 1000
+	clock.advance_ms(1000)
+	out = ring.tick(t)
+	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "and it closes after")
+
+	# Place granted later in Android's settings: read on the next tick.
+	granted.append(PLACE)
+	t += 1000
+	clock.advance_ms(1000)
+	out = ring.tick(t)
+	check(out.permissions.place == "granted" and ring.actions.place.is_armed() and loc.started == 1,
+		"coarse place granted: the adapter is armed with no tap")
+	check(String(out.human_why[3]) == "no coarse fix yet", "and reads no fix yet until one comes")
+	loc.location_changed.emit(52.52, 13.40, 2000.0)
+	t += 1000
+	clock.advance_ms(1000)
+	out = ring.tick(t)
+	check(out.human_signals[3] != null and float(out.human_signals[3].value) == 1.0 and out.place.new == true,
+		"a coarse fix in a cell never visited reads a place never visited (%s)" % str(out.place))
+	check(not (out.place as Dictionary).has("lat") and not (out.place as Dictionary).has("lon"), "no coordinates on the tick")
+	next_launch.update(out, t)
+	check(String(next_launch.tile_line(3)).contains("only to tell a place never visited"),
+		"a tap on the place tile says what place is used for (%s)" % next_launch.tile_line(3))
 	ring.close()
 
 
-func _already_granted() -> void:
+## The dialogs are a blink: focus-out in the round is not screen off and no
+## hold breaks, however long the person reads the dialog; the round ends at its
+## real end (every answer in, MainLoop.on_request_permissions_result); outside
+## the round a focus-out is screen off and the still hold breaks. A REAL
+## SCREEN-OFF during the round is not a dialog: the activity stops and the
+## engine's frames stop with it (a dialog leaves them running), so the screen
+## reads off -- in screen_on() and in the telemetry -- and the hold breaks.
+func _focus_rule() -> void:
+	print("--- the focus-out rule during the permission round ---")
+	Consents.clear()
+	var granted: Array = []
 	var requests: Array = []
-	var ring = _ring_with([ActionsScript.MIC_PERMISSION], requests)
-	var out: Dictionary = ring.tick(10_000_000)
-	check(out.grants.sound == true and ring.actions.live.mic_open() and requests.is_empty(),
-		"a grant the OS already holds opens the mic without a tap or a request")
+	var clock: Clock = Clock.fake(8_000_000)
+	var ring = _android_ring(granted, requests, FakeLoc.new(), clock)
+	ring.actions.providers["body"] = func(_now: int) -> Dictionary:
+		return {"value": 0.1, "source": "accelerometer+gyroscope"}
+	var frames: bool = ring.senses.has_method("engine_frame")
+	check(frames, "the senses hear the engine's frames (a stopped app stops them; a dialog does not)")
+	var t: int = 8_000_000
+	for i in range(4):
+		ring.tick(t)
+		t += 1000
+		clock.advance_ms(1000)
+	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 2.9, "a still phone in front: the still hold runs")
+	ring.act("allow_all")
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(ring.senses.screen_on(), "a dialog takes the focus during the round: not screen off")
+	for i in range(3):
+		if frames:
+			ring.senses.engine_frame(t)  # the app runs on under the dialog
+		ring.tick(t)
+		t += 1000
+		clock.advance_ms(1000)
+	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 5.9, "and the still hold does not break (%s)" % str(ring.actions.held.holding(t - 1000)))
+	check(ring.senses.telemetry_from_input().get("screen_on") == true, "the telemetry says the screen is on under the dialog")
+	# Read for 70 s: a dialog is a dialog for as long as it is up (no window).
+	for i in range(70):
+		if frames:
+			ring.senses.engine_frame(t)
+		t += 1000
+		clock.advance_ms(1000)
+	if frames:
+		ring.senses.engine_frame(t)
+	check(ring.senses.screen_on() and ring.senses.dialog_round_open(), "70 s on the dialog, the frames running: still a blink, the round still open")
+	# The answers arrive (Android's onRequestPermissionsResult, as Godot emits it).
+	granted.append(MIC)
+	emit_signal("on_request_permissions_result", MIC, true)
+	check(ring.senses.dialog_round_open(), "one answer of the two asked: the round stays open")
+	emit_signal("on_request_permissions_result", PLACE, false)
+	check(not ring.senses.dialog_round_open(), "every permission asked has its answer: the round ends there, at its real end")
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	var out: Dictionary = ring.tick(t)
+	check(out.grants.sound == true and ring.senses.screen_on(), "focus back: the answer given while paused reads granted")
+	t += 1000
+	clock.advance_ms(1000)
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	check(not ring.senses.screen_on(), "after the round a focus-out is screen off at once")
+	ring.tick(t)
+	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks")
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	# A real screen-off during the round.
+	granted.clear()
+	Consents.clear()
+	ring.actions._asked_here = PackedStringArray()
+	for i in range(4):
+		if frames:
+			ring.senses.engine_frame(t)
+		ring.tick(t)
+		t += 1000
+		clock.advance_ms(1000)
+	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 2.9, "in front again: a new still hold runs")
+	ring.act("allow_all")
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	if frames:
+		ring.senses.engine_frame(t)
+	check(ring.senses.screen_on(), "the dialog is up: a blink")
+	# The power key: the activity stops, no frame runs for 3 s.
+	t += 3000
+	clock.advance_ms(3000)
+	if frames:
+		ring.senses.engine_frame(t)  # the first frame after the stop
+	check(not ring.senses.screen_on(), "the frames stopped while the focus was out: the screen was off, not a dialog")
+	check(ring.senses.telemetry_from_input().get("screen_on") == false, "the telemetry reports the screen off too")
+	ring.tick(t)
+	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks (%s)" % str(ring.actions.held.holding(t)))
+	emit_signal("on_request_permissions_result", MIC, false)
+	emit_signal("on_request_permissions_result", PLACE, false)
+	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
+	check(ring.senses.screen_on() and not ring.senses.dialog_round_open(), "the focus back: the screen is on, the round over")
+	# A round no dialog took the focus from and no answer reached ends by itself.
+	ring.actions._asked_here = PackedStringArray()
+	Consents.clear()
+	ring.act("allow_all")
+	var closed_at: int = -1
+	for i in range(12):
+		t += 1000
+		clock.advance_ms(1000)
+		ring.tick(t)
+		if closed_at < 0 and not ring.senses.dialog_round_open():
+			closed_at = i + 1
+	check(closed_at > 0, "a round with no dialog and no answer closes by itself (after %d s)" % closed_at)
 	ring.close()
-	var short = _ring_with(["RECORD_AUDIO"], [])
-	check(short.tick(10_100_000).grants.sound == false, "only the full android.permission.RECORD_AUDIO name counts")
-	short.close()
+
+
+## AC-P1e: a relaunch after Allow all resumes the senses with no tap and no
+## card; the microphone stays closed. A permission a later step adds brings
+## the card back once.
+func _relaunch() -> void:
+	print("--- relaunch ---")
+	Consents.clear()
+	var granted: Array = [MIC, PLACE]
+	var requests: Array = []
+	var clock: Clock = Clock.fake(9_000_000)
+	var first = _android_ring([], requests, FakeLoc.new(), clock)
+	first.tick(9_000_000)
+	first.act("allow_all")
+	first.close()
+	var loc := FakeLoc.new()
+	loc.granted = granted
+	var ring = _android_ring(granted, requests, loc, clock)
+	var out: Dictionary = ring.tick(9_001_000)
+	var m = ScreenModel.new()
+	m.ring = ring
+	m.update(out, 9_001_000)
+	check(requests.size() == 1, "the relaunch asks the OS nothing (%d request in all)" % requests.size())
+	check(out.allow_all.due == false and not m.card_view().visible, "no Allow all card after a relaunch")
+	check(out.permissions.sound == "granted" and out.permissions.place == "granted" and ring.actions.place.is_armed(),
+		"the senses resume with no tap: coarse place armed")
+	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "the microphone stays closed")
+	ring.close()
+	# A later step declares a permission with no Allow all tap on record: the card returns once.
+	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC]}
+	var f := FileAccess.open(Consents.path(), FileAccess.WRITE)
+	f.store_string(JSON.stringify(doc))
+	f.close()
+	var later = _android_ring([MIC], requests, FakeLoc.new(), clock)
+	out = later.tick(9_002_000)
+	check(out.allow_all.due == true and Array(out.allow_all.get("not_on_record", [])) == [PLACE] and out.permissions.place == "unknown",
+		"a permission with no Allow all tap on record reads unknown and brings the card back (%s)" % str(out.allow_all.get("not_on_record")))
+	later.act("allow_all")
+	check(requests.size() == 2 and later.tick(9_003_000).allow_all.due == false, "one more tap, one more request, and it is gone")
+	later.close()
 
 
 func _desktop() -> void:
-	var ring = Ring.new(RECEIPTS)
+	print("--- desktop ---")
+	Consents.clear()
+	var ring = Ring.new(_dir.path_join("receipts.json"))
 	ring.actions.is_android = false
 	ring.actions.live.sound_provider = func() -> Variant: return 0.2
 	var out: Dictionary = ring.tick(11_000_000)
 	check(out.grants.sound == false and not ring.actions.live.mic_open(), "desktop, before the tap: the mic is not opened")
+	check(out.grants.place == null and out.permissions.place == "no reader" and out.human_why[3] == ActionsScript.PLACE_ABSENT,
+		"desktop: no ixloc plugin here, place reads absent")
 	var r: Dictionary = ring.act("allow_all")
 	check(r.ok and r.asked.is_empty() and r.reason.contains("no permission system"), "desktop: the tap is the yes, no OS request")
 	out = ring.tick(11_001_000)
-	check(out.grants.sound == true and out.human_lines[1] == 0, "and the sound line reads the microphone (0.2: yin)")
+	check(out.grants.sound == true and out.human_why[1] == ActionsScript.MIC_CLOSED and not ring.actions.live.mic_open(),
+		"and the microphone stays closed outside a sound skill or a shared act")
 	check(out.grants.body == null, "body: null on a platform with no motion sensor")
 	ring.close()
-
-
-func _presets() -> void:
-	var text: String = FileAccess.get_file_as_string("res://export_presets.cfg")
-	check(text.contains("permissions/record_audio=true"), "export_presets.cfg declares RECORD_AUDIO")
-	var others: PackedStringArray = PackedStringArray()
-	for line in text.split("\n"):
-		if line.begins_with("permissions/") and line.ends_with("=true") and not line.begins_with("permissions/record_audio") \
-				and not line.begins_with("permissions/internet"):
-			others.append(line)
-	check(others.is_empty(), "and no other permission beyond INTERNET (for the mesh) %s" % str(others))
-	check(not text.contains("permissions/camera=true") and not text.contains("location=true"),
-		"no camera, no location: those senses have no source in this build")
 
 
 func check(ok: bool, label: String) -> void:

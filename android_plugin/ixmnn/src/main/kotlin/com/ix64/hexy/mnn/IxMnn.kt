@@ -44,7 +44,9 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		const val MIC_NO_ENGINE = -1
 		const val MIC_NO_PERMISSION = -2
 		const val MIC_FAILED = -3
-		const val MIC_PERMISSION_REQUEST = 6401
+		// A listener asked for outside the session a sound skill or a shared act
+		// opened (D34), or that session refused: said aloud, never quietly.
+		const val MIC_NO_SESSION = -4
 		const val FIND_ENGINE = "dfine-s/o365"
 		const val FIND_NOT_STARTED = "{\"ok\":false,\"reason\":\"not_started\"}"
 		const val FIND_INFER_FAILED = "{\"ok\":false,\"reason\":\"infer_failed\"}"
@@ -88,8 +90,9 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		)
 	}
 	private val motionTrainingCapture: MotionTrainingCapture by motionTrainingCaptureDelegate
-	// Every listener (AudioCapture, SpeechRecognizer) opens through this gate
-	// and closes when Hexy leaves the screen (D34). See MicGate.
+	// Every listener (AudioCapture, SpeechRecognizer) opens through this gate,
+	// only for the session a sound skill or a shared act opened, and closes
+	// when that session ends or Hexy leaves the screen (D34). See MicGate.
 	private val micGate = MicGate(
 		stopCapture = { if (audioCaptureDelegate.isInitialized()) audioCapture.stop() },
 		cancelRecognizer = { micCancelNow() },
@@ -157,8 +160,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		SignalInfo("sensor_capture_state", String::class.java),
 		SignalInfo("sensor_capture_sample", String::class.java),
 		SignalInfo("sensor_capture_ready", String::class.java),
-		SignalInfo("sensor_capture_error", String::class.java),
-		SignalInfo("sensor_capture_permission_result", String::class.java)
+		SignalInfo("sensor_capture_error", String::class.java)
 	)
 
 	private fun <T> onWorker(default: T, body: () -> T): T = try {
@@ -281,9 +283,10 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun sensor_capture_stop(sessionId: String, reason: String): String =
 		sensorCaptureService.stop(sessionId, reason)
 
+	/** A grant check, never a request: the one requester is the shell's Allow all (B3). */
 	@UsedByGodot
 	fun sensor_capture_request_permission(sensorId: String): String =
-		sensorCaptureService.requestPermission(sensorId)
+		sensorCaptureService.checkPermission(sensorId)
 
 	// --- FIND: THE WIDE FINDER (N11 step 2b) ---------------------------------
 	//
@@ -924,68 +927,92 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		}
 	}
 
-	/** "granted", "denied" or "unknown" -- and a request is fired when denied. */
+	/**
+	 * "granted", "denied" or "unknown": the microphone's grant, read and never
+	 * asked for (B3). The one requester is the shell's Allow all; this door
+	 * raises no dialog.
+	 */
 	@UsedByGodot
 	fun mic_permission(): String {
 		val act = activity ?: return "unknown"
 		return try {
 			val have = act.checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
 				PackageManager.PERMISSION_GRANTED
-			if (have) {
-				emitSignal("mic_permission_result", true)
-				"granted"
-			} else {
-				ui {
-					// The microphone only: the notification permission belonged to
-					// the foreground service, which the port does not ship (step B13).
-					act.requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), MIC_PERMISSION_REQUEST)
-					emitSignal("mic_state", "permission")
-				}
-				"denied"
-			}
+			emitSignal("mic_permission_result", have)
+			if (have) "granted" else "denied"
 		} catch (t: Throwable) {
 			Log.w(TAG, "mic_permission", t)
 			"unknown"
 		}
 	}
 
+	/** Allow all's one request answered (any request code): the microphone's grant, said once. */
 	override fun onMainRequestPermissionsResult(
 		requestCode: Int, permissions: Array<out String>?, grantResults: IntArray?
 	) {
-		if (sensorCaptureServiceDelegate.isInitialized()) {
-			val sensorResult = sensorCaptureService.onPermissionResult(requestCode, permissions, grantResults)
-			if (sensorResult != null) {
-				emitSignal("sensor_capture_permission_result", sensorResult)
-				return
-			}
-		}
-		if (requestCode != MIC_PERMISSION_REQUEST) return
-		val granted = has_mic_permission()
-		emitSignal("mic_permission_result", granted)
+		if (permissions?.contains(Manifest.permission.RECORD_AUDIO) != true) return
+		emitSignal("mic_permission_result", has_mic_permission())
+	}
+
+	// --- THE SESSION (D34) -----------------------------------------------------
+	//
+	// The microphone listens only for a session a sound skill or a shared act
+	// opened: mic_session_open(id, "sound_skill" | "shared_act"). The capture
+	// and the recogniser start only on that session's id; any other id, or no
+	// session, is refused aloud (a log line and an audio_error / mic_error
+	// signal), never quietly. mic_session_close ends it and closes whatever
+	// listened on it.
+
+	@UsedByGodot
+	fun mic_session_open(sessionId: String, holder: String): Boolean {
+		val why = micGate.open(sessionId, holder)
+		if (why.isEmpty()) return true
+		refuseAloud("audio_error", "mic_session_open", sessionId, "$why (holder '$holder')")
+		return false
+	}
+
+	@UsedByGodot
+	fun mic_session_close(sessionId: String): Boolean = micGate.close(sessionId)
+
+	/** The open session's id, "" when none. */
+	@UsedByGodot
+	fun mic_session(): String = micGate.session ?: ""
+
+	private fun refuseAloud(signal: String, door: String, sessionId: String, why: String) {
+		val text = "$door refused session '$sessionId': $why"
+		Log.w(TAG, text)
+		emitSignal(signal, MIC_NO_SESSION, text)
 	}
 
 	@UsedByGodot
 	fun mic_listening(): Boolean = listening
 
+	/** Recognition, for the open session only (D34): with none it is refused aloud. */
 	@UsedByGodot
 	fun mic_start(lang: String) {
 		if (listening) return
-		// Off screen nothing starts listening (D34), not even a permission ask.
+		// Off screen nothing starts listening (D34).
 		if (!micGate.onScreen) return
+		val session = micGate.session
+		if (session == null) {
+			refuseAloud("mic_error", "mic_start", "", "no_session: no sound skill or shared act opened one")
+			return
+		}
 		val act = activity ?: return
 		if (!mic_available()) {
 			emitSignal("mic_error", MIC_NO_ENGINE, "no recognition engine on this device")
 			return
 		}
-		if (mic_permission() != "granted") {
+		if (!has_mic_permission()) {
 			emitSignal("mic_error", MIC_NO_PERMISSION, "RECORD_AUDIO not granted")
 			return
 		}
 		micLang = if (lang.isBlank()) "en-US" else lang
 		ui {
-			// Posted to the UI thread: a pause can land between the call and
-			// this body, so the gate is asked here, on the thread that pauses.
-			micGate.whileOnScreen(Unit) { micStartNow(act) }
+			// Posted to the UI thread: a pause or the session's end can land
+			// between the call and this body, so the gate is asked here, on the
+			// thread that pauses, for the session this call was made in.
+			micGate.whileAuthorized(session, Unit) { micStartNow(act) }
 		}
 	}
 
@@ -1145,14 +1172,19 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			Log.w(TAG, "audio_capture_start: RECORD_AUDIO not granted")
 			return false
 		}
-		// Started directly, and only while the activity is on screen (D34): a
-		// call that arrives after the pause is refused, so a late start cannot
-		// reopen the microphone. True means capture is starting;
-		// audio_state("running") is the authoritative startup result.
-		return micGate.whileOnScreen(false) {
+		// Started directly, only for the session a sound skill or a shared act
+		// opened, and only while the activity is on screen (D34): any other id
+		// is refused aloud, and a call that arrives after the pause or the
+		// session's end is refused, so a late start cannot reopen the
+		// microphone. True means capture is starting; audio_state("running")
+		// is the authoritative startup result.
+		return micGate.whileAuthorized(sessionId, false) {
 			if (audioCapture.isRunning()) true
 			else audioCapture.start(sessionId, anchorMono, anchorElapsedNs)
-		}.also { if (!it && !micGate.onScreen) Log.w(TAG, "audio_capture_start: refused, Hexy is off screen") }
+		}.also {
+			val why = if (it) "" else micGate.refusal(sessionId)
+			if (why.isNotEmpty()) refuseAloud("audio_error", "audio_capture_start", sessionId, why)
+		}
 	}
 
 	@UsedByGodot

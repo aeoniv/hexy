@@ -10,7 +10,9 @@ extends SceneTree
 ##     motion sensor on a desktop, prompt is always read (0 until a prompt);
 ##   - H, d and the geodesic stay absent while any line is absent (C03);
 ##   - with a microphone level (the live senses' provider seam) and the
-##     person's Allow all, the sound line is the microphone's;
+##     person's Allow all, the microphone stays closed (D34, B3) until a
+##     sound skill or a shared act holds it; then the sound line is the
+##     microphone's;
 ##   - k is an index, becoming takes a mask (C02): line_mask(3) = 4, (0) = 0,
 ##     and the tick's becoming is X ^ (the moving mask).
 
@@ -58,6 +60,10 @@ func _initialize() -> void:
 	ring.actions.live.sound_provider = func() -> Variant: return level[0]
 	ring.actions.is_android = false
 	ring.act("allow_all")
+	out = ring.tick(t0 + 5500)
+	check(out.human_why[1] == ActionsScript.MIC_CLOSED and not ring.actions.live.mic_open(),
+		"allowed, and no sound skill or shared act: the microphone stays closed (%s)" % str(out.human_why[1]))
+	ring.actions.hold_mic("a sound skill", true)
 	out = ring.tick(t0 + 6000)
 	check(out.human_why[1] == null and out.human_signals[1].source == "microphone" and out.human_lines[1] == 1,
 		"with the mic open the sound line is the microphone's (yang at 0.8)")

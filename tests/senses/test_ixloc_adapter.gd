@@ -1,9 +1,10 @@
 extends SceneTree
 
-## N11 step 2 — `IxLocAdapter` against a fake with exactly the `ixloc/1`
+## N11 step 2 — `IxLocAdapter` against a fake with exactly the `ixloc/2`
 ## surface. Pins: the version gate, `location_changed` -> `fix` -> the place
 ## sink with a sunrise hour, refused fixes, the NOAA sunrise on known days,
-## and every recorded call on the allow-list.
+## and every recorded call on the allow-list. (B3) The grant is the coarse
+## one, only checked: the adapter has no request of its own.
 
 const AdapterScript := preload("res://scripts/logic/senses/adapters/ixloc_adapter.gd")
 
@@ -17,7 +18,7 @@ class FakeLoc extends RefCounted:
 	signal heading_accuracy_changed(level: int)
 	signal pose_changed(pose: String, tilt_deg: float)
 
-	var version := "ixloc/1"
+	var version := "ixloc/2"
 	var calls: Array = []
 	var permission := true
 	var running := false
@@ -29,9 +30,12 @@ class FakeLoc extends RefCounted:
 	func available() -> bool:
 		calls.append("available")
 		return true
-	func has_fine_permission() -> bool:
-		calls.append("has_fine_permission")
+	func has_permission() -> bool:
+		calls.append("has_permission")
 		return permission
+	func open_settings() -> bool:
+		calls.append("open_settings")
+		return true
 	func start() -> void:
 		calls.append("start")
 		running = true
@@ -86,8 +90,8 @@ func _fresh() -> void:
 
 func _test_wrong_version_refused() -> void:
 	_fresh()
-	_fake.version = "ixloc/2"
-	_check(_adapter.plugin() == null, "ixloc/2 under an ixloc/1 script -> null")
+	_fake.version = "ixloc/1"
+	_check(_adapter.plugin() == null, "ixloc/1 (the FINE-asking build) under an ixloc/2 script -> null")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(not _fake.calls.has("start"), "stale never calls start")
 
@@ -100,6 +104,8 @@ func _test_gates() -> void:
 	_fake.permission = false
 	_check(_adapter.why_unavailable() == "permission_denied", "permission gate")
 	_fake.permission = true
+	_check(not _adapter.has_method("request_permission") and AdapterScript.PERMISSION == "android.permission.ACCESS_COARSE_LOCATION",
+		"(B3) coarse location, checked only: the adapter has no request of its own")
 	_check(_adapter.arm(true), "arm(high) ok")
 	_check(_fake.calls.has("set_mode") and _fake.high and _fake.running, "arm -> set_mode(true), start")
 

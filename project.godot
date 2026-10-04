@@ -10,7 +10,8 @@
 ; that ships its reader, so the merged manifest never asks for a permission
 ; nothing reads (tests/android/test_android_manifest.gd):
 ;   ixmnn   on from B2   (the model, the brain's native step and encode, the mic)
-;   ixloc   off until B3 (coarse place)
+;   ixloc   on from B3   (coarse place only; the compass of the brain is the
+;                         engine's own magnetometer, not this plugin)
 ;   ixmesh  off until B6 (the mesh over Google Nearby)
 ; config/version is the base the export stamps with the commit
 ; (tools/android/stamp_version.py); the stamp is never committed.
@@ -52,4 +53,4 @@ sensors/enable_magnetometer=true
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg")
+enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg")

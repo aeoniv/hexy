@@ -2,6 +2,7 @@ package com.ix64.hexy.mnn
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -10,7 +11,8 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
 /**
- * The microphone lifecycle (D34): nothing listens after Hexy leaves the screen.
+ * The microphone lifecycle (D34): nothing listens after Hexy leaves the screen,
+ * and nothing listens outside the session a sound skill or a shared act opened.
  * A fake capture and a fake recogniser stand for AudioCapture and
  * SpeechRecognizer; MicGate is the real class IxMnn routes both through.
  */
@@ -35,6 +37,85 @@ class MicGateTest {
 			log.add("recognizer.start")
 			true
 		}
+
+		/** As IxMnn's audio_capture_start: only for the open session. */
+		fun captureFor(session: String): Boolean = gate.whileAuthorized(session, false) {
+			capturing = true
+			log.add("capture.start")
+			true
+		}
+
+		/** As IxMnn's mic_start body: only for the open session. */
+		fun recognizerFor(session: String): Boolean = gate.whileAuthorized(session, false) {
+			listening = true
+			log.add("recognizer.start")
+			true
+		}
+	}
+
+	// --- D34: only a session a sound skill or a shared act opened listens ---
+
+	@Test
+	fun withNoSessionNothingListens() {
+		val mic = Mic()
+		assertFalse("a capture started with no session open", mic.captureFor("skill-1"))
+		assertFalse("a recogniser started with no session open", mic.recognizerFor("skill-1"))
+		assertEquals("no_session", mic.gate.refusal("skill-1"))
+		assertTrue(mic.log.isEmpty())
+	}
+
+	@Test
+	fun onlyTheOpenSessionListens() {
+		val mic = Mic()
+		assertEquals("", mic.gate.open("skill-1", "sound_skill"))
+		assertFalse("another session id opened the microphone", mic.captureFor("studio-mic-9"))
+		assertFalse("another session id started the recogniser", mic.recognizerFor("studio-mic-9"))
+		assertEquals("not_the_open_session", mic.gate.refusal("studio-mic-9"))
+		assertTrue(mic.log.isEmpty())
+		assertTrue(mic.captureFor("skill-1"))
+		assertTrue(mic.recognizerFor("skill-1"))
+		assertEquals(listOf("capture.start", "recognizer.start"), mic.log)
+	}
+
+	@Test
+	fun onlyASoundSkillOrASharedActOpensTheSession() {
+		val gate = Mic().gate
+		assertEquals("unknown_holder", gate.open("s-1", "studio"))
+		assertEquals("unknown_holder", gate.open("s-1", ""))
+		assertEquals("bad_session_id", gate.open("", "sound_skill"))
+		assertNull(gate.session)
+		assertEquals("", gate.open("act-1", "shared_act"))
+		assertEquals("the same holder may open its session twice", "", gate.open("act-1", "shared_act"))
+		assertEquals("another_session_open", gate.open("skill-2", "sound_skill"))
+		assertEquals("act-1", gate.session)
+		assertEquals("shared_act", gate.holder)
+	}
+
+	@Test
+	fun closingTheSessionClosesItsListenersAndRefusesLateStarts() {
+		val mic = Mic()
+		assertEquals("", mic.gate.open("skill-1", "sound_skill"))
+		assertTrue(mic.captureFor("skill-1"))
+		assertTrue(mic.recognizerFor("skill-1"))
+		assertFalse("another id closed the session", mic.gate.close("other"))
+		assertTrue(mic.capturing)
+		assertTrue(mic.gate.close("skill-1"))
+		assertFalse("the capture still runs after its session closed", mic.capturing)
+		assertFalse("the recogniser still listens after its session closed", mic.listening)
+		assertNull(mic.gate.session)
+		assertFalse("a late start reopened the microphone", mic.captureFor("skill-1"))
+		assertEquals("no_session", mic.gate.refusal("skill-1"))
+	}
+
+	@Test
+	fun offScreenRefusesEvenTheOpenSession() {
+		val mic = Mic()
+		assertEquals("", mic.gate.open("skill-1", "sound_skill"))
+		mic.gate.pause()
+		assertFalse(mic.captureFor("skill-1"))
+		assertEquals("off_screen", mic.gate.refusal("skill-1"))
+		mic.gate.resume()
+		assertTrue("the session outlives the pause; the screen gates it", mic.captureFor("skill-1"))
 	}
 
 	@Test
@@ -154,14 +235,24 @@ class MicGateTest {
 		assertTrue("the gate does not stop the capture",
 			src.contains("stopCapture = { if (audioCaptureDelegate.isInitialized()) audioCapture.stop() }"))
 		val start = section(src, "fun audio_capture_start(")
-		assertTrue("audio_capture_start opens outside the gate",
-			start.contains("micGate.whileOnScreen(false)"))
+		assertTrue("audio_capture_start opens outside the session's gate",
+			start.contains("micGate.whileAuthorized(sessionId, false)"))
 		assertEquals("audio_capture_start calls audioCapture.start once, inside the gate",
 			1, Regex("audioCapture\\.start\\(").findAll(start).count())
 		assertTrue("audioCapture.start is called before the gate",
-			start.indexOf("micGate.whileOnScreen") < start.indexOf("audioCapture.start("))
-		assertTrue("mic_start's UI body does not ask the gate",
-			section(src, "fun mic_start(").contains("micGate.whileOnScreen(Unit) { micStartNow(act) }"))
+			start.indexOf("micGate.whileAuthorized") < start.indexOf("audioCapture.start("))
+		assertTrue("audio_capture_start refuses another session quietly",
+			start.contains("refuseAloud(\"audio_error\", \"audio_capture_start\", sessionId, why)"))
+		val micStart = section(src, "fun mic_start(")
+		assertTrue("mic_start's UI body does not ask the session's gate",
+			micStart.contains("micGate.whileAuthorized(session, Unit) { micStartNow(act) }"))
+		assertTrue("mic_start with no session is not refused aloud",
+			micStart.contains("if (session == null)") && micStart.contains("refuseAloud(\"mic_error\""))
+		assertFalse("an opener in IxMnn bypasses the session", src.contains("micGate.whileOnScreen("))
+		assertTrue("mic_session_open does not open through the gate",
+			section(src, "fun mic_session_open(").contains("micGate.open(sessionId, holder)"))
+		assertTrue("mic_session_close does not close through the gate",
+			section(src, "fun mic_session_close(").contains("micGate.close(sessionId)"))
 		assertEquals("startListening is called somewhere other than micStartNow",
 			1, Regex("\\.startListening\\(").findAll(src).count())
 		assertTrue(section(src, "private fun micStartNow(").contains(".startListening("))

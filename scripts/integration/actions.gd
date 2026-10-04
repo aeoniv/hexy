@@ -8,30 +8,55 @@ extends RefCounted
 ## it adds to the tick is read from a named source or is null/absent.
 ##
 ## THE SIX ADD-ONS (interface.json synthesis.user.lines; Senses.ADDON_LINES):
-##   1 sight   ABSENT: no camera reader in this port (Godot 4.7.1 has an
-##             Android camera feed, but reading motion out of its frames is
-##             not built)
-##   2 sound   the microphone level (LiveSenses), once the person allowed it
+##   1 sight   ABSENT: no camera reader in this build (step B11)
+##   2 sound   the microphone level (LiveSenses), only while it is granted
+##             AND a sound skill or a shared act holds it (D34, hold_mic);
+##             neither is built yet (steps B10, B11), so it reads closed
 ##   3 body    movement over the last second of 16 Hz motion rows
 ##             (LiveSenses.body_reading); with none, Senses' own filter
-##   4 place   ABSENT: no location source (ixloc is a native plugin, not in
-##             this build)
+##   4 place   coarse place (D33) from the ixloc plugin (IxLocAdapter, armed
+##             while granted): 1 while this stay is the first in its coarse
+##             cell (a place never visited), 0 in a cell visited before;
+##             absent with no plugin on this device, no grant or no fix
 ##   5 people  peers heard on the LAN mesh, once the person started it
 ##   6 prompt  the prompt field: 1 while a prompt was sent within the
 ##             freshness window, else 0 (the field is always on)
-## So on this build H stays absent (sight and place have no source); d and
-## the geodesic follow it. The tick says why, line by line (human_why).
+## So on this build H stays absent (sight has no source); d and the geodesic
+## follow it. The tick says why, line by line (human_why).
 ##
-## ALLOW ALL (slice 2; interface principles[0], states[n=2].component). One
-## tap asks the OS, once, for what the senses that exist in this build need:
-## only sound needs a runtime permission (RECORD_AUDIO, the one dangerous
-## permission export_presets.cfg declares; OS.request_permissions() asks for
-## exactly the manifest's). body needs none (the motion sensors), people none
-## (INTERNET is granted at install), prompt none. The answer arrives later
-## (the OS dialog); `grants` is re-read from OS.get_granted_permissions()
-## every tick and never claims what the OS has not said. On a desktop there
-## is no permission system: the tap itself is the person's yes. grants per
-## sense: true / false, or null for a sense with no source in this build.
+## ALLOW ALL (build-order step B3; intent.md section 6; interface.json
+## states[0].allowAll; contracts.json invariants.permissions). The one card
+## on 01, one button. THE SINGLE REQUESTER: _allow_all is the only code in
+## the app that asks the OS for a permission (tests/integration/
+## test_single_requester.gd scans for any other); add-ons and adapters only
+## check grants. One tap makes ONE OS request, OS.request_permissions(), which
+## asks for every dangerous permission the merged manifest declares (DECLARED:
+## the microphone and coarse place in this build); Android shows its own
+## dialog per permission group, back to back. The tap also saves every sense
+## consent on (Consents) and records the permissions it asked
+## (Consents.remember_asked), so a relaunch resumes the senses with no tap and
+## the card does not come back for them; a permission a later step declares
+## is not in the record, and brings the card back once. The dialogs are a
+## blink (Senses.open_dialog_round, waiting for each asked permission's
+## answer): no hold breaks, nothing is torn down; a real screen-off during
+## them is still screen off (Senses: the engine's frames stop). The grants are
+## read on every tick (OS.get_granted_permissions()), so an answer given while
+## the app was paused is seen on resume. From GDScript never asked, denied
+## and blocked look alike, and the OS's history is not GDScript's to know
+## (another build, adb or Settings may have asked or answered before): the
+## asked record says only whether THIS app's Allow all tap is known. Not
+## granted with no tap on record is "unknown" (the card on 01); not granted
+## after the tap is "denied: open Settings" (02's tile, 08's row; a tap opens
+## Android's page for the app through IxLoc.open_settings). On a desktop
+## there is no permission system: the tap itself is the person's yes.
+##
+## MOTION AND COMPASS INTO THE BRAIN (D32). halteres(now) hands the brain
+## every motion row of the live senses since the last beat, each with its
+## compass bearing (the original's sample_imu: accel, the gyroscope's yaw
+## rate, the tilt-compensated bearing), on every tick; the brain lives each
+## over its own interval (Character.bus_tick). compass(now) is the bearing
+## now, or absent; the brain's heading is a heading in the world only while a
+## bearing reaches it (ring.gd: heading).
 ##
 ## SENSED ACT -> COMMIT -> FEED (slice 3; sequences.mmd Loop + Receipt;
 ## design review C05). After the sample, HeldActs (senses) reports the acts
@@ -104,19 +129,46 @@ const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
+const IxLocAdapterScript = preload("res://scripts/logic/senses/adapters/ixloc_adapter.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
 	"allow_all", "teach_start", "teach_pause", "teach_resume", "teach_finish",
 	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
 	"mesh_start", "link_request", "share_send", "share_keep", "share_refuse",
-	"download", "setting_set", "prompt", "leave",
+	"download", "setting_set", "prompt", "leave", "open_settings",
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
+const PLACE_PERMISSION: String = "android.permission.ACCESS_COARSE_LOCATION"
+## (B3) THE PERMISSIONS THAT RAISE A DIALOG IN THIS BUILD, sense -> permission:
+## exactly the dangerous permissions of the merged manifest (held to
+## tests/android/test_android_manifest.gd's readers by test_allow_all.gd).
+## Nearby devices joins in step B6, the camera in B11, notifications in B13.
+const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION}
+## The Allow all card's words (intent.md section 6): the senses whose readers
+## ship in this build, then the microphone's rule. "Hexys near" joins in step
+## B6, the camera's words in B11.
+const CARD_SENSES: PackedStringArray = ["motion", "compass", "coarse place"]
+const CARD_LINE2: String = "the microphone is used only during a sound skill or a shared act"
+const CARD_ACCEPT: String = "Allow all"
 const SIGHT_ABSENT: String = "no camera reader in this build (motion in view is not read)"
-const PLACE_ABSENT: String = "no location source: the ixloc plugin is not in this build"
+const PLACE_ABSENT: String = "no coarse place on this device: the ixloc plugin is not here"
 const PEOPLE_ABSENT: String = "the mesh is not started (Connect)"
+## Not granted, and no Allow all tap of this app on record: whether Android
+## asked before is unknown.
+const UNKNOWN: String = "unknown: not granted, and no Allow all tap on record (Allow all is on 01)"
+const DENIED: String = "denied: open Settings"
+const ASKING: String = "asked the OS: Android's dialog is open"
+const MIC_CLOSED: String = "closed: the microphone opens only during a sound skill or a shared act"
+## A compass bearing older than this is no bearing (the field went quiet).
+const COMPASS_FRESH_MS: int = 2000
+## (B3, D33) A PLACE is a coarse cell of this many degrees on each axis (about
+## 2 km; Android's approximate fix is about 2 km). NOT FROM THE RECORDS: the
+## port's choice, owner to confirm. A fix older than PLACE_HOLD_MS is no
+## place (Android throttles approximate fixes).
+const PLACE_CELL_DEG: float = 0.02
+const PLACE_HOLD_MS: int = 900_000
 
 ## The ring, held weakly: the ring holds this, and a strong pointer back
 ## would be a cycle no RefCounted ever frees.
@@ -134,8 +186,29 @@ var providers: Dictionary = {}
 var is_android: bool = OS.has_feature("android")
 var os_granted: Callable = Callable(OS, "get_granted_permissions")
 var os_request: Callable = Callable(OS, "request_permissions")
-## Whether the person tapped Allow all in this session.
-var _asked: bool = false
+## The permissions the tap asked for in this process (the record on disk is
+## Consents.asked(); this keeps the tap's word when the store cannot write).
+var _asked_here: PackedStringArray = PackedStringArray()
+## (B3, D34) WHO HOLDS THE MICROPHONE: reason -> true. It opens only while it
+## is granted AND something holds it: a sound skill (step B10) or a shared act
+## (step B11). Nothing in this build holds it, so it stays closed.
+var _mic_holds: Dictionary = {}
+## (B3, D33) Coarse place: the ixloc plugin's adapter (null when it could not
+## be built), the last fix on the ring's clock, the cells visited.
+var place: Object = null
+## TEST SEAM: a stand-in for the IxLoc singleton, set before the ring is built.
+static var place_override: Object = null
+static var places_path: String = "user://places.json"
+var _fix: Dictionary = {}
+var _visited: Dictionary = {}
+var _visited_loaded: bool = false
+var _stay_cell: String = ""
+var _stay_new: bool = false
+## Where the motion frames for the brain were read up to (ring clock); -1 none.
+var _halteres_ms: int = -1
+## The last compass bearing read, and when (ring clock).
+var _compass_deg: float = -1.0
+var _compass_ms: int = -1
 ## The acts the add-ons sense (senses), held on the ring's clock.
 var held = HeldActsScript.new()
 ## The wall clock in unix ms (TEST SEAM: a test hands in its own, on the
@@ -184,6 +257,9 @@ func _init(p_ring: Object) -> void:
 		var r: Dictionary = practice.skills.restore((rec as Dictionary).get("columns", []) as Array, int((rec as Dictionary).get("channels", 0)))
 		_skill_why[String((rec as Dictionary).id)] = "" if bool(r.ok) else String(r.reason)
 	_restore_needs()
+	place = IxLocAdapterScript.new(place_override)
+	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
+	place.fixed.connect(_on_fix)
 
 
 ## The live senses sample in _process and hold the mic player, so they need
@@ -204,6 +280,8 @@ static func _adopt(node: Node) -> void:
 
 ## Free what this built. Idempotent.
 func close() -> void:
+	if place != null and bool(place.is_armed()):
+		place.disarm()
 	if is_instance_valid(live):
 		live.close_mic()
 		if live.get_parent() != null:
@@ -224,11 +302,13 @@ func ring() -> Object:
 func readings(now_ms: int) -> Dictionary:
 	var out: Dictionary = {
 		"sight": {"absent": SIGHT_ABSENT},
-		"place": {"absent": PLACE_ABSENT},
+		"place": _place_reading(now_ms),
 		"people": {"absent": PEOPLE_ABSENT},
 	}
-	if not _mic_granted():
-		out["sound"] = {"absent": "the microphone is not granted: asked the OS -- its dialog is open, or it was denied" if _asked else "the microphone is not allowed yet (Allow all)"}
+	if not _granted("sound"):
+		out["sound"] = {"absent": _not_granted_why("sound")}
+	elif not mic_held():
+		out["sound"] = {"absent": MIC_CLOSED}
 	else:
 		out["sound"] = live.sound_reading(now_ms) if is_instance_valid(live) else {"absent": "no live senses"}
 	if is_instance_valid(live):
@@ -249,19 +329,142 @@ func readings(now_ms: int) -> Dictionary:
 	return out
 
 
-## Called by the ring before the sample: follow the grants (open the mic
-## once it is allowed, close it if the grant is gone) and poll the live
-## senses on the ring's clock.
+## Called by the ring before the sample: settle the Allow all round, follow
+## the grants (the mic open only while granted and held, D34; coarse place
+## armed while granted, D33) and poll the live senses on the ring's clock.
 func before_sample(now_ms: int) -> void:
 	_now_ms = now_ms
+	var r: Object = ring()
+	if r != null and r.senses != null:
+		r.senses.settle_dialog_round(now_ms)  # a round no dialog took the focus from ends
+	_follow_place()
 	if not is_instance_valid(live):
 		return
-	var mic: bool = _mic_granted()
+	var mic: bool = _granted("sound") and mic_held()
 	if mic and not live.mic_open():
 		live.open_mic()
 	elif not mic and live.mic_open():
 		live.close_mic()
 	live.poll(now_ms)
+
+
+## (D34) Hold or release the microphone for `reason` (a sound skill, a shared
+## act). It opens on the next tick while granted and held by anyone.
+func hold_mic(reason: String, on: bool) -> void:
+	if on:
+		_mic_holds[reason] = true
+	else:
+		_mic_holds.erase(reason)
+
+
+func mic_held() -> bool:
+	return not _mic_holds.is_empty()
+
+
+# -- motion and compass, into the brain (B3, D32) -----------------------------------
+
+## Every motion row since the last beat, oldest first, as a halteres Sense for
+## the brain (the original's sample_imu): {kind, organ, door, t_ms, t_ns,
+## value {accel, gyro_yaw_rate, heading_deg?}}. The yaw rate is the
+## gyroscope's y, as the original reads it. Rows with no motion (no sensor)
+## give nothing: the brain keeps what it had, nothing is made up. The body
+## consent gates it (default on).
+func halteres(now_ms: int) -> Array:
+	var out: Array = []
+	var from: int = _halteres_ms + 1 if _halteres_ms >= 0 else now_ms - 1000
+	_halteres_ms = now_ms
+	if not is_instance_valid(live) or not Consents.resolve(Consents.BODY, true):
+		return out
+	for row in live.rows_between(from, now_ms):
+		var m: Variant = (row as Dictionary).get("motion")
+		if not (m is Array) or (m as Array).size() != 6:
+			continue
+		var t: int = int((row as Dictionary)["t_ms"])
+		var value: Dictionary = {"accel": Vector3(float(m[0]), float(m[1]), float(m[2])), "gyro_yaw_rate": float(m[4])}
+		var hd: Variant = (row as Dictionary).get("heading")
+		if hd != null:
+			value["heading_deg"] = float(hd)
+			_compass_deg = float(hd)
+			_compass_ms = t
+		out.append({"kind": "sense", "organ": "halteres", "door": "imu", "t_ms": t, "t_ns": t * 1_000_000, "value": value})
+	return out
+
+
+## The compass bearing now (degrees clockwise from north) with its source, or
+## absent with why: no field read, or none for COMPASS_FRESH_MS.
+func compass(now_ms: int) -> Dictionary:
+	if _compass_ms < 0:
+		return {"absent": "no compass on this device: the magnetometer gave no field"}
+	if now_ms - _compass_ms > COMPASS_FRESH_MS:
+		return {"absent": "the compass went quiet %.1f s ago" % (float(now_ms - _compass_ms) / 1000.0)}
+	return {"value": _compass_deg, "source": "magnetometer+gravity"}
+
+
+# -- coarse place (B3, D33) -----------------------------------------------------------
+
+## The plugin is on this device (an Android build with ixloc).
+func place_reader() -> bool:
+	return place != null and bool(place.present())
+
+
+## Arm the adapter while coarse place is granted and switched on; disarm when
+## the grant goes. Only checks: the adapter asks for nothing.
+func _follow_place() -> void:
+	if not place_reader():
+		return
+	var want: bool = _granted("place") and Consents.resolve(Consents.PLACE, true)
+	if want and not bool(place.is_armed()):
+		place.arm(false)
+	elif not want and bool(place.is_armed()):
+		place.disarm()
+
+
+## One coarse fix: its cell, and whether this stay is the first in that cell.
+## The cell is kept on the phone (places_path); no place leaves it.
+func _on_fix(lat: float, lon: float, acc_m: float, _sunrise_h: float, _t_ns: int) -> void:
+	var cell: String = "%d:%d" % [int(floor(lat / PLACE_CELL_DEG)), int(floor(lon / PLACE_CELL_DEG))]
+	_load_visited()
+	if cell != _stay_cell:
+		_stay_cell = cell
+		_stay_new = not _visited.has(cell)
+		if _stay_new:
+			_visited[cell] = true
+			SafeWriteScript.write_json(places_path, {"cells": _visited.keys()})
+	_fix = {"at_ms": _now_ms, "acc_m": acc_m}
+
+
+func _load_visited() -> void:
+	if _visited_loaded:
+		return
+	_visited_loaded = true
+	var got: Dictionary = SafeWriteScript.read_json(places_path)
+	if bool(got.get("ok", false)) and got.get("value") is Dictionary and (got["value"] as Dictionary).get("cells") is Array:
+		for c in (got["value"] as Dictionary)["cells"]:
+			_visited[String(c)] = true
+
+
+## Line 4: 1 while this stay is the first in its coarse cell, else 0; absent
+## with why.
+func _place_reading(now_ms: int) -> Dictionary:
+	if not place_reader():
+		return {"absent": PLACE_ABSENT}
+	if not _granted("place"):
+		return {"absent": _not_granted_why("place")}
+	if not Consents.resolve(Consents.PLACE, true):
+		return {"absent": "coarse place is switched off"}
+	if _fix.is_empty():
+		return {"absent": "no coarse fix yet"}
+	if now_ms - int(_fix["at_ms"]) > PLACE_HOLD_MS:
+		return {"absent": "the last coarse fix is %d min old" % ((now_ms - int(_fix["at_ms"])) / 60000)}
+	return {"value": 1.0 if _stay_new else 0.0, "source": "coarse place"}
+
+
+## What the place tile reads (no coordinates): new / visited / none.
+func place_state(now_ms: int) -> Variant:
+	var r: Dictionary = _place_reading(now_ms)
+	if not r.has("value"):
+		return null
+	return {"new": float(r["value"]) >= 0.5, "acc_m": float(_fix.get("acc_m", 0.0))}
 
 
 ## Called by the ring after the sample, before the brain steps: the acts the
@@ -771,43 +974,164 @@ func _save_needs(new_ids: Array) -> bool:
 
 # -- permissions -----------------------------------------------------------------
 
-## The microphone grant: the OS's word on Android; elsewhere the person's tap.
-func _mic_granted() -> bool:
+## The permissions the OS holds granted now (read fresh: an answer given
+## while the app was paused is seen on the next read).
+func _os_granted() -> PackedStringArray:
+	var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
+	return PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
+
+
+## The permissions Allow all has asked for: the record on disk and this
+## process's taps.
+func asked() -> PackedStringArray:
+	var out: PackedStringArray = Consents.asked()
+	for p in _asked_here:
+		if not out.has(p):
+			out.append(p)
+	return out
+
+
+## A declared sense's grant: the OS's word on Android; elsewhere (no
+## permission system) the person's tap.
+func _granted(sense: String) -> bool:
+	if not DECLARED.has(sense):
+		return false
+	var perm: String = String(DECLARED[sense])
 	if is_android:
-		var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
-		var granted: PackedStringArray = PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
-		return granted.has(MIC_PERMISSION)
-	return _asked
+		return _os_granted().has(perm)
+	return asked().has(perm)
 
 
-## What the OS (or, off Android, the person) actually granted, per sense.
+## The microphone grant (kept for its readers).
+func _mic_granted() -> bool:
+	return _granted("sound")
+
+
+## Why a declared sense reads nothing while not granted: unknown (no Allow all
+## tap on record: the card on 01), asked with the dialogs still up (never a
+## denial the person has not given), or asked and not granted (denied or
+## blocked: open Settings).
+func _not_granted_why(sense: String) -> String:
+	if not asked().has(String(DECLARED.get(sense, ""))):
+		return UNKNOWN
+	return ASKING if _round_open() else DENIED
+
+
+## The Allow all round's dialogs are up (Senses.open_dialog_round).
+func _round_open() -> bool:
+	var r: Object = ring()
+	return r != null and r.senses != null and bool(r.senses.dialog_round_open())
+
+
+## What the OS (or, off Android, the person) actually granted, per sense:
+## true / false, or null for a sense with no reader here.
 func grants() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
 	return {
-		"sight": null, "place": null,
-		"sound": _mic_granted(),
+		"sight": null,
+		"place": _granted("place") if place_reader() else null,
+		"sound": _granted("sound"),
 		"body": true if motion else null,
 		"people": true,
 		"prompt": true,
 	}
 
 
+## Each sense's permission state, as 02's tiles and 08's rows name it:
+## "granted", "denied" (this app's Allow all asked, not granted: denied or
+## blocked), "asked" (the dialogs are still up), "unknown" (not granted, no
+## Allow all tap on record: what Android did before is not known here),
+## "no reader" (none in this build or on this device), "built in" (no
+## permission: motion and compass, the prompt, the mesh until step B6).
+func permissions() -> Dictionary:
+	var r: Object = ring()
+	var motion: bool = bool(r.has_motion_sensors) if r != null else false
+	var out: Dictionary = {"sight": "no reader", "body": "built in" if motion else "no reader",
+		"people": "built in", "prompt": "built in"}
+	for sense in DECLARED:
+		if sense == "place" and not place_reader():
+			out[sense] = "no reader"
+		elif _granted(sense):
+			out[sense] = "granted"
+		elif not asked().has(String(DECLARED[sense])):
+			out[sense] = "unknown"
+		else:
+			out[sense] = "asked" if _round_open() else "denied"
+	return out
+
+
+## The declared permissions not granted with no Allow all tap of this app on
+## record: while any is, Allow all is due on 01.
+func not_on_record() -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var had: PackedStringArray = asked()
+	for sense in DECLARED:
+		var perm: String = String(DECLARED[sense])
+		if not had.has(perm) and not _granted(sense):
+			out.append(perm)
+	return out
+
+
+## 01's one card: due while a permission is not granted and no Allow all tap
+## is on record for it; its words name the senses whose readers ship in this
+## build (intent.md section 6).
+func allow_all_card() -> Dictionary:
+	var unasked: PackedStringArray = not_on_record()
+	return {"due": not unasked.is_empty(), "text": "Let Hexy sense: " + ", ".join(CARD_SENSES),
+		"line2": CARD_LINE2, "accept": CARD_ACCEPT, "not_on_record": unasked}
+
+
+## THE ONE REQUESTER (see the header). One OS request for every declared
+## permission not granted yet; every sense consent saved on; the asked record
+## written; the dialogs' round opened (a blink, not leaving).
 func _allow_all() -> Dictionary:
-	_asked = true
-	var before: bool = _mic_granted()
-	var asked: PackedStringArray = PackedStringArray()
-	if is_android and not before:
-		asked.append("sound")
+	var r: Object = ring()
+	var missing: PackedStringArray = PackedStringArray()
+	for sense in DECLARED:
+		if not _granted(sense):
+			missing.append(String(sense))
+	var asked_now: PackedStringArray = PackedStringArray()
+	if is_android and not missing.is_empty():
+		asked_now = missing
+		if r != null and r.senses != null:
+			var waiting: PackedStringArray = PackedStringArray()
+			for sense in missing:
+				waiting.append(String(DECLARED[sense]))
+			r.senses.open_dialog_round(_now_ms, waiting)  # until each has its answer
 		if os_request.is_valid():
 			os_request.call()
+	var saved: bool = true
+	for k in Consents.KEYS:
+		saved = Consents.remember(String(k), true) and saved
+	var perms: PackedStringArray = PackedStringArray(DECLARED.values())
+	saved = Consents.remember_asked(perms) and saved
+	for p in perms:
+		if not _asked_here.has(p):
+			_asked_here.append(p)
+	_follow_place()
 	var g: Dictionary = grants()
 	var pending: PackedStringArray = PackedStringArray()
-	if is_android and not bool(g["sound"]):
-		pending.append("sound")
-	var reason: String = "asked the OS for the microphone; the answer comes from its dialog" if not asked.is_empty() 		else ("already granted" if is_android else "no permission system on this platform: allowed by your tap")
-	return {"ok": true, "reason": reason, "asked": asked, "pending": pending, "grants": g,
-		"absent": ["sight", "place"]}
+	for sense in DECLARED:
+		if is_android and g.get(sense) == false:
+			pending.append(String(sense))
+	var names: PackedStringArray = PackedStringArray()
+	for sense in asked_now:
+		names.append({"sound": "the microphone", "place": "coarse place"}.get(sense, sense))
+	var reason: String = ("asked the OS for %s; Android answers in its own dialogs" % " and ".join(names)) if not asked_now.is_empty() \
+		else ("already granted" if is_android else "no permission system on this platform: allowed by your tap")
+	return {"ok": true, "reason": reason, "asked": asked_now, "pending": pending, "grants": g,
+		"consents_saved": saved, "absent": ["sight"]}
+
+
+## 02 / 08: a denied tile's tap. Android's page for this app (IxLoc's native
+## door); asks nothing.
+func _open_settings() -> Dictionary:
+	var plugin: Object = place.plugin() if place_reader() else null
+	if plugin == null:
+		return {"ok": false, "reason": DENIED + " -- no native door to Android's settings on this device"}
+	var opened: Variant = plugin.call("open_settings")
+	return {"ok": opened == true, "reason": DENIED + (" -- Android's page for Hexy is open" if opened == true else " -- Android did not open it")}
 
 
 # -- the seam -------------------------------------------------------------------
@@ -857,4 +1181,6 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return r.mesh.answer(String(args.get("event", "")), "refused") if r != null else {"ok": false, "reason": "the ring is gone"}
 		"leave":
 			return _leave()
+		"open_settings":
+			return _open_settings()
 	return {"ok": false, "reason": "not built: %s" % id}

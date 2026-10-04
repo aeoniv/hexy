@@ -9,9 +9,9 @@ extends PluginAdapter
 ## [fix], which is public so a test (or a replayed bag) can feed it directly.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixloc/.../IxLoc.kt`,
-## `PLUGIN_VERSION = "ixloc/1"`):
+## `PLUGIN_VERSION = "ixloc/2"`):
 ##
-##   methods  plugin_version, available, has_fine_permission, start,
+##   methods  plugin_version, available, has_permission, open_settings, start,
 ##            set_mode(high), high_accuracy, stop
 ##   signals  location_changed(lat, lon, acc), heading_changed(deg),
 ##            declination_changed(deg), heading_accuracy_changed(level),
@@ -26,15 +26,23 @@ extends PluginAdapter
 ## [heading]; nothing about a heading reaches the topic from here.
 ##
 ## GATES: plugin_unavailable -> consent_missing (`place`) -> permission_denied.
+##
+## (B3) COARSE PLACE ONLY, GRANT CHECKED, NEVER ASKED (D33). The permission is
+## ACCESS_COARSE_LOCATION; has_permission() only CHECKS it (the plugin's own
+## check). The one requester is the shell's Allow all
+## (scripts/integration/actions.gd); this adapter has no request of its own
+## (the original's request_permission is gone). The shell builds and arms it
+## while coarse place is granted; a fix is used only to tell a place never
+## visited, and never leaves the phone.
 
 const SINGLETON := "IxLoc"
-const REQUIRES := "ixloc/1"
+const REQUIRES := "ixloc/2"
 const TAG := "hexy_senses.place"
 const REAL := "fused-location"
 const MOCK := "none"
 
 const CONSENT_PLACE := "place"
-const PERMISSION := "ACCESS_FINE_LOCATION"
+const PERMISSION := "android.permission.ACCESS_COARSE_LOCATION"
 
 const REASON_OK := "ok"
 const REASON_PLUGIN := "plugin_unavailable"
@@ -55,7 +63,8 @@ const LOG_KEY := "hexy.place"
 const METHODS := {
 	"plugin_version": 0,
 	"available": 0,
-	"has_fine_permission": 0,
+	"has_permission": 0,
+	"open_settings": 0,
 	"start": 0,
 	"set_mode": 1,
 	"high_accuracy": 0,
@@ -123,7 +132,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixloc: refused an unknown method '%s' — ixloc/1 has no such door" % method)
+		push_error("ixloc: refused an unknown method '%s' — ixloc/2 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixloc: '%s' takes %d argument(s), got %d"
@@ -158,14 +167,7 @@ func place_consent() -> bool:
 
 
 func has_permission() -> bool:
-	return bool(_call("has_fine_permission", [], false))
-
-
-func request_permission() -> bool:
-	if has_permission():
-		return true
-	OS.request_permission(PERMISSION)
-	return false
+	return bool(_call("has_permission", [], false))
 
 
 func why_unavailable() -> String:

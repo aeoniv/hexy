@@ -84,6 +84,9 @@ const OWN: PackedStringArray = [
 	"res://tests/android/test_plugin_versions.gd",
 	"res://tests/android/test_apk_pack.gd",
 	"res://tests/voice/test_plugin_seam_traps.gd",
+	# build-order B3 (one tap; motion and compass into the brain): the port's own
+	"res://tests/integration/test_motion_brain.gd",
+	"res://tests/integration/test_single_requester.gd",
 	# build-order B16 (the hour's figure, pure part): the port's own, no frozen source test
 	"res://tests/q6/test_hour_figure.gd",
 	# build-order B17 / B18 (birth figure and match, pure parts)

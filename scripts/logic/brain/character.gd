@@ -529,17 +529,46 @@ func route_sense(msg: Dictionary) -> String:
 ## ONE BEAT OF THE ORGANISM. The needs decay and couple, the fly brain spends
 ## everything the bus handed it, and exactly two messages go out: the Body the
 ## six lines now are, and the Phase the clock now stands in.
-func bus_tick(now_ms: int, dt_sec: float = -1.0) -> void:
+##
+## (B3) THE SENSES ATTACHED, AS THE ORIGINAL WIRES THEM AT START (D32; the
+## original's scripts/glass/app.gd lines 455 to 475 attach this organism to
+## the topic its senses publish on). `halteres` is every motion frame the
+## shell read since the last beat, oldest first, each a halteres Sense
+## {kind, organ "halteres", door, t_ms, value {accel, gyro_yaw_rate,
+## heading_deg?}} -- the original's sample_imu: the gyroscope's turn rate is
+## the fast path and the tilt-compensated bearing, when there is one, pulls
+## the heading toward the world (FlyBrain.feed: the 2 s pull). Each frame is
+## routed (the brain latches it) and lived over its own interval, up to the
+## next frame's time, so a jolt held for one frame is one frame of shock and
+## not a whole beat of it. Frames at or before the last beat only latch; with
+## an explicit dt_sec the frames are routed and the beat is one step, as
+## before.
+func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	# B1: the time handed to the brain is the time that passed on the one
 	# clock since the last beat -- none on the first beat, when nothing has
 	# passed yet (it was one invented 16.6 ms frame).
+	var prev_ms: int = _last_tick_ms
 	var dt: float = dt_sec
 	if dt <= 0.0:
 		dt = maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0) if _last_tick_ms >= 0 else 0.0
 	tick(now_ms)
 	if fly_brain != null:
-		fly_brain.bus_tick(dt)
-		_brain_steps += 1
+		if halteres.is_empty() or dt_sec > 0.0 or prev_ms < 0:
+			for f in halteres:
+				route_sense(f as Dictionary)
+			fly_brain.bus_tick(dt)
+			_brain_steps += 1
+		else:
+			var at: int = prev_ms
+			for f in halteres:
+				var t: int = clampi(int((f as Dictionary).get("t_ms", now_ms)), at, now_ms)
+				if t > at:
+					fly_brain.bus_tick(float(t - at) / 1000.0)
+					_brain_steps += 1
+					at = t
+				route_sense(f as Dictionary)
+			fly_brain.bus_tick(float(now_ms - at) / 1000.0)
+			_brain_steps += 1
 	if fly_stage != null:
 		fly_stage.step(maxi(now_ms, _last_tick_ms), _fullness[LINE_CONNECTION])
 	publish_body(now_ms)

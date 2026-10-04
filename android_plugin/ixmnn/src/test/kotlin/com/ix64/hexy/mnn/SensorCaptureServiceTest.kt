@@ -1,13 +1,11 @@
 package com.ix64.hexy.mnn
 
 import android.Manifest
-import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -18,7 +16,6 @@ class SensorCaptureServiceTest {
     ) : SensorCapturePlatform {
         var now = 1_000_000_000L
         var permission = "granted"
-        var requestAccepted = true
         var registered = false
         var unregistered = 0
         var registeredOneShot = false
@@ -31,7 +28,6 @@ class SensorCaptureServiceTest {
         override fun inventory(): List<SensorDescriptor>? = descriptors
         override fun nowElapsedNs(): Long = now
         override fun permissionStatus(permission: String): String = this.permission
-        override fun requestPermission(permission: String, requestCode: Int): Boolean = requestAccepted
         override fun register(
             descriptor: SensorDescriptor,
             samplingPeriodUs: Int,
@@ -225,24 +221,22 @@ class SensorCaptureServiceTest {
     }
 
     @Test
-    fun stepPermissionIsExplicitRequestedAndRevocationStopsCapture() {
+    fun stepPermissionIsOnlyCheckedAndRevocationStopsCapture() {
+        // B3: the one requester is the shell's Allow all. The door reads the
+        // grant and starts no request of its own.
         val platform = FakePlatform(listOf(sensor(type = 18, id = "android:18:1", mode = Sensor.REPORTING_MODE_SPECIAL_TRIGGER)))
         platform.permission = "denied"
         val h = harness(platform)
         val capability = JSONObject(h.service.capabilities()).getJSONArray("sensors").getJSONObject(0)
         assertEquals(Manifest.permission.ACTIVITY_RECOGNITION, capability.getString("required_permission"))
-        assertTrue(capability.getBoolean("permission_request_supported"))
+        assertFalse(capability.getBoolean("permission_request_supported"))
         assertEquals("permission_denied", errorCode(h.service.start(request(sensorId = "android:18:1"))))
-        val request = JSONObject(h.service.requestPermission("android:18:1"))
-        assertTrue(request.getBoolean("request_started"))
-        val result = h.service.onPermissionResult(
-            SensorCaptureService.PERMISSION_REQUEST_CODE,
-            arrayOf(Manifest.permission.ACTIVITY_RECOGNITION),
-            intArrayOf(PackageManager.PERMISSION_GRANTED),
-        )
-        assertNotNull(result)
-        assertTrue(JSONObject(result!!).getBoolean("granted"))
+        assertEquals("permission_denied", errorCode(h.service.checkPermission("android:18:1")))
         platform.permission = "granted"
+        val check = JSONObject(h.service.checkPermission("android:18:1"))
+        assertTrue(check.getBoolean("ok"))
+        assertEquals("granted", check.getString("status"))
+        assertFalse(check.getBoolean("request_started"))
         assertTrue(JSONObject(h.service.start(request(sensorId = "android:18:1"))).getBoolean("ok"))
         platform.permission = "denied"
         platform.event(1_100_000_000L, floatArrayOf(1f))

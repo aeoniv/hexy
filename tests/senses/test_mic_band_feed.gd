@@ -8,6 +8,11 @@ extends SceneTree
 ## permission, a busy mic door, and a working capture — is exercised without a
 ## phone.
 ##
+## (D34, B3) THE SESSION: the feed opens only for a holder that is a sound
+## skill or a shared act, and the native capture starts only on the session it
+## opened for that holder (IxMnn.mic_session_open); disarm closes it. The
+## stand-in refuses a capture for any other session, as IxMnn's MicGate does.
+##
 ## EVERY STAMP ON THE ONE CLOCK (B1, AC-P5h): the session's anchor is the one
 ## clock's pin of the plugin's elapsed_realtime clock, and each observation's
 ## `source_elapsed_ns` goes through Clock.to_base_ns -- a stamp it refuses
@@ -37,6 +42,10 @@ class FakePlugin extends Node:
 	var started := ""
 	var stopped := 0
 	var refuse := false
+	var refuse_session := false
+	## The one native session open (IxMnn's MicGate), "" none; and the calls.
+	var session := ""
+	var log: Array = []
 	## The plugin's own elapsed_realtime clock now, ns (the test moves it).
 	var elapsed_ns := UP_NS
 	var anchor_ns := -1
@@ -44,11 +53,27 @@ class FakePlugin extends Node:
 	func has_mic_permission() -> bool:
 		return permission
 
+	func mic_session_open(session_id: String, purpose: String) -> bool:
+		if refuse_session or not purpose in ["sound_skill", "shared_act"]:
+			return false
+		session = session_id
+		log.append("open %s %s" % [session_id, purpose])
+		return true
+
+	func mic_session_close(session_id: String) -> bool:
+		if session_id != session:
+			return false
+		session = ""
+		log.append("close %s" % session_id)
+		return true
+
+	## As IxMnn: only the open session may start the capture.
 	func audio_capture_start(session_id: String, _mono: float, ns: int) -> bool:
-		if refuse:
+		if refuse or session_id != session:
 			return false
 		started = session_id
 		anchor_ns = ns
+		log.append("start %s" % session_id)
 		return true
 
 	func audio_capture_stop() -> void:
@@ -102,11 +127,31 @@ func _test_reasons() -> void:
 	no_permission.free()
 	plugin.permission = true
 
+	# (D34, B3) Granted, consented, and no sound skill or shared act running:
+	# the microphone stays closed, whatever else is open.
+	var no_session := FeedScript.new(plugin)
+	no_session.bind_deps(null, func(_key: String) -> bool: return true)
+	_check(no_session.why_unavailable() == "closed_outside_session",
+		"no sound skill and no shared act: `closed_outside_session`")
+	_check(not no_session.arm() and plugin.started == "",
+		"and arm() opens nothing")
+	_check(not no_session.has_method("request_permission"),
+		"the feed has no permission request of its own (the one requester is Allow all)")
+	no_session.session = func() -> String: return "studio"
+	_check(no_session.why_unavailable() == "closed_outside_session",
+		"a holder that is neither a sound skill nor a shared act opens nothing")
+	no_session.session = func() -> String: return "sound_skill"
+	_check(no_session.why_unavailable() == "", "a sound skill holding the mic opens the gate")
+	no_session.session = func() -> String: return "shared_act"
+	_check(no_session.why_unavailable() == "", "so does a shared act")
+	no_session.free()
+
 	var broker := BrokerScript.new()
 	root.add_child(broker)
 	broker.take(BrokerScript.MIC, BrokerScript.HOLDER_EAR, "watcher")
 	var busy := FeedScript.new(plugin)
 	busy.bind_deps(broker, func(_key: String) -> bool: return true)
+	busy.session = func() -> String: return "sound_skill"
 	_check(busy.why_unavailable() == "plugin_busy",
 		"another holder on the mic door is `plugin_busy`, not a steal")
 	_check(not busy.arm(), "and the busy door refuses to arm")
@@ -125,11 +170,17 @@ func _test_capture_and_bands() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> String: return "sound_skill"  # (D34) a sound skill holds the mic
 	feed.set_anchor_for_test(UP_NS, Clock.fake(ENGINE_MS))
 
 	_check(feed.why_unavailable() == "", "every gate open: the mic really is available")
 	_check(feed.arm(), "arm() starts the native capture")
 	_check(plugin.started != "", "the plugin was asked for a real capture session")
+	# (D34, B3) The plugin listens only for a session a sound skill or a shared
+	# act opened: the feed opens it, with its holder, before the capture.
+	_check(plugin.log.size() >= 2 and plugin.log[0] == "open %s sound_skill" % plugin.started
+		and plugin.log[1] == "start %s" % plugin.started,
+		"the native session is opened for the sound skill, then the capture starts on it (%s)" % str(plugin.log))
 	_check(feed.bands().is_empty(), "no observation yet means NO bands, never zeros")
 
 	plugin.emit([0.8, 0.6, 0.3, 0.2])
@@ -140,13 +191,22 @@ func _test_capture_and_bands() -> void:
 	_check(feed.bands() == [0.8, 0.6, 0.3, 0.2] and feed.observations() == 1,
 		"a wrong-width observation is dropped, not padded")
 
+	var sid: String = plugin.started
 	feed.disarm()
 	_check(plugin.stopped == 1 and feed.bands().is_empty(),
 		"disarm stops the capture and forgets the last vector")
+	_check(plugin.log[-1] == "close %s" % sid and plugin.session == "",
+		"and closes the native session (%s)" % str(plugin.log))
 
 	plugin.refuse = true
 	_check(not feed.arm() and feed.last_error() == "capture_refused",
 		"a refused capture is reported, not pretended")
+	_check(plugin.session == "", "and its native session is closed again")
+	plugin.refuse = false
+	plugin.refuse_session = true
+	_check(not feed.arm() and feed.last_error() == "session_refused" and plugin.started == sid,
+		"a native session the plugin refuses starts no capture")
+	plugin.refuse_session = false
 
 	root.remove_child(feed)
 	feed.free()
@@ -162,6 +222,7 @@ func _test_source_builds_a_part() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> String: return "sound_skill"  # (D34) a sound skill holds the mic
 	var clock := Clock.fake(ENGINE_MS)
 	feed.set_anchor_for_test(UP_NS, clock)
 
@@ -206,6 +267,7 @@ func _test_stamps_on_the_one_clock() -> void:
 	var feed := FeedScript.new(plugin)
 	root.add_child(feed)
 	feed.bind_deps(null, func(_key: String) -> bool: return true)
+	feed.session = func() -> String: return "sound_skill"  # (D34) a sound skill holds the mic
 	var clock := Clock.fake(ENGINE_MS)
 	var heard: Array = []
 	clock.refused.connect(func(why: String) -> void: heard.append(why))
