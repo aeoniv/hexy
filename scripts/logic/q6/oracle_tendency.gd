@@ -61,9 +61,17 @@ func reset() -> void:
 	week_means = []
 
 
-## The wall day, as every other clock in the app counts it (unix days).
+## HAND-IN (B1; q6 is pure and reads no clock): the local day, days since
+## epoch in the local zone, from the one clock's day frame. Wired by
+## scripts/integration/hand_ins.gd to Clock.day_index. None wired: the day is
+## absent (-1) and observe() leaves the day bookkeeping alone -- never a UTC
+## day in its place.
+static var day_source: Callable = Callable()
+
+
+## The local day from the hand-in, or -1 (absent) with none wired.
 static func today() -> int:
-	return int(floor(float(Time.get_unix_time_from_system()) / 86400.0))
+	return int(day_source.call()) if day_source.is_valid() else -1
 
 
 func p(prev_h: int, h: int) -> float:
@@ -74,7 +82,8 @@ func p(prev_h: int, h: int) -> float:
 
 ## Record one transition. If hour (0..23) is given, first score whether the
 ## argmax forecast from prev_h would have hit h (for regularity()).
-## `day` (unix day) stamps the day bookkeeping; -1 means the wall clock's today.
+## `day` (local day) stamps the day bookkeeping; -1 means today from the
+## clock's hand-in. With no day at all, the day bookkeeping is left alone.
 func observe(prev_h: int, h: int, hour: int = -1, day: int = -1) -> void:
 	prev_h &= 63
 	h &= 63
@@ -82,7 +91,9 @@ func observe(prev_h: int, h: int, hour: int = -1, day: int = -1) -> void:
 		hour_total[hour] += 1
 		if rows[prev_h] > 0 and _argmax(prev_h) == h:
 			hour_hits[hour] += 1
-	_stamp_day(day if day >= 0 else today(), hour, surprise(prev_h, h))
+	var d: int = day if day >= 0 else today()
+	if d >= 0:
+		_stamp_day(d, hour, surprise(prev_h, h))
 	counts[prev_h * N + h] += 1
 	rows[prev_h] += 1
 
@@ -125,6 +136,8 @@ func dawn_cast_days_ago(now_day: int = -1) -> float:
 	if dawn_day < 0:
 		return -1.0
 	var d: int = now_day if now_day >= 0 else today()
+	if d < 0:
+		return -1.0
 	return float(maxi(0, d - dawn_day))
 
 

@@ -364,8 +364,8 @@ func _append_oracle(stacked: Dictionary) -> void:
 	if not _ensure_oracle():
 		return
 	var sensed := {"length": samples, "channels": sensed_c, "manifest": channels}
-	var hour := int(Time.get_time_dict_from_system().get("hour", 0))
-	var result: Dictionary = _oracle.step(sensed, values, hour, Time.get_ticks_msec())
+	var hour := int(Clock.the().local_time().get("hour", 0))
+	var result: Dictionary = _oracle.step(sensed, values, hour, Clock.now_ms())
 	var novelty := float(result.get("novelty", 0.0))
 	var surprise := float(result.get("surprise", 0.0))
 	if not is_finite(novelty):

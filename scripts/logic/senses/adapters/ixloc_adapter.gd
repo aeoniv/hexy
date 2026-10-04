@@ -240,17 +240,17 @@ func fix(lat: float, lon: float, acc_m: float) -> bool:
 func _clock_ns() -> int:
 	if _now_ns.is_valid():
 		return int(_now_ns.call())
-	return Time.get_ticks_usec() * 1000
+	return Clock.now_ns()
 
 
 func _tz_h() -> float:
 	if is_finite(tz_offset_h):
 		return tz_offset_h
-	return float(Time.get_time_zone_from_system().get("bias", 0)) / 60.0
+	return float(Clock.the().zone_minutes()) / 60.0
 
 
 static func _day_of_year() -> int:
-	var d := Time.get_date_dict_from_system()
+	var d := Clock.the().local_date_dict()
 	return day_of_year(int(d["year"]), int(d["month"]), int(d["day"]))
 
 

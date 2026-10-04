@@ -400,9 +400,9 @@ func _gui_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event
 		if mb.button_index == MOUSE_BUTTON_LEFT:
 			if mb.pressed:
-				press(mb.position, Time.get_ticks_msec())
+				press(mb.position, Clock.now_ms())
 			else:
-				release(mb.position, Time.get_ticks_msec())
+				release(mb.position, Clock.now_ms())
 			accept_event()
 		elif mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_DOWN or mb.button_index == MOUSE_BUTTON_WHEEL_UP):
 			_emit("wheel", 1 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
@@ -438,7 +438,7 @@ func move(p: Vector2) -> void:
 
 
 func _process(_dt: float) -> void:
-	poll_hold(Time.get_ticks_msec())
+	poll_hold(Clock.now_ms())
 	if _press.is_empty():
 		set_process(false)
 

@@ -250,7 +250,7 @@ static func install_seed() -> int:
 	var born: int = DEFAULT_SEED
 	var w := FileAccess.open(SEED_PATH, FileAccess.WRITE)
 	if w != null:
-		w.store_string(JSON.stringify({"seed": born, "born": int(Time.get_unix_time_from_system())}))
+		w.store_string(JSON.stringify({"seed": born, "born": Clock.wall_now_s()}))
 		w.close()
 	return born
 

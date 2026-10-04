@@ -134,7 +134,7 @@ func _ready() -> void:
 	last_sense_vector.fill(0.0)
 	anchor_grav = Vector3(0.0, -9.8, 0.0)
 	filtered_grav = anchor_grav
-	var time_dict = Time.get_time_dict_from_system()
+	var time_dict = Clock.the().local_time()
 	solar_hour = float(time_dict.get("hour", 12)) + float(time_dict.get("minute", 0)) / 60.0
 	_classify_both_trigrams()
 
@@ -171,11 +171,11 @@ func inject_manual_state(bits: int, _moving_line: int = -1) -> void:
 	kinetic_excitation = 0.0
 	for i in range(6):
 		line_strains[i] = 0.0
-	last_mutation_time = Time.get_ticks_msec() * 0.001 + 2.5
+	last_mutation_time = Clock.now_ms() * 0.001 + 2.5
 
 
 func _process(delta: float) -> void:
-	var now: float = Time.get_ticks_msec() * 0.001
+	var now: float = Clock.now_ms() * 0.001
 	
 	# 1. Raw sensor acquisition & smoothing
 	var raw_acc: Vector3 = Input.get_accelerometer()
@@ -202,7 +202,7 @@ func _process(delta: float) -> void:
 		
 	_sample_hardware_extensions()
 	
-	var time_dict = Time.get_time_dict_from_system()
+	var time_dict = Clock.the().local_time()
 	solar_hour = float(time_dict.get("hour", 12)) + float(time_dict.get("minute", 0)) / 60.0
 
 	## W10a -- THE ORACLE IS NO LONGER A HALTERES PRODUCER. It used to publish
@@ -572,7 +572,7 @@ func _check_substrate_punishments() -> void:
 
 
 func get_moon_phase() -> Dictionary:
-	var now_unix: int = int(Time.get_unix_time_from_system())
+	var now_unix: int = Clock.wall_now_s()
 	var synodic_month: float = 29.53058867 * 86400.0
 	var diff: float = float(now_unix - 1704974220)
 	var ratio: float = fposmod(diff, synodic_month) / synodic_month

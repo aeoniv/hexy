@@ -3,7 +3,7 @@ extends RefCounted
 
 ## ONE ANCHOR PAIR PER SESSION (frozen doc S1.6, S2.1 `clock_anchor_*`).
 ##
-## `anchor_mono` (this session's `Time.get_ticks_usec()/1e6` clock, read only
+## `anchor_mono` (this session's `Clock.seconds()` clock, the one clock, read only
 ## here in the adapter layer) is paired, at the same instant, with
 ## `anchor_elapsed_ns` (the plugin's `SystemClock.elapsedRealtimeNanos()`,
 ## read via `IxMnn.get_system_anchor_json()` through `Seam.ixmnn()`). Every

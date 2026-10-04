@@ -35,7 +35,7 @@ func append(receipt: Dictionary) -> Dictionary:
 		row["request_id"] = crypto.generate_random_bytes(16).hex_encode()
 	row["owner_event_id"] = String(row.get("event_id", ""))
 	row["event_id"] = crypto.generate_random_bytes(16).hex_encode()
-	row["at"] = int(Time.get_unix_time_from_system() * 1000.0)
+	row["at"] = Clock.wall_now_ms()
 	row["card_id"] = String(row.get("card_id", ""))
 	row["skill_id"] = String(row.get("skill_id", ""))
 	row["peer_id"] = String(row.get("peer_id", ""))

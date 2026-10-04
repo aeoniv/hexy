@@ -12,7 +12,8 @@ extends RefCounted
 ##   HexyGauge.king_wen (senses)          KingWen (q6)             preload core/iching/king_wen.gd
 ##   HexyStore.character_script (journal) Character (brain)        preload brain/character.gd
 ##   Consents.store (senses)              SafeWrite (journal)      preload core/safe_write.gd
-##   Character.msg_schema (brain)         HexyMsg (mesh)           called HexyMsg (core/msg.gd)
+##   OracleTendency.day_source (q6)       Clock.local_day_now (the one clock) (B1) read the UTC unix day itself
+##   Character.msg_schema (brain)        HexyMsg (mesh)           called HexyMsg (core/msg.gd)
 ##   HexyStore.msg_schema (journal)       HexyMsg (mesh)           called HexyMsg (core/msg.gd)
 ##   WatcherOutput.msg_schema (senses)    HexyMsg (mesh)           called HexyMsg (core/msg.gd)
 ##   HexyAddon.msg_schema (senses)        HexyMsg (mesh)           called HexyMsg (core/msg.gd) in add-ons
@@ -82,6 +83,7 @@ extends RefCounted
 ## >>> tests/mesh/test_no_surprise_network.gd pins it.
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
+const OracleTendencyScript = preload("res://scripts/logic/q6/oracle_tendency.gd")
 const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -127,6 +129,7 @@ static func wire() -> void:
 	GaugeScript.king_wen = KingWenScript
 	HexyStoreScript.character_script = CharacterScript
 	ConsentsScript.store = SafeWriteScript
+	OracleTendencyScript.day_source = Callable(Clock, "local_day_now")
 	CharacterScript.msg_schema = HexyMsgScript
 	HexyStoreScript.msg_schema = HexyMsgScript
 	WatcherOutputScript.msg_schema = HexyMsgScript

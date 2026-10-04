@@ -130,9 +130,9 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var mb: InputEventMouseButton = event
 		if mb.pressed:
-			press(mb.position, Time.get_ticks_msec())
+			press(mb.position, Clock.now_ms())
 		else:
-			release(Time.get_ticks_msec())
+			release(Clock.now_ms())
 		accept_event()
 
 
@@ -144,7 +144,7 @@ func press(p: Vector2, now_ms: int) -> void:
 
 
 func _process(_dt: float) -> void:
-	poll_long(Time.get_ticks_msec())
+	poll_long(Clock.now_ms())
 
 
 func poll_long(now_ms: int) -> void:

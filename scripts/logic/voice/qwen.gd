@@ -12,7 +12,8 @@ extends Node
 ##     with the store's surface (head_bits/body_bits/primary, head/body/
 ##     hexagram/machine/human/last_flip, set_answer, hexagram_changed,
 ##     get_character). The shell binds the real HexyStore, as the frozen app did.
-##   - Clock.now_ms() (scripts/core/clock.gd, senses) was Time.get_ticks_msec()
+##   - Clock.now_ms() (scripts/core/clock.gd, senses) was the engine's ticks;
+##     (B1) it is the one clock again, scripts/logic/senses/clock.gd
 ##     and nothing else; it is called directly. Same numbers.
 ##   - HexyConfig.peek() (scripts/core/config.gd) is HANDED IN as `config`
 ##     (any Object with get_value(key)). Null -- the default, and every run
@@ -348,7 +349,7 @@ func ask(question: String, automatic: bool = false) -> Signal:
 	_busy = true
 	_active_result = result
 	_stream = ""
-	_ask_started_ms = Time.get_ticks_msec()
+	_ask_started_ms = Clock.now_ms()
 	_ask_figure_bits = _store.primary() if _store != null else 0
 	_ask_figure_key = _figure_key()
 	_ask_is_thought = automatic
@@ -386,7 +387,7 @@ func thought() -> bool:
 	if busy():
 		_owe(0)
 		return false
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if now - _last_thought_ms < COOLDOWN_MS:
 		_owe(COOLDOWN_MS - (now - _last_thought_ms))
 		return false
@@ -400,7 +401,7 @@ func _speak() -> bool:
 		_owe(250)
 		return false
 	_owed = false
-	_last_thought_ms = Time.get_ticks_msec()
+	_last_thought_ms = Clock.now_ms()
 	_spoken_key = key
 	_thoughts += 1
 	thought_started.emit(THOUGHT_QUESTION)
@@ -436,7 +437,7 @@ func _settle() -> void:
 	_owed = false
 	if _figure_key() == _spoken_key:
 		return
-	var left: int = COOLDOWN_MS - (Time.get_ticks_msec() - _last_thought_ms)
+	var left: int = COOLDOWN_MS - (Clock.now_ms() - _last_thought_ms)
 	if left > 0:
 		_owe(left)
 		return
@@ -538,7 +539,7 @@ func _on_done(text: String) -> void:
 		_store.set_answer(out)
 	var backend: String = _mnn.backend_name() if _mnn != null else "none"
 	var live: bool = _ask_was_live
-	var elapsed_ms: int = Time.get_ticks_msec() - _ask_started_ms
+	var elapsed_ms: int = Clock.now_ms() - _ask_started_ms
 	print("hexy.qwen backend=%s live=%s ms=%d chars=%d fallback=%s" % [
 		backend, live, elapsed_ms, model_chars, fell_back])
 	if not obsolete_thought:

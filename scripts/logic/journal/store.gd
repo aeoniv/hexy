@@ -143,7 +143,7 @@ func _on_character_line_opened(line: int) -> void:
 		"line": line - 1,
 		"to_yang": true,
 		"reason": meta.get("transmitter", "open"),
-		"when": Time.get_ticks_msec()  # frozen: Clock.now_ms(), which is exactly this
+		"when": Clock.now_ms()  # frozen: Clock.now_ms(), which is exactly this
 	})
 
 
@@ -153,7 +153,7 @@ func _on_character_line_closed(line: int) -> void:
 		"line": line - 1,
 		"to_yang": false,
 		"reason": meta.get("transmitter", "closed"),
-		"when": Time.get_ticks_msec()  # frozen: Clock.now_ms(), which is exactly this
+		"when": Clock.now_ms()  # frozen: Clock.now_ms(), which is exactly this
 	})
 
 
@@ -186,7 +186,7 @@ func note_cast(kind: String = "cast_confirmed", c: Dictionary = {}) -> float:
 	if _bus == null or msg_schema == null:
 		return 0.0
 	var ok: bool = bool(_bus.publish("/sense", msg_schema.call("sense", "words", "cast",
-		Time.get_ticks_usec() * 1000, 1.0, {"kind": kind})))
+		Clock.now_ns(), 1.0, {"kind": kind})))
 	return 1.0 if ok else 0.0
 
 

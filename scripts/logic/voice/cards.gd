@@ -617,7 +617,7 @@ class CardStream:
 		if not _make_room():
 			return false
 		_next_id += 1
-		card["card_id"] = "%d:%d" % [int(Time.get_unix_time_from_system() * 1000.0), _next_id]
+		card["card_id"] = "%d:%d" % [Clock.wall_now_ms(), _next_id]
 		cards.append(card.duplicate(true))
 		return true
 

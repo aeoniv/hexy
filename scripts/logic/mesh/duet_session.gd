@@ -28,8 +28,8 @@ const APPLIED := 1
 const WAIT := 2
 const DUP := 3
 
-var clock_ms: Callable = func(): return Time.get_ticks_msec()
-var wall_ms: Callable = func(): return int(Time.get_unix_time_from_system() * 1000.0)
+var clock_ms: Callable = func(): return Clock.now_ms()
+var wall_ms: Callable = func(): return Clock.wall_now_ms()
 var _fabric: MeshFabric = null
 var _sessions: Dictionary = {}
 var _seen: Dictionary = {}
@@ -193,7 +193,7 @@ func recognize_local(sid: String, values: PackedFloat32Array) -> Dictionary:
 			or not bool(s["ready"].get(s["guest"], false)):
 		return {}
 	var score: Dictionary = lesson.score(values)
-	var cue: Dictionary = _DuetCue.from_lesson(lesson, score, Time.get_ticks_usec() * 1000)
+	var cue: Dictionary = _DuetCue.from_lesson(lesson, score, Clock.now_ns())
 	if not cue.is_empty():
 		_issued_cues[sid] = cue.duplicate(true)
 	return cue

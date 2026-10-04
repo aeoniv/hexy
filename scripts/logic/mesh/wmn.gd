@@ -61,7 +61,7 @@ const HexyTopicScript := preload("res://scripts/logic/mesh/topic.gd")
 ##                           corners (mesh.q6_topk 8). (The frozen file read
 ##                           topk 0 -- all 64 -- only when no HexyConfig
 ##                           instance existed, i.e. in headless tests.)
-## The chirp stamps read Time.get_ticks_msec(), which is what the frozen
+## The chirp stamps read Clock.now_ms() (B1: the one clock), which is what the frozen
 ## Clock.now_ms() (scripts/core/clock.gd, not mesh) returns.
 static var relation_script: Script = null
 static var cast_script: Script = null
@@ -359,7 +359,7 @@ func send_chirp() -> void:
 	fabric.emit_event(WIRE_KIND,
 		{WIRE_KEY: Envelope6.to_wire(Envelope6.KIND_CHIRP,
 			int(_self_h.get("bits", 0)),
-			{"s": Time.get_ticks_msec(), "e": echo})},
+			{"s": Clock.now_ms(), "e": echo})},
 		CHIRP_TTL)
 
 
@@ -497,7 +497,7 @@ static func phase_gap(a: float, b: float) -> float:
 
 func _take_chirp(src: String, payload: Dictionary) -> void:
 	var t3 := int(payload.get("s", 0))
-	var t4 := Time.get_ticks_msec()
+	var t4 := Clock.now_ms()
 	if absi(t3 - t4) > CHIRP_T3_WINDOW_MS:
 		return
 	if _chirp_last_ms.has(src) and t4 - int(_chirp_last_ms[src]) < CHIRP_MIN_GAP_MS:
