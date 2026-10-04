@@ -9,14 +9,14 @@ extends SceneTree
 ##     reason; another key order, a JSON round trip or the parents' order keep
 ##     the id (graph law); a Hexy is the SHA-256 of its key, so an entry in a
 ##     Hexy's name under another key is refused; an entry whose parent this
-##     web lacks waits and counts nothing;
+##     web lacks is refused with its missing parent and can be offered again;
 ##   - parents from the newest tips;
 ##   - the mint rule: six lines in one local day mint six, the seventh is
 ##     refused, the next local day mints again; a tap, typed text or a timer
 ##     mints nothing; nothing at install;
 ##   - the one-coin payment and its refusals (no coin, no link, no skill);
-##   - saved, loaded and merged again: unchanged; a tampered file loads
-##     without the tampered entry; a write that fails moves nothing.
+##   - saved, loaded and merged again: unchanged; a tampered file faults
+##     without taking a partial history; a write that fails moves nothing.
 ## Keys and files go in this test's scratch folder (tests/support/scratch.gd).
 
 const Tangle := preload("res://scripts/logic/journal/tangle.gd")
@@ -284,16 +284,14 @@ func _ids_and_signatures() -> void:
 	r = c.append({"kind": "mint"})
 	check(not bool(r.ok), "not an entry: refused (%s)" % String((r.refused[0] as Dictionary).why))
 
-	# An unknown parent: the entry waits, and counts nothing.
+	# An unknown parent is refused without being remembered.
 	var nowhere: String = Tangle.sha256_hex("nowhere")
 	var orphan: Dictionary = Tangle.make_entry("mint", _idc, "", 1, 9, "walk", 5, [nowhere, ""], Ledger.public_key(_kc))
 	Tangle.sign_entry(orphan, _kc)
 	r = c.append(orphan)
-	var w: Array = r.get("waiting", [])
-	check(bool(r.ok) and not c.has(String(orphan.id)) and w.size() == 1 and String((w[0] as Dictionary).id) == String(orphan.id)
-		and _list((w[0] as Dictionary).missing) == [nowhere] and c.balance(_idc) == 0,
-		"an entry naming a parent this web lacks: not taken, it waits for that parent and counts nothing")
-	check(_list(c.lacking([orphan.id, nowhere])) == [nowhere], "it is not asked for again; its parent is")
+	check(not bool(r.ok) and not c.has(String(orphan.id)) and String((r.refused[0] as Dictionary).why).contains(nowhere)
+		and c.balance(_idc) == 0, "an unknown parent is named in the refusal; the child counts nothing")
+	check(_list(c.lacking([orphan.id, nowhere])) == [String(orphan.id), nowhere], "the child and its parent remain requestable")
 	check(c.size() == 2, "the web holds only what it took")
 
 
@@ -426,8 +424,7 @@ func _save_and_load() -> void:
 	_clock.advance_ms(1000)
 	check(bool(back.mint(_feed(5), day).ok) and not bool(back.mint(_feed(1), day).ok), "the loaded web goes on with its rule (line 1 already fed today)")
 
-	# A file changed behind the wallet's back loads without the changed entry
-	# and what grew from it.
+	# A file changed behind the wallet's back must not load only part of its web.
 	var doc: Dictionary = JSON.parse_string(text)
 	var rows: Array = doc.entries
 	(rows[1] as Dictionary)["act"] = "swim"
@@ -438,14 +435,10 @@ func _save_and_load() -> void:
 	f.close()
 	var bent: Tangle = _web("A", _ka, "bent/wallet.json")
 	got = bent.load_web()
-	var whys: Array = []
-	for x: Dictionary in got.refused:
-		whys.append(String(x.why).substr(0, 14))
-	check(bool(got.ok) and not bent.has(String((rows[1] as Dictionary).id)) and whys.has("bad id: its co"),
-		"a tampered entry is refused on load (%s)" % str(whys))
-	check(bent.size() < a.size() and bent.size() > 0, "the rest loads (%d of %d)" % [bent.size(), a.size()])
-	check(bent.size() + (got.waiting as Array).size() == (rows as Array).size() - 1,
-		"what grew from it waits for it, counting nothing (%d waiting)" % (got.waiting as Array).size())
+	check(not bool(got.ok) and bent.size() == 0 and bent.fault() != "",
+		"a tampered entry faults the entire file; no partial history loads")
+	check(not bent.save() and FileAccess.get_file_as_string(bent_file) == JSON.stringify(doc),
+		"the damaged file cannot be overwritten")
 
 	# A write that fails: the coin is not minted.
 	var blocker: String = _dir.path_join("blocked")

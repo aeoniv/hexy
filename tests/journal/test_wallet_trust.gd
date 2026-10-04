@@ -10,9 +10,8 @@ extends SceneTree
 ##      the same;
 ##   3. a file that cannot be read never clears the web held, and nothing is
 ##      written over it until a load succeeds;
-##   4. a child that comes before its parent, in another call, waits in a
-##      bounded set and is taken when the parent comes: one result however the
-##      entries are cut into batches;
+##   4. a child that comes before its parent is refused without being kept;
+##      another offer after its parents is taken regardless of attacker orphans;
 ##   5. a merge that cannot be written takes nothing and says so; the same
 ##      exchange again, once the file can be written, is taken and kept, and
 ##      the next load holds what was counted;
@@ -61,6 +60,8 @@ func _initialize() -> void:
 		_identity()
 		_one_rule()
 		_load_keeps()
+		_damaged_history()
+		_pending_union()
 		_batches()
 		_unsaved_merge()
 		_whole_numbers()
@@ -118,13 +119,6 @@ func _meet(p: Tangle, q: Tangle) -> int:
 		var got: Dictionary = Ledger.wallet_take(mine, _json(Ledger.wallet_give(theirs, want)))
 		moved += (got.get("added", []) as Array).size()
 	return moved
-
-
-func _waits(got: Dictionary, id: String) -> bool:
-	for w: Variant in got.get("waiting", []):
-		if w is Dictionary and String((w as Dictionary).get("id", "")) == id:
-			return true
-	return false
 
 
 # -- 1. a Hexy is the SHA-256 of its key ------------------------------------------------
@@ -271,6 +265,73 @@ func _load_keeps() -> void:
 	check(bool(back.load_web().ok) and back.balance(back.me) == 4 and back.ids() == w.ids(), "the next launch reads all four")
 
 
+func _damaged_history() -> void:
+	_clock.set_wall_ms(WALL0 + 60 * HOUR)
+	var day: Dictionary = _clock.local_day()
+	var file: String = _dir.path_join("damage/wallet.json")
+	var maker: Tangle = Tangle.new("A", _ka, file)
+	var mint: Dictionary = maker.mint(_feed(1), day)
+	_clock.advance_ms(1000)
+	var pay: Dictionary = maker.pay(Ledger.hexy_id(_kb), "wave", [Ledger.hexy_id(_kb)])
+	check(bool(mint.ok) and bool(pay.ok) and maker.balance(maker.me) == 0, "a minted coin was spent and saved")
+	if not (bool(mint.ok) and bool(pay.ok)):
+		return
+	var good_backup: String = FileAccess.get_file_as_string(file + ".bak")
+	var good_primary: String = FileAccess.get_file_as_string(file)
+	check(good_backup != "" and good_primary != "" and good_backup != good_primary,
+		"the backup is older than the saved payment")
+	var doc: Dictionary = JSON.parse_string(good_primary)
+	var rows: Array = doc["entries"]
+	for row: Dictionary in rows:
+		if String(row["id"]) == String(pay.id):
+			row["act"] = "damaged"
+	_write(file, JSON.stringify(doc))
+	var reader: Tangle = Tangle.new("A", _ka, file)
+	var got: Dictionary = reader.load_web()
+	check(not bool(got.ok) and reader.fault() != "" and bool(got.get("backup_available", false))
+		and reader.balance(reader.me) == 0 and reader.size() == 0,
+		"a damaged payment faults the file; the older backup cannot revive the coin")
+	check(not reader.save() and FileAccess.get_file_as_string(file + ".bak") == good_backup,
+		"a fault cannot replace the good backup")
+	doc = JSON.parse_string(good_primary)
+	doc["waiting"] = "wrong shape"
+	_write(file, JSON.stringify(doc))
+	got = reader.load_web()
+	check(not bool(got.ok) and reader.fault() != "" and reader.balance(reader.me) == 0,
+		"a non-array waiting field faults the complete file")
+	_write(file, good_primary)
+	got = reader.load_web()
+	check(bool(got.ok) and reader.fault() == "" and reader.has(String(pay.id)) and reader.balance(reader.me) == 0,
+		"the complete repaired file restores the payment")
+
+
+func _pending_union() -> void:
+	_clock.set_wall_ms(WALL0 + 66 * HOUR)
+	var day: Dictionary = _clock.local_day()
+	var file: String = _dir.path_join("union/wallet.json")
+	var w: Tangle = Tangle.new("A", _ka, file)
+	var mint: Dictionary = w.mint(_feed(1), day)
+	var older: String = FileAccess.get_file_as_string(file)
+	_clock.advance_ms(1000)
+	var pay: Dictionary = w.pay(Ledger.hexy_id(_kb), "wave", [Ledger.hexy_id(_kb)])
+	if not (bool(mint.ok) and bool(pay.ok)):
+		check(false, "the union scenario has a mint and a payment")
+		return
+	_write(file, "{ broken")
+	var failed: Dictionary = w.load_web()
+	check(not bool(failed.ok) and w.fault() != "" and w.has(String(pay.id)),
+		"an unreadable file faults the wallet without losing its memory payment")
+	_write(file, older)
+	var got: Dictionary = w.load_web()
+	check(bool(got.ok) and bool(got.get("pending_save", false)) and w.needs_save()
+		and w.has(String(pay.id)) and w.balance(w.me) == 0,
+		"a valid older file leaves the memory-only payment pending save")
+	check(w.save() and not w.needs_save(), "the next save persists the union")
+	var back: Tangle = Tangle.new("A", _ka, file)
+	check(bool(back.load_web().ok) and back.has(String(pay.id)) and back.balance(back.me) == 0,
+		"a restart still sees the spent coin")
+
+
 # -- 4. a child before its parent, in another call ----------------------------------------
 
 func _batches() -> void:
@@ -296,29 +357,31 @@ func _batches() -> void:
 	var walk: Array = whole.entries()
 	check(walk.size() == 7 and whole.voids().is_empty(), "three webs: seven entries, one walk (%d)" % walk.size())
 
-	# The newest entry and its parents, given child first, one call each.
+	# The newest entry is refused until its parents have arrived.
 	var child: Dictionary = walk[walk.size() - 1]
 	var o: Tangle = Tangle.new("", null, "")
 	var first: Dictionary = o.merge(_json([child]))
-	check(bool(first.ok) and not o.has(String(child.id)) and _waits(first, String(child.id)),
-		"a child that comes before its parent is not refused: it waits ('%s')" % _why(first))
-	check(o.balances().is_empty(), "and counts nothing while it waits")
+	check(not bool(first.ok) and not o.has(String(child.id)) and _why(first).contains("missing parents")
+		and o.lacking([String(child.id)]).size() == 1,
+		"a child before its parents is refused and remains requestable")
+	check(o.balances().is_empty(), "and counts nothing while refused")
 	var rest: Array = walk.slice(0, walk.size() - 1)
 	rest.reverse()
 	for e: Dictionary in rest:
 		o.merge(_json([e]))
+	o.merge(_json(walk))
 	check(o.has(String(child.id)) and _view(o) == _view(whole),
-		"its parents come, each in its own call, children first: it is taken, and the web is the one of a single batch")
+		"after its parents, a second offer admits the child and gives the one web")
 
-	# What waits is kept with the web: a launch between child and parent.
+	# A refused child is requestable across a launch.
 	var file: String = _dir.path_join("wait/wallet.json")
 	var k1: Tangle = Tangle.new("K", _ka, file)
 	var kept: Dictionary = k1.merge(_json([child]))
 	var k2: Tangle = Tangle.new("K", _ka, file)
 	var back: Dictionary = k2.load_web()
-	check(bool(kept.get("saved", false)) and bool(back.ok) and _waits(back, String(child.id)) and k2.size() == 0,
-		"a child waiting is written with the web, and waits again after the next launch")
-	k2.merge(_json(walk.slice(0, walk.size() - 1)))
+	check(not bool(kept.ok) and bool(back.ok) and k2.size() == 0 and k2.lacking([String(child.id)]).size() == 1,
+		"a refused child is still requested after the next launch")
+	k2.merge(_json(walk))
 	check(k2.has(String(child.id)) and _view(k2) == _view(whole), "its parents come after the launch: it is taken")
 
 	# Every cut into batches gives the one web.
@@ -332,29 +395,34 @@ func _batches() -> void:
 		for k: Variant in cut:
 			x.merge(_json(rev.slice(at, at + int(k))))
 			at += int(k)
+		x.merge(_json(walk))
 		views[_view(x)] = true
-	check(views.size() == 1 and views.has(_view(whole)), "cut %s, children first: one web every time" % str(cuts))
+	check(views.size() == 1 and views.has(_view(whole)), "cut %s, children first then reoffered: one web every time" % str(cuts))
 
-	# The wait is bounded: past the bound an orphan is refused aloud.
-	var script: Script = Tangle
-	var cap: int = int(script.get_script_constant_map().get("WAIT_MAX", 0))
-	check(cap > 0, "the entries waiting for their parents are bounded (%d)" % cap)
-	if cap <= 0:
-		return
+	# Attacker orphans cannot occupy admission slots for an honest child.
 	var pk_c: String = Ledger.public_key(_kc)
 	var orphans: Array = []
-	for i: int in range(cap + 1):
+	for i: int in range(300):
 		var e: Dictionary = Tangle.make_entry("mint", c.me, "", 1 + i % 6, int(day.day) + 10 + i, "walk", _clock.wall_ms() + i,
 			[Tangle.sha256_hex("nowhere %d" % i), ""], pk_c)
 		Tangle.sign_entry(e, _kc)
 		orphans.append(e)
 	var y: Tangle = Tangle.new("", null, "")
-	var said: Array = []
-	y.refused.connect(func(why: String) -> void: said.append(why))
 	var full: Dictionary = y.merge(_json(orphans))
-	check((full.get("waiting", []) as Array).size() == cap and (full.refused as Array).size() == 1 and said.size() == 1,
-		"%d orphans: %d wait, the last is refused aloud ('%s')" % [cap + 1, (full.get("waiting", []) as Array).size(), _why(full)])
-	check(y.size() == 0 and y.balances().is_empty(), "and none of them counts")
+	check((full.refused as Array).size() == orphans.size() and y.waiting().is_empty() and y.size() == 0,
+		"300 attacker orphans cannot occupy the wallet's state")
+	var honest_parent: Dictionary = walk[0]
+	var honest_child: Dictionary = Tangle.make_entry("mint", c.me, "", 6, int(day.day) + 1000, "walk", _clock.wall_ms() + 1000,
+		[String(honest_parent.id), ""], pk_c)
+	Tangle.sign_entry(honest_child, _kc)
+	var before_parent: Dictionary = y.merge(_json([honest_child]))
+	y.merge(_json([honest_parent]))
+	var after_parent: Dictionary = y.merge(_json([honest_child]))
+	var z: Tangle = Tangle.new("", null, "")
+	z.merge(_json([honest_parent, honest_child]))
+	check(not bool(before_parent.ok) and _why(before_parent).contains(String(honest_parent.id))
+		and bool(after_parent.ok) and y.has(String(honest_child.id)) and _view(y) == _view(z),
+		"after attacker orphans, reoffering the honest child after its parent converges")
 
 
 # -- 5. a merge is written, or says it is not ------------------------------------------------

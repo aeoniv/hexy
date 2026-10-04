@@ -144,7 +144,8 @@ func _three_webs() -> void:
 	var webs: Array = [a, b, c]
 	check(a.size() == 5 and b.size() == 5 and c.size() == 2 and a.ids() != b.ids(), "three webs apart: A and B hold 5 entries each, not the same 5; C holds 2")
 
-	# Into a fourth phone, in every order, each batch children first.
+	# Into a fourth phone, in every order, each batch children first. Reoffer
+	# the complete set after missing parents have arrived.
 	var views: Dictionary = {}
 	var first: Tangle = null
 	for perm: Array in PERMS:
@@ -154,10 +155,14 @@ func _three_webs() -> void:
 			var batch: Array = (webs[i] as Tangle).entries()
 			batch.reverse()
 			refused += ((o.merge(_json(batch)) as Dictionary).refused as Array).size()
+		var complete: Array = []
+		for web: Tangle in webs:
+			complete.append_array(web.entries())
+		o.merge(_json(complete))
 		views[_view(o)] = true
 		if first == null:
 			first = o
-		check(refused == 0 and o.size() == 9, "merged in the order %s, children first: 9 entries, none refused" % str(perm))
+		check(o.size() == 9, "merged in the order %s, children first then reoffered: 9 entries (%d early refusals)" % [str(perm), refused])
 	check(views.size() == 1, "every order gives one result: the same ids, walk and balances (%d results)" % views.size())
 	check(first.balances() == {_ida: 3, _idb: 2, _idc: 2} and first.voids().is_empty(),
 		"the balances, walked: A 3, B 2, C 2 (%s)" % str(first.balances()))

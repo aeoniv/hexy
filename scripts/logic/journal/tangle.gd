@@ -39,14 +39,13 @@ extends RefCounted
 ## 2^53 - 1 either way); any other number refuses the entry. So the entry kept
 ## spells exactly the bytes that were hashed and signed.
 ##
-## TAKEN, WAITING OR REFUSED ALOUD. An entry comes in through merge() (append()
+## TAKEN OR REFUSED ALOUD. An entry comes in through merge() (append()
 ## is merge of one) or load_web(). It is refused, with the reason (the
 ## `refused` signal, the result and refusals()), when it is not an entry,
 ## moves other than one coin, names no line or no skill, has a bad id, an
 ## author that is not its key's, or a bad signature. An entry whose parents
-## this web does not hold yet WAITS (at most WAIT_MAX, kept with the web, never
-## counted) and is taken when they come, in the same call or a later one: how
-## the entries were cut into batches changes nothing. A payment the payer
+## this web does not hold yet is refused with the missing ids and is not
+## remembered. It can be offered again after its parents. A payment the payer
 ## cannot cover is refused at the tap (pay()); one that comes from another
 ## phone is kept and moves nothing (below), because whether it is covered
 ## depends on entries this phone may not hold yet.
@@ -105,9 +104,6 @@ const LINES := 6
 ## RSA-2048: a signature is 256 bytes.
 const SIG_BYTES := 256
 const KEEP_REFUSALS := 32
-## The most entries that wait for their parents. Past it an entry is refused
-## aloud; it is still lacking, so it is asked for again at the next meeting.
-const WAIT_MAX := 256
 ## A name (the label) is at most 64 bytes of UTF-8.
 const NAME_BYTES := 64
 ## The largest whole number a JSON number carries exactly: 2^53 - 1.
@@ -129,8 +125,6 @@ var _key: CryptoKey = null
 var _pk: String = ""
 ## id -> the entry, as canonical() reads it
 var _by_id: Dictionary = {}
-## id -> an entry checked on its own whose parents this web does not hold yet
-var _waiting: Dictionary = {}
 var _dirty: bool = true
 var _order: Array[String] = []
 ## id -> {"moves": bool, "why": String}
@@ -141,6 +135,8 @@ var _refusals: Array[String] = []
 ## Why the file at `path` could not be read; "" when it could, or is absent.
 ## While it is set nothing is written and nothing is taken in.
 var _fault: String = ""
+## The web in memory contains entries absent from the readable file.
+var _pending_save: bool = false
 
 
 ## `p_name` is the name its person gave this Hexy (a label only); `key` is this
@@ -445,26 +441,25 @@ func entries_for(wanted: Array) -> Array:
 	return out
 
 
-## Of the ids offered, the ones this web lacks (neither held nor waiting), in
+## Of the ids offered, the ones this web lacks, in
 ## the order offered.
 func lacking(offered: Array) -> Array[String]:
 	var out: Array[String] = []
 	for v: Variant in offered:
 		var id: String = str(v)
-		if id == "" or _by_id.has(id) or _waiting.has(id) or out.has(id):
+		if id == "" or _by_id.has(id) or out.has(id):
 			continue
 		out.append(id)
 	return out
 
 
-## The entries waiting for their parents, by id: [{id, missing: [parent ids]}].
+## Missing-parent entries are not kept and remain requestable.
 func waiting() -> Array:
-	var keys: Array = _waiting.keys()
-	keys.sort()
-	var out: Array = []
-	for id: String in keys:
-		out.append({"id": id, "missing": _missing(_waiting[id])})
-	return out
+	return []
+
+
+func needs_save() -> bool:
+	return _pending_save
 
 
 ## Why the file could not be read; "" when it could. While it is not "",
@@ -624,12 +619,12 @@ func append(entry: Dictionary) -> Dictionary:
 
 ## THE MERGE (Wallet.merge): a union by id. Each entry is checked on its own
 ## (shape, id, author, signature: the same on every phone), then taken once
-## both its parents are held, whatever order and whatever call they came in;
-## until then it waits. With a path, what was taken is written before it
+## both its parents are held or included in the same batch. An entry still
+## missing parents is refused and remains requestable. With a path, it is written before it
 ## counts: a merge that cannot be written takes nothing and says so.
 ## {ok (nothing refused, and written when there is a path), added: [ids],
-##  duplicates, refused: [{id, why}], waiting: [{id, missing}] (of this call's
-##  entries), void: [{id, why}] (added and moving nothing), changed: [{id,
+##  duplicates, refused: [{id, why}], waiting: [] (compatibility),
+##  void: [{id, why}] (added and moving nothing), changed: [{id,
 ##  moves, why}] (entries held before whose effect the new ones changed),
 ##  saved, reason (when nothing was taken)}
 func merge(entries_in: Array) -> Dictionary:
@@ -641,14 +636,12 @@ func merge(entries_in: Array) -> Dictionary:
 	_walk()
 	var before: Dictionary = _effect.duplicate(true)
 	var held: Dictionary = _by_id.duplicate()
-	var waited: Dictionary = _waiting.duplicate()
 	var got: Dictionary = _take(entries_in)
 	got["saved"] = false
-	var grew: bool = not (got["added"] as Array).is_empty() or not (got["waiting"] as Array).is_empty()
-	if grew and path != "":
+	var grew: bool = not (got["added"] as Array).is_empty()
+	if (grew or _pending_save) and path != "":
 		if not save():
 			_by_id = held
-			_waiting = waited
 			_dirty = true
 			var not_written: String = "the wallet was not written: nothing was taken in"
 			_say(not_written)
@@ -665,8 +658,8 @@ func merge(entries_in: Array) -> Dictionary:
 
 
 ## Checks each entry on its own, then takes every entry whose parents are held
-## (this call's and the ones waiting from before, parents first); of this
-## call's entries the rest wait, while there is room. Writes nothing.
+## (parents first); entries still missing parents are refused with their
+## missing ids and are not remembered. Writes nothing.
 ## {ok, added, duplicates, refused, waiting}
 func _take(entries_in: Array) -> Dictionary:
 	var refused_out: Array = []
@@ -683,30 +676,17 @@ func _take(entries_in: Array) -> Dictionary:
 			refused_out.append(_refuse(String(e["id"]), why))
 			continue
 		var id: String = e["id"]
-		if _by_id.has(id) or _waiting.has(id) or came.has(id):
+		if _by_id.has(id) or came.has(id):
 			dup += 1
 			continue
 		came[id] = e
-	var pool: Dictionary = _waiting.duplicate()
-	pool.merge(came)
+	var pool: Dictionary = came.duplicate()
 	var added: Array[String] = _admit_ready(pool)
-	var still: Dictionary = {}
-	for id: String in _waiting:
-		if pool.has(id):
-			still[id] = pool[id]
-	var waiting_out: Array = []
-	for id: String in came:
-		if not pool.has(id):
-			continue
-		if still.size() >= WAIT_MAX:
-			refused_out.append(_refuse(id, "%d entries already wait for their parents: it is asked for again at the next meeting" % WAIT_MAX))
-			continue
-		still[id] = pool[id]
-		waiting_out.append({"id": id, "missing": _missing(pool[id])})
-	_waiting = still
+	for id: String in pool:
+		refused_out.append(_refuse(id, "missing parents: %s" % str(_missing(pool[id]))))
 	if not added.is_empty():
 		_dirty = true
-	return {"ok": refused_out.is_empty(), "added": added, "duplicates": dup, "refused": refused_out, "waiting": waiting_out}
+	return {"ok": refused_out.is_empty(), "added": added, "duplicates": dup, "refused": refused_out, "waiting": []}
 
 
 ## Takes out of `pool` every entry whose parents are held or taken before it,
@@ -851,11 +831,10 @@ func pay(to: String, skill: String, linked: Array) -> Dictionary:
 
 
 func _minted(by: String, line: int, day: int) -> bool:
-	for pool: Dictionary in [_by_id, _waiting]:
-		for id: String in pool:
-			var e: Dictionary = pool[id]
-			if String(e["kind"]) == KIND_MINT and String(e["by"]) == by and int(e["line"]) == line and int(e["day"]) == day:
-				return true
+	for id: String in _by_id:
+		var e: Dictionary = _by_id[id]
+		if String(e["kind"]) == KIND_MINT and String(e["by"]) == by and int(e["line"]) == line and int(e["day"]) == day:
+			return true
 	return false
 
 
@@ -899,49 +878,85 @@ func _drop(id: String) -> void:
 
 # -- kept on the phone ---------------------------------------------------------------
 
-## Writes the web to `path` through SafeWrite: the entries in the walk's order,
-## then the ones waiting for their parents, by id. Never over a file that
-## could not be read.
+## Writes the web to `path` through SafeWrite. Never over a file that could
+## not be read.
 func save() -> bool:
 	if path == "" or _fault != "":
 		return false
-	var keys: Array = _waiting.keys()
-	keys.sort()
-	var waits: Array = []
-	for id: String in keys:
-		waits.append((_waiting[id] as Dictionary).duplicate(true))
-	return SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": waits})
+	var written: bool = SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": []})
+	if written:
+		_pending_save = false
+	return written
 
 
-## Reads the web at `path` (an absent file is a fresh install: nothing) and
-## takes its entries in beside the ones held, each checked again as from any
-## phone: nothing held is let go. A file that is there and cannot be read, or
-## holds no web, leaves the web as it is and stops every write until a load
-## succeeds. {ok, loaded, refused: [{id, why}], waiting: [{id, missing}],
-## used_backup} | {ok: false, reason}.
+## Reads and validates the entire stored web before taking its union with
+## memory. A damaged primary faults the wallet even when its backup is valid;
+## the backup may be older than a spent payment. A valid older primary leaves
+## memory-only entries pending save. {ok, loaded, pending_save} or
+## {ok: false, reason, backup_available}.
 func load_web() -> Dictionary:
 	if path == "":
 		return {"ok": false, "reason": "no path"}
-	var read: Dictionary = SafeWrite.read_json(path)
+	var read: Dictionary = _read_web(path)
 	if not bool(read.get("ok", false)):
-		if String(read.get("error", "")) == "not_found":
+		if String(read.get("error", "")) == "not_found" and not FileAccess.file_exists(path + ".bak"):
 			_fault = ""
-			return {"ok": true, "loaded": 0, "refused": [], "waiting": [], "used_backup": false}
-		return _unreadable("the wallet could not be read: %s" % String(read.get("error", "")))
-	var value: Variant = read.get("value")
-	if not (value is Dictionary) or not ((value as Dictionary).get("entries") is Array):
-		return _unreadable("the wallet file holds no entries")
-	var rows: Array = ((value as Dictionary)["entries"] as Array).duplicate()
-	var waits: Variant = (value as Dictionary).get("waiting", [])
-	if waits is Array:
-		rows.append_array(waits as Array)
+			_pending_save = _pending_save or not _by_id.is_empty()
+			return {"ok": true, "loaded": 0, "refused": [], "waiting": [], "used_backup": false,
+				"pending_save": _pending_save}
+		var backup: Dictionary = _read_web(path + ".bak")
+		if not bool(backup.get("ok", false)):
+			return _unreadable("the wallet could not be read: %s; backup: %s" % [read.get("error", ""), backup.get("error", "")])
+		var damaged: Dictionary = _unreadable("the wallet could not be read: %s; a valid backup is available" % String(read.get("error", "")))
+		damaged["backup_available"] = true
+		damaged["loaded"] = 0
+		return damaged
+	var rows: Array = read["rows"]
+	var on_disk: Dictionary = {}
+	for row: Dictionary in rows:
+		on_disk[String(row["id"])] = true
+	var memory_only: bool = false
+	for id: String in _by_id:
+		if not on_disk.has(id):
+			memory_only = true
+			break
 	_walk()
 	var before: Dictionary = _effect.duplicate(true)
 	var got: Dictionary = _take(rows)
 	_fault = ""
+	_pending_save = memory_only
 	_effects(got, before)
 	return {"ok": true, "loaded": (got["added"] as Array).size(), "refused": got["refused"], "waiting": got["waiting"],
-		"used_backup": bool(read.get("used_backup", false))}
+		"used_backup": false, "pending_save": _pending_save}
+
+
+## Validate a whole file in isolation before it can change the held web.
+func _read_web(file: String) -> Dictionary:
+	if not FileAccess.file_exists(file):
+		return {"ok": false, "error": "not_found"}
+	var f: FileAccess = FileAccess.open(file, FileAccess.READ)
+	if f == null:
+		return {"ok": false, "error": "open_failed"}
+	var raw: String = f.get_as_text()
+	f.close()
+	var value: Variant = JSON.parse_string(raw)
+	if not (value is Dictionary):
+		return {"ok": false, "error": "invalid_json"}
+	var doc: Dictionary = value
+	if not is_whole(doc.get("v")) or int(doc["v"]) != VERSION or not (doc.get("entries") is Array) or not (doc.get("waiting") is Array):
+		return {"ok": false, "error": "wrong wallet fields"}
+	var rows: Array = (doc["entries"] as Array).duplicate()
+	rows.append_array(doc["waiting"] as Array)
+	var held: Dictionary = _by_id
+	var was_dirty: bool = _dirty
+	_by_id = {}
+	var checked: Dictionary = _take(rows)
+	var valid: bool = bool(checked["ok"]) and int(checked["duplicates"]) == 0 and _by_id.size() == rows.size()
+	_by_id = held
+	_dirty = was_dirty
+	if not valid:
+		return {"ok": false, "error": "invalid wallet entry"}
+	return {"ok": true, "rows": rows}
 
 
 ## The file is there and cannot be read: the web held stays as it is, and

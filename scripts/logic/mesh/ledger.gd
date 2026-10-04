@@ -102,7 +102,8 @@ static func wallet_summary(web: Tangle) -> Dictionary:
 	return {"m": SYNC_SUMMARY, "ids": web.ids()}
 
 
-## Of a linked Hexy's summary, the ids this web lacks.
+## Of a linked Hexy's summary, the ids this web lacks. An entry refused for
+## missing parents is not remembered, so the next meeting asks for it again.
 static func wallet_want(web: Tangle, summary: Dictionary) -> Dictionary:
 	var offered: Variant = summary.get("ids", [])
 	return {"m": SYNC_WANT, "ids": web.lacking(offered if offered is Array else [])}
