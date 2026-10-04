@@ -3,3 +3,6 @@
 
 # The brain pack's bytes are checksummed (SHA256SUMS): never convert line ends
 packs/** -text
+# Shell scripts run under bash on every machine
+*.sh text eol=lf
+android_plugin/gradlew text eol=lf

@@ -58,7 +58,14 @@ const APP_INPUTS: Array[Dictionary] = [
 ]
 
 
-## `sensor_capabilities` is the ixmnn/8 `sensor_capture_capabilities` envelope.
+## The version the ixmnn plugin answers (IxMnn.kt PLUGIN_VERSION, the one
+## `scripts/logic/voice/mnn_runtime.gd` REQUIRES and fly_connectome.gd pins).
+## Senses may not load voice, so it is named here once; the stray "ixmnn/8"
+## this file accepted until step B2 refused every real inventory report.
+## tests/android/test_plugin_versions.gd holds every copy to the Kotlin.
+const SENSOR_PLUGIN_VERSION: String = "ixmnn/9"
+
+## `sensor_capabilities` is the ixmnn `sensor_capture_capabilities` envelope.
 ## `surface_reports` is keyed by APP_INPUTS id or `motion.temporal.v1` and must
 ## contain an actual registration/validation disposition. `learning_capabilities`
 ## describes training software support; it never proves a trained personal model.
@@ -93,7 +100,7 @@ static func _base(definition: Dictionary) -> Dictionary:
 		"signal_kind": String(definition["signal_kind"]),
 		"planned_use": String(definition["use"]),
 		"limit": String(definition["limit"]),
-		"current_path": String(definition.get("current_path", "Android SensorManager / ixmnn/8")),
+		"current_path": String(definition.get("current_path", "Android SensorManager / " + SENSOR_PLUGIN_VERSION)),
 		"hardware_status": "unknown",
 		"hardware_reason": "No complete hardware inventory report was supplied",
 		"capture_status": "unknown",
@@ -373,7 +380,7 @@ static func _unplanned_standard_rows(report: Dictionary) -> Array[Dictionary]:
 			"family":"unplanned_standard", "signal_kind":String(first.get("reporting_mode", "unknown")),
 			"planned_use":"No personal-learning use is assigned",
 			"limit":"Discovered standard type has no reviewed learning semantics in this catalog",
-			"current_path":"Android SensorManager / ixmnn/8 inventory",
+			"current_path":"Android SensorManager / %s inventory" % SENSOR_PLUGIN_VERSION,
 			"sensor_type":type_id, "native_input_ids":capture["native_input_ids"],
 			"hardware_status":"present",
 			"hardware_reason":"Reported by the complete Android sensor inventory",
@@ -387,7 +394,7 @@ static func _unplanned_standard_rows(report: Dictionary) -> Array[Dictionary]:
 static func _valid_complete_sensor_report(report: Dictionary) -> bool:
 	if String(report.get("status", "")) != "complete" \
 			or String(report.get("provider", "")) != "android_sensor_manager" \
-			or String(report.get("plugin_version", "")) != "ixmnn/8" \
+			or String(report.get("plugin_version", "")) != SENSOR_PLUGIN_VERSION \
 			or not report.get("available", null) is bool or not bool(report["available"]) \
 			or not _json_int(report.get("schema_version", null)) or int(report["schema_version"]) != 1 \
 			or String(report.get("schema_id", "")) != SENSOR_SCHEMA \

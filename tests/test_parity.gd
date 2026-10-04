@@ -72,6 +72,13 @@ const OWN: PackedStringArray = [
 	"res://tests/senses/test_clock_stamps.gd",
 	"res://tests/brain/test_brain_realtime.gd",
 	"res://tests/brain/test_brain_still_realpack.gd",
+	# build-order B2 (the Android build): the port's own, no frozen source test
+	"res://tests/android/test_android_manifest.gd",
+	"res://tests/android/test_manifest_patch.gd",
+	"res://tests/android/test_aar_preflight.gd",
+	"res://tests/android/test_version_stamp.gd",
+	"res://tests/android/test_plugin_versions.gd",
+	"res://tests/voice/test_plugin_seam_traps.gd",
 ]
 
 var failed: bool = false

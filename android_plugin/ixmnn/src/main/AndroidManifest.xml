@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<!-- No permission is declared here. The microphone this plugin reads
+	     (AudioCapture, opened by audio_capture_start while Hexy is on screen,
+	     during a sound skill or a shared act: D34) is declared once, by
+	     export_presets.cfg (permissions/record_audio), and only while this
+	     plugin is turned on in project.godot; a permission is declared in
+	     exactly one place (tests/android/test_android_manifest.gd).
+
+	     Removed in the port (build-order step B2), each with its reason:
+	       FOREGROUND_SERVICE, FOREGROUND_SERVICE_MICROPHONE and the
+	         HexyMicForegroundService element: the service that keeps Hexy
+	         running off screen comes with step B13; the microphone opens only
+	         while Hexy is on screen;
+	       POST_NOTIFICATIONS: the notification belonged to that service
+	         (step B13);
+	       ACTIVITY_RECOGNITION: no reader of the step sensors ships;
+	       RECORD_AUDIO: declared once, in export_presets.cfg. -->
+
+	<application>
+		<!-- See ixmesh's manifest: this meta-data is the only thing that makes
+		     Engine.has_singleton("IxMnn") true. -->
+		<meta-data
+			android:name="org.godotengine.plugin.v2.IxMnn"
+			android:value="com.ix64.hexy.mnn.IxMnn" />
+	</application>
+</manifest>
