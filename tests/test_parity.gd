@@ -89,6 +89,8 @@ const OWN: PackedStringArray = [
 	# build-order B17 / B18 (birth figure and match, pure parts)
 	"res://tests/q6/test_birth_figure.gd",
 	"res://tests/q6/test_match_rule.gd",
+	# (shots) the walk the picture tool takes through the eight states: the port's own
+	"res://tests/tools/test_shots_plan.gd",
 ]
 
 var failed: bool = false

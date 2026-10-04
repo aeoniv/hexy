@@ -54,3 +54,30 @@ Which B2 tests run where:
 - on the phone (B2 slice 3): the singleton answers, native parity, Teach Save,
   ten relaunches from recents.
 - the plugins' own Kotlin unit tests: `gradle -p android_plugin :ixmnn:testDebugUnitTest`.
+
+# Pictures of the eight states (the gate of every step that draws)
+`bash tools/shots.sh <root> <out folder> [--after-allow] [--size=WxH] [--limit=<s>]`
+starts the real app scene with a real renderer (never `--headless`: it draws
+nothing), in a 412 x 915 viewport (a phone's portrait; `--size` changes it),
+reaches each state with finger gestures (real mouse events on bare space: a
+swipe, a double tap, a wheel step, the gear; the route is the shortest walk
+the model's own rules allow, found by asking a scratch ScreenModel; the
+shell's own jump key 1-8 only where no walk of fingers leads there), waits for
+the turn to settle, checks that the screen drew that state, and saves
+`state-01.png` .. `state-08.png` in the out folder. A state it cannot reach is
+named on stderr, gets no file, and the exit code is 1; it never saves a
+picture of the wrong state under a state's name. It quits by itself (exit 0
+only with all eight), and a time limit (`--limit`, 120 s) closes the window
+whatever happens.
+- The Godot profile is redirected to a scratch folder on drive D: (emptied
+  before each run: `HEXY_SHOTS_PROFILE`, default D:/ix64-work/hexy-build/tmp),
+  so the pictures are of a fresh install and the real profile is never touched.
+- `--after-allow` takes the same eight after the Allow all control was pressed
+  through the shell's own action (the permission card's button when the ring
+  raised one, else 02's own Allow all button; on a computer no Android dialog
+  exists), to set the fresh screen beside the screen after the tap.
+- `--without=gear,key_8` takes gestures away: a control for the failure path
+  (08 then cannot be reached: it is named, no file, exit 1).
+- A window opens on the desktop for the run (ten to sixty seconds, by the
+  machine's load), small, and does not take the keyboard focus.
+- The walk is tested without a renderer: `tests/tools/test_shots_plan.gd`.
