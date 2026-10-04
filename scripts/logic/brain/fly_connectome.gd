@@ -1324,8 +1324,10 @@ func bus_tick(dt_sec: float) -> void:
 ## step late for it. The eye's frame is one frame: seen by the first step of
 ## its own interval, or, when its whole interval was shorter than a step and
 ## fell inside another's, by the next step (never an earlier one).
-## Owed time past MAX_CATCHUP_MS is STALE: dropped oldest first, counted as
-## skipped and said in a log line. A negative `elapsed_us` (a clock that went
+## Owed time past MAX_CATCHUP_MS is STALE: dropped oldest first with the samples
+## it was owed for (an interval cut by the drop loses its eye frame with the
+## dropped part: _drop_stale), counted as skipped and said in a log line that
+## says what went with it. A negative `elapsed_us` (a clock that went
 ## back) steps nothing, counts nothing as passed and is said aloud.
 ## Returns the steps run. With no network loaded nothing steps and nothing is
 ## counted.
@@ -1343,10 +1345,10 @@ func advance(sample: Dictionary, elapsed_us: int) -> int:
 	var cap_us: int = MAX_CATCHUP_MS * 1000
 	if _owed_us > cap_us:
 		var stale_us: int = _owed_us - cap_us
-		_drop_stale(stale_us)
-		_skip(stale_us, ("a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)) if elapsed_us > cap_us
-			else ("the script brain cannot keep up: %d ms owed; the oldest %d ms, stale, dropped with its samples"
-				% [(stale_us + cap_us) / 1000, stale_us / 1000]))
+		var gone: String = _drop_stale(stale_us)
+		_skip(stale_us, (("a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)) if elapsed_us > cap_us
+			else ("the script brain cannot keep up: %d ms owed; the oldest %d ms, stale"
+				% [(stale_us + cap_us) / 1000, stale_us / 1000])) + ", dropped with " + gone)
 	var step_s: float = float(_cell_step_us) / 1_000_000.0
 	var t0: int = Clock.now_us()
 	var ran: int = 0
@@ -1403,17 +1405,47 @@ func _consume_owed(us: int) -> void:
 			_owed.pop_front()
 
 
-## Stale owed time, dropped oldest first, with the samples it was owed for.
-func _drop_stale(us: int) -> void:
+## Stale owed time, dropped oldest first, WITH THE SAMPLES IT WAS OWED FOR. An
+## interval dropped whole takes its sample whole. An interval CUT (its oldest
+## part stale, the rest still owed) gives up the dropped part's share of its
+## sample: its eye frame -- one frame, seen by the interval's first step, which
+## lay in the dropped part -- goes with it, and only its levels (the motion,
+## the sixteen senses, the heading and the hour, held evenly over the interval)
+## are held over the part still owed, inside the interval's own time. A frame
+## carried from a swallowed interval for the next step goes too. So a dropped
+## event is never delivered late. Returns what went, for the log line.
+func _drop_stale(us: int) -> String:
 	_owed_us -= us
+	var whole: int = 0
+	var frames: int = 0
+	var cut_kept_us: int = -1
 	while us > 0 and not _owed.is_empty():
 		var head: Dictionary = _owed[0]
 		var take: int = mini(us, int(head["us"]))
 		head["us"] = int(head["us"]) - take
 		us -= take
+		var s: Dictionary = head["sample"]
+		var has_frame: bool = s.get("eye", null) != null
 		if int(head["us"]) <= 0:
+			whole += 1
+			if has_frame:
+				frames += 1
 			_owed.pop_front()
+		else:
+			cut_kept_us = int(head["us"])
+			if has_frame:
+				frames += 1
+				head["sample"] = _without_eye(s)
+	if _carried_eye != null:
+		frames += 1
 	_carried_eye = null
+	var said: String = "%d interval%s whole" % [whole, "" if whole == 1 else "s"]
+	if cut_kept_us >= 0:
+		said += " and one cut to its last %d ms (its levels held over that part only)" % (cut_kept_us / 1000)
+	if frames > 0:
+		said += "; %d eye frame%s dropped with %s, never seen late" % [frames, "" if frames == 1 else "s",
+			"it" if frames == 1 else "them"]
+	return "their samples: " + said
 
 
 ## A clock that went back: nothing stepped, nothing counted, said aloud.

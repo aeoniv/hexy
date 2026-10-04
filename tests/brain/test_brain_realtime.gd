@@ -20,7 +20,12 @@ extends SceneTree
 ##     counted as skipped, with its reason, never hidden;
 ##   - the step is the pack's own (config.json dt_ms);
 ##   - owed time is lived with the sample it was owed for, never the newest:
-##     long frames, a pause and a clock that jumps back (_owed_samples).
+##     long frames, a pause and a clock that jumps back (_owed_samples);
+##   - stale owed time takes its sample with it: an interval dropped whole
+##     takes its eye frame and its motion, an interval cut by the drop loses
+##     its eye frame with the dropped part and holds its motion over the part
+##     still owed only, so a dropped event is never delivered late
+##     (_stale_drop_takes_its_sample).
 
 const Ring = preload("res://scripts/integration/ring.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -44,6 +49,7 @@ class Rec extends FlyConnectome:
 	func feed(sample: Dictionary, dt_sec: float) -> void:
 		var cc: Dictionary = cell_clock()
 		seen.append({"mark": String(sample.get("mark", "")), "eye": sample.get("eye", null),
+			"accel": sample.get("accel", null),
 			"p_ms": float(cc.lived_ms) + float(cc.skipped_ms), "dt": dt_sec})
 		if clock != null and cost_ms > 0:
 			clock.advance_ms(cost_ms)
@@ -55,6 +61,7 @@ func _initialize() -> void:
 	_ten_minutes()
 	_gap()
 	_owed_samples()
+	_stale_drop_takes_its_sample()
 	FlyConnectomeScript.override_pack_dir = ""
 	Clock.use(null)
 	quit(1 if failed else 0)
@@ -176,8 +183,11 @@ func _owed_samples() -> void:
 		% [float(pre.owed_ms), dropped, str(cc.skip_why)])
 	var g_first: Dictionary = fc.seen[fc.seen.size() - 3]
 	check(String(g_first.mark) == "G" and is_equal_approx(float(g_first.p_ms), float(spans["G"][1]) - float(FlyConnectomeScript.MAX_CATCHUP_MS)),
-		"after the pause the cells live the gap's last %d ms, with the gap's own sample (first step at %.0f ms)"
+		"after the pause the cells live the gap's last %d ms, with the gap's own levels (first step at %.0f ms)"
 		% [FlyConnectomeScript.MAX_CATCHUP_MS, float(g_first.p_ms)])
+	check(g_first.eye == null and String(cc.skip_why).contains("one cut to its last %d ms" % FlyConnectomeScript.MAX_CATCHUP_MS)
+		and String(cc.skip_why).contains("eye frame dropped"),
+		"the gap's eye frame belonged to its dropped head: it went with it, and the log line says so (%s)" % str(cc.skip_why))
 
 	# Fast again: every owed step runs.
 	fc.cost_ms = 0
@@ -212,8 +222,9 @@ func _owed_samples() -> void:
 		"a 4 ms frame inside a step started earlier is seen by the next step, never an earlier one")
 
 	# THE LAW over every step taken: its sample's interval contains the
-	# moment the step starts; each eye frame is seen exactly once, and never
-	# before its interval.
+	# moment the step starts; each eye frame is seen at most once, and never
+	# before its interval; a frame whose interval's head was dropped (eyeG,
+	# the pause's) is never seen.
 	var outside: Array = []
 	var eyes: Dictionary = {}
 	for s in fc.seen:
@@ -226,10 +237,83 @@ func _owed_samples() -> void:
 			if float(s.p_ms) < float(spans[own][0]):
 				outside.append("eye %s@%.0f" % [s.eye, float(s.p_ms)])
 	check(outside.is_empty(), "every one of %d steps starts inside its own sample's interval (outside: %s)" % [fc.seen.size(), str(outside)])
-	check(eyes == {"eyeA": 1, "eyeG": 1, "eyeS": 1}, "each eye frame is seen exactly once (%s)" % str(eyes))
+	check(eyes == {"eyeA": 1, "eyeS": 1},
+		"each eye frame is seen exactly once, and the pause's eyeG, dropped with the gap's stale head, never (%s)" % str(eyes))
 	cc = fc.cell_clock()
 	check(is_equal_approx(float(cc.passed_ms), float(cc.lived_ms) + float(cc.skipped_ms) + float(cc.owed_ms)),
 		"passed = lived + skipped + owed, through slow ticks, a pause and a jump back")
+	Clock.use(null)
+
+
+## A DROPPED EVENT IS NEVER DELIVERED LATE (checker finding, batch1 fixes:
+## a partly dropped interval kept its eye frame, so a frame whose time was
+## dropped was seen later). Slow ticks (three 200 ms steps a tick) leave owed
+## time behind three intervals, oldest first: X (its frame already seen by its
+## first step), W (8 ms, a frame, never stepped) and M (a frame and a motion
+## shock). A long tick N pushes the owed time 1364 ms past the cap: X and W are
+## dropped whole, and M is CUT -- its first 500 ms dropped, its last 500 ms
+## still owed. M's frame lay at its start, in the dropped part: it must never
+## be seen. M's motion is a level held evenly over M: it may reach only the
+## steps that start in M's kept 500 ms (ceil(500 / 16) = 32 of them), never a
+## step after M's own interval.
+func _stale_drop_takes_its_sample() -> void:
+	var clock: Clock = Clock.fake(0)
+	Clock.use(clock)
+	var fc := Rec.new()
+	fc.clock = clock
+	fc.cost_ms = 200
+	var calm := Vector3(0.0, -9.8, 0.0)
+	var shock := Vector3(0.0, -9.8, 30.0)
+	var spans: Dictionary = {}
+	var hand := func(mark: String, ms: float, eye: Variant, accel: Vector3) -> int:
+		var before: float = float(fc.cell_clock().passed_ms)
+		var ran: int = fc.advance({"mark": mark, "eye": eye, "accel": accel}, int(round(ms * 1000.0)))
+		spans[mark] = [before, float(fc.cell_clock().passed_ms)]
+		return ran
+	hand.call("X", 1000.0, "eyeX", calm)
+	hand.call("W", 8.0, "eyeW", calm)
+	hand.call("M", 1000.0, "eyeM", shock)
+	var pre: Dictionary = fc.cell_clock()
+	check(int(pre.owed_intervals) == 3 and is_equal_approx(float(pre.owed_ms), 1864.0) and float(pre.skipped_ms) == 0.0,
+		"slow ticks leave X, W and M owed, oldest first (%.0f ms in %d intervals), nothing dropped yet"
+		% [float(pre.owed_ms), int(pre.owed_intervals)])
+	var n_m: int = fc.seen.size()
+	hand.call("N", 2500.0, null, calm)
+	var cc: Dictionary = fc.cell_clock()
+	var why: String = str(cc.skip_why)
+	check(is_equal_approx(float(cc.skipped_ms), 1364.0) and why.contains("cannot keep up")
+		and why.contains("2 intervals whole") and why.contains("one cut to its last 500 ms")
+		and why.contains("2 eye frames dropped"),
+		"1364 ms stale: X and W dropped whole, M cut to its last 500 ms, and the log line says what went with them (%s)" % why)
+	var first_m: Dictionary = fc.seen[n_m]
+	var m_end: float = float(spans["M"][1])
+	check(String(first_m.mark) == "M" and first_m.eye == null and is_equal_approx(float(first_m.p_ms), m_end - 500.0),
+		"the next step starts in M's kept part (at %.0f ms), without M's frame (eye %s)" % [float(first_m.p_ms), str(first_m.eye)])
+	# Fast again: everything still owed is stepped.
+	fc.cost_ms = 0
+	hand.call("Z", 16.0, null, calm)
+	var m_steps: int = 0
+	var shocks: int = 0
+	var late: Array = []
+	var eyes: Dictionary = {}
+	for s in fc.seen:
+		if s.eye != null:
+			eyes[String(s.eye)] = int(eyes.get(String(s.eye), 0)) + 1
+		if String(s.mark) == "M":
+			m_steps += 1
+		if s.accel == shock:
+			shocks += 1
+			if float(s.p_ms) < m_end - 500.0 - 0.001 or float(s.p_ms) >= m_end - 0.001:
+				late.append("%s@%.0f" % [s.mark, float(s.p_ms)])
+	check(eyes == {"eyeX": 1},
+		"the frames of the dropped time (W's, whole; M's, at its dropped start) are never seen; X's, seen before, once (%s)" % str(eyes))
+	check(m_steps == 32 and shocks == 32 and late.is_empty(),
+		"M's motion reaches only the %d steps that start in its kept 500 ms (ceil(500/16) = 32), none after M's own interval (outside: %s)"
+		% [shocks, str(late)])
+	cc = fc.cell_clock()
+	check(is_equal_approx(float(cc.passed_ms), float(cc.lived_ms) + float(cc.skipped_ms) + float(cc.owed_ms))
+		and int(cc.owed_intervals) <= 1 and float(cc.owed_ms) < float(cc.step_ms),
+		"passed = lived + skipped + owed, and all the owed time is stepped (%.0f ms left)" % float(cc.owed_ms))
 	Clock.use(null)
 
 
