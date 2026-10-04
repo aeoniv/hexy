@@ -12,7 +12,9 @@ extends Node
 ##
 ## FOUR GATES, ALL HONEST. Voice consent, the Android RECORD_AUDIO
 ## permission, a sound skill or a shared act holding the microphone (D34,
-## build-order step B3: `session`), and the broker's one mic door.
+## build-order step B3: `session`; the plugin's own gate opens a native
+## session for that holder alone, IxMnn.mic_session_open, and starts a capture
+## only on it), and the broker's one mic door.
 ## `why_unavailable()` names the first one that is shut, in the same
 ## vocabulary the chips already speak (`plugin_unavailable`,
 ## `consent_missing`, `permission_denied`, `closed_outside_session`,
@@ -61,10 +63,15 @@ const REASON_CONSENT := "consent_missing"
 const REASON_PERMISSION := "permission_denied"
 const REASON_BUSY := "plugin_busy"
 const REASON_SESSION := "closed_outside_session"
+const REASON_SESSION_REFUSED := "session_refused"
+## (D34) The holders that may open the microphone: IxMnn's MicGate opens a
+## native session only for these, and starts a capture only on it.
+const HOLDERS: PackedStringArray = ["sound_skill", "shared_act"]
 
-## (D34) `func() -> bool`: true while a sound skill or a shared act holds the
-## microphone, bound by whoever runs one. Unbound: no session, the mic stays
-## closed.
+## (D34) `func() -> String`: the holder holding the microphone now, one of
+## HOLDERS ("sound_skill" while a sound skill runs, "shared_act" during a
+## shared act), "" while none. Bound by whoever runs one. Unbound or any other
+## answer: no session, the mic stays closed.
 var session: Callable = Callable()
 
 var _plugin: Object = null
@@ -128,18 +135,25 @@ func has_permission() -> bool:
 func why_unavailable() -> String:
 	if _plugin == null:
 		return REASON_PLUGIN
-	if not _plugin.has_signal("audio_observation") or not _can_call("audio_capture_start"):
+	if not _plugin.has_signal("audio_observation") or not _can_call("audio_capture_start") \
+			or not _can_call("mic_session_open") or not _can_call("mic_session_close"):
 		return REASON_PLUGIN
 	if not _voice_consent():
 		return REASON_CONSENT
 	if not has_permission():
 		return REASON_PERMISSION
-	if not (session.is_valid() and bool(session.call())):
+	if _holder() == "":
 		return REASON_SESSION
 	if not _armed and _broker != null and _broker.has_method("holder_of") \
 			and String(_broker.call("holder_of", BROKER_MIC)) != "":
 		return REASON_BUSY
 	return ""
+
+
+## The holder of the microphone now (one of HOLDERS), or "" for none.
+func _holder() -> String:
+	var got: Variant = session.call() if session.is_valid() else ""
+	return String(got) if got is String and HOLDERS.has(String(got)) else ""
 
 
 func is_armed() -> bool:
@@ -183,11 +197,17 @@ func arm() -> bool:
 		return false
 	_anchor = anchor
 	_session_id = "studio-mic-%d" % Clock.now_ms()
+	# (D34) The plugin listens only on a session its holder opened.
+	if not bool(_plugin.call("mic_session_open", _session_id, _holder())):
+		_release_door()
+		_last_error = REASON_SESSION_REFUSED
+		return false
 	if not _plugin.is_connected("audio_observation", _on_audio_observation):
 		_plugin.connect("audio_observation", _on_audio_observation)
 	if not bool(_plugin.call("audio_capture_start", _session_id,
 			anchor.anchor_mono, anchor.anchor_elapsed_ns)):
 		_plugin.disconnect("audio_observation", _on_audio_observation)
+		_plugin.call("mic_session_close", _session_id)
 		_release_door()
 		_last_error = "capture_refused"
 		return false
@@ -207,6 +227,8 @@ func disarm() -> void:
 		_plugin.disconnect("audio_observation", _on_audio_observation)
 	if _armed and _can_call("audio_capture_stop"):
 		_plugin.call("audio_capture_stop")
+	if _armed:
+		_plugin.call("mic_session_close", _session_id)
 	_release_door()
 	_armed = false
 	_bands.clear()

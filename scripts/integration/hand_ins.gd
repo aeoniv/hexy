@@ -57,9 +57,10 @@ extends RefCounted
 ##                                               (actions.gd): Consents.resolve
 ##                                               ("place"); its `fixed` signal is
 ##                                               the shell's place, no sink
-##   MicBandFeed.session                         (B3, D34) a sound skill or a
-##                                               shared act holding the mic; none
-##                                               in this build, so it stays closed
+##   MicBandFeed.session                         (B3, D34) the mic's holder now,
+##                                               "sound_skill" | "shared_act" | "";
+##                                               none in this build, so it stays
+##                                               closed
 ## (B3) THE ONE REQUESTER: none of the above asks the OS for a permission;
 ## only the shell's allow_all does (scripts/integration/actions.gd).
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
