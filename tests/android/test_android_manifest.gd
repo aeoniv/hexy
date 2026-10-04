@@ -31,6 +31,13 @@ extends SceneTree
 ##
 ## The enabled set is not fixed here: the rules follow project.godot, and the
 ## checker is shown on fixtures for every set of plugins B3 and B6 may turn on.
+##
+## (B3) Coarse place ships (ixloc on): ACCESS_COARSE_LOCATION only, never FINE
+## and never background location. And nothing rides in unnamed: every
+## component and meta-data line of the merged manifest is named in ENTRIES,
+## with who brings it and why it may stay; play-services-location (ixloc)
+## brings two of its own (GoogleApiActivity and the Play services version),
+## allowed only while ixloc is on.
 
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
 const Plugins := preload("res://tests/android/support/plugin_sources.gd")
@@ -100,6 +107,29 @@ const LATER: Dictionary = {
 	"android.permission.CAMERA": "B11",
 	"android.permission.VIBRATE": "B5",
 }
+
+## (B3) Every activity, alias, service, receiver, provider and meta-data line
+## the merged manifest may hold (plugin meta-data aside: the plugin rule
+## below), with the module that brings it ("" = Godot's template or the
+## androidx libraries every build carries) and why it may stay.
+const ENTRIES: Dictionary = {
+	"com.godot.game.GodotApp": {"by": "", "why": "the app's one activity (Godot's template)"},
+	"com.godot.game.GodotAppLauncher": {"by": "", "why": "that activity's launcher alias (Godot's template)"},
+	"org.godotengine.godot.utils.ProcessPhoenix": {"by": "", "why": "Godot's restart-in-place activity, not exported"},
+	"androidx.core.content.FileProvider": {"by": "", "why": "Godot's file provider, not exported"},
+	"android.support.FILE_PROVIDER_PATHS": {"by": "", "why": "that file provider's paths"},
+	"androidx.startup.InitializationProvider": {"by": "", "why": "androidx startup (core-ktx), not exported"},
+	"androidx.profileinstaller.ProfileInstallerInitializer": {"by": "", "why": "androidx's profile installer, started by androidx startup"},
+	"androidx.profileinstaller.ProfileInstallReceiver": {"by": "", "why": "androidx's profile installer; only a DUMP holder (the system) may send to it"},
+	"org.godotengine.rendering.method": {"by": "", "why": "Godot's renderer choice"},
+	"org.godotengine.editor.version": {"by": "", "why": "the Godot version that exported the app"},
+	"org.godotengine.library.version": {"by": "", "why": "the Godot library version"},
+	"com.google.android.gms.common.api.GoogleApiActivity": {"by": "ixloc",
+		"why": "play-services-base, pulled in by play-services-location: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
+	"com.google.android.gms.version": {"by": "ixloc",
+		"why": "play-services-base: the Play services version the app was built against"},
+}
+const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
 
 const CONFIG_TOKENS: PackedStringArray = ["screenSize", "smallestScreenSize",
 	"screenLayout", "density", "orientation", "uiMode", "keyboard",
@@ -220,6 +250,17 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	var service := _fixture(on, "", "").replace("</application>",
 		"<service android:name=\"x.Mic\" android:foregroundServiceType=\"microphone\" /></application>")
 	check(_has(_merged_problems(service, on), "service"), "a foreground service element is refused until B13")
+	var stray := _fixture(on, "", "").replace("</application>",
+		"<activity android:name=\"com.example.Tracker\" android:exported=\"false\" /></application>")
+	check(_has(_merged_problems(stray, on), "named nowhere"), "an activity a library adds and nobody named is refused")
+	var gms := _fixture(on, "", "").replace("</application>",
+		"<activity android:name=\"com.google.android.gms.common.api.GoogleApiActivity\" android:exported=\"false\" />"
+		+ "<meta-data android:name=\"com.google.android.gms.version\" android:value=\"@0x7f080001\" /></application>")
+	if on.has("ixloc"):
+		check(_merged_problems(gms, on).is_empty(), "play-services-location's two named entries pass while ixloc is on %s" % str(_merged_problems(gms, on)))
+	var off_loc := PackedStringArray(["ixmnn"])
+	check(_has(_merged_problems(gms.replace(Plugins.META_PREFIX + "IxLoc", "x.not.a.plugin"), off_loc), "ixloc, which is off"),
+		"play-services-location's entries with ixloc off are refused")
 
 
 # ── 1c. the rule follows the enabled set, whatever B3 and B6 turn on ─────────
@@ -429,6 +470,21 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 	for e in AndroidXml.find(els, "application/activity-alias"):
 		if ((e as Dictionary)["attrs"] as Dictionary).has("android:launchMode"):
 			bad.append("the launcher alias carries a launchMode, where it does nothing")
+	# (B3) Nothing rides in unnamed: every component and meta-data line is in
+	# ENTRIES (plugin meta-data aside), and one a plugin brings only with it on.
+	for e in els:
+		var d: Dictionary = e
+		if not String(d["path"]).begins_with("manifest/application/") or not ENTRY_KINDS.has(String(d["name"])):
+			continue
+		var nm := String((d["attrs"] as Dictionary).get("android:name", ""))
+		if nm.begins_with(Plugins.META_PREFIX):
+			continue
+		if not ENTRIES.has(nm):
+			bad.append("%s %s is in the manifest and named nowhere in this test" % [String(d["name"]), nm])
+			continue
+		var by := String((ENTRIES[nm] as Dictionary)["by"])
+		if by != "" and not on.has(by):
+			bad.append("%s %s comes with %s, which is off" % [String(d["name"]), nm, by])
 	# No foreground service before B13.
 	for e in AndroidXml.find(els, "application/service"):
 		var a: Dictionary = (e as Dictionary)["attrs"]
@@ -483,6 +539,11 @@ func _merged_half(on: PackedStringArray) -> void:
 		print("  problem: ", p)
 	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, no foreground service and the turned-on plugins' meta-data (%d problems)" % problems.size())
 	var perms := AndroidXml.permissions(AndroidXml.elements(text))
+	if on.has("ixloc"):
+		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and not perms.has(AP + "ACCESS_FINE_LOCATION")
+			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
+			"(B3) the APK holds coarse location only: no FINE, no background location")
+	check(not perms.has(AP + "CAMERA"), "(B3) no camera permission before step B11")
 	var names: Array = perms.keys()
 	names.sort()
 	print("  permissions in the APK's manifest: %s" % str(names))
