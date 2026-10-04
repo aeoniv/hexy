@@ -18,7 +18,8 @@ extends SceneTree
 ##      six; at rest every line reads 0;
 ##   f. THE GOLDEN: the reference step (the script twin) lands on the values
 ##      tools/flywire/line_probe.py computed with its own float32 twin, bit for
-##      bit (tests/golden/ffbrain_v2_lines.json).
+##      bit (tests/golden/ffbrain_v2_lines.json);
+##   g. AC-SIXG4: the cells relabelled by a permutation give the same levels.
 
 const RefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 
@@ -279,6 +280,70 @@ func _test_stimulus_and_golden(cfg: Dictionary, roles: Dictionary) -> void:
 	check(mismatches == 0,
 		"all six lines driven %d frames: the script twin's %d potentials equal the golden bit for bit (%d differ)"
 			% [on, n, mismatches])
+	_test_relabel(net, roles, all_in, dt, on)
+
+
+## AC-SIXG4 for the brain's cells: relabel every cell by a fixed permutation
+## (rows and the columns they read), drive the same six lines, and the line
+## levels and every cell's potential come out the same. Only float32 rounding
+## may move: a row sums its inputs in index order, and relabelling reorders it.
+func _test_relabel(net: RefCounted, roles: Dictionary, all_in: PackedFloat32Array, dt: float, on: int) -> void:
+	var n: int = int(net.n)
+	var perm := PackedInt32Array()
+	perm.resize(n)
+	for i in range(n):
+		perm[i] = i
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 8
+	for i in range(n - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var t: int = perm[i]
+		perm[i] = perm[j]
+		perm[j] = t
+	var inv := PackedInt32Array()
+	inv.resize(n)
+	for i in range(n):
+		inv[perm[i]] = i
+	var indptr := PackedInt32Array([0])
+	var indices := PackedInt32Array()
+	var data := PackedFloat32Array()
+	var tau := PackedFloat32Array()
+	var bias := PackedFloat32Array()
+	var inp := PackedFloat32Array()
+	for r in range(n):                       # new row r is old row inv[r]
+		var old: int = inv[r]
+		var pairs: Array = []
+		for k in range(net.indptr[old], net.indptr[old + 1]):
+			pairs.append([perm[net.indices[k]], net.data[k]])
+		pairs.sort_custom(func(a, b): return a[0] < b[0])
+		for p in pairs:
+			indices.append(int(p[0]))
+			data.append(float(p[1]))
+		indptr.append(indices.size())
+		tau.append(net.tau_ms[old])
+		bias.append(net.bias[old])
+		inp.append(all_in[old])
+	var twin: RefCounted = RefScript.new()
+	check(twin.load_from_dict({"n": n, "dt_ms": dt, "indptr": indptr, "indices": indices, "data": data,
+		"tau_ms": tau, "bias": bias}), "the relabelled pack loads (%s)" % twin.load_error)
+	if not twin.loaded:
+		return
+	for _f in range(on):
+		twin.step(inp, dt)
+	var worst_v: float = 0.0
+	for j in range(n):
+		worst_v = maxf(worst_v, absf(twin.v[perm[j]] - net.v[j]))
+	var moved: Dictionary = {}
+	for key in roles:
+		if String(key).begins_with("readout_line_"):
+			var ids := PackedInt32Array()
+			for id in (roles[key] as PackedInt32Array):
+				ids.append(perm[id])
+			moved[key] = ids
+	var a: Array[float] = _levels(net.rates(), roles)
+	var b: Array[float] = _levels(twin.rates(), moved)
+	check(worst_v <= 1e-4 and _diff(a, b) <= 1e-5,
+		"relabelled cells: the same six line levels %s and potentials (worst cell %.9f, worst line %.9f)" % [_fmt(b), worst_v, _diff(a, b)])
 
 
 func _drive(zero: PackedFloat32Array, roles: Dictionary, words: Array, amount: float) -> PackedFloat32Array:
