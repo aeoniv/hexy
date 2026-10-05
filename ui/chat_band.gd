@@ -1,29 +1,42 @@
 extends Control
-## THE CHAT BAND (s6 screen): extras.ts bandHtml in interface.css .chat-band:
-## 150 px, padding 6 14 12, rows 18 / 52 / 48, gap 6 (its background and top
-## border are drawn by ui/screen.gd across the whole width).
+## THE CHAT BAND (s6 screen; face-f): extras.ts bandHtml in interface.css
+## .chat-band: 176 px (--band), padding 6 12 10, rows 18 / the stream /
+## 44, gap 4 (its background and top border are drawn by ui/screen.gd across
+## the whole width). The stream of the drawing (ui/chat_stream.gd, lane C) is
+## not in this tree yet: the stream's row holds today's one card, centred in
+## it; when the stream lands it takes this row whole.
 ##   line    .hexy-line: 'Hexy · {text}', 600 11px mono, accent, padding 0 6,
 ##           one row elided; tapped: the last line whole for 4 s (9px, two
 ##           rows)
-##   card    .chat-component, 52 px: rgba(10,16,28,0.88), 1 px
-##           rgba(56,189,248,0.35), radius 18, padding 0 10 0 14; the text
-##           (12px #e2e8f0) left, accept (filled accent, #04121c, bold) and
-##           dismiss (1 px rgba(255,255,255,0.15), #cbd5e1) right, 11px,
-##           radius 12, min-height 36. Hidden = the row stays reserved
-##           (visibility hidden): no model, no card. A name card (04)
-##           holds a field; Save and Enter hand its text; a refused Save's
-##           reason replaces the question above the field (gold). While the
-##           soft keyboard is open the screen lifts the band onto it.
-##           (B3) A card with no dismiss (01's Allow all: one button, no Not
-##           now) draws its accept alone, its text and under it its second
-##           line (.cc-allow-line2, 9px muted); a horizontal swipe on the card
-##           of 40 px or more (in the prototype's px) folds it ("card_swipe")
-##   prompt  .floating-bar, 48 px: rgba(10,16,28,0.7), 1 px
-##           rgba(56,189,248,0.25), radius 24, padding 0 8 0 18; the field
+##   card    .chat-component, 52 px, centred in the stream's row: rgba(10,16,
+##           28,0.88), 1 px rgba(56,189,248,0.35), radius 18, padding 0 10 0
+##           14; the text (12px #e2e8f0) left; its buttons are the one
+##           hexagon handle (ui/hex_handle.gd, no squared button): accept
+##           filled accent (#04121c, bold), dismiss outlined, each 40 high and
+##           at least 76 wide (Allow all's size), 11px. Hidden = the row stays
+##           reserved: no model, no card. A name card (04) holds a field; Save
+##           and Enter hand its text; a refused Save's reason replaces the
+##           question above the field (gold). While the soft keyboard is open
+##           the screen lifts the band onto it. (B3) A card with no dismiss
+##           (01's Allow all: one hexagon button, no Not now) draws its accept
+##           alone, its text and under it its second line (9px muted); a
+##           horizontal swipe on the card of 40 px or more (in the prototype's
+##           px) folds it ("card_swipe")
+##   prompt  .floating-bar, 44 px: rgba(10,16,28,0.7), 1 px
+##           rgba(56,189,248,0.25), radius 22, padding 0 8 0 18; the field
 ##           13px white, placeholder 12px rgba(148,163,184,0.4); send "↑"
 ##           15px accent in a 34 px circle, at 0.3 while the field is empty
 
 const Kit = preload("res://ui/kit.gd")
+const HexHandle = preload("res://ui/hex_handle.gd")
+## The band's rows (CSS px): padding top / sides / bottom, the line, the gap, the prompt.
+const PAD_TOP: float = 6.0
+const PAD_SIDE: float = 12.0
+const PAD_BOTTOM: float = 10.0
+const LINE_H: float = 18.0
+const GAP: float = 4.0
+const PROMPT_H: float = 44.0
+const CARD_H: float = 52.0
 ## interface.json prompt.
 const PLACEHOLDER: String = "Type, or tap the scene..."
 
@@ -107,15 +120,25 @@ func _style() -> void:
 
 
 func line_rect() -> Rect2:
-	return Rect2(Vector2(14.0 * u, 6.0 * u), Vector2(size.x - 28.0 * u, 18.0 * u))
+	return Rect2(Vector2(PAD_SIDE * u, PAD_TOP * u), Vector2(size.x - 2.0 * PAD_SIDE * u, LINE_H * u))
 
 
+## The stream's row: between the line and the prompt.
+func stream_rect() -> Rect2:
+	var top: float = (PAD_TOP + LINE_H + GAP) * u
+	return Rect2(Vector2(PAD_SIDE * u, top), Vector2(size.x - 2.0 * PAD_SIDE * u, maxf(0.0, prompt_rect().position.y - GAP * u - top)))
+
+
+## Today's one card, centred in the stream's row.
 func card_rect() -> Rect2:
-	return Rect2(Vector2(14.0 * u, 30.0 * u), Vector2(size.x - 28.0 * u, 52.0 * u))
+	var sr: Rect2 = stream_rect()
+	var h: float = minf(CARD_H * u, sr.size.y)
+	return Rect2(Vector2(sr.position.x, sr.get_center().y - h / 2.0), Vector2(sr.size.x, h))
 
 
 func prompt_rect() -> Rect2:
-	return Rect2(Vector2(14.0 * u, 88.0 * u), Vector2(size.x - 28.0 * u, 48.0 * u))
+	var h: float = PROMPT_H * u
+	return Rect2(Vector2(PAD_SIDE * u, size.y - PAD_BOTTOM * u - h), Vector2(size.x - 2.0 * PAD_SIDE * u, h))
 
 
 ## Lay the rows out at the band's width.
@@ -135,14 +158,15 @@ func layout(unit: float) -> void:
 func _layout_card() -> void:
 	var cr: Rect2 = card_rect()
 	var fs: int = maxi(8, int(round(11.0 * u)))
-	var bh: float = 36.0 * u
+	var bh: float = HexHandle.ALLOW.y * u
 	var x: float = cr.end.x - 10.0 * u
 	for b: Button in [dismiss_button, accept_button]:
 		if b.text == "":
 			b.size = Vector2.ZERO
 			b.position = Vector2(x, cr.get_center().y)
 			continue
-		var w: float = Kit.width_of(b.text, fs, Kit.bold()) + 20.0 * u + 2.0 * u
+		# A hexagon's text sits in its middle half: the width keeps the word clear of the slants.
+		var w: float = maxf(HexHandle.ALLOW.x * u, Kit.width_of(b.text, fs, Kit.bold()) * 1.5 + 12.0 * u)
 		x -= w
 		b.position = Vector2(x, cr.get_center().y - bh / 2.0)
 		b.size = Vector2(w, bh)
@@ -233,6 +257,18 @@ func _gui_input(event: InputEvent) -> void:
 			accept_event()
 
 
+## A card's button as the one hexagon handle: accept filled accent, dismiss outlined.
+func _hex(b: Button, filled: bool) -> void:
+	var h: RefCounted = HexHandle.new()
+	h.set("centre", b.position + b.size / 2.0)
+	h.set("size", b.size / u)
+	h.set("u", u)
+	h.set("mode", HexHandle.Mode.FILLED if filled else HexHandle.Mode.OUTLINED)
+	h.set("fill", Kit.ACCENT)
+	h.set("rim", Color(Kit.ACCENT, 0.6))
+	h.call("draw", self)
+
+
 func _emit(kind: String, arg: Variant) -> void:
 	if on_gesture.is_valid():
 		on_gesture.call(kind, arg)
@@ -301,13 +337,13 @@ func _draw() -> void:
 			for i in range(r2.size()):
 				draw_string(Kit.font(), Vector2(tx, t0 + i * lh2 + Kit.font().get_ascent(cfs)), r2[i], HORIZONTAL_ALIGNMENT_LEFT, -1, cfs, Kit.TEXT)
 		if accept_button.visible:
-			Kit.round_rect(self, Rect2(accept_button.position, accept_button.size), 12.0 * u, Kit.ACCENT, Kit.ACCENT, 1.0 * u)
+			_hex(accept_button, true)
 		if dismiss_button.visible:
-			Kit.round_rect(self, Rect2(dismiss_button.position, dismiss_button.size), 12.0 * u, Color(0, 0, 0, 0), Color(1, 1, 1, 0.15), 1.0 * u)
+			_hex(dismiss_button, false)
 	# The prompt.
 	var pr: Rect2 = prompt_rect()
 	var focused: bool = prompt.has_focus()
-	Kit.round_rect(self, pr, 24.0 * u,
+	Kit.round_rect(self, pr, pr.size.y / 2.0,
 		Color(12.0 / 255.0, 20.0 / 255.0, 34.0 / 255.0, 0.9) if focused else Color(10.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.7),
 		Kit.ACCENT if focused else Color(Kit.ACCENT, 0.25), 1.0 * u)
 	var c: Vector2 = send_button.position + send_button.size / 2.0

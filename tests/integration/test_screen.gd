@@ -28,6 +28,9 @@ extends SceneTree
 ##               title caption over the scene
 ##   real        a real ring tick: the hexy dial reads X (07's pair and 01's pack
 ##               line on a real tick are test_face_reflect's and test_face_hexy's)
+##   chat        the band is 176 high: the line on top, the prompt 44 high at the
+##               bottom, the card centred in the stream's row between; its
+##               buttons are hexagons (Allow all: one, 76 x 40), no rounded box
 ##   alive       the app scene ticking in all 8 states makes no HTTPRequest
 
 const Ring = preload("res://scripts/integration/ring.gd")
@@ -57,6 +60,7 @@ func _initialize() -> void:
 	_test_actions()
 	_test_fit()
 	_test_gestures()
+	_test_chat()
 	_test_backend()
 	_test_real_ring()
 	await _test_alive()
@@ -357,6 +361,33 @@ func _test_gestures() -> void:
 	check(String(m.chat_line(Time.get_ticks_msec())["text"]) == "Hexy · heard: hi — not built: prompt" and prompt.text == "",
 		"send: 'heard: hi' and the backend's absence; the field empties")
 	s.free()
+
+
+func _test_chat() -> void:
+	var fb := Fakes.FakeBackend.new()
+	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		var m = ScreenModel.new()
+		_feed(m, fb, 0)
+		var s: Control = _screen(m, sz)
+		var chat: Control = s.get("chat")
+		var uu: float = float(s.get("u"))
+		var line: Rect2 = chat.call("line_rect")
+		var card: Rect2 = chat.call("card_rect")
+		var prompt: Rect2 = chat.call("prompt_rect")
+		var stream: Rect2 = chat.call("stream_rect")
+		check(absf(chat.size.y - 176.0 * uu) < 0.5 and absf(prompt.size.y - 44.0 * uu) < 0.5 and absf(prompt.end.y - (176.0 - 10.0) * uu) < 0.5
+			and line.end.y <= stream.position.y and stream.end.y <= prompt.position.y and stream.encloses(card)
+			and absf(card.get_center().y - stream.get_center().y) < 0.5,
+			"chat at %s: 176 high, the line, the stream's row with the card centred in it, the prompt 44 at the bottom" % str(sz))
+		var c: Dictionary = m.card_view()
+		var acc: Button = chat.get("accept_button")
+		check(String(c["kind"]) == "permission" and acc.visible and not (chat.get("dismiss_button") as Button).visible
+			and acc.size.y == 40.0 * uu and acc.size.x >= 76.0 * uu and card.encloses(Rect2(acc.position, acc.size)),
+			"chat at %s: Allow all is the one card of a fresh start, its one hexagon button 76 x 40 inside it [F16]" % str(sz))
+		s.free()
+	var code: String = FileAccess.get_file_as_string("res://ui/chat_band.gd")
+	check(not code.contains("round_rect(self, Rect2(accept_button") and not code.contains("round_rect(self, Rect2(dismiss_button") and code.contains("HexHandle"),
+		"chat: the card's buttons are drawn as the hexagon handle, never a rounded box")
 
 
 func _feed(m: Object, fb: Object, t: int) -> void:
