@@ -59,6 +59,8 @@ func _initialize() -> void:
 	var large_path: String = dir.path_join("large.json")
 	check(SafeWrite.write_json(large_path + ".feeds.json", archive), "ten thousand legacy feeds are written")
 	var large: RefCounted = Journal.new(Receipts.new(large_path))
+	check(large._by_time.size() < 8700 and large._by_id.size() < 8706,
+		"resident feed views stay within one day plus six last-line rows")
 	var reads_before: int = large.archive_reads
 	var cutoff: int = 90_000_000
 	var expected: Array = []
@@ -74,6 +76,8 @@ func _initialize() -> void:
 		large.feeds_since(cutoff)
 		large.today_figure(99_990_000)
 	check(large.archive_reads == reads_before and large.feeds_since(cutoff) == expected and large.today_figure(99_990_000) == expected_bits, "ticks read the ten-thousand-feed archive zero times and match a fresh scan")
+	check(large.feeds_since(0).size() == 10_000 and large.today_figure(20_000_000) == 63
+		and large._by_time.size() < 8700, "older feed queries use the archive without growing the resident day view")
 	var legacy_text: String = FileAccess.get_file_as_string(large_path + ".feeds.json")
 	var extra: Dictionary = act.duplicate(true)
 	extra["completion_id"] = "archive:new"
@@ -89,5 +93,33 @@ func _initialize() -> void:
 	SafeWrite.write_json(malformed + ".feeds.json", [missing_time])
 	var invalid: RefCounted = Journal.new(Receipts.new(malformed))
 	check(invalid.history_error() != null and invalid.feeds_since(0) == null, "a malformed feed row is absent with a reason")
+	var torn_path: String = dir.path_join("torn.json")
+	var torn_log: FileAccess = FileAccess.open(torn_path + ".feeds.jsonl", FileAccess.WRITE)
+	torn_log.store_line(JSON.stringify(act))
+	torn_log.store_string('{"completion_id":"unfinished')
+	torn_log.close()
+	var recovered: RefCounted = Journal.new(Receipts.new(torn_path))
+	var next: Dictionary = act.duplicate(true); next["completion_id"] = "after:torn"
+	check(recovered.history_error() == null and recovered.feeds_since(0).size() == 1
+		and recovered.sign(next).ok, "torn last feed is ignored and the next feed appends on a fresh line")
+	var again: RefCounted = Journal.new(Receipts.new(torn_path))
+	check(again.history_error() == null and again.feeds_since(0).size() == 2,
+		"feeds on both sides of a torn last line survive restart")
+	var middle_path: String = dir.path_join("middle.json")
+	var middle_log: FileAccess = FileAccess.open(middle_path + ".feeds.jsonl", FileAccess.WRITE)
+	middle_log.store_line(JSON.stringify(act))
+	middle_log.store_line('{"completion_id":"broken')
+	middle_log.store_line(JSON.stringify(next))
+	middle_log.close()
+	var refused: RefCounted = Journal.new(Receipts.new(middle_path))
+	check(refused.history_error() != null and not refused.sign(next).ok,
+		"malformed middle feed is refused aloud")
+	var final_path: String = dir.path_join("malformed_last.json")
+	var final_log: FileAccess = FileAccess.open(final_path + ".feeds.jsonl", FileAccess.WRITE)
+	final_log.store_line('{"completion_id":"broken')
+	final_log.close()
+	var invalid_last: RefCounted = Journal.new(Receipts.new(final_path))
+	check(invalid_last.history_error() != null,
+		"malformed final line with a newline is refused aloud")
 	check(Scratch.remove(dir), "scratch removed")
 	quit(1 if failed else 0)

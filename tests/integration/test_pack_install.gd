@@ -156,8 +156,7 @@ func _test_fresh_install_runs(dir: String) -> void:
 func _test_old_skill_refused(dir: String) -> void:
 	# THE SAVED RECORD. On a machine with the v1 pack, it is taught and exported
 	# there: exactly what a phone saved before B1. Without it, the same column is
-	# taught on v2 (whose rows 0..2077 are v1's bytes, so the KC codes are the
-	# same) and stamped with v1's pack hash -- the one field that differs.
+	# taught on v2 and stamped with v1's pack hash to exercise the refusal.
 	var from_v1: bool = FileAccess.file_exists(V1_DIR.path_join("weights.csr"))
 	var rec: Dictionary = _taught_column(V1_DIR if from_v1 else dir)
 	if rec.is_empty():

@@ -344,7 +344,8 @@ func broadcast(head: Dictionary, body: Dictionary, earth: Dictionary = {}) -> Di
 	var msg_body: Dictionary = _own_body()
 	if msg_body.is_empty():
 		msg_body = HexyMsgScript.body_from_bits(int(body.get("bits", 0)) & 63)
-	payload["bw"] = HexyMsgScript.body_to_wire(msg_body)
+	if msg_body.get("bits") != null:
+		payload["bw"] = HexyMsgScript.body_to_wire(msg_body)
 	_put_caps(payload)
 	_put_hello(payload)
 	_self_h = _figure_from(fabric.fabric_id, bits, payload)
@@ -355,7 +356,7 @@ func broadcast(head: Dictionary, body: Dictionary, earth: Dictionary = {}) -> Di
 	presence.force_due()
 	presence.due(now_ms())
 	## ONE LINE PER PULSE ON THE WIRE, for a device pass to grep out of logcat.
-	print("hexy.wire tx head=%d body=%d" % [bits, int(payload.get("body", 0))])
+	print("hexy.wire tx head=%d body=%s" % [bits, str(payload.get("body"))])
 	fabric.emit_event(WIRE_KIND,
 		{WIRE_KEY: Envelope6.to_wire(Envelope6.KIND_FIGURE, bits, payload)},
 		FIGURE_TTL)
@@ -842,8 +843,10 @@ func _presence_pulse() -> void:
 			"source": "room",
 			"sig": "",
 		}
-	if not msg_body.is_empty():
+	if msg_body.get("bits") != null:
 		payload["bw"] = HexyMsgScript.body_to_wire(msg_body)
+	else:
+		payload.erase("body")
 	_put_caps(payload)
 	_put_hello(payload)
 	payload[WIRE_IDLE_KEY] = true
@@ -1106,7 +1109,7 @@ static func _figure_from(who_src: String, bits: int, payload: Dictionary) -> Dic
 	return {
 		"bits": bits & 63,
 		"moving": moving,
-		"body": int(payload.get("body", 0)) & 63,
+		"body": (int(payload["body"]) & 63) if payload.get("body") != null else null,
 		"body_moving": int(payload.get("body_moving", 0)) & 63,
 		"throws": throws,
 		"when": int(payload.get("when", 0)),
@@ -1119,7 +1122,7 @@ static func _figure_from(who_src: String, bits: int, payload: Dictionary) -> Dic
 static func _payload_of(h: Dictionary) -> Dictionary:
 	return {
 		"moving": int(h.get("moving", 0)) & 63,
-		"body": int(h.get("body", 0)) & 63,
+		"body": (int(h["body"]) & 63) if h.get("body") != null else null,
 		"body_moving": int(h.get("body_moving", 0)) & 63,
 		"throws": h.get("throws", []),
 		"when": int(h.get("when", 0)),

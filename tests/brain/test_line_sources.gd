@@ -2,7 +2,7 @@ extends SceneTree
 const FC = preload("res://scripts/logic/brain/fly_connectome.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const Topic = preload("res://scripts/logic/mesh/topic.gd")
-const Msg = preload("res://scripts/logic/mesh/msg.gd")
+const Msg = preload("res://scripts/logic/floor/msg.gd")
 const Oracle = preload("res://scripts/logic/senses/sensor_oracle.gd")
 var failed: bool = false
 func check(ok: bool, label: String) -> void:

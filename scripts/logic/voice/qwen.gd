@@ -78,10 +78,6 @@ static var config: Object = null
 const DEFAULT_ONE_LINE_ONLY: bool = true
 const DEFAULT_MAX_SENTENCES: int = 1
 
-## N15 §2: the creature's needs and doors, set by whoever reads Needs (app.gd
-## `_needs_edge_step`); appended to every ground() built by prompt_now().
-var _needs_line: String = ""
-var _doors_line: String = ""
 ## D1: the last chip-action receipts ({type, chip, state, reason}), newest
 ## last, at most MAX_RECEIPTS; rendered by receipts_line() into ground().
 var _receipts: Array = []
@@ -261,12 +257,6 @@ static func organism_line(fs: Dictionary, posture: String = "") -> String:
 	return "[" + " | ".join(segs) + "]"
 
 
-## N15 §2: set the `[needs: …]` and `[doors: …]` lines for the next prompt.
-func set_needs(needs_line: String, doors_line: String) -> void:
-	_needs_line = needs_line
-	_doors_line = doors_line
-
-
 ## D1: replace the recent receipts wholesale (last MAX_RECEIPTS kept).
 func set_recent_receipts(receipts: Array) -> void:
 	_receipts = receipts.slice(maxi(0, receipts.size() - MAX_RECEIPTS))
@@ -332,7 +322,7 @@ func prompt_now(question: String) -> String:
 	if _skill_lesson != null and _skill_lesson.has_method("knows_line"):
 		knows = String(_skill_lesson.knows_line())
 	var body: String = ground(head_desc, body_desc, m, h, flip, state_line, skill_line, knows,
-		_needs_line, _doors_line, receipts_line(_receipts))
+		"", "", receipts_line(_receipts))
 	return body + "; question: " + question
 
 
