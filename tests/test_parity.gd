@@ -43,7 +43,8 @@ const OWN: PackedStringArray = [
 	"res://tests/brain/test_heading_wedge_6.gd",
 	"res://tests/brain/test_heading_wedge_7.gd",
 	"res://tests/brain/test_line_sources.gd",
-
+	"res://tests/mesh/test_room_clock.gd",
+	"res://tests/mesh/test_gathering.gd",
 	"res://tests/creature/test_pack_swap_scratch.gd",
 	"res://tests/creature/test_geometry.gd",
 	"res://tests/creature/test_growth.gd",

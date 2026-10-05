@@ -49,6 +49,41 @@ var _dirty := false
 ## how far apart the clocks are; this one says how fast that is changing.
 var _drift: Array[Dictionary] = ([] as Array[Dictionary])
 
+## B11: the mesh uses only completed rounds, never the legacy beacon API.
+const ROUND_FRESH_MS := 6000
+const READY_SAMPLES := 4
+const READY_SPREAD_MS := 8
+var _round_at: int = -1
+var _round_rtt: Array[float] = []
+
+
+func round_trip(t1: int, t2: int, t3: int, t4: int) -> bool:
+	var rtt: int = (t4 - t1) - (t3 - t2)
+	if t4 < t1 or t3 < t2 or t4 - t1 > ROUND_FRESH_MS or rtt < -2:
+		return false
+	if _round_at >= 0 and t4 - _round_at > ROUND_FRESH_MS:
+		clear()
+	note(t3, t4, t2, t1)
+	_round_at = t4
+	_round_rtt.append(maxf(0.0, float(rtt)))
+	if _round_rtt.size() > MAX_SAMPLES:
+		_round_rtt.pop_front()
+	return true
+
+
+## Empty means absent. Spread is precision, NOT an accuracy claim: even a
+## constant asymmetric path biases NTP. RTT/2 bounds that unobserved bias.
+func reading(local_ms: int) -> Dictionary:
+	if _round_at < 0 or local_ms < _round_at or local_ms - _round_at > ROUND_FRESH_MS:
+		return {}
+	var uncertainty := spread_ms() + 1.0
+	for rtt in _round_rtt:
+		uncertainty = maxf(uncertainty, rtt / 2.0 + spread_ms() + 1.0)
+	return {"offset_ms": offset_ms(), "spread_ms": spread_ms(),
+		"error_bound_ms": uncertainty, "age_ms": local_ms - _round_at,
+		"samples": _round_rtt.size(),
+		"ready": _round_rtt.size() >= READY_SAMPLES and spread_ms() <= READY_SPREAD_MS}
+
 
 ## One observation. Pass all four timestamps when a round trip completed;
 ## pass the first two alone for a one-way beacon.
@@ -71,6 +106,8 @@ func sample_count() -> int:
 
 
 func clear() -> void:
+	_round_at = -1
+	_round_rtt.clear()
 	_samples.clear()
 	_offset = 0
 	_dirty = false

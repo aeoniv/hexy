@@ -48,6 +48,32 @@ extends RefCounted
 
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 
+# B11 room-clock and gathering facade block. pump() already ticks Wmn.
+func clock_for(id: String) -> Dictionary:
+	return wmn.clock_for(id) if started and wmn != null else {}
+
+func room_time() -> Dictionary:
+	return wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
+
+func room_to_local(instant_ms: float) -> Variant:
+	return wmn.room_clock.to_local(instant_ms, Clock.now_ms()) if started and wmn != null else null
+
+func local_to_room(instant_ms: float) -> Variant:
+	return wmn.room_clock.to_room(instant_ms, Clock.now_ms()) if started and wmn != null else null
+
+## Ring: read each tick. Journal: drain once. Company: a level with its start
+## key, so the wiring feeds once per gathering rather than once per frame.
+func gathering() -> Dictionary:
+	return wmn.gathering() if started and wmn != null else {"gathered": false, "who": [], "count": 0, "since_ms": null, "figure": null, "clock_base": Clock.BASE, "clock_id": ""}
+
+func take_gatherings() -> Array:
+	return wmn.take_gatherings() if started and wmn != null else []
+
+func gathering_company() -> Dictionary:
+	var g := gathering()
+	return {"active": g.gathered, "since_ms": g.since_ms, "clock_base": g.clock_base, "clock_id": g.clock_id}
+# End B11 facade block.
+
 ## ON LINKING (the hooks; this slice connects nothing to them): a Hexy linked
 ## to this phone directly, and what such a Hexy sent for the linking exchange
 ## (send_history / send_wallet below).

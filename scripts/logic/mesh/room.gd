@@ -180,3 +180,142 @@ func age_of(who: String, now_ms: int) -> int:
 
 func to_dict() -> Dictionary:
 	return peers.duplicate(true)
+
+
+# B11: gathering is a pure reduction of the mesh graph, never the figure cache.
+const GATHER_HOLD_MS := 2000
+const LINK_GRACE_MS := 5000
+
+## Largest complete direct group containing me; lexicographic tie break for
+## overlapping cliques. A star is not a room. Input order has no meaning.
+static func members(nodes: Array, links: Array, me: String) -> Array:
+	var ids: Array = []
+	for node in nodes:
+		if node is Dictionary and (String(node.get("id", "")) == me or bool(node.get("direct", false))):
+			var who: String = String(node.get("id", ""))
+			if who != "" and not ids.has(who):
+				ids.append(who)
+	if not ids.has(me):
+		return []
+	ids.sort()
+	var adj: Dictionary = {}
+	for who in ids:
+		adj[who] = []
+	for edge in links:
+		if edge is Array and edge.size() == 2 and adj.has(edge[0]) and adj.has(edge[1]) and edge[0] != edge[1]:
+			if not adj[edge[0]].has(edge[1]):
+				adj[edge[0]].append(edge[1])
+				adj[edge[1]].append(edge[0])
+	var candidates: Array = adj[me].duplicate()
+	candidates.sort()
+	var best: Array = _largest_clique([me], candidates, adj, [me])
+	best.sort()
+	return best
+
+
+static func _largest_clique(chosen: Array, candidates: Array, adj: Dictionary, best: Array) -> Array:
+	if chosen.size() > best.size():
+		best = chosen.duplicate()
+	while not candidates.is_empty():
+		if chosen.size() + candidates.size() <= best.size():
+			break
+		var who: String = String(candidates.pop_front())
+		var next: Array = []
+		for other in candidates:
+			if adj[who].has(other):
+				next.append(other)
+		best = _largest_clique(chosen + [who], next, adj, best)
+	return best
+
+
+## State in, detached state out. Local Clock milliseconds measure durations;
+## since_ms marks first continuous evidence (published only after the hold).
+## Edges already seen survive one short blink; new relay nodes never enter.
+static func gather(nodes: Array, links: Array, me: String, now: int, previous: Dictionary = {}) -> Dictionary:
+	var state: Dictionary = previous.duplicate(true)
+	if state.is_empty():
+		state = {"gathered": false, "who": [], "count": 0, "since_ms": null, "figure": null}
+	state["clock_base"] = Clock.BASE
+	state["clock_id"] = me
+	state["events"] = []
+	var edges: Dictionary = state.get("edges", {})
+	var rows: Dictionary = state.get("rows", {})
+	var current: Dictionary = {}
+	for node in nodes:
+		if node is Dictionary and (String(node.get("id", "")) == me or bool(node.get("direct", false))):
+			current[String(node.id)] = true
+			rows[String(node.id)] = node.duplicate(true)
+	for edge in links:
+		if edge is Array and edge.size() == 2 and current.has(edge[0]) and current.has(edge[1]):
+			var ordered: Array = edge.duplicate()
+			ordered.sort()
+			edges[JSON.stringify(ordered)] = {"pair": ordered, "seen": now}
+	var kept: Array = []
+	var used: Dictionary = {me: true}
+	for key in edges.keys():
+		if not current.has(edges[key].pair[0]) or not current.has(edges[key].pair[1]) or now - int(edges[key].seen) >= LINK_GRACE_MS:
+			edges.erase(key)
+		else:
+			kept.append(edges[key].pair)
+			for who in edges[key].pair:
+				used[who] = true
+	for who in rows.keys():
+		if not used.has(who):
+			rows.erase(who)
+	var group: Array = members(rows.values(), kept, me)
+	var active: bool = bool(state.get("gathered", false))
+	if not active:
+		group = members(nodes, links, me)
+	if group.size() >= 3:
+		if not active:
+			if state.get("pending", []) != group:
+				state["pending"] = group.duplicate()
+				state["pending_since"] = now
+			if now - int(state.pending_since) >= GATHER_HOLD_MS:
+				active = true
+				state["since_ms"] = int(state.pending_since)
+				state.events.append({"kind": "start", "clock_base": Clock.BASE, "clock_id": me, "since_ms": state.since_ms, "at_ms": now,
+					"who": group.duplicate(), "count": group.size(), "figure": others_figure(rows.values(), group, me)})
+		if active:
+			state["who"] = group.duplicate()
+			state["count"] = group.size()
+			state["figure"] = others_figure(rows.values(), group, me)
+	else:
+		state["pending"] = []
+		if active:
+			state.events.append({"kind": "end", "clock_base": Clock.BASE, "clock_id": me, "since_ms": state.since_ms, "at_ms": now,
+				"who": state.who.duplicate(), "count": state.count, "figure": state.get("figure")})
+		active = false
+		state["since_ms"] = null
+		state["who"] = []
+		state["count"] = 0
+		state["figure"] = null
+	if not active:
+		state["who"] = group.duplicate()
+		state["count"] = group.size()
+	state["gathered"] = active
+	state["edges"] = edges
+	state["rows"] = rows
+	return state
+
+
+## B9's strict majority of OTHER members; unknown figures stay absent.
+static func others_figure(nodes: Array, group: Array, me: String) -> Variant:
+	var figures: Array = []
+	for node in nodes:
+		if group.has(node.id) and String(node.id) != me:
+			if not (node.get("figure") is int or node.get("figure") is float):
+				return null
+			if float(node.figure) < 0.0 or float(node.figure) > 63.0 or float(node.figure) != floorf(float(node.figure)):
+				return null
+			figures.append(int(node.figure))
+	if figures.is_empty() or figures.size() != group.size() - 1:
+		return null
+	var bits: int = 0
+	for bit in range(6):
+		var open: int = 0
+		for figure in figures:
+			open += (figure >> bit) & 1
+		if open * 2 > figures.size():
+			bits |= 1 << bit
+	return bits
