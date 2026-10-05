@@ -20,6 +20,39 @@ const KIND_BODY := "body"
 const KIND_PHASE := "phase"
 const KIND_ACT := "act"
 
+# B11 room-clock wire block. Numbers are whole milliseconds on a named
+# sender's local base, never a comparison against this phone's uptime.
+const KIND_ROOM_CLOCK := "wmn-room-clock/1"
+
+static func clock_stamp(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) \
+		and float(value) >= 0.0 and float(value) <= 9007199254740991.0 \
+		and float(value) == floorf(float(value))
+
+static func room_clock_valid(body: Dictionary) -> bool:
+	if not body.get("chirp") is Dictionary:
+		return false
+	var p: Dictionary = body.chirp
+	if not clock_stamp(p.get("s")) or not p.get("e") is Dictionary:
+		return false
+	for who in p.e:
+		var pair: Variant = p.e[who]
+		if not who is String or not pair is Array or pair.size() != 2:
+			return false
+		if not clock_stamp(pair[0]) or not clock_stamp(pair[1]):
+			return false
+	var room: Variant = p.get("room", {})
+	if not room is Dictionary:
+		return false
+	if not room.is_empty():
+		if not room.get("epoch") is String or room.epoch.is_empty():
+			return false
+		var bias: Variant = room.get("bias_ms")
+		if not (bias is int or bias is float) or not is_finite(float(bias)):
+			return false
+	return true
+# End B11 room-clock wire block.
+
 const SENSE_ORGANS := ["ocelli", "halteres", "tarsi", "compound_eye", "antenna", "pheromone", "words"]
 const ACT_DOORS := ["speaker", "screen", "haptic", "radio"]
 

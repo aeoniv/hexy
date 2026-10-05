@@ -1,0 +1,283 @@
+extends SceneTree
+const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
+const Air = preload("res://tests/mesh/support/clock_air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
+const Msg = preload("res://scripts/logic/floor/msg.gd")
+var failures: int = 0
+var checks: int = 0
+var largest_slew_step: float = 0.0
+var late_key: int = 0
+
+
+func check(ok: bool, what: String) -> void:
+	checks += 1
+	if not ok:
+		failures += 1
+	print(("PASS: " if ok else "FAIL: ") + what)
+
+
+func _initialize() -> void:
+	var scratch: String = Keys.isolate("b11a_clock")
+	_controls()
+	var order: Array = range(Keys.COUNT)
+	order.sort_custom(func(a: int, b: int) -> bool: return Ledger.hexy_id(Keys.key(a)) < Ledger.hexy_id(Keys.key(b)))
+	late_key = int(order[0])
+	var baseline: Dictionary = _simulation([order[1], order[2], order[3]], 0, true)
+	var relabelled: Dictionary = _simulation([order[3], order[1], order[2]], 0, false)
+	var shifted: Dictionary = _simulation([order[1], order[2], order[3]], 72000000, false)
+	check(baseline.offsets == relabelled.offsets, "relabelling phones leaves every directed offset unchanged")
+	check(baseline.offsets == shifted.offsets, "shifting every clock by 20 hours leaves every offset unchanged")
+	Keys.release(scratch)
+	Clock.use(null)
+	check(checks >= 35, "all clock sections executed")
+	quit(1 if failures else 0)
+
+
+func _controls() -> void:
+	var c = RoomClock.new()
+	c.reset("a")
+	c.beacon(0, ["b"])
+	check(not c.receive("b", {"s": 36000000, "e": {}}, 10) and c.offset("b", 10).is_empty(),
+		"missing echo has no offset, even with a ten-hour clock gap")
+	check(not c.receive("b", {"s": 36000001, "e": {"a": [999, 36000000]}}, 20), "echo must name a stamp actually sent")
+	for i in range(1, 6):
+		var t: int = i * 2000
+		c.beacon(t, ["b"])
+		c.receive("b", {"s": t + 36000020, "e": {"a": [t, t + 36000010]}}, t + 30)
+	check(c.offset("b", 10030).get("ready", false), "four fresh narrow rounds open readiness")
+	c.receive("b", {"s": 36011000, "e": {"a": [10000, 36010010]}}, 11010)
+	var repeated: Dictionary = c.offset("b", 11010)
+	check(repeated.get("samples", 0) == 5 and repeated.get("age_ms", 0) == 980,
+		"repeated fresh echo neither adds a sample nor renews freshness")
+	check(c.offset("b", 16031).is_empty(), "stale offset is absent, not a confident cached median")
+	c.receive("b", {"s": 36012000, "e": {}}, 12000)
+	check(c.offset("b", 12000).is_empty(), "a missing echo revokes an already ready offset immediately")
+	check(not c.receive("b", {"s": 36020000, "e": {"a": [10000, 36010010]}}, 20000)
+		and c.offset("b", 20000).is_empty(), "an echo older than six seconds cannot resurrect an offset")
+	check(c.to_room(12000.0, 12000) == null, "room conversion absent before a ready room")
+	var noisy := ChirpClock.new()
+	for i in range(40):
+		noisy.round_trip(i * 2000, i * 2000 + 20 + (40 if i % 2 else 0), i * 2000 + 90, i * 2000 + 100)
+	check(noisy.sample_count() == 32 and not noisy.reading(78100).ready, "last 32 only; broad spread refuses readiness")
+	check(not Msg.room_clock_valid({"chirp": {"s": "bad", "e": {}}}), "wire schema refuses a nonnumeric stamp")
+	check(not Msg.room_clock_valid({"chirp": {"s": 1, "e": {"x": [1, -1]}}}), "wire schema refuses a malformed echo")
+
+
+func _tick(air, phones: Array, at: int) -> void:
+	air.advance(at)
+	for i in range(phones.size()):
+		if phones[i] != null:
+			air.use_phone(i, at)
+			var before: Dictionary = phones[i].wmn.room_clock.advertisement()
+			phones[i].pump(air.local_ms(i, at), null)
+			var after: Dictionary = phones[i].wmn.room_clock.advertisement()
+			if not before.is_empty() and not after.is_empty():
+				largest_slew_step = maxf(largest_slew_step, absf(float(after.bias_ms) - float(before.bias_ms)))
+
+
+func _simulation(keys: Array, shift: int, transitions: bool) -> Dictionary:
+	var air = Air.new()
+	air.auto = false
+	air.shift_ms = shift
+	var phones: Array = []
+	var radios: Array = []
+	for i in range(3):
+		air.use_phone(i, 0)
+		var mesh = MeshScript.new()
+		var radio = air.link()
+		radios.append(radio)
+		mesh.link = radio
+		mesh.key = Keys.key(keys[i])
+		check(mesh.start("phone%d" % i).ok, "stand-in phone starts with a signing key")
+		phones.append(mesh)
+	var snapshots: Array = []
+	for at in range(0, 600001, 100):
+		_tick(air, phones, at)
+		if at in [10000, 60000, 600000]:
+			var snap: Dictionary = _measure(air, phones, at, transitions)
+			snapshots.append(snap.offsets)
+	check(air.clock_messages >= 897 and air.wire_bad == 0, "two-second stamps travel in signed one-hop envelopes")
+	if transitions:
+		_transitions(air, phones, radios)
+	for phone in phones:
+		if phone != null:
+			phone.stop()
+	air.delayed.clear()
+	for radio in air._links:
+		radio.air = null
+	air._links.clear()
+	return {"offsets": snapshots}
+
+
+func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
+	var offsets: Array = []
+	var error: float = 0.0
+	var rms: float = 0.0
+	var ready: int = 0
+	var absent: int = 0
+	for i in range(3):
+		air.use_phone(i, at)
+		var row: Array = []
+		for j in range(3):
+			if i == j:
+				row.append(0)
+				continue
+			var reading: Dictionary = phones[i].clock_for(phones[j].my_id())
+			if reading.is_empty():
+				absent += 1
+				row.append(null)
+				continue
+			var want: int = air.local_ms(j, at) - air.local_ms(i, at)
+			var delta: float = absf(float(reading.offset_ms) - want)
+			error = maxf(error, delta)
+			rms += delta * delta
+			ready += 1 if reading.ready else 0
+			row.append(reading.offset_ms)
+		offsets.append(row)
+	check(absent == 0, "offset to each direct phone is present at %d s" % (at / 1000))
+	if absent != 0:
+		return {"offsets": offsets}
+	var anti: float = 0.0
+	for i in range(3):
+		for j in range(3):
+			anti = maxf(anti, absf(float(offsets[i][j] + offsets[j][i])))
+	var cycle: float = absf(float(offsets[0][1] + offsets[1][2] + offsets[2][0]))
+	# 4 ms maximum half-asymmetry + <2 ms median drift lag + 1 ms rounding.
+	check(error <= 7.0 and (at < 60000 or ready == 6), "offsets within 7 ms budget; all ready by 60 s (%d s)" % (at / 1000))
+	check(anti <= 2.0 * error + 1.0 and cycle <= 3.0 * error + 1.0,
+		"opposite offsets and triangle close within measured errors at %d s" % (at / 1000))
+	var instants: Array = []
+	for i in range(3):
+		air.use_phone(i, at)
+		var room: Dictionary = phones[i].room_time()
+		if at >= 60000:
+			var gathering: Dictionary = phones[i].gathering()
+			var events: Array = phones[i].take_gatherings()
+			check(gathering.gathered and gathering.count == 3 and gathering.who.size() == 3,
+				"three real mesh stacks sense the same direct gathering")
+			check(events.size() == (1 if at == 60000 else 0), "gathering start is delivered once across mesh ticks")
+			check(gathering.figure == null, "clock-only peers do not invent figures for the journal")
+		if room.ready:
+			instants.append(float(room.instant_ms))
+			var local: float = float(air.local_ms(i, at)) + 500.0
+			check(absf(float(phones[i].room_to_local(phones[i].local_to_room(local))) - local) < 0.001,
+				"room/local conversion round trips")
+	if at >= 60000:
+		check(instants.size() == 3 and instants.max() - instants.min() <= 12.0, "three phones agree on room instant within 12 ms")
+	if report:
+		print("MEASURE seconds=%d max_error_ms=%.3f rms_ms=%.3f antisymmetry_ms=%.3f triangle_ms=%.3f ready=%d/6 room_spread_ms=%s" %
+			[at / 1000, error, sqrt(rms / 6.0), anti, cycle, ready,
+			str(instants.max() - instants.min()) if instants.size() == 3 else "absent"])
+	return {"offsets": offsets}
+
+
+func _transitions(air, phones: Array, radios: Array) -> void:
+	var before: Array = []
+	for i in range(3):
+		air.use_phone(i, 600000)
+		if not phones[i].room_time().ready:
+			check(false, "ready room required before membership transition measurements")
+			return
+		before.append(phones[i].room_time().instant_ms)
+	# A fourth id lower than the current root must adopt the established time.
+	var fourth = MeshScript.new()
+	air.use_phone(3, 600000)
+	fourth.link = air.link()
+	fourth.key = Keys.key(late_key)
+	check(fourth.start("late").ok, "fourth stand-in joins")
+	phones.append(fourth)
+	_tick(air, phones, 600000)
+	var join_step: float = 0.0
+	for i in range(3):
+		air.use_phone(i, 600000)
+		join_step = maxf(join_step, absf(float(phones[i].wmn.room_clock.advertisement().bias_ms) + air.local_ms(i, 600000) - float(before[i])))
+		check(join_step < 0.001,
+			"joining at the same instant steps an existing room clock by 0 ms")
+	for at in range(600100, 620001, 100):
+		_tick(air, phones, at)
+	var step: float = 0.0
+	for i in range(3):
+		air.use_phone(i, 620000)
+		var value: Variant = phones[i].room_time().instant_ms
+		check(value != null, "existing phone regains room readiness after joining exchange")
+		if value != null:
+			step = maxf(step, absf(float(value) - float(before[i]) - (air.local_ms(i, 620000) - air.local_ms(i, 600000))))
+	check(step <= 20.001, "join correction obeys 1 ms/s slew, no epoch jump")
+	print("MEASURE join_bias_change_over_20s_ms=%.3f" % step)
+	var root: String = String(fourth.room_time().epoch)
+	check(root == phones[0].my_id() and fourth.my_id() < root, "a lower-id arrival adopts the established room epoch")
+	var departing: int = -1
+	for i in range(phones.size()):
+		if phones[i].my_id() == root:
+			departing = i
+	check(departing >= 0, "initial anchor is identified for departure test")
+	var survivor: int = (departing + 1) % 3
+	air.use_phone(survivor, 620000)
+	var bias_before: Dictionary = phones[survivor].wmn.room_clock.advertisement()
+	phones[departing].stop()
+	phones[departing] = null
+	_tick(air, phones, 620000)
+	air.use_phone(survivor, 620000)
+	var bias_after: Dictionary = phones[survivor].wmn.room_clock.advertisement()
+	var leave_step: float = absf(float(bias_before.bias_ms) - float(bias_after.bias_ms))
+	check(bias_before == bias_after, "anchor departure at same instant changes room time by exactly 0 ms")
+	for at in range(620100, 636001, 100):
+		_tick(air, phones, at)
+	var instants: Array = []
+	for i in range(phones.size()):
+		if phones[i] != null:
+			air.use_phone(i, 636000)
+			var state: Dictionary = phones[i].room_time()
+			if state.ready:
+				instants.append(state.instant_ms)
+	check(instants.size() == 3 and instants.max() - instants.min() <= 12.0, "survivors retain one room time after anchor leaves")
+	check(largest_slew_step <= 0.101, "every 100 ms update changes existing room bias by at most 0.1 ms")
+	print("MEASURE join_step_ms=%.3f anchor_leave_step_ms=%.3f largest_100ms_slew_ms=%.3f survivor_spread_ms=%s" %
+		[join_step, leave_step, largest_slew_step, str(instants.max() - instants.min()) if instants.size() == 3 else "absent"])
+	# Even a current direct signer's stamp is refused when marked relayed.
+	var observer: int = survivor
+	var sender: int = (observer + 1) % phones.size()
+	while phones[sender] == null or sender == observer:
+		sender = (sender + 1) % phones.size()
+	air.use_phone(observer, 636000)
+	var sender_id: String = phones[sender].my_id()
+	var reading: Dictionary = phones[observer].clock_for(sender_id)
+	phones[observer].wmn._room_clock_heard({"src": sender_id, "kind": Msg.KIND_ROOM_CLOCK,
+		"hops": 1, "t0": 1, "body": {"chirp": {"s": 999999999, "e": {}}}})
+	check(phones[observer].clock_for(sender_id) == reading, "a relayed clock stamp cannot change even a directly linked peer's offset")
+	var relay: int = -1
+	for i in range(phones.size()):
+		if phones[i] != null and i != sender and i != observer:
+			relay = i
+	var forwarded: Dictionary = phones[sender].wmn.fabric._envelope(Msg.KIND_ROOM_CLOCK,
+		{"chirp": {"s": air.local_ms(sender, 636100), "e": {}, "room": {}}}, 1, EventEnvelope.PROV_SELF)
+	check(EventEnvelope.check(forwarded) == "" and int(forwarded.hops) == 0
+		and phones[observer].wmn.fabric._peer_src.get(phones[relay].link.endpoint) == phones[relay].my_id(),
+		"forwarding control has a valid signature, zero hops and a proven different endpoint signer")
+	air.inject(phones[relay].link, JSON.stringify(forwarded))
+	air.advance(636050)
+	air.use_phone(observer, 636050)
+	var after_forward: Dictionary = phones[observer].clock_for(sender_id)
+	check(not reading.is_empty() and not after_forward.is_empty()
+		and reading.samples == after_forward.samples and reading.offset_ms == after_forward.offset_ms,
+		"signed stamp forwarded over another endpoint is refused even with hops zero and a direct link to its signer")
+	# A line topology cannot produce a clock offset to a relayed-only phone.
+	var live: Array = []
+	for i in range(phones.size()):
+		if phones[i] != null:
+			live.append(i)
+	var left: int = live[0]
+	var right: int = live[2]
+	air.reach(phones[left].link, phones[right].link, false)
+	air.use_phone(left, 636000)
+	check(phones[left].clock_for(phones[right].my_id()).is_empty(), "link loss removes offset immediately even when peer remains relayed")
+	for at in range(636100, 644001, 100):
+		_tick(air, phones, at)
+	for i in live:
+		air.use_phone(i, 644000)
+		var events: Array = phones[i].take_gatherings()
+		var ends: int = 0
+		for event in events:
+			ends += 1 if event.kind == "end" else 0
+		check(not phones[i].gathering().gathered and ends == 1, "mesh triangle becoming a line ends gathering once after grace")

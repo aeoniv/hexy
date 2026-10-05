@@ -395,6 +395,13 @@ func request_clock(who: String) -> bool:
 	return false
 
 
+# B11 room-clock block: all new wire handling stays beside send_chirp.
+const RoomClockScript := preload("res://scripts/logic/mesh/room_clock.gd")
+var room_clock = RoomClockScript.new()
+var _clock_session: int = -1
+var _gathering: Dictionary = {}
+var _gathering_events: Array = []
+
 func send_chirp() -> void:
 	if not _started:
 		return
@@ -407,6 +414,85 @@ func send_chirp() -> void:
 			{"s": Clock.now_ms(), "e": echo})},
 		CHIRP_TTL)
 
+
+func room_clock_tick() -> void:
+	if not _started or fabric == null:
+		return
+	if _clock_session != fabric.epoch:
+		_clock_session = fabric.epoch
+		room_clock.reset(fabric_id())
+		_gathering.clear()
+		_gathering_events.clear()
+	for transport in fabric._transports:
+		if not transport.event_received.is_connected(_room_clock_arrived):
+			transport.event_received.connect(_room_clock_arrived)
+	if not fabric.peer_lost_src.is_connected(_room_clock_lost):
+		fabric.peer_lost_src.connect(_room_clock_lost)
+	var now: int = Clock.now_ms()
+	var nodes: Array = hexys()
+	var edges: Array = links()
+	_gathering = Room.gather(nodes, edges, fabric_id(), now, _gathering)
+	_gathering_events.append_array(_gathering.events)
+	room_clock.prune(fabric.direct_ids(), now)
+	# Time uses the current clique, never the gathering's link-loss grace.
+	room_clock.discipline(Room.members(nodes, edges, fabric_id()), now)
+	var stamp: Dictionary = room_clock.beacon(now, fabric.direct_ids())
+	if not stamp.is_empty():
+		fabric.emit_event(HexyMsgScript.KIND_ROOM_CLOCK, {"chirp": stamp}, 1)
+
+
+## The fabric's envelope signal omits the arrival endpoint. Read its existing
+## transport signal and proven endpoint->signer binding instead; verify again
+## here because that signal also carries rejected frames. No fabric API changed.
+func _room_clock_arrived(endpoint: String, wire: Dictionary) -> void:
+	if String(wire.get("kind", "")) != HexyMsgScript.KIND_ROOM_CLOCK:
+		return
+	if String(fabric._peer_src.get(endpoint, "")) != String(wire.get("src", "")):
+		return
+	if EventEnvelope.check(wire) != "":
+		return
+	_room_clock_heard(EventEnvelope.view(wire, EventEnvelope.body_of(wire)))
+
+
+func _room_clock_heard(envelope: Dictionary) -> void:
+	if String(envelope.kind) != HexyMsgScript.KIND_ROOM_CLOCK:
+		return
+	var who: String = String(envelope.src)
+	if int(envelope.hops) != 0 or int(envelope.t0) != 1 or not fabric.direct_ids().has(who):
+		return
+	if not HexyMsgScript.room_clock_valid(envelope.body):
+		room_clock.forget(who)
+		return
+	room_clock.receive(who, envelope.body.chirp, Clock.now_ms())
+
+
+func _room_clock_lost(who: String) -> void:
+	room_clock.forget(who)
+
+
+func clock_for(who: String) -> Dictionary:
+	if not _started or fabric == null or not fabric.direct_ids().has(who):
+		return {}
+	return room_clock.offset(who, Clock.now_ms())
+
+
+func room_time() -> Dictionary:
+	return room_clock.status(Clock.now_ms()) if _started else {"ready": false, "instant_ms": null}
+
+
+func gathering() -> Dictionary:
+	return {"gathered": bool(_gathering.get("gathered", false)) if _started else false,
+		"who": _gathering.get("who", []).duplicate() if _started else [],
+		"count": int(_gathering.get("count", 0)) if _started else 0,
+		"since_ms": _gathering.get("since_ms") if _started else null,
+		"figure": _gathering.get("figure") if _started else null}
+
+
+func take_gatherings() -> Array:
+	var events: Array = _gathering_events.duplicate(true)
+	_gathering_events.clear()
+	return events
+# End B11 room-clock block.
 
 ## -- HEARING -----------------------------------------------------------------
 
@@ -784,6 +870,7 @@ func _on_store_earth(e: Dictionary) -> void:
 ## -- THE BEAT ----------------------------------------------------------------
 
 func _process(_delta: float) -> void:
+	room_clock_tick() # B11 hook; independent of the figure heartbeat.
 	if not _started:
 		return
 	var now := now_ms()
