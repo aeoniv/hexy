@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<!-- CAMERA IS DECLARED IN addons/ixbody/export_plugin.gd AND NOWHERE ELSE,
+	     INCLUDING HERE. The repo's rule, learned the expensive way: two plugins
+	     declaring one permission get their ATTRIBUTES merged as well as their
+	     names, which is how ACCESS_FINE_LOCATION ended up capped at API 32 and
+	     cost Phase 3 a whole release. HexCam uses the back camera and ixbody
+	     the front, but it is ONE permission and ixbody declared it first, so
+	     addons/ixcap/export_plugin.gd deliberately declares nothing.
+
+	     No uses-feature pair either, for the same reason — ixbody already
+	     declares camera as not-required, and a second declaration with a
+	     different `required` attribute is exactly the merge this comment is
+	     about. -->
+
+	<application>
+		<!-- How Godot finds the plugin at all. Without this meta-data the aar
+		     lands in the APK, GodotPluginRegistry never names it, and the seam
+		     falls back to the desktop stub in silence. The name after the v2
+		     prefix is the singleton GDScript looks up (CamDeck.SINGLETON); the
+		     value is the class. -->
+		<meta-data
+			android:name="org.godotengine.plugin.v2.IxCap"
+			android:value="com.ix64.hexy.cap.IxCap" />
+	</application>
+</manifest>

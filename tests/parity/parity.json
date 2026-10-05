@@ -918,8 +918,8 @@
   {
    "frozen": "tests/test_ixcap_adapter.gd",
    "tech": "senses",
-   "status": "dropped",
-   "reason": "build-order step 3 drops addons/ixcap (disabled, no binary) and scripts/adapters/ixcap_adapter.gd with it; this test loads only that adapter"
+   "status": "ported",
+   "here": "tests/senses/test_ixcap_adapter.gd"
   },
   {
    "frozen": "tests/test_ixloc_adapter.gd",

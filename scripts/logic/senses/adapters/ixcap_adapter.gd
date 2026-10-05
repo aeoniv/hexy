@@ -1,0 +1,364 @@
+class_name IxCapAdapter
+extends PluginAdapter
+
+## N11 STEP 2 — THE ONE DOOR TO `IxCap`: the back camera's shutter, opened on
+## the ROOM'S clock rather than this phone's.
+##
+## SIGNAL SINK. `ixcap/2` admits to a first frame with `cap_started(path,
+## t_first_ns)` and to a finished take with `cap_done`; the only synchronous
+## questions are about its own state. The shutter is a SCHEDULE: a room instant
+## comes in ([shutter_at]), the shared `ChirpClock` turns it into a local one
+## (`room_ms == local_ms + offset_ms()`), and [tick] opens the lens the moment
+## the local clock reaches it. Two phones fed the same room instant name the
+## same take and open within the clock's spread of each other.
+##
+## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixcap/.../IxCap.kt`,
+## `PLUGIN_VERSION = "ixcap/2"`):
+##
+##   methods  plugin_version, available, has_permission, prepare,
+##            prepare_lens(lens), record(sid), stop_record, release, recording,
+##            take_dir, cap_now_nanos, cap_intrinsics, cap_lock_state,
+##            export_take(take_id, path)
+##   signals  cap_started(path, t_first_ns), cap_done(path, bytes, duration_ms,
+##            t_first_ns), cap_exported(take, where), cap_fault(why)
+##
+## WHERE IT GOES: `hexy_capture` has no sink of its own in this app yet — no
+## `Senses.sample_*` takes a take. So this seam EMITS: [shutter_opened] with the
+## first frame's instant on BOTH clocks (local ns and room ms), [take_done],
+## [fault]. `hexy_together_sight` (N11 step 5.3) is the intended listener.
+##
+## GATES: plugin_unavailable -> consent_missing (`vision`) -> permission_denied
+## -> plugin_busy (a take already rolling).
+
+const SINGLETON := "IxCap"
+const REQUIRES := "ixcap/2"
+const TAG := "hexy_senses.cap"
+const REAL := "camerax-video"
+const MOCK := "none"
+
+const CONSENT_VISION := "vision"
+const PERMISSION := "CAMERA"
+const LENS_MAIN := "main"
+
+const REASON_OK := "ok"
+const REASON_PLUGIN := "plugin_unavailable"
+const REASON_CONSENT := "consent_missing"
+const REASON_PERMISSION := "permission_denied"
+const REASON_BUSY := "plugin_busy"
+
+## A room instant further in the past than this is a shutter that was missed,
+## not one to open late: two phones "together" a second apart are not together.
+const LATE_MS := 1000
+
+const LOG_KEY := "hexy.cap"
+
+const METHODS := {
+	"plugin_version": 0,
+	"available": 0,
+	"has_permission": 0,
+	"prepare": 0,
+	"prepare_lens": 1,
+	"record": 1,
+	"stop_record": 0,
+	"release": 0,
+	"recording": 0,
+	"take_dir": 0,
+	"cap_now_nanos": 0,
+	"cap_intrinsics": 0,
+	"cap_lock_state": 0,
+	"export_take": 2,
+}
+
+const SIGNALS := ["cap_started", "cap_done", "cap_exported", "cap_fault"]
+
+signal shutter_opened(sid: String, t_first_ns: int, room_ms: int)
+signal take_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
+signal fault(why: String)
+
+## (pv3) Handshaken plugin pointer from the shell; construction opens nothing.
+static var native: Object = null
+
+var _override: Object = null
+var _consent: Callable = Callable()
+## The shared clock: anything with `offset_ms() -> int`. `ChirpClock` here.
+var _clock: Object = null
+## `func() -> int` local ms; defaults to the port clock. Injected so a test is exact.
+var _now_ms: Callable = Callable()
+var _armed := false
+var _connected: Object = null
+
+## The pending shutter, or empty: `{sid, room_ms, local_ms}`.
+var pending: Dictionary = {}
+var rolling_sid := ""
+var last_fault := ""
+var sig_prints: Dictionary = {}
+
+
+func _init(override: Object = null) -> void:
+	super._init(REQUIRES, TAG, REAL, MOCK)
+	_override = override
+
+
+func bind_deps(consent: Callable, clock: Object = null, now_ms: Callable = Callable()) -> void:
+	_consent = consent
+	_clock = clock
+	_now_ms = now_ms
+
+
+func singleton_name() -> String:
+	return SINGLETON
+
+
+func present() -> bool:
+	if _override != null:
+		return true
+	return native != null
+
+
+func fetch() -> Object:
+	if _override != null:
+		return _override
+	return native
+
+
+func plugin() -> Object:
+	if node() != null:
+		return node()
+	return attach()
+
+
+func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
+	if not METHODS.has(method):
+		push_error("ixcap: refused an unknown method '%s' — ixcap/2 has no such door" % method)
+		return fallback
+	if args.size() != int(METHODS[method]):
+		push_error("ixcap: '%s' takes %d argument(s), got %d"
+			% [method, int(METHODS[method]), args.size()])
+		return fallback
+	var got: Object = plugin()
+	if got == null:
+		return fallback
+	if _override != null and not got.has_method(method):
+		return fallback
+	var out: Variant = got.callv(method, args)
+	return fallback if out == null else out
+
+
+func _plugin_version() -> String:
+	return String(_call("plugin_version", [], ""))
+
+
+func _sig_once(kind: String, detail: String = "") -> void:
+	if sig_prints.has(kind):
+		return
+	sig_prints[kind] = 1
+	print(LOG_KEY, " sig ", kind, "" if detail == "" else " " + detail)
+
+
+# ── gates ────────────────────────────────────────────────────────────────────
+
+func vision_consent() -> bool:
+	if _consent.is_valid():
+		return bool(_consent.call(CONSENT_VISION))
+	return true
+
+
+func has_permission() -> bool:
+	return bool(_call("has_permission", [], false))
+
+
+func why_unavailable() -> String:
+	if plugin() == null:
+		return REASON_PLUGIN
+	if not vision_consent():
+		return REASON_CONSENT
+	if not has_permission():
+		return REASON_PERMISSION
+	if rolling_sid != "" or bool(_call("recording", [], false)):
+		return REASON_BUSY
+	return ""
+
+
+func availability() -> Dictionary:
+	var why := why_unavailable()
+	if why == "":
+		return {"ok": true, "reason": REASON_OK}
+	return {"ok": false, "reason": why}
+
+
+# ── arming: explicitly prepare the camera ──────────────────────────────────────
+
+func arm(lens: String = LENS_MAIN) -> bool:
+	if _armed:
+		return true
+	var why := why_unavailable()
+	if why != "":
+		print(LOG_KEY, " arm ok=false version=", _plugin_version(), " (", why, ")")
+		return false
+	_connect_signals()
+	_call("prepare_lens", [lens])
+	_armed = true
+	print(LOG_KEY, " arm ok=true version=", _plugin_version(), " calls=prepare_lens")
+	return true
+
+
+func disarm() -> void:
+	if not _armed:
+		return
+	if rolling_sid != "":
+		_call("stop_record", [])
+	_call("release", [])
+	_disconnect_signals()
+	pending = {}
+	rolling_sid = ""
+	_armed = false
+	print(LOG_KEY, " disarm ok=true calls=stop_record, release")
+
+
+func is_armed() -> bool:
+	return _armed
+
+
+# ── the clock ────────────────────────────────────────────────────────────────
+
+func local_now_ms() -> int:
+	if _now_ms.is_valid():
+		return int(_now_ms.call())
+	return Clock.now_ms()
+
+
+func clock_offset_ms() -> int:
+	if _clock == null:
+		return 0
+	return int(_clock.offset_ms())
+
+
+## room -> local, the one conversion: `room_ms == local_ms + offset_ms()`.
+func local_of_room_ms(room_ms: int) -> int:
+	return room_ms - clock_offset_ms()
+
+
+func room_of_local_ms(local_ms: int) -> int:
+	return local_ms + clock_offset_ms()
+
+
+## The take's name, from the room instant, so every phone calls it the same.
+static func sid_for(room_ms: int) -> String:
+	return "take_%d" % room_ms
+
+
+# ── the shutter ──────────────────────────────────────────────────────────────
+
+## BOOK A SHUTTER at a room instant. Refused behind a shut gate, when a shutter
+## is already booked, or when the instant is already [LATE_MS] gone. Returns
+## the sid it will open under, or "".
+func shutter_at(room_ms: int) -> String:
+	if not _armed or not pending.is_empty() or why_unavailable() != "":
+		return ""
+	var local_ms := local_of_room_ms(room_ms)
+	if local_now_ms() - local_ms > LATE_MS:
+		return ""
+	pending = {"sid": sid_for(room_ms), "room_ms": room_ms, "local_ms": local_ms}
+	return String(pending["sid"])
+
+
+## Open the shutter NOW on the room's clock: the same as booking the current
+## room instant, for the phone that leads.
+func shutter_now() -> String:
+	return shutter_at(room_of_local_ms(local_now_ms()))
+
+
+## Called every frame (or from a timer). Opens the pending shutter once the
+## local clock reaches its instant; a booked shutter never fires early.
+func tick() -> bool:
+	if pending.is_empty():
+		return false
+	if local_now_ms() < int(pending["local_ms"]):
+		return false
+	var sid := String(pending["sid"])
+	pending = {}
+	if why_unavailable() != "":
+		return false
+	rolling_sid = sid
+	_call("record", [sid])
+	return true
+
+
+func close_shutter() -> void:
+	pending = {}
+	if rolling_sid == "":
+		return
+	_call("stop_record", [])
+
+
+func is_rolling() -> bool:
+	return rolling_sid != ""
+
+
+func take_dir() -> String:
+	return String(_call("take_dir", [], ""))
+
+
+func export_take(sid: String, path: String) -> void:
+	if sid == "" or path == "":
+		return
+	_call("export_take", [sid, path])
+
+
+# ── wiring ───────────────────────────────────────────────────────────────────
+
+func _connect_signals() -> void:
+	var got: Object = plugin()
+	if got == null or got == _connected:
+		return
+	_disconnect_signals()
+	for sig: String in SIGNALS:
+		if not got.has_signal(sig):
+			print("cap: ixcap has no ", sig, " — the reading stays partial")
+			continue
+		var to := Callable(self, "_on_" + sig)
+		if not got.is_connected(sig, to):
+			got.connect(sig, to)
+	_connected = got
+
+
+func _disconnect_signals() -> void:
+	if _connected == null:
+		return
+	if is_instance_valid(_connected):
+		for sig: String in SIGNALS:
+			if not _connected.has_signal(sig):
+				continue
+			var to := Callable(self, "_on_" + sig)
+			if _connected.is_connected(sig, to):
+				_connected.disconnect(sig, to)
+	_connected = null
+
+
+# ── handlers ─────────────────────────────────────────────────────────────────
+
+## The first frame's instant on this phone's nanoTime, stamped onto the room's
+## millisecond clock too, so two sidecars can be laid side by side.
+func _on_cap_started(path: String, t_first_ns: int) -> void:
+	_sig_once("cap_started")
+	shutter_opened.emit(path.get_file().get_basename(), t_first_ns, room_of_local_ms(int(t_first_ns / 1_000_000)))
+
+
+func _on_cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int) -> void:
+	_sig_once("cap_done")
+	if path.get_file().get_basename() == rolling_sid:
+		rolling_sid = ""
+		# Native finalization releases its camera; a later take must prepare again.
+		_armed = false
+	take_done.emit(path, bytes, duration_ms, t_first_ns)
+
+
+func _on_cap_exported(take: String, where: String) -> void:
+	_sig_once("cap_exported", take + " -> " + where)
+
+
+func _on_cap_fault(why: String) -> void:
+	last_fault = why
+	rolling_sid = ""
+	_sig_once("cap_fault", why)
+	fault.emit(why)

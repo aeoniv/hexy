@@ -107,9 +107,9 @@ const READERS: Dictionary = {
 	"android.permission.VIBRATE": {"dialog": false, "plugin": "ixvoice",
 		"declared_in": "addons/ixvoice/export_plugin.gd",
 		"reader": "the six-line haptic pulse (ixvoice Pulse.kt: pulse_hexagram, pulse_line, pulse_tick)"},
-	"android.permission.CAMERA": {"dialog": true, "plugin": "ixbody",
+	"android.permission.CAMERA": {"dialog": true, "plugin": "ixbody|ixcap",
 		"declared_in": "addons/ixbody/export_plugin.gd",
-		"reader": "the front camera's face, posture and hands, the back camera's look and finder (ixbody IxBody.kt, IxFinder.kt; IxBodyAdapter)"},
+		"reader": "the front camera's face, posture and hands, the back camera's look and finder (ixbody IxBody.kt, IxFinder.kt; IxBodyAdapter); (pv3) silent takes via IxCapAdapter / IxCap.prepare_lens and record"},
 	# (b6w, D89) Android 10 and 11 only: each capped at API 30 ("max_sdk").
 	"android.permission.ACCESS_FINE_LOCATION": {"dialog": true, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
@@ -175,9 +175,9 @@ const ENTRIES: Dictionary = {
 		"why": "play-services-base: the Play services version the app was built against"},
 	# (pv1) What ixbody's Maven libraries bring (CameraX 1.4.1, MediaPipe tasks-vision 0.10.26 since pv2),
 	# read from the built APK's manifest; each not exported.
-	"androidx.camera.core.impl.MetadataHolderService": {"by": "ixbody",
+	"androidx.camera.core.impl.MetadataHolderService": {"by": "ixbody|ixcap",
 		"why": "CameraX (camera-core): disabled, not exported; holds the default camera config provider"},
-	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody",
+	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody|ixcap",
 		"why": "CameraX: names Camera2Config's provider for that holder"},
 	# (pv2) datatransport's four entries left: they are in UPLOAD_ABSENT below.
 }
@@ -231,6 +231,7 @@ func _initialize() -> void:
 	_scratch = Scratch.make("android_manifest")
 	check(_scratch != "" and Scratch.outside_user_folder(_scratch),
 		"the test's scratch folder is a new folder outside the Godot user folder (%s)" % _scratch)
+	_pv3_camera_sources()
 	_source_half(on)
 	_checker_catches_what_it_should(on)
 	_checker_follows_any_enabled_set()
@@ -389,6 +390,8 @@ func _checker_follows_any_enabled_set() -> void:
 		PackedStringArray(["ixmnn", "ixvoice"]),
 		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice"]),
 		PackedStringArray(["ixmnn", "ixbody"]),
+		# (pv3) The camera reader shares ixbody's permission and CameraX.
+		PackedStringArray(["ixmnn", "ixbody", "ixcap"]),
 		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice", "ixbody"]),
 	]
 	for s in sets:
@@ -678,7 +681,7 @@ func _merged_half(on: PackedStringArray) -> void:
 			back.append(nm)
 	check(back.is_empty(), "(pv2) the APK's manifest holds none of datatransport's %d upload entries %s" % [UPLOAD_ABSENT.size(), str(back)])
 	# (pv1) the camera's permission comes with ixbody and only with it, once.
-	if on.has("ixbody"):
+	if on.has("ixbody") or on.has("ixcap"):
 		check((perms.get(AP + "CAMERA", []) as Array).size() == 1, "(pv1) ixbody is on: the APK asks for the camera once")
 	else:
 		check(not perms.has(AP + "CAMERA"), "(B3) no camera permission while ixbody is off")
@@ -706,3 +709,20 @@ func _merged_half(on: PackedStringArray) -> void:
 static func _fine_capped(perms: Dictionary) -> bool:
 	var list: Array = perms.get(AP + "ACCESS_FINE_LOCATION", [])
 	return list.is_empty() or (list.size() == 1 and String((list[0] as Dictionary).get("android:maxSdkVersion", "")) == "30")
+
+
+# (pv3) Original camera take, and the original lens export stub only.
+func _pv3_camera_sources() -> void:
+	check(Plugins.MODULES.has("ixcap") and Plugins.enabled().has("ixcap"), "(pv3) ixcap is built and enabled")
+	check(Plugins.export_fragment("ixcap").is_empty(), "(pv3) ixcap declares no duplicate permission")
+	var lens: String = FileAccess.get_file_as_string("res://addons/ixlens/export_plugin.gd")
+	check(not lens.is_empty() and FileAccess.file_exists("res://addons/ixlens/plugin.cfg"), "(pv3) original ixlens export stub carried")
+	check(not DirAccess.dir_exists_absolute("res://android_plugin/ixlens"), "(pv3) no invented ixlens native module")
+	var enabled: PackedStringArray = ProjectSettings.get_setting("editor_plugins/enabled", PackedStringArray())
+	check(not enabled.has("res://addons/ixlens/plugin.cfg"), "(pv3) source-less ixlens export stub stays disabled")
+	check(not FileAccess.file_exists("res://addons/ixlens/bin/debug/ixlens-debug.aar"), "(pv3) no prototype lens binary smuggled in")
+	var on := PackedStringArray(["ixmnn", "ixbody", "ixcap"])
+	var good: String = _fixture(on, "", "")
+	check(_merged_problems(good, on).is_empty(), "(pv3) ixcap registry and shared CAMERA pass")
+	check(not _merged_problems(good.replace(Plugins.META_PREFIX + "IxCap", "wrong.IxCap"), on).is_empty(), "(pv3) missing IxCap registry fails")
+	check(not _merged_problems(_fixture(on, "", "CAMERA"), on).is_empty(), "(pv3) missing shared CAMERA fails")
