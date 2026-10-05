@@ -1016,7 +1016,7 @@ func import_peer_skill_record(who: String, record: Dictionary) -> Dictionary:
 	if who == "":
 		return {"ok": false, "reason": "no_sender"}
 	var claimed := String(record.get("from_peer", ""))
-	if claimed != "" and claimed != who:
+	if claimed != who:
 		return {"ok": false, "reason": "from_peer_mismatch"}
 	var skill: Dictionary = (record.get("skill", {}) as Dictionary).duplicate(true)
 	var raw_id := String(record.get("skill_id", skill.get("skill_id", "")))

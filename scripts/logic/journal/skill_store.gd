@@ -1,9 +1,8 @@
 extends RefCounted
 ## (s7 actions, slice 4) THE SKILL RECORDS, on disk. One JSON array (SafeWrite:
 ## tmp + verify + rename, .bak kept) of the skills a person taught and saved
-## -- "a named record in memory" (interface states[n=4].output), "tagged with
-## the need it serves" (states[n=4].how). Each row:
-##   {id, name, need, line, senses: [...], channels, samples, steps,
+## -- "a named record in memory" (interface states[n=4].output). Each row:
+##   {id, name, senses: [...], channels, samples, steps,
 ##    step_seconds: [...], at_ms (wall clock), columns: [the brain's step
 ##    columns, FlySkillMemory.export_skill records]}
 ## Nothing is kept without the person's yes (states[n=4].unique): a row is
@@ -29,9 +28,13 @@ func load_records() -> bool:
 	var got: Dictionary = SafeWriteScript.read_json(path)
 	if not bool(got.get("ok", false)) or not (got.get("value") is Array):
 		return false
+	var legacy: bool = false
 	for r in got["value"]:
 		if r is Dictionary and String((r as Dictionary).get("id", "")) != "":
-			records.append(r)
+			legacy = legacy or (r as Dictionary).has("need") or (r as Dictionary).has("line")
+			records.append(_without_tags(r as Dictionary))
+	if legacy and not SafeWriteScript.write_json(path, records):
+		return false
 	return true
 
 
@@ -42,7 +45,7 @@ func add(rec: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "a skill needs a name"}
 	if not by_name(name).is_empty():
 		return {"ok": false, "reason": "'%s' is already a skill" % name}
-	records.append(rec.duplicate(true))
+	records.append(_without_tags(rec))
 	if not SafeWriteScript.write_json(path, records):
 		records.pop_back()
 		return {"ok": false, "reason": "the skill could not be written: unsaved"}
@@ -74,3 +77,10 @@ func by_id(id: String) -> Dictionary:
 		if String((r as Dictionary).get("id", "")) == id:
 			return r as Dictionary
 	return {}
+
+
+static func _without_tags(rec: Dictionary) -> Dictionary:
+	var row: Dictionary = rec.duplicate(true)
+	row.erase("need")
+	row.erase("line")
+	return row
