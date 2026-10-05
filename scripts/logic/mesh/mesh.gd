@@ -1,127 +1,171 @@
 extends RefCounted
-## THE MESH FACADE the ring calls: share. (s7 actions, slice 6) Built on the
-## ported LAN backend, LanMesh (scripts/logic/mesh/lan_mesh.gd: UDP beacons +
-## JSON event datagrams; no native plugin -- the ixmesh AAR is not in this
-## build, addons/ixmesh/bin holds only its VERSION).
+## THE MESH FACADE the ring calls: share. (B6) Built on the original's stack:
+## Wmn over MeshFabric over MeshPeer over the ixmesh plugin (Google Nearby,
+## P2P_CLUSTER: Bluetooth and the Wi-Fi radio directly between phones). The
+## link over a shared network (the UDP LanMesh this facade stood on) left the
+## phone (D35): nothing here goes through a router or to the internet.
 ##
-## NOTHING STARTS IT BUT A PERSON. start() opens a UDP socket and beacons to
-## the LAN; the shell calls it only from the mesh_start action (the offline
-## rule, hand_ins.gd header; tests/mesh/test_no_surprise_network.gd). Until
-## then share() reports absent and peers() is null.
+## IT STARTS WITH THE APP (D37). start() needs no tap: the shell calls it at
+## launch, and on a fresh install the link waits for Android's Nearby devices
+## grant (the Allow all tap) and starts by itself when it comes. With no Nearby
+## on the device (a desktop, a test with no stand-in) start() says the mesh is
+## absent and why, and peers() stays null.
 ##
-## PEERS (contracts Mesh.peers() -> [{id, bearing, ring, hexagram}], NEW):
-##   id, name    the peer's install id as its beacon claims it: each install
-##               beacons its persistent id (Identity.stable_fabric_id, minted
-##               once, kept in user://identity.cfg). CLAIMED, NOT PROVEN: no
-##               signature scheme is ported, so nothing here is attested
-##   ring        what the LAN can honestly say: "touch" for a peer on this very
-##               machine, "room" for anyone else on the LAN; no RSSI exists
-##   bearing     null: needs heading + ecoloc, not in this build
-##   hexagram    the peer's X as it beacons it ("fig" every FIG_PERIOD_MS), or
-##               null until heard; d = Hamming(own X, peer X) or null
-##   linked      AUTO-LINK (AC-S06, states[n=5]: "two Hexys within the room
-##               ring for 10 s link by themselves"): a peer heard without a
-##               break (LanMesh drops one silent for 4 s) for link_after_ms
-## pump() returns the links made on this call, for the shell to commit the
-## connection act (the mesh add-on sensed another Hexy near).
+## PEERS (contracts Mesh.peers() -> [{id, bearing, ring, hexagram}], NEW): every
+## Hexy linked now but mine, from Wmn.hexys():
+##   id          the Hexy's id: the SHA-256 of the key it signs with (the same
+##               id its wallet entries carry); PROVEN: every message is signed
+##   name        the name it sends
+##   ring, band  how lately it was heard: here / near / away (Presence), never
+##               metres, never a signal strength (D2)
+##   bearing     null: Hexy never knows where another Hexy is (D2)
+##   wedge       the way ITS phone points, one of 8 wedges, -1 unsaid
+##   hexagram    its figure (0..63) or null until heard; d = Hamming(own, its)
+##   hops        links from me (1 = linked directly); via = the Hexy of mine
+##               it is heard through ("" when direct)
+##   skills      the names of the skills it can teach
+##   linked      AUTO-LINK (AC-S06): linked directly and heard for
+##               link_after_ms; pump() returns the links made on that call,
+##               for the shell to commit the connection act
+## nodes() and links() are the ring's (D69): the Hexys linked now, mine among
+## them, and the links between them.
 ##
 ## EXCHANGE (states[n=6]; AC-S08 "pending stays pending; delivered means
-## received"; design review C06). send_offer(peer, item, record) to a LINKED
-## peer only, with a transfer id:
+## received"). send_offer(peer, item, record) to a LINKED peer only, with a
+## transfer id, as a signed message addressed to it:
 ##   pending    sent, no acknowledgement yet; re-sent with the SAME id every
 ##              RESEND_MS (the receiver dedupes by id) -- never flips on a timer
-##   delivered  the recipient's mesh acknowledged the datagram ("ack")
+##   delivered  the recipient acknowledged it ("ack")
 ##   kept / refused  the recipient's person chose (Keep / Refuse)
 ##   failed     no acknowledgement within GIVE_UP_MS: not delivered
-## The receiver acknowledges every offer it takes in and holds it as an
-## incoming event (state "offered") until its person keeps or refuses it;
-## keep()/refuse() send the outcome back. A transport acknowledgement is only
-## a transfer outcome: it proves no act and mints no receipt.
 ## BOUNDS (remote peers drive this state): offers are taken only from a
 ## LINKED peer, at most MAX_OPEN_OFFERS waiting and MAX_OPEN_BYTES of records
-## held; past that an offer is not acknowledged (the sender sees no
-## delivery). Offers, acks and outcomes go to the addressed peer only
-## (LanMesh.send_to), never to everyone heard. A sent payload is dropped once
+## held; past that an offer is not acknowledged. A sent payload is dropped once
 ## delivered or failed; finished exchanges past MAX_EVENTS are pruned.
 
-const LanMeshScript = preload("res://scripts/logic/mesh/lan_mesh.gd")
+const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
+
+## ON LINKING (the hooks; this slice connects nothing to them): a Hexy linked
+## to this phone directly, and what such a Hexy sent for the linking exchange
+## (send_history / send_wallet below).
+signal linked(id: String)
+signal history_heard(id: String, items: Array)
+signal wallet_heard(id: String, msg: Dictionary)
 
 const FIG_PERIOD_MS: int = 2000
 const RESEND_MS: int = 5000
 const GIVE_UP_MS: int = 60000
-## One offer must fit in one UDP datagram (65507 bytes); kept well under it.
-const MAX_OFFER_BYTES: int = 60000
+## One offer must fit in one Nearby message with its envelope around it.
+const MAX_OFFER_BYTES: int = 24000
 const MAX_OPEN_OFFERS: int = 8
 const MAX_OPEN_BYTES: int = 262144
 const MAX_EVENTS: int = 32
+const WIRE_KIND: String = "k6"
 
-var lan: Node = null
+var wmn: Node = null
 var started: bool = false
 var link_after_ms: int = 10000
-## A session token: only peers beaconing the same one are heard (tests set
-## one to keep their meshes apart; the product's is "").
-var token: String = ""
+## A test's stand-in link (tests/mesh/support/air.gd) and key; the product
+## leaves both null: the plugin the shell handed in, the install's key.
+var link: Object = null
+var key: CryptoKey = null
 
 var _peers: Dictionary = {}       # id -> {name, ring, first_ms, x, linked}
 var _transfers: Dictionary = {}   # tid -> {id, peer, item, state, sent_ms, first_ms, payload}
 var _incoming: Dictionary = {}    # tid -> {id, from, from_name, item, record, state}
 var _order: Array = []            # event ids, newest last
 var _now_ms: int = 0
-var _last_pump_ms: int = -1
-var _last_fig_ms: int = -1
-var _own_x: Variant = null
+var _sent_x: int = -1
 var _seq: int = 0
+var _why: String = "the mesh is not started"
+var _wedge: int = -1
+var _skills: Array = []
 
 
-## Open the LAN mesh as install `fabric_id`. Only the person's mesh_start
-## may call this.
-func start(display_name: String, fabric_id: String) -> Dictionary:
+## Join the mesh as `display_name`. `fabric_id` is the caller's install id; the
+## id the mesh speaks under is the key's (Ledger.hexy_id), which every message
+## proves. {ok, reason}.
+func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 	if started:
 		return {"ok": true, "reason": "already started"}
-	if fabric_id == "":
-		return {"ok": false, "reason": "no install id"}
-	lan = LanMeshScript.new()
-	lan.my_id = fabric_id
-	var err: int = int(lan.start(display_name, token))
+	if wmn == null:
+		wmn = WmnScript.new()
+		wmn.link = link
+		wmn.key = key
+		wmn.keep_ledger = false
+		wmn.bio_pulse = false
+	wmn.set_own_wedge(_wedge)
+	wmn.set_own_skills(_skills)
+	var err: int = int(wmn.start(display_name))
 	if err != OK:
-		lan.free()
-		lan = null
-		return {"ok": false, "reason": "the LAN mesh could not open a UDP port (46464-46467 busy or no network)"}
-	lan.peer_found.connect(_on_found)
-	lan.peer_lost.connect(_on_lost)
-	lan.peer_proximity.connect(_on_proximity)
-	lan.event_received.connect(_on_event)
+		_why = String(wmn.absent_why()) if String(wmn.absent_why()) != "" else "the mesh could not start (%d)" % err
+		return {"ok": false, "reason": _why}
+	wmn.fabric.fabric_event.connect(_on_fabric_event)
+	wmn.linked.connect(func(id: String) -> void: linked.emit(id))
+	wmn.history_heard.connect(func(id: String, items: Array) -> void: history_heard.emit(id, items))
+	wmn.wallet_heard.connect(func(id: String, msg: Dictionary) -> void: wallet_heard.emit(id, msg))
 	started = true
-	return {"ok": true, "reason": "listening on the LAN as '%s'" % display_name}
+	_why = ""
+	return {"ok": true, "reason": "in the mesh as '%s'" % display_name}
 
 
 func stop() -> void:
-	if lan != null and is_instance_valid(lan):
-		lan.stop()
-		lan.free()
-	lan = null
+	if wmn != null and is_instance_valid(wmn):
+		wmn.stop()
+		wmn.free()
+	wmn = null
 	started = false
 	_peers.clear()
+	_sent_x = -1
 
 
 func my_id() -> String:
-	return String(lan.my_id) if lan != null else ""
+	return String(wmn.fabric_id()) if wmn != null else ""
 
 
-## One beat of the mesh on the ring's clock: read the socket, beacon our X,
+## Why the mesh is not running ("" while it runs).
+func why() -> String:
+	return _why
+
+
+## What this Hexy sends besides its name and figure: the way its phone points
+## (one of 8 wedges, -1 unknown) and the names of the skills it can teach.
+## Kept here too, so a value set before start() goes out from the first figure.
+func set_wedge(wedge: int) -> void:
+	_wedge = wedge
+	if wmn != null:
+		wmn.set_own_wedge(wedge)
+
+
+func set_skills(names: Array) -> void:
+	_skills = names.duplicate()
+	if wmn != null:
+		wmn.set_own_skills(names)
+
+
+## The linking exchange, to one Hexy linked directly (Wmn.send_history and
+## Wmn.send_wallet): false when the mesh is not running or `to` is not linked.
+func send_history(to: String, items: Array) -> bool:
+	return wmn != null and started and bool(wmn.send_history(to, items))
+
+
+func send_wallet(to: String, msg: Dictionary) -> bool:
+	return wmn != null and started and bool(wmn.send_wallet(to, msg))
+
+
+## One beat of the mesh on the ring's clock: hear what came, put our figure on
+## the wire when it changed (the heartbeat repeats it every two seconds),
 ## re-send what is pending, link who has been near long enough. Returns the
 ## links made now: [{id, name, ring}].
 func pump(now_ms: int, own_x: Variant) -> Array:
 	_now_ms = now_ms
-	_own_x = own_x
-	if not started or lan == null:
+	if not started or wmn == null:
 		return []
-	var dt: float = 0.0 if _last_pump_ms < 0 else float(now_ms - _last_pump_ms) / 1000.0
-	_last_pump_ms = now_ms
-	lan.call("_process", maxf(dt, 0.0))
-	if own_x is int and (_last_fig_ms < 0 or now_ms - _last_fig_ms >= FIG_PERIOD_MS):
-		_last_fig_ms = now_ms
-		lan.broadcast({"k6": "fig", "x": int(own_x)})
+	if own_x is int and int(own_x) != _sent_x:
+		_sent_x = int(own_x) & 63
+		wmn.broadcast({"bits": _sent_x, "moving": 0}, {"bits": _sent_x, "moving": 0, "source": "brain"})
+	wmn.fabric.tick()
+	wmn._process(0.0)
 	for tid in _transfers:
 		var t: Dictionary = _transfers[tid]
 		if String(t.state) != "pending":
@@ -133,30 +177,61 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		elif now_ms - int(t.sent_ms) >= RESEND_MS:
 			t.sent_ms = now_ms
 			t.attempts = int(t.attempts) + 1
-			lan.send_to(String(t.peer), t.payload)
+			_send_to(String(t.peer), t.payload)
 	_prune()
+	_refresh()
 	var links: Array = []
 	for id in _peers:
 		var p: Dictionary = _peers[id]
-		if not bool(p.linked) and now_ms - int(p.first_ms) >= link_after_ms:
+		if not bool(p.linked) and bool(p.direct) and now_ms - int(p.first_ms) >= link_after_ms:
 			p.linked = true
 			links.append({"id": String(id), "name": String(p.name), "ring": String(p.ring)})
 	return links
 
 
-# -- what the LAN told us ----------------------------------------------------------
+## The Hexys linked now, mine excluded, kept across beats so a link's first
+## sighting is remembered on the ring's clock.
+func _refresh() -> void:
+	var now_ids: Dictionary = {}
+	for h in wmn.hexys():
+		var row: Dictionary = h
+		if bool(row.me):
+			continue
+		var id: String = row.id
+		now_ids[id] = true
+		if not _peers.has(id):
+			_on_found(id, String(row.name))
+		var p: Dictionary = _peers[id]
+		p.name = String(row.name)
+		p.ring = String(row.band)
+		p.x = row.figure if int(row.figure) >= 0 else null
+		p.hops = int(row.hops)
+		p.direct = bool(row.direct)
+		p.via = String(row.via)
+		p.wedge = int(row.wedge)
+		p.skills = row.skills
+		if not p.direct:
+			p.first_ms = _now_ms  # a link starts its count when it is direct
+	for id in _peers.keys():
+		if not now_ids.has(id):
+			_on_lost(String(id))
+
+
+# -- what the mesh told us -----------------------------------------------------------
 
 func _on_found(id: String, peer_name: String) -> void:
-	_peers[id] = {"name": peer_name, "ring": "room", "first_ms": _now_ms, "x": null, "linked": false}
+	_peers[id] = {"name": peer_name, "ring": "here", "first_ms": _now_ms, "x": null, "linked": false,
+		"hops": 1, "direct": true, "via": "", "wedge": -1, "skills": []}
 
 
 func _on_lost(id: String) -> void:
 	_peers.erase(id)
 
 
-func _on_proximity(id: String, cls: String) -> void:
-	if _peers.has(id):
-		(_peers[id] as Dictionary).ring = cls
+func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> void:
+	if kind != WIRE_KIND:
+		return
+	_on_event(src, body)
 
 
 func _on_event(src: String, data: Dictionary) -> void:
@@ -164,22 +239,18 @@ func _on_event(src: String, data: Dictionary) -> void:
 	if to != "" and to != my_id():
 		return
 	match String(data.get("k6", "")):
-		"fig":
-			var x: Variant = data.get("x")
-			if _peers.has(src) and (x is int or x is float) and int(x) >= 0 and int(x) <= 63:
-				(_peers[src] as Dictionary).x = int(x)
 		"offer":
 			var tid: String = String(data.get("tid", ""))
 			if tid == "" or not is_linked(src):
 				return  # only a linked peer may offer
 			if _incoming.has(tid):
-				lan.send_to(src, {"k6": "ack", "to": src, "tid": tid})
+				_send_to(src, {"k6": "ack", "to": src, "tid": tid})
 				return  # a re-send: acknowledged again, held once
 			var rec: Variant = data.get("record", {})
 			var size: int = JSON.stringify(rec).length()
 			if not (rec is Dictionary) or _open_offers() >= MAX_OPEN_OFFERS or _open_bytes() + size > MAX_OPEN_BYTES:
 				return  # full: not taken, not acknowledged
-			lan.send_to(src, {"k6": "ack", "to": src, "tid": tid})
+			_send_to(src, {"k6": "ack", "to": src, "tid": tid})
 			var from_name: String = String((_peers.get(src, {}) as Dictionary).get("name", "?"))
 			_incoming[tid] = {"id": tid, "from": src, "from_name": from_name, "item": String(data.get("item", "")),
 				"record": rec, "bytes": size, "state": "offered", "dir": "in"}
@@ -196,22 +267,44 @@ func _on_event(src: String, data: Dictionary) -> void:
 				t2.state = o
 
 
+## A message for one Hexy: signed, addressed, sent as far as it is (its hops).
+func _send_to(peer: String, payload: Dictionary) -> void:
+	if wmn == null or not started:
+		return
+	var hops: int = int((_peers.get(peer, {}) as Dictionary).get("hops", 1))
+	wmn.fabric.emit_event(WIRE_KIND, payload, clampi(hops, 1, EventEnvelope.HOP_LIMIT))
+
+
 # -- the facade --------------------------------------------------------------------
 
-## contracts Mesh.peers(): null until started; [] = nobody near.
+## contracts Mesh.peers(): null until started; [] = nobody linked.
 func peers() -> Variant:
 	if not started:
 		return null
+	var own: Variant = _sent_x if _sent_x >= 0 else null
 	var out: Array = []
 	for id in _peers:
 		var p: Dictionary = _peers[id]
 		var d: Variant = null
-		if p.x != null and _own_x is int:
-			d = _popcount(int(p.x) ^ int(_own_x))
-		out.append({"id": String(id), "name": String(p.name), "ring": String(p.ring), "bearing": null,
-			"hexagram": p.x, "d": d, "linked": bool(p.linked),
+		if p.x != null and own != null:
+			d = _popcount(int(p.x) ^ int(own))
+		out.append({"id": String(id), "name": String(p.name), "ring": String(p.ring), "band": String(p.ring),
+			"bearing": null, "wedge": int(p.wedge), "hexagram": p.x, "d": d, "linked": bool(p.linked),
+			"hops": int(p.hops), "direct": bool(p.direct), "via": String(p.via), "skills": (p.skills as Array).duplicate(),
 			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
 	return out
+
+
+## The ring's nodes (D69): the Hexys linked now, mine among them (Wmn.hexys()).
+## [] until started.
+func nodes() -> Array:
+	return wmn.hexys() if started and wmn != null else []
+
+
+## The ring's edges: [[a, b]] between Hexys linked now. [] until started.
+func links() -> Array:
+	return wmn.links() if started and wmn != null else []
 
 
 func peer_count() -> int:
@@ -225,21 +318,21 @@ func is_linked(peer: String) -> bool:
 ## Offer `record` (named `item`) to a linked peer. {ok, reason, event?}.
 func send_offer(peer: String, item: String, record: Dictionary) -> Dictionary:
 	if not started:
-		return {"ok": false, "reason": "the mesh is not started (Connect)"}
+		return {"ok": false, "reason": "the mesh is not started"}
 	if not _peers.has(peer):
-		return {"ok": false, "reason": "no Hexy '%s' near" % peer}
+		return {"ok": false, "reason": "no Hexy '%s' linked" % peer}
 	if not is_linked(peer):
 		return {"ok": false, "reason": "not linked with %s yet: a link needs %d s near" % [
 			String((_peers[peer] as Dictionary).name), link_after_ms / 1000]}
 	_seq += 1
-	var tid: String = "%s-%d-%d" % [my_id(), _now_ms, _seq]
+	var tid: String = "%s-%d-%d" % [my_id().substr(0, 16), _now_ms, _seq]
 	var payload: Dictionary = {"k6": "offer", "to": peer, "tid": tid, "item": item, "record": record}
 	if JSON.stringify(payload).to_utf8_buffer().size() > MAX_OFFER_BYTES:
-		return {"ok": false, "reason": "%s is too large for one datagram" % item}
+		return {"ok": false, "reason": "%s is too large for one mesh message" % item}
 	_transfers[tid] = {"id": tid, "peer": peer, "peer_name": String((_peers[peer] as Dictionary).name), "item": item,
 		"state": "pending", "sent_ms": _now_ms, "first_ms": _now_ms, "attempts": 1, "payload": payload, "dir": "out"}
 	_order.append(tid)
-	lan.send_to(peer, payload)
+	_send_to(peer, payload)
 	return {"ok": true, "reason": "sent %s to %s: pending" % [item, String((_peers[peer] as Dictionary).name)],
 		"event": event(tid)}
 
@@ -259,8 +352,7 @@ func answer(tid: String, outcome: String) -> Dictionary:
 	e.state = outcome
 	e.erase("record")
 	e.bytes = 0
-	if lan != null:
-		lan.send_to(String(e.from), {"k6": "outcome", "to": String(e.from), "tid": tid, "outcome": outcome})
+	_send_to(String(e.from), {"k6": "outcome", "to": String(e.from), "tid": tid, "outcome": outcome})
 	return {"ok": true, "reason": "%s %s" % [outcome, String(e.item)]}
 
 
@@ -315,15 +407,15 @@ func events() -> Array:
 
 func share(_event: Dictionary) -> Dictionary:
 	if not started:
-		return {"available": false, "sent": false, "peers": null, "reason": "mesh unavailable"}
-	return {"available": true, "sent": false, "peers": _peers.size(), "reason": "LAN mesh"}
+		return {"available": false, "sent": false, "peers": null, "reason": "mesh absent: " + _why}
+	return {"available": true, "sent": false, "peers": _peers.size(), "reason": "the mesh"}
 
 
-## A facade released without stop() still frees its socket's Node.
+## A facade released without stop() still frees its node.
 func _notification(what: int) -> void:
-	if what == NOTIFICATION_PREDELETE and lan != null and is_instance_valid(lan):
-		lan.stop()
-		lan.free()
+	if what == NOTIFICATION_PREDELETE and wmn != null and is_instance_valid(wmn):
+		wmn.stop()
+		wmn.free()
 
 
 static func _popcount(v: int) -> int:

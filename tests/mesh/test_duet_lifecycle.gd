@@ -1,10 +1,14 @@
 extends SceneTree
 
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
 const DuetScript := preload("res://scripts/logic/mesh/duet_session.gd")
 const KIND := "duet_session"
 const PROV := "self"
 
+var _air = Air.new()
+var _key_i := 0
 var _checks := 0
 var _fails := 0
 var _token := ""
@@ -48,8 +52,9 @@ func _changed(_sid: String) -> void:
 
 func _peer(name: String) -> Wmn:
 	var w: Wmn = WmnScript.new()
-	w.force_lan = true
-	w.session_token = _token
+	w.link = _air.link()
+	# One key per name: a restarted peer is the same Hexy (its id is its key's).
+	w.key = Keys.key(1 if name.ends_with("beta") else 0)
 	w.keep_ledger = false
 	w.bio_pulse = false
 	root.add_child(w)

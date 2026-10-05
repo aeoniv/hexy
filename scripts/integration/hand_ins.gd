@@ -5,47 +5,60 @@ extends RefCounted
 ## (scripts/integration/ring.gd wires first, then builds; tests/test_shell_wiring.gd
 ## pins it).
 ##
-## WIRED HERE (static hand-ins, set by wire()):
+## WIRED HERE (static hand-ins, set by wire()). Each row: the receiver and its
+## tech in parentheses, then the provider and its tech in parentheses (the
+## layer test reads these two and draws the hand-in edges): a tech, (floor),
+## (clock) for the one clock, (shell) for the shell's own drawer, (native) for
+## a plugin pointer the shell handshakes and injects, (value) for a plain
+## value the shell computes (a path, no code).
 ##   receiver (tech)                      provider (tech)          frozen source did
 ##   OracleSense.manifest_reader (q6)     FlySkillMemory (brain)   preload brain/fly_skill_memory.gd
 ##   Senses.debounce_script (senses)      Lattice (q6)             class Debounce (core/iching/debounce.gd)
 ##   HexyGauge.king_wen (senses)          KingWen (q6)             preload core/iching/king_wen.gd
 ##   HexyStore.character_script (journal) Character (brain)        preload brain/character.gd
 ##   Consents.store (senses)              SafeWrite (journal)      preload core/safe_write.gd
-##   OracleTendency.day_source (q6)       Clock.local_day_now (the one clock) (B1) read the UTC unix day itself
-##   Character.msg_schema (brain)        HexyMsg (mesh)           called HexyMsg (core/msg.gd)
-##   HexyStore.msg_schema (journal)       HexyMsg (mesh)           called HexyMsg (core/msg.gd)
-##   WatcherOutput.msg_schema (senses)    HexyMsg (mesh)           called HexyMsg (core/msg.gd)
-##   HexyAddon.msg_schema (senses)        HexyMsg (mesh)           called HexyMsg (core/msg.gd) in add-ons
+##   OracleTendency.day_source (q6)       Clock.local_day_now (clock) (B1) read the UTC unix day itself
+##   Character.msg_schema (brain)        HexyMsg (floor)          called HexyMsg (core/msg.gd)
+##   HexyStore.msg_schema (journal)       HexyMsg (floor)          called HexyMsg (core/msg.gd)
+##   WatcherOutput.msg_schema (senses)    HexyMsg (floor)          called HexyMsg (core/msg.gd)
+##   HexyAddon.msg_schema (senses)        HexyMsg (floor)          called HexyMsg (core/msg.gd) in add-ons
 ##   Room.cast_script (mesh)              Cast (q6)                called Cast.room_cast
 ##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
 ##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
 ##   Wmn.relation_script (mesh)           PairRelation (q6)        preload core/relation/relation.gd
-##   Q6Core.attach_native(plugin) (q6)    Seam.ixmnn() (voice)     q6.gd called Seam.ixmnn()
+##   Q6Core.attach_native(plugin) (q6)    IxMnn (native)           q6.gd called Seam.ixmnn()
 ##   FlySkillMemory.encoder_factory (brain) MnnRuntime.new (voice) preload brain/mnn_runtime.gd
-##   FlyConnectome.external_models_dir (brain) ModelStore.get_external_storage_dir() (voice)
-##                                                                 called ModelStore directly
+##   FlyConnectome.external_models_dir (brain) the models folder (value)
+##                                                                 called ModelStore.get_external_storage_dir()
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
 ##   LightAdapter.skill_window (senses)   SkillWindow (brain)      preload core/learning/skill_window.gd
 ##   SensorRig.skill_window (senses)      SkillWindow (brain)      preload core/learning/skill_window.gd
 ##   SensorRig.oracle_rig (senses)        OracleRig (q6)           preload core/iching/oracle_rig.gd
 ##   SensorRig.oracle_feed_script (senses) OracleFeed (q6)         preload core/iching/oracle_feed.gd
 ##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
-##   SkillLesson.msg_schema (brain)       HexyMsg (mesh)           preload core/msg.gd (+ named HexyTopic)
+##   SkillLesson.msg_schema (brain)       HexyMsg (floor)          preload core/msg.gd (+ named HexyTopic)
 ##   DuetCue.name_rule (mesh)             TeachingSupport (brain)  called TeachingSupport.validate_skill_name
 ##   SensorOracle.seam (senses)           Seam (voice)             preload scripts/seam.gd
-##   SensorOracle.msg_schema (senses)     HexyMsg (mesh)           called HexyMsg.sense
+##   SensorOracle.msg_schema (senses)     HexyMsg (floor)          called HexyMsg.sense
 ##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
 ##   MicBandFeed.seam (senses)            Seam (voice)             preload scripts/seam.gd
 ##   Pacing.use_config(cfg) (q6)          HexyConfig (shell)       HexyConfig.peek()
 ##   Qwen.config (voice)                  HexyConfig (shell)       HexyConfig.peek()
 ##   Senses.config (senses)               HexyConfig (shell)       HexyConfig.peek()
 ##   Wmn.config_peek (mesh)               HexyConfig.peek (shell)  HexyConfig.peek()
+##   MeshPeer.plugin (mesh)               IxMesh (native)          (B6) mesh_peer.gd looked the singleton up behind an adapter
 ##
-## UNWIRED: the provider is not ported yet. Each receiver documents what it
-## does with nothing handed in:
-##   receiver (tech)                      provider                                    with none
-##   MeshPeer.adapter_script (mesh)       senses: MeshAdapter (adapters/mesh_adapter.gd) LAN backend only
+## (B6, rule R10) THE HAND-IN LAYER FIX. Two hand-ins pointed against the load
+## table: HexyMsg (mesh) was handed into journal while mesh loads journal, and
+## Seam (voice) into Q6Core while voice loads q6. The schema now lives in the
+## floor (scripts/logic/floor/msg.gd), which every tech may load, and Q6Core
+## and MeshPeer are handed plugin POINTERS: the shell runs each plugin's
+## version handshake (Seam.ixmnn(), ixmesh() below) and injects the object, so
+## no tech's code is handed across. tests/test_layers.gd draws these rows as
+## edges and finds the load graph with them acyclic, but for the two rows it
+## names as open (OracleSense.manifest_reader, FlySkillMemory.encoder_factory:
+## both still hand an upper tech's code to a lower one; their owners' change is
+## named there).
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus, and no HexyAddon is
@@ -85,11 +98,14 @@ extends RefCounted
 ## >>> pack"); never at boot, on a timer, or from wire(). tests/voice/test_offline.gd
 ## >>> scans scripts/ for it.
 ##
-## >>> OFFLINE RULE (mesh): the shell may start the mesh (Wmn.start,
-## >>> MeshFabric.start, MeshPeer.start, LanMesh.start -- each opens a socket and
-## >>> broadcasts) ONLY from an explicit user action; never from wire(), the
-## >>> Ring, a tick or a boot path. Nothing here starts it.
-## >>> tests/mesh/test_no_surprise_network.gd pins it.
+## >>> THE MESH RULE (B6, D35, D37; replaces the old "only a tap starts the
+## >>> mesh"): the mesh starts with the app, with no tap -- it waits for
+## >>> Android's Nearby devices grant and starts by itself when it comes. Its one
+## >>> link is the ixmesh plugin (Nearby: Bluetooth and the Wi-Fi radio directly
+## >>> between phones); nothing goes to the internet and nothing through a
+## >>> router. The app opens no socket of its own; the one internet use in the
+## >>> whole app is the voice model's download (scripts/logic/voice/model_fetch.gd,
+## >>> D40). tests/mesh/test_no_surprise_network.gd pins it.
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const OracleTendencyScript = preload("res://scripts/logic/q6/oracle_tendency.gd")
@@ -104,7 +120,7 @@ const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const ConsentsScript = preload("res://scripts/logic/senses/consents.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
-const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
+const HexyMsgScript = preload("res://scripts/logic/floor/msg.gd")
 const WatcherOutputScript = preload("res://scripts/logic/senses/watcher/output.gd")
 const HexyAddonScript = preload("res://scripts/logic/senses/addon.gd")
 const CastScript = preload("res://scripts/logic/q6/cast.gd")
@@ -130,6 +146,7 @@ const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
 const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
+const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 
 
 static func wire() -> void:
@@ -162,7 +179,19 @@ static func wire() -> void:
 	SensorOracleScript.msg_schema = HexyMsgScript
 	SessionAnchorScript.seam = SeamScript
 	MicBandFeedScript.seam = SeamScript
+	MeshPeerScript.plugin = ixmesh()
 	wire_config(ConfigScript.peek())
+
+
+## (B6) THE MESH PLUGIN, HANDSHAKEN: the IxMesh singleton when the plugin is in
+## this build and answers the version MeshPeer was written against, else null
+## (desktop, headless, every test: the mesh is then absent and says so). The
+## handshake is the voice seam's one check (Seam.check), run here by the shell.
+static func ixmesh() -> Object:
+	if not Engine.has_singleton("IxMesh"):
+		return null
+	var node: Object = Engine.get_singleton("IxMesh")
+	return node if SeamScript.check(node, MeshPeerScript.REQUIRES, "mesh") else null
 
 
 ## THE CONFIG DRAWER (HexyConfig, scripts/integration/config.gd). Handed to its

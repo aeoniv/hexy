@@ -9,9 +9,12 @@ extends SceneTree
 ##   voice    scripts/logic/voice/                           q6, brain
 ##   mesh     scripts/logic/mesh/                            journal
 ##   journal  scripts/logic/journal/                         q6
+##   floor    scripts/logic/floor/                           --   (every tech may load it)
 ##   shell    scripts/integration/, scenes/                  all six (and anything else)
 ##   ui       ui/                                            the screen model only
-## A layer always may load its own folders. (s6 screen) The UI is its own
+## A layer always may load its own folders. (B6, rule R10) The floor holds
+## the one shared vocabulary, the message schema (HexyMsg): it loads nothing,
+## and every tech may load it. (s6 screen) The UI is its own
 ## layer: it draws what the shell hands it and may load, of the shell, ONLY
 ## scripts/integration/screen_model.gd (UI_SHELL_FILES) -- not the ring, not
 ## the hand-ins, not the drawer -- and no tech: not a preload, not a
@@ -34,6 +37,18 @@ extends SceneTree
 ## Negative controls prove each detector and the table fire before trusting
 ## their silence.
 ##
+## (B6, rule R10) THE HAND-IN EDGES. A hand-in is a load the shell makes on a
+## tech's behalf, so it is an edge of the same graph: the receiver's tech uses
+## the provider's code. The rows of the "WIRED HERE" table in
+## scripts/integration/hand_ins.gd are read (receiver (tech)  provider (tech))
+## and drawn as edges beside the MAY_LOAD table; the graph must be acyclic.
+## A provider that is no tech's code draws no edge: (floor) and (clock) are
+## loadable by all, (native) is a plugin pointer the shell handshook, (shell)
+## is the shell's own drawer handed down, (value) a plain value (a path).
+## OPEN_CYCLES names the rows that still close a cycle, each with the change
+## its owners must make; the test fails on any other cycle AND on a named row
+## that no longer closes one (so the list only shrinks).
+##
 ## (B1 clock) THE ONE CLOCK is the one file every layer may load:
 ## scripts/logic/senses/clock.gd (CLOCK_FILE), the law "grid" -- every part
 ## reads time from it and nothing else reads system time
@@ -49,24 +64,36 @@ const ROOTS: Dictionary = {
 	"voice": ["res://scripts/logic/voice/"],
 	"mesh": ["res://scripts/logic/mesh/"],
 	"journal": ["res://scripts/logic/journal/"],
+	"floor": ["res://scripts/logic/floor/"],
 	"shell": ["res://scripts/integration/", "res://scenes/"],
 	"ui": ["res://ui/"],
 }
 const MAY_LOAD: Dictionary = {
-	"senses": [],
-	"brain": ["q6"],
-	"q6": [],
-	"voice": ["q6", "brain"],
-	"mesh": ["journal"],
-	"journal": ["q6"],
-	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal", "ui"],
+	"senses": ["floor"],
+	"brain": ["q6", "floor"],
+	"q6": ["floor"],
+	"voice": ["q6", "brain", "floor"],
+	"mesh": ["journal", "floor"],
+	"journal": ["q6", "floor"],
+	"floor": [],
+	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal", "floor", "ui"],
 	"ui": ["shell"],
+}
+const HAND_INS: String = "res://scripts/integration/hand_ins.gd"
+## Providers that are no tech's code (see the header).
+const NO_EDGE: PackedStringArray = ["floor", "clock", "native", "shell", "value"]
+## Hand-in rows that still close a cycle, and the change that opens it.
+const OPEN_CYCLES: Dictionary = {
+	"OracleSense.manifest_reader": "q6 is handed brain's FlySkillMemory while brain loads q6: move sd_floor_from_manifest and circular_map_from_manifest (pure maps of a channel manifest) into q6 (scripts/logic/q6/oracle_sense.gd), have FlySkillMemory call them there, and drop the hand-in",
+	"FlySkillMemory.encoder_factory": "brain is handed voice's MnnRuntime.new while voice loads brain: hand FlySkillMemory the handshaken IxMnn plugin pointer instead (as Q6Core gets it) and call its ffbrain_encode there, the ref path when null",
 }
 ## The only shell files the ui layer may load.
 const UI_SHELL_FILES: PackedStringArray = ["res://scripts/integration/screen_model.gd"]
 ## The one file every layer may load: the one clock (see the header).
 const CLOCK_FILE: String = "res://scripts/logic/senses/clock.gd"
 const SIX: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal"]
+## The techs and the floor: the nodes of the hand-in graph.
+const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "journal", "floor"]
 
 var failed: bool = false
 var _path_re: RegEx = RegEx.new()
@@ -75,6 +102,7 @@ var _rel_re: RegEx = RegEx.new()
 var _ident_re: RegEx = RegEx.new()
 var _string_re: RegEx = RegEx.new()
 var _header_uid_re: RegEx = RegEx.new()
+var _row_re: RegEx = RegEx.new()
 var _classes: Dictionary = {}   # class_name -> script path
 var _uids: Dictionary = {}      # "uid://x" -> res:// path
 
@@ -86,6 +114,7 @@ func _initialize() -> void:
 	_ident_re.compile("\\b[A-Z][A-Za-z0-9_]*\\b")
 	_string_re.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'")
 	_header_uid_re.compile("^\\[gd_(?:scene|resource)[^\\]]*\\buid=\"(uid://[a-z0-9]+)\"")
+	_row_re.compile("^(\\S+)\\s+\\((\\w+)\\)\\s+(.+?)\\s+\\((\\w+)\\)")
 	for entry: Dictionary in ProjectSettings.get_global_class_list():
 		_classes[String(entry.get("class", ""))] = String(entry.get("path", ""))
 	_index_uids("res://")
@@ -107,6 +136,7 @@ func _initialize() -> void:
 				bad_files += 1
 				check(false, "%s (%s) loads forbidden %s" % [f, layer, str(bad)])
 		check(bad_files == 0, "%s loads only itself + %s" % [layer, str(MAY_LOAD[layer])])
+	_hand_in_edges()
 	quit(1 if failed else 0)
 
 
@@ -304,6 +334,119 @@ func _controls() -> void:
 	check(_violations("q6", "res://scripts/logic/q6/a.gd",
 		"# BrainThing only in a comment\nvar s = \"BrainThing\"", fake).is_empty(),
 		"control: class names in comments and strings are not loads")
+
+
+## (B6) The hand-in edges: read, drawn, and the graph with them acyclic but for
+## OPEN_CYCLES. Controls first: the two cycles the step names are caught.
+func _hand_in_edges() -> void:
+	var r_old_msg: Dictionary = {"receiver": "HexyStore.msg_schema", "rtech": "journal", "provider": "HexyMsg", "ptech": "mesh"}
+	check(_closing_rows([r_old_msg]) == ["HexyStore.msg_schema"],
+		"control: HexyMsg (mesh) handed into journal while mesh loads journal closes a cycle")
+	var r_old_seam: Dictionary = {"receiver": "Q6Core.attach_native(plugin)", "rtech": "q6", "provider": "Seam.ixmnn()", "ptech": "voice"}
+	check(_closing_rows([r_old_seam]) == ["Q6Core.attach_native(plugin)"],
+		"control: Seam (voice) handed into Q6Core while voice loads q6 closes a cycle")
+	var r_pointer: Dictionary = {"receiver": "Q6Core.attach_native(plugin)", "rtech": "q6", "provider": "IxMnn", "ptech": "native"}
+	check(_closing_rows([r_pointer]).is_empty(), "control: a plugin pointer the shell injects draws no edge")
+	var r_two_a: Dictionary = {"receiver": "A.x", "rtech": "q6", "provider": "S", "ptech": "senses"}
+	var r_two_b: Dictionary = {"receiver": "B.y", "rtech": "senses", "provider": "L", "ptech": "q6"}
+	check(_closing_rows([r_two_a, r_two_b]) == ["A.x", "B.y"], "control: a cycle through two hand-ins is caught on both rows")
+	var r_down: Dictionary = {"receiver": "C.z", "rtech": "journal", "provider": "K", "ptech": "q6"}
+	check(_closing_rows([r_down]).is_empty(), "control: a hand-in along the load table closes nothing")
+	var parsed: Array = _hand_in_rows("## WIRED HERE (x)\n##   receiver (tech)   provider (tech)   did\n##   Q6Core.attach_native(plugin) (q6)    IxMnn (native)    x\n##   OracleTendency.day_source (q6)       Clock.local_day_now (clock) (B1) y\n##\n##   After.row (q6)  X (brain)  z\n")
+	check(parsed.size() == 2 and String((parsed[0] as Dictionary).receiver) == "Q6Core.attach_native(plugin)"
+		and String((parsed[0] as Dictionary).ptech) == "native" and String((parsed[1] as Dictionary).ptech) == "clock",
+		"control: the row reader takes receiver, provider and both techs, and stops at the table's end (%s)" % str(parsed))
+
+	var rows: Array = _hand_in_rows(FileAccess.get_file_as_string(HAND_INS))
+	check(rows.size() >= 30, "the hand-ins' WIRED HERE table lists %d rows" % rows.size())
+	var unknown: PackedStringArray = PackedStringArray()
+	for r: Dictionary in rows:
+		if not SIX.has(String(r.rtech)) or not (TECHS.has(String(r.ptech)) or NO_EDGE.has(String(r.ptech))):
+			unknown.append("%s (%s) <- %s (%s)" % [r.receiver, r.rtech, r.provider, r.ptech])
+	check(unknown.is_empty(), "every row names a tech receiver and a known provider kind %s" % str(unknown))
+	var by_name: Dictionary = {}
+	for r: Dictionary in rows:
+		by_name[String(r.receiver)] = r
+	var schema_on_floor: bool = true
+	for name: String in by_name:
+		if name.ends_with(".msg_schema"):
+			schema_on_floor = schema_on_floor and String((by_name[name] as Dictionary).ptech) == "floor"
+	check(schema_on_floor, "the message schema is handed from the floor, never from mesh")
+	check(String((by_name.get("Q6Core.attach_native(plugin)", {}) as Dictionary).get("ptech", "")) == "native"
+		and String((by_name.get("MeshPeer.plugin", {}) as Dictionary).get("ptech", "")) == "native",
+		"Q6Core and MeshPeer are handed plugin pointers (native), not voice code")
+	var closing: Array = _closing_rows(rows)
+	var open: Array = OPEN_CYCLES.keys()
+	open.sort()
+	for name in closing:
+		print("OPEN: %s closes a cycle: %s" % [name, String(OPEN_CYCLES.get(name, "NOT NAMED: a new cycle"))])
+	check(closing == open,
+		"the load table with the hand-in edges is acyclic but for the rows named open %s (closing now %s)" % [str(open), str(closing)])
+
+
+## The rows of the WIRED HERE table: [{receiver, rtech, provider, ptech}]. The
+## table ends at its first blank row.
+func _hand_in_rows(text: String) -> Array:
+	var out: Array = []
+	var inside: bool = false
+	for raw: String in text.split("\n"):
+		var line: String = raw.strip_edges()
+		if line.begins_with("## WIRED HERE"):
+			inside = true
+			continue
+		if not inside:
+			continue
+		if not line.begins_with("##"):
+			break
+		var body: String = line.trim_prefix("##").strip_edges()
+		if body.is_empty():
+			if not out.is_empty():
+				break
+			continue
+		var m: RegExMatch = _row_re.search(body)
+		if m == null or not m.get_string(1).contains("."):
+			continue
+		out.append({"receiver": m.get_string(1), "rtech": m.get_string(2),
+			"provider": m.get_string(3), "ptech": m.get_string(4)})
+	return out
+
+
+## The receivers of the rows whose edge lies on a cycle of the load table
+## (MAY_LOAD among the techs and the floor) with every row's edge, sorted.
+func _closing_rows(rows: Array) -> Array:
+	var adj: Dictionary = {}
+	for t: String in TECHS:
+		adj[t] = []
+		for to: String in MAY_LOAD[t]:
+			if TECHS.has(to):
+				(adj[t] as Array).append(to)
+	for r: Dictionary in rows:
+		var a: String = r.rtech
+		var b: String = r.ptech
+		if TECHS.has(a) and TECHS.has(b) and a != b and not (adj[a] as Array).has(b):
+			(adj[a] as Array).append(b)
+	var out: Array = []
+	for r: Dictionary in rows:
+		var a2: String = r.rtech
+		var b2: String = r.ptech
+		if TECHS.has(a2) and TECHS.has(b2) and a2 != b2 and _reaches(adj, b2, a2):
+			out.append(String(r.receiver))
+	out.sort()
+	return out
+
+
+func _reaches(adj: Dictionary, from: String, to: String) -> bool:
+	var seen: Dictionary = {from: true}
+	var todo: Array = [from]
+	while not todo.is_empty():
+		var at: String = todo.pop_back()
+		if at == to:
+			return true
+		for n in (adj.get(at, []) as Array):
+			if not seen.has(n):
+				seen[n] = true
+				todo.append(n)
+	return false
 
 
 func check(ok: bool, label: String) -> void:

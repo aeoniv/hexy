@@ -9,6 +9,8 @@ extends SceneTree
 ## provenance row in `hexy/observation-log/1`; and the pupil's own yes/no keep
 ## moving the column afterwards -- a skill is refined by import, never frozen.
 
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const SkillLessonScript := preload("res://scripts/logic/brain/learning/skill_lesson.gd")
 const SkillWindowScript := preload("res://scripts/logic/brain/learning/skill_window.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
@@ -23,6 +25,8 @@ const DIR := "res://scratch/skill/lesson_windows_record"
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
 const SKILL := "skill-test-record"
 
+var _air = Air.new()
+var _key_i := 0
 var _failures := 0
 var _seq := 0
 
@@ -309,8 +313,8 @@ func _test_import_logs_provenance_and_the_column_keeps_moving() -> void:
 func _test_over_the_mesh() -> void:
 	var teacher := _teacher()
 	var wmn_a: Wmn = WmnScript.new()
-	wmn_a.session_token = "test-skill-record"
-	wmn_a.force_lan = true
+	wmn_a.link = _air.link()
+	wmn_a.key = Keys.key(0)
 	wmn_a.keep_ledger = false
 	wmn_a.bio_pulse = false
 	root.add_child(wmn_a)

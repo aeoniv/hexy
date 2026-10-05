@@ -1,148 +1,178 @@
 extends Node
 class_name MeshPeer
-## The mesh seam. Callers use this node only; the backend is chosen at start():
-## the Android IxMesh singleton (Nearby Connections) when present, else the
-## desktop LAN backend. Events are Dictionaries; frames never cross the mesh.
+## The mesh seam: ONE link, the ixmesh plugin (Google Nearby, P2P_CLUSTER:
+## Bluetooth and the Wi-Fi radio directly between phones). Events are
+## Dictionaries; frames never cross the mesh.
+##
+## (B6, D35) THE LINK OVER A SHARED NETWORK LEFT THE PHONE. The port's LAN
+## backend (lan_mesh.gd: UDP beacons through whatever router the phones share)
+## is gone, and nothing here falls back to one: with no plugin the mesh is
+## absent, and says so. The computer tests run their phones over a stand-in
+## link that lives under tests/ (tests/mesh/support/air.gd), never in the app.
+##
+## THE PLUGIN POINTER (rule R10's fix): the mesh never looks the singleton up.
+## The shell (scripts/integration/hand_ins.gd) runs the version handshake and
+## hands the handshaken IxMesh singleton in as `plugin`, or null. A test hands
+## its stand-in to one peer as `link`. Either way the object answers the same
+## surface: plugin_version(), start(endpoint_name), stop(), broadcast(json),
+## connected_peers(), link_token(endpoint), and the signals
+## peer_found(endpoint, name),
+## peer_lost(endpoint), event_received(endpoint, json),
+## mesh_state(state, why), bandwidth_changed(endpoint, quality),
+## probe_done(endpoint, direction, bytes, seconds).
+##
+## NO DISTANCE (D2). The original turned Nearby's bandwidth class into a
+## distance word ("room" / "far"); that is gone. bandwidth_changed stays as
+## what it is, a fact about the link's speed, for the step that sends songs.
 
 signal peer_found(id: String, peer_name: String)
 signal peer_lost(id: String)
 signal event_received(id: String, data: Dictionary)
-## A rough near/far class for a transport peer — "touch" / "room" / "far", never
-## metres. ROADMAP Phase 3 ladder 1b. Both backends emit it; neither invents a
-## number. See IxMesh.kt (Nearby bandwidth quality) and LanMesh (same host).
-signal peer_proximity(id: String, cls: String)
-## The raw Nearby bandwidth class name — "UNKNOWN" / "LOW" / "MEDIUM" / "HIGH".
-## `peer_proximity` above is this same fact spent on a distance word; the probe
-## needs the fact itself, because HIGH is the whole question. Android only: the
-## desktop LAN backend has no medium to negotiate and says nothing.
+## "off" | "waiting" (Nearby devices not granted yet: it starts by itself the
+## moment Android grants it) | "on" | "absent" (it cannot run here: why says).
+signal state_changed(state: String, why: String)
 signal bandwidth_changed(id: String, quality: String)
-## A finished payload probe: direction is "sent", "received" or "failed".
 signal probe_done(id: String, dir: String, bytes: float, seconds: float)
 
-## THE HANDSHAKE IS NO LONGER SPELLED HERE. `scripts/seam.gd` is still what
-## runs it; the adapter below is what calls it, with the REQUIRES on the next line.
-## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
-## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
-## worth a loud line and a degrade rather than a shrug.
-const REQUIRES := "ixmesh/1"
-## THE ONE DOOR TO IxMesh. Refactor R5.
-##
-## PORT CUT (s3 mesh): HANDED IN. The frozen file preloaded
-## scripts/adapters/mesh_adapter.gd (MeshAdapter extends PluginAdapter, whose
-## version handshake is scripts/seam.gd) -- the add-on door, not a mesh file.
-## The shell (scripts/integration/hand_ins.gd) hands that script in here: any
-## script whose `new(needs, tag, real, mock)` answers `present()` and
-## `attach() -> Object`. It is read in start(), never at construction, so the
-## order the shell wires and builds things in does not matter.
-## Null -- the default, and what this build has until the adapter is ported --
-## means no Nearby door: start() takes the LAN backend, exactly what the frozen
-## file did on every desktop (no IxMesh singleton there). On a phone, with
-## nothing handed in, this peer is LAN-only where the frozen one spoke Nearby.
-static var adapter_script: Script = null
+## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
+## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
+## explains why a mismatch is refused aloud rather than half spoken).
+const REQUIRES := "ixmesh/2"
+const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
+	"mesh_state", "bandwidth_changed", "probe_done"]
 
-var _android: Object = null
-var _door: Object = null
-var force_lan: bool = false
-var _lan: LanMesh = null
+## The handshaken IxMesh singleton the shell hands in, or null (desktop,
+## headless, every test that does not hand one).
+static var plugin: Object = null
+
+## This peer's own link, when one is handed to it (a test's stand-in). Null:
+## `plugin`.
+var link: Object = null
+
+var state: String = "off"
+var why: String = ""
+var _link: Object = null
+var _calls: Dictionary = {}
 
 
-## session_token isolates this peer from other hexy instances sharing the LAN
-## (used by the test rig to build deliberate topologies). The Android backend
-## has no equivalent knob today, so it ignores the token — honest, not silent:
-## on device every peer in range is a candidate, as Nearby intends.
-func start(display_name: String, session_token: String = "") -> Error:
-	if _door == null and adapter_script != null:
-		_door = adapter_script.new(REQUIRES, "mesh", "nearby", "lan")
-	if _door != null and _door.present() and not force_lan:
-		# THE VERSION HANDSHAKE happens inside the adapter. A stale ixmesh under a
-		# fresh script is the silent failure `scripts/seam.gd` exists for; on a
-		# mismatch this peer refuses rather than half-speaking Nearby.
-		_android = _door.attach()
-		if _android == null:
-			return ERR_UNAVAILABLE
-		_android.connect("peer_found", func(id, n): peer_found.emit(id, n))
-		_android.connect("peer_lost", func(id): peer_lost.emit(id))
-		_android.connect("event_received", func(id, json):
-			var d = JSON.parse_string(json)
-			if d is Dictionary:
-				event_received.emit(id, d))
-		# Optional on the plugin side: an older AAR on the phone has no such
-		# signal, and connecting to one that does not exist is an error, not a
-		# no-op. Without it the radar simply falls back to its honest default.
-		if _android.has_signal("peer_proximity"):
-			_android.connect("peer_proximity", func(id, cls): peer_proximity.emit(id, cls))
-		else:
-			push_warning("IxMesh has no peer_proximity signal — rebuild the AAR")
-		# Same optionality, same reason: an older AAR on the phone has neither.
-		if _android.has_signal("bandwidth_changed"):
-			_android.connect("bandwidth_changed", func(id, q): bandwidth_changed.emit(id, q))
-		if _android.has_signal("probe_done"):
-			_android.connect("probe_done", func(id, dir, b, s): probe_done.emit(id, dir, b, s))
-		# start() re-announces what it already knows, so it is called LAST, after
-		# every connect above — that ordering is the whole point of the handshake.
-		_android.call("start", display_name)
+## Opens the link as `endpoint_name` (the name Nearby advertises; the phone
+## whose name sorts lower asks to connect, IxMesh.kt). OK when the link took
+## the start (it may still be waiting for the grant); ERR_UNAVAILABLE when
+## there is no link or it is the wrong version, said aloud.
+func start(endpoint_name: String) -> Error:
+	if _link != null:
 		return OK
-	_lan = LanMesh.new()
-	add_child(_lan)
-	_lan.peer_found.connect(func(id, n): peer_found.emit(id, n))
-	_lan.peer_lost.connect(func(id): peer_lost.emit(id))
-	_lan.event_received.connect(func(id, d): event_received.emit(id, d))
-	_lan.peer_proximity.connect(func(id, cls): peer_proximity.emit(id, cls))
-	return _lan.start(display_name, session_token)
+	var l: Object = link if link != null else plugin
+	if l == null:
+		_say("absent", "no Nearby on this device")
+		return ERR_UNAVAILABLE
+	# Bare call, no has_method guard: a JNISingleton answers has_method false
+	# for every method it owns (scripts/logic/voice/seam.gd).
+	var got: Variant = l.call("plugin_version")
+	if typeof(got) != TYPE_STRING or String(got) != REQUIRES:
+		_say("absent", "the mesh plugin answers %s, this script needs %s" % [str(got), REQUIRES])
+		return ERR_UNAVAILABLE
+	_link = l
+	_calls = {
+		"peer_found": func(id: String, n: String) -> void: peer_found.emit(id, n),
+		"peer_lost": func(id: String) -> void: peer_lost.emit(id),
+		"event_received": _on_json,
+		"mesh_state": func(s: String, w: String) -> void: _say(s, w),
+		"bandwidth_changed": func(id: String, q: String) -> void: bandwidth_changed.emit(id, q),
+		"probe_done": func(id: String, d: String, b: float, s: float) -> void: probe_done.emit(id, d, b, s),
+	}
+	for s: String in SIGNALS:
+		_link.connect(s, _calls[s])
+	# start() re-announces the links it already holds, so it is called LAST,
+	# after every connect above.
+	_link.call("start", endpoint_name)
+	return OK
 
 
 func stop() -> void:
-	if _android:
-		_android.call("stop")
-	elif _lan:
-		_lan.stop()
+	if _link == null:
+		return
+	var l: Object = _link
+	_link = null
+	l.call("stop")
+	for s: String in SIGNALS:
+		if l.is_connected(s, _calls[s]):
+			l.disconnect(s, _calls[s])
+	_calls = {}
+	_say("off", "")
+
+
+## A peer freed without stop() still puts the radios down: the plugin outlives
+## this node, and a link left advertising is a Hexy the others still hear.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _link != null:
+		var l: Object = _link
+		_link = null
+		for s: String in SIGNALS:
+			if _calls.has(s) and l.is_connected(s, _calls[s]):
+				l.disconnect(s, _calls[s])
+		l.call("stop")
 
 
 func broadcast(data: Dictionary) -> void:
-	if _android:
-		_android.call("broadcast", JSON.stringify(data))
-	elif _lan:
-		_lan.broadcast(data)
+	if _link != null:
+		_link.call("broadcast", JSON.stringify(data))
 
 
-## Directly reachable peers. The Android backend keeps its own roster and
-## exposes no count yet, so this reports -1 there rather than lying with 0.
+## Links held now (Nearby endpoint ids). Empty with no link.
+func connected_peers() -> PackedStringArray:
+	if _link == null:
+		return PackedStringArray()
+	var s := String(_link.call("connected_peers"))
+	return PackedStringArray() if s.is_empty() else s.split(",")
+
+
+## The token of the link to `id`: the same bytes on both ends of one link and
+## different on every other link (Nearby's authentication token for that
+## connection), "" when unknown. A hello that signs it proves who is on the
+## other end of THIS link (MeshFabric); nothing a relay writes can.
+func link_token(id: String) -> String:
+	if _link == null:
+		return ""
+	var t: Variant = _link.call("link_token", id)
+	return String(t) if typeof(t) == TYPE_STRING else ""
+
+
+## Directly linked phones now.
 func peer_count() -> int:
-	if _android:
-		return -1
-	return _lan.peer_count() if _lan else 0
+	return connected_peers().size()
 
 
 func backend_name() -> String:
-	return "nearby" if _android else "lan"
+	return "nearby" if _link != null else "none"
 
 
-## Fire a bulk payload at one transport peer and time it — ROADMAP Phase 4's
-## Wi-Fi-upgrade probe. Returns false off Android, where there is no medium to
-## upgrade and therefore nothing this could honestly measure.
-##
-## `has_method()` is deliberately NOT used to guard the call: a JNISingleton
-## answers false for every @UsedByGodot method, so the guard would swallow the
-## probe on exactly the device it exists for.
+## Fire a bulk payload at one link and time it (the Wi-Fi-upgrade probe of the
+## original, kept for the step that sends songs). False with no link.
 func probe(id: String, total_bytes: int) -> bool:
-	if _android == null:
+	if _link == null:
 		return false
-	return bool(_android.call("probe_send", id, total_bytes))
+	return bool(_link.call("probe_send", id, total_bytes))
 
 
-## The same probe sent as a run of capped BYTES payloads instead of one stream.
-## Slower by its own framing and honest about delivery, where the stream is fast
-## and only honest about the hand-off. See the comment on `ChunkRun` in
-## IxMesh.kt for why both exist.
 func probe_chunks(id: String, total_bytes: int, chunk_bytes: int) -> bool:
-	if _android == null:
+	if _link == null:
 		return false
-	return bool(_android.call("probe_send_chunks", id, total_bytes, chunk_bytes))
+	return bool(_link.call("probe_send_chunks", id, total_bytes, chunk_bytes))
 
 
-## Endpoint ids Nearby has us connected to right now. Empty off Android.
-func connected_peers() -> PackedStringArray:
-	if _android == null:
-		return PackedStringArray()
-	var s := String(_android.call("connected_peers"))
-	return PackedStringArray() if s.is_empty() else s.split(",")
+func _on_json(id: String, json: String) -> void:
+	var p := JSON.new()
+	if p.parse(json) != OK or not (p.data is Dictionary):
+		return  # not a message of ours; the fabric never sees it
+	event_received.emit(id, p.data)
+
+
+func _say(s: String, w: String) -> void:
+	if s == state and w == why:
+		return
+	state = s
+	why = w
+	if w != "":
+		print("hexy.mesh %s: %s" % [s, w])
+	state_changed.emit(s, w)

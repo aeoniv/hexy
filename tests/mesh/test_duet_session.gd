@@ -1,9 +1,13 @@
 extends SceneTree
 
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
 const DuetScript := preload("res://scripts/logic/mesh/duet_session.gd")
 const DUET_KIND := "duet_session"
 
+var _air = Air.new()
+var _key_i := 0
 var _checks := 0
 var _fails := 0
 var _envelopes_b: Array[Dictionary] = []
@@ -36,12 +40,13 @@ func _both_ready(da: Node, db: Node, sid: String, aid: String, bid: String) -> b
 
 func _make_peer(who: String) -> Dictionary:
 	var wmn: Node = WmnScript.new()
-	wmn.force_lan = true
-	wmn.session_token = _token
+	wmn.link = _air.link()
+	wmn.key = Keys.key(_key_i)
+	_key_i += 1
 	wmn.keep_ledger = false
 	wmn.bio_pulse = false
 	root.add_child(wmn)
-	_check(wmn.start(who) == OK, "%s starts over LAN" % who)
+	_check(wmn.start(who) == OK, "%s starts over the link" % who)
 	wmn.set_process(false)
 	var duet: Node = DuetScript.new()
 	root.add_child(duet)

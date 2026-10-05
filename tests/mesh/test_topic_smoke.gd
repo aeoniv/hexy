@@ -74,6 +74,15 @@ func _body_round_trip() -> void:
 	_check(HexyMsg.body_bits(b2) == bits, "body_bits round-trips through to_wire/from_wire")
 	_check(is_equal_approx(float(b2["heading_rad"]), float(b["heading_rad"])),
 		"heading_rad survives to_wire/from_wire")
+	# (B6) The six lines ride too: a received Body no longer reads its needs as zero.
+	var same_lines: bool = (b2["lines"] as Array).size() == 6
+	for i in range(6):
+		same_lines = same_lines and is_equal_approx(float(b2["lines"][i]), snappedf(float(b["lines"][i]), 0.001))
+	_check(same_lines and float(b["lines"][0]) > 0.0, "the six lines survive to_wire/from_wire (got %s)" % str(b2["lines"]))
+	var parsed: Variant = JSON.parse_string(JSON.stringify(row))
+	var b3 := HexyMsg.body_from_wire(parsed, 3000)
+	_check(is_equal_approx(float(b3["lines"][2]), snappedf(float(b["lines"][2]), 0.001)),
+		"and through a JSON round trip, as on the mesh")
 
 
 func _body_radar_state() -> void:
@@ -150,7 +159,7 @@ func _subscribe_unsubscribe_last() -> void:
 
 func _glass_wall() -> void:
 	print("\n- glass wall")
-	var msg_src := FileAccess.get_file_as_string("res://scripts/logic/mesh/msg.gd")
+	var msg_src := FileAccess.get_file_as_string("res://scripts/logic/floor/msg.gd")
 	var topic_src := FileAccess.get_file_as_string("res://scripts/logic/mesh/topic.gd")
 	_check(not msg_src.contains("preload(\"res://scripts/brain") and not msg_src.contains("preload('res://scripts/brain"),
 		"msg.gd does not preload scripts/brain")

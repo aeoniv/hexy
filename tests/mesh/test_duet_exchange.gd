@@ -1,6 +1,8 @@
 extends SceneTree
 ## Exchange transport test: valid synthetic DuetCues enter through the trusted session seam.
 ## This checks LAN ordering and settlement, not lesson recognition.
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
 const DuetScript := preload("res://scripts/logic/mesh/duet_session.gd")
 const ExchangeScript := preload("res://scripts/logic/mesh/duet_exchange.gd")
@@ -15,6 +17,8 @@ const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
 const DIR := "res://scratch/skill/lesson_windows_duet_exchange"
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
 
+var _air = Air.new()
+var _key_i := 0
 var _checks := 0
 var _fails := 0
 var _token := ""
@@ -48,12 +52,13 @@ func _wait_for(predicate: Callable) -> void:
 
 func _peer(who: String) -> Node:
 	var peer: Node = WmnScript.new()
-	peer.force_lan = true
-	peer.session_token = _token
+	peer.link = _air.link()
+	peer.key = Keys.key(_key_i)
+	_key_i += 1
 	peer.keep_ledger = false
 	peer.bio_pulse = false
 	root.add_child(peer)
-	_check(peer.start(who) == OK, "%s starts over LAN" % who)
+	_check(peer.start(who) == OK, "%s starts over the link" % who)
 	peer.set_process(false)
 	return peer
 

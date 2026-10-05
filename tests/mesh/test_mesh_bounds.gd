@@ -1,6 +1,6 @@
 extends SceneTree
 ## OWN TEST (s7 fix 5): what remote peers can make the mesh hold is bounded.
-## Packets are handed to the facade directly (no socket):
+## Packets are handed to the facade directly (no link):
 ##   - an offer from a peer that is not linked is not taken (nor acknowledged);
 ##   - at most MAX_OPEN_OFFERS wait, and at most MAX_OPEN_BYTES of records;
 ##   - an answered offer drops its record; finished exchanges past MAX_EVENTS
@@ -9,7 +9,6 @@ extends SceneTree
 ##     or a line outside 1..6 is refused by share_keep's validation.
 
 const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
-const LanMeshScript = preload("res://scripts/logic/mesh/lan_mesh.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 
 var failed: bool = false
@@ -17,7 +16,6 @@ var failed: bool = false
 
 func _initialize() -> void:
 	var m = MeshScript.new()
-	m.lan = LanMeshScript.new()
 	m.started = true
 	m._on_found("p1", "peer one")
 	m._on_event("p1", {"k6": "offer", "to": "", "tid": "t0", "item": "x", "record": {"a": 1}})

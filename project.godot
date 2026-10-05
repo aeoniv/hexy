@@ -12,7 +12,8 @@
 ;   ixmnn   on from B2   (the model, the brain's native step and encode, the mic)
 ;   ixloc   on from B3   (coarse place only; the compass of the brain is the
 ;                         engine's own magnetometer, not this plugin)
-;   ixmesh  off until B6 (the mesh over Google Nearby)
+;   ixmesh  on from B6   (the mesh over Google Nearby, P2P_CLUSTER: phones
+;                         directly, never a router; starts with the app)
 ; config/version is the base the export stamps with the commit
 ; (tools/android/stamp_version.py); the stamp is never committed.
 
@@ -53,4 +54,4 @@ sensors/enable_magnetometer=true
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg")
+enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg", "res://addons/ixmesh/plugin.cfg")

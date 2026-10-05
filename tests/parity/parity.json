@@ -175,8 +175,8 @@
   {
    "frozen": "tests/mesh_smoke.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_mesh_smoke.gd"
+   "status": "dropped",
+   "reason": "(B6, D35) two LanMesh nodes on loopback UDP: the link over a shared network left the phone with lan_mesh.gd. Two or more phones finding each other and an event crossing are tests/mesh/test_mesh_peer_start.gd and tests/mesh/test_mesh_line.gd, over the stand-in for the Nearby plugin (tests/mesh/support/air.gd)"
   },
   {
    "frozen": "tests/optic_lobe_smoke.gd",
@@ -941,8 +941,8 @@
   {
    "frozen": "tests/test_lan_mesh_dedupe.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_lan_mesh_dedupe.gd"
+   "status": "dropped",
+   "reason": "(B6, D35) LanMesh's own replay filter and peer expiry went with lan_mesh.gd. A message handled once (the 2048 remembered ids, a replay dropped) and a Hexy aged out are MeshFabric's, asserted by tests/mesh/test_mesh_line.gd and tests/mesh/test_fabric_smoke.gd"
   },
   {
    "frozen": "tests/test_light_adapter_resample.gd",

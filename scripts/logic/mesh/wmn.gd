@@ -3,24 +3,37 @@ extends Node
 
 ## The Wireless Mesh Network, whose wire word is a hexagram.
 ##
-## This node owns nothing it could borrow. The transport is `MeshFabric`
-## unchanged -- LAN UDP on the desktop, IxMesh Nearby the moment the Android
-## singleton exists, a choice MeshPeer already makes and this node deliberately
-## does not second-guess. What is new here is only what the fabric has no
-## opinion about: that the payload is a figure, that the room has a clock, that
-## the casts are kept, and that six lines is the whole of what a peer must
+## This node owns nothing it could borrow. The transport is `MeshFabric` over
+## `MeshPeer` over the ixmesh plugin (Google Nearby, P2P_CLUSTER): Bluetooth
+## and the Wi-Fi radio directly between phones, never a router and never the
+## internet (B6, D35). What is new here is only what the fabric has no opinion
+## about: that the payload is a figure, that the room has a clock, that the
+## casts are kept, and that six lines is the whole of what a peer must
 ## understand to join in.
 ##
 ## Composition, layer by layer:
-##   MeshFabric   store-and-forward envelopes, relays, dedup   (scripts/net)
+##   MeshFabric   signed store-and-forward envelopes, hops, dedup
 ##   Envelope6    one byte that IS the figure                  (this folder)
 ##   ChirpClock   the millisecond the room agrees on
 ##   Room         who is here and what they are all saying
 ##   Presence     the heartbeat that makes absence observable
 ##   Ledger       what was cast, and who says they saw it
 ##
-## Nothing above emits a frame, a coordinate or a heading. The most a peer ever
-## learns about another body is six bits and a timestamp.
+## WHAT EACH HEXY SENDS (B6; interface.json together.sends), on every figure
+## and every two-second heartbeat, to three hops: its name ("who"), its figure
+## (six lines: byte 0 of the wire word, the body's six bits and six levels
+## beside it), the way its phone points (one of 8 wedges, "w", only once a
+## caller set it) and the names of the skills it can teach ("sk"). NEVER its
+## birth figure: nothing here takes one, and _hello_keys() is the whole list of
+## what a figure may carry (tests/mesh/test_mesh_line.gd holds it). The exact
+## heading still rides only the bio pulse, at one hop: a fact about a body in
+## a room stops in that room.
+##
+## ON LINKING (the hooks, not connected here): `linked(id)` when a Hexy is
+## linked to this phone directly; send_history(to, items) and
+## send_wallet(to, msg) put the lines' history (step B8) and the wallet's sync
+## messages (step B10, Ledger.wallet_*) on that one link, and history_heard /
+## wallet_heard hand what such a Hexy sent. The wiring slice connects them.
 
 signal peer_figure(who: String, h: Dictionary)
 ## N8 step 4 -- a learned skill column arriving from another creature. The
@@ -40,9 +53,14 @@ signal peer_gone(who: String)
 ## rule_version (+ index, changing_mask, line). Identical on both phones.
 ## Emitted when it changes: a peer's figure/caps arrive, or we cast.
 signal peer_relation(who: String, snap: Dictionary)
+## (B6) A Hexy is linked to this phone directly now (MeshFabric.linked).
+signal linked(who: String)
+## (B6) What a directly linked Hexy sent for the linking exchange.
+signal history_heard(who: String, items: Array)
+signal wallet_heard(who: String, msg: Dictionary)
 
 const IdentityScript := preload("res://scripts/logic/mesh/identity.gd")
-const HexyMsgScript := preload("res://scripts/logic/mesh/msg.gd")
+const HexyMsgScript := preload("res://scripts/logic/floor/msg.gd")
 const HexyTopicScript := preload("res://scripts/logic/mesh/topic.gd")
 
 ## PORT CUT (s3 mesh): HANDED IN. The frozen file preloaded
@@ -109,10 +127,15 @@ const SKILL_KEY := "sr"
 ## The mesh's own ceiling on a skill record, the same 4 KB the lesson asserts
 ## before it ever hands one over (N8 step 4).
 const SKILL_RECORD_MAX_BYTES := 4096
-## A figure is for the room that can hear it, not the building. Two hops is one
-## relay: far enough to cross a phone standing in a doorway, near enough that
-## "the room" still means a room.
-const FIGURE_TTL := 2
+## (B6) THE HOP RULE: a figure travels three hops (EventEnvelope.HOP_LIMIT),
+## the line of four phones, one past the original's 2.
+const FIGURE_TTL := EventEnvelope.HOP_LIMIT
+## (B6) The linking exchange: one link, never relayed.
+const WIRE_KIND_HISTORY := "wmn6hist"
+const WIRE_KIND_WALLET := "wmn6wallet"
+## The most skill names a figure carries, and the longest name.
+const MAX_SKILLS := 16
+const MAX_SKILL_NAME := 64
 ## A chirp is a measurement between two phones and is meaningless anywhere else
 ## -- the same ruling EventEnvelope makes for `chirp` in PRIVATE_BODY_KEYS.
 const CHIRP_TTL := 1
@@ -134,11 +157,11 @@ var room := Room.new()
 var presence := Presence.new()
 var identity: Object = null
 
-## Isolates this mesh from other hexy instances on the same LAN. The test rig
-## sets it; on a phone it stays empty, because a room is whoever is in it.
-var session_token := ""
-## Forces the desktop backend even where the Android plugin exists. Test knob.
-var force_lan := false
+## (B6) This node's own link, when one is handed in (a test's stand-in from
+## tests/mesh/support/air.gd). Null: the plugin the shell handed MeshPeer.
+var link: Object = null
+## (B6) The key it signs with. Null: the install's (Ledger.load_or_mint_key).
+var key: CryptoKey = null
 ## Keep a record of every figure that crosses this node, our own and the rooms.
 var keep_ledger := true
 
@@ -182,6 +205,13 @@ var _bio_next_ms := 0
 ## is the wire's word for "this phone does not know".
 var _own_phase := -1.0
 var _own_stage := -1
+## (B6) The way this phone points, one of 8 wedges (0 = north, clockwise), or
+## -1 while no compass said; and the names of the skills it can teach.
+var _own_wedge := -1
+var _own_skills: Array = []
+## who -> what that Hexy last sent: {"name", "wedge" (-1 unknown), "skills"}.
+var _peer_hello := {}
+var _absent_why := ""
 
 
 ## The one door for the two facts above. A caller that knows only the phase
@@ -222,23 +252,43 @@ func started() -> bool:
 
 ## -- LIFE --------------------------------------------------------------------
 
+## Joins the mesh as `who` (the name it sends). No tap is needed: the mesh
+## starts with the app (D37), and on a fresh install the link waits for
+## Android's Nearby devices grant and starts by itself when it comes. The id is
+## the key's (Ledger.hexy_id): `key` when handed in, else the install's own.
+## ERR_UNCONFIGURED with no key, ERR_UNAVAILABLE with no link (no Nearby on
+## this device): the mesh is then absent and this node says so (absent_why()).
 func start(who: String) -> Error:
 	if _started:
 		return OK
+	if link == null and MeshPeer.plugin == null:
+		_absent_why = "no Nearby on this device"
+		return ERR_UNAVAILABLE
+	var k: CryptoKey = key if key != null else Ledger.load_or_mint_key()
+	if k == null:
+		_absent_why = "no key: this install could not make or read its key"
+		return ERR_UNCONFIGURED
 	_who = who
-	fabric = MeshFabric.new()
-	fabric.fabric_id = _mint_fabric_id(who)
-	add_child(fabric)
-	var transport := fabric.add_transport(session_token)
-	transport.force_lan = force_lan
+	if fabric == null:
+		fabric = MeshFabric.new()
+		add_child(fabric)
+		fabric.add_transport(link)
+		fabric.fabric_event.connect(_on_fabric_event)
+		fabric.peer_lost.connect(_on_transport_lost)
+		fabric.linked.connect(func(id: String) -> void: linked.emit(id))
+		fabric.state_changed.connect(func(_s: String, w: String) -> void: _absent_why = w)
+	fabric.use_key(k)
 	identity = IdentityScript.load_or_mint(fabric.fabric_id, who)
 	ledger.identity = identity
-	fabric.fabric_event.connect(_on_fabric_event)
-	fabric.peer_lost.connect(_on_transport_lost)
-	var err := fabric.start(who, session_token)
+	# A restart is newer than anything this Hexy said before (Identity.next_epoch).
+	fabric.epoch = IdentityScript.next_epoch(Clock.the().wall_ms())
+	var err := fabric.start()
+	if err != OK:
+		return err
+	_absent_why = ""
 	_started = true
 	set_process(true)
-	return err
+	return OK
 
 
 func stop() -> void:
@@ -250,15 +300,9 @@ func stop() -> void:
 	_started = false
 
 
-## An install id outlives its launches (Identity.stable_fabric_id), but the
-## desktop rig runs alpha and beta out of one user:// directory and they are not
-## the same person. So a NAMED instance folds its name into the stable id -- the
-## same bargain `load_or_mint` already strikes for the hue, one layer up.
-static func _mint_fabric_id(who: String) -> String:
-	var base := IdentityScript.stable_fabric_id()
-	if who == "":
-		return base
-	return "%s%08x" % [base.substr(0, 8), absi(who.hash())]
+## Why the mesh is not running here ("" while it runs or was never started).
+func absent_why() -> String:
+	return _absent_why
 
 
 ## -- SPEAKING ----------------------------------------------------------------
@@ -302,6 +346,7 @@ func broadcast(head: Dictionary, body: Dictionary, earth: Dictionary = {}) -> Di
 		msg_body = HexyMsgScript.body_from_bits(int(body.get("bits", 0)) & 63)
 	payload["bw"] = HexyMsgScript.body_to_wire(msg_body)
 	_put_caps(payload)
+	_put_hello(payload)
 	_self_h = _figure_from(fabric.fabric_id, bits, payload)
 	room.set_self(bits, moving, now_ms(), fabric.fabric_id)
 	_relate_all()
@@ -370,6 +415,9 @@ func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String
 		return
 	if kind == WIRE_KIND_SKILL:
 		ingest_skill(src, body)
+		return
+	if kind == WIRE_KIND_HISTORY or kind == WIRE_KIND_WALLET:
+		_take_linking(src, kind, body)
 		return
 	if kind != WIRE_KIND:
 		return
@@ -449,6 +497,7 @@ func _take_figure(src: String, bits: int, payload: Dictionary) -> void:
 		_peer_caps[src] = _clean_caps(payload[CAPS_KEY])
 	else:
 		_peer_caps.erase(src)
+	_peer_hello[src] = hello_of(payload)
 	_relate_peer(src)
 	_publish_room()
 	if not msg_body.is_empty():
@@ -476,7 +525,7 @@ func _publish_pheromone(src: String, msg_body: Dictionary,
 	var meta := {
 		"who": src,
 		"kind": kind,
-		"band": String(peer_proximity().get(src, "")),
+		"band": Presence.band(room.age_of(src, now)) if room.has(src) else Presence.BAND_AWAY,
 		"in_phase": in_phase,
 		"phase": their_phase,
 		"stage": peer_stage().get(src, null),
@@ -536,7 +585,6 @@ func _on_transport_lost(_transport_id: String) -> void:
 
 func peers() -> Array:
 	var now := now_ms()
-	var cls_by_who: Dictionary = peer_proximity()
 	var headings: Dictionary = peer_headings()
 	var phases: Dictionary = peer_phase()
 	var stages: Dictionary = peer_stage()
@@ -548,21 +596,20 @@ func peers() -> Array:
 		# fields below (headings/phases/stages) still carry heading/phase/
 		# stage even for a peer whose figures never included a Body.
 		var bm: Dictionary = _peer_body_msg.get(who, {})
+		var hello: Dictionary = _peer_hello.get(who, {})
 		out.append({
 			"who": who,
+			"name": String(hello.get("name", IdentityScript.short_name(who))),
 			"bits": int(p["bits"]),
 			"moving": int(p["moving"]),
 			"body": int(_peer_body.get(who, 0)) & 63,
 			"body_seen": _peer_body.has(who),
 			"last_seen_ms": int(p["seen"]),
-			# The LAN backend has no radio and therefore no signal strength.
-			# -1 is the honest answer; a made-up number would be worse than
-			# none. See LanMesh.peer_proximity for the same ruling.
-			"rssi": -1,
-			"band": Presence.band(now - int(p["seen"]), -1),
-			# touch/room/far, or "" when the fabric has not placed this peer
-			# yet -- see MeshFabric.peer_proximity_by_src.
-			"cls": String(cls_by_who.get(who, "")),
+			# How lately, never metres and never a signal strength (D2).
+			"band": Presence.band(now - int(p["seen"])),
+			# One of 8 wedges the way ITS phone points, or -1 unsaid.
+			"wedge": int(hello.get("wedge", -1)),
+			"skills": (hello.get("skills", []) as Array).duplicate(),
 			# radians: the Body's heading when one arrived, else the bio
 			# pulse's, else null when neither has ever been heard.
 			"heading_rad": bm.get("heading_rad", headings.get(who, null)),
@@ -798,6 +845,7 @@ func _presence_pulse() -> void:
 	if not msg_body.is_empty():
 		payload["bw"] = HexyMsgScript.body_to_wire(msg_body)
 	_put_caps(payload)
+	_put_hello(payload)
 	payload[WIRE_IDLE_KEY] = true
 	fabric.emit_event(WIRE_KIND,
 		{WIRE_KEY: Envelope6.to_wire(Envelope6.KIND_FIGURE, bits, payload)},
@@ -894,9 +942,134 @@ func peer_stage() -> Dictionary:
 	return fabric.peer_stage_by_src() if fabric != null else {}
 
 
-## peer id -> "touch" / "room" / "far", the radar's ring for each blip.
-func peer_proximity() -> Dictionary:
-	return fabric.peer_proximity_by_src() if fabric != null else {}
+
+
+## -- WHAT EACH HEXY SENDS (B6) ------------------------------------------------
+
+## The way this phone points: one of the 8 wedges (0 = north, clockwise), or
+## -1 for "no compass said". It rides the next figure and every heartbeat.
+func set_own_wedge(wedge: int) -> void:
+	_own_wedge = wedge if wedge >= 0 and wedge < 8 else -1
+
+
+## The names of the skills this Hexy can teach (names only, never a record).
+func set_own_skills(names: Array) -> void:
+	_own_skills = _clean_skills(names)
+
+
+func own_wedge() -> int:
+	return _own_wedge
+
+
+func own_skills() -> Array:
+	return _own_skills.duplicate()
+
+
+## Every key a figure may carry: the original's figure, the Body beside it,
+## the activity capabilities, and (B6) the wedge and the skill names. Nothing
+## else goes on the wire with a figure; a birth figure has no key here.
+static func _hello_keys() -> PackedStringArray:
+	return PackedStringArray(["moving", "body", "body_moving", "throws", "when", "who",
+		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk"])
+
+
+func _put_hello(payload: Dictionary) -> void:
+	if String(payload.get("who", "")) == "":
+		payload["who"] = _who
+	if _own_wedge >= 0:
+		payload["w"] = _own_wedge
+	if not _own_skills.is_empty():
+		payload["sk"] = _own_skills.duplicate()
+
+
+## What a figure's payload says about its Hexy: {"name", "wedge", "skills"}.
+static func hello_of(payload: Dictionary) -> Dictionary:
+	var w: Variant = payload.get("w", -1)
+	var wedge: int = int(w) if (w is int or w is float) and int(w) >= 0 and int(w) < 8 else -1
+	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge,
+		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else [])}
+
+
+static func _clean_skills(raw: Array) -> Array:
+	var out: Array = []
+	for n in raw:
+		var s := String(n).strip_edges().left(MAX_SKILL_NAME)
+		if s != "" and not out.has(s):
+			out.append(s)
+		if out.size() >= MAX_SKILLS:
+			break
+	out.sort()
+	return out
+
+
+## THE HEXYS LINKED NOW, mine among them (MeshFabric.graph()), each as the
+## plain values the ring draws: [{id, me, name, figure (0..63 or -1 unheard),
+## wedge (-1 unsaid), skills, hops (0 mine, 1 direct ...), direct, via ("" or
+## the neighbour of mine it is heard through), band (here/near/away, how lately;
+## "here" for mine)}], sorted by id. No metres, no signal strength, no
+## direction to a Hexy (D2).
+func hexys() -> Array:
+	if fabric == null or fabric.fabric_id == "":
+		return []
+	var g: Dictionary = fabric.graph()
+	var heard: Dictionary = fabric.heard_ms()
+	var now: int = Clock.now_ms()
+	var out: Array = []
+	for id in (g["nodes"] as Array):
+		var me: bool = id == fabric.fabric_id
+		var hello: Dictionary = _peer_hello.get(id, {})
+		var hops: int = int((g["hops"] as Dictionary)[id])
+		out.append({
+			"id": String(id), "me": me,
+			"name": _who if me else String(hello.get("name", IdentityScript.short_name(id))),
+			"figure": _own_figure() if me else (int(room.peers[id]["bits"]) if room.has(id) else -1),
+			"wedge": _own_wedge if me else int(hello.get("wedge", -1)),
+			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
+			"hops": hops, "direct": hops == 1,
+			"via": String((g["via"] as Dictionary).get(id, "")),
+			"band": Presence.BAND_HERE if me else Presence.band(now - int(heard.get(id, now - Presence.NEAR_MS - 1))),
+		})
+	return out
+
+
+## The links between the Hexys linked now: [[a, b]], a < b, sorted.
+func links() -> Array:
+	if fabric == null or fabric.fabric_id == "":
+		return []
+	return (fabric.graph()["edges"] as Array).duplicate(true)
+
+
+func _own_figure() -> int:
+	return int(_self_h["bits"]) & 63 if not _self_h.is_empty() else -1
+
+
+## -- ON LINKING: the hooks (B6; the wiring slice connects them) --------------
+
+## The lines' history (step B8) for one Hexy linked directly. One hop, never
+## relayed. False when not started or `to` is not linked directly.
+func send_history(to: String, items: Array) -> bool:
+	return _send_linking(to, WIRE_KIND_HISTORY, {"to": to, "items": items})
+
+
+## A wallet sync message (Ledger.wallet_summary/want/give) for one Hexy
+## linked directly. One hop, never relayed.
+func send_wallet(to: String, msg: Dictionary) -> bool:
+	return _send_linking(to, WIRE_KIND_WALLET, {"to": to, "msg": msg})
+
+
+func _send_linking(to: String, kind: String, body: Dictionary) -> bool:
+	if not _started or fabric == null or not fabric.direct_ids().has(to):
+		return false
+	return not fabric.emit_event(kind, body, 1).is_empty()
+
+
+func _take_linking(src: String, kind: String, body: Dictionary) -> void:
+	if String(body.get("to", "")) != fabric_id():
+		return
+	if kind == WIRE_KIND_HISTORY and body.get("items") is Array:
+		history_heard.emit(src, (body["items"] as Array).duplicate(true))
+	elif kind == WIRE_KIND_WALLET and body.get("msg") is Dictionary:
+		wallet_heard.emit(src, (body["msg"] as Dictionary).duplicate(true))
 
 
 ## -- SHAPES ------------------------------------------------------------------

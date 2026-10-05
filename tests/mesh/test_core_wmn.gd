@@ -2,15 +2,19 @@ extends SceneTree
 ## The WMN core, proved without a phone in the room.
 ##
 ## Five sections. Four of them are pure and deterministic -- the envelope, the
-## clock, the ledger and the room never touch a socket -- and the fifth puts two
-## real Wmn nodes on loopback UDP, because the one thing a pure test cannot
-## prove is that the composition over MeshFabric is wired the right way round.
+## clock, the ledger and the room never touch a link -- and the fifth puts two
+## real Wmn nodes on a link, because the one thing a pure test cannot prove is
+## that the composition over MeshFabric is wired the right way round. (B6) The
+## link is the test's stand-in for the Nearby plugin (tests/mesh/support/air.gd;
+## the LAN backend left the phone) and each node signs with its own key.
 
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const HexyTopicScript = preload("res://scripts/logic/mesh/topic.gd")
-const HexyMsgScript = preload("res://scripts/logic/mesh/msg.gd")
+const HexyMsgScript = preload("res://scripts/logic/floor/msg.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
 
 const LEDGER_PATH := "user://test_wmn_ledger.json"
 
@@ -35,6 +39,7 @@ func _initialize() -> void:
 	# PORT (s3 mesh): the shell hands Cast, Q6 and PairRelation (q6) to Room and
 	# Wmn; the frozen files loaded them directly.
 	HandIns.wire()
+	var scratch: String = Keys.isolate("core_wmn")
 	print("\n--- TEST CORE WMN ---")
 	_test_envelope6()
 	_test_chirp_clock()
@@ -45,6 +50,7 @@ func _initialize() -> void:
 	_test_pheromone_on_bus()
 	await _test_idle_pheromone()
 	await _test_loopback()
+	Keys.release(scratch)
 
 	print("checks: ", _checks, " (floor ", MIN_CHECKS, ")")
 	if _checks < MIN_CHECKS:
@@ -278,12 +284,12 @@ func _test_presence() -> void:
 		"a peer heard in the last five seconds is here")
 	_check(Presence.band(6000) == "near" and Presence.band(14999) == "near",
 		"a peer heard in the last fifteen seconds is near")
-	_check(Presence.band(20000) == "gone" and Presence.band(-1) == "gone",
-		"silence is gone")
-	_check(Presence.band(1000, -95) == "near",
-		"a weak signal demotes here to near, never the other way")
-	_check(Presence.band(1000, -1) == "here",
-		"an absent rssi changes nothing")
+	_check(Presence.band(20000) == "away" and Presence.band(-1) == "away",
+		"silence is away")
+	_check(Presence.band(15000) == "near" and Presence.band(15001) == "away",
+		"the edge of near is fifteen seconds")
+	_check(Presence.BANDS == PackedStringArray(["here", "near", "away"]),
+		"three words, how lately, never metres or a signal strength (D2)")
 	var p := Presence.new()
 	_check(p.due(100000), "the first beat is due at once")
 	_check(not p.due(100001), "a second beat is not due a millisecond later")
@@ -347,12 +353,12 @@ func _test_pheromone_on_bus() -> void:
 func _test_idle_pheromone() -> void:
 	print("
 [ N1: presence alone becomes a pheromone ]")
-	var token := "wmn-idle-%d" % Time.get_ticks_usec()
+	var air := Air.new()
 	var a: Node = WmnScript.new()
 	var b: Node = WmnScript.new()
 	for n in [a, b]:
-		n.session_token = token
-		n.force_lan = true
+		n.link = air.link()
+		n.key = Keys.key(0 if n == a else 1)
 		n.keep_ledger = false
 		n.bio_pulse = false
 		root.add_child(n)
@@ -434,13 +440,13 @@ func _test_idle_pheromone() -> void:
 # --- 6. two nodes on loopback ----------------------------------------------
 
 func _test_loopback() -> void:
-	var token := "wmn-%d" % Time.get_ticks_usec()
+	var air := Air.new()
 	var a: Node = WmnScript.new()
 	var b: Node = WmnScript.new()
-	a.session_token = token
-	b.session_token = token
-	a.force_lan = true
-	b.force_lan = true
+	a.link = air.link()
+	b.link = air.link()
+	a.key = Keys.key(2)
+	b.key = Keys.key(3)
 	a.keep_ledger = true
 	b.keep_ledger = true
 	root.add_child(a)
@@ -475,7 +481,7 @@ func _test_loopback() -> void:
 
 	await _wait(6.0, func(): return a.fabric.peer_count() >= 1 and b.fabric.peer_count() >= 1)
 	var linked: bool = a.fabric.peer_count() >= 1 and b.fabric.peer_count() >= 1
-	_check(linked, "the two nodes find each other on loopback")
+	_check(linked, "the two nodes find each other over the link")
 
 	# TWO DIFFERENT FIGURES, one line apart. With two voices that line is a
 	# tie, and a tie is now read off the id set rather than off whoever the
@@ -527,15 +533,15 @@ func _test_loopback() -> void:
 	_check(a.peer_count() == 1 and b.peer_count() == 1, "each sees exactly one peer")
 	var row: Array = a.peers()
 	_check(row.size() == 1 and String(row[0]["who"]) == b.fabric_id()
-		and int(row[0]["rssi"]) == -1 and String(row[0]["band"]) == "here",
-		"peers() names the peer, admits no rssi, and bands it here")
+		and not row[0].has("rssi") and String(row[0]["band"]) == "here",
+		"peers() names the peer, carries no signal strength, and bands it here")
 	_check(row.size() == 1 and int(row[0]["bits"]) == 0b100101
 		and int(row[0]["body"]) == 0b001001,
 		"a peer row carries their head AND their body")
-	_check(row.size() == 1 and row[0].has("cls") and row[0].has("heading_rad"),
-		"a peer row also carries cls and heading_rad -- who/where/which-way in one place")
-	_check(String(row[0]["cls"]) in ["", "touch", "room", "far"],
-		"cls is empty (unplaced) or one of touch/room/far (got %s)" % String(row[0]["cls"]))
+	_check(row.size() == 1 and not row[0].has("cls") and row[0].has("heading_rad"),
+		"a peer row carries heading_rad and no distance class (D2)")
+	_check(String(row[0]["name"]) == "beta" and int(row[0]["wedge"]) == -1,
+		"and the name the peer sent; its wedge is -1 until its phone says (got %s)" % str(row[0]["wedge"]))
 	_check(row[0]["heading_rad"] == null or row[0]["heading_rad"] is float,
 		"heading_rad is null (no bio pulse yet) or a float, never a guess")
 	_check(row.size() == 1 and row[0].has("phase") and row[0].has("stage"),

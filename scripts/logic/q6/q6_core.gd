@@ -79,11 +79,13 @@ static func release_lease_for_test() -> void:
 	_lease_taken = false
 
 
-## THE NATIVE CUBE, HANDED IN. Q6 is pure: it loads nothing outside
-## scripts/logic/q6/, so it does not reach for the ixmnn seam itself. Whoever
-## owns that seam (it lives with the brain/language side, where the version
-## handshake against mnn_runtime.gd's REQUIRES is checked) hands the
-## handshaken IxMnn singleton in here, once, before the first Q6Core is built.
+## THE NATIVE CUBE, HANDED IN AS A PLUGIN POINTER (B6, rule R10). Q6 is pure:
+## it loads nothing outside scripts/logic/q6/, and what it is handed is the
+## IxMnn plugin object itself, never voice code: the shell
+## (scripts/integration/hand_ins.gd) runs the version handshake (voice's
+## Seam.ixmnn(), against mnn_runtime.gd's REQUIRES) and injects the pointer,
+## once, before the first Q6Core is built. So the hand-in draws no edge from q6
+## to voice in tests/test_layers.gd (voice loads q6; the edge was a cycle).
 ## Null -- the default, and every desktop run -- is "no plugin": the desktop
 ## arithmetic, exactly as when the seam answered null.
 static var _native_source: Object = null

@@ -1,9 +1,14 @@
 extends SceneTree
 
-## Two actual LAN-backed Wmn peers. One restarts with its persistent fabric
+## Two actual Wmn peers over a link (B6: the stand-in for the Nearby plugin,
+## each signing with its own key). One restarts with its persistent fabric
 ## identity while the other retains its seen-set. Fresh events must cross in
 ## both directions immediately; retransmissions must still be deduplicated.
+const Air := preload("res://tests/mesh/support/air.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
+var _air = Air.new()
+var _key_i := 0
 var _checks := 0
 var _fails := 0
 var _rx := {"alpha": 0, "beta": 0}
@@ -23,8 +28,8 @@ func _check(ok: bool, label: String) -> void:
 
 func _peer(who: String) -> Wmn:
 	var peer := WmnScript.new()
-	peer.force_lan = true
-	peer.session_token = _token
+	peer.link = _air.link()
+	peer.key = Keys.key(0 if who == "alpha" else 1)
 	peer.keep_ledger = false
 	peer.bio_pulse = false
 	root.add_child(peer)
@@ -64,8 +69,8 @@ func _run() -> void:
 	_check(a.fabric_id() == stable_id, "restart preserves the creature identity")
 	await _wait_for(func(): return a.fabric.peer_count() == 1 and b.fabric.peer_count() >= 1)
 	# Discovery must be mutual: b can still have the old transport in its roster.
-	await _wait_for(func(): return b.fabric._transports[0]._lan._peers.has(a.fabric._transports[0]._lan.my_id))
-	_check(b.fabric._transports[0]._lan._peers.has(a.fabric._transports[0]._lan.my_id), "survivor discovers the restarted transport")
+	await _wait_for(func(): return b.fabric._transports[0].connected_peers().has(a.fabric._transports[0].link.endpoint))
+	_check(b.fabric._transports[0].connected_peers().has(a.fabric._transports[0].link.endpoint), "survivor discovers the restarted transport")
 	var fresh := _figure(a, 3)
 	_figure(b, 4)
 	await _wait_for(func(): return _rx.alpha == 2 and _rx.beta == 2)
