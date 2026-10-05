@@ -46,17 +46,61 @@ func _initialize() -> void:
 			_check(item.rect.position.x >= 0.0 and item.rect.end.x <= width and item.rect.position.y >= 0.0 and item.rect.end.y <= 176.0, "24 button fully within rect")
 		view.free()
 	await process_frame
-	var field_view: Control = ChatStream.new()
-	root.add_child(field_view)
-	field_view.size = Vector2(360.0, 176.0)
-	field_view.set_drops([{"id": 8, "kind": "name", "text": "What should I call you?", "field": "Your name", "buttons": ["Save", "Discard"]}])
+	for width in [412.0, 360.0]:
+		var field_view: Control = ChatStream.new()
+		root.add_child(field_view)
+		field_view.size = Vector2(width, 176.0)
+		field_view.set_drops([{"id": 8, "kind": "name", "text": "What should I call you?", "field": "Your name", "buttons": ["Save", "Discard"]}])
+		await process_frame
+		await process_frame
+		var field: LineEdit = field_view._field
+		var field_rect: Rect2 = Rect2(field.position, field.size)
+		var drop_rect: Rect2 = field_view.row_rect(8)
+		var buttons: Array = field_view._buttons
+		var button_clear: bool = true
+		for item in buttons:
+			button_clear = button_clear and not field_rect.intersects(item.rect)
+		var field_min_height: float = field.get_combined_minimum_size().y
+		var text_row_bottom: float = drop_rect.position.y + maxf(24.0, float(field_view._rows[0].text_lines.size()) * 16.0 + 8.0)
+		_check(field.visible and field.placeholder_text == "Your name", "24 open name field is placed and labeled %s" % width)
+		_check(field_rect.position.x == 21.0 and field_rect.end.x == width - 21.0 and field_rect.size.y == field_min_height and field_rect.size.y >= 26.0, "24 name field matches its minimum %s" % width)
+		_check(field_rect.position.x >= 0.0 and field_rect.position.y >= 0.0 and field_rect.end.x <= width and field_rect.end.y <= 176.0, "24 name field inside control %s" % width)
+		var first_button_y: float = drop_rect.end.y
+		for item in buttons:
+			first_button_y = minf(first_button_y, item.rect.position.y)
+		_check(field_rect.position.y >= text_row_bottom + 3.0 and field_rect.end.y <= first_button_y - 3.0 and button_clear, "24 name field clears text and first button row %s" % width)
+		_check(field.text_changed.is_connected(field_view._on_field_text), "24 name field listens for edits %s" % width)
+		_check(field.text_submitted.is_connected(field_view._on_field_text), "24 name field reports submission %s" % width)
+		var emitted: Array = []
+		field_view.drop_field.connect(func(id: Variant, value: String): emitted.append([id, value]))
+		field.text = "Mira"
+		field.text_changed.emit("Mira")
+		_check(emitted == [[8, "Mira"]], "24 first name edit emits once %s" % width)
+		field.text = "Mira Chen"
+		field.text_changed.emit("Mira Chen")
+		_check(emitted == [[8, "Mira"], [8, "Mira Chen"]], "24 second name edit emits new value %s" % width)
+		field_view.set_drops([{"id": 8, "kind": "name", "text": "What should I call you?", "field": "Your name", "buttons": ["Save"], "done": true}])
+		_check(not field.visible, "24 closed name drop hides its field %s" % width)
+		field.text = "Ignored"
+		field.text_changed.emit("Ignored")
+		_check(emitted == [[8, "Mira"], [8, "Mira Chen"]], "24 closed name drop emits nothing %s" % width)
+		field_view.free()
+	var wrap_view: Control = ChatStream.new()
+	root.add_child(wrap_view)
+	wrap_view.size = Vector2(360.0, 176.0)
+	wrap_view.set_drops([{"id": 9, "kind": "name", "text": "What should I call you?", "field": "Your name", "buttons": ["Save this name", "Discard this name", "Use another name", "Keep editing"]}])
 	await process_frame
-	_check(field_view._field.visible and field_view._field.placeholder_text == "Your name", "24 open name field is placed and labeled")
-	_check(field_view._field.text_changed.is_connected(field_view._on_field_text), "24 name field listens for edits")
-	_check(field_view._field.text_submitted.is_connected(field_view._on_field_text), "24 name field reports submission")
-	field_view.set_drops([{"id": 8, "kind": "name", "text": "What should I call you?", "field": "Your name", "buttons": ["Save"], "done": true}])
-	_check(not field_view._field.visible, "24 closed name drop hides its field")
-	field_view.free()
+	await process_frame
+	var wrap_field: LineEdit = wrap_view._field
+	var wrap_rect: Rect2 = Rect2(wrap_field.position, wrap_field.size)
+	var wrap_drop: Rect2 = wrap_view.row_rect(9)
+	var wrap_first_button_y: float = wrap_drop.end.y
+	for item in wrap_view._buttons:
+		wrap_first_button_y = minf(wrap_first_button_y, item.rect.position.y)
+	var wrap_text_bottom: float = wrap_drop.position.y + maxf(24.0, float(wrap_view._rows[0].text_lines.size()) * 16.0 + 8.0)
+	_check(wrap_view._button_row_count(["Save this name", "Discard this name", "Use another name", "Keep editing"], 336.0, "name") > 1, "24 long name buttons need two rows")
+	_check(wrap_field.visible and wrap_rect.position.y >= wrap_text_bottom + 3.0 and wrap_rect.end.y <= wrap_first_button_y - 3.0, "24 name field sits between text and first wrapped button row")
+	wrap_view.free()
 	quit(1 if failed else 0)
 
 

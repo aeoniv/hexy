@@ -37,12 +37,18 @@ func _ready() -> void:
 	_field.text_changed.connect(_on_field_text)
 	_field.text_submitted.connect(_on_field_text)
 	add_child(_field)
+	_field.minimum_size_changed.connect(_layout)
 	resized.connect(_layout)
 	_layout()
 
 
 func _on_field_text(value: String) -> void:
-	drop_field.emit(_field_id, value)
+	if not _field.visible or _field_id == null:
+		return
+	for row in _rows:
+		if row.id == _field_id and String(row.drop.get("kind", "")) == "name" and row.drop.has("field") and not bool(row.drop.get("done", false)):
+			drop_field.emit(_field_id, value)
+			return
 
 
 func set_drops(value: Array) -> void:
@@ -77,7 +83,7 @@ func _layout() -> void:
 		if d.has("status") and String(d.get("status", "")) != "":
 			h += 14.0
 		if d.has("field") and not bool(d.get("done", false)):
-			h += 30.0
+			h += maxf(26.0, _field.get_combined_minimum_size().y) + 4.0 if _field != null else 30.0
 		var buttons: Array = d.get("buttons", [])
 		if not bool(d.get("done", false)) and not buttons.is_empty():
 			h += 44.0 * float(_button_row_count(buttons, width, String(d.get("kind", ""))))
@@ -163,10 +169,20 @@ func _place_field() -> void:
 			continue
 		var r: Rect2 = _visible_rect(row.rect)
 		_field_id = d.get("id")
-		_field.position = Vector2(r.position.x + 9.0, r.end.y - 76.0 if not (d.get("buttons", []) as Array).is_empty() else r.end.y - 32.0)
-		_field.size = Vector2(r.size.x - 18.0, 26.0)
+		var field_height: float = maxf(26.0, _field.get_combined_minimum_size().y)
+		var band_height: float = maxf(24.0, float(row.text_lines.size()) * 16.0 + 8.0)
+		for sub in d.get("sub", []):
+			band_height += float(Kit.fit(String(sub), 10, r.size.x - 18.0, 1).size()) * 14.0
+		if d.has("bar"):
+			band_height += 10.0
+		if d.has("status") and String(d.get("status", "")) != "":
+			band_height += 14.0
+		var labels: Array = d.get("buttons", [])
+		var button_rows: int = _button_row_count(labels, r.size.x, String(d.get("kind", ""))) if not labels.is_empty() else 0
+		_field.position = Vector2(r.position.x + 9.0, r.position.y + band_height + 3.0)
+		_field.size = Vector2(r.size.x - 18.0, field_height)
 		_field.placeholder_text = String(d.get("field", ""))
-		_field.visible = _field.position.y >= 0.0 and _field.position.y + 26.0 <= size.y
+		_field.visible = _field.position.y >= 0.0 and _field.position.y + field_height <= r.end.y - float(button_rows) * 44.0 and _field.position.y + field_height <= size.y
 		return
 
 
