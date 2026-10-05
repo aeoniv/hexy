@@ -30,7 +30,7 @@ const MODEL_DIR: String = "res://scripts/integration/model"
 const FACES: PackedStringArray = ["hexy", "live", "learn", "teach", "connect", "share", "reflect", "out"]
 const SHARED_IDS: PackedStringArray = ["download", "allow", "jump", "raise", "anchor", "say"]
 const WRITE_ENV: String = "HEXY_WRITE_GOLDEN"
-const GROUPS: PackedStringArray = ["Brain", "Add-ons", "Connect", "Language model", "Memory", "Screen", "Leave"]
+const GROUPS: PackedStringArray = ["Brain", "Dials", "Senses", "Add-ons · together", "Connect", "Voice and words", "Memory", "Corners", "Screen", "Leave", "Permissions", "human", "hexy", "remap"]
 
 var failed: bool = false
 var _t: int = 0
@@ -117,7 +117,7 @@ func _view_snapshots(snap: Dictionary, ticks: Dictionary) -> void:
 			_at(m, n)
 			var face: Dictionary = m.face_view()
 			snap["view/%s/%d" % [name, n]] = _norm({"face": face, "same_as_face_n": face == m.face_view(n), "card": m.card_view(),
-				"chat": m.chat_line(2000), "title": m.title()})
+				"chat": m.chat_line(2000), "title": m.title(), "teach": m.frame_view(2000).teach})
 		var md = ScreenModel.new()
 		md.update(ticks[name], 1000)
 		snap["view/%s/dials" % name] = _norm(md.dials_view())

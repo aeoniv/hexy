@@ -515,7 +515,7 @@ func gear(now_ms: int) -> void:
 ## way the content is pushed, from where the cube stands now; the face on that
 ## side comes to the front. `from_frac` is how far the finger already turned it.
 ## From 01 the creature fades as the face comes in; nothing in 08 or mid-turn.
-func push(dir: String, now_ms: int, from_frac: float = 0.0) -> bool:
+func push(dir: String, now_ms: int, from_frac: float = 0.0, teaching: bool = true) -> bool:
 	_tapped()
 	if config_mode or turning(now_ms) or not Frame.SIDE.has(dir):
 		return false
@@ -523,6 +523,8 @@ func push(dir: String, now_ms: int, from_frac: float = 0.0) -> bool:
 	_turn(PackedStringArray([dir]), 1 if core_mode else state, now_ms, from_frac)
 	core_mode = false
 	_set_state_from(old, now_ms)
+	if teaching:
+		_learned("swipe", now_ms)
 	return true
 
 
@@ -547,7 +549,7 @@ func swipe(dx: float, dy: float, now_ms: int, unit: float = 1.0) -> bool:
 func wheel(dir: int, now_ms: int) -> bool:
 	if config_mode or dir == 0:
 		return false
-	return push("up" if dir > 0 else "down", now_ms)
+	return push("up" if dir > 0 else "down", now_ms, 0.0, false)
 
 
 ## Live <-> Reflect, from a side face the top (dy > 0) or the bottom: kept for
@@ -569,10 +571,20 @@ func pinch(direction: String, now_ms: int) -> bool:
 	_tapped()
 	if direction == "out" and state == 1:
 		toggle_config(now_ms)
+		_learned("pinch", now_ms)
 		return true
 	if direction == "in" and state == 8:
-		return go(1, now_ms)
+		if go(1, now_ms):
+			_learned("pinch", now_ms)
+			return true
 	return false
+
+
+func _learned(name: String, now_ms: int) -> bool:
+	var line: String = Out.learned(self, name)
+	if line != "":
+		say(line, now_ms)
+	return line != ""
 
 
 ## The face centre (interface.interactions): to 01; in 01, today's ask.
@@ -648,6 +660,7 @@ func tap_seat(seat: int, now_ms: int) -> void:
 	if seat < 0 or seat > 7:
 		return
 	_pulse_at[seat] = -1
+	_learned("seat", now_ms)
 	if state == 1:
 		say("you · %s · Hexy · %s" % [_seat_side("human", seat), _seat_side("machine", seat)], now_ms)
 		return
@@ -833,8 +846,10 @@ func busy_until() -> int:
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the
 ## backend; when it has none the reason is added.
 func send(text: String, now_ms: int) -> bool:
-	_tapped()
 	var t: String = text.strip_edges()
+	if Out.entry(self, t, now_ms):
+		return true
+	_tapped()
 	if t == "":
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
@@ -966,6 +981,9 @@ func drop_folded(id: Variant, now_ms: int) -> void:
 
 
 func drop_field(id: Variant, text: String) -> void:
+	if _drop_owner(id) == 8 and not Out.card(self).is_empty():
+		card_field = text
+		return
 	if _drop_owner(id) == 4 and bool(Teach.card(self).get("field", false)):
 		card_field = text
 
@@ -986,7 +1004,7 @@ func _card_identity(c: Dictionary, owner: int) -> String:
 			if not _dict("learn").is_empty():
 				subject = [_dict("learn").get("skill"), _dict("learn").get("step")]
 		"name":
-			if not _dict("teach").is_empty(): subject = _dict("teach")
+			if owner == 4 and not _dict("teach").is_empty(): subject = _dict("teach")
 		"person":
 			if peer != "": subject = peer
 		"offer": subject = [_record_name(picked), _peer_id(to_peer)]
@@ -1085,6 +1103,9 @@ func _fold() -> void:
 
 ## extras accept(): the component's action through act().
 func card_accept(now_ms: int) -> Dictionary:
+	if state == 8 and not Out.card(self).is_empty():
+		Out.entry(self, card_field.strip_edges(), now_ms)
+		return {}
 	_tapped()
 	if not override.is_empty():
 		var o: Dictionary = override
@@ -1132,6 +1153,10 @@ func card_accept(now_ms: int) -> Dictionary:
 
 ## extras dismiss().
 func card_dismiss(now_ms: int) -> void:
+	if state == 8 and not Out.card(self).is_empty():
+		Out._forget_entry(self)
+		card_field = ""
+		return
 	_tapped()
 	if not override.is_empty():
 		var o: Dictionary = override
@@ -1341,6 +1366,9 @@ const DIAL_PAIRS: Array[String] = ["me · Hexy", "the hour · me", "Hexy · the 
 ## LINE_MS (dial_values); in 08 the human / hexy dial opens its thresholds
 ## (the Dials sub-fold of Screen). No hold (D13).
 func tap_dial(i: int, now_ms: int) -> void:
+	if i < 0 or i > 2:
+		return
+	_learned("dial", now_ms)
 	if state == 7:
 		face_tap({"do": "rf_dial", "i": i}, now_ms)
 		return
