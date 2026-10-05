@@ -123,7 +123,10 @@ func _case(phone: Vector2, key: String) -> void:
 	var legal: bool = true
 	for h: Dictionary in f.hits:
 		legal = legal and Reflect.TAPS.has(h.action.do) and Rect2(Vector2.ZERO, f.size).encloses(h.rect)
-	check(legal and f.hit_at(centre).get("do") == "rf_cast" and f.swipe_mode(centre) == "", "%s %s: legal bounded targets; centre casts; swipe turns" % [phone,key])
+	var handle_at: Vector2 = centre + Vector2(170, 170) * f.size.x / 388.0
+	var centre_hit: Dictionary = f.hit_at(centre)
+	check(legal and f.hit_at(handle_at).get("do") == "rf_cast" and centre_hit.get("do") == "rf_read"
+		and centre_hit.get("kind") == "cell" and f.swipe_mode(centre) == "", "%s %s: hex casts; matrix centre reads nearest cell" % [phone,key])
 	var positions: bool = true
 	for it: Dictionary in items:
 		if it.mark in ["period", "forecast", "seat"]:
@@ -139,10 +142,20 @@ func _case(phone: Vector2, key: String) -> void:
 		var last: Vector2 = score.pts[-1] - centre
 		check(is_equal_approx(float(v.score), 5.0/6) and last.distance_to(Geometry.polar(139*f.size.x/388,300)) < 0.001, "%s scored: 5/6 clockwise arc" % phone)
 	if key == "cast":
-		check(counts.get("cast_arc") == 6 and counts.get("cast_move") == 2, "%s cast: six arcs and two move lines at +2450" % phone)
+		check(Reflect.tick(m, 2750) and int(m.face_view(7).cast_step) == 6, "%s cast: tick advances to six arcs at +1750" % phone)
+		f.show_view(m.face_view(7), phone.x/412.0)
+		check(f.items.filter(func(it): return it.mark == "cast_arc").size() == 6, "%s cast: six arcs drawn at +1750" % phone)
+		check(Reflect.tick(m, 3450) and int(m.face_view(7).cast_step) == 8, "%s cast: tick advances to move lines at +2450" % phone)
+		f.show_view(m.face_view(7), phone.x/412.0)
+		check(f.items.filter(func(it): return it.mark == "cast_move").size() == 2, "%s cast: two move lines drawn at +2450" % phone)
 	if key == "pair":
 		var needle: Dictionary = items.filter(func(it): return it.mark == "needle")[0]
-		check((needle.b-centre).distance_to(Geometry.polar(150.9*f.size.x/388,45)) < 0.001 and counts.get("move") == 1, "%s pair: compass north convention and X-to-hour move" % phone)
+		var x_cell: Vector2 = centre + Face.matrix_point(v.X.bits) * f.size.x / 388.0
+		var h_cell: Vector2 = centre + Face.matrix_point(v.H.bits) * f.size.x / 388.0
+		var lit_at_x: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(x_cell) < 0.001 and it.fill == Color("d5f5ff"))
+		var lit_at_h: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(h_cell) < 0.001 and it.fill == Color("d5f5ff"))
+		check((needle.b-centre).distance_to(Geometry.polar(150.9*f.size.x/388,45)) < 0.001 and counts.get("move",0) == 0
+			and lit_at_x and lit_at_h and counts.get("hour_cell", 0) == 1, "%s pair: X and hour cells are lit without an unearned move" % phone)
 	if key == "birth":
 		check(counts.get("marker") == 4 and counts.get("distance") == 1, "%s birth: supplied birth/design and dial arc" % phone)
 	# Same model and face: no case may leak into the next fresh install.

@@ -1,6 +1,7 @@
 ﻿extends "res://ui/face.gd"
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
+const HexHandle = preload("res://ui/hex_handle.gd")
 const BASE: Color = Color("7bc4dc")
 const LIT: Color = Color("d5f5ff")
 var scale_plate: float = 1.0
@@ -22,10 +23,23 @@ func swipe_mode(_p: Vector2) -> String:
 	return ""
 
 
-## The drawing's central cast handle lies above the matrix's cells.
 func hit_at(p: Vector2) -> Dictionary:
-	if Rect2(centre - Vector2.ONE * 32 * scale_plate, Vector2.ONE * 64 * scale_plate).has_point(p):
+	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
+	if Geometry.point_in_polygon(p, HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)):
 		return {"do": "rf_cast"}
+	for h in hits:
+		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= 12 * scale_plate:
+			return h.action
+	if Rect2(centre - Vector2.ONE * 32 * scale_plate, Vector2.ONE * 64 * scale_plate).has_point(p):
+		var best: Dictionary = {}
+		var best_distance: float = INF
+		for h in hits:
+			if h.action.get("kind") == "cell":
+				var d: float = p.distance_to(h.rect.get_center())
+				if d < best_distance:
+					best = h.action
+					best_distance = d
+		return best
 	return super.hit_at(p)
 
 
@@ -83,18 +97,25 @@ func build(v: Dictionary) -> void:
 	var hb: Variant = null if v.get("H") == null else v.H.bits
 	for f in range(64):
 		var p: Vector2 = centre + matrix_point(f) * scale_plate
-		var lit: bool = xb == f
+		var lit: bool = xb == f or hb == f
 		box(Rect2(p - Vector2.ONE * 3 * scale_plate, Vector2.ONE * 6 * scale_plate),
 			LIT if lit else Color("0b1720"), Color(BASE, 0.6 if hb == f else 0.22), px(0.8))
 		tag("cell", f)
 		target(p, 3, {"do": "rf_read", "kind": "cell", "i": f})
-	if xb != null and hb != null:
-		line(centre + matrix_point(xb) * scale_plate, centre + matrix_point(hb) * scale_plate, LIT, px(0.8))
+	if v.get("previous") != null and xb != null and float(v.get("move_opacity", 0)) > 0:
+		var move_color: Color = Color(LIT, float(v.move_opacity))
+		line(centre + matrix_point(v.previous) * scale_plate, centre + matrix_point(xb) * scale_plate, move_color, px(0.8))
 		tag("move")
+		circle(centre + matrix_point(v.previous) * scale_plate, 2 * scale_plate, move_color, true)
+		tag("move_dot")
 	if hb != null:
 		circle(centre + matrix_point(hb) * scale_plate, 2 * scale_plate, LIT, false, px(0.8))
 		tag("hour_cell")
-	target(centre, 32, {"do": "rf_cast"})
+	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
+	var handle_shape: PackedVector2Array = HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)
+	poly(handle_shape, Color(0, 0, 0, 0), Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))
+	tag("cast_handle")
+	target(handle_at, 13, {"do": "rf_cast"})
 	var seats: Dictionary = v.get("seats", {})
 	for i in range(8):
 		var seat: int = Geometry.SEAT_ORDER[i]

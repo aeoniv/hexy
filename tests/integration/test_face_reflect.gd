@@ -167,7 +167,7 @@ func _test_plate_model() -> void:
 	check(v.H == null and v.X == null and v.change.is_empty() and v.markers.is_empty(), "centre ignores H and elections: absent is no figure")
 	m.update({"X": 0, "hour": {"bits": 63}, "dial_figures": {"me": 0, "hexy": 63, "world": 7}}, 2000)
 	v = m.face_view(7)
-	check(v.X.bits == 0 and v.H.bits == 63 and v.change.count == 6 and v.change.reached == 63, "centre holds zero and hour; Q6 change reaches the hour")
+	check(v.X.bits == 0 and not v.X.has("moving") and v.H.bits == 63 and v.change.count == 6 and v.change.reached == 63, "centre holds zero, keeps absent moving absent, and Q6 change reaches hour")
 	check(v.reflect_dials.map(func(d): return d.count) == [6, 3, 3], "reflectout 6: tick dial figures give distances 6,3,3")
 	m.face_tap({"do": "rf_dial", "i": 0}, 2100)
 	check(m.face_view(7).dial == 0 and m.chat_line(2100).text.contains("6 lines differ"), "present dial tap selects its arc and reads the Q6 distance")
@@ -185,7 +185,24 @@ func _test_plate_model() -> void:
 	check(Graph.popcount(45) == 4 and Reflect.tendency(null, 3) == null and Reflect.tendency(63, 7) == {"light": 0.8, "lean": 1}
 		and Reflect.tendency(0, 1) == {"light": 0.15, "lean": -1} and Reflect.tendency(3, 5).lean == 0, "reflectout 5: open count and tendency")
 	check(Reflect.move_opacity(0) == 1 and Reflect.move_opacity(30000) == 0.5 and Reflect.move_opacity(60000) == 0, "reflectout 4: fade numbers")
+	for key: String in ["reflect_x", "reflect_x_previous", "reflect_x_moved_at"]:
+		if m.has_meta(key):
+			m.remove_meta(key)
+	check(Reflect.tick(m, 2000) == false, "reflectout 4: no active timed marks on a fresh plate")
+	m.update({"X": 5}, 1000)
+	check(m.face_view(7).previous == null and Reflect.tick(m, 1000) == false, "reflectout 4: first X has no predecessor or move")
+	m.update({"X": 9}, 2000)
+	var move_view: Dictionary = m.face_view(7)
+	check(move_view.previous == 5 and move_view.move_age == 0 and move_view.move_opacity == 1 and Reflect.tick(m, 2000), "reflectout 4: different X remembers predecessor and starts young move")
+	m.update({"X": 9}, 3000)
+	check(m.face_view(7).previous == 5 and m.face_view(7).move_age == 1000, "reflectout 4: same X leaves move memory unchanged")
+	check(Reflect.tick(m, 62000) == false and Reflect.move_opacity(60000) == 0, "reflectout 4: expired move no longer requests redraw")
 	check(Reflect.cast_step(null, 1000) == 0 and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8, "reflectout 13: cast steps 1,6,8")
+	for key: String in ["reflect_x_previous", "reflect_x_moved_at"]:
+		if m.has_meta(key):
+			m.remove_meta(key)
+	m.set_meta("reflect_cast_started", 1000)
+	check(Reflect.tick(m, 1000) and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8 and not Reflect.tick(m, 3800), "reflectout 13: tick keeps cast active through arcs then settles")
 	m.update({"periods": {"present": 1, "lived": [{"figure": null, "lines": [true, false, null, null, null, null]}, null, {"figure": 63, "lines": [true,true,true,true,true,true]}]}}, 3000)
 	v = m.face_view(7)
 	check(v.periods[0].lines == [true,false,null,null,null,null] and v.periods[0].figure == null and v.periods[2].figure == null, "partial period lines survive; future period remains absent")
@@ -198,10 +215,10 @@ func _test_plate_model() -> void:
 	var backend = CastBackend.new()
 	m.ring = backend
 	m.face_tap({"do": "rf_cast"}, 4000)
-	check(backend.calls == [["cast", {}]], "cast handle calls the real cast act exactly once")
+	check(backend.calls == [["cast", {}]] and m.face_view(7).cast_step == 1, "cast handle starts the real act and lights during its run")
 	m.update({"cast": {"from": 45, "figure": 22, "moving": 59}, "X": 45, "hour": {"bits": 7}}, 5750)
 	v = m.face_view(7)
-	check(v.cast_step == 6 and v.markers.cast == 22 and m.card_view().text.contains("5 lines change"), "cast uses held record: five changes, six arcs, existing why card")
+	check(v.markers.cast == 22 and m.card_view().text.contains("5 lines change"), "cast uses held record: five changes and existing why card")
 	m.card_accept(5800)
 	check(not m.card_view().visible and m.chat_line(5800).text.contains("Figure 45 becomes figure 22"), "why card tells the cast reading and folds")
 	m.face_tap({"do": "rf_dial", "i": 0}, 5900)

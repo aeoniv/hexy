@@ -69,9 +69,12 @@ static func _figure(b: Variant, moving: Variant) -> Variant:
 	if b == null:
 		return null
 	var v: int = int(b)
-	return {"bits": v, "number": KingWenScript.number(v), "name": KingWenScript.name(v),
+	var out: Dictionary = {"bits": v, "number": KingWenScript.number(v), "name": KingWenScript.name(v),
 		"lower": _tri3(v & 7), "upper": _tri3((v >> 3) & 7),
-		"moving": 0 if moving == null else int(moving)}
+		}
+	if moving != null:
+		out["moving"] = int(moving)
+	return out
 
 
 ## A trigram (3 bits, line 1 lowest) as extras.ts TRI keys ("111" bottom→top).
@@ -120,6 +123,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 		"rf_cast":
 			var result: Dictionary = m.act("cast")
 			if result.get("ok") == true:
+				m._now_ms = now_ms
 				m.set_meta("reflect_cast_started", now_ms)
 				m.folded[7] = false
 			else:
@@ -211,11 +215,40 @@ static func move_opacity(age: int) -> float:
 	return maxf(0.0, 1.0 - maxf(0, age) / 60000.0)
 
 
+## Advance view animation using the caller's clock; return whether a redraw is needed.
+static func tick(m: Object, now_ms: int) -> bool:
+	m._now_ms = now_ms
+	var active: bool = false
+	var started: Variant = m.get_meta("reflect_cast_started") if m.has_meta("reflect_cast_started") else null
+	if started != null and m.state == 7 and now_ms - int(started) < 2800:
+		active = true
+	var moved_at: Variant = m.get_meta("reflect_x_moved_at") if m.has_meta("reflect_x_moved_at") else null
+	if moved_at != null and m.state == 7 and now_ms - int(moved_at) < 60000:
+		active = true
+	return active
+
+
 static func cast_step(started: Variant, now: int) -> int:
 	return 0 if started == null else clampi(int(floor(float(now - int(started)) / 350.0)) + 1, 0, 8)
 
 
 static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
+	var old_x: Variant = m.get_meta("reflect_x", null) if m.has_meta("reflect_x") else null
+	var previous_x: Variant = m.get_meta("reflect_x_previous", null) if m.has_meta("reflect_x_previous") else null
+	var moved_at: Variant = m.get_meta("reflect_x_moved_at", null) if m.has_meta("reflect_x_moved_at") else null
+	if x != null and old_x != null and x != old_x:
+		previous_x = old_x
+		moved_at = m._now_ms
+		m.set_meta("reflect_x_previous", previous_x)
+		m.set_meta("reflect_x_moved_at", moved_at)
+	if x == null:
+		m.remove_meta("reflect_x")
+		m.remove_meta("reflect_x_previous")
+		m.remove_meta("reflect_x_moved_at")
+		previous_x = null
+		moved_at = null
+	else:
+		m.set_meta("reflect_x", x)
 	var markers: Dictionary = {}
 	var birth: Dictionary = dict(m.tick.get("birth"))
 	var cast: Dictionary = dict(m.tick.get("cast"))
@@ -274,14 +307,16 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 	if not (heading is int or heading is float) or not is_finite(float(heading)):
 		heading = null
 	var started: Variant = m.get_meta("reflect_cast_started") if m.has_meta("reflect_cast_started") else null
-	if m.state != 7 or (started != null and int(started) < int(m.mode_ms)):
+	if m.state != 7 or (started != null and (int(started) < int(m.mode_ms) or m._now_ms - int(started) >= 2800)):
 		if m.has_meta("reflect_cast_started"):
 			m.remove_meta("reflect_cast_started")
 		started = null
+	var age: Variant = null if moved_at == null else maxi(0, m._now_ms - int(moved_at))
 	return {"markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
 		"periods": today, "present": present, "forecast": forecast, "score": score_fraction,
-		"heading": heading, "angles": angles, "change": change(x, h), "cast": cast.duplicate(true),
-		"cast_step": 0 if cast.is_empty() else cast_step(started, m._now_ms), "reflect_dials": dials, "dial_figures": df.duplicate(true),
+		"heading": heading, "angles": angles, "change": change(x, h), "previous": previous_x,
+		"move_age": age, "move_opacity": move_opacity(int(age)) if age != null else 0.0, "cast": cast.duplicate(true),
+		"cast_step": cast_step(started, m._now_ms), "reflect_dials": dials, "dial_figures": df.duplicate(true),
 		"dial": m.get_meta("reflect_dial") if m.has_meta("reflect_dial") else null, "frame_rings": false}
 
 
