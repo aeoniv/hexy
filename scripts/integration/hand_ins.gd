@@ -192,6 +192,8 @@ static func wire() -> void:
 	MeshPeerScript.plugin = ixmesh()
 	IxVoiceAdapterScript.native = ixvoice()
 	IxBodyAdapterScript.native = ixbody()
+	# (pv3) Native camera pointer only; the take test covers this block.
+	wire_camera()
 	wire_config(ConfigScript.peek())
 
 
@@ -241,3 +243,17 @@ static func wire_config(cfg: Object) -> void:
 	QwenScript.config = cfg
 	SensesScript.config = cfg
 	WmnScript.config_peek = Callable(ConfigScript, "peek")
+
+
+## (pv3) IxCapAdapter.native (senses) receives IxCap (native).
+## Kept in its own block; no capture caller is wired in this slice.
+const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
+
+static func wire_camera() -> void:
+	IxCapAdapterScript.native = ixcap()
+
+static func ixcap() -> Object:
+	if not Engine.has_singleton("IxCap"):
+		return null
+	var node: Object = Engine.get_singleton("IxCap")
+	return node if SeamScript.check(node, IxCapAdapterScript.REQUIRES, "cap") else null

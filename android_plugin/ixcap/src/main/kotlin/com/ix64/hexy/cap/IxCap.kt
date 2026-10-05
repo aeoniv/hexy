@@ -1,0 +1,746 @@
+package com.ix64.hexy.cap
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.util.Log
+import androidx.camera.camera2.interop.Camera2CameraControl
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.Camera2Interop
+import androidx.camera.camera2.interop.CaptureRequestOptions
+import androidx.camera.core.Camera
+import androidx.camera.core.CameraSelector
+import androidx.camera.lifecycle.ProcessCameraProvider
+import androidx.camera.video.FileOutputOptions
+import androidx.camera.video.Quality
+import androidx.camera.video.QualitySelector
+import androidx.camera.video.Recorder
+import androidx.camera.video.Recording
+import androidx.camera.video.VideoCapture
+import androidx.camera.video.VideoRecordEvent
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.LifecycleOwner
+import org.godotengine.godot.Godot
+import org.godotengine.godot.plugin.GodotPlugin
+import org.godotengine.godot.plugin.SignalInfo
+import org.godotengine.godot.plugin.UsedByGodot
+import java.io.File
+
+/**
+ * THE VERSION THIS AAR ANSWERS TO. Bump the number with ANY change to the seam
+ * this plugin presents to GDScript — a new @UsedByGodot method, a changed
+ * signature, a new or renamed signal — and bump the matching `NEEDS` in every
+ * GDScript seam that binds it (`scripts/seam.gd` lists them).
+ *
+ * WHY IT EXISTS. The AARs are gitignored build output staged by
+ * `./gradlew exportAllAars`. A forgotten stage ships an OLD plugin under a NEW
+ * script, and the failure is silent: the call lands on a method that is not
+ * there, or worse, on one that still is and means something else. The handshake
+ * turns that into one loud line at attach and a degrade to the mock.
+ *
+ * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
+ * which IS tracked — so what was staged is readable in a diff.
+ */
+const val PLUGIN_VERSION = "ixcap/3"
+
+/**
+ * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
+ * shares. Host for `scripts/voice/cam_deck.gd`, which is the only caller.
+ *
+ * ITS OWN AAR RATHER THAN A SIXTH LANE IN IxBody, and the reason is not
+ * tidiness. `ixbody` owns an ImageAnalysis pipeline whose whole design is that
+ * FRAMES NEVER LEAVE IT — it hands GDScript four floats and closes the buffer,
+ * and that property is what makes "the mesh carries events, never video" true
+ * structurally rather than by discipline. This plugin's entire job is to write
+ * a file, which is the opposite property, and putting the two use cases behind
+ * one class would mean one `stop()` that could mean either. They also cannot
+ * both hold the camera: CameraX binds a use-case group per lifecycle, and a
+ * VideoCapture recording at 1080p30 beside a MediaPipe analyzer is a thermal
+ * budget neither target phone has. Separate AARs make that mutual exclusion
+ * visible in the build file instead of surprising somebody at a shoot.
+ *
+ * WHAT CROSSES THIS BOUNDARY, EXHAUSTIVELY: `cap_ready()`, `cap_started(path, t_first_ns)`,
+ * `cap_done(path, bytes, duration_ms, t_first_ns)`,
+ * `cap_exported(name, where)`, `cap_fault(why)`. Paths, three integers and
+ * strings — plus, on request, two JSON documents of camera METADATA:
+ * `cap_intrinsics()` and `cap_lock_state()`. NO FRAME, no buffer, no thumbnail,
+ * no surface handle. A `CaptureResult` carries numbers about an image and never
+ * the image, which is why [captureCallback] can exist without breaking this. The mesh law holds here for the same structural reason it holds in
+ * ixbody: there is no method on this class that could return one.
+ *
+ * ── THE FIRST FRAME'S TIMESTAMP, WHICH IS THE WHOLE POINT ────────────────────
+ *
+ * A 4D reconstruction does not care when `startRecording` was called. It cares
+ * when the first frame's photons landed. CameraX reports recording progress in
+ * `recordedDurationNanos`, which is a DURATION and belongs to no clock at all —
+ * so the instant it is subtracted from decides which clock the answer is on.
+ *
+ * ── THE FIELD FAULT, AND IT IS PHASE 18f AGAIN IN A THIRD CLOCK ──────────────
+ *
+ * This class used to subtract it from `SystemClock.elapsedRealtimeNanos`, and
+ * the header used to claim in this very paragraph that that was "the base
+ * `chirp_sense.gd` stamps chirp arrivals in". IT IS NOT, and the sentence was
+ * the bug. `chirp_sense.now_nanos` is pinned to `IxVoice.chirp_now_nanos` =
+ * [System.nanoTime] = CLOCK_MONOTONIC, which STOPS while the phone is in deep
+ * sleep. `elapsedRealtimeNanos` KEEPS COUNTING through it. Both count "since
+ * boot", which is exactly why the claim reads as true — and they differ by
+ * however long that handset has slept since it was last rebooted.
+ *
+ * A rig measured it: the arming phone's sidecar landed 4.31 HOURS past the arm
+ * instant and the remote phone's 3.98 DAYS past it, and those two numbers are
+ * precisely each handset's accumulated deep sleep. Every other number in the
+ * take was right. `IxVoice` learned this in Phase 18f and says so at
+ * `chirp_now_nanos`; this class had to learn it separately.
+ *
+ * SO THE STAMP IS `System.nanoTime()` — the one clock every synchronised thing
+ * in this app is on. It is not a conversion and it is not a correction: it is
+ * refusing to introduce a second clock in the first place. [cap_now_nanos] exists
+ * so `cam_deck.gd` can PIN that agreement rather than trust this comment, which
+ * is what the last one earned.
+ *
+ * So [tFirstNs] is captured at the FIRST `VideoRecordEvent.Status` — the first
+ * moment CameraX admits to having encoded anything — minus the duration it says
+ * it has recorded. That is as close to the first frame as this API allows, and
+ * the residual is bounded by one status callback (~100 ms of encoder, minus the
+ * duration it reports, so the error is the sub-frame skew inside one status
+ * period rather than the period itself). It is NOT converted to the shared
+ * clock here: the offset lives in GDScript, where the chirp put it, and doing
+ * the arithmetic in two languages would be two places for the sign to be wrong.
+ *
+ * ── EVERYTHING LOCKED, ON PURPOSE ────────────────────────────────────────────
+ *
+ * Auto-exposure, auto-focus and auto-white-balance are three cameras pretending
+ * to be one. If phone A's ISP decides the room got darker halfway through the
+ * take and phone B's does not, the two clips disagree about the colour and the
+ * brightness of the same surface, and a splat solver fits that disagreement as
+ * geometry. So the moment the recording starts, all three are locked to
+ * whatever they had converged on during the two-second arm lead, and the zoom
+ * is pinned to 1.0 on the main lens — an ultrawide has a different intrinsic
+ * matrix and a zoom that moved mid-take is a camera that moved.
+ *
+ * NO CONSENT STATE OF ITS OWN. It records when told and stops when told, and
+ * the only caller that tells it is gated on an FSM gated on a thumb.
+ */
+class IxCap(godot: Godot) : GodotPlugin(godot) {
+
+	private companion object {
+		const val TAG = "IxCap"
+
+		/** The rig's contract, mirrored from `CamSession.DEF_*`. */
+		const val WIDTH = 1920
+		const val HEIGHT = 1080
+		const val FPS = 30
+
+		/** Where takes are written. App-private storage; no media-store entry. */
+		const val DIR = "hexcam"
+
+		/**
+		 * WHICH WAY THE LENS LOOKS, in the words `CamSession.DEF_LENS` already
+		 * uses — the sidecar's `lens` field carries whichever of these bound,
+		 * so a clip says which camera it came out of rather than being assumed.
+		 * ANYTHING ELSE IS THE MAIN LENS: an unknown word is a caller asking
+		 * for something this build does not have, and binding the back camera
+		 * is what every take before this one did.
+		 */
+		const val LENS_MAIN = "main"
+		const val LENS_FRONT = "front"
+	}
+
+	override fun getPluginName() = "IxCap"
+
+	/**
+	 * THE HANDSHAKE. Asked once by the GDScript seam at attach, compared with
+	 * its own `NEEDS`, and a mismatch degrades that seam to its mock rather
+	 * than letting a stale AAR answer new questions. See [PLUGIN_VERSION].
+	 */
+	@UsedByGodot
+	fun plugin_version(): String = PLUGIN_VERSION
+
+	override fun getPluginSignals(): Set<SignalInfo> = setOf(
+		SignalInfo("cap_ready"),
+		// The encoder admitted to a first frame. `t_first_ns` is on
+		// `System.nanoTime` — the chirp's own base, and see the class
+		// header for the field take that proved it was not always. The
+		// Long is boxed because SignalInfo cannot take a primitive.
+		SignalInfo("cap_started", String::class.java, Long::class.javaObjectType),
+		SignalInfo("cap_done", String::class.java, Long::class.javaObjectType,
+			Long::class.javaObjectType, Long::class.javaObjectType),
+		// Original export signal retained for API compatibility; pv3 refuses shared export.
+		SignalInfo("cap_exported", String::class.java, String::class.java),
+		SignalInfo("cap_fault", String::class.java))
+
+	private var provider: ProcessCameraProvider? = null
+	private var videoCapture: VideoCapture<Recorder>? = null
+	private var recording: Recording? = null
+	private var camera: Camera? = null
+
+	/** [System.nanoTime] of the first encoded frame, 0 until one exists. */
+	private var tFirstNs = 0L
+	private var lastDurationMs = 0L
+	private var outFile: File? = null
+	private var pendingSid: String? = null
+	private val preparation = java.util.concurrent.atomic.AtomicInteger(0)
+
+	/**
+	 * WHAT THE LENS IS, as JSON, or `{}` — filled at the bind by
+	 * [readIntrinsics] and read back by [cap_intrinsics]. A String rather than a
+	 * Dictionary across the JNI because every other thing that crosses this
+	 * boundary is a String or an integer (see the class header's exhaustive
+	 * list), and a JSON document is a shape GDScript already knows how to refuse.
+	 */
+	private var intrinsicsJson = "{}"
+
+	/**
+	 * WHAT THE ISP ACTUALLY DID, sampled from the capture results while the take
+	 * rolls. `-1` is "the pipeline never said", which is a different thing from
+	 * any value it could have said.
+	 */
+	private var lockRequested = false
+	private var aeState = -1
+	private var awbState = -1
+	private var afState = -1
+	private var exposureNs = -1L
+	private var iso = -1
+	private var frameNs = -1L
+
+	// ------------------------------------------------------------- Godot API
+
+	@UsedByGodot
+	fun available(): Boolean = activity != null
+
+	@UsedByGodot
+	fun has_permission(): Boolean {
+		val act = activity ?: return false
+		val cam = ContextCompat.checkSelfPermission(act, Manifest.permission.CAMERA) ==
+			PackageManager.PERMISSION_GRANTED
+		return cam
+	}
+
+	/**
+	 * BIND THE CAMERA WITHOUT RECORDING — called at the ARM, two seconds before
+	 * the shutter, and that lead is exactly what this method is for. Binding,
+	 * spinning the encoder up and letting the ISP converge takes most of a
+	 * second on the slower target phone; doing it at the instant itself would
+	 * put a visible exposure ramp in the first half second of every clip in the
+	 * rig and would make the instant itself late by however long the bind took.
+	 */
+	@UsedByGodot
+	fun prepare() = prepare_lens(LENS_MAIN)
+
+	/**
+	 * THE SAME BIND, ON A NAMED LENS. [prepare] is this with [LENS_MAIN], and
+	 * that is the whole of the difference: a rig that says nothing records the
+	 * back camera exactly as every take before this one did.
+	 *
+	 * TWO METHODS RATHER THAN A DEFAULT ARGUMENT because the seam above may be
+	 * talking to an AAR built before this one existed, and a JNISingleton
+	 * answers `has_method` false for every method it owns — so a caller cannot
+	 * ask whether this is here. `cam_deck.gd` calls `prepare` for the default
+	 * lens and only reaches for this name when a take actually wants the other
+	 * one, which keeps the ordinary path on the method that has always existed.
+	 *
+	 * THE FRONT CAMERA IS A DIFFERENT CAMERA, not a flag on this one: its own
+	 * intrinsics, its own field of view, and a mirror-image view of the room. It
+	 * is read out at the bind by [readIntrinsics] like any other, so a clip
+	 * recorded on it carries its own numbers and not the back lens's.
+	 */
+	@UsedByGodot
+	fun prepare_lens(lens: String) {
+		val act = activity ?: run { fault("camera activity unavailable"); return }
+		if (!has_permission()) {
+			fault("camera permission denied")
+			return
+		}
+		val request = preparation.incrementAndGet()
+		act.runOnUiThread {
+			if (request != preparation.get()) return@runOnUiThread
+			if (videoCapture != null) {
+				emitSignal("cap_ready")
+				return@runOnUiThread
+			}
+			try {
+				val future = ProcessCameraProvider.getInstance(act)
+				future.addListener({
+					if (request != preparation.get()) return@addListener
+					try {
+						val p = future.get()
+						provider = p
+						val recorder = Recorder.Builder()
+							// FHD and nothing else. `fromOrderedList` with a
+							// fallback would silently hand back 720p on a phone
+							// that cannot do 1080p30, and a rig whose clips are
+							// different sizes is a rig the trim tool cannot use.
+							// Better a loud fault than a quiet downgrade.
+							.setQualitySelector(QualitySelector.from(Quality.FHD))
+							.build()
+						// THE BUILDER RATHER THAN `withOutput`, for one reason:
+						// it is the only handle Camera2Interop will extend, and
+						// the extension is how this class learns what the ISP
+						// actually did rather than what it was asked to do. See
+						// [captureCallback].
+						val builder = VideoCapture.Builder(recorder)
+						Camera2Interop.Extender(builder)
+							.setSessionCaptureCallback(captureCallback)
+						val vc = builder.build()
+						// ONLY OUR OWN, NEVER unbindAll. This module had two
+						// `unbindAll()` calls and both of them broke the law
+						// its two sibling camera lanes live by: IxBody and
+						// IxFinder each unbind the use case they bound,
+						// precisely so that neither can take the other's
+						// camera out from under it. `unbindAll` here reached
+						// across the whole process and unbound the face
+						// window's analyzer — a rig arming would silently kill
+						// the pose lane, and nothing in GDScript would know.
+						// Contention is a POLICY decision in the broker; it is
+						// not a thing a plugin does behind everyone's back.
+						//
+						// The guard above (`if (videoCapture != null) return`)
+						// means there is normally nothing of ours bound here at
+						// all; this unbinds the stale one if there is.
+						videoCapture?.let { p.unbind(it) }
+						// AN UNKNOWN WORD BINDS THE BACK CAMERA. There is no
+						// fault here and deliberately so: a lens name this
+						// build does not know is the caller asking for a
+						// camera, and the answer every take before this one
+						// gave is the honest default to give it.
+						val selector = if (lens == LENS_FRONT)
+							CameraSelector.DEFAULT_FRONT_CAMERA
+							else CameraSelector.DEFAULT_BACK_CAMERA
+						camera = p.bindToLifecycle(act as LifecycleOwner,
+							selector, vc)
+						videoCapture = vc
+						// WHAT LENS THIS IS, asked once at the bind — the
+						// characteristics do not change while it is bound, and
+						// the arm's two-second lead is the right place to spend
+						// a Camera2 query rather than the shutter instant.
+						readIntrinsics()
+						// 1x MAIN LENS. A phone with a logical multi-camera
+						// would otherwise be free to swap to the ultrawide,
+						// which has a different intrinsic matrix.
+						camera?.cameraControl?.setZoomRatio(1.0f)
+						Log.i(TAG, "camera bound, $lens, 1080p$FPS," +
+							" waiting for the instant")
+						if (request == preparation.get()) emitSignal("cap_ready")
+					} catch (e: Exception) {
+						fault("could not open the camera: ${e.message}")
+					}
+				}, ContextCompat.getMainExecutor(act))
+			} catch (e: Exception) {
+				fault("could not reach the camera: ${e.message}")
+			}
+		}
+	}
+
+	/**
+	 * OPEN THE SHUTTER. Called at the shared instant, on every phone at once.
+	 *
+	 * `sid` names the take and becomes the filename stem, so a phone's storage
+	 * says which rig a clip belongs to without a lookup and two takes in one
+	 * session cannot overwrite each other.
+	 */
+	@UsedByGodot
+	fun record(sid: String) {
+		if (!Regex("[A-Za-z0-9_-]+\\z").matches(sid)) {
+			fault("invalid take name")
+			return
+		}
+		val act = activity ?: return
+		if (recording != null) {
+			fault("already recording")
+			return
+		}
+		val vc = videoCapture
+		if (vc == null) {
+			fault("the camera was not prepared")
+			return
+		}
+		pendingSid = sid
+		tFirstNs = 0L
+		lastDurationMs = 0L
+		val dir = File(act.filesDir, DIR).apply { mkdirs() }
+		val file = File(dir, "$sid.mp4")
+		outFile = file
+		act.runOnUiThread {
+			try {
+				val opts = FileOutputOptions.Builder(file).build()
+				// No `withAudioEnabled()`. The rig's clock comes from the chirp
+				// and the reconstruction is geometric; an audio track would be
+				// megabytes per clip that nothing downstream reads, and it is
+				// the one thing on this camera that would need the microphone
+				// while the chirp may still want it.
+				recording = vc.output.prepareRecording(act, opts)
+					.start(ContextCompat.getMainExecutor(act)) { event ->
+						onRecordEvent(event)
+					}
+				lockEverything()
+			} catch (e: SecurityException) {
+				fault("no permission to record")
+			} catch (e: Exception) {
+				fault("could not start recording: ${e.message}")
+			}
+		}
+	}
+
+	/** CLOSE IT. Called at the shared stop instant. */
+	@UsedByGodot
+	fun stop_record() {
+		val r = recording ?: return
+		try {
+			r.stop()
+		} catch (e: Exception) {
+			fault("could not stop cleanly: ${e.message}")
+		}
+		recording = null
+	}
+
+	/**
+	 * Release the camera entirely — after the take, or on a trip home.
+	 *
+	 * Safe to call at any time and any number of times: the rig's own
+	 * `Finalize` already releases the lens, and a seam that asks again while
+	 * nothing is bound must not fault at a person.
+	 */
+	@UsedByGodot
+	fun release() {
+		preparation.incrementAndGet()
+		stop_record()
+		releaseCamera()
+	}
+
+	/**
+	 * UNBIND, AND MEAN IT. The one place the camera is given back.
+	 *
+	 * UNBINDING THE USE CASE is what actually frees the device — nulling the
+	 * local references alone would leave CameraX holding the binding and the
+	 * next `bindToLifecycle` from ANOTHER use case (ixbody's analyzer) failing
+	 * with `IllegalArgumentException` forever, which is exactly the chirp21
+	 * fault. It was `unbindAll()` until Phase 19, which fixed chirp21 by
+	 * breaking the law the two sibling lanes keep: each unbinds what it bound
+	 * and nothing else. `unbind(videoCapture)` frees the lens just as completely
+	 * and cannot take somebody else's camera with it.
+	 *
+	 * Idempotent by construction: unbinding nothing is not an error, and the
+	 * fields are cleared whether or not the provider had anything to give
+	 * back, so a second call cannot leave a half-released camera behind.
+	 */
+	private fun releaseCamera() {
+		val act = activity ?: return
+		act.runOnUiThread {
+			try {
+				// OURS AND ONLY OURS — see the note at the bind. This used
+				// to be `unbindAll()`, which freed the device by freeing
+				// everybody's, including the face window's analyzer in the
+				// sibling plugin. Unbinding the one use case this module bound
+				// releases the camera just as completely when nothing else
+				// holds it, and does not reach into a lane this module has no
+				// business knowing about when something does.
+				videoCapture?.let { vc -> provider?.unbind(vc) }
+				Log.i(TAG, "camera unbound, the lens is free")
+			} catch (e: Exception) {
+				// NOT A FAULT AT A PERSON. Failing to give back a camera
+				// nobody is holding is not news, and a sentence here would
+				// fire on every clean take.
+				Log.w(TAG, "nothing to unbind: ${e.message}")
+			}
+			videoCapture = null
+			camera = null
+		}
+	}
+
+	@UsedByGodot
+	fun recording(): Boolean = recording != null
+
+	/** Where takes live, so the seam can write sidecars beside them. */
+	@UsedByGodot
+	fun take_dir(): String = activity?.let { File(it.filesDir, DIR).absolutePath } ?: ""
+
+	/**
+	 * THE CLOCK THIS CLASS STAMPS ON, READ DIRECTLY — the same method, for the
+	 * same reason, that `IxVoice.chirp_now_nanos` is.
+	 *
+	 * `cam_deck.gd` pins the difference between this and the engine's own ticks
+	 * ONCE and checks it is nothing. It should be nothing: both this and
+	 * `chirp_now_nanos` are [System.nanoTime]. The point is that the seam now
+	 * MEASURES that rather than believing a comment — the last comment claiming
+	 * these two clocks agreed cost a field take, and the take before that one
+	 * was lost to the same claim in the audio lane.
+	 *
+	 * A number, monotonic, from boot. Nothing about the camera crosses here.
+	 */
+	@UsedByGodot
+	fun cap_now_nanos(): Long = System.nanoTime()
+
+	/**
+	 * ── THE LENS, AS A RECONSTRUCTION WOULD ASK ABOUT IT ────────────────────
+	 *
+	 * A JSON object of whatever Camera2 published about this camera, in the
+	 * SENSOR's own units — millimetres and active-array pixels. It is not
+	 * converted here: turning these into fx/fy/cx/cy for a 1920x1080 clip needs
+	 * the crop arithmetic, and that lives in `CamHaul.intrinsics_of` where it is
+	 * pure and can be tested against numbers no phone in this room has.
+	 *
+	 * EMPTY IS AN ANSWER AND IS THE COMMON ONE. Half of these characteristics
+	 * are optional in the Camera2 spec, `LENS_INTRINSIC_CALIBRATION` in
+	 * particular is published only by devices claiming the higher hardware
+	 * levels, and a phone that does not publish it must produce a sidecar with
+	 * no intrinsics rather than a sidecar with invented ones. See the ruling in
+	 * `CamHaul.intrinsics_of`: a fabricated focal length is worse than a missing
+	 * one, because a solver given nothing does what it does today and a solver
+	 * given a plausible wrong number converges confidently on the wrong geometry.
+	 */
+	@UsedByGodot
+	fun cap_intrinsics(): String = intrinsicsJson
+
+	/**
+	 * WHETHER THE LOCK ACTUALLY TOOK, and what it took AT.
+	 *
+	 * [lockEverything] REQUESTS an AE and AWB lock and AF off, and deliberately
+	 * keeps rolling when a handset's Camera2 layer declines — a clip with a
+	 * drifting white balance is worse than a locked one and better than no clip.
+	 * That trade is only defensible if the clip SAYS which it got, so this
+	 * reports the states the capture pipeline itself put in its results, beside
+	 * the exposure time and sensitivity they settled at.
+	 *
+	 * The numbers are Camera2's own `CONTROL_AE_STATE`, `CONTROL_AWB_STATE` and
+	 * `CONTROL_AF_STATE` constants; they are named rather than numbered on the
+	 * GDScript side, because a sidecar full of bare integers is a sidecar that
+	 * needs the Android docs open beside it.
+	 */
+	@UsedByGodot
+	fun cap_lock_state(): String =
+		"{\"requested\":$lockRequested,\"ae\":$aeState,\"awb\":$awbState," +
+			"\"af\":$afState,\"exposure_ns\":$exposureNs,\"iso\":$iso," +
+			"\"frame_ns\":$frameNs}"
+
+	/** (pv3) Keep the original API, but never copy a take to shared storage. */
+	@UsedByGodot
+	fun export_take(takeId: String, path: String) {
+		fault("take stays in app-private storage; shared export is unavailable")
+	}
+
+	/** Back to the thread Godot's signals must be emitted on. */
+	private fun runOnGodot(block: () -> Unit) {
+		val act = activity
+		if (act == null) block() else act.runOnUiThread(block)
+	}
+
+	// ------------------------------------------------------------- internals
+
+	/**
+	 * EXPOSURE, FOCUS AND WHITE BALANCE, FROZEN. See the class header: three
+	 * ISPs making independent decisions about one room is a reconstruction with
+	 * three different opinions about the colour of a wall.
+	 *
+	 * Camera2 interop rather than CameraX's own API because CameraX has no
+	 * white-balance lock at all — `enableTorch` and `startFocusAndMetering` are
+	 * the whole surface, and neither freezes AWB. A phone whose Camera2 layer
+	 * refuses the request keeps rolling with auto on and says so once: a clip
+	 * with a drifting white balance is worse than a locked one and better than
+	 * no clip, which is the opposite of the clock gate's trade and deliberately
+	 * so — a clock error is invisible until the solver runs, and this one is
+	 * visible in the footage.
+	 */
+	/**
+	 * READ THE LENS OUT OF CAMERA2, ONCE, AT THE BIND.
+	 *
+	 * Every field is optional and every one is omitted rather than defaulted
+	 * when the device does not publish it — the JSON this builds has only the
+	 * keys that were genuinely answered, so the pure side downstream can tell
+	 * "this phone did not say" from "this phone said zero".
+	 *
+	 * A FAILURE HERE IS NOT A FAULT AT A PERSON. Intrinsics make a downstream
+	 * reconstruction better; their absence makes it exactly as good as every
+	 * take this app has recorded so far. Nothing about the shoot changes, so
+	 * this goes to the log and the sidecar simply says nothing.
+	 */
+	private fun readIntrinsics() {
+		intrinsicsJson = "{}"
+		val cam = camera ?: return
+		try {
+			val info = Camera2CameraInfo.from(cam.cameraInfo)
+			val parts = mutableListOf<String>()
+			info.getCameraCharacteristic(
+				android.hardware.camera2.CameraCharacteristics
+					.LENS_INFO_AVAILABLE_FOCAL_LENGTHS
+			)?.firstOrNull()?.let {
+				// THE FIRST ONE, AND THE ZOOM IS PINNED AT 1.0 SO IT IS THE
+				// RIGHT ONE. A logical multi-camera publishes several focal
+				// lengths; `prepare` fixes the zoom ratio at 1x on the main
+				// lens precisely so that the lens this array's first entry
+				// describes is the lens that recorded the clip.
+				parts.add("\"focal_mm\":$it")
+			}
+			info.getCameraCharacteristic(
+				android.hardware.camera2.CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE
+			)?.let {
+				parts.add("\"sensor_mm_w\":${it.width}")
+				parts.add("\"sensor_mm_h\":${it.height}")
+			}
+			info.getCameraCharacteristic(
+				android.hardware.camera2.CameraCharacteristics
+					.SENSOR_INFO_ACTIVE_ARRAY_SIZE
+			)?.let {
+				parts.add("\"active_px_w\":${it.width()}")
+				parts.add("\"active_px_h\":${it.height()}")
+			}
+			// THE MEASURED ONE, WHEN THERE IS ONE. Five floats: fx, fy, cx, cy
+			// and a skew this code ignores, because a phone sensor's skew is
+			// zero and a non-zero one would be a measurement of the calibration
+			// rig rather than of the camera.
+			info.getCameraCharacteristic(
+				android.hardware.camera2.CameraCharacteristics.LENS_INTRINSIC_CALIBRATION
+			)?.let {
+				if (it.size >= 4) {
+					parts.add("\"cal_fx\":${it[0]}")
+					parts.add("\"cal_fy\":${it[1]}")
+					parts.add("\"cal_cx\":${it[2]}")
+					parts.add("\"cal_cy\":${it[3]}")
+				}
+			}
+			info.getCameraCharacteristic(
+				android.hardware.camera2.CameraCharacteristics.LENS_DISTORTION
+			)?.let {
+				if (it.isNotEmpty()) {
+					parts.add("\"distortion\":[" + it.joinToString(",") + "]")
+				}
+			}
+			intrinsicsJson = "{" + parts.joinToString(",") + "}"
+			Log.i(TAG, "lens: $intrinsicsJson")
+		} catch (e: Exception) {
+			Log.w(TAG, "this camera does not publish its intrinsics: ${e.message}")
+			intrinsicsJson = "{}"
+		}
+	}
+
+	/**
+	 * THE CAPTURE PIPELINE'S OWN ACCOUNT OF ITSELF, sampled as it rolls.
+	 *
+	 * A `CaptureRequestOptions` call is a REQUEST. This is the only road to the
+	 * OUTCOME: the results the camera device actually produced, carrying the
+	 * AE/AWB/AF states and the exposure and sensitivity the lock settled on.
+	 * The last one seen wins, which is what the sidecar wants — the take's
+	 * state, not the first frame's, and by the end of a take the ISP has long
+	 * since either locked or refused to.
+	 *
+	 * IT DOES NOTHING BUT COPY SIX NUMBERS. No frame, no buffer and no image
+	 * reaches this callback — a `CaptureResult` carries metadata only — so the
+	 * class header's exhaustive list of what crosses this boundary is still
+	 * exhaustive.
+	 */
+	private val captureCallback =
+		object : android.hardware.camera2.CameraCaptureSession.CaptureCallback() {
+			override fun onCaptureCompleted(
+				session: android.hardware.camera2.CameraCaptureSession,
+				request: android.hardware.camera2.CaptureRequest,
+				result: android.hardware.camera2.TotalCaptureResult
+			) {
+				val r = result
+				r.get(android.hardware.camera2.CaptureResult.CONTROL_AE_STATE)
+					?.let { aeState = it }
+				r.get(android.hardware.camera2.CaptureResult.CONTROL_AWB_STATE)
+					?.let { awbState = it }
+				r.get(android.hardware.camera2.CaptureResult.CONTROL_AF_STATE)
+					?.let { afState = it }
+				r.get(android.hardware.camera2.CaptureResult.SENSOR_EXPOSURE_TIME)
+					?.let { exposureNs = it }
+				r.get(android.hardware.camera2.CaptureResult.SENSOR_SENSITIVITY)
+					?.let { iso = it }
+				r.get(android.hardware.camera2.CaptureResult.SENSOR_FRAME_DURATION)
+					?.let { frameNs = it }
+			}
+		}
+
+	private fun lockEverything() {
+		val cam = camera ?: return
+		try {
+			val opts = CaptureRequestOptions.Builder()
+				.setCaptureRequestOption(
+					android.hardware.camera2.CaptureRequest.CONTROL_AE_LOCK, true)
+				.setCaptureRequestOption(
+					android.hardware.camera2.CaptureRequest.CONTROL_AWB_LOCK, true)
+				.setCaptureRequestOption(
+					android.hardware.camera2.CaptureRequest.CONTROL_AF_MODE,
+					android.hardware.camera2.CameraMetadata.CONTROL_AF_MODE_OFF)
+				.build()
+			Camera2CameraControl.from(cam.cameraControl).setCaptureRequestOptions(opts)
+			// ASKED, WHICH IS NOT THE SAME AS GOT. [captureCallback] records
+			// what the device actually reported, and the sidecar carries both
+			// so that "we never asked" and "we asked and it declined" are two
+			// readable states rather than one silence. See [cap_lock_state].
+			lockRequested = true
+			Log.i(TAG, "exposure, focus and white balance locked")
+		} catch (e: Exception) {
+			lockRequested = false
+			fault("could not lock the lens: ${e.message}")
+		}
+	}
+
+	private fun onRecordEvent(event: VideoRecordEvent) {
+		when (event) {
+			is VideoRecordEvent.Status -> {
+				if (tFirstNs == 0L) {
+					// THE FIRST FRAME, as close as CameraX admits to it. See
+					// the class header: `now` minus what the encoder says it
+					// has already written is the instant it started writing.
+					val recorded = event.recordingStats.recordedDurationNanos
+					// `System.nanoTime`, NOT `elapsedRealtimeNanos`. See the
+					// class header: they differ by this handset's total deep
+					// sleep, and the chirp is on this one.
+					tFirstNs = System.nanoTime() - recorded
+					emitSignal("cap_started", outFile?.absolutePath ?: "", tFirstNs)
+				}
+				lastDurationMs = event.recordingStats.recordedDurationNanos / 1_000_000L
+			}
+			is VideoRecordEvent.Finalize -> {
+				val file = outFile
+				if (event.hasError() && event.error != VideoRecordEvent.Finalize.ERROR_NONE) {
+					fault("the take ended badly: ${event.cause?.message ?: event.error}")
+				}
+				val bytes = file?.length() ?: 0L
+				recording = null
+				pendingSid = null
+				// THE LENS GOES BACK. A finalized take is the end of this
+				// class's business with the camera, and holding the binding
+				// past it is what made `body:` fault every thirty seconds
+				// forever on both handsets in chirp21: CameraX allows ONE
+				// bound lifecycle per camera, so a VideoCapture nobody
+				// unbound meant ixbody's analyzer could never open the lens
+				// again for the rest of the process.
+				//
+				// It goes here, at Finalize, rather than in `stop_record`:
+				// stop() only ASKS, the encoder is still flushing, and
+				// unbinding a recording that has not finished writing is how
+				// a take loses its last second. Finalize is the callback that
+				// says the file is closed.
+				releaseCamera()
+				emitSignal("cap_done", file?.absolutePath ?: "", bytes,
+					lastDurationMs, tFirstNs)
+			}
+			else -> {}
+		}
+	}
+
+
+	// (pv3) A grant never opens the camera; only an explicit prepare does.
+
+	/**
+	 * A TRIP TO THE HOME SCREEN ENDS THE TAKE, and unlike ixbody's window this
+	 * one has to be finalised rather than merely unbound: an MP4 whose moov
+	 * atom was never written is not a short clip, it is not a clip.
+	 */
+	override fun onMainPause() {
+		if (recording != null) {
+			Log.i(TAG, "pause — finalising the take")
+			stop_record()
+		}
+	}
+
+	override fun onMainDestroy() {
+		release()
+	}
+
+	private fun fault(why: String) {
+		Log.w(TAG, why)
+		emitSignal("cap_fault", why)
+	}
+}

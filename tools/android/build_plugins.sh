@@ -2,7 +2,7 @@
 # build_plugins.sh -- build the Android plugin AARs from source
 # (build-order step B2, slice 1) and stage them in addons/<mod>/bin/.
 #
-#   bash tools/android/build_plugins.sh            # ixmnn, ixmesh, ixloc, ixvoice, ixbody
+#   bash tools/android/build_plugins.sh            # ixmnn, ixmesh, ixloc, ixvoice, ixbody, ixcap
 #
 # Needs, named and never guessed (the build machine's env file sets them):
 #   JAVA_HOME          a JDK 17+ (Android Studio's jbr)
@@ -91,7 +91,7 @@ if [ -n "$JTMP" ]; then
 fi
 "$GRADLE" "${GRADLE_ARGS[@]}" exportAllAars
 
-for mod in ixmnn ixmesh ixloc ixvoice ixbody; do
+for mod in ixmnn ixmesh ixloc ixvoice ixbody ixcap; do
 	for flavour in debug release; do
 		aar="$ROOT/addons/$mod/bin/$flavour/$mod-$flavour.aar"
 		if [ ! -f "$aar" ]; then

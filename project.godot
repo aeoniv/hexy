@@ -62,4 +62,4 @@ sensors/enable_magnetometer=true
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg", "res://addons/ixmesh/plugin.cfg", "res://addons/ixvoice/plugin.cfg", "res://addons/ixbody/plugin.cfg")
+enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg", "res://addons/ixmesh/plugin.cfg", "res://addons/ixvoice/plugin.cfg", "res://addons/ixbody/plugin.cfg", "res://addons/ixcap/plugin.cfg")
