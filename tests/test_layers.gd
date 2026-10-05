@@ -45,9 +45,10 @@ extends SceneTree
 ## A provider that is no tech's code draws no edge: (floor) and (clock) are
 ## loadable by all, (native) is a plugin pointer the shell handshook, (shell)
 ## is the shell's own drawer handed down, (value) a plain value (a path).
-## OPEN_CYCLES names the rows that still close a cycle, each with the change
-## its owners must make; the test fails on any other cycle AND on a named row
-## that no longer closes one (so the list only shrinks).
+## (B6c) No row closes a cycle and none is excused: the graph is acyclic with
+## no exception. The two that were open (OracleSense.manifest_reader, handed
+## brain's FlySkillMemory while brain loads q6; FlySkillMemory.encoder_factory,
+## handed voice's MnnRuntime.new while voice loads brain) are controls below.
 ##
 ## (B1 clock) THE ONE CLOCK is the one file every layer may load:
 ## scripts/logic/senses/clock.gd (CLOCK_FILE), the law "grid" -- every part
@@ -82,11 +83,6 @@ const MAY_LOAD: Dictionary = {
 const HAND_INS: String = "res://scripts/integration/hand_ins.gd"
 ## Providers that are no tech's code (see the header).
 const NO_EDGE: PackedStringArray = ["floor", "clock", "native", "shell", "value"]
-## Hand-in rows that still close a cycle, and the change that opens it.
-const OPEN_CYCLES: Dictionary = {
-	"OracleSense.manifest_reader": "q6 is handed brain's FlySkillMemory while brain loads q6: move sd_floor_from_manifest and circular_map_from_manifest (pure maps of a channel manifest) into q6 (scripts/logic/q6/oracle_sense.gd), have FlySkillMemory call them there, and drop the hand-in",
-	"FlySkillMemory.encoder_factory": "brain is handed voice's MnnRuntime.new while voice loads brain: hand FlySkillMemory the handshaken IxMnn plugin pointer instead (as Q6Core gets it) and call its ffbrain_encode there, the ref path when null",
-}
 ## The only shell files the ui layer may load.
 const UI_SHELL_FILES: PackedStringArray = ["res://scripts/integration/screen_model.gd"]
 ## The one file every layer may load: the one clock (see the header).
@@ -336,8 +332,8 @@ func _controls() -> void:
 		"control: class names in comments and strings are not loads")
 
 
-## (B6) The hand-in edges: read, drawn, and the graph with them acyclic but for
-## OPEN_CYCLES. Controls first: the two cycles the step names are caught.
+## (B6, B6c) The hand-in edges: read, drawn, and the graph with them acyclic,
+## no exception. Controls first: the four cycles the steps named are caught.
 func _hand_in_edges() -> void:
 	var r_old_msg: Dictionary = {"receiver": "HexyStore.msg_schema", "rtech": "journal", "provider": "HexyMsg", "ptech": "mesh"}
 	check(_closing_rows([r_old_msg]) == ["HexyStore.msg_schema"],
@@ -345,6 +341,12 @@ func _hand_in_edges() -> void:
 	var r_old_seam: Dictionary = {"receiver": "Q6Core.attach_native(plugin)", "rtech": "q6", "provider": "Seam.ixmnn()", "ptech": "voice"}
 	check(_closing_rows([r_old_seam]) == ["Q6Core.attach_native(plugin)"],
 		"control: Seam (voice) handed into Q6Core while voice loads q6 closes a cycle")
+	var r_old_reader: Dictionary = {"receiver": "OracleSense.manifest_reader", "rtech": "q6", "provider": "FlySkillMemory", "ptech": "brain"}
+	check(_closing_rows([r_old_reader]) == ["OracleSense.manifest_reader"],
+		"control: FlySkillMemory (brain) handed into q6 while brain loads q6 closes a cycle")
+	var r_old_factory: Dictionary = {"receiver": "FlySkillMemory.encoder_factory", "rtech": "brain", "provider": "MnnRuntime.new", "ptech": "voice"}
+	check(_closing_rows([r_old_factory]) == ["FlySkillMemory.encoder_factory"],
+		"control: MnnRuntime.new (voice) handed into brain while voice loads brain closes a cycle")
 	var r_pointer: Dictionary = {"receiver": "Q6Core.attach_native(plugin)", "rtech": "q6", "provider": "IxMnn", "ptech": "native"}
 	check(_closing_rows([r_pointer]).is_empty(), "control: a plugin pointer the shell injects draws no edge")
 	var r_two_a: Dictionary = {"receiver": "A.x", "rtech": "q6", "provider": "S", "ptech": "senses"}
@@ -373,15 +375,16 @@ func _hand_in_edges() -> void:
 			schema_on_floor = schema_on_floor and String((by_name[name] as Dictionary).ptech) == "floor"
 	check(schema_on_floor, "the message schema is handed from the floor, never from mesh")
 	check(String((by_name.get("Q6Core.attach_native(plugin)", {}) as Dictionary).get("ptech", "")) == "native"
+		and String((by_name.get("FlySkillMemory.attach_native(plugin)", {}) as Dictionary).get("ptech", "")) == "native"
 		and String((by_name.get("MeshPeer.plugin", {}) as Dictionary).get("ptech", "")) == "native",
-		"Q6Core and MeshPeer are handed plugin pointers (native), not voice code")
+		"Q6Core, FlySkillMemory and MeshPeer are handed plugin pointers (native), not voice code")
+	check(not by_name.has("OracleSense.manifest_reader") and not by_name.has("FlySkillMemory.encoder_factory"),
+		"the two hand-ins that closed cycles are gone from the table")
 	var closing: Array = _closing_rows(rows)
-	var open: Array = OPEN_CYCLES.keys()
-	open.sort()
 	for name in closing:
-		print("OPEN: %s closes a cycle: %s" % [name, String(OPEN_CYCLES.get(name, "NOT NAMED: a new cycle"))])
-	check(closing == open,
-		"the load table with the hand-in edges is acyclic but for the rows named open %s (closing now %s)" % [str(open), str(closing)])
+		print("CYCLE: %s closes a cycle" % name)
+	check(closing.is_empty(),
+		"the load table with the hand-in edges is acyclic, no exception (closing now %s)" % str(closing))
 
 
 ## The rows of the WIRED HERE table: [{receiver, rtech, provider, ptech}]. The

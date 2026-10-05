@@ -13,8 +13,6 @@ const Ring = preload("res://scripts/integration/ring.gd")
 
 ## header receiver -> [receiver script, static name, expected provider script]
 const TABLE: Dictionary = {
-	"OracleSense.manifest_reader": ["res://scripts/logic/q6/oracle_sense.gd", "manifest_reader",
-		"res://scripts/logic/brain/fly_skill_memory.gd"],
 	"Senses.debounce_script": ["res://scripts/logic/senses/senses.gd", "debounce_script",
 		"res://scripts/logic/q6/lattice.gd"],
 	"HexyGauge.king_wen": ["res://scripts/logic/senses/gauge.gd", "king_wen",
@@ -73,8 +71,9 @@ const TABLE: Dictionary = {
 var VALUES: Dictionary = {
 	"Q6Core.attach_native(plugin)": ["res://scripts/logic/q6/q6_core.gd", "_native_source", null,
 		func() -> Variant: return load("res://scripts/logic/voice/seam.gd").ixmnn()],
-	"FlySkillMemory.encoder_factory": ["res://scripts/logic/brain/fly_skill_memory.gd", "encoder_factory", Callable(),
-		func() -> Variant: return Callable(load("res://scripts/logic/voice/mnn_runtime.gd"), "new")],
+	## (B6c) The same pointer, handed to the brain's skill memory as well.
+	"FlySkillMemory.attach_native(plugin)": ["res://scripts/logic/brain/fly_skill_memory.gd", "_native_source", null,
+		func() -> Variant: return load("res://scripts/logic/voice/seam.gd").ixmnn()],
 	"FlyConnectome.external_models_dir": ["res://scripts/logic/brain/fly_connectome.gd", "external_models_dir", "",
 		func() -> Variant: return load("res://scripts/logic/voice/model_store.gd").get_external_storage_dir()],
 	## (s2 learning) The config drawer: whatever HexyConfig.peek() answers. Since
