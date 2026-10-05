@@ -284,6 +284,11 @@ func _test_fit() -> void:
 			s.call("refresh", 1000)
 			var dials: Control = s.get("dials")
 			var cube: Control = s.get("cube")
+			for band: Control in [dials, cube]:
+				var bounds: Rect2 = Rect2(Vector2.ZERO, band.size).grow(0.5)
+				for element: Rect2 in band.call("element_rects"):
+					if not bounds.encloses(element):
+						bad.append("%02d %s element %s" % [n, band.name, element])
 			var centre: Vector2 = cube.position + Vector2(cube.get("centre"))
 			var unit: float = s.get("u")
 			var layout: Dictionary = cube.get("ring")
@@ -383,12 +388,12 @@ func _test_chat() -> void:
 		s.call("refresh", 200)
 		drops = stream.get("drops")
 		check(drops.map(func(d): return d.kind) == ["line", "line", "permission"] and drops[0].text == "first" and drops[1].text == "second", "said lines keep order and unfinished Allow all stays last")
-		stream.emit_signal("drop_pressed", "card:1", "Allow all")
+		stream.emit_signal("drop_pressed", _stream_kind(s, "permission").id, "Allow all")
 		check(fb.calls[-1][0] == "allow_all" and not m.allow_due(), "stream press reaches Allow all in the model")
 		m.allow_folded = false
 		m.tick.allow_all.due = true
 		s.call("refresh", 300)
-		stream.emit_signal("drop_folded", "card:1")
+		stream.emit_signal("drop_folded", _stream_kind(s, "permission").id)
 		check(m.allow_folded and not (stream.get("drops") as Array).any(func(d): return d.kind == "permission"), "stream fold removes Allow all")
 		s.free()
 
@@ -456,6 +461,7 @@ func _test_face_drops() -> void:
 		check(_face_hit(s, "skill"), "03 skill reached through the host hit at %s" % sz)
 		_feed(m, fb, 100)
 		s.call("refresh", 100)
+		_visit_drop(s, "step")
 		var step: Dictionary = _stream_kind(s, "step")
 		check(not step.is_empty() and step.buttons == ["Done", "Skip"], "03 practice owns a step drop without voice")
 		check(_drop_button(s, step.get("id"), "Done") and fb.calls[-1][0] == "learn_done", "03 drop press reaches Done")
@@ -468,6 +474,7 @@ func _test_face_drops() -> void:
 		check(_face_hit(s, "rec"), "04 stop reached through centre hit")
 		_feed(m, fb, 400)
 		s.call("refresh", 400)
+		_visit_drop(s, "name")
 		var name: Dictionary = _stream_kind(s, "name")
 		var stream: Control = s.get("chat").get("stream")
 		var field: LineEdit = stream.get("_field")
@@ -479,6 +486,8 @@ func _test_face_drops() -> void:
 		field.text = "My skill"
 		field.text_changed.emit(field.text)
 		check(m.card_field == "My skill", "04 stream field reaches the model")
+		_visit_drop(s, "name")
+		check(m.card_field == "My skill" and field.text == "My skill", "04 typed field survives leaving and returning")
 		m.defer_save = true
 		check(_drop_button(s, name.get("id"), "Save") and m.saving == "My skill", "04 Save reaches the existing worker seam")
 		for attempt in range(100):
@@ -495,6 +504,7 @@ func _test_face_drops() -> void:
 		_at(m, 5)
 		s.call("refresh", 600)
 		check(_face_hit(s, "peer"), "05 person reached through a peer hit")
+		_visit_drop(s, "person")
 		var person: Dictionary = _stream_kind(s, "person")
 		check(not person.is_empty() and _drop_button(s, person.get("id"), "Ask for it") and fb.calls[-1] == ["link_request", {"peer": "peer-one"}], "05 person drop accepts through the model")
 		check(_stream_kind(s, "person").is_empty(), "05 accepted person drop leaves")
@@ -506,6 +516,7 @@ func _test_face_drops() -> void:
 		_at(m, 6)
 		s.call("refresh", 700)
 		check(_face_hit(s, "pick", {"kind": "skill"}) and _face_hit(s, "to"), "06 offer reached through kind and recipient hits")
+		_visit_drop(s, "offer")
 		var offer: Dictionary = _stream_kind(s, "offer")
 		check(not offer.is_empty() and _drop_button(s, offer.get("id"), "Send") and fb.calls[-1] == ["share_send", {"record": "wave", "peer": "peer-one"}], "06 offer drop sends the selected skill to the peer id")
 		check(_stream_kind(s, "offer").is_empty(), "06 sent offer drop leaves")
@@ -513,6 +524,7 @@ func _test_face_drops() -> void:
 		m.update(tk, 800)
 		s.call("refresh", 800)
 		check(_face_hit(s, "incoming"), "06 Keep reached through the incoming transfer hit")
+		_visit_drop(s, "keep")
 		var keep: Dictionary = _stream_kind(s, "keep")
 		check(not keep.is_empty() and _drop_button(s, keep.get("id"), "Keep") and fb.calls[-1] == ["share_keep", {"event": "incoming-one"}], "06 keep drop routes the event id")
 		tk.events[0].state = "kept"
@@ -520,6 +532,8 @@ func _test_face_drops() -> void:
 		s.call("refresh", 900)
 		check(_stream_kind(s, "keep").is_empty(), "06 completed Keep drop leaves on the backend tick")
 		s.free()
+	_test_card_identity()
+	await _test_join2_drops()
 	var gated = ScreenModel.new()
 	gated._append_drop({"kind": "reading", "text": "one", "self": true}, 100)
 	gated._append_drop({"kind": "person", "text": "gated", "self": true}, 200)
@@ -624,3 +638,95 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+func _visit_drop(s: Control, kind: String) -> void:
+	var m = s.model
+	var shown: int = m.state
+	s.refresh(9000)
+	var before: Dictionary = _stream_kind(s, kind)
+	_at(m, 2 if shown != 2 else 7)
+	s.refresh(10000)
+	check(_stream_kind(s, kind).is_empty() if kind != "permission" else not _stream_kind(s, kind).is_empty(), "%s only active face or unfinished Allow all is shown away" % kind)
+	_at(m, shown)
+	s.refresh(11000)
+	check(_stream_kind(s, kind) == before and not before.is_empty(), "%s unfinished drop returns unchanged" % kind)
+
+func _test_card_identity() -> void:
+	for n in [2, 3, 4, 5, 6, 7, 8]:
+		var m = ScreenModel.new()
+		m.allow_folded = true
+		_at(m, n)
+		var tk: Dictionary = {"voice_available": true, "packs": {"voice": "present"}, "card": {"text": "first"}}
+		match n:
+			3: tk["learn"] = {"skill": "one", "step": 1, "steps": 2}
+			4: tk["teach"] = {"state": "finished", "steps": 1, "elapsed_s": 1}
+			5:
+				m.peer = "one"
+				tk["peers"] = [{"id": "one", "name": "one"}, {"id": "two", "name": "two"}]
+			6: tk["events"] = [{"id": "one", "dir": "in", "state": "offered", "item": "one"}]
+			7: tk["cast"] = {"from": 1, "figure": 2, "made": 1}
+		m.update(tk, 0)
+		if n == 5: m.face_tap({"do": "peer", "id": "one"}, 0)
+		var cards: Array = m.stream_view().filter(func(d): return String(d.id).begins_with("card:"))
+		check(cards.size() == 1, "%02d owns first card for identity test" % n)
+		if cards.is_empty(): continue
+		var first: Dictionary = cards[0]
+		m.drop_folded(first.id, 10)
+		_at(m, 1)
+		_at(m, n)
+		check(m.stream_view().all(func(d): return d.id != first.id), "%02d folded subject stays folded away and back" % n)
+		tk["card"] = {"text": "second"}
+		match n:
+			3: tk.learn.skill = "two"
+			4: tk.teach.elapsed_s = 2
+			5: m.face_tap({"do": "peer", "id": "two"}, 20)
+			6: tk.events[0].id = "two"
+			7: tk.cast.made = 2
+		m.update(tk, 20)
+		cards = m.stream_view().filter(func(d): return String(d.id).begins_with("card:"))
+		check(cards.size() == 1 and cards[0].id != first.id, "%02d different subject has its own unfolded id" % n)
+		if not cards.is_empty():
+			m.drop_folded(first.id, 30)
+			check(m.stream_view().any(func(d): return d.id == cards[0].id), "%02d stale id cannot fold the new card" % n)
+
+class Join2Backend extends Fakes.FakeBackend:
+	func act(id: String, args: Dictionary) -> Dictionary:
+		if id == "cast":
+			calls.append([id, args])
+			return {"ok": true, "reason": ""}
+		return super.act(id, args)
+
+func _test_join2_drops() -> void:
+	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		var m = ScreenModel.new()
+		var fb = Join2Backend.new()
+		m.ring = fb
+		m.update({"permissions": {"sound": "denied"}}, 0)
+		_at(m, 2)
+		m.face_tap({"do": "close_source"}, 0)
+		var s = _screen(m, sz)
+		await process_frame
+		check(_face_hit(s, "source", {"i": 1}) and m.allow_due(), "02 source opens Allow all drop through host %s" % sz)
+		_visit_drop(s, "permission")
+		var permission: Dictionary = _stream_kind(s, "permission")
+		check(_drop_button(s, permission.get("id"), "Allow all") and fb.calls[-1][0] == "allow_all" and _stream_kind(s, "permission").is_empty(), "02 Allow all drop press reaches requester and leaves %s" % sz)
+		_at(m, 7)
+		s.refresh(100)
+		check(_face_hit(s, "rf_cast") and fb.calls[-1][0] == "cast", "07 cast hex reaches act %s" % sz)
+		m.update({"cast": {"from": 45, "figure": 22, "made": 1}}, 200)
+		s.refresh(200)
+		_visit_drop(s, "why")
+		var cast: Dictionary = _stream_kind(s, "why")
+		check(_drop_button(s, cast.get("id"), "Tell") and _stream_kind(s, "why").is_empty(), "07 Tell drop press says held cast and leaves %s" % sz)
+		check(m.stream_view().any(func(d): return d.text.contains("Figure 45 becomes figure 22")), "07 cast reading stays among said lines %s" % sz)
+		m.update({"cast": {"from": 22, "figure": 23, "made": 2}}, 300)
+		s.refresh(300)
+		cast = _stream_kind(s, "why")
+		check(not cast.is_empty(), "07 new cast is not hidden by old cast fold %s" % sz)
+		if not cast.is_empty():
+			s.chat.stream.emit_signal("drop_folded", cast.id)
+			_at(m, 2)
+			_at(m, 7)
+			s.refresh(400)
+			check(_stream_kind(s, "why").is_empty(), "07 stream fold remains on return %s" % sz)
+		s.free()

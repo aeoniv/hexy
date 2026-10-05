@@ -1,7 +1,6 @@
 ﻿extends "res://ui/face.gd"
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
-const HexHandle = preload("res://ui/hex_handle.gd")
 const BASE: Color = Color("7bc4dc")
 const LIT: Color = Color("d5f5ff")
 var scale_plate: float = 1.0

@@ -56,6 +56,8 @@ func _run() -> void:
 		_test_touch()
 		_test_moving()
 		_test_seams()
+		_test_live_seam()
+		_test_reflect_join()
 	quit(1 if failed else 0)
 
 
@@ -458,3 +460,82 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+func _test_live_seam() -> void:
+	var m = _model()
+	var addons: Array = []
+	for i in range(20):
+		addons.append({"id": "addon%d" % i, "source": "sight", "on": true})
+	m.update({"addons": addons}, 0)
+	_at(m, 2)
+	m.face_tap({"do": "source", "i": 0}, 1)
+	var s = _screen(m, phone)
+	var cube = s.cube
+	var f = cube.face
+	var c: Vector2 = cube.centre
+	var limit: float = (Geo.honeycomb_pitch() * 3 + 24) - f.size.x / 2
+	cube.press(c)
+	cube.move(c + Vector2(20, 0))
+	cube.move(c + Vector2(500, 0))
+	cube.release(c + Vector2(1000, 0))
+	check(m.state == 2 and f.offset.distance_to(Vector2(limit, 0)) < 0.001 and cube.turn_now().is_empty(), "02 hosted drag reaches actual positive clamp without turning %s" % phone)
+	cube.press(c)
+	cube.move(c - Vector2(20, 0))
+	cube.release(c - Vector2(1000, 0))
+	check(m.state == 2 and f.offset.distance_to(Vector2(-limit, 0)) < 0.001, "02 hosted drag reaches negative clamp %s" % phone)
+	var outside: Vector2 = c + Vector2(0, cube.inner + 25)
+	cube.press(outside)
+	cube.move(outside + Vector2(20, 0))
+	cube.release(outside + Vector2(70, 0))
+	check(m.state != 2, "02 outside opened honeycomb turns %s" % phone)
+	_at(m, 2)
+	m.update({"addons": []}, 2000)
+	s.refresh(2000)
+	cube.press(c)
+	cube.move(c + Vector2(20, 0))
+	cube.release(c + Vector2(70, 0))
+	check(m.state != 2, "02 empty opened honeycomb never takes a drag %s" % phone)
+	_at(m, 2)
+	m.update({"addons": [{"id": "eye", "source": "sight", "on": true}]}, 2500)
+	s.refresh(2500)
+	cube.press(c)
+	cube.move(c + Vector2(20, 0))
+	cube.release(c + Vector2(70, 0))
+	check(m.state != 2 and f.offset == Vector2.ZERO, "02 fitting honeycomb has no pan extent and turns %s" % phone)
+	_at(m, 2)
+	m.face_tap({"do": "close_source"}, 3000)
+	s.refresh(3000)
+	cube.press(c)
+	cube.move(c + Vector2(20, 0))
+	cube.release(c + Vector2(70, 0))
+	check(m.state != 2, "02 closed honeycomb turns %s" % phone)
+	s.free()
+
+func _test_reflect_join() -> void:
+	var m = _model()
+	_at(m, 7)
+	m.update({"X": 1, "dial_figures": {"me": 0, "world": 7, "hexy": 63}}, 0)
+	var s = _screen(m, phone)
+	var cube = s.cube
+	var square: Rect2 = cube.face_square(7)
+	check(square.size == Vector2.ONE * minf(388, phone.x - 24) and not cube.masked(7) and FrameRings.plan(cube.frame).is_empty(), "07 actual host square unmasked and rings draw nothing %s" % phone)
+	var scene_bounds: Rect2 = Rect2(Vector2.ZERO, cube.size)
+	var ring: Dictionary = cube.face.items.filter(func(it): return it.mark == "ring" and it.index == 151)[0]
+	var placed: Rect2 = Rect2(square.position + ring.c - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2)
+	check(scene_bounds.encloses(square) and square.encloses(placed) and cube.position.y + square.position.y >= s.dials.position.y + s.dials.size.y and cube.position.y + square.end.y <= s.chat.position.y, "07 plate outer ring and square clear dials and chat %s" % phone)
+	check(s.dials.dials == m.face_view(7).reflect_dials, "07 band reads three Reflect rows %s" % phone)
+	var positions: Array = []
+	for i in range(3):
+		positions.append(s.dials.centre(i))
+		s.dials.press(s.dials.centre(i))
+		s.dials.release()
+		check(m.face_view(7).dial == i and m.stream_view().any(func(d): return d.text.contains("lines differ")), "07 dial %d routes rf_dial through band %s" % [i, phone])
+	m.update({"X": 2}, 1000)
+	var moves: Array = cube.face.items.filter(func(it): return it.mark == "move")
+	check(moves.size() == 1 and moves[0].color.a == 1, "07 update signal rebuilds the shown move %s" % phone)
+	m.update({"X": 2}, 61000)
+	check(cube.face.items.all(func(it): return it.mark != "move"), "07 expiry tick redraw removes faded move %s" % phone)
+	_at(m, 2)
+	s.refresh(62000)
+	check([s.dials.centre(0), s.dials.centre(1), s.dials.centre(2)] == positions and s.dials.dials == m.dials_view(), "other faces retain dial placement and band rows %s" % phone)
+	s.free()
