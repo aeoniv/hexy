@@ -1,7 +1,7 @@
 extends RefCounted
 ## 02 LIVE
 
-static var STATE: Dictionary = {"open_source": -1, "pan": Vector2.ZERO}
+static var STATE: Dictionary = {"open_source": -1}
 
 const TILES: Array[Dictionary] = [
 	{"icon": "👁️", "title": "Sight", "angle": 210},
@@ -24,7 +24,7 @@ const TILE_FEEDS: Dictionary = {
 	"prompt": ["the typed chat", "no line", "while the person types"],
 }
 
-const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "jump", "pan"]
+const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon"]
 const CARDS: PackedStringArray = []
 
 static func view(m: Object) -> Dictionary:
@@ -85,7 +85,7 @@ static func view(m: Object) -> Dictionary:
 			foot = _short_why(why, g)
 
 		tiles.append({
-			"title": t["title"], "angle": t["angle"], "line": i + 1, "key": key,
+			"title": t["title"], "icon": t["icon"], "need": null, "on": v != null or (fixed and m.typing > 0.0), "angle": t["angle"], "line": i + 1, "key": key,
 			"fixed": fixed, "level": level, "value": v, "grant": g,
 			"permission": perm, "has_addon": has_addon, "addons": source_addons,
 			"status": status, "why": why, "hint": foot, "foot": foot
@@ -105,24 +105,42 @@ static func view(m: Object) -> Dictionary:
 		"line": line, 
 		"button": button, 
 		"jump": 1,
-		"not_granted": not_granted, 
+		"not_granted": not_granted,
+		"denied": tiles.filter(func(row): return row.permission == "denied").map(func(row): return row.key),
+		"why": NO_SENSE_READING if not any else "",
 		"open_source": STATE["open_source"],
-		"pan": STATE["pan"],
+		"pan": Vector2.ZERO, # Pinned compatibility key; the face owns the only offset.
 		"download": download_tick
 	}
 
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"tile":
+			var t: Dictionary = (v["tiles"] as Array)[int(a["i"])]
+			if bool(t["fixed"]):
+				return {"focus_prompt": true}
+			if String(t["status"]) == "denied":
+				# Android's page for the app (a native door); the line names the state.
+				m.act("open_settings")
+			m.say(tile_line(m, int(a["i"])), now_ms)
+		"bar":
+			var t2: Dictionary = (v["tiles"] as Array)[int(a["i"])]
+			var th: Variant = m.tick.get("human_theta")
+			m.say("%s: — (%s)" % [String(t2["title"]).to_lower(), String(t2["why"]) if String(t2["why"]) != "" else "no reading"] if t2["value"] == null
+				else "%s = %.1f vs θ %s" % [t2["title"], float(t2["value"]), str(th) if th != null else "—"], now_ms)
+		"install":
+			m.go(6, now_ms)
+			m.say("no Hexy near to give an add-on", now_ms)
 		"source":
 			var i: int = int(a["i"])
 			var t: Dictionary = (v["tiles"] as Array)[i]
 			if String(t["permission"]) in ["denied", "asked", "unknown"]:
-				return m.face_tap({"do": "allow"}, now_ms)
+				m.allow_offered = true
+				m.allow_folded = false
+				return {}
 			STATE["open_source"] = i
-			STATE["pan"] = Vector2.ZERO
 		"close_source":
 			STATE["open_source"] = -1
-			STATE["pan"] = Vector2.ZERO
 		"addon":
 			var name: String = String(a.get("name", ""))
 			var source: int = int(STATE["open_source"])
@@ -133,11 +151,23 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 						var why: String = "" if row.get("why") == null else String(row["why"])
 						m.say("%s: %s%s" % [name, state, " · " + why if why != "" else ""], now_ms)
 						break
-		"jump":
-			m.go(int(a["n"]), now_ms)
-		"pan":
-			STATE["pan"] += Vector2(float(a["dx"]), float(a["dy"]))
 	return {}
+
+## Bytes change every tick; words change only with the download's stage or failure.
+static func tick(m: Object, now_ms: int) -> bool:
+	var d: Dictionary = m._dict("download")
+	var state: String = String(d.get("state", "idle"))
+	var reason: String = str(d.get("reason", "")) if d.get("reason") != null else ""
+	var key: Array = [d.get("pack"), state, reason if state == "failed" else ""]
+	if m.get_meta("live_download", []) == key:
+		return false
+	m.set_meta("live_download", key)
+	if state == "idle":
+		return false
+	var pack: String = str(d.get("pack")) if d.get("pack") != null else "Model"
+	var words: String = "started" if state == "downloading" else state
+	m.say("%s download: %s%s" % [pack, words, ": " + reason if state == "failed" and reason != "" else ""], now_ms)
+	return true
 
 static func card(_m: Object) -> Dictionary:
 	return {}

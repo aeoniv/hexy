@@ -9,20 +9,23 @@ func hit_at(p: Vector2) -> Dictionary:
 		return {}
 	return super.hit_at(p)
 
-func swipe_mode(p: Vector2) -> String:
-	if int(view.get("open_source", -1)) >= 0 and p.distance_to(size / 2.0) <= side() / 2.0:
-		return "pan"
-	return super.swipe_mode(p)
+func swipe_mode(_p: Vector2) -> String:
+	return ""
 
-func pan(delta: Vector2) -> void:
+func pan(r: Dictionary) -> bool:
 	var source: int = int(view.get("open_source", -1))
-	if source < 0:
-		return
-	var count: int = (view["tiles"][source]["addons"] as Array).size() + 1
-	var reach: float = Frame.honeycomb_pitch() * float(Frame.honeycomb_shell(count)) * u + 24.0 * u
+	var origin: Vector2 = r.get("origin", Vector2.ZERO)
+	if source < 0 or origin.distance_to(size / 2.0) > side() / 2.0:
+		return false
+	var addons: Array = view["tiles"][source]["addons"]
+	var reach: float = Frame.honeycomb_pitch() * float(Frame.honeycomb_shell(addons.size() + 1)) * u + 24.0 * u
 	var limit: float = maxf(0.0, reach - side() / 2.0)
-	offset = (offset + delta).clamp(Vector2(-limit, -limit), Vector2(limit, limit))
-	show_view(view, u)
+	if addons.is_empty() or limit <= 0.0:
+		return false
+	if String(r.get("phase", "")) != "cancel":
+		offset = (offset + Vector2(r.get("step", Vector2.ZERO))).clamp(-Vector2.ONE * limit, Vector2.ONE * limit)
+		show_view(view, u)
+	return true
 
 func build(v: Dictionary) -> void:
 	if int(v.get("open_source", -1)) >= 0:
@@ -69,6 +72,8 @@ func _sources(v: Dictionary) -> void:
 func _honeycomb(v: Dictionary, source: int) -> void:
 	var t: Dictionary = v["tiles"][source]
 	var addons: Array = t["addons"]
+	var limit: float = maxf(0.0, (Frame.honeycomb_pitch() * Frame.honeycomb_shell(addons.size() + 1) + 24.0) * u - side() / 2.0)
+	offset = Vector2.ZERO if addons.is_empty() else offset.clamp(-Vector2.ONE * limit, Vector2.ONE * limit)
 	var c := Hex.new()
 	c.centre = size / 2.0 + offset
 	c.size = Hex.CENTRE

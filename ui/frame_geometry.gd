@@ -344,10 +344,10 @@ static func _vote_opacity(vote: Variant) -> Variant:
 		return null
 	if not (v.get("present") is bool) or not bool(v["present"]):
 		return null
-	var margin: float = 0.0
 	var m: Variant = v.get("margin")
-	if _is_number(m) and is_finite(float(m)):
-		margin = clampf(float(m), 0.0, 1.0)
+	if not _is_number(m) or not is_finite(float(m)):
+		return null
+	var margin: float = clampf(float(m), 0.0, 1.0)
 	return 0.45 + 0.55 * margin
 
 

@@ -18,17 +18,24 @@ func _initialize() -> void:
 	quit(1 if failed else 0)
 
 func _console_numbers() -> void:
+	var positions: Array[Vector2] = []
+	for k in range(37):
+		var p: Vector2 = Frame.honeycomb_point(k, 1.0)
+		check(not positions.has(p), "console distinct cell %d" % k)
+		positions.append(p)
+	for row in [[0, 1, 0], [1, 1, 1], [6, 2, 0], [7, 2, 1], [19, 3, 1]]:
+		var c: Dictionary = Frame.honeycomb_cell(row[0] + 1)
+		check(c.shell == row[1] and c.position == row[2], "console last cell after %d add-ons" % row[0])
+	for scale in [1.0, 1.85]:
+		var nearest: float = INF
+		for i in range(37):
+			for j in range(i):
+				nearest = minf(nearest, Frame.honeycomb_point(i, scale).distance_to(Frame.honeycomb_point(j, scale)))
+		check(absf(nearest - (34.641016 if scale == 1 else 64.08588)) < 0.001, "console neighbours at scale %.2f" % scale)
 	for k in [0, 1, 6, 7, 18, 19, 36]:
 		var want: Dictionary = {0: 0, 1: 1, 6: 1, 7: 2, 18: 2, 19: 3, 36: 3}
 		check(Frame.honeycomb_shell(k) == want[k], "console honeycomb shell %d" % k)
 	check(Frame.honeycomb_capacity(232.0, 1.0) == 17 and Frame.honeycomb_capacity(180.0, 1.0) == 5, "console 02 capacity 17 and 5 at drawing scale")
-	for d in [232.0, 180.0]:
-		var u: float = 1.0 if d == 232.0 else 0.874
-		var inner: float = d / 2.0
-		var r: float = inner - 36.0
-		var needs: float = 124.0 if d == 232.0 else 98.0
-		var eight: float = 168.0 if d == 232.0 else 142.0
-		check(needs - 2.0 - r - Vector2(10.0, 23.0).length() * u >= 16.9 - 0.1 and eight - 13.0 - r - Vector2(10.0, 23.0).length() * u >= 49.9 - 0.1, "console 02 clearance %.0f" % d)
 
 func _model(extra: Dictionary) -> Object:
 	var m = Model.new()
@@ -58,7 +65,7 @@ func _audit(f: Variant) -> void:
 				bad.append("mark %s" % str(p))
 	for hit: Dictionary in f.hits:
 		var id: String = String(hit["action"].get("do", ""))
-		if not Live.TAPS.has(id) and not id in ["say", "allow", "download"]:
+		if not Live.TAPS.has(id) and not id in ["say", "allow", "download", "jump"]:
 			bad.append("tap " + id)
 		if hit["rect"].get_center().distance_to(f.size / 2.0) > f.size.x / 2.0:
 			bad.append("hit " + id)
@@ -86,6 +93,12 @@ func _run(d: float, u: float) -> void:
 		var a: float = deg_to_rad(float(angle[i]))
 		var want: Vector2 = Vector2(d, d) / 2.0 + Vector2(sin(a), -cos(a)) * (d / 2.0 - 36.0)
 		check(h.centre.distance_to(want) < 0.02 and h.mode == Hex.Mode.DASHED, "source angle and absent mark %d at %.0f" % [i, d])
+	if d in [232.0, 180.0]:
+		var farthest: float = 0
+		for it in f.items:
+			for p: Vector2 in it.hex.points():
+				farthest = maxf(farthest, p.distance_to(f.size / 2))
+		check((124.0 if d == 232 else 98.0) - 2 - farthest >= 16.8 and (168.0 if d == 232 else 142.0) - 13 - farthest >= 49.8, "placed source cells clear both rings %.0f" % d)
 	check(_tap(m, f, "source", 2), "open Body through its hit %.0f" % d)
 	check(f.items.size() == 2 and f.items[1]["mode"] == Hex.Mode.DASHED, "empty honeycomb %.0f" % d)
 	check(_tap(m, f, "say") and String(m.chat_line(3000)["text"]).contains("new add-on"), "empty cell chat %.0f" % d)
@@ -103,6 +116,8 @@ func _run(d: float, u: float) -> void:
 	m.ring = fb
 	f = _face(m, d, u)
 	check(_tap(m, f, "source", 1), "missing permission source hit %.0f" % d)
+	var drop: Dictionary = m.stream_view().filter(func(row): return row.kind == "permission")[0]
+	m.drop_pressed(drop.id, "Allow all", 2100)
 	var asks := 0
 	for call in fb.calls:
 		if call[0] == "allow_all": asks += 1
@@ -119,6 +134,9 @@ func _run(d: float, u: float) -> void:
 		var want: Vector2 = Vector2(d, d) / 2.0 + Frame.honeycomb_point(1) * u
 		check(f.items[1]["hex"].centre.distance_to(want) < 0.02, "kit cell 1 %.0f" % d)
 		check(_tap(m, f, "addon") and String(m.chat_line(3000)["text"]).contains("off" if not row["on"] else "on"), "add-on reads state %.0f" % d)
+		check(f.items[2].hex.centre.distance_to(f.size / 2 + Frame.honeycomb_point(2) * u) < 0.001, "last empty cell follows installed add-on %.0f" % d)
+		if row.why != null:
+			check(m.stream_view().any(func(drop): return drop.text.contains(row.why)), "off reason is in chat %.0f" % d)
 		f.free()
 
 	var many: Array = []
@@ -127,10 +145,19 @@ func _run(d: float, u: float) -> void:
 	m = _model({"addons": many})
 	f = _face(m, d, u)
 	check(_tap(m, f, "source", 0), "open long honeycomb %.0f" % d)
+	var distinct: Array[Vector2] = []
+	var neighbours: bool = true
+	for it in f.items:
+		var p: Vector2 = it.hex.centre
+		for q in distinct:
+			neighbours = neighbours and p.distance_to(q) >= Frame.honeycomb_pitch() * u - 0.01
+		distinct.append(p)
+	check(neighbours and distinct.size() > 4, "drawn cells distinct and neighbours at least one pitch %.0f" % d)
 	var before: int = f.items.size()
-	f.call("pan", Vector2(-10000, 10000))
+	f.call("pan", {"origin": f.size / 2.0, "step": Vector2(-10000, 10000)})
 	_audit(f)
-	check(f.offset.x < 0.0 and f.offset.y > 0.0 and f.items.size() > 1 and f.items.size() != before, "bounded two-axis pan %.0f" % d)
+	var limit: float = maxf(0, (Frame.honeycomb_pitch() * Frame.honeycomb_shell(21) + 24) * u - d / 2)
+	check(f.offset.distance_to(Vector2(-limit, limit)) < 0.001 and f.items.size() > 1 and f.items.size() != before, "bounded two-axis pan %.0f" % d)
 	f.free()
 
 	for state in ["idle", "downloading", "failed"]:

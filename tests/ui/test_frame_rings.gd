@@ -187,6 +187,9 @@ func _seats() -> void:
 
 
 func _votes() -> void:
+	for margin in [null, "0.5", true, NAN, INF, [], {}]:
+		check(_ops(_view(phone, {"plain": true, "votes": {"human": {"seat": 0, "present": true, "margin": margin}}}), "votes").is_empty(), "absent or invalid margin draws no vote %s" % str(margin))
+	check(_ops(_view(phone, {"plain": true, "votes": {"hexy": {"seat": 0, "present": true}}}), "votes").is_empty(), "missing margin draws no vote")
 	var vote: Callable = func(seat: int, margin: float) -> Dictionary: return {"seat": seat, "margin": margin, "present": true}
 	var v: Dictionary = _view(phone, {"plain": true, "votes": {"human": vote.call(3, 0.3), "hexy": vote.call(6, 1.0)}})
 	var l: Dictionary = v["layout"]

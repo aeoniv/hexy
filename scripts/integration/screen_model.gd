@@ -96,6 +96,7 @@ const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, 
 const Frame = preload("res://scripts/integration/model/frame.gd")
 
 signal close_requested
+signal redraw_requested(now_ms: int)
 
 ## engine.ts turnTo: one quarter 380 ms, two 300 ms each, never under 90 ms.
 const QUARTER_MS: int = 380
@@ -276,8 +277,13 @@ var peer: String = ""
 var teach_need: String = "reward"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
+var _card_ids: Dictionary = {}
+var _card_folds: Dictionary = {}
+var _face_overrides: Dictionary = {}
+var _face_fields: Dictionary = {}
 ## (B3) 01's Allow all, folded by a swipe for this launch.
 var allow_folded: bool = false
+var allow_offered: bool = false # A source tap keeps its offer until answered or folded.
 var override: Dictionary = {}
 var card_field: String = ""
 ## 04: the backend's reason for the last refused Save, kept on the name card
@@ -429,8 +435,10 @@ func _set_state_from(old: int, now_ms: int) -> void:
 			came_from = old
 		_line = ""
 		_line_sticky = false
-		override = {}
-		card_field = ""
+		_face_overrides[old] = override.duplicate(true)
+		_face_fields[old] = card_field
+		override = _face_overrides.get(state, {}).duplicate(true)
+		card_field = _face_fields.get(state, "")
 		if state != 8:
 			dial_who = ""
 		mode_ms = now_ms
@@ -602,9 +610,13 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	Frame.note_tick(self, now_ms)
 	# A face model with a static tick(m, now) goes on while another face is
 	# shown (03's practice): each is called once per tick, in state order.
+	var redraw: bool = false
 	for k in range(1, 9):
 		if _has_tick(k):
-			MODELS[k].tick(self, now_ms)
+			var changed: Variant = MODELS[k].tick(self, now_ms)
+			redraw = changed == true or redraw
+	if redraw:
+		redraw_requested.emit(now_ms)
 
 
 ## Whether face file k has a static tick(m, now) (read once per file).
@@ -889,9 +901,12 @@ func _card_drop(c: Dictionary, owner: int) -> Dictionary:
 	for key in ["accept", "dismiss"]:
 		if String(c.get(key, "")) != "":
 			buttons.append(String(c[key]))
-	var d: Dictionary = {"id": "card:%d" % owner, "key": "card:%d" % owner,
+	var id: String = _card_identity(c, owner)
+	var d: Dictionary = {"id": id, "key": id,
 		"kind": c.kind, "text": Stream.clip(String(c.get("text", ""))), "sub": [],
 		"buttons": buttons, "fold": true}
+	if c.kind == "permission" and d.text == "":
+		d.text = "Let Hexy sense"
 	if String(c.get("sub", "")) != "":
 		d.sub.append(String(c.sub))
 	if bool(c.get("field", false)):
@@ -929,7 +944,7 @@ func stream_view(now_ms: int = -1) -> Array:
 func _drop_owner(id: Variant) -> int:
 	for d in stream_view():
 		if d.id == id and String(id).begins_with("card:"):
-			return int(String(id).trim_prefix("card:"))
+			return int(String(id).split(":")[1])
 	return 0
 
 
@@ -984,7 +999,45 @@ func drop_field(id: Variant, text: String) -> void:
 ## (Cards.word is not built: no card today); folded per state. An override
 ## (keep / ask) takes its place until answered. Hidden = the row stays
 ## reserved (interface.css .chat-component[hidden] visibility hidden).
+## Fold memory belongs to a particular kind and subject, not the whole face.
+func _card_identity(c: Dictionary, owner: int) -> String:
+	var kind: String = String(c.get("kind", ""))
+	var subject: Variant = c.get("subject", tick.get("card"))
+	match kind:
+		"permission": subject = "allow_all"
+		"step":
+			if not _dict("learn").is_empty():
+				subject = [_dict("learn").get("skill"), _dict("learn").get("step")]
+		"name":
+			if not _dict("teach").is_empty(): subject = _dict("teach")
+		"person":
+			if peer != "": subject = peer
+		"offer": subject = [_record_name(picked), _peer_id(to_peer)]
+		"keep": subject = c.get("event", override.get("args", {}))
+		"why":
+			if not _dict("cast").is_empty(): subject = c.get("subject", _dict("cast"))
+	if owner == state and not override.is_empty():
+		subject = override
+	return "card:%d:%s:%s" % [owner, kind, JSON.stringify(subject)]
+
 func card_view() -> Dictionary:
+	var had_fold: bool = folded.has(state)
+	var was_folded: bool = bool(folded.get(state, false))
+	var old_id: String = _card_ids.get(state, "")
+	if old_id != "":
+		_card_folds[old_id] = was_folded
+	folded.erase(state)
+	var c: Dictionary = _card_view()
+	var id: String = _card_identity(c, state)
+	var is_folded: bool = was_folded if old_id == "" or old_id == id else bool(_card_folds.get(id, false))
+	if is_folded or (had_fold and (old_id == "" or old_id == id)):
+		folded[state] = is_folded
+	_card_ids[state] = id
+	if is_folded and c.get("kind") != "permission":
+		c["visible"] = false
+	return c
+
+func _card_view() -> Dictionary:
 	var c: Dictionary = STATES[state - 1]["card"]
 	if override.is_empty():
 		# The face's own card (01's Allow all, 04's name, 06's keep): the three are
@@ -1009,7 +1062,7 @@ func card_view() -> Dictionary:
 ## (B3) 01's Allow all is due: a permission is not granted with no Allow all
 ## tap on record, and the card was not folded this launch.
 func allow_due() -> bool:
-	return bool(_dict("allow_all").get("due", false)) and not allow_folded
+	return (allow_offered or bool(_dict("allow_all").get("due", false))) and not allow_folded
 
 
 ## AC-I17: a swipe of SWIPE_PX or more folds the card. Allow all folds for this
@@ -1023,12 +1076,13 @@ func card_swipe(dx: float, now_ms: int) -> bool:
 		return false
 	if String(c["kind"]) == "permission":
 		allow_folded = true
+		allow_offered = false
 		say(ALLOW_FOLDED, now_ms)
 		return true
-	if not override.is_empty():
-		override = {}
-		return true
+	var field: String = card_field
 	_fold()
+	if bool(c.get("field", false)):
+		card_field = field
 	return true
 
 
@@ -1073,6 +1127,7 @@ func card_accept(now_ms: int) -> Dictionary:
 		"permission":
 			var r: Dictionary = _do_reason("allow_all", {}, now_ms)
 			if bool(r["ok"]):
+				allow_offered = false
 				# The tap asked: the card goes now, before the ring's next tick agrees.
 				var t: Dictionary = tick.duplicate()
 				var a: Dictionary = _dict("allow_all").duplicate()
@@ -1243,6 +1298,8 @@ func _draft_closed(skill: Variant = null) -> void:
 ## lit = the lines that differ, needle = their count, absent when one of the
 ## two figures is. Without that key: today's H, X xor H with d, X.
 func dials_view() -> Array[Dictionary]:
+	if state == 7:
+		return face_view(7)["reflect_dials"]
 	var moving: Variant = tick.get("moving")
 	var out: Array[Dictionary] = []
 	var df: Variant = tick.get("dial_figures")
@@ -1307,6 +1364,9 @@ const DIAL_PAIRS: Array[String] = ["me · Hexy", "the hour · me", "Hexy · the 
 ## LINE_MS (dial_values); in 08 the human / hexy dial opens its thresholds
 ## (the Dials sub-fold of Screen). No hold (D13).
 func tap_dial(i: int, now_ms: int) -> void:
+	if state == 7:
+		face_tap({"do": "rf_dial", "i": i}, now_ms)
+		return
 	_tapped()
 	var d: Dictionary = dials_view()[i]
 	var name: String = String(DIALS[i]["name"]).capitalize()
