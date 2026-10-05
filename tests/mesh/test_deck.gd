@@ -27,8 +27,9 @@ func _initialize() -> void:
 	_check(p3["action"] == "wait" and p3["wait_ms"] == 1000, "phone 3 waits 1000ms")
 	
 	# late joiner's seek lands where the others are
-	var late = DeckScript.placement(15000, instant, length, 0.0)
-	_check(late["action"] == "seek" and late["seek_ms"] == 5000, "late joiner seeks 5000ms")
+	var late = DeckScript.placement(11000, instant, length, 0.0)
+	_check(late["action"] == "seek" and late["seek_ms"] == 1000, "late joiner seeks 1000ms")
+	_check(DeckScript.placement(12000, instant, length, 0.0)["action"] == "refuse", "cue beyond 1500ms refused")
 	
 	# after 3 minutes of a stated drift the bend keeps them inside the stated error
 	var drift_ppm = 30.0

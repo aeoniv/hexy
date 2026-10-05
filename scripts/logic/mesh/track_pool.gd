@@ -12,6 +12,8 @@ const RETRY_MS := 2500
 const RETRY_LIMIT := 3
 const SERVE_IDLE_MS := 60000
 const MAX_TRACK_BYTES := 32 * 1024 * 1024
+const OFFER_TTL_MS := 60000
+const WANT_TTL_MS := 10000
 
 const KIND_OFFER := "track_offer"
 const KIND_WANT := "track_want"
@@ -67,7 +69,7 @@ static func make_chunk(hash: String, index: int, data: PackedByteArray) -> Dicti
 	return {"hash": hash, "index": index, "data": data}
 
 func offer(name: String, bytes: PackedByteArray) -> bool:
-	if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES:
+	if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES or not _playable_name(name):
 		return false
 	var h := hash_bytes(bytes)
 	_serving[h] = {"name": name, "bytes": bytes, "size": bytes.size(), "last_ms": _now_ms}
@@ -75,9 +77,10 @@ func offer(name: String, bytes: PackedByteArray) -> bool:
 	wants_send.emit(KIND_OFFER, make_offer(h, name, bytes.size()))
 	return true
 
-func on_event(src: String, kind: String, body: Dictionary, joined_phones: Array) -> void:
+func on_event(src: String, kind: String, body: Dictionary, joined_phones: Array) -> Array:
+	var out: Array = []
 	if not joined_phones.has(src):
-		return
+		return out
 		
 	match kind:
 		KIND_OFFER:
@@ -86,18 +89,21 @@ func on_event(src: String, kind: String, body: Dictionary, joined_phones: Array)
 			_on_want(src, body)
 		KIND_CHUNK:
 			_on_chunk(src, body)
+	return out
 
 func _on_offer(src: String, o: Dictionary) -> void:
 	if not o.has("hash") or not o.has("name") or not o.has("size") or not o.has("chunks"):
 		return
 	var h := String(o["hash"])
+	if not _valid_hash(h) or not _playable_name(String(o["name"])):
+		return
 	if _held.has(h) or _getting.has(h):
 		return
 	var size := int(o["size"])
 	var count := int(o["chunks"])
 	if size <= 0 or size > MAX_TRACK_BYTES or count != chunk_count_for(size):
 		return
-	_getting[h] = {"src": src, "name": String(o["name"]), "size": size, "count": count,
+	_getting[h] = {"src": src, "name": String(o["name"]), "size": size, "count": count, "expires": _now_ms + OFFER_TTL_MS,
 		"chunks": {}, "asked": [], "due_ms": 0, "retries": 0}
 	_ask_next(h)
 
@@ -106,6 +112,9 @@ func _on_want(src: String, w: Dictionary) -> void:
 		return
 	var h := String(w["hash"])
 	if not _serving.has(h):
+		return
+	var request: Dictionary = _getting.get(h, {})
+	if not request.is_empty() and String(request["src"]) != src:
 		return
 	var s: Dictionary = _serving[h]
 	s["last_ms"] = _now_ms
@@ -153,6 +162,7 @@ func _finish(h: String, g: Dictionary) -> void:
 	for i in int(g["count"]):
 		out.append_array(g["chunks"][i] as PackedByteArray)
 	if out.size() != int(g["size"]) or hash_bytes(out) != h:
+		wants_send.emit("track_error", {"hash": h, "reason": "sha256 mismatch"})
 		return
 	var name := String(g["name"])
 	_held[h] = name
@@ -177,3 +187,13 @@ func _send_want(_h: String, g: Dictionary, indices: Array, now: int) -> void:
 	g["asked"] = indices.duplicate()
 	g["due_ms"] = now + RETRY_MS
 	wants_send.emit(KIND_WANT, make_want(_h, indices))
+
+static func _valid_hash(value: String) -> bool:
+	if value.length() != 64 or value != value.to_lower(): return false
+	for c in value:
+		if not "0123456789abcdef".contains(c): return false
+	return true
+
+static func _playable_name(value: String) -> bool:
+	var ext := value.get_extension().to_lower()
+	return ext in ["mp3", "ogg", "wav", "m4a", "flac"] and not value.get_file().is_empty()
