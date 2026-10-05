@@ -60,7 +60,7 @@ func _actions_fetch_nothing() -> void:
 	var ring = load("res://scripts/integration/ring.gd").new("user://t_off_receipts.json")
 	ring.tick(1_800_000_000_000)
 	for id in ring.actions.IDS:
-		if id == "mesh_start" or id == "leave":
+		if id == "leave":
 			continue
 		ring.act(id, {"pack": "voice", "need": "body", "skill": "x", "peer": "x", "record": "x", "event": "x",
 			"key": "acts.feed_strength", "value": 0.25, "name": "x", "text": "hi"})

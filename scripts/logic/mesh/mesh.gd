@@ -124,8 +124,11 @@ func stop() -> void:
 	_sent_x = -1
 
 
+## The mesh's id; before start, the key's own (Ledger.hexy_id) when a key is on hand.
 func my_id() -> String:
-	return String(wmn.fabric_id()) if wmn != null else ""
+	if wmn != null:
+		return String(wmn.fabric_id())
+	return Ledger.hexy_id(key) if key != null else ""
 
 
 ## Why the mesh is not running ("" while it runs): the start's refusal, or
