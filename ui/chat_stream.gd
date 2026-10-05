@@ -5,6 +5,7 @@ const Kit = preload("res://ui/kit.gd")
 const PAD: float = 12.0
 const GAP: float = 4.0
 const SWIPE: float = 40.0
+const TOP_FADE_HEIGHT: int = 12
 
 signal drop_pressed(id: Variant, label: String)
 signal drop_folded(id: Variant)
@@ -33,11 +34,15 @@ func _ready() -> void:
 	_field = LineEdit.new()
 	_field.name = "DropField"
 	_field.visible = false
-	_field.text_changed.connect(func(t: String): drop_field.emit(_field_id, t))
-	_field.text_submitted.connect(func(t: String): drop_field.emit(_field_id, t))
+	_field.text_changed.connect(_on_field_text)
+	_field.text_submitted.connect(_on_field_text)
 	add_child(_field)
 	resized.connect(_layout)
 	_layout()
+
+
+func _on_field_text(value: String) -> void:
+	drop_field.emit(_field_id, value)
 
 
 func set_drops(value: Array) -> void:
@@ -207,8 +212,12 @@ func _draw() -> void:
 				draw_line(Vector2(cx + 4.0, cy - 4.0), Vector2(cx - 4.0, cy + 4.0), Kit.MUTED, 1.0)
 		# The permission drop has no close mark.
 	# A narrow top mask, drawn last over all visible rows.
-	for i in range(12):
-		draw_rect(Rect2(0.0, float(i), size.x, 1.0), Color(Kit.BG_OUT, (12.0 - float(i)) / 12.0))
+	for i in range(TOP_FADE_HEIGHT):
+		draw_rect(Rect2(0.0, float(i), size.x, 1.0), Color(Kit.BG_OUT, _top_fade_alpha(i)))
+
+
+func _top_fade_alpha(row: int) -> float:
+	return (float(TOP_FADE_HEIGHT) - float(row)) / float(TOP_FADE_HEIGHT)
 
 
 func _draw_text(at: Vector2, value: String, font_size: int, color: Color) -> void:

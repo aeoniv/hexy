@@ -12,6 +12,7 @@ const MENU_DEFAULT: Dictionary = {
 	"add-on": ["Open", "Install"], "together": ["Join", "Do it", "Leave"],
 }
 const HELD: Array[String] = ["Keep going", "Stop"]
+const SELF_DROP_KINDS: Array[String] = ["add-on", "person", "reading", "together"]
 const STREAM_MAX: int = 20
 const GATE_MS: int = Cards.HOUR_MS
 const MAX_CHARS: int = Cards.MAX_SENTENCE_LEN
@@ -26,7 +27,7 @@ static func stream_order(drops: Array) -> Array:
 	var out: Array = []
 	var pinned: Array = []
 	for d in drops:
-		if d is Dictionary and String(d.get("kind", "")) == "permission" and not bool(d.get("done", false)):
+		if d is Dictionary and String(d.get("kind", "")) == "permission" and not bool(d.get("done", false)) and (d.get("buttons", []) as Array).has("Allow all"):
 			pinned.append(d)
 		else:
 			out.append(d)
@@ -44,7 +45,7 @@ static func pick_drop(candidates: Array, live: Array, last_self: Variant, now_ms
 	for c in candidates:
 		if not c is Dictionary or live.has(c.get("key", null)):
 			continue
-		if bool(c.get("self", false)) and last_self != null and now_ms - int(last_self) < Cards.HOUR_MS:
+		if bool(c.get("self", false)) and SELF_DROP_KINDS.has(String(c.get("kind", ""))) and last_self != null and now_ms - int(last_self) < Cards.HOUR_MS:
 			continue
 		return c
 	return {}
@@ -55,16 +56,16 @@ static func valid_drop(d: Dictionary) -> bool:
 	if d.has("type") and d.has("sentence"):
 		return not Cards.validate(d).is_empty()
 	var kind: String = String(d.get("kind", ""))
-	if kind == "me":
-		return true
-	var menu: Array = MENU_DEFAULT.get(kind, Cards.CHIPS_BY_TYPE.get(kind, []))
-	if not MENU_DEFAULT.has(kind) and not Cards.CHIPS_BY_TYPE.has(kind):
-		return false
 	var body: String = String(d.get("text", ""))
 	if body.strip_edges().is_empty() or body.length() > Cards.MAX_SENTENCE_LEN:
 		return false
 	var buttons: Array = d.get("buttons", [])
 	if not buttons is Array:
+		return false
+	if kind == "me":
+		return buttons.is_empty()
+	var menu: Array = MENU_DEFAULT.get(kind, Cards.CHIPS_BY_TYPE.get(kind, []))
+	if not MENU_DEFAULT.has(kind) and not Cards.CHIPS_BY_TYPE.has(kind):
 		return false
 	var allowed: Array = menu.duplicate()
 	if kind == "ask":
