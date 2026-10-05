@@ -11,9 +11,9 @@ KINDS = ("svc", "loop", "thread", "signal", "poll")
 TAG = re.compile(r"^\s*(\d+\.\d+)\s+.*?\b[IWEDV]\s+HexyKeep\s*:\s*(.*)$")
 SAMPLE = re.compile(r"^(svc|loop|thread|signal|poll) count=\d+ wall_ms=(\d+)\b")
 NOTICE_ID = re.compile(r"\bid=64013\b")
-NOTICE_PACKAGE = re.compile(r"\bpkg=" + re.escape(PACKAGE) + r"\b")
-SERVICE_RECORD = re.compile(r"ServiceRecord\{[^\n]*\b" + re.escape(PACKAGE)
-                            + r"/[^\s}]*HexyKeepService\b")
+NOTICE_PACKAGE = re.compile(r"(?:^|\s)pkg=" + re.escape(PACKAGE) + r"(?=[\s,)])")
+SERVICE_RECORD = re.compile(r"ServiceRecord\{[^\n]*\s" + re.escape(PACKAGE)
+                            + r"/com\.ix64\.hexy\.mnn\.HexyKeepService(?=[\s}])")
 
 
 def _ms(epoch: str) -> int:
@@ -58,10 +58,8 @@ def report(logcat: str, notification: str, services: str, run: str) -> str:
     posted = False
     for line in notification.splitlines():
         stripped = line.strip()
-        if stripped.startswith("Notification List:"):
-            active = True
-        elif stripped.startswith(("Snoozed", "Enqueued", "Archive", "Historical")):
-            active = False
+        if stripped.endswith(":") and not line.startswith("  "):
+            active = stripped == "Notification List:"
         if active and "NotificationRecord(" in line and NOTICE_PACKAGE.search(line) and NOTICE_ID.search(line):
             posted = True
     listed = any(SERVICE_RECORD.search(line)
@@ -79,6 +77,9 @@ def self_test() -> None:
         "100.000 I HexyKeep: mark home run=case",
         "100.000 I HexyKeep: svc count=2 wall_ms=100000",
         "100.500 I HexyKeep: loop count=1 wall_ms=100500",
+        "99.000 I HexyKeep: signal count=1 wall_ms=101000",
+        "101.000 I HexyKeep: poll count=1 wall_ms=99000",
+        "226.000 I HexyKeep: poll count=2 wall_ms=102000",
         "130.000 I HexyKeep: svc count=3 wall_ms=130000",
         "190.000 I HexyKeep: svc count=4 wall_ms=190000",
         "221.000 I HexyKeep: svc count=5 wall_ms=221000",
@@ -93,10 +94,20 @@ def self_test() -> None:
     assert "svc: per minute=[2, 1, 2] largest gap=60.000s" in result
     assert "loop: per minute=[1, 0, 0] largest gap=124.750s" in result
     assert "thread: per minute=[0, 0, 0] largest gap=125.250s" in result
+    assert "signal: per minute=[1, 0, 0]" in result
+    assert "poll: per minute=[1, 0, 0]" in result
     assert "notification posted: yes" in result and "service listed: yes" in result
     assert "notification posted: no" in report(log, "Snoozed:\n  " + notice.splitlines()[1], service, run)
+    assert "notification posted: no" in report(log,
+        "Notification List:\nOther Section:\n  " + notice.splitlines()[1], service, run)
+    assert "notification posted: no" in report(log,
+        notice.replace(PACKAGE, PACKAGE + ".other"), service, run)
     assert "service listed: no" in report(log, notice,
         "ServiceRecord{a u0 other.pkg/com.x.HexyKeepService}\napp.ix64.hexy.port", run)
+    assert "service listed: no" in report(log, notice,
+        service.replace("HexyKeepService", "OtherHexyKeepService"), run)
+    assert "service listed: no" in report(log, notice,
+        service.replace("HexyKeepService", "HexyKeepService.Other"), run)
     print("keep_probe_report self-test: PASS")
 
 

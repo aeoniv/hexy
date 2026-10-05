@@ -1,7 +1,9 @@
 extends Node
 
+const KeepAdapter = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
 ## One file-gated debug probe. Only the service continues independently of Godot.
 var _native: Object = null
+var _keep: IxKeepAdapter = null
 var _thread := Thread.new()
 var _go := false
 var _loop_count := 0
@@ -18,9 +20,22 @@ func _ready() -> void:
 		queue_free()
 		return
 	_native = Engine.get_singleton("IxMnn")
-	_native.keep_beat.connect(_beat)
+	_keep = KeepAdapter.new()
+	if not _keep.open():
+		queue_free()
+		return
+	_keep.beat.connect(_beat)
 	_go = true
 	_thread.start(_thread_loop)
+
+
+func _notification(what: int) -> void:
+	if _keep == null:
+		return
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		_keep.start()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		_keep.stop()
 
 
 func _process(_delta: float) -> void:
@@ -56,5 +71,6 @@ func _exit_tree() -> void:
 	_go = false
 	if _thread.is_started():
 		_thread.wait_to_finish()
-	if _native != null and _native.keep_beat.is_connected(_beat):
-		_native.keep_beat.disconnect(_beat)
+	if _keep != null:
+		_keep.stop()
+		_keep.close()

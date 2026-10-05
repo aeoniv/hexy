@@ -7,6 +7,7 @@ const REQUIRES := "ixmnn/9"
 signal beat(count: int)
 
 var _override: Object = null
+var _run := 0
 
 
 func _init(override: Object = null) -> void:
@@ -36,16 +37,19 @@ func open() -> bool:
 
 
 func close() -> void:
+	_run = 0
 	if node() != null and node().keep_beat.is_connected(_on_beat):
 		node().keep_beat.disconnect(_on_beat)
 	detach()
 
 
 func start() -> bool:
-	return bool(node().keep_start()) if available() else false
+	_run = int(node().keep_start()) if available() else 0
+	return _run != 0
 
 
 func stop() -> void:
+	_run = 0
 	if available():
 		node().keep_stop()
 
@@ -58,5 +62,6 @@ func count() -> Variant:
 	return int(node().keep_count()) if available() else null
 
 
-func _on_beat(count: int) -> void:
-	beat.emit(count)
+func _on_beat(run: int, count: int) -> void:
+	if _run != 0 and run == _run:
+		beat.emit(count)

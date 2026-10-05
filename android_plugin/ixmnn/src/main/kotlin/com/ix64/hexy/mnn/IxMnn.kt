@@ -136,7 +136,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun plugin_version(): String = PLUGIN_VERSION
 
 	override fun getPluginSignals(): Set<SignalInfo> = setOf(
-		SignalInfo("keep_beat", Integer::class.java),
+		SignalInfo("keep_beat", Integer::class.java, Integer::class.java),
 		SignalInfo("chat_token", String::class.java),
 		SignalInfo("chat_done", String::class.java),
 		// The reasoning half of a streamed turn, said once when the turn ends.
@@ -1247,29 +1247,36 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		proximitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 	}
 
+	private val keepRun = java.util.concurrent.atomic.AtomicInteger(0)
+	private var keepContext: Context? = null
+
 	@UsedByGodot
-	fun keep_start(): Boolean {
-		val act = activity ?: return false
+	fun keep_start(): Int {
+		val act = activity ?: return 0
+		keepContext = act.applicationContext
 		val missing = HexyKeepService.missingGrants(act)
 		if (missing.isNotEmpty()) {
 			Log.w("HexyKeep", "service not started; missing grants: ${missing.joinToString()}")
-			return false
+			return 0
 		}
-		if (HexyKeepService.running()) return true
-		HexyKeepService.onBeat = { count -> emitSignal("keep_beat", count) }
+		val present = keepRun.get()
+		if (present != 0 && HexyKeepService.currentRun() == present) return present
+		HexyKeepService.onBeat = { run, count ->
+			if (keepRun.get() == run) emitSignal("keep_beat", run, count)
+		}
 		return try {
-			HexyKeepService.start(act)
-			true
+			HexyKeepService.start(act).also { keepRun.set(it) }
 		} catch (e: Exception) {
 			Log.e("HexyKeep", "service start request failed", e)
-			false
+			0
 		}
 	}
 
 	@UsedByGodot
 	fun keep_stop() {
-		HexyKeepService.onBeat = null
-		activity?.let { HexyKeepService.stop(it) }
+		val run = keepRun.getAndSet(0)
+		val context = activity?.applicationContext ?: keepContext
+		if (context != null) HexyKeepService.stop(context, run)
 	}
 
 	@UsedByGodot
