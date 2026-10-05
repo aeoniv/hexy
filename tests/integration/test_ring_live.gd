@@ -106,8 +106,10 @@ func _initialize() -> void:
 		check(out.name_H == names[want_h], "King Wen name of H matches q6.json: %s" % String(out.name_H))
 
 	# -- speak -------------------------------------------------------------
-	check(out.line == out.ask.text and out.card == null and not out.voice_available,
-		"no model: the deterministic lowest-line ask, no generated card")
+	check(out.line == VoiceScript.NO_VOICE and out.card == null and not out.voice_available,
+		"no model: the voice's fixed no-voice line, no card")
+	check(out.ask is Dictionary and out.ask.line != null and String(out.ask.text).contains(" is lowest: ") and out.line != out.ask.text,
+		"the lowest line's deterministic ask is its own key, never the voice's line (%s)" % str(out.ask.get("text")))
 
 	# -- share ---------------------------------------------------------------
 	var found: PackedStringArray = PackedStringArray()

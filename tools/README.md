@@ -33,7 +33,8 @@ temp files and build output go to drive D: on the owner's machine.
    rides in through the preset's include_filter), extracts the manifest
    packaged INSIDE the APK with aapt2 (`tools/android/apk_manifest.py`, kept
    beside the APK; never a Gradle intermediate), lists the pack files inside
-   the APK, names the APK in `build/android/last_apk.txt` and runs the
+   the APK, names the APK in `build/android/last_apk.txt` (the `D:/...` form
+   Godot can open, never Git Bash's `/d/...`) and runs the
    manifest, APK-pack, seam-trap and patch tests against the APK itself
    (HEXY_APK) with absence a FAIL.
 3. `bash tools/android/install_apk.sh <serial> <apk>` -- `adb install -r`, then

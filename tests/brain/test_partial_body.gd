@@ -35,4 +35,9 @@ func _initialize() -> void:
 	FC.override_pack_dir = ""
 	check(store.body_bits() == 42 and store._path == before_path and Msg.body_bits(partial) == null
 		and Msg.body_to_wire(partial).is_empty(), "absent bits do not record or wire figure zero")
+	var from_row: Dictionary = Msg.body_from_wire({"heading_rad": 0.5, "phase": "Day"}, 5)
+	check(Msg.validate(from_row) and from_row.bits == null and Msg.body_bits(from_row) == null and Msg.body_to_wire(from_row).is_empty(),
+		"a received row with no bits is a valid partial body: bits absent, never figure zero, and it is not re-sent as a figure")
+	check(Msg.body_bits(Msg.body_from_wire({"bits": null}, 6)) == null and Msg.body_bits(Msg.body_from_wire({"bits": 0}, 7)) == 0
+		and Msg.body_bits(Msg.body_from_wire({"bits": 42}, 8)) == 42, "bits null stays absent; a real 0 and a real 42 stay themselves")
 	quit(1 if failed else 0)

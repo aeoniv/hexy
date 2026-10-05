@@ -28,6 +28,7 @@ extends SceneTree
 const FlyConnectomeScript := preload("res://scripts/logic/brain/fly_connectome.gd")
 const FlyConnectomeRefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 const Scratch := preload("res://tests/support/scratch.gd")
+const Isolate := preload("res://tests/integration/support/isolate.gd")
 const NEW_SRC: String = "res://packs/ffbrain-flywire-v2"
 const TOY: String = "res://tests/golden/ffbrain-toy-pack"
 const OLD_N: int = 104
@@ -75,7 +76,7 @@ func _initialize() -> void:
 		if _old_src != "":
 			_order_of_the_points()
 			_cases()
-		FlyConnectomeScript.bundled_install_root = "user://models"
+		Isolate.clean_pack()  # the default install folder back, through isolate.gd
 		check(Scratch.remove(_scratch), "the scratch folder is removed again")
 	print("\nPassed: %d, Failed: %d" % [passes, failures])
 	print("=== %s ===" % ("ALL PASS" if failures == 0 else "FAILURES"))

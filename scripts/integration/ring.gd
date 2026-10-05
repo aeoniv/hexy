@@ -237,7 +237,9 @@ func tick(now_ms: int) -> Dictionary:
 		"mesh": actions.mesh_view(),
 		"nodes": _nodes(judgement.X), "links": mesh.links(),
 		"sixteen_ran": ran,
-		"line": ask.text, "card": spoken.card, "voice_available": spoken.available,
+		# "line" is the VOICE's line (Voice.speak: NO_VOICE while no model is on
+		# the device); the lowest line's ask, which the screen reads, is "ask".
+		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
 		"mesh_available": sharing.available,
 		"receipt": receipt, "receipts_count": receipts.records.size(),

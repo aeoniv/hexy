@@ -29,6 +29,7 @@ const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const Msg = preload("res://scripts/logic/floor/msg.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Isolate = preload("res://tests/integration/support/isolate.gd")
 
 const REAL_PACK: String = "res://packs/ffbrain-flywire-v2"
 ## The live senses read at most 16 rows a second (62.5 ms apart): 15 frames
@@ -62,15 +63,7 @@ func _initialize() -> void:
 	Input.set_magnetometer(Vector3.ZERO)
 	Input.set_gravity(Vector3.ZERO)
 	FlyConnectomeScript.override_pack_dir = ""
-	FlyConnectomeScript.bundled_install_root = "user://models"
-	ActionsScript.skills_path = "user://skills.json"
-	ActionsScript.practice_path = "user://practice_log.json"
-	ActionsScript.leave_path = "user://leave.json"
-	ActionsScript.needs_path = "user://needs.json"
-	ActionsScript.places_path = "user://places.json"
-	ConfigScript.save_path = ConfigScript.SAVE_PATH
-	IdentityScript.config_path = IdentityScript.CONFIG_PATH
-	Consents.set_path("")
+	Isolate.clean([])  # every default back, through isolate.gd (the pack's install folder too)
 	Clock.use(null)
 	check(Scratch.remove(_dir), "the scratch folder is removed again")
 	quit(1 if failed else 0)

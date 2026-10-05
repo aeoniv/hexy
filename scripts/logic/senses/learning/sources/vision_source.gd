@@ -135,8 +135,8 @@ func adapter() -> Object:
 
 
 ## (B3) No request of its own: the camera's permission is asked only by the
-## shell's Allow all, from the step that ships its reader (B11); the chip
-## reads `permission_denied` until then.
+## shell's Allow all (actions.gd DECLARED, sense sight, since the plugin ixbody
+## is on); the chip reads `permission_denied` until it is granted.
 
 
 func _on_arm() -> void:

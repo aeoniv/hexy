@@ -1795,12 +1795,11 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		"hline":
 			var f: Variant = v[String(a["who"])]
 			var li: int = int(a["i"])
-			if f == null:
+			var words: String = hline_words(f, li)
+			if words == "":
 				say("line %d: — (%s)" % [li + 1, _human_why(li) if String(a["who"]) == "H" and _human_why(li) != "" else "no hexagram yet"], now_ms)
 			else:
-				var yang: bool = ((int(f["bits"]) >> li) & 1) == 1
-				var ch: bool = ((int(f["moving"]) >> li) & 1) == 1
-				say("line %d: %s%s" % [li + 1, "yang" if yang else "yin", ", changing" if ch else ""], now_ms)
+				say("line %d: %s" % [li + 1, words], now_ms)
 		"tri":
 			say("%s = lines %s" % [a["name"], a["lines"]], now_ms)
 		"kw":
@@ -1817,6 +1816,19 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		"say":
 			say(String(a["text"]), now_ms)
 	return {}
+
+
+## A figure's line i (0 = line 1) in words: "yang" or "yin", ", changing" when
+## its moving mask says so. "" when the figure or its bits are absent: absent
+## bits are no figure, never figure zero (every line yin).
+static func hline_words(f: Variant, li: int) -> String:
+	if not (f is Dictionary) or (f as Dictionary).get("bits") == null:
+		return ""
+	var fig: Dictionary = f
+	var yang: bool = ((int(fig["bits"]) >> li) & 1) == 1
+	var moving: Variant = fig.get("moving")
+	var ch: bool = moving != null and ((int(moving) >> li) & 1) == 1
+	return ("yang" if yang else "yin") + (", changing" if ch else "")
 
 
 ## Runs an action and says the backend's own reason, ok or not.

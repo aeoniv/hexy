@@ -10,7 +10,9 @@ extends SceneTree
 ##     model) shows it again while that holds;
 ##   - one tap, ONE OS request, and the declared permissions are exactly the
 ##     merged manifest's dialog permissions for the plugins turned on
-##     (tests/android/test_android_manifest.gd's readers);
+##     (tests/android/test_android_manifest.gd's readers): the camera is among
+##     them exactly when ixbody is on, one row (sense sight), one word on the
+##     card, one tile (a refused camera reads denied: open Settings);
 ##   - the tap saves every consent on and records what it asked; the card does
 ##     not return for those permissions;
 ##   - grant: the senses resume (coarse place armed, its fix read as a place
@@ -44,12 +46,14 @@ const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const Manifest = preload("res://tests/android/test_android_manifest.gd")
 const Plugins = preload("res://tests/android/support/plugin_sources.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Isolate = preload("res://tests/integration/support/isolate.gd")
 const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 
 const MIC: String = "android.permission.RECORD_AUDIO"
 const PLACE: String = "android.permission.ACCESS_COARSE_LOCATION"
 const FINE: String = "android.permission.ACCESS_FINE_LOCATION"
+const CAMERA: String = "android.permission.CAMERA"
 ## What IxMesh.kt requiredPermissions answers on each Android version.
 const NEEDS_13: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT",
 	"android.permission.BLUETOOTH_SCAN", "android.permission.NEARBY_WIFI_DEVICES"]
@@ -119,16 +123,10 @@ func _paths() -> void:
 	Consents.set_path(_dir.path_join("consents.json"))
 
 
+## The defaults come back through isolate.gd, the one place that names them.
 func _reset_paths() -> void:
-	ActionsScript.skills_path = "user://skills.json"
-	ActionsScript.practice_path = "user://practice_log.json"
-	ActionsScript.leave_path = "user://leave.json"
-	ActionsScript.needs_path = "user://needs.json"
-	ActionsScript.places_path = "user://places.json"
 	ActionsScript.place_override = null
-	ConfigScript.save_path = ConfigScript.SAVE_PATH
-	IdentityScript.config_path = IdentityScript.CONFIG_PATH
-	Consents.set_path("")
+	Isolate.clean([])
 
 
 ## An Android ring whose OS grants what `granted` holds, counting requests.
@@ -156,9 +154,16 @@ func _declared_is_the_manifest() -> void:
 	declared.sort()
 	check(on.has("ixloc") and Array(dialog) == declared,
 		"the one request covers exactly the manifest's dialog permissions for %s: %s" % [str(on), str(declared)])
-	check(ActionsScript.DECLARED.get("mesh_fine") == FINE and not declared.has("android.permission.CAMERA")
-		and (Manifest.READERS[FINE] as Dictionary).get("max_sdk") == "30",
-		"FINE location only as the mesh's, capped at Android 11 in the manifest; no camera asked in this build")
+	check(ActionsScript.DECLARED.get("mesh_fine") == FINE and (Manifest.READERS[FINE] as Dictionary).get("max_sdk") == "30",
+		"FINE location only as the mesh's, capped at Android 11 in the manifest")
+	# The camera is asked exactly when an enabled plugin declares it (ixbody),
+	# by the rule test_android_manifest.gd reads the manifest with: one row in
+	# DECLARED (the sense is sight), its word on the card.
+	var camera_shipped: bool = Manifest.spec_ships(String((Manifest.READERS[CAMERA] as Dictionary)["plugin"]), on)
+	check(declared.has(CAMERA) == camera_shipped and (ActionsScript.DECLARED.get("sight") == CAMERA) == camera_shipped
+		and ActionsScript.CARD_SENSES.has("camera") == camera_shipped and on.has("ixbody") == camera_shipped,
+		"the camera is asked exactly when an enabled plugin declares it (ixbody on: %s; asked: %s; on the card: %s)"
+		% [str(on.has("ixbody")), str(declared.has(CAMERA)), str(ActionsScript.CARD_SENSES.has("camera"))])
 	for p in Manifest.NEARBY_DEVICES:
 		check(declared.has(p), "the Nearby devices group is in the one request: %s" % p)
 
@@ -182,7 +187,7 @@ func _android_round() -> void:
 	var card: Dictionary = m.card_view()
 	check(out.allow_all.due == true and card.visible == true and card.kind == "permission",
 		"a fresh install: the only card on 01 is Allow all")
-	check(card.text == "Let Hexy sense: motion, compass, coarse place, Hexys near"
+	check(card.text == "Let Hexy sense: camera, motion, compass, coarse place, Hexys near"
 		and card.sub == "the microphone is used only during a sound skill or a shared act",
 		"its words name exactly the senses that ship: '%s' / '%s'" % [card.text, card.sub])
 	check(card.accept == "Allow all" and card.dismiss == "" and not str(card).contains("Not now"),
@@ -192,11 +197,12 @@ func _android_round() -> void:
 	# app's Allow all tap is not known yet.
 	var actions_script: Script = ActionsScript
 	var unknown_why: String = String(actions_script.get_script_constant_map().get("UNKNOWN", ""))
-	check(out.permissions.sound == "unknown" and out.permissions.place == "unknown" and unknown_why != ""
-		and String(out.human_why[1]) == unknown_why and String(out.human_why[3]) == unknown_why,
-		"before the tap, with no record: the microphone and coarse place read unknown (%s / %s)" % [out.permissions.sound, out.permissions.place])
+	check(out.permissions.sound == "unknown" and out.permissions.place == "unknown" and out.permissions.sight == "unknown"
+		and unknown_why != "" and String(out.human_why[1]) == unknown_why and String(out.human_why[3]) == unknown_why
+		and out.grants.sight == false,
+		"before the tap, with no record: the microphone, coarse place and the camera read unknown (%s / %s / %s)" % [out.permissions.sound, out.permissions.place, out.permissions.sight])
 	var tiles0: Array = m.face_view(2).tiles
-	check(tiles0[1].foot == "unknown" and tiles0[1].status == "unknown" and tiles0[3].foot == "unknown",
+	check(tiles0[0].foot == "unknown" and tiles0[1].foot == "unknown" and tiles0[1].status == "unknown" and tiles0[3].foot == "unknown",
 		"02's tiles keep their look, only the value is honest: 'unknown' (%s / %s)" % [tiles0[1].foot, tiles0[1].status])
 	m.out_open = "Add-ons"
 	var said: String = str(out) + str(m.face_view(2)) + str(m.face_view(8)) + m.tile_line(1)
@@ -232,10 +238,11 @@ func _android_round() -> void:
 	for k in Consents.KEYS:
 		all_on = all_on and Consents.saved(String(k)) == true
 	check(all_on, "every consent is saved on %s" % str(Consents.load_all()))
-	check(Consents.asked().has(MIC) and Consents.asked().has(PLACE), "the asked record holds both permissions")
+	check(Consents.asked().has(MIC) and Consents.asked().has(PLACE) and Consents.asked().has(CAMERA),
+		"the asked record holds the three permissions: the microphone, coarse place, the camera (one request, one card)")
 	check(not next_launch.card_view().visible, "the card goes at the tap")
-	check(String(next_launch.chat_line(t).text).contains("asked the OS for the microphone and coarse place"),
-		"the chat says what was asked (%s)" % next_launch.chat_line(t).text)
+	check(String(next_launch.chat_line(t).text).contains("asked the OS for the microphone and coarse place and the camera"),
+		"the chat says what was asked, the camera with the rest (%s)" % next_launch.chat_line(t).text)
 
 	# Android's dialogs take the focus; deny coarse place, grant the microphone.
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
@@ -248,28 +255,39 @@ func _android_round() -> void:
 	check(not ring.senses.dialog_round_open(), "focus back after the dialogs: the round is closed")
 	check(out.permissions.place == "denied" and out.permissions.sound == "granted",
 		"place denied, the microphone granted: %s" % str(out.permissions))
+	check(out.permissions.sight == "denied" and out.grants.sight == false and String(out.human_why[0]) == ActionsScript.SIGHT_ABSENT,
+		"the camera refused: its state reads denied, as the place's does (its line still has no reader: %s)" % str(out.human_why[0]))
 	check(out.allow_all.due == false and not next_launch.card_view().visible, "AC-P1c: no card is pinned on 01 after a denial")
 	check(out.X != null and out.human_why[2] != null or out.X != null, "Hexy stays alive with less")
 	var tiles: Array = next_launch.face_view(2).tiles
 	check(tiles[3].foot == "denied: open Settings" and tiles[3].status == "denied", "02: the place tile reads denied: open Settings")
+	check(tiles[0].foot == "denied: open Settings" and tiles[0].status == "denied", "02: the refused camera's tile reads denied: open Settings, the same")
 	check(next_launch.go(2, t) and next_launch.state == 2, "turned to 02")
 	next_launch.face_tap({"do": "tile", "i": 3}, t)
 	check(loc.settings_opened == 1 and String(next_launch.chat_line(t).text).contains("place: denied: open Settings"),
 		"a tap on it opens Android's page and says so (%s)" % next_launch.chat_line(t).text)
+	next_launch.face_tap({"do": "tile", "i": 0}, t)
+	check(loc.settings_opened == 2 and String(next_launch.chat_line(t).text).contains("sight: denied: open Settings"),
+		"a tap on the camera's tile does the same (%s)" % next_launch.chat_line(t).text)
 	next_launch.out_open = "Add-ons"
 	var rows: Array = next_launch.face_view(8).groups[1].items
 	var place_row: Dictionary = {}
+	var sight_row: Dictionary = {}
 	var has_allow: bool = false
 	var has_settings: bool = false
 	for it in rows:
 		if String(it.get("label", "")) == "Place · location":
 			place_row = it
+		if String(it.get("label", "")) == "Sight · camera":
+			sight_row = it
 		if String(it.get("label", "")) == "Allow all":
 			has_allow = true
 		if String(it.get("do", "")) == "open_settings":
 			has_settings = true
 	check(String(place_row.get("sub", "")).begins_with("denied: open Settings") and has_settings and not has_allow,
 		"08 Add-ons: the place row reads denied with its open Settings; no Allow all there (%s)" % str(place_row.get("sub", "")))
+	check(String(sight_row.get("sub", "")).begins_with("denied: open Settings") and sight_row.get("denied") == true,
+		"08 Add-ons: the camera's row reads denied too (%s)" % str(sight_row.get("sub", "")))
 	check(String(out.human_why[3]) == ActionsScript.DENIED, "the place line reads denied, nothing made up")
 
 	# AC-P4l: granted, and still closed outside a sound skill or a shared act.
@@ -288,13 +306,15 @@ func _android_round() -> void:
 	out = ring.tick(t)
 	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "and it closes after")
 
-	# Place granted later in Android's settings: read on the next tick.
+	# The camera and place granted later in Android's settings: read on the next tick.
+	granted.append(CAMERA)
 	granted.append(PLACE)
 	t += 1000
 	clock.advance_ms(1000)
 	out = ring.tick(t)
 	check(out.permissions.place == "granted" and ring.actions.place.is_armed() and loc.started == 1,
 		"coarse place granted: the adapter is armed with no tap")
+	check(out.permissions.sight == "granted" and out.grants.sight == true, "the camera granted in Settings reads granted from the OS, with no tap")
 	check(String(out.human_why[3]) == "no coarse fix yet", "and reads no fix yet until one comes")
 	loc.location_changed.emit(52.52, 13.40, 2000.0)
 	t += 1000
@@ -356,8 +376,10 @@ func _focus_rule() -> void:
 	# The answers arrive (Android's onRequestPermissionsResult, as Godot emits it).
 	granted.append(MIC)
 	emit_signal("on_request_permissions_result", MIC, true)
-	check(ring.senses.dialog_round_open(), "one answer of the two asked: the round stays open")
+	check(ring.senses.dialog_round_open(), "one answer of the three asked: the round stays open")
 	emit_signal("on_request_permissions_result", PLACE, false)
+	check(ring.senses.dialog_round_open(), "two of the three: the camera's answer is still to come, the round stays open")
+	emit_signal("on_request_permissions_result", CAMERA, false)
 	check(not ring.senses.dialog_round_open(), "every permission asked has its answer: the round ends there, at its real end")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	var out: Dictionary = ring.tick(t)
@@ -396,6 +418,7 @@ func _focus_rule() -> void:
 	check(not ring.actions.held.holding(t).has("night"), "and the still hold breaks (%s)" % str(ring.actions.held.holding(t)))
 	emit_signal("on_request_permissions_result", MIC, false)
 	emit_signal("on_request_permissions_result", PLACE, false)
+	emit_signal("on_request_permissions_result", CAMERA, false)
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	check(ring.senses.screen_on() and not ring.senses.dialog_round_open(), "the focus back: the screen is on, the round over")
 	# A round no dialog took the focus from and no answer reached ends by itself.
@@ -419,7 +442,7 @@ func _focus_rule() -> void:
 func _relaunch() -> void:
 	print("--- relaunch ---")
 	Consents.clear()
-	var granted: Array = [MIC, PLACE]
+	var granted: Array = [MIC, PLACE, CAMERA]
 	var requests: Array = []
 	var clock: Clock = Clock.fake(9_000_000)
 	var first = _android_ring([], requests, FakeLoc.new(), clock)
@@ -435,12 +458,12 @@ func _relaunch() -> void:
 	m.update(out, 9_001_000)
 	check(requests.size() == 1, "the relaunch asks the OS nothing (%d request in all)" % requests.size())
 	check(out.allow_all.due == false and not m.card_view().visible, "no Allow all card after a relaunch")
-	check(out.permissions.sound == "granted" and out.permissions.place == "granted" and ring.actions.place.is_armed(),
+	check(out.permissions.sound == "granted" and out.permissions.place == "granted" and out.permissions.sight == "granted" and ring.actions.place.is_armed(),
 		"the senses resume with no tap: coarse place armed")
 	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "the microphone stays closed")
 	ring.close()
 	# A later step declares a permission with no Allow all tap on record: the card returns once.
-	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC]}
+	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC, CAMERA]}
 	var f := FileAccess.open(Consents.path(), FileAccess.WRITE)
 	f.store_string(JSON.stringify(doc))
 	f.close()
@@ -478,8 +501,8 @@ func _mesh_group() -> void:
 	# A phone that tapped Allow all before this build: mic and place granted and
 	# on record, the Nearby devices group never asked (Android 13).
 	Consents.clear()
-	Consents.remember_asked(PackedStringArray([MIC, PLACE]))
-	var granted: Array = [MIC, PLACE]
+	Consents.remember_asked(PackedStringArray([MIC, PLACE, CAMERA]))
+	var granted: Array = [MIC, PLACE, CAMERA]
 	var requests: Array = []
 	var clock: Clock = Clock.fake(12_000_000)
 	var ring = _mesh_ring(granted, requests, NEEDS_13, 3, clock)
@@ -513,7 +536,7 @@ func _mesh_group() -> void:
 
 	# Android 12: the trio; NEARBY_WIFI_DEVICES is no runtime permission there.
 	Consents.clear()
-	granted = [MIC, PLACE]
+	granted = [MIC, PLACE, CAMERA]
 	requests = []
 	ring = _mesh_ring(granted, requests, NEEDS_12, 4, clock)
 	out = ring.tick(t)
@@ -540,9 +563,10 @@ func _mesh_group() -> void:
 		"Android 10 and 11: precise location is on the card's list (%s)" % str(out.allow_all.not_on_record))
 	r = ring.act("allow_all")
 	check(requests.size() == 1 and Array(r.asked).has("mesh_fine") and Array(ring.senses.get("_round_wait")).has(FINE)
+		and Array(r.asked).has("sight") and Array(ring.senses.get("_round_wait")).has(CAMERA)
 		and Consents.asked().has(FINE) and not Array(r.asked).has("mesh_advertise"),
 		"the one request asks precise location with the rest, and not the Android 12 group (%s)" % str(r.asked))
-	granted.append_array([MIC, PLACE, FINE])
+	granted.append_array([MIC, PLACE, CAMERA, FINE])
 	ring.mesh.link.resume()
 	out = ring.tick(t + 1000)
 	check(out.mesh.state == "on" and out.permissions.people == "granted" and bool(ring.mesh.link.running),
