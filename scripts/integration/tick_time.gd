@@ -1,0 +1,427 @@
+extends RefCounted
+## (W-b) THE HOUR, THE DAY, TOMORROW, THE CAST AND THE BIRTH, on the one clock
+## the ring hands in (scripts/logic/senses/clock.gd: the local day and the
+## seconds since local midnight come from its wall and zone, nothing here reads
+## time of its own). Built by the ring; tick() gives the tick its keys:
+##
+##   hour            HourFigure.reading_of_seconds (scripts/logic/q6/hour_figure.gd):
+##                   {frame, double_hour, bits, king_wen, name, starts_s}
+##   periods         {day, present, lived}: the day's twelve periods of two
+##                   hours (period k holds the hours 2k-1 and 2k; period 0
+##                   starts at 23:00 the day before, so the periods' day turns
+##                   at 23:00, as HourFigure's does); present: the period now;
+##                   lived: twelve entries, null for a period not yet lived,
+##                   else {figure, lines}: Hexy's figure from the history, the
+##                   period's latest recorded hour (line i open at 0.5 or more,
+##                   OracleForecast.figure); a lived period with no row is
+##                   {figure: null, lines: six nulls}
+##   forecast        null until the history gives one; else {day, periods,
+##                   pending}: tomorrow's twelve periods, each null (none) or
+##                   {figure, open, lean, method, for}: the oracle's forecast
+##                   (OracleForecast.forecast, its own DTW distance as built)
+##                   for the period's later hour; open: lines expected open,
+##                   0..6; lean: +1 rises, -1 falls, 0 level against the period
+##                   before (period 0 against today's period 11 as lived), null
+##                   when that one has no figure; pending: periods still to
+##                   compute this round (ONE forecast per tick, so no frame
+##                   stalls; a round starts at each new hour of the history)
+##   forecast_score  null until a forecast was scored; else {lines_right, of,
+##                   n}: OracleForecast.running over the forecasts kept
+##                   (lines right out of six, on average, over n)
+##   cast            null until a cast; else the last cast's record
+##                   (OracleForecast.cast): {made, from, figure, moving,
+##                   method: "cast", coins}; kept in the history's file
+##   birth           null until the act birth_set; else {figure, king_wen,
+##                   line, design, profile, given}: the Sun at birth
+##                   (BirthFigure personality.sun) and at the design moment
+##                   (design: {figure, king_wen, line, unix, days_before}, null
+##                   where the root-finder gave none); kept on the phone only
+##                   (birth_path), never sent
+##   dial_figures    {me, world, hexy, dials, checks}: the three figures the
+##                   dials compare (me: the birth figure, else null; world:
+##                   the hour's figure; hexy: X) and DialDistances.read:
+##                   dials.human (me, hexy), dials.world (world, me),
+##                   dials.hexy (hexy, world), each {distance, lines, mask},
+##                   distance and mask null when one of its two figures is;
+##                   checks: DialDistances.checks
+##
+## THE HISTORY (LinesHistory, scripts/logic/journal/lines_history.gd): one row
+## an hour, recorded at the first tick of each local hour with the brain's six
+## levels then; a tick with no levels (no brain) records nothing and the hour
+## stays a hole. Each record settles the forecasts made for that hour.
+## Tomorrow's forecast of a period is kept once (the first one made for its
+## hour), so it is scored once.
+
+const HourFigureScript = preload("res://scripts/logic/q6/hour_figure.gd")
+const LinesHistoryScript = preload("res://scripts/logic/journal/lines_history.gd")
+const ForecastScript = preload("res://scripts/logic/q6/oracle_forecast.gd")
+const BirthFigureScript = preload("res://scripts/logic/q6/birth_figure.gd")
+const DialsScript = preload("res://scripts/logic/q6/dials.gd")
+const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
+
+const PERIODS: int = 12
+const LINES: int = 6
+## The key tomorrow's period forecasts are kept and scored under.
+const HORIZON: String = "tomorrow"
+## How far back a cast reads the motion rows' noise, ms.
+const NOISE_MS: int = 1000
+const BIRTH_KIND: String = "hexy.birth"
+
+## Where the history and the birth live (TEST SEAM: set before the ring is
+## built; the product keeps the defaults).
+static var history_path: String = LinesHistoryScript.DEFAULT_PATH
+static var birth_path: String = "user://birth.json"
+
+var clock: Clock = null
+var history: RefCounted = null
+## How many forecasts were computed so far (at most one a tick).
+var computed: int = 0
+
+## The hour index last recorded in this process (-1 none), and the history's
+## latest hour index (-1 empty).
+var _recorded_t: int = -1
+var _latest_t: int = -1
+var _cast: Dictionary = {}
+## BirthFigure.of_local of the birth as given; {} none.
+var _birth: Dictionary = {}
+## Tomorrow's round: its day, the history's hour it was made from, the twelve
+## forecasts (null: none), which are still to compute, and the history read
+## once for the round.
+var _fc_day: int = -1
+var _fc_from: int = -1
+var _fc: Array = []
+var _fc_stale: Array = []
+var _fc_mine: Array = []
+var _fc_met: Dictionary = {}
+## Hour indexes a period forecast was kept for.
+var _fc_kept: Dictionary = {}
+var _score: Variant = null
+var _score_dirty: bool = true
+
+
+## `p_history`: a LinesHistory the shell already holds (one history per app),
+## else this builds its own at history_path.
+func _init(p_clock: Clock = null, p_history: RefCounted = null) -> void:
+	clock = p_clock if p_clock != null else Clock.the()
+	history = p_history if p_history != null else LinesHistoryScript.new(history_path)
+	var mine: Array = history.mine()
+	if not mine.is_empty():
+		var last: Array = mine[mine.size() - 1]
+		_latest_t = ForecastScript.hour_index(last[0], last[1])
+	for f: Variant in history.forecasts():
+		if f is Dictionary and String((f as Dictionary).get("horizon", "")) == HORIZON:
+			_fc_kept[int((f as Dictionary).get("for", -1))] = true
+	var casts: Array = history.casts()
+	if not casts.is_empty() and casts[casts.size() - 1] is Dictionary:
+		_cast = _cast_in(casts[casts.size() - 1])
+	_load_birth()
+
+
+## A cast read back from the file (JSON numbers are floats): its numbers whole again.
+static func _cast_in(c: Dictionary) -> Dictionary:
+	var out: Dictionary = c.duplicate(true)
+	for k: String in ["made", "from", "figure", "moving"]:
+		if out.get(k) is float:
+			out[k] = int(out[k])
+	var coins: Array[int] = []
+	for v: Variant in out.get("coins", []):
+		coins.append(int(v))
+	out["coins"] = coins
+	return out
+
+
+## The tick's keys (see the header). `levels`: the brain's six levels now
+## (state.levels); `x`: Hexy's figure now (judgement.X), null when absent.
+func tick(levels: Variant, x: Variant) -> Dictionary:
+	var sod: int = clock.local_seconds_of_day()
+	var day: int = clock.local_day_index()
+	_record(levels, day, sod / 3600)
+	var hour: Dictionary = HourFigureScript.reading_of_seconds(sod)
+	var present: int = int(hour["double_hour"])
+	var pday: int = day + 1 if sod + HourFigureScript.ZI_SHIFT_S >= HourFigureScript.DAY_S else day
+	var periods: Dictionary = _periods(pday, present)
+	_forecast_step(pday + 1)
+	return {
+		"hour": hour,
+		"periods": periods,
+		"forecast": _forecast_view(periods),
+		"forecast_score": _score_view(),
+		"cast": _cast.duplicate(true) if not _cast.is_empty() else null,
+		"birth": _birth_view(),
+		"dial_figures": dial_figures(_birth_bits(), int(hour["bits"]), x),
+	}
+
+
+# -- the history ------------------------------------------------------------------
+
+## One row an hour: the first tick of each local hour with levels records them.
+func _record(levels: Variant, day: int, hour: int) -> void:
+	var t: int = ForecastScript.hour_index(day, hour)
+	if t < 0 or t == _recorded_t or LinesHistoryScript.row_of(levels, day, hour).is_empty():
+		return
+	history.record(levels, day, hour)
+	_recorded_t = t
+	_latest_t = maxi(_latest_t, t)
+	_score_dirty = true
+
+
+func _periods(pday: int, present: int) -> Dictionary:
+	var lived: Array = []
+	for k in range(PERIODS):
+		if k > present:
+			lived.append(null)
+			continue
+		var levels: Array = history.levels_at(pday, 2 * k)
+		if levels.is_empty():
+			levels = history.levels_at(pday - 1, 23) if k == 0 else history.levels_at(pday, 2 * k - 1)
+		lived.append(_lived(levels))
+	return {"day": pday, "present": present, "lived": lived}
+
+
+static func _lived(levels: Array) -> Dictionary:
+	if levels.is_empty():
+		return {"figure": null, "lines": [null, null, null, null, null, null]}
+	var f: int = ForecastScript.figure(levels)
+	var lines: Array = []
+	for i in range(LINES):
+		lines.append(((f >> i) & 1) == 1)
+	return {"figure": f, "lines": lines}
+
+
+# -- tomorrow ----------------------------------------------------------------------
+
+## One period's forecast this tick, the next still to compute in the round. A
+## new day starts the round empty; a new hour of the history starts it again
+## over the forecasts kept (each replaced as it is computed).
+func _forecast_step(tomorrow: int) -> void:
+	if tomorrow != _fc_day:
+		_fc_day = tomorrow
+		_fc = []
+		_fc.resize(PERIODS)
+		_fc_from = -1
+	if _latest_t < 0:
+		return
+	if _latest_t != _fc_from:
+		_fc_from = _latest_t
+		_fc_stale = []
+		_fc_stale.resize(PERIODS)
+		_fc_stale.fill(true)
+		_fc_mine = history.mine()
+		_fc_met = history.met()
+	var k: int = _fc_stale.find(true)
+	if k < 0:
+		return
+	_fc_stale[k] = false
+	var target: int = ForecastScript.hour_index(tomorrow, 2 * k)
+	var ahead: int = target - _latest_t
+	var f: Dictionary = {}
+	if ahead >= 1:
+		f = ForecastScript.forecast(_fc_mine, _fc_met, {"key": HORIZON, "ahead": ahead})
+		computed += 1
+	_fc[k] = f if not f.is_empty() else null
+	if not f.is_empty() and not _fc_kept.has(target):
+		_fc_kept[target] = true
+		history.add_forecast(f)
+		_score_dirty = true
+
+
+func _forecast_view(periods: Dictionary) -> Variant:
+	var out: Array = []
+	var any: bool = false
+	for k in range(PERIODS):
+		var f: Variant = _fc[k] if k < _fc.size() else null
+		if f == null:
+			out.append(null)
+			continue
+		any = true
+		var fig: int = int((f as Dictionary)["figure"])
+		var before: Variant = null
+		if k > 0:
+			before = (_fc[k - 1] as Dictionary)["figure"] if _fc[k - 1] != null else null
+		else:
+			var last: Variant = (periods["lived"] as Array)[PERIODS - 1]
+			before = (last as Dictionary)["figure"] if last != null else null
+		var open: int = _open(fig)
+		out.append({"figure": fig, "open": open, "lean": signi(open - _open(int(before))) if before != null else null,
+			"method": String((f as Dictionary).get("method", "")), "for": int((f as Dictionary)["for"])})
+	if not any:
+		return null
+	return {"day": _fc_day, "periods": out, "pending": _fc_stale.count(true)}
+
+
+static func _open(fig: int) -> int:
+	return LINES - ForecastScript.lines_right(fig, 0)
+
+
+func _score_view() -> Variant:
+	if _score_dirty:
+		_score_dirty = false
+		var r: Dictionary = ForecastScript.running(history.forecasts(), HORIZON)
+		_score = null if int(r["n"]) == 0 else {"lines_right": float(r["mean"]), "of": LINES, "n": int(r["n"])}
+	return _score
+
+
+# -- the cast -----------------------------------------------------------------------
+
+## THE ACT cast: Hexy's figure now cast with the motion sensor's noise of the
+## last second -- the live senses' rows (`live`, scripts/logic/senses/live.gd)
+## up to `now_ms` on the ring's clock -- (Cast.noise_cast through
+## OracleForecast.cast), kept.
+func cast_tapped(present: Variant, live: Object, now_ms: int) -> Dictionary:
+	if not (present is int):
+		return {"ok": false, "reason": "no figure now: Hexy's lines are not read"}
+	var rows: Array = live.rows_between(now_ms - NOISE_MS, now_ms) if is_instance_valid(live) else []
+	var noise: PackedByteArray = noise_of(rows)
+	if noise.is_empty():
+		return {"ok": false, "reason": "no motion noise: the motion sensor gave no row in the last second"}
+	var t: int = ForecastScript.hour_index(clock.local_day_index(), clock.local_seconds_of_day() / 3600)
+	var rec: Dictionary = ForecastScript.cast(int(present), noise, t)
+	if rec.is_empty():
+		return {"ok": false, "reason": "the motion noise was flat: no cast"}
+	var kept: bool = history.add_cast(rec)
+	_cast = rec
+	return {"ok": true, "reason": "cast: %d becomes %d" % [int(rec["from"]), int(rec["figure"])], "cast": rec.duplicate(true),
+		"kept": kept}
+
+
+## The noise of motion rows: the lowest byte of each reading as a 32-bit float
+## (its least significant mantissa bits, where a still sensor jitters), in row
+## order. Empty with no motion row.
+static func noise_of(rows: Array) -> PackedByteArray:
+	var out: PackedByteArray = PackedByteArray()
+	var word: PackedByteArray = PackedByteArray()
+	word.resize(4)
+	for r: Variant in rows:
+		var m: Variant = (r as Dictionary).get("motion") if r is Dictionary else null
+		if not (m is Array) or (m as Array).size() != 6:
+			continue
+		for v: Variant in m:
+			word.encode_float(0, float(v))
+			out.append(word[0])
+	return out
+
+
+# -- the birth ----------------------------------------------------------------------
+
+## THE ACT birth_set {date: "YYYY-MM-DD", hour: "HH:MM", place: the UTC offset
+## at the birth, "-03:00" / "UTC+5:30" / "Z", or minutes east as a number}.
+## The phone holds no list of places, so a place name is refused (B17: a zone
+## list turning a place into an offset is not built). Kept on the phone only.
+func birth_set(args: Dictionary) -> Dictionary:
+	var date: Array = _date_of(args.get("date"))
+	if date.is_empty():
+		return {"ok": false, "reason": "a birth date is YYYY-MM-DD"}
+	var hm: Array = _time_of(args.get("hour"))
+	if hm.is_empty():
+		return {"ok": false, "reason": "a birth hour is HH:MM"}
+	var offset: Variant = offset_of(args.get("place"))
+	if offset == null:
+		return {"ok": false, "reason": "a birth place is given as its UTC offset at the birth (for example -03:00): the phone holds no list of places"}
+	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
+	if fig.has("refused"):
+		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
+	if not SafeWriteScript.write_json(birth_path, {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}):
+		return {"ok": false, "reason": "the birth could not be kept on the phone: unsaved"}
+	_birth = fig
+	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view()}
+
+
+func _load_birth() -> void:
+	var got: Dictionary = SafeWriteScript.read_json(birth_path)
+	if not bool(got.get("ok", false)) or not (got.get("value") is Dictionary):
+		return
+	var doc: Dictionary = got["value"]
+	var given: Variant = doc.get("given")
+	if String(doc.get("kind", "")) != BIRTH_KIND or not (given is Dictionary):
+		return
+	var date: Array = _date_of((given as Dictionary).get("date"))
+	var hm: Array = _time_of((given as Dictionary).get("time"))
+	var offset: Variant = offset_of((given as Dictionary).get("utc_offset_minutes"))
+	if date.is_empty() or hm.is_empty() or offset == null:
+		return
+	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
+	if not fig.has("refused"):
+		_birth = fig
+
+
+func _birth_bits() -> Variant:
+	if _birth.is_empty():
+		return null
+	return int(((_birth["personality"] as Dictionary)["sun"] as Dictionary)["bits"])
+
+
+func _birth_view() -> Variant:
+	if _birth.is_empty():
+		return null
+	var sun: Dictionary = (_birth["personality"] as Dictionary)["sun"]
+	var d: Dictionary = _birth["design"]
+	var has_design: bool = not is_nan(float(d["jd"]))
+	var design: Variant = null
+	if has_design:
+		var ds: Dictionary = d["sun"]
+		design = {"figure": int(ds["bits"]), "king_wen": int(ds["king_wen"]), "line": int(ds["line"]),
+			"unix": int(round(float(d["unix"]))), "days_before": float(d["days_before_birth"])}
+	return {"figure": int(sun["bits"]), "king_wen": int(sun["king_wen"]), "line": int(sun["line"]),
+		"design": design, "profile": String(_birth["profile"]) if has_design else null,
+		"given": (_birth["given"] as Dictionary).duplicate()}
+
+
+## [year, month, day] of "YYYY-MM-DD", [] when it is not one (the ranges are
+## BirthFigure's to refuse).
+static func _date_of(v: Variant) -> Array:
+	if not (v is String):
+		return []
+	var parts: PackedStringArray = String(v).strip_edges().split("-")
+	if parts.size() != 3:
+		return []
+	for p in parts:
+		if not p.is_valid_int() or p.begins_with("+"):
+			return []
+	return [parts[0].to_int(), parts[1].to_int(), parts[2].to_int()]
+
+
+## [hour, minute] of "HH:MM" (or a whole hour), [] when it is not one.
+static func _time_of(v: Variant) -> Array:
+	if v is int:
+		return [int(v), 0]
+	if not (v is String):
+		return []
+	var parts: PackedStringArray = String(v).strip_edges().split(":")
+	if parts.size() != 2 or not parts[0].is_valid_int() or not parts[1].is_valid_int():
+		return []
+	return [parts[0].to_int(), parts[1].to_int()]
+
+
+## Minutes east of UTC of "+HH:MM", "-HH", "UTC-3", "GMT+05:30", "Z" or "UTC"; a
+## number is taken as minutes. null when it is not an offset (a place name).
+static func offset_of(v: Variant) -> Variant:
+	if v is int:
+		return int(v)
+	if v is float and is_finite(float(v)) and float(v) == floorf(float(v)):
+		return int(v)
+	if not (v is String):
+		return null
+	var s: String = String(v).strip_edges().to_upper()
+	if s == "Z" or s == "UTC" or s == "GMT":
+		return 0
+	var re: RegEx = RegEx.create_from_string("^(?:UTC|GMT)?\\s*([+-])(\\d{1,2})(?::?(\\d{2}))?$")
+	var m: RegExMatch = re.search(s)
+	if m == null:
+		return null
+	var minutes: int = m.get_string(2).to_int() * 60 + (m.get_string(3).to_int() if m.get_string(3) != "" else 0)
+	return -minutes if m.get_string(1) == "-" else minutes
+
+
+# -- the dials ----------------------------------------------------------------------
+
+## The three figures and their three distances (see the header).
+static func dial_figures(me: Variant, world: Variant, hexy: Variant) -> Dictionary:
+	var read: Dictionary = DialsScript.read(me, hexy, world)
+	var dials: Dictionary = {}
+	for name: String in DialsScript.DIALS:
+		var p: Dictionary = read[name]
+		var on: bool = bool(p["present"])
+		dials[name] = {"distance": int(p["count"]) if on else null, "lines": (p["lines"] as Array).duplicate(),
+			"mask": int(p["mask"]) if on else null}
+	return {"me": me if DialsScript.is_figure(me) else null, "world": world if DialsScript.is_figure(world) else null,
+		"hexy": hexy if DialsScript.is_figure(hexy) else null, "dials": dials, "checks": DialsScript.checks(read)}

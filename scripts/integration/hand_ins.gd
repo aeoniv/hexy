@@ -63,9 +63,13 @@ extends RefCounted
 ## brain loads, so q6 is handed nothing.
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
-## of these yet -- its Senses has no store and no bus, and no HexyAddon is
-## loaded; (s7) the six lines are fed by the ring's actions through
-## Senses.feed_addons, see scripts/integration/actions.gd):
+## of these yet -- its Senses has no store and no bus; (s7) the six lines are
+## fed by the ring's actions through Senses.feed_addons, see
+## scripts/integration/actions.gd). (W-b) The script add-ons are loaded by
+## scripts/integration/addon_host.gd (HexyAddons.load_all) on a bus of their
+## own -- a HexyTopic and a Broker, the two keys an add-on reads -- that
+## neither the brain nor the store is on, so no add-on Sense reaches a line;
+## the test fixture addons/hexy_example is never put on it:
 ##   Senses.bind(store) / bind_bus(topic)        journal HexyStore / mesh HexyTopic
 ##   IxBodyAdapter.bind_deps(broker, consent)    mesh Broker / Consents.resolve
 ##   IxLocAdapter.bind_deps(consent, place_sink) (B3) bound by the ring's actions
@@ -74,8 +78,10 @@ extends RefCounted
 ##                                               the shell's place, no sink
 ##   MicBandFeed.session                         (B3, D34) the mic's holder now,
 ##                                               "sound_skill" | "shared_act" | "";
-##                                               none in this build, so it stays
-##                                               closed
+##                                               not bound: (W-b) a sound skill
+##                                               holds the microphone through
+##                                               actions.gd hold_mic, from its
+##                                               start to its stop
 ## (B3) THE ONE REQUESTER: none of the above asks the OS for a permission;
 ## only the shell's allow_all does (scripts/integration/actions.gd).
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
@@ -95,10 +101,12 @@ extends RefCounted
 ## equal to MnnRuntime.REQUIRES by tests/voice/test_voice_hand_ins.gd and
 ## tests/voice/test_connectome_plugin_compatibility_voice.gd.
 ##
-## >>> OFFLINE RULE: the shell may call ModelFetch.ensure(key) / ensure_all()
-## >>> (or any fetch) ONLY from an explicit user action (a tap on "download the
-## >>> pack"); never at boot, on a timer, or from wire(). tests/voice/test_offline.gd
-## >>> scans scripts/ for it.
+## >>> OFFLINE RULE: the shell may call ModelFetch.ensure(tier) (or any fetch)
+## >>> ONLY from an explicit user action: (W-b) the act download {pack: "voice"
+## >>> | "finder"}, whose one door is scripts/integration/packs.gd
+## >>> download_requested (one ModelFetch, one download at a time; the voice
+## >>> size by the memory gate); never at boot, on a timer, on a tick, or from
+## >>> wire(). tests/voice/test_offline.gd scans scripts/ for it.
 ##
 ## >>> THE MESH RULE (B6, D35, D37; replaces the old "only a tap starts the
 ## >>> mesh"): the mesh starts with the app, with no tap -- it waits for
@@ -106,7 +114,8 @@ extends RefCounted
 ## >>> link is the ixmesh plugin (Nearby: Bluetooth and the Wi-Fi radio directly
 ## >>> between phones); nothing goes to the internet and nothing through a
 ## >>> router. The app opens no socket of its own; the one internet use in the
-## >>> whole app is the voice model's download (scripts/logic/voice/model_fetch.gd,
+## >>> whole app is the models' download, the voice pack and the finder's
+## >>> model, each by the act download (scripts/logic/voice/model_fetch.gd,
 ## >>> D40). tests/mesh/test_no_surprise_network.gd pins it.
 
 const OracleTendencyScript = preload("res://scripts/logic/q6/oracle_tendency.gd")

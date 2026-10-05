@@ -144,6 +144,9 @@ const IDS: PackedStringArray = [
 	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
 	"link_request", "share_send", "share_keep", "share_refuse",
 	"download", "setting_set", "prompt", "leave", "open_settings",
+	# (wire-b)
+	"cast", "birth_set",
+	# (wire-b end)
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
@@ -378,6 +381,9 @@ func before_sample(now_ms: int) -> void:
 	elif not mic and live.mic_open():
 		live.close_mic()
 	live.poll(now_ms)
+	# (wire-b)
+	_sound_step(now_ms)
+	# (wire-b end)
 
 
 ## (D34) Hold or release the microphone for `reason` (a sound skill, a shared
@@ -391,6 +397,138 @@ func hold_mic(reason: String, on: bool) -> void:
 
 func mic_held() -> bool:
 	return not _mic_holds.is_empty()
+
+
+# (wire-b)
+## (W-b, D34) THE MICROPHONE DURING A SOUND SKILL. A teach whose wanted senses
+## name sound (teach_start {senses: [..., "sound"]}) and the practice of a
+## saved skill that carries sound (learn_start) hold the microphone from their
+## start to their stop -- teach_finish or teach_discard; the practice's last
+## learn_done or learn_skip -- each under its own reason, and nothing else
+## does (the card of Allow all: "the microphone is used only during a sound
+## skill or a shared act"). The microphone opens on the next tick and its
+## first level comes a moment later, and a row without sound would drop the
+## sense from the skill (practice.gd teach_save) or refuse the practice, so a
+## start waits for the sound to read: it is made on the first tick the sound
+## reads, or given up after SOUND_WAIT_MS with the microphone's why. Not
+## granted: nothing is held and the practice answers as it would. The tick's
+## sound_skill (sound_skill_view) says where each kind stands.
+const SOUND_WAIT_MS: int = 3000
+const SOUND_HOLD: Dictionary = {"teach": "sound skill: teach", "learn": "sound skill: learn"}
+## kind -> {state: "opening" | "on", at_ms, id, args}
+var _sound: Dictionary = {}
+## kind -> why its last start was refused (the practice's or the microphone's)
+var _sound_why: Dictionary = {}
+## True while the seam is re-entered for an act this block took.
+var _wb_through: bool = false
+
+
+## The acts lane W-b routes (download, cast, birth_set) and the starts and
+## stops of a sound skill; null for any other act, which runs as before.
+func _wire_b_act(id: String, args: Dictionary) -> Variant:
+	var r: Object = ring()
+	if r == null and ["download", "cast", "birth_set"].has(id):
+		return {"ok": false, "reason": "the ring is gone"}
+	match id:
+		"download":
+			return r.pack_fetch.download_requested(String(args.get("pack", "")))
+		"cast":
+			return r.tick_time.cast_tapped(r.last_tick.get("X"), live, _now_ms)
+		"birth_set":
+			return r.tick_time.birth_set(args)
+		"teach_start":
+			if args.get("senses") is Array and (args.get("senses") as Array).has("sound"):
+				return _sound_start("teach", id, args)
+		"learn_start":
+			var rec: Dictionary = skill_store.by_name(String(args.get("skill", "")))
+			if rec.is_empty():
+				rec = skill_store.by_id(String(args.get("skill", "")))
+			if (rec.get("senses", []) as Array).has("sound"):
+				return _sound_start("learn", id, args)
+		"teach_finish", "teach_discard":
+			if _sound.has("teach"):
+				return _sound_stop("teach", id, args)
+		"learn_done", "learn_skip":
+			if _sound.has("learn"):
+				return _sound_stop("learn", id, args)
+	return null
+
+
+## The act as the seam runs it (re-entered past this block).
+func _wb_act(id: String, args: Dictionary) -> Dictionary:
+	_wb_through = true
+	var out: Dictionary = act(id, args)
+	_wb_through = false
+	return out
+
+
+func _sound_start(kind: String, id: String, args: Dictionary) -> Dictionary:
+	if _sound.has(kind) and String((_sound[kind] as Dictionary)["state"]) == "opening":
+		return {"ok": false, "reason": "the microphone is opening"}
+	if not _granted("sound") or _sound.has(kind):
+		return _wb_act(id, args)
+	hold_mic(String(SOUND_HOLD[kind]), true)
+	_sound_why.erase(kind)
+	if live_senses().has("sound"):
+		return _sound_begin(kind, id, args)
+	_sound[kind] = {"state": "opening", "at_ms": _now_ms, "id": id, "args": args.duplicate(true)}
+	return {"ok": true, "reason": "opening the microphone", "opening": true}
+
+
+## The start itself, the sound reading: on, or refused and the hold released.
+func _sound_begin(kind: String, id: String, args: Dictionary) -> Dictionary:
+	var out: Dictionary = _wb_act(id, args)
+	if bool(out.get("ok", false)):
+		_sound[kind] = {"state": "on", "at_ms": _now_ms}
+	else:
+		_sound.erase(kind)
+		_sound_why[kind] = String(out.get("reason", ""))
+		hold_mic(String(SOUND_HOLD[kind]), false)
+	return out
+
+
+## A stop of a sound skill: the act runs, and the hold goes once the skill is
+## no longer open (a stop during the wait gives the wait up).
+func _sound_stop(kind: String, id: String, args: Dictionary) -> Dictionary:
+	var opening: bool = String((_sound[kind] as Dictionary)["state"]) == "opening"
+	var out: Dictionary = _wb_act(id, args)
+	var t: Variant = practice.teach_state(_now_ms)
+	var still: bool = (t != null and String((t as Dictionary)["state"]) != "finished") if kind == "teach" \
+		else practice.learn_state(_now_ms) != null
+	if opening or not still:
+		_sound.erase(kind)
+		hold_mic(String(SOUND_HOLD[kind]), false)
+	return out
+
+
+## Each tick, after the live poll: a start waiting for the sound is made once
+## it reads, or given up.
+func _sound_step(now_ms: int) -> void:
+	for kind: String in _sound.keys():
+		var s: Dictionary = _sound[kind]
+		if String(s["state"]) != "opening":
+			continue
+		if live_senses().has("sound"):
+			_sound_begin(kind, String(s["id"]), s["args"] as Dictionary)
+		elif now_ms - int(s["at_ms"]) > SOUND_WAIT_MS or not _granted("sound"):
+			_sound.erase(kind)
+			hold_mic(String(SOUND_HOLD[kind]), false)
+			_sound_why[kind] = String(live.sound_reading(now_ms).get("absent", "the microphone gave no level"))
+
+
+## The tick's sound_skill: {teach, learn}, each null (none), {state: "opening"
+## | "on", why: null} or {state: "refused", why}.
+func sound_skill_view() -> Dictionary:
+	var out: Dictionary = {}
+	for kind: String in SOUND_HOLD:
+		if _sound.has(kind):
+			out[kind] = {"state": String((_sound[kind] as Dictionary)["state"]), "why": null}
+		elif _sound_why.has(kind):
+			out[kind] = {"state": "refused", "why": _sound_why[kind]}
+		else:
+			out[kind] = null
+	return out
+# (wire-b end)
 
 
 # -- motion and compass, into the brain (B3, D32) -----------------------------------
@@ -1260,6 +1398,12 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		return {"ok": false, "reason": "not built: %s" % id}
 	_packs = {}  # an action may change what is on the device
 	_rows_dirty = true
+	# (wire-b)
+	if not _wb_through:
+		var wired: Variant = _wire_b_act(id, args)
+		if wired != null:
+			return wired
+	# (wire-b end)
 	match id:
 		# (wire-a)
 		"skill_request", "skill_confirm", "skill_refuse", "skill_retry":
