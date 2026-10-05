@@ -43,6 +43,8 @@ const GRID: int = 8
 var on_gesture: Callable = Callable()
 var model: Object = null
 var u: float = 1.0
+## The rings' layout in CSS px, handed in by ui/screen.gd (frame_geometry.ring_layout).
+var ring: Dictionary = {}
 var edge: float = 0.0
 var half: float = 0.0
 var centre: Vector2 = Vector2.ZERO

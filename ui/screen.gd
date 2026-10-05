@@ -4,28 +4,36 @@ extends Control
 ##   dials   88 px   ui/dials_band.gd  human | world | hexy + the gear
 ##   title   top 90  the state's name ("01 Hexy"), 600 10px mono, muted
 ##   scene   fills   ui/cube_view.gd   the 3D cube, the core in 01
-##   chat    150 px  ui/chat_band.gd   line · card · prompt
+##   chat    176 px  ui/chat_band.gd   line · card · prompt
 ## and in 08 the settings panel (ui/out_panel.gd) over the scene, inset 176
 ## 16 (band) 16, with the dials drawn large. The background is the frame's
 ## radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%); the chat
 ## band rgba(6,10,18,0.92) under a 1 px rgba(56,189,248,0.18) rule.
-## One unit for every size: u = min(width / 400, height / 890), the
-## prototype's CSS px scaled to the display. The dials, title, chat and panel
-## sit in a 400 u column, centred; the scene is the whole rect between the
-## bands. The screen holds no state: it draws the model it is handed
+## One unit for every size: u = min(width / 412, height / 840), the
+## prototype's CSS px scaled to the display, never under 1 (a screen smaller
+## than the design phone is laid out 1:1, as the console lays out a 360 x 740
+## phone: its rings shrink, its words do not). The dials, chat and panel sit
+## in a 412 u column, centred; the scene is the whole rect between the bands.
+## THE RINGS' SIZES (face-f): one layout, ui/frame_geometry.gd ring_layout of
+## the column's scene in CSS px (the column less its 1 px border, between the
+## bands), scaled by u: at 412 x 840 the scene is 410 x 574 (hours 196, seats
+## 168, needs 124, creature 108, the face's disc 232); at 360 x 740 it is
+## 358 x 474 (170, 142, 98, 82, 180). No radius is written anywhere else. The screen holds no state: it draws the model it is handed
 ## (scripts/integration/screen_model.gd) and hands every gesture back to it.
 ## Keys 1-8 jump to that state (interface.keys).
 
 const Kit = preload("res://ui/kit.gd")
+const FrameGeometry = preload("res://ui/frame_geometry.gd")
 const DialsBand = preload("res://ui/dials_band.gd")
 const CubeView = preload("res://ui/cube_view.gd")
 const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
 
-const DESIGN_W: float = 400.0
-const DESIGN_H: float = 890.0
-const DIALS_H: float = 88.0
-const CHAT_H: float = 150.0
+## The design phone (CSS px) and its two bands: the kit's numbers.
+const DESIGN_W: float = 412.0
+const DESIGN_H: float = 840.0
+const DIALS_H: float = FrameGeometry.DIALS_BAND
+const CHAT_H: float = FrameGeometry.CHAT_BAND
 
 var model: Object = null
 var dials: Control
@@ -35,6 +43,8 @@ var out: Control
 var title_label: Label
 var u: float = 1.0
 var column: Rect2 = Rect2()
+## The rings' layout in CSS px (frame_geometry.ring_layout of the scene): x u for px.
+var ring: Dictionary = {}
 ## >= 0: the keyboard height to lay out for (tests); < 0: the OS's.
 var keyboard_override: float = -1.0
 var _kb_h: float = 0.0
@@ -91,7 +101,7 @@ func _notification(what: int) -> void:
 
 
 func layout() -> void:
-	u = maxf(0.25, minf(size.x / DESIGN_W, size.y / DESIGN_H))
+	u = maxf(1.0, minf(size.x / DESIGN_W, size.y / DESIGN_H))
 	var w: float = minf(size.x, DESIGN_W * u)
 	column = Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
 	var big: bool = model != null and int(model.get("state")) == 8
@@ -107,12 +117,20 @@ func layout() -> void:
 	chat.size = Vector2(w, ch)
 	cube.position = Vector2(0, dh)
 	cube.size = Vector2(size.x, maxf(0.0, chat_top - dh))
+	ring = scene_layout(w, chat_top - dh)
+	cube.set("ring", ring)
 	out.position = Vector2(column.position.x + 16.0 * u, 176.0 * u)
 	out.size = Vector2(w - 32.0 * u, maxf(0.0, chat_top - 176.0 * u))
 	title_label.position = Vector2(column.position.x, 90.0 * u)
 	title_label.size = Vector2(w, 14.0 * u)
 	title_label.add_theme_font_size_override("font_size", maxi(6, int(round(10.0 * u))))
 	chat.call("layout", u)
+
+
+## The rings' layout of a column `w` px wide over a scene `h` px high: the
+## kit's ring_layout of the scene in CSS px (less the 1 px border each side).
+func scene_layout(w: float, h: float) -> Dictionary:
+	return FrameGeometry.ring_layout(w / u - 2.0 * FrameGeometry.BORDER, h / u - 2.0 * FrameGeometry.BORDER)
 
 
 ## The soft keyboard's height in this screen's units (0 when closed, and on
