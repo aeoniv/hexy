@@ -347,6 +347,17 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	var wrong_type := _fixture(on, "", "").replace("android:foregroundServiceType=\"connectedDevice\"",
 		"android:foregroundServiceType=\"microphone\"")
 	check(_has(_merged_problems(wrong_type, on), "foregroundServiceType"), "the keep service cannot take the microphone type")
+	var keep_line := "<service android:name=\"com.ix64.hexy.mnn.HexyKeepService\" android:exported=\"false\" android:foregroundServiceType=\"connectedDevice\" />"
+	if on.has("ixmnn"):
+		var good_keep := _fixture(on, "", "")
+		check(_has(_merged_problems(good_keep.replace(keep_line, ""), on), "HexyKeepService must occur once"),
+			"the missing keep service is refused")
+		check(_has(_merged_problems(good_keep.replace(keep_line, keep_line + keep_line), on), "HexyKeepService must occur once"),
+			"two keep service records are refused")
+		check(_has(_merged_problems(good_keep.replace("connectedDevice\" />", "connectedDevice|microphone\" />"), on), "foregroundServiceType"),
+			"two types on the keep service are refused")
+		check(_has(_merged_problems(good_keep.replace(keep_line, keep_line.replace("android:exported=\"false\"", "android:exported=\"true\"")), on), "HexyKeepService must occur once"),
+			"an exported keep service is refused")
 	var stray := _fixture(on, "", "").replace("</application>",
 		"<activity android:name=\"com.example.Tracker\" android:exported=\"false\" /></application>")
 	check(_has(_merged_problems(stray, on), "named nowhere"), "an activity a library adds and nobody named is refused")
@@ -642,8 +653,10 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 			bad.append("service %s has forbidden foregroundServiceType %s" % [String(a.get("android:name", "")), String(a["android:foregroundServiceType"])])
 	var keep_services := AndroidXml.find(els, "application/service").filter(
 		func(e: Dictionary) -> bool: return String((e["attrs"] as Dictionary).get("android:name", "")) == "com.ix64.hexy.mnn.HexyKeepService")
-	if on.has("ixmnn") and (keep_services.size() != 1 or String((keep_services[0]["attrs"] as Dictionary).get("android:foregroundServiceType", "")) != "connectedDevice"):
-		bad.append("HexyKeepService must occur once with foregroundServiceType connectedDevice")
+	if on.has("ixmnn") and (keep_services.size() != 1
+			or String((keep_services[0]["attrs"] as Dictionary).get("android:foregroundServiceType", "")) != "connectedDevice"
+			or String((keep_services[0]["attrs"] as Dictionary).get("android:exported", "")) != "false"):
+		bad.append("HexyKeepService must occur once with foregroundServiceType connectedDevice and exported=false")
 	# The plugins: the meta-data line of each one turned on, and of no other.
 	for m in Plugins.MODULES:
 		var info := Plugins.describe(m)
