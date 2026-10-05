@@ -140,6 +140,30 @@ var _refusals: Array[String] = []
 var _fault: String = ""
 ## The web in memory contains entries absent from the readable file.
 var _pending_save: bool = false
+var exchange_run: int = 0
+var exchange_seen: Dictionary = {}
+
+func next_exchange_run() -> int:
+	if exchange_run >= WHOLE_MAX:
+		return -1
+	exchange_run += 1
+	if path != "" and not save():
+		exchange_run -= 1
+		return -1
+	return exchange_run
+
+func observe_exchange_run(peer: String, run: int) -> bool:
+	var previous: int = int(exchange_seen.get(peer, 0))
+	if run <= previous:
+		return run == previous
+	exchange_seen[peer] = run
+	if path != "" and not save():
+		if previous == 0:
+			exchange_seen.erase(peer)
+		else:
+			exchange_seen[peer] = previous
+		return false
+	return true
 
 
 ## `p_name` is the name its person gave this Hexy (a label only); `key` is this
@@ -895,7 +919,8 @@ func _drop(id: String) -> void:
 func save() -> bool:
 	if path == "" or _fault != "":
 		return false
-	var written: bool = SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": []})
+	var written: bool = SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": [],
+		"exchange_run": exchange_run, "exchange_seen": exchange_seen})
 	if written:
 		_pending_save = false
 	return written
@@ -924,6 +949,9 @@ func load_web() -> Dictionary:
 		damaged["loaded"] = 0
 		return damaged
 	var rows: Array = read["rows"]
+	exchange_run = maxi(exchange_run, int(read.get("exchange_run", 0)))
+	for peer: String in (read.get("exchange_seen", {}) as Dictionary):
+		exchange_seen[peer] = maxi(int(exchange_seen.get(peer, 0)), int(read.exchange_seen[peer]))
 	var on_disk: Dictionary = {}
 	for row: Dictionary in rows:
 		on_disk[String(row["id"])] = true
@@ -957,6 +985,13 @@ func _read_web(file: String) -> Dictionary:
 	var doc: Dictionary = value
 	if not is_whole(doc.get("v")) or int(doc["v"]) != VERSION or not (doc.get("entries") is Array) or not (doc.get("waiting") is Array):
 		return {"ok": false, "error": "wrong wallet fields"}
+	if not is_whole(doc.get("exchange_run", 0)) or int(doc.get("exchange_run", 0)) < 0:
+		return {"ok": false, "error": "invalid exchange run"}
+	if not doc.get("exchange_seen", {}) is Dictionary:
+		return {"ok": false, "error": "invalid exchange seen"}
+	for peer: String in (doc.get("exchange_seen", {}) as Dictionary):
+		if not is_whole((doc.exchange_seen as Dictionary)[peer]) or int(doc.exchange_seen[peer]) < 0:
+			return {"ok": false, "error": "invalid exchange seen"}
 	var rows: Array = (doc["entries"] as Array).duplicate()
 	rows.append_array(doc["waiting"] as Array)
 	var held: Dictionary = _by_id
@@ -968,7 +1003,8 @@ func _read_web(file: String) -> Dictionary:
 	_dirty = was_dirty
 	if not valid:
 		return {"ok": false, "error": "invalid wallet entry"}
-	return {"ok": true, "rows": rows}
+	return {"ok": true, "rows": rows, "exchange_run": int(doc.get("exchange_run", 0)),
+		"exchange_seen": doc.get("exchange_seen", {})}
 
 
 ## The file is there and cannot be read: the web held stays as it is, and

@@ -33,10 +33,11 @@ static func check(rec: Dictionary) -> String:
 				return "a column has invalid %s" % field
 		for field: String in ["kc_index", "kc_weight", "kc_index_minus", "kc_weight_minus",
 				"proto", "proto_scale", "proto_offset"]:
-			if column.has(field) and column[field] != null and not _numbers(column[field]):
+			if column.has(field) and not _numbers(column[field]):
 				return "a column has invalid %s" % field
-		if column.has("proto_q") and not column["proto_q"] is String:
-			return "a column has invalid proto_q"
+		for field: String in ["engine", "version", "pack_hash", "proto_q"]:
+			if column.has(field) and not column[field] is String:
+				return "a column has invalid %s" % field
 	return ""
 
 
@@ -47,3 +48,18 @@ static func _numbers(value: Variant) -> bool:
 		if not item is int and not item is float:
 			return false
 	return true
+
+## `brain` is FlySkillMemory.state() for this record's channel count.
+static func check_brain(rec: Dictionary, brain: Dictionary) -> String:
+	if brain.is_empty():
+		return "brain not ready"
+	for value: Variant in rec.get("columns", []):
+		if not value is Dictionary:
+			return "a column is not a record"
+		var column: Dictionary = value
+		if not String(column.get("version", "")) in ["hexy/mb-skill/1", "hexy/mb-skill/2", "hexy/mb-skill/3"]:
+			return "unsupported brain record"
+		for field: String in ["engine", "pack_hash", "seed", "channels", "samples", "kc_count"]:
+			if not column.has(field) or not brain.has(field) or column[field] != brain[field]:
+				return "brain %s mismatch" % field
+	return ""

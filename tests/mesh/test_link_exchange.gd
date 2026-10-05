@@ -93,6 +93,7 @@ func _initialize() -> void:
 	Clock.use(clock)
 	_wallet()
 	_skill(dir)
+	_late_teacher(dir)
 	_review(dir)
 	_air_mesh(dir)
 	Clock.use(null)
@@ -172,8 +173,8 @@ func _wallet() -> void:
 	var xd := WalletExchange.new(small.b, d)
 	var reasons: Array = []
 	xd.refused.connect(func(_peer: String, why: Array) -> void: reasons.append_array(why))
-	xd.hear(a.me, {"m": "sum", "p": 0, "ids": [String(valid.id)]})
-	xd.hear(a.me, {"m": "give", "p": 0, "b": 0, "entries": [malformed, orphan, valid]})
+	xd.hear(a.me, {"m": "sum", "run": 1, "p": 0, "ids": [String(valid.id)]})
+	xd.hear(a.me, {"m": "give", "run": 1, "p": 0, "b": 0, "entries": [malformed, orphan, valid]})
 	check(d.has(String(valid.id)) and not d.has(String(orphan.id)) and reasons.size() == 2,
 		"bad signature and unknown parent are refused alone; good entry merges")
 
@@ -192,6 +193,87 @@ func _restore_partial(rec: Dictionary) -> Dictionary:
 	_restored.append(rec)
 	return {"ok": false, "reason": "second column failed"}
 
+func _late_teacher(dir: String) -> void:
+	var teacher := Tangle.new("late-T", Keys.key(3))
+	var learner := Tangle.new("late-L", Keys.key(4), dir.path_join("late_wallet.json"))
+	var pair: Dictionary = _pair(teacher, learner)
+	var teacher_store := Store.new(dir.path_join("late_teacher.json"))
+	var learner_store := Store.new(dir.path_join("late_learner.json"))
+	teacher_store.add({"id": "old", "name": "shape", "senses": ["body"], "channels": 6,
+		"steps": 1, "columns": [{"skill_id": "old#0"}]})
+	var teach := SkillExchange.new(pair.a, teacher, teacher_store, Callable(self, "_restore"))
+	var learn := SkillExchange.new(pair.b, learner, learner_store,
+		Callable(self, "_restore"), Callable(self, "_forget"))
+	var old_bytes: PackedByteArray = teach._record_bytes("shape")
+	var mint: Dictionary = Tangle.make_entry("mint", learner.me, "", 1, 1000, "late", 1790000000000,
+		["", ""], Tangle.public_of(Keys.key(4)), "late-L")
+	Tangle.sign_entry(mint, Keys.key(4))
+	learner.append(mint)
+	teacher_store.remove("old")
+	teacher_store.add({"id": "new", "name": "shape", "senses": ["body"], "channels": 6,
+		"steps": 1, "columns": [{"skill_id": "new#0"}]})
+	learn._finish(teacher.me, "late-attempt", {"peer": teacher.me, "name": "shape",
+		"bytes": old_bytes.size(), "hash": SkillExchange._hash(old_bytes), "parts": [old_bytes]})
+	check(String(learner_store.by_name("shape").get("origin_id", "")) == "old"
+		and learner.balance(learner.me) == 0,
+		"complete staged record finishes after teacher replaces the skill")
+	var unaffordable: Dictionary = JSON.parse_string(old_bytes.get_string_from_utf8()) as Dictionary
+	unaffordable["name"] = "no-coin"
+	var no_coin_bytes: PackedByteArray = JSON.stringify(unaffordable).to_utf8_buffer()
+	learn._finish(teacher.me, "no-coin-attempt", {"peer": teacher.me, "name": "no-coin",
+		"bytes": no_coin_bytes.size(), "hash": SkillExchange._hash(no_coin_bytes), "parts": [no_coin_bytes]})
+	check(learner_store.by_name("no-coin").is_empty() and not learn._staged.has("no-coin-attempt")
+		and learner.balance(learner.me) == 0,
+		"unpayable staged record is dropped without moving a coin")
+	var rebuilt := Store.new(dir.path_join("late_learner.json"))
+	check(rebuilt.load_records() and String(rebuilt.by_name("shape").get("origin_id", "")) == "old",
+		"received record survives store reconstruction from disk")
+	var second_mint: Dictionary = Tangle.make_entry("mint", learner.me, "", 2, 1000, "late-two", 1790000000001,
+		[String(mint.id), ""], Tangle.public_of(Keys.key(4)), "late-L")
+	Tangle.sign_entry(second_mint, Keys.key(4))
+	learner.append(second_mint)
+	(pair.wire as Wire).queue.clear()
+	var replacement: Dictionary = learn.request(teacher.me, "shape")
+	check(not bool(replacement.get("ok", false)) and String(replacement.get("reason", "")).contains("name")
+		and (pair.wire as Wire).queue.is_empty() and learner.balance(learner.me) == 1,
+		"same-name replacement is refused with reason before payment")
+	var third := Tangle.new("late-C", Keys.key(5))
+	var third_store := Store.new(dir.path_join("late_third.json"))
+	var b_rel := Relations.new(dir.path_join("late_b_rel.json"))
+	var c_rel := Relations.new(dir.path_join("late_c_rel.json"))
+	var onward: Dictionary = _pair(learner, third)
+	var b_teach := SkillExchange.new(onward.a, learner, learner_store,
+		Callable(self, "_restore"), Callable(self, "_forget"), b_rel)
+	var c_learn := SkillExchange.new(onward.b, third, third_store,
+		Callable(self, "_restore"), Callable(self, "_forget"), c_rel)
+	var third_mint: Dictionary = Tangle.make_entry("mint", third.me, "", 1, 1000, "third", 1790000000002,
+		["", ""], Tangle.public_of(Keys.key(5)), "late-C")
+	Tangle.sign_entry(third_mint, Keys.key(5))
+	third.append(third_mint)
+	var onward_bytes: PackedByteArray = b_teach._record_bytes("shape")
+	c_learn._finish(learner.me, "onward-attempt", {"peer": learner.me, "name": "shape",
+		"bytes": onward_bytes.size(), "hash": SkillExchange._hash(onward_bytes), "parts": [onward_bytes]})
+	var bwallet := WalletExchange.new(onward.a, learner)
+	var cwallet := WalletExchange.new(onward.b, third)
+	cwallet.begin(learner.me)
+	(onward.wire as Wire).flush(1000)
+	var learned_again: Dictionary = third_store.by_name("shape")
+	var credited: bool = c_learn.recognised(String(learned_again.get("id", "")))
+	(onward.wire as Wire).flush(1000)
+	check(credited and int(b_rel.counts(third.me).taught) == 1,
+		"paid re-teacher earns recognition despite having learned the skill")
+	teacher_store.add({"id": "pack-skill", "name": "pack", "senses": ["body"], "channels": 6,
+		"steps": 1, "columns": [{"skill_id": "pack-skill#0"}]})
+	var incompatible_learn := SkillExchange.new(pair.b, learner, learner_store,
+		Callable(self, "_restore"), Callable(self, "_forget"), null,
+		func(_rec: Dictionary) -> bool: return false)
+	var before_pack: int = learner.balance(learner.me)
+	var pack_ask: Dictionary = incompatible_learn.request(teacher.me, "pack")
+	(pair.wire as Wire).flush(1000)
+	check(bool(pack_ask.get("ok", false)) and learner.balance(learner.me) == before_pack
+		and learner_store.by_name("pack").is_empty(),
+		"incompatible full record never charges the learner")
+
 
 func _review(dir: String) -> void:
 	var wa := Tangle.new("review-A", Keys.key(3))
@@ -199,15 +281,48 @@ func _review(dir: String) -> void:
 	var pair: Dictionary = _pair(wa, wb)
 	var xa := WalletExchange.new(pair.a, wa)
 	var xb := WalletExchange.new(pair.b, wb)
-	xb.hear(wa.me, {"m": "sum", "run": "run-one", "p": 0, "ids": []})
+	xb.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": []})
 	(xb._in[wa.me] as Dictionary).batch = 2
-	xb.hear(wa.me, {"m": "sum", "run": "run-one", "p": 0, "ids": []})
+	xb.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": []})
 	check(int((xb._in[wa.me] as Dictionary).batch) == 2,
 		"duplicate summary preserves acknowledged batch progress")
-	xb.hear(wa.me, {"m": "sum", "run": "run-two", "p": 0, "ids": []})
-	xb.hear(wa.me, {"m": "sum", "run": "run-one", "p": 0, "ids": []})
-	check(String((xb._in[wa.me] as Dictionary).run) == "run-two",
+	xb.hear(wa.me, {"m": "sum", "run": 2, "p": 0, "ids": []})
+	xb.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": []})
+	check(int((xb._in[wa.me] as Dictionary).run) == 2,
 		"stale wallet run cannot reset a newer exchange")
+	xb.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": []})
+	check(int((xb._in[wa.me] as Dictionary).run) == 2 and xb._highest_run.size() == 1,
+		"unseen delayed older run is rejected with bounded history")
+	for run in range(3, 1003):
+		xb.hear(wa.me, {"m": "sum", "run": run, "p": 0, "ids": []})
+	check(xb._highest_run.size() == 1 and int(xb._highest_run[wa.me]) == 1002,
+		"a thousand wallet runs retain only one counter per peer")
+	var run_path: String = dir.path_join("run_wallet.json")
+	var run_web := Tangle.new("run", Keys.key(3), run_path)
+	var run_pair: Dictionary = _pair(run_web, wb)
+	var first_run := WalletExchange.new(run_pair.a, run_web)
+	first_run.begin(wb.me)
+	var first_counter: int = run_web.exchange_run
+	run_web = Tangle.new("run", Keys.key(3), run_path)
+	var run_loaded: Dictionary = run_web.load_web()
+	var second_run := WalletExchange.new(run_pair.a, run_web)
+	second_run.begin(wb.me)
+	check(bool(run_loaded.ok) and run_web.exchange_run > first_counter,
+		"wallet run counter survives reconstruction from disk")
+	var seen_path: String = dir.path_join("seen_wallet.json")
+	var seen_web := Tangle.new("seen", Keys.key(4), seen_path)
+	var seen_pair: Dictionary = _pair(wa, seen_web)
+	var seen_exchange := WalletExchange.new(seen_pair.b, seen_web)
+	seen_exchange.hear(wa.me, {"m": "sum", "run": 2, "p": 0, "ids": []})
+	seen_web = Tangle.new("seen", Keys.key(4), seen_path)
+	var seen_loaded: Dictionary = seen_web.load_web()
+	var seen_after := WalletExchange.new(seen_pair.b, seen_web)
+	seen_after.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": []})
+	check(bool(seen_loaded.ok) and int(seen_after._highest_run.get(wa.me, 0)) == 2
+		and seen_after._in.is_empty(), "receiver rejects older run after wallet reload")
+	seen_after.hear(wa.me, {"m": "sum", "run": 2, "p": 0, "ids": []})
+	check(int((seen_after._in.get(wa.me, {}) as Dictionary).get("run", 0)) == 2,
+		"receiver resumes the current run after wallet reload")
 	var pk: String = Tangle.public_of(Keys.key(3))
 	var valid: Dictionary = Tangle.make_entry("mint", wa.me, "", 1, 1000, "walk", 1790000000000,
 		["", ""], pk, "review-A")
@@ -215,14 +330,14 @@ func _review(dir: String) -> void:
 	var failed := Tangle.new("bad-disk", Keys.key(4), dir)
 	var bad_pair: Dictionary = _pair(wa, failed)
 	var receiver := WalletExchange.new(bad_pair.b, failed)
-	receiver.hear(wa.me, {"m": "sum", "run": "disk", "p": 0, "ids": [String(valid.id)]})
+	receiver.hear(wa.me, {"m": "sum", "run": 1, "p": 0, "ids": [String(valid.id)]})
 	(bad_pair.wire as Wire).queue.clear()
-	receiver.hear(wa.me, {"m": "give", "run": "disk", "p": 0, "b": 0, "entries": [valid]})
+	receiver.hear(wa.me, {"m": "give", "run": 1, "p": 0, "b": 0, "entries": [valid]})
 	check(not failed.has(String(valid.id)) and (bad_pair.wire as Wire).queue.is_empty(),
 		"unsaved wallet batch is neither advanced nor acknowledged")
 	var broken: Dictionary = valid.duplicate(true)
 	broken["sg"] = "bad"
-	receiver.hear(wa.me, {"m": "give", "run": "disk", "p": 0, "b": 0, "entries": [broken, valid]})
+	receiver.hear(wa.me, {"m": "give", "run": 1, "p": 0, "b": 0, "entries": [broken, valid]})
 	check(not failed.has(String(valid.id)) and (bad_pair.wire as Wire).queue.is_empty(),
 		"a refused entry cannot conceal an unsaved valid batch")
 	var huge: Dictionary = Tangle.make_entry("mint", wa.me, "", 2, 1000, "x".repeat(30000), 1790000000001,
@@ -236,6 +351,20 @@ func _review(dir: String) -> void:
 	var invalid: Dictionary = {"senses": ["body"], "channels": 6, "steps": 1, "columns": [null]}
 	check(RecordGate.check(invalid) != "",
 		"malformed column is refused before dictionary use")
+	invalid.columns = [{"skill_id": "bad#0", "kc_index": null}]
+	check(RecordGate.check(invalid) != "", "null KC index is refused before brain restore")
+	invalid.columns = [{"skill_id": "bad#0", "proto_scale": null}]
+	check(RecordGate.check(invalid) != "", "null prototype scale is refused before brain restore")
+	invalid.columns = [{"skill_id": "bad#0", "kc_weight": ["x"]}]
+	check(RecordGate.check(invalid) != "", "nonnumeric KC weight is refused before brain restore")
+	var brain: Dictionary = {"engine": "ffbrain-mb/1", "pack_hash": "here", "seed": 7,
+		"channels": 6, "samples": 2, "kc_count": 10}
+	var taught: Dictionary = {"columns": [{"version": "hexy/mb-skill/3", "engine": "ffbrain-mb/1",
+		"pack_hash": "elsewhere", "seed": 7, "channels": 6, "samples": 2, "kc_count": 10}]}
+	check(RecordGate.check_brain(taught, brain).contains("pack_hash"),
+		"record taught on another brain pack is refused before payment")
+	(taught.columns[0] as Dictionary)["pack_hash"] = "here"
+	check(RecordGate.check_brain(taught, brain) == "", "matching brain contract passes the prepayment gate")
 	var mint: Dictionary = valid.duplicate(true)
 	mint["by"] = wb.me
 	mint["pk"] = Tangle.public_of(Keys.key(4))
@@ -248,6 +377,19 @@ func _review(dir: String) -> void:
 	var store := Store.new(dir.path_join("review_skill.json"))
 	store.add(row)
 	var exchange := SkillExchange.new(pair.b, wb, store, Callable(self, "_restore"), Callable(self, "_forget"))
+	var incompatible: Dictionary = row.duplicate(true)
+	incompatible["name"] = "incompatible"
+	incompatible["from_peer"] = wa.me
+	var incompatible_bytes: PackedByteArray = JSON.stringify(incompatible).to_utf8_buffer()
+	var before_coin: int = wb.balance(wb.me)
+	var incompatible_exchange := SkillExchange.new(pair.b, wb, store,
+		Callable(self, "_restore"), Callable(self, "_forget"), null,
+		func(_rec: Dictionary) -> bool: return false)
+	incompatible_exchange._finish(wa.me, "incompatible-attempt", {"name": "incompatible",
+		"bytes": incompatible_bytes.size(), "hash": SkillExchange._hash(incompatible_bytes),
+		"parts": [incompatible_bytes]})
+	check(wb.balance(wb.me) == before_coin and store.by_name("incompatible").is_empty(),
+		"incompatible brain pack is refused before payment")
 	var payment: Dictionary = wb.pay(wa.me, "review-hash", [wa.me])
 	(store.by_name("review") as Dictionary)["payment_id"] = String(payment.get("id", ""))
 	var competing: Dictionary = Tangle.make_entry("pay", wb.me, wa.me, 0, 0, "other", 2,
@@ -282,7 +424,11 @@ func _review(dir: String) -> void:
 		"hash": partial_hash, "parts": [partial_bytes], "payment": String(partial_pay.get("id", ""))})
 	check(_restored.size() == before_partial and partial_store.by_name("partial").is_empty(),
 		"failed second-column restore undoes the first column")
-	var failed_store := Store.new(dir)
+	wb.path = dir.path_join("review_wallet.json")
+	wb.save()
+	var failed_path: String = dir.path_join("failed_skill")
+	DirAccess.make_dir_absolute(failed_path)
+	var failed_store := Store.new(failed_path)
 	var save_exchange := SkillExchange.new(pair.b, wb, failed_store,
 		Callable(self, "_restore"), Callable(self, "_forget"))
 	save_exchange._finish(wa.me, "save-attempt", {"name": "partial", "bytes": partial_bytes.size(),
@@ -290,25 +436,45 @@ func _review(dir: String) -> void:
 	check(failed_store.by_name("partial").is_empty() and _restored.size() == before_partial
 		and bool(wb.status(String(partial_pay.id)).get("moves", false)),
 		"failed skill write leaves no unpaid row and keeps the payment retryable")
-	failed_store.path = dir.path_join("recovered_skill.json")
-	save_exchange._finish(wa.me, "save-retry", {"name": "partial", "bytes": partial_bytes.size(),
-		"hash": partial_hash, "parts": [partial_bytes], "payment": String(partial_pay.get("id", ""))})
-	check(String(failed_store.by_name("partial").get("payment_id", "")) == String(partial_pay.id),
-		"the counted payment completes a skill after storage recovers")
+	var reloaded_wallet := Tangle.new("review-B", Keys.key(4), wb.path)
+	var reloaded_ok: Dictionary = reloaded_wallet.load_web()
+	var reloaded_store := Store.new(failed_path)
+	var resumed := SkillExchange.new(pair.b, reloaded_wallet, reloaded_store,
+		Callable(self, "_restore"), Callable(self, "_forget"))
+	reloaded_store.path = dir.path_join("recovered_skill.json")
+	var old_teacher: Peer = (pair.b as Peer).other
+	(pair.b as Peer).other = null
+	resumed.retry("save-attempt")
+	(pair.b as Peer).other = old_teacher
+	check(bool(reloaded_ok.ok) and String(reloaded_store.by_name("partial").get("payment_id", "")) == String(partial_pay.id),
+		"staged record completes after wallet and store rebuild with teacher disconnected")
+	var wa_exchange := WalletExchange.new(pair.a, wa)
+	var wb_exchange := WalletExchange.new(pair.b, wb)
+	(pair.wire as Wire).queue.clear()
+	wb_exchange.begin(wa.me)
+	(pair.wire as Wire).flush(1000)
+	check(wa.has(String(partial_pay.id)) and bool(wa.status(String(partial_pay.id)).get("moves", false)),
+		"ordinary wallet exchange delivers payment and its ancestors")
 	var teacher_store := Store.new(dir.path_join("review_teacher.json"))
 	var teacher_exchange := SkillExchange.new(pair.a, wa, teacher_store,
 		Callable(self, "_restore"), Callable(self, "_forget"))
-	(pair.wire as Wire).queue.clear()
-	(pair.b as Peer).send_wallet(wa.me, {"m": "skill_paid", "tx": "a".repeat(64), "entry": partial_pay.entry})
-	(pair.wire as Wire).flush(1000)
-	(pair.b as Peer).send_wallet(wa.me, {"m": "skill_paid", "tx": "a".repeat(64), "entry": partial_pay.entry})
-	(pair.wire as Wire).flush(1000)
-	check(wa.has(String(partial_pay.id)) and bool(wa.status(String(partial_pay.id)).get("moves", false)),
-		"missing payment ancestors are fetched before a payment counts")
+	var budget_mint: Dictionary = Tangle.make_entry("mint", wb.me, "", 5, 1000, "budget", 1790000000003,
+		["", ""], Tangle.public_of(Keys.key(4)), "review-B")
+	Tangle.sign_entry(budget_mint, Keys.key(4))
+	wb.append(budget_mint)
 	var current: Dictionary = exchange.request(wa.me, "missing")
 	var second: Dictionary = exchange.request(wa.me, "missing")
 	check(bool(current.get("ok", false)) and bool(second.get("ok", false)) and String(current.tx) != String(second.tx),
 		"repeated skill attempts have distinct identities")
+	var relaunched := SkillExchange.new(pair.b, wb, store, Callable(self, "_restore"),
+		Callable(self, "_forget"))
+	var after_restart: Dictionary = relaunched.request(wa.me, "missing")
+	check(bool(after_restart.get("ok", false)) and String(after_restart.tx) != String(current.tx),
+		"attempt nonce does not repeat at the same clock tick after restart")
+	relaunched.hear(wa.me, {"m": "skill_meta", "tx": String(current.tx), "hash": "a".repeat(64),
+		"count": 1, "bytes": 10})
+	check(String((relaunched._asks[String(after_restart.tx)] as Dictionary).get("hash", "")) == "",
+		"old attempt metadata cannot enter a restarted request")
 	var third: Dictionary = exchange.request(wa.me, "missing")
 	var fourth: Dictionary = exchange.request(wa.me, "missing")
 	var fifth: Dictionary = exchange.request(wa.me, "missing")
@@ -345,8 +511,10 @@ func _review(dir: String) -> void:
 
 
 func _skill(dir: String) -> void:
-	var teacher := Tangle.new("T", Keys.key(3))
-	var learner := Tangle.new("L", Keys.key(4))
+	var teacher_path: String = dir.path_join("teacher_wallet.json")
+	var learner_path: String = dir.path_join("learner_wallet.json")
+	var teacher := Tangle.new("T", Keys.key(3), teacher_path)
+	var learner := Tangle.new("L", Keys.key(4), learner_path)
 	var tstore := Store.new(dir.path_join("teacher.json"))
 	var lstore := Store.new(dir.path_join("learner.json"))
 	var tr := Relations.new(dir.path_join("teacher_relations.json"))
@@ -371,34 +539,37 @@ func _skill(dir: String) -> void:
 	teacher.append(mint)
 	var asked: Dictionary = l.request(teacher.me, "wave")
 	check(bool(asked.ok), "one coin permits a request")
-	(pair.wire as Wire).flush(3)
+	(pair.wire as Wire).flush(2)
 	check((pair.wire as Wire).queue.size() > 0 and lstore.by_name("wave").is_empty(),
 		"a cut before the record arrives saves no skill")
-	check(String((((pair.wire as Wire).queue[0] as Dictionary).msg as Dictionary).get("m", "")) == "skill_piece_ask",
-		"the learner asks for the first piece after payment")
+	check(String((((pair.wire as Wire).queue[0] as Dictionary).msg as Dictionary).get("m", "")) == "skill_piece_ask"
+		and learner.balance(learner.me) == 1,
+		"the learner asks for pieces before payment")
 	(pair.wire as Wire).queue.clear()  # lose one piece while the link stays up
 	(pair.a as Peer).wallet_heard.disconnect(Callable(t, "hear"))
 	(pair.b as Peer).wallet_heard.disconnect(Callable(l, "hear"))
+	teacher = Tangle.new("T", Keys.key(3), teacher_path)
+	learner = Tangle.new("L", Keys.key(4), learner_path)
+	var teacher_loaded: Dictionary = teacher.load_web()
+	var learner_loaded: Dictionary = learner.load_web()
+	tstore = Store.new(dir.path_join("teacher.json"))
+	lstore = Store.new(dir.path_join("learner.json"))
+	check(bool(teacher_loaded.ok) and bool(learner_loaded.ok) and tstore.load_records()
+		and lstore.load_records() and learner.balance(learner.me) == 1,
+		"restart rebuilds wallet and store from disk before any payment")
 	t = SkillExchange.new(pair.a, teacher, tstore, Callable(self, "_restore"), Callable(self, "_forget"), tr)
 	l = SkillExchange.new(pair.b, learner, lstore, Callable(self, "_restore"), Callable(self, "_forget"), lr)
 	asked = l.request(teacher.me, "wave")
-	check(bool(asked.get("ok", false)) and learner.balance(learner.me) == 0,
-		"a paid record request resumes after both exchanges restart")
-	l.retry(String(asked.tx))
-	var spins: int = 0
-	while not (pair.wire as Wire).queue.is_empty() and spins < 100:
-		var next: Dictionary = (pair.wire as Wire).queue[0]
-		if String((next.msg as Dictionary).get("m", "")) == "skill_paid":
-			break
-		(pair.wire as Wire).flush(1)
-		spins += 1
-	check(not (pair.wire as Wire).queue.is_empty() and learner.balance(learner.me) == 0,
-		"a cut after local payment can resume from the web")
-	(pair.wire as Wire).queue.clear()
+	check(bool(asked.get("ok", false)) and learner.balance(learner.me) == 1,
+		"an unpaid record request resumes after both exchanges restart")
 	l.retry(String(asked.tx))
 	(pair.wire as Wire).flush(1000)
+	var teacher_wallet := WalletExchange.new(pair.a, teacher)
+	var learner_wallet := WalletExchange.new(pair.b, learner)
+	learner_wallet.begin(teacher.me)
+	(pair.wire as Wire).flush(1000)
 	check(learner.balance(learner.me) == 0 and teacher.balance(teacher.me) == 1,
-		"one coin reaches the teacher on both webs")
+		"ordinary wallet exchange carries the coin to the teacher")
 	check(l._asks.is_empty(), "completed record releases its transfer budget")
 	var received: Dictionary = lstore.by_name("wave")
 	var payment_id: String = String(received.get("payment_id", ""))
@@ -411,7 +582,7 @@ func _skill(dir: String) -> void:
 	check(not lstore.by_name("wave").has("need") and not lstore.by_name("wave").has("line"),
 		"received legacy tags are absent")
 	check((pair.wire as Wire).queue.is_empty(), "skill journey has a clear end")
-	check((pair.wire as Wire).delivered < 50,
+	check((pair.wire as Wire).delivered < 100,
 		"the cut and resumed skill journey is bounded (%d messages)" % (pair.wire as Wire).delivered)
 	var before: int = teacher.ids().size()
 	l.retry(String(asked.tx))
@@ -432,14 +603,29 @@ func _skill(dir: String) -> void:
 	var reloaded := Relations.new(dir.path_join("teacher_relations.json"))
 	check(reloaded.load_records() and int(reloaded.counts(learner.me).taught) == 1,
 		"recognition count survives a relaunch")
+	var taught_key: String = "taught:%s:%s" % [learner.me, String(received.origin_id)]
+	tr._seen.erase(taught_key)
+	var relation_path: String = tr.path
+	tr.path = dir
+	(pair.wire as Wire).queue.clear()
+	t._recognition(learner.me, {"m": "skill_recognised", "skill_id": String(received.origin_id),
+		"payment": payment_id})
+	check((pair.wire as Wire).queue.is_empty() and not tr.has_recognition(learner.me,
+		String(received.origin_id), "taught"),
+		"failed teacher count write leaves recognition unacknowledged")
+	tr.path = relation_path
+	t._recognition(learner.me, {"m": "skill_recognised", "skill_id": String(received.origin_id),
+		"payment": payment_id})
+	(pair.wire as Wire).queue.clear()
 	(pair.a as Peer).wallet_heard.disconnect(Callable(t, "hear"))
 	(pair.b as Peer).wallet_heard.disconnect(Callable(l, "hear"))
 	var t_after := SkillExchange.new(pair.a, teacher, tstore, Callable(self, "_restore"), Callable(self, "_forget"), tr)
 	var l_after := SkillExchange.new(pair.b, learner, lstore, Callable(self, "_restore"), Callable(self, "_forget"), lr)
 	var again: Dictionary = l_after.request(teacher.me, "wave")
 	(pair.wire as Wire).flush(100)
-	check(bool(again.get("ok", false)) and lstore.records.size() == 1 and teacher.balance(teacher.me) == 1,
-		"paid learner fetches the same record after both exchanges restart")
+	check(not bool(again.get("ok", false)) and String(again.get("reason", "")).contains("name")
+		and lstore.records.size() == 1 and teacher.balance(teacher.me) == 1,
+		"received skill cannot be bought again")
 	# The full record has a correct hash, but its author differs from the signed sender.
 	var alien: Dictionary = Store._without_tags(row)
 	alien["from_peer"] = "someone-else"
@@ -520,6 +706,8 @@ func _air_mesh(dir: String) -> void:
 		var learn := SkillExchange.new(pb, wb, ls, Callable(self, "_restore"), Callable(self, "_forget"))
 		teach.refresh_names()
 		var asked: Dictionary = learn.request(a.fabric_id(), "nod")
+		air.flush(-1, 200)
+		xb.begin(a.fabric_id())
 		air.flush(-1, 200)
 		check(bool(asked.get("ok", false)) and not ls.by_name("nod").is_empty()
 			and wa.balance(a.fabric_id()) == 2 and wb.balance(b.fabric_id()) == 0,
