@@ -57,6 +57,10 @@ func _controls() -> void:
 		c.beacon(t, ["b"])
 		c.receive("b", {"s": t + 36000020, "e": {"a": [t, t + 36000010]}}, t + 30)
 	check(c.offset("b", 10030).get("ready", false), "four fresh narrow rounds open readiness")
+	c.discipline(["a", "b"], 10030)
+	var unready: Dictionary = c.status(10030)
+	check(not unready.ready and unready.epoch == "" and unready.instant_ms == null and unready.error_bound_ms == null,
+		"a ready peer offset without a room advertisement leaves room time absent before an epoch")
 	c.receive("b", {"s": 36011000, "e": {"a": [10000, 36010010]}}, 11010)
 	var repeated: Dictionary = c.offset("b", 11010)
 	check(repeated.get("samples", 0) == 5 and repeated.get("age_ms", 0) == 980,

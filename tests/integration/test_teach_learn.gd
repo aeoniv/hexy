@@ -7,7 +7,7 @@ extends SceneTree
 ##          with nothing recorded, save before finish, no name, a step under
 ##          3 s (the draft stays), a duplicate name, a write that fails (stays
 ##          unsaved, retry persists one skill); discard keeps nothing; a pause
-##          cuts a step; save -> one record on disk, tagged with its need
+##          cuts a step; save -> one record on disk, without need/line tags
 ##   LEARN  refused: unknown skill, a sense not live; done before the match
 ##          holds (now, after 1.5 s, on a still window); a gap in the rows
 ##          resets the hold; >= 0.7 held 2 s passes a step; the last step
@@ -161,8 +161,8 @@ func _teach(ring: Object) -> void:
 	var out: Dictionary = ring.tick(_t)
 	check(out.teach == null and out.skills.size() == 1 and out.records.size() == 1, "one skill, the draft closed")
 	var sk: Dictionary = out.skills[0]
-	check(sk.name == "wave" and sk.need == "body" and sk.line == 1 and sk.steps == 2 and sk.senses == ["body"] and sk.available,
-		"tagged with its need, its steps and senses (%s)" % str(sk))
+	check(sk.name == "wave" and sk.need == null and sk.line == null and sk.steps == 2 and sk.senses == ["body"] and sk.available,
+		"no need or line; its steps and senses remain (%s)" % str(sk))
 	var store = SkillStoreScript.new(SKILLS)
 	check(store.load_records() and store.records.size() == 1 and (store.records[0].columns as Array).size() == 2,
 		"on disk: one record with two step columns")

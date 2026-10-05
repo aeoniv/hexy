@@ -103,10 +103,9 @@ extends RefCounted
 ## connection act the mesh add-on sensed -- see commit_links: a receipt per
 ## peer per day, capped, keyed by the peer's key id and naming mine, NOT
 ## attested and so NOT fed. link_request only reports the link. share_send offers a saved
-## skill to a linked Hexy; its state moves only on the recipient's evidence
-## (ack -> delivered, Keep/Refuse -> kept/refused). share_keep imports an
-## incoming skill into this brain (same pack, or refused with why) and the
-## journal; share_refuse applies nothing. An exchange mints no receipt.
+## skill to a linked Hexy for legacy screen callers. share_keep refuses the
+## unpaid import: receiving uses the confirmed one-coin skill exchange.
+## share_refuse applies nothing. An exchange mints no receipt.
 ##
 ## PACKS (slice 7). download {pack} is NOT BUILT, honestly: neither the
 ## records nor the frozen app name a URL for the voice pack (qwen3-*-mnn) or
@@ -613,16 +612,12 @@ func _learned(r: Dictionary) -> Dictionary:
 func _skill_row(rec: Dictionary) -> Dictionary:
 	var why: String = String(_skill_why.get(String(rec.id), ""))
 	# (wire-a)
-	if not rec.has("need") or not rec.has("line"):
-		var paid: bool = skill_exchange == null or bool(skill_exchange.row_state(rec).available)
-		return {"id": String(rec.id), "name": String(rec.name), "need": null, "line": null,
-			"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
-			"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
-			"why": why if why != "" else "payment is void" if not paid else null}
-	# (wire-a end)
-	return {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
+	var paid: bool = skill_exchange == null or bool(skill_exchange.row_state(rec).available)
+	return {"id": String(rec.id), "name": String(rec.name), "need": null, "line": null,
 		"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
-		"at_ms": int(rec.get("at_ms", 0)), "available": why == "", "why": why if why != "" else null}
+		"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
+		"why": why if why != "" else "payment is void" if not paid else null}
+	# (wire-a end)
 
 
 ## The saved skills, for the tick (skills and records read the same store).
@@ -876,15 +871,15 @@ func _share_send(name: String, peer: String) -> Dictionary:
 	if rec.is_empty():
 		return {"ok": false, "reason": "no record named '%s'" % name}
 	var payload: Dictionary = {}
-	for k in ["name", "need", "line", "senses", "channels", "samples", "steps", "step_seconds", "columns"]:
+	for k in ["name", "senses", "channels", "samples", "steps", "step_seconds", "columns"]:
 		payload[k] = rec.get(k)
 	return r.mesh.send_offer(peer, String(rec.name), payload)
 
 
 ## Why a received skill record is not one this build can hold ("" = fine):
 ## the channel count must be one the live senses make (body 6, sound 1, both
-## 7) and match its senses; the line 1..6 must be its need's line; 1..16
-## steps. So no remote record makes this brain load a pack for an arbitrary
+## 7) and match its senses; 1..16 steps. A saved skill names no line.
+## So no remote record makes this brain load a pack for an arbitrary
 ## contract.
 static func _invalid_skill(rec: Dictionary) -> String:
 	var senses: Array = rec.get("senses", []) as Array if rec.get("senses") is Array else []
@@ -894,9 +889,6 @@ static func _invalid_skill(rec: Dictionary) -> String:
 	var channels: int = int(rec.get("channels", 0))
 	if not (channels in [1, 6, 7]) or channels != PracticeScript.channels_of(senses):
 		return "channels %d do not match senses %s" % [channels, str(senses)]
-	var line: int = int(rec.get("line", 0))
-	if line < 1 or line > 6 or PracticeScript.need_line(String(rec.get("need", ""))) != line:
-		return "need '%s' is not line %d" % [String(rec.get("need", "")), line]
 	var steps: int = int(rec.get("steps", 0))
 	if steps < 1 or steps > 16:
 		return "%d steps" % steps
@@ -912,39 +904,9 @@ func _share_keep(tid: String) -> Dictionary:
 		return {"ok": false, "reason": "no such incoming item"}
 	if String(inc.state) != "offered":
 		return {"ok": false, "reason": "already %s" % String(inc.state)}
-	var got: Dictionary = inc.get("record", {}) as Dictionary
 	# (wire-a)
-	if got.get("need") == null or got.get("line") == null:
-		return {"ok": false, "reason": "use skill_request to receive this skill for one coin"}
+	return {"ok": false, "reason": "use skill_request to receive this skill for one coin"}
 	# (wire-a end)
-	var name: String = String(got.get("name", inc.item))
-	if not skill_store.by_name(name).is_empty():
-		name = "%s from %s" % [name, String(inc.from_name)]
-	var id: String = "skill-%d-in-%d" % [int(wall_ms.call()), skill_store.records.size()]
-	var columns: Array = []
-	for c in got.get("columns", []):
-		var col: Dictionary = (c as Dictionary).duplicate(true)
-		var k: int = columns.size()
-		col["skill_id"] = "%s#%d" % [id, k]
-		columns.append(col)
-	var rec: Dictionary = {"id": id, "name": name, "need": String(got.get("need", "")), "line": int(got.get("line", 0)),
-		"senses": got.get("senses", []), "channels": int(got.get("channels", 0)), "samples": int(got.get("samples", 0)),
-		"steps": int(got.get("steps", 0)), "step_seconds": got.get("step_seconds", []), "at_ms": int(wall_ms.call()),
-		"columns": columns, "from": String(inc.from_name)}
-	var bad: String = _invalid_skill(rec)
-	if bad != "" or columns.size() != int(rec.steps):
-		return {"ok": false, "reason": "cannot keep it: %s" % (bad if bad != "" else "its steps and columns disagree")}
-	var restored: Dictionary = practice.skills.restore(columns, int(rec.channels))
-	if not bool(restored.ok):
-		return {"ok": false, "reason": "this brain cannot hold it: %s" % String(restored.reason)}
-	var kept: Dictionary = skill_store.add(rec)
-	if not bool(kept.ok):
-		practice.skills.forget(id, int(rec.steps), int(rec.channels))
-		return {"ok": false, "reason": String(kept.reason)}
-	_skill_why[id] = ""
-	var answered: Dictionary = r.mesh.answer(tid, "kept")
-	return {"ok": true, "reason": "kept %s from %s" % [name, String(inc.from_name)], "skill": _skill_row(rec),
-		"answered": bool(answered.ok)}
 
 
 # -- the prompt ----------------------------------------------------------------------
@@ -1473,7 +1435,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			peer.linked = bool(peer.linked) and bool(peer.direct)
 			if int(peer.wedge) < 0:
 				peer.wedge = null
-	out["room_time"] = _room_time() if on else null
+	out["room_time"] = r.mesh.room_time() if on else null
 	out["gathering"] = r.mesh.gathering() if on else null
 	out["seats"] = r.senses.seats()
 	out["radar"] = state.get("radar")
@@ -1507,14 +1469,6 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 		_mint_feed(receipt)
 	out["wallet"] = wallet_view()
 	out["exchange"] = exchange_view()
-
-## RoomClock.status currently dereferences an empty advertisement while both
-## epochs are empty. No epoch means no instant; ask the facade once it exists.
-func _room_time() -> Dictionary:
-	var mesh: Object = ring().mesh
-	if mesh.wmn.room_clock.advertisement().is_empty():
-		return {"ready": false, "epoch": "", "instant_ms": null, "error_bound_ms": null}
-	return mesh.room_time()
 
 func _gathering_id(event: Dictionary) -> String:
 	return "gathering:%s:%s:%s:%s" % [String(event.get("clock_id", "")),

@@ -220,7 +220,7 @@ func status(now: int) -> Dictionary:
 		else:
 			error = maxf(error, float(r.error_bound_ms))
 			var ad: Dictionary = _advertised.get(who, {})
-			if String(ad.get("epoch", "")) != _epoch:
+			if _epoch == "" or String(ad.get("epoch", "")) != _epoch or not ad.has("bias_ms"):
 				ready = false
 			elif absf(_bias - (float(r.offset_ms) + float(ad.bias_ms))) > float(r.error_bound_ms):
 				ready = false

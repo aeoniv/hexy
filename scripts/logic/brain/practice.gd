@@ -33,9 +33,9 @@ extends RefCounted
 ##                        >= 2 s on a fresh score; else refused with the
 ##                        match and the hold so far ("not yet, match 0.4")
 ##   skip                 next step, no credit
-## The last step passed with no step skipped is a COMPLETION: {skill, need,
-## line, senses, steps, match, held_s, completion_id} for the shell to commit
-## (the one route: commit, then feed). A skipped step means no completion.
+## The last step passed with no step skipped is a COMPLETION: {skill, name,
+## senses, steps, match, held_s, completion_id} for the shell to commit and
+## feed reward. A skill names no line. A skipped step means no completion.
 
 const SkillsScript = preload("res://scripts/logic/brain/skills.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
@@ -193,7 +193,7 @@ func teach_save(name: String, id: String, wall_ms: int) -> Dictionary:
 	if not bool(taught.ok):
 		return {"ok": false, "reason": String(taught.reason)}
 	var rec: Dictionary = {
-		"id": id, "name": name.strip_edges(), "need": String(_draft["need"]), "line": int(_draft["line"]),
+		"id": id, "name": name.strip_edges(),
 		"senses": senses, "channels": channels, "samples": SkillsScript.SAMPLES, "steps": steps.size(),
 		"step_seconds": seconds, "at_ms": wall_ms, "columns": taught.columns,
 	}
@@ -247,7 +247,7 @@ func learn_start(rec: Dictionary, live_senses: Array, now_ms: int, wall_ms: int)
 	var held: Dictionary = skills.holds(String(rec.id), int(rec.get("steps", 0)), channels)
 	if not bool(held.ok):
 		return {"ok": false, "reason": String(held.reason)}
-	_learn = {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
+	_learn = {"id": String(rec.id), "name": String(rec.name),
 		"senses": senses.duplicate(), "channels": channels, "steps": int(rec.steps), "step": 0,
 		"s": null, "scored_ms": -1, "hold_from": -1, "credited": [], "skipped": [], "why": "no window yet",
 		"wall_from": wall_ms, "from_ms": now_ms}
@@ -350,8 +350,8 @@ func _next(now_ms: int, reason: String, s: float, held: float) -> Dictionary:
 		return {"ok": true, "reason": reason + " · finished without credit (%d skipped)" % (done["skipped"] as Array).size(),
 			"finished": true}
 	return {"ok": true, "reason": reason, "finished": true, "completion": {
-		"skill": String(done["id"]), "name": String(done["name"]), "need": String(done["need"]),
-		"line": int(done["line"]), "senses": done["senses"], "steps": int(done["steps"]),
+		"skill": String(done["id"]), "name": String(done["name"]),
+		"senses": done["senses"], "steps": int(done["steps"]),
 		"match": s, "held_s": held, "from_ms": int(done["from_ms"]), "to_ms": now_ms,
 		"completion_id": "learn:%s:%d" % [String(done["id"]), int(done["wall_from"])]}}
 
