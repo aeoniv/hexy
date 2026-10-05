@@ -22,7 +22,10 @@ const ROOTS: PackedStringArray = ["res://scripts", "res://ui", "res://addons", "
 const SHELL: String = "res://scripts/integration/actions.gd"
 const REQUESTER_FUNC: String = "_allow_all"
 ## Android's ways to raise a permission dialog from Kotlin or Java.
-const KT_REQUEST: String = "requestPermissions\\(|ActivityResultContracts\\.Request(Multiple)?Permissions?\\b|PermissionsUtil\\.request"
+## (pv2) `requestPermissions?\(` takes the singular too: Godot's own
+## `godot.requestPermission(Manifest.permission.CAMERA)`, the call the
+## original's IxVoice, IxBody and IxFinder made and pv1 removed by hand.
+const KT_REQUEST: String = "requestPermissions?\\s*\\(|ActivityResultContracts\\.Request(Multiple)?Permissions?\\b|PermissionsUtil\\.request"
 
 var failed: bool = false
 
@@ -165,6 +168,14 @@ func _controls() -> void:
 		and not _kt_requests("x.kt", "\tval one = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }").is_empty()
 		and not _kt_requests("x.kt", "\tPermissionsUtil.requestPermission(\"RECORD_AUDIO\", activity)").is_empty(),
 		"control: ActivityCompat, ActivityResultContracts and Godot's PermissionsUtil requests are caught")
+	# (pv2) the original's three calls, verbatim, and the singular with a space.
+	check(not _kt_requests("x.kt", "\t\t\tgodot.requestPermission(Manifest.permission.CAMERA)").is_empty()
+		and not _kt_requests("x.kt", "\t\t\tgodot.requestPermission(Manifest.permission.RECORD_AUDIO)").is_empty()
+		and not _kt_requests("x.kt", "\t\t\tgodot.requestPermission (Manifest.permission.CAMERA)").is_empty(),
+		"(pv2) control: Godot's godot.requestPermission( (singular) in Kotlin is caught")
+	check(_kt_requests("x.kt", "\t\t// godot.requestPermission(Manifest.permission.CAMERA)").is_empty()
+		and _kt_requests("x.kt", "\tfun onMainRequestPermissionsResult(requestCode: Int) {").is_empty(),
+		"(pv2) control: the singular in a comment, and the result callback, are not requests")
 	check(_kt_requests("x.kt", "\t\t// act.requestPermissions(arrayOf(p), 7)").is_empty()
 		and _kt_requests("x.kt", "\t * the dialog came from requestPermissions(...)").is_empty()
 		and _kt_requests("x.kt", "\toverride fun onMainRequestPermissionsResult(").is_empty(),

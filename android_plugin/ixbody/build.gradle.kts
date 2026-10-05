@@ -17,7 +17,11 @@ dependencies {
 	// The engine. Unlike MNN, MediaPipe publishes a real Maven artifact with
 	// its native libraries inside it, which is most of why this slice is a
 	// week and an MNN face-graph port would not have been.
-	implementation("com.google.mediapipe:tasks-vision:0.10.14")
+	// 0.10.26 (pv2): the smallest version checked whose native library is
+	// aligned to 16 KB pages, as the Play Store requires (0.10.14: 4 KB;
+	// 0.10.25 not checked). The API ixbody calls is the same; four option
+	// setters take boolean instead of Boolean, which the Kotlin compiles as is.
+	implementation("com.google.mediapipe:tasks-vision:0.10.26")
 
 	val cameraX = "1.4.1"
 	implementation("androidx.camera:camera-core:$cameraX")

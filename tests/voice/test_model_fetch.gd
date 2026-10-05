@@ -69,6 +69,7 @@ func _initialize() -> void:
 	_t_names_that_leave_the_folder()
 	_t_final_file_wrong_content()
 	_t_final_file_with_sidecar()
+	_t_finder_model()
 	for d: String in _scratch:
 		Scratch.remove(d)
 	quit(1 if failed else 0)
@@ -796,6 +797,103 @@ func _t_final_file_with_sidecar() -> void:
 	check(f.status()["state"] == "full" and server.requests.size() == 1 and _side(r, "config.json") == _sha(src["config.json"])
 		and f.status()["hashed"] == 400, "a missing file with a sidecar left behind is fetched again and verified")
 	_check_files_right(r, FULL, "after i")
+	_end(r)
+
+
+# -- (pv2) the finder's model --------------------------------------------------
+
+const FINDER_KT := "res://android_plugin/ixbody/src/main/kotlin/com/ix64/hexy/body/IxFinder.kt"
+## The first prototype's copy, fetched by its Gradle task from the same address
+## (read only; the digest in ModelStore rests on it). Absent: those checks SKIP.
+const PROTOTYPE_COPY := "D:/GitHub/ix64-hexy/android_plugin/ixbody/src/main/assets/efficientdet_lite0.tflite"
+
+
+## The body plugin's look and find answer `model_missing` until their detector
+## is in getExternalFilesDir(null)/models/. The finder pack names it with its
+## source and digest, and the one fetcher brings it there. No real address is
+## asked: the bytes come from the loopback server, or from a copy on disk.
+func _t_finder_model() -> void:
+	var pack: Dictionary = ModelStore.pack_for(ModelStore.TIER_FINDER)
+	check(not pack.is_empty() and not ModelStore.PACKS.has(ModelStore.TIER_FINDER) and not MF.MODELS.has(ModelStore.TIER_FINDER),
+		"(pv2) the finder has a pack of its own, never one of the gate's sizes")
+	check(ModelStore.pack_checkable(pack), "(pv2) every finder file has a size and a SHA-256, so it is checked before the rename")
+	check(String(pack.get("dir", "")) == "models", "(pv2) it lands in <external files>/models, where IxFinder.kt reads it")
+	# The file names are the Kotlin's own list.
+	var kt: String = FileAccess.get_file_as_string(FINDER_KT)
+	var re: RegEx = RegEx.create_from_string("val MODELS = listOf\\(([^)]*)\\)")
+	var m: RegExMatch = re.search(kt)
+	var kt_names: PackedStringArray = PackedStringArray()
+	if m != null:
+		for part: String in m.get_string(1).split(","):
+			kt_names.append(part.strip_edges().trim_prefix("\"").trim_suffix("\""))
+	check(kt_names.size() == 2, "(pv2) IxFinder.kt's model list reads (%s)" % str(kt_names))
+	var bad: PackedStringArray = PackedStringArray()
+	for f: Variant in pack.get("files", []):
+		var d: Dictionary = f
+		var n: String = String(d["name"])
+		var url: String = ModelStore.file_url(pack, n)
+		if (not kt_names.has(n) or not url.begins_with("https://storage.googleapis.com/mediapipe-models/object_detector/")
+				or not url.ends_with("/int8/1/" + n) or String(d.get("proof", "")) != ModelStore.PROOF_PROTOTYPE_COPY):
+			bad.append(n)
+	check(bad.is_empty() and not (pack["files"] as Array).is_empty(),
+		"(pv2) each finder file is one IxFinder.kt reads, from MediaPipe's model bucket over https, version 1 int8 %s" % str(bad))
+	var lite0: Dictionary = (pack["files"] as Array)[0]
+	check(String(lite0["name"]) == "efficientdet_lite0.tflite" and int(lite0["bytes"]) == 4602795
+		and String(lite0["sha256"]) == "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb",
+		"(pv2) efficientdet_lite0.tflite: 4,602,795 bytes, SHA-256 0720bf24...23bb")
+
+	# a. the real table, the bytes from a loopback server: the file is fetched,
+	#    checked and renamed into models/, under the name the Kotlin opens.
+	var r: Dictionary = _rig([])
+	var f: MF = r["fetch"]
+	var server: LoopbackServer = r["server"]
+	var b: PackedByteArray = _bytes(300000, 21)
+	server.files["/finder/" + String(lite0["name"])] = b
+	var fake: Dictionary = pack.duplicate(true)
+	fake["base_url"] = server.base() + "/finder/"
+	((fake["files"] as Array)[0] as Dictionary)["bytes"] = b.size()
+	((fake["files"] as Array)[0] as Dictionary)["sha256"] = _sha(b)
+	f.packs_override = {ModelStore.TIER_FINDER: fake}
+	f.ensure(ModelStore.TIER_FINDER)
+	_drive(r)
+	var landed: String = String(r["root"]) + "/models/" + String(lite0["name"])
+	check(f.status()["state"] == "full" and _len(landed) == b.size() and FileAccess.get_sha256(landed) == _sha(b),
+		"(pv2) ensure(finder) fetches the detector into models/ under the Kotlin's name, checked (%s)" % f.status()["state"])
+	# b. the wrong bytes under that name are refused, nothing left at the name.
+	var r2: Dictionary = _rig([])
+	var f2: MF = r2["fetch"]
+	var server2: LoopbackServer = r2["server"]
+	server2.files["/finder/" + String(lite0["name"])] = _bytes(300000, 22)
+	var fake2: Dictionary = fake.duplicate(true)
+	fake2["base_url"] = server2.base() + "/finder/"
+	f2.packs_override = {ModelStore.TIER_FINDER: fake2}
+	f2.ensure(ModelStore.TIER_FINDER)
+	_drive(r2)
+	check(f2.status()["state"] == "failed" and f2.status()["reason"] == "wrong_hash"
+		and _len(String(r2["root"]) + "/models/" + String(lite0["name"])) == -1,
+		"(pv2) a finder file with another digest is refused and not renamed (%s)" % f2.status()["reason"])
+	_end(r2)
+
+	# c. the real table and the real bytes (the prototype's copy, put there by
+	#    hand): hashed once against the table's digest and kept; no request.
+	if not FileAccess.file_exists(PROTOTYPE_COPY):
+		print("SKIP: no copy of efficientdet_lite0.tflite at %s to hold the table's digest to" % PROTOTYPE_COPY)
+		_end(r)
+		return
+	check(FileAccess.get_sha256(PROTOTYPE_COPY) == String(lite0["sha256"]) and _len(PROTOTYPE_COPY) == int(lite0["bytes"]),
+		"(pv2) the table's size and digest are those of the prototype's copy")
+	var real: Dictionary = pack.duplicate(true)
+	real["base_url"] = server.base() + "/none/"
+	f.packs_override = {ModelStore.TIER_FINDER: real}
+	var root3: String = Scratch.make("mf")
+	_scratch.append(root3)
+	f.dir_override = root3
+	_write(root3 + "/models/" + String(lite0["name"]), FileAccess.get_file_as_bytes(PROTOTYPE_COPY))
+	server.requests.clear()
+	f.ensure(ModelStore.TIER_FINDER)
+	_drive(r)
+	check(f.status()["state"] == "full" and f.status()["hashed"] == int(lite0["bytes"]) and server.requests.is_empty(),
+		"(pv2) the real detector on disk passes the table's digest: kept, no request (%s, hashed %d)" % [f.status()["state"], f.status()["hashed"]])
 	_end(r)
 
 

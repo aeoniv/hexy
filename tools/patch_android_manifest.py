@@ -23,6 +23,19 @@ loses the edit. This tracked, idempotent script is the copy that survives; it
 runs before every export (tools/android/export_apk.sh) and exits nonzero when
 the activity element no longer has the shape it expects.
 
+NOTHING SENT TO GOOGLE (pv2). MediaPipe tasks-core brings Google's
+datatransport (its RemoteLoggingClient), whose CCT backend uploads usage logs
+over the internet; the port's rule is that the model download is the app's
+only use of the internet (D40). The same patch adds, inside <application>,
+tools:node="remove" markers for the three components datatransport's
+libraries declare (UPLOAD_REMOVALS), so the merged manifest registers no
+backend and no scheduler, and nothing is ever sent. With no
+TransportBackendDiscovery service, MetadataBackendRegistry finds no
+"backend:" meta-data (PackageManager's NameNotFoundException is caught there)
+and holds no backend; DefaultScheduler then refuses each event as "not
+registered" before it is stored or scheduled. The classes stay in the APK and
+load as before. A marker that matches nothing (ixbody off) removes nothing.
+
     python tools/patch_android_manifest.py [--manifest PATH]
 """
 
@@ -39,7 +52,48 @@ CONFIG_CHANGES = ("layoutDirection|locale|orientation|keyboardHidden|screenSize|
 REQUIRED_TOKENS = ["screenSize", "smallestScreenSize", "screenLayout", "density",
                    "orientation", "uiMode", "keyboard", "keyboardHidden", "navigation"]
 
+# (pv2) What datatransport's manifests declare (transport-runtime 3.1.0 and
+# transport-backend-cct 3.1.0, read from their AARs): element, name. The
+# backend's registration meta-data
+# (backend:com.google.android.datatransport.cct.CctBackendFactory) is a child
+# of TransportBackendDiscovery and goes with it.
+UPLOAD_REMOVALS = [
+    ("service", "com.google.android.datatransport.runtime.backends.TransportBackendDiscovery"),
+    ("service", "com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService"),
+    ("receiver", "com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver"),
+]
+UPLOAD_BEGIN = "<!-- hexy: no usage-log upload (tools/patch_android_manifest.py) -->"
+UPLOAD_END = "<!-- /hexy: no usage-log upload -->"
+
 ACTIVITY_RE = re.compile(r'<activity\b[^>]*android:name="\.GodotApp"[^>]*?/?>', re.S)
+
+
+def upload_block() -> str:
+    lines = ["        " + UPLOAD_BEGIN]
+    for kind, name in UPLOAD_REMOVALS:
+        lines.append('        <%s android:name="%s" tools:node="remove" />' % (kind, name))
+    lines.append("        " + UPLOAD_END)
+    return "\n".join(lines) + "\n"
+
+
+def patch_uploads(text: str) -> str:
+    """(pv2) The manifest with the datatransport removal block just before </application>, once."""
+    if 'xmlns:tools="http://schemas.android.com/tools"' not in text:
+        raise ValueError("the manifest does not declare the tools namespace the removal markers need")
+    start = text.find(UPLOAD_BEGIN)
+    if start >= 0:
+        end = text.find(UPLOAD_END, start)
+        if end < 0:
+            raise ValueError("the removal block is opened but never closed")
+        line_start = text.rfind("\n", 0, start) + 1
+        line_end = text.find("\n", end)
+        line_end = len(text) if line_end < 0 else line_end + 1
+        text = text[:line_start] + text[line_end:]
+    if text.count("</application>") != 1:
+        raise ValueError("expected exactly one </application>, found %d" % text.count("</application>"))
+    at = text.find("</application>")
+    line_start = text.rfind("\n", 0, at) + 1
+    return text[:line_start] + upload_block() + text[line_start:]
 
 
 def patch_text(text: str) -> str:
@@ -58,7 +112,7 @@ def patch_text(text: str) -> str:
                               'android:name=".GodotApp"\n            android:%s="%s"' % (attr, value), 1)
     if "taskAffinity" in new:
         raise ValueError("the GodotApp activity sets a taskAffinity: remove it, singleTask needs the default")
-    return text.replace(old, new, 1)
+    return patch_uploads(text.replace(old, new, 1))
 
 
 def verify_text(text: str) -> list[str]:
@@ -78,6 +132,11 @@ def verify_text(text: str) -> list[str]:
     alias = re.search(r'<activity-alias\b[^>]*>', text, re.S)
     if alias and "launchMode" in alias.group(0):
         bad.append("the launcher alias carries a launchMode, where it does nothing")
+    app = re.search(r"<application[\s>].*?</application>", text, re.S)
+    for kind, name in UPLOAD_REMOVALS:
+        marker = re.compile(r'<%s\s+android:name="%s"\s+tools:node="remove"\s*/>' % (kind, re.escape(name)))
+        if not app or not marker.search(app.group(0)):
+            bad.append("no removal marker inside <application> for %s %s" % (kind, name))
     return bad
 
 
@@ -102,9 +161,11 @@ def main(argv: list[str]) -> int:
     if patched != text:
         with open(manifest, "w", encoding="utf-8", newline="") as fh:
             fh.write(patched)
-        print("patch_android_manifest: patched launchMode=%s and configChanges" % LAUNCH_MODE)
+        print("patch_android_manifest: patched launchMode=%s, configChanges and %d datatransport removals"
+              % (LAUNCH_MODE, len(UPLOAD_REMOVALS)))
     else:
-        print("patch_android_manifest: already patched (launchMode=%s)" % LAUNCH_MODE)
+        print("patch_android_manifest: already patched (launchMode=%s, %d datatransport removals)"
+              % (LAUNCH_MODE, len(UPLOAD_REMOVALS)))
     bad = verify_text(patched)
     for line in bad:
         print("patch_android_manifest: " + line, file=sys.stderr)

@@ -77,9 +77,11 @@ const HASH_CHUNK := 2 * 1024 * 1024
 const STALL_S := 20.0
 const MAX_REDIRECTS := 5
 
-## The packs this fetcher knows, by tier (ModelStore.PACKS). The old finder
-## models (efficientdet_lite2 and the wide finder) are gone: no rule finds
-## objects. tests/integration/test_download_packs.gd still reads this table.
+## The voice packs this fetcher knows, by tier (ModelStore.PACKS).
+## tests/integration/test_download_packs.gd still reads this table. (pv2) The
+## body plugin's finder model is a pack of its own, ModelStore.BODY_PACKS
+## (ensure(ModelStore.TIER_FINDER)): ensure() reads any pack through
+## ModelStore.pack_for. The wide finder (ixmnn's D-FINE) stays out.
 const MODELS := ModelStore.PACKS
 
 ## Tests point these elsewhere. "" = the real folder (ModelStore's).
