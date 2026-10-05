@@ -16,6 +16,9 @@ const Plugins := preload("res://tests/android/support/plugin_sources.gd")
 const MnnRuntime := preload("res://scripts/logic/voice/mnn_runtime.gd")
 const FlyConnectome := preload("res://scripts/logic/brain/fly_connectome.gd")
 const InputCatalog := preload("res://scripts/logic/senses/learning/input_catalog.gd")
+## (pv1) the original's plugins carried: each adapter's REQUIRES.
+const IxVoiceAdapter := preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
+const IxBodyAdapter := preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
 
 var _fails := 0
 var _checks := 0
@@ -43,9 +46,13 @@ func _initialize() -> void:
 	check(MnnRuntime.REQUIRES == ixmnn, "mnn_runtime.gd REQUIRES %s" % MnnRuntime.REQUIRES)
 	check(FlyConnectome.REQUIRED_PLUGIN_VERSION == ixmnn, "fly_connectome.gd REQUIRED_PLUGIN_VERSION %s" % FlyConnectome.REQUIRED_PLUGIN_VERSION)
 	check(InputCatalog.SENSOR_PLUGIN_VERSION == ixmnn, "input_catalog.gd SENSOR_PLUGIN_VERSION %s" % InputCatalog.SENSOR_PLUGIN_VERSION)
+	# (pv1) the carried adapters answer their plugin's version.
+	check(IxVoiceAdapter.REQUIRES == String(versions["ixvoice"]), "ixvoice_adapter.gd REQUIRES %s" % IxVoiceAdapter.REQUIRES)
+	check(IxBodyAdapter.REQUIRES == String(versions["ixbody"]), "ixbody_adapter.gd REQUIRES %s" % IxBodyAdapter.REQUIRES)
 
 	# Every version literal in code (not in comments) under scripts/ and addons/.
-	var re := RegEx.create_from_string("\"(ixmnn|ixmesh|ixloc)/(\\d+)\"")
+	# (pv1) every module of the closed list, the carried plugins among them.
+	var re := RegEx.create_from_string("\"(%s)/(\\d+)\"" % "|".join(Plugins.MODULES))
 	var strays: PackedStringArray = PackedStringArray()
 	var seen := 0
 	var todo: Array = ["res://scripts", "res://addons"]

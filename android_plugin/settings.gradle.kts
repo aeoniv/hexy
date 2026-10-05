@@ -14,8 +14,11 @@ dependencyResolutionManagement {
 }
 
 rootProject.name = "ixhexy"
-// The three plugins the port builds (build-order step B2). ixbody, ixvoice and
-// ixcap stay in the original: the port has no reader for them.
+// The plugins the port builds: ixmnn, ixmesh, ixloc (build-order step B2) and
+// the original's voice (ixvoice) and body (ixbody), carried by slice pv1.
+// ixcap stays in the original.
 include(":ixmnn")
 include(":ixmesh")
 include(":ixloc")
+include(":ixvoice")
+include(":ixbody")

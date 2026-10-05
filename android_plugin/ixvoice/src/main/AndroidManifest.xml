@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<!-- RECORD_AUDIO IS DECLARED IN export_presets.cfg AND NOWHERE ELSE (port
+	     pv1: the original declared it in addons/ixvoice/export_plugin.gd; the
+	     port's one declaration was already the preset's, for ixmnn), by the
+	     repo's rule: two plugins declaring one permission get
+	     their ATTRIBUTES merged as well as their names, which is how
+	     ACCESS_FINE_LOCATION ended up capped at API 32 and cost Phase 3 a
+	     release. Only the uses-feature and the API-30 package visibility
+	     entries, which nothing else declares, live here. -->
+
+	<uses-feature android:name="android.hardware.microphone" android:required="false" />
+
+	<!-- API 30+ package visibility. Without these two intents this app cannot
+	     SEE the recognizer or the TTS engine it is about to bind, and both
+	     silently report themselves unavailable on a phone that has them. -->
+	<queries>
+		<intent>
+			<action android:name="android.speech.RecognitionService" />
+		</intent>
+		<intent>
+			<action android:name="android.intent.action.TTS_SERVICE" />
+		</intent>
+	</queries>
+
+	<application>
+		<!-- How Godot finds the plugin at all. Without this meta-data the aar
+		     lands in the APK, GodotPluginRegistry never names it, and the seam
+		     falls back to its stub in silence. The name after the v2 prefix is
+		     the singleton GDScript looks up (VoiceSense.SINGLETON); the value
+		     is the class. -->
+		<meta-data
+			android:name="org.godotengine.plugin.v2.IxVoice"
+			android:value="com.ix64.hexy.voice.IxVoice" />
+	</application>
+</manifest>

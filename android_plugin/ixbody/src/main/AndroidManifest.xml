@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+	<!-- CAMERA IS DECLARED IN addons/ixbody/export_plugin.gd AND NOWHERE ELSE.
+	     The repo's rule, learned the expensive way: two plugins declaring one
+	     permission get their ATTRIBUTES merged as well as their names, which is
+	     how ACCESS_FINE_LOCATION ended up capped at API 32 and cost Phase 3 a
+	     whole release. Only the uses-feature pair, which nothing else declares,
+	     lives here. -->
+
+	<!-- Declared not-required so the app still installs on a device with no
+	     front camera; body sense simply reports itself unavailable there. -->
+	<uses-feature android:name="android.hardware.camera" android:required="false" />
+	<uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
+	<application>
+		<!-- How Godot finds the plugin at all. Without this meta-data the aar
+		     lands in the APK, GodotPluginRegistry never names it, and the seam
+		     falls back to the mock in silence — the trap the android_plugin
+		     README documents for all three of its siblings. The name after the
+		     v2 prefix is the singleton GDScript looks up (BodySense.SINGLETON);
+		     the value is the class. -->
+		<meta-data
+			android:name="org.godotengine.plugin.v2.IxBody"
+			android:value="com.ix64.hexy.body.IxBody" />
+	</application>
+</manifest>

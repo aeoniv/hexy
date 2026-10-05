@@ -67,9 +67,9 @@ const AP := "android.permission."
 ## place it is declared. plugin "" = no plugin, the app itself.
 ## dialog = it raises a system dialog (a "dangerous" permission).
 const READERS: Dictionary = {
-	"android.permission.RECORD_AUDIO": {"dialog": true, "plugin": "ixmnn",
+	"android.permission.RECORD_AUDIO": {"dialog": true, "plugin": "ixmnn|ixvoice",
 		"declared_in": "export_presets.cfg",
-		"reader": "the microphone, during a sound skill or a shared act (ixmnn AudioCapture, D34)"},
+		"reader": "the microphone, during a sound skill or a shared act (ixmnn AudioCapture, D34); (pv1) ixvoice's ear and chirp clock read the same one declaration"},
 	"android.permission.INTERNET": {"dialog": false, "plugin": "",
 		"declared_in": "export_presets.cfg",
 		"reader": "the model's one download (D40)"},
@@ -98,6 +98,13 @@ const READERS: Dictionary = {
 	"android.permission.ACCESS_NETWORK_STATE": {"dialog": false, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd",
 		"reader": "the mesh (D35): play-services-nearby's own manifest asks for it; named once here"},
+	# (pv1) the original's plugins carried: ixvoice, ixbody.
+	"android.permission.VIBRATE": {"dialog": false, "plugin": "ixvoice",
+		"declared_in": "addons/ixvoice/export_plugin.gd",
+		"reader": "the six-line haptic pulse (ixvoice Pulse.kt: pulse_hexagram, pulse_line, pulse_tick)"},
+	"android.permission.CAMERA": {"dialog": true, "plugin": "ixbody",
+		"declared_in": "addons/ixbody/export_plugin.gd",
+		"reader": "the front camera's face, posture and hands, the back camera's look and finder (ixbody IxBody.kt, IxFinder.kt; IxBodyAdapter)"},
 }
 ## (B6) The Nearby devices group: what Allow all must ask for once the mesh ships.
 const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE",
@@ -128,8 +135,8 @@ const LATER: Dictionary = {
 	"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": "B13",
 	"android.permission.FOREGROUND_SERVICE_DATA_SYNC": "B13",
 	"android.permission.FOREGROUND_SERVICE_HEALTH": "B13",
-	"android.permission.CAMERA": "B11",
-	"android.permission.VIBRATE": "B5",
+	# (pv1) CAMERA and VIBRATE left this list: ixbody's camera and ixvoice's
+	# pulse read them (READERS).
 }
 
 ## (B3) Every activity, alias, service, receiver, provider and meta-data line
@@ -152,6 +159,20 @@ const ENTRIES: Dictionary = {
 		"why": "play-services-base, pulled in by play-services-location or play-services-nearby: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
 	"com.google.android.gms.version": {"by": "ixloc|ixmesh",
 		"why": "play-services-base: the Play services version the app was built against"},
+	# (pv1) What ixbody's Maven libraries bring (CameraX 1.4.1, MediaPipe tasks-vision 0.10.14),
+	# read from the built APK's manifest; each not exported.
+	"androidx.camera.core.impl.MetadataHolderService": {"by": "ixbody",
+		"why": "CameraX (camera-core): disabled, not exported; holds the default camera config provider"},
+	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody",
+		"why": "CameraX: names Camera2Config's provider for that holder"},
+	"com.google.android.datatransport.runtime.backends.TransportBackendDiscovery": {"by": "ixbody",
+		"why": "Google datatransport, pulled in by MediaPipe tasks-core (its RemoteLoggingClient): not exported. OPEN: it is a usage-log transport to Google over the internet, which the original shipped too; the owner rules whether it stays (D40)"},
+	"backend:com.google.android.datatransport.cct.CctBackendFactory": {"by": "ixbody",
+		"why": "datatransport's CCT backend (the same MediaPipe usage-log road; OPEN as above)"},
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService": {"by": "ixbody",
+		"why": "datatransport's upload scheduler: not exported, only the system (BIND_JOB_SERVICE) binds it (OPEN as above)"},
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver": {"by": "ixbody",
+		"why": "datatransport's alarm-based upload scheduler: not exported (OPEN as above)"},
 }
 const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
 
@@ -196,12 +217,22 @@ func _initialize() -> void:
 	quit(0 if _fails == 0 else 1)
 
 
+## A rule's plugin spec ships: "" (the app) or any one of its "a|b" readers on.
+static func spec_ships(spec: String, on: PackedStringArray) -> bool:
+	if spec == "":
+		return true
+	for m in spec.split("|"):
+		if on.has(m):
+			return true
+	return false
+
+
 ## The permissions the shipped readers need, given which plugins are on.
 static func expected(on: PackedStringArray) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	for p in READERS:
 		var plugin := String((READERS[p] as Dictionary)["plugin"])
-		if plugin == "" or on.has(plugin):
+		if spec_ships(plugin, on):
 			out.append(p)
 	out.sort()
 	return out
@@ -244,7 +275,7 @@ func _source_half(on: PackedStringArray) -> void:
 			check(sources[0] == String(rule["declared_in"]),
 				"%s is declared where its rule says (%s)" % [p.trim_prefix(AP), String(rule["declared_in"])])
 			var reader_plugin := String(rule["plugin"])
-			check(reader_plugin == "" or on.has(reader_plugin),
+			check(spec_ships(reader_plugin, on),
 				"%s: its reader (%s) ships" % [p.trim_prefix(AP),
 					"the app itself" if reader_plugin == "" else "plugin " + reader_plugin])
 	# The reverse at the source: every reader that ships has its permission declared.
@@ -315,6 +346,11 @@ func _checker_follows_any_enabled_set() -> void:
 		PackedStringArray(["ixmnn", "ixloc"]),
 		PackedStringArray(["ixmnn", "ixmesh"]),
 		PackedStringArray(["ixmnn", "ixmesh", "ixloc"]),
+		# (pv1) the original's plugins carried
+		PackedStringArray(["ixmnn", "ixvoice"]),
+		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice"]),
+		PackedStringArray(["ixmnn", "ixbody"]),
+		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice", "ixbody"]),
 	]
 	for s in sets:
 		var on: PackedStringArray = s
@@ -327,7 +363,7 @@ func _checker_follows_any_enabled_set() -> void:
 			if plugin == "":
 				continue
 			var short := String(p).trim_prefix(AP)
-			if on.has(plugin):
+			if spec_ships(plugin, on):
 				check(_has(_merged_problems(_fixture(on, "", short), on), short + " is missing"),
 					"[%s] %s missing while %s is on: refused (the reverse)" % [label, short, plugin])
 			else:
@@ -586,7 +622,11 @@ func _merged_half(on: PackedStringArray) -> void:
 		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and not perms.has(AP + "ACCESS_FINE_LOCATION")
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
 			"(B3) the APK holds coarse location only: no FINE, no background location")
-	check(not perms.has(AP + "CAMERA"), "(B3) no camera permission before step B11")
+	# (pv1) the camera's permission comes with ixbody and only with it, once.
+	if on.has("ixbody"):
+		check((perms.get(AP + "CAMERA", []) as Array).size() == 1, "(pv1) ixbody is on: the APK asks for the camera once")
+	else:
+		check(not perms.has(AP + "CAMERA"), "(B3) no camera permission while ixbody is off")
 	if on.has("ixmesh"):
 		var flagged: bool = true
 		for p in NEARBY_DEVICES:

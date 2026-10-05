@@ -46,6 +46,8 @@ extends RefCounted
 ##   Senses.config (senses)               HexyConfig (shell)       HexyConfig.peek()
 ##   Wmn.config_peek (mesh)               HexyConfig.peek (shell)  HexyConfig.peek()
 ##   MeshPeer.plugin (mesh)               IxMesh (native)          (B6) mesh_peer.gd looked the singleton up behind an adapter
+##   IxVoiceAdapter.native (senses)       IxVoice (native)         (pv1) the adapter looked the singleton up itself
+##   IxBodyAdapter.native (senses)        IxBody (native)          (pv1) the adapter looked the singleton up itself
 ##
 ## (B6, rule R10) THE HAND-IN LAYER FIX. Two hand-ins pointed against the load
 ## table: HexyMsg (mesh) was handed into journal while mesh loads journal, and
@@ -145,6 +147,8 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
 const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
+const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
+const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
 
 
 static func wire() -> void:
@@ -177,6 +181,8 @@ static func wire() -> void:
 	SessionAnchorScript.seam = SeamScript
 	MicBandFeedScript.seam = SeamScript
 	MeshPeerScript.plugin = ixmesh()
+	IxVoiceAdapterScript.native = ixvoice()
+	IxBodyAdapterScript.native = ixbody()
 	wire_config(ConfigScript.peek())
 
 
@@ -189,6 +195,29 @@ static func ixmesh() -> Object:
 		return null
 	var node: Object = Engine.get_singleton("IxMesh")
 	return node if SeamScript.check(node, MeshPeerScript.REQUIRES, "mesh") else null
+
+
+## (pv1) THE VOICE PLUGIN, HANDSHAKEN: the IxVoice singleton when the plugin is
+## in this build and answers the version IxVoiceAdapter was written against
+## (ixvoice/2), else null (desktop, headless, every test: the adapter then
+## reads plugin_unavailable). Handing in the pointer opens nothing: the ear,
+## the mouth, the pulse and the chirp start only when a caller arms the adapter.
+static func ixvoice() -> Object:
+	if not Engine.has_singleton("IxVoice"):
+		return null
+	var node: Object = Engine.get_singleton("IxVoice")
+	return node if SeamScript.check(node, IxVoiceAdapterScript.REQUIRES, "voice") else null
+
+
+## (pv1) THE BODY PLUGIN, HANDSHAKEN the same way: the IxBody singleton when it
+## answers ixbody/3 (IxBodyAdapter.REQUIRES), else null. Handing in the pointer
+## opens no camera: the front window, the look and the finder start only when a
+## caller asks the adapter.
+static func ixbody() -> Object:
+	if not Engine.has_singleton("IxBody"):
+		return null
+	var node: Object = Engine.get_singleton("IxBody")
+	return node if SeamScript.check(node, IxBodyAdapterScript.REQUIRES, "body") else null
 
 
 ## THE CONFIG DRAWER (HexyConfig, scripts/integration/config.gd). Handed to its

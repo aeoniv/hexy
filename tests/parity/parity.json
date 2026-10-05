@@ -362,7 +362,8 @@
   {
    "frozen": "tests/test_chirp_clock.gd",
    "tech": "voice",
-   "status": "todo"
+   "status": "ported",
+   "here": "tests/mesh/test_chirp_clock.gd"
   },
   {
    "frozen": "tests/test_circadian_radar_smoke.gd",
@@ -929,8 +930,8 @@
   {
    "frozen": "tests/test_ixvoice_adapter.gd",
    "tech": "voice",
-   "status": "deferred",
-   "reason": "loads scripts/adapters/ixvoice_adapter.gd (IxVoice plugin adapter, senses add-on; not ported -- s3 ported only ixbody/ixloc/plugin_adapter); its voice loads (mnn_runtime, model_store, seam) are ported"
+   "status": "ported",
+   "here": "tests/senses/test_ixvoice_adapter.gd"
   },
   {
    "frozen": "tests/test_lab_sheet.gd",
