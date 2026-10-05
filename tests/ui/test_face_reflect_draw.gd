@@ -12,6 +12,7 @@ var failed: bool = false
 func _initialize() -> void:
 	for phone: Vector2 in [Vector2(412, 840), Vector2(360, 740)]:
 		_geometry(phone)
+		_move_draw(phone)
 		for key: String in CASES:
 			_case(phone, key)
 	_square()
@@ -142,10 +143,12 @@ func _case(phone: Vector2, key: String) -> void:
 		var last: Vector2 = score.pts[-1] - centre
 		check(is_equal_approx(float(v.score), 5.0/6) and last.distance_to(Geometry.polar(139*f.size.x/388,300)) < 0.001, "%s scored: 5/6 clockwise arc" % phone)
 	if key == "cast":
-		check(Reflect.tick(m, 2750) and int(m.face_view(7).cast_step) == 6, "%s cast: tick advances to six arcs at +1750" % phone)
+		m.update(m.tick, 2750)
+		check(int(m.face_view(7).cast_step) == 6, "%s cast: tick advances to six arcs at +1750" % phone)
 		f.show_view(m.face_view(7), phone.x/412.0)
 		check(f.items.filter(func(it): return it.mark == "cast_arc").size() == 6, "%s cast: six arcs drawn at +1750" % phone)
-		check(Reflect.tick(m, 3450) and int(m.face_view(7).cast_step) == 8, "%s cast: tick advances to move lines at +2450" % phone)
+		m.update(m.tick, 3450)
+		check(int(m.face_view(7).cast_step) == 8, "%s cast: tick advances to move lines at +2450" % phone)
 		f.show_view(m.face_view(7), phone.x/412.0)
 		check(f.items.filter(func(it): return it.mark == "cast_move").size() == 2, "%s cast: two move lines drawn at +2450" % phone)
 	if key == "pair":
@@ -183,3 +186,32 @@ func _coincident() -> void:
 		and face.hits.filter(func(h): return h.action.get("kind") == "marker").size() == 5,
 		"reflectout 9: five supplied markers, even at figure zero, retain five targets")
 	face.free()
+
+func _move_draw(phone: Vector2) -> void:
+	var m = Model.new()
+	m.update({"X": 5}, 0)
+	m.update({"X": 9}, 1000)
+	var f = Face.new()
+	root.add_child(f)
+	f.size = Vector2.ONE * minf(388, phone.x - 24)
+	for age in [0, 30000, 60000]:
+		m.update({"X": 9}, 1000 + age)
+		f.show_view(m.face_view(7), 1)
+		var moves: Array = f.items.filter(func(it): return it.mark in ["move", "move_dot"])
+		check(moves.is_empty() if age == 60000 else moves.size() == 2 and moves.all(func(it): return is_equal_approx(it.color.a, 1.0 if age == 0 else 0.5)), "planned line and dot opacity at %d ms %s" % [age, phone])
+		if age == 0:
+			check(moves[0].a.distance_to(f.centre + Face.matrix_point(5) * f.scale_plate) < 0.001 and moves[0].b.distance_to(f.centre + Face.matrix_point(9) * f.scale_plate) < 0.001, "drawn move joins predecessor to X %s" % phone)
+	# Forecast periods have expanded touch targets: a north marker overlaps one.
+	m.update({"X": 35}, 62000)
+	f.show_view(m.face_view(7), phone.x / 412.0)
+	var overlap: Vector2 = f.centre + Vector2(0, -139) * f.scale_plate
+	var forecast_hit: Dictionary = f.hits.filter(func(h): return h.action.get("kind") == "forecast" and h.action.i == 6)[0]
+	var forecast_area: Rect2 = forecast_hit.rect.grow(maxf(0.0, (40.0 * f.u - forecast_hit.rect.size.x) / 2.0))
+	check(forecast_area.has_point(overlap) and f.hit_at(overlap).get("kind") == "marker", "natural wheel marker / forecast period overlap gives marker priority %s" % phone)
+	# Real wheel marker with a period target deliberately overlapping its touch area.
+	var marker: Dictionary = f.hits.filter(func(h): return h.action.get("kind") == "marker")[0]
+	var period: Dictionary = f.hits.filter(func(h): return h.action.get("kind") == "period")[0]
+	var at: Vector2 = marker.rect.get_center()
+	period.rect = Rect2(at - Vector2.ONE * 10, Vector2.ONE * 20)
+	check(f.hit_at(at).get("kind") == "marker", "wheel marker wins an overlapping period target %s" % phone)
+	f.free()

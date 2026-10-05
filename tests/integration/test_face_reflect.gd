@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_test_backend()
 	_test_real_ring()
 	_test_plate_model()
+	_test_update_clock()
 	_clean()
 	quit(1 if failed else 0)
 
@@ -72,8 +73,7 @@ func _test_absent() -> void:
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
 	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
 	check(texts.is_empty(), "absent 07: no sentences on the plate")
-	var card: Dictionary = m.card_view()
-	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
+	check(not (s.get("chat").get("stream").get("drops") as Array).any(func(d): return String(d.id).begins_with("card:")),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
@@ -184,25 +184,6 @@ func _test_plate_model() -> void:
 	check(rotation and opposite and Reflect.wheel_angle(35) == 0, "reflectout 2,3: actual app wheel, opposite complements, rotation invariant arcs")
 	check(Graph.popcount(45) == 4 and Reflect.tendency(null, 3) == null and Reflect.tendency(63, 7) == {"light": 0.8, "lean": 1}
 		and Reflect.tendency(0, 1) == {"light": 0.15, "lean": -1} and Reflect.tendency(3, 5).lean == 0, "reflectout 5: open count and tendency")
-	check(Reflect.move_opacity(0) == 1 and Reflect.move_opacity(30000) == 0.5 and Reflect.move_opacity(60000) == 0, "reflectout 4: fade numbers")
-	for key: String in ["reflect_x", "reflect_x_previous", "reflect_x_moved_at"]:
-		if m.has_meta(key):
-			m.remove_meta(key)
-	check(Reflect.tick(m, 2000) == false, "reflectout 4: no active timed marks on a fresh plate")
-	m.update({"X": 5}, 1000)
-	check(m.face_view(7).previous == null and Reflect.tick(m, 1000) == false, "reflectout 4: first X has no predecessor or move")
-	m.update({"X": 9}, 2000)
-	var move_view: Dictionary = m.face_view(7)
-	check(move_view.previous == 5 and move_view.move_age == 0 and move_view.move_opacity == 1 and Reflect.tick(m, 2000), "reflectout 4: different X remembers predecessor and starts young move")
-	m.update({"X": 9}, 3000)
-	check(m.face_view(7).previous == 5 and m.face_view(7).move_age == 1000, "reflectout 4: same X leaves move memory unchanged")
-	check(Reflect.tick(m, 62000) == false and Reflect.move_opacity(60000) == 0, "reflectout 4: expired move no longer requests redraw")
-	check(Reflect.cast_step(null, 1000) == 0 and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8, "reflectout 13: cast steps 1,6,8")
-	for key: String in ["reflect_x_previous", "reflect_x_moved_at"]:
-		if m.has_meta(key):
-			m.remove_meta(key)
-	m.set_meta("reflect_cast_started", 1000)
-	check(Reflect.tick(m, 1000) and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8 and not Reflect.tick(m, 3800), "reflectout 13: tick keeps cast active through arcs then settles")
 	m.update({"periods": {"present": 1, "lived": [{"figure": null, "lines": [true, false, null, null, null, null]}, null, {"figure": 63, "lines": [true,true,true,true,true,true]}]}}, 3000)
 	v = m.face_view(7)
 	check(v.periods[0].lines == [true,false,null,null,null,null] and v.periods[0].figure == null and v.periods[2].figure == null, "partial period lines survive; future period remains absent")
@@ -218,9 +199,10 @@ func _test_plate_model() -> void:
 	check(backend.calls == [["cast", {}]] and m.face_view(7).cast_step == 1, "cast handle starts the real act and lights during its run")
 	m.update({"cast": {"from": 45, "figure": 22, "moving": 59}, "X": 45, "hour": {"bits": 7}}, 5750)
 	v = m.face_view(7)
-	check(v.markers.cast == 22 and m.card_view().text.contains("5 lines change"), "cast uses held record: five changes and existing why card")
-	m.card_accept(5800)
-	check(not m.card_view().visible and m.chat_line(5800).text.contains("Figure 45 becomes figure 22"), "why card tells the cast reading and folds")
+	check(v.markers.cast == 22 and m.stream_view().any(func(d): return d.kind == "why" and d.text.contains("5 lines change")), "cast uses held record: five changes and existing why card")
+	var cast_drop: Dictionary = m.stream_view().filter(func(d): return d.kind == "why")[0]
+	m.drop_pressed(cast_drop.id, "Tell", 5800)
+	check(not m.stream_view().any(func(d): return d.kind == "why") and m.chat_line(5800).text.contains("Figure 45 becomes figure 22"), "why card tells the cast reading and folds")
 	m.face_tap({"do": "rf_dial", "i": 0}, 5900)
 	check(m.chat_line(5900).text.contains("Figures absent"), "missing dial pair reads absent")
 	m.face_tap({"do": "rf_read", "kind": "cell", "i": 63}, 6000)
@@ -239,3 +221,24 @@ func _test_plate_model() -> void:
 	m.ring = null
 	m.face_tap({"do": "rf_cast"}, 11000)
 	check(m.chat_line(11000).text.contains("not built: cast"), "unavailable cast says why without inventing a result")
+
+func _test_update_clock() -> void:
+	for shown in [7, 2]:
+		var m = ScreenModel.new()
+		_at(m, shown)
+		var redraws: Array = []
+		m.redraw_requested.connect(func(now): redraws.append(now))
+		m.update({"X": 1}, 0)
+		m.update({"X": 2}, 1000)
+		m.update({"X": 3}, 2000)
+		var v: Dictionary = m.face_view(7)
+		check(v.previous == 2 and v.X.bits == 3 and v.move_age == 0 and redraws.has(2000), "07 consecutive X updates retain predecessor and request redraw while on %d" % shown)
+		m.set_meta("reflect_cast_started", 2000)
+		m.update({"X": 3}, 3750)
+		check(m.face_view(7).cast_step == 6 and m.face_view(7).move_age == 1750 and redraws.has(3750), "07 update advances cast and fade while on %d" % shown)
+		m.update({"X": 3}, 4450)
+		check(m.face_view(7).cast_step == 8 and redraws.has(4450), "07 update draws final cast steps while on %d" % shown)
+		m.update({"X": 3}, 32000)
+		check(m.face_view(7).move_opacity == 0.5 and m.face_view(7).cast_step == 0, "07 update half fade and cast settles while on %d" % shown)
+		m.update({"X": 3}, 62000)
+		check(m.face_view(7).move_opacity == 0, "07 update expires move while on %d" % shown)

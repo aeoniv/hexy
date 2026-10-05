@@ -39,6 +39,11 @@ var _sm: Variant = ScreenModel
 
 func _initialize() -> void:
 	var snap: Dictionary = _snapshots()
+	var review_path: String = OS.get_environment("HEXY_REVIEW_GOLDEN")
+	if review_path != "":
+		var review: FileAccess = FileAccess.open(review_path, FileAccess.WRITE)
+		review.store_string(JSON.stringify(snap, "\t", true))
+		review.close()
 	if OS.get_environment(WRITE_ENV) == "1":
 		_write(snap)
 		print("probe: the host's constants through the instance: ", _probe())
@@ -479,8 +484,8 @@ func _test_routing() -> void:
 	for kind in cards:
 		if int(_sm.call("face_of_card", kind)) != cards[kind]:
 			card_wrong.append(kind)
-	check(cards.size() == 4 and card_wrong.is_empty() and int(_sm.call("face_of_card", "permission")) == 0,
-		"the card kinds keep, offer, step, person go to their face; permission, choice, hold stay (%s)" % str(card_wrong))
+	check(cards.size() == 5 and cards.get("why") == 7 and card_wrong.is_empty() and int(_sm.call("face_of_card", "permission")) == 0,
+		"the card kinds keep, offer, step, person, why go to their face; permission, choice, hold stay (%s)" % str(card_wrong))
 	# Every id and every card kind has its branch in its file.
 	var missing: Array = []
 	for i in range(FACES.size()):

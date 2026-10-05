@@ -83,7 +83,11 @@ func _init() -> void:
 
 
 func bind(p_model: Object) -> void:
+	if model != null and model.has_signal("redraw_requested") and model.is_connected("redraw_requested", refresh):
+		model.disconnect("redraw_requested", refresh)
 	model = p_model
+	if model.has_signal("redraw_requested"):
+		model.connect("redraw_requested", refresh)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
 	if "defer_save" in model:
 		model.set("defer_save", true)
@@ -211,7 +215,7 @@ var _dial_shown: int = -1
 
 
 func _show_dials(now: int) -> void:
-	var shown: int = int(model.call("dial_shown_now", now))
+	var shown: int = -1 if int(model.get("state")) == 7 else int(model.call("dial_shown_now", now))
 	_dial_shown = shown
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])

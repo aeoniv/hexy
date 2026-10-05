@@ -218,12 +218,25 @@ static func move_opacity(age: int) -> float:
 ## Advance view animation using the caller's clock; return whether a redraw is needed.
 static func tick(m: Object, now_ms: int) -> bool:
 	m._now_ms = now_ms
-	var active: bool = false
+	var x: Variant = bits(m.tick.get("X"))
+	var old_x: Variant = m.get_meta("reflect_x", null) if m.has_meta("reflect_x") else null
+	if x != null and old_x != null and x != old_x:
+		m.set_meta("reflect_x_previous", old_x)
+		m.set_meta("reflect_x_moved_at", now_ms)
+	if x == null:
+		for key in ["reflect_x", "reflect_x_previous", "reflect_x_moved_at"]:
+			if m.has_meta(key):
+				m.remove_meta(key)
+	else:
+		m.set_meta("reflect_x", x)
+	var last: int = int(m.get_meta("reflect_tick_ms", now_ms))
+	m.set_meta("reflect_tick_ms", now_ms)
+	var active: bool = x != old_x
 	var started: Variant = m.get_meta("reflect_cast_started") if m.has_meta("reflect_cast_started") else null
-	if started != null and m.state == 7 and now_ms - int(started) < 2800:
+	if started != null and (now_ms - int(started) < 2800 or last - int(started) < 2800):
 		active = true
 	var moved_at: Variant = m.get_meta("reflect_x_moved_at") if m.has_meta("reflect_x_moved_at") else null
-	if moved_at != null and m.state == 7 and now_ms - int(moved_at) < 60000:
+	if moved_at != null and (now_ms - int(moved_at) < 60000 or last - int(moved_at) < 60000):
 		active = true
 	return active
 
@@ -233,22 +246,8 @@ static func cast_step(started: Variant, now: int) -> int:
 
 
 static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
-	var old_x: Variant = m.get_meta("reflect_x", null) if m.has_meta("reflect_x") else null
-	var previous_x: Variant = m.get_meta("reflect_x_previous", null) if m.has_meta("reflect_x_previous") else null
-	var moved_at: Variant = m.get_meta("reflect_x_moved_at", null) if m.has_meta("reflect_x_moved_at") else null
-	if x != null and old_x != null and x != old_x:
-		previous_x = old_x
-		moved_at = m._now_ms
-		m.set_meta("reflect_x_previous", previous_x)
-		m.set_meta("reflect_x_moved_at", moved_at)
-	if x == null:
-		m.remove_meta("reflect_x")
-		m.remove_meta("reflect_x_previous")
-		m.remove_meta("reflect_x_moved_at")
-		previous_x = null
-		moved_at = null
-	else:
-		m.set_meta("reflect_x", x)
+	var previous_x: Variant = m.get_meta("reflect_x_previous") if m.has_meta("reflect_x_previous") else null
+	var moved_at: Variant = m.get_meta("reflect_x_moved_at") if m.has_meta("reflect_x_moved_at") else null
 	var markers: Dictionary = {}
 	var birth: Dictionary = dict(m.tick.get("birth"))
 	var cast: Dictionary = dict(m.tick.get("cast"))
@@ -307,7 +306,7 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 	if not (heading is int or heading is float) or not is_finite(float(heading)):
 		heading = null
 	var started: Variant = m.get_meta("reflect_cast_started") if m.has_meta("reflect_cast_started") else null
-	if m.state != 7 or (started != null and (int(started) < int(m.mode_ms) or m._now_ms - int(started) >= 2800)):
+	if started != null and m._now_ms - int(started) >= 2800:
 		if m.has_meta("reflect_cast_started"):
 			m.remove_meta("reflect_cast_started")
 		started = null

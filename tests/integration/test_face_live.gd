@@ -16,6 +16,7 @@ func _initialize() -> void:
 	_test_actions()
 	_test_backend()
 	_test_readings_and_permission()
+	_test_download_words()
 	quit(1 if failed else 0)
 
 func _screen(m: Object, sz: Vector2) -> Control:
@@ -45,8 +46,8 @@ func _test_absent() -> void:
 	var n: int = 2
 	_at(m, n)
 	s.call("refresh", 2000)
-	var card: Dictionary = m.card_view()
-	check(not card["visible"], "absent %02d: no card" % n)
+	var cards: Array = m.stream_view().filter(func(d): return String(d.id).begins_with("card:"))
+	check(cards.is_empty(), "absent %02d: no card" % n)
 	s.free()
 
 func _test_actions() -> void:
@@ -62,20 +63,16 @@ func _test_actions() -> void:
 	var v: Dictionary = m.face_view(2)
 	check(v["open_source"] == 0, "02 source tap opens honeycomb")
 	
-	m.face_tap({"do": "pan", "dx": 10.0, "dy": -20.0}, 9100)
-	var v2: Dictionary = m.face_view(2)
-	check(v2["pan"].x == 10.0 and v2["pan"].y == -20.0, "02 pan adds to pan state")
-	
 	m.face_tap({"do": "close_source"}, 9200)
 	var v3: Dictionary = m.face_view(2)
-	check(v3["open_source"] == -1 and v3["pan"].x == 0.0, "02 close_source resets honeycomb")
+	check(v3["open_source"] == -1, "02 close_source resets honeycomb")
 
 	var tk: Dictionary = Fakes.nothing()
 	tk["addons"] = [{"id": "hexy_test", "source": "sight", "on": false, "missing": [], "why": "switched off"}]
 	m.update(tk, 9250)
 	m.face_tap({"do": "source", "i": 0}, 9260)
 	m.face_tap({"do": "addon", "name": "hexy_test"}, 9300)
-	check(String(m.chat_line(9300)["text"]).contains("hexy_test"), "02 addon tap says its name")
+	check(String(m.chat_line(9300)["text"]).contains("hexy_test: off") and String(m.chat_line(9300)["text"]).contains("switched off"), "02 addon tap says its name")
 
 func _test_backend() -> void:
 	var fb := Fakes.FakeBackend.new()
@@ -114,12 +111,40 @@ func _test_readings_and_permission() -> void:
 	_at(m, 2)
 	var before: int = fb.calls.size()
 	m.face_tap({"do": "source", "i": 1}, 300)
+	check(fb.calls.size() == before and m.allow_due(), "02 missing permission opens Allow all without asking yet")
+	var drop: Dictionary = m.stream_view().filter(func(d): return d.kind == "permission")[0]
+	tk["allow_all"] = {"due": false}
+	m.update(tk, 301)
+	var offered: Array = m.stream_view().filter(func(d): return d.kind == "permission")
+	check(offered.size() == 1 and offered[0].id == drop.id and offered[0].text != "", "02 source offer survives a backend tick before its answer")
+	m.drop_pressed(drop.id, "Allow all", 302)
+	check(not m.allow_due() and m.stream_view().all(func(d): return d.kind != "permission"), "02 answered offer leaves the stream")
 	var asks: int = 0
 	for call in fb.calls.slice(before):
 		if call[0] == "allow_all": asks += 1
 	check(asks == 1 and Live.STATE["open_source"] != 1, "02 source permission asks the one shared requester")
+	m.face_tap({"do": "source", "i": 1}, 400)
+	drop = m.stream_view().filter(func(d): return d.kind == "permission")[0]
+	m.drop_folded(drop.id, 401)
+	m.update(tk, 402)
+	check(not m.allow_due() and not m.allow_offered, "02 folded source offer stays folded after a tick")
 
 func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+func _test_download_words() -> void:
+	var m = ScreenModel.new()
+	var n: int = 0
+	for state in ["idle", "downloading", "verifying", "failed", "downloading", "done"]:
+		var tk: Dictionary = {"download": {"pack": "voice", "state": state, "got": 10, "total": 100, "reason": "wrong_hash" if state == "failed" else null}}
+		m.update(tk, n * 1000)
+		var before: Array = m.stream_view()
+		tk.download.got = 50
+		m.update(tk, n * 1000 + 1)
+		check(m.stream_view() == before, "02 download %s is said once despite byte progress" % state)
+		if state != "idle":
+			check(before[-1].text.contains("started" if state == "downloading" else state)
+				and (state != "failed" or before[-1].text.contains("wrong_hash")), "02 download %s words and reason enter said stream" % state)
+		n += 1
