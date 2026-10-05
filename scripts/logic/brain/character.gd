@@ -162,7 +162,7 @@ func hexagram_text_key() -> String:
 		out += "?" if opened == null else ("1" if opened else "0")
 	return out
 
-func changing_line(_now_ms: int) -> int:
+func changing_line(_now_ms: int) -> Variant:
 	var best: int = -1
 	var distance: float = CHANGING_BAND
 	for i in range(6):
@@ -172,25 +172,37 @@ func changing_line(_now_ms: int) -> int:
 		if d < distance or (d == distance and best >= 0 and String(readout().table[i].key) < String(readout().table[best].key)):
 			distance = d
 			best = i
-	return best + 1
-
-func vitality() -> float:
-	var total: float = 0.0
-	var count: int = 0
+	if best >= 0:
+		return best + 1
 	for level: Variant in readout().levels:
 		if level != null:
-			total += float(level)
-			count += 1
-	return maxf(0.15, total / count) if count > 0 else 0.15
+			return 0
+	return null
 
-func mood() -> String:
-	var v: float = vitality()
+func vitality() -> Variant:
+	var total: float = 0.0
+	for level: Variant in readout().levels:
+		if level == null:
+			return null
+		total += float(level)
+	return total / 6.0
+
+func mood() -> Variant:
+	var known: Variant = vitality()
+	if known == null:
+		return null
+	var v: float = float(known)
 	return "radiant" if v >= 0.75 else ("steady" if v >= 0.5 else ("quiet" if v >= 0.25 else "sluggish"))
 
-func to_q6_bias(_incorporate_habits: bool = true) -> PackedFloat64Array:
+func to_q6_bias(incorporate_habits: bool = true) -> PackedFloat64Array:
 	var out: PackedFloat64Array = PackedFloat64Array()
 	for level: Variant in readout().levels:
-		out.append(2.0 * float(level) - 1.0 if level != null else 0.0)
+		out.append(2.0 * float(level) - 1.0 if level != null else NAN)
+	if incorporate_habits and fly_brain != null:
+		var habits: Array[float] = fly_brain.predict_habit_bias() if fly_brain.has_method("predict_habit_bias") else mushroom_body.predict_habit_bias()
+		for i in range(mini(out.size(), habits.size())):
+			if is_finite(out[i]):
+				out[i] = clampf(out[i] * 0.85 + habits[i] * 0.15, -1.0, 1.0)
 	return out
 
 func fly_neuromodulator(line0: int) -> Dictionary:
@@ -227,6 +239,10 @@ func route_sense(msg: Dictionary) -> String:
 	if String(msg.get("kind", "")) != "sense" or fly_brain == null:
 		return ""
 	var organ: String = String(msg.get("organ", ""))
+	var skill_kind: String = FlyBrainScript.skill_reward_kind(msg)
+	if skill_kind != "":
+		reward_event(skill_kind)
+		return organ
 	if organ == "tarsi":
 		return "" # A touch is not a sensed act and cannot write a line.
 	return String(fly_brain.route_sense(msg))
@@ -258,7 +274,8 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 			fly_brain.bus_tick(float(now_ms - at) / 1000.0)
 			_brain_steps += 1
 	if fly_stage != null:
-		fly_stage.step(maxi(now_ms, _last_tick_ms), float(get_fullness(5)) if get_fullness(5) != null else 0.0)
+		var company: Variant = get_fullness(5)
+		fly_stage.step(maxi(now_ms, _last_tick_ms), float(company) if company != null else NAN)
 	_sync_open_state()
 	if dt > 0.0 and fly_brain != null and fly_brain.get("line_input") != null:
 		fly_brain.line_input.clear()
@@ -272,10 +289,15 @@ static var msg_schema: Object = null
 ## THE BODY, AS A MESSAGE. `bits` is the threshold readout of the six fills,
 ## computed here and stored nowhere.
 func body_msg(now_ms: int = 0) -> Dictionary:
-	if msg_schema == null or lines() == null:
+	if msg_schema == null:
 		return {}
 	var fs: Dictionary = get_fly_state()
 	var heading: Variant = fs.get("heading_rad")
+	if lines() == null:
+		return {"kind": "body", "t_ns": now_ms * 1_000_000, "bits": null,
+			"lines": readout().levels.duplicate(), "heading_rad": heading,
+			"activity": fs.get("cx_activity", []), "glow": fs.get("coherence"),
+			"phase": fs.get("phase"), "stage": stage()}
 	return msg_schema.call("body", now_ms * 1_000_000, int(lines()), readout().levels,
 		float(heading) if heading != null else NAN, fs.get("cx_activity", []), float(fs.get("coherence", 0.0)), String(fs.get("phase", "")), stage())
 
@@ -298,6 +320,13 @@ func publish_body(now_ms: int = 0) -> bool:
 	if bus == null or msg_schema == null:
 		return false
 	var message: Dictionary = body_msg(now_ms)
+	if message.get("bits") == null and not message.is_empty():
+		# The legacy HexyMsg validator requires a complete six-bit figure. Keep
+		# this partial body on the local topic until that schema can be widened.
+		var retained: Dictionary = bus.get("_last")
+		retained[BUS_TOPIC_BODY] = message
+		bus.call("_deliver", BUS_TOPIC_BODY, message)
+		return true
 	return bool(bus.publish(BUS_TOPIC_BODY, message)) if not message.is_empty() else false
 
 

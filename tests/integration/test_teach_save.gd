@@ -266,7 +266,7 @@ func _brain_fold() -> void:
 
 
 func _clean() -> void:
-	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp"]:
+	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp", RECEIPTS + ".feeds.jsonl"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 

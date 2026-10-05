@@ -24,10 +24,10 @@ func step(sample: Dictionary, dt: float = -1.0) -> Dictionary:
 	character.bus_tick(int(now_ms), dt, sample.get("halteres", []) as Array)
 	var readout: RefCounted = character.readout()
 	var heading: Variant = character.get_fly_state().get("heading_rad") if bool(sample.get("compass_present", false)) else null
-	var moving: int = 0
+	var moving: Variant = 0 if readout.figure() != null else null
 	var fed: Array = []
 	for i in range(6):
 		fed.append(character.fed(i))
-		if readout.levels[i] != null and absf(float(readout.levels[i]) - 0.5) < 0.15:
+		if moving != null and readout.levels[i] != null and absf(float(readout.levels[i]) - 0.5) < 0.15:
 			moving |= 1 << i
 	return {"time_ms": now_ms, "levels": readout.levels.duplicate(), "needs": readout.levels.duplicate(), "open": readout.opened(), "fed": fed, "X": readout.figure(), "k": character.changing_line(int(now_ms)), "moving": moving, "tier": character.ffbrain_tier(), "heading_rad": heading, "lowest_line": readout.lowest(), "line_tiles": readout.tiles()}

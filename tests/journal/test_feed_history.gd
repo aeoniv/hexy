@@ -3,6 +3,7 @@ const Journal = preload("res://scripts/logic/journal/journal.gd")
 const Receipts = preload("res://scripts/logic/journal/receipts.gd")
 const SafeWrite = preload("res://scripts/logic/journal/safe_write.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Lines = preload("res://scripts/logic/brain/lines.gd")
 var failed: bool = false
 func check(ok: bool, label: String) -> void:
 	print(("PASS " if ok else "FAIL ") + label)
@@ -33,6 +34,52 @@ func _initialize() -> void:
 	check(restarted.today_figure(100_001_000) == 1 and restarted.pending().is_empty(), "Me today retains the early feed and its applied mark")
 	check(restarted.sign(act).duplicate and restarted.feeds_since(0).size() == 1, "rotation cannot make a completion feed twice")
 	check(restarted.today_figure(186_400_001) == 0, "feeds outside the last 24 hours do not set Me today")
+	var readout: RefCounted = Lines.new()
+	readout.levels = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	readout.last_feed_times = journal.last_feed_times()
+	var first: String = String(readout.ask({}).key)
+	var day_act: Dictionary = act.duplicate(true)
+	day_act["completion_id"] = "day:asked"
+	day_act["line"] = Lines.TABLE.find_custom(func(row: Dictionary) -> bool: return row.key == first) + 1
+	day_act["act"] = "fed:" + first
+	day_act["source"] = "day"
+	day_act["feed"] = {"line": day_act.line, "act": day_act.act, "source": day_act.source}
+	check(journal.sign(day_act).ok, "the day's asked line is journaled")
+	readout.last_feed_times = journal.last_feed_times()
+	check(readout.ask({}).key != first, "feeding a zero-level asked line moves the next ask")
+	var archive: Array = []
+	for i in range(10_000):
+		var entry: Dictionary = act.duplicate(true)
+		entry["completion_id"] = "archive:%d" % i
+		entry["line"] = i % 6 + 1
+		entry["feed"]["line"] = entry.line
+		entry["time_ms"] = i * 10_000
+		entry["applied"] = true
+		archive.append(entry)
+	var large_path: String = dir.path_join("large.json")
+	check(SafeWrite.write_json(large_path + ".feeds.json", archive), "ten thousand legacy feeds are written")
+	var large: RefCounted = Journal.new(Receipts.new(large_path))
+	var reads_before: int = large.archive_reads
+	var cutoff: int = 90_000_000
+	var expected: Array = []
+	var expected_bits: int = 0
+	var fresh: Array = SafeWrite.read_json(large_path + ".feeds.json").value
+	for entry: Dictionary in fresh:
+		if int(entry.time_ms) >= cutoff:
+			expected.push_front(entry)
+		if int(entry.time_ms) >= 99_990_000 - 86_400_000 and int(entry.time_ms) <= 99_990_000:
+			expected_bits |= 1 << (int(entry.line) - 1)
+	for tick in range(10):
+		large.pending()
+		large.feeds_since(cutoff)
+		large.today_figure(99_990_000)
+	check(large.archive_reads == reads_before and large.feeds_since(cutoff) == expected and large.today_figure(99_990_000) == expected_bits, "ticks read the ten-thousand-feed archive zero times and match a fresh scan")
+	var legacy_text: String = FileAccess.get_file_as_string(large_path + ".feeds.json")
+	var extra: Dictionary = act.duplicate(true)
+	extra["completion_id"] = "archive:new"
+	extra["time_ms"] = 100_000_000
+	check(large.sign(extra).ok and large.mark_applied("archive:new", 100_000_001), "new feeds and applied markers append to the archive log")
+	check(FileAccess.get_file_as_string(large_path + ".feeds.json") == legacy_text and FileAccess.get_file_as_string(large_path + ".feeds.jsonl").split("\n", false).size() == 2, "a new feed leaves the ten-thousand-row legacy archive untouched")
 	var broken: String = dir.path_join("broken.json")
 	SafeWrite.write_json(broken + ".feeds.json", {"bad": true})
 	var unreadable: RefCounted = Journal.new(Receipts.new(broken))

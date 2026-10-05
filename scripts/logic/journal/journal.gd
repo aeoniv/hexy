@@ -25,8 +25,12 @@ extends RefCounted
 const SafeWrite = preload("res://scripts/logic/journal/safe_write.gd")
 
 var receipts: Object = null
-var _feeds: Array[Dictionary] = []
 var _feed_error: String = ""
+var _by_id: Dictionary = {}
+var _by_time: Array[Dictionary] = []
+var _pending: Dictionary = {}
+var _last_by_line: Dictionary = {}
+var archive_reads: int = 0
 
 
 func _init(p_receipts: Object = null) -> void:
@@ -37,6 +41,7 @@ func _init(p_receipts: Object = null) -> void:
 	# a minute-by-minute heading must not erase another line's feed from today.
 	var path: String = _feed_path()
 	if FileAccess.file_exists(path) or FileAccess.file_exists(path + ".bak"):
+		archive_reads += 1
 		var loaded: Dictionary = SafeWrite.read_json(path)
 		if not bool(loaded.get("ok", false)) or not loaded.get("value") is Array:
 			_feed_error = "feed history could not be read"
@@ -45,14 +50,97 @@ func _init(p_receipts: Object = null) -> void:
 			if not _valid_feed_row(row):
 				_feed_error = "feed history is malformed"
 				return
-			_feeds.append(row)
+			_cache_feed(row)
 	for row: Dictionary in receipts.records:
-		if row.has("feed") and _feed_index(String(row.get("completion_id", ""))) < 0:
-			_feeds.append(row) # migrate feeds made before the separate history
+		if row.has("feed") and not _by_id.has(String(row.get("completion_id", ""))):
+			_cache_feed(row) # migrate feeds made before the separate history
+	var log_path: String = _feed_log_path()
+	if FileAccess.file_exists(log_path):
+		archive_reads += 1
+		var log: FileAccess = FileAccess.open(log_path, FileAccess.READ)
+		if log == null:
+			_feed_error = "feed history could not be read"
+			return
+		while not log.eof_reached():
+			var line: String = log.get_line()
+			if line.is_empty() and log.eof_reached():
+				break
+			var event: Variant = JSON.parse_string(line)
+			if not event is Dictionary:
+				_feed_error = "feed history is malformed"
+				break
+			if event.has("_applied"):
+				var prior: Dictionary = _by_id.get(String(event._applied), {})
+				if prior.is_empty():
+					_feed_error = "feed history is malformed"
+					break
+				prior["applied"] = true
+				prior["applied_at_ms"] = int(event.get("at_ms", 0))
+				_pending.erase(String(event._applied))
+			elif _valid_feed_row(event):
+				if not _by_id.has(String(event.completion_id)):
+					_cache_feed(event)
+			else:
+				_feed_error = "feed history is malformed"
+				break
+		log.close()
+		if _feed_error != "":
+			return
 
 
 func _feed_path() -> String:
 	return String(receipts.path) + ".feeds.json"
+
+func _feed_log_path() -> String:
+	return _feed_path() + "l"
+
+func _append_feed_event(event: Dictionary) -> bool:
+	var path: String = _feed_log_path()
+	var dir: String = path.get_base_dir()
+	if dir != "" and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir)) != OK:
+		return false
+	var file: FileAccess = FileAccess.open(path, FileAccess.READ_WRITE if FileAccess.file_exists(path) else FileAccess.WRITE)
+	if file == null:
+		return false
+	file.seek_end()
+	file.store_line(JSON.stringify(event))
+	file.flush()
+	var ok: bool = file.get_error() == OK
+	file.close()
+	return ok
+
+func _cache_feed(row: Dictionary) -> void:
+	var cid: String = String(row.completion_id)
+	_by_id[cid] = row
+	if not bool(row.get("applied", false)):
+		_pending[cid] = row
+	var line: int = int(row.line)
+	if not _last_by_line.has(line) or int(row.time_ms) >= int((_last_by_line[line] as Dictionary).time_ms):
+		_last_by_line[line] = row
+	var at: int = int(row.time_ms)
+	var lo: int = 0
+	var hi: int = _by_time.size()
+	while lo < hi:
+		var mid: int = (lo + hi) / 2
+		if int(_by_time[mid].time_ms) <= at: lo = mid + 1
+		else: hi = mid
+	_by_time.insert(lo, row)
+
+func last_feed_time(key: String) -> Variant:
+	for row: Dictionary in _last_by_line.values():
+		if String(row.feed.get("key", "")) == key:
+			return int(row.time_ms)
+	# Older feed rows have a line number but no key; the table owns that map.
+	for line in range(1, 7):
+		if key == ["reward", "seeking", "arousal", "calm", "heading", "company"][line - 1] and _last_by_line.has(line):
+			return int((_last_by_line[line] as Dictionary).time_ms)
+	return null
+
+func last_feed_times() -> Dictionary:
+	var out: Dictionary = {}
+	for key: String in ["reward", "seeking", "arousal", "calm", "heading", "company"]:
+		out[key] = last_feed_time(key)
+	return out
 
 
 func _valid_feed_row(value: Variant) -> bool:
@@ -70,13 +158,6 @@ func _valid_feed_row(value: Variant) -> bool:
 	if not is_finite(float(at)) or not is_finite(float(line)) or int(line) != line or int(line) < 1 or int(line) > 6:
 		return false
 	return row.feed.get("line") == line and row.feed.get("act") == row.act and row.feed.get("source") == row.source
-
-
-func _feed_index(cid: String) -> int:
-	for i in range(_feeds.size()):
-		if String(_feeds[i].get("completion_id", "")) == cid:
-			return i
-	return -1
 
 
 func history_error() -> Variant:
@@ -133,10 +214,9 @@ func _sign_feed(row: Dictionary) -> Dictionary:
 	row["event_id"] = crypto.generate_random_bytes(16).hex_encode()
 	row["request_id"] = crypto.generate_random_bytes(16).hex_encode()
 	row["at"] = row.time_ms
-	_feeds.append(row)
-	if not SafeWrite.write_json(_feed_path(), _feeds):
-		_feeds.pop_back()
+	if not _append_feed_event(row):
 		return {"ok": false, "reason": "feed_write_failed"}
+	_cache_feed(row)
 	# This is only the bounded receipt view; the history above is authoritative.
 	receipts.records.append(row)
 	while receipts.records.size() > 500:
@@ -151,9 +231,8 @@ func _sign_feed(row: Dictionary) -> Dictionary:
 func find(completion_id: String) -> Dictionary:
 	if receipts == null:
 		return {}
-	var index: int = _feed_index(completion_id)
-	if index >= 0:
-		return _feeds[index]
+	if _by_id.has(completion_id):
+		return _by_id[completion_id]
 	for r in receipts.records:
 		if String((r as Dictionary).get("completion_id", "")) == completion_id:
 			return r as Dictionary
@@ -165,19 +244,20 @@ func mark_applied(completion_id: String, at_ms: int) -> bool:
 	var r: Dictionary = find(completion_id)
 	if r.is_empty() or bool(r.get("applied", false)):
 		return false
-	r["applied"] = true
-	r["applied_at_ms"] = at_ms
 	if r.has("feed"):
-		if SafeWrite.write_json(_feed_path(), _feeds):
+		if _append_feed_event({"_applied": completion_id, "at_ms": at_ms}):
+			r["applied"] = true
+			r["applied_at_ms"] = at_ms
+			_pending.erase(completion_id)
 			for row: Dictionary in receipts.records:
 				if row.get("completion_id") == completion_id:
 					row["applied"] = true
 					row["applied_at_ms"] = at_ms
 			SafeWrite.write_json(receipts.path, receipts.records)
 			return true
-		r["applied"] = false
-		r.erase("applied_at_ms")
 		return false
+	r["applied"] = true
+	r["applied_at_ms"] = at_ms
 	if SafeWrite.write_json(receipts.path, receipts.records):
 		return true
 	r["applied"] = false  # not on disk: not applied as far as anyone can read
@@ -191,9 +271,9 @@ func pending() -> Array:
 	var out: Array = []
 	if receipts == null or _feed_error != "":
 		return out
-	for r in _feeds:
-		if (r as Dictionary).has("feed") and not bool((r as Dictionary).get("applied", false)):
-			out.append(r)
+	for r: Dictionary in _pending.values():
+		out.append(r)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.time_ms) < int(b.time_ms))
 	return out
 
 
@@ -203,19 +283,27 @@ func feeds_since(wall_ms: int) -> Variant:
 		return null
 	if receipts == null:
 		return out
-	for row: Dictionary in _feeds:
-		if row.has("feed") and int(row.get("time_ms", -1)) >= wall_ms:
-			out.push_front(row.duplicate(true))
+	for i in range(_first_feed_since(wall_ms), _by_time.size()):
+		out.push_front(_by_time[i].duplicate(true))
 	return out
+
+func _first_feed_since(wall_ms: int) -> int:
+	var lo: int = 0
+	var hi: int = _by_time.size()
+	while lo < hi:
+		var mid: int = (lo + hi) / 2
+		if int(_by_time[mid].time_ms) < wall_ms: lo = mid + 1
+		else: hi = mid
+	return lo
 
 
 func today_figure(wall_ms: int) -> Variant:
 	if _feed_error != "":
 		return null
 	var bits: int = 0
-	for row: Dictionary in feeds_since(wall_ms - 86_400_000):
-		if int(row.time_ms) <= wall_ms:
-			bits |= 1 << (int(row.line) - 1)
+	for i in range(_first_feed_since(wall_ms - 86_400_000), _first_feed_since(wall_ms + 1)):
+		var row: Dictionary = _by_time[i]
+		bits |= 1 << (int(row.line) - 1)
 	return bits
 
 

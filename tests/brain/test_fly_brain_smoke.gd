@@ -15,7 +15,14 @@ func _initialize() -> void:
 	check(line.figure() == 19 and line.opened() == [true, true, false, false, true, false], "half is open; the six thresholds make the figure")
 	check(line.lowest() == 3, "equal minima use stable identity arousal, not first or last seat")
 	var ask: Dictionary = line.ask({"company": {"ok": true}}, {"time": 7})
-	check(ask.key == "arousal" and not ask.can_sense and ask.text.contains("cannot be sensed") and ask.frame == {"time": 7}, "missing confirming sense explains the lowest; no substitute act")
+	check(ask.key == "company" and ask.can_sense and ask.frame == {"time": 7}, "a confirmable act wins an equal-age tie")
+	line.last_feed_times = {"arousal": 5, "company": 10}
+	ask = line.ask({"company": {"ok": true}}, {"time": 7})
+	check(ask.key == "arousal" and not ask.can_sense and ask.text.contains("cannot be sensed"), "older feed wins before sense availability")
+	line.last_feed_times.clear()
+	line.levels = [0.2, 0.3, 0.1, 0.4, 0.5, 0.6]
+	check(line.ask({"company": {"ok": true}}).key == "arousal", "a strictly lowest unsensed line stays the ask")
+	line.levels = [1.0, 0.5, 0.0, 0.25, 0.75, 0.0]
 	var before: Array = line.levels.duplicate()
 	for i in range(50): line.ask({}); line.figure(); line.tiles()
 	check(line.levels == before, "reading, asking and drawing never move a cell level")
@@ -42,6 +49,7 @@ func _permute(prefix: Array, rest: Array, rates: PackedFloat32Array, roles: Dict
 	var rows: Array = []
 	for seat: int in prefix: rows.append(Lines.TABLE[seat])
 	var p: RefCounted = Lines.new(rows)
+	p.last_feed_times = {"reward": 100, "seeking": null, "arousal": 5, "calm": 1, "heading": 2, "company": 10}
 	p.observe(rates, roles, 500)
 	var bits: int = 0
 	var tiles: Array = p.tiles()
@@ -49,6 +57,6 @@ func _permute(prefix: Array, rest: Array, rates: PackedFloat32Array, roles: Dict
 		var expected: float = rates[prefix[i]] / 8.0
 		if expected >= 0.5: bits |= 1 << i
 		if p.levels[i] != expected or tiles[i].level != expected or tiles[i].key != Lines.TABLE[prefix[i]].key or tiles[i].open != (expected >= 0.5): failed = true
-	var ask: Dictionary = p.ask({})
+	var ask: Dictionary = p.ask({"arousal": {"ok": false}, "company": {"ok": true}})
 	if p.figure() != bits or ask.key != "arousal" or ask.line != prefix.find(2) + 1: failed = true
 	permutations += 1
