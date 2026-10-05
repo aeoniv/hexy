@@ -1,25 +1,20 @@
 extends RefCounted
-## 02 LIVE, the six add-ons: the view (the hexagon of tiles), the tap lines and
-## the taps of the second state. Moved whole out of the screen model
-## (wire-s): no state of its own, every function takes the host model `m`.
+## 02 LIVE
 
-## interface.addons.items: the six tiles of 02, one per human line.
+static var STATE: Dictionary = {"open_source": -1, "pan": Vector2.ZERO}
+
 const TILES: Array[Dictionary] = [
 	{"icon": "👁️", "title": "Sight", "angle": 210},
 	{"icon": "🎙️", "title": "Sound", "angle": 150},
 	{"icon": "🧍", "title": "Body", "angle": 90},
 	{"icon": "📍", "title": "Place", "angle": 30},
-	{"icon": "🌐", "title": "People nearby", "angle": 330},
+	{"icon": "🌐", "title": "People", "angle": 330},
 	{"icon": "⌨", "title": "Prompt", "angle": 270, "fixed": true},
 ]
 
-## (B3) The prototype's empty 02 when no sense was ever granted, and its jump
-## to 01 where Allow all lives (interface.json core.jump).
 const NO_SENSE_YET: String = "no sense granted yet: Allow all is on 01"
 const NO_SENSE_READING: String = "no sense reading yet"
 const TO_HEXY: String = "01 Hexy"
-## The words of each sense's tile tap (AC-S03: '{source}: {last reading} ·
-## feeds {lines} · {always on | only during ...}'), by add-on key.
 const TILE_FEEDS: Dictionary = {
 	"sight": ["camera", "no line yet", "only during a shared shot"],
 	"sound": ["microphone", "no line yet", "only during a sound skill or a shared act"],
@@ -29,27 +24,20 @@ const TILE_FEEDS: Dictionary = {
 	"prompt": ["the typed chat", "no line", "while the person types"],
 }
 
-## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["tile", "bar", "install"]
-## The card kinds whose accept / dismiss this face answers (none).
+const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "jump", "pan"]
 const CARDS: PackedStringArray = []
 
-
-## 02 hexagon (B3): the six tiles the prototype draws, each with its bar and
-## its foot: a live reading (the bar and its value), "denied: open Settings"
-## (asked, not granted: a tap opens Android's page), "no reader in this
-## build", "unknown" (not granted, no Allow all tap on record: Allow all on
-## 01; the OS's history is not known here), or the backend's few words
-## ("closed": the microphone outside a sound skill or a shared act). No Allow
-## all here: with no sense ever granted the centre says so and jumps to 01.
 static func view(m: Object) -> Dictionary:
 	var sig: Array = m.human_signals()
 	var grants: Dictionary = m._dict("grants")
 	var perms: Dictionary = m._dict("permissions")
+	var addons_tick: Array = m.tick.get("addons", [])
+	var download_tick: Dictionary = m.tick.get("download", {})
+	
 	var tiles: Array[Dictionary] = []
 	var not_granted: PackedStringArray = PackedStringArray()
-	var denied: PackedStringArray = PackedStringArray()
 	var any: bool = false
+
 	for i in range(6):
 		var t: Dictionary = TILES[i]
 		var key: String = m.SENSE_KEYS[i]
@@ -58,6 +46,24 @@ static func view(m: Object) -> Dictionary:
 		var g: Variant = grants.get(key)
 		var perm: String = String(perms.get(key, ""))
 		var why: String = m._human_why(i)
+		
+		var source_addons = []
+		for a in addons_tick:
+			if a.get("source") == key:
+				source_addons.append(a)
+		
+		var has_addon = not source_addons.is_empty()
+		
+		var level: float = clampf(float(v), 0.0, 1.0) if v != null else 0.0
+		if fixed:
+			level = maxf(m.typing, level)
+			
+		if v != null or (fixed and m.typing > 0.0):
+			any = true
+			
+		if g == false:
+			not_granted.append(key)
+			
 		var status: String = "live"
 		var foot: String = ""
 		if v != null:
@@ -77,26 +83,64 @@ static func view(m: Object) -> Dictionary:
 		else:
 			status = "why"
 			foot = _short_why(why, g)
-		if g == false:
-			not_granted.append(key)
-		if status == "denied":
-			denied.append(key)
-		if v != null and not fixed:
-			any = true  # the prompt always reads (0 while nobody types): not a sense
-		var level: float = clampf(float(v), 0.0, 1.0) if v != null else 0.0
-		if fixed:
-			level = maxf(m.typing, level)
-		tiles.append({"icon": t["icon"], "title": t["title"], "angle": t["angle"], "line": i + 1, "need": m.STRUTS[i]["need"],
-			"key": key, "fixed": fixed, "on": v != null or (fixed and g == true), "level": level, "value": v, "grant": g,
-			"permission": perm, "status": status, "why": why, "hint": foot, "foot": foot})
+
+		tiles.append({
+			"title": t["title"], "angle": t["angle"], "line": i + 1, "key": key,
+			"fixed": fixed, "level": level, "value": v, "grant": g,
+			"permission": perm, "has_addon": has_addon, "addons": source_addons,
+			"status": status, "why": why, "hint": foot, "foot": foot
+		})
+
 	var line: String = ""
 	var button: String = ""
 	if not any:
 		var never: bool = bool(m._dict("allow_all").get("due", false))
 		line = NO_SENSE_YET if never else NO_SENSE_READING
 		button = TO_HEXY if never else ""
-	return {"kind": "hexagon", "tiles": tiles, "absent": not any, "line": line, "button": button, "jump": 1,
-		"not_granted": not_granted, "denied": denied, "why": "" if any else m.GAPS["addon_lines"]}
+		
+	return {
+		"kind": "hexagon", 
+		"tiles": tiles, 
+		"absent": not any, 
+		"line": line, 
+		"button": button, 
+		"jump": 1,
+		"not_granted": not_granted, 
+		"open_source": STATE["open_source"],
+		"pan": STATE["pan"],
+		"download": download_tick
+	}
+
+static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
+	match String(a.get("do", "")):
+		"source":
+			var i: int = int(a["i"])
+			var t: Dictionary = (v["tiles"] as Array)[i]
+			if String(t["permission"]) in ["denied", "asked", "unknown"]:
+				return m.face_tap({"do": "allow"}, now_ms)
+			STATE["open_source"] = i
+			STATE["pan"] = Vector2.ZERO
+		"close_source":
+			STATE["open_source"] = -1
+			STATE["pan"] = Vector2.ZERO
+		"addon":
+			var name: String = String(a.get("name", ""))
+			var source: int = int(STATE["open_source"])
+			if source >= 0:
+				for row: Dictionary in (v["tiles"][source]["addons"] as Array):
+					if String(row.get("id", "")) == name:
+						var state: String = "on" if bool(row.get("on", false)) else "off"
+						var why: String = "" if row.get("why") == null else String(row["why"])
+						m.say("%s: %s%s" % [name, state, " · " + why if why != "" else ""], now_ms)
+						break
+		"jump":
+			m.go(int(a["n"]), now_ms)
+		"pan":
+			STATE["pan"] += Vector2(float(a["dx"]), float(a["dy"]))
+	return {}
+
+static func card(_m: Object) -> Dictionary:
+	return {}
 
 
 ## A tile's tap line (AC-S03): '{source}: {last reading} · feeds {lines} ·
@@ -153,30 +197,3 @@ static func _short_why(why: String, grant: Variant) -> String:
 	if why.contains("stale"):
 		return "stale"
 	return "no reading"
-
-
-## 02 has no card of its own.
-static func card(_m: Object) -> Dictionary:
-	return {}
-
-
-## One tap of this face's ids; `v` is the view of the current state.
-static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
-	match String(a.get("do", "")):
-		"tile":
-			var t: Dictionary = (v["tiles"] as Array)[int(a["i"])]
-			if bool(t["fixed"]):
-				return {"focus_prompt": true}
-			if String(t["status"]) == "denied":
-				# Android's page for the app (a native door); the line names the state.
-				m.act("open_settings")
-			m.say(tile_line(m, int(a["i"])), now_ms)
-		"bar":
-			var t2: Dictionary = (v["tiles"] as Array)[int(a["i"])]
-			var th: Variant = m.tick.get("human_theta")
-			m.say("%s: — (%s)" % [String(t2["title"]).to_lower(), String(t2["why"]) if String(t2["why"]) != "" else "no reading"] if t2["value"] == null
-				else "%s = %.1f vs θ %s" % [t2["title"], float(t2["value"]), str(th) if th != null else "—"], now_ms)
-		"install":
-			m.go(6, now_ms)
-			m.say("no Hexy near to give an add-on", now_ms)
-	return {}
