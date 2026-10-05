@@ -1,85 +1,216 @@
 extends "res://ui/face.gd"
-## 05 Connect (extras.ts FACES.radar): the calcium radar in the viewBox --
-## disc r 46 (fill rgba(56,189,248,0.05), stroke 0.35 / 0.4), the touch /
-## room / far rings (0.30 / 0.56 / 0.82 of 46, dashed 1 1.2), 8 rim wedges
-## (opacity 0.12 with no bump; bump 1, its neighbours 0.45), the needle at
-## the heading, "me" at the centre, peers as blips at bearing and ring.
-## No heading: no bump, no needle. No peer: "no Hexy near" over the room
-## ring (.radar-none, 5 units). Taps: a ring -> its value; the centre ->
-## "you; frame heading-up"; the bump / needle -> the heading; a blip ->
-## the person card.
+## 05 Connect (connectshare.ts connectHtml): the radar of the Hexys near,
+## drawn from the middle of the square it is handed and scaled with it.
+##   a disc of 200 drawing units across (one unit = side / 200); the cells and
+##   strokes in CSS px times u (the two units of the drawing).
+##   hop circles   three, 38 / 57 / 76 units out; dashed while the mesh holds
+##                 no list (absent); nothing to touch
+##   sectors       the brain's eight levels fill the eight wedges from the
+##                 centre out (78 units at 1); no source, no fill
+##   rim           eight arcs, one per wedge; the heading's bump lights them
+##                 (absent without a heading); the bump's wedge says the heading
+##   marks         one per Hexy near, on the circle of its hops at its wedge
+##                 (hollow when it sent none); light by how lately it was heard;
+##                 a relayed one is soft, has an arc over its wedge and a line
+##                 to the Hexy it is heard through; touch = take it as the other
+##   links         the pairs that claim each other; a gathering lights its room
+##   centre        the one hexagon: outlined (touch says what the mesh holds),
+##                 dashed when the mesh is absent (then the handle to Allow all)
+##   shell         a touched Hexy: a dark disc over the radar, the six acts in
+##                 one honeycomb shell (solid = the app can do it now, dim says
+##                 why in the chat), the centre closes
+## Nothing on it is a sentence: the only words are the six on the acts.
+## Nothing is drawn beyond the circle of radius side / 2.
 
-const R: float = 46.0
+const Frame = preload("res://ui/frame_geometry.gd")
+const Hex = preload("res://ui/hex_handle.gd")
+
+## connectshare.css: the stroke of the drawing, the sector fill, the mark, a solid cell.
+const STROKE: Color = Color("#72cde3")
+const SECTOR: Color = Color("#58deac")
+const MARK: Color = Color("#b9f8e7")
+const SOLID: Color = Color("#6bcbe1")
+## The sectors reach 78 units at level 1; the rim arcs sit at 90 units.
+const SECTOR_UNITS: float = 78.0
+const RIM_UNITS: float = 90.0
+const MARK_UNITS: float = 3.0
+const HIT_UNITS: float = 10.0
+
+
+## The radius (drawing units) of hop circle h: 19 + 19 h = 38, 57, 76.
+static func hop_radius(h: int) -> float:
+	return 19.0 + 19.0 * float(h)
+
+
+func _ctr() -> Vector2:
+	return size / 2.0
+
+
+## One drawing unit in px: the disc is 200 units across.
+func _uu() -> float:
+	return side() / 200.0
+
+
+## A hairline: the drawing's stroke in units, at least 1 px wide, its opacity scaled by the width it lost.
+func _hair(color: Color, units: float, opacity: float = 1.0) -> Dictionary:
+	var w: float = units * _uu()
+	return {"color": Color(color, color.a * opacity * minf(1.0, w)), "width": maxf(1.0, w)}
+
+
+## One cell of the honeycomb, 40 x 46 CSS px about `at`: "solid" (the app can do it now), "dim" (it cannot),
+## "outline" (a handle that is only a place) or "dashed" (absent), with at most one word. Returns the box.
+func hex_cell(at: Vector2, state: String, word: String = "") -> Rect2:
+	var w: float = px(Hex.CELL.x)
+	var h: float = px(Hex.CELL.y)
+	var rim: float = px(Kit.W_HEX)
+	var ink: Color = Kit.HEX_TEXT_DARK
+	match state:
+		"solid":
+			poly(Hex.shape(at, w, h), SOLID)
+		"dim":
+			poly(Hex.shape(at, w, h), Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
+			ink = Color(Kit.HEX_TEXT_DARK, Kit.HEX_DIM_OPACITY)
+		"outline":
+			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
+			ink = Kit.HEX_TEXT
+		_:
+			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
+			ink = Kit.HEX_TEXT
+	if word != "":
+		var fs: int = fpx(8.0)
+		var fo: Font = Kit.bold()
+		label(Vector2(at.x, at.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), word, fs, ink, true, fo)
+	return Rect2(at - Vector2(w, h) / 2.0, Vector2(w, h))
+
+
+## A cell that is touched: its box is its hit.
+func hex_handle(at: Vector2, state: String, word: String, action: Dictionary) -> void:
+	hit(hex_cell(at, state, word), action)
+
+
+## The dark disc over the radar while a shell is open (connectshare.css .cs-shell: opaque to 62 % of the
+## square's farthest corner, clear at 72 %), as three discs of rising opacity, none beyond the circle.
+func backdrop() -> void:
+	var s: float = side()
+	circle(_ctr(), s * 0.5, Color(Kit.WELL, 0.31), true)
+	circle(_ctr(), s * 0.4735, Color(Kit.WELL, 0.638), true)
+	circle(_ctr(), s * 0.4384, Color(Kit.WELL, 1.0), true)
+
+
+## The centre of cell k of the honeycomb around the centre (the kit's one honeycomb), in px.
+func shell_cell(k: int) -> Vector2:
+	return _ctr() + Frame.honeycomb_point(k) * u
 
 
 func build(v: Dictionary) -> void:
-	var n: int = int(v["wedges"])
-	var step: float = 360.0 / float(n)
-	var heading: Variant = v["heading"]
-	var bump: int = -1 if heading == null else (int(round(float(heading) / step)) % n + n) % n
-	circle(v(0, 0), vl(R), Color(Kit.ACCENT, 0.05), true)
-	circle(v(0, 0), vl(R), Color(Kit.ACCENT, 0.35), false, vl(0.4))
-	for ring in v["rings"]:
-		var rr: float = R * float(ring["v"])
-		circle(v(0, 0), vl(rr), Color(Kit.GREY, 0.22), false, vl(0.3), vl(1.0), vl(1.2))
-		hit_ring(v(0, 0), vl(rr), vl(9.0), {"do": "ring", "ring": ring["k"], "v": ring["v"]})
-	for i in range(n):
-		var c: float = step * i - 90.0
-		var op: float = 0.12
-		if bump >= 0:
-			var d: int = mini((i - bump + n) % n, (bump - i + n) % n)
-			op = 1.0 if d == 0 else (0.45 if d == 1 else 0.12)
-		var a0: float = deg_to_rad(c - step / 2.0 + 2.0)
-		var a1: float = deg_to_rad(c + step / 2.0 - 2.0)
-		var outer: PackedVector2Array = PackedVector2Array()
-		var inner: PackedVector2Array = PackedVector2Array()
-		for k in range(9):
-			var a: float = lerpf(a0, a1, k / 8.0)
-			outer.append(v(cos(a) * R, sin(a) * R))
-			inner.append(v(cos(a) * (R - 5.0), sin(a) * (R - 5.0)))
-		# The annular wedge as 8 convex quads (one polygon would not triangulate reliably).
-		for k in range(8):
-			poly(PackedVector2Array([outer[k], outer[k + 1], inner[k + 1], inner[k]]), Color(Kit.ACCENT, op))
-		var pts: PackedVector2Array = outer
-		if i == bump:
-			hit(Rect2(pts[4] - Vector2(vl(5), vl(5)), Vector2(vl(10), vl(10))), {"do": "heading"})
-	if bump >= 0:
-		var na: float = deg_to_rad(bump * step - 90.0)
-		line(v(0, 0), v(cos(na) * (R - 8.0), sin(na) * (R - 8.0)), Kit.GOLD, vl(0.8))
-	circle(v(0, 0), vl(2.0), Kit.ACCENT, true)
-	var peers: Array = v["peers"]
-	if peers.is_empty():
-		label(v(0, -R * 0.56 - 4.0), String(v["line"]), vfs(5.0), Kit.MUTED, true, Kit.bold())
-	if not bool(v["mesh_on"]):
-		# (b6w) The mesh starts by itself: where its button was, its state is a
-		# reading (waiting / absent), and why; when the reason is a permission
-		# not granted, the one handle there is Allow all (the same request).
-		var bw: float = px(96)
-		var at: Rect2 = Rect2(Vector2(size.x / 2.0 - bw / 2.0, v(0, 12).y), Vector2(bw, px(30)))
-		if bool(v["allow"]):
-			button_at(at, String(v["button"]), {"do": "allow"})
-		else:
-			text(Rect2(Vector2(at.position.x, at.get_center().y - Kit.bold().get_height(fpx(10)) / 2.0), Vector2(bw, 0)),
-				String(v["mesh_state"]), fpx(10), Kit.MUTED, true, 1, Kit.bold())
-		text(Rect2(Vector2(px(8), v(0, 12).y + px(34)), Vector2(size.x - px(16), 0)), String(v["mesh_why"]), fpx(9), Kit.MUTED, true, 2)
-	# Peers heard: the mesh gives no bearing (no ecoloc), so they are listed
-	# under the centre, not placed on the radar.
-	var y: float = v(0, 8).y
-	for p in peers:
-		if not (p is Dictionary) or y + px(30) > size.y:
-			continue
-		var pd: Dictionary = p
-		var linked: bool = pd.get("linked", false) == true
-		var name: String = String(pd.get("name", ""))
-		var sub: String = "linked" if linked else "near %ds" % int(float(pd.get("near_s", 0.0)))
-		if pd.get("d") != null:
-			sub += " · d%d" % int(pd["d"])
-		var t: String = "%s · %s" % [name, sub]
-		var w: float = minf(size.x - px(16), Kit.width_of(t, fpx(10), Kit.bold()) + px(16))
-		var r: Rect2 = Rect2(Vector2(size.x / 2.0 - w / 2.0, y), Vector2(w, px(28)))
-		box(r, Color(0, 0, 0, 0), Kit.EMERALD if linked else Kit.PURPLE, 1.0 * u, px(9))
-		text(Rect2(Vector2(r.position.x, r.get_center().y - Kit.bold().get_height(fpx(10)) / 2.0), Vector2(w, 0)), t, fpx(10),
-			Kit.EMERALD if linked else Kit.PURPLE, true, 1, Kit.bold())
-		hit(r, {"do": "peer", "name": name})
-		y += px(32)
-	hit(Rect2(v(-8, -8), Vector2(vl(16), vl(16))), {"do": "me"})
+	if side() < 1.0:
+		return
+	var c: Vector2 = _ctr()
+	var uu: float = _uu()
+	var shell: Variant = v.get("shell")
+	# The brain's eight levels fill the wedges from the centre out.
+	var sec: Variant = v.get("sectors")
+	if sec is Array and (sec as Array).size() == 8:
+		for i in range(8):
+			var lv: Variant = (sec as Array)[i]
+			if (lv is float or lv is int) and is_finite(float(lv)) and float(lv) > 0.0:
+				var pts: PackedVector2Array = PackedVector2Array([c])
+				for p in Frame.arc_points(SECTOR_UNITS * uu * minf(1.0, float(lv)), float(i) * 45.0 - 22.5, float(i) * 45.0 + 22.5):
+					pts.append(c + p)
+				poly(pts, Color(SECTOR, 0.12))
+	# The three hop circles: dashed while the mesh holds no list.
+	var dashed: bool = bool(v.get("dashed", false))
+	var hc: Dictionary = _hair(STROKE, 0.6, 0.35)
+	for h in range(1, 4):
+		circle(c, hop_radius(h) * uu, hc["color"], false, hc["width"], 3.0 * uu if dashed else 0.0, 3.0 * uu if dashed else 0.0)
+	# The rim: eight arcs, one per wedge; the heading's bump lights them.
+	var bump: Variant = v.get("bump")
+	for k in range(8):
+		var a: float = 0.12
+		if bump is Array and (bump as Array).size() == 8:
+			a = 0.12 + 0.88 * clampf(float(bump[k]), 0.0, 1.0)
+		var arc_pts: PackedVector2Array = PackedVector2Array()
+		for p in Frame.cell_arc(RIM_UNITS * uu, k, 8, 0.0, 1.0, 6.0):
+			arc_pts.append(c + p)
+		if arc_pts.size() >= 2:
+			polyline(arc_pts, Color(STROKE, a), 2.6 * uu)
+	if shell is Dictionary:
+		_shell(v, shell)
+		return
+	# The marks of the Hexys near, then what joins them.
+	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
+	var at: Dictionary = {}
+	for mk in marks:
+		at[String(mk["id"])] = c + Frame.place_cell(hop_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]))
+	var lh: Dictionary = _hair(STROKE, 0.6, 1.0)
+	if v.get("links") is Array:
+		for pair in v["links"]:
+			if at.has(String(pair[0])) and at.has(String(pair[1])):
+				line(at[String(pair[0])], at[String(pair[1])], lh["color"], lh["width"])
+	var room: Variant = v.get("room")
+	if room is Dictionary and bool((room as Dictionary).get("gathered", false)):
+		_room(at, (room as Dictionary).get("who", []))
+	for mk in marks:
+		_mark(mk, at)
+	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
+	hex_handle(c, "dashed" if dashed else "outline", "", {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"})
+	var hw: Variant = v.get("heading_wedge")
+	if bump is Array and hw is int and int(hw) >= 0:
+		var rp: Vector2 = c + Frame.place_cell(RIM_UNITS * uu, float(hw), 8)
+		hit(Rect2(rp - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0), {"do": "heading"})
+
+
+## One Hexy near: its via line, the arc over its wedge when it is heard through another, its mark.
+func _mark(mk: Dictionary, at: Dictionary) -> void:
+	var uu: float = _uu()
+	var p: Vector2 = at[String(mk["id"])]
+	var light: float = float(mk["light"])
+	var direct: bool = bool(mk["direct"])
+	if not direct and at.has(String(mk["via"])):
+		var vh: Dictionary = _hair(STROKE, 0.35, 0.5 * light)
+		line(p, at[String(mk["via"])], vh["color"], vh["width"])
+	if not direct and int(mk["wedge"]) >= 0:
+		var arc_pts: PackedVector2Array = PackedVector2Array()
+		for q in Frame.cell_arc(hop_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
+			arc_pts.append(_ctr() + q)
+		if arc_pts.size() >= 2:
+			polyline(arc_pts, Color(STROKE, 0.12 * light), 6.5 * uu)
+			polyline(arc_pts, Color(STROKE, 0.35 * light), 4.0 * uu)
+	if not direct:
+		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
+		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
+	if bool(mk["hollow"]):
+		circle(p, MARK_UNITS * uu, Color(MARK, light), false, maxf(1.0, 0.6 * uu))
+	else:
+		circle(p, MARK_UNITS * uu, Color(MARK, light), true)
+	hit(Rect2(p - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
+
+
+## A gathering: the room is lit, the Hexys in it joined to each other and to me, each ringed.
+func _room(at: Dictionary, who: Variant) -> void:
+	if not (who is Array):
+		return
+	var uu: float = _uu()
+	var c: Vector2 = _ctr()
+	var inside: Array = []
+	for w in who:
+		if at.has(String(w)):
+			inside.append(String(w))
+	for i in range(inside.size()):
+		var p: Vector2 = at[inside[i]]
+		var toward: Vector2 = (p - c).normalized()
+		line(c + toward * px(26.0), p, Color(MARK, 0.9), maxf(1.0, 1.2 * uu))
+		circle(p, (MARK_UNITS + 2.5) * uu, Color(MARK, 0.9), false, maxf(1.0, 0.6 * uu))
+		for j in range(i + 1, inside.size()):
+			line(p, at[inside[j]], Color(MARK, 0.9), maxf(1.0, 1.2 * uu))
+
+
+## A touched Hexy: the dark disc, the six acts around the centre, the centre that closes, the Hexy beside it.
+func _shell(_v: Dictionary, shell: Dictionary) -> void:
+	backdrop()
+	var acts: Array = shell.get("acts", [])
+	for i in range(acts.size()):
+		var cell: Dictionary = acts[i]
+		hex_handle(shell_cell(i + 1), "solid" if bool(cell["lit"]) else "dim", String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
+	circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)

@@ -1,43 +1,321 @@
 extends RefCounted
-## 05 CONNECT, the calcium radar: the view (the rings and the Hexys heard), the
-## taps and the Ask card of the fifth state. Moved whole out of the screen
-## model (wire-s): no state of its own, every function takes the host model `m`.
+## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
+## eight wedges, the marks, the links, the room, the shell of one touched
+## Hexy), the taps and the person card. Static: every function takes the host
+## model `m`. The one thing it keeps is the Hexy touched and the act waiting
+## for its second touch, in a dictionary on the host (`m.set_meta(META)`), so
+## the host file needs no new variable.
+##
+## What it reads from the tick (scripts/integration/actions.gd wire_tick):
+##   peers      Array of {id, name, band, wedge int|null, hops 1..3, direct, linked, via, skills}
+##              or null while the mesh is not on
+##   radar      the brain's eight wedge levels (0..1) or null
+##   heading    degrees clockwise from north, or null
+##   nodes / links   the mesh's Hexys and the pairs that claim each other
+##   gathering  {gathered, who, ...} or null
+##   wallet     {balance, ...} or null          exchange   {peer, name, step, done, reason, ...} or null
+## A value the tick does not hold stays null here and is drawn absent.
 
-## interface.json states[connect].radar.
+const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
+
 const RADAR_WEDGES: int = 8
-const RADAR_RINGS: Array[Dictionary] = [{"k": "touch", "v": 0.3}, {"k": "room", "v": 0.56}, {"k": "far", "v": 0.82}]
 const RADAR_FRAME: String = "heading-up"
 const NO_PEERS: String = "no Hexy near"
+## The three hop circles of the drawing (svg units on a 200 unit disc): 19 + 19 h.
+const RADAR_RINGS: Array[Dictionary] = [{"k": "hop1", "v": 38.0}, {"k": "hop2", "v": 57.0}, {"k": "hop3", "v": 76.0}]
+const HOP_LIMIT: int = 3
+## How lately a Hexy was heard: its mark's light. A Hexy that left is not in the list at all.
+const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
+## Two or more marks on one wedge and hop spread along the circle: `FAN_MAX` degrees apart, never more than `FAN_SPAN` in all.
+const FAN_MAX: float = 16.0
+const FAN_SPAN: float = 40.0
+## The six acts of the drawing, in the order of the honeycomb cells around the centre.
+const ACTS: PackedStringArray = ["learn", "pay", "match", "rhythm", "song", "shot"]
+const META: String = "face_l3_05"
 
 ## The tap ids this face answers (the model sends each id to the one file that
-## lists it). "ring" is not listed: with a "ring" key it is this face's ring tap
-## and the model sends it here; without one it is 03's (face_of_tap).
-const TAPS: PackedStringArray = ["heading", "me", "peer"]
+## lists it). "ring" is not listed: with a "ring" key it is routed here (the
+## hop circles are no handle any more); without one it is 03's (face_of_tap).
+## "allow" (the permission hexagon) is the model's own shared id.
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
 
-## 05 radar: the rings and the peers heard (no bearing: listed, not placed),
-## linked or near. (b6w) No tap opens the mesh: while it is not on, where the
-## button was stands its state as a reading (waiting / absent) with why; when
-## the reason is a permission not granted, the one handle there is Allow all
-## (the same request as 01's card).
+# --- pure readings -----------------------------------------------------------------------
+
+static func hop_radius(h: int) -> float:
+	return 19.0 + 19.0 * float(h)
+
+
+## 1 here, .55 near, .22 away, 0 for anything else (a Hexy that is gone is not drawn).
+static func band_light(band: Variant) -> float:
+	return float(LIGHT.get(String(band), 0.0)) if band is String else 0.0
+
+
+## The wedge (0..7) a Hexy sent, or -1 when it sent none (null, -1, out of range, not a whole number).
+static func wedge_of(v: Variant) -> int:
+	if v is int and int(v) >= 0 and int(v) < RADAR_WEDGES:
+		return int(v)
+	if v is float and is_finite(float(v)) and float(v) == floorf(float(v)) and float(v) >= 0.0 and float(v) < float(RADAR_WEDGES):
+		return int(v)
+	return -1
+
+
+## The marks of the Hexys near, in source order: hops 1 to 3 and a band that is lit. {id, name, wedge
+## (-1 = none sent: the mark is hollow), hops, direct, via, band, light, angle (degrees clockwise from
+## the top: the wedge's centre plus its fan offset), hollow, skills}. Marks of one hop and one wedge
+## (or of one hop with no wedge) fan out by source order, never by name; a Hexy with no wedge takes a
+## place on the circle that claims no direction (the boundaries between wedges).
+static func marks(peers: Variant) -> Array[Dictionary]:
+	var shown: Array[Dictionary] = []
+	if not (peers is Array):
+		return shown
+	for p in peers:
+		if not (p is Dictionary):
+			continue
+		var pd: Dictionary = p
+		var hops: Variant = pd.get("hops")
+		var light: float = band_light(pd.get("band"))
+		if not (hops is int) or int(hops) < 1 or int(hops) > HOP_LIMIT or light <= 0.0 or String(pd.get("id", "")) == "":
+			continue
+		var skills: Array = []
+		if pd.get("skills") is Array:
+			skills = (pd["skills"] as Array).duplicate()
+		var wedge: int = wedge_of(pd.get("wedge"))
+		shown.append({"id": String(pd["id"]), "name": String(pd.get("name", "")), "wedge": wedge, "hops": int(hops),
+			"direct": pd.get("direct") == true, "linked": pd.get("linked") == true, "via": String(pd.get("via", "")),
+			"band": String(pd.get("band")), "light": light, "angle": 0.0, "hollow": wedge < 0, "skills": skills})
+	var total: Dictionary = {}
+	for mk in shown:
+		var key: String = "%d:%d" % [mk["hops"], mk["wedge"]]
+		total[key] = int(total.get(key, 0)) + 1
+	var seen: Dictionary = {}
+	for mk in shown:
+		var key: String = "%d:%d" % [mk["hops"], mk["wedge"]]
+		var n: int = int(total[key])
+		var i: int = int(seen.get(key, 0))
+		seen[key] = i + 1
+		if int(mk["wedge"]) >= 0:
+			mk["angle"] = fposmod(float(mk["wedge"]) * 45.0 + (float(i) - float(n - 1) / 2.0) * minf(FAN_MAX, FAN_SPAN / float(n)), 360.0)
+		else:
+			mk["angle"] = fposmod(22.5 + float(i) * 360.0 / float(n), 360.0)
+	return shown
+
+
+## The eight sector levels the brain gives (0..1), or null: no source, no fill. A level that is not a finite number is null.
+static func sectors(v: Variant) -> Variant:
+	if not (v is Array) or (v as Array).size() != RADAR_WEDGES:
+		return null
+	var out: Array = []
+	for x in v:
+		out.append(clampf(float(x), 0.0, 1.0) if (x is float or x is int) and is_finite(float(x)) else null)
+	return out
+
+
+## The lit wedges of a heading (room.ts bump, scaled so the heading's wedge reads 1): the eight values
+## (0.5 + 0.5 cos(wedge - heading)) cubed. Null with no heading.
+static func bump(heading: Variant) -> Variant:
+	if not (heading is float or heading is int) or not is_finite(float(heading)):
+		return null
+	var h: float = fposmod(float(heading), 360.0)
+	var raw: Array = []
+	var peak: float = 0.0
+	for k in range(RADAR_WEDGES):
+		var v: float = pow(maxf(0.0, 0.5 + 0.5 * cos(deg_to_rad(45.0 * float(k) - h))), 3.0)
+		raw.append(v)
+		peak = maxf(peak, v)
+	return raw.map(func(v: float) -> float: return v / peak)
+
+
+## The wedge a heading falls in (the brain's own rounding), or -1 with none.
+static func heading_wedge(heading: Variant) -> int:
+	if not (heading is float or heading is int) or not is_finite(float(heading)):
+		return -1
+	return WedgeTrigram.wedge_of_heading(deg_to_rad(float(heading)))
+
+
+## The pairs [a, b] of drawn marks that claim each other. An edge to my own id, or to a Hexy that is not
+## drawn, or twice, is dropped.
+static func mutual_links(links: Variant, shown: Array[Dictionary], me: String) -> Array:
+	var ids: Dictionary = {}
+	for mk in shown:
+		ids[String(mk["id"])] = true
+	var out: Array = []
+	var seen: Dictionary = {}
+	if not (links is Array):
+		return out
+	for e in links:
+		if not (e is Array) or (e as Array).size() != 2:
+			continue
+		var a: String = String(e[0])
+		var b: String = String(e[1])
+		if a == b or a == me or b == me or not ids.has(a) or not ids.has(b):
+			continue
+		var pair: Array = [a, b]
+		pair.sort()
+		if seen.has("%s|%s" % pair):
+			continue
+		seen["%s|%s" % pair] = true
+		out.append(pair)
+	return out
+
+
+## My own id: the node of the tick that says it is me ("" when the mesh holds none).
+static func my_id(m: Object) -> String:
+	for n in m._list("nodes"):
+		if n is Dictionary and (n as Dictionary).get("me") == true:
+			return String((n as Dictionary).get("id", ""))
+	return ""
+
+
+## The coins I hold (an int), or null when the wallet is not readable.
+static func balance(m: Object) -> Variant:
+	var w: Variant = m.tick.get("wallet")
+	if w is Dictionary and (w as Dictionary).get("balance") is int:
+		return int((w as Dictionary)["balance"])
+	return null
+
+
+## The exchange of the tick: {} before any request.
+static func exchange(m: Object) -> Dictionary:
+	var x: Variant = m.tick.get("exchange")
+	return (x as Dictionary) if x is Dictionary else {}
+
+
+static func peer_row(m: Object, id: String) -> Dictionary:
+	for p in m._list("peers"):
+		if p is Dictionary and String((p as Dictionary).get("id", "")) == id:
+			return p
+	return {}
+
+
+## The first skill the Hexy holds that I do not (by name), "" when none.
+static func wanted_skill(m: Object, p: Dictionary) -> String:
+	var mine: Dictionary = {}
+	for r in m._list("records"):
+		if r is Dictionary:
+			mine[String((r as Dictionary).get("name", ""))] = true
+	if p.get("skills") is Array:
+		for s in p["skills"]:
+			if String(s) != "" and not mine.has(String(s)):
+				return String(s)
+	return ""
+
+
+## The six acts a touched Hexy offers, each lit only when the app can do it now: {act, lit, reason, skill,
+## confirming}. Learn is the one real act (one coin, a skill the Hexy holds and I do not, a Hexy linked
+## directly); a request waits for its confirmation, which is the second touch. The reasons are the
+## drawing's words where it has them.
+static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
+	var id: String = String(p.get("id", ""))
+	var direct: bool = p.get("direct") == true
+	var linked: bool = p.get("linked") == true
+	var coin: Variant = balance(m)
+	var has_coin: bool = coin is int and int(coin) > 0
+	var ex: Dictionary = exchange(m)
+	var running: bool = not ex.is_empty() and ex.get("done") != true
+	var confirming: bool = running and String(ex.get("peer", "")) == id and String(ex.get("step", "")) == "confirm"
+	var want: String = String(ex.get("name", "")) if confirming else wanted_skill(m, p)
+	var out: Array[Dictionary] = []
+	for act in ACTS:
+		var why: String = ""
+		if not direct:
+			why = "not linked directly"
+		elif act == "learn":
+			if confirming:
+				why = ""
+			elif not linked:
+				why = "not linked yet"
+			elif want == "":
+				why = "nothing to learn"
+			elif not has_coin:
+				why = "no coin"
+			elif running:
+				why = "an exchange is running"
+		elif act == "pay":
+			why = "no coin" if not has_coin else "a coin pays only for a skill"
+		elif act == "match":
+			why = "birth figures are not available"
+		else:
+			why = "this together add-on is not built"
+		out.append({"act": act, "lit": why == "", "reason": why, "skill": want if act == "learn" else "", "confirming": act == "learn" and confirming})
+	return out
+
+
+# --- the view ----------------------------------------------------------------------------
+
+static func _state(m: Object) -> Dictionary:
+	var d: Variant = m.get_meta(META, null)
+	return (d as Dictionary) if d is Dictionary else {}
+
+
+static func _put(m: Object, key: String, value: Variant) -> void:
+	var d: Dictionary = _state(m)
+	d[key] = value
+	m.set_meta(META, d)
+
+
+## The Hexy touched, "" when none (or when it is no longer held).
+static func selected(m: Object) -> String:
+	var id: String = String(_state(m).get("sel", ""))
+	return id if id != "" and not peer_row(m, id).is_empty() else ""
+
+
+## 05 radar. Keys the older drawing read stay (kind, absent, wedges, rings, heading, peers, mesh_on,
+## mesh_state, allow, mesh_why, line, button, why); the new drawing adds: dashed (the mesh holds no
+## list: the hop circles are dashed), sectors, bump, heading_wedge, marks, links, room, selected, shell.
 static func view(m: Object) -> Dictionary:
 	var mesh: Dictionary = m._dict("mesh")
 	var st: String = String(mesh.get("state", "absent"))
 	var on: bool = st == "on"
 	var allow: bool = not on and mesh.get("allow") == true
-	var peers: Array = m._list("peers")
+	var raw: Variant = m.tick.get("peers")
+	var peers: Array = raw if raw is Array else []
+	var shown: Array[Dictionary] = marks(peers)
+	var me: String = my_id(m)
+	var heading: Variant = m.tick.get("heading")
+	var room: Variant = null
+	var g: Variant = m.tick.get("gathering")
+	if g is Dictionary:
+		var who: Array = []
+		var drawn: Dictionary = {}
+		for mk in shown:
+			drawn[String(mk["id"])] = true
+		if (g as Dictionary).get("who") is Array:
+			for w in (g as Dictionary)["who"]:
+				if drawn.has(String(w)):
+					who.append(String(w))
+		room = {"gathered": (g as Dictionary).get("gathered") == true, "who": who}
+	var sel: String = selected(m)
+	var shell: Variant = null
+	if sel != "":
+		var p: Dictionary = peer_row(m, sel)
+		shell = {"id": sel, "name": String(p.get("name", "")), "acts": acts_of(m, p)}
 	return {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
-		"heading": m.tick.get("heading"), "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
+		"heading": heading, "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
 		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
 		"line": NO_PEERS if peers.is_empty() else "", "button": String(m._dict("allow_all").get("accept", "Allow all")) if allow else "",
-		"why": m.GAPS["heading"]}
+		"why": m.GAPS["heading"],
+		"dashed": not (raw is Array), "sectors": sectors(m.tick.get("radar")), "bump": bump(heading), "heading_wedge": heading_wedge(heading),
+		"marks": shown, "links": mutual_links(m.tick.get("links"), shown, me), "room": room, "selected": sel, "shell": shell}
 
 
-## 05 has no card of its own: its state's card (Ask for it) is the shell's generic one.
-static func card(_m: Object) -> Dictionary:
-	return {}
+## The person card of a touched Hexy (its name, its skills): Ask for it asks the link. {} with none touched,
+## or once the card was folded.
+static func card(m: Object) -> Dictionary:
+	var sel: String = selected(m)
+	if sel == "" or m.folded.get(5, false):
+		return {}
+	var p: Dictionary = peer_row(m, sel)
+	var skills: PackedStringArray = PackedStringArray()
+	if p.get("skills") is Array:
+		for s in p["skills"]:
+			skills.append(String(s))
+	var text: String = String(p.get("name", sel))
+	if not skills.is_empty():
+		text += " · " + ", ".join(skills)
+	return {"visible": true, "kind": "person", "text": text, "accept": "Ask for it", "dismiss": "×", "field": false, "why": m.GAPS["card"]}
 
 
 ## The card's Accept for kind "person": ask the peer for the link. True = the card folds.
@@ -53,16 +331,87 @@ static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
 	return true
 
 
+# --- taps --------------------------------------------------------------------------------
+
+## True while a learn request waits for its second touch: the tick's exchange awaits my confirmation, or
+## I just asked and the tick has not moved on.
+static func _waiting(m: Object, sel: String) -> bool:
+	var ex: Dictionary = exchange(m)
+	var running: bool = not ex.is_empty() and ex.get("done") != true
+	if running and String(ex.get("peer", "")) == sel and String(ex.get("step", "")) == "confirm":
+		return true
+	return String(_state(m).get("pending", "")) == "learn:" + sel and not running
+
+
+## Close the shell: a request still waiting for its confirmation is refused (the second touch never came).
+static func _close(m: Object, now_ms: int) -> void:
+	var sel: String = String(_state(m).get("sel", ""))
+	if sel != "" and _waiting(m, sel):
+		m._do_reason("skill_refuse", {}, now_ms)
+	_put(m, "sel", "")
+	_put(m, "pending", "")
+
+
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"ring":
-			m.say("ring %s = %.2f" % [a["ring"], float(a["v"])], now_ms)
+			# A hop circle is a reading, not a handle: nothing to say.
+			return {}
 		"heading":
 			m.say("heading %s°" % str(m.tick.get("heading")), now_ms)
 		"me":
-			m.say("you; frame %s" % String(m.settings.get("radar frame", RADAR_FRAME)), now_ms)
+			# The closed centre: nothing is touched; it says what the mesh holds.
+			_close(m, now_ms)
+			var mesh: Dictionary = m._dict("mesh")
+			if String(mesh.get("state", "absent")) == "on":
+				var n: int = m._list("peers").size()
+				m.say("%d near" % n if n > 0 else "nobody near", now_ms)
+			else:
+				var why: String = String(mesh.get("why", "")) if mesh.get("why") != null else ""
+				m.say("mesh %s%s" % [String(mesh.get("state", "absent")), (": " + why) if why != "" else ""], now_ms)
 		"peer":
-			var pid: String = m._peer_id(String(a.get("name", "")))
-			m._do_reason("link_request", {"peer": pid}, now_ms)
+			var pid: String = String(a.get("id", ""))
+			if pid == "":
+				pid = m._peer_id(String(a.get("name", "")))
+			var p: Dictionary = peer_row(m, pid)
+			if p.is_empty():
+				return {}
+			if String(_state(m).get("sel", "")) != pid:
+				_close(m, now_ms)
+			_put(m, "sel", pid)
+			_put(m, "pending", "")
+			m.peer = pid
+			m.folded.erase(5)
+			m.say(String(p.get("name", "")) if String(p.get("name", "")) != "" else pid, now_ms)
+		"peer_close":
+			_close(m, now_ms)
+		"peer_act":
+			var sel: String = selected(m)
+			if sel == "":
+				return {}
+			var p: Dictionary = peer_row(m, sel)
+			var cell: Dictionary = {}
+			for c in acts_of(m, p):
+				if String(c["act"]) == String(a.get("act", "")):
+					cell = c
+			if cell.is_empty():
+				return {}
+			var name: String = String(p.get("name", sel))
+			if String(cell["reason"]) != "":
+				_put(m, "pending", "")
+				m.say(String(cell["reason"]), now_ms)
+			elif String(cell["act"]) != "learn":
+				m.say("not built: " + String(cell["act"]), now_ms)
+			elif _waiting(m, sel):
+				_put(m, "pending", "")
+				m._do_reason("skill_confirm", {}, now_ms)
+			else:
+				var r: Dictionary = m.act("skill_request", {"peer": sel, "name": String(cell["skill"])})
+				if bool(r["ok"]):
+					_put(m, "pending", "learn:" + sel)
+					m.say("learn %s from %s: costs one coin; touch learn again to confirm" % [String(cell["skill"]), name], now_ms)
+				else:
+					_put(m, "pending", "")
+					m.say(String(r["reason"]) if String(r["reason"]) != "" else "not built: skill_request", now_ms)
 	return {}
