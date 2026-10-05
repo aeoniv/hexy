@@ -1,84 +1,218 @@
-extends "res://ui/face.gd"
-## 06 Share (extras.ts FACES.exchange over tick.records / peers / events).
-## Nothing at all: the empty arrow (dashed, svg opacity 0.6) with "nothing to
-## send — no link yet" and Connect (data-jump 05).
-## Else, as the prototype lays it out (.fc-xchg: record | arrow | peers):
-##   record   the picked skill (gold chip; tap cycles the records)
-##   arrow    tap sends it to the picked Hexy (share_send; the backend's
-##            reason when it cannot: not linked, mesh off, ...)
-##   peers    each Hexy heard (linked emerald, else grey); tap picks a linked
-##            one, an unlinked one says its link state (link_request)
-##   events   the exchanges, newest first: item → peer · pending /
-##            delivered / kept / refused; an offer that came in is a gold
-##            "← item · from" chip (tap: Keep / Refuse in the card)
+extends "res://ui/faces/face_connect.gd"
+## 06 Share (connectshare.ts shareHtml): what this phone holds and gives, drawn
+## from the middle of the square it is handed and scaled with it (the helpers
+## of 05 are inherited: one geometry, one honeycomb, one hexagon).
+##   web           the newest entries, each a dot with a line to each parent
+##                 held in the web; layers of 6, 8, 10, 12, 14 at 17 / 29 / 42 /
+##                 56 / 71 units, oldest innermost; a mint is filled, a pay has
+##                 a dark inside, a void entry is hollow and gold-rimmed
+##   balance       one small hexagon per coin at the centre (up to 19; above
+##                 that the full cluster and the exact count printed); an empty
+##                 outlined hexagon at zero, dashed while the wallet is absent
+##   kinds         skill, coin, history, figure, song, shot on a ring: solid
+##                 when it can go to a Hexy linked directly now, outlined when
+##                 held but it cannot, dim when none; small cells above it count
+##                 what is held; the chosen kind has a glow
+##   recipients    one node per Hexy linked directly, at 88 units
+##   transfers     a line from the centre to the node, a hexagon on it: dashed
+##                 while pending, solid when arrived, dashed and dimmed when
+##                 lost or refused; a hexagon from the node that waits for me
+##                 is hollow (touch: Keep / Refuse in the chat)
+##   exchange      a skill asked of a Hexy for one coin: its hexagon walks from
+##                 the node to the centre by its step (confirm, receive, staged,
+##                 restore, done); it waits for my touch (confirm / refuse) or
+##                 failed (retry) in a shell like 05's
+## Nothing is paid or received on it that the wallet does not hold. The only
+## words are the six kinds, the shell's handles and the exact coin count.
+
+const FLIGHT: Vector2 = Vector2(7.0, 8.0)
+const COIN_CELL: Vector2 = Vector2(6.0, 7.0)
+const COIN_SCALE: float = 0.23
+const EMPTY: Vector2 = Vector2(24.0, 28.0)
+const EMPTY_RIM: Color = Color("#79cbe3")
+const ENTRY: Color = Color("#8bdccb")
+const ENTRY_DARK: Color = Color("#102d35")
+const VOID_RIM: Color = Color("#caa978")
+const WEB_LAYERS: Array[int] = [6, 8, 10, 12, 14]
+const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
+const NODE_UNITS: float = 88.0
+const KIND_INSET: float = 38.0
+## Up to this many cells count a kind; above it the exact number is printed in their place.
+const COUNT_CELLS: int = 16
+const KINDS: PackedStringArray = ["skill", "coin", "history", "figure", "song", "shot"]
+
+
+## The place of web entry `i` (oldest first): drawing units from the centre and degrees from the top.
+static func web_place(i: int) -> Dictionary:
+	var layer: int = 0
+	var slot: int = i
+	while layer < WEB_LAYERS.size() - 1 and slot >= WEB_LAYERS[layer]:
+		slot -= WEB_LAYERS[layer]
+		layer += 1
+	return {"layer": layer, "slot": slot, "capacity": WEB_LAYERS[layer], "units": WEB_RADII[layer], "start": float(layer) * 11.0}
+
+
+## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
+func kind_at(i: int) -> Vector2:
+	return _ctr() + Frame.place_cell(side() / 2.0 - px(KIND_INSET), i, 6)
+
+
+## Where recipient node `i` of `n` sits: 88 units out, from 30 degrees.
+func node_at(i: int, n: int) -> Vector2:
+	return _ctr() + Frame.place_cell(NODE_UNITS * _uu(), i, n, 30.0)
+
+
+## A hexagon of w x h CSS px about `at`, filled, or hollow (its rim only).
+func _small(at: Vector2, size_px: Vector2, color: Color, hollow: bool = false) -> void:
+	if hollow:
+		poly(Hex.shape(at, px(size_px.x), px(size_px.y), px(1.0)), Color(0, 0, 0, 0), color, px(1.5))
+	else:
+		poly(Hex.shape(at, px(size_px.x), px(size_px.y)), color)
 
 
 func build(v: Dictionary) -> void:
-	if bool(v["absent"]):
-		var c: Color = Color(Kit.GREY, 0.45 * 0.6)
-		line(v(-30, 0), v(26, 0), c, vl(2.0), vl(3.0), vl(3.0))
-		polyline(PackedVector2Array([v(21, -5), v(28, 0), v(21, 5)]), c, vl(2.0), vl(3.0), vl(3.0))
-		missing(String(v["line"]), String(v["button"]), {"do": "jump", "n": int(v["jump"])})
+	if side() < 1.0:
 		return
-	var fs: int = fpx(10)
-	var col_w: float = size.x * 0.36
-	var top: float = px(6)
-	# Record.
-	var rec: String = String(v["record"])
-	var rr: Rect2 = Rect2(Vector2(px(2), top), Vector2(col_w, px(40)))
-	if rec != "":
-		box(rr, Kit.GOLD, Kit.GOLD, 1.0 * u, px(9))
-		text(Rect2(Vector2(rr.position.x + px(4), rr.get_center().y - Kit.bold().get_height(fs) / 2.0), Vector2(col_w - px(8), 0)), rec, fs,
-			Color("#1a1204"), true, 1, Kit.bold())
-		hit(rr, {"do": "pick"})
+	var c: Vector2 = _ctr()
+	var uu: float = _uu()
+	var xchg: Variant = v.get("skill_exchange")
+	var modal: bool = xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false)))
+	# The web of the newest entries: a line to each parent held, then the dot.
+	var web: Array = v.get("web", []) if v.get("web") is Array else []
+	var wat: Dictionary = {}
+	for i in range(web.size()):
+		var pl: Dictionary = web_place(i)
+		wat[String(web[i]["id"])] = c + Frame.place_cell(float(pl["units"]) * uu, float(pl["slot"]), int(pl["capacity"]), float(pl["start"]))
+	var wh: Dictionary = _hair(STROKE, 0.4, 0.18)
+	var dot: float = 2.0 * uu
+	var rim: float = maxf(1.0, 0.6 * uu)
+	for e in web:
+		for pid in e["parents"]:
+			if String(pid) != "" and wat.has(String(pid)):
+				line(wat[String(e["id"])], wat[String(pid)], wh["color"], wh["width"])
+		var p: Vector2 = wat[String(e["id"])]
+		if bool(e["void"]):
+			circle(p, dot, VOID_RIM, false, rim)
+		elif String(e["kind"]) == "mint":
+			circle(p, dot, ENTRY, true)
+		else:
+			circle(p, dot, ENTRY_DARK, true)
+			circle(p, dot, ENTRY, false, rim)
+	# The recipients, and a line to each that has a transfer.
+	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
+	var npos: Dictionary = {}
+	for i in range(nodes.size()):
+		npos[String(nodes[i]["id"])] = node_at(i, nodes.size())
+	var transfers: Array = v.get("transfers", []) if v.get("transfers") is Array else []
+	for t in transfers:
+		if npos.has(String(t["to"])):
+			_transfer_line(npos[String(t["to"])], String(t["state"]))
+	for i in range(nodes.size()):
+		var np: Vector2 = npos[String(nodes[i]["id"])]
+		circle(np, 4.0 * uu, MARK, true)
+		if not modal:
+			hit(Rect2(np - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0),
+				{"do": "to", "id": String(nodes[i]["id"]), "name": String(nodes[i]["name"]), "linked": bool(nodes[i]["linked"])})
+	# The balance: one hexagon per coin, or the empty cell.
+	_balance(v.get("coins"))
+	# The six kinds, each with its count above it.
+	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
+	for i in range(kinds.size()):
+		var k: Dictionary = kinds[i]
+		var at: Vector2 = kind_at(i)
+		if String(v.get("chosen", "")) == String(k["kind"]):
+			poly(Hex.shape(at, px(Hex.CELL.x + 8.0), px(Hex.CELL.y + 8.0)), Color(0, 0, 0, 0), Color(Kit.HEX_GLOW, 0.5), px(3.0))
+		if modal:
+			hex_cell(at, String(k["state"]), String(k["kind"]))
+		else:
+			hex_handle(at, String(k["state"]), String(k["kind"]), {"do": "pick", "kind": String(k["kind"])})
+		_count(at, k.get("n"))
+	# The hexagons on their way.
+	for t in transfers:
+		if npos.has(String(t["to"])) and String(t["dir"]) != "xchg":
+			_flight(npos[String(t["to"])], t, not modal)
+	if modal:
+		_exchange_shell(npos, xchg as Dictionary, transfers)
 	else:
-		box(rr, Color(0, 0, 0, 0), Color(Kit.GREY, 0.4), 1.0 * u, px(9), px(3), px(3))
-		text(Rect2(Vector2(rr.position.x, rr.get_center().y - Kit.bold().get_height(fpx(9)) / 2.0), Vector2(col_w, 0)), "no skill yet", fpx(9),
-			Kit.MUTED, true, 1, Kit.bold())
-		hit(rr, {"do": "jump", "n": 4})
-	# Arrow.
-	var ay: float = rr.get_center().y
-	var ax0: float = col_w + px(8)
-	var ax1: float = size.x - col_w - px(8)
-	line(Vector2(ax0, ay), Vector2(ax1, ay), Kit.ACCENT, px(2))
-	polyline(PackedVector2Array([Vector2(ax1 - px(6), ay - px(5)), Vector2(ax1, ay), Vector2(ax1 - px(6), ay + px(5))]), Kit.ACCENT, px(2))
-	hit(Rect2(Vector2(ax0, ay - px(14)), Vector2(ax1 - ax0, px(28))), {"do": "send"})
-	# Peers.
-	var y: float = top
-	var peers: Array = v["peers"]
-	if peers.is_empty():
-		var why: String = "no Hexy near" if bool(v["mesh_on"]) else String(v["mesh_why"])
-		text(Rect2(Vector2(size.x - col_w - px(2), y), Vector2(col_w, 0)), why, fpx(9), Kit.MUTED, true, 3)
-		hit(Rect2(Vector2(size.x - col_w - px(2), y), Vector2(col_w, px(40))), {"do": "jump", "n": 5})
-	for p in peers:
-		if not (p is Dictionary) or y + px(40) > size.y * 0.5:
-			continue
-		var pd: Dictionary = p
-		var name: String = String(pd.get("name", ""))
-		var linked: bool = pd.get("linked", false) == true
-		var r2: Rect2 = Rect2(Vector2(size.x - col_w - px(2), y), Vector2(col_w, px(40)))
-		var sel: bool = name == String(v["to"])
-		box(r2, Kit.EMERALD if sel else Color(0, 0, 0, 0), Kit.EMERALD if linked else Color("#334155"), 1.0 * u, px(9))
-		text(Rect2(Vector2(r2.position.x + px(4), r2.get_center().y - Kit.bold().get_height(fs) / 2.0), Vector2(col_w - px(8), 0)), name, fs,
-			Kit.DARK if sel else (Kit.EMERALD if linked else Color("#64748b")), true, 1, Kit.bold())
-		hit(r2, {"do": "to", "name": name, "linked": linked})
-		y += px(44)
-	# The exchanges, newest first.
-	var ey: float = maxf(y, top + px(48)) + px(4)
-	var events: Array = v["events"]
-	for k in range(events.size() - 1, -1, -1):
-		var e: Variant = events[k]
-		if not (e is Dictionary) or ey + px(32) > size.y:
-			continue
-		var ed: Dictionary = e
-		var incoming: bool = String(ed.get("dir", "")) == "in"
-		var st: String = String(ed.get("state", ""))
-		var t: String = ("← %s · %s · %s" if incoming else "%s → %s · %s") % [ed.get("item", ""), ed.get("peer_name", ""), st]
-		var sc: Color = Kit.EMERALD if st in ["delivered", "kept"] else (Kit.RED if st == "refused" else Kit.GOLD)
-		var w: float = minf(size.x - px(8), Kit.width_of(t, fpx(9), Kit.bold()) + px(14))
-		var r3: Rect2 = Rect2(Vector2(size.x / 2.0 - w / 2.0, ey), Vector2(w, px(28)))
-		box(r3, Color(0, 0, 0, 0), sc, 1.0 * u, px(9))
-		text(Rect2(Vector2(r3.position.x + px(4), r3.get_center().y - Kit.bold().get_height(fpx(9)) / 2.0), Vector2(w - px(8), 0)), t, fpx(9),
-			sc, true, 1, Kit.bold())
-		hit(r3, {"do": "incoming" if incoming and st == "offered" else "state", "event": ed})
-		ey += px(32)
+		for t in transfers:
+			if npos.has(String(t["to"])) and String(t["dir"]) == "xchg":
+				_flight(npos[String(t["to"])], t)
+
+
+## The line from the centre to a node: dashed while pending, solid when arrived, dashed and dimmed when lost
+## or refused.
+func _transfer_line(node: Vector2, state: String) -> void:
+	var uu: float = _uu()
+	var lh: Dictionary = _hair(STROKE, 0.6, 1.0)
+	match state:
+		"arrived":
+			line(_ctr(), node, lh["color"], lh["width"])
+		"lost", "refused":
+			line(_ctr(), node, Color(STROKE, lh["color"].a * 0.72), lh["width"], 3.0 * uu, 3.0 * uu)
+		_:
+			line(_ctr(), node, lh["color"], lh["width"], 3.0 * uu, 3.0 * uu)
+
+
+## The hexagon of a transfer: `t` of the way from the centre to its node; dimmed when lost or refused, hollow while it
+## waits for me.
+func _flight(node: Vector2, t: Dictionary, touchable: bool = true) -> void:
+	var at: Vector2 = _ctr() + (node - _ctr()) * float(t["t"])
+	var state: String = String(t["state"])
+	var color: Color = Color(Kit.COIN, 0.72) if state == "lost" or state == "refused" else Kit.COIN
+	_small(at, FLIGHT, color, bool(t["hollow"]))
+	var ev: Variant = t.get("event")
+	if touchable and ev is Dictionary and not (ev as Dictionary).is_empty():
+		hit(Rect2(at - Vector2(FLIGHT.x, FLIGHT.y) * u / 2.0, Vector2(FLIGHT.x, FLIGHT.y) * u),
+			{"do": "incoming" if String(t["state"]) == "offered" else "state", "event": ev})
+
+
+## The balance at the centre: the empty cell at zero (dashed while the wallet is absent), else one hexagon per coin
+## (at most 19) and, above that, the exact count.
+func _balance(coins: Variant) -> void:
+	var c: Vector2 = _ctr()
+	if not (coins is Dictionary):
+		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y), px(1.0)), Color(0, 0, 0, 0), EMPTY_RIM, px(2.0), px(4.0), px(3.0))
+		return
+	var n: int = int((coins as Dictionary)["count"])
+	if n == 0:
+		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y)), EMPTY_RIM)
+		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y), px(2.0)), Kit.WELL)
+		return
+	for k in range(int((coins as Dictionary)["cells"])):
+		_small(c + Frame.honeycomb_point(k, COIN_SCALE) * u, COIN_CELL, Kit.COIN)
+	if bool((coins as Dictionary)["overflow"]):
+		var fs: int = fpx(13.0)
+		var fo: Font = Kit.bold()
+		var base: Vector2 = Vector2(c.x, c.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0)
+		label(base + Vector2(0.0, px(1.0)), str(n), fs, Color(0, 0, 0, 0.8), true, fo)
+		label(base, str(n), fs, Color.WHITE, true, fo)
+
+
+## What is held of a kind: small cells (2 x 2.5 CSS px) in rows of eight above its hexagon, or the exact number
+## when there are more than 16; nothing when none is held.
+func _count(at: Vector2, n: Variant) -> void:
+	if not (n is int) or int(n) <= 0:
+		return
+	if int(n) > COUNT_CELLS:
+		var fs: int = fpx(8.0)
+		label(at + Vector2(0.0, px(-25.0) + float(fs) / 2.0), str(int(n)), fs, Kit.COIN, true, Kit.bold())
+		return
+	for i in range(int(n)):
+		var p: Vector2 = at + Vector2((float(i % 8) - 3.5) * 3.0, -25.0 - floorf(float(i) / 8.0) * 3.0) * u
+		box(Rect2(p - Vector2(1.0, 1.25) * u, Vector2(2.0, 2.5) * u), Kit.COIN)
+
+
+## An exchange that waits for my touch, or failed: the dark disc over the web and the kinds, the line and the
+## hexagon of the exchange and its node over it, and the handles in one honeycomb shell (confirm and refuse; retry).
+func _exchange_shell(npos: Dictionary, x: Dictionary, transfers: Array) -> void:
+	backdrop()
+	for t in transfers:
+		if String(t["dir"]) == "xchg" and npos.has(String(t["to"])):
+			_transfer_line(npos[String(t["to"])], String(t["state"]))
+			circle(npos[String(t["to"])], 4.0 * _uu(), MARK, true)
+			_flight(npos[String(t["to"])], t, false)
+	if bool(x.get("failed", false)):
+		hex_handle(shell_cell(1), "solid", "retry", {"do": "exch_retry"})
+	else:
+		hex_handle(shell_cell(1), "solid", "confirm", {"do": "exch_confirm"})
+		hex_handle(shell_cell(4), "outline", "refuse", {"do": "exch_refuse"})

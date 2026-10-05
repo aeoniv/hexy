@@ -1,32 +1,229 @@
 extends RefCounted
-## 06 SHARE, give a way to restore a line: the view (the record to send, the
-## Hexy to send it to, the exchanges), the taps and the Keep / Send cards of
-## the sixth state. Moved whole out of the screen model (wire-s): no state of
-## its own, every function takes the host model `m`.
+## 06 SHARE, what this phone holds and gives: the view (the balance, the web of
+## the newest entries, the six kinds, the Hexys that can receive, the transfers,
+## the exchange of a skill for one coin), the taps and the Keep / Send cards of
+## the sixth state. Static: every function takes the host model `m`. The one
+## thing it keeps is the kind chosen and the recipient waiting for its second
+## touch, in a dictionary on the host (`m.set_meta(META)`).
+##
+## What it reads from the tick (scripts/integration/actions.gd wire_tick):
+##   wallet    {balance, entries [{id, kind, parents[2], void}] (the newest 50, oldest first), holds {skills, coins, history_hours}}
+##             or null when the wallet is not readable
+##   peers     the Hexys the mesh holds (null while it is not on)       records   the saved skills
+##   events    the exchanges over the mesh (mesh.events())              exchange  {peer, name, step, done, reason, ...} or null
+## A value the tick does not hold stays null here and is drawn absent; nothing is drawn as paid or received that the wallet does not hold.
+
+const Connect = preload("res://scripts/integration/model/connect.gd")
 
 const NO_SEND: String = "nothing to send — no link yet"
+const META: String = "face_l3_06"
+const KINDS: PackedStringArray = ["skill", "coin", "history", "figure", "song", "shot"]
+## At most this many coins are drawn one by one; above it the exact count is printed.
+const COIN_CELLS: int = 19
+## The web: layers of 6, 8, 10, 12 and 14 places at 17, 29, 42, 56 and 71 units: the newest 50 entries.
+const WEB_LAYERS: Array[int] = [6, 8, 10, 12, 14]
+const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
+const WEB_MAX: int = 50
+## The recipient nodes sit on the circle of this radius (units), from 30 degrees.
+const NODE_UNITS: float = 88.0
+## The steps of an exchange and how far from the centre its hexagon sits (a fraction of the node's distance).
+const STEPS: PackedStringArray = ["confirm", "receive", "staged", "restore", "done"]
+const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["pick", "to", "arrow", "send", "state", "incoming"]
+## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
+## exch_*: the handles of an exchange that waits for me, or failed.
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
 
 
-## 06 exchange: a record to send, the peer to send it to, the exchanges and
-## their states; offers that came in, to keep or refuse.
+# --- pure readings -----------------------------------------------------------------------
+
+## The place of entry `i` (the walk ordinal, oldest first) in the web: {layer, slot, capacity, units,
+## start (degrees)}. Entry 0 is innermost; the place depends on the ordinal alone.
+static func web_place(i: int) -> Dictionary:
+	var layer: int = 0
+	var slot: int = i
+	while layer < WEB_LAYERS.size() - 1 and slot >= WEB_LAYERS[layer]:
+		slot -= WEB_LAYERS[layer]
+		layer += 1
+	return {"layer": layer, "slot": slot, "capacity": WEB_LAYERS[layer], "units": WEB_RADII[layer], "start": float(layer) * 11.0}
+
+
+## The balance as the drawing packs it: {count, cells (at most 19), overflow (above 19: the exact count is
+## printed)}; null when the balance is not held.
+static func coins(balance: Variant) -> Variant:
+	if not (balance is int):
+		return null
+	var n: int = maxi(0, int(balance))
+	return {"count": n, "cells": mini(COIN_CELLS, n), "overflow": n > COIN_CELLS}
+
+
+## The wallet of the tick, checked: {balance, entries, holds}; null when it is not a readable wallet.
+static func wallet(m: Object) -> Variant:
+	var w: Variant = m.tick.get("wallet")
+	if not (w is Dictionary) or not ((w as Dictionary).get("balance") is int) or not ((w as Dictionary).get("entries") is Array):
+		return null
+	var entries: Array = []
+	for e in (w as Dictionary)["entries"]:
+		if not (e is Dictionary) or String((e as Dictionary).get("id", "")) == "":
+			continue
+		var parents: Array = []
+		if (e as Dictionary).get("parents") is Array:
+			for p in (e as Dictionary)["parents"]:
+				parents.append(String(p))
+		entries.append({"id": String((e as Dictionary)["id"]), "kind": String((e as Dictionary).get("kind", "")), "parents": parents,
+			"void": (e as Dictionary).get("void") == true})
+	var holds: Dictionary = (w as Dictionary).get("holds", {}) if (w as Dictionary).get("holds") is Dictionary else {}
+	return {"balance": int((w as Dictionary)["balance"]), "entries": entries.slice(maxi(0, entries.size() - WEB_MAX)), "holds": holds}
+
+
+## How many of a kind this phone holds: an int, or null when it holds none that it can count (the figure,
+## the song and the shot are not held by this build; the coin and the hours need the wallet).
+static func held(m: Object, kind: String) -> Variant:
+	var w: Variant = wallet(m)
+	match kind:
+		"skill":
+			return m._list("records").size()
+		"coin":
+			return int(w["balance"]) if w != null else null
+		"history":
+			return int((w["holds"] as Dictionary).get("history_hours", 0)) if w != null and (w["holds"] as Dictionary).get("history_hours") is int else null
+	return null
+
+
+## The Hexys that can receive: held by the mesh, linked directly, a lit band (the drawing's direct, not gone).
+static func nodes(peers: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for mk in Connect.marks(peers):
+		if bool(mk["direct"]):
+			out.append({"id": String(mk["id"]), "name": String(mk["name"]), "linked": bool(mk["linked"])})
+	return out
+
+
+## Why a kind cannot go to a Hexy by hand, "" when it can: not held, or no path (a coin pays only for a
+## skill; the history goes when a Hexy links).
+static func kind_reason(m: Object, kind: String, has_node: bool) -> String:
+	var n: Variant = held(m, kind)
+	if not (n is int) or int(n) <= 0:
+		return "no %s held" % kind
+	if not has_node:
+		return "no Hexy linked directly"
+	match kind:
+		"coin":
+			return "a coin pays only for a skill"
+		"history":
+			return "history goes when a Hexy links"
+	return ""
+
+
+## The six kinds, each {kind, n (null = not held), state}: dim when none is held, solid when it can go to a
+## Hexy linked directly now, else outline (held, but it cannot now: no Hexy, or no hand path).
+static func kinds(m: Object, has_node: bool) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for k in KINDS:
+		var n: Variant = held(m, k)
+		var state: String = "dim"
+		if n is int and int(n) > 0:
+			state = "solid" if kind_reason(m, k, has_node) == "" else "outline"
+		out.append({"kind": k, "n": n, "state": state})
+	return out
+
+
+## An event's state as the drawing's transfer: pending, arrived, lost, refused (null = not drawn).
+static func transfer_state(e: Dictionary) -> Variant:
+	var st: String = String(e.get("state", ""))
+	if String(e.get("dir", "")) == "in":
+		return "offered" if st == "offered" else null
+	match st:
+		"pending":
+			return "pending"
+		"delivered", "kept":
+			return "arrived"
+		"failed":
+			return "lost"
+		"refused":
+			return "refused"
+	return null
+
+
+## The exchange of the tick as one reading: {peer, name, step, index (-1 once failed), state (pending, arrived,
+## lost), confirm (waits for my touch), failed, t (where its hexagon sits)}; {} before any request.
+static func exchange_reading(m: Object) -> Dictionary:
+	var x: Dictionary = Connect.exchange(m)
+	if x.is_empty():
+		return {}
+	var step: String = String(x.get("step", ""))
+	var done: bool = x.get("done") == true
+	var failed: bool = step == "failed" or (done and x.get("reason") != null)
+	var idx: int = -1 if failed else STEPS.find(step)
+	var state: String = "lost" if failed else ("arrived" if done else "pending")
+	return {"peer": String(x.get("peer", "")), "name": String(x.get("name", "")), "step": step, "index": idx, "state": state,
+		"confirm": not done and step == "confirm", "failed": failed, "t": 0.5 if idx < 0 else STEP_T[idx],
+		"reason": x.get("reason")}
+
+
+## The transfers to draw: the newest event of each Hexy and direction, then the exchange. {to, dir (out, in,
+## xchg), state, t (the hexagon's distance from the centre, a fraction of its node's), hollow, event}.
+static func transfers(m: Object) -> Array[Dictionary]:
+	var newest: Dictionary = {}
+	var order: Array = []
+	for e in m._list("events"):
+		if not (e is Dictionary):
+			continue
+		var st: Variant = transfer_state(e)
+		var key: String = "%s:%s" % [String((e as Dictionary).get("peer", "")), String((e as Dictionary).get("dir", ""))]
+		if not newest.has(key):
+			order.append(key)
+		newest[key] = {"to": String((e as Dictionary).get("peer", "")), "dir": String((e as Dictionary).get("dir", "")), "state": st,
+			"t": 0.9 if st == "pending" else (1.0 if st == "arrived" else (0.75 if st == "offered" else 0.5)),
+			"hollow": st == "offered", "event": e}
+	var out: Array[Dictionary] = []
+	for key in order:
+		if newest[key]["state"] != null:
+			out.append(newest[key])
+	var x: Dictionary = exchange_reading(m)
+	if not x.is_empty():
+		out.append({"to": x["peer"], "dir": "xchg", "state": x["state"], "t": x["t"], "hollow": x["step"] == "confirm", "event": {}})
+	return out
+
+
+# --- the view ----------------------------------------------------------------------------
+
+static func _state(m: Object) -> Dictionary:
+	var d: Variant = m.get_meta(META, null)
+	return (d as Dictionary) if d is Dictionary else {}
+
+
+static func _put(m: Object, key: String, value: Variant) -> void:
+	var d: Dictionary = _state(m)
+	d[key] = value
+	m.set_meta(META, d)
+
+
+## 06 share. Keys the older drawing read stay (kind, absent, line, button, jump, why, record, records,
+## peers, to, events, incoming, mesh_on, mesh_why); the new drawing adds: wallet, coins, web, kinds, nodes,
+## chosen, transfers, skill_exchange. Nothing in it is a default: a wallet that is not readable is null.
 static func view(m: Object) -> Dictionary:
 	var recs: Array = m._list("records")
 	var peers: Array = m._list("peers")
 	var events: Array = m._list("events")
-	if recs.is_empty() and peers.is_empty() and events.is_empty():
-		return {"kind": "exchange", "absent": true, "line": NO_SEND, "button": "Connect", "jump": 5,
-			"why": m.GAPS["memory"] + "; " + m.GAPS["peers"]}
 	var incoming: Array = events.filter(func(e): return e is Dictionary and String(e.get("dir", "")) == "in" and String(e.get("state", "")) == "offered")
 	var mesh_on: bool = String(m._dict("mesh").get("state", "off")) == "on"
-	return {"kind": "exchange", "absent": false, "record": m._record_name(m.picked), "records": recs.size(), "peers": peers,
-		"to": m.to_peer, "events": events, "incoming": incoming, "mesh_on": mesh_on,
-		"mesh_why": String(m._dict("mesh").get("why", "")) if m._dict("mesh").get("why") != null else ""}
+	var w: Variant = wallet(m)
+	var recipients: Array[Dictionary] = nodes(m.tick.get("peers"))
+	var x: Dictionary = exchange_reading(m)
+	var out: Dictionary = {"kind": "exchange", "absent": recs.is_empty() and peers.is_empty() and events.is_empty(),
+		"line": NO_SEND, "button": "Connect", "jump": 5, "why": m.GAPS["memory"] + "; " + m.GAPS["peers"],
+		"record": m._record_name(m.picked), "records": recs.size(), "peers": peers, "to": m.to_peer, "events": events,
+		"incoming": incoming, "mesh_on": mesh_on,
+		"mesh_why": String(m._dict("mesh").get("why", "")) if m._dict("mesh").get("why") != null else "",
+		"wallet": w, "coins": coins(w["balance"]) if w != null else null, "web": (w["entries"] if w != null else []),
+		"kinds": kinds(m, not recipients.is_empty()), "nodes": recipients, "chosen": String(_state(m).get("kind", "")),
+		"transfers": transfers(m), "skill_exchange": x if not x.is_empty() else null}
+	return out
 
 
 ## An offer that came in and waits (an exchange in, state offered) asks Keep /
@@ -61,28 +258,54 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 	return true
 
 
+# --- taps --------------------------------------------------------------------------------
+
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"pick":
-			var n_rec: int = maxi(1, m._list("records").size())
-			m.picked = (m.picked + 1) % n_rec
-			m.say(m._record_name(m.picked), now_ms)
+			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
+			var k: String = String(a.get("kind", ""))
+			var has_node: bool = not nodes(m.tick.get("peers")).is_empty()
+			_put(m, "pending", "")
+			var why: String = kind_reason(m, k, has_node)
+			if why != "":
+				_put(m, "kind", "")
+				m.say(why, now_ms)
+			else:
+				if k == "skill" and String(_state(m).get("kind", "")) == "skill":
+					m.picked = (m.picked + 1) % maxi(1, m._list("records").size())
+				_put(m, "kind", k)
+				m.say("choose a linked Hexy for %s" % (m._record_name(m.picked) if k == "skill" else k), now_ms)
 		"to":
-			var nm: String = String(a.get("name", ""))
-			if a.get("linked", false) != true:
-				m._do_reason("link_request", {"peer": m._peer_id(nm)}, now_ms)
+			# A recipient node: the first touch says what goes where, the second sends it.
+			var id: String = String(a.get("id", ""))
+			if id == "":
+				id = m._peer_id(String(a.get("name", "")))
+			var p: Dictionary = Connect.peer_row(m, id)
+			var kind: String = String(_state(m).get("kind", ""))
+			var name: String = String(p.get("name", id))
+			if p.is_empty() or p.get("direct") != true:
+				_put(m, "pending", "")
+				m.say("not linked directly", now_ms)
+			elif kind == "":
+				m.say("choose what to share", now_ms)
+			elif kind_reason(m, kind, true) != "":
+				_put(m, "pending", "")
+				m.say(kind_reason(m, kind, true), now_ms)
+			elif p.get("linked") != true:
+				_put(m, "pending", "")
+				m.say("not linked yet", now_ms)
 			else:
-				m.to_peer = nm
-				m.peer = nm
-				m.say("to %s" % nm, now_ms)
-		"arrow", "send":
-			if m._record_name(m.picked) == "":
-				m.say("nothing to send: teach a skill first (04)", now_ms)
-			elif m.to_peer == "":
-				m.say("pick a linked Hexy to send to", now_ms)
-			else:
-				m._do_reason("share_send", {"record": m._record_name(m.picked), "peer": m._peer_id(m.to_peer)}, now_ms)
+				var key: String = "%s:%s" % [kind, id]
+				var item: String = m._record_name(m.picked)
+				m.to_peer = name
+				if String(_state(m).get("pending", "")) != key:
+					_put(m, "pending", key)
+					m.say("send %s to %s; touch their node again to confirm" % [item, name], now_ms)
+				else:
+					_put(m, "pending", "")
+					m._do_reason("share_send", {"record": item, "peer": id}, now_ms)
 		"state":
 			var ev: Dictionary = a.get("event", {})
 			m.say("%s %s %s: %s%s" % [ev.get("item", ""), "to" if String(ev.get("dir", "")) == "out" else "from", ev.get("peer_name", ""),
@@ -91,4 +314,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var item: Dictionary = a.get("event", {})
 			m.override = {"text": "Keep %s from %s?" % [item.get("item", ""), item.get("peer_name", "")], "accept": "Keep", "dismiss": "Refuse",
 				"yes_act": "share_keep", "no_act": "share_refuse", "args": {"event": item.get("id", "")}}
+		"exch_confirm":
+			m._do_reason("skill_confirm", {}, now_ms)
+		"exch_refuse":
+			m._do_reason("skill_refuse", {}, now_ms)
+		"exch_retry":
+			m._do_reason("skill_retry", {}, now_ms)
 	return {}
