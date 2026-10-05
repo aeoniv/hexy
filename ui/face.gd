@@ -1,7 +1,15 @@
 extends Control
 ## ONE FACE'S CONTENT (s6 screen), the base of ui/faces/*: what extras.ts
-## FACES draws inside the active face's .face-content -- the face inset 14 %
-## (interface.css .face-content inset: 14%), square, clipped. Frames:
+## FACES draws inside the active face's .face-content. THE CONTRACT (face-f):
+## the scene host (ui/cube_view.gd) hands a face a square (`size`) and the
+## scale `u`: on 01..06 the disc inside the innermost ring (232 at 412 x 840,
+## 180 at 360 x 740), shown masked to its circle (radius size / 2: nothing a
+## face draws beyond it is seen); 07 a square of side min(388, w - 24),
+## unmasked. Place everything from the centre of the square and scale with
+## it. A face may add `func pan(r: Dictionary) -> bool`: a drag that starts on
+## it (ui/gestures.gd's drag / swipe result, positions in the face's own px)
+## is offered at its start; true takes it (the cube does not turn) and the
+## rest of the drag comes to it too. Frames:
 ##   v(x, y)  the drawings' svg viewBox "-50 -50 100 100" over 100 cqmin
 ##            (interface.css .radar / .fc-art: width / height 100cqmin)
 ##   cq(n)    n cqmin = n % of the content's side

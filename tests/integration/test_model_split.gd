@@ -501,7 +501,12 @@ func _test_files() -> void:
 	for f in files:
 		if f.ends_with(".gd"):
 			gd.append(f)
-	check(gd.size() == FACES.size(), "scripts/integration/model/ holds the eight face files (%s)" % str(gd))
+	# The frame's model (frame.gd) lives beside the eight face files: it is not a face and has no TAPS.
+	var extra: PackedStringArray = PackedStringArray()
+	for f in gd:
+		if not FACES.has(f.get_basename()) and f != "frame.gd":
+			extra.append(f)
+	check(gd.size() == FACES.size() + 1 and gd.has("frame.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files and the frame's (%s)" % str(gd))
 	var loads: Array = []
 	var shapes: Array = []
 	var model_re: RegEx = RegEx.new()

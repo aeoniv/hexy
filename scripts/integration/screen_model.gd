@@ -12,22 +12,30 @@ extends RefCounted
 ##
 ## THE CUBE (engine.ts). Six positions top front left back right bottom carry
 ## the faces live learn teach connect share reflect (interface.faces order);
-## state 0n+2 = position n. 01 is the core mode over the cube (its current
-## face drawn at 0.3, the tensegrity core shown); 08 is the config mode (the
-## cube hidden, the settings panel up). Moves (engine.ts flip*):
-##   swipe left / right  giving: Teach <-> Share; from another face the side
-##                       face on the swiped side (ADJ[current][0 | 2])
-##   swipe up / down     time: Live <-> Reflect; from a side face the top
-##                       (swipe down) or bottom (swipe up) (ADJ[current][1 | 3])
-##   double tap          reach: Learn <-> Connect
-##   swipe along an active edge  that edge's axis (interface.edges[].flips)
-##   gear                08 on / off; keys 1-8 jump
-##   face centre tap     01 (interface.interactions "tap the centre"; the
-##                       prototype has no gesture into 01 -- the record's)
-## A move is a real rotation of the cube: rotateX / rotateY from the old
-## orientation to the new face's ROT over 0.65 s, cubic-bezier(0.2, 0.75,
-## 0.25, 1) (interface.css .cube transition); moves during the turn are
-## ignored (interface.interactions: "input ignored during the turn").
+## state 0n+2 = position n. 01 is the core mode over the cube (the creature
+## in the face's disc); 08 is the config mode (the settings panel up). The
+## cube itself is not drawn (interface.json screen.cube.visible false): its
+## eight corners and twelve edges are the frame's ring of eight seats and
+## twelve links (model/frame.gd), and it turns by quarter turns of a running
+## orientation `orient` (frame.gd): the face it shows in front is `pos`.
+## Moves (engine.ts turnTo, the running orientation, TS ring.ts):
+##   swipe / push        a quarter turn the way the content is pushed: pushed
+##                       left brings in the face on the right, pushed down the
+##                       face above, from where the cube stands now; four the
+##                       same way come back (no fixed flips)
+##   wheel               down pushes up, up pushes down
+##   pinch               out (fingers together) on 01 opens 08; in on 08
+##                       returns to 01; once per gesture (ui/gestures.gd)
+##   gear                the hexagon handle: 08 on / off; keys 1-8 jump (a jump
+##                       to a face is the quarter turns that bring it in front)
+##   tap outside the face  01 (interface.interactions "tap the centre" moved off
+##                       the face, which keeps its own centre)
+## No hold, no long press, no double tap: the drawings have none (D13).
+## A move is a real turn of the cube: the quarter turns that bring the face
+## to the front (frame.gd pushes_to: one, or two the same way), 380 ms for one,
+## 300 ms each for two, cubic-bezier(0.25, 0.7, 0.3, 1) (engine.ts animate);
+## turn_view says what is drawn on the way. Moves during the turn are ignored
+## (interface.interactions: "input ignored during the turn").
 ##
 ## ABSENT IS DRAWN AS ABSENT. Every face view reads only the ring's tick
 ## (scripts/integration/ring.gd) and the config drawer. Where the ring has no
@@ -64,6 +72,12 @@ extends RefCounted
 ## answers and a CARDS list of the card kinds it answers (`accept`, `dismiss`).
 ## The model sends a tap by its id (face_of_tap) and a card answer by its kind
 ## (face_of_card); the files hold no state and never load this file.
+##
+## THE FRAME (face-f). scripts/integration/model/frame.gd builds what every face
+## shares from the tick (frame_view: the rings of 6, 8 and 12, the eight seats,
+## their twelve links, the two elections, which rings show on which state) and
+## holds the cube's quarter-turn arithmetic; this file keeps its state (the
+## pulses, the flashes) and answers a touch on a seat or a link.
 
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 
@@ -77,14 +91,17 @@ const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
 const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
+## The frame every face shares (not a face: no TAPS).
+const Frame = preload("res://scripts/integration/model/frame.gd")
 
 signal close_requested
 
-const TURN_MS: int = 650
+## engine.ts turnTo: one quarter 380 ms, two 300 ms each, never under 90 ms.
+const QUARTER_MS: int = 380
+const QUARTER2_MS: int = 300
+const QUARTER_MIN_MS: int = 90
 const LINE_MS: int = 4000
 const SWIPE_PX: float = 40.0
-## engine.ts HOLD_MS; extras.ts dial hold 600.
-const HOLD_MS: int = 600
 const NO_VOICE_TEXT: String = "no voice yet — download the pack"
 const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 
@@ -96,13 +113,8 @@ const POSITIONS: PackedStringArray = ["top", "front", "left", "back", "right", "
 const POS_KEY: PackedStringArray = ["live", "learn", "teach", "connect", "share", "reflect"]
 ## interface.json faces[].jump without its number (extras faceName).
 const POS_NAME: PackedStringArray = ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
-## engine.ts:11-18 ROT: the cube's rotateX / rotateY (degrees) that brings a
-## position to the front.
-const ROT: Array[Vector2] = [Vector2(-90, 0), Vector2(0, 0), Vector2(0, 90), Vector2(0, 180), Vector2(0, -90), Vector2(90, 0)]
 ## engine.ts:19-26 NORMAL (y up).
 const NORMAL: Array[Vector3] = [Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0)]
-## engine.ts:27-35 ADJ: [swipe right, swipe down, swipe left, swipe up].
-const ADJ: Array = [[2, 3, 4, 1], [2, 0, 4, 5], [3, 0, 1, 5], [4, 0, 2, 5], [1, 0, 3, 5], [2, 1, 4, 3]]
 ## interface.json start: 1 -> front.
 const START_POS: int = 1
 
@@ -136,33 +148,27 @@ const STATES: Array[Dictionary] = [
 		"card": {"kind": "choice", "accept": "Keep", "dismiss": "Reset"}},
 ]
 
-## interface.nodes: the eight corners, keyed by their bits time.reach.giving;
-## tap = the corner's tap line, hold = its three links.
+## interface.nodes: the eight parts (the cube's corners, the frame's seats),
+## keyed by their bits time.reach.giving (seat index = the bits read bottom
+## line first, model/frame.gd bits_of); tap = the part's tap line. No icon: a
+## seat carries no emoji.
 const NODES: Dictionary = {
-	"100": {"icon": "📡", "name": "Mesh", "faces": ["live", "connect", "share"],
-		"tap": "Mesh: who is near, links, transport",
-		"hold": "links: peer state · message · heading ↔ bearing"},
-	"101": {"icon": "🧠", "name": "Brain", "faces": ["live", "connect", "teach"],
-		"tap": "Brain: ring attractor gives the heading, six chemistries drive the struts",
-		"hold": "links: tick · sense stream · heading ↔ bearing"},
-	"110": {"icon": "💬", "name": "Language model", "faces": ["live", "learn", "share"],
-		"tap": "Language model: Qwen through MNN, speaks in the chat band",
-		"hold": "links: wording / log · message · description"},
-	"111": {"icon": "👁", "name": "Senses", "faces": ["live", "learn", "teach"],
-		"tap": "Senses: six add-ons, one line each on the human dial",
-		"hold": "links: record / replay · sense stream · description"},
-	"011": {"icon": "📚", "name": "Memory", "faces": ["reflect", "learn", "teach"],
-		"tap": "Memory: named records and progress per skill",
-		"hold": "links: record / replay · timestamp · record → event"},
-	"010": {"icon": "📜", "name": "Journal", "faces": ["reflect", "learn", "share"],
-		"tap": "Journal: signed events, sent and received",
-		"hold": "links: wording / log · event → hexagram · record → event"},
-	"001": {"icon": "⏱", "name": "Clock", "faces": ["reflect", "connect", "teach"],
-		"tap": "Clock: the tick and the calendar order everything",
-		"hold": "links: tick · timestamp · time → change"},
-	"000": {"icon": "⬡", "name": "Q6", "faces": ["reflect", "connect", "share"],
-		"tap": "Q6: before over now = hexagram; distance = relation",
-		"hold": "links: peer state · event → hexagram · time → change"},
+	"100": {"name": "Mesh", "faces": ["live", "connect", "share"],
+		"tap": "Mesh: who is near, links, transport"},
+	"101": {"name": "Brain", "faces": ["live", "connect", "teach"],
+		"tap": "Brain: ring attractor gives the heading, six chemistries drive the struts"},
+	"110": {"name": "Language model", "faces": ["live", "learn", "share"],
+		"tap": "Language model: Qwen through MNN, speaks in the chat band"},
+	"111": {"name": "Senses", "faces": ["live", "learn", "teach"],
+		"tap": "Senses: six add-ons, one line each on the human dial"},
+	"011": {"name": "Memory", "faces": ["reflect", "learn", "teach"],
+		"tap": "Memory: named records and progress per skill"},
+	"010": {"name": "Journal", "faces": ["reflect", "learn", "share"],
+		"tap": "Journal: signed events, sent and received"},
+	"001": {"name": "Clock", "faces": ["reflect", "connect", "teach"],
+		"tap": "Clock: the tick and the calendar order everything"},
+	"000": {"name": "Q6", "faces": ["reflect", "connect", "share"],
+		"tap": "Q6: before over now = hexagram; distance = relation"},
 }
 
 ## interface.edges: the two faces it joins, the axis it flips, its tap line.
@@ -228,9 +234,12 @@ var core_mode: bool = true
 var config_mode: bool = false
 var came_from: int = 1
 
-## The turn: orientation (rotateX, rotateY degrees) from -> to.
-var rot_from: Vector2 = ROT[START_POS]
-var rot_to: Vector2 = ROT[START_POS]
+## The running orientation (frame.gd: exact quarter turns, row-major) and the
+## turn on its way: its steps [{dir, out, inc}] (states; out 0 = none drawn,
+## 1 = the creature), the fraction its first step starts from (a finger's).
+var orient: Array[int] = [1, 0, 0, 0, 1, 0, 0, 0, 1]
+var turn_steps: Array = []
+var turn_from: float = 0.0
 var turn_start_ms: int = -100000
 var turn_until_ms: int = 0
 ## When core / config mode last changed (the UI's 0.4 s fades).
@@ -242,11 +251,7 @@ var tick: Dictionary = {}
 var config: Object = null
 var ring: Object = null
 
-## The corner held now ("" = none) and the flashes (engine.ts flash()).
-var held_corner: String = ""
-var pop_corner: String = ""
-var pop_until_ms: int = 0
-var flash_edge: int = -1
+## Until when a touched link shines (frame.gd links).
 var flash_until_ms: int = 0
 
 ## 08: the fold open ("" = none), the dial whose thresholds are open, values
@@ -254,7 +259,9 @@ var flash_until_ms: int = 0
 var out_open: String = ""
 var dial_who: String = ""
 var settings: Dictionary = {}
-var dial_hold: int = -1
+## The dial whose six values show (a tap, for LINE_MS) and until when.
+var dial_shown: int = -1
+var dial_shown_until_ms: int = 0
 ## 07: the section in view.
 var section: int = 0
 ## 02: the prompt tile's level while the person types (extras.ts onType).
@@ -282,6 +289,16 @@ var defer_save: bool = false
 const SAVING: String = "saving '%s' — the brain is encoding the recording…"
 var _save_task: int = -1
 var _save_result: Dictionary = {}
+
+## The frame (model/frame.gd): when each line last flashed (a new feed) and each
+## seat last pulsed (its part's own source changed), -1 never; the parts' last
+## signatures; the feed rows seen (line -> newest time_ms); a touched link.
+var _flash_at: Array[int] = [-1, -1, -1, -1, -1, -1]
+var _pulse_at: Array[int] = [-1, -1, -1, -1, -1, -1, -1, -1]
+var _sig: Array = []
+var _feed_seen: Dictionary = {}
+var _feeds_known: bool = false
+var flash_link: int = -1
 
 var _line: String = ""
 var _line_until_ms: int = 0
@@ -315,13 +332,6 @@ func turning(now_ms: int) -> bool:
 	return now_ms < turn_until_ms
 
 
-## 0 at rest, 0..1 through the 0.65 s turn.
-func turn_progress(now_ms: int) -> float:
-	if not turning(now_ms):
-		return 0.0
-	return clampf(float(now_ms - turn_start_ms) / float(TURN_MS), 0.0, 1.0)
-
-
 ## CSS cubic-bezier(x1, y1, x2, y2) at progress t (x), solved for y.
 static func cubic_bezier(t: float, x1: float, y1: float, x2: float, y2: float) -> float:
 	if t <= 0.0:
@@ -341,13 +351,60 @@ static func cubic_bezier(t: float, x1: float, y1: float, x2: float, y2: float) -
 	return 3.0 * y1 * s * (1.0 - s) * (1.0 - s) + 3.0 * y2 * s * s * (1.0 - s) + s * s * s
 
 
-## The cube's rotateX / rotateY now: interface.css .cube transition 0.65 s
-## cubic-bezier(0.2, 0.75, 0.25, 1), each angle interpolated on its own as a
-## CSS transform list does.
-func orientation(now_ms: int) -> Vector2:
-	if not turning(now_ms):
-		return rot_to
-	return rot_from.lerp(rot_to, cubic_bezier(turn_progress(now_ms), 0.2, 0.75, 0.25, 1.0))
+## The orientation's arithmetic, for the ui (which may load only this file).
+const I3: Array[int] = Frame.I3
+
+
+static func turn_basis(dir: String, frac: float) -> PackedFloat32Array:
+	return Frame.turn_of(dir, frac)
+
+
+static func place_incoming(dir: String) -> Array[int]:
+	return Frame.place_incoming(dir)
+
+
+## How long step k of the turn on its way lasts (ms).
+func _step_ms(k: int) -> int:
+	var ms: int = QUARTER_MS if turn_steps.size() <= 1 else QUARTER2_MS
+	if k == 0:
+		return maxi(QUARTER_MIN_MS, int(round(float(ms) * (1.0 - turn_from))))
+	return ms
+
+
+## The turn drawn now: {dir, frac 0..1 of the quarter, out, inc, step}; {} at rest.
+func turn_view(now_ms: int) -> Dictionary:
+	if not turning(now_ms) or turn_steps.is_empty():
+		return {}
+	var t: int = now_ms - turn_start_ms
+	for k in range(turn_steps.size()):
+		var dur: int = _step_ms(k)
+		if t < dur or k == turn_steps.size() - 1:
+			var x: float = clampf(float(t) / float(dur), 0.0, 1.0)
+			var f0: float = turn_from if k == 0 else 0.0
+			var st: Dictionary = turn_steps[k]
+			return {"dir": st["dir"], "frac": lerpf(f0, 1.0, cubic_bezier(x, 0.25, 0.7, 0.3, 1.0)),
+				"out": st["out"], "inc": st["inc"], "step": k}
+		t -= dur
+	return {}
+
+
+## The quarter turns `dirs` from the orientation now: the face in front
+## changes at once (pos), the drawing follows over the turn.
+func _turn(dirs: PackedStringArray, out_state: int, now_ms: int, from_frac: float = 0.0) -> void:
+	turn_steps = []
+	var o: int = out_state
+	for d in dirs:
+		var inc: int = Frame.face_at(orient, Frame.SIDE[d])
+		orient = Frame.mul(Frame.quarter_of(d), orient)
+		turn_steps.append({"dir": d, "out": o, "inc": inc + 2})
+		o = inc + 2
+	pos = Frame.face_at(orient, [0, 0, 1])
+	turn_from = clampf(from_frac, 0.0, 1.0)
+	turn_start_ms = now_ms
+	var total: int = 0
+	for k in range(turn_steps.size()):
+		total += _step_ms(k)
+	turn_until_ms = now_ms + total
 
 
 func _sync() -> void:
@@ -373,20 +430,19 @@ func _set_state_from(old: int, now_ms: int) -> void:
 		mode_ms = now_ms
 
 
-## engine.ts goTo: leaves 08 and 01 and turns to position p.
+## engine.ts goTo: leaves 08 and 01 and turns to position p by the quarter
+## turns that bring it to the front (one, or two the same way).
 func go_to(p: int, now_ms: int) -> bool:
 	if p < 0 or p > 5 or turning(now_ms):
 		return false
 	var old: int = state
+	var out_state: int = 0 if config_mode else (1 if core_mode else state)
+	var dirs: PackedStringArray = Frame.pushes_to(orient, p)
 	config_mode = false
 	core_mode = false
-	if p != pos:
-		rot_from = orientation(now_ms)
-		rot_to = ROT[p]
-		turn_start_ms = now_ms
-		turn_until_ms = now_ms + TURN_MS
-		pos = p
-	held_corner = ""
+	if not dirs.is_empty():
+		_turn(dirs, out_state, now_ms)
+	pos = p
 	_set_state_from(old, now_ms)
 	return true
 
@@ -441,77 +497,68 @@ func gear(now_ms: int) -> void:
 	toggle_config(now_ms)
 
 
-func _pos_of(k: String) -> int:
-	return POS_KEY.find(k)
+## engine.ts turnTo of one push (a swipe, a wheel step): one quarter turn the
+## way the content is pushed, from where the cube stands now; the face on that
+## side comes to the front. `from_frac` is how far the finger already turned it.
+## From 01 the creature fades as the face comes in; nothing in 08 or mid-turn.
+func push(dir: String, now_ms: int, from_frac: float = 0.0) -> bool:
+	_tapped()
+	if config_mode or turning(now_ms) or not Frame.SIDE.has(dir):
+		return false
+	var old: int = state
+	_turn(PackedStringArray([dir]), 1 if core_mode else state, now_ms, from_frac)
+	core_mode = false
+	_set_state_from(old, now_ms)
+	return true
 
 
-## engine.ts flipReach: Learn <-> Connect.
-func flip_reach(now_ms: int) -> bool:
-	return go_to(_pos_of("connect" if face_key() == "learn" else "learn"), now_ms)
+## The state a push `dir` would bring in now (for a finger that is still turning it).
+func face_at_push(dir: String) -> int:
+	return Frame.face_at(orient, Frame.SIDE.get(dir, [0, 0, 1])) + 2
 
 
-## engine.ts flipTime: Live <-> Reflect; from a side face to the top (swipe
-## down) or bottom (swipe up).
-func flip_time(dy: float, now_ms: int) -> bool:
-	var up: int = _pos_of("live")
-	var down: int = _pos_of("reflect")
-	if pos == up:
-		return go_to(down, now_ms)
-	if pos == down:
-		return go_to(up, now_ms)
-	return go_to(int(ADJ[pos][1 if dy > 0.0 else 3]), now_ms)
-
-
-## engine.ts flipGiving: Teach <-> Share; from another face to the side on
-## the swiped side.
-func flip_giving(dx: float, now_ms: int) -> bool:
-	var a: int = _pos_of("teach")
-	var b: int = _pos_of("share")
-	if pos == a:
-		return go_to(b, now_ms)
-	if pos == b:
-		return go_to(a, now_ms)
-	return go_to(int(ADJ[pos][0 if dx > 0.0 else 2]), now_ms)
-
-
-## A drag of dx, dy px (`unit` = px per CSS px). Under 40 px is not a swipe
-## (screen.cube.hit). In 08 the panel covers the scene: no move.
+## A drag of dx, dy px (`unit` = px per CSS px): under 40 px is not a swipe
+## (screen.cube.turn movePx); else one push along the dominant axis.
 func swipe(dx: float, dy: float, now_ms: int, unit: float = 1.0) -> bool:
 	_tapped()
 	if config_mode or maxf(absf(dx), absf(dy)) < SWIPE_PX * unit or turning(now_ms):
 		return false
 	if absf(dx) > absf(dy):
-		return flip_giving(dx, now_ms)
-	return flip_time(dy, now_ms)
+		return push("left" if dx < 0.0 else "right", now_ms)
+	return push("up" if dy < 0.0 else "down", now_ms)
 
 
-## engine.ts edgeFlip: a swipe that starts on an active edge, by its axis.
-func swipe_edge(i: int, dx: float, dy: float, now_ms: int) -> bool:
-	_tapped()
-	var e: Dictionary = edge_pairs()[i]
-	if not is_face() or not (int(e["a"]) == pos or int(e["b"]) == pos) or turning(now_ms):
-		return false
-	match String(_edge_doc(int(e["a"]), int(e["b"]))["flips"]):
-		"reach":
-			return flip_reach(now_ms)
-		"giving":
-			return flip_giving(dx, now_ms)
-	return flip_time(dy, now_ms)
-
-
-## engine.ts wheel: down -> ADJ[current][1], up -> ADJ[current][3].
+## engine.ts wheel: down pushes up, up pushes down (a step at a time; the
+## scene holds the next off 700 ms).
 func wheel(dir: int, now_ms: int) -> bool:
 	if config_mode or dir == 0:
 		return false
-	return go_to(int(ADJ[pos][1 if dir > 0 else 3]), now_ms)
+	return push("up" if dir > 0 else "down", now_ms)
 
 
-## A double tap on the face content: reach (not in 01 or 08).
-func double_tap(now_ms: int) -> bool:
+## Live <-> Reflect, from a side face the top (dy > 0) or the bottom: kept for
+## 07's sections (model/reflect.gd: a scroll past its first / last section
+## leaves the face this way); by quarter turns like any move.
+func flip_time(dy: float, now_ms: int) -> bool:
+	var top: int = POS_KEY.find("live")
+	var bottom: int = POS_KEY.find("reflect")
+	if pos == top:
+		return go_to(bottom, now_ms)
+	if pos == bottom:
+		return go_to(top, now_ms)
+	return go_to(top if dy > 0.0 else bottom, now_ms)
+
+
+## engine.ts pinch (gesture.ts pinchDirection): out on 01 opens 08, in on 08
+## returns to 01. Anything else is no move.
+func pinch(direction: String, now_ms: int) -> bool:
 	_tapped()
-	if core_mode or config_mode:
-		return false
-	return flip_reach(now_ms)
+	if direction == "out" and state == 1:
+		toggle_config(now_ms)
+		return true
+	if direction == "in" and state == 8:
+		return go(1, now_ms)
+	return false
 
 
 ## The face centre (interface.interactions): to 01; in 01, today's ask.
@@ -523,155 +570,15 @@ func centre_tap(now_ms: int) -> void:
 		go(1, now_ms)
 
 
-# --- the cube's geometry ------------------------------------------------------------
+# --- the parts ----------------------------------------------------------------------------
 
-## engine.ts:248-251: the 12 edges as position pairs, in the prototype's order.
-static func edge_pairs() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	for a in range(6):
-		for b in ADJ[a]:
-			var dup: bool = false
-			for e in out:
-				if (int(e["a"]) == a and int(e["b"]) == int(b)) or (int(e["a"]) == int(b) and int(e["b"]) == a):
-					dup = true
-			if not dup:
-				out.append({"a": a, "b": int(b)})
-	return out
-
-
-## The edge's two ends in cube coordinates (CSS: x right, y DOWN, z to the
-## viewer; units of half the edge). engine.ts:253 puts the edge at
-## NORMAL[a] + NORMAL[b] without flipping y, which draws the top / bottom
-## faces' edges on the opposite face; here y is flipped like cornerXyz
-## (engine.ts:80), so the 4 bright edges are the active face's
-## (interface.screen.cube.edges).
-static func edge_ends(a: int, b: int) -> Array[Vector3]:
-	var m: Vector3 = NORMAL[a] + NORMAL[b]
-	m.y = -m.y
-	var axis: Vector3 = Vector3(1, 0, 0)
-	if m.y == 0.0:
-		axis = Vector3(0, 1, 0)
-	elif m.z == 0.0:
-		axis = Vector3(0, 0, 1)
-	return [m - axis, m + axis]
-
-
-## engine.ts cornerXyz: the corner where the node's three faces meet.
-static func corner_xyz(faces: Array) -> Vector3:
-	var s: Vector3 = Vector3.ZERO
-	for k in faces:
-		s += NORMAL[POS_KEY.find(String(k))]
-	return Vector3(s.x, -s.y, s.z)
-
-
-## engine.ts:273-290: corners n = 1..8, z in [1, -1], x in [-1, 1], y in [-1, 1].
-static func corner_order() -> Array[Vector3]:
-	var out: Array[Vector3] = []
-	for z in [1, -1]:
-		for x in [-1, 1]:
-			for y in [-1, 1]:
-				out.append(Vector3(x, y, z))
-	return out
-
-
-static func node_at(xyz: Vector3) -> String:
-	for b in NODES:
-		if corner_xyz(NODES[b]["faces"]) == xyz:
-			return String(b)
-	return ""
-
-
-## engine.ts sync: a corner is on the active face when NORMAL . (x, -y, z) > 0.
-static func on_face(p: int, xyz: Vector3) -> bool:
-	var nrm: Vector3 = NORMAL[p]
-	return nrm.x * xyz.x - nrm.y * xyz.y + nrm.z * xyz.z > 0.0
-
-
-func _edge_doc(a: int, b: int) -> Dictionary:
-	for e in EDGES:
-		var f: Array = e["faces"]
-		if f.has(POS_KEY[a]) and f.has(POS_KEY[b]):
-			return e
-	return {"faces": [POS_KEY[a], POS_KEY[b]], "flips": "time", "tap": ""}
-
-
-## What the cube draws now.
-func cube_view(now_ms: int = -1) -> Dictionary:
-	var now: int = _now_ms if now_ms < 0 else now_ms
-	var corners: Array[Dictionary] = []
-	var n: int = 1
-	for xyz in corner_order():
-		var b: String = node_at(xyz)
-		var node: Dictionary = NODES.get(b, {})
-		corners.append({"n": n, "bits": b, "xyz": xyz, "icon": String(node.get("icon", "•")), "name": String(node.get("name", "")),
-			"on_face": on_face(pos, xyz), "held": b != "" and b == held_corner,
-			"pop": b != "" and b == pop_corner and now < pop_until_ms})
-		n += 1
-	var edges: Array[Dictionary] = []
-	var held_faces: Array = (NODES[held_corner]["faces"] as Array) if NODES.has(held_corner) else []
-	var i: int = 0
-	for e in edge_pairs():
-		var a: int = int(e["a"])
-		var b2: int = int(e["b"])
-		var ends: Array[Vector3] = edge_ends(a, b2)
-		edges.append({"i": i, "a": a, "b": b2, "ends": ends, "on": a == pos or b2 == pos,
-			"held": held_faces.has(POS_KEY[a]) and held_faces.has(POS_KEY[b2]),
-			"flash": i == flash_edge and now < flash_until_ms})
-		i += 1
-	return {"pos": pos, "core": core_mode, "config": config_mode, "corners": corners, "edges": edges,
-		"user_ring": null, "hexy_ring": null, "rings_why": GAPS["hexy_corner"]}
-
-
-## The faces of a node / edge by name (extras facesOf): "Live, Connect, Share".
+## The faces of a part / link by name (extras facesOf): "Live, Connect, Share".
 static func faces_of(keys: Array) -> String:
 	var names: PackedStringArray = PackedStringArray()
 	for k in keys:
 		var p: int = POS_KEY.find(String(k))
 		names.append(POS_NAME[p] if p >= 0 else String(k))
 	return ", ".join(names)
-
-
-## engine.ts tapNode.
-func tap_corner(b: String, now_ms: int) -> void:
-	_tapped()
-	if not NODES.has(b):
-		return
-	pop_corner = b
-	pop_until_ms = now_ms + 150
-	var node: Dictionary = NODES[b]
-	var text: String = String(node["tap"])
-	if not (is_face() and on_face(pos, corner_xyz(node["faces"]))):
-		text += " — on " + faces_of(node["faces"])
-	say(text, now_ms)
-
-
-## engine.ts holdNode: its 3 edges bright; the line lists its links.
-func hold_corner(b: String, now_ms: int) -> void:
-	_tapped()
-	if not NODES.has(b):
-		return
-	held_corner = b
-	say(String(NODES[b]["hold"]), now_ms)
-
-
-func release_corner() -> void:
-	held_corner = ""
-
-
-## engine.ts tapEdge: its between; a faint edge adds its faces.
-func tap_edge(i: int, now_ms: int) -> void:
-	_tapped()
-	var pairs: Array[Dictionary] = edge_pairs()
-	if i < 0 or i >= pairs.size():
-		return
-	var a: int = int(pairs[i]["a"])
-	var b: int = int(pairs[i]["b"])
-	var d: Dictionary = _edge_doc(a, b)
-	var on: bool = (a == pos or b == pos)
-	flash_edge = i
-	flash_until_ms = now_ms + (1000 if on else 250)
-	var between: String = String(d["tap"])
-	say(between if on else between + " — on " + faces_of(d["faces"]), now_ms)
 
 
 # --- the tick -----------------------------------------------------------------------
@@ -686,6 +593,80 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
 			var cd: Dictionary = c
 			say("%s → %s: %s" % [String(cd.get("act", "act")), String(cd.get("need", "")), String(cd.get("reason", ""))], now_ms)
+	Frame.note_tick(self, now_ms)
+	# A face model with a static tick(m, now) goes on while another face is
+	# shown (03's practice): each is called once per tick, in state order.
+	for k in range(1, 9):
+		if _has_tick(k):
+			MODELS[k].tick(self, now_ms)
+
+
+## Whether face file k has a static tick(m, now) (read once per file).
+static var _ticks: Dictionary = {}
+
+
+static func _has_tick(k: int) -> bool:
+	if not _ticks.has(k):
+		var has: bool = false
+		for md in (MODELS[k] as Script).get_script_method_list():
+			if String(md["name"]) == "tick":
+				has = true
+		_ticks[k] = has
+	return bool(_ticks[k])
+
+
+# --- the frame (model/frame.gd) ---------------------------------------------------------------
+
+## What the frame draws under the faces now (see frame.gd for the keys).
+func frame_view(now_ms: int = -1) -> Dictionary:
+	return Frame.view(self, _now_ms if now_ms < 0 else now_ms)
+
+
+## A touch on a seat (index 0..7). On 01: both sides of the seat's two senses,
+## "not sensed yet" for a side that is not fed (the console's seatLine). On
+## 02..07: the part's line, and why when it is absent or dim.
+func tap_seat(seat: int, now_ms: int) -> void:
+	_tapped()
+	if seat < 0 or seat > 7:
+		return
+	_pulse_at[seat] = -1
+	if state == 1:
+		say("you · %s · Hexy · %s" % [_seat_side("human", seat), _seat_side("machine", seat)], now_ms)
+		return
+	var st: Dictionary = Frame.part_states(self)[seat]
+	var node: Dictionary = NODES.get(Frame.bits_of(seat), {})
+	var text: String = String(node.get("tap", st["part"]))
+	if String(st["state"]) != "present":
+		text += " — " + String(st["reason"])
+	say(text, now_ms)
+
+
+## One side of a seat: the sense's own sentence when it is fed (present, score
+## above zero), else "not sensed yet". Read through the ring's senses (the tick
+## carries only the winners); no ring: not sensed yet.
+func _seat_side(family: String, seat: int) -> String:
+	var senses: Object = ring.get("senses") if ring != null and is_instance_valid(ring) else null
+	var row: Variant = senses.get(family) if senses != null else null
+	if row is Array and seat < (row as Array).size():
+		var s: Object = (row as Array)[seat]
+		if s != null and s.has_method("present") and bool(s.call("present")) and float(s.call("score")) > 0.0:
+			return String(s.call("sentence"))
+	return "not sensed yet"
+
+
+## A touch on a link (index into frame_geometry.seat_links()): its between
+## (interface.edges); it shines 1 s on its face, 0.25 s elsewhere. None on 01.
+func tap_link(i: int, now_ms: int) -> void:
+	_tapped()
+	var links: Array = Frame.links_view(self, Frame.seats_view(self, now_ms), now_ms)
+	if state == 1 or i < 0 or i >= links.size():
+		return
+	var l: Dictionary = links[i]
+	var d: Dictionary = Frame.edge_doc(self, int(l["a"]), int(l["b"]))
+	flash_link = i
+	flash_until_ms = now_ms + (1000 if bool(l["on"]) else 250)
+	var between: String = String(d.get("tap", ""))
+	say(between if bool(l["on"]) else between + " — on " + faces_of(d.get("faces", [])), now_ms)
 
 
 ## The model pack is loaded (extras w.model): the voice is available.
@@ -826,22 +807,8 @@ func _tapped() -> void:
 
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
-	return maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), maxi(pop_until_ms, flash_until_ms)))
-
-
-## engine.ts howLine: the first sentence of the state's how.
-func how_line() -> String:
-	var text: String = String(STATES[state - 1]["how"]).strip_edges()
-	var re: RegEx = RegEx.new()
-	re.compile("^.*?[.!?](?=\\s|$)")
-	var m: RegExMatch = re.search(text)
-	return m.get_string() if m != null else text
-
-
-## A long press on the scene: the how, held until the next tap.
-func long_press(now_ms: int) -> void:
-	_tapped()
-	say(how_line(), now_ms, true)
+	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
+		maxi(Frame.busy_until(self), dial_shown_until_ms))
 
 
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the
@@ -1153,12 +1120,28 @@ func _draft_closed(skill: Variant = null) -> void:
 
 ## The three dials: absent (dashed ring, no needle, '—') or lit segments,
 ## needle = count of lit (world: the distance), marks on changing lines.
+## With the tick's dial_figures (W-b: me = the birth figure, the world = the
+## hour's figure, Hexy = X; scripts/logic/q6/dials.gd) each dial is its pair:
+## human = me and Hexy, world = the world and me, hexy = Hexy and the world;
+## lit = the lines that differ, needle = their count, absent when one of the
+## two figures is. Without that key: today's H, X xor H with d, X.
 func dials_view() -> Array[Dictionary]:
+	var moving: Variant = tick.get("moving")
+	var out: Array[Dictionary] = []
+	var df: Variant = tick.get("dial_figures")
+	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
+		for i in range(3):
+			var p: Variant = ((df as Dictionary)["dials"] as Dictionary).get(String(DIALS[i]["name"]))
+			var dist: Variant = (p as Dictionary).get("distance") if p is Dictionary else null
+			var mask: Variant = (p as Dictionary).get("mask") if p is Dictionary else null
+			if dist == null or mask == null:
+				out.append(_dial(i, null, null, null))
+			else:
+				out.append(_dial(i, int(mask), int(dist), moving if i == 2 else null))
+		return out
 	var x: Variant = tick.get("X")
 	var h: Variant = tick.get("H")
 	var d: Variant = tick.get("d")
-	var moving: Variant = tick.get("moving")
-	var out: Array[Dictionary] = []
 	var human: Dictionary = _dial(0, h, null, null)
 	if h == null:
 		var n: int = 0
@@ -1199,13 +1182,27 @@ func _dial(i: int, lit: Variant, needle: Variant, moving: Variant) -> Dictionary
 		"marks": marks, "note": ""}
 
 
-## extras dial tap: the dial's value; in 08 the human / hexy dial opens its
-## thresholds (the Dials sub-fold of Screen).
+## The two figures each dial compares when the tick has dial_figures (for its tap line).
+const DIAL_PAIRS: Array[String] = ["me · Hexy", "the hour · me", "Hexy · the hour"]
+
+
+## extras dial tap: the dial's value; its six values show on its segments for
+## LINE_MS (dial_values); in 08 the human / hexy dial opens its thresholds
+## (the Dials sub-fold of Screen). No hold (D13).
 func tap_dial(i: int, now_ms: int) -> void:
 	_tapped()
 	var d: Dictionary = dials_view()[i]
 	var name: String = String(DIALS[i]["name"]).capitalize()
-	if bool(d["absent"]) and i == 0:
+	dial_shown = i
+	dial_shown_until_ms = now_ms + LINE_MS
+	var df: Variant = tick.get("dial_figures")
+	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
+		if bool(d["absent"]):
+			var why: String = "no birth figure given" if (df as Dictionary).get("me") == null and i != 2 else ("no figure of Hexy" if (df as Dictionary).get("hexy") == null else "absent")
+			say("%s: — (%s)" % [name, why], now_ms)
+		else:
+			say("%s: %s, %d lines apart" % [name, DIAL_PAIRS[i], int(d["needle"])], now_ms)
+	elif bool(d["absent"]) and i == 0:
 		var whys: PackedStringArray = PackedStringArray()
 		for j in range(6):
 			if _human_why(j) != "":
@@ -1223,40 +1220,33 @@ func tap_dial(i: int, now_ms: int) -> void:
 		out_open = "Screen"
 
 
-## extras dialText (hold 600 ms): the six signals vs θ.
-func hold_dial(i: int, now_ms: int) -> void:
-	_tapped()
-	dial_hold = i
-	var d: Dictionary = dials_view()[i]
-	if bool(d["absent"]):
-		say("%s: — (%s)" % [String(DIALS[i]["name"]).capitalize(), DIALS[i]["why"]], now_ms)
-		return
-	var parts: PackedStringArray = PackedStringArray()
-	if i == 1:
-		for k in range(6):
-			if bool((d["segments"] as Array)[k]):
-				parts.append(str(k + 1))
-		say("World: lines that differ: " + (",".join(parts) if parts.size() > 0 else "none"), now_ms)
-		return
-	if i == 2:
-		var needs: Array = _list("needs")
-		var m: int = unfed_mask()
-		for j in range(6):
-			var v: Variant = needs[j] if needs.size() == 6 else null
-			parts.append("%s vs θ 0.5%s" % ["—" if v == null else "%.1f" % float(v),
-				" (unfed)" if v != null and m != 63 and (m >> j) & 1 == 1 else ""])
-		say("hexy: " + " · ".join(parts) + (" — " + UNFED if m == 63 else ""), now_ms)
-		return
-	var theta: Variant = tick.get("human_theta")
-	var sig: Array = human_signals()
+## The dial whose values show now, or -1.
+func dial_shown_now(now_ms: int) -> int:
+	return dial_shown if now_ms < dial_shown_until_ms else -1
+
+
+## The six values a tapped dial shows on its segments (extras dial vals): the
+## human signals, the world's differing lines, Hexy's levels; with the tick's
+## dial_figures each dial's differing lines.
+func dial_values(i: int) -> Array:
+	var out_v: Array = []
+	if i < 0 or i > 2:
+		return out_v
+	var df: Variant = tick.get("dial_figures")
+	if (df is Dictionary and (df as Dictionary).get("dials") is Dictionary) or i == 1:
+		for on in (dials_view()[i] as Dictionary)["segments"]:
+			out_v.append("≠" if bool(on) else "=")
+		return out_v
+	if i == 0:
+		for s in human_signals():
+			var v: Variant = _signal_value(s)
+			out_v.append("—" if v == null else "%.1f" % float(v))
+		return out_v
+	var needs: Array = _list("needs")
 	for j in range(6):
-		var sv: Variant = _signal_value(sig[j])
-		parts.append("%s vs θ %s" % ["—" if sv == null else "%.1f" % float(sv), "—" if theta == null else str(theta)])
-	say("human: " + " · ".join(parts), now_ms)
-
-
-func release_dial() -> void:
-	dial_hold = -1
+		var nv: Variant = needs[j] if needs.size() == 6 else null
+		out_v.append("—" if nv == null else "%.1f" % float(nv))
+	return out_v
 
 
 # --- the faces (scripts/integration/model/<key>.gd) ---------------------------------------

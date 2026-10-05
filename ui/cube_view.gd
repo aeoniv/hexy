@@ -1,30 +1,52 @@
 extends Control
-## THE SCENE (s6 screen): the prototype's 3D cube (engine.ts + interface.css)
-## drawn by projecting it ourselves in _draw.
+## THE SCENE (face-f): the host of everything between the dials and the chat
+## band -- the frame's rings, the face of the state turning as a cube's face,
+## the creature on 01. The console's engine.ts (drawFrame, showFaces, animate,
+## the pointer handlers) and interface.css (the fixed 6 / 8 / 12 frame, the
+## face's clip circle), drawn by projecting the turn ourselves.
 ##
-## The cube and its flat faces keep their CSS projection. The integration
-## shell hands in the real 3D creature viewport; no core is projected here.
-##
-## GEOMETRY (CSS px x u):
-##   edge      0.94 x min(scene w, scene h - 24) (engine.ts:85 cubeEdge),
-##             centred in the scene (.stage place-items center); capped at
-##             scene w - 30 so the corner discs (28 + 2) stay on screen (the
-##             prototype's phone frame clips them instead)
-##   transform translateZ(-half) rotateX(rx) rotateY(ry) (engine.ts orient),
-##             perspective 1400 at the stage centre (interface.css:315)
-##   faces     .front translateZ(half), .top rotateX(90) ... (interface.css:40-45),
-##             backface hidden; fill #0b1626, the active #16304a; in 01 at 0.3
-##   edges     12 lines #5aa9d6, 1 px at 0.3, the active face's 4 at 2 px / 1.0
-##   corners   8 node-btns billboarded at the vertices: a 28 px disc #0b1626,
-##             1 px #5aa9d6 border, the icon 16 px; 1.0 on the active face,
-##             else 0.3 (interface.css:330-333); 0.3 in 01
-##   content   the active face's .face-content, inset 14 %
-##   core      01 only: the real creature stage handed in by the shell.
-## Every gesture on the scene lands here (engine.ts pointerdown / up):
-##   tap / double tap (300 ms) / hold 600 ms / swipe >= 40 px / wheel.
+## GEOMETRY. The screen hands in `ring` (ui/frame_geometry.gd ring_layout of the
+## scene, CSS px) and `u`; every radius is ring's x u, centred on the scene:
+##   rings     ui/frame_rings.gd under the faces, still: the hours (12), the
+##             needs (6), the seats (8) with their twelve links -- the cube's
+##             eight corners and twelve edges, on a ring that never turns --
+##             and the two election marks on 01. Off on 07 and 08 (the model's
+##             frame_view show). Redrawn on a tick, a touch or a pulse, never
+##             per frame otherwise.
+##   face      01..06: the disc inside the needs ring, radius `inner` (232 /
+##             180 across at 412 x 840 / 360 x 740): the face is drawn into
+##             its own SubViewport at the disc's square and shown masked to the
+##             circle (interface.css .face-content clip-path circle(50%)). 07:
+##             a square of side min(388, w - 24), unmasked, the rings off. 08
+##             is not a face: the settings panel takes the whole scene (screen).
+##   creature  01: the 3D stage handed in by the shell, its camera framing the
+##             creature inside the square inscribed in the circle of radius
+##             `creature` (so every projected tip lies within it), shown in the
+##             disc.
+## THE TURN (the model's turn_view: dir, frac, out, inc): the cube is not drawn,
+## only the face going out at the front and the one coming in placed upright
+## on the side the push brings in (engine.ts showFaces), the pair turned by the
+## quarter turn's fraction about the view axis, perspective 1400 at the centre;
+## each face masked as at rest.
+## MOVING (engine.ts dragTo / pointerup / springBack): a drag turns the
+## cube with the finger -- the face on the side it pushes towards comes in,
+## a quarter for every disc's width the finger goes; released at 40 px or
+## more the quarter completes from there (the model's push), less springs
+## back (260 ms x the fraction, at least 90). Two fingers pinching: out on 01
+## opens 08, in on 08 returns to 01, once per gesture (ctrl + wheel on a
+## desktop). The wheel pushes a quarter at a time, 700 ms apart.
+## TOUCH (ui/gestures.gd, no hold, no double tap): a tap on a seat or a link
+## (not on 01) is the frame's; inside the face: its own target, else its card
+## (01: a strut says its line, a tip stops the tap, elsewhere the ask);
+## outside the face, not on a seat or a link: 01. A drag that starts inside a
+## face with a `pan(r)` that takes it pans that face; one on a face target is
+## ignored; one on a scrolling face scrolls; any other turns the cube.
 
 const Kit = preload("res://ui/kit.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const FrameGeometry = preload("res://ui/frame_geometry.gd")
+const FrameRings = preload("res://ui/frame_rings.gd")
+const Gestures = preload("res://ui/gestures.gd")
 const FACE_SCRIPTS: Dictionary = {
 	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_learn.gd"),
 	4: preload("res://ui/faces/face_teach.gd"), 5: preload("res://ui/faces/face_connect.gd"),
@@ -32,49 +54,68 @@ const FACE_SCRIPTS: Dictionary = {
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
 
-## interface.css:315 .stage perspective.
+## interface.css .stage perspective.
 const PERSPECTIVE: float = 1400.0
-const MOVE_PX: float = 40.0
-const HOLD_MS: int = 600
-const DOUBLE_MS: int = 300
-const GRID: int = 8
+## The disc mesh a face is drawn through: angles x rings of cells.
+const DISC_ANGLES: int = 48
+const DISC_RINGS: int = 4
+## 07's square (CSS px): min(388, w - 24).
+const REFLECT_SIDE: float = 388.0
+const REFLECT_PAD: float = 24.0
+## A wheel turn holds the next off this long (engine.ts wheelUntil).
+const WHEEL_HOLD_MS: int = 700
 
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
 var model: Object = null
 var u: float = 1.0
-var edge: float = 0.0
-var half: float = 0.0
+## The rings' layout in CSS px, handed in by ui/screen.gd (frame_geometry.ring_layout).
+var ring: Dictionary = {}
+## The column's width in px (07's square), handed in by ui/screen.gd.
+var column_w: float = 412.0
+## The rings' centre (px, this control's own coordinates) and the face disc's radius (px).
 var centre: Vector2 = Vector2.ZERO
-## The active face's content box on screen at rest (inset 14 %).
+var inner: float = 0.0
+## The active face's square at rest (01..06: the disc's square; 07: its square).
 var content: Rect2 = Rect2()
 var now_ms: int = 0
 
-var vp: SubViewport = null
+## The active face (02..07) and 01's (draws nothing: the creature is the stage).
 var face: Control = null
 var face_state: int = 0
 var core_face: Control = null
 var core_view: Dictionary = {}
 var creature_stage: SubViewport = null
-## Layers over the cube's own drawing: the face content (premultiplied: the
-## SubViewport's texture is), then the visible edges and corners.
+var rings_layer: Control = null
 var content_layer: Control = null
-var top_layer: Control = null
+var gestures: RefCounted = Gestures.new()
+## The frame view drawn now (the model's frame_view + layout).
+var frame: Dictionary = {}
 
+## Every face drawn so far: state -> {vp, face, stamp}.
+var _hosts: Dictionary = {}
+var _stamp: int = 0
+## The press being read: {mode: turn | pan | scroll | ignore, origin}.
 var _press: Dictionary = {}
-var _last_tap_ms: int = -10000
+var _wheel_until: int = 0
+## Touches this scene owns (a first touch landed on it).
+var _touches: int = 0
+## The turn a finger is holding now {dir, frac}, and the spring back after a
+## short drag {dir, from, start, ms}.
+var _follow: Dictionary = {}
+var _spring: Dictionary = {}
+## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
+const SPRING_MS: float = 260.0
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
 	clip_contents = false
-	vp = SubViewport.new()
-	vp.name = "FaceViewport"
-	vp.transparent_bg = true
-	vp.disable_3d = true
-	vp.gui_disable_input = true
-	vp.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(vp)
+	rings_layer = Control.new()
+	rings_layer.name = "Rings"
+	rings_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	rings_layer.draw.connect(_draw_rings)
+	add_child(rings_layer)
 	content_layer = Control.new()
 	content_layer.name = "Content"
 	content_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -83,416 +124,424 @@ func _init() -> void:
 	content_layer.material = mat
 	content_layer.draw.connect(_draw_content)
 	add_child(content_layer)
-	top_layer = Control.new()
-	top_layer.name = "Top"
-	top_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	top_layer.draw.connect(_draw_top)
-	add_child(top_layer)
 	core_face = CoreFace.new()
 	core_face.name = "Core"
+	core_face.visible = false
 	add_child(core_face)
 	set_process(false)
 
 
-# --- the math (CSS 3D transforms) ------------------------------------------------------
-
-## CSS rotateX(deg) of a point (y down, z to the viewer).
-static func rot_x(p: Vector3, deg: float) -> Vector3:
-	var a: float = deg_to_rad(deg)
-	return Vector3(p.x, p.y * cos(a) - p.z * sin(a), p.y * sin(a) + p.z * cos(a))
-
-
-## CSS rotateY(deg).
-static func rot_y(p: Vector3, deg: float) -> Vector3:
-	var a: float = deg_to_rad(deg)
-	return Vector3(p.x * cos(a) + p.z * sin(a), p.y, -p.x * sin(a) + p.z * cos(a))
-
-
-## A point of the cube (px, cube-local) under the cube's transform
-## "translateZ(-half) rotateX(rx) rotateY(ry)": rotateY first.
-static func cube_transform(p: Vector3, rot: Vector2, h: float) -> Vector3:
-	var q: Vector3 = rot_x(rot_y(p, rot.y), rot.x)
-	return Vector3(q.x, q.y, q.z - h)
-
-
-## Perspective `persp` at `c`: (screen x, screen y, scale).
-static func perspective(q: Vector3, c: Vector2, persp: float) -> Vector3:
-	var s: float = persp / maxf(1.0, persp - q.z)
-	return Vector3(c.x + q.x * s, c.y + q.y * s, s)
-
-
-## A unit point (u, v in -1..1) on face `p` in cube-local units: the face's
-## CSS transform (rotateX / rotateY then translateZ(half)), which is the
-## inverse of ROT[p].
-static func face_point(p: int, uv: Vector2) -> Vector3:
-	var r: Vector2 = ScreenModel.ROT[p]
-	return rot_y(rot_x(Vector3(uv.x, uv.y, 1.0), -r.x), -r.y)
-
-
-## Screen position (x, y, scale) of a unit cube point at orientation rot.
-static func project_unit(p: Vector3, rot: Vector2, h: float, c: Vector2, persp: float) -> Vector3:
-	return perspective(cube_transform(p * h, rot, h), c, persp)
-
-
-## The face's outward normal faces the viewer (backface-visibility hidden).
-static func facing(p: int, rot: Vector2, h: float, persp: float) -> bool:
-	var n: Vector3 = face_point(p, Vector2.ZERO)
-	var centre_q: Vector3 = cube_transform(n * h, rot, h)
-	var nq: Vector3 = rot_x(rot_y(n, rot.y), rot.x)
-	return nq.dot(Vector3(0, 0, persp) - centre_q) > 0.0
-
-
 # --- layout ----------------------------------------------------------------------------
 
-## engine.ts:85 cubeEdge = 0.94 x min(scene w, scene h - 24), capped so the
-## corner discs stay on screen.
-static func cube_edge(w: float, h: float, unit: float) -> float:
-	return maxf(0.0, minf(0.94 * minf(w, h - 24.0 * unit), w - 30.0 * unit))
+## The ring layout's value `k` in px.
+func px(k: String) -> float:
+	return float(ring.get(k, 0.0)) * u
 
 
-func layout_cube() -> void:
-	for l: Control in [content_layer, top_layer]:
+## The square a state's face is handed, in this control's px.
+func face_square(st: int) -> Rect2:
+	var side: float = 2.0 * inner
+	if st == 7:
+		side = minf(REFLECT_SIDE, column_w / u - REFLECT_PAD) * u
+	return Rect2(centre - Vector2(side, side) / 2.0, Vector2(side, side))
+
+
+## True when the state's face is masked to the disc (01..06).
+static func masked(st: int) -> bool:
+	return st >= 1 and st <= 6
+
+
+func layout_scene() -> void:
+	for l: Control in [rings_layer, content_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
-	edge = cube_edge(size.x, size.y, u)
-	half = edge / 2.0
 	centre = size / 2.0
-	var s: float = edge * 0.72
-	content = Rect2(centre - Vector2(s, s) / 2.0, Vector2(s, s))
+	inner = px("inner")
+	content = face_square(int(model.get("state")) if model != null else 1)
 
 
-func persp() -> float:
-	return PERSPECTIVE * u
-
-
-## Draw the model as it is now; the face content is rebuilt (on a tick or a
+## Draw the model as it is now; the faces are rebuilt (on a tick or a
 ## gesture, never per frame).
 func show_model(p_model: Object, unit: float, now: int) -> void:
 	model = p_model
 	u = unit
 	now_ms = now
-	layout_cube()
-	_sync_creature()
+	layout_scene()
+	gestures.set("lock_px", Gestures.LOCK_PX * u)
+	gestures.set("move_px", Gestures.MOVE_PX * u)
+	_stamp += 1
 	var st: int = int(model.get("state"))
 	if st >= 2 and st <= 7:
-		if face_state != st or face == null:
-			if face != null:
-				vp.remove_child(face)
-				face.queue_free()
-			face = (FACE_SCRIPTS[st] as Script).new() as Control
-			face.name = "Face%02d" % st
-			vp.add_child(face)
-			face_state = st
-		var k: float = canvas_scale()
-		vp.size = Vector2i(int(ceil(content.size.x * k)), int(ceil(content.size.y * k)))
-		face.position = Vector2.ZERO
-		face.scale = Vector2(k, k)
-		face.size = content.size
-		face.call("show_view", model.call("face_view"), u)
-		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		face = _build(st)
+		face_state = st
 	core_view = model.call("face_view", 1)
-	core_face.position = content.position
-	core_face.size = content.size
+	core_face.position = face_square(1).position
+	core_face.size = face_square(1).size
 	core_face.call("show_view", core_view, u)
 	core_face.visible = st == 1
+	_sync_creature()
 	animate(now)
 
 
-## The canvas' scale to physical pixels (the SubViewport renders at it so
-## the face's text is as sharp as the rest).
+## The face of state `st` in its own SubViewport, laid out for the model now.
+func _build(st: int) -> Control:
+	var h: Dictionary = _hosts.get(st, {})
+	if h.is_empty():
+		var vp: SubViewport = SubViewport.new()
+		vp.name = "Face%02dViewport" % st
+		vp.transparent_bg = true
+		vp.disable_3d = true
+		vp.gui_disable_input = true
+		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
+		add_child(vp)
+		var f: Control = (FACE_SCRIPTS[st] as Script).new() as Control
+		f.name = "Face%02d" % st
+		vp.add_child(f)
+		h = {"vp": vp, "face": f, "stamp": -1}
+		_hosts[st] = h
+	if int(h["stamp"]) == _stamp:
+		return h["face"]
+	var sq: Rect2 = face_square(st)
+	var k: float = canvas_scale()
+	var vp2: SubViewport = h["vp"]
+	vp2.size = Vector2i(maxi(2, int(ceil(sq.size.x * k))), maxi(2, int(ceil(sq.size.y * k))))
+	var f2: Control = h["face"]
+	f2.position = Vector2.ZERO
+	f2.scale = Vector2(k, k)
+	f2.size = sq.size
+	f2.call("show_view", model.call("face_view", st), u)
+	vp2.render_target_update_mode = SubViewport.UPDATE_ONCE
+	h["stamp"] = _stamp
+	return f2
+
+
+## The canvas' scale to physical pixels (a face renders at it, sharp).
 func canvas_scale() -> float:
 	if not is_inside_tree():
 		return 1.0
 	return maxf(1.0, get_viewport().get_screen_transform().get_scale().x)
 
 
-## Per frame while something moves: only the redraw.
+## Per frame while something moves (a turn, a pulse, a flash): the redraw.
 func animate(now: int) -> void:
 	now_ms = now
-	if model != null:
-		core_face.modulate.a = _core_alpha(now, 350.0)
+	if model == null:
+		return
+	frame = model.call("frame_view", now)
+	frame["layout"] = ring
+	frame["centre"] = Vector2.ZERO
+	frame["u"] = 1.0
+	var tv: Dictionary = turn_now()
+	for k in ["out", "inc"]:
+		var st: int = int(tv.get(k, 0))
+		if st >= 2 and st <= 7:
+			_build(st)
 	queue_redraw()
+	rings_layer.queue_redraw()
 	content_layer.queue_redraw()
-	top_layer.queue_redraw()
 
 
-## extras / interface.css: .tensegrity-3d opacity 0.4 s ease, .core-wrap 0.35 s.
-func _core_alpha(now: int, ms: float) -> float:
-	var t: float = clampf(float(now - int(model.get("mode_ms"))) / ms, 0.0, 1.0)
-	var e: float = ScreenModel.cubic_bezier(t, 0.25, 0.1, 0.25, 1.0)
-	return e if bool(model.get("core_mode")) and not bool(model.get("config_mode")) else 1.0 - e if int(model.get("state")) != 8 else 0.0
-
-
-# --- what is where (for drawing, hits and the tests) -------------------------------------
-
-## The cube's corners projected now: {bits, xyz, at, scale, z, visible, alpha, on_face, icon, pop}.
-func corners_now() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
+## The turn drawn now: the model's; else the one a finger holds or springs
+## back from ({} at rest).
+func turn_now() -> Dictionary:
 	if model == null:
-		return out
-	var rot: Vector2 = model.call("orientation", now_ms)
-	var core: bool = bool(model.get("core_mode"))
-	var cv: Dictionary = model.call("cube_view", now_ms)
-	var front: Array[bool] = _front(rot)
-	for c in cv["corners"]:
-		var xyz: Vector3 = c["xyz"]
-		var q: Vector3 = cube_transform(xyz * half, rot, half)
-		var pr: Vector3 = perspective(q, centre, persp())
-		var vis: bool = false
-		for p in range(6):
-			if front[p] and ScreenModel.on_face(p, xyz):
-				vis = true
-		out.append({"bits": c["bits"], "xyz": xyz, "at": Vector2(pr.x, pr.y), "scale": pr.z, "z": q.z, "visible": vis,
-			"alpha": Kit.FAINT if core or not bool(c["on_face"]) else 1.0, "on_face": c["on_face"], "icon": c["icon"], "pop": c["pop"]})
-	return out
+		return {}
+	var tv: Dictionary = model.call("turn_view", now_ms)
+	if not tv.is_empty():
+		return tv
+	var st: int = int(model.get("state"))
+	if not _follow.is_empty():
+		return {"dir": _follow["dir"], "frac": float(_follow["frac"]), "out": st, "inc": int(model.call("face_at_push", String(_follow["dir"])))}
+	if not _spring.is_empty():
+		var t: float = clampf(float(now_ms - int(_spring["start"])) / float(_spring["ms"]), 0.0, 1.0)
+		if t >= 1.0:
+			_spring = {}
+			return {}
+		var f: float = float(_spring["from"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.3, 0.7, 0.3, 1.0))
+		return {"dir": _spring["dir"], "frac": f, "out": st, "inc": int(model.call("face_at_push", String(_spring["dir"])))}
+	return {}
 
 
-## The 12 edges projected now: {i, a, b, from, to, scale, visible, on, alpha, width}.
-func edges_now() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	if model == null:
-		return out
-	var rot: Vector2 = model.call("orientation", now_ms)
-	var core: bool = bool(model.get("core_mode"))
-	var cv: Dictionary = model.call("cube_view", now_ms)
-	var front: Array[bool] = _front(rot)
-	for e in cv["edges"]:
-		var ends: Array = e["ends"]
-		var qa: Vector3 = cube_transform((ends[0] as Vector3) * half, rot, half)
-		var qb: Vector3 = cube_transform((ends[1] as Vector3) * half, rot, half)
-		var pa: Vector3 = perspective(qa, centre, persp())
-		var pb: Vector3 = perspective(qb, centre, persp())
-		var bright: bool = bool(e["on"]) or bool(e["held"]) or bool(e["flash"])
-		out.append({"i": e["i"], "a": e["a"], "b": e["b"], "from": Vector2(pa.x, pa.y), "to": Vector2(pb.x, pb.y),
-			"scale": (pa.z + pb.z) / 2.0, "z": (qa.z + qb.z) / 2.0, "visible": front[int(e["a"])] or front[int(e["b"])],
-			"on": e["on"], "alpha": Kit.FAINT if core else (1.0 if bright else Kit.FAINT),
-			"width": (2.0 if bright else 1.0) * u})
-	return out
+# --- what is where (drawing, hits, the tests) ----------------------------------------------
 
-
-func _front(rot: Vector2) -> Array[bool]:
-	var out: Array[bool] = []
-	for p in range(6):
-		out.append(facing(p, rot, half, persp()))
-	return out
-
-
-## The face's four corners on screen (TL, TR, BR, BL of the face as seen
-## when active).
-func face_quad(p: int, rot: Vector2, inset: float = 1.0) -> PackedVector2Array:
-	var pts: PackedVector2Array = PackedVector2Array()
-	for uv in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
-		var pr: Vector3 = project_unit(face_point(p, uv * inset), rot, half, centre, persp())
-		pts.append(Vector2(pr.x, pr.y))
-	return pts
-
-
-## Every drawn element's rect at rest (the fit tests).
-func element_rects() -> Array[Rect2]:
-	var out: Array[Rect2] = []
-	if model == null or bool(model.get("config_mode")):
-		return out
-	for c in corners_now():
-		if bool(c["visible"]) or bool(model.get("core_mode")):
-			var r: float = (14.0 + 1.0) * u * float(c["scale"])
-			out.append(Rect2(Vector2(c["at"]) - Vector2(r, r), Vector2(r, r) * 2.0))
-	for e in edges_now():
-		out.append(Rect2(e["from"], Vector2.ZERO).expand(e["to"]).grow(float(e["width"]) / 2.0))
-	return out
-
-
-# --- hits ---------------------------------------------------------------------------------
-
-## The corner under p ("" none): node-btn 40 px, visible ones only; none in 01.
-func corner_at(p: Vector2) -> String:
-	if model == null or not bool(model.call("is_face")):
-		return ""
-	var best: String = ""
-	var best_d: float = INF
-	for c in corners_now():
-		if not bool(c["visible"]):
-			continue
-		var d: float = p.distance_to(c["at"])
-		if d <= 20.0 * u * float(c["scale"]) and d < best_d:
-			best = String(c["bits"])
-			best_d = d
-	return best
-
-
-## The edge under p (-1 none): the 40 px strip along it, away from its
-## corners; visible ones only; none in 01.
-func edge_at(p: Vector2) -> int:
-	if model == null or not bool(model.call("is_face")):
+## The seat (0..7) whose touch target holds p, or -1 (only where the ring of 8 shows).
+func seat_at(p: Vector2) -> int:
+	if ring.is_empty() or not _shows("parts"):
 		return -1
-	var best: int = -1
-	var best_d: float = INF
-	for e in edges_now():
-		if not bool(e["visible"]):
-			continue
-		var a: Vector2 = e["from"]
-		var b: Vector2 = e["to"]
-		var q: Vector2 = Geometry2D.get_closest_point_to_segment(p, a, b)
-		var d: float = q.distance_to(p)
-		if d <= 20.0 * u * float(e["scale"]) and q.distance_to(a) > 20.0 * u and q.distance_to(b) > 20.0 * u and d < best_d:
-			best = int(e["i"])
-			best_d = d
-	return best
+	return FrameGeometry.seat_at((p - centre) / u, ring)
 
 
-## 01: an anchor / strut of the core under p, outside the content box
-## (.core-wrap .face-content covers the middle).
+## The link under p, or -1: none on 01 (the console disables them there).
+func link_at(p: Vector2) -> int:
+	if ring.is_empty() or not _shows("parts") or model == null or int(model.get("state")) == 1:
+		return -1
+	return FrameGeometry.link_at((p - centre) / u, ring)
+
+
+func _shows(k: String) -> bool:
+	return bool((frame.get("show", {}) as Dictionary).get(k, false))
+
+
+## Inside the face of the state (the disc on 01..06, the square on 07).
+func in_face(p: Vector2) -> bool:
+	if model == null:
+		return false
+	var st: int = int(model.get("state"))
+	if st == 7:
+		return content.has_point(p)
+	return st >= 1 and st <= 6 and p.distance_to(centre) <= inner
+
+
+## 01: the stage's strut or tip under p ({} none).
 func core_at(p: Vector2) -> Dictionary:
-	if model == null or not bool(model.get("core_mode")) or creature_stage == null:
+	if model == null or int(model.get("state")) != 1 or creature_stage == null:
 		return {}
 	return creature_stage.call("hit_at", p, size)
 
 
-
-## The face action under p (face-local), {} none.
+## The face action under p ({} none): 01's struts, a face's own targets.
 func face_action_at(p: Vector2) -> Dictionary:
-	if model == null:
+	if model == null or not in_face(p):
 		return {}
 	var st: int = int(model.get("state"))
 	if st == 1:
-		if content.has_point(p):
-			return core_face.call("hit_at", p - content.position)
-		return {}
-	if face != null and st >= 2 and st <= 7 and content.has_point(p):
+		var c: Dictionary = core_at(p)
+		return c if String(c.get("do", "")) == "strut" else {}
+	if face != null and st >= 2 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
 
 
-# --- input (engine.ts pointer handlers) ----------------------------------------------------
+## Every drawn element's rect (the fit tests): the rings' outer circle, each
+## seat, the face's square.
+func element_rects() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if model == null or ring.is_empty():
+		return out
+	if _shows("hours"):
+		var r: float = (float(ring["hours"]) + Kit.W_HOUR / 2.0) * u
+		out.append(Rect2(centre - Vector2(r, r), Vector2(r, r) * 2.0))
+	if _shows("parts"):
+		for seat in range(8):
+			var c: Vector2 = centre + FrameGeometry.seat_point(seat, float(ring["r"])) * u
+			var d: float = FrameGeometry.NODE_DRAWN * u
+			out.append(Rect2(c - Vector2(d, d), Vector2(d, d) * 2.0))
+	var st: int = int(model.get("state"))
+	if st >= 1 and st <= 7:
+		out.append(content)
+	return out
+
+
+# --- input ---------------------------------------------------------------------------------
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton:
-		var mb: InputEventMouseButton = event
-		if mb.button_index == MOUSE_BUTTON_LEFT:
-			if mb.pressed:
-				press(mb.position, Clock.now_ms())
-			else:
-				release(mb.position, Clock.now_ms())
+	if event is InputEventMouseButton or event is InputEventMouseMotion:
+		_feed(event)
+		if event is InputEventMouseButton:
 			accept_event()
-		elif mb.pressed and (mb.button_index == MOUSE_BUTTON_WHEEL_DOWN or mb.button_index == MOUSE_BUTTON_WHEEL_UP):
-			_emit("wheel", 1 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -1)
-			accept_event()
-	elif event is InputEventMouseMotion and not _press.is_empty():
-		var mm: InputEventMouseMotion = event
-		move(mm.position)
 
 
-func press(p: Vector2, now: int) -> void:
-	if model == null or bool(model.get("config_mode")):
-		_press = {}
+## Touches (the GUI may not hand them to a Control): a first touch that lands
+## on the scene makes the gesture the scene's until every finger is up.
+func _input(event: InputEvent) -> void:
+	if not (event is InputEventScreenTouch or event is InputEventScreenDrag) or not is_visible_in_tree():
 		return
-	var node: String = corner_at(p)
-	var e: int = -1 if node != "" else edge_at(p)
-	var mode: String = ""
-	if node == "" and e < 0:
-		if bool(model.get("core_mode")):
-			mode = "ignore" if not core_at(p).is_empty() or not face_action_at(p).is_empty() else ""
-		elif face != null and content.has_point(p):
-			mode = String(face.call("swipe_mode", p - content.position))
-	_press = {"at": p, "ms": now, "node": node, "edge": e, "mode": mode, "fired": false, "armed": true}
-	set_process(true)
+	var local: InputEvent = event.xformed_by(get_global_transform_with_canvas().affine_inverse())
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = local as InputEventScreenTouch
+		if t.pressed:
+			if _touches == 0 and not Rect2(Vector2.ZERO, size).has_point(t.position):
+				return
+			_touches += 1
+		elif _touches > 0:
+			_touches -= 1
+		else:
+			return
+	elif _touches == 0:
+		return
+	_feed(local)
 
 
-## pointermove: more than 10 px cancels the hold.
+## The test seam: a mouse press, move and release at `p` (this control's px).
+func press(p: Vector2, _now: int = 0) -> void:
+	var e: InputEventMouseButton = InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = true
+	e.position = p
+	_feed(e)
+
+
 func move(p: Vector2) -> void:
-	if _press.is_empty() or bool(_press["fired"]):
+	var e: InputEventMouseMotion = InputEventMouseMotion.new()
+	e.position = p
+	_feed(e)
+
+
+func release(p: Vector2, _now: int = 0) -> void:
+	var e: InputEventMouseButton = InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.pressed = false
+	e.position = p
+	_feed(e)
+
+
+func wheel(down: bool) -> void:
+	var e: InputEventMouseButton = InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_WHEEL_DOWN if down else MOUSE_BUTTON_WHEEL_UP
+	e.pressed = true
+	e.position = centre
+	_feed(e)
+
+
+func _feed(event: InputEvent) -> void:
+	if model == null:
 		return
-	var d: Vector2 = p - Vector2(_press["at"])
-	if maxf(absf(d.x), absf(d.y)) > 10.0 * u:
-		_press["armed"] = false
+	var st: int = int(model.get("state"))
+	gestures.set("pinch_allowed", PackedStringArray(["out"] if st == 1 else (["in"] if st == 8 else [])))
+	# In 08 the panel covers the scene: only a pinch is the scene's there.
+	var config: bool = bool(model.get("config_mode"))
+	for r: Dictionary in gestures.call("feed", event):
+		if not config or String(r["kind"]) == "pinch":
+			_result(r)
+
+
+func _result(r: Dictionary) -> void:
+	var now: int = Clock.now_ms()
+	match String(r["kind"]):
+		"tap":
+			tap(r["pos"])
+		"drag":
+			_drag(r, now)
+		"swipe":
+			_swipe(r, now)
+		"pinch":
+			_follow = {}
+			_emit("pinch", String(r["dir"]))
+		"wheel":
+			if now >= _wheel_until and not bool(model.call("turning", now)):
+				_wheel_until = now + WHEEL_HOLD_MS
+				_emit("wheel", 1 if String(r["dir"]) == "up" else -1)
+
+
+## A drag: its mode is chosen when it starts (see the header).
+func _drag(r: Dictionary, _now: int) -> void:
+	var phase: String = String(r.get("phase", ""))
+	if phase == "start":
+		_press = {"mode": _mode_at(r), "origin": r["origin"]}
+	var mode: String = String(_press.get("mode", "turn"))
+	# The face had the start already (it took the drag by answering it).
+	if mode == "pan" and phase != "start":
+		_pan(r)
+	elif mode == "turn" and not bool(model.call("turning", _now)):
+		if phase == "end" or phase == "cancel":
+			_spring_back(_now)
+		elif String(r.get("dir", "")) != "":
+			_follow = {"dir": String(r["dir"]), "frac": minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))}
+			animate(_now)
+	if phase == "end" or phase == "cancel":
+		_press = {}
+
+
+func _swipe(r: Dictionary, _now: int) -> void:
+	var mode: String = String(_press["mode"]) if _press.has("mode") else _mode_at(r)
+	_press = {}
+	match mode:
+		"pan":
+			_pan(r)
+		"ignore":
+			pass
+		"scroll":
+			var d: Vector2 = r["delta"]
+			if absf(d.y) >= absf(d.x):
+				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
+			else:
+				_emit("push", [String(r["dir"]), 0.0])
+		_:
+			# The quarter completes from where the finger let it go.
+			var frac: float = minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))
+			_follow = {}
+			_emit("push", [String(r["dir"]), frac])
+
+
+## A drag let go short of a quarter: it springs back from where it was.
+func _spring_back(now: int) -> void:
+	if _follow.is_empty():
+		return
+	var f: float = float(_follow["frac"])
+	_spring = {"dir": _follow["dir"], "from": f, "start": now, "ms": maxf(90.0, SPRING_MS * f)}
+	_follow = {}
+	set_process(true)
+	animate(now)
 
 
 func _process(_dt: float) -> void:
-	poll_hold(Clock.now_ms())
-	if _press.is_empty():
+	animate(Clock.now_ms())
+	if _spring.is_empty() and _follow.is_empty():
 		set_process(false)
 
 
-## The 600 ms hold: a corner holds; the face says the state's how (or the
-## held element's own line: a 02 tile).
-func poll_hold(now: int) -> void:
-	if _press.is_empty() or bool(_press["fired"]) or not bool(_press["armed"]) or now - int(_press["ms"]) < HOLD_MS:
-		return
-	_press["fired"] = true
-	if String(_press["node"]) != "":
-		_emit("hold_corner", _press["node"])
-		return
-	if int(_press["edge"]) >= 0:
-		return
-	var a: Dictionary = face_action_at(_press["at"])
-	if a.has("hold"):
-		_emit("say_held", a["hold"])
-	else:
-		_emit("long_press", null)
+## Where a drag from r.origin goes: the face's own (pan / ignore / scroll) or the cube's turn.
+func _mode_at(r: Dictionary) -> String:
+	var o: Vector2 = r.get("origin", r["pos"])
+	var st: int = int(model.get("state"))
+	if face == null or st < 2 or st > 7 or not in_face(o):
+		return "turn"
+	var local: Vector2 = o - content.position
+	var m: String = String(face.call("swipe_mode", local))
+	if m == "ignore":
+		return "ignore"
+	if face.has_method("pan") and face.call("pan", _local(r)) == true:
+		return "pan"
+	return m if m == "scroll" else "turn"
 
 
-func release(p: Vector2, now: int) -> void:
-	if _press.is_empty():
-		return
-	poll_hold(now)
-	var pr: Dictionary = _press
-	_press = {}
-	if bool(pr["fired"]):
-		if String(pr["node"]) != "":
-			_emit("release_corner", pr["node"])
-		return
-	var d: Vector2 = p - Vector2(pr["at"])
-	if maxf(absf(d.x), absf(d.y)) >= MOVE_PX * u:
-		var mode: String = String(pr["mode"])
-		if mode == "scroll" and absf(d.y) >= absf(d.x):
-			_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
-			return
-		if mode == "ignore":
-			return
-		var e: int = int(pr["edge"])
-		if e >= 0 and _edge_on(e):
-			_emit("swipe_edge", [e, d])
-			return
-		_emit("swipe", d)
-		return
-	if String(pr["node"]) != "":
-		_emit("corner", pr["node"])
-		return
-	if int(pr["edge"]) >= 0:
-		_emit("edge", pr["edge"])
-		return
-	tap(pr["at"], now)
+## A drag result handed to a face's pan, in the face's own coordinates.
+func _pan(r: Dictionary) -> void:
+	if face != null and face.has_method("pan"):
+		face.call("pan", _local(r))
+		var h: Dictionary = _hosts.get(face_state, {})
+		if not h.is_empty():
+			(h["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+		content_layer.queue_redraw()
 
 
-func _edge_on(i: int) -> bool:
-	for e in edges_now():
-		if int(e["i"]) == i:
-			return bool(e["on"])
-	return false
+func _local(r: Dictionary) -> Dictionary:
+	var out: Dictionary = r.duplicate()
+	for k in ["pos", "origin"]:
+		if out.get(k) is Vector2:
+			out[k] = Vector2(out[k]) - content.position
+	return out
 
 
-## A tap on the scene: a core anchor / strut (01), a face element, the face
-## centre (to 01), else on the content: raise the card; a second tap within
-## 300 ms flips reach (not in 01).
-func tap(p: Vector2, now: int) -> void:
-	var core: Dictionary = core_at(p)
-	if not core.is_empty():
-		_emit("face", core)
-		return
-	var a: Dictionary = face_action_at(p)
-	if not a.is_empty():
-		_emit("face", a)
+## A tap (see the header).
+func tap(p: Vector2) -> void:
+	if model == null or bool(model.get("config_mode")):
 		return
 	var st: int = int(model.get("state"))
-	if st >= 2 and st <= 7 and p.distance_to(centre) <= 20.0 * u:
-		_emit("centre", null)
+	var s: int = seat_at(p)
+	if s >= 0:
+		_emit("seat", s)
 		return
-	if content.has_point(p):
-		if now - _last_tap_ms < DOUBLE_MS and st >= 2 and st <= 7:
-			_last_tap_ms = -10000
-			_emit("double_tap", null)
+	var l: int = link_at(p)
+	if l >= 0:
+		_emit("link", l)
+		return
+	if in_face(p):
+		if st == 1:
+			var c: Dictionary = core_at(p)
+			if String(c.get("do", "")) == "strut":
+				_emit("face", c)
+			elif c.is_empty():
+				_emit("raise", null)
+			return
+		var a: Dictionary = face_action_at(p)
+		if not a.is_empty():
+			_emit("face", a)
 		else:
-			_last_tap_ms = now
 			_emit("raise", null)
+		return
+	if st != 1:
+		_emit("centre", null)
 
 
 func _emit(kind: String, arg: Variant) -> void:
@@ -500,106 +549,168 @@ func _emit(kind: String, arg: Variant) -> void:
 		on_gesture.call(kind, arg)
 
 
+# --- the turn's projection (pure; tests/ui/test_scene_host.gd) ------------------------------
+
+## A 3 x 3 (row-major, view frame: x right, y up, z to the eye) times a vector.
+static func m3(m: Array, v: Vector3) -> Vector3:
+	return Vector3(float(m[0]) * v.x + float(m[1]) * v.y + float(m[2]) * v.z,
+		float(m[3]) * v.x + float(m[4]) * v.y + float(m[5]) * v.z,
+		float(m[6]) * v.x + float(m[7]) * v.y + float(m[8]) * v.z)
+
+
+## Where a point of a face (`local`: px from the face's middle, y down) lands on
+## the screen: the face at the front (`place` empty) or placed upright on a
+## side (`place` = the model's place_incoming), the whole turned by `turn`,
+## the cube's half edge `h`, perspective `persp` at `c`. (x, y, scale).
+static func project(local: Vector2, place: Array, turn: Array, h: float, c: Vector2, persp: float) -> Vector3:
+	var p: Vector3 = Vector3(local.x, -local.y, h)
+	if not place.is_empty():
+		p = m3(place, p)
+	p = m3(turn, p)
+	p.z -= h
+	var s: float = persp / maxf(1.0, persp - p.z)
+	return Vector3(c.x + p.x * s, c.y - p.y * s, s)
+
+
+## The face (placed by `place`, turned by `turn`) faces the viewer.
+static func facing(place: Array, turn: Array, h: float, persp: float) -> bool:
+	var n: Vector3 = Vector3(0, 0, 1)
+	var q: Vector3 = Vector3(0, 0, h)
+	if not place.is_empty():
+		n = m3(place, n)
+		q = m3(place, q)
+	n = m3(turn, n)
+	q = m3(turn, q)
+	q.z -= h
+	return n.dot(Vector3(0, 0, persp) - q) > 0.0
+
+
+## The cells a face is drawn through, in the face's own px from its middle:
+## a disc (masked faces) as rings of cells, else the square as a grid.
+## Each cell: [points, uvs].
+static func cells(side: float, disc: bool) -> Array:
+	var out: Array = []
+	var half: float = side / 2.0
+	if disc:
+		for ri in range(DISC_RINGS):
+			var r0: float = half * float(ri) / DISC_RINGS
+			var r1: float = half * float(ri + 1) / DISC_RINGS
+			for ai in range(DISC_ANGLES):
+				var a0: float = TAU * float(ai) / DISC_ANGLES
+				var a1: float = TAU * float(ai + 1) / DISC_ANGLES
+				var pts: PackedVector2Array = PackedVector2Array()
+				if ri == 0:
+					pts.append(Vector2.ZERO)
+				else:
+					pts.append(Vector2.from_angle(a0) * r0)
+				pts.append(Vector2.from_angle(a0) * r1)
+				pts.append(Vector2.from_angle(a1) * r1)
+				if ri > 0:
+					pts.append(Vector2.from_angle(a1) * r0)
+				out.append([pts, _uvs(pts, side)])
+		return out
+	var n: int = 8
+	for j in range(n):
+		for i in range(n):
+			var x0: float = -half + side * float(i) / n
+			var y0: float = -half + side * float(j) / n
+			var x1: float = -half + side * float(i + 1) / n
+			var y1: float = -half + side * float(j + 1) / n
+			var q: PackedVector2Array = PackedVector2Array([Vector2(x0, y0), Vector2(x1, y0), Vector2(x1, y1), Vector2(x0, y1)])
+			out.append([q, _uvs(q, side)])
+	return out
+
+
+static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for p in pts:
+		uvs.append(p / side + Vector2(0.5, 0.5))
+	return uvs
+
+
 # --- drawing ------------------------------------------------------------------------------
 
 func _draw() -> void:
 	if model == null or bool(model.get("config_mode")):
 		return
-	var rot: Vector2 = model.call("orientation", now_ms)
-	var core: bool = bool(model.get("core_mode"))
-	var pos: int = int(model.get("pos"))
-	var front: Array[bool] = _front(rot)
-	var corners: Array[Dictionary] = corners_now()
-	var edges: Array[Dictionary] = edges_now()
-	var face_a: float = Kit.FAINT if core else 1.0
-	# The source's navy 3D ground goes under every cube edge and face.
-	var ta: float = _core_alpha(now_ms, 400.0)
-	if ta > 0.0 and core and creature_stage != null:
-		draw_texture_rect(creature_stage.get_texture(), Rect2(Vector2.ZERO, size), false, Color(1, 1, 1, ta))
-	# 1. what is behind the faces: seen only through the 0.3 faces of 01.
-	if core:
-		for e in edges:
-			if not bool(e["visible"]):
-				_edge(e)
-		for c in _by_depth(corners):
-			if not bool(c["visible"]):
-				_corner(c)
-	# 3. the faces that face the viewer.
-	for p in range(6):
-		if front[p]:
-			draw_colored_polygon(face_quad(p, rot), Color(Kit.FACE_ACTIVE if p == pos else Kit.FACE, face_a))
+	# 01: the creature's stage in the disc, fading as a face turns in or the core goes.
+	var a: float = _creature_alpha()
+	if a > 0.0 and creature_stage != null:
+		var tex: Texture2D = creature_stage.get_texture()
+		var pts: PackedVector2Array = PackedVector2Array()
+		var uvs: PackedVector2Array = PackedVector2Array()
+		for i in range(DISC_ANGLES):
+			var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner
+			pts.append(p)
+			uvs.append(p / size)
+		draw_polygon(pts, PackedColorArray([Color(1, 1, 1, a)]), uvs, tex)
 
 
+## The creature's opacity: 1 on 01 at rest, fading out as a face turns in
+## (engine.ts --core-fade) or the core is left; 0 elsewhere.
+func _creature_alpha() -> float:
+	var tv: Dictionary = turn_now()
+	if not tv.is_empty() and int(tv.get("out", -1)) == 1:
+		return 1.0 - float(tv["frac"])
+	if int(model.get("state")) != 1:
+		return 0.0
+	var t: float = clampf(float(now_ms - int(model.get("mode_ms"))) / 350.0, 0.0, 1.0)
+	return ScreenModel.cubic_bezier(t, 0.25, 0.1, 0.25, 1.0)
 
-## 4. the active face's content (its own layer: premultiplied alpha).
-func _draw_content() -> void:
-	if model == null or bool(model.get("config_mode")) or bool(model.get("core_mode")) or face == null:
+
+func _draw_rings() -> void:
+	if model == null or ring.is_empty() or frame.is_empty():
 		return
-	var rot: Vector2 = model.call("orientation", now_ms)
-	var pos: int = int(model.get("pos"))
-	if facing(pos, rot, half, persp()):
-		_content(pos, rot)
+	rings_layer.draw_set_transform(centre, 0.0, Vector2(u, u))
+	FrameRings.draw(rings_layer, frame)
+	rings_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## 5. edges and corners on the visible faces.
-func _draw_top() -> void:
+## The face of the state at rest, or the two faces of a turn.
+func _draw_content() -> void:
 	if model == null or bool(model.get("config_mode")):
 		return
-	for e in edges_now():
-		if bool(e["visible"]):
-			_edge(e, top_layer)
-	for c in _by_depth(corners_now()):
-		if bool(c["visible"]):
-			_corner(c, top_layer)
+	var tv: Dictionary = turn_now()
+	if tv.is_empty():
+		var st: int = int(model.get("state"))
+		if st >= 2 and st <= 7:
+			_face(st, [], [], true)
+		return
+	var turn: Array = Array(ScreenModel.turn_basis(String(tv["dir"]), float(tv["frac"])))
+	var place: Array = ScreenModel.place_incoming(String(tv["dir"]))
+	var h: float = inner
+	var draws: Array = []
+	for pair in [[int(tv.get("out", 0)), []], [int(tv.get("inc", 0)), place]]:
+		var st2: int = int(pair[0])
+		if st2 < 2 or st2 > 7 or not facing(pair[1], turn, h, PERSPECTIVE * u):
+			continue
+		var q: Vector3 = Vector3(0, 0, h)
+		if not (pair[1] as Array).is_empty():
+			q = m3(pair[1], q)
+		draws.append([m3(turn, q).z, st2, pair[1]])
+	draws.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
+	for d in draws:
+		_face(int(d[1]), d[2], turn, false)
 
 
-func _by_depth(list: Array[Dictionary]) -> Array[Dictionary]:
-	var out: Array[Dictionary] = list.duplicate()
-	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a["z"]) < float(b["z"]))
-	return out
-
-
-func _edge(e: Dictionary, ci: CanvasItem = null) -> void:
-	(self if ci == null else ci).draw_line(e["from"], e["to"], Color(Kit.EDGE, float(e["alpha"])), maxf(1.0, float(e["width"]) * float(e["scale"])), true)
-
-
-## .node-btn > .node-ico: 28 px disc, #0b1626, 1 px #5aa9d6, icon 16 px;
-## .pop scales it 1.2.
-func _corner(c: Dictionary, ci: CanvasItem = null) -> void:
-	var cv: CanvasItem = self if ci == null else ci
-	var s: float = float(c["scale"]) * (1.2 if bool(c["pop"]) else 1.0)
-	var a: float = float(c["alpha"])
-	var at: Vector2 = c["at"]
-	var r: float = 14.0 * u * s
-	cv.draw_circle(at, r, Color(Kit.FACE, a))
-	cv.draw_arc(at, r - 0.5 * u * s, 0.0, TAU, 40, Color(Kit.EDGE, a), maxf(1.0, 1.0 * u * s), true)
-	var fs: int = maxi(6, int(round(16.0 * u * s)))
-	Kit.text_centre(cv, at, String(c["icon"]), fs, Color(1, 1, 1, a))
-
-
-## The content texture on the active face: 1:1 at rest, an 8 x 8 grid of
-## textured quads while the cube turns.
-func _content(p: int, rot: Vector2) -> void:
-	var tex: Texture2D = vp.get_texture()
+## One face's texture through its cells (masked to the disc on 01..06).
+func _face(st: int, place: Array, turn: Array, at_rest: bool) -> void:
+	var h: Dictionary = _hosts.get(st, {})
+	if h.is_empty():
+		return
+	var tex: Texture2D = (h["vp"] as SubViewport).get_texture()
 	if tex == null:
 		return
-	if not bool(model.call("turning", now_ms)):
-		content_layer.draw_texture_rect(tex, Rect2(content.position.round(), content.size), false)
-		return
-	var inset: float = 0.72
-	for j in range(GRID):
-		for i in range(GRID):
-			var uv0: Vector2 = Vector2(float(i) / GRID, float(j) / GRID)
-			var uv1: Vector2 = Vector2(float(i + 1) / GRID, float(j + 1) / GRID)
-			var quad: Array[Vector2] = [uv0, Vector2(uv1.x, uv0.y), uv1, Vector2(uv0.x, uv1.y)]
-			var pts: PackedVector2Array = PackedVector2Array()
-			var uvs: PackedVector2Array = PackedVector2Array()
-			for q in quad:
-				var fp: Vector3 = face_point(p, (q * 2.0 - Vector2.ONE) * inset)
-				var pr: Vector3 = project_unit(fp, rot, half, centre, persp())
+	var side: float = face_square(st).size.x
+	for cell in cells(side, masked(st)):
+		var pts: PackedVector2Array = PackedVector2Array()
+		for p in (cell[0] as PackedVector2Array):
+			if at_rest:
+				pts.append(centre + p)
+			else:
+				var pr: Vector3 = project(p, place, turn, inner, centre, PERSPECTIVE * u)
 				pts.append(Vector2(pr.x, pr.y))
-				uvs.append(q)
-			content_layer.draw_polygon(pts, PackedColorArray([Color.WHITE]), uvs, tex)
+		content_layer.draw_polygon(pts, PackedColorArray([Color.WHITE]), cell[1], tex)
 
 
 ## Only the shell constructs the stage: the UI has no access to app state.
@@ -609,8 +720,14 @@ func set_creature_stage(stage: SubViewport) -> void:
 	_sync_creature()
 
 
+## The creature's square: the one inscribed in the circle of radius `creature`.
+func creature_square() -> Rect2:
+	var side: float = sqrt(2.0) * px("creature")
+	return Rect2(centre - Vector2(side, side) / 2.0, Vector2(side, side))
+
+
 func _sync_creature() -> void:
-	if creature_stage == null:
+	if creature_stage == null or ring.is_empty():
 		return
 	var active: bool = model != null and int(model.get("state")) == 1
-	creature_stage.call("show_in", size, content, active, canvas_scale())
+	creature_stage.call("show_in", size, creature_square(), active, canvas_scale())
