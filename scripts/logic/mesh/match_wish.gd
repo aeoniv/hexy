@@ -26,10 +26,12 @@ extends RefCounted
 ##                  line at birth and at the design moment, the Sun's bits at
 ##                  birth, the profile -- exactly what match.gd's compare
 ##                  reads, lines 153-183).
-##   hear(figure)   the other's figure comes: it is checked against the two
-##                  wishes (both nonces), the rule gives the answer, the two
-##                  numbers are kept under that Hexy's id, and the figure is
-##                  dropped in the same call: it is never held between calls.
+##   hear(figure)   the other's figure comes, signed like the wish: it is
+##                  checked against the two wishes (both nonces) and against
+##                  the key that signed that Hexy's standing wish, the rule
+##                  gives the answer, the two numbers are kept under that
+##                  Hexy's id, and the figure is dropped in the same call: it
+##                  is never held between calls.
 ##   again(peer)    the mesh does not promise arrival or order: what is still
 ##                  pending (the wish while it stands, the figure once both
 ##                  wishes stand) is given back to be sent once more.
@@ -48,7 +50,11 @@ extends RefCounted
 ## other's): then nothing more is sent for it, and its pair is forgotten. A
 ## forged, unsigned, replayed or misaddressed wish changes nothing. A figure
 ## is taken only from the phone whose wish is held, for the very pair of
-## wishes (it names both nonces), while both are live. A tap on a phone that
+## wishes (it names both nonces, and both are inside what it is signed over),
+## while both are live, and only when its signature holds against the key
+## that signed that Hexy's wish: hear() does not trust the `peer` it is handed
+## for a figure, so a forged, unsigned, replayed or wrongly bound figure
+## changes nothing and is answered with a reason. A tap on a phone that
 ## holds no birth figure of its own is refused with REASON_NO_FIGURE (the
 ## birth is asked in the chat elsewhere).
 ##
@@ -74,7 +80,7 @@ const SIG_MAX: int = 512
 const REASON_NO_FIGURE: String = "no birth figure of your own"
 
 const WISH_FIELDS: PackedStringArray = ["m", "v", "by", "to", "t", "n", "pk", "sg"]
-const FIGURE_FIELDS: PackedStringArray = ["m", "v", "to", "wish", "answers", "fig"]
+const FIGURE_FIELDS: PackedStringArray = ["m", "v", "to", "wish", "answers", "fig", "sg"]
 const RESULT_KEYS: PackedStringArray = ["sun_figure_distance", "sun_line_distance"]
 const MAX_FIGURE_DISTANCE: int = 6
 const MAX_LINE_DISTANCE: int = 5
@@ -90,6 +96,11 @@ const NEED: Array = [
 const LOW: Dictionary = {"king_wen": 1, "line": 1, "bits": 0}
 const HIGH: Dictionary = {"king_wen": 64, "line": 6, "bits": 63}
 
+## The hand-in of the rule, as the other mesh parts are handed theirs (hand_ins.gd,
+## row MatchWish.rule_script (mesh) <- BirthMatch (q6)): a script with a static
+## compare(figure1, figure2). Used when no callable was handed to _init.
+static var rule_script: Script = null
+
 var _key: CryptoKey = null
 var _pk: String = ""
 var _me: String = ""
@@ -98,7 +109,9 @@ var _own: Callable = Callable()
 ## peer -> {"n": nonce, "at": ms, "wish": the signed wish}: this phone's wish
 ## to that Hexy.
 var _mine: Dictionary = {}
-## peer -> {"n": nonce, "at": ms}: that Hexy's valid wish to this phone.
+## peer -> {"n": nonce, "at": ms, "pk": key}: that Hexy's valid wish to this
+## phone, with the public key that signed it (the one its figure must hold
+## against).
 var _theirs: Dictionary = {}
 ## peer -> {"pair": "mine/theirs", "fig": need, "msg": the figure message}:
 ## this phone's figure went out for that pair of wishes (its own figure, until
@@ -114,7 +127,8 @@ var _gone: Array = []
 
 ## `p_key`: this phone's private key (Ledger.load_or_mint_key); its Hexy id is
 ## the SHA-256 of its public half. `p_rule`: Callable(figure1, figure2) giving
-## the match rule's answer. `p_own_figure`: Callable() giving this person's
+## the match rule's answer (an invalid one: the static rule_script's compare).
+## `p_own_figure`: Callable() giving this person's
 ## birth figure (a Dictionary) or null when none is held.
 func _init(p_key: CryptoKey, p_rule: Callable, p_own_figure: Callable) -> void:
 	_key = p_key
@@ -226,26 +240,59 @@ static func wish_error(wish: Variant) -> String:
 		return "not a wish"
 	if Tangle.id_of_key(String(pk)) != String(by):
 		return "forged"
-	var sig: PackedByteArray = Marshalls.base64_to_raw(String(sg))
-	if sig.size() != Tangle.SIG_BYTES:
-		return "forged"
-	var pub: CryptoKey = CryptoKey.new()
-	if pub.load_from_string(Tangle.to_pem(String(pk)), true) != OK:
-		return "forged"
-	var digest: PackedByteArray = _digest(String(by), String(to), int(w["t"]), String(n), String(pk))
-	if not Crypto.new().verify(HashingContext.HASH_SHA256, digest, sig, pub):
+	if not _signature_holds(String(pk), String(sg), _digest(String(by), String(to), int(w["t"]), String(n), String(pk))):
 		return "forged"
 	return ""
 
 
-func _sign_wish(to: String, t: int, n: String) -> Dictionary:
-	if _key == null or _pk == "":
-		return {}
-	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, _digest(_me, to, t, n, _pk), _key)
+## Does `sg` (base64) hold over `digest` against the public key `pk` (base64 DER)?
+static func _signature_holds(pk: String, sg: String, digest: PackedByteArray) -> bool:
+	if pk == "" or sg == "" or pk.length() > KEY_MAX or sg.length() > SIG_MAX:
+		return false
+	var sig: PackedByteArray = Marshalls.base64_to_raw(sg)
 	if sig.size() != Tangle.SIG_BYTES:
+		return false
+	var pub: CryptoKey = CryptoKey.new()
+	if pub.load_from_string(Tangle.to_pem(pk), true) != OK:
+		return false
+	return Crypto.new().verify(HashingContext.HASH_SHA256, digest, sig, pub)
+
+
+## This phone's signature over `digest`, base64; "" when the key could not sign.
+func _sign(digest: PackedByteArray) -> String:
+	if _key == null or _pk == "":
+		return ""
+	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, digest, _key)
+	return Marshalls.raw_to_base64(sig) if sig.size() == Tangle.SIG_BYTES else ""
+
+
+func _sign_wish(to: String, t: int, n: String) -> Dictionary:
+	var sg: String = _sign(_digest(_me, to, t, n, _pk))
+	if sg == "":
 		return {}
-	return {"m": KIND_WISH, "v": VERSION, "by": _me, "to": to, "t": t, "n": n, "pk": _pk,
-		"sg": Marshalls.raw_to_base64(sig)}
+	return {"m": KIND_WISH, "v": VERSION, "by": _me, "to": to, "t": t, "n": n, "pk": _pk, "sg": sg}
+
+
+# -- the figure message: its spelling, its signature --------------------------------
+
+## The needs as one line, in the order of NEED: the profile, then each field.
+static func _need_spelling(need: Dictionary) -> String:
+	var values: PackedStringArray = PackedStringArray()
+	for entry: Array in NEED:
+		var body: Dictionary = (need[entry[0]] as Dictionary)[entry[1]]
+		for field: String in entry[2]:
+			values.append(str(int(body[field])))
+	return _field(String(need["profile"])) + ":" + ",".join(values)
+
+
+## What a figure message is signed over: the signer, the one it is for, the
+## signer's wish nonce, the nonce of the wish it answers, and the needs. So a
+## figure signed for one pair of wishes holds for no other pair, and a changed
+## number does not hold. `need` is need_of's answer.
+static func figure_digest(by: String, to: String, wish: String, answers: String, need: Dictionary) -> PackedByteArray:
+	return Tangle.sha256_hex("|".join(PackedStringArray([
+		"hexy-match-figure-v%d" % VERSION, _field(by), _field(to), _field(wish), _field(answers), _need_spelling(need),
+	]))).hex_decode()
 
 
 # -- the taps -------------------------------------------------------------------
@@ -302,11 +349,14 @@ func _hear_wish(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 	_seen[nonce] = true
 	while _seen.size() > SEEN_MAX:
 		_seen.erase(_seen.keys()[0])
-	_theirs[peer] = {"n": nonce, "at": now_ms}
+	_theirs[peer] = {"n": nonce, "at": now_ms, "pk": String(msg["pk"])}
 	return _reply(true, "", _flush(peer), {})
 
 
 func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
+	var sg: Variant = msg.get("sg", "")
+	if not sg is String or String(sg) == "":
+		return _reply(false, "unsigned", [], {})
 	if msg.size() != FIGURE_FIELDS.size():
 		return _reply(false, "not a figure", [], {})
 	for field: String in FIGURE_FIELDS:
@@ -326,17 +376,23 @@ func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
 	var theirs_need: Dictionary = need_of(msg["fig"])
 	if theirs_need.is_empty():
 		return _reply(false, "the figure is not whole", [], {})
+	# The signature must hold against the key that signed that Hexy's standing
+	# wish, over both nonces and the needs: `peer` alone is not trusted.
+	var digest: PackedByteArray = figure_digest(peer, _me, String(msg["wish"]), String(msg["answers"]), theirs_need)
+	if not _signature_holds(String(theirs["pk"]), String(sg), digest):
+		return _reply(false, "forged", [], {})
 	# Here the two wishes are live and the figure is whole. This phone's own
 	# figure goes out first when it has not yet (its own may have come late).
 	var send: Array = _flush(peer)
 	if not _sent.has(peer) or String((_sent[peer] as Dictionary)["pair"]) != _pair_of(peer):
 		return _reply(false, REASON_NO_FIGURE, send, {})
-	if not _rule.is_valid():
+	var rule: Callable = _the_rule()
+	if not rule.is_valid():
 		_close(peer)
 		return _reply(false, "no rule to compare with", send, {})
 	var mine_need: Dictionary = (_sent[peer] as Dictionary)["fig"] as Dictionary
 	# The lower id first, on both phones: the same call, the same answer.
-	var answer: Variant = _rule.call(
+	var answer: Variant = rule.call(
 		mine_need if _me < peer else theirs_need, theirs_need if _me < peer else mine_need)
 	# What was received and what was sent are dropped here, kept or not.
 	_close(peer)
@@ -346,6 +402,15 @@ func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
 	_results[peer] = kept.duplicate()
 	kept["peer"] = peer
 	return _reply(true, "", send, kept)
+
+
+## The rule: the callable handed to _init, else the handed-in script's compare.
+func _the_rule() -> Callable:
+	if _rule.is_valid():
+		return _rule
+	if rule_script != null:
+		return Callable(rule_script, "compare")
+	return Callable()
 
 
 ## The two numbers of the rule's answer, or {} when it is not an answer.
@@ -375,8 +440,11 @@ func _flush(peer: String) -> Array:
 	var need: Dictionary = _own_need()
 	if need.is_empty():
 		return []
+	var sg: String = _sign(figure_digest(_me, peer, String(mine["n"]), String(theirs["n"]), need))
+	if sg == "":
+		return []
 	var msg: Dictionary = {"m": KIND_FIGURE, "v": VERSION, "to": peer, "wish": String(mine["n"]),
-		"answers": String(theirs["n"]), "fig": need.duplicate(true)}
+		"answers": String(theirs["n"]), "fig": need.duplicate(true), "sg": sg}
 	_sent[peer] = {"pair": pair, "fig": need, "msg": msg}
 	return [{"to": peer, "msg": msg.duplicate(true)}]
 

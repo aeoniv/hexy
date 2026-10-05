@@ -10,7 +10,9 @@ extends SceneTree
 ## other's figure and line are in no stored state; swapping the people gives the
 ## same numbers on both phones; a wish not answered lapses at 60 s and nothing
 ## more is sent; a forged, unsigned, replayed or misaddressed wish changes
-## nothing; a phone with no birth figure cannot tap.
+## nothing; a phone with no birth figure cannot tap; a figure message that is
+## unsigned, signed by another key, bound to another wish or changed after it
+## was signed changes nothing (at hear(), the callable boundary).
 
 const MW := preload("res://scripts/logic/mesh/match_wish.gd")
 const Keys := preload("res://tests/mesh/support/keys.gd")
@@ -27,7 +29,7 @@ const CHART_KEYS: Array[String] = [
 ]
 ## What a figure message may hold, at any depth.
 const FIGURE_KEYS: Array[String] = [
-	"m", "v", "to", "wish", "answers", "fig", "profile", "personality", "design", "sun", "earth",
+	"m", "v", "to", "wish", "answers", "fig", "sg", "profile", "personality", "design", "sun", "earth",
 	"king_wen", "line", "bits",
 ]
 ## The keys of a figure that must not be in a stored state at any depth.
@@ -71,6 +73,8 @@ func _initialize() -> void:
 	_test_state_round_trip(figs)
 	_test_tap_edges(figs)
 	_test_again(figs)
+	_test_figure_signature(figs)
+	_test_rule_script_hand_in(figs)
 	_test_source()
 	print("--- %d checks, %d failed ---" % [checks, failures])
 	quit(1 if failures > 0 else 0)
@@ -377,6 +381,12 @@ func _test_both_tap(figs: Array) -> void:
 			if not FIGURE_KEYS.has(k):
 				exact = false
 	check(exact, "both tap: each figure message holds the sender's needs and no other key")
+	var signed: bool = true
+	for c: Dictionary in capture:
+		var msg2: Dictionary = c["msg"]
+		if String(msg2["m"]) == "match_figure" and String(msg2["sg"]).length() < 300:
+			signed = false
+	check(signed, "both tap: each figure message carries a signature")
 	# what is stored
 	var sa: Dictionary = a["mw"].state()
 	var sb: Dictionary = b["mw"].state()
@@ -876,6 +886,135 @@ func _test_again(figs: Array) -> void:
 	var b2: Dictionary = _phone(3, figs[1])
 	a2["mw"].tap(b2["id"], 0)
 	check((a2["mw"].again(b2["id"], 59999)["send"] as Array).size() == 1 and (a2["mw"].again(b2["id"], 60000)["send"] as Array).is_empty(), "again: a wish is said again until it lapses, never after")
+
+
+## The base64 signature of `key_index`'s key over the digest of a figure message.
+func _sign_figure(key_index: int, by: String, to: String, wish: String, answers: String, need: Dictionary) -> String:
+	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, MW.figure_digest(by, to, wish, answers, need), Keys.key(key_index))
+	return Marshalls.raw_to_base64(sig)
+
+
+## A figure message that is not B's own, for A's standing pair of wishes, changes
+## nothing at hear(): no result, nothing sent, the wishes still standing.
+func _test_figure_signature(figs: Array) -> void:
+	_reset()
+	var a: Dictionary = _phone(0, figs[0])
+	var b: Dictionary = _phone(1, figs[1])
+	var c: Dictionary = _phone(2, figs[2])
+	# an old pair of wishes: B's figure for it is made and kept back
+	_deliver(a, a["mw"].tap(b["id"], 0), 50)
+	var tb1: Dictionary = b["mw"].tap(a["id"], 100)
+	var fig_b1: Dictionary = JSON.parse_string(JSON.stringify((tb1["send"] as Array)[1]["msg"]))
+	a["mw"].hear(String(b["id"]), JSON.parse_string(JSON.stringify((tb1["send"] as Array)[0]["msg"])), 150)
+	# the new pair, after both old wishes lapsed: B's wish reaches A, B's figure is kept back
+	var ta2: Dictionary = a["mw"].tap(b["id"], 61000)
+	_deliver(a, ta2, 61050)
+	var tb2: Dictionary = b["mw"].tap(a["id"], 61100)
+	check((tb2["send"] as Array).size() == 2, "figure signature: B's second tap sends its wish and its figure")
+	var wish_b2: Dictionary = JSON.parse_string(JSON.stringify((tb2["send"] as Array)[0]["msg"]))
+	var fig_b2: Dictionary = JSON.parse_string(JSON.stringify((tb2["send"] as Array)[1]["msg"]))
+	var sent_by_a: Dictionary = a["mw"].hear(String(b["id"]), wish_b2, 61150)
+	check(bool(sent_by_a["ok"]) and (sent_by_a["send"] as Array).size() == 1, "figure signature: A holds the new pair and has sent its figure")
+	var fig_a2: Dictionary = (sent_by_a["send"] as Array)[0]["msg"]
+	var n_b2: String = String(fig_b2["wish"])
+	var n_a2: String = String(fig_b2["answers"])
+	var n_b1: String = String(fig_b1["wish"])
+	check(n_b1 != n_b2 and String(fig_b1["answers"]) != n_a2, "figure signature: the old pair and the new pair name other wishes")
+	var need_b: Dictionary = MW.need_of(figs[1])
+	# control: the test's own spelling of what is signed is the code's (RSA PKCS#1 v1.5 is deterministic)
+	var own_sig: PackedByteArray = Marshalls.base64_to_raw(String(fig_b2["sg"]))
+	check(Crypto.new().verify(HashingContext.HASH_SHA256, MW.figure_digest(String(b["id"]), String(a["id"]), n_b2, n_a2, need_b), own_sig, Keys.key(1)),
+		"control: the figure's signature is B's key over (B, A, B's wish, A's wish, the needs), as the test spells it")
+	check(not Crypto.new().verify(HashingContext.HASH_SHA256, MW.figure_digest(String(b["id"]), String(a["id"]), n_b1, n_a2, need_b), own_sig, Keys.key(1)),
+		"control: and over no other wish")
+	check(MW.need_of(fig_b2["fig"]) == need_b and String(fig_b1["sg"]) != String(fig_b2["sg"]), "control: the two figures hold the same needs and differ in what they are bound to")
+	var cases: Array = []
+	var no_sg: Dictionary = fig_b2.duplicate(true)
+	no_sg.erase("sg")
+	cases.append([no_sg, "unsigned", "no signature"])
+	var empty_sg: Dictionary = fig_b2.duplicate(true)
+	empty_sg["sg"] = ""
+	cases.append([empty_sg, "unsigned", "an empty signature"])
+	var junk_sg: Dictionary = fig_b2.duplicate(true)
+	junk_sg["sg"] = "AAAA"
+	cases.append([junk_sg, "forged", "a signature that is not one"])
+	var by_c: Dictionary = fig_b2.duplicate(true)
+	by_c["sg"] = _sign_figure(2, String(b["id"]), String(a["id"]), n_b2, n_a2, need_b)
+	cases.append([by_c, "forged", "a signature by another key (C's, over the right fields)"])
+	var by_a: Dictionary = fig_b2.duplicate(true)
+	by_a["sg"] = String(fig_a2["sg"])
+	cases.append([by_a, "forged", "A's own signature on B's figure"])
+	var other_receiver: Dictionary = fig_b2.duplicate(true)
+	other_receiver["sg"] = _sign_figure(1, String(b["id"]), String(c["id"]), n_b2, n_a2, need_b)
+	cases.append([other_receiver, "forged", "B's signature for another receiver"])
+	cases.append([fig_b1, "answers another wish", "B's own figure, valid, bound to its older wish"])
+	var rebound: Dictionary = fig_b1.duplicate(true)
+	rebound["wish"] = n_b2
+	rebound["answers"] = n_a2
+	cases.append([rebound, "forged", "B's older figure moved onto the new wishes"])
+	var half_rebound: Dictionary = fig_b2.duplicate(true)
+	half_rebound["wish"] = n_b1
+	cases.append([half_rebound, "answers another wish", "the new figure moved onto the older wish"])
+	var changed_line: Dictionary = fig_b2.duplicate(true)
+	var earth_line: int = int(changed_line["fig"]["personality"]["earth"]["line"])
+	changed_line["fig"]["personality"]["earth"]["line"] = earth_line % 6 + 1
+	cases.append([changed_line, "forged", "a line changed after signing"])
+	var changed_king: Dictionary = fig_b2.duplicate(true)
+	var king: int = int(changed_king["fig"]["design"]["sun"]["king_wen"])
+	changed_king["fig"]["design"]["sun"]["king_wen"] = king % 64 + 1
+	cases.append([changed_king, "forged", "a king wen number changed after signing"])
+	var changed_bits: Dictionary = fig_b2.duplicate(true)
+	var bits: int = int(changed_bits["fig"]["personality"]["sun"]["bits"])
+	changed_bits["fig"]["personality"]["sun"]["bits"] = bits ^ 1
+	cases.append([changed_bits, "forged", "the Sun's bits changed after signing"])
+	cases.append([fig_a2, "misaddressed", "A's own figure sent back to A"])
+	for item: Array in cases:
+		var rr: Dictionary = a["mw"].hear(String(b["id"]), JSON.parse_string(JSON.stringify(item[0])), 61200)
+		check(not bool(rr["ok"]) and String(rr["reason"]) == String(item[1]) and (rr["send"] as Array).is_empty() and (rr["kept"] as Dictionary).is_empty()
+			and a["mw"].result_of(b["id"]).is_empty() and a["mw"].state() == {"v": 1, "results": {}}
+			and a["mw"].standing(b["id"], 61200) == {"mine": true, "theirs": true},
+			"figure signature: %s changes nothing (%s)" % [String(item[2]), String(rr["reason"])])
+	# the same figure carried under another phone's id is none either
+	var carried: Dictionary = a["mw"].hear(String(c["id"]), JSON.parse_string(JSON.stringify(fig_b2)), 61200)
+	check(not bool(carried["ok"]) and a["mw"].result_of(c["id"]).is_empty() and a["mw"].result_of(b["id"]).is_empty(), "figure signature: B's figure handed in as C's changes nothing")
+	# none of that burned the genuine figure: B's own, for this pair, is taken
+	var genuine: Dictionary = a["mw"].hear(String(b["id"]), JSON.parse_string(JSON.stringify(fig_b2)), 61300)
+	check(bool(genuine["ok"]) and a["mw"].result_of(b["id"]) == {"sun_figure_distance": _expected(figs[0], figs[1])[0], "sun_line_distance": _expected(figs[0], figs[1])[1]},
+		"figure signature: the genuine figure, after all the refusals, is still taken and gives the rule's two numbers")
+	# and once taken, the same genuine figure is a replay: it changes nothing
+	var again_figure: Dictionary = a["mw"].hear(String(b["id"]), JSON.parse_string(JSON.stringify(fig_b2)), 61400)
+	check(not bool(again_figure["ok"]) and (again_figure["kept"] as Dictionary).is_empty() and a["mw"].standing(b["id"], 61400) == {"mine": false, "theirs": false},
+		"figure signature: the genuine figure heard again is refused")
+
+
+## The rule handed in as a script (hand_ins.gd: MatchWish.rule_script), not as a callable.
+func _test_rule_script_hand_in(figs: Array) -> void:
+	_reset()
+	check(MW.rule_script == null, "hand-in: the rule script is null until the shell sets it")
+	var a: Dictionary = _bare_phone(0, figs[0])
+	var b: Dictionary = _bare_phone(1, figs[1])
+	_both_tap(a, b, 1000)
+	check(a["mw"].result_of(b["id"]).is_empty() and b["mw"].result_of(a["id"]).is_empty(), "hand-in: with no rule handed in, in either way, nothing is kept")
+	MW.rule_script = BM
+	_reset()
+	var a2: Dictionary = _bare_phone(0, figs[0])
+	var b2: Dictionary = _bare_phone(1, figs[1])
+	_both_tap(a2, b2, 1000)
+	var expected: Array = _expected(figs[0], figs[1])
+	check(_numbers(a2, b2["id"]) == expected and _numbers(b2, a2["id"]) == expected, "hand-in: with the rule script set and no callable, both phones keep the rule's two numbers")
+	MW.rule_script = null
+	check(MW.rule_script == null, "hand-in: the static is put back")
+
+
+## A phone with no rule callable at all (the rule, if any, is the static script's).
+func _bare_phone(key_index: int, figure: Variant) -> Dictionary:
+	var p: Dictionary = {"figure": figure}
+	var k: CryptoKey = Keys.key(key_index)
+	p["key"] = k
+	p["id"] = Ledger.hexy_id(k)
+	p["mw"] = MW.new(k, Callable(), func() -> Variant: return p["figure"])
+	phones[p["id"]] = p
+	return p
 
 
 func _test_source() -> void:
