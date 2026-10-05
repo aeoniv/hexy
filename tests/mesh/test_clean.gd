@@ -10,6 +10,8 @@ extends SceneTree
 ## not name, and with the other kind's parts.
 
 const Clean := preload("res://scripts/logic/mesh/clean.gd")
+const Tangle := preload("res://scripts/logic/journal/tangle.gd")
+const Keys := preload("res://tests/mesh/support/keys.gd")
 const SRC := "res://scripts/logic/mesh/clean.gd"
 
 ## The three originals' lists, as they stand in the first prototype (read-only
@@ -45,6 +47,7 @@ func _initialize() -> void:
 	_test_depth()
 	_test_values()
 	_test_limits()
+	_test_envelope()
 	_test_allowance_shape()
 	_test_song()
 	_test_shot()
@@ -198,6 +201,45 @@ func _test_limits() -> void:
 	check(not Clean.is_clean(piece_ok) and not Clean.is_clean(piece_ok, A), "limits: a piece with a long text and a long list is refused without an allowance")
 	check(Clean.is_clean(piece_ok, A, allow_song) and not Clean.is_clean(piece_ok, B, allow_song) and not Clean.is_clean(piece_ok, "", allow_song), "limits: the song's allowance lets a long text and a long list through to a phone it names, and to no other, and never to a journal entry")
 	check(Clean.is_clean(piece_ok, A, allow_shot) and not Clean.is_clean(piece_ok, B, allow_shot), "limits: the shot's allowance does the same for the phones in the shot")
+
+
+## The signed envelope: "pk" (the public key, base64 of 294 bytes: 392
+## characters) and "sg" (the signature, base64 of 256 bytes: 344 characters) are
+## longer than 256 characters and pass only as exactly that, under exactly those
+## names; the same text under any other name, or the names with anything else,
+## is refused as before.
+func _test_envelope() -> void:
+	var key: CryptoKey = Keys.key(0)
+	var pk: String = Tangle.public_of(key)
+	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, Tangle.sha256_hex("x").hex_decode(), key)
+	var sg: String = Marshalls.raw_to_base64(sig)
+	check(pk.length() == Clean.PK_CHARS and Marshalls.base64_to_raw(pk).size() == Clean.PK_BYTES and sg.length() == Clean.SG_CHARS and sig.size() == Tangle.SIG_BYTES, "envelope: a real key is %d characters (%d bytes) and a real signature %d (%d bytes)" % [pk.length(), Clean.PK_BYTES, sg.length(), Tangle.SIG_BYTES])
+	check(Clean.FIELD_PK == "pk" and Clean.FIELD_SG == "sg", "envelope: the field names are pk and sg")
+	var entry: Dictionary = {"v": 1, "kind": "pay", "by": A, "pk": pk, "sg": sg}
+	check(Clean.is_clean(entry) and Clean.is_clean({"m": "give", "entries": [entry, entry]}) and Clean.is_clean({"a": {"b": [{"x": entry}]}}), "envelope: a signed entry passes whole, alone, in a list and at depth")
+	check(Clean.is_clean(entry, A, Clean.allowance("song", [A])) and Clean.is_clean(entry, "", {}), "envelope: with an allowance or without a destination too")
+	# anything else of that length is refused
+	check(not Clean.is_clean({"data": pk}) and not Clean.is_clean({"data": sg}) and not Clean.is_clean({"PK": pk}) and not Clean.is_clean({"pk_": pk}) and not Clean.is_clean({"sig": sg}) and not Clean.is_clean({"key": pk}),
+		"envelope: the same texts under any other name are refused (data, PK, pk_, sig, key)")
+	check(not Clean.is_clean({"pk": sg}) and not Clean.is_clean({"sg": pk}), "envelope: a key is not a signature and a signature is not a key: each only under its own name")
+	check(not Clean.is_clean({"pk": pk + "A"}) and not Clean.is_clean({"pk": pk.substr(0, pk.length() - 4)}) and not Clean.is_clean({"sg": sg + "A"}) and not Clean.is_clean({"sg": sg.substr(0, sg.length() - 4)}),
+		"envelope: a length that is not exactly 392 or 344 is refused")
+	var bad_char: String = pk.substr(0, 10) + "-" + pk.substr(11)
+	var bad_sg: String = sg.substr(0, 10) + "*" + sg.substr(11)
+	check(not Clean.is_clean({"pk": bad_char}) and not Clean.is_clean({"sg": bad_sg}), "envelope: a character outside the base64 alphabet is refused")
+	check(not Clean.is_clean({"pk": "A".repeat(Clean.PK_CHARS)}), "envelope: 392 characters of the alphabet that do not parse as a public key are refused under pk")
+	var raw: PackedByteArray = PackedByteArray()
+	raw.resize(Tangle.SIG_BYTES)
+	for i in raw.size():
+		raw[i] = (i * 37 + 11) % 256
+	check(Clean.is_clean({"sg": Marshalls.raw_to_base64(raw)}), "envelope: any 256 bytes in canonical base64 pass under sg (the signature is checked by whoever verifies it)")
+	var plus: String = sg.replace("=", "")
+	check(plus.length() < sg.length() and not Clean.is_clean({"sg": plus}), "envelope: a signature without its padding is refused")
+	check(Clean.is_clean({"pk": 5}) and Clean.is_clean({"sg": true}), "envelope: a number or a bool under pk or sg is a number or a bool (no envelope, no text)")
+	var mixed: Dictionary = {"pk": pk, "sg": sg, "note": "a".repeat(257)}
+	check(not Clean.is_clean(mixed), "envelope: the envelope does not excuse anything beside it")
+	var smuggle: Dictionary = {"pk": pk, "sg": sg, "list": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}
+	check(not Clean.is_clean(smuggle), "envelope: nor a list of 13 numbers beside it")
 
 
 func _test_allowance_shape() -> void:

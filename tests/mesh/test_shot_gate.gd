@@ -41,6 +41,7 @@ func _initialize() -> void:
 	_test_arm_then_accepted()
 	_test_arm_no_input_changed()
 	_test_instant_and_clock_problem()
+	_test_own_quality()
 	_test_nearest()
 	_test_three_cameras()
 	_test_result()
@@ -146,6 +147,19 @@ func _test_instant_and_clock_problem() -> void:
 	check(Gate.clock_problem(_q(1.8, 1)).contains("1.8") and Gate.clock_problem(_q(0.1, 600000)).contains("10 minutes") and Gate.clock_problem(_q(0.1, null)).contains("no age")
 		and Gate.clock_problem(null).contains("no clock") and Gate.clock_problem(_q(0.1, 1, false)).contains("no clock") and Gate.clock_problem({}).contains("no clock"),
 		"clock problem: over 1 ms of jitter, over 5 minutes old, no age, no reading, not ready: each says what the clock is")
+
+
+func _test_own_quality() -> void:
+	var good: Array = [{"ready": true, "spread_ms": 0.3, "age_ms": 500}, {"ready": true, "spread_ms": 0.9, "age_ms": 1500}]
+	var own: Dictionary = Gate.own_quality(true, good)
+	check(own == {"ok": true, "jitter_ms": 0.9, "age_ms": 1500.0} and Gate.clock_problem(own) == "", "own quality: the worst spread and the oldest age of a phone's offsets to the others, and it passes the gate")
+	check(Gate.own_quality(false, good) == {"ok": false} and Gate.own_quality(true, []) == {"ok": false} and Gate.own_quality(true, [good[0], {}]) == {"ok": false} and Gate.own_quality(true, [good[0], null]) == {"ok": false},
+		"own quality: a clock that is not ready, no other phone, or a missing offset: not ok, and nothing more")
+	check(Gate.own_quality(true, [good[0], {"ready": false, "spread_ms": 0.1, "age_ms": 1}]) == {"ok": false} and Gate.own_quality(true, [{"ready": true, "spread_ms": 0.1}]) == {"ok": false}
+		and Gate.own_quality(true, [{"ready": true, "spread_ms": NAN, "age_ms": 1}]) == {"ok": false} and Gate.own_quality(true, [{"ready": true, "spread_ms": "0.1", "age_ms": 1}]) == {"ok": false},
+		"own quality: an offset not ready, with no age, or with a spread that is not a number: not ok")
+	var slow: Dictionary = Gate.own_quality(true, [{"ready": true, "spread_ms": 1.6, "age_ms": 2000}])
+	check(bool(slow["ok"]) and String(Gate.clock_problem(slow)).contains("1.6") and Gate.clock_problem(Gate.own_quality(false, good)).contains("no clock"), "own quality: a spread over 1 ms is ok as a reading and refused by the gate; a clock not ready is no clock")
 
 
 func _test_nearest() -> void:

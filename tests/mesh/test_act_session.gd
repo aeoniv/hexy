@@ -1,27 +1,26 @@
 extends SceneTree
 ## Step B11, slices 3 to 5 (the pure half the three acts share): scripts/logic/
-## mesh/act_session.gd -- one shared act from its start to its end, with
-## stand-in phones (one instance each, its own test key, passing {to, msg} rows
-## to each other through a small router that can drop, delay, shuffle and
-## re-deliver, every message through a JSON round trip, a capture of every
-## message put on the wire). Act ids are handed in (the constructor's source of
-## ids), so the order of two starts is tested with fixed ids, not chance.
+## mesh/act_session.gd -- the acts of a room, with stand-in phones (one instance
+## each, its own test key, passing {to, msg} rows to each other through a small
+## router that can drop, delay, shuffle and re-deliver, every message through a
+## JSON round trip, a capture of every message put on the wire). Act ids are
+## handed in (the constructor's source of ids), so the order of two starts is
+## tested with fixed ids, not chance.
 ##
 ## Gates of B11 held here: a phone that did not join, or left with one tap, plays
 ## and records nothing; nothing plays or records before the starter's tap and the
 ## countdown; an ally that joined once joins the next act by itself, with no tap;
 ## a start is refused while the room's clock is not ready; a forged or unsigned
-## start changes nothing; the shot's arm is refused naming the late phone, then
-## accepted; only a result leaves a phone for a rhythm.
+## start changes nothing; only a result leaves a phone for a rhythm; every phone
+## that takes a shot passed its own clock gate.
 ##
-## The fix round (sa1b) adds what an independent check found, each as a test that
-## fails on the first commit: the state is the same whatever order the messages
-## come in (every permutation of a join, a report, a stop and a leave), a replayed
-## join does not undo a leave, a stranger's earlier start never makes a phone
-## join or record, two competing starts in every arrival order end in one winner
-## everywhere, a lost stop, report or leave is repaired by again(), a shot's
-## record names a phone that left after the instant, the shot's instant is the
-## gate's own, start arguments are exact.
+## The third round (sa1c) changes the shape and proves it by a property: hearing
+## only adds a valid message to the held set; one pure function of the held set
+## and the instant gives every reader's answer. _test_convergence runs 200 seeded
+## scripts of three to five phones and delivers each script's messages in two
+## seeded orders with duplicates: every reader is equal on every phone, at three
+## instants. The three counterexamples of the second check each have a case with
+## its numbers.
 
 const Act := preload("res://scripts/logic/mesh/act_session.gd")
 const Beat := preload("res://scripts/logic/mesh/beat.gd")
@@ -38,27 +37,44 @@ const WIRE_KEYS: Array[String] = ["m", "v", "by", "act", "kind", "at", "t", "c",
 ## Names a motion stream or a position would be carried under.
 const MOTION_NAMES: Array[String] = ["step", "accel", "gyro", "position", "velocity", "motion", "stream", "times", "sample"]
 const TRACK := "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12"
+## This phone's own reading of the room's clock: good, and over 1 ms of jitter.
+const OWN_OK: Dictionary = {"ok": true, "jitter_ms": 0.4, "age_ms": 1000}
+const OWN_BAD: Dictionary = {"ok": true, "jitter_ms": 1.8, "age_ms": 1000}
+## The three instants every reader is compared at in the convergence property:
+## before any act can go, while acts run, after they have all ended.
+const INSTANTS: Array = [101500, 108000, 135000]
+const SCRIPTS: int = 200
 
 
 ## The small router: rows {n, from, to, msg} waiting to be heard. It can deliver
 ## one, deliver all, drop rows, shuffle them (a fixed seed), and deliver a row
-## again. What a phone answers goes on the wire too.
+## again. What a phone answers goes on the wire too. `nows`: a phone's own
+## instant of the room's clock where it is not the one handed in (null: no clock).
 class Router extends RefCounted:
 	var phones: Dictionary = {}
 	var queue: Array = []
 	var capture: Array = []
 	var heard: Array = []
+	var nows: Dictionary = {}
 	var _n: int = 0
 
 	func put(from_id: String, result: Dictionary) -> Array:
 		var rows: Array = []
 		for item: Dictionary in result["send"]:
-			_n += 1
-			var row: Dictionary = {"n": _n, "from": from_id, "to": String(item["to"]), "msg": JSON.parse_string(JSON.stringify(item["msg"]))}
-			capture.append({"from": from_id, "to": row["to"], "msg": (item["msg"] as Dictionary).duplicate(true)})
-			queue.append(row)
-			rows.append(row)
+			rows.append(_enqueue(from_id, String(item["to"]), item["msg"]))
 		return rows
+
+	func _enqueue(from_id: String, to_id: String, msg: Dictionary) -> Dictionary:
+		_n += 1
+		var row: Dictionary = {"n": _n, "from": from_id, "to": to_id, "msg": JSON.parse_string(JSON.stringify(msg))}
+		capture.append({"from": from_id, "to": to_id, "msg": msg.duplicate(true)})
+		queue.append(row)
+		return row
+
+	## The same row once more, to be delivered later.
+	func requeue(row: Dictionary) -> void:
+		_n += 1
+		queue.append({"n": _n, "from": row["from"], "to": row["to"], "msg": (row["msg"] as Dictionary).duplicate(true)})
 
 	func deliver(row: Dictionary, now: Variant) -> Dictionary:
 		for i in queue.size():
@@ -70,7 +86,8 @@ class Router extends RefCounted:
 	## Heard again (or for the first time), the row staying where it is.
 	func redeliver(row: Dictionary, now: Variant) -> Dictionary:
 		var dst: Dictionary = phones[String(row["to"])]
-		var r: Dictionary = dst["s"].hear(String(row["from"]), (row["msg"] as Dictionary).duplicate(true), now)
+		var at: Variant = nows[String(dst["id"])] if nows.has(String(dst["id"])) else now
+		var r: Dictionary = dst["s"].hear(String(row["from"]), (row["msg"] as Dictionary).duplicate(true), at, dst.get("own", {}))
 		heard.append({"by": dst["id"], "m": String((row["msg"] as Dictionary)["m"]), "from": String(row["from"]), "r": r})
 		put(String(dst["id"]), r)
 		return r
@@ -78,6 +95,17 @@ class Router extends RefCounted:
 	func flush(now: Variant) -> void:
 		while not queue.is_empty():
 			deliver(queue[0], now)
+
+	## Delivers in an order the generator `rng` picks, and now and then a row a
+	## second time (at most as many as there were rows to begin with).
+	func flush_random(rng: RandomNumberGenerator, now: Variant) -> void:
+		var budget: int = queue.size()
+		while not queue.is_empty():
+			var row: Dictionary = queue[rng.randi() % queue.size()]
+			deliver(row, now)
+			if budget > 0 and rng.randf() < 0.3:
+				budget -= 1
+				requeue(row)
 
 	func drop(pred: Callable) -> int:
 		var kept: Array = []
@@ -126,15 +154,21 @@ func _initialize() -> void:
 	_test_replay_and_time()
 	_test_busy()
 	_test_competing_starts()
+	_test_cancel_and_competing()
 	_test_consent()
-	_test_shot()
+	_test_one_stop()
+	_test_counter_bound()
+	_test_shot_gates()
+	_test_shot_record()
+	_test_leave_without_clock()
 	_test_song_and_late_join()
 	_test_end_and_cancel()
 	_test_again()
 	_test_allies_as_data()
 	_test_exact_args()
+	_test_convergence()
 	_test_source()
-	print("--- %d checks, %d failed ---" % [checks, failures])
+	print("--- %d checks, %d failed, %d ms ---" % [checks, failures, Time.get_ticks_msec()])
 	quit(1 if failures > 0 else 0)
 
 
@@ -146,8 +180,9 @@ func _aid(n: int) -> String:
 
 
 ## A phone: its own test key (0..7), the allies it already has (ids), the act ids
-## it will make, in order (none given: "<key number><counter>", fixed and distinct).
-func _phone(key_index: int, ally_ids: Array = [], act_ids: Array = []) -> Dictionary:
+## it will make, in order (none given: "<key number><counter>", fixed and
+## distinct), the reading of its own clock it judges itself by (a shot).
+func _phone(key_index: int, ally_ids: Array = [], act_ids: Array = [], own: Dictionary = OWN_OK) -> Dictionary:
 	var k: CryptoKey = Keys.key(key_index)
 	var id: String = Tangle.id_of_key(Tangle.public_of(k))
 	var source: Callable
@@ -159,7 +194,7 @@ func _phone(key_index: int, ally_ids: Array = [], act_ids: Array = []) -> Dictio
 	else:
 		var queue: Array = act_ids.duplicate()
 		source = func() -> Variant: return queue.pop_front()
-	var p: Dictionary = {"id": id, "key": k, "s": Act.new(k, ally_ids, source)}
+	var p: Dictionary = {"id": id, "key": k, "s": Act.new(k, ally_ids, source), "own": own}
 	phones[id] = p
 	return p
 
@@ -257,10 +292,26 @@ func _start_fields(by_id: String, act: String, kind: String, at: int, t: int, me
 	return {"m": "act_start", "v": 2, "by": by_id, "act": act, "kind": kind, "at": at, "t": t, "c": 1, "members": members, "args": args}
 
 
-## What a receiver reads of an act, as one comparable value.
+## What a receiver reads of the act it holds, as one comparable value.
 func _state_of(s: Object) -> Dictionary:
 	var cur: Dictionary = s.current()
 	return {"roster": s.roster(), "results": s.results(), "end_at": cur.get("end_at", null), "cancelled": cur.get("cancelled", null)}
+
+
+## Every reader of a phone at the three instants: what the property compares.
+func _readers(s: Object) -> Dictionary:
+	var out: Dictionary = {"held": s.held_keys()}
+	for t: int in INSTANTS:
+		var f: float = float(t)
+		out["phase%d" % t] = s.phase(f)
+		out["countdown%d" % t] = s.countdown(f)
+		out["active%d" % t] = [s.active(f), s.plays(f), s.records(f), s.buzzes(f)]
+		out["current%d" % t] = s.current(f)
+		out["roster%d" % t] = s.roster(f)
+		out["roster_at%d" % t] = s.roster_at(103000.0, f)
+		out["results%d" % t] = s.results(f)
+		out["lost%d" % t] = s.lost(f)
+	return out
 
 
 # -- the tests -----------------------------------------------------------------------
@@ -278,6 +329,7 @@ func _test_controls() -> void:
 	check(String(msg["m"]) == "act_start" and int(msg["v"]) == 2 and msg["by"] == a["id"] and int(msg["c"]) == 1 and int(msg["t"]) == 100000 and int(msg["at"]) == 105000,
 		"control: the start says what it is, its version, who made it, its counter (1) and the sender's instant")
 	check(msg["act"] == "01" + "0".repeat(29) + "1", "control: the act id is the one the phone's id source gave")
+	check(Clean.is_clean(msg), "control: the signed message passes the boundary check whole, its envelope included (pk 392, sg 344 characters)")
 
 
 func _test_start_refusals() -> void:
@@ -310,13 +362,13 @@ func _test_start_refusals() -> void:
 	]
 	var let_through: int = 0
 	for item: Array in odd_args:
-		if bool(a["s"].start(String(item[0]), _clock(100000), room, item[1])["ok"]):
+		if bool(a["s"].start(String(item[0]), _clock(100000), room, item[1], OWN_OK)["ok"]):
 			let_through += 1
 	check(let_through == 0, "start: arguments are exact per kind: an unknown key, a birth key, a frame key, a track that is not 64 lower-case hex, a shot with any arg: all refused (%d of %d let through)" % [let_through, odd_args.size()])
 	check(a["s"].start("song", _clock(100000), room, {"track": TRACK}, {}, 999)["ok"] == false and a["s"].start("song", _clock(100000), room, {"track": TRACK}, {}, 6001)["ok"] == false,
 		"start: a countdown under 1 s or over 6 s (the receivers' 7 s wall less a second) is refused")
-	var override: Dictionary = a["s"].start("shot", _clock(100000), room, {}, {}, 5000)
-	check(not bool(override["ok"]) and String(override["reason"]).contains("gate's own") and not bool(a["s"].start("shot", _clock(100000), room, {}, {}, Gate.ARM_LEAD_MS)["ok"]),
+	var override: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_OK, 5000)
+	check(not bool(override["ok"]) and String(override["reason"]).contains("gate's own") and not bool(a["s"].start("shot", _clock(100000), room, {}, OWN_OK, Gate.ARM_LEAD_MS)["ok"]),
 		"start: a shot's instant is the gate's own: no lead can be handed in, not even the gate's own number (%s)" % String(override["reason"]))
 	check(not bool(a["s"].start("song", _clock(100000), room, {"track": TRACK}, {}, -1, 0)["ok"]) and not bool(a["s"].start("song", _clock(100000), room, {"track": TRACK}, {}, -1, Act.MAX_LEN_MS + 1)["ok"]), "start: an act of no length, or longer than an hour, is refused")
 	var crowd: Array = []
@@ -430,13 +482,10 @@ func _test_flow() -> void:
 			for word: String in MOTION_NAMES:
 				if k.to_lower().contains(word):
 					no_motion = false
-		var body: Dictionary = (msg as Dictionary).duplicate(true)
-		body.erase("pk")
-		body.erase("sg")
-		if not Clean.is_clean(body):
+		if not Clean.is_clean(msg):
 			allowed = false
 	check(reports == 6 and only, "flow: every report on the wire (6) holds on_beat and judged and nothing else")
-	check(no_motion and allowed, "flow: no message holds a key outside the act's own, none named a step, an acceleration, a position, a stream; the body of every one passes the boundary check")
+	check(no_motion and allowed, "flow: no message holds a key outside the act's own, none named a step, an acceleration, a position, a stream; every one passes the boundary check whole")
 	# Leave: one tap
 	var lv: Dictionary = c["s"].leave(107000)
 	check(bool(lv["ok"]) and (lv["send"] as Array).size() == 3 and c["s"].phase(107000) == "left" and not bool(c["s"].buzzes(107000)) and not bool(c["s"].active(107000)),
@@ -573,7 +622,7 @@ func _test_forged_and_unsigned() -> void:
 		var fresh: Dictionary = _phone(1, [a["id"]])
 		var r: Dictionary = fresh["s"].hear(String(a["id"]), item[0], 100100)
 		check(not bool(r["ok"]) and String(r["reason"]) == String(item[1]) and (r["send"] as Array).is_empty() and (r["offer"] as Dictionary).is_empty() and not bool(r["joined"])
-			and (fresh["s"].current() as Dictionary).is_empty() and fresh["s"].phase(100100) == "idle",
+			and (fresh["s"].current() as Dictionary).is_empty() and fresh["s"].phase(100100) == "idle" and (fresh["s"].held_keys() as Array).is_empty(),
 			"forged: %s changes nothing (%s)" % [String(item[2]), String(r["reason"])])
 		phones.erase(fresh["id"])
 	# carried by another phone, addressed to another, from itself
@@ -604,33 +653,42 @@ func _test_member_messages() -> void:
 	_deliver(a, s, 100050)
 	var act: String = String(s["act"])
 	var all3: Array = _sorted([a["id"], b["id"], c["id"]])
-	# a join, leave, stop or report from a phone that is not in the act's room
+	var natural: int = 105000 + Act.MAX_LEN_MS
+	# a join, leave, stop or report from a phone that is not in the act's room is
+	# held (a start may still come that names it) and means nothing
 	for item: Array in [
 		[{"m": "act_join", "v": 2, "by": e["id"], "act": act, "t": 106000, "c": 1}, "a join"],
 		[{"m": "act_leave", "v": 2, "by": e["id"], "act": act, "t": 106000, "c": 1}, "a leave"],
 		[{"m": "act_stop", "v": 2, "by": e["id"], "act": act, "t": 106000, "c": 1, "at": 106500}, "a stop"],
 		[{"m": "act_report", "v": 2, "by": e["id"], "act": act, "t": 106000, "c": 1, "result": {"on_beat": true, "judged": 9}}, "a report"],
 	]:
-		var r: Dictionary = b["s"].hear(String(e["id"]), _forge(Keys.key(4), item[0]), 106000)
-		check(not bool(r["ok"]) and r["reason"] == "not in this act's room" and b["s"].roster() == all3, "member: %s from a phone not in the room changes nothing (%s)" % [String(item[1]), String(r["reason"])])
+		var fresh: Object = Act.new(Keys.key(1), [a["id"]])
+		fresh.hear(a["id"], _msg_to(s, b["id"]), 100050)
+		var r: Dictionary = fresh.hear(String(e["id"]), _forge(Keys.key(4), item[0]), 106000)
+		check(fresh.roster() == _sorted([a["id"], b["id"]]), "member: %s from a phone not in the room: the roster is as it was" % String(item[1]))
+		check(fresh.results().is_empty() and fresh.current()["end_at"] == natural and not bool(fresh.current()["cancelled"]), "member: and it keeps nothing, ends nothing (%s)" % String(r["reason"]))
 	# a member that has not joined: its messages are held, and mean nothing
 	var stop_d: Dictionary = b["s"].hear(String(d["id"]), _forge(Keys.key(3), {"m": "act_stop", "v": 2, "by": d["id"], "act": act, "t": 106000, "c": 2, "at": 106500}), 106000)
 	var report_d: Dictionary = b["s"].hear(String(d["id"]), _forge(Keys.key(3), {"m": "act_report", "v": 2, "by": d["id"], "act": act, "t": 106000, "c": 3, "result": {"on_beat": true, "judged": 9}}), 106000)
 	var leave_d: Dictionary = b["s"].hear(String(d["id"]), _forge(Keys.key(3), {"m": "act_leave", "v": 2, "by": d["id"], "act": act, "t": 106000, "c": 4}), 106000)
 	check(bool(stop_d["ok"]) and bool(report_d["ok"]) and bool(leave_d["ok"]) and not report_d.has("kept"), "member: a stop, a report and a leave from a room member who has not joined are held (a join may still come before them)")
-	check(b["s"].current().get("end_at") == null and not bool(b["s"].current()["cancelled"]) and b["s"].results().is_empty() and b["s"].roster() == all3, "member: but they end nothing, keep nothing and remove no one")
+	check(b["s"].current()["end_at"] == natural and not bool(b["s"].current()["cancelled"]) and b["s"].results().is_empty() and b["s"].roster() == all3, "member: but they end nothing, keep nothing and remove no one")
 	var join_d: Dictionary = b["s"].hear(String(d["id"]), _forge(Keys.key(3), {"m": "act_join", "v": 2, "by": d["id"], "act": act, "t": 105500, "c": 1}), 106000)
-	check(bool(join_d["ok"]) and b["s"].roster() == all3 and b["s"].current().get("end_at") == 106500 and b["s"].results().has(d["id"]),
+	check(bool(join_d["ok"]) and b["s"].roster() == all3 and b["s"].current()["end_at"] == 106500 and b["s"].results().has(d["id"]),
 		"member: when D's join (counter 1) comes after them, its stop (2) and report (3) count, being sent while joined; its leave (4) is the newest, so D is not in the roster")
-	# another act's number
+	# another act's number: held, but it belongs to an act this phone has not heard of
 	var other: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_join", "v": 2, "by": c["id"], "act": "9".repeat(32), "t": 106000, "c": 5}), 106000)
-	check(not bool(other["ok"]) and other["reason"] == "no such act on this phone", "member: a join for an act this phone does not hold changes nothing")
+	check(bool(other["ok"]) and b["s"].current()["act"] == act and b["s"].roster() == all3, "member: a join for an act whose start has not come is held and changes nothing of the act on this phone")
 	# a stop names an instant 500 ms out, no other
 	var bad_stop: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_stop", "v": 2, "by": c["id"], "act": act, "t": 106000, "c": 7, "at": 107000}), 106000)
 	check(not bool(bad_stop["ok"]) and bad_stop["reason"] == "not an act message", "member: a stop whose instant is not 500 ms after the sender's is no message of the act")
 	# the starter's number 1 is its start
 	var as_start: Dictionary = b["s"].hear(String(a["id"]), _forge(Keys.key(0), {"m": "act_join", "v": 2, "by": a["id"], "act": act, "t": 106000, "c": 1}), 106000)
-	check(not bool(as_start["ok"]) and as_start["reason"] == "the starter's first message is its start", "member: the starter's counter 1 is its start: a message of its own with 1 is refused")
+	check(not bool(as_start["ok"]) and as_start["reason"] == "already held" and b["s"].roster() == all3 and b["s"].current()["act"] == act, "member: the starter's own join with counter 1 never displaces its start (a start stays before anything else): the act is as it was")
+	# a message from the future by more than 7 s is not valid
+	var future: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_join", "v": 2, "by": c["id"], "act": act, "t": 113001, "c": 6}), 106000)
+	var edge: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_join", "v": 2, "by": c["id"], "act": act, "t": 113000, "c": 6}), 106000)
+	check(not bool(future["ok"]) and future["reason"] == "not on a clock this room shares" and bool(edge["ok"]), "member: a message that names an instant more than 7000 ms ahead of the room's now is not valid; 7000 is")
 	# a report changed after signing is forged
 	var rep: Dictionary = c["s"].report({"on_beat": true, "judged": 12}, 106000)
 	var wire: Dictionary = _wire((rep["send"] as Array)[0]["msg"])
@@ -638,23 +696,27 @@ func _test_member_messages() -> void:
 	var forged: Dictionary = b["s"].hear(String(c["id"]), wire, 106000)
 	check(not bool(forged["ok"]) and forged["reason"] == "forged" and not b["s"].results().has(c["id"]), "member: a result changed after signing is forged; nothing is kept")
 	var steps: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_report", "v": 2, "by": c["id"], "act": act, "t": 106000, "c": 8, "result": {"on_beat": true, "judged": 9, "steps": 4}}), 106000)
-	check(not bool(steps["ok"]) and not b["s"].results().has(c["id"]), "member: a properly signed report with a key more than the result's two is refused (%s)" % String(steps["reason"]))
+	check(bool(steps["ok"]) and not b["s"].results().has(c["id"]), "member: a properly signed report with a key more than the result's two is held (it is a message of the act) and never kept: a result is exactly two keys")
 	var nested: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_report", "v": 2, "by": c["id"], "act": act, "t": 106000, "c": 9, "result": {"on_beat": true, "judged": [100010, 100620]}}), 106000)
-	check(not bool(nested["ok"]) and not b["s"].results().has(c["id"]), "member: and one that carries step times where a count belongs is refused")
+	check(not bool(nested["ok"]) and not b["s"].results().has(c["id"]), "member: and one that carries step times where a count belongs is no message of the act")
 	var good: Dictionary = b["s"].hear(String(c["id"]), _wire((rep["send"] as Array)[0]["msg"]), 106000)
 	var twice: Dictionary = b["s"].hear(String(c["id"]), _wire((rep["send"] as Array)[0]["msg"]), 106001)
-	check(bool(good["ok"]) and good["kept"] == {"by": c["id"], "result": {"on_beat": true, "judged": 12}} and not bool(twice["ok"]) and twice["reason"] == "already held", "member: the genuine report is kept, a copy of it changes nothing")
-	# a counter belongs to one message
-	var clash: Dictionary = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_leave", "v": 2, "by": c["id"], "act": act, "t": 106500, "c": 2}), 106000)
-	check(not bool(clash["ok"]) and clash["reason"] == "that counter is used by another message" and b["s"].roster().has(c["id"]), "member: a leave that takes the counter of C's report is refused")
-	# what one sender may make a phone remember is bounded
-	var held: int = 0
-	var last: Dictionary = {}
-	for n in 40:
-		last = b["s"].hear(String(c["id"]), _forge(Keys.key(2), {"m": "act_join", "v": 2, "by": c["id"], "act": act, "t": 106000, "c": 100 + n}), 106000)
-		if bool(last["ok"]):
-			held += 1
-	check(held < 40 and last["reason"] == "too many messages from one phone", "member: one phone's messages in one act are bounded (%d held of 40)" % held)
+	check(bool(good["ok"]) and good["lost"].is_empty() and b["s"].results().get(c["id"]) == {"on_beat": true, "judged": 12} and not bool(twice["ok"]) and twice["reason"] == "already held",
+		"member: the genuine report is kept, a copy of it changes nothing")
+	# two messages of one sender with one counter: the smaller signature stays, whichever came first
+	var one: Dictionary = _forge(Keys.key(2), {"m": "act_report", "v": 2, "by": c["id"], "act": act, "t": 106100, "c": 10, "result": {"on_beat": true, "judged": 3}})
+	var two: Dictionary = _forge(Keys.key(2), {"m": "act_report", "v": 2, "by": c["id"], "act": act, "t": 106100, "c": 10, "result": {"on_beat": false, "judged": 3}})
+	var first_order: Object = Act.new(Keys.key(1), [a["id"]])
+	var second_order: Object = Act.new(Keys.key(1), [a["id"]])
+	for r: Object in [first_order, second_order]:
+		r.hear(a["id"], _msg_to(s, b["id"]), 100050)
+		r.hear(c["id"], _forge(Keys.key(2), {"m": "act_join", "v": 2, "by": c["id"], "act": act, "t": 100060, "c": 1}), 100060)
+	first_order.hear(c["id"], one, 106200)
+	first_order.hear(c["id"], two, 106200)
+	second_order.hear(c["id"], two, 106200)
+	second_order.hear(c["id"], one, 106200)
+	check(first_order.held_keys() == second_order.held_keys() and first_order.results() == second_order.results() and first_order.results().has(c["id"]),
+		"member: two different messages with one sender and one counter leave the same held set in either order")
 	# a song reports nothing
 	check(String(Act.result_error("song", {"on_beat": true, "judged": 1})) == "a song reports nothing" and Act.result_error("rhythm", {"on_beat": true, "judged": 1}) == "" and Act.result_error("shot", {"spread_us": 5, "covered": true}) == "",
 		"member: a song reports nothing; a rhythm and a shot each their own two keys")
@@ -758,7 +820,7 @@ func _test_order_independence() -> void:
 		rcv.hear(a["id"], start_wire, 100050)
 		for i: int in perm:
 			rcv.hear(b["id"], before_join[i], 108100)
-		if not (rcv.results() as Dictionary).is_empty() or rcv.current().get("end_at") != null or not (rcv.roster() as Array).has(b["id"]):
+		if not (rcv.results() as Dictionary).is_empty() or rcv.current()["end_at"] != 105000 + Act.MAX_LEN_MS or not (rcv.roster() as Array).has(b["id"]):
 			bj_ok = false
 	check(bj_ok, "order: a stop and a report with counters below the sender's join end nothing and keep nothing, in any order")
 	# a stop in the countdown cancels, in any order
@@ -775,7 +837,19 @@ func _test_order_independence() -> void:
 		if not bool(rcv.current()["cancelled"]) or rcv.phase(100100) != "cancelled" or bool(rcv.buzzes(105000)) or bool(rcv.buzzes(110000)):
 			cancel_ok = false
 	check(cancel_ok, "order: a stop made in the countdown cancels the act on every receiver, in either order: nothing goes")
-	# the router drops, delays and shuffles: whatever order the rows come in, two receivers agree
+	# a member message that comes BEFORE its start is held, and counts once the start has come
+	var early_ok: bool = true
+	for perm: Array in _permutations(["start", "join", "report"]):
+		var rcv: Object = Act.new(Keys.key(2), [a["id"]])
+		for kind: String in perm:
+			if kind == "start":
+				rcv.hear(a["id"], start_wire, 100050)
+			else:
+				rcv.hear(b["id"], msgs[kind], 108100)
+		if (rcv.roster() as Array) != _sorted([a["id"], r_id, b["id"]]) or not (rcv.results() as Dictionary).has(b["id"]):
+			early_ok = false
+	check(early_ok, "order: B's join and report heard before A's start, between or after it, give the same roster and results")
+	# the router drops, delays and shuffles: whatever order the rows come in, the phones agree
 	var ids_seen: Array = []
 	for seed_value: int in [1, 2, 3, 4, 5, 6]:
 		_reset()
@@ -785,11 +859,10 @@ func _test_order_independence() -> void:
 		var rm: Array = _members([pa, pb, pc])
 		var st: Dictionary = pa["s"].start("rhythm", _clock(100000), rm, {"period_ms": 600})
 		_deliver(pa, st, 100050)
-		var rows: Array = []
-		rows.append_array(router.put(String(pb["id"]), pb["s"].report({"on_beat": true, "judged": 7}, 106000)))
-		rows.append_array(router.put(String(pc["id"]), pc["s"].report({"on_beat": false, "judged": 9}, 106000)))
-		rows.append_array(router.put(String(pc["id"]), pc["s"].leave(106500)))
-		rows.append_array(router.put(String(pb["id"]), pb["s"].stop(107000)))
+		router.put(String(pb["id"]), pb["s"].report({"on_beat": true, "judged": 7}, 106000))
+		router.put(String(pc["id"]), pc["s"].report({"on_beat": false, "judged": 9}, 106000))
+		router.put(String(pc["id"]), pc["s"].leave(106500))
+		router.put(String(pb["id"]), pb["s"].stop(107000))
 		router.shuffle(seed_value)
 		router.flush(108000)
 		ids_seen.append([_state_of(pa["s"]), _state_of(pb["s"]), _state_of(pc["s"])])
@@ -826,12 +899,12 @@ func _test_replay_and_time() -> void:
 	var msg: Dictionary = _msg_to(s, b["id"])
 	var first: Dictionary = b["s"].hear(String(a["id"]), msg, 100050)
 	var second: Dictionary = b["s"].hear(String(a["id"]), msg, 104000)
-	check(bool(first["ok"]) and not bool(second["ok"]) and second["reason"] == "replayed" and b["s"].current()["act"] == s["act"], "replay: the same start heard twice is refused the second time, the act is the first")
-	# an act id is remembered until its start would be refused by time; no count
-	check(not (b["s"].get_script() as GDScript).get_script_constant_map().has("SEEN_MAX") and b["s"]._seen.has(s["act"]), "replay: the act id is held; there is no fixed count of acts remembered")
+	check(bool(first["ok"]) and not bool(second["ok"]) and second["reason"] == "already held" and b["s"].current()["act"] == s["act"], "replay: the same start heard twice changes nothing the second time, the act is the first")
+	# an act id is remembered as long as the act is held; no count, and a start is refused by time
+	check(not (b["s"].get_script() as GDScript).get_script_constant_map().has("SEEN_MAX") and b["s"]._held.has(s["act"]), "replay: the act is held with its messages; there is no fixed count of acts remembered")
 	var late: Dictionary = b["s"].hear(String(a["id"]), msg, 110001)
-	check(not bool(late["ok"]) and late["reason"] == "stale" and not b["s"]._seen.has(s["act"]), "replay: once its instant is 5 s past, the id is forgotten and the start is refused by time (%s)" % String(late["reason"]))
-	# the room's clock: a phone that cannot read it
+	check(not bool(late["ok"]) and late["reason"] == "stale", "replay: once its instant is more than 5 s past, a copy of the start is refused by time (%s)" % String(late["reason"]))
+	# the room's clock: a phone that cannot read it hears nothing
 	_reset()
 	a = _phone(0)
 	b = _phone(1, [_id(0)])
@@ -839,7 +912,7 @@ func _test_replay_and_time() -> void:
 	s = a["s"].start("rhythm", _clock(100000), _members([a, b, c]), {"period_ms": 600})
 	msg = _msg_to(s, b["id"])
 	var blind: Dictionary = b["s"].hear(String(a["id"]), msg, null)
-	check(not bool(blind["ok"]) and blind["reason"] == Act.REASON_CLOCK and (b["s"].current() as Dictionary).is_empty(), "time: a phone whose room clock is not ready takes no start, and holds nothing")
+	check(not bool(blind["ok"]) and blind["reason"] == Act.REASON_CLOCK and (b["s"].current() as Dictionary).is_empty() and (b["s"].held_keys() as Array).is_empty(), "time: a phone whose room clock is not ready hears nothing, and holds nothing")
 	var later: Dictionary = b["s"].hear(String(a["id"]), msg, 100100)
 	check(bool(later["ok"]) and bool(later["joined"]), "time: the same start, once its clock is ready, is taken (the refusal did not burn it)")
 	check(b["s"].phase(null) == "no_clock" and not bool(b["s"].buzzes(null)) and b["s"].countdown(null) == null and b["s"].tick(null)["phase"] == "no_clock", "time: a joined phone whose clock is lost cannot know the instant: no clock, nothing buzzes, no countdown")
@@ -856,6 +929,17 @@ func _test_replay_and_time() -> void:
 	var late_b: Dictionary = _phone(1, [_id(0)])
 	late_b["s"].hear(String(a["id"]), msg, 108000)
 	check(bool(late_b["s"].buzzes(108000)) and late_b["s"].phase(108000) == "running", "time: a rhythm heard after its instant (within 5 s) is joined mid-act and buzzes at once")
+	# an act is forgotten KEEP_AFTER_MS after its end, and its messages with it
+	_reset()
+	a = _phone(0)
+	b = _phone(1, [_id(0)])
+	s = a["s"].start("rhythm", _clock(100000), _members([a, b]), {"period_ms": 600}, {}, -1, 3000)
+	_deliver(a, s, 100050)
+	check(b["s"].current(108000)["act"] == s["act"] and not (b["s"].held_keys() as Array).is_empty(), "memory: B holds the act at its end (108000)")
+	b["s"].tick(119000)
+	check(not (b["s"].current(119000) as Dictionary).is_empty() and (b["s"].current(119001) as Dictionary).is_empty(), "memory: ... and for 11 s after it (until 119000)")
+	b["s"].hear(a["id"], _wire((s["send"] as Array)[0]["msg"]), 119001)
+	check((b["s"].held_keys() as Array).is_empty() and (b["s"].current(119001) as Dictionary).is_empty() and b["s"].phase(119001) == "idle", "memory: then the act and its messages are forgotten, and a copy of its start is refused by time")
 
 
 func _test_busy() -> void:
@@ -866,13 +950,13 @@ func _test_busy() -> void:
 	var room: Array = _members([a, b, c])
 	var s: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
 	_deliver(a, s, 100050)
-	# an act that is on holds the room: a later start is refused
+	# an act that outranks it, and would still be on, holds the room
 	var again_a: Dictionary = a["s"].start("song", _clock(101000), room, {"track": TRACK})
 	var again_b: Dictionary = b["s"].start("rhythm", _clock(101000), room, {"period_ms": 600})
-	check(not bool(again_a["ok"]) and again_a["reason"] == Act.REASON_BUSY and not bool(again_b["ok"]) and again_b["reason"] == Act.REASON_BUSY, "busy: a phone in an act that is on, counting or running, cannot start a later one")
+	check(not bool(again_a["ok"]) and again_a["reason"] == Act.REASON_BUSY and not bool(again_b["ok"]) and again_b["reason"] == Act.REASON_BUSY, "busy: a phone that reads an act as on, counting or running, cannot start a later one")
 	check(not bool(a["s"].start("song", _clock(106000), room, {"track": TRACK})["ok"]), "busy: nor while it is running")
 	check((a["s"].current()["act"] == s["act"]) and (b["s"].current()["act"] == s["act"]), "busy: and the act held is the same")
-	# a running act does not give way to a start that comes while it runs
+	# a start that comes while the act runs is lost to it, on every phone
 	_reset()
 	var p: Dictionary = _phone(0, [_id(1)])
 	var q: Dictionary = _phone(1, [_id(0)])
@@ -886,8 +970,8 @@ func _test_busy() -> void:
 	var intruder: Dictionary = r["s"].start("rhythm", _clock(106000), rm, {"period_ms": 600})
 	check(bool(intruder["ok"]) and (intruder["lost"] as Dictionary).is_empty(), "busy: R, which holds nothing, may start its own act")
 	var heard: Array = _deliver(r, intruder, 106050)
-	check(String(_answer(heard, p, "act_start")["reason"]) == Act.REASON_BUSY and String(_answer(heard, q, "act_start")["reason"]) == Act.REASON_BUSY and p["s"].current()["act"] == sp["act"] and bool(p["s"].buzzes(106050)),
-		"busy: a start that comes while an act is running changes nothing on the phones in it")
+	check(p["s"].current(106050)["act"] == sp["act"] and q["s"].current(106050)["act"] == sp["act"] and bool(p["s"].buzzes(106050)) and (p["s"].lost(106050) as Array).size() == 1 and p["s"].lost(106050)[0]["act"] == intruder["act"],
+		"busy: a start that comes while an act is running is lost to it on the phones in it (%d answers)" % heard.size())
 	var rr: Dictionary = r["s"].start("song", _clock(106100), rm, {"track": TRACK})
 	check(not bool(rr["ok"]) and rr["reason"] == Act.REASON_BUSY, "busy: and R, holding its own act, cannot start a later one over it")
 	# an offer holds the room too: a phone that was offered an act, and has not joined it, cannot start a later one over it
@@ -897,6 +981,15 @@ func _test_busy() -> void:
 	var orm: Array = _members([o1, o2])
 	_deliver(o1, o1["s"].start("rhythm", _clock(100000), orm, {"period_ms": 600}), 100050)
 	check(o2["s"].phase(100050) == "offered" and String(o2["s"].start("song", _clock(100100), orm, {"track": TRACK})["reason"]) == Act.REASON_BUSY, "busy: O2, offered O1's act, cannot start a later one over it")
+	# an act that is over holds nothing: one that begins after its end does not compete
+	_reset()
+	var f1: Dictionary = _phone(0)
+	var f2: Dictionary = _phone(1, [_id(0)])
+	var frm: Array = _members([f1, f2])
+	_deliver(f1, f1["s"].start("rhythm", _clock(100000), frm, {"period_ms": 600}, {}, -1, 3000), 100050)
+	check(not bool(f2["s"].start("song", _clock(107000), frm, {"track": TRACK})["ok"]), "busy: while the first still runs (until 108000) a later start is refused")
+	var after_end: Dictionary = f2["s"].start("song", _clock(108000), frm, {"track": TRACK})
+	check(bool(after_end["ok"]) and (after_end["lost"] as Dictionary).is_empty(), "busy: once its end has come, a start is taken, and nothing is lost")
 
 
 ## Two phones start at once; three phones; every order the four starts can come
@@ -910,7 +1003,6 @@ func _test_competing_starts() -> void:
 		{"name": "strangers, the same instant, P's id smaller", "allied": false, "p_clock": 100000, "q_clock": 100000, "p_id": _aid(3), "q_id": _aid(8), "winner": "p"},
 	]
 	for cfg: Dictionary in configs:
-		var good: int = 0
 		var lost_told: int = 0
 		var joined_ok: int = 0
 		var one_act: int = 0
@@ -926,15 +1018,12 @@ func _test_competing_starts() -> void:
 			var rows: Array = []
 			rows.append_array(router.put(String(p["id"]), sp))
 			rows.append_array(router.put(String(q["id"]), sq))
-			# rows: 0 P->Q, 1 P->R, 2 Q->P, 3 Q->R (the order of the sends, whichever of Q and P is smaller)
-			var by_name: Array = []
-			for row: Dictionary in rows:
-				by_name.append(row)
 			for i: int in order:
-				router.deliver(by_name[i], 100100)
+				router.deliver(rows[i], 100100)
 			router.flush(100100)
 			var winner_id: String = String(cfg["q_id"]) if String(cfg["winner"]) == "q" else String(cfg["p_id"])
-			var acts: Array = [p["s"].current()["act"], q["s"].current()["act"], r["s"].current()["act"]]
+			var loser_id: String = String(cfg["p_id"]) if String(cfg["winner"]) == "q" else String(cfg["q_id"])
+			var acts: Array = [p["s"].current(100100)["act"], q["s"].current(100100)["act"], r["s"].current(100100)["act"]]
 			if acts[0] == winner_id and acts[1] == winner_id and acts[2] == winner_id:
 				one_act += 1
 			var loser: Dictionary = p if String(cfg["winner"]) == "q" else q
@@ -942,21 +1031,20 @@ func _test_competing_starts() -> void:
 			var told: bool = false
 			for h: Dictionary in router.heard:
 				if String(h["by"]) == String(loser["id"]) and not (h["r"]["lost"] as Dictionary).is_empty():
-					told = (h["r"]["lost"] as Dictionary) == {"act": String(cfg["p_id"]) if String(loser["id"]) == String(p["id"]) else String(cfg["q_id"]), "reason": Act.REASON_LOST}
-			if told:
+					told = (h["r"]["lost"] as Dictionary) == {"act": loser_id, "by": loser["id"], "to": winner_id, "reason": Act.REASON_LOST}
+			if told and (loser["s"].lost(100100) as Array).size() == 1:
 				lost_told += 1
-			var states: Array = [p["s"].current()["state"], q["s"].current()["state"], r["s"].current()["state"]]
+			var states: Array = [p["s"].current(100100)["state"], q["s"].current(100100)["state"], r["s"].current(100100)["state"]]
 			if allied:
-				if states == ["joined", "joined", "joined"] and p["s"].roster() == _sorted([p["id"], q["id"], r["id"]]):
+				if states == ["joined", "joined", "joined"] and p["s"].roster(100100) == _sorted([p["id"], q["id"], r["id"]]):
 					joined_ok += 1
 			else:
 				# nobody agreed to the winner but its starter: the others hold it as an offer
 				var want_states: Array = ["offered", "joined", "offered"] if String(cfg["winner"]) == "q" else ["joined", "offered", "offered"]
-				if states == want_states and winner["s"].roster() == [winner["id"]]:
+				if states == want_states and winner["s"].roster(100100) == [winner["id"]]:
 					joined_ok += 1
-			good += 1
-		check(one_act == 24, "competing (%s): in all 24 arrival orders of the four starts, all three phones end in the one winner's act: %d of 24" % [String(cfg["name"]), one_act])
-		check(lost_told == 24, "competing (%s): and the phone whose own act lost is told so, with the reason, in every order: %d of 24" % [String(cfg["name"]), lost_told])
+		check(one_act == 24, "competing (%s): in all 24 arrival orders of the four starts, all three phones read the one winner's act: %d of 24" % [String(cfg["name"]), one_act])
+		check(lost_told == 24, "competing (%s): and the phone whose own act lost reads it as lost, with the winner named, in every order: %d of 24" % [String(cfg["name"]), lost_told])
 		check(joined_ok == 24, "competing (%s): and who joined it is what the allies say, in every order: %d of 24" % [String(cfg["name"]), joined_ok])
 	# both already running when they hear each other: the earlier instant still wins, on both
 	for order: Array in [[0, 1], [1, 0]]:
@@ -973,8 +1061,75 @@ func _test_competing_starts() -> void:
 		for i: int in order:
 			router.deliver(rows2[i], 106000)
 		router.flush(106000)
-		check(p2["s"].current()["act"] == _aid(4) and q2["s"].current()["act"] == _aid(4) and bool(p2["s"].buzzes(106000)) and bool(q2["s"].buzzes(106000)),
+		check(p2["s"].current(106000)["act"] == _aid(4) and q2["s"].current(106000)["act"] == _aid(4) and bool(p2["s"].buzzes(106000)) and bool(q2["s"].buzzes(106000)),
 			"running: two phones already running their own acts, hearing each other's start in order %s, both end in the earlier one (P's)" % str(order))
+	# a song against a shot, the shot's instant the earlier: the same order, the same winner
+	for order: Array in [[0, 1], [1, 0]]:
+		_reset()
+		var sp3: Dictionary = _phone(0, [_id(1)], [_aid(6)], OWN_OK)
+		var sq3: Dictionary = _phone(1, [_id(0)], [_aid(7)], OWN_OK)
+		var rm3: Array = _members([sp3, sq3, _phone(2)])
+		var song: Dictionary = sp3["s"].start("song", _clock(100000), rm3, {"track": TRACK})
+		var shot: Dictionary = sq3["s"].start("shot", _clock(101500), rm3, {}, OWN_OK)
+		var rows3: Array = []
+		rows3.append(router.put(String(sp3["id"]), {"send": [(song["send"] as Array).filter(func(i: Dictionary) -> bool: return String(i["to"]) == String(sq3["id"]))[0]]})[0])
+		rows3.append(router.put(String(sq3["id"]), {"send": [(shot["send"] as Array).filter(func(i: Dictionary) -> bool: return String(i["to"]) == String(sp3["id"]))[0]]})[0])
+		for i: int in order:
+			router.deliver(rows3[i], 101600)
+		router.flush(101600)
+		check(song["at"] == 105000 and shot["at"] == 103500 and sp3["s"].current(101600)["act"] == _aid(7) and sq3["s"].current(101600)["act"] == _aid(7) and bool(sp3["s"].records(103600)) and bool(sq3["s"].records(103600)),
+			"competing: a song (instant 105000) and a shot (103500) in order %s: the shot wins on both, and both ally phones, having passed their own gate, record it" % str(order))
+
+
+## The second check's third counterexample: X outranks Y; one receiver hears X,
+## the cancel of X, then Y; another hears Y, X, then the cancel. Y is lost on both
+## when its life overlapped X's, and is not when it began after X's end.
+func _test_cancel_and_competing() -> void:
+	_reset()
+	var p: Dictionary = _phone(0, [], [_aid(10)])
+	var q: Dictionary = _phone(1, [], [_aid(20)])
+	var q2: Dictionary = _phone(3, [], [_aid(30)])
+	var rid: String = _id(2)
+	var room: Array = _sorted([p["id"], q["id"], q2["id"], rid])
+	var x: Dictionary = p["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
+	var y: Dictionary = q["s"].start("rhythm", _clock(100800), room, {"period_ms": 600})
+	var y2: Dictionary = q2["s"].start("rhythm", _clock(101600), room, {"period_ms": 600})
+	var cx: Dictionary = p["s"].stop(101000)
+	check(x["at"] == 105000 and y["at"] == 105800 and y2["at"] == 106600 and bool(cx["ok"]) and cx["at"] == 101500 and p["s"].current()["cancelled"] == true,
+		"cancel: X (made at 100000, instant 105000) outranks Y (100800, 105800) and Y2 (101600, 106600); P cancels X at 101000, naming 101500")
+	var mx: Dictionary = _msg_to(x, rid)
+	var my: Dictionary = _msg_to(y, rid)
+	var my2: Dictionary = _msg_to(y2, rid)
+	var mc: Dictionary = _msg_to(cx, rid)
+	# Y's life (from 100800) overlaps X's (to 101500)
+	var r1: Object = Act.new(Keys.key(2), [p["id"], q["id"], q2["id"]])
+	var r2: Object = Act.new(Keys.key(2), [p["id"], q["id"], q2["id"]])
+	for step: Array in [[p, mx], [p, mc], [q, my]]:
+		r1.hear(String(step[0]["id"]), step[1], 102000)
+	for step: Array in [[q, my], [p, mx], [p, mc]]:
+		r2.hear(String(step[0]["id"]), step[1], 102000)
+	var same: bool = true
+	for t: int in INSTANTS:
+		if _readers(r1)["current%d" % t] != _readers(r2)["current%d" % t]:
+			same = false
+	check(_readers(r1) == _readers(r2), "cancel: Y overlaps X's life: the receiver that hears X, X's cancel, Y and the one that hears Y, X, the cancel read the same at 101500, 108000 and 126000")
+	check(same and r1.current(102000)["act"] == _aid(10) and r1.current(102000)["cancelled"] == true and (r1.lost(102000) as Array).size() == 1 and r1.lost(102000)[0]["act"] == _aid(20) and r1.lost(102000)[0]["to"] == _aid(10),
+		"cancel: and both read X, cancelled, as the act held, and Y as lost to it: Y stays lost although X was cancelled")
+	check(r2.current(130000)["act"] == _aid(10) and r1.current(130000)["act"] == _aid(10), "cancel: and both still read X as the act held after Y's would-be end of life (Y stays lost)")
+	# Y2 began (101600) after X's end (101500): it does not compete
+	var s1: Object = Act.new(Keys.key(2), [p["id"], q["id"], q2["id"]])
+	var s2: Object = Act.new(Keys.key(2), [p["id"], q["id"], q2["id"]])
+	for step: Array in [[p, mx], [p, mc], [q2, my2]]:
+		s1.hear(String(step[0]["id"]), step[1], 102000)
+	for step: Array in [[q2, my2], [p, mx], [p, mc]]:
+		s2.hear(String(step[0]["id"]), step[1], 102000)
+	check(_readers(s1) == _readers(s2) and s1.current(102000)["act"] == _aid(30) and (s1.lost(102000) as Array).is_empty() and s2.current(102000)["act"] == _aid(30),
+		"cancel: Y2, made after X's end, does not compete with X: it is not lost, and is the act held, on both receivers in either order")
+	# the same with the receiver an ally of every starter: it has joined all three, the answer is the same
+	var t1: Object = Act.new(Keys.key(2), [p["id"], q["id"], q2["id"]])
+	for step: Array in [[q, my], [p, mx], [p, mc]]:
+		t1.hear(String(step[0]["id"]), step[1], 102000)
+	check(t1.current(102000)["state"] == "joined" and (t1.roster(102000) as Array).has(rid), "cancel: an ally receiver has joined the act it reads as held")
 
 
 ## A phone is never put in an act it did not agree to.
@@ -984,12 +1139,12 @@ func _test_consent() -> void:
 	var s_phone: Dictionary = _phone(3)
 	var room: Array = _members([a, s_phone, _phone(1)])
 	var sa: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
-	var ss: Dictionary = s_phone["s"].start("shot", _clock(100000), room, {}, {})
+	var ss: Dictionary = s_phone["s"].start("shot", _clock(100000), room, {}, OWN_OK)
 	check(bool(sa["ok"]) and bool(ss["ok"]) and ss["at"] == 102000 and sa["at"] == 105000, "consent: A counts down its own rhythm (105000); a stranger starts a shot, earlier (102000)")
 	var heard: Array = _deliver(s_phone, ss, 100100)
 	var ra: Dictionary = _answer(heard, a, "act_start")
-	check(bool(ra["ok"]) and not bool(ra["joined"]) and not (ra["offer"] as Dictionary).is_empty() and ra["lost"] == {"act": sa["act"], "reason": Act.REASON_LOST},
-		"consent: A, who never joined the stranger's acts, is not put in its shot: it holds it as an offer, and is told its own act is lost")
+	check(bool(ra["ok"]) and not bool(ra["joined"]) and not (ra["offer"] as Dictionary).is_empty() and ra["lost"] == {"act": sa["act"], "by": a["id"], "to": ss["act"], "reason": Act.REASON_LOST},
+		"consent: A, who never joined the stranger's acts, is not put in its shot: it holds it as an offer, and reads its own act as lost to it")
 	var recording: bool = false
 	for t: int in [100100, 101999, 102000, 102001, 103000, 110000, 200000]:
 		if a["s"].records(t) or a["s"].plays(t) or a["s"].buzzes(t) or a["s"].active(t):
@@ -1002,83 +1157,221 @@ func _test_consent() -> void:
 	var x: Dictionary = _phone(0)
 	var st: Dictionary = _phone(3)
 	var rm: Array = _members([x, st])
-	var shot: Dictionary = st["s"].start("shot", _clock(100000), rm, {}, {})
+	var shot: Dictionary = st["s"].start("shot", _clock(100000), rm, {}, OWN_OK)
 	var hx: Array = _deliver(st, shot, 100100)
 	check(not bool(_answer(hx, x, "act_start")["joined"]) and not bool(x["s"].records(102000)) and not bool(x["s"].records(103000)), "consent: an idle phone is offered a stranger's shot, and never records it before the tap")
 	# the tap, with its own clock reading, is the one way in
-	var tap: Dictionary = x["s"].join_ally(st["id"], 101000, {"ok": true, "jitter_ms": 0.4, "age_ms": 1000})
+	var tap: Dictionary = x["s"].join_ally(st["id"], 101000, OWN_OK)
 	check(bool(tap["joined"]) and bool(x["s"].records(102000)), "consent: after the tap on that Hexy's node it is in, and records at the instant")
 
 
-func _test_shot() -> void:
+## A phone sends at most one stop in an act; the earliest is the one again()
+## repeats; a lost earliest stop is repaired (the second check's first counterexample).
+func _test_one_stop() -> void:
 	_reset()
-	var a: Dictionary = _phone(0, [_id(1), _id(2)], [_aid(11), _aid(12)])
+	var a: Dictionary = _phone(0)
 	var b: Dictionary = _phone(1, [_id(0)])
 	var c: Dictionary = _phone(2, [_id(0)])
-	var d: Dictionary = _phone(3)
-	var room: Array = _members([a, b, c, d])
-	var q: Callable = func(jitter: float, age: int) -> Dictionary: return {"ok": true, "jitter_ms": jitter, "age_ms": age}
-	var bad: Dictionary = {b["id"]: q.call(0.4, 1200), c["id"]: q.call(1.8, 3000)}
-	var refused: Dictionary = a["s"].start("shot", _clock(100000), room, {}, bad)
-	check(not bool(refused["ok"]) and refused["late"] == [c["id"]] and String(refused["reason"]).contains(Gate.short(c["id"])) and String(refused["reason"]).contains("1.8"),
-		"shot: the arm is refused while C's clock is over 1 ms of jitter, naming C (%s)" % String(refused["reason"]))
-	check((refused["send"] as Array).is_empty() and a["s"].phase(100000) == "idle" and (a["s"].current() as Dictionary).is_empty() and router.capture.is_empty(), "shot: and nothing was sent or held")
-	var old: Dictionary = {b["id"]: q.call(0.4, 1200), c["id"]: q.call(0.3, 600000)}
-	var refused_old: Dictionary = a["s"].start("shot", _clock(100000), room, {}, old)
-	check(not bool(refused_old["ok"]) and refused_old["late"] == [c["id"]] and String(refused_old["reason"]).contains("10 minutes"), "shot: and while C's clock is over 5 minutes old (%s)" % String(refused_old["reason"]))
-	check(not bool(a["s"].start("shot", _clock(100000), room)["ok"]), "shot: with nothing known of the allies' clocks it is refused too")
-	var good: Dictionary = {b["id"]: q.call(0.4, 1200), c["id"]: q.call(0.7, 200)}
-	var override: Dictionary = a["s"].start("shot", _clock(100000), room, {}, good, 4000)
-	check(not bool(override["ok"]) and (a["s"].current() as Dictionary).is_empty(), "shot: no caller can hand in another lead: the start is refused and nothing is held")
-	# D is not an ally of A: its clock is not the starter's gate's business (it judges its own at its own join)
-	var s: Dictionary = a["s"].start("shot", _clock(100000), room, {}, good)
-	check(bool(s["ok"]) and s["at"] == 102000 and (s["late"] as Array).is_empty() and s["at"] == Gate.instant(100000), "shot: the allies' clocks mended, the arm goes at the gate's own instant, 2 s ahead (102000); D, not an ally, was not asked for a reading")
+	var room: Array = _members([a, b, c])
+	var s: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
+	_deliver(a, s, 100050)
+	# B stops at 107000 naming 107500; A hears it, C misses it
+	var first: Dictionary = b["s"].stop(107000)
+	router.put(String(b["id"]), first)
+	router.drop(func(row: Dictionary) -> bool: return String(row["to"]) == String(c["id"]))
+	router.flush(107010)
+	check(bool(first["ok"]) and first["at"] == 107500 and not bool(first["repeat"]) and a["s"].current()["end_at"] == 107500 and c["s"].current()["end_at"] != 107500,
+		"one stop: B stops at 107000, naming 107500; A hears it, C does not")
+	# B stops again at 107100 (it would name 107600): the first one's instant, no new message
+	var stops_before: int = _kinds().filter(func(k: String) -> bool: return k == "act_stop").size()
+	var second: Dictionary = b["s"].stop(107100)
+	check(bool(second["ok"]) and second["at"] == 107500 and bool(second["repeat"]) and (second["send"] as Array).is_empty() and _kinds().filter(func(k: String) -> bool: return k == "act_stop").size() == stops_before,
+		"one stop: a second stop() at 107100 answers with the first one's instant (107500) and makes no new message")
+	# forty more, within the 500 ms: still one message
+	var many: int = 0
+	for i in 40:
+		var r: Dictionary = b["s"].stop(107120 + i * 5)
+		if not (r["send"] as Array).is_empty():
+			many += 1
+	check(many == 0 and b["s"].current()["end_at"] == 107500, "one stop: forty more calls inside the 500 ms make no message, and B's end stays 107500")
+	# what B repeats is the first stop: C ends at 107500 like A
+	_deliver(b, b["s"].again(107200), 107210)
+	check(c["s"].current()["end_at"] == 107500 and a["s"].current()["end_at"] == 107500 and not bool(c["s"].buzzes(107500)) and bool(c["s"].buzzes(107499)),
+		"one stop: B's again() repeats the earliest stop: C reads 107500 too, and C stops buzzing at 107500, as A")
+	# the later stop of another phone cannot undo an earlier one, whatever the order
+	var late_stop: Dictionary = c["s"].stop(107600)
+	check(not bool(late_stop["ok"]) and late_stop["reason"] == "the act is over", "one stop: C stopping after the end is told so")
+	var early: Object = Act.new(Keys.key(2), [a["id"]])
+	var rev: Object = Act.new(Keys.key(2), [a["id"]])
+	var stop_b: Dictionary = _forge(Keys.key(1), {"m": "act_stop", "v": 2, "by": b["id"], "act": s["act"], "t": 107000, "c": 2, "at": 107500})
+	var stop_a: Dictionary = _forge(Keys.key(0), {"m": "act_stop", "v": 2, "by": a["id"], "act": s["act"], "t": 107200, "c": 2, "at": 107700})
+	var join_b: Dictionary = _forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": s["act"], "t": 100050, "c": 1})
+	for r: Object in [early, rev]:
+		r.hear(a["id"], _msg_to(s, _id(2)), 100050)
+	for m: Dictionary in [join_b, stop_b, stop_a]:
+		early.hear(String(m["by"]), m, 107300)
+	for m: Dictionary in [stop_a, stop_b, join_b]:
+		rev.hear(String(m["by"]), m, 107300)
+	check(early.current()["end_at"] == 107500 and rev.current()["end_at"] == 107500, "one stop: the earliest valid stop among all senders wins, in either order of arrival")
+
+
+## The signed counter is the bound on how many messages one sender adds to one
+## act: every phone refuses alike, and the sender's own calls refuse (the second
+## check's second counterexample).
+func _test_counter_bound() -> void:
+	_reset()
+	var a: Dictionary = _phone(0)
+	var b: Dictionary = _phone(1)
+	var room: Array = _sorted([a["id"], b["id"], _id(2)])
+	var s: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
+	var act: String = String(s["act"])
+	check(Act.MAX_COUNTER == 32, "counter: the bound is the counter itself: 32")
+	var at_bound: Dictionary = _forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": act, "t": 100100, "c": Act.MAX_COUNTER})
+	var over: Dictionary = _forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": act, "t": 100100, "c": Act.MAX_COUNTER + 1})
+	var c_phone: Dictionary = _phone(2)
+	var results: Array = []
+	for who: Dictionary in [a, c_phone]:
+		var ok_one: Dictionary = who["s"].hear(String(b["id"]), at_bound, 100200)
+		var over_one: Dictionary = who["s"].hear(String(b["id"]), over, 100200)
+		results.append([ok_one, over_one])
+	var alike: bool = true
+	for r: Array in results:
+		if not (bool(r[0]["ok"]) and not bool(r[1]["ok"]) and String(r[1]["reason"]) == "not an act message"):
+			alike = false
+	check(alike, "counter: a message with counter 32 is valid and 33 is refused, by every phone alike (the starter and a receiver)")
+	# thirty-two messages in two different orders: the same held set; the 33rd is refused by both
+	var set_msgs: Array = []
+	for c in range(1, Act.MAX_COUNTER + 1):
+		set_msgs.append(_forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": act, "t": 100100 + c, "c": c}))
+	var one: Object = Act.new(Keys.key(2), [])
+	var two: Object = Act.new(Keys.key(2), [])
+	one.hear(a["id"], _msg_to(s, _id(2)), 100050)
+	two.hear(a["id"], _msg_to(s, _id(2)), 100050)
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 7
+	var order_b: Array = set_msgs.duplicate()
+	for i in range(order_b.size() - 1, 0, -1):
+		var j: int = rng.randi_range(0, i)
+		var tmp: Variant = order_b[i]
+		order_b[i] = order_b[j]
+		order_b[j] = tmp
+	for m: Dictionary in set_msgs:
+		one.hear(b["id"], m, 100500)
+	for m: Dictionary in order_b:
+		two.hear(b["id"], m, 100500)
+	var refused_one: Dictionary = one.hear(b["id"], over, 100500)
+	var refused_two: Dictionary = two.hear(b["id"], over, 100500)
+	check(one.held_keys() == two.held_keys() and (one.held_keys() as Array).size() == 1 + Act.MAX_COUNTER and not bool(refused_one["ok"]) and not bool(refused_two["ok"]),
+		"counter: B's 32 messages heard in two different orders leave two receivers with the same held set (%d messages); the 33rd is refused by both" % (one.held_keys() as Array).size())
+	# the sender's own calls refuse to make a message over the bound
+	var made: int = 0
+	var last: Dictionary = {}
+	for i in 40:
+		last = a["s"]._stamp(act, "act_join", {}, 100300 + i)
+		if bool(last["ok"]):
+			made += 1
+	check(made == Act.MAX_COUNTER - 1 and not bool(last["ok"]) and String(last["reason"]) == "this phone has said all it may in this act",
+		"counter: and a phone's own calls stop making messages at counter 32 (%d made after its start, the rest refused)" % made)
+
+
+func _shot_room(own_a: Dictionary = OWN_OK) -> Array:
+	_reset()
+	var a: Dictionary = _phone(0, [], [_aid(11), _aid(12)], own_a)
+	var b: Dictionary = _phone(1, [_id(0)], [], OWN_OK)
+	var c: Dictionary = _phone(2, [_id(0)], [], OWN_BAD)
+	var d: Dictionary = _phone(3, [], [], OWN_BAD)
+	return [a, b, c, d, _members([a, b, c, d])]
+
+
+## The shot's gate is each phone's own (decision 3 of the third round): the
+## starter judges its own clock at its start; every phone that joins judges its
+## own at its join, by itself or by a tap; the starter judges nobody else's.
+func _test_shot_gates() -> void:
+	var rm: Array = _shot_room(OWN_BAD)
+	var a: Dictionary = rm[0]
+	var b: Dictionary = rm[1]
+	var c: Dictionary = rm[2]
+	var d: Dictionary = rm[3]
+	var room: Array = rm[4]
+	# a starter with no allies and a bad clock: no road round the gate
+	var bad_start: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_BAD)
+	check(not bool(bad_start["ok"]) and String(bad_start["reason"]).contains("1.8") and String(bad_start["reason"]).begins_with("this phone has") and (bad_start["send"] as Array).is_empty() and (a["s"].current() as Dictionary).is_empty(),
+		"shot gate: a starter with no allies and a clock over 1 ms of jitter is refused, naming its own clock (%s)" % String(bad_start["reason"]))
+	var no_reading: Dictionary = a["s"].start("shot", _clock(100000), room, {})
+	var old_reading: Dictionary = a["s"].start("shot", _clock(100000), room, {}, {"ok": true, "jitter_ms": 0.2, "age_ms": 300001})
+	var not_ready: Dictionary = a["s"].start("shot", _clock(100000), room, {}, {"ok": false})
+	check(String(no_reading["reason"]).contains("no clock") and String(old_reading["reason"]).contains("minutes") and String(not_ready["reason"]).contains("no clock") and not bool(no_reading["ok"]) and not bool(old_reading["ok"]) and not bool(not_ready["ok"]),
+		"shot gate: and with no reading of its own, one over 5 minutes old, or one not ready, it starts nothing (nothing is filled in)")
+	check(bool(a["s"].start("shot", _clock(100000), room, {}, {"ok": true, "jitter_ms": 1.0, "age_ms": 300000})["ok"]) == true, "shot gate: exactly 1.0 ms of jitter and exactly 5 minutes old pass")
+	# a starter that passes its own gate; the allies in ONE direction only
+	var rm2: Array = _shot_room(OWN_OK)
+	a = rm2[0]
+	b = rm2[1]
+	c = rm2[2]
+	d = rm2[3]
+	room = rm2[4]
+	var s: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_OK)
+	check(bool(s["ok"]) and s["at"] == 102000 and s["at"] == Gate.instant(100000), "shot gate: a starter whose own clock passes starts at the gate's own instant, 102000; it does not judge anyone else's clock")
+	check(a["s"].allies().is_empty() and b["s"].allies() == [a["id"]] and c["s"].allies() == [a["id"]], "shot gate: A has no allies; B and C have A: the relation runs one way only")
 	var heard: Array = _deliver(a, s, 100050)
-	check(bool(_answer(heard, b, "act_start")["joined"]) and bool(_answer(heard, c, "act_start")["joined"]) and not bool(_answer(heard, d, "act_start")["joined"]), "shot: B and C, which have A as an ally, join by themselves; D is asked")
+	var rb: Dictionary = _answer(heard, b, "act_start")
+	var rc: Dictionary = _answer(heard, c, "act_start")
+	check(bool(rb["joined"]) and not bool(rc["joined"]) and String(rc["declined"]).contains("1.8") and rc["declined"].begins_with("this phone has") and c["s"].phase(100050) == "offered",
+		"shot gate: B, whose own clock passes, joins by itself; C, an ally whose own clock is over 1 ms of jitter, does not, and says why (%s)" % String(rc["declined"]))
+	check(not bool(_answer(heard, d, "act_start")["joined"]), "shot gate: D, not an ally, is only offered")
+	# by a tap
+	var bad_tap: Dictionary = d["s"].join_ally(a["id"], 101000, OWN_BAD)
+	check(bool(bad_tap["ok"]) and not bool(bad_tap["joined"]) and (bad_tap["send"] as Array).is_empty() and String(bad_tap["reason"]).contains("1.8") and d["s"].phase(101000) == "offered" and d["s"].allies() == [a["id"]],
+		"shot gate: D taps with a clock over 1 ms of jitter: refused there, with the reason, no join is sent, A is its ally for the next (%s)" % String(bad_tap["reason"]))
+	var no_own: Dictionary = d["s"].join_ally(a["id"], 101100)
+	var old_own: Dictionary = d["s"].join_ally(a["id"], 101200, {"ok": true, "jitter_ms": 0.2, "age_ms": 400000})
+	var unready_own: Dictionary = d["s"].join_ally(a["id"], 101300, {"ok": false, "jitter_ms": 0.2, "age_ms": 100})
+	check(not bool(no_own["joined"]) and String(no_own["reason"]).contains("no clock") and not bool(old_own["joined"]) and String(old_own["reason"]).contains("minutes") and not bool(unready_own["joined"]) and String(unready_own["reason"]).contains("no clock"),
+		"shot gate: with no reading of its own, a reading over 5 minutes old, or a clock not ready, D does not join")
+	var good_tap: Dictionary = d["s"].join_ally(a["id"], 101500, OWN_OK)
+	check(bool(good_tap["joined"]) and (good_tap["send"] as Array).size() == 3, "shot gate: with a good reading of its own D joins, and says so")
+	_deliver(d, good_tap, 101550)
+	# who takes the shot is exactly the phones that passed their own gate
+	var taking: Array = _sorted([a["id"], b["id"], d["id"]])
+	check(a["s"].roster_at(102000) == taking and b["s"].roster_at(102000) == taking and c["s"].roster_at(102000) == taking and d["s"].roster_at(102000) == taking,
+		"shot gate: on every phone the shot is taken by A, B and D, the three that passed their own gate; C, which failed it, is not in")
+	check(bool(a["s"].records(102000)) and bool(b["s"].records(102000)) and bool(d["s"].records(102000)) and not bool(c["s"].records(102000)) and not bool(c["s"].records(110000)),
+		"shot gate: A, B and D record at the instant; C records nothing, then or later")
 	var rec_ok: bool = true
 	for t: int in [100000, 101999]:
 		for p: Dictionary in [a, b, c, d]:
 			if p["s"].records(t):
 				rec_ok = false
-	check(rec_ok, "shot: nothing records before the instant, on any phone")
-	# D joins by a tap: judged by its own reading, at its own join
-	var bad_own: Dictionary = d["s"].join_ally(a["id"], 101000, {"ok": true, "jitter_ms": 1.8, "age_ms": 100})
-	check(bool(bad_own["ok"]) and not bool(bad_own["joined"]) and (bad_own["send"] as Array).is_empty() and String(bad_own["reason"]).contains("1.8") and d["s"].phase(101000) == "offered" and d["s"].allies() == [a["id"]],
-		"shot: D taps with its own clock over 1 ms of jitter: refused there, with the reason, no join is sent, A is its ally for the next act (%s)" % String(bad_own["reason"]))
-	var no_own: Dictionary = d["s"].join_ally(a["id"], 101100)
-	var old_own: Dictionary = d["s"].join_ally(a["id"], 101200, {"ok": true, "jitter_ms": 0.2, "age_ms": 400000})
-	var unready_own: Dictionary = d["s"].join_ally(a["id"], 101300, {"ok": false, "jitter_ms": 0.2, "age_ms": 100})
-	check(not bool(no_own["joined"]) and String(no_own["reason"]).contains("no clock") and not bool(old_own["joined"]) and String(old_own["reason"]).contains("minutes") and not bool(unready_own["joined"]) and String(unready_own["reason"]).contains("no clock"),
-		"shot: with no reading of its own, a reading over 5 minutes old, or a clock not ready, D does not join (nothing is filled in)")
-	var good_own: Dictionary = d["s"].join_ally(a["id"], 101500, {"ok": true, "jitter_ms": 0.6, "age_ms": 2000})
-	check(bool(good_own["joined"]) and (good_own["send"] as Array).size() == 3, "shot: with a good reading of its own D joins, and says so")
-	_deliver(d, good_own, 101550)
-	check(bool(a["s"].records(102000)) and bool(b["s"].records(102000)) and bool(c["s"].records(102000)) and bool(d["s"].records(102000)), "shot: at the instant A, B, C and D record")
-	check(not bool(b["s"].buzzes(102000)) and not bool(b["s"].plays(102000)), "shot: a shot is recorded, not played or buzzed")
-	# the take has begun: too late to join
+	check(rec_ok and not bool(b["s"].buzzes(102000)) and not bool(b["s"].plays(102000)), "shot gate: nothing records before the instant; a shot is recorded, not played or buzzed")
+	# a lead cannot be handed in
+	check(not bool(a["s"].start("shot", _clock(100000), room, {}, OWN_OK, 4000)["ok"]), "shot gate: no caller can hand in another lead")
+	# the take has begun: too late to join, by itself or by a tap
 	var late_b: Object = Act.new(Keys.key(1), [a["id"]])
-	var rl: Dictionary = late_b.hear(String(a["id"]), _msg_to(s, b["id"]), 102000)
-	check(not bool(rl["ok"]) and rl["reason"] == "the take has begun", "shot: a phone that hears the start at its instant takes no part (the camera could not have bound)")
-	# a phone that never got to it
+	var rl: Dictionary = late_b.hear(String(a["id"]), _msg_to(s, b["id"]), 102000, OWN_OK)
+	check(bool(rl["ok"]) and not bool(rl["joined"]) and rl["declined"] == "the take has begun" and late_b.phase(102000) == "offered", "shot gate: a phone that hears the start at its instant holds it but does not join: the take has begun (the camera could not have bound)")
+	var late_tap: Dictionary = c["s"].join_ally(a["id"], 102500, OWN_OK)
+	check(bool(late_tap["ok"]) and not bool(late_tap["joined"]) and late_tap["reason"] == "the take has begun" and c["s"].allies() == [a["id"]] and not bool(c["s"].records(103000)),
+		"shot gate: C taps after the instant, with a good clock: A is its ally for the next, this take is not joined (%s)" % String(late_tap["reason"]))
+	# own_quality: the reading a phone makes from room_clock.gd's answers
+	var good_readings: Array = [{"ready": true, "spread_ms": 0.3, "age_ms": 500}, {"ready": true, "spread_ms": 0.9, "age_ms": 1500}]
+	check(Gate.own_quality(true, good_readings) == {"ok": true, "jitter_ms": 0.9, "age_ms": 1500.0} and Gate.clock_problem(Gate.own_quality(true, good_readings)) == "",
+		"shot gate: the reading a phone makes of its own clock is the worst spread and the oldest age of its offsets to the others")
+	check(Gate.own_quality(false, good_readings) == {"ok": false} and Gate.own_quality(true, []) == {"ok": false} and Gate.own_quality(true, [good_readings[0], {}]) == {"ok": false}
+		and Gate.own_quality(true, [good_readings[0], {"ready": false, "spread_ms": 0.1, "age_ms": 1}]) == {"ok": false} and Gate.own_quality(true, [{"ready": true, "spread_ms": 0.1}]) == {"ok": false},
+		"shot gate: with a clock not ready, no other phone, a missing or not ready offset, or no age, the reading is not ok and says nothing more")
+
+
+## The shot's record is read at the instant: a phone that left after it is named.
+func _test_shot_record() -> void:
 	_reset()
-	var a2: Dictionary = _phone(0, [_id(1)])
-	var d2: Dictionary = _phone(3)
-	var s2: Dictionary = a2["s"].start("shot", _clock(100000), _members([a2, d2]), {}, {_id(1): q.call(0.3, 10)})
-	check(bool(s2["ok"]), "shot: control: a shot with an ally that is not in the room starts (the gate checks the allies in the room, there are none)")
-	_deliver(a2, s2, 100050)
-	var too_late: Dictionary = d2["s"].join_ally(a2["id"], 102500, {"ok": true, "jitter_ms": 0.1, "age_ms": 1})
-	check(bool(too_late["ok"]) and not bool(too_late["joined"]) and too_late["reason"] == "the take has begun" and d2["s"].allies() == [a2["id"]] and not bool(d2["s"].records(103000)),
-		"shot: D taps after the instant: A is its ally for the next, this take is not joined (%s)" % String(too_late["reason"]))
-	# the frames, the spreads, the record -- on the first act again
-	_reset()
-	a = _phone(0, [_id(1), _id(2)], [_aid(11)])
-	b = _phone(1, [_id(0)])
-	c = _phone(2, [_id(0)])
-	d = _phone(3)
-	room = _members([a, b, c, d])
-	s = a["s"].start("shot", _clock(100000), room, {}, good)
+	var a: Dictionary = _phone(0, [_id(1), _id(2)], [_aid(11)])
+	var b: Dictionary = _phone(1, [_id(0)])
+	var c: Dictionary = _phone(2, [_id(0)])
+	var d: Dictionary = _phone(3)
+	var room: Array = _members([a, b, c, d])
+	var s: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_OK)
 	_deliver(a, s, 100050)
-	_deliver(d, d["s"].join_ally(a["id"], 101500, {"ok": true, "jitter_ms": 0.6, "age_ms": 2000}), 101550)
+	_deliver(d, d["s"].join_ally(a["id"], 101500, OWN_OK), 101550)
 	# a rhythm's result is not a shot's, and a shot's is two keys and no more
 	check(not bool(a["s"].report({"spread_us": 5, "covered": true, "frames": [1.0]}, 102600)["ok"]) and not bool(a["s"].report({"on_beat": true, "judged": 1}, 102600)["ok"]) and not bool(a["s"].report({"spread_us": 5, "covered": true, "at_ms": 102001.0}, 102600)["ok"]),
 		"shot: a result with a frame list or a time stamp more, or a rhythm's result, is refused")
@@ -1109,7 +1402,6 @@ func _test_shot() -> void:
 	check(not (wrong["who"] as Array).has(c["id"]), "shot: control: the record made from the roster of now would have lost C")
 	check(a["s"].roster_at(101400) == _sorted([a["id"], b["id"], c["id"]]) and a["s"].roster_at(101500) == all4 and a["s"].roster_at(null).is_empty(),
 		"shot: who took part is read at the instant: D joined at 101500, so it is in the shot at 101500 and not at 101400")
-	# only the spread and whether it covered: no frame, no stamp
 	var shots_ok: bool = true
 	for cap: Dictionary in router.capture:
 		var msg: Dictionary = cap["msg"]
@@ -1119,6 +1411,38 @@ func _test_shot() -> void:
 			if names != ["covered", "spread_us"]:
 				shots_ok = false
 	check(shots_ok, "shot: what a phone says of its frames is the two keys: no frame, no time stamp, no clip")
+
+
+## A phone that leaves while it has no room clock stops at once; its leave
+## carries the last instant of the clock it held, not the instant of the retry.
+func _test_leave_without_clock() -> void:
+	for case_name: String in ["before the instant", "after the instant"]:
+		_reset()
+		var a: Dictionary = _phone(0, [], [_aid(11)])
+		var b: Dictionary = _phone(1, [_id(0)])
+		var c: Dictionary = _phone(2, [_id(0)])
+		var room: Array = _members([a, b, c])
+		var s: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_OK)
+		_deliver(a, s, 100050)
+		var before: bool = case_name == "before the instant"
+		var last: int = 101500 if before else 103000
+		# C's clock is last seen at `last`, then lost; C leaves with no clock
+		c["s"].tick(last)
+		var lv: Dictionary = c["s"].leave(null)
+		check(bool(lv["ok"]) and (lv["send"] as Array).is_empty() and c["s"].phase(null) == "left" and c["s"].phase(last + 100) == "left", "no clock (%s): C leaves with no clock: it stops at once, and has no message to send yet" % case_name)
+		check(not bool(c["s"].records(102500)) and not bool(c["s"].records(110000)) and String(c["s"].report({"spread_us": 3, "covered": true}, 102600)["reason"]) == "this phone is not in an act" and String(c["s"].report({"spread_us": 3, "covered": true}, null)["reason"]) == "this phone is not in an act",
+			"no clock (%s): and it records nothing and reports nothing after" % case_name)
+		check((c["s"].again(null)["send"] as Array).filter(func(i: Dictionary) -> bool: return String((i["msg"] as Dictionary)["m"]) == "act_leave").is_empty(), "no clock (%s): with still no clock there is still no leave to send" % case_name)
+		var told: Dictionary = c["s"].again(110000)
+		var leave_rows: Array = (told["send"] as Array).filter(func(i: Dictionary) -> bool: return String((i["msg"] as Dictionary)["m"]) == "act_leave")
+		check(leave_rows.size() == 2 and int((leave_rows[0]["msg"] as Dictionary)["t"]) == last, "no clock (%s): when the clock is back, the leave is made carrying the last instant C held (%d), not the instant of the retry (110000)" % [case_name, last])
+		_deliver(c, told, 110010)
+		# the shot's instant is 102000
+		var at_instant: Array = a["s"].roster_at(102000, 110010)
+		check(at_instant.has(c["id"]) == (not before), "no clock (%s): so A reads C %s the shot at its instant" % [case_name, "out of" if before else "in"])
+		check(not (a["s"].roster(110010) as Array).has(c["id"]) and (a["s"].roster_at(last - 1) as Array).has(c["id"]) and not (a["s"].roster_at(last) as Array).has(c["id"]),
+			"no clock (%s): and never counts C after the last moment it knew (%d)" % [case_name, last])
+		check(a["s"].roster_at(102000, 110010) == b["s"].roster_at(102000, 110010) and b["s"].roster_at(102000, 110010) == c["s"].roster_at(102000, 110010), "no clock (%s): and A, B and C read the same record" % case_name)
 
 
 func _test_song_and_late_join() -> void:
@@ -1188,7 +1512,7 @@ func _test_end_and_cancel() -> void:
 	s = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
 	_deliver(a, s, 100050)
 	var cancel: Dictionary = b["s"].stop(101000)
-	check(bool(cancel["ok"]) and b["s"].current()["cancelled"] == true and b["s"].phase(101000) == "cancelled" and not bool(b["s"].current().has("end_at")), "cancel: a stop made in the countdown (its instant, 101500, is not after the start's 105000) cancels the act at once on the phone that made it")
+	check(bool(cancel["ok"]) and b["s"].current()["cancelled"] == true and b["s"].phase(101000) == "cancelled" and b["s"].current()["end_at"] == 101500, "cancel: a stop made in the countdown (its instant, 101500, is not after the start's 105000) cancels the act at once on the phone that made it")
 	_deliver(b, cancel, 101050)
 	var any_play: bool = false
 	for p: Dictionary in [a, b, c]:
@@ -1248,7 +1572,7 @@ func _test_again() -> void:
 	router.flush(106010)
 	check(not a["s"].results().has(c["id"]) and b["s"].results().has(c["id"]), "again: A does not hold C's report, B does")
 	var cs: Dictionary = c["s"].again(106100)
-	check(bool(cs["ok"]) and (cs["send"] as Array).size() == 4 and _kinds().filter(func(k: String) -> bool: return k == "act_report").size() == 2, "again: C says its newest message of each kind once more (its join and its report, to the two others)")
+	check(bool(cs["ok"]) and (cs["send"] as Array).size() == 4, "again: C says its newest message of each kind once more (its join and its report, to the two others)")
 	for item: Dictionary in cs["send"]:
 		check(room.has(String(item["to"])) and String(item["to"]) != String(c["id"]) and ["act_join", "act_report"].has(String((item["msg"] as Dictionary)["m"])), "again: each row is addressed to another phone of the room (%s)" % String((item["msg"] as Dictionary)["m"]))
 	_deliver(c, cs, 106110)
@@ -1258,7 +1582,7 @@ func _test_again() -> void:
 	router.put(String(b["id"]), stp)
 	router.drop(func(row: Dictionary) -> bool: return String(row["to"]) == String(c["id"]))
 	router.flush(107010)
-	check(a["s"].current()["end_at"] == 107500 and c["s"].current().get("end_at") == null, "again: B's stop reaches A and not C, which would go on")
+	check(a["s"].current()["end_at"] == 107500 and c["s"].current()["end_at"] != 107500, "again: B's stop reaches A and not C, which would go on")
 	check(bool(c["s"].buzzes(107600)), "again: control: C still buzzes at 107600")
 	var bs: Dictionary = b["s"].again(107100)
 	_deliver(b, bs, 107110)
@@ -1272,14 +1596,14 @@ func _test_again() -> void:
 	_deliver(c, c["s"].again(107300), 107310)
 	check(not a["s"].roster().has(c["id"]) and a["s"].roster() == b["s"].roster() and a["s"].results().has(c["id"]), "again: the leave is repaired on A, and the report C made before it is still kept")
 	# the same copies again change nothing
-	var before: Dictionary = _state_of(a["s"])
+	var before: Dictionary = _readers(a["s"])
 	var heard: Array = _deliver(c, c["s"].again(107400), 107410)
 	var all_held: bool = true
 	for h: Dictionary in heard:
-		if (String(h["m"]) == "act_join" or String(h["m"]) == "act_leave" or String(h["m"]) == "act_report") and bool(h["r"]["ok"]):
+		if bool(h["r"]["ok"]):
 			all_held = false
-	check(all_held and _state_of(a["s"]) == before, "again: a copy heard again is 'already held' and changes nothing, a join after a leave included")
-	# the starter says its start again; a phone that has it refuses the copy as replayed
+	check(all_held and _readers(a["s"]) == before, "again: a copy heard again is 'already held' and changes nothing, a join after a leave included")
+	# the starter says its start again; a phone that has it changes nothing
 	var sa: Dictionary = a["s"].again(107500)
 	var kinds: Array = []
 	for item: Dictionary in sa["send"]:
@@ -1288,9 +1612,9 @@ func _test_again() -> void:
 	var again_heard: Array = _deliver(a, sa, 107510)
 	var replayed: bool = true
 	for h: Dictionary in again_heard:
-		if String(h["m"]) == "act_start" and String(h["r"]["reason"]) != "replayed":
+		if String(h["m"]) == "act_start" and String(h["r"]["reason"]) != "already held":
 			replayed = false
-	check(replayed, "again: a start heard again is refused as replayed")
+	check(replayed, "again: a start heard again changes nothing")
 	# a phone that never got the start is repaired by it
 	_reset()
 	a = _phone(0)
@@ -1304,14 +1628,15 @@ func _test_again() -> void:
 	check(b["s"].phase(100050) == "idle" and c["s"].phase(100050) == "counting", "again: control: B never got the start")
 	_deliver(a, a["s"].again(100500), 100550)
 	check(b["s"].phase(100550) == "counting" and a["s"].roster() == _sorted([a["id"], b["id"], c["id"]]), "again: it is given on the next pump: B joins (an ally) and all three agree")
-	# a phone that left with no clock tells the room when it can
+	# a phone that left with no clock tells the room when it can, with the instant it last knew
 	var lv_blind: Dictionary = c["s"].leave(null)
 	check(bool(lv_blind["ok"]) and (lv_blind["send"] as Array).is_empty() and c["s"].phase(100600) == "left" and not bool(c["s"].buzzes(106000)), "again: a phone with no clock still leaves at once, and plays nothing")
 	check((c["s"].again(null)["send"] as Array).filter(func(i: Dictionary) -> bool: return String((i["msg"] as Dictionary)["m"]) == "act_leave").is_empty(), "again: and with still no clock there is no leave message to send")
 	var told: Dictionary = c["s"].again(100700)
 	_deliver(c, told, 100710)
 	check(not a["s"].roster().has(c["id"]) and a["s"].roster() == b["s"].roster(), "again: with a clock the leave is made and sent, and A and B drop C")
-	# nothing to say with no act, or for an offer that never said anything
+	check(a["s"].roster_at(100500).has(c["id"]) and not a["s"].roster_at(100600).has(c["id"]), "again: it carries the last instant C held (100550), not the retry's (100700)")
+	# nothing to say with no act
 	var fresh: Dictionary = _phone(3)
 	check((fresh["s"].again(100000)["send"] as Array).is_empty(), "again: a phone with no act says nothing")
 
@@ -1337,8 +1662,8 @@ func _test_allies_as_data() -> void:
 	check(none.my_id() == "" and not bool(none.start("song", _clock(1000), [_id(0), _id(1)], {"track": TRACK})["ok"]) and String(none.start("song", _clock(1000), [_id(0), _id(1)], {"track": TRACK})["reason"]) == "this phone holds no key", "allies: a phone with no key starts nothing")
 
 
-## What may leave: the body of a message is exact and clean; the 12-number and
-## 256-character limits apply to it, its signature envelope aside.
+## What may leave: the body of a message is exact and clean, and so is the whole
+## signed message, its envelope included.
 func _test_exact_args() -> void:
 	_reset()
 	var a: Dictionary = _phone(0)
@@ -1354,15 +1679,16 @@ func _test_exact_args() -> void:
 	var song_len: Dictionary = _start_fields(a["id"], "6".repeat(32), "song", 105000, 100000, room, {"track": TRACK})
 	song_len["len_ms"] = 180000
 	check(Act.message_error(_forge(Keys.key(0), song_len)) == "", "exact: a song's length in ms is a field of the start, not an arg")
-	# a text longer than 256 or a list of more than 12 numbers is no body of an act
-	var body_ok: Dictionary = {"m": "act_join", "v": 2, "by": a["id"], "act": "6".repeat(32), "t": 100000, "c": 2}
-	check(Clean.is_clean(body_ok), "exact: control: a join's body is clean")
 	check(Act.message_error(_forge(Keys.key(0), _start_fields(a["id"], "9".repeat(32), "song", 105000, 100000, room, {"track": "a".repeat(300)}))) == "not an act message", "exact: a 300-character track is no start")
-	# the signed envelope is longer than 256 characters and is not what Clean looks at
+	# the signed envelope is longer than 256 characters and is judged as what it is
 	var made: Dictionary = _forge(Keys.key(0), _start_fields(a["id"], "6".repeat(32), "song", 105000, 100000, room, {"track": TRACK}))
-	check(String(made["pk"]).length() > Clean.MAX_TEXT and String(made["sg"]).length() > Clean.MAX_TEXT and not Clean.is_clean(made), "exact: control: the envelope (pk, sg) is longer than 256 characters, so Clean on the whole message would refuse it")
+	check(String(made["pk"]).length() == Clean.PK_CHARS and String(made["sg"]).length() == Clean.SG_CHARS and Clean.PK_CHARS > Clean.MAX_TEXT and Clean.is_clean(made),
+		"exact: the envelope (pk 392, sg 344 characters) is longer than 256 characters and passes the boundary check as an envelope")
 	var rb: Dictionary = b["s"].hear(String(a["id"]), made, 100100)
-	check(bool(rb["ok"]) and bool(rb["joined"]), "exact: and the act's own check is on the body, so the signed message is taken")
+	check(bool(rb["ok"]) and bool(rb["joined"]), "exact: so the signed message is taken whole")
+	var smuggled: Dictionary = made.duplicate(true)
+	smuggled["data"] = String(made["pk"])
+	check(not Clean.is_clean(smuggled), "exact: the same 392 characters under any other name are refused")
 	_reset()
 	var a3: Dictionary = _phone(0)
 	var b3: Dictionary = _phone(1, [_id(0)])
@@ -1371,15 +1697,228 @@ func _test_exact_args() -> void:
 	_deliver(a3, sent, 100050)
 	_deliver(b3, b3["s"].report({"on_beat": true, "judged": 12}, 106000), 106010)
 	check(router.capture.size() >= 8, "exact: control: the exchange put %d messages on the wire" % router.capture.size())
-	# what the session sends is clean in body, at the limits
 	var bodies_ok: bool = true
 	for cap: Dictionary in router.capture:
-		var body: Dictionary = (cap["msg"] as Dictionary).duplicate(true)
-		body.erase("pk")
-		body.erase("sg")
-		if not Clean.is_clean(body):
+		if not Clean.is_clean(cap["msg"]):
 			bodies_ok = false
-	check(bodies_ok, "exact: every message sent in this test had a clean body")
+	check(bodies_ok, "exact: every message sent in this test passes the boundary check whole")
+
+
+# -- the property ----------------------------------------------------------------------
+
+## A script of three to five phones, the same whichever order its messages come in:
+## who is whose ally, whose own clock is good, and the steps: at each, a few
+## actions (starts of every kind, taps, leaves with and without a clock, reports,
+## stops), some phones with no clock, perhaps a pump (again) after it.
+func _plan(seed_value: int) -> Dictionary:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = seed_value
+	var n: int = 3 + rng.randi() % 3
+	var allies: Array = []
+	var good: Array = []
+	for i in n:
+		var mine: Array = []
+		for j in n:
+			if j != i and rng.randf() < 0.5:
+				mine.append(j)
+		allies.append(mine)
+		good.append(rng.randf() < 0.75)
+	var steps: Array = []
+	var count: int = 7 + rng.randi() % 3
+	for k in count:
+		var actions: Array = []
+		for a in 1 + rng.randi() % 3:
+			var roll: float = rng.randf()
+			var act: Dictionary = {"p": rng.randi() % n}
+			if roll < 0.22:
+				act["type"] = "start"
+				act["kind"] = ["rhythm", "song", "shot"][rng.randi() % 3]
+				act["len"] = 3000 + 500 * (rng.randi() % 10)
+				act["period"] = 500 + 100 * (rng.randi() % 16)
+			elif roll < 0.38:
+				act["type"] = "tap"
+				act["q"] = (int(act["p"]) + 1 + rng.randi() % (n - 1)) % n
+			elif roll < 0.45:
+				act["type"] = "leave"
+			elif roll < 0.51:
+				act["type"] = "leave_blind"
+			elif roll < 0.75:
+				act["type"] = "report"
+				act["on_beat"] = rng.randf() < 0.5
+				act["judged"] = rng.randi() % 20
+				act["spread"] = rng.randi() % 30000
+				act["covered"] = rng.randf() < 0.5
+			elif roll < 0.86:
+				act["type"] = "stop"
+			else:
+				act["type"] = "pump"
+			actions.append(act)
+		var blind: Array = []
+		for i in n:
+			if rng.randf() < 0.12:
+				blind.append(i)
+		steps.append({"actions": actions, "blind": blind, "pump_after": rng.randf() < 0.2})
+	return {"seed": seed_value, "n": n, "allies": allies, "good": good, "steps": steps}
+
+
+## One run of a script: fresh phones, the script's actions at its instants, and
+## the messages delivered in the order `delivery_seed` picks, some twice. Returns
+## the readers of every phone and what happened (for the coverage count).
+func _run(plan: Dictionary, delivery_seed: int) -> Dictionary:
+	_reset()
+	var n: int = int(plan["n"])
+	var ps: Array = []
+	for i in n:
+		var ally_ids: Array = []
+		for j: int in plan["allies"][i]:
+			ally_ids.append(_id(j))
+		ps.append(_phone(i, ally_ids, [], OWN_OK if bool(plan["good"][i]) else OWN_BAD))
+	var members: Array = _members(ps)
+	var drng: RandomNumberGenerator = RandomNumberGenerator.new()
+	drng.seed = delivery_seed
+	var made: Dictionary = {"starts": 0, "left": 0, "left_blind": 0, "reports": 0, "stops": 0}
+	var k: int = 0
+	for step: Dictionary in plan["steps"]:
+		var now: int = 100000 + k * 1500
+		k += 1
+		router.nows = {}
+		for i: int in step["blind"]:
+			router.nows[ps[i]["id"]] = null
+		for act: Dictionary in step["actions"]:
+			var p: Dictionary = ps[int(act["p"])]
+			var nowp: Variant = null if (step["blind"] as Array).has(int(act["p"])) else float(now)
+			var status: Dictionary = {"ready": nowp != null, "instant_ms": nowp}
+			var r: Dictionary = {}
+			match String(act["type"]):
+				"start":
+					var args: Dictionary = {}
+					match String(act["kind"]):
+						"rhythm":
+							args = {"period_ms": int(act["period"])}
+						"song":
+							args = {"track": TRACK}
+					r = p["s"].start(String(act["kind"]), status, members, args, p["own"], -1, int(act["len"]))
+					if bool(r["ok"]):
+						made["starts"] += 1
+				"tap":
+					r = p["s"].join_ally(ps[int(act["q"])]["id"], nowp, p["own"])
+				"leave":
+					r = p["s"].leave(nowp)
+					if bool(r["ok"]):
+						made["left"] += 1
+				"leave_blind":
+					r = p["s"].leave(null)
+					if bool(r["ok"]):
+						made["left_blind"] += 1
+				"report":
+					var cur: Dictionary = p["s"].current(nowp)
+					var result: Dictionary = {}
+					if not cur.is_empty() and String(cur["kind"]) == "rhythm":
+						result = {"on_beat": bool(act["on_beat"]), "judged": int(act["judged"])}
+					elif not cur.is_empty() and String(cur["kind"]) == "shot":
+						result = {"spread_us": int(act["spread"]), "covered": bool(act["covered"])}
+					r = p["s"].report(result, nowp)
+					if bool(r["ok"]):
+						made["reports"] += 1
+				"stop":
+					r = p["s"].stop(nowp)
+					if bool(r["ok"]) and not bool(r.get("repeat", false)):
+						made["stops"] += 1
+				"pump":
+					for qi in n:
+						router.put(String(ps[qi]["id"]), ps[qi]["s"].again(null if (step["blind"] as Array).has(qi) else float(now)))
+			if r.has("send"):
+				router.put(String(p["id"]), r)
+		router.flush_random(drng, float(now))
+		if bool(step["pump_after"]):
+			for i in n:
+				router.put(String(ps[i]["id"]), ps[i]["s"].again(null if (step["blind"] as Array).has(i) else float(now + 100)))
+			router.flush_random(drng, float(now + 100))
+	# the last pump: every phone has its clock, and says again what it has said
+	router.nows = {}
+	var final_now: float = float(100000 + k * 1500)
+	for i in n:
+		router.put(String(ps[i]["id"]), ps[i]["s"].again(final_now))
+	router.flush_random(drng, final_now)
+	var readers: Array = []
+	for i in n:
+		readers.append(_readers(ps[i]["s"]))
+	return {"readers": readers, "made": made}
+
+
+## Which reader first differs between two runs of one script: "" for none.
+func _first_difference(a: Array, b: Array) -> String:
+	for i in a.size():
+		var ra: Dictionary = a[i]
+		var rb: Dictionary = b[i]
+		for key: String in ra:
+			if ra[key] != rb.get(key):
+				return "phone %d, %s: %s != %s" % [i, key, str(ra[key]).substr(0, 300), str(rb.get(key)).substr(0, 300)]
+	return ""
+
+
+## THE PROPERTY (section 6 of the task). 200 seeded scripts; each is run twice, the
+## messages of each run delivered in a different seeded order with duplicates; on
+## every phone every reader, at three instants, must be equal between the two
+## runs. A failure prints the seed.
+func _test_convergence() -> void:
+	var started: int = Time.get_ticks_msec()
+	var bad: Array = []
+	var shown: int = 0
+	var seen: Dictionary = {"scripts_with_start": 0, "lost": 0, "cancelled": 0, "results": 0, "left": 0, "left_blind": 0, "stops": 0, "joined_two": 0, "shot": 0, "offered": 0}
+	var held_total: int = 0
+	for i in SCRIPTS:
+		var plan: Dictionary = _plan(1000 + i)
+		var one: Dictionary = _run(plan, 7 * (1000 + i) + 1)
+		var two: Dictionary = _run(plan, 11 * (1000 + i) + 2)
+		var diff: String = _first_difference(one["readers"], two["readers"])
+		if diff != "":
+			bad.append(1000 + i)
+			if shown < 3:
+				shown += 1
+				print("FAIL: convergence seed %d: %s" % [1000 + i, diff])
+		var made: Dictionary = one["made"]
+		if int(made["starts"]) > 0:
+			seen["scripts_with_start"] += 1
+		if int(made["left"]) > 0:
+			seen["left"] += 1
+		if int(made["left_blind"]) > 0:
+			seen["left_blind"] += 1
+		if int(made["stops"]) > 0:
+			seen["stops"] += 1
+		var any_lost: bool = false
+		var any_cancel: bool = false
+		var any_result: bool = false
+		var any_two: bool = false
+		var any_shot: bool = false
+		var any_offer: bool = false
+		for r: Dictionary in one["readers"]:
+			held_total += (r["held"] as Array).size()
+			for t: int in INSTANTS:
+				if not (r["lost%d" % t] as Array).is_empty():
+					any_lost = true
+				var cur: Dictionary = r["current%d" % t]
+				if not cur.is_empty():
+					if bool(cur["cancelled"]):
+						any_cancel = true
+					if String(cur["kind"]) == "shot" and (r["roster%d" % t] as Array).size() >= 2:
+						any_shot = true
+					if String(cur["state"]) == "offered":
+						any_offer = true
+				if not (r["results%d" % t] as Dictionary).is_empty():
+					any_result = true
+				if (r["roster%d" % t] as Array).size() >= 2:
+					any_two = true
+		for pair: Array in [["lost", any_lost], ["cancelled", any_cancel], ["results", any_result], ["joined_two", any_two], ["shot", any_shot], ["offered", any_offer]]:
+			if bool(pair[1]):
+				seen[pair[0]] += 1
+	check(bad.is_empty(), "convergence: %d seeded scripts of three to five phones, each delivered in two different seeded orders with duplicates: every reader equal on every phone at three instants (failing seeds: %s)" % [SCRIPTS, str(bad)])
+	print("convergence coverage: %s, %d messages held in all, %d ms" % [str(seen), held_total, Time.get_ticks_msec() - started])
+	check(int(seen["scripts_with_start"]) >= 150 and int(seen["lost"]) >= 20 and int(seen["cancelled"]) >= 20 and int(seen["results"]) >= 30 and int(seen["left"]) >= 20 and int(seen["left_blind"]) >= 10 and int(seen["joined_two"]) >= 80 and int(seen["shot"]) >= 10 and int(seen["offered"]) >= 20,
+		"convergence: the scripts are not empty: starts, lost acts, cancels, kept results, leaves with and without a clock, rosters of two or more, shots taken by two or more, offers (%s)" % str(seen))
+	# the same script run twice in the SAME order gives the same answers too (the run itself is deterministic)
+	var plan0: Dictionary = _plan(1000)
+	check(_first_difference(_run(plan0, 5)["readers"], _run(plan0, 5)["readers"]) == "", "convergence: control: one script, one delivery order, run twice: identical")
 
 
 func _test_source() -> void:

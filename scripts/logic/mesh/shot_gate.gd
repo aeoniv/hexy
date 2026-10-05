@@ -3,11 +3,18 @@ extends RefCounted
 ## gate, the frame nearest the instant, and the moment's record.
 ##
 ## The camera, the shutter and the clips are not here (they are the lens
-## plugin's and the shell's). What is here is three decisions that need no
+## plugin's and the shell's). What is here is a few decisions that need no
 ## device:
-##   arm()      may the starter's tap arm a take two seconds ahead? Refused,
-##              naming the phone, while any phone's clock is over 1 ms of
-##              jitter or over 5 minutes old.
+##   clock_problem()  what is wrong with ONE phone's clock reading (over 1 ms of
+##              jitter, over 5 minutes old, none): each phone judges its own at
+##              its own join, the starter at its start (act_session.gd), with
+##              the reading own_quality() makes from room_clock.gd's answers.
+##   instant()  the take's instant: the starter's, plus two seconds.
+##   arm()      the same gate asked of several phones at once, naming the late
+##              one(s): the standalone refusal of the first prototype's rig. The
+##              act session no longer asks it (the starter does not judge
+##              anyone else's clock); it stays for a caller that holds every
+##              phone's reading.
 ##   nearest()  of one phone's frames, which one is nearest the instant, and by
 ##              how much (the spread).
 ##   moment()   the record: who took part, the instant, each phone's spread.
@@ -132,6 +139,31 @@ static func clock_problem(q: Variant) -> String:
 	if float(age) > float(MAX_CLOCK_AGE_MS):
 		return "a clock measured %d minutes ago" % int(float(age) / 60000.0)
 	return ""
+
+
+## THIS PHONE'S OWN READING of the room's clock, the one it judges itself by
+## (the starter at its start, every other phone at its own join): from
+## room_clock.gd's answers. `ready`: status().ready. `readings`: offset(who, now)
+## for every other member of the room, each as the clock gave it ({} when it holds
+## none). -> {"ok": ready and every reading is held and ready, "jitter_ms": the
+## largest spread_ms, "age_ms": the largest age_ms}; with a clock that is not
+## ready, no other member, or any reading missing or not ready: {"ok": false}
+## alone (nothing is filled in, and clock_problem() says no clock).
+static func own_quality(ready: bool, readings: Array) -> Dictionary:
+	if not ready or readings.is_empty():
+		return {"ok": false}
+	var jitter: float = 0.0
+	var age: float = 0.0
+	for r: Variant in readings:
+		if not r is Dictionary or (r as Dictionary).is_empty() or not bool((r as Dictionary).get("ready", false)):
+			return {"ok": false}
+		var spread: Variant = (r as Dictionary).get("spread_ms", null)
+		var old: Variant = (r as Dictionary).get("age_ms", null)
+		if not (spread is int or spread is float) or not is_finite(float(spread)) or not (old is int or old is float) or not is_finite(float(old)):
+			return {"ok": false}
+		jitter = maxf(jitter, float(spread))
+		age = maxf(age, float(old))
+	return {"ok": true, "jitter_ms": jitter, "age_ms": age}
 
 
 ## An id as a person is told it (the first eight characters, as the source's

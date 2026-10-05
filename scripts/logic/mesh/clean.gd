@@ -37,12 +37,17 @@ extends RefCounted
 ##                packed array of numbers is refused at any length, as in the
 ##                originals.
 ##   MAX_TEXT     a text (a value or a key) of more than 256 characters is
-##                refused. NOTE for the wiring lane: a signature envelope
-##                (public key about 392 characters, signature 344) is longer
-##                than that, so the signed envelope is not checked here as a
-##                text: act_session.gd checks the body of a message, that is,
-##                without its "pk" and "sg", and a wallet entry or a match
-##                wish, which carry the same two, must be checked the same way.
+##                refused.
+## THE SIGNED ENVELOPE. The port's signing (journal/tangle.gd: RSA-2048, SHA-256)
+## puts two fields in every signed thing (a wallet entry, a match wish, an act's
+## message): "pk", the public key as base64 of its 294 bytes (392 characters),
+## and "sg", the signature as base64 of its 256 bytes (344 characters). They are
+## longer than MAX_TEXT, so they are judged as what they are: under the exact
+## field names "pk" and "sg" (at any depth: a wallet entry sits in a list), a
+## text passes only when it is the canonical base64 of exactly that many bytes
+## (the length and the alphabet the signing gives), and a "pk" also only when it
+## parses as a public key. Anything else of that length, under those names or any
+## other, is refused as before. So a signed message can be checked whole.
 ##
 ## THE TWO NAMED EXCEPTIONS are never guessed from a value. The caller passes
 ## an allowance, built with allowance(): its kind ("song" or "shot") and the ids
@@ -55,6 +60,8 @@ extends RefCounted
 ## destination). A malformed allowance is no allowance. WHO MAY HOLD AN
 ## ALLOWANCE (that a song piece is a song's, a clip a shot's) is the caller's:
 ## this file only keeps what is not allowed from leaving.
+
+const Tangle := preload("res://scripts/logic/journal/tangle.gd")
 
 const IMAGE := "image"
 const AUDIO := "audio"
@@ -72,6 +79,21 @@ const MAX_NUMBERS := 12
 ## A text longer than this many characters is refused (the coordinator's number;
 ## see above).
 const MAX_TEXT := 256
+## The signed envelope's fields (see above): "pk" is 294 bytes, 392 characters of
+## base64; "sg" is Tangle.SIG_BYTES (256) bytes, 344 characters.
+const FIELD_PK := "pk"
+const FIELD_SG := "sg"
+const PK_BYTES := 294
+const PK_CHARS := 392
+const SG_CHARS := 344
+
+## Public keys already seen to parse (a cache: the answer is the same every time).
+static var _keys_ok: Dictionary = {}
+## The base64 alphabet and its padding, and the first four bytes of a 2048-bit
+## RSA public key in DER (SEQUENCE, 0x122 long): checked before anything is
+## decoded or parsed, so a text that is not a key is refused quietly.
+static var _base64: RegEx = null
+const DER_HEAD: PackedByteArray = [0x30, 0x82, 0x01, 0x22]
 
 ## The key names (parts of a key, lower case) and what each one is.
 const KEY_PARTS: Dictionary = {
@@ -178,6 +200,8 @@ static func _walk(value: Variant, path: String, depth: int, permit: Array) -> St
 		TYPE_DICTIONARY:
 			var d: Dictionary = value
 			for k: Variant in d:
+				if k is String and (String(k) == FIELD_PK or String(k) == FIELD_SG) and _envelope_ok(String(k), d[k]):
+					continue
 				var name: String = str(k).to_lower()
 				if name.length() > MAX_TEXT and not permit.has(EITHER):
 					return "%s is a key of %d characters, more than %d" % [_join(path, name.substr(0, 16) + "..."), name.length(), MAX_TEXT]
@@ -210,6 +234,35 @@ static func _walk(value: Variant, path: String, depth: int, permit: Array) -> St
 	if cls != "" and not permit.has(cls):
 		return "%s is %s (%s)" % [where, _shape(cls), type_string(typeof(value))]
 	return ""
+
+
+## Is `value` what the signed envelope's field `field` ("pk" or "sg") is: the
+## canonical base64 of exactly its bytes, and a "pk" a public key that parses.
+static func _envelope_ok(field: String, value: Variant) -> bool:
+	if not value is String:
+		return false
+	var s: String = value
+	var pk: bool = field == FIELD_PK
+	if s.length() != (PK_CHARS if pk else SG_CHARS):
+		return false
+	if _base64 == null:
+		_base64 = RegEx.new()
+		_base64.compile("^[A-Za-z0-9+/]+={0,2}$")
+	if _base64.search(s) == null:
+		return false
+	var raw: PackedByteArray = Marshalls.base64_to_raw(s)
+	if raw.size() != (PK_BYTES if pk else Tangle.SIG_BYTES) or Marshalls.raw_to_base64(raw) != s:
+		return false
+	if pk and raw.slice(0, 4) != DER_HEAD:
+		return false
+	if pk and not _keys_ok.has(s):
+		var key: CryptoKey = CryptoKey.new()
+		if key.load_from_string(Tangle.to_pem(s), true) != OK:
+			return false
+		if _keys_ok.size() >= 64:
+			_keys_ok.clear()
+		_keys_ok[s] = true
+	return true
 
 
 ## How many numbers (an int or a float, not a bool) `value` holds below it, at
