@@ -468,7 +468,43 @@ static func pick_for_phone() -> Dictionary:
 static func pack_for(tier: String) -> Dictionary:
 	if PACKS.has(tier):
 		return PACKS[tier]
+	if BODY_PACKS.has(tier):
+		return BODY_PACKS[tier]
 	return {}
+
+
+# -- THE FINDER'S MODEL (pv2) --------------------------------------------------
+##
+## The body plugin's look and find (ixbody IxFinder.kt) read their detector from
+## getExternalFilesDir(null)/models/, which is get_external_storage_dir() +
+## "/models" here; with no file there they answer `model_missing`. The original
+## (D:/GitHub/hexy scripts/brain/model_fetch.gd, key "finder") fetched it on
+## the phone from Google's MediaPipe model bucket; this is the same road, through
+## the one fetcher (ModelFetch.ensure(TIER_FINDER)), checked before the rename.
+## Not a size the gate picks (PACKS): a pack of its own, never a chat tier.
+##
+## Which file: IxFinder.kt takes the first of efficientdet_lite2.tflite,
+## efficientdet_lite0.tflite that exists. The original lists the lite2 (7,515,971
+## bytes) but no digest of it, and no copy of it is on the build machine, so it
+## cannot be checked before the rename and is left out (never a made-up digest).
+## The lite0 is the one the first prototype's Gradle task fetched from this very
+## address into its APK (D:/GitHub/ix64-hexy android_plugin/ixbody/build.gradle.kts,
+## the copy in its src/main/assets): its size and SHA-256 are that copy's.
+const TIER_FINDER := "finder"
+## What a digest rests on when it is not Hugging Face's: the SHA-256 of the copy
+## the first prototype's build fetched from the same address.
+const PROOF_PROTOTYPE_COPY := "prototype_copy"
+const BODY_PACKS := {
+	TIER_FINDER: {
+		"repo": "mediapipe-models/object_detector/efficientdet_lite0/int8/1",
+		"base_url": "https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/",
+		"dir": "models",
+		"files": [
+			{"name": "efficientdet_lite0.tflite", "bytes": 4602795, "proof": PROOF_PROTOTYPE_COPY,
+				"sha256": "0720bf247bd76e6594ea28fa9c6f7c5242be774818997dbbeffc4da460c723bb"},
+		],
+	},
+}
 
 
 ## The bytes of a pack's files in all; -1 when any file's size is not known.
