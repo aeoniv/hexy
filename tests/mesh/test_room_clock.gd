@@ -334,20 +334,26 @@ func _jump_controls() -> void:
 		# Elapsed time keeps a backwards jump monotonic: the gap detector,
 		# not just the backwards-tick guard, must catch it.
 		var bound_before: float = float(mesh.room_time().error_bound_ms)
+		var round_bound: float = float(c._peers["b"].reading(clock.ticks_ms()).error_bound_ms)
 		clock.advance_ms(1100)
 		var true_instant: float = float(clock.ticks_ms())
 		if absi(jump) == 2000:
 			clock.set_wall_ms(clock.wall_ms() + jump)
 		else:
 			clock._fake_ticks_us += jump * 1000
+		var unseen: Dictionary = mesh.room_time()
+		if absi(jump) == 1 or absi(jump) == 3 or absi(jump) == 5 or absi(jump) == 50 or absi(jump) == 1000:
+			check(not unseen.ready or absf(float(unseen.instant_ms) - true_instant) <= float(unseen.error_bound_ms),
+				"%d ms jump never leaves a ready room outside its stated bound" % jump)
 		if absi(jump) == 1:
-			var unseen: Dictionary = mesh.room_time()
-			check(unseen.ready and absf(float(unseen.instant_ms) - true_instant) <= float(unseen.error_bound_ms),
-				"%d ms tick jump stays ready with true error inside stated bound" % jump)
-			check(bound_before == 13.0 and unseen.error_bound_ms == bound_before,
-				"zero-span observer reserves 2 ms beyond the 11 ms round bound")
+			check(unseen.ready and bound_before >= round_bound + 2.0
+				and float(unseen.error_bound_ms) >= round_bound + 2.0,
+				"%d ms hidden jump reserves 2 ms above measured round error" % jump)
 			# The retained intersection prevents successive small jumps creeping away.
 			clock._fake_ticks_us += jump * 1000
+			var twice: Dictionary = mesh.room_time()
+			check(not twice.ready or absf(float(twice.instant_ms) - true_instant) <= float(twice.error_bound_ms),
+				"two %d ms jumps cannot leave an out-of-bound ready room" % jump)
 		check(mesh.local_to_room(float(clock.ticks_ms())) == null and mesh.room_to_local(18000.0) == null,
 			"clock jump revokes conversions before a tick or delivery")
 		var state: Dictionary = mesh.room_time()

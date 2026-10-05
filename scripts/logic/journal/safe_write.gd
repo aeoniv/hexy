@@ -49,10 +49,15 @@ static func write_json(path: String, data: Variant) -> bool:
 	var abs_path := ProjectSettings.globalize_path(path)
 	var abs_bak := ProjectSettings.globalize_path("%s.bak" % path)
 
-	# Keep the last good copy as .bak before the target is replaced.
+	# A recovered backup is the only readable old copy. Do not rotate an
+	# unreadable primary over it while the replacement is still in flight.
 	if FileAccess.file_exists(abs_path):
-		_remove_if_exists(abs_bak)
-		if DirAccess.rename_absolute(abs_path, abs_bak) != OK:
+		if bool(_try_read(path).get("ok", false)):
+			_remove_if_exists(abs_bak)
+			if DirAccess.rename_absolute(abs_path, abs_bak) != OK:
+				_remove_if_exists(abs_tmp)
+				return false
+		elif FileAccess.file_exists(abs_bak) and not bool(_try_read("%s.bak" % path).get("ok", false)):
 			_remove_if_exists(abs_tmp)
 			return false
 

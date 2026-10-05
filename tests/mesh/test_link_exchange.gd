@@ -95,6 +95,7 @@ func _initialize() -> void:
 	_skill(dir)
 	_late_teacher(dir)
 	_review(dir)
+	_failed_start_retry(dir)
 	_air_mesh(dir)
 	Clock.use(null)
 	Keys.release(dir)
@@ -285,6 +286,32 @@ func _late_teacher(dir: String) -> void:
 	check(bool(pack_ask.get("ok", false)) and learner.balance(learner.me) == before_pack
 		and learner_store.by_name("pack").is_empty(),
 		"incompatible full record never charges the learner")
+
+
+func _failed_start_retry(dir: String) -> void:
+	var learner_path: String = dir.path_join("retry_wallet.json")
+	var learner := Tangle.new("retry learner", Keys.key(4), learner_path)
+	var teacher := Tangle.new("retry teacher", Keys.key(3))
+	check(bool(learner.mint({"kind": "sensed", "addon": "test", "line": 1},
+		{"frame": "local_day", "day": 9000}).get("ok", false)), "retry learner mints a saved coin")
+	check(bool(learner.pay(teacher.me, "paid skill", [teacher.me]).get("ok", false)),
+		"payment is saved before the exchange start fails")
+	var pair: Dictionary = _pair(learner, teacher)
+	var outgoing := WalletExchange.new(pair.a, learner)
+	var incoming := WalletExchange.new(pair.b, teacher)
+	learner.path = dir  # An existing directory refuses the run-counter save once.
+	outgoing.begin(teacher.me)
+	check(learner.exchange_run == 0 and outgoing._start_pending.has(teacher.me)
+		and outgoing._out.is_empty() and (pair.wire as Wire).queue.is_empty(),
+		"failed counter save retains one requested run without sending it")
+	learner.path = learner_path
+	outgoing.retry(teacher.me)  # Next tick; no new entry and no reconnect.
+	(pair.wire as Wire).flush(1000)
+	check(teacher.balance(teacher.me) == 1 and teacher.has(String(learner.order().back()))
+		and learner.exchange_run == 1 and outgoing._start_pending.is_empty(),
+		"next retry propagates saved payment after storage recovers")
+	check(outgoing._out.is_empty() and (pair.wire as Wire).queue.is_empty(),
+		"retry completes one run with no overlapping exchange")
 
 
 func _review(dir: String) -> void:

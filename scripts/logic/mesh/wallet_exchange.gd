@@ -18,6 +18,7 @@ var _in: Dictionary = {}
 var _highest_run: Dictionary = {}
 var _linked: Dictionary = {}
 var _again: Dictionary = {}
+var _start_pending: Dictionary = {}
 var _taking_from: String = ""
 var sent: int = 0
 
@@ -38,7 +39,9 @@ func begin(peer: String) -> void:
 		return
 	var run: int = web.next_exchange_run()
 	if run < 0:
+		_start_pending[peer] = true
 		return
+	_start_pending.erase(peer)
 	_out[peer] = {"ids": web.order(), "page": 0, "entries": [], "at": 0, "pending": {}, "run": run}
 	_summary(peer)
 
@@ -50,6 +53,9 @@ func _linked_begin(peer: String) -> void:
 
 
 func retry(peer: String) -> void:
+	if _start_pending.has(peer) and not _out.has(peer) and _is_linked(peer):
+		begin(peer)
+		return
 	if _out.has(peer):
 		var pending: Dictionary = (_out[peer] as Dictionary).get("pending", {})
 		if not pending.is_empty():

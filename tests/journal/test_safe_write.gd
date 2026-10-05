@@ -34,6 +34,7 @@ func _initialize() -> void:
 	_round_trip()
 	_corrupt_main_falls_back_to_backup()
 	_replacement_stops_recover()
+	_recovered_write_stops_recover()
 	_failed_write_leaves_no_partial_file()
 	_read_missing_file_is_not_ok()
 
@@ -129,6 +130,48 @@ func _replacement_stops_recover() -> void:
 		"unreadable replacement recovers the paid stage")
 	_check(SafeWrite.write_json(path, paid) and SafeWrite.read_json(path).get("value") == paid,
 		"completed replacement reads the paid stage")
+
+
+func _recovered_write_stops_recover() -> void:
+	var paid := {"paid": "pending skill"}
+	var next := {"paid": "replacement"}
+	for stop in range(3):
+		_clean()
+		_check(SafeWrite.write_json(path, paid), "paid stage starts recovery stop %d" % stop)
+		var abs_path: String = ProjectSettings.globalize_path(path)
+		var abs_bak: String = ProjectSettings.globalize_path(path + ".bak")
+		_check(DirAccess.rename_absolute(abs_path, abs_bak) == OK,
+			"paid stage is backed up for recovery stop %d" % stop)
+		var f := FileAccess.open(path, FileAccess.WRITE)
+		f.store_string("{unreadable")
+		f.close()
+		var recovered: Dictionary = SafeWrite.read_json(path)
+		_check(bool(recovered.get("used_backup", false)) and recovered.get("value") == paid,
+			"restart recovers paid stage before replacement stop %d" % stop)
+		f = FileAccess.open(path + ".tmp", FileAccess.WRITE)
+		f.store_string(JSON.stringify(next))
+		f.flush()
+		f.close()
+		if stop >= 1:
+			DirAccess.remove_absolute(abs_path)
+		if stop >= 2:
+			DirAccess.rename_absolute(ProjectSettings.globalize_path(path + ".tmp"), abs_path)
+		var restarted: Dictionary = SafeWrite.read_json(path)
+		_check(bool(restarted.get("ok", false)) and
+			restarted.get("value") == (next if stop == 2 else paid),
+			"restart after recovered write step %d reads the last installed value" % stop)
+		_check(SafeWrite.read_json(path + ".bak").get("value") == paid,
+			"recovered backup remains readable through step %d" % stop)
+	_clean()
+	SafeWrite.write_json(path, paid)
+	DirAccess.rename_absolute(ProjectSettings.globalize_path(path), ProjectSettings.globalize_path(path + ".bak"))
+	var actual_file := FileAccess.open(path, FileAccess.WRITE)
+	actual_file.store_string("{unreadable")
+	actual_file.close()
+	_check(bool(SafeWrite.read_json(path).get("used_backup", false)), "actual write starts after backup recovery")
+	_check(SafeWrite.write_json(path, next) and SafeWrite.read_json(path).get("value") == next
+		and SafeWrite.read_json(path + ".bak").get("value") == paid,
+		"actual recovered write installs replacement without destroying paid backup")
 
 
 func _failed_write_leaves_no_partial_file() -> void:
