@@ -134,6 +134,8 @@ const OWN: PackedStringArray = [
 	"res://tests/senses/test_addon_wificsi.gd",
 	"res://tests/senses/test_addon_ecoloc.gd",
 	"res://tests/senses/test_addon_bus_example.gd",
+	"res://tests/brain/test_partial_body.gd",
+	"res://tests/senses/test_addon_reading_isolation.gd",
 ]
 
 var failed: bool = false

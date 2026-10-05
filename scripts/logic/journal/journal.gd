@@ -31,6 +31,7 @@ var _by_time: Array[Dictionary] = []
 var _pending: Dictionary = {}
 var _last_by_line: Dictionary = {}
 var archive_reads: int = 0
+var _newest_feed_ms: int = -1
 
 
 func _init(p_receipts: Object = null) -> void:
@@ -61,12 +62,22 @@ func _init(p_receipts: Object = null) -> void:
 		if log == null:
 			_feed_error = "feed history could not be read"
 			return
+		var ends_on_line: bool = false
+		if log.get_length() > 0:
+			log.seek(log.get_length() - 1)
+			ends_on_line = log.get_8() == 10
+			log.seek(0)
+		var torn_at: int = -1
 		while not log.eof_reached():
+			var line_at: int = log.get_position()
 			var line: String = log.get_line()
 			if line.is_empty() and log.eof_reached():
 				break
 			var event: Variant = JSON.parse_string(line)
 			if not event is Dictionary:
+				if log.eof_reached() and not ends_on_line and line.begins_with("{") and not line.ends_with("}"):
+					torn_at = line_at
+					break # The last write was torn; the next append starts a fresh line.
 				_feed_error = "feed history is malformed"
 				break
 			if event.has("_applied"):
@@ -84,8 +95,15 @@ func _init(p_receipts: Object = null) -> void:
 				_feed_error = "feed history is malformed"
 				break
 		log.close()
+		if torn_at >= 0:
+			var repair: FileAccess = FileAccess.open(log_path, FileAccess.READ_WRITE)
+			if repair == null or repair.resize(torn_at) != OK:
+				_feed_error = "feed history could not be repaired"
+			if repair != null:
+				repair.close()
 		if _feed_error != "":
 			return
+	_prune_feed_cache()
 
 
 func _feed_path() -> String:
@@ -103,6 +121,12 @@ func _append_feed_event(event: Dictionary) -> bool:
 	if file == null:
 		return false
 	file.seek_end()
+	if file.get_position() > 0:
+		file.seek(file.get_length() - 1)
+		if file.get_8() != 10:
+			file.seek_end()
+			file.store_8(10)
+	file.seek_end()
 	file.store_line(JSON.stringify(event))
 	file.flush()
 	var ok: bool = file.get_error() == OK
@@ -118,6 +142,7 @@ func _cache_feed(row: Dictionary) -> void:
 	if not _last_by_line.has(line) or int(row.time_ms) >= int((_last_by_line[line] as Dictionary).time_ms):
 		_last_by_line[line] = row
 	var at: int = int(row.time_ms)
+	_newest_feed_ms = maxi(_newest_feed_ms, at)
 	var lo: int = 0
 	var hi: int = _by_time.size()
 	while lo < hi:
@@ -125,6 +150,14 @@ func _cache_feed(row: Dictionary) -> void:
 		if int(_by_time[mid].time_ms) <= at: lo = mid + 1
 		else: hi = mid
 	_by_time.insert(lo, row)
+
+func _prune_feed_cache() -> void:
+	var cutoff: int = _newest_feed_ms - 86_400_000
+	while not _by_time.is_empty() and int(_by_time[0].time_ms) < cutoff:
+		var row: Dictionary = _by_time.pop_front()
+		var cid: String = String(row.completion_id)
+		if not _pending.has(cid) and _last_by_line.get(int(row.line)) != row:
+			_by_id.erase(cid)
 
 func last_feed_time(key: String) -> Variant:
 	for row: Dictionary in _last_by_line.values():
@@ -217,6 +250,7 @@ func _sign_feed(row: Dictionary) -> Dictionary:
 	if not _append_feed_event(row):
 		return {"ok": false, "reason": "feed_write_failed"}
 	_cache_feed(row)
+	_prune_feed_cache()
 	# This is only the bounded receipt view; the history above is authoritative.
 	receipts.records.append(row)
 	while receipts.records.size() > 500:
@@ -236,6 +270,9 @@ func find(completion_id: String) -> Dictionary:
 	for r in receipts.records:
 		if String((r as Dictionary).get("completion_id", "")) == completion_id:
 			return r as Dictionary
+	for r: Dictionary in _archive_rows():
+		if String(r.get("completion_id", "")) == completion_id:
+			return r
 	return {}
 
 
@@ -283,8 +320,44 @@ func feeds_since(wall_ms: int) -> Variant:
 		return null
 	if receipts == null:
 		return out
+	if wall_ms < _newest_feed_ms - 86_400_000:
+		for row: Dictionary in _archive_rows():
+			if int(row.time_ms) >= wall_ms:
+				out.push_front(row.duplicate(true))
+		return out
 	for i in range(_first_feed_since(wall_ms), _by_time.size()):
 		out.push_front(_by_time[i].duplicate(true))
+	return out
+
+func _archive_rows() -> Array[Dictionary]:
+	var rows: Dictionary = {}
+	var path: String = _feed_path()
+	if FileAccess.file_exists(path):
+		archive_reads += 1
+		var loaded: Dictionary = SafeWrite.read_json(path)
+		if bool(loaded.get("ok", false)) and loaded.get("value") is Array:
+			for row: Dictionary in loaded.value:
+				rows[String(row.completion_id)] = row
+	var log_path: String = _feed_log_path()
+	if FileAccess.file_exists(log_path):
+		archive_reads += 1
+		var log: FileAccess = FileAccess.open(log_path, FileAccess.READ)
+		while not log.eof_reached():
+			var event: Variant = JSON.parse_string(log.get_line())
+			if not event is Dictionary:
+				continue
+			if event.has("_applied"):
+				var cid: String = String(event._applied)
+				if rows.has(cid):
+					(rows[cid] as Dictionary)["applied"] = true
+					(rows[cid] as Dictionary)["applied_at_ms"] = int(event.get("at_ms", 0))
+			elif _valid_feed_row(event):
+				rows[String(event.completion_id)] = event
+		log.close()
+	var out: Array[Dictionary] = []
+	for row: Dictionary in rows.values():
+		out.append(row)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.time_ms) < int(b.time_ms))
 	return out
 
 func _first_feed_since(wall_ms: int) -> int:
@@ -301,6 +374,11 @@ func today_figure(wall_ms: int) -> Variant:
 	if _feed_error != "":
 		return null
 	var bits: int = 0
+	if wall_ms < _newest_feed_ms:
+		for row: Dictionary in _archive_rows():
+			if int(row.time_ms) > wall_ms - 86_400_000 and int(row.time_ms) <= wall_ms:
+				bits |= 1 << (int(row.line) - 1)
+		return bits
 	for i in range(_first_feed_since(wall_ms - 86_400_000), _first_feed_since(wall_ms + 1)):
 		var row: Dictionary = _by_time[i]
 		bits |= 1 << (int(row.line) - 1)

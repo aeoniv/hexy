@@ -347,6 +347,8 @@ func _on_seat_sense(msg: Dictionary) -> void:
 func _on_body_msg(msg: Dictionary) -> void:
 	if typeof(msg) != TYPE_DICTIONARY or String(msg.get("kind", "")) != "body":
 		return
+	if msg.get("bits") == null:
+		return
 	var bits: int = int(msg.get("bits", 0)) & 63
 	if bits == body_bits():
 		return

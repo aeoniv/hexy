@@ -350,6 +350,8 @@ func route_sense(msg: Dictionary) -> String:
 		reward_event(skill_kind)
 		return "tarsi"
 	var organ: String = String(msg.get("organ", ""))
+	if String(msg.get("door", "")) == "peer_bearing":
+		return ""
 	if not BUS_ORGANS.has(organ):
 		return ""
 	## Finding 4: the oracle's own cast is derived output, not a sensed
@@ -382,6 +384,8 @@ func route_sense(msg: Dictionary) -> String:
 			if not is_nan(hd):
 				_heading_deg = hd
 		"compound_eye":
+			if String(msg.get("meta", {}).get("source", "")) == "none":
+				return ""
 			## THE FRAME ITSELF, kept for the optic lobe to spend on the next
 			## tick. What the eye publishes today is one 0..1 scalar, so the
 			## lobe runs its one-cell case; a real luminance grid arrives here

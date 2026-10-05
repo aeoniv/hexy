@@ -320,13 +320,6 @@ func publish_body(now_ms: int = 0) -> bool:
 	if bus == null or msg_schema == null:
 		return false
 	var message: Dictionary = body_msg(now_ms)
-	if message.get("bits") == null and not message.is_empty():
-		# The legacy HexyMsg validator requires a complete six-bit figure. Keep
-		# this partial body on the local topic until that schema can be widened.
-		var retained: Dictionary = bus.get("_last")
-		retained[BUS_TOPIC_BODY] = message
-		bus.call("_deliver", BUS_TOPIC_BODY, message)
-		return true
 	return bool(bus.publish(BUS_TOPIC_BODY, message)) if not message.is_empty() else false
 
 

@@ -2,7 +2,7 @@
  "about": "Parity ledger: one entry per GREEN test of the frozen source (sdlc/hexy/baseline.json). status: ported (here = the test in this repo) | deferred | dropped (reason required) | todo. Seeded by tools/parity_seed.py; checked by tests/test_parity.gd.",
  "frozen_green": 217,
  "notes": {
-  "tests/test_connectome_realpack.gd": "was deferred because the real FlyWire pack was not in the repo; since B1 it is (packs/ffbrain-flywire-v2, rows 0..2077 v1's bytes). Ported with the pack inside the app as its default; an absent pack is a FAIL, not the frozen PASS-SKIP. Its calibration numbers stay REPORT lines, as frozen.",
+  "tests/test_connectome_realpack.gd": "was deferred because the real FlyWire pack was not in the repo; since B1 it is (packs/ffbrain-flywire-v2). Ported with the pack inside the app as its default; an absent pack is a FAIL, not the frozen PASS-SKIP. Its calibration numbers stay REPORT lines, as frozen.",
   "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd.",
   "tests/test_fusion_disabled_below_minimums.gd": "fusion.gd (scripts/logic/brain/learning/fusion.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision. Same for tests/test_fusion_weights_shrinkage.gd.",
   "tests/test_core_learning_input_catalog.gd": "input_catalog.gd (scripts/logic/senses/learning/input_catalog.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision.",

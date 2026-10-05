@@ -44,7 +44,7 @@ static func run(first: int, last: int) -> bool:
 				ok = _in_hand() and ok
 				ok = _fused() and ok
 			ok = _fused_ring(k) and ok
-		if k == 6: _gyro(0.25, 1.0209)
+		if k == 6: ok = _gyro(0.25, 1.0209) and ok
 		if k == 7: _gyro(0.5, 1.5904)
 	FC.override_pack_dir = ""
 	return ok
@@ -120,7 +120,7 @@ static func _absent() -> bool:
 ## supplies the turn to one of them; the control receives the moving compass
 ## alone. Printed as REPORT lines for the record: the ring turn in 4 s, its
 ## gain against the pre-B4 no-compass capacity, and when each reaches 20 deg.
-static func _gyro(rate: float, prior_turn: float) -> void:
+static func _gyro(rate: float, prior_turn: float) -> bool:
 	var gyro: RefCounted = FC.new()
 	var compass: RefCounted = FC.new()
 	for i in range(500):
@@ -145,6 +145,11 @@ static func _gyro(rate: float, prior_turn: float) -> void:
 		if i in [30, 61, 124, 249]: readings.append([snappedf(rad_to_deg(turn_g), 0.0001), snappedf(rad_to_deg(turn_c), 0.0001)])
 	print("REPORT P-EN yaw path rate=%.2f rad/s: true=%.4f deg in 4 s, ring via P-EN=%.4f deg (gain %.4f; pre-B4 no-compass %.4f deg), moving compass alone=%.4f deg; samples_0.496_0.992_2_4s=%s" % [rate, rad_to_deg(4.0 * rate), rad_to_deg(turn_g), turn_g / (4.0 * rate), rad_to_deg(prior_turn), rad_to_deg(turn_c), str(readings)])
 	print("REPORT P-EN yaw path rate=%.2f rad/s reaches 20 deg at %.3f s, moving compass alone at %.3f s (-1 means never in 4 s)" % [rate, t_g, t_c])
+	# Waived gate: the measured 0.25 rad/s P-EN gain was 0.0576; allow 0.005 drift.
+	var floor_ok: bool = rate != 0.25 or turn_g / (4.0 * rate) >= 0.0526
+	if rate == 0.25:
+		print(("PASS " if floor_ok else "FAIL ") + "waived P-EN gate gain >= 0.0526 (measured 0.0576, margin 0.005)")
+	return floor_ok
 
 
 ## B (D88): the 60 s hold counts only while the phone is held in the hand.

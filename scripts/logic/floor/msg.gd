@@ -40,8 +40,9 @@ static func sense(organ: String, door: String, t_ns: int, value, meta: Dictionar
 ## ----------------------------------------------------------------- Body ----
 ## THE ONE BODY SHAPE for store, wire and radar.
 ##
-## {kind:"body", t_ns, bits:int, lines:Array[float]x6, heading_rad:float,
-##  activity:Array[float]x8, glow:float, phase:float, stage:String}
+## {kind:"body", t_ns, bits:int|null, lines:Array[float]x6, heading_rad:float|null,
+##  activity:Array[float]x8, glow:float|null, phase:String, stage:String}
+## Null bits is a partial body: its six levels have not formed a figure.
 ##
 ## Field mapping, read from the code that exists today:
 ##  - bits         -> HexyStore.body["bits"] / body_bits() / HexyStore.set_body().
@@ -152,6 +153,8 @@ static func body_to_radar_state(b: Dictionary) -> Dictionary:
 ## phase, stage. cls/band/rssi/last_seen_ms are receiver-side (room
 ## presence), not part of the body itself, so they are not carried here.
 static func body_to_wire(b: Dictionary) -> Dictionary:
+	if b.get("bits") == null:
+		return {}
 	## (B6) THE SIX LINES RIDE TOO, each to a thousandth: the original sent the
 	## six bits and dropped the six levels, so a received Body read all six
 	## needs as zero (the fix the step names).
@@ -159,7 +162,7 @@ static func body_to_wire(b: Dictionary) -> Dictionary:
 	for v in (b.get("lines", []) as Array):
 		lines.append(snappedf(clampf(float(v), 0.0, 1.0), 0.001))
 	return {
-		"bits": int(b.get("bits", 0)) & 63,
+		"bits": (int(b["bits"]) & 63) if b.get("bits") != null else null,
 		"lines": lines,
 		"heading_rad": float(b.get("heading_rad", 0.0)),
 		"phase": b.get("phase", null),
@@ -189,8 +192,8 @@ static func body_from_wire(row: Dictionary, t_ns: int = 0) -> Dictionary:
 		String(row.get("stage", "")) if row.get("stage") != null else "")
 
 
-static func body_bits(b: Dictionary) -> int:
-	return int(b.get("bits", 0)) & 63
+static func body_bits(b: Dictionary) -> Variant:
+	return (int(b["bits"]) & 63) if b.get("bits") != null else null
 
 
 static func body_from_bits(bits: int, t_ns: int = 0) -> Dictionary:
@@ -297,19 +300,19 @@ static func _validate_body(d: Dictionary) -> bool:
 	if not (d.has("t_ns") and _is_int_like(d["t_ns"])):
 		push_error("HexyMsg.validate(body): missing/bad 't_ns'")
 		return false
-	if not (d.has("bits") and _is_int_like(d["bits"])):
+	if not (d.has("bits") and (d["bits"] == null or _is_int_like(d["bits"]))):
 		push_error("HexyMsg.validate(body): missing/bad 'bits'")
 		return false
 	if not (d.has("lines") and typeof(d["lines"]) in [TYPE_ARRAY] and d["lines"].size() == 6):
 		push_error("HexyMsg.validate(body): 'lines' must be an Array of 6")
 		return false
-	if not (d.has("heading_rad") and _is_num_like(d["heading_rad"])):
+	if not (d.has("heading_rad") and (d["heading_rad"] == null or _is_num_like(d["heading_rad"]))):
 		push_error("HexyMsg.validate(body): missing/bad 'heading_rad'")
 		return false
 	if not (d.has("activity") and typeof(d["activity"]) in [TYPE_ARRAY] and d["activity"].size() == 8):
 		push_error("HexyMsg.validate(body): 'activity' must be an Array of 8")
 		return false
-	if not (d.has("glow") and _is_num_like(d["glow"])):
+	if not (d.has("glow") and (d["glow"] == null or _is_num_like(d["glow"]))):
 		push_error("HexyMsg.validate(body): missing/bad 'glow'")
 		return false
 	if not (d.has("phase") and typeof(d["phase"]) == TYPE_STRING):

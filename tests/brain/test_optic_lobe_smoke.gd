@@ -175,7 +175,8 @@ func _test_the_eye_on_the_bus_moves_the_body() -> void:
 	var bodies: Array = []
 	topic.subscribe("/body", func(m: Dictionary) -> void: bodies.append(m))
 	ch.bus_tick(T0)
-	check(bodies.is_empty() and ch.lines() == null, "sketch has no line populations: no invented Body")
+	check(bodies.size() == 1 and bodies[0].bits == null and ch.lines() == null,
+		"sketch publishes a partial Body without inventing a figure")
 
 	var radius: float = 0.5
 	var t_ms: int = T0
@@ -192,7 +193,8 @@ func _test_the_eye_on_the_bus_moves_the_body() -> void:
 		"which has something looming in it (%.3f)" % ch.optic_lobe.looming)
 	check(ch.giant_fiber.is_startled or ch.stage() == FlyStage.REFUSAL,
 		"the giant fiber fired on a looming shadow, through its own trigger")
-	check(bodies.is_empty(), "looming does not manufacture line populations")
+	check(bodies.size() > 1 and bodies.all(func(m: Dictionary) -> bool: return m.bits == null),
+		"looming publishes only partial Bodies without line populations")
 	check(ch.get_fullness(2) == null, "arousal remains absent on the sketch tier")
 
 	print("\n[E'] a drifting world leans the compass instead")

@@ -110,10 +110,13 @@ func _snapshot(b: Dictionary) -> Dictionary:
 	var lines: Array = []
 	for v in (b.get("lines", []) as Array):
 		lines.append(snappedf(float(v), 0.000001))
+	var heading: Variant = b.get("heading_rad")
+	if heading is float and is_nan(heading):
+		heading = null
 	return {
-		"bits": int(b.get("bits", 0)),
+		"bits": b.get("bits"),
 		"lines": lines,
-		"heading": snappedf(float(b.get("heading_rad", 0.0)), 0.000001),
+		"heading": snappedf(float(heading), 0.000001) if heading != null else null,
 	}
 
 
