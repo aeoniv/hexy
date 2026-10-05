@@ -1,6 +1,6 @@
 extends SceneTree
 
-## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/2`
+## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/3`
 ## surface and a fake shared clock. Pins: the version gate, the room -> local
 ## conversion, a shutter that never fires early and never fires late, one name
 ## per room instant, the busy gate, `cap_started` stamped on both clocks, and
@@ -12,12 +12,13 @@ var _failures := 0
 
 
 class FakeCap extends RefCounted:
+	signal cap_ready()
 	signal cap_started(path: String, t_first_ns: int)
 	signal cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 	signal cap_exported(take: String, where: String)
 	signal cap_fault(why: String)
 
-	var version := "ixcap/2"
+	var version := "ixcap/3"
 	var calls: Array = []
 	var permission := true
 	var lens := ""
@@ -73,6 +74,7 @@ func _init() -> void:
 	_test_port_contract()
 	_test_wrong_version_refused()
 	_test_gates_and_arm()
+	_test_ready_handshake()
 	_test_clock_conversion()
 	_test_shutter_schedule()
 	_test_busy_and_done()
@@ -102,7 +104,7 @@ func _fresh() -> void:
 func _test_wrong_version_refused() -> void:
 	_fresh()
 	_fake.version = "ixcap/1"
-	_check(_adapter.plugin() == null, "ixcap/1 under an ixcap/2 script -> null")
+	_check(_adapter.plugin() == null, "ixcap/1 under an ixcap/3 script -> null")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(not _fake.calls.has("prepare_lens"), "stale never calls prepare_lens")
 	_check(_adapter.shutter_at(0) == "", "stale books no shutter")
@@ -117,9 +119,43 @@ func _test_gates_and_arm() -> void:
 	_check(_adapter.why_unavailable() == "permission_denied", "permission gate")
 	_fake.permission = true
 	_check(_adapter.shutter_at(_now + 5000) == "", "unarmed books nothing")
-	_check(_adapter.arm(), "arm ok")
+	_check(not _adapter.arm() and not _adapter.is_armed(), "arm waits for camera")
+	_fake.cap_ready.emit()
+	_check(_adapter.is_armed(), "ready arms camera")
 	_check(_fake.lens == "main" and _fake.calls.has("prepare_lens"), "arm -> explicit prepare_lens(main)")
 	_check(not _fake.calls.has("record"), "arm never records")
+
+
+func _test_ready_handshake() -> void:
+	_fresh()
+	var faults: Array = []
+	_adapter.fault.connect(func(why: String) -> void: faults.append(why))
+	_check(not _adapter.arm() and _adapter.last_fault == "camera_preparing", "late ready keeps arm pending with reason")
+	_check(_adapter.shutter_now() == "" and not _adapter.tick() and _fake.sids.is_empty(),
+		"take before ready is refused and never queued")
+	_fake.cap_ready.emit()
+	_check(_adapter.is_armed() and _adapter.last_fault == "" and _fake.sids.is_empty(),
+		"late ready arms without replaying the refused take")
+	_check(_adapter.shutter_now() == "take_105000" and _adapter.tick()
+		and _fake.sids == ["take_105000"], "take after ready records")
+	_adapter.disarm()
+	_fresh()
+	_adapter.fault.connect(func(why: String) -> void: faults.append(why))
+	_adapter.arm()
+	_fake.cap_fault.emit("could not open the camera")
+	_check(not _adapter.is_armed() and _adapter.last_fault == "could not open the camera"
+		and _fake.calls.has("release") and faults == ["could not open the camera"],
+		"preparation failure releases camera and names reason")
+	_fake.cap_ready.emit()
+	_check(not _adapter.is_armed() and _adapter.shutter_now() == "", "late ready after failure cannot arm")
+	_fresh()
+	_adapter.arm()
+	_now += AdapterScript.PREPARE_TIMEOUT_MS
+	_check(not _adapter.is_armed() and _adapter.last_fault == "camera_prepare_timeout"
+		and _fake.calls.has("release"), "unanswered preparation times out and releases camera")
+	_fake.cap_ready.emit()
+	_check(not _adapter.is_armed() and _adapter.shutter_now() == "" and _fake.sids.is_empty(),
+		"late ready after timeout cannot record")
 
 
 func _test_clock_conversion() -> void:
@@ -134,6 +170,7 @@ func _test_clock_conversion() -> void:
 func _test_shutter_schedule() -> void:
 	_fresh()
 	_adapter.arm()
+	_fake.cap_ready.emit()
 	var opened: Array = []
 	_adapter.shutter_opened.connect(func(sid, t_ns, room): opened.append([sid, t_ns, room]))
 	# Room instant 2 s ahead: local due = 107000 - 5000 = 102000.
@@ -157,6 +194,7 @@ func _test_shutter_schedule() -> void:
 	_check(not _adapter.is_rolling(), "cap_done clears rolling")
 	_check(not _adapter.is_armed(), "native finalization requires another explicit prepare")
 	_adapter.arm()
+	_fake.cap_ready.emit()
 	# Late: a room instant 1.5 s in the past is missed, not opened late.
 	_check(_adapter.shutter_at(_adapter.room_of_local_ms(_now) - 1500) == "", "1.5 s late -> refused")
 	_check(_adapter.shutter_at(_adapter.room_of_local_ms(_now) - 500) != "", "0.5 s late -> still opens")
@@ -171,6 +209,7 @@ func _test_shutter_schedule() -> void:
 func _test_busy_and_done() -> void:
 	_fresh()
 	_adapter.arm()
+	_fake.cap_ready.emit()
 	_adapter.shutter_now()
 	_adapter.tick()
 	_check(_adapter.why_unavailable() == "plugin_busy", "rolling -> plugin_busy")
@@ -186,6 +225,7 @@ func _test_busy_and_done() -> void:
 func _test_allow_list() -> void:
 	_fresh()
 	_adapter.arm()
+	_fake.cap_ready.emit()
 	_adapter.shutter_now()
 	_adapter.tick()
 	_adapter.take_dir()
@@ -211,7 +251,7 @@ func _test_port_contract() -> void:
 	var declared: Array = AdapterScript.METHODS.keys()
 	real.sort()
 	declared.sort()
-	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 14, "native ixcap/2 surface found")
+	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 14, "native ixcap/3 surface found")
 	_check(real == declared, "adapter allow-list equals Kotlin surface")
 	AdapterScript.native = null
 	var absent = AdapterScript.new()
@@ -233,6 +273,7 @@ func _test_port_contract() -> void:
 	_check(not src.contains("MediaStore") and src.contains("shared export is unavailable"), "shared export explicitly refuses")
 	_fresh()
 	_adapter.arm()
+	_fake.cap_ready.emit()
 	var done: Array = []
 	_adapter.take_done.connect(func(path, bytes, duration, first): done.append([path, bytes, duration, first]))
 	_adapter.shutter_now()

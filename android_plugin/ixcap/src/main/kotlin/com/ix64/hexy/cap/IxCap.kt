@@ -41,7 +41,7 @@ import java.io.File
  * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixcap/2"
+const val PLUGIN_VERSION = "ixcap/3"
 
 /**
  * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
@@ -59,7 +59,7 @@ const val PLUGIN_VERSION = "ixcap/2"
  * budget neither target phone has. Separate AARs make that mutual exclusion
  * visible in the build file instead of surprising somebody at a shoot.
  *
- * WHAT CROSSES THIS BOUNDARY, EXHAUSTIVELY: `cap_started(path, t_first_ns)`,
+ * WHAT CROSSES THIS BOUNDARY, EXHAUSTIVELY: `cap_ready()`, `cap_started(path, t_first_ns)`,
  * `cap_done(path, bytes, duration_ms, t_first_ns)`,
  * `cap_exported(name, where)`, `cap_fault(why)`. Paths, three integers and
  * strings — plus, on request, two JSON documents of camera METADATA:
@@ -157,6 +157,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	fun plugin_version(): String = PLUGIN_VERSION
 
 	override fun getPluginSignals(): Set<SignalInfo> = setOf(
+		SignalInfo("cap_ready"),
 		// The encoder admitted to a first frame. `t_first_ns` is on
 		// `System.nanoTime` — the chirp's own base, and see the class
 		// header for the field take that proved it was not always. The
@@ -178,6 +179,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	private var lastDurationMs = 0L
 	private var outFile: File? = null
 	private var pendingSid: String? = null
+	private val preparation = java.util.concurrent.atomic.AtomicInteger(0)
 
 	/**
 	 * WHAT THE LENS IS, as JSON, or `{}` — filled at the bind by
@@ -244,16 +246,22 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	 */
 	@UsedByGodot
 	fun prepare_lens(lens: String) {
-		val act = activity ?: return
+		val act = activity ?: run { fault("camera activity unavailable"); return }
 		if (!has_permission()) {
 			fault("camera permission denied")
 			return
 		}
-		if (videoCapture != null) return
+		val request = preparation.incrementAndGet()
 		act.runOnUiThread {
+			if (request != preparation.get()) return@runOnUiThread
+			if (videoCapture != null) {
+				emitSignal("cap_ready")
+				return@runOnUiThread
+			}
 			try {
 				val future = ProcessCameraProvider.getInstance(act)
 				future.addListener({
+					if (request != preparation.get()) return@addListener
 					try {
 						val p = future.get()
 						provider = p
@@ -312,6 +320,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 						camera?.cameraControl?.setZoomRatio(1.0f)
 						Log.i(TAG, "camera bound, $lens, 1080p$FPS," +
 							" waiting for the instant")
+						if (request == preparation.get()) emitSignal("cap_ready")
 					} catch (e: Exception) {
 						fault("could not open the camera: ${e.message}")
 					}
@@ -393,6 +402,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	 */
 	@UsedByGodot
 	fun release() {
+		preparation.incrementAndGet()
 		stop_record()
 		releaseCamera()
 	}
@@ -687,8 +697,6 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 					fault("the take ended badly: ${event.cause?.message ?: event.error}")
 				}
 				val bytes = file?.length() ?: 0L
-				emitSignal("cap_done", file?.absolutePath ?: "", bytes,
-					lastDurationMs, tFirstNs)
 				recording = null
 				pendingSid = null
 				// THE LENS GOES BACK. A finalized take is the end of this
@@ -705,6 +713,8 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 				// a take loses its last second. Finalize is the callback that
 				// says the file is closed.
 				releaseCamera()
+				emitSignal("cap_done", file?.absolutePath ?: "", bytes,
+					lastDurationMs, tFirstNs)
 			}
 			else -> {}
 		}

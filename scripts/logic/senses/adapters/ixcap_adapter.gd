@@ -4,7 +4,7 @@ extends PluginAdapter
 ## N11 STEP 2 — THE ONE DOOR TO `IxCap`: the back camera's shutter, opened on
 ## the ROOM'S clock rather than this phone's.
 ##
-## SIGNAL SINK. `ixcap/2` admits to a first frame with `cap_started(path,
+## SIGNAL SINK. `ixcap/3` admits to a first frame with `cap_started(path,
 ## t_first_ns)` and to a finished take with `cap_done`; the only synchronous
 ## questions are about its own state. The shutter is a SCHEDULE: a room instant
 ## comes in ([shutter_at]), the shared `ChirpClock` turns it into a local one
@@ -13,13 +13,13 @@ extends PluginAdapter
 ## same take and open within the clock's spread of each other.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixcap/.../IxCap.kt`,
-## `PLUGIN_VERSION = "ixcap/2"`):
+## `PLUGIN_VERSION = "ixcap/3"`):
 ##
 ##   methods  plugin_version, available, has_permission, prepare,
 ##            prepare_lens(lens), record(sid), stop_record, release, recording,
 ##            take_dir, cap_now_nanos, cap_intrinsics, cap_lock_state,
 ##            export_take(take_id, path)
-##   signals  cap_started(path, t_first_ns), cap_done(path, bytes, duration_ms,
+##   signals  cap_ready(), cap_started(path, t_first_ns), cap_done(path, bytes, duration_ms,
 ##            t_first_ns), cap_exported(take, where), cap_fault(why)
 ##
 ## WHERE IT GOES: `hexy_capture` has no sink of its own in this app yet — no
@@ -31,7 +31,7 @@ extends PluginAdapter
 ## -> plugin_busy (a take already rolling).
 
 const SINGLETON := "IxCap"
-const REQUIRES := "ixcap/2"
+const REQUIRES := "ixcap/3"
 const TAG := "hexy_senses.cap"
 const REAL := "camerax-video"
 const MOCK := "none"
@@ -45,6 +45,10 @@ const REASON_PLUGIN := "plugin_unavailable"
 const REASON_CONSENT := "consent_missing"
 const REASON_PERMISSION := "permission_denied"
 const REASON_BUSY := "plugin_busy"
+const REASON_PREPARING := "camera_preparing"
+const REASON_NOT_ARMED := "camera_not_armed"
+const REASON_TIMEOUT := "camera_prepare_timeout"
+const PREPARE_TIMEOUT_MS := 5000
 
 ## A room instant further in the past than this is a shutter that was missed,
 ## not one to open late: two phones "together" a second apart are not together.
@@ -69,7 +73,7 @@ const METHODS := {
 	"export_take": 2,
 }
 
-const SIGNALS := ["cap_started", "cap_done", "cap_exported", "cap_fault"]
+const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_fault"]
 
 signal shutter_opened(sid: String, t_first_ns: int, room_ms: int)
 signal take_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
@@ -85,6 +89,9 @@ var _clock: Object = null
 ## `func() -> int` local ms; defaults to the port clock. Injected so a test is exact.
 var _now_ms: Callable = Callable()
 var _armed := false
+var _preparing := false
+var _prepare_started_ms := 0
+var _prepare_generation := 0
 var _connected: Object = null
 
 ## The pending shutter, or empty: `{sid, room_ms, local_ms}`.
@@ -129,7 +136,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixcap: refused an unknown method '%s' — ixcap/2 has no such door" % method)
+		push_error("ixcap: refused an unknown method '%s' — ixcap/3 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixcap: '%s' takes %d argument(s), got %d"
@@ -189,22 +196,60 @@ func availability() -> Dictionary:
 # ── arming: explicitly prepare the camera ──────────────────────────────────────
 
 func arm(lens: String = LENS_MAIN) -> bool:
+	_check_prepare_timeout()
 	if _armed:
 		return true
+	if _preparing:
+		last_fault = REASON_PREPARING
+		return false
 	var why := why_unavailable()
 	if why != "":
+		last_fault = why
 		print(LOG_KEY, " arm ok=false version=", _plugin_version(), " (", why, ")")
 		return false
 	_connect_signals()
+	if _connected == null or not _connected.has_signal("cap_ready"):
+		last_fault = "camera_ready_signal_missing"
+		_disconnect_signals()
+		return false
+	_preparing = true
+	_prepare_started_ms = local_now_ms()
+	_prepare_generation += 1
+	last_fault = REASON_PREPARING
+	var tree := Engine.get_main_loop() as SceneTree
+	if tree != null:
+		tree.create_timer(float(PREPARE_TIMEOUT_MS) / 1000.0).timeout.connect(
+			_on_prepare_timer.bind(_prepare_generation), CONNECT_ONE_SHOT)
 	_call("prepare_lens", [lens])
-	_armed = true
-	print(LOG_KEY, " arm ok=true version=", _plugin_version(), " calls=prepare_lens")
-	return true
+	print(LOG_KEY, " arm waiting version=", _plugin_version(), " calls=prepare_lens")
+	return _armed
+
+
+func _on_prepare_timer(generation: int) -> void:
+	if generation == _prepare_generation and _preparing:
+		_fail_preparation(REASON_TIMEOUT)
+
+
+func _check_prepare_timeout() -> void:
+	if _preparing and local_now_ms() - _prepare_started_ms >= PREPARE_TIMEOUT_MS:
+		_fail_preparation(REASON_TIMEOUT)
+
+
+func _fail_preparation(why: String) -> void:
+	_preparing = false
+	_armed = false
+	_prepare_generation += 1
+	pending = {}
+	last_fault = why
+	_call("release", [])
+	fault.emit(why)
 
 
 func disarm() -> void:
-	if not _armed:
+	if not _armed and not _preparing and rolling_sid == "":
 		return
+	_prepare_generation += 1
+	_preparing = false
 	if rolling_sid != "":
 		_call("stop_record", [])
 	_call("release", [])
@@ -216,10 +261,11 @@ func disarm() -> void:
 
 
 func is_armed() -> bool:
+	_check_prepare_timeout()
 	return _armed
 
 
-# ── the clock ────────────────────────────────────────────────────────────────
+# ?? the clock ????????????????????????????????????????????????????????????????
 
 func local_now_ms() -> int:
 	if _now_ms.is_valid():
@@ -253,7 +299,12 @@ static func sid_for(room_ms: int) -> String:
 ## is already booked, or when the instant is already [LATE_MS] gone. Returns
 ## the sid it will open under, or "".
 func shutter_at(room_ms: int) -> String:
-	if not _armed or not pending.is_empty() or why_unavailable() != "":
+	_check_prepare_timeout()
+	if not _armed:
+		if last_fault == "":
+			last_fault = REASON_NOT_ARMED
+		return ""
+	if not pending.is_empty() or why_unavailable() != "":
 		return ""
 	var local_ms := local_of_room_ms(room_ms)
 	if local_now_ms() - local_ms > LATE_MS:
@@ -271,7 +322,8 @@ func shutter_now() -> String:
 ## Called every frame (or from a timer). Opens the pending shutter once the
 ## local clock reaches its instant; a booked shutter never fires early.
 func tick() -> bool:
-	if pending.is_empty():
+	_check_prepare_timeout()
+	if not _armed or pending.is_empty():
 		return false
 	if local_now_ms() < int(pending["local_ms"]):
 		return false
@@ -337,6 +389,18 @@ func _disconnect_signals() -> void:
 
 # ── handlers ─────────────────────────────────────────────────────────────────
 
+func _on_cap_ready() -> void:
+	if not _preparing:
+		return
+	_check_prepare_timeout()
+	if not _preparing:
+		return
+	_preparing = false
+	_armed = true
+	last_fault = ""
+	_sig_once("cap_ready")
+
+
 ## The first frame's instant on this phone's nanoTime, stamped onto the room's
 ## millisecond clock too, so two sidecars can be laid side by side.
 func _on_cap_started(path: String, t_first_ns: int) -> void:
@@ -358,6 +422,9 @@ func _on_cap_exported(take: String, where: String) -> void:
 
 
 func _on_cap_fault(why: String) -> void:
+	if _preparing:
+		_fail_preparation(why)
+		return
 	last_fault = why
 	rolling_sid = ""
 	_sig_once("cap_fault", why)
