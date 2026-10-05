@@ -9,8 +9,8 @@ extends SceneTree
 ## exactly the named allow-list; each permission is declared in exactly one
 ## place; no maxSdkVersion caps one but where its row in READERS names the
 ## cap (b6w: the mesh's three of Android 10 and 11); never activity recognition, background
-## location, storage or HIGH_SAMPLING_RATE_SENSORS; no foreground service and
-## no notifications until B13. What "ships" means is read, not restated: a
+## location, storage or HIGH_SAMPLING_RATE_SENSORS; B13 permits only the
+## connectedDevice keep service and its notification. What "ships" means is read, not restated: a
 ## plugin ships when project.godot turns it on (ixmnn from B2, ixloc from B3,
 ## ixmesh from B6), so this test moves with the steps without an edit.
 ##
@@ -78,6 +78,15 @@ const READERS: Dictionary = {
 	"android.permission.INTERNET": {"dialog": false, "plugin": "",
 		"declared_in": "export_presets.cfg",
 		"reader": "the model's one download (D40)"},
+	"android.permission.FOREGROUND_SERVICE": {"dialog": false, "plugin": "ixmnn",
+		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
+		"reader": "the off-screen keep service"},
+	"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": {"dialog": false, "plugin": "ixmnn",
+		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
+		"reader": "the off-screen keep service for the mesh radios"},
+	"android.permission.POST_NOTIFICATIONS": {"dialog": true, "plugin": "ixmnn",
+		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
+		"reader": "the keep service's ongoing notification"},
 	"android.permission.ACCESS_COARSE_LOCATION": {"dialog": true, "plugin": "ixloc",
 		"declared_in": "addons/ixloc/export_plugin.gd", "reader": "coarse place (D33)"},
 	"android.permission.BLUETOOTH_ADVERTISE": {"dialog": true, "plugin": "ixmesh",
@@ -139,16 +148,12 @@ const NEVER: Dictionary = {
 	"android.permission.HIGH_SAMPLING_RATE_SENSORS": "no reader samples above 200 Hz",
 }
 
-## Not yet: the step that ships the reader adds the permission and a row in
-## READERS with it.
+## All other foreground-service types remain outside this slice.
 const LATER: Dictionary = {
-	"android.permission.POST_NOTIFICATIONS": "B13",
-	"android.permission.FOREGROUND_SERVICE": "B13",
-	"android.permission.FOREGROUND_SERVICE_MICROPHONE": "B13",
-	"android.permission.FOREGROUND_SERVICE_LOCATION": "B13",
-	"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": "B13",
-	"android.permission.FOREGROUND_SERVICE_DATA_SYNC": "B13",
-	"android.permission.FOREGROUND_SERVICE_HEALTH": "B13",
+	"android.permission.FOREGROUND_SERVICE_MICROPHONE": "B13 later slice",
+	"android.permission.FOREGROUND_SERVICE_LOCATION": "B13 later slice",
+	"android.permission.FOREGROUND_SERVICE_DATA_SYNC": "B13 later slice",
+	"android.permission.FOREGROUND_SERVICE_HEALTH": "B13 later slice",
 	# (pv1) CAMERA and VIBRATE left this list: ixbody's camera and ixvoice's
 	# pulse read them (READERS).
 }
@@ -158,6 +163,7 @@ const LATER: Dictionary = {
 ## below), with the module that brings it ("" = Godot's template or the
 ## androidx libraries every build carries) and why it may stay.
 const ENTRIES: Dictionary = {
+	"com.ix64.hexy.mnn.HexyKeepService": {"by": "ixmnn", "why": "the one connectedDevice foreground service"},
 	"com.godot.game.GodotApp": {"by": "", "why": "the app's one activity (Godot's template)"},
 	"com.godot.game.GodotAppLauncher": {"by": "", "why": "that activity's launcher alias (Godot's template)"},
 	"org.godotengine.godot.utils.ProcessPhoenix": {"by": "", "why": "Godot's restart-in-place activity, not exported"},
@@ -267,6 +273,12 @@ static func expected(on: PackedStringArray) -> PackedStringArray:
 func _source_half(on: PackedStringArray) -> void:
 	print("--- where each permission is declared ---")
 	check(on.has("ixmnn"), "ixmnn is turned on (B2 ships the model, the brain's native step and the microphone)")
+	var keep_manifest := FileAccess.get_file_as_string("res://android_plugin/ixmnn/src/main/AndroidManifest.xml")
+	var source_services := AndroidXml.find(AndroidXml.elements(keep_manifest), "application/service")
+	check(source_services.size() == 1 and String((source_services[0]["attrs"] as Dictionary).get("android:name", "")) == "com.ix64.hexy.mnn.HexyKeepService"
+		and String((source_services[0]["attrs"] as Dictionary).get("android:foregroundServiceType", "")) == "connectedDevice"
+		and String((source_services[0]["attrs"] as Dictionary).get("android:exported", "")) == "false",
+		"ixmnn source declares only the private connectedDevice keep service")
 	# ixloc (B3) and ixmesh (B6) may be on or off: what they declare is held to
 	# their shipped readers below, whichever way project.godot sets them.
 	for m in on:
@@ -320,8 +332,8 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	check(_has(_merged_problems(capped, on), "maxSdkVersion"), "a maxSdkVersion on a permission is refused")
 	var extra := _fixture(on, "<uses-permission android:name=\"android.permission.ACTIVITY_RECOGNITION\" />", "")
 	check(_has(_merged_problems(extra, on), "ACTIVITY_RECOGNITION"), "a permission with no shipped reader is refused (activity recognition)")
-	var fg := _fixture(on, "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE\" />", "")
-	check(_has(_merged_problems(fg, on), "FOREGROUND_SERVICE"), "a foreground-service permission is refused until B13")
+	var fg := _fixture(on, "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MICROPHONE\" />", "")
+	check(_has(_merged_problems(fg, on), "FOREGROUND_SERVICE_MICROPHONE"), "microphone foreground-service permission is refused")
 	var missing := _fixture(on, "", "RECORD_AUDIO")
 	check(_has(_merged_problems(missing, on), "RECORD_AUDIO"), "a shipped reader whose permission is missing is refused (the reverse)")
 	var per_task := _fixture(on, "", "").replace("android:launchMode=\"singleTask\"", "android:launchMode=\"singleInstancePerTask\"")
@@ -331,7 +343,21 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 		check(_has(_merged_problems(no_meta, on), "meta-data"), "a turned-on plugin missing its meta-data line is refused")
 	var service := _fixture(on, "", "").replace("</application>",
 		"<service android:name=\"x.Mic\" android:foregroundServiceType=\"microphone\" /></application>")
-	check(_has(_merged_problems(service, on), "service"), "a foreground service element is refused until B13")
+	check(_has(_merged_problems(service, on), "service"), "an extra foreground service is refused")
+	var wrong_type := _fixture(on, "", "").replace("android:foregroundServiceType=\"connectedDevice\"",
+		"android:foregroundServiceType=\"microphone\"")
+	check(_has(_merged_problems(wrong_type, on), "foregroundServiceType"), "the keep service cannot take the microphone type")
+	var keep_line := "<service android:name=\"com.ix64.hexy.mnn.HexyKeepService\" android:exported=\"false\" android:foregroundServiceType=\"connectedDevice\" />"
+	if on.has("ixmnn"):
+		var good_keep := _fixture(on, "", "")
+		check(_has(_merged_problems(good_keep.replace(keep_line, ""), on), "HexyKeepService must occur once"),
+			"the missing keep service is refused")
+		check(_has(_merged_problems(good_keep.replace(keep_line, keep_line + keep_line), on), "HexyKeepService must occur once"),
+			"two keep service records are refused")
+		check(_has(_merged_problems(good_keep.replace("connectedDevice\" />", "connectedDevice|microphone\" />"), on), "foregroundServiceType"),
+			"two types on the keep service are refused")
+		check(_has(_merged_problems(good_keep.replace(keep_line, keep_line.replace("android:exported=\"false\"", "android:exported=\"true\"")), on), "HexyKeepService must occur once"),
+			"an exported keep service is refused")
 	var stray := _fixture(on, "", "").replace("</application>",
 		"<activity android:name=\"com.example.Tracker\" android:exported=\"false\" /></application>")
 	check(_has(_merged_problems(stray, on), "named nowhere"), "an activity a library adds and nobody named is refused")
@@ -446,7 +472,9 @@ func _apk_reader_on_fixture() -> void:
 			mode = String(a.get("android:launchMode", ""))
 	check(mode == "singleTask", "launchMode 2 in the binary manifest reads as singleTask (%s)" % mode)
 	var probs := _merged_problems(xml, b2)
-	check(probs.is_empty(), "the B2 APK's packaged manifest passes the rule for [ixmnn] %s" % str(probs))
+	check(_has(probs, "FOREGROUND_SERVICE is missing") and _has(probs, "FOREGROUND_SERVICE_CONNECTED_DEVICE is missing")
+		and _has(probs, "POST_NOTIFICATIONS is missing") and _has(probs, "HexyKeepService must occur once")
+		and probs.size() == 4, "the historical B2 APK lacks exactly B13's new entries %s" % str(probs))
 	# A permission packaged into the APK (as a library's manifest would add it).
 	var camera := "      E: uses-permission (line=24)\n        A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.CAMERA\" (Raw: \"android.permission.CAMERA\")\n"
 	var at := dump.find("      E: uses-feature (line=25)")
@@ -504,6 +532,8 @@ func _fixture(on: PackedStringArray, extra: String, drop: String) -> String:
 		var info := Plugins.describe(m)
 		meta += "<meta-data android:name=\"%s%s\" android:value=\"%s\" />\n" % [Plugins.META_PREFIX,
 			info["singleton"], info["init_class"]]
+	if on.has("ixmnn"):
+		meta += "<service android:name=\"com.ix64.hexy.mnn.HexyKeepService\" android:exported=\"false\" android:foregroundServiceType=\"connectedDevice\" />\n"
 	return """<?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="app.ix64.hexy.port"
 	android:versionCode="7" android:versionName="0.1.0+abc">
@@ -615,11 +645,18 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 			by_on = by_on or on.has(b)
 		if not by_on:
 			bad.append("%s %s comes with %s, which is off" % [String(d["name"]), nm, by])
-	# No foreground service before B13.
+	# Exactly one service may carry a foreground type, and only its one type.
 	for e in AndroidXml.find(els, "application/service"):
 		var a: Dictionary = (e as Dictionary)["attrs"]
-		if a.has("android:foregroundServiceType"):
-			bad.append("service %s is a foreground service (%s) before B13" % [String(a.get("android:name", "")), String(a["android:foregroundServiceType"])])
+		if a.has("android:foregroundServiceType") and (String(a.get("android:name", "")) != "com.ix64.hexy.mnn.HexyKeepService"
+				or String(a["android:foregroundServiceType"]) != "connectedDevice"):
+			bad.append("service %s has forbidden foregroundServiceType %s" % [String(a.get("android:name", "")), String(a["android:foregroundServiceType"])])
+	var keep_services := AndroidXml.find(els, "application/service").filter(
+		func(e: Dictionary) -> bool: return String((e["attrs"] as Dictionary).get("android:name", "")) == "com.ix64.hexy.mnn.HexyKeepService")
+	if on.has("ixmnn") and (keep_services.size() != 1
+			or String((keep_services[0]["attrs"] as Dictionary).get("android:foregroundServiceType", "")) != "connectedDevice"
+			or String((keep_services[0]["attrs"] as Dictionary).get("android:exported", "")) != "false"):
+		bad.append("HexyKeepService must occur once with foregroundServiceType connectedDevice and exported=false")
 	# The plugins: the meta-data line of each one turned on, and of no other.
 	for m in Plugins.MODULES:
 		var info := Plugins.describe(m)
@@ -667,7 +704,7 @@ func _merged_half(on: PackedStringArray) -> void:
 	var problems := _merged_problems(text, on)
 	for p in problems:
 		print("  problem: ", p)
-	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, no foreground service and the turned-on plugins' meta-data (%d problems)" % problems.size())
+	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, only the connectedDevice keep service and the turned-on plugins' meta-data (%d problems)" % problems.size())
 	var perms := AndroidXml.permissions(AndroidXml.elements(text))
 	if on.has("ixloc"):
 		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and _fine_capped(perms)

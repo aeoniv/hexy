@@ -17,6 +17,7 @@ extends SceneTree
 ##   - negative controls prove each detector fires.
 
 const Plugins = preload("res://tests/android/support/plugin_sources.gd")
+const Actions = preload("res://scripts/integration/actions.gd")
 
 const ROOTS: PackedStringArray = ["res://scripts", "res://ui", "res://addons", "res://scenes"]
 const SHELL: String = "res://scripts/integration/actions.gd"
@@ -119,6 +120,9 @@ static func _code(line: String) -> String:
 
 func _native() -> void:
 	var on: PackedStringArray = Plugins.enabled()
+	var actions: String = FileAccess.get_file_as_string(SHELL)
+	check(Actions.DECLARED.get("notifications", "") == "android.permission.POST_NOTIFICATIONS",
+		"Allow all reads the parsed notification permission entry in DECLARED")
 	check(on.has("ixmnn") and on.has("ixloc"), "the microphone's and coarse place's plugins are turned on (%s)" % str(on))
 	for m in on:
 		var files: PackedStringArray = PackedStringArray()
