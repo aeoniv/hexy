@@ -929,15 +929,10 @@ func stream_view(now_ms: int = -1) -> Array:
 	# Allow all belongs to the whole screen until it is answered or folded.
 	if allow_due() and (state != 1 or String(c.get("kind", "")) != "permission"):
 		drops.append(_card_drop(Hexy.card(self), 1))
-	var offered: Dictionary = get_meta("reply_offered", {})
 	for drop: Dictionary in drops:
 		if String(drop.get("id", "")).begins_with("card:"):
-			var token: String = String(drop.id) + ":" + String(drop.get("kind", "")) + ":" + String(drop.get("text", ""))
-			if not bool(offered.get(token, false)):
-				offered[token] = true
-				if ring != null and ring.has_method("card_offered"):
-					ring.call("card_offered")
-	set_meta("reply_offered", offered)
+			if ring != null and ring.has_method("card_offered"):
+				ring.call("card_offered", String(drop.id))
 	return Stream.stream_order(Stream.keep_last(drops))
 
 
@@ -957,21 +952,9 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 	var c: Dictionary = card_view()
 	var result: Dictionary = {}
 	if label == String(c.get("accept", "")):
-		var token: String = String(id) + ":" + String(c.get("kind", "")) + ":" + Stream.clip(String(c.get("text", "")))
-		var answered: Dictionary = get_meta("reply_answered", {})
-		if not bool(answered.get(token, false)):
-			answered[token] = true
-			set_meta("reply_answered", answered)
-			if ring != null and ring.has_method("card_answered"):
-				ring.call("card_answered")
+		if ring != null and ring.has_method("card_answered"):
+			ring.call("card_answered", String(id))
 		result = card_accept(now_ms)
-		var after: Dictionary = card_view()
-		if not bool(after.get("visible", false)) or String(after.get("kind", "")) != String(c.get("kind", "")) or String(after.get("text", "")) != String(c.get("text", "")):
-			answered.erase(token)
-			set_meta("reply_answered", answered)
-			var offered: Dictionary = get_meta("reply_offered", {})
-			offered.erase(token)
-			set_meta("reply_offered", offered)
 	elif label == String(c.get("dismiss", "")) and label != "":
 		card_dismiss(now_ms)
 	state = shown

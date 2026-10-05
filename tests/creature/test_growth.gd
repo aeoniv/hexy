@@ -1,6 +1,7 @@
 extends SceneTree
 const Body = preload("res://scripts/creature/hexy_character_3d.gd")
 const View = preload("res://scripts/integration/hexy_view.gd")
+const Gates = preload("res://scripts/logic/q6/growth_gates.gd")
 var failed: bool = false
 
 
@@ -38,8 +39,9 @@ func _initialize() -> void:
 		evidence.mock=true
 		check(Body.growth_from_evidence(evidence)==0, "mock evidence cannot grow")
 	check(Body.growth_from_evidence({})==0 and Body.growth_from_evidence({"stage":12})==0, "absent evidence and journey stage alone stay EGG")
-	check(View.creature_evidence({}).is_empty(), "integration preserves absent growth evidence")
-	check(View.creature_evidence({"skills":[{"steps":10},{"steps":0},{"steps":10,"mock":true}]} )=={"skills":1}, "only real saved sensor skills supply growth; all other inputs absent")
+	check(Gates.evaluate({}).phase == 1 and Gates.evaluate({}).gates["skills"] == "absent", "absent growth evidence stays in the first phase")
+	check(Gates.evaluate({"mock": true, "skills": 10, "tendency_days": 9, "reply_rate": 1.0, "surprise_falling_weeks": 9}).phase == 1,
+		"a laboratory tick cannot grow the creature")
 	check(View.creature_lines({"X":63,"needs":[1,1,1,1,1,1],"fed":[false,true,false,false,false,false]})==[null,true,null,null,null,null], "unfed seeded needs stay absent in integration")
 	check(View.creature_lines({})==[null,null,null,null,null,null], "no six-line source means six absent struts")
 	body.free()

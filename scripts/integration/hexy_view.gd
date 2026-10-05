@@ -22,8 +22,6 @@ var model = null
 var screen: Control = null
 var last: Dictionary = {}
 var creature_stage: SubViewport = null
-var _match_announced: Dictionary = {}
-var _match_seen_once: bool = false
 
 
 func _ready() -> void:
@@ -35,6 +33,7 @@ func _ready() -> void:
 		("installed at " if bool(pack.copied) else "at ") + String(pack.dir) if bool(pack.ok) else "not installed",
 		"" if bool(pack.ok) else " (%s)" % String(pack.why)])
 	ring = Ring.new()
+	ring.match_completed.connect(_match_completed)
 	model = ScreenModel.new()
 	model.config = ring.config
 	model.ring = ring
@@ -74,15 +73,6 @@ func step() -> void:
 	var now: int = ring.clock_ms()
 	last = ring.tick(now)
 	model.update(last, now)
-	if last.get("match") is Dictionary:
-		for peer: String in (last.match as Dictionary):
-			var row: Dictionary = last.match[peer]
-			if row.get("result") is Dictionary and _match_announced.get(peer) != row.result:
-				_match_announced[peer] = row.result.duplicate()
-				if _match_seen_once:
-					model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [peer,
-						int(row.result.sun_figure_distance), int(row.result.sun_line_distance)], now)
-	_match_seen_once = true
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
@@ -92,6 +82,11 @@ func step() -> void:
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))
+
+func _match_completed(result: Dictionary) -> void:
+	if model != null:
+		model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [String(result.peer),
+			int(result.sun_figure_distance), int(result.sun_line_distance)], ring.clock_ms())
 
 
 ## 08 Leave · Close: the app closes; the ring is closed on exit.
@@ -167,22 +162,6 @@ static func _sensed(lines: Array) -> int:
 static func fmt(v: Variant) -> String:
 	return "absent" if v == null else str(v)
 
-
-## A missing owner leaves its evidence absent, not a measured zero.
-static func creature_evidence(tick: Dictionary) -> Dictionary:
-	if bool(tick.get("mock", false)):
-		return {"mock": true}
-	var evidence: Dictionary = {}
-	if tick.get("skills") is Array:
-		var count: int = 0
-		for row: Variant in tick.skills:
-			if row is Dictionary and not bool(row.get("mock", false)) and int(row.get("steps", 0)) > 0:
-				count += 1
-		evidence["skills"] = count
-	for key: String in ["tendency_days", "surprise_falling_weeks", "reply_rate"]:
-		if tick.get(key) != null:
-			evidence[key] = tick[key]
-	return evidence
 
 
 ## Never expose the current port's seeded, unfed needs as known line lengths.

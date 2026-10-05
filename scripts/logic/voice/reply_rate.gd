@@ -2,6 +2,22 @@ extends RefCounted
 ## Cards offered and accepted by the person. A repeat drawing is not an offer.
 var pushed: int = 0
 var tapped: int = 0
+var offered_ids: Dictionary = {}
+var answered_ids: Dictionary = {}
+
+func offer_card(id: String, lab: bool = false) -> bool:
+	if id == "" or offered_ids.has(id):
+		return false
+	offered_ids[id] = true
+	offered(lab)
+	return true
+
+func answer_card(id: String, lab: bool = false) -> bool:
+	if id == "" or not offered_ids.has(id) or answered_ids.has(id):
+		return false
+	answered_ids[id] = true
+	answered(lab)
+	return true
 
 func offered(lab: bool = false) -> void:
 	if not lab:
@@ -15,7 +31,8 @@ func reply_rate() -> Variant:
 	return null if pushed == 0 else float(tapped) / float(pushed)
 
 func state() -> Dictionary:
-	return {"v": 1, "pushed": pushed, "tapped": tapped}
+	return {"v": 1, "pushed": pushed, "tapped": tapped,
+		"offered_ids": offered_ids.keys(), "answered_ids": answered_ids.keys()}
 
 func load_state(saved: Variant) -> bool:
 	if not (saved is Dictionary):
@@ -26,4 +43,12 @@ func load_state(saved: Variant) -> bool:
 		return false
 	pushed = int(saved.pushed)
 	tapped = int(saved.tapped)
+	offered_ids.clear()
+	answered_ids.clear()
+	for id: Variant in saved.get("offered_ids", []):
+		if id is String:
+			offered_ids[id] = true
+	for id: Variant in saved.get("answered_ids", []):
+		if id is String and offered_ids.has(id):
+			answered_ids[id] = true
 	return true

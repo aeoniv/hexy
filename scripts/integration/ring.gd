@@ -215,13 +215,15 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		return {"ok": false, "reason": "the ring is closed"}
 	return actions.act(id, args)
 
-func card_offered() -> void:
-	if not _closed and actions != null:
-		actions.card_offered()
+signal match_completed(result: Dictionary)
 
-func card_answered() -> void:
+func card_offered(id: String = "") -> void:
 	if not _closed and actions != null:
-		actions.card_answered()
+		actions.card_offered(id)
+
+func card_answered(id: String = "") -> void:
+	if not _closed and actions != null:
+		actions.card_answered(id)
 
 
 ## Now on the ring's clock, ms on its base (engine_ticks).

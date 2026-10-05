@@ -275,6 +275,7 @@ var reply_rate = ReplyRateScript.new()
 var oracle_rig: Object = null
 var _reply_path: String = ""
 var _match_retry_ms: int = -1
+var _habits_cache: Variant = null
 
 
 func _init(p_ring: Object) -> void:
@@ -312,6 +313,7 @@ func _init(p_ring: Object) -> void:
 	place = IxLocAdapterScript.new(place_override)
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
+	refresh_habits()
 
 
 ## The live senses sample in _process and hold the mic player, so they need
@@ -359,13 +361,13 @@ static func _whole_reply(value: Dictionary) -> Dictionary:
 		out[key] = int(out[key])
 	return out
 
-func card_offered() -> void:
-	reply_rate.offered()
-	SafeWriteScript.write_json(_reply_path, reply_rate.state())
+func card_offered(id: String = "") -> void:
+	if reply_rate.offer_card(id):
+		SafeWriteScript.write_json(_reply_path, reply_rate.state())
 
-func card_answered() -> void:
-	reply_rate.answered()
-	SafeWriteScript.write_json(_reply_path, reply_rate.state())
+func card_answered(id: String = "") -> void:
+	if reply_rate.answer_card(id):
+		SafeWriteScript.write_json(_reply_path, reply_rate.state())
 
 func _save_corners() -> void:
 	SafeWriteScript.write_json(_corners_path, {"v": 1, "corners": corners,
@@ -378,12 +380,17 @@ func _corner(next: Array) -> void:
 		_save_corners()
 
 func habits_view() -> Variant:
+	return _habits_cache
+
+func refresh_habits() -> void:
 	var r: Object = ring()
 	if r == null:
-		return null
+		_habits_cache = null
+		return
 	var feeds: Variant = r.journal.feeds_since(0)
 	if not (feeds is Array):
-		return null
+		_habits_cache = null
+		return
 	var rows: Array = []
 	for receipt: Variant in feeds:
 		if receipt is Dictionary and receipt.get("wallet_day") is Dictionary:
@@ -392,9 +399,11 @@ func habits_view() -> Variant:
 				rows.append({"line": int(receipt.get("line", 0)), "day": int(day)})
 	var measured: Dictionary = HabitsScript.measure(rows, Clock.the().local_day_index(), habit_days)
 	_corner(CornersScript.habit_formed(corners, int(measured.count) > 0))
-	return measured
+	_habits_cache = measured
 
 func growth_evidence(tick: Dictionary) -> Dictionary:
+	if bool(tick.get("mock", false)):
+		return {"mock": true}
 	var evidence: Dictionary = {}
 	if tick.get("skills") is Array:
 		var count: int = 0
@@ -422,12 +431,14 @@ func ensure_match() -> void:
 	r.mesh.linked.connect(_match_linked)
 	r.mesh.pumped.connect(_match_pumped)
 
-func _match_send(items: Array) -> void:
+func _match_send(items: Array) -> Dictionary:
 	var r: Object = ring()
 	if r == null:
-		return
+		return {"ok": false, "reason": "no mesh on this phone"}
 	for item: Dictionary in items:
-		r.mesh.send_wallet(String(item.to), item.msg)
+		if not r.mesh.send_wallet(String(item.to), item.msg):
+			return {"ok": false, "reason": String(r.mesh.why())}
+	return {"ok": true, "reason": ""}
 
 func _match_tap(peer: String) -> Dictionary:
 	var r: Object = ring()
@@ -436,8 +447,16 @@ func _match_tap(peer: String) -> Dictionary:
 	if not _direct_linked(peer):
 		return {"ok": false, "reason": "not linked directly"}
 	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
-	_match_send(answer.send)
-	return {"ok": bool(answer.ok), "reason": String(answer.reason) if not bool(answer.ok) else "match wish sent"}
+	if not bool(answer.ok):
+		return {"ok": false, "reason": String(answer.reason)}
+	var sent: Dictionary = _match_send(answer.send)
+	if not bool(sent.ok):
+		r.match_wish.cancel(peer)
+		return sent
+	var wish_sent: bool = false
+	for item: Dictionary in answer.send:
+		wish_sent = wish_sent or String(item.msg.get("m", "")) == "match_wish"
+	return {"ok": true, "reason": "match wish sent" if wish_sent else "match challenge requested"}
 
 func _match_heard(peer: String, msg: Dictionary) -> void:
 	var r: Object = ring()
@@ -447,6 +466,7 @@ func _match_heard(peer: String, msg: Dictionary) -> void:
 	_match_send(answer.send)
 	if not (answer.kept as Dictionary).is_empty():
 		r.tick_time.save_match_state(r.match_wish.state())
+		r.match_completed.emit(answer.kept)
 
 func _match_linked(peer: String) -> void:
 	var r: Object = ring()
@@ -908,8 +928,7 @@ func _learned(r: Dictionary) -> Dictionary:
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
 	var committed: Dictionary = commit(act, _now_ms)
-	if bool(committed.get("fed", false)):
-		_corner(CornersScript.skill_learned(corners, true))
+	_corner(CornersScript.skill_learned(corners, true))
 	# (wire-a)
 	if bool(committed.get("fed", false)) and skill_exchange != null:
 		skill_exchange.recognised(String(c.skill))
@@ -981,7 +1000,7 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 		return {"ok": false, "reason": signed.get("reason", ""), "completion_id": cid}
 	if bool(signed.get("duplicate", false)):
 		return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
-	if String(act.get("kind", "")) == "sensed":
+	if String(act.get("kind", "")) == "sensed" and feeds and bool(act.get("attested", true)):
 		_corner(CornersScript.act_completed(corners, true))
 		var act_day: int = Clock.the().local_day_index()
 		_corner(CornersScript.act_after_missed_day(corners, _previous_act_day, act_day))
@@ -1023,6 +1042,7 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 	# (wire-a)
 	if bool(fed.get("ok", false)):
 		_mint_feed(receipt)
+		refresh_habits()
 	# (wire-a end)
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
 		_unmarked.append(cid)
@@ -1284,6 +1304,7 @@ func _setting_set(key: String, value: Variant) -> Dictionary:
 			return {"ok": false, "reason": "habit days is 1 to 8"}
 		habit_days = int(value)
 		_save_corners()
+		refresh_habits()
 		return {"ok": true, "reason": "habit days kept"}
 	var r: Object = ring()
 	if r == null or r.config == null:
@@ -1753,14 +1774,12 @@ func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
-	if state.get("fed") is Array and (state.fed as Array).size() == 6 and not (state.fed as Array).has(false):
+	if state.get("open") is Array and (state.open as Array).size() == 6:
 		_corner(CornersScript.born(corners, true))
-	if out.get("ask") is Dictionary and bool((out.ask as Dictionary).get("can_sense", false)) and not asked().is_empty():
+	if out.get("ask") is Dictionary and not (out.ask as Dictionary).is_empty() and not asked().is_empty():
 		_corner(CornersScript.asked(corners, true))
 	if state.get("open") is Array:
 		for i in range(mini(6, (state.open as Array).size())):
-			if not (state.get("fed") is Array) or (state.fed as Array)[i] != true:
-				continue
 			if not (state.open[i] is bool):
 				continue
 			var open_now: bool = state.open[i] == true
@@ -1773,8 +1792,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			_line_was_open[i] = open_now
 			if was_open != open_now:
 				_save_corners()
-	if state.get("fed") is Array and (state.fed as Array).size() == 6 and not (state.fed as Array).has(false):
-		_corner(CornersScript.aligned_today(corners, ring().journal.today_figure(Clock.wall_now_ms()), state.get("X")))
+	_corner(CornersScript.aligned_today(corners, ring().journal.today_figure(Clock.wall_now_ms()), state.get("X")))
 	_ensure_wallet()
 	var r: Object = ring()
 	var on: bool = String(mesh_view().state) == "on"
@@ -1801,7 +1819,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			var cid: String = "company:" + _gathering_id(company)
 			if not _company_seen.has(cid):
 				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
-					"addon": "people", "source": "mesh", "frame": _frame,
+					"addon": "people", "source": "mesh", "frame": _frame, "feeds": false,
+					"attested": false, "why_unfed": "a gathering has started; no shared act completed",
 					"evidence": company, "completion_id": cid}, now_ms)
 				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):
 					_company_seen[cid] = true

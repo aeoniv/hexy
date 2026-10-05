@@ -42,10 +42,25 @@ class Rec:
 
 func _initialize() -> void:
 	_frame_fit()
+	_match_states()
 	for sz in SIZES:
 		_run(float(sz[0]), float(sz[1]))
 	check(bad.is_empty() and audited > 60, "every drawn item lies inside the circle of radius size / 2 and every hit has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
 	quit(1 if failed else 0)
+
+func _match_states() -> void:
+	var f = FaceScript.new()
+	f.size = Vector2(232.0, 232.0)
+	f._match_marks(f.size / 2.0, {"mine": true, "theirs": false,
+		"result": {"sun_figure_distance": 2, "sun_line_distance": 1}})
+	var marks: Array = _items(f, "poly")
+	check(marks.size() == 2 and (marks[0].fill as Color).a > 0.0 and float(marks[1].dash) > 0.0,
+		"kept result and standing wish show filled and dashed kit hexagons together")
+	f.items.clear()
+	f._match_marks(f.size / 2.0, {"mine": true, "theirs": true, "result": null})
+	marks = _items(f, "poly")
+	check(marks.size() == 2 and (marks[0].fill as Color).a > 0.0 and (marks[1].fill as Color).a > 0.0,
+		"both standing wishes show two filled kit hexagons")
 
 
 # --- helpers -------------------------------------------------------------------------------

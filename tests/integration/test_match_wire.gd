@@ -2,6 +2,7 @@ extends SceneTree
 const Ring = preload("res://scripts/integration/ring.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 const MatchWish = preload("res://scripts/logic/mesh/match_wish.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
 
 class RelayMesh extends RefCounted:
 	signal linked(id: String)
@@ -12,6 +13,7 @@ class RelayMesh extends RefCounted:
 	var started: bool = true
 	var other: RelayMesh
 	var sent: Array = []
+	var refuse_wallet: bool = false
 	var wmn: Variant = null
 	func _init(k: CryptoKey) -> void:
 		key = k
@@ -29,7 +31,7 @@ class RelayMesh extends RefCounted:
 	func state() -> String:
 		return "on"
 	func why() -> String:
-		return ""
+		return "wallet refused" if refuse_wallet else ""
 	func set_wedge(_wedge: int) -> void:
 		pass
 	func set_skills(_skills: Array) -> void:
@@ -54,6 +56,8 @@ class RelayMesh extends RefCounted:
 	func gathering_company() -> Dictionary:
 		return {"active": false}
 	func send_wallet(to: String, msg: Dictionary) -> bool:
+		if refuse_wallet:
+			return false
 		sent.append(msg.duplicate(true))
 		if other == null or to != other.my_id():
 			return false
@@ -97,19 +101,39 @@ func _initialize() -> void:
 	check(not no_birth.ok and String(no_birth.reason) == MatchWish.REASON_NO_FIGURE and ma.sent.is_empty(), "no birth sends nothing and answers why")
 	check(bool(a.tick_time.birth_set({"date": "1990-01-02", "hour": "12:00", "place": "Z"}).ok), "A keeps birth locally")
 	check(bool(b.tick_time.birth_set({"date": "1992-03-04", "hour": "08:30", "place": "Z"}).ok), "B keeps birth locally")
-	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok) and ma.sent.size() == 1 and ma.sent[0].m == "match_wish", "one tap sends only a wish")
+	ma.refuse_wallet = true
+	var refused: Dictionary = a.act("match_tap", {"peer": mb.my_id()})
+	check(not refused.ok and refused.reason == "wallet refused" and not a.actions.match_view(a.clock_ms())[mb.my_id()].mine,
+		"mesh refusal is said and leaves no standing wish")
+	ma.refuse_wallet = false
+	var completions: Array = []
+	a.match_completed.connect(func(row: Dictionary) -> void: completions.append(row.duplicate()))
+	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok) and ma.sent.size() >= 1 and ma.sent[0].m == "match_challenge", "one tap requests a fresh challenge")
 	check(not JSON.stringify(ma.sent[0]).contains("fig") and not JSON.stringify(ma.sent[0]).contains("given"), "no figure leaves on one tap")
 	check(a.tick(a.clock_ms()).match[mb.my_id()].mine and not a.last_tick.match[mb.my_id()].theirs, "tick marks one standing tap")
+	var pending_at: int = a.clock_ms() + MatchWish.LAPSE_MS
+	ma.pumped.emit(pending_at)
+	var pending_lapsed: Dictionary = a.actions.match_view(pending_at)[mb.my_id()]
+	check(not pending_lapsed.mine and not pending_lapsed.theirs, "unanswered standing wish lapses at 60 seconds")
+	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok), "a new wish follows the lapse")
 	ma.linked.emit(mb.my_id())
-	check(ma.sent.size() == 2 and ma.sent[1].m == "match_wish", "new link repeats standing wish")
+	check(ma.sent[-1].m == "match_challenge" or ma.sent[-1].m == "match_wish", "new link repeats what is owed")
 	check(bool(b.act("match_tap", {"peer": ma.my_id()}).ok), "other side taps")
 	var ra: Variant = a.tick(a.clock_ms()).match[mb.my_id()].result
 	var rb: Variant = b.tick(b.clock_ms()).match[ma.my_id()].result
 	check(ra is Dictionary and rb is Dictionary and ra == rb and ra.has("sun_figure_distance") and ra.has("sun_line_distance"), "both keep equal two-number result")
+	check(completions.size() == 1, "the completed match emits one result event")
+	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok) and bool(b.act("match_tap", {"peer": ma.my_id()}).ok),
+		"a new pair of taps can match again")
+	check(completions.size() == 2 and completions[0] == completions[1],
+		"an equal result still emits a fresh completion event")
 	check(not JSON.stringify(a.match_wish.state()).contains("personality"), "stored match holds no other figure")
 	var prior: Dictionary = a.match_wish.state()
-	ma.wallet_heard.emit("unlinked", {"m": "match_wish"})
-	check(a.match_wish.state() == prior, "unlinked phone changes nothing")
+	var marks: Dictionary = a.actions.match_view(a.clock_ms())[mb.my_id()]
+	var outsider = MatchWish.new(Keys.key(2), Callable(), func() -> Variant: return a.tick_time.birth_figure())
+	var signed_outsider: Dictionary = outsider.tap(ma.my_id(), a.clock_ms())
+	ma.wallet_heard.emit(outsider.my_id(), (signed_outsider.send as Array)[0].msg)
+	check(a.match_wish.state() == prior and a.actions.match_view(a.clock_ms())[mb.my_id()] == marks, "signed message from unlinked phone changes no mark or result")
 	var lapsed_at: int = a.clock_ms() + MatchWish.LAPSE_MS
 	ma.pumped.emit(lapsed_at)
 	var lapsed: Dictionary = a.actions.match_view(lapsed_at)[mb.my_id()]

@@ -218,8 +218,7 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
 
-## Edges read the 0..6 Sun figure distance. Two lower rim marks read the taps;
-## the kit's small count marks above read the 0..5 Sun line distance.
+## Edges read the Sun figure distance; the two small kit hexagons read wishes.
 func _match_marks(at: Vector2, value: Variant) -> void:
 	if not (value is Dictionary):
 		return
@@ -235,8 +234,15 @@ func _match_marks(at: Vector2, value: Variant) -> void:
 		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
 		for n in range(line_count):
 			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)
-	else:
-		if bool(row.get("mine", false)):
-			line(pts[3], pts[4], MARK, px(2.5))
-		if bool(row.get("theirs", false)):
-			line(pts[4], pts[5], MARK, px(2.5))
+	_wish_hex(at + Vector2(-px(8.0), px(12.0)), bool(row.get("mine", false)))
+	_wish_hex(at + Vector2(px(8.0), px(12.0)), bool(row.get("theirs", false)))
+
+func _wish_hex(at: Vector2, standing: bool) -> void:
+	var mark = Hex.new()
+	mark.centre = at
+	mark.size = Vector2(px(10.0), px(12.0))
+	mark.mode = Hex.Mode.FILLED if standing else Hex.Mode.DASHED
+	for op: Dictionary in mark.plan():
+		match String(op.op):
+			"fill": poly(op.pts, op.color)
+			"rim": poly(op.pts, Color(0, 0, 0, 0), op.color, op.width, op.dash, op.gap)
