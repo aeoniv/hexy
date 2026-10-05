@@ -12,6 +12,7 @@ extends SceneTree
 
 const AdapterScript := preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
 const HandIns := preload("res://scripts/integration/hand_ins.gd")
+const Plugins := preload("res://tests/android/support/plugin_sources.gd")
 
 var _failures := 0
 
@@ -91,6 +92,7 @@ func _init() -> void:
 	_test_chirp_passthrough()
 	_test_disarm_and_allow_list()
 	_test_port_layers()
+	_test_the_declared_surface_is_the_kotlins()
 	print("DONE failures=%d" % _failures)
 	quit(1 if _failures > 0 else 0)
 
@@ -251,3 +253,16 @@ func _test_port_layers() -> void:
 	var after := Clock.now_ns()
 	_check(_sunk.size() == 1 and int(_sunk[0][0]) >= before and int(_sunk[0][0]) <= after,
 		"a word is stamped by the one clock (Clock.now_ns)")
+
+
+## (pv1 fix 1) METHODS is read against IxVoice.kt itself, so a renamed or
+## removed @UsedByGodot method fails here, not on a phone.
+func _test_the_declared_surface_is_the_kotlins() -> void:
+	var info: Dictionary = Plugins.describe("ixvoice")
+	var real: Array = Array(info["methods"] as PackedStringArray)
+	var declared: Array = AdapterScript.METHODS.keys()
+	declared.sort()
+	real.sort()
+	_check(String(info["version"]) == AdapterScript.REQUIRES and real.size() >= 20,
+		"the Kotlin in the tree is %s with %d @UsedByGodot methods" % [String(info["version"]), real.size()])
+	_check(declared == real, "METHODS is exactly ixvoice/2's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))

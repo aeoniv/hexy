@@ -481,10 +481,10 @@ func _test_arm_order_matches_the_original() -> void:
 # ------------------------------------------------------------------ harness
 func _check(ok: bool, label: String) -> void:
 	if ok:
-		print("  ok   ", label)
+		print("PASS  ", label)
 	else:
 		_failures += 1
-		print("  FAIL ", label)
+		print("FAIL  ", label)
 
 
 ## (pv1) THE BACK LENS'S DOORS AND THE HANDED-IN POINTER. look/find go out as

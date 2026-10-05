@@ -104,7 +104,7 @@ func _test_the_declared_surface_is_the_aars() -> void:
 # ------------------------------------------------------------------ harness
 func _check(ok: bool, label: String) -> void:
 	if ok:
-		print("  ok   ", label)
+		print("PASS  ", label)
 	else:
 		_failures += 1
-		print("  FAIL ", label)
+		print("FAIL  ", label)

@@ -67,7 +67,7 @@ const AP := "android.permission."
 ## place it is declared. plugin "" = no plugin, the app itself.
 ## dialog = it raises a system dialog (a "dangerous" permission).
 const READERS: Dictionary = {
-	"android.permission.RECORD_AUDIO": {"dialog": true, "plugin": "ixmnn",
+	"android.permission.RECORD_AUDIO": {"dialog": true, "plugin": "ixmnn|ixvoice",
 		"declared_in": "export_presets.cfg",
 		"reader": "the microphone, during a sound skill or a shared act (ixmnn AudioCapture, D34); (pv1) ixvoice's ear and chirp clock read the same one declaration"},
 	"android.permission.INTERNET": {"dialog": false, "plugin": "",
@@ -217,12 +217,22 @@ func _initialize() -> void:
 	quit(0 if _fails == 0 else 1)
 
 
+## A rule's plugin spec ships: "" (the app) or any one of its "a|b" readers on.
+static func spec_ships(spec: String, on: PackedStringArray) -> bool:
+	if spec == "":
+		return true
+	for m in spec.split("|"):
+		if on.has(m):
+			return true
+	return false
+
+
 ## The permissions the shipped readers need, given which plugins are on.
 static func expected(on: PackedStringArray) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	for p in READERS:
 		var plugin := String((READERS[p] as Dictionary)["plugin"])
-		if plugin == "" or on.has(plugin):
+		if spec_ships(plugin, on):
 			out.append(p)
 	out.sort()
 	return out
@@ -265,7 +275,7 @@ func _source_half(on: PackedStringArray) -> void:
 			check(sources[0] == String(rule["declared_in"]),
 				"%s is declared where its rule says (%s)" % [p.trim_prefix(AP), String(rule["declared_in"])])
 			var reader_plugin := String(rule["plugin"])
-			check(reader_plugin == "" or on.has(reader_plugin),
+			check(spec_ships(reader_plugin, on),
 				"%s: its reader (%s) ships" % [p.trim_prefix(AP),
 					"the app itself" if reader_plugin == "" else "plugin " + reader_plugin])
 	# The reverse at the source: every reader that ships has its permission declared.
@@ -353,7 +363,7 @@ func _checker_follows_any_enabled_set() -> void:
 			if plugin == "":
 				continue
 			var short := String(p).trim_prefix(AP)
-			if on.has(plugin):
+			if spec_ships(plugin, on):
 				check(_has(_merged_problems(_fixture(on, "", short), on), short + " is missing"),
 					"[%s] %s missing while %s is on: refused (the reverse)" % [label, short, plugin])
 			else:
