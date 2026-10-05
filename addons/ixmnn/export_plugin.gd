@@ -17,6 +17,15 @@ func _exit_tree() -> void:
 	_export_plugin = null
 
 class IxMnnExportPlugin extends EditorExportPlugin:
+	var _keep_export_debug := false
+
+	func _export_begin(_features: PackedStringArray, is_debug: bool, _path: String, _flags: int) -> void:
+		_keep_export_debug = is_debug
+
+	func _export_file(path: String, _type: String, _features: PackedStringArray) -> void:
+		if path == "res:" + "//scripts/integration/keep_probe.gd" and not _keep_export_debug:
+			skip()
+
 	func _get_name() -> String:
 		return "IxMnn"
 

@@ -118,9 +118,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	// The microphone opens while Hexy is on screen, during a sound skill or a
 	// shared act (D34), so capture starts here directly. The original routed it
 	// through a microphone foreground service with a notification; that
-	// service, its two foreground-service permissions and its notification are
-	// gone from the port until step B13 brings back the one service that keeps
-	// Hexy running off screen.
+	// service was removed in the port. B13's connected-device service measures
+	// the off-screen lifetime; it does not open the microphone.
 	private val audioCaptureDelegate = lazy {
 		AudioCapture(
 			activityProvider = { activity },
@@ -137,6 +136,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun plugin_version(): String = PLUGIN_VERSION
 
 	override fun getPluginSignals(): Set<SignalInfo> = setOf(
+		SignalInfo("keep_beat", Integer::class.java),
 		SignalInfo("chat_token", String::class.java),
 		SignalInfo("chat_done", String::class.java),
 		// The reasoning half of a streamed turn, said once when the turn ends.
@@ -1205,6 +1205,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun audio_capture_anchor_elapsed_ns(): Long = audioCapture.getClockAnchorElapsedNs()
 
 	override fun onMainDestroy() {
+		keep_stop()
 		try {
 			micGate.pause()
 		} catch (t: Throwable) {
@@ -1224,6 +1225,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	}
 
 	override fun onMainPause() {
+		keep_start()
 		// Off screen nothing listens (D34): the gate marks Hexy off screen, stops
 		// the capture and cancels an active recogniser (onMainPause runs on the
 		// UI thread, the recogniser's thread). With no foreground service
@@ -1238,9 +1240,46 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	}
 
 	override fun onMainResume() {
+		keep_stop()
 		micGate.resume()
 		val sm = sensorManager ?: return
 		lightSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 		proximitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+	}
+
+	@UsedByGodot
+	fun keep_start(): Boolean {
+		val act = activity ?: return false
+		val missing = HexyKeepService.missingGrants(act)
+		if (missing.isNotEmpty()) {
+			Log.w("HexyKeep", "service not started; missing grants: ${missing.joinToString()}")
+			return false
+		}
+		if (HexyKeepService.running()) return true
+		HexyKeepService.onBeat = { count -> emitSignal("keep_beat", count) }
+		return try {
+			HexyKeepService.start(act)
+			true
+		} catch (e: Exception) {
+			Log.e("HexyKeep", "service start request failed", e)
+			false
+		}
+	}
+
+	@UsedByGodot
+	fun keep_stop() {
+		HexyKeepService.onBeat = null
+		activity?.let { HexyKeepService.stop(it) }
+	}
+
+	@UsedByGodot
+	fun keep_running(): Boolean = HexyKeepService.running()
+
+	@UsedByGodot
+	fun keep_count(): Int = HexyKeepService.count()
+
+	@UsedByGodot
+	fun keep_probe_log(kind: String, count: Int, wallMs: Long, detail: String) {
+		Log.i("HexyKeep", "$kind count=$count wall_ms=$wallMs $detail")
 	}
 }

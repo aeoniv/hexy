@@ -119,6 +119,9 @@ static func _code(line: String) -> String:
 
 func _native() -> void:
 	var on: PackedStringArray = Plugins.enabled()
+	var actions: String = FileAccess.get_file_as_string(SHELL)
+	check(actions.contains("\"notifications\": \"android.permission.POST_NOTIFICATIONS\""),
+		"Allow all includes the notification grant in its one request")
 	check(on.has("ixmnn") and on.has("ixloc"), "the microphone's and coarse place's plugins are turned on (%s)" % str(on))
 	for m in on:
 		var files: PackedStringArray = PackedStringArray()
