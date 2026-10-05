@@ -113,6 +113,14 @@ const OWN: PackedStringArray = [
 	# a new test of the new fetch
 	"res://tests/voice/test_model_store_gate.gd",
 	"res://tests/voice/test_model_fetch.gd",
+	# (ad1) the original's script add-ons carried back (hexy_baro, hexy_wificsi, hexy_ecoloc,
+	# hexy_example; intent.md D91): the frozen tests of these add-ons, ported with controls. Their
+	# ledger entries (baro, wificsi deferred; ecoloc dropped; the example half of the bus test, a
+	# split part) still say "not ported"; the records are the coordinator's to correct
+	"res://tests/senses/test_addon_baro.gd",
+	"res://tests/senses/test_addon_wificsi.gd",
+	"res://tests/senses/test_addon_ecoloc.gd",
+	"res://tests/senses/test_addon_bus_example.gd",
 ]
 
 var failed: bool = false
