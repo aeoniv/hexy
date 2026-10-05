@@ -44,6 +44,7 @@ func _initialize() -> void:
 	_test_union()
 	_test_depth()
 	_test_values()
+	_test_limits()
 	_test_allowance_shape()
 	_test_song()
 	_test_shot()
@@ -139,9 +140,64 @@ func _test_values() -> void:
 	check(not Clean.is_clean({"detail": img}) and not Clean.is_clean({"detail": RefCounted.new()}) and not Clean.is_clean([RefCounted.new()]),
 		"an object (an Image, any RefCounted) is refused: it could hold a picture or a sound")
 	check(Clean.is_clean({"s": PackedStringArray(["a", "b"])}), "a packed array of strings is clean")
-	# as coded in the originals: a plain Array of numbers is clean (see the header)
-	check(Clean.is_clean({"a": [0.1, 0.2, 0.3, 0.4]}), "a plain Array of numbers is clean, as the originals' code has it (the header says so)")
-	check(Clean.is_clean({"data": "AAECAwQFBgc=", "n": 8}), "a base64 string is clean (the song's pieces carry one; no length rule is made up)")
+	check(Clean.is_clean({"a": [0.1, 0.2, 0.3, 0.4]}) and Clean.is_clean({"data": "AAECAwQFBgc=", "n": 8}), "a short list of numbers and a short text are clean")
+
+
+## The two limits, each at its edge: a list of more than 12 numbers and a text
+## of more than 256 characters are refused without an allowance, whatever they
+## are called and at any depth; 12 and 256 pass.
+func _test_limits() -> void:
+	check(Clean.MAX_NUMBERS == 12 and Clean.MAX_TEXT == 256, "limits: the coordinator's numbers, 12 numbers and 256 characters, are the constants at the top")
+	var twelve: Array = []
+	for i in 12:
+		twelve.append(i)
+	var thirteen: Array = twelve.duplicate()
+	thirteen.append(12)
+	check(Clean.is_clean({"detail": twelve}) and not Clean.is_clean({"detail": thirteen}), "limits: a list of 12 numbers passes, 13 is refused (%s)" % Clean.refusal({"detail": thirteen}))
+	check(Clean.is_clean(twelve) and not Clean.is_clean(thirteen) and not Clean.is_clean({"a": {"b": [thirteen]}}) and not Clean.is_clean([[thirteen]]), "limits: at the top, in a list and at depth")
+	var floats: Array = []
+	for i in 13:
+		floats.append(float(i) * 0.5)
+	check(not Clean.is_clean({"samples_of_nothing": floats}) and not Clean.is_clean({"x": floats}), "limits: floats count as numbers, whatever the list is called")
+	var texts: Array = []
+	for i in 13:
+		texts.append("t%d" % i)
+	check(Clean.is_clean({"x": texts}), "limits: a list of 13 texts is not a list of numbers")
+	var mixed: Array = twelve.duplicate()
+	mixed.append("a text")
+	mixed.append(true)
+	mixed.append(null)
+	check(Clean.is_clean({"x": mixed}), "limits: 12 numbers among other things pass; a bool and null are not numbers")
+	# an image as pixel triples, an image as points: as many numbers as it has
+	var triples: Array = []
+	for i in 5:
+		triples.append([i, 255, 0])
+	check(not Clean.is_clean({"detail": triples}), "limits: [[0,255,0], ...] of 5 pixels (15 numbers) is refused: lists are counted through their lists")
+	var points: Array = []
+	for i in 7:
+		points.append({"x": i, "y": i})
+	check(not Clean.is_clean({"detail": points}) and Clean.is_clean({"detail": points.slice(0, 6)}), "limits: 7 points of two numbers (14) are refused, 6 (12) pass")
+	var plain: Dictionary = {}
+	for i in 40:
+		plain["k%d" % i] = i
+	check(Clean.is_clean(plain), "limits: a dictionary of many named numbers is not a list")
+	var t256: String = "a".repeat(256)
+	var t257: String = "a".repeat(257)
+	check(Clean.is_clean({"data": t256}) and not Clean.is_clean({"data": t257}), "limits: a text of 256 characters passes, 257 is refused (%s)" % Clean.refusal({"data": t257}))
+	check(Clean.is_clean(t256) and not Clean.is_clean(t257) and not Clean.is_clean([t257]) and not Clean.is_clean({"a": {"b": [t257]}}), "limits: at the top, in a list and at depth")
+	check(not Clean.is_clean({"data": "AAECAwQFBgc=".repeat(30)}), "limits: a base64 text under any name is refused when it is long")
+	check(Clean.is_clean({t256: 1}) and not Clean.is_clean({t257: 1}), "limits: a key is a text too: 256 passes, 257 is refused")
+	check(Clean.is_clean({"s": PackedStringArray([t256])}) and not Clean.is_clean({"s": PackedStringArray(["a", t257])}), "limits: a packed array of texts is looked into")
+	check(not Clean.is_clean({"s": StringName(t257)}), "limits: a StringName is a text")
+	var packed_small: PackedFloat32Array = PackedFloat32Array([1.0, 2.0])
+	check(not Clean.is_clean({"p": packed_small}), "limits: a packed array of numbers is refused at any length (two numbers)")
+	# the same through an allowance: a piece and a clip
+	var allow_song: Dictionary = Clean.allowance("song", [A])
+	var allow_shot: Dictionary = Clean.allowance("shot", [A])
+	var piece_ok: Dictionary = {"m": "song_piece", "data": "A".repeat(1024), "part": thirteen}
+	check(not Clean.is_clean(piece_ok) and not Clean.is_clean(piece_ok, A), "limits: a piece with a long text and a long list is refused without an allowance")
+	check(Clean.is_clean(piece_ok, A, allow_song) and not Clean.is_clean(piece_ok, B, allow_song) and not Clean.is_clean(piece_ok, "", allow_song), "limits: the song's allowance lets a long text and a long list through to a phone it names, and to no other, and never to a journal entry")
+	check(Clean.is_clean(piece_ok, A, allow_shot) and not Clean.is_clean(piece_ok, B, allow_shot), "limits: the shot's allowance does the same for the phones in the shot")
 
 
 func _test_allowance_shape() -> void:

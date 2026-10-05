@@ -93,27 +93,44 @@ static func arm(now_ms: Variant, joined: Array, quality: Dictionary) -> Dictiona
 		out["reason"] = "cannot shoot yet: %s%s" % [String(why[first]), "" if late.size() == 1 else " (and %d more)" % (late.size() - 1)]
 		return out
 	out["ok"] = true
-	out["at"] = int(roundf(float(now_ms))) + ARM_LEAD_MS
+	out["at"] = instant(now_ms)
 	return out
+
+
+## THE INSTANT OF A TAKE, the gate's own: the starter's instant (rounded to a
+## whole millisecond) plus ARM_LEAD_MS. No caller names another; null when `now_ms`
+## is not a number. A shot's start carries this and nothing else (act_session.gd).
+static func instant(now_ms: Variant) -> Variant:
+	if not (now_ms is int or now_ms is float) or not is_finite(float(now_ms)):
+		return null
+	return int(roundf(float(now_ms))) + ARM_LEAD_MS
 
 
 ## What is wrong with one phone's clock, as a sentence naming the phone; "" when
 ## nothing is (sync_report, cam_session.gd 687-742).
 static func _why_late(q: Variant, id: String) -> String:
-	var name: String = short(id)
+	var problem: String = clock_problem(q)
+	return "" if problem == "" else "%s has %s" % [short(id), problem]
+
+
+## What is wrong with a clock reading `q` ({"ok", "jitter_ms", "age_ms"}), as the
+## thing the phone has: "" when nothing is. The starter's gate asks it of each
+## phone it checks, and a phone that joins a shot by a tap asks it of its own
+## reading before it joins.
+static func clock_problem(q: Variant) -> String:
 	if not q is Dictionary:
-		return "%s has no clock this shot can trust" % name
+		return "no clock this shot can trust"
 	var d: Dictionary = q
 	var jitter: Variant = d.get("jitter_ms", null)
 	if not bool(d.get("ok", false)) or not (jitter is int or jitter is float) or not is_finite(float(jitter)):
-		return "%s has no clock this shot can trust" % name
+		return "no clock this shot can trust"
 	if float(jitter) > MAX_JITTER_MS:
-		return "%s's clock is only good to %.1f ms and the shot needs %.1f" % [name, float(jitter), MAX_JITTER_MS]
+		return "a clock only good to %.1f ms (the shot needs %.1f)" % [float(jitter), MAX_JITTER_MS]
 	var age: Variant = d.get("age_ms", null)
 	if not (age is int or age is float) or not is_finite(float(age)):
-		return "%s's clock has no age, so it cannot be called fresh" % name
+		return "a clock with no age, so it cannot be called fresh"
 	if float(age) > float(MAX_CLOCK_AGE_MS):
-		return "%s's clock was measured %d minutes ago" % [name, int(float(age) / 60000.0)]
+		return "a clock measured %d minutes ago" % int(float(age) / 60000.0)
 	return ""
 
 
@@ -162,11 +179,29 @@ static func nearest(frames: Array, instant_ms: Variant) -> Dictionary:
 
 
 ## What a phone says of its take to the others, from nearest()'s answer:
-## {"spread_us": whole microseconds, "covered": bool}; {} when nothing was kept.
-static func result_of(kept: Dictionary) -> Dictionary:
-	if kept.is_empty() or not kept.has("spread_ms"):
+## {"spread_us": whole microseconds, "covered": bool}. {} (an empty answer; the
+## reason is result_reason()) when `kept` lacks the spread or the coverage, or
+## holds them as something that is not a number and a bool: nothing is filled in.
+static func result_of(kept: Variant) -> Dictionary:
+	if result_reason(kept) != "":
 		return {}
-	return {"spread_us": int(roundf(float(kept["spread_ms"]) * 1000.0)), "covered": bool(kept.get("covered", false))}
+	var k: Dictionary = kept
+	return {"spread_us": int(roundf(float(k["spread_ms"]) * 1000.0)), "covered": bool(k["covered"])}
+
+
+## "" when `kept` holds what a result is made of (a spread that is a finite
+## number from 0, and whether the frames covered the instant, a bool); else why
+## not.
+static func result_reason(kept: Variant) -> String:
+	if not kept is Dictionary or (kept as Dictionary).is_empty():
+		return "nothing was kept"
+	var k: Dictionary = kept
+	var s: Variant = k.get("spread_ms", null)
+	if not (s is int or s is float) or not is_finite(float(s)) or float(s) < 0.0:
+		return "the kept frame states no spread"
+	if not k.get("covered", null) is bool:
+		return "the kept frame states no coverage"
+	return ""
 
 
 ## "" when `result` is exactly a shot's result (a whole spread 0..MAX_SPREAD_US

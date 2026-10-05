@@ -40,6 +40,7 @@ func _initialize() -> void:
 	_test_arm_no_clock()
 	_test_arm_then_accepted()
 	_test_arm_no_input_changed()
+	_test_instant_and_clock_problem()
 	_test_nearest()
 	_test_three_cameras()
 	_test_result()
@@ -136,6 +137,17 @@ func _test_arm_no_input_changed() -> void:
 	check(joined == copy_j and quality == copy_q, "arm: the lists handed in are not changed")
 
 
+## The instant is the gate's own; a phone judges its own clock with the same words.
+func _test_instant_and_clock_problem() -> void:
+	check(Gate.instant(100000.4) == 102000 and Gate.instant(100000.6) == 102001 and Gate.instant(5) == 2005, "instant: the starter's instant rounded plus 2000 ms, a whole number")
+	check(Gate.instant(null) == null and Gate.instant(NAN) == null and Gate.instant("1") == null and Gate.instant(INF) == null, "instant: absent (null) when the time is not a number")
+	check(Gate.arm(100000.4, [B], {B: _q(0.1, 1)})["at"] == Gate.instant(100000.4), "instant: the arm's instant is that one")
+	check(Gate.clock_problem(_q(0.4, 1200)) == "" and Gate.clock_problem(_q(1.0, 300000)) == "", "clock problem: a clock inside the limits has none")
+	check(Gate.clock_problem(_q(1.8, 1)).contains("1.8") and Gate.clock_problem(_q(0.1, 600000)).contains("10 minutes") and Gate.clock_problem(_q(0.1, null)).contains("no age")
+		and Gate.clock_problem(null).contains("no clock") and Gate.clock_problem(_q(0.1, 1, false)).contains("no clock") and Gate.clock_problem({}).contains("no clock"),
+		"clock problem: over 1 ms of jitter, over 5 minutes old, no age, no reading, not ready: each says what the clock is")
+
+
 func _test_nearest() -> void:
 	var r: Dictionary = Gate.nearest([99990.0, 100010.5, 100034.0], 100000.0)
 	check(r["index"] == 0 and r["at_ms"] == 99990.0 and is_equal_approx(float(r["offset_ms"]), -10.0) and is_equal_approx(float(r["spread_ms"]), 10.0) and r["n"] == 3,
@@ -191,6 +203,17 @@ func _test_result() -> void:
 	var r: Dictionary = Gate.result_of(kept)
 	check(r == {"spread_us": 10000, "covered": true}, "result: a spread in whole microseconds and whether the instant was covered (%s)" % str(r))
 	check(Gate.result_of({}).is_empty() and Gate.result_of({"index": 1}).is_empty(), "result: nothing kept, nothing said")
+	# nothing is filled in: a kept frame without its coverage, or its spread, is refused
+	var no_cover: Dictionary = {"spread_ms": 1}
+	check(Gate.result_of(no_cover).is_empty() and Gate.result_reason(no_cover).contains("no coverage"), "result: a spread without its coverage gives an empty answer and the reason (%s)" % Gate.result_reason(no_cover))
+	check(Gate.result_of({"covered": true}).is_empty() and Gate.result_reason({"covered": true}).contains("no spread"), "result: coverage without a spread is refused too (%s)" % Gate.result_reason({"covered": true}))
+	var odd_kept: Array = [null, 5, "x", [], {"spread_ms": -1, "covered": true}, {"spread_ms": NAN, "covered": true}, {"spread_ms": "1", "covered": true}, {"spread_ms": 1, "covered": 1}, {"spread_ms": 1, "covered": null}, {"spread_ms": null, "covered": true}]
+	var made_up: int = 0
+	for candidate: Variant in odd_kept:
+		if not Gate.result_of(candidate).is_empty() or Gate.result_reason(candidate) == "":
+			made_up += 1
+	check(made_up == 0, "result: a missing, negative, not-a-number, text or null spread, and a coverage that is not a bool, are refused: nothing is made up (%d of %d made up)" % [made_up, odd_kept.size()])
+	check(Gate.result_reason(kept) == "" and Gate.result_reason({"spread_ms": 0, "covered": false}) == "" and Gate.result_of({"spread_ms": 0.0004, "covered": false}) == {"spread_us": 0, "covered": false}, "result: and what is whole is taken, a spread of nothing too")
 	check(Gate.result_error(r) == "" and Gate.result_error(JSON.parse_string(JSON.stringify(r))) == "", "result: result_error() accepts it, also after a JSON round trip")
 	var names: Array = r.keys()
 	names.sort()

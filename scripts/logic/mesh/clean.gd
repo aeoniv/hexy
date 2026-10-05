@@ -23,23 +23,38 @@ extends RefCounted
 ##
 ## WHAT IS ADDED to the port, each in one line: a depth cap (a value nested
 ## deeper than MAX_DEPTH is refused: a dictionary that holds itself would
-## otherwise never end); and the two packed arrays the originals do not list
-## and that are as image-shaped as the ones they do (PackedColorArray,
-## PackedVector4Array).
-## WHAT IS NOT ADDED: the originals' comments say "a float/int array" is
-## refused, but their code refuses only the packed ones (a plain Array of
-## floats recurses and each float passes). This file does as the code does:
-## a plain Array of numbers is clean here too; refusing one by its length would
-## be a number nobody gave.
+## otherwise never end); the two packed arrays the originals do not list and
+## that are as image-shaped as the ones they do (PackedColorArray,
+## PackedVector4Array); and, because the originals' comments say "a float/int
+## array" is refused while their code refuses only the packed ones (a plain Array
+## of floats, a list of pixel triples or a base64 text all passed), two limits
+## the coordinator set, below.
+## THE TWO LIMITS (the coordinator's numbers: no message of an act holds more; a
+## song's piece and a shot's clip go only under their allowance):
+##   MAX_NUMBERS  a list (an Array, at any depth) that holds more than 12
+##                numbers, counted through its nested lists and dictionaries, is
+##                refused: [[0,255,0], ...] is as many numbers as it has. A
+##                packed array of numbers is refused at any length, as in the
+##                originals.
+##   MAX_TEXT     a text (a value or a key) of more than 256 characters is
+##                refused. NOTE for the wiring lane: a signature envelope
+##                (public key about 392 characters, signature 344) is longer
+##                than that, so the signed envelope is not checked here as a
+##                text: act_session.gd checks the body of a message, that is,
+##                without its "pk" and "sg", and a wallet entry or a match
+##                wish, which carry the same two, must be checked the same way.
 ##
 ## THE TWO NAMED EXCEPTIONS are never guessed from a value. The caller passes
 ## an allowance, built with allowance(): its kind ("song" or "shot") and the ids
 ## of the phones it may go to. The song's pieces go to the joined phones: audio-
 ## shaped parts are let through to them. The shot goes to the phones in that
 ## shot: image-shaped parts are let through to them. A part that is both
-## (bytes, buffer, clip) is let through by either. Nothing else is: not the
-## other kind, not an object, not a phone outside the list, and never a journal
-## entry (it has no destination). A malformed allowance is no allowance.
+## (bytes, buffer, clip), a long text and a long list of numbers (a piece, a
+## clip) is let through by either. Nothing else is: not the other kind, not an
+## object, not a phone outside the list, and never a journal entry (it has no
+## destination). A malformed allowance is no allowance. WHO MAY HOLD AN
+## ALLOWANCE (that a song piece is a song's, a clip a shot's) is the caller's:
+## this file only keeps what is not allowed from leaving.
 
 const IMAGE := "image"
 const AUDIO := "audio"
@@ -51,6 +66,12 @@ const KIND_SHOT := "shot"
 
 ## A value nested deeper than this is refused (added; see above).
 const MAX_DEPTH := 32
+## A list that holds more numbers than this, at any depth, is refused (the
+## coordinator's number; see above).
+const MAX_NUMBERS := 12
+## A text longer than this many characters is refused (the coordinator's number;
+## see above).
+const MAX_TEXT := 256
 
 ## The key names (parts of a key, lower case) and what each one is.
 const KEY_PARTS: Dictionary = {
@@ -158,6 +179,8 @@ static func _walk(value: Variant, path: String, depth: int, permit: Array) -> St
 			var d: Dictionary = value
 			for k: Variant in d:
 				var name: String = str(k).to_lower()
+				if name.length() > MAX_TEXT and not permit.has(EITHER):
+					return "%s is a key of %d characters, more than %d" % [_join(path, name.substr(0, 16) + "..."), name.length(), MAX_TEXT]
 				for part: String in KEY_PARTS:
 					if name.find(part) != -1 and not permit.has(String(KEY_PARTS[part])):
 						return "%s is %s (the key holds \"%s\")" % [_join(path, str(k)), _shape(String(KEY_PARTS[part])), part]
@@ -167,15 +190,49 @@ static func _walk(value: Variant, path: String, depth: int, permit: Array) -> St
 			return ""
 		TYPE_ARRAY:
 			var a: Array = value
+			if not permit.has(EITHER) and _numbers_in(a, 0) > MAX_NUMBERS:
+				return "%s holds more than %d numbers (a list of samples or pixels)" % [where, MAX_NUMBERS]
 			for i in a.size():
 				var inner: String = _walk(a[i], "%s[%d]" % [path, i], depth + 1, permit)
 				if inner != "":
 					return inner
 			return ""
+	if typeof(value) == TYPE_STRING or typeof(value) == TYPE_STRING_NAME:
+		if str(value).length() > MAX_TEXT and not permit.has(EITHER):
+			return "%s is a text of %d characters, more than %d" % [where, str(value).length(), MAX_TEXT]
+		return ""
+	if typeof(value) == TYPE_PACKED_STRING_ARRAY and not permit.has(EITHER):
+		for s: String in (value as PackedStringArray):
+			if s.length() > MAX_TEXT:
+				return "%s holds a text of %d characters, more than %d" % [where, s.length(), MAX_TEXT]
+		return ""
 	var cls: String = _value_class(typeof(value))
 	if cls != "" and not permit.has(cls):
 		return "%s is %s (%s)" % [where, _shape(cls), type_string(typeof(value))]
 	return ""
+
+
+## How many numbers (an int or a float, not a bool) `value` holds below it, at
+## any depth, through lists and dictionaries; counting stops once it is past
+## MAX_NUMBERS.
+static func _numbers_in(value: Variant, depth: int) -> int:
+	if depth > MAX_DEPTH:
+		return 0
+	var n: int = 0
+	match typeof(value):
+		TYPE_INT, TYPE_FLOAT:
+			return 1
+		TYPE_ARRAY:
+			for v: Variant in (value as Array):
+				n += _numbers_in(v, depth + 1)
+				if n > MAX_NUMBERS:
+					return n
+		TYPE_DICTIONARY:
+			for k: Variant in (value as Dictionary):
+				n += _numbers_in((value as Dictionary)[k], depth + 1)
+				if n > MAX_NUMBERS:
+					return n
+	return n
 
 
 static func _join(path: String, key: String) -> String:
