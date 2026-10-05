@@ -148,3 +148,7 @@ func _test_download_words() -> void:
 			check(before[-1].text.contains("started" if state == "downloading" else state)
 				and (state != "failed" or before[-1].text.contains("wrong_hash")), "02 download %s words and reason enter said stream" % state)
 		n += 1
+
+	var unnamed = ScreenModel.new()
+	unnamed.update({"download": {"state": "verifying"}}, 0)
+	check(unnamed.stream_view(0)[-1].text == "verifying", "unnamed download says only its stage, never Model")

@@ -43,6 +43,7 @@ extends RefCounted
 ## upright on its side first, so every face arrives upright; four pushes the
 ## same way come back.
 
+const Out = preload("res://scripts/integration/model/out.gd")
 const Geo = preload("res://ui/frame_geometry.gd")
 
 ## The cube positions' normals in the cube's own frame (y up), in the order of
@@ -146,7 +147,7 @@ static func shows(state: int) -> Dictionary:
 static func view(m: Object, now_ms: int) -> Dictionary:
 	var st: int = int(m.state)
 	var seats: Array = seats_view(m, now_ms)
-	return {"show": shows(st), "needs": needs_view(m, now_ms), "lowest": lowest(m), "hours": hours_view(m),
+	return {"teach": Out.next_teaching(m), "show": shows(st), "needs": needs_view(m, now_ms), "lowest": lowest(m), "hours": hours_view(m),
 		"seats": seats, "plain": st == 1, "links": links_view(m, seats, now_ms), "votes": votes(m)}
 
 

@@ -31,6 +31,21 @@ const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
 const Gestures = preload("res://ui/gestures.gd")
 
+## 08 shares the scene recognizer. Its map owns taps; drags and flicks do nothing.
+class SceneHost extends CubeView:
+	var out_face: Control
+	func _feed(event: InputEvent) -> void:
+		if model == null or int(model.get("state")) != 8:
+			super._feed(event)
+			return
+		gestures.set("pinch_allowed", PackedStringArray(["in"]))
+		for result: Dictionary in gestures.call("feed", event):
+			if result.kind == "tap":
+				var p: Vector2 = result.pos + position - out_face.position
+				out_face.tap(p)
+			elif result.kind == "pinch":
+				_result(result)
+
 ## The design phone (CSS px) and its two bands: the kit's numbers.
 const DESIGN_W: float = 412.0
 const DESIGN_H: float = 840.0
@@ -57,13 +72,14 @@ func _init() -> void:
 	name = "Screen"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_PASS
-	cube = CubeView.new()
+	cube = SceneHost.new()
 	cube.name = "Scene"
 	dials = DialsBand.new()
 	dials.name = "Dials"
 	chat = ChatBand.new()
 	chat.name = "Chat"
 	out = OutPanel.new()
+	cube.out_face = out
 	out.name = "Out"
 	for c in [cube, out, dials, chat]:
 		add_child(c)
@@ -104,10 +120,10 @@ func layout() -> void:
 	var w: float = minf(size.x, DESIGN_W * u)
 	column = Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
 	var big: bool = model != null and int(model.get("state")) == 8
-	var dh: float = DIALS_H * u
+	var dh: float = (176.0 if big else DIALS_H) * u
 	var ch: float = CHAT_H * u
 	dials.position = column.position
-	dials.size = Vector2(w, (176.0 if big else DIALS_H) * u)
+	dials.size = Vector2(w, dh)
 	# The soft keyboard, when open, lifts the chat band (and its card's name
 	# field, Save / Discard) to sit on top of it; the scene shrinks above.
 	_kb_h = keyboard_height()
@@ -166,6 +182,11 @@ func refresh(now_ms: int = -1) -> void:
 	var st: int = int(model.get("state"))
 	_show_dials(now)
 	cube.call("show_model", model, u, now)
+	if st == 7:
+		var reflect_view: Dictionary = model.call("face_view", 7).duplicate()
+		reflect_view["teach"] = cube.frame.get("teach", "")
+		cube.face.show_view(reflect_view, u)
+		cube._redraw_face()
 	chat.call("show_view", model.call("chat_line", now), model.call("stream_view", now))
 	out.visible = st == 8
 	if st == 8:
@@ -217,6 +238,7 @@ var _dial_shown: int = -1
 func _show_dials(now: int) -> void:
 	var shown: int = -1 if int(model.get("state")) == 7 else int(model.call("dial_shown_now", now))
 	_dial_shown = shown
+	dials.teach = model.call("frame_view", now).get("teach", "")
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])
 
@@ -249,12 +271,18 @@ func gesture(kind: String, arg: Variant) -> void:
 		"raise":
 			model.call("raise_card", now)
 		"face":
+			if arg.get("do") == "rf_read" and arg.get("kind") == "seat":
+				model.call("tap_seat", int(arg.i), now)
+				refresh(now)
+				return
 			var r: Dictionary = model.call("face_tap", arg as Dictionary, now)
 			if r.get("focus_prompt", false):
 				chat.call("focus_prompt")
 		"chat_line":
 			model.call("tap_chat_line", now)
 		"drop_pressed":
+			if chat.stream._field != null and chat.stream._field.visible and chat.stream._field_id == arg.id:
+				model.call("drop_field", arg.id, chat.stream._field.text)
 			var result: Dictionary = model.call("drop_pressed", arg.id, arg.label, now)
 			if result.get("focus_field", false):
 				chat.call("focus_field")
@@ -290,26 +318,7 @@ func gesture(kind: String, arg: Variant) -> void:
 			return
 		"send":
 			model.call("send", String(arg), now)
-		"setting":
-			var s: Array = arg
-			model.call("set_setting", String(s[0]), s[1], now)
-		"out":
-			_out(arg as Dictionary, now)
 	refresh(now)
-
-
-func _out(a: Dictionary, now: int) -> void:
-	match String(a.get("do", "")):
-		"close":
-			model.call("close_config", now)
-		"fold":
-			model.call("tap_fold", String(a["group"]))
-		"subfold":
-			model.call("tap_subfold", now)
-		"act":
-			model.call("out_act", a["item"], now)
-		"say":
-			model.call("say", String(a["text"]), now)
 
 
 ## ctrl + wheel on a desktop in 08 (the panel takes the wheel there): the pinch

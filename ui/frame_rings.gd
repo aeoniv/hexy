@@ -70,6 +70,12 @@ static func plan(view: Dictionary) -> Array[Dictionary]:
 		_seats(ops, at, layout, view.get("seats"), bool(view.get("plain", false)), u)
 		if bool(view.get("plain", false)):
 			_votes(ops, at, layout, view.get("votes"), u)
+		if view.get("teach") == "seat":
+			var seat: int = Frame.SEAT_ORDER[0]
+			var c: Vector2 = at + Frame.seat_point(seat, float(layout["r"]))
+			ops.append({"op": "glow", "ring": "seats", "tag": "teach", "seat": seat, "c": c,
+				"r": Frame.NODE_DRAWN * u, "color": Color(Kit.HEX_GLOW, 0.55), "blur": 3.0 * u})
+			ops.append(_ring(seat, "teach", c, Frame.NODE_DRAWN * u, Kit.HEX_LIT, Kit.W_SEAT * u, false))
 	return ops
 
 

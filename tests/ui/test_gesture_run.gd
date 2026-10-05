@@ -7,24 +7,22 @@ const Geo = preload("res://ui/frame_geometry.gd")
 const SEED: int = 20702026
 const STROKES: int = 2000
 ## Explicit ownership: neither ring nor dial owns a backend act.
-const FACE_ACTS: Dictionary = {
-	"skill": ["learn_start", "skill_request"], "learn_centre": ["skill_confirm"], "learn_allow": ["allow_all"],
-	"rec": ["teach_start", "teach_finish"], "teach_discard": ["teach_discard"],
-	"teach_allow": ["allow_all"], "teach_finish": ["teach_finish"],
-	"learn_done": ["learn_done"], "learn_skip": ["learn_skip"],
-	"peer_act": ["skill_request", "skill_confirm"], "peer_close": ["skill_refuse"],
-	"to": ["share_send"], "exch_confirm": ["skill_confirm"], "exch_refuse": ["skill_refuse"], "exch_retry": ["skill_retry"],
-	"connect_toggle": ["mesh_start", "mesh_stop"], "rf_cast": ["cast"],
-	"download": ["download"], "allow": ["allow_all"],
-	"setting": ["setting_set"], "mesh": ["mesh_start", "mesh_stop"], "rename": ["setting_set"],
-	"open_settings": ["open_settings"], "back": ["leave"], "close": ["leave"],
+const PLACE_ACTS: Dictionary = {
+	1: {"disc": [], "rings": []},
+	2: {"disc": ["open_settings"], "rings": []},
+	3: {"disc": ["learn_start", "skill_request", "skill_confirm", "allow_all", "learn_done", "learn_skip"], "rings": []},
+	4: {"disc": ["teach_start", "teach_finish", "teach_discard", "allow_all"], "rings": []},
+	5: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},
+	6: {"disc": ["share_send", "skill_confirm", "skill_refuse", "skill_retry"], "rings": []},
+	7: {"disc": ["cast"], "rings": []},
+	8: {"disc": [], "rings": [], "map": [], "home": [], "back": [],
+		"Brain": ["download"], "Permissions": ["allow_all", "open_settings"], "Leave": ["leave"], "Dials": ["setting_set"]},
 }
-const CARD_ACTS: Dictionary = {
-	"permission/Allow all": ["allow_all"], "step/Done": ["learn_done"], "step/Skip": ["learn_skip"],
-	"name/Save": ["teach_save"], "name/Discard": ["teach_discard"], "person/Ask for it": ["link_request"],
-	"offer/Send": ["share_send"], "keep/Keep": ["share_keep"], "keep/Refuse": ["share_refuse"],
-	"choice/Reset": ["setting_set"],
-	"choice/Yes": ["clear", "export"],
+const CHAT_ACTS: Dictionary = {
+	1: ["allow_all"], 2: ["allow_all"], 3: ["allow_all", "learn_done", "learn_skip"],
+	4: ["allow_all", "teach_save", "teach_discard"], 5: ["allow_all", "link_request"],
+	6: ["allow_all", "share_send", "share_keep", "share_refuse"], 7: ["allow_all"],
+	8: ["allow_all", "clear", "export", "birth_set", "setting_set"],
 }
 var failed: bool = false
 var count: int = 0
@@ -72,6 +70,10 @@ func _run() -> void:
 			tk["cast"] = {"from": 1, "figure": 2, "made": 1}
 			tk["learn"] = {"skill": "wave", "step": 1, "steps": 3, "match": 0.1}
 			tk["addons"] = [{"id": "eye", "source": "sight", "on": false, "why": "permission missing"}]
+			var out_place: String = "map"
+			if n == 8:
+				out_place = ["map", "home", "back", "Brain", "Permissions", "Leave", "Dials"][(stroke / 8) % 7]
+				m.out_open = "Dials" if out_place == "back" else (out_place if out_place not in ["map", "home"] else "")
 			m.update(tk, stroke * 10000)
 			s.refresh(stroke * 10000)
 			var cube = s.cube
@@ -83,10 +85,9 @@ func _run() -> void:
 				if n >= 2 and n <= 7 and stroke % 2 == 0 and not cube.face.hits.is_empty():
 					var hit: Dictionary = cube.face.hits[rng.randi_range(0, cube.face.hits.size() - 1)]
 					origin = cube.content.position + hit.rect.get_center()
-				var owns: bool = n >= 2 and n <= 7 and cube.content.has_point(origin) and (n == 7 or origin.distance_to(cube.centre) <= cube.inner)
-				var action: Dictionary = cube.face.hit_at(origin - cube.content.position) if owns else {}
-				allowed = FACE_ACTS.get(action.get("do", ""), [])
+				allowed = PLACE_ACTS[n].disc
 			elif place == 1:
+				allowed = PLACE_ACTS[n].rings
 				origin += Geo.polar(cube.px(["needs", "r", "hours"][rng.randi_range(0, 2)]), rng.randf_range(0, 360))
 			elif place == 2:
 				target = s.dials
@@ -97,15 +98,14 @@ func _run() -> void:
 				if not target._buttons.is_empty():
 					var button: Dictionary = target._buttons[rng.randi_range(0, target._buttons.size() - 1)]
 					origin = button.rect.get_center()
-					for drop in target.drops:
-						if drop.id == button.id:
-							allowed = CARD_ACTS.get("%s/%s" % [drop.kind, button.label], [])
-			if n == 8 and place < 2 and kind != 3:
-				target = s.out
-				origin = cube.position + origin - target.position
-				var action: Dictionary = target.action_at(origin)
-				allowed = FACE_ACTS.get(action.item.get("do", ""), []) if action.get("do") == "act" else FACE_ACTS.get(action.get("do", ""), [])
-				if action.get("do") == "close": allowed = []
+				allowed = CHAT_ACTS[n]
+			if n == 8 and place < 2:
+				# Every map stroke enters the scene host, never the map control.
+				var map: Control = s.out
+				var hit_index: int = 0 if out_place in ["home", "back"] else rng.randi_range(0, map.hits.size() - 1)
+				origin = map.position - cube.position + map.hits[hit_index].rect.get_center()
+				allowed = PLACE_ACTS[8][out_place]
+			if place < 2 and kind != 0: allowed = []
 			var before: int = backend.calls.size()
 			var delta: Vector2 = Vector2.from_angle(rng.randf_range(0, TAU)) * rng.randf_range(45, 120)
 			if kind == 3:
