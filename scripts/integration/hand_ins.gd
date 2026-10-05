@@ -12,7 +12,6 @@ extends RefCounted
 ## a plugin pointer the shell handshakes and injects, (value) for a plain
 ## value the shell computes (a path, no code).
 ##   receiver (tech)                      provider (tech)          frozen source did
-##   OracleSense.manifest_reader (q6)     FlySkillMemory (brain)   preload brain/fly_skill_memory.gd
 ##   Senses.debounce_script (senses)      Lattice (q6)             class Debounce (core/iching/debounce.gd)
 ##   HexyGauge.king_wen (senses)          KingWen (q6)             preload core/iching/king_wen.gd
 ##   HexyStore.character_script (journal) Character (brain)        preload brain/character.gd
@@ -27,7 +26,7 @@ extends RefCounted
 ##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
 ##   Wmn.relation_script (mesh)           PairRelation (q6)        preload core/relation/relation.gd
 ##   Q6Core.attach_native(plugin) (q6)    IxMnn (native)           q6.gd called Seam.ixmnn()
-##   FlySkillMemory.encoder_factory (brain) MnnRuntime.new (voice) preload brain/mnn_runtime.gd
+##   FlySkillMemory.attach_native(plugin) (brain) IxMnn (native)    preload brain/mnn_runtime.gd
 ##   FlyConnectome.external_models_dir (brain) the models folder (value)
 ##                                                                 called ModelStore.get_external_storage_dir()
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
@@ -55,10 +54,11 @@ extends RefCounted
 ## and MeshPeer are handed plugin POINTERS: the shell runs each plugin's
 ## version handshake (Seam.ixmnn(), ixmesh() below) and injects the object, so
 ## no tech's code is handed across. tests/test_layers.gd draws these rows as
-## edges and finds the load graph with them acyclic, but for the two rows it
-## names as open (OracleSense.manifest_reader, FlySkillMemory.encoder_factory:
-## both still hand an upper tech's code to a lower one; their owners' change is
-## named there).
+## edges and finds the load graph with them acyclic, with no exception.
+## (B6c) The last two loops closed the same two ways: FlySkillMemory is handed
+## the IxMnn pointer as Q6Core is (and calls ffbrain_encode on it itself), and
+## the two pure maps of a channel manifest moved into q6 (OracleSense), which
+## brain loads, so q6 is handed nothing.
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus, and no HexyAddon is
@@ -84,8 +84,8 @@ extends RefCounted
 ##
 ## What each voice hand-in is with no plugin (desktop, headless, every test):
 ##   Q6Core gets null -> the desktop arithmetic, exactly as when the seam
-##     answered null; FlySkillMemory gets an MnnRuntime whose ffbrain_encode is
-##     the ref path, the same floats as no hand-in; FlyConnectome gets
+##     answered null; FlySkillMemory gets null too -> its encode is the ref
+##     path, the same floats as before; FlyConnectome gets
 ##     "user://models", the dir it already tried; DeviceProfile gets the RAM
 ##     thresholds and detect_total_ram_bytes it had frozen. On a phone: the
 ##     handshaken IxMnn, the native encode, /storage/emulated/0/Android/data/<pkg>/files.
@@ -107,7 +107,6 @@ extends RefCounted
 ## >>> whole app is the voice model's download (scripts/logic/voice/model_fetch.gd,
 ## >>> D40). tests/mesh/test_no_surprise_network.gd pins it.
 
-const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const OracleTendencyScript = preload("res://scripts/logic/q6/oracle_tendency.gd")
 const Q6CoreScript = preload("res://scripts/logic/q6/q6_core.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
@@ -130,7 +129,6 @@ const RoomScript = preload("res://scripts/logic/mesh/room.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.gd")
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
-const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
 const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
 const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_window.gd")
@@ -150,7 +148,6 @@ const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 
 
 static func wire() -> void:
-	OracleSenseScript.manifest_reader = FlySkillMemoryScript
 	SensesScript.debounce_script = LatticeScript
 	GaugeScript.king_wen = KingWenScript
 	HexyStoreScript.character_script = CharacterScript
@@ -165,7 +162,7 @@ static func wire() -> void:
 	WmnScript.cast_script = CastScript
 	WmnScript.relation_script = PairRelationScript
 	Q6CoreScript.attach_native(SeamScript.ixmnn())
-	FlySkillMemoryScript.encoder_factory = Callable(MnnRuntimeScript, "new")
+	FlySkillMemoryScript.attach_native(SeamScript.ixmnn())
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
 	DeviceProfileScript.model_store = ModelStoreScript
 	LightAdapterScript.skill_window = SkillWindowScript

@@ -40,6 +40,8 @@ extends RefCounted
 ## verdict fusion; a caller reads `score()` and decides.
 
 const FlyConnectomeRefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
+## The two pure maps of a channel manifest live in q6 (brain loads q6).
+const OracleSenseScript := preload("res://scripts/logic/q6/oracle_sense.gd")
 
 const ENGINE := "ffbrain-mb/1"
 ## skill-contract §1a, revised 2026-09-23: ONE continuous channel is a window.
@@ -175,20 +177,22 @@ var _window_gain: float = 1.0
 
 var _ref: RefCounted = null
 
-## The encode seam (N10 step 4), built on first use: `MnnRuntime.new()` resolves
-## a chat lane, which is not work an encode should pay for at load.
+## THE NATIVE ENCODER, HANDED IN AS A PLUGIN POINTER (B6c, rule R10).
 ## PORT CUT (s1 brain): the frozen file preloaded scripts/brain/mnn_runtime.gd
-## (the voice tech's MnnRuntime) and built one here. Brain may not load voice,
-## so the runtime is HANDED IN: `encoder_factory` is a Callable returning any
-## object with `ffbrain_encode(ref, input, frames, dt_ms) -> PackedFloat32Array`
-## (MnnRuntime is one); the shell sets it once the voice tech is ported. Unset
-## -- the default -- is the ref path below, which is exactly what
-## MnnRuntime.ffbrain_encode does on desktop/headless (no IxMnn singleton):
-## `ref.reset()` then `frames` steps of `ref.step(input, dt_ms)`. Only on a phone
-## with the native op does the frozen code differ (one native post, bit-exact by
-## the frozen test_ffbrain_encode_ref_parity gate).
-static var encoder_factory: Callable = Callable()
-var _mnn: Object = null
+## (the voice tech's MnnRuntime) and built one here; the first port handed a
+## factory for it. Voice loads brain, so a brain handed voice's code closes a
+## cycle. What is handed in now is the IxMnn plugin object itself, as Q6Core
+## gets it: the shell (scripts/integration/hand_ins.gd) runs the version
+## handshake (the voice seam's ixmnn()) and injects the pointer, once, before
+## any memory encodes. Null -- the default, and every desktop run -- is the ref
+## path, exactly what MnnRuntime.ffbrain_encode does with no IxMnn singleton:
+## `ref.reset()` then `frames` steps of `ref.step(input, dt_ms)`. Only on a
+## phone with the native op does the encode differ (one native post, bit-exact
+## by the frozen test_ffbrain_encode_ref_parity gate).
+static var _native_source: Object = null
+## True until the plugin has disappointed this memory once (an aar older than
+## `ffbrain_encode`): then every window encodes on the ref path, no more asks.
+var _ffbrain_encode_ok: bool = true
 
 var _roles: Dictionary = {}
 var _kc_in: PackedInt32Array = PackedInt32Array()
@@ -211,6 +215,12 @@ var _ema: PackedFloat32Array = PackedFloat32Array()
 ## not already in the column. Written by `_score_bag` (which never moves a
 ## weight either), read by `mb_line`, and nothing else looks at it.
 var _last_view: Dictionary = {}
+
+
+## Hand in the handshaken IxMnn singleton, or null to detach it. A plugin that
+## failed the handshake must never reach this call.
+static func attach_native(plugin: Object) -> void:
+	_native_source = plugin
 
 
 # -- loading ------------------------------------------------------------------
@@ -315,40 +325,21 @@ func set_sd_floors(map: Dictionary) -> void:
 			_sd_floor[c] = float(map[k])
 
 
-## Physical noise floors per unit for `robust_zscore` rows. A resting phone
-## shows ~0.05-0.2 m/s^2 and ~0.02-0.1 rad/s of jitter; a wave is 2-6 m/s^2.
-const SD_FLOOR_BY_UNIT: Dictionary = {"m_s2": 0.6, "rad_s": 0.2, "uT": 0.5, "hPa": 0.05,
-	"indicator": 0.05, "normalized": 0.05, "frame_fraction": 0.02}
+## Physical noise floors per unit for `robust_zscore` rows: the one table is
+## q6's (OracleSense.SD_FLOOR_BY_UNIT), kept here under its old name.
+const SD_FLOOR_BY_UNIT: Dictionary = OracleSenseScript.SD_FLOOR_BY_UNIT
 
 
-## From a skill_window channel manifest: rows with norm_hint `robust_zscore`
-## get the floor of their unit, unknown units keep per-window scaling.
+## From a skill_window channel manifest: the floor of each `robust_zscore`
+## row's unit. The map is q6's (OracleSense.sd_floor_from_manifest).
 static func sd_floor_from_manifest(manifest: Array) -> Dictionary:
-	var out: Dictionary = {}
-	for c in range(manifest.size()):
-		var entry: Variant = manifest[c]
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		if String((entry as Dictionary).get("norm_hint", "")) != "robust_zscore":
-			continue
-		var unit := String((entry as Dictionary).get("unit", ""))
-		if SD_FLOOR_BY_UNIT.has(unit):
-			out[c] = float(SD_FLOOR_BY_UNIT[unit])
-	return out
+	return OracleSenseScript.sd_floor_from_manifest(manifest)
 
 
-## From a skill_window channel manifest: rows whose `invariance` holds
-## `circular_sincos`; unit "rad" scales by 1, anything else is a [0,1) phase.
+## From a skill_window channel manifest: the scale of each `circular_sincos`
+## row. The map is q6's (OracleSense.circular_map_from_manifest).
 static func circular_map_from_manifest(manifest: Array) -> Dictionary:
-	var out: Dictionary = {}
-	for c in range(manifest.size()):
-		var entry: Variant = manifest[c]
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		var inv: Variant = (entry as Dictionary).get("invariance", [])
-		if typeof(inv) == TYPE_ARRAY and (inv as Array).has("circular_sincos"):
-			out[c] = 1.0 if String((entry as Dictionary).get("unit", "")) == "rad" else TAU
-	return out
+	return OracleSenseScript.circular_map_from_manifest(manifest)
 
 
 func ready() -> bool:
@@ -440,26 +431,57 @@ func _project() -> void:
 			_drive[i] = _drive[i] / peak * _window_gain
 
 
-## The encode seam, one per memory, made on first use. Null when nothing was
-## handed in (see `encoder_factory`).
-func _runtime() -> Object:
-	if _mnn == null and encoder_factory.is_valid():
-		_mnn = encoder_factory.call()
-	return _mnn
-
-
-## `frames` steps of the same `input` from a reset potential, through the
-## handed-in runtime when there is one, else the ref path MnnRuntime itself
-## falls back to (scripts/brain/mnn_runtime.gd :: ffbrain_encode, cb18a61).
+## `frames` steps of the same `input` from a reset potential: one post to the
+## handed-in plugin when it holds this very network, else the ref path -- the
+## two halves MnnRuntime.ffbrain_encode had (scripts/brain/mnn_runtime.gd,
+## cb18a61), now both here.
 func _encode_rates(input: PackedFloat32Array, frames: int, dt_ms: float) -> PackedFloat32Array:
-	var rt: Object = _runtime()
-	if rt != null:
-		return rt.call("ffbrain_encode", _ref, input, frames, dt_ms)
+	var native: PackedFloat32Array = _encode_on_plugin(input, frames, dt_ms)
+	if not native.is_empty():
+		return native
 	_ref.reset()
 	var rates := PackedFloat32Array()
 	for _f in range(frames):
 		rates = _ref.step(input, dt_ms)
 	return rates
+
+
+## The native half of [_encode_rates], or an EMPTY array meaning "use the ref
+## path". Never raises: every way this can go wrong is a fallback, because a
+## skill window that encodes differently on a phone is worse than a slow one.
+##
+## THE GATE IS NOT `has_method` (a JNISingleton answers it FALSE for every
+## method it owns): the plugin is probed the only way that works -- call it and
+## look at what comes back. A missing method answers null and latches
+## `_ffbrain_encode_ok` off for the life of this memory.
+##
+## SHAPE IS THE SECOND GATE. The native lease holds ONE network -- the
+## creature's, loaded by fly_connectome.gd from `ffbrain-flywire-v1`. A memory on
+## some other pack must not be answered by it, so the neuron count has to match
+## `_ref.n` before a single native float is trusted.
+func _encode_on_plugin(input: PackedFloat32Array, frames: int, dt_ms: float) -> PackedFloat32Array:
+	var empty := PackedFloat32Array()
+	if not _ffbrain_encode_ok or frames <= 0 or _ref == null:
+		return empty
+	var plugin: Object = _native_source
+	if plugin == null or not plugin.call("runtime_ready"):
+		return empty
+	var want: int = int(_ref.n)
+	if want <= 0:
+		return empty
+	# The lease must be holding the SAME network this ref was loaded from.
+	if int(plugin.call("ffbrain_count")) != want:
+		return empty
+	var raw: Variant = plugin.call("ffbrain_encode", input, frames, dt_ms)
+	if not (raw is PackedFloat32Array):
+		# null: an aar older than this seam. Stop asking.
+		_ffbrain_encode_ok = false
+		push_warning("FlySkillMemory: ixmnn has no ffbrain_encode — skill windows encode on the ref path")
+		return empty
+	var out: PackedFloat32Array = raw
+	if out.size() != want:
+		return empty
+	return out
 
 
 ## THE CODE. The top-k `readout_kc` cells after FRAMES steps of the connectome
@@ -475,11 +497,11 @@ func encode(values: PackedFloat32Array) -> PackedInt32Array:
 	_input.fill(0.0)
 	for i in range(_kc_in.size()):
 		_input[_kc_in[i]] = INJECT_GAIN * _drive[i]
-	# N10 step 4 -- THE ONE ENCODE CALL SITE. `MnnRuntime.ffbrain_encode` is the
-	# same FRAMES steps of the same five lines: one post to the native
-	# `ixmnn-ffbrain` lease on a phone that owns the op and whose loaded network
-	# is this pack, and otherwise this very loop over `_ref`. Bit-exact either
-	# way -- `tests/test_ffbrain_encode_ref_parity.gd` is the gate.
+	# N10 step 4 -- THE ONE ENCODE CALL SITE. `_encode_rates` is the same FRAMES
+	# steps of the same five lines: one post to the native `ixmnn-ffbrain` lease
+	# on a phone that owns the op and whose loaded network is this pack, and
+	# otherwise this very loop over `_ref`. Bit-exact either way --
+	# `tests/test_ffbrain_encode_ref_parity.gd` is the gate.
 	var rates: PackedFloat32Array = _encode_rates(_input, FRAMES, ENCODE_DT_MS)
 	out = _sparse_code_of(rates)
 	out.sort()

@@ -7,29 +7,26 @@ extends RefCounted
 ##
 ## window: {length: T, channels: C (<=6 used), sd_floor: {i: float},
 ##          circular: {i: scale-to-radians}, band?: int}
-##   (or `manifest` — then sd_floor / circular come from the injected
-##   `manifest_reader`, see below.)
+##   (or `manifest` — then sd_floor / circular come from the two pure maps of
+##   a channel manifest below.)
 ## values / prev: channel-major, values[c * T + t] (dtw_ruler layout).
 ## state: caller-held; this writes state["median"][i] (EMA running median).
 ## Line i = bit i (0-based, line 1 = bit 0, core order).
 
 const DtwRuler = preload("res://scripts/logic/q6/dtw_ruler.gd")
 
-## THE MANIFEST READER, HANDED IN. Q6 is pure: it loads nothing outside
-## scripts/logic/q6/, so it does not load the brain's FlySkillMemory to turn a
-## skill_window channel manifest into sd_floor / circular. Whoever owns that
-## (the brain/senses side) hands in an object -- the FlySkillMemory script
-## itself will do -- answering `sd_floor_from_manifest(manifest) -> Dictionary`
-## and `circular_map_from_manifest(manifest) -> Dictionary`. A window that
-## carries its own sd_floor / circular never asks it. Null -- the default -- is
-## "no reader": a manifest-only window gets {} for both, i.e. SD_FLOOR_DEFAULT
-## on every channel and no circular channel.
-static var manifest_reader: Object = null
-
 const LINES: int = 6
 const EMA_ALPHA: float = 0.1
 const SD_FLOOR_DEFAULT: float = 0.1
 const BAND_FRACTION: float = 0.1
+
+## Physical noise floors per unit for `robust_zscore` rows. A resting phone
+## shows ~0.05-0.2 m/s^2 and ~0.02-0.1 rad/s of jitter; a wave is 2-6 m/s^2.
+## (B6c: moved here from the brain's FlySkillMemory, which keeps the name as an
+## alias -- the brain loads q6, so the two pure maps below live in the lower
+## layer and nothing is handed across.)
+const SD_FLOOR_BY_UNIT: Dictionary = {"m_s2": 0.6, "rad_s": 0.2, "uT": 0.5, "hPa": 0.05,
+	"indicator": 0.05, "normalized": 0.05, "frame_fraction": 0.02}
 
 
 static func cast(window: Dictionary, values: PackedFloat32Array, prev: PackedFloat32Array,
@@ -40,8 +37,8 @@ static func cast(window: Dictionary, values: PackedFloat32Array, prev: PackedFlo
 	if t_len <= 0 and c_all > 0:
 		t_len = int(round(float(values.size()) / float(c_all)))
 	var c: int = mini(LINES, c_all)
-	var sd_floor: Dictionary = window.get("sd_floor", _from_manifest("sd_floor_from_manifest", manifest)) as Dictionary
-	var circular: Dictionary = window.get("circular", _from_manifest("circular_map_from_manifest", manifest)) as Dictionary
+	var sd_floor: Dictionary = window.get("sd_floor", sd_floor_from_manifest(manifest)) as Dictionary
+	var circular: Dictionary = window.get("circular", circular_map_from_manifest(manifest)) as Dictionary
 	var band: int = int(window.get("band", maxi(1, int(round(BAND_FRACTION * float(t_len))))))
 	var median: Dictionary = state.get("median", {}) as Dictionary
 	var have_prev: bool = prev.size() >= c_all * t_len and t_len > 0
@@ -91,12 +88,34 @@ static func cast(window: Dictionary, values: PackedFloat32Array, prev: PackedFlo
 		"novelty": novelty, "thin": thin}
 
 
-## Ask the injected manifest reader, or {} when none was handed in.
-static func _from_manifest(method: String, manifest: Array) -> Dictionary:
-	if manifest_reader == null:
-		return {}
-	var out: Variant = manifest_reader.call(method, manifest)
-	return out as Dictionary if out is Dictionary else {}
+## From a skill_window channel manifest: rows with norm_hint `robust_zscore`
+## get the floor of their unit, unknown units keep per-window scaling.
+static func sd_floor_from_manifest(manifest: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for c in range(manifest.size()):
+		var entry: Variant = manifest[c]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		if String((entry as Dictionary).get("norm_hint", "")) != "robust_zscore":
+			continue
+		var unit := String((entry as Dictionary).get("unit", ""))
+		if SD_FLOOR_BY_UNIT.has(unit):
+			out[c] = float(SD_FLOOR_BY_UNIT[unit])
+	return out
+
+
+## From a skill_window channel manifest: rows whose `invariance` holds
+## `circular_sincos`; unit "rad" scales by 1, anything else is a [0,1) phase.
+static func circular_map_from_manifest(manifest: Array) -> Dictionary:
+	var out: Dictionary = {}
+	for c in range(manifest.size()):
+		var entry: Variant = manifest[c]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var inv: Variant = (entry as Dictionary).get("invariance", [])
+		if typeof(inv) == TYPE_ARRAY and (inv as Array).has("circular_sincos"):
+			out[c] = 1.0 if String((entry as Dictionary).get("unit", "")) == "rad" else TAU
+	return out
 
 
 static func _mean(x: PackedFloat32Array) -> float:
