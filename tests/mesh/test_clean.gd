@@ -1,0 +1,234 @@
+extends SceneTree
+## Step B11, the boundary check (scripts/logic/mesh/clean.gd): nothing image- or
+## audio-shaped leaves a phone by accident, in any message or journal entry,
+## except the two named exceptions, each passed in as an explicit allowance.
+##
+## Gate held here: "the boundary check refuses an image- or audio-shaped value in
+## any message or journal entry, except the two named exceptions, each with its
+## own test". The song's pieces to the joined phones and the shot to the phones
+## in that shot are each tried with the allowance, without it, to a phone it does
+## not name, and with the other kind's parts.
+
+const Clean := preload("res://scripts/logic/mesh/clean.gd")
+const SRC := "res://scripts/logic/mesh/clean.gd"
+
+## The three originals' lists, as they stand in the first prototype (read-only
+## source), so the union is proved against them and not against itself.
+const BODY_LIST: Array[String] = ["image", "frame", "bytes", "pixel", "jpeg", "jpg",
+	"png", "rgb", "yuv", "buffer", "photo", "landmark", "mesh_points", "thumb"]  # scripts/body/body_sense.gd 265-266
+const WORLD_LIST: Array[String] = ["image", "frame", "bytes", "pixel", "jpeg", "jpg",
+	"png", "rgb", "yuv", "buffer", "photo", "landmark", "thumb", "crop", "bbox"]  # scripts/brain/world_sense.gd 210-211
+const VOICE_LIST: Array[String] = ["audio", "pcm", "wav", "sample", "buffer", "bytes",
+	"waveform", "amplitude", "rms", "spectrum", "mfcc", "recording", "clip"]  # scripts/voice/voice_sense.gd 254-255
+
+const A := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+const B := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+const C := "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+
+var failures: int = 0
+var checks: int = 0
+
+
+func check(ok: bool, label: String) -> void:
+	checks += 1
+	if ok:
+		print("PASS: ", label)
+	else:
+		failures += 1
+		print("FAIL: ", label)
+
+
+func _initialize() -> void:
+	print("\n--- TEST CLEAN (B11, the boundary check) ---")
+	_test_controls()
+	_test_union()
+	_test_depth()
+	_test_values()
+	_test_allowance_shape()
+	_test_song()
+	_test_shot()
+	_test_neither_leaks()
+	_test_split()
+	_test_source()
+	print("--- %d checks, %d failed ---" % [checks, failures])
+	quit(1 if failures > 0 else 0)
+
+
+## A dictionary `n` levels deep: {"k": {"k": ... leaf}}.
+func _nest(n: int, leaf: Variant) -> Variant:
+	var v: Variant = leaf
+	for i in n:
+		v = {"k": v}
+	return v
+
+
+func _test_controls() -> void:
+	check(not Clean.is_clean({"a": [{"b": {"frame": 1}}]}), "control: a forbidden key at depth is found")
+	check(Clean.is_clean({"m": "act_start", "at": 105000, "members": ["x", "y"], "args": {"period_ms": 600}}), "control: a message of plain words and numbers is clean")
+	check(Clean.is_clean({}) and Clean.is_clean([]) and Clean.is_clean(null) and Clean.is_clean("text") and Clean.is_clean(5) and Clean.is_clean(1.5) and Clean.is_clean(true),
+		"control: empty, null and plain values are clean")
+	var why: String = Clean.refusal({"sound": {"pcm": 1}})
+	check(why.contains("pcm") and why.contains("sound.pcm") and why.contains("audio-shaped"), "the sentence names the key, where it is and what shape it is (%s)" % why)
+	why = Clean.refusal([1, [2, {"frame": 3}]])
+	check(why.contains("[1][1].frame") or why.contains("frame"), "the sentence names a key found inside arrays (%s)" % why)
+
+
+func _test_union() -> void:
+	var all: Dictionary = {}
+	for list: Array in [BODY_LIST, WORLD_LIST, VOICE_LIST]:
+		for part: String in list:
+			all[part] = true
+	var missing: Array = []
+	for part: String in all:
+		if not Clean.KEY_PARTS.has(part):
+			missing.append(part)
+	check(missing.is_empty(), "the union holds every part of the three originals' lists (%d parts; missing %s)" % [all.size(), str(missing)])
+	check(Clean.KEY_PARTS.size() == all.size(), "and nothing else (%d == %d)" % [Clean.KEY_PARTS.size(), all.size()])
+	var refused: int = 0
+	for part: String in all:
+		if not Clean.is_clean({"x": {"a_%s_b" % part: 1}}):
+			refused += 1
+	check(refused == all.size(), "each of the %d parts refuses a key that holds it, at depth" % all.size())
+	# the three, each sense's own word, now caught by every sense's rule
+	check(not Clean.is_clean({"audio": 1}) and not Clean.is_clean({"frame": 1}) and not Clean.is_clean({"bbox": 1}) and not Clean.is_clean({"mesh_points": 1}),
+		"a body event named for the voice list, a voice event named for the world list: all refused (the three lists are one)")
+	check(not Clean.is_clean({"Frame": 1}) and not Clean.is_clean({"IMAGE": 1}) and not Clean.is_clean({"Raw_PCM": 1}), "the key is read in lower case")
+	check(not Clean.is_clean({"face_image": 1}) and not Clean.is_clean({"raw_bytes": 1}) and not Clean.is_clean({"thumbnail": 1}) and not Clean.is_clean({"audio_clip": 1}),
+		"a part is found inside a longer name (face_image, raw_bytes, thumbnail)")
+	check(not Clean.is_clean({5: {"frame": 1}}) and Clean.is_clean({5: "x"}), "a key that is not a string is read as its text")
+	check(Clean.is_clean({"state": "walking", "conf": 0.5, "at": 12, "dur_ms": 3000, "backend": "mock"}), "a body event of the first prototype (state, conf, at, dur_ms, backend) is clean")
+	# classes
+	var cls: Dictionary = {}
+	for part: String in Clean.KEY_PARTS:
+		cls[String(Clean.KEY_PARTS[part])] = true
+	check(cls.has(Clean.IMAGE) and cls.has(Clean.AUDIO) and cls.has(Clean.EITHER) and cls.size() == 3, "every part is an image part, an audio part or either")
+	check(Clean.KEY_PARTS["bytes"] == Clean.EITHER and Clean.KEY_PARTS["buffer"] == Clean.EITHER and Clean.KEY_PARTS["clip"] == Clean.EITHER
+		and Clean.KEY_PARTS["frame"] == Clean.IMAGE and Clean.KEY_PARTS["pcm"] == Clean.AUDIO, "bytes, buffer and clip are either; frame is a picture; pcm is a sound")
+
+
+func _test_depth() -> void:
+	check(Clean.is_clean(_nest(Clean.MAX_DEPTH, 1)), "a value nested %d deep is checked and clean" % Clean.MAX_DEPTH)
+	var deep: String = Clean.refusal(_nest(Clean.MAX_DEPTH + 1, 1))
+	check(deep != "" and deep.contains("deeper"), "a value nested deeper than %d is refused (%s)" % [Clean.MAX_DEPTH, deep])
+	check(not Clean.is_clean(_nest(20, {"pixel": 1})), "a forbidden key 20 levels down is found")
+	check(not Clean.is_clean({"a": [[[[{"b": [{"c": {"yuv": 0}}]}]]]]}), "a forbidden key down dictionaries and arrays alternately is found")
+	var loop: Dictionary = {"x": 1}
+	loop["me"] = loop
+	check(Clean.refusal(loop).contains("deeper"), "a dictionary that holds itself is refused, not followed for ever")
+	loop.clear()
+	check(Clean.is_clean([[[[[[[[[[1]]]]]]]]]]), "ten arrays down, plain numbers: clean")
+
+
+func _test_values() -> void:
+	var cases: Array = [
+		["PackedByteArray", PackedByteArray([1, 2, 3])],
+		["PackedFloat32Array", PackedFloat32Array([0.1, 0.2])],
+		["PackedFloat64Array", PackedFloat64Array([0.1])],
+		["PackedInt32Array", PackedInt32Array([1, 2])],
+		["PackedInt64Array", PackedInt64Array([1])],
+		["PackedVector2Array", PackedVector2Array([Vector2(1, 2)])],
+		["PackedVector3Array", PackedVector3Array([Vector3(1, 2, 3)])],
+		["PackedVector4Array", PackedVector4Array([Vector4(1, 2, 3, 4)])],
+		["PackedColorArray", PackedColorArray([Color(1, 0, 0)])],
+	]
+	for item: Array in cases:
+		var v: Variant = item[1]
+		check(not Clean.is_clean({"detail": v}) and not Clean.is_clean([v]) and not Clean.is_clean(v) and not Clean.is_clean({"a": {"b": [v]}}),
+			"%s is refused under any name, at the top, in an array and at depth" % String(item[0]))
+	var img: Image = Image.create(2, 2, false, Image.FORMAT_RGB8)
+	check(not Clean.is_clean({"detail": img}) and not Clean.is_clean({"detail": RefCounted.new()}) and not Clean.is_clean([RefCounted.new()]),
+		"an object (an Image, any RefCounted) is refused: it could hold a picture or a sound")
+	check(Clean.is_clean({"s": PackedStringArray(["a", "b"])}), "a packed array of strings is clean")
+	# as coded in the originals: a plain Array of numbers is clean (see the header)
+	check(Clean.is_clean({"a": [0.1, 0.2, 0.3, 0.4]}), "a plain Array of numbers is clean, as the originals' code has it (the header says so)")
+	check(Clean.is_clean({"data": "AAECAwQFBgc=", "n": 8}), "a base64 string is clean (the song's pieces carry one; no length rule is made up)")
+
+
+func _test_allowance_shape() -> void:
+	var song: Dictionary = Clean.allowance("song", [A, B, A, "", 5])
+	check(song == {"kind": "song", "to": [A, B]}, "allowance: the kind and the ids it may go to, sorted, no repeat, no empty or non-text id (%s)" % str(song))
+	check(Clean.allowance("shot", [C]) == {"kind": "shot", "to": [C]}, "allowance: a shot's")
+	check(Clean.allowance("karaoke", [A]).is_empty() and Clean.allowance("", [A]).is_empty() and Clean.allowance("images", [A]).is_empty(), "allowance: no other kind is one")
+	var msg: Dictionary = {"pcm": PackedByteArray([1])}
+	var broken: Array = [null, 5, "song", [], {}, {"kind": "song"}, {"to": [A]}, {"kind": "song", "to": A}, {"kind": "song", "to": "a"}, {"kind": "all", "to": [A]},
+		{"kind": 5, "to": [A]}, {"kind": "song", "to": []}, {"kind": "Song", "to": [A]}]
+	var let_through: int = 0
+	for allow: Variant in broken:
+		if Clean.is_clean(msg, A, allow):
+			let_through += 1
+	check(let_through == 0, "a malformed allowance is no allowance (%d of %d let the part through)" % [let_through, broken.size()])
+	check(Clean.is_clean(msg, A, Clean.allowance("song", [A])), "control: a well-formed song allowance lets the same part through to the phone it names")
+
+
+## The song's pieces to the joined phones: audio parts go to them and only them.
+func _test_song() -> void:
+	var piece: Dictionary = {"m": "song_piece", "tx": "t", "part": 3, "bytes": PackedByteArray([1, 2, 3, 4]), "audio": {"pcm": PackedFloat32Array([0.5])}, "clip": "x"}
+	var allow: Dictionary = Clean.allowance("song", [A, B])
+	check(not Clean.is_clean(piece), "song: without the allowance a piece is refused")
+	check(not Clean.is_clean(piece, A), "song: a destination alone is no allowance")
+	check(Clean.is_clean(piece, A, allow) and Clean.is_clean(piece, B, allow), "song: with the allowance, to the joined phones it names, a piece is clean")
+	check(not Clean.is_clean(piece, C, allow), "song: to a phone the allowance does not name, it is refused (%s)" % Clean.refusal(piece, C, allow))
+	check(not Clean.is_clean(piece, "", allow), "song: a journal entry (no destination) is never let through")
+	check(not Clean.is_clean(piece, "x" + A, allow), "song: nor a destination that only looks like one named")
+	var with_image: Dictionary = piece.duplicate(true)
+	with_image["frame"] = 1
+	check(not Clean.is_clean(with_image, A, allow) and Clean.refusal(with_image, A, allow).contains("frame"), "song: an image-shaped part is still refused to the joined phones (%s)" % Clean.refusal(with_image, A, allow))
+	var with_picture: Dictionary = {"audio": PackedByteArray([1]), "shot": PackedVector2Array([Vector2.ONE])}
+	check(not Clean.is_clean(with_picture, A, allow), "song: an image-shaped value (a vector array) is refused too")
+	check(not Clean.is_clean({"audio": RefCounted.new()}, A, allow), "song: an object is refused even to a joined phone")
+	check(not Clean.is_clean({"deep": [{"x": {"thumb": 1}}]}, A, allow), "song: an image part at depth is refused")
+	check(Clean.is_clean({"deep": [{"x": {"wav": PackedFloat64Array([0.1])}}]}, A, allow), "song: an audio part at depth is let through to a joined phone")
+	check(not Clean.is_clean({"deep": [{"x": {"wav": PackedFloat64Array([0.1])}}]}, C, allow), "song: and refused at depth to the phone it does not name")
+
+
+## The shot to the phones in that shot: picture parts go to them and only them.
+func _test_shot() -> void:
+	var clip: Dictionary = {"m": "shot_clip", "frame": 12, "thumb": "x", "clip": PackedByteArray([9, 9]), "pixels": PackedColorArray([Color.RED]), "bytes": PackedByteArray([1])}
+	var allow: Dictionary = Clean.allowance("shot", [A, C])
+	check(not Clean.is_clean(clip) and not Clean.is_clean(clip, A), "shot: without the allowance a clip is refused")
+	check(Clean.is_clean(clip, A, allow) and Clean.is_clean(clip, C, allow), "shot: with the allowance, to the phones in that shot, a clip is clean")
+	check(not Clean.is_clean(clip, B, allow), "shot: to a phone not in that shot it is refused (%s)" % Clean.refusal(clip, B, allow))
+	check(not Clean.is_clean(clip, "", allow), "shot: a journal entry is never let through")
+	var with_sound: Dictionary = clip.duplicate(true)
+	with_sound["pcm"] = 1
+	check(not Clean.is_clean(with_sound, A, allow) and Clean.refusal(with_sound, A, allow).contains("pcm"), "shot: an audio-shaped part is still refused to the phones in the shot (%s)" % Clean.refusal(with_sound, A, allow))
+	check(not Clean.is_clean({"frame": PackedFloat32Array([1.0])}, A, allow), "shot: a sound-shaped value (a float array) is refused")
+	check(not Clean.is_clean({"frame": RefCounted.new()}, A, allow), "shot: an object is refused even to a phone in the shot")
+	check(Clean.is_clean({"a": [{"b": {"jpeg": PackedByteArray([1])}}]}, A, allow), "shot: a picture part at depth is let through to a phone in the shot")
+	check(not Clean.is_clean({"a": [{"b": {"jpeg": PackedByteArray([1])}}]}, B, allow), "shot: and refused at depth to the phone not in it")
+
+
+## The two exceptions are two: neither passes for the other.
+func _test_neither_leaks() -> void:
+	var song_allow: Dictionary = Clean.allowance("song", [A])
+	var shot_allow: Dictionary = Clean.allowance("shot", [A])
+	check(Clean.is_clean({"audio": 1}, A, song_allow) and not Clean.is_clean({"audio": 1}, A, shot_allow), "an audio part: the song's exception, not the shot's")
+	check(Clean.is_clean({"frame": 1}, A, shot_allow) and not Clean.is_clean({"frame": 1}, A, song_allow), "an image part: the shot's exception, not the song's")
+	check(Clean.is_clean({"bytes": PackedByteArray([1])}, A, song_allow) and Clean.is_clean({"bytes": PackedByteArray([1])}, A, shot_allow), "bytes, which a song and a clip both are: either exception lets them through")
+	check(not Clean.is_clean({"bytes": PackedByteArray([1])}, A) and not Clean.is_clean({"bytes": PackedByteArray([1])}, A, {}), "and neither means no")
+	# a message that LOOKS like a song piece or a shot is not one: nothing is guessed from the value
+	check(not Clean.is_clean({"m": "song_piece", "data": PackedByteArray([1])}, A), "a message called a song piece, with no allowance, is refused: the value is never taken for the exception")
+	check(not Clean.is_clean({"m": "shot", "clip": PackedByteArray([1]), "frame": 1}, A), "a message called a shot, with no allowance, is refused")
+
+
+func _test_split() -> void:
+	var piece: Dictionary = {"m": "song_piece", "bytes": PackedByteArray([1])}
+	var r: Dictionary = Clean.split(piece, [A, B, C], Clean.allowance("song", [A, B]))
+	check(r["clean"] == [A, B] and (r["refused"] as Dictionary).keys() == [C] and String(r["refused"][C]).contains("bytes"),
+		"split: the phones the allowance names get it, the other is refused with the sentence (%s)" % str(r))
+	var all_no: Dictionary = Clean.split(piece, [A, B])
+	check((all_no["clean"] as Array).is_empty() and (all_no["refused"] as Dictionary).size() == 2, "split: with no allowance nobody gets it")
+	var plain: Dictionary = Clean.split({"m": "hello"}, [A, B])
+	check(plain["clean"] == [A, B] and (plain["refused"] as Dictionary).is_empty(), "split: a clean message goes to all")
+	check((Clean.split(piece, []) as Dictionary)["clean"] == [], "split: to nobody is nobody")
+
+
+func _test_source() -> void:
+	var text: String = FileAccess.get_file_as_string(SRC)
+	check(text != "" and not text.contains("res://scripts/logic/q6") and not text.contains("res://scripts/integration") and not text.contains("res://ui"),
+		"source: the file loads nothing from the q6 folder, the shell or the ui")
+	var clean: bool = true
+	for call: String in ["Time.", "OS.", "Clock", "randi", "randf", "FileAccess", "DirAccess", "await", "Timer", "Engine."]:
+		if text.contains(call):
+			clean = false
+	check(clean, "source: no system time, no clock, no file, no timer, no randomness")
