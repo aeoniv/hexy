@@ -51,9 +51,16 @@ func build(v: Dictionary) -> void:
 	if peers.is_empty():
 		label(v(0, -R * 0.56 - 4.0), String(v["line"]), vfs(5.0), Kit.MUTED, true, Kit.bold())
 	if not bool(v["mesh_on"]):
-		# The mesh is off: the one act that opens it (mesh_start), and why.
+		# (b6w) The mesh starts by itself: where its button was, its state is a
+		# reading (waiting / absent), and why; when the reason is a permission
+		# not granted, the one handle there is Allow all (the same request).
 		var bw: float = px(96)
-		button_at(Rect2(Vector2(size.x / 2.0 - bw / 2.0, v(0, 12).y), Vector2(bw, px(30))), String(v["button"]), {"do": "mesh_start"})
+		var at: Rect2 = Rect2(Vector2(size.x / 2.0 - bw / 2.0, v(0, 12).y), Vector2(bw, px(30)))
+		if bool(v["allow"]):
+			button_at(at, String(v["button"]), {"do": "allow"})
+		else:
+			text(Rect2(Vector2(at.position.x, at.get_center().y - Kit.bold().get_height(fpx(10)) / 2.0), Vector2(bw, 0)),
+				String(v["mesh_state"]), fpx(10), Kit.MUTED, true, 1, Kit.bold())
 		text(Rect2(Vector2(px(8), v(0, 12).y + px(34)), Vector2(size.x - px(16), 0)), String(v["mesh_why"]), fpx(9), Kit.MUTED, true, 2)
 	# Peers heard: the mesh gives no bearing (no ecoloc), so they are listed
 	# under the centre, not placed on the radar.

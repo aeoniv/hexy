@@ -64,6 +64,8 @@ class FakeBackend:
 			return {"ok": false, "reason": String(refuse[id])}
 		match id:
 			"allow_all":
+				# (b6w) the grant comes, and the mesh starts by itself and links.
+				mesh_on = true
 				return {"ok": true, "reason": "asked the OS for the microphone; the answer comes from its dialog", "asked": ["sound"], "pending": ["sound"]}
 			"teach_start":
 				teach = {"state": "recording", "need": String(args.get("need", "")), "elapsed_s": 0.0, "senses": ["body"], "steps": 1}
@@ -84,9 +86,6 @@ class FakeBackend:
 				return {"ok": true, "reason": "step 1 of 2: %s" % String(args.get("skill", ""))}
 			"learn_done":
 				return {"ok": false, "reason": "not yet: no live match (not enough rows yet (3 of 16))"}
-			"mesh_start":
-				mesh_on = true
-				return {"ok": true, "reason": "listening on the LAN"}
 			"link_request":
 				return {"ok": false, "reason": "not linked yet: hexy-b2 near 4 s of 10", "linked": false}
 		return {"ok": true, "reason": "ok: " + id}
@@ -96,17 +95,17 @@ class FakeBackend:
 		return {
 			"human_signals": [null, null, {"value": body, "source": "live_body", "at_ms": 0}, null, null, {"value": 0.0, "source": "prompt", "at_ms": 0}],
 			"human_why": ["no camera reader in this build (motion in view is not read)", "the microphone is not allowed yet (Allow all)", null,
-				"no location source: the ixloc plugin is not in this build", "the mesh is not started (Connect)", null],
+				"no location source: the ixloc plugin is not in this build", "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", null],
 			"frame": {"place": null, "time": {"t_ms": 0}, "body": {"moving": body >= 0.5, "level": body, "source": "live_body"}},
-			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": true, "prompt": true},
-			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "built in", "prompt": "built in"},
+			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": false, "prompt": true},
+			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "unknown", "prompt": "built in"},
 			"allow_all": {"due": true, "text": "Let Hexy sense: motion, compass, coarse place",
 				"line2": "the microphone is used only during a sound skill or a shared act", "accept": "Allow all"},
 			"sensed": [], "teach": teach, "learn": learn, "skills": [skill], "records": [skill.duplicate()],
 			"packs": {"voice": "absent: the native voice plugin (ixmnn) is not in this build", "brain": "absent: no ffbrain-flywire-v1 on this device; no download in this build"},
 			"peers": [{"id": "fab-b2", "name": "hexy-b2", "ring": "room", "bearing": null, "hexagram": 9, "d": 2, "linked": true, "near_s": 12.0}] if mesh_on else null,
 			"events": [{"id": "t-1", "dir": "in", "item": "stretch", "peer": "fab-b2", "peer_name": "hexy-b2", "state": "offered"}] if mesh_on else [],
-			"mesh": {"state": "on" if mesh_on else "off", "why": null if mesh_on else "the mesh is not started (Connect)"},
+			"mesh": {"state": "on" if mesh_on else "absent", "why": null if mesh_on else "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", "allow": not mesh_on},
 			"receipts_count": 2,
 		}
 
@@ -570,8 +569,8 @@ func _test_backend() -> void:
 	check(String(v2["button"]) == "" and (v2["not_granted"] as PackedStringArray).has("sound") and not bool(v2["absent"]),
 		"02: body live and the mic unknown (no Allow all tap on record) -> no Allow all on 02")
 	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "unknown" and tiles[0]["hint"] == "no reader in this build"
-		and tiles[4]["hint"] == "Connect" and not tiles.any(func(t): return t["hint"] == "+ install"),
-		"02 tiles: body 0.7, sound 'unknown', sight 'no reader in this build', people 'Connect'; no '+ install' where it is not the reason")
+		and tiles[4]["hint"] == "unknown" and not tiles.any(func(t): return t["hint"] == "+ install"),
+		"02 tiles: body 0.7, sound 'unknown', sight 'no reader in this build', people 'unknown' (b6w: no Connect); no '+ install' where it is not the reason")
 	var n_calls: int = fb.calls.size()
 	m.face_tap({"do": "tile", "i": 1}, 1000)
 	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: unknown · Allow all is on 01",
@@ -626,15 +625,22 @@ func _test_backend() -> void:
 	check(v3["practising"] and v3["step"] == 1 and v3["steps"] == 2 and v3["match"] == null, "03 practising: step 1/2, match '—'")
 	m.face_tap({"do": "learn_done"}, 3200)
 	check(String(m.chat_line(3200)["text"]).contains("not yet: no live match"), "03: Done before it passed says the backend's why")
-	# 05: Connect -> mesh_start -> peers -> link state.
+	# 05 (b6w): no tap opens the mesh. Absent for a permission: its state as a
+	# reading, why, and the one handle, the same Allow all; granted, the peer.
 	_at(m, 5)
 	_feed(m, fb, 4000)
 	var v5: Dictionary = m.face_view(5)
-	check(v5["button"] == "Connect" and v5["mesh_why"] == "the mesh is not started (Connect)", "05: mesh off -> Connect, with why")
-	m.face_tap({"do": "mesh_start"}, 4000)
+	check(not v5["mesh_on"] and v5["mesh_state"] == "absent" and v5["mesh_why"] == "unknown: not granted, and no Allow all tap on record (Allow all is on 01)"
+		and v5["allow"] and v5["button"] == "Allow all",
+		"05: the mesh absent for a permission: the state, why, and the one handle Allow all (%s)" % v5["mesh_why"])
+	var n_before: int = fb.calls.size()
+	m.face_tap({"do": "allow"}, 4000)
 	_feed(m, fb, 4100)
 	v5 = m.face_view(5)
-	check(fb.calls[-1][0] == "mesh_start" and v5["mesh_on"] and (v5["peers"] as Array).size() == 1, "05: Connect -> mesh_start; the peer appears")
+	check(fb.calls.size() == n_before + 1 and fb.calls[-1][0] == "allow_all" and v5["mesh_on"] and (v5["peers"] as Array).size() == 1
+		and v5["button"] == "", "05: the handle is the same Allow all request; granted, the peer appears and the handle goes")
+	var src5: String = FileAccess.get_file_as_string("res://scripts/integration/screen_model.gd") + FileAccess.get_file_as_string("res://ui/faces/face_connect.gd")
+	check(not src5.contains("mesh_start"), "05 and 08: no act opens the mesh (mesh_start is gone)")
 	m.face_tap({"do": "peer", "name": "hexy-b2"}, 4200)
 	check(fb.calls[-1] == ["link_request", {"peer": "fab-b2"}] and String(m.chat_line(4200)["text"]).contains("near 4 s of 10"), "05: a peer tap -> its link state")
 	# 06: pick the peer, send; an incoming offer -> Keep.

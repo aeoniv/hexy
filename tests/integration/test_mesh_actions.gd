@@ -1,18 +1,24 @@
 extends SceneTree
-## OWN TEST (s7 actions, slice 6): the mesh behind mesh_start, link_request,
-## share_send, share_keep, share_refuse -- two rings in one process on the
-## loopback LAN mesh (a private session token keeps them apart from any other
-## Hexy on the network).
-##   - before mesh_start: no socket, peers null, people absent, link/share refused;
-##   - mesh_start opens the LAN mesh (the only way it opens); people reads 1
-##     while a Hexy is heard; peers carry ring, hexagram (the peer's beaconed
-##     X) and d; bearing is null (no ecoloc);
-##   - AUTO-LINK (AC-S06): heard for mesh.link_after_s -> linked by itself; the
-##     link is the connection act: one receipt keyed by the peer's persistent
-##     install id and the day, NOT attested (no signature scheme is ported) and
-##     so feeding nothing; a restart the same day mints nothing again; rotating
-##     claimed ids cannot mint past mesh.link_receipts_per_day;
-##     link_request only reports the state;
+## OWN TEST (s7 actions, slice 6; b6w the mesh wired): the mesh behind the
+## ring, link_request, share_send, share_keep, share_refuse -- rings in one
+## process over the stand-in for the Nearby plugin (tests/mesh/support/air.gd,
+## a test key each from tests/mesh/support/keys.gd).
+##   - NO TAP (D37): before the first tick nothing runs (no Wmn, peers null);
+##     the first tick starts the mesh by itself (its permissions are on
+##     record), and two rings link with no act at all; my own node is always
+##     on the ring, and a link is drawn only between two Hexys linked now;
+##   - people reads 1 while a Hexy is linked; peers carry ring (here), hexagram
+##     (the peer's X on the wire) and d; bearing is null (no ecoloc);
+##   - AUTO-LINK (AC-S06): linked directly for mesh.link_after_s -> linked by
+##     itself; the link is the connection act: one receipt keyed by the peer's
+##     key id and the day, naming mine, NOT attested and so feeding nothing; a
+##     restart the same day mints nothing again; rotating claimed ids cannot
+##     mint past mesh.link_receipts_per_day; link_request only reports;
+##   - WITHOUT THE PERMISSION (Android, Nearby devices not granted, no Allow
+##     all on record): the mesh does not start, reads absent with the reason
+##     and the one handle (Allow all), and links nobody; Allow all starts it,
+##     the link waits for the grant, a refusal reads absent (denied), and the
+##     grant links it by itself, no second tap;
 ##   - share_send: refused for an unknown record or an unlinked peer; to a
 ##     linked peer it is pending and STAYS pending while the peer's mesh says
 ##     nothing (re-sent with the same id), delivered only on the peer's
@@ -28,71 +34,85 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
-const NET_SCRIPTS: PackedStringArray = ["res://scripts/logic/mesh/lan_mesh.gd"]
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const NET_SCRIPTS: PackedStringArray = ["res://scripts/logic/mesh/wmn.gd", "res://scripts/logic/mesh/mesh_fabric.gd",
+	"res://scripts/logic/mesh/mesh_peer.gd"]
+## The Nearby devices group on Android 13 (IxMesh.kt requiredPermissions).
+const NEARBY: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT",
+	"android.permission.BLUETOOTH_SCAN", "android.permission.NEARBY_WIFI_DEVICES"]
 
 var _dir: String = ""
 var failed: bool = false
 var _t: int = 90_000_000
 var _sweep: bool = false
 var _files: Array = []
+var air = null
+var _key_dir: String = ""
 
 
 func _initialize() -> void:
 	_dir = Scratch.make("mesh_actions")
+	_key_dir = Keys.isolate("mesh_actions_keys")
 	Consents.set_path(_dir.path_join("consents.json"))
 	ActionsScript.places_path = _dir.path_join("places.json")
 	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	ConfigScript.save_path = _f("user://test_ma.cfg")
-	for tag in ["a", "b"]:
+	for tag in ["a", "b", "c"]:
 		_f("user://test_ma_identity_%s.cfg" % tag)
 		_f("user://test_ma_skills_%s.json" % tag)
 		_f("user://test_ma_receipts_%s.json" % tag)
 	_clean()
 	ActionsScript.practice_path = _f("user://test_ma_practice.json")
-	var token: String = "test-ma-%d" % Time.get_ticks_usec()
-	var a = _ring("a", token)
-	var b = _ring("b", token)
+	air = Air.new()
+	air.auto = false
+	var a = _ring("a", 0)
+	var b = _ring("b", 1)
 	a.config.autosave = false
 	a.config.set_value("mesh.link_after_s", 3)
 
-	var out: Dictionary = a.tick(_t)
-	check(out.peers == null and out.mesh.state == "off" and out.events == [], "before mesh_start: peers null, mesh off")
-	check(out.human_why[4] == ActionsScript.PEOPLE_ABSENT, "people absent until the mesh is started")
-	check(not a.act("link_request", {"peer": "x"}).ok and not a.act("share_send", {"record": "x", "peer": "y"}).ok,
-		"link and share refused before the mesh is started")
+	check(a.mesh.wmn == null and not a.mesh.started and a.mesh.peers() == null, "before the first tick: no mesh running, peers null")
 	var nodes: PackedStringArray = PackedStringArray()
 	_find_net(root, nodes)
-	check(nodes.is_empty() and a.mesh.lan == null, "no socket, no mesh node")
+	check(nodes.is_empty(), "no mesh node in the tree")
 
-	# A skill on a to share later.
+	# A skill on a to share later. Its ticks start a's mesh: no tap.
+	_ident("a")
 	_teach(a)
+	var out: Dictionary = a.tick(_t)
+	check(a.mesh.started and out.mesh.state == "on" and out.mesh.why == null,
+		"the first tick started the mesh, no tap (%s)" % str(out.mesh))
+	check(out.nodes.size() == 1 and out.nodes[0].me == true and out.nodes[0].id == a.mesh.my_id() and out.links == [],
+		"alone: my own node on the ring, no link drawn (%s)" % str(out.nodes))
+	check(out.peers == [] and out.human_lines[4] == 0 and out.human_signals[4].source == "mesh", "nobody near: people reads 0 from the mesh")
 
-	var ma: Dictionary = _start(a, "a")
-	var mb: Dictionary = _start(b, "b")
-	check(ma.ok and mb.ok, "mesh_start opens the LAN mesh on both (%s / %s)" % [ma.reason, mb.reason])
-	if not (ma.ok and mb.ok):
-		a.close()
-		b.close()
-		quit(1)
-		return
-	var a_to_b: Dictionary = {}
+	_ident("b")
+	b.tick(_t)
+	check(b.mesh.started, "b's first tick started its mesh too")
 	for i in range(3):
 		_both(a, b)
 	out = a.tick(_t)
-	var bp: Array = b.tick(_t).peers
-	check(out.peers is Array and out.peers.size() == 1 and bp.size() == 1, "each hears the other (%s)" % str(out.peers))
+	var bout: Dictionary = b.tick(_t)
+	var bp: Array = bout.peers
+	check(out.peers is Array and out.peers.size() == 1 and bp.size() == 1, "NO TAP: the two rings linked by themselves (%s)" % str(out.peers))
+	var ids: Array = [a.mesh.my_id(), b.mesh.my_id()]
+	ids.sort()
+	check(out.nodes.size() == 2 and out.links == [ids] and bout.links == [ids],
+		"the ring: two nodes, the one link both ends claim (%s)" % str(out.links))
 	var pa: Dictionary = out.peers[0]
-	check(pa.ring == "touch" and pa.bearing == null, "same machine: ring touch; bearing null (no ecoloc)")
+	check(pa.id == b.mesh.my_id() and pa.ring == "here" and pa.bearing == null, "same air: ring here; bearing null (no ecoloc)")
 	var ax: Variant = a.tick(_t).X
 	var bx: Variant = b.tick(_t).X
-	check(bp[0].hexagram == ax and bp[0].d == _pop(int(ax) ^ int(bx)), "a's beaconed X reaches b, d = Hamming (%s)" % str(bp[0]))
-	check(out.human_lines[4] == 1 and out.human_signals[4].source == "lan_mesh", "people reads 1: a Hexy is heard")
+	_flush()
+	bp = b.tick(_t).peers
+	check(bp[0].hexagram == ax and bp[0].d == _pop(int(ax) ^ int(bx)), "a's X reaches b, d = Hamming (%s)" % str(bp[0]))
+	check(out.human_lines[4] == 1 and out.human_signals[4].source == "mesh", "people reads 1: a Hexy is linked")
 	check(pa.linked == false and not a.act("link_request", {"peer": pa.id}).ok, "not linked before link_after_s")
 	var r: Dictionary = a.act("share_send", {"record": "sweep", "peer": pa.id})
 	check(not r.ok and r.reason.contains("not linked"), "share to an unlinked peer: refused (%s)" % r.reason)
 
 	var links: int = 0
-	for i in range(3):
+	for i in range(4):
 		var sa: Array = _both(a, b)
 		links += sa.size()
 	out = a.tick(_t)
@@ -100,9 +120,10 @@ func _initialize() -> void:
 	check(links == 1, "one link -> one connection act on a (%d)" % links)
 	var row: Dictionary = a.receipts.records[a.receipts.records.size() - 1]
 	check(row.act.begins_with("another Hexy near") and row.line == 6 and row.need == "connection" and row.attested == false
-		and row.addon == "people" and not row.has("restore") and row.completion_id.begins_with("link:" + b.mesh.my_id()),
-		"the receipt: connection, keyed by b's install id, NOT attested, no restoration (%s)" % row.completion_id)
-	check(out.fed[5] == false, "need connection not fed: the link is claimed, not signed")
+		and row.addon == "people" and row.source == "mesh" and not row.has("restore")
+		and row.completion_id.begins_with("link:" + b.mesh.my_id()) and row.own_id == a.mesh.my_id(),
+		"the receipt: connection, keyed by b's key id, naming a's, NOT attested, no restoration (%s)" % row.completion_id)
+	check(out.fed[5] == false, "need connection not fed: a link is not an attested act")
 	var n_receipts: int = a.receipts.records.size()
 
 	check(not a.act("share_send", {"record": "nope", "peer": pa.id}).ok, "share an unknown record: refused")
@@ -111,6 +132,7 @@ func _initialize() -> void:
 	var tid: String = r.event.id
 	for i in range(8):
 		_t += 1000
+		Clock.the().advance_ms(1000)
 		a.tick(_t)
 	check(_event(a, tid).state == "pending" and int(_event(a, tid).attempts) >= 2,
 		"8 s with no word from b: still pending, re-sent with the same id (%s)" % str(_event(a, tid)))
@@ -151,35 +173,104 @@ func _initialize() -> void:
 			minted += 1
 	check(minted == 2 and _links(a) == 3, "six rotating ids from one host: 2 more minted, capped at 3 a day (%d)" % _links(a))
 
-	# b restarts the same day: same install id, so relinking mints nothing.
+	_without_permission(a, b)
+
+	# b restarts the same day: same key, same id, so relinking mints nothing.
 	var b_links: int = _links(b)
 	var a_links: int = _links(a)
-	var old_lan: Object = b.mesh.lan
+	var old_link: Object = b.mesh.link
 	b.close()
-	check(not is_instance_valid(old_lan), "b closed: its socket freed")
-	b = _ring("b", token)
-	check(_start(b, "b").ok, "b starts again")
+	check(not bool(old_link.running), "b closed: its link stopped")
+	b = _ring("b", 1)
+	_ident("b")
+	b.tick(_t)
+	check(b.mesh.started, "b starts again by itself")
 	for i in range(6):
 		_both(a, b)
 	check(b.tick(_t).peers.size() == 1 and b.tick(_t).peers[0].linked, "b relinked with a")
 	check(_links(b) == b_links and _links(a) == a_links, "a restart the same day mints no new link receipt on either side")
 
-	var lans: Array = [a.mesh.lan, b.mesh.lan]
+	var held: Array = [a.mesh.link, b.mesh.link]
 	b.close()
 	a.close()
-	check(not is_instance_valid(lans[0]) and not is_instance_valid(lans[1]), "closing the rings frees the mesh sockets")
+	check(not bool(held[0].running) and not bool(held[1].running), "closing the rings stops their links")
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
 	Consents.set_path("")
+	IdentityScript.config_path = IdentityScript.CONFIG_PATH
+	Keys.release(_key_dir)
 	check(Scratch.remove(_dir), "scratch removed")
 	quit(1 if failed else 0)
 
 
-func _start(ring: Object, tag: String) -> Dictionary:
+## A third phone, Android 13, with Nearby devices not granted and no Allow
+## all on record: absent with the reason, the one handle, nobody linked;
+## Allow all starts it and it waits; refused it reads denied; the grant links
+## it by itself.
+func _without_permission(a: Object, b: Object) -> void:
+	print("--- a ring without the permission ---")
+	Consents.clear()
+	# The microphone and coarse place granted before (Settings); Nearby devices not.
+	var granted: Array = ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION"]
+	var requests: Array = []
+	var c = _ring("c", 2)
+	c.actions.is_android = true
+	c.actions.os_granted = func() -> PackedStringArray: return PackedStringArray(granted)
+	c.actions.os_request = func() -> bool:
+		requests.append(1)
+		return false
+	var cl: Object = c.mesh.link
+	cl.need = NEARBY
+	cl.granted = func() -> bool:
+		for p in NEARBY:
+			if not granted.has(p):
+				return false
+		return true
+	_ident("c")
+	var out: Dictionary = {}
+	for i in range(3):
+		out = c.tick(_t)
+		_both(a, b)
+	check(not c.mesh.started and not bool(cl.running) and out.peers == null,
+		"not on record: the mesh did not start; nobody linked (%s)" % str(out.mesh))
+	check(out.mesh.state == "absent" and out.mesh.why == ActionsScript.UNKNOWN and out.mesh.allow == true,
+		"it reads absent with the reason, a permission not granted, and the one handle (%s)" % str(out.mesh))
+	check(out.human_why[4] == ActionsScript.UNKNOWN and out.permissions.people == "unknown" and out.grants.people == false,
+		"people: absent with that reason; its tile unknown, not denied (%s)" % str(out.permissions.people))
+	check(out.nodes.size() == 1 and out.nodes[0].me == true and out.links == [], "its ring: its own node, no link")
+	check(a.tick(_t).peers.size() == 1 and b.tick(_t).peers.size() == 1, "a and b still see only each other")
+	check(out.allow_all.due == true and Array(out.allow_all.not_on_record) == Array(NEARBY),
+		"Allow all is due for the Nearby devices group (%s)" % str(out.allow_all.not_on_record))
+	var r: Dictionary = c.act("allow_all")
+	check(requests.size() == 1 and c.mesh.started and not bool(cl.running) and bool(cl.pending),
+		"the tap: one request, and the mesh starts at once, waiting for the grant (%s)" % r.reason)
+	check(String(r.reason).contains("Hexys near"), "the tap says it asked for Hexys near (%s)" % r.reason)
+	# Refused: the round ends with no grant.
+	for i in range(12):
+		_t += 1000
+		Clock.the().advance_ms(1000)
+		out = c.tick(_t)
+	check(out.mesh.state == "absent" and out.mesh.why == ActionsScript.DENIED and out.mesh.allow == true and out.peers == [],
+		"refused: absent, denied, the handle still there, nobody linked (%s)" % str(out.mesh))
+	check(out.permissions.people == "denied" and out.human_why[4] == ActionsScript.DENIED, "people: denied")
+	# Granted later: the plugin starts by itself on the answer, no second tap.
+	granted.append_array(NEARBY)
+	cl.resume()
+	for i in range(3):
+		c.tick(_t)
+		_both(a, b)
+	out = c.tick(_t)
+	check(bool(cl.running) and out.mesh.state == "on" and out.peers.size() == 2 and out.links.size() == 3,
+		"granted: it links with both by itself, no second tap (%s / %s)" % [str(out.mesh), str(out.links)])
+	check(requests.size() == 1, "and nothing more was asked")
+	c.close()
+	Consents.clear()
+	for i in range(2):
+		_both(a, b)
+
+
+func _ident(tag: String) -> void:
 	IdentityScript.config_path = _f("user://test_ma_identity_%s.cfg" % tag)
-	var r: Dictionary = ring.act("mesh_start")
-	IdentityScript.config_path = IdentityScript.CONFIG_PATH
-	return r
 
 
 func _links(ring: Object) -> int:
@@ -199,17 +290,21 @@ func _clean() -> void:
 
 func _f(p: String) -> String:
 	var path: String = _dir.path_join(p.trim_prefix("user://"))
-	_files.append(path)
+	if not _files.has(path):
+		_files.append(path)
 	return path
 
 
-func _ring(tag: String, token: String) -> Object:
+## A ring on the stand-in air with test key number `k`, on a desktop (no
+## permission system: nothing to ask, so its mesh starts at the first tick).
+func _ring(tag: String, k: int) -> Object:
 	ActionsScript.skills_path = _f("user://test_ma_skills_%s.json" % tag)
 	var ring = Ring.new(_f("user://test_ma_receipts_%s.json" % tag), Clock.fake(_t))
 	FlyConnectomeScript.override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	ring.brain.character = Character.new()
 	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
-	ring.mesh.token = token
+	ring.mesh.link = air.link()
+	ring.mesh.key = Keys.key(k)
 	ring.actions.is_android = false
 	ring.actions.live.has_motion_sensors = true
 	ring.actions.live.motion_provider = _motion
@@ -245,11 +340,17 @@ func _teach(a: Object) -> void:
 	_sweep = false
 
 
-## One second on both rings' clock; a's sensed commits returned.
+func _flush() -> void:
+	air.flush()
+
+
+## One second on both rings' clock, then the air delivers; a's sensed commits returned.
 func _both(a: Object, b: Object) -> Array:
 	_t += 1000
+	Clock.the().advance_ms(1000)  # the one clock in use (the last ring built): heartbeats run on it
 	var sa: Array = a.tick(_t).sensed
 	b.tick(_t)
+	_flush()
 	return sa
 
 

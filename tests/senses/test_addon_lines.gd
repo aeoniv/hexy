@@ -42,7 +42,7 @@ func _feed() -> void:
 	var t0: int = 2_000_000
 	var r: Dictionary = s.feed_addons({
 		"sight": {"absent": "no camera"}, "sound": {"value": 0.8, "source": "microphone"},
-		"place": {"absent": "no location"}, "people": {"value": 0.0, "source": "lan_mesh"},
+		"place": {"absent": "no location"}, "people": {"value": 0.0, "source": "mesh"},
 		"prompt": {"value": 0.0, "source": "prompt"}}, t0)
 	check(r["sound"] == "ok" and r["people"] == "ok" and r["prompt"] == "ok", "named readings are fed")
 	check(r["sight"] == "no camera" and r["place"] == "no location", "absent readings keep their reason")

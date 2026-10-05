@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/2"
+const val PLUGIN_VERSION = "ixmesh/3"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -41,8 +41,15 @@ const val PLUGIN_VERSION = "ixmesh/2"
  *    Allow all tap (scripts/integration/actions.gd). start() with the grant
  *    missing waits ("waiting"), and Nearby starts by itself on the grant's
  *    result or on the resume after the dialog: the mesh starts with the app.
- *  - Android 11 and older: Nearby needs precise location there, which Hexy
- *    never declares (D33, coarse place only), so the mesh says "absent".
+ *  - Android 10 and 11: Nearby rides on precise location there, as in the
+ *    original (requiredPermissions). ACCESS_FINE_LOCATION is declared with
+ *    maxSdkVersion 30, so a phone on Android 12 or newer never holds it; it is
+ *    for linking only: no place is read from it (coarse place keeps its own
+ *    path, ixloc).
+ *
+ * ixmesh/3 (b6w): needs(), the permissions Nearby needs on THIS phone, so the
+ * one requester (Allow all) asks exactly those and a tile never reads
+ * "denied" for one this Android version has no dialog for.
  *  - the endpoint name is the one GDScript hands in (hexy- and the first 8 of
  *    the Hexy's id, the SHA-256 of its key); no device id is read.
  *  - no distance word: peer_proximity is gone (D2). bandwidth_changed stays,
@@ -171,34 +178,46 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	}
 
 	/**
-	 * WHAT NEARBY NEEDS, BY ANDROID VERSION. Each is declared once, in
-	 * addons/ixmesh/export_plugin.gd, and named with its reason in
-	 * tests/android/test_android_manifest.gd:
+	 * WHAT NEARBY NEEDS, BY ANDROID VERSION (the original's requiredPermissions,
+	 * unchanged). Each is declared once, in addons/ixmesh/export_plugin.gd, and
+	 * named with its reason in tests/android/test_android_manifest.gd:
 	 *   Android 12 and up (S, API 31+): BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT,
 	 *     BLUETOOTH_SCAN (neverForLocation): the "Nearby devices" group, one
 	 *     dialog;
 	 *   Android 13 and up (TIRAMISU, API 33+): and NEARBY_WIFI_DEVICES
 	 *     (neverForLocation), the same group, for the Wi-Fi radio between phones;
-	 *   Android 11 and older: Nearby asks for precise location instead, which
-	 *     Hexy never declares (D33, coarse place only): null, and the mesh says
-	 *     it is absent there.
+	 *   Android 10 and 11 (minSdk 29, API 29-30): ACCESS_FINE_LOCATION, which
+	 *     Nearby rides on there (declared with maxSdkVersion 30; the legacy
+	 *     BLUETOOTH and BLUETOOTH_ADMIN beside it raise no dialog).
 	 */
-	private fun requiredPermissions(): Array<String>? {
-		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.S) return null
-		val needed = arrayListOf(
-			Manifest.permission.BLUETOOTH_ADVERTISE,
-			Manifest.permission.BLUETOOTH_CONNECT,
-			Manifest.permission.BLUETOOTH_SCAN,
-		)
+	private fun requiredPermissions(): Array<String> {
+		val needed = ArrayList<String>()
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+			needed += Manifest.permission.BLUETOOTH_ADVERTISE
+			needed += Manifest.permission.BLUETOOTH_CONNECT
+			needed += Manifest.permission.BLUETOOTH_SCAN
+		} else {
+			needed += Manifest.permission.ACCESS_FINE_LOCATION
+		}
 		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
 			needed += Manifest.permission.NEARBY_WIFI_DEVICES
 		return needed.toTypedArray()
 	}
 
+	/**
+	 * The permissions Nearby needs on this phone, comma-joined: what the one
+	 * requester (Allow all) asks for the mesh, and what a tile reads.
+	 */
+	@UsedByGodot
+	fun needs(): String = requiredPermissions().joinToString(",")
+
+	/** What is not granted yet, in the words a person reads. */
+	private fun missingWords(): String =
+		if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) "Nearby devices" else "precise location (Nearby on Android 10 and 11)"
+
 	private fun missingPermissions(): Array<String> {
 		val ctx = activity ?: return emptyArray()
-		val needed = requiredPermissions() ?: return emptyArray()
-		return needed.filter {
+		return requiredPermissions().filter {
 			ContextCompat.checkSelfPermission(ctx, it) != PackageManager.PERMISSION_GRANTED
 		}.toTypedArray()
 	}
@@ -221,15 +240,11 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		// The name GDScript hands in is already unique per install (the first 8
 		// of the Hexy's id): the discovery tiebreak below compares it.
 		myName = endpointName
-		if (requiredPermissions() == null) {
-			emitState("absent", "Nearby on Android 11 and older needs precise location, which Hexy never asks for")
-			return
-		}
 		val missing = missingPermissions()
 		if (missing.isNotEmpty()) {
 			Log.i(TAG, "waiting for ${missing.size} permission(s): ${missing.joinToString()}")
 			pendingStart = true
-			emitState("waiting", "Nearby devices is not granted yet")
+			emitState("waiting", "${missingWords()} is not granted yet")
 			return
 		}
 		startNearby()
@@ -295,7 +310,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			startNearby()
 		} else {
 			Log.w(TAG, "still not granted: ${denied.joinToString()}; the mesh waits")
-			emitState("waiting", "Nearby devices is not granted")
+			emitState("waiting", "${missingWords()} is not granted")
 		}
 	}
 

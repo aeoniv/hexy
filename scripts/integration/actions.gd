@@ -18,7 +18,8 @@ extends RefCounted
 ##             while granted): 1 while this stay is the first in its coarse
 ##             cell (a place never visited), 0 in a cell visited before;
 ##             absent with no plugin on this device, no grant or no fix
-##   5 people  peers heard on the LAN mesh, once the person started it
+##   5 people  Hexys linked over the mesh (Nearby, no router), which starts
+##             by itself; absent with why while it cannot run
 ##   6 prompt  the prompt field: 1 while a prompt was sent within the
 ##             freshness window, else 0 (the field is always on)
 ## So on this build H stays absent (sight has no source); d and the geodesic
@@ -31,7 +32,7 @@ extends RefCounted
 ## test_single_requester.gd scans for any other); add-ons and adapters only
 ## check grants. One tap makes ONE OS request, OS.request_permissions(), which
 ## asks for every dangerous permission the merged manifest declares (DECLARED:
-## the microphone and coarse place in this build); Android shows its own
+## the microphone, coarse place and the mesh's in this build); Android shows its own
 ## dialog per permission group, back to back. The tap also saves every sense
 ## consent on (Consents) and records the permissions it asked
 ## (Consents.remember_asked), so a relaunch resumes the senses with no tap and
@@ -85,13 +86,23 @@ extends RefCounted
 ## H is saved as absent, never synthesised) -- d, the wall clock, and the
 ## drawer. Cell levels restart at rest; old need snapshots are never read.
 ##
-## MESH (slice 6; the facade's header in scripts/logic/mesh/mesh.gd has the
-## protocol). mesh_start is the ONLY way the LAN mesh opens (user_mesh_start:
-## the offline rule). Then: people (human line 5) reads 1 while any Hexy is
-## heard, else 0; a Hexy heard without a break for mesh.link_after_s links by
-## itself (AC-S06) and that link is the connection act the mesh add-on sensed
-## -- see commit_links: a receipt per peer per day, capped, NOT attested and
-## so NOT fed (no signature scheme is ported). link_request only reports the link. share_send offers a saved
+## MESH (slice 6, b6w; the facade's header in scripts/logic/mesh/mesh.gd has
+## the protocol). NO TAP OPENS IT (D37): _follow_mesh starts it once, on the
+## ring's first tick, when the permissions Nearby needs on this phone
+## (mesh.needs(): the Nearby devices group from Android 12, precise location
+## on Android 10 and 11) are on record -- granted, or asked by an Allow all
+## tap -- and otherwise right after the Allow all tap (the plugin waits for
+## the grant and starts by itself on its answer). A start that is refused (no
+## plugin, the wrong version) reads absent with the facade's why and is not
+## tried again until the next Allow all tap: never in a loop. mesh_view() is
+## what the tick and the screen read: on, waiting (the dialogs are up),
+## absent and why, and whether the reason is a permission (05's one handle is
+## then the same Allow all request). Then: people (human line 5) reads 1
+## while any Hexy is linked, else 0; a Hexy linked directly for
+## mesh.link_after_s links by itself (AC-S06) and that link is the
+## connection act the mesh add-on sensed -- see commit_links: a receipt per
+## peer per day, capped, keyed by the peer's key id and naming mine, NOT
+## attested and so NOT fed. link_request only reports the link. share_send offers a saved
 ## skill to a linked Hexy; its state moves only on the recipient's evidence
 ## (ack -> delivered, Keep/Refuse -> kept/refused). share_keep imports an
 ## incoming skill into this brain (same pack, or refused with why) and the
@@ -128,7 +139,7 @@ const IxLocAdapterScript = preload("res://scripts/logic/senses/adapters/ixloc_ad
 const IDS: PackedStringArray = [
 	"allow_all", "teach_start", "teach_pause", "teach_resume", "teach_finish",
 	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
-	"mesh_start", "link_request", "share_send", "share_keep", "share_refuse",
+	"link_request", "share_send", "share_keep", "share_refuse",
 	"download", "setting_set", "prompt", "leave", "open_settings",
 ]
 
@@ -137,17 +148,28 @@ const PLACE_PERMISSION: String = "android.permission.ACCESS_COARSE_LOCATION"
 ## (B3) THE PERMISSIONS THAT RAISE A DIALOG IN THIS BUILD, sense -> permission:
 ## exactly the dangerous permissions of the merged manifest (held to
 ## tests/android/test_android_manifest.gd's readers by test_allow_all.gd).
-## Nearby devices joins in step B6, the camera in B11, notifications in B13.
-const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION}
+## (b6w) The mesh's (key "mesh_*", sense people), each asked only where
+## Nearby needs it on this phone (mesh.needs()): the Nearby devices group from
+## Android 12 (NEARBY_WIFI_DEVICES from 13; below 13 it is no runtime
+## permission and its tile never reads denied), precise location on Android
+## 10 and 11 only (declared with maxSdkVersion 30: for linking, no place is
+## read from it). The camera joins in B11, notifications in B13.
+const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION,
+	"mesh_advertise": "android.permission.BLUETOOTH_ADVERTISE",
+	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
+	"mesh_scan": "android.permission.BLUETOOTH_SCAN",
+	"mesh_wifi": "android.permission.NEARBY_WIFI_DEVICES",
+	"mesh_fine": "android.permission.ACCESS_FINE_LOCATION"}
 ## The Allow all card's words (intent.md section 6): the senses whose readers
-## ship in this build, then the microphone's rule. "Hexys near" joins in step
-## B6, the camera's words in B11.
-const CARD_SENSES: PackedStringArray = ["motion", "compass", "coarse place"]
+## ship in this build, then the microphone's rule. The camera's words join in
+## B11.
+const CARD_SENSES: PackedStringArray = ["motion", "compass", "coarse place", "Hexys near"]
 const CARD_LINE2: String = "the microphone is used only during a sound skill or a shared act"
 const CARD_ACCEPT: String = "Allow all"
 const SIGHT_ABSENT: String = "no camera reader in this build (motion in view is not read)"
 const PLACE_ABSENT: String = "no coarse place on this device: the ixloc plugin is not here"
-const PEOPLE_ABSENT: String = "the mesh is not started (Connect)"
+## (b6w) The mesh's why on a device with no Nearby (the facade's own word).
+const PEOPLE_ABSENT: String = "no Nearby on this device"
 ## Not granted, and no Allow all tap of this app on record: whether Android
 ## asked before is unknown.
 const UNKNOWN: String = "unknown: not granted, and no Allow all tap on record (Allow all is on 01)"
@@ -304,8 +326,12 @@ func readings(now_ms: int) -> Dictionary:
 		if body.has("value"):
 			out["body"] = body  # else Senses reads its own (absent with why on a desktop)
 	var rr: Object = ring()
-	if rr != null and bool(rr.mesh.started):
-		out["people"] = {"value": 1.0 if int(rr.mesh.peer_count()) > 0 else 0.0, "source": "lan_mesh"}
+	if rr != null:
+		var mv: Dictionary = mesh_view()
+		if String(mv.state) == "on":
+			out["people"] = {"value": 1.0 if int(rr.mesh.peer_count()) > 0 else 0.0, "source": "mesh"}
+		else:
+			out["people"] = {"absent": String(mv.why)}
 	var r: Object = ring()
 	var fresh: int = int(r.senses.signal_fresh_ms()) if r != null else SensesScript.SIGNAL_FRESH_MS
 	var typed: bool = _prompt_ms >= 0 and now_ms - _prompt_ms <= fresh and now_ms >= _prompt_ms
@@ -326,6 +352,7 @@ func before_sample(now_ms: int) -> void:
 	if r != null and r.senses != null:
 		r.senses.settle_dialog_round(now_ms)  # a round no dialog took the focus from ends
 	_follow_place()
+	_follow_mesh()
 	if not is_instance_valid(live):
 		return
 	var mic: bool = _granted("sound") and mic_held()
@@ -662,14 +689,82 @@ func _cfg_float(key: String, fallback: float) -> float:
 
 # -- the mesh ------------------------------------------------------------------------
 
-## THE PERSON STARTED THE MESH (the only caller of Mesh.start).
-func user_mesh_start() -> Dictionary:
+## (b6w) A start was made since the last Allow all tap (see the header: once,
+## never in a loop).
+var _mesh_tried: bool = false
+## The permissions Nearby needs here, read from the link once (null: not yet).
+var _mesh_needs_cache: Variant = null
+
+
+## Called before every sample: start the mesh once its permissions are on
+## record. Nothing here retries a refused start.
+func _follow_mesh() -> void:
+	var r: Object = ring()
+	if r == null or bool(r.mesh.started) or _mesh_tried:
+		return
+	if _mesh_missing(true).is_empty():
+		_start_mesh()
+
+
+## THE ONE CALLER OF Mesh.start. The name it sends is "hexy-" and the first
+## 8 of its key's id (the id every message proves); with no link the facade
+## says absent at once and no key is made.
+func _start_mesh() -> Dictionary:
 	var r: Object = ring()
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
+	_mesh_tried = true
 	r.mesh.link_after_ms = _cfg_int("mesh.link_after_s", 10) * 1000
-	var id: String = IdentityScript.stable_fabric_id()
-	return r.mesh.start(IdentityScript.short_name(id), id)
+	var name: String = ""
+	if bool(r.mesh.has_link()):
+		var k: CryptoKey = r.mesh.key if r.mesh.key != null else Ledger.load_or_mint_key()
+		if k != null:
+			name = IdentityScript.short_name(Ledger.hexy_id(k))
+	return r.mesh.start(name)
+
+
+## The permissions Nearby needs on this phone (the plugin's word).
+func _mesh_needs() -> PackedStringArray:
+	if _mesh_needs_cache == null:
+		var r: Object = ring()
+		if r == null:
+			return PackedStringArray()
+		_mesh_needs_cache = r.mesh.needs()
+	return _mesh_needs_cache as PackedStringArray
+
+
+## The mesh's permissions not granted; with unasked_only, only those with no
+## Allow all tap on record either (what keeps the mesh from starting).
+func _mesh_missing(unasked_only: bool) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var had: PackedStringArray = asked()
+	for p in _mesh_needs():
+		if _perm_granted(p) or (unasked_only and had.has(p)):
+			continue
+		out.append(p)
+	return out
+
+
+## (b6w) THE MESH'S STATE, as the tick and the screen read it:
+## {state: "on" | "waiting" | "absent", why: null while on, allow: true when
+## the reason is a permission not granted (05's one handle: Allow all)}.
+func mesh_view() -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"state": "absent", "why": "the ring is gone", "allow": false}
+	var st: String = String(r.mesh.state())
+	if st == "on":
+		return {"state": "on", "why": null, "allow": false}
+	var missing: PackedStringArray = _mesh_missing(false)
+	if not missing.is_empty():
+		var why: String = DENIED
+		for p in missing:
+			if not asked().has(p):
+				why = UNKNOWN
+		if why == DENIED and _round_open():
+			return {"state": "waiting", "why": ASKING, "allow": false}
+		return {"state": "absent", "why": why, "allow": true}
+	return {"state": "waiting" if st == "waiting" else "absent", "why": String(r.mesh.why()), "allow": false}
 
 
 ## Called by the ring after the brain stepped: one beat of the mesh; each new
@@ -681,17 +776,18 @@ func after_step(state: Dictionary, now_ms: int) -> Array:
 	return commit_links(r.mesh.pump(now_ms, state.get("X")), now_ms)
 
 
-## THE CONNECTION ACT, per link: a receipt keyed "link:<peer install id>:<day>"
-## (a restart the same day mints nothing again), at most
-## mesh.link_receipts_per_day a day whatever ids are claimed. NOT ATTESTED:
-## the peer's id is its beacon's claim and no signature scheme is ported, so
-## the receipt is minted with attested = false and feeds nothing -- the
-## connection need stays the Character's rule (only an attested source).
+## THE CONNECTION ACT, per link: a receipt keyed "link:<peer's key id>:<day>"
+## (a restart the same day mints nothing again), naming mine (own_id,
+## mesh.my_id()), at most mesh.link_receipts_per_day a day whatever ids are
+## claimed. NOT ATTESTED: the receipt is minted with attested = false and
+## feeds nothing -- the connection need stays the Character's rule (only an
+## attested source).
 func commit_links(links: Array, now_ms: int) -> Array:
 	var r: Object = ring()
 	var out: Array = []
 	var day: String = Clock.the().local_date_of(int(wall_ms.call()))
 	var cap: int = _cfg_int("mesh.link_receipts_per_day", 3)
+	var mine: String = String(r.mesh.my_id())
 	for link in links:
 		var cid: String = "link:%s:%s" % [String(link.id), day]
 		if not r.journal.find(cid).is_empty():
@@ -705,10 +801,10 @@ func commit_links(links: Array, now_ms: int) -> Array:
 			out.append({"ok": false, "reason": "%d link receipts today: the cap" % cap, "completion_id": cid})
 			continue
 		out.append(commit({"kind": "sensed", "completion_id": cid, "day": day,
-			"addon": "people", "source": "lan_mesh", "line": 6, "need": "connection",
+			"addon": "people", "source": "mesh", "line": 6, "need": "connection",
 			"act": "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
-			"why_unfed": "linked; connection not restored: the peer's id is claimed, not signed (no signature scheme ported)",
-			"peer_id": String(link.id),
+			"why_unfed": "linked; connection not restored: a link is not an attested act in this build",
+			"peer_id": String(link.id), "own_id": mine,
 			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
 	return out
 
@@ -716,7 +812,7 @@ func commit_links(links: Array, now_ms: int) -> Array:
 func _link_state(peer: String) -> Dictionary:
 	var r: Object = ring()
 	if r == null or not bool(r.mesh.started):
-		return {"ok": false, "reason": "the mesh is not started (Connect)"}
+		return {"ok": false, "reason": "the mesh is not running: %s" % String(mesh_view().why)}
 	for p in r.mesh.peers():
 		if String(p.id) == peer or String(p.name) == peer:
 			if bool(p.linked):
@@ -922,10 +1018,21 @@ func asked() -> PackedStringArray:
 func _granted(sense: String) -> bool:
 	if not DECLARED.has(sense):
 		return false
-	var perm: String = String(DECLARED[sense])
+	return _perm_granted(String(DECLARED[sense]))
+
+
+func _perm_granted(perm: String) -> bool:
 	if is_android:
 		return _os_granted().has(perm)
 	return asked().has(perm)
+
+
+## (b6w) Whether a declared permission is asked on this phone: the mesh's only
+## where Nearby needs it here (mesh.needs()); the others always.
+func _needed(key: String) -> bool:
+	if not String(key).begins_with("mesh_"):
+		return true
+	return _mesh_needs().has(String(DECLARED[key]))
 
 
 ## The microphone grant (kept for its readers).
@@ -959,7 +1066,7 @@ func grants() -> Dictionary:
 		"place": _granted("place") if place_reader() else null,
 		"sound": _granted("sound"),
 		"body": true if motion else null,
-		"people": true,
+		"people": {"granted": true, "built in": true, "no reader": null}.get(_people_permission(), false),
 		"prompt": true,
 	}
 
@@ -969,13 +1076,16 @@ func grants() -> Dictionary:
 ## blocked), "asked" (the dialogs are still up), "unknown" (not granted, no
 ## Allow all tap on record: what Android did before is not known here),
 ## "no reader" (none in this build or on this device), "built in" (no
-## permission: motion and compass, the prompt, the mesh until step B6).
+## permission: motion and compass, the prompt, the mesh where Nearby needs
+## none). people stands for the mesh's group: "no reader" with no Nearby here.
 func permissions() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
 	var out: Dictionary = {"sight": "no reader", "body": "built in" if motion else "no reader",
-		"people": "built in", "prompt": "built in"}
+		"people": _people_permission(), "prompt": "built in"}
 	for sense in DECLARED:
+		if String(sense).begins_with("mesh_"):
+			continue
 		if sense == "place" and not place_reader():
 			out[sense] = "no reader"
 		elif _granted(sense):
@@ -987,12 +1097,33 @@ func permissions() -> Dictionary:
 	return out
 
 
+## The mesh's group as one state (02's people tile, 08's row): "no reader"
+## (no Nearby here), "built in" (Nearby needs no dialog here), else granted /
+## unknown / asked / denied as for any sense.
+func _people_permission() -> String:
+	var r: Object = ring()
+	if r == null or not bool(r.mesh.has_link()):
+		return "no reader"
+	if _mesh_needs().is_empty():
+		return "built in"
+	var missing: PackedStringArray = _mesh_missing(false)
+	if missing.is_empty():
+		return "granted"
+	for p in missing:
+		if not asked().has(p):
+			return "unknown"
+	return "asked" if _round_open() else "denied"
+
+
 ## The declared permissions not granted with no Allow all tap of this app on
-## record: while any is, Allow all is due on 01.
+## record: while any is, Allow all is due on 01. A phone that tapped Allow
+## all before the mesh shipped finds the mesh's group here, and only it.
 func not_on_record() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	var had: PackedStringArray = asked()
 	for sense in DECLARED:
+		if not _needed(String(sense)):
+			continue
 		var perm: String = String(DECLARED[sense])
 		if not had.has(perm) and not _granted(sense):
 			out.append(perm)
@@ -1015,7 +1146,7 @@ func _allow_all() -> Dictionary:
 	var r: Object = ring()
 	var missing: PackedStringArray = PackedStringArray()
 	for sense in DECLARED:
-		if not _granted(sense):
+		if _needed(String(sense)) and not _granted(sense):
 			missing.append(String(sense))
 	var asked_now: PackedStringArray = PackedStringArray()
 	if is_android and not missing.is_empty():
@@ -1030,20 +1161,32 @@ func _allow_all() -> Dictionary:
 	var saved: bool = true
 	for k in Consents.KEYS:
 		saved = Consents.remember(String(k), true) and saved
-	var perms: PackedStringArray = PackedStringArray(DECLARED.values())
+	var perms: PackedStringArray = PackedStringArray()
+	for sense in DECLARED:
+		if _needed(String(sense)):
+			perms.append(String(DECLARED[sense]))
 	saved = Consents.remember_asked(perms) and saved
 	for p in perms:
 		if not _asked_here.has(p):
 			_asked_here.append(p)
 	_follow_place()
+	# (b6w) The mesh starts right after the tap: the plugin waits for the
+	# grant and starts by itself on Android's answer. A start refused before
+	# is tried this once more.
+	var r_mesh: Object = ring()
+	if r_mesh != null and not bool(r_mesh.mesh.started):
+		_start_mesh()
 	var g: Dictionary = grants()
 	var pending: PackedStringArray = PackedStringArray()
-	for sense in DECLARED:
+	for sense in ["sound", "place", "people"]:
 		if is_android and g.get(sense) == false:
 			pending.append(String(sense))
 	var names: PackedStringArray = PackedStringArray()
 	for sense in asked_now:
-		names.append({"sound": "the microphone", "place": "coarse place"}.get(sense, sense))
+		var word: String = {"sound": "the microphone", "place": "coarse place"}.get(sense,
+			"Hexys near" if String(sense).begins_with("mesh_") else sense)
+		if not names.has(word):
+			names.append(word)
 	var reason: String = ("asked the OS for %s; Android answers in its own dialogs" % " and ".join(names)) if not asked_now.is_empty() \
 		else ("already granted" if is_android else "no permission system on this platform: allowed by your tap")
 	return {"ok": true, "reason": reason, "asked": asked_now, "pending": pending, "grants": g,
@@ -1094,8 +1237,6 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _download(String(args.get("pack", "")))
 		"prompt":
 			return _prompt(String(args.get("text", "")))
-		"mesh_start":
-			return user_mesh_start()
 		"link_request":
 			return _link_state(String(args.get("peer", "")))
 		"share_send":

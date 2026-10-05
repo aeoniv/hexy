@@ -5,7 +5,7 @@ class_name MeshPeer
 ## Dictionaries; frames never cross the mesh.
 ##
 ## (B6, D35) THE LINK OVER A SHARED NETWORK LEFT THE PHONE. The port's LAN
-## backend (lan_mesh.gd: UDP beacons through whatever router the phones share)
+## backend (UDP beacons through whatever router the phones share)
 ## is gone, and nothing here falls back to one: with no plugin the mesh is
 ## absent, and says so. The computer tests run their phones over a stand-in
 ## link that lives under tests/ (tests/mesh/support/air.gd), never in the app.
@@ -37,7 +37,7 @@ signal probe_done(id: String, dir: String, bytes: float, seconds: float)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
 ## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
 ## explains why a mismatch is refused aloud rather than half spoken).
-const REQUIRES := "ixmesh/2"
+const REQUIRES := "ixmesh/3"
 const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
 	"mesh_state", "bandwidth_changed", "probe_done"]
 
