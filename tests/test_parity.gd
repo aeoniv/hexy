@@ -99,6 +99,8 @@ const OWN: PackedStringArray = [
 	"res://tests/android/test_version_stamp.gd",
 	"res://tests/android/test_plugin_versions.gd",
 	"res://tests/android/test_apk_pack.gd",
+	# (pv2) every native library of the APK aligned to 16 KB pages
+	"res://tests/android/test_native_alignment.gd",
 	"res://tests/voice/test_plugin_seam_traps.gd",
 	# build-order B3 (one tap; motion and compass into the brain): the port's own
 	"res://tests/integration/test_motion_brain.gd",

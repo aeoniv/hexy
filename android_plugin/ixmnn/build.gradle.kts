@@ -32,6 +32,11 @@ android {
 				// our bridge must use the same STL or std::string crosses the
 				// boundary with a different layout.
 				arguments += listOf("-DANDROID_STL=c++_shared")
+				// 16 KB pages (pv2): the Play Store refuses an app targeting
+				// Android 15+ whose .so has a LOAD segment aligned under 16 KB.
+				// NDK 27 links 4 KB by default; this flag makes the bridge
+				// load on 4 KB and 16 KB devices alike (NDK r28 does it by itself).
+				arguments += "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON"
 				if (pinnedRuntimeRoot != null) {
 					arguments += "-DIXMNN_PINNED_RUNTIME_ROOT=${pinnedRuntimeRoot.invariantSeparatorsPath}"
 				}

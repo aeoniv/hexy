@@ -16,7 +16,8 @@
 #      read from the APK; the brain pack files inside it are listed;
 #   7. the B2 tests run against the APK itself (HEXY_APK), absence a FAIL:
 #      tests/android/test_android_manifest.gd, tests/android/test_apk_pack.gd,
-#      tests/voice/test_plugin_seam_traps.gd, tests/android/test_manifest_patch.gd.
+#      tests/voice/test_plugin_seam_traps.gd, tests/android/test_manifest_patch.gd,
+#      (pv2) tests/android/test_native_alignment.gd (every .so on 16 KB pages).
 #      build/android/last_apk.txt names the APK, so the gate reads it too.
 #
 #   bash tools/android/export_apk.sh [OUT_DIR]
@@ -135,7 +136,7 @@ cat "${APK%.apk}.packs.txt"
 PROFILE="${HEXY_TEST_PROFILE:-${JTMP:-/tmp}/hexy-export-tests}"
 mkdir -p "$PROFILE/appdata" "$PROFILE/local" "$PROFILE/xdg"
 FAILS=0
-for t in tests/android/test_android_manifest.gd tests/android/test_apk_pack.gd tests/voice/test_plugin_seam_traps.gd tests/android/test_manifest_patch.gd; do
+for t in tests/android/test_android_manifest.gd tests/android/test_apk_pack.gd tests/voice/test_plugin_seam_traps.gd tests/android/test_manifest_patch.gd tests/android/test_native_alignment.gd; do
 	if APPDATA="$PROFILE/appdata" LOCALAPPDATA="$PROFILE/local" XDG_DATA_HOME="$PROFILE/xdg" \
 		HEXY_APK="$APK" HEXY_REQUIRE_MERGED=1 HEXY_REQUIRE_BUILD=1 HEXY_EXPECT_VERSION="$NAME" \
 		"$GODOT" --headless --path "$ROOT" -s "res://$t" > "$ROOT/build/android/$(basename "$t" .gd).log" 2>&1; then
