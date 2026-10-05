@@ -138,6 +138,27 @@ const OWN: PackedStringArray = [
 	"res://tests/senses/test_addon_bus_example.gd",
 	"res://tests/brain/test_partial_body.gd",
 	"res://tests/senses/test_addon_reading_isolation.gd",
+	# (wire-s) the screen model split by face: the golden of its views, and one test per face (moved out of test_screen.gd)
+	"res://tests/integration/test_model_split.gd",
+	"res://tests/integration/test_face_hexy.gd",
+	"res://tests/integration/test_face_live.gd",
+	"res://tests/integration/test_face_learn.gd",
+	"res://tests/integration/test_face_teach.gd",
+	"res://tests/integration/test_face_connect.gd",
+	"res://tests/integration/test_face_share.gd",
+	"res://tests/integration/test_face_reflect.gd",
+	"res://tests/integration/test_face_out.gd",
+	# (wire-s) the tests the other wiring lanes of this wave create (a path in OWN need not exist yet): the kit in ui/ and the wiring in the shell
+	"res://tests/ui/test_frame_geometry.gd",
+	"res://tests/ui/test_hex_handle.gd",
+	"res://tests/ui/test_frame_rings.gd",
+	"res://tests/ui/test_gestures.gd",
+	"res://tests/integration/test_wiring_mesh.gd",
+	"res://tests/integration/test_wiring_wallet.gd",
+	"res://tests/integration/test_wiring_seats.gd",
+	"res://tests/integration/test_wiring_addons.gd",
+	"res://tests/integration/test_wiring_download.gd",
+	"res://tests/integration/test_wiring_time.gd",
 ]
 
 var failed: bool = false
