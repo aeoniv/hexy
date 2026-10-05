@@ -1,179 +1,173 @@
-extends "res://ui/face.gd"
-## 07 Reflect (extras.ts FACES.iching): sections scrolling in the face, one
-## in view (.ich scroll-snap, 12 px kept for the rail), each titled (.ich-h
-## 700 9px muted, uppercase); the dot rail on the right (7 px dots, gap 6;
-## the section in view accent, sections the journal cannot draw at 0.3).
-## With the journal empty only pair and neighbours are drawn (states[6].face).
-##   pair        human and hexy as six-line bars (38 px, lines 4 px, gap 3,
-##               bottom line first; yin = two bars, gap 5), ○ / × on changing
-##               lines, the two trigrams, "#n name"; absent: six dashed lines
-##               and "—"
-##   neighbours  hexy with line i flipped, one per need (small bars 22 px,
-##               lines 3 px, gap 2), "{need} #n"; absent: "{need} —"
-## A vertical swipe in the face scrolls the sections (engine.ts: the .ich
-## area is [data-scroll], the cube does not move); every bar, name and
-## trigram says its line.
-
-const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
-
-var scroll_rect: Rect2 = Rect2()
+﻿extends "res://ui/face.gd"
+## 07: one concentric plate. Drawing units scale with the square, strokes with u.
+const Geometry = preload("res://ui/frame_geometry.gd")
+const BASE: Color = Color("7bc4dc")
+const LIT: Color = Color("d5f5ff")
+var scale_plate: float = 1.0
+var centre: Vector2 = Vector2.ZERO
 
 
-func swipe_mode(p: Vector2) -> String:
-	if scroll_rect.has_point(p):
-		return "scroll"
-	return super.swipe_mode(p)
+static func matrix_point(figure: int) -> Vector2:
+	return Vector2(Geometry.seat_place(figure & 7) - 3.5, Geometry.seat_place(figure >> 3) - 3.5) * 8.0
+
+
+static func plate_radii(side: float) -> Dictionary:
+	var s: float = side / 388.0
+	return {"scale": s, "matrix": sqrt(2.0) * 32 * s, "seats": 66 * s, "seatHalf": 12 * s,
+		"today": 100 * s, "periodHalf": 10 * s, "forecast": 126 * s, "forecastHalf": 8 * s,
+		"score": 139 * s, "wheel": 151 * s, "outer": 187 * s}
+
+
+func swipe_mode(_p: Vector2) -> String:
+	return ""
+
+
+## The drawing's central cast handle lies above the matrix's cells.
+func hit_at(p: Vector2) -> Dictionary:
+	if Rect2(centre - Vector2.ONE * 32 * scale_plate, Vector2.ONE * 64 * scale_plate).has_point(p):
+		return {"do": "rf_cast"}
+	return super.hit_at(p)
+
+
+func point(radius: float, angle: float) -> Vector2:
+	return centre + Geometry.polar(radius * scale_plate, angle)
+
+
+func tag(mark: String, index: int = -1) -> void:
+	items[-1]["mark"] = mark
+	items[-1]["index"] = index
+
+
+func target(at: Vector2, radius: float, action: Dictionary) -> void:
+	hit(Rect2(at - Vector2.ONE * radius * scale_plate, Vector2.ONE * 2 * radius * scale_plate), action)
+
+
+func plate_arc(radius: float, start: float, end: float, color: Color, width: float, mark: String, dash: float = 0.0) -> void:
+	if is_equal_approx(start, end):
+		return
+	var pts: PackedVector2Array = Geometry.arc_points(radius * scale_plate, start, end)
+	for i in range(pts.size()):
+		pts[i] += centre
+	polyline(pts, color, px(width), dash * scale_plate, 3 * scale_plate if dash > 0 else 0.0)
+	tag(mark)
 
 
 func build(v: Dictionary) -> void:
-	var drawn: PackedStringArray = v["drawn"]
-	var sec: String = drawn[clampi(int(v["section"]), 0, drawn.size() - 1)]
-	scroll_rect = Rect2(Vector2.ZERO, Vector2(size.x - px(12), size.y))
-	# The rail.
-	var dot: float = px(7)
-	var rail_h: float = SECTIONS.size() * dot + (SECTIONS.size() - 1) * px(6)
-	var y0: float = size.y / 2.0 - rail_h / 2.0
-	for i in range(SECTIONS.size()):
-		var c: Vector2 = Vector2(size.x - dot / 2.0, y0 + i * (dot + px(6)) + dot / 2.0)
-		var on: bool = SECTIONS[i] == sec
-		var absent: bool = not drawn.has(SECTIONS[i])
-		var col: Color = Kit.ACCENT if on else Color(Kit.GREY, 0.35)
-		circle(c, dot / 2.0, Color(col, col.a * (0.3 if absent else 1.0)), true)
-		hit(Rect2(c - Vector2(dot, dot) / 2.0, Vector2(dot, dot)), {"do": "goto", "sec": SECTIONS[i]})
-	var area: Rect2 = scroll_rect
-	var h_fs: int = fpx(9)
-	var body_h: float = 0.0
-	if sec == "pair":
-		body_h = _pair_height(v)
-	elif sec == "time":
-		body_h = (v["history"] as Array).size() * px(26)
-	else:
-		body_h = _nbrs_height()
-	var title_h: float = Kit.bold().get_height(h_fs)
-	var top: float = area.get_center().y - (title_h + px(4) + body_h) / 2.0
-	label(Vector2(area.get_center().x, top + Kit.bold().get_ascent(h_fs)), sec.to_upper(), h_fs, Kit.MUTED, true, Kit.bold())
-	var y: float = top + title_h + px(4)
-	if sec == "pair":
-		_pair(v, area, y)
-	elif sec == "time":
-		_time(v, area, y)
-	else:
-		_nbrs(v, area, y)
-
-
-# --- bars ------------------------------------------------------------------------------
-
-## Height of a six-line figure: 6 lines, 5 gaps.
-func _bars_h(small: bool) -> float:
-	return 6.0 * px(3 if small else 4) + 5.0 * px(2 if small else 3)
-
-
-## The bars of `bits` (line 1 at the bottom) with their top-left at `at`.
-func _bars(at: Vector2, bits: Variant, moving: int, color: Color, small: bool, who: String) -> void:
-	var w: float = px(22 if small else 38)
-	var lh: float = px(3 if small else 4)
-	var gap: float = px(2 if small else 3)
-	for i in range(6):
-		var y: float = at.y + (5 - i) * (lh + gap)
-		var r: Rect2 = Rect2(Vector2(at.x, y), Vector2(w, lh))
-		if bits == null:
-			line(Vector2(at.x, y + px(1)), Vector2(at.x + w, y + px(1)), Color(Kit.GREY, 0.5), px(2), px(4), px(2))
-		else:
-			var yang: bool = ((int(bits) >> i) & 1) == 1
-			if yang:
-				box(r, color, Color(0, 0, 0, 0), 0.0, px(1))
-			else:
-				var half: float = (w - px(5)) / 2.0
-				box(Rect2(r.position, Vector2(half, lh)), color, Color(0, 0, 0, 0), 0.0, px(1))
-				box(Rect2(Vector2(r.end.x - half, y), Vector2(half, lh)), color, Color(0, 0, 0, 0), 0.0, px(1))
-			if ((moving >> i) & 1) == 1:
-				label(Vector2(r.end.x + px(2), y + px(5)), "×" if yang else "○", fpx(10), Color.WHITE, false, Kit.bold())
-		if not small and who != "":
-			hit(Rect2(Vector2(at.x, y - gap / 2.0), Vector2(w, lh + gap)), {"do": "hline", "who": who, "i": i})
-
-
-func _pair_height(v: Dictionary) -> float:
-	var nh: float = Kit.bold().get_height(fpx(9))
-	var tri: float = (Kit.sans().get_height(fpx(10)) + px(3)) * 2.0 if v["X"] != null or v["H"] != null else 0.0
-	var note: float = nh if String(v.get("unfed_note", "")) != "" else 0.0
-	return _bars_h(false) + px(3) + tri + nh + note
-
-
-func _pair(v: Dictionary, area: Rect2, y: float) -> void:
-	var col_w: float = px(72)
-	var gap: float = px(12)
-	var x_user: float = area.get_center().x - gap / 2.0 - col_w
-	var x_hexy: float = area.get_center().x + gap / 2.0
-	_figure(v["H"], "H", Kit.ACCENT, Rect2(Vector2(x_user, y), Vector2(col_w, 0)), v)
-	_figure(v["X"], "X", Kit.EMERALD, Rect2(Vector2(x_hexy, y), Vector2(col_w, 0)), v)
-	var note: String = String(v.get("unfed_note", ""))
-	if note != "" and v["X"] != null:
-		text(Rect2(Vector2(area.position.x, y + _pair_height(v) - Kit.bold().get_height(fpx(9))), Vector2(area.size.x, 0)),
-			note, fpx(9), Kit.GOLD, true, 1, Kit.bold())
-
-
-## One side of the pair: bars (38 px, margin-right 10), trigrams, name.
-func _figure(f: Variant, who: String, color: Color, col: Rect2, v: Dictionary) -> void:
-	var bx: float = col.get_center().x - (px(38) + px(10)) / 2.0
-	var bits: Variant = null if f == null else int((f as Dictionary)["bits"])
-	var moving: int = 0 if f == null else int((f as Dictionary)["moving"])
-	_bars(Vector2(bx, col.position.y), bits, moving, color, false, who)
-	var y: float = col.position.y + _bars_h(false) + px(3)
-	var nfs: int = fpx(9)
-	if f != null:
-		var fd: Dictionary = f
-		var tfs: int = fpx(10)
-		for t in [[fd["upper"], 4], [fd["lower"], 1]]:
-			var key: String = String(t[0])
-			var s: String = "%s %s" % [_tri(key), _tri_name(key)]
-			var r: Rect2 = label(Vector2(col.get_center().x, y + Kit.sans().get_ascent(tfs)), s, tfs, color, true, Kit.sans())
-			hit(r, {"do": "tri", "name": _tri_name(key), "lines": "%d %d %d" % [int(t[1]), int(t[1]) + 1, int(t[1]) + 2]})
-			y += Kit.sans().get_height(tfs) + px(3)
-		var name: String = "#%d %s" % [int(fd["number"]), fd["name"]]
-		var nr: Rect2 = text(Rect2(Vector2(col.position.x - px(8), y), Vector2(col.size.x + px(16), 0)), name, nfs, Kit.INK, true, 1, Kit.bold())
-		hit(nr, {"do": "kw", "who": who})
-	else:
-		var nr2: Rect2 = text(Rect2(Vector2(col.position.x, y), Vector2(col.size.x, 0)), "—", nfs, Kit.MUTED, true, 1, Kit.bold())
-		hit(nr2, {"do": "kw", "who": who})
-
-
-func _tri(k: String) -> String:
-	var m: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳", "011": "☴", "010": "☵", "001": "☶", "000": "☷"}
-	return String(m.get(k, ""))
-
-
-func _tri_name(k: String) -> String:
-	var m: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
-	return String(m.get(k, ""))
-
-
-func _nbrs_height() -> float:
-	return 2.0 * (_bars_h(true) + px(2) + Kit.bold().get_height(fpx(9))) + px(6)
-
-
-## .ich-nbrs: 3 columns, gap 6 x 10; each cell small bars + "{need} #n".
-func _nbrs(v: Dictionary, area: Rect2, y: float) -> void:
-	var nbs: Array = v["neighbours"]
-	var cell_w: float = minf(px(72), (area.size.x - 2.0 * px(10)) / 3.0)
-	var cell_h: float = _bars_h(true) + px(2) + Kit.bold().get_height(fpx(9))
-	var x0: float = area.get_center().x - (3.0 * cell_w + 2.0 * px(10)) / 2.0
-	for i in range(nbs.size()):
-		var nb: Dictionary = nbs[i]
-		var cx: float = x0 + (i % 3) * (cell_w + px(10))
-		var cy: float = y + floorf(i / 3.0) * (cell_h + px(6))
-		var present: bool = nb.has("bits")
-		_bars(Vector2(cx + cell_w / 2.0 - px(11), cy), nb["bits"] if present else null, 0, Kit.EMERALD, true, "")
-		var name: String = "%s #%d" % [nb["need"], int(nb["number"])] if present else "%s —" % nb["need"]
-		text(Rect2(Vector2(cx, cy + _bars_h(true) + px(2)), Vector2(cell_w, 0)), name, fpx(9), Kit.INK if present else Kit.MUTED, true, 1, Kit.bold())
-		hit(Rect2(Vector2(cx, cy), Vector2(cell_w, cell_h)), {"do": "nbr", "need": nb["need"], "line": int(nb["line"])})
-
-
-## time: the journal's receipts, newest first -- act → need, applied or not.
-func _time(v: Dictionary, area: Rect2, y: float) -> void:
-	for row in v["history"]:
-		var r: Dictionary = row
-		var t: String = "%s → %s%s" % [r.get("act", ""), r.get("need", ""), " ✓" if r.get("applied", false) else ""]
-		var rr: Rect2 = text(Rect2(Vector2(area.position.x + px(4), y), Vector2(area.size.x - px(8), 0)), t, fpx(9),
-			Kit.EMERALD if r.get("applied", false) else Kit.INK, true, 1, Kit.bold())
-		hit(Rect2(Vector2(area.position.x, y), Vector2(area.size.x, px(24))), {"do": "receipt", "row": r})
-		y += px(26)
+	scale_plate = minf(size.x, size.y) / 388.0
+	centre = size / 2.0
+	for radius in [66, 100, 126, 151]:
+		circle(centre, radius * scale_plate, Color(BASE, 0.18), false, px(0.8))
+		tag("ring", radius)
+	for i in range(32):
+		line(point(150.9, i * 5.625), point(150.9, (i + 32) * 5.625), Color(BASE, 0.055), px(0.4))
+		tag("diameter", i)
+	if v.get("heading") != null:
+		# The tick is already clockwise from north; the SVG's extra -90 was wrong.
+		line(centre, point(150.9, float(v.heading)), Color(LIT, 0.7), px(0.7))
+		tag("needle")
+	for edge: Vector2i in Geometry.one_line_pairs():
+		var a: Vector2 = Geometry.seat_point(edge.x, 66 * scale_plate)
+		var b: Vector2 = Geometry.seat_point(edge.y, 66 * scale_plate)
+		var pts: PackedVector2Array = []
+		for j in range(25):
+			var t: float = j / 24.0
+			pts.append(centre + (1 - t) * (1 - t) * a + t * t * b)
+		polyline(pts, Color(BASE, 0.07), px(0.8))
+		tag("seat_link")
+	var markers: Dictionary = v.get("markers", {})
+	var angles: Array = v.get("angles", [])
+	for key: String in markers:
+		line(centre, point(148.9, angles[int(markers[key])]), Color(BASE, 0.16), px(0.8))
+		tag("spoke")
+	var xb: Variant = null if v.get("X") == null else v.X.bits
+	var hb: Variant = null if v.get("H") == null else v.H.bits
+	for f in range(64):
+		var p: Vector2 = centre + matrix_point(f) * scale_plate
+		var lit: bool = xb == f
+		box(Rect2(p - Vector2.ONE * 3 * scale_plate, Vector2.ONE * 6 * scale_plate),
+			LIT if lit else Color("0b1720"), Color(BASE, 0.6 if hb == f else 0.22), px(0.8))
+		tag("cell", f)
+		target(p, 3, {"do": "rf_read", "kind": "cell", "i": f})
+	if xb != null and hb != null:
+		line(centre + matrix_point(xb) * scale_plate, centre + matrix_point(hb) * scale_plate, LIT, px(0.8))
+		tag("move")
+	if hb != null:
+		circle(centre + matrix_point(hb) * scale_plate, 2 * scale_plate, LIT, false, px(0.8))
+		tag("hour_cell")
+	target(centre, 32, {"do": "rf_cast"})
+	var seats: Dictionary = v.get("seats", {})
+	for i in range(8):
+		var seat: int = Geometry.SEAT_ORDER[i]
+		var p: Vector2 = centre + Geometry.place_cell(66 * scale_plate, i, 8)
+		for who: String in ["human", "hexy"]:
+			var vote: Dictionary = seats.get(who, {})
+			var on: bool = vote.get("present", false) == true and vote.get("seat") == seat
+			var opacity: float = 0.45 + 0.55 * clampf(float(vote.get("margin", 0)), 0, 1) if on else 0.35
+			circle(p, (8 if who == "human" else 4) * scale_plate, Color(LIT if on else BASE, opacity),
+				on and who == "hexy", px(0.8))
+			tag("seat" if who == "human" else "vote", seat)
+		target(p, 12, {"do": "rf_read", "kind": "seat", "i": seat})
+	for i in range(12):
+		var row: Dictionary = v.periods[i]
+		var p: Vector2 = centre + Geometry.place_cell(100 * scale_plate, i, 12, 180)
+		var alpha: float = 1.0 if row.present else (0.68 if row.phase == "lived" else 0.12)
+		circle(p, 10 * scale_plate, Color(BASE, alpha), false, px(0.8))
+		tag("period", i)
+		items[-1]["present"] = row.present
+		if row.present:
+			circle(p, 10 * scale_plate, Color(LIT, 0.15), false, px(3))
+			tag("present")
+		for j in range(6):
+			var value: Variant = row.lines[j]
+			if value == null:
+				continue
+			var left: Vector2 = p + Vector2(-7, 6 - 2.4 * j) * scale_plate
+			line(left, left + Vector2(14 if value else 5, 0) * scale_plate, Color(BASE, alpha), px(0.8))
+			tag("period_line", i)
+			if not value:
+				line(left + Vector2(9, 0) * scale_plate, left + Vector2(14, 0) * scale_plate, Color(BASE, alpha), px(0.8))
+				tag("period_yin", i)
+		target(p, 10, {"do": "rf_read", "kind": "period", "i": i})
+		var forecast: Dictionary = v.forecast[i]
+		var fp: Vector2 = centre + Geometry.place_cell(126 * scale_plate, i, 12, 180)
+		var light: float = 0.1 if forecast.get("open") == null else 0.15 + 0.65 * float(forecast.open) / 6.0
+		circle(fp, 8 * scale_plate, Color(BASE, light), false, px(0.8))
+		tag("forecast", i)
+		if forecast.get("open") != null and forecast.get("lean") != null:
+			var rotation: float = deg_to_rad(i * 30 + 180)
+			line(fp + Vector2(-3, 0).rotated(rotation) * scale_plate,
+				fp + Vector2(3, -5 * float(forecast.lean)).rotated(rotation) * scale_plate, Color(BASE, light), px(0.8))
+			tag("forecast_tick", i)
+		target(fp, 8, {"do": "rf_read", "kind": "forecast", "i": i})
+	if v.get("score") != null and float(v.score) > 0:
+		plate_arc(139, 0, 360 * float(v.score), Color("c2e9b6"), 0.8, "score")
+	for i in range(64):
+		line(point(148, i * 5.625), point(150.9, i * 5.625), Color(BASE, 0.4), px(0.8))
+		tag("tick", i)
+	if v.get("dial") != null:
+		var d: Dictionary = v.reflect_dials[int(v.dial)]
+		if not d.absent:
+			var a: float = angles[d.a]
+			var b: float = angles[d.b]
+			if fposmod(b - a, 360) > 180:
+				var swap: float = a
+				a = b
+				b = swap
+			plate_arc(145, a, a + fposmod(b - a, 360), Color.WHITE, 2, "distance")
+	for key: String in markers:
+		var p: Vector2 = point(148.9, angles[int(markers[key])])
+		circle(p, 2 * scale_plate, LIT, true)
+		tag("marker")
+		items[-1]["marker"] = key
+		target(p, 2, {"do": "rf_read", "kind": "marker", "marker": key})
+	var cast: Dictionary = v.get("cast", {})
+	var step: int = int(v.get("cast_step", 0))
+	if cast.get("figure") != null:
+		for i in range(mini(6, step)):
+			plate_arc(36 + 2 * i, 20 + 17 * i, 65 + 17 * i, Color("e9f8ff"), 1.6, "cast_arc",
+				0 if (int(cast.figure) >> i) & 1 else 4)
+		if step >= 8 and cast.get("from") != null:
+			line(centre + matrix_point(cast.from) * scale_plate, centre + matrix_point(cast.figure) * scale_plate, LIT, px(1.2))
+			tag("cast_move")
+			line(point(150.9, angles[int(cast.from)]), point(150.9, angles[int(cast.figure)]), LIT, px(1.2))
+			tag("cast_move")

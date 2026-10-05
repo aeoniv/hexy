@@ -1,9 +1,13 @@
 extends RefCounted
-## 07 REFLECT, the I Ching: the view (the pair, the neighbours, the receipts),
-## the taps of the seventh state. Moved whole out of the screen model
-## (wire-s): no state of its own, every function takes the host model `m`.
+## 07 REFLECT: the compass plate, supplied history and the cast's why.
+## Compatibility keys and old tap ids remain for the split model's callers.
+## Per-host metadata holds marker predecessors and the tapped dial/cast.
 
 const KingWenScript = preload("res://scripts/logic/q6/king_wen.gd")
+const Graph = preload("res://scripts/logic/q6/graph.gd")
+const Distances = preload("res://scripts/logic/q6/dials.gd")
+const DyadScript = preload("res://scripts/logic/q6/dyad.gd")
+const CastScript = preload("res://scripts/logic/q6/cast.gd")
 
 ## extras.ts SECTIONS (07).
 const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
@@ -12,22 +16,22 @@ const TRI: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳",
 const TRI_NAME: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt"]
-## The card kinds whose accept / dismiss this face answers (none).
-const CARDS: PackedStringArray = []
+const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt", "rf_read", "rf_cast", "rf_dial"]
+## The existing seventh state's card kind.
+const CARDS: PackedStringArray = ["why"]
 
 
 ## 07 iching: the pair (human, hexy), the neighbours of hexy, and -- once the
 ## journal holds receipts -- the time section: the receipts, newest first.
 static func view(m: Object) -> Dictionary:
-	var x: Variant = m.tick.get("X")
-	var h: Variant = m.tick.get("H")
+	var x: Variant = bits(m.tick.get("X"))
+	var h: Variant = bits(dict(m.tick.get("hour")).get("bits"))
 	var moving: Variant = m.tick.get("moving")
 	var neighbours: Array[Dictionary] = []
 	for i in range(6):
 		var nb: Dictionary = {"line": i + 1, "need": m.STRUTS[i]["need"]}
 		if x != null:
-			var b: int = int(x) ^ (1 << i)
+			var b: int = Graph.neighbors(int(x))[i]
 			nb["bits"] = b
 			nb["number"] = KingWenScript.number(b)
 			nb["name"] = KingWenScript.name(b)
@@ -36,10 +40,12 @@ static func view(m: Object) -> Dictionary:
 	var history: Array = receipts_history(m)
 	if not history.is_empty():
 		drawn.append("time")
-	return {"kind": "iching", "absent": x == null and h == null,
+	var out: Dictionary = {"kind": "iching", "absent": x == null and h == null,
 		"H": _figure(h, null), "X": _figure(x, moving), "neighbours": neighbours, "drawn": drawn,
 		"section": clampi(m.section, 0, drawn.size() - 1), "unfed_note": m.unfed_note(), "history": history,
 		"journal": "journal empty" if history.is_empty() else "%d receipts" % int(m.tick.get("receipts_count", history.size()))}
+	out.merge(plate(m, x, h))
+	return out
 
 
 ## The journal's receipts, newest first (read through the ring), at most 6.
@@ -86,14 +92,44 @@ static func hline_words(f: Variant, li: int) -> String:
 	return ("yang" if yang else "yin") + (", changing" if ch else "")
 
 
-## 07 has no card of its own.
-static func card(_m: Object) -> Dictionary:
-	return {}
+## The held cast is a reading in the existing why card, never on the plate.
+static func card(m: Object) -> Dictionary:
+	var c: Dictionary = dict(m.tick.get("cast"))
+	var path: Dictionary = change(c.get("from"), c.get("figure"))
+	if path.is_empty():
+		return {}
+	return {"visible": not m.folded.get(7, false), "kind": "why", "text":
+		"Figure %d becomes figure %d.\n%d lines change." % [path.a, path.b, path.count],
+		"accept": "Tell", "dismiss": "×", "field": false}
+
+
+static func accept(m: Object, c: Dictionary, now_ms: int) -> bool:
+	m.say(String(c.get("text", "")), now_ms)
+	return true
+
+
+static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
+	return true
 
 
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"rf_read":
+			m.say(reading(v, a), now_ms)
+		"rf_cast":
+			var result: Dictionary = m.act("cast")
+			if result.get("ok") == true:
+				m.set_meta("reflect_cast_started", now_ms)
+				m.folded[7] = false
+			else:
+				m.say(String(result.get("reason", "Cast absent")), now_ms)
+		"rf_dial":
+			var index: int = clampi(int(a.get("i", 0)), 0, 2)
+			m.set_meta("reflect_dial", index)
+			var d: Dictionary = v["reflect_dials"][index]
+			m.say("Figure %d to %d: %d lines differ\nArc joins their places on the wheel" % [d.a, d.b, d.count]
+				if not d.absent else "Figures absent\nNo distance", now_ms)
 		"goto":
 			var sec: String = String(a["sec"])
 			var drawn: PackedStringArray = v.get("drawn", PackedStringArray())
@@ -134,3 +170,146 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			var rr: Dictionary = a.get("row", {})
 			m.say("%s → %s%s" % [rr.get("act", ""), rr.get("need", ""), " (applied)" if rr.get("applied", false) else ""], now_ms)
 	return {}
+
+
+static func dict(value: Variant) -> Dictionary:
+	return value if value is Dictionary else {}
+
+
+static func bits(value: Variant) -> Variant:
+	return value if Distances.is_figure(value) else null
+
+
+## The 64 -> 4096 -> 64 path and its geodesic belong to the app's Q6.
+static func change(a: Variant, b: Variant) -> Dictionary:
+	if bits(a) == null or bits(b) == null:
+		return {}
+	var out: Dictionary = Distances.pair(a, b)
+	out["index"] = DyadScript.hypergram_index(a, b)
+	out["reached"] = CastScript.transform(a, out.mask)
+	out["path"] = Graph.path(a, out.mask)
+	return out
+
+
+static func wheel_angle(figure: int, start: float = 0.0) -> float:
+	return Graph.wheel_index(figure, "head") * 360.0 / 64.0 + start
+
+
+static func arc_distance(a: int, b: int, start: float = 0.0) -> float:
+	var d: float = fposmod(wheel_angle(b, start) - wheel_angle(a, start), 360.0)
+	return minf(d, 360.0 - d)
+
+
+static func tendency(figure: Variant, previous: Variant) -> Variant:
+	if bits(figure) == null:
+		return null
+	return {"light": 0.15 + 0.65 * Graph.popcount(figure) / 6.0,
+		"lean": null if bits(previous) == null else signi(Graph.popcount(figure) - Graph.popcount(previous))}
+
+
+static func move_opacity(age: int) -> float:
+	return maxf(0.0, 1.0 - maxf(0, age) / 60000.0)
+
+
+static func cast_step(started: Variant, now: int) -> int:
+	return 0 if started == null else clampi(int(floor(float(now - int(started)) / 350.0)) + 1, 0, 8)
+
+
+static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
+	var markers: Dictionary = {}
+	var birth: Dictionary = dict(m.tick.get("birth"))
+	var cast: Dictionary = dict(m.tick.get("cast"))
+	var supplied: Dictionary = {"hexy": x, "hour": h, "birth": bits(birth.get("figure")),
+		"design": bits(dict(birth.get("design")).get("figure")), "cast": bits(cast.get("figure"))}
+	for key: String in supplied:
+		if supplied[key] != null:
+			markers[key] = supplied[key]
+	var old: Dictionary = m.get_meta("reflect_markers", {})
+	var before: Dictionary = m.get_meta("reflect_before", {})
+	for key: String in supplied:
+		if not markers.has(key):
+			before.erase(key)
+		elif old.get(key) != markers[key]:
+			before[key] = old.get(key)
+	m.set_meta("reflect_markers", markers.duplicate())
+	m.set_meta("reflect_before", before)
+	var periods: Dictionary = dict(m.tick.get("periods"))
+	var lived: Array = periods.get("lived", [])
+	var today: Array = []
+	var present: Variant = periods.get("present")
+	for i in range(12):
+		var row: Dictionary = dict(lived[i]) if i < lived.size() else {}
+		if present == null or i > int(present):
+			row = {}
+		var ls: Array = row.get("lines", [])
+		var lines: Array = []
+		for j in range(6):
+			var value: Variant = ls[j] if j < ls.size() else null
+			lines.append(value if value is bool else null)
+		today.append({"figure": bits(row.get("figure")), "lines": lines, "present": present == i,
+			"phase": "absent" if present == null else ("lived" if i < int(present) else ("present" if i == int(present) else "future"))})
+	var forecast: Array = []
+	var predictions: Array = dict(m.tick.get("forecast")).get("periods", [])
+	for i in range(12):
+		forecast.append(dict(predictions[i]).duplicate(true) if i < predictions.size() else {})
+	var score: Dictionary = dict(m.tick.get("forecast_score"))
+	var score_fraction: Variant = null
+	if score.get("lines_right") != null and float(score.get("of", 0)) > 0 and int(score.get("n", 0)) > 0:
+		score_fraction = clampf(float(score.lines_right) / float(score.of), 0, 1)
+	var df: Dictionary = dict(m.tick.get("dial_figures"))
+	var dials: Array[Dictionary] = []
+	for pair: Array in [[df.get("me"), df.get("hexy")], [df.get("world"), df.get("me")], [df.get("hexy"), df.get("world")]]:
+		var d: Dictionary = Distances.pair(pair[0], pair[1])
+		var segs: Array[bool] = []
+		for i in range(6):
+			segs.append(d.present and d.lines.has(i))
+		d.merge({"absent": not d.present, "segments": segs, "needle": d.count if d.present else null,
+			"label": str(d.count) if d.present else "", "name": ["human", "world", "hexy"][dials.size()],
+			"who": ["user", "relation", "hexy"][dials.size()], "marks": ["", "", "", "", "", ""], "note": ""})
+		dials.append(d)
+	var angles: Array[float] = []
+	for f in range(64):
+		angles.append(wheel_angle(f))
+	var heading: Variant = m.tick.get("heading")
+	if not (heading is int or heading is float) or not is_finite(float(heading)):
+		heading = null
+	var started: Variant = m.get_meta("reflect_cast_started") if m.has_meta("reflect_cast_started") else null
+	if m.state != 7 or (started != null and int(started) < int(m.mode_ms)):
+		if m.has_meta("reflect_cast_started"):
+			m.remove_meta("reflect_cast_started")
+		started = null
+	return {"markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
+		"periods": today, "present": present, "forecast": forecast, "score": score_fraction,
+		"heading": heading, "angles": angles, "change": change(x, h), "cast": cast.duplicate(true),
+		"cast_step": 0 if cast.is_empty() else cast_step(started, m._now_ms), "reflect_dials": dials, "dial_figures": df.duplicate(true),
+		"dial": m.get_meta("reflect_dial") if m.has_meta("reflect_dial") else null, "frame_rings": false}
+
+
+static func reading(v: Dictionary, a: Dictionary) -> String:
+	var kind: String = String(a.get("kind", "cell"))
+	var index: int = int(a.get("i", 0))
+	var figure: Variant = null
+	var previous: Variant = null
+	var title: String = ""
+	match kind:
+		"cell":
+			figure = index
+			title = "Human %d x Hexy %d" % [index >> 3, index & 7]
+		"seat":
+			var seats: Dictionary = v.seats
+			return "Seat %d: you %s; Hexy %s\nVotes held by the senses" % [index,
+				str(dict(seats.get("human")).get("seat")), str(dict(seats.get("hexy")).get("seat"))]
+		"period", "forecast":
+			var rows: Array = v.periods if kind == "period" else v.forecast
+			figure = rows[index].get("figure")
+			previous = rows[index - 1].get("figure") if index > 0 else null
+			title = "%s period %d" % ["Today" if kind == "period" else "Tomorrow", index + 1]
+			if kind == "forecast" and rows[index].get("open") != null:
+				var lean: Variant = rows[index].get("lean")
+				title += ", %d open, %s" % [rows[index].open, "unknown trend" if lean == null else ("rising" if lean > 0 else ("falling" if lean < 0 else "level"))]
+		"marker":
+			title = String(a.get("marker", ""))
+			figure = v.markers.get(title)
+			previous = v.before.get(title)
+	return "%s: %s\n%s" % [title, "absent" if figure == null else "figure %d" % int(figure),
+		"No earlier figure" if previous == null else "Moved from figure %d" % int(previous)]
