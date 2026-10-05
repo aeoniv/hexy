@@ -159,6 +159,20 @@ const ENTRIES: Dictionary = {
 		"why": "play-services-base, pulled in by play-services-location or play-services-nearby: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
 	"com.google.android.gms.version": {"by": "ixloc|ixmesh",
 		"why": "play-services-base: the Play services version the app was built against"},
+	# (pv1) What ixbody's Maven libraries bring (CameraX 1.4.1, MediaPipe tasks-vision 0.10.14),
+	# read from the built APK's manifest; each not exported.
+	"androidx.camera.core.impl.MetadataHolderService": {"by": "ixbody",
+		"why": "CameraX (camera-core): disabled, not exported; holds the default camera config provider"},
+	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody",
+		"why": "CameraX: names Camera2Config's provider for that holder"},
+	"com.google.android.datatransport.runtime.backends.TransportBackendDiscovery": {"by": "ixbody",
+		"why": "Google datatransport, pulled in by MediaPipe tasks-core (its RemoteLoggingClient): not exported. OPEN: it is a usage-log transport to Google over the internet, which the original shipped too; the owner rules whether it stays (D40)"},
+	"backend:com.google.android.datatransport.cct.CctBackendFactory": {"by": "ixbody",
+		"why": "datatransport's CCT backend (the same MediaPipe usage-log road; OPEN as above)"},
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService": {"by": "ixbody",
+		"why": "datatransport's upload scheduler: not exported, only the system (BIND_JOB_SERVICE) binds it (OPEN as above)"},
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver": {"by": "ixbody",
+		"why": "datatransport's alarm-based upload scheduler: not exported (OPEN as above)"},
 }
 const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
 
