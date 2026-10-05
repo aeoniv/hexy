@@ -97,6 +97,11 @@ var VALUES: Dictionary = {
 	## mesh is tests/mesh/test_mesh_line.gd's.
 	"MeshPeer.plugin": ["res://scripts/logic/mesh/mesh_peer.gd", "plugin", null,
 		func() -> Variant: return load(HAND_INS).ixmesh()],
+	## (pv1) The voice plugin pointer, handshaken by the shell the same way.
+	## Headless there is no IxVoice singleton, so null before and after; a
+	## stand-in reaching the adapter is tests/senses/test_ixvoice_adapter.gd's.
+	"IxVoiceAdapter.native": ["res://scripts/logic/senses/adapters/ixvoice_adapter.gd", "native", null,
+		func() -> Variant: return load(HAND_INS).ixvoice()],
 }
 
 var failed: bool = false

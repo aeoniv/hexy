@@ -69,7 +69,7 @@ const AP := "android.permission."
 const READERS: Dictionary = {
 	"android.permission.RECORD_AUDIO": {"dialog": true, "plugin": "ixmnn",
 		"declared_in": "export_presets.cfg",
-		"reader": "the microphone, during a sound skill or a shared act (ixmnn AudioCapture, D34)"},
+		"reader": "the microphone, during a sound skill or a shared act (ixmnn AudioCapture, D34); (pv1) ixvoice's ear and chirp clock read the same one declaration"},
 	"android.permission.INTERNET": {"dialog": false, "plugin": "",
 		"declared_in": "export_presets.cfg",
 		"reader": "the model's one download (D40)"},
@@ -98,6 +98,10 @@ const READERS: Dictionary = {
 	"android.permission.ACCESS_NETWORK_STATE": {"dialog": false, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd",
 		"reader": "the mesh (D35): play-services-nearby's own manifest asks for it; named once here"},
+	# (pv1) the original's plugins carried: ixvoice.
+	"android.permission.VIBRATE": {"dialog": false, "plugin": "ixvoice",
+		"declared_in": "addons/ixvoice/export_plugin.gd",
+		"reader": "the six-line haptic pulse (ixvoice Pulse.kt: pulse_hexagram, pulse_line, pulse_tick)"},
 }
 ## (B6) The Nearby devices group: what Allow all must ask for once the mesh ships.
 const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE",
@@ -129,7 +133,7 @@ const LATER: Dictionary = {
 	"android.permission.FOREGROUND_SERVICE_DATA_SYNC": "B13",
 	"android.permission.FOREGROUND_SERVICE_HEALTH": "B13",
 	"android.permission.CAMERA": "B11",
-	"android.permission.VIBRATE": "B5",
+	# (pv1) VIBRATE left this list: ixvoice's pulse reads it (READERS).
 }
 
 ## (B3) Every activity, alias, service, receiver, provider and meta-data line
@@ -315,6 +319,9 @@ func _checker_follows_any_enabled_set() -> void:
 		PackedStringArray(["ixmnn", "ixloc"]),
 		PackedStringArray(["ixmnn", "ixmesh"]),
 		PackedStringArray(["ixmnn", "ixmesh", "ixloc"]),
+		# (pv1) the original's plugins carried
+		PackedStringArray(["ixmnn", "ixvoice"]),
+		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice"]),
 	]
 	for s in sets:
 		var on: PackedStringArray = s

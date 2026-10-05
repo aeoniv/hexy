@@ -38,7 +38,7 @@ import re
 import sys
 
 # Closed on purpose: the same list android_plugin/settings.gradle.kts includes.
-MODULES = ["ixmnn", "ixmesh", "ixloc"]
+MODULES = ["ixmnn", "ixmesh", "ixloc", "ixvoice"]
 FLAVOURS = ["debug", "release"]
 VERSION_RE = re.compile(r'PLUGIN_VERSION\s*=\s*"([^"]+)"')
 ENABLED_RE = re.compile(r'res://addons/([A-Za-z0-9_]+)/plugin\.cfg')
