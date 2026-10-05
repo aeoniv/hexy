@@ -1,68 +1,96 @@
 extends "res://ui/face.gd"
-## 03 Learn (extras.ts FACES.match). Nothing taught: the empty drawing -- the
-## track ring r 46 dashed 3 3 (svg opacity 0.6) -- with "nothing taught yet —
-## show me something" and Teach (data-jump 04).
-## Skills on the ring (tick.skills), none being practised: the list, one
-## row each (name · need · n steps; an unavailable one dimmed with its why);
-## tap starts it (learn_start).
-## Practising (tick.learn): the track and progress arc, "{skill} · step i/n",
-## the match bar (gold, emerald at >= 0.7; '—' with the backend's why while
-## there is no live match), "held s", the step dots, and Done (learn_done --
-## the backend refuses until the step really passed) and Skip (learn_skip).
-## The prototype's two traces are simulated; the ring has none: not drawn.
+## 03: the skill in hand stays centred; only the surrounding honeycomb pans.
+const Hex = preload("res://ui/hex_handle.gd")
+const Geometry = preload("res://ui/frame_geometry.gd")
+var pan_offset: Vector2 = Vector2.ZERO
+var extent: float = 0.0
 
 
-func build(v: Dictionary) -> void:
-	if bool(v["absent"]):
-		circle(v(0, 0), vl(46.0), Color(Kit.GREY, 0.25 * 0.6), false, vl(1.0), vl(3.0), vl(3.0))
-		missing(String(v["line"]), String(v["button"]), {"do": "jump", "n": int(v["jump"])})
-		return
-	if not bool(v["practising"]):
-		_list(v["skills"])
-		return
-	var steps: int = int(v["steps"])
-	var done: int = int(v["done"])
-	var pct: float = float(done) / float(maxi(1, steps))
-	circle(v(0, 0), vl(46.0), Color(Kit.GREY, 0.25), false, vl(1.0))
-	if pct > 0.0:
-		arc(v(0, 0), vl(46.0), -PI / 2.0, -PI / 2.0 + TAU * pct, Kit.ACCENT, vl(4.0))
-	hit_ring(v(0, 0), vl(46.0), vl(9.0), {"do": "ring"})
-	text(Rect2(v(-40, -36), Vector2(vl(80), 0)), "%s · step %d/%d" % [v["name"], int(v["step"]), steps], fpx(11), Kit.INK, true, 1, Kit.bold())
-	var m: Variant = v["match"]
-	box(Rect2(v(-30, -14), Vector2(vl(60), vl(4))), Color(Kit.GREY, 0.2), Color(0, 0, 0, 0), 0.0, vl(2))
-	if m != null:
-		box(Rect2(v(-30, -14), Vector2(vl(60.0 * float(m)), vl(4))), Kit.EMERALD if float(m) >= 0.7 else Kit.GOLD, Color(0, 0, 0, 0), 0.0, vl(2))
-	var ml: String = "match " + ("—" if m == null else "%.1f" % float(m)) + " · held %.1f s" % float(v["held_s"])
-	text(Rect2(v(-40, -8), Vector2(vl(80), 0)), ml, fpx(10), Kit.MUTED, true, 1, Kit.bold())
-	if m == null and v["why"] != null:
-		text(Rect2(v(-40, -1), Vector2(vl(80), 0)), str(v["why"]), fpx(9), Kit.SLATE_DIM, true, 2)
-	hit(Rect2(v(-30, -16), Vector2(vl(60), vl(14))), {"do": "match"})
-	var gap: float = 10.0
-	var x0: float = -float(steps - 1) * gap / 2.0
-	for i in range(steps):
-		circle(v(x0 + gap * i, 12), vl(2.0), Kit.ACCENT if i < done else Color(Kit.GREY, 0.3), true)
-		hit(Rect2(v(x0 + gap * i - 5, 7), Vector2(vl(10), vl(10))), {"do": "dot", "i": i})
-	var bw: float = px(76)
-	button_at(Rect2(Vector2(size.x / 2.0 - bw - px(4), v(0, 20).y), Vector2(bw, px(30))), "Done", {"do": "learn_done"})
-	button_at(Rect2(Vector2(size.x / 2.0 + px(4), v(0, 20).y), Vector2(bw, px(30))), "Skip", {"do": "learn_skip"})
-
-
-## The skills to start: rows of name · need · steps.
-func _list(skills: Array) -> void:
-	var fs: int = fpx(11)
-	var y: float = px(4)
-	text(Rect2(Vector2(0, y), Vector2(size.x, 0)), "SKILLS", fpx(9), Kit.MUTED, true, 1, Kit.bold())
-	y += px(16)
-	for row in skills:
-		if not (row is Dictionary) or y + px(40) > size.y:
+func build(data: Dictionary) -> void:
+	var cells: Array = data.get("cells", [])
+	var cu: float = cell_unit()
+	extent = (Geometry.honeycomb_shell(maxi(1, cells.size())) * Geometry.honeycomb_pitch() + 26.0) * cu
+	pan_offset = pan_offset.clamp(Vector2.ONE * -extent, Vector2.ONE * extent)
+	for i in range(cells.size()):
+		var row: Dictionary = cells[i]
+		var at: Vector2 = size / 2.0 + Geometry.honeycomb_point(i + 1) * cu + pan_offset
+		if at.distance_to(size / 2.0) < 51.0 * cu:
 			continue
-		var r: Dictionary = row
-		var ok: bool = r.get("available", true) != false
-		var rr: Rect2 = Rect2(Vector2(px(6), y), Vector2(size.x - px(12), px(40)))
-		box(rr, Color(15.0 / 255.0, 23.0 / 255.0, 42.0 / 255.0, 0.6), Color(Kit.ACCENT, 0.4 if ok else 0.15), 1.0 * u, px(10))
-		text(Rect2(rr.position + Vector2(px(10), px(4)), Vector2(rr.size.x - px(20), 0)), String(r.get("name", "")), fs,
-			Kit.INK if ok else Kit.MUTED, false, 1, Kit.bold())
-		var sub: String = "%s · %d steps · %s" % [r.get("need", ""), int(r.get("steps", 0)), ", ".join(PackedStringArray(r.get("senses", [])))] if ok else str(r.get("why", ""))
-		text(Rect2(rr.position + Vector2(px(10), px(21)), Vector2(rr.size.x - px(20), 0)), sub, fpx(9), Kit.SLATE_DIM, false, 1)
-		hit(rr, {"do": "skill", "row": r})
-		y += px(46)
+		var h = _handle(at,
+			row.get("mode", "dim"), "Allow" if row.get("allow", false) else _word(row.get("name", "")),
+			{"do": "learn_allow"} if row.get("allow", false) else {"do": "skill", "row": row})
+		if row.get("offer", false):
+			h.count = 1
+		if row == data.get("chosen", {}):
+			h.rim = Kit.HEX_LIT
+			if row.get("mode") == "solid":
+				h.fill = Kit.HEX_LIT
+	var chosen: Dictionary = data.get("chosen", {})
+	var centre = _handle(size / 2.0, chosen.get("mode", "outline"), _word(chosen.get("name", "")),
+		{"do": "learn_allow"} if chosen.get("allow", false) else {"do": "learn_centre"}, true)
+	centre.show_edges = true
+	centre.well = true
+	if data.get("match") != null and not chosen.get("allow", false):
+		centre.level = float(data.match)
+		centre.level_color = Kit.HEX_MATCH
+	if data.get("glow", false):
+		centre.glow = Kit.HEX_GLOW
+	for edge in range(int(data.get("lit_edges", 0))):
+		centre.lit_edges.append(edge)
+	if chosen.get("offer", false):
+		centre.count = 1
+	if chosen.get("allow", false):
+		centre.word = "Allow"
+	if cells.is_empty():
+		_handle(size / 2.0 + Geometry.honeycomb_point(1) * cu, "empty", "", {"do": "learn_empty"})
+	# A blocked cell has a separate Allow handle even when it cannot be selected.
+	elif chosen.is_empty() and cells.any(func(c): return c.get("allow", false)):
+		centre.word = "Allow"
+		hits[-1].action = {"do": "learn_allow"}
+
+
+func _word(name: String) -> String:
+	var words: PackedStringArray = name.replace("\t", " ").replace("\n", " ").split(" ", false)
+	return "" if words.is_empty() else words[0].left(8)
+
+
+func swipe_mode(p: Vector2) -> String:
+	return "pan" if p.distance_to(size / 2.0) <= side() / 2.0 else ""
+
+
+func pan(delta: Vector2) -> void:
+	pan_offset = (pan_offset + delta).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
+	show_view(view, u)
+
+
+## The kit draws the planned handles; placement happens only in build.
+func _draw() -> void:
+	for item in items:
+		if item.type == "hex":
+			item.handle.draw(self)
+		elif item.type == "flare":
+			draw_circle(item.c, item.r, Kit.EDGE_LIT)
+
+
+func _handle(at: Vector2, mode: String, word: String, action: Dictionary, centre: bool = false):
+	var h = Hex.new()
+	h.centre = at
+	h.u = cell_unit()
+	h.size = Hex.CENTRE if centre else Hex.CELL
+	h.mode = {"solid": Hex.Mode.FILLED, "outline": Hex.Mode.OUTLINED, "dim": Hex.Mode.DIM, "empty": Hex.Mode.DASHED}.get(mode, Hex.Mode.OUTLINED)
+	h.fill = Kit.HEX_SOLID_STRONG
+	h.word = word
+	h.font_px = 7
+	var bounds: Rect2 = Rect2(at - h.size * h.u / 2.0, h.size * h.u)
+	# Whole cells only: the outer shells become visible as the honeycomb pans.
+	for point in [bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]:
+		if point.distance_to(size / 2.0) > side() / 2.0 - 2.0 * h.u:
+			return h
+	items.append({"type": "hex", "rect": bounds, "handle": h})
+	if not action.is_empty():
+		hit(h.touch_rect(), action)
+	return h
+
+
+func cell_unit() -> float:
+	return minf(u, side() / 210.0)

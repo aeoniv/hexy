@@ -1,35 +1,76 @@
 extends RefCounted
-## 04 TEACH, record a way to restore a line: the view (pick the need, record,
-## pause cuts a step, finish), the taps and the name card of the fourth state.
+## 04 Teach: source choices, start/stop, capture, and the existing name card.
 ## Moved whole out of the screen model (wire-s): no state of its own, every
 ## function takes the host model `m`. The Save worker (teach_save, saving_now,
 ## finish_save, poll_save) and the answers to the name card's Save / Discard
 ## stay in the model with their state.
 
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
-## The stored skill tag label.
-const TEACH_NEEDS_LABEL: String = "skill tag:"
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["need", "rec", "teach_finish", "teach_discard", "mark", "chip", "trace"]
+const TAPS: PackedStringArray = ["need", "rec", "teach_finish", "teach_discard", "mark", "chip", "trace", "teach_keep", "teach_allow"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
 
 
-## 04 record: pick the need, record, pause cuts a step, finish, name.
+## 04: choose sources, start, stop, and name the captured recording in chat.
 static func view(m: Object) -> Dictionary:
-	var teach: Variant = m.tick.get("teach")
-	var t: Dictionary = teach if teach is Dictionary else {}
+	var t: Dictionary = m._dict("teach")
 	var st: String = String(t.get("state", ""))
-	if t.is_empty() and not m.human_here():
-		return {"kind": "record", "absent": true, "line": NO_RECORD_SENSE, "button": "Allow all", "why": m.GAPS["recorder"]}
-	var need: String = String(t.get("need", m.teach_need))
+	var sources: Array[Dictionary] = []
+	var chosen: Array = m.get_meta("teach_sources", [])
 	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
-	return {"kind": "record", "absent": false, "state": st, "recording": st == "recording", "need": need,
-		"needs": m.STRUTS.map(func(s): return String(s["need"])), "elapsed": t.get("elapsed_s"),
+	for key in ["sight", "sound", "body", "place", "people", "prompt"]:
+		var available: bool = can_record(m, key)
+		var selected: bool = senses.has(key) if not t.is_empty() else chosen.has(key)
+		sources.append({"key": key, "name": String(key).capitalize(), "available": available,
+			"mode": "dim" if not available else ("solid" if selected else "outline")})
+	var phase: String = "idle"
+	if st in ["recording", "paused"]:
+		phase = "recording"
+	elif st == "finished":
+		phase = "failed" if m.teach_why != "" else "captured"
+	elif m.get_meta("teach_saving", false):
+		phase = "saved"
+	if m.saving != "":
+		phase = "saving"
+		m.set_meta("teach_saving", true)
+	elif m.teach_why != "":
+		phase = "failed"
+		m.set_meta("teach_saving", false)
+	elif m.get_meta("teach_failed", false):
+		phase = "failed"
+	if st == "finished" and not m.get_meta("teach_proposed", false):
+		if m.card_field.strip_edges() == "":
+			m.card_field = proposed_name(m._list("skills"))
+		m.set_meta("teach_proposed", true)
+	return {"kind": "record", "absent": t.is_empty() and not m.human_here(), "state": st,
+		"phase": phase, "recording": st == "recording", "need": null,
+		"needs": [], "elapsed": t.get("elapsed_s"),
 		"steps": int(t.get("steps", 0)), "senses": senses, "off": m.rec_off.duplicate(),
-		"needs_label": TEACH_NEEDS_LABEL, "hint": _record_hint(m, st, senses)}
+		"sources": sources, "line": NO_RECORD_SENSE, "button": "Allow all", "why": m.GAPS["recorder"],
+		"needs_label": null, "hint": _record_hint(m, st, senses),
+		"allow": m._dict("grants").get("sound") != true,
+		"pulse": int(m._now_ms / 1000) % 6}
+
+
+static func can_record(m: Object, sense: String) -> bool:
+	if sense not in ["body", "sound"] or m.rec_off.has(sense):
+		return false
+	if m._dict("permissions").get(sense) in ["denied", "no reader"]:
+		return false
+	return m._dict("grants").get(sense) == true
+
+
+static func proposed_name(skills: Array) -> String:
+	var names: Array = skills.map(func(s): return String(s.get("name", "")))
+	var name: String = "Recorded skill"
+	var n: int = 2
+	while names.has(name):
+		name = "Recorded skill %d" % n
+		n += 1
+	return name
 
 
 ## 04: what the recorder takes in, in plain words -- the draft's own senses,
@@ -54,7 +95,8 @@ static func _record_hint(m: Object, st: String, senses: Array) -> String:
 ## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:
 	if m._dict("teach").get("state") == "finished":
-		return {"visible": true, "kind": "name", "text": "%d steps recorded · what is this called?" % int(m._dict("teach").get("steps", 0)),
+		view(m)
+		return {"visible": true, "kind": "name", "text": "%s: %d steps" % [m.card_field, int(m._dict("teach").get("steps", 0))],
 			"accept": "Save", "dismiss": "Discard", "field": true, "why": (m.SAVING % m.saving) if m.saving != "" else m.teach_why}
 	return {}
 
@@ -63,21 +105,40 @@ static func card(m: Object) -> Dictionary:
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"need":
-			m.teach_need = String(a["need"])
-			m.say("this skill will restore %s" % m.teach_need, now_ms)
+			pass
 		"rec":
+			if m.saving != "":
+				return {}
 			var st: String = String(v.get("state", ""))
-			if st == "recording":
-				m._do_reason("teach_pause", {}, now_ms)
-			elif st == "paused":
-				m._do_reason("teach_resume", {}, now_ms)
+			if st in ["recording", "paused"]:
+				m._do_reason("teach_finish", {}, now_ms)
 			elif st == "":
-				m._do_reason("teach_start", {"need": String(v.get("need", m.teach_need))}, now_ms)
-			else:
-				m.say("finished: name it in the card, or discard", now_ms)
+				var senses: Array = []
+				for key in m.get_meta("teach_sources", []):
+					if can_record(m, key):
+						senses.append(key)
+				if senses.is_empty():
+					m.say("choose Sound or Body after allowing the sense", now_ms)
+					return {}
+				m.set_meta("teach_saving", false)
+				m.set_meta("teach_proposed", false)
+				var result: Dictionary = m._do_reason("teach_start", {"senses": senses}, now_ms)
+				m.set_meta("teach_failed", not bool(result.ok))
 		"teach_finish":
 			m._do_reason("teach_finish", {}, now_ms)
+		"teach_keep":
+			if m._dict("teach").get("state") == "finished" and m.saving == "":
+				var result: Dictionary = m.teach_save(now_ms)
+				m.set_meta("teach_saving", bool(result.get("saved", false)) or m.saving != "")
+				return result
+		"teach_allow":
+			m._do_reason("allow_all", {}, now_ms)
 		"teach_discard":
+			if m.saving != "":
+				return {}
+			m.set_meta("teach_saving", false)
+			m.set_meta("teach_proposed", false)
+			m.set_meta("teach_failed", false)
 			if bool(m._do_reason("teach_discard", {}, now_ms)["ok"]):
 				m._draft_closed()
 				m.card_field = ""
@@ -86,12 +147,17 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			m.say("step %d" % int(a["k"]), now_ms)
 		"chip":
 			var sense: String = String(a["sense"])
-			var at: int = m.rec_off.find(sense)
-			if at >= 0:
-				m.rec_off.remove_at(at)
+			if not can_record(m, sense):
+				m.say(sense + (": not allowed" if sense in ["body", "sound"] else ": no reader for skills in this build"), now_ms)
+				return {}
+			if not m._dict("teach").is_empty() or m.saving != "":
+				return {}
+			var chosen: Array = m.get_meta("teach_sources", [])
+			if chosen.has(sense):
+				chosen.erase(sense)
 			else:
-				m.rec_off.append(sense)
-			m.say("%s %s for this record" % [sense, "on" if at >= 0 else "off"], now_ms)
+				chosen.append(sense)
+			m.set_meta("teach_sources", chosen)
 		"trace":
 			m.say("recording: pause cuts a step", now_ms)
 	return {}
