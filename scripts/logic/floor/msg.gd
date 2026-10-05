@@ -177,19 +177,23 @@ static func body_to_wire(b: Dictionary) -> Dictionary:
 ## The inverse of body_to_wire(): a received peer row back into a (partial)
 ## Body. The six lines come back as sent (B6); the eight-wedge activity the
 ## wire never carried comes back zeroed. A row from a sender that put no lines
-## on the wire (an older build) reads its lines as zero, as before.
+## on the wire (an older build) reads its lines as zero, as before. A row with
+## no bits reads bits absent (null, a valid partial Body), never figure zero.
 static func body_from_wire(row: Dictionary, t_ns: int = 0) -> Dictionary:
 	var lines: Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 	var sent: Variant = row.get("lines", [])
 	if sent is Array and (sent as Array).size() == 6:
 		lines = (sent as Array).duplicate()
-	return body(t_ns, int(row.get("bits", 0)),
+	var got: Dictionary = body(t_ns, 0 if row.get("bits") == null else int(row["bits"]),
 		lines,
 		float(row.get("heading_rad", 0.0)),
 		[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
 		float(row.get("glow", 0.0)),
 		String(row.get("phase", "")) if row.get("phase") != null else "",
 		String(row.get("stage", "")) if row.get("stage") != null else "")
+	if row.get("bits") == null:
+		got["bits"] = null
+	return got
 
 
 static func body_bits(b: Dictionary) -> Variant:

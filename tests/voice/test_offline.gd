@@ -59,6 +59,11 @@ func _actions_fetch_nothing() -> void:
 	var iso: Array = Isolate.call("paths", "off")
 	var ring = load("res://scripts/integration/ring.gd").new("user://t_off_receipts.json")
 	ring.tick(1_800_000_000_000)
+	# The mesh has no act: it starts by itself at the first tick once its
+	# permissions are on record (b6w), so no act is named for it to tap or skip;
+	# every id of the seam is tapped below except `leave`, which closes the ring.
+	check(not ring.actions.IDS.has("mesh_start") and ring.actions.IDS.has("allow_all"),
+		"the seam has no mesh_start act (the mesh starts by itself); allow_all is the one request")
 	for id in ring.actions.IDS:
 		if id == "leave":
 			continue

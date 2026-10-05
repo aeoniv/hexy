@@ -84,6 +84,21 @@ func _preset_half(files: PackedStringArray) -> void:
 	for rel in files:
 		check(_matches(include, rel), "%s is in the include_filter" % rel)
 		check(not _matches(exclude, rel), "%s is not in the exclude_filter" % rel)
+	# The add-on hexy_example is a mock by its own header (a made-up crowding
+	# number, called by nothing): it stays in the tree as the fixture of the
+	# add-on tests and is not shipped. Every other script add-on still is.
+	var mock := _pack_files("res://addons/hexy_example")
+	check(mock.has("addons/hexy_example/addon.gd"), "the mock add-on stays in the tree as a test fixture (%d files)" % mock.size())
+	for rel in mock:
+		check(_matches(exclude, rel), "%s is in the exclude_filter: the mock is not shipped" % rel)
+	var shipped := 0
+	var addons_dir := DirAccess.open("res://addons")
+	var folders: PackedStringArray = addons_dir.get_directories() if addons_dir != null else PackedStringArray()
+	for folder in folders:
+		if folder.begins_with("hexy_") and folder != "hexy_example":
+			shipped += 1
+			check(not _matches(exclude, "addons/%s/addon.gd" % folder), "addons/%s/addon.gd is not in the exclude_filter: it ships" % folder)
+	check(shipped >= 4, "the real script add-ons are all still shipped (%d)" % shipped)
 
 
 func _filter_matcher_on_fixtures() -> void:

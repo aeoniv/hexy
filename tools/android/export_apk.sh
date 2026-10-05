@@ -113,7 +113,14 @@ echo "export_apk: built $APK ($(wc -c < "$APK") bytes); log: $LOG"
 #    the APK themselves (HEXY_APK); this copy is the record beside the APK.
 "$PY" "$ROOT/tools/android/apk_manifest.py" "$APK" --out "${APK%.apk}.manifest.xml"
 cp "${APK%.apk}.manifest.xml" "$ROOT/build/android/apk_manifest.xml"
-printf '%s\n' "$APK" > "$ROOT/build/android/last_apk.txt"
+# last_apk.txt is read by Godot (the three tests that name it): on Windows a
+# path in Git Bash's /d/... form cannot be opened by Godot, so the file holds
+# the D:/... form (cygpath -m) where cygpath exists, the path unchanged elsewhere.
+APK_FOR_GODOT="$APK"
+if command -v cygpath >/dev/null 2>&1; then
+	APK_FOR_GODOT="$(cygpath -m "$APK")"
+fi
+printf '%s\n' "$APK_FOR_GODOT" > "$ROOT/build/android/last_apk.txt"
 echo "export_apk: the APK's own manifest -> ${APK%.apk}.manifest.xml"
 AAPT2="$(ls -d "$ANDROID_HOME"/build-tools/*/aapt2* 2>/dev/null | sort -V | tail -1)"
 if [ -z "$AAPT2" ]; then

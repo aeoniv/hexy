@@ -32,9 +32,9 @@ extends RefCounted
 ## test_single_requester.gd scans for any other); add-ons and adapters only
 ## check grants. One tap makes ONE OS request, OS.request_permissions(), which
 ## asks for every dangerous permission the merged manifest declares (DECLARED:
-## the microphone, coarse place and the mesh's in this build); Android shows its own
-## dialog per permission group, back to back. The tap also saves every sense
-## consent on (Consents) and records the permissions it asked
+## the microphone, coarse place, the camera and the mesh's in this build);
+## Android shows its own dialog per permission group, back to back. The tap
+## also saves every sense consent on (Consents) and records the permissions it asked
 ## (Consents.remember_asked), so a relaunch resumes the senses with no tap and
 ## the card does not come back for them; a permission a later step declares
 ## is not in the record, and brings the card back once. The dialogs are a
@@ -145,6 +145,11 @@ const IDS: PackedStringArray = [
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
 const PLACE_PERMISSION: String = "android.permission.ACCESS_COARSE_LOCATION"
+## The camera (sense sight): declared by the ixbody plugin, asked by this one
+## request like the rest. The original asked it on its own when vision consent
+## was switched on (IxBodyAdapter.request_permission, OS.request_permission);
+## here nothing but Allow all asks (tests/integration/test_single_requester.gd).
+const CAMERA_PERMISSION: String = "android.permission.CAMERA"
 ## (B3) THE PERMISSIONS THAT RAISE A DIALOG IN THIS BUILD, sense -> permission:
 ## exactly the dangerous permissions of the merged manifest (held to
 ## tests/android/test_android_manifest.gd's readers by test_allow_all.gd).
@@ -153,17 +158,20 @@ const PLACE_PERMISSION: String = "android.permission.ACCESS_COARSE_LOCATION"
 ## Android 12 (NEARBY_WIFI_DEVICES from 13; below 13 it is no runtime
 ## permission and its tile never reads denied), precise location on Android
 ## 10 and 11 only (declared with maxSdkVersion 30: for linking, no place is
-## read from it). The camera joins in B11, notifications in B13.
+## read from it). (pv1) The camera is the plugin ixbody's: sense sight, one row
+## here, one tile (a refused camera reads "denied: open Settings"). Notifications
+## join in B13.
 const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION,
+	"sight": CAMERA_PERMISSION,
 	"mesh_advertise": "android.permission.BLUETOOTH_ADVERTISE",
 	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
 	"mesh_scan": "android.permission.BLUETOOTH_SCAN",
 	"mesh_wifi": "android.permission.NEARBY_WIFI_DEVICES",
 	"mesh_fine": "android.permission.ACCESS_FINE_LOCATION"}
 ## The Allow all card's words (intent.md section 6): the senses whose readers
-## ship in this build, then the microphone's rule. The camera's words join in
-## B11.
-const CARD_SENSES: PackedStringArray = ["motion", "compass", "coarse place", "Hexys near"]
+## ship in this build (in the order of the six lines: sight, body, place,
+## people), then the microphone's rule.
+const CARD_SENSES: PackedStringArray = ["camera", "motion", "compass", "coarse place", "Hexys near"]
 const CARD_LINE2: String = "the microphone is used only during a sound skill or a shared act"
 const CARD_ACCEPT: String = "Allow all"
 const SIGHT_ABSENT: String = "no camera reader in this build (motion in view is not read)"
@@ -1062,7 +1070,7 @@ func grants() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
 	return {
-		"sight": null,
+		"sight": _granted("sight") if DECLARED.has("sight") else null,
 		"place": _granted("place") if place_reader() else null,
 		"sound": _granted("sound"),
 		"body": true if motion else null,
@@ -1178,12 +1186,12 @@ func _allow_all() -> Dictionary:
 		_start_mesh()
 	var g: Dictionary = grants()
 	var pending: PackedStringArray = PackedStringArray()
-	for sense in ["sound", "place", "people"]:
+	for sense in ["sight", "sound", "place", "people"]:
 		if is_android and g.get(sense) == false:
 			pending.append(String(sense))
 	var names: PackedStringArray = PackedStringArray()
 	for sense in asked_now:
-		var word: String = {"sound": "the microphone", "place": "coarse place"}.get(sense,
+		var word: String = {"sound": "the microphone", "place": "coarse place", "sight": "the camera"}.get(sense,
 			"Hexys near" if String(sense).begins_with("mesh_") else sense)
 		if not names.has(word):
 			names.append(word)

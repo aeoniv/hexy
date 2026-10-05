@@ -406,6 +406,10 @@ func _test_actions() -> void:
 	check(m.chat_line(9600)["text"] == "Hexy · calm: — (no brain pack)", "07 neighbour with no hexy: no brain pack")
 	m.face_tap({"do": "hline", "who": "H", "i": 0}, 9700)
 	check(m.chat_line(9700)["text"] == "Hexy · line 1: — (no hexagram yet)", "07 a dashed line says — and why")
+	check(ScreenModel.hline_words({"bits": null, "moving": 63}, 0) == "" and ScreenModel.hline_words(null, 0) == ""
+		and ScreenModel.hline_words({"bits": 5, "moving": null}, 2) == "yang" and ScreenModel.hline_words({"bits": 5, "moving": 4}, 2) == "yang, changing"
+		and ScreenModel.hline_words({"bits": 5, "moving": 0}, 1) == "yin",
+		"07 a figure with absent bits has no line words (never figure zero: every line yin); absent moving is not changing")
 	_at(m, 1)
 	m.face_tap({"do": "strut", "i": 3}, 9800)
 	check(m.chat_line(9800)["text"] == "Hexy · calm: — (no brain pack)", "01 strut tap: '{need}: — (no brain pack)'")
