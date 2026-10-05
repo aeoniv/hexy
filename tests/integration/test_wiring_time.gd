@@ -30,8 +30,8 @@ const Isolate = preload("res://tests/integration/support/isolate.gd")
 const RECEIPTS: String = "user://t_wt_receipts.json"
 const HISTORY: String = "user://t_wt_lines.json"
 const BIRTH: String = "user://t_wt_birth.json"
-const RING_HISTORY: String = "user://t_wt_ring_lines.json"
-const RING_BIRTH: String = "user://t_wt_ring_birth.json"
+const RING_HISTORY: String = RECEIPTS + ".lines_history.json"
+const RING_BIRTH: String = RECEIPTS + ".birth.json"
 ## A local midnight (day 20500, UTC, zone 0).
 const DAY0: int = 20_500
 const HOUR_MS: int = 3_600_000
@@ -245,8 +245,6 @@ func _birth(clock: Clock) -> void:
 
 
 func _through_the_ring() -> void:
-	TickTimeScript.history_path = RING_HISTORY
-	TickTimeScript.birth_path = RING_BIRTH
 	var ring = Ring.new(RECEIPTS, Clock.fake(90_000_000, DAY0 * 86_400_000 + 10 * HOUR_MS, 0))
 	ring.config.autosave = false
 	var out: Dictionary = ring.tick(90_000_000)

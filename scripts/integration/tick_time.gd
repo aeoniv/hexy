@@ -59,6 +59,39 @@ const BirthFigureScript = preload("res://scripts/logic/q6/birth_figure.gd")
 const DialsScript = preload("res://scripts/logic/q6/dials.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 
+## Ring history batches automatic forecast and row saves into one hourly write.
+## Forecasts computed later in the hour remain in memory until the next write.
+## Explicit casts and received mesh history still persist when acted on.
+class HourlyHistory extends LinesHistoryScript:
+	var _ticking: bool = false
+	var _dirty: bool = false
+	var _written_hour: int = -1
+
+	func _init(path: String) -> void:
+		super(path)
+		var rows: Array = mine()
+		if not rows.is_empty():
+			var last: Array = rows.back()
+			_written_hour = ForecastScript.hour_index(last[0], last[1])
+
+	func save() -> bool:
+		if _ticking:
+			_dirty = true
+			return true
+		var ok: bool = super.save()
+		if ok:
+			_dirty = false
+		return ok
+
+	func begin_tick() -> void:
+		_ticking = true
+
+	func end_tick(hour: int) -> void:
+		_ticking = false
+		if _dirty and hour != _written_hour and save():
+			_written_hour = hour
+
+
 const PERIODS: int = 12
 const LINES: int = 6
 ## The key tomorrow's period forecasts are kept and scored under.
@@ -68,10 +101,11 @@ const NOISE_MS: int = 1000
 const BIRTH_KIND: String = "hexy.birth"
 
 ## Where the history and the birth live (TEST SEAM: set before the ring is
-## built; the product keeps the defaults).
+## built for standalone tests; rings hand in their scoped history and birth path).
 static var history_path: String = LinesHistoryScript.DEFAULT_PATH
 static var birth_path: String = "user://birth.json"
 
+var _birth_path: String
 var clock: Clock = null
 var history: RefCounted = null
 ## How many forecasts were computed so far (at most one a tick).
@@ -101,7 +135,8 @@ var _score_dirty: bool = true
 
 ## `p_history`: a LinesHistory the shell already holds (one history per app),
 ## else this builds its own at history_path.
-func _init(p_clock: Clock = null, p_history: RefCounted = null) -> void:
+func _init(p_clock: Clock = null, p_history: RefCounted = null, p_birth_path: String = "") -> void:
+	_birth_path = p_birth_path if p_birth_path != "" else birth_path
 	clock = p_clock if p_clock != null else Clock.the()
 	history = p_history if p_history != null else LinesHistoryScript.new(history_path)
 	var mine: Array = history.mine()
@@ -135,12 +170,16 @@ static func _cast_in(c: Dictionary) -> Dictionary:
 func tick(levels: Variant, x: Variant) -> Dictionary:
 	var sod: int = clock.local_seconds_of_day()
 	var day: int = clock.local_day_index()
+	if history is HourlyHistory:
+		history.begin_tick()
 	_record(levels, day, sod / 3600)
 	var hour: Dictionary = HourFigureScript.reading_of_seconds(sod)
 	var present: int = int(hour["double_hour"])
 	var pday: int = day + 1 if sod + HourFigureScript.ZI_SHIFT_S >= HourFigureScript.DAY_S else day
 	var periods: Dictionary = _periods(pday, present)
 	_forecast_step(pday + 1)
+	if history is HourlyHistory:
+		history.end_tick(ForecastScript.hour_index(day, sod / 3600))
 	return {
 		"hour": hour,
 		"periods": periods,
@@ -159,7 +198,8 @@ func _record(levels: Variant, day: int, hour: int) -> void:
 	var t: int = ForecastScript.hour_index(day, hour)
 	if t < 0 or t == _recorded_t or LinesHistoryScript.row_of(levels, day, hour).is_empty():
 		return
-	history.record(levels, day, hour)
+	if history.levels_at(day, hour).is_empty():
+		history.record(levels, day, hour)
 	_recorded_t = t
 	_latest_t = maxi(_latest_t, t)
 	_score_dirty = true
@@ -320,14 +360,14 @@ func birth_set(args: Dictionary) -> Dictionary:
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if fig.has("refused"):
 		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
-	if not SafeWriteScript.write_json(birth_path, {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}):
+	if not SafeWriteScript.write_json(_birth_path, {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}):
 		return {"ok": false, "reason": "the birth could not be kept on the phone: unsaved"}
 	_birth = fig
 	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view()}
 
 
 func _load_birth() -> void:
-	var got: Dictionary = SafeWriteScript.read_json(birth_path)
+	var got: Dictionary = SafeWriteScript.read_json(_birth_path)
 	if not bool(got.get("ok", false)) or not (got.get("value") is Dictionary):
 		return
 	var doc: Dictionary = got["value"]

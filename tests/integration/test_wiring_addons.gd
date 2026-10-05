@@ -24,8 +24,8 @@ const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 const Isolate = preload("res://tests/integration/support/isolate.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const RECEIPTS: String = "user://t_wa_receipts.json"
-const HISTORY: String = "user://t_wa_lines.json"
-const BIRTH: String = "user://t_wa_birth.json"
+const HISTORY: String = RECEIPTS + ".lines_history.json"
+const BIRTH: String = RECEIPTS + ".birth.json"
 
 var failed: bool = false
 var _iso: Array = []
@@ -54,6 +54,7 @@ func _initialize() -> void:
 	TickTimeScript.birth_path = BIRTH
 	_addons()
 	_microphone()
+	_microphone_exit()
 	TickTimeScript.history_path = "user://lines_history.json"
 	TickTimeScript.birth_path = "user://birth.json"
 	FlyConnectomeScript.override_pack_dir = ""
@@ -230,6 +231,43 @@ func _microphone() -> void:
 	out = ring.tick(t + 1000)
 	check(out.learn == null and out.sound_skill.learn == null, "the tick: nothing practised, nothing held")
 	ring.close()
+
+
+func _microphone_exit() -> void:
+	for exit_kind in ["leave", "close"]:
+		for kind in ["teach", "learn"]:
+			for active in [false, true]:
+				var clock: Clock = Clock.fake(80_000_000)
+				var ring = Ring.new(RECEIPTS, clock)
+				ring.config.autosave = false
+				var a = ring.actions
+				a.practice.skills = StubSkills.new()
+				a.live.sound_provider = func() -> Variant: return 0.5 if active else null
+				a.skill_store.records.append({"id": "exit-hum", "name": "exit-hum", "senses": ["sound"],
+					"channels": 1, "steps": 2, "at_ms": 0})
+				ring.act("allow_all")
+				ring.tick(clock.ticks_ms())
+				var args: Dictionary = {"need": "body", "senses": ["sound"]} if kind == "teach" else {"skill": "exit-hum"}
+				var started: Dictionary = ring.act(kind + "_start", args)
+				clock.advance_ms(1000)
+				ring.tick(clock.ticks_ms())
+				check(started.ok and a.mic_held() and a.sound_skill_view()[kind].state == ("on" if active else "opening"),
+					"%s %s active=%s: holds while %s" % [exit_kind, kind, active, a.sound_skill_view()[kind].state])
+				if exit_kind == "leave":
+					ring.act("leave")
+				else:
+					ring.close()
+				var teaching: Variant = a.practice.teach_state(clock.ticks_ms())
+				check(not a.mic_held() and a.sound_skill_view()[kind] == null
+					and (a.live == null or not a.live.mic_open())
+					and a.practice.learn_state(clock.ticks_ms()) == null
+					and (teaching == null or teaching.state == "finished"),
+					"%s %s active=%s: stopped and microphone released" % [exit_kind, kind, active])
+				if exit_kind == "leave":
+					clock.advance_ms(1000)
+					ring.tick(clock.ticks_ms())
+					check(not a.mic_held() and not a.live.mic_open(), "leaving cannot restart a pending sound skill")
+				ring.close()
 
 
 func check(ok: bool, label: String) -> void:

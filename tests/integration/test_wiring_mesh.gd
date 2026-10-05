@@ -73,6 +73,10 @@ func deny(r: Object) -> void:
 func run_case() -> void:
 	var a = new_ring(0, true)
 	var b = new_ring(1, true)
+	check(a.history == a.actions.history and a.history == a.tick_time.history
+		and b.history == b.actions.history and b.history == b.tick_time.history
+		and a.history != b.history and a.history.path != b.history.path,
+		"each ring owns one distinct receipt-scoped history shared with time and actions")
 	a.actions.live.motion_provider = func() -> Dictionary: return {"accel": Vector3(0, -9.8, 0), "gyro": Vector3.ZERO, "heading": 90.0}
 	beat(4)
 	var peer: Dictionary = b.tick(clock.ticks_ms()).peers[0]
