@@ -52,14 +52,14 @@ func _initialize() -> void:
 				var reached: bool = true
 				for k in range(1, 41):
 					var target: Vector2 = (Geometry.honeycomb_point(1) - Geometry.honeycomb_point(k)) * f.cell_unit()
-					f.pan(target - f.pan_offset)
+					f.pan({"origin": f.size / 2.0 + Vector2(60, 0) * f.cell_unit(), "step": target - f.pan_offset})
 					var skill_hits: Array = f.hits.filter(func(h): return h.action.get("row", {}).get("name") == "Skill%d" % (k - 1))
 					reached = reached and not skill_hits.is_empty()
 					if not skill_hits.is_empty():
 						m.face_tap(f.hit_at(skill_hits[0].rect.get_center()), k)
 						reached = reached and m.get_meta("learn_pick", "") == "|Skill%d" % (k - 1)
 				check(reached, "03 forty: every cell can pan into the disc")
-				f.pan(-f.pan_offset)
+				f.pan({"origin": f.size / 2.0 + Vector2(60, 0) * f.cell_unit(), "step": -f.pan_offset})
 		for mode in ["offered", "blocked", "practice"]:
 			var m = Model.new()
 			var tk: Dictionary = {"grants": {"sound": false, "body": true}}
@@ -88,7 +88,7 @@ func _initialize() -> void:
 				check(is_equal_approx(centre[0].handle.level, 0.72) and centre[0].handle.lit_edges == [0]
 					and centre[0].handle.glow.a > 0.0, "03 match is fill, glow and edge")
 			bounds(f, "03 %s at %d" % [mode, screen.x])
-		check(f.swipe_mode(f.size / 2.0) == "pan", "03 honeycomb owns its drag")
+		check(f.pan({"origin": f.size / 2.0 + Vector2(60, 0) * f.cell_unit(), "step": Vector2.ZERO}), "03 honeycomb owns its drag")
 		f.free()
 	var nearest: float = INF
 	for a in range(41):

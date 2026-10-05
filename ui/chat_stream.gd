@@ -1,6 +1,7 @@
 extends Control
 ## The ordered drop list inside the chat row. Coordinates stay local to this Control.
 
+const HexHandle = preload("res://ui/hex_handle.gd")
 const Kit = preload("res://ui/kit.gd")
 const PAD: float = 12.0
 const GAP: float = 4.0
@@ -35,7 +36,10 @@ func _ready() -> void:
 	_field.name = "DropField"
 	_field.visible = false
 	_field.text_changed.connect(_on_field_text)
-	_field.text_submitted.connect(_on_field_text)
+	_field.text_submitted.connect(func(value: String):
+		if _field.visible and _field_id != null:
+			_on_field_text(value)
+			drop_pressed.emit(_field_id, "Save"))
 	add_child(_field)
 	_field.minimum_size_changed.connect(_layout)
 	resized.connect(_layout)
@@ -52,6 +56,8 @@ func _on_field_text(value: String) -> void:
 
 
 func set_drops(value: Array) -> void:
+	if drops == value:
+		return
 	drops = value.duplicate(true)
 	scroll_y = 0.0
 	_layout()
@@ -162,12 +168,15 @@ func _button_rects(r: Rect2, labels: Array, kind: String) -> Array[Dictionary]:
 func _place_field() -> void:
 	if _field == null:
 		return
-	_field.visible = false
 	for row in _rows:
 		var d: Dictionary = row.drop
 		if String(d.get("kind", "")) != "name" or not d.has("field") or bool(d.get("done", false)):
 			continue
 		var r: Rect2 = _visible_rect(row.rect)
+		if _field_id != d.get("id"):
+			_field.text = String(d.get("value", ""))
+		elif not _field.has_focus() and d.has("value"):
+			_field.text = String(d.value)
 		_field_id = d.get("id")
 		var field_height: float = maxf(26.0, _field.get_combined_minimum_size().y)
 		var band_height: float = maxf(24.0, float(row.text_lines.size()) * 16.0 + 8.0)
@@ -184,6 +193,9 @@ func _place_field() -> void:
 		_field.placeholder_text = String(d.get("field", ""))
 		_field.visible = _field.position.y >= 0.0 and _field.position.y + field_height <= r.end.y - float(button_rows) * 44.0 and _field.position.y + field_height <= size.y
 		return
+	_field.visible = false
+	_field_id = null
+	_field.text = ""
 
 
 func _draw() -> void:
@@ -243,14 +255,7 @@ func _draw_text(at: Vector2, value: String, font_size: int, color: Color) -> voi
 
 ## Flat top six point button, shared by every stream action.
 func _hex(r: Rect2, color: Color) -> void:
-	var p: PackedVector2Array = PackedVector2Array([
-		Vector2(r.position.x + r.size.x * 0.25, r.position.y),
-		Vector2(r.position.x + r.size.x * 0.75, r.position.y),
-		Vector2(r.end.x, r.get_center().y),
-		Vector2(r.position.x + r.size.x * 0.75, r.end.y),
-		Vector2(r.position.x + r.size.x * 0.25, r.end.y),
-		Vector2(r.position.x, r.get_center().y),
-	])
+	var p: PackedVector2Array = HexHandle.shape(r.get_center(), r.size.x, r.size.y)
 	draw_colored_polygon(p, color)
 	Kit.outline(self, p, Color(Kit.ACCENT, 0.65), 1.0)
 

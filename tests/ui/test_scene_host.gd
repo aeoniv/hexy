@@ -38,6 +38,7 @@ const Stage = preload("res://scripts/creature/stage.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 
 var failed: bool = false
+var phone: Vector2 = Vector2(412, 840)
 
 
 func _initialize() -> void:
@@ -46,13 +47,15 @@ func _initialize() -> void:
 
 func _run() -> void:
 	_test_sizes()
-	_test_faces()
-	_test_frame()
-	_test_turn()
-	await _test_creature()
-	_test_touch()
-	_test_moving()
-	_test_seams()
+	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		phone = sz
+		_test_faces()
+		_test_frame()
+		_test_turn()
+		await _test_creature()
+		_test_touch()
+		_test_moving()
+		_test_seams()
 	quit(1 if failed else 0)
 
 
@@ -117,18 +120,18 @@ func _clear(s: Control, cube: Control, sz: Vector2) -> void:
 
 func _test_faces() -> void:
 	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
+	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	var ok: bool = true
 	for n in range(2, 7):
 		_at(m, n)
 		s.call("refresh", 1000)
 		var f: Control = cube.get("face")
-		ok = ok and f != null and absf(f.size.x - 232.0) < 1e-6 and absf(f.size.y - 232.0) < 1e-6
+		ok = ok and f != null and absf(f.size.x - (phone.x - 180.0)) < 1e-6 and absf(f.size.y - (phone.x - 180.0)) < 1e-6
 	check(ok, "faces 02..06 are handed the disc's square, 232 x 232")
 	_at(m, 7)
 	s.call("refresh", 1000)
-	check(absf((cube.get("face") as Control).size.x - 388.0) < 1e-6 and (cube.get("content") as Rect2).size.x == 388.0, "07 is handed a square of side min(388, w - 24) = 388")
+	check(absf((cube.get("face") as Control).size.x - minf(388.0, phone.x - 24.0)) < 1e-6 and (cube.get("content") as Rect2).size.x == minf(388.0, phone.x - 24.0), "07 is handed a square of side min(388, w - 24) = 388")
 	var s2: Control = _screen(m, Vector2(360, 740))
 	s2.call("refresh", 1000)
 	check(absf(((s2.get("cube") as Control).get("face") as Control).size.x - 336.0) < 1e-6, "07 at 360 wide: min(388, 360 - 24) = 336")
@@ -139,7 +142,7 @@ func _test_faces() -> void:
 	var dials: Control = s.get("dials")
 	var chat: Control = s.get("chat")
 	check(out.visible and absf(out.position.y - (dials.position.y + dials.size.y)) < 0.5 and absf(out.position.y + out.size.y - chat.position.y) < 0.5
-		and absf(out.size.x - 412.0) < 0.5, "08 is handed the whole scene: the column between the dials and the chat band")
+		and absf(out.size.x - phone.x) < 0.5, "08 is handed the whole scene: the column between the dials and the chat band")
 	var far: float = 0.0
 	for cell in CubeView.cells(232.0, true):
 		for p in (cell[0] as PackedVector2Array):
@@ -155,14 +158,31 @@ func _test_faces() -> void:
 
 func _test_frame() -> void:
 	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
+	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	var counts: Dictionary = {}
 	var texts: int = 0
+	var placed: bool = true
 	for n in range(1, 9):
 		_at(m, n)
 		s.call("refresh", 1000)
 		var ops: Array = FrameRings.plan(cube.get("frame"))
+		var centre: Vector2 = cube.get("centre")
+		var layout: Dictionary = cube.get("ring")
+		for op in ops:
+			if op.ring == "seats" and op.has("seat"):
+				placed = placed and (op.c + centre).distance_to(centre + Geo.seat_point(op.seat, layout.r)) < 0.01
+				if op.tag == "plain":
+					placed = placed and n == 1 and is_equal_approx(op.r, 12.125)
+			if op.ring in ["needs", "hours"] and op.has("pts"):
+				for point in op.pts:
+					placed = placed and absf((point + centre).distance_to(centre) - float(layout[op.ring])) < 0.01
+			if op.ring == "links":
+				var expected: PackedVector2Array = Geo.edge_points(Geo.seat_links()[op.link], layout)
+				placed = placed and op.pts.size() == expected.size()
+				for i in range(expected.size()):
+					placed = placed and (op.pts[i] + centre).distance_to(centre + expected[i]) < 0.01
+
 		var seats: Dictionary = {}
 		var links: Dictionary = {}
 		var hours: int = 0
@@ -182,15 +202,15 @@ func _test_frame() -> void:
 	var ok: bool = true
 	for n in range(1, 7):
 		ok = ok and counts[n] == [8, 12, 6, 12]
-	check(ok, "frame on 01..06: eight seats, twelve links, six needs, twelve hours (%s)" % str(counts))
+	check(ok and placed, "frame positions, states and counts on 01..06: eight seats, twelve links, six needs, twelve hours (%s)" % str(counts))
 	check(counts[7] == [0, 0, 0, 0] and counts[8] == [0, 0, 0, 0], "frame off on 07 and 08 (%s / %s)" % [str(counts[7]), str(counts[8])])
 	check(texts == 0, "no word, no icon in the frame's drawing")
 	s.free()
 
 
 func _test_turn() -> void:
-	var h: float = 116.0
-	var c: Vector2 = Vector2(206, 288)
+	var h: float = (phone.x - 180.0) / 2.0
+	var c: Vector2 = Vector2(phone.x / 2.0, (phone.y - 266.0) / 2.0)
 	var P: float = 1400.0
 	var I: Array = Array(ScreenModel.I3)
 	var corners: Array[Vector2] = [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]
@@ -225,7 +245,7 @@ func _test_turn() -> void:
 
 func _test_creature() -> void:
 	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
+	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	var stage = Stage.new()
 	cube.call("set_creature_stage", stage)
@@ -246,7 +266,7 @@ func _test_creature() -> void:
 		"creature: the gap to the need ring is 14 [3]")
 	# A touch on a strut says its line in the chat (a phone's size: the stage's tips
 	# take 14 of its px, so a strut is found where no tip is).
-	var s2: Control = _screen(m, Vector2(720, 1605))
+	var s2: Control = _screen(m, phone)
 	var cube2: Control = s2.get("cube")
 	var stage2 = Stage.new()
 	cube2.call("set_creature_stage", stage2)
@@ -282,7 +302,7 @@ func _test_creature() -> void:
 
 func _test_touch() -> void:
 	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
+	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	var c: Vector2 = cube.get("centre")
 	var L: Dictionary = cube.get("ring")
@@ -319,12 +339,11 @@ func _test_touch() -> void:
 	var before: String = m.chat_line(Time.get_ticks_msec())["text"]
 	cube.call("press", lp, 0)
 	cube.call("release", lp, 0)
-	check(int(cube.call("link_at", lp)) == -1 and m.state == 1, "touch: on 01 a link answers nothing and 01 stays [F8]")
+	check(int(cube.call("link_at", lp)) == -1 and m.state == 1 and m.chat_line(Time.get_ticks_msec())["text"] == before, "touch: on 01 a link answers nothing and 01 stays [F8]")
 	var seat: Vector2 = c + Geo.seat_point(4, float(L["r"]))
 	cube.call("press", seat, 0)
 	cube.call("release", seat, 0)
 	check(String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · you · "), "touch: a seat on 01 says both sides of its pair [F7]")
-	check(before != "", "")
 	s.free()
 
 
@@ -345,7 +364,7 @@ func _slide(cube: Control, i: int, at: Vector2) -> void:
 
 func _test_moving() -> void:
 	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
+	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	_at(m, 3)
 	s.call("refresh", 1000)
@@ -397,46 +416,40 @@ func _test_moving() -> void:
 	s.free()
 
 
-## A face with pan(): the stand-in for 03's honeycomb.
-class PanFace:
-	extends "res://ui/face.gd"
-	var got: Array = []
-
-	func pan(r: Dictionary) -> bool:
-		got.append(r)
-		return true
-
-
+## Real face scripts, through the scene host's mouse press/move/release route.
 func _test_seams() -> void:
-	var m = _model()
-	var s: Control = _screen(m, Vector2(412, 840))
-	var cube: Control = s.get("cube")
-	_at(m, 3)
-	s.call("refresh", 1000)
-	var host: Dictionary = (cube.get("_hosts") as Dictionary)[3]
-	var vp: SubViewport = host["vp"]
-	var old: Control = host["face"]
-	var pf := PanFace.new()
-	vp.remove_child(old)
-	old.free()
-	vp.add_child(pf)
-	pf.size = Vector2(232, 232)
-	host["face"] = pf
-	cube.set("face", pf)
-	var c: Vector2 = cube.get("centre")
-	cube.call("press", c, 0)
-	cube.call("move", c + Vector2(20, 0))
-	cube.call("move", c + Vector2(70, 0))
-	cube.call("release", c + Vector2(70, 0), 0)
-	var phases: Array = pf.got.map(func(r): return String(r.get("phase", "")))
-	check(m.state == 3 and pf.got.size() >= 3 and phases[0] == "start" and phases.has("end")
-		and (pf.got[0]["origin"] as Vector2).distance_to(Vector2(116, 116)) < 1e-3,
-		"seam: a drag inside a face with pan() goes to it, in the face's own coordinates, and the cube does not turn (%s)" % str(phases))
-	var p2: Vector2 = c + Vector2(0, float(cube.get("inner")) + 20.0)
-	cube.call("press", p2, 0)
-	cube.call("release", p2 + Vector2(-80, 0), 0)
-	check(m.state != 3 and pf.got.size() == phases.size(), "seam: a drag that starts outside the face turns the cube as before")
-	s.free()
+	for n in [3, 4]:
+		var m = _model()
+		var fb := Fakes.FakeBackend.new()
+		m.ring = fb
+		var tk: Dictionary = fb.tick_fields(0.7)
+		m.update(tk, 0)
+		_at(m, n)
+		var s: Control = _screen(m, phone)
+		var cube: Control = s.get("cube")
+		var f: Control = cube.get("face")
+		var c: Vector2 = cube.get("centre")
+		var origin: Vector2 = c + Geo.honeycomb_point(1) * f.cell_unit()
+		cube.call("press", origin, 0)
+		cube.call("move", origin + Vector2(20, 0))
+		cube.call("move", origin + Vector2(50, 0))
+		cube.call("release", origin + Vector2(70, 0), 0)
+		check(m.state == n and f.pan_offset.distance_to(Vector2(70, 0).clamp(-Vector2.ONE * f.extent, Vector2.ONE * f.extent)) < 0.001
+			and (cube.call("turn_now") as Dictionary).is_empty(), "%02d honeycomb takes a real 70px drag at %s" % [n, phone])
+		cube.call("press", c, 0)
+		cube.call("move", c + Vector2(-20, 0))
+		cube.call("release", c + Vector2(-70, 0), 0)
+		check(m.state != n, "%02d centre outside the honeycomb turns the cube at %s" % [n, phone])
+		# No cells: the same annular start must fall through to a cube turn.
+		_at(m, n)
+		s.call("refresh", 2000)
+		f = cube.get("face")
+		f.call("show_view", {"cells": [], "sources": []}, 1.0)
+		cube.call("press", origin, 0)
+		cube.call("move", origin + Vector2(-20, 0))
+		cube.call("release", origin + Vector2(-70, 0), 0)
+		check(m.state != n, "%02d empty honeycomb never takes the drag at %s" % [n, phone])
+		s.free()
 
 
 func check(ok: bool, label: String) -> void:

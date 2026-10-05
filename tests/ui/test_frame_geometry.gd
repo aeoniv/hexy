@@ -251,7 +251,7 @@ func _links() -> void:
 func _marks() -> void:
 	var none: Dictionary = Frame.seat_marks(null, null)
 	check(none["human"] == null and none["hexy"] == null, "no votes: both marks null")
-	var vote: Callable = func(seat: int, margin: float) -> Dictionary: return {"seat": seat, "margin": margin, "score": 1.0, "fed": true}
+	var vote: Callable = func(seat: int, margin: float) -> Dictionary: return {"seat": seat, "margin": margin, "present": true}
 	var m: Dictionary = Frame.seat_marks(vote.call(4, 0.0), vote.call(4, 1.0))
 	check(is_equal_approx(m["human"], 0.45) and is_equal_approx(m["hexy"], 1.0), "(4, margin 0) / (4, margin 1): 0.45 / 1")
 	m = Frame.seat_marks(vote.call(3, 0.3), vote.call(7, 0.34))
@@ -261,15 +261,15 @@ func _marks() -> void:
 	for c: Array in cases:
 		ok = ok and is_equal_approx(float(Frame.seat_marks(vote.call(3, c[0]), null)["human"]), c[1])
 	check(ok, "margins 0, .5, 1, -1, 2, NaN give .45, .725, 1, .45, 1, .45")
-	var bad: Array = [{"seat": 0, "margin": 1.0, "score": 1.0}, {"seat": 0, "margin": 1.0, "fed": true}, {"seat": 0, "margin": 1.0, "fed": false, "score": 1.0},
-		{"seat": 0, "margin": 1.0, "fed": true, "score": 0.0}, {"seat": 0, "margin": 1.0, "fed": true, "score": NAN}, {"seat": 8, "margin": 1.0, "fed": true, "score": 1.0},
-		{"margin": 1.0, "fed": true, "score": 1.0}, "seat 0", 3]
+	var bad: Array = [{"seat": 0, "margin": 1.0}, {"seat": 0, "margin": 1.0, "present": false},
+		{"seat": 0, "margin": 1.0, "present": "true"}, {"seat": 8, "margin": 1.0, "present": true},
+		{"margin": 1.0, "present": true}, "seat 0", 3]
 	var never: bool = true
 	for b in bad:
 		var both: Dictionary = Frame.seat_marks(b, null)
 		var other: Dictionary = Frame.seat_marks(null, b)
 		never = never and both["human"] == null and both["hexy"] == null and other["human"] == null and other["hexy"] == null
-	check(never, "an unfed, missing, zero, non-finite or out-of-range vote lights nothing (never Earth)")
+	check(never, "an absent, invalid-gate, missing or out-of-range vote lights nothing (never Earth)")
 
 
 func _honeycomb() -> void:

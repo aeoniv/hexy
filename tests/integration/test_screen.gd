@@ -42,7 +42,7 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const CFG: String = "user://test_screen.cfg"
 const RECEIPTS: String = "user://test_screen_receipts.json"
 const CONSENTS: String = "user://test_screen_consents.json"
-const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1605), Vector2(906, 1088)]
+const SIZES: Array[Vector2] = [Vector2(412, 840), Vector2(360, 740), Vector2(400, 890), Vector2(720, 1605), Vector2(906, 1088)]
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 
 var failed: bool = false
@@ -56,11 +56,13 @@ func _initialize() -> void:
 	_test_turn()
 	_test_core()
 	_test_absent()
-	_test_dials()
+	for phone in [Vector2(412, 840), Vector2(360, 740)]:
+		_test_dials(phone)
 	_test_actions()
 	_test_fit()
 	_test_gestures()
 	_test_chat()
+	await _test_face_drops()
 	_test_backend()
 	_test_real_ring()
 	await _test_alive()
@@ -202,11 +204,11 @@ func _test_absent() -> void:
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
 
 
-func _test_dials() -> void:
+func _test_dials(phone: Vector2) -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
 	_feed(m, fb, 0)
-	var s: Control = _screen(m, SIZES[0])
+	var s: Control = _screen(m, phone)
 	var dials: Control = s.get("dials")
 	dials.call("press", dials.call("centre", 0), 0)
 	dials.call("release", 0)
@@ -250,7 +252,7 @@ func _test_actions() -> void:
 	check(m.act("download", {"pack": "brain"}) == {"ok": false, "reason": "not built: download"}, "act() with no ring: {ok false, 'not built: <id>'}")
 	# Every prototype tap id has a handler: in the model or in a face file under model/.
 	var ids: Array = ["download", "allow", "jump", "raise", "strut", "anchor", "tile", "bar", "install", "dot", "match", "ring", "rec",
-		"mark", "chip", "trace", "heading", "me", "peer", "pick", "to", "arrow", "state", "incoming", "goto", "scroll", "hline", "tri", "kw", "nbr", "say"]
+		"mark", "chip", "trace", "heading", "me", "peer", "pick", "to", "skill", "learn_centre", "learn_allow", "learn_empty", "teach_keep", "teach_discard", "teach_allow", "peer_act", "peer_close", "exch_confirm", "exch_refuse", "exch_retry", "state", "incoming", "goto", "scroll", "hline", "tri", "kw", "nbr", "say"]
 	var src: String = FileAccess.get_file_as_string("res://scripts/integration/screen_model.gd")
 	for f in DirAccess.get_files_at("res://scripts/integration/model"):
 		if f.ends_with(".gd"):
@@ -281,20 +283,17 @@ func _test_fit() -> void:
 			_at(m, n)
 			s.call("refresh", 1000)
 			var dials: Control = s.get("dials")
-			for r in dials.call("element_rects"):
-				if not vpr.encloses(Rect2((r as Rect2).position + dials.position, (r as Rect2).size)):
-					bad.append("%02d dial %s" % [n, str(r)])
 			var cube: Control = s.get("cube")
-			var scene: Rect2 = Rect2(cube.position, cube.size).grow(0.5)
-			for r in cube.call("element_rects"):
-				if not scene.encloses(Rect2((r as Rect2).position + cube.position, (r as Rect2).size)):
-					bad.append("%02d scene %s" % [n, str(r)])
-			var f: Control = cube.get("core_face") if n == 1 else (cube.get("face") if n <= 7 else null)
-			if f != null and n == 1:
-				var fr: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
-				for it in f.get("items"):
-					if not fr.encloses(it["rect"]):
-						bad.append("%02d face %s %s" % [n, it["type"], str(it.get("text", ""))])
+			var centre: Vector2 = cube.position + Vector2(cube.get("centre"))
+			var unit: float = s.get("u")
+			var layout: Dictionary = cube.get("ring")
+			var outer: float = (float(layout.hours) + 1.5) * unit
+			if n <= 6 and (centre.x - outer < 0 or centre.x + outer > sz.x or centre.y - outer < dials.position.y + dials.size.y):
+				bad.append("%02d ring placement" % n)
+			if n <= 6:
+				var content: Rect2 = cube.call("face_square", n)
+				if content.get_center().distance_to(cube.get("centre")) > 0.01 or absf(content.size.x - 2.0 * cube.get("inner")) > 0.01:
+					bad.append("%02d face disc" % n)
 			var chat: Control = s.get("chat")
 			if not vpr.encloses(Rect2(chat.position, chat.size)):
 				bad.append("%02d chat" % n)
@@ -364,30 +363,168 @@ func _test_gestures() -> void:
 
 
 func _test_chat() -> void:
-	var fb := Fakes.FakeBackend.new()
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		var fb := Fakes.FakeBackend.new()
 		var m = ScreenModel.new()
+		m.ring = fb
 		_feed(m, fb, 0)
 		var s: Control = _screen(m, sz)
 		var chat: Control = s.get("chat")
-		var uu: float = float(s.get("u"))
-		var line: Rect2 = chat.call("line_rect")
-		var card: Rect2 = chat.call("card_rect")
-		var prompt: Rect2 = chat.call("prompt_rect")
-		var stream: Rect2 = chat.call("stream_rect")
-		check(absf(chat.size.y - 176.0 * uu) < 0.5 and absf(prompt.size.y - 44.0 * uu) < 0.5 and absf(prompt.end.y - (176.0 - 10.0) * uu) < 0.5
-			and line.end.y <= stream.position.y and stream.end.y <= prompt.position.y and stream.encloses(card)
-			and absf(card.get_center().y - stream.get_center().y) < 0.5,
-			"chat at %s: 176 high, the line, the stream's row with the card centred in it, the prompt 44 at the bottom" % str(sz))
-		var c: Dictionary = m.card_view()
-		var acc: Button = chat.get("accept_button")
-		check(String(c["kind"]) == "permission" and acc.visible and not (chat.get("dismiss_button") as Button).visible
-			and acc.size.y == 40.0 * uu and acc.size.x >= 76.0 * uu and card.encloses(Rect2(acc.position, acc.size)),
-			"chat at %s: Allow all is the one card of a fresh start, its one hexagon button 76 x 40 inside it [F16]" % str(sz))
+		var stream: Control = chat.get("stream")
+		check(chat.size.y == 176.0 and stream.position == Vector2(12, 28) and stream.size == Vector2(sz.x - 24, 90),
+			"stream occupies the band's actual row at %s" % sz)
+		var drops: Array = stream.get("drops")
+		check(drops.size() == 1 and drops[0].kind == "permission" and drops[0].buttons == ["Allow all"], "fresh screen has one Allow all drop")
+		var buttons: Array = stream.get("_buttons")
+		check(buttons.size() == 1 and Rect2(Vector2.ZERO, stream.size).encloses(buttons[0].rect) and buttons[0].rect.size.x >= 76,
+			"Allow all action fits the hosted stream at %s" % sz)
+		m.say("first", 100)
+		m.say("second", 200)
+		s.call("refresh", 200)
+		drops = stream.get("drops")
+		check(drops.map(func(d): return d.kind) == ["line", "line", "permission"] and drops[0].text == "first" and drops[1].text == "second", "said lines keep order and unfinished Allow all stays last")
+		stream.emit_signal("drop_pressed", "card:1", "Allow all")
+		check(fb.calls[-1][0] == "allow_all" and not m.allow_due(), "stream press reaches Allow all in the model")
+		m.allow_folded = false
+		m.tick.allow_all.due = true
+		s.call("refresh", 300)
+		stream.emit_signal("drop_folded", "card:1")
+		check(m.allow_folded and not (stream.get("drops") as Array).any(func(d): return d.kind == "permission"), "stream fold removes Allow all")
 		s.free()
-	var code: String = FileAccess.get_file_as_string("res://ui/chat_band.gd")
-	check(not code.contains("round_rect(self, Rect2(accept_button") and not code.contains("round_rect(self, Rect2(dismiss_button") and code.contains("HexHandle"),
-		"chat: the card's buttons are drawn as the hexagon handle, never a rounded box")
+
+
+class DropBackend:
+	extends Fakes.FakeBackend
+	func act(id: String, args: Dictionary) -> Dictionary:
+		if id in ["learn_done", "learn_skip", "link_request"]:
+			calls.append([id, args])
+			return {"ok": true, "reason": ""}
+		return super.act(id, args)
+
+
+func _face_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
+	var cube: Control = s.get("cube")
+	var face: Control = cube.get("face")
+	for h in face.get("hits"):
+		if h.action.get("do") != id:
+			continue
+		var matches: bool = true
+		for key in extra:
+			matches = matches and h.action.get(key) == extra[key]
+		if not matches:
+			continue
+		var point: Vector2 = h.rect.get_center() + (cube.get("content") as Rect2).position
+		var action: Dictionary = cube.call("face_action_at", point)
+		if action.get("do") != id:
+			continue
+		cube.call("press", point)
+		cube.call("release", point)
+		return true
+	return false
+
+
+func _stream_kind(s: Control, kind: String) -> Dictionary:
+	for d in s.get("chat").get("stream").get("drops"):
+		if d.kind == kind:
+			return d
+	return {}
+
+
+func _drop_button(s: Control, id: Variant, label: String) -> bool:
+	var stream: Control = s.get("chat").get("stream")
+	for b in stream.get("_buttons"):
+		if b.id == id and b.label == label:
+			var p: Vector2 = b.rect.get_center()
+			if not Rect2(Vector2.ZERO, stream.size).has_point(p):
+				return false
+			stream.call("_begin", p)
+			stream.call("_finish", p)
+			return true
+	return false
+
+
+func _test_face_drops() -> void:
+	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		var fb := DropBackend.new()
+		var m = ScreenModel.new()
+		m.ring = fb
+		m.allow_folded = true
+		_feed(m, fb, 0)
+		_at(m, 3)
+		var s: Control = _screen(m, sz)
+		await process_frame
+		check(_face_hit(s, "skill"), "03 skill reached through the host hit at %s" % sz)
+		_feed(m, fb, 100)
+		s.call("refresh", 100)
+		var step: Dictionary = _stream_kind(s, "step")
+		check(not step.is_empty() and step.buttons == ["Done", "Skip"], "03 practice owns a step drop without voice")
+		check(_drop_button(s, step.get("id"), "Done") and fb.calls[-1][0] == "learn_done", "03 drop press reaches Done")
+		check(_stream_kind(s, "step").is_empty(), "03 completed step drop leaves")
+		_at(m, 4)
+		s.call("refresh", 200)
+		check(_face_hit(s, "chip", {"sense": "body"}) and _face_hit(s, "rec"), "04 source and record reached through face hits")
+		_feed(m, fb, 300)
+		s.call("refresh", 300)
+		check(_face_hit(s, "rec"), "04 stop reached through centre hit")
+		_feed(m, fb, 400)
+		s.call("refresh", 400)
+		var name: Dictionary = _stream_kind(s, "name")
+		var stream: Control = s.get("chat").get("stream")
+		var field: LineEdit = stream.get("_field")
+		check(not name.is_empty() and field.visible and field.text == "Recorded skill", "04 name drop exposes its proposed name in the hosted field")
+		field.grab_focus()
+		m.say("a new line while naming", 410)
+		s.call("refresh", 410)
+		check(field.has_focus(), "04 name field keeps keyboard focus when the stream refreshes")
+		field.text = "My skill"
+		field.text_changed.emit(field.text)
+		check(m.card_field == "My skill", "04 stream field reaches the model")
+		m.defer_save = true
+		check(_drop_button(s, name.get("id"), "Save") and m.saving == "My skill", "04 Save reaches the existing worker seam")
+		for attempt in range(100):
+			if m.saving == "" or m.poll_save(500):
+				break
+			await process_frame
+		s.call("refresh", 500)
+		check(_stream_kind(s, "name").is_empty(), "04 saved name drop leaves")
+		var tk: Dictionary = fb.tick_fields(0.7)
+		tk.peers = [{"id": "peer-one", "name": "Nearby", "hops": 1, "direct": true, "linked": true, "band": "near", "wedge": 2, "skills": ["wave"]}]
+		tk.events = []
+		tk.mesh = {"state": "on"}
+		m.update(tk, 600)
+		_at(m, 5)
+		s.call("refresh", 600)
+		check(_face_hit(s, "peer"), "05 person reached through a peer hit")
+		var person: Dictionary = _stream_kind(s, "person")
+		check(not person.is_empty() and _drop_button(s, person.get("id"), "Ask for it") and fb.calls[-1] == ["link_request", {"peer": "peer-one"}], "05 person drop accepts through the model")
+		check(_stream_kind(s, "person").is_empty(), "05 accepted person drop leaves")
+		check(_face_hit(s, "peer_close") and _face_hit(s, "peer"), "05 a new peer touch reopens its card")
+		person = _stream_kind(s, "person")
+		var calls_before: int = fb.calls.size()
+		check(not person.is_empty() and _drop_button(s, person.get("id"), person.buttons[-1]) and m.folded.get(5, false)
+			and fb.calls.size() == calls_before, "05 stream dismiss folds its card without accepting")
+		_at(m, 6)
+		s.call("refresh", 700)
+		check(_face_hit(s, "pick", {"kind": "skill"}) and _face_hit(s, "to"), "06 offer reached through kind and recipient hits")
+		var offer: Dictionary = _stream_kind(s, "offer")
+		check(not offer.is_empty() and _drop_button(s, offer.get("id"), "Send") and fb.calls[-1] == ["share_send", {"record": "wave", "peer": "peer-one"}], "06 offer drop sends the selected skill to the peer id")
+		check(_stream_kind(s, "offer").is_empty(), "06 sent offer drop leaves")
+		tk.events = [{"id": "incoming-one", "dir": "in", "state": "offered", "item": "wave", "peer": "peer-one", "peer_name": "Nearby"}]
+		m.update(tk, 800)
+		s.call("refresh", 800)
+		check(_face_hit(s, "incoming"), "06 Keep reached through the incoming transfer hit")
+		var keep: Dictionary = _stream_kind(s, "keep")
+		check(not keep.is_empty() and _drop_button(s, keep.get("id"), "Keep") and fb.calls[-1] == ["share_keep", {"event": "incoming-one"}], "06 keep drop routes the event id")
+		tk.events[0].state = "kept"
+		m.update(tk, 900)
+		s.call("refresh", 900)
+		check(_stream_kind(s, "keep").is_empty(), "06 completed Keep drop leaves on the backend tick")
+		s.free()
+	var gated = ScreenModel.new()
+	gated._append_drop({"kind": "reading", "text": "one", "self": true}, 100)
+	gated._append_drop({"kind": "person", "text": "gated", "self": true}, 200)
+	gated.say("said during the gate", 300)
+	check(gated.stream_view().map(func(d): return d.text) == ["one", "said during the gate"], "model uses the shared self-drop gate and lets said lines through")
 
 
 func _feed(m: Object, fb: Object, t: int) -> void:
@@ -437,9 +574,9 @@ func _test_real_ring() -> void:
 	check(m.frame_text().contains(String(out.ask.text)), "the real screen names the same lowest line as the tick")
 	var hexy: Dictionary = m.dials_view()[2]
 	check(not hexy["absent"] and (hexy["segments"] as Array).size() == 6, "real tick: the hexy dial reads X")
-	check(hexy["note"] == ScreenModel.UNFED, "real tick at launch: the hexy dial is marked 'unfed since launch'")
+	check(hexy["note"] == "" and hexy.needle == out.dial_figures.dials.hexy.distance, "real tick: the dial reads the wired Hexy/hour distance")
 	m.tap_dial(2, 200)
-	check(String(m.chat_line(200)["text"]).ends_with("— unfed since launch"), "real tick: the hexy dial tap says unfed since launch")
+	check(String(m.chat_line(200)["text"]).ends_with("%d lines apart" % out.dial_figures.dials.hexy.distance), "real tick: dial touch says the wired distance")
 	check(m.dials_view()[0]["absent"] and m.dials_view()[1]["absent"], "real tick: no add-on signal, human and world absent")
 	var r: Dictionary = m.act("download", {"pack": "brain"})
 	check(not r["ok"] and String(r["reason"]) != "", "real ring: an action it does not have answers with a reason (%s)" % r["reason"])

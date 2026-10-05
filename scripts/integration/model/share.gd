@@ -193,7 +193,7 @@ static func transfers(m: Object) -> Array[Dictionary]:
 # --- the view ----------------------------------------------------------------------------
 
 static func _state(m: Object) -> Dictionary:
-	var d: Variant = m.get_meta(META, null)
+	var d: Variant = m.get_meta(META, {})
 	return (d as Dictionary) if d is Dictionary else {}
 
 
@@ -229,6 +229,11 @@ static func view(m: Object) -> Dictionary:
 ## An offer that came in and waits (an exchange in, state offered) asks Keep /
 ## Refuse. {} = none.
 static func card(m: Object) -> Dictionary:
+	if m.folded.get(6, false):
+		return {}
+	if String(_state(m).get("pending", "")) != "":
+		return {"visible": true, "kind": "offer", "text": "Send %s to %s?" % [m._record_name(m.picked), m.to_peer],
+			"accept": "Send", "dismiss": "Keep", "field": false}
 	for e in m._list("events"):
 		if e is Dictionary and String(e.get("dir", "")) == "in" and String(e.get("state", "")) == "offered":
 			return {"visible": true, "kind": "keep", "text": "Keep %s from %s?" % [e.get("item", ""), e.get("peer_name", "")],
@@ -243,7 +248,10 @@ static func accept(m: Object, c: Dictionary, now_ms: int) -> bool:
 			m._do_reason("share_keep", {"event": String(c["event"])}, now_ms)
 			return false
 		"offer":
-			return m._do("share_send", {"record": m._record_name(m.picked), "peer": m.to_peer}, "", now_ms)
+			var ok: bool = m._do("share_send", {"record": m._record_name(m.picked), "peer": m._peer_id(m.to_peer)}, "", now_ms)
+			if ok:
+				_put(m, "pending", "")
+			return ok
 	return true
 
 
@@ -254,6 +262,7 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 			m._do_reason("share_refuse", {"event": String(c["event"])}, now_ms)
 			return false
 		"offer":
+			_put(m, "pending", "")
 			m.say("kept", now_ms)
 	return true
 
@@ -302,6 +311,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m.to_peer = name
 				if String(_state(m).get("pending", "")) != key:
 					_put(m, "pending", key)
+					m.folded.erase(6)
 					m.say("send %s to %s; touch their node again to confirm" % [item, name], now_ms)
 				else:
 					_put(m, "pending", "")
@@ -311,8 +321,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			m.say("%s %s %s: %s%s" % [ev.get("item", ""), "to" if String(ev.get("dir", "")) == "out" else "from", ev.get("peer_name", ""),
 				ev.get("state", ""), (" — " + str(ev.get("why"))) if ev.get("why") != null else ""], now_ms)
 		"incoming":
+			m.folded.erase(6)
 			var item: Dictionary = a.get("event", {})
-			m.override = {"text": "Keep %s from %s?" % [item.get("item", ""), item.get("peer_name", "")], "accept": "Keep", "dismiss": "Refuse",
+			m.override = {"kind": "keep", "text": "Keep %s from %s?" % [item.get("item", ""), item.get("peer_name", "")], "accept": "Keep", "dismiss": "Refuse",
 				"yes_act": "share_keep", "no_act": "share_refuse", "args": {"event": item.get("id", "")}}
 		"exch_confirm":
 			m._do_reason("skill_confirm", {}, now_ms)

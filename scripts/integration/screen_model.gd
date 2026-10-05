@@ -79,6 +79,7 @@ extends RefCounted
 ## holds the cube's quarter-turn arithmetic; this file keeps its state (the
 ## pulses, the flashes) and answers a touch on a seat or a link.
 
+const Stream = preload("res://scripts/integration/stream.gd")
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 
 ## The face files, by state (index = state; 0 is unused).
@@ -304,6 +305,11 @@ var _line: String = ""
 var _line_until_ms: int = 0
 var _line_sticky: bool = false
 var _line_full_until_ms: int = 0
+var _said: Array = []
+var _drop_serial: int = 0
+var _last_self_drop: Variant = null
+
+
 var _last_said: String = ""
 var _now_ms: int = 0
 
@@ -776,6 +782,7 @@ func frame_text() -> String:
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
 	_last_said = text.trim_prefix("Hexy · ")
 	_line = "Hexy · " + _last_said
+	_append_drop({"kind": "line", "text": _last_said, "buttons": []}, now_ms)
 	_line_until_ms = now_ms + LINE_MS
 	_line_sticky = sticky
 	_line_full_until_ms = 0
@@ -818,6 +825,7 @@ func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
 	if t == "":
 		return false
+	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	var r: Dictionary = act("prompt", {"text": t})
 	say("heard: " + t + ("" if bool(r["ok"]) else " — " + String(r["reason"])), now_ms)
 	typing = 0.0
@@ -861,6 +869,92 @@ func _do(id: String, args: Dictionary, ok_line: String, now_ms: int) -> bool:
 	return false
 
 
+## Said lines retain their order; only the current face's card is actionable.
+func _append_drop(candidate: Dictionary, now_ms: int) -> void:
+	var live: Array = _said.filter(func(d): return d.has("key")).map(func(d): return d.key)
+	var d: Dictionary = Stream.pick_drop([candidate], live, _last_self_drop, now_ms)
+	if d.is_empty() or String(d.get("text", "")).strip_edges() == "":
+		return
+	_drop_serial += 1
+	d["id"] = "said:%d" % _drop_serial
+	d["text"] = Stream.clip(String(d.text))
+	_said.append(d)
+	_said = Stream.keep_last(_said)
+	if d.get("self", false) and Stream.SELF_DROP_KINDS.has(String(d.kind)):
+		_last_self_drop = now_ms
+
+
+func _card_drop(c: Dictionary, owner: int) -> Dictionary:
+	var buttons: Array = []
+	for key in ["accept", "dismiss"]:
+		if String(c.get(key, "")) != "":
+			buttons.append(String(c[key]))
+	var d: Dictionary = {"id": "card:%d" % owner, "key": "card:%d" % owner,
+		"kind": c.kind, "text": Stream.clip(String(c.get("text", ""))), "sub": [],
+		"buttons": buttons, "fold": true}
+	if String(c.get("sub", "")) != "":
+		d.sub.append(String(c.sub))
+	if bool(c.get("field", false)):
+		d["field"] = card_field
+		d["value"] = card_field
+	if String(c.get("why", "")) != "" and String(c.kind) == "name":
+		d["status"] = String(c.why)
+	return d
+
+
+func stream_view(now_ms: int = -1) -> Array:
+	var drops: Array = _said.duplicate(true)
+	var candidates: Array = []
+	var c: Dictionary = card_view()
+	if bool(c.get("visible", false)):
+		candidates.append(_card_drop(c, state))
+	var picked_drop: Dictionary = Stream.pick_drop(candidates, [], _last_self_drop, _now_ms if now_ms < 0 else now_ms)
+	if not picked_drop.is_empty():
+		drops.append(picked_drop)
+	# Allow all belongs to the whole screen until it is answered or folded.
+	if allow_due() and (state != 1 or String(c.get("kind", "")) != "permission"):
+		drops.append(_card_drop(Hexy.card(self), 1))
+	return Stream.stream_order(Stream.keep_last(drops))
+
+
+func _drop_owner(id: Variant) -> int:
+	for d in stream_view():
+		if d.id == id and String(id).begins_with("card:"):
+			return int(String(id).trim_prefix("card:"))
+	return 0
+
+
+func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
+	var owner: int = _drop_owner(id)
+	if owner == 0:
+		return {}
+	var shown: int = state
+	state = owner
+	var c: Dictionary = card_view()
+	var result: Dictionary = {}
+	if label == String(c.get("accept", "")):
+		result = card_accept(now_ms)
+	elif label == String(c.get("dismiss", "")) and label != "":
+		card_dismiss(now_ms)
+	state = shown
+	return result
+
+
+func drop_folded(id: Variant, now_ms: int) -> void:
+	var owner: int = _drop_owner(id)
+	if owner == 0:
+		return
+	var shown: int = state
+	state = owner
+	card_swipe(SWIPE_PX, now_ms)
+	state = shown
+
+
+func drop_field(id: Variant, text: String) -> void:
+	if _drop_owner(id) == 4 and bool(Teach.card(self).get("field", false)):
+		card_field = text
+
+
 # --- the card (extras.ts drawComponent / raise / accept / dismiss) ----------------------
 
 ## The state's component. Shown only with a model and a card the ring raised
@@ -876,7 +970,7 @@ func card_view() -> Dictionary:
 		if not own.is_empty():
 			return own
 	if not override.is_empty():
-		return {"visible": true, "kind": "choice", "text": String(override["text"]), "accept": String(override["accept"]),
+		return {"visible": true, "kind": String(override.get("kind", "choice")), "text": String(override["text"]), "accept": String(override["accept"]),
 			"dismiss": String(override["dismiss"]), "field": false}
 	var card: Variant = tick.get("card")
 	var visible: bool = has_voice() and card != null and not folded.get(state, false)

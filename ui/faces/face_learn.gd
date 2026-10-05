@@ -54,13 +54,19 @@ func _word(name: String) -> String:
 	return "" if words.is_empty() else words[0].left(8)
 
 
-func swipe_mode(p: Vector2) -> String:
-	return "pan" if p.distance_to(size / 2.0) <= side() / 2.0 else ""
+func swipe_mode(_p: Vector2) -> String:
+	return ""
 
 
-func pan(delta: Vector2) -> void:
-	pan_offset = (pan_offset + delta).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
-	show_view(view, u)
+func pan(r: Dictionary) -> bool:
+	var origin: Vector2 = r.get("origin", Vector2.ZERO)
+	var radius: float = origin.distance_to(size / 2.0)
+	if (view.get("cells", []) as Array).is_empty() or radius < 51.0 * cell_unit() or radius > side() / 2.0:
+		return false
+	if String(r.get("phase", "")) != "cancel":
+		pan_offset = (pan_offset + Vector2(r.get("step", Vector2.ZERO))).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
+		show_view(view, u)
+	return true
 
 
 ## The kit draws the planned handles; placement happens only in build.

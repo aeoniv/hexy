@@ -87,68 +87,62 @@ func touch_rect() -> Rect2:
 # --- drawing -------------------------------------------------------------------------
 
 ## Draws the handle on `ci` (call it inside that item's draw).
-func draw(ci: CanvasItem) -> void:
+## The same geometry and state plan drives drawing and headless checks.
+func plan() -> Array[Dictionary]:
+	var ops: Array[Dictionary] = []
 	var w: float = size.x * u
 	var h: float = size.y * u
 	var outer: PackedVector2Array = shape(centre, w, h)
 	var rim_w: float = Kit.W_HEX * u
-	var inset: PackedVector2Array = shape(centre, w, h, rim_w / 2.0)
-	var fade: float = Kit.HEX_DIM_OPACITY if mode == Mode.DIM else 1.0
 	if glow.a > 0.0:
-		_glow(ci, outer, glow, 12.0 * u)
-	match mode:
-		Mode.FILLED:
-			ci.draw_colored_polygon(outer, fill)
-		Mode.DIM:
-			ci.draw_colored_polygon(outer, _faded(Kit.HEX_DIM, fade))
-		Mode.OUTLINED, Mode.DASHED:
-			if well:
-				ci.draw_colored_polygon(shape(centre, w, h, rim_w), Kit.WELL)
-	if level >= 0.0:
+		ops.append({"op": "glow", "pts": outer, "color": glow, "blur": 12.0 * u})
+	if mode == Mode.FILLED:
+		ops.append({"op": "fill", "pts": outer, "color": fill})
+	elif mode == Mode.DIM:
+		ops.append({"op": "fill", "pts": outer, "color": _faded(Kit.HEX_DIM, Kit.HEX_DIM_OPACITY)})
+	elif well:
+		ops.append({"op": "well", "pts": shape(centre, w, h, rim_w), "color": Kit.WELL})
+	if level > 0.0:
 		var cut: float = centre.y + h / 2.0 - clampf(level, 0.0, 1.0) * h
-		var body: PackedVector2Array = outer
-		if mode == Mode.OUTLINED or mode == Mode.DASHED:
-			body = shape(centre, w, h, rim_w)
+		var body: PackedVector2Array = shape(centre, w, h, rim_w) if mode in [Mode.OUTLINED, Mode.DASHED] else outer
 		var inside: PackedVector2Array = clip_below(body, cut)
-		if inside.size() >= 3 and level > 0.0:
-			ci.draw_colored_polygon(inside, level_color)
-	match mode:
-		Mode.OUTLINED:
-			Kit.outline(ci, inset, rim, rim_w)
-		Mode.DASHED:
-			Kit.outline(ci, inset, rim, rim_w, 4.0 * u, 3.0 * u)
+		if inside.size() >= 3:
+			ops.append({"op": "level", "pts": inside, "color": level_color})
+	if mode in [Mode.OUTLINED, Mode.DASHED]:
+		ops.append({"op": "rim", "pts": shape(centre, w, h, rim_w / 2.0), "color": rim,
+			"width": rim_w, "dash": 4.0 * u if mode == Mode.DASHED else 0.0, "gap": 3.0 * u})
 	if show_edges or not lit_edges.is_empty() or run_edge >= 0:
-		_draw_edges(ci, shape(centre, w, h, 1.0 * u))
-	if count > 0:
-		_draw_count(ci, h)
-	if word != "":
-		_draw_word(ci, w, h, fade)
-
-
-func _draw_edges(ci: CanvasItem, ring: PackedVector2Array) -> void:
-	for i in range(6):
-		var a: Vector2 = ring[i]
-		var b: Vector2 = ring[(i + 1) % 6]
-		if i == run_edge:
-			_edge_glow(ci, a, b, Color.WHITE, Kit.W_EDGE_RUN * u, 5.0 * u)
-		elif lit_edges.has(i):
-			_edge_glow(ci, a, b, Kit.EDGE_LIT, Kit.W_EDGE_LIT * u, 3.0 * u)
-		else:
-			ci.draw_line(a, b, Color(Kit.ACCENT, 0.3), Kit.W_EDGE * u, true)
-
-
-func _edge_glow(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, width: float, blur: float) -> void:
-	Kit.glow_line(ci, a, b, Kit.HEX_MATCH, width, blur)
-	ci.draw_line(a, b, color, width, true)
-
-
-## `count` cells, 2 x 2.5 px, in rows of 8 on a 3 px pitch above the top edge (.cs-count).
-func _draw_count(ci: CanvasItem, h: float) -> void:
+		var ring: PackedVector2Array = shape(centre, w, h, u)
+		for i in range(6):
+			var running: bool = i == run_edge
+			var lit: bool = lit_edges.has(i)
+			ops.append({"op": "edge", "i": i, "a": ring[i], "b": ring[(i + 1) % 6],
+				"color": Color.WHITE if running else (Kit.EDGE_LIT if lit else Color(Kit.ACCENT, 0.3)),
+				"width": (Kit.W_EDGE_RUN if running else (Kit.W_EDGE_LIT if lit else Kit.W_EDGE)) * u,
+				"blur": (5.0 if running else (3.0 if lit else 0.0)) * u})
 	for i in range(count):
-		var col: float = float(i % 8) - 3.5
-		var row: float = floorf(float(i) / 8.0)
-		var at: Vector2 = centre + Vector2(col * 3.0 * u, -h / 2.0 + (0.5 - row * 3.0) * u)
-		ci.draw_rect(Rect2(at - Vector2(1.0, 1.25) * u, Vector2(2.0, 2.5) * u), count_color)
+		var at: Vector2 = centre + Vector2((float(i % 8) - 3.5) * 3.0, -size.y / 2.0 + 0.5 - floorf(float(i) / 8.0) * 3.0) * u
+		ops.append({"op": "count", "rect": Rect2(at - Vector2(1.0, 1.25) * u, Vector2(2.0, 2.5) * u), "color": count_color})
+	return ops
+
+
+func draw(ci: CanvasItem) -> void:
+	for op in plan():
+		match op.op:
+			"fill", "well", "level":
+				ci.draw_colored_polygon(op.pts, op.color)
+			"glow":
+				_glow(ci, op.pts, op.color, op.blur)
+			"rim":
+				Kit.outline(ci, op.pts, op.color, op.width, op.dash, op.gap)
+			"edge":
+				if op.blur > 0.0:
+					Kit.glow_line(ci, op.a, op.b, Kit.HEX_MATCH, op.width, op.blur)
+				ci.draw_line(op.a, op.b, op.color, op.width, true)
+			"count":
+				ci.draw_rect(op.rect, op.color)
+	if word != "":
+		_draw_word(ci, size.x * u, size.y * u, Kit.HEX_DIM_OPACITY if mode == Mode.DIM else 1.0)
 
 
 func _draw_word(ci: CanvasItem, w: float, h: float, fade: float) -> void:

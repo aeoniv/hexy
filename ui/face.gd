@@ -22,6 +22,7 @@ extends Control
 ## The face takes no input (it is drawn into the cube's SubViewport); the
 ## cube reads every gesture and asks hit_at() what a tap landed on.
 
+const HexHandle = preload("res://ui/hex_handle.gd")
 const Kit = preload("res://ui/kit.gd")
 
 var items: Array[Dictionary] = []
@@ -186,38 +187,19 @@ func hit(r: Rect2, action: Dictionary) -> void:
 	hits.append({"rect": r, "action": action})
 
 
-## extras.ts empty(): the absent drawing behind (drawn by the caller), then
-## .fc-missing (600 11px/1.3 mono, muted, max 70 %) and the .fc-act button
-## (min-height 30, padding 0 12, radius 10, accent border, 600 11px mono),
-## gap 6, centred in the face (.fc-empty padding 10 %). Returns the button
-## rect (Rect2() when none).
-func missing(line_text: String, button: String, action: Dictionary, area: Rect2 = Rect2()) -> Rect2:
-	var a: Rect2 = Rect2(Vector2.ZERO, size) if area.size == Vector2.ZERO else area
-	var inner_w: float = a.size.x * 0.8
-	var max_w: float = inner_w * 0.7
-	var fs: int = fpx(11)
-	var lh: float = 1.3 * 11.0 * u
-	var rows: PackedStringArray = Kit.fit(line_text, fs, max_w, 4, Kit.bold())
-	var btn_h: float = 30.0 * u
-	var btn_w: float = Kit.width_of(button, fs, Kit.bold()) + 24.0 * u + 2.0 * u
-	var total: float = rows.size() * lh + (6.0 * u + btn_h if button != "" else 0.0)
-	var top: float = a.position.y + (a.size.y - total) / 2.0
-	var cx: float = a.get_center().x
-	for i in range(rows.size()):
-		var tw: float = Kit.width_of(rows[i], fs, Kit.bold())
-		var r: Rect2 = Rect2(Vector2(cx - tw / 2.0, top + i * lh), Vector2(tw, lh))
-		items.append({"type": "text", "rect": r, "text": rows[i], "size": fs, "color": Kit.MUTED, "font": Kit.bold(),
-			"base": r.position.y + (lh - Kit.bold().get_height(fs)) / 2.0 + Kit.bold().get_ascent(fs)})
+## An absent face may offer a handle; its explanation belongs in the chat.
+func missing(_line_text: String, button: String, action: Dictionary, area: Rect2 = Rect2()) -> Rect2:
 	if button == "":
 		return Rect2()
-	var br: Rect2 = Rect2(Vector2(cx - btn_w / 2.0, top + rows.size() * lh + 6.0 * u), Vector2(btn_w, btn_h))
-	button_at(br, button, action)
+	var a: Rect2 = Rect2(Vector2.ZERO, size) if area.size == Vector2.ZERO else area
+	var br := Rect2(a.get_center() - HexHandle.HANDLE * u / 2.0, HexHandle.HANDLE * u)
+	button_at(br, "", action)
 	return br
 
 
-## A .fc-act button: transparent, accent border 1 px, radius 10, accent text.
+## A hexagon action handle.
 func button_at(br: Rect2, label_text: String, action: Dictionary) -> void:
-	box(br, Color(0, 0, 0, 0), Kit.ACCENT, 1.0 * u, 10.0 * u)
+	poly(HexHandle.shape(br.get_center(), br.size.x, br.size.y), Color(0, 0, 0, 0), Kit.ACCENT, 1.0 * u)
 	var fs: int = fpx(11)
 	items.append({"type": "text", "rect": br, "text": label_text, "size": fs, "color": Kit.ACCENT, "font": Kit.bold(),
 		"base": br.get_center().y + (Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0,

@@ -45,6 +45,7 @@ func _initialize() -> void:
 
 
 func _check(ok: bool, name: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + name)
 	if not ok:
 		failed = true
 		push_error(name)

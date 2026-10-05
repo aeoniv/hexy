@@ -174,6 +174,7 @@ func _test_votes() -> void:
 	var m = _model({"seats": {"human": {"seat": 3, "margin": 0.3, "present": true}, "hexy": {"seat": 7, "margin": 0.34, "present": true}}})
 	var v: Dictionary = m.frame_view()["votes"]
 	var marks: Dictionary = Geo.seat_marks(v["human"], v["hexy"])
+	check(v.human == {"seat": 3, "margin": 0.3, "present": true} and not v.hexy.has("score"), "votes: gate and measured margin pass unchanged, no synthetic score")
 	check(absf(float(marks["human"]) - 0.615) < 1e-6 and absf(float(marks["hexy"]) - 0.637) < 1e-6,
 		"votes: (3, .3) / (7, .34) light at 0.615 / 0.637 [14]")
 	var m2 = _model({"seats": {"human": {"seat": null, "margin": 0.0, "present": false}, "hexy": {"seat": 4, "margin": 1.0, "present": true}}})

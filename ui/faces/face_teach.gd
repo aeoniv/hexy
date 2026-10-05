@@ -49,13 +49,19 @@ func build(data: Dictionary) -> void:
 			"rect": Rect2(point - Vector2.ONE * 2.5 * cu, Vector2.ONE * 5.0 * cu)})
 
 
-func swipe_mode(p: Vector2) -> String:
-	return "pan" if p.distance_to(size / 2.0) <= side() / 2.0 else ""
+func swipe_mode(_p: Vector2) -> String:
+	return ""
 
 
-func pan(delta: Vector2) -> void:
-	pan_offset = (pan_offset + delta).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
-	show_view(view, u)
+func pan(r: Dictionary) -> bool:
+	var origin: Vector2 = r.get("origin", Vector2.ZERO)
+	var radius: float = origin.distance_to(size / 2.0)
+	if (view.get("sources", []) as Array).is_empty() or radius < 51.0 * cell_unit() or radius > side() / 2.0:
+		return false
+	if String(r.get("phase", "")) != "cancel":
+		pan_offset = (pan_offset + Vector2(r.get("step", Vector2.ZERO))).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
+		show_view(view, u)
+	return true
 
 
 ## The kit draws the planned handles; placement happens only in build.

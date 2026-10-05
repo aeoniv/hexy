@@ -94,7 +94,7 @@ static func _record_hint(m: Object, st: String, senses: Array) -> String:
 ## A finished recording asks its name; a refused Save keeps the backend's
 ## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:
-	if m._dict("teach").get("state") == "finished":
+	if m._dict("teach").get("state") == "finished" and not m.folded.get(4, false):
 		view(m)
 		return {"visible": true, "kind": "name", "text": "%s: %d steps" % [m.card_field, int(m._dict("teach").get("steps", 0))],
 			"accept": "Save", "dismiss": "Discard", "field": true, "why": (m.SAVING % m.saving) if m.saving != "" else m.teach_why}
@@ -122,6 +122,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 					return {}
 				m.set_meta("teach_saving", false)
 				m.set_meta("teach_proposed", false)
+				m.folded.erase(4)
 				var result: Dictionary = m._do_reason("teach_start", {"senses": senses}, now_ms)
 				m.set_meta("teach_failed", not bool(result.ok))
 		"teach_finish":

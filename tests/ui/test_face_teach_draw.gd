@@ -65,10 +65,10 @@ func cycle(f: Control, unit: float, width: int, refuse: bool) -> void:
 	m.turn_until_ms = 0
 	show(f, m, unit, "idle", width)
 	var start: Vector2 = f.items[2].handle.centre
-	f.pan(Vector2(8, 0))
+	f.pan({"origin": f.size / 2.0 + Vector2(60, 0) * f.cell_unit(), "step": Vector2(8, 0)})
 	check(f.items[2].handle.centre.distance_to(start + Vector2(8, 0)) < 0.01
 		and f.hit_at(f.items[2].handle.centre).do == "chip", "04 pan moves the source and its hit")
-	f.pan(Vector2(-8, 0))
+	f.pan({"origin": f.size / 2.0 + Vector2(60, 0) * f.cell_unit(), "step": Vector2(-8, 0)})
 	show(f, m, unit, "idle", width)
 	var chip: Array = f.hits.filter(func(h): return h.action.get("sense") == "body")
 	check(not chip.is_empty(), "04 Body source has a hit")
