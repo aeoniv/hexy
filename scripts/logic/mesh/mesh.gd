@@ -61,14 +61,14 @@ func local_to_room(instant_ms: float) -> Variant:
 ## Ring: read each tick. Journal: drain once. Company: a level with its start
 ## key, so the wiring feeds once per gathering rather than once per frame.
 func gathering() -> Dictionary:
-	return wmn.gathering() if started and wmn != null else {"gathered": false, "who": [], "count": 0, "since_ms": null, "figure": null}
+	return wmn.gathering() if started and wmn != null else {"gathered": false, "who": [], "count": 0, "since_ms": null, "figure": null, "clock_base": Clock.BASE, "clock_id": ""}
 
 func take_gatherings() -> Array:
 	return wmn.take_gatherings() if started and wmn != null else []
 
 func gathering_company() -> Dictionary:
 	var g := gathering()
-	return {"active": g.gathered, "since_ms": g.since_ms}
+	return {"active": g.gathered, "since_ms": g.since_ms, "clock_base": g.clock_base, "clock_id": g.clock_id}
 # End B11 facade block.
 
 ## ON LINKING (the hooks; this slice connects nothing to them): a Hexy linked

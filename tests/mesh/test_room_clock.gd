@@ -28,6 +28,7 @@ func _initialize() -> void:
 	var shifted: Dictionary = _simulation([order[1], order[2], order[3]], 72000000, false)
 	check(baseline.offsets == relabelled.offsets, "relabelling phones leaves every directed offset unchanged")
 	check(baseline.offsets == shifted.offsets, "shifting every clock by 20 hours leaves every offset unchanged")
+	_jump_controls()
 	Keys.release(scratch)
 	Clock.use(null)
 	check(checks >= 35, "all clock sections executed")
@@ -112,6 +113,7 @@ func _simulation(keys: Array, shift: int, transitions: bool) -> Dictionary:
 
 func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 	var offsets: Array = []
+	var bounds: Array = []
 	var error: float = 0.0
 	var rms: float = 0.0
 	var ready: int = 0
@@ -119,8 +121,10 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 	for i in range(3):
 		air.use_phone(i, at)
 		var row: Array = []
+		var bound_row: Array = []
 		for j in range(3):
 			if i == j:
+				bound_row.append(0.0)
 				row.append(0)
 				continue
 			var reading: Dictionary = phones[i].clock_for(phones[j].my_id())
@@ -128,6 +132,7 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 				absent += 1
 				row.append(null)
 				continue
+			bound_row.append(float(reading.error_bound_ms))
 			var want: int = air.local_ms(j, at) - air.local_ms(i, at)
 			var delta: float = absf(float(reading.offset_ms) - want)
 			error = maxf(error, delta)
@@ -135,6 +140,7 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 			ready += 1 if reading.ready else 0
 			row.append(reading.offset_ms)
 		offsets.append(row)
+		bounds.append(bound_row)
 	check(absent == 0, "offset to each direct phone is present at %d s" % (at / 1000))
 	if absent != 0:
 		return {"offsets": offsets}
@@ -145,8 +151,12 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 	var cycle: float = absf(float(offsets[0][1] + offsets[1][2] + offsets[2][0]))
 	# 4 ms maximum half-asymmetry + <2 ms median drift lag + 1 ms rounding.
 	check(error <= 7.0 and (at < 60000 or ready == 6), "offsets within 7 ms budget; all ready by 60 s (%d s)" % (at / 1000))
-	check(anti <= 2.0 * error + 1.0 and cycle <= 3.0 * error + 1.0,
-		"opposite offsets and triangle close within measured errors at %d s" % (at / 1000))
+	for i in range(3):
+		for j in range(i + 1, 3):
+			check(absf(float(offsets[i][j] + offsets[j][i])) <= bounds[i][j] + bounds[j][i],
+				"antisymmetry within stated bounds at %d s" % (at / 1000))
+	check(cycle <= bounds[0][1] + bounds[1][2] + bounds[2][0],
+		"triangle within stated bounds at %d s" % (at / 1000))
 	var instants: Array = []
 	for i in range(3):
 		air.use_phone(i, at)
@@ -157,6 +167,9 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 			check(gathering.gathered and gathering.count == 3 and gathering.who.size() == 3,
 				"three real mesh stacks sense the same direct gathering")
 			check(events.size() == (1 if at == 60000 else 0), "gathering start is delivered once across mesh ticks")
+			check(gathering.get("clock_base") == Clock.BASE and gathering.get("clock_id") == phones[i].my_id()
+				and phones[i].gathering_company().get("clock_base") == Clock.BASE,
+				"mesh gathering and company expose local clock provenance")
 			check(gathering.figure == null, "clock-only peers do not invent figures for the journal")
 		if room.ready:
 			instants.append(float(room.instant_ms))
@@ -205,6 +218,7 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 			step = maxf(step, absf(float(value) - float(before[i]) - (air.local_ms(i, 620000) - air.local_ms(i, 600000))))
 	check(step <= 20.001, "join correction obeys 1 ms/s slew, no epoch jump")
 	print("MEASURE join_bias_change_over_20s_ms=%.3f" % step)
+	air.use_phone(3, 620000)
 	var root: String = String(fourth.room_time().epoch)
 	check(root == phones[0].my_id() and fourth.my_id() < root, "a lower-id arrival adopts the established room epoch")
 	var departing: int = -1
@@ -281,3 +295,58 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 		for event in events:
 			ends += 1 if event.kind == "end" else 0
 		check(not phones[i].gathering().gathered and ends == 1, "mesh triangle becoming a line ends gathering once after grace")
+
+
+func _jump_controls() -> void:
+	# Actual facade and injected Clock; no second system-time reader.
+	for jump in [1000, -1000, 2000, -2000]:
+		var clock = Clock.fake(10000)
+		Clock.use(clock)
+		var mesh = MeshScript.new()
+		mesh.wmn = MeshScript.WmnScript.new()
+		mesh.started = true
+		mesh.wmn._started = true
+		var c = mesh.wmn.room_clock
+		c.reset("a")
+		# Tick establishes the production clock observer via the public read.
+		mesh.room_time()
+		for i in range(4):
+			clock.advance_ms(2000)
+			var now: int = clock.ticks_ms()
+			c.beacon(now, ["b", "c"])
+			for who in ["b", "c"]:
+				c.receive(who, {"s": now + 10, "e": {"a": [now, now + 10]},
+					"room": {"epoch": "a", "bias_ms": 0.0}}, now + 20)
+			clock.advance_ms(20)
+			c.discipline(["a", "b", "c"], clock.ticks_ms())
+		check(mesh.room_time().ready, "jump control begins with a ready room")
+		var old_stamp: int = clock.ticks_ms() - 20
+		if absi(jump) == 1000:
+			clock.set_wall_ms(clock.wall_ms() + jump)
+		else:
+			clock._fake_ticks_us += jump * 1000
+		check(mesh.local_to_room(float(clock.ticks_ms())) == null and mesh.room_to_local(18000.0) == null,
+			"clock jump revokes conversions before a tick or delivery")
+		var state: Dictionary = mesh.room_time()
+		check(not state.ready and state.instant_ms == null and c.offset("b", clock.ticks_ms()).is_empty(),
+			"clock jump clears pre-jump offsets and room instant immediately")
+		check(not c.receive("b", {"s": old_stamp + 11, "e": {"a": [old_stamp, old_stamp + 10]}}, clock.ticks_ms()),
+			"a delayed pre-jump echo cannot seed the new history")
+		if jump == -2000:
+			clock.advance_ms(old_stamp - clock.ticks_ms())
+			check(c.beacon(clock.ticks_ms(), ["b", "c"]).is_empty(),
+				"backwards ticks cannot reuse a pre-jump sent stamp")
+		for i in range(4):
+			clock.advance_ms(2000)
+			var now: int = clock.ticks_ms()
+			c.beacon(now, ["b", "c"])
+			for who in ["b", "c"]:
+				c.receive(who, {"s": now + 10, "e": {"a": [now, now + 10]},
+					"room": {"epoch": "a", "bias_ms": 0.0}}, now + 20)
+			clock.advance_ms(20)
+			c.discipline(["a", "b", "c"], clock.ticks_ms())
+			check(mesh.room_time().ready == (i == 3), "only four fresh post-jump rounds rebuild readiness")
+		mesh.started = false
+		mesh.wmn._started = false
+		mesh.wmn.free()
+		mesh.wmn = null

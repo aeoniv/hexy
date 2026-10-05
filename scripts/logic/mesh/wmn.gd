@@ -397,7 +397,7 @@ func request_clock(who: String) -> bool:
 
 # B11 room-clock block: all new wire handling stays beside send_chirp.
 const RoomClockScript := preload("res://scripts/logic/mesh/room_clock.gd")
-var room_clock = RoomClockScript.new()
+var room_clock = RoomClockScript.new(true)
 var _clock_session: int = -1
 var _gathering: Dictionary = {}
 var _gathering_events: Array = []
@@ -481,7 +481,8 @@ func room_time() -> Dictionary:
 
 
 func gathering() -> Dictionary:
-	return {"gathered": bool(_gathering.get("gathered", false)) if _started else false,
+	return {"clock_base": Clock.BASE, "clock_id": fabric_id(),
+		"gathered": bool(_gathering.get("gathered", false)) if _started else false,
 		"who": _gathering.get("who", []).duplicate() if _started else [],
 		"count": int(_gathering.get("count", 0)) if _started else 0,
 		"since_ms": _gathering.get("since_ms") if _started else null,

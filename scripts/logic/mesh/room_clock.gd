@@ -6,12 +6,54 @@ const PERIOD_MS := 2000
 const FRESH_MS := Chirp.ROUND_FRESH_MS
 const SLEW_MS_PER_SECOND := 1.0
 
+var _watch_clock: bool = false
+var _clock_seen: bool = false
+var _clock_ticks: int = 0
+var _clock_gap_low: int = 0
+var _clock_gap_high: int = 0
+
+
+func _init(watch_clock: bool = false) -> void:
+	_watch_clock = watch_clock
+
+
+## Both references come from the one handed-in Clock. Bracket the wall read
+## so scheduling between reads cannot look like a jump; allow 2 ms rounding.
+## A changed wall/tick relationship (or backwards ticks) discards every round,
+## sent echo and mapping before any read, delivery or advertisement can use it.
+func _observe_clock() -> void:
+	if not _watch_clock:
+		return
+	var clock: Clock = Clock.the()
+	var before: int = clock.ticks_ms()
+	var wall: int = clock.wall_ms()
+	var after: int = clock.ticks_ms()
+	var low: int = wall - after - 2
+	var high: int = wall - before + 2
+	if _clock_seen and (before < _clock_ticks or low > _clock_gap_high or high < _clock_gap_low):
+		# Do not reuse a pre-jump stamp after backwards ticks: a delayed old
+		# echo must never match a newly sent stamp with the same integer.
+		var last_sent: int = _last_sent
+		reset(id)
+		_last_sent = last_sent
+		_next = maxi(before, last_sent + 1)
+	if not _clock_seen:
+		_clock_gap_low = low
+		_clock_gap_high = high
+	else:
+		_clock_gap_low = maxi(_clock_gap_low, low)
+		_clock_gap_high = mini(_clock_gap_high, high)
+	_clock_ticks = after
+	_clock_seen = true
+
+
 var id: String = ""
 var _sent: Dictionary = {}
 var _heard: Dictionary = {}
 var _peers: Dictionary = {}
 var _used: Dictionary = {}
 var _advertised: Dictionary = {}
+var _last_sent: int = -1
 var _next: int = -1
 var _epoch: String = ""
 var _bias: float = 0.0
@@ -21,12 +63,14 @@ var _members: Array = []
 
 func reset(who: String) -> void:
 	id = who
+	_clock_seen = false
 	_sent.clear()
 	_heard.clear()
 	_peers.clear()
 	_used.clear()
 	_advertised.clear()
 	_next = -1
+	_last_sent = -1
 	_epoch = ""
 	_bias = 0.0
 	_updated = -1
@@ -41,6 +85,7 @@ func forget(who: String) -> void:
 
 
 func prune(direct: Array, now: int) -> void:
+	_observe_clock()
 	for who in _heard.keys():
 		if not direct.has(who) or now - int(_heard[who][1]) > FRESH_MS:
 			forget(who)
@@ -56,6 +101,7 @@ func beacon(now: int, direct: Array) -> Dictionary:
 		return {}
 	_next = now + PERIOD_MS
 	_sent[now] = true
+	_last_sent = now
 	var echo: Dictionary = {}
 	for who in _heard:
 		echo[who] = _heard[who].duplicate()
@@ -65,6 +111,7 @@ func beacon(now: int, direct: Array) -> Dictionary:
 ## Already signature-checked by MeshFabric. Missing or stale echoes invalidate
 ## the peer's offset immediately; a new one-way stamp is only saved to echo.
 func receive(who: String, packet: Dictionary, now: int) -> bool:
+	_observe_clock()
 	var stamp: int = int(packet.s)
 	if _heard.has(who) and stamp <= int(_heard[who][0]):
 		return false
@@ -95,6 +142,7 @@ func receive(who: String, packet: Dictionary, now: int) -> bool:
 
 
 func offset(who: String, now: int) -> Dictionary:
+	_observe_clock()
 	return _peers[who].reading(now) if _peers.has(who) else {}
 
 
@@ -103,6 +151,7 @@ func offset(who: String, now: int) -> Dictionary:
 ## its original phone leaving: remaining clocks carry the same virtual base.
 ## Subsequent corrections slew, so membership cannot step an existing clock.
 func discipline(members: Array, now: int) -> void:
+	_observe_clock()
 	_members = members.duplicate()
 	var elapsed: int = maxi(0, now - _updated) if _updated >= 0 else 0
 	_updated = now
@@ -146,10 +195,12 @@ func discipline(members: Array, now: int) -> void:
 
 
 func advertisement() -> Dictionary:
+	_observe_clock()
 	return {} if _epoch == "" else {"epoch": _epoch, "bias_ms": _bias}
 
 
 func status(now: int) -> Dictionary:
+	_observe_clock()
 	var ready: bool = _epoch != "" and _members.size() >= 3 and _members.has(id)
 	var error: float = 0.0
 	for who in _members:

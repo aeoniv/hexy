@@ -34,6 +34,17 @@ func _initialize() -> void:
 	state = R.gather(nodes, links, "a", 2000, state)
 	check(state.gathered and state.since_ms == 0 and state.count == 3 and state.events.size() == 1,
 		"gathering opens once with members, count and evidence start")
+	check(state.get("clock_base") == Clock.BASE and state.get("clock_id") == "a",
+		"gathering result names this phone's engine clock")
+	check(state.events[0].get("clock_base") == Clock.BASE and state.events[0].get("clock_id") == "a",
+		"start record names this phone's engine clock")
+	var relayed: Array = nodes.duplicate(true)
+	relayed[2]["direct"] = false
+	var left: Dictionary = R.gather(relayed, [["a", "b"], ["b", "c"]], "a", 2001, state)
+	check(not left.gathered and not left.who.has("c") and left.events.size() == 1,
+		"newly relay-only member leaves immediately without edge grace")
+	check(left.events.size() == 1 and left.events[0].get("clock_base") == Clock.BASE
+		and left.events[0].get("clock_id") == "a", "end record names this phone's engine clock")
 	state = R.gather(nodes, links, "a", 3000, state)
 	check(state.events.is_empty(), "steady gathering does not repeat its start")
 	var blink: Array = [["a", "b"], ["a", "c"]]

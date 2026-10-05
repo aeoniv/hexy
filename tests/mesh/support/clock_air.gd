@@ -17,7 +17,7 @@ func local_ms(index: int, at: int) -> int:
 
 
 func use_phone(index: int, at: int) -> void:
-	Clock.use(Clock.fake(local_ms(index, at)))
+	Clock.use(Clock.fake(local_ms(index, at), 1790000000000 + local_ms(index, at)))
 
 
 func _send(from: Link, json: String) -> void:

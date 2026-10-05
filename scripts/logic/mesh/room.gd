@@ -235,6 +235,8 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 	var state: Dictionary = previous.duplicate(true)
 	if state.is_empty():
 		state = {"gathered": false, "who": [], "count": 0, "since_ms": null, "figure": null}
+	state["clock_base"] = Clock.BASE
+	state["clock_id"] = me
 	state["events"] = []
 	var edges: Dictionary = state.get("edges", {})
 	var rows: Dictionary = state.get("rows", {})
@@ -251,7 +253,7 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 	var kept: Array = []
 	var used: Dictionary = {me: true}
 	for key in edges.keys():
-		if now - int(edges[key].seen) >= LINK_GRACE_MS:
+		if not current.has(edges[key].pair[0]) or not current.has(edges[key].pair[1]) or now - int(edges[key].seen) >= LINK_GRACE_MS:
 			edges.erase(key)
 		else:
 			kept.append(edges[key].pair)
@@ -272,7 +274,7 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 			if now - int(state.pending_since) >= GATHER_HOLD_MS:
 				active = true
 				state["since_ms"] = int(state.pending_since)
-				state.events.append({"kind": "start", "since_ms": state.since_ms, "at_ms": now,
+				state.events.append({"kind": "start", "clock_base": Clock.BASE, "clock_id": me, "since_ms": state.since_ms, "at_ms": now,
 					"who": group.duplicate(), "count": group.size(), "figure": others_figure(rows.values(), group, me)})
 		if active:
 			state["who"] = group.duplicate()
@@ -281,7 +283,7 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 	else:
 		state["pending"] = []
 		if active:
-			state.events.append({"kind": "end", "since_ms": state.since_ms, "at_ms": now,
+			state.events.append({"kind": "end", "clock_base": Clock.BASE, "clock_id": me, "since_ms": state.since_ms, "at_ms": now,
 				"who": state.who.duplicate(), "count": state.count, "figure": state.get("figure")})
 		active = false
 		state["since_ms"] = null
