@@ -48,8 +48,9 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 		])
 
 	## WHAT NEARBY NEEDS ON EACH ANDROID VERSION (step B6), each declared here
-	## and nowhere else, uncapped, each named with its reason in
-	## tests/android/test_android_manifest.gd:
+	## and nowhere else, each named with its reason in
+	## tests/android/test_android_manifest.gd, uncapped but for the three of
+	## Android 10 and 11:
 	##   BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT   Android 12+: to be found by and
 	##       to link with the phones near (the "Nearby devices" group, one dialog);
 	##   BLUETOOTH_SCAN, neverForLocation        Android 12+: to find them; the
@@ -61,10 +62,18 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 	##       switches the Wi-Fi radio for a direct link between two phones;
 	##   ACCESS_NETWORK_STATE                    no dialog: play-services-nearby's
 	##       own manifest asks for it; declared here so it is named once.
-	## Never ACCESS_FINE_LOCATION (D33): on Android 11 and older Nearby needs it,
-	## so there the mesh says it is absent (IxMesh.kt). Never background
-	## location, never the legacy BLUETOOTH / BLUETOOTH_ADMIN (Android 11 and
-	## older only, where the mesh does not run).
+	##   ACCESS_FINE_LOCATION, maxSdkVersion 30   Android 10 and 11 only: Nearby
+	##       rides on precise location there (the original's IxMesh.kt, D89);
+	##       for linking only, no place is read from it. The cap keeps it off
+	##       every phone on Android 12 or newer, where coarse place stays coarse
+	##       (D33). ACCESS_COARSE_LOCATION is NOT declared again here: ixloc
+	##       declares it once, uncapped, and a second, capped line would be a
+	##       duplicate the merger refuses or folds into one capped line, which
+	##       would take coarse place from every newer phone (the original's own
+	##       capped-location bug, its addons/ixmesh/export_plugin.gd);
+	##   BLUETOOTH, BLUETOOTH_ADMIN, maxSdkVersion 30   no dialog: the Bluetooth
+	##       radio Nearby uses on Android 10 and 11, before the trio above.
+	## Never background location.
 	## The neverForLocation flags are load-bearing, not decoration (verified on a
 	## Fold 4, API 35, in the original: without them startDiscovery() fails with
 	## MISSING_PERMISSION_ACCESS_COARSE_LOCATION).
@@ -80,6 +89,12 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 		<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 		<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
 			android:usesPermissionFlags="neverForLocation" />
+		<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
+			android:maxSdkVersion="30" />
+		<uses-permission android:name="android.permission.BLUETOOTH"
+			android:maxSdkVersion="30" />
+		<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
+			android:maxSdkVersion="30" />
 		"""
 
 	## (B6) play-services-nearby brings an exported service for exposure

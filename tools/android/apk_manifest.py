@@ -73,7 +73,7 @@ def _decode(name: str, raw: str) -> str:
     m = QUOTED_RE.match(raw)
     if m:
         return re.sub(r"\\(.)", r"\1", m.group(1))
-    value = raw.strip()
+    value = re.sub(r"^\(type 0x[0-9a-fA-F]+\)", "", raw.strip())
     try:
         num = int(value, 16) if value.lower().startswith("0x") else int(value)
     except ValueError:
@@ -90,6 +90,8 @@ def _decode(name: str, raw: str) -> str:
         return _flags(num, PERMISSION_FLAGS)
     if name == "android:foregroundServiceType":
         return _flags(num, FGS_TYPES)
+    if name == "android:maxSdkVersion":
+        return str(num)  # (b6w) the API level as written, whether dumped as 30 or 0x1e
     return value
 
 

@@ -7,7 +7,8 @@ extends SceneTree
 ## in the final, merged Android manifest that raises a system dialog maps to a
 ## reader that ships in this build, and the reverse; the normal permissions are
 ## exactly the named allow-list; each permission is declared in exactly one
-## place; no maxSdkVersion caps one; never activity recognition, background
+## place; no maxSdkVersion caps one but where its row in READERS names the
+## cap (b6w: the mesh's three of Android 10 and 11); never activity recognition, background
 ## location, storage or HIGH_SAMPLING_RATE_SENSORS; no foreground service and
 ## no notifications until B13. What "ships" means is read, not restated: a
 ## plugin ships when project.godot turns it on (ixmnn from B2, ixloc from B3,
@@ -44,8 +45,12 @@ extends SceneTree
 ## the Nearby devices group (BLUETOOTH_ADVERTISE, BLUETOOTH_CONNECT,
 ## BLUETOOTH_SCAN neverForLocation; NEARBY_WIFI_DEVICES neverForLocation from
 ## Android 13) and three with no dialog (ACCESS_WIFI_STATE, CHANGE_WIFI_STATE,
-## ACCESS_NETWORK_STATE). Never FINE location (on Android 11 and older Nearby
-## needs it, so the mesh is absent there) and never background location.
+## ACCESS_NETWORK_STATE). Never background location.
+## (b6w, D89) Android 10 and 11 link too: Nearby rides on precise location
+## there, so ixmesh declares ACCESS_FINE_LOCATION with maxSdkVersion 30 (and
+## the legacy BLUETOOTH and BLUETOOTH_ADMIN, no dialog, same cap). The cap is
+## the rule: the same line without it is refused, so no phone on Android 12 or
+## newer ever holds precise location (coarse place stays coarse, D33).
 ## play-services-nearby's exposure-notification service is removed
 ## (addons/ixmesh/export_plugin.gd); the Play services entries it shares with
 ## play-services-location may come with either plugin.
@@ -98,6 +103,16 @@ const READERS: Dictionary = {
 	"android.permission.ACCESS_NETWORK_STATE": {"dialog": false, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd",
 		"reader": "the mesh (D35): play-services-nearby's own manifest asks for it; named once here"},
+	# (b6w, D89) Android 10 and 11 only: each capped at API 30 ("max_sdk").
+	"android.permission.ACCESS_FINE_LOCATION": {"dialog": true, "plugin": "ixmesh",
+		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
+		"reader": "the mesh (D35) on Android 10 and 11: Nearby rides on precise location there (D89); for linking only, no place read from it"},
+	"android.permission.BLUETOOTH": {"dialog": false, "plugin": "ixmesh",
+		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
+		"reader": "the mesh (D35) on Android 10 and 11: the Bluetooth radio Nearby uses there"},
+	"android.permission.BLUETOOTH_ADMIN": {"dialog": false, "plugin": "ixmesh",
+		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
+		"reader": "the mesh (D35) on Android 10 and 11: Nearby switches the Bluetooth radio there"},
 }
 ## (B6) The Nearby devices group: what Allow all must ask for once the mesh ships.
 const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE",
@@ -108,7 +123,6 @@ const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTI
 const NEVER: Dictionary = {
 	"android.permission.ACTIVITY_RECOGNITION": "no reader of the step sensors ships",
 	"android.permission.ACCESS_BACKGROUND_LOCATION": "never: background location",
-	"android.permission.ACCESS_FINE_LOCATION": "coarse place only (D33)",
 	"android.permission.READ_EXTERNAL_STORAGE": "never: storage (a song is picked with the phone's file picker)",
 	"android.permission.WRITE_EXTERNAL_STORAGE": "never: storage",
 	"android.permission.MANAGE_EXTERNAL_STORAGE": "never: storage",
@@ -227,8 +241,10 @@ func _source_half(on: PackedStringArray) -> void:
 		check(where.size() == 1, "%s is declared in exactly one place %s" % [p.trim_prefix(AP), str(sources)])
 		for w in where:
 			var attrs: Dictionary = (w as Dictionary)["attrs"]
-			check(not attrs.has("android:maxSdkVersion"),
-				"%s in %s carries no maxSdkVersion" % [p.trim_prefix(AP), String((w as Dictionary)["source"])])
+			var cap := String((READERS.get(p, {}) as Dictionary).get("max_sdk", ""))
+			check(String(attrs.get("android:maxSdkVersion", "")) == cap,
+				"%s in %s carries %s" % [p.trim_prefix(AP), String((w as Dictionary)["source"]),
+					"no maxSdkVersion" if cap == "" else "its cap, maxSdkVersion " + cap])
 		var module := String(((where[0] as Dictionary)).get("module", ""))
 		var ships := module == "" or on.has(module)
 		if not ships:
@@ -292,9 +308,15 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 			"(B6) play-services-nearby's exposure-notification service, had it ridden in, is refused")
 		var noflag := _fixture(on, "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" />", "BLUETOOTH_SCAN")
 		check(_has(_merged_problems(noflag, on), "neverForLocation"), "(B6) BLUETOOTH_SCAN without neverForLocation is refused")
-		var fine := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />", "")
-		check(_has(_merged_problems(fine, on), "ACCESS_FINE_LOCATION"),
-			"(B6) FINE location, which Nearby wants on Android 11 and older, is refused")
+		var fine := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />", "ACCESS_FINE_LOCATION")
+		check(_has(_merged_problems(fine, on), "ACCESS_FINE_LOCATION lacks maxSdkVersion=30"),
+			"(b6w) FINE location without its cap (it would reach every phone on Android 12 or newer) is refused")
+		var fine31 := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" android:maxSdkVersion=\"31\" />", "ACCESS_FINE_LOCATION")
+		check(_has(_merged_problems(fine31, on), "ACCESS_FINE_LOCATION"),
+			"(b6w) FINE location capped anywhere but at 30 (Android 11) is refused")
+		var bt := _fixture(on, "<uses-permission android:name=\"android.permission.BLUETOOTH\" />", "BLUETOOTH")
+		check(_has(_merged_problems(bt, on), "BLUETOOTH lacks maxSdkVersion=30"),
+			"(b6w) the legacy BLUETOOTH without its cap is refused")
 		var mesh_only := PackedStringArray(["ixmnn", "ixmesh"])
 		var gms_mesh := _fixture(mesh_only, "", "").replace("</application>",
 			"<activity android:name=\"com.google.android.gms.common.api.GoogleApiActivity\" android:exported=\"false\" />"
@@ -417,8 +439,10 @@ func _fixture(on: PackedStringArray, extra: String, drop: String) -> String:
 		if drop != "" and p == AP + drop:
 			continue
 		var flags := String((READERS[p] as Dictionary).get("flags", ""))
-		perms += "<uses-permission android:name=\"%s\"%s />\n" % [p,
-			"" if flags == "" else " android:usesPermissionFlags=\"%s\"" % flags]
+		var cap := String((READERS[p] as Dictionary).get("max_sdk", ""))
+		perms += "<uses-permission android:name=\"%s\"%s%s />\n" % [p,
+			"" if flags == "" else " android:usesPermissionFlags=\"%s\"" % flags,
+			"" if cap == "" else " android:maxSdkVersion=\"%s\"" % cap]
 	var meta := ""
 	for m in on:
 		var info := Plugins.describe(m)
@@ -464,7 +488,10 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 			bad.append("%s appears %d times" % [p, list.size()])
 		for attrs in list:
 			var a: Dictionary = attrs
-			if a.has("android:maxSdkVersion"):
+			var cap := String((READERS.get(p, {}) as Dictionary).get("max_sdk", ""))
+			if cap != "" and String(a.get("android:maxSdkVersion", "")) != cap:
+				bad.append("%s lacks maxSdkVersion=%s (it has '%s'): it is for Android 10 and 11 only" % [p, cap, String(a.get("android:maxSdkVersion", ""))])
+			elif cap == "" and a.has("android:maxSdkVersion"):
 				bad.append("%s carries maxSdkVersion=%s, which caps it for every newer phone" % [p, String(a["android:maxSdkVersion"])])
 			if String(a.get("__element", "")) == "uses-permission-sdk-23":
 				bad.append("%s is declared as uses-permission-sdk-23" % p)
@@ -583,9 +610,9 @@ func _merged_half(on: PackedStringArray) -> void:
 	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, no foreground service and the turned-on plugins' meta-data (%d problems)" % problems.size())
 	var perms := AndroidXml.permissions(AndroidXml.elements(text))
 	if on.has("ixloc"):
-		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and not perms.has(AP + "ACCESS_FINE_LOCATION")
+		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and _fine_capped(perms)
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
-			"(B3) the APK holds coarse location only: no FINE, no background location")
+			"(B3) the APK holds coarse location: FINE only capped at Android 11 (the mesh's), no background location")
 	check(not perms.has(AP + "CAMERA"), "(B3) no camera permission before step B11")
 	if on.has("ixmesh"):
 		var flagged: bool = true
@@ -595,8 +622,8 @@ func _merged_half(on: PackedStringArray) -> void:
 			if list.size() == 1 and (READERS[p] as Dictionary).has("flags"):
 				flagged = flagged and String((list[0] as Dictionary).get("android:usesPermissionFlags", "")).contains("neverForLocation")
 		check(flagged, "(B6) the APK holds the Nearby devices group once each, neverForLocation on BLUETOOTH_SCAN and NEARBY_WIFI_DEVICES")
-		check(not perms.has(AP + "ACCESS_FINE_LOCATION") and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
-			"(B6) and still no FINE and no background location with the mesh on")
+		check(perms.has(AP + "ACCESS_FINE_LOCATION") and _fine_capped(perms) and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
+			"(b6w) FINE once, capped at maxSdkVersion 30 (Android 10 and 11 link too), and no background location")
 	var names: Array = perms.keys()
 	names.sort()
 	print("  permissions in the APK's manifest: %s" % str(names))
@@ -605,3 +632,9 @@ func _merged_half(on: PackedStringArray) -> void:
 		var root: Dictionary = AndroidXml.elements(text)[0]
 		check(String((root["attrs"] as Dictionary).get("android:versionName", "")) == want_version,
 			"the APK's manifest versionName is the stamped %s" % want_version)
+
+
+## (b6w) FINE location is absent, or there once with its cap at 30.
+static func _fine_capped(perms: Dictionary) -> bool:
+	var list: Array = perms.get(AP + "ACCESS_FINE_LOCATION", [])
+	return list.is_empty() or (list.size() == 1 and String((list[0] as Dictionary).get("android:maxSdkVersion", "")) == "30")
