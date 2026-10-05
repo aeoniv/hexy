@@ -398,13 +398,16 @@ func tick(now_ms: int, telemetry: Dictionary) -> bool:
 		human_lattice = debounce_script.new(0)
 	if machine_lattice == null or human_lattice == null:
 		return true  # no judge handed in: the sixteen read, nobody is seated
-	var m_win: int = int(machine_lattice.call("push", m_scores))
-	var h_win: int = int(human_lattice.call("push", h_scores))
-	_target = ((h_win << 3) | m_win) & 63
+	var m_win: int = int(machine_lattice.call("push", m_scores)) if m_scores.max() > 0.0 else -1
+	var h_win: int = int(human_lattice.call("push", h_scores)) if h_scores.max() > 0.0 else -1
+	_machine_seat = _vote(machine, m_scores, m_win)
+	_human_seat = _vote(human, h_scores, h_win)
+	if m_win >= 0 and h_win >= 0:
+		_target = ((h_win << 3) | m_win) & 63
 	_machine_margin = _margin_of(m_scores, m_win)
 	_human_margin = _margin_of(h_scores, h_win)
 
-	if _store == null:
+	if _store == null or m_win < 0 or h_win < 0:
 		return true
 
 	_store.call("set_machine", {
@@ -543,6 +546,8 @@ func reset() -> void:
 	_last_tick_ms = -1
 	_prev_bits = -1
 	_target = 0
+	_machine_seat = {"seat": null, "margin": 0.0, "present": false}
+	_human_seat = {"seat": null, "margin": 0.0, "present": false}
 	_filtered_jerk = 0.0
 	_gyro_len = 0.0
 	_excitation = 0.0
@@ -824,3 +829,14 @@ func frame(now_ms: int) -> Dictionary:
 		"body": body,
 		"why": {"place": "no location source: the ixloc plugin is not in this build", "body": body_why},
 	}
+
+
+var _machine_seat: Dictionary = {"seat": null, "margin": 0.0, "present": false}
+var _human_seat: Dictionary = {"seat": null, "margin": 0.0, "present": false}
+
+func seats() -> Dictionary:
+	return {"human": _human_seat.duplicate(), "hexy": _machine_seat.duplicate()}
+
+static func _vote(row: Array[Sense], values: Array[float], winner: int) -> Dictionary:
+	var present: bool = winner >= 0 and winner < row.size() and row[winner].present() and values[winner] > 0.0
+	return {"seat": winner if present else null, "margin": _margin_of(values, winner) if present else 0.0, "present": present}
