@@ -107,6 +107,11 @@ const OWN: PackedStringArray = [
 	# build-order B8 (the lines' history and the oracle, pure part)
 	"res://tests/q6/test_oracle_forecast.gd",
 	"res://tests/journal/test_lines_history.gd",
+	# build-order B12a (the voice model gate and its download, pure parts): the port's own.
+	# test_model_fetch.gd keeps its ledger entry (the frozen finder test it began as) but is now
+	# a new test of the new fetch
+	"res://tests/voice/test_model_store_gate.gd",
+	"res://tests/voice/test_model_fetch.gd",
 ]
 
 var failed: bool = false
