@@ -108,7 +108,11 @@ func _on_the_template_copy() -> void:
 	var re := RegEx.create_from_string("(?s)<activity\\b[^>]*android:name=\"\\.GodotApp\"[^>]*>")
 	var rest_before := re.sub(original.trim_prefix("\ufeff"), "", true)
 	var rest_after := re.sub(patched.trim_prefix("\ufeff"), "", true)
-	check(rest_before == rest_after, "nothing outside the GodotApp activity element changed")
+	# (pv2) ...and the datatransport removal block, checked on its own below.
+	var block := RegEx.create_from_string("(?s)[ \\t]*<!-- hexy: no usage-log upload [^\\n]*\\n.*?<!-- /hexy: no usage-log upload -->\\n")
+	rest_after = block.sub(rest_after, "", true)
+	check(rest_before == rest_after, "nothing outside the GodotApp activity element and the removal block changed")
+	_upload_removals(patched)
 	out.clear()
 	code = OS.execute(py, [ProjectSettings.globalize_path(TOOL), "--manifest", copy], out, true)
 	check(code == 0 and FileAccess.get_file_as_string(copy) == patched, "a second run changes nothing (idempotent)")
@@ -123,6 +127,31 @@ func _on_the_template_copy() -> void:
 	check(Scratch.remove(dir), "the scratch folder is removed again (%s)" % dir)
 
 
+# ── (pv2) nothing sent to Google ────────────────────────────────────────────
+## MediaPipe's datatransport (its usage-log upload to Google): the tool marks
+## its three components tools:node="remove" inside <application>, once, so
+## the manifest merger drops them and with TransportBackendDiscovery the CCT
+## backend's registration meta-data. tests/android/test_android_manifest.gd
+## holds the built APK to their absence.
+const UPLOAD_REMOVED: Dictionary = {
+	"com.google.android.datatransport.runtime.backends.TransportBackendDiscovery": "service",
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService": "service",
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver": "receiver",
+}
+
+
+func _upload_removals(text: String) -> void:
+	var els := AndroidXml.elements(text)
+	for nm in UPLOAD_REMOVED:
+		var kind := String(UPLOAD_REMOVED[nm])
+		var n := 0
+		for e in AndroidXml.find(els, "application/" + kind):
+			var a: Dictionary = (e as Dictionary)["attrs"]
+			if String(a.get("android:name", "")) == nm and String(a.get("tools:node", "")) == "remove":
+				n += 1
+		check(n == 1, "(pv2) the patched manifest removes %s %s once, inside <application> (%d)" % [kind, nm.get_slice(".", nm.get_slice_count(".") - 1), n])
+
+
 func _live() -> void:
 	print("--- the manifest the export reads ---")
 	if not FileAccess.file_exists(LIVE):
@@ -132,3 +161,5 @@ func _live() -> void:
 	check(String(a["mode"]) == "singleTask", "the installed template's GodotApp is singleTask")
 	for t in TOKENS:
 		check((a["tokens"] as PackedStringArray).has(t), "the installed template handles %s itself" % t)
+	# (pv2) the installed template carries the datatransport removals too.
+	_upload_removals(FileAccess.get_file_as_string(LIVE))

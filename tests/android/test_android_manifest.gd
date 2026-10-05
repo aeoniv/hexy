@@ -159,22 +159,32 @@ const ENTRIES: Dictionary = {
 		"why": "play-services-base, pulled in by play-services-location or play-services-nearby: where Google Play services shows its own resolution dialog; not exported; declares no permission"},
 	"com.google.android.gms.version": {"by": "ixloc|ixmesh",
 		"why": "play-services-base: the Play services version the app was built against"},
-	# (pv1) What ixbody's Maven libraries bring (CameraX 1.4.1, MediaPipe tasks-vision 0.10.14),
+	# (pv1) What ixbody's Maven libraries bring (CameraX 1.4.1, MediaPipe tasks-vision 0.10.26 since pv2),
 	# read from the built APK's manifest; each not exported.
 	"androidx.camera.core.impl.MetadataHolderService": {"by": "ixbody",
 		"why": "CameraX (camera-core): disabled, not exported; holds the default camera config provider"},
 	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody",
 		"why": "CameraX: names Camera2Config's provider for that holder"},
-	"com.google.android.datatransport.runtime.backends.TransportBackendDiscovery": {"by": "ixbody",
-		"why": "Google datatransport, pulled in by MediaPipe tasks-core (its RemoteLoggingClient): not exported. OPEN: it is a usage-log transport to Google over the internet, which the original shipped too; the owner rules whether it stays (D40)"},
-	"backend:com.google.android.datatransport.cct.CctBackendFactory": {"by": "ixbody",
-		"why": "datatransport's CCT backend (the same MediaPipe usage-log road; OPEN as above)"},
-	"com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService": {"by": "ixbody",
-		"why": "datatransport's upload scheduler: not exported, only the system (BIND_JOB_SERVICE) binds it (OPEN as above)"},
-	"com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver": {"by": "ixbody",
-		"why": "datatransport's alarm-based upload scheduler: not exported (OPEN as above)"},
+	# (pv2) datatransport's four entries left: they are in UPLOAD_ABSENT below.
 }
 const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
+
+## (pv2) NOTHING SENT TO GOOGLE. MediaPipe tasks-core brings Google's
+## datatransport (its RemoteLoggingClient), whose CCT backend uploads usage
+## logs over the internet; the model download is the app's only use of the
+## internet (D40). tools/patch_android_manifest.py marks these for removal in
+## the template's manifest, so the merged manifest registers no backend and
+## no scheduler; each is a problem if it comes back.
+const UPLOAD_ABSENT: Dictionary = {
+	"com.google.android.datatransport.runtime.backends.TransportBackendDiscovery":
+		"service: where datatransport reads its backends' registration from",
+	"backend:com.google.android.datatransport.cct.CctBackendFactory":
+		"meta-data: the registration of the CCT backend, the upload to Google",
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.JobInfoSchedulerService":
+		"service: the upload scheduler",
+	"com.google.android.datatransport.runtime.scheduling.jobscheduling.AlarmManagerSchedulerBroadcastReceiver":
+		"receiver: the alarm-based upload scheduler",
+}
 
 const CONFIG_TOKENS: PackedStringArray = ["screenSize", "smallestScreenSize",
 	"screenLayout", "density", "orientation", "uiMode", "keyboard",
@@ -316,6 +326,13 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	var off_loc := PackedStringArray(["ixmnn"])
 	check(_has(_merged_problems(gms.replace(Plugins.META_PREFIX + "IxLoc", "x.not.a.plugin"), off_loc), "ixloc|ixmesh, which is off"),
 		"play-services-location's entries with ixloc and ixmesh off are refused")
+	# (pv2) each of datatransport's upload entries, put back, is refused.
+	for nm in UPLOAD_ABSENT:
+		var kind := String(UPLOAD_ABSENT[nm]).get_slice(":", 0)
+		var back := _fixture(on, "", "").replace("</application>",
+			"<%s android:name=\"%s\" android:exported=\"false\" /></application>" % [kind, nm])
+		check(_has(_merged_problems(back, on), nm + " is back"),
+			"(pv2) %s %s, put back, is refused" % [kind, nm])
 	if on.has("ixmesh"):
 		var wake := _fixture(on, "", "").replace("</application>",
 			"<service android:name=\"com.google.android.gms.nearby.exposurenotification.WakeUpService\" android:exported=\"true\" /></application>")
@@ -555,6 +572,10 @@ static func _merged_problems(text: String, on: PackedStringArray) -> PackedStrin
 		var nm := String((d["attrs"] as Dictionary).get("android:name", ""))
 		if nm.begins_with(Plugins.META_PREFIX):
 			continue
+		# (pv2) datatransport's upload road stays out.
+		if UPLOAD_ABSENT.has(nm):
+			bad.append("%s %s is back: %s (removed so nothing is sent to Google)" % [String(d["name"]), nm, String(UPLOAD_ABSENT[nm])])
+			continue
 		if not ENTRIES.has(nm):
 			bad.append("%s %s is in the manifest and named nowhere in this test" % [String(d["name"]), nm])
 			continue
@@ -622,6 +643,13 @@ func _merged_half(on: PackedStringArray) -> void:
 		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and not perms.has(AP + "ACCESS_FINE_LOCATION")
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
 			"(B3) the APK holds coarse location only: no FINE, no background location")
+	# (pv2) no datatransport upload entry in the APK, whichever plugins are on.
+	var back: PackedStringArray = PackedStringArray()
+	for e in AndroidXml.elements(text):
+		var nm := String(((e as Dictionary)["attrs"] as Dictionary).get("android:name", ""))
+		if UPLOAD_ABSENT.has(nm):
+			back.append(nm)
+	check(back.is_empty(), "(pv2) the APK's manifest holds none of datatransport's %d upload entries %s" % [UPLOAD_ABSENT.size(), str(back)])
 	# (pv1) the camera's permission comes with ixbody and only with it, once.
 	if on.has("ixbody"):
 		check((perms.get(AP + "CAMERA", []) as Array).size() == 1, "(pv1) ixbody is on: the APK asks for the camera once")
