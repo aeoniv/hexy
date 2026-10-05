@@ -9,6 +9,7 @@ const RecordGate := preload("res://scripts/logic/journal/skill_record.gd")
 const Keys := preload("res://tests/mesh/support/keys.gd")
 const Air := preload("res://tests/mesh/support/air.gd")
 const WmnScript := preload("res://scripts/logic/mesh/wmn.gd")
+const MeshScript := preload("res://scripts/logic/mesh/mesh.gd")
 
 class Wire:
 	extends RefCounted
@@ -288,30 +289,112 @@ func _late_teacher(dir: String) -> void:
 		"incompatible full record never charges the learner")
 
 
+## The run counter's save fails once at the link; storage recovers; no new
+## entry and no reconnect. The mesh's own beat (Mesh.pump) starts the kept run.
 func _failed_start_retry(dir: String) -> void:
+	var air := Air.new()
+	air.auto = false
+	var meshes: Array = []
+	for k: int in [6, 7]:
+		var m = MeshScript.new()
+		m.link = air.link()
+		m.key = Keys.key(k)
+		m.link_after_ms = 3000
+		meshes.append(m)
 	var learner_path: String = dir.path_join("retry_wallet.json")
-	var learner := Tangle.new("retry learner", Keys.key(4), learner_path)
-	var teacher := Tangle.new("retry teacher", Keys.key(3))
+	var learner := Tangle.new("retry learner", Keys.key(6), learner_path)
+	var teacher := Tangle.new("retry teacher", Keys.key(7))
 	check(bool(learner.mint({"kind": "sensed", "addon": "test", "line": 1},
 		{"frame": "local_day", "day": 9000}).get("ok", false)), "retry learner mints a saved coin")
 	check(bool(learner.pay(teacher.me, "paid skill", [teacher.me]).get("ok", false)),
 		"payment is saved before the exchange start fails")
+	var started: bool = bool(meshes[0].start("retry learner", "").ok) and bool(meshes[1].start("retry teacher", "").ok)
+	check(started and meshes[0].my_id() == learner.me and meshes[1].my_id() == teacher.me,
+		"two facades start under their wallets' keys")
+	if started:
+		var outgoing := WalletExchange.new(meshes[0], learner)
+		var incoming := WalletExchange.new(meshes[1], teacher)
+		var links: Array = [0]
+		meshes[0].linked.connect(func(_id: String) -> void: links[0] += 1)
+		var entries: int = learner.ids().size()
+		var payment: String = String(learner.order().back())
+		learner.path = dir  # An existing directory refuses the run-counter save.
+		var at: int = 50_000
+		var beats: int = 0
+		while beats < 10 and not outgoing._start_pending.has(teacher.me):
+			_beat(air, meshes, at)
+			at += 1000
+			beats += 1
+		check(outgoing._start_pending.has(teacher.me) and learner.exchange_run == 0 and not outgoing._out.has(teacher.me),
+			"the link's run is kept when its counter cannot be saved")
+		learner.path = learner_path  # Storage is back; nothing else happens.
+		for _i in 3:
+			_beat(air, meshes, at)
+			at += 1000
+		check(outgoing._start_pending.has(teacher.me) and learner.exchange_run == 0 and not teacher.has(payment),
+			"the next beats do not start it again before RETRY_MS has passed")
+		for _i in 12:
+			_beat(air, meshes, at)
+			at += 1000
+		check(teacher.has(payment) and teacher.balance(teacher.me) == 1,
+			"the payment reaches the teacher on the mesh's own beat")
+		check(learner.exchange_run == 1 and outgoing._start_pending.is_empty() and not outgoing._out.has(teacher.me),
+			"one run, once")
+		check(links[0] == 1 and learner.ids().size() == entries,
+			"with no new entry and no reconnect in between")
+		var heard: int = incoming.sent
+		for _i in 8:
+			_beat(air, meshes, at)
+			at += 1000
+		check(learner.exchange_run == 1 and incoming.sent == heard,
+			"later beats start nothing more")
+	for m in meshes:
+		m.stop()
+	_failed_start_bounds(dir)
+
+
+## Bounds, driven by the beat itself: RETRY_MS apart, RETRY_MAX times, one run.
+func _failed_start_bounds(dir: String) -> void:
+	var learner_path: String = dir.path_join("bound_wallet.json")
+	var learner := Tangle.new("bound learner", Keys.key(4), learner_path)
+	var teacher := Tangle.new("bound teacher", Keys.key(3))
+	check(bool(learner.mint({"kind": "sensed", "addon": "test", "line": 1},
+		{"frame": "local_day", "day": 9001}).get("ok", false)), "bound learner mints a saved coin")
 	var pair: Dictionary = _pair(learner, teacher)
 	var outgoing := WalletExchange.new(pair.a, learner)
 	var incoming := WalletExchange.new(pair.b, teacher)
-	learner.path = dir  # An existing directory refuses the run-counter save once.
+	learner.path = dir
 	outgoing.begin(teacher.me)
-	check(learner.exchange_run == 0 and outgoing._start_pending.has(teacher.me)
-		and outgoing._out.is_empty() and (pair.wire as Wire).queue.is_empty(),
-		"failed counter save retains one requested run without sending it")
+	var wire := pair.wire as Wire
+	var gave_up: int = -1
+	for t: int in range(0, 2 * WalletExchange.RETRY_MAX * WalletExchange.RETRY_MS, 1000):
+		outgoing.tick(t)
+		if gave_up < 0 and not outgoing._start_pending.has(teacher.me):
+			gave_up = t
+	check(gave_up == WalletExchange.RETRY_MAX * WalletExchange.RETRY_MS and learner.exchange_run == 0
+		and wire.queue.is_empty(), "a start that cannot be saved is let go after RETRY_MAX tries, RETRY_MS apart (%d)" % gave_up)
 	learner.path = learner_path
-	outgoing.retry(teacher.me)  # Next tick; no new entry and no reconnect.
-	(pair.wire as Wire).flush(1000)
-	check(teacher.balance(teacher.me) == 1 and teacher.has(String(learner.order().back()))
-		and learner.exchange_run == 1 and outgoing._start_pending.is_empty(),
-		"next retry propagates saved payment after storage recovers")
-	check(outgoing._out.is_empty() and (pair.wire as Wire).queue.is_empty(),
-		"retry completes one run with no overlapping exchange")
+	outgoing.tick(3_000_000)
+	check(outgoing._start_pending.is_empty() and learner.exchange_run == 0 and wire.queue.is_empty(),
+		"and a later beat does not start it for ever")
+	outgoing.begin(teacher.me)
+	check(learner.exchange_run == 1 and wire.queue.size() == 1,
+		"a new link or entry asks afresh")
+	learner.path = dir
+	outgoing.begin(teacher.me)
+	check(outgoing._again.has(teacher.me) and outgoing._start_pending.is_empty() and wire.queue.size() == 1,
+		"a begin while a run is going queues one follow-up, never a second run")
+	for t: int in range(4_000_000, 4_030_000, 1000):
+		outgoing.tick(t)
+	check(learner.exchange_run == 1 and wire.queue.size() == 1 and incoming.sent == 0,
+		"beats while it runs start nothing more")
+
+
+func _beat(air: Object, meshes: Array, at: int) -> void:
+	for m in meshes:
+		m.pump(at, null)
+	air.flush()
+	Clock.the().advance_ms(1000)
 
 
 func _review(dir: String) -> void:

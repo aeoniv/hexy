@@ -80,6 +80,8 @@ func gathering_company() -> Dictionary:
 signal linked(id: String)
 signal history_heard(id: String, items: Array)
 signal wallet_heard(id: String, msg: Dictionary)
+## The end of one pump(), on the ring's clock: the wallet exchange's retry rides on it.
+signal pumped(now_ms: int)
 
 const FIG_PERIOD_MS: int = 2000
 const RESEND_MS: int = 5000
@@ -255,6 +257,7 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		if not bool(p.linked) and bool(p.direct) and now_ms - int(p.first_ms) >= link_after_ms:
 			p.linked = true
 			links.append({"id": String(id), "name": String(p.name), "ring": String(p.ring)})
+	pumped.emit(now_ms)
 	return links
 
 
