@@ -1,9 +1,9 @@
 extends SceneTree
 ## OWN TEST (s6 screen; moved out of test_screen.gd by wire-s, no check weakened):
 ## 01 HEXY, the first face (scripts/integration/model/hexy.gd), headless.
-##   absent    with the ring holding nothing: the missing pack line and its
-##             button, no card (row kept), the frame text in the chat line, the
-##             struts dashed
+##   absent    with the ring holding nothing: no word and no button on the
+##             face (the view keeps the missing pack line for the chat), no
+##             card (row kept), the frame text in the chat line, the struts dashed
 ##   actions   Download pack with no backend says its reason and changes nothing;
 ##             with a backend it is act('download', {pack}); a strut tap, raise
 ##             with no model, an anchor tap leaving the core
@@ -58,17 +58,16 @@ func _test_absent() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
-	var want: Array = [ScreenModel.NO_BRAIN, "Download pack"]
 	var n: int = 1
 	_at(m, n)
 	s.call("refresh", 2000)
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
-	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	var ok: bool = true
-	for w in want:
-		ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
-	check(ok, "absent %02d draws %s (%s)" % [n, str(want), texts.left(90)])
+	check((f.get("items") as Array).is_empty() and (f.get("hits") as Array).is_empty(),
+		"absent 01: no word and no button on the face (the console's core is an empty span) [31]")
+	var v1: Dictionary = m.face_view(1)
+	check(bool(v1["absent"]) and String(v1["line"]) == ScreenModel.NO_BRAIN and String(v1["button"]) == "Download pack",
+		"absent 01: the view still says why (no brain pack) for the chat, not for the face")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 		"absent %02d: no model, no card -- the row stays reserved" % n)
