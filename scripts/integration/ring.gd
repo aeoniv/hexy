@@ -124,6 +124,19 @@ const StoreScript = preload("res://scripts/logic/journal/store.gd")
 const MnnScript = preload("res://scripts/logic/voice/mnn.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
+# (wire-b)
+## (W-b) Built after the actions, closed with the ring: the add-ons on a bus
+## of their own (addon_host.gd, tick key addons), the model downloads (packs.gd:
+## download, only by the act), the hour, the day, tomorrow, the cast and the
+## birth on this ring's clock (tick_time.gd: hour, periods, forecast,
+## forecast_score, cast, birth, dial_figures); actions.gd adds sound_skill.
+const AddonHostScript = preload("res://scripts/integration/addon_host.gd")
+const PacksScript = preload("res://scripts/integration/packs.gd")
+const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
+var addon_host = null
+var pack_fetch = null
+var tick_time = null
+# (wire-b end)
 
 ## Telemetry keys only a motion/magnetic sensor can fill.
 const MOTION_KEYS: PackedStringArray = ["accel", "gravity", "gyro", "magnet", "heading_deg"]
@@ -180,6 +193,11 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	journal = Journal.new(receipts)
 	actions = ActionsScript.new(self)
 	ActionsScript._adopt(senses)
+	# (wire-b)
+	addon_host = AddonHostScript.new()
+	pack_fetch = PacksScript.new()
+	tick_time = TickTimeScript.new(clock)
+	# (wire-b end)
 
 
 ## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
@@ -245,6 +263,12 @@ func tick(now_ms: int) -> Dictionary:
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 	_heading(last_tick, state, now_ms)
+	# (wire-b)
+	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
+	last_tick["addons"] = addon_host.entries(last_tick["permissions"])
+	last_tick["download"] = pack_fetch.view()
+	last_tick["sound_skill"] = actions.sound_skill_view()
+	# (wire-b end)
 	return last_tick
 
 
@@ -296,6 +320,12 @@ func close() -> void:
 		actions.close()
 	if mesh != null:
 		mesh.stop()
+	# (wire-b)
+	if addon_host != null:
+		addon_host.close()
+	if pack_fetch != null:
+		pack_fetch.close()
+	# (wire-b end)
 	_free_built([senses, store, mnn], config if _owns_config else null)
 	config = null
 
@@ -323,4 +353,10 @@ func _notification(what: int) -> void:
 			actions.close()
 		if mesh != null:
 			mesh.stop()
+		# (wire-b)
+		if addon_host != null:
+			addon_host.close()
+		if pack_fetch != null:
+			pack_fetch.close()
+		# (wire-b end)
 		_free_built([senses, store, mnn], config if _owns_config else null)

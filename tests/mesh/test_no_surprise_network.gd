@@ -3,10 +3,11 @@ extends SceneTree
 ## restated: the mesh starts with the app, with no tap; its one link is the
 ## ixmesh plugin, Google Nearby between phones directly (Bluetooth and the
 ## Wi-Fi radio); nothing goes to the internet and nothing through a router.
-## The one internet use in the whole app is the voice model's download,
-## scripts/logic/voice/model_fetch.gd (D40), started by a tap (its own rule:
-## tests/voice/test_offline.gd). The old rule ("only a tap starts the mesh",
-## over a LAN that went through the router) is gone with the LAN.
+## The one internet use in the whole app is the models' download (the voice
+## pack, the finder's model), scripts/logic/voice/model_fetch.gd (D40),
+## started only by the act download (W-b: scripts/integration/packs.gd; its
+## own rule: tests/voice/test_offline.gd). The old rule ("only a tap starts
+## the mesh", over a LAN that went through the router) is gone with the LAN.
 ##
 ##   (a) no socket of the app's own: a text scan of every .gd under scripts/,
 ##       ui/, scenes/ and addons/ finds no socket, HTTP, WebSocket, WebRTC,
@@ -40,6 +41,8 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const PacksScript = preload("res://scripts/integration/packs.gd")
+const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 const ROOTS: PackedStringArray = ["res://scripts/", "res://ui/", "res://scenes/", "res://addons/"]
 ## The one file that may reach the internet (D40), whether or not it is here.
 const INTERNET_EXCEPTION: String = "res://scripts/logic/voice/model_fetch.gd"
@@ -81,6 +84,8 @@ func _isolate() -> void:
 	Consents.set_path(_dir.path_join("consents.json"))
 	FlyConnectomeScript.bundled_install_root = _dir.path_join("models")
 	Ledger.key_path = _dir.path_join("device_key.pem")
+	TickTimeScript.history_path = _dir.path_join("lines_history.json")
+	TickTimeScript.birth_path = _dir.path_join("birth.json")
 
 
 ## The defaults back, and the scratch folder gone.
@@ -95,6 +100,8 @@ func _release() -> void:
 	Consents.set_path("")
 	FlyConnectomeScript.bundled_install_root = "user://models"
 	Ledger.key_path = Ledger.KEY_PATH
+	TickTimeScript.history_path = "user://lines_history.json"
+	TickTimeScript.birth_path = "user://birth.json"
 	check(Scratch.remove(_dir), "the scratch folder is removed again (%s)" % _dir)
 
 
@@ -255,6 +262,16 @@ func _actions_open_nothing() -> void:
 	_find_net_nodes(root, found)
 	check(found.is_empty(), "%d actions tapped: no socket and no HTTP request %s" % [tapped, str(found)])
 	check(not ring.actions.live.mic_open(), "and none of them opened the microphone (only allow_all may)")
+	# (W-b) The download act with no size to fetch (the memory not known, the
+	# brain pack that ships inside the app) builds no fetch either.
+	PacksScript.ram_reader = func() -> int: return -1
+	ring.act("download", {"pack": "voice"})
+	ring.act("download", {"pack": "brain"})
+	PacksScript.ram_reader = Callable()
+	found = PackedStringArray()
+	_find_net_nodes(root, found)
+	check(found.is_empty() and ring.pack_fetch.fetch == null,
+		"the download with nothing to fetch builds no fetch and no HTTP request %s" % str(found))
 	ring.close()
 
 
