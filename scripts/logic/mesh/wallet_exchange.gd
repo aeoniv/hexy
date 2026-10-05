@@ -3,10 +3,17 @@ extends RefCounted
 ## One-hop, stop-and-wait exchange of a wallet web. Both linked Hexys run one.
 ## A page follows the wallet walk, so parents precede their children. An ack
 ## advances each batch; retry() or the next linked() repeats the pending one.
+## A start the run counter could not save is kept and tried again on the mesh's
+## own beat (Mesh.pumped): every RETRY_MS, RETRY_MAX times, one run at a time.
 const LedgerScript := preload("res://scripts/logic/mesh/ledger.gd")
 const IDS_PER_PAGE := 400
 const ENTRIES_PER_BATCH := 30
 const MAX_BATCH_BYTES := 26000
+## The mesh re-sends a pending offer every 5 s and gives up after 60 s
+## (Mesh.RESEND_MS, Mesh.GIVE_UP_MS): a kept start follows the same pace and
+## the same window, then waits for a new entry or a new link to ask again.
+const RETRY_MS := 5000
+const RETRY_MAX := 12
 
 signal settled(peer: String)
 signal refused(peer: String, reasons: Array)
@@ -18,6 +25,7 @@ var _in: Dictionary = {}
 var _highest_run: Dictionary = {}
 var _linked: Dictionary = {}
 var _again: Dictionary = {}
+var _start_pending: Dictionary = {}
 var _taking_from: String = ""
 var sent: int = 0
 
@@ -29,6 +37,8 @@ func _init(p_mesh: Object, p_web: Object) -> void:
 	mesh.linked.connect(_linked_begin)
 	mesh.wallet_heard.connect(hear)
 	web.entry_added.connect(_entry_added)
+	if mesh.has_signal("pumped"):
+		mesh.pumped.connect(tick)
 
 
 func begin(peer: String) -> void:
@@ -36,11 +46,38 @@ func begin(peer: String) -> void:
 	if _out.has(peer):
 		_again[peer] = true
 		return
+	if not _start(peer):
+		_start_pending[peer] = {"due": -1, "left": RETRY_MAX}
+
+
+## Take the next run number (saved) and open the run. False, nothing opened,
+## when the counter could not be saved.
+func _start(peer: String) -> bool:
 	var run: int = web.next_exchange_run()
 	if run < 0:
-		return
+		return false
+	_start_pending.erase(peer)
 	_out[peer] = {"ids": web.order(), "page": 0, "entries": [], "at": 0, "pending": {}, "run": run}
 	_summary(peer)
+	return true
+
+
+## The mesh's beat (Mesh.pump, on the ring's clock): a kept start is tried
+## again once RETRY_MS has passed since the beat that first saw it, at most
+## RETRY_MAX times; one that cannot start by then is let go (a new entry or a
+## new link asks afresh). A peer with a run going needs no start.
+func tick(now_ms: int) -> void:
+	for peer: String in _start_pending.keys():
+		var kept: Dictionary = _start_pending[peer]
+		if _out.has(peer):
+			_start_pending.erase(peer)
+		elif int(kept.due) < 0:
+			kept.due = now_ms + RETRY_MS
+		elif now_ms >= int(kept.due):
+			kept.due = now_ms + RETRY_MS
+			kept.left = int(kept.left) - 1
+			if (_is_linked(peer) and _start(peer)) or int(kept.left) <= 0:
+				_start_pending.erase(peer)
 
 
 func _linked_begin(peer: String) -> void:
@@ -50,6 +87,9 @@ func _linked_begin(peer: String) -> void:
 
 
 func retry(peer: String) -> void:
+	if _start_pending.has(peer) and not _out.has(peer) and _is_linked(peer):
+		_start(peer)
+		return
 	if _out.has(peer):
 		var pending: Dictionary = (_out[peer] as Dictionary).get("pending", {})
 		if not pending.is_empty():
