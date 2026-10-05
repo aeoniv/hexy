@@ -35,6 +35,69 @@ const DARK := Color("#04121c")
 ## Opacity of everything not on the active face (screen.cube "1.0 or 0.3").
 const FAINT: float = 0.3
 
+## THE FRAME (the 6 / 8 / 12 rings, the hexagon handle): colours, alphas and
+## line widths the drawings use, in px at u = 1. Source: interface.css
+## "Claude's reading: fixed 6 / 8 / 12 frame" (the need / hour arcs), the
+## .node-btn / .node-ico seat rules, .hex-handle and .honey-cell, learnteach.css
+## (.lt-fill, .lt-edge), connectshare.css (.cs-count).
+## The human's vote (.seat-human), the hours lived (.hour-arc.lived).
+const HUMAN := Color("#a8dbe8")
+## The lowest need's arc (.need-cell.lowest).
+const NEED_LOWEST := Color("#c3efff")
+## The hour that is now (.hour-arc.present).
+const HOUR_PRESENT := Color("#e1f7ff")
+## The dark inside of an outlined hexagon (.source-hex::before) and of a seat (.node-ico).
+const WELL := Color("#071321")
+const SEAT_WELL := Color("#07101c")
+## A word on a pale hexagon (.hex-handle), on a solid one (.honey-cell).
+const HEX_TEXT := Color("#d7f3ff")
+const HEX_TEXT_DARK := Color("#061521")
+## A lit cell (.honey-cell.lit), the match fill (.lt-fill), the selected glow, a lit edge (.lt-edge.lit).
+const HEX_LIT := Color("#d7f3ff")
+const HEX_MATCH := Color("#a8e7ff")
+const HEX_GLOW := Color("#bfeeff")
+const EDGE_LIT := Color("#e2f8ff")
+## A coin / a counted cell (.cs-count, .cs-coin).
+const COIN := Color("#f5d285")
+## rgba(56,189,248,a): the hexagon's body at its strengths (.hex-handle .28,
+## recording .47, .honey-cell .65, solid .77, source level .66).
+const HEX_FILL := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.28)
+const HEX_REC := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.47)
+const HEX_SOLID := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.65)
+const HEX_LEVEL := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.66)
+const HEX_SOLID_STRONG := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.77)
+## rgba(142,163,181,a) at the alphas the seats and the dim hexagon use.
+const SEAT_PLAIN := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.48)
+const SEAT_ABSENT := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.75)
+const SEAT_DIM := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.45)
+const HEX_DIM := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.32)
+## The dim hexagon is drawn at this opacity as a whole (.lt-skill.dim).
+const HEX_DIM_OPACITY: float = 0.72
+
+## Stroke opacities (stroke-opacity of the same rules).
+const A_NEED_TRACK: float = 0.12
+const A_NEED_LEVEL: float = 0.5
+const A_NEED_LOWEST_TRACK: float = 0.65
+const A_HOUR_LIVED: float = 0.5
+const A_HOUR_FUTURE: float = 0.08
+const A_HOUR_TRACK: float = 0.12
+const A_LINK: float = 0.25
+const A_LINK_CHORD: float = 0.1
+
+## Line widths: the need arc, the hour arc, a link, a lit link, a seat's rim,
+## the human's mark on a seat, a hexagon's rim, an edge, a lit edge, the running edge.
+const W_NEED: float = 4.0
+const W_HOUR: float = 3.0
+const W_LINK: float = 1.0
+const W_LINK_ON: float = 2.0
+const W_SEAT: float = 1.75
+const W_SEAT_STATE: float = 1.5
+const W_SEAT_HUMAN: float = 2.5
+const W_HEX: float = 2.0
+const W_EDGE: float = 2.0
+const W_EDGE_LIT: float = 3.0
+const W_EDGE_RUN: float = 4.0
+
 ## --mono "JetBrains Mono", ui-monospace (design.css:134): not on Android, so
 ## the screen bundles DejaVu Sans Mono (ui/fonts, free licence,
 ## ui/fonts/LICENSE_DEJAVU.txt). Emoji come from the system fallback fonts.
