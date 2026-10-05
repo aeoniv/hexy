@@ -443,11 +443,13 @@ func _drag(r: Dictionary, _now: int) -> void:
 
 
 func _swipe(r: Dictionary, _now: int) -> void:
-	var mode: String = String(_press["mode"]) if _press.has("mode") else _mode_at(r)
+	var had_start: bool = _press.has("mode")
+	var mode: String = String(_press["mode"]) if had_start else _mode_at(r)
 	_press = {}
 	match mode:
 		"pan":
-			_pan(r)
+			if had_start:
+				_pan(r)
 		"ignore":
 			pass
 		"scroll":
@@ -491,6 +493,7 @@ func _mode_at(r: Dictionary) -> String:
 	if m == "ignore":
 		return "ignore"
 	if face.has_method("pan") and face.call("pan", _local(r)) == true:
+		_redraw_face()
 		return "pan"
 	return m if m == "scroll" else "turn"
 
@@ -499,10 +502,14 @@ func _mode_at(r: Dictionary) -> String:
 func _pan(r: Dictionary) -> void:
 	if face != null and face.has_method("pan"):
 		face.call("pan", _local(r))
-		var h: Dictionary = _hosts.get(face_state, {})
-		if not h.is_empty():
-			(h["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
-		content_layer.queue_redraw()
+		_redraw_face()
+
+
+func _redraw_face() -> void:
+	var h: Dictionary = _hosts.get(face_state, {})
+	if not h.is_empty():
+		(h["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
+	content_layer.queue_redraw()
 
 
 func _local(r: Dictionary) -> Dictionary:

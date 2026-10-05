@@ -70,7 +70,10 @@ func _initialize() -> void:
 			first_button_y = minf(first_button_y, item.rect.position.y)
 		_check(field_rect.position.y >= text_row_bottom + 3.0 and field_rect.end.y <= first_button_y - 3.0 and button_clear, "24 name field clears text and first button row %s" % width)
 		_check(field.text_changed.is_connected(field_view._on_field_text), "24 name field listens for edits %s" % width)
-		_check(field.text_submitted.is_connected(field_view._on_field_text), "24 name field reports submission %s" % width)
+		var submitted: Array = []
+		field_view.drop_pressed.connect(func(id, label): submitted.append([id, label]))
+		field.text_submitted.emit("Mira")
+		_check(submitted == [[8, "Save"]], "24 name field submission accepts its own drop %s" % width)
 		var emitted: Array = []
 		field_view.drop_field.connect(func(id: Variant, value: String): emitted.append([id, value]))
 		field.text = "Mira"
@@ -133,6 +136,7 @@ func _touch_swipe(view: Control, start: Vector2, dx: float) -> void:
 
 
 func _check(ok: bool, name: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + name)
 	if not ok:
 		failed = true
 		push_error(name)

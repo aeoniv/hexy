@@ -20,6 +20,7 @@ const Kit = preload("res://ui/kit.gd")
 const SIZES: Array = [Vector2(412, 840), Vector2(360, 740)]
 
 var failed: bool = false
+var phone: Vector2 = SIZES[0]
 
 
 ## An off-screen canvas item: its _draw hands itself to the rings.
@@ -37,12 +38,14 @@ class Canvas:
 
 
 func _initialize() -> void:
-	_hours()
-	_needs()
-	_seats()
-	_votes()
-	_links()
-	_frame()
+	for sz in SIZES:
+		phone = sz
+		_hours()
+		_needs()
+		_seats()
+		_votes()
+		_links()
+		_frame()
 	_kit()
 	await _draws()
 	quit(1 if failed else 0)
@@ -63,7 +66,7 @@ func _ops(view: Dictionary, ring: String, tag: String = "") -> Array[Dictionary]
 
 
 func _hours() -> void:
-	var v: Dictionary = _view(SIZES[0], {"hours": Frame.hour_phases(13.0 * 3600.0 + 25.0 * 60.0)})
+	var v: Dictionary = _view(phone, {"hours": Frame.hour_phases(13.0 * 3600.0 + 25.0 * 60.0)})
 	check(_ops(v, "hours", "lived").size() == 7 and _ops(v, "hours", "present").size() == 1 and _ops(v, "hours", "future").size() == 4,
 		"13:25: seven periods lived, one present, four future")
 	var alpha: Callable = func(tag: String) -> float: return (_ops(v, "hours", tag)[0]["color"] as Color).a
@@ -83,13 +86,13 @@ func _hours() -> void:
 	var first: Dictionary = _ops(v, "hours", "lived")[0]
 	var pts: PackedVector2Array = first["pts"]
 	check(absf(rad_to_deg((pts[0] - l["centre"]).angle_to(pts[pts.size() - 1] - l["centre"])) - 26.0) < 0.01, "each arc spans 26 degrees")
-	check(_ops(_view(SIZES[0]), "hours").is_empty(), "no day known: the ring of 12 draws nothing")
-	check(_ops(_view(SIZES[0], {"hours": ["lived", "present"]}), "hours").is_empty(), "a list that is not twelve long is no day")
-	check(_ops(_view(SIZES[0], {"hours": Frame.hour_phases(0.0), "show": {"hours": false}}), "hours").is_empty(), "a hidden ring draws nothing")
+	check(_ops(_view(phone), "hours").is_empty(), "no day known: the ring of 12 draws nothing")
+	check(_ops(_view(phone, {"hours": ["lived", "present"]}), "hours").is_empty(), "a list that is not twelve long is no day")
+	check(_ops(_view(phone, {"hours": Frame.hour_phases(0.0), "show": {"hours": false}}), "hours").is_empty(), "a hidden ring draws nothing")
 	var present_at: Array = []
 	for c: Array in [[1, 1], [13, 7], [23, 0]]:
 		var h: Array[String] = Frame.hour_phases(float(c[0] * 3600))
-		var t: Dictionary = _view(SIZES[0], {"hours": h})
+		var t: Dictionary = _view(phone, {"hours": h})
 		present_at.append(_ops(t, "hours", "present").size() == 1 and h.find("present") == c[1])
 	check(not present_at.has(false), "at 01:00, 13:00 and 23:00 exactly one period is present: 1, 7, 0")
 
@@ -99,7 +102,7 @@ func _needs() -> void:
 	var needs: Array = []
 	for lv in levels:
 		needs.append({"level": lv})
-	var v: Dictionary = _view(SIZES[0], {"needs": needs, "lowest": 0})
+	var v: Dictionary = _view(phone, {"needs": needs, "lowest": 0})
 	check(_ops(v, "needs", "track").size() == 6, "six tracks")
 	var fills: Array[Dictionary] = _ops(v, "needs", "level")
 	var lines: Array = []
@@ -126,14 +129,14 @@ func _needs() -> void:
 	var low_track: Dictionary = _ops(v, "needs", "track")[0]
 	var other_track: Dictionary = _ops(v, "needs", "track")[1]
 	check((low_track["color"] as Color).is_equal_approx(Color(Kit.NEED_LOWEST, 0.65)) and (other_track["color"] as Color).is_equal_approx(Color(Kit.EDGE, 0.12)), "the lowest track is brighter (.65 against .12)")
-	var low_fill: Array[Dictionary] = _ops(_view(SIZES[0], {"needs": [{"level": 0.3}, {"level": 0.9}], "lowest": 0}), "needs", "level")
+	var low_fill: Array[Dictionary] = _ops(_view(phone, {"needs": [{"level": 0.3}, {"level": 0.9}], "lowest": 0}), "needs", "level")
 	check((low_fill[0]["color"] as Color) == Kit.NEED_LOWEST and (low_fill[1]["color"] as Color).is_equal_approx(Color(Kit.EDGE, 0.5)), "the lowest level is full strength, the others .5")
-	var absent: Dictionary = _view(SIZES[0], {"needs": [{"level": null}, {}, null, {"level": NAN}, {"level": "x"}, {"level": 0.0}]})
+	var absent: Dictionary = _view(phone, {"needs": [{"level": null}, {}, null, {"level": NAN}, {"level": "x"}, {"level": 0.0}]})
 	check(_ops(absent, "needs", "track").size() == 6 and _ops(absent, "needs", "level").is_empty(), "an absent level (null, missing, NaN, text) or a zero level draws the track only")
-	check(_ops(_view(SIZES[0]), "needs", "track").size() == 6 and _ops(_view(SIZES[0]), "needs", "level").is_empty(), "no levels at all: six bare tracks, no made-up fill")
-	var flash: Dictionary = _view(SIZES[0], {"needs": [{"level": 0.6, "flash": 0.5}, {"level": 0.6}, {"level": null, "flash": 1.0}]})
+	check(_ops(_view(phone), "needs", "track").size() == 6 and _ops(_view(phone), "needs", "level").is_empty(), "no levels at all: six bare tracks, no made-up fill")
+	var flash: Dictionary = _view(phone, {"needs": [{"level": 0.6, "flash": 0.5}, {"level": 0.6}, {"level": null, "flash": 1.0}]})
 	check(_ops(flash, "needs", "flash").size() == 1 and (_ops(flash, "needs", "flash")[0]["color"] as Color).is_equal_approx(Color(Kit.EDGE_LIT, 0.5)), "a fed line's flash lights its own fill, at its own strength; an absent line cannot flash")
-	var day: Dictionary = _view(SIZES[0], {"needs": [{"level": 0.6, "day": true}, {"level": 0.6}]})
+	var day: Dictionary = _view(phone, {"needs": [{"level": 0.6, "day": true}, {"level": 0.6}]})
 	var dots: Array[Dictionary] = _ops(day, "needs", "day")
 	check(dots.size() == 2 and dots[1]["op"] == "disc" and absf(((dots[1]["c"] as Vector2) - (day["layout"]["centre"] as Vector2)).length() - (float(day["layout"]["needs"]) + 7.0)) < 1e-3,
 		"a line fed today carries one small mark just outside its arc (needs + 7)")
@@ -163,7 +166,7 @@ func _seats() -> void:
 			i += 1
 		check(placed, "%s: seats sit on the ring at 0, 45, ... 315 from the top, Heaven first" % tag)
 		check(is_equal_approx(plain[0]["width"], 1.75) and (plain[0]["color"] as Color).is_equal_approx(Kit.SEAT_PLAIN), "%s: a plain seat is a 1.75 px rim of rgba(142,163,181,.48)" % tag)
-	var states: Dictionary = _view(SIZES[0], {"seats": [{"state": "present"}, {"state": "dim", "alpha": 0.3}, {"state": "absent"}, {}, null, {"state": "nonsense"}, {"state": "present", "pulse": 0.5}, {"state": "present", "pulse": 1.0}]})
+	var states: Dictionary = _view(phone, {"seats": [{"state": "present"}, {"state": "dim", "alpha": 0.3}, {"state": "absent"}, {}, null, {"state": "nonsense"}, {"state": "present", "pulse": 0.5}, {"state": "present", "pulse": 1.0}]})
 	var tags: Dictionary = {}
 	for op in _ops(states, "seats"):
 		if String(op["tag"]) != "well":
@@ -179,14 +182,17 @@ func _seats() -> void:
 	check((dim["color"] as Color).is_equal_approx(Color(Kit.SEAT_DIM, Kit.SEAT_DIM.a * 0.3)), "a seat's alpha (0.3 off the face) fades its rim")
 	var pulse: Array[Dictionary] = _ops(states, "seats", "pulse")
 	check(pulse.size() == 1 and absf(float(pulse[0]["r"]) - 13.0 * 1.4) < 1e-3 and (pulse[0]["color"] as Color).is_equal_approx(Color(Kit.EDGE, 0.5)), "half way a pulse is 1.4 x the circle at half opacity")
-	var plain_pulse: Dictionary = _view(SIZES[0], {"plain": true, "seats": [{"pulse": 0.5}]})
+	var plain_pulse: Dictionary = _view(phone, {"plain": true, "seats": [{"pulse": 0.5}]})
 	check(_ops(plain_pulse, "seats", "pulse").is_empty(), "01 pulses nothing")
 
 
 func _votes() -> void:
-	var vote: Callable = func(seat: int, margin: float) -> Dictionary: return {"seat": seat, "margin": margin, "score": 1.0, "fed": true}
-	var v: Dictionary = _view(SIZES[0], {"plain": true, "votes": {"human": vote.call(3, 0.3), "hexy": vote.call(6, 1.0)}})
+	var vote: Callable = func(seat: int, margin: float) -> Dictionary: return {"seat": seat, "margin": margin, "present": true}
+	var v: Dictionary = _view(phone, {"plain": true, "votes": {"human": vote.call(3, 0.3), "hexy": vote.call(6, 1.0)}})
 	var l: Dictionary = v["layout"]
+	var away: Dictionary = v.duplicate(true)
+	away.plain = false
+	check(_ops(away, "votes").is_empty(), "election marks are absent away from 01")
 	var human: Array[Dictionary] = _ops(v, "votes", "human")
 	var hexy: Array[Dictionary] = _ops(v, "votes", "hexy")
 	check(human.size() == 2 and hexy.size() == 2, "pick it up: the human on seat 3 and Hexy on seat 6, two marks each (a glow and the mark)")
@@ -195,21 +201,21 @@ func _votes() -> void:
 		"the human lights the circle of its seat (2.5 px), Hexy lights its centre (a 16 px dot)")
 	check((human[1]["c"] as Vector2).distance_to((l["centre"] as Vector2) + Frame.seat_point(3, l["r"])) < 1e-3 and (hexy[1]["c"] as Vector2).distance_to((l["centre"] as Vector2) + Frame.seat_point(6, l["r"])) < 1e-3,
 		"each on its own seat")
-	var flat: Dictionary = _view(SIZES[0], {"plain": true, "votes": {"human": null, "hexy": vote.call(4, 0.5)}})
+	var flat: Dictionary = _view(phone, {"plain": true, "votes": {"human": null, "hexy": vote.call(4, 0.5)}})
 	check(_ops(flat, "votes", "human").is_empty() and _ops(flat, "votes", "hexy").size() == 2, "lay it flat: Hexy on seat 4, no human mark")
-	var back: Dictionary = _view(SIZES[0], {"plain": true, "votes": {"human": vote.call(4, 0.5), "hexy": vote.call(4, 0.5)}})
+	var back: Dictionary = _view(phone, {"plain": true, "votes": {"human": vote.call(4, 0.5), "hexy": vote.call(4, 0.5)}})
 	var one_seat: bool = (_ops(back, "votes", "human")[1]["c"] as Vector2).is_equal_approx(_ops(back, "votes", "hexy")[1]["c"] as Vector2)
 	check(one_seat and _ops(back, "votes").size() == 4, "back from half an hour face down: both on seat 4, one seat carrying both")
-	check(_ops(_view(SIZES[0], {"plain": true, "votes": {"human": null, "hexy": null}}), "votes").is_empty() and _ops(_view(SIZES[0], {"plain": true}), "votes").is_empty(),
+	check(_ops(_view(phone, {"plain": true, "votes": {"human": null, "hexy": null}}), "votes").is_empty() and _ops(_view(phone, {"plain": true}), "votes").is_empty(),
 		"nothing sensed: no marks")
-	var unfed: Dictionary = _view(SIZES[0], {"plain": true, "votes": {"human": {"seat": 0, "margin": 1.0, "score": 1.0}, "hexy": {"seat": 0, "margin": 1.0, "score": 0.0, "fed": true}}})
-	check(_ops(unfed, "votes").is_empty(), "an unfed vote or a zero score never lights Earth")
-	var faint: Dictionary = _view(SIZES[0], {"plain": true, "votes": {"human": vote.call(2, 0.0), "hexy": null}})
+	var unfed: Dictionary = _view(phone, {"plain": true, "votes": {"human": {"seat": 0, "margin": 1.0, "score": 1.0}, "hexy": {"seat": 0, "margin": 1.0, "present": false}}})
+	check(_ops(unfed, "votes").is_empty(), "a missing or false presence gate never lights Earth")
+	var faint: Dictionary = _view(phone, {"plain": true, "votes": {"human": vote.call(2, 0.0), "hexy": null}})
 	check((_ops(faint, "votes", "human")[1]["color"] as Color).is_equal_approx(Color(Kit.HUMAN, 0.45)), "margin 0 is opacity .45")
 
 
 func _links() -> void:
-	var v: Dictionary = _view(SIZES[0], {})
+	var v: Dictionary = _view(phone, {})
 	var all: Array[Dictionary] = _ops(v, "links")
 	var arcs: int = 0
 	var chords: int = 0
@@ -224,7 +230,7 @@ func _links() -> void:
 				chords += 1
 				alphas_ok = alphas_ok and is_equal_approx(c.a, 0.1) and float(op["width"]) == 1.0
 	check(all.size() == 12 and arcs == 6 and chords == 6 and alphas_ok, "twelve links: six arcs at .25, six chords at .1, 1 px")
-	var lit: Dictionary = _view(SIZES[0], {"links": [{"on": true}, {"shine": true}, {}, null]})
+	var lit: Dictionary = _view(phone, {"links": [{"on": true}, {"shine": true}, {}, null]})
 	var lit_ops: Array[Dictionary] = _ops(lit, "links", "lit")
 	check(lit_ops.size() == 2 and float(lit_ops[0]["width"]) == 2.0 and is_equal_approx((lit_ops[0]["color"] as Color).a, 1.0), "a lit or shining link is 2 px at full opacity")
 	var l: Dictionary = v["layout"]
@@ -240,7 +246,7 @@ func _frame() -> void:
 		var tag: String = "%d x %d" % [int(s.x), int(s.y)]
 		var full: Dictionary = _view(s, {"hours": Frame.hour_phases(40000.0), "needs": [{"level": 0.5}, {"level": 0.1}, {"level": 0.9}, {"level": null}, {"level": 0.3}, {"level": 0.7}],
 			"lowest": 1, "seats": [{"state": "present"}, {"state": "present"}, {"state": "dim"}, {"state": "absent"}, {"state": "present"}, {"state": "present"}, {"state": "present"}, {"state": "present"}],
-			"votes": {"human": {"seat": 3, "margin": 0.2, "score": 1.0, "fed": true}, "hexy": null}})
+			"votes": {"human": {"seat": 3, "margin": 0.2, "present": true}, "hexy": null}})
 		var l: Dictionary = full["layout"]
 		var seat_pos: Array = _positions(full)
 		for hide: Dictionary in [{"needs": false}, {"hours": false}, {"needs": false, "hours": false}, {"parts": true}]:
@@ -301,16 +307,31 @@ func _draws() -> void:
 	canvas.size = Vector2(412, 840)
 	canvas.rings = Rings
 	root.add_child(canvas)
-	var vote: Dictionary = {"seat": 3, "margin": 0.4, "score": 1.0, "fed": true}
+	var vote: Dictionary = {"seat": 3, "margin": 0.4, "present": true}
 	for s: Vector2 in SIZES:
 		var states: Array = []
 		for i in range(8):
 			states.append({"state": ["present", "dim", "absent"][i % 3], "alpha": 1.0 if i < 4 else 0.3, "pulse": 0.4 if i == 2 else -1.0})
 		canvas.views.append(_view(s, {"hours": Frame.hour_phases(50000.0), "needs": [{"level": 0.5, "flash": 0.4, "day": true}, {"level": 0.0}, {"level": 1.0}, {"level": null}, {"level": 0.2}, {"level": 0.9}], "lowest": 4,
 			"plain": false, "seats": states, "links": [{"on": true}, {"shine": true}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}], "votes": {"human": vote, "hexy": vote}}))
-		canvas.views.append(_view(s, {"plain": true, "votes": {"human": vote, "hexy": {"seat": 4, "margin": 1.0, "score": 2.0, "fed": true}}, "hours": Frame.hour_phases(0.0)}))
+		canvas.views.append(_view(s, {"plain": true, "votes": {"human": vote, "hexy": {"seat": 4, "margin": 1.0, "present": true}}, "hours": Frame.hour_phases(0.0)}))
 		canvas.views.append(_view(s, {"show": {"parts": false}, "u": 0.874}))
 		canvas.views.append(_view(s, {}))
+	for v in canvas.views:
+		var ops: Array = Rings.plan(v)
+		var correct: bool = true
+		var centre: Vector2 = v.layout.centre
+		for op in ops:
+			if op.ring == "seats":
+				correct = correct and op.c.distance_to(centre + Frame.seat_point(op.seat, v.layout.r)) < 0.001
+				if op.tag == "absent":
+					correct = correct and op.dash and op.color.a > 0.0
+			if op.ring == "votes":
+				correct = correct and v.get("plain", false) and op.c.distance_to(centre + Frame.seat_point(v.votes[op.tag].seat, v.layout.r)) < 0.001
+			if op.ring in ["hours", "needs"] and op.has("pts"):
+				for point in op.pts:
+					correct = correct and absf(point.distance_to(centre) - float(v.layout[op.ring])) < 0.001
+		check(correct and not ops.is_empty(), "draw plan keeps every seat, vote and arc at its prescribed place and state")
 	var want: int = canvas.views.size()
 	canvas.queue_redraw()
 	await process_frame

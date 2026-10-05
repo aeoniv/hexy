@@ -69,7 +69,7 @@ func _test_absent() -> void:
 	check(bool(v1["absent"]) and String(v1["line"]) == ScreenModel.NO_BRAIN and String(v1["button"]) == "Download pack",
 		"absent 01: the view still says why (no brain pack) for the chat, not for the face")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
+	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),

@@ -257,35 +257,38 @@ func _sources() -> void:
 
 
 func _fuzz() -> void:
-	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261005
-	var g: Gestures = Gestures.new()
-	var allowed: Array = ["tap", "swipe", "drag", "pinch", "wheel"]
-	var phases: Array = ["start", "move", "end", "cancel"]
-	var bad: int = 0
-	var seen: Dictionary = {}
-	for i in range(4000):
-		var pos: Vector2 = Vector2(rng.randf_range(0, 400), rng.randf_range(0, 800))
-		var rs: Array[Dictionary] = []
-		match rng.randi() % 6:
-			0:
-				rs = _touch(g, rng.randi() % 3, pos, rng.randf() < 0.5)
-			1:
-				rs = _move(g, rng.randi() % 3, pos)
-			2:
-				rs = _button(g, pos, [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN, MOUSE_BUTTON_RIGHT][rng.randi() % 4], rng.randf() < 0.5, rng.randf() < 0.3)
-			3:
-				rs = _motion(g, pos)
-			4:
-				rs = _touch(g, rng.randi() % 2, pos, false)
-			5:
-				if rng.randf() < 0.05:
-					rs = g.cancel()
+	var correct: bool = true
+	for i in range(1000):
+		var g := Gestures.new()
+		var origin := Vector2(rng.randf_range(0, 400), rng.randf_range(0, 800))
+		var delta := Vector2(rng.randf_range(-100, 100), rng.randf_range(-100, 100))
+		var rs: Array[Dictionary] = _stroke(g, origin, [origin + delta * 0.5], origin + delta)
+		var reach: float = maxf(absf(delta.x), absf(delta.y))
+		var started: bool = reach * 0.5 > 10.0
+		var expected: Array = ["drag:start"] if started else []
+		if reach >= 40.0:
+			expected.append("swipe:end")
+		elif started:
+			expected.append("drag:end")
+		elif reach <= 10.0:
+			expected.append("tap")
+		correct = correct and _kinds(rs) == expected
 		for r in rs:
-			seen[String(r["kind"])] = true
-			if not (String(r["kind"]) in allowed) or not (r["pos"] is Vector2) or not r.has("dir") or not r.has("scale") or (r.has("phase") and not (String(r["phase"]) in phases)):
-				bad += 1
-	check(bad == 0, "4000 random events give only tap, swipe, drag, pinch and wheel, each with its keys: no hold, no long press (%s)" % str(seen.keys()))
+			correct = correct and r.scale == 1.0
+			if r.kind == "tap":
+				correct = correct and r.pos.distance_to(origin + delta) < 0.001 and r.dir == ""
+			else:
+				var factor: float = 0.5 if r.phase == "start" else 1.0
+				var axis: String = "x" if absf(delta.x) >= absf(delta.y) else "y"
+				var along: float = delta.x if axis == "x" else delta.y
+				var direction: String = ("right" if along > 0 else "left") if axis == "x" else ("down" if along > 0 else "up")
+				correct = correct and r.axis == axis and r.dir == direction and r.origin == origin
+				correct = correct and r.pos.distance_to(origin + delta * factor) < 0.001 and r.delta.distance_to(delta * factor) < 0.001
+				correct = correct and absf(r.along - along * factor) < 0.001 and r.step.distance_to(delta * 0.5) < 0.001
+		correct = correct and _move(g, 0, origin).is_empty()
+	check(correct, "1000 seeded strokes match independent thresholds, kind, axis, direction, positions, delta, step, along and reset")
 
 
 func check(ok: bool, label: String) -> void:

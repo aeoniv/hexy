@@ -20,7 +20,7 @@ extends RefCounted
 ##              (pulse 0..1 is the progress of the 0.9 s ring, absent or -1 = none)
 ##     plain    true on 01: the seats are plain circles, no state
 ##     links    the twelve links, in the order of frame_geometry.seat_links(): {on, shine}
-##     votes    {human, hexy}: each a vote {seat, margin, score, fed} or null
+##     votes    {human, hexy}: each a vote {seat, margin, present} or null
 ##   }
 ## Ring of 8 on 01: two marks per seat. The human's vote lights the circle of
 ## its seat, Hexy's vote lights its centre, at opacity 0.45 + 0.55 x margin; a
@@ -68,7 +68,8 @@ static func plan(view: Dictionary) -> Array[Dictionary]:
 	if bool(show.get("parts", true)):
 		_links(ops, at, layout, view.get("links"), u)
 		_seats(ops, at, layout, view.get("seats"), bool(view.get("plain", false)), u)
-		_votes(ops, at, layout, view.get("votes"), u)
+		if bool(view.get("plain", false)):
+			_votes(ops, at, layout, view.get("votes"), u)
 	return ops
 
 

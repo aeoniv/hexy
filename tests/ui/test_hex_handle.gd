@@ -125,6 +125,39 @@ func _draws() -> void:
 			allow.fill = Kit.ACCENT
 			allow.word = "Allow"
 			canvas.handles.append_array([plain, level, half, full, edges, counted, inside, under, long_word, glowing, centred, allow])
+	for u: float in [1.0, 0.874]:
+		for mode in modes:
+			var h: Hex = _handle(mode, u)
+			h.centre = Vector2(83, 121)
+			h.size = Hex.CELL
+			h.level = 0.5
+			h.lit_edges = [0, 2]
+			h.run_edge = 4
+			h.count = 9
+			var ops: Array = h.plan()
+			var fills: Array = ops.filter(func(op): return op.op == "fill")
+			var rims: Array = ops.filter(func(op): return op.op == "rim")
+			var levels: Array = ops.filter(func(op): return op.op == "level")
+			var correct: bool = fills.size() == (1 if mode in [Hex.Mode.FILLED, Hex.Mode.DIM] else 0)
+			if not fills.is_empty():
+				correct = correct and fills[0].pts == Hex.shape(h.centre, 40.0 * u, 46.0 * u)
+				correct = correct and fills[0].color == (h.fill if mode == Hex.Mode.FILLED else Color(Kit.HEX_DIM, Kit.HEX_DIM.a * Kit.HEX_DIM_OPACITY))
+			correct = correct and rims.size() == (1 if mode in [Hex.Mode.OUTLINED, Hex.Mode.DASHED] else 0)
+			if not rims.is_empty():
+				correct = correct and rims[0].pts == Hex.shape(h.centre, 40.0 * u, 46.0 * u, Kit.W_HEX * u / 2.0)
+				correct = correct and rims[0].dash == (4.0 * u if mode == Hex.Mode.DASHED else 0.0)
+			correct = correct and levels.size() == 1 and levels[0].color == h.level_color
+			for point in levels[0].pts:
+				correct = correct and point.y >= 121.0 and point.y <= 121.0 + 23.0 * u + 0.001
+			var edges: Array = ops.filter(func(op): return op.op == "edge")
+			var ring: PackedVector2Array = Hex.shape(h.centre, 40.0 * u, 46.0 * u, u)
+			correct = correct and edges.size() == 6
+			for edge in edges:
+				correct = correct and edge.a == ring[edge.i] and edge.b == ring[(edge.i + 1) % 6]
+				correct = correct and edge.color == (Color.WHITE if edge.i == 4 else (Kit.EDGE_LIT if edge.i in [0, 2] else Color(Kit.ACCENT, 0.3)))
+			var counts: Array = ops.filter(func(op): return op.op == "count")
+			correct = correct and counts.size() == 9 and counts[8].rect.get_center().distance_to(h.centre + Vector2(-10.5, -25.5) * u) < 0.001
+			check(correct, "draw plan mode %d scale %.3f: placed polygons, half fill, rim state, lit/run edges and ninth coin" % [mode, u])
 	var want: int = canvas.handles.size()
 	canvas.queue_redraw()
 	await process_frame

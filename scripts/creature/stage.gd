@@ -88,8 +88,13 @@ func hit_at(p: Vector2, box: Vector2) -> Dictionary:
 		return {}
 	var point: Vector2 = p * Vector2(size) / box
 	var brain: Node3D = creature.body.brain
+	# Scale the tip target to the projected body, so it cannot swallow the struts.
+	var span: float = 0.0
 	for tip: MeshInstance3D in brain.tips:
-		if point.distance_to(camera.unproject_position(tip.global_position)) <= 14.0:
+		span = maxf(span, camera.unproject_position(tip.global_position).distance_to(camera.unproject_position(brain.global_position)))
+	var tip_radius: float = minf(14.0, span * 0.12)
+	for tip: MeshInstance3D in brain.tips:
+		if point.distance_to(camera.unproject_position(tip.global_position)) <= tip_radius:
 			return {"do": "anchor"}
 	for i in range(brain.struts.size()):
 		var rod: MeshInstance3D = brain.struts[i]

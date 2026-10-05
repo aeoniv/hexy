@@ -118,7 +118,7 @@ func _test_absent() -> void:
 	check(v["dashed"] and (v["marks"] as Array).is_empty() and v["sectors"] == null and v["bump"] == null and v["shell"] == null and v["room"] == null,
 		"absent 05: the hop circles dashed, no mark, no fill, no bump, no shell, no room")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
+	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
 		"absent 05: no model, no card -- the row stays reserved")
 	var line: String = m.chat_line(2000)["text"]
 	check(line == "Hexy · " + String(ScreenModel.STATES[4]["line"]), "absent 05: the chat line is the frame text (%s)" % line)

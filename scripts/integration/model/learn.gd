@@ -111,9 +111,13 @@ static func tick(m: Object, now: int) -> void:
 	m._do_reason("learn_done", {}, now)
 
 
-## 03 has no card of its own: its state's card (Done / Skip) is the shell's generic one.
-static func card(_m: Object) -> Dictionary:
-	return {}
+## A live practice step owns its Done / Skip drop, independently of voice.
+static func card(m: Object) -> Dictionary:
+	var practice: Dictionary = m._dict("learn")
+	if practice.is_empty() or m.folded.get(3, false):
+		return {}
+	return {"visible": true, "kind": "step", "text": "%s: step %d of %d" % [practice.get("skill", ""), practice.get("step", 0), practice.get("steps", 0)],
+		"accept": "Done", "dismiss": "Skip", "field": false}
 
 
 ## The card's Accept for kind "step": Done. True = the card folds.
@@ -145,6 +149,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			if row.get("available") == false:
 				m.say("%s: %s" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
 			else:
+				m.folded.erase(3)
 				m.set_meta("learn_pick", cell_key(row))
 				m.set_meta("learn_pass", "")
 				if row.get("offer", false):

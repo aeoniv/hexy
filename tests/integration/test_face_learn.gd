@@ -60,7 +60,7 @@ func _test_absent() -> void:
 	check(hexes.size() == 2 and m.face_view(3).line == ScreenModel.NO_RECORDS
 		and hexes[1].handle.word == "", "absent 03: outlined centre and empty Teach hexagon; words remain in model")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
+	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
@@ -148,15 +148,14 @@ func _test_auto_match() -> void:
 	check(fb.calls.is_empty(), "03: below two seconds never completes a step")
 	tk.learn.held_s = 2.0
 	m.update(tk, 2100)
-	ScreenModel.Learn.tick(m, 2100)
 	var v: Dictionary = m.face_view(3)
 	m.face_view(3)
 	check(fb.calls == [["learn_done", {}]] and v.glow and v.lit_edges == 1 and v.match == 0.72,
 		"03: matcher held result advances automatically once, 72 percent fill, glow, one edge")
+	_at(m, 5)
 	tk.learn.step = 3
 	m.update(tk, 2200)
-	ScreenModel.Learn.tick(m, 2200)
-	check(fb.calls.size() == 2, "03: next step advances on a tick while another face is shown")
+	check(m.state == 5 and fb.calls == [["learn_done", {}], ["learn_done", {}]], "03: next step advances on a tick while another face is shown")
 	tk.learn.match = NAN
 	m.update(tk, 2300)
 	check(m.face_view(3).match == null and fb.calls.size() == 2, "03: invalid match remains absent and never advances")

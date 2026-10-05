@@ -33,7 +33,7 @@ extends RefCounted
 ##           ascending): {on: both parts on the face (02..07), shine: both ends
 ##           pulsed, or a touched link's flash}
 ##   votes   {human, hexy}: the two elections from tick.seats when present,
-##           each {seat, margin, score, fed}; null when absent (no mark)
+##           each {seat, margin, present}; null when absent (no mark)
 ##
 ## THE ORIENTATION (TS ring.ts:28-69): a 3 x 3 rotation of exact quarter
 ## turns, row-major Array[int], view frame x right, y up, z toward the eye.
@@ -333,8 +333,7 @@ static func links_view(m: Object, seats: Array, now_ms: int) -> Array:
 
 
 ## The two elections (tick.seats, when present): a vote counts only while its
-## sense is present (the logic pushes a seat only for a present sense with a
-## score above zero, so score here is that positive gate, not a reading).
+## sense is present. Pass that gate and the measured margin without a score.
 static func votes(m: Object) -> Variant:
 	var s: Variant = m.tick.get("seats")
 	if not (s is Dictionary):
@@ -343,8 +342,8 @@ static func votes(m: Object) -> Variant:
 	for side in ["human", "hexy"]:
 		var v: Variant = (s as Dictionary).get(side)
 		if v is Dictionary and (v as Dictionary).get("seat") != null and bool((v as Dictionary).get("present", false)):
-			out[side] = {"seat": int((v as Dictionary)["seat"]), "margin": float((v as Dictionary).get("margin", 0.0)),
-				"score": 1.0, "fed": true}
+			out[side] = {"seat": int((v as Dictionary)["seat"]), "margin": (v as Dictionary).get("margin"),
+				"present": true}
 		else:
 			out[side] = null
 	return out

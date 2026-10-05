@@ -246,7 +246,7 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 # --- the view ----------------------------------------------------------------------------
 
 static func _state(m: Object) -> Dictionary:
-	var d: Variant = m.get_meta(META, null)
+	var d: Variant = m.get_meta(META, {})
 	return (d as Dictionary) if d is Dictionary else {}
 
 

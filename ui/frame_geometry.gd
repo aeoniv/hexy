@@ -329,9 +329,8 @@ static func edge_points(edge: Dictionary, layout: Dictionary, trim_px: float = L
 # --- the election marks on the seats --------------------------------------------------
 
 ## The opacity of each side's mark on its seat: 0.45 + 0.55 x margin (margin
-## clamped to 0..1, not finite = 0) when the vote is fed and its score is above
-## zero; else null, which draws nothing (the all-zero Earth is never lit by an
-## unfed or empty vote). A vote is {seat, margin, score, fed} or null.
+## clamped to 0..1, not finite = 0) when the vote is present; otherwise null.
+## A vote is {seat, margin, present} or null. Presence is a gate, not a score.
 ## Returns {human, hexy}.
 static func seat_marks(human: Variant, hexy: Variant) -> Dictionary:
 	return {"human": _vote_opacity(human), "hexy": _vote_opacity(hexy)}
@@ -343,10 +342,7 @@ static func _vote_opacity(vote: Variant) -> Variant:
 	var v: Dictionary = vote
 	if not _is_whole(v.get("seat")) or int(v["seat"]) < 0 or int(v["seat"]) > 7:
 		return null
-	if not (v.get("fed") is bool) or not bool(v["fed"]):
-		return null
-	var score: Variant = v.get("score")
-	if not _is_number(score) or not is_finite(float(score)) or float(score) <= 0.0:
+	if not (v.get("present") is bool) or not bool(v["present"]):
 		return null
 	var margin: float = 0.0
 	var m: Variant = v.get("margin")

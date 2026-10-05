@@ -162,7 +162,7 @@ func refresh(now_ms: int = -1) -> void:
 	var st: int = int(model.get("state"))
 	_show_dials(now)
 	cube.call("show_model", model, u, now)
-	chat.call("show_view", model.call("chat_line", now), model.call("card_view"))
+	chat.call("show_view", model.call("chat_line", now), model.call("stream_view", now))
 	out.visible = st == 8
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
@@ -250,6 +250,15 @@ func gesture(kind: String, arg: Variant) -> void:
 				chat.call("focus_prompt")
 		"chat_line":
 			model.call("tap_chat_line", now)
+		"drop_pressed":
+			var result: Dictionary = model.call("drop_pressed", arg.id, arg.label, now)
+			if result.get("focus_field", false):
+				chat.call("focus_field")
+		"drop_folded":
+			model.call("drop_folded", arg, now)
+		"drop_field":
+			model.call("drop_field", arg.id, arg.text)
+			return
 		"card_accept":
 			# The name as the field holds it now (Save or Enter): the model
 			# never acts on a stale copy of what was typed.
