@@ -21,11 +21,13 @@ extends RefCounted
 ##   5. Brain(character), Q6
 ##   6. Mnn -> Voice(mnn)
 ##   7. Mesh (the facade, not started), ActionReceipts -> Journal(receipts)
-##   8. Actions(self)                  (s7) the seam act(id, args) and the
-##                                     live add-ons; built last, it reads the
+##   8. HourlyHistory                  scoped by receipts, shared by Actions/Time
+##   9. Actions(self)                  (s7) the seam act(id, args) and the
+##                                     live add-ons; it reads the
 ##                                     techs above and starts nothing; the
 ##                                     first tick starts the mesh once its
 ##                                     permissions are on record (b6w)
+##  10. AddonHost, Packs, TickTime      time receives the shared history
 ##
 ## OWNERSHIP. The ring is a RefCounted that builds Nodes (HexyConfig, Senses,
 ## HexyStore, Mnn). Nodes are not reference counted, so the ring frees what it
@@ -136,6 +138,7 @@ const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 var addon_host = null
 var pack_fetch = null
 var tick_time = null
+var history = null
 # (wire-b end)
 
 ## Telemetry keys only a motion/magnetic sensor can fill.
@@ -191,12 +194,13 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	receipts = ReceiptsScript.new(receipts_path)
 	receipts.load_records()
 	journal = Journal.new(receipts)
+	history = TickTimeScript.HourlyHistory.new(receipts_path + ".lines_history.json")
 	actions = ActionsScript.new(self)
 	ActionsScript._adopt(senses)
 	# (wire-b)
 	addon_host = AddonHostScript.new()
 	pack_fetch = PacksScript.new()
-	tick_time = TickTimeScript.new(clock)
+	tick_time = TickTimeScript.new(clock, history, receipts_path + ".birth.json")
 	# (wire-b end)
 
 
@@ -263,11 +267,12 @@ func tick(now_ms: int) -> Dictionary:
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 	_heading(last_tick, state, now_ms)
+	# Record the hour before constructing the wallet's history count.
+	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)
 	# (wire-a end)
 	# (wire-b)
-	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
 	last_tick["addons"] = addon_host.entries(last_tick["permissions"])
 	last_tick["download"] = pack_fetch.view()
 	last_tick["sound_skill"] = actions.sound_skill_view()

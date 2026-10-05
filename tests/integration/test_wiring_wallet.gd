@@ -21,6 +21,7 @@ func run_case() -> void:
 	check(a.last_tick.wallet.holds.coins == 1 and a.last_tick.wallet.holds.skills == 0 and a.last_tick.wallet.holds.history_hours > 0, "wallet holds count actual skills, coins and sampled hours")
 	# The history link hook sends only held samples, and keeps provenance on arrival.
 	check(b.actions.history.met_ids().has(a.mesh.my_id()), "the linked hook automatically exchanges held hourly history")
+	check(b.tick_time.history.met().get(a.mesh.my_id()) == a.history.mine(), "time reads the same peer rows received by the mesh")
 	for i in 1000:
 		var day: int = 1000 + i / 24
 		var hour: int = i % 24

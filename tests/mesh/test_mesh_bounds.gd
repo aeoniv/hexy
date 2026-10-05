@@ -53,10 +53,10 @@ func _initialize() -> void:
 	check(ActionsScript._invalid_skill(c5) != "", "channels 5: refused")
 	var mism: Dictionary = good.duplicate()
 	mism.line = 3
-	check(ActionsScript._invalid_skill(mism) != "", "need body on line 3: refused")
+	check(ActionsScript._invalid_skill(mism) == "", "need body and line 3: accepted, obsolete tags ignored")
 	var l9: Dictionary = good.duplicate()
 	l9.line = 9
-	check(ActionsScript._invalid_skill(l9) != "", "line 9: refused")
+	check(ActionsScript._invalid_skill(l9) == "", "need body and line 9: accepted, obsolete tags ignored")
 	var odd: Dictionary = good.duplicate()
 	odd.senses = ["body", "laser"]
 	check(ActionsScript._invalid_skill(odd) != "", "an unknown sense: refused")

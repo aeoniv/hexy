@@ -1,6 +1,6 @@
 extends RefCounted
 ## (s7 actions) THE ACTIONS: what a person does, and the real backends behind
-## it. Owned by the ring (scripts/integration/ring.gd), which builds it last
+## it. Owned by the ring (scripts/integration/ring.gd), which builds it after the techs
 ## and routes its one seam here:
 ##   ring.act(id: String, args: Dictionary = {}) -> {ok: bool, reason: String, ...}
 ## An unknown or unbuilt id answers {ok: false, reason: "not built: <id>"}; a
@@ -11,7 +11,7 @@ extends RefCounted
 ##   1 sight   ABSENT: no camera reader in this build (step B11)
 ##   2 sound   the microphone level (LiveSenses), only while it is granted
 ##             AND a sound skill or a shared act holds it (D34, hold_mic);
-##             neither is built yet (steps B10, B11), so it reads closed
+##             sound teach and practice hold it until stopped or left
 ##   3 body    movement over the last second of 16 Hz motion rows
 ##             (LiveSenses.body_reading); with none, Senses' own filter
 ##   4 place   coarse place (D33) from the ixloc plugin (IxLocAdapter, armed
@@ -107,13 +107,8 @@ extends RefCounted
 ## unpaid import: receiving uses the confirmed one-coin skill exchange.
 ## share_refuse applies nothing. An exchange mints no receipt.
 ##
-## PACKS (slice 7). download {pack} is NOT BUILT, honestly: neither the
-## records nor the frozen app name a URL for the voice pack (qwen3-*-mnn) or
-## the brain pack (ffbrain-flywire-v2, which since B1 ships inside the app and
-## is installed on first launch, FlyConnectome.install_bundled_pack) -- ModelFetch.MODELS holds only the
-## finder models -- and the native voice runtime (the ixmnn plugin) is not in
-## this build, so a voice pack could not run. Nothing is fetched (the offline
-## rule). `packs` reports each pack's real state on this device.
+## PACKS. download {pack} routes to Packs.download_requested, the only
+## network entry point. `packs` reads each pack's real state on this device.
 ##
 ## PROMPT (slice 8; interface interactions "type + send": chat line
 ## 'Hexy · heard: {text}'; send disabled while empty). An acknowledgement
@@ -219,7 +214,7 @@ var os_request: Callable = Callable(OS, "request_permissions")
 var _asked_here: PackedStringArray = PackedStringArray()
 ## (B3, D34) WHO HOLDS THE MICROPHONE: reason -> true. It opens only while it
 ## is granted AND something holds it: a sound skill (step B10) or a shared act
-## (step B11). Nothing in this build holds it, so it stays closed.
+## (step B11). Sound teach and practice each own a hold.
 var _mic_holds: Dictionary = {}
 ## (B3, D33) Coarse place: the ixloc plugin's adapter (null when it could not
 ## be built), the last fix on the ring's clock, the cells visited.
@@ -269,6 +264,7 @@ var _skill_why: Dictionary = {}
 
 func _init(p_ring: Object) -> void:
 	_ring = weakref(p_ring)
+	history = p_ring.history
 	live = LiveScript.new()
 	live.name = "HexyLive"
 	live.sampled.connect(practice.teach_row)
@@ -303,6 +299,7 @@ static func _adopt(node: Node) -> void:
 
 ## Free what this built. Idempotent.
 func close() -> void:
+	_stop_sound_skills()
 	# (wire-a)
 	_close_exchanges()
 	# (wire-a end)
@@ -498,6 +495,19 @@ func _sound_stop(kind: String, id: String, args: Dictionary) -> Dictionary:
 		_sound.erase(kind)
 		hold_mic(String(SOUND_HOLD[kind]), false)
 	return out
+
+
+## Leaving or closing ends sound work, including a start awaiting its first level.
+func _stop_sound_skills() -> void:
+	if _sound.has("teach"):
+		_sound_stop("teach", "teach_finish", {})
+	if _sound.has("learn"):
+		while practice.learn_state(_now_ms) != null:
+			_sound_stop("learn", "learn_skip", {})
+		if _sound.has("learn"):
+			_sound_stop("learn", "learn_skip", {})
+	if not mic_held() and is_instance_valid(live):
+		live.close_mic()
 
 
 ## Each tick, after the live poll: a start waiting for the sound is made once
@@ -1059,15 +1069,6 @@ func _prompt(text: String) -> Dictionary:
 
 # -- packs ---------------------------------------------------------------------------
 
-func _download(pack: String) -> Dictionary:
-	match pack:
-		"voice":
-			return {"ok": false, "reason": "not built: download voice -- no URL for the voice pack in the records or the frozen app, and the native voice plugin (ixmnn) is not in this build"}
-		"brain":
-			return {"ok": false, "reason": "not built: download brain -- no URL for the brain pack (%s) in the records or the frozen app" % FlyConnectomeScript.PACK_DIR_NAME}
-	return {"ok": false, "reason": "no such pack '%s' (voice, brain)" % pack}
-
-
 ## {voice, brain -> state}: "present" or "absent: why". Read, never fetched.
 func packs() -> Dictionary:
 	if not _packs.is_empty() and _now_ms >= 0 and _now_ms - _packs_ms < PACKS_EVERY_MS:
@@ -1093,9 +1094,9 @@ func _read_packs() -> Dictionary:
 		elif why == "plugin":
 			voice = "absent: the native voice plugin (ixmnn) is not in this build"
 		else:
-			voice = "absent: no voice pack on this device (%s); no download in this build" % why
+			voice = "absent: no voice pack on this device (%s)" % why
 	var dir: String = FlyConnectomeScript.resolve_pack_dir()
-	var brain: String = "present" if dir != "" else "absent: no %s on this device; no download in this build" % FlyConnectomeScript.PACK_DIR_NAME
+	var brain: String = "present" if dir != "" else "absent: no %s on this device" % FlyConnectomeScript.PACK_DIR_NAME
 	return {"voice": voice, "brain": brain}
 
 
@@ -1115,6 +1116,7 @@ func _setting_set(key: String, value: Variant) -> Dictionary:
 
 
 func _leave() -> Dictionary:
+	_stop_sound_skills()
 	var r: Object = ring()
 	if r == null:
 		return {"ok": false, "reason": "the ring is gone"}
@@ -1393,8 +1395,6 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _learned(practice.learn_skip(_now_ms))
 		"setting_set":
 			return _setting_set(String(args.get("key", "")), args.get("value"))
-		"download":
-			return _download(String(args.get("pack", "")))
 		"prompt":
 			return _prompt(String(args.get("text", "")))
 		"link_request":
@@ -1476,7 +1476,6 @@ func _ensure_wallet() -> void:
 	_wallet_built = true
 	var r: Object = ring()
 	var key: CryptoKey = r.mesh.key if r.mesh.key != null else Ledger.load_or_mint_key()
-	history = HistoryScript.new(String(r.receipts.path) + ".lines_history.json")
 	if key == null:
 		return
 	r.mesh.key = key
@@ -1583,12 +1582,6 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	out["gathering"] = r.mesh.gathering() if on else null
 	out["seats"] = r.senses.seats()
 	out["radar"] = state.get("radar")
-	if history != null:
-		var day: int = Clock.the().local_day_index()
-		var hour: int = int(Clock.the().local_hour_f())
-		var levels: Variant = state.get("levels")
-		if HistoryScript.row_of(levels, day, hour).size() == 8 and history.levels_at(day, hour) != levels:
-			history.record(levels, day, hour)
 	if on:
 		_gathering_pending.append_array(r.mesh.take_gatherings())
 		for event: Dictionary in _gathering_pending.duplicate():
