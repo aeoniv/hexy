@@ -1,12 +1,12 @@
 extends Control
 ## THE SCREEN (s6 screen): the prototype's phone (interface.css .phone-frame
 ## and its "Bands" block), top to bottom:
-##   dials   88 px   ui/dials_band.gd  human | world | hexy + the gear
-##   title   top 90  the state's name ("01 Hexy"), 600 10px mono, muted
-##   scene   fills   ui/cube_view.gd   the 3D cube, the core in 01
+##   dials   88 px   ui/dials_band.gd  human | world | hexy + the hexagon handle
+##   scene   fills   ui/cube_view.gd   the frame's rings, the face turning, the creature on 01
 ##   chat    176 px  ui/chat_band.gd   line · card · prompt
-## and in 08 the settings panel (ui/out_panel.gd) over the scene, inset 176
-## 16 (band) 16, with the dials drawn large. The background is the frame's
+## and in 08 the settings panel (ui/out_panel.gd) over the whole scene under
+## the dials, drawn large. No title caption: the state is the face itself.
+## The background is the frame's
 ## radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%); the chat
 ## band rgba(6,10,18,0.92) under a 1 px rgba(56,189,248,0.18) rule.
 ## One unit for every size: u = min(width / 412, height / 840), the
@@ -18,7 +18,8 @@ extends Control
 ## the column's scene in CSS px (the column less its 1 px border, between the
 ## bands), scaled by u: at 412 x 840 the scene is 410 x 574 (hours 196, seats
 ## 168, needs 124, creature 108, the face's disc 232); at 360 x 740 it is
-## 358 x 474 (170, 142, 98, 82, 180). No radius is written anywhere else. The screen holds no state: it draws the model it is handed
+## 358 x 474 (170, 142, 98, 82, 180). No radius is written anywhere else.
+## The screen holds no state: it draws the model it is handed
 ## (scripts/integration/screen_model.gd) and hands every gesture back to it.
 ## Keys 1-8 jump to that state (interface.keys).
 
@@ -40,7 +41,6 @@ var dials: Control
 var cube: Control
 var chat: Control
 var out: Control
-var title_label: Label
 var u: float = 1.0
 var column: Rect2 = Rect2()
 ## The rings' layout in CSS px (frame_geometry.ring_layout of the scene): x u for px.
@@ -64,13 +64,7 @@ func _init() -> void:
 	chat.name = "Chat"
 	out = OutPanel.new()
 	out.name = "Out"
-	title_label = Label.new()
-	title_label.name = "Title"
-	title_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	title_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	title_label.add_theme_font_override("font", Kit.bold())
-	title_label.add_theme_color_override("font_color", Kit.MUTED)
-	for c in [cube, out, dials, chat, title_label]:
+	for c in [cube, out, dials, chat]:
 		add_child(c)
 	for c in [dials, cube, chat, out]:
 		c.set("on_gesture", gesture)
@@ -119,11 +113,10 @@ func layout() -> void:
 	cube.size = Vector2(size.x, maxf(0.0, chat_top - dh))
 	ring = scene_layout(w, chat_top - dh)
 	cube.set("ring", ring)
-	out.position = Vector2(column.position.x + 16.0 * u, 176.0 * u)
-	out.size = Vector2(w - 32.0 * u, maxf(0.0, chat_top - 176.0 * u))
-	title_label.position = Vector2(column.position.x, 90.0 * u)
-	title_label.size = Vector2(w, 14.0 * u)
-	title_label.add_theme_font_size_override("font_size", maxi(6, int(round(10.0 * u))))
+	cube.set("column_w", w)
+	# 08 is handed the whole scene: the column between the (large) dials and the chat band.
+	out.position = Vector2(column.position.x, dials.size.y)
+	out.size = Vector2(w, maxf(0.0, chat_top - dials.size.y))
 	chat.call("layout", u)
 
 
@@ -173,16 +166,15 @@ func refresh(now_ms: int = -1) -> void:
 	out.visible = st == 8
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
-	title_label.text = String(model.call("title"))
 	_anim = _moving(now)
 	set_process(_anim or _editing() or _kb_h > 0.0 or _saving())
 	queue_redraw()
 
 
-## Something moves: a turn, a timed line, a flash, a fade, or the 01 core
-## breathing (engine.ts breathe runs while 01 is on screen).
+## Something moves: a turn, a timed line, a flash, a pulse, a fade. Nothing
+## else: no idle animation (the creature's stage renders on its own).
 func _moving(now: int) -> bool:
-	return now < int(model.call("busy_until")) + 50 or bool(model.get("core_mode")) and not bool(model.get("config_mode"))
+	return now < int(model.call("busy_until")) + 50
 
 
 func _process(_dt: float) -> void:
@@ -248,17 +240,10 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.call("release_dial")
 		"gear":
 			model.call("gear", now)
-		"corner":
-			model.call("tap_corner", String(arg), now)
-		"hold_corner":
-			model.call("hold_corner", String(arg), now)
-		"release_corner":
-			model.call("release_corner")
-		"edge":
-			model.call("tap_edge", int(arg), now)
-		"swipe_edge":
-			var a: Array = arg
-			model.call("swipe_edge", int(a[0]), (a[1] as Vector2).x, (a[1] as Vector2).y, now)
+		"seat":
+			model.call("tap_seat", int(arg), now)
+		"link":
+			model.call("tap_link", int(arg), now)
 		"swipe":
 			model.call("swipe", (arg as Vector2).x, (arg as Vector2).y, now, u)
 		"wheel":

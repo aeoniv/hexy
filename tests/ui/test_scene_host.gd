@@ -1,0 +1,371 @@
+extends SceneTree
+## OWN TEST (face-f): THE SCENE HOST (ui/cube_view.gd inside ui/screen.gd),
+## headless, against the console's ring.test.ts / interface.test.ts numbers.
+##   sizes      at 412 x 840 and 360 x 740 the face's disc is 232 / 180 across,
+##              the creature 108 / 82 in radius; at a wide screen the same
+##              phone scaled; the rings inside the scene, clear of the dials
+##              and the chat band, each inside the next (no overlap) [2, 3, 5]
+##   faces      01..06 handed the disc, 07 a square min(388, w - 24), 08 the
+##              whole scene; 01..06 drawn through a disc: nothing beyond
+##              radius size / 2
+##   frame      the rings drawn on 01..06 (eight seats, twelve links, six needs,
+##              twelve hours), none on 07 and 08; no text in the frame
+##   turn       at rest a face's corners sit at its square (scale 1); a turn's
+##              incoming face, placed upright on its side, lands exactly at
+##              the front at the end; half way both faces face the viewer and
+##              the incoming is upright; four quarters one way come back
+##   creature   the stage's square is the one inscribed in the creature circle
+##              (every projected tip inside radius `creature`); a tip of the
+##              icosahedron projects inside it [29]
+##   touch      a seat says its part, a link its between, outside the disc goes
+##              to 01, inside the disc raises the card, a link on 01 nothing [26]
+##   seams      a drag that starts inside a face with pan() is that face's (the
+##              cube does not turn); a face model's static tick(m, now) is called
+##              once per model tick
+
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const ScreenScript = preload("res://ui/screen.gd")
+const CubeView = preload("res://ui/cube_view.gd")
+const Geo = preload("res://ui/frame_geometry.gd")
+const FrameRings = preload("res://ui/frame_rings.gd")
+const Stage = preload("res://scripts/creature/stage.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+
+var failed: bool = false
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	_test_sizes()
+	_test_faces()
+	_test_frame()
+	_test_turn()
+	await _test_creature()
+	_test_touch()
+	_test_seams()
+	quit(1 if failed else 0)
+
+
+func _screen(m: Object, sz: Vector2) -> Control:
+	var s: Control = ScreenScript.new()
+	root.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.position = Vector2.ZERO
+	s.size = sz
+	s.call("bind", m)
+	return s
+
+
+func _at(m: Object, n: int) -> void:
+	m.turn_until_ms = 0
+	m.go(n, 0)
+	m.turn_until_ms = 0
+
+
+func _model() -> Object:
+	var m = ScreenModel.new()
+	m.update(Fakes.nothing(), 0)
+	return m
+
+
+func _test_sizes() -> void:
+	var want: Dictionary = {Vector2(412, 840): [232.0, 108.0], Vector2(360, 740): [180.0, 82.0]}
+	for sz in want:
+		var m = _model()
+		var s: Control = _screen(m, sz)
+		var cube: Control = s.get("cube")
+		var uu: float = float(s.get("u"))
+		check(uu == 1.0 and absf(float(cube.get("inner")) * 2.0 - float(want[sz][0])) < 1e-6 and absf(float(cube.call("px", "creature")) - float(want[sz][1])) < 1e-6,
+			"sizes at %s: the disc %.0f across, the creature %.0f in radius [2]" % [str(sz), float(want[sz][0]), float(want[sz][1])])
+		_clear(s, cube, sz)
+		s.free()
+	var wide: Vector2 = Vector2(906, 1088)
+	var mw = _model()
+	var sw: Control = _screen(mw, wide)
+	var cw: Control = sw.get("cube")
+	var uw: float = float(sw.get("u"))
+	check(absf(float(cw.get("inner")) * 2.0 - 232.0 * uw) < 0.5, "sizes at a wide 906 x 1088: the 412 phone's disc scaled by u %.3f (%.1f)" % [uw, float(cw.get("inner")) * 2.0])
+	_clear(sw, cw, wide)
+	sw.free()
+
+
+## The rings inside the scene, clear of the bands, each inside the next.
+func _clear(s: Control, cube: Control, sz: Vector2) -> void:
+	var L: Dictionary = cube.get("ring")
+	var uu: float = float(s.get("u"))
+	var c: Vector2 = cube.position + Vector2(cube.get("centre"))
+	var outer: float = (float(L["hours"]) + 1.5) * uu
+	var dials: Control = s.get("dials")
+	var chat: Control = s.get("chat")
+	var top_ok: bool = c.y - outer >= dials.position.y + dials.size.y - 0.5
+	var bottom_ok: bool = c.y + outer <= chat.position.y + 0.5
+	var sides_ok: bool = c.x - outer >= 0.0 and c.x + outer <= sz.x
+	var nested: bool = float(L["needs"]) + 2.0 < float(L["depth"]) - 5.0 and float(L["r"]) + Geo.NODE_DRAWN < float(L["hours"]) - 1.5 \
+		and float(L["inner"]) < float(L["needs"]) - 2.0 and float(L["creature"]) < float(L["needs"]) - 2.0
+	check(top_ok and bottom_ok and sides_ok and nested, "sizes at %s: the hours ring inside the scene, clear of the dials and the chat band; disc < needs < chords < seats < hours" % str(sz))
+
+
+func _test_faces() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	var ok: bool = true
+	for n in range(2, 7):
+		_at(m, n)
+		s.call("refresh", 1000)
+		var f: Control = cube.get("face")
+		ok = ok and f != null and absf(f.size.x - 232.0) < 1e-6 and absf(f.size.y - 232.0) < 1e-6
+	check(ok, "faces 02..06 are handed the disc's square, 232 x 232")
+	_at(m, 7)
+	s.call("refresh", 1000)
+	check(absf((cube.get("face") as Control).size.x - 388.0) < 1e-6 and (cube.get("content") as Rect2).size.x == 388.0, "07 is handed a square of side min(388, w - 24) = 388")
+	var s2: Control = _screen(m, Vector2(360, 740))
+	s2.call("refresh", 1000)
+	check(absf(((s2.get("cube") as Control).get("face") as Control).size.x - 336.0) < 1e-6, "07 at 360 wide: min(388, 360 - 24) = 336")
+	s2.free()
+	_at(m, 8)
+	s.call("refresh", 1000)
+	var out: Control = s.get("out")
+	var dials: Control = s.get("dials")
+	var chat: Control = s.get("chat")
+	check(out.visible and absf(out.position.y - (dials.position.y + dials.size.y)) < 0.5 and absf(out.position.y + out.size.y - chat.position.y) < 0.5
+		and absf(out.size.x - 412.0) < 0.5, "08 is handed the whole scene: the column between the dials and the chat band")
+	var far: float = 0.0
+	for cell in CubeView.cells(232.0, true):
+		for p in (cell[0] as PackedVector2Array):
+			far = maxf(far, p.length())
+	check(far <= 116.0 + 1e-3, "01..06 are drawn through a disc: no point of the mesh beyond radius size / 2 (%.3f)" % far)
+	var sq: float = 0.0
+	for cell in CubeView.cells(388.0, false):
+		for p in (cell[0] as PackedVector2Array):
+			sq = maxf(sq, maxf(absf(p.x), absf(p.y)))
+	check(absf(sq - 194.0) < 1e-3 and CubeView.masked(7) == false and CubeView.masked(3), "07 is drawn whole, unmasked; 03 masked")
+	s.free()
+
+
+func _test_frame() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	var counts: Dictionary = {}
+	var texts: int = 0
+	for n in range(1, 9):
+		_at(m, n)
+		s.call("refresh", 1000)
+		var ops: Array = FrameRings.plan(cube.get("frame"))
+		var seats: Dictionary = {}
+		var links: Dictionary = {}
+		var hours: int = 0
+		var tracks: int = 0
+		for op in ops:
+			if String(op.get("ring", "")) == "seats" and op.has("seat"):
+				seats[int(op["seat"])] = true
+			if String(op.get("ring", "")) == "links":
+				links[int(op["link"])] = true
+			if String(op.get("ring", "")) == "hours" and String(op["op"]) == "line":
+				hours += 1
+			if String(op.get("ring", "")) == "needs" and String(op.get("tag", "")) == "track":
+				tracks += 1
+			if op.has("text"):
+				texts += 1
+		counts[n] = [seats.size(), links.size(), tracks, hours]
+	var ok: bool = true
+	for n in range(1, 7):
+		ok = ok and counts[n] == [8, 12, 6, 12]
+	check(ok, "frame on 01..06: eight seats, twelve links, six needs, twelve hours (%s)" % str(counts))
+	check(counts[7] == [0, 0, 0, 0] and counts[8] == [0, 0, 0, 0], "frame off on 07 and 08 (%s / %s)" % [str(counts[7]), str(counts[8])])
+	check(texts == 0, "no word, no icon in the frame's drawing")
+	s.free()
+
+
+func _test_turn() -> void:
+	var h: float = 116.0
+	var c: Vector2 = Vector2(206, 288)
+	var P: float = 1400.0
+	var I: Array = Array(ScreenModel.I3)
+	var corners: Array[Vector2] = [Vector2(-h, -h), Vector2(h, -h), Vector2(h, h), Vector2(-h, h)]
+	var rest_ok: bool = true
+	for q in corners:
+		var pr: Vector3 = CubeView.project(q, [], I, h, c, P)
+		rest_ok = rest_ok and Vector2(pr.x, pr.y).distance_to(c + q) < 1e-4 and absf(pr.z - 1.0) < 1e-6
+	check(rest_ok, "turn: at rest a face's corners sit at its square, scale 1")
+	var end_ok: bool = true
+	var mid_ok: bool = true
+	for d in ["left", "right", "up", "down"]:
+		var place: Array = ScreenModel.place_incoming(d)
+		var full: Array = Array(ScreenModel.turn_basis(d, 1.0))
+		for q in corners:
+			var pr2: Vector3 = CubeView.project(q, place, full, h, c, P)
+			end_ok = end_ok and Vector2(pr2.x, pr2.y).distance_to(c + q) < 1e-3
+		var half: Array = Array(ScreenModel.turn_basis(d, 0.5))
+		var top: Vector3 = CubeView.project(Vector2(0, -h * 0.5), place, half, h, c, P)
+		var bottom: Vector3 = CubeView.project(Vector2(0, h * 0.5), place, half, h, c, P)
+		var lft: Vector3 = CubeView.project(Vector2(-h * 0.5, 0), place, half, h, c, P)
+		var rgt: Vector3 = CubeView.project(Vector2(h * 0.5, 0), place, half, h, c, P)
+		mid_ok = mid_ok and CubeView.facing([], half, h, P) and CubeView.facing(place, half, h, P) \
+			and top.y < bottom.y and lft.x < rgt.x
+		check(not CubeView.facing(place, I, h, P), "turn %s: before the turn the incoming face is on its side, not drawn" % d)
+	check(end_ok, "turn: the incoming face, placed upright on its side, lands exactly on the front square at the end")
+	check(mid_ok, "turn: half way both faces face the viewer and the incoming one is upright (its top above its bottom, its left left)")
+	var back: Array = ScreenModel.I3
+	for _i in range(4):
+		back = ScreenModel.Frame.mul(ScreenModel.Frame.quarter_of("up"), back)
+	check(back == Array(ScreenModel.I3), "turn: four quarters one way come back")
+
+
+func _test_creature() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	var stage = Stage.new()
+	cube.call("set_creature_stage", stage)
+	_at(m, 1)
+	s.call("refresh", 1000)
+	await process_frame
+	var sq: Rect2 = cube.call("creature_square")
+	var cr: float = float(cube.call("px", "creature"))
+	check(absf(sq.size.x - sqrt(2.0) * cr) < 1e-3 and sq.get_center().distance_to(cube.get("centre")) < 1e-3,
+		"creature: the stage's square is the one inscribed in the circle of radius creature (%.0f)" % cr)
+	var far: float = 0.0
+	var k: Vector2 = cube.size / Vector2(stage.size)
+	for tip: MeshInstance3D in stage.creature.body.brain.tips:
+		var p: Vector2 = stage.camera.unproject_position(tip.global_position) * k
+		far = maxf(far, p.distance_to(cube.get("centre")))
+	check(far <= cr + 0.5, "creature: every projected tip lies within the creature radius (%.1f <= %.0f) [29]" % [far, cr])
+	check(float((cube.get("ring") as Dictionary)["needs"]) - 2.0 - float((cube.get("ring") as Dictionary)["creature"]) == 14.0,
+		"creature: the gap to the need ring is 14 [3]")
+	# A touch on a strut says its line in the chat (a phone's size: the stage's tips
+	# take 14 of its px, so a strut is found where no tip is).
+	var s2: Control = _screen(m, Vector2(720, 1605))
+	var cube2: Control = s2.get("cube")
+	var stage2 = Stage.new()
+	cube2.call("set_creature_stage", stage2)
+	s2.call("refresh", 1500)
+	await process_frame
+	var brain = stage2.creature.body.brain
+	brain.set_lines([true, true, true, true, true, true])
+	await process_frame
+	var k2: Vector2 = cube2.size / Vector2(stage2.size)
+	var mid: Vector2 = Vector2.INF
+	var hit: Dictionary = {}
+	for i in range(brain.struts.size()):
+		var rod: MeshInstance3D = brain.struts[i]
+		if not rod.visible or not hit.is_empty():
+			continue
+		var a: Vector2 = stage2.camera.unproject_position(rod.to_global(Vector3(0, -0.5, 0))) * k2
+		var b: Vector2 = stage2.camera.unproject_position(rod.to_global(Vector3(0, 0.5, 0))) * k2
+		for j in range(1, 20):
+			var q: Vector2 = a.lerp(b, float(j) / 20.0)
+			var h: Dictionary = cube2.call("face_action_at", q)
+			if String(h.get("do", "")) == "strut" and hit.is_empty():
+				mid = q
+				hit = h
+	cube2.call("press", mid, 0)
+	cube2.call("release", mid, 0)
+	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
+	check(String(hit.get("do", "")) == "strut" and line.begins_with("Hexy · %s: " % String(ScreenModel.STRUTS[int(hit.get("i", 0))]["need"])),
+		"01: a touch on a strut says its line in the chat (%s at %s)" % [line, str(mid)])
+	s2.free()
+	check(((cube.get("core_face") as Control).get("items") as Array).is_empty(), "01: no word, no button on the face [31]")
+	s.free()
+
+
+func _test_touch() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	var c: Vector2 = cube.get("centre")
+	var L: Dictionary = cube.get("ring")
+	_at(m, 3)
+	s.call("refresh", 1000)
+	var links: Array = Geo.seat_links()
+	var li: int = -1
+	var lp: Vector2 = Vector2.ZERO
+	for i in range(links.size()):
+		if String(links[i]["kind"]) == "chord":
+			var pts: PackedVector2Array = Geo.edge_points(links[i], L)
+			lp = c + pts[pts.size() / 2]
+			li = i
+			break
+	cube.call("press", lp, 0)
+	cube.call("release", lp, 0)
+	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
+	check(li >= 0 and int(cube.call("link_at", lp)) == li and line.contains("⟷"), "touch: a link says its between (%s)" % line)
+	# A point of the disc where the face has no target (the face's own drawing is another lane's).
+	var inside: Vector2 = c
+	for k in range(200):
+		var q: Vector2 = c + Geo.polar(10.0 + float(k % 10) * 10.0, float(k / 10) * 18.0 + 9.0)
+		if (cube.call("face_action_at", q) as Dictionary).is_empty():
+			inside = q
+			break
+	cube.call("press", inside, 0)
+	cube.call("release", inside, 0)
+	check(m.state == 3, "touch: inside the face's disc, on nothing of the face, the card is raised and the face stays (%02d)" % m.state)
+	var out: Vector2 = c + Geo.polar((float(cube.get("inner")) + float(L["needs"])) / 2.0, 22.5)
+	cube.call("press", out, 0)
+	cube.call("release", out, 0)
+	check(m.state == 1, "touch: outside the disc, on no seat or link, goes to 01 [26]")
+	s.call("refresh", 2000)
+	var before: String = m.chat_line(Time.get_ticks_msec())["text"]
+	cube.call("press", lp, 0)
+	cube.call("release", lp, 0)
+	check(int(cube.call("link_at", lp)) == -1 and m.state == 1, "touch: on 01 a link answers nothing and 01 stays [F8]")
+	var seat: Vector2 = c + Geo.seat_point(4, float(L["r"]))
+	cube.call("press", seat, 0)
+	cube.call("release", seat, 0)
+	check(String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · you · "), "touch: a seat on 01 says both sides of its pair [F7]")
+	check(before != "", "")
+	s.free()
+
+
+## A face with pan(): the stand-in for 03's honeycomb.
+class PanFace:
+	extends "res://ui/face.gd"
+	var got: Array = []
+
+	func pan(r: Dictionary) -> bool:
+		got.append(r)
+		return true
+
+
+func _test_seams() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	_at(m, 3)
+	s.call("refresh", 1000)
+	var host: Dictionary = (cube.get("_hosts") as Dictionary)[3]
+	var vp: SubViewport = host["vp"]
+	var old: Control = host["face"]
+	var pf := PanFace.new()
+	vp.remove_child(old)
+	old.free()
+	vp.add_child(pf)
+	pf.size = Vector2(232, 232)
+	host["face"] = pf
+	cube.set("face", pf)
+	var c: Vector2 = cube.get("centre")
+	cube.call("press", c, 0)
+	cube.call("move", c + Vector2(20, 0))
+	cube.call("move", c + Vector2(70, 0))
+	cube.call("release", c + Vector2(70, 0), 0)
+	var phases: Array = pf.got.map(func(r): return String(r.get("phase", "")))
+	check(m.state == 3 and pf.got.size() >= 3 and phases[0] == "start" and phases.has("end")
+		and (pf.got[0]["origin"] as Vector2).distance_to(Vector2(116, 116)) < 1e-3,
+		"seam: a drag inside a face with pan() goes to it, in the face's own coordinates, and the cube does not turn (%s)" % str(phases))
+	var p2: Vector2 = c + Vector2(0, float(cube.get("inner")) + 20.0)
+	cube.call("press", p2, 0)
+	cube.call("release", p2 + Vector2(-80, 0), 0)
+	check(m.state != 3 and pf.got.size() == phases.size(), "seam: a drag that starts outside the face turns the cube as before")
+	s.free()
+
+
+func check(ok: bool, label: String) -> void:
+	if label == "":
+		return
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true

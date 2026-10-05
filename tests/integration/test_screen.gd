@@ -3,14 +3,12 @@ extends SceneTree
 ## scripts/integration/screen_model.gd), headless, against the owner's
 ## prototype (apps/hive/src/views/playground/design/engine.ts, extras.ts,
 ## interface.css).
-##   projection  the CSS 3D math: at each of the 6 face positions the four
-##               corners of the active face sit at the face square (scale 1)
-##               in the places the prototype draws them, the far four at
-##               1400 / (1400 + edge); the face quads; backface culling
-##   edge        cube edge = 0.94 x min(w, h - 24 u), capped at w - 30 u
+##   (the projection of a turning face, the rings' sizes and the touches of the
+##   scene host are tests/ui/test_scene_host.gd's)
 ##   navigate    the prototype's gestures and ADJ table reach all 8 states;
-##               a turn is a rotation that ends exactly on the target face's
-##               ROT; a move during the turn is ignored
+##               a move is one or two quarter turns of the running orientation
+##               that end with the target face in front; a move during the
+##               turn is ignored
 ##   core        the built 3D brain: 12 tips, 6 struts, 24 cords,
 ##               equal rest edges, each tip on 4 cords + 1 strut
 ##   absent      with the ring holding nothing: dials dashed '—' (each face's
@@ -20,7 +18,8 @@ extends SceneTree
 ##               face file under scripts/integration/model/); act() with no
 ##               ring says not built; with a backend the prompt calls act()
 ##   fit         nothing outside the viewport at 400 x 890, 1080 x 2408
-##               (720 x 1605) and Fold-like 906 x 1088, in all 8 states
+##               (720 x 1605) and Fold-like 906 x 1088, in all 8 states; no
+##               title caption over the scene
 ##   real        a real ring tick: the hexy dial reads X (07's pair and 01's pack
 ##               line on a real tick are test_face_reflect's and test_face_hexy's)
 ##   alive       the app scene ticking in all 8 states makes no HTTPRequest
@@ -37,18 +36,6 @@ const CONSENTS: String = "user://test_screen_consents.json"
 const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1605), Vector2(906, 1088)]
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 
-## Where the prototype draws the active face's corners (read off its
-## rendering of interface.json): position -> [TL, TR, BL, BR] bits.
-const PROTO_CORNERS: Dictionary = {
-	0: ["101", "100", "111", "110"],
-	1: ["111", "110", "011", "010"],
-	2: ["101", "111", "001", "011"],
-	3: ["100", "101", "000", "001"],
-	4: ["110", "100", "010", "000"],
-	5: ["011", "010", "001", "000"],
-}
-
-
 var failed: bool = false
 
 
@@ -56,8 +43,6 @@ func _initialize() -> void:
 	ConfigScript.forget()
 	ConfigScript.save_path = CFG
 	_clean()
-	_test_projection()
-	_test_edge_rule()
 	_test_navigation()
 	_test_turn()
 	_test_core()
@@ -89,63 +74,6 @@ func _at(m: Object, n: int) -> void:
 	m.turn_until_ms = 0
 
 
-func _test_projection() -> void:
-	var h: float = 188.0
-	var c: Vector2 = Vector2(200, 300)
-	var p: float = 1400.0
-	var far_scale: float = p / (p + 2.0 * h)
-	for pos in range(6):
-		var rot: Vector2 = ScreenModel.ROT[pos]
-		var near: Dictionary = {}
-		var ok_far: bool = true
-		for xyz in ScreenModel.corner_order():
-			var pr: Vector3 = CubeView.project_unit(xyz, rot, h, c, p)
-			if ScreenModel.on_face(pos, xyz):
-				near[ScreenModel.node_at(xyz)] = pr
-			else:
-				ok_far = ok_far and absf(pr.z - far_scale) < 1e-4
-		var want: Array = PROTO_CORNERS[pos]
-		var spots: Array[Vector2] = [c + Vector2(-h, -h), c + Vector2(h, -h), c + Vector2(-h, h), c + Vector2(h, h)]
-		var ok_near: bool = near.size() == 4
-		for i in range(4):
-			var pr2: Variant = near.get(want[i])
-			ok_near = ok_near and pr2 != null and Vector2((pr2 as Vector3).x, (pr2 as Vector3).y).distance_to(spots[i]) < 1e-3 \
-				and absf((pr2 as Vector3).z - 1.0) < 1e-5
-		check(ok_near, "projection: at %s (%s) the active face's corners TL TR BL BR = %s at the face square, scale 1"
-			% [ScreenModel.POSITIONS[pos], ScreenModel.POS_KEY[pos], str(want)])
-		check(ok_far, "projection: at %s the far four corners at scale 1400 / (1400 + edge) = %.4f" % [ScreenModel.POSITIONS[pos], far_scale])
-		var quad_ok: bool = true
-		for f in range(6):
-			var front: bool = CubeView.facing(f, rot, h, p)
-			quad_ok = quad_ok and front == (f == pos)
-		check(quad_ok, "projection: at rest on %s only that face faces the viewer (backface hidden)" % ScreenModel.POSITIONS[pos])
-	# The face transform: interface.css .top = rotateX(90deg) translateZ(half) puts the top face up.
-	var top_c: Vector3 = CubeView.face_point(0, Vector2.ZERO)
-	check(top_c.distance_to(Vector3(0, -1, 0)) < 1e-5 and CubeView.face_point(2, Vector2.ZERO).distance_to(Vector3(-1, 0, 0)) < 1e-5,
-		"projection: .top sits at y -half, .left at x -half (interface.css:40-45)")
-	# Mid-turn front -> left: two faces face the viewer.
-	var mid: Vector2 = Vector2(0, 45)
-	check(CubeView.facing(1, mid, h, p) and CubeView.facing(2, mid, h, p) and not CubeView.facing(4, mid, h, p),
-		"projection: half way front -> left both front and left face the viewer, right does not")
-
-
-func _test_edge_rule() -> void:
-	check(is_equal_approx(CubeView.cube_edge(400, 652, 1.0), 370.0), "edge: 400 x 652 scene -> 0.94 x 400 = 376 capped at 400 - 30 = 370")
-	check(is_equal_approx(CubeView.cube_edge(906, 500, 1.0), 0.94 * (500 - 24)), "edge: a wide scene -> 0.94 x (h - 24)")
-	for sz in SIZES:
-		var m = ScreenModel.new()
-		m.update(Fakes.nothing(), 0)
-		_at(m, 3)
-		var s: Control = _screen(m, sz)
-		var cube: Control = s.get("cube")
-		var uu: float = float(s.get("u"))
-		var want: float = minf(0.94 * minf(cube.size.x, cube.size.y - 24.0 * uu), cube.size.x - 30.0 * uu)
-		var ctr: Vector2 = cube.get("centre")
-		check(is_equal_approx(float(cube.get("edge")), want) and ctr.distance_to(cube.size / 2.0) < 0.01,
-			"edge at %s: %.1f, centred in the scene" % [str(sz), want])
-		s.free()
-
-
 func _test_navigation() -> void:
 	# ADJ: each position's four swipe neighbours are its four adjacent faces.
 	var adj_ok: bool = true
@@ -156,7 +84,7 @@ func _test_navigation() -> void:
 			seen[int(q)] = true
 		adj_ok = adj_ok and seen.size() == 4
 	check(adj_ok, "ADJ (engine.ts:28-35): four distinct adjacent faces per position")
-	check(ScreenModel.edge_pairs().size() == 12, "12 edges from ADJ (engine.ts:248-251)")
+	check(preload("res://ui/frame_geometry.gd").seat_links().size() == 12, "12 links between the eight seats: the cube's 12 edges")
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
 	var reached: Dictionary = {m.state: true}
@@ -202,14 +130,21 @@ func _test_turn() -> void:
 	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
 	m.swipe(100, 0, 1000, 1.0)
-	var target: Vector2 = ScreenModel.ROT[2]
-	var mid: Vector2 = m.orientation(1000 + 325)
-	check(m.state == 4 and m.orientation(1000).is_equal_approx(ScreenModel.ROT[1]), "turn starts at the old face's ROT (front 0, 0)")
-	check(mid.y > 0.0 and mid.y < target.y and mid.x == 0.0, "half way the cube is between: rotateY %.1f of %.0f" % [mid.y, target.y])
-	check(m.orientation(1000 + 650) == target and m.orientation(5000) == target, "the turn ends exactly on the target face's ROT (0, 90)")
-	check(absf(ScreenModel.cubic_bezier(0.5, 0.2, 0.75, 0.25, 1.0) - 0.9295) < 0.002, "easing cubic-bezier(0.2, 0.75, 0.25, 1)")
-	check(not m.swipe(100, 0, 1300, 1.0) and m.state == 4, "a move during the 0.65 s turn is ignored")
-	check(not m.go(2, 1400) and m.state == 4, "a key during the turn is ignored")
+	var at0: Dictionary = m.turn_view(1000)
+	var mid: Dictionary = m.turn_view(1000 + 190)
+	check(m.state == 4 and at0["dir"] == "right" and at0["out"] == 3 and at0["inc"] == 4 and float(at0["frac"]) == 0.0,
+		"turn: 03 -> 04 is one quarter turn pushed right, from 03 going out to 04 coming in (%s)" % str(at0))
+	check(float(mid["frac"]) > 0.5 and float(mid["frac"]) < 1.0, "half way through the 380 ms the quarter is %.2f done (eased)" % float(mid["frac"]))
+	check(m.turn_view(1000 + 380).is_empty() and m.orient == ScreenModel.Frame.quarter_of("right") and m.pos == 2,
+		"the turn ends at 380 ms with the left face in front of the turned orientation")
+	check(absf(ScreenModel.cubic_bezier(0.5, 0.25, 0.7, 0.3, 1.0) - 0.905) < 0.01, "easing cubic-bezier(0.25, 0.7, 0.3, 1): half the time, 0.905 of the turn")
+	check(not m.swipe(100, 0, 1300, 1.0) and m.state == 4, "a move during the turn is ignored")
+	check(not m.go(2, 1350) and m.state == 4, "a key during the turn is ignored")
+	_at(m, 3)
+	m.go(5, 5000)
+	var two: Dictionary = m.turn_view(5000)
+	check(m.turn_steps.size() == 2 and String(two["dir"]) == "left" and int(two["out"]) == 3 and int(m.turn_view(5000 + 310)["inc"]) == 5
+		and m.turn_until_ms == 5600, "the opposite face is two quarter turns the same way, 300 ms each, through the face between")
 
 
 func _test_core() -> void:
@@ -286,11 +221,12 @@ func _test_fit() -> void:
 				if not vpr.encloses(Rect2((r as Rect2).position + dials.position, (r as Rect2).size)):
 					bad.append("%02d dial %s" % [n, str(r)])
 			var cube: Control = s.get("cube")
+			var scene: Rect2 = Rect2(cube.position, cube.size).grow(0.5)
 			for r in cube.call("element_rects"):
-				if not vpr.encloses(Rect2((r as Rect2).position + cube.position, (r as Rect2).size)):
-					bad.append("%02d cube %s" % [n, str(r)])
+				if not scene.encloses(Rect2((r as Rect2).position + cube.position, (r as Rect2).size)):
+					bad.append("%02d scene %s" % [n, str(r)])
 			var f: Control = cube.get("core_face") if n == 1 else (cube.get("face") if n <= 7 else null)
-			if f != null:
+			if f != null and n == 1:
 				var fr: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 				for it in f.get("items"):
 					if not fr.encloses(it["rect"]):
@@ -302,11 +238,18 @@ func _test_fit() -> void:
 				var out: Control = s.get("out")
 				if not vpr.encloses(Rect2(out.position, out.size)):
 					bad.append("08 panel")
-			var title: Control = s.get("title_label")
-			if not vpr.encloses(Rect2(title.position, title.size)):
-				bad.append("%02d title" % n)
-		check(bad.is_empty(), "fit at %s: nothing outside the viewport in all 8 states %s" % [str(sz), str(bad.slice(0, 4))])
+		check(bad.is_empty(), "fit at %s: nothing outside the viewport, the frame inside its scene, in all 8 states %s" % [str(sz), str(bad.slice(0, 4))])
+		check(s.get("title_label") == null and not _labels(s), "fit at %s: no title caption over the scene" % str(sz))
 		s.free()
+
+
+func _labels(n: Node) -> bool:
+	if n is Label:
+		return true
+	for c in n.get_children():
+		if _labels(c):
+			return true
+	return false
 
 
 func _test_gestures() -> void:
@@ -316,32 +259,25 @@ func _test_gestures() -> void:
 	var s: Control = _screen(m, SIZES[0])
 	s.call("refresh", 1000)
 	var cube: Control = s.get("cube")
-	var c: Vector2 = cube.get("centre") + Vector2(150, 150)
-	cube.call("press", c, 1000)
-	cube.call("release", c + Vector2(0, -80), 1100)
+	var ctr: Vector2 = cube.get("centre")
+	var inner: float = float(cube.get("inner"))
+	var p: Vector2 = ctr + Vector2(0, inner + 20.0)
+	cube.call("press", p, 1000)
+	cube.call("release", p + Vector2(0, -80), 1100)
 	check(m.state == 7, "a real press / release on the scene: swipe up from 03 (side) -> bottom 07 (%02d)" % m.state)
 	_at(m, 2)
 	s.call("refresh", 2000)
-	var corners: Array = cube.call("corners_now")
-	var tl: Dictionary = corners.filter(func(cc): return cc["bits"] == "101")[0]
-	cube.call("press", tl["at"], 3000)
-	cube.call("poll_hold", 3700)
-	check(m.held_corner == "101" and (m.cube_view(3700)["edges"] as Array).filter(func(e): return e["held"]).size() == 3,
-		"holding a corner 600 ms: its three edges bright")
-	cube.call("release", tl["at"], 3800)
-	check(m.held_corner == "", "release restores")
-	cube.call("press", tl["at"], 4000)
-	cube.call("release", tl["at"], 4050)
-	check(String(m.chat_line(4050)["text"]) == "Hexy · " + String(ScreenModel.NODES["101"]["tap"]), "a corner tap says its tap line")
-	var dim: Dictionary = (m.cube_view(4100)["corners"] as Array).filter(func(cc): return not cc["on_face"])[0]
-	m.tap_corner(String(dim["bits"]), 4100)
-	check(String(m.chat_line(4100)["text"]).contains(" — on "), "a dim corner adds ' — on {its faces}'")
-	var p: Vector2 = cube.get("content").position + Vector2(10, 10)
-	cube.call("press", p, 5000)
-	cube.call("release", p, 5020)
-	cube.call("press", p, 5150)
-	cube.call("release", p, 5170)
-	check(m.state == 3, "a double tap on 02's face flips reach (engine.ts flipReach: to Learn unless on Learn) -> 03 (%02d)" % m.state)
+	var seat_at: Vector2 = ctr + Vector2(0, -float((cube.get("ring") as Dictionary)["r"]) * float(s.get("u")))
+	cube.call("press", seat_at, 3000)
+	cube.call("release", seat_at, 3050)
+	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["tap"])),
+		"a tap on the top seat (Heaven, the senses) says its part's line (%s)" % m.chat_line(3050)["text"])
+	# Between the face's disc and the needs ring, half way between two seats: on nothing.
+	var needs_px: float = float((cube.get("ring") as Dictionary)["needs"]) * float(s.get("u"))
+	var off: Vector2 = ctr + Vector2.from_angle(deg_to_rad(22.5 - 90.0)) * (inner + needs_px) / 2.0
+	cube.call("press", off, 4000)
+	cube.call("release", off, 4020)
+	check(m.state == 1, "a tap outside the face's disc, on no seat or link, goes to 01 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	var dials: Control = s.get("dials")
 	dials.call("press", dials.call("gear_centre"), 9000)
@@ -350,6 +286,7 @@ func _test_gestures() -> void:
 	dials.call("press", dials.call("gear_centre"), 9100)
 	dials.call("release", 9150)
 	check(m.state != 8, "the gear again closes it")
+	_at(m, 3)
 	var chat: Control = s.get("chat")
 	var prompt: LineEdit = chat.get("prompt")
 	check((chat.get("send_button") as Button).disabled, "send disabled while the prompt is empty")

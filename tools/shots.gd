@@ -17,19 +17,19 @@ extends SceneTree
 ##   each state is reached with FINGERS, never by setting a field: real mouse
 ##   events pushed into the app (a tap, a swipe, a wheel step, a double tap)
 ##   at a point of bare space, the way cube_view.gd / dials_band.gd read
-##   them. The route is a walk on the graph of states: each finger gesture is
+##   them (a tap outside the face's disc, on no seat or link, is the way to
+##   01). The route is a walk on the graph of states: each finger gesture is
 ##   tried on a scratch ScreenModel to see where it leads, and the shortest
 ##   way (breadth first) to the wanted state is taken one gesture at a time,
 ##   looking at where the person really is after each. Nothing is assumed
 ##   about the cube's rules that the model does not itself answer. What a
 ##   finger cannot do on the screen as drawn (no bare space to start a swipe,
-##   a centre tap that lands under a button) is struck from the graph. Only
+##   no bare space outside the face's disc) is struck from the graph. Only
 ##   when no walk of fingers leads to a state is the shell's own jump key
-##   (1-8, interface.keys) pressed: 01 over the launch face is that case after
-##   Allow all, since the launch face's centre lies under its own button.
-##   Then it waits until the turn, the fade and the flash are over, checks
-##   that what the SCREEN drew is the state (title, the face's own drawing,
-##   the settings panel) and saves the viewport as state-01.png .. state-08.png.
+##   (1-8, interface.keys) pressed. Then it waits until the turn, the fade and
+##   the flash are over, checks that what the SCREEN drew is the state (the
+##   face's own drawing, the core, the settings panel) and saves the viewport
+##   as state-01.png .. state-08.png.
 ##
 ## A state it could not reach is named on stderr, no file is written for it
 ## (never a picture of the wrong state under a state's name) and the exit code
@@ -62,11 +62,11 @@ const MAX_STEPS: int = 8
 ## A swipe is this many CSS px long (the model's threshold is 40).
 const SWIPE_U: float = 64.0
 ## The finger gestures, simplest first: a tie in length is won by the earlier.
+## "outside": a tap outside the face's disc on no seat or link (to 01).
 const GESTURES: PackedStringArray = ["gear", "swipe_down", "swipe_up", "swipe_right", "swipe_left",
-	"double_tap", "wheel_up", "wheel_down", "centre"]
+	"wheel_up", "wheel_down", "outside"]
 ## The shell's own jump keys 1-8 (interface.keys): the way in when no walk of
-## fingers leads to the state asked for (01 over the launch face, when the
-## launch face's centre lies under one of its own buttons).
+## fingers leads to the state asked for.
 const KEYS: PackedStringArray = ["key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8"]
 const STATE_NAMES: PackedStringArray = ["hexy", "live", "learn", "teach", "connect", "share", "reflect", "out"]
 
@@ -332,16 +332,14 @@ static func apply(m: ScreenModel, g: String, t: int) -> void:
 			m.swipe(100.0, 0.0, t)
 		"swipe_left":
 			m.swipe(-100.0, 0.0, t)
-		"double_tap":
-			m.double_tap(t)
 		"wheel_up":
 			m.wheel(-1, t)
 		"wheel_down":
 			m.wheel(1, t)
-		"centre":
-			# In 08 the settings panel covers the scene: the cube takes no press there
-			# (cube_view.gd press), so a tap on the centre is not the cube's to answer.
-			if not m.config_mode:
+		"outside":
+			# In 08 the settings panel covers the scene; on 01 a tap outside the
+			# disc changes nothing (cube_view.gd tap).
+			if not m.config_mode and m.state != 1:
 				m.centre_tap(t)
 		_:
 			if g.begins_with("key_"):
@@ -395,10 +393,8 @@ func _available(g: String, w: Array) -> bool:
 	match g:
 		"swipe_down", "swipe_up", "swipe_right", "swipe_left":
 			return _swipe_start(_dir(g)) != null
-		"double_tap":
-			return face and _content_point() != null
-		"centre":
-			return face and _centre_free()
+		"outside":
+			return face and _outside_point() != null
 	return true
 
 
@@ -426,24 +422,19 @@ func _gesture(g: String) -> void:
 			var p: Variant = _swipe_start(d)
 			if p != null:
 				await _drag(at + (p as Vector2), d * SWIPE_U * _screen.u)
-		"double_tap":
-			var q: Variant = _content_point()
-			if q != null:
-				await _tap(at + (q as Vector2))
-				await process_frame
-				await _tap(at + (q as Vector2))
 		"wheel_up":
 			_wheel(at + _cube.size / 2.0, MOUSE_BUTTON_WHEEL_UP)
 		"wheel_down":
 			_wheel(at + _cube.size / 2.0, MOUSE_BUTTON_WHEEL_DOWN)
-		"centre":
-			await _tap(at + _cube.centre)
+		"outside":
+			var o: Variant = _outside_point()
+			if o != null:
+				await _tap(at + (o as Vector2))
 
 
-## Bare space on the scene for a swipe to start from: no corner, no edge, no
-## core anchor or strut, no face control, not inside the face's content (a
-## scrolling face would take it), and the swipe stays inside the scene. The
-## free point nearest the scene's middle, or null.
+## Bare space on the scene for a swipe to start from: no seat, no link, not
+## inside the face (a face may take a drag that starts on it), and the swipe
+## stays inside the scene. The free point nearest the scene's middle, or null.
 func _swipe_start(dir: Vector2) -> Variant:
 	var rect: Rect2 = Rect2(Vector2.ZERO, _cube.size).grow(-6.0)
 	var reach: Vector2 = dir * SWIPE_U * _screen.u
@@ -461,39 +452,28 @@ func _swipe_start(dir: Vector2) -> Variant:
 	var c: Vector2 = rect.get_center()
 	pts.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(c) < b.distance_squared_to(c))
 	for p: Vector2 in pts:
-		if _bare(p) and not _cube.content.has_point(p):
+		if _bare(p):
 			return p
 	return null
 
 
-## A point inside the face's content where a tap hits nothing, off the centre
-## (a tap on the centre goes to 01), nearest the centre; or null.
-func _content_point() -> Variant:
-	var r: Rect2 = _cube.content.grow(-8.0)
-	var step: float = 10.0 * _screen.u
-	var pts: Array[Vector2] = []
-	var y: float = r.position.y
-	while y <= r.end.y:
-		var x: float = r.position.x
-		while x <= r.end.x:
-			pts.append(Vector2(x, y))
-			x += step
-		y += step
-	var c: Vector2 = _cube.centre
-	pts.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.distance_squared_to(c) < b.distance_squared_to(c))
-	for p: Vector2 in pts:
-		if p.distance_to(c) > 26.0 * _screen.u and _bare(p):
-			return p
+## A point outside the face's disc, on no seat and no link, nearest the disc
+## (a tap there goes to 01), or null.
+func _outside_point() -> Variant:
+	var rad: float = float(_cube.inner)
+	var needs: float = float(_cube.px("needs"))
+	# Between the disc and the needs ring; past 07's square (its rings are off).
+	var radii: Array[float] = [(rad + needs) / 2.0, ((_cube.content as Rect2).size.y / 2.0 + float(_cube.centre.y)) / 2.0]
+	for rr in radii:
+		for k in range(16):
+			var p: Vector2 = _cube.centre + Vector2.from_angle(deg_to_rad(22.5 * float(k) - 90.0 + 11.25)) * rr
+			if Rect2(Vector2.ZERO, _cube.size).has_point(p) and _bare(p):
+				return p
 	return null
-
-
-## Nothing but the face's centre answers a tap on the centre.
-func _centre_free() -> bool:
-	return _cube.face_action_at(_cube.centre).is_empty() and _cube.core_at(_cube.centre).is_empty()
 
 
 func _bare(p: Vector2) -> bool:
-	return _cube.corner_at(p) == "" and _cube.edge_at(p) < 0 and _cube.core_at(p).is_empty() and _cube.face_action_at(p).is_empty()
+	return _cube.seat_at(p) < 0 and _cube.link_at(p) < 0 and not _cube.in_face(p)
 
 
 ## A finger down and up in one frame.
@@ -584,8 +564,8 @@ func _settle() -> void:
 
 func _quiet() -> bool:
 	var now: int = Clock.now_ms()
-	return not _model.turning(now) and now >= _model.mode_ms + 500 and now >= _model.pop_until_ms \
-		and now >= _model.flash_until_ms and not _model.saving_now()
+	return not _model.turning(now) and now >= _model.mode_ms + 500 and now >= _model.flash_until_ms \
+		and not _model.saving_now()
 
 
 ## What the SCREEN drew is state n, or why not. "" when it is.
@@ -595,10 +575,6 @@ func _drawn(n: int) -> String:
 		return "the model is at state %02d" % int(w[3])
 	if _model.turning(Clock.now_ms()):
 		return "the cube is still turning"
-	var want: String = _model.title()
-	var title: String = _screen.title_label.text
-	if title != want:
-		return "the screen's title reads \"%s\", the state's is \"%s\"" % [title, want]
 	if n >= 2 and n <= 7 and (_cube.face_state != n or _cube.face == null):
 		return "the cube draws face %02d, not %02d" % [_cube.face_state, n]
 	if _screen.out.visible != (n == 8):
