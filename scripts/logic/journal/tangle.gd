@@ -93,6 +93,8 @@ const SafeWrite := preload("res://scripts/logic/journal/safe_write.gd")
 signal refused(reason: String)
 ## An entry moves nothing in the walk (kept in the web): which, and why.
 signal voided(id: String, reason: String)
+signal effect_changed(id: String, moves: bool)
+signal entry_added(id: String)
 
 const VERSION := 1
 const KIND_MINT := "mint"
@@ -106,6 +108,8 @@ const SIG_BYTES := 256
 const KEEP_REFUSALS := 32
 ## A name (the label) is at most 64 bytes of UTF-8.
 const NAME_BYTES := 64
+## A single signed entry must fit inside a 32,768-byte mesh envelope.
+const ENTRY_BYTES := 24000
 ## The largest whole number a JSON number carries exactly: 2^53 - 1.
 const WHOLE_MAX := 9007199254740991
 const PEM_PUBLIC_HEAD := "-----BEGIN PUBLIC KEY-----"
@@ -137,6 +141,30 @@ var _refusals: Array[String] = []
 var _fault: String = ""
 ## The web in memory contains entries absent from the readable file.
 var _pending_save: bool = false
+var exchange_run: int = 0
+var exchange_seen: Dictionary = {}
+
+func next_exchange_run() -> int:
+	if exchange_run >= WHOLE_MAX:
+		return -1
+	exchange_run += 1
+	if path != "" and not save():
+		exchange_run -= 1
+		return -1
+	return exchange_run
+
+func observe_exchange_run(peer: String, run: int) -> bool:
+	var previous: int = int(exchange_seen.get(peer, 0))
+	if run <= previous:
+		return run == previous
+	exchange_seen[peer] = run
+	if path != "" and not save():
+		if previous == 0:
+			exchange_seen.erase(peer)
+		else:
+			exchange_seen[peer] = previous
+		return false
+	return true
 
 
 ## `p_name` is the name its person gave this Hexy (a label only); `key` is this
@@ -307,6 +335,8 @@ static func signature_holds(e: Dictionary) -> bool:
 static func shape_error(v: Variant) -> String:
 	if not (v is Dictionary):
 		return "not an entry"
+	if JSON.stringify(v).to_utf8_buffer().size() > ENTRY_BYTES:
+		return "entry exceeds the mesh message limit"
 	var e: Dictionary = v
 	for k: String in TEXTS:
 		if not (e.get(k) is String):
@@ -654,6 +684,8 @@ func merge(entries_in: Array) -> Dictionary:
 			return got
 		got["saved"] = true
 	_effects(got, before)
+	for id: String in got["added"]:
+		entry_added.emit(id)
 	return got
 
 
@@ -740,6 +772,7 @@ func _effects(got: Dictionary, before: Dictionary) -> void:
 		var now: Dictionary = _effect[id]
 		if bool(was["moves"]) != bool(now["moves"]):
 			changed.append({"id": id, "moves": bool(now["moves"]), "why": String(now["why"])})
+			effect_changed.emit(id, bool(now["moves"]))
 			if not bool(now["moves"]):
 				voided.emit(id, String(now["why"]))
 	got["void"] = voided_out
@@ -851,12 +884,17 @@ func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dic
 		return _no("this phone holds no key to sign with")
 	if _fault != "":
 		return _no("nothing moved: the wallet file could not be read (%s), and nothing is written over it" % _fault)
+	_walk()
+	var before: Dictionary = _effect.duplicate(true)
 	var e: Dictionary = make_entry(kind, me, to, line, day, act, Clock.the().wall_ms(), select_parents(), _pk, _label())
 	var why: String = shape_error(e)
 	if why != "":
 		return _no("nothing moved: %s" % why)
 	if not sign_entry(e, _key):
 		return _no("the engine could not sign the entry")
+	why = shape_error(e)
+	if why != "":
+		return _no("nothing moved: %s" % why)
 	var id: String = e["id"]
 	_by_id[id] = e
 	_dirty = true
@@ -868,6 +906,8 @@ func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dic
 	if path != "" and not save():
 		_drop(id)
 		return _no("the wallet was not written: nothing moved")
+	_effects({"added": [id]}, before)
+	entry_added.emit(id)
 	return {"ok": true, "id": id, "entry": e.duplicate(true), "balance": balance(me)}
 
 
@@ -883,7 +923,8 @@ func _drop(id: String) -> void:
 func save() -> bool:
 	if path == "" or _fault != "":
 		return false
-	var written: bool = SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": []})
+	var written: bool = SafeWrite.write_json(path, {"v": VERSION, "entries": entries(), "waiting": [],
+		"exchange_run": exchange_run, "exchange_seen": exchange_seen})
 	if written:
 		_pending_save = false
 	return written
@@ -912,6 +953,9 @@ func load_web() -> Dictionary:
 		damaged["loaded"] = 0
 		return damaged
 	var rows: Array = read["rows"]
+	exchange_run = maxi(exchange_run, int(read.get("exchange_run", 0)))
+	for peer: String in (read.get("exchange_seen", {}) as Dictionary):
+		exchange_seen[peer] = maxi(int(exchange_seen.get(peer, 0)), int(read.exchange_seen[peer]))
 	var on_disk: Dictionary = {}
 	for row: Dictionary in rows:
 		on_disk[String(row["id"])] = true
@@ -945,6 +989,13 @@ func _read_web(file: String) -> Dictionary:
 	var doc: Dictionary = value
 	if not is_whole(doc.get("v")) or int(doc["v"]) != VERSION or not (doc.get("entries") is Array) or not (doc.get("waiting") is Array):
 		return {"ok": false, "error": "wrong wallet fields"}
+	if not is_whole(doc.get("exchange_run", 0)) or int(doc.get("exchange_run", 0)) < 0:
+		return {"ok": false, "error": "invalid exchange run"}
+	if not doc.get("exchange_seen", {}) is Dictionary:
+		return {"ok": false, "error": "invalid exchange seen"}
+	for peer: String in (doc.get("exchange_seen", {}) as Dictionary):
+		if not is_whole((doc.exchange_seen as Dictionary)[peer]) or int(doc.exchange_seen[peer]) < 0:
+			return {"ok": false, "error": "invalid exchange seen"}
 	var rows: Array = (doc["entries"] as Array).duplicate()
 	rows.append_array(doc["waiting"] as Array)
 	var held: Dictionary = _by_id
@@ -956,7 +1007,8 @@ func _read_web(file: String) -> Dictionary:
 	_dirty = was_dirty
 	if not valid:
 		return {"ok": false, "error": "invalid wallet entry"}
-	return {"ok": true, "rows": rows}
+	return {"ok": true, "rows": rows, "exchange_run": int(doc.get("exchange_run", 0)),
+		"exchange_seen": doc.get("exchange_seen", {})}
 
 
 ## The file is there and cannot be read: the web held stays as it is, and

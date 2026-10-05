@@ -77,16 +77,11 @@ static func read_json(path: String) -> Dictionary:
 		primary["used_backup"] = false
 		return primary
 
-	# A merely ABSENT main file is not a failure to fall back from — an
-	# empty/never-written store must read as empty, exactly like before this
-	# helper existed. Only a file that exists but won't parse triggers the
-	# backup recovery this helper exists for.
+	# A missing primary can mean replacement stopped after its backup move.
+	# With no backup, a never-written store still reports not_found.
 	var primary_error := String(primary.get("error", ""))
-	if primary_error == "not_found":
-		primary["used_backup"] = false
-		return primary
-
-	print("safe_write: %s failed to parse (%s), falling back to backup" % [path, primary_error])
+	if primary_error != "not_found":
+		print("safe_write: %s failed to read (%s), falling back to backup" % [path, primary_error])
 	var backup := _try_read("%s.bak" % path)
 	if bool(backup.get("ok", false)):
 		backup["used_backup"] = true

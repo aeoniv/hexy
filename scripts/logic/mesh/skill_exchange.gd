@@ -1,0 +1,434 @@
+extends RefCounted
+
+const RecordGate := preload("res://scripts/logic/journal/skill_record.gd")
+const StoreScript := preload("res://scripts/logic/journal/skill_store.gd")
+const SafeWrite := preload("res://scripts/logic/journal/safe_write.gd")
+const PIECE_BYTES := 8000
+const MAX_RECORD_BYTES := 1000000
+const MAX_OPEN := 16
+const MAX_PEER_OPEN := 4
+const MAX_PEER_BYTES := 1000000
+const MAX_OPEN_BYTES := 2000000
+const STALE_MS := 120000
+
+signal ended(peer: String, name: String, outcome: String)
+
+var mesh: Object
+var web: Object
+var store: Object
+var restore: Callable
+var forget: Callable
+var relations: Object
+var compatible: Callable
+var _asks: Dictionary = {}
+var _staged: Dictionary = {}
+var _stage_fault: bool = false
+var _offered: Dictionary = {}
+var _offer_fault: bool = false
+var sent: int = 0
+
+func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
+		p_forget: Callable = Callable(), p_relations: Object = null,
+		p_compatible: Callable = Callable()) -> void:
+	mesh = p_mesh
+	web = p_web
+	store = p_store
+	restore = p_restore
+	forget = p_forget
+	relations = p_relations
+	compatible = p_compatible
+	var loaded: Dictionary = SafeWrite.read_json(_stage_path())
+	if bool(loaded.get("ok", false)) and loaded.get("value") is Dictionary:
+		_staged = (loaded.value as Dictionary).duplicate(true)
+		for tx: String in _staged:
+			var a: Dictionary = _staged[tx]
+			if a.has("staged") and a.has("peer") and a.has("hash"):
+				_asks[tx] = a
+	elif String(loaded.get("error", "")) != "not_found" or FileAccess.file_exists(_stage_path() + ".bak"):
+		_stage_fault = true
+	var offers: Dictionary = SafeWrite.read_json(_offer_path())
+	if bool(offers.get("ok", false)) and offers.get("value") is Dictionary:
+		_offered = (offers.value as Dictionary).duplicate(true)
+	elif String(offers.get("error", "")) != "not_found" or FileAccess.file_exists(_offer_path() + ".bak"):
+		_offer_fault = true
+	mesh.wallet_heard.connect(hear)
+	mesh.linked.connect(retry_peer)
+	web.effect_changed.connect(func(_id: String, _moves: bool) -> void: refresh_names())
+	refresh_names()
+	for tx: String in _asks.keys():
+		var a: Dictionary = _asks[tx]
+		if a.has("staged"):
+			_commit(String(a.peer), tx, a)
+
+func refresh_names() -> void:
+	var names: Array = []
+	for value: Variant in store.records:
+		var row: Dictionary = value
+		row["available"] = _available(row)
+		if bool(row.available):
+			names.append(String(row.get("name", "")))
+	mesh.set_skills(names)
+
+func _available(row: Dictionary) -> bool:
+	var payment: String = String(row.get("payment_id", ""))
+	return payment == "" or bool(web.status(payment).get("moves", false))
+
+func row_state(row: Dictionary) -> Dictionary:
+	return {"available": _available(row), "payment_id": String(row.get("payment_id", ""))}
+
+func request(peer: String, name: String) -> Dictionary:
+	if not mesh.is_linked(peer):
+		return {"ok": false, "reason": "not linked"}
+	var held: Dictionary = store.by_name(name)
+	if name.strip_edges() == "" or not held.is_empty():
+		return {"ok": false, "reason": "skill name already used" if not held.is_empty() else "no skill to learn"}
+	if web.balance(mesh.my_id()) < 1:
+		return {"ok": false, "reason": "no coin"}
+	_expire()
+	if not _room(peer, 0):
+		return {"ok": false, "reason": "too many transfers"}
+	var tx: String = Crypto.new().generate_random_bytes(32).hex_encode()
+	_asks[tx] = {"peer": peer, "name": name, "part": 0, "parts": [], "hash": "", "count": 0, "bytes": 0, "payment": "", "at": Clock.the().ticks_ms()}
+	_send(peer, {"m": "skill_ask", "tx": tx, "name": name})
+	return {"ok": true, "tx": tx}
+
+func retry(tx: String) -> void:
+	_expire()
+	if not _asks.has(tx):
+		return
+	var a: Dictionary = _asks[tx]
+	if a.has("staged"):
+		_commit(String(a.peer), tx, a)
+	elif int(a.count) == 0:
+		_send(String(a.peer), {"m": "skill_ask", "tx": tx, "name": String(a.name)})
+	else:
+		_send(String(a.peer), {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": String(a.hash)})
+
+func retry_peer(peer: String) -> void:
+	refresh_names()
+	for tx: String in _asks.keys():
+		if String((_asks[tx] as Dictionary).peer) == peer:
+			retry(tx)
+	_send_recognitions(peer)
+
+func _record(name: String) -> Dictionary:
+	var row: Dictionary = store.by_name(name)
+	if row.is_empty() or not _available(row):
+		return {}
+	var rec: Dictionary = StoreScript._without_tags(row)
+	rec.erase("available")
+	# Provenance is the teacher carrying this copy, including a paid learner who teaches onward.
+	rec["from_peer"] = mesh.my_id()
+	return rec
+
+func _record_bytes(name: String) -> PackedByteArray:
+	var rec: Dictionary = _record(name)
+	if rec.is_empty() or _offer_fault:
+		return PackedByteArray()
+	var bytes: PackedByteArray = JSON.stringify(rec).to_utf8_buffer()
+	var hash: String = _hash(bytes)
+	if String(_offered.get(hash, "")) != String(rec.get("id", "")):
+		_offered[hash] = String(rec.get("id", ""))
+		if not SafeWrite.write_json(_offer_path(), _offered):
+			_offered.erase(hash)
+			return PackedByteArray()
+	return bytes
+
+func hear(peer: String, msg: Dictionary) -> void:
+	_expire()
+	var kind: String = String(msg.get("m", ""))
+	if not kind.begins_with("skill_") or not mesh.is_linked(peer):
+		return
+	if kind == "skill_recognised" or kind == "skill_recognised_ack":
+		_recognition(peer, msg)
+		return
+	var tx: String = String(msg.get("tx", ""))
+	if tx.length() != 64:
+		return
+	match kind:
+		"skill_ask":
+			var name: String = String(msg.get("name", ""))
+			var bytes: PackedByteArray = _record_bytes(name)
+			if bytes.is_empty() or bytes.size() > MAX_RECORD_BYTES:
+				_send(peer, {"m": "skill_refused", "tx": tx, "why": "record unavailable"})
+				return
+			_send(peer, {"m": "skill_meta", "tx": tx, "hash": _hash(bytes), "count": ceili(float(bytes.size()) / PIECE_BYTES), "bytes": bytes.size()})
+		"skill_meta":
+			if not _asks.has(tx):
+				return
+			var a: Dictionary = _asks[tx]
+			var count: int = int(msg.get("count", 0))
+			var size: int = int(msg.get("bytes", 0))
+			var hash: String = String(msg.get("hash", ""))
+			if peer != String(a.peer) or count < 1 or size < 1 or size > MAX_RECORD_BYTES or count != ceili(float(size) / PIECE_BYTES) or hash.length() != 64:
+				return
+			if int(a.count) != 0 and (String(a.hash) != hash or int(a.bytes) != size):
+				return
+			if int(a.count) == 0 and not _room(peer, size):
+				_refuse(peer, tx, String(a.name))
+				return
+			a.hash = hash
+			a.count = count
+			a.bytes = size
+			_send(peer, {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": hash})
+		"skill_piece_ask":
+			var name: String = ""
+			var hash: String = String(msg.get("hash", ""))
+			for value: Variant in store.records:
+					var row: Dictionary = value
+					var bytes: PackedByteArray = _record_bytes(String(row.get("name", "")))
+					if not bytes.is_empty() and _hash(bytes) == hash:
+						name = String(row.name)
+						break
+			if name == "":
+				_send(peer, {"m": "skill_refused", "tx": tx, "why": "record changed or unavailable"})
+				return
+			var bytes: PackedByteArray = _record_bytes(name)
+			var part: int = int(msg.get("part", -1))
+			if part < 0 or part >= ceili(float(bytes.size()) / PIECE_BYTES):
+				return
+			_send(peer, {"m": "skill_piece", "tx": tx, "part": part, "hash": hash,
+				"data": Marshalls.raw_to_base64(bytes.slice(part * PIECE_BYTES, (part + 1) * PIECE_BYTES))})
+		"skill_piece":
+			if not _asks.has(tx):
+				return
+			var a: Dictionary = _asks[tx]
+			if peer != String(a.peer) or int(msg.get("part", -1)) != int(a.part) or String(msg.get("hash", "")) != String(a.hash):
+				return
+			var chunk: PackedByteArray = Marshalls.base64_to_raw(String(msg.get("data", "")))
+			if chunk.is_empty() or chunk.size() > PIECE_BYTES:
+				return
+			(a.parts as Array).append(chunk)
+			a.part = int(a.part) + 1
+			a.at = Clock.the().ticks_ms()
+			if int(a.part) < int(a.count):
+				_send(peer, {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": String(a.hash)})
+			else:
+				_finish(peer, tx, a)
+		"skill_refused":
+			if _asks.has(tx) and String((_asks[tx] as Dictionary).peer) == peer:
+				if (_asks[tx] as Dictionary).has("staged"):
+					return
+				var name: String = String((_asks[tx] as Dictionary).name)
+				_asks.erase(tx)
+				ended.emit(peer, name, "refused")
+			_send(peer, {"m": "skill_refused_ack", "tx": tx})
+		"skill_refused_ack":
+			pass
+
+func _finish(peer: String, tx: String, a: Dictionary) -> void:
+	var bytes: PackedByteArray = PackedByteArray()
+	for part: Variant in a.parts:
+		bytes.append_array(part as PackedByteArray)
+	if bytes.size() != int(a.bytes) or _hash(bytes) != String(a.hash):
+		_defer(peer, tx, a)
+		return
+	var parsed: Variant = JSON.parse_string(bytes.get_string_from_utf8())
+	if not parsed is Dictionary:
+		_defer(peer, tx, a)
+		return
+	var rec: Dictionary = StoreScript._without_tags(parsed as Dictionary)
+	if String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name) or RecordGate.check(rec) != "":
+		_refuse(peer, tx, String(a.name))
+		return
+	if not store.by_name(String(a.name)).is_empty():
+		_refuse(peer, tx, String(a.name))
+		return
+	if compatible.is_valid() and not bool(compatible.call(rec)):
+		_refuse(peer, tx, String(a.name))
+		return
+	if not compatible.is_valid():
+		for value: Variant in rec.columns:
+			var column: Dictionary = value
+			if column.has("pack_hash") or column.has("engine"):
+				_refuse(peer, tx, String(a.name))
+				return
+	a.peer = peer
+	a.staged = true
+	a.raw = Marshalls.raw_to_base64(bytes)
+	a.parts = []
+	_staged[tx] = a.duplicate(true)
+	if not _save_staged():
+		_staged.erase(tx)
+		_refuse(peer, tx, String(a.name))
+		return
+	_commit(peer, tx, a)
+
+func _commit(peer: String, tx: String, a: Dictionary) -> void:
+	if not a.has("staged"):
+		return
+	var raw: PackedByteArray = Marshalls.base64_to_raw(String(a.get("raw", "")))
+	if raw.size() != int(a.get("bytes", -1)) or _hash(raw) != String(a.get("hash", "")):
+		_refuse(peer, tx, String(a.name))
+		return
+	var parsed: Variant = JSON.parse_string(raw.get_string_from_utf8())
+	if not parsed is Dictionary:
+		_refuse(peer, tx, String(a.name))
+		return
+	var rec: Dictionary = StoreScript._without_tags(parsed as Dictionary)
+	if RecordGate.check(rec) != "" or String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name):
+		_refuse(peer, tx, String(a.name))
+		return
+	var original_id: String = String(rec.get("id", ""))
+	var payment: String = String(a.get("payment", ""))
+	if payment == "":
+		payment = _payment_for(peer, String(a.hash))
+	if compatible.is_valid() and not bool(compatible.call(rec)):
+		if payment == "":
+			_refuse(peer, tx, String(a.name))
+		else:
+			_defer(peer, tx, a)
+		return
+	var held: Dictionary = store.by_name(String(a.name))
+	if not held.is_empty():
+		if payment != "" and String(held.get("payment_id", "")) == payment:
+			_asks.erase(tx)
+			_staged.erase(tx)
+			_save_staged()
+		elif payment == "":
+			_refuse(peer, tx, String(a.name))
+		else:
+			_defer(peer, tx, a)
+		return
+	if payment == "":
+		var paid: Dictionary = web.pay(peer, String(a.hash), [peer])
+		if not bool(paid.get("ok", false)):
+			_refuse(peer, tx, String(a.name))
+			return
+		payment = String(paid.id)
+		a.payment = payment
+	if not bool(web.status(payment).get("moves", false)):
+		_defer(peer, tx, a)
+		return
+	rec["id"] = "skill-in-" + payment
+	rec["payment_id"] = payment
+	rec["from_id"] = peer
+	rec["origin_id"] = original_id
+	rec["from"] = peer
+	var columns: Array = rec.columns
+	for i in columns.size():
+		var column: Dictionary = (columns[i] as Dictionary).duplicate(true)
+		column["skill_id"] = "%s#%d" % [String(rec.id), i]
+		columns[i] = column
+	if not forget.is_valid():
+		_defer(peer, tx, a)
+		return
+	var restored: Dictionary = restore.call(rec)
+	if not bool(restored.get("ok", false)):
+		forget.call(rec)
+		_defer(peer, tx, a)
+		return
+	var kept: Dictionary = store.add(rec)
+	if not bool(kept.get("ok", false)):
+		forget.call(rec)
+		_defer(peer, tx, a)
+		return
+	_asks.erase(tx)
+	_staged.erase(tx)
+	_save_staged()
+	refresh_names()
+	ended.emit(peer, String(a.name), "paid and received")
+
+func _refuse(peer: String, tx: String, name: String) -> void:
+	_asks.erase(tx)
+	if _staged.erase(tx):
+		_save_staged()
+	_send(peer, {"m": "skill_refused", "tx": tx, "why": "record refused"})
+	ended.emit(peer, name, "refused")
+
+func _defer(peer: String, tx: String, a: Dictionary) -> void:
+	if _asks.has(tx):
+		if not a.has("staged"):
+			a.part = 0
+			a.parts = []
+	ended.emit(peer, String(a.name), "staged, awaiting save")
+
+func recognised(skill_id: String) -> bool:
+	if relations == null:
+		return false
+	var row: Dictionary = store.by_id(skill_id)
+	var peer: String = String(row.get("from_id", ""))
+	var original_id: String = String(row.get("origin_id", ""))
+	if peer == "" or original_id == "" or not _available(row):
+		return false
+	var first: bool = bool(relations.recognised(peer, original_id, "learned"))
+	_send_recognitions(peer)
+	return first
+
+func _send_recognitions(peer: String) -> void:
+	if relations == null or not mesh.is_linked(peer):
+		return
+	for value: Variant in store.records:
+		var row: Dictionary = value
+		var original: String = String(row.get("origin_id", ""))
+		if String(row.get("from_id", "")) == peer and original != "" and _available(row) and relations.has_recognition(peer, original, "learned") and not relations.acknowledged(peer, original):
+			_send(peer, {"m": "skill_recognised", "tx": String(row.get("payment_id", "")), "skill_id": original, "payment": String(row.get("payment_id", ""))})
+
+func _recognition(peer: String, msg: Dictionary) -> void:
+	if relations == null:
+		return
+	var original: String = String(msg.get("skill_id", ""))
+	var payment: String = String(msg.get("payment", ""))
+	if String(msg.get("m", "")) == "skill_recognised_ack":
+		var learned: Dictionary = store.by_id("skill-in-" + payment)
+		if String(learned.get("from_id", "")) == peer and String(learned.get("origin_id", "")) == original:
+			relations.acknowledge(peer, original)
+		return
+	var e: Dictionary = web.get_entry(payment)
+	if e.is_empty() or String(e.get("by", "")) != peer or String(e.get("to", "")) != mesh.my_id() or String(_offered.get(String(e.get("act", "")), "")) != original or not bool(web.status(payment).get("moves", false)):
+		return
+	if not relations.has_recognition(peer, original, "taught") and not relations.recognised(peer, original, "taught"):
+		return
+	_send(peer, {"m": "skill_recognised_ack", "tx": payment, "skill_id": original, "payment": payment})
+
+func _room(peer: String, bytes: int) -> bool:
+	var count: int = 0
+	var peer_count: int = 0
+	var peer_bytes: int = bytes
+	var total: int = bytes
+	for value: Variant in _asks.values():
+		var a: Dictionary = value
+		count += 1
+		if String(a.peer) == peer:
+			peer_count += 1
+			peer_bytes += int(a.bytes)
+		total += int(a.bytes)
+	return count < MAX_OPEN and peer_count < MAX_PEER_OPEN and peer_bytes <= MAX_PEER_BYTES and total <= MAX_OPEN_BYTES
+
+func _expire() -> void:
+	var now: int = Clock.the().ticks_ms()
+	for tx: String in _asks.keys():
+		if not (_asks[tx] as Dictionary).has("staged") and now - int((_asks[tx] as Dictionary).at) > STALE_MS:
+			_asks.erase(tx)
+
+func _payment_for(peer: String, hash: String) -> String:
+	var void_id: String = ""
+	for value: Variant in web.entries():
+		var e: Dictionary = value
+		if String(e.get("kind", "")) == "pay" and String(e.get("by", "")) == mesh.my_id() and String(e.get("to", "")) == peer and String(e.get("act", "")) == hash:
+			if bool(web.status(String(e.id)).get("moves", false)):
+				return String(e.id)
+			if void_id == "":
+				void_id = String(e.id)
+	return void_id
+
+func _stage_path() -> String:
+	return String(store.path) + ".staged"
+
+func _save_staged() -> bool:
+	if _stage_fault:
+		return false
+	return SafeWrite.write_json(_stage_path(), _staged)
+
+func _offer_path() -> String:
+	return String(store.path) + ".offered"
+
+func _send(peer: String, msg: Dictionary) -> void:
+	if bool(mesh.send_wallet(peer, msg)):
+		sent += 1
+
+static func _hash(bytes: PackedByteArray) -> String:
+	var h := HashingContext.new()
+	h.start(HashingContext.HASH_SHA256)
+	h.update(bytes)
+	return h.finish().hex_encode()
