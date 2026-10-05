@@ -13,15 +13,16 @@ extends SceneTree
 ##               ROT; a move during the turn is ignored
 ##   core        the built 3D brain: 12 tips, 6 struts, 24 cords,
 ##               equal rest edges, each tip on 4 cords + 1 strut
-##   absent      with the ring holding nothing: every face's absent drawing
-##               and words, dials dashed '—', no card (row kept), the chat
-##               line the prototype's frame text
-##   actions     every prototype tap target has a handler; a button with no
-##               backend says its reason and changes nothing; with a backend
-##               act() is called with the seam's ids and args
+##   absent      with the ring holding nothing: dials dashed '—' (each face's
+##               absent drawing and words, its taps and its backend checks are
+##               tests/integration/test_face_<key>.gd's, moved by wire-s)
+##   actions     every prototype tap target has a handler (in the model or in a
+##               face file under scripts/integration/model/); act() with no
+##               ring says not built; with a backend the prompt calls act()
 ##   fit         nothing outside the viewport at 400 x 890, 1080 x 2408
 ##               (720 x 1605) and Fold-like 906 x 1088, in all 8 states
-##   real        a real ring tick: the hexy dial and 07's pair read X
+##   real        a real ring tick: the hexy dial reads X (07's pair and 01's pack
+##               line on a real tick are test_face_reflect's and test_face_hexy's)
 ##   alive       the app scene ticking in all 8 states makes no HTTPRequest
 
 const Ring = preload("res://scripts/integration/ring.gd")
@@ -34,7 +35,7 @@ const CFG: String = "user://test_screen.cfg"
 const RECEIPTS: String = "user://test_screen_receipts.json"
 const CONSENTS: String = "user://test_screen_consents.json"
 const SIZES: Array[Vector2] = [Vector2(400, 890), Vector2(720, 1605), Vector2(906, 1088)]
-const NO_VOICE: String = "Hexy · no voice yet — download the pack"
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 
 ## Where the prototype draws the active face's corners (read off its
 ## rendering of interface.json): position -> [TL, TR, BL, BR] bits.
@@ -46,78 +47,6 @@ const PROTO_CORNERS: Dictionary = {
 	4: ["110", "100", "010", "000"],
 	5: ["011", "010", "001", "000"],
 }
-
-
-## A test-only backend: the tick fields ring.gd / actions.gd emit, in their
-## shapes, and an act() that moves a little state the way actions.gd does.
-class FakeBackend:
-	extends RefCounted
-	var calls: Array = []
-	var refuse: Dictionary = {}
-	var teach: Variant = null
-	var learn: Variant = null
-	var mesh_on: bool = false
-
-	func act(id: String, args: Dictionary) -> Dictionary:
-		calls.append([id, args])
-		if refuse.has(id):
-			return {"ok": false, "reason": String(refuse[id])}
-		match id:
-			"allow_all":
-				# (b6w) the grant comes, and the mesh starts by itself and links.
-				mesh_on = true
-				return {"ok": true, "reason": "asked the OS for the microphone; the answer comes from its dialog", "asked": ["sound"], "pending": ["sound"]}
-			"teach_start":
-				teach = {"state": "recording", "need": String(args.get("need", "")), "elapsed_s": 0.0, "senses": ["body"], "steps": 1}
-				return {"ok": true, "reason": "recording (body)"}
-			"teach_pause":
-				teach["state"] = "paused"
-				return {"ok": true, "reason": "paused: step 1 cut"}
-			"teach_finish":
-				teach["state"] = "finished"
-				return {"ok": true, "reason": "1 steps recorded · what is this called?"}
-			"teach_save":
-				if String(args.get("name", "")).strip_edges() == "":
-					return {"ok": false, "reason": "a skill needs a name"}
-				teach = null
-				return {"ok": true, "reason": "saved %s: 1 steps (body)" % String(args.get("name", ""))}
-			"learn_start":
-				learn = {"skill": String(args.get("skill", "")), "step": 1, "steps": 2, "match": null, "held_s": 0.0, "why": "not enough rows yet (3 of 16)"}
-				return {"ok": true, "reason": "step 1 of 2: %s" % String(args.get("skill", ""))}
-			"learn_done":
-				return {"ok": false, "reason": "not yet: no live match (not enough rows yet (3 of 16))"}
-			"link_request":
-				return {"ok": false, "reason": "not linked yet: hexy-b2 near 4 s of 10", "linked": false}
-		return {"ok": true, "reason": "ok: " + id}
-
-	func tick_fields(body: float) -> Dictionary:
-		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": "body", "line": 1, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}
-		return {
-			"human_signals": [null, null, {"value": body, "source": "live_body", "at_ms": 0}, null, null, {"value": 0.0, "source": "prompt", "at_ms": 0}],
-			"human_why": ["no camera reader in this build (motion in view is not read)", "the microphone is not allowed yet (Allow all)", null,
-				"no location source: the ixloc plugin is not in this build", "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", null],
-			"frame": {"place": null, "time": {"t_ms": 0}, "body": {"moving": body >= 0.5, "level": body, "source": "live_body"}},
-			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": false, "prompt": true},
-			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "unknown", "prompt": "built in"},
-			"allow_all": {"due": true, "text": "Let Hexy sense: motion, compass, coarse place",
-				"line2": "the microphone is used only during a sound skill or a shared act", "accept": "Allow all"},
-			"sensed": [], "teach": teach, "learn": learn, "skills": [skill], "records": [skill.duplicate()],
-			"packs": {"voice": "absent: the native voice plugin (ixmnn) is not in this build", "brain": "absent: no ffbrain-flywire-v1 on this device; no download in this build"},
-			"peers": [{"id": "fab-b2", "name": "hexy-b2", "ring": "room", "bearing": null, "hexagram": 9, "d": 2, "linked": true, "near_s": 12.0}] if mesh_on else null,
-			"events": [{"id": "t-1", "dir": "in", "item": "stretch", "peer": "fab-b2", "peer_name": "hexy-b2", "state": "offered"}] if mesh_on else [],
-			"mesh": {"state": "on" if mesh_on else "absent", "why": null if mesh_on else "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", "allow": not mesh_on},
-			"receipts_count": 2,
-		}
-
-
-class FakeRing:
-	extends RefCounted
-	var calls: Array = []
-	var ok: bool = true
-
-	func act(id: String, args: Dictionary) -> Dictionary:
-		calls.append([id, args])
-		return {"ok": ok, "reason": "" if ok else "busy: " + id}
 
 
 var failed: bool = false
@@ -141,16 +70,6 @@ func _initialize() -> void:
 	await _test_alive()
 	_clean()
 	quit(1 if failed else 0)
-
-
-## The tick of a ring that has nothing: every field absent.
-func _nothing() -> Dictionary:
-	return {"X": null, "H": null, "d": null, "k": null, "moving": null, "becoming": null, "geodesic": null,
-		"name_X": null, "number_X": null, "name_H": null, "number_H": null,
-		"needs": [null, null, null, null, null, null], "fed": [null, null, null, null, null, null], "tier": null,
-		"human_lines": [null, null, null, null, null, null], "human_signals": [null, null, null, null, null, null],
-		"human_theta": 0.5, "line": NO_VOICE, "card": null, "voice_available": false, "voice_why": "no runtime",
-		"voice_tier": null, "mesh_available": false, "receipts_count": 0}
 
 
 func _screen(m: Object, sz: Vector2) -> Control:
@@ -215,7 +134,7 @@ func _test_edge_rule() -> void:
 	check(is_equal_approx(CubeView.cube_edge(906, 500, 1.0), 0.94 * (500 - 24)), "edge: a wide scene -> 0.94 x (h - 24)")
 	for sz in SIZES:
 		var m = ScreenModel.new()
-		m.update(_nothing(), 0)
+		m.update(Fakes.nothing(), 0)
 		_at(m, 3)
 		var s: Control = _screen(m, sz)
 		var cube: Control = s.get("cube")
@@ -239,7 +158,7 @@ func _test_navigation() -> void:
 	check(adj_ok, "ADJ (engine.ts:28-35): four distinct adjacent faces per position")
 	check(ScreenModel.edge_pairs().size() == 12, "12 edges from ADJ (engine.ts:248-251)")
 	var m = ScreenModel.new()
-	m.update(_nothing(), 0)
+	m.update(Fakes.nothing(), 0)
 	var reached: Dictionary = {m.state: true}
 	var t: int = 1000
 	var steps: Array = [["swipe", Vector2(100, 0), 4], ["swipe", Vector2(100, 0), 6], ["swipe", Vector2(0, 100), 2],
@@ -280,7 +199,7 @@ func _test_navigation() -> void:
 
 func _test_turn() -> void:
 	var m = ScreenModel.new()
-	m.update(_nothing(), 0)
+	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
 	m.swipe(100, 0, 1000, 1.0)
 	var target: Vector2 = ScreenModel.ROT[2]
@@ -321,143 +240,31 @@ func _test_core() -> void:
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()
-	m.update(_nothing(), 1000)
-	var s: Control = _screen(m, SIZES[0])
+	m.update(Fakes.nothing(), 1000)
 	var dials: Array = m.dials_view()
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
-	var want: Dictionary = {
-		1: [ScreenModel.NO_BRAIN, "Download pack"], 2: [ScreenModel.NO_SENSE_READING], 3: ["nothing taught yet", "Teach"],
-		4: [ScreenModel.NO_RECORD_SENSE, "Allow all"], 5: ["no Hexy near"], 6: [ScreenModel.NO_SEND, "Connect"], 7: ["PAIR", "—"],
-	}
-	for n in range(1, 8):
-		_at(m, n)
-		s.call("refresh", 2000)
-		var cube: Control = s.get("cube")
-		var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
-		var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-		var ok: bool = true
-		for w in want[n]:
-			ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
-		check(ok, "absent %02d draws %s (%s)" % [n, str(want[n]), texts.left(90)])
-		if n == 4:
-			# 04's empty drawing is a later step's: its tap stays Allow all, as before B3.
-			var acts: Array = (f.get("hits") as Array).map(func(h): return h["action"])
-			check(acts == [{"do": "allow"}], "absent 04: its one tap is Allow all (%s)" % str(acts))
-		var card: Dictionary = m.card_view()
-		check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
-			"absent %02d: no model, no card -- the row stays reserved" % n)
-		var line: String = m.chat_line(2000)["text"]
-		check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
-			"absent %02d: the chat line is the frame text (%s)" % [n, line])
-	_at(m, 7)
-	var v7: Dictionary = m.face_view(7)
-	check(v7["H"] == null and v7["X"] == null and (v7["neighbours"] as Array).all(func(nb): return not nb.has("bits")),
-		"absent 07: both figures and the six neighbours dashed")
-	_at(m, 8)
-	s.call("refresh", 3000)
-	check(String(m.face_view(8)["align"]) == "d —" and (s.get("out") as Control).visible and not bool(s.get("cube").call("element_rects").size()),
-		"absent 08: 'd —', the panel up, the cube hidden")
-	_at(m, 1)
-	s.call("refresh", 4000)
-	var tens: Dictionary = s.get("cube").get("core_view")
-	check((tens["struts"] as Array).all(func(st): return st["absent"]), "absent 01: the struts dashed (no brain pack)")
-	s.free()
 
 
 func _test_actions() -> void:
 	var m = ScreenModel.new()
-	m.update(_nothing(), 0)
-	# No backend: each button says its reason and changes nothing.
-	var buttons: Array = [[1, {"do": "download", "pack": "brain"}, "not built: download"], [2, {"do": "allow"}, "not built: allow_all"],
-		[4, {"do": "allow"}, "not built: allow_all"]]
-	for b in buttons:
-		_at(m, int(b[0]))
-		var before: Dictionary = m.tick.duplicate(true)
-		m.face_tap(b[1], 5000)
-		check(String(m.chat_line(5000)["text"]).ends_with(String(b[2])) and m.state == int(b[0]) and m.tick == before,
-			"%02d %s with no backend: '%s', nothing changes" % [int(b[0]), b[1]["do"], b[2]])
+	m.update(Fakes.nothing(), 0)
 	check(m.act("download", {"pack": "brain"}) == {"ok": false, "reason": "not built: download"}, "act() with no ring: {ok false, 'not built: <id>'}")
-	_at(m, 3)
-	m.face_tap({"do": "jump", "n": 4}, 6000)
-	check(m.state == 4, "03 Teach (data-jump) -> 04")
-	_at(m, 6)
-	m.face_tap({"do": "jump", "n": 5}, 7000)
-	check(m.state == 5, "06 Connect (data-jump) -> 05")
-	_at(m, 2)
-	m.face_tap({"do": "install", "i": 0}, 8000)
-	check(m.state == 6 and String(m.chat_line(8000)["text"]).contains("no Hexy near to give an add-on"), "02 + install -> 06, says why")
-	_at(m, 2)
-	check(m.face_tap({"do": "tile", "i": 5}, 9000).get("focus_prompt", false), "02 Prompt tile focuses the prompt")
-	m.face_tap({"do": "tile", "i": 0}, 9000)
-	check(String(m.chat_line(9000)["text"]).begins_with("Hexy · camera: no reading · feeds"), "02 tile with nothing on the tick: 'no reading' (%s)" % m.chat_line(9000)["text"])
-	m.face_tap({"do": "bar", "i": 1}, 9100)
-	check(m.chat_line(9100)["text"] == "Hexy · sound: — (no reading)", "02 bar with nothing on the tick")
-	_at(m, 5)
-	m.face_tap({"do": "ring", "ring": "room", "v": 0.56}, 9200)
-	check(m.chat_line(9200)["text"] == "Hexy · ring room = 0.56", "05 ring tap")
-	m.face_tap({"do": "me"}, 9300)
-	check(m.chat_line(9300)["text"] == "Hexy · you; frame heading-up", "05 centre tap")
-	_at(m, 7)
-	m.face_tap({"do": "goto", "sec": "board"}, 9400)
-	check(m.chat_line(9400)["text"] == "Hexy · board: — (journal empty)", "07 rail dot of an undrawn section: journal empty")
-	m.face_tap({"do": "scroll", "by": 1}, 9500)
-	check(m.section == 1 and String(m.face_view(7)["drawn"][m.section]) == "neighbours", "07 a vertical swipe scrolls to neighbours")
-	m.face_tap({"do": "nbr", "need": "calm", "line": 4}, 9600)
-	check(m.chat_line(9600)["text"] == "Hexy · calm: — (no brain pack)", "07 neighbour with no hexy: no brain pack")
-	m.face_tap({"do": "hline", "who": "H", "i": 0}, 9700)
-	check(m.chat_line(9700)["text"] == "Hexy · line 1: — (no hexagram yet)", "07 a dashed line says — and why")
-	check(ScreenModel.hline_words({"bits": null, "moving": 63}, 0) == "" and ScreenModel.hline_words(null, 0) == ""
-		and ScreenModel.hline_words({"bits": 5, "moving": null}, 2) == "yang" and ScreenModel.hline_words({"bits": 5, "moving": 4}, 2) == "yang, changing"
-		and ScreenModel.hline_words({"bits": 5, "moving": 0}, 1) == "yin",
-		"07 a figure with absent bits has no line words (never figure zero: every line yin); absent moving is not changing")
-	_at(m, 1)
-	m.face_tap({"do": "strut", "i": 3}, 9800)
-	check(m.chat_line(9800)["text"] == "Hexy · calm: — (no brain pack)", "01 strut tap: '{need}: — (no brain pack)'")
-	m.raise_card(9900)
-	check(m.chat_line(9900)["text"] == NO_VOICE, "raise with no model: the no-voice line")
-	var under: int = m.pos + 2
-	m.face_tap({"do": "anchor"}, 9950)
-	check(m.state == under, "01 an anchor tap leaves the core to the current face (engine.ts toggleCore)")
-	# Every prototype tap id has a handler.
+	# Every prototype tap id has a handler: in the model or in a face file under model/.
 	var ids: Array = ["download", "allow", "jump", "raise", "strut", "anchor", "tile", "bar", "install", "dot", "match", "ring", "rec",
 		"mark", "chip", "trace", "heading", "me", "peer", "pick", "to", "arrow", "state", "incoming", "goto", "scroll", "hline", "tri", "kw", "nbr", "say"]
 	var src: String = FileAccess.get_file_as_string("res://scripts/integration/screen_model.gd")
+	for f in DirAccess.get_files_at("res://scripts/integration/model"):
+		if f.ends_with(".gd"):
+			src += FileAccess.get_file_as_string("res://scripts/integration/model/" + f)
 	var missing: PackedStringArray = PackedStringArray()
 	for id in ids:
 		if not src.contains("\"%s\":" % id) and not src.contains("\"%s\", " % id):
 			missing.append(id)
 	check(missing.is_empty(), "every prototype tap id has a handler in face_tap %s" % str(missing))
-	# 08: settings through setting_set, a value shown only when accepted.
-	_at(m, 1)
-	_at(m, 8)
-	m.tap_fold("Connect")
-	check(m.set_setting("discoverable on the mesh", true, 10000) == false and m.setting("discoverable on the mesh") == null
-		and String(m.chat_line(10000)["text"]).ends_with("not built: setting_set"), "08 a switch with no backend: reason, value stays unknown")
-	m.out_act({"do": "download", "pack": "voice"}, 10100)
-	check(String(m.chat_line(10100)["text"]).ends_with("not built: download"), "08 Download with no backend says why")
-	m.out_act({"do": "export"}, 10200)
-	check(m.chat_line(10200)["text"] == "Hexy · nothing to export — no records", "08 export with no records")
-	m.tap_dial(0, 10300)
-	check(m.out_open == "Screen" and m.dial_who == "user", "08 a dial tap opens its thresholds (Screen · Dials)")
-	m.close_config(10400)
-	check(m.state == 1, "08 ✕ closes back to where it came from (01)")
 	# With a backend.
-	var fr := FakeRing.new()
+	var fr := Fakes.FakeRing.new()
 	m.ring = fr
-	_at(m, 1)
-	m.face_tap({"do": "download", "pack": "brain"}, 11000)
-	check(fr.calls.size() == 1 and fr.calls[0] == ["download", {"pack": "brain"}] and String(m.chat_line(11000)["text"]).contains("downloading"),
-		"with a backend: Download pack -> act('download', {pack: brain})")
-	_at(m, 2)
-	m.face_tap({"do": "allow"}, 11100)
-	check(fr.calls[-1] == ["allow_all", {}], "with a backend: Allow all -> act('allow_all')")
-	fr.ok = false
 	_at(m, 8)
-	check(not m.set_setting("reduce motion", true, 11200) and String(m.chat_line(11200)["text"]).ends_with("busy: setting_set"),
-		"a refused action says the backend's reason")
-	fr.ok = true
-	check(m.set_setting("reduce motion", true, 11300) and m.setting("reduce motion") == true and fr.calls[-1] == ["setting_set", {"key": "reduce motion", "value": true}],
-		"an accepted setting is shown")
 	m.send("hello", 11400)
 	check(fr.calls[-1] == ["prompt", {"text": "hello"}] and m.chat_line(11400)["text"] == "Hexy · heard: hello", "send -> act('prompt'), line 'heard'")
 	m.ring = null
@@ -467,7 +274,7 @@ func _test_actions() -> void:
 func _test_fit() -> void:
 	for sz in SIZES:
 		var m = ScreenModel.new()
-		m.update(_nothing(), 0)
+		m.update(Fakes.nothing(), 0)
 		var s: Control = _screen(m, sz)
 		var bad: PackedStringArray = PackedStringArray()
 		var vpr: Rect2 = Rect2(Vector2.ZERO, sz).grow(0.5)
@@ -504,7 +311,7 @@ func _test_fit() -> void:
 
 func _test_gestures() -> void:
 	var m = ScreenModel.new()
-	m.update(_nothing(), 0)
+	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
 	var s: Control = _screen(m, SIZES[0])
 	s.call("refresh", 1000)
@@ -556,130 +363,20 @@ func _test_gestures() -> void:
 
 
 func _feed(m: Object, fb: Object, t: int) -> void:
-	var tk: Dictionary = _nothing()
+	var tk: Dictionary = Fakes.nothing()
 	tk.merge(fb.call("tick_fields", 0.7), true)
 	m.update(tk, t)
 
 
 func _test_backend() -> void:
-	var fb := FakeBackend.new()
+	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
 	m.ring = fb
 	_feed(m, fb, 0)
-	# 02 (B3): no Allow all here (it lives on 01); each tile's foot is its state.
-	_at(m, 2)
-	var v2: Dictionary = m.face_view(2)
-	var tiles: Array = v2["tiles"]
-	check(String(v2["button"]) == "" and (v2["not_granted"] as PackedStringArray).has("sound") and not bool(v2["absent"]),
-		"02: body live and the mic unknown (no Allow all tap on record) -> no Allow all on 02")
-	check(tiles[2]["status"] == "live" and tiles[2]["hint"] == "0.7" and tiles[1]["hint"] == "unknown" and tiles[0]["hint"] == "no reader in this build"
-		and tiles[4]["hint"] == "unknown" and not tiles.any(func(t): return t["hint"] == "+ install"),
-		"02 tiles: body 0.7, sound 'unknown', sight 'no reader in this build', people 'unknown' (b6w: no Connect); no '+ install' where it is not the reason")
-	var n_calls: int = fb.calls.size()
-	m.face_tap({"do": "tile", "i": 1}, 1000)
-	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: unknown · Allow all is on 01",
-		"02: tapping the mic tile with no Allow all tap on record asks nothing and says Allow all is on 01 (%s)" % m.chat_line(1000)["text"])
-	m.face_tap({"do": "tile", "i": 0}, 1100)
-	check(String(m.chat_line(1100)["text"]) == "Hexy · camera: no reader in this build · feeds no line · only during a shared shot",
-		"02: a tile with no reader says so, and when it would read (%s)" % m.chat_line(1100)["text"])
-	var s: Control = _screen(m, SIZES[0])
-	# Model-level calls below: Save runs at once (the deferred, screen-driven
-	# Save is tests/integration/test_teach_save.gd's).
-	m.defer_save = false
-	s.call("refresh", 1200)
-	var texts: String = " ".join(PackedStringArray((s.get("cube").get("face").get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	check(not texts.contains("Allow all") and texts.contains("0.7") and not texts.contains("+ install"), "02 drawn: no Allow all, the body reading, no '+ install'")
 	var hd: Dictionary = m.dials_view()[0]
 	check(hd["absent"] and hd["note"] == "2/6 lines sensed", "human dial: absent with '2/6 lines sensed' under it")
 	m.tap_dial(0, 1300)
 	check(String(m.chat_line(1300)["text"]).begins_with("Hexy · Human: — (2/6 lines sensed; sight: no camera reader"), "human dial tap says why H is absent")
-	# 04: need -> record -> pause -> finish -> name -> save.
-	_at(m, 4)
-	_feed(m, fb, 2000)
-	m.face_tap({"do": "need", "need": "rest"}, 2000)
-	m.face_tap({"do": "rec"}, 2010)
-	check(fb.calls[-1] == ["teach_start", {"need": "rest"}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: pick rest, the dot starts recording")
-	_feed(m, fb, 2100)
-	m.face_tap({"do": "rec"}, 2100)
-	check(fb.calls[-1][0] == "teach_pause" and String(m.chat_line(2100)["text"]).ends_with("paused: step 1 cut"), "04: the dot again pauses (cuts a step)")
-	_feed(m, fb, 2200)
-	m.face_tap({"do": "teach_finish"}, 2200)
-	_feed(m, fb, 2300)
-	var card: Dictionary = m.card_view()
-	check(card["visible"] and card["kind"] == "name" and card["field"], "04 finished: the card asks the name (no voice needed)")
-	check(m.card_accept(2300).get("focus_field", false) and String(m.chat_line(9000)["text"]) == "Hexy · a skill needs a name"
-		and m.card_view()["why"] == "a skill needs a name", "04: Save with no name: the backend's reason stays (line + card), the field takes focus")
-	m.card_field = "stretch"
-	m.card_accept(2400)
-	check(fb.calls[-1] == ["teach_save", {"name": "stretch"}] and String(m.chat_line(2400)["text"]).contains("saved stretch")
-		and m.tick.get("teach") == null and not m.card_view()["visible"], "04: Save -> teach_save {name}; the draft closes at once")
-	fb.refuse["teach_start"] = "no brain pack: ffbrain-flywire-v1 is not on this device"
-	_feed(m, fb, 2500)
-	m.face_tap({"do": "rec"}, 2500)
-	check(String(m.chat_line(2500)["text"]) == "Hexy · no brain pack: ffbrain-flywire-v1 is not on this device", "04: a refused start says the backend's reason")
-	# 03: skills -> start -> Done refused with why.
-	_at(m, 3)
-	_feed(m, fb, 3000)
-	var v3: Dictionary = m.face_view(3)
-	check(not v3["absent"] and not v3["practising"] and (v3["skills"] as Array).size() == 1, "03: the skills list")
-	m.face_tap({"do": "skill", "row": (v3["skills"] as Array)[0]}, 3000)
-	check(fb.calls[-1] == ["learn_start", {"skill": "wave"}], "03: a skill tap -> learn_start {skill}")
-	_feed(m, fb, 3100)
-	v3 = m.face_view(3)
-	check(v3["practising"] and v3["step"] == 1 and v3["steps"] == 2 and v3["match"] == null, "03 practising: step 1/2, match '—'")
-	m.face_tap({"do": "learn_done"}, 3200)
-	check(String(m.chat_line(3200)["text"]).contains("not yet: no live match"), "03: Done before it passed says the backend's why")
-	# 05 (b6w): no tap opens the mesh. Absent for a permission: its state as a
-	# reading, why, and the one handle, the same Allow all; granted, the peer.
-	_at(m, 5)
-	_feed(m, fb, 4000)
-	var v5: Dictionary = m.face_view(5)
-	check(not v5["mesh_on"] and v5["mesh_state"] == "absent" and v5["mesh_why"] == "unknown: not granted, and no Allow all tap on record (Allow all is on 01)"
-		and v5["allow"] and v5["button"] == "Allow all",
-		"05: the mesh absent for a permission: the state, why, and the one handle Allow all (%s)" % v5["mesh_why"])
-	var n_before: int = fb.calls.size()
-	m.face_tap({"do": "allow"}, 4000)
-	_feed(m, fb, 4100)
-	v5 = m.face_view(5)
-	check(fb.calls.size() == n_before + 1 and fb.calls[-1][0] == "allow_all" and v5["mesh_on"] and (v5["peers"] as Array).size() == 1
-		and v5["button"] == "", "05: the handle is the same Allow all request; granted, the peer appears and the handle goes")
-	var src5: String = FileAccess.get_file_as_string("res://scripts/integration/screen_model.gd") + FileAccess.get_file_as_string("res://ui/faces/face_connect.gd")
-	check(not src5.contains("mesh_start"), "05 and 08: no act opens the mesh (mesh_start is gone)")
-	m.face_tap({"do": "peer", "name": "hexy-b2"}, 4200)
-	check(fb.calls[-1] == ["link_request", {"peer": "fab-b2"}] and String(m.chat_line(4200)["text"]).contains("near 4 s of 10"), "05: a peer tap -> its link state")
-	# 06: pick the peer, send; an incoming offer -> Keep.
-	_at(m, 6)
-	_feed(m, fb, 5000)
-	m.face_tap({"do": "to", "name": "hexy-b2", "linked": true}, 5000)
-	m.face_tap({"do": "send"}, 5100)
-	check(fb.calls[-1] == ["share_send", {"record": "wave", "peer": "fab-b2"}], "06: send -> share_send {record, peer id}")
-	card = m.card_view()
-	check(card["visible"] and card["kind"] == "keep", "06: an offer that came in raises Keep / Refuse")
-	m.card_accept(5200)
-	check(fb.calls[-1] == ["share_keep", {"event": "t-1"}], "06: Keep -> share_keep {event}")
-	# 07: a swipe at the first / last section leaves the face.
-	_at(m, 7)
-	m.section = 0
-	m.face_tap({"do": "scroll", "by": -1}, 6000)
-	check(m.state == 2, "07: a swipe down at the first section leaves 07 (to Live)")
-	_at(m, 7)
-	m.section = 0
-	m.face_tap({"do": "scroll", "by": 1}, 7000)
-	check(m.state == 7 and m.section == 1, "07: a swipe up scrolls to the next section")
-	m.turn_until_ms = 0
-	m.face_tap({"do": "scroll", "by": 1}, 7100)
-	check(m.state == 2, "07: a swipe up at the last section leaves (%02d)" % m.state)
-	# 08: no title over the dials; the pack's state.
-	_at(m, 8)
-	check(m.title() == "", "08: no state title over the dials")
-	m.tap_fold("Brain")
-	var brain_rows: Array = (m.face_view(8)["groups"] as Array).filter(func(g): return g["title"] == "Brain")[0]["items"]
-	check(String(brain_rows[1]["sub"]).contains("ffbrain-flywire-v1"), "08 Brain: the pack's state and reason from packs")
-	# 01: notes.
-	_at(m, 1)
-	_feed(m, fb, 8000)
-	check((m.face_view(1)["notes"] as PackedStringArray).has("receipts 2"), "01: the receipts so far")
-	s.free()
 	# A level bar narrower than it is tall still triangulates (A22 logcat: "triangulation failed").
 	var KitScript: GDScript = load("res://ui/kit.gd")
 	var bar: PackedVector2Array = KitScript.call("round_points", Rect2(0, 0, 3.0, 10.0), 10.0)
@@ -716,13 +413,6 @@ func _test_real_ring() -> void:
 	m.tap_dial(2, 200)
 	check(String(m.chat_line(200)["text"]).ends_with("— unfed since launch"), "real tick: the hexy dial tap says unfed since launch")
 	check(m.dials_view()[0]["absent"] and m.dials_view()[1]["absent"], "real tick: no add-on signal, human and world absent")
-	var v7: Dictionary = m.face_view(7)
-	check(v7["X"] != null and v7["X"]["name"] == out.name_X and int(v7["X"]["number"]) == int(out.number_X),
-		"07 pair: X's King Wen number and name are the ring's (#%s %s)" % [str(out.number_X), str(out.name_X)])
-	check(v7["H"] == null and (v7["neighbours"] as Array).all(func(nb): return nb.has("bits") and (int(nb["bits"]) ^ int(out.X)) == 1 << (int(nb["line"]) - 1)),
-		"07: H absent; six neighbours of X, each one line flipped")
-	var v1: Dictionary = m.face_view(1)
-	check(bool(v1["absent"]) == (out.tier != "real"), "01: dashed with 'no brain yet' exactly while the brain tier is not real (%s)" % str(out.tier))
 	var r: Dictionary = m.act("download", {"pack": "brain"})
 	check(not r["ok"] and String(r["reason"]) != "", "real ring: an action it does not have answers with a reason (%s)" % r["reason"])
 	m.ring = null

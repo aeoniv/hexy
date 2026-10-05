@@ -1,0 +1,113 @@
+extends RefCounted
+## THE TEST DOUBLES OF THE SCREEN MODEL (moved out of test_screen.gd so every
+## per-face test file shares one copy). Not a test: the runner collects only
+## tests/**/test_*.gd. Use it as
+##   const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+##   Fakes.FakeBackend.new()   Fakes.FakeRing.new()   Fakes.nothing()
+
+const NO_VOICE: String = "Hexy · no voice yet — download the pack"
+
+
+## A test-only backend: the tick fields ring.gd / actions.gd emit, in their
+## shapes, and an act() that moves a little state the way actions.gd does.
+class FakeBackend:
+	extends RefCounted
+	var calls: Array = []
+	var refuse: Dictionary = {}
+	var teach: Variant = null
+	var learn: Variant = null
+	var mesh_on: bool = false
+
+	func act(id: String, args: Dictionary) -> Dictionary:
+		calls.append([id, args])
+		if refuse.has(id):
+			return {"ok": false, "reason": String(refuse[id])}
+		match id:
+			"allow_all":
+				# (b6w) the grant comes, and the mesh starts by itself and links.
+				mesh_on = true
+				return {"ok": true, "reason": "asked the OS for the microphone; the answer comes from its dialog", "asked": ["sound"], "pending": ["sound"]}
+			"teach_start":
+				teach = {"state": "recording", "need": String(args.get("need", "")), "elapsed_s": 0.0, "senses": ["body"], "steps": 1}
+				return {"ok": true, "reason": "recording (body)"}
+			"teach_pause":
+				if teach == null:
+					return {"ok": false, "reason": ""}  # no draft: what a null here answered before (an empty answer)
+				teach["state"] = "paused"
+				return {"ok": true, "reason": "paused: step 1 cut"}
+			"teach_finish":
+				if teach == null:
+					return {"ok": false, "reason": ""}
+				teach["state"] = "finished"
+				return {"ok": true, "reason": "1 steps recorded · what is this called?"}
+			"teach_save":
+				if String(args.get("name", "")).strip_edges() == "":
+					return {"ok": false, "reason": "a skill needs a name"}
+				teach = null
+				return {"ok": true, "reason": "saved %s: 1 steps (body)" % String(args.get("name", ""))}
+			"learn_start":
+				learn = {"skill": String(args.get("skill", "")), "step": 1, "steps": 2, "match": null, "held_s": 0.0, "why": "not enough rows yet (3 of 16)"}
+				return {"ok": true, "reason": "step 1 of 2: %s" % String(args.get("skill", ""))}
+			"learn_done":
+				return {"ok": false, "reason": "not yet: no live match (not enough rows yet (3 of 16))"}
+			"link_request":
+				return {"ok": false, "reason": "not linked yet: hexy-b2 near 4 s of 10", "linked": false}
+		return {"ok": true, "reason": "ok: " + id}
+
+	func tick_fields(body: float) -> Dictionary:
+		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": "body", "line": 1, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}
+		return {
+			"human_signals": [null, null, {"value": body, "source": "live_body", "at_ms": 0}, null, null, {"value": 0.0, "source": "prompt", "at_ms": 0}],
+			"human_why": ["no camera reader in this build (motion in view is not read)", "the microphone is not allowed yet (Allow all)", null,
+				"no location source: the ixloc plugin is not in this build", "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", null],
+			"frame": {"place": null, "time": {"t_ms": 0}, "body": {"moving": body >= 0.5, "level": body, "source": "live_body"}},
+			"grants": {"sight": null, "place": null, "sound": false, "body": true, "people": false, "prompt": true},
+			"permissions": {"sight": "no reader", "sound": "unknown", "body": "built in", "place": "no reader", "people": "unknown", "prompt": "built in"},
+			"allow_all": {"due": true, "text": "Let Hexy sense: motion, compass, coarse place",
+				"line2": "the microphone is used only during a sound skill or a shared act", "accept": "Allow all"},
+			"sensed": [], "teach": teach, "learn": learn, "skills": [skill], "records": [skill.duplicate()],
+			"packs": {"voice": "absent: the native voice plugin (ixmnn) is not in this build", "brain": "absent: no ffbrain-flywire-v1 on this device; no download in this build"},
+			"peers": [{"id": "fab-b2", "name": "hexy-b2", "ring": "room", "bearing": null, "hexagram": 9, "d": 2, "linked": true, "near_s": 12.0}] if mesh_on else null,
+			"events": [{"id": "t-1", "dir": "in", "item": "stretch", "peer": "fab-b2", "peer_name": "hexy-b2", "state": "offered"}] if mesh_on else [],
+			"mesh": {"state": "on" if mesh_on else "absent", "why": null if mesh_on else "unknown: not granted, and no Allow all tap on record (Allow all is on 01)", "allow": not mesh_on},
+			"receipts_count": 2,
+		}
+
+
+class FakeRing:
+	extends RefCounted
+	var calls: Array = []
+	var ok: bool = true
+
+	func act(id: String, args: Dictionary) -> Dictionary:
+		calls.append([id, args])
+		return {"ok": ok, "reason": "" if ok else "busy: " + id}
+
+
+## A config drawer double: the rows 08 shows as sliders and switches
+## (row(key) -> {} when it has none, get_value(key)).
+class FakeConfig:
+	extends RefCounted
+	var rows: Dictionary = {
+		"mesh.link_after_s": {"type": "int", "min": 2.0, "max": 30.0, "step": 1.0},
+		"mesh.q6_on_wire": {"type": "bool"},
+		"acts.body_hold_s": {"type": "int", "min": 5.0, "max": 120.0, "step": 5.0},
+		"reduce motion": {"type": "bool"},
+	}
+	var values: Dictionary = {"mesh.link_after_s": 10, "mesh.q6_on_wire": true, "acts.body_hold_s": 30, "reduce motion": false}
+
+	func row(key: String) -> Dictionary:
+		return rows.get(key, {})
+
+	func get_value(key: String) -> Variant:
+		return values.get(key)
+
+
+## The tick of a ring that has nothing: every field absent.
+static func nothing() -> Dictionary:
+	return {"X": null, "H": null, "d": null, "k": null, "moving": null, "becoming": null, "geodesic": null,
+		"name_X": null, "number_X": null, "name_H": null, "number_H": null,
+		"needs": [null, null, null, null, null, null], "fed": [null, null, null, null, null, null], "tier": null,
+		"human_lines": [null, null, null, null, null, null], "human_signals": [null, null, null, null, null, null],
+		"human_theta": 0.5, "line": NO_VOICE, "card": null, "voice_available": false, "voice_why": "no runtime",
+		"voice_tier": null, "mesh_available": false, "receipts_count": 0}

@@ -54,9 +54,29 @@ extends RefCounted
 ## built: <id>"}; the reason is said in the chat line and nothing changes. No
 ## element fakes success; nothing starts a fetch, the mesh or a model load
 ## except through act() from a person's tap.
+##
+## THE SPLIT BY FACE (wire-s). This file keeps the frame and every variable:
+## navigation, the cube and its parts, the tick helpers, the chat line, the
+## card shell and the 04 Save worker, the dials, the act seam, the title. Each
+## face's view, taps and card live in a static file under
+## scripts/integration/model/ (hexy live learn teach connect share reflect out):
+## `view(m)`, `tap(m, a, v, now_ms)`, `card(m)`, a TAPS list of the tap ids it
+## answers and a CARDS list of the card kinds it answers (`accept`, `dismiss`).
+## The model sends a tap by its id (face_of_tap) and a card answer by its kind
+## (face_of_card); the files hold no state and never load this file.
 
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
-const KingWenScript = preload("res://scripts/logic/q6/king_wen.gd")
+
+## The face files, by state (index = state; 0 is unused).
+const Hexy = preload("res://scripts/integration/model/hexy.gd")
+const Live = preload("res://scripts/integration/model/live.gd")
+const Learn = preload("res://scripts/integration/model/learn.gd")
+const Teach = preload("res://scripts/integration/model/teach.gd")
+const Connect = preload("res://scripts/integration/model/connect.gd")
+const Share = preload("res://scripts/integration/model/share.gd")
+const Reflect = preload("res://scripts/integration/model/reflect.gd")
+const Out = preload("res://scripts/integration/model/out.gd")
+const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
 
 signal close_requested
 
@@ -164,16 +184,6 @@ const EDGES: Array[Dictionary] = [
 ## interface.core.struts: strut i = need i = hexy line i.
 const STRUTS: Array[Dictionary] = LinesScript.TABLE
 
-## interface.addons.items: the six tiles of 02, one per human line.
-const TILES: Array[Dictionary] = [
-	{"icon": "👁️", "title": "Sight", "angle": 210},
-	{"icon": "🎙️", "title": "Sound", "angle": 150},
-	{"icon": "🧍", "title": "Body", "angle": 90},
-	{"icon": "📍", "title": "Place", "angle": 30},
-	{"icon": "🌐", "title": "People nearby", "angle": 330},
-	{"icon": "⌨", "title": "Prompt", "angle": 270, "fixed": true},
-]
-
 ## interface.dials: who, name, the tap message.
 const DIALS: Array[Dictionary] = [
 	{"who": "user", "name": "human", "message": "Human: hexagram %s", "why": "no add-on granted"},
@@ -181,53 +191,21 @@ const DIALS: Array[Dictionary] = [
 	{"who": "hexy", "name": "hexy", "message": "Hexy: hexagram %s", "why": "no brain pack"},
 ]
 
-## interface.json states[connect].radar.
-const RADAR_WEDGES: int = 8
-const RADAR_RINGS: Array[Dictionary] = [{"k": "touch", "v": 0.3}, {"k": "room", "v": 0.56}, {"k": "far", "v": 0.82}]
-const RADAR_FRAME: String = "heading-up"
-
-## extras.ts SECTIONS (07).
-const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
-## extras.ts TRI / TRI_NAME.
-const TRI: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳", "011": "☴", "010": "☵", "001": "☶", "000": "☷"}
-const TRI_NAME: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
-
-## 08 (extras.ts settingsHtml order): the folds, collapsed, one open at a time.
-const OUT_GROUPS: PackedStringArray = ["Brain", "Add-ons", "Connect", "Language model", "Memory", "Screen", "Leave"]
-## interface.config.groups[Senses].items: the add-ons' rows.
-const SENSE_ITEMS: PackedStringArray = ["Sight · camera", "Sound · microphone", "Body · motion", "Place · location",
-	"People nearby · radio", "Prompt · always on"]
-## interface.config.items: the knobs of the Dials sub-fold.
-const KNOBS: Array[Dictionary] = [
-	{"label": "δ", "sub": "band around a threshold that counts as changing", "key": "delta", "min": 0.0, "max": 0.2, "step": 0.01},
-	{"label": "habit days", "sub": "days a line stays open to count as a habit", "key": "k", "min": 1.0, "max": 8.0, "step": 1.0},
-	{"label": "tick", "sub": "seconds between samples", "key": "tickS", "min": 0.5, "max": 5.0, "step": 0.5},
-]
-
-## The records' absent lines (extras.ts FACES, interface.honesty.absent).
+## The records' absent lines (extras.ts FACES, interface.honesty.absent). Each
+## face file holds its own words; these are the names the tests read.
 const NO_BRAIN: String = "no brain yet — download the pack"
-const NO_RECORDS: String = "nothing taught yet — show me something"
-const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
-const NO_SEND: String = "nothing to send — no link yet"
+const NO_RECORDS: String = Learn.NO_RECORDS
+const NO_RECORD_SENSE: String = Teach.NO_RECORD_SENSE
+const NO_SEND: String = Share.NO_SEND
 const NO_ADDON: String = "no add-on granted"
 ## (B3) The prototype's empty 02 when no sense was ever granted, and its jump
 ## to 01 where Allow all lives (interface.json core.jump).
-const NO_SENSE_YET: String = "no sense granted yet: Allow all is on 01"
-const NO_SENSE_READING: String = "no sense reading yet"
-const TO_HEXY: String = "01 Hexy"
+const NO_SENSE_YET: String = Live.NO_SENSE_YET
+const NO_SENSE_READING: String = Live.NO_SENSE_READING
+const TO_HEXY: String = Live.TO_HEXY
 const DENIED: String = "denied: open Settings"
 const ALLOW_FOLDED: String = "Allow all folded for this launch; it is back at the next launch"
-## The words of each sense's tile tap (AC-S03: '{source}: {last reading} ·
-## feeds {lines} · {always on | only during ...}'), by add-on key.
-const TILE_FEEDS: Dictionary = {
-	"sight": ["camera", "no line yet", "only during a shared shot"],
-	"sound": ["microphone", "no line yet", "only during a sound skill or a shared act"],
-	"body": ["motion and compass", "the brain", "always on"],
-	"place": ["coarse place", "seeking", "only to tell a place never visited; no place leaves the phone"],
-	"people": ["the mesh", "company", "always on, by itself"],
-	"prompt": ["the typed chat", "no line", "while the person types"],
-}
-const NO_PEERS: String = "no Hexy near"
+const NO_PEERS: String = Connect.NO_PEERS
 const UNFED: String = "unfed since launch"
 
 ## THE GAPS this step draws as absent, each with the missing source.
@@ -288,7 +266,6 @@ var to_peer: String = ""
 var peer: String = ""
 ## 04: the stored skill tag. Every sensed completion now feeds reward (B4).
 var teach_need: String = "reward"
-const TEACH_NEEDS_LABEL: String = "skill tag:"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
 ## (B3) 01's Allow all, folded by a swipe for this launch.
@@ -925,19 +902,12 @@ func _do(id: String, args: Dictionary, ok_line: String, now_ms: int) -> bool:
 ## reserved (interface.css .chat-component[hidden] visibility hidden).
 func card_view() -> Dictionary:
 	var c: Dictionary = STATES[state - 1]["card"]
-	if override.is_empty() and state == 1 and allow_due():
-		var a: Dictionary = _dict("allow_all")
-		return {"visible": true, "kind": "permission", "text": String(a.get("text", "")), "sub": String(a.get("line2", "")),
-			"accept": String(a.get("accept", "Allow all")), "dismiss": "", "field": false, "swipe": true}
-	if override.is_empty() and state == 6:
-		for e in _list("events"):
-			if e is Dictionary and String(e.get("dir", "")) == "in" and String(e.get("state", "")) == "offered":
-				return {"visible": true, "kind": "keep", "text": "Keep %s from %s?" % [e.get("item", ""), e.get("peer_name", "")],
-					"accept": "Keep", "dismiss": "Refuse", "field": false, "event": String(e.get("id", ""))}
-	if override.is_empty() and state == 4 and _dict("teach").get("state") == "finished":
-		# A refused Save keeps the backend's reason on the card, next to Save.
-		return {"visible": true, "kind": "name", "text": "%d steps recorded · what is this called?" % int(_dict("teach").get("steps", 0)),
-			"accept": "Save", "dismiss": "Discard", "field": true, "why": (SAVING % saving) if saving != "" else teach_why}
+	if override.is_empty():
+		# The face's own card (01's Allow all, 04's name, 06's keep): the three are
+		# state-exclusive and all need an empty override.
+		var own: Dictionary = MODELS[state].card(self)
+		if not own.is_empty():
+			return own
 	if not override.is_empty():
 		return {"visible": true, "kind": "choice", "text": String(override["text"]), "accept": String(override["accept"]),
 			"dismiss": String(override["dismiss"]), "field": false}
@@ -1013,9 +983,6 @@ func card_accept(now_ms: int) -> Dictionary:
 	if not bool(c["visible"]):
 		return {}
 	var ok: bool = true
-	if String(c["kind"]) == "keep":
-		_do_reason("share_keep", {"event": String(c["event"])}, now_ms)
-		return {}
 	if String(c["kind"]) == "name" and state == 4:
 		return teach_save(now_ms)
 	match String(c["kind"]):
@@ -1032,18 +999,16 @@ func card_accept(now_ms: int) -> Dictionary:
 		"hold":
 			say("not built: the hold (step B4)", now_ms)
 			return {}
-		"step":
-			ok = _do("learn_done", {}, "", now_ms)
 		"name":
 			if card_field.strip_edges() == "":
 				return {"focus_field": true}
 			ok = _do("teach_save", {"name": card_field.strip_edges()}, "saved " + card_field.strip_edges(), now_ms)
-		"person":
-			ok = _do("link_request", {"peer": peer}, "", now_ms)
-		"offer":
-			ok = _do("share_send", {"record": _record_name(picked), "peer": to_peer}, "", now_ms)
 		"choice":
 			say("kept", now_ms)
+		_:
+			var face: int = face_of_card(String(c["kind"]))
+			if face > 0:
+				ok = MODELS[face].accept(self, c, now_ms)
 	if ok:
 		_fold()
 	return {}
@@ -1064,9 +1029,6 @@ func card_dismiss(now_ms: int) -> void:
 	if not bool(c["visible"]):
 		return
 	var ok: bool = true
-	if String(c["kind"]) == "keep":
-		_do_reason("share_refuse", {"event": String(c["event"])}, now_ms)
-		return
 	if String(c["kind"]) == "name" and state == 4:
 		if saving != "":
 			return
@@ -1078,16 +1040,25 @@ func card_dismiss(now_ms: int) -> void:
 	match String(c["kind"]):
 		"permission":
 			return  # no Not now: a swipe folds it (card_swipe)
-		"step":
-			ok = _do("learn_skip", {}, "", now_ms)
 		"name":
 			ok = _do("teach_discard", {}, "discarded", now_ms)
-		"offer":
-			say("kept", now_ms)
 		"choice":
 			ok = _do("setting_set", {"key": "reset", "value": true}, "reset", now_ms)
+		_:
+			var face: int = face_of_card(String(c["kind"]))
+			if face > 0:
+				ok = MODELS[face].dismiss(self, c, now_ms)
 	if ok:
 		_fold()
+
+
+## The face file that answers a card kind's accept / dismiss (1..8; 0 = the
+## shell's own kinds: permission, name, choice, hold ...).
+static func face_of_card(kind: String) -> int:
+	for k in range(1, 9):
+		if (MODELS[k].CARDS as PackedStringArray).has(kind):
+			return k
+	return 0
 
 
 ## 04 Save (the name card's accept, or Enter in its field): the name goes to
@@ -1288,69 +1259,57 @@ func release_dial() -> void:
 	dial_hold = -1
 
 
-# --- the faces (extras.ts FACES over the ring's real fields) ----------------------------
+# --- the faces (scripts/integration/model/<key>.gd) ---------------------------------------
 
-## The view of the face of state n (default: the current state).
+## The view of the face of state n (default: the current state): its file's.
 func face_view(n: int = 0) -> Dictionary:
-	match (state if n == 0 else n):
-		1: return _core_view()
-		2: return _hexagon_view()
-		3: return _match_view()
-		4: return _record_view()
-		5: return _radar_view()
-		6: return _exchange_view()
-		7: return _iching_view()
-	return _settings_view()
+	var k: int = state if n == 0 else n
+	return MODELS[k if k >= 1 and k <= 7 else 8].view(self)
 
 
-## The acts the body add-on is holding toward a receipt (actions.held,
-## read through the ring: {rule: seconds}) with each rule's hold.
+## The acts the body add-on is holding toward a receipt (01).
 func acts_progress() -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var acts: Object = ring.get("actions") if ring != null and is_instance_valid(ring) else null
-	if acts == null:
-		return out
-	var held: Object = acts.get("held")
-	if held == null or not held.has_method("holding"):
-		return out
-	var running: Dictionary = held.call("holding", _now_ms)
-	var hold: Dictionary = held.get("hold_s") if held.get("hold_s") is Dictionary else {}
-	for rule in running:
-		var need: String = "body" if String(rule) == "walk" else "focus"
-		out.append({"rule": String(rule), "need": need, "s": float(running[rule]), "of": float(hold.get(rule, 0))})
-	return out
+	return Hexy.acts_progress(self)
 
 
-## 01 core: struts lit by the hexy lines, dashed without the brain pack (with
-## its reason from packs); under it what is fed, the acts on their way to a
-## receipt and the receipts so far.
-func _core_view() -> Dictionary:
-	var x: Variant = tick.get("X")
-	var needs: Array = _list("needs")
-	var fed: Array = _list("fed")
-	var brain: bool = has_brain()
-	var struts: Array[Dictionary] = []
-	for i in range(6):
-		var v: Variant = needs[i] if needs.size() == 6 else null
-		struts.append({"need": STRUTS[i]["need"], "chemistry": STRUTS[i]["chemistry"], "value": v,
-			"lit": x != null and ((int(x) >> i) & 1) == 1, "absent": not brain,
-			"unfed": fed.size() == 6 and fed[i] != true})
-	var notes: PackedStringArray = PackedStringArray()
-	var fed_names: PackedStringArray = PackedStringArray()
-	for i in range(mini(6, fed.size())):
-		if fed[i] == true:
-			fed_names.append(String(STRUTS[i]["need"]))
-	if x != null:
-		notes.append(UNFED if fed_names.is_empty() else "fed: " + ", ".join(fed_names))
-	for a in acts_progress():
-		notes.append("%s %ds of %ds → %s" % [a["rule"], int(a["s"]), int(a["of"]), a["need"]])
-	var rc: Variant = tick.get("receipts_count")
-	notes.append("receipts %s" % ("—" if rc == null else str(rc)))
-	var pack: String = String(_dict("packs").get("brain", ""))
-	return {"kind": "core", "struts": struts, "absent": not brain, "dashed": not brain,
-		"line": "" if brain else NO_BRAIN, "button": "" if brain else "Download pack",
-		"why": "" if brain else (pack if pack != "" else "brain tier: %s" % str(tick.get("tier"))),
-		"unfed_note": unfed_note(), "notes": notes}
+## A tile's tap line (02).
+func tile_line(i: int) -> String:
+	return Live.tile_line(self, i)
+
+
+## The journal's receipts, newest first (07).
+func receipts_history() -> Array:
+	return Reflect.receipts_history(self)
+
+
+## A figure's line in words (07; the tests call it on the class).
+static func hline_words(f: Variant, li: int) -> String:
+	return Reflect.hline_words(f, li)
+
+
+## 08: a shown setting, a fold, the Dials sub-fold, a changed control, a button, the close.
+func setting(key: String) -> Variant:
+	return Out.setting(self, key)
+
+
+func tap_fold(g: String) -> void:
+	Out.tap_fold(self, g)
+
+
+func tap_subfold(now_ms: int) -> void:
+	Out.tap_subfold(self, now_ms)
+
+
+func set_setting(key: String, value: Variant, now_ms: int) -> bool:
+	return Out.set_setting(self, key, value, now_ms)
+
+
+func out_act(item: Dictionary, now_ms: int) -> void:
+	Out.out_act(self, item, now_ms)
+
+
+func close_config(now_ms: int) -> void:
+	Out.close_config(self, now_ms)
 
 
 ## The add-on keys of the six lines (Senses.ADDON_LINES; grants keys).
@@ -1364,273 +1323,12 @@ func _human_why(i: int) -> String:
 	return ""
 
 
-## 02 hexagon (B3): the six tiles the prototype draws, each with its bar and
-## its foot: a live reading (the bar and its value), "denied: open Settings"
-## (asked, not granted: a tap opens Android's page), "no reader in this
-## build", "unknown" (not granted, no Allow all tap on record: Allow all on
-## 01; the OS's history is not known here), or the backend's few words
-## ("closed": the microphone outside a sound skill or a shared act). No Allow
-## all here: with no sense ever granted the centre says so and jumps to 01.
-func _hexagon_view() -> Dictionary:
-	var sig: Array = human_signals()
-	var grants: Dictionary = _dict("grants")
-	var perms: Dictionary = _dict("permissions")
-	var tiles: Array[Dictionary] = []
-	var not_granted: PackedStringArray = PackedStringArray()
-	var denied: PackedStringArray = PackedStringArray()
-	var any: bool = false
-	for i in range(6):
-		var t: Dictionary = TILES[i]
-		var key: String = SENSE_KEYS[i]
-		var fixed: bool = t.get("fixed", false)
-		var v: Variant = _signal_value(sig[i])
-		var g: Variant = grants.get(key)
-		var perm: String = String(perms.get(key, ""))
-		var why: String = _human_why(i)
-		var status: String = "live"
-		var foot: String = ""
-		if v != null:
-			foot = "%.1f" % float(v)
-		elif perm == "denied":
-			status = "denied"
-			foot = DENIED
-		elif perm == "asked":
-			status = "asked"
-			foot = "asked"
-		elif perm == "no reader":
-			status = "none"
-			foot = "no reader in this build" if g == null and key == "sight" else "no reader on this device"
-		elif perm == "unknown":
-			status = "unknown"
-			foot = "unknown"
-		else:
-			status = "why"
-			foot = _short_why(why, g)
-		if g == false:
-			not_granted.append(key)
-		if status == "denied":
-			denied.append(key)
-		if v != null and not fixed:
-			any = true  # the prompt always reads (0 while nobody types): not a sense
-		var level: float = clampf(float(v), 0.0, 1.0) if v != null else 0.0
-		if fixed:
-			level = maxf(typing, level)
-		tiles.append({"icon": t["icon"], "title": t["title"], "angle": t["angle"], "line": i + 1, "need": STRUTS[i]["need"],
-			"key": key, "fixed": fixed, "on": v != null or (fixed and g == true), "level": level, "value": v, "grant": g,
-			"permission": perm, "status": status, "why": why, "hint": foot, "foot": foot})
-	var line: String = ""
-	var button: String = ""
-	if not any:
-		var never: bool = bool(_dict("allow_all").get("due", false))
-		line = NO_SENSE_YET if never else NO_SENSE_READING
-		button = TO_HEXY if never else ""
-	return {"kind": "hexagon", "tiles": tiles, "absent": not any, "line": line, "button": button, "jump": 1,
-		"not_granted": not_granted, "denied": denied, "why": "" if any else GAPS["addon_lines"]}
-
-
-## A tile's tap line (AC-S03): '{source}: {last reading} · feeds {lines} ·
-## {always on | only during ...}', or why it reads nothing.
-func tile_line(i: int) -> String:
-	var t: Dictionary = (_hexagon_view()["tiles"] as Array)[i]
-	var key: String = String(t["key"])
-	var f: Array = TILE_FEEDS.get(key, [key, "—", ""]).duplicate()
-	var feeds: PackedStringArray = PackedStringArray()
-	var rows: Array = _list("line_tiles")
-	if rows.is_empty(): rows = STRUTS
-	for row: Dictionary in rows:
-		if key in row.get("sources", []): feeds.append(String(row.key))
-	f[1] = ", ".join(feeds) if not feeds.is_empty() else "no line"
-	var reading: String = ""
-	match String(t["status"]):
-		"live":
-			reading = _reading_words(key, float(t["value"]))
-		"denied":
-			return "%s: %s" % [String(t["title"]).to_lower(), DENIED]
-		"unknown":
-			return "%s: unknown · Allow all is on 01" % String(t["title"]).to_lower()
-		"asked":
-			return "%s: %s" % [String(t["title"]).to_lower(), String(t["why"])]
-		"none":
-			reading = String(t["foot"])
-		_:
-			reading = String(t["why"]) if String(t["why"]) != "" else "no reading"
-	return "%s: %s · feeds %s · %s" % [f[0], reading, f[1], f[2]]
-
-
-## A live reading in the tile's own words.
-func _reading_words(key: String, v: float) -> String:
-	match key:
-		"place":
-			return "a place never visited" if v >= 0.5 else "a place visited before"
-		"body":
-			return "moving %.1f" % v if v >= 0.5 else "still %.1f" % v
-	return "%.1f" % v
-
-
-## The few words a tile shows for its reason.
-static func _short_why(why: String, grant: Variant) -> String:
-	if why == "":
-		return "—"
-	if grant == null:
-		return "not in build"
-	if why.begins_with("closed"):
-		return "closed"
-	if why.contains("no coarse fix"):
-		return "no fix yet"
-	if why.contains("Allow all") or why.contains("not allowed") or why.contains("denied"):
-		return "allow"
-	if why.contains("stale"):
-		return "stale"
-	return "no reading"
-
-
 func _record_name(i: int) -> String:
 	var recs: Array = _list("records")
 	if recs.is_empty():
 		return ""
 	var r: Variant = recs[clampi(i, 0, recs.size() - 1)]
 	return String((r as Dictionary).get("name", "")) if r is Dictionary else str(r)
-
-
-## 03 match: nothing taught -> the empty ring + Teach; skills -> the list to
-## start one; practising -> skill · step i/n, match, held, Done and Skip.
-func _match_view() -> Dictionary:
-	var skills: Array = _list("skills")
-	var learn: Variant = tick.get("learn")
-	if not (learn is Dictionary) and skills.is_empty():
-		return {"kind": "match", "absent": true, "line": NO_RECORDS, "button": "Teach", "jump": 4, "why": GAPS["memory"]}
-	if learn is Dictionary:
-		var l: Dictionary = learn
-		var steps: int = maxi(1, int(l.get("steps", 1)))
-		var m: Variant = l.get("match")
-		return {"kind": "match", "absent": false, "practising": true, "name": String(l.get("skill", "")), "steps": steps,
-			"step": clampi(int(l.get("step", 1)), 1, steps), "done": clampi(int(l.get("step", 1)) - 1, 0, steps),
-			"match": null if m == null else clampf(float(m), 0.0, 1.0), "held_s": float(l.get("held_s", 0.0)),
-			"why": l.get("why"), "skills": skills}
-	return {"kind": "match", "absent": false, "practising": false, "skills": skills}
-
-
-## 04 record: pick the need, record, pause cuts a step, finish, name.
-func _record_view() -> Dictionary:
-	var teach: Variant = tick.get("teach")
-	var t: Dictionary = teach if teach is Dictionary else {}
-	var st: String = String(t.get("state", ""))
-	if t.is_empty() and not human_here():
-		return {"kind": "record", "absent": true, "line": NO_RECORD_SENSE, "button": "Allow all", "why": GAPS["recorder"]}
-	var need: String = String(t.get("need", teach_need))
-	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
-	return {"kind": "record", "absent": false, "state": st, "recording": st == "recording", "need": need,
-		"needs": STRUTS.map(func(s): return String(s["need"])), "elapsed": t.get("elapsed_s"),
-		"steps": int(t.get("steps", 0)), "senses": senses, "off": rec_off.duplicate(),
-		"needs_label": TEACH_NEEDS_LABEL, "hint": _record_hint(st, senses)}
-
-
-## 04: what the recorder takes in, in plain words -- the draft's own senses,
-## else the ones reading now (the backend records the live body / sound rows).
-func _record_hint(st: String, senses: Array) -> String:
-	var src: Array = senses
-	if st == "":
-		src = []
-		if _signal_value(human_signals()[2]) != null:
-			src.append("body")
-		if _signal_value(human_signals()[1]) != null:
-			src.append("sound")
-	var words: PackedStringArray = PackedStringArray()
-	for s in src:
-		words.append({"body": "movement", "sound": "sound"}.get(String(s), String(s)))
-	if words.is_empty():
-		return "records movement or sound — none is reading now"
-	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
-
-
-## 05 radar: the rings and the peers heard (no bearing: listed, not placed),
-## linked or near. (b6w) No tap opens the mesh: while it is not on, where the
-## button was stands its state as a reading (waiting / absent) with why; when
-## the reason is a permission not granted, the one handle there is Allow all
-## (the same request as 01's card).
-func _radar_view() -> Dictionary:
-	var mesh: Dictionary = _dict("mesh")
-	var st: String = String(mesh.get("state", "absent"))
-	var on: bool = st == "on"
-	var allow: bool = not on and mesh.get("allow") == true
-	var peers: Array = _list("peers")
-	return {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
-		"heading": tick.get("heading"), "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
-		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
-		"line": NO_PEERS if peers.is_empty() else "", "button": String(_dict("allow_all").get("accept", "Allow all")) if allow else "",
-		"why": GAPS["heading"]}
-
-
-## 06 exchange: a record to send, the peer to send it to, the exchanges and
-## their states; offers that came in, to keep or refuse.
-func _exchange_view() -> Dictionary:
-	var recs: Array = _list("records")
-	var peers: Array = _list("peers")
-	var events: Array = _list("events")
-	if recs.is_empty() and peers.is_empty() and events.is_empty():
-		return {"kind": "exchange", "absent": true, "line": NO_SEND, "button": "Connect", "jump": 5,
-			"why": GAPS["memory"] + "; " + GAPS["peers"]}
-	var incoming: Array = events.filter(func(e): return e is Dictionary and String(e.get("dir", "")) == "in" and String(e.get("state", "")) == "offered")
-	var mesh_on: bool = String(_dict("mesh").get("state", "off")) == "on"
-	return {"kind": "exchange", "absent": false, "record": _record_name(picked), "records": recs.size(), "peers": peers,
-		"to": to_peer, "events": events, "incoming": incoming, "mesh_on": mesh_on,
-		"mesh_why": String(_dict("mesh").get("why", "")) if _dict("mesh").get("why") != null else ""}
-
-
-## 07 iching: the pair (human, hexy), the neighbours of hexy, and -- once the
-## journal holds receipts -- the time section: the receipts, newest first.
-func _iching_view() -> Dictionary:
-	var x: Variant = tick.get("X")
-	var h: Variant = tick.get("H")
-	var moving: Variant = tick.get("moving")
-	var neighbours: Array[Dictionary] = []
-	for i in range(6):
-		var nb: Dictionary = {"line": i + 1, "need": STRUTS[i]["need"]}
-		if x != null:
-			var b: int = int(x) ^ (1 << i)
-			nb["bits"] = b
-			nb["number"] = KingWenScript.number(b)
-			nb["name"] = KingWenScript.name(b)
-		neighbours.append(nb)
-	var drawn: PackedStringArray = ["pair", "neighbours"]
-	var history: Array = receipts_history()
-	if not history.is_empty():
-		drawn.append("time")
-	return {"kind": "iching", "absent": x == null and h == null,
-		"H": _figure(h, null), "X": _figure(x, moving), "neighbours": neighbours, "drawn": drawn,
-		"section": clampi(section, 0, drawn.size() - 1), "unfed_note": unfed_note(), "history": history,
-		"journal": "journal empty" if history.is_empty() else "%d receipts" % int(tick.get("receipts_count", history.size()))}
-
-
-## The journal's receipts, newest first (read through the ring), at most 6.
-func receipts_history() -> Array:
-	var out: Array = []
-	if ring == null or not is_instance_valid(ring):
-		var rows: Variant = tick.get("receipts")
-		return (rows as Array).slice(0, 6) if rows is Array else out
-	var rc: Object = ring.get("receipts")
-	if rc == null:
-		return out
-	var recs: Array = rc.get("records") if rc.get("records") is Array else []
-	for i in range(recs.size() - 1, maxi(-1, recs.size() - 7), -1):
-		var r: Dictionary = recs[i] if recs[i] is Dictionary else {}
-		out.append({"act": String(r.get("act", "")), "need": String(r.get("need", "")), "applied": r.get("applied", false) == true,
-			"day": String(r.get("day", ""))})
-	return out
-
-
-func _figure(b: Variant, moving: Variant) -> Variant:
-	if b == null:
-		return null
-	var v: int = int(b)
-	return {"bits": v, "number": KingWenScript.number(v), "name": KingWenScript.name(v),
-		"lower": _tri3(v & 7), "upper": _tri3((v >> 3) & 7),
-		"moving": 0 if moving == null else int(moving)}
-
-
-## A trigram (3 bits, line 1 lowest) as extras.ts TRI keys ("111" bottom→top).
-static func _tri3(t: int) -> String:
-	return "%d%d%d" % [t & 1, (t >> 1) & 1, (t >> 2) & 1]
 
 
 func _peer_id(name_or_id: String) -> String:
@@ -1642,12 +1340,26 @@ func _peer_id(name_or_id: String) -> String:
 
 # --- face taps (extras.ts onClick / faceTap) ------------------------------------------------
 
+## The face file that answers a tap id (1..8; 0 = the model's own shared ids and
+## any unknown id). "ring" goes by its key: with one it is 05's ring, without
+## one it is 03's progress.
+static func face_of_tap(id: String, a: Dictionary = {}) -> int:
+	if id == "ring":
+		return 5 if a.has("ring") else 3
+	for k in range(1, 9):
+		if (MODELS[k].TAPS as PackedStringArray).has(id):
+			return k
+	return 0
+
+
 ## One entry for every face target: `a` = {do, ...} from the face's hit list.
+## The ids every face shares stay here; any other goes to its face's file.
 ## Returns {focus_prompt: true} when the prompt should take focus.
 func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 	_tapped()
 	var v: Dictionary = face_view()
-	match String(a.get("do", "")):
+	var id: String = String(a.get("do", ""))
+	match id:
 		"download":
 			_do("download", {"pack": String(a.get("pack", "brain"))}, "downloading the %s pack" % String(a.get("pack", "brain")), now_ms)
 		"allow":
@@ -1656,179 +1368,15 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			go(int(a["n"]), now_ms)
 		"raise":
 			raise_card(now_ms, String(a.get("peer", "")), false)
-		"strut":
-			var s: Dictionary = (_core_view()["struts"] as Array)[int(a["i"])]
-			if not has_brain() or s["value"] == null:
-				say("%s: — (%s)" % [s["need"], "no brain pack" if not has_brain() else "no needs on the tick"], now_ms)
-			else:
-				say("%s: %.1f (%s)%s" % [s["need"], float(s["value"]), s["chemistry"], " — unfed since launch" if s["unfed"] else ""], now_ms)
 		"anchor":
 			toggle_core(now_ms)
-		# 02
-		"tile":
-			var t: Dictionary = (v["tiles"] as Array)[int(a["i"])]
-			if bool(t["fixed"]):
-				return {"focus_prompt": true}
-			if String(t["status"]) == "denied":
-				# Android's page for the app (a native door); the line names the state.
-				act("open_settings")
-			say(tile_line(int(a["i"])), now_ms)
-		"bar":
-			var t2: Dictionary = (v["tiles"] as Array)[int(a["i"])]
-			var th: Variant = tick.get("human_theta")
-			say("%s: — (%s)" % [String(t2["title"]).to_lower(), String(t2["why"]) if String(t2["why"]) != "" else "no reading"] if t2["value"] == null
-				else "%s = %.1f vs θ %s" % [t2["title"], float(t2["value"]), str(th) if th != null else "—"], now_ms)
-		"install":
-			go(6, now_ms)
-			say("no Hexy near to give an add-on", now_ms)
-		# 03
-		"skill":
-			var row: Dictionary = a.get("row", {})
-			if row.get("available") == false:
-				say("%s: — (%s)" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
-			else:
-				_do_reason("learn_start", {"skill": String(row.get("name", ""))}, now_ms)
-		"learn_done":
-			_do_reason("learn_done", {}, now_ms)
-		"learn_skip":
-			_do_reason("learn_skip", {}, now_ms)
-		"dot":
-			var i: int = int(a["i"])
-			var done: int = int(v.get("done", 0))
-			say("step %d %s" % [i + 1, "done" if i < done else ("now" if i == done else "later")], now_ms)
-		"match":
-			var why: Variant = v.get("why")
-			say("match = PAM − PPL1 on the KC code; pass ≥ 0.7 for 2 s" + (" — %s" % str(why) if why != null else ""), now_ms)
-		"ring":
-			if a.has("ring"):
-				say("ring %s = %.2f" % [a["ring"], float(a["v"])], now_ms)
-			else:
-				say("%s: step %d of %d" % [v.get("name", ""), int(v.get("step", 0)), int(v.get("steps", 0))], now_ms)
-		# 04
-		"need":
-			teach_need = String(a["need"])
-			say("this skill will restore %s" % teach_need, now_ms)
-		"rec":
-			var st: String = String(v.get("state", ""))
-			if st == "recording":
-				_do_reason("teach_pause", {}, now_ms)
-			elif st == "paused":
-				_do_reason("teach_resume", {}, now_ms)
-			elif st == "":
-				_do_reason("teach_start", {"need": String(v.get("need", teach_need))}, now_ms)
-			else:
-				say("finished: name it in the card, or discard", now_ms)
-		"teach_finish":
-			_do_reason("teach_finish", {}, now_ms)
-		"teach_discard":
-			if bool(_do_reason("teach_discard", {}, now_ms)["ok"]):
-				_draft_closed()
-				card_field = ""
-				teach_why = ""
-		"mark":
-			say("step %d" % int(a["k"]), now_ms)
-		"chip":
-			var sense: String = String(a["sense"])
-			var at: int = rec_off.find(sense)
-			if at >= 0:
-				rec_off.remove_at(at)
-			else:
-				rec_off.append(sense)
-			say("%s %s for this record" % [sense, "on" if at >= 0 else "off"], now_ms)
-		"trace":
-			say("recording: pause cuts a step", now_ms)
-		# 05
-		"heading":
-			say("heading %s°" % str(tick.get("heading")), now_ms)
-		"me":
-			say("you; frame %s" % String(settings.get("radar frame", RADAR_FRAME)), now_ms)
-		"peer":
-			var pid: String = _peer_id(String(a.get("name", "")))
-			_do_reason("link_request", {"peer": pid}, now_ms)
-		# 06
-		"pick":
-			var n_rec: int = maxi(1, _list("records").size())
-			picked = (picked + 1) % n_rec
-			say(_record_name(picked), now_ms)
-		"to":
-			var nm: String = String(a.get("name", ""))
-			if a.get("linked", false) != true:
-				_do_reason("link_request", {"peer": _peer_id(nm)}, now_ms)
-			else:
-				to_peer = nm
-				peer = nm
-				say("to %s" % nm, now_ms)
-		"arrow", "send":
-			if _record_name(picked) == "":
-				say("nothing to send: teach a skill first (04)", now_ms)
-			elif to_peer == "":
-				say("pick a linked Hexy to send to", now_ms)
-			else:
-				_do_reason("share_send", {"record": _record_name(picked), "peer": _peer_id(to_peer)}, now_ms)
-		"state":
-			var ev: Dictionary = a.get("event", {})
-			say("%s %s %s: %s%s" % [ev.get("item", ""), "to" if String(ev.get("dir", "")) == "out" else "from", ev.get("peer_name", ""),
-				ev.get("state", ""), (" — " + str(ev.get("why"))) if ev.get("why") != null else ""], now_ms)
-		"incoming":
-			var item: Dictionary = a.get("event", {})
-			override = {"text": "Keep %s from %s?" % [item.get("item", ""), item.get("peer_name", "")], "accept": "Keep", "dismiss": "Refuse",
-				"yes_act": "share_keep", "no_act": "share_refuse", "args": {"event": item.get("id", "")}}
-		# 07
-		"goto":
-			var sec: String = String(a["sec"])
-			var drawn: PackedStringArray = v.get("drawn", PackedStringArray())
-			var at2: int = drawn.find(sec)
-			if at2 < 0:
-				say("%s: — (journal empty)" % sec, now_ms)
-			else:
-				section = at2
-		"scroll":
-			var dr: PackedStringArray = v.get("drawn", PackedStringArray())
-			var by: int = int(a["by"])
-			# At the first / last section a swipe leaves the face (the
-			# prototype's [data-scroll] would trap the person in 07).
-			if (by < 0 and section <= 0) or (by > 0 and section >= dr.size() - 1):
-				section = 0
-				flip_time(-1.0 if by > 0 else 1.0, now_ms)
-			else:
-				section = clampi(section + by, 0, dr.size() - 1)
-		"hline":
-			var f: Variant = v[String(a["who"])]
-			var li: int = int(a["i"])
-			var words: String = hline_words(f, li)
-			if words == "":
-				say("line %d: — (%s)" % [li + 1, _human_why(li) if String(a["who"]) == "H" and _human_why(li) != "" else "no hexagram yet"], now_ms)
-			else:
-				say("line %d: %s" % [li + 1, words], now_ms)
-		"tri":
-			say("%s = lines %s" % [a["name"], a["lines"]], now_ms)
-		"kw":
-			var f2: Variant = v[String(a["who"])]
-			say("— (no hexagram yet)" if f2 == null else "#%d %s" % [int(f2["number"]), f2["name"]], now_ms)
-		"nbr":
-			if not hexy_here():
-				say("%s: — (no brain pack)" % a["need"], now_ms)
-			else:
-				raise_card(now_ms, "", false)
-		"receipt":
-			var rr: Dictionary = a.get("row", {})
-			say("%s → %s%s" % [rr.get("act", ""), rr.get("need", ""), " (applied)" if rr.get("applied", false) else ""], now_ms)
 		"say":
 			say(String(a["text"]), now_ms)
+		_:
+			var face: int = face_of_tap(id, a)
+			if face > 0:
+				return MODELS[face].tap(self, a, v, now_ms)
 	return {}
-
-
-## A figure's line i (0 = line 1) in words: "yang" or "yin", ", changing" when
-## its moving mask says so. "" when the figure or its bits are absent: absent
-## bits are no figure, never figure zero (every line yin).
-static func hline_words(f: Variant, li: int) -> String:
-	if not (f is Dictionary) or (f as Dictionary).get("bits") == null:
-		return ""
-	var fig: Dictionary = f
-	var yang: bool = ((int(fig["bits"]) >> li) & 1) == 1
-	var moving: Variant = fig.get("moving")
-	var ch: bool = moving != null and ((int(moving) >> li) & 1) == 1
-	return ("yang" if yang else "yin") + (", changing" if ch else "")
 
 
 ## Runs an action and says the backend's own reason, ok or not.
@@ -1836,175 +1384,6 @@ func _do_reason(id: String, args: Dictionary, now_ms: int, prefix: String = "") 
 	var r: Dictionary = act(id, args)
 	say(prefix + (String(r["reason"]) if String(r["reason"]) != "" else ("done: " + id if bool(r["ok"]) else "not built: " + id)), now_ms)
 	return r
-
-
-# --- 08 settings (extras.ts settingsHtml) ---------------------------------------------------
-
-## The settings: the alignment line, then the folds, one open at a time.
-func _settings_view() -> Dictionary:
-	var d: Variant = tick.get("d")
-	var groups: Array[Dictionary] = []
-	for g in OUT_GROUPS:
-		groups.append({"title": g, "open": g == out_open, "items": _group_items(g) if g == out_open else []})
-	return {"kind": "settings", "align": "d " + ("—" if d == null else str(d)), "groups": groups, "dial_who": dial_who}
-
-
-## A shown value: the config drawer's when it has the key, else what the
-## backend accepted, else unknown (null).
-func setting(key: String) -> Variant:
-	if config != null and is_instance_valid(config) and not (config.call("row", key) as Dictionary).is_empty():
-		return config.call("get_value", key)
-	return settings.get(key)
-
-
-## A config drawer row as a control (slider / switch), or {} when absent.
-func _cfg_item(key: String, label: String) -> Dictionary:
-	if config == null or not is_instance_valid(config):
-		return {}
-	var row: Dictionary = config.call("row", key)
-	if row.is_empty():
-		return {}
-	if String(row.get("type", "")) == "bool":
-		return {"type": "switch", "label": label, "sub": key, "key": key, "on": config.call("get_value", key), "disabled": false}
-	return {"type": "slider", "label": label, "sub": key, "key": key, "value": config.call("get_value", key),
-		"min": float(row.get("min", 0.0)), "max": float(row.get("max", 1.0)), "step": maxf(0.0001, float(row.get("step", 1.0)))}
-
-
-func _group_items(g: String) -> Array[Dictionary]:
-	var out: Array[Dictionary] = []
-	var packs: Dictionary = _dict("packs")
-	match g:
-		"Brain":
-			out.append({"type": "row", "label": "tier", "sub": "ffbrain: connectome pack or sketch",
-				"value": "—" if tick.get("tier") == null else str(tick.get("tier"))})
-			out.append({"type": "row", "label": "pack", "sub": str(packs.get("brain", "ffbrain-flywire-v2 hash")),
-				"value": "present" if String(packs.get("brain", "")) == "present" else "—"})
-			out.append({"type": "row", "label": "needs", "sub": "six lines from their cells", "value": "DA · NPF · OA · 5-HT · ACh · Fru"})
-			# The pack on the device: nothing to download.
-			if String(packs.get("brain", "")) != "present":
-				out.append({"type": "act", "label": "Download", "do": "download", "pack": "brain"})
-		"Add-ons":
-			# (B3) Each sense's permission state (granted · denied: open
-			# Settings · unknown: Allow all on 01 · no reader), and a
-			# denied one's own "open Settings". No Allow all here: it lives on 01.
-			var grants: Dictionary = _dict("grants")
-			var perms: Dictionary = _dict("permissions")
-			for i in range(6):
-				var gv: Variant = grants.get(SENSE_KEYS[i])
-				var perm: String = String(perms.get(SENSE_KEYS[i], ""))
-				var v: Variant = _signal_value(human_signals()[i])
-				var st: String = {"denied": DENIED, "unknown": "unknown: Allow all on 01", "asked": "asked: Android's dialog is open",
-					"no reader": "no reader in this build" if i == 0 else "no reader on this device"}.get(perm, perm)
-				var sub: String = (st + " · " if st != "" else "") + (("reading %.1f" % float(v)) if v != null else (_human_why(i) if _human_why(i) != "" and perm in ["granted", "built in"] else "—"))
-				out.append({"type": "switch", "label": SENSE_ITEMS[i], "key": "sense-%d" % i, "on": gv,
-					"disabled": true, "sub": sub, "denied": perm == "denied"})
-				if perm == "denied":
-					out.append({"type": "act", "label": "open Settings", "do": "open_settings", "sense": SENSE_KEYS[i]})
-		"Connect":
-			var mesh: Dictionary = _dict("mesh")
-			out.append({"type": "row", "label": "mesh", "sub": str(mesh.get("why", "")) if mesh.get("why") != null else "Nearby",
-				"value": str(mesh.get("state", "—"))})
-			for k in [["mesh.link_after_s", "link after (s)"], ["mesh.link_receipts_per_day", "link receipts a day"], ["mesh.q6_on_wire", "Q6 on the wire"]]:
-				var it: Dictionary = _cfg_item(String(k[0]), String(k[1]))
-				if not it.is_empty():
-					out.append(it)
-			out.append({"type": "select", "label": "radar frame", "key": "radar frame", "choices": ["heading-up", "north-up"],
-				"value": setting("radar frame")})
-		"Language model":
-			out.append({"type": "row", "label": "voice pack", "sub": str(packs.get("voice", "")),
-				"value": "present" if String(packs.get("voice", "")) == "present" else "—"})
-			out.append({"type": "row", "label": "Qwen", "sub": str(tick.get("voice_why", "")) if tick.get("voice_why") != null else "",
-				"value": "loaded" if has_voice() else "unavailable"})
-			if String(packs.get("voice", "")) != "present":
-				out.append({"type": "act", "label": "Download", "do": "download", "pack": "voice"})
-		"Memory":
-			var recs: Array = _list("records")
-			out.append({"type": "row", "label": "records", "sub": "skills taught or kept", "value": str(recs.size()) if not recs.is_empty() else "—"})
-			out.append({"type": "row", "label": "receipts", "sub": "sensed acts committed", "value": str(tick.get("receipts_count", "—"))})
-			out.append({"type": "act", "label": "export all records", "do": "export"})
-			out.append({"type": "act", "label": "clear records", "do": "clear", "danger": true})
-		"Screen":
-			out.append({"type": "fold", "label": "Dials", "open": dial_who != ""})
-			if dial_who != "":
-				out.append({"type": "row", "label": ("human" if dial_who == "user" else "hexy") + " θ", "sub": "", "value": ""})
-				for i in range(6):
-					out.append({"type": "slider", "label": str(i + 1), "key": "%s θ%d" % [dial_who, i + 1],
-						"value": setting("%s θ%d" % [dial_who, i + 1]), "min": 0.0, "max": 1.0, "step": 0.05})
-			else:
-				out.append({"type": "note", "label": "human thresholds θ1–θ6 (tap the human dial)"})
-				out.append({"type": "note", "label": "hexy thresholds θ1–θ6 (tap the hexy dial)"})
-			for k3 in [["acts.body_hold_s", "walk hold (s)"]]:
-				var it3: Dictionary = _cfg_item(String(k3[0]), String(k3[1]))
-				if not it3.is_empty():
-					out.append(it3)
-			out.append({"type": "switch", "label": "motion: core breathes, cube turns smoothly",
-				"key": "motion: core breathes, cube turns smoothly", "on": setting("motion: core breathes, cube turns smoothly"), "disabled": false})
-			out.append({"type": "switch", "label": "reduce motion", "key": "reduce motion", "on": setting("reduce motion"), "disabled": false})
-		"Leave":
-			out.append({"type": "act", "label": "Back", "do": "back"})
-			out.append({"type": "act", "label": "Close", "do": "close"})
-	return out
-
-
-## A fold tapped: open it (others close) or close it.
-func tap_fold(g: String) -> void:
-	_tapped()
-	out_open = "" if out_open == g else g
-
-
-## The Dials sub-fold inside Screen.
-func tap_subfold(now_ms: int) -> void:
-	_tapped()
-	if dial_who == "":
-		say("tap the human or hexy dial for its thresholds", now_ms)
-	else:
-		dial_who = ""
-
-
-## A settings control changed: through setting_set; shown only if accepted.
-func set_setting(key: String, value: Variant, now_ms: int) -> bool:
-	_tapped()
-	var r: Dictionary = _do_reason("setting_set", {"key": key, "value": value}, now_ms)
-	if bool(r["ok"]):
-		settings[key] = value
-	return bool(r["ok"])
-
-
-## 08 buttons (extras .config-act / data-do).
-func out_act(item: Dictionary, now_ms: int) -> void:
-	_tapped()
-	match String(item.get("do", "")):
-		"download":
-			_do("download", {"pack": String(item.get("pack", ""))}, "downloading the %s pack" % String(item.get("pack", "")), now_ms)
-		"allow":
-			_do_reason("allow_all", {}, now_ms)
-		"open_settings":
-			act("open_settings")
-			say("%s: %s" % [String(item.get("sense", "")), DENIED] if String(item.get("sense", "")) != "" else DENIED, now_ms)
-		"export", "clear":
-			var what: String = String(item["do"])
-			if _list("records").is_empty():
-				say("nothing to %s — no records" % what, now_ms)
-			else:
-				override = {"text": "%s all records?" % what.capitalize(), "accept": "Yes", "dismiss": "No",
-					"yes_act": what, "no_line": "%s cancelled" % what}
-		"back":
-			var r: Dictionary = act("leave")
-			var prev: int = came_from
-			exit_config(now_ms)
-			if prev >= 1 and prev != 8:
-				go(prev, now_ms)
-			say(String(r["reason"]), now_ms)
-		"close":
-			var r2: Dictionary = act("leave")
-			exit_config(now_ms)
-			say(String(r2["reason"]), now_ms)
-
-
-## The ✕ of the settings panel.
-func close_config(now_ms: int) -> void:
-	_tapped()
-	exit_config(now_ms)
 
 
 ## The state title over the scene (extras onState title); none in 08, where
