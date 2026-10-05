@@ -8,9 +8,9 @@ extends RefCounted
 const AndroidXml := preload("res://tests/android/support/android_xml.gd")
 
 ## The closed list: android_plugin/settings.gradle.kts includes exactly these.
-## (pv1) the original's voice plugin joins.
+## (pv1) the original's voice and body plugins join.
 const MODULES: PackedStringArray = ["ixmnn", "ixmesh", "ixloc",
-	"ixvoice"]
+	"ixvoice", "ixbody"]
 
 ## The meta-data prefix Godot's plugin registry looks for. Without the line
 ## the AAR ships and Engine.has_singleton() is false, silently

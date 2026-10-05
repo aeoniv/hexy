@@ -21,6 +21,9 @@ extends SceneTree
 ## absence runs here.
 
 const IxBodyAdapterScript := preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
+## (pv1) The Kotlin is in this tree now (android_plugin/ixbody): the surface is
+## read from its @UsedByGodot methods, never restated.
+const Plugins := preload("res://tests/android/support/plugin_sources.gd")
 
 var _failures := 0
 
@@ -78,15 +81,14 @@ func _test_readings_are_empty_not_plausible() -> void:
 ## `camera_start` — which existed nowhere but in that file and flooded a Fold's
 ## logcat with SCRIPT ERROR on every poll.
 func _test_the_declared_surface_is_the_aars() -> void:
-	var real := ["plugin_version", "available", "has_camera_permission", "start",
-		"stop", "is_running", "look_start", "find_start", "find_stop",
-		"find_running", "preview_set", "preview_on", "face_preview_set",
-		"face_preview_on", "face_hold", "face_held", "pose_set", "pose_on",
-		"gesture_every", "pose_stats", "process_video", "video_running"]
+	var info: Dictionary = Plugins.describe("ixbody")
+	var real: Array = Array(info["methods"] as PackedStringArray)
 	var declared: Array = IxBodyAdapterScript.METHODS.keys()
 	declared.sort()
 	real.sort()
-	_check(declared == real, "METHODS is exactly ixbody/2's @UsedByGodot surface")
+	_check(String(info["version"]) == IxBodyAdapterScript.REQUIRES and real.size() >= 20,
+		"(pv1) the Kotlin in the tree is %s with %d @UsedByGodot methods" % [String(info["version"]), real.size()])
+	_check(declared == real, "METHODS is exactly ixbody/3's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
 	for ghost in ["face_on", "last_posture", "last_landmarks", "last_thumbnail",
 			"camera_start", "camera_stop"]:
 		_check(not IxBodyAdapterScript.METHODS.has(ghost),

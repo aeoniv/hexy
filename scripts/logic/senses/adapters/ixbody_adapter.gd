@@ -79,6 +79,23 @@ extends PluginAdapter
 ##
 ## and it is an ORDER, not a set: the first shut gate is the one named.
 ##
+## (port pv1) RECONCILED WITH THE PLUGIN THE PORT NOW BUILDS
+## (android_plugin/ixbody, `ixbody/3`):
+##   - THE POINTER IS HANDED IN. The shell runs the version handshake and sets
+##     [native] (scripts/integration/hand_ins.gd, `IxBodyAdapter.native`), as
+##     it hands IxVoiceAdapter and MeshPeer theirs; this file never asks the
+##     engine for the singleton. A stand-in passed to `new()` still wins.
+##   - [METHODS] is the Kotlin's whole @UsedByGodot surface, `frame_tap`
+##     included (tests/senses/test_ixbody_adapter_absent.gd reads the Kotlin).
+##   - THE BACK LENS HAS DOORS HERE. The original's doors sheet called
+##     look_start / find_start / find_stop / preview_set on the singleton
+##     itself; in the port the adapter is the only door, so [look], [find],
+##     [find_stop] and [preview] call them through [_call], behind the same
+##     first three gates, and `found_box` / `find_fault` come back as [found]
+##     and [find_fault]. None of them is called by anything in this build.
+##   - NOTHING OPENS A CAMERA BY ITSELF: [arm] and the back doors run only
+##     when a caller calls them (a later wiring slice names who).
+##
 ## WITH NO PLUGIN NOTHING CHANGES. `availability()` answers
 ## `plugin_unavailable`, every reading answers its empty value, and every caller
 ## above falls back to what it did before this file existed. That is what
@@ -189,6 +206,8 @@ const METHODS := {
 	"pose_stats": 0,
 	"process_video": 1,
 	"video_running": 0,
+	# (pv1) the finder's frame feed, in ixbody/3's Kotlin and missing here.
+	"frame_tap": 1,
 }
 
 ## The named calls this seam actually makes. Kept as consts because the plan
@@ -209,6 +228,17 @@ const CALL_GESTURE_EVERY := "gesture_every"
 ## error — the same rule `body_sense.gd` and `pose_sense.gd` already keep.
 const SIGNALS := ["face_seen", "face_gone", "face_frame", "preview_frame",
 	"pose_seen", "hand_seen", "body_fault"]
+## (pv1) The back lens's two answers, connected while a look or a find runs.
+const BACK_SIGNALS := ["found_box", "find_fault"]
+
+## (pv1) What the back lens found: the class name and the box as fractions of
+## the frame (IxBody `found_box`), and why a look or a find failed.
+signal found(label: String, score: float, x: float, y: float, w: float, h: float)
+signal find_fault(why: String)
+
+## THE HAND-IN: the IxBody singleton the shell handshook (HandIns.ixbody()),
+## or null (desktop, headless, a phone without the plugin or with a stale one).
+static var native: Object = null
 
 ## A stand-in singleton, for a headless test and for nothing else. When it is
 ## set `present()`/`fetch()` answer from it, and the version handshake runs
@@ -291,13 +321,13 @@ func singleton_name() -> String:
 func present() -> bool:
 	if _override != null:
 		return true
-	return Engine.has_singleton(SINGLETON)
+	return native != null
 
 
 func fetch() -> Object:
 	if _override != null:
 		return _override
-	return Engine.get_singleton(SINGLETON)
+	return native
 
 
 # ── the gates ────────────────────────────────────────────────────────────────
@@ -328,7 +358,7 @@ func vision_consent() -> bool:
 ## answers, so a caller never has to tell "it said no" from "it was not asked".
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixbody: refused an unknown method '%s' — ixbody/2 has no such door" % method)
+		push_error("ixbody: refused an unknown method '%s' — ixbody/3 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixbody: '%s' takes %d argument(s), got %d"
@@ -349,8 +379,8 @@ func has_permission() -> bool:
 
 
 ## (B3) No request of its own: the grant is only checked (has_permission).
-## The one requester is the shell's Allow all, and the camera's permission is
-## declared only from step B11.
+## The one requester is the shell's Allow all. (pv1) The camera's permission
+## is declared once, in addons/ixbody/export_plugin.gd.
 
 
 ## "" when the camera can really be opened here and now; otherwise the FIRST
@@ -464,6 +494,92 @@ func is_armed() -> bool:
 ## [is_armed]: a window can be asked for and not yet open.
 func is_running() -> bool:
 	return bool(_call(CALL_RUNNING, [], false))
+
+
+# ── (pv1) the back lens: look, find, preview ─────────────────────────────────
+
+## "" when the back lens may be asked for; else the first shut gate. The
+## front lens's broker gate (plugin_busy) is the face's, not the finder's.
+func _back_gate() -> String:
+	if plugin() == null:
+		return REASON_PLUGIN
+	if not vision_consent():
+		return REASON_CONSENT
+	if not has_permission():
+		return REASON_PERMISSION
+	return ""
+
+
+## One look: one detector pass over one fresh back-camera frame
+## (IxBody.look_start); the answer comes back as [found] signals.
+func look() -> bool:
+	if _back_gate() != "":
+		return false
+	_connect_back()
+	return bool(_call("look_start", [], false))
+
+
+## Find `label` on the back camera until [find_stop] (IxBody.find_start).
+func find(label: String) -> bool:
+	if label.strip_edges() == "" or _back_gate() != "":
+		return false
+	_connect_back()
+	return bool(_call("find_start", [label], false))
+
+
+func find_stop() -> void:
+	_call("find_stop", [])
+	_disconnect_back()
+
+
+func find_running() -> bool:
+	return bool(_call("find_running", [], false))
+
+
+## The back lens's preview frames on or off (IxBody.preview_set). Forwards
+## pixels that already exist; it opens no camera.
+func preview(on: bool) -> void:
+	_call("preview_set", [on])
+
+
+var _back: Object = null
+
+
+func _connect_back() -> void:
+	var got: Object = plugin()
+	if got == null or got == _back:
+		return
+	_disconnect_back()
+	for sig: String in BACK_SIGNALS:
+		if not got.has_signal(sig):
+			print("body: ixbody has no ", sig, " — the finder stays partial")
+			continue
+		var to := Callable(self, "_on_" + sig)
+		if not got.is_connected(sig, to):
+			got.connect(sig, to)
+	_back = got
+
+
+func _disconnect_back() -> void:
+	if _back == null:
+		return
+	if is_instance_valid(_back):
+		for sig: String in BACK_SIGNALS:
+			var to := Callable(self, "_on_" + sig)
+			if _back.has_signal(sig) and _back.is_connected(sig, to):
+				_back.disconnect(sig, to)
+	_back = null
+
+
+func _on_found_box(label: String, score: float, x: float, y: float, w: float, h: float) -> void:
+	_sig_once("found_box", label)
+	found.emit(label, score, x, y, w, h)
+
+
+func _on_find_fault(why: String) -> void:
+	last_fault = why
+	_sig_once("find_fault", why)
+	find_fault.emit(why)
 
 
 # ── the wiring ───────────────────────────────────────────────────────────────

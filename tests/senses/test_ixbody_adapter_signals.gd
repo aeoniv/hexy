@@ -15,6 +15,8 @@ extends SceneTree
 ## invents a method fails here instead of in logcat.
 
 const IxBodyAdapterScript := preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
+## (pv1) the shell's hand-in of the IxBody pointer.
+const HandIns := preload("res://scripts/integration/hand_ins.gd")
 
 var _failures := 0
 
@@ -30,6 +32,7 @@ func _init() -> void:
 	_test_no_unknown_method_was_ever_called()
 	_test_first_arrival_prints_once()
 	_test_arm_order_matches_the_original()
+	_test_back_lens_and_hand_in()
 	quit(1 if _failures > 0 else 0)
 
 
@@ -48,6 +51,8 @@ class FakeBody extends RefCounted:
 	signal found_box(label: String, score: float, x: float, y: float, w: float, h: float)
 	signal found_frame()
 	signal body_fault(why: String)
+	## (pv1) the finder's fault, ixbody/3.
+	signal find_fault(why: String)
 
 	## EVERY METHOD NAME THAT ARRIVED, in order. The whole point of this class.
 	var calls: Array = []
@@ -147,6 +152,10 @@ class FakeBody extends RefCounted:
 	func video_running() -> bool:
 		_note("video_running")
 		return false
+
+	## (pv1) ixbody/3's finder frame feed.
+	func frame_tap(_every_ms: int) -> void:
+		_note("frame_tap")
 
 
 # -------------------------------------------------------------------- helpers
@@ -476,3 +485,42 @@ func _check(ok: bool, label: String) -> void:
 	else:
 		_failures += 1
 		print("  FAIL ", label)
+
+
+## (pv1) THE BACK LENS'S DOORS AND THE HANDED-IN POINTER. look/find go out as
+## look_start/find_start behind the gates; found_box and find_fault come back
+## as `found` and `find_fault`; find_stop disconnects them; a pointer the shell
+## hands in is the one spoken to, and a stale one is refused.
+func _test_back_lens_and_hand_in() -> void:
+	_fresh_pair()
+	var boxes: Array = []
+	var faults: Array = []
+	_adapter.found.connect(func(l: String, sc: float, _x: float, _y: float, _w: float, _h: float):
+		boxes.append([l, sc]))
+	_adapter.find_fault.connect(func(w: String): faults.append(w))
+	_check(_adapter.look() and _fake.calls.has("look_start"), "(pv1) look() -> look_start")
+	_fake.found_box.emit("cup", 0.8, 0.1, 0.2, 0.3, 0.4)
+	_check(boxes == [["cup", 0.8]], "(pv1) found_box passes through as found (%s)" % str(boxes))
+	_check(_adapter.find("cup") and _fake.calls.has("find_start"), "(pv1) find(label) -> find_start")
+	_check(not _adapter.find("  "), "(pv1) an empty label finds nothing")
+	_fake.find_fault.emit("model_missing")
+	_check(faults == ["model_missing"] and _adapter.last_fault == "model_missing", "(pv1) find_fault passes through")
+	_adapter.preview(true)
+	_check(_fake.preview, "(pv1) preview(true) -> preview_set(true)")
+	_adapter.find_stop()
+	_check(_fake.calls.has("find_stop") and _fake.found_box.get_connections().is_empty(),
+		"(pv1) find_stop -> find_stop, and the back lens's signals are dropped")
+	_fresh_pair()
+	_fake.permission = false
+	_check(not _adapter.look() and not _adapter.find("cup") and not _fake.calls.has("look_start")
+		and not _fake.calls.has("find_start"), "(pv1) no camera grant: no look, no find")
+	_check(not _adapter.has_method("request_permission"), "(pv1) the grant is only checked: no request of its own")
+	# The hand-in.
+	_check(HandIns.ixbody() == null and IxBodyAdapterScript.native == null, "(pv1) no IxBody singleton here: the hand-in is null")
+	var fake := FakeBody.new()
+	IxBodyAdapterScript.native = fake
+	var handed: Object = IxBodyAdapterScript.new()
+	handed.bind_deps(null, func(_key: String) -> bool: return true)
+	var ok_handed: bool = handed.plugin() == fake and handed.arm()
+	IxBodyAdapterScript.native = null
+	_check(ok_handed and fake.running, "(pv1) a handed-in pointer is the one armed")

@@ -98,10 +98,13 @@ const READERS: Dictionary = {
 	"android.permission.ACCESS_NETWORK_STATE": {"dialog": false, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd",
 		"reader": "the mesh (D35): play-services-nearby's own manifest asks for it; named once here"},
-	# (pv1) the original's plugins carried: ixvoice.
+	# (pv1) the original's plugins carried: ixvoice, ixbody.
 	"android.permission.VIBRATE": {"dialog": false, "plugin": "ixvoice",
 		"declared_in": "addons/ixvoice/export_plugin.gd",
 		"reader": "the six-line haptic pulse (ixvoice Pulse.kt: pulse_hexagram, pulse_line, pulse_tick)"},
+	"android.permission.CAMERA": {"dialog": true, "plugin": "ixbody",
+		"declared_in": "addons/ixbody/export_plugin.gd",
+		"reader": "the front camera's face, posture and hands, the back camera's look and finder (ixbody IxBody.kt, IxFinder.kt; IxBodyAdapter)"},
 }
 ## (B6) The Nearby devices group: what Allow all must ask for once the mesh ships.
 const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE",
@@ -132,8 +135,8 @@ const LATER: Dictionary = {
 	"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": "B13",
 	"android.permission.FOREGROUND_SERVICE_DATA_SYNC": "B13",
 	"android.permission.FOREGROUND_SERVICE_HEALTH": "B13",
-	"android.permission.CAMERA": "B11",
-	# (pv1) VIBRATE left this list: ixvoice's pulse reads it (READERS).
+	# (pv1) CAMERA and VIBRATE left this list: ixbody's camera and ixvoice's
+	# pulse read them (READERS).
 }
 
 ## (B3) Every activity, alias, service, receiver, provider and meta-data line
@@ -322,6 +325,8 @@ func _checker_follows_any_enabled_set() -> void:
 		# (pv1) the original's plugins carried
 		PackedStringArray(["ixmnn", "ixvoice"]),
 		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice"]),
+		PackedStringArray(["ixmnn", "ixbody"]),
+		PackedStringArray(["ixmnn", "ixmesh", "ixloc", "ixvoice", "ixbody"]),
 	]
 	for s in sets:
 		var on: PackedStringArray = s
@@ -593,7 +598,11 @@ func _merged_half(on: PackedStringArray) -> void:
 		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and not perms.has(AP + "ACCESS_FINE_LOCATION")
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
 			"(B3) the APK holds coarse location only: no FINE, no background location")
-	check(not perms.has(AP + "CAMERA"), "(B3) no camera permission before step B11")
+	# (pv1) the camera's permission comes with ixbody and only with it, once.
+	if on.has("ixbody"):
+		check((perms.get(AP + "CAMERA", []) as Array).size() == 1, "(pv1) ixbody is on: the APK asks for the camera once")
+	else:
+		check(not perms.has(AP + "CAMERA"), "(B3) no camera permission while ixbody is off")
 	if on.has("ixmesh"):
 		var flagged: bool = true
 		for p in NEARBY_DEVICES:

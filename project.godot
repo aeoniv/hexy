@@ -18,6 +18,10 @@
 ;                         clock; the mic's one declaration stays the preset's;
 ;                         VIBRATE is its own; opened only by a caller of the
 ;                         adapter's start, none in pv1)
+;   ixbody  on from pv1  (the original's front camera: face, posture, hands;
+;                         the back camera's look and finder; the previews;
+;                         CAMERA is its own; opened only by a caller of the
+;                         adapter's arm, look or find, none in pv1)
 ; config/version is the base the export stamps with the commit
 ; (tools/android/stamp_version.py); the stamp is never committed.
 
@@ -58,4 +62,4 @@ sensors/enable_magnetometer=true
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg", "res://addons/ixmesh/plugin.cfg", "res://addons/ixvoice/plugin.cfg")
+enabled=PackedStringArray("res://addons/ixmnn/plugin.cfg", "res://addons/ixloc/plugin.cfg", "res://addons/ixmesh/plugin.cfg", "res://addons/ixvoice/plugin.cfg", "res://addons/ixbody/plugin.cfg")

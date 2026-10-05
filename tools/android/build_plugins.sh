@@ -2,7 +2,7 @@
 # build_plugins.sh -- build the Android plugin AARs from source
 # (build-order step B2, slice 1) and stage them in addons/<mod>/bin/.
 #
-#   bash tools/android/build_plugins.sh            # ixmnn, ixmesh, ixloc, ixvoice
+#   bash tools/android/build_plugins.sh            # ixmnn, ixmesh, ixloc, ixvoice, ixbody
 #
 # Needs, named and never guessed (the build machine's env file sets them):
 #   JAVA_HOME          a JDK 17+ (Android Studio's jbr)
@@ -14,6 +14,8 @@
 #   HEXY_MNN_JNI_SRC   where MNN's prebuilt .so files sit (16 MB, never in
 #                      git); default: the original app's tree, read only
 #   HEXY_GODOT_TEMPLATES  the Godot 4.7.1 export templates folder
+#   HEXY_BODY_MODELS_SRC  where ixbody's two .task models sit (17 MB, never
+#                      in git); default: the original app's tree, read only
 #   HEXY_GRADLE        the gradle command (default: gradle on PATH, 8.11.1)
 #
 # What it writes, all git-ignored: android_plugin/libs/mnn-jni/ (a copy),
@@ -66,6 +68,18 @@ if [ ! -f "$PLUG/libs/godot-lib.template_release.aar" ]; then
 	echo "build_plugins: extracted godot-lib from $TEMPLATES"
 fi
 
+# (pv1) ixbody's two MediaPipe models ride inside its AAR's assets (17 MB,
+# never in git). Copied from the named source when it has them; otherwise the
+# module's own fetchModel task fetches them, as the original's build did.
+BODY_SRC="${HEXY_BODY_MODELS_SRC:-D:/GitHub/hexy/android_plugin/ixbody/src/main/assets}"
+for model in face_landmarker.task holistic_landmarker.task; do
+	if [ ! -s "$PLUG/ixbody/src/main/assets/$model" ] && [ -s "$BODY_SRC/$model" ]; then
+		mkdir -p "$PLUG/ixbody/src/main/assets"
+		cp "$BODY_SRC/$model" "$PLUG/ixbody/src/main/assets/$model"
+		echo "build_plugins: copied ixbody's $model from $BODY_SRC"
+	fi
+done
+
 # The SDK path, machine-local.
 printf 'sdk.dir=%s\n' "$(printf '%s' "$ANDROID_HOME" | sed 's/:/\\:/')" > "$PLUG/local.properties"
 
@@ -77,7 +91,7 @@ if [ -n "$JTMP" ]; then
 fi
 "$GRADLE" "${GRADLE_ARGS[@]}" exportAllAars
 
-for mod in ixmnn ixmesh ixloc ixvoice; do
+for mod in ixmnn ixmesh ixloc ixvoice ixbody; do
 	for flavour in debug release; do
 		aar="$ROOT/addons/$mod/bin/$flavour/$mod-$flavour.aar"
 		if [ ! -f "$aar" ]; then

@@ -53,3 +53,5 @@ android_plugin/libs/*.aar
 android_plugin/libs/mnn-jni/
 android_plugin/buildSrc/build/
 android_plugin/buildSrc/.gradle/
+# (pv1) ixbody's MediaPipe models, copied or fetched into its assets by the build
+android_plugin/ixbody/src/main/assets/
