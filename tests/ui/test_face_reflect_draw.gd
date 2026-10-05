@@ -1,0 +1,185 @@
+extends SceneTree
+## Reflect drawing: cut map 1.0 and 5 (reflectout, polish, second-polish).
+const Face = preload("res://ui/faces/face_reflect.gd")
+const Model = preload("res://scripts/integration/screen_model.gd")
+const Reflect = preload("res://scripts/integration/model/reflect.gd")
+const Geometry = preload("res://ui/frame_geometry.gd")
+const Hour = preload("res://scripts/logic/q6/hour_figure.gd")
+const CASES: Array[String] = ["empty", "pair", "half", "forecast", "scored", "birth", "cast"]
+var failed: bool = false
+
+
+func _initialize() -> void:
+	for phone: Vector2 in [Vector2(412, 840), Vector2(360, 740)]:
+		_geometry(phone)
+		for key: String in CASES:
+			_case(phone, key)
+	_square()
+	_coincident()
+	quit(1 if failed else 0)
+
+
+static func fixture(key: String) -> Dictionary:
+	if key == "empty":
+		return {}
+	var tick: Dictionary = {"X": 45, "hour": Hour.reading_of_seconds(10 * 3600), "heading": 45.0,
+		"seats": {"human": {"seat": 6, "present": true, "margin": 0.8}, "hexy": {"seat": 5, "present": true, "margin": 0.8}}}
+	if key == "pair":
+		return tick
+	var lived: Array = []
+	for f: Variant in [1, 3, 7, 15, 31, 63, null, null, null, null, null, null]:
+		var lines: Array = []
+		for i in range(6):
+			lines.append(null if f == null else ((int(f) >> i) & 1) == 1)
+		lived.append(null if f == null else {"figure": f, "lines": lines})
+	tick["periods"] = {"day": 100, "present": 5, "lived": lived}
+	if key in ["forecast", "scored", "birth", "cast"]:
+		var predictions: Array = []
+		for f: int in [62, 60, 56, 48, 32, 0, 1, 3, 7, 15, 31, 63]:
+			var tendency: Dictionary = Reflect.tendency(f, 7)
+			predictions.append({"figure": f, "open": Reflect.Graph.popcount(f), "lean": tendency.lean})
+		tick["forecast"] = {"day": 101, "periods": predictions}
+	if key == "scored":
+		tick["forecast_score"] = {"lines_right": 5.0, "of": 6, "n": 3}
+	if key == "birth":
+		tick["birth"] = {"figure": 17, "design": {"figure": 42}}
+		tick["dial_figures"] = {"me": 17, "world": 63, "hexy": 45}
+	if key == "cast":
+		tick["cast"] = {"from": 45, "figure": 22, "moving": 59}
+	return tick
+
+
+func _geometry(phone: Vector2) -> void:
+	var side: float = minf(388, phone.x - 24)
+	var r: Dictionary = Face.plate_radii(side)
+	var s: float = side / 388.0
+	check(is_equal_approx(r.matrix, sqrt(2.0) * 32 * s) and r.seats == 66 * s and r.today == 100 * s
+		and r.forecast == 126 * s and r.score == 139 * s and r.wheel == 151 * s, "1.0: exact radii at %s" % phone)
+	check(r.seats-r.seatHalf-r.matrix > 7 and r.today-r.periodHalf-r.seats-r.seatHalf > 10
+		and r.forecast-r.forecastHalf-r.today-r.periodHalf > 6 and r.score-r.forecast-r.forecastHalf > 4
+		and r.wheel-3*s-r.score > 7, "1.0: all five radial clearances at %s" % phone)
+	check(r.outer < phone.x/2-6 and (phone.y-88-176)/2-r.outer > 70, "1.0: outer and dial clearances at %s" % phone)
+	check(2*r.seats*sin(PI/8) > 2*r.seatHalf and 2*r.today*sin(PI/12) > 2*r.periodHalf
+		and 2*r.forecast*sin(PI/12) > 2*r.forecastHalf and 8*s-6*s > 1.7, "reflectout 1: neighbours and matrix gaps at %s" % phone)
+
+
+func _square() -> void:
+	var correct: bool = true
+	for row in range(8):
+		for col in range(8):
+			var f: int = Geometry.SEAT_ORDER[row] * 8 + Geometry.SEAT_ORDER[col]
+			correct = correct and Face.matrix_point(f).is_equal_approx(Vector2(col - 3.5, row - 3.5) * 8)
+	check(correct, "reflectout 3: all 64 matrix centres follow kit seat order")
+	check(Geometry.SEAT_ORDER == [7,6,2,4,0,1,5,3] and Geometry.one_line_pairs().size() == 12, "reflectout 15: kit order and twelve one-line links")
+	var phases: Array = []
+	for seconds in [82799, 82800, 3599, 3600, 43200, 48300]:
+		phases.append(Geometry.hour_period(seconds))
+	check(phases == [11,0,0,1,6,7], "ring 12: Zi boundaries 22:59:59,23:00,00:59:59,01:00,12:00,13:25")
+
+
+func _case(phone: Vector2, key: String) -> void:
+	var m = Model.new()
+	m.go(7, 0)
+	m.turn_until_ms = 0
+	m.update(fixture(key), 3450)
+	if key == "cast":
+		m.set_meta("reflect_cast_started", 1000)
+	if key == "birth":
+		m.set_meta("reflect_dial", 0)
+	var v: Dictionary = m.face_view(7)
+	var f: Control = Face.new()
+	root.add_child(f)
+	f.size = Vector2.ONE * minf(388, phone.x - 24)
+	f.show_view(v, phone.x / 412.0)
+	var items: Array = f.items
+	var counts: Dictionary = {}
+	var text_free: bool = true
+	var inside: bool = true
+	var centre: Vector2 = f.size / 2
+	var bound: float = 151 * f.size.x / 388.0 + 0.501
+	for it: Dictionary in items:
+		var mark: String = it.get("mark", "")
+		counts[mark] = int(counts.get(mark, 0)) + 1
+		text_free = text_free and it.type != "text"
+		var width: float = float(it.get("width", 0)) / 2
+		match it.type:
+			"circle":
+				inside = inside and centre.distance_to(it.c) + float(it.r) + (0.0 if it.filled else width) <= bound
+			"line":
+				inside = inside and centre.distance_to(it.a) + width <= bound and centre.distance_to(it.b) + width <= bound
+			"polyline":
+				for p: Vector2 in it.pts:
+					inside = inside and centre.distance_to(p) + width <= bound
+			"rect":
+				var r: Rect2 = it.rect
+				for p: Vector2 in [r.position, r.end, Vector2(r.position.x,r.end.y), Vector2(r.end.x,r.position.y)]:
+					inside = inside and centre.distance_to(p) <= bound
+	check(text_free and inside, "%s %s: no text, every primitive inside wheel including stroke" % [phone,key])
+	check(counts.get("cell") == 64 and counts.get("seat") == 8 and counts.get("vote") == 8
+		and counts.get("period") == 12 and counts.get("forecast") == 12 and counts.get("tick") == 64
+		and counts.get("diameter") == 32 and counts.get("ring") == 4 and counts.get("seat_link") == 12,
+		"%s %s: all plate counts" % [phone,key])
+	check(int(counts.get("marker",0)) == v.markers.size() and int(counts.get("spoke",0)) == v.markers.size(), "%s %s: held markers equal spokes" % [phone,key])
+	var legal: bool = true
+	for h: Dictionary in f.hits:
+		legal = legal and Reflect.TAPS.has(h.action.do) and Rect2(Vector2.ZERO, f.size).encloses(h.rect)
+	var handle_at: Vector2 = centre + Vector2(170, 170) * f.size.x / 388.0
+	var centre_hit: Dictionary = f.hit_at(centre)
+	check(legal and f.hit_at(handle_at).get("do") == "rf_cast" and centre_hit.get("do") == "rf_read"
+		and centre_hit.get("kind") == "cell" and f.swipe_mode(centre) == "", "%s %s: hex casts; matrix centre reads nearest cell" % [phone,key])
+	var positions: bool = true
+	for it: Dictionary in items:
+		if it.mark in ["period", "forecast", "seat"]:
+			var radius: float = {"period": 100, "forecast":126, "seat":66}[it.mark] * f.size.x / 388
+			positions = positions and absf(centre.distance_to(it.c) - radius) < 0.001
+	check(positions, "%s %s: concentric cell centres" % [phone,key])
+	if key == "empty":
+		check(not counts.has("move") and not counts.has("needle") and not counts.has("marker") and not counts.has("score") and not counts.has("period_line"), "%s fresh: no fabricated readings" % phone)
+	if key == "half":
+		check(counts.get("period_line") == 36 and counts.get("present") == 1 and not counts.has("score"), "%s half: 36 lived lines, one present, no score" % phone)
+	if key == "scored":
+		var score: Dictionary = items.filter(func(it): return it.mark == "score")[0]
+		var last: Vector2 = score.pts[-1] - centre
+		check(is_equal_approx(float(v.score), 5.0/6) and last.distance_to(Geometry.polar(139*f.size.x/388,300)) < 0.001, "%s scored: 5/6 clockwise arc" % phone)
+	if key == "cast":
+		check(Reflect.tick(m, 2750) and int(m.face_view(7).cast_step) == 6, "%s cast: tick advances to six arcs at +1750" % phone)
+		f.show_view(m.face_view(7), phone.x/412.0)
+		check(f.items.filter(func(it): return it.mark == "cast_arc").size() == 6, "%s cast: six arcs drawn at +1750" % phone)
+		check(Reflect.tick(m, 3450) and int(m.face_view(7).cast_step) == 8, "%s cast: tick advances to move lines at +2450" % phone)
+		f.show_view(m.face_view(7), phone.x/412.0)
+		check(f.items.filter(func(it): return it.mark == "cast_move").size() == 2, "%s cast: two move lines drawn at +2450" % phone)
+	if key == "pair":
+		var needle: Dictionary = items.filter(func(it): return it.mark == "needle")[0]
+		var x_cell: Vector2 = centre + Face.matrix_point(v.X.bits) * f.size.x / 388.0
+		var h_cell: Vector2 = centre + Face.matrix_point(v.H.bits) * f.size.x / 388.0
+		var lit_at_x: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(x_cell) < 0.001 and it.fill == Color("d5f5ff"))
+		var lit_at_h: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(h_cell) < 0.001 and it.fill == Color("d5f5ff"))
+		check((needle.b-centre).distance_to(Geometry.polar(150.9*f.size.x/388,45)) < 0.001 and counts.get("move",0) == 0
+			and lit_at_x and lit_at_h and counts.get("hour_cell", 0) == 1, "%s pair: X and hour cells are lit without an unearned move" % phone)
+	if key == "birth":
+		check(counts.get("marker") == 4 and counts.get("distance") == 1, "%s birth: supplied birth/design and dial arc" % phone)
+	# Same model and face: no case may leak into the next fresh install.
+	m.update({}, 8000)
+	f.show_view(m.face_view(7), phone.x/412)
+	check(f.items.all(func(it): return it.mark not in ["marker","move","needle","score","cast_arc","cast_move"]), "%s %s -> empty: no stale marks" % [phone,key])
+	f.free()
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
+
+
+func _coincident() -> void:
+	var m = Model.new()
+	m.update({"X": 0, "hour": {"bits": 0}, "birth": {"figure": 0, "design": {"figure": 0}},
+		"cast": {"from": 0, "figure": 0, "moving": 0}}, 0)
+	var face: Control = Face.new()
+	root.add_child(face)
+	face.size = Vector2.ONE * 388
+	face.show_view(m.face_view(7), 1)
+	check(face.items.filter(func(it): return it.mark == "marker").size() == 5
+		and face.hits.filter(func(h): return h.action.get("kind") == "marker").size() == 5,
+		"reflectout 9: five supplied markers, even at figure zero, retain five targets")
+	face.free()

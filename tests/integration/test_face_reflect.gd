@@ -11,6 +11,11 @@ extends SceneTree
 ##   real      a real ring tick: the pair reads X, the neighbours are X with one
 ##             line flipped
 
+const Reflect = preload("res://scripts/integration/model/reflect.gd")
+const Distances = preload("res://scripts/logic/q6/dials.gd")
+const Hour = preload("res://scripts/logic/q6/hour_figure.gd")
+const Graph = preload("res://scripts/logic/q6/graph.gd")
+
 const Ring = preload("res://scripts/integration/ring.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -28,6 +33,7 @@ func _initialize() -> void:
 	_test_actions()
 	_test_backend()
 	_test_real_ring()
+	_test_plate_model()
 	_clean()
 	quit(1 if failed else 0)
 
@@ -59,17 +65,13 @@ func _test_absent() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
-	var want: Array = ["PAIR", "—"]
 	var n: int = 7
 	_at(m, n)
 	s.call("refresh", 2000)
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
 	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	var ok: bool = true
-	for w in want:
-		ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
-	check(ok, "absent %02d draws %s (%s)" % [n, str(want), texts.left(90)])
+	check(texts.is_empty(), "absent 07: no sentences on the plate")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -131,8 +133,8 @@ func _test_real_ring() -> void:
 	var v7: Dictionary = m.face_view(7)
 	check(v7["X"] != null and v7["X"]["name"] == out.name_X and int(v7["X"]["number"]) == int(out.number_X),
 		"07 pair: X's King Wen number and name are the ring's (#%s %s)" % [str(out.number_X), str(out.name_X)])
-	check(v7["H"] == null and (v7["neighbours"] as Array).all(func(nb): return nb.has("bits") and (int(nb["bits"]) ^ int(out.X)) == 1 << (int(nb["line"]) - 1)),
-		"07: H absent; six neighbours of X, each one line flipped")
+	check((v7["H"] == null if out.get("hour") == null else v7["H"].bits == out.hour.bits) and (v7["neighbours"] as Array).all(func(nb): return nb.has("bits") and (int(nb["bits"]) ^ int(out.X)) == 1 << (int(nb["line"]) - 1)),
+		"07: H from hour only; six neighbours of X, each one line flipped")
 	m.ring = null
 	ring.close()
 
@@ -148,3 +150,92 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+class CastBackend extends RefCounted:
+	var calls: Array = []
+	func act(id: String, args: Dictionary = {}) -> Dictionary:
+		calls.append([id, args])
+		return {"ok": true}
+
+
+func _test_plate_model() -> void:
+	var m = ScreenModel.new()
+	_at(m, 7)
+	m.update({"H": 63, "seats": {"human": {"seat": 7, "present": true}, "hexy": {"seat": 7, "present": true}}}, 1000)
+	var v: Dictionary = m.face_view(7)
+	check(v.H == null and v.X == null and v.change.is_empty() and v.markers.is_empty(), "centre ignores H and elections: absent is no figure")
+	m.update({"X": 0, "hour": {"bits": 63}, "dial_figures": {"me": 0, "hexy": 63, "world": 7}}, 2000)
+	v = m.face_view(7)
+	check(v.X.bits == 0 and not v.X.has("moving") and v.H.bits == 63 and v.change.count == 6 and v.change.reached == 63, "centre holds zero, keeps absent moving absent, and Q6 change reaches hour")
+	check(v.reflect_dials.map(func(d): return d.count) == [6, 3, 3], "reflectout 6: tick dial figures give distances 6,3,3")
+	m.face_tap({"do": "rf_dial", "i": 0}, 2100)
+	check(m.face_view(7).dial == 0 and m.chat_line(2100).text.contains("6 lines differ"), "present dial tap selects its arc and reads the Q6 distance")
+	var all_paths: bool = true
+	var rotation: bool = true
+	var opposite: bool = true
+	for a in range(64):
+		opposite = opposite and is_equal_approx(fposmod(Reflect.wheel_angle(Graph.flip_all(a)) - Reflect.wheel_angle(a), 360), 180)
+		for b in range(64):
+			var path: Dictionary = Reflect.change(a, b)
+			all_paths = all_paths and path.reached == b and path.index == a * 64 + b and path.path[-1] == b and path.count == Graph.distance(a, b)
+			rotation = rotation and is_equal_approx(Reflect.arc_distance(a, b, 73.125), Reflect.arc_distance(a, b))
+	check(all_paths, "all 4096 Q6 changes: figure, index, distance, path and reached figure")
+	check(rotation and opposite and Reflect.wheel_angle(35) == 0, "reflectout 2,3: actual app wheel, opposite complements, rotation invariant arcs")
+	check(Graph.popcount(45) == 4 and Reflect.tendency(null, 3) == null and Reflect.tendency(63, 7) == {"light": 0.8, "lean": 1}
+		and Reflect.tendency(0, 1) == {"light": 0.15, "lean": -1} and Reflect.tendency(3, 5).lean == 0, "reflectout 5: open count and tendency")
+	check(Reflect.move_opacity(0) == 1 and Reflect.move_opacity(30000) == 0.5 and Reflect.move_opacity(60000) == 0, "reflectout 4: fade numbers")
+	for key: String in ["reflect_x", "reflect_x_previous", "reflect_x_moved_at"]:
+		if m.has_meta(key):
+			m.remove_meta(key)
+	check(Reflect.tick(m, 2000) == false, "reflectout 4: no active timed marks on a fresh plate")
+	m.update({"X": 5}, 1000)
+	check(m.face_view(7).previous == null and Reflect.tick(m, 1000) == false, "reflectout 4: first X has no predecessor or move")
+	m.update({"X": 9}, 2000)
+	var move_view: Dictionary = m.face_view(7)
+	check(move_view.previous == 5 and move_view.move_age == 0 and move_view.move_opacity == 1 and Reflect.tick(m, 2000), "reflectout 4: different X remembers predecessor and starts young move")
+	m.update({"X": 9}, 3000)
+	check(m.face_view(7).previous == 5 and m.face_view(7).move_age == 1000, "reflectout 4: same X leaves move memory unchanged")
+	check(Reflect.tick(m, 62000) == false and Reflect.move_opacity(60000) == 0, "reflectout 4: expired move no longer requests redraw")
+	check(Reflect.cast_step(null, 1000) == 0 and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8, "reflectout 13: cast steps 1,6,8")
+	for key: String in ["reflect_x_previous", "reflect_x_moved_at"]:
+		if m.has_meta(key):
+			m.remove_meta(key)
+	m.set_meta("reflect_cast_started", 1000)
+	check(Reflect.tick(m, 1000) and Reflect.cast_step(1000, 1000) == 1 and Reflect.cast_step(1000, 2750) == 6 and Reflect.cast_step(1000, 3450) == 8 and not Reflect.tick(m, 3800), "reflectout 13: tick keeps cast active through arcs then settles")
+	m.update({"periods": {"present": 1, "lived": [{"figure": null, "lines": [true, false, null, null, null, null]}, null, {"figure": 63, "lines": [true,true,true,true,true,true]}]}}, 3000)
+	v = m.face_view(7)
+	check(v.periods[0].lines == [true,false,null,null,null,null] and v.periods[0].figure == null and v.periods[2].figure == null, "partial period lines survive; future period remains absent")
+	check(v.forecast.all(func(row): return row.is_empty()) and v.score == null and v.reflect_dials.all(func(d): return d.absent), "absent forecast, score and dials have no defaults")
+	for seconds in [3600, 13 * 3600, 23 * 3600]:
+		var k: int = Hour.double_hour_of_seconds(seconds)
+		m.update({"hour": Hour.reading_of_seconds(seconds), "periods": {"present": k, "lived": []}}, 3100)
+		v = m.face_view(7)
+		check(v.periods.filter(func(row): return row.present).size() == 1 and v.periods[k].present, "polish 12: one present period at %d seconds" % seconds)
+	var backend = CastBackend.new()
+	m.ring = backend
+	m.face_tap({"do": "rf_cast"}, 4000)
+	check(backend.calls == [["cast", {}]] and m.face_view(7).cast_step == 1, "cast handle starts the real act and lights during its run")
+	m.update({"cast": {"from": 45, "figure": 22, "moving": 59}, "X": 45, "hour": {"bits": 7}}, 5750)
+	v = m.face_view(7)
+	check(v.markers.cast == 22 and m.card_view().text.contains("5 lines change"), "cast uses held record: five changes and existing why card")
+	m.card_accept(5800)
+	check(not m.card_view().visible and m.chat_line(5800).text.contains("Figure 45 becomes figure 22"), "why card tells the cast reading and folds")
+	m.face_tap({"do": "rf_dial", "i": 0}, 5900)
+	check(m.chat_line(5900).text.contains("Figures absent"), "missing dial pair reads absent")
+	m.face_tap({"do": "rf_read", "kind": "cell", "i": 63}, 6000)
+	check(m.chat_line(6000).text.contains("Human 7 x Hexy 7: figure 63") and m.chat_line(6000).text.contains("No earlier figure"), "reflectout 14: matrix reading stays in chat")
+	m.ring = null
+	m.update({}, 7000)
+	v = m.face_view(7)
+	check(v.markers.is_empty() and v.before.is_empty() and v.heading == null and v.cast_step == 0, "polish 10: populated to fresh clears all held marks")
+	m.update({"cast": {"from": 45, "figure": 22, "moving": 59}}, 8000)
+	m.turn_until_ms = 0
+	m.go(2, 9000)
+	m.turn_until_ms = 0
+	m.go(7, 10000)
+	m.turn_until_ms = 0
+	check(m.face_view(7).cast_step == 0 and m.face_view(7).markers.cast == 22, "reflectout 13: leaving ends cast animation; held result remains")
+	m.ring = null
+	m.face_tap({"do": "rf_cast"}, 11000)
+	check(m.chat_line(11000).text.contains("not built: cast"), "unavailable cast says why without inventing a result")
