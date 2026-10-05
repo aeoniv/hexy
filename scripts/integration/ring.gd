@@ -245,6 +245,9 @@ func tick(now_ms: int) -> Dictionary:
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 	_heading(last_tick, state, now_ms)
+	# (wire-a)
+	actions.wire_tick(last_tick, state, now_ms)
+	# (wire-a end)
 	return last_tick
 
 

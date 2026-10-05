@@ -137,6 +137,9 @@ const IxLocAdapterScript = preload("res://scripts/logic/senses/adapters/ixloc_ad
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
+	# (wire-a)
+	"skill_request", "skill_confirm", "skill_refuse", "skill_retry",
+	# (wire-a end)
 	"allow_all", "teach_start", "teach_pause", "teach_resume", "teach_finish",
 	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
 	"link_request", "share_send", "share_keep", "share_refuse",
@@ -298,6 +301,9 @@ static func _adopt(node: Node) -> void:
 
 ## Free what this built. Idempotent.
 func close() -> void:
+	# (wire-a)
+	_close_exchanges()
+	# (wire-a end)
 	if place != null and bool(place.is_armed()):
 		place.disarm()
 	if is_instance_valid(live):
@@ -355,6 +361,9 @@ func readings(now_ms: int) -> Dictionary:
 ## the grants (the mic open only while granted and held, D34; coarse place
 ## armed while granted, D33) and poll the live senses on the ring's clock.
 func before_sample(now_ms: int) -> void:
+	# (wire-a)
+	_ensure_wallet()
+	# (wire-a end)
 	_now_ms = now_ms
 	var r: Object = ring()
 	if r != null and r.senses != null:
@@ -585,6 +594,10 @@ func _learned(r: Dictionary) -> Dictionary:
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
 	var committed: Dictionary = commit(act, _now_ms)
+	# (wire-a)
+	if bool(committed.get("fed", false)) and skill_exchange != null:
+		skill_exchange.recognised(String(c.skill))
+	# (wire-a end)
 	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
 		"self_reported": false, "elapsed_ms": int(c.to_ms) - int(c.from_ms)})
 	var out: Dictionary = r.duplicate()
@@ -599,6 +612,14 @@ func _learned(r: Dictionary) -> Dictionary:
 
 func _skill_row(rec: Dictionary) -> Dictionary:
 	var why: String = String(_skill_why.get(String(rec.id), ""))
+	# (wire-a)
+	if not rec.has("need") or not rec.has("line"):
+		var paid: bool = skill_exchange == null or bool(skill_exchange.row_state(rec).available)
+		return {"id": String(rec.id), "name": String(rec.name), "need": null, "line": null,
+			"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
+			"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
+			"why": why if why != "" else "payment is void" if not paid else null}
+	# (wire-a end)
 	return {"id": String(rec.id), "name": String(rec.name), "need": String(rec.need), "line": int(rec.line),
 		"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
 		"at_ms": int(rec.get("at_ms", 0)), "available": why == "", "why": why if why != "" else null}
@@ -638,6 +659,10 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 	row["time_ms"] = int(wall_ms.call())
 	if feeds:
 		row["feed"] = {"line": line, "act": String(act.get("act", "")), "source": String(act.get("source", ""))}
+	# (wire-a)
+	if feeds:
+		row["wallet_day"] = Clock.the().local_day()
+	# (wire-a end)
 	var signed: Dictionary = r.journal.sign(row)
 	var cid: String = String(act.get("completion_id", ""))
 	if not bool(signed.get("ok", false)):
@@ -662,6 +687,9 @@ func _valid_feed(act: Dictionary) -> bool:
 		3: return name == "walk" and String(act.get("addon", "")) == "body"
 		4: return name == "night" and String(act.get("addon", "")) == "body"
 		5: return name == "heading" and String(act.get("addon", "")) == "body"
+		# (wire-a)
+		6: return _company_feed_valid(act)
+		# (wire-a end)
 	return false # Social confirmations arrive in B6/B10/B11.
 
 
@@ -674,6 +702,10 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 		fed = r.brain.feed(int(feed.get("line", 0)), String(feed.get("act", "")), String(feed.get("source", "")), now_ms)
 		if bool(fed.get("ok", false)):
 			_fed_here[cid] = true
+	# (wire-a)
+	if bool(fed.get("ok", false)):
+		_mint_feed(receipt)
+	# (wire-a end)
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
 		_unmarked.append(cid)
 	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else fed.get("reason", ""), "completion_id": cid, "receipt": receipt.get("event_id"), "line": feed.get("line"), "need": receipt.get("need"), "act": feed.get("act"), "source": feed.get("source"), "time_ms": receipt.get("time_ms"), "fed": bool(fed.get("ok", false))}
@@ -728,6 +760,9 @@ func _start_mesh() -> Dictionary:
 		var k: CryptoKey = r.mesh.key if r.mesh.key != null else Ledger.load_or_mint_key()
 		if k != null:
 			name = IdentityScript.short_name(Ledger.hexy_id(k))
+	# (wire-a)
+	_wire_exchanges()
+	# (wire-a end)
 	return r.mesh.start(name)
 
 
@@ -778,6 +813,9 @@ func mesh_view() -> Dictionary:
 ## Called by the ring after the brain stepped: one beat of the mesh; each new
 ## link is the connection act, committed (attested) then fed.
 func after_step(state: Dictionary, now_ms: int) -> Array:
+	# (wire-a)
+	_wire_mesh_tick(state, now_ms)
+	# (wire-a end)
 	var r: Object = ring()
 	if r == null or not bool(r.mesh.started):
 		return []
@@ -875,6 +913,10 @@ func _share_keep(tid: String) -> Dictionary:
 	if String(inc.state) != "offered":
 		return {"ok": false, "reason": "already %s" % String(inc.state)}
 	var got: Dictionary = inc.get("record", {}) as Dictionary
+	# (wire-a)
+	if got.get("need") == null or got.get("line") == null:
+		return {"ok": false, "reason": "use skill_request to receive this skill for one coin"}
+	# (wire-a end)
 	var name: String = String(got.get("name", inc.item))
 	if not skill_store.by_name(name).is_empty():
 		name = "%s from %s" % [name, String(inc.from_name)]
@@ -1219,6 +1261,10 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 	_packs = {}  # an action may change what is on the device
 	_rows_dirty = true
 	match id:
+		# (wire-a)
+		"skill_request", "skill_confirm", "skill_refuse", "skill_retry":
+			return _exchange_act(id, args)
+		# (wire-a end)
 		"allow_all":
 			return _allow_all()
 		"teach_start":
@@ -1274,3 +1320,298 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 		"calm": {"ok": body, "why": "no motion reading; night needs Hexy open"},
 		"heading": {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
 		"company": {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}
+# (wire-a)
+
+
+func _close_exchanges() -> void:
+	var r: Object = ring()
+	if r != null:
+		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard]:
+			for connection: Dictionary in sig.get_connections():
+				var callback: Callable = connection.callable
+				if callback.get_object() in [self, wallet_exchange, skill_exchange]:
+					sig.disconnect(callback)
+	if wallet != null:
+		for sig: Signal in [wallet.entry_added, wallet.effect_changed]:
+			for connection: Dictionary in sig.get_connections():
+				var callback: Callable = connection.callable
+				if callback.get_object() in [wallet_exchange, skill_exchange]:
+					sig.disconnect(callback)
+	if skill_exchange != null and skill_exchange.ended.is_connected(_exchange_ended):
+		skill_exchange.ended.disconnect(_exchange_ended)
+	wallet_exchange = null
+	skill_exchange = null
+
+const RelationsScript = preload("res://scripts/logic/journal/skill_relations.gd")
+const RecordGateScript = preload("res://scripts/logic/journal/skill_record.gd")
+const TangleScript = preload("res://scripts/logic/journal/tangle.gd")
+const HistoryScript = preload("res://scripts/logic/journal/lines_history.gd")
+const WalletExchangeScript = preload("res://scripts/logic/mesh/wallet_exchange.gd")
+const SkillExchangeScript = preload("res://scripts/logic/mesh/skill_exchange.gd")
+const WedgeScript = preload("res://scripts/logic/q6/wedge_trigram.gd")
+const WALLET_ENTRIES: int = 50
+var wallet = null
+var history = null
+var skill_relations = null
+var wallet_exchange = null
+var skill_exchange = null
+var _wallet_built: bool = false
+var _wallet_pending: Dictionary = {}
+var _skill_names: Array = []
+var _exchange: Dictionary = {}
+var _exchange_retry_ms: int = -1
+var _company_seen: Dictionary = {}
+var _gathering_pending: Array = []
+
+## The receipt path also scopes these stores for isolated rings. One install key.
+func _ensure_wallet() -> void:
+	if _wallet_built:
+		return
+	_wallet_built = true
+	var r: Object = ring()
+	var key: CryptoKey = r.mesh.key if r.mesh.key != null else Ledger.load_or_mint_key()
+	history = HistoryScript.new(String(r.receipts.path) + ".lines_history.json")
+	if key == null:
+		return
+	r.mesh.key = key
+	wallet = TangleScript.new("", key, String(r.receipts.path) + ".wallet.json")
+	wallet.load_web()
+	# Recover a feed whose coin write was interrupted after the journal applied it.
+	var feeds: Variant = r.journal.feeds_since(0)
+	if feeds is Array:
+		for receipt: Dictionary in feeds:
+			if bool(receipt.get("applied", false)) and receipt.get("wallet_day") is Dictionary:
+				_mint_feed(receipt)
+
+func _mint_feed(receipt: Dictionary) -> void:
+	_ensure_wallet()
+	if wallet == null or not receipt.get("wallet_day") is Dictionary:
+		return
+	var day: Dictionary = receipt.wallet_day
+	var cid: String = String(receipt.get("completion_id", ""))
+	# A repeat feed is ordinary; do not emit a refusal on every tick or replay.
+	if wallet._minted(wallet.me, int(receipt.line), int(day.day)):
+		_wallet_pending.erase(cid)
+	elif bool(wallet.mint(receipt, day).get("ok", false)):
+		_wallet_pending.erase(cid)
+	else:
+		_wallet_pending[cid] = receipt.duplicate(true)
+
+func _wire_exchanges() -> void:
+	_ensure_wallet()
+	if wallet == null or wallet.fault() != "" or wallet_exchange != null or not ring().mesh.has_link():
+		return
+	var r: Object = ring()
+	wallet_exchange = WalletExchangeScript.new(r.mesh, wallet)
+	skill_relations = RelationsScript.new(String(r.receipts.path) + ".relations.json")
+	skill_relations.load_records()
+	skill_exchange = SkillExchangeScript.new(r.mesh, wallet, skill_store,
+		_restore_exchange, _forget_exchange, skill_relations, _exchange_compatible)
+	skill_exchange.ended.connect(_exchange_ended)
+	r.mesh.linked.connect(_history_linked)
+	r.mesh.history_heard.connect(_history_heard)
+
+func _exchange_compatible(rec: Dictionary) -> bool:
+	var mb: Object = practice.skills._engine(int(rec.get("channels", 0)))
+	return mb != null and RecordGateScript.check_brain(rec, mb.state()) == ""
+
+func _restore_exchange(rec: Dictionary) -> Dictionary:
+	var result: Dictionary = practice.skills.restore(rec.columns, int(rec.channels))
+	_skill_why[String(rec.id)] = "" if bool(result.ok) else String(result.reason)
+	_rows_dirty = true
+	return result
+
+func _forget_exchange(rec: Dictionary) -> void:
+	practice.skills.forget(String(rec.id), int(rec.steps), int(rec.channels))
+	_skill_why.erase(String(rec.id))
+	_rows_dirty = true
+
+func _history_linked(peer: String) -> void:
+	if history == null:
+		return
+	var value: Dictionary = history.give(String(ring().mesh.my_id()))
+	var rows: Array = value.rows
+	# History grows across days; keep each signed message below the mesh ceiling.
+	for offset in range(0, rows.size(), 64):
+		var page: Dictionary = value.duplicate()
+		page.rows = rows.slice(offset, offset + 64)
+		ring().mesh.send_history(peer, [page])
+
+func _history_heard(peer: String, items: Array) -> void:
+	for item: Variant in items:
+		if item is Dictionary and String(item.get("hexy", "")) == peer:
+			history.take(item)
+
+func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
+	var r: Object = ring()
+	var compass_now: Dictionary = compass(now_ms)
+	var heading: Variant = state.get("heading_rad")
+	r.mesh.set_wedge(WedgeScript.wedge_of_heading(float(heading)) if compass_now.has("value") and heading != null else -1)
+	var names: Array = []
+	for rec: Dictionary in skill_store.records:
+		if skill_exchange == null or bool(skill_exchange.row_state(rec).available):
+			names.append(String(rec.get("name", "")))
+	names.sort()
+	if names != _skill_names:
+		_skill_names = names
+		r.mesh.set_skills(names)
+	if skill_exchange != null and bool(r.mesh.started) and (now_ms - _exchange_retry_ms >= 5000 or _exchange_retry_ms < 0):
+		_exchange_retry_ms = now_ms
+		for peer: Dictionary in r.mesh.peers():
+			if bool(peer.linked) and bool(peer.direct):
+				wallet_exchange.retry(String(peer.id))
+				skill_exchange.retry_peer(String(peer.id))
+
+## Run after pump: room events and company refer to the same mesh reading.
+func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
+	_ensure_wallet()
+	var r: Object = ring()
+	var on: bool = String(mesh_view().state) == "on"
+	out["peers"] = r.mesh.peers() if on else null
+	if out.peers is Array:
+		for peer: Dictionary in out.peers:
+			peer.linked = bool(peer.linked) and bool(peer.direct)
+			if int(peer.wedge) < 0:
+				peer.wedge = null
+	out["room_time"] = _room_time() if on else null
+	out["gathering"] = r.mesh.gathering() if on else null
+	out["seats"] = r.senses.seats()
+	out["radar"] = state.get("radar")
+	if history != null:
+		var day: int = Clock.the().local_day_index()
+		var hour: int = int(Clock.the().local_hour_f())
+		var levels: Variant = state.get("levels")
+		if HistoryScript.row_of(levels, day, hour).size() == 8 and history.levels_at(day, hour) != levels:
+			history.record(levels, day, hour)
+	if on:
+		_gathering_pending.append_array(r.mesh.take_gatherings())
+		for event: Dictionary in _gathering_pending.duplicate():
+			var row: Dictionary = {"kind": "sensed", "act": "gathering " + String(event.get("kind", "")),
+				"line": 6, "addon": "people", "source": "mesh", "feeds": false,
+				"frame": _frame, "evidence": event.duplicate(true), "completion_id": _gathering_id(event)}
+			if bool(commit(row, now_ms).get("ok", false)) or not r.journal.find(String(row.completion_id)).is_empty():
+				_gathering_pending.erase(event)
+		var company: Dictionary = r.mesh.gathering_company()
+		if bool(company.active):
+			var cid: String = "company:" + _gathering_id(company)
+			if not _company_seen.has(cid):
+				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
+					"addon": "people", "source": "mesh", "frame": _frame,
+					"evidence": company, "completion_id": cid}, now_ms)
+				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):
+					_company_seen[cid] = true
+					(out.sensed as Array).append(result)
+					if bool(result.get("fed", false)):
+						out.fed[5] = true
+	for receipt: Dictionary in _wallet_pending.values():
+		_mint_feed(receipt)
+	out["wallet"] = wallet_view()
+	out["exchange"] = exchange_view()
+
+## RoomClock.status currently dereferences an empty advertisement while both
+## epochs are empty. No epoch means no instant; ask the facade once it exists.
+func _room_time() -> Dictionary:
+	var mesh: Object = ring().mesh
+	if mesh.wmn.room_clock.advertisement().is_empty():
+		return {"ready": false, "epoch": "", "instant_ms": null, "error_bound_ms": null}
+	return mesh.room_time()
+
+func _gathering_id(event: Dictionary) -> String:
+	return "gathering:%s:%s:%s:%s" % [String(event.get("clock_id", "")),
+		str(ring().mesh.wmn.fabric.epoch), str(event.get("since_ms")), String(event.get("kind", "company"))]
+
+func _company_feed_valid(act: Dictionary) -> bool:
+	var r: Object = ring()
+	if r == null or String(act.get("act", "")) != "gathering" or String(act.get("source", "")) != "mesh" or String(act.get("addon", "")) != "people":
+		return false
+	var company: Dictionary = r.mesh.gathering_company()
+	return bool(company.active) and act.get("evidence") == company
+
+func wallet_view() -> Variant:
+	if wallet == null or wallet.fault() != "":
+		return null
+	var entries: Array = []
+	var ids: Array = wallet.order()
+	for id: String in ids.slice(maxi(0, ids.size() - WALLET_ENTRIES)):
+		var entry: Dictionary = wallet.get_entry(id)
+		entries.append({"id": id, "kind": entry.kind, "parents": entry.p.duplicate(),
+			"void": not bool(wallet.status(id).get("moves", false))})
+	var balance: int = wallet.balance(wallet.me)
+	return {"balance": balance, "entries": entries,
+		"holds": {"skills": skill_store.records.size(), "coins": balance,
+			"history_hours": history.mine().size() if history != null else 0}}
+
+func _direct_linked(id: String) -> bool:
+	var peers: Variant = ring().mesh.peers()
+	if peers is Array:
+		for peer: Dictionary in peers:
+			if String(peer.id) == id:
+				return bool(peer.direct) and bool(peer.linked)
+	return false
+
+func _exchange_act(id: String, args: Dictionary) -> Dictionary:
+	if skill_exchange == null:
+		return {"ok": false, "reason": "no exchange: mesh or wallet absent"}
+	match id:
+		"skill_request":
+			if not _exchange.is_empty() and not bool(_exchange.done):
+				return {"ok": false, "reason": "an exchange is already running"}
+			var peer: String = String(args.get("peer", ""))
+			var name: String = String(args.get("name", ""))
+			if not _direct_linked(peer) or name.is_empty():
+				return {"ok": false, "reason": "a named skill needs a linked Hexy"}
+			_exchange = {"peer": peer, "name": name, "step": "confirm", "done": false, "reason": null, "tx": "", "started_ms": Clock.now_ms()}
+			return {"ok": true, "reason": "confirm one coin for this skill"}
+		"skill_confirm":
+			if _exchange.get("step") != "confirm":
+				return {"ok": false, "reason": "no skill awaiting confirmation"}
+			if not _direct_linked(String(_exchange.peer)):
+				_exchange_ended(String(_exchange.peer), String(_exchange.name), "not linked directly")
+				return {"ok": false, "reason": "not linked directly"}
+			_exchange.step = "receive"
+			var result: Dictionary = skill_exchange.request(String(_exchange.peer), String(_exchange.name))
+			if bool(result.ok):
+				_exchange.tx = String(result.tx)
+			else:
+				_exchange_ended(String(_exchange.peer), String(_exchange.name), String(result.reason))
+			return result
+		"skill_refuse":
+			if _exchange.get("step") != "confirm":
+				return {"ok": false, "reason": "only an unconfirmed request can be refused"}
+			_exchange_ended(String(_exchange.peer), String(_exchange.name), "refused")
+			return {"ok": true, "reason": "refused"}
+		"skill_retry":
+			if _exchange.get("tx", "") == "":
+				return {"ok": false, "reason": "no running exchange"}
+			skill_exchange.retry(String(_exchange.tx))
+			return {"ok": true, "reason": "retried"}
+	return {"ok": false, "reason": "no such exchange act"}
+
+func _exchange_ended(peer: String, name: String, outcome: String) -> void:
+	if _exchange.get("peer") == peer and _exchange.get("name") == name:
+		_exchange.step = "done" if outcome == "paid and received" else "staged" if outcome == "staged, awaiting save" else "failed"
+		_exchange.done = outcome != "staged, awaiting save"
+		_exchange.reason = null if outcome == "paid and received" else outcome
+	_rows_dirty = true
+
+func exchange_view() -> Variant:
+	if skill_exchange != null:
+		skill_exchange._expire()
+	if _exchange.is_empty() and skill_exchange != null and not skill_exchange._asks.is_empty():
+		var txs: Array = skill_exchange._asks.keys()
+		txs.sort()
+		var tx: String = String(txs[0])
+		var pending: Dictionary = skill_exchange._asks[tx]
+		_exchange = {"peer": String(pending.peer), "name": String(pending.name), "tx": tx,
+			"step": "staged", "done": false, "reason": null, "started_ms": int(pending.get("at", -1))}
+	if _exchange.is_empty():
+		return null
+	var tx: String = String(_exchange.get("tx", ""))
+	if skill_exchange != null and tx != "" and not bool(_exchange.done):
+		if skill_exchange._asks.has(tx):
+			var pending: Dictionary = skill_exchange._asks[tx]
+			_exchange.step = "restore" if pending.get("payment", "") != "" else "staged" if pending.has("staged") else "receive"
+		else:
+			_exchange_ended(String(_exchange.peer), String(_exchange.name), "transfer expired")
+	return _exchange.duplicate(true)
+# (wire-a end)

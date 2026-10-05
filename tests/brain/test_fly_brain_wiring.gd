@@ -36,6 +36,7 @@ func check(condition: bool, msg: String) -> void:
 
 func _process(_delta: float) -> bool:
 	print("HEXY_TEST: Running Fly Brain Wiring Suite...")
+	_test_radar()
 	_test_heading_integrates()
 	_test_startle_reaches_the_needs()
 	_test_circadian_phase()
@@ -149,3 +150,11 @@ func _test_oracle_cast_not_antenna_odour() -> void:
 		"t_ns": 0, "value": 999, "meta": {}}
 	var route2: String = String(ch.route_sense(untagged))
 	check(route2 == "antenna", "an untagged antenna message still routes (guard is door/meta-specific)")
+
+
+func _test_radar() -> void:
+	var facade = load("res://scripts/logic/brain/brain.gd")
+	check(facade.radar_of(null) == null and facade.new().step({"time_ms": 0}).radar == null, "absent brain has absent radar")
+	check(facade.radar_of([0, 0, 0, 0, 0, 0, 0, 0]) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "zero activity stays zero")
+	check(facade.radar_of([2, 1, -1, 0, 0.5, 0, 0, 0]) == [1.0, 0.5, 0.0, 0.0, 0.25, 0.0, 0.0, 0.0], "both tiers use max-one-or-peak normalization")
+	check(facade.radar_of([0.5, 0, 0, 0, 0, 0, 0, 0])[0] == 0.5, "weak activity is not inflated")

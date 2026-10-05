@@ -26,6 +26,7 @@ func _init() -> void:
 	SensesScript.debounce_script = LatticeScript
 	print("\n--- TEST CORE SENSES (16 senses + election) ---")
 
+	_test_empty_election()
 	_test_absent()
 	_test_crafted()
 	_test_negative_states()
@@ -376,4 +377,18 @@ func _test_tools() -> void:
 			check(String((tool as Dictionary).get("label", "")) == "water",
 				"the water tool is labelled water")
 	check(found, "tools() contains the water tool")
+	rig.free()
+
+
+func _test_empty_election() -> void:
+	var rig: Senses = new_senses()
+	rig.tick(100000, {})
+	for side: String in ["human", "hexy"]:
+		var vote: Dictionary = rig.seats()[side]
+		check(not vote.present and vote.seat == null and vote.margin == 0.0, "zero scores elect nothing: " + side)
+	rig.tick(104000, election_telemetry())
+	rig.tick(108000, election_telemetry())
+	check(rig.seats().human.present and rig.seats().hexy.present, "fed positive senses elect seats")
+	rig.tick(112000, {})
+	check(not rig.seats().human.present and not rig.seats().hexy.present, "removing telemetry removes votes despite debounce history")
 	rig.free()
