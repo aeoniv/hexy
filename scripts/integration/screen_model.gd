@@ -64,6 +64,12 @@ extends RefCounted
 ## answers and a CARDS list of the card kinds it answers (`accept`, `dismiss`).
 ## The model sends a tap by its id (face_of_tap) and a card answer by its kind
 ## (face_of_card); the files hold no state and never load this file.
+##
+## THE FRAME (face-f). scripts/integration/model/frame.gd builds what every face
+## shares from the tick (frame_view: the rings of 6, 8 and 12, the eight seats,
+## their twelve links, the two elections, which rings show on which state) and
+## holds the cube's quarter-turn arithmetic; this file keeps its state (the
+## pulses, the flashes) and answers a touch on a seat or a link.
 
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 
@@ -77,6 +83,8 @@ const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
 const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
+## The frame every face shares (not a face: no TAPS).
+const Frame = preload("res://scripts/integration/model/frame.gd")
 
 signal close_requested
 
@@ -282,6 +290,16 @@ var defer_save: bool = false
 const SAVING: String = "saving '%s' — the brain is encoding the recording…"
 var _save_task: int = -1
 var _save_result: Dictionary = {}
+
+## The frame (model/frame.gd): when each line last flashed (a new feed) and each
+## seat last pulsed (its part's own source changed), -1 never; the parts' last
+## signatures; the feed rows seen (line -> newest time_ms); a touched link.
+var _flash_at: Array[int] = [-1, -1, -1, -1, -1, -1]
+var _pulse_at: Array[int] = [-1, -1, -1, -1, -1, -1, -1, -1]
+var _sig: Array = []
+var _feed_seen: Dictionary = {}
+var _feeds_known: bool = false
+var flash_link: int = -1
 
 var _line: String = ""
 var _line_until_ms: int = 0
@@ -686,6 +704,61 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
 			var cd: Dictionary = c
 			say("%s → %s: %s" % [String(cd.get("act", "act")), String(cd.get("need", "")), String(cd.get("reason", ""))], now_ms)
+	Frame.note_tick(self, now_ms)
+
+
+# --- the frame (model/frame.gd) ---------------------------------------------------------------
+
+## What the frame draws under the faces now (see frame.gd for the keys).
+func frame_view(now_ms: int = -1) -> Dictionary:
+	return Frame.view(self, _now_ms if now_ms < 0 else now_ms)
+
+
+## A touch on a seat (index 0..7). On 01: both sides of the seat's two senses,
+## "not sensed yet" for a side that is not fed (the console's seatLine). On
+## 02..07: the part's line, and why when it is absent or dim.
+func tap_seat(seat: int, now_ms: int) -> void:
+	_tapped()
+	if seat < 0 or seat > 7:
+		return
+	_pulse_at[seat] = -1
+	if state == 1:
+		say("you · %s · Hexy · %s" % [_seat_side("human", seat), _seat_side("machine", seat)], now_ms)
+		return
+	var st: Dictionary = Frame.part_states(self)[seat]
+	var node: Dictionary = NODES.get(Frame.bits_of(seat), {})
+	var text: String = String(node.get("tap", st["part"]))
+	if String(st["state"]) != "present":
+		text += " — " + String(st["reason"])
+	say(text, now_ms)
+
+
+## One side of a seat: the sense's own sentence when it is fed (present, score
+## above zero), else "not sensed yet". Read through the ring's senses (the tick
+## carries only the winners); no ring: not sensed yet.
+func _seat_side(family: String, seat: int) -> String:
+	var senses: Object = ring.get("senses") if ring != null and is_instance_valid(ring) else null
+	var row: Variant = senses.get(family) if senses != null else null
+	if row is Array and seat < (row as Array).size():
+		var s: Object = (row as Array)[seat]
+		if s != null and s.has_method("present") and bool(s.call("present")) and float(s.call("score")) > 0.0:
+			return String(s.call("sentence"))
+	return "not sensed yet"
+
+
+## A touch on a link (index into frame_geometry.seat_links()): its between
+## (interface.edges); it shines 1 s on its face, 0.25 s elsewhere. None on 01.
+func tap_link(i: int, now_ms: int) -> void:
+	_tapped()
+	var links: Array = Frame.links_view(self, Frame.seats_view(self, now_ms), now_ms)
+	if state == 1 or i < 0 or i >= links.size():
+		return
+	var l: Dictionary = links[i]
+	var d: Dictionary = Frame.edge_doc(self, int(l["a"]), int(l["b"]))
+	flash_link = i
+	flash_until_ms = now_ms + (1000 if bool(l["on"]) else 250)
+	var between: String = String(d.get("tap", ""))
+	say(between if bool(l["on"]) else between + " — on " + faces_of(d.get("faces", [])), now_ms)
 
 
 ## The model pack is loaded (extras w.model): the voice is available.
@@ -826,7 +899,8 @@ func _tapped() -> void:
 
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
-	return maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), maxi(pop_until_ms, flash_until_ms)))
+	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), maxi(pop_until_ms, flash_until_ms))),
+		Frame.busy_until(self))
 
 
 ## engine.ts howLine: the first sentence of the state's how.
