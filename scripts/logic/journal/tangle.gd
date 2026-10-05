@@ -94,6 +94,7 @@ signal refused(reason: String)
 ## An entry moves nothing in the walk (kept in the web): which, and why.
 signal voided(id: String, reason: String)
 signal effect_changed(id: String, moves: bool)
+signal entry_added(id: String)
 
 const VERSION := 1
 const KIND_MINT := "mint"
@@ -683,6 +684,8 @@ func merge(entries_in: Array) -> Dictionary:
 			return got
 		got["saved"] = true
 	_effects(got, before)
+	for id: String in got["added"]:
+		entry_added.emit(id)
 	return got
 
 
@@ -904,6 +907,7 @@ func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dic
 		_drop(id)
 		return _no("the wallet was not written: nothing moved")
 	_effects({"added": [id]}, before)
+	entry_added.emit(id)
 	return {"ok": true, "id": id, "entry": e.duplicate(true), "balance": balance(me)}
 
 

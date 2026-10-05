@@ -145,6 +145,18 @@ func _wallet() -> void:
 	(pair.wire as Wire).flush(10000)
 	check(b.ids() == a.ids() and (pair.wire as Wire).delivered - before < 60,
 		"the second run is idempotent (%d messages)" % ((pair.wire as Wire).delivered - before))
+	var runs_before: int = a.exchange_run
+	for i in 3:
+		var burst: Dictionary = Tangle.make_entry("mint", a.me, "", i + 1, 9000,
+			"burst-%d" % i, 1790000010000 + i, [parent, ""], pk, "A")
+		Tangle.sign_entry(burst, key)
+		check(bool(a.append(burst).get("ok", false)), "wallet accepts burst entry %d" % i)
+		parent = String(burst.id)
+	check(xa._out.has(b.me) and xa._again.has(b.me),
+		"entries added during an active run queue one follow-up")
+	(pair.wire as Wire).flush(10000)
+	check(b.ids() == a.ids() and a.exchange_run == runs_before + 2,
+		"burst reaches the linked peer in two bounded runs")
 	var c := Tangle.new("C", Keys.key(2))
 	var later: Dictionary = _pair(a, c)
 	var xc := WalletExchange.new(later.b, c)
@@ -439,8 +451,13 @@ func _review(dir: String) -> void:
 	var reloaded_wallet := Tangle.new("review-B", Keys.key(4), wb.path)
 	var reloaded_ok: Dictionary = reloaded_wallet.load_web()
 	var reloaded_store := Store.new(failed_path)
+	var stage_path: String = failed_path + ".staged"
+	check(FileAccess.file_exists(stage_path) and DirAccess.rename_absolute(stage_path,
+		stage_path + ".bak") == OK, "paid stage survives the primary-to-backup move")
 	var resumed := SkillExchange.new(pair.b, reloaded_wallet, reloaded_store,
 		Callable(self, "_restore"), Callable(self, "_forget"))
+	check(resumed._staged.has("save-attempt") and not resumed._stage_fault,
+		"missing primary reloads the paid stage from backup")
 	reloaded_store.path = dir.path_join("recovered_skill.json")
 	var old_teacher: Peer = (pair.b as Peer).other
 	(pair.b as Peer).other = null
@@ -448,6 +465,16 @@ func _review(dir: String) -> void:
 	(pair.b as Peer).other = old_teacher
 	check(bool(reloaded_ok.ok) and String(reloaded_store.by_name("partial").get("payment_id", "")) == String(partial_pay.id),
 		"staged record completes after wallet and store rebuild with teacher disconnected")
+	var broken_store := Store.new(dir.path_join("broken_stage.json"))
+	var broken_path: String = broken_store.path + ".staged"
+	var broken_file := FileAccess.open(broken_path, FileAccess.WRITE)
+	broken_file.store_string("{broken")
+	broken_file.close()
+	var broken_exchange := SkillExchange.new(pair.b, reloaded_wallet, broken_store,
+		Callable(self, "_restore"), Callable(self, "_forget"))
+	check(broken_exchange._stage_fault and not broken_exchange._save_staged()
+		and FileAccess.get_file_as_string(broken_path) == "{broken",
+		"unreadable stage retains recovery state instead of writing an empty stage")
 	var wa_exchange := WalletExchange.new(pair.a, wa)
 	var wb_exchange := WalletExchange.new(pair.b, wb)
 	(pair.wire as Wire).queue.clear()
@@ -559,17 +586,19 @@ func _skill(dir: String) -> void:
 		"restart rebuilds wallet and store from disk before any payment")
 	t = SkillExchange.new(pair.a, teacher, tstore, Callable(self, "_restore"), Callable(self, "_forget"), tr)
 	l = SkillExchange.new(pair.b, learner, lstore, Callable(self, "_restore"), Callable(self, "_forget"), lr)
+	var teacher_wallet := WalletExchange.new(pair.a, teacher)
+	var learner_wallet := WalletExchange.new(pair.b, learner)
+	(pair.a as Peer).linked.emit(learner.me)
+	(pair.b as Peer).linked.emit(teacher.me)
+	(pair.wire as Wire).flush(1000)
 	asked = l.request(teacher.me, "wave")
 	check(bool(asked.get("ok", false)) and learner.balance(learner.me) == 1,
 		"an unpaid record request resumes after both exchanges restart")
 	l.retry(String(asked.tx))
 	(pair.wire as Wire).flush(1000)
-	var teacher_wallet := WalletExchange.new(pair.a, teacher)
-	var learner_wallet := WalletExchange.new(pair.b, learner)
-	learner_wallet.begin(teacher.me)
 	(pair.wire as Wire).flush(1000)
 	check(learner.balance(learner.me) == 0 and teacher.balance(teacher.me) == 1,
-		"ordinary wallet exchange carries the coin to the teacher")
+		"payment on an open link reaches the teacher without a manual wallet run")
 	check(l._asks.is_empty(), "completed record releases its transfer budget")
 	var received: Dictionary = lstore.by_name("wave")
 	var payment_id: String = String(received.get("payment_id", ""))
@@ -589,8 +618,16 @@ func _skill(dir: String) -> void:
 	(pair.wire as Wire).flush(100)
 	check(teacher.ids().size() == before and learner.ids().size() == before,
 		"retry after completion cannot pay again")
+	check(tstore.remove("one"), "teacher can delete the taught skill after payment")
 	check(l.recognised(String(lstore.by_name("wave").id)) and not l.recognised(String(lstore.by_name("wave").id)),
 		"learner recognition counts once")
+	check(bool(tstore.add({"id": "replacement", "name": "wave", "senses": ["body"],
+		"channels": 6, "steps": 1, "columns": [{"skill_id": "replacement#0"}]}).get("ok", false)),
+		"teacher can replace the skill before recognition arrives")
+	(pair.a as Peer).wallet_heard.disconnect(Callable(t, "hear"))
+	t = SkillExchange.new(pair.a, teacher, tstore, Callable(self, "_restore"), Callable(), tr)
+	check(String(t._offered.get(String(learner.get_entry(payment_id).get("act", "")), "")) == "one",
+		"teacher restart retains the paid record identity after replacement")
 	(pair.wire as Wire).queue.clear()  # the first recognition is lost
 	l.retry_peer(teacher.me)
 	(pair.wire as Wire).flush(1)  # teacher counts it, but the acknowledgment is lost
@@ -598,7 +635,7 @@ func _skill(dir: String) -> void:
 	l.retry_peer(teacher.me)
 	(pair.wire as Wire).flush(100)
 	check(int(lr.counts(teacher.me).learned) == 1 and int(tr.counts(learner.me).taught) == 1,
-		"lost recognition and acknowledgment are retried without a double count")
+		"recognition after deletion and replacement counts once")
 	check(lr.acknowledged(teacher.me, String(received.origin_id)), "recognition acknowledgment is saved")
 	var reloaded := Relations.new(dir.path_join("teacher_relations.json"))
 	check(reloaded.load_records() and int(reloaded.counts(learner.me).taught) == 1,

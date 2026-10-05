@@ -16,6 +16,9 @@ var web: Object
 var _out: Dictionary = {}
 var _in: Dictionary = {}
 var _highest_run: Dictionary = {}
+var _linked: Dictionary = {}
+var _again: Dictionary = {}
+var _taking_from: String = ""
 var sent: int = 0
 
 
@@ -23,16 +26,27 @@ func _init(p_mesh: Object, p_web: Object) -> void:
 	mesh = p_mesh
 	web = p_web
 	_highest_run = web.exchange_seen
-	mesh.linked.connect(begin)
+	mesh.linked.connect(_linked_begin)
 	mesh.wallet_heard.connect(hear)
+	web.entry_added.connect(_entry_added)
 
 
 func begin(peer: String) -> void:
+	_linked[peer] = true
+	if _out.has(peer):
+		_again[peer] = true
+		return
 	var run: int = web.next_exchange_run()
 	if run < 0:
 		return
 	_out[peer] = {"ids": web.order(), "page": 0, "entries": [], "at": 0, "pending": {}, "run": run}
 	_summary(peer)
+
+
+func _linked_begin(peer: String) -> void:
+	_out.erase(peer)
+	_again.erase(peer)
+	begin(peer)
 
 
 func retry(peer: String) -> void:
@@ -89,7 +103,9 @@ func hear(peer: String, msg: Dictionary) -> void:
 				var entries: Variant = msg.get("entries", null)
 				if not entries is Array or (entries as Array).size() > ENTRIES_PER_BATCH:
 					return
+				_taking_from = peer
 				var result: Dictionary = LedgerScript.wallet_take(web, {"entries": entries})
+				_taking_from = ""
 				if not bool(result.get("ok", false)) and String(result.get("reason", "")) != "":
 					return
 				if not (result.get("refused", []) as Array).is_empty():
@@ -124,6 +140,8 @@ func _summary(peer: String) -> void:
 	if page * IDS_PER_PAGE >= ids.size():
 		_send(peer, {"m": "end", "p": page - 1, "run": int(state.run)})
 		_out.erase(peer)
+		if _again.erase(peer) and _is_linked(peer):
+			begin(peer)
 		return
 	var msg := {"m": "sum", "p": page, "run": int(state.run), "ids": ids.slice(page * IDS_PER_PAGE, (page + 1) * IDS_PER_PAGE)}
 	state.pending = msg
@@ -157,3 +175,15 @@ func _give(peer: String) -> void:
 func _send(peer: String, msg: Dictionary) -> void:
 	if bool(mesh.send_wallet(peer, msg)):
 		sent += 1
+
+
+func _entry_added(_id: String) -> void:
+	for peer: String in _linked:
+		if peer != _taking_from and _is_linked(peer):
+			begin(peer)
+
+
+func _is_linked(peer: String) -> bool:
+	if mesh.has_method("is_linked"):
+		return bool(mesh.is_linked(peer))
+	return mesh.fabric.direct_ids().has(peer)

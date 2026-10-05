@@ -22,6 +22,9 @@ var relations: Object
 var compatible: Callable
 var _asks: Dictionary = {}
 var _staged: Dictionary = {}
+var _stage_fault: bool = false
+var _offered: Dictionary = {}
+var _offer_fault: bool = false
 var sent: int = 0
 
 func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
@@ -41,6 +44,13 @@ func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
 			var a: Dictionary = _staged[tx]
 			if a.has("staged") and a.has("peer") and a.has("hash"):
 				_asks[tx] = a
+	elif String(loaded.get("error", "")) != "not_found" or FileAccess.file_exists(_stage_path() + ".bak"):
+		_stage_fault = true
+	var offers: Dictionary = SafeWrite.read_json(_offer_path())
+	if bool(offers.get("ok", false)) and offers.get("value") is Dictionary:
+		_offered = (offers.value as Dictionary).duplicate(true)
+	elif String(offers.get("error", "")) != "not_found" or FileAccess.file_exists(_offer_path() + ".bak"):
+		_offer_fault = true
 	mesh.wallet_heard.connect(hear)
 	mesh.linked.connect(retry_peer)
 	web.effect_changed.connect(func(_id: String, _moves: bool) -> void: refresh_names())
@@ -113,7 +123,16 @@ func _record(name: String) -> Dictionary:
 
 func _record_bytes(name: String) -> PackedByteArray:
 	var rec: Dictionary = _record(name)
-	return JSON.stringify(rec).to_utf8_buffer() if not rec.is_empty() else PackedByteArray()
+	if rec.is_empty() or _offer_fault:
+		return PackedByteArray()
+	var bytes: PackedByteArray = JSON.stringify(rec).to_utf8_buffer()
+	var hash: String = _hash(bytes)
+	if String(_offered.get(hash, "")) != String(rec.get("id", "")):
+		_offered[hash] = String(rec.get("id", ""))
+		if not SafeWrite.write_json(_offer_path(), _offered):
+			_offered.erase(hash)
+			return PackedByteArray()
+	return bytes
 
 func hear(peer: String, msg: Dictionary) -> void:
 	_expire()
@@ -355,9 +374,8 @@ func _recognition(peer: String, msg: Dictionary) -> void:
 		if String(learned.get("from_id", "")) == peer and String(learned.get("origin_id", "")) == original:
 			relations.acknowledge(peer, original)
 		return
-	var row: Dictionary = store.by_id(original)
 	var e: Dictionary = web.get_entry(payment)
-	if row.is_empty() or e.is_empty() or String(e.get("by", "")) != peer or String(e.get("to", "")) != mesh.my_id() or String(e.get("act", "")) != _hash(_record_bytes(String(row.name))) or not bool(web.status(payment).get("moves", false)):
+	if e.is_empty() or String(e.get("by", "")) != peer or String(e.get("to", "")) != mesh.my_id() or String(_offered.get(String(e.get("act", "")), "")) != original or not bool(web.status(payment).get("moves", false)):
 		return
 	if not relations.has_recognition(peer, original, "taught") and not relations.recognised(peer, original, "taught"):
 		return
@@ -398,7 +416,12 @@ func _stage_path() -> String:
 	return String(store.path) + ".staged"
 
 func _save_staged() -> bool:
+	if _stage_fault:
+		return false
 	return SafeWrite.write_json(_stage_path(), _staged)
+
+func _offer_path() -> String:
+	return String(store.path) + ".offered"
 
 func _send(peer: String, msg: Dictionary) -> void:
 	if bool(mesh.send_wallet(peer, msg)):
