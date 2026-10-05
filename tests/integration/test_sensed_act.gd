@@ -16,8 +16,9 @@ class Place extends RefCounted:
 func check(ok: bool, label: String) -> void:
 	print(("PASS " if ok else "FAIL ") + label)
 	failed = failed or not ok
-func _sample(moving: bool, compass: Variant = null) -> Dictionary:
-	return {"signals": [null, null, {"value": 1.0 if moving else 0.0, "source": "accelerometer+gyroscope"}], "frame": {"place": null, "time": {"t_ms": 0}, "body": null}, "local_hour": 23.0, "compass": compass}
+func _sample(moving: bool, compass: Variant = null, held: bool = false) -> Dictionary:
+	var body: Variant = {"moving": moving, "level": 1.0 if moving else 0.0, "source": "accelerometer+gyroscope", "held": true} if held else null
+	return {"signals": [null, null, {"value": 1.0 if moving else 0.0, "source": "accelerometer+gyroscope"}], "frame": {"place": null, "time": {"t_ms": 0}, "body": body}, "local_hour": 23.0, "compass": compass}
 func _initialize() -> void:
 	var walk: RefCounted = Held.new()
 	var got: Array = []
@@ -37,8 +38,8 @@ func _initialize() -> void:
 	check(away.is_empty(), "off-screen night is pending B13; no invented rest")
 	var direction: RefCounted = Held.new()
 	var heads: Array = []
-	for second in range(61): heads.append_array(direction.step(_sample(false, 355.0 if second < 30 else 2.0), second * 1000, second * 1000, true))
-	check(heads.size() == 1 and heads[0].line == 5, "one minute held across north confirms heading")
+	for second in range(61): heads.append_array(direction.step(_sample(false, 355.0 if second < 30 else 2.0, true), second * 1000, second * 1000, true))
+	check(heads.size() == 1 and heads[0].line == 5, "one minute held in the hand across north confirms heading")
 	var dir: String = Scratch.make("six_lines")
 	check(not dir.is_empty(), "isolated scratch")
 	Actions.skills_path = dir.path_join("skills.json"); Actions.practice_path = dir.path_join("practice.json")

@@ -15,8 +15,9 @@ extends SceneTree
 ##   - on the real pack, every tick: the bearing and the motion of that
 ##     second are the brain's inputs -- its latched halteres (bearing, accel,
 ##     yaw rate) and the connectome's input vector (the compass cosine over the
-##     eight EPG wedges, the giant fibre's shock, the P-EN yaw drive) -- and the
-##     compass drive turns when the compass turns; with no compass, no turn and
+##     eight EPG wedges at the fused bearing, the giant fibre's shock, the P-EN
+##     yaw drive) -- and the compass drive turns when the compass turns, by the
+##     2 s pull; with no compass, no turn and
 ##     no shock the same detectors read nothing.
 ## Every file the rings write is in this test's own scratch folder.
 
@@ -25,6 +26,8 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+const Msg = preload("res://scripts/logic/mesh/msg.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 
 const REAL_PACK: String = "res://packs/ffbrain-flywire-v2"
@@ -181,6 +184,7 @@ func _inputs_on_the_real_pack() -> void:
 		check(false, "the real pack is in the app at %s" % REAL_PACK)
 		return
 	FlyConnectomeScript.override_pack_dir = REAL_PACK
+	CharacterScript.msg_schema = Msg
 	_t = 6_000_000
 	var clock: Clock = Clock.fake(_t)
 	var ring = _ring(clock)
@@ -197,23 +201,36 @@ func _inputs_on_the_real_pack() -> void:
 	var drive: Vector2 = _compass_drive(fb)
 	check(out.compass == null and out.heading == null and is_nan(float(fb._sketch._heading_deg)) and drive.length() < 1e-5,
 		"no compass: no bearing latched, no compass drive in the inputs (%.6f), the heading reads absent" % drive.length())
+	var absent_body: Dictionary = ring.brain.character.body_msg(_t)
+	check(Msg.validate(absent_body) and absent_body.get("heading_rad") is float and is_nan(float(absent_body.heading_rad)),
+		"the real-pack body message carries an absent bearing without a compass")
 	check(absf(_mean_input(fb, "sensory_gf")) < 0.01 and _pen_drive(fb) == 0.0,
 		"a still phone with no turn: no shock (%.4f) and no yaw drive (%.4f) in the inputs" % [_mean_input(fb, "sensory_gf"), _pen_drive(fb)])
 	# Each tick, the bearing of that second: latched, and the cosine over the
-	# eight wedges points at it; it turns with the compass.
+	# eight wedges points at the fused bearing (b4f decision A: the gyro turns
+	# it at once, the compass pulls it with the original's 2 s); it turns with
+	# the compass by that pull.
 	var turned: Array = []
 	for bearing in [0.0, 90.0, 225.0]:
+		var before: float = float(fb.bearing_rad)
 		for s in range(2):
 			steps = int(fb._cell_steps)
 			out = _second(ring, clock, _still, bearing)
 			drive = _compass_drive(fb)
 			var at: float = fposmod(rad_to_deg(drive.angle()), 360.0)
+			var fused: float = fposmod(rad_to_deg(float(fb.bearing_rad)), 360.0)
+			var body: Dictionary = ring.brain.character.body_msg(_t)
+			check(body.get("heading_rad") is float and _err(rad_to_deg(float(body.heading_rad)), fused) < 0.001,
+				"the real-pack body message sends the fused bearing")
 			check(int(fb._cell_steps) > steps and absf(float(fb._sketch._heading_deg) - bearing) < 0.5
-				and drive.length() > 0.01 and _err(at, bearing) < 1.0,
-				"tick at bearing %.0f: stepped, latched %.1f, the compass drive points at %.1f (strength %.3f)" % [bearing, float(fb._sketch._heading_deg), at, drive.length()])
+				and drive.length() > 0.01 and _err(at, fused) < 1.0,
+				"tick at bearing %.0f: stepped, latched %.1f, the compass drive points at %.1f, the fused bearing %.1f (strength %.3f)" % [bearing, float(fb._sketch._heading_deg), at, fused, drive.length()])
 			turned.append(at)
-	check(_err(float(turned[0]), float(turned[2])) > 89.0 and _err(float(turned[2]), float(turned[4])) > 134.0,
-		"the inputs turn when the compass turns: %s" % str(turned.map(func(a): return snappedf(float(a), 0.1))))
+		if not is_nan(before):
+			var e0: float = _err(fposmod(rad_to_deg(before), 360.0), bearing)
+			var e2: float = _err(float(turned[turned.size() - 1]), bearing)
+			check(e2 < e0 and e2 <= e0 * exp(-(2.0 - 0.063) / 2.0) + 3.0,
+				"the inputs turn when the compass turns, by the 2 s pull: %.1f deg off at the switch, %.1f after 2 s" % [e0, e2])
 	# Motion, each tick: a push held over the second is the giant fibre's
 	# shock; a turn is the yaw rate and the P-EN drive.
 	var push: Vector3 = Vector3(0.0, 0.0, -15.0)
@@ -228,6 +245,7 @@ func _inputs_on_the_real_pack() -> void:
 		"the next still tick: the push and the turn are gone from the inputs")
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
+	CharacterScript.msg_schema = null
 
 
 ## The eight EPG compass wedges the pack names.

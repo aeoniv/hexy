@@ -40,10 +40,41 @@ func _initialize() -> void:
 	_test_corrupt_pack()
 	_test_surfaces_match()
 	_test_state_keys_match()
+	_test_bundled_precedence()
 	FlyConnectomeScript.override_pack_dir = ""
 	print("\nPassed: %d, Failed: %d" % [passes, failures])
 	print("=== %s ===" % ("ALL PASS" if failures == 0 else "FAILURES"))
 	quit(0 if failures == 0 else 1)
+
+
+func _test_bundled_precedence() -> void:
+	var scratch = preload("res://tests/support/scratch.gd")
+	var root: String = scratch.make("pack-precedence")
+	check(root != "", "pack precedence has an isolated scratch directory")
+	if root == "": return
+	var prior_bundle: String = FlyConnectomeScript.bundled_install_root
+	var prior_external: String = FlyConnectomeScript.external_models_dir
+	FlyConnectomeScript.override_pack_dir = ""
+	FlyConnectomeScript.bundled_install_root = root.path_join("bundled")
+	FlyConnectomeScript.external_models_dir = root.path_join("external")
+	var installed: Dictionary = FlyConnectomeScript.install_bundled_pack("res://packs/ffbrain-flywire-v2")
+	check(bool(installed.ok), "the current real pack installs for the precedence check")
+	var external: String = FlyConnectomeScript.external_models_dir.path_join(FlyConnectomeScript.PACK_DIR_NAME)
+	DirAccess.make_dir_recursive_absolute(external)
+	for name in ["weights.csr", "config.json", "manifest.json"]:
+		var out := FileAccess.open(external.path_join(name), FileAccess.WRITE)
+		out.store_buffer(FileAccess.get_file_as_bytes(PACK.path_join(name)))
+		out.close()
+	check(FileAccess.get_sha256(external.path_join("weights.csr")) != FileAccess.get_sha256(String(installed.dir).path_join("weights.csr")), "the external copy really has a different hash")
+	check(FlyConnectomeScript.resolve_pack_dir() == String(installed.dir), "a differently hashed external pack cannot shadow the installed bundle")
+	var live: RefCounted = FlyConnectomeScript.new()
+	check(live.is_loaded() and live.n == 2300 and live.pack_dir == String(installed.dir), "the resolved brain actually loads the bundled 2300 cells")
+	FlyConnectomeScript.override_pack_dir = external
+	check(FlyConnectomeScript.resolve_pack_dir() == external, "an explicit test/development override still wins")
+	FlyConnectomeScript.override_pack_dir = ""
+	FlyConnectomeScript.bundled_install_root = prior_bundle
+	FlyConnectomeScript.external_models_dir = prior_external
+	check(scratch.remove(root), "pack precedence scratch is removed")
 
 
 func _test_no_pack() -> void:

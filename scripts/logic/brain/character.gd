@@ -109,6 +109,9 @@ func get_neuromodulators() -> Dictionary:
 func get_fly_state() -> Dictionary:
 	var out: Dictionary = fly_brain.state() if fly_brain != null else {}
 	out.merge(get_neuromodulators(), true)
+	# The heading read and sent is the fused bearing (gyro at once, compass 2 s pull).
+	var bearing: Variant = fly_brain.get("bearing_rad") if fly_brain != null else null
+	if bearing is float: out["heading_rad"] = null if is_nan(bearing) else bearing
 	return out
 
 func _on_giant_fiber_startled(_intensity: float, _reason: String) -> void:
@@ -137,8 +140,7 @@ func stimulate(line: int, source: String) -> Dictionary:
 	if source.is_empty():
 		return {"ok": false, "reason": "no sensed source"}
 	var key: String = String(readout().table[line - 1].key)
-	if key != "heading":
-		fly_brain.line_input[key] = 6.0
+	fly_brain.line_input[key] = 6.0
 	_fed[line - 1] = true
 	return {"ok": true, "reason": "cell input queued"}
 
@@ -273,8 +275,9 @@ func body_msg(now_ms: int = 0) -> Dictionary:
 	if msg_schema == null or lines() == null:
 		return {}
 	var fs: Dictionary = get_fly_state()
+	var heading: Variant = fs.get("heading_rad")
 	return msg_schema.call("body", now_ms * 1_000_000, int(lines()), readout().levels,
-		float(fs.get("heading_rad", 0.0)), fs.get("cx_activity", []), float(fs.get("coherence", 0.0)), String(fs.get("phase", "")), stage())
+		float(heading) if heading != null else NAN, fs.get("cx_activity", []), float(fs.get("coherence", 0.0)), String(fs.get("phase", "")), stage())
 
 
 ## THE STAGE THE ORGANISM SAYS IT IS IN. "" until something pulls at it.

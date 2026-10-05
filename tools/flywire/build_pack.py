@@ -1048,10 +1048,12 @@ def build(sel, a, out=None, verbose=True, line_to_base=None, env=None):
                          "incoming weights multiplied by 0.03 and tau 20 -> 2000 ms; other rows unchanged "
                          "unless line_to_base is explicitly enabled"},
         "heading_drive": {"incoming_scale": B4_EPG_INPUT_SCALE, "tau_ms": B4_EPG_TAU_MS,
-                          "cells": epg_ids, "edges": epg_edges, "pedestal": 4.5, "cosine": 2.0,
+                          "cells": epg_ids, "edges": epg_edges, "pedestal": 2.0, "cosine": 2.0,
                           "tonic_without_compass": 0.0,
                           "rule": "externally driven EPG ring, no autonomous tonic; compass current "
-                                  "4.5 + 2*cos(wedge-bearing); heading remains the cell population vector; "
+                                  "2*(1 + cos(wedge-bearing)); pedestal equals cosine amplitude, "
+                                  "the minimum that keeps compass current nonnegative; "
+                                  "heading remains the cell population vector; "
                                   "the slow cell integration is a numerical calibration, not a measured biological tau"},
         "line_block": {"rows": [nb, n - 1], "n": int(n - nb), "nnz": int(lm.sum()),
                        "wscale": float(wscale_line),

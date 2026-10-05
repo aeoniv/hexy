@@ -8,7 +8,7 @@ section 12, D26 to D31). The pack ships inside the app at `packs/ffbrain-flywire
 - `build_pack.py`: one command, one pack. Same inputs, same bytes **in the pinned environment**.
 - `verify_pack.py`: re-reads a pack; checks the CSR, the hash, SHA256SUMS, the credit, every role,
   the six lines, every new cell's transmitter against its line's evidence, that the uncertain
-  candidates are not in the pack, that rows 0..2077 are v1 byte for byte (`--v1`), and that a
+  candidates are not in the pack, that rows 0..2077 equal v1 after the declared B4 EPG calibration (`--v1`), and that a
   rebuild gives the same SHA256SUMS (`--rebuild`).
 - `line_probe.py`: the six lines' stimulus and readout, and the PAM-against-PPL1 stimulus, stepped
   by an independent float32 twin of `fly_connectome_ref.gd`; `--golden` writes
@@ -60,13 +60,18 @@ All text is written with LF line ends, fixed key order and no time stamp; `.gita
 
 ## How v2 is made
 
-1. **Base = v1, exactly.** The v1 selection below (central complex, mushroom body, escape, clock:
+1. **Base reconstructed from v1, then explicitly calibrated.** The v1 selection below (central complex, mushroom body, escape, clock:
    2078 cells), its edges (Connectivity >= 5), signs (presynaptic `top_nt`), normalisation
    (`wscale` 0.0093909444), the 8-wedge azimuth map and the ring calibration v1 shipped with
    (`--er-mult 2.5 --epg-recur-mult 2.5 --d7-mult 4.0`, row s10 below), now applied inside the build.
    Every build checks that rows 0..2077, written as an FFB1 file of their own, have v1's sha256
-   `37b0d550...` and stops if not. So the ring, escape, clock, Teach and Learn step exactly as on
-   v1, every v1 role tag is kept, and the v1 tests keep passing on v2.
+   `37b0d550...` before calibration and stops if not. B4 then multiplies the 3916 incoming EPG
+   weights by 0.03 and changes those 51 cells' tau from 20 to 2000 ms. The shipped base is
+   **not byte-identical to v1**; all cell identities, tags, edges, signs and other rows remain.
+   The compass current is `2 * (1 + cos(wedge - bearing))`: its pedestal equals the cosine
+   amplitude, the minimum for a nonnegative current. A confirmed hold adds the same +6
+   one-beat current as every act. This fixes the bare-compass opening; the weakened P-EN
+   gyro path remains an unresolved gate (reports/b4f-ring.md outside the repository).
 2. **Lines.** Each of the six lines is read from its own cells, chosen by a written rule over what
    the tables say (table below). Cells the base lacks are appended as rows 2078.. in annotation order.
 3. **A new cell is simulated with the transmitter of the evidence that picked it** (`sim_transmitter`),
@@ -86,8 +91,8 @@ All text is written with LF line ends, fixed key order and no time stamp; `.gita
    synapses) are fast: fly-odour PNs → Kenyon cells 140, hDeltaK → FB 59, PNs → MBON/PAM 5; the
    other 767 are octopamine/serotonin (EL → ER 291 among them) and would be dropped as modulators
    anyway. So seeking, arousal, calm and company **cannot act on the original brain** (ring, escape,
-   clock, Teach, Learn): driving them moves only line cells. **Integration is unfinished and belongs
-   to build-order step B4**, which must also recalibrate the ring and the mushroom body.
+   clock, Teach, Learn): driving them moves only line cells. **B4 keeps this switch off.** The line readouts are integrated, but these outgoing
+   synapses and the mushroom-body transmitter defect remain excluded.
    `LINE_TO_BASE` in `build_pack.py` (`--line-to-base`) is the one switch that writes those synapses
    into the base rows (uncalibrated, base no longer v1); it is **off**, and
    `test_build_pack.py` checks that off gives today's bytes. `config.json` says the same in
@@ -111,7 +116,10 @@ under `lines[].excluded_base`. Not every line cell has an input inside the pack 
 reward 189/323, seeking 29/31, arousal 49/64, calm 30/83, heading 51/51, company 30/44); the others
 answer only to a stimulus injected into them.
 
-### Stimulus and readout (`line_probe.py`, `test_ffbrain_lines.gd`)
+### Historical B1 stimulus and readout (before B4 ring calibration)
+
+These are the B1 measurements, not the current golden. Run `line_probe.py` for the current
+pack; `tests/golden/ffbrain_v2_lines.json` is its exact checked result.
 
 From rest, +2.0 (one sense at `INJECT_GAIN`) on one line's cells for 10 frames of 16 ms, the six
 levels read back:
@@ -162,7 +170,7 @@ the sign) changes the base, Teach and Learn; it is left for a step that recalibr
 # History: the base (v1), as it was built and calibrated
 
 Everything below describes how `ffbrain-flywire-v1` was built (2026-09-15/16); v2's base is that
-build, reproduced from the raw tables by `build_pack.py`.
+build, reconstructed from the raw tables by `build_pack.py` before the B4 EPG calibration.
 
 ## Real input columns (as read from disk)
 

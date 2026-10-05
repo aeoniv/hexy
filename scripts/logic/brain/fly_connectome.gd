@@ -57,7 +57,7 @@ const MANIFEST_FILE := "manifest.json"
 ## the files packed inside the APK.
 const SUMS_FILE := "SHA256SUMS"
 ## Where the bundled pack is installed (user://models/<PACK_DIR_NAME>), and the
-## last place resolve_pack_dir() looks. A test that boots the app points it at
+## first normal place resolve_pack_dir() looks. A test that boots the app points it at
 ## its own folder (tests/integration/support/isolate.gd) and removes it after.
 static var bundled_install_root: String = "user://models"
 
@@ -305,6 +305,11 @@ var roles: Dictionary = {}
 var _input: PackedFloat32Array = PackedFloat32Array()
 var _rates: PackedFloat32Array = PackedFloat32Array()
 
+## The fused bearing (fuse_bearing), radians clockwise from north, or NAN.
+var bearing_rad: float = NAN
+## The original's compass pull (FlyBrain.feed: 1 - e^(-dt * 0.5)).
+const BEARING_PULL_S: float = 2.0
+
 ## THE READ-OUT STATE, recomputed every step and read by state().
 var _heading_rad: float = 0.0
 var _coherence: float = 0.0
@@ -379,18 +384,18 @@ static func why_unavailable() -> String:
 	return "weights:%s" % PACK_DIR_NAME
 
 
-## The first directory that holds a weights.csr: an explicit override, the
-## external models directory ModelStore already resolves, user://models, or
-## where install_bundled_pack() put the pack inside the app.
+## An explicit override wins; otherwise the app's installed bundle wins.
+## External models are a fallback only when no installed bundle exists, so
+## an older pack in the same named external folder cannot shadow an update.
 ## "" when none of them does.
 static func resolve_pack_dir() -> String:
 	var candidates: Array[String] = []
 	if override_pack_dir != "":
 		candidates.append(override_pack_dir)
+	candidates.append(bundled_install_dir())
 	var models_dir: String = external_models_dir if external_models_dir != "" else "user://models"
 	candidates.append(models_dir.path_join(PACK_DIR_NAME))
 	candidates.append("user://models".path_join(PACK_DIR_NAME))
-	candidates.append(bundled_install_dir())
 	for c in candidates:
 		if FileAccess.file_exists(c.path_join(WEIGHTS_FILE)):
 			return c
@@ -1282,8 +1287,9 @@ func bus_tick(dt_sec: float) -> void:
 		"gyro_yaw_rate": _sketch._yaw_rate,
 		"senses": senses,
 	}
-	if not is_nan(_sketch._heading_deg):
-		sample["heading_deg"] = _sketch._heading_deg
+	fuse_bearing(dt_sec)
+	if not is_nan(bearing_rad):
+		sample["heading_deg"] = rad_to_deg(bearing_rad)
 	sample["solar_hour"] = bus_hour()
 	sample["line_drives"] = line_input.duplicate()
 	advance(sample, int(round(dt_sec * 1_000_000.0)))
@@ -1508,3 +1514,24 @@ func cells(group: String) -> Variant:
 
 func clear_compass() -> void:
 	_sketch._heading_deg = NAN
+	bearing_rad = NAN
+
+
+## THE BEARING THE APP READS AND SENDS, as the original's FlyBrain.feed step 2
+## fuses it: the gyroscope's yaw (plus the eye's optomotor drift) turns it at
+## once, the latched compass pulls it with BEARING_PULL_S (dt-correct
+## 1 - e^(-dt/2 s)). bus_tick hands this bearing, not the raw compass, to the
+## ring's compass current; feed() keeps the bearing it is handed. NAN until a
+## compass has read, and again after clear_compass(): no compass, no bearing.
+func fuse_bearing(dt_sec: float) -> void:
+	if is_nan(_sketch._heading_deg):
+		bearing_rad = NAN
+		return
+	var world: float = fposmod(deg_to_rad(_sketch._heading_deg), TAU)
+	if is_nan(bearing_rad):
+		bearing_rad = world
+		return
+	var dt: float = maxf(dt_sec, 0.0)
+	var turned: float = bearing_rad + (_sketch._yaw_rate + optic_drift_rate()) * dt
+	var diff: float = fposmod(world - turned + PI, TAU) - PI
+	bearing_rad = fposmod(turned + diff * (1.0 - exp(-dt / BEARING_PULL_S)), TAU)

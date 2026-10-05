@@ -129,10 +129,10 @@
    1613
   ],
   "edges": 3916,
-  "pedestal": 4.5,
+  "pedestal": 2.0,
   "cosine": 2.0,
   "tonic_without_compass": 0.0,
-  "rule": "externally driven EPG ring, no autonomous tonic; compass current 4.5 + 2*cos(wedge-bearing); heading remains the cell population vector; the slow cell integration is a numerical calibration, not a measured biological tau"
+  "rule": "externally driven EPG ring, no autonomous tonic; compass current 2*(1 + cos(wedge-bearing)); pedestal equals cosine amplitude, the minimum that keeps compass current nonnegative; heading remains the cell population vector; the slow cell integration is a numerical calibration, not a measured biological tau"
  },
  "line_block": {
   "rows": [
@@ -1764,7 +1764,7 @@
  ],
  "provenance": {
   "exporter": "tools/flywire/build_pack.py",
-  "exporter_sha256_lf": "802f50fb88ba540f1347d81bba3c26767bfa5a9f846a61249744e4cff66631ae",
+  "exporter_sha256_lf": "89d50fda4ea447a5a2e19a4b71cdec9aeebb90c36f214b55854beb9a2d2c94f5",
   "command": "python tools/flywire/build_pack.py --out <dir>",
   "inputs": [
    {

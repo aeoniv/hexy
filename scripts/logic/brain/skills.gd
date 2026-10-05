@@ -190,11 +190,12 @@ func restore(columns: Array, channels: int) -> Dictionary:
 	return {"ok": true, "reason": "restored"}
 
 
-## The packs a stored skill may name, by their weights.csr hash. v1 is the
-## pack the phones ran before the rebuilt pack (B1); its rows 0..2077 are v2's
-## base byte for byte, but a skill is gated on the whole pack's hash.
+## Earlier packs by their weights.csr hash. B4 recalibrated the EPG rows;
+## saved cell codes remain gated on the whole pack hash, without migration.
 const KNOWN_PACKS: Dictionary = {
 	"sha256:37b0d5500a3ce03fdb6c4cacbb90edef13dc833323a6466bd9a97ad9c47934d4": "ffbrain-flywire-v1",
+	"sha256:417c098370a7d9e2b1ba1d4ec8f99b299596fb914601f6bd93bde89ae5a98a30": "ffbrain-flywire-v2 (B1, before heading calibration)",
+	"sha256:436be450e86b1c82c88ee830fbb20dfe176078d2974b9816ef28c587ed1a758e": "ffbrain-flywire-v2 (B4 heading calibration)",
 }
 
 

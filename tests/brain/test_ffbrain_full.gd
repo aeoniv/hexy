@@ -195,13 +195,14 @@ func _test_character_on_real_pack() -> void:
 	var st: Dictionary = ch.get_fly_state()
 	check(int(ch.brain_steps()) - before == 30 and String(st.get("tier", "")) == "real",
 		"30 frames step the real network 30 times (tier %s)" % str(st.get("tier")))
-	var finite: bool = is_finite(float(st.get("heading_rad", NAN)))
+	check(st.get("heading_rad") == null, "gyro without a compass leaves the app's absolute heading absent")
+	var finite: bool = is_finite(float(fb.state().get("heading_rad", NAN)))
 	var levels: Array[String] = []
 	for w in LINE_WORDS:
 		var lv: float = fb._mean_of(fb.roles.get("readout_line_" + w, PackedInt32Array()))
 		finite = finite and is_finite(lv) and lv >= 0.0
 		levels.append("%s %.3f" % [w, lv])
-	check(finite, "its heading and the six line read-outs are finite numbers (%s)" % ", ".join(levels))
+	check(finite, "its internal ring angle and the six line read-outs are finite numbers (%s)" % ", ".join(levels))
 	check(fb._mean_of(fb.roles.get("readout_line_heading", PackedInt32Array())) > 0.0,
 		"the heading ring is alive on the real pack: its line reads above zero")
 	FlyConnectomeScript.override_pack_dir = ""

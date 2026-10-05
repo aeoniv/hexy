@@ -32,7 +32,7 @@ const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memor
 
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
 ## The FlyWire pack, when this machine has one. Absent is a SKIP, not a FAIL.
-const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # B1: the rebuilt pack inside the app; rows 0..2077 are v1 byte for byte
+const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # The bundled v2 pack; B4 recalibrates its EPG weights and time constants
 ## What `tests/export_ffbrain_encode_golden.gd` wrote and what
 ## `tests/native/ffbrain_encode_test.cpp` measures the C++ against. Checking it
 ## here too is what keeps the two halves of the parity from drifting apart in

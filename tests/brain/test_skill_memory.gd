@@ -20,7 +20,7 @@ extends SceneTree
 const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memory.gd")
 
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
-const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # B1: the rebuilt pack inside the app; rows 0..2077 are v1 byte for byte
+const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # The bundled v2 pack; B4 recalibrates its EPG weights and time constants
 const C := 2
 const T := 32
 
@@ -79,6 +79,7 @@ func _overlap(a: PackedInt32Array, b: PackedInt32Array) -> float:
 
 func _initialize() -> void:
 	print("--- TEST SKILL MEMORY (mushroom body as a skill engine) ---")
+	_test_earlier_pack_names()
 	_run_pack(TOY_PACK, 32, "toy")
 	if DirAccess.dir_exists_absolute(REAL_PACK):
 		_run_pack(REAL_PACK, 498, "real FlyWire")
@@ -87,6 +88,22 @@ func _initialize() -> void:
 	print("Passed: %d, Failed: %d" % [passes, failures])
 	print("=== ALL PASS ===" if failures == 0 else "=== FAILURES ===")
 	quit(0 if failures == 0 else 1)
+
+
+func _test_earlier_pack_names() -> void:
+	var skills = preload("res://scripts/logic/brain/skills.gd")
+	var cfg: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(REAL_PACK.path_join("config.json")))
+	var facade: RefCounted = skills.new()
+	facade._pack_dir = REAL_PACK
+	for pair in [
+		["sha256:417c098370a7d9e2b1ba1d4ec8f99b299596fb914601f6bd93bde89ae5a98a30", "B1, before heading calibration"],
+		["sha256:436be450e86b1c82c88ee830fbb20dfe176078d2974b9816ef28c587ed1a758e", "B4 heading calibration"]]:
+		var why: String = skills.pack_refusal(pair[0], String(cfg.hash), "ffbrain-flywire-v2")
+		check(why.contains("taught on ffbrain-flywire-v2 (" + String(pair[1]) + ")") and not why.contains("another brain pack"), "saved pack hash names its historical v2 calibration: " + why)
+		if pair[0] != cfg.hash:
+			var record: Dictionary = {"engine": FlySkillMemoryScript.ENGINE, "version": FlySkillMemoryScript.SKILL_RECORD_VERSION, "pack_hash": pair[0]}
+			var restored: Dictionary = facade.restore([record], 2)
+			check(not bool(restored.ok) and String(restored.reason) == why, "restore reports the named earlier pack, rather than a bare mismatch")
 
 
 func _run_pack(PACK: String, want_kc: int, label: String) -> void:

@@ -12,6 +12,9 @@ const RULES: Dictionary = {
 var hold_s: Dictionary = {"walk": 600, "night": 21600, "heading": 60}
 var _since: Dictionary = {}
 var _last_ms: int = -1
+## A completed direction stays latched across gaps/absence: only an observed
+## bearing outside its tolerance proves that a new hold can start.
+var _completed_bearing: Variant = null
 
 func step(sample: Dictionary, now_ms: int, wall_ms: int, focused: bool) -> Array:
 	var out: Array = []
@@ -26,6 +29,9 @@ func step(sample: Dictionary, now_ms: int, wall_ms: int, focused: bool) -> Array
 	var hour: float = float(sample.get("local_hour", -1.0))
 	var night: bool = hour >= 22.0 or (hour >= 0.0 and hour < 6.0)
 	var compass: Variant = sample.get("compass")
+	var frame: Variant = sample.get("frame")
+	var hand: Variant = (frame as Dictionary).get("body") if frame is Dictionary else null
+	var held: bool = hand is Dictionary and (hand as Dictionary).get("held") == true
 	for rule: String in RULES:
 		var ok: bool = present
 		if rule == "walk":
@@ -39,7 +45,12 @@ func step(sample: Dictionary, now_ms: int, wall_ms: int, focused: bool) -> Array
 		elif rule == "night":
 			ok = present and not moving and night and focused
 		elif rule == "heading":
-			ok = compass != null
+			# D88: a direction counts only while held in the hand (frame body: grip).
+			ok = compass != null and held
+			if ok and _completed_bearing != null:
+				if absf(wrapf(float(compass) - float(_completed_bearing), -180.0, 180.0)) <= HEADING_TOLERANCE:
+					continue
+				_completed_bearing = null
 			if ok and _since.has(rule):
 				ok = absf(wrapf(float(compass) - float(_since[rule].bearing), -180.0, 180.0)) <= HEADING_TOLERANCE
 		if not ok:
@@ -62,6 +73,8 @@ func step(sample: Dictionary, now_ms: int, wall_ms: int, focused: bool) -> Array
 			"source": "magnetometer+gravity" if rule == "heading" else String(body.source),
 			"held_s": float(elapsed) / 1000.0, "from_ms": start.start_ms, "to_ms": now_ms,
 			"frame": sample.get("frame"), "time_ms": wall_ms})
+		if rule == "heading":
+			_completed_bearing = start.bearing
 		_since.erase(rule)
 	return out
 

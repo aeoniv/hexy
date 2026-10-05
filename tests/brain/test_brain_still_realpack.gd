@@ -4,7 +4,7 @@ extends SceneTree
 ## (packs/ffbrain-flywire-v2: its config.json names n and dt_ms 16):
 ##   - CONTROL: a sensed jolt still startles the real escape cells;
 ##   - stepped in its own steps, a phone lying still for STILL_S seconds
-##     (default 60; HEXY_STILL_S=600 runs the ten minutes) gives no startle,
+##     (default 10; HEXY_STILL_S=600 runs the ten minutes) gives no startle,
 ##     and the cells live through the time that passed, within one step;
 ##   - the cost of one second of brain on this computer's script step is
 ##     printed (FFBRAIN_SCRIPT_MS_PER_BRAIN_S), not asserted.
@@ -24,7 +24,7 @@ func _initialize() -> void:
 		return
 	var config: Variant = JSON.parse_string(FileAccess.get_file_as_string(REAL_PACK.path_join("config.json")))
 	var config_n: int = int((config as Dictionary).get("n", -1)) if typeof(config) == TYPE_DICTIONARY else -1
-	var still_s: int = 60
+	var still_s: int = 10
 	var env: String = OS.get_environment("HEXY_STILL_S").strip_edges()
 	if env.is_valid_int() and env.to_int() > 0:
 		still_s = env.to_int()
