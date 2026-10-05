@@ -1,8 +1,6 @@
 extends RefCounted
-## 03 LEARN, replay a skill: the view (the empty ring, the skills, the one being
-## practised), the taps and the Done / Skip card of the third state. Moved
-## whole out of the screen model (wire-s): no state of its own, every function
-## takes the host model `m`.
+## 03 Learn: held and nearby skills, selection, and automatic matcher steps.
+## Session metadata lives on the host model, never in the drawing.
 
 ## The records' absent line (extras.ts FACES, interface.honesty.absent).
 const NO_RECORDS: String = "nothing taught yet — show me something"
@@ -11,27 +9,106 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 ## lists it). "ring" is not listed: with a "ring" key it is 05's ring tap and
 ## goes to connect.gd; without one it is the progress of 03 and the model sends
 ## it here (face_of_tap).
-const TAPS: PackedStringArray = ["skill", "learn_done", "learn_skip", "dot", "match"]
+const TAPS: PackedStringArray = ["skill", "learn_done", "learn_skip", "dot", "match", "learn_centre", "learn_empty", "learn_allow"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["step"]
 
 
-## 03 match: nothing taught -> the empty ring + Teach; skills -> the list to
-## start one; practising -> skill · step i/n, match, held, Done and Skip.
+## The original view keys stay; cells and chosen describe the honeycomb.
 static func view(m: Object) -> Dictionary:
 	var skills: Array = m._list("skills")
-	var learn: Variant = m.tick.get("learn")
-	if not (learn is Dictionary) and skills.is_empty():
-		return {"kind": "match", "absent": true, "line": NO_RECORDS, "button": "Teach", "jump": 4, "why": m.GAPS["memory"]}
-	if learn is Dictionary:
-		var l: Dictionary = learn
-		var steps: int = maxi(1, int(l.get("steps", 1)))
-		var mt: Variant = l.get("match")
-		return {"kind": "match", "absent": false, "practising": true, "name": String(l.get("skill", "")), "steps": steps,
-			"step": clampi(int(l.get("step", 1)), 1, steps), "done": clampi(int(l.get("step", 1)) - 1, 0, steps),
-			"match": null if mt == null else clampf(float(mt), 0.0, 1.0), "held_s": float(l.get("held_s", 0.0)),
-			"why": l.get("why"), "skills": skills}
-	return {"kind": "match", "absent": false, "practising": false, "skills": skills}
+	var cells: Array[Dictionary] = []
+	for raw in skills:
+		if not raw is Dictionary:
+			continue
+		var row: Dictionary = raw.duplicate(true)
+		row["offer"] = false
+		row["allow"] = false
+		for sense in row.get("senses", []):
+			var key: String = String(sense).to_lower()
+			if key in ["sound", "sight"] and (m._dict("grants").get(key) != true or m._dict("permissions").get(key) == "denied"):
+				row["available"] = false
+				row["allow"] = true
+				row["why"] = key + " is not allowed (Allow all)"
+			elif key not in ["sound", "body"] or m._dict("permissions").get(key) == "no reader" or (key == "body" and m._dict("grants").get(key) != true):
+				row["available"] = false
+				row["why"] = key + " has no skill reader"
+		row["mode"] = "solid" if row.get("available", true) else "dim"
+		cells.append(row)
+	for peer in m._list("peers"):
+		if not peer is Dictionary:
+			continue
+		for name in peer.get("skills", []):
+			cells.append({"name": String(name), "peer": String(peer.get("id", "")),
+				"peer_name": String(peer.get("name", "")), "offer": true, "allow": false,
+				"available": peer.get("linked") == true, "mode": "outline" if peer.get("linked") == true else "dim",
+				"why": "not linked"})
+	var learn: Dictionary = m._dict("learn")
+	var chosen: Dictionary = {}
+	var picked: String = String(m.get_meta("learn_pick", ""))
+	for cell in cells:
+		if cell_key(cell) == picked:
+			chosen = cell
+	if chosen.is_empty():
+		for cell in cells:
+			if not cell.offer and cell.mode == "solid":
+				chosen = cell
+				break
+	if not learn.is_empty() and (picked == "" or picked == "|" + String(learn.get("skill", ""))):
+		for cell in cells:
+			if not cell.offer and cell.name == learn.get("skill"):
+				chosen = cell
+	var in_hand: bool = not chosen.get("offer", false) and chosen.get("name") == learn.get("skill") and chosen.get("available", false)
+	var mt: Variant = learn.get("match") if in_hand else null
+	var reading: Variant = null
+	if mt != null and is_finite(float(mt)):
+		reading = clampf(float(mt), 0.0, 1.0)
+	var done: int = maxi(0, int(learn.get("step", 1)) - 1) if in_hand else 0
+	var held: float = float(learn.get("held_s", 0.0))
+	var out: Dictionary = {"kind": "match", "absent": skills.is_empty() and learn.is_empty(),
+		"line": NO_RECORDS, "button": "Teach", "jump": 4, "why": learn.get("why", m.GAPS["memory"]),
+		"skills": skills, "cells": cells, "chosen": chosen, "practising": not learn.is_empty(),
+		"name": chosen.get("name", ""), "steps": int(learn.get("steps", 0)), "step": int(learn.get("step", 0)),
+		"done": done, "match": reading, "held_s": held, "lit_edges": lit_edge_count(done),
+		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0}
+	advance(m)
+	return out
+
+
+static func cell_key(row: Dictionary) -> String:
+	return String(row.get("peer", "")) + "|" + String(row.get("name", ""))
+
+
+static func skill_word(name: String) -> String:
+	var words: PackedStringArray = name.replace("\t", " ").replace("\n", " ").split(" ", false)
+	return "" if words.is_empty() else words[0].left(8)
+
+
+static func edge_for_step(k: int) -> int:
+	return (maxi(1, k) - 1) % 6
+
+
+static func lit_edge_count(done: int) -> int:
+	return 0 if done <= 0 else (done - 1) % 6 + 1
+
+
+static func match_fill(value: float) -> int:
+	return roundi(clampf(value, 0.0, 1.0) * 100.0) if is_finite(value) else 0
+
+
+## Consume the matcher's held result once, even if the same tick is drawn again.
+## The frame may also call this after update so practice continues off this face.
+static func advance(m: Object) -> void:
+	var l: Dictionary = m._dict("learn")
+	var token: String = "%s|%s" % [l.get("skill", ""), l.get("step", 0)]
+	var mt: Variant = l.get("match")
+	if l.is_empty() or mt == null or not is_finite(float(mt)) or float(mt) < 0.7 or float(l.get("held_s", 0.0)) < 2.0:
+		m.set_meta("learn_pass", "")
+		return
+	if String(m.get_meta("learn_pass", "")) == token:
+		return
+	m.set_meta("learn_pass", token)
+	m._do_reason("learn_done", {}, m._now_ms)
 
 
 ## 03 has no card of its own: its state's card (Done / Skip) is the shell's generic one.
@@ -60,10 +137,30 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 	match String(a.get("do", "")):
 		"skill":
 			var row: Dictionary = a.get("row", {})
+			# Re-read availability; a stale hit must not bypass a revoked grant.
+			for cell in v.get("cells", []):
+				if cell_key(cell) == cell_key(row):
+					row = cell
+					break
 			if row.get("available") == false:
-				m.say("%s: — (%s)" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
+				m.say("%s: %s" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
 			else:
-				m._do_reason("learn_start", {"skill": String(row.get("name", ""))}, now_ms)
+				m.set_meta("learn_pick", cell_key(row))
+				m.set_meta("learn_pass", "")
+				if row.get("offer", false):
+					m._do_reason("skill_request", {"peer": row.get("peer", ""), "name": row.get("name", "")}, now_ms)
+				else:
+					m._do_reason("learn_start", {"skill": String(row.get("name", ""))}, now_ms)
+		"learn_centre":
+			var chosen: Dictionary = v.get("chosen", {})
+			if chosen.get("offer", false):
+				m._do_reason("skill_confirm", {}, now_ms)
+			else:
+				m.say(String(chosen.get("name", "teach a skill on 04")), now_ms)
+		"learn_empty":
+			m.go(4, now_ms)
+		"learn_allow":
+			m._do_reason("allow_all", {}, now_ms)
 		"learn_done":
 			m._do_reason("learn_done", {}, now_ms)
 		"learn_skip":

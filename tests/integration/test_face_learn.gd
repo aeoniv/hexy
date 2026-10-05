@@ -20,6 +20,8 @@ func _initialize() -> void:
 	_test_absent()
 	_test_actions()
 	_test_backend()
+	_test_honeycomb_model()
+	_test_auto_match()
 	quit(1 if failed else 0)
 
 
@@ -50,17 +52,13 @@ func _test_absent() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
-	var want: Array = ["nothing taught yet", "Teach"]
 	var n: int = 3
 	_at(m, n)
 	s.call("refresh", 2000)
-	var cube: Control = s.get("cube")
-	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
-	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	var ok: bool = true
-	for w in want:
-		ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
-	check(ok, "absent %02d draws %s (%s)" % [n, str(want), texts.left(90)])
+	var f: Control = s.get("cube").get("face")
+	var hexes: Array = f.get("items").filter(func(it): return it.type == "hex")
+	check(hexes.size() == 2 and m.face_view(3).line == ScreenModel.NO_RECORDS
+		and hexes[1].handle.word == "", "absent 03: outlined centre and empty Teach hexagon; words remain in model")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -95,6 +93,72 @@ func _test_backend() -> void:
 	check(v3["practising"] and v3["step"] == 1 and v3["steps"] == 2 and v3["match"] == null, "03 practising: step 1/2, match '—'")
 	m.face_tap({"do": "learn_done"}, 3200)
 	check(String(m.chat_line(3200)["text"]).contains("not yet: no live match"), "03: Done before it passed says the backend's why")
+
+
+func _test_honeycomb_model() -> void:
+	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk["skills"] = [{"name": "Blocked", "senses": ["sound"], "available": true}]
+	tk["grants"] = {"sound": false}
+	tk["peers"] = [{"id": "near", "name": "Nearby", "linked": true, "skills": ["Offered"]}]
+	m.update(tk, 1000)
+	_at(m, 3)
+	var v: Dictionary = m.face_view(3)
+	check(v.cells.size() == 2 and v.cells[0].mode == "dim" and v.cells[0].allow,
+		"03: denied microphone is absent with Allow all")
+	check(v.cells[1].mode == "outline" and v.cells[1].offer and not v.cells[1].has("senses"),
+		"03: peer names stay separate; no invented offer senses")
+	m.face_tap({"do": "skill", "row": v.cells[0]}, 1100)
+	check(String(m.chat_line(1100).text).contains("sound is not allowed") and m.get_meta("learn_pick", "") == "",
+		"03: blocked tap says why and does not move selection")
+	var fb := Fakes.FakeBackend.new()
+	m.ring = fb
+	m.face_tap({"do": "skill", "row": v.cells[1]}, 1200)
+	check(fb.calls[-1] == ["skill_request", {"peer": "near", "name": "Offered"}], "03: offer asks through exchange")
+	m.face_tap({"do": "learn_centre"}, 1300)
+	check(fb.calls[-1][0] == "skill_confirm", "03: centre confirms through exchange, never fabricates a saved skill")
+	tk.peers[0].linked = false
+	tk.skills[0].senses = ["sight"]
+	m.update(tk, 1400)
+	v = m.face_view(3)
+	check(v.cells[1].mode == "dim" and v.cells[0].allow, "03: unlinked offer dims; missing camera grant also offers Allow all")
+	check(ScreenModel.Learn.skill_word("Demo skill 1") == "Demo", "skillWord: first word, eight characters")
+	var inputs: Array = [-0.2, 0.0, 0.4, 0.7, 1.0, 1.4, NAN]
+	var expected: Array = [0, 0, 40, 70, 100, 100, 0]
+	for i in range(inputs.size()):
+		check(ScreenModel.Learn.match_fill(inputs[i]) == expected[i], "matchFill %s -> %d" % [inputs[i], expected[i]])
+	var steps: Array = [1, 2, 6, 7, 8]
+	var edges: Array = [0, 1, 5, 0, 1]
+	var done: Array = [0, 1, 6, 7, 8]
+	var lit: Array = [0, 1, 6, 1, 2]
+	for i in range(steps.size()):
+		check(ScreenModel.Learn.edge_for_step(steps[i]) == edges[i]
+			and ScreenModel.Learn.edge_for_step(steps[i] + 6) == edges[i]
+			and ScreenModel.Learn.lit_edge_count(done[i]) == lit[i], "six-edge circuit %d" % steps[i])
+
+
+func _test_auto_match() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
+	m.ring = fb
+	var tk: Dictionary = fb.tick_fields(0.7)
+	tk.learn = {"skill": "wave", "step": 2, "steps": 8, "match": 0.72, "held_s": 1.99}
+	m.update(tk, 2000)
+	m.face_view(3)
+	check(fb.calls.is_empty(), "03: below two seconds never completes a step")
+	tk.learn.held_s = 2.0
+	m.update(tk, 2100)
+	var v: Dictionary = m.face_view(3)
+	m.face_view(3)
+	check(fb.calls == [["learn_done", {}]] and v.glow and v.lit_edges == 1 and v.match == 0.72,
+		"03: matcher held result advances automatically once, 72 percent fill, glow, one edge")
+	tk.learn.step = 3
+	m.update(tk, 2200)
+	m.face_view(3)
+	check(fb.calls.size() == 2, "03: next step can advance without a touch")
+	tk.learn.match = NAN
+	m.update(tk, 2300)
+	check(m.face_view(3).match == null and fb.calls.size() == 2, "03: invalid match remains absent and never advances")
 
 
 func check(ok: bool, label: String) -> void:

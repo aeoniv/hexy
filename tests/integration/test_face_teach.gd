@@ -20,6 +20,8 @@ func _initialize() -> void:
 	_test_absent()
 	_test_actions()
 	_test_backend()
+	_test_states()
+	await _test_worker()
 	quit(1 if failed else 0)
 
 
@@ -50,21 +52,15 @@ func _test_absent() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
-	var want: Array = [ScreenModel.NO_RECORD_SENSE, "Allow all"]
 	var n: int = 4
 	_at(m, n)
 	s.call("refresh", 2000)
-	var cube: Control = s.get("cube")
-	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
-	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	var ok: bool = true
-	for w in want:
-		ok = ok and texts.replace(" ", "").contains(String(w).replace(" ", ""))
-	check(ok, "absent %02d draws %s (%s)" % [n, str(want), texts.left(90)])
-	if n == 4:
-		# 04's empty drawing is a later step's: its tap stays Allow all, as before B3.
-		var acts: Array = (f.get("hits") as Array).map(func(h): return h["action"])
-		check(acts == [{"do": "allow"}], "absent 04: its one tap is Allow all (%s)" % str(acts))
+	var f: Control = s.get("cube").get("face")
+	var hexes: Array = f.get("items").filter(func(it): return it.type == "hex")
+	check(hexes.size() == 7 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
+		"absent 04: six dim sources and centre; absent sentence stays in model")
+	var acts: Array = f.get("hits").map(func(h): return h.action.do)
+	check(acts.count("chip") == 6 and acts.has("teach_allow"), "absent 04: six source explanations and Allow all")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and not (s.get("chat").get("accept_button") as Button).visible,
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -95,17 +91,19 @@ func _test_backend() -> void:
 	# 04: need -> record -> pause -> finish -> name -> save.
 	_at(m, 4)
 	_feed(m, fb, 2000)
-	m.face_tap({"do": "need", "need": "rest"}, 2000)
+	m.face_tap({"do": "chip", "sense": "body"}, 2000)
 	m.face_tap({"do": "rec"}, 2010)
-	check(fb.calls[-1] == ["teach_start", {"need": "rest"}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: pick rest, the dot starts recording")
+	check(fb.calls[-1] == ["teach_start", {"need": "reward", "senses": ["body"]}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: choose Body, centre starts with the app default need")
 	_feed(m, fb, 2100)
 	m.face_tap({"do": "rec"}, 2100)
-	check(fb.calls[-1][0] == "teach_pause" and String(m.chat_line(2100)["text"]).ends_with("paused: step 1 cut"), "04: the dot again pauses (cuts a step)")
+	check(fb.calls[-1][0] == "teach_finish" and String(m.chat_line(2100)["text"]).contains("recorded"), "04: centre again stops and captures")
 	_feed(m, fb, 2200)
 	m.face_tap({"do": "teach_finish"}, 2200)
 	_feed(m, fb, 2300)
 	var card: Dictionary = m.card_view()
 	check(card["visible"] and card["kind"] == "name" and card["field"], "04 finished: the card asks the name (no voice needed)")
+	check(m.card_field == "Recorded skill", "04: proposed name reaches the existing chat field")
+	m.card_field = ""
 	check(m.card_accept(2300).get("focus_field", false) and String(m.chat_line(9000)["text"]) == "Hexy · a skill needs a name"
 		and m.card_view()["why"] == "a skill needs a name", "04: Save with no name: the backend's reason stays (line + card), the field takes focus")
 	m.card_field = "stretch"
@@ -116,6 +114,67 @@ func _test_backend() -> void:
 	_feed(m, fb, 2500)
 	m.face_tap({"do": "rec"}, 2500)
 	check(String(m.chat_line(2500)["text"]) == "Hexy · no brain pack: ffbrain-flywire-v1 is not on this device", "04: a refused start says the backend's reason")
+
+
+func _test_states() -> void:
+	var m = ScreenModel.new()
+	var fb := Fakes.FakeBackend.new()
+	m.ring = fb
+	var tk: Dictionary = fb.tick_fields(0.7)
+	tk.grants.sound = true
+	tk.permissions.sound = "granted"
+	m.update(tk, 0)
+	_at(m, 4)
+	var v: Dictionary = m.face_view(4)
+	check(v.phase == "idle" and v.sources[1].mode == "outline" and v.sources[2].mode == "outline"
+		and v.sources[0].mode == "dim", "04: granted Sound and Body outline; Sight has no skill reader")
+	m.face_tap({"do": "rec"}, 1)
+	check(fb.calls.is_empty(), "04: start requires a chosen source")
+	m.face_tap({"do": "chip", "sense": "sound"}, 2)
+	check(m.face_view(4).sources[1].mode == "solid", "04: touch selects Sound")
+	m.face_tap({"do": "rec"}, 3)
+	check(fb.calls[-1] == ["teach_start", {"need": "reward", "senses": ["sound"]}], "04: only chosen sources sent to recorder")
+	tk.teach = {"state": "recording", "elapsed_s": 9.0, "steps": 3, "senses": ["body", "sound"]}
+	m.update(tk, 9000)
+	check(m.face_view(4).phase == "recording", "04 recording phase")
+	tk.teach.state = "finished"
+	tk.skills = [{"name": "Recorded skill"}, {"name": "Recorded skill 2"}]
+	m.update(tk, 10000)
+	check(m.face_view(4).phase == "captured" and m.card_field == "Recorded skill 3", "04 captured and unique proposed name")
+	m.saving = "Recorded skill 3"
+	check(m.face_view(4).phase == "saving", "04 saving follows the existing worker flag")
+	var calls: int = fb.calls.size()
+	m.face_tap({"do": "teach_keep"}, 10001)
+	m.face_tap({"do": "teach_discard"}, 10002)
+	check(fb.calls.size() == calls, "04 cannot keep twice or discard during save")
+	m.saving = ""
+	m.teach_why = "duplicate name"
+	check(m.face_view(4).phase == "failed" and m.card_view().why == "duplicate name", "04 failed save keeps draft and reason in chat")
+	m.teach_why = ""
+	m.face_tap({"do": "teach_keep"}, 10003)
+	check(fb.calls[-1] == ["teach_save", {"name": "Recorded skill 3"}] and m.face_view(4).phase == "saved",
+		"04 keep uses model save and draws saved only after success")
+
+
+func _test_worker() -> void:
+	var m = ScreenModel.new()
+	var fb := Fakes.FakeBackend.new()
+	m.ring = fb
+	m.defer_save = true
+	m.update({"teach": {"state": "finished", "steps": 1, "senses": ["body"]}}, 0)
+	_at(m, 4)
+	m.face_view(4)
+	var result: Dictionary = m.face_tap({"do": "teach_keep"}, 1)
+	check(result.get("run_save", false) and m.face_view(4).phase == "saving", "04 keep launches existing save worker")
+	var finished: bool = false
+	for frame in range(300):
+		await process_frame
+		if m.poll_save(frame + 2):
+			finished = true
+			break
+	check(finished and m.face_view(4).phase == "saved" and m.tick.get("teach") == null,
+		"04 worker result closes draft and changes saving to saved")
+	m.finish_save()
 
 
 func check(ok: bool, label: String) -> void:

@@ -1,88 +1,78 @@
 extends "res://ui/face.gd"
-## 04 Teach (extras.ts FACES.record over tick.teach). No sense reading at
-## all: the empty drawing -- red dot dashed, "—", the flat dashed trace --
-## with "nothing to record — no add-on granted" and Allow all.
-## Else the recorder (practice.gd's loop, through act):
-##   need     "this skill restores:" over six chips (body … connection), the
-##            picked one filled; tap picks
-##   red dot  idle: start (teach_start {need}); recording: pause (teach_pause,
-##            cuts a step); paused: resume (teach_resume) -- filled while
-##            recording, dark otherwise
-##   elapsed  the recording's seconds; steps so far; a hint line saying what
-##            is recorded (movement / sound); the senses it records
-##   Finish   teach_finish -> the chat card asks the name (Save / Discard)
-##   Discard  teach_discard
-## Every refusal (no brain pack, nothing reading, ...) is the backend's own
-## reason in the chat line.
+## 04: six sources, a recording centre, then two unlabelled review handles.
+const Hex = preload("res://ui/hex_handle.gd")
+const Geometry = preload("res://ui/frame_geometry.gd")
 
 
-func build(v: Dictionary) -> void:
-	if bool(v["absent"]):
-		var a: float = 0.6
-		circle(v(-26, -36), vl(5.0), Color(Kit.RED, 0.6 * a), false, vl(1.0), vl(2.0), vl(2.0))
-		label(v(-16, -33), "—", vfs(6.0), Color(Kit.INK, a), false, Kit.bold())
-		line(v(-38, -4), v(38, -4), Color(Kit.GREY, 0.45 * a), vl(1.4), vl(3.0), vl(3.0))
-		missing(String(v["line"]), String(v["button"]), {"do": "allow"})
-		return
-	var st: String = String(v["state"])
-	# The need chips (pick before recording), under the line saying what the
-	# pick means: the need this skill restores when it is completed in 03.
-	var fs: int = fpx(10)
-	var needs: Array = v["needs"]
-	var x: float = px(2)
-	var lab: Rect2 = text(Rect2(Vector2(px(2), px(2)), Vector2(size.x - px(4), 0)), String(v.get("needs_label", "")), fpx(10), Kit.MUTED, false, 1, Kit.bold())
-	var y: float = lab.end.y + px(4)
-	for n in needs:
-		var name: String = str(n)
-		var w: float = Kit.width_of(name, fs, Kit.bold()) + px(12)
-		if x + w > size.x - px(2):
-			x = px(2)
-			y += px(34)
-		var r: Rect2 = Rect2(Vector2(x, y), Vector2(w, px(30)))
-		var sel: bool = name == String(v["need"])
-		box(r, Kit.EMERALD if sel else Color(0, 0, 0, 0), Color(Kit.ACCENT, 0.4) if not sel else Kit.EMERALD, 1.0 * u, px(9))
-		text(Rect2(Vector2(r.position.x, r.get_center().y - Kit.bold().get_height(fs) / 2.0), Vector2(w, 0)), name, fs,
-			Kit.DARK if sel else Kit.ACCENT, true, 1, Kit.bold())
-		if st == "":
-			hit(r, {"do": "need", "need": name})
-		x += w + px(4)
-	# The red dot and the elapsed time.
-	var top: float = y + px(44)
-	var dot_c: Vector2 = Vector2(size.x / 2.0 - px(60), top + px(14))
-	circle(dot_c, px(11), Kit.RED if st == "recording" else Color("#7f1d1d"), true)
-	if st == "":
-		circle(dot_c, px(11), Color(Kit.RED, 0.8), false, 1.0 * u)
-	hit(Rect2(dot_c - Vector2(px(20), px(20)), Vector2(px(40), px(40))), {"do": "rec"})
-	var el: Variant = v["elapsed"]
-	var verb: String = {"": "tap to record", "recording": "recording", "paused": "paused", "finished": "finished"}.get(st, st)
-	text(Rect2(Vector2(dot_c.x + px(20), top), Vector2(size.x - dot_c.x - px(22), 0)),
-		"%s%s" % ["—" if el == null else "%ds" % int(float(el)), "  " + verb], fpx(12), Kit.INK, false, 1, Kit.bold())
-	text(Rect2(Vector2(dot_c.x + px(20), top + px(18)), Vector2(size.x - dot_c.x - px(22), 0)),
-		"steps %d" % int(v["steps"]), fpx(10), Kit.MUTED, false, 1, Kit.bold())
-	# The trace line with a mark per step.
-	var ly: float = top + px(52)
-	line(Vector2(px(8), ly), Vector2(size.x - px(8), ly), Kit.ACCENT if st == "recording" else Color(Kit.GREY, 0.45), px(1.4),
-		0.0 if st == "recording" else px(4), px(4))
-	var steps: int = int(v["steps"])
-	for k in range(steps):
-		var mx: float = px(8) + (size.x - px(16)) * float(k + 1) / float(maxi(1, steps))
-		line(Vector2(mx, ly - px(10)), Vector2(mx, ly + px(10)), Kit.GOLD, px(1), px(3), px(3))
-		hit(Rect2(Vector2(mx - px(7), ly - px(10)), Vector2(px(14), px(20))), {"do": "mark", "k": k + 1})
-	# What is recorded, in words, then the senses it records.
-	var hint: Rect2 = text(Rect2(Vector2(px(4), ly + px(14)), Vector2(size.x - px(8), 0)), String(v.get("hint", "")), fpx(10), Kit.MUTED, false, 2, Kit.bold())
-	var sx: float = px(4)
-	var sy: float = maxf(ly + px(18), hint.end.y + px(4))
-	for s in v["senses"]:
-		var sn: String = str(s)
-		var w2: float = Kit.width_of(sn, fs, Kit.bold()) + px(12)
-		var r2: Rect2 = Rect2(Vector2(sx, sy), Vector2(w2, px(26)))
-		box(r2, Color(0, 0, 0, 0), Color(Kit.ACCENT, 0.4), 1.0 * u, px(9))
-		text(Rect2(Vector2(sx, r2.get_center().y - Kit.bold().get_height(fs) / 2.0), Vector2(w2, 0)), sn, fs, Kit.ACCENT, true, 1, Kit.bold())
-		hit(r2, {"do": "chip", "sense": sn})
-		sx += w2 + px(4)
-	# Finish / Discard.
-	if st in ["recording", "paused"]:
-		var bw: float = px(80)
-		var by: float = minf(size.y - px(32), sy + px(36))
-		button_at(Rect2(Vector2(size.x / 2.0 - bw - px(4), by), Vector2(bw, px(30))), "Finish", {"do": "teach_finish"})
-		button_at(Rect2(Vector2(size.x / 2.0 + px(4), by), Vector2(bw, px(30))), "Discard", {"do": "teach_discard"})
+func build(data: Dictionary) -> void:
+	var cu: float = cell_unit()
+	var sources: Array = data.get("sources", [])
+	var slots: Array[int] = [4, 3, 2, 1, 6, 5]
+	for i in range(sources.size()):
+		var src: Dictionary = sources[i]
+		_handle(size / 2.0 + Geometry.honeycomb_point(slots[i]) * cu, src.mode, src.name,
+			{"do": "chip", "sense": src.key})
+	var phase: String = data.get("phase", "idle")
+	var review: bool = phase in ["captured", "saving"] or (phase == "failed" and data.get("state") == "finished")
+	var centre
+	if review:
+		_handle(size / 2.0 + Vector2(-24.0, 0) * cu, "dim", "",
+			{} if phase == "saving" else {"do": "teach_discard"})
+		centre = _handle(size / 2.0 + Vector2(24.0, 0) * cu, "outline" if phase == "failed" else "solid", "",
+			{} if phase == "saving" else {"do": "teach_keep"})
+	else:
+		centre = _handle(size / 2.0, "solid" if phase in ["recording", "saved"] else "outline", "",
+			{"do": "rec"}, true)
+		if phase == "recording":
+			centre.fill = Kit.HEX_REC
+		if phase == "saved":
+			centre.fill = Kit.HEX_LIT
+		if phase == "idle" and data.get("allow", false) and not sources.any(func(s): return s.available):
+			centre.word = "Allow"
+			hits[-1].action = {"do": "teach_allow"}
+	centre.show_edges = true
+	if phase == "failed":
+		centre.rim = Kit.RED
+	if phase == "recording":
+		centre.run_edge = int(float(data.get("elapsed", 0.0))) % 6
+	elif phase == "saving":
+		centre.run_edge = int(data.get("pulse", 0))
+	var steps: int = mini(6, int(data.get("steps", 0)))
+	for edge in range(steps):
+		centre.lit_edges.append(edge)
+		var point: Vector2 = centre.points()[edge]
+		items.append({"type": "flare", "c": point, "r": 2.5 * cu,
+			"rect": Rect2(point - Vector2.ONE * 2.5 * cu, Vector2.ONE * 5.0 * cu)})
+
+
+## The kit draws the planned handles; placement happens only in build.
+func _draw() -> void:
+	for item in items:
+		if item.type == "hex":
+			item.handle.draw(self)
+		elif item.type == "flare":
+			draw_circle(item.c, item.r, Kit.EDGE_LIT)
+
+
+func _handle(at: Vector2, mode: String, word: String, action: Dictionary, centre: bool = false):
+	var h = Hex.new()
+	h.centre = at
+	h.u = cell_unit()
+	h.size = Hex.CENTRE if centre else Hex.CELL
+	h.mode = {"solid": Hex.Mode.FILLED, "outline": Hex.Mode.OUTLINED, "dim": Hex.Mode.DIM, "empty": Hex.Mode.DASHED}.get(mode, Hex.Mode.OUTLINED)
+	h.fill = Kit.HEX_SOLID_STRONG
+	h.word = word
+	h.font_px = 7
+	var bounds: Rect2 = Rect2(at - h.size * h.u / 2.0, h.size * h.u)
+	# Whole cells only: the outer shells become visible as the honeycomb pans.
+	for point in [bounds.position, Vector2(bounds.end.x, bounds.position.y), bounds.end, Vector2(bounds.position.x, bounds.end.y)]:
+		if point.distance_to(size / 2.0) > side() / 2.0 - 2.0 * h.u:
+			return h
+	items.append({"type": "hex", "rect": bounds, "handle": h})
+	if not action.is_empty():
+		hit(h.touch_rect(), action)
+	return h
+
+
+func cell_unit() -> float:
+	return minf(u, side() / 210.0)
