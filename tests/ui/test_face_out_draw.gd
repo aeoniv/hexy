@@ -11,7 +11,10 @@ extends SceneTree
 ##   cases     the cut map's 08 cases: empty, allowed, denied, group, step, done, again
 ##   pulse     one hexagon brighter at a time: the 01 hexagon (pinch), Reflect (swipe), none for seat and dial
 ##   frame     every mark inside the circle of radius 158 o and inside the panel; no two hexagons touch; no text;
-##             every hit has a tap id the model lists; the real screen hands the panel the size above
+##             every hit has a tap id the model lists, and its WHOLE rectangle (and the 40 px touch it is grown to) lies
+##             inside the map's reach and inside the scene; the size is what the real screen hands 08, read from it
+##   numbers   the honeycomb's places are written in the test from the cut map (cell k at honeycombCell(k) x 1.85), not read from out_cell
+##   (face-l5b) a lit flag or a status the view does not give is a dashed hexagon; out and in with the teaching file
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -21,12 +24,25 @@ const OutPanel = preload("res://ui/out_panel.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Hex = preload("res://ui/hex_handle.gd")
 const Kit = preload("res://ui/kit.gd")
-## The panel's size at the console's two phones: width, height, screen height (u = 1: the scene between the large dials and the chat band).
-const SIZES: Array = [[412.0, 488.0, 840.0], [360.0, 388.0, 740.0]]
+## The console's two phones (screen width, screen height). The panel's size is what the screen hands 08 at each: its column
+## between the large dials band and the chat band, both 176 high (u = 1: a screen smaller than the design phone is laid out 1:1).
+const PHONES: Array = [[412.0, 840.0], [360.0, 740.0]]
+## The honeycomb's places, cell 0 to 18, in the screen model's px at o = 1: the cut map's cell k = honeycombCell(k) x 1.85, worked out
+## by hand from out.ts / honeycomb.ts (x = 30 q, y = 20 sqrt3 (r + q / 2), the shells' walks) and written here, not read from out_cell.
+const HONEY: Array = [Vector2(0.0, 0.0),
+	Vector2(55.50, 32.04), Vector2(0.0, 64.09), Vector2(-55.50, 32.04), Vector2(-55.50, -32.04), Vector2(0.0, -64.09), Vector2(55.50, -32.04),
+	Vector2(111.0, 64.09), Vector2(55.50, 96.13), Vector2(0.0, 128.17), Vector2(-55.50, 96.13), Vector2(-111.0, 64.09), Vector2(-111.0, 0.0),
+	Vector2(-111.0, -64.09), Vector2(-55.50, -96.13), Vector2(0.0, -128.17), Vector2(55.50, -96.13), Vector2(111.0, -64.09), Vector2(111.0, 0.0)]
 
 var failed: bool = false
 var audited: int = 0
 var bad: Array = []
+
+
+## What a ring's receipts hold for the screen model: where they are kept (the teaching file lies beside it).
+class Receipts:
+	extends RefCounted
+	var path: String = ""
 
 
 ## A backend that records its acts and writes setting_set into the drawer.
@@ -34,6 +50,7 @@ class Ring:
 	extends RefCounted
 	var calls: Array = []
 	var drawer: Object = null
+	var receipts: Object = null
 
 	func act(id: String, args: Dictionary) -> Dictionary:
 		calls.append([id, args])
@@ -71,13 +88,31 @@ class Drawer:
 
 func _initialize() -> void:
 	_numbers()
-	for sz in SIZES:
-		_run(float(sz[0]), float(sz[1]), 1.0)
+	for ph in PHONES:
+		var handed: Vector2 = _handed(float(ph[0]), float(ph[1]))
+		check(handed.is_equal_approx(Vector2(float(ph[0]), float(ph[1]) - 2.0 * Frame.CHAT_BAND)),
+			"the screen hands 08 the column between the large dials and the chat band: %s at %dx%d" % [str(handed), int(ph[0]), int(ph[1])])
+		_run(handed.x, handed.y, 1.0)
 	_run(533.6, 700.0, 1.295)
 	_screen_run()
 	_input_run()
-	check(bad.is_empty() and audited > 150, "every mark lies inside the circle of radius 158 o and the panel, no two hexagons touch, there is no text, and every hit has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
+	_missing_run()
+	check(bad.is_empty() and audited > 150, "every mark lies inside the circle of radius 158 o and the panel, no two hexagons touch, there is no text, and every hit (whole rectangle) has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
 	quit(1 if failed else 0)
+
+
+## What the real screen hands 08 at a phone's size: the panel's size.
+func _handed(sw: float, sh: float) -> Vector2:
+	var m = _model()
+	var s: Control = ScreenScript.new()
+	root.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.position = Vector2.ZERO
+	s.size = Vector2(sw, sh)
+	s.call("bind", m)
+	var size_now: Vector2 = (s.get("out") as Control).size
+	s.free()
+	return size_now
 
 
 # --- helpers -------------------------------------------------------------------------------------
@@ -159,12 +194,19 @@ func _audit(f, tag: String) -> void:
 		for j in range(i + 1, hx.size()):
 			if not Geometry2D.intersect_polygons(hx[i]["hex"].points(), hx[j]["hex"].points()).is_empty():
 				bad.append("%s hexes %d and %d touch" % [tag, i, j])
+	var reach_box: Rect2 = Rect2(c - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
+	var scene: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	for h: Dictionary in f.hits:
 		var a: Dictionary = h["action"]
+		var r: Rect2 = h["rect"]
 		if not OutModel.TAPS.has(String(a.get("do", ""))):
 			bad.append("%s hit %s" % [tag, str(a)])
-		if (h["rect"] as Rect2).get_center().distance_to(c) > reach:
-			bad.append("%s hit out %s" % [tag, str(a)])
+		# The whole rectangle, and the touch it is grown to (at least 40 px), inside the map's reach and the scene.
+		var touch: Rect2 = r.grow(maxf(0.0, (40.0 * f.u - minf(r.size.x, r.size.y)) / 2.0))
+		if not reach_box.encloses(r) or not reach_box.encloses(touch):
+			bad.append("%s hit rect out of reach %s %s" % [tag, str(a), str(r)])
+		if not scene.encloses(r) or not scene.encloses(touch):
+			bad.append("%s hit rect out of the scene %s %s" % [tag, str(a), str(r)])
 		if f.hit_at((h["rect"] as Rect2).get_center()) != a:
 			bad.append("%s hit does not land on itself %s" % [tag, str(a)])
 
@@ -205,6 +247,13 @@ func _numbers() -> void:
 				if best * s <= 4.0:
 					gap = false
 	check(apart and gap, "console 17: all 19 cells are more than 60 apart and a gap over 4 o separates any two hexagons")
+	# The honeycomb's places are the cut map's, written out above (cell 0..18), at the drawing's pitch 64.09.
+	var honey_ok: bool = HONEY.size() == 19
+	for j in range(19):
+		if not _near(OutPanel.out_cell(j), HONEY[j], 0.02):
+			honey_ok = false
+	check(honey_ok and absf(HONEY[1].distance_to(HONEY[2]) - 64.09) < 0.02 and absf(HONEY[9].length() - 128.17) < 0.02,
+		"the honeycomb's 19 places equal the cut map's numbers written in the test (pitch 64.09, the farthest cell 128.17)")
 	# Opposite cube faces occupy opposite cells; the first view lies above the centre... (console 18).
 	var opp: bool = true
 	for pr in [[0, 5], [1, 3], [2, 4]]:
@@ -304,6 +353,7 @@ func _run(w: float, h: float, u: float) -> void:
 	_open_groups(w, h, u, tag)
 	_cases(w, h, u, tag)
 	_pulse_run(w, h, u, tag)
+	_out_in_run(w, h, u, tag)
 
 
 ## Each group through its hit: the name in the centre, the cells on the honeycomb, the centre closes it.
@@ -337,13 +387,13 @@ func _open_groups(w: float, h: float, u: float, tag: String) -> void:
 		check(hx.size() == 1 + cells.size() and f.hits.size() == hx.size() and _circles(f).size() == 2, "%s opened: the name and its %d cells in place of the two rings at %s" % [String(slots[i]["word"]), cells.size(), tag])
 		var pos_ok: bool = _near(_centre_of(f, 0), c) and int(hx[0]["mode"]) == Hex.Mode.FILLED and String(hx[0]["word"]) == String(slots[i]["word"]).substr(0, 8)
 		for j in range(cells.size()):
-			pos_ok = pos_ok and _near(_centre_of(f, 1 + j), c + OutPanel.out_cell(j + 1) * k)
+			pos_ok = pos_ok and _near(_centre_of(f, 1 + j), c + HONEY[j + 1] * k)
 		check(pos_ok, "%s opened: its name solid in the centre, cell j on the kit's honeycomb at %s" % [String(slots[i]["word"]), tag])
 		check(_pulses(f).is_empty(), "no pulse inside an opened group at %s" % tag)
 		# Every cell through its hit: a tap id the model lists, the map still audited after it.
 		for j in range(cells.size()):
 			var key: String = String(cells[j]["key"])
-			var cell_hit: Dictionary = _press(m, f, c + OutPanel.out_cell(j + 1) * k, 7000 + 10 * i + j, tag)
+			var cell_hit: Dictionary = _press(m, f, c + HONEY[j + 1] * k, 7000 + 10 * i + j, tag)
 			total += 1
 			if cell_hit != {"do": "cell", "key": key}:
 				bad.append("%s %s cell %s hit %s" % [tag, String(slots[i]["word"]), key, str(cell_hit)])
@@ -386,7 +436,7 @@ func _cases(w: float, h: float, u: float, tag: String) -> void:
 	var modes: Array = _hexes(f).map(func(it): return int(it["mode"]))
 	check(modes == [Hex.Mode.FILLED, Hex.Mode.DASHED, Hex.Mode.OUTLINED, Hex.Mode.FILLED, Hex.Mode.DASHED, Hex.Mode.OUTLINED, Hex.Mode.OUTLINED],
 		"case empty: Permissions opens with nothing allowed: no reader dashed, unasked outlined, built in solid, Allow all outlined at %s" % tag)
-	_press(m, f, c + OutPanel.out_cell(2) * k, 6100, tag)
+	_press(m, f, c + HONEY[2] * k, 6100, tag)
 	check(rg.count("allow_all") == 1 and rg.calls.size() == 1, "case empty: the hit on an unasked permission leads to the one Allow all at %s" % tag)
 	f.free()
 	# allowed: five granted.
@@ -404,7 +454,7 @@ func _cases(w: float, h: float, u: float, tag: String) -> void:
 	var fd = _panel(md, w, h, u, tag)
 	_press(md, fd, slot_of.call("Permissions"), 6000, tag)
 	check(int(_hexes(fd)[1]["mode"]) == Hex.Mode.DIM, "case denied: Camera is dim at %s" % tag)
-	_press(md, fd, c + OutPanel.out_cell(1) * k, 6100, tag)
+	_press(md, fd, c + HONEY[1] * k, 6100, tag)
 	check(String(md.chat_line(6100)["text"]).contains("Android Settings > Apps > Hexy > Permissions") and rd.count("open_settings") == 1 and int(_hexes(fd)[1]["mode"]) == Hex.Mode.DIM,
 		"case denied: the hit says where to grant it, opens Android's page and Camera stays dim at %s" % tag)
 	fd.free()
@@ -416,8 +466,8 @@ func _cases(w: float, h: float, u: float, tag: String) -> void:
 	var gh: Array = _hexes(fg)
 	check(gh.size() == 3 and int(gh[1]["mode"]) == Hex.Mode.DASHED and int(gh[2]["mode"]) == Hex.Mode.DASHED and String(gh[1]["word"]) == "Motion" and String(gh[2]["word"]) == "Reduce",
 		"case group: Screen opens with Motion and Reduce, dashed (no row) at %s" % tag)
-	_press(mg, fg, c + OutPanel.out_cell(1) * k, 6100, tag)
-	_press(mg, fg, c + OutPanel.out_cell(2) * k, 6200, tag)
+	_press(mg, fg, c + HONEY[1] * k, 6100, tag)
+	_press(mg, fg, c + HONEY[2] * k, 6200, tag)
 	check(rs.calls.is_empty() and mg.settings.is_empty(), "case group: a touch on a dashed cell does nothing at %s" % tag)
 	fg.free()
 	# step: Dials, delta .15 -> .16 on a drawer that has the row (the real drawer has none: dashed).
@@ -430,7 +480,7 @@ func _cases(w: float, h: float, u: float, tag: String) -> void:
 	_press(mt, ft, slot_of.call("Dials"), 6000, tag)
 	var cell_k: int = 4
 	var level0: float = float(_hexes(ft)[cell_k]["level"])
-	_press(mt, ft, c + OutPanel.out_cell(cell_k) * k, 6100, tag)
+	_press(mt, ft, c + HONEY[cell_k] * k, 6100, tag)
 	var level1: float = float(_hexes(ft)[cell_k]["level"])
 	check(absf(level0 - 0.75) < 1e-6 and absf(level1 - 0.8) < 1e-6 and absf(float(dr.values["delta"]) - 0.16) < 1e-9 and String(mt.chat_line(6100)["text"]) == "Hexy · delta: 0.16",
 		"case step: Dials -> delta .15 -> .16, the hexagon filled to 75%% then 80%%, chat \"delta: 0.16\" at %s" % tag)
@@ -471,10 +521,12 @@ func _pulse_run(w: float, h: float, u: float, tag: String) -> void:
 	check(ps.size() == 1 and String(ps[0]["word"]) == "Reflect", "pulse: after the pinch the swipe brightens Reflect, only it at %s" % tag)
 	OutModel.learned(m, "swipe")
 	f.show_view(m.face_view(8), f.u)
-	check(_pulses(f).is_empty() and String(m.face_view(8)["map"]["teach"]) == "seat", "pulse: seat has no hexagon on 08 (the next name is kept for the seats) at %s" % tag)
+	check(_pulses(f).is_empty() and String(m.face_view(8)["map"]["teach"]) == "" and not OutModel.seen_teaching(m).has("seat"),
+		"pulse: seat and dial have no handle on 08 and are not next while nothing draws them: no pulse, nothing recorded as next at %s" % tag)
 	OutModel.learned(m, "seat")
+	OutModel.learned(m, "dial")
 	f.show_view(m.face_view(8), f.u)
-	check(_pulses(f).is_empty() and String(m.face_view(8)["map"]["teach"]) == "dial", "pulse: dial has none either at %s" % tag)
+	check(_pulses(f).is_empty() and OutModel.seen_teaching(m).size() == 4, "pulse: seat and dial learned where their handle is (the frame's taps) are kept; no pulse on 08 at %s" % tag)
 	f.free()
 	# Used once, it ends: the touch on the pulsing hexagon.
 	var m2 = _model()
@@ -488,21 +540,86 @@ func _pulse_run(w: float, h: float, u: float, tag: String) -> void:
 	f3.free()
 
 
+func _ring_at(path: String) -> Object:
+	var r := Receipts.new()
+	r.path = path
+	var rg := Ring.new()
+	rg.receipts = r
+	return rg
+
+
+func _forget(path: String) -> void:
+	for suffix in ["", ".bak", ".tmp"]:
+		var f: String = ProjectSettings.globalize_path(path + OutModel.TEACHING_SUFFIX + suffix)
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+
+
+## Out and in with the teaching file: a pinch out on 01 opens 08 with the pinch pulse on the 01 hexagon; a pinch in leaves; the
+## touch on the lit hexagon (the move in) ends the pinch pulse for good and the swipe pulse lights Reflect; a restart keeps both.
+func _out_in_run(w: float, h: float, u: float, tag: String) -> void:
+	var path: String = "user://face_l5b_draw_teaching"
+	_forget(path)
+	var c: Vector2 = Vector2(w, h) / 2.0
+	var k: float = OutPanel.out_scale(w / u) * u
+	var m = ScreenModel.new()
+	m.ring = _ring_at(path)
+	m.update(Fakes.nothing(), 0)
+	check(m.state == 1 and m.pinch("out", 100) and m.state == 8, "out: a pinch out on 01 opens 08 at %s" % tag)
+	var f = _panel(m, w, h, u, tag)
+	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Hexy" and _near(_centre_of(f, 0), c), "out: the pinch pulse is on the 01 hexagon at the centre at %s" % tag)
+	check(m.pinch("in", 200) and m.state == 1, "in: a pinch in returns to 01 at %s" % tag)
+	m.pinch("out", 300)
+	f.show_view(m.face_view(8), f.u)
+	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Hexy", "out again: the pulse waits, a pinch gesture is not told from the handle by the model (asked of the shell) at %s" % tag)
+	var a: Dictionary = _press(m, f, c, 400, tag)
+	check(a == {"do": "view", "n": 1} and m.state == 1 and String(m.chat_line(400)["text"]) == "Hexy · Pinch moves in and out.", "in, by the lit 01 hexagon: the move in, the pinch's sentence once at %s" % tag)
+	m.pinch("out", 500)
+	f.show_view(m.face_view(8), f.u)
+	var ps: Array = _pulses(f)
+	check(m.state == 8 and ps.size() == 1 and String(ps[0]["word"]) == "Reflect" and _near((ps[0]["hex"]).centre, c + Vector2(-32.5, 56.29) * k, 0.05), "out once more: the swipe pulse is on Reflect, lower left of the centre at %s" % tag)
+	f.free()
+	# A restart (a new model and ring on the same receipts): the pinch is not asked again, out, in and out.
+	var m2 = ScreenModel.new()
+	m2.ring = _ring_at(path)
+	m2.update(Fakes.nothing(), 0)
+	m2.pinch("out", 100)
+	var f2 = _panel(m2, w, h, u, tag)
+	var ps2: Array = _pulses(f2)
+	check(ps2.size() == 1 and String(ps2[0]["word"]) == "Reflect", "restart, out: the swipe pulse is on Reflect, the pinch is kept as seen at %s" % tag)
+	m2.pinch("in", 200)
+	m2.pinch("out", 300)
+	f2.show_view(m2.face_view(8), f2.u)
+	check(_pulses(f2).size() == 1 and String(_pulses(f2)[0]["word"]) == "Reflect", "restart, in and out again: the same at %s" % tag)
+	var b: Dictionary = _press(m2, f2, c + Vector2(-32.5, 56.29) * k, 400, tag)
+	check(b == {"do": "view", "n": 7} and m2.state == 7 and String(m2.chat_line(400)["text"]) == "Hexy · Swipe turns Hexy between six views.", "the touch on the lit Reflect is the swipe's move: its sentence once at %s" % tag)
+	f2.free()
+	var m3 = ScreenModel.new()
+	m3.ring = _ring_at(path)
+	m3.update(Fakes.nothing(), 0)
+	m3.pinch("out", 100)
+	var f3 = _panel(m3, w, h, u, tag)
+	check(_pulses(f3).is_empty() and m3.state == 8, "restart again: both seen, no pulse on 08 (the seat and dial wait for their own handles) at %s" % tag)
+	f3.free()
+	_forget(path)
+
+
 # --- the real screen ----------------------------------------------------------------------------------------
 
 ## The screen hands the panel the scene's size, and a touch on the panel is the model's.
 func _screen_run() -> void:
-	for sz in SIZES:
+	for ph in PHONES:
 		var m = _model()
 		var s: Control = ScreenScript.new()
 		root.add_child(s)
 		s.set_anchors_preset(Control.PRESET_TOP_LEFT)
 		s.position = Vector2.ZERO
-		s.size = Vector2(float(sz[0]), float(sz[2]))
+		s.size = Vector2(float(ph[0]), float(ph[1]))
 		s.call("bind", m)
 		var out: Control = s.get("out")
-		var tag: String = "screen %dx%d" % [int(sz[0]), int(sz[2])]
-		check(out.visible and out.size.is_equal_approx(Vector2(float(sz[0]), float(sz[1]))) and out.position.is_equal_approx(Vector2(0.0, 176.0)), "the screen hands 08 the scene between the large dials and the chat band: %s at %s" % [str(out.size), tag])
+		var tag: String = "screen %dx%d" % [int(ph[0]), int(ph[1])]
+		check(out.visible and out.size.is_equal_approx(Vector2(float(ph[0]), float(ph[1]) - 2.0 * Frame.CHAT_BAND)) and out.position.is_equal_approx(Vector2(0.0, Frame.CHAT_BAND)),
+			"the screen hands 08 the scene between the large dials and the chat band: %s at %s" % [str(out.size), tag])
 		var k: float = out.call("map_scale")
 		var c: Vector2 = out.size / 2.0
 		_audit(out, tag)
@@ -554,6 +671,39 @@ func _input_run() -> void:
 	f._gui_input(miss_up)
 	check(got.is_empty() and f.mouse_filter == Control.MOUSE_FILTER_STOP, "a tap on no cell sends nothing, and the panel takes the touch itself")
 	f.free()
+
+
+## A view that does not give a lit flag or a status is drawn dashed, never outlined or solid by default.
+func _missing_run() -> void:
+	for wh in [[412.0, 488.0], [360.0, 388.0]]:
+		var tag: String = "missing %dx%d" % [int(wh[0]), int(wh[1])]
+		var f = OutPanel.new()
+		root.add_child(f)
+		f.size = Vector2(float(wh[0]), float(wh[1]))
+		var m = _model()
+		var v: Dictionary = (m.face_view(8) as Dictionary).duplicate(true)
+		(v["map"]["centre"] as Dictionary).erase("lit")
+		(v["map"]["views"][0] as Dictionary).erase("lit")
+		f.show_view(v, 1.0)
+		_audit(f, tag)
+		var hx: Array = _hexes(f)
+		check(int(hx[0]["mode"]) == Hex.Mode.DASHED and int(hx[1]["mode"]) == Hex.Mode.DASHED and int(hx[2]["mode"]) == Hex.Mode.OUTLINED,
+			"a view with no lit flag draws that hexagon dashed, the others as they are at %s" % tag)
+		var v2: Dictionary = (_model({"records": []}).face_view(8) as Dictionary).duplicate(true)
+		v2["map"]["open"] = "Memory"
+		v2["map"]["centre"] = {"word": "Memory", "lit": true}
+		v2["map"]["cells"] = [{"key": "x", "label": "X", "word": "X"}, {"key": "y", "label": "Y", "word": "Y", "status": "bogus"}]
+		f.show_view(v2, 1.0)
+		_audit(f, tag)
+		var hy: Array = _hexes(f)
+		check(hy.size() == 3 and int(hy[1]["mode"]) == Hex.Mode.DASHED and int(hy[2]["mode"]) == Hex.Mode.DASHED, "a cell with no status, or one the panel does not know, is dashed at %s" % tag)
+		var v3: Dictionary = {"kind": "settings", "map": {}}
+		f.show_view(v3, 1.0)
+		check(f.items.is_empty() and f.hits.is_empty(), "a view with no map draws nothing at %s" % tag)
+		var v4: Dictionary = {"kind": "settings", "map": {"views": [], "slots": []}}
+		f.show_view(v4, 1.0)
+		check(f.items.is_empty() and f.hits.is_empty(), "a map that does not say whether a group is open draws nothing at %s" % tag)
+		f.free()
 
 
 func check(ok: bool, label: String) -> void:

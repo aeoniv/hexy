@@ -107,6 +107,8 @@ func build(v: Dictionary) -> void:
 	if not (map is Dictionary) or size.x < 1.0 or size.y < 1.0:
 		return
 	var m: Dictionary = map
+	if not (m.get("open") is String):
+		return
 	var k: float = map_scale()
 	var c: Vector2 = size / 2.0
 	var gw: float = maxf(1.0, k)
@@ -115,11 +117,11 @@ func build(v: Dictionary) -> void:
 	var centre: Dictionary = m.get("centre", {})
 	var teach: String = String(m.get("teach", ""))
 	if String(m.get("open", "")) == "":
-		_hex(c, k, {"status": "on" if bool(centre.get("lit", false)) else "off", "word": String(centre.get("word", "")), "level": -1.0, "count": 0},
+		_hex(c, k, {"status": _lit_status(centre.get("lit")), "word": String(centre.get("word", "")), "level": -1.0, "count": 0},
 			{"do": "view", "n": 1}, teach == "pinch")
 		for vw in m.get("views", []):
 			var i: int = int(vw["n"]) - 2
-			_hex(c + out_ring(i, 6) * k, k, {"status": "on" if bool(vw["lit"]) else "off", "word": String(vw["word"]), "level": -1.0, "count": 0},
+			_hex(c + out_ring(i, 6) * k, k, {"status": _lit_status(vw.get("lit")), "word": String(vw["word"]), "level": -1.0, "count": 0},
 				{"do": "view", "n": int(vw["n"])}, teach == "swipe" and int(vw["n"]) == 7)
 		for slot in m.get("slots", []):
 			var act: Dictionary = {"do": "teach"} if bool(slot["teach"]) else {"do": "group", "group": String(slot["group"])}
@@ -132,6 +134,13 @@ func build(v: Dictionary) -> void:
 		_hex(c + out_cell(j + 1) * k, k, cell, {"do": "cell", "key": String(cell["key"])}, false)
 
 
+## A lit flag as a status: solid when lit, outline when not, dashed when the view does not say.
+static func _lit_status(lit: Variant) -> String:
+	if not (lit is bool):
+		return "dashed"
+	return "on" if bool(lit) else "off"
+
+
 ## One hexagon of the kit at `at`: its status and word, its level and count, its touch.
 func _hex(at: Vector2, k: float, cell: Dictionary, action: Dictionary, pulse: bool) -> void:
 	var h: Variant = Hex.new()
@@ -140,17 +149,18 @@ func _hex(at: Vector2, k: float, cell: Dictionary, action: Dictionary, pulse: bo
 	h.u = k
 	h.font_px = word_px(k)
 	h.word = fit_word(String(cell.get("word", "")), WORD_PX, 54.0 * k)
-	match String(cell.get("status", "off")):
+	match String(cell.get("status", "dashed")):
 		"on":
 			h.mode = Hex.Mode.FILLED
 			h.fill = Kit.HEX_SOLID_STRONG if pulse else Kit.HEX_SOLID
 		"dim":
 			h.mode = Hex.Mode.DIM
-		"dashed":
-			h.mode = Hex.Mode.DASHED
+		"off":
+			h.mode = Hex.Mode.OUTLINED
 			h.well = true
 		_:
-			h.mode = Hex.Mode.OUTLINED
+			# dashed, and any status the view does not know: a value the panel is not given is absent
+			h.mode = Hex.Mode.DASHED
 			h.well = true
 	var level: float = float(cell.get("level", -1.0))
 	if level >= 0.0 and h.mode == Hex.Mode.OUTLINED:

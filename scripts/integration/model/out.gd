@@ -29,10 +29,17 @@ extends RefCounted
 ## cell again by its key, so the face keeps no state), teach (the guide: the
 ## pulse starts again). Allow all stays the one requester: a permission cell that
 ## is unasked leads to the act allow_all, a refused one to Android's page.
-## TEACHING (cut map O11, O12): the names seen are in `m.settings["teaching"]`;
-## learned() says each sentence once. The touches that use a thing on 08 call it
-## (the 01 hexagon is the pinch's move, a view hexagon the swipe's); a real pinch,
+## TEACHING (cut map O11, O12, number 25): four steps, pinch, swipe, seat, dial, one pulse at a time,
+## each sentence said once. The names seen are kept in `m.settings["teaching"]` and, when the host has
+## a ring, in a file beside the ring's receipts through the safe write (teaching_path), so they survive
+## a restart. A step is "next" (the pulse) only if a handle draws it (DRAWN): 08 draws the pinch (the 01
+## hexagon) and the swipe (Reflect); the seat and the dial are taught where their handle is, which is the
+## frame's: next_teaching() is what it reads, learned() what its tap calls. The touches on 08 that use a
+## thing call learned (the 01 hexagon is the pinch's move, a view hexagon the swipe's); a real pinch,
 ## a swipe, a seat tap and a dial tap are screen_model.gd's to call it (asked).
+
+## The crash-safe JSON writer of the port (the birth and the wallet are kept with it).
+const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 
 ## The host's meta that holds the birth entry waiting for the chat's next text.
 const META: String = "face_l5_08"
@@ -86,6 +93,17 @@ const TEACHING_LINES: Dictionary = {
 	"seat": "A seat reads the human and Hexy senses.", "dial": "A dial reads the distance between two figures.",
 }
 const TEACHING_KEY: String = "teaching"
+## The steps whose handle is drawn by now: only these are ever "next" (the pulse). A step
+## that is next and drawn nowhere would stall the guide with nothing lit. 08 draws the pinch
+## (the 01 hexagon) and the swipe (Reflect); the seat and the dial are taught where their
+## handle is, the frame's seats and the dials' band: whoever draws those two pulses adds
+## "seat" and "dial" here (see the report, "Asked of another lane").
+const DRAWN: PackedStringArray = ["pinch", "swipe"]
+## The file that keeps the names seen, beside the ring's receipts (as the birth is): kind and version.
+const TEACHING_KIND: String = "hexy.teaching"
+const TEACHING_SUFFIX: String = ".teaching.json"
+## The host's meta that says the file was read (once, when the ring is there).
+const META_LOADED: String = "face_l5_08_teaching"
 const TEACH_AGAIN: String = "Teaching started again."
 const REFUSED: String = "%s: refused by the system; grant in Android Settings > Apps > Hexy > Permissions."
 
@@ -184,27 +202,70 @@ static func map_view(m: Object) -> Dictionary:
 
 # --- teaching (cut map O11, O12) ----------------------------------------------------------
 
+## Where the names seen are kept: beside the ring's receipts, as the birth is
+## (`<receipts path>.teaching.json`); "" when there is no ring (a test without one, the
+## first frames of the app): then they are kept in `m.settings` for the launch only.
+static func teaching_path(m: Object) -> String:
+	var r: Variant = m.ring
+	if r == null or not is_instance_valid(r):
+		return ""
+	var rc: Variant = (r as Object).get("receipts")
+	if rc == null:
+		return ""
+	var p: Variant = (rc as Object).get("path")
+	return (String(p) + TEACHING_SUFFIX) if p is String and String(p) != "" else ""
+
+
+## The file read into `m.settings` once, when the ring is there; a file that is missing or
+## does not read leaves the names empty (the pulses show again: nothing is lost but a lesson).
+static func _load_teaching(m: Object) -> void:
+	var path: String = teaching_path(m)
+	if path == "" or m.has_meta(META_LOADED):
+		return
+	m.set_meta(META_LOADED, true)
+	if m.settings.has(TEACHING_KEY):
+		return
+	var got: Dictionary = SafeWriteScript.read_json(path)
+	var doc: Variant = got.get("value")
+	if not bool(got.get("ok", false)) or not (doc is Dictionary) or String((doc as Dictionary).get("kind", "")) != TEACHING_KIND or not ((doc as Dictionary).get("seen") is Array):
+		return
+	var names: Array = []
+	for t in (doc as Dictionary)["seen"]:
+		if t is String and TEACHING.has(String(t)) and not names.has(String(t)):
+			names.append(String(t))
+	m.settings[TEACHING_KEY] = names
+
+
+## The names seen, written through the safe write (no ring: nothing written).
+static func _save_teaching(m: Object) -> void:
+	var path: String = teaching_path(m)
+	if path != "":
+		SafeWriteScript.write_json(path, {"kind": TEACHING_KIND, "v": 1, "seen": Array(seen_teaching(m))})
+
+
 ## The names seen so far, in the order they were learned.
 static func seen_teaching(m: Object) -> PackedStringArray:
+	_load_teaching(m)
 	var out: PackedStringArray = PackedStringArray()
 	var v: Variant = m.settings.get(TEACHING_KEY)
 	if v is Array:
 		for t in v:
-			if TEACHING.has(String(t)) and not out.has(String(t)):
+			if t is String and TEACHING.has(String(t)) and not out.has(String(t)):
 				out.append(String(t))
 	return out
 
 
-## The next name not seen (the pulse), "" when all four are.
+## The next name not seen whose handle is drawn (the pulse), "" when there is none.
 static func next_teaching(m: Object) -> String:
 	var seen: PackedStringArray = seen_teaching(m)
 	for t in TEACHING:
-		if not seen.has(t):
+		if not seen.has(t) and DRAWN.has(t):
 			return t
 	return ""
 
 
-## A name used: its sentence the first time, "" after (and for a name not taught).
+## A name used: its sentence the first time, "" after (and for a name not taught). It is
+## kept for the next launch.
 static func learned(m: Object, name: String) -> String:
 	if not TEACHING.has(name):
 		return ""
@@ -213,12 +274,15 @@ static func learned(m: Object, name: String) -> String:
 		return ""
 	seen.append(name)
 	m.settings[TEACHING_KEY] = Array(seen)
+	_save_teaching(m)
 	return String(TEACHING_LINES[name])
 
 
-## The guide: the four pulses start again.
+## The guide: the four pulses start again (the file says so too).
 static func restart_teaching(m: Object) -> void:
+	_load_teaching(m)
 	m.settings.erase(TEACHING_KEY)
+	_save_teaching(m)
 
 
 # --- the settings of a group, as cells -------------------------------------------------------
@@ -245,6 +309,26 @@ static func _cell(key: String, label: String, status: String, line: String = "",
 	return c
 
 
+## A number the tick holds: a finite int or float, else null (absent). Never a default.
+static func _num(v: Variant) -> Variant:
+	if v is int or (v is float and is_finite(float(v))):
+		return v
+	return null
+
+
+## A count the tick holds: a whole number, 0 or more, else null (absent).
+static func _count(v: Variant) -> Variant:
+	var n: Variant = _num(v)
+	if n == null or float(n) < 0.0 or float(n) != floorf(float(n)):
+		return null
+	return int(n)
+
+
+## A text the tick holds: not empty, else null (absent).
+static func _text(v: Variant) -> Variant:
+	return String(v) if v is String and String(v) != "" else null
+
+
 ## A setting of the drawing as a cell. With a held value: a bool is a solid / outline
 ## cell, a number with a row a stepped cell (its level), a string with choices a
 ## choice. Without one the app holds no value: dashed, no line, it does nothing.
@@ -261,7 +345,8 @@ static func _setting_cell(m: Object, key: String, label: String, word: String = 
 		c["kind"] = "toggle"
 		c["status"] = "on" if bool(v) else "off"
 		c["value"] = v
-	elif (v is int or v is float) and t in ["int", "float"] and float(row.get("max", 0.0)) > float(row.get("min", 0.0)):
+	elif _num(v) != null and t in ["int", "float"] and _num(row.get("min")) != null and _num(row.get("max")) != null and _num(row.get("step")) != null \
+			and float(row["max"]) > float(row["min"]):
 		var mn: float = float(row["min"])
 		var mx: float = float(row["max"])
 		c["kind"] = "step"
@@ -270,7 +355,7 @@ static func _setting_cell(m: Object, key: String, label: String, word: String = 
 		c["level"] = fill_level(float(v), mn, mx)
 		c["min"] = mn
 		c["max"] = mx
-		c["step"] = eff_step(mn, mx, float(row.get("step", 1.0)))
+		c["step"] = eff_step(mn, mx, float(row["step"]))
 		c["type"] = t
 	elif v is String and (t == "enum" or not choices.is_empty()):
 		var opts: Array = (row.get("options", []) as Array) if t == "enum" else choices
@@ -311,8 +396,9 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			var addons: Variant = m.tick.get("addons")
 			if addons is Array:
 				for a in addons:
-					if a is Dictionary:
-						out.append(_addon_cell(a as Dictionary))
+					var ac: Dictionary = _addon_cell(a) if a is Dictionary else {}
+					if not ac.is_empty():
+						out.append(ac)
 			else:
 				out.append(_cell("addons", "", "dashed", "add-ons: the phone does not list them yet"))
 		"Connect":
@@ -326,8 +412,9 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			var peers: Variant = m.tick.get("peers")
 			if peers is Array:
 				for p in peers:
-					if p is Dictionary and out.size() < MAX_CELLS:
-						out.append(_peer_cell(p as Dictionary))
+					var pc: Dictionary = _peer_cell(p) if p is Dictionary else {}
+					if not pc.is_empty() and out.size() < MAX_CELLS:
+						out.append(pc)
 		"Voice and words":
 			out.append(_setting_cell(m, "voice", "Voice"))
 			out.append(_qwen_cell(m))
@@ -393,34 +480,50 @@ static func _permission_cells(m: Object) -> Array[Dictionary]:
 	return out
 
 
-## An installed add-on: on when it reads, outline when switched off, dashed when its loader refused it or it has no sensor.
+## An installed add-on: on when it reads, outline when switched off, dashed when its loader refused
+## it, it has no sensor, or the tick does not say whether it reads. No id, no cell.
 static func _addon_cell(a: Dictionary) -> Dictionary:
-	var id: String = String(a.get("id", ""))
-	var on: bool = bool(a.get("on", false))
-	var missing: Array = a.get("missing", []) if a.get("missing") is Array else []
-	var why: String = "" if a.get("why") == null else String(a["why"])
-	var status: String = "on" if on else ("dashed" if not missing.is_empty() or why.contains("refused") else "off")
-	return _cell("addon:" + id, id.trim_prefix("hexy_"), status, "%s: %s%s" % [id, "on" if on else "off", (" · " + why) if why != "" else ""],
-		{"kind": "read"})
+	var id: Variant = _text(a.get("id"))
+	if id == null:
+		return {}
+	var on: Variant = a.get("on")
+	var missing: Variant = a.get("missing")
+	var why: String = String(a["why"]) if a.get("why") is String else ""
+	var status: String = "dashed"
+	if on is bool:
+		if bool(on):
+			status = "on"
+		elif missing is Array and (missing as Array).is_empty() and not why.contains("refused"):
+			status = "off"
+	var state: String = ("on" if bool(on) else "off") if on is bool else "not held"
+	return _cell("addon:" + String(id), String(id).trim_prefix("hexy_"), status, "%s: %s%s" % [String(id), state, (" · " + why) if why != "" else ""])
 
 
-## Mesh: on when it runs; unasked is a handle to Allow all; not held is dashed.
+## Mesh: on when it runs; unasked is a handle to Allow all; no state on the tick is dashed.
 static func _mesh_cell(m: Object) -> Dictionary:
 	var mesh: Dictionary = m._dict("mesh")
-	if mesh.is_empty():
+	var state: Variant = _text(mesh.get("state"))
+	if state == null:
 		return _cell("mesh", "Link", "dashed", "mesh: the phone does not know yet")
-	var why: String = "" if mesh.get("why") == null else String(mesh["why"])
-	var line: String = "mesh: %s%s" % [String(mesh.get("state", "")), (" · " + why) if why != "" else ""]
-	return _cell("mesh", "Link", "on" if String(mesh.get("state", "")) == "on" else "off", line, {"kind": "mesh", "allow": bool(mesh.get("allow", false))})
+	var why: String = String(mesh["why"]) if mesh.get("why") is String else ""
+	var line: String = "mesh: %s%s" % [String(state), (" · " + why) if why != "" else ""]
+	return _cell("mesh", "Link", "on" if String(state) == "on" else "off", line, {"kind": "mesh", "allow": mesh.get("allow") == true})
 
 
+## A Hexy near: on when linked, outline when only heard, dashed when the tick does not say
+## whether it is linked or how many hops away it is. No id, no cell; no name, its id is its label.
 static func _peer_cell(p: Dictionary) -> Dictionary:
-	var name: String = String(p.get("name", ""))
-	var id: String = String(p.get("id", ""))
-	var label: String = name if name != "" else id
-	var linked: bool = bool(p.get("linked", false))
-	var hops: int = int(p.get("hops", 1)) if p.get("hops") is int or p.get("hops") is float else 1
-	return _cell("peer:" + id, label, "on" if linked else "off", "%s: %s, %d hop%s" % [label, "linked" if linked else "near", hops, "" if hops == 1 else "s"])
+	var id: Variant = _text(p.get("id"))
+	if id == null:
+		return {}
+	var label: String = String(_text(p.get("name"))) if _text(p.get("name")) != null else String(id)
+	var hops: Variant = _count(p.get("hops"))
+	if hops != null and int(hops) < 1:
+		hops = null
+	var linked: Variant = p.get("linked")
+	if not (linked is bool) or hops == null:
+		return _cell("peer:" + String(id), label, "dashed", "%s: %s" % [label, "hops not held" if hops == null else "link not held"])
+	return _cell("peer:" + String(id), label, "on" if bool(linked) else "off", "%s: %s, %d hop%s" % [label, "linked" if bool(linked) else "near", int(hops), "" if int(hops) == 1 else "s"])
 
 
 ## Qwen, the voice: loaded or not (the tick's voice_available); not held is dashed.
@@ -434,22 +537,25 @@ static func _qwen_cell(m: Object) -> Dictionary:
 
 ## A model pack (the word pack, the finder): present is solid; absent is a handle that
 ## starts the download (the act download); while it downloads its level is bytes got of
-## total; failed is dim with the reason. The pack's state is the tick's `packs`.
+## total (none while either is not held); failed is dim and a touch tries again. The pack's
+## state is the tick's packs.
 static func _pack_cell(m: Object, pack: String, label: String) -> Dictionary:
 	var packs: Dictionary = m._dict("packs")
-	var held: String = String(packs[pack]) if packs.has(pack) and packs[pack] != null else ""
+	var held: String = String(packs[pack]) if packs.get(pack) is String else ""
 	var d: Dictionary = m._dict("download")
-	var mine: bool = d.get("pack") != null and String(d.get("pack")) == pack
-	var state: String = String(d.get("state", "")) if mine else ""
-	# `start`: a touch starts the download (the act download says its own answer).
+	var mine: bool = d.get("pack") is String and String(d["pack"]) == pack
+	var state: String = String(d["state"]) if mine and d.get("state") is String else ""
+	# start: a touch starts the download (the act download says its own answer).
 	var c: Dictionary = _cell("pack:" + pack, label, "off", "", {"kind": "pack", "pack": pack, "start": false})
 	if held == "present":
 		c["status"] = "on"
 		c["line"] = "%s pack: present" % pack
 		return c
 	if mine and state in ["downloading", "verifying"]:
-		if d.get("got") != null and d.get("total") != null and int(d["total"]) > 0:
-			c["level"] = clampf(float(d["got"]) / float(d["total"]), 0.0, 1.0)
+		var got: Variant = _count(d.get("got"))
+		var total: Variant = _count(d.get("total"))
+		if got != null and total != null and int(total) > 0:
+			c["level"] = clampf(float(got) / float(total), 0.0, 1.0)
 		c["line"] = "%s: %s%s" % [pack, state, (" %d%%" % int(round(float(c["level"]) * 100.0))) if float(c["level"]) >= 0.0 else ""]
 		return c
 	if mine and state == "failed":
@@ -463,70 +569,88 @@ static func _pack_cell(m: Object, pack: String, label: String) -> Dictionary:
 	return c
 
 
-## Memory: the records, the receipts, export and clear, then what the wallet holds.
+## Memory: the records, the receipts, export and clear, then what the wallet holds. Each
+## count is the tick's; a count the tick does not hold is a dashed cell, not a zero.
 static func _memory_cells(m: Object) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var recs: Array = m._list("records")
-	out.append(_cell("records", "Records", "on" if not recs.is_empty() else "off", "Records: %d" % recs.size(), {"count": mini(recs.size(), COUNT_MAX)}))
-	var rc: Variant = m.tick.get("receipts_count")
-	if rc is int or rc is float:
+	var recs: Variant = m.tick.get("records")
+	if recs is Array:
+		var n: int = (recs as Array).size()
+		out.append(_cell("records", "Records", "on" if n > 0 else "off", "Records: %d" % n, {"count": mini(n, COUNT_MAX)}))
+	else:
+		out.append(_cell("records", "Records", "dashed", "Records: not held yet"))
+	var rc: Variant = _count(m.tick.get("receipts_count"))
+	if rc != null:
 		out.append(_cell("receipts", "Receipts", "on" if int(rc) > 0 else "off", "Receipts: %d" % int(rc), {"count": mini(int(rc), COUNT_MAX)}))
 	else:
 		out.append(_cell("receipts", "Receipts", "dashed", "Receipts: not counted yet"))
-	var has: bool = not recs.is_empty()
-	out.append(_cell("act:export", "Export", "on" if has else "dim", "", {"kind": "act", "item": {"do": "export"}}))
-	out.append(_cell("act:clear", "Clear", "on" if has else "dim", "", {"kind": "act", "item": {"do": "clear"}}))
+	# Export and clear need the records: dashed while they are not held, dim while there are none.
+	var act_status: String = "dashed" if not (recs is Array) else ("on" if not (recs as Array).is_empty() else "dim")
+	out.append(_cell("act:export", "Export", act_status, "", {"kind": "act", "item": {"do": "export"}}))
+	out.append(_cell("act:clear", "Clear", act_status, "", {"kind": "act", "item": {"do": "clear"}}))
 	var w: Variant = m.tick.get("wallet")
-	if w is Dictionary:
-		var holds: Dictionary = (w as Dictionary).get("holds", {}) if (w as Dictionary).get("holds") is Dictionary else {}
-		var balance: int = int((w as Dictionary).get("balance", 0))
-		out.append(_cell("coins", "Coins", "on" if balance > 0 else "off", "Coins: %d" % balance, {"count": mini(balance, COUNT_MAX)}))
-		var sk: int = int(holds.get("skills", 0))
-		out.append(_cell("skills", "Skills", "on" if sk > 0 else "off", "Skills held: %d" % sk, {"count": mini(sk, COUNT_MAX)}))
-		var hrs: int = int(holds.get("history_hours", 0))
-		out.append(_cell("hours", "Hours", "on" if hrs > 0 else "off", "Hours of history: %d" % hrs, {"count": mini(hrs, COUNT_MAX)}))
-	else:
-		for k in [["coins", "Coins"], ["skills", "Skills"], ["hours", "Hours"]]:
-			out.append(_cell(String(k[0]), String(k[1]), "dashed", "%s: no wallet on this phone yet" % String(k[1])))
+	var wd: Dictionary = w if w is Dictionary else {}
+	var holds: Dictionary = wd["holds"] if wd.get("holds") is Dictionary else {}
+	var counted: Array = [["coins", "Coins", _count(wd.get("balance")), "Coins: %d"], ["skills", "Skills", _count(holds.get("skills")), "Skills held: %d"],
+		["hours", "Hours", _count(holds.get("history_hours")), "Hours of history: %d"]]
+	for k in counted:
+		if k[2] == null:
+			out.append(_cell(String(k[0]), String(k[1]), "dashed", "%s: not held" % String(k[1])))
+		else:
+			out.append(_cell(String(k[0]), String(k[1]), "on" if int(k[2]) > 0 else "off", String(k[3]) % int(k[2]), {"count": mini(int(k[2]), COUNT_MAX)}))
 	return out
 
 
 ## Brain: the tier, the pack on the device, then the six needs with their levels.
 static func _brain_cells(m: Object) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var tier: Variant = m.tick.get("tier")
+	var tier: Variant = _text(m.tick.get("tier"))
 	if tier == null:
 		out.append(_cell("tier", "Tier", "dashed", "tier: no brain yet"))
 	else:
 		out.append(_cell("tier", "Tier", "on" if String(tier) == "real" else "off", "tier: " + String(tier)))
 	var packs: Dictionary = m._dict("packs")
-	var pb: String = String(packs["brain"]) if packs.has("brain") and packs["brain"] != null else ""
-	if pb == "":
+	var pb: Variant = _text(packs.get("brain"))
+	if pb == null:
 		out.append(_cell("pack:brain", "Pack", "dashed", ""))
 	else:
-		out.append(_cell("pack:brain", "Pack", "on" if pb == "present" else "off", "brain pack: " + pb, {"kind": "pack", "pack": "brain", "start": pb != "present"}))
+		out.append(_cell("pack:brain", "Pack", "on" if String(pb) == "present" else "off", "brain pack: " + String(pb), {"kind": "pack", "pack": "brain", "start": String(pb) != "present"}))
 	var lv: Array = m._list("levels")
 	if lv.size() != 6:
 		lv = m._list("needs")
 	for i in range(6):
-		var v: Variant = lv[i] if lv.size() == 6 else null
+		var v: Variant = _num(lv[i]) if lv.size() == 6 else null
 		var need: String = String(m.STRUTS[i]["need"])
-		if v is float or v is int:
+		if v != null:
 			out.append(_cell("need:%d" % i, CHEMISTRY[i], "off", "%s: %.2f" % [need, float(v)], {"level": clampf(float(v), 0.0, 1.0)}))
 		else:
 			out.append(_cell("need:%d" % i, CHEMISTRY[i], "dashed", "%s: absent" % need))
 	return out
 
 
-## The birth moment (the tick's `birth`): held is solid and says its figure; absent is
-## dashed and a touch asks for it in the chat (the entry is taken by entry()).
+## A figure and its line as the tick gives them {king_wen 1..64, line 1..6}: [king_wen, line], or
+## null when either is not held.
+static func _figure_of(d: Variant) -> Variant:
+	if not (d is Dictionary):
+		return null
+	var kw: Variant = _count((d as Dictionary).get("king_wen"))
+	var ln: Variant = _count((d as Dictionary).get("line"))
+	if kw == null or ln == null or int(kw) < 1 or int(kw) > 64 or int(ln) < 1 or int(ln) > 6:
+		return null
+	return [int(kw), int(ln)]
+
+
+## The birth moment (the tick's birth): held when it gives its figure and line (solid, it says
+## them, and the design's when that is held too); else dashed, and a touch asks for it in the
+## chat (the entry is taken by entry()).
 static func _birth_cell(m: Object) -> Dictionary:
 	var b: Variant = m.tick.get("birth")
-	if b is Dictionary:
-		var line: String = "Birth: figure %d, line %d" % [int((b as Dictionary).get("king_wen", 0)), int((b as Dictionary).get("line", 0))]
-		var dz: Variant = (b as Dictionary).get("design")
-		if dz is Dictionary:
-			line += " · design figure %d, line %d" % [int((dz as Dictionary).get("king_wen", 0)), int((dz as Dictionary).get("line", 0))]
+	var fig: Variant = _figure_of(b)
+	if fig != null:
+		var line: String = "Birth: figure %d, line %d" % [int(fig[0]), int(fig[1])]
+		var dfig: Variant = _figure_of((b as Dictionary).get("design"))
+		if dfig != null:
+			line += " · design figure %d, line %d" % [int(dfig[0]), int(dfig[1])]
 		return _cell("birth", "Birth", "on", line, {"kind": "birth", "held": true})
 	return _cell("birth", "Birth", "dashed", "Type the birth date, time and UTC offset in the chat.", {"kind": "birth", "held": false})
 
@@ -558,7 +682,9 @@ static func parse_birth(text: String) -> Dictionary:
 ## The chat's next text, taken as the birth entry when a touch on Birth asked for it:
 ## true when it was taken (a text that is not one says what is missing and waits).
 static func entry(m: Object, text: String, now_ms: int) -> bool:
-	var pend: Variant = m.get_meta(META, null)
+	if not m.has_meta(META):
+		return false
+	var pend: Variant = m.get_meta(META)
 	if not (pend is Dictionary) or not bool((pend as Dictionary).get("birth", false)):
 		return false
 	var args: Dictionary = parse_birth(text)
@@ -653,7 +779,8 @@ static func _cell_tap(m: Object, key: String, now_ms: int) -> void:
 			if set_setting(m, cfg3, next, now_ms):
 				m.say("%s: %s" % [String(c["label"]), _shown(setting(m, cfg3))], now_ms)
 		"act":
-			out_act(m, c["item"] as Dictionary, now_ms)
+			if status != "dashed":
+				out_act(m, c["item"] as Dictionary, now_ms)
 		"sense":
 			_sense_tap(m, c, now_ms)
 		"permission":
@@ -749,7 +876,7 @@ static func _group_items(m: Object, g: String) -> Array[Dictionary]:
 		"Brain":
 			out.append({"type": "row", "label": "tier", "sub": "ffbrain: connectome pack or sketch",
 				"value": "—" if m.tick.get("tier") == null else str(m.tick.get("tier"))})
-			out.append({"type": "row", "label": "pack", "sub": str(packs.get("brain", "ffbrain-flywire-v2 hash")),
+			out.append({"type": "row", "label": "pack", "sub": str(packs["brain"]) if packs.get("brain") != null else "",
 				"value": "present" if String(packs.get("brain", "")) == "present" else "—"})
 			out.append({"type": "row", "label": "needs", "sub": "six lines from their cells", "value": "DA · NPF · OA · 5-HT · ACh · Fru"})
 			# The pack on the device: nothing to download.
@@ -774,8 +901,8 @@ static func _group_items(m: Object, g: String) -> Array[Dictionary]:
 					out.append({"type": "act", "label": "open Settings", "do": "open_settings", "sense": m.SENSE_KEYS[i]})
 		"Connect":
 			var mesh: Dictionary = m._dict("mesh")
-			out.append({"type": "row", "label": "mesh", "sub": str(mesh.get("why", "")) if mesh.get("why") != null else "Nearby",
-				"value": str(mesh.get("state", "—"))})
+			out.append({"type": "row", "label": "mesh", "sub": str(mesh["why"]) if mesh.get("why") != null else "Nearby",
+				"value": str(mesh["state"]) if mesh.get("state") != null else "—"})
 			for k in [["mesh.link_after_s", "link after (s)"], ["mesh.link_receipts_per_day", "link receipts a day"], ["mesh.q6_on_wire", "Q6 on the wire"]]:
 				var it: Dictionary = _cfg_item(m, String(k[0]), String(k[1]))
 				if not it.is_empty():

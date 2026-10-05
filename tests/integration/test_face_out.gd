@@ -7,6 +7,8 @@ extends SceneTree
 ##             close goes back; with a backend a refused action says the
 ##             backend's reason and an accepted setting is shown
 ##   backend   no title over the dials; the brain pack's state and reason
+## (face-l5b) a field the tick does not hold is a dashed cell or no cell, never a 0 or a 1 (one case per field);
+##   the teaching memory survives a restart (a file beside the ring's receipts), out and in; a step is next only where drawn
 ## (face-l5) the map of hexagons through the face's taps (cut map 08; console tests 17 to 28):
 ##   map       the centre, six views, eleven groups, eighteen different words; the lit view follows came_from
 ##   steps     step_value / fill_level; a stepped cell steps and says "label: value"; no row: dashed, does nothing
@@ -34,6 +36,8 @@ func _initialize() -> void:
 	_test_held()
 	_test_teaching()
 	_test_birth()
+	_test_absent_fields()
+	_test_teaching_file()
 	quit(1 if failed else 0)
 
 
@@ -146,12 +150,20 @@ class Drawer:
 		values[key] = v
 
 
+## What a ring's receipts hold for the screen model: where they are kept.
+class Receipts:
+	extends RefCounted
+	var path: String = ""
+
+
 ## A backend that records its acts, writes setting_set into the drawer and refuses what it is told to.
 class Ring:
 	extends RefCounted
 	var calls: Array = []
 	var drawer: Object = null
 	var refuse: Dictionary = {}
+	## Where the ring keeps its receipts (the teaching file lies beside it); null: no receipts.
+	var receipts: Object = null
 
 	func act(id: String, args: Dictionary) -> Dictionary:
 		calls.append([id, args])
@@ -427,10 +439,18 @@ func _test_held() -> void:
 	var mm = _model()
 	_open(mm, "Memory")
 	var mc: Array = _cells(mm)
-	check(mc.size() == 7 and String(mc[0]["status"]) == "off" and int(mc[0]["count"]) == 0 and String(mc[2]["status"]) == "dim" and String(mc[3]["status"]) == "dim"
-		and mc.slice(4).all(func(c): return String(c["status"]) == "dashed"), "Memory with nothing: no records (off), export and clear dim, the wallet absent (dashed)")
+	check(mc.size() == 7 and String(mc[0]["status"]) == "dashed" and int(mc[0]["count"]) == 0 and String(mc[2]["status"]) == "dashed" and String(mc[3]["status"]) == "dashed"
+		and mc.slice(4).all(func(c): return String(c["status"]) == "dashed"), "Memory with nothing: no list of records (dashed, not a zero), export and clear dashed, the wallet absent (dashed)")
+	var rgm := Ring.new()
+	mm.ring = rgm
 	_tap(mm, {"do": "cell", "key": "act:export"}, 5100)
-	check(_said(mm, 5100) == "Hexy · nothing to export — no records", "export with no records says so (%s)" % _said(mm, 5100))
+	check(rgm.calls.is_empty() and mm.override.is_empty() and _said(mm, 5100) != "Hexy · nothing to export — no records", "export while the records are not held does nothing")
+	var me = _model({"records": []})
+	_open(me, "Memory")
+	check(String(_cell(me, "records")["status"]) == "off" and String(_cell(me, "act:export")["status"]) == "dim" and String(_cell(me, "act:clear")["status"]) == "dim",
+		"an empty list of records is held: off, with export and clear dim")
+	_tap(me, {"do": "cell", "key": "act:export"}, 5100)
+	check(_said(me, 5100) == "Hexy · nothing to export — no records", "export with no records says so (%s)" % _said(me, 5100))
 	var wallet: Dictionary = {"balance": 3, "entries": [], "holds": {"skills": 1, "coins": 3, "history_hours": 12}}
 	var mw = _model({"records": [{"id": "s1", "name": "wave"}], "wallet": wallet, "receipts_count": 2})
 	_open(mw, "Memory")
@@ -583,3 +603,232 @@ func _test_birth() -> void:
 	_tap(m3, {"do": "cell", "key": "birth"}, 7000)
 	check(String(_cell(m3, "birth")["status"]) == "on" and _said(m3, 7000).contains("figure 18") and _said(m3, 7000).contains("design figure 5") and not m3.has_meta(OutModel.META),
 		"a birth on the tick: the Birth cell is on and says its figure and the design's (%s)" % _said(m3, 7000))
+
+
+# --- (face-l5b) a field the tick does not hold is absent, never a number --------------------------
+
+## One case per field: the field is missing (or is not a number the app can hold) and the cell is
+## dashed, or there is no cell, never a 0 or a 1.
+func _test_absent_fields() -> void:
+	# The wallet: the balance, the holds, each hold.
+	var mw = _model({"wallet": {"entries": [], "holds": {"skills": 1, "coins": 3, "history_hours": 12}}})
+	_open(mw, "Memory")
+	check(String(_cell(mw, "coins")["status"]) == "dashed" and int(_cell(mw, "coins")["count"]) == 0 and not String(_cell(mw, "coins")["line"]).contains("Coins: 0")
+		and int(_cell(mw, "skills")["count"]) == 1 and int(_cell(mw, "hours")["count"]) == 12, "a wallet without its balance: Coins dashed (no zero), the holds still drawn")
+	var mh = _model({"wallet": {"balance": 3, "entries": []}})
+	_open(mh, "Memory")
+	check(int(_cell(mh, "coins")["count"]) == 3 and String(_cell(mh, "skills")["status"]) == "dashed" and String(_cell(mh, "hours")["status"]) == "dashed"
+		and not String(_cell(mh, "skills")["line"]).contains("0") and not String(_cell(mh, "hours")["line"]).contains("0"), "a wallet without its holds: Skills and Hours dashed, no zero")
+	var ms = _model({"wallet": {"balance": 3, "holds": {"coins": 3, "history_hours": 12}}})
+	_open(ms, "Memory")
+	check(String(_cell(ms, "skills")["status"]) == "dashed" and int(_cell(ms, "hours")["count"]) == 12 and int(_cell(ms, "coins")["count"]) == 3, "a hold without skills: Skills dashed, the others drawn")
+	var mt = _model({"wallet": {"balance": 3, "holds": {"skills": 1, "coins": 3}}})
+	_open(mt, "Memory")
+	check(String(_cell(mt, "hours")["status"]) == "dashed" and int(_cell(mt, "skills")["count"]) == 1, "a hold without history_hours: Hours dashed, the others drawn")
+	var mb = _model({"wallet": {"balance": -2, "holds": {"skills": 1.5, "history_hours": "12"}}})
+	_open(mb, "Memory")
+	check(["coins", "skills", "hours"].all(func(k): return String(_cell(mb, k)["status"]) == "dashed"), "a negative, a fractional and a text count are not counts the app holds: dashed")
+	var mn = _model({"wallet": {}})
+	_open(mn, "Memory")
+	check(["coins", "skills", "hours"].all(func(k): return String(_cell(mn, k)["status"]) == "dashed"), "an empty wallet dictionary: all three dashed")
+	# The records and the receipts.
+	var mr = _model({"records": null, "receipts_count": null})
+	_open(mr, "Memory")
+	check(String(_cell(mr, "records")["status"]) == "dashed" and String(_cell(mr, "receipts")["status"]) == "dashed" and int(_cell(mr, "records")["count"]) == 0
+		and not String(_cell(mr, "records")["line"]).contains("0") and not String(_cell(mr, "receipts")["line"]).contains("0"), "no list of records and no receipts count: dashed, no zero")
+	# The birth: the figure, the line, the design's.
+	var full: Dictionary = {"king_wen": 18, "line": 3, "design": {"king_wen": 5, "line": 1}}
+	for gone in ["king_wen", "line"]:
+		var b: Dictionary = full.duplicate(true)
+		b.erase(gone)
+		var mbirth = _model({"birth": b})
+		_open(mbirth, "Dials")
+		check(String(_cell(mbirth, "birth")["status"]) == "dashed" and not bool(_cell(mbirth, "birth")["held"]) and not String(_cell(mbirth, "birth")["line"]).contains("figure 0")
+			and not String(_cell(mbirth, "birth")["line"]).contains("line 0"), "a birth without its %s: the Birth cell is dashed, no zero" % gone)
+	for gone in ["king_wen", "line"]:
+		var b2: Dictionary = full.duplicate(true)
+		(b2["design"] as Dictionary).erase(gone)
+		var md = _model({"birth": b2})
+		_open(md, "Dials")
+		_tap(md, {"do": "cell", "key": "birth"}, 7000)
+		check(String(_cell(md, "birth")["status"]) == "on" and _said(md, 7000) == "Hexy · Birth: figure 18, line 3", "a design without its %s: the birth says its own figure only (%s)" % [gone, _said(md, 7000)])
+	var mrange = _model({"birth": {"king_wen": 0, "line": 7}})
+	_open(mrange, "Dials")
+	check(String(_cell(mrange, "birth")["status"]) == "dashed", "a figure 0 and a line 7 are not a birth the app holds: dashed")
+	# The Hexys near: id, hops, linked, name.
+	var peers: Array = [
+		{"id": "a1", "name": "hexy-a", "linked": true},
+		{"id": "b2", "name": "hexy-b", "hops": 0, "linked": true},
+		{"id": "c3", "name": "hexy-c", "hops": 2},
+		{"id": "d4", "name": "hexy-d", "hops": "2", "linked": false},
+		{"name": "no-id", "hops": 1, "linked": true},
+		{"id": "e5", "hops": 1, "linked": false},
+		{"id": "f6", "name": "hexy-f", "hops": 1, "linked": true},
+	]
+	var mp = _model({"peers": peers})
+	_open(mp, "Connect")
+	check(_cells(mp).size() == 7 + 6 and _cell(mp, "peer:").is_empty(), "a Hexy with no id is no cell; the other six are")
+	for k in ["peer:a1", "peer:b2", "peer:c3", "peer:d4"]:
+		check(String(_cell(mp, k)["status"]) == "dashed" and not String(_cell(mp, k)["line"]).contains("1 hop") and not String(_cell(mp, k)["line"]).contains("0 hop"),
+			"%s: a missing or bad hops or linked is a dashed cell, never one hop" % k)
+	_tap(mp, {"do": "cell", "key": "peer:a1"}, 5100)
+	check(_said(mp, 5100) == "Hexy · hexy-a: hops not held", "the dashed Hexy says what is not held (%s)" % _said(mp, 5100))
+	check(String(_cell(mp, "peer:e5")["status"]) == "off" and String(_cell(mp, "peer:e5")["label"]) == "e5" and String(_cell(mp, "peer:f6")["status"]) == "on",
+		"a Hexy with no name is drawn by its id (a held value); one that is complete is on")
+	# The mesh: no state, no allow.
+	var rgq := Ring.new()
+	var mq = _model({"mesh": {"why": "waiting"}})
+	mq.ring = rgq
+	_open(mq, "Connect")
+	check(String(_cell(mq, "mesh")["status"]) == "dashed", "a mesh with no state is dashed")
+	_tap(mq, {"do": "cell", "key": "mesh"}, 5100)
+	check(rgq.calls.is_empty(), "and a touch on it asks nothing")
+	var mq2 = _model({"mesh": {"state": "absent", "why": "unknown"}})
+	mq2.ring = rgq
+	_open(mq2, "Connect")
+	_tap(mq2, {"do": "cell", "key": "mesh"}, 5100)
+	check(rgq.calls.is_empty() and String(_cell(mq2, "mesh")["status"]) == "off", "a mesh that does not say it needs the permission does not lead to Allow all")
+	# The add-ons: id, on, missing.
+	var mad = _model({"addons": [{"source": "sight", "on": true}, {"id": "hexy_a", "missing": []}, {"id": "hexy_b", "on": false}, {"id": "hexy_c", "on": false, "missing": []}, {"id": "hexy_d", "on": true}]})
+	_open(mad, "Add-ons · together")
+	var ac: Array = _cells(mad)
+	check(ac.size() == 3 + 4 and _statuses(mad) == ["dim", "dim", "dim", "dashed", "dashed", "off", "on"], "add-ons: none without an id; none that does not say on is lit; one that is off without a missing list is dashed (%s)" % str(_statuses(mad)))
+	# The downloads: got and total.
+	var packs: Dictionary = {"voice": "absent: none", "brain": "present"}
+	for d in [{"pack": "voice", "state": "downloading", "total": 100}, {"pack": "voice", "state": "downloading", "got": 50}, {"pack": "voice", "state": "downloading", "got": 50, "total": 0},
+			{"pack": "voice", "state": "downloading", "got": "50", "total": 100}]:
+		var mdl = _model({"packs": packs, "download": d})
+		_open(mdl, "Voice and words")
+		check(float(_cell(mdl, "pack:voice")["level"]) < 0.0 and not String(_cell(mdl, "pack:voice")["line"]).contains("%"), "a download with got or total missing, zero or a text has no level and no share (%s)" % str(d))
+	var mdn = _model({"packs": packs, "download": {"state": "downloading", "got": 5, "total": 10}})
+	_open(mdn, "Voice and words")
+	check(float(_cell(mdn, "pack:voice")["level"]) < 0.0 and bool(_cell(mdn, "pack:voice")["start"]), "a download that does not name its pack is nobody's: no level")
+	# The brain: tier, levels, pack.
+	var mbr = _model({"tier": "", "levels": [0.5, NAN, "0.5", null, 2.0, -1.0], "packs": {"brain": ""}})
+	_open(mbr, "Brain")
+	var bc: Array = _cells(mbr)
+	check(_statuses(mbr) == ["dashed", "dashed", "off", "dashed", "dashed", "dashed", "off", "off"] and absf(float(bc[6]["level"]) - 1.0) < 1e-6 and absf(float(bc[7]["level"])) < 1e-6,
+		"brain: a tier that is empty, a level that is NaN, a text or null are dashed; the others are drawn (%s)" % str(_statuses(mbr)))
+	# A row without a step is not a stepped cell.
+	var dr := Drawer.new()
+	dr.rows["delta"] = {"type": "float", "min": 0.0, "max": 0.2}
+	dr.rows["habitDays"] = {"type": "int", "step": 1.0}
+	var mdr = _model()
+	mdr.config = dr
+	_open(mdr, "Dials")
+	check(String(_cell(mdr, "delta")["status"]) == "dashed" and String(_cell(mdr, "habitDays")["status"]) == "dashed", "a drawer row without its step, or without its bounds, is not a stepped cell: dashed")
+
+
+# --- (face-l5b) the teaching memory survives a restart, out and in ----------------------------------
+
+func _receipts_at(path: String) -> Object:
+	var r := Receipts.new()
+	r.path = path
+	return r
+
+
+func _forget(path: String) -> void:
+	for suffix in ["", ".bak", ".tmp"]:
+		var f: String = ProjectSettings.globalize_path(path + OutModel.TEACHING_SUFFIX + suffix)
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(f)
+
+
+func _test_teaching_file() -> void:
+	var path: String = "user://face_l5b_teaching_test"
+	_forget(path)
+	# No ring, no receipts: nothing is written (a test, the first frames): the names stay on the model.
+	var m0 = _model()
+	check(OutModel.teaching_path(m0) == "" and OutModel.learned(m0, "pinch") != "" and not FileAccess.file_exists(path + OutModel.TEACHING_SUFFIX), "without a ring nothing is written")
+	var rg0 := Ring.new()
+	var m00 = _model()
+	m00.ring = rg0
+	check(OutModel.teaching_path(m00) == "", "a ring with no receipts keeps no file either")
+	# A ring with receipts: the names are kept beside them.
+	var rg := Ring.new()
+	rg.receipts = _receipts_at(path)
+	var m = _model()
+	m.ring = rg
+	check(OutModel.teaching_path(m) == path + OutModel.TEACHING_SUFFIX and OutModel.next_teaching(m) == "pinch", "the file lies beside the ring's receipts; the first pulse is the pinch")
+	check(OutModel.learned(m, "pinch") == "Pinch moves in and out." and FileAccess.file_exists(path + OutModel.TEACHING_SUFFIX), "a name learned is written")
+	# A restart: a new model, a new ring, the same receipts.
+	var rg2 := Ring.new()
+	rg2.receipts = _receipts_at(path)
+	var m2 = _model()
+	m2.ring = rg2
+	check(OutModel.seen_teaching(m2) == PackedStringArray(["pinch"]) and OutModel.next_teaching(m2) == "swipe" and OutModel.learned(m2, "pinch") == "" and _map(m2)["teach"] == "swipe",
+		"after a restart the pinch is still seen: the swipe is next, and the pinch's sentence is not said again")
+	check(OutModel.learned(m2, "swipe") == "Swipe turns Hexy between six views.", "the swipe is learned and written")
+	var rg3 := Ring.new()
+	rg3.receipts = _receipts_at(path)
+	var m3 = _model()
+	m3.ring = rg3
+	check(OutModel.seen_teaching(m3) == PackedStringArray(["pinch", "swipe"]) and OutModel.next_teaching(m3) == "", "another restart keeps both")
+	# The seat and the dial: learned where their handle is (the frame calls learned), kept too; next only when drawn.
+	check(OutModel.next_teaching(m3) == "" and not OutModel.DRAWN.has("seat") and not OutModel.DRAWN.has("dial"), "the seat and the dial are never next while no handle draws them")
+	check(OutModel.learned(m3, "seat") == "A seat reads the human and Hexy senses." and OutModel.learned(m3, "dial") == "A dial reads the distance between two figures.", "a seat and a dial learned (by the frame's taps) say their sentences once")
+	var rg4 := Ring.new()
+	rg4.receipts = _receipts_at(path)
+	var m4 = _model()
+	m4.ring = rg4
+	check(OutModel.seen_teaching(m4).size() == 4 and OutModel.next_teaching(m4) == "", "all four seen are kept: no pulse after a restart")
+	# The guide starts them again, and the file says so.
+	_tap(m4, {"do": "teach"}, 5000)
+	var rg5 := Ring.new()
+	rg5.receipts = _receipts_at(path)
+	var m5 = _model()
+	m5.ring = rg5
+	check(OutModel.seen_teaching(m5).is_empty() and OutModel.next_teaching(m5) == "pinch" and _said(m4, 5000) == "Hexy · Teaching started again.", "the guide empties the file: the pinch is next after a restart")
+	# A file that does not read is no names; a wrong kind is none either; neither stops the guide.
+	var f: FileAccess = FileAccess.open(path + OutModel.TEACHING_SUFFIX, FileAccess.WRITE)
+	f.store_string("{ not json")
+	f.close()
+	var f2: FileAccess = FileAccess.open(path + OutModel.TEACHING_SUFFIX + ".bak", FileAccess.WRITE)
+	f2.store_string("{\"kind\": \"something else\", \"seen\": [\"pinch\"]}")
+	f2.close()
+	var rg6 := Ring.new()
+	rg6.receipts = _receipts_at(path)
+	var m6 = _model()
+	m6.ring = rg6
+	check(OutModel.seen_teaching(m6).is_empty() and OutModel.next_teaching(m6) == "pinch", "a corrupt file and a file of another kind are no names")
+	check(OutModel.learned(m6, "pinch") != "", "and the guide goes on")
+	var rg7 := Ring.new()
+	rg7.receipts = _receipts_at(path)
+	var m7 = _model()
+	m7.ring = rg7
+	check(OutModel.seen_teaching(m7) == PackedStringArray(["pinch"]), "the next write mends the file")
+	# Names in the file that are not taught are dropped.
+	var f3: FileAccess = FileAccess.open(path + OutModel.TEACHING_SUFFIX, FileAccess.WRITE)
+	f3.store_string("{\"kind\": \"hexy.teaching\", \"v\": 1, \"seen\": [\"pinch\", \"nothing\", \"pinch\", 4]}")
+	f3.close()
+	var rg8 := Ring.new()
+	rg8.receipts = _receipts_at(path)
+	var m8 = _model()
+	m8.ring = rg8
+	check(OutModel.seen_teaching(m8) == PackedStringArray(["pinch"]), "a name the guide does not teach, twice or not a text is dropped")
+	# Out and in: a pinch out on 01 opens 08 with the pinch pulse; a pinch in leaves it; the touch on the lit hexagon ends it for good.
+	_forget(path)
+	var rg9 := Ring.new()
+	rg9.receipts = _receipts_at(path)
+	var m9 = ScreenModel.new()
+	m9.ring = rg9
+	m9.update(Fakes.nothing(), 0)
+	check(m9.state == 1 and m9.pinch("out", 100) and m9.state == 8 and _map(m9)["teach"] == "pinch", "out: a pinch out on 01 opens 08, the pinch pulse is next")
+	check(m9.pinch("in", 200) and m9.state == 1 and OutModel.next_teaching(m9) == "pinch", "in: a pinch in returns to 01; the model does not know a gesture was a pinch, so the pulse waits (asked of the shell)")
+	m9.pinch("out", 300)
+	m9.turn_until_ms = 0
+	_tap(m9, {"do": "view", "n": 1}, 400)
+	check(m9.state == 1 and _said(m9, 400) == "Hexy · Pinch moves in and out." and OutModel.next_teaching(m9) == "swipe", "the touch on the lit 01 hexagon is the move in: it ends the pinch pulse")
+	m9.pinch("out", 500)
+	check(m9.state == 8 and _map(m9)["teach"] == "swipe", "out again: the swipe pulse, on Reflect")
+	var rg10 := Ring.new()
+	rg10.receipts = _receipts_at(path)
+	var m10 = ScreenModel.new()
+	m10.ring = rg10
+	m10.update(Fakes.nothing(), 0)
+	m10.pinch("out", 100)
+	check(m10.state == 8 and _map(m10)["teach"] == "swipe", "restart, out: the swipe pulse, the pinch is not asked again")
+	m10.pinch("in", 200)
+	m10.pinch("out", 300)
+	check(m10.state == 8 and _map(m10)["teach"] == "swipe", "restart, in and out again: the same")
+	_forget(path)
