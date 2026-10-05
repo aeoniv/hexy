@@ -37,6 +37,25 @@ func recognised(peer: String, skill_id: String, direction: String) -> bool:
 	return true
 
 
+func has_recognition(peer: String, skill_id: String, direction: String) -> bool:
+	return _seen.has("%s:%s:%s" % [direction, peer, skill_id])
+
+
+func acknowledged(peer: String, skill_id: String) -> bool:
+	return _seen.has("ack:%s:%s" % [peer, skill_id])
+
+
+func acknowledge(peer: String, skill_id: String) -> bool:
+	var key: String = "ack:%s:%s" % [peer, skill_id]
+	if _seen.has(key):
+		return true
+	_seen[key] = true
+	if not SafeWrite.write_json(path, _seen):
+		_seen.erase(key)
+		return false
+	return true
+
+
 func counts(peer: String) -> Dictionary:
 	var out := {"taught": 0, "learned": 0}
 	for key: String in _seen:

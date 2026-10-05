@@ -22,4 +22,28 @@ static func check(rec: Dictionary) -> String:
 	var columns: Variant = rec.get("columns", null)
 	if not columns is Array or (columns as Array).size() != steps:
 		return "steps and columns disagree"
+	for value: Variant in columns:
+		if not value is Dictionary:
+			return "a column is not a record"
+		var column: Dictionary = value
+		if not column.get("skill_id") is String or String(column.get("skill_id", "")) == "":
+			return "a column has no skill id"
+		for field: String in ["seed", "channels", "samples", "kc_count", "yes", "no", "format"]:
+			if column.has(field) and not (column[field] is int or column[field] is float):
+				return "a column has invalid %s" % field
+		for field: String in ["kc_index", "kc_weight", "kc_index_minus", "kc_weight_minus",
+				"proto", "proto_scale", "proto_offset"]:
+			if column.has(field) and column[field] != null and not _numbers(column[field]):
+				return "a column has invalid %s" % field
+		if column.has("proto_q") and not column["proto_q"] is String:
+			return "a column has invalid proto_q"
 	return ""
+
+
+static func _numbers(value: Variant) -> bool:
+	if not value is Array and not value is PackedInt32Array and not value is PackedFloat32Array:
+		return false
+	for item: Variant in value:
+		if not item is int and not item is float:
+			return false
+	return true

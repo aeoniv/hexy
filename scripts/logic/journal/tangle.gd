@@ -93,6 +93,7 @@ const SafeWrite := preload("res://scripts/logic/journal/safe_write.gd")
 signal refused(reason: String)
 ## An entry moves nothing in the walk (kept in the web): which, and why.
 signal voided(id: String, reason: String)
+signal effect_changed(id: String, moves: bool)
 
 const VERSION := 1
 const KIND_MINT := "mint"
@@ -106,6 +107,8 @@ const SIG_BYTES := 256
 const KEEP_REFUSALS := 32
 ## A name (the label) is at most 64 bytes of UTF-8.
 const NAME_BYTES := 64
+## A single signed entry must fit inside a 32,768-byte mesh envelope.
+const ENTRY_BYTES := 24000
 ## The largest whole number a JSON number carries exactly: 2^53 - 1.
 const WHOLE_MAX := 9007199254740991
 const PEM_PUBLIC_HEAD := "-----BEGIN PUBLIC KEY-----"
@@ -307,6 +310,8 @@ static func signature_holds(e: Dictionary) -> bool:
 static func shape_error(v: Variant) -> String:
 	if not (v is Dictionary):
 		return "not an entry"
+	if JSON.stringify(v).to_utf8_buffer().size() > ENTRY_BYTES:
+		return "entry exceeds the mesh message limit"
 	var e: Dictionary = v
 	for k: String in TEXTS:
 		if not (e.get(k) is String):
@@ -740,6 +745,7 @@ func _effects(got: Dictionary, before: Dictionary) -> void:
 		var now: Dictionary = _effect[id]
 		if bool(was["moves"]) != bool(now["moves"]):
 			changed.append({"id": id, "moves": bool(now["moves"]), "why": String(now["why"])})
+			effect_changed.emit(id, bool(now["moves"]))
 			if not bool(now["moves"]):
 				voided.emit(id, String(now["why"]))
 	got["void"] = voided_out
@@ -851,12 +857,17 @@ func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dic
 		return _no("this phone holds no key to sign with")
 	if _fault != "":
 		return _no("nothing moved: the wallet file could not be read (%s), and nothing is written over it" % _fault)
+	_walk()
+	var before: Dictionary = _effect.duplicate(true)
 	var e: Dictionary = make_entry(kind, me, to, line, day, act, Clock.the().wall_ms(), select_parents(), _pk, _label())
 	var why: String = shape_error(e)
 	if why != "":
 		return _no("nothing moved: %s" % why)
 	if not sign_entry(e, _key):
 		return _no("the engine could not sign the entry")
+	why = shape_error(e)
+	if why != "":
+		return _no("nothing moved: %s" % why)
 	var id: String = e["id"]
 	_by_id[id] = e
 	_dirty = true
@@ -868,6 +879,7 @@ func _add_own(kind: String, to: String, line: int, day: int, act: String) -> Dic
 	if path != "" and not save():
 		_drop(id)
 		return _no("the wallet was not written: nothing moved")
+	_effects({"added": [id]}, before)
 	return {"ok": true, "id": id, "entry": e.duplicate(true), "balance": balance(me)}
 
 
