@@ -403,13 +403,13 @@ func _test_actions() -> void:
 	check(m.chat_line(9400)["text"] == "Hexy · board: — (journal empty)", "07 rail dot of an undrawn section: journal empty")
 	m.face_tap({"do": "scroll", "by": 1}, 9500)
 	check(m.section == 1 and String(m.face_view(7)["drawn"][m.section]) == "neighbours", "07 a vertical swipe scrolls to neighbours")
-	m.face_tap({"do": "nbr", "need": "rest", "line": 4}, 9600)
-	check(m.chat_line(9600)["text"] == "Hexy · rest: — (no brain pack)", "07 neighbour with no hexy: no brain pack")
+	m.face_tap({"do": "nbr", "need": "calm", "line": 4}, 9600)
+	check(m.chat_line(9600)["text"] == "Hexy · calm: — (no brain pack)", "07 neighbour with no hexy: no brain pack")
 	m.face_tap({"do": "hline", "who": "H", "i": 0}, 9700)
 	check(m.chat_line(9700)["text"] == "Hexy · line 1: — (no hexagram yet)", "07 a dashed line says — and why")
 	_at(m, 1)
 	m.face_tap({"do": "strut", "i": 3}, 9800)
-	check(m.chat_line(9800)["text"] == "Hexy · rest: — (no brain pack)", "01 strut tap: '{need}: — (no brain pack)'")
+	check(m.chat_line(9800)["text"] == "Hexy · calm: — (no brain pack)", "01 strut tap: '{need}: — (no brain pack)'")
 	m.raise_card(9900)
 	check(m.chat_line(9900)["text"] == NO_VOICE, "raise with no model: the no-voice line")
 	var under: int = m.pos + 2
@@ -577,7 +577,7 @@ func _test_backend() -> void:
 	check(fb.calls.size() == n_calls and String(m.chat_line(1000)["text"]) == "Hexy · sound: unknown · Allow all is on 01",
 		"02: tapping the mic tile with no Allow all tap on record asks nothing and says Allow all is on 01 (%s)" % m.chat_line(1000)["text"])
 	m.face_tap({"do": "tile", "i": 0}, 1100)
-	check(String(m.chat_line(1100)["text"]) == "Hexy · camera: no reader in this build · feeds no line yet · only during a shared shot",
+	check(String(m.chat_line(1100)["text"]) == "Hexy · camera: no reader in this build · feeds no line · only during a shared shot",
 		"02: a tile with no reader says so, and when it would read (%s)" % m.chat_line(1100)["text"])
 	var s: Control = _screen(m, SIZES[0])
 	# Model-level calls below: Save runs at once (the deferred, screen-driven
@@ -692,12 +692,14 @@ func _test_backend() -> void:
 
 
 func _test_real_ring() -> void:
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	var ring = Ring.new(RECEIPTS)
 	var out: Dictionary = ring.tick(7_000_000)
 	var m = ScreenModel.new()
 	m.config = ring.config
 	m.ring = ring
 	m.update(out, 0)
+	check(m.frame_text().contains(String(out.ask.text)), "the real screen names the same lowest line as the tick")
 	var hexy: Dictionary = m.dials_view()[2]
 	check(not hexy["absent"] and (hexy["segments"] as Array).size() == 6, "real tick: the hexy dial reads X")
 	check(hexy["note"] == ScreenModel.UNFED, "real tick at launch: the hexy dial is marked 'unfed since launch'")

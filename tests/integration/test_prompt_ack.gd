@@ -30,7 +30,7 @@ func _initialize() -> void:
 	check(out.human_lines[5] == 1 and out.human_signals[5].source == "prompt", "line 6 reads 1: the person typed")
 	check(out.sensed.is_empty() and ring.receipts.records.is_empty() and out.fed == [false, false, false, false, false, false],
 		"a typed 'I walked' commits nothing, mints nothing, feeds nothing")
-	check(float(out.needs[0]) <= float(needs[0]), "need body did not rise")
+	check(out.levels == needs, "typed text changes no cell level, including absent ones")
 	out = ring.tick(t0 + 1000 + int(ring.senses.signal_fresh_ms()) + 1000)
 	check(out.human_lines[5] == 0, "after the freshness window: 0 again")
 	ring.close()

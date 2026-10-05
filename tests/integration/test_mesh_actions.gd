@@ -21,6 +21,8 @@ extends SceneTree
 ##     share_refuse applies nothing; an answered item cannot be answered again;
 ##     an exchange mints no receipt.
 
+const Scratch = preload("res://tests/support/scratch.gd")
+const Character = preload("res://scripts/logic/brain/character.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -28,6 +30,7 @@ const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const NET_SCRIPTS: PackedStringArray = ["res://scripts/logic/mesh/lan_mesh.gd"]
 
+var _dir: String = ""
 var failed: bool = false
 var _t: int = 90_000_000
 var _sweep: bool = false
@@ -35,6 +38,9 @@ var _files: Array = []
 
 
 func _initialize() -> void:
+	_dir = Scratch.make("mesh_actions")
+	Consents.set_path(_dir.path_join("consents.json"))
+	ActionsScript.places_path = _dir.path_join("places.json")
 	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	ConfigScript.save_path = _f("user://test_ma.cfg")
 	for tag in ["a", "b"]:
@@ -164,6 +170,8 @@ func _initialize() -> void:
 	check(not is_instance_valid(lans[0]) and not is_instance_valid(lans[1]), "closing the rings frees the mesh sockets")
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
+	Consents.set_path("")
+	check(Scratch.remove(_dir), "scratch removed")
 	quit(1 if failed else 0)
 
 
@@ -184,19 +192,23 @@ func _links(ring: Object) -> int:
 
 func _clean() -> void:
 	for p in _files:
-		for f in [p, p + ".bak", p + ".tmp"]:
+		for f in [p, p + ".bak", p + ".tmp", p + ".feeds.json", p + ".feeds.json.bak", p + ".feeds.json.tmp", p + ".feeds.jsonl"]:
 			if FileAccess.file_exists(f):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 
 
 func _f(p: String) -> String:
-	_files.append(p)
-	return p
+	var path: String = _dir.path_join(p.trim_prefix("user://"))
+	_files.append(path)
+	return path
 
 
 func _ring(tag: String, token: String) -> Object:
 	ActionsScript.skills_path = _f("user://test_ma_skills_%s.json" % tag)
-	var ring = Ring.new(_f("user://test_ma_receipts_%s.json" % tag))
+	var ring = Ring.new(_f("user://test_ma_receipts_%s.json" % tag), Clock.fake(_t))
+	FlyConnectomeScript.override_pack_dir = "res://packs/ffbrain-flywire-v2"
+	ring.brain.character = Character.new()
+	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	ring.mesh.token = token
 	ring.actions.is_android = false
 	ring.actions.live.has_motion_sensors = true
@@ -216,8 +228,12 @@ func _motion() -> Dictionary:
 
 func _teach(a: Object) -> void:
 	_sweep = true
+	for i in range(16):
+		_t += 63
+		a.actions.live.poll(_t)
 	a.tick(_t)
-	check(a.act("teach_start", {"need": "body"}).ok, "a: teach_start")
+	var started: Dictionary = a.act("teach_start", {"need": "body"})
+	check(started.ok, "a: teach_start (%s)" % started.reason)
 	var end: int = _t + 4000
 	while _t < end:
 		_t += 63

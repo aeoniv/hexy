@@ -4,17 +4,15 @@ extends SceneTree
 ##
 ## tests/test_connectome_ring.gd and tests/test_connectome_escape.gd hold the
 ## TOY pack to two numbers. This file asks the same questions of the FlyWire
-## pack and PRINTS the answers instead of demanding them: the real pack is not
-## calibrated yet, and a probe that fails is a probe nobody runs.
-##
-## What is asserted is only what must hold for the tier to be a tier at all:
-## the pack loads, it steps, the read-outs are finite, activity is eight
-## numbers. Everything else -- coherence, drift, turn gain, startle, saturation
-## -- is REPORTED, one line each, for the calibration table.
+## pack and PRINTS the answers: the tier's shape is asserted, coherence,
+## drift, turn gain, startle and saturation are REPORTED for the calibration
+## table. The pre-B4 no-compass protocol below read 1.0209 / 1.5904 rad for
+## true turns of 1 / 2 rad; the P-EN yaw path is measured, not gated: the
+## gyroscope's fast path is the fused bearing (heading_cases.gd _fused).
 ##
 ## PORT (fix-pack, B1): the frozen file read D:/ix64-models/hexy/ffbrain-flywire-v1
 ## and printed PASS-SKIP without it. The rebuilt pack is in the repository now
-## (packs/ffbrain-flywire-v2, rows 0..2077 v1 byte for byte), so the default is
+## (packs/ffbrain-flywire-v2, with B4 EPG calibration), so the default is
 ## the pack inside the app and an absent pack is a FAIL, never a PASS.
 
 const FlyConnectomeScript := preload("res://scripts/logic/brain/fly_connectome.gd")

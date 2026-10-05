@@ -86,15 +86,15 @@ func _test_heading_integrates() -> void:
 func _test_startle_reaches_the_needs() -> void:
 	print("\n• Testing that a freefall sample startles the brain and the needs...")
 	var ch: RefCounted = CharacterScript.new()
-	var before_oa: float = ch.get_fullness(ch.LINE_BREATH)
+	var before_oa: Variant = ch.get_fullness(ch.LINE_BREATH)
 	ch.feed_senses({"accel": Vector3.ZERO}, 1.0 / 60.0)
 	var st: Dictionary = ch.get_fly_state()
 	check(is_equal_approx(float(st["startle"]), 1.0), "Freefall drives startle to 1.0 (got %.2f)" % float(st["startle"]))
 	check(bool(st["is_startled"]), "Brain reports is_startled after freefall")
 	check(is_equal_approx(float(st["curl"]), 1.0), "Curl factor follows the startle")
-	var after_oa: float = ch.get_fullness(ch.LINE_BREATH)
-	check(after_oa > before_oa, "Octopamine (BREATH) rose on startle (%.3f -> %.3f)" % [before_oa, after_oa])
-	check(float(st["octopamine"]) > before_oa, "get_fly_state carries the raised octopamine too")
+	var after_oa: Variant = ch.get_fullness(ch.LINE_BREATH)
+	check(before_oa == null and after_oa == null, "sketch has no arousal population: level stays absent")
+	check(not st.has("octopamine"), "no fabricated chemical level in sketch state")
 
 
 func _test_circadian_phase() -> void:

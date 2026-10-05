@@ -135,10 +135,10 @@ func _test_character_integration() -> void:
 	check(ch.giant_fiber != null, "Character instantiates FlyGiantFiber")
 	
 	# Test Giant Fiber startle excitation
-	var init_oa: float = ch.get_fullness(ch.LINE_BREATH)
+	var init_oa: Variant = ch.get_fullness(ch.LINE_BREATH)
 	ch.giant_fiber._trigger_startle(1.0, "test_shock")
-	var post_oa: float = ch.get_fullness(ch.LINE_BREATH)
-	check(post_oa > init_oa, "Giant Fiber startle triggers Octopamine flight arousal spike (%.2f -> %.2f)" % [init_oa, post_oa])
+	var post_oa: Variant = ch.get_fullness(ch.LINE_BREATH)
+	check(post_oa == init_oa, "startle signal cannot write a line outside its cells")
 	
 	# Test to_q6_bias habit blending
 	var bias_clean: PackedFloat64Array = ch.to_q6_bias(false)
@@ -184,25 +184,25 @@ func _test_character_on_real_pack() -> void:
 	# sketch's: a looming ramp is fed through the senses, as the escape probe does.
 	var fired: Array = []
 	fb.startled.connect(func(i: float, why: String) -> void: fired.append([i, why]))
-	var init_oa: float = ch.get_fullness(ch.LINE_BREATH)
+	var init_oa: Variant = ch.get_fullness(ch.LINE_BREATH)
 	for i in range(40):
 		ch.feed_senses({"looming": minf(1.0, 0.05 * float(i + 1))}, 0.016)
-	check(not fired.is_empty() and ch.get_fullness(ch.LINE_BREATH) > init_oa,
-		"a looming ramp startles the pack's giant fibre (%d) and raises octopamine flight arousal (%.2f -> %.2f)"
-			% [fired.size(), init_oa, ch.get_fullness(ch.LINE_BREATH)])
+	check(not fired.is_empty(), "looming still startles the pack giant fibre")
+	check(ch.get_fullness(ch.LINE_BREATH) == fb.line_readout.levels[2], "arousal is the readout of its cells after looming")
 	var before: int = int(ch.brain_steps())
 	for i in range(30):
 		ch.feed_senses({"gyro_yaw_rate": 0.3}, 0.016)
 	var st: Dictionary = ch.get_fly_state()
 	check(int(ch.brain_steps()) - before == 30 and String(st.get("tier", "")) == "real",
 		"30 frames step the real network 30 times (tier %s)" % str(st.get("tier")))
-	var finite: bool = is_finite(float(st.get("heading_rad", NAN)))
+	check(st.get("heading_rad") == null, "gyro without a compass leaves the app's absolute heading absent")
+	var finite: bool = is_finite(float(fb.state().get("heading_rad", NAN)))
 	var levels: Array[String] = []
 	for w in LINE_WORDS:
 		var lv: float = fb._mean_of(fb.roles.get("readout_line_" + w, PackedInt32Array()))
 		finite = finite and is_finite(lv) and lv >= 0.0
 		levels.append("%s %.3f" % [w, lv])
-	check(finite, "its heading and the six line read-outs are finite numbers (%s)" % ", ".join(levels))
+	check(finite, "its internal ring angle and the six line read-outs are finite numbers (%s)" % ", ".join(levels))
 	check(fb._mean_of(fb.roles.get("readout_line_heading", PackedInt32Array())) > 0.0,
 		"the heading ring is alive on the real pack: its line reads above zero")
 	FlyConnectomeScript.override_pack_dir = ""

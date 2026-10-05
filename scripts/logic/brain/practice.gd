@@ -56,7 +56,11 @@ var _learn: Dictionary = {}
 # -- helpers --------------------------------------------------------------------
 
 static func need_line(need: String) -> int:
-	return CharacterScript.NEED_NAMES.find(need) + 1
+	var line: int = CharacterScript.NEED_NAMES.find(need) + 1
+	# Recorded skill tags survive D26; completing any skill now feeds reward.
+	if line == 0:
+		line = ["body", "food", "breath", "rest", "focus", "connection"].find(need) + 1
+	return line
 
 
 ## The senses this row carries, in channel order.

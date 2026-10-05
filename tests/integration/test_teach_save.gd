@@ -242,8 +242,8 @@ func _keyboard() -> void:
 	_tick()
 	var v: Dictionary = m.face_view(4)
 	var texts: String = _texts()
-	check(String(v["needs_label"]) == "this skill restores:" and texts.contains("this skill restores:"),
-		"04 says what the need chips mean (%s)" % texts.left(120))
+	check(String(v["needs_label"]) == "skill tag:" and texts.contains("skill tag:"),
+		"04 names the stored skill tag without claiming it feeds that line (%s)" % texts.left(120))
 	check(String(v["hint"]).contains("movement") and texts.replace(" | ", " ").contains(String(v["hint"])) and not texts.contains("…"), "04 says what is recorded (%s)" % v["hint"])
 	# Recording, with the label and hint added, everything still fits the face.
 	s.call("gesture", "face", {"do": "rec"})
@@ -266,7 +266,7 @@ func _brain_fold() -> void:
 
 
 func _clean() -> void:
-	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp"]:
+	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp", RECEIPTS + ".feeds.jsonl"]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 

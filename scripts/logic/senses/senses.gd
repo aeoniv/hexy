@@ -809,7 +809,10 @@ func frame(now_ms: int) -> Dictionary:
 	var body_why: Variant = null
 	var b: Dictionary = _body_fed if _body_fed_ms == now_ms else body_reading(now_ms)
 	if b.has("value"):
-		body = {"moving": float(b["value"]) >= LINE_THETA, "level": float(b["value"]), "source": String(b["source"])}
+		# held: the grip sense (human 3) says YES -- not flat, a hand's jitter or touch.
+		var grip: Sense = sense(Sense.HUMAN, 3) if human.size() > 3 else null
+		var held: bool = grip != null and grip.present() and grip.score() >= Sense.LOW_SCORE
+		body = {"moving": float(b["value"]) >= LINE_THETA, "level": float(b["value"]), "source": String(b["source"]), "held": held}
 	else:
 		body_why = String(b["absent"])
 	return {

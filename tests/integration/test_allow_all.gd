@@ -78,6 +78,7 @@ var _dir: String = ""
 
 
 func _initialize() -> void:
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	_dir = Scratch.make("allow_all")
 	check(_dir != "" and Scratch.outside_user_folder(_dir), "the test's own scratch folder (%s)" % _dir)
 	_paths()
@@ -301,7 +302,7 @@ func _focus_rule() -> void:
 	Consents.clear()
 	var granted: Array = []
 	var requests: Array = []
-	var clock: Clock = Clock.fake(8_000_000)
+	var clock: Clock = Clock.fake(8_000_000, 23 * 3_600_000)
 	var ring = _android_ring(granted, requests, FakeLoc.new(), clock)
 	ring.actions.providers["body"] = func(_now: int) -> Dictionary:
 		return {"value": 0.1, "source": "accelerometer+gyroscope"}
@@ -312,7 +313,7 @@ func _focus_rule() -> void:
 		ring.tick(t)
 		t += 1000
 		clock.advance_ms(1000)
-	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 2.9, "a still phone in front: the still hold runs")
+	check(float(ring.actions.held.holding(t - 1000).get("night", -1.0)) >= 2.9, "a still phone in front: the still hold runs")
 	ring.act("allow_all")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(ring.senses.screen_on(), "a dialog takes the focus during the round: not screen off")
@@ -322,7 +323,7 @@ func _focus_rule() -> void:
 		ring.tick(t)
 		t += 1000
 		clock.advance_ms(1000)
-	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 5.9, "and the still hold does not break (%s)" % str(ring.actions.held.holding(t - 1000)))
+	check(float(ring.actions.held.holding(t - 1000).get("night", -1.0)) >= 5.9, "and the still hold does not break (%s)" % str(ring.actions.held.holding(t - 1000)))
 	check(ring.senses.telemetry_from_input().get("screen_on") == true, "the telemetry says the screen is on under the dialog")
 	# Read for 70 s: a dialog is a dialog for as long as it is up (no window).
 	for i in range(70):
@@ -347,7 +348,7 @@ func _focus_rule() -> void:
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	check(not ring.senses.screen_on(), "after the round a focus-out is screen off at once")
 	ring.tick(t)
-	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks")
+	check(not ring.actions.held.holding(t).has("night"), "and the still hold breaks")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
 	# A real screen-off during the round.
 	granted.clear()
@@ -359,7 +360,7 @@ func _focus_rule() -> void:
 		ring.tick(t)
 		t += 1000
 		clock.advance_ms(1000)
-	check(float(ring.actions.held.holding(t - 1000).get("still", -1.0)) >= 2.9, "in front again: a new still hold runs")
+	check(float(ring.actions.held.holding(t - 1000).get("night", -1.0)) >= 2.9, "in front again: a new still hold runs")
 	ring.act("allow_all")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
 	if frames:
@@ -373,7 +374,7 @@ func _focus_rule() -> void:
 	check(not ring.senses.screen_on(), "the frames stopped while the focus was out: the screen was off, not a dialog")
 	check(ring.senses.telemetry_from_input().get("screen_on") == false, "the telemetry reports the screen off too")
 	ring.tick(t)
-	check(not ring.actions.held.holding(t).has("still"), "and the still hold breaks (%s)" % str(ring.actions.held.holding(t)))
+	check(not ring.actions.held.holding(t).has("night"), "and the still hold breaks (%s)" % str(ring.actions.held.holding(t)))
 	emit_signal("on_request_permissions_result", MIC, false)
 	emit_signal("on_request_permissions_result", PLACE, false)
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
