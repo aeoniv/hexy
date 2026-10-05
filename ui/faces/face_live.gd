@@ -1,118 +1,97 @@
 extends "res://ui/face.gd"
+## Six readings and one opened source inside the frame's disc.
+const Hex = preload("res://ui/hex_handle.gd")
+const Frame = preload("res://ui/frame_geometry.gd")
+var offset: Vector2 = Vector2.ZERO
 
-const HexHandle = preload("res://ui/hex_handle.gd")
+func hit_at(p: Vector2) -> Dictionary:
+	if p.distance_to(size / 2.0) > side() / 2.0:
+		return {}
+	return super.hit_at(p)
 
 func swipe_mode(p: Vector2) -> String:
-	if int(view.get("open_source", -1)) >= 0:
+	if int(view.get("open_source", -1)) >= 0 and p.distance_to(size / 2.0) <= side() / 2.0:
 		return "pan"
 	return super.swipe_mode(p)
 
+func pan(delta: Vector2) -> void:
+	var source: int = int(view.get("open_source", -1))
+	if source < 0:
+		return
+	var count: int = (view["tiles"][source]["addons"] as Array).size() + 1
+	var reach: float = Frame.honeycomb_pitch() * float(Frame.honeycomb_shell(count)) * u + 24.0 * u
+	var limit: float = maxf(0.0, reach - side() / 2.0)
+	offset = (offset + delta).clamp(Vector2(-limit, -limit), Vector2(limit, limit))
+	show_view(view, u)
+
 func build(v: Dictionary) -> void:
-	var open_source: int = int(v.get("open_source", -1))
-	if open_source >= 0:
-		_build_honeycomb(v, open_source)
+	if int(v.get("open_source", -1)) >= 0:
+		_honeycomb(v, int(v["open_source"]))
 	else:
-		_build_hexagon(v)
+		offset = Vector2.ZERO
+		_sources(v)
 
-func _build_hexagon(v: Dictionary) -> void:
-	var tiles: Array = v["tiles"]
-	var r: float = size.x / 2.0 - 36.0 * u
-	
-	var download: Dictionary = v.get("download", {})
-	var is_downloading: bool = download.get("state") == "downloading"
-	
-	for i in range(tiles.size()):
-		var t: Dictionary = tiles[i]
-		var angle: float = float(t["angle"])
-		# Polar angle: TS 0 is top, 90 is right. We use sin for x, -cos for y.
-		var rad := deg_to_rad(angle)
-		var pt := Vector2(sin(rad), -cos(rad)) * r
-		
-		var h := HexHandle.new()
-		h.centre = size / 2.0 + pt
-		h.size = HexHandle.CELL
+func _put(h: RefCounted, action: Dictionary) -> void:
+	for p: Vector2 in h.points():
+		if p.distance_to(size / 2.0) > side() / 2.0 + 0.01:
+			return
+	items.append({"type": "hex", "rect": h.touch_rect(), "hex": h, "mode": h.mode, "level": h.level, "word": h.word})
+	if not action.is_empty():
+		hit(h.touch_rect(), action)
+
+func _sources(v: Dictionary) -> void:
+	var r: float = side() / 2.0 - 36.0
+	for i in range(6):
+		var t: Dictionary = v["tiles"][i]
+		var a: float = deg_to_rad(float(t["angle"]))
+		var h := Hex.new()
+		h.centre = size / 2.0 + Vector2(sin(a), -cos(a)) * r
+		h.size = Hex.CELL
 		h.u = u
-		
-		if not bool(t["has_addon"]):
-			h.mode = HexHandle.Mode.DASHED
-			h.word = t["title"]
+		h.word = String(t["title"])
+		h.well = true
+		if t.get("value") == null and float(t.get("level", 0.0)) <= 0.0:
+			h.mode = Hex.Mode.DASHED
 		else:
-			h.mode = HexHandle.Mode.FILLED
-			h.fill = Color(Kit.ACCENT, 0.66) if float(t["level"]) > 0 else Color(10.0/255.0, 18.0/255.0, 30.0/255.0, 1.0)
-			h.rim = Kit.ACCENT if float(t["level"]) > 0 else Color(Kit.ACCENT, 0.28)
+			h.mode = Hex.Mode.OUTLINED
 			h.level = float(t["level"])
-			h.well = true
-			h.word = t["title"]
-			
-		h.draw(self)
-		hit(h.touch_rect(), {"do": "source", "i": i})
-
-	# Centre
-	var c := HexHandle.new()
+		_put(h, {"do": "source", "i": i})
+	var c := Hex.new()
 	c.centre = size / 2.0
-	c.size = HexHandle.CENTRE
+	c.size = Hex.CENTRE
 	c.u = u
-	if is_downloading:
-		var got: float = float(download.get("got", 0))
-		var total: float = float(download.get("total", 1))
-		c.mode = HexHandle.Mode.FILLED
-		c.level = got / total if total > 0 else 0.0
-		c.word = "Downloading"
-	else:
-		c.mode = HexHandle.Mode.FILLED
-		c.word = "Hexy"
-	c.draw(self)
-	hit(c.touch_rect(), {"do": "jump", "n": 1})
+	c.mode = Hex.Mode.OUTLINED
+	var d: Dictionary = v.get("download", {})
+	if String(d.get("state", "")) in ["downloading", "verifying"] and d.get("got") != null and d.get("total") != null and int(d["total"]) > 0:
+		c.level = clampf(float(d["got"]) / float(d["total"]), 0.0, 1.0)
+	_put(c, {"do": "jump", "n": 1})
 
-func _build_honeycomb(v: Dictionary, source_idx: int) -> void:
-	var t: Dictionary = v["tiles"][source_idx]
-	var pan: Vector2 = v.get("pan", Vector2.ZERO)
-	var addons: Array = t.get("addons", [])
-	
-	var scale: float = 1.85
-	
-	# Centre cell closes
-	var c := HexHandle.new()
-	c.centre = size / 2.0 + pan
-	c.size = HexHandle.CENTRE
+func _honeycomb(v: Dictionary, source: int) -> void:
+	var t: Dictionary = v["tiles"][source]
+	var addons: Array = t["addons"]
+	var c := Hex.new()
+	c.centre = size / 2.0 + offset
+	c.size = Hex.CENTRE
 	c.u = u
-	c.mode = HexHandle.Mode.FILLED
-	c.word = t["title"]
-	c.draw(self)
-	hit(c.touch_rect(), {"do": "close_source"})
-	
-	for k in range(addons.size()):
-		var a: Dictionary = addons[k]
-		var cell_info: Dictionary = _honeycomb_cell(k + 1)
-		var h := HexHandle.new()
-		h.centre = size / 2.0 + pan + Vector2(cell_info["x"], cell_info["y"]) * scale * u
-		h.size = HexHandle.CELL
+	c.mode = Hex.Mode.FILLED
+	c.word = String(t["title"])
+	_put(c, {"do": "close_source"})
+	for i in range(addons.size() + 1):
+		var h := Hex.new()
+		h.centre = size / 2.0 + offset + Frame.honeycomb_point(i + 1) * u
+		h.size = Hex.CELL
 		h.u = u
-		h.mode = HexHandle.Mode.FILLED
-		h.fill = Color(Kit.ACCENT, 0.65)
-		h.word = String(a.get("id", "addon"))
-		h.draw(self)
-		hit(h.touch_rect(), {"do": "addon", "name": h.word})
+		if i == addons.size():
+			h.mode = Hex.Mode.DASHED
+			_put(h, {"do": "say", "text": "new add-on: from a Hexy near or from a file"})
+			continue
+		var a: Dictionary = addons[i]
+		h.word = String(a.get("id", ""))
+		var missing: Array = a.get("missing", [])
+		h.mode = Hex.Mode.FILLED if bool(a.get("on", false)) else (Hex.Mode.DASHED if not missing.is_empty() or String(a.get("why", "")).contains("refused") else Hex.Mode.OUTLINED)
+		_put(h, {"do": "addon", "name": h.word})
 
-func _honeycomb_cell(k: int) -> Dictionary:
-	if k == 0:
-		return {"shell": 0, "x": 0.0, "y": 0.0}
-	var shell := 1
-	var temp := k
-	while temp >= shell * 6:
-		temp -= shell * 6
-		shell += 1
-	var q := 0
-	var r := 0
-	var sector := temp / shell
-	var pos := temp % shell
-	if sector == 0: q = pos; r = -shell
-	elif sector == 1: q = shell; r = -shell + pos
-	elif sector == 2: q = shell - pos; r = pos
-	elif sector == 3: q = -pos; r = shell
-	elif sector == 4: q = -shell; r = shell - pos
-	elif sector == 5: q = -shell + pos; r = -pos
-	
-	var x := 30.0 * float(q)
-	var y := 20.0 * sqrt(3.0) * (float(r) + float(q) / 2.0)
-	return {"shell": shell, "x": x, "y": y}
+func _draw() -> void:
+	for it: Dictionary in items:
+		var h: Variant = it["hex"]
+		h.draw(self)

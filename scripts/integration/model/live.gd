@@ -24,7 +24,7 @@ const TILE_FEEDS: Dictionary = {
 	"prompt": ["the typed chat", "no line", "while the person types"],
 }
 
-const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "jump", "pan", "download_start"]
+const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "jump", "pan"]
 const CARDS: PackedStringArray = []
 
 static func view(m: Object) -> Dictionary:
@@ -58,7 +58,7 @@ static func view(m: Object) -> Dictionary:
 		if fixed:
 			level = maxf(m.typing, level)
 			
-		if v != null and not fixed:
+		if v != null or (fixed and m.typing > 0.0):
 			any = true
 			
 		if g == false:
@@ -116,8 +116,8 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 		"source":
 			var i: int = int(a["i"])
 			var t: Dictionary = (v["tiles"] as Array)[i]
-			if t["permission"] != "granted" and t["permission"] != "built in" and t["permission"] != "":
-				return {"do": "allow"}
+			if String(t["permission"]) in ["denied", "asked", "unknown"]:
+				return m.face_tap({"do": "allow"}, now_ms)
 			STATE["open_source"] = i
 			STATE["pan"] = Vector2.ZERO
 		"close_source":
@@ -125,13 +125,18 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			STATE["pan"] = Vector2.ZERO
 		"addon":
 			var name: String = String(a.get("name", ""))
-			m.say(name, now_ms)
+			var source: int = int(STATE["open_source"])
+			if source >= 0:
+				for row: Dictionary in (v["tiles"][source]["addons"] as Array):
+					if String(row.get("id", "")) == name:
+						var state: String = "on" if bool(row.get("on", false)) else "off"
+						var why: String = "" if row.get("why") == null else String(row["why"])
+						m.say("%s: %s%s" % [name, state, " · " + why if why != "" else ""], now_ms)
+						break
 		"jump":
 			m.go(int(a["n"]), now_ms)
 		"pan":
 			STATE["pan"] += Vector2(float(a["dx"]), float(a["dy"]))
-		"download_start":
-			m.act("download", {"pack": "voice"})
 	return {}
 
 static func card(_m: Object) -> Dictionary:
