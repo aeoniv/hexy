@@ -11,38 +11,42 @@ var _clock_seen: bool = false
 var _clock_ticks: int = 0
 var _clock_gap_low: int = 0
 var _clock_gap_high: int = 0
+var _clock_width_us: int = 0
 
 
 func _init(watch_clock: bool = false) -> void:
 	_watch_clock = watch_clock
 
 
-## Both references come from the one handed-in Clock. Bracket the wall read
-## so scheduling between reads cannot look like a jump; allow 2 ms rounding.
-## A changed wall/tick relationship (or backwards ticks) discards every round,
-## sent echo and mapping before any read, delivery or advertisement can use it.
+## Clock.wall_ms truncates to 1 ms; ticks_us keeps the microsecond base.
+## Between observations the truncation jitter is <1 ms, plus the measured
+## wall-read brackets. Disjoint gap intervals (or backwards ticks) reset all
+## evidence. Keep their intersection so small changes cannot accumulate.
+## Overlapping intervals can hide up to their combined widths of real change:
+## reserve twice the largest width since reset (2 ms with zero read span).
 func _observe_clock() -> void:
 	if not _watch_clock:
 		return
 	var clock: Clock = Clock.the()
-	var before: int = clock.ticks_ms()
+	var before: int = clock.ticks_us()
 	var wall: int = clock.wall_ms()
-	var after: int = clock.ticks_ms()
-	var low: int = wall - after - 2
-	var high: int = wall - before + 2
+	var after: int = clock.ticks_us()
+	var low: int = wall * 1000 - after
+	var high: int = (wall + 1) * 1000 - before
 	if _clock_seen and (before < _clock_ticks or low > _clock_gap_high or high < _clock_gap_low):
 		# Do not reuse a pre-jump stamp after backwards ticks: a delayed old
 		# echo must never match a newly sent stamp with the same integer.
 		var last_sent: int = _last_sent
 		reset(id)
 		_last_sent = last_sent
-		_next = maxi(before, last_sent + 1)
+		_next = maxi(before / 1000, last_sent + 1)
 	if not _clock_seen:
 		_clock_gap_low = low
 		_clock_gap_high = high
 	else:
 		_clock_gap_low = maxi(_clock_gap_low, low)
 		_clock_gap_high = mini(_clock_gap_high, high)
+	_clock_width_us = maxi(_clock_width_us, high - low)
 	_clock_ticks = after
 	_clock_seen = true
 
@@ -64,6 +68,7 @@ var _members: Array = []
 func reset(who: String) -> void:
 	id = who
 	_clock_seen = false
+	_clock_width_us = 0
 	_sent.clear()
 	_heard.clear()
 	_peers.clear()
@@ -143,7 +148,10 @@ func receive(who: String, packet: Dictionary, now: int) -> bool:
 
 func offset(who: String, now: int) -> Dictionary:
 	_observe_clock()
-	return _peers[who].reading(now) if _peers.has(who) else {}
+	var reading: Dictionary = _peers[who].reading(now) if _peers.has(who) else {}
+	if not reading.is_empty() and _watch_clock:
+		reading.error_bound_ms += 2.0 * float(_clock_width_us) / 1000.0
+	return reading
 
 
 ## Initially use the smallest id in the direct clique. An arriving phone

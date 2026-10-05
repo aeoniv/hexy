@@ -4,6 +4,15 @@ const Air = preload("res://tests/mesh/support/clock_air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
 const Msg = preload("res://scripts/logic/floor/msg.gd")
+# The wall is sampled inside a deliberately slow pair of tick reads.
+class BracketClock extends Clock:
+	func wall_ms() -> int:
+		advance_us(1250)
+		var wall: int = super.wall_ms()
+		advance_us(1250)
+		return wall
+
+
 var failures: int = 0
 var checks: int = 0
 var largest_slew_step: float = 0.0
@@ -28,6 +37,7 @@ func _initialize() -> void:
 	var shifted: Dictionary = _simulation([order[1], order[2], order[3]], 72000000, false)
 	check(baseline.offsets == relabelled.offsets, "relabelling phones leaves every directed offset unchanged")
 	check(baseline.offsets == shifted.offsets, "shifting every clock by 20 hours leaves every offset unchanged")
+	_observer_controls()
 	_jump_controls()
 	Keys.release(scratch)
 	Clock.use(null)
@@ -299,7 +309,7 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 
 func _jump_controls() -> void:
 	# Actual facade and injected Clock; no second system-time reader.
-	for jump in [1000, -1000, 2000, -2000]:
+	for jump in [1, -1, 3, -3, 5, -5, 50, -50, 1000, -1000, 2000, -2000, 4000, -4000]:
 		var clock = Clock.fake(10000)
 		Clock.use(clock)
 		var mesh = MeshScript.new()
@@ -321,18 +331,31 @@ func _jump_controls() -> void:
 			c.discipline(["a", "b", "c"], clock.ticks_ms())
 		check(mesh.room_time().ready, "jump control begins with a ready room")
 		var old_stamp: int = clock.ticks_ms() - 20
-		if absi(jump) == 1000:
+		# Elapsed time keeps a backwards jump monotonic: the gap detector,
+		# not just the backwards-tick guard, must catch it.
+		var bound_before: float = float(mesh.room_time().error_bound_ms)
+		clock.advance_ms(1100)
+		var true_instant: float = float(clock.ticks_ms())
+		if absi(jump) == 2000:
 			clock.set_wall_ms(clock.wall_ms() + jump)
 		else:
+			clock._fake_ticks_us += jump * 1000
+		if absi(jump) == 1:
+			var unseen: Dictionary = mesh.room_time()
+			check(unseen.ready and absf(float(unseen.instant_ms) - true_instant) <= float(unseen.error_bound_ms),
+				"%d ms tick jump stays ready with true error inside stated bound" % jump)
+			check(bound_before == 13.0 and unseen.error_bound_ms == bound_before,
+				"zero-span observer reserves 2 ms beyond the 11 ms round bound")
+			# The retained intersection prevents successive small jumps creeping away.
 			clock._fake_ticks_us += jump * 1000
 		check(mesh.local_to_room(float(clock.ticks_ms())) == null and mesh.room_to_local(18000.0) == null,
 			"clock jump revokes conversions before a tick or delivery")
 		var state: Dictionary = mesh.room_time()
 		check(not state.ready and state.instant_ms == null and c.offset("b", clock.ticks_ms()).is_empty(),
-			"clock jump clears pre-jump offsets and room instant immediately")
+			"%d ms jump clears pre-jump offsets and room instant immediately" % jump)
 		check(not c.receive("b", {"s": old_stamp + 11, "e": {"a": [old_stamp, old_stamp + 10]}}, clock.ticks_ms()),
 			"a delayed pre-jump echo cannot seed the new history")
-		if jump == -2000:
+		if jump == -4000:
 			clock.advance_ms(old_stamp - clock.ticks_ms())
 			check(c.beacon(clock.ticks_ms(), ["b", "c"]).is_empty(),
 				"backwards ticks cannot reuse a pre-jump sent stamp")
@@ -350,3 +373,27 @@ func _jump_controls() -> void:
 		mesh.wmn._started = false
 		mesh.wmn.free()
 		mesh.wmn = null
+
+
+func _observer_controls() -> void:
+	var clock := BracketClock.new()
+	clock._fake = true
+	clock._fake_ticks_us = 10000250
+	clock._fake_wall_us = 1790000000000750
+	Clock.use(clock)
+	var c = RoomClock.new(true)
+	c.reset("a")
+	for i in range(4):
+		clock.advance_ms(2000)
+		var now: int = clock.ticks_ms()
+		c.beacon(now, ["b"])
+		c.receive("b", {"s": now + 10, "e": {"a": [now, now + 10]}}, now + 20)
+		clock.advance_ms(20)
+	var reading: Dictionary = c.offset("b", clock.ticks_ms())
+	check(not reading.is_empty() and reading.ready,
+		"fractional wall truncation and 2.5 ms read brackets preserve fresh rounds")
+	check(not reading.is_empty() and reading.error_bound_ms == 18.0,
+		"2.5 ms read span reserves 7 ms hidden change above the 11 ms round bound")
+	clock._fake_ticks_us += 10000
+	check(c.offset("b", clock.ticks_ms()).is_empty(),
+		"10 ms discontinuity beyond measured read jitter discards mapping")
