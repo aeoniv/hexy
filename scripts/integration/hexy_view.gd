@@ -22,6 +22,8 @@ var model = null
 var screen: Control = null
 var last: Dictionary = {}
 var creature_stage: SubViewport = null
+var _match_announced: Dictionary = {}
+var _match_seen_once: bool = false
 
 
 func _ready() -> void:
@@ -36,6 +38,7 @@ func _ready() -> void:
 	model = ScreenModel.new()
 	model.config = ring.config
 	model.ring = ring
+	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
 	screen = ScreenScript.new()
 	add_child(screen)
@@ -71,8 +74,18 @@ func step() -> void:
 	var now: int = ring.clock_ms()
 	last = ring.tick(now)
 	model.update(last, now)
+	if last.get("match") is Dictionary:
+		for peer: String in (last.match as Dictionary):
+			var row: Dictionary = last.match[peer]
+			if row.get("result") is Dictionary and _match_announced.get(peer) != row.result:
+				_match_announced[peer] = row.result.duplicate()
+				if _match_seen_once:
+					model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [peer,
+						int(row.result.sun_figure_distance), int(row.result.sun_line_distance)], now)
+	_match_seen_once = true
 	if creature_stage != null:
-		creature_stage.set_evidence(creature_evidence(last))
+		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
+		creature_stage.set_corners(last.get("corners", []) as Array)
 		creature_stage.creature.body.brain.set_lines(creature_lines(last))
 		var heading: Variant = last.get("heading")
 		creature_stage.creature.body.brain.heading = deg_to_rad(float(heading)) if heading != null else null
@@ -155,8 +168,7 @@ static func fmt(v: Variant) -> String:
 	return "absent" if v == null else str(v)
 
 
-## Saved sensor skills are the only growth input supplied by today's tick.
-## Tendency days, reply rate and falling-surprise weeks remain absent.
+## A missing owner leaves its evidence absent, not a measured zero.
 static func creature_evidence(tick: Dictionary) -> Dictionary:
 	if bool(tick.get("mock", false)):
 		return {"mock": true}
@@ -167,6 +179,9 @@ static func creature_evidence(tick: Dictionary) -> Dictionary:
 			if row is Dictionary and not bool(row.get("mock", false)) and int(row.get("steps", 0)) > 0:
 				count += 1
 		evidence["skills"] = count
+	for key: String in ["tendency_days", "surprise_falling_weeks", "reply_rate"]:
+		if tick.get(key) != null:
+			evidence[key] = tick[key]
 	return evidence
 
 

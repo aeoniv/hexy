@@ -37,6 +37,8 @@ const TABLE: Dictionary = {
 		"res://scripts/logic/q6/cast.gd"],
 	"Wmn.relation_script": ["res://scripts/logic/mesh/wmn.gd", "relation_script",
 		"res://scripts/logic/q6/relation.gd"],
+	"MatchWish.rule_script": ["res://scripts/logic/mesh/match_wish.gd", "rule_script",
+		"res://scripts/logic/q6/match.gd"],
 	"DeviceProfile.model_store": ["res://scripts/logic/senses/device_profile.gd", "model_store",
 		"res://scripts/logic/voice/model_store.gd"],
 	"LightAdapter.skill_window": ["res://scripts/logic/senses/learning/adapters/light_adapter.gd", "skill_window",

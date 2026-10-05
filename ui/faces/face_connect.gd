@@ -211,6 +211,32 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	var acts: Array = shell.get("acts", [])
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
-		hex_handle(shell_cell(i + 1), "solid" if bool(cell["lit"]) else "dim", String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+		var at: Vector2 = shell_cell(i + 1)
+		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", "" if String(cell["act"]) == "match" else String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+		if String(cell["act"]) == "match":
+			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
+
+## Edges read the 0..6 Sun figure distance. Two lower rim marks read the taps;
+## the kit's small count marks above read the 0..5 Sun line distance.
+func _match_marks(at: Vector2, value: Variant) -> void:
+	if not (value is Dictionary):
+		return
+	var row: Dictionary = value
+	var pts: PackedVector2Array = Hex.shape(at, px(Hex.CELL.x), px(Hex.CELL.y))
+	var result: Variant = row.get("result")
+	if result is Dictionary:
+		for edge in range(6):
+			line(pts[edge], pts[(edge + 1) % 6], Color(MARK, 0.25), px(1.0))
+		var figure_count: int = clampi(int(result.get("sun_figure_distance", 0)), 0, 6)
+		for edge in range(figure_count):
+			line(pts[edge], pts[(edge + 1) % 6], MARK, px(2.5))
+		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
+		for n in range(line_count):
+			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)
+	else:
+		if bool(row.get("mine", false)):
+			line(pts[3], pts[4], MARK, px(2.5))
+		if bool(row.get("theirs", false)):
+			line(pts[4], pts[5], MARK, px(2.5))

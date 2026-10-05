@@ -310,7 +310,7 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u
 		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
 	check(cells_ok, "[%s] the six acts sit in the honeycomb about the centre, learn at 120 degrees and clockwise (pitch 64.1 CSS px)" % tag)
-	check(f.hit_at(c) == {"do": "peer_close"} and _words(f) == ACT_WORDS, "[%s] the centre closes; the only words are the six acts" % tag)
+	check(f.hit_at(c) == {"do": "peer_close"} and _words(f) == ["learn", "pay", "rhythm", "song", "shot"], "[%s] the centre closes; match is a mark without a word" % tag)
 	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
 	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
 		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)

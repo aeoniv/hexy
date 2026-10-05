@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_marks()
 	_test_sectors_bump_links()
 	_test_shell_reasons()
+	_test_match_touch()
 	_test_touches()
 	_test_card()
 	quit(1 if failed else 0)
@@ -286,8 +287,11 @@ func _test_shell_reasons() -> void:
 	check(a["learn"]["lit"] and a["learn"]["skill"] == "stretch" and a["learn"]["reason"] == "",
 		"learn is lit: linked directly, one coin, a skill the Hexy holds and I do not (it asks for 'stretch', not the 'wave' I hold)")
 	check(not a["pay"]["lit"] and a["pay"]["reason"] == "a coin pays only for a skill", "pay is dim: a coin has no way to go by itself")
-	check(a["match"]["reason"] == "birth figures are not available" and a["rhythm"]["reason"] == "this together add-on is not built"
+	check(a["match"]["reason"] == "no birth figure of your own" and a["rhythm"]["reason"] == "this together add-on is not built"
 		and a["song"]["reason"] == a["rhythm"]["reason"] and a["shot"]["reason"] == a["rhythm"]["reason"], "match, rhythm, song and shot are dim with the drawing's reasons")
+	m.update(_tick(_fixture({"birth": {"figure": 0}, "match": {"p1": {"mine": true, "theirs": false, "result": null}}})), 20)
+	check(_acts(m, "p1")["match"]["lit"] and m.face_view(5)["shell"]["match"]["mine"],
+		"a linked Hexy with my birth lights match and shows my standing wish")
 	# What turns learn dim.
 	m.update(_tick(_fixture({"wallet": {"balance": 0, "entries": [], "holds": {}}})), 20)
 	check(_acts(m, "")["learn"]["reason"] == "no coin" and _acts(m, "")["pay"]["reason"] == "no coin", "no coin: learn and pay say so")
@@ -316,6 +320,17 @@ func _test_shell_reasons() -> void:
 	m.update(_tick(_fixture({"peers": [_peer("p1", 0, 1)]})), 40)
 	check(m.face_view(5)["shell"] == null and m.face_view(5)["selected"] == "" and not m.card_view()["visible"], "the touched Hexy left the list: the shell and its card close")
 
+
+func _test_match_touch() -> void:
+	var rec := Rec.new()
+	var m = _model(_fixture(), rec)
+	m.face_tap({"do": "peer", "id": "p1"}, 10)
+	m.face_tap({"do": "peer_act", "act": "match"}, 20)
+	check(rec.calls == [["match_tap", {"peer": "p1"}]], "dim match still calls the act for its real refusal reason")
+	m.update(_tick(_fixture({"birth": {"figure": 0}})), 30)
+	m.face_tap({"do": "peer_act", "act": "match"}, 40)
+	check(rec.calls.size() == 2 and rec.calls[1] == ["match_tap", {"peer": "p1"}],
+		"lit match calls the same tap act")
 
 func _test_touches() -> void:
 	var rec := Rec.new()

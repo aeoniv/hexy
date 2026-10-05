@@ -2,6 +2,8 @@ extends SubViewport
 ## A real 3D world, supplied to the UI by the integration shell.
 const Creature = preload("res://scripts/creature/creature.gd")
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
+## Tip0 through Tip11, in construction order, carry corners 1 through 12.
+const TIP_CORNER: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 var creature: Node3D = Creature.new()
 var camera := Camera3D.new()
 var key := DirectionalLight3D.new()
@@ -58,6 +60,9 @@ func set_growth(phase: int) -> void:
 
 func set_evidence(evidence: Dictionary) -> void:
 	set_growth(Character.growth_from_evidence(evidence))
+
+func set_corners(lit: Array) -> void:
+	creature.body.brain.set_corners(lit, TIP_CORNER)
 
 
 func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0) -> void:
