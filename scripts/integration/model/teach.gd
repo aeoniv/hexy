@@ -6,8 +6,6 @@ extends RefCounted
 ## stay in the model with their state.
 
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
-## The stored skill tag label.
-const TEACH_NEEDS_LABEL: String = "skill tag:"
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 const TAPS: PackedStringArray = ["need", "rec", "teach_finish", "teach_discard", "mark", "chip", "trace", "teach_keep", "teach_allow"]
@@ -48,11 +46,11 @@ static func view(m: Object) -> Dictionary:
 			m.card_field = proposed_name(m._list("skills"))
 		m.set_meta("teach_proposed", true)
 	return {"kind": "record", "absent": t.is_empty() and not m.human_here(), "state": st,
-		"phase": phase, "recording": st == "recording", "need": String(t.get("need", m.teach_need)),
-		"needs": m.STRUTS.map(func(s): return String(s["need"])), "elapsed": t.get("elapsed_s"),
+		"phase": phase, "recording": st == "recording", "need": null,
+		"needs": [], "elapsed": t.get("elapsed_s"),
 		"steps": int(t.get("steps", 0)), "senses": senses, "off": m.rec_off.duplicate(),
 		"sources": sources, "line": NO_RECORD_SENSE, "button": "Allow all", "why": m.GAPS["recorder"],
-		"needs_label": TEACH_NEEDS_LABEL, "hint": _record_hint(m, st, senses),
+		"needs_label": null, "hint": _record_hint(m, st, senses),
 		"allow": m._dict("grants").get("sound") != true,
 		"pulse": int(m._now_ms / 1000) % 6}
 
@@ -107,8 +105,7 @@ static func card(m: Object) -> Dictionary:
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"need":
-			m.teach_need = String(a["need"])
-			m.say("this skill will restore %s" % m.teach_need, now_ms)
+			pass
 		"rec":
 			if m.saving != "":
 				return {}
@@ -125,7 +122,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 					return {}
 				m.set_meta("teach_saving", false)
 				m.set_meta("teach_proposed", false)
-				var result: Dictionary = m._do_reason("teach_start", {"need": m.teach_need, "senses": senses}, now_ms)
+				var result: Dictionary = m._do_reason("teach_start", {"senses": senses}, now_ms)
 				m.set_meta("teach_failed", not bool(result.ok))
 		"teach_finish":
 			m._do_reason("teach_finish", {}, now_ms)

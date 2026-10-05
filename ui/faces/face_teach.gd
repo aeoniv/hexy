@@ -2,15 +2,19 @@ extends "res://ui/face.gd"
 ## 04: six sources, a recording centre, then two unlabelled review handles.
 const Hex = preload("res://ui/hex_handle.gd")
 const Geometry = preload("res://ui/frame_geometry.gd")
+var pan_offset: Vector2 = Vector2.ZERO
+var extent: float = 0.0
 
 
 func build(data: Dictionary) -> void:
 	var cu: float = cell_unit()
+	extent = Geometry.honeycomb_pitch() * cu
+	pan_offset = pan_offset.clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
 	var sources: Array = data.get("sources", [])
 	var slots: Array[int] = [4, 3, 2, 1, 6, 5]
 	for i in range(sources.size()):
 		var src: Dictionary = sources[i]
-		_handle(size / 2.0 + Geometry.honeycomb_point(slots[i]) * cu, src.mode, src.name,
+		_handle(size / 2.0 + Geometry.honeycomb_point(slots[i]) * cu + pan_offset, src.mode, src.name,
 			{"do": "chip", "sense": src.key})
 	var phase: String = data.get("phase", "idle")
 	var review: bool = phase in ["captured", "saving"] or (phase == "failed" and data.get("state") == "finished")
@@ -43,6 +47,15 @@ func build(data: Dictionary) -> void:
 		var point: Vector2 = centre.points()[edge]
 		items.append({"type": "flare", "c": point, "r": 2.5 * cu,
 			"rect": Rect2(point - Vector2.ONE * 2.5 * cu, Vector2.ONE * 5.0 * cu)})
+
+
+func swipe_mode(p: Vector2) -> String:
+	return "pan" if p.distance_to(size / 2.0) <= side() / 2.0 else ""
+
+
+func pan(delta: Vector2) -> void:
+	pan_offset = (pan_offset + delta).clamp(-Vector2.ONE * extent, Vector2.ONE * extent)
+	show_view(view, u)
 
 
 ## The kit draws the planned handles; placement happens only in build.

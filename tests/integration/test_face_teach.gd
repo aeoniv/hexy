@@ -88,12 +88,13 @@ func _test_backend() -> void:
 	var m = ScreenModel.new()
 	m.ring = fb
 	_feed(m, fb, 0)
-	# 04: need -> record -> pause -> finish -> name -> save.
+	# 04: source -> record -> finish -> name -> save.
 	_at(m, 4)
 	_feed(m, fb, 2000)
+	m.teach_need = "rest"
 	m.face_tap({"do": "chip", "sense": "body"}, 2000)
 	m.face_tap({"do": "rec"}, 2010)
-	check(fb.calls[-1] == ["teach_start", {"need": "reward", "senses": ["body"]}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: choose Body, centre starts with the app default need")
+	check(fb.calls[-1] == ["teach_start", {"senses": ["body"]}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: choose Body, centre starts without a need")
 	_feed(m, fb, 2100)
 	m.face_tap({"do": "rec"}, 2100)
 	check(fb.calls[-1][0] == "teach_finish" and String(m.chat_line(2100)["text"]).contains("recorded"), "04: centre again stops and captures")
@@ -126,14 +127,16 @@ func _test_states() -> void:
 	m.update(tk, 0)
 	_at(m, 4)
 	var v: Dictionary = m.face_view(4)
+	check(v.need == null and v.needs.is_empty() and v.needs_label == null, "04: no need picker or saved need reading")
 	check(v.phase == "idle" and v.sources[1].mode == "outline" and v.sources[2].mode == "outline"
 		and v.sources[0].mode == "dim", "04: granted Sound and Body outline; Sight has no skill reader")
 	m.face_tap({"do": "rec"}, 1)
 	check(fb.calls.is_empty(), "04: start requires a chosen source")
+	m.teach_need = "rest"
 	m.face_tap({"do": "chip", "sense": "sound"}, 2)
 	check(m.face_view(4).sources[1].mode == "solid", "04: touch selects Sound")
 	m.face_tap({"do": "rec"}, 3)
-	check(fb.calls[-1] == ["teach_start", {"need": "reward", "senses": ["sound"]}], "04: only chosen sources sent to recorder")
+	check(fb.calls[-1] == ["teach_start", {"senses": ["sound"]}], "04: only chosen sources sent to recorder")
 	tk.teach = {"state": "recording", "elapsed_s": 9.0, "steps": 3, "senses": ["body", "sound"]}
 	m.update(tk, 9000)
 	check(m.face_view(4).phase == "recording", "04 recording phase")

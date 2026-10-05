@@ -3,6 +3,7 @@ const Model = preload("res://scripts/integration/screen_model.gd")
 const Geometry = preload("res://ui/frame_geometry.gd")
 const Hex = preload("res://ui/hex_handle.gd")
 const Face = preload("res://ui/faces/face_learn.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 var failed: bool = false
 
 func check(ok: bool, label: String) -> void:
@@ -37,6 +38,7 @@ func _initialize() -> void:
 			for i in range(count):
 				skills.append({"name": "Skill%d" % i, "senses": ["body"], "available": true})
 			m.update({"skills": skills, "grants": {"body": true}}, 0)
+			m.go(3, 0)
 			f.show_view(m.face_view(3), unit)
 			var centre: Array = f.items.filter(func(it): return it.type == "hex" and it.handle.size == Hex.CENTRE)
 			check(centre.size() == 1 and centre[0].handle.centre.distance_to(f.size / 2.0) <= 0.5,
@@ -49,11 +51,15 @@ func _initialize() -> void:
 			if count == 40:
 				var reached: bool = true
 				for k in range(1, 41):
-					f.pan_offset = (Geometry.honeycomb_point(1) - Geometry.honeycomb_point(k)) * f.cell_unit()
-					f.show_view(m.face_view(3), unit)
-					reached = reached and f.hits.any(func(h): return h.action.get("row", {}).get("name") == "Skill%d" % (k - 1))
+					var target: Vector2 = (Geometry.honeycomb_point(1) - Geometry.honeycomb_point(k)) * f.cell_unit()
+					f.pan(target - f.pan_offset)
+					var skill_hits: Array = f.hits.filter(func(h): return h.action.get("row", {}).get("name") == "Skill%d" % (k - 1))
+					reached = reached and not skill_hits.is_empty()
+					if not skill_hits.is_empty():
+						m.face_tap(f.hit_at(skill_hits[0].rect.get_center()), k)
+						reached = reached and m.get_meta("learn_pick", "") == "|Skill%d" % (k - 1)
 				check(reached, "03 forty: every cell can pan into the disc")
-				f.pan_offset = Vector2.ZERO
+				f.pan(-f.pan_offset)
 		for mode in ["offered", "blocked", "practice"]:
 			var m = Model.new()
 			var tk: Dictionary = {"grants": {"sound": false, "body": true}}
@@ -61,10 +67,21 @@ func _initialize() -> void:
 				tk.peers = [{"id": "p", "linked": true, "skills": ["Offered"]}]
 			else:
 				tk.skills = [{"name": "Practice", "senses": ["sound"] if mode == "blocked" else ["body"], "available": true}]
+			var fb := Fakes.FakeBackend.new()
 			if mode == "practice":
-				tk.learn = {"skill": "Practice", "step": 2, "steps": 3, "match": 0.72, "held_s": 2.0}
+				m.ring = fb
 			m.update(tk, 0)
+			m.go(3, 0)
 			f.show_view(m.face_view(3), unit)
+			if mode == "practice":
+				var skill_hits: Array = f.hits.filter(func(h): return h.action.do == "skill")
+				check(not skill_hits.is_empty(), "03 practice: held skill has a hit")
+				if not skill_hits.is_empty():
+					m.face_tap(f.hit_at(skill_hits[0].rect.get_center()), 1)
+				check(not fb.calls.is_empty() and fb.calls[-1][0] == "learn_start", "03 practice: hit starts the skill")
+				tk.learn = {"skill": "Practice", "step": 2, "steps": 3, "match": 0.72, "held_s": 2.0}
+				m.update(tk, 2000)
+				f.show_view(m.face_view(3), unit)
 			var centre: Array = f.items.filter(func(it): return it.type == "hex" and it.handle.size == Hex.CENTRE)
 			check(centre[0].handle.centre.distance_to(f.size / 2.0) <= 0.5, "03 %s at %d centred" % [mode, screen.x])
 			if mode == "practice":

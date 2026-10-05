@@ -71,7 +71,7 @@ static func view(m: Object) -> Dictionary:
 		"name": chosen.get("name", ""), "steps": int(learn.get("steps", 0)), "step": int(learn.get("step", 0)),
 		"done": done, "match": reading, "held_s": held, "lit_edges": lit_edge_count(done),
 		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0}
-	advance(m)
+	tick(m, m._now_ms)
 	return out
 
 
@@ -97,8 +97,8 @@ static func match_fill(value: float) -> int:
 
 
 ## Consume the matcher's held result once, even if the same tick is drawn again.
-## The frame may also call this after update so practice continues off this face.
-static func advance(m: Object) -> void:
+## The frame calls tick after update so practice continues off this face.
+static func tick(m: Object, now: int) -> void:
 	var l: Dictionary = m._dict("learn")
 	var token: String = "%s|%s" % [l.get("skill", ""), l.get("step", 0)]
 	var mt: Variant = l.get("match")
@@ -108,7 +108,7 @@ static func advance(m: Object) -> void:
 	if String(m.get_meta("learn_pass", "")) == token:
 		return
 	m.set_meta("learn_pass", token)
-	m._do_reason("learn_done", {}, m._now_ms)
+	m._do_reason("learn_done", {}, now)
 
 
 ## 03 has no card of its own: its state's card (Done / Skip) is the shell's generic one.
