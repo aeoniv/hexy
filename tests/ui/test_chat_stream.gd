@@ -1,0 +1,79 @@
+extends SceneTree
+## Console cases 23-24: 176 high chat row at 412 and 360 widths.
+
+const ChatStream = preload("res://ui/chat_stream.gd")
+var failed: bool = false
+
+
+func _initialize() -> void:
+	for width in [412.0, 360.0]:
+		var view: Control = ChatStream.new()
+		root.add_child(view)
+		view.size = Vector2(width, 176.0)
+		view.set_drops([
+			{"id": 1, "kind": "line", "text": "A first line", "sub": [], "buttons": []},
+			{"id": 2, "kind": "me", "text": "hello", "sub": [], "buttons": []},
+			{"id": 3, "kind": "permission", "text": "Let Hexy sense", "sub": ["only during a skill"], "buttons": ["Allow all"]},
+		])
+		var a: Rect2 = view.row_rect(1)
+		var own: Rect2 = view.row_rect(2)
+		var newest: Rect2 = view.row_rect(3)
+		_check(view.clip_contents, "23 clipped")
+		_check(a.position.x >= 0.0 and newest.end.x <= width, "23 within width")
+		_check(newest.end.y <= 176.0 and newest.end.y > own.end.y, "24 newest lowest")
+		_check(own.position.x > a.position.x, "24 own right")
+		var folded: Array = []
+		var pressed: Array = []
+		view.drop_folded.connect(func(id: Variant): folded.append(id))
+		view.drop_pressed.connect(func(id: Variant, label: String): pressed.append([id, label]))
+		var p: Vector2 = newest.position + Vector2(20.0, 15.0)
+		_swipe(view, p, 20.0)
+		_check(folded.is_empty(), "23 short swipe")
+		_swipe(view, p, 70.0)
+		_check(folded == [3], "23 long swipe")
+		_touch_swipe(view, p, 70.0)
+		_check(folded == [3, 3], "23 touch swipe")
+		_check(view._buttons.size() == 1, "23 one permission button")
+		var b: Rect2 = view._buttons[0].rect
+		_click(view, b.get_center())
+		_check(pressed.size() == 1 and pressed[0] == [3, "Allow all"], "23 press payload")
+		view.set_drops([{"id": 4, "kind": "person", "text": "A person is near", "buttons": ["Offer", "Ask for it", "Do it together", "Wave"]}])
+		_check(view._buttons.size() == 4, "24 all buttons at narrow width")
+		for item in view._buttons:
+			_check(item.rect.end.x <= width, "24 button within width")
+		view.free()
+	quit(1 if failed else 0)
+
+
+func _mouse(pos: Vector2, down: bool) -> InputEventMouseButton:
+	var e: InputEventMouseButton = InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = pos
+	e.pressed = down
+	return e
+
+
+func _swipe(view: Control, start: Vector2, dx: float) -> void:
+	view._gui_input(_mouse(start, true))
+	view._gui_input(_mouse(start + Vector2(dx, 0.0), false))
+
+
+func _click(view: Control, point: Vector2) -> void:
+	view._gui_input(_mouse(point, true))
+	view._gui_input(_mouse(point, false))
+
+
+func _touch_swipe(view: Control, start: Vector2, dx: float) -> void:
+	var down: InputEventScreenTouch = InputEventScreenTouch.new()
+	down.pressed = true
+	down.position = start
+	view._gui_input(down)
+	var up: InputEventScreenTouch = InputEventScreenTouch.new()
+	up.position = start + Vector2(dx, 0.0)
+	view._gui_input(up)
+
+
+func _check(ok: bool, name: String) -> void:
+	if not ok:
+		failed = true
+		push_error(name)
