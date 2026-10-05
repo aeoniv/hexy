@@ -208,8 +208,8 @@ func _saved() -> void:
 	m.go(4, 0)
 	m.turn_until_ms = 0
 	var out: Dictionary = _tick()
-	check((out.skills as Array).size() == 1 and String(out.skills[0].name) == "wave" and String(out.skills[0].need) == "body"
-		and out.teach == null, "the ring's next tick: skills holds wave (need body), no draft")
+	check((out.skills as Array).size() == 1 and String(out.skills[0].name) == "wave" and out.skills[0].need == null and out.skills[0].line == null
+		and out.teach == null, "the ring's next tick: skills holds wave without need/line tags, no draft")
 	check(FileAccess.file_exists(ring.actions.skill_store.path), "the skill file is written")
 
 

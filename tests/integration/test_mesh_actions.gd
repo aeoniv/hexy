@@ -1,6 +1,6 @@
 extends SceneTree
 ## OWN TEST (s7 actions, slice 6; b6w the mesh wired): the mesh behind the
-## ring, link_request, share_send, share_keep, share_refuse -- rings in one
+## ring, link_request and the paid skill exchange -- rings in one
 ## process over the stand-in for the Nearby plugin (tests/mesh/support/air.gd,
 ## a test key each from tests/mesh/support/keys.gd).
 ##   - NO TAP (D37): before the first tick nothing runs (no Wmn, peers null);
@@ -19,13 +19,11 @@ extends SceneTree
 ##     and the one handle (Allow all), and links nobody; Allow all starts it,
 ##     the link waits for the grant, a refusal reads absent (denied), and the
 ##     grant links it by itself, no second tap;
-##   - share_send: refused for an unknown record or an unlinked peer; to a
-##     linked peer it is pending and STAYS pending while the peer's mesh says
-##     nothing (re-sent with the same id), delivered only on the peer's
-##     acknowledgement, kept/refused only on the peer's person's answer (AC-S08);
-##   - share_keep imports the skill into the recipient's brain and journal;
-##     share_refuse applies nothing; an answered item cannot be answered again;
-##     an exchange mints no receipt.
+##   - skill_request selects a linked teacher; confirmation starts the paid
+##     exchange, refusal before confirmation moves nothing, and retry keeps
+##     the same transaction until the teacher answers;
+##   - a checked record costs one coin, restores into the learner's brain and
+##     keeps provenance without need/line tags; the exchange mints no receipt.
 
 const Scratch = preload("res://tests/support/scratch.gd")
 const Character = preload("res://scripts/logic/brain/character.gd")
@@ -108,8 +106,8 @@ func _initialize() -> void:
 	check(bp[0].hexagram == ax and bp[0].d == _pop(int(ax) ^ int(bx)), "a's X reaches b, d = Hamming (%s)" % str(bp[0]))
 	check(out.human_lines[4] == 1 and out.human_signals[4].source == "mesh", "people reads 1: a Hexy is linked")
 	check(pa.linked == false and not a.act("link_request", {"peer": pa.id}).ok, "not linked before link_after_s")
-	var r: Dictionary = a.act("share_send", {"record": "sweep", "peer": pa.id})
-	check(not r.ok and r.reason.contains("not linked"), "share to an unlinked peer: refused (%s)" % r.reason)
+	var r: Dictionary = a.act("skill_request", {"name": "sweep", "peer": pa.id})
+	check(not r.ok and r.reason.contains("linked Hexy"), "request from an unlinked peer: refused (%s)" % r.reason)
 
 	var links: int = 0
 	for i in range(4):
@@ -126,42 +124,47 @@ func _initialize() -> void:
 	check(out.fed[5] == false, "need connection not fed: a link is not an attested act")
 	var n_receipts: int = a.receipts.records.size()
 
-	check(not a.act("share_send", {"record": "nope", "peer": pa.id}).ok, "share an unknown record: refused")
-	r = a.act("share_send", {"record": "sweep", "peer": pa.id})
-	check(r.ok and r.event.state == "pending", "share to a linked peer: pending (%s)" % r.reason)
-	var tid: String = r.event.id
+	var teacher: String = a.mesh.my_id()
+	check(not b.act("skill_confirm").ok and not b.act("skill_retry").ok, "no selected skill: neither confirm nor retry")
+	r = b.act("skill_request", {"name": "sweep", "peer": teacher})
+	check(r.ok and b.tick(_t).exchange.step == "confirm", "a linked teacher's skill awaits one-coin confirmation")
+	check(b.act("skill_refuse").ok and b.tick(_t).exchange.reason == "refused"
+		and b.tick(_t).skills.is_empty(), "refusing confirmation keeps no skill and spends nothing")
+	b.act("skill_request", {"name": "sweep", "peer": teacher})
+	r = b.act("skill_confirm")
+	check(not r.ok and r.reason == "no coin" and b.tick(_t).skills.is_empty(), "no coin: no record imported")
+	check(b.actions.commit({"kind": "sensed", "line": 3, "act": "walk", "source": "motion", "addon": "body",
+		"frame": b.last_tick.frame, "completion_id": "learner-walk"}, _t).get("fed", false), "a sensed feed funds the learner")
+	var b_receipts: int = b.receipts.records.size()
+	var teacher_coins: int = a.actions.wallet.balance(teacher)
+	b.act("skill_request", {"name": "nope", "peer": teacher})
+	check(b.act("skill_confirm").ok, "unknown name is checked by the teacher")
+	_both(a, b)
+	check(b.tick(_t).exchange.done and b.tick(_t).exchange.step == "failed"
+		and b.actions.wallet.balance(b.mesh.my_id()) == 1, "unknown skill refused without payment")
+	b.act("skill_request", {"name": "sweep", "peer": teacher})
+	r = b.act("skill_confirm")
+	check(r.ok and b.tick(_t).exchange.step == "receive", "confirmation requests the record")
+	var tx: String = r.tx
 	for i in range(8):
 		_t += 1000
 		Clock.the().advance_ms(1000)
-		a.tick(_t)
-	check(_event(a, tid).state == "pending" and int(_event(a, tid).attempts) >= 2,
-		"8 s with no word from b: still pending, re-sent with the same id (%s)" % str(_event(a, tid)))
+		b.tick(_t)
+	check(b.act("skill_retry").ok and b.tick(_t).exchange.tx == tx and not b.tick(_t).exchange.done
+		and b.actions.wallet.balance(b.mesh.my_id()) == 1, "no teacher response: retry keeps the transaction and spends nothing")
 	_both(a, b)
 	_both(a, b)
-	check(_event(a, tid).state == "delivered", "b's mesh acknowledged: delivered")
-	var inc: Dictionary = _event(b, tid)
-	check(inc.dir == "in" and inc.state == "offered" and inc.item == "sweep", "b holds the offer: offered")
-	check(b.tick(_t).events.size() == 1, "re-sends were taken in once")
-	check(not b.act("share_keep", {"event": "nope"}).ok, "keep an unknown event: refused")
-	r = b.act("share_keep", {"event": tid})
-	check(r.ok and r.skill.name == "sweep" and r.skill.available == true, "b keeps it: a skill in b's brain (%s)" % r.reason)
-	check(b.tick(_t).skills.size() == 1, "and in b's journal")
-	check(not b.act("share_refuse", {"event": tid}).ok, "an answered item cannot be answered again")
-	_both(a, b)
-	_both(a, b)
-	check(_event(a, tid).state == "kept", "a sees: kept")
-
-	r = a.act("share_send", {"record": "sweep", "peer": pa.id})
-	var tid2: String = r.event.id
-	_both(a, b)
-	_both(a, b)
-	r = b.act("share_refuse", {"event": tid2})
-	check(r.ok and b.tick(_t).skills.size() == 1, "b refuses the second: nothing applied (%s)" % r.reason)
-	_both(a, b)
-	_both(a, b)
-	check(_event(a, tid2).state == "refused", "a sees: refused")
-	check(a.receipts.records.size() == n_receipts and b.receipts.records.size() == 1,
-		"exchanges minted no receipt (b's one is its own link)")
+	check(b.tick(_t).exchange.done and b.tick(_t).exchange.step == "done", "the checked paid exchange completes")
+	var received: Dictionary = b.actions.skill_store.by_name("sweep")
+	check(not received.is_empty() and received.get("from_id") == teacher
+		and not received.has("need") and not received.has("line"), "the stored skill keeps its teacher, not need/line tags")
+	check(not received.is_empty() and b.actions.practice.skills.holds(String(received.id), int(received.steps), int(received.channels)).ok
+		and b.tick(_t).skills.size() == 1 and b.tick(_t).skills[0].available, "one paid skill in the learner's brain and journal")
+	check(b.actions.wallet.balance(b.mesh.my_id()) == 0 and a.actions.wallet.balance(teacher) == teacher_coins + 1,
+		"one coin moves to the teacher despite repeated requests")
+	check(not b.act("skill_refuse").ok and not b.act("skill_confirm").ok, "a completed exchange cannot be refused or confirmed again")
+	check(a.receipts.records.size() == n_receipts and b.receipts.records.size() == b_receipts,
+		"exchange minted no sensed receipt beyond the link and funding feed")
 
 	# Rotating claimed ids cannot mint past the cap (3 a day, 1 already).
 	var rot: Array = []
@@ -250,7 +253,7 @@ func _without_permission(a: Object, b: Object) -> void:
 		_t += 1000
 		Clock.the().advance_ms(1000)
 		out = c.tick(_t)
-	check(out.mesh.state == "absent" and out.mesh.why == ActionsScript.DENIED and out.mesh.allow == true and out.peers == [],
+	check(out.mesh.state == "absent" and out.mesh.why == ActionsScript.DENIED and out.mesh.allow == true and out.peers == null,
 		"refused: absent, denied, the handle still there, nobody linked (%s)" % str(out.mesh))
 	check(out.permissions.people == "denied" and out.human_why[4] == ActionsScript.DENIED, "people: denied")
 	# Granted later: the plugin starts by itself on the answer, no second tap.
@@ -352,13 +355,6 @@ func _both(a: Object, b: Object) -> Array:
 	b.tick(_t)
 	_flush()
 	return sa
-
-
-func _event(ring: Object, tid: String) -> Dictionary:
-	for e in ring.mesh.events():
-		if String(e.id) == tid:
-			return e
-	return {}
 
 
 func _pop(v: int) -> int:

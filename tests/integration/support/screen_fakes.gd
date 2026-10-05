@@ -32,12 +32,12 @@ class FakeBackend:
 				return {"ok": true, "reason": "recording (body)"}
 			"teach_pause":
 				if teach == null:
-					return {"ok": false, "reason": ""}  # no draft: what a null here answered before (an empty answer)
+					return {"ok": false, "reason": "not recording"}
 				teach["state"] = "paused"
 				return {"ok": true, "reason": "paused: step 1 cut"}
 			"teach_finish":
 				if teach == null:
-					return {"ok": false, "reason": ""}
+					return {"ok": false, "reason": "nothing is being recorded"}
 				teach["state"] = "finished"
 				return {"ok": true, "reason": "1 steps recorded · what is this called?"}
 			"teach_save":
@@ -55,7 +55,7 @@ class FakeBackend:
 		return {"ok": true, "reason": "ok: " + id}
 
 	func tick_fields(body: float) -> Dictionary:
-		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": "body", "line": 1, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}
+		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": null, "line": null, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}
 		return {
 			"human_signals": [null, null, {"value": body, "source": "live_body", "at_ms": 0}, null, null, {"value": 0.0, "source": "prompt", "at_ms": 0}],
 			"human_why": ["no camera reader in this build (motion in view is not read)", "the microphone is not allowed yet (Allow all)", null,

@@ -343,7 +343,10 @@ func _archive_rows() -> Array[Dictionary]:
 		archive_reads += 1
 		var log: FileAccess = FileAccess.open(log_path, FileAccess.READ)
 		while not log.eof_reached():
-			var event: Variant = JSON.parse_string(log.get_line())
+			var line: String = log.get_line()
+			if line.is_empty() and log.eof_reached():
+				break
+			var event: Variant = JSON.parse_string(line)
 			if not event is Dictionary:
 				continue
 			if event.has("_applied"):
