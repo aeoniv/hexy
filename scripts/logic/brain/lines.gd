@@ -15,6 +15,7 @@ const OPEN: float = 0.5
 
 var table: Array = TABLE.duplicate(true)
 var levels: Array = [null, null, null, null, null, null]
+var last_feed_times: Dictionary = {}
 var _history: Array = []
 var _duration: float = 0.0
 
@@ -73,17 +74,30 @@ func figure() -> Variant:
 			bits |= 1 << i
 	return bits
 
-func lowest() -> Variant:
+func lowest(sensed: Dictionary = {}) -> Variant:
 	var best: int = -1
 	for i in range(levels.size()):
 		if levels[i] == null:
 			continue
-		if best < 0 or float(levels[i]) < float(levels[best]) or (levels[i] == levels[best] and String(table[i].key) < String(table[best].key)):
+		if best < 0 or float(levels[i]) < float(levels[best]) or (levels[i] == levels[best] and _tie_before(i, best, sensed)):
 			best = i
 	return best + 1 if best >= 0 else null
 
+func _tie_before(i: int, best: int, sensed: Dictionary) -> bool:
+	var key: String = String(table[i].key)
+	var old_key: String = String(table[best].key)
+	var at: Variant = last_feed_times.get(key)
+	var old_at: Variant = last_feed_times.get(old_key)
+	if at != old_at:
+		return at == null or (old_at != null and int(at) < int(old_at))
+	var can: bool = bool((sensed.get(key, {}) as Dictionary).get("ok", false))
+	var old_can: bool = bool((sensed.get(old_key, {}) as Dictionary).get("ok", false))
+	if can != old_can:
+		return can
+	return key < old_key
+
 func ask(sensed: Dictionary, frame: Variant = null) -> Dictionary:
-	var line: Variant = lowest()
+	var line: Variant = lowest(sensed)
 	if line == null:
 		return {"line": null, "key": null, "act": null, "can_sense": false, "why": "no line cells", "text": "The six lines are absent: no line cells are loaded.", "frame": frame}
 	var row: Dictionary = table[int(line) - 1]

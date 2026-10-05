@@ -1,5 +1,9 @@
 extends SceneTree
 const FC = preload("res://scripts/logic/brain/fly_connectome.gd")
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+const Topic = preload("res://scripts/logic/mesh/topic.gd")
+const Msg = preload("res://scripts/logic/mesh/msg.gd")
+const Oracle = preload("res://scripts/logic/senses/sensor_oracle.gd")
 var failed: bool = false
 func check(ok: bool, label: String) -> void:
 	print(("PASS " if ok else "FAIL ") + label)
@@ -13,6 +17,30 @@ func _initialize() -> void:
 		a.feed({}, 0.016)
 		b.feed({"battery": 0.9, "charge": 1.0, "light": 1.0, "pressure": 2000.0, "signal": 1.0, "radio": 1.0, "words": "feed", "touch": 1.0}, 0.016)
 	check(a._rates == b._rates and a.line_readout.levels == b.line_readout.levels, "battery, light, pressure, signal, text and touch cannot move the lines")
+	var real_senses: PackedFloat32Array = PackedFloat32Array()
+	real_senses.resize(16)
+	real_senses[15] = 1.0
+	var c: RefCounted = FC.new()
+	var d: RefCounted = FC.new()
+	for i in range(32):
+		c.feed({}, 0.016)
+		d.route_sense(Msg.sense("ocelli", "lux", i, {"lux": 1000.0}, {}))
+		d.route_sense({"kind": "sense", "organ": "wificsi", "door": "radio", "value": {"presence": 1.0}})
+		d.feed({"senses": real_senses}, 0.016)
+	check(c.line_readout.levels == d.line_readout.levels, "the ocelli slot and ocelli/wificsi bus paths cannot feed a line")
+	var topic: RefCounted = Topic.new()
+	var ch: RefCounted = CharacterScript.new()
+	ch.attach_bus(topic)
+	ch.readout().levels = [0.7, 0.7, 0.7, 0.7, 0.7, 0.7]
+	var before_tarsi: Array = ch.readout().levels.duplicate()
+	var oracle: SensorOracle = Oracle.new()
+	oracle.topic = topic
+	Oracle.msg_schema = Msg
+	oracle._reward("battery_critical")
+	oracle._reward("thermal_throttle")
+	check(ch.readout().levels == before_tarsi and ch.fly_brain.line_input.is_empty(), "sensor_oracle battery and thermal tarsi cannot write a line")
+	ch.detach_bus()
+	oracle.free()
 	check(a.line_readout.levels == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0], "no unobserved rest stimulus")
 	b.feed({"line_drives": {"reward": 6.0}}, 0.5)
 	check(b.line_readout.levels[0] > a.line_readout.levels[0], "negative control: a qualified act current really changes cell readout")

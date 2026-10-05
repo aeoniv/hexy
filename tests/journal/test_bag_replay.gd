@@ -222,6 +222,22 @@ func _test_gauge_does_not_touch_the_body() -> void:
 		if stage_d != stage_s:
 			stage_differ = true
 			break
+	# The B4 replay has no sensed feed, so its six cells stay at rest. Probe
+	# two six-line cell states to keep the stage check meaningful.
+	for a in range(64):
+		if stage_differ: break
+		for b in range(64):
+			var first: Array = []
+			var second: Array = []
+			for line in range(6):
+				first.append(0.8 if (a >> line) & 1 else 0.0)
+				second.append(0.8 if (b >> line) & 1 else 0.0)
+			var default_path: Array = [g_default.bits_of(first), g_default.bits_of(second)]
+			var second_path: Array = [g_second.bits_of(first), g_second.bits_of(second)]
+			if g_default.stage_of(default_path, 0) != g_second.stage_of(second_path, 0):
+				stage_differ = true
+				break
+	check(stage_differ, "a six-line cell path can change stage under the second gauge")
 	check(run_a == run_b and run_a.size() == 16, "interpreting a gauge does not write back to the cells")
 
 

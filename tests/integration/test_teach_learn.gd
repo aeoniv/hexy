@@ -246,7 +246,7 @@ func _restore() -> void:
 
 func _clean() -> void:
 	for p in [RECEIPTS, SKILLS, PRACTICE]:
-		for f in [p, p + ".bak", p + ".tmp", p + ".feeds.json", p + ".feeds.json.bak", p + ".feeds.json.tmp"]:
+		for f in [p, p + ".bak", p + ".tmp", p + ".feeds.json", p + ".feeds.json.bak", p + ".feeds.json.tmp", p + ".feeds.jsonl"]:
 			if FileAccess.file_exists(f):
 				DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	if FileAccess.file_exists(BLOCKER):

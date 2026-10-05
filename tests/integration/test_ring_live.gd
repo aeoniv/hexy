@@ -16,6 +16,8 @@ const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
 const JournalScript = preload("res://scripts/logic/journal/journal.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+const BrainScript = preload("res://scripts/logic/brain/brain.gd")
+const TopicScript = preload("res://scripts/logic/mesh/topic.gd")
 const View = preload("res://scripts/integration/hexy_view.gd")
 const NET_SCRIPTS: PackedStringArray = [
 	"res://scripts/logic/mesh/wmn.gd", "res://scripts/logic/mesh/mesh_fabric.gd",
@@ -43,6 +45,9 @@ func _initialize() -> void:
 	var t0: int = 5_000_000
 	var out: Dictionary = ring.tick(t0)
 	check(out.sixteen_ran == true, "the first tick reads the sixteen")
+	var one_s_later: bool = bool(ring.tick(t0 + 1000).sixteen_ran)
+	check(one_s_later == (1000 >= int(ring.senses.period_ms)),
+		"a tick 1 s later reads the sixteen only if their period has passed")
 
 	# -- feel: X from the needs -------------------------------------------
 	check(out.X is int and int(out.X) >= 0 and int(out.X) <= 63, "X is a 6-bit value (%s)" % str(out.X))
@@ -125,6 +130,18 @@ func _initialize() -> void:
 		"no motion sensor on this platform: motion/magnet keys are dropped")
 	check(gated.get("local_hour") == 9.5 and gated.get("screen_on") == true, "the clock and focus keys are kept")
 	check(Ring.gate_telemetry(zeros, true).has("accel"), "a platform with motion sensors keeps them")
+	var partial_topic: RefCounted = TopicScript.new()
+	var partial: RefCounted = CharacterScript.new()
+	partial.attach_bus(partial_topic)
+	partial.readout().levels = [null, 0.5, 0.5, 0.5, 0.5, 0.5]
+	check(partial.vitality() == null and partial.mood() == null and is_nan(partial.to_q6_bias()[0]), "an absent level makes vitality, mood and the Q6 bias absent")
+	check(partial.publish_body(now + 2) and partial_topic.last("/body").bits == null and partial_topic.last("/body").lines[0] == null and partial_topic.last("/body").has("stage"), "a partial Body keeps known fields without inventing the absent line")
+	partial.detach_bus()
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://tests/no-pack"
+	var absent_brain: RefCounted = BrainScript.new(CharacterScript.new())
+	var absent_step: Dictionary = absent_brain.step({"time_ms": 0, "compass_present": false}, 0.016)
+	check(absent_step.X == null and absent_step.k == null and absent_step.moving == null, "an absent brain keeps figure, changing line and moving mask absent")
+	preload("res://scripts/logic/brain/fly_connectome.gd").override_pack_dir = "res://packs/ffbrain-flywire-v2"
 
 	var nodes: Array = [ring.senses, ring.store, ring.mnn]
 	ring.close()

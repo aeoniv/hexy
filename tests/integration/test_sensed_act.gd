@@ -72,6 +72,7 @@ func _initialize() -> void:
 	ring.actions._on_fix(15.3, 20.3, 100.0, 6.0, 0)
 	out = ring.tick(2000)
 	check(out.levels[1] >= 0.5 and out.open[1], "a first coarse stay feeds seeking through its cells")
+	check(not out.open[2], "the walk's arousal opening lasts about one 1 s beat on this cadence")
 	var count: int = ring.receipts.records.size()
 	ring.actions._on_fix(15.3, 20.3, 100.0, 6.0, 0)
 	ring.tick(3000)
