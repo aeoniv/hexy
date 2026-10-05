@@ -12,6 +12,11 @@ extends SceneTree
 ##               turn is ignored
 ##   core        the built 3D brain: 12 tips, 6 struts, 24 cords,
 ##               equal rest edges, each tip on 4 cords + 1 strut
+##   dials       a tap says the value and shows the six values on the
+##               segments for 4 s, then they go (no hold); the in / out handle
+##               is a hexagon with no glyph; nothing written under a dial; with
+##               the tick's dial_figures each dial reads its pair (lit = the
+##               lines that differ, needle = their count, absent with a figure)
 ##   absent      with the ring holding nothing: dials dashed '—' (each face's
 ##               absent drawing and words, its taps and its backend checks are
 ##               tests/integration/test_face_<key>.gd's, moved by wire-s)
@@ -48,6 +53,7 @@ func _initialize() -> void:
 	_test_turn()
 	_test_core()
 	_test_absent()
+	_test_dials()
 	_test_actions()
 	_test_fit()
 	_test_gestures()
@@ -192,6 +198,48 @@ func _test_absent() -> void:
 	check(dials.all(func(d): return d["absent"] and d["label"] == "—" and d["needle"] == null), "absent: three dials dashed, '—', no needle")
 
 
+func _test_dials() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
+	_feed(m, fb, 0)
+	var s: Control = _screen(m, SIZES[0])
+	var dials: Control = s.get("dials")
+	dials.call("press", dials.call("centre", 0), 0)
+	dials.call("release", 0)
+	var t: int = Time.get_ticks_msec()
+	check(int(m.dial_shown_now(t)) == 0 and int(dials.get("holding")) == 0 and (dials.get("vals") as Array).size() == 6
+		and String((dials.get("vals") as Array)[2]) == "0.7", "dials: a tap shows the six values on the segments (the body line reads 0.7) [F1]")
+	check(int(m.dial_shown_now(t + 4100)) == -1, "dials: and they go after 4 s")
+	s.call("animate", t + 4100)
+	check(int(dials.get("holding")) == -1, "dials: the band follows: no values after 4 s")
+	var src: String = FileAccess.get_file_as_string("res://ui/dials_band.gd")
+	check(not src.contains("⚙") and not src.contains("LONG_MS") and not src.contains("hold_dial") and not src.contains("note"),
+		"dials: no glyph on the handle, no hold, no note under a dial")
+	var h: RefCounted = dials.call("handle")
+	check(int(h.get("mode")) == 0 and (h.get("size") as Vector2) == Vector2(40, 40) and (h.call("points") as PackedVector2Array).size() == 6,
+		"dials: the in / out handle is the one hexagon handle, 40 x 40 [F4]")
+	var rects: Array = dials.call("element_rects")
+	check(rects.size() == 7, "dials: three rings, three labels and the handle are all it draws (%d)" % rects.size())
+	s.free()
+	var md = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk["dial_figures"] = {"me": null, "world": 5, "hexy": 12, "dials": {
+		"human": {"distance": null, "lines": [], "mask": null},
+		"world": {"distance": null, "lines": [], "mask": null},
+		"hexy": {"distance": 3, "lines": [0, 3, 2], "mask": 9}}}
+	tk["moving"] = 1
+	md.update(tk, 0)
+	var dv: Array = md.dials_view()
+	check(dv[0]["absent"] and dv[1]["absent"] and not dv[2]["absent"] and int(dv[2]["needle"]) == 3
+		and dv[2]["segments"] == [true, false, false, true, false, false] and String(dv[2]["marks"][0]) == "×",
+		"dials: from dial_figures, no birth figure leaves human and world absent; hexy lit by the lines Hexy and the hour differ in, needle 3")
+	md.tap_dial(0, 100)
+	check(md.chat_line(100)["text"] == "Hexy · Human: — (no birth figure given)", "dials: the absent pair says why")
+	md.tap_dial(2, 200)
+	check(md.chat_line(200)["text"] == "Hexy · Hexy: Hexy · the hour, 3 lines apart" and md.dial_values(2) == ["≠", "=", "=", "≠", "=", "="],
+		"dials: a pair's tap says its distance and shows which lines differ")
+
+
 func _test_actions() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
@@ -323,7 +371,7 @@ func _test_backend() -> void:
 	m.ring = fb
 	_feed(m, fb, 0)
 	var hd: Dictionary = m.dials_view()[0]
-	check(hd["absent"] and hd["note"] == "2/6 lines sensed", "human dial: absent with '2/6 lines sensed' under it")
+	check(hd["absent"] and hd["note"] == "2/6 lines sensed", "human dial: absent, its note '2/6 lines sensed' kept for the chat (not drawn)")
 	m.tap_dial(0, 1300)
 	check(String(m.chat_line(1300)["text"]).begins_with("Hexy · Human: — (2/6 lines sensed; sight: no camera reader"), "human dial tap says why H is absent")
 	# A level bar narrower than it is tall still triangulates (A22 logcat: "triangulation failed").

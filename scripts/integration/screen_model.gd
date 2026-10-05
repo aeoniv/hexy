@@ -102,8 +102,6 @@ const QUARTER2_MS: int = 300
 const QUARTER_MIN_MS: int = 90
 const LINE_MS: int = 4000
 const SWIPE_PX: float = 40.0
-## engine.ts HOLD_MS; extras.ts dial hold 600.
-const HOLD_MS: int = 600
 const NO_VOICE_TEXT: String = "no voice yet — download the pack"
 const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 
@@ -261,7 +259,9 @@ var flash_until_ms: int = 0
 var out_open: String = ""
 var dial_who: String = ""
 var settings: Dictionary = {}
-var dial_hold: int = -1
+## The dial whose six values show (a tap, for LINE_MS) and until when.
+var dial_shown: int = -1
+var dial_shown_until_ms: int = 0
 ## 07: the section in view.
 var section: int = 0
 ## 02: the prompt tile's level while the person types (extras.ts onType).
@@ -808,7 +808,7 @@ func _tapped() -> void:
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
 	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
-		Frame.busy_until(self))
+		maxi(Frame.busy_until(self), dial_shown_until_ms))
 
 
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the
@@ -1120,12 +1120,28 @@ func _draft_closed(skill: Variant = null) -> void:
 
 ## The three dials: absent (dashed ring, no needle, '—') or lit segments,
 ## needle = count of lit (world: the distance), marks on changing lines.
+## With the tick's dial_figures (W-b: me = the birth figure, the world = the
+## hour's figure, Hexy = X; scripts/logic/q6/dials.gd) each dial is its pair:
+## human = me and Hexy, world = the world and me, hexy = Hexy and the world;
+## lit = the lines that differ, needle = their count, absent when one of the
+## two figures is. Without that key: today's H, X xor H with d, X.
 func dials_view() -> Array[Dictionary]:
+	var moving: Variant = tick.get("moving")
+	var out: Array[Dictionary] = []
+	var df: Variant = tick.get("dial_figures")
+	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
+		for i in range(3):
+			var p: Variant = ((df as Dictionary)["dials"] as Dictionary).get(String(DIALS[i]["name"]))
+			var dist: Variant = (p as Dictionary).get("distance") if p is Dictionary else null
+			var mask: Variant = (p as Dictionary).get("mask") if p is Dictionary else null
+			if dist == null or mask == null:
+				out.append(_dial(i, null, null, null))
+			else:
+				out.append(_dial(i, int(mask), int(dist), moving if i == 2 else null))
+		return out
 	var x: Variant = tick.get("X")
 	var h: Variant = tick.get("H")
 	var d: Variant = tick.get("d")
-	var moving: Variant = tick.get("moving")
-	var out: Array[Dictionary] = []
 	var human: Dictionary = _dial(0, h, null, null)
 	if h == null:
 		var n: int = 0
@@ -1166,13 +1182,27 @@ func _dial(i: int, lit: Variant, needle: Variant, moving: Variant) -> Dictionary
 		"marks": marks, "note": ""}
 
 
-## extras dial tap: the dial's value; in 08 the human / hexy dial opens its
-## thresholds (the Dials sub-fold of Screen).
+## The two figures each dial compares when the tick has dial_figures (for its tap line).
+const DIAL_PAIRS: Array[String] = ["me · Hexy", "the hour · me", "Hexy · the hour"]
+
+
+## extras dial tap: the dial's value; its six values show on its segments for
+## LINE_MS (dial_values); in 08 the human / hexy dial opens its thresholds
+## (the Dials sub-fold of Screen). No hold (D13).
 func tap_dial(i: int, now_ms: int) -> void:
 	_tapped()
 	var d: Dictionary = dials_view()[i]
 	var name: String = String(DIALS[i]["name"]).capitalize()
-	if bool(d["absent"]) and i == 0:
+	dial_shown = i
+	dial_shown_until_ms = now_ms + LINE_MS
+	var df: Variant = tick.get("dial_figures")
+	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
+		if bool(d["absent"]):
+			var why: String = "no birth figure given" if (df as Dictionary).get("me") == null and i != 2 else ("no figure of Hexy" if (df as Dictionary).get("hexy") == null else "absent")
+			say("%s: — (%s)" % [name, why], now_ms)
+		else:
+			say("%s: %s, %d lines apart" % [name, DIAL_PAIRS[i], int(d["needle"])], now_ms)
+	elif bool(d["absent"]) and i == 0:
 		var whys: PackedStringArray = PackedStringArray()
 		for j in range(6):
 			if _human_why(j) != "":
@@ -1190,40 +1220,33 @@ func tap_dial(i: int, now_ms: int) -> void:
 		out_open = "Screen"
 
 
-## extras dialText (hold 600 ms): the six signals vs θ.
-func hold_dial(i: int, now_ms: int) -> void:
-	_tapped()
-	dial_hold = i
-	var d: Dictionary = dials_view()[i]
-	if bool(d["absent"]):
-		say("%s: — (%s)" % [String(DIALS[i]["name"]).capitalize(), DIALS[i]["why"]], now_ms)
-		return
-	var parts: PackedStringArray = PackedStringArray()
-	if i == 1:
-		for k in range(6):
-			if bool((d["segments"] as Array)[k]):
-				parts.append(str(k + 1))
-		say("World: lines that differ: " + (",".join(parts) if parts.size() > 0 else "none"), now_ms)
-		return
-	if i == 2:
-		var needs: Array = _list("needs")
-		var m: int = unfed_mask()
-		for j in range(6):
-			var v: Variant = needs[j] if needs.size() == 6 else null
-			parts.append("%s vs θ 0.5%s" % ["—" if v == null else "%.1f" % float(v),
-				" (unfed)" if v != null and m != 63 and (m >> j) & 1 == 1 else ""])
-		say("hexy: " + " · ".join(parts) + (" — " + UNFED if m == 63 else ""), now_ms)
-		return
-	var theta: Variant = tick.get("human_theta")
-	var sig: Array = human_signals()
+## The dial whose values show now, or -1.
+func dial_shown_now(now_ms: int) -> int:
+	return dial_shown if now_ms < dial_shown_until_ms else -1
+
+
+## The six values a tapped dial shows on its segments (extras dial vals): the
+## human signals, the world's differing lines, Hexy's levels; with the tick's
+## dial_figures each dial's differing lines.
+func dial_values(i: int) -> Array:
+	var out_v: Array = []
+	if i < 0 or i > 2:
+		return out_v
+	var df: Variant = tick.get("dial_figures")
+	if (df is Dictionary and (df as Dictionary).get("dials") is Dictionary) or i == 1:
+		for on in (dials_view()[i] as Dictionary)["segments"]:
+			out_v.append("≠" if bool(on) else "=")
+		return out_v
+	if i == 0:
+		for s in human_signals():
+			var v: Variant = _signal_value(s)
+			out_v.append("—" if v == null else "%.1f" % float(v))
+		return out_v
+	var needs: Array = _list("needs")
 	for j in range(6):
-		var sv: Variant = _signal_value(sig[j])
-		parts.append("%s vs θ %s" % ["—" if sv == null else "%.1f" % float(sv), "—" if theta == null else str(theta)])
-	say("human: " + " · ".join(parts), now_ms)
-
-
-func release_dial() -> void:
-	dial_hold = -1
+		var nv: Variant = needs[j] if needs.size() == 6 else null
+		out_v.append("—" if nv == null else "%.1f" % float(nv))
+	return out_v
 
 
 # --- the faces (scripts/integration/model/<key>.gd) ---------------------------------------

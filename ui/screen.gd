@@ -160,8 +160,7 @@ func refresh(now_ms: int = -1) -> void:
 	var now: int = Clock.now_ms() if now_ms < 0 else now_ms
 	layout()
 	var st: int = int(model.get("state"))
-	var hold: int = int(model.get("dial_hold"))
-	dials.call("show_view", model.call("dials_view"), u, st == 8, hold, dial_values(hold))
+	_show_dials(now)
 	cube.call("show_model", model, u, now)
 	chat.call("show_view", model.call("chat_line", now), model.call("card_view"))
 	out.visible = st == 8
@@ -198,6 +197,8 @@ func animate(now_ms: int) -> void:
 		return
 	cube.call("animate", now_ms)
 	chat.call("show_line", model.call("chat_line", now_ms))
+	if int(model.call("dial_shown_now", now_ms)) != _dial_shown:
+		_show_dials(now_ms)
 	if not _moving(now_ms):
 		_anim = false
 		if not _editing() and _kb_h <= 0.0 and not _saving():
@@ -205,26 +206,15 @@ func animate(now_ms: int) -> void:
 		cube.call("animate", now_ms)
 
 
-## The six values a held dial shows on its segments (extras dial vals).
-func dial_values(i: int) -> Array:
-	if i < 0 or model == null:
-		return []
-	var t: Dictionary = model.get("tick")
-	var out_v: Array = []
-	match i:
-		0:
-			for s in model.call("human_signals"):
-				var v: Variant = (s as Dictionary).get("value") if s is Dictionary else s
-				out_v.append("—" if v == null else "%.1f" % float(v))
-		1:
-			for on in (model.call("dials_view")[1] as Dictionary)["segments"]:
-				out_v.append("≠" if bool(on) else "=")
-		2:
-			var needs: Variant = t.get("needs")
-			for j in range(6):
-				var nv: Variant = (needs as Array)[j] if needs is Array and (needs as Array).size() == 6 else null
-				out_v.append("—" if nv == null else "%.1f" % float(nv))
-	return out_v
+## The dials as the model has them now, with a tapped dial's six values.
+var _dial_shown: int = -1
+
+
+func _show_dials(now: int) -> void:
+	var shown: int = int(model.call("dial_shown_now", now))
+	_dial_shown = shown
+	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
+		model.call("dial_values", shown) if shown >= 0 else [])
 
 
 ## Every gesture of every part comes here and goes to the model.
@@ -235,10 +225,6 @@ func gesture(kind: String, arg: Variant) -> void:
 	match kind:
 		"dial":
 			model.call("tap_dial", int(arg), now)
-		"hold_dial":
-			model.call("hold_dial", int(arg), now)
-		"release_dial":
-			model.call("release_dial")
 		"gear":
 			model.call("gear", now)
 		"seat":
