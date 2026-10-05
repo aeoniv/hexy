@@ -28,6 +28,13 @@ extends Control
 ## on the side the push brings in (engine.ts showFaces), the pair turned by the
 ## quarter turn's fraction about the view axis, perspective 1400 at the centre;
 ## each face masked as at rest.
+## MOVING (engine.ts dragTo / pointerup / springBack): a drag turns the
+## cube with the finger -- the face on the side it pushes towards comes in,
+## a quarter for every disc's width the finger goes; released at 40 px or
+## more the quarter completes from there (the model's push), less springs
+## back (260 ms x the fraction, at least 90). Two fingers pinching: out on 01
+## opens 08, in on 08 returns to 01, once per gesture (ctrl + wheel on a
+## desktop). The wheel pushes a quarter at a time, 700 ms apart.
 ## TOUCH (ui/gestures.gd, no hold, no double tap): a tap on a seat or a link
 ## (not on 01) is the frame's; inside the face: its own target, else its card
 ## (01: a strut says its line, a tip stops the tap, elsewhere the ask);
@@ -93,6 +100,12 @@ var _press: Dictionary = {}
 var _wheel_until: int = 0
 ## Touches this scene owns (a first touch landed on it).
 var _touches: int = 0
+## The turn a finger is holding now {dir, frac}, and the spring back after a
+## short drag {dir, from, start, ms}.
+var _follow: Dictionary = {}
+var _spring: Dictionary = {}
+## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
+const SPRING_MS: float = 260.0
 
 
 func _init() -> void:
@@ -228,11 +241,25 @@ func animate(now: int) -> void:
 	content_layer.queue_redraw()
 
 
-## The turn drawn now: the model's ({} at rest).
+## The turn drawn now: the model's; else the one a finger holds or springs
+## back from ({} at rest).
 func turn_now() -> Dictionary:
 	if model == null:
 		return {}
-	return model.call("turn_view", now_ms)
+	var tv: Dictionary = model.call("turn_view", now_ms)
+	if not tv.is_empty():
+		return tv
+	var st: int = int(model.get("state"))
+	if not _follow.is_empty():
+		return {"dir": _follow["dir"], "frac": float(_follow["frac"]), "out": st, "inc": int(model.call("face_at_push", String(_follow["dir"])))}
+	if not _spring.is_empty():
+		var t: float = clampf(float(now_ms - int(_spring["start"])) / float(_spring["ms"]), 0.0, 1.0)
+		if t >= 1.0:
+			_spring = {}
+			return {}
+		var f: float = float(_spring["from"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.3, 0.7, 0.3, 1.0))
+		return {"dir": _spring["dir"], "frac": f, "out": st, "inc": int(model.call("face_at_push", String(_spring["dir"])))}
+	return {}
 
 
 # --- what is where (drawing, hits, the tests) ----------------------------------------------
@@ -369,12 +396,13 @@ func wheel(down: bool) -> void:
 func _feed(event: InputEvent) -> void:
 	if model == null:
 		return
-	if bool(model.get("config_mode")):
-		gestures.call("cancel")
-		_press = {}
-		return
+	var st: int = int(model.get("state"))
+	gestures.set("pinch_allowed", PackedStringArray(["out"] if st == 1 else (["in"] if st == 8 else [])))
+	# In 08 the panel covers the scene: only a pinch is the scene's there.
+	var config: bool = bool(model.get("config_mode"))
 	for r: Dictionary in gestures.call("feed", event):
-		_result(r)
+		if not config or String(r["kind"]) == "pinch":
+			_result(r)
 
 
 func _result(r: Dictionary) -> void:
@@ -386,6 +414,9 @@ func _result(r: Dictionary) -> void:
 			_drag(r, now)
 		"swipe":
 			_swipe(r, now)
+		"pinch":
+			_follow = {}
+			_emit("pinch", String(r["dir"]))
 		"wheel":
 			if now >= _wheel_until and not bool(model.call("turning", now)):
 				_wheel_until = now + WHEEL_HOLD_MS
@@ -401,6 +432,12 @@ func _drag(r: Dictionary, _now: int) -> void:
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
 		_pan(r)
+	elif mode == "turn" and not bool(model.call("turning", _now)):
+		if phase == "end" or phase == "cancel":
+			_spring_back(_now)
+		elif String(r.get("dir", "")) != "":
+			_follow = {"dir": String(r["dir"]), "frac": minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))}
+			animate(_now)
 	if phase == "end" or phase == "cancel":
 		_press = {}
 
@@ -418,9 +455,29 @@ func _swipe(r: Dictionary, _now: int) -> void:
 			if absf(d.y) >= absf(d.x):
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 			else:
-				_emit("swipe", d)
+				_emit("push", [String(r["dir"]), 0.0])
 		_:
-			_emit("swipe", r["delta"])
+			# The quarter completes from where the finger let it go.
+			var frac: float = minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))
+			_follow = {}
+			_emit("push", [String(r["dir"]), frac])
+
+
+## A drag let go short of a quarter: it springs back from where it was.
+func _spring_back(now: int) -> void:
+	if _follow.is_empty():
+		return
+	var f: float = float(_follow["frac"])
+	_spring = {"dir": _follow["dir"], "from": f, "start": now, "ms": maxf(90.0, SPRING_MS * f)}
+	_follow = {}
+	set_process(true)
+	animate(now)
+
+
+func _process(_dt: float) -> void:
+	animate(Clock.now_ms())
+	if _spring.is_empty() and _follow.is_empty():
+		set_process(false)
 
 
 ## Where a drag from r.origin goes: the face's own (pan / ignore / scroll) or the cube's turn.
@@ -442,7 +499,9 @@ func _mode_at(r: Dictionary) -> String:
 func _pan(r: Dictionary) -> void:
 	if face != null and face.has_method("pan"):
 		face.call("pan", _local(r))
-		_build(face_state)
+		var h: Dictionary = _hosts.get(face_state, {})
+		if not h.is_empty():
+			(h["vp"] as SubViewport).render_target_update_mode = SubViewport.UPDATE_ONCE
 		content_layer.queue_redraw()
 
 

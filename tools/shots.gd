@@ -63,8 +63,9 @@ const MAX_STEPS: int = 8
 const SWIPE_U: float = 64.0
 ## The finger gestures, simplest first: a tie in length is won by the earlier.
 ## "outside": a tap outside the face's disc on no seat or link (to 01).
+## "pinch_out" / "pinch_in": ctrl + wheel, the desktop's pinch.
 const GESTURES: PackedStringArray = ["gear", "swipe_down", "swipe_up", "swipe_right", "swipe_left",
-	"wheel_up", "wheel_down", "outside"]
+	"wheel_up", "wheel_down", "outside", "pinch_out", "pinch_in"]
 ## The shell's own jump keys 1-8 (interface.keys): the way in when no walk of
 ## fingers leads to the state asked for.
 const KEYS: PackedStringArray = ["key_1", "key_2", "key_3", "key_4", "key_5", "key_6", "key_7", "key_8"]
@@ -292,13 +293,15 @@ func _best(n: int, w: Array, blocked: Dictionary, want_pos: int, list: PackedStr
 
 # --- the graph of states (pure; tests/tools/test_shots_plan.gd) -----------------------------------
 
-## Where the person is on the cube: [position, core mode, config mode, state].
+## Where the person is on the cube: [position, core mode, config mode, state,
+## orientation] -- the running orientation decides where a swipe leads.
 static func where_of(m: Object) -> Array:
-	return [int(m.get("pos")), bool(m.get("core_mode")), bool(m.get("config_mode")), int(m.get("state"))]
+	return [int(m.get("pos")), bool(m.get("core_mode")), bool(m.get("config_mode")), int(m.get("state")),
+		",".join(PackedStringArray(Array(m.get("orient")).map(func(v): return str(v))))]
 
 
 static func wkey(w: Array) -> String:
-	return "%d|%d|%d" % [int(w[0]), int(w[1]), int(w[2])]
+	return "%d|%d|%d|%s" % [int(w[0]), int(w[1]), int(w[2]), String(w[4]) if w.size() > 4 else ""]
 
 
 ## Where finger gesture g leads from w, on a scratch model with the app's own
@@ -308,6 +311,11 @@ static func predict(w: Array, g: String) -> Array:
 	if _memo.has(key):
 		return _memo[key]
 	var m: ScreenModel = ScreenModel.new()
+	if w.size() > 4:
+		var o: Array[int] = []
+		for v in String(w[4]).split(","):
+			o.append(int(v))
+		m.orient = o
 	m.pos = int(w[0])
 	m.core_mode = bool(w[1])
 	m.config_mode = bool(w[2])
@@ -341,6 +349,10 @@ static func apply(m: ScreenModel, g: String, t: int) -> void:
 			# disc changes nothing (cube_view.gd tap).
 			if not m.config_mode and m.state != 1:
 				m.centre_tap(t)
+		"pinch_out":
+			m.pinch("out", t)
+		"pinch_in":
+			m.pinch("in", t)
 		_:
 			if g.begins_with("key_"):
 				m.key(int(g.substr(4)), t)
@@ -430,6 +442,8 @@ func _gesture(g: String) -> void:
 			var o: Variant = _outside_point()
 			if o != null:
 				await _tap(at + (o as Vector2))
+		"pinch_out", "pinch_in":
+			_ctrl_wheel(at + _cube.size / 2.0, MOUSE_BUTTON_WHEEL_DOWN if g == "pinch_out" else MOUSE_BUTTON_WHEEL_UP)
 
 
 ## Bare space on the scene for a swipe to start from: no seat, no link, not
@@ -500,6 +514,17 @@ func _key(n: int) -> void:
 		ev.pressed = down
 		_sub.push_input(ev, true)
 	await process_frame
+
+
+## ctrl + a wheel step: the desktop's pinch (down: out, up: in).
+func _ctrl_wheel(at: Vector2, button: MouseButton) -> void:
+	var ev: InputEventMouseButton = InputEventMouseButton.new()
+	ev.button_index = button
+	ev.pressed = true
+	ev.ctrl_pressed = true
+	ev.position = at
+	ev.global_position = at
+	_sub.push_input(ev, true)
 
 
 func _wheel(at: Vector2, button: MouseButton) -> void:

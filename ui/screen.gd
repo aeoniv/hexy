@@ -29,6 +29,7 @@ const DialsBand = preload("res://ui/dials_band.gd")
 const CubeView = preload("res://ui/cube_view.gd")
 const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
+const Gestures = preload("res://ui/gestures.gd")
 
 ## The design phone (CSS px) and its two bands: the kit's numbers.
 const DESIGN_W: float = 412.0
@@ -246,14 +247,13 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.call("tap_link", int(arg), now)
 		"swipe":
 			model.call("swipe", (arg as Vector2).x, (arg as Vector2).y, now, u)
+		"push":
+			var pa: Array = arg
+			model.call("push", String(pa[0]), now, float(pa[1]))
+		"pinch":
+			model.call("pinch", String(arg), now)
 		"wheel":
 			model.call("wheel", int(arg), now)
-		"double_tap":
-			model.call("double_tap", now)
-		"long_press":
-			model.call("long_press", now)
-		"say_held":
-			model.call("say", String(arg), now, true)
 		"centre":
 			model.call("centre_tap", now)
 		"raise":
@@ -311,6 +311,21 @@ func _out(a: Dictionary, now: int) -> void:
 			model.call("out_act", a["item"], now)
 		"say":
 			model.call("say", String(a["text"]), now)
+
+
+## ctrl + wheel on a desktop in 08 (the panel takes the wheel there): the pinch
+## in that returns to 01 (gesture.ts: scale = exp(-deltaY / 100)).
+func _input(event: InputEvent) -> void:
+	if model == null or int(model.get("state")) != 8 or not (event is InputEventMouseButton):
+		return
+	var mb: InputEventMouseButton = event
+	if not mb.pressed or not mb.ctrl_pressed or not (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
+		return
+	var notch: float = 100.0 if mb.button_index == MOUSE_BUTTON_WHEEL_DOWN else -100.0
+	if Gestures.pinch_direction(exp(-notch / 100.0)) == "in":
+		model.call("pinch", "in", Clock.now_ms())
+		refresh()
+		get_viewport().set_input_as_handled()
 
 
 func _unhandled_input(event: InputEvent) -> void:

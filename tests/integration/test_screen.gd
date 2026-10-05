@@ -5,9 +5,10 @@ extends SceneTree
 ## interface.css).
 ##   (the projection of a turning face, the rings' sizes and the touches of the
 ##   scene host are tests/ui/test_scene_host.gd's)
-##   navigate    the prototype's gestures and ADJ table reach all 8 states;
-##               a move is one or two quarter turns of the running orientation
-##               that end with the target face in front; a move during the
+##   navigate    a swipe is one quarter turn of the running orientation the
+##               way the content is pushed, from where the cube stands; four
+##               the same way come back; pinch 01 <-> 08; fingers reach all 8
+##               states; a jump is one or two quarter turns; a move during the
 ##               turn is ignored
 ##   core        the built 3D brain: 12 tips, 6 struts, 24 cords,
 ##               equal rest edges, each tip on 4 cords + 1 strut
@@ -75,53 +76,64 @@ func _at(m: Object, n: int) -> void:
 
 
 func _test_navigation() -> void:
-	# ADJ: each position's four swipe neighbours are its four adjacent faces.
-	var adj_ok: bool = true
-	for p in range(6):
-		var seen: Dictionary = {}
-		for q in ScreenModel.ADJ[p]:
-			adj_ok = adj_ok and int(q) != p and ScreenModel.NORMAL[int(q)].dot(ScreenModel.NORMAL[p]) == 0.0
-			seen[int(q)] = true
-		adj_ok = adj_ok and seen.size() == 4
-	check(adj_ok, "ADJ (engine.ts:28-35): four distinct adjacent faces per position")
 	check(preload("res://ui/frame_geometry.gd").seat_links().size() == 12, "12 links between the eight seats: the cube's 12 edges")
+	var pushes: Dictionary = {"left": Vector2(-100, 0), "right": Vector2(100, 0), "down": Vector2(0, 100), "up": Vector2(0, -100)}
+	var want: Dictionary = {"left": 6, "right": 4, "down": 2, "up": 7}
+	var got: Dictionary = {}
+	for d in want:
+		var mm = ScreenModel.new()
+		mm.update(Fakes.nothing(), 0)
+		_at(mm, 3)
+		mm.swipe((pushes[d] as Vector2).x, (pushes[d] as Vector2).y, 1000, 1.0)
+		got[d] = mm.state
+	check(got == want, "swipe from 03: pushed left -> 06, right -> 04, down -> 02, up -> 07 (%s) [25]" % str(got))
+	# From 04 four swipes the same way: four distinct faces, never Share first, and back (no fixed flips).
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
-	var reached: Dictionary = {m.state: true}
-	var t: int = 1000
-	var steps: Array = [["swipe", Vector2(100, 0), 4], ["swipe", Vector2(100, 0), 6], ["swipe", Vector2(0, 100), 2],
-		["swipe", Vector2(0, -100), 7], ["double", null, 3], ["double", null, 5], ["gear", null, 8], ["gear", null, 5],
-		["centre", null, 1]]
-	var ok: bool = m.state == 1
-	for st in steps:
-		t += 1000
-		match String(st[0]):
-			"swipe":
-				m.swipe((st[1] as Vector2).x, (st[1] as Vector2).y, t, 1.0)
-			"double":
-				m.double_tap(t)
-			"gear":
-				m.gear(t)
-			"centre":
-				m.centre_tap(t)
-		reached[m.state] = true
-		ok = ok and m.state == int(st[2])
-		if not ok:
-			print("  at %s expected %d got %d" % [str(st), int(st[2]), m.state])
-	check(ok and reached.size() == 8, "gestures reach all 8: 01 >> 04 >> 06 v 02 ^ 07 ×2 03 ×2 05 gear 08 gear 05 centre 01")
-	# Live <-> Reflect, Teach <-> Share, Learn <-> Connect flips.
-	_at(m, 2)
-	m.swipe(0, 100, 50000, 1.0)
-	var a: int = m.state
-	m.turn_until_ms = 0
-	m.swipe(80, 0, 60000, 1.0)
-	var b: int = m.state
-	check(a == 7 and b == ScreenModel.ADJ[5][0] + 2, "time from 02 -> 07; giving from 07 (bottom) -> ADJ[bottom][0] = left (%02d)" % b)
+	_at(m, 4)
+	var seen: Array = [m.state]
+	for i in range(4):
+		m.turn_until_ms = 0
+		m.swipe(100, 0, 2000 + i * 1000, 1.0)
+		seen.append(m.state)
+	var distinct: Dictionary = {}
+	for k in range(4):
+		distinct[seen[k]] = true
+	check(distinct.size() == 4 and seen[1] != 6 and seen[4] == 4, "from 04 four swipes one way visit four faces, never Share first, and come back to 04 (%s) [25]" % str(seen))
 	_at(m, 3)
-	check(not m.swipe(39, 0, 70000, 1.0) and m.state == 3, "a 39 px drag is not a move (screen.cube.hit 40 px)")
+	check(not m.swipe(30, 0, 70000, 1.0) and m.state == 3, "a 30 px drag is not a move (movePx 40)")
+	m.turn_until_ms = 0
+	m.wheel(1, 71000)
+	check(m.state == 7, "the wheel down pushes up: from 03 the face below, 07 (%02d)" % m.state)
+	# Every state by fingers: pushes, the tap outside the face, the gear, the pinch.
+	var mf = ScreenModel.new()
+	mf.update(Fakes.nothing(), 0)
+	var reached: Dictionary = {mf.state: true}
+	var t: int = 80000
+	for g in ["right", "right", "right", "right", "down", "up", "up", "outside", "pinch_out", "pinch_in", "gear", "gear"]:
+		t += 1000
+		mf.turn_until_ms = 0
+		match g:
+			"outside":
+				mf.centre_tap(t)
+			"pinch_out":
+				mf.pinch("out", t)
+			"pinch_in":
+				mf.pinch("in", t)
+			"gear":
+				mf.gear(t)
+			_:
+				mf.swipe((pushes[g] as Vector2).x, (pushes[g] as Vector2).y, t, 1.0)
+		reached[mf.state] = true
+	check(reached.size() == 8, "fingers reach all 8 states: pushes turn to the six faces, a tap outside the face to 01, pinch and gear to 08 (%s)" % str(reached.keys()))
+	var mp = ScreenModel.new()
+	mp.update(Fakes.nothing(), 0)
+	check(mp.pinch("out", 1000) and mp.state == 8 and mp.pinch("in", 2000) and mp.state == 1, "pinch out on 01 opens 08, pinch in on 08 returns to 01 [27]")
+	_at(mp, 3)
+	check(not mp.pinch("out", 3000) and mp.state == 3 and not mp.pinch("in", 3100), "a pinch elsewhere is no move [27]")
 	for n in range(1, 9):
 		m.turn_until_ms = 0
-		m.key(n, 80000 + n * 1000)
+		m.key(n, 90000 + n * 1000)
 		check(m.state == n, "key %d jumps to %02d" % [n, n])
 
 

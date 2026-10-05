@@ -18,16 +18,19 @@ extends RefCounted
 ## eight corners and twelve edges are the frame's ring of eight seats and
 ## twelve links (model/frame.gd), and it turns by quarter turns of a running
 ## orientation `orient` (frame.gd): the face it shows in front is `pos`.
-## Moves (engine.ts flip*, the targets until the running push replaces them):
-##   swipe left / right  giving: Teach <-> Share; from another face the side
-##                       face on the swiped side (ADJ[current][0 | 2])
-##   swipe up / down     time: Live <-> Reflect; from a side face the top
-##                       (swipe down) or bottom (swipe up) (ADJ[current][1 | 3])
-##   double tap          reach: Learn <-> Connect
-##   swipe along an active edge  that edge's axis (interface.edges[].flips)
-##   gear                08 on / off; keys 1-8 jump
-##   face centre tap     01 (interface.interactions "tap the centre"; the
-##                       prototype has no gesture into 01 -- the record's)
+## Moves (engine.ts turnTo, the running orientation, TS ring.ts):
+##   swipe / push        a quarter turn the way the content is pushed: pushed
+##                       left brings in the face on the right, pushed down the
+##                       face above, from where the cube stands now; four the
+##                       same way come back (no fixed flips)
+##   wheel               down pushes up, up pushes down
+##   pinch               out (fingers together) on 01 opens 08; in on 08
+##                       returns to 01; once per gesture (ui/gestures.gd)
+##   gear                the hexagon handle: 08 on / off; keys 1-8 jump (a jump
+##                       to a face is the quarter turns that bring it in front)
+##   tap outside the face  01 (interface.interactions "tap the centre" moved off
+##                       the face, which keeps its own centre)
+## No hold, no long press, no double tap: the drawings have none (D13).
 ## A move is a real turn of the cube: the quarter turns that bring the face
 ## to the front (frame.gd pushes_to: one, or two the same way), 380 ms for one,
 ## 300 ms each for two, cubic-bezier(0.25, 0.7, 0.3, 1) (engine.ts animate);
@@ -114,8 +117,6 @@ const POS_KEY: PackedStringArray = ["live", "learn", "teach", "connect", "share"
 const POS_NAME: PackedStringArray = ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
 ## engine.ts:19-26 NORMAL (y up).
 const NORMAL: Array[Vector3] = [Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0)]
-## engine.ts:27-35 ADJ: [swipe right, swipe down, swipe left, swipe up].
-const ADJ: Array = [[2, 3, 4, 1], [2, 0, 4, 5], [3, 0, 1, 5], [4, 0, 2, 5], [1, 0, 3, 5], [2, 1, 4, 3]]
 ## interface.json start: 1 -> front.
 const START_POS: int = 1
 
@@ -496,63 +497,68 @@ func gear(now_ms: int) -> void:
 	toggle_config(now_ms)
 
 
-func _pos_of(k: String) -> int:
-	return POS_KEY.find(k)
+## engine.ts turnTo of one push (a swipe, a wheel step): one quarter turn the
+## way the content is pushed, from where the cube stands now; the face on that
+## side comes to the front. `from_frac` is how far the finger already turned it.
+## From 01 the creature fades as the face comes in; nothing in 08 or mid-turn.
+func push(dir: String, now_ms: int, from_frac: float = 0.0) -> bool:
+	_tapped()
+	if config_mode or turning(now_ms) or not Frame.SIDE.has(dir):
+		return false
+	var old: int = state
+	_turn(PackedStringArray([dir]), 1 if core_mode else state, now_ms, from_frac)
+	core_mode = false
+	_set_state_from(old, now_ms)
+	return true
 
 
-## engine.ts flipReach: Learn <-> Connect.
-func flip_reach(now_ms: int) -> bool:
-	return go_to(_pos_of("connect" if face_key() == "learn" else "learn"), now_ms)
+## The state a push `dir` would bring in now (for a finger that is still turning it).
+func face_at_push(dir: String) -> int:
+	return Frame.face_at(orient, Frame.SIDE.get(dir, [0, 0, 1])) + 2
 
 
-## engine.ts flipTime: Live <-> Reflect; from a side face to the top (swipe
-## down) or bottom (swipe up).
-func flip_time(dy: float, now_ms: int) -> bool:
-	var up: int = _pos_of("live")
-	var down: int = _pos_of("reflect")
-	if pos == up:
-		return go_to(down, now_ms)
-	if pos == down:
-		return go_to(up, now_ms)
-	return go_to(int(ADJ[pos][1 if dy > 0.0 else 3]), now_ms)
-
-
-## engine.ts flipGiving: Teach <-> Share; from another face to the side on
-## the swiped side.
-func flip_giving(dx: float, now_ms: int) -> bool:
-	var a: int = _pos_of("teach")
-	var b: int = _pos_of("share")
-	if pos == a:
-		return go_to(b, now_ms)
-	if pos == b:
-		return go_to(a, now_ms)
-	return go_to(int(ADJ[pos][0 if dx > 0.0 else 2]), now_ms)
-
-
-## A drag of dx, dy px (`unit` = px per CSS px). Under 40 px is not a swipe
-## (screen.cube.hit). In 08 the panel covers the scene: no move.
+## A drag of dx, dy px (`unit` = px per CSS px): under 40 px is not a swipe
+## (screen.cube.turn movePx); else one push along the dominant axis.
 func swipe(dx: float, dy: float, now_ms: int, unit: float = 1.0) -> bool:
 	_tapped()
 	if config_mode or maxf(absf(dx), absf(dy)) < SWIPE_PX * unit or turning(now_ms):
 		return false
 	if absf(dx) > absf(dy):
-		return flip_giving(dx, now_ms)
-	return flip_time(dy, now_ms)
+		return push("left" if dx < 0.0 else "right", now_ms)
+	return push("up" if dy < 0.0 else "down", now_ms)
 
 
-## engine.ts wheel: down -> ADJ[current][1], up -> ADJ[current][3].
+## engine.ts wheel: down pushes up, up pushes down (a step at a time; the
+## scene holds the next off 700 ms).
 func wheel(dir: int, now_ms: int) -> bool:
 	if config_mode or dir == 0:
 		return false
-	return go_to(int(ADJ[pos][1 if dir > 0 else 3]), now_ms)
+	return push("up" if dir > 0 else "down", now_ms)
 
 
-## A double tap on the face content: reach (not in 01 or 08).
-func double_tap(now_ms: int) -> bool:
+## Live <-> Reflect, from a side face the top (dy > 0) or the bottom: kept for
+## 07's sections (model/reflect.gd: a scroll past its first / last section
+## leaves the face this way); by quarter turns like any move.
+func flip_time(dy: float, now_ms: int) -> bool:
+	var top: int = POS_KEY.find("live")
+	var bottom: int = POS_KEY.find("reflect")
+	if pos == top:
+		return go_to(bottom, now_ms)
+	if pos == bottom:
+		return go_to(top, now_ms)
+	return go_to(top if dy > 0.0 else bottom, now_ms)
+
+
+## engine.ts pinch (gesture.ts pinchDirection): out on 01 opens 08, in on 08
+## returns to 01. Anything else is no move.
+func pinch(direction: String, now_ms: int) -> bool:
 	_tapped()
-	if core_mode or config_mode:
-		return false
-	return flip_reach(now_ms)
+	if direction == "out" and state == 1:
+		toggle_config(now_ms)
+		return true
+	if direction == "in" and state == 8:
+		return go(1, now_ms)
+	return false
 
 
 ## The face centre (interface.interactions): to 01; in 01, today's ask.
@@ -803,21 +809,6 @@ func _tapped() -> void:
 func busy_until() -> int:
 	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
 		Frame.busy_until(self))
-
-
-## engine.ts howLine: the first sentence of the state's how.
-func how_line() -> String:
-	var text: String = String(STATES[state - 1]["how"]).strip_edges()
-	var re: RegEx = RegEx.new()
-	re.compile("^.*?[.!?](?=\\s|$)")
-	var m: RegExMatch = re.search(text)
-	return m.get_string() if m != null else text
-
-
-## A long press on the scene: the how, held until the next tap.
-func long_press(now_ms: int) -> void:
-	_tapped()
-	say(how_line(), now_ms, true)
 
 
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the

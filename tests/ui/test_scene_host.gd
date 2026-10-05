@@ -19,6 +19,12 @@ extends SceneTree
 ##              icosahedron projects inside it [29]
 ##   touch      a seat says its part, a link its between, outside the disc goes
 ##              to 01, inside the disc raises the card, a link on 01 nothing [26]
+##   moving     a drag follows the finger (the face on the side it pushes
+##              towards comes in, a quarter per disc's width); short of 40 px
+##              it springs back; at 40 px or more the quarter completes from
+##              where the finger let go (the model's push); two fingers
+##              pinching out on 01 open 08 and pinching in on 08 return to 01,
+##              once per gesture; the wheel pushes once per 700 ms [18, 19, 25, 27]
 ##   seams      a drag that starts inside a face with pan() is that face's (the
 ##              cube does not turn); a face model's static tick(m, now) is called
 ##              once per model tick
@@ -45,6 +51,7 @@ func _run() -> void:
 	_test_turn()
 	await _test_creature()
 	_test_touch()
+	_test_moving()
 	_test_seams()
 	quit(1 if failed else 0)
 
@@ -318,6 +325,75 @@ func _test_touch() -> void:
 	cube.call("release", seat, 0)
 	check(String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · you · "), "touch: a seat on 01 says both sides of its pair [F7]")
 	check(before != "", "")
+	s.free()
+
+
+func _touch(cube: Control, i: int, at: Vector2, down: bool) -> void:
+	var e: InputEventScreenTouch = InputEventScreenTouch.new()
+	e.index = i
+	e.position = at
+	e.pressed = down
+	cube.call("_feed", e)
+
+
+func _slide(cube: Control, i: int, at: Vector2) -> void:
+	var e: InputEventScreenDrag = InputEventScreenDrag.new()
+	e.index = i
+	e.position = at
+	cube.call("_feed", e)
+
+
+func _test_moving() -> void:
+	var m = _model()
+	var s: Control = _screen(m, Vector2(412, 840))
+	var cube: Control = s.get("cube")
+	_at(m, 3)
+	s.call("refresh", 1000)
+	var c: Vector2 = cube.get("centre")
+	var size_px: float = 2.0 * float(cube.get("inner"))
+	var p: Vector2 = c + Vector2(0, float(cube.get("inner")) + 25.0)
+	cube.call("press", p, 0)
+	cube.call("move", p + Vector2(-20, 0))
+	cube.call("move", p + Vector2(-30, 0))
+	var tv: Dictionary = cube.call("turn_now")
+	check(m.state == 3 and String(tv.get("dir", "")) == "left" and absf(float(tv.get("frac", -1.0)) - 30.0 / size_px) < 1e-4
+		and int(tv.get("out", 0)) == 3 and int(tv.get("inc", 0)) == int(m.face_at_push("left")) and int(tv["inc"]) == 6,
+		"moving: a drag left follows the finger: 03 going out, 06 coming in, 30 / 232 of a quarter [25]")
+	cube.call("release", p + Vector2(-30, 0), 0)
+	check(m.state == 3 and not (cube.get("_spring") as Dictionary).is_empty(), "moving: let go at 30 px, the turn springs back and 03 stays [25]")
+	cube.call("animate", Clock.now_ms() + 1000)
+	check((cube.call("turn_now") as Dictionary).is_empty(), "moving: the spring back is over (260 ms x the fraction)")
+	cube.call("press", p, 0)
+	cube.call("move", p + Vector2(-20, 0))
+	cube.call("move", p + Vector2(-80, 0))
+	cube.call("release", p + Vector2(-80, 0), 0)
+	check(m.state == 6 and absf(float(m.turn_from) - 80.0 / size_px) < 1e-4 and String((m.turn_steps[0] as Dictionary)["dir"]) == "left",
+		"moving: let go at 80 px, the quarter completes from where the finger left it (from %.3f) to 06 [18]" % float(m.turn_from))
+	m.turn_until_ms = 0
+	m.go(1, 0)
+	s.call("refresh", 2000)
+	_touch(cube, 0, c + Vector2(-100, 0), true)
+	_touch(cube, 1, c + Vector2(100, 0), true)
+	_slide(cube, 1, c + Vector2(60, 0))
+	_slide(cube, 1, c + Vector2(20, 0))
+	check(m.state == 8, "moving: two fingers pinching out on 01 open 08 [19, 27]")
+	_touch(cube, 1, c + Vector2(20, 0), false)
+	_touch(cube, 0, c + Vector2(-100, 0), false)
+	s.call("refresh", 3000)
+	_touch(cube, 0, c + Vector2(-40, 0), true)
+	_touch(cube, 1, c + Vector2(40, 0), true)
+	_slide(cube, 1, c + Vector2(80, 0))
+	_slide(cube, 1, c + Vector2(140, 0))
+	_slide(cube, 1, c + Vector2(200, 0))
+	check(m.state == 1, "moving: pinching in on 08 returns to 01, once (%02d) [19]" % m.state)
+	_touch(cube, 1, c + Vector2(200, 0), false)
+	_touch(cube, 0, c + Vector2(-40, 0), false)
+	_at(m, 3)
+	s.call("refresh", 4000)
+	cube.call("wheel", true)
+	m.turn_until_ms = 0
+	cube.call("wheel", true)
+	check(m.state == 7, "moving: the wheel down pushes up once, the next step held off 700 ms (%02d)" % m.state)
 	s.free()
 
 
