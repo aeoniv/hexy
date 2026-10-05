@@ -27,7 +27,13 @@ extends SceneTree
 ##   - relaunch: a new ring on the same files resumes the senses with no tap
 ##     and no card; a permission a later step adds (not in the asked record)
 ##     brings the card back once;
-##   - a desktop has no permission system: the tap is the yes.
+##   - a desktop has no permission system: the tap is the yes;
+##   - (b6w) THE MESH'S GROUP, asked only where Nearby needs it on this phone
+##     (the plugin's needs(), here the stand-in's): Android 13, the Nearby
+##     devices group; Android 12, the trio (NEARBY_WIFI_DEVICES is no runtime
+##     permission there: its tile never reads denied); Android 10 and 11,
+##     precise location. A phone that tapped Allow all before the mesh shipped
+##     sees the card once more, for that group only, and the tap asks only it.
 ## Every file the rings write is in this test's own scratch folder.
 
 const Ring = preload("res://scripts/integration/ring.gd")
@@ -38,9 +44,18 @@ const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const Manifest = preload("res://tests/android/test_android_manifest.gd")
 const Plugins = preload("res://tests/android/support/plugin_sources.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
 
 const MIC: String = "android.permission.RECORD_AUDIO"
 const PLACE: String = "android.permission.ACCESS_COARSE_LOCATION"
+const FINE: String = "android.permission.ACCESS_FINE_LOCATION"
+## What IxMesh.kt requiredPermissions answers on each Android version.
+const NEEDS_13: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT",
+	"android.permission.BLUETOOTH_SCAN", "android.permission.NEARBY_WIFI_DEVICES"]
+const NEEDS_12: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT",
+	"android.permission.BLUETOOTH_SCAN"]
+const NEEDS_11: PackedStringArray = ["android.permission.ACCESS_FINE_LOCATION"]
 
 
 ## A stand-in for the IxLoc singleton (ixloc/2): has_permission reads the OS
@@ -86,6 +101,7 @@ func _initialize() -> void:
 	_android_round()
 	_focus_rule()
 	_relaunch()
+	_mesh_group()
 	_desktop()
 	_reset_paths()
 	check(Scratch.remove(_dir), "the scratch folder is removed again")
@@ -140,8 +156,11 @@ func _declared_is_the_manifest() -> void:
 	declared.sort()
 	check(on.has("ixloc") and Array(dialog) == declared,
 		"the one request covers exactly the manifest's dialog permissions for %s: %s" % [str(on), str(declared)])
-	check(not declared.has("android.permission.ACCESS_FINE_LOCATION") and not declared.has("android.permission.CAMERA"),
-		"no FINE location and no camera asked in this build")
+	check(ActionsScript.DECLARED.get("mesh_fine") == FINE and not declared.has("android.permission.CAMERA")
+		and (Manifest.READERS[FINE] as Dictionary).get("max_sdk") == "30",
+		"FINE location only as the mesh's, capped at Android 11 in the manifest; no camera asked in this build")
+	for p in Manifest.NEARBY_DEVICES:
+		check(declared.has(p), "the Nearby devices group is in the one request: %s" % p)
 
 
 func _android_round() -> void:
@@ -163,7 +182,7 @@ func _android_round() -> void:
 	var card: Dictionary = m.card_view()
 	check(out.allow_all.due == true and card.visible == true and card.kind == "permission",
 		"a fresh install: the only card on 01 is Allow all")
-	check(card.text == "Let Hexy sense: motion, compass, coarse place"
+	check(card.text == "Let Hexy sense: motion, compass, coarse place, Hexys near"
 		and card.sub == "the microphone is used only during a sound skill or a shared act",
 		"its words name exactly the senses that ship: '%s' / '%s'" % [card.text, card.sub])
 	check(card.accept == "Allow all" and card.dismiss == "" and not str(card).contains("Not now"),
@@ -432,6 +451,106 @@ func _relaunch() -> void:
 	later.act("allow_all")
 	check(requests.size() == 2 and later.tick(9_003_000).allow_all.due == false, "one more tap, one more request, and it is gone")
 	later.close()
+
+
+## (b6w) An Android ring whose mesh link (the stand-in) needs `needs`, with
+## test key `k`; the link starts once every one of them is granted.
+func _mesh_ring(granted: Array, requests: Array, needs: PackedStringArray, k: int, clock: Clock) -> Object:
+	var ring = _android_ring(granted, requests, FakeLoc.new(), clock)
+	var air = Air.new()
+	air.auto = false
+	var l: Object = air.link()
+	l.need = needs
+	l.granted = func() -> bool:
+		for p in needs:
+			if not granted.has(p):
+				return false
+		return true
+	ring.mesh.link = l
+	ring.mesh.key = Keys.key(k)
+	return ring
+
+
+func _mesh_group() -> void:
+	print("--- the mesh's group (b6w) ---")
+	var key_dir: String = Keys.isolate("allow_all_keys")
+	IdentityScript.config_path = _dir.path_join("identity.cfg")
+	# A phone that tapped Allow all before this build: mic and place granted and
+	# on record, the Nearby devices group never asked (Android 13).
+	Consents.clear()
+	Consents.remember_asked(PackedStringArray([MIC, PLACE]))
+	var granted: Array = [MIC, PLACE]
+	var requests: Array = []
+	var clock: Clock = Clock.fake(12_000_000)
+	var ring = _mesh_ring(granted, requests, NEEDS_13, 3, clock)
+	var t: int = 12_000_000
+	var out: Dictionary = ring.tick(t)
+	check(out.allow_all.due == true and Array(out.allow_all.not_on_record) == Array(NEEDS_13),
+		"allowed before: the card is back once, for the Nearby devices group only (%s)" % str(out.allow_all.not_on_record))
+	check(out.permissions.people == "unknown" and out.permissions.sound == "granted" and out.permissions.place == "granted"
+		and not ring.mesh.started and out.mesh.state == "absent" and out.mesh.allow == true,
+		"people unknown (never denied before it is asked), the rest granted; the mesh waits for the tap (%s)" % str(out.mesh))
+	var r: Dictionary = ring.act("allow_all")
+	var waiting: Array = Array(ring.senses.get("_round_wait"))
+	waiting.sort()
+	var want: Array = Array(NEEDS_13)
+	want.sort()
+	check(requests.size() == 1 and waiting == want and Array(r.asked) == ["mesh_advertise", "mesh_connect", "mesh_scan", "mesh_wifi"],
+		"the tap: one request, for the missing group only (%s)" % str(r.asked))
+	check(String(r.reason).contains("Hexys near") and not String(r.reason).contains("microphone"), "and says so (%s)" % r.reason)
+	check(ring.mesh.started and ring.tick(t + 1000).mesh.state == "waiting", "the mesh starts right after the tap, waiting for the grant")
+	granted.append_array(NEEDS_13)
+	ring.mesh.link.resume()
+	out = ring.tick(t + 2000)
+	check(out.mesh.state == "on" and out.permissions.people == "granted" and out.allow_all.due == false,
+		"granted: the mesh is on, people granted, no card")
+	ring.close()
+	var again = _mesh_ring(granted, requests, NEEDS_13, 3, clock)
+	out = again.tick(t + 3000)
+	check(out.allow_all.due == false and requests.size() == 1 and again.mesh.started and out.mesh.state == "on",
+		"a relaunch asks nothing more and the mesh starts by itself, no tap")
+	again.close()
+
+	# Android 12: the trio; NEARBY_WIFI_DEVICES is no runtime permission there.
+	Consents.clear()
+	granted = [MIC, PLACE]
+	requests = []
+	ring = _mesh_ring(granted, requests, NEEDS_12, 4, clock)
+	out = ring.tick(t)
+	check(Array(out.allow_all.not_on_record) == Array(NEEDS_12),
+		"Android 12: the card names the trio, never NEARBY_WIFI_DEVICES (%s)" % str(out.allow_all.not_on_record))
+	ring.act("allow_all")
+	granted.append_array(NEEDS_12)
+	ring.mesh.link.resume()
+	for i in range(12):
+		t += 1000
+		clock.advance_ms(1000)
+		out = ring.tick(t)
+	check(out.permissions.people == "granted" and out.mesh.state == "on" and not str(out.permissions).contains("denied"),
+		"Android 12, the trio granted: people granted, the mesh on, no tile reads denied for NEARBY_WIFI_DEVICES")
+	ring.close()
+
+	# Android 10 and 11: Nearby rides on precise location; the one request asks it.
+	Consents.clear()
+	granted = []
+	requests = []
+	ring = _mesh_ring(granted, requests, NEEDS_11, 5, clock)
+	out = ring.tick(t)
+	check(Array(out.allow_all.not_on_record).has(FINE) and out.permissions.people == "unknown",
+		"Android 10 and 11: precise location is on the card's list (%s)" % str(out.allow_all.not_on_record))
+	r = ring.act("allow_all")
+	check(requests.size() == 1 and Array(r.asked).has("mesh_fine") and Array(ring.senses.get("_round_wait")).has(FINE)
+		and Consents.asked().has(FINE) and not Array(r.asked).has("mesh_advertise"),
+		"the one request asks precise location with the rest, and not the Android 12 group (%s)" % str(r.asked))
+	granted.append_array([MIC, PLACE, FINE])
+	ring.mesh.link.resume()
+	out = ring.tick(t + 1000)
+	check(out.mesh.state == "on" and out.permissions.people == "granted" and bool(ring.mesh.link.running),
+		"granted: the mesh starts on Android 10 and 11 as on the others")
+	ring.close()
+	Consents.clear()
+	Keys.release(key_dir)
+	IdentityScript.config_path = _dir.path_join("identity.cfg")
 
 
 func _desktop() -> void:

@@ -21,7 +21,7 @@ const TopicScript = preload("res://scripts/logic/mesh/topic.gd")
 const View = preload("res://scripts/integration/hexy_view.gd")
 const NET_SCRIPTS: PackedStringArray = [
 	"res://scripts/logic/mesh/wmn.gd", "res://scripts/logic/mesh/mesh_fabric.gd",
-	"res://scripts/logic/mesh/mesh_peer.gd", "res://scripts/logic/mesh/lan_mesh.gd",
+	"res://scripts/logic/mesh/mesh_peer.gd",
 ]
 const RECEIPTS: String = "user://test_ring_live_receipts.json"
 const MINT: String = "user://test_ring_live_mint.json"

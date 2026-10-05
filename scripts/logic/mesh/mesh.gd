@@ -1,15 +1,18 @@
 extends RefCounted
 ## THE MESH FACADE the ring calls: share. (B6) Built on the original's stack:
 ## Wmn over MeshFabric over MeshPeer over the ixmesh plugin (Google Nearby,
-## P2P_CLUSTER: Bluetooth and the Wi-Fi radio directly between phones). The
-## link over a shared network (the UDP LanMesh this facade stood on) left the
-## phone (D35): nothing here goes through a router or to the internet.
+## P2P_CLUSTER: Bluetooth and the Wi-Fi radio directly between phones). No
+## link goes over a shared network (D35): nothing here goes through a router
+## or to the internet.
 ##
 ## IT STARTS WITH THE APP (D37). start() needs no tap: the shell calls it at
 ## launch, and on a fresh install the link waits for Android's Nearby devices
 ## grant (the Allow all tap) and starts by itself when it comes. With no Nearby
 ## on the device (a desktop, a test with no stand-in) start() says the mesh is
-## absent and why, and peers() stays null.
+## absent and why, and peers() stays null. (b6w) The shell (actions.gd) calls
+## start() once the permissions Nearby needs here (needs()) are on record, and
+## once more right after an Allow all tap; never in a loop. state() and why()
+## say what the link says: on, waiting for a grant, absent and why.
 ##
 ## PEERS (contracts Mesh.peers() -> [{id, bearing, ring, hexagram}], NEW): every
 ## Hexy linked now but mine, from Wmn.hexys():
@@ -78,6 +81,7 @@ var _now_ms: int = 0
 var _sent_x: int = -1
 var _seq: int = 0
 var _why: String = "the mesh is not started"
+var _tried: bool = false
 var _wedge: int = -1
 var _skills: Array = []
 
@@ -88,6 +92,7 @@ var _skills: Array = []
 func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 	if started:
 		return {"ok": true, "reason": "already started"}
+	_tried = true
 	if wmn == null:
 		wmn = WmnScript.new()
 		wmn.link = link
@@ -123,9 +128,44 @@ func my_id() -> String:
 	return String(wmn.fabric_id()) if wmn != null else ""
 
 
-## Why the mesh is not running ("" while it runs).
+## Why the mesh is not running ("" while it runs): the start's refusal, or
+## the link's own word once started (a grant still missing).
 func why() -> String:
+	if started and wmn != null and wmn.fabric != null:
+		return String(wmn.fabric.link_state()[1])
 	return _why
+
+
+## (b6w) "on" | "waiting" (started, a grant still missing: the plugin starts
+## by itself when it comes) | "absent" (a start was refused: why()) | "off"
+## (never started).
+func state() -> String:
+	if started and wmn != null and wmn.fabric != null:
+		return String(wmn.fabric.link_state()[0])
+	return "absent" if _tried else "off"
+
+
+## (b6w) Whether there is a link to start at all: a test's stand-in or the
+## plugin the shell handed in (MeshPeer.plugin). False on a desktop.
+func has_link() -> bool:
+	return link != null or MeshPeer.plugin != null
+
+
+## (b6w) The Android permissions Nearby needs on this phone (the plugin's
+## needs(), IxMesh.kt requiredPermissions): the Nearby devices group from
+## Android 12, precise location on Android 10 and 11. Empty with no link or a
+## link of another version.
+func needs() -> PackedStringArray:
+	var l: Object = link if link != null else MeshPeer.plugin
+	if l == null:
+		return PackedStringArray()
+	var v: Variant = l.call("plugin_version")
+	if typeof(v) != TYPE_STRING or String(v) != MeshPeer.REQUIRES:
+		return PackedStringArray()
+	var got: Variant = l.call("needs")
+	if typeof(got) != TYPE_STRING or String(got) == "":
+		return PackedStringArray()
+	return String(got).split(",", false)
 
 
 ## What this Hexy sends besides its name and figure: the way its phone points

@@ -203,6 +203,18 @@ func transport_count() -> int:
 	return _transports.size()
 
 
+## (b6w) The links' state as the plugin says it: "on" while any link is on,
+## else the first link's ("waiting", "absent", "off"); "off" with none. And
+## why, "" while on.
+func link_state() -> Array:
+	for p in _transports:
+		if String(p.state) == "on":
+			return ["on", ""]
+	if _transports.is_empty():
+		return ["off", ""]
+	return [String(_transports[0].state), String(_transports[0].why)]
+
+
 ## Directly linked phones now (links held), across every transport.
 func peer_count() -> int:
 	var n := 0

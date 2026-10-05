@@ -56,7 +56,7 @@ func _initialize() -> void:
 	check(String(why[1]).contains("Allow all"), "sound: absent until the person allows it (%s)" % str(why[1]))
 	check(why[2] == "no motion sensor read on this device", "body: absent, no motion sensor (%s)" % str(why[2]))
 	check(why[3] == ActionsScript.PLACE_ABSENT, "place: absent, no location source")
-	check(why[4] == ActionsScript.PEOPLE_ABSENT, "people: absent until the mesh is started")
+	check(why[4] == ActionsScript.PEOPLE_ABSENT, "people: absent, no Nearby on this device (the mesh starts by itself where there is)")
 	check(why[5] == null and out.human_lines[5] == 0 and out.human_signals[5].source == "prompt",
 		"prompt: always read, 0 while nobody typed")
 	check(out.H == null and out.d == null and out.geodesic == null, "H, d and the geodesic absent (C03)")

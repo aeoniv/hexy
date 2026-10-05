@@ -17,8 +17,15 @@ extends RefCounted
 ## next idle frame (call_deferred), like a radio; with auto = false a test
 ## empties it itself with flush(), optionally in a shuffled order, which is how
 ## "whatever the order of arrival" is tested.
+##
+## (b6w) PERMISSIONS, as the plugin has them (ixmesh/3): need is what
+## needs() answers (the permissions Nearby needs on the phone the test plays,
+## e.g. the Nearby devices group, or precise location on Android 10 and 11);
+## granted, when set, is asked at start() and on resume(): with it false the
+## link says "waiting" and starts by itself on the next resume() that finds it
+## true, as the plugin does on the grant's result. Unset: nothing is withheld.
 
-const REQUIRES := "ixmesh/2"
+const REQUIRES := "ixmesh/3"
 
 var auto: bool = true
 var _links: Array = []
@@ -175,17 +182,35 @@ class Link:
 	## endpoint -> the token of the link to it (the same on both ends).
 	var tokens: Dictionary = {}
 	var sent: int = 0
+	var need: PackedStringArray = PackedStringArray()
+	var granted: Callable = Callable()
+	var pending: bool = false
 
 	func plugin_version() -> String:
 		return version
 
+	func needs() -> String:
+		return ",".join(need)
+
 	func start(name: String) -> void:
 		endpoint_name = name
+		if granted.is_valid() and not bool(granted.call()):
+			pending = true
+			mesh_state.emit("waiting", "Nearby devices is not granted yet")
+			return
+		pending = false
 		running = true
 		mesh_state.emit("on", "")
 		air._relink()
 
+	## The grant's result or the resume after it (IxMesh.kt): a start that
+	## waited goes on now if the grant came.
+	func resume() -> void:
+		if pending and (not granted.is_valid() or bool(granted.call())):
+			start(endpoint_name)
+
 	func stop() -> void:
+		pending = false
 		running = false
 		air._relink()
 		mesh_state.emit("off", "")

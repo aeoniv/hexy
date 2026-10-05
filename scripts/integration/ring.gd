@@ -6,8 +6,8 @@ extends RefCounted
 ##                                         X = lines(), k, moving
 ##   judge    Q6.judge(H, X, k, moving)    d, geodesic, becoming, King Wen
 ##   speak    Voice.speak(judgement)       Mnn: no model -> NO_VOICE, no card
-##   share    Mesh.share(judgement)        never started here (offline rule);
-##            (s7) pumped each tick once the person started it (mesh_start)
+##   share    Mesh.share(judgement)        (b6w) the mesh starts by itself
+##            (actions.gd _follow_mesh, no tap) and is pumped each tick with X
 ##   remember Journal.remember(...)        a tick mints nothing
 ##
 ## BUILD ORDER (wire before constructing -- tests/test_shell_wiring.gd):
@@ -20,10 +20,12 @@ extends RefCounted
 ##   4. HexyStore -> its Character     (character_script handed in in 1.)
 ##   5. Brain(character), Q6
 ##   6. Mnn -> Voice(mnn)
-##   7. Mesh (absent facade), ActionReceipts -> Journal(receipts)
+##   7. Mesh (the facade, not started), ActionReceipts -> Journal(receipts)
 ##   8. Actions(self)                  (s7) the seam act(id, args) and the
 ##                                     live add-ons; built last, it reads the
-##                                     techs above and starts nothing
+##                                     techs above and starts nothing; the
+##                                     first tick starts the mesh once its
+##                                     permissions are on record (b6w)
 ##
 ## OWNERSHIP. The ring is a RefCounted that builds Nodes (HexyConfig, Senses,
 ## HexyStore, Mnn). Nodes are not reference counted, so the ring frees what it
@@ -59,6 +61,12 @@ extends RefCounted
 ## joins the scene tree so it hears the app's focus (the Allow all round is a
 ## blink: Senses.open_dialog_round).
 
+## (b6w) THE RING OF HEXYS: the tick carries nodes (mesh.nodes(): the Hexys
+## linked now, mine among them; mine alone while the mesh is not running, so
+## my own node is always there and no node is drawn for a Hexy that is not
+## linked) and links (mesh.links(): only a link both ends sign), and mesh
+## (actions.mesh_view(): on, waiting or absent with why).
+
 ## (s6 screen) The tick also carries what the screen draws and the ring
 ## already holds: human_signals + human_theta (the six add-on readings vs θ,
 ## for 02's tiles and the human dial's hold), voice_tier (Mnn.tier) and
@@ -92,10 +100,10 @@ extends RefCounted
 ##                                                          FlySkillMemory; Teach /
 ##                                                          Learn in practice.gd
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
-##   Mesh.peers/send       NEW                               CLOSED (s7): mesh.gd over
-##                                                          LanMesh, started only by
-##                                                          mesh_start; bearing null
-##                                                          (no ecoloc)
+##   Mesh.peers/send       NEW                               CLOSED (s7, b6w): mesh.gd
+##                                                          over Wmn and Nearby, started
+##                                                          with the app, no tap;
+##                                                          bearing null (no ecoloc)
 ##   add-on -> line i      "human line i: add-on i signal"   CLOSED (s7): the map is
 ##                                                          interface.json
 ##                                                          synthesis.user.lines;
@@ -226,8 +234,8 @@ func tick(now_ms: int) -> Dictionary:
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],
-		"mesh": {"state": "on" if mesh.started else "off",
-			"why": null if mesh.started else "the mesh is not started (Connect)"},
+		"mesh": actions.mesh_view(),
+		"nodes": _nodes(judgement.X), "links": mesh.links(),
 		"sixteen_ran": ran,
 		"line": ask.text, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
@@ -236,6 +244,15 @@ func tick(now_ms: int) -> Dictionary:
 	}
 	_heading(last_tick, state, now_ms)
 	return last_tick
+
+
+## The ring's nodes: the mesh's while it runs, else my own node alone.
+func _nodes(x: Variant) -> Array:
+	var rows: Array = mesh.nodes()
+	if not rows.is_empty():
+		return rows
+	return [{"id": String(mesh.my_id()), "me": true, "name": "", "figure": int(x) if x is int else -1,
+		"wedge": -1, "skills": [], "hops": 0, "direct": false, "via": "", "band": "here"}]
 
 
 ## The needle and the bump: the compass bearing now, and the brain's heading

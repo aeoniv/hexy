@@ -1,13 +1,16 @@
 extends SceneTree
 ## B7 own caps -- the phone states its REAL capabilities (own_caps.gd):
 ## a mock senses state maps to the expected caps, a missing/shut door is
-## false (never assumed), and two loopback phones whose caps come from
-## OwnCaps reach status "ok" with the identical suggestion.
+## false (never assumed), and two phones whose caps come from
+## OwnCaps reach status "ok" with the identical suggestion (b6w: over the
+## stand-in for the Nearby plugin, tests/mesh/support/air.gd).
 
 const OwnCapsScript = preload("res://scripts/logic/senses/own_caps.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
 
 ## PORT (s3 senses, s3 mesh): the caps read off a phone's own doors are senses;
 ## _test_needs_cover_relation (PairRelation, q6), the "wmn not started" check
@@ -139,18 +142,23 @@ func _cast(w: Node, bits: int) -> void:
 
 
 func _test_loopback() -> void:
-	var token := "caps-%d" % Time.get_ticks_usec()
+	# (b6w) Two phones over the stand-in for the Nearby plugin, a test key each;
+	# their install files go to a scratch folder (tests/mesh/support/keys.gd).
+	var keys_dir: String = Keys.isolate("own_caps")
+	var air = Air.new()
 	var alpha: Node = WmnScript.new()
 	var beta: Node = WmnScript.new()
+	var i: int = 0
 	for w in [alpha, beta]:
-		w.session_token = token
-		w.force_lan = true
+		w.link = air.link()
+		w.key = Keys.key(i)
+		i += 1
 		w.keep_ledger = false
 		w.bio_pulse = false
 		root.add_child(w)
 	_check(alpha.start("caps-alpha") == OK and beta.start("caps-beta") == OK, "two phones start")
 	await _wait(8.0, func(): return alpha.fabric.peer_count() >= 1 and beta.fabric.peer_count() >= 1)
-	_check(alpha.fabric.peer_count() >= 1 and beta.fabric.peer_count() >= 1, "phones link on loopback")
+	_check(alpha.fabric.peer_count() >= 1 and beta.fabric.peer_count() >= 1, "phones link over the stand-in")
 
 	var tel := {"accel": Vector3(0, -9.8, 0)}
 	# Alpha: every door. Beta: no imu consent, so line 0 (motion) is ineligible.
@@ -192,3 +200,4 @@ func _test_loopback() -> void:
 	alpha.queue_free()
 	beta.queue_free()
 	await process_frame
+	Keys.release(keys_dir)

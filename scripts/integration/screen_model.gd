@@ -235,7 +235,7 @@ const GAPS: Dictionary = {
 	"addon_lines": "no add-on feeds a human line: the add-on → line map is not built (nothing calls Senses.put_signal)",
 	"memory": "skill records are not on the ring (FlySkillMemory is not built by the ring)",
 	"recorder": "no recorder on the ring (skill recording is not built)",
-	"peers": "Mesh.peers is not built and the mesh is not started",
+	"peers": "no Hexy is linked over the mesh",
 	"heading": "Brain.step has no heading",
 	"hexy_corner": "Hexy's corner (reflex/memory, peer in bump, recording/sending) is not on Brain.step",
 	"journal_path": "Journal.path is not built (a tick mints nothing)",
@@ -1473,8 +1473,6 @@ static func _short_why(why: String, grant: Variant) -> String:
 		return "—"
 	if grant == null:
 		return "not in build"
-	if why.contains("mesh is not started"):
-		return "Connect"
 	if why.begins_with("closed"):
 		return "closed"
 	if why.contains("no coarse fix"):
@@ -1545,16 +1543,21 @@ func _record_hint(st: String, senses: Array) -> String:
 	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
 
 
-## 05 radar: the mesh off -> Connect (mesh_start) with why; on -> the rings
-## and the peers heard (no bearing: listed, not placed), linked or near.
+## 05 radar: the rings and the peers heard (no bearing: listed, not placed),
+## linked or near. (b6w) No tap opens the mesh: while it is not on, where the
+## button was stands its state as a reading (waiting / absent) with why; when
+## the reason is a permission not granted, the one handle there is Allow all
+## (the same request as 01's card).
 func _radar_view() -> Dictionary:
 	var mesh: Dictionary = _dict("mesh")
-	var on: bool = String(mesh.get("state", "off")) == "on"
+	var st: String = String(mesh.get("state", "absent"))
+	var on: bool = st == "on"
+	var allow: bool = not on and mesh.get("allow") == true
 	var peers: Array = _list("peers")
 	return {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
-		"heading": tick.get("heading"), "peers": peers, "mesh_on": on,
+		"heading": tick.get("heading"), "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
 		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
-		"line": NO_PEERS if peers.is_empty() else "", "button": "" if on else "Connect",
+		"line": NO_PEERS if peers.is_empty() else "", "button": String(_dict("allow_all").get("accept", "Allow all")) if allow else "",
 		"why": GAPS["heading"]}
 
 
@@ -1735,8 +1738,6 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 		"trace":
 			say("recording: pause cuts a step", now_ms)
 		# 05
-		"mesh_start":
-			_do_reason("mesh_start", {}, now_ms)
 		"heading":
 			say("heading %s°" % str(tick.get("heading")), now_ms)
 		"me":
@@ -1889,9 +1890,8 @@ func _group_items(g: String) -> Array[Dictionary]:
 					out.append({"type": "act", "label": "open Settings", "do": "open_settings", "sense": SENSE_KEYS[i]})
 		"Connect":
 			var mesh: Dictionary = _dict("mesh")
-			out.append({"type": "row", "label": "mesh", "sub": str(mesh.get("why", "")) if mesh.get("why") != null else "LAN mesh",
+			out.append({"type": "row", "label": "mesh", "sub": str(mesh.get("why", "")) if mesh.get("why") != null else "Nearby",
 				"value": str(mesh.get("state", "—"))})
-			out.append({"type": "act", "label": "Connect", "do": "mesh_start"})
 			for k in [["mesh.link_after_s", "link after (s)"], ["mesh.link_receipts_per_day", "link receipts a day"], ["mesh.q6_on_wire", "Q6 on the wire"]]:
 				var it: Dictionary = _cfg_item(String(k[0]), String(k[1]))
 				if not it.is_empty():
@@ -1969,8 +1969,6 @@ func out_act(item: Dictionary, now_ms: int) -> void:
 		"open_settings":
 			act("open_settings")
 			say("%s: %s" % [String(item.get("sense", "")), DENIED] if String(item.get("sense", "")) != "" else DENIED, now_ms)
-		"mesh_start":
-			_do_reason("mesh_start", {}, now_ms)
 		"export", "clear":
 			var what: String = String(item["do"])
 			if _list("records").is_empty():

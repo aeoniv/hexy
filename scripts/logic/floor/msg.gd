@@ -5,7 +5,7 @@ extends RefCounted
 ##
 ## THE FLOOR (step B6, the hand-in layer fix): this schema is the one shared
 ## vocabulary, so it lives under every tech and loads nothing. It was mesh's
-## (scripts/logic/mesh/msg.gd) and was handed into journal while mesh loads
+## (it sat in the mesh folder) and was handed into journal while mesh loads
 ## journal: a cycle. Any tech may load scripts/logic/floor/ (tests/test_layers.gd).
 ##
 ## Four message kinds, all plain Dictionaries so they cross the wmn wire and

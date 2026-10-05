@@ -17,7 +17,7 @@ extends SceneTree
 ## PORT SPLIT (s3 senses) deferred _fit and _words' Sentence loop while
 ## msg.gd and sentence.gd were unported.
 ## (s3 mesh) Both deferred parts run here again: _fit builds its input with
-##   HexyMsg.sense (scripts/logic/mesh/msg.gd) -- ledger part
+##   HexyMsg.sense (scripts/logic/floor/msg.gd) -- ledger part
 ##   tests/gauge_smoke_bus.gd -- and _words' Sentence loop reads
 ##   Sentence.word_for_line (scripts/logic/voice/sentence.gd) -- ledger part
 ##   tests/gauge_smoke_sentence.gd. A test may load mesh and voice; the gauge

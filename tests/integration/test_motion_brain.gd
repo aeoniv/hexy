@@ -27,7 +27,7 @@ const ConfigScript = preload("res://scripts/integration/config.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
-const Msg = preload("res://scripts/logic/mesh/msg.gd")
+const Msg = preload("res://scripts/logic/floor/msg.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 
 const REAL_PACK: String = "res://packs/ffbrain-flywire-v2"
