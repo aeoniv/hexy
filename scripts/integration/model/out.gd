@@ -64,8 +64,11 @@ const PERMISSIONS: Array[Dictionary] = [
 	{"name": "Camera", "sense": "sight"}, {"name": "Microphone", "sense": "sound"}, {"name": "Motion", "sense": "body"},
 	{"name": "Location", "sense": "place"}, {"name": "Nearby", "sense": "people"},
 ]
-## The record's three experiences done together: not built in this build.
+## The record's three experiences done together, cell i the act Connect.TOGETHER[i]
+## (rhythm, song, shot); dim "not built in this build" while the tick has no `together`.
 const TOGETHER: PackedStringArray = ["Motion", "Speakers", "Camera"]
+## 05's reading of the acts together (together, together_handles, together_reason): one road.
+const Connect = preload("res://scripts/integration/model/connect.gd")
 ## The chemistry of each need (the record's Brain row), by line.
 const CHEMISTRY: PackedStringArray = ["DA", "NPF", "OA", "5-HT", "ACh", "Fru"]
 ## A group opens in at most two shells of the honeycomb.
@@ -349,6 +352,22 @@ static func _setting_cell(m: Object, key: String, label: String, word: String = 
 	return c
 
 
+## (o8) Habit days, the run of days that makes a habit: a drawer row "habitDays" when one
+## exists, else the actions' own value (settings.k, hexy_view copies actions.habit_days in)
+## stepped 1 to 8 (the bounds actions._setting_set refuses outside), written by setting_set
+## with key "k". Without settings.k the phone holds no value: dashed, as any setting.
+static func _habit_days_cell(m: Object) -> Dictionary:
+	var c: Dictionary = _setting_cell(m, "habitDays", "habitDays")
+	if not _row(m, "habitDays").is_empty():
+		return c
+	var v: Variant = _count(m.settings.get("k"))
+	if v == null or int(v) < 1 or int(v) > 8:
+		return c
+	c.merge({"setting": "k", "kind": "step", "status": "off", "value": int(v), "level": fill_level(float(v), 1.0, 8.0),
+		"min": 1.0, "max": 8.0, "step": 1.0, "type": "int"}, true)
+	return c
+
+
 ## The cells of group `group` (at most MAX_CELLS), in the order the drawing lists them.
 static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -358,7 +377,7 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			out.append(_cell("sub:hexy", "Hexy", "on", "Hexy thresholds", {"kind": "sub", "sub": "hexy"}))
 			out.append(_cell("sub:remap", "Remap", "on", "Sense to line", {"kind": "sub", "sub": "remap"}))
 			out.append(_setting_cell(m, "delta", "delta"))
-			out.append(_setting_cell(m, "habitDays", "habitDays"))
+			out.append(_habit_days_cell(m))
 			out.append(_setting_cell(m, "tickS", "tickS"))
 			out.append(_birth_cell(m))
 			out.append_array(_habit_cells(m))
@@ -374,8 +393,7 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 				out.append(_sense_cell(m, i))
 			out.append(_setting_cell(m, "acts.body_hold_s", "Walk"))
 		"Add-ons · together":
-			for name in TOGETHER:
-				out.append(_cell("together:" + name, name, "dim", "%s: not built in this build." % name))
+			out.append_array(together_cells(m))
 			var addons: Variant = m.tick.get("addons")
 			if addons is Array:
 				for a in addons:
@@ -422,6 +440,55 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			out.append_array(_permission_cells(m))
 	if out.size() > MAX_CELLS:
 		out.resize(MAX_CELLS)
+	return out
+
+
+## The three acts together (o8), read from the tick's `together` and `together_seams` as 05
+## reads them and tapped through the same acts (act_start, act_join, act_leave, act_stop):
+##   no `together` on the tick   dim, "not built in this build" (the console's cell)
+##   this phone in an act        the act's kind: on, the roster's count as small hexagons, a touch
+##                               leaves; the next kind's cell, for the starter, on and a touch stops
+##   an ally's offer (offered)   the offer's kind: outline, joinable, a touch joins its starter
+##   no Hexy linked, a seam not ready, the room's clock, another act running: dim with the reason
+##   else                        on, a touch starts it
+## `handle` is the one act a touch makes ("" for none); `line` the reason or the state the chat says.
+static func together_cells(m: Object) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var t: Dictionary = Connect.together(m)
+	var handles: Dictionary = Connect.together_handles(m)
+	var phase: String = String(t.get("phase", ""))
+	var offer: Variant = t.get("offer") if phase == "offered" else null
+	var linked: bool = false
+	var peers: Variant = m.tick.get("peers")
+	if peers is Array:
+		for p in peers:
+			if p is Dictionary and (p as Dictionary).get("linked") == true:
+				linked = true
+	var roster: Variant = t.get("roster")
+	var joined: int = (roster as Array).size() if roster is Array else 0
+	for i in range(TOGETHER.size()):
+		var name: String = TOGETHER[i]
+		var act: String = Connect.TOGETHER[i]
+		var key: String = "together:" + name
+		if t.is_empty():
+			out.append(_cell(key, name, "dim", "%s: not built in this build." % name))
+			continue
+		var c: Dictionary = _cell(key, name, "dim", "", {"kind": "together", "act": act, "handle": ""})
+		if String(handles.get(act, "")) == "leave":
+			c.merge({"status": "on", "handle": "leave", "count": mini(joined, COUNT_MAX), "line": "%s: %s, %d joined" % [act, phase, joined]}, true)
+		elif String(handles.get(act, "")) == "stop":
+			c.merge({"status": "on", "handle": "stop", "line": "%s: stop" % String(t.get("kind", ""))}, true)
+		elif offer is Dictionary and String((offer as Dictionary).get("act", "")) == act and String((offer as Dictionary).get("by", "")) != "":
+			c.merge({"status": "off", "handle": "join", "by": String(offer["by"]), "line": "%s · %s" % [act, Connect._name_of(m, String(offer["by"]))]}, true)
+		elif Connect.IN_ACT.has(phase):
+			c["line"] = "%s: %s" % [String(t.get("kind", "")), phase]
+		else:
+			var why: String = Connect.together_reason(m, act, linked)
+			if why == "":
+				c.merge({"status": "on", "handle": "start", "line": act}, true)
+			else:
+				c["line"] = "%s: %s" % [act, why]
+		out.append(c)
 	return out
 
 
@@ -789,6 +856,18 @@ static func _cell_tap(m: Object, key: String, now_ms: int) -> void:
 		"act":
 			if status != "dashed":
 				out_act(m, c["item"] as Dictionary, now_ms)
+		"together":
+			match String(c["handle"]):
+				"start":
+					m._do("act_start", {"kind": String(c["act"])}, "", now_ms)
+				"join":
+					m._do("act_join", {"by": String(c["by"])}, "", now_ms)
+				"leave":
+					m._do("act_leave", {}, "", now_ms)
+				"stop":
+					m._do("act_stop", {}, "", now_ms)
+				_:
+					m.say(String(c["line"]), now_ms)
 		"sense":
 			_sense_tap(m, c, now_ms)
 		"permission":
