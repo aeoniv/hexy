@@ -202,6 +202,7 @@ func ensure(tier: String) -> void:
 	if _files.all(func(x: Variant) -> bool: return bool((x as Dictionary)["done"])):
 		_state = STATE_FULL
 		_emit_progress()
+		ModelStore.forget_model_check()
 		fetched.emit(_tier, true, "present")
 		return
 	if _room_short():
@@ -361,6 +362,7 @@ func _next() -> void:
 		_stage = ""
 		_file = ""
 		_emit_progress()
+		ModelStore.forget_model_check()  # the pack is on disk now: the next ask probes again
 		fetched.emit(_tier, true, "ok")
 		return
 	_begin_file(_files[_i])

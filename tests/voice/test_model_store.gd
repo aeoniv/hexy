@@ -107,5 +107,27 @@ MemFree:         1234 kB
 	var report := ModelStore.tier_report(a22, plenty)
 	assert(report.size() == ModelStore.TIER_ORDER.size(), "no tier is hidden from the list")
 
+	# Test 11: the weights check asked 10 times with the same inputs probes and prints once.
+	ModelStore._weights_key = ""
+	var p0: int = ModelStore.weights_probes
+	var l0: int = ModelStore.weights_prints
+	var first: bool = ModelStore.check_model_files_exist("qwen3-0.6b-mnn")
+	for i in range(9):
+		assert(ModelStore.check_model_files_exist("qwen3-0.6b-mnn") == first, "same inputs, same answer")
+	assert(ModelStore.weights_probes - p0 == 1, "one filesystem probe for ten asks")
+	assert(ModelStore.weights_prints - l0 == 1, "one line for ten asks")
+	ModelStore.check_model_files_exist("qwen3.5-0.8b-mnn")
+	assert(ModelStore.weights_probes - p0 == 2, "another dir name is a new probe")
+
+	# Test 12: a completed download drops the kept answer; ModelFetch calls
+	# forget_model_check() on completion (its own test needs a served pack, so
+	# the door is called directly here).
+	var p1: int = ModelStore.weights_probes
+	ModelStore.check_model_files_exist("qwen3.5-0.8b-mnn")
+	assert(ModelStore.weights_probes == p1, "kept answer, no probe")
+	ModelStore.forget_model_check()
+	ModelStore.check_model_files_exist("qwen3.5-0.8b-mnn")
+	assert(ModelStore.weights_probes == p1 + 1, "after the download completes the ask probes again")
+
 	print("--- ALL MODEL STORE TESTS PASSED PERFECTLY ---")
 	quit(0)
