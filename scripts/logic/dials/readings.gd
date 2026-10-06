@@ -21,7 +21,9 @@ extends RefCounted
 ##   hexy   0 arousal                     levels[2] (the brain's line 3)
 ##          1 reward                      levels[0]
 ##          2 calm                        levels[3]
-##          3 energy                      the mean of the present levels
+##          3 energy                      energy (absent: the brain has no energy or
+##                                        metabolic level on the tick; levels are the six
+##                                        lines only, brain.gd l.33)
 ##          4 growth                      growth.phase over 5
 ##          5 company                     levels[5]
 ##
@@ -110,18 +112,12 @@ static func of_tick(t: Dictionary) -> Array:
 	if lv is Array and (lv as Array).size() == 6:
 		for i in range(6):
 			levels[i] = _num(lv[i])
-	var sum: float = 0.0
-	var n: int = 0
-	for x in levels:
-		if x != null:
-			sum += float(x)
-			n += 1
 	var phase: Variant = _num(_d(t, "growth").get("phase"))
 	var hexy: Array = [
 		_r(_clamp01(levels[2]), levels[2]),
 		_r(_clamp01(levels[0]), levels[0]),
 		_r(_clamp01(levels[3]), levels[3]),
-		_r(_clamp01(sum / n) if n > 0 else null, sum / n if n > 0 else null),
+		_r(_clamp01(_num(t.get("energy"))), _num(t.get("energy"))),
 		_r(_clamp01(float(phase) / PHASES) if phase != null else null, int(phase) if phase != null else null),
 		_r(_clamp01(levels[5]), levels[5]),
 	]

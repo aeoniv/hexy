@@ -179,14 +179,21 @@ func target_at(p: Vector2) -> int:
 	return -1
 
 
-## The arc of the open dial under p (its values showing): 0..5, -1 none.
+## The arc of the open dial under p (its values showing): 0..5, -1 none. Its
+## hit area is the arc's whole sector of the dial disc, hub included, out to
+## arc_reach() (never under 48 dp, past the 17-unit stroke).
 func arc_at(p: Vector2) -> int:
 	if holding < 0 or holding > 2:
 		return -1
 	var v: Vector2 = p - centre(holding)
-	if v.length() < 8.0 * k() or v.length() > maxf(ring_px() / 2.0 + 4.0 * u, 20.0 * u):
+	if v.length() > arc_reach():
 		return -1
 	return int(floor(fposmod(rad_to_deg(v.angle()) - 90.0, 360.0) / 60.0)) % 6
+
+
+## The open dial's touch radius: the ring plus a 12 dp margin, at least 48 dp.
+func arc_reach() -> float:
+	return maxf(ring_px() / 2.0 + 12.0 * u, 48.0 * u)
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -201,7 +208,7 @@ func _gui_input(event: InputEvent) -> void:
 
 func press(p: Vector2, _now_ms: int = 0) -> void:
 	_pressing = target_at(p)
-	if _pressing >= 0 and _pressing == holding and arc_at(p) >= 0:
+	if _pressing != 3 and arc_at(p) >= 0:
 		_pressing = ARC_TAP + holding * 6 + arc_at(p)
 
 

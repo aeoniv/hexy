@@ -88,7 +88,7 @@ func _touch() -> void:
 	m.dials_view()  # the screen reads the dials on every tick
 	m.update(_tick(0.3), 20_000)
 	m.tap_dial(2, 20_100)
-	check(m.dial_shown_now(20_200) == 2 and m.dial_values(2) == ["0.6", "0.2", "0.3", "0.3", "0.4", "0.0"],
+	check(m.dial_shown_now(20_200) == 2 and m.dial_values(2) == ["0.6", "0.2", "0.3", "—", "0.4", "0.0"],
 		"touch: a dial shows its six values")
 	check(String(m.chat_line(20_100)["text"]).ends_with("Hexy: calm 30 percent"), "touch: the chat says the subject and the live reading (%s)" % m.chat_line(20_100)["text"])
 	m.tap_dial(ScreenModel.ARC_TAP + 2 * 6 + 4, 20_300)
@@ -106,6 +106,12 @@ func _touch() -> void:
 	b.press(b.centre(0), 0)
 	b.release(0)
 	check(said == [["dial", Band.ARC_TAP + 2 * 6 + 4], ["dial", 0]], "touch: the band hands an arc of the open dial, and a dial %s" % str(said))
+	for uu: float in [1.0, 0.874]:
+		b.show_view(m.dials_view(), uu, false, 2, m.dial_values(2))
+		var dir: Vector2 = Vector2.from_angle(deg_to_rad(Band.arc_mid(0)))
+		check(b.arc_reach() >= 48.0 * uu and b.arc_at(b.centre(2) + dir * 47.0 * uu) == 0 and b.arc_at(b.centre(2) + dir * 2.0 * uu) == 0
+			and b.arc_at(b.centre(2) + dir * (b.arc_reach() + 1.0)) == -1,
+			"touch: an arc's hit area is its sector of the whole disc, hub to %.0f px (>= 48 dp at u %.3f)" % [b.arc_reach(), uu])
 	b.free()
 
 

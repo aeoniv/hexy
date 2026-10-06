@@ -213,8 +213,7 @@ func _test_dials(phone: Vector2) -> void:
 	dials.call("press", dials.call("centre", 0), 0)
 	dials.call("release", 0)
 	var t: int = Time.get_ticks_msec()
-	check(int(m.dial_shown_now(t)) == 0 and int(dials.get("holding")) == 0 and (dials.get("vals") as Array).size() == 6
-		and String((dials.get("vals") as Array)[4]) == "0.3", "dials: a tap shows the six values on the arcs (stillness = 1 - body 0.7 reads 0.3) [F1, dl1]")
+	check(int(m.dial_shown_now(t)) == 0 and int(dials.get("holding")) == 0 and (dials.get("vals") as Array) == ["—", "—", "—", "—", "0.3", "—"], "dials: a tap shows the six values on the arcs (stillness = 1 - body 0.7 reads 0.3) [F1, dl1]")
 	check(int(m.dial_shown_now(t + 4100)) == -1, "dials: and they go after 4 s")
 	s.call("animate", t + 4100)
 	check(int(dials.get("holding")) == -1, "dials: the band follows: no values after 4 s")
@@ -243,6 +242,27 @@ func _test_dials(phone: Vector2) -> void:
 	check(md.chat_line(100)["text"] == "Hexy · Human: — (no reading of the person on the phone)", "dials: an absent dial says so")
 	md.tap_dial(2, 200)
 	check(md.dial_values(2) == ["—", "—", "—", "—", "—", "—"], "dials: an absent dial's values are all absent")
+	# A seeded tick: the exact fractions, the needle on the live arc, the exact line.
+	var ms = ScreenModel.new()
+	ms.settings["teaching"] = ["dial"]
+	var ts: Dictionary = Fakes.nothing()
+	ts.merge({"levels": [0.25, 0.5, 0.75, 0.5, 0.0, 1.0], "growth": {"phase": 3}, "hour": {"bits": 21},
+		"peers": [{}, {}], "room_time": {"ready": true}, "steps": {"cadence": 90.0, "last": null},
+		"frame": {"body": {"level": 0.4}}}, true)
+	ms.update(ts, 1000)
+	var sv: Array = ms.dials_view()
+	check(sv[0]["segments"] == [null, 0.75, null, null, 0.6, null] and sv[0]["needle"] == 4
+		and sv[1]["segments"] == [0.5, null, 2.0 / 6.0, null, null, 1.0] and sv[1]["needle"] == 2
+		and sv[2]["segments"] == [0.75, 0.25, 0.5, null, 0.6, 1.0] and sv[2]["needle"] == 1,
+		"dials (dl1): a seeded tick lights each arc by its fraction, the needle at the lowest when nothing moves %s" % str(sv.map(func(d): return [d.segments, d.needle])))
+	ts["levels"] = [0.25, 0.5, 0.75, 0.0, 0.0, 1.0]
+	ms.update(ts, 31_000)
+	check(ms.dials_view()[2]["needle"] == 2, "dials (dl1): calm fell 0.5 within the minute: the hexy needle on calm")
+	ms.tap_dial(2, 31_100)
+	check(ms.chat_line(31_100)["text"] == "Hexy · Hexy: calm 0 percent", "dials (dl1): the touch says the live reading exactly (%s)" % ms.chat_line(31_100)["text"])
+	ms.tap_dial(1, 31_200)
+	check(ms.chat_line(31_200)["text"] == "Hexy · World: 2 Hexys near" and ms.dial_values(1) == ["0.5", "—", "0.3", "—", "—", "1.0"],
+		"dials (dl1): the world touch: its live reading and its six values exactly")
 
 
 func _test_actions() -> void:
@@ -591,9 +611,13 @@ func _test_real_ring() -> void:
 	check(m.frame_text().contains(String(out.ask.text)), "the real screen names the same lowest line as the tick")
 	var hexy: Dictionary = m.dials_view()[2]
 	var lv: Array = out.levels
-	check((hexy["segments"] as Array).size() == 6 and (hexy["segments"][0] == null) == (lv[2] == null), "real tick: the hexy dial reads the brain's levels")
+	var DR: GDScript = load("res://scripts/logic/dials/readings.gd")
+	var want: Array = DR.call("flat", DR.call("of_tick", out)).slice(12, 18)
+	check(hexy["segments"] == want and (hexy["segments"][0] == null) == (lv[2] == null) and hexy["segments"][3] == null,
+		"real tick: the hexy arcs are the brain's levels exactly, energy absent %s" % str(hexy["segments"]))
 	m.tap_dial(2, 200)
-	check(String(m.chat_line(200)["text"]).begins_with("Hexy · Hexy: "), "real tick: dial touch says its live reading")
+	var said: String = "Hexy · Hexy: — (no reading of Hexy on the phone)" if hexy["absent"] else "Hexy · Hexy: " + String(DR.call("words", DR.call("of_tick", out), 2, int(hexy["needle"])))
+	check(String(m.chat_line(200)["text"]) == said, "real tick: dial touch says its live reading exactly (%s)" % said)
 	check(not m.dials_view()[1]["absent"] and m.dials_view()[1]["segments"][0] != null and m.dials_view()[0]["segments"][0] == null,
 		"real tick: the world dial reads the hour figure; no steps median, the human steps arc absent")
 	var r: Dictionary = m.act("download", {"pack": "brain"})
