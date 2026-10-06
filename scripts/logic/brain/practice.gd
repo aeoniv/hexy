@@ -108,7 +108,7 @@ func teach_start(need: String, live_senses: Array, wanted: Array, now_ms: int) -
 	var av: Dictionary = skills.available()
 	if not bool(av.ok):
 		return {"ok": false, "reason": String(av.reason)}
-	_draft = {"state": "recording", "need": need, "line": maxi(0, need_line(need)), "senses": senses,
+	_draft = {"state": "recording", "need": (need if need != "" else null), "line": maxi(0, need_line(need)), "senses": senses,
 		"rows": [], "steps": [], "seg_from": 0, "elapsed_ms": 0, "seg_ms": now_ms}
 	return {"ok": true, "reason": "recording (%s)" % ", ".join(PackedStringArray(senses))}
 
@@ -189,9 +189,14 @@ func teach_save(name: String, id: String, wall_ms: int) -> Dictionary:
 		seconds.append(float(vecs.size()) / SkillsScript.RATE_HZ)
 	if steps.is_empty():
 		return {"ok": false, "reason": "nothing recorded to save"}
-	var taught: Dictionary = skills.record(id, steps, channels, String(_draft["need"]))
+	var need_tag: String = "" if _draft["need"] == null else String(_draft["need"])
+	var taught: Dictionary = skills.record(id, steps, channels, need_tag)
 	if not bool(taught.ok):
 		return {"ok": false, "reason": String(taught.reason)}
+	if need_tag == "":
+		# No need was named: the saved columns carry no need key at all (absence, not "").
+		for col in taught.columns:
+			(col as Dictionary).erase("need")
 	var rec: Dictionary = {
 		"id": id, "name": name.strip_edges(),
 		"senses": senses, "channels": channels, "samples": SkillsScript.SAMPLES, "steps": steps.size(),
@@ -228,7 +233,7 @@ func teach_state(now_ms: int) -> Variant:
 	var steps: int = (_draft["steps"] as Array).size()
 	if String(_draft["state"]) == "recording":
 		steps += 1
-	return {"state": String(_draft["state"]), "need": String(_draft["need"]), "elapsed_s": float(elapsed) / 1000.0,
+	return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
 		"senses": (_draft["senses"] as Array).duplicate(), "steps": steps}
 
 
