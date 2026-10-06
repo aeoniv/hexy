@@ -81,6 +81,7 @@ extends RefCounted
 
 const Stream = preload("res://scripts/integration/stream.gd")
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
+const CardPromptScript = preload("res://scripts/logic/voice/card_prompt.gd")
 
 ## The face files, by state (index = state; 0 is unused).
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
@@ -91,6 +92,7 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
+const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
 const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
 ## The frame every face shares (not a face: no TAPS).
 const Frame = preload("res://scripts/integration/model/frame.gd")
@@ -622,6 +624,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
 	_chips_tick = null  # (ch2) the chips are read again from this tick
+	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
@@ -862,6 +865,9 @@ func busy_until() -> int:
 ## backend; when it has none the reason is added.
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
+	if birth_ask.active() and t != "":
+		birth_answer(t, now_ms)
+		return true
 	if Out.entry(self, t, now_ms):
 		return true
 	_tapped()
@@ -902,7 +908,59 @@ func _chat_drops(chat: Dictionary, now_ms: int) -> void:
 		if String(s.get("kind", "")) == "thought":
 			_append_drop({"kind": "reading", "text": String(s["text"]), "buttons": [], "self": true}, now_ms)
 		else:
+			var serial: int = _drop_serial
 			say(String(s["text"]), now_ms)
+			if _drop_serial != serial:
+				_propose(String(s["text"]), "said:%d" % _drop_serial)
+
+
+# --- (cr2, B12b) Hexy acts from the chat ---------------------------------------------
+
+## The model held now (the tick's chat.model.state "loaded").
+func _model_loaded() -> bool:
+	var md: Variant = _dict("chat").get("model")
+	return md is Dictionary and String((md as Dictionary).get("state", "")) == "loaded"
+
+
+## The act Hexy's answer `text` proposes, a chip key of chips_now() or "":
+## with the model, the one its reply named in the set it was asked with
+## (Qwen.proposed_act); without, the lowest line's act (D30), when one of the
+## possible acts serves that line (CardPrompt.line_act).
+func proposed_act(text: String) -> String:
+	var keys: Array = chips_now().map(func(c): return String(c.key))
+	var act: String = ""
+	if _model_loaded():
+		var q: Variant = ring.get("qwen") if ring != null and is_instance_valid(ring) else null
+		if q != null and q.has_method("proposed_act"):
+			act = String(q.call("proposed_act", text))
+	else:
+		act = CardPromptScript.line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
+	return act if keys.has(act) else ""
+
+
+## The proposed act drawn as a chip on the answer's own bubble (the same
+## offers chat_view draws; an offer of that act still live moves here).
+func _propose(text: String, drop_id: String) -> void:
+	var key: String = proposed_act(text)
+	if key == "":
+		return
+	for c: Dictionary in chips_now():
+		if String(c.key) != key:
+			continue
+		for o: Dictionary in _offers:
+			if String(o.key) == key and o.get("gone") != true:
+				o["anchor"] = drop_id
+				return
+		_offers.append({"key": key, "anchor": drop_id, "label": String(c.label)})
+		return
+
+
+## The acts possible now handed to the voice each tick: a typed line is asked
+## with them, and a reply may name one.
+func _hand_acts() -> void:
+	var q: Variant = ring.get("qwen") if ring != null and is_instance_valid(ring) else null
+	if q != null and q.has_method("set_acts"):
+		q.call("set_acts", _chips_of_tick().map(func(c): return String(c.key)))
 
 
 ## (ch1) Hexy is answering a typed line (the tick's chat.answering).
@@ -963,6 +1021,9 @@ func _wake(now_ms: int) -> void:
 	if not (rc is int and int(rc) == 0 and feeds is Array and (feeds as Array).is_empty() and skills is Array and (skills as Array).is_empty()):
 		return
 	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
+	if birth_absent():
+		# (bd1) D97's one thing is the birth: the greeting asks its date.
+		ask = birth_ask.start()
 	_greeting = {"id": "hello", "side": "hexy", "text": CHAT_GREETING + " " + (ask if ask != "" else CHAT_ASK_NAME), "sub": [], "chips": []}
 	_first_minute = true
 	open_chat(now_ms)
@@ -1009,12 +1070,39 @@ func chips_now() -> Array:
 					best = row
 		if not best.is_empty():
 			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+	# (cr2) 07's act: a cast needs a figure now and a live motion reading
+	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
+	if tick.get("X") is int and _body_live():
+		out.append({"key": "cast", "act": "cast", "args": {}, "label": "cast"})
+	# (cr2) 08's leave (actions._leave: what leaving saves), with a tick held
+	# and no act together running (whose own "leave" is act_leave).
+	if tick.has("time_ms") and not out.any(func(c): return String(c.act) in ["act_leave", "act_stop"]):
+		out.append({"key": "leave", "act": "leave", "args": {}, "label": "leave"})
 	# A permission refused: only Android's page can give it back.
 	for v in _dict("permissions").values():
 		if v is String and String(v) == "denied":
 			out.append({"key": "open_settings", "act": "open_settings", "args": {}, "label": "open settings"})
 			break
 	return out
+
+
+## (cr2) The motion sense read within the last second: the tick's body signal
+## (index 2) holds a value stamped (at_ms) no older than CAST_NOISE_MS before
+## the tick's time_ms -- the same window cast_tapped reads its motion rows in
+## (tick_time.gd NOISE_MS), so the chip shows only when the tap would cast.
+const CAST_NOISE_MS: int = 1000
+
+
+func _body_live() -> bool:
+	var sig: Array = _list("human_signals")
+	if not (sig.size() > 2 and sig[2] is Dictionary):
+		return false
+	var b: Dictionary = sig[2]
+	var now: Variant = tick.get("time_ms")
+	var at: Variant = b.get("at_ms")
+	if b.get("value") == null or not (now is int or now is float) or not (at is int or at is float):
+		return false
+	return int(now) - int(at) <= CAST_NOISE_MS and int(now) >= int(at)
 
 
 ## (ch2) chips_now read once per tick (update() forgets it), not per refresh.
@@ -1073,6 +1161,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor):
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": o.get("gone") != true})
+	_birth_chip(bubbles)
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
 
 
@@ -1088,6 +1177,10 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		if permission and _first_minute:
 			close_chat(now_ms)
 		return r
+	if id == BIRTH_LATER_CHIP:
+		if birth_ask.active():
+			birth_answer(BirthAsk.LATER_LABEL, now_ms)
+		return {}
 	if parts.size() == 2 and parts[0] == "act":
 		for o: Dictionary in _offers:
 			if String(o.key) == parts[1] and o.get("gone") != true:
@@ -1097,6 +1190,51 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 						return {}
 				o["gone"] = true
 	return {}
+
+
+# --- (bd1) the birth, asked once in the chat ------------------------------------------
+
+## The ask's state machine (scripts/integration/birth_ask.gd).
+var birth_ask = BirthAsk.new()
+const BIRTH_LATER_CHIP: String = "birth|later"
+const BIRTH_KEPT: String = "Kept on this phone: %s, %s, UTC%s%s."
+
+
+## The tick says the birth is absent (its key held, its value null).
+func birth_absent() -> bool:
+	return tick.has("birth") and tick.get("birth") == null
+
+
+## One answer typed while the birth is asked: the person's bubble, then the
+## next question, the same one again with one line, or birth_set called once
+## with the whole. "here" is the engine's zone through the one clock.
+func birth_answer(text: String, now_ms: int) -> void:
+	_tapped()
+	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
+	open_chat(now_ms)
+	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+	var args: Dictionary = r["args"]
+	if args.is_empty():
+		if String(r["say"]) != "":
+			say(String(r["say"]), now_ms)
+		return
+	var done: Dictionary = act("birth_set", args)
+	if bool(done["ok"]):
+		say(BIRTH_KEPT % [String(args.date), String(args.hour), BirthAsk.Entry.offset_text(int(args.place)),
+			" (this phone's zone now)" if String(r["how"]) == "here" else ""], now_ms)
+	else:
+		say(birth_ask.refused(String(done["reason"])), now_ms)
+
+
+## The "later" chip on the newest line Hexy said (not a card) while the birth is asked.
+func _birth_chip(bubbles: Array) -> void:
+	if not birth_ask.active():
+		return
+	for k in range(bubbles.size() - 1, -1, -1):
+		var b: Dictionary = bubbles[k]
+		if String(b.side) == "hexy" and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+			(b.chips as Array).append({"id": BIRTH_LATER_CHIP, "label": BirthAsk.LATER_LABEL, "live": true})
+			return
 
 
 # --- actions: the seam to the backend ----------------------------------------------------
@@ -1565,116 +1703,88 @@ func _draft_closed(skill: Variant = null) -> void:
 	tick = t
 
 
-# --- dials (extras.ts readDial)------------------------------------------------------------
+# --- dials (dl1: the three dials as readings) ----------------------------------------------
 
-## The three dials: absent (dashed ring, no needle, '—') or lit segments,
-## needle = count of lit (world: the distance), marks on changing lines.
-## With the tick's dial_figures (W-b: me = the birth figure, the world = the
-## hour's figure, Hexy = X; scripts/logic/q6/dials.gd) each dial is its pair:
-## human = me and Hexy, world = the world and me, hexy = Hexy and the world;
-## lit = the lines that differ, needle = their count, absent when one of the
-## two figures is. Without that key: today's H, X xor H with d, X.
+## The 18 readings of the tick (scripts/logic/dials/readings.gd).
+const DialReadings = preload("res://scripts/logic/dials/readings.gd")
+## Arc taps reach tap_dial as ARC_TAP + dial * 6 + arc (the band's one gesture).
+const ARC_TAP: int = 100
+
+## The last minute of flat readings (the live arc), one sample per instant.
+var _dial_hist: Array = []
+
+
+## The three dials (D95 frame, the owner's "Human · World · Hexy"): each arc
+## one real reading of its subject, segments[s] its fraction 0..1 of the arc
+## or null when the phone does not hold it (dashed); the dial is absent when
+## all six are. The needle is the live arc (DialReadings.live_arc): the reading
+## that changed most in the last minute, else the lowest one. 07 Reflect keeps
+## its figure distances (reflect_dials).
 func dials_view() -> Array[Dictionary]:
 	if state == 7:
 		return face_view(7)["reflect_dials"]
-	var moving: Variant = tick.get("moving")
+	var r: Array = DialReadings.of_tick(tick)
+	var flat: Array = DialReadings.flat(r)
+	if _dial_hist.is_empty() or int(_dial_hist[-1]["t"]) != _now_ms or _dial_hist[-1]["v"] != flat:
+		_dial_hist = DialReadings.note(_dial_hist, flat, _now_ms)
 	var out: Array[Dictionary] = []
-	var df: Variant = tick.get("dial_figures")
-	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
-		for i in range(3):
-			var p: Variant = ((df as Dictionary)["dials"] as Dictionary).get(String(DIALS[i]["name"]))
-			var dist: Variant = (p as Dictionary).get("distance") if p is Dictionary else null
-			var mask: Variant = (p as Dictionary).get("mask") if p is Dictionary else null
-			if dist == null or mask == null:
-				out.append(_dial(i, null, null, null))
-			else:
-				out.append(_dial(i, int(mask), int(dist), moving if i == 2 else null))
-		return out
-	var x: Variant = tick.get("X")
-	var h: Variant = tick.get("H")
-	var d: Variant = tick.get("d")
-	var human: Dictionary = _dial(0, h, null, null)
-	if h == null:
-		var n: int = 0
-		for sg in human_signals():
-			if _signal_value(sg) != null:
-				n += 1
-		human["note"] = "%d/6 lines sensed" % n
-	out.append(human)
-	if d != null and x != null and h != null:
-		out.append(_dial(1, int(x) ^ int(h), int(d), null))
-	else:
-		out.append(_dial(1, null, null, null))
-	var hexy: Dictionary = _dial(2, x, null, moving)
-	hexy["note"] = unfed_note() if x != null else ""
-	out.append(hexy)
+	for i in range(3):
+		var segs: Array = []
+		var absent: bool = true
+		for s in range(6):
+			var v: Variant = r[i][s]["value"]
+			segs.append(v)
+			absent = absent and v == null
+		var nd: Variant = null if absent else DialReadings.live_arc(_dial_hist, i)
+		out.append({"who": DIALS[i]["who"], "name": String(DIALS[i]["name"]), "absent": absent, "segments": segs,
+			"needle": nd, "label": "—" if absent else "", "note": ""})
 	return out
 
 
-func _dial(i: int, lit: Variant, needle: Variant, moving: Variant) -> Dictionary:
-	var name: String = String(DIALS[i]["name"])
-	if lit == null:
-		return {"who": DIALS[i]["who"], "name": name, "absent": true, "segments": [false, false, false, false, false, false],
-			"needle": null, "label": "—", "marks": ["", "", "", "", "", ""], "note": ""}
-	var segs: Array[bool] = []
-	var marks: Array[String] = []
-	var n: int = 0
-	for k in range(6):
-		var on: bool = ((int(lit) >> k) & 1) == 1
-		segs.append(on)
-		if on:
-			n += 1
-		var m: String = ""
-		if moving != null and ((int(moving) >> k) & 1) == 1:
-			m = "×" if on else "○"
-		marks.append(m)
-	var nd: int = n if needle == null else int(needle)
-	return {"who": DIALS[i]["who"], "name": name, "absent": false, "segments": segs, "needle": nd, "label": str(nd),
-		"marks": marks, "note": ""}
-
-
-## The two figures each dial compares when the tick has dial_figures (for its tap line).
-const DIAL_PAIRS: Array[String] = ["me · Hexy", "the hour · me", "Hexy · the hour"]
-
-
-## extras dial tap: the dial's value; its six values show on its segments for
-## LINE_MS (dial_values); in 08 the human / hexy dial opens its thresholds
-## (the Dials sub-fold of Screen). No hold (D13).
+## A touch on a dial: its six values show on its arcs for LINE_MS
+## (dial_values) and the chat says its subject and its live reading in words;
+## a touch on an arc while they show (ARC_TAP + dial * 6 + arc) names that
+## reading. In 08 the human / hexy dial opens its thresholds (the Dials
+## sub-fold of Screen). No hold (D13).
 func tap_dial(i: int, now_ms: int) -> void:
+	if i >= ARC_TAP and i < ARC_TAP + 18 and state != 7:
+		var j: int = (i - ARC_TAP) / 6
+		if dial_shown_now(now_ms) == j:
+			say("%s · %s" % [DialReadings.SUBJECTS[j], DialReadings.words(DialReadings.of_tick(tick), j, (i - ARC_TAP) % 6)], now_ms)
+			dial_shown_until_ms = now_ms + LINE_MS
+		return
 	if i < 0 or i > 2:
 		return
 	_learned("dial", now_ms)
 	if state == 7:
 		face_tap({"do": "rf_dial", "i": i}, now_ms)
+		_birth_on_dial(i, now_ms)
 		return
 	_tapped()
 	var d: Dictionary = dials_view()[i]
-	var name: String = String(DIALS[i]["name"]).capitalize()
 	dial_shown = i
 	dial_shown_until_ms = now_ms + LINE_MS
-	var df: Variant = tick.get("dial_figures")
-	if df is Dictionary and (df as Dictionary).get("dials") is Dictionary:
-		if bool(d["absent"]):
-			var why: String = "no birth figure given" if (df as Dictionary).get("me") == null and i != 2 else ("no figure of Hexy" if (df as Dictionary).get("hexy") == null else "absent")
-			say("%s: — (%s)" % [name, why], now_ms)
-		else:
-			say("%s: %s, %d lines apart" % [name, DIAL_PAIRS[i], int(d["needle"])], now_ms)
-	elif bool(d["absent"]) and i == 0:
-		var whys: PackedStringArray = PackedStringArray()
-		for j in range(6):
-			if _human_why(j) != "":
-				whys.append("%s: %s" % [SENSE_KEYS[j], _human_why(j)])
-		say("Human: — (%s%s)" % [d.get("note", ""), ("; " + "; ".join(whys)) if not whys.is_empty() else ""], now_ms)
-	elif bool(d["absent"]):
-		say("%s: — (%s)" % [name, DIALS[i]["why"]], now_ms)
+	if bool(d["absent"]):
+		say("%s: — (no reading of %s on the phone)" % [DialReadings.SUBJECTS[i], ["the person", "the world", "Hexy"][i]], now_ms)
 	else:
-		var v: Variant = [tick.get("number_H"), tick.get("d"), tick.get("number_X")][i]
-		var note: String = unfed_note() if i == 2 else ""
-		say(String(DIALS[i]["message"]) % str(v if v != null else d["needle"]) + (" — " + note if note != "" else ""), now_ms)
+		say("%s: %s" % [DialReadings.SUBJECTS[i], DialReadings.words(DialReadings.of_tick(tick), i, int(d["needle"]))], now_ms)
 	if state == 8 and i != 1:
 		var who: String = String(DIALS[i]["who"])
 		dial_who = "" if dial_who == who else who
 		out_open = "Screen"
+	_birth_on_dial(i, now_ms)
+
+
+## (bd1) A tap on a dial that holds the birth figure (human, world; 07's too)
+## while it is absent: after the dial's own line, Hexy asks for the birth in
+## the chat. Not in 08, where a dial opens its thresholds.
+func _birth_on_dial(i: int, now_ms: int) -> void:
+	if i == 2 or state == 8 or not birth_absent():
+		return
+	open_chat(now_ms)
+	if not birth_ask.active():
+		# The question as Hexy's bubble; the dial's line stays the chat line.
+		_append_drop({"kind": "line", "text": birth_ask.start(), "buttons": []}, now_ms)
 
 
 ## The dial whose values show now, or -1.
@@ -1682,27 +1792,14 @@ func dial_shown_now(now_ms: int) -> int:
 	return dial_shown if now_ms < dial_shown_until_ms else -1
 
 
-## The six values a tapped dial shows on its segments (extras dial vals): the
-## human signals, the world's differing lines, Hexy's levels; with the tick's
-## dial_figures each dial's differing lines.
+## The six values a touched dial shows on its arcs: each reading's fraction
+## (one decimal), "—" where the phone does not hold it.
 func dial_values(i: int) -> Array:
 	var out_v: Array = []
 	if i < 0 or i > 2:
 		return out_v
-	var df: Variant = tick.get("dial_figures")
-	if (df is Dictionary and (df as Dictionary).get("dials") is Dictionary) or i == 1:
-		for on in (dials_view()[i] as Dictionary)["segments"]:
-			out_v.append("≠" if bool(on) else "=")
-		return out_v
-	if i == 0:
-		for s in human_signals():
-			var v: Variant = _signal_value(s)
-			out_v.append("—" if v == null else "%.1f" % float(v))
-		return out_v
-	var needs: Array = _list("needs")
-	for j in range(6):
-		var nv: Variant = needs[j] if needs.size() == 6 else null
-		out_v.append("—" if nv == null else "%.1f" % float(nv))
+	for v in DialReadings.flat(DialReadings.of_tick(tick)).slice(i * 6, i * 6 + 6):
+		out_v.append("—" if v == null else "%.1f" % float(v))
 	return out_v
 
 

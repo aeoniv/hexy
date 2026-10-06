@@ -134,3 +134,83 @@ func last_step(now_ms: int) -> Variant:
 ## {cadence, last}, each null when absent.
 func reading(now_ms: int) -> Dictionary:
 	return {"cadence": cadence(now_ms), "last": last_step(now_ms)}
+
+
+# -- (rk1) the day's count -------------------------------------------------------
+## THE STEPS OF EACH DAY: every step the detector reads is counted into the
+## local day it falls on (the day's key, "YYYY-MM-DD", handed in by the caller:
+## this file reads no clock). Only steps read are counted: off screen at the
+## keep service's rate no step is read, so a day's count is the steps seen on
+## screen, never an estimate of the rest. USUAL: the median of the last
+## USUAL_DAYS full days held before today; absent with fewer than
+## USUAL_MIN_DAYS of them. The caller persists [days] and hands them back
+## through [load_days].
+
+const USUAL_DAYS: int = 7
+const USUAL_MIN_DAYS: int = 3
+## Days kept: the usual's seven and today.
+const DAYS_KEPT: int = 8
+
+## day key -> steps counted that day.
+var _days: Dictionary = {}
+## The instant of the last step counted (ms, the one clock); -1 before any.
+var _counted_ms: int = -1
+
+
+## Counts the steps read since the last call into `day`. Returns how many.
+func count_into(day: String) -> int:
+	var fresh_steps: Array[int] = steps_since(_counted_ms)
+	if fresh_steps.is_empty() or day == "":
+		return 0
+	_counted_ms = fresh_steps[fresh_steps.size() - 1]
+	_days[day] = int(_days.get(day, 0)) + fresh_steps.size()
+	_trim_days()
+	return fresh_steps.size()
+
+
+func _trim_days() -> void:
+	var keys: Array = _days.keys()
+	keys.sort()
+	while keys.size() > DAYS_KEPT:
+		_days.erase(keys.pop_front())
+
+
+## The counts held: {day: count} (a copy, for the caller to persist).
+func days() -> Dictionary:
+	return _days.duplicate()
+
+
+## The counts read back from disk; a malformed entry is dropped.
+func load_days(d: Variant) -> void:
+	_days = {}
+	if not (d is Dictionary):
+		return
+	for k in (d as Dictionary).keys():
+		var v: Variant = d[k]
+		if k is String and String(k).length() == 10 and (v is int or v is float) and float(v) >= 0.0:
+			_days[String(k)] = int(v)
+	_trim_days()
+
+
+## {today, usual}: today's count (0 when no step was read today) and the
+## median of the last USUAL_DAYS full days before it, null under USUAL_MIN_DAYS.
+## Both null when `day` is unknown ("").
+func day_reading(day: String) -> Dictionary:
+	if day == "":
+		return {"today": null, "usual": null}
+	var before: Array = []
+	for k in _days.keys():
+		if String(k) < day:
+			before.append(String(k))
+	before.sort()
+	while before.size() > USUAL_DAYS:
+		before.pop_front()
+	var usual: Variant = null
+	if before.size() >= USUAL_MIN_DAYS:
+		var counts: Array = []
+		for k in before:
+			counts.append(int(_days[k]))
+		counts.sort()
+		var n: int = counts.size()
+		usual = float(counts[n / 2]) if n % 2 == 1 else (counts[n / 2 - 1] + counts[n / 2]) / 2.0
+	return {"today": int(_days.get(day, 0)), "usual": usual}

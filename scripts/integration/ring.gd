@@ -266,6 +266,7 @@ func tick(now_ms: int) -> Dictionary:
 	var sharing: Dictionary = mesh.share(judgement)
 	var receipt: Dictionary = journal.remember(sample, judgement, spoken, sharing)
 	var skill_rows: Array = actions.skill_rows()
+	var machine: Dictionary = senses.machine_reading(now_ms)
 	last_tick = {
 		"time_ms": now_ms,
 		"X": judgement.X, "H": judgement.H, "d": judgement.d,
@@ -279,6 +280,8 @@ func tick(now_ms: int) -> Dictionary:
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
 		"grants": actions.grants(), "sensed": sensed, "steps": senses.steps_reading(),
+		# (rk1) the phone's light and battery; "sleep" has no real reading: left out.
+		"lux": machine.lux, "battery_pct": machine.battery_pct, "charging": machine.charging,
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
 		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),

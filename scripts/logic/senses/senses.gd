@@ -2,6 +2,7 @@ class_name Senses
 extends Node
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const StepDetector = preload("res://scripts/logic/senses/steps.gd")
+const IxMnnAdapter = preload("res://scripts/logic/senses/adapters/ixmnn_adapter.gd")
 
 ## THE SIXTEEN, AND THE TWO ELECTIONS THEY HOLD.
 ##
@@ -579,10 +580,73 @@ var _step_detector: Object = StepDetector.new()
 var _steps_reading: Dictionary = {"cadence": null, "last": null}
 
 
-## {cadence, last} as of the last telemetry_from_input(): steps a minute over
-## 10 s and the instant of the last step, each null when absent. The tick's `steps`.
+## {cadence, last, today, usual} as of the last telemetry_from_input(): steps a
+## minute over 10 s, the instant of the last step, today's count of steps read
+## and the median of the last 7 full days (rk1, steps.gd day_reading), each null
+## when absent. The tick's `steps`.
 func steps_reading() -> Dictionary:
 	return _steps_reading.duplicate()
+
+
+## (rk1) THE DAYS' COUNTS ON DISK, JSON under user://, written whole to a
+## .tmp then renamed over (its own small write: senses may not load the journal's
+## SafeWrite, tests/test_layers.gd); read back from the .tmp when the main
+## file is missing (a kill between the remove and the rename). "" keeps them in memory only (a test). Read once, on the
+## first count; written when a count moved, at most once each STEPS_SAVE_MS or
+## at once when the day turns (a kill loses at most that minute's steps).
+var steps_days_path: String = "user://journal/steps_days.json"
+const STEPS_SAVE_MS: int = 60_000
+var _days_loaded: bool = false
+var _days_dirty: bool = false
+var _days_saved_ms: int = -1
+var _days_day: String = ""
+
+
+func _count_day(now_ms: int) -> Dictionary:
+	if not _days_loaded:
+		_days_loaded = true
+		# a kill between the remove and the rename leaves only the .tmp: read it then
+		var src: String = steps_days_path if FileAccess.file_exists(steps_days_path) else steps_days_path + ".tmp"
+		if steps_days_path != "" and FileAccess.file_exists(src):
+			var f: FileAccess = FileAccess.open(src, FileAccess.READ)
+			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f != null else null
+			_step_detector.load_days((parsed as Dictionary).get("days") if parsed is Dictionary else null)
+	var day: String = Clock.the().local_date()
+	if _step_detector.count_into(day) > 0:
+		_days_dirty = true
+	var turned: bool = _days_day != "" and day != _days_day
+	_days_day = day
+	if _days_dirty and steps_days_path != "" and (turned or _days_saved_ms < 0 or now_ms - _days_saved_ms >= STEPS_SAVE_MS):
+		if _write_days():
+			_days_dirty = false
+			_days_saved_ms = now_ms
+	return _step_detector.day_reading(day)
+
+
+func _write_days() -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(steps_days_path.get_base_dir()))
+	var tmp: String = steps_days_path + ".tmp"
+	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify({"days": _step_detector.days()}))
+	f.close()
+	var dst: String = ProjectSettings.globalize_path(steps_days_path)
+	if FileAccess.file_exists(steps_days_path):
+		DirAccess.remove_absolute(dst)
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), dst) == OK
+
+
+## (rk1) The phone's light and battery (adapters/ixmnn_adapter.gd).
+var ixmnn: Object = IxMnnAdapter.new()
+
+
+## {lux, battery_pct, charging}: each null when the phone does not hold it
+## (no light sensor, off Android, before the first read).
+func machine_reading(now_ms: int) -> Dictionary:
+	var b: Dictionary = ixmnn.battery(now_ms) if ixmnn != null else {}
+	return {"lux": ixmnn.lux() if ixmnn != null else null,
+		"battery_pct": b.get("pct"), "charging": b.get("charging")}
 
 
 ## FOR THE ACTS TOGETHER: the instants (ms, the one clock) of the steps after
@@ -613,6 +677,7 @@ func telemetry_from_input() -> Dictionary:
 	var step_now: int = poll_now - MotionSeam.accelerometer_age_ms()
 	_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
 	_steps_reading = _step_detector.reading(poll_now)
+	_steps_reading.merge(_count_day(poll_now), true)
 	if _steps_reading["cadence"] != null:
 		t["steps_per_min"] = float(_steps_reading["cadence"])
 	var grav_v: Variant = MotionSeam.gravity()

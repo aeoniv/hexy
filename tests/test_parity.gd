@@ -179,9 +179,15 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_shot_wire.gd",
 	"res://tests/mesh/test_mesh.gd",
 	# the tests of the face lanes, the chat stream and the next pure lanes (a path in OWN need not exist yet)
+	# (dl1) the dials as readings
+	"res://tests/ui/test_dials_band.gd",
+	"res://tests/logic/test_dial_readings.gd",
+	"res://tests/senses/test_ixmnn_adapter.gd",
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",
 	"res://tests/ui/test_chat_state.gd",  # (ch2) the chat as a chatbot
+	"res://tests/q6/test_birth_entry.gd",  # (bd1) the birth as typed in the chat
+	"res://tests/voice/test_reply_act.gd",  # (cr2) Hexy acts from the chat
 	"res://tests/integration/test_frame_model.gd",
 	"res://tests/ui/test_scene_host.gd",
 	"res://tests/ui/test_face_hexy_draw.gd",
