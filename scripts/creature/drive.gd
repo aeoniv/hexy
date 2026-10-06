@@ -14,13 +14,32 @@ extends RefCounted
 ##   curl           (creature.gd 132, giant fibre)  curl (the port's giant fibre)
 ##   heading_rad    (creature.gd 128)               heading (degrees, while a bearing reaches the brain)
 ##   accel          (hexy_character_3d.gd 1196)     gravity (the gated motion sample, m/s^2)
-##   stillness dwell (hud3.gd 1301)                 steps.last: a minute since the last step = 1
+##   stillness dwell (hud3.gd 1301, 1492-1502)      steps.last: seconds since the last step over the
+##                                                  original's span CIVIL_FIRE_THRESHOLD 2.5 s
+##                                                  (hud3.gd 128); steps.last is ms on the one clock
+##                                                  (senses.gd 612-615: Clock.the().ticks_ms(), the
+##                                                  ring's clock), null past the 10 s window (steps.gd 126-131)
 ##   is_thinking    (app.gd 1790-1794)              chat.answering
-##   State WALK..SLEEP (sheet buttons 239-242)      steps.cadence, curl, calm, arousal, vitality
-##   walk_speed     (hexy_character_3d.gd 104)      steps.cadence / 120 (strides a second)
+##   State (hexy_character_3d.gd 36: default IDLE; set only by the sheet's buttons,
+##          hexy_character_sheet.gd 239-242, so the original has no thresholds):
+##          ALERT  curl > 0.001, the original's own startle cut (creature_ball_3d.gd 512)
+##          WALK   a step cadence present (the step detector's own gate)
+##          SLEEP  calm (dfb) > 0.35, the original's sleep cut (creature_ball_3d.gd 767)
+##          IDLE   otherwise (the original's default); SQUAT has no source and is not driven
+##   walk_speed     (hexy_character_3d.gd 104)      2.4 x cadence / 288: one gait cycle is two steps
+##                                                  (left at phi, right at phi + PI, orig 621-629), so the
+##                                                  original's default 2.4 cycles a second is 288 steps a
+##                                                  minute; at that cadence the port walks at exactly 2.4
 ##   breathing_rate (hexy_character_3d.gd 105)      lerp(1.2, 3.8, octopamine), the brain's breath
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
-const DWELL_MS: float = 60000.0
+## Orig hud3.gd 128 / pacing.gd 23: the stillness span, seconds.
+const CIVIL_FIRE_S: float = 2.5
+## Orig hexy_character_3d.gd 104 and its cadence (two steps a gait cycle).
+const WALK_SPEED: float = 2.4
+const WALK_CADENCE: float = 2.4 * 2.0 * 60.0
+## Orig creature_ball_3d.gd 512 and 767.
+const STARTLE_CUT: float = 0.001
+const SLEEP_CUT: float = 0.35
 
 
 ## The six struts: on/off for a line some act has fed, else null (a seeded,
@@ -62,7 +81,7 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 	var last_step: Variant = steps.get("last")
 	var dwell: Variant = null
 	if (last_step is int or last_step is float) and now_ms >= int(last_step):
-		dwell = clampf(float(now_ms - int(last_step)) / DWELL_MS, 0.0, 1.0)
+		dwell = clampf(float(now_ms - int(last_step)) / 1000.0 / CIVIL_FIRE_S, 0.0, 1.0)
 	var chat: Dictionary = tick.get("chat", {}) if tick.get("chat") is Dictionary else {}
 	var walking: bool = (cadence is float or cadence is int) and float(cadence) > 0.0
 	return {
@@ -76,28 +95,18 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 		"gravity": grav if grav is Vector3 else null,
 		"dwell": dwell,
 		"thinking": bool(chat.get("answering", false)),
-		"state": state_of(walking, curl, oa, calm, tick.get("levels")),
-		"walk_speed": float(cadence) / 120.0 if walking else 0.0,
+		"state": state_of(walking, curl, calm),
+		"walk_speed": WALK_SPEED * float(cadence) / WALK_CADENCE if walking else 0.0,
 		"breathing_rate": lerpf(1.2, 3.8, float(oa)) if oa != null else null,
 	}
 
 
-## The gait: a startle stands it up (ALERT), steps walk it, calm over a low
-## arousal sleeps it, a body whose six levels average under a quarter (the
-## brain's "sluggish" mood) crouches; else IDLE.
-static func state_of(walking: bool, curl: float, oa: Variant, calm: Variant, levels: Variant) -> int:
-	if curl > 0.05:
+## The gait, by the original's own cuts (see the table above).
+static func state_of(walking: bool, curl: float, calm: Variant) -> int:
+	if curl > STARTLE_CUT:
 		return Character.State.ALERT
 	if walking:
 		return Character.State.WALK
-	if calm != null and oa != null and float(calm) >= 0.5 and float(oa) < 0.5:
+	if calm != null and float(calm) > SLEEP_CUT:
 		return Character.State.SLEEP
-	if levels is Array and (levels as Array).size() == 6:
-		var total: float = 0.0
-		for v: Variant in levels:
-			if not (v is float or v is int):
-				return Character.State.IDLE
-			total += float(v)
-		if total / 6.0 < 0.25:
-			return Character.State.SQUAT
 	return Character.State.IDLE

@@ -27,6 +27,7 @@ func run() -> void:
 	check(stage.camera.get_parent()==stage and not stage.creature.is_ancestor_of(stage.camera), "K3: camera outside the breathing creature")
 	var camera_before: Transform3D = stage.camera.global_transform
 	stage.creature.breath=1.0
+	stage.creature.wake()
 	stage.creature._process(0.4)
 	check(stage.creature.scale!=Vector3.ONE and stage.camera.global_transform.is_equal_approx(camera_before), "breath scales the body without scaling its camera")
 	stage.creature.breath=null

@@ -17,6 +17,8 @@ var breath: Variant = null
 var breath_phase: float = 0.0
 var flare: float = 0.0
 var hesitation: float = 0.0
+const SETTLE_S: float = 4.0
+var liveliness: float = 0.0
 
 
 func _init() -> void:
@@ -43,10 +45,20 @@ func hesitate(strength: float = 1.0) -> void:
 	body.brain.apply_touch_impulse(Vector3.BACK, 0.4 * hesitation)
 
 
+## The drive changed: lively again (falls to 0 over SETTLE_S, as the parts).
+func wake() -> void:
+	liveliness = 1.0
+
+
 func _process(delta: float) -> void:
+	if breath == null and flare <= 0.0 and hesitation <= 0.0 and liveliness <= 0.0:
+		if scale != Vector3.ONE:
+			scale = Vector3.ONE
+		return
 	var dt: float = clampf(delta, 0.0, 0.05)
 	hesitation = maxf(0.0, hesitation - dt * HESITATE_FALL)
 	flare = maxf(0.0, flare - dt * PULSE_FALL)
+	liveliness = maxf(0.0, liveliness - dt / SETTLE_S)
 	if breath == null:
 		breath_phase = 0.0
 		scale = Vector3.ONE * (1.0 + flare * PULSE_GAIN)
@@ -54,4 +66,4 @@ func _process(delta: float) -> void:
 	var dwell: float = clampf(float(breath), 0.0, 1.0)
 	var clock: float = delta * (1.0 - clampf(hesitation, 0.0, 1.0) * (1.0 - HESITATE_PAUSE))
 	breath_phase = fmod(breath_phase + clock * TAU * lerpf(BREATH_FAST_HZ, BREATH_SLOW_HZ, dwell), TAU)
-	scale = Vector3.ONE * (1.0 + sin(breath_phase) * BREATH_AMP * (0.4 + dwell) + flare * PULSE_GAIN)
+	scale = Vector3.ONE * (1.0 + sin(breath_phase) * BREATH_AMP * (0.4 + dwell) * liveliness + flare * PULSE_GAIN)

@@ -27,9 +27,14 @@ static func rod(parent: Node3D, label: String, radius: float, mat: Material) -> 
 
 
 static func endpoints(n: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+	n.transform = span(a, b)
+
+
+## A unit cylinder (local Y, height 1) stretched from a to b.
+static func span(a: Vector3, b: Vector3) -> Transform3D:
 	var y: Vector3 = (b - a).normalized()
 	var x: Vector3 = y.cross(Vector3.FORWARD if absf(y.z) < 0.9 else Vector3.UP).normalized()
-	n.transform = Transform3D(Basis(x, y * a.distance_to(b), x.cross(y)), (a + b) * 0.5)
+	return Transform3D(Basis(x, y * a.distance_to(b), x.cross(y)), (a + b) * 0.5)
 
 
 static func tip(parent: Node3D, label: String, at: Vector3, radius: float, mat: Material) -> MeshInstance3D:

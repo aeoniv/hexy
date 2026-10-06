@@ -60,6 +60,12 @@ var impulse_vel: Vector3 = Vector3.ZERO
 var impulse_wobble: float = 0.0
 var impulse_phase: float = 0.0
 var anim_time: float = 0.0
+## Liveliness (port, A22): 1 when the drive changes, falling to 0 over
+## SETTLE_S; breath, fold, drift and the pulses scale by it, so constant drives
+## settle the brain and its steps stop.
+const SETTLE_S: float = 4.0
+var liveliness: float = 0.0
+var steps_done: int = 0
 ## The tips where the last step put them (ball units, before the node scale).
 var points: Array[Vector3] = []
 
@@ -132,15 +138,21 @@ func apply_touch_impulse(dir: Vector3, strength: float = 1.0) -> void:
 	impulse_wobble = minf(impulse_wobble + strength * 1.6, 3.2)
 
 
-## Something moves: the step has work to do.
+func wake() -> void:
+	liveliness = 1.0
+
+
+## Something moves: lively, a touch still ringing, or the heading turning.
 func moving() -> bool:
-	return octopamine != null or curl > 0.0 or moving_line >= 0 or is_thinking \
-		or impulse_wobble > 0.0 or impulse_offset.length_squared() > 1e-10 or impulse_vel.length_squared() > 1e-10
+	return liveliness > 0.0 or impulse_wobble > 0.0 or impulse_offset.length_squared() > 1e-10 \
+		or impulse_vel.length_squared() > 1e-10
 
 
 ## One physics step (orig 820-873, the time on the step's own clock).
 func step(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.05)
+	steps_done += 1
+	liveliness = maxf(0.0, liveliness - dt / SETTLE_S)
 	var acc: Vector3 = -impulse_offset * SPRING_K - impulse_vel * SPRING_C
 	impulse_vel += acc * dt
 	impulse_offset += impulse_vel * dt
@@ -161,8 +173,8 @@ func update_geometry() -> void:
 	var breath: float = 0.0
 	var fold: float = curl * 0.25
 	if octopamine != null:
-		breath = sin(t * lerpf(1.2, 3.8, oa)) * lerpf(0.02, 0.05, oa)
-		fold += sin(t * 1.5) * 0.02
+		breath = sin(t * lerpf(1.2, 3.8, oa)) * lerpf(0.02, 0.05, oa) * liveliness
+		fold += sin(t * 1.5) * 0.02 * liveliness
 	var ext: float = (EXTENSION + breath) * (1.0 - curl * 0.45)
 	var raw: Array[Vector3] = rest_vertices()
 	var pts: Array[Vector3] = []
@@ -195,16 +207,16 @@ func update_geometry() -> void:
 	if octopamine != null:
 		var s: float = lerpf(0.6, 1.4, oa)
 		hover = Vector3(cos(t * 0.37 * s) * 0.014, sin(t * 0.52 * s) * 0.024 + cos(t * 0.81 * s) * 0.010,
-			sin(t * 0.44 * s) * 0.014)
-		drift = Basis.from_euler(Vector3(cos(t * 0.45 * s) * 0.028, 0.0, sin(t * 0.38 * s) * 0.032))
+			sin(t * 0.44 * s) * 0.014) * liveliness
+		drift = Basis.from_euler(Vector3(cos(t * 0.45 * s) * 0.028, 0.0, sin(t * 0.38 * s) * 0.032) * liveliness)
 	for i in range(12):
 		pts[i] = drift * (pts[i] - centroid) + hover + impulse_offset
 	points = pts
 	for i in range(12):
 		tips[i].position = pts[i]
 	var rest_mid: Array[Vector3] = rest_vertices()
-	var pulse_moving: float = sin(t * 8.0) * 0.5 + 0.5
-	var pulse_think: float = sin(t * 5.0) * 0.5 + 0.5
+	var pulse_moving: float = (sin(t * 8.0) * 0.5 + 0.5) * liveliness
+	var pulse_think: float = (sin(t * 5.0) * 0.5 + 0.5) * liveliness
 	for i in range(6):
 		var a: int = STRUT_PAIRS[i][0]
 		var b: int = STRUT_PAIRS[i][1]
@@ -233,7 +245,7 @@ func update_geometry() -> void:
 		var slash: float = 0.016
 		Members.endpoints(absent_marks[i].get_child(0), Vector3(-slash,-slash,0), Vector3(slash,slash,0))
 		Members.endpoints(absent_marks[i].get_child(1), Vector3(-slash,slash,0), Vector3(slash,-slash,0))
-	var flutter: float = sin(t * 16.0) * 0.5 + 0.5
+	var flutter: float = (sin(t * 16.0) * 0.5 + 0.5) * liveliness
 	for i in range(24):
 		var a: int = CORDS[i][0]
 		var b: int = CORDS[i][1]
@@ -259,7 +271,8 @@ func _process(delta: float) -> void:
 	_due += delta
 	if _due < STEP_S:
 		return
-	advance(_due)
+	if heading != null and absf(angle_difference(yaw, float(heading))) > 1e-4:
+		advance(_due)
 	if moving():
 		step(_due)
 	_due = 0.0

@@ -76,7 +76,30 @@ var dopamine: Variant = null
 var curl: float = 0.0
 var line_moving: bool = false
 var thinking: bool = false
-var _displaced: bool = false
+## Liveliness (port, A22): 1 when the drive changes (Stage.drive -> wake),
+## falling to 0 over SETTLE_S; the breath, the gait and the pulses are scaled
+## by it, so constant drives settle the body to its rest pose and the steps
+## stop. A part steps only while lively, hesitating, a joint rings, or the
+## last step still moved something (settling).
+const SETTLE_S: float = 4.0
+const REST_EPS: float = 1e-5
+var liveliness: float = 0.0
+var _settling: bool = false
+## Steps taken (the rest test counts them).
+var steps_done: int = 0
+## MultiMesh instances written and ligament redraws (the cost report).
+var instances_written: int = 0
+var ligament_draws: int = 0
+var _cells_dirty: bool = true
+var _joint_versions: Dictionary = {}
+## The joints' members drawn as MultiMeshes: poles, hubs, three strut axes, cords.
+var mm_poles := MultiMeshInstance3D.new()
+var mm_hubs := MultiMeshInstance3D.new()
+var mm_struts: Array[MultiMeshInstance3D] = []
+var mm_cords := MultiMeshInstance3D.new()
+var _joint_parts: Array[String] = []
+## Per joint, whether its members were last uploaded shown (a hidden cell's collapse).
+var members_shown: Dictionary = {}
 var lean: Vector2 = Vector2.ZERO
 var look_target: Vector3 = Vector3(0, 0.2, 1.5)
 var anim_time: float = 0.0
@@ -109,7 +132,7 @@ func _init() -> void:
 		var shell := MeshInstance3D.new()
 		shell.name = "Shell"
 		shell.mesh = Geometry.part_mesh(part)
-		shell.material_override = glass.duplicate()
+		shell.material_override = glass
 		shell.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		cell.add_child(shell)
 		shells[part] = shell
@@ -126,6 +149,10 @@ func _init() -> void:
 		joints[part] = joint
 		if part == "head":
 			brain = joint
+	for part: String in joints:
+		if part != "head":
+			_joint_parts.append(part)
+	_build_multimeshes()
 	for pair in LINKS:
 		_parent[pair[1]] = pair[0]
 		var rod: MeshInstance3D = Members.rod(self, "%s_%s" % pair, 0.0005, Members.material(Color("33d9ff")))
@@ -144,6 +171,104 @@ func _init() -> void:
 	ligament_node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ligament_node)
 	set_growth(Growth.EGG)
+
+
+func _multimesh(node: MultiMeshInstance3D, label: String, mesh: Mesh, count: int, mat: Material, colours: bool) -> void:
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_colors = colours
+	mm.mesh = mesh
+	mm.instance_count = count
+	node.name = label
+	node.multimesh = mm
+	node.material_override = mat
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+
+
+## Orig joint materials (rd_tensegrity_joint_3d.gd 129-229) on 6 MultiMeshes
+## for all ten joints: 6 draw calls instead of 410 nodes.
+func _build_multimeshes() -> void:
+	var n: int = _joint_parts.size()
+	var pole := SphereMesh.new()
+	pole.radius = 0.018
+	pole.height = 0.036
+	pole.radial_segments = 12
+	pole.rings = 6
+	var hub := SphereMesh.new()
+	hub.radius = 0.013
+	hub.height = 0.026
+	hub.radial_segments = 12
+	hub.rings = 6
+	_multimesh(mm_poles, "JointPoles", pole, n * 6, _metal(Joint.TIP_POLE, Joint.TIP_POLE_GLOW), false)
+	_multimesh(mm_hubs, "JointHubs", hub, n * 8, _metal(Joint.TIP_HUB, Joint.TIP_HUB_GLOW), false)
+	for axis in range(3):
+		var rod := CylinderMesh.new()
+		rod.top_radius = 0.013
+		rod.bottom_radius = 0.013
+		rod.height = 1.0
+		rod.radial_segments = 8
+		rod.rings = 1
+		var node := MultiMeshInstance3D.new()
+		var m: StandardMaterial3D = _metal(Joint.STRUT_COLOURS[axis][0], Joint.STRUT_COLOURS[axis][1])
+		m.metallic = 0.90
+		_multimesh(node, "JointStruts%d" % axis, rod, n, m, false)
+		mm_struts.append(node)
+	var cord := CylinderMesh.new()
+	cord.top_radius = 0.004
+	cord.bottom_radius = 0.004
+	cord.height = 1.0
+	cord.radial_segments = 6
+	cord.rings = 1
+	var cm := StandardMaterial3D.new()
+	cm.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	cm.vertex_color_use_as_albedo = true
+	cm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cm.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_multimesh(mm_cords, "JointCords", cord, n * 24, cm, true)
+	refresh_joints()
+
+
+static func _metal(albedo: Color, glow: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = albedo
+	m.roughness = 0.25
+	m.metallic = 0.85
+	m.emission_enabled = true
+	m.emission = glow
+	return m
+
+
+## Upload the joints' members where they changed (a joint redrew, a cell
+## moved, the growth changed); a hidden cell's members collapse to nothing.
+## Returns the instances written.
+func refresh_joints() -> int:
+	var written: int = 0
+	var gone := Transform3D(Basis.from_scale(Vector3.ZERO), Vector3.ZERO)
+	for j in range(_joint_parts.size()):
+		var part: String = _joint_parts[j]
+		var joint: Node3D = joints[part]
+		if not _cells_dirty and int(_joint_versions.get(part, -1)) == int(joint.version):
+			continue
+		_joint_versions[part] = joint.version
+		var shown: bool = cells[part].visible
+		members_shown[part] = shown
+		var base: Transform3D = cells[part].transform * joint.transform
+		for i in range(14):
+			var t: Transform3D = base * joint.tips[i] if shown else gone
+			if i < 6:
+				mm_poles.multimesh.set_instance_transform(j * 6 + i, t)
+			else:
+				mm_hubs.multimesh.set_instance_transform(j * 8 + i - 6, t)
+		for a in range(3):
+			mm_struts[a].multimesh.set_instance_transform(j, base * joint.struts[a] if shown else gone)
+		for i in range(24):
+			mm_cords.multimesh.set_instance_transform(j * 24 + i, base * joint.cords[i] if shown else gone)
+			mm_cords.multimesh.set_instance_color(j * 24 + i, joint.cord_colours[i])
+		written += 41
+	_cells_dirty = false
+	instances_written += written
+	return written
 
 
 ## The rhombi's outline: an edge whose two triangles are not coplanar (orig
@@ -223,6 +348,9 @@ func set_growth(g: int) -> void:
 		cells[row[0]].visible = int(row[2]) <= growth
 	for i in range(LINKS.size()):
 		links[i].visible = cells[LINKS[i][0]].visible and cells[LINKS[i][1]].visible
+	_cells_dirty = true
+	if mm_cords.multimesh != null:
+		refresh_joints()
 	draw_ligaments()
 
 
@@ -253,17 +381,30 @@ func hesitate(strength: float = 1.0) -> void:
 	hesitation = maxf(hesitation, clampf(strength, 0.0, 1.0))
 
 
-## Something moves: the step has work to do.
+## The drive changed: lively again.
+func wake() -> void:
+	liveliness = 1.0
+
+
+## Something moves: the step has work to do (see SETTLE_S).
 func moving() -> bool:
-	return breathing_rate != null or state != State.IDLE or gravity != null or hesitation > 0.0 \
-		or lean.length_squared() > 1e-8
+	if liveliness > 0.0 or hesitation > 0.0 or _settling:
+		return true
+	for part: String in _joint_parts:
+		if joints[part].busy():
+			return true
+	return false
 
 
 ## One physics step (orig _process 535-569), the step bounded.
 func step(delta: float) -> void:
 	var dt: float = clampf(delta, 0.0, 0.05)
+	steps_done += 1
+	liveliness = maxf(0.0, liveliness - dt / SETTLE_S)
 	var clock: float = dt * (1.0 - clampf(hesitation, 0.0, 1.0) * (1.0 - HESITATE_PAUSE))
 	anim_time = fmod(anim_time + clock, 3600.0)
+	var lean_before: Vector2 = lean
+	var head_before: Vector3 = cells.head.rotation
 	_lean(dt)
 	_hesitation(dt)
 	for part: String in offsets:
@@ -274,17 +415,26 @@ func step(delta: float) -> void:
 		State.ALERT: _alert()
 		State.SLEEP: _sleep()
 		_: _idle()
-	_displaced = false
+	var moved: bool = false
 	for part: String in cells:
-		cells[part].position = _rest[part] + chain_offset(part)
-		_displaced = _displaced or not cells[part].position.is_equal_approx(_rest[part])
-	for i in range(LINKS.size()):
-		Members.endpoints(links[i], cells[LINKS[i][0]].position, cells[LINKS[i][1]].position)
+		var to: Vector3 = _rest[part] + chain_offset(part) * liveliness
+		moved = moved or cells[part].position.distance_squared_to(to) > REST_EPS * REST_EPS
+		cells[part].position = to
+	if moved:
+		for i in range(LINKS.size()):
+			Members.endpoints(links[i], cells[LINKS[i][0]].position, cells[LINKS[i][1]].position)
 	_look(dt)
-	_displaced = _displaced or absf(cells.head.rotation.y) > 1e-4 or lean != Vector2.ZERO
+	moved = moved or cells.head.rotation.distance_squared_to(head_before) > REST_EPS * REST_EPS
+	_settling = moved or lean.distance_squared_to(lean_before) > REST_EPS * REST_EPS
 	_tension()
+	for part: String in _joint_parts:
+		if joints[part].busy():
+			joints[part].step(dt)
+	_cells_dirty = _cells_dirty or moved
+	refresh_joints()
 	glass_colour()
-	draw_ligaments()
+	if moved:
+		draw_ligaments()
 
 
 ## Orig creature_ball_3d.gd 612-621 on every cell's glass.
@@ -292,11 +442,11 @@ func glass_colour() -> void:
 	var alpha: float = lerpf(0.14, 0.28, clampf(float(dopamine), 0.0, 1.0)) if dopamine != null else 0.14
 	var col: Color = Color(0.15, 0.72, 0.88, alpha).lerp(Color(0.96, 0.75, 0.22, alpha + 0.12), curl)
 	if line_moving:
-		col = col.lerp(Color(1.0, 0.95, 0.40, alpha + 0.18), (sin(anim_time * 8.0) * 0.5 + 0.5) * 0.45)
+		col = col.lerp(Color(1.0, 0.95, 0.40, alpha + 0.18), (sin(anim_time * 8.0) * 0.5 + 0.5) * 0.45 * liveliness)
 	elif thinking:
-		col = col.lerp(Color(0.3, 0.9, 1.0, alpha + 0.15), (sin(anim_time * 5.0) * 0.5 + 0.5) * 0.4)
-	for shell: MeshInstance3D in shells.values():
-		(shell.material_override as StandardMaterial3D).albedo_color = col
+		col = col.lerp(Color(0.3, 0.9, 1.0, alpha + 0.15), (sin(anim_time * 5.0) * 0.5 + 0.5) * 0.4 * liveliness)
+	# One glass shared by the eleven cells: one write.
+	(shells.head.material_override as StandardMaterial3D).albedo_color = col
 
 
 ## A cell's offset with its ancestors' (the original's nodes are nested).
@@ -416,7 +566,7 @@ func _look(dt: float) -> void:
 func _tension() -> void:
 	var pulse: float = 1.0
 	if breathing_rate != null:
-		pulse = (sin(anim_time * float(breathing_rate) * 2.0) * 0.5 + 0.5) * 0.35 + 0.85
+		pulse = 1.0 + ((sin(anim_time * float(breathing_rate) * 2.0) * 0.5 + 0.5) * 0.35 - 0.15) * liveliness
 	for part: String in joints:
 		if part != "head":
 			joints[part].cord_tension = TENSION * pulse
@@ -425,6 +575,7 @@ func _tension() -> void:
 ## Orig 1076-1159: per grown link, 4 capsule and 2 cruciate tendons and both
 ## face rims, each coloured by its strain against its rest length.
 func draw_ligaments() -> void:
+	ligament_draws += 1
 	ligament_mesh.clear_surfaces()
 	if ligaments_visible() == 0:
 		return
@@ -471,7 +622,7 @@ static func strain_colour(length: float, rest: float, base: Color) -> Color:
 	return col
 
 
-## At most 30 steps a second, whatever the frame rate (the A22's budget).
+## At most 30 steps a second, whatever the frame rate, and none at rest.
 func _process(delta: float) -> void:
 	_due += delta
 	if _due < STEP_S:

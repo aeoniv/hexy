@@ -13,7 +13,7 @@ extends Node3D
 ##                 cyan -> magenta stretched, -> blue slack, alpha by tension
 ##                 (orig 367-401)
 ## The joint redraws only while dirty or wobbling (orig 250): at rest it costs
-## nothing; a step writes 14 + 27 transforms and 24 colours.
+## nothing; a step computes 14 + 27 transforms and 24 colours, no node.
 const Geometry = preload("res://scripts/creature/cell_geometry.gd")
 const Members = preload("res://scripts/creature/members.gd")
 const RD_STRUTS: Array = [[0, 1], [2, 3], [4, 5]]
@@ -23,11 +23,16 @@ const DAMPING_C: float = 14.0
 ## sit at 0.30, the hubs at 0.15 (K1: exact halves).
 const JOINT_SCALE: float = 0.30
 const CORD_BASE := Color(0.2, 0.85, 1.0, 0.75)
-const STEP_S: float = 1.0 / 30.0
-var _due: float = 0.0
-var tips: Array[MeshInstance3D] = []
-var struts: Array[MeshInstance3D] = []
-var cords: Array[MeshInstance3D] = []
+## The members as data (port, A22): the body draws every joint's tips,
+## struts and cords through a handful of MultiMeshes (hexy_character_3d.gd),
+## so a joint holds no child node. Tip i: a translation; strut and cord: a
+## unit cylinder stretched end to end (Members.span); one colour per cord.
+var tips: Array[Transform3D] = []
+var struts: Array[Transform3D] = []
+var cords: Array[Transform3D] = []
+var cord_colours: PackedColorArray = PackedColorArray()
+## Bumped each redraw: the body re-uploads only joints that changed.
+var version: int = 0
 var current_tips: Array[Vector3] = []
 var strut_x_len: float = 1.0:
 	set(v):
@@ -60,39 +65,22 @@ var wobble_tvel: Vector3 = Vector3.ZERO
 var _dirty: bool = true
 
 
+## Orig 129-200: poles cyan, hubs gold, struts per axis (X cyan, Y gold, Z
+## teal); the body's MultiMesh materials carry these colours (TIP_POLE ...).
+const TIP_POLE := Color(0.2, 0.88, 1.0)
+const TIP_POLE_GLOW := Color(0.1, 0.5, 0.8) * 1.5
+const TIP_HUB := Color(0.96, 0.76, 0.22)
+const TIP_HUB_GLOW := Color(0.85, 0.58, 0.12) * 1.8
+const STRUT_COLOURS: Array = [[Color(0.35, 0.85, 1.0), Color(0.15, 0.55, 0.9) * 1.8],
+	[Color(0.96, 0.74, 0.22), Color(0.85, 0.55, 0.15) * 1.6], [Color(0.30, 0.88, 0.75), Color(0.18, 0.70, 0.60) * 1.6]]
+
+
 func _init() -> void:
 	current_tips.resize(14)
-	for i in range(14):
-		var mat := StandardMaterial3D.new()
-		mat.roughness = 0.25
-		mat.metallic = 0.85
-		mat.emission_enabled = true
-		if i == 0:
-			mat.albedo_color = Color(0.2, 0.95, 1.0)
-			mat.emission = Color(0.1, 0.6, 0.9) * 2.0
-		elif i == 1:
-			mat.albedo_color = Color(0.3, 0.7, 1.0)
-			mat.emission = Color(0.1, 0.4, 0.8) * 1.5
-		elif i < 6:
-			mat.albedo_color = Color(0.2, 0.88, 1.0)
-			mat.emission = Color(0.1, 0.5, 0.8) * 1.5
-		else:
-			mat.albedo_color = Color(0.96, 0.76, 0.22)
-			mat.emission = Color(0.85, 0.58, 0.12) * 1.8
-		tips.append(Members.tip(self, "Tip%d" % i, Geometry.RD_VERTICES[i] * JOINT_SCALE, 0.018 if i < 6 else 0.013, mat))
-	var strut_colours: Array = [[Color(0.35, 0.85, 1.0), Color(0.15, 0.55, 0.9) * 1.8],
-		[Color(0.96, 0.74, 0.22), Color(0.85, 0.55, 0.15) * 1.6], [Color(0.30, 0.88, 0.75), Color(0.18, 0.70, 0.60) * 1.6]]
-	for i in range(3):
-		var metal: StandardMaterial3D = Members.material(strut_colours[i][0], true)
-		metal.metallic = 0.90
-		metal.emission_enabled = true
-		metal.emission = strut_colours[i][1]
-		struts.append(Members.rod(self, "Strut%d" % i, 0.013, metal))
-	for i in range(24):
-		var mat: StandardMaterial3D = Members.material(CORD_BASE)
-		mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		cords.append(Members.rod(self, "Cord%d" % i, 0.004, mat))
+	tips.resize(14)
+	struts.resize(3)
+	cords.resize(24)
+	cord_colours.resize(24)
 	update_joint()
 
 
@@ -111,6 +99,11 @@ func apply_impulse(strength: float = 1.0, n: int = 0) -> void:
 func wobbling() -> bool:
 	return wobble_rot.length_squared() > 0.00001 or wobble_vel.length_squared() > 0.00001 \
 		or wobble_trans.length_squared() > 0.00001 or wobble_tvel.length_squared() > 0.00001
+
+
+## A step has work: a parameter changed or the spring still rings.
+func busy() -> bool:
+	return _dirty or wobbling()
 
 
 ## One spring step (orig 233-252), the step bounded so the explicit spring
@@ -155,14 +148,14 @@ func update_joint() -> void:
 		var slide := Vector3(-signf(hub.x) * (strut_x_len - 1.0) * 0.12 * sc, 0.0, 0.0)
 		current_tips[6 + c] = mid + half_basis * (hub * sc) + slide
 	for i in range(14):
-		tips[i].position = current_tips[i]
+		tips[i] = Transform3D(Basis.IDENTITY, current_tips[i])
 	for s in range(3):
-		Members.endpoints(struts[s], current_tips[RD_STRUTS[s][0]], current_tips[RD_STRUTS[s][1]])
+		struts[s] = Members.span(current_tips[RD_STRUTS[s][0]], current_tips[RD_STRUTS[s][1]])
 	var rest_len: float = 0.866 * sc
 	for i in range(24):
 		var a: Vector3 = current_tips[Geometry.RD_CORDS[i][0]]
 		var b: Vector3 = current_tips[Geometry.RD_CORDS[i][1]]
-		Members.endpoints(cords[i], a, b)
+		cords[i] = Members.span(a, b)
 		var strain: float = clampf((a.distance_to(b) - rest_len) / (0.35 * sc), -0.6, 1.2)
 		var col: Color = CORD_BASE
 		col.a = 0.75 * cord_tension
@@ -171,13 +164,5 @@ func update_joint() -> void:
 		else:
 			col = col.lerp(Color(0.2, 0.55, 0.95, 0.45), clampf(-strain * 1.2, 0.0, 0.7))
 		col.a = clampf(col.a * cord_tension, 0.15, 1.0)
-		(cords[i].material_override as StandardMaterial3D).albedo_color = col
-
-
-## At most 30 steps a second, whatever the frame rate (the A22's budget).
-func _process(delta: float) -> void:
-	_due += delta
-	if _due < STEP_S:
-		return
-	step(_due)
-	_due = 0.0
+		cord_colours[i] = col
+	version += 1

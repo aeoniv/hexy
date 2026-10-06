@@ -85,8 +85,8 @@ func _initialize() -> void:
 		if part == "head": continue
 		var joint: Node3D = body.joints[part]
 		joints_ok = joints_ok and joint.tips.size()==14 and joint.struts.size()==3 and joint.cords.size()==24
-		for tip: MeshInstance3D in joint.tips.slice(6):
-			joints_ok = joints_ok and tip.position.abs().is_equal_approx(Vector3.ONE * 0.15)
+		for tip: Transform3D in joint.tips.slice(6):
+			joints_ok = joints_ok and tip.origin.abs().is_equal_approx(Vector3.ONE * 0.15)
 	check(joints_ok, "ten inner rhombic joints: 14 tips, 3 struts, 24 cords, exact half hubs")
 	var distinct: Dictionary = {}
 	var mirror: bool = true

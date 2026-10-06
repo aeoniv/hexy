@@ -13,6 +13,7 @@ var world := WorldEnvironment.new()
 var field: Rect2 = Rect2(0, 0, 256, 256)
 ## The moving line of the last drive (-1 none): a change to a line flares.
 var last_moving: int = -1
+var last_signature: Array = []
 
 
 func _init() -> void:
@@ -71,8 +72,8 @@ func set_corners(lit: Array) -> void:
 ## One tick's drive (scripts/creature/drive.gd) handed to the parts.
 func drive(d: Dictionary) -> void:
 	var brain: Node3D = creature.body.brain
-	brain.set_lines(d.get("lines", []) as Array)
 	brain.set_drive(d.get("octopamine"), float(d.get("curl", 0.0)), int(d.get("moving", -1)), bool(d.get("thinking", false)))
+	brain.set_lines(d.get("lines", []) as Array)
 	brain.heading = d.get("heading")
 	var body: Node3D = creature.body
 	body.state = int(d.get("state", Character.State.IDLE))
@@ -88,6 +89,26 @@ func drive(d: Dictionary) -> void:
 	if moving >= 0 and moving != last_moving:
 		creature.pulse()
 	last_moving = moving
+	var sig: Array = signature(d)
+	if sig != last_signature:
+		last_signature = sig
+		brain.wake()
+		body.wake()
+		creature.wake()
+
+
+## What counts as a change of drive (wakes the parts): the lines, the moving
+## line, the gait, thinking, the levels and curl to a fiftieth, the gravity to
+## half a m/s^2, the dwell to a tenth. The heading is not in it (the brain
+## turns to it on its own) .
+static func signature(d: Dictionary) -> Array:
+	var q: Callable = func(v: Variant, step: float) -> Variant:
+		return roundi(float(v) / step) if (v is float or v is int) else null
+	var g: Variant = d.get("gravity")
+	return [d.get("lines"), d.get("moving"), d.get("state"), d.get("thinking"),
+		q.call(d.get("octopamine"), 0.02), q.call(d.get("dopamine"), 0.02), q.call(d.get("calm"), 0.02),
+		q.call(d.get("curl"), 0.02), q.call(d.get("dwell"), 0.1), q.call(d.get("walk_speed"), 0.02),
+		(g as Vector3).snapped(Vector3.ONE * 0.5) if g is Vector3 else null]
 
 
 func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0) -> void:
