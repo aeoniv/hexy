@@ -118,6 +118,7 @@ extends RefCounted
 ## freshness window after a send. The language model's answer in 01 needs a
 ## voice pack, which this build cannot run.
 
+const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
 const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
@@ -200,6 +201,8 @@ var _ring: WeakRef = null
 var live: Node = null
 ## When the last prompt was sent, on the ring's clock; -1 never.
 var _prompt_ms: int = -1
+## (B13 slice 2) The Live trace was left off screen: the next on-screen read starts it afresh.
+var _live_was_off: bool = false
 ## TEST SEAM (the SensorSource.set_provider pattern): add-on name -> Callable
 ## (now_ms) -> a reading {value, source} | {absent}. A set provider stands in
 ## for that add-on's live source; the product never sets one.
@@ -377,7 +380,16 @@ func before_sample(now_ms: int) -> void:
 		live.open_mic()
 	elif not mic and live.mic_open():
 		live.close_mic()
-	live.poll(now_ms)
+	# Off screen the tick is the service's 1 Hz beat and there is no Live face:
+	# the trace is not fed (a 1 Hz row in a 16 Hz trace is no gesture); on
+	# return it starts afresh from the reads since the return.
+	if MotionSeamScript.off_screen:
+		_live_was_off = true
+	else:
+		if _live_was_off:
+			live.reset_trace()
+			_live_was_off = false
+		live.poll(now_ms)
 	# (wire-b)
 	_sound_step(now_ms)
 	# (wire-b end)

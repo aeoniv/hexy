@@ -135,7 +135,29 @@ func _hour_and_night(r: Object) -> void:
 		fake.beat()
 		ticks += 1
 	check(r.history.mine().size() == rows + 8, "a night of %d beats writes eight rows (%d)" % [ticks, r.history.mine().size() - rows])
+	_trace(r)
 	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+
+
+## (b13s2c) The Live trace is not fed by the 1 Hz beats; the first on-screen
+## read starts it afresh.
+func _trace(r: Object) -> void:
+	var live: Node = r.actions.live
+	check(is_instance_valid(live), "the ring has its Live senses")
+	for i in 5:
+		clock.advance_ms(1000)
+		fake.beat()
+	var before: int = live.row_count()
+	for i in 5:
+		clock.advance_ms(1000)
+		fake.beat()
+	check(live.row_count() == before and live.rows_between(0, 1 << 60).size() == before,
+		"ticks off screen leave the trace as it was (%d rows)" % live.row_count())
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	clock.advance_ms(50)
+	r.tick(now())
+	check(live.row_count() == 1, "the first on-screen read starts a fresh trace (%d rows)" % live.row_count())
+	view.notification(NOTIFICATION_APPLICATION_PAUSED)
 
 
 ## The notification refused: said once at the first return after a run, not

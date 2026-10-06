@@ -184,6 +184,7 @@ class HexyKeepService : Service(), SensorEventListener {
         val missing = missingGrants(this)
         if (missing.isNotEmpty()) {
             Log.w(TAG, "service not started; missing grants: ${missing.joinToString()}")
+            Log.i(TAG, "refusal count=0 wall_ms=${System.currentTimeMillis()} missing_grants=${missing.joinToString()}")
             synchronized(requestLock) {
                 if (requestedRun.compareAndSet(serviceRun, 0)) stopSelfResult(startId)
             }
@@ -203,6 +204,8 @@ class HexyKeepService : Service(), SensorEventListener {
             } else startForeground(NOTICE, notice)
         } catch (e: Exception) {
             Log.e(TAG, "foreground start failed", e)
+            // The refusal in the probe's line shape (a SecurityException on API 34+ without the type's prerequisite).
+            Log.i(TAG, "refusal count=0 wall_ms=${System.currentTimeMillis()} foreground_failed=${e.javaClass.simpleName}")
             synchronized(requestLock) {
                 if (requestedRun.compareAndSet(serviceRun, 0)) stopSelfResult(startId)
             }

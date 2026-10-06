@@ -228,8 +228,17 @@ static func ixvoice() -> Object:
 ## handshaken IxMnn, else an empty Callable (desktop, headless, every test: off
 ## screen every motion and compass reading is then absent).
 static func keep_sensors() -> Callable:
-	var node: Object = SeamScript.ixmnn()
-	return Callable(node, "keep_sensors") if node != null else Callable()
+	return keep_sensors_of(SeamScript.ixmnn())
+
+
+## A lambda, not Callable(node, "keep_sensors"): a Callable on the plugin
+## singleton reads is_valid() false (the JNISingleton answers its Java methods
+## through call, not has_method), so the seam saw no source on the phone and
+## every sample read absent (the A22 run, 2026-10-05).
+static func keep_sensors_of(node: Object) -> Callable:
+	if node == null:
+		return Callable()
+	return func() -> Variant: return node.call("keep_sensors")
 
 
 ## (B13 slice 2) THE SCREEN, handed to the motion seam: the shell calls this at

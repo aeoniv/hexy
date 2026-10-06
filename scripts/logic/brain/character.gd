@@ -247,6 +247,13 @@ func route_sense(msg: Dictionary) -> String:
 		return "" # A touch is not a sensed act and cannot write a line.
 	return String(fly_brain.route_sense(msg))
 
+## The longest step the physical consumers (the brain's decays, smoothing and
+## integrators) take from one beat: the beat's own period. A phone asleep for
+## minutes then beats once: the creature moves one second, the clock (fly_stage,
+## the hour history, the stream's hour gate, the habit measures: all read the
+## instants themselves, not this step) moves the whole gap.
+const MAX_STEP_SEC: float = 1.0
+
 func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	# B1: the time handed to the brain is the time that passed on the one
 	# clock since the last beat -- none on the first beat, when nothing has
@@ -254,7 +261,7 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	var prev_ms: int = _last_tick_ms
 	var dt: float = dt_sec
 	if dt <= 0.0:
-		dt = maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0) if _last_tick_ms >= 0 else 0.0
+		dt = minf(maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0), MAX_STEP_SEC) if _last_tick_ms >= 0 else 0.0
 	tick(now_ms)
 	if fly_brain != null:
 		if halteres.is_empty() or dt_sec > 0.0 or prev_ms < 0:
@@ -263,7 +270,7 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 			fly_brain.bus_tick(dt)
 			_brain_steps += 1
 		else:
-			var at: int = prev_ms
+			var at: int = maxi(prev_ms, now_ms - int(MAX_STEP_SEC * 1000.0))
 			for f in halteres:
 				var t: int = clampi(int((f as Dictionary).get("t_ms", now_ms)), at, now_ms)
 				if t > at:

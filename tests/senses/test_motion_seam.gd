@@ -50,6 +50,7 @@ func _initialize() -> void:
 	check(t.has("accel") and t.has("gravity") and (t["accel"] as Vector3).is_equal_approx(Vector3(0, 0, -9.81)),
 		"the sixteen read the still phone's motion off screen")
 	# Absent sensors move nothing: no key, never a zero.
+	_door_json()
 	samples = {}
 	t = senses.telemetry_from_input()
 	check(not t.has("accel") and not t.has("gravity") and not t.has("gyro") and not t.has("magnet") and not t.has("heading_deg"),
@@ -104,3 +105,30 @@ func check(ok: bool, name: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + name)
 	if not ok:
 		failed = true
+
+
+## A stand-in for the IxMnn singleton's one door.
+class Door extends RefCounted:
+	var text: String = ""
+
+	func keep_sensors() -> String:
+		return text
+
+
+## (b13s2c) THE DEFECT OF THE A22 RUN: the door as the shell hands it in
+## (HandIns.keep_sensors_of, not a Callable bound to the singleton) answers a
+## fresh sample as the Kotlin writes it. The keys and the shape below MUST MATCH
+## HexyKeepService.sensorsJson (HexyKeepService.kt: org.json writes a double
+## that is whole as an integer, "age_ms" a whole number of ms, no spaces).
+func _door_json() -> void:
+	var door := Door.new()
+	door.text = '{"accelerometer":{"x":0.12,"y":-9.8,"z":2,"age_ms":38},"gravity":{"x":0,"y":-9.8,"z":0.5,"age_ms":38}}'
+	var source: Callable = HandIns.keep_sensors_of(door)
+	check(source.is_valid(), "the shell's door is a valid Callable")
+	check(not HandIns.keep_sensors_of(null).is_valid(), "no plugin: no door")
+	var held: Callable = MotionSeam.sample_source
+	MotionSeam.sample_source = source
+	HandIns.screen(true)
+	check(MotionSeam.accelerometer() == Vector3(0.12, -9.8, 2), "the Kotlin's JSON of a fresh sample reads as a Vector3 (%s)" % str(MotionSeam.accelerometer()))
+	check(MotionSeam.gravity() == Vector3(0, -9.8, 0.5) and MotionSeam.gyroscope() == null, "a whole number reads, a sensor not in the JSON is absent")
+	MotionSeam.sample_source = held

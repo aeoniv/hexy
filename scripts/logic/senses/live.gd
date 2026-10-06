@@ -281,6 +281,15 @@ func _motion_now() -> Variant:
 	return [accel.x, accel.y, accel.z, gyro.x, gyro.y, gyro.z]
 
 
+## The trace starts afresh: no row, the next poll is due at once. The shell calls
+## it at the first on-screen read after an off-screen run.
+func reset_trace() -> void:
+	_rows = []
+	_head = 0
+	_count = 0
+	_last_ms = -1
+
+
 ## One row when one is due. Returns the row appended, or {} when none was.
 func poll(now_ms: int) -> Dictionary:
 	if _last_ms >= 0 and float(now_ms - _last_ms) < 1000.0 / RATE_HZ:
