@@ -1081,6 +1081,7 @@ func _prompt(text: String) -> Dictionary:
 	if not bool(r.qwen.last_ask_accepted()):
 		return {"ok": false, "reason": "answering", "kept": t}
 	_voice_awaiting = true
+	_voice_ask_ms = _now_ms
 	_voice_asks += 1
 	done.connect(_voice_typed_done.bind(_voice_asks), CONNECT_ONE_SHOT)
 	return {"ok": true, "reason": "asked", "kept": null}
@@ -1157,6 +1158,10 @@ var _voice_why: Variant = null
 var _voice_loads: int = 0
 var _voice_awaiting: bool = false
 var _voice_asks: int = 0
+## The tick's clock when the typed ask began; the answering mark falls at the
+## earliest of done, a cancel, a rejected ask, or VOICE_ANSWER_MAX_MS after it.
+var _voice_ask_ms: int = 0
+const VOICE_ANSWER_MAX_MS: int = 60000
 var _voice_raw: String = ""
 var _voice_n: int = 0
 var _voice_said: Array = []
@@ -1190,6 +1195,15 @@ func _voice_done(text: String) -> void:
 ## One tick of the voice: follow the pack, maybe think, and the tick key.
 func voice_tick(now_ms: int) -> Dictionary:
 	_voice_follow()
+	if _voice_awaiting and now_ms - _voice_ask_ms >= VOICE_ANSWER_MAX_MS:
+		# A model that never says done: the mark falls, the speech once, and
+		# a late done of this ask is ignored (the ask number moves on).
+		_voice_awaiting = false
+		_voice_asks += 1
+		var rr: Object = ring()
+		if rr != null and rr.get("mnn") != null:
+			rr.mnn.cancel()
+		_voice_say(_voice_speech(), "answer")
 	var r: Object = ring()
 	if r != null and r.qwen != null:
 		r.qwen.set_moment(_voice_moment())
@@ -1310,18 +1324,12 @@ func _voice_shown(text: String) -> String:
 	return out if out.strip_edges() != "" else _voice_speech()
 
 
+## THE RULE: an answer that, trimmed, holds a `{` or a `[` anywhere (a `}` or
+## `]` after it, or only the end of the text, as a truncated one) or a code
+## fence is JSON for this screen and is not shown; the speech takes its place.
 static func _voice_json(text: String) -> bool:
 	var t: String = text.strip_edges()
-	if t.begins_with("```"):
-		t = t.trim_prefix("```")
-		var nl: int = t.find("\n")
-		if nl >= 0 and not t.substr(0, nl).strip_edges().begins_with("{") and not t.substr(0, nl).strip_edges().begins_with("["):
-			t = t.substr(nl + 1)
-		t = t.trim_suffix("```").strip_edges()
-	if not (t.begins_with("{") or t.begins_with("[")):
-		return false
-	var v: Variant = JSON.parse_string(t)
-	return v is Dictionary or v is Array
+	return t.contains("{") or t.contains("[") or t.contains("```")
 
 
 ## HEXY'S HEXAGRAM SPEECH: the title of the figure it holds now

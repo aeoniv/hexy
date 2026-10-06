@@ -204,6 +204,7 @@ func _live() -> void:
 	else:
 		check(not p.contains("[me: lines"), "no figure held: no lines in the prompt")
 	check(p.contains("person figure") == (out.get("number_H") != null), "the person's figure only when held")
+	check(p.strip_edges() != "", "the prompt is not empty")
 	check(not p.contains("name "), "no name kept: the prompt names none")
 	out = ring.tick(t0 + 40)
 	m.update(out, t0 + 40)
@@ -215,6 +216,7 @@ func _live() -> void:
 	out = ring.tick(t0 + 60)
 	m.update(out, t0 + 60)
 	var last: Dictionary = _last_line(m, t0 + 60)
+	check(last.has("id") and String(last.id) != "" and not String(last.id).begins_with("card:"), "the answer has an id and it is not a card")
 	check(String(last.kind) == "line" and String(last.text) == "I am here." and not String(last.id).begins_with("card:"),
 		"the answer is one drop by Hexy, clipped, not a card: %s" % str(last))
 	check(out.chat.answering == false and m.chat_line(t0 + 60).get("answering") == null, "answering falls")
@@ -249,6 +251,35 @@ func _live() -> void:
 	m.update(out, t0 + 21 * 60 * 1000 + 10)
 	readings = m.stream_view(t0 + 21 * 60 * 1000 + 10).filter(func(d): return String(d.kind) == "reading")
 	check(readings.size() == 1, "the hour gate holds Hexy's own second reading")
+	# More shapes of JSON, never reaching a drop: truncated, after words,
+	# in a fence, a list. (After the hour gate check: they fill the stream.)
+	var tb: int = t0 + 22 * 60 * 1000
+	var k: int = 0
+	for reply in ['{"type": "li', 'Here it is: {"a": 1}', "Sure:\n```\nhello\n```","[1, 2, 3]", "see [1"]:
+		k += 1
+		m.send("again %d" % k, tb + k * 10)
+		stand.answer(reply)
+		out = ring.tick(tb + k * 10 + 5)
+		m.update(out, tb + k * 10 + 5)
+		last = _last_line(m, tb + k * 10 + 5)
+		check(String(last.text) == speech and String(last.text) != "", "reply %s: not shown, the speech instead (%s)" % [reply.c_escape(), str(last.text)])
+	# A model that never says done: the mark holds until 60 s, then falls on
+	# the tick, the speech said once.
+	m.send("silent", tb + 200)
+	out = ring.tick(tb + 210)
+	var nl: int = m.stream_view(tb + 210).filter(func(d): return String(d.kind) == "line").size()
+	out = ring.tick(tb + 200 + 59_000)
+	check(out.chat.answering == true, "before 60 s the mark holds")
+	out = ring.tick(tb + 200 + 61_000)
+	m.update(out, tb + 200 + 61_000)
+	check(out.chat.answering == false, "past 60 s the mark falls on the tick")
+	var nl2: int = m.stream_view(tb + 200 + 61_000).filter(func(d): return String(d.kind) == "line").size()
+	check(nl2 == nl + 1 and String(_last_line(m, tb + 200 + 61_000).text) == speech, "the speech is said once")
+	out = ring.tick(tb + 200 + 70_000)
+	m.update(out, tb + 200 + 70_000)
+	check(m.stream_view(tb + 200 + 70_000).filter(func(d): return String(d.kind) == "line").size() == nl2, "and not again")
+	await process_frame
+	await process_frame
 	ring.close()
 
 
