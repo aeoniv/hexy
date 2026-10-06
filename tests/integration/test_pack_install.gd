@@ -194,7 +194,7 @@ func _test_old_skill_refused(dir: String) -> void:
 			shown = s
 	m.face_tap({"do": "skill", "row": shown if not shown.is_empty() else row}, 1000)
 	var said: String = String(m.chat_line(1000).get("text", ""))
-	check(said.contains("old wave: — (") and said.contains(why),
+	check(said.contains("old wave: taught on") and said.contains(why),
 		"the 03 tap says it on the chat line, the way a refused skill is reported (%s)" % said)
 	m.ring = null
 	m.config = null

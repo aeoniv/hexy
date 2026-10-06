@@ -19,14 +19,15 @@ extends "res://ui/face.gd"
 ## min(1, (w / 2 - 60) / 158), x u for the screen) for the cells and the rings, so
 ## the map is 158 o out from the centre at most, 146 at 412 x 840 and 120 at 360 x 740.
 ## Nothing on it is a sentence: the only words are the cells'. A touch (a tap, not a
-## drag) lands on the nearest cell and goes to the model as a face tap (the screen's
+## drag) lands inside a cell's target and goes to the model as a face tap (the screen's
 ## "face" gesture): view {n}, group {group}, back, cell {key}, teach.
 
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 
-## The cell (out.css .out-cell): 60 x 52 CSS px, the flat-top hexagon of the kit at that box.
-const CELL: Vector2 = Vector2(60.0, 52.0)
+## The cell: 60 x (30 sqrt3), the regular flat-top hexagon. Rounding its height
+## to 52 puts the outer ring corners 0.017 units beyond the required reach.
+const CELL: Vector2 = Vector2(60.0, 51.96152422706632)
 ## The two rings' radii and the map's reach (the farthest corner of a ring-of-twelve cell), before `o`.
 const RING6: float = 65.0
 const RING12: float = 128.0
@@ -38,19 +39,13 @@ const GUIDE: Color = Color(123.0 / 255.0, 196.0 / 255.0, 220.0 / 255.0, 0.2)
 ## The word's smallest drawn size (px) and its longest (characters).
 const WORD_PX: int = 8
 const WORD_MAX: int = 8
-## A tap that moves more than this (CSS px) is not a tap.
-const SLOP: float = 10.0
-
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
 
-var _press_at: Vector2 = Vector2.ZERO
-var _pressed: bool = false
-
 
 func _init() -> void:
-	# The map takes the touch itself (it is drawn over the scene, in its own control).
-	mouse_filter = Control.MOUSE_FILTER_STOP
+	# The scene host owns the one recognizer, including the pinch on this map.
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
 
 # --- the drawing's numbers (out.ts outGeometry, outRing, outCell) ------------------------------
@@ -170,26 +165,37 @@ func _hex(at: Vector2, k: float, cell: Dictionary, action: Dictionary, pulse: bo
 		h.rim = Kit.HEX_LIT
 		h.glow = Color(Kit.HEX_GLOW, 0.55)
 	items.append({"type": "hex", "rect": h.touch_rect(), "hex": h, "mode": h.mode, "level": h.level, "word": h.word, "count": h.count,
-		"pulse": pulse, "key": String(action.get("key", action.get("group", action.get("do", ""))))})
-	hit(h.touch_rect(), action)
+		"pulse": pulse, "number": cell.get("number"), "counts": cell.get("counts"),
+		"readings": _readings(cell, at + Vector2(0, 14 * k), k),
+		"key": String(action.get("key", action.get("group", action.get("do", ""))))})
+	# A square centred inside the hexagon avoids overlap between neighbouring targets.
+	hit(Rect2(at - Vector2.ONE * 20.0 * k, Vector2.ONE * 40.0 * k), action)
+
+
+## Numeric marks and their exact font boxes, shared by drawing and bounds checks.
+func _readings(cell: Dictionary, at: Vector2, k: float) -> Array[Dictionary]:
+	var rows: Array[Dictionary] = []
+	if cell.get("number") != null:
+		rows.append({"at": at, "text": str(snappedf(float(cell.number), 0.01)) if cell.number is float else str(cell.number)})
+	if cell.get("counts") is Array:
+		for i in range(2):
+			rows.append({"at": at + Vector2((i * 2 - 1) * 10 * k, 0), "text": str(cell.counts[i])})
+	for row: Dictionary in rows:
+		var extent: Vector2 = Vector2(Kit.width_of(row.text, WORD_PX, Kit.bold()), Kit.bold().get_height(WORD_PX))
+		row["rect"] = Rect2(row.at - extent / 2, extent)
+	return rows
+
+
+func hit_at(p: Vector2) -> Dictionary:
+	for target: Dictionary in hits:
+		if target.rect.has_point(p):
+			return target.action
+	return {}
 
 
 # --- input -------------------------------------------------------------------------------------
 
-func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		var mb: InputEventMouseButton = event
-		if mb.pressed:
-			_pressed = true
-			_press_at = mb.position
-		elif _pressed:
-			_pressed = false
-			if mb.position.distance_to(_press_at) <= SLOP * u:
-				tap(mb.position)
-		accept_event()
-
-
-## A tap at `p` (this control's px): the nearest cell's action goes to the model.
+## A tap at `p` (this control's px): the cell's action goes to the model.
 func tap(p: Vector2) -> void:
 	var a: Dictionary = hit_at(p)
 	if not a.is_empty() and on_gesture.is_valid():
@@ -203,3 +209,5 @@ func _draw() -> void:
 	for it: Dictionary in items:
 		if String(it["type"]) == "hex":
 			(it["hex"] as RefCounted).call("draw", self)
+			for reading: Dictionary in it.readings:
+				Kit.text_centre(self, reading.at, reading.text, WORD_PX, Kit.HEX_TEXT, Kit.bold())

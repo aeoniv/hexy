@@ -164,9 +164,9 @@ static func tick(m: Object, now_ms: int) -> bool:
 	m.set_meta("live_download", key)
 	if state == "idle":
 		return false
-	var pack: String = str(d.get("pack")) if d.get("pack") != null else "Model"
+	var pack: String = str(d.get("pack")) if d.get("pack") != null else ""
 	var words: String = "started" if state == "downloading" else state
-	m.say("%s download: %s%s" % [pack, words, ": " + reason if state == "failed" and reason != "" else ""], now_ms)
+	m.say(("%s download: " % pack if pack != "" else "") + "%s%s" % [words, ": " + reason if state == "failed" and reason != "" else ""], now_ms)
 	return true
 
 static func card(_m: Object) -> Dictionary:

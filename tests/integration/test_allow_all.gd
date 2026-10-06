@@ -216,8 +216,8 @@ func _android_round() -> void:
 	check(m.go(2, t + 1) and m.state == 2, "turned to 02")
 	check(not m.card_view().visible or m.card_view().kind != "permission", "02 carries no Allow all card")
 	var hv: Dictionary = m.face_view(2)
-	check(String(hv.button) != "Allow all" and hv.line == ScreenModel.NO_SENSE_YET and hv.button == ScreenModel.TO_HEXY,
-		"02: no Allow all button; its empty centre says so and jumps to 01 (%s / %s)" % [hv.line, hv.button])
+	check(String(hv.button) != "Allow all" and hv.tiles.size() == 6 and hv.tiles[1].status == "unknown",
+		"02: no Allow all button; six source cells retain unknown permissions (%s / %s)" % [hv.line, hv.button])
 	# AC-I17: a swipe folds it for this launch.
 	check(m.go(1, t + 900) and m.state == 1, "back on 01")
 	check(not m.card_swipe(30.0, t) and m.card_view().visible, "a 30 px swipe does not fold it")
@@ -273,25 +273,16 @@ func _android_round() -> void:
 	next_launch.face_tap({"do": "tile", "i": 0}, t)
 	check(loc.settings_opened == 2 and String(next_launch.chat_line(t).text).contains("sight: denied: open Settings"),
 		"a tap on the camera's tile does the same (%s)" % next_launch.chat_line(t).text)
-	next_launch.out_open = "Add-ons"
-	var rows: Array = next_launch.face_view(8).groups[1].items
-	var place_row: Dictionary = {}
-	var sight_row: Dictionary = {}
-	var has_allow: bool = false
-	var has_settings: bool = false
-	for it in rows:
-		if String(it.get("label", "")) == "Place · location":
-			place_row = it
-		if String(it.get("label", "")) == "Sight · camera":
-			sight_row = it
-		if String(it.get("label", "")) == "Allow all":
-			has_allow = true
-		if String(it.get("do", "")) == "open_settings":
-			has_settings = true
-	check(String(place_row.get("sub", "")).begins_with("denied: open Settings") and has_settings and not has_allow,
-		"08 Add-ons: the place row reads denied with its open Settings; no Allow all there (%s)" % str(place_row.get("sub", "")))
-	check(String(sight_row.get("sub", "")).begins_with("denied: open Settings") and sight_row.get("denied") == true,
-		"08 Add-ons: the camera's row reads denied too (%s)" % str(sight_row.get("sub", "")))
+	next_launch.out_open = "Senses"
+	var rows: Array = next_launch.face_view(8).map.cells
+	var place_row: Dictionary = rows.filter(func(it): return it.key == "sense:place")[0]
+	var sight_row: Dictionary = rows.filter(func(it): return it.key == "sense:sight")[0]
+	check(place_row.permission == "denied" and place_row.status == "dim", "08 map: place is refused")
+	check(sight_row.permission == "denied" and sight_row.status == "dim", "08 map: camera is refused")
+	next_launch.turn_until_ms = 0
+	next_launch.go(8, t)
+	next_launch.face_tap({"do": "cell", "key": "sense:place"}, t)
+	check(loc.settings_opened == 3, "08 refused permission cell opens the system settings")
 	check(String(out.human_why[3]) == ActionsScript.DENIED, "the place line reads denied, nothing made up")
 
 	# AC-P4l: granted, and still closed outside a sound skill or a shared act.

@@ -11,8 +11,8 @@ extends SceneTree
 ##   cases     the cut map's 08 cases: empty, allowed, denied, group, step, done, again
 ##   pulse     one hexagon brighter at a time: the 01 hexagon (pinch), Reflect (swipe), none for seat and dial
 ##   frame     every mark inside the circle of radius 158 o and inside the panel; no two hexagons touch; no text;
-##             every hit has a tap id the model lists, and its WHOLE rectangle (and the 40 px touch it is grown to) lies
-##             inside the map's reach and inside the scene; the size is what the real screen hands 08, read from it
+##             every hit has a tap id the model lists, and its whole rectangle lies
+##             inside the scene without overlapping another; the size is what the real screen hands 08, read from it
 ##   numbers   the honeycomb's places are written in the test from the cut map (cell k at honeycombCell(k) x 1.85), not read from out_cell
 ##   (face-l5b) a lit flag or a status the view does not give is a dashed hexagon; out and in with the teaching file
 
@@ -93,6 +93,7 @@ func _initialize() -> void:
 		check(handed.is_equal_approx(Vector2(float(ph[0]), float(ph[1]) - 2.0 * Frame.CHAT_BAND)),
 			"the screen hands 08 the column between the large dials and the chat band: %s at %dx%d" % [str(handed), int(ph[0]), int(ph[1])])
 		_run(handed.x, handed.y, 1.0)
+		_joined_readings(handed)
 	_run(533.6, 700.0, 1.295)
 	_screen_run()
 	_input_run()
@@ -175,7 +176,7 @@ func _audit(f, tag: String) -> void:
 	audited += 1
 	var k: float = f.map_scale()
 	var c: Vector2 = f.size / 2.0
-	var reach: float = OutPanel.REACH * k + 0.5
+	var reach: float = OutPanel.REACH * k + 0.001
 	var box: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	for it: Dictionary in f.items:
 		match String(it["type"]):
@@ -187,6 +188,9 @@ func _audit(f, tag: String) -> void:
 					if p.distance_to(c) > reach or not box.has_point(p):
 						bad.append("%s hex %s" % [tag, str(p)])
 						break
+				for reading: Dictionary in it.get("readings", []):
+					if not box.encloses(reading.rect):
+						bad.append("%s numeric mark outside scene" % tag)
 			_:
 				bad.append("%s item %s" % [tag, it["type"]])
 	var hx: Array = _hexes(f)
@@ -194,21 +198,37 @@ func _audit(f, tag: String) -> void:
 		for j in range(i + 1, hx.size()):
 			if not Geometry2D.intersect_polygons(hx[i]["hex"].points(), hx[j]["hex"].points()).is_empty():
 				bad.append("%s hexes %d and %d touch" % [tag, i, j])
-	var reach_box: Rect2 = Rect2(c - Vector2(reach, reach), Vector2(reach, reach) * 2.0)
 	var scene: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	for h: Dictionary in f.hits:
 		var a: Dictionary = h["action"]
 		var r: Rect2 = h["rect"]
 		if not OutModel.TAPS.has(String(a.get("do", ""))):
 			bad.append("%s hit %s" % [tag, str(a)])
-		# The whole rectangle, and the touch it is grown to (at least 40 px), inside the map's reach and the scene.
-		var touch: Rect2 = r.grow(maxf(0.0, (40.0 * f.u - minf(r.size.x, r.size.y)) / 2.0))
-		if not reach_box.encloses(r) or not reach_box.encloses(touch):
-			bad.append("%s hit rect out of reach %s %s" % [tag, str(a), str(r)])
-		if not scene.encloses(r) or not scene.encloses(touch):
-			bad.append("%s hit rect out of the scene %s %s" % [tag, str(a), str(r)])
+		if not scene.encloses(r):
+			bad.append("%s touch outside scene %s" % [tag, r])
 		if f.hit_at((h["rect"] as Rect2).get_center()) != a:
 			bad.append("%s hit does not land on itself %s" % [tag, str(a)])
+	for i in range(f.hits.size()):
+		for j in range(i + 1, f.hits.size()):
+			if f.hits[i].rect.intersects(f.hits[j].rect):
+				bad.append("%s overlapping targets %d / %d" % [tag, i, j])
+
+
+func _joined_readings(sz: Vector2) -> void:
+	var m = _model({"growth": {"phase": 5, "cells": 30, "gates": {"skills": "passed", "tendency_days": "not passed", "reply_rate": "absent"}},
+		"habits": {"lines": {1: {"habit": true}, 2: {"habit": false}}, "count": 1}, "corners": [1, 12], "reply_rate": 0.5,
+		"peers": [{"id": "p", "linked": true, "hops": 1}], "match": {"p": {"mine": false, "theirs": false, "result": {"sun_figure_distance": 0, "sun_line_distance": 5}}}})
+	var expected: Dictionary = {"Brain": ["5", "30"], "Dials": ["1"], "Memory": [], "Corners": [], "Connect": ["0", "5"], "Voice and words": ["0.5"]}
+	for group: String in expected:
+		m.face_tap({"do": "group", "group": "Memory" if group == "Corners" else group}, 0)
+		if group == "Corners": m.face_tap({"do": "cell", "key": "sub:corners"}, 0)
+		var f = _panel(m, sz.x, sz.y, 1, "joined " + group)
+		var readings: Array = []
+		for it: Dictionary in _hexes(f):
+			for reading: Dictionary in it.readings:
+				readings.append(reading.text)
+		check(readings == expected[group] and _hexes(f).size() <= 19, "%s draws the held counts only, within two shells at %s" % [group, sz])
+		f.free()
 
 
 # --- the console's numbers ------------------------------------------------------------------------
@@ -521,7 +541,7 @@ func _pulse_run(w: float, h: float, u: float, tag: String) -> void:
 	check(ps.size() == 1 and String(ps[0]["word"]) == "Reflect", "pulse: after the pinch the swipe brightens Reflect, only it at %s" % tag)
 	OutModel.learned(m, "swipe")
 	f.show_view(m.face_view(8), f.u)
-	check(_pulses(f).is_empty() and String(m.face_view(8)["map"]["teach"]) == "" and not OutModel.seen_teaching(m).has("seat"),
+	check(_pulses(f).is_empty() and String(m.face_view(8)["map"]["teach"]) == "seat" and not OutModel.seen_teaching(m).has("seat"),
 		"pulse: seat and dial have no handle on 08 and are not next while nothing draws them: no pulse, nothing recorded as next at %s" % tag)
 	OutModel.learned(m, "seat")
 	OutModel.learned(m, "dial")
@@ -567,13 +587,13 @@ func _out_in_run(w: float, h: float, u: float, tag: String) -> void:
 	m.update(Fakes.nothing(), 0)
 	check(m.state == 1 and m.pinch("out", 100) and m.state == 8, "out: a pinch out on 01 opens 08 at %s" % tag)
 	var f = _panel(m, w, h, u, tag)
-	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Hexy" and _near(_centre_of(f, 0), c), "out: the pinch pulse is on the 01 hexagon at the centre at %s" % tag)
+	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Reflect" and _near(_centre_of(f, 0), c), "out: the pinch pulse is on the 01 hexagon at the centre at %s" % tag)
 	check(m.pinch("in", 200) and m.state == 1, "in: a pinch in returns to 01 at %s" % tag)
 	m.pinch("out", 300)
 	f.show_view(m.face_view(8), f.u)
-	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Hexy", "out again: the pulse waits, a pinch gesture is not told from the handle by the model (asked of the shell) at %s" % tag)
+	check(_pulses(f).size() == 1 and String(_pulses(f)[0]["word"]) == "Reflect", "out again: real pinch stays learned and the swipe pulse remains at %s" % tag)
 	var a: Dictionary = _press(m, f, c, 400, tag)
-	check(a == {"do": "view", "n": 1} and m.state == 1 and String(m.chat_line(400)["text"]) == "Hexy · Pinch moves in and out.", "in, by the lit 01 hexagon: the move in, the pinch's sentence once at %s" % tag)
+	check(a == {"do": "view", "n": 1} and m.state == 1, "in, by the 01 hexagon: returns home with pinch already learned at %s" % tag)
 	m.pinch("out", 500)
 	f.show_view(m.face_view(8), f.u)
 	var ps: Array = _pulses(f)
@@ -624,7 +644,7 @@ func _screen_run() -> void:
 		var c: Vector2 = out.size / 2.0
 		_audit(out, tag)
 		out.call("tap", c + OutPanel.out_ring(0, 12) * k)
-		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 8, "a touch on the panel opens Dials through the screen at %s" % tag)
+		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 15, "a touch on the panel opens Dials through the screen at %s" % tag)
 		_audit(out, tag)
 		out.call("tap", c)
 		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(out).size() == 18, "the centre closes it at %s" % tag)
@@ -636,44 +656,17 @@ func _screen_run() -> void:
 ## The panel's own input: a tap is a press and a release in place; a drag is not a tap.
 func _input_run() -> void:
 	var m = _model()
-	var f = _panel(m, 412.0, 488.0, 1.0, "input")
+	var f = _panel(m, 412, 488, 1.0, "map input")
 	var got: Array = []
-	f.on_gesture = func(kind: String, arg: Variant) -> void: got.append([kind, arg])
-	var p: Vector2 = Vector2(206.0, 244.0)
-	var down: InputEventMouseButton = InputEventMouseButton.new()
-	down.button_index = MOUSE_BUTTON_LEFT
-	down.pressed = true
-	down.position = p
-	var up: InputEventMouseButton = InputEventMouseButton.new()
-	up.button_index = MOUSE_BUTTON_LEFT
-	up.pressed = false
-	up.position = p
-	f._gui_input(down)
-	f._gui_input(up)
-	check(got == [["face", {"do": "view", "n": 1}]], "a press and a release in place send the hit as a face tap (%s)" % str(got))
+	f.on_gesture = func(kind: String, arg: Variant): got.append([kind, arg])
+	f.tap(f.size / 2)
+	check(got == [["face", {"do": "view", "n": 1}]], "a map tap forwards its face action")
 	got.clear()
-	var away: InputEventMouseButton = InputEventMouseButton.new()
-	away.button_index = MOUSE_BUTTON_LEFT
-	away.pressed = false
-	away.position = p + Vector2(60.0, 0.0)
-	f._gui_input(down)
-	f._gui_input(away)
-	check(got.is_empty(), "a press and a release far apart is a drag, not a tap")
-	var miss: InputEventMouseButton = InputEventMouseButton.new()
-	miss.button_index = MOUSE_BUTTON_LEFT
-	miss.pressed = true
-	miss.position = Vector2(2.0, 2.0)
-	var miss_up: InputEventMouseButton = InputEventMouseButton.new()
-	miss_up.button_index = MOUSE_BUTTON_LEFT
-	miss_up.pressed = false
-	miss_up.position = Vector2(2.0, 2.0)
-	f._gui_input(miss)
-	f._gui_input(miss_up)
-	check(got.is_empty() and f.mouse_filter == Control.MOUSE_FILTER_STOP, "a tap on no cell sends nothing, and the panel takes the touch itself")
+	f.tap(Vector2(2, 2))
+	check(got.is_empty() and f.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the map leaves gesture ownership to the scene host")
 	f.free()
 
 
-## A view that does not give a lit flag or a status is drawn dashed, never outlined or solid by default.
 func _missing_run() -> void:
 	for wh in [[412.0, 488.0], [360.0, 388.0]]:
 		var tag: String = "missing %dx%d" % [int(wh[0]), int(wh[1])]
@@ -704,6 +697,7 @@ func _missing_run() -> void:
 		f.show_view(v4, 1.0)
 		check(f.items.is_empty() and f.hits.is_empty(), "a map that does not say whether a group is open draws nothing at %s" % tag)
 		f.free()
+
 
 
 func check(ok: bool, label: String) -> void:

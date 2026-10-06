@@ -28,6 +28,7 @@ var dials: Array[Dictionary] = []
 var u: float = 1.0
 var big: bool = false
 var gear_on: bool = false
+var teach: String = ""
 ## The dial whose six values show now (-1 none) and the values.
 var holding: int = -1
 var vals: Array = []
@@ -156,6 +157,11 @@ func _pt(c: Vector2, deg: float, r: float) -> Vector2:
 
 
 func _draw() -> void:
+	for op: Dictionary in teaching_plan():
+		if op.op == "glow":
+			Kit.glow_circle(self, op.c, op.r, op.color, 3.0 * u)
+		else:
+			draw_arc(op.c, op.r, 0.0, TAU, 48, op.color, 1.0 * u, true)
 	for i in range(dials.size()):
 		var d: Dictionary = dials[i]
 		var c: Vector2 = centre(i)
@@ -190,3 +196,10 @@ func _draw() -> void:
 		draw_string(Kit.bold(), Vector2(lr.position.x, lr.position.y + Kit.bold().get_ascent(label_px())),
 			String(d["name"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, label_px(), Kit.MUTED if absent else col)
 	handle().call("draw", self)
+
+
+func teaching_plan() -> Array[Dictionary]:
+	if teach != "dial":
+		return []
+	return [{"op": "glow", "c": centre(0), "r": 19.0 * k(), "color": Color(Kit.HEX_GLOW, 0.55)},
+		{"op": "rim", "c": centre(0), "r": 19.0 * k(), "color": Kit.HEX_LIT}]

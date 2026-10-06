@@ -126,6 +126,11 @@ func build(v: Dictionary) -> void:
 			circle(p, (8 if who == "human" else 4) * scale_plate, Color(LIT if on else BASE, opacity),
 				on and who == "hexy", px(0.8))
 			tag("seat" if who == "human" else "vote", seat)
+		if i == 0 and v.get("teach") == "seat":
+			circle(p, 8 * scale_plate, Color(Kit.HEX_GLOW, 0.55), false, px(3))
+			tag("teach_glow", seat)
+			circle(p, 8 * scale_plate, Kit.HEX_LIT, false, px(0.8))
+			tag("teach_rim", seat)
 		target(p, 12, {"do": "rf_read", "kind": "seat", "i": seat})
 	for i in range(12):
 		var row: Dictionary = v.periods[i]

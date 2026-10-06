@@ -38,6 +38,9 @@ func _initialize() -> void:
 	_test_birth()
 	_test_absent_fields()
 	_test_teaching_file()
+	_test_joined_values()
+	_test_real_lessons()
+	_test_birth_drop()
 	quit(1 if failed else 0)
 
 
@@ -114,8 +117,8 @@ func _test_backend() -> void:
 	_at(m, 8)
 	check(m.title() == "", "08: no state title over the dials")
 	m.tap_fold("Brain")
-	var brain_rows: Array = (m.face_view(8)["groups"] as Array).filter(func(g): return g["title"] == "Brain")[0]["items"]
-	check(String(brain_rows[1]["sub"]).contains("ffbrain-flywire-v1"), "08 Brain: the pack's state and reason from packs")
+	var brain_rows: Array = m.face_view(8).map.cells
+	check(String(brain_rows[1]["line"]).contains("ffbrain-flywire-v1"), "08 Brain: the pack's state and reason from packs")
 
 
 func check(ok: bool, label: String) -> void:
@@ -200,6 +203,10 @@ func _tap(m: Object, a: Dictionary, now: int = 5000) -> void:
 
 
 func _open(m: Object, group: String, now: int = 5000) -> void:
+	if group == "Corners":
+		m.face_tap({"do": "group", "group": "Memory"}, now)
+		m.face_tap({"do": "cell", "key": "sub:corners"}, now)
+		return
 	m.face_tap({"do": "group", "group": group}, now)
 
 
@@ -284,8 +291,8 @@ func _test_map() -> void:
 		most = maxi(most, _cells(mall).size())
 	check(most <= 18, "console 20: every group opens in at most 18 cells (%d)" % most)
 	var fv: Dictionary = mall.face_view(8)
-	check(fv["kind"] == "settings" and fv.has("align") and fv.has("groups") and fv.has("dial_who") and (fv["groups"] as Array).size() == 7,
-		"the old panel's keys stay in the view")
+	check(fv["kind"] == "settings" and fv.has("align") and not fv.has("groups") and fv.has("dial_who") and fv.has("map"),
+		"the map is the sole description of held cells")
 
 
 func _test_steps() -> void:
@@ -439,8 +446,8 @@ func _test_held() -> void:
 	var mm = _model()
 	_open(mm, "Memory")
 	var mc: Array = _cells(mm)
-	check(mc.size() == 7 and String(mc[0]["status"]) == "dashed" and int(mc[0]["count"]) == 0 and String(mc[2]["status"]) == "dashed" and String(mc[3]["status"]) == "dashed"
-		and mc.slice(4).all(func(c): return String(c["status"]) == "dashed"), "Memory with nothing: no list of records (dashed, not a zero), export and clear dashed, the wallet absent (dashed)")
+	check(mc.size() == 8 and String(mc[0]["status"]) == "dashed" and int(mc[0]["count"]) == 0 and String(mc[2]["status"]) == "dashed" and String(mc[3]["status"]) == "dashed"
+		and mc.slice(4, 7).all(func(c): return String(c["status"]) == "dashed"), "Memory with nothing: no list of records (dashed, not a zero), export and clear dashed, the wallet absent (dashed)")
 	var rgm := Ring.new()
 	mm.ring = rgm
 	_tap(mm, {"do": "cell", "key": "act:export"}, 5100)
@@ -473,7 +480,7 @@ func _test_held() -> void:
 	_open(mv, "Voice and words")
 	var vw: Dictionary = _cell(mv, "pack:voice")
 	check(String(vw["status"]) == "off" and bool(vw["start"]) and float(vw["level"]) < 0.0 and String(_cell(mv, "voice")["status"]) == "dashed"
-		and String(_cell(mv, "qwen")["status"]) == "off" and String(_cell(mv, "pack:finder")["status"]) == "off",
+		and String(_cell(mv, "qwen")["status"]) == "off" and String(_cell(mv, "pack:finder")["status"]) == "dashed",
 		"Voice and words: the pack is a handle to download, Voice has no row (dashed), Qwen is off")
 	_tap(mv, {"do": "cell", "key": "pack:voice"}, 5100)
 	check(rg.count("download") == 1 and rg.calls[0][1] == {"pack": "voice"}, "a touch on the absent word pack starts the download, once, through the act")
@@ -517,14 +524,14 @@ func _test_held() -> void:
 	mb.ring = rg4
 	_open(mb, "Brain")
 	var bc: Array = _cells(mb)
-	check(bc.size() == 8 and String(bc[0]["status"]) == "on" and String(bc[1]["status"]) == "off" and bc.slice(2).map(func(c): return String(c["word"])) == ["DA", "NPF", "OA", "5-HT", "ACh", "Fru"]
+	check(bc.size() == 14 and String(bc[0]["status"]) == "on" and String(bc[1]["status"]) == "off" and bc.slice(2, 8).map(func(c): return String(c["word"])) == ["DA", "NPF", "OA", "5-HT", "ACh", "Fru"]
 		and absf(float(bc[2]["level"]) - 0.2) < 1e-6 and String(bc[3]["status"]) == "dashed" and absf(float(bc[6]["level"]) - 1.0) < 1e-6,
 		"Brain: the tier, the pack, the six needs at their levels (an absent level is dashed)")
 	_tap(mb, {"do": "cell", "key": "pack:brain"}, 5100)
 	check(rg4.count("download") == 1 and rg4.calls[0][1] == {"pack": "brain"}, "an absent brain pack's touch asks the act download (it answers for itself)")
 	var mb2 = _model()
 	_open(mb2, "Brain")
-	check(_statuses(mb2).all(func(s): return s == "dashed") and _cells(mb2).size() == 8, "Brain with nothing on the tick: every cell dashed")
+	check(_statuses(mb2).all(func(s): return s == "dashed") and _cells(mb2).size() == 14, "Brain with nothing on the tick: every cell dashed")
 	# Leave: Back and Close keep what leaving saves today (the act leave).
 	var rg5 := Ring.new()
 	var ml = _model()
@@ -707,7 +714,7 @@ func _test_absent_fields() -> void:
 	var mbr = _model({"tier": "", "levels": [0.5, NAN, "0.5", null, 2.0, -1.0], "packs": {"brain": ""}})
 	_open(mbr, "Brain")
 	var bc: Array = _cells(mbr)
-	check(_statuses(mbr) == ["dashed", "dashed", "off", "dashed", "dashed", "dashed", "off", "off"] and absf(float(bc[6]["level"]) - 1.0) < 1e-6 and absf(float(bc[7]["level"])) < 1e-6,
+	check(_statuses(mbr).slice(0, 8) == ["dashed", "dashed", "off", "dashed", "dashed", "dashed", "off", "off"] and absf(float(bc[6]["level"]) - 1.0) < 1e-6 and absf(float(bc[7]["level"])) < 1e-6,
 		"brain: a tier that is empty, a level that is NaN, a text or null are dashed; the others are drawn (%s)" % str(_statuses(mbr)))
 	# A row without a step is not a stepped cell.
 	var dr := Drawer.new()
@@ -763,9 +770,9 @@ func _test_teaching_file() -> void:
 	rg3.receipts = _receipts_at(path)
 	var m3 = _model()
 	m3.ring = rg3
-	check(OutModel.seen_teaching(m3) == PackedStringArray(["pinch", "swipe"]) and OutModel.next_teaching(m3) == "", "another restart keeps both")
+	check(OutModel.seen_teaching(m3) == PackedStringArray(["pinch", "swipe"]) and OutModel.next_teaching(m3) == "seat", "another restart keeps both")
 	# The seat and the dial: learned where their handle is (the frame calls learned), kept too; next only when drawn.
-	check(OutModel.next_teaching(m3) == "" and not OutModel.DRAWN.has("seat") and not OutModel.DRAWN.has("dial"), "the seat and the dial are never next while no handle draws them")
+	check(OutModel.next_teaching(m3) == "seat" and OutModel.DRAWN.has("seat") and OutModel.DRAWN.has("dial"), "the seat and dial are taught on the frame")
 	check(OutModel.learned(m3, "seat") == "A seat reads the human and Hexy senses." and OutModel.learned(m3, "dial") == "A dial reads the distance between two figures.", "a seat and a dial learned (by the frame's taps) say their sentences once")
 	var rg4 := Ring.new()
 	rg4.receipts = _receipts_at(path)
@@ -806,19 +813,19 @@ func _test_teaching_file() -> void:
 	var m8 = _model()
 	m8.ring = rg8
 	check(OutModel.seen_teaching(m8) == PackedStringArray(["pinch"]), "a name the guide does not teach, twice or not a text is dropped")
-	# Out and in: a pinch out on 01 opens 08 with the pinch pulse; a pinch in leaves it; the touch on the lit hexagon ends it for good.
+	# Out and in: a real pinch learns its name; subsequent pinches and the home hexagon keep that lesson learned.
 	_forget(path)
 	var rg9 := Ring.new()
 	rg9.receipts = _receipts_at(path)
 	var m9 = ScreenModel.new()
 	m9.ring = rg9
 	m9.update(Fakes.nothing(), 0)
-	check(m9.state == 1 and m9.pinch("out", 100) and m9.state == 8 and _map(m9)["teach"] == "pinch", "out: a pinch out on 01 opens 08, the pinch pulse is next")
-	check(m9.pinch("in", 200) and m9.state == 1 and OutModel.next_teaching(m9) == "pinch", "in: a pinch in returns to 01; the model does not know a gesture was a pinch, so the pulse waits (asked of the shell)")
+	check(m9.state == 1 and m9.pinch("out", 100) and m9.state == 8 and _map(m9)["teach"] == "swipe", "out: a real pinch opens 08 and advances to swipe")
+	check(m9.pinch("in", 200) and m9.state == 1 and OutModel.next_teaching(m9) == "swipe", "in: a real pinch returns to 01 and keeps pinch learned")
 	m9.pinch("out", 300)
 	m9.turn_until_ms = 0
 	_tap(m9, {"do": "view", "n": 1}, 400)
-	check(m9.state == 1 and _said(m9, 400) == "Hexy · Pinch moves in and out." and OutModel.next_teaching(m9) == "swipe", "the touch on the lit 01 hexagon is the move in: it ends the pinch pulse")
+	check(m9.state == 1 and OutModel.next_teaching(m9) == "swipe", "the 01 hexagon returns home and keeps pinch learned")
 	m9.pinch("out", 500)
 	check(m9.state == 8 and _map(m9)["teach"] == "swipe", "out again: the swipe pulse, on Reflect")
 	var rg10 := Ring.new()
@@ -832,3 +839,93 @@ func _test_teaching_file() -> void:
 	m10.pinch("out", 300)
 	check(m10.state == 8 and _map(m10)["teach"] == "swipe", "restart, in and out again: the same")
 	_forget(path)
+
+
+func _test_joined_values() -> void:
+	var tk: Dictionary = {"growth": {"phase": 3, "cells": 5, "gates": {"skills": "passed", "tendency_days": "not passed", "reply_rate": "passed", "surprise_falling_weeks": "absent"}},
+		"skills": [{"steps": 2}], "tendency_days": 4, "reply_rate": 0.5, "corners": [1, 9, 12],
+		"habits": {"lines": {1: {"habit": true}, 2: {"habit": false}, 3: {"habit": true}, 4: {"habit": false}, 5: {"habit": false}, 6: {"habit": false}}, "count": 2},
+		"peers": [{"id": "p", "linked": true, "hops": 1}], "match": {"p": {"mine": false, "theirs": false, "result": {"sun_figure_distance": 0, "sun_line_distance": 5}}}}
+	var m = _model(tk)
+	_open(m, "Brain")
+	check(_cell(m, "growth:phase").number == 3 and _cell(m, "growth:cells").number == 5, "growth phase and cells retain their counts")
+	check(_cells(m).slice(10).map(func(c): return c.status) == ["on", "off", "on", "dashed"], "four gates: passed lit, not passed outlined, absent dashed")
+	_tap(m, {"do": "cell", "key": "growth:tendency_days"}, 8000)
+	check(_said(m, 8000).contains("Observed tendency days: 4"), "gate touch names its measurement and held evidence in chat")
+	_open(m, "Dials")
+	check(_cell(m, "habits:count").number == 2 and _cell(m, "habit:1").status == "on" and _cell(m, "habit:2").status == "off", "six habits and their count in Dials")
+	_open(m, "Corners")
+	check(_cells(m).size() == 12 and _cells(m).filter(func(c): return c.status == "on").map(func(c): return c.key) == ["corner:1", "corner:9", "corner:12"], "all twelve journey corners, in order and lit only when kept")
+	_tap(m, {"do": "back"}, 8100)
+	check(m.out_open == "Memory", "corners back returns to Memory in the same map")
+	_open(m, "Connect")
+	check(_cell(m, "peer:p").counts == [0, 5], "peer cell holds both kept match counts, including zero")
+	_open(m, "Voice and words")
+	check(_cell(m, "reply_rate").number == 0.5, "reply rate reads the held ratio")
+	for missing in ["growth", "habits", "corners", "match", "reply_rate"]:
+		for null_value in [false, true]:
+			var absent: Dictionary = tk.duplicate(true)
+			absent.erase(missing)
+			if null_value: absent[missing] = null
+			var am = _model(absent)
+			var group: String = {"growth": "Brain", "habits": "Dials", "corners": "Corners", "match": "Connect", "reply_rate": "Voice and words"}[missing]
+			_open(am, group)
+			var cells: Array = _cells(am).filter(func(c): return c.key.begins_with(missing.trim_suffix("s") + ":") or c.key == "habits:count" or c.key == missing)
+			if missing == "match":
+				check(not _cell(am, "peer:p").has("counts"), "absent match makes no result numbers (%s)" % null_value)
+			else:
+				check(not cells.is_empty() and cells.all(func(c): return c.status == "dashed" and not c.has("number")), "absent %s gives dashed cells, no number (%s)" % [missing, null_value])
+	for invalid in ["unrecognised", "off"]:
+		var unknown = _model({"mesh": {"state": invalid, "allow": true}})
+		_open(unknown, "Connect")
+		check(_cell(unknown, "mesh").status == "dashed" and not _cell(unknown, "mesh").allow, "mesh state outside on/waiting/absent is dashed and inert: " + invalid)
+	var pack = _model()
+	var backend = Ring.new()
+	pack.ring = backend
+	_open(pack, "Voice and words")
+	_tap(pack, {"do": "cell", "key": "pack:voice"}, 8200)
+	check(_cell(pack, "pack:voice").status == "dashed" and backend.calls.is_empty(), "voice without a pack or matching download is dashed and inert")
+
+
+func _test_real_lessons() -> void:
+	var m = ScreenModel.new()
+	m.update(Fakes.nothing(), 0)
+	m.wheel(1, 100)
+	check(not OutModel.seen_teaching(m).has("swipe"), "wheel turning does not teach swipe")
+	m.turn_until_ms = 0
+	m.swipe(80, 0, 200)
+	check(OutModel.seen_teaching(m).has("swipe"), "real swipe teaches swipe")
+	m.turn_until_ms = 0
+	m.go(1, 300)
+	m.pinch("out", 400)
+	check(OutModel.seen_teaching(m).has("pinch") and m.frame_view(400).teach == "seat", "pinch is learned and frame asks for seat")
+	m.tap_seat(0, 500)
+	check(m.frame_view(500).teach == "dial" and m.stream_view(500).filter(func(d): return d.get("text", "").contains(OutModel.TEACHING_LINES.seat)).size() == 1, "seat learns once and advances the frame pulse")
+	m.tap_dial(0, 600)
+	check(m.frame_view(600).teach == "" and m.stream_view(600).filter(func(d): return d.get("text", "").contains(OutModel.TEACHING_LINES.dial)).size() == 1, "dial learns once and ends the guide")
+	m.tap_dial(0, 700)
+	check(m.stream_view(700).filter(func(d): return d.get("text", "").contains(OutModel.TEACHING_LINES.dial)).size() == 1, "dial lesson is said exactly once")
+
+
+func _test_birth_drop() -> void:
+	var m = _model()
+	var backend = Ring.new()
+	m.ring = backend
+	_open(m, "Dials")
+	_tap(m, {"do": "cell", "key": "birth"}, 1000)
+	var drops: Array = m.stream_view(1000).filter(func(d): return d.kind == "name")
+	check(drops.size() == 1 and drops[0].has("field"), "birth prompt is a field-bearing stream drop")
+	var id: Variant = drops[0].id
+	m.drop_field(id, "2000-01-02 03:04 Z")
+	backend.refuse["birth_set"] = "birth refused by fixture"
+	m.drop_pressed(id, "Save", 1100)
+	check(backend.calls[-1][0] == "birth_set" and not OutModel.card(m).is_empty(), "birth field reaches birth_set and refusal waits")
+	check(_said(m, 1100).contains("birth refused by fixture"), "birth refusal says the act's own reason")
+	backend.refuse.clear()
+	m.send("2000-01-02 03:04 Z", 1200)
+	check(OutModel.card(m).is_empty() and backend.count("prompt") == 0 and backend.count("birth_set") == 2, "next chat text retries birth and completion removes the drop without prompt")
+	_tap(m, {"do": "cell", "key": "birth"}, 1300)
+	var next: Variant = m.stream_view(1300).filter(func(d): return d.kind == "name")[0].id
+	m.drop_folded(next, 1400)
+	_tap(m, {"do": "cell", "key": "birth"}, 1500)
+	check(m.stream_view(1500).any(func(d): return d.kind == "name" and d.id != next), "a folded birth request does not hide a new birth request")

@@ -58,6 +58,9 @@ func _run() -> void:
 		_test_seams()
 		_test_live_seam()
 		_test_reflect_join()
+		_test_out_join()
+		_test_teaching_join()
+		_test_all_marks()
 	quit(1 if failed else 0)
 
 
@@ -538,4 +541,135 @@ func _test_reflect_join() -> void:
 	_at(m, 2)
 	s.refresh(62000)
 	check([s.dials.centre(0), s.dials.centre(1), s.dials.centre(2)] == positions and s.dials.dials == m.dials_view(), "other faces retain dial placement and band rows %s" % phone)
+	s.free()
+
+
+func _out_point(s: Control, index: int) -> Vector2:
+	return s.out.position - s.cube.position + s.out.hits[index].rect.get_center()
+
+
+func _test_out_join() -> void:
+	var m = _model()
+	_at(m, 8)
+	var s = _screen(m, phone)
+	var cube = s.cube
+	check(s.out.size == Vector2(phone.x, phone.y - 352) and s.out.position.y == 176 and FrameRings.plan(cube.frame).is_empty() and cube._creature_alpha() == 0, "08 whole scene, no rings or creature %s" % phone)
+	check(s.dials.dials.size() == 3, "08 keeps three dials %s" % phone)
+	var p: Vector2 = _out_point(s, 7)
+	cube.press(p)
+	cube.release(p)
+	check(m.out_open == "Dials", "08 group hexagon reached through scene host %s" % phone)
+	p = _out_point(s, 0)
+	cube.press(p)
+	cube.release(p)
+	check(m.out_open == "", "08 opened group's back move through scene host %s" % phone)
+	var origins: Array = [Vector2(4, 100), cube.size - Vector2(4, 4)]
+	for hit: Dictionary in s.out.hits:
+		origins.append(s.out.position - cube.position + hit.rect.get_center())
+	var still: bool = true
+	for at: Vector2 in origins:
+		for followed in [false, true]:
+			cube.press(at)
+			if followed: cube.move(at + Vector2(20, 0))
+			cube.release(at + Vector2(70, 0))
+			still = still and m.state == 8 and m.out_open == "" and cube._follow.is_empty()
+	check(still, "08 drags and release-only flicks anywhere leave the map still %s" % phone)
+	p = _out_point(s, 0)
+	cube.press(p)
+	cube.release(p)
+	check(m.state == 1, "08 centre hexagon returns to 01 through host %s" % phone)
+	_at(m, 8)
+	s.refresh(0)
+	p = _out_point(s, 7)
+	_touch(cube, 0, p - Vector2(20, 0), true)
+	_touch(cube, 1, p + Vector2(20, 0), true)
+	_slide(cube, 1, p + Vector2(100, 0))
+	_touch(cube, 1, p + Vector2(100, 0), false)
+	_touch(cube, 0, p - Vector2(20, 0), false)
+	check(m.state == 1, "08 pinch over a group hexagon returns to 01 %s" % phone)
+	s.free()
+
+
+func _test_teaching_join() -> void:
+	var m = _model()
+	m.settings["teaching"] = ["pinch", "swipe"]
+	var s = _screen(m, phone)
+	for state in range(1, 9):
+		_at(m, state)
+		s.refresh(0)
+		if state <= 6:
+			var ops: Array = FrameRings.plan(s.cube.frame).filter(func(op): return op.tag == "teach")
+			check(ops.size() == 2 and ops[0].seat == Geo.SEAT_ORDER[0] and ops[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and ops[1].color == ScreenScript.Kit.HEX_LIT, "state %d first seat has exact fixed teaching glow/rim %s" % [state, phone])
+		elif state == 7:
+			var marks: Array = s.cube.face.items.filter(func(it): return it.get("mark") in ["teach_glow", "teach_rim"])
+			check(marks.size() == 2 and marks[0].index == Geo.SEAT_ORDER[0] and marks[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and marks[1].color == ScreenScript.Kit.HEX_LIT, "07 plate first seat carries teaching %s" % phone)
+	_at(m, 7)
+	s.refresh(0)
+	var seat: Vector2 = s.cube.content.position + s.cube.face.centre + Geo.place_cell(66 * s.cube.face.scale_plate, 0, 8)
+	s.cube.press(seat)
+	s.cube.release(seat)
+	check(m.frame_view(0).teach == "dial", "07 plate seat touch ends seat teaching through host %s" % phone)
+	for state in range(1, 9):
+		_at(m, state)
+		s.refresh(0)
+		var plan: Array = s.dials.teaching_plan()
+		check(plan.size() == 2 and plan[0].c == s.dials.centre(0) and plan[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and plan[1].color == ScreenScript.Kit.HEX_LIT, "state %d first dial fixed teaching glow/rim %s" % [state, phone])
+	s.dials.press(s.dials.centre(0))
+	s.dials.release()
+	check(s.dials.teaching_plan().is_empty(), "dial touch ends the teaching glow %s" % phone)
+	s.free()
+
+
+## Inspect the actual drawing items, not the host's summary of their square.
+func _mark_points(it: Dictionary) -> PackedVector2Array:
+	var out: PackedVector2Array = []
+	if it.type == "hex":
+		var handle: RefCounted = it.get("hex", it.get("handle"))
+		out.append_array(handle.points())
+		for op: Dictionary in handle.plan():
+			if op.op == "count": out.append_array(_rect_points(op.rect))
+		for reading: Dictionary in it.get("readings", []):
+			out.append_array(_rect_points(reading.rect))
+	elif it.type in ["circle", "arc", "flare"]:
+		var start: float = float(it.get("a0", 0.0))
+		var end: float = float(it.get("a1", TAU))
+		for i in range(65):
+			out.append(it.c + Vector2.from_angle(lerpf(start, end, i / 64.0)) * (float(it.r) + float(it.get("width", 0)) / 2))
+	elif it.type in ["poly", "polyline"]:
+		out.append_array(it.pts)
+	elif it.type == "line":
+		out.append(it.a)
+		out.append(it.b)
+	else:
+		out.append_array(_rect_points(it.rect))
+	return out
+
+
+func _rect_points(r: Rect2) -> PackedVector2Array:
+	return PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+
+
+func _test_all_marks() -> void:
+	var m = _model()
+	var backend = Fakes.FakeBackend.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge(backend.tick_fields(0.7), true)
+	tk["X"] = 7
+	tk["cast"] = {"from": 1, "figure": 2, "made": 0}
+	tk["heading"] = 45.0
+	m.update(tk, 0)
+	var s = _screen(m, phone)
+	for state in range(1, 9):
+		_at(m, state)
+		s.refresh(0)
+		var face: Control = s.out if state == 8 else (s.cube.core_face if state == 1 else s.cube.face)
+		var placed: Vector2 = s.out.position if state == 8 else s.cube.position + s.cube.content.position
+		var band: Rect2 = Rect2(Vector2(0, s.dials.size.y), Vector2(phone.x, s.chat.position.y - s.dials.size.y))
+		var errors: Array = []
+		for it: Dictionary in face.items:
+			for p: Vector2 in _mark_points(it):
+				if not band.grow(0.5).has_point(placed + p): errors.append([it.type, "band", p])
+				if state <= 6 and p.distance_to(face.size / 2) > face.size.x / 2 + 0.5: errors.append([it.type, "disc", p])
+				if state == 7 and not Rect2(Vector2.ZERO, face.size).grow(0.5).has_point(p): errors.append([it.type, "plate", p])
+		check(errors.is_empty(), "state %d all %d drawn items inside their band and disc/plate %s: %s" % [state, face.items.size(), phone, errors.slice(0, 3)])
 	s.free()
