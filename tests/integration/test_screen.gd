@@ -616,6 +616,12 @@ func _test_alive() -> void:
 		app.get("model").call("go", n, Time.get_ticks_msec() + n * 1000)
 		app.call("step")
 		await process_frame
+	app.get("ring").actions.habit_days = 5
+	app.call("step")
+	check(int(app.get("model").settings["k"]) == 5, "habit_days changed at runtime: the model's threshold follows on the next tick")
+	app.get("ring").actions.habit_days = 3
+	app.call("step")
+	check(int(app.get("model").settings["k"]) == 3, "habit_days changed back: the threshold follows again")
 	var http: Array = []
 	_find_http(root, http)
 	check(app.get("screen") != null and (app.get("screen") as Control).is_inside_tree() and http.is_empty(),

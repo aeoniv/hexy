@@ -3,6 +3,7 @@ const Model = preload("res://scripts/integration/screen_model.gd")
 const Live = preload("res://scripts/integration/model/live.gd")
 const Face = preload("res://ui/faces/face_live.gd")
 const Hex = preload("res://ui/hex_handle.gd")
+const Kit = preload("res://ui/kit.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
@@ -172,6 +173,14 @@ func _run(d: float, u: float) -> void:
 		lit.append(hx.lit_edges.size() if hx.show_edges else -1)
 	check(lit == [0, 2, 4, 6, 5, -1] and f.items[5]["habit"] == null and f.items[3]["habit"] == 1.0, "habit edges per line %s %.0f" % [str(lit), d])
 	check(f.items[1]["hex"].lit_edges == [0, 1], "habit edges clockwise from the top %.0f" % d)
+	var hx1: Variant = f.items[1]["hex"]
+	var lit_ops: Array = hx1.plan().filter(func(o): return o["op"] == "edge" and o["color"] == Kit.EDGE_LIT)
+	var ring_top: PackedVector2Array = Hex.shape(hx1.centre, hx1.size.x * u, hx1.size.y * u, u)
+	check(lit_ops.size() == 2 and lit_ops[0]["i"] == 0 and lit_ops[1]["i"] == 1
+		and lit_ops[0]["a"].is_equal_approx(ring_top[0]) and lit_ops[0]["b"].is_equal_approx(ring_top[1])
+		and is_equal_approx(lit_ops[0]["a"].y, hx1.centre.y - hx1.size.y * u / 2.0 + u) and is_equal_approx(lit_ops[0]["a"].y, lit_ops[0]["b"].y) and lit_ops[0]["a"].x < lit_ops[0]["b"].x
+		and lit_ops[1]["a"].is_equal_approx(lit_ops[0]["b"]) and lit_ops[1]["b"].x > lit_ops[1]["a"].x and lit_ops[1]["b"].y > lit_ops[1]["a"].y,
+		"drawn edges: first lit on the top, the next clockwise from its end %.0f" % d)
 	f.free()
 	m = _model({"habits": {"lines": lines, "count": 1}})
 	f = _face(m, d, u)
@@ -179,7 +188,7 @@ func _run(d: float, u: float) -> void:
 	f.free()
 	m = _model({})
 	f = _face(m, d, u)
-	check(m.face_view(2)["habits"] == [null, null, null, null, null, null] and not f.items[0]["hex"].show_edges, "no measure: all absent, never zero %.0f" % d)
+	check(m.face_view(2)["habits"] == [null, null, null, null, null, null] and f.items.slice(0, 6).all(func(it): return not it["hex"].show_edges and it["hex"].lit_edges.is_empty() and it["habit"] == null), "no measure: all absent, never zero %.0f" % d)
 	f.free()
 
 	for state in ["idle", "downloading", "failed"]:

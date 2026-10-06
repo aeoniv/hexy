@@ -52,7 +52,12 @@ func _test_habits() -> void:
 	tk["habits"] = null
 	m.update(tk, 2000)
 	check(m.face_view(2)["habits"] == [null, null, null, null, null, null], "02 habits absent with no measure")
-	check(not m.face_view(3).has("habits"), "habits only on 02")
+	for n in [1, 3, 4, 5, 6, 7, 8]:
+		check(not m.face_view(n).has("habits"), "habits only on 02: face %d has none" % n)
+	tk["habits"] = {"lines": {"1": {"run": 1, "habit": false}}, "count": 0}
+	m.settings["k"] = 2
+	m.update(tk, 3000)
+	check(m.face_view(2)["habits"][0] == 0.5, "02 fraction follows a changed threshold %s" % str(m.face_view(2)["habits"][0]))
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()

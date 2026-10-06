@@ -203,6 +203,9 @@ func _exit_tree() -> void:
 func step() -> void:
 	if ring == null:
 		return
+	# 02's habit fractions read this threshold: it follows a runtime change of habit_days.
+	if model != null:
+		model.settings["k"] = ring.actions.habit_days
 	# A 04 Save is encoding on its worker over the ring's skill state: the
 	# ring waits (the screen keeps drawing "saving ...").
 	if model != null and model.saving_now():
