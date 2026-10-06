@@ -11,26 +11,43 @@ extends RefCounted
 ## the id of the phone that carried them). A rule another file owns is handed in
 ## or preloaded from this folder (beat.gd, shot_gate.gd, clean.gd).
 ##
-## THE SHAPE (sa1c). Hearing a message decides one thing: is it valid by itself
-## (its signature, its act id, its sender's counter inside the bound, its
+## THE SHAPE (sa1c, sa1d). Hearing a message decides one thing: is it valid by
+## itself (its signature, its act key, its sender's counter inside the bound, its
 ## instants sane against the room's now: a start's instant at most MAX_FUTURE_MS
 ## ahead and SLACK_MS past, any message's own instant not further ahead than
 ## that). A valid message is added to the held set and nothing else is decided
-## at arrival: no field of any act is updated by it. Everything a reader returns
-## -- phase, current, countdown, roster, roster_at, results, lost, the end, the
-## winner among competing starts -- comes from ONE pure function of the held set
-## and the present instant (_read). A message heard twice changes nothing; the
-## same set heard in any order gives the same answers. The held set is the
-## messages heard and made, and this phone's own two local facts (it declined an
-## offer; it left with no clock and the message is not yet made). Allies are not
-## an input to any reader: they decide only whether this phone MAKES a join of
-## its own when it hears a start.
+## at arrival: no field of any act is updated by it, and nothing is ever dropped
+## because of what else had come (no eviction by arrival: memory is bounded by
+## the two signed counters below, the same on every phone). Everything a reader
+## returns -- phase, current, countdown, roster, roster_at, results, lost, the
+## end, the winner among competing starts -- comes from ONE pure function of the
+## held set and the present instant (_read). A message heard twice changes
+## nothing; the same set heard in any order gives the same answers. The held set
+## is the messages heard and made, and this phone's own two local facts (it
+## declined an offer; it left with no clock and the message is not yet made).
+## Allies are not an input to any reader: they decide only whether this phone
+## MAKES a join of its own when it hears a start.
+##
+## AN ACT IS ITS ID AND ITS STARTER. Two signed starts with one id from two
+## senders are two acts: the act's KEY is its id with the starter's id (the
+## fingerprint of its key: Tangle.id_of_key), "<act>:<by>". Every join, leave,
+## stop and report names the act by that key ("act" and "of", the starter); a
+## message naming a key whose start is not yet held is held until it is, never
+## refused for arriving first. A second start with the same key from the same
+## sender (a repeat) changes nothing. So a join given to one starter's act can
+## never be read into another's.
 ##
 ## EVERY MESSAGE carries, signed: the act's id ("act"), its sender ("by"), a
 ## per-sender counter ("c": the sender's n-th message in this act, the start is
 ## the starter's number 1, at most MAX_COUNTER: a message over the bound is
 ## refused by every phone alike and the sender's own calls refuse to make it)
-## and the sender's instant on the room's clock ("t"). The function reads:
+## and the sender's instant on the room's clock ("t"). A START also carries its
+## sender's START COUNTER ("n": its n-th start in this run), and a sender holds
+## at most LIVE_STARTS live starts: a start with counter k ENDS every start of
+## that sender with counter at most k - LIVE_STARTS, at the newer start's own
+## instant ("t"), an end read from the held set like a stop (not after the
+## older's instant: cancelled). So a room of n phones holds at most 4n live acts
+## and 32 messages per sender per act, whatever the order. The function reads:
 ##   roster     a sender is in it when its newest membership message (the start
 ##              and a join are joins, a leave is a leave; newest by counter) is a
 ##              join; roster_at(instant) reads it from the messages made at or
@@ -38,16 +55,17 @@ extends RefCounted
 ##   results    a sender's report is kept when it was sent while joined (the
 ##              newest membership message below its counter is a join); of
 ##              several, the highest counter;
-##   end        the earliest stop sent while joined; a stop whose instant is not
-##              after the start's instant CANCELS the act (nothing goes, on any
-##              phone); otherwise a stop names an instant 500 ms out; an act with
-##              no stop ends at its length, or at most MAX_LEN_MS after its
-##              instant. A phone sends at most one stop in an act.
+##   end        the earliest of: a stop sent while joined, the starter's newer
+##              start (its start counter LIVE_STARTS or more above), the act's
+##              length, MAX_LEN_MS after its instant. An end not after the
+##              start's instant CANCELS the act (nothing goes, on any phone);
+##              otherwise a stop names an instant 500 ms out. A phone sends at
+##              most one stop in an act.
 ## Two messages of one sender with one counter (an honest phone never makes them)
 ## keep the one with the smaller signature, so the held set does not depend on
 ## which came first.
 ##
-## COMPETING STARTS are ordered by instant ("at"), then by the smaller act id.
+## COMPETING STARTS are ordered by instant ("at"), then by the smaller key.
 ## An act's LIFE runs from its start's own instant ("t", when it was made) to its
 ## end as the held messages give it (its stop, its cancel, or its natural end).
 ## Two acts compete when their lives overlap; of two competing acts the outranked
@@ -89,8 +107,9 @@ extends RefCounted
 ##       act's start instant if it never held one). Stop and report as above.
 ##   again(now)
 ##       The mesh does not promise arrival: this phone's newest message of each
-##       kind (start, join, leave, stop, report) for the act on it, addressed.
-##       Any of them heard twice changes nothing.
+##       kind (start, join, leave, stop, report) for EVERY act it has a message
+##       in, addressed; a leave made with no clock is made now, for its own act,
+##       whatever act is current. Any of them heard twice changes nothing.
 ##
 ## SHOT. Who takes it is exactly the phones that passed their own gate: the
 ## starter at its start, every other phone at its own join, by itself or by a tap.
@@ -191,9 +210,11 @@ const MAX_MEMBERS: int = 16
 ## The bound on how many messages one sender may add to one act: the signed
 ## counter itself. Chosen here; an honest phone says four or five things.
 const MAX_COUNTER: int = 32
-## A memory guard, not a rule of any act: at most this many acts are held; the
-## ones that rank last go first. A room does not have this many at once.
-const MAX_ACTS: int = 64
+## How many starts of one sender are live at once: its start with counter k ends
+## its starts with counter k - LIVE_STARTS and below. Chosen here (sa1d-fix.md
+## section 1): a phone starts one act at a time; four leave room for the ones
+## it lost and the ones still in their keep.
+const LIVE_STARTS: int = 4
 ## What the two caches below hold at most (a message heard again is not verified
 ## again, one made again is not signed again).
 const CACHE_MAX: int = 512
@@ -204,12 +225,14 @@ const REASON_CLOCK: String = "the room's clock is not ready"
 const REASON_BUSY: String = "an earlier act holds the room"
 const REASON_LOST: String = "lost to an earlier start"
 
+## A start carries its sender's start counter ("n"); every other message names
+## the act's starter ("of"): the act's key is "act:of" (the start's "act:by").
 const REQUIRED: Dictionary = {
-	"act_start": ["m", "v", "by", "act", "kind", "at", "t", "c", "members", "args", "pk", "sg"],
-	"act_join": ["m", "v", "by", "act", "t", "c", "pk", "sg"],
-	"act_leave": ["m", "v", "by", "act", "t", "c", "pk", "sg"],
-	"act_stop": ["m", "v", "by", "act", "t", "c", "at", "pk", "sg"],
-	"act_report": ["m", "v", "by", "act", "t", "c", "result", "pk", "sg"],
+	"act_start": ["m", "v", "by", "act", "kind", "at", "t", "c", "n", "members", "args", "pk", "sg"],
+	"act_join": ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	"act_leave": ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	"act_stop": ["m", "v", "by", "act", "of", "t", "c", "at", "pk", "sg"],
+	"act_report": ["m", "v", "by", "act", "of", "t", "c", "result", "pk", "sg"],
 }
 const OPTIONAL: Dictionary = {"act_start": ["len_ms"]}
 
@@ -227,17 +250,22 @@ var _me: String = ""
 var _ids: Callable = Callable()
 ## ally id -> true: the Hexys whose acts this phone joins by itself.
 var _allies: Dictionary = {}
-## THE HELD SET. act id -> {"start": the held start ({} when it has not come),
-## "slots": {sender: {counter: message}}, "max_t": the newest instant in it}.
+## THE HELD SET. act key ("act:starter") -> {"start": the held start ({} when it
+## has not come), "slots": {sender: {counter: message}}, "max_t": the newest
+## instant in it}.
 var _held: Dictionary = {}
-## Local fact: act id -> true, this phone declined the offer.
+## Local fact: act key -> true, this phone declined the offer.
 var _declined: Dictionary = {}
-## Local fact: act id -> the instant this phone left it with no clock (its leave
-## message is made by again() when there is one).
+## Local fact: act key -> the instant this phone left it with no clock (its
+## leave message is made by again() when there is one).
 var _left_at: Dictionary = {}
 ## The newest instant of the room's clock this phone has seen (for a leave made
-## with none): only ever read to make a message, never by a reader.
+## with none): set by every call that takes `now` and is not a reader (hear,
+## start, join_ally, leave, stop, report, again, tick); only ever read to make a
+## message, never by a reader.
 var _last_now: Variant = null
+## This phone's start counter in this run: its n-th start carries n.
+var _start_n: int = 0
 var _version: int = 0
 var _cache_key: String = ""
 var _cache: Dictionary = {}
@@ -417,11 +445,15 @@ static func _shape_ok(m: Dictionary) -> bool:
 		return false
 	if not _is_num(m["t"]) or int(m["t"]) < 0 or not _is_num(m["c"]) or int(m["c"]) < 1 or int(m["c"]) > MAX_COUNTER:
 		return false
+	if which != M_START and (not m["of"] is String or not Tangle.is_id(String(m["of"]))):
+		return false
 	match which:
 		M_START:
 			if not m["kind"] is String or not KINDS.has(String(m["kind"])):
 				return false
 			if not _is_num(m["at"]) or int(m["at"]) < 0 or int(m["c"]) != 1:
+				return false
+			if not _is_num(m["n"]) or int(m["n"]) < 1:
 				return false
 			var lead: int = int(m["at"]) - int(m["t"])
 			if String(m["kind"]) == KIND_SHOT:
@@ -537,14 +569,20 @@ func _make(fields: Dictionary) -> Dictionary:
 	return {"ok": true, "reason": "", "msg": m}
 
 
-## This phone's next message of `kind` in act `act`, with `extra` fields, made at
-## `t` (whole ms of the room's clock): counted, signed and added to the held set.
+## The key of an act: its id with its starter's id.
+static func key_of(act: String, starter: String) -> String:
+	return act + ":" + starter
+
+
+## This phone's next message of `kind` in the act with key `key`, with `extra`
+## fields, made at `t` (whole ms of the room's clock): counted, signed, naming
+## the act by its id and its starter ("of") and added to the held set.
 ## -> {"ok", "reason", "msg"}; nothing changes when it is not ok.
-func _stamp(act: String, kind: String, extra: Dictionary, t: int) -> Dictionary:
-	var c: int = _next_counter(act)
+func _stamp(key: String, kind: String, extra: Dictionary, t: int) -> Dictionary:
+	var c: int = _next_counter(key)
 	if c > MAX_COUNTER:
 		return {"ok": false, "reason": "this phone has said all it may in this act", "msg": {}}
-	var fields: Dictionary = {"m": kind, "v": VERSION, "by": _me, "act": act, "t": t, "c": c}
+	var fields: Dictionary = {"m": kind, "v": VERSION, "by": _me, "act": key.substr(0, NONCE_BYTES * 2), "of": key.substr(NONCE_BYTES * 2 + 1), "t": t, "c": c}
 	fields.merge(extra)
 	var made: Dictionary = _make(fields)
 	if not bool(made["ok"]):
@@ -554,10 +592,10 @@ func _stamp(act: String, kind: String, extra: Dictionary, t: int) -> Dictionary:
 
 
 ## This phone's next counter in an act: one more than its highest.
-func _next_counter(act: String) -> int:
+func _next_counter(key: String) -> int:
 	var top: int = 0
-	if _held.has(act):
-		var slots: Dictionary = (_held[act] as Dictionary)["slots"]
+	if _held.has(key):
+		var slots: Dictionary = (_held[key] as Dictionary)["slots"]
 		if slots.has(_me):
 			for c: int in (slots[_me] as Dictionary).keys():
 				top = maxi(top, c)
@@ -600,15 +638,21 @@ static func _whole(d: Dictionary) -> Dictionary:
 
 # -- the held set -------------------------------------------------------------------
 
+## The key of the act a valid message belongs to: a start is its own act's (id,
+## its sender), every other message names its act's starter ("of").
+static func _key_of_msg(m: Dictionary) -> String:
+	return key_of(String(m["act"]), String(m["by"]) if String(m["m"]) == M_START else String(m["of"]))
+
+
 ## Adds a valid message. False when the held set already has it (or one of the
 ## same sender and counter with a smaller signature): nothing changes then.
 func _put(m: Dictionary) -> bool:
-	var act: String = String(m["act"])
+	var key: String = _key_of_msg(m)
 	var by: String = String(m["by"])
 	var c: int = int(m["c"])
-	if not _held.has(act):
-		_held[act] = {"start": {}, "slots": {}, "max_t": 0}
-	var h: Dictionary = _held[act]
+	if not _held.has(key):
+		_held[key] = {"start": {}, "slots": {}, "max_t": 0}
+	var h: Dictionary = _held[key]
 	var slots: Dictionary = h["slots"]
 	if not slots.has(by):
 		slots[by] = {}
@@ -617,7 +661,7 @@ func _put(m: Dictionary) -> bool:
 		return false
 	mine[c] = m.duplicate(true)
 	h["max_t"] = maxi(int(h["max_t"]), int(m["t"]))
-	_restart(h)
+	_restart(key, h)
 	_version += 1
 	return true
 
@@ -628,21 +672,16 @@ static func _slot_key(m: Dictionary) -> String:
 	return ("0" if String(m["m"]) == M_START else "1") + String(m["sg"])
 
 
-## The held start of an act: of the starts that came with its id, the one with the
-## smallest signature (an honest act has one).
-func _restart(h: Dictionary) -> void:
-	var best: Dictionary = {}
-	for by: String in (h["slots"] as Dictionary):
-		var m: Variant = ((h["slots"] as Dictionary)[by] as Dictionary).get(1, null)
-		if m is Dictionary and String((m as Dictionary)["m"]) == M_START:
-			if best.is_empty() or String((m as Dictionary)["sg"]) < String(best["sg"]):
-				best = m
-	h["start"] = best
+## The held start of an act: its starter's message number 1, when it is a start
+## (an act is its id and its starter: no other sender's start is in this act).
+func _restart(key: String, h: Dictionary) -> void:
+	var m: Variant = ((h["slots"] as Dictionary).get(key.substr(NONCE_BYTES * 2 + 1), {}) as Dictionary).get(1, null)
+	h["start"] = m if m is Dictionary and String((m as Dictionary)["m"]) == M_START else {}
 
 
 ## Drops what is forgotten at `now`: the acts past their keep (see the header) and
-## the messages of acts whose start never came and could not now; then, if there
-## are more than MAX_ACTS, the ones that rank last.
+## the messages of acts whose start never came and could not now. Nothing is ever
+## dropped for how many came or in what order.
 func _prune(now: float) -> void:
 	var snap: Dictionary = _read(now)
 	var gone: Array = []
@@ -653,14 +692,6 @@ func _prune(now: float) -> void:
 				gone.append(id)
 		elif snap["acts"].has(id) and not bool((snap["acts"][id] as Dictionary)["alive"]):
 			gone.append(id)
-	var rest: Array = []
-	for id: String in _held:
-		if not gone.has(id):
-			rest.append(id)
-	if rest.size() > MAX_ACTS:
-		rest.sort_custom(func(x: String, y: String) -> bool: return _rank_key(x) < _rank_key(y))
-		for i in range(MAX_ACTS, rest.size()):
-			gone.append(rest[i])
 	if gone.is_empty():
 		return
 	for id: String in gone:
@@ -670,16 +701,8 @@ func _prune(now: float) -> void:
 	_version += 1
 
 
-func _rank_key(id: String) -> String:
-	var h: Dictionary = _held[id]
-	var s: Dictionary = h["start"]
-	if s.is_empty():
-		return "1%020d%s" % [int(h["max_t"]), id]
-	return "0%020d%s" % [int(s["at"]), id]
-
-
 ## For tests and diagnostics: what the held set holds, one line per message,
-## sorted: "act:sender:counter:signature".
+## sorted: "act:starter:sender:counter:signature".
 func held_keys() -> Array:
 	var out: Array = []
 	for act: String in _held:
@@ -708,7 +731,7 @@ static func _newest(events: Array, below: int, t_max: Variant) -> String:
 
 ## One act read from its held messages, as a dictionary; {} while its start has
 ## not come. Nothing here depends on the order the messages came in.
-func _parse(id: String, h: Dictionary) -> Dictionary:
+func _parse(key: String, h: Dictionary) -> Dictionary:
 	var s: Dictionary = h["start"]
 	if s.is_empty():
 		return {}
@@ -733,7 +756,7 @@ func _parse(id: String, h: Dictionary) -> Dictionary:
 			var m: Dictionary = sl[c]
 			match String(m["m"]):
 				M_START:
-					if x == by and c == 1 and String(m["sg"]) == String(s["sg"]):
+					if x == by and c == 1:
 						ev.append([1, "join", int(m["t"])])
 				M_JOIN:
 					if not (x == by and c == 1):
@@ -744,8 +767,8 @@ func _parse(id: String, h: Dictionary) -> Dictionary:
 					reps.append([c, m["result"]])
 				M_STOP:
 					sts.append([c, int(m["t"]), int(m["at"])])
-		if x == _me and _left_at.has(id):
-			ev.append([MAX_COUNTER + 1, "leave", int(_left_at[id])])
+		if x == _me and _left_at.has(key):
+			ev.append([MAX_COUNTER + 1, "leave", int(_left_at[key])])
 		ev.sort_custom(func(p: Array, q: Array) -> bool: return int(p[0]) < int(q[0]))
 		events[x] = ev
 		var best_c: int = -1
@@ -762,7 +785,7 @@ func _parse(id: String, h: Dictionary) -> Dictionary:
 		end = mini(end, stop_at)
 		if stop_at <= at:
 			cancelled = true
-	return {"id": id, "kind": String(s["kind"]), "by": by, "at": at, "t": start_t, "len": len_ms,
+	return {"id": key.substr(0, NONCE_BYTES * 2), "key": key, "n": int(s["n"]), "kind": String(s["kind"]), "by": by, "at": at, "t": start_t, "len": len_ms,
 		"args": _whole(s["args"] as Dictionary), "members": members.duplicate(), "events": events,
 		"reports": reports, "stops": stops, "end": end, "natural": natural, "cancelled": cancelled,
 		"lost": false, "lost_to": "", "keep": 0, "alive": true}
@@ -790,6 +813,16 @@ func _read(now: Variant) -> Dictionary:
 		var a: Dictionary = _parse(id, _held[id])
 		if not a.is_empty():
 			acts[id] = a
+	# A start with counter k ENDS the same sender's starts with counter k -
+	# LIVE_STARTS or less, at its own instant (cancelling one not yet begun).
+	for mine_key: String in acts:
+		var old: Dictionary = acts[mine_key]
+		for other: String in acts:
+			var newer: Dictionary = acts[other]
+			if String(newer["by"]) == String(old["by"]) and int(newer["n"]) >= int(old["n"]) + LIVE_STARTS:
+				old["end"] = mini(int(old["end"]), int(newer["t"]))
+				if int(newer["t"]) <= int(old["at"]):
+					old["cancelled"] = true
 	var order: Array = acts.keys()
 	order.sort_custom(func(x: String, y: String) -> bool:
 		var ax: int = int((acts[x] as Dictionary)["at"])
@@ -854,7 +887,7 @@ func _roster_of(a: Dictionary, t_max: Variant) -> Array:
 func _state_of(a: Dictionary) -> String:
 	if _roster_of(a, null).has(_me):
 		return "joined"
-	if _declined.has(String(a["id"])) or not ((a["events"] as Dictionary).get(_me, []) as Array).is_empty():
+	if _declined.has(String(a["key"])) or not ((a["events"] as Dictionary).get(_me, []) as Array).is_empty():
 		return "left"
 	return "offered"
 
@@ -864,16 +897,23 @@ func _mine(a: Dictionary) -> bool:
 	return String(a["by"]) == _me or _roster_of(a, null).has(_me)
 
 
-## The acts that are lost at `now` and this phone's: act id -> {"act", "by",
-## "to", "reason"}.
+## The acts that are lost at `now` and this phone's: act key -> {"act", "by",
+## "to", "to_by", "reason"}.
 func _lost_mine(now: Variant) -> Dictionary:
 	var out: Dictionary = {}
 	var snap: Dictionary = _read(now)
 	for id: String in (snap["order"] as Array):
 		var a: Dictionary = (snap["acts"] as Dictionary)[id]
 		if bool(a["lost"]) and bool(a["alive"]) and _mine(a):
-			out[id] = {"act": id, "by": String(a["by"]), "to": String(a["lost_to"]), "reason": REASON_LOST}
+			out[id] = _lost_row(snap, a)
 	return out
+
+
+## One lost act as the readers give it: its id and starter, the id and starter of
+## the act that outranked it.
+func _lost_row(snap: Dictionary, a: Dictionary) -> Dictionary:
+	var to: Dictionary = (snap["acts"] as Dictionary)[String(a["lost_to"])]
+	return {"act": String(a["id"]), "by": String(a["by"]), "to": String(to["id"]), "to_by": String(to["by"]), "reason": REASON_LOST}
 
 
 ## The first act in `after` that is not in `before`; {} for none.
@@ -909,15 +949,18 @@ func results(now: Variant = null) -> Dictionary:
 	return (a["reports"] as Dictionary).duplicate(true) if not a.is_empty() else {}
 
 
-## The acts that are lost at `now`, still held: [{"act", "by", "to", "reason",
-## "mine"}], in order: the one that outranked each is "to".
+## The acts that are lost at `now`, still held: [{"act", "by", "to", "to_by",
+## "reason", "mine"}], in order: the one that outranked each is "to" (its id) and
+## "to_by" (its starter).
 func lost(now: Variant = null) -> Array:
 	var out: Array = []
 	var snap: Dictionary = _read(now)
 	for id: String in (snap["order"] as Array):
 		var a: Dictionary = (snap["acts"] as Dictionary)[id]
 		if bool(a["lost"]) and bool(a["alive"]):
-			out.append({"act": id, "by": String(a["by"]), "to": String(a["lost_to"]), "reason": REASON_LOST, "mine": _mine(a)})
+			var row: Dictionary = _lost_row(snap, a)
+			row["mine"] = _mine(a)
+			out.append(row)
 	return out
 
 
@@ -960,7 +1003,7 @@ func tick(now: Variant) -> Dictionary:
 	if _num(now) != null:
 		_prune(float(_num(now)))
 	var cur: Dictionary = _cur(now)
-	var id: String = String(cur["id"]) if not cur.is_empty() else ""
+	var id: String = String(cur["key"]) if not cur.is_empty() else ""
 	if id != _tick_act:
 		_tick_act = id
 		_said = -1
@@ -1091,17 +1134,18 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 	if act == "":
 		out["reason"] = "no act id could be made"
 		return out
+	var key: String = key_of(act, _me)
 	# An act that outranks this one and would still be on holds the room.
 	var end_z: int = at + (len_ms if len_ms != -1 else MAX_LEN_MS)
 	var snap: Dictionary = _read(now)
 	for xid: String in (snap["survivors"] as Array):
 		var x: Dictionary = (snap["acts"] as Dictionary)[xid]
-		var before: bool = int(x["at"]) < at or (int(x["at"]) == at and xid < act)
+		var before: bool = int(x["at"]) < at or (int(x["at"]) == at and xid < key)
 		if before and int(x["t"]) < end_z and t_now < int(x["end"]):
 			out["reason"] = REASON_BUSY
 			return out
 	var fields: Dictionary = {"m": M_START, "v": VERSION, "by": _me, "act": act, "kind": kind, "at": at,
-		"t": t_now, "c": 1, "members": room, "args": args.duplicate(true)}
+		"t": t_now, "c": 1, "n": _start_n + 1, "members": room, "args": args.duplicate(true)}
 	if len_ms != -1:
 		fields["len_ms"] = len_ms
 	var made: Dictionary = _make(fields)
@@ -1110,6 +1154,7 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 		return out
 	var lost_before: Dictionary = _lost_mine(now)
 	_put(made["msg"])
+	_start_n += 1
 	out["ok"] = true
 	out["joined"] = true
 	out["act"] = act
@@ -1136,7 +1181,7 @@ func _new_id() -> String:
 ## its own join, when the message is a start from one of its allies.
 ## -> {"ok", "reason", "send", "offer", "joined", "lost", "declined"}: ok false,
 ## with the reason, when the held set did not change (not valid, or already held);
-## "offer" holds {"by", "kind", "act", "at"} when this phone reads the start as
+## "offer" holds {"by", "kind", "act" (its id; its starter is "by"), "at"} when this phone reads the start as
 ## its offer; "joined" says this call made this phone's join; "declined" is the
 ## reason a join it would have made was not (a shot, the gate); "lost" holds
 ## {"act", "by", "to", "reason"} when an act of this phone's is lost now and was
@@ -1172,7 +1217,7 @@ func hear(peer: String, msg: Variant, now: Variant, own: Variant = {}) -> Dictio
 	if not _put(m):
 		return _reply(false, "already held")
 	_prune(tf)
-	var act: String = String(m["act"])
+	var act: String = _key_of_msg(m)
 	if not _held.has(act):
 		return _reply(false, "forgotten")
 	var out: Dictionary = _reply(true, "")
@@ -1189,8 +1234,8 @@ func hear(peer: String, msg: Variant, now: Variant, own: Variant = {}) -> Dictio
 			else:
 				out["declined"] = why
 		var cur: Dictionary = _cur(now)
-		if not cur.is_empty() and String(cur["id"]) == act and _state_of(cur) == "offered":
-			out["offer"] = {"by": peer, "kind": String(m["kind"]), "act": act, "at": int(m["at"])}
+		if not cur.is_empty() and String(cur["key"]) == act and _state_of(cur) == "offered":
+			out["offer"] = {"by": peer, "kind": String(m["kind"]), "act": String(m["act"]), "at": int(m["at"])}
 	out["lost"] = _newly(lost_before, _lost_mine(now))
 	return out
 
@@ -1277,7 +1322,7 @@ func join_ally(peer: String, now: Variant, own: Variant = {}) -> Dictionary:
 	if why != "":
 		out["reason"] = why
 		return out
-	var made: Dictionary = _stamp(String(found["id"]), M_JOIN, {}, int(roundf(float(t))))
+	var made: Dictionary = _stamp(String(found["key"]), M_JOIN, {}, int(roundf(float(t))))
 	if not bool(made["ok"]):
 		out["reason"] = String(made["reason"])
 		return out
@@ -1311,7 +1356,7 @@ func leave(now: Variant) -> Dictionary:
 	var a: Dictionary = _cur(now)
 	if a.is_empty() or _state_of(a) == "left":
 		return _reply(false, "this phone is not in an act")
-	var id: String = String(a["id"])
+	var id: String = String(a["key"])
 	var send: Array = []
 	if _state_of(a) == "joined":
 		if t == null:
@@ -1356,7 +1401,7 @@ func stop(now: Variant) -> Dictionary:
 	var a: Dictionary = _cur(now)
 	if a.is_empty() or _state_of(a) != "joined":
 		return _reply(false, "this phone is not in an act")
-	var first: Dictionary = _mine_of(String(a["id"]), M_STOP)
+	var first: Dictionary = _mine_of(String(a["key"]), M_STOP)
 	if not first.is_empty():
 		var again_out: Dictionary = _reply(true, "")
 		again_out["at"] = int(first["at"])
@@ -1366,7 +1411,7 @@ func stop(now: Variant) -> Dictionary:
 	if ph != "counting" and ph != "running":
 		return _reply(false, REASON_CLOCK if ph == "no_clock" else "the act is over")
 	var ti: int = int(roundf(float(t)))
-	var made: Dictionary = _stamp(String(a["id"]), M_STOP, {"at": ti + STOP_LEAD_MS}, ti)
+	var made: Dictionary = _stamp(String(a["key"]), M_STOP, {"at": ti + STOP_LEAD_MS}, ti)
 	if not bool(made["ok"]):
 		return _reply(false, String(made["reason"]))
 	var out: Dictionary = _reply(true, "", _to_room(made["msg"], a["members"]))
@@ -1389,37 +1434,45 @@ func report(result: Dictionary, now: Variant) -> Dictionary:
 		return _reply(false, "the act was cancelled")
 	if ph != "running" and ph != "ended":
 		return _reply(false, "the act has not begun" if ph == "counting" else REASON_CLOCK)
-	if not _mine_of(String(a["id"]), M_REPORT).is_empty():
+	if not _mine_of(String(a["key"]), M_REPORT).is_empty():
 		return _reply(false, "already reported")
 	var bad: String = result_error(String(a["kind"]), result)
 	if bad != "":
 		return _reply(false, bad)
-	var made: Dictionary = _stamp(String(a["id"]), M_REPORT, {"result": result.duplicate(true)}, int(roundf(float(t))))
+	var made: Dictionary = _stamp(String(a["key"]), M_REPORT, {"result": result.duplicate(true)}, int(roundf(float(t))))
 	if not bool(made["ok"]):
 		return _reply(false, String(made["reason"]))
 	return _reply(true, "", _to_room(made["msg"], a["members"]))
 
 
 ## The mesh does not promise arrival or order: this phone's newest message of
-## each kind (start, join, leave, stop, report) for the act it reads as current,
-## addressed to the room, to be sent once more on the next link or pump. A
-## message heard twice changes nothing, so what was lost is repaired and nothing
-## is undone. A leave made with no clock is made now, if the clock is ready.
+## each kind (start, join, leave, stop, report) for EVERY act it has a message in
+## (the current one or not), addressed to that act's room, to be sent once more
+## on the next link or pump. A message heard twice changes nothing, so what was
+## lost is repaired and nothing is undone. A leave made with no clock is made
+## now, if the clock is ready, for its own act whatever act is current, with the
+## instant it was left at.
 func again(now: Variant) -> Dictionary:
 	var t: Variant = _num(now)
 	_see(t)
-	var a: Dictionary = _cur(now)
-	if a.is_empty():
-		return _reply(true, "")
-	var id: String = String(a["id"])
-	if _left_at.has(id) and t != null:
-		var made: Dictionary = _stamp(id, M_LEAVE, {}, int(_left_at[id]))
-		if bool(made["ok"]):
-			_left_at.erase(id)
-			_version += 1
+	if t != null:
+		var pending: Array = _left_at.keys()
+		pending.sort()
+		for key: String in pending:
+			if _held.has(key) and not ((_held[key] as Dictionary)["start"] as Dictionary).is_empty():
+				var made: Dictionary = _stamp(key, M_LEAVE, {}, int(_left_at[key]))
+				if bool(made["ok"]):
+					_left_at.erase(key)
+					_version += 1
 	var send: Array = []
-	for kind: String in SEND_ORDER:
-		var m: Dictionary = _mine_of(id, kind)
-		if not m.is_empty():
-			send.append_array(_to_room(m, a["members"]))
+	var keys: Array = _held.keys()
+	keys.sort()
+	for key: String in keys:
+		var start: Dictionary = (_held[key] as Dictionary)["start"]
+		if start.is_empty():
+			continue
+		for kind: String in SEND_ORDER:
+			var m: Dictionary = _mine_of(key, kind)
+			if not m.is_empty():
+				send.append_array(_to_room(m, start["members"]))
 	return _reply(true, "", send)

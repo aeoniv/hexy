@@ -47,7 +47,13 @@ extends RefCounted
 ## text passes only when it is the canonical base64 of exactly that many bytes
 ## (the length and the alphabet the signing gives), and a "pk" also only when it
 ## parses as a public key. Anything else of that length, under those names or any
-## other, is refused as before. So a signed message can be checked whole.
+## other, is refused as before. So a signed message can be checked whole. The
+## signature's BYTES are shape-checked only (canonical base64 of 256 bytes): the
+## signature is verified by the session that owns the message, not here.
+## ONE AGGREGATE BOUND. Besides the per-value limits, without an allowance a
+## value is refused when its text, as the exchanges serialize it (JSON.stringify,
+## UTF-8 bytes) with the envelope fields "pk" and "sg" taken out, is longer than
+## MAX_BYTES (1536): many short values cannot add up to a picture or a sound.
 ##
 ## THE TWO NAMED EXCEPTIONS are never guessed from a value. The caller passes
 ## an allowance, built with allowance(): its kind ("song" or "shot") and the ids
@@ -79,6 +85,10 @@ const MAX_NUMBERS := 12
 ## A text longer than this many characters is refused (the coordinator's number;
 ## see above).
 const MAX_TEXT := 256
+## The aggregate bound, in bytes of the serialized value without its envelope
+## fields (chosen here, sa1d-fix.md section 4): six times MAX_TEXT, over what any
+## act message, wallet entry or match wish holds.
+const MAX_BYTES := 1536
 ## The signed envelope's fields (see above): "pk" is 294 bytes, 392 characters of
 ## base64; "sg" is Tangle.SIG_BYTES (256) bytes, 344 characters.
 const FIELD_PK := "pk"
@@ -169,7 +179,35 @@ static func _value_class(t: int) -> String:
 ## id of the phone it goes to ("" for a journal entry, or when there is none).
 ## `allow` is allowance()'s answer ({} for none).
 static func refusal(value: Variant, dest: String = "", allow: Variant = {}) -> String:
-	return _walk(value, "", 0, _permit(dest, allow))
+	var permit: Array = _permit(dest, allow)
+	var why: String = _walk(value, "", 0, permit)
+	if why != "" or not permit.is_empty():
+		return why
+	var size: int = JSON.stringify(_bare(value, 0)).to_utf8_buffer().size()
+	if size > MAX_BYTES:
+		return "the value is %d bytes serialized without its envelope, more than %d" % [size, MAX_BYTES]
+	return ""
+
+
+## `value` with the envelope fields "pk" and "sg" that are what they claim to be
+## taken out, at any depth (a copy; the walk has judged every other part).
+static func _bare(value: Variant, depth: int) -> Variant:
+	if depth > MAX_DEPTH:
+		return null
+	if value is Dictionary:
+		var out: Dictionary = {}
+		for k: Variant in (value as Dictionary):
+			var v: Variant = (value as Dictionary)[k]
+			if k is String and (String(k) == FIELD_PK or String(k) == FIELD_SG) and _envelope_ok(String(k), v):
+				continue
+			out[k] = _bare(v, depth + 1)
+		return out
+	if value is Array:
+		var a: Array = []
+		for v: Variant in (value as Array):
+			a.append(_bare(v, depth + 1))
+		return a
+	return value
 
 
 static func is_clean(value: Variant, dest: String = "", allow: Variant = {}) -> bool:

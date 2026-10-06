@@ -21,6 +21,14 @@ extends SceneTree
 ## seeded orders with duplicates: every reader is equal on every phone, at three
 ## instants. The three counterexamples of the second check each have a case with
 ## its numbers.
+##
+## The fourth round (sa1d): no eviction by arrival (the bound is two signed
+## counters: _test_live_starts), an act is its id and its starter
+## (_test_key_binding), again() repairs every act (_test_again_every_act), and the
+## property has a second form on a FROZEN CORPUS: run 1 is recorded (every message
+## any phone made, and each hearing of it with its instant); run 2 is fresh
+## phones with the same keys that make nothing and hear the corpus, each in its
+## own seeded order with duplicates (_replay): every reader equal to run 1's.
 
 const Act := preload("res://scripts/logic/mesh/act_session.gd")
 const Beat := preload("res://scripts/logic/mesh/beat.gd")
@@ -32,7 +40,7 @@ const Keys := preload("res://tests/mesh/support/keys.gd")
 const SRC := "res://scripts/logic/mesh/act_session.gd"
 
 ## Keys a message of an act may carry, at any depth (everything else is a leak).
-const WIRE_KEYS: Array[String] = ["m", "v", "by", "act", "kind", "at", "t", "c", "members", "args", "len_ms", "pk", "sg",
+const WIRE_KEYS: Array[String] = ["m", "v", "by", "act", "of", "n", "kind", "at", "t", "c", "members", "args", "len_ms", "pk", "sg",
 	"result", "on_beat", "judged", "spread_us", "covered", "period_ms", "track"]
 ## Names a motion stream or a position would be carried under.
 const MOTION_NAMES: Array[String] = ["step", "accel", "gyro", "position", "velocity", "motion", "stream", "times", "sample"]
@@ -88,7 +96,7 @@ class Router extends RefCounted:
 		var dst: Dictionary = phones[String(row["to"])]
 		var at: Variant = nows[String(dst["id"])] if nows.has(String(dst["id"])) else now
 		var r: Dictionary = dst["s"].hear(String(row["from"]), (row["msg"] as Dictionary).duplicate(true), at, dst.get("own", {}))
-		heard.append({"by": dst["id"], "m": String((row["msg"] as Dictionary)["m"]), "from": String(row["from"]), "r": r})
+		heard.append({"by": dst["id"], "m": String((row["msg"] as Dictionary)["m"]), "from": String(row["from"]), "r": r, "at": at, "msg": (row["msg"] as Dictionary).duplicate(true)})
 		put(String(dst["id"]), r)
 		return r
 
@@ -129,6 +137,7 @@ class Router extends RefCounted:
 
 
 var failures: int = 0
+var failed: Array = []
 var checks: int = 0
 var phones: Dictionary = {}
 var router: Router = Router.new()
@@ -140,6 +149,7 @@ func check(ok: bool, label: String) -> void:
 		print("PASS: ", label)
 	else:
 		failures += 1
+		failed.append(label)
 		print("FAIL: ", label)
 
 
@@ -158,16 +168,22 @@ func _initialize() -> void:
 	_test_consent()
 	_test_one_stop()
 	_test_counter_bound()
+	_test_live_starts()
+	_test_key_binding()
+	_test_start_size()
 	_test_shot_gates()
 	_test_shot_record()
 	_test_leave_without_clock()
 	_test_song_and_late_join()
 	_test_end_and_cancel()
 	_test_again()
+	_test_again_every_act()
 	_test_allies_as_data()
 	_test_exact_args()
 	_test_convergence()
 	_test_source()
+	for label: String in failed:
+		print("FAILED AGAIN: ", label)
 	print("--- %d checks, %d failed, %d ms ---" % [checks, failures, Time.get_ticks_msec()])
 	quit(1 if failures > 0 else 0)
 
@@ -258,10 +274,23 @@ func _kinds() -> Array:
 ## it); the session's own spelling and signature. Returned as the wire has it.
 func _forge(key: CryptoKey, fields: Dictionary) -> Dictionary:
 	var m: Dictionary = fields.duplicate(true)
+	if String(m.get("m", "")) != "act_start" and not m.has("of"):
+		m["of"] = _starter_of(String(m.get("act", "")), String(m.get("by", "")))
 	m["pk"] = Tangle.public_of(key)
 	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, Act._digest(m), key)
 	m["sg"] = Marshalls.raw_to_base64(sig)
 	return JSON.parse_string(JSON.stringify(m))
+
+
+## The starter of act id `act` among the phones made so far (the first whose
+## held set has it), `fallback` when none holds it: a hand-made join or stop names
+## the act by its id and this starter ("of"), as a phone's own would.
+func _starter_of(act: String, fallback: String) -> String:
+	for id: String in phones:
+		for key: String in (phones[id]["s"] as Object)._held:
+			if key.begins_with(act + ":"):
+				return key.substr(act.length() + 1)
+	return fallback
 
 
 func _wire(msg: Dictionary) -> Dictionary:
@@ -289,7 +318,7 @@ func _msg_to(result: Dictionary, to_id: String) -> Dictionary:
 
 ## The fields of a start by `by_id` (a forged one is made of these).
 func _start_fields(by_id: String, act: String, kind: String, at: int, t: int, members: Array, args: Dictionary) -> Dictionary:
-	return {"m": "act_start", "v": 2, "by": by_id, "act": act, "kind": kind, "at": at, "t": t, "c": 1, "members": members, "args": args}
+	return {"m": "act_start", "v": 2, "by": by_id, "act": act, "kind": kind, "at": at, "t": t, "c": 1, "n": 1, "members": members, "args": args}
 
 
 ## What a receiver reads of the act it holds, as one comparable value.
@@ -901,7 +930,7 @@ func _test_replay_and_time() -> void:
 	var second: Dictionary = b["s"].hear(String(a["id"]), msg, 104000)
 	check(bool(first["ok"]) and not bool(second["ok"]) and second["reason"] == "already held" and b["s"].current()["act"] == s["act"], "replay: the same start heard twice changes nothing the second time, the act is the first")
 	# an act id is remembered as long as the act is held; no count, and a start is refused by time
-	check(not (b["s"].get_script() as GDScript).get_script_constant_map().has("SEEN_MAX") and b["s"]._held.has(s["act"]), "replay: the act is held with its messages; there is no fixed count of acts remembered")
+	check(not (b["s"].get_script() as GDScript).get_script_constant_map().has("SEEN_MAX") and b["s"]._held.has(Act.key_of(String(s["act"]), String(a["id"]))), "replay: the act is held with its messages; there is no fixed count of acts remembered")
 	var late: Dictionary = b["s"].hear(String(a["id"]), msg, 110001)
 	check(not bool(late["ok"]) and late["reason"] == "stale", "replay: once its instant is more than 5 s past, a copy of the start is refused by time (%s)" % String(late["reason"]))
 	# the room's clock: a phone that cannot read it hears nothing
@@ -1031,7 +1060,7 @@ func _test_competing_starts() -> void:
 			var told: bool = false
 			for h: Dictionary in router.heard:
 				if String(h["by"]) == String(loser["id"]) and not (h["r"]["lost"] as Dictionary).is_empty():
-					told = (h["r"]["lost"] as Dictionary) == {"act": loser_id, "by": loser["id"], "to": winner_id, "reason": Act.REASON_LOST}
+					told = (h["r"]["lost"] as Dictionary) == {"act": loser_id, "by": loser["id"], "to": winner_id, "to_by": winner["id"], "reason": Act.REASON_LOST}
 			if told and (loser["s"].lost(100100) as Array).size() == 1:
 				lost_told += 1
 			var states: Array = [p["s"].current(100100)["state"], q["s"].current(100100)["state"], r["s"].current(100100)["state"]]
@@ -1143,7 +1172,7 @@ func _test_consent() -> void:
 	check(bool(sa["ok"]) and bool(ss["ok"]) and ss["at"] == 102000 and sa["at"] == 105000, "consent: A counts down its own rhythm (105000); a stranger starts a shot, earlier (102000)")
 	var heard: Array = _deliver(s_phone, ss, 100100)
 	var ra: Dictionary = _answer(heard, a, "act_start")
-	check(bool(ra["ok"]) and not bool(ra["joined"]) and not (ra["offer"] as Dictionary).is_empty() and ra["lost"] == {"act": sa["act"], "by": a["id"], "to": ss["act"], "reason": Act.REASON_LOST},
+	check(bool(ra["ok"]) and not bool(ra["joined"]) and not (ra["offer"] as Dictionary).is_empty() and ra["lost"] == {"act": sa["act"], "by": a["id"], "to": ss["act"], "to_by": s_phone["id"], "reason": Act.REASON_LOST},
 		"consent: A, who never joined the stranger's acts, is not put in its shot: it holds it as an offer, and reads its own act as lost to it")
 	var recording: bool = false
 	for t: int in [100100, 101999, 102000, 102001, 103000, 110000, 200000]:
@@ -1267,11 +1296,132 @@ func _test_counter_bound() -> void:
 	var made: int = 0
 	var last: Dictionary = {}
 	for i in 40:
-		last = a["s"]._stamp(act, "act_join", {}, 100300 + i)
+		last = a["s"]._stamp(Act.key_of(act, String(a["id"])), "act_join", {}, 100300 + i)
 		if bool(last["ok"]):
 			made += 1
 	check(made == Act.MAX_COUNTER - 1 and not bool(last["ok"]) and String(last["reason"]) == "this phone has said all it may in this act",
 		"counter: and a phone's own calls stop making messages at counter 32 (%d made after its start, the rest refused)" % made)
+
+
+## A start's fields for act `act` by phone `by` (key index `ki`), made at `t`,
+## with start counter `n`: a rhythm for `t` + 5000, to `room`.
+func _rhythm_start(ki: int, act: String, t: int, n: int, room: Array, extra: Dictionary = {}) -> Dictionary:
+	var f: Dictionary = _start_fields(_id(ki), act, "rhythm", t + 5000, t, room, {"period_ms": 600})
+	f["n"] = n
+	f.merge(extra)
+	return _forge(Keys.key(ki), f)
+
+
+## NO EVICTION BY ARRIVAL. Memory is bounded by two signed counters, the same on
+## every phone: a sender's start counter ends its starts four behind, whatever
+## order they came in; and nothing is dropped for how many came.
+func _test_live_starts() -> void:
+	_reset()
+	var a: Dictionary = _phone(0)
+	var room: Array = _sorted([_id(0), _id(1), _id(2)])
+	check(Act.LIVE_STARTS == 4 and not (Act as GDScript).get_script_constant_map().has("MAX_ACTS"), "live starts: four live starts a sender; the count-of-acts guard is gone")
+	# the 5th live start of one sender ends its 1st, on every phone, in both orders
+	var starts: Array = []
+	for n in range(1, 6):
+		starts.append(_rhythm_start(0, _aid(n), 100000 + 10 * n, n, room))
+	var fwd: Object = Act.new(Keys.key(2), [])
+	var rev: Object = Act.new(Keys.key(2), [])
+	for m: Dictionary in starts:
+		fwd.hear(a["id"], m, 100100)
+	for i in range(starts.size() - 1, -1, -1):
+		rev.hear(a["id"], starts[i], 100100)
+	var four: Object = Act.new(Keys.key(2), [])
+	for m: Dictionary in starts.slice(0, 4):
+		four.hear(a["id"], m, 100100)
+	var key1: String = Act.key_of(_aid(1), a["id"])
+	var ends_fwd: Dictionary = (fwd._read(100100)["acts"] as Dictionary)[key1]
+	var ends_rev: Dictionary = (rev._read(100100)["acts"] as Dictionary)[key1]
+	var ends_four: Dictionary = (four._read(100100)["acts"] as Dictionary)[key1]
+	check(int(ends_fwd["end"]) == 100050 and bool(ends_fwd["cancelled"]) and int(ends_rev["end"]) == 100050 and bool(ends_rev["cancelled"]), "live starts: the 5th start (made at 100050) ends the 1st at 100050, which is before its instant 105000: cancelled, on both receivers, in either order")
+	check(int(ends_four["end"]) > 100050 and not bool(ends_four["cancelled"]), "live starts: with only four starts the 1st is live (ends at %d)" % int(ends_four["end"]))
+	check(_readers(fwd) == _readers(rev) and fwd.held_keys().size() == 5 and fwd.current(100100)["act"] == _aid(5), "live starts: every reader equal in both orders, all five starts held, the 5th is the act held (%s)" % str(fwd.current(100100).get("act", "")))
+	# the check's counterexample: 64 filler starts from one sender and an orphan stop; the stop's act is the same either way
+	var filler: Array = []
+	for n in range(1, 65):
+		filler.append(_rhythm_start(1, "%032x" % (1000 + n), 100000, n, room, {"at": 106000}))
+	var x_start: Dictionary = _rhythm_start(0, _aid(500), 100000, 1, room)
+	var x_stop: Dictionary = _forge(Keys.key(0), {"m": "act_stop", "v": 2, "by": a["id"], "act": _aid(500), "of": a["id"], "t": 100100, "c": 2, "at": 100600})
+	var first: Object = Act.new(Keys.key(2), [])
+	var second: Object = Act.new(Keys.key(2), [])
+	var tail_one: Array = [x_stop, x_stop, x_start, x_start]
+	var tail_two: Array = [x_start, x_start, x_stop, x_stop]
+	for m: Dictionary in filler:
+		first.hear(_id(1), m, 100200)
+		first.hear(_id(1), m, 100200)
+		second.hear(_id(1), m, 100200)
+		second.hear(_id(1), m, 100200)
+	for m: Dictionary in tail_one:
+		first.hear(_id(0), m, 100200)
+	for m: Dictionary in tail_two:
+		second.hear(_id(0), m, 100200)
+	check(first.held_keys().size() == 66 and second.held_keys().size() == 66 and first.held_keys() == second.held_keys(), "live starts: 64 filler starts from one sender evict nothing: both receivers hold all 66 messages (%d, %d)" % [first.held_keys().size(), second.held_keys().size()])
+	check(_readers(first) == _readers(second) and first.current(100200)["act"] == _aid(500) and bool(first.current(100200)["cancelled"]) and int(first.current(100200)["end_at"]) == 100600,
+		"live starts: and X's stop counts in either order: both read X cancelled with end 100600, the same as each other")
+
+
+## AN ACT IS ITS ID AND ITS STARTER. A join given to one starter's act is never
+## read into another's, so no phone can be put in a shot it did not judge.
+func _test_key_binding() -> void:
+	_reset()
+	var a: Dictionary = _phone(0, [], [_aid(40)])
+	var b: Dictionary = _phone(1, [_id(0)], [], OWN_BAD)
+	var c: Dictionary = _phone(2)
+	var room: Array = _members([a, b, c])
+	var rhythm: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600})
+	var to_b: Dictionary = _msg_to(rhythm, b["id"])
+	# C's shot, made with the SAME act id and a signature that may well be smaller
+	var shot: Dictionary = _forge(Keys.key(2), _start_fields(c["id"], _aid(40), "shot", 102000, 100000, room, {}))
+	var receivers: Array = []
+	for steps: Array in [[[a["id"], to_b], [c["id"], shot]], [[c["id"], shot], [a["id"], to_b]]]:
+		var rb: Object = Act.new(Keys.key(1), [_id(0)])
+		for step: Array in steps:
+			rb.hear(String(step[0]), step[1], 100100, OWN_BAD)
+		receivers.append(rb)
+	check(_readers(receivers[0]) == _readers(receivers[1]) and (receivers[0].held_keys() as Array).size() == 3, "key: two starts with one id from two senders are two acts: both orders hold the same three messages and read the same (%d)" % (receivers[0].held_keys() as Array).size())
+	var rb0: Object = receivers[0]
+	check(rb0.current(102500)["by"] == c["id"] and rb0.current(102500)["kind"] == "shot" and rb0.roster_at(102000, 102500) == [c["id"]] and not (rb0.roster(102500) as Array).has(b["id"]),
+		"key: B joined A's rhythm, not C's shot: the shot's record at 102000 is C alone (%s)" % str(rb0.roster_at(102000, 102500)))
+	check(not bool(rb0.records(102500)) and rb0.phase(102500) == "offered", "key: B, whose clock fails the gate, is not recording the shot at 102500: it is only offered it (%s)" % rb0.phase(102500))
+	var lost_rows: Array = rb0.lost(102500)
+	check(lost_rows.size() == 1 and lost_rows[0]["by"] == a["id"] and lost_rows[0]["act"] == _aid(40) and lost_rows[0]["to_by"] == c["id"], "key: and A's rhythm is the act lost to C's shot, named by its starter too (%s)" % str(lost_rows))
+	# a join that names the starter binds to that starter's act only
+	var join_b: Dictionary = _forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": _aid(40), "of": a["id"], "t": 100100, "c": 1})
+	var fresh: Object = Act.new(Keys.key(0), [])
+	fresh.hear(c["id"], shot, 100100)
+	fresh.hear(b["id"], join_b, 100100)
+	check(fresh.roster_at(102000, 102500) == [c["id"]] and (fresh.held_keys() as Array).size() == 2, "key: B's join of A's act, heard beside C's shot, is held (2 messages) and C's shot does not count it")
+	# a repeat of the same start (same key, same sender) changes nothing
+	var repeat: Dictionary = fresh.hear(c["id"], shot, 100200)
+	check(not bool(repeat["ok"]) and repeat["reason"] == "already held", "key: a second start with the same key from the same sender changes nothing")
+	# a start has a start counter and the others name the starter, or they are not messages
+	var no_n: Dictionary = _start_fields(_id(0), _aid(41), "rhythm", 105000, 100000, room, {"period_ms": 600})
+	no_n.erase("n")
+	var no_of: Dictionary = join_b.duplicate()
+	no_of.erase("of")
+	check(Act.message_error(_forge(Keys.key(0), no_n)) == "not an act message" and Act.message_error(no_of) == "not an act message" and Act.message_error(_forge(Keys.key(1), {"m": "act_join", "v": 2, "by": b["id"], "act": _aid(40), "of": "not an id", "t": 100100, "c": 1})) == "not an act message",
+		"key: a start with no start counter, a join with no starter or one that is not an id are no message of an act")
+
+
+## The biggest start a room can send passes the boundary check whole (its
+## serialized text is under Clean's aggregate bound).
+func _test_start_size() -> void:
+	var ids: Array = [_id(0)]
+	for i in 15:
+		ids.append("%064x" % (i + 1))
+	ids.sort()
+	var f: Dictionary = _start_fields(_id(0), _aid(77), "song", 105000, 100000, ids, {"track": TRACK})
+	f["len_ms"] = Act.MAX_LEN_MS
+	var big: Dictionary = _forge(Keys.key(0), f)
+	var bare: Dictionary = big.duplicate()
+	bare.erase("pk")
+	bare.erase("sg")
+	var size: int = JSON.stringify(bare).to_utf8_buffer().size()
+	check(Act.message_error(big) == "" and Clean.refusal(big) == "" and size < Clean.MAX_BYTES, "size: a start for sixteen Hexys with a song and a length is %d bytes without its envelope, under Clean's %d, and passes whole" % [size, Clean.MAX_BYTES])
 
 
 func _shot_room(own_a: Dictionary = OWN_OK) -> Array:
@@ -1641,6 +1791,38 @@ func _test_again() -> void:
 	check((fresh["s"].again(100000)["send"] as Array).is_empty(), "again: a phone with no act says nothing")
 
 
+## again() repairs EVERY act this phone has a message in, not only the current
+## one: the pending leave of an act that is no longer current is sent with the
+## instant it was made at.
+func _test_again_every_act() -> void:
+	_reset()
+	var a: Dictionary = _phone(0, [], [_aid(60), _aid(61)])
+	var b: Dictionary = _phone(1, [_id(0)])
+	var c: Dictionary = _phone(2, [_id(0)])
+	var room: Array = _members([a, b, c])
+	var x: Dictionary = a["s"].start("rhythm", _clock(100000), room, {"period_ms": 600}, {}, -1, 3000)
+	_deliver(a, x, 100050)
+	b["s"].tick(101500)
+	var gone: Dictionary = b["s"].leave(null)
+	check(bool(gone["ok"]) and (gone["send"] as Array).is_empty() and b["s"].phase(null) == "left", "every act: B leaves X with no clock (its last instant 101500): nothing to send yet")
+	# X ends at 108000; A makes Y after it: Y is the act B reads as current
+	var y: Dictionary = a["s"].start("rhythm", _clock(109000), room, {"period_ms": 600}, {}, -1, 3000)
+	_deliver(a, y, 109050)
+	check(b["s"].current(109100)["act"] == _aid(61) and b["s"].phase(109100) == "counting", "every act: B hears Y and joins it: Y is the current act, X is not")
+	var told: Dictionary = b["s"].again(109200)
+	var leaves: Array = (told["send"] as Array).filter(func(i: Dictionary) -> bool: return String((i["msg"] as Dictionary)["m"]) == "act_leave")
+	check(leaves.size() == 2 and int((leaves[0]["msg"] as Dictionary)["t"]) == 101500 and String((leaves[0]["msg"] as Dictionary)["act"]) == _aid(60) and String((leaves[0]["msg"] as Dictionary)["of"]) == String(a["id"]),
+		"every act: again() with Y current delivers X's leave (two rows, to A and C) with the saved instant 101500, naming X by its id and A as its starter")
+	var kinds_by_act: Dictionary = {}
+	for item: Dictionary in told["send"]:
+		var m: Dictionary = item["msg"]
+		kinds_by_act[String(m["act"]) + String(m["m"])] = true
+	check(kinds_by_act.has(_aid(60) + "act_join") and kinds_by_act.has(_aid(61) + "act_join") and kinds_by_act.has(_aid(60) + "act_leave"), "every act: and it says again B's join of X and of Y, each for its own act")
+	var heard: Array = _deliver(b, told, 109210)
+	check(_answer(heard, a, "act_leave").get("reason", "x") == "" and not (b["s"]._left_at as Dictionary).has(Act.key_of(_aid(60), String(a["id"]))), "every act: A takes X's leave as new, and B has nothing pending (%s)" % str(_answer(heard, a, "act_leave").get("reason", "")))
+	check((b["s"].again(109300)["send"] as Array).filter(func(i: Dictionary) -> bool: return String((i["msg"] as Dictionary)["m"]) == "act_leave").size() == 2, "every act: the made leave is among what B says again later (once, for X)")
+
+
 func _test_allies_as_data() -> void:
 	_reset()
 	var ids: Array = [_id(1), _id(2), _id(0)]
@@ -1843,7 +2025,7 @@ func _run(plan: Dictionary, delivery_seed: int) -> Dictionary:
 	var readers: Array = []
 	for i in n:
 		readers.append(_readers(ps[i]["s"]))
-	return {"readers": readers, "made": made}
+	return {"readers": readers, "made": made, "log": router.heard.duplicate(), "ps": ps}
 
 
 ## Which reader first differs between two runs of one script: "" for none.
@@ -1857,16 +2039,72 @@ func _first_difference(a: Array, b: Array) -> String:
 	return ""
 
 
-## THE PROPERTY (section 6 of the task). 200 seeded scripts; each is run twice, the
-## messages of each run delivered in a different seeded order with duplicates; on
-## every phone every reader, at three instants, must be equal between the two
-## runs. A failure prints the seed.
+## Run 2 of the frozen corpus: fresh phones with run 1's keys, allies and own
+## readings, that MAKE NOTHING. Each is handed what run 1's phone itself made and
+## held (its own messages, and its two local facts: an offer it declined, a leave
+## it made with no clock), then hears every message run 1's phone heard, at the
+## instant it heard it, the messages of each instant in an order `order_seed`
+## picks, some twice. Returns every phone's readers.
+func _replay(plan: Dictionary, first: Dictionary, order_seed: int) -> Array:
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = order_seed
+	var readers: Array = []
+	for i in int(plan["n"]):
+		var me: String = _id(i)
+		var src: Object = (first["ps"][i] as Dictionary)["s"]
+		var ally_ids: Array = []
+		for j: int in plan["allies"][i]:
+			ally_ids.append(_id(j))
+		var fresh: Object = Act.new(Keys.key(i), ally_ids)
+		for key: String in src._held:
+			var slots: Dictionary = (src._held[key] as Dictionary)["slots"]
+			if slots.has(me):
+				var counters: Array = (slots[me] as Dictionary).keys()
+				counters.sort()
+				for c: int in counters:
+					fresh._put((slots[me] as Dictionary)[c])
+		fresh._declined = src._declined.duplicate()
+		fresh._left_at = src._left_at.duplicate()
+		var own: Dictionary = OWN_OK if bool(plan["good"][i]) else OWN_BAD
+		var entries: Array = (first["log"] as Array).filter(func(h: Dictionary) -> bool: return String(h["by"]) == me)
+		var k: int = 0
+		while k < entries.size():
+			var end: int = k
+			while end < entries.size() and entries[end]["at"] == entries[k]["at"]:
+				end += 1
+			var group: Dictionary = {}
+			for h: Dictionary in entries.slice(k, end):
+				group[str((h["msg"] as Dictionary)["sg"]) + String(h["from"])] = h
+			var deck: Array = group.values()
+			for h: Dictionary in group.values():
+				if rng.randf() < 0.3:
+					deck.append(h)
+			for x in range(deck.size() - 1, 0, -1):
+				var y: int = rng.randi_range(0, x)
+				var tmp: Variant = deck[x]
+				deck[x] = deck[y]
+				deck[y] = tmp
+			for h: Dictionary in deck:
+				fresh.hear(String(h["from"]), (h["msg"] as Dictionary).duplicate(true), h["at"], own)
+			k = end
+		readers.append(_readers(fresh))
+	return readers
+
+
+## THE PROPERTY, in two forms. 200 seeded scripts; each is run twice, the messages
+## of each run delivered in a different seeded order with duplicates (the live
+## form: phones answer as they hear, so replies and repairs are in it), and run 1
+## is then FROZEN as a corpus and heard by fresh phones that make nothing, each
+## in its own seeded order with duplicates (the replay). On every phone every
+## reader, at three instants, must be equal in all three. A failure prints the seed.
 func _test_convergence() -> void:
 	var started: int = Time.get_ticks_msec()
 	var bad: Array = []
+	var bad_frozen: Array = []
 	var shown: int = 0
 	var seen: Dictionary = {"scripts_with_start": 0, "lost": 0, "cancelled": 0, "results": 0, "left": 0, "left_blind": 0, "stops": 0, "joined_two": 0, "shot": 0, "offered": 0}
 	var held_total: int = 0
+	var heard_total: int = 0
 	for i in SCRIPTS:
 		var plan: Dictionary = _plan(1000 + i)
 		var one: Dictionary = _run(plan, 7 * (1000 + i) + 1)
@@ -1877,6 +2115,13 @@ func _test_convergence() -> void:
 			if shown < 3:
 				shown += 1
 				print("FAIL: convergence seed %d: %s" % [1000 + i, diff])
+		var frozen: String = _first_difference(one["readers"], _replay(plan, one, 13 * (1000 + i) + 3))
+		if frozen != "":
+			bad_frozen.append(1000 + i)
+			if shown < 3:
+				shown += 1
+				print("FAIL: frozen corpus seed %d: %s" % [1000 + i, frozen])
+		heard_total += (one["log"] as Array).size()
 		var made: Dictionary = one["made"]
 		if int(made["starts"]) > 0:
 			seen["scripts_with_start"] += 1
@@ -1912,7 +2157,8 @@ func _test_convergence() -> void:
 		for pair: Array in [["lost", any_lost], ["cancelled", any_cancel], ["results", any_result], ["joined_two", any_two], ["shot", any_shot], ["offered", any_offer]]:
 			if bool(pair[1]):
 				seen[pair[0]] += 1
-	check(bad.is_empty(), "convergence: %d seeded scripts of three to five phones, each delivered in two different seeded orders with duplicates: every reader equal on every phone at three instants (failing seeds: %s)" % [SCRIPTS, str(bad)])
+	check(bad.is_empty(), "convergence (live): %d seeded scripts of three to five phones, each delivered in two different seeded orders with duplicates, the phones answering as they hear: every reader equal on every phone at three instants (failing seeds: %s)" % [SCRIPTS, str(bad)])
+	check(bad_frozen.is_empty(), "convergence (frozen corpus): the same %d scripts, run 1 recorded and heard again by fresh phones that make nothing, each in its own seeded order with duplicates (%d hearings): every reader equal to run 1's on every phone (failing seeds: %s)" % [SCRIPTS, heard_total, str(bad_frozen)])
 	print("convergence coverage: %s, %d messages held in all, %d ms" % [str(seen), held_total, Time.get_ticks_msec() - started])
 	check(int(seen["scripts_with_start"]) >= 150 and int(seen["lost"]) >= 20 and int(seen["cancelled"]) >= 20 and int(seen["results"]) >= 30 and int(seen["left"]) >= 20 and int(seen["left_blind"]) >= 10 and int(seen["joined_two"]) >= 80 and int(seen["shot"]) >= 10 and int(seen["offered"]) >= 20,
 		"convergence: the scripts are not empty: starts, lost acts, cancels, kept results, leaves with and without a clock, rosters of two or more, shots taken by two or more, offers (%s)" % str(seen))

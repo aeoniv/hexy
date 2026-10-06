@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_values()
 	_test_limits()
 	_test_envelope()
+	_test_aggregate()
 	_test_allowance_shape()
 	_test_song()
 	_test_shot()
@@ -240,6 +241,40 @@ func _test_envelope() -> void:
 	check(not Clean.is_clean(mixed), "envelope: the envelope does not excuse anything beside it")
 	var smuggle: Dictionary = {"pk": pk, "sg": sg, "list": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]}
 	check(not Clean.is_clean(smuggle), "envelope: nor a list of 13 numbers beside it")
+
+
+## The one aggregate bound: without an allowance, a value whose text as the
+## exchanges serialize it (JSON, UTF-8 bytes), the envelope fields "pk" and "sg"
+## taken out, is longer than 1536 bytes is refused, however short each part is.
+func _test_aggregate() -> void:
+	check(Clean.MAX_BYTES == 1536, "aggregate: the bound is 1536 bytes")
+	# a list of short texts, each well under 256 characters and no number among them
+	var texts: Array = []
+	while JSON.stringify(texts).to_utf8_buffer().size() < 1400:
+		texts.append("w".repeat(40))
+	var pad: int = Clean.MAX_BYTES - JSON.stringify(texts).to_utf8_buffer().size() - 3
+	var at_bound: Array = texts.duplicate()
+	at_bound.append("p".repeat(pad))
+	check(JSON.stringify(at_bound).to_utf8_buffer().size() == Clean.MAX_BYTES and Clean.is_clean({"m": "x", "list": []}) and Clean.is_clean(at_bound), "aggregate: a value of exactly 1536 bytes passes (%d)" % JSON.stringify(at_bound).to_utf8_buffer().size())
+	var over: Array = texts.duplicate()
+	over.append("p".repeat(pad + 1))
+	check(JSON.stringify(over).to_utf8_buffer().size() == Clean.MAX_BYTES + 1 and not Clean.is_clean(over) and Clean.refusal(over).contains("1536"), "aggregate: one byte more is refused, with the number in the sentence (%s)" % Clean.refusal(over))
+	var many: Dictionary = {}
+	for i in 160:
+		many["k%03d" % i] = "v"
+	check(not Clean.is_clean(many), "aggregate: so many short fields add up to a refusal too")
+	check(not Clean.is_clean({"deep": [over]}) and not Clean.is_clean(over, "", {}), "aggregate: at depth and with an empty allowance as well")
+	# an allowance lets the song's pieces and the shot's clips through, as before
+	check(Clean.is_clean(over, A, Clean.allowance("song", [A])) and Clean.is_clean(over, A, Clean.allowance("shot", [A])) and not Clean.is_clean(over, B, Clean.allowance("song", [A])),
+		"aggregate: with an allowance, to the phones it names, the bound does not apply; to another it does")
+	# the envelope is taken out of the count
+	var key: CryptoKey = Keys.key(0)
+	var pk: String = Tangle.public_of(key)
+	var sig: PackedByteArray = Crypto.new().sign(HashingContext.HASH_SHA256, Tangle.sha256_hex("x").hex_decode(), key)
+	var sg: String = Marshalls.raw_to_base64(sig)
+	var signed: Dictionary = {"m": "x", "body": texts, "pk": pk, "sg": sg}
+	check(JSON.stringify(signed).to_utf8_buffer().size() > Clean.MAX_BYTES + 500 and Clean.is_clean({"body": texts, "pk": pk, "sg": sg}), "aggregate: a signed value is counted without its pk and sg (it is %d bytes whole and passes)" % JSON.stringify(signed).to_utf8_buffer().size())
+	check(not Clean.is_clean({"body": over, "pk": pk, "sg": sg}), "aggregate: and the envelope does not excuse the rest")
 
 
 func _test_allowance_shape() -> void:
