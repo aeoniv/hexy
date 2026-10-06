@@ -42,10 +42,10 @@ func _full() -> void:
 	var f: Array = R.flat(R.of_tick(_full_tick()))
 	var want: Array = [0.5, 0.5, 0.75, 0.8, 0.9, 1.0,
 		0.5, 1.0, 0.5, 0.4, 1.0, 0.0,
-		0.6, 0.2, 0.9, 0.4, 0.4, 0.0]
+		0.6, 0.2, 0.9, null, 0.4, 0.0]
 	var ok: bool = f.size() == 18
 	for i in range(18):
-		ok = ok and f[i] != null and absf(float(f[i]) - float(want[i])) < 0.0001
+		ok = ok and ((f[i] == null and want[i] == null) or (f[i] != null and want[i] != null and absf(float(f[i]) - float(want[i])) < 0.0001))
 	check(ok, "full: each arc is its reading's fraction %s" % str(f))
 
 
@@ -59,7 +59,7 @@ func _absence() -> void:
 	var f: Array = R.flat(R.of_tick(t))
 	check(f[0] == null and f[1] == null and f[8] == null and f[10] == null and f[11] == null and f[13] == null,
 		"absence: no usual day, no cadence, mesh off, no charging key, a null level: absent %s" % str(f))
-	check(absf(float(f[15]) - 0.44) < 0.0001, "absence: energy is the mean of the present levels only")
+	check(f[15] == null and R.flat(R.of_tick({"energy": 0.7}))[15] == 0.7, "absence: no energy key on the tick, the energy arc absent (no mean made up); an energy key is read")
 
 
 func _live() -> void:
