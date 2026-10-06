@@ -24,7 +24,7 @@ const TILE_FEEDS: Dictionary = {
 	"prompt": ["the typed chat", "no line", "while the person types"],
 }
 
-const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon"]
+const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "addon_file"]
 const CARDS: PackedStringArray = []
 
 static func view(m: Object) -> Dictionary:
@@ -141,11 +141,18 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			STATE["open_source"] = i
 		"close_source":
 			STATE["open_source"] = -1
+		"addon_file":
+			# (ad2) The phone's own add-on files (the inbox): checked, installed; the lines come from the share.
+			m.act("addon_install_file")
 		"addon":
 			var name: String = String(a.get("name", ""))
 			var source: int = int(STATE["open_source"])
 			if source >= 0:
 				for row: Dictionary in (v["tiles"][source]["addons"] as Array):
+					if String(row.get("id", "")) == name and bool(row.get("offer", false)):
+						# (ad2) An add-on a Hexy near offers: the tap asks for it; the lines come from the share.
+						m.act("addon_request", {"hash": String(row.get("hash", ""))})
+						break
 					if String(row.get("id", "")) == name:
 						var state: String = "on" if bool(row.get("on", false)) else "off"
 						var why: String = "" if row.get("why") == null else String(row["why"])

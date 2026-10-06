@@ -21,6 +21,10 @@ const ADDONS_DIR: String = "res://addons/"
 const FOLDER_PREFIX: String = "hexy_"
 const ENTRY_FILE: String = "addon.gd"
 
+## (ad2) FOLDERS SCANNED BESIDE res://addons/: the phone's own installed
+## add-ons (addon_host.gd sets user://addons/), the same hexy_*/addon.gd shape.
+var extra_dirs: PackedStringArray = PackedStringArray()
+
 var _addons: Array[HexyAddon] = []
 var _bus: Dictionary = {}
 ## PORT CUT (s3 mesh): typed Broker (scripts/core/broker.gd, mesh) in the frozen
@@ -74,14 +78,19 @@ class GuardedBroker extends RefCounted:
 
 
 static func scan_paths() -> PackedStringArray:
+	return scan_paths_in(ADDONS_DIR)
+
+
+## (ad2) The same scan in any folder: `dir`/hexy_*/addon.gd, sorted.
+static func scan_paths_in(root: String) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
-	var dir := DirAccess.open(ADDONS_DIR)
+	var dir := DirAccess.open(root)
 	if dir == null:
 		return out
 	for folder in dir.get_directories():
 		if not folder.begins_with(FOLDER_PREFIX):
 			continue
-		var path: String = ADDONS_DIR.path_join(folder).path_join(ENTRY_FILE)
+		var path: String = root.path_join(folder).path_join(ENTRY_FILE)
 		if ResourceLoader.exists(path) or FileAccess.file_exists(path):
 			out.append(path)
 	out.sort()
@@ -97,7 +106,10 @@ func load_all(bus: Dictionary = {}) -> int:
 	_bus = bus.duplicate()
 	_broker = _bus.get("broker", null) as Object
 	var count: int = 0
-	for path in scan_paths():
+	var paths: PackedStringArray = scan_paths()
+	for d in extra_dirs:
+		paths.append_array(scan_paths_in(d))
+	for path in paths:
 		var script: Script = load(path) as Script
 		if script == null:
 			push_error("HexyAddons: %s is not a script" % path)

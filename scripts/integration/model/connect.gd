@@ -310,10 +310,11 @@ static func joined(m: Object, shown: Array[Dictionary]) -> Array:
 ## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
 ## the results are said lines in the stream, each once per act.
 static func tick(m: Object, now_ms: int) -> bool:
+	var said_addon: bool = addon_lines(m, now_ms)
 	var t: Dictionary = together(m)
 	var st: Dictionary = _state(m)
 	if t.is_empty():
-		return false
+		return said_addon
 	var phase: String = String(t.get("phase", ""))
 	if not IN_ACT.has(phase) and phase != "offered":
 		# Between acts: the next act's countdown and join are said afresh.
@@ -372,6 +373,31 @@ static func _name_of(m: Object, id: String) -> String:
 
 
 # --- the view ----------------------------------------------------------------------------
+
+## (ad2) The add-on share's lines (tick key `addon_share`: {lines: [{n, text}]}),
+## each said once, whatever face is shown: an install, a refused manifest, a
+## corrupt transfer, a retry exhaustion. A line numbered below the last said
+## (a new ring) starts the count again.
+static func addon_lines(m: Object, now_ms: int) -> bool:
+	var share: Variant = m.tick.get("addon_share")
+	if not (share is Dictionary) or not ((share as Dictionary).get("lines") is Array):
+		return false
+	var last: int = int(_state(m).get("said_addon", 0))
+	var top: int = 0
+	var said: bool = false
+	for l: Variant in (share as Dictionary)["lines"]:
+		if l is Dictionary and ((l as Dictionary).get("n") is int):
+			top = maxi(top, int(l["n"]))
+	if top < last:
+		last = 0
+	for l: Variant in (share as Dictionary)["lines"]:
+		if l is Dictionary and ((l as Dictionary).get("n") is int) and int(l["n"]) > last:
+			m.say(String((l as Dictionary).get("text", "")), now_ms)
+			said = true
+	if top != int(_state(m).get("said_addon", 0)):
+		_put(m, "said_addon", top)
+	return said
+
 
 static func _state(m: Object) -> Dictionary:
 	var d: Variant = m.get_meta(META, {})

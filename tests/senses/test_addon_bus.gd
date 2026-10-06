@@ -111,6 +111,23 @@ func _run() -> void:
 	for path in HexyAddons.scan_paths():
 		check(String(path).begins_with("res://addons/hexy_"),
 			"scan_paths only ever names res://addons/hexy_* (%s)" % path)
+	# (ad2) the same scan in the phone's own folder: hexy_*/addon.gd only, sorted.
+	var own: String = "user://t_ad2_scan"
+	for d: String in ["hexy_zz", "hexy_aa", "other", "hexy_empty"]:
+		DirAccess.make_dir_recursive_absolute(own.path_join(d))
+	for d: String in ["hexy_zz", "hexy_aa", "other"]:
+		var f := FileAccess.open(own.path_join(d).path_join("addon.gd"), FileAccess.WRITE)
+		f.store_string("extends HexyAddon\n")
+		f.close()
+	check(HexyAddons.scan_paths_in(own) == PackedStringArray([own + "/hexy_aa/addon.gd", own + "/hexy_zz/addon.gd"]),
+		"scan_paths_in finds hexy_*/addon.gd in a user folder, sorted (%s)" % str(HexyAddons.scan_paths_in(own)))
+	var bare := HexyAddons.new()
+	check(bare.extra_dirs.is_empty(), "a loader scans no extra folder unless handed one")
+	bare.free()
+	for d: String in ["hexy_zz", "hexy_aa", "other", "hexy_empty"]:
+		DirAccess.remove_absolute(own.path_join(d).path_join("addon.gd"))
+		DirAccess.remove_absolute(own.path_join(d))
+	DirAccess.remove_absolute(own)
 
 	# -- FIX 2: GuardedBroker mirrors the door table exactly --------------------
 	print("\n[ GuardedBroker: release_door, deprecated release, undeclared refusals ]")

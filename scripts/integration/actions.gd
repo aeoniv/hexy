@@ -148,6 +148,8 @@ const IDS: PackedStringArray = [
 	# (wire-b end)
 	# (ws) acts together
 	"act_start", "act_join", "act_leave", "act_stop",
+	# (ad2) an add-on from a file and from a Hexy near
+	"addon_install_file", "addon_request",
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
@@ -494,6 +496,16 @@ func _match_pumped(now_ms: int) -> void:
 				var standing: Dictionary = r.match_wish.standing(id, now_ms)
 				if bool(standing.mine) or bool(standing.theirs):
 					_match_send(r.match_wish.again(id, now_ms).send)
+
+# -- (ad2) an add-on from a file (the inbox) and from a Hexy near ---------------
+
+func _addon_act(id: String, args: Dictionary) -> Dictionary:
+	var r: Object = ring()
+	if r == null or r.get("addon_host") == null or r.addon_host.share == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	if id == "addon_install_file":
+		return r.addon_host.share.install_file()
+	return r.addon_host.share.request(String(args.get("hash", "")))
 
 # -- (ws) acts together: the taps and what the holder asks of the host ----------
 
@@ -1934,6 +1946,10 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		if wired != null:
 			return wired
 	# (wire-b end)
+	# (ad2)
+	if id == "addon_install_file" or id == "addon_request":
+		return _addon_act(id, args)
+	# (ad2 end)
 	match id:
 		# (wire-a)
 		"skill_request", "skill_confirm", "skill_refuse", "skill_retry":
@@ -2140,6 +2156,11 @@ func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
+	# (ad2) The add-on share hears this ring's mesh; its lines and offers are the key `addon_share`.
+	var rr: Object = ring()
+	if rr != null and rr.get("addon_host") != null and rr.addon_host.share != null:
+		rr.addon_host.share.bind(rr.mesh)
+		out["addon_share"] = rr.addon_host.share.view()
 	if state.get("open") is Array and (state.open as Array).size() == 6:
 		_corner(CornersScript.born(corners, true))
 	if out.get("ask") is Dictionary and not (out.ask as Dictionary).is_empty() and not asked().is_empty():
