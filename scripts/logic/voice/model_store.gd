@@ -150,6 +150,12 @@ static var weights_probes: int = 0
 static var weights_prints: int = 0
 
 
+## A pack arrived (ModelFetch, on completion): drop the kept answer so the
+## next ask probes the disk again.
+static func forget_model_check() -> void:
+	_weights_key = ""
+
+
 static func check_model_files_exist(dir_name: String) -> bool:
 	if dir_name == "":
 		return false
