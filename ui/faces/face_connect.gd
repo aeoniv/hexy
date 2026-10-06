@@ -18,7 +18,11 @@ extends "res://ui/face.gd"
 ##                 dashed when the mesh is absent (then the handle to Allow all)
 ##   shell         a touched Hexy: a dark disc over the radar, the six acts in
 ##                 one honeycomb shell (solid = the app can do it now, dim says
-##                 why in the chat), the centre closes
+##                 why in the chat), the centre closes; (ws) while this phone is
+##                 in an act together, its kind's cell is leave and, for the
+##                 starter, the next cell is stop
+##   roster        (ws) a Hexy in the current act together: a small kit hexagon
+##                 beside its mark (a reading, no word)
 ## Nothing on it is a sentence: the only words are the six on the acts.
 ## Nothing is drawn beyond the circle of radius side / 2.
 
@@ -152,6 +156,10 @@ func build(v: Dictionary) -> void:
 		_room(at, (room as Dictionary).get("who", []))
 	for mk in marks:
 		_mark(mk, at)
+	if v.get("joined") is Array:
+		for id in v["joined"]:
+			if at.has(String(id)):
+				_wish_hex(at[String(id)] + Vector2(0.0, -(MARK_UNITS + 5.0) * uu), true)
 	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
 	hex_handle(c, "dashed" if dashed else "outline", "", {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"})
 	var hw: Variant = v.get("heading_wedge")
@@ -212,7 +220,9 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
 		var at: Vector2 = shell_cell(i + 1)
-		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", "" if String(cell["act"]) == "match" else String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+		var handle: String = String(cell.get("handle", ""))
+		var word: String = handle if handle == "leave" or handle == "stop" else ("" if String(cell["act"]) == "match" else String(cell["act"]))
+		hex_handle(at, "outline" if word == handle and handle != "" else ("solid" if bool(cell["lit"]) else "dim"), word, {"do": "peer_act", "act": String(cell["act"])})
 		if String(cell["act"]) == "match":
 			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})

@@ -941,6 +941,12 @@ func stream_view(now_ms: int = -1) -> Array:
 	var picked_drop: Dictionary = Stream.pick_drop(candidates, [], _last_self_drop, _now_ms if now_ms < 0 else now_ms)
 	if not picked_drop.is_empty():
 		drops.append(picked_drop)
+	# (ws) An ally's act on offer: one drop, one accept (join), folded for this act.
+	var offer: Dictionary = _together_offer()
+	if not offer.is_empty():
+		drops.append({"id": "together:" + String(offer.act), "key": "together:" + String(offer.act), "kind": "together",
+			"text": Stream.clip("%s · %s" % [String(offer.kind), Connect._name_of(self, String(offer.by))]), "sub": [],
+			"buttons": [TOGETHER_JOIN], "fold": true})
 	# Allow all belongs to the whole screen until it is answered or folded.
 	if allow_due() and (state != 1 or String(c.get("kind", "")) != "permission"):
 		drops.append(_card_drop(Hexy.card(self), 1))
@@ -958,7 +964,26 @@ func _drop_owner(id: Variant) -> int:
 	return 0
 
 
+## (ws) The standing offer of an ally's act, {} when none or folded for this act.
+const TOGETHER_JOIN: String = "join"
+var _together_folded: Dictionary = {}
+
+
+func _together_offer() -> Dictionary:
+	var o: Variant = Connect.together(self).get("offer")
+	if not (o is Dictionary) or _together_folded.has(String((o as Dictionary).get("act", ""))):
+		return {}
+	return o
+
+
 func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
+	if String(id).begins_with("together:"):
+		var offer: Dictionary = _together_offer()
+		if offer.is_empty() or "together:" + String(offer.act) != String(id) or label != TOGETHER_JOIN:
+			return {}
+		_together_folded[String(offer.act)] = true
+		_do("act_join", {"by": String(offer.by)}, "", now_ms)
+		return {}
 	var owner: int = _drop_owner(id)
 	if owner == 0:
 		return {}
@@ -977,6 +1002,9 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 
 
 func drop_folded(id: Variant, now_ms: int) -> void:
+	if String(id).begins_with("together:"):
+		_together_folded[String(id).trim_prefix("together:")] = true
+		return
 	var owner: int = _drop_owner(id)
 	if owner == 0:
 		return

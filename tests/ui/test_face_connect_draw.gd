@@ -222,6 +222,7 @@ func _run(side: float, u: float) -> void:
 	_hollow_and_fan(side, u, tag, uu, c)
 	_rotation(side, u, tag, uu, c)
 	_bump(side, u, tag, uu, c)
+	_together(side, u, tag, uu, c)
 
 
 func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
@@ -483,3 +484,40 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (ws) The acts together on the shell: rhythm lit with the room's clock, song and shot dim with their
+## seam's reason; in an act, leave on its kind's cell, stop on the next for the starter; the roster a
+## kit hexagon beside a joined Hexy's mark; a tap on rhythm starts it.
+func _together(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
+	var rec := Rec.new()
+	var seams: Dictionary = {"song": {"ready": false, "why": "not built"}, "shot": {"ready": false, "why": "not built"}}
+	var idle: Dictionary = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
+	var m = _model({"peers": [_peer("A", 0, 1)], "nodes": [{"id": "me", "me": true}], "together": idle, "together_seams": seams,
+		"room_time": {"ready": true, "instant_ms": 5000}}, rec)
+	var f = _face(m, side, u, tag)
+	_press(m, f, _at(side, 38.0, 0.0), 100, u, tag)
+	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
+	var cells: Dictionary = {}
+	for cl in m.face_view(5)["shell"]["acts"]:
+		cells[String(cl["act"])] = cl
+	check(cells["rhythm"]["lit"] and cells["rhythm"]["handle"] == "start" and not cells["song"]["lit"] and cells["song"]["reason"] == "not built"
+		and cells["shot"]["reason"] == "not built", "[%s] rhythm lit, song and shot dim with their seam's reason" % tag)
+	_press(m, f, (acts[3]["rect"] as Rect2).get_center(), 200, u, tag)
+	check(rec.calls.size() == 1 and rec.calls[0] == ["act_start", {"kind": "rhythm"}], "[%s] a tap on rhythm starts it (%s)" % [tag, str(rec.calls)])
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge({"mesh": {"state": "on", "why": null, "allow": false}, "peers": [_peer("A", 0, 1)], "nodes": [{"id": "me", "me": true}],
+		"together": {"phase": "running", "kind": "rhythm", "by": "me", "count": null, "go": false, "roster": ["me", "A"], "offer": null, "results": {}, "why": null},
+		"together_seams": seams, "room_time": {"ready": true, "instant_ms": 9000}}, true)
+	m.update(tk, 300)
+	f.show_view(m.face_view(5), u)
+	_audit(f, tag)
+	check(_words(f) == ["learn", "pay", "leave", "stop", "shot"], "[%s] in the act: leave on rhythm, the starter's stop on the next cell (%s)" % [tag, str(_words(f))])
+	acts = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
+	_press(m, f, (acts[4]["rect"] as Rect2).get_center(), 400, u, tag)
+	_press(m, f, (acts[3]["rect"] as Rect2).get_center(), 500, u, tag)
+	check(rec.calls.size() == 3 and rec.calls[1][0] == "act_stop" and rec.calls[2][0] == "act_leave", "[%s] stop and leave are one tap each" % tag)
+	_press(m, f, c, 600, u, tag)
+	check(m.face_view(5)["joined"] == ["A"], "[%s] the roster reads on the marks" % tag)
+	var small: Array = _items(f, "poly").filter(func(it): return (it["pts"] as PackedVector2Array).size() >= 6 and _poly_centre(it).distance_to(_at(side, 38.0, 0.0)) < 9.0 * uu)
+	check(not small.is_empty(), "[%s] a joined Hexy carries a kit hexagon beside its mark" % tag)

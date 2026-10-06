@@ -145,6 +145,8 @@ const IDS: PackedStringArray = [
 	# (wire-b)
 	"cast", "birth_set",
 	# (wire-b end)
+	# (ws) acts together
+	"act_start", "act_join", "act_leave", "act_stop",
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
@@ -489,6 +491,43 @@ func _match_pumped(now_ms: int) -> void:
 				var standing: Dictionary = r.match_wish.standing(id, now_ms)
 				if bool(standing.mine) or bool(standing.theirs):
 					_match_send(r.match_wish.again(id, now_ms).send)
+
+# -- (ws) acts together: the taps and what the holder asks of the host ----------
+
+func _together_act(id: String, args: Dictionary) -> Dictionary:
+	var r: Object = ring()
+	if r == null or r.get("together") == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	match id:
+		"act_start":
+			return r.together.start(String(args.get("kind", "")), args.get("args", {}) if args.get("args") is Dictionary else {})
+		"act_join":
+			return r.together.join(String(args.get("by", "")))
+		"act_leave":
+			return r.together.leave()
+	return r.together.stop()
+
+## The act's journal entry, through the one completion route (it feeds nothing).
+func together_journal(entry: Dictionary) -> Dictionary:
+	return commit(entry, _now_ms)
+
+## Journey corner 8: a shared act happened on this phone.
+func together_happened() -> void:
+	_corner(CornersScript.shared_act(corners, true))
+
+## The starter's own cadence, steps a minute, or null: the motion telemetry's
+## steps_per_min (what locomotion.gd reads); the port fills it from no sensor yet.
+func together_cadence() -> Variant:
+	var r: Object = ring()
+	if r == null or r.senses == null:
+		return null
+	var spm: Variant = r.senses.telemetry_from_input().get("steps_per_min")
+	return spm if (spm is int or spm is float) else null
+
+## This phone's step instants on the room's clock between two instants: the
+## port holds no step stamp (held_acts.gd step() is a sustained episode), so none.
+func together_steps(_from_ms: float, _to_ms: float) -> Array:
+	return []
 
 func match_view(now_ms: int) -> Variant:
 	var r: Object = ring()
@@ -1607,6 +1646,9 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _link_state(String(args.get("peer", "")))
 		"match_tap":
 			return _match_tap(String(args.get("peer", "")))
+		# (ws) acts together: one tap each, a thin call into the holder (together.gd).
+		"act_start", "act_join", "act_leave", "act_stop":
+			return _together_act(id, args)
 		"share_send":
 			return _share_send(String(args.get("record", "")), String(args.get("peer", "")))
 		"share_keep":
