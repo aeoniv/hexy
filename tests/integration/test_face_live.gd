@@ -17,6 +17,7 @@ func _initialize() -> void:
 	_test_backend()
 	_test_readings_and_permission()
 	_test_download_words()
+	_test_habits()
 	quit(1 if failed else 0)
 
 func _screen(m: Object, sz: Vector2) -> Control:
@@ -37,6 +38,26 @@ func _feed(m: Object, fb: Object, t: int) -> void:
 	var tk: Dictionary = Fakes.nothing()
 	tk.merge(fb.call("tick_fields", 0.7), true)
 	m.update(tk, t)
+
+## The tick's habits reach 02 as one value per line (D61): null absent, else
+## the run's fraction of settings.k, 1.0 held; JSON string keys read alike.
+func _test_habits() -> void:
+	var m = ScreenModel.new()
+	m.settings["k"] = 4
+	var tk: Dictionary = Fakes.nothing()
+	tk["habits"] = {"lines": {"1": {"run": 1, "habit": false}, "2": {"run": 4, "habit": true}, "3": {"run": null, "habit": false}}, "count": 1}
+	m.update(tk, 1000)
+	_at(m, 2)
+	check(m.face_view()["habits"] == [0.25, 1.0, null, null, null, null], "02 habits from the tick %s" % str(m.face_view()["habits"]))
+	tk["habits"] = null
+	m.update(tk, 2000)
+	check(m.face_view(2)["habits"] == [null, null, null, null, null, null], "02 habits absent with no measure")
+	for n in [1, 3, 4, 5, 6, 7, 8]:
+		check(not m.face_view(n).has("habits"), "habits only on 02: face %d has none" % n)
+	tk["habits"] = {"lines": {"1": {"run": 1, "habit": false}}, "count": 0}
+	m.settings["k"] = 2
+	m.update(tk, 3000)
+	check(m.face_view(2)["habits"][0] == 0.5, "02 fraction follows a changed threshold %s" % str(m.face_view(2)["habits"][0]))
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()

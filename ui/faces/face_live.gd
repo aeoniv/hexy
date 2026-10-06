@@ -1,5 +1,8 @@
 extends "res://ui/face.gd"
-## Six readings and one opened source inside the frame's disc.
+## Six readings and one opened source inside the frame's disc. Each source
+## hexagon's six edges are its line's habit (view.habits, D61): floor(6 x the
+## run's fraction of the threshold) edges lit clockwise from the top, all six
+## when the habit is held; an absent measure is the edge ring dashed.
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 var offset: Vector2 = Vector2.ZERO
@@ -58,7 +61,14 @@ func _sources(v: Dictionary) -> void:
 		else:
 			h.mode = Hex.Mode.OUTLINED
 			h.level = float(t["level"])
+		var habits: Array = v.get("habits", [])
+		var habit: Variant = habits[i] if i < habits.size() else null
+		if habit != null:
+			h.show_edges = true
+			h.lit_edges.assign(range(floori(6.0 * clampf(float(habit), 0.0, 1.0) + 0.0001)))
 		_put(h, {"do": "source", "i": i})
+		if not items.is_empty() and items[-1]["hex"] == h:
+			items[-1]["habit"] = habit
 	var c := Hex.new()
 	c.centre = size / 2.0
 	c.size = Hex.CENTRE
@@ -100,3 +110,5 @@ func _draw() -> void:
 	for it: Dictionary in items:
 		var h: Variant = it["hex"]
 		h.draw(self)
+		if it.has("habit") and it["habit"] == null:
+			Kit.outline(self, HexHandle.shape(h.centre, h.size.x * u, h.size.y * u, u), Color(Kit.ACCENT, 0.3), Kit.W_EDGE * u, 4.0 * u, 3.0 * u)
