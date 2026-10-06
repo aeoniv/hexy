@@ -15,12 +15,15 @@ extends SceneTree
 ##   access    five permission cells: unasked leads to Allow all once, refused says where and opens Android's page
 ##   held      add-ons, downloads, wallet, Hexys near, brain, birth: drawn from their tick key, dashed without it
 ##   teaching  four pulses, each sentence once, restart; the touches that use a handle learn it
+##   habit     (o8) habitDays reads the actions' habit days (settings.k) and steps it through setting_set k
+##   together  (o8) the three acts together read 05's together / together_seams and tap the same act_* acts
 ##   birth     the chat's next text is the birth entry only after a touch asked for it
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const OutModel = preload("res://scripts/integration/model/out.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const ActSessionScript = preload("res://scripts/logic/mesh/act_session.gd")
 const SIZE: Vector2 = Vector2(400, 890)
 
 var failed: bool = false
@@ -34,6 +37,8 @@ func _initialize() -> void:
 	_test_steps()
 	_test_access()
 	_test_held()
+	_test_together()
+	_test_habit_days()
 	_test_teaching()
 	_test_birth()
 	_test_absent_fields()
@@ -333,8 +338,8 @@ func _test_steps() -> void:
 	var rg2 := Ring.new()
 	m2.ring = rg2
 	_open(m2, "Dials")
-	check(String(_cell(m2, "delta")["status"]) == "dashed" and String(_cell(m2, "habitDays")["status"]) == "dashed" and String(_cell(m2, "tickS")["status"]) == "dashed",
-		"no row for delta, habitDays, tickS: the three cells are dashed")
+	check(String(_cell(m2, "delta")["status"]) == "dashed" and _cell(m2, "habitDays").is_empty() and String(_cell(m2, "tickS")["status"]) == "dashed",
+		"no row for delta, tickS: dashed; habitDays held nowhere: absent")
 	_tap(m2, {"do": "cell", "key": "sub:remap"}, 7000)
 	var cr: Array = _cells(m2)
 	check(_map(m2)["open"] == "remap" and cr.size() == 6 and cr.all(func(x): return String(x["status"]) == "dashed") and String(cr[0]["word"]) == "L1",
@@ -723,7 +728,7 @@ func _test_absent_fields() -> void:
 	var mdr = _model()
 	mdr.config = dr
 	_open(mdr, "Dials")
-	check(String(_cell(mdr, "delta")["status"]) == "dashed" and String(_cell(mdr, "habitDays")["status"]) == "dashed", "a drawer row without its step, or without its bounds, is not a stepped cell: dashed")
+	check(String(_cell(mdr, "delta")["status"]) == "dashed" and _cell(mdr, "habitDays").is_empty(), "a drawer row without its step, or without its bounds, is not a stepped cell: delta dashed, habitDays absent")
 
 
 # --- (face-l5b) the teaching memory survives a restart, out and in ----------------------------------
@@ -929,3 +934,78 @@ func _test_birth_drop() -> void:
 	m.drop_folded(next, 1400)
 	_tap(m, {"do": "cell", "key": "birth"}, 1500)
 	check(m.stream_view(1500).any(func(d): return d.kind == "name" and d.id != next), "a folded birth request does not hide a new birth request")
+
+
+# --- (o8) the acts together on 08 -------------------------------------------------------------
+
+## The three cells of Add-ons · together, from the tick `extra`, opened, with a backend that records.
+func _together(extra: Dictionary) -> Object:
+	var m = _model(extra)
+	m.ring = Fakes.FakeBackend.new()
+	_open(m, "Add-ons · together")
+	return m
+
+
+func _test_together() -> void:
+	var seams: Dictionary = {"song": {"ready": false, "why": "not built"}, "shot": {"ready": false, "why": "not built"}}
+	var ana: Array = [{"id": "p1", "name": "Ana", "band": 0, "hops": 1, "linked": true}]
+	var clock: Dictionary = {"ready": true, "instant_ms": 100000}
+	# Built, nobody linked: each dim with its own reason; a touch says it and acts nothing.
+	var m0 = _together({"together": {"phase": "idle"}, "together_seams": seams})
+	check(_statuses(m0).slice(0, 3) == ["dim", "dim", "dim"], "o8: no Hexy linked: the three dim (%s)" % str(_statuses(m0)))
+	_tap(m0, {"do": "cell", "key": "together:Motion"}, 5100)
+	check(_said(m0, 5100) == "Hexy · rhythm: not linked yet" and m0.ring.calls.is_empty(), "o8: a dim cell says its reason, asks nothing (%s)" % _said(m0, 5100))
+	_tap(m0, {"do": "cell", "key": "together:Speakers"}, 5200)
+	check(_said(m0, 5200) == "Hexy · song: not built", "o8: the song's seam reason (%s)" % _said(m0, 5200))
+	# Linked, no room clock: the session's own reason.
+	var mc = _together({"together": {"phase": "idle"}, "together_seams": seams, "peers": ana})
+	check(String(_cell(mc, "together:Motion")["status"]) == "dim" and String(_cell(mc, "together:Motion")["line"]).ends_with(ActSessionScript.REASON_CLOCK),
+		"o8: no room clock: the rhythm dim with the session's reason")
+	# Linked and the clock ready: the rhythm is lit and a touch starts it; the song stays dim.
+	var ms = _together({"together": {"phase": "idle"}, "together_seams": seams, "peers": ana, "room_time": clock})
+	check(_statuses(ms).slice(0, 3) == ["on", "dim", "dim"], "o8: the rhythm lit, song and shot dim (%s)" % str(_statuses(ms)))
+	_tap(ms, {"do": "cell", "key": "together:Motion"}, 5100)
+	_tap(ms, {"do": "cell", "key": "together:Camera"}, 5200)
+	check(ms.ring.calls.size() == 1 and ms.ring.calls[0][0] == "act_start" and ms.ring.calls[0][1] == {"kind": "rhythm"}, "o8: one touch, one act_start rhythm; a dim shot acts nothing (%s)" % str(ms.ring.calls))
+	# An ally's offer: its kind outline (joinable), a touch joins its starter.
+	var mo = _together({"together": {"phase": "offered", "kind": "rhythm", "by": "p1", "offer": {"act": "rhythm", "kind": "rhythm", "by": "p1"}}, "together_seams": seams, "peers": ana, "room_time": clock})
+	check(String(_cell(mo, "together:Motion")["status"]) == "off" and String(_cell(mo, "together:Motion")["handle"]) == "join", "o8: the offer's cell is joinable (outline)")
+	_tap(mo, {"do": "cell", "key": "together:Motion"}, 5100)
+	check(mo.ring.calls == [["act_join", {"by": "p1"}]], "o8: a touch on the offer joins its starter (%s)" % str(mo.ring.calls))
+	# In an act I started: its cell counts the roster and leaves, the next cell stops.
+	var nodes: Array = [{"id": "me1", "me": true}]
+	var run: Dictionary = {"phase": "running", "kind": "rhythm", "by": "me1", "roster": ["me1", "p1"]}
+	var mr = _together({"together": run, "together_seams": seams, "peers": ana, "room_time": clock, "nodes": nodes})
+	var rc: Dictionary = _cell(mr, "together:Motion")
+	check(String(rc["status"]) == "on" and int(rc["count"]) == 2 and String(_cell(mr, "together:Speakers")["handle"]) == "stop"
+		and String(_cell(mr, "together:Camera")["status"]) == "dim", "o8: running: the rhythm counts two joined, the song's cell stops, the shot dim")
+	_tap(mr, {"do": "cell", "key": "together:Motion"}, 5100)
+	_tap(mr, {"do": "cell", "key": "together:Speakers"}, 5200)
+	check(mr.ring.calls == [["act_leave", {}], ["act_stop", {}]], "o8: leave on the act's cell, stop on the next (%s)" % str(mr.ring.calls))
+	# In an act an ally started: no stop; no other start while it runs.
+	run["by"] = "p1"
+	var mj = _together({"together": run, "together_seams": seams, "peers": ana, "room_time": clock, "nodes": nodes})
+	check(_statuses(mj).slice(0, 3) == ["on", "dim", "dim"] and String(_cell(mj, "together:Speakers")["handle"]) == "", "o8: joined, not the starter: leave only (%s)" % str(_statuses(mj)))
+
+
+func _test_habit_days() -> void:
+	# No drawer row, no settings.k: the phone holds no value, dashed, a touch asks nothing.
+	var rg := Ring.new()
+	var m0 = _model()
+	m0.ring = rg
+	_open(m0, "Dials")
+	_tap(m0, {"do": "cell", "key": "habitDays"}, 5100)
+	check(_cell(m0, "habitDays").is_empty() and rg.calls.is_empty(), "o8: habit days not held: no cell, a touch asks nothing")
+	# settings.k (the actions' habit_days): a step 1..8; a touch sets k through setting_set.
+	var m = _model()
+	m.ring = rg
+	m.settings["k"] = 8
+	_open(m, "Dials")
+	var c: Dictionary = _cell(m, "habitDays")
+	check(String(c["kind"]) == "step" and int(c["value"]) == 8 and absf(float(c["level"]) - 1.0) < 1e-6, "o8: habit days 8 of 1..8 is a full stepped cell")
+	_tap(m, {"do": "cell", "key": "habitDays"}, 5200)
+	check(rg.calls == [["setting_set", {"key": "k", "value": 1}]] and int(m.settings["k"]) == 1 and _said(m, 5200) == "Hexy · habitDays: 1",
+		"o8: a touch steps 8 round to 1 through setting_set k (%s, %s)" % [str(rg.calls), _said(m, 5200)])
+	rg.refuse["setting_set"] = "habit days is 1 to 8"
+	_tap(m, {"do": "cell", "key": "habitDays"}, 5300)
+	check(int(m.settings["k"]) == 1, "o8: a refused step keeps the held value")

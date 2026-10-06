@@ -16,13 +16,15 @@ const PLACE_ACTS: Dictionary = {
 	6: {"disc": ["share_send", "skill_confirm", "skill_refuse", "skill_retry"], "rings": []},
 	7: {"disc": ["cast"], "rings": []},
 	8: {"disc": [], "rings": [], "map": [], "home": [], "back": [],
-		"Brain": ["download"], "Permissions": ["allow_all", "open_settings"], "Leave": ["leave"], "Dials": ["setting_set"]},
+		"Brain": ["download"], "Permissions": ["allow_all", "open_settings"], "Leave": ["leave"], "Dials": ["setting_set"],
+		# (o8) the acts together: the same four acts 05 offers, from their cells only.
+		"Add-ons · together": ["act_start", "act_join", "act_leave", "act_stop"]},
 }
 const CHAT_ACTS: Dictionary = {
 	1: ["allow_all"], 2: ["allow_all"], 3: ["allow_all", "learn_done", "learn_skip"],
 	4: ["allow_all", "teach_save", "teach_discard"], 5: ["allow_all", "link_request"],
 	6: ["allow_all", "share_send", "share_keep", "share_refuse"], 7: ["allow_all"],
-	8: ["allow_all", "clear", "export", "birth_set", "setting_set"],
+	8: ["allow_all", "clear", "export", "birth_set", "setting_set", "act_join"],
 }
 var failed: bool = false
 var count: int = 0
@@ -72,7 +74,16 @@ func _run() -> void:
 			tk["addons"] = [{"id": "eye", "source": "sight", "on": false, "why": "permission missing"}]
 			var out_place: String = "map"
 			if n == 8:
-				out_place = ["map", "home", "back", "Brain", "Permissions", "Leave", "Dials"][(stroke / 8) % 7]
+				out_place = ["map", "home", "back", "Brain", "Permissions", "Leave", "Dials", "Add-ons · together"][(stroke / 8) % 8]
+				if out_place == "Add-ons · together":
+					# (o8) seeded: a linked Hexy, the room's clock, and the act idle, offered or run by me.
+					var me: String = "me%d" % stroke
+					tk["peers"] = [{"id": "p1", "name": "Ana", "band": 0, "hops": 1, "linked": true}]
+					tk["nodes"] = [{"id": me, "me": true}]
+					tk["room_time"] = {"ready": true, "instant_ms": stroke * 10000}
+					tk["together_seams"] = {"song": {"ready": false, "why": "not built"}, "shot": {"ready": false, "why": "not built"}}
+					tk["together"] = [{"phase": "idle"}, {"phase": "offered", "kind": "rhythm", "by": "p1", "offer": {"act": "rhythm", "kind": "rhythm", "by": "p1"}},
+						{"phase": "running", "kind": "rhythm", "by": me, "roster": [me, "p1"]}][rng.randi_range(0, 2)]
 				m.out_open = "Dials" if out_place == "back" else (out_place if out_place not in ["map", "home"] else "")
 			m.update(tk, stroke * 10000)
 			s.refresh(stroke * 10000)
