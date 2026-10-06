@@ -181,6 +181,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",
 	"res://tests/ui/test_chat_state.gd",  # (ch2) the chat as a chatbot
+	"res://tests/q6/test_birth_entry.gd",  # (bd1) the birth as typed in the chat
 	"res://tests/integration/test_frame_model.gd",
 	"res://tests/ui/test_scene_host.gd",
 	"res://tests/ui/test_face_hexy_draw.gd",

@@ -12,10 +12,45 @@ extends SceneTree
 ##     and gives the screen back to the creature;
 ##   - a chip calls its act through the model's act() (the one road) with the
 ##     act's own name; a chip no longer possible dims and does nothing.
+##   - (bd1, B17, B18) the birth asked once: as the first launch's one thing,
+##     or on a tap of a dial that holds it while absent; date, hour, place one
+##     at a time in the chat's entry, a wrong entry asked again in one line,
+##     "later" skips; "here" takes the one clock's zone, a named place asks its
+##     offset; birth_set called once; the figure reaches the tick and the two
+##     dials that hold it (and 07's) leave absent; 05's match no longer refused
+##     for want of a birth figure.
 
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Screen = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const TickTime = preload("res://scripts/integration/tick_time.gd")
+const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
+const Connect = preload("res://scripts/integration/model/connect.gd")
+const BIRTH_FILE: String = "user://test_bd1_birth.json"
+const HISTORY_FILE: String = "user://test_bd1_history.json"
+
+
+## (bd1) A backend whose birth_set is the real tick_time's, on a fake clock:
+## the figure it keeps reaches the tick as the ring's does.
+class BirthBackend:
+	extends RefCounted
+	var calls: Array = []
+	var refuse: String = ""
+	var tt: RefCounted
+
+	func _init(clock: Clock) -> void:
+		tt = TickTime.new(clock, null, BIRTH_FILE)
+
+	func act(id: String, args: Dictionary) -> Dictionary:
+		calls.append([id, args])
+		if id == "birth_set":
+			if refuse != "":
+				return {"ok": false, "reason": refuse}
+			return tt.birth_set(args)
+		return {"ok": true, "reason": "ok: " + id}
+
+	func tick_keys() -> Dictionary:
+		return tt.tick(null, 12)
 
 var failed: bool = false
 
@@ -31,6 +66,11 @@ func _run() -> void:
 	await _first_minute()
 	await _chips()
 	_forget_greeting()
+	await _birth_first_launch()
+	_forget_greeting()
+	_birth_from_dial()
+	_forget_greeting()
+	_forget_birth()
 	quit(1 if failed else 0)
 
 
@@ -259,6 +299,144 @@ func _chips() -> void:
 	labels = _labels(m, 4000)
 	check(labels.has("stop") or labels.has("leave"), "in an act: leave or stop (%s)" % str(labels))
 	s.free()
+
+
+func _forget_birth() -> void:
+	for f in [BIRTH_FILE, HISTORY_FILE]:
+		if FileAccess.file_exists(f):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
+
+
+func _birth_tick(b) -> Dictionary:
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge(b.tick_keys(), true)
+	return tk
+
+
+func _last_hexy(m, now: int) -> String:
+	var bs: Array = m.chat_view(now).bubbles.filter(func(x): return String(x.side) == "hexy" and String(x.text) != "")
+	return String(bs.back().text) if not bs.is_empty() else ""
+
+
+func _match_reason(m) -> String:
+	for a in Connect.acts_of(m, {"id": "p1", "direct": true, "linked": true}):
+		if String(a.act) == "match":
+			return String(a.reason)
+	return "(no match act)"
+
+
+func _birth_first_launch() -> void:
+	_forget_birth()
+	TickTime.history_path = HISTORY_FILE
+	var clock: Clock = Clock.fake(0, 1_790_000_000_000, -180)
+	var was: Clock = Clock.the()
+	Clock.use(clock)  # "here" is the one clock's zone
+	var b := BirthBackend.new(clock)
+	var m = Model.new()
+	m.ring = b
+	var s = _screen(m)
+	await process_frame
+	var tk: Dictionary = _birth_tick(b)
+	tk["receipts_count"] = 0
+	tk["last_feeds"] = []
+	tk["skills"] = []
+	check(tk.has("birth") and tk["birth"] == null, "birth: absent on a fresh phone (held key, null)")
+	m.update(tk, 1000)
+	s.refresh(1000)
+	var cv: Dictionary = m.chat_view(1000)
+	check(m.chat_open and String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
+		"the first launch's one thing is the birth: the greeting asks its date")
+	check(cv.bubbles[0].chips.any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
+	check(_match_reason(m) == "no birth figure of your own", "05 before: the match lacks a birth figure")
+	# A wrong date: asked again in one line; nothing called.
+	s.gesture("send", "yesterday")
+	check(_last_hexy(m, 1100) == BirthAsk.AGAIN_DATE and not b.calls.any(func(c): return c[0] == "birth_set"), "a wrong date is asked again in one line")
+	s.gesture("send", "1990-04-21")
+	check(_last_hexy(m, 1200) == BirthAsk.ASK_HOUR, "then the hour")
+	s.gesture("send", "25:00")
+	check(_last_hexy(m, 1300) == BirthAsk.AGAIN_HOUR, "a wrong hour is asked again")
+	s.gesture("send", "07:30")
+	check(_last_hexy(m, 1400) == BirthAsk.ASK_PLACE, "then the place")
+	var mine: Array = m.chat_view(1400).bubbles.filter(func(x): return String(x.side) == "me").map(func(x): return String(x.text))
+	check(mine == ["yesterday", "1990-04-21", "25:00", "07:30"], "each answer is the person's bubble (%s)" % str(mine))
+	s.gesture("send", "here")
+	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
+	check(sets.size() == 1 and sets[0][1] == {"date": "1990-04-21", "hour": "07:30", "place": -180},
+		"here: birth_set once with the one clock's zone (%s)" % str(sets))
+	check(_last_hexy(m, 1500).begins_with("Kept on this phone: 1990-04-21, 07:30, UTC-03:00") and not m.birth_ask.active(),
+		"kept, said back, the ask ends (%s)" % _last_hexy(m, 1500))
+	# The figure reaches the tick; the two dials that hold it leave absent.
+	tk = _birth_tick(b)
+	m.update(tk, 2000)
+	check(tk["birth"] is Dictionary and tk["dial_figures"]["me"] != null, "the figure reaches the tick")
+	var dv: Array = m.dials_view()
+	check(not dv[0].absent and not dv[1].absent, "the human and the world dials leave absent")
+	m.close_chat(2000)
+	m.go(7, 2100)
+	m.turn_until_ms = 0
+	var rd: Array = m.dials_view()
+	check(m.state == 7 and not rd[0].absent and not rd[1].absent, "07's reflect dials too")
+	# B18: 05's match is no longer refused for want of a birth figure.
+	check(_match_reason(m) != "no birth figure of your own", "05 after: the match offer stands as merged (%s)" % _match_reason(m))
+	# Asked once: a relaunch with the birth kept does not ask.
+	var again = Model.new()
+	var b3 := BirthBackend.new(clock)
+	again.ring = b3
+	var tk2: Dictionary = _birth_tick(b3)
+	again.update(tk2, 3000)
+	again.tap_dial(0, 3100)
+	check(tk2["birth"] is Dictionary and not again.birth_ask.active(), "kept on the phone: a relaunch and a dial tap ask nothing")
+	Clock.use(was)
+	s.free()
+
+
+func _birth_from_dial() -> void:
+	_forget_birth()
+	var clock: Clock = Clock.fake(0, 1_790_000_000_000, 60)
+	var b := BirthBackend.new(clock)
+	var m = Model.new()
+	m.ring = b
+	m.settings["teaching"] = ["dial"]
+	var tk: Dictionary = _birth_tick(b)
+	tk["receipts_count"] = 4
+	m.update(tk, 1000)
+	check(not m.chat_open and not m.birth_ask.active(), "a journal held: no greeting, nothing asked")
+	m.tap_dial(2, 1100)
+	check(not m.birth_ask.active(), "Hexy's dial holds no birth: nothing asked")
+	m.tap_dial(0, 1200)
+	check(m.chat_open and m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on the human dial, birth absent: Hexy asks the date in the chat")
+	check(String(m.chat_line(1200).text).contains("no birth figure given"), "the dial's own line still says why")
+	m.send("later", 1300)
+	check(not m.birth_ask.active() and _last_hexy(m, 1300) == BirthAsk.LATER and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
+	m.tap_dial(1, 1400)
+	check(m.birth_ask.active(), "the world dial asks again")
+	m.chip_pressed(Model.BIRTH_LATER_CHIP, 1450)
+	check(not m.birth_ask.active(), "the later chip skips too")
+	m.tap_dial(1, 1500)
+	m.send("21/04/1990", 1600)
+	m.send("7:30", 1700)
+	m.send("Lisbon", 1800)
+	check(_last_hexy(m, 1800) == BirthAsk.ASK_OFFSET % "Lisbon" and not b.calls.any(func(c): return c[0] == "birth_set"),
+		"a named place: no zone list, its offset is asked")
+	m.send("noon", 1900)
+	check(_last_hexy(m, 1900) == BirthAsk.AGAIN_OFFSET, "a wrong offset is asked again")
+	m.send("+01:00", 2000)
+	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
+	check(sets.size() == 1 and sets[0][1] == {"date": "1990-04-21", "hour": "07:30", "place": 60}, "birth_set once with the offset typed (%s)" % str(sets))
+	# A refused whole asks from the date again, with the act's reason.
+	_forget_birth()
+	var b2 := BirthBackend.new(clock)
+	b2.refuse = "the birth could not be kept on the phone: unsaved"
+	var m2 = Model.new()
+	m2.ring = b2
+	m2.update(_birth_tick(b2), 1000)
+	m2.tap_dial(0, 1100)
+	m2.send("1990-04-21", 1200)
+	m2.send("09:00", 1300)
+	m2.send("+00:00", 1400)
+	var r: Array = b2.calls.filter(func(c): return c[0] == "birth_set")
+	check(r.size() == 1 and _last_hexy(m2, 1400).begins_with(b2.refuse) and _last_hexy(m2, 1400).ends_with(BirthAsk.ASK_DATE) and m2.birth_ask.step == "date",
+		"refused by birth_set: its reason, then the date again (%s)" % _last_hexy(m2, 1400))
 
 
 func _labels(m, now: int) -> Array:

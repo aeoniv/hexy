@@ -91,6 +91,7 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
+const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
 const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
 ## The frame every face shares (not a face: no TAPS).
 const Frame = preload("res://scripts/integration/model/frame.gd")
@@ -862,6 +863,9 @@ func busy_until() -> int:
 ## backend; when it has none the reason is added.
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
+	if birth_ask.active() and t != "":
+		birth_answer(t, now_ms)
+		return true
 	if Out.entry(self, t, now_ms):
 		return true
 	_tapped()
@@ -963,6 +967,9 @@ func _wake(now_ms: int) -> void:
 	if not (rc is int and int(rc) == 0 and feeds is Array and (feeds as Array).is_empty() and skills is Array and (skills as Array).is_empty()):
 		return
 	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
+	if birth_absent():
+		# (bd1) D97's one thing is the birth: the greeting asks its date.
+		ask = birth_ask.start()
 	_greeting = {"id": "hello", "side": "hexy", "text": CHAT_GREETING + " " + (ask if ask != "" else CHAT_ASK_NAME), "sub": [], "chips": []}
 	_first_minute = true
 	open_chat(now_ms)
@@ -1073,6 +1080,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor):
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": o.get("gone") != true})
+	_birth_chip(bubbles)
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
 
 
@@ -1088,6 +1096,10 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		if permission and _first_minute:
 			close_chat(now_ms)
 		return r
+	if id == BIRTH_LATER_CHIP:
+		if birth_ask.active():
+			birth_answer(BirthAsk.LATER_LABEL, now_ms)
+		return {}
 	if parts.size() == 2 and parts[0] == "act":
 		for o: Dictionary in _offers:
 			if String(o.key) == parts[1] and o.get("gone") != true:
@@ -1097,6 +1109,51 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 						return {}
 				o["gone"] = true
 	return {}
+
+
+# --- (bd1) the birth, asked once in the chat ------------------------------------------
+
+## The ask's state machine (scripts/integration/birth_ask.gd).
+var birth_ask = BirthAsk.new()
+const BIRTH_LATER_CHIP: String = "birth|later"
+const BIRTH_KEPT: String = "Kept on this phone: %s, %s, UTC%s%s."
+
+
+## The tick says the birth is absent (its key held, its value null).
+func birth_absent() -> bool:
+	return tick.has("birth") and tick.get("birth") == null
+
+
+## One answer typed while the birth is asked: the person's bubble, then the
+## next question, the same one again with one line, or birth_set called once
+## with the whole. "here" is the engine's zone through the one clock.
+func birth_answer(text: String, now_ms: int) -> void:
+	_tapped()
+	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
+	open_chat(now_ms)
+	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes())
+	var args: Dictionary = r["args"]
+	if args.is_empty():
+		if String(r["say"]) != "":
+			say(String(r["say"]), now_ms)
+		return
+	var done: Dictionary = act("birth_set", args)
+	if bool(done["ok"]):
+		say(BIRTH_KEPT % [String(args.date), String(args.hour), BirthAsk.Entry.offset_text(int(args.place)),
+			" (this phone's zone now)" if String(r["how"]) == "here" else ""], now_ms)
+	else:
+		say(birth_ask.refused(String(done["reason"])), now_ms)
+
+
+## The "later" chip on the newest line Hexy said (not a card) while the birth is asked.
+func _birth_chip(bubbles: Array) -> void:
+	if not birth_ask.active():
+		return
+	for k in range(bubbles.size() - 1, -1, -1):
+		var b: Dictionary = bubbles[k]
+		if String(b.side) == "hexy" and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+			(b.chips as Array).append({"id": BIRTH_LATER_CHIP, "label": BirthAsk.LATER_LABEL, "live": true})
+			return
 
 
 # --- actions: the seam to the backend ----------------------------------------------------
@@ -1646,6 +1703,7 @@ func tap_dial(i: int, now_ms: int) -> void:
 	_learned("dial", now_ms)
 	if state == 7:
 		face_tap({"do": "rf_dial", "i": i}, now_ms)
+		_birth_on_dial(i, now_ms)
 		return
 	_tapped()
 	var d: Dictionary = dials_view()[i]
@@ -1675,6 +1733,19 @@ func tap_dial(i: int, now_ms: int) -> void:
 		var who: String = String(DIALS[i]["who"])
 		dial_who = "" if dial_who == who else who
 		out_open = "Screen"
+	_birth_on_dial(i, now_ms)
+
+
+## (bd1) A tap on a dial that holds the birth figure (human, world; 07's too)
+## while it is absent: after the dial's own line, Hexy asks for the birth in
+## the chat. Not in 08, where a dial opens its thresholds.
+func _birth_on_dial(i: int, now_ms: int) -> void:
+	if i == 2 or state == 8 or not birth_absent():
+		return
+	open_chat(now_ms)
+	if not birth_ask.active():
+		# The question as Hexy's bubble; the dial's line stays the chat line.
+		_append_drop({"kind": "line", "text": birth_ask.start(), "buttons": []}, now_ms)
 
 
 ## The dial whose values show now, or -1.
