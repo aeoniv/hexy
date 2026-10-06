@@ -518,19 +518,39 @@ func together_journal(entry: Dictionary) -> Dictionary:
 func together_happened() -> void:
 	_corner(CornersScript.shared_act(corners, true))
 
-## The starter's own cadence, steps a minute, or null: the motion telemetry's
-## steps_per_min (what locomotion.gd reads); the port fills it from no sensor yet.
+## The starter's own cadence, steps a minute, or null: the footsteps' reading
+## (senses.steps_reading().cadence); the motion telemetry's steps_per_min stays
+## the fallback only while the footsteps give none.
 func together_cadence() -> Variant:
 	var r: Object = ring()
 	if r == null or r.senses == null:
 		return null
+	var reading: Dictionary = r.senses.steps_reading()
+	var c: Variant = reading.get("cadence")
+	if (c is int or c is float) and c > 0:
+		return c
 	var spm: Variant = r.senses.telemetry_from_input().get("steps_per_min")
 	return spm if (spm is int or spm is float) else null
 
-## This phone's step instants on the room's clock between two instants: the
-## port holds no step stamp (held_acts.gd step() is a sustained episode), so none.
-func together_steps(_from_ms: float, _to_ms: float) -> Array:
-	return []
+## This phone's step instants between two room instants, in room instants. The
+## footsteps stamp the one clock (Clock.now_ms); the room instants are converted
+## with the room clock's own offset (mesh.room_to_local / local_to_room, what the
+## countdown uses). No room clock ready: none.
+func together_steps(from_ms: float, to_ms: float) -> Array:
+	var r: Object = ring()
+	if r == null or r.senses == null or r.mesh == null:
+		return []
+	var from_local: Variant = r.mesh.room_to_local(from_ms)
+	var to_local: Variant = r.mesh.room_to_local(to_ms)
+	if from_local == null or to_local == null:
+		return []
+	var out: Array = []
+	for s: int in r.senses.step_instants_since(int(from_local)):
+		if float(s) <= float(to_local):
+			var at: Variant = r.mesh.local_to_room(float(s))
+			if at != null:
+				out.append(at)
+	return out
 
 ## Where this phone's own songs are (the song's file; no picker for a user file
 ## exists in the port, nothing is downloaded): the holder reads the first mp3, ogg

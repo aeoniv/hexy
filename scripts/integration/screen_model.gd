@@ -919,6 +919,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 ## Runs an action from a tap: says `ok_line` (if any) on success, the reason
 ## otherwise. Returns ok.
 func _do(id: String, args: Dictionary, ok_line: String, now_ms: int) -> bool:
+	if id == "act_join":
+		_fold_offer_on_join(String(args.get("by", "")))
 	var r: Dictionary = act(id, args)
 	if bool(r["ok"]):
 		if ok_line != "":
@@ -1008,12 +1010,18 @@ func _together_offer() -> Dictionary:
 	return o
 
 
+## An act joined from 08's cell folds the chat's offer drop as a join from the chat does.
+func _fold_offer_on_join(by: String) -> void:
+	var o: Dictionary = _together_offer()
+	if not o.is_empty() and String(o.get("by", "")) == by:
+		_together_folded[String(o.get("act", ""))] = true
+
+
 func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 	if String(id).begins_with("together:"):
 		var offer: Dictionary = _together_offer()
 		if offer.is_empty() or "together:" + String(offer.act) != String(id) or label != TOGETHER_JOIN:
 			return {}
-		_together_folded[String(offer.act)] = true
 		_do("act_join", {"by": String(offer.by)}, "", now_ms)
 		return {}
 	var owner: int = _drop_owner(id)
