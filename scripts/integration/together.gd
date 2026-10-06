@@ -55,10 +55,23 @@ extends RefCounted
 ## room_of_local_ms) and the take's last (the first plus its duration, or the room
 ## instant the shutter was closed at). The result ShotGate.result_of(nearest(..))
 ## is reported; the journal's evidence is ShotGate.moment(instant, roster,
-## results). The take file stays in the camera's take_dir; no clip travels: the
-## song's piece road (track_pool.gd) takes sound files only (_playable, its kinds
-## track_*), and the first prototype's clip road is an upload to a LAN address
-## (cam_deck.gd _on_wants_upload), which a phone-to-phone link has not.
+## results).
+## THE CLIPS (lane ws4). At the end every phone that took a take copies it with
+## export_take to moments_dir/<instant>/<own id>.<ext> and offers its bytes (read
+## from the camera's path; over TrackPool.MAX_TRACK_BYTES refused with one line)
+## to the other phones of the shot's roster (roster_at(instant)) through the
+## song's piece road: the same messages (track_offer, track_want, track_chunk),
+## the same _send road, under _allowance(), which names "shot" while the current
+## act is a shot and "song" while it is a song, never both. The pieces go through
+## a second pool, `clips` (ClipPool: TrackPool taking the camera's clip files,
+## since TrackPool's own offer takes sound files only); its sha256 keys never
+## meet the song's. A phone of the shot asks for every offered clip it lacks; a
+## clip is written to moments_dir/<instant>/<taker>.<ext> only whole and with its
+## sha256 matched. The moment's journal row waits until every other phone's clip
+## is held or lost (or CLIP_WAIT_MS with none coming) and carries `takers`: the
+## ids whose clips are held, never a byte or a path (a key named "clips" would be
+## refused by the boundary check: "clip" is a media name). Arrival, a corrupt or an
+## exhausted transfer: one said line each.
 ##
 ## The host (actions.gd; a test's stand-in) answers: together_journal(entry) ->
 ## {ok, ...}, together_happened() (journey corner 8), together_cadence() ->
@@ -96,6 +109,10 @@ const MAX_LINES: int = 8
 const SHUTTER_LEAD_MS: int = 500
 ## The take length: the lead plus the 2 s after the instant it still covers.
 const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
+## The camera's take files (ixcap writes mp4).
+const CLIP_EXTS: PackedStringArray = ["mp4"]
+## How long after the end a moment waits for a clip no phone is sending.
+const CLIP_WAIT_MS: int = TrackPoolScript.RETRY_MS * (TrackPoolScript.RETRY_LIMIT + 1)
 
 var mesh: Object = null
 var session = null
@@ -140,6 +157,53 @@ var _shot_key: String = ""
 var _shot_sid: String = ""
 var _stamps: Array = []
 var _shot_instant: Variant = null
+## The clips: where the moments are kept, the second pool, this act's own take
+## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
+## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms}).
+var moments_dir: String = "user://moments"
+var clips: ClipPool = ClipPool.new()
+var _take: Dictionary = {}
+var _moment: Dictionary = {}
+
+
+## The song's pool taking the camera's clip files: offer and the hearing of an
+## offer are TrackPool's own, with the clip's kind in place of a sound's.
+class ClipPool:
+	extends "res://scripts/logic/mesh/track_pool.gd"
+
+	func offer(name: String, bytes: PackedByteArray, joined: Array, now_ms: int) -> Dictionary:
+		if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES:
+			return _result(false, "invalid clip size")
+		if not CLIP_EXTS.has(name.get_extension().to_lower()):
+			return _result(false, "not a clip file")
+		var h := hash_bytes(bytes)
+		var recipients: Array = []
+		var out := _result(true)
+		for peer: Variant in joined:
+			if peer is String and peer != "" and not recipients.has(peer):
+				recipients.append(peer)
+				out.send.append({"to": peer, "msg": make_offer(h, name, bytes.size())})
+		_serving[h] = {"name": name, "bytes": bytes.duplicate(), "last_ms": now_ms, "offered": recipients}
+		_held[h] = name
+		out["hash"] = h
+		return out
+
+	func _on_offer(src: String, o: Dictionary, now: int) -> Dictionary:
+		if not o.get("name") is String or not CLIP_EXTS.has(String(o.name).get_extension().to_lower()):
+			return _result(false, "not a clip file")
+		if not _whole(o.get("size")) or o["size"] <= 0 or o["size"] > MAX_TRACK_BYTES:
+			return _result(false, "invalid clip size")
+		if not _whole(o.get("chunks")) or int(o.chunks) != chunk_count_for(int(o["size"])):
+			return _result(false, "invalid chunk count")
+		var h: String = o.hash
+		if ready(h) or _getting.has(h):
+			return _result(true, "already held or receiving")
+		var g := {"src": src, "name": o.name, "size": int(o["size"]), "count": int(o.chunks),
+			"chunks": {}, "asked": [], "due_ms": 0, "retries": 0}
+		_getting[h] = g
+		var out := _result(true)
+		out.send.append(_next(h, g, now))
+		return out
 
 
 ## The camera's schedule reads the room clock through this: room = local + offset.
@@ -195,6 +259,7 @@ func close() -> void:
 	_haptic = null
 	_song_stop()
 	_shot_close(null)
+	_moment_close()
 	if player != null and player.has_method("close"):
 		player.close()
 	session = null
@@ -335,8 +400,19 @@ func _refusal_of(msg: Variant, to: String) -> String:
 	return CleanScript.refusal(msg, to)
 
 
+## The one allowance, named by the current act's kind: "song" to its joined
+## phones, "shot" to the phones of the shot (roster_at its instant); none else.
 func _allowance() -> Dictionary:
-	return CleanScript.allowance("song", session.roster(room_now()) if session != null else [])
+	if session == null:
+		return {}
+	var now: Variant = room_now()
+	var cur: Dictionary = session.current(now)
+	match String(cur.get("kind", "")):
+		ActSessionScript.KIND_SONG:
+			return CleanScript.allowance("song", session.roster(now))
+		ActSessionScript.KIND_SHOT:
+			return CleanScript.allowance("shot", session.roster_at(cur["at"], now))
+	return {}
 
 
 ## Keep a refusal's reason (null on success) and give the answer back.
@@ -361,12 +437,16 @@ func _heard(peer: String, msg: Dictionary) -> void:
 	var m: String = String(msg.get("m", ""))
 	if m.begins_with("act_"):
 		_send(session.hear(peer, msg, room_now(), own_shot()))
+	elif m.begins_with("track_") and String(session.current(room_now()).get("kind", "")) == ActSessionScript.KIND_SHOT:
+		_clip_heard(peer, msg, m)
 	elif m.begins_with("track_") or m.begins_with("song_"):
 		_song_heard(peer, msg, m)
 
 
 func _linked(_peer: String) -> void:
 	_offered_to = []
+	if not _moment.is_empty():
+		_moment["offered_to"] = []
 	if session != null:
 		_send(session.again(room_now()))
 
@@ -456,6 +536,7 @@ func tick(now_ms: int) -> Variant:
 	_beat(now, cur)
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
+	_clip_tick(now_ms)
 	var offer: Variant = null
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
@@ -504,6 +585,7 @@ func _end(now: Variant, cur: Dictionary) -> void:
 			_send(session.report(res, now))
 			_say(key + ":result", "shot · %.1f ms%s" % [float(res["spread_us"]) / 1000.0, "" if bool(res["covered"]) else " · not covered"])
 		result = ShotGateScript.moment(at, session.roster_at(at, now), session.results(now))
+		_moment_open(key, at, session.roster_at(at, now))
 	if String(cur["kind"]) == ActSessionScript.KIND_RHYTHM:
 		var steps: Variant = h.together_steps(float(at), to) if h != null else []
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
@@ -514,6 +596,15 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		"evidence": {"act": String(cur["act"]), "by": String(cur["by"]), "at": at, "end_at": int(to),
 			"roster": session.roster_at(at, now), "result": result},
 		"completion_id": "together:" + key}
+	if String(cur["kind"]) == ActSessionScript.KIND_SHOT and String(_moment.get("key", "")) == key:
+		_moment["entry"] = entry
+		return
+	_journal(entry)
+
+
+## One journal entry after the boundary check; journey corner 8.
+func _journal(entry: Dictionary) -> void:
+	var h: Object = host()
 	var bad: String = CleanScript.refusal(entry)
 	if bad != "":
 		_why = "not clean: " + bad
@@ -577,8 +668,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 	var roster: Array = session.roster(now)
 	if not roster.has(peer) or not roster.has(session.my_id()):
 		return
-	var allow: Dictionary = CleanScript.allowance("song", roster)
-	if CleanScript.refusal(msg, String(session.my_id()), allow) != "":
+	if CleanScript.refusal(msg, String(session.my_id()), _allowance()) != "":
 		return
 	var track: String = String((cur["args"] as Dictionary).get("track", ""))
 	match m:
@@ -732,6 +822,7 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		_shot_close(now)
 		_shot_key = key
 		_stamps = []
+		_take = {}
 		_shot_sid = ""
 		_shot_instant = int(cur["at"])
 		_shot_connect()
@@ -789,9 +880,10 @@ func _on_shutter(_sid: String, _t_first_ns: int, room_ms: int) -> void:
 
 ## The finished take: its first frame pinned to the room clock, and its last
 ## (first plus duration). The file stays where the camera wrote it.
-func _on_take(_path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> void:
+func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> void:
 	if _shot_instant == null or camera == null:
 		return
+	_take = {"path": path, "sid": _shot_sid, "key": _shot_key}
 	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
 
@@ -805,3 +897,146 @@ func _shot_fault(why: String) -> void:
 	if _shot_key != "":
 		_say(_shot_key + ":fault:" + why, "shot · " + why)
 	_shot_close(room_now())
+
+
+# -- the clips of one moment, kept together (lane ws4) ---------------------------------
+
+## The moment's folder: moments_dir/<instant>.
+func _moment_dir(at: int) -> String:
+	return moments_dir.path_join(str(at))
+
+
+## The end of a shot this phone took part in: the moment to gather (a previous
+## one is written as it stands), the own take copied into it and its bytes kept
+## for the offer.
+func _moment_open(key: String, at: int, roster: Array) -> void:
+	_moment_close()
+	_moment = {"key": key, "at": at, "roster": roster.duplicate(), "own": {}, "offered_to": [],
+		"from": {}, "lost": {}, "entry": {}, "ended_ms": _local_ms}
+	DirAccess.make_dir_recursive_absolute(_moment_dir(at))
+	if String(_take.get("key", "")) != key or camera == null:
+		return
+	var path: String = String(_take["path"])
+	var ext: String = path.get_extension().to_lower()
+	var me: String = String(session.my_id())
+	if not CLIP_EXTS.has(ext):
+		return
+	camera.export_take(String(_take["sid"]), ProjectSettings.globalize_path(_moment_dir(at).path_join(me + "." + ext)))
+	var f: FileAccess = FileAccess.open(path, FileAccess.READ) if FileAccess.file_exists(path) else null
+	var size: int = f.get_length() if f != null else 0
+	if f != null:
+		f.close()
+	if size > TrackPoolScript.MAX_TRACK_BYTES:
+		_say(key + ":clip-size", "shot · clip over %d MB, kept on this phone" % (TrackPoolScript.MAX_TRACK_BYTES / 1048576))
+		return
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path) if size > 0 else PackedByteArray()
+	if not bytes.is_empty():
+		_moment["own"] = {"name": me + "." + ext, "bytes": bytes}
+
+
+## Once per tick while a moment gathers: the pool's re-asks, the own clip offered
+## to the others of the shot (again when they change or a phone links), and the
+## row written once every other clip is held or lost, or none came in time.
+func _clip_tick(local_ms: int) -> void:
+	if _moment.is_empty() or session == null:
+		return
+	var roster: Array = _moment["roster"]
+	var moved: Dictionary = clips.tick(local_ms, roster)
+	_send(moved)
+	for fl: Variant in moved.get("failed", []):
+		var taker: String = String((_moment["from"] as Dictionary).get(String((fl as Dictionary)["hash"]), ""))
+		if taker != "":
+			_moment["lost"][taker] = true
+			_say(String(_moment["key"]) + ":clip-lost:" + taker, "shot · " + String((fl as Dictionary)["reason"]))
+	var me: String = String(session.my_id())
+	var others: Array = roster.filter(func(id: Variant) -> bool: return String(id) != me)
+	others.sort()
+	var own: Dictionary = _moment["own"]
+	if not own.is_empty() and not others.is_empty() and others != _moment["offered_to"]:
+		_moment["offered_to"] = others
+		var r: Dictionary = clips.offer(String(own["name"]), own["bytes"], others, local_ms)
+		if bool(r.get("ok", false)):
+			_send(r)
+		else:
+			_say(String(_moment["key"]) + ":clip-offer", "shot · " + String(r.get("reason", "")))
+	var held: Array = _clips_held()
+	var open: int = 0
+	var receiving: bool = false
+	for id: Variant in others:
+		if not held.has(String(id)) and not (_moment["lost"] as Dictionary).has(String(id)):
+			open += 1
+	for h: Variant in (_moment["from"] as Dictionary):
+		receiving = receiving or bool(clips.status(String(h))["receiving"])
+	if open == 0 or (not receiving and local_ms - int(_moment["ended_ms"]) >= CLIP_WAIT_MS):
+		_moment_close()
+
+
+## The ids of the shot whose clips this phone holds in the moment's folder.
+func _clips_held() -> Array:
+	var out: Array = []
+	if _moment.is_empty():
+		return out
+	for f: String in DirAccess.get_files_at(_moment_dir(int(_moment["at"]))):
+		var id: String = f.get_basename()
+		if CLIP_EXTS.has(f.get_extension().to_lower()) and (_moment["roster"] as Array).has(id) and not out.has(id):
+			out.append(id)
+	out.sort()
+	return out
+
+
+## The moment written: its row (when the shot ended here) with the ids whose
+## clips are held.
+func _moment_close() -> void:
+	if _moment.is_empty():
+		return
+	var entry: Dictionary = _moment["entry"]
+	var held: Array = _clips_held()
+	_moment = {}
+	if not entry.is_empty():
+		entry["evidence"]["takers"] = held
+		_journal(entry)
+
+
+## A clip's message from a phone of the shot, after the allowance check: an offer
+## names its taker (the sender), the pool asks for what is lacking.
+func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
+	if _moment.is_empty():
+		return
+	var cur: Dictionary = session.current(room_now())
+	if ActSessionScript.key_of(String(cur.get("act", "")), String(cur.get("by", ""))) != String(_moment["key"]):
+		return
+	var roster: Array = _moment["roster"]
+	if not roster.has(peer) or not roster.has(session.my_id()):
+		return
+	if CleanScript.refusal(msg, String(session.my_id()), _allowance()) != "":
+		return
+	var body: Variant = msg.get(m)
+	if m == "track_offer" and body is Dictionary and (body as Dictionary).get("hash") is String:
+		if not (_moment["from"] as Dictionary).has((body as Dictionary)["hash"]):
+			_moment["from"][(body as Dictionary)["hash"]] = peer
+	_clip_out(clips.on_event(peer, msg, roster, _local_ms), m, peer)
+
+
+## What the clip pool answered: rows sent, a whole clip written, a bad one said.
+func _clip_out(out: Dictionary, m: String, peer: String) -> void:
+	_send(out)
+	var key: String = String(_moment["key"])
+	var done: Variant = out.get("completed")
+	if done is Dictionary:
+		var d: Dictionary = done
+		var taker: String = String((_moment["from"] as Dictionary).get(String(d["hash"]), ""))
+		var ext: String = String(d["name"]).get_extension().to_lower()
+		var bytes: PackedByteArray = d["bytes"]
+		if taker != peer or not taker.is_valid_filename() or not CLIP_EXTS.has(ext) or TrackPoolScript.hash_bytes(bytes) != String(d["hash"]):
+			return
+		var f: FileAccess = FileAccess.open(_moment_dir(int(_moment["at"])).path_join(taker + "." + ext), FileAccess.WRITE)
+		if f == null:
+			return
+		f.store_buffer(bytes)
+		f.close()
+		_say(key + ":clip:" + taker, "shot · clip " + taker.left(8))
+	elif m == "track_chunk" and not bool(out.get("ok", false)):
+		var reason: String = String(out.get("reason", ""))
+		if reason.begins_with("sha256"):
+			_moment["lost"][peer] = true
+		_say(key + ":clip-bad:" + peer, "shot · " + reason)
