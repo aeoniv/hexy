@@ -28,6 +28,11 @@ func _init() -> void:
 		and Entry.date_of("31/04/1990", "pt_BR") == "", "not a real day: nothing")
 	check(Entry.date_of("") == "" and Entry.date_of("yesterday") == "" and Entry.date_of("21/04/90", "pt_BR") == "" and Entry.date_of("12:30") == "",
 		"not a date: nothing (a two-digit year is not guessed)")
+	# Bounded by today (the caller's local date): no future, no more than 120 years back.
+	check(Entry.date_of("2026-10-06", "", "2026-10-06") == "2026-10-06" and Entry.date_of("2026-10-07", "", "2026-10-06") == ""
+		and Entry.date_of("01/01/2030", "pt_BR", "2026-10-06") == "", "a date after today: nothing")
+	check(Entry.date_of("1850-05-01", "", "2026-10-06") == "" and Entry.date_of("1906-10-05", "", "2026-10-06") == ""
+		and Entry.date_of("1906-10-06", "", "2026-10-06") == "1906-10-06", "more than 120 years back: nothing (1850)")
 	# The hour.
 	check(Entry.hour_of("07:05") == "07:05" and Entry.hour_of("7:05") == "07:05" and Entry.hour_of("23.59") == "23:59"
 		and Entry.hour_of("14h30") == "14:30" and Entry.hour_of("7") == "07:00", "HH:MM and its common forms")

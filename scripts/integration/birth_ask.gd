@@ -19,7 +19,7 @@ const ASK_DATE: String = "When were you born? The date, as your phone writes it.
 const ASK_HOUR: String = "At what hour? As HH:MM."
 const ASK_PLACE: String = "Where? A city, or here."
 const ASK_OFFSET: String = "I keep no list of places. The UTC offset of %s at your birth, as +HH:MM?"
-const AGAIN_DATE: String = "Not a date I can read. The date again?"
+const AGAIN_DATE: String = "Not a birth date I can read. The date again?"
 const AGAIN_HOUR: String = "Not an hour. As HH:MM, from 00:00 to 23:59?"
 const AGAIN_PLACE: String = "Not a place. A city, or here?"
 const AGAIN_OFFSET: String = "Not an offset. As +HH:MM, for example -03:00?"
@@ -53,7 +53,7 @@ func stop() -> void:
 ## One typed answer: {say: the line Hexy says next ("" none), args: the act
 ## birth_set's {date, hour, place} when the three are held ({} else), skip:
 ## the person put it off, how: "here" | "offset" (how the offset was had)}.
-func take(text: String, locale: String, here_minutes: Variant) -> Dictionary:
+func take(text: String, locale: String, here_minutes: Variant, today: String = "") -> Dictionary:
 	var out: Dictionary = {"say": "", "args": {}, "skip": false, "how": ""}
 	if step == "":
 		return out
@@ -64,7 +64,7 @@ func take(text: String, locale: String, here_minutes: Variant) -> Dictionary:
 		return out
 	match step:
 		"date":
-			var d: String = Entry.date_of(text, locale)
+			var d: String = Entry.date_of(text, locale, today)
 			if d == "":
 				out["say"] = AGAIN_DATE
 			else:

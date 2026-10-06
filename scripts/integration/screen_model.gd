@@ -1131,7 +1131,7 @@ func birth_answer(text: String, now_ms: int) -> void:
 	_tapped()
 	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
 	open_chat(now_ms)
-	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes())
+	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
 	var args: Dictionary = r["args"]
 	if args.is_empty():
 		if String(r["say"]) != "":

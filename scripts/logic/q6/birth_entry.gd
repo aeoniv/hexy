@@ -14,6 +14,8 @@ extends RefCounted
 ## year first always). Only the language and the region are compared.
 const MONTH_FIRST: PackedStringArray = ["en_US", "en_PH", "en_CA", "es_US", "en_AS", "en_GU", "en_UM", "en_VI", "en_PR", "en_MP", "en_FM", "en_MH"]
 const LATER: PackedStringArray = ["later", "skip", "not now", "depois", "mais tarde", "luego", "más tarde", "plus tard"]
+## The oldest birth taken, in years before today.
+const MAX_AGE_YEARS: int = 120
 const HERE: PackedStringArray = ["here", "aqui", "aquí", "ici", "hier"]
 
 
@@ -32,8 +34,20 @@ static func month_first(locale: String) -> bool:
 ## the locale's order with "/", ".", "-" or spaces between ("21/04/1990" day
 ## first, "04/21/1990" month first); a year of four digits. A day past 12 in the
 ## month's place is read the other way only when the other way is a date.
-## "YYYY-MM-DD" with zeros, or "" when it is not a real date.
-static func date_of(text: String, locale: String = "") -> String:
+## "YYYY-MM-DD" with zeros, or "" when it is not a real date. With `today`
+## ("YYYY-MM-DD", the caller's local date from the one clock) a date after
+## today or more than MAX_AGE_YEARS before it is "" too (asked again).
+static func date_of(text: String, locale: String = "", today: String = "") -> String:
+	var got: String = _date_raw(text, locale)
+	if got == "" or today.length() != 10:
+		return got
+	var oldest: String = "%04d%s" % [today.substr(0, 4).to_int() - MAX_AGE_YEARS, today.substr(4)]
+	if got > today or got < oldest:
+		return ""
+	return got
+
+
+static func _date_raw(text: String, locale: String) -> String:
 	var t: String = text.strip_edges()
 	var re: RegEx = RegEx.create_from_string("^(\\d{1,4})\\s*[/.\\-\\s]\\s*(\\d{1,2})\\s*[/.\\-\\s]\\s*(\\d{1,4})$")
 	var m: RegExMatch = re.search(t)
