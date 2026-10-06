@@ -355,14 +355,14 @@ static func _setting_cell(m: Object, key: String, label: String, word: String = 
 ## (o8) Habit days, the run of days that makes a habit: a drawer row "habitDays" when one
 ## exists, else the actions' own value (settings.k, hexy_view copies actions.habit_days in)
 ## stepped 1 to 8 (the bounds actions._setting_set refuses outside), written by setting_set
-## with key "k". Without settings.k the phone holds no value: dashed, as any setting.
+## with key "k". Without settings.k the phone holds no value: no cell (absent, empty dictionary).
 static func _habit_days_cell(m: Object) -> Dictionary:
 	var c: Dictionary = _setting_cell(m, "habitDays", "habitDays")
 	if not _row(m, "habitDays").is_empty():
-		return c
+		return c if String(c["status"]) != "dashed" else {}
 	var v: Variant = _count(m.settings.get("k"))
 	if v == null or int(v) < 1 or int(v) > 8:
-		return c
+		return {}
 	c.merge({"setting": "k", "kind": "step", "status": "off", "value": int(v), "level": fill_level(float(v), 1.0, 8.0),
 		"min": 1.0, "max": 8.0, "step": 1.0, "type": "int"}, true)
 	return c
@@ -377,7 +377,9 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			out.append(_cell("sub:hexy", "Hexy", "on", "Hexy thresholds", {"kind": "sub", "sub": "hexy"}))
 			out.append(_cell("sub:remap", "Remap", "on", "Sense to line", {"kind": "sub", "sub": "remap"}))
 			out.append(_setting_cell(m, "delta", "delta"))
-			out.append(_habit_days_cell(m))
+			var hd: Dictionary = _habit_days_cell(m)
+			if not hd.is_empty():
+				out.append(hd)
 			out.append(_setting_cell(m, "tickS", "tickS"))
 			out.append(_birth_cell(m))
 			out.append_array(_habit_cells(m))

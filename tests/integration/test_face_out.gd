@@ -338,8 +338,8 @@ func _test_steps() -> void:
 	var rg2 := Ring.new()
 	m2.ring = rg2
 	_open(m2, "Dials")
-	check(String(_cell(m2, "delta")["status"]) == "dashed" and String(_cell(m2, "habitDays")["status"]) == "dashed" and String(_cell(m2, "tickS")["status"]) == "dashed",
-		"no row for delta, habitDays, tickS: the three cells are dashed")
+	check(String(_cell(m2, "delta")["status"]) == "dashed" and _cell(m2, "habitDays").is_empty() and String(_cell(m2, "tickS")["status"]) == "dashed",
+		"no row for delta, tickS: dashed; habitDays held nowhere: absent")
 	_tap(m2, {"do": "cell", "key": "sub:remap"}, 7000)
 	var cr: Array = _cells(m2)
 	check(_map(m2)["open"] == "remap" and cr.size() == 6 and cr.all(func(x): return String(x["status"]) == "dashed") and String(cr[0]["word"]) == "L1",
@@ -728,7 +728,7 @@ func _test_absent_fields() -> void:
 	var mdr = _model()
 	mdr.config = dr
 	_open(mdr, "Dials")
-	check(String(_cell(mdr, "delta")["status"]) == "dashed" and String(_cell(mdr, "habitDays")["status"]) == "dashed", "a drawer row without its step, or without its bounds, is not a stepped cell: dashed")
+	check(String(_cell(mdr, "delta")["status"]) == "dashed" and _cell(mdr, "habitDays").is_empty(), "a drawer row without its step, or without its bounds, is not a stepped cell: delta dashed, habitDays absent")
 
 
 # --- (face-l5b) the teaching memory survives a restart, out and in ----------------------------------
@@ -995,7 +995,7 @@ func _test_habit_days() -> void:
 	m0.ring = rg
 	_open(m0, "Dials")
 	_tap(m0, {"do": "cell", "key": "habitDays"}, 5100)
-	check(String(_cell(m0, "habitDays")["status"]) == "dashed" and rg.calls.is_empty(), "o8: habit days not held: dashed, a touch asks nothing")
+	check(_cell(m0, "habitDays").is_empty() and rg.calls.is_empty(), "o8: habit days not held: no cell, a touch asks nothing")
 	# settings.k (the actions' habit_days): a step 1..8; a touch sets k through setting_set.
 	var m = _model()
 	m.ring = rg
