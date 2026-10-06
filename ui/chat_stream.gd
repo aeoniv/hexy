@@ -24,6 +24,8 @@ var _dragging: bool = false
 var _scrolled: bool = false
 var _field_id: Variant = null
 var _field: LineEdit
+var _pushed_value: String = ""
+var _user_moved: bool = false  # the user scrolled since the cards last changed
 
 
 func _init() -> void:
@@ -51,6 +53,7 @@ func _on_field_text(value: String) -> void:
 		return
 	for row in _rows:
 		if row.id == _field_id and String(row.drop.get("kind", "")) == "name" and row.drop.has("field") and not bool(row.drop.get("done", false)):
+			_pushed_value = value  # the model hears it: a later relayout is not a model change
 			drop_field.emit(_field_id, value)
 			return
 
@@ -60,6 +63,7 @@ func set_drops(value: Array) -> void:
 		return
 	drops = value.duplicate(true)
 	scroll_y = 0.0
+	_user_moved = false
 	_layout()
 
 
@@ -173,10 +177,15 @@ func _place_field() -> void:
 		if String(d.get("kind", "")) != "name" or not d.has("field") or bool(d.get("done", false)):
 			continue
 		var r: Rect2 = _visible_rect(row.rect)
-		if _field_id != d.get("id"):
+		var arrived: bool = _field_id != d.get("id")
+		if arrived:
 			_field.text = String(d.get("value", ""))
-		elif not _field.has_focus() and d.has("value"):
+			_pushed_value = _field.text
+		elif not _field.has_focus() and d.has("value") and String(d.value) != _pushed_value:
+			# Only a value the model changed: text typed here that the model has
+			# not heard yet (an IME) is kept, Save hands it on.
 			_field.text = String(d.value)
+			_pushed_value = _field.text
 		_field_id = d.get("id")
 		var field_height: float = maxf(26.0, _field.get_combined_minimum_size().y)
 		var band_height: float = maxf(24.0, float(row.text_lines.size()) * 16.0 + 8.0)
@@ -190,6 +199,15 @@ func _place_field() -> void:
 		var button_rows: int = _button_row_count(labels, r.size.x, String(d.get("kind", ""))) if not labels.is_empty() else 0
 		_field.position = Vector2(r.position.x + 9.0, r.position.y + band_height + 3.0)
 		_field.size = Vector2(r.size.x - 18.0, field_height)
+		if (arrived or not _user_moved) and _field.position.y < 0.0:
+			# A name field that sits above the top (a card pinned below it, e.g.
+			# Allow all, or a card that grew) is brought into view; once the user
+			# scrolls, the scroll is theirs.
+			var want: float = minf(scroll_y - _field.position.y, maxf(0.0, _content_height - size.y))
+			if want != scroll_y:
+				scroll_y = want
+				_layout()
+				return
 		_field.placeholder_text = String(d.get("field", ""))
 		_field.visible = _field.position.y >= 0.0 and _field.position.y + field_height <= r.end.y - float(button_rows) * 44.0 and _field.position.y + field_height <= size.y
 		return
@@ -306,6 +324,7 @@ func _move(point: Vector2) -> void:
 	var dy: float = point.y - _start.y
 	if absf(dy) > 2.0:
 		_scrolled = true
+		_user_moved = true
 		scroll_y += dy
 		_scroll_clamp()
 		_start = point
