@@ -113,6 +113,9 @@ const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 const CLIP_EXTS: PackedStringArray = ["mp4"]
 ## How long after the end a moment waits for a clip no phone is sending.
 const CLIP_WAIT_MS: int = TrackPoolScript.RETRY_MS * (TrackPoolScript.RETRY_LIMIT + 1)
+## After the row: the moment stays held for serving and late arrivals until every
+## other phone of the shot is done, or no clip message moved for this long.
+const SERVE_WAIT_MS: int = TrackPoolScript.SERVE_IDLE_MS
 
 var mesh: Object = null
 var session = null
@@ -159,7 +162,8 @@ var _stamps: Array = []
 var _shot_instant: Variant = null
 ## The clips: where the moments are kept, the second pool, this act's own take
 ## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
-## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms}).
+## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms,
+## written, own_hash, chunks, served: {peer: {index: true}}, seen_ms}).
 var moments_dir: String = "user://moments"
 var clips: ClipPool = ClipPool.new()
 var _take: Dictionary = {}
@@ -377,13 +381,13 @@ func seams() -> Dictionary:
 
 ## Every row an answer holds, after the boundary check. A row refused by the check
 ## is not sent and its reason is the holder's why.
-func _send(answer: Dictionary) -> void:
+func _send(answer: Dictionary, allow: Variant = null) -> void:
 	for row: Variant in answer.get("send", []):
 		if not (row is Dictionary):
 			continue
 		var to: String = String((row as Dictionary).get("to", ""))
 		var msg: Variant = (row as Dictionary).get("msg")
-		var bad: String = _refusal_of(msg, to)
+		var bad: String = _refusal_of(msg, to, allow)
 		if bad != "":
 			_why = "not clean: " + bad
 			continue
@@ -393,9 +397,9 @@ func _send(answer: Dictionary) -> void:
 ## The boundary check of one row. A song's message (the offer, the want, a piece)
 ## is judged through Clean.split with the song's allowance, naming the joined
 ## phones; every other message under no allowance.
-func _refusal_of(msg: Variant, to: String) -> String:
+func _refusal_of(msg: Variant, to: String, allow: Variant = null) -> String:
 	if msg is Dictionary and SONG_KINDS.has(String((msg as Dictionary).get("m", ""))):
-		var sp: Dictionary = CleanScript.split(msg, [to], _allowance())
+		var sp: Dictionary = CleanScript.split(msg, [to], allow if allow is Dictionary else _allowance())
 		return String((sp["refused"] as Dictionary).get(to, ""))
 	return CleanScript.refusal(msg, to)
 
@@ -413,6 +417,19 @@ func _allowance() -> Dictionary:
 		ActSessionScript.KIND_SHOT:
 			return CleanScript.allowance("shot", session.roster_at(cur["at"], now))
 	return {}
+
+
+## The clip road's allowance: "shot" to the moment's own roster (the ids of that
+## shot, kept with the moment), whatever act is current; none without a moment.
+func _clip_allowance() -> Dictionary:
+	if _moment.is_empty():
+		return {}
+	return CleanScript.allowance("shot", _moment["roster"])
+
+
+## The clip road: every row under the moment's own allowance.
+func _clip_send(answer: Dictionary) -> void:
+	_send(answer, _clip_allowance())
 
 
 ## Keep a refusal's reason (null on success) and give the answer back.
@@ -437,7 +454,7 @@ func _heard(peer: String, msg: Dictionary) -> void:
 	var m: String = String(msg.get("m", ""))
 	if m.begins_with("act_"):
 		_send(session.hear(peer, msg, room_now(), own_shot()))
-	elif m.begins_with("track_") and String(session.current(room_now()).get("kind", "")) == ActSessionScript.KIND_SHOT:
+	elif m.begins_with("track_") and _is_clip_msg(peer, msg, m):
 		_clip_heard(peer, msg, m)
 	elif m.begins_with("track_") or m.begins_with("song_"):
 		_song_heard(peer, msg, m)
@@ -912,7 +929,8 @@ func _moment_dir(at: int) -> String:
 func _moment_open(key: String, at: int, roster: Array) -> void:
 	_moment_close()
 	_moment = {"key": key, "at": at, "roster": roster.duplicate(), "own": {}, "offered_to": [],
-		"from": {}, "lost": {}, "entry": {}, "ended_ms": _local_ms}
+		"from": {}, "lost": {}, "entry": {}, "ended_ms": _local_ms, "written": false,
+		"own_hash": "", "chunks": 0, "served": {}, "seen_ms": _local_ms}
 	DirAccess.make_dir_recursive_absolute(_moment_dir(at))
 	if String(_take.get("key", "")) != key or camera == null:
 		return
@@ -942,7 +960,9 @@ func _clip_tick(local_ms: int) -> void:
 		return
 	var roster: Array = _moment["roster"]
 	var moved: Dictionary = clips.tick(local_ms, roster)
-	_send(moved)
+	_clip_send(moved)
+	if not (moved.get("send", []) as Array).is_empty():
+		_moment["seen_ms"] = local_ms
 	for fl: Variant in moved.get("failed", []):
 		var taker: String = String((_moment["from"] as Dictionary).get(String((fl as Dictionary)["hash"]), ""))
 		if taker != "":
@@ -956,7 +976,10 @@ func _clip_tick(local_ms: int) -> void:
 		_moment["offered_to"] = others
 		var r: Dictionary = clips.offer(String(own["name"]), own["bytes"], others, local_ms)
 		if bool(r.get("ok", false)):
-			_send(r)
+			_moment["own_hash"] = String(r.get("hash", ""))
+			_moment["chunks"] = TrackPoolScript.chunk_count_for((own["bytes"] as PackedByteArray).size())
+			_moment["seen_ms"] = local_ms
+			_clip_send(r)
 		else:
 			_say(String(_moment["key"]) + ":clip-offer", "shot · " + String(r.get("reason", "")))
 	var held: Array = _clips_held()
@@ -967,8 +990,36 @@ func _clip_tick(local_ms: int) -> void:
 			open += 1
 	for h: Variant in (_moment["from"] as Dictionary):
 		receiving = receiving or bool(clips.status(String(h))["receiving"])
-	if open == 0 or (not receiving and local_ms - int(_moment["ended_ms"]) >= CLIP_WAIT_MS):
-		_moment_close()
+	if not bool(_moment["written"]):
+		if open == 0 or (not receiving and local_ms - int(_moment["ended_ms"]) >= CLIP_WAIT_MS):
+			_moment_write()
+		return
+	# The row is written: the moment stays held while a phone of the shot still
+	# fetches this clip (has not wanted every piece, linked, in the roster) or a
+	# clip is still to come, until no clip message moved for SERVE_WAIT_MS.
+	var serving: int = 0
+	if String(_moment["own_hash"]) != "":
+		for id: Variant in _moment["offered_to"]:
+			var got: int = ((_moment["served"] as Dictionary).get(String(id), {}) as Dictionary).size()
+			if got < int(_moment["chunks"]) and roster.has(id) and bool(mesh.is_linked(String(id))):
+				serving += 1
+	if (serving == 0 and open == 0) or local_ms - int(_moment["seen_ms"]) >= SERVE_WAIT_MS:
+		_moment = {}
+
+
+## A piece-road message belongs to the moment's clips: from a phone of the
+## moment's roster, about a clip of the moment (an offer of a clip file, or a
+## want or piece of a sha256 the moment knows).
+func _is_clip_msg(peer: String, msg: Dictionary, m: String) -> bool:
+	if _moment.is_empty() or not (_moment["roster"] as Array).has(peer):
+		return false
+	var body: Variant = msg.get(m)
+	if not (body is Dictionary):
+		return false
+	if m == "track_offer":
+		return CLIP_EXTS.has(String((body as Dictionary).get("name", "")).get_extension().to_lower())
+	var h: String = String((body as Dictionary).get("hash", ""))
+	return h != "" and (h == String(_moment["own_hash"]) or (_moment["from"] as Dictionary).has(h))
 
 
 ## The ids of the shot whose clips this phone holds in the moment's folder.
@@ -989,9 +1040,18 @@ func _clips_held() -> Array:
 func _moment_close() -> void:
 	if _moment.is_empty():
 		return
+	_moment_write()
+	_moment = {}
+
+
+## The moment's row, once: written with the ids whose clips are held; the moment
+## itself stays held for serving.
+func _moment_write() -> void:
+	if bool(_moment["written"]):
+		return
+	_moment["written"] = true
 	var entry: Dictionary = _moment["entry"]
 	var held: Array = _clips_held()
-	_moment = {}
 	if not entry.is_empty():
 		entry["evidence"]["takers"] = held
 		_journal(entry)
@@ -1002,15 +1062,19 @@ func _moment_close() -> void:
 func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
 	if _moment.is_empty():
 		return
-	var cur: Dictionary = session.current(room_now())
-	if ActSessionScript.key_of(String(cur.get("act", "")), String(cur.get("by", ""))) != String(_moment["key"]):
-		return
 	var roster: Array = _moment["roster"]
 	if not roster.has(peer) or not roster.has(session.my_id()):
 		return
-	if CleanScript.refusal(msg, String(session.my_id()), _allowance()) != "":
+	if CleanScript.refusal(msg, String(session.my_id()), _clip_allowance()) != "":
 		return
 	var body: Variant = msg.get(m)
+	_moment["seen_ms"] = _local_ms
+	if m == "track_want" and body is Dictionary and String((body as Dictionary).get("hash", "")) == String(_moment["own_hash"]) and (body as Dictionary).get("chunks") is Array:
+		var got: Dictionary = (_moment["served"] as Dictionary).get(peer, {})
+		for i: Variant in (body as Dictionary)["chunks"]:
+			if i is int or i is float:
+				got[int(i)] = true
+		_moment["served"][peer] = got
 	if m == "track_offer" and body is Dictionary and (body as Dictionary).get("hash") is String:
 		if not (_moment["from"] as Dictionary).has((body as Dictionary)["hash"]):
 			_moment["from"][(body as Dictionary)["hash"]] = peer
@@ -1019,7 +1083,7 @@ func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
 
 ## What the clip pool answered: rows sent, a whole clip written, a bad one said.
 func _clip_out(out: Dictionary, m: String, peer: String) -> void:
-	_send(out)
+	_clip_send(out)
 	var key: String = String(_moment["key"])
 	var done: Variant = out.get("completed")
 	if done is Dictionary:

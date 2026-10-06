@@ -29,6 +29,7 @@ const IxCap = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 
 var failed: bool = false
+var fail_labels: Array = []
 
 
 class Air:
@@ -40,10 +41,16 @@ class Air:
 	var corrupt_to: String = ""
 	var drop_to: String = ""
 	var fault_from: String = ""
+	## This phone's own clip (its offer and pieces) kept back (held) until released.
+	var hold_from: String = ""
+	var held: Array = []
 
 	func flush() -> void:
 		while not queue.is_empty():
 			var row: Dictionary = queue.pop_front()
+			if String(row.msg.m).begins_with("track_") and String(row.msg.m) != "track_want" and row.from == hold_from:
+				held.append(row)
+				continue
 			if String(row.msg.m) == "track_chunk" and row.to == drop_to and row.from == fault_from:
 				continue
 			if String(row.msg.m) == "track_chunk" and row.to == corrupt_to and row.from == fault_from:
@@ -220,8 +227,12 @@ func _initialize() -> void:
 	_test_late_frame()
 	_test_leave_and_fault()
 	_test_clip_faults()
+	_test_clip_late()
+	_test_clip_second_shot()
 	for ph: Dictionary in phones:
 		ph.hold.close()
+	for l: String in fail_labels:
+		print("FAILED: " + l)
 	quit(1 if failed else 0)
 
 
@@ -419,9 +430,16 @@ func _test_clips() -> void:
 	check(offers.map(func(row: Dictionary) -> Array: return [String(row.from), String(row.to)]) == [[_id(0), _id(1)], [_id(1), _id(0)]], "each offers its clip once to the other of the shot")
 	check(pieces.all(func(row: Dictionary) -> bool: return who.has(String(row.to)) and Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "every piece goes to a phone of the shot under the shot's allowance")
 	check(pieces.all(func(row: Dictionary) -> bool: return row.msg.m != "track_chunk" or Clean.refusal(row.msg, String(row.to)) != ""), "no piece passes without an allowance")
+	var chunk: Dictionary = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
+	var sent_before: int = air.log.size()
+	var hc = phones[2].hold
+	hc._clip_send({"send": [{"to": String(chunk.to), "msg": chunk.msg}]})
+	check(air.log.size() == sent_before and String(hc._why).begins_with("not clean"), "no piece passes the holder's clip road without a moment's allowance (%s)" % str(hc._why))
+	phones[0].hold._send({"send": [{"to": String(chunk.to), "msg": chunk.msg}]}, {})
+	check(air.log.size() == sent_before and String(phones[0].hold._why).begins_with("not clean"), "no piece passes the holder's send road under no allowance")
 	check(air.log.all(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to)) == ""), "every other message clean with no allowance")
 	var hold = phones[0].hold
-	check(hold._allowance() == Clean.allowance("shot", who), "the one allowance names the shot while the shot is current (%s)" % str(hold._allowance()))
+	check(hold._allowance() == Clean.allowance("shot", who) and hold._allowance() != Clean.allowance("song", who) and hold._allowance().get("kind") == "shot", "the one allowance names the shot, not the song, while the shot is current (%s)" % str(hold._allowance()))
 
 
 func _lines(i: int) -> Array:
@@ -470,7 +488,101 @@ func _test_clip_faults() -> void:
 	check(eb.size() == 1 and not (eb[0].evidence.takers as Array).has(_id(0)), "b's row written without the lost clip (%s)" % str(eb))
 
 
+## a's pieces held back on the air from the shot's end; b's row written by the
+## 10 s timeout with its own clip; a song started on a; then a's clip let through.
+func _test_clip_late() -> void:
+	air.log = []
+	var t0: int = 500000
+	phones[2].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 0, "age_ms": 400000}
+	_step(t0)
+	check(phones[0].hold.start("shot").ok, "a shot for the late clip")
+	_step(t0)
+	if String(phones[1].hold.session.current(t0).get("state", "")) != "joined":
+		phones[1].hold.join(_id(0))
+	air.hold_from = _id(0)
+	var at: int = ShotGate.instant(t0)
+	var who: Array = [_id(0), _id(1)]
+	who.sort()
+	_step(at - 500)
+	_step(at + 2500)
+	_step(at + 2600)
+	_step(at + 2700)
+	var ea: Array = phones[0].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
+	check(ea.size() == 1 and ea[0].evidence.takers == who, "a holds every clip: its row written (%s)" % str(ea))
+	check(not phones[0].hold._moment.is_empty(), "a's moment still held for serving after its row")
+	_step(at + 2500 + Together.CLIP_WAIT_MS - 100)
+	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).is_empty(), "b waits the 10 s for a's clip")
+	_step(at + 2500 + Together.CLIP_WAIT_MS)
+	var eb: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
+	check(eb.size() == 1 and eb[0].evidence.takers == [_id(1)], "the 10 s timeout writes b's row with the takers held (%s)" % str(eb))
+	var ha = phones[0].hold
+	var now: int = at + 2500 + Together.CLIP_WAIT_MS
+	var r: Dictionary = ha._answer(ha.session.start("song", ha._clock(), phones.map(func(ph: Dictionary) -> String: return ph.mesh.id), {"track": "0".repeat(64)}, {}, -1, 40000))
+	check(r.ok and String(ha.session.current(now).get("kind", "")) == "song", "a song is the current act on a while a's clip still travels (%s)" % r.reason)
+	check(ha._clip_allowance() == Clean.allowance("shot", who) and ha._clip_allowance().get("kind") == "shot", "the clip road's allowance is the shot's (its own roster) while a song is current (%s)" % str(ha._clip_allowance()))
+	check(ha._allowance().get("kind") == "song" and ha._allowance() == Clean.allowance("song", ha.session.roster(now)), "the song road's allowance is the song's during the shot's clip travel (%s)" % str(ha._allowance()))
+	check(phones[1].hold._clip_allowance() == Clean.allowance("shot", who), "b's clip road names the shot's roster")
+	air.hold_from = ""
+	air.queue.append_array(air.held)
+	air.held = []
+	air.log = []
+	for k in range(4):
+		_step(now + 100 * (k + 1))
+	var folder: String = phones[1].hold.moments_dir.path_join(str(at))
+	var src: PackedByteArray = FileAccess.get_file_as_bytes(phones[0].cap.takes[phones[0].cap.takes.keys().back()])
+	check(src.size() == 4096 and FileAccess.get_file_as_bytes(folder.path_join(_id(0) + ".mp4")) == src, "a clip arriving after b's row is written is still kept whole")
+	check(air.log.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.from == _id(0) and row.to == _id(1)), "a answers b's wants after it holds every other clip and wrote its row")
+	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "the clip pieces under the shot's allowance while the song is current")
+	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).size() == 1, "b's row written once")
+	check(phones[0].hold._moment.is_empty(), "a lets the moment go once b has every piece")
+	ha.stop()
+	_step(now + 1000)
+	_step(now + 2000)
+
+
+## a's pieces held back from the end; a second shot started before b's moment
+## closes: b's first row written as it stands, the second gathered whole.
+func _test_clip_second_shot() -> void:
+	air.log = []
+	var t0: int = 600000
+	phones[2].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 0, "age_ms": 400000}
+	_step(t0)
+	check(phones[0].hold.start("shot").ok, "a shot before the second")
+	_step(t0)
+	if String(phones[1].hold.session.current(t0).get("state", "")) != "joined":
+		phones[1].hold.join(_id(0))
+	air.hold_from = _id(0)
+	var at: int = ShotGate.instant(t0)
+	_step(at - 500)
+	_step(at + 2500)
+	_step(at + 2600)
+	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).is_empty(), "b's first moment still open")
+	var t1: int = at + 3000
+	_step(t1)
+	check(phones[0].hold.start("shot").ok, "a second shot started before b's first moment closes")
+	_step(t1)
+	if String(phones[1].hold.session.current(t1).get("state", "")) != "joined":
+		phones[1].hold.join(_id(0))
+	air.hold_from = ""
+	air.held = []
+	var at2: int = ShotGate.instant(t1)
+	check(at2 + 2500 < at + 2500 + Together.CLIP_WAIT_MS, "the second ends inside the first's 10 s")
+	_step(at2 - 500)
+	_step(at2 + 2500)
+	_step(at2 + 2600)
+	_step(at2 + 2700)
+	var who: Array = [_id(0), _id(1)]
+	who.sort()
+	var e1: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
+	check(e1.size() == 1 and e1[0].evidence.takers == [_id(1)], "b's first row written as it stood (%s)" % str(e1))
+	var e2: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at2)
+	check(e2.size() == 1 and e2[0].evidence.takers == who, "b's second row holds both clips (%s)" % str(e2))
+	check(FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at2)).path_join(_id(0) + ".mp4")), "a's second clip held by b")
+	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".mp4")), "nothing of the first written later")
+
+
 func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+		fail_labels.append(label.left(200))
