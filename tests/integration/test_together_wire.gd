@@ -209,6 +209,9 @@ func _test_refusals() -> void:
 	check(not r.ok and r.reason.contains("outside"), "a cadence outside 30 to 120 a minute is refused")
 	phones[0].host.cadence = 100.0
 	check(air.log.is_empty(), "nothing was sent by a refusal")
+	# (ws2) the song's seam: a host with no songs door is "not built"; the key carries the said lines (none yet)
+	check(phones[0].hold.seams().song == {"ready": false, "why": "not built"}, "no songs door: the seam is not built, as the screen reads it")
+	check(_step(100000)[0].lines == [], "the key `together` carries an empty list of said lines while no song has run")
 
 
 func _test_first_act() -> void:
