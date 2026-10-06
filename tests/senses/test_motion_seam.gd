@@ -55,6 +55,7 @@ func _initialize() -> void:
 	t = senses.telemetry_from_input()
 	check(not t.has("accel") and not t.has("gravity") and not t.has("gyro") and not t.has("magnet") and not t.has("heading_deg"),
 		"off screen with no sample the sixteen read no motion and no compass (%s)" % str(t.keys()))
+	_replayed()
 	senses.free()
 	HandIns.screen(false)
 	MotionSeam.sample_source = Callable()
@@ -99,6 +100,20 @@ static func _gd_files(dir: String) -> PackedStringArray:
 			continue
 		out.append_array(_gd_files(dir.path_join(sub)))
 	return out
+
+
+## (cu1) A replayed row's sample stands in for the live door, and its age is
+## the age at the row's instant: the 3 s rule is judged there, not now.
+func _replayed() -> void:
+	samples = {"accelerometer": {"x": 9.0, "y": 9.0, "z": 9.0, "age_ms": 10}}
+	MotionSeam.replay_sample({"accelerometer": {"x": 1.0, "y": 0.0, "z": 0.0, "age_ms": 2500}})
+	check(MotionSeam.accelerometer() == Vector3(1, 0, 0), "a replayed sample 2.5 s old at its row is the reading, not the live one")
+	MotionSeam.replay_sample({"accelerometer": {"x": 1.0, "y": 0.0, "z": 0.0, "age_ms": 3500}})
+	check(MotionSeam.accelerometer() == null, "a replayed sample 3.5 s old at its row is absent, though the live one is fresh")
+	MotionSeam.replay_sample({})
+	check(MotionSeam.accelerometer() == null and MotionSeam.gravity() == null, "a slice without senses reads absent")
+	MotionSeam.end_replay()
+	check(MotionSeam.accelerometer() == Vector3(9, 9, 9), "after the replay the live door again")
 
 
 func check(ok: bool, name: String) -> void:

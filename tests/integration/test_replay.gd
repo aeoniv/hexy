@@ -1,0 +1,208 @@
+extends SceneTree
+## (cu1) THE CATCH-UP ON WAKE: on return the view replays the beat rows the
+## keep service kept while the engine's loop was stopped. A stand-in service
+## feeds N rows (and the mesh's kept payloads); a stand-in ring records each
+## tick's instant and the motion seam's reading at it. Checked: N ticks at
+## instants 1 s apart, each with its own row's sample (judged stale against
+## the row's age), the payloads handed over by instant, a beat during the
+## replay ticks nothing, a 2000-row replay takes four frames (600 a frame),
+## a gap wider than the brain's step cap is stepped in 1 s slices without
+## senses, and the screen takes over after the last row.
+
+const HexyView = preload("res://scripts/integration/hexy_view.gd")
+const KeepAdapter = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+var failed := false
+
+
+class FakeKeep extends RefCounted:
+	signal keep_beat(run: int, count: int)
+	var live := false
+	var run := 0
+	var rows: Array = []
+	var inbox: Array = []
+	func plugin_version() -> String:
+		return "ixmnn/9"
+	func keep_start() -> int:
+		if live:
+			return run
+		run += 1
+		live = true
+		return run
+	func keep_stop() -> void:
+		live = false
+	func keep_running() -> bool:
+		return live
+	func keep_count() -> int:
+		return rows.size()
+	## As IxMnn.keep_drain: a JSON array, cleared on read.
+	func keep_drain() -> String:
+		var out: String = JSON.stringify(rows)
+		rows = []
+		return out
+	func keep_inbox_drain() -> String:
+		var out: String = JSON.stringify(inbox)
+		inbox = []
+		return out
+
+
+class Acts extends RefCounted:
+	var habit_days: int = 3
+
+
+## The ring's two doors the view uses: its clock and its tick.
+class StubRing extends RefCounted:
+	var now: int = 0
+	var actions := Acts.new()
+	var ticks: Array = []
+	var seen: Array = []
+	func clock_ms() -> int:
+		return now
+	func tick(t: int) -> Dictionary:
+		ticks.append(t)
+		seen.append(MotionSeam.accelerometer())
+		return {"sensed": []}
+
+
+class StubModel extends RefCounted:
+	var settings: Dictionary = {}
+	var updates: int = 0
+	func saving_now() -> bool:
+		return false
+	func update(_t: Dictionary, _now: int) -> void:
+		updates += 1
+	func say(_line: String, _now: int) -> void:
+		pass
+
+
+var view = null
+var fake: FakeKeep = null
+var ring: StubRing = null
+var handed: Array = []
+
+
+func _initialize() -> void:
+	_build()
+	_rows()
+	_chunks()
+	_gap()
+	view.keep.close()
+	view.free()
+	KeepAdapter.drain_source = Callable()
+	KeepAdapter.inbox_source = Callable()
+	MotionSeam.off_screen = false
+	MotionSeam.end_replay()
+	quit(1 if failed else 0)
+
+
+func _build() -> void:
+	view = HexyView.new()
+	ring = StubRing.new()
+	view.ring = ring
+	view.model = StubModel.new()
+	fake = FakeKeep.new()
+	view.keep = KeepAdapter.new(fake)
+	check(view.keep.open(), "the stand-in keep plugin opens")
+	view.keep.beat.connect(view._on_beat)
+	KeepAdapter.drain_source = fake.keep_drain
+	KeepAdapter.inbox_source = fake.keep_inbox_drain
+	view.mesh_hand = func(item: Dictionary) -> void: handed.append([item["text"], ring.ticks.size()])
+	view.driver.radios = Callable()
+
+
+## Leave the screen at `t0` after an on-screen tick there; `n` rows a second
+## apart from t0 + 1000 (counts from 1), returned at `back` ms.
+func _away(t0: int, n: int, back: int, age_of: Callable = Callable()) -> void:
+	ring.now = t0
+	view.step()
+	view.notification(NOTIFICATION_APPLICATION_PAUSED)
+	for i in n:
+		var at: int = t0 + 1000 * (i + 1)
+		var age: int = 100 if not age_of.is_valid() else int(age_of.call(i))
+		fake.rows.append({"run": fake.run, "count": i + 1, "mono_ms": at, "age_ms": back - at,
+			"sensors": {"accelerometer": {"x": float(i + 1), "y": 0.0, "z": 0.0, "age_ms": age}}})
+	ring.now = back
+
+
+func _rows() -> void:
+	ring.ticks = []
+	ring.seen = []
+	handed = []
+	var t0: int = 100_000
+	_away(t0, 5, t0 + 5_500, func(i: int) -> int: return 4000 if i == 2 else 100)
+	fake.inbox = [{"endpoint": "e1", "text": "b", "mono_ms": 0, "age_ms": 1_500},
+		{"endpoint": "e1", "text": "a", "mono_ms": 0, "age_ms": 3_000},
+		{"endpoint": "e2", "text": "c", "mono_ms": 0, "age_ms": 300}]
+	var off_before: int = int(view.off_ticks)
+	var got: Array = []
+	view.replayed.connect(func(s: Dictionary) -> void: got.append(s), CONNECT_ONE_SHOT)
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	check(int(view.off_ticks) - off_before == 5, "5 rows, 5 off-screen ticks (%d)" % (int(view.off_ticks) - off_before))
+	check(ring.ticks == [t0, t0 + 1000, t0 + 2000, t0 + 3000, t0 + 4000, t0 + 5000, t0 + 5_500],
+		"the rows' instants 1 s apart on the one clock, between the last tick and the screen's (%s)" % str(ring.ticks))
+	check(ring.seen.size() == 7 and ring.seen[1] == Vector3(1, 0, 0) and ring.seen[2] == Vector3(2, 0, 0)
+		and ring.seen[5] == Vector3(5, 0, 0), "each tick reads its own row's sample")
+	check(ring.seen.size() == 7 and ring.seen[3] == null, "a row's sample 4 s old at its own instant is absent")
+	check(handed == [["a", 3], ["b", 4], ["c", 6]],
+		"the mesh's kept payloads handed over by instant, the last after the last row (%s)" % str(handed))
+	check(got.size() == 1 and int(got[0]["rows"]) == 5 and int(got[0]["first_ms"]) == t0 + 1000
+		and int(got[0]["last_ms"]) == t0 + 5000 and int(got[0]["gap_max_ms"]) == 1000 and int(got[0]["mesh_in"]) == 3,
+		"the summary: rows, first and last instants, widest gap, payloads (%s)" % str(got))
+	check(not MotionSeam.off_screen and MotionSeam.replayed == null, "after the replay the screen's readings again")
+	check(not view.driver.replaying(), "the replay is done")
+
+
+func _chunks() -> void:
+	ring.ticks = []
+	var t0: int = 1_000_000
+	_away(t0, 2000, t0 + 2_000_500)
+	var run: int = fake.run
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	var frames: int = 1
+	check(ring.ticks.size() == 1 + 600 and view.driver.replaying(), "the first frame replays 600 rows and stops (%d)" % ring.ticks.size())
+	check(MotionSeam.off_screen, "while replaying the app reads as off screen (the trace is not fed)")
+	var n: int = ring.ticks.size()
+	fake.keep_beat.emit(run, 2001)
+	view._on_beat(2001)
+	check(ring.ticks.size() == n and not view.driver.admit_beat(t0 + 2_000_400), "a beat during the replay ticks nothing")
+	view.step()
+	check(ring.ticks.size() == n, "the screen's loop waits for the replay")
+	while view.driver.replaying() and frames < 10:
+		view._process(0.016)
+		frames += 1
+	check(frames == 4, "a 2000-row replay takes 4 frames (%d)" % frames)
+	check(ring.ticks.size() == 1 + 2000 + 1 and ring.ticks[2000] == t0 + 2_000_000 and ring.ticks[2001] == t0 + 2_000_500,
+		"every row ticked once, then the screen (%d)" % ring.ticks.size())
+
+
+func _gap() -> void:
+	ring.ticks = []
+	ring.seen = []
+	var t0: int = 5_000_000
+	ring.now = t0
+	view.step()
+	view.notification(NOTIFICATION_APPLICATION_PAUSED)
+	var back: int = t0 + 10_000
+	# The oldest rows were dropped at the cap: the first kept row is 5 s after
+	# the last tick, the next 3 s after it.
+	for at: int in [t0 + 5_000, t0 + 8_000]:
+		fake.rows.append({"run": fake.run, "count": at, "mono_ms": at, "age_ms": back - at,
+			"sensors": {"accelerometer": {"x": 7.0, "y": 0.0, "z": 0.0, "age_ms": 10}}})
+	# A row of another run and one out of order are dropped.
+	fake.rows.append({"run": fake.run + 7, "count": t0 + 9_000, "mono_ms": 0, "age_ms": 500, "sensors": {}})
+	fake.rows.append({"run": fake.run, "count": 3, "mono_ms": 0, "age_ms": 400, "sensors": {}})
+	ring.now = back
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	var step_ms: int = int(CharacterScript.MAX_STEP_SEC * 1000.0)
+	check(step_ms == 1000, "the brain's step cap stays 1 s")
+	check(ring.ticks == [t0, t0 + 1000, t0 + 2000, t0 + 3000, t0 + 4000, t0 + 5000, t0 + 6000, t0 + 7000, t0 + 8000, back],
+		"a gap above the cap stepped in 1 s slices (%s)" % str(ring.ticks))
+	check(ring.seen.size() == 10 and ring.seen[1] == null and ring.seen[4] == null and ring.seen[5] == Vector3(7, 0, 0)
+		and ring.seen[6] == null, "slices step without senses, rows with theirs")
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true

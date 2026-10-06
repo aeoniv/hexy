@@ -19,6 +19,12 @@ const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "c
 const KeepAdapterScript = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
+const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
+const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+
+## (cu1) The catch-up's summary at its end, {rows, first_ms, last_ms,
+## gap_max_ms, mesh_in} (the debug probe logs it).
+signal replayed(summary: Dictionary)
 
 var ring = null
 var model = null
@@ -36,6 +42,9 @@ var driver: Driver = Driver.new()
 var _off_sensed: Array = []
 ## Ring ticks made off screen since launch (the debug probe reads it).
 var off_ticks: int = 0
+## (cu1) Where a kept mesh payload goes on replay; invalid: [hand_mesh]
+## (a test hands its own).
+var mesh_hand: Callable = Callable()
 
 
 ## WHO TICKS THE RING, by the one clock (no flag that can stick):
@@ -68,9 +77,88 @@ class Driver:
 	## A beat came since the last on-screen tick (the service ran off screen).
 	var ran_off: bool = false
 	var _said: bool = false
+	## (cu1) THE CATCH-UP. Rows of beats the service kept while the engine's loop
+	## was stopped, replayed on return, CHUNK per frame so the first frame is not
+	## blocked. Each item {ms, sensors} (sensors null: a slice without senses).
+	const CHUNK: int = 600
+	## The brain's own cap on one step (character.gd); a gap wider than this
+	## between two instants is stepped in slices of it, without senses.
+	const SLICE_MS: int = int(CharacterScript.MAX_STEP_SEC * 1000.0)
+	var _queue: Array = []
+	var _at: int = 0
+	var _inbox: Array = []
+	var _in: int = 0
+	var summary: Dictionary = {}
+
+	## Whether a replay is under way (beats and the loop yield to it).
+	func replaying() -> bool:
+		return _at < _queue.size()
+
+	## (cu1) Set up the replay of `rows` (the adapter's drain, oldest first) and
+	## the mesh's kept `inbox` (by instant). A row at or before the last tick is
+	## already lived and dropped; between the last tick and the first row, and
+	## between rows, a gap wider than SLICE_MS (rows dropped at the native cap,
+	## the service stopped) is stepped in SLICE_MS slices without senses.
+	func replay(rows: Array, inbox: Array) -> void:
+		_queue = []
+		_at = 0
+		_inbox = inbox
+		_in = 0
+		var prev: int = last_ms
+		var gap_max: int = 0
+		var first: int = -1
+		var kept: int = 0
+		for r: Dictionary in rows:
+			var t: int = int(r["ms"])
+			if prev >= 0 and t <= prev:
+				continue
+			if first >= 0:
+				gap_max = maxi(gap_max, t - prev)
+			if prev >= 0:
+				var s: int = prev + SLICE_MS
+				while 2 * (t - s) > SLICE_MS:
+					_queue.append({"ms": s, "sensors": null})
+					s += SLICE_MS
+			_queue.append({"ms": t, "sensors": r.get("sensors", {})})
+			if first < 0:
+				first = t
+			prev = t
+			kept += 1
+		summary = {"rows": kept, "first_ms": first, "last_ms": prev if kept > 0 else -1,
+			"gap_max_ms": gap_max, "mesh_in": inbox.size()}
+
+	## (cu1) The next chunk: up to CHUNK items, each `step.call(ms)` after the
+	## mesh items due by that instant went to `hand.call(item)` and the row's
+	## sample to the motion seam. Returns whether the replay is done; at its end
+	## the rest of the inbox is handed over and the live door is back.
+	func replay_chunk(step: Callable, hand: Callable) -> bool:
+		var end: int = mini(_at + CHUNK, _queue.size())
+		while _at < end:
+			var item: Dictionary = _queue[_at]
+			_at += 1
+			var t: int = int(item["ms"])
+			while _in < _inbox.size() and int((_inbox[_in] as Dictionary)["ms"]) <= t:
+				hand.call(_inbox[_in])
+				_in += 1
+			MotionSeamScript.replay_sample(item["sensors"] if item["sensors"] is Dictionary else {})
+			last_ms = t
+			step.call(t)
+		if replaying():
+			return false
+		while _in < _inbox.size():
+			hand.call(_inbox[_in])
+			_in += 1
+		MotionSeamScript.end_replay()
+		_queue = []
+		_at = 0
+		_inbox = []
+		_in = 0
+		return true
 
 	## The loop's tick at `now_ms`: whether it ticks the ring.
 	func admit_loop(now_ms: int) -> bool:
+		if replaying():
+			return false
 		loop_ms = now_ms
 		if beat_ms >= 0 and now_ms - beat_ms < SAME_INSTANT_MS:
 			return false
@@ -79,6 +167,10 @@ class Driver:
 
 	## A beat of the current run at `now_ms`: whether it ticks the ring.
 	func admit_beat(now_ms: int) -> bool:
+		# (cu1) A beat queued while the loop was stopped, delivered during the
+		# replay of its own rows: those rows tick it, so it ticks nothing.
+		if replaying():
+			return false
 		ran_off = true
 		if not kept and radios.is_valid():
 			kept = radios.call(true) != null
@@ -156,11 +248,50 @@ func _notification(what: int) -> void:
 		if keep != null:
 			keep.start()
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
-		HandIns.screen(false)
 		if keep != null:
 			keep.stop()
 		driver.stopped()
-		step()
+		# (cu1) THE CATCH-UP: the rows the service kept while the loop was
+		# stopped are replayed first, off screen (the seam reads each row's own
+		# sample, the trace is not fed), then the screen takes over.
+		if ring != null and keep != null:
+			var now: int = ring.clock_ms()
+			driver.replay(keep.drain(now), KeepAdapterScript.inbox(now))
+			if driver.replaying():
+				replay_frame()
+				return
+		_back_on_screen()
+
+
+## The screen takes over: the engine's readings again, and the loop ticks.
+func _back_on_screen() -> void:
+	HandIns.screen(false)
+	step()
+
+
+## (cu1) One frame of the catch-up: a chunk of rows through the off-screen
+## tick, the mesh's kept payloads handed over by instant. At its end the
+## summary goes out and the screen shows the live state after the last row.
+func replay_frame() -> void:
+	if not driver.replaying():
+		return
+	if driver.replay_chunk(beat_step, mesh_hand if mesh_hand.is_valid() else hand_mesh):
+		replayed.emit(driver.summary)
+		_back_on_screen()
+
+
+func _process(_delta: float) -> void:
+	if driver.replaying():
+		replay_frame()
+
+
+## (cu1) A payload the mesh kept off screen, handed over as it would have
+## arrived: through the plugin's own signal to whatever listens (MeshPeer).
+## No plugin: nothing listens, it is dropped.
+static func hand_mesh(item: Dictionary) -> void:
+	var p: Object = MeshPeerScript.plugin
+	if p != null and p.has_signal("event_received"):
+		p.emit_signal("event_received", String(item["endpoint"]), String(item["text"]))
 
 
 ## A beat of the current run (the adapter drops a stopped or older run's).

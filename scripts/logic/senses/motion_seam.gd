@@ -26,6 +26,22 @@ const NAMES: Array[String] = ["accelerometer", "gyroscope", "magnetometer", "gra
 static var sample_source: Callable = Callable()
 ## Whether the app is off screen now (the shell sets it at pause and resume).
 static var off_screen: bool = false
+## (cu1) THE REPLAYED SAMPLE: while the shell replays the beat rows the service
+## kept off screen, each row's own sensors ({name: {x, y, z, age_ms}}, the age
+## taken at that row's beat) stand in for the live door, so the STALE_MS rule
+## is judged against the row's instant, not against now. {}: a slice stepped
+## without senses (every reading absent). null: no replay, the live door.
+static var replayed: Variant = null
+
+
+## (cu1) The shell's replay: one row's sample (a Dictionary, {} for none).
+static func replay_sample(sample: Variant) -> void:
+	replayed = sample if sample is Dictionary else {}
+
+
+## (cu1) The replay ended: the live door again.
+static func end_replay() -> void:
+	replayed = null
 
 
 static func accelerometer() -> Variant:
@@ -47,6 +63,8 @@ static func gravity() -> Variant:
 ## The service's samples now: {name: {x, y, z, age_ms}}; {} with no source or
 ## an unreadable answer. The probe reads it whole (present, age).
 static func native_samples() -> Dictionary:
+	if replayed is Dictionary:
+		return replayed
 	if not sample_source.is_valid():
 		return {}
 	var raw: Variant = sample_source.call()

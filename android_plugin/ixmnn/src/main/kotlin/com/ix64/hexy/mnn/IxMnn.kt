@@ -1298,6 +1298,19 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun keep_sensors(): String = HexyKeepService.sensorsJson()
 
+	/**
+	 * (cu1) THE CATCH-UP DOOR: every beat row the service kept while the engine's
+	 * loop was stopped, oldest first, as a JSON array
+	 * [{run, count, mono_ms, age_ms, sensors}], cleared on read. `keep_beat`
+	 * stays for a screen that is on while the activity is paused.
+	 */
+	@UsedByGodot
+	fun keep_drain(): String = HexyKeepService.drainRows()
+
+	/** (cu1) How many beat rows are held now (bounded by ROWS_CAP). */
+	@UsedByGodot
+	fun keep_rows(): Int = HexyKeepService.rowCount()
+
 	@UsedByGodot
 	fun keep_probe_log(kind: String, count: Int, wallMs: Long, detail: String) {
 		Log.i("HexyKeep", "$kind count=$count wall_ms=$wallMs $detail")
