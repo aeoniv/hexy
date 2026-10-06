@@ -22,6 +22,7 @@ func _initialize() -> void:
 	_absence()
 	_live()
 	_words()
+	_rk1()
 	quit(1 if failed else 0)
 
 
@@ -81,6 +82,24 @@ func _words() -> void:
 		and R.words(r, 2, 4) == "growth phase 2 of 5" and R.words(r, 2, 2) == "calm 90 percent",
 		"words: a reading in words")
 	check(R.words(R.of_tick({}), 0, 3) == "sleep: — (not on the phone)", "words: an absent reading says so")
+
+
+## (rk1) A tick as the ring now sends it (steps today and usual, lux, battery,
+## charging; sleep left out): those arcs light, sleep stays absent.
+func _rk1() -> void:
+	var t: Dictionary = {"steps": {"cadence": null, "last": null, "today": 1500, "usual": 6000.0},
+		"lux": 250.0, "battery_pct": 50.0, "charging": false}
+	var f: Array = R.flat(R.of_tick(t))
+	check(absf(float(f[0]) - 0.25) < 0.0001 and absf(float(f[5]) - 0.25) < 0.0001 and absf(float(f[7]) - 0.25) < 0.0001
+		and absf(float(f[9]) - 0.5) < 0.0001 and f[10] == 0.0 and f[3] == null,
+		"rk1: steps today, light, battery and charging light their arcs; sleep absent %s" % str(f))
+	t["steps"]["usual"] = null
+	t["lux"] = null
+	t["battery_pct"] = null
+	t["charging"] = null
+	f = R.flat(R.of_tick(t))
+	check(f[0] == null and f[5] == null and f[7] == null and f[9] == null and f[10] == null,
+		"rk1: under 3 days, no light sensor, off Android: those arcs absent")
 
 
 func check(ok: bool, label: String) -> void:
