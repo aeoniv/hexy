@@ -25,10 +25,18 @@ func _initialize() -> void:
 
 
 func _run() -> void:
+	Model.GREETED_PATH = "user://test_chat_greeted.json"
+	_forget_greeting()
 	await _open_and_back()
 	await _first_minute()
 	await _chips()
+	_forget_greeting()
 	quit(1 if failed else 0)
+
+
+func _forget_greeting() -> void:
+	if FileAccess.file_exists(Model.GREETED_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(Model.GREETED_PATH))
 
 
 func _screen(m, phone: Vector2 = Vector2(412, 840)):
@@ -54,6 +62,11 @@ func _open_and_back() -> void:
 	s.gesture("chat_line", null)
 	check(m.chat_open and s.chat.room.visible and not s.chat.stream.visible, "a tap on Hexy's line opens the chat")
 	check(not s.cube.visible, "the rings and the creature do not draw in the chat")
+	# The screen's draw list in the chat: the three dials and the chat, no scene (rings, creature), no panel.
+	var drawn: Array = s.get_children().filter(func(c): return c.visible).map(func(c): return String(c.name))
+	check(drawn == ["Dials", "Chat"] or (drawn.has("Dials") and drawn.has("Chat") and drawn.size() == 2), "the screen draws the dials and the chat only: %s" % str(drawn))
+	check(s.dials.size.y > 0.0 and s.dials.position.y == 0.0 and (s.dials.call("centre", 0) as Vector2).y < s.chat.position.y
+		and (s.dials.call("centre", 2) as Vector2).y < s.chat.position.y, "the three dials stand above the chat")
 	check(is_equal_approx(s.chat.position.y, s.dials.size.y) and is_equal_approx(s.chat.position.y + s.chat.size.y, s.size.y),
 		"the chat fills the screen under the dials (%s, %s)" % [s.chat.position, s.chat.size])
 	check(s.chat.prompt_rect().size.y >= 48.0 and s.chat.prompt_rect().end.y <= s.chat.size.y, "the entry at the bottom, thumb-sized")
@@ -63,6 +76,13 @@ func _open_and_back() -> void:
 		m.say("an answer %d" % i, 2000 + i)
 	s.refresh(3000)
 	var room = s.chat.room
+	# The fitted words are kept: a refresh with nothing new fits nothing; a new bubble fits one.
+	var fits: int = room.fitted
+	s.refresh(3001)
+	check(room.fitted == fits and room.fits_kept() == m.chat_view(3001).bubbles.size(), "a refresh refits no bubble (%d -> %d)" % [fits, room.fitted])
+	m.say("one more", 3002)
+	s.refresh(3002)
+	check(room.fitted == fits + 1, "a new bubble is fitted alone (%d -> %d)" % [fits, room.fitted])
 	var shown: Array = room.bubbles()
 	var me: Array = shown.filter(func(b): return b.own)
 	var hexy: Array = shown.filter(func(b): return not b.own)
@@ -83,8 +103,9 @@ func _open_and_back() -> void:
 	room.back = 0.0
 	_drag(room, Vector2(100, 200), Vector2(100, 260))
 	var flung: float = room.back
+	var v: float = room.velocity
 	room._process(0.1)
-	check(room.velocity != 0.0 or room.back > flung, "a flick goes on with inertia")
+	check(v > 0.0 and room.back > flung, "a flick goes on with inertia (%f, %f -> %f)" % [v, flung, room.back])
 	# The typing mark.
 	tk["chat"] = {"answering": true, "said": []}
 	m.update(tk, 4000)
@@ -142,6 +163,28 @@ func _first_minute() -> void:
 	check(not m.chat_open and s.cube.visible, "then the creature explores: the screen goes back to it")
 	m.update(tk, 2000)
 	check(not m.chat_open and m.chat_view(2000).bubbles[0].text.begins_with(Model.CHAT_GREETING), "greeted once; the greeting stays in the stream")
+	# The same road as the faces: 01's Allow all accept on another model asks the same act, the same way.
+	var face_backend = Fakes.FakeBackend.new()
+	var face = Model.new()
+	face.ring = face_backend
+	face.update(tk, 1000)
+	face.close_chat(1000)
+	face.card_accept(1100)
+	var chip_calls: Array = backend.calls.filter(func(c): return c[0] == "allow_all")
+	var face_calls: Array = face_backend.calls.filter(func(c): return c[0] == "allow_all")
+	check(chip_calls.size() == 1 and chip_calls == face_calls, "the chip calls the faces' requester once, the same call: %s vs %s" % [chip_calls, face_calls])
+	# Kept on disk: a relaunch, even with a cleared journal, does not greet; a fresh install does.
+	check(FileAccess.file_exists(Model.GREETED_PATH), "the greeting answered is kept on disk")
+	var again = Model.new()
+	again.ring = Fakes.FakeBackend.new()
+	again.update(tk, 5000)
+	check(not again.chat_open and not again.chat_view(5000).bubbles.any(func(b): return b.id == "hello"), "a relaunch with a cleared journal: no greeting")
+	_forget_greeting()
+	var fresh = Model.new()
+	fresh.ring = Fakes.FakeBackend.new()
+	fresh.update(tk, 6000)
+	check(fresh.chat_open and fresh.chat_view(6000).bubbles[0].id == "hello", "a fresh install greets")
+	_forget_greeting()
 	# A launch with a journal: no greeting.
 	var m2 = Model.new()
 	m2.ring = Fakes.FakeBackend.new()

@@ -621,6 +621,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
+	_chips_tick = null  # (ch2) the chips are read again from this tick
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
@@ -931,14 +932,30 @@ func open_chat(_now: int) -> void:
 
 func close_chat(_now: int) -> void:
 	chat_open = false
+	if _first_minute:
+		# The greeting was said and its one thing answered or dismissed: kept on
+		# disk, so a relaunch (even with a cleared journal) does not greet again.
+		var f: FileAccess = FileAccess.open(GREETED_PATH, FileAccess.WRITE)
+		if f != null:
+			f.store_string(JSON.stringify({"greeted": true}))
+			f.close()
 	_first_minute = false
+
+
+## (ch2) The greeting's mark on disk (a fresh install has none). Tests point it elsewhere.
+static var GREETED_PATH: String = "user://chat_greeted.json"
+
+
+## (ch2) Whether Hexy has greeted on this install.
+static func greeted() -> bool:
+	return FileAccess.file_exists(GREETED_PATH)
 
 
 ## (ch2) The first launch: no receipt, no feed, no skill on the tick (each one
 ## held: an absent field is not "none"). Hexy wakes in the chat: one greeting
 ## that asks one thing (the lowest line's ask, else the person's name).
 func _wake(now_ms: int) -> void:
-	if not _greeting.is_empty():
+	if not _greeting.is_empty() or greeted():
 		return
 	var rc: Variant = tick.get("receipts_count")
 	var feeds: Variant = tick.get("last_feeds")
@@ -1000,6 +1017,16 @@ func chips_now() -> Array:
 	return out
 
 
+## (ch2) chips_now read once per tick (update() forgets it), not per refresh.
+var _chips_tick: Variant = null
+
+
+func _chips_of_tick() -> Array:
+	if _chips_tick == null:
+		_chips_tick = chips_now()
+	return _chips_tick
+
+
 ## (ch2) The chat as bubbles: {open, typing, bubbles}. Each bubble {id, side
 ## ("hexy" | "me"), text, sub, chips}; each chip {id, label, live}. No key, no
 ## stamp, no id is drawn: the words are the said lines, the cards' and the
@@ -1018,7 +1045,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 			for label in d.get("buttons", []):
 				chips.append({"id": "drop|%s|%s" % [String(d.id), String(label)], "label": String(label), "live": true})
 		bubbles.append({"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips})
-	var now: Array = chips_now()
+	var now: Array = _chips_of_tick()
 	var live: Dictionary = {}
 	for c: Dictionary in now:
 		live[String(c.key)] = c

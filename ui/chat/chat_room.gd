@@ -38,6 +38,10 @@ var back: float = 0.0
 var velocity: float = 0.0
 var _fling: float = 0.0
 var _rows: Array[Dictionary] = []
+var _fits: Dictionary = {}
+var _lit: int = -1
+## How many bubbles were fitted since the room was made (tests read it).
+var fitted: int = 0
 var _content_h: float = 0.0
 var _chips: Array[Dictionary] = []
 var _gestures = Gestures.new()
@@ -69,6 +73,7 @@ func typing() -> bool:
 ## The bubbles' rects from the top of the content, at the room's width.
 func _layout() -> void:
 	_rows.clear()
+	var kept: Dictionary = {}
 	var y: float = 0.0
 	var fs: int = font_px()
 	var sfs: int = maxi(8, int(round(SUB_FONT * u)))
@@ -78,15 +83,17 @@ func _layout() -> void:
 			continue
 		var own: bool = String(b.get("side", "")) == "me"
 		var inner: float = max_w - 2.0 * PAD * u
-		var lines: PackedStringArray = Kit.fit(String(b.get("text", "")), fs, inner, 64, Kit.sans()) if String(b.get("text", "")) != "" else PackedStringArray()
-		var subs: PackedStringArray = PackedStringArray()
-		for s in b.get("sub", []):
-			subs.append_array(Kit.fit(String(s), sfs, inner, 8, Kit.sans()))
-		var widest: float = 0.0
-		for l in lines:
-			widest = maxf(widest, Kit.width_of(String(l), fs, Kit.sans()))
-		for l in subs:
-			widest = maxf(widest, Kit.width_of(String(l), sfs, Kit.sans()))
+		# The fitted words are kept per bubble (its id, words and width): only a
+		# new bubble, a changed one or a new width is fitted again.
+		var key: String = "%s|%s|%s|%d" % [String(b.get("id", "")), String(b.get("text", "")), str(b.get("sub", [])), int(inner)]
+		var fit: Dictionary = _fits.get(key, {})
+		if fit.is_empty():
+			fit = _fit(b, inner, fs, sfs)
+			_fits[key] = fit
+		kept[key] = fit
+		var lines: PackedStringArray = fit.lines
+		var subs: PackedStringArray = fit.subs
+		var widest: float = fit.widest
 		var text_h: float = float(lines.size()) * LINE * u + float(subs.size()) * SUB_LINE * u
 		var w: float = minf(max_w, widest + 2.0 * PAD * u)
 		var h: float = text_h + (2.0 * PAD * u if text_h > 0.0 else 0.0)
@@ -101,6 +108,41 @@ func _layout() -> void:
 		_rows.append({"id": "", "typing": true, "rect": Rect2(SIDE * u, y, 72.0 * u, TYPING_H * u)})
 		y += TYPING_H * u + GAP * u
 	_content_h = maxf(0.0, y - GAP * u)
+	_fits = kept  # bubbles that left the stream are forgotten
+
+
+## One bubble's words fitted to `inner` px: {lines, subs, widest}.
+func _fit(b: Dictionary, inner: float, fs: int, sfs: int) -> Dictionary:
+	fitted += 1
+	var lines: PackedStringArray = Kit.fit(String(b.get("text", "")), fs, inner, 64, Kit.sans()) if String(b.get("text", "")) != "" else PackedStringArray()
+	var subs: PackedStringArray = PackedStringArray()
+	for s in b.get("sub", []):
+		subs.append_array(Kit.fit(String(s), sfs, inner, 8, Kit.sans()))
+	var widest: float = 0.0
+	for l in lines:
+		widest = maxf(widest, Kit.width_of(String(l), fs, Kit.sans()))
+	for l in subs:
+		widest = maxf(widest, Kit.width_of(String(l), sfs, Kit.sans()))
+	return {"lines": lines, "subs": subs, "widest": widest}
+
+
+## How many bubbles' fits are kept (tests read it).
+func fits_kept() -> int:
+	return _fits.size()
+
+
+## The bubble's band: a wide hexagon, its two ends pointed as the faces' cells
+## (flat top and bottom, a 60 degree point at each side), never a rounded box.
+static func band(r: Rect2, k_max: float = 12.0) -> PackedVector2Array:
+	var k: float = minf(minf(r.size.y * 0.5 * 0.57735, r.size.x * 0.25), k_max)
+	return PackedVector2Array([Vector2(r.position.x, r.get_center().y), Vector2(r.position.x + k, r.position.y),
+		Vector2(r.end.x - k, r.position.y), Vector2(r.end.x, r.get_center().y), Vector2(r.end.x - k, r.end.y), Vector2(r.position.x + k, r.end.y)])
+
+
+func _band(r: Rect2, fill: Color, stroke: Color) -> void:
+	var pts: PackedVector2Array = band(r, PAD * u)
+	draw_colored_polygon(pts, fill)
+	Kit.outline(self, pts, stroke, maxf(1.0, u))
 
 
 func font_px() -> int:
@@ -179,10 +221,13 @@ func _process(dt: float) -> void:
 		if back != was:
 			velocity = 0.0
 		_hits()
+		queue_redraw()
 	elif not typing():
 		velocity = 0.0
 		set_process(false)
-	queue_redraw()
+	elif _lit_index() != _lit:
+		# Answering: a redraw only when the mark's lit hexagon moves on.
+		queue_redraw()
 
 
 func _draw() -> void:
@@ -199,7 +244,7 @@ func _draw() -> void:
 		if rect.size.y > 0.0:
 			var fill: Color = Color(Kit.ACCENT, 0.16) if r.own else Color(Kit.FACE_ACTIVE, 0.92)
 			var stroke: Color = Color(Kit.ACCENT, 0.45) if r.own else Color(Kit.EDGE, 0.35)
-			Kit.round_rect(self, rect, 14.0 * u, fill, stroke, maxf(1.0, u))
+			_band(rect, fill, stroke)
 			var ty: float = rect.position.y + PAD * u
 			for l in r.lines:
 				draw_string(Kit.sans(), Vector2(rect.position.x + PAD * u, ty + LINE * u * 0.75), String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Kit.INK)
@@ -222,10 +267,15 @@ func _draw() -> void:
 			Kit.text_centre(self, cr.get_center(), String(c.label), cfs, Color(Kit.SLATE, 0.6), Kit.sans_bold())
 
 
+func _lit_index() -> int:
+	return int(Clock.now_ms() / 300) % 3
+
+
 ## Three small hexagons, one lit in turn: the mark that Hexy is answering.
 func _draw_typing(rect: Rect2) -> void:
-	Kit.round_rect(self, rect, 14.0 * u, Color(Kit.FACE_ACTIVE, 0.92), Color(Kit.EDGE, 0.35), maxf(1.0, u))
-	var lit: int = int(Clock.now_ms() / 300) % 3
+	_band(rect, Color(Kit.FACE_ACTIVE, 0.92), Color(Kit.EDGE, 0.35))
+	var lit: int = _lit_index()
+	_lit = lit
 	for i in range(3):
 		var c: Vector2 = rect.get_center() + Vector2((float(i) - 1.0) * 16.0 * u, 0.0)
 		draw_colored_polygon(HexHandle.shape(c, 10.0 * u, 9.0 * u), Kit.ACCENT if i == lit else Color(Kit.ACCENT, 0.3))
