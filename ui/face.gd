@@ -54,23 +54,38 @@ func build(_v: Dictionary) -> void:
 
 ## The action under `p` (face-local), or {}.
 func hit_at(p: Vector2) -> Dictionary:
+	return _hit_best(p).get("action", {})
+
+
+## (ly1) The touch rect of the handle under `p` (face-local), or an empty Rect2:
+## the press mark is drawn on it and a tap released off it cancels. A ring's
+## band gives the touch square about `p`.
+func hit_rect_at(p: Vector2) -> Rect2:
+	var h: Dictionary = _hit_best(p)
+	return h.get("touch", Rect2())
+
+
+func _hit_best(p: Vector2) -> Dictionary:
 	var best: Dictionary = {}
 	var best_d: float = INF
 	for h in hits:
 		var d: float = INF
+		var touch: Rect2 = Rect2()
 		if h.has("ring"):
 			# A circle's stroke (svg .fc-hit stroke-width 9): hit within the band.
 			var off: float = absf(p.distance_to(h["c"]) - float(h["ring"]))
 			if off <= maxf(float(h["band"]), 20.0 * u) / 2.0:
 				d = off
+				touch = Kit.touch_rect(Rect2(p, Vector2.ZERO))
 		else:
 			var r: Rect2 = h["rect"]
-			var grown: Rect2 = r.grow(maxf(0.0, (40.0 * u - minf(r.size.x, r.size.y)) / 2.0))
+			var grown: Rect2 = r.grow(maxf(0.0, (maxf(40.0 * u, Kit.touch_px()) - minf(r.size.x, r.size.y)) / 2.0))  # (ly1) 48 dp at least
 			if grown.has_point(p):
 				d = p.distance_to(r.get_center())
+				touch = grown
 		if d < best_d:
 			best_d = d
-			best = h["action"]
+			best = {"action": h["action"], "touch": touch}
 	return best
 
 

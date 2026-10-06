@@ -27,7 +27,7 @@ func hit_at(p: Vector2) -> Dictionary:
 	if Geometry.point_in_polygon(p, HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)):
 		return {"do": "rf_cast"}
 	for h in hits:
-		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= 12 * scale_plate:
+		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= maxf(12 * scale_plate, Kit.touch_px() / 2.0):  # (ly1) 48 dp
 			return h.action
 	if Rect2(centre - Vector2.ONE * 32 * scale_plate, Vector2.ONE * 64 * scale_plate).has_point(p):
 		var best: Dictionary = {}

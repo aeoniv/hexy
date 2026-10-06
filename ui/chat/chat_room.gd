@@ -193,7 +193,8 @@ func _hits() -> void:
 			for item in row:
 				_chips.append({"id": String(item.chip.get("id", "")), "live": item.chip.get("live", true) == true,
 					"label": String(item.chip.get("label", "")),
-					"rect": Rect2(SIDE * u + float(item.x), y, float(item.w), CHIP_H * u)})
+					"rect": Rect2(SIDE * u + float(item.x), y, float(item.w), CHIP_H * u),
+					"touch": Kit.touch_rect(Rect2(SIDE * u + float(item.x), y, float(item.w), CHIP_H * u))})
 			y += (CHIP_H + CHIP_GAP) * u
 
 
@@ -287,7 +288,8 @@ func _gui_input(event: InputEvent) -> void:
 			"tap":
 				velocity = 0.0
 				for c in _chips:
-					if (c.rect as Rect2).has_point(r.pos):
+					# (ly1) the 48 dp target; a release off the chip it was pressed on cancels.
+					if (c.touch as Rect2).has_point(r.pos) and (c.touch as Rect2).has_point(Vector2(_gestures.get("_origin"))):
 						if c.live:
 							_emit("chip", String(c.id))
 						break

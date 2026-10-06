@@ -453,7 +453,8 @@ static func point_on_ring_cell(p: Vector2, radius: float, sector: float, count: 
 ## The seat whose touch target (NODE_PX across) holds `p` (relative to the centre), or -1.
 static func seat_at(p: Vector2, layout: Dictionary) -> int:
 	var r: float = float(layout.get("r", 0.0))
-	var reach: float = float(layout.get("node_px", NODE_PX)) / 2.0
+	# (ly1) the screen adds `touch`: the 48 dp minimum in the layout's px.
+	var reach: float = maxf(float(layout.get("node_px", NODE_PX)), float(layout.get("touch", 0.0))) / 2.0
 	for seat in SEAT_ORDER:
 		if p.distance_to(seat_point(seat, r)) <= reach:
 			return seat

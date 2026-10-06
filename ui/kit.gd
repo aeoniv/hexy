@@ -296,3 +296,48 @@ static func glow_line(ci: CanvasItem, a: Vector2, b: Vector2, color: Color, widt
 static func glow_circle(ci: CanvasItem, c: Vector2, r: float, color: Color, blur: float) -> void:
 	for k in [1.0, 0.6, 0.3]:
 		ci.draw_circle(c, r + blur * k, Color(color, color.a * 0.12))
+
+
+# --- touch and press (ly1) -----------------------------------------------------------
+
+## Canvas units per dp, set by ui/screen.gd layout from the display (the
+## phone's density; on a desktop and in tests one CSS px of the design is one dp).
+static var dp: float = 1.0
+## The smallest touch target on a side, in dp (Material's 48 dp).
+const TOUCH_DP: float = 48.0
+## How long a pressed handle's mark stays bright.
+const PRESS_MS: int = 120
+
+
+## The touch minimum in canvas units now.
+static func touch_px() -> float:
+	return TOUCH_DP * dp
+
+
+## `r` grown about its centre to the touch minimum on each side (never shrunk).
+static func touch_rect(r: Rect2) -> Rect2:
+	var m: float = touch_px()
+	return r.grow_individual(maxf(0.0, (m - r.size.x) / 2.0), maxf(0.0, (m - r.size.y) / 2.0),
+		maxf(0.0, (m - r.size.x) / 2.0), maxf(0.0, (m - r.size.y) / 2.0))
+
+
+## How bright a mark pressed at `at_ms` is at `now_ms`: 1 on the press, 0 after PRESS_MS.
+static func press_level(at_ms: int, now_ms: int) -> float:
+	if at_ms < 0 or now_ms < at_ms:
+		return 0.0
+	return clampf(1.0 - float(now_ms - at_ms) / float(PRESS_MS), 0.0, 1.0)
+
+
+## The press mark: the handle's hexagon brightened in the accent, fading with `level`.
+static func draw_press(ci: CanvasItem, r: Rect2, level: float) -> void:
+	if level <= 0.0 or r.size.x <= 0.0 or r.size.y <= 0.0:
+		return
+	var c: Vector2 = r.get_center()
+	var w: float = r.size.x
+	var h: float = r.size.y
+	var pts: PackedVector2Array = PackedVector2Array([
+		c + Vector2(-w / 4.0, -h / 2.0), c + Vector2(w / 4.0, -h / 2.0), c + Vector2(w / 2.0, 0.0),
+		c + Vector2(w / 4.0, h / 2.0), c + Vector2(-w / 4.0, h / 2.0), c + Vector2(-w / 2.0, 0.0)])
+	ci.draw_colored_polygon(pts, Color(ACCENT, 0.28 * level))
+	pts.append(pts[0])
+	ci.draw_polyline(pts, Color(ACCENT, level), maxf(1.0, 2.0 * dp))

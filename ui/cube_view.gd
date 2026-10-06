@@ -271,6 +271,23 @@ func seat_at(p: Vector2) -> int:
 	return FrameGeometry.seat_at((p - centre) / u, ring)
 
 
+## (ly1) The touch rect (this control's px) of the handle under p: a seat's
+## 48 dp square, a face's cell; an empty Rect2 where no handle is.
+func handle_rect_at(p: Vector2) -> Rect2:
+	var s: int = seat_at(p)
+	if s >= 0:
+		var c: Vector2 = centre + FrameGeometry.seat_point(s, float(ring["r"])) * u
+		var d: float = maxf(float(ring.get("node_px", FrameGeometry.NODE_PX)), float(ring.get("touch", 0.0))) * u
+		return Rect2(c - Vector2(d, d) / 2.0, Vector2(d, d))
+	if model != null and face != null and in_face(p):
+		var st: int = int(model.get("state"))
+		if st >= 2 and st <= 7:
+			var r: Rect2 = face.call("hit_rect_at", p - content.position)
+			if r.has_area():
+				return Rect2(r.position + content.position, r.size)
+	return Rect2()
+
+
 ## The link under p, or -1: none on 01 (the console disables them there).
 func link_at(p: Vector2) -> int:
 	if ring.is_empty() or not _shows("parts") or model == null or int(model.get("state")) == 1:
@@ -396,6 +413,7 @@ func wheel(down: bool) -> void:
 func _feed(event: InputEvent) -> void:
 	if model == null:
 		return
+	_note_press(event)
 	var st: int = int(model.get("state"))
 	gestures.set("pinch_allowed", PackedStringArray(["out"] if st == 1 else (["in"] if st == 8 else [])))
 	# In 08 the panel covers the scene: only a pinch is the scene's there.
@@ -520,9 +538,29 @@ func _local(r: Dictionary) -> Dictionary:
 	return out
 
 
+## (ly1) The handle a press landed on: a tap released off it cancels.
+var press_rect: Rect2 = Rect2()
+var _press_known: bool = false
+
+
+func _note_press(event: InputEvent) -> void:
+	var down: bool = (event is InputEventMouseButton and (event as InputEventMouseButton).pressed
+		and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT)
+	var touch: bool = event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and (event as InputEventScreenTouch).index == 0
+	if down or touch:
+		_press_known = true
+		press_rect = handle_rect_at((event as InputEventMouse).position if down else (event as InputEventScreenTouch).position)
+
+
 ## A tap (see the header).
 func tap(p: Vector2) -> void:
 	if model == null or bool(model.get("config_mode")):
+		return
+	# (ly1) Released off the handle it was pressed on (or onto one from outside): nothing.
+	# A direct call (no press seen) taps as before.
+	var known: bool = _press_known
+	_press_known = false
+	if known and handle_rect_at(p) != press_rect:
 		return
 	var st: int = int(model.get("state"))
 	var s: int = seat_at(p)

@@ -57,6 +57,7 @@ const OWN: PackedStringArray = [
 	"res://tests/creature/test_growth.gd",
 	"res://tests/creature/test_stage.gd",
 	"res://tests/ui/test_creature_tensegrity.gd",
+	"res://tests/ui/test_layout.gd",
 	"res://tests/test_parity.gd",
 	"res://tests/test_layers.gd",
 	"res://tests/test_q6_pure.gd",
