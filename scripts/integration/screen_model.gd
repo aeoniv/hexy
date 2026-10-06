@@ -612,6 +612,7 @@ static func faces_of(keys: Array) -> String:
 func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
+	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -820,7 +821,10 @@ func chat_line(now_ms: int) -> Dictionary:
 		text = _line
 	if now_ms < _line_full_until_ms:
 		text = ("Hexy · " + _last_said) if _last_said != "" else frame_text()
-	return {"text": text, "full": now_ms < _line_full_until_ms}
+	var out: Dictionary = {"text": text, "full": now_ms < _line_full_until_ms}
+	if answering():
+		out["answering"] = true  # (ch1) the band dims the prompt's line
+	return out
 
 
 ## extras repeatLine: the last line whole for 4 s.
@@ -853,8 +857,14 @@ func send(text: String, now_ms: int) -> bool:
 	if t == "":
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
+	# (ch1) Asked of Hexy: its answer (or, with no model, its hexagram
+	# speech) comes back on the tick's chat.said; no echo. Still answering:
+	# the person's drop stays and the chat line says so.
 	var r: Dictionary = act("prompt", {"text": t})
-	say("heard: " + t + ("" if bool(r["ok"]) else " — " + String(r["reason"])), now_ms)
+	if not bool(r["ok"]):
+		say(String(r["reason"]), now_ms)
+	if r.get("said") is Dictionary:
+		_chat_drops({"said": [r["said"]]}, now_ms)
 	typing = 0.0
 	if state == 1:
 		raise_card(now_ms, "", false)
@@ -864,6 +874,28 @@ func send(text: String, now_ms: int) -> bool:
 ## 02: the prompt tile's bar rises while the person types (extras onType).
 func set_typing(chars: int) -> void:
 	typing = minf(1.0, float(chars) / 24.0)
+
+
+## (ch1) Hexy's lines from the tick's chat.said, each n once: an answer to a
+## typed line is a plain line by Hexy (not a card, never counted as one); a
+## thought is Hexy's own reading and obeys the stream's hour gate.
+var _chat_seen: int = 0
+
+
+func _chat_drops(chat: Dictionary, now_ms: int) -> void:
+	for s in (chat.get("said", []) as Array):
+		if not (s is Dictionary) or int((s as Dictionary).get("n", 0)) <= _chat_seen:
+			continue
+		_chat_seen = int(s["n"])
+		if String(s.get("kind", "")) == "thought":
+			_append_drop({"kind": "reading", "text": String(s["text"]), "buttons": [], "self": true}, now_ms)
+		else:
+			say(String(s["text"]), now_ms)
+
+
+## (ch1) Hexy is answering a typed line (the tick's chat.answering).
+func answering() -> bool:
+	return _dict("chat").get("answering") == true
 
 
 # --- actions: the seam to the backend ----------------------------------------------------

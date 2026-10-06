@@ -525,6 +525,16 @@ static func _peer_cell(p: Dictionary, match_row: Variant = null) -> Dictionary:
 
 ## Qwen, the voice: loaded or not (the tick's voice_available); not held is dashed.
 static func _qwen_cell(m: Object) -> Dictionary:
+	# (ch1) The ring's own load state wins when the tick carries it: on only
+	# when loaded, else off with the state and its reason.
+	var chat: Variant = m.tick.get("chat")
+	if chat is Dictionary and (chat as Dictionary).get("model") is Dictionary:
+		var md: Dictionary = (chat as Dictionary)["model"]
+		var st: String = String(md.get("state", ""))
+		if st == "loaded":
+			return _cell("qwen", "Qwen", "on", "Qwen: loaded %s" % str(md.get("tier")))
+		if st != "":
+			return _cell("qwen", "Qwen", "off", "Qwen: %s — %s" % [st, str(md.get("why")) if md.get("why") != null else "—"])
 	if not (m.tick.get("voice_available") is bool):
 		return _cell("qwen", "Qwen", "dashed", "Qwen: the phone does not know yet")
 	var ok: bool = bool(m.tick["voice_available"])

@@ -1,6 +1,6 @@
 extends SceneTree
-## OWN TEST (s7 actions, slice 8): prompt {text} -- 'Hexy · heard: {text}'
-## (interface interactions, AC-I18), an acknowledgement only.
+## OWN TEST (s7 actions, slice 8; ch1): prompt {text}. No model on this PC:
+## Hexy answers in its hexagram speech, never 'heard: {text}' (moved, ch1).
 ##   - empty or blank text is refused (send disabled while empty);
 ##   - the reply is the record's line; nothing is committed, no need is fed,
 ##     no receipt is minted (AC-ECO1: a typed act mints nothing);
@@ -25,7 +25,8 @@ func _initialize() -> void:
 	check(not ring.act("prompt", {"text": ""}).ok and not ring.act("prompt", {"text": "   "}).ok, "an empty prompt: refused")
 	var needs: Array = out.needs.duplicate()
 	var r: Dictionary = ring.act("prompt", {"text": "  I walked 10 minutes "})
-	check(r.ok and r.line == "Hexy · heard: I walked 10 minutes", "the reply: %s" % str(r.get("line")))
+	check(r.ok and r.get("said") is Dictionary and String(r.said.text) != "" and not String(r.said.text).contains("heard")
+		and not String(r.said.text).contains("I walked"), "the reply is Hexy's hexagram speech: %s" % str(r.get("said")))
 	out = ring.tick(t0 + 1000)
 	check(out.human_lines[5] == 1 and out.human_signals[5].source == "prompt", "line 6 reads 1: the person typed")
 	check(out.sensed.is_empty() and ring.receipts.records.is_empty() and out.fed == [false, false, false, false, false, false],

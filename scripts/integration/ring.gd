@@ -126,6 +126,7 @@ const StoreScript = preload("res://scripts/logic/journal/store.gd")
 const MnnScript = preload("res://scripts/logic/voice/mnn.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
+const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 # (wire-b)
 ## (W-b) Built after the actions, closed with the ring: the add-ons on a bus
 ## of their own (addon_host.gd, tick key addons), the model downloads (packs.gd:
@@ -164,6 +165,8 @@ var brain = null
 var q6 = null
 var mnn = null
 var voice = null
+## (ch1) Qwen, the language layer, bound to the store and mnn as app.gd binds it.
+var qwen = null
 var mesh = null
 var receipts = null
 var journal = null
@@ -207,6 +210,11 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	tick_time = TickTimeScript.new(clock, history, receipts_path + ".birth.json")
 	actions.ensure_match()
 	# (wire-b end)
+	# (ch1) The voice: Qwen made and bound as app.gd does (qwen.bind(store,
+	# mnn)); the actions hear the raw reply first, so they connect before it.
+	qwen = QwenScript.new()
+	actions.voice_wire(qwen, mnn)
+	qwen.bind(store, mnn)
 
 
 ## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
@@ -300,6 +308,8 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["download"] = pack_fetch.view()
 	last_tick["sound_skill"] = actions.sound_skill_view()
 	# (wire-b end)
+	# (ch1) The chat: the model's state, answering, Hexy's lines (actions.gd).
+	last_tick["chat"] = actions.voice_tick(now_ms)
 	return last_tick
 
 
@@ -357,7 +367,7 @@ func close() -> void:
 	if pack_fetch != null:
 		pack_fetch.close()
 	# (wire-b end)
-	_free_built([senses, store, mnn], config if _owns_config else null)
+	_free_built([senses, store, qwen, mnn], config if _owns_config else null)
 	config = null
 
 
@@ -390,4 +400,4 @@ func _notification(what: int) -> void:
 		if pack_fetch != null:
 			pack_fetch.close()
 		# (wire-b end)
-		_free_built([senses, store, mnn], config if _owns_config else null)
+		_free_built([senses, store, qwen, mnn], config if _owns_config else null)

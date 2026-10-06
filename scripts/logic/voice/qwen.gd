@@ -323,7 +323,57 @@ func prompt_now(question: String) -> String:
 		knows = String(_skill_lesson.knows_line())
 	var body: String = ground(head_desc, body_desc, m, h, flip, state_line, skill_line, knows,
 		"", "", receipts_line(_receipts))
+	var now_line: String = moment_line(_moment)
+	if now_line != "":
+		body += "; " + now_line
 	return body + "; question: " + question
+
+
+# --- the moment, handed in (ch1; intent.md D38, D39) -------------------------
+
+## The phone's language (OS.get_locale_language), handed in by the shell
+## (hand_ins.gd); "" when none was: the prompt then names none.
+static var language: String = ""
+## The moment the ring hands in each tick (actions.gd _voice_moment): keys
+## name, lines (X's six bits), number_X/name_X, number_H/name_H, senses (six
+## values, null absent), linked (names), language. Missing keys are absent.
+var _moment: Dictionary = {}
+
+
+func set_moment(m: Dictionary) -> void:
+	_moment = m.duplicate(true)
+
+
+## One read-only line: "[me: name Ana | lines 101101 figure 23 Bo | person
+## figure 12 Pi | senses 1 0 - 1 - 0 | linked 2: a, b | answer in pt]".
+## Each part only when its value is held; "" when nothing is.
+static func moment_line(m: Dictionary) -> String:
+	var segs: Array[String] = ([] as Array[String])
+	if String(m.get("name", "")) != "":
+		segs.append("name " + String(m["name"]))
+	if m.get("lines") is int:
+		var bits: String = ""
+		for i in range(6):
+			bits += "1" if (int(m["lines"]) >> i) & 1 == 1 else "0"
+		var fig: String = "lines " + bits
+		if m.get("number_X") != null:
+			fig += " figure %d %s" % [int(m["number_X"]), String(m.get("name_X", ""))]
+		segs.append(fig.strip_edges())
+	if m.get("number_H") != null:
+		segs.append(("person figure %d %s" % [int(m["number_H"]), String(m.get("name_H", ""))]).strip_edges())
+	if m.get("senses") is Array:
+		var vals: Array[String] = ([] as Array[String])
+		for v in m["senses"]:
+			vals.append("-" if v == null else str(v))
+		segs.append("senses " + " ".join(vals))
+	if m.get("linked") is Array:
+		var names: Array = m["linked"]
+		segs.append("linked %d%s" % [names.size(), (": " + ", ".join(names)) if not names.is_empty() else ""])
+	if String(m.get("language", "")) != "":
+		segs.append("answer in " + String(m["language"]))
+	if segs.is_empty():
+		return ""
+	return "[me: " + " | ".join(segs) + "]"
 
 
 # --- asking -----------------------------------------------------------------

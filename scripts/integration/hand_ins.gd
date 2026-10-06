@@ -200,6 +200,8 @@ static func wire() -> void:
 	# (pv3) Native camera pointer only; the take test covers this block.
 	wire_camera()
 	wire_config(ConfigScript.peek())
+	# (ch1) The phone's language, for Qwen's answer and the hexagram speech.
+	QwenScript.language = OS.get_locale_language()
 
 
 ## (B6) THE MESH PLUGIN, HANDSHAKEN: the IxMesh singleton when the plugin is in
