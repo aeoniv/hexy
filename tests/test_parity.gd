@@ -179,6 +179,7 @@ const OWN: PackedStringArray = [
 	# the tests of the face lanes, the chat stream and the next pure lanes (a path in OWN need not exist yet)
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",
+	"res://tests/ui/test_chat_state.gd",  # (ch2) the chat as a chatbot
 	"res://tests/integration/test_frame_model.gd",
 	"res://tests/ui/test_scene_host.gd",
 	"res://tests/ui/test_face_hexy_draw.gd",

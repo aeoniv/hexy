@@ -128,6 +128,11 @@ func layout() -> void:
 	# field, Save / Discard) to sit on top of it; the scene shrinks above.
 	_kb_h = keyboard_height()
 	var chat_top: float = maxf(dh, size.y - ch - _kb_h)
+	# (ch2) The chat as its own state: the band fills the screen under the dials.
+	var talking: bool = chat_open()
+	if talking:
+		chat_top = dh
+		ch = maxf(0.0, size.y - dh - _kb_h)
 	chat.position = Vector2(column.position.x, chat_top)
 	chat.size = Vector2(w, ch)
 	cube.position = Vector2(0, dh)
@@ -162,6 +167,11 @@ func keyboard_height() -> float:
 	return float(kb) * (vp.y / float(win.y)) if win.y > 0 else 0.0
 
 
+## (ch2) The chat is its own state (the model's chat_open).
+func chat_open() -> bool:
+	return model != null and bool(model.get("chat_open"))
+
+
 ## A name field or the prompt has focus: watch the keyboard each frame
 ## (Android sends no signal when it opens or closes).
 func _editing() -> bool:
@@ -182,13 +192,16 @@ func refresh(now_ms: int = -1) -> void:
 	var st: int = int(model.get("state"))
 	_show_dials(now)
 	cube.call("show_model", model, u, now)
+	# (ch2) While the chat is its own state the rings and the creature do not draw.
+	cube.visible = not chat_open()
 	if st == 7:
 		var reflect_view: Dictionary = model.call("face_view", 7).duplicate()
 		reflect_view["teach"] = cube.frame.get("teach", "")
 		cube.face.show_view(reflect_view, u)
 		cube._redraw_face()
-	chat.call("show_view", model.call("chat_line", now), model.call("stream_view", now))
-	out.visible = st == 8
+	chat.call("show_view", model.call("chat_line", now), model.call("stream_view", now),
+		model.call("chat_view", now) if chat_open() else {})  # (ch2) read only while it shows
+	out.visible = st == 8 and not chat_open()
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
 	_anim = _moving(now)
@@ -280,6 +293,9 @@ func gesture(kind: String, arg: Variant) -> void:
 				chat.call("focus_prompt")
 		"chat_line":
 			model.call("tap_chat_line", now)
+		"chip":
+			# (ch2) a chip in the chat: its act through the model, the one road.
+			model.call("chip_pressed", String(arg), now)
 		"drop_pressed":
 			if chat.stream._field != null and chat.stream._field.visible and chat.stream._field_id == arg.id:
 				model.call("drop_field", arg.id, chat.stream._field.text)
@@ -324,7 +340,7 @@ func gesture(kind: String, arg: Variant) -> void:
 ## ctrl + wheel on a desktop in 08 (the panel takes the wheel there): the pinch
 ## in that returns to 01 (gesture.ts: scale = exp(-deltaY / 100)).
 func _input(event: InputEvent) -> void:
-	if model == null or int(model.get("state")) != 8 or not (event is InputEventMouseButton):
+	if model == null or (int(model.get("state")) != 8 and not chat_open()) or not (event is InputEventMouseButton):
 		return
 	var mb: InputEventMouseButton = event
 	if not mb.pressed or not mb.ctrl_pressed or not (mb.button_index == MOUSE_BUTTON_WHEEL_UP or mb.button_index == MOUSE_BUTTON_WHEEL_DOWN):
