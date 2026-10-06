@@ -170,7 +170,7 @@ func host() -> Object:
 
 
 ## The session, made once the mesh holds its key; false while it cannot be.
-func ensure() -> bool:
+func holds_session() -> bool:
 	if session != null:
 		return true
 	if mesh == null or mesh.key == null:
@@ -243,6 +243,10 @@ func _player() -> Object:
 ## when none, {why} when it cannot be used. Read again only when the file changes.
 func _scan(dir: String) -> Dictionary:
 	var names: Array = []
+	if not DirAccess.dir_exists_absolute(dir):
+		_own = {}
+		_own_sig = ""
+		return {}
 	for f: String in DirAccess.get_files_at(dir):
 		if f.get_extension().to_lower() in ["mp3", "ogg", "wav"]:
 			names.append(f)
@@ -383,7 +387,7 @@ func _pumped(now_ms: int) -> void:
 ## Start an act of `kind` with the room's members. A rhythm's period is the
 ## starter's own cadence; a song and a shot wait for their seams.
 func start(kind: String, args: Dictionary = {}) -> Dictionary:
-	if not ensure():
+	if not holds_session():
 		return _refuse("this phone holds no key")
 	if kind == ActSessionScript.KIND_SONG or kind == ActSessionScript.KIND_SHOT:
 		var seam: Dictionary = song_seam() if kind == ActSessionScript.KIND_SONG else shot_seam()
@@ -416,7 +420,7 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 ## The one accept of an ally's offer: that Hexy becomes an ally (kept in the
 ## phone's file), and the act on offer is joined when it still can be.
 func join(by: String) -> Dictionary:
-	if not ensure():
+	if not holds_session():
 		return _refuse("this phone holds no key")
 	var before: Array = session.allies()
 	var answer: Dictionary = session.join_ally(by, room_now(), own_shot())
@@ -426,11 +430,11 @@ func join(by: String) -> Dictionary:
 
 
 func leave() -> Dictionary:
-	return _answer(session.leave(room_now())) if ensure() else _refuse("this phone holds no key")
+	return _answer(session.leave(room_now())) if holds_session() else _refuse("this phone holds no key")
 
 
 func stop() -> Dictionary:
-	return _answer(session.stop(room_now())) if ensure() else _refuse("this phone holds no key")
+	return _answer(session.stop(room_now())) if holds_session() else _refuse("this phone holds no key")
 
 
 # -- the tick ---------------------------------------------------------------------------
@@ -439,7 +443,7 @@ func stop() -> Dictionary:
 ## `together`: null while the holder is not built, else {phase, kind, by, count,
 ## go, roster, offer, results, why}, all from the session's own readers.
 func tick(now_ms: int) -> Variant:
-	if not ensure():
+	if not holds_session():
 		return null
 	_local_ms = now_ms
 	var now: Variant = room_now()

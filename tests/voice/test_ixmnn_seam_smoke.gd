@@ -142,6 +142,11 @@ func _initialize() -> void:
 	_oracle()
 	_desktop()
 	Seam.reset_for_test()
+	# (g5) Re-wire on the empty seam so no static hand-in keeps a fake: _oracle's
+	# wire() left MotionSeam.sample_source holding the keep_sensors lambda bound
+	# to a FakeIxMnn (an inner class of this script); freed after the script at
+	# exit, it crashed Windows headless (-1073741819) after ALL PASS.
+	HandIns.wire()
 	Q6.release_lease_for_test()
 	print("--- IXMNN SEAM: %d checks, %d failures ---" % [_checks, _fails])
 	print("=== ALL PASS ===" if _fails == 0 else "=== FAILURES: %d ===" % _fails)
