@@ -139,6 +139,10 @@ const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
 const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const GrowthGatesScript = preload("res://scripts/logic/q6/growth_gates.gd")
+## (ws) The acts together: one holder (scripts/integration/together.gd), built
+## with the mesh's parts, ticked once per tick into the key `together`.
+const TogetherScript = preload("res://scripts/integration/together.gd")
+var together = null
 var addon_host = null
 var pack_fetch = null
 var tick_time = null
@@ -215,6 +219,7 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	qwen = QwenScript.new()
 	actions.voice_wire(qwen, mnn)
 	qwen.bind(store, mnn)
+	together = TogetherScript.new(mesh, receipts_path + ".allies.json", actions)
 
 
 ## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.
@@ -296,6 +301,8 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)
+	last_tick["together"] = together.tick(now_ms)
+	last_tick["together_seams"] = together.seams()
 	last_tick["corners"] = actions.corners.duplicate()
 	var growth_evidence: Dictionary = actions.growth_evidence(last_tick)
 	last_tick["reply_rate"] = growth_evidence.get("reply_rate")
@@ -357,6 +364,8 @@ func close() -> void:
 		brain.character = null
 	if voice != null:
 		voice.mnn = null
+	if together != null:
+		together.close()
 	if actions != null:
 		actions.close()
 	if mesh != null:
@@ -390,6 +399,8 @@ static func _free_built(nodes: Array, owned_config: Variant) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and not _closed:
 		_closed = true
+		if together != null:
+			together.close()
 		if actions != null:
 			actions.close()
 		if mesh != null:

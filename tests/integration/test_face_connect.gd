@@ -51,6 +51,7 @@ func _initialize() -> void:
 	_test_match_touch()
 	_test_touches()
 	_test_card()
+	_test_together()
 	quit(1 if failed else 0)
 
 
@@ -413,3 +414,42 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (ws) The acts together on the shell: not built, the clock's reason, not linked, the seams; in an act
+## leave and the starter's stop; the countdown and go said once each; the offer is one drop with join.
+func _test_together() -> void:
+	var rec := Rec.new()
+	var seams: Dictionary = {"song": {"ready": false, "why": "not built"}, "shot": {"ready": false, "why": "not built"}}
+	var tg: Dictionary = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
+	var m = _model(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": false, "instant_ms": null}, "nodes": [{"id": "me", "me": true}]}), rec)
+	m.face_tap({"do": "peer", "id": "p1"}, 10)
+	check(_acts(m, "")["rhythm"]["reason"] == "the room's clock is not ready" and _acts(m, "")["song"]["reason"] == "not built",
+		"rhythm dim with the session's clock reason; song with its seam's")
+	m.update(_tick(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": true, "instant_ms": 1}, "nodes": [{"id": "me", "me": true}]})), 20)
+	check(_acts(m, "")["rhythm"]["lit"], "linked and the room's clock ready: rhythm lit")
+	m.face_tap({"do": "peer_act", "act": "rhythm"}, 30)
+	check(rec.calls == [["act_start", {"kind": "rhythm"}]], "a tap starts a rhythm")
+	var said: Array = []
+	for k in [3, 3, 2, 1]:
+		var t2: Dictionary = tg.duplicate()
+		t2.merge({"phase": "counting", "kind": "rhythm", "by": "p1", "count": k, "roster": ["me", "p1"]}, true)
+		m.update(_tick(_fixture({"together": t2, "together_seams": seams, "nodes": [{"id": "me", "me": true}]})), 40)
+	var t3: Dictionary = tg.duplicate()
+	t3.merge({"phase": "running", "kind": "rhythm", "by": "p1", "go": true, "roster": ["me", "p1"]}, true)
+	m.update(_tick(_fixture({"together": t3, "together_seams": seams, "nodes": [{"id": "me", "me": true}]})), 50)
+	for d in m.stream_view(50):
+		if String(d.get("kind", "")) == "line":
+			said.append(String(d.text))
+	check(said.slice(-5) == ["rhythm · hexy-p1", "3", "2", "1", "go"], "the countdown said once each, then go (%s)" % str(said))
+	check(_acts(m, "")["rhythm"]["handle"] == "leave" and _acts(m, "")["song"]["handle"] == "", "in an ally's act: leave, no stop")
+	m.face_tap({"do": "peer_act", "act": "rhythm"}, 60)
+	check(rec.calls[-1] == ["act_leave", {}], "leave is one tap")
+	var t4: Dictionary = tg.duplicate()
+	t4.merge({"phase": "offered", "kind": "rhythm", "by": "p1", "offer": {"by": "p1", "kind": "rhythm", "act": "ab", "at": 5}}, true)
+	m.update(_tick(_fixture({"together": t4, "together_seams": seams, "nodes": [{"id": "me", "me": true}]})), 70)
+	var drops: Array = m.stream_view(70).filter(func(d): return String(d.get("kind", "")) == "together")
+	check(drops.size() == 1 and drops[0].buttons == ["join"], "an ally's offer is one drop with join")
+	m.drop_pressed(drops[0].id, "join", 80)
+	check(rec.calls[-1] == ["act_join", {"by": "p1"}] and m.stream_view(80).filter(func(d): return String(d.get("kind", "")) == "together").is_empty(),
+		"join calls act_join; the drop is gone for this act")

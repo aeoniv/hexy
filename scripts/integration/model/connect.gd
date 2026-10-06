@@ -14,9 +14,13 @@ extends RefCounted
 ##   nodes / links   the mesh's Hexys and the pairs that claim each other
 ##   gathering  {gathered, who, ...} or null
 ##   wallet     {balance, ...} or null          exchange   {peer, name, step, done, reason, ...} or null
+##   together   (ws) null while the acts together are not built, else {phase, kind, by, count, go,
+##              roster, offer, results, why} (scripts/integration/together.gd tick)
+##   together_seams  {song: {ready, why}, shot: {ready, why}}   room_time  {ready, instant_ms} or null
 ## A value the tick does not hold stays null here and is drawn absent.
 
 const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
+const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 
 const RADAR_WEDGES: int = 8
 const RADAR_FRAME: String = "heading-up"
@@ -32,6 +36,12 @@ const FAN_SPAN: float = 40.0
 ## The six acts of the drawing, in the order of the honeycomb cells around the centre.
 const ACTS: PackedStringArray = ["learn", "pay", "match", "rhythm", "song", "shot"]
 const META: String = "face_l3_05"
+## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
+## the starter's stop on the next one.
+const TOGETHER: PackedStringArray = ["rhythm", "song", "shot"]
+const NOT_BUILT: String = "this together add-on is not built"
+## The phases in which this phone is in an act (joined, not left, not over).
+const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 
 ## The tap ids this face answers (the model sends each id to the one file that
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
@@ -218,8 +228,12 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 	var confirming: bool = running and String(ex.get("peer", "")) == id and String(ex.get("step", "")) == "confirm"
 	var want: String = String(ex.get("name", "")) if confirming else wanted_skill(m, p)
 	var out: Array[Dictionary] = []
+	var handles: Dictionary = together_handles(m)
 	for act in ACTS:
 		var why: String = ""
+		if handles.has(act):
+			out.append({"act": act, "lit": true, "reason": "", "skill": "", "confirming": false, "handle": String(handles[act])})
+			continue
 		if not direct:
 			why = "not linked directly"
 		elif act == "learn":
@@ -241,9 +255,99 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 			elif m.tick.get("birth") == null:
 				why = "no birth figure of your own"
 		else:
-			why = "this together add-on is not built"
-		out.append({"act": act, "lit": why == "", "reason": why, "skill": want if act == "learn" else "", "confirming": act == "learn" and confirming})
+			why = together_reason(m, act, linked)
+		out.append({"act": act, "lit": why == "", "reason": why, "skill": want if act == "learn" else "", "confirming": act == "learn" and confirming,
+			"handle": "start" if TOGETHER.has(act) and why == "" else ""})
 	return out
+
+
+## The tick's acts together, {} while they are not built.
+static func together(m: Object) -> Dictionary:
+	var t: Variant = m.tick.get("together")
+	return (t as Dictionary) if t is Dictionary else {}
+
+
+## While this phone is in an act: {kind: "leave"} and, for the starter, {next kind: "stop"}; else {}.
+static func together_handles(m: Object) -> Dictionary:
+	var t: Dictionary = together(m)
+	if t.is_empty() or not IN_ACT.has(String(t.get("phase", ""))) or not TOGETHER.has(String(t.get("kind", ""))):
+		return {}
+	var kind: String = String(t["kind"])
+	var out: Dictionary = {kind: "leave"}
+	if String(t.get("by", "")) != "" and String(t.get("by", "")) == my_id(m):
+		out[TOGETHER[(TOGETHER.find(kind) + 1) % TOGETHER.size()]] = "stop"
+	return out
+
+
+## Why a start of `act` with a touched Hexy cannot be made now ("" when it can): not built, the seam of
+## a song or a shot, not linked, the room's clock (the session's own reason).
+static func together_reason(m: Object, act: String, linked: bool) -> String:
+	if together(m).is_empty():
+		return NOT_BUILT
+	if act != ActSession.KIND_RHYTHM:
+		var seam: Variant = m._dict("together_seams").get(act)
+		if not (seam is Dictionary) or (seam as Dictionary).get("ready") != true:
+			return String((seam as Dictionary).get("why", NOT_BUILT)) if seam is Dictionary else NOT_BUILT
+	if not linked:
+		return "not linked yet"
+	var rt: Variant = m.tick.get("room_time")
+	if not (rt is Dictionary) or (rt as Dictionary).get("ready") != true:
+		return ActSession.REASON_CLOCK
+	return ""
+
+
+## The ids of the drawn Hexys in the current act's roster (a reading on their marks).
+static func joined(m: Object, shown: Array[Dictionary]) -> Array:
+	var roster: Variant = together(m).get("roster")
+	var out: Array = []
+	if roster is Array:
+		for mk in shown:
+			if (roster as Array).has(String(mk["id"])):
+				out.append(String(mk["id"]))
+	return out
+
+
+## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
+## the results are said lines in the stream, each once per act.
+static func tick(m: Object, now_ms: int) -> bool:
+	var t: Dictionary = together(m)
+	var st: Dictionary = _state(m)
+	if t.is_empty():
+		return false
+	var phase: String = String(t.get("phase", ""))
+	if not IN_ACT.has(phase) and phase != "offered":
+		# Between acts: the next act's countdown and join are said afresh.
+		_put(m, "said_count", "")
+		_put(m, "said_join", "")
+	var act_id: String = "%s:%s" % [str(t.get("by")), str(t.get("kind"))]
+	if t.get("count") is int and str(t.get("count")) + act_id != String(st.get("said_count", "")):
+		_put(m, "said_count", str(t.get("count")) + act_id)
+		if String(st.get("said_join", "")) != act_id:
+			_put(m, "said_join", act_id)
+			m.say("%s · %s" % [String(t.get("kind", "")), _name_of(m, String(t.get("by", "")))], now_ms)
+		m.say(str(t.get("count")), now_ms)
+	if bool(t.get("go", false)):
+		m.say("go", now_ms)
+	var results: Variant = t.get("results")
+	if phase == "ended" and results is Dictionary and not (results as Dictionary).is_empty() and String(st.get("said_result", "")) != act_id + str(results):
+		_put(m, "said_result", act_id + str(results))
+		var parts: PackedStringArray = PackedStringArray()
+		var ids: Array = (results as Dictionary).keys()
+		ids.sort()
+		for id in ids:
+			var r: Variant = results[id]
+			if r is Dictionary and (r as Dictionary).has("on_beat"):
+				parts.append("%s %s %d" % [_name_of(m, String(id)), "on" if (r as Dictionary).get("on_beat") == true else "off", int((r as Dictionary).get("judged", 0))])
+		if not parts.is_empty():
+			m.say(" · ".join(parts), now_ms)
+	return false
+
+
+static func _name_of(m: Object, id: String) -> String:
+	if id == my_id(m):
+		return "me"
+	var p: Dictionary = peer_row(m, id)
+	return String(p.get("name", "")) if String(p.get("name", "")) != "" else id.left(6)
 
 
 # --- the view ----------------------------------------------------------------------------
@@ -297,13 +401,17 @@ static func view(m: Object) -> Dictionary:
 		var all_match: Variant = m.tick.get("match")
 		shell = {"id": sel, "name": String(p.get("name", "")), "acts": acts_of(m, p),
 			"match": (all_match as Dictionary).get(sel) if all_match is Dictionary else null}
-	return {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
+	var out: Dictionary = {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
 		"heading": heading, "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
 		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
 		"line": NO_PEERS if peers.is_empty() else "", "button": String(m._dict("allow_all").get("accept", "Allow all")) if allow else "",
 		"why": m.GAPS["heading"],
 		"dashed": not (raw is Array), "sectors": sectors(m.tick.get("radar")), "bump": bump(heading), "heading_wedge": heading_wedge(heading),
 		"marks": shown, "links": mutual_links(m.tick.get("links"), shown, me), "room": room, "selected": sel, "shell": shell}
+	# (ws) the roster of the act together, only while the acts together are built.
+	if not together(m).is_empty():
+		out["joined"] = joined(m, shown)
+	return out
 
 
 ## The person card of a touched Hexy (its name, its skills): Ask for it asks the link. {} with none touched,
@@ -403,7 +511,13 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if cell.is_empty():
 				return {}
 			var name: String = String(p.get("name", sel))
-			if String(cell["act"]) == "match":
+			if String(cell.get("handle", "")) == "leave":
+				m._do("act_leave", {}, "", now_ms)
+			elif String(cell.get("handle", "")) == "stop":
+				m._do("act_stop", {}, "", now_ms)
+			elif String(cell.get("handle", "")) == "start":
+				m._do("act_start", {"kind": String(cell["act"])}, "", now_ms)
+			elif String(cell["act"]) == "match":
 				m._do_reason("match_tap", {"peer": sel}, now_ms)
 			elif String(cell["reason"]) != "":
 				_put(m, "pending", "")
