@@ -247,7 +247,8 @@ func clock_ms() -> int:
 func tick(now_ms: int) -> Dictionary:
 	if _closed:
 		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
-	var ran: bool = bool(senses.tick(now_ms, gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)))
+	var telemetry: Dictionary = gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)
+	var ran: bool = bool(senses.tick(now_ms, telemetry))
 	actions.before_sample(now_ms)
 	senses.feed_addons(actions.readings(now_ms), now_ms)
 	var sample: Dictionary = senses.sample(now_ms)
@@ -295,6 +296,12 @@ func tick(now_ms: int) -> Dictionary:
 		"receipt": receipt, "receipts_count": receipts.records.size(),
 	}
 	_heading(last_tick, state, now_ms)
+	# (cr1) The creature's drive (scripts/creature/drive.gd): the gated gravity
+	# (absent with no motion sensor) and the giant fibre's curl (absent with no
+	# fly brain), as the original's creature read its accel and fly state.
+	last_tick["gravity"] = telemetry.get("gravity")
+	var fly: Dictionary = brain.character.get_fly_state() if brain.character != null else {}
+	last_tick["curl"] = float(fly["curl"]) if fly.get("curl") is float else null
 	# Record the hour before constructing the wallet's history count.
 	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
 	last_tick["match"] = actions.match_view(now_ms)
