@@ -1472,9 +1472,32 @@ func dial_values(i: int) -> Array:
 # --- the faces (scripts/integration/model/<key>.gd) ---------------------------------------
 
 ## The view of the face of state n (default: the current state): its file's.
+## On 02 each line also carries its habit (D61, the tick's `habits` from
+## Habits.measure): habits[i] for line i + 1 is the run of days as a fraction
+## of the threshold (settings.k, the actions' habit_days), 1.0 when the habit
+## is held; null when the tick holds no measure for that line, or holds a run
+## but no threshold to read it against (absent, never 0).
 func face_view(n: int = 0) -> Dictionary:
 	var k: int = state if n == 0 else n
-	return MODELS[k if k >= 1 and k <= 7 else 8].view(self)
+	var v: Dictionary = MODELS[k if k >= 1 and k <= 7 else 8].view(self)
+	if k == 2:
+		var lines: Variant = _dict("habits").get("lines")
+		var days: Variant = settings.get("k")
+		var habits: Array = []
+		for i in range(1, 7):
+			var row: Variant = lines.get(i, lines.get(str(i))) if lines is Dictionary else null
+			var run: Variant = row.get("run") if row is Dictionary else null
+			if not (row is Dictionary and row.get("habit") is bool and (run is int or run is float)):
+				habits.append(null)
+			elif bool(row.habit):
+				habits.append(1.0)
+			elif (days is int or days is float) and int(days) >= 1:
+				# Not held: below the full state even if the threshold moved under the run.
+				habits.append(clampf(float(run) / float(days), 0.0, 5.0 / 6.0))
+			else:
+				habits.append(null)
+		v["habits"] = habits
+	return v
 
 
 ## The acts the body add-on is holding toward a receipt (01).

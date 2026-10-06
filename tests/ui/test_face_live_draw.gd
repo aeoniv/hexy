@@ -160,6 +160,28 @@ func _run(d: float, u: float) -> void:
 	check(f.offset.distance_to(Vector2(-limit, limit)) < 0.001 and f.items.size() > 1 and f.items.size() != before, "bounded two-axis pan %.0f" % d)
 	f.free()
 
+	# Habits (D61): lit edges = floor(6 x run / k), six when held, the dashed ring when absent.
+	var lines: Dictionary = {1: {"run": 0, "habit": false}, 2: {"run": 1, "habit": false}, 3: {"run": 2, "habit": false},
+		4: {"run": 3, "habit": true}, 5: {"run": 9, "habit": false}}
+	m = _model({"habits": {"lines": lines, "count": 1}})
+	m.settings["k"] = 3
+	f = _face(m, d, u)
+	var lit: Array = []
+	for i in range(6):
+		var hx: Variant = f.items[i]["hex"]
+		lit.append(hx.lit_edges.size() if hx.show_edges else -1)
+	check(lit == [0, 2, 4, 6, 5, -1] and f.items[5]["habit"] == null and f.items[3]["habit"] == 1.0, "habit edges per line %s %.0f" % [str(lit), d])
+	check(f.items[1]["hex"].lit_edges == [0, 1], "habit edges clockwise from the top %.0f" % d)
+	f.free()
+	m = _model({"habits": {"lines": lines, "count": 1}})
+	f = _face(m, d, u)
+	check(m.face_view(2)["habits"] == [null, null, null, 1.0, null, null], "no threshold: runs absent, held still full %.0f" % d)
+	f.free()
+	m = _model({})
+	f = _face(m, d, u)
+	check(m.face_view(2)["habits"] == [null, null, null, null, null, null] and not f.items[0]["hex"].show_edges, "no measure: all absent, never zero %.0f" % d)
+	f.free()
+
 	for state in ["idle", "downloading", "failed"]:
 		m = _model({"download": {"state": state, "pack": "voice", "got": 50, "total": 100, "reason": "cut" if state == "failed" else null}})
 		f = _face(m, d, u)
