@@ -532,6 +532,13 @@ func together_cadence() -> Variant:
 func together_steps(_from_ms: float, _to_ms: float) -> Array:
 	return []
 
+## Where this phone's own songs are (the song's file; no picker for a user file
+## exists in the port, nothing is downloaded): the holder reads the first mp3, ogg
+## or wav in it (together.gd song_seam). The act's args {track: sha256} are the
+## holder's own, made at the start from that file.
+func together_songs_dir() -> String:
+	return "user://songs/"
+
 func match_view(now_ms: int) -> Variant:
 	var r: Object = ring()
 	if r == null or r.match_wish == null:

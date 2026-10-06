@@ -27,15 +27,36 @@ extends RefCounted
 ## episodes, locomotion.gd a cadence): the host's step source answers [] and the
 ## judge counts nothing as hit. No step is made up.
 ##
+## THE SONG (lane ws2, B11 slice 4). The track is the first playable file the
+## phone holds under the host's together_songs_dir() ("user://songs/" in the
+## product; no picker for a user file exists in the port, no network is used);
+## its sha256 and length through TrackPool and the player. The starter offers it
+## to each joined phone (pool.offer, once per change of the joined set and on a
+## new link) and says its own speaker lag (song_cue); a joined phone without it
+## asks for it (the pool, on the starter's offer only), the pieces going through
+## Clean.split(.., Clean.allowance("song", the joined)) on _send's check and on
+## the hearing check; nothing travels without the allowance. The play: one deck
+## per act (Deck: the due instant plus this phone's lag minus the starter's, a
+## mid-song join at the deck's position), one player, playing only while
+## session.plays(room_now). The lag is the phone's stored measurement
+## (user://chirp_cal.cfg, the first prototype's chirp_cal.gd:20-31, 71-77) or
+## absent; absent corrects nothing and is said once. Said lines (transfer
+## failures, the lag, the result) are the key `together`'s `lines`.
+##
 ## The host (actions.gd; a test's stand-in) answers: together_journal(entry) ->
 ## {ok, ...}, together_happened() (journey corner 8), together_cadence() ->
-## steps a minute or null, together_steps(from_ms, to_ms) -> room instants.
+## steps a minute or null, together_steps(from_ms, to_ms) -> room instants,
+## together_songs_dir() -> where the phone's songs are (absent: no song door).
 
 const ActSessionScript = preload("res://scripts/logic/mesh/act_session.gd")
 const BeatScript = preload("res://scripts/logic/mesh/beat.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
+const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
+const DeckScript = preload("res://scripts/logic/mesh/deck.gd")
+const SpeakerLagScript = preload("res://scripts/logic/mesh/speaker_lag.gd")
+const SongPlayerScript = preload("res://scripts/integration/song_player.gd")
 
 ## How often the pump repeats this phone's messages (the match's own retry).
 const AGAIN_MS: int = 5000
@@ -43,6 +64,10 @@ const AGAIN_MS: int = 5000
 const BUZZ_MS: int = 60
 const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
+## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
+const LAG_FILE: String = "user://chirp_cal.cfg"
+const SONG_KINDS: PackedStringArray = ["track_offer", "track_want", "track_chunk"]
+const MAX_LINES: int = 8
 
 var mesh: Object = null
 var session = null
@@ -62,6 +87,24 @@ var _again_ms: int = -1
 var _beat_key: String = ""
 var _next_beat: Variant = null
 var _done: Dictionary = {}
+## The song. player: the one player (a test's stand-in; the product's is made at
+## first need). lag_ns: () -> the phone's speaker lag in ns, or null.
+var player: Object = null
+var lag_ns: Callable = Callable()
+var pool: TrackPoolScript = TrackPoolScript.new()
+var deck: DeckScript = null
+var _own: Dictionary = {}
+var _own_sig: String = ""
+var _held: Dictionary = {}
+var _lines: Array = []
+var _song_key: String = ""
+var _offered_to: Array = []
+var _starter_lag: Variant = null
+var _lag_read: bool = false
+var _lag: Variant = null
+var _span: Dictionary = {}
+var _local_ms: int = 0
+var _armed: bool = false
 
 
 func _init(p_mesh: Object, p_allies_path: String, host: Object = null) -> void:
@@ -70,6 +113,7 @@ func _init(p_mesh: Object, p_allies_path: String, host: Object = null) -> void:
 	_host = weakref(host) if host != null else null
 	buzz = _buzz_door
 	voice = _voice_door
+	lag_ns = _lag_door
 
 
 func host() -> Object:
@@ -100,6 +144,9 @@ func close() -> void:
 	if _haptic != null and is_instance_valid(_haptic):
 		_haptic.free()
 	_haptic = null
+	_song_stop()
+	if player != null and player.has_method("close"):
+		player.close()
 	session = null
 
 
@@ -118,9 +165,60 @@ func _clock() -> Dictionary:
 
 # -- the two seams of the next slices ---------------------------------------------------
 
-## The song's file and player (next slice): nothing yet, and it says so.
+## The song's file and player. {ready: false, why: "not built"} while the host
+## has no songs door; {ready: false, why} when the phone holds no usable file;
+## {ready: true, track: sha256, name, length_ms} when one is held and a player
+## exists (the stand-in's, or the engine's own).
 func song_seam() -> Dictionary:
-	return SEAM_NOT_BUILT.duplicate()
+	var h: Object = host()
+	if h == null or not h.has_method("together_songs_dir"):
+		return SEAM_NOT_BUILT.duplicate()
+	if player == null and not (Engine.get_main_loop() is SceneTree):
+		return {"ready": false, "why": "no player on this phone"}
+	var own: Dictionary = _scan(String(h.together_songs_dir()))
+	if own.is_empty():
+		return {"ready": false, "why": "no song on this phone"}
+	if own.has("why"):
+		return {"ready": false, "why": own["why"]}
+	return {"ready": true, "track": own["hash"], "name": own["name"], "length_ms": own["length_ms"]}
+
+
+func _player() -> Object:
+	if player == null:
+		player = SongPlayerScript.new()
+	return player
+
+
+## The phone's own song: the first file (by name) of `dir` the pool plays; {}
+## when none, {why} when it cannot be used. Read again only when the file changes.
+func _scan(dir: String) -> Dictionary:
+	var names: Array = []
+	for f: String in DirAccess.get_files_at(dir):
+		if f.get_extension().to_lower() in ["mp3", "ogg", "wav"]:
+			names.append(f)
+	names.sort()
+	if names.is_empty():
+		_own = {}
+		_own_sig = ""
+		return {}
+	var name: String = String(names[0])
+	var path: String = dir.path_join(name)
+	var sig: String = "%s@%d" % [path, FileAccess.get_modified_time(path)]
+	if sig == _own_sig:
+		return _own
+	_own_sig = sig
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
+	if bytes.is_empty() or bytes.size() > TrackPoolScript.MAX_TRACK_BYTES:
+		_own = {"why": "song file empty or over 32 MB"}
+		return _own
+	var len: Variant = _player().length_ms(name, bytes)
+	if len == null:
+		_own = {"why": "this phone cannot play " + name}
+		return _own
+	var hash: String = TrackPoolScript.hash_bytes(bytes)
+	_own = {"hash": hash, "name": name, "length_ms": len}
+	_held[hash] = {"name": name, "bytes": bytes, "length_ms": len}
+	return _own
 
 
 ## The shot's camera (the slice after): nothing yet, and it says so.
@@ -143,11 +241,25 @@ func _send(answer: Dictionary) -> void:
 			continue
 		var to: String = String((row as Dictionary).get("to", ""))
 		var msg: Variant = (row as Dictionary).get("msg")
-		var bad: String = CleanScript.refusal(msg, to)
+		var bad: String = _refusal_of(msg, to)
 		if bad != "":
 			_why = "not clean: " + bad
 			continue
 		mesh.send_wallet(to, msg)
+
+
+## The boundary check of one row. A song's message (the offer, the want, a piece)
+## is judged through Clean.split with the song's allowance, naming the joined
+## phones; every other message under no allowance.
+func _refusal_of(msg: Variant, to: String) -> String:
+	if msg is Dictionary and SONG_KINDS.has(String((msg as Dictionary).get("m", ""))):
+		var sp: Dictionary = CleanScript.split(msg, [to], _allowance())
+		return String((sp["refused"] as Dictionary).get(to, ""))
+	return CleanScript.refusal(msg, to)
+
+
+func _allowance() -> Dictionary:
+	return CleanScript.allowance("song", session.roster(room_now()) if session != null else [])
 
 
 ## Keep a refusal's reason (null on success) and give the answer back.
@@ -167,12 +279,17 @@ func _refuse(reason: String) -> Dictionary:
 # -- hearing, repair -------------------------------------------------------------------
 
 func _heard(peer: String, msg: Dictionary) -> void:
-	if session == null or not String(msg.get("m", "")).begins_with("act_") or not bool(mesh.is_linked(peer)):
+	if session == null or not bool(mesh.is_linked(peer)):
 		return
-	_send(session.hear(peer, msg, room_now(), {}))
+	var m: String = String(msg.get("m", ""))
+	if m.begins_with("act_"):
+		_send(session.hear(peer, msg, room_now(), {}))
+	elif m.begins_with("track_") or m.begins_with("song_"):
+		_song_heard(peer, msg, m)
 
 
 func _linked(_peer: String) -> void:
+	_offered_to = []
 	if session != null:
 		_send(session.again(room_now()))
 
@@ -196,6 +313,11 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 		if not bool(seam.get("ready", false)):
 			return _refuse(String(seam.get("why", "not built")))
 	var a: Dictionary = args.duplicate(true)
+	var len_ms: int = -1
+	if kind == ActSessionScript.KIND_SONG:
+		var sg: Dictionary = song_seam()
+		a = {"track": sg["track"]}
+		len_ms = int(roundf(float(sg["length_ms"])))
 	if kind == ActSessionScript.KIND_RHYTHM:
 		var h: Object = host()
 		var spm: Variant = h.together_cadence() if h != null else null
@@ -207,7 +329,7 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 				60000 / BeatScript.MAX_PERIOD_MS, 60000 / BeatScript.MIN_PERIOD_MS])
 		a = {"period_ms": period}
 	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
-	return _answer(session.start(kind, _clock(), who if who is Array else [], a, {}))
+	return _answer(session.start(kind, _clock(), who if who is Array else [], a, {}, -1, len_ms))
 
 
 ## The one accept of an ally's offer: that Hexy becomes an ally (kept in the
@@ -235,12 +357,14 @@ func stop() -> Dictionary:
 ## Once per ring tick: the session's beat, the buzz, the end; -> the tick's key
 ## `together`: null while the holder is not built, else {phase, kind, by, count,
 ## go, roster, offer, results, why}, all from the session's own readers.
-func tick(_now_ms: int) -> Variant:
+func tick(now_ms: int) -> Variant:
 	if not ensure():
 		return null
+	_local_ms = now_ms
 	var now: Variant = room_now()
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
+	_song_tick(now_ms, now, cur, t)
 	# The count aloud, at the instant the session's beat names it: each whole
 	# second once, then "go" once (the same beat the chat line is said on).
 	if t.get("count") is int:
@@ -255,7 +379,7 @@ func tick(_now_ms: int) -> Variant:
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
 	return {"phase": String(t["phase"]), "kind": cur.get("kind"), "by": cur.get("by"),
 		"count": session.countdown(now), "go": bool(t["go"]), "roster": session.roster(now),
-		"offer": offer, "results": session.results(now), "why": _why}
+		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true)}
 
 
 ## One short buzz per beat of the rhythm, only while buzzes(room_now) holds.
@@ -285,6 +409,10 @@ func _end(now: Variant, cur: Dictionary) -> void:
 	var at: int = int(cur["at"])
 	var to: float = minf(float(cur["end_at"]), float(now))
 	var result: Dictionary = {}
+	if String(cur["kind"]) == ActSessionScript.KIND_SONG:
+		result = _song_result(String((cur["args"] as Dictionary).get("track", "")))
+		var secs: int = int(roundf(float(result["played_ms"]) / 1000.0))
+		_say(key + ":result", "song · %s" % ("%d s" % secs if secs > 0 else "not played"))
 	if String(cur["kind"]) == ActSessionScript.KIND_RHYTHM:
 		var steps: Variant = h.together_steps(float(at), to) if h != null else []
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
@@ -313,3 +441,185 @@ func _buzz_door(ms: int) -> bool:
 	if _haptic == null:
 		_haptic = HexyActs.new()
 	return bool(_haptic.perform({"kind": HexyMsg.KIND_ACT, "door": "haptic", "value": ms}))
+
+
+# -- the song: hearing, the offer, the play, the result (lane ws2) -----------------------
+
+## Said lines: one per id, kept (the last MAX_LINES) in the key `together`.
+func _say(id: String, text: String) -> void:
+	for l: Variant in _lines:
+		if String((l as Dictionary)["id"]) == id:
+			return
+	_lines.append({"id": id, "text": text})
+	while _lines.size() > MAX_LINES:
+		_lines.pop_front()
+
+
+## This phone's speaker lag in ns, read once; null when it holds none.
+func _own_lag() -> Variant:
+	if not _lag_read:
+		_lag_read = true
+		var v: Variant = lag_ns.call() if lag_ns.is_valid() else null
+		_lag = v if SpeakerLagScript.valid(v) else null
+	return _lag
+
+
+## The stored measurement: chirp_cal.gd's file, section "chirp", key
+## self_lag_ns; a missing file, one that does not parse, a zero (the source's
+## "none") or a lag no handset has is absent.
+func _lag_door() -> Variant:
+	var cfg := ConfigFile.new()
+	if not FileAccess.file_exists(LAG_FILE) or cfg.load(LAG_FILE) != OK:
+		return null
+	var v: int = int(cfg.get_value("chirp", "self_lag_ns", 0))
+	return v if v > 0 and SpeakerLagScript.valid(v) else null
+
+
+## A song's message from a linked phone: only while this phone is joined to a
+## song act and the sender is joined to it, after the same allowance check the
+## send road makes; an offer only from the starter and only for the act's track.
+func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
+	var now: Variant = room_now()
+	var cur: Dictionary = session.current(now)
+	if cur.is_empty() or String(cur["kind"]) != ActSessionScript.KIND_SONG or String(cur["state"]) != "joined":
+		return
+	var roster: Array = session.roster(now)
+	if not roster.has(peer) or not roster.has(session.my_id()):
+		return
+	var allow: Dictionary = CleanScript.allowance("song", roster)
+	if CleanScript.refusal(msg, String(session.my_id()), allow) != "":
+		return
+	var track: String = String((cur["args"] as Dictionary).get("track", ""))
+	match m:
+		"song_cue":
+			var lag: Variant = msg.get("lag_ns")
+			if peer == String(cur["by"]) and SpeakerLagScript.valid(lag) and msg.get("track") == track:
+				_starter_lag = lag
+		"song_flip":
+			if deck != null and now != null:
+				deck.on_event(peer, msg, float(now), roster)
+		"track_offer", "track_want", "track_chunk":
+			var body: Variant = msg.get(m)
+			if m == "track_offer" and (peer != String(cur["by"]) or not (body is Dictionary) or (body as Dictionary).get("hash") != track):
+				return
+			_pool_out(pool.on_event(peer, msg, roster, _local_ms), m)
+
+
+## What the pool answered: its rows sent, a finished track held, a bad piece said.
+func _pool_out(out: Dictionary, m: String) -> void:
+	_send(out)
+	var done: Variant = out.get("completed")
+	if done is Dictionary:
+		var d: Dictionary = done
+		var len: Variant = _player().length_ms(String(d["name"]), d["bytes"])
+		if len == null:
+			_say("song:got:" + String(d["hash"]), "song · cannot play " + String(d["name"]))
+			return
+		_held[String(d["hash"])] = {"name": String(d["name"]), "bytes": d["bytes"], "length_ms": len}
+		_say("song:got:" + String(d["hash"]), "song · got " + String(d["name"]))
+	elif m == "track_chunk" and not bool(out.get("ok", false)):
+		_say("song:bad:" + String(out.get("reason", "")), "song · " + String(out.get("reason", "")))
+
+
+## Once per ring tick: the pool's retries, the offer, the deck and the player.
+func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> void:
+	var moved: Dictionary = pool.tick(local_ms, session.roster(now))
+	_send(moved)
+	for f: Variant in moved.get("failed", []):
+		var fd: Dictionary = f
+		_say("song:fail:%s:%s" % [String(fd["hash"]), String(fd["reason"])], "song · " + String(fd["reason"]))
+	var phase: String = String(t["phase"])
+	var mine: bool = not cur.is_empty() and now != null and (phase == "counting" or phase == "running")
+	mine = mine and String(cur["kind"]) == ActSessionScript.KIND_SONG and String(cur["state"]) == "joined"
+	if not mine:
+		_song_stop()
+		return
+	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
+	if key != _song_key:
+		_song_stop()
+		_song_key = key
+		_span = {}
+		_offered_to = []
+		_starter_lag = null
+		deck = null
+		if _own_lag() == null:
+			_say(key + ":lag", "song · no speaker lag measured, played at the instant")
+	var track: String = String((cur["args"] as Dictionary).get("track", ""))
+	var held: Variant = _held.get(track)
+	if not (held is Dictionary):
+		return
+	if String(cur["by"]) == String(session.my_id()):
+		_song_offer(session.roster(now), cur, held, local_ms)
+	if not _armed:
+		_song_arm(cur, track, held, float(now))
+	deck.tick(float(now))
+	var st: Dictionary = deck.state(float(now))
+	if session.plays(now) and String(st["mode"]) == "playing":
+		var pl: Object = _player()
+		if not pl.playing():
+			if _span.is_empty():
+				_span = {"from": float(now)}
+			pl.set_pitch(float(st["rate"]))
+			pl.play_from(float(st["position_ms"]))
+		_span["to"] = float(now)
+	else:
+		_song_hush()
+
+
+## The starter: the offer to each joined phone and its lag, again when the joined
+## set changes or a phone links.
+func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int) -> void:
+	var others: Array = roster.filter(func(id: Variant) -> bool: return String(id) != String(session.my_id()))
+	others.sort()
+	if others.is_empty() or others == _offered_to:
+		return
+	_offered_to = others
+	var r: Dictionary = pool.offer(String(held["name"]), held["bytes"], others, local_ms)
+	if not bool(r.get("ok", false)):
+		_say("song:offer", "song · " + String(r.get("reason", "")))
+		return
+	_send(r)
+	var lag: Variant = _own_lag()
+	if lag != null:
+		var rows: Array = []
+		for p: Variant in others:
+			rows.append({"to": String(p), "msg": {"m": "song_cue", "track": String((cur["args"] as Dictionary).get("track", "")),
+				"length_ms": held["length_ms"], "instant_ms": cur["at"], "lag_ns": lag}})
+		_send({"send": rows})
+
+
+## The deck of this act: its cue while the instant is ahead, else the song as it
+## stands (a mid-song join at the deck's position).
+func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> void:
+	_armed = true
+	deck = DeckScript.new(String(session.my_id()), _own_lag())
+	_player().load_track(String(held["name"]), held["bytes"])
+	var at: float = float(cur["at"])
+	var len: float = float(held["length_ms"])
+	var starter: bool = String(cur["by"]) == String(session.my_id())
+	var r: Dictionary = {"ok": false}
+	if now <= at:
+		r = deck.accept_cue(track, len, at, now, _starter_lag, null, starter)
+	if not bool(r["ok"]):
+		deck.join_song(track, len, at, now, null)
+
+
+## Silence the player (a pause, the end, a leave); the span stays for the result.
+func _song_hush() -> void:
+	if player != null and player.playing():
+		player.stop()
+
+
+func _song_stop() -> void:
+	_song_hush()
+	_song_key = ""
+	_armed = false
+
+
+## The deck's played span on the room clock and the lag used.
+func _song_result(track: String) -> Dictionary:
+	var from: float = float(_span.get("from", 0.0))
+	var to: float = float(_span.get("to", 0.0))
+	var lag: Variant = _own_lag()
+	return {"track": track, "played_ms": int(roundf(to - from)) if not _span.is_empty() else 0,
+		"lag_ms": null if lag == null else float(lag) / 1000000.0}
