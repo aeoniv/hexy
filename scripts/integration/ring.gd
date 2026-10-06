@@ -277,7 +277,7 @@ func tick(now_ms: int) -> Dictionary:
 		"human_lines": sample.lines,
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
-		"grants": actions.grants(), "sensed": sensed,
+		"grants": actions.grants(), "sensed": sensed, "steps": senses.steps_reading(),
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
 		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
 		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),

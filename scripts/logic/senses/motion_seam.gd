@@ -54,6 +54,17 @@ static func native_samples() -> Dictionary:
 	return parsed if parsed is Dictionary else {}
 
 
+## How old the accelerometer sample is, ms: the service's own `age_ms` off
+## screen; 0 on screen (the engine's value is read now).
+static func accelerometer_age_ms() -> int:
+	if not off_screen:
+		return 0
+	var s: Variant = native_samples().get("accelerometer")
+	if s is Dictionary and s.get("age_ms") != null:
+		return maxi(0, int(float(s["age_ms"])))
+	return 0
+
+
 ## One sensor's native sample as a Vector3, or null: not read, malformed, or
 ## older than STALE_MS.
 static func _native(name: String) -> Variant:

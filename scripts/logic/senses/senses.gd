@@ -1,6 +1,7 @@
 class_name Senses
 extends Node
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
+const StepDetector = preload("res://scripts/logic/senses/steps.gd")
 
 ## THE SIXTEEN, AND THE TWO ELECTIONS THEY HOLD.
 ##
@@ -573,6 +574,23 @@ static func _one_hot(index: int) -> Array[float]:
 	return out
 
 
+## (st1) The step detector and its reading at the last telemetry.
+var _step_detector: Object = StepDetector.new()
+var _steps_reading: Dictionary = {"cadence": null, "last": null}
+
+
+## {cadence, last} as of the last telemetry_from_input(): steps a minute over
+## 10 s and the instant of the last step, each null when absent. The tick's `steps`.
+func steps_reading() -> Dictionary:
+	return _steps_reading.duplicate()
+
+
+## FOR THE ACTS TOGETHER: the instants (ms, the one clock) of the steps after
+## `since_ms`, the last 60 s at most, oldest first; [] when none is read.
+func step_instants_since(since_ms: int) -> Array[int]:
+	return _step_detector.steps_since(since_ms)
+
+
 # -- what Godot alone can tell us --------------------------------------------
 
 ## Everything the engine itself offers, and nothing it does not. A key that
@@ -587,6 +605,16 @@ func telemetry_from_input() -> Dictionary:
 	var acc: Vector3 = acc_v if acc_v is Vector3 else Vector3.ZERO
 	if acc.length_squared() > 0.01:
 		t["accel"] = acc
+	# (st1) The one cadence on the phone: the step detector reads the same
+	# sample on the one clock; no cadence (too few steps, a slow rate off screen,
+	# a stale sample) leaves the key out.
+	# The sample's own instant: the poll instant minus the seam's age for it.
+	var poll_now: int = Clock.the().ticks_ms()
+	var step_now: int = poll_now - MotionSeam.accelerometer_age_ms()
+	_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
+	_steps_reading = _step_detector.reading(poll_now)
+	if _steps_reading["cadence"] != null:
+		t["steps_per_min"] = float(_steps_reading["cadence"])
 	var grav_v: Variant = MotionSeam.gravity()
 	var grav: Vector3 = grav_v if grav_v is Vector3 else Vector3.ZERO
 	if grav.length_squared() > 0.01:
