@@ -1,0 +1,119 @@
+extends SceneTree
+## (st1) THE STEP DETECTOR: a walk of 90 and 120 a minute reads within 5; standing
+## still reads none; one jolt at most one step; a gap of samples no false step;
+## any walk from 60 to 140 a minute at 16 Hz reads within 5 and at 1 Hz reads
+## absent (the rate is too slow to see a step; it never guesses); a stale sample
+## gives no cadence; the telemetry carries steps_per_min and the stream is bounded.
+
+const Steps = preload("res://scripts/logic/senses/steps.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
+const SensesScript = preload("res://scripts/logic/senses/senses.gd")
+const HandIns = preload("res://scripts/integration/hand_ins.gd")
+var failed := false
+
+
+func _initialize() -> void:
+	# 90 and 120 a minute at 16 Hz.
+	for spm in [90, 120]:
+		var d = Steps.new()
+		var n: int = _walk(d, spm, 62, 20000, 0)
+		var c: Variant = d.cadence(20000)
+		check(c != null and absf(float(c) - spm) <= 5.0, "%d a minute reads %s (%d steps)" % [spm, str(c), n])
+	# Standing still: noise only.
+	var still = Steps.new()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	for i in range(320):
+		still.feed(i * 62, Vector3(rng.randf_range(-.15, .15), rng.randf_range(-.15, .15), 9.80665 + rng.randf_range(-.2, .2)))
+	check(still.steps_since(-1).is_empty() and still.cadence(20000) == null, "standing still: no step, no cadence")
+	# One jolt: at most one step.
+	var jolt = Steps.new()
+	for i in range(100):
+		jolt.feed(i * 62, Vector3(0, 0, 9.80665 + (15.0 if i == 40 else 0.0)))
+	check(jolt.steps_since(-1).size() <= 1 and jolt.cadence(6200) == null, "one jolt: at most one step (%d)" % jolt.steps_since(-1).size())
+	# A gap of samples: a walk, a gap of 5 s, a walk; no step inside the gap, none across it.
+	var gap = Steps.new()
+	_walk(gap, 100, 62, 8000, 0)
+	var before: int = gap.steps_since(-1).size()
+	gap.feed(13000, Vector3(0, 0, 9.80665 + 6.0))
+	check(gap.steps_since(-1).size() == before, "the first sample after a gap is no step")
+	check(gap.cadence(20000) == null, "no sample for 7 s: the cadence is absent (stale)")
+	# The property: 60..140 a minute, two rates.
+	var ok16: bool = true
+	var ok1: bool = true
+	for spm in range(60, 141, 10):
+		var d16 = Steps.new()
+		_walk(d16, spm, 62, 20000, 0)
+		var c16: Variant = d16.cadence(20000)
+		if c16 == null or absf(float(c16) - spm) > 5.0:
+			ok16 = false
+			print("  16 Hz %d -> %s" % [spm, str(c16)])
+		var d1 = Steps.new()
+		_walk(d1, spm, 1000, 60000, 0)
+		if d1.cadence(60000) != null or not d1.steps_since(-1).is_empty():
+			ok1 = false
+			print("  1 Hz %d -> %s" % [spm, str(d1.cadence(60000))])
+	check(ok16, "60..140 a minute at 16 Hz reads within 5")
+	check(ok1, "the same walks at 1 Hz read absent, no step")
+	# The stream is bounded to 60 s and ordered.
+	var long = Steps.new()
+	_walk(long, 100, 62, 90000, 0)
+	var all: Array[int] = long.steps_since(-1)
+	check(not all.is_empty() and all[0] >= 90000 - 62 - 60000 and all[all.size() - 1] <= 90000, "the stream holds the last 60 s")
+	check(long.steps_since(all[all.size() - 3]).size() == 2, "steps since an instant: the ones after it")
+	var rd: Dictionary = long.reading(90000)
+	check(rd["cadence"] != null and rd["last"] == all[all.size() - 1], "reading: cadence and the last step")
+	check(long.reading(95000)["last"] == null and long.reading(95000)["cadence"] == null, "a sample older than the seam's limit: nothing")
+	# The telemetry, on screen (the engine's value) on a fake clock.
+	var clock: Clock = Clock.fake(1000)
+	Clock.use(clock)
+	MotionSeam.sample_source = Callable()
+	HandIns.screen(false)
+	var senses = SensesScript.new()
+	var carried: bool = false
+	var last_t: Dictionary = {}
+	for i in range(320):
+		var phase: float = float(i * 62) / 1000.0 * 2.0 * PI * 2.0
+		Input.set_accelerometer(Vector3(0, 0, 9.80665 + 3.0 * sin(phase)))
+		clock.advance_ms(62)
+		last_t = senses.telemetry_from_input()
+	var spm: Variant = last_t.get("steps_per_min")
+	check(spm != null and absf(float(spm) - 120.0) <= 5.0, "telemetry carries steps_per_min on screen (%s)" % str(spm))
+	var sr: Dictionary = senses.steps_reading()
+	check(sr["cadence"] != null and sr["last"] != null and senses.step_instants_since(-1).size() > 10, "the senses' reading and stream")
+	# Off screen at 1 Hz: no steps_per_min.
+	var samples: Dictionary = {}
+	MotionSeam.sample_source = func() -> Variant: return samples
+	HandIns.screen(true)
+	var off = SensesScript.new()
+	var off_t: Dictionary = {}
+	for i in range(40):
+		samples = {"accelerometer": {"x": 0.0, "y": 0.0, "z": 9.80665 + 3.0 * sin(float(i) * 2.0), "age_ms": 5}}
+		clock.advance_ms(1000)
+		off_t = off.telemetry_from_input()
+	check(not off_t.has("steps_per_min") and off.steps_reading()["cadence"] == null, "off screen at 1 Hz: no steps_per_min")
+	HandIns.screen(false)
+	MotionSeam.sample_source = Callable()
+	Clock.use(null)
+	senses.free()
+	off.free()
+	quit(1 if failed else 0)
+
+
+## A walk: `spm` steps a minute, one sine per step, amplitude 3 m/s^2 over
+## gravity, a sample every `step_ms` from `t0` to `end_ms`. Returns the steps read.
+func _walk(d: Object, spm: int, step_ms: int, end_ms: int, t0: int) -> int:
+	var n: int = 0
+	var t: int = t0
+	while t <= end_ms:
+		var phase: float = float(t) / 1000.0 * float(spm) / 60.0 * 2.0 * PI
+		if d.feed(t + step_ms, Vector3(0, 0, 9.80665 + 3.0 * sin(phase))):
+			n += 1
+		t += step_ms
+	return n
+
+
+func check(ok: bool, name: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + name)
+	if not ok:
+		failed = true
