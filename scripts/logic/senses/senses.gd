@@ -608,9 +608,11 @@ func telemetry_from_input() -> Dictionary:
 	# (st1) The one cadence on the phone: the step detector reads the same
 	# sample on the one clock; no cadence (too few steps, a slow rate off screen,
 	# a stale sample) leaves the key out.
-	var step_now: int = Clock.the().ticks_ms()
+	# The sample's own instant: the poll instant minus the seam's age for it.
+	var poll_now: int = Clock.the().ticks_ms()
+	var step_now: int = poll_now - MotionSeam.accelerometer_age_ms()
 	_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
-	_steps_reading = _step_detector.reading(step_now)
+	_steps_reading = _step_detector.reading(poll_now)
 	if _steps_reading["cadence"] != null:
 		t["steps_per_min"] = float(_steps_reading["cadence"])
 	var grav_v: Variant = MotionSeam.gravity()

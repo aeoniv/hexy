@@ -52,10 +52,17 @@ var _up: bool = true
 var _peak: float = 0.0
 
 
-## One sample. `acc` null (no sample) changes nothing but is allowed; an
+## One sample. `acc` null (no sample) still advances the window; an
 ## instant not after the last sample is ignored. True when this sample is a step.
 func feed(at_ms: int, acc: Variant) -> bool:
-	if not (acc is Vector3) or at_ms <= _last_sample_ms:
+	if at_ms <= _last_sample_ms:
+		return false
+	if not (acc is Vector3):
+		# no sample: the window still advances, the stream is pruned, the filter restarts as on a gap
+		_last_sample_ms = at_ms
+		_filtered = 0.0
+		_up = true
+		_prune(at_ms)
 		return false
 	var a: Vector3 = acc
 	var x: float = a.length() - GRAVITY
@@ -79,9 +86,13 @@ func feed(at_ms: int, acc: Variant) -> bool:
 			_steps.append(at_ms)
 			step = true
 	_peak = maxf(absf(_filtered), _peak * exp(-float(dt) / PEAK_TAU_MS))
+	_prune(at_ms)
+	return step
+
+
+func _prune(at_ms: int) -> void:
 	while not _steps.is_empty() and _steps[0] < at_ms - KEEP_MS:
 		_steps.remove_at(0)
-	return step
 
 
 ## Step instants strictly after `since_ms`, no older than KEEP_MS before the

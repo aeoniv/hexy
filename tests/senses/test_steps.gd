@@ -63,6 +63,11 @@ func _initialize() -> void:
 	check(long.steps_since(all[all.size() - 3]).size() == 2, "steps since an instant: the ones after it")
 	var rd: Dictionary = long.reading(90000)
 	check(rd["cadence"] != null and rd["last"] == all[all.size() - 1], "reading: cadence and the last step")
+	var quiet = Steps.new()
+	_walk(quiet, 120, 62, 20000, 0)
+	for t in range(20062, 90063, 1000):
+		quiet.feed(t, null)
+	check(quiet.steps_since(-1).is_empty() and quiet.cadence(90062) == null, "70 s of null samples after a walk: no step, no cadence")
 	check(long.reading(95000)["last"] == null and long.reading(95000)["cadence"] == null, "a sample older than the seam's limit: nothing")
 	# The telemetry, on screen (the engine's value) on a fake clock.
 	var clock: Clock = Clock.fake(1000)
@@ -92,6 +97,22 @@ func _initialize() -> void:
 		clock.advance_ms(1000)
 		off_t = off.telemetry_from_input()
 	check(not off_t.has("steps_per_min") and off.steps_reading()["cadence"] == null, "off screen at 1 Hz: no steps_per_min")
+	# A sample handed with age 300 ms: its instant is 300 ms before the poll.
+	var aged: Dictionary = {}
+	MotionSeam.sample_source = func() -> Variant: return aged
+	var polls: Dictionary = {}
+	var late = SensesScript.new()
+	for i in range(80):
+		aged["accelerometer"] = ({"x": 0.0, "y": 0.0, "z": 9.80665 + 3.0 * sin(float(i * 62) / 1000.0 * 4.0 * PI), "age_ms": 300})
+		clock.advance_ms(62)
+		polls[clock.ticks_ms()] = true
+		late.telemetry_from_input()
+	var inst: Array[int] = late.step_instants_since(-1)
+	var all_aged: bool = not inst.is_empty()
+	for s in inst:
+		all_aged = all_aged and polls.has(s + 300) and not polls.has(s)
+	check(all_aged, "a sample of age 300 ms gives a step instant 300 ms before the poll (%d steps)" % inst.size())
+	late.free()
 	HandIns.screen(false)
 	MotionSeam.sample_source = Callable()
 	Clock.use(null)
