@@ -6,7 +6,7 @@
 No (to confirm on the form).  
 *Reasoning & Evidence:* Hexy does not send any data to a developer server or a third-party server. The only network connections are:
 1. Fetching a one-time AI model via HTTPS (`scripts/logic/voice/model_store.gd:349`).
-2. Direct phone-to-phone mesh communication using Google Nearby and Bluetooth (`tests/mesh/test_no_surprise_network.gd`).  
+2. Direct phone-to-phone mesh communication using Google Nearby and Bluetooth (`scripts/logic/mesh/wmn.gd:6-9`, the transport; `tests/mesh/test_no_surprise_network.gd` pins it).  
 *Note on phone-to-phone data:* Google Play's Data Safety form typically states that data sent directly from the device to another user's device without passing through a developer's or third-party's server is not considered "collected" or "shared". This means the correct answer is likely "No", but this needs to be confirmed on the form.
 
 **Is all of the user data collected by your app encrypted in transit?**  
@@ -29,12 +29,18 @@ Since no data is technically "collected" or "shared" to servers, these sections 
 **Audio:**
 - *Data:* Voice or sound recordings.
 - *Processed only on device?* Yes.
-- *Evidence:* Microphone is used for sound skills and shared acts (`addons/ixvoice/export_plugin.gd:50`). Audio is not sent to a server.
+- *Evidence:* Microphone is read for sound skills and shared acts (`scripts/logic/senses/live.gd:120-130`; `RECORD_AUDIO` at `export_presets.cfg:27`). Audio-shaped values are refused by the mesh (`scripts/logic/mesh/act_session.gd:546-549`); no server exists.
 
 **Photos and Videos:**
-- *Data:* Photos.
+- *Data:* Camera image, used live, not kept.
 - *Processed only on device?* Yes.
-- *Evidence:* Camera is used for face/posture/hands detection and shared shots (`addons/ixbody/export_plugin.gd:75`). Frames are processed on-device and not sent to a server.
+- *Evidence:* Camera is read for face presence, upright posture and hand points (`addons/ixbody/export_plugin.gd:75`; `scripts/logic/senses/adapters/ixbody_adapter.gd:39-54`). The picture is reduced to numbers and dropped there (`ixbody_adapter.gd:72-74`). No frame or pose is sent: the mesh refuses image-shaped values (`scripts/logic/mesh/act_session.gd:546-549`, `scripts/logic/mesh/clean.gd:109-113`).
+
+**Sensors (motion, compass, battery):**
+- *Data:* Accelerometer, gyroscope, magnetic field, gravity, battery level. Not a Play data type of its own; listed so the form is answered knowing them.
+- *Processed only on device?* Yes for the raw readings. One derived value is sent to nearby phones: the compass heading as one of 8 wedges (`scripts/integration/actions.gd:2056`, `scripts/logic/mesh/wmn.gd:22-26`).
+- *Evidence:* motion, magnetic field and gravity through `scripts/logic/senses/motion_seam.gd:31-44` (engine `Input` on screen); battery through `IxMnn.get_battery_level` (`android_plugin/ixmnn/src/main/kotlin/com/ix64/hexy/mnn/IxMnn.kt:807`, read at `scripts/logic/senses/sensor_oracle.gd:449`); heading in `scripts/logic/senses/heading.gd:79-80`.
+- *Off screen:* the foreground service reads accelerometer, gyroscope, magnetic field and gravity (`android_plugin/ixmnn/src/main/kotlin/com/ix64/hexy/mnn/HexyKeepService.kt:52-56`, registered at `:147`), keeps them in memory, and hands them to the app (`HexyKeepService.kt:64-73`); started at pause and stopped at resume (`scripts/integration/hexy_view.gd:154-161`). It reads no battery and no camera or microphone.
 
 **App info and performance:**
 - *Data:* Diagnostics, Crash logs.

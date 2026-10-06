@@ -6,9 +6,15 @@
 This privacy policy explains how Hexy handles information. Hexy is built to keep your data under your control. There are no user accounts, no analytics, no crash reporting, no advertising, and no centralized servers.
 
 ## What is Read
-Hexy uses your phone's own sensors to sense the world:
-- **Camera:** Hexy processes camera frames to detect face, posture, and hands, as well as to capture shared shots. 
-- **Microphone:** Hexy processes audio for sound skills and shared acts.
+Hexy reads these things on your phone. Each reading is used on the phone and is not sent to any server.
+- **Camera:** Hexy looks at the camera image to see whether a face is there, how upright a body is, and where a hand is. The image is reduced to a few numbers and dropped. No picture, frame or body or hand points are saved or sent to other phones.
+- **Microphone:** Hexy listens for sound skills and shared acts. Sound is not sent to other phones or to a server.
+- **Motion:** the accelerometer and gyroscope, to feel how the phone moves.
+- **Compass:** the magnetic field and gravity sensors, to know which way the phone points and how it is held.
+- **Battery:** the battery level, to know how charged the phone is.
+- **While the app is off screen:** a foreground service (the notification "Hexy is staying nearby") keeps the link to nearby Hexys and reads motion, compass and gravity once the screen is away. It starts when you leave the app and stops when you return. It reads the same sensors and keeps the readings on the phone only.
+
+The raw sensor readings are not sent. What does leave the phone is listed under the section about other phones below.
 
 ## What Stays on the Phone
 Hexy saves all of its state and memories locally on your device (`user://` storage). This includes:
@@ -23,7 +29,7 @@ Hexy saves all of its state and memories locally on your device (`user://` stora
 
 ## What Goes to Other Phones Near You (and When)
 Hexy uses Google Nearby, Bluetooth, and Wi-Fi to establish direct, phone-to-phone mesh links with other Hexys near you. When a link is made, Hexy shares:
-- Its identity ("who") and state ("moving", "w")
+- Its identity ("who"), state ("moving"), and the way its phone points as one of 8 wedges ("w"), taken from the compass; never the exact heading
 - Current bits (figure/hexagram)
 - Sync messages including lines history, wallet entries, and skills
 
