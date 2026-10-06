@@ -13,6 +13,9 @@ Why: when you leave the app, Hexy keeps the direct link between phones over Blue
 ### Notifications (`POST_NOTIFICATIONS`)
 Manifest: `android_plugin/ixmnn/src/main/AndroidManifest.xml:6`. Used only for the service's notification above (`HexyKeepService.kt:197-204`). Hexy asks for it with the other permissions on the one Allow all tap (`scripts/integration/actions.gd:171,1797`). It is the only notification built in `android_plugin/` (search of `NotificationCompat` and `notify(`).
 
+### Camera (`CAMERA`) and the song file
+The camera opens only during a shared shot with other Hexys. The clip stays on the phone and goes only to the phones in that shot, never to a server. A song file the owner puts under the app's songs folder is sent in pieces to the phones linked in that song. Footsteps are read from motion; only the step rate is used and it is never sent. Nothing goes to a server.
+
 ## Owner-Supplied Information
 The following items are required for the Play Store release but cannot be generated from the codebase. The app owner must supply them:
 - **The release key** (for signing the final APK/AAB)

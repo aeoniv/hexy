@@ -27,14 +27,14 @@ Since no data is technically "collected" or "shared" to servers, these sections 
 - *Evidence:* Coarse location is required to scan for nearby devices via Bluetooth/Wi-Fi (`addons/ixloc/export_plugin.gd:60`, `addons/ixmesh/export_plugin.gd`). It is not sent to a server.
 
 **Audio:**
-- *Data:* Voice or sound recordings.
+- *Data:* Voice or sound recordings, and the audio file the owner puts in the app.
 - *Processed only on device?* Yes.
-- *Evidence:* Microphone is read for sound skills and shared acts (`scripts/logic/senses/live.gd:120-130`; `RECORD_AUDIO` at `export_presets.cfg:27`). Audio-shaped values are refused by the mesh (`scripts/logic/mesh/act_session.gd:546-549`); no server exists.
+- *Evidence:* Microphone is read for sound skills and shared acts (`scripts/logic/senses/live.gd:120-130`; `RECORD_AUDIO` at `export_presets.cfg:27`). Audio-shaped values are refused by the mesh (`scripts/logic/mesh/act_session.gd:546-549`); no server exists. Audio file the owner puts in the app: sent in pieces to linked phones only. No server.
 
 **Photos and Videos:**
-- *Data:* Camera image, used live, not kept.
+- *Data:* Camera image. Used live inside a shared shot only; the clip is kept on the phone.
 - *Processed only on device?* Yes.
-- *Evidence:* Camera is read for face presence, upright posture and hand points (`addons/ixbody/export_plugin.gd:75`; `scripts/logic/senses/adapters/ixbody_adapter.gd:39-54`). The picture is reduced to numbers and dropped there (`ixbody_adapter.gd:72-74`). No frame or pose is sent: the mesh refuses image-shaped values (`scripts/logic/mesh/act_session.gd:546-549`, `scripts/logic/mesh/clean.gd:109-113`).
+- *Evidence:* Camera is read for face presence, upright posture and hand points (`addons/ixbody/export_plugin.gd:75`; `scripts/logic/senses/adapters/ixbody_adapter.gd:39-54`). The picture is reduced to numbers and dropped there (`ixbody_adapter.gd:72-74`). No frame or pose is sent. Camera clip: kept on the phone and sent to the phones of that shot only. No server. The mesh refuses image-shaped values (`scripts/logic/mesh/act_session.gd:546-549`, `scripts/logic/mesh/clean.gd:109-113`).
 
 **Sensors (motion, compass, battery):**
 - *Data:* Accelerometer, gyroscope, magnetic field, gravity, battery level. Not a Play data type of its own; listed so the form is answered knowing them.
