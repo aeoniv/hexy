@@ -1022,7 +1022,6 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 		var offer: Dictionary = _together_offer()
 		if offer.is_empty() or "together:" + String(offer.act) != String(id) or label != TOGETHER_JOIN:
 			return {}
-		_together_folded[String(offer.act)] = true
 		_do("act_join", {"by": String(offer.by)}, "", now_ms)
 		return {}
 	var owner: int = _drop_owner(id)

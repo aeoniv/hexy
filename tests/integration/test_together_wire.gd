@@ -413,6 +413,10 @@ func _test_rs1() -> void:
 	check(ac.together_cadence() == null, "rs1: no footsteps, no telemetry: the cadence is absent")
 	fr.senses.tele = {"steps_per_min": 88.0}
 	check(ac.together_cadence() == 88.0, "rs1: the telemetry road stays the fallback")
+	fr.senses.reading = {"cadence": 0, "last": 1}
+	fr.senses.tele = {}
+	check(ac.together_cadence() == null, "rs1b: a cadence of 0 is absent (null)")
+	fr.senses.tele = {"steps_per_min": 88.0}
 	fr.senses.reading = {"cadence": 102, "last": 1}
 	check(ac.together_cadence() == 102, "rs1: the footsteps' cadence first")
 	fr.senses.instants = [1000, 4000, 5000, 9000] as Array[int]
@@ -437,6 +441,13 @@ func _test_rs1() -> void:
 	tk["together"]["lines"].append({"id": "l3", "text": "third line"})
 	m.update(tk, 40)
 	check((texts.call() as Array).count("third line") == 1 and (texts.call() as Array).count("first line") == 1, "rs1: a new line is said, the old not again")
+	# a second act with the same line id says it again
+	var tk3: Dictionary = tk.duplicate(true)
+	tk3["together"]["phase"] = "offered"
+	m.update(tk3, 50)
+	tk3["together"]["phase"] = "ended"
+	m.update(tk3, 60)
+	check((texts.call() as Array).count("first line") == 2, "rs1b: the same line id in a second act is said again")
 	# a join from 08's cell folds the chat's offer drop
 	var m2 = ScreenModel.new()
 	var r2 := FRing.new()
@@ -448,6 +459,13 @@ func _test_rs1() -> void:
 	check(not m2._together_offer().is_empty(), "rs1: the offer stands before the join")
 	m2._do("act_join", {"by": "zz"}, "", 6)
 	check(m2._together_offer().is_empty() and r2.said_ok.size() == 1, "rs1: a join from 08's cell folds the offer drop")
+	# the join from the chat folds through the same one road
+	var m3 = ScreenModel.new()
+	var r3 := FRing.new()
+	m3.ring = r3
+	m3.update(tk2, 5)
+	m3.drop_pressed("together:song", "join", 6)
+	check(m3._together_offer().is_empty() and r3.said_ok.size() == 1, "rs1b: a join from the chat folds the offer, one act call")
 
 
 class _Jr:

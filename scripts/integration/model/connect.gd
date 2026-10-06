@@ -331,13 +331,23 @@ static func tick(m: Object, now_ms: int) -> bool:
 	# The act's own lines (transfer failure, no lag, result): each id once, kept while the key holds it (the key's own cap drops old ones).
 	var lines: Variant = t.get("lines")
 	if lines is Array:
-		var said: PackedStringArray = String(st.get("said_lines", "")).split("\n", false)
-		if said.size() > 0 and lines.is_empty():
-			said = PackedStringArray()  # the key was emptied: a new act, said afresh
+		var said: PackedStringArray = PackedStringArray()
+		for e: String in String(st.get("said_lines", "")).split("
+", false):
+			if e.begins_with(act_id + "|"):
+				said.append(e)  # only this act's ids are kept: the memory never grows past one act
+		if phase == "offered" or lines.is_empty():
+			said = PackedStringArray()  # an offer or an emptied key: a new act, said afresh
+		var kept: String = "
+".join(said)
+		if kept != String(st.get("said_lines", "")):
+			_put(m, "said_lines", kept)
 		for l: Variant in lines:
-			if l is Dictionary and not said.has(String((l as Dictionary).get("id", ""))):
-				said.append(String((l as Dictionary).get("id", "")))
-				_put(m, "said_lines", "\n".join(said))
+			var key: String = act_id + "|" + String((l as Dictionary).get("id", "")) if l is Dictionary else ""
+			if key != "" and not said.has(key):
+				said.append(key)
+				_put(m, "said_lines", "
+".join(said))
 				m.say(String((l as Dictionary).get("text", "")), now_ms)
 	var results: Variant = t.get("results")
 	if phase == "ended" and results is Dictionary and not (results as Dictionary).is_empty() and String(st.get("said_result", "")) != act_id + str(results):

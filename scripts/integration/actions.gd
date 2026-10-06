@@ -527,7 +527,7 @@ func together_cadence() -> Variant:
 		return null
 	var reading: Dictionary = r.senses.steps_reading()
 	var c: Variant = reading.get("cadence")
-	if c is int or c is float:
+	if (c is int or c is float) and c > 0:
 		return c
 	var spm: Variant = r.senses.telemetry_from_input().get("steps_per_min")
 	return spm if (spm is int or spm is float) else null
