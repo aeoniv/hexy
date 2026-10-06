@@ -1007,11 +1007,12 @@ func _clip_tick(local_ms: int) -> void:
 		_moment = {}
 
 
-## A piece-road message belongs to the moment's clips: from a phone of the
-## moment's roster, about a clip of the moment (an offer of a clip file, or a
-## want or piece of a sha256 the moment knows).
-func _is_clip_msg(peer: String, msg: Dictionary, m: String) -> bool:
-	if _moment.is_empty() or not (_moment["roster"] as Array).has(peer):
+## A piece-road message belongs to the moment's clips: about a clip of the
+## moment (an offer of a clip file, or a want or piece of a sha256 the moment
+## knows), from any phone: one from outside the moment's roster is dropped on the
+## clip road, never heard on the song's.
+func _is_clip_msg(_peer: String, msg: Dictionary, m: String) -> bool:
+	if _moment.is_empty():
 		return false
 	var body: Variant = msg.get(m)
 	if not (body is Dictionary):

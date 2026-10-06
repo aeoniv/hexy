@@ -522,6 +522,17 @@ func _test_clip_late() -> void:
 	check(ha._clip_allowance() == Clean.allowance("shot", who) and ha._clip_allowance().get("kind") == "shot", "the clip road's allowance is the shot's (its own roster) while a song is current (%s)" % str(ha._clip_allowance()))
 	check(ha._allowance().get("kind") == "song" and ha._allowance() == Clean.allowance("song", ha.session.roster(now)), "the song road's allowance is the song's during the shot's clip travel (%s)" % str(ha._allowance()))
 	check(phones[1].hold._clip_allowance() == Clean.allowance("shot", who), "b's clip road names the shot's roster")
+	var own_h: String = String(ha._moment["own_hash"])
+	var c_bytes: PackedByteArray = "c clip".to_utf8_buffer()
+	var c_h: String = Together.TrackPoolScript.hash_bytes(c_bytes)
+	var before_c: int = air.log.size()
+	for msg: Dictionary in [Together.TrackPoolScript.make_want(own_h, [0]), Together.TrackPoolScript.make_offer(c_h, "c.mp4", c_bytes.size()),
+			Together.TrackPoolScript.make_chunk(own_h, 0, c_bytes)]:
+		phones[0].mesh.wallet_heard.emit(_id(2), msg)
+	air.flush()
+	check(air.log.slice(before_c).all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_")), "a clip message from c (not in the shot) answers nothing (%s)" % str(air.log.slice(before_c).map(func(row: Dictionary) -> String: return String(row.msg.m))))
+	check(not FileAccess.file_exists(phones[0].hold.moments_dir.path_join(str(at)).path_join(_id(2) + ".mp4")) and not ha.clips.status(c_h).receiving, "c's clip neither fetched nor stored")
+	check(not ha.pool.status(c_h).receiving and not ha.pool.status(c_h).ready and not ha.pool.status(own_h).receiving, "the song road sees nothing of c's clip messages")
 	air.hold_from = ""
 	air.queue.append_array(air.held)
 	air.held = []
@@ -535,6 +546,12 @@ func _test_clip_late() -> void:
 	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "the clip pieces under the shot's allowance while the song is current")
 	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).size() == 1, "b's row written once")
 	check(phones[0].hold._moment.is_empty(), "a lets the moment go once b has every piece")
+	var piece: Dictionary = air.log.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
+	var before_n: int = air.log.size()
+	ha._clip_send({"send": [{"to": String(piece.to), "msg": piece.msg}]})
+	check(String(ha.session.current(now + 400).get("kind", "")) == "song" and ha._clip_allowance().is_empty() and ha._clip_allowance().get("kind") != "song",
+		"with a song current and no moment the clip road names no allowance, not the song's (%s)" % str(ha._clip_allowance()))
+	check(air.log.size() == before_n and String(ha._why).begins_with("not clean"), "no piece leaves the clip road under the song's allowance (%s)" % str(ha._why))
 	ha.stop()
 	_step(now + 1000)
 	_step(now + 2000)
