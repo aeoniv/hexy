@@ -81,6 +81,7 @@ extends RefCounted
 
 const Stream = preload("res://scripts/integration/stream.gd")
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
+const CardPromptScript = preload("res://scripts/logic/voice/card_prompt.gd")
 
 ## The face files, by state (index = state; 0 is unused).
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
@@ -622,6 +623,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
 	_chips_tick = null  # (ch2) the chips are read again from this tick
+	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
@@ -902,7 +904,59 @@ func _chat_drops(chat: Dictionary, now_ms: int) -> void:
 		if String(s.get("kind", "")) == "thought":
 			_append_drop({"kind": "reading", "text": String(s["text"]), "buttons": [], "self": true}, now_ms)
 		else:
+			var serial: int = _drop_serial
 			say(String(s["text"]), now_ms)
+			if _drop_serial != serial:
+				_propose(String(s["text"]), "said:%d" % _drop_serial)
+
+
+# --- (cr2, B12b) Hexy acts from the chat ---------------------------------------------
+
+## The model held now (the tick's chat.model.state "loaded").
+func _model_loaded() -> bool:
+	var md: Variant = _dict("chat").get("model")
+	return md is Dictionary and String((md as Dictionary).get("state", "")) == "loaded"
+
+
+## The act Hexy's answer `text` proposes, a chip key of chips_now() or "":
+## with the model, the one its reply named in the set it was asked with
+## (Qwen.proposed_act); without, the lowest line's act (D30), when one of the
+## possible acts serves that line (CardPrompt.line_act).
+func proposed_act(text: String) -> String:
+	var keys: Array = chips_now().map(func(c): return String(c.key))
+	var act: String = ""
+	if _model_loaded():
+		var q: Variant = ring.get("qwen") if ring != null and is_instance_valid(ring) else null
+		if q != null and q.has_method("proposed_act"):
+			act = String(q.call("proposed_act", text))
+	else:
+		act = CardPromptScript.line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
+	return act if keys.has(act) else ""
+
+
+## The proposed act drawn as a chip on the answer's own bubble (the same
+## offers chat_view draws; an offer of that act still live moves here).
+func _propose(text: String, drop_id: String) -> void:
+	var key: String = proposed_act(text)
+	if key == "":
+		return
+	for c: Dictionary in chips_now():
+		if String(c.key) != key:
+			continue
+		for o: Dictionary in _offers:
+			if String(o.key) == key and o.get("gone") != true:
+				o["anchor"] = drop_id
+				return
+		_offers.append({"key": key, "anchor": drop_id, "label": String(c.label)})
+		return
+
+
+## The acts possible now handed to the voice each tick: a typed line is asked
+## with them, and a reply may name one.
+func _hand_acts() -> void:
+	var q: Variant = ring.get("qwen") if ring != null and is_instance_valid(ring) else null
+	if q != null and q.has_method("set_acts"):
+		q.call("set_acts", _chips_of_tick().map(func(c): return String(c.key)))
 
 
 ## (ch1) Hexy is answering a typed line (the tick's chat.answering).
@@ -1009,12 +1063,26 @@ func chips_now() -> Array:
 					best = row
 		if not best.is_empty():
 			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+	# (cr2) 07's act: a cast needs a figure now and a live motion reading
+	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
+	if tick.get("X") is int and _body_live():
+		out.append({"key": "cast", "act": "cast", "args": {}, "label": "cast"})
+	# (cr2) 08's leave (actions._leave: what leaving saves), with a tick held
+	# and no act together running (whose own "leave" is act_leave).
+	if tick.has("time_ms") and not out.any(func(c): return String(c.act) in ["act_leave", "act_stop"]):
+		out.append({"key": "leave", "act": "leave", "args": {}, "label": "leave"})
 	# A permission refused: only Android's page can give it back.
 	for v in _dict("permissions").values():
 		if v is String and String(v) == "denied":
 			out.append({"key": "open_settings", "act": "open_settings", "args": {}, "label": "open settings"})
 			break
 	return out
+
+
+## (cr2) The motion sense reads now: the tick's body signal (index 2) holds a value.
+func _body_live() -> bool:
+	var sig: Array = _list("human_signals")
+	return sig.size() > 2 and sig[2] is Dictionary and (sig[2] as Dictionary).has("value") and (sig[2] as Dictionary).get("value") != null
 
 
 ## (ch2) chips_now read once per tick (update() forgets it), not per refresh.

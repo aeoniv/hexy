@@ -297,7 +297,8 @@ static func receipts_line(receipts: Array) -> String:
 
 
 ## The prompt for the two figures currently in the store, plus a question.
-func prompt_now(question: String) -> String:
+## (cr2) `acts`: the acts a person can call now, asked of a typed line only.
+func prompt_now(question: String, acts: Array = []) -> String:
 	var head_desc: Dictionary = IChing.describe(0, 0)
 	var body_desc: Dictionary = IChing.describe(0, 0)
 	var m: String = ""
@@ -326,7 +327,32 @@ func prompt_now(question: String) -> String:
 	var now_line: String = moment_line(_moment)
 	if now_line != "":
 		body += "; " + now_line
+	var acts_part: String = CardPrompt.acts_line(acts)
+	if acts_part != "":
+		body += "; " + acts_part
 	return body + "; question: " + question
+
+
+# --- (cr2, B12b) the acts possible now, and the one a reply proposes ----------
+
+## The chat's chip keys now (screen_model.gd hands them in each tick).
+var _acts: Array = []
+## The acts the current ask was asked with (a thought is asked with none).
+var _ask_acts: Array = []
+## The last answer as said and the act it proposed ("" none): {text, act}.
+var _reply: Dictionary = {}
+
+
+func set_acts(keys: Array) -> void:
+	_acts = keys.duplicate()
+
+
+## The act the answer `text` proposed, in the set it was asked with; "" when
+## `text` is not the last answer, or it proposed none.
+func proposed_act(text: String) -> String:
+	if String(_reply.get("text", "")) == "" or String(_reply.get("text", "")) != text.strip_edges():
+		return ""
+	return String(_reply.get("act", ""))
 
 
 # --- the moment, handed in (ch1; intent.md D38, D39) -------------------------
@@ -393,7 +419,8 @@ func ask(question: String, automatic: bool = false) -> Signal:
 	_ask_figure_bits = _store.primary() if _store != null else 0
 	_ask_figure_key = _figure_key()
 	_ask_is_thought = automatic
-	var prompt: String = prompt_now(question)
+	_ask_acts = [] if automatic else _acts.duplicate()
+	var prompt: String = prompt_now(question, _ask_acts)
 	if not _mnn.try_generate(prompt, max_tokens()):
 		_busy = false
 		_active_result = null
@@ -554,7 +581,7 @@ func _reply_to_card_text(text: String) -> Dictionary:
 		var reason: String = String(flip.get("reason", ""))
 		if not flip.is_empty() and (reason != "" or int(flip.get("when", 0)) > 0):
 			line_ref = clampi(int(flip.get("line", 0)), 0, 5) + 1
-	return CardPrompt.reply_to_card(text, hex, line_ref)
+	return CardPrompt.reply_to_card(text, hex, line_ref, _ask_acts)
 
 
 func _on_done(text: String) -> void:
@@ -568,10 +595,17 @@ func _on_done(text: String) -> void:
 	var fell_back: bool = false
 	if out == "":
 		out = _stream.strip_edges()
+	# (cr2) The reply road: the act part is read against the set asked, then
+	# cut off; what is said is the sentence alone.
+	var card: Dictionary = _reply_to_card_text(out) if not _ask_is_thought else {}
+	var act: String = CardPrompt.reply_act(out, _ask_acts)
+	out = CardPrompt.strip_act(out)
 	if out == "":
 		out = Judgements.for_bits(_ask_figure_bits)
 		fell_back = true
+		act = ""
 	out = clip(out)
+	_reply = {"text": out.strip_edges(), "act": act, "card": card}
 	var obsolete_thought: bool = _ask_is_thought and _figure_key() != _ask_figure_key
 	if obsolete_thought:
 		_owe(0)
