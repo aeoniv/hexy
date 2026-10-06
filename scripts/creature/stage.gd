@@ -2,6 +2,7 @@ extends SubViewport
 ## A real 3D world, supplied to the UI by the integration shell.
 const Creature = preload("res://scripts/creature/creature.gd")
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
+const Drive = preload("res://scripts/creature/drive.gd")
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
 const TIP_CORNER: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 var creature: Node3D = Creature.new()
@@ -10,6 +11,8 @@ var key := DirectionalLight3D.new()
 var fill := DirectionalLight3D.new()
 var world := WorldEnvironment.new()
 var field: Rect2 = Rect2(0, 0, 256, 256)
+## The moving line of the last drive (-1 none): a change to a line flares.
+var last_moving: int = -1
 
 
 func _init() -> void:
@@ -65,6 +68,28 @@ func set_corners(lit: Array) -> void:
 	creature.body.brain.set_corners(lit, TIP_CORNER)
 
 
+## One tick's drive (scripts/creature/drive.gd) handed to the parts.
+func drive(d: Dictionary) -> void:
+	var brain: Node3D = creature.body.brain
+	brain.set_lines(d.get("lines", []) as Array)
+	brain.set_drive(d.get("octopamine"), float(d.get("curl", 0.0)), int(d.get("moving", -1)), bool(d.get("thinking", false)))
+	brain.heading = d.get("heading")
+	var body: Node3D = creature.body
+	body.state = int(d.get("state", Character.State.IDLE))
+	body.walk_speed = float(d.get("walk_speed", 0.0))
+	body.breathing_rate = d.get("breathing_rate")
+	body.gravity = d.get("gravity")
+	body.dopamine = d.get("dopamine")
+	body.curl = float(d.get("curl", 0.0))
+	body.line_moving = int(d.get("moving", -1)) >= 0
+	body.thinking = bool(d.get("thinking", false))
+	creature.breath = d.get("dwell")
+	var moving: int = int(d.get("moving", -1))
+	if moving >= 0 and moving != last_moving:
+		creature.pulse()
+	last_moving = moving
+
+
 func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0) -> void:
 	var pixels: Vector2 = box * pixel_scale
 	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
@@ -93,6 +118,11 @@ func hit_at(p: Vector2, box: Vector2) -> Dictionary:
 		return {}
 	var point: Vector2 = p * Vector2(size) / box
 	var brain: Node3D = creature.body.brain
+	# Orig creature_ball_3d.gd 893-902: a touch on the body throws it away
+	# from the finger.
+	if field.has_point(point):
+		var v: Vector2 = (point - field.get_center()) / maxf(1.0, field.size.x * 0.5)
+		brain.apply_touch_impulse(Vector3(v.x, -v.y, 0.6), 1.3)
 	# Scale the tip target to the projected body, so it cannot swallow the struts.
 	var span: float = 0.0
 	for tip: MeshInstance3D in brain.tips:

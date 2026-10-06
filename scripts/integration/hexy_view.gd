@@ -9,6 +9,7 @@ extends Control
 
 const CreatureStage = preload("res://scripts/creature/stage.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
+const CreatureDrive = preload("res://scripts/creature/drive.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 ## (B1 slice 3) The brain pack inside the app: the export carries packs/, the
 ## shell's to read (the layer table), handed to the brain's first-launch copy.
@@ -225,9 +226,8 @@ func step() -> void:
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
-		creature_stage.creature.body.brain.set_lines(creature_lines(last))
-		var heading: Variant = last.get("heading")
-		creature_stage.creature.body.brain.heading = deg_to_rad(float(heading)) if heading != null else null
+		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
+		creature_stage.drive(CreatureDrive.of(last, now))
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))
@@ -324,13 +324,4 @@ static func fmt(v: Variant) -> String:
 ## Never expose the current port's seeded, unfed needs as known line lengths.
 ## B4 replaces these legacy need bits with the new six-line readings.
 static func creature_lines(tick: Dictionary) -> Array:
-	var out: Array = [null, null, null, null, null, null]
-	var bits: Variant = tick.get("X")
-	var fed: Array = tick.get("fed", [])
-	var values: Array = tick.get("needs", [])
-	if bool(tick.get("mock", false)) or bits == null:
-		return out
-	for i in range(6):
-		if i < fed.size() and fed[i] == true and i < values.size() and values[i] != null:
-			out[i] = ((int(bits) >> i) & 1) == 1
-	return out
+	return CreatureDrive.lines(tick)
