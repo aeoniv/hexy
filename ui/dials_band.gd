@@ -1,27 +1,33 @@
 extends Control
-## THE DIALS (s6 screen; face-f): extras.ts dial() in the .floating-dials-hud
-## (interface.css "Bands" block): three .dial-round side by side, centred,
-## top 6, padding 2 10, gap 10; each an svg ring (viewBox -22 -22 44 44 at
+## THE DIALS (s6 screen; face-f; dl1 the readings): three dials side by side,
+## centred, top 6, padding 2 10, gap 10; each a ring (viewBox -22 -22 44 44 at
 ## 46 px) over its label (600 8px mono, uppercase, gap 1). In 08 they are
 ## drawn large: top 40, gap 18, rings 84 px, labels 11px.
-##   ring     six arcs r 17 (line 1 at the bottom, clockwise; each from
-##            90 + 60 i + 4 to + 56 degrees), stroke 3.4: lit in the dial's
-##            colour (human accent, world gold, hexy emerald), else
-##            rgba(142,163,181,0.25); ○ / × on changing lines (5 units)
-##   needle   white 1.4 from the hub to 12 at 180 + 30 n degrees; hub r 2;
-##            the count under it (700 5 units, y 11)
-##   absent   arcs dashed 2.4 2.4 at rgba(142,163,181,0.4), no needle, "—",
-##            the label muted (interface.css honesty block)
-##   values   a tap on a dial shows its six values on the segments for 4 s
-##            (the model says which dial and what values); no hold (D13)
+##   ring     six arcs r 17 (arc 0 at the bottom, clockwise; each from
+##            90 + 60 i + 4 to + 56 degrees), stroke 3.4: each arc one reading
+##            of its dial (scripts/logic/dials/readings.gd), its track
+##            rgba(142,163,181,0.25) and over it the dial's colour (human
+##            accent, world gold, hexy emerald) from the arc's start for the
+##            reading's fraction 0..1; a reading the phone does not hold:
+##            the arc dashed 2.4 2.4 at rgba(142,163,181,0.4)
+##   needle   white 1.4 from the hub to 12, pointing at the middle of the live
+##            arc (90 + 60 s + 30 degrees), turned over NEEDLE_S along the
+##            shorter way, never a jump; hub r 2 in the dial's colour
+##   absent   all six arcs dashed, no needle, the hub grey, the label muted
+##   values   a touch on a dial shows its six values on the arcs for 4 s (the
+##            model says the dial and its live reading in the chat); a touch
+##            on an arc while they show names that reading (the gesture
+##            "dial" with ARC_TAP + dial * 6 + arc); no hold (D13)
 ## The in / out handle (F4): one plain flat-top hexagon, no glyph, 40 x 40 at
 ## top 24, right 8, filled .28 accent, the accent itself in 08
-## (ui/hex_handle.gd). Nothing is written under a dial: the words go to the
+## (ui/hex_handle.gd). No number, mark or word on a ring: the words go to the
 ## chat line.
 
 const Kit = preload("res://ui/kit.gd")
 const HexHandle = preload("res://ui/hex_handle.gd")
 const COLORS: Array[Color] = [Kit.ACCENT, Kit.GOLD, Kit.EMERALD]
+const NEEDLE_S: float = 0.3
+const ARC_TAP: int = 100
 
 var on_gesture: Callable = Callable()
 var dials: Array[Dictionary] = []
@@ -34,10 +40,15 @@ var holding: int = -1
 var vals: Array = []
 
 var _pressing: int = -2
+## The needles as drawn (degrees, null none) and their turn: from, to, elapsed s.
+var _needle_from: Array = [null, null, null]
+var _needle_to: Array = [null, null, null]
+var _needle_t: Array[float] = [NEEDLE_S, NEEDLE_S, NEEDLE_S]
 
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
+	set_process(true)
 
 
 func show_view(p_dials: Array[Dictionary], unit: float, p_big: bool, p_holding: int = -1, p_vals: Array = []) -> void:
@@ -47,7 +58,51 @@ func show_view(p_dials: Array[Dictionary], unit: float, p_big: bool, p_holding: 
 	gear_on = p_big
 	holding = p_holding
 	vals = p_vals
+	for i in range(3):
+		var n: Variant = dials[i].get("needle") if i < dials.size() and not bool(dials[i].get("absent", true)) else null
+		# 07 Reflect hands its figure distances (bool arcs, the needle a count
+		# at 180 + 30 n, as before dl1); the frame hands the live arc.
+		var on_reflect: bool = n != null and (dials[i]["segments"] as Array).size() == 6 and dials[i]["segments"][0] is bool
+		var to: Variant = null if n == null else (180.0 + 30.0 * int(n) if on_reflect else arc_mid(int(n)))
+		if to == null or _needle_to[i] == null:
+			_needle_from[i] = to
+			_needle_to[i] = to
+			_needle_t[i] = NEEDLE_S
+		elif not is_equal_approx(float(to), float(_needle_to[i])):
+			_needle_from[i] = needle_deg(i)
+			_needle_to[i] = to
+			_needle_t[i] = 0.0
 	queue_redraw()
+
+
+## The middle of arc s, degrees.
+static func arc_mid(s: int) -> float:
+	return 90.0 + 60.0 * s + 30.0
+
+
+## The needle of dial i as drawn now (degrees, null none): eased from its last
+## place to the live arc along the shorter way.
+func needle_deg(i: int) -> Variant:
+	if _needle_to[i] == null:
+		return null
+	var f: float = clampf(_needle_t[i] / NEEDLE_S, 0.0, 1.0)
+	var e: float = f * f * (3.0 - 2.0 * f)
+	return rad_to_deg(lerp_angle(deg_to_rad(float(_needle_from[i])), deg_to_rad(float(_needle_to[i])), e))
+
+
+## The turn goes on by dt seconds.
+func advance(dt: float) -> void:
+	var moving: bool = false
+	for i in range(3):
+		if _needle_t[i] < NEEDLE_S:
+			_needle_t[i] = minf(NEEDLE_S, _needle_t[i] + dt)
+			moving = true
+	if moving:
+		queue_redraw()
+
+
+func _process(delta: float) -> void:
+	advance(delta)
 
 
 func ring_px() -> float:
@@ -124,6 +179,16 @@ func target_at(p: Vector2) -> int:
 	return -1
 
 
+## The arc of the open dial under p (its values showing): 0..5, -1 none.
+func arc_at(p: Vector2) -> int:
+	if holding < 0 or holding > 2:
+		return -1
+	var v: Vector2 = p - centre(holding)
+	if v.length() < 8.0 * k() or v.length() > maxf(ring_px() / 2.0 + 4.0 * u, 20.0 * u):
+		return -1
+	return int(floor(fposmod(rad_to_deg(v.angle()) - 90.0, 360.0) / 60.0)) % 6
+
+
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
 		var mb: InputEventMouseButton = event
@@ -136,6 +201,8 @@ func _gui_input(event: InputEvent) -> void:
 
 func press(p: Vector2, _now_ms: int = 0) -> void:
 	_pressing = target_at(p)
+	if _pressing >= 0 and _pressing == holding and arc_at(p) >= 0:
+		_pressing = ARC_TAP + holding * 6 + arc_at(p)
 
 
 ## A tap: a dial says its value and shows its six values; the handle opens / closes 08.
@@ -171,27 +238,24 @@ func _draw() -> void:
 		for s in range(6):
 			var a0: float = deg_to_rad(90.0 + 60.0 * s + 4.0)
 			var a1: float = deg_to_rad(90.0 + 60.0 * s + 56.0)
-			if absent:
+			var v: Variant = null if absent else segs[s]
+			if v == null:
 				Kit.dash_arc(self, c, 17.0 * k(), a0, a1, Color(Kit.GREY, 0.4), 3.4 * k(), 2.4 * k(), 2.4 * k())
 			else:
-				draw_arc(c, 17.0 * k(), a0, a1, 12, col if bool(segs[s]) else Color(Kit.GREY, 0.25), 3.4 * k(), true)
-		var fs5: int = maxi(5, int(round(5.0 * k())))
+				draw_arc(c, 17.0 * k(), a0, a1, 12, Color(Kit.GREY, 0.25), 3.4 * k(), true)
+				if float(v) > 0.0:
+					draw_arc(c, 17.0 * k(), a0, a0 + (a1 - a0) * clampf(float(v), 0.0, 1.0), 12, col, 3.4 * k(), true)
 		if absent:
 			draw_circle(c, 2.0 * k(), Color(Kit.GREY, 0.4))
-			Kit.text_mid(self, c + Vector2(0, 11.0 * k()), "—", fs5, Kit.MUTED, Kit.bold())
 		else:
-			var marks: Array = d["marks"]
-			for s in range(6):
-				if String(marks[s]) != "":
-					Kit.text_centre(self, _pt(c, 90.0 + 60.0 * s + 30.0, 21.5), String(marks[s]), fs5, Color.WHITE, Kit.bold())
 			if holding == i and vals.size() == 6:
 				var fsv: int = maxi(4, int(round(3.6 * k())))
 				for s in range(6):
-					Kit.text_centre(self, _pt(c, 90.0 + 60.0 * s + 30.0, 12.5), String(vals[s]), fsv, Color.WHITE, Kit.bold())
-			var n: int = int(d["needle"])
-			draw_line(c, _pt(c, 180.0 + 30.0 * n, 12.0), Color.WHITE, 1.4 * k(), true)
+					Kit.text_centre(self, _pt(c, arc_mid(s), 12.5), String(vals[s]), fsv, Color.WHITE, Kit.bold())
+			var nd: Variant = needle_deg(i)
+			if nd != null:
+				draw_line(c, _pt(c, float(nd), 12.0), Color.WHITE, 1.4 * k(), true)
 			draw_circle(c, 2.0 * k(), col)
-			Kit.text_mid(self, c + Vector2(0, 11.0 * k()), str(n), fs5, col, Kit.bold())
 		var lr: Rect2 = label_rect(i)
 		draw_string(Kit.bold(), Vector2(lr.position.x, lr.position.y + Kit.bold().get_ascent(label_px())),
 			String(d["name"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, label_px(), Kit.MUTED if absent else col)

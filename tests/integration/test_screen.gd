@@ -214,7 +214,7 @@ func _test_dials(phone: Vector2) -> void:
 	dials.call("release", 0)
 	var t: int = Time.get_ticks_msec()
 	check(int(m.dial_shown_now(t)) == 0 and int(dials.get("holding")) == 0 and (dials.get("vals") as Array).size() == 6
-		and String((dials.get("vals") as Array)[2]) == "0.7", "dials: a tap shows the six values on the segments (the body line reads 0.7) [F1]")
+		and String((dials.get("vals") as Array)[4]) == "0.3", "dials: a tap shows the six values on the arcs (stillness = 1 - body 0.7 reads 0.3) [F1, dl1]")
 	check(int(m.dial_shown_now(t + 4100)) == -1, "dials: and they go after 4 s")
 	s.call("animate", t + 4100)
 	check(int(dials.get("holding")) == -1, "dials: the band follows: no values after 4 s")
@@ -237,14 +237,12 @@ func _test_dials(phone: Vector2) -> void:
 	tk["moving"] = 1
 	md.update(tk, 0)
 	var dv: Array = md.dials_view()
-	check(dv[0]["absent"] and dv[1]["absent"] and not dv[2]["absent"] and int(dv[2]["needle"]) == 3
-		and dv[2]["segments"] == [true, false, false, true, false, false] and String(dv[2]["marks"][0]) == "×",
-		"dials: from dial_figures, no birth figure leaves human and world absent; hexy lit by the lines Hexy and the hour differ in, needle 3")
+	check(dv.all(func(d): return d["absent"] and d["needle"] == null),
+		"dials (dl1): the frame reads the readings, not dial_figures: an empty tick with figures leaves the three absent")
 	md.tap_dial(0, 100)
-	check(md.chat_line(100)["text"] == "Hexy · Human: — (no birth figure given)", "dials: the absent pair says why")
+	check(md.chat_line(100)["text"] == "Hexy · Human: — (no reading of the person on the phone)", "dials: an absent dial says so")
 	md.tap_dial(2, 200)
-	check(md.chat_line(200)["text"] == "Hexy · Hexy: Hexy · the hour, 3 lines apart" and md.dial_values(2) == ["≠", "=", "=", "≠", "=", "="],
-		"dials: a pair's tap says its distance and shows which lines differ")
+	check(md.dial_values(2) == ["—", "—", "—", "—", "—", "—"], "dials: an absent dial's values are all absent")
 
 
 func _test_actions() -> void:
@@ -557,9 +555,9 @@ func _test_backend() -> void:
 	m.ring = fb
 	_feed(m, fb, 0)
 	var hd: Dictionary = m.dials_view()[0]
-	check(hd["absent"] and hd["note"] == "2/6 lines sensed", "human dial: absent, its note '2/6 lines sensed' kept for the chat (not drawn)")
+	check(not hd["absent"] and absf(float(hd["segments"][4]) - 0.3) < 0.001 and hd["segments"][0] == null, "human dial (dl1): stillness from the body line, steps absent")
 	m.tap_dial(0, 1300)
-	check(String(m.chat_line(1300)["text"]).begins_with("Hexy · Human: — (2/6 lines sensed; sight: no camera reader"), "human dial tap says why H is absent")
+	check(String(m.chat_line(1300)["text"]) == "Hexy · Human: stillness 30 percent", "human dial tap says its live reading")
 	# A level bar narrower than it is tall still triangulates (A22 logcat: "triangulation failed").
 	var KitScript: GDScript = load("res://ui/kit.gd")
 	var bar: PackedVector2Array = KitScript.call("round_points", Rect2(0, 0, 3.0, 10.0), 10.0)
@@ -592,11 +590,12 @@ func _test_real_ring() -> void:
 	m.update(out, 0)
 	check(m.frame_text().contains(String(out.ask.text)), "the real screen names the same lowest line as the tick")
 	var hexy: Dictionary = m.dials_view()[2]
-	check(not hexy["absent"] and (hexy["segments"] as Array).size() == 6, "real tick: the hexy dial reads X")
-	check(hexy["note"] == "" and hexy.needle == out.dial_figures.dials.hexy.distance, "real tick: the dial reads the wired Hexy/hour distance")
+	var lv: Array = out.levels
+	check((hexy["segments"] as Array).size() == 6 and (hexy["segments"][0] == null) == (lv[2] == null), "real tick: the hexy dial reads the brain's levels")
 	m.tap_dial(2, 200)
-	check(String(m.chat_line(200)["text"]).ends_with("%d lines apart" % out.dial_figures.dials.hexy.distance), "real tick: dial touch says the wired distance")
-	check(m.dials_view()[0]["absent"] and m.dials_view()[1]["absent"], "real tick: no add-on signal, human and world absent")
+	check(String(m.chat_line(200)["text"]).begins_with("Hexy · Hexy: "), "real tick: dial touch says its live reading")
+	check(not m.dials_view()[1]["absent"] and m.dials_view()[1]["segments"][0] != null and m.dials_view()[0]["segments"][0] == null,
+		"real tick: the world dial reads the hour figure; no steps median, the human steps arc absent")
 	var r: Dictionary = m.act("download", {"pack": "brain"})
 	check(not r["ok"] and String(r["reason"]) != "", "real ring: an action it does not have answers with a reason (%s)" % r["reason"])
 	m.ring = null
