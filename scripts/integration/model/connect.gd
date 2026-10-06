@@ -328,6 +328,17 @@ static func tick(m: Object, now_ms: int) -> bool:
 		m.say(str(t.get("count")), now_ms)
 	if bool(t.get("go", false)):
 		m.say("go", now_ms)
+	# The act's own lines (transfer failure, no lag, result): each id once, kept while the key holds it (the key's own cap drops old ones).
+	var lines: Variant = t.get("lines")
+	if lines is Array:
+		var said: PackedStringArray = String(st.get("said_lines", "")).split("\n", false)
+		if said.size() > 0 and lines.is_empty():
+			said = PackedStringArray()  # the key was emptied: a new act, said afresh
+		for l: Variant in lines:
+			if l is Dictionary and not said.has(String((l as Dictionary).get("id", ""))):
+				said.append(String((l as Dictionary).get("id", "")))
+				_put(m, "said_lines", "\n".join(said))
+				m.say(String((l as Dictionary).get("text", "")), now_ms)
 	var results: Variant = t.get("results")
 	if phase == "ended" and results is Dictionary and not (results as Dictionary).is_empty() and String(st.get("said_result", "")) != act_id + str(results):
 		_put(m, "said_result", act_id + str(results))

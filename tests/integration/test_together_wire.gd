@@ -23,6 +23,7 @@ const Beat = preload("res://scripts/logic/mesh/beat.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
+const ActionsScript = preload("res://scripts/integration/actions.gd")
 
 var failed: bool = false
 
@@ -148,6 +149,7 @@ func _initialize() -> void:
 	_test_first_act()
 	_test_second_act()
 	_test_outsiders()
+	_test_rs1()
 	for ph: Dictionary in phones:
 		ph.hold.close()
 	quit(1 if failed else 0)
@@ -352,6 +354,115 @@ func _test_outsiders() -> void:
 	check(c.hold.session.held_keys() == held and str(_step(t + 10)[2].offer.at) == str(start_msg.at), "a forged start changes nothing")
 	c.mesh.wallet_heard.emit(_id(1), start_msg)
 	check(c.hold.session.held_keys() == held, "a start carried by another phone than its signer changes nothing")
+
+
+## (rs1) A senses stand-in: the footsteps' reading and instants, the telemetry road.
+class FSenses:
+	extends RefCounted
+	var reading: Dictionary = {"cadence": null, "last": null}
+	var instants: Array[int] = []
+	var tele: Dictionary = {}
+
+	func steps_reading() -> Dictionary:
+		return reading.duplicate()
+
+	func step_instants_since(since_ms: int) -> Array[int]:
+		var out: Array[int] = ([] as Array[int])
+		for i in instants:
+			if i > since_ms:
+				out.append(i)
+		return out
+
+	func telemetry_from_input() -> Dictionary:
+		return tele
+
+
+## A mesh stand-in whose room clock runs `off` ms ahead of the one clock.
+class FMesh:
+	extends RefCounted
+	var off: float = 5000.0
+	var ready: bool = true
+
+	func room_to_local(t: float) -> Variant:
+		return t - off if ready else null
+
+	func local_to_room(t: float) -> Variant:
+		return t + off if ready else null
+
+
+class FRing:
+	extends RefCounted
+	var receipts = null
+	var senses = null
+	var mesh = null
+	var history = null
+	var journal = _Jr.new()
+	var said_ok: Array = []
+
+	func act(id: String, args: Dictionary) -> Dictionary:
+		said_ok.append([id, args])
+		return {"ok": true, "reason": ""}
+
+
+func _test_rs1() -> void:
+	var fr := FRing.new()
+	fr.receipts = _Rec.new(Keys.isolate("rs1_receipts").path_join("r.json"))
+	fr.senses = FSenses.new()
+	fr.mesh = FMesh.new()
+	var ac = ActionsScript.new(fr)
+	check(ac.together_cadence() == null, "rs1: no footsteps, no telemetry: the cadence is absent")
+	fr.senses.tele = {"steps_per_min": 88.0}
+	check(ac.together_cadence() == 88.0, "rs1: the telemetry road stays the fallback")
+	fr.senses.reading = {"cadence": 102, "last": 1}
+	check(ac.together_cadence() == 102, "rs1: the footsteps' cadence first")
+	fr.senses.instants = [1000, 4000, 5000, 9000] as Array[int]
+	var got: Array = ac.together_steps(8000.0, 13000.0)
+	check(got == [9000.0, 10000.0], "rs1: steps between two room instants, answered in room instants (%s)" % str(got))
+	fr.mesh.ready = false
+	check(ac.together_steps(8000.0, 13000.0).is_empty(), "rs1: no room clock, no steps")
+	# the song's lines are said once each
+	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge({"together": {"phase": "ended", "kind": "song", "by": "zz", "count": null, "go": false, "roster": [], "offer": null,
+		"results": {}, "why": null, "lines": [{"id": "l1", "text": "first line"}, {"id": "l2", "text": "second line"}]}}, true)
+	var texts: Callable = func() -> Array:
+		var out: Array = []
+		for d: Dictionary in m.stream_view(10):
+			out.append(String(d.get("text", "")))
+		return out
+	for t in [10, 20, 30]:
+		m.update(tk, t)
+	var n1: int = (texts.call() as Array).count("first line")
+	check(n1 == 1 and (texts.call() as Array).count("second line") == 1, "rs1: each line of the key said once over three ticks (%d)" % n1)
+	tk["together"]["lines"].append({"id": "l3", "text": "third line"})
+	m.update(tk, 40)
+	check((texts.call() as Array).count("third line") == 1 and (texts.call() as Array).count("first line") == 1, "rs1: a new line is said, the old not again")
+	# a join from 08's cell folds the chat's offer drop
+	var m2 = ScreenModel.new()
+	var r2 := FRing.new()
+	m2.ring = r2
+	var tk2: Dictionary = Fakes.nothing()
+	tk2.merge({"together": {"phase": "offered", "kind": "song", "by": "zz", "count": null, "go": false, "roster": [],
+		"offer": {"act": "song", "by": "zz"}, "results": {}, "why": null, "lines": []}}, true)
+	m2.update(tk2, 5)
+	check(not m2._together_offer().is_empty(), "rs1: the offer stands before the join")
+	m2._do("act_join", {"by": "zz"}, "", 6)
+	check(m2._together_offer().is_empty() and r2.said_ok.size() == 1, "rs1: a join from 08's cell folds the offer drop")
+
+
+class _Jr:
+	extends RefCounted
+
+	func feeds_since(_t: int) -> Array:
+		return []
+
+
+class _Rec:
+	extends RefCounted
+	var path: String = ""
+
+	func _init(p: String) -> void:
+		path = p
 
 
 static func SafeWriteScript_read(path: String) -> Dictionary:
