@@ -92,7 +92,7 @@ class Host:
 		corners += 1
 
 
-## The ixcap/3 surface: the first frame FIRST_MS after record() on this phone's
+## The ixcap/3 surface: the first frame first_ms after record() on this phone's
 ## local clock, the take done on stop_record().
 class FakeCap:
 	extends RefCounted
@@ -101,7 +101,7 @@ class FakeCap:
 	signal cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 	signal cap_exported(take: String, where: String)
 	signal cap_fault(why: String)
-	const FIRST_MS: int = 0
+	var first_ms: int = 0
 	var calls: Array = []
 	var permission: bool = true
 	var rolling: bool = false
@@ -122,7 +122,7 @@ class FakeCap:
 		calls.append("record")
 		rolling = true
 		path = "/takes/%s.mp4" % sid
-		first_ns = (int(local.call()) + FIRST_MS) * 1000000
+		first_ns = (int(local.call()) + first_ms) * 1000000
 		cap_started.emit(path, first_ns)
 	func stop_record() -> void:
 		calls.append("stop_record")
@@ -184,6 +184,7 @@ func _initialize() -> void:
 	_test_seam()
 	_test_own_clock()
 	_test_take()
+	_test_late_frame()
 	_test_leave_and_fault()
 	for ph: Dictionary in phones:
 		ph.hold.close()
@@ -257,36 +258,36 @@ func _test_take() -> void:
 	check(cur.kind == "shot" and int(cur.at) == ShotGate.instant(100000) and int(cur.len_ms) == Together.SHOT_LEN_MS,
 		"the instant is the gate's (start + 2 s), the take lasts %d ms" % Together.SHOT_LEN_MS)
 	check(phones[0].cap.calls == ["prepare_lens"] and phones[0].door.is_armed(), "the starter arms at its first tick in the act")
-	check(phones[0].door.pending.get("room_ms") == 102000 and phones[0].door.pending.get("local_ms") == 102000, "the shutter booked at the room instant")
+	check(phones[0].door.pending.get("room_ms") == 101500 and phones[0].door.pending.get("local_ms") == 101500, "the shutter booked the lead (500 ms) ahead of the room instant")
 	check(tg[1].phase == "offered" and tg[2].phase == "offered", "b and c hold the offer")
 	check(phones[1].cap.calls.is_empty(), "no camera opens on an offer")
 	check(phones[1].hold.join(_id(0)).ok, "b joins (its own clock passes)")
 	var jc: Dictionary = phones[2].hold.join(_id(0))
 	check(String(phones[2].hold.session.current(100000).get("state", "")) != "joined", "c's own clock is too old: not in the shot (%s)" % jc.reason)
 	_step(100500)
-	check(phones[1].door.pending.get("room_ms") == 102000 and phones[1].door.pending.get("local_ms") == 101300, "b books the same room instant on its own local clock")
-	_step(101900)
-	check(not phones[0].cap.calls.has("record") and not phones[1].cap.calls.has("record"), "no shutter before the instant")
-	_step(102000)
-	check(phones[0].cap.calls.count("record") == 1 and phones[1].cap.calls.count("record") == 1, "a and b open the shutter at the instant")
-	check(phones[0].hold._stamps == [102000.0] and phones[1].hold._stamps == [102000.0], "the first frame's room instant from shutter_opened (%s)" % str(phones[1].hold._stamps))
+	check(phones[1].door.pending.get("room_ms") == 101500 and phones[1].door.pending.get("local_ms") == 100800, "b books the same room instant on its own local clock")
+	_step(101400)
+	check(not phones[0].cap.calls.has("record") and not phones[1].cap.calls.has("record"), "no shutter before the booked time")
+	_step(101500)
+	check(phones[0].cap.calls.count("record") == 1 and phones[1].cap.calls.count("record") == 1, "a and b open the shutter at the booked time, ahead of the instant")
+	check(phones[0].hold._stamps == [101500.0] and phones[1].hold._stamps == [101500.0], "the first frame's room instant from shutter_opened (%s)" % str(phones[1].hold._stamps))
 	check(phones[2].cap.calls.is_empty(), "c never opens its camera")
 	_step(103000)
 	check(phones[0].cap.rolling and phones[1].cap.rolling, "rolling while records()")
-	tg = _step(104000)
+	tg = _step(104500)
 	for i in [0, 1]:
 		var c: Array = phones[i].cap.calls
 		check(c.has("stop_record") and not phones[i].cap.rolling and not phones[i].door.is_armed(),
 			"[%s] at the end the shutter shut, the take finalized (native release) and the door disarmed (%s)" % [names[i], str(c)])
-	check(phones[1].hold._stamps == [102000.0, 104000.0], "the take's stamps pinned to the room clock: first frame and last (%s)" % str(phones[1].hold._stamps))
+	check(phones[1].hold._stamps == [101500.0, 104500.0], "the take's stamps pinned to the room clock: first frame and last (%s)" % str(phones[1].hold._stamps))
 	var reports: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m) == "act_report")
 	check(not reports.is_empty() and reports.all(func(row: Dictionary) -> bool: return Clean.refusal(row.msg, String(row.to)) == ""), "the reports left clean")
-	var want: Dictionary = ShotGate.result_of(ShotGate.nearest([102000.0, 104000.0], 102000))
-	check(want == {"spread_us": 0, "covered": true}, "the result: the first frame at the instant, covered")
+	var want: Dictionary = ShotGate.result_of(ShotGate.nearest([101500.0, 104500.0], 102000))
+	check(want == {"spread_us": 500000, "covered": true}, "the result: the first frame 500 ms before the instant, covered")
 	check(reports.any(func(row: Dictionary) -> bool: return row.msg.result == want), "the result sent is result_of(nearest(stamps, instant))")
-	check(_texts(tg[0]).has("shot · 0.0 ms") and _texts(tg[1]).has("shot · 0.0 ms"), "one said line each (%s)" % str(_texts(tg[1])))
-	_step(104100)
-	check(_texts(_step(104200)[0]).count("shot · 0.0 ms") == 1, "the result said once")
+	check(_texts(tg[0]).has("shot · 500.0 ms") and _texts(tg[1]).has("shot · 500.0 ms"), "one said line each (%s)" % str(_texts(tg[1])))
+	_step(104600)
+	check(_texts(_step(104700)[0]).count("shot · 500.0 ms") == 1, "the result said once")
 	for i in [0, 1]:
 		var e: Array = phones[i].host.entries
 		check(e.size() == 1 and e[0].act == "together shot", "[%s] one journal entry" % names[i])
@@ -297,6 +298,34 @@ func _test_take() -> void:
 			"[%s] the evidence is ShotGate.moment(instant, roster, results) (%s)" % [names[i], str(ev)])
 	check(phones[2].host.entries.is_empty(), "c wrote nothing")
 	check(phones[2].door.is_armed() == false and phones[2].cap.calls.is_empty(), "c's camera untouched")
+
+
+## A late first frame: the shutter booked at 101500; the stand-in camera's first
+## frame lands `late_ms` after the booked time on a's own clock.
+func _late_result(late_ms: int, t0: int) -> Dictionary:
+	phones[0].cap.first_ms = late_ms
+	phones[0].cap.calls = []
+	phones[0].host.entries = []
+	air.log = []
+	_step(t0)
+	check(phones[0].hold.start("shot").ok, "a shot for the late-frame case")
+	_step(t0)
+	var at: int = ShotGate.instant(t0)
+	_step(at - 500)
+	_step(at + 2000)
+	_step(at + 2600)
+	phones[0].cap.first_ms = 0
+	var rep: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m) == "act_report" and String(row.from) == _id(0))
+	return {} if rep.is_empty() else (rep[rep.size() - 1].msg.result as Dictionary)
+
+
+func _test_late_frame() -> void:
+	var t0: int = 140000
+	var res: Dictionary = _late_result(150, t0)
+	check(res == ShotGate.result_of(ShotGate.nearest([float(t0 + 2000 - 500 + 150), float(t0 + 2000 + 2000)], t0 + 2000)), "frame 150 ms after the booked time: result from the stamps (%s)" % str(res))
+	check(res.get("covered", false) == true and int(res.get("spread_us", -1)) == 350000, "150 ms after the booked time: covered, spread 350 ms (%s)" % str(res))
+	var res2: Dictionary = _late_result(700, t0 + 20000)
+	check(res2.get("covered", true) == false and int(res2.get("spread_us", -1)) == 200000, "700 ms after the booked time: not covered, spread 200 ms (%s)" % str(res2))
 
 
 func _test_leave_and_fault() -> void:

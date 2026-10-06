@@ -90,7 +90,12 @@ const MAX_LINES: int = 8
 ## A shot's take runs from its instant this long (the act's len_ms): as long as the
 ## gate's lead before it (cam_session.gd line 151), so the frames run from the
 ## shutter to past the instant and nearest() can say the instant was covered.
-const SHOT_LEN_MS: int = ShotGateScript.ARM_LEAD_MS
+## The shutter is booked this long BEFORE the instant so the take spans it: twice
+## the 218 ms start spread the first prototype measured between two handsets
+## (ix64-hexy docs/hexcam.md lines 662 to 670).
+const SHUTTER_LEAD_MS: int = 500
+## The take length: the lead plus the 2 s after the instant it still covers.
+const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 
 var mesh: Object = null
 var session = null
@@ -739,12 +744,11 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 			if why != IxCapAdapterScript.REASON_PREPARING:
 				_shot_fault(why)
 			return
-		_shot_sid = String(cam.shutter_at(int(_shot_instant)))
+		_shot_sid = String(cam.shutter_at(int(_shot_instant) - SHUTTER_LEAD_MS))
 		if _shot_sid == "":
 			_shot_fault(String(cam.last_fault) if String(cam.last_fault) != "" else "the shutter could not be booked")
 			return
-	if session.records(now):
-		cam.tick()
+	cam.tick()
 
 
 ## The shutter shut and the camera released: nothing left streaming. The room
