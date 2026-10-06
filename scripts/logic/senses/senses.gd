@@ -3,7 +3,6 @@ extends Node
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const StepDetector = preload("res://scripts/logic/senses/steps.gd")
 const IxMnnAdapter = preload("res://scripts/logic/senses/adapters/ixmnn_adapter.gd")
-const SafeWrite = preload("res://scripts/logic/journal/safe_write.gd")
 
 ## THE SIXTEEN, AND THE TWO ELECTIONS THEY HOLD.
 ##
@@ -589,8 +588,9 @@ func steps_reading() -> Dictionary:
 	return _steps_reading.duplicate()
 
 
-## (rk1) THE DAYS' COUNTS ON DISK, the journal's own road (SafeWrite, atomic
-## JSON under user://). "" keeps them in memory only (a test). Read once, on the
+## (rk1) THE DAYS' COUNTS ON DISK, JSON under user://, written whole to a
+## .tmp then renamed over (the journal's SafeWrite road in miniature: senses may
+## not load the journal, tests/test_layers.gd). "" keeps them in memory only (a test). Read once, on the
 ## first count; written when a count moved, at most once each STEPS_SAVE_MS or
 ## at once when the day turns (a kill loses at most that minute's steps).
 var steps_days_path: String = "user://journal/steps_days.json"
@@ -605,17 +605,33 @@ func _count_day(now_ms: int) -> Dictionary:
 	if not _days_loaded:
 		_days_loaded = true
 		if steps_days_path != "" and FileAccess.file_exists(steps_days_path):
-			_step_detector.load_days(SafeWrite.read_json(steps_days_path).get("days"))
+			var f: FileAccess = FileAccess.open(steps_days_path, FileAccess.READ)
+			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f != null else null
+			_step_detector.load_days((parsed as Dictionary).get("days") if parsed is Dictionary else null)
 	var day: String = Clock.the().local_date()
 	if _step_detector.count_into(day) > 0:
 		_days_dirty = true
 	var turned: bool = _days_day != "" and day != _days_day
 	_days_day = day
 	if _days_dirty and steps_days_path != "" and (turned or _days_saved_ms < 0 or now_ms - _days_saved_ms >= STEPS_SAVE_MS):
-		if SafeWrite.write_json(steps_days_path, {"days": _step_detector.days()}):
+		if _write_days():
 			_days_dirty = false
 			_days_saved_ms = now_ms
 	return _step_detector.day_reading(day)
+
+
+func _write_days() -> bool:
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(steps_days_path.get_base_dir()))
+	var tmp: String = steps_days_path + ".tmp"
+	var f: FileAccess = FileAccess.open(tmp, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_string(JSON.stringify({"days": _step_detector.days()}))
+	f.close()
+	var dst: String = ProjectSettings.globalize_path(steps_days_path)
+	if FileAccess.file_exists(steps_days_path):
+		DirAccess.remove_absolute(dst)
+	return DirAccess.rename_absolute(ProjectSettings.globalize_path(tmp), dst) == OK
 
 
 ## (rk1) The phone's light and battery (adapters/ixmnn_adapter.gd).

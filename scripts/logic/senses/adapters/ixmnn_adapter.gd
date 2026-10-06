@@ -14,10 +14,12 @@ extends RefCounted
 ## most once each BATTERY_EVERY_MS: {pct, charging}; {} off Android, before the
 ## first read, or when the phone answers no level.
 ##
-## Logic layer: it reads the singleton through the one voice seam (Seam.ixmnn,
-## version-checked there) or the node a test hands in.
+## Logic layer (senses loads only itself and floor): the singleton is read
+## here, version-checked once by the senses' own handshake (plugin_adapter.gd
+## check, REQUIRES as the keep adapter), or the node a test hands in.
 
-const Seam = preload("res://scripts/logic/voice/seam.gd")
+const PluginAdapter = preload("res://scripts/logic/senses/adapters/plugin_adapter.gd")
+const REQUIRES := "ixmnn/10"
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 const BATTERY_EVERY_MS: int = 60_000
@@ -26,6 +28,8 @@ var _override: Object = null
 var _use_override: bool = false
 var _battery: Dictionary = {}
 var _battery_ms: int = -1
+var _asked: bool = false
+var _real: Object = null
 
 
 ## `node`: a test's stand-in (with `use_override`), else the real singleton.
@@ -35,7 +39,15 @@ func _init(node: Object = null, use_override: bool = false) -> void:
 
 
 func node() -> Object:
-	return _override if _use_override else Seam.ixmnn()
+	if _use_override:
+		return _override
+	if not _asked:
+		_asked = true
+		if Engine.has_singleton("IxMnn"):
+			var n: Object = Engine.get_singleton("IxMnn")
+			if PluginAdapter.check(n, REQUIRES, "mnn"):
+				_real = n
+	return _real
 
 
 static func _parse(raw: Variant) -> Dictionary:
