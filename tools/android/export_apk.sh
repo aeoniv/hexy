@@ -20,7 +20,22 @@
 #      (pv2) tests/android/test_native_alignment.gd (every .so on 16 KB pages).
 #      build/android/last_apk.txt names the APK, so the gate reads it too.
 #
-#   bash tools/android/export_apk.sh [OUT_DIR]
+#   bash tools/android/export_apk.sh [--release] [OUT_DIR]
+#
+# (rl1) --release (or HEXY_RELEASE=1) exports the "Hexy release" preset as an
+# .aab (Play needs a bundle), signed from HEXY_KEYSTORE (path),
+# HEXY_KEYSTORE_USER and HEXY_KEYSTORE_PASS, which are handed to Godot as
+# GODOT_ANDROID_KEYSTORE_RELEASE_PATH / _USER / _PASSWORD (the preset leaves its
+# keystore fields empty; Godot reads those variables). Any of the three absent,
+# or no file at the path, stops it with one line; the password is never printed
+# or written. Steps 1 to 7 stay: the AAB's base manifest is read through
+# bundletool (HEXY_BUNDLETOOL = the jar, or `bundletool` on PATH; optional),
+# which also builds the universal APK (debug-signed, a test copy only) that
+# steps 6 and 7 read with the same aapt2. No bundletool: the release preset is
+# exported a second time as an APK (same key; export_format switched in the
+# stamped copy of export_presets.cfg, restored by stamp_version), which steps 6
+# and 7 read; build/android/last_release_apk.txt names it (for a phone install).
+# build/android/last_aab.txt names the AAB either way.
 #
 # Needs: GODOT, JAVA_HOME, ANDROID_HOME, GRADLE_USER_HOME (the build machine's
 # env file). The export uses Godot's own editor settings (JDK and SDK paths,
@@ -31,6 +46,11 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
+RELEASE="${HEXY_RELEASE:-0}"
+if [ "${1:-}" = "--release" ]; then
+	RELEASE=1
+	shift
+fi
 OUT="${1:-$ROOT/build/android}"
 PY="${PYTHON:-python}"
 
@@ -40,6 +60,25 @@ for v in GODOT JAVA_HOME ANDROID_HOME GRADLE_USER_HOME; do
 		exit 2
 	fi
 done
+if [ "$RELEASE" = "1" ]; then
+	for v in HEXY_KEYSTORE HEXY_KEYSTORE_USER HEXY_KEYSTORE_PASS; do
+		if [ -z "${!v:-}" ]; then
+			echo "export_apk: --release needs $v (path, user, password of the upload keystore) and it is not set" >&2
+			exit 2
+		fi
+	done
+	if [ ! -f "$HEXY_KEYSTORE" ]; then
+		echo "export_apk: --release: HEXY_KEYSTORE names no file" >&2
+		exit 2
+	fi
+	if [ -n "${HEXY_BUNDLETOOL:-}" ]; then
+		BUNDLETOOL=(java -jar "$HEXY_BUNDLETOOL")
+	elif command -v bundletool >/dev/null 2>&1; then
+		BUNDLETOOL=(bundletool)
+	else
+		BUNDLETOOL=()
+	fi
+fi
 mkdir -p "$OUT" "$ROOT/build/android"
 
 # 1. the build template
@@ -88,24 +127,89 @@ read -r NAME CODE < <("$PY" "$ROOT/tools/android/stamp_version.py" apply)
 trap '"$PY" "$ROOT/tools/android/stamp_version.py" restore >/dev/null' EXIT
 SHA="${NAME##*+}"
 SHA="${SHA%.dirty}"
-APK="$OUT/hexy-port-$SHA-debug.apk"
-echo "export_apk: versionName $NAME, versionCode $CODE -> $APK"
+if [ "$RELEASE" = "1" ]; then
+	AAB="$OUT/hexy-port-$SHA-release.aab"
+	APK="$OUT/hexy-port-$SHA-release-universal.apk"
+	echo "export_apk: versionName $NAME, versionCode $CODE -> $AAB"
+else
+	APK="$OUT/hexy-port-$SHA-debug.apk"
+	echo "export_apk: versionName $NAME, versionCode $CODE -> $APK"
+fi
 
 # 5. the export
-rm -f "$APK"
 LOG="$ROOT/build/android/export-$SHA.log"
-set +e
-"$GODOT" --headless --path "$ROOT" --export-debug "Hexy" "$APK" > "$LOG" 2>&1
-RC=$?
-set -e
-"$PY" "$ROOT/tools/android/stamp_version.py" restore
-trap - EXIT
-if [ $RC -ne 0 ] || [ ! -f "$APK" ]; then
-	tail -40 "$LOG" >&2
-	echo "export_apk: the export failed (exit $RC); full log: $LOG" >&2
-	exit 1
+if [ "$RELEASE" = "1" ]; then
+	rm -f "$AAB" "$APK"
+	export GODOT_ANDROID_KEYSTORE_RELEASE_PATH="$HEXY_KEYSTORE"
+	export GODOT_ANDROID_KEYSTORE_RELEASE_USER="$HEXY_KEYSTORE_USER"
+	export GODOT_ANDROID_KEYSTORE_RELEASE_PASSWORD="$HEXY_KEYSTORE_PASS"
+	set +e
+	"$GODOT" --headless --path "$ROOT" --export-release "Hexy release" "$AAB" > "$LOG" 2>&1
+	RC=$?
+	set -e
+	if [ $RC -ne 0 ] || [ ! -f "$AAB" ]; then
+		"$PY" "$ROOT/tools/android/stamp_version.py" restore
+		trap - EXIT
+		tail -40 "$LOG" | sed "s|$HEXY_KEYSTORE_PASS|***|g" >&2
+		echo "export_apk: the release export failed (exit $RC); full log: $LOG" >&2
+		exit 1
+	fi
+	echo "export_apk: built $AAB ($(wc -c < "$AAB") bytes); log: $LOG"
+	if [ ${#BUNDLETOOL[@]} -gt 0 ]; then
+		# the AAB's own base manifest, then the universal APK (debug-signed copy
+		# for the tests; never the file to upload) for steps 6 and 7
+		"${BUNDLETOOL[@]}" dump manifest --bundle="$AAB" > "${AAB%.aab}.manifest.xml"
+		"${BUNDLETOOL[@]}" build-apks --bundle="$AAB" --mode=universal --output="${AAB%.aab}.apks" --overwrite
+		unzip -p "${AAB%.aab}.apks" universal.apk > "$APK"
+		rm -f "${AAB%.aab}.apks"
+	else
+		# no bundletool: export the release preset again as an APK, signed with
+		# the same release key. The stamped export_presets.cfg is switched to
+		# APK for this export only; stamp_version restore (below, and on exit)
+		# puts the original back byte for byte.
+		sed -i '/^\[preset\.1\.options\]/,$ s/^gradle_build\/export_format=1/gradle_build\/export_format=0/' "$ROOT/export_presets.cfg"
+		APK="$OUT/hexy-port-$SHA-release.apk"
+		rm -f "$APK"
+		set +e
+		"$GODOT" --headless --path "$ROOT" --export-release "Hexy release" "$APK" > "$ROOT/build/android/export-$SHA-apk.log" 2>&1
+		RC=$?
+		set -e
+		if [ $RC -ne 0 ] || [ ! -f "$APK" ]; then
+			"$PY" "$ROOT/tools/android/stamp_version.py" restore
+			trap - EXIT
+			tail -40 "$ROOT/build/android/export-$SHA-apk.log" | sed "s|$HEXY_KEYSTORE_PASS|***|g" >&2
+			echo "export_apk: the release APK export failed (exit $RC)" >&2
+			exit 1
+		fi
+		echo "export_apk: no bundletool: the manifest is read from the release APK $APK"
+		APK_G="$APK"
+		if command -v cygpath >/dev/null 2>&1; then APK_G="$(cygpath -m "$APK")"; fi
+		printf '%s
+' "$APK_G" > "$ROOT/build/android/last_release_apk.txt"
+	fi
+	"$PY" "$ROOT/tools/android/stamp_version.py" restore
+	trap - EXIT
+	AAB_FOR_GODOT="$AAB"
+	if command -v cygpath >/dev/null 2>&1; then
+		AAB_FOR_GODOT="$(cygpath -m "$AAB")"
+	fi
+	printf '%s
+' "$AAB_FOR_GODOT" > "$ROOT/build/android/last_aab.txt"
+else
+	rm -f "$APK"
+	set +e
+	"$GODOT" --headless --path "$ROOT" --export-debug "Hexy" "$APK" > "$LOG" 2>&1
+	RC=$?
+	set -e
+	"$PY" "$ROOT/tools/android/stamp_version.py" restore
+	trap - EXIT
+	if [ $RC -ne 0 ] || [ ! -f "$APK" ]; then
+		tail -40 "$LOG" >&2
+		echo "export_apk: the export failed (exit $RC); full log: $LOG" >&2
+		exit 1
+	fi
+	echo "export_apk: built $APK ($(wc -c < "$APK") bytes); log: $LOG"
 fi
-echo "export_apk: built $APK ($(wc -c < "$APK") bytes); log: $LOG"
 
 # 6. the manifest packaged INSIDE the APK (the binary AndroidManifest.xml the
 #    phone reads, through aapt2), never a Gradle intermediate: a permission
@@ -155,4 +259,8 @@ for t in tests/android/test_android_manifest.gd tests/android/test_apk_pack.gd t
 	fi
 done
 [ $FAILS -eq 0 ] || exit 1
-echo "export_apk: done $APK $NAME $CODE"
+if [ "$RELEASE" = "1" ]; then
+	echo "export_apk: done $AAB $NAME $CODE"
+else
+	echo "export_apk: done $APK $NAME $CODE"
+fi

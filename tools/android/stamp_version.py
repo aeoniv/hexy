@@ -79,11 +79,11 @@ def apply(root: str, sha: str, count: int, dirty: bool) -> tuple[str, int]:
         text = fh.read()
     if not CODE_RE.search(text):
         raise ValueError("export_presets.cfg has no version/code line")
-    m = NAME_RE.search(text)
-    if m and m.group(1) != "":
-        raise ValueError("export_presets.cfg version/name must stay empty so it falls back to "
-                         "project.godot config/version (it reads %r)" % m.group(1))
-    text = CODE_RE.sub("version/code=%d" % count, text, count=1)
+    for m in NAME_RE.finditer(text):
+        if m.group(1) != "":
+            raise ValueError("export_presets.cfg version/name must stay empty so it falls back to "
+                             "project.godot config/version (it reads %r)" % m.group(1))
+    text = CODE_RE.sub("version/code=%d" % count, text)
     with open(ep, "w", encoding="utf-8", newline="") as fh:
         fh.write(text)
     return name, count
