@@ -84,6 +84,8 @@ class Driver:
 	## The brain's own cap on one step (character.gd); a gap wider than this
 	## between two instants is stepped in slices of it, without senses.
 	const SLICE_MS: int = int(CharacterScript.MAX_STEP_SEC * 1000.0)
+	## At most this many slices fill one gap (an hour of seconds).
+	const MAX_SLICES: int = 3600
 	var _queue: Array = []
 	var _at: int = 0
 	var _inbox: Array = []
@@ -115,10 +117,7 @@ class Driver:
 			if first >= 0:
 				gap_max = maxi(gap_max, t - prev)
 			if prev >= 0:
-				var s: int = prev + SLICE_MS
-				while 2 * (t - s) > SLICE_MS:
-					_queue.append({"ms": s, "sensors": null})
-					s += SLICE_MS
+				_slices(prev, t)
 			_queue.append({"ms": t, "sensors": r.get("sensors", {})})
 			if first < 0:
 				first = t
@@ -126,6 +125,23 @@ class Driver:
 			kept += 1
 		summary = {"rows": kept, "first_ms": first, "last_ms": prev if kept > 0 else -1,
 			"gap_max_ms": gap_max, "mesh_in": inbox.size()}
+
+	## (cu1) The slices between two instants `a` < `b`, without senses: one per
+	## SLICE_MS while that makes at most MAX_SLICES (an hour); a wider span is
+	## spread evenly over MAX_SLICES, so a week away replays an hour's ticks
+	## plus the buffered rows (the brain caps each step at SLICE_MS anyway).
+	func _slices(a: int, b: int) -> void:
+		var n: int = 0
+		var s: int = a + SLICE_MS
+		while 2 * (b - s) > SLICE_MS:
+			n += 1
+			s += SLICE_MS
+		if n <= MAX_SLICES:
+			for i in n:
+				_queue.append({"ms": a + SLICE_MS * (i + 1), "sensors": null})
+			return
+		for i in MAX_SLICES:
+			_queue.append({"ms": a + int(float(b - a) * float(i + 1) / float(MAX_SLICES + 1)), "sensors": null})
 
 	## (cu1) The next chunk: up to CHUNK items, each `step.call(ms)` after the
 	## mesh items due by that instant went to `hand.call(item)` and the row's

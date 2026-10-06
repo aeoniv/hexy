@@ -23,7 +23,7 @@ class FakeKeep extends RefCounted:
 	var rows: Array = []
 	var inbox: Array = []
 	func plugin_version() -> String:
-		return "ixmnn/9"
+		return "ixmnn/10"
 	func keep_start() -> int:
 		if live:
 			return run
@@ -87,6 +87,7 @@ func _initialize() -> void:
 	_rows()
 	_chunks()
 	_gap()
+	_week()
 	view.keep.close()
 	view.free()
 	KeepAdapter.drain_source = Callable()
@@ -200,6 +201,33 @@ func _gap() -> void:
 		"a gap above the cap stepped in 1 s slices (%s)" % str(ring.ticks))
 	check(ring.seen.size() == 10 and ring.seen[1] == null and ring.seen[4] == null and ring.seen[5] == Vector3(7, 0, 0)
 		and ring.seen[6] == null, "slices step without senses, rows with theirs")
+
+
+## A week away with the buffer full: the missing span before the first kept
+## row is stepped in 3 600 slices (an hour's ticks), evenly spread, then the rows.
+func _week() -> void:
+	ring.ticks = []
+	var t0: int = 10_000_000
+	ring.now = t0
+	view.step()
+	view.notification(NOTIFICATION_APPLICATION_PAUSED)
+	var week: int = 7 * 86_400_000
+	var back: int = t0 + week + 5_000
+	for i in 5:
+		var at: int = t0 + week + i * 1000
+		fake.rows.append({"run": fake.run, "count": i + 1, "mono_ms": at, "age_ms": back - at, "sensors": {}})
+	ring.now = back
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	var frames: int = 1
+	while view.driver.replaying() and frames < 100:
+		view._process(0.016)
+		frames += 1
+	check(ring.ticks.size() == 1 + 3600 + 5 + 1, "a 7-day gap: 3 600 slices plus the 5 rows (%d ticks)" % (ring.ticks.size() - 2))
+	var ordered: bool = true
+	for i in range(1, ring.ticks.size()):
+		ordered = ordered and int(ring.ticks[i]) > int(ring.ticks[i - 1])
+	check(ordered and int(ring.ticks[3600]) < t0 + week and int(ring.ticks[3601]) == t0 + week,
+		"the slices spread over the week in order, then the rows")
 
 
 func check(ok: bool, label: String) -> void:

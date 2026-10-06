@@ -30,7 +30,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-const val PLUGIN_VERSION = "ixmnn/9"
+const val PLUGIN_VERSION = "ixmnn/10"
 
 /**
  * MNN runtime host for MnnRuntime (scripts/brain/mnn_runtime.gd).

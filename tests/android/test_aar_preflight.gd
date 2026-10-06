@@ -73,7 +73,7 @@ func _run_cases() -> void:
 		return
 	_write("project.godot", "[editor_plugins]\n\nenabled=PackedStringArray(\"res://addons/ixmnn/plugin.cfg\")\n")
 	_write("android_plugin/ixmnn/build.gradle.kts", "// fixture\n")
-	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/9\"\n")
+	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/10\"\n")
 	# The real export plugin: its _get_android_libraries names the files the
 	# export loads, so the fixture checks exactly what an export would.
 	_write("addons/ixmnn/export_plugin.gd",
@@ -83,18 +83,18 @@ func _run_cases() -> void:
 	check(int(r[0]) != 0 and String(r[1]).contains("NO AAR STAGED"), "no staged AAR: refused, naming it")
 
 	OS.delay_msec(1100)
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	r = _preflight(PackedStringArray())
-	check(int(r[0]) == 0, "AARs newer than every source and stamped ixmnn/9: the export may go on")
+	check(int(r[0]) == 0, "AARs newer than every source and stamped ixmnn/10: the export may go on")
 
 	OS.delay_msec(1100)
-	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/9\"\n// edited\n")
+	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/10\"\n// edited\n")
 	r = _preflight(PackedStringArray())
 	check(int(r[0]) != 0 and String(r[1]).contains("STALE") and String(r[1]).contains("IxMnn.kt"),
 		"the Kotlin edited after the AAR was built: refused, naming the file")
 
 	OS.delay_msec(1100)
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	r = _preflight(PackedStringArray())
 	check(int(r[0]) == 0, "rebuilt: accepted again")
 
@@ -112,9 +112,9 @@ func _run_cases() -> void:
 	# the folder: a stale ixmnn-debug.aar beside a newer unrelated AAR whose
 	# name sorts first (aaa-other.aar) is still refused, naming the shipped file.
 	OS.delay_msec(1100)
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	OS.delay_msec(1100)
-	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/9\"\n// edited again\n")
+	_write("android_plugin/ixmnn/src/main/kotlin/IxMnn.kt", "const val PLUGIN_VERSION = \"ixmnn/10\"\n// edited again\n")
 	OS.delay_msec(1100)
 	_write("addons/ixmnn/bin/debug/aaa-other.aar", "a newer, unrelated aar")
 	_write("addons/ixmnn/bin/release/aaa-other.aar", "a newer, unrelated aar")
@@ -130,13 +130,13 @@ func _run_cases() -> void:
 	var plugin_gd := _root.path_join("addons/ixmnn/export_plugin.gd")
 	var real_plugin := FileAccess.get_file_as_string(plugin_gd)
 	_write("addons/ixmnn/export_plugin.gd", "extends EditorPlugin\n")
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	r = _preflight(PackedStringArray())
 	check(int(r[0]) != 0 and String(r[1]).contains("names no debug AAR"),
 		"an export plugin that names no AAR: refused (nothing to hold the build to)")
 	_write("addons/ixmnn/export_plugin.gd", real_plugin)
 
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	OS.delay_msec(1100)
 	_write("android_plugin/settings.gradle.kts", "// a shared build file\n")
 	r = _preflight(PackedStringArray())
@@ -144,7 +144,7 @@ func _run_cases() -> void:
 
 	# Off plugins are not checked by default, and are with --all.
 	OS.delay_msec(1100)
-	_stage_aars("ixmnn/9")
+	_stage_aars("ixmnn/10")
 	_write("android_plugin/ixloc/src/main/kotlin/IxLoc.kt", "const val PLUGIN_VERSION = \"ixloc/1\"\n")
 	_write("addons/ixloc/export_plugin.gd",
 		FileAccess.get_file_as_string("res://addons/ixloc/export_plugin.gd"))
