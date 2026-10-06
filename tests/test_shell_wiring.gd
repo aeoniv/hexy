@@ -119,6 +119,12 @@ var VALUES: Dictionary = {
 	## is on screen: false.
 	"MotionSeam.off_screen": ["res://scripts/logic/senses/motion_seam.gd", "off_screen", false,
 		func() -> Variant: return false, true],
+	## (cu1) The catch-up doors, lambdas on the handshaken plugins; headless
+	## the empty Callable, the same as before (fifth element).
+	"IxKeepAdapter.drain_source": ["res://scripts/logic/senses/adapters/ixkeep_adapter.gd", "drain_source", Callable(),
+		func() -> Variant: return load(HAND_INS).door_of(load("res://scripts/logic/voice/seam.gd").ixmnn(), "keep_drain"), true],
+	"IxKeepAdapter.inbox_source": ["res://scripts/logic/senses/adapters/ixkeep_adapter.gd", "inbox_source", Callable(),
+		func() -> Variant: return load(HAND_INS).door_of(load(HAND_INS).ixmesh(), "keep_inbox_drain"), true],
 }
 
 var failed: bool = false

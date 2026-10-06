@@ -51,6 +51,8 @@ extends RefCounted
 ##   IxBodyAdapter.native (senses)        IxBody (native)          (pv1) the adapter looked the singleton up itself
 ##   MotionSeam.sample_source (senses)    IxMnn.keep_sensors (native) (B13s2) new: off screen the engine reads nothing
 ##   MotionSeam.off_screen (senses)       the activity's pause (shell) (B13s2) new: set by screen() below
+##   IxKeepAdapter.drain_source (senses)  IxMnn.keep_drain (native) (cu1) new: the beat rows kept off screen
+##   IxKeepAdapter.inbox_source (senses)  IxMesh.keep_inbox_drain (native) (cu1) new: the payloads kept off screen
 ##
 ## (B6, rule R10) THE HAND-IN LAYER FIX. Two hand-ins pointed against the load
 ## table: HexyMsg (mesh) was handed into journal while mesh loads journal, and
@@ -165,6 +167,7 @@ const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
 const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
 const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
+const KeepAdapterScript = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
 
 
 static func wire() -> void:
@@ -201,6 +204,8 @@ static func wire() -> void:
 	IxVoiceAdapterScript.native = ixvoice()
 	IxBodyAdapterScript.native = ixbody()
 	MotionSeamScript.sample_source = keep_sensors()
+	KeepAdapterScript.drain_source = door_of(SeamScript.ixmnn(), "keep_drain")
+	KeepAdapterScript.inbox_source = door_of(ixmesh(), "keep_inbox_drain")
 	# (pv3) Native camera pointer only; the take test covers this block.
 	wire_camera()
 	wire_config(ConfigScript.peek())
@@ -246,6 +251,14 @@ static func keep_sensors_of(node: Object) -> Callable:
 	if node == null:
 		return Callable()
 	return func() -> Variant: return node.call("keep_sensors")
+
+
+## (cu1) A plugin door as a lambda (as keep_sensors_of, for the same reason),
+## or an empty Callable with no plugin (desktop, headless, every test).
+static func door_of(node: Object, method: String) -> Callable:
+	if node == null:
+		return Callable()
+	return func() -> Variant: return node.call(method)
 
 
 ## (B13 slice 2) THE SCREEN, handed to the motion seam: the shell calls this at

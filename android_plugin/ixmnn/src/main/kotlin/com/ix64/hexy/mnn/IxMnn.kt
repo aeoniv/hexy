@@ -30,7 +30,7 @@ import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
-const val PLUGIN_VERSION = "ixmnn/9"
+const val PLUGIN_VERSION = "ixmnn/10"
 
 /**
  * MNN runtime host for MnnRuntime (scripts/brain/mnn_runtime.gd).
@@ -1297,6 +1297,27 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	 */
 	@UsedByGodot
 	fun keep_sensors(): String = HexyKeepService.sensorsJson()
+
+	/**
+	 * (cu1) THE CATCH-UP DOOR: the beat rows the service kept while the engine's
+	 * loop was stopped, oldest first, at most 3 600 per call (call again until []), as a JSON array
+	 * [{run, count, mono_ms, age_ms, sensors}], cleared on read. `keep_beat`
+	 * stays for a screen that is on while the activity is paused.
+	 */
+	@UsedByGodot
+	fun keep_drain(): String = HexyKeepService.drainRows()
+
+	/**
+	 * (cu1) The boot clock now (SystemClock.elapsedRealtime, ms): read by the
+	 * shell with the engine's clock at the same moment, the pair that places
+	 * each row's mono_ms on the engine's clock.
+	 */
+	@UsedByGodot
+	fun keep_anchor(): Long = android.os.SystemClock.elapsedRealtime()
+
+	/** (cu1) How many beat rows are held now (bounded by ROWS_CAP). */
+	@UsedByGodot
+	fun keep_rows(): Int = HexyKeepService.rowCount()
 
 	@UsedByGodot
 	fun keep_probe_log(kind: String, count: Int, wallMs: Long, detail: String) {

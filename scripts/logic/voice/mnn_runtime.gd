@@ -36,7 +36,7 @@ const QWEN_NO_THINK := " /no_think"
 ##
 ## NAMED `REQUIRES`, NOT `NEEDS`. `NEEDS` is already the fly-brain's six need
 ## lines (`scripts/creature/reading_words.gd`), and one word cannot mean both.
-const REQUIRES := "ixmnn/9"
+const REQUIRES := "ixmnn/10"
 
 ## The plugin name and version this seam requires, split. Read by
 ## `tests/plugin_version_smoke.gd` so the handshake string can never rot into a

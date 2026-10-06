@@ -41,6 +41,8 @@ func _ready() -> void:
 		return
 	_keep.beat.connect(_beat)
 	_view = get_parent()
+	if _view != null and _view.has_signal("replayed"):
+		_view.connect("replayed", _replayed)
 	_keep.start()
 	_go = true
 	_thread.start(_thread_loop)
@@ -106,6 +108,17 @@ func _beat(count: int) -> void:
 	var radios: Variant = MeshPeerScript.keep_radios(bool(driver.kept)) if driver != null and bool(driver.kept) else null
 	_mesh_count += 1
 	_log("mesh", _mesh_count, String(radios) if radios != null else "radios=absent")
+
+
+## (cu1) At each return: the catch-up's rows (n close to the seconds away),
+## their first and last instants on the one clock, the widest gap between two
+## rows (about 1000) and the mesh payloads handed over.
+var _replay_count := 0
+func _replayed(summary: Dictionary) -> void:
+	_replay_count += 1
+	_log("replay", _replay_count, "rows=%d first_ms=%d last_ms=%d gap_max_ms=%d mesh_in=%d clamped=%d" % [
+		int(summary.get("rows", 0)), int(summary.get("first_ms", -1)), int(summary.get("last_ms", -1)),
+		int(summary.get("gap_max_ms", 0)), int(summary.get("mesh_in", 0)), int(summary.get("clamped", 0))])
 
 
 ## On screen: the engine's value and the native one, per sensor, the largest

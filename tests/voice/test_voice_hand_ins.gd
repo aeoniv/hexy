@@ -45,7 +45,7 @@ var failed: bool = false
 
 
 class FakeIxMnn extends RefCounted:
-	var version := "ixmnn/9"
+	var version := "ixmnn/10"
 	func plugin_version() -> String:
 		return version
 
@@ -56,7 +56,7 @@ class FakeIxMnn extends RefCounted:
 ## `exact` holds a loaded ref, the answer is that ref's own reset-and-step, the
 ## bit-exact contract of FFBrain::encode. `posts` counts the posts.
 class FakeNative extends RefCounted:
-	var version := "ixmnn/9"
+	var version := "ixmnn/10"
 	var ready := true
 	var count := 0
 	var answer: Variant = null

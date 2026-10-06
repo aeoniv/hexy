@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/4"
+const val PLUGIN_VERSION = "ixmesh/5"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -103,12 +103,22 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 */
 	@Volatile private var keepRadios = false
 	@Volatile private var paused = false
+	/**
+	 * (cu1) THE KEEP INBOX. While the keep service holds the radios and the
+	 * activity is away, the engine's loop is stopped and a signal would wait
+	 * unordered in its queue: a received payload is kept here instead, with its
+	 * instant on the boot clock, and handed over on return by
+	 * [keep_inbox_drain]. Bounded at INBOX_CAP; the oldest is dropped.
+	 */
+	private val inbox = ArrayDeque<org.json.JSONObject>()
 
 	companion object {
 		private const val TAG = "IxMesh"
 		/** How long the app must be truly away before the radios go down. A
 		 * dialog or a fold blink is milliseconds; a pocket is minutes. */
 		private const val PAUSE_GRACE_MS = 60_000L
+		/** (cu1) The keep inbox's bound, in payloads. */
+		private const val INBOX_CAP = 2_000
 		/**
 		 * BLUETOOTH ONLY: the one switch for the router check on the phones
 		 * (build-order B6, "Open: router"). Nearby's public options have no way
@@ -358,6 +368,23 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			armPauseTeardown()
 		}
 		return "advertising=${if (advertisingUp) 1 else 0} discovery=${if (discoveryUp) 1 else 0} peers=${peers.size}"
+	}
+
+	/**
+	 * (cu1) Every payload kept while away, oldest first, as a JSON array
+	 * [{endpoint, text, mono_ms, age_ms}] (age_ms = elapsedRealtime now -
+	 * mono_ms), and the inbox cleared.
+	 */
+	@UsedByGodot
+	fun keep_inbox_drain(): String {
+		val now = android.os.SystemClock.elapsedRealtime()
+		val out = org.json.JSONArray()
+		synchronized(inbox) {
+			for (item in inbox) out.put(org.json.JSONObject(item.toString())
+				.put("age_ms", (now - item.getLong("mono_ms")).coerceAtLeast(0L)))
+			inbox.clear()
+		}
+		return out.toString()
 	}
 
 	@UsedByGodot
@@ -770,6 +797,15 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			// receiving end's own clock is the number that matters.
 			if (text.startsWith("{\"probe\":\"")) {
 				noteProbeChunk(endpointId, bytes.size.toLong())
+				return
+			}
+			if (keepRadios && paused) {
+				val item = org.json.JSONObject().put("endpoint", endpointId).put("text", text)
+					.put("mono_ms", android.os.SystemClock.elapsedRealtime())
+				synchronized(inbox) {
+					while (inbox.size >= INBOX_CAP) inbox.removeFirst()
+					inbox.addLast(item)
+				}
 				return
 			}
 			emitSignal("event_received", endpointId, text)

@@ -23,6 +23,7 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -48,6 +49,48 @@ class HexyKeepService : Service(), SensorEventListener {
         @Volatile private var instance: HexyKeepService? = null
         @Volatile var onBeat: ((Int, Int) -> Unit)? = null
         fun count(): Int = beats.get()
+        /**
+         * (cu1) THE CATCH-UP ROWS: one row per beat, {run, count, mono_ms
+         * (SystemClock.elapsedRealtime at the beat), sensors (sensorsJson then)},
+         * kept natively while the engine's loop is stopped. Bounded: at
+         * ROWS_CAP (8 h of beats) the oldest row is dropped. Cleared on read
+         * ([drainRows]) only, never by a stop: the rows of a run that just ended
+         * are what the screen replays on its return.
+         */
+        const val ROWS_CAP = 28_800
+        /** At most this many rows per drain call; the reader calls again until []. */
+        const val DRAIN_MAX = 3_600
+        private val rows = ArrayDeque<JSONObject>()
+        fun appendRow(run: Int, count: Int) {
+            val row = JSONObject().put("run", run).put("count", count)
+                .put("mono_ms", SystemClock.elapsedRealtime())
+                .put("sensors", JSONObject(sensorsJson()))
+            synchronized(rows) {
+                while (rows.size >= ROWS_CAP) rows.removeFirst()
+                rows.addLast(row)
+            }
+        }
+        /**
+         * The oldest rows held (at most DRAIN_MAX), as a JSON array, removed.
+         * Each row also carries `age_ms` = elapsedRealtime now - mono_ms, so the
+         * reader turns it into its own clock's instant against ITS now (the two
+         * clocks differ by deep sleep, which elapsedRealtime counts and the
+         * engine's monotonic clock may not).
+         */
+        fun drainRows(): String {
+            val now = SystemClock.elapsedRealtime()
+            val out = JSONArray()
+            synchronized(rows) {
+                var n = 0
+                while (n < DRAIN_MAX && rows.isNotEmpty()) {
+                    val row = rows.removeFirst()
+                    out.put(JSONObject(row.toString()).put("age_ms", (now - row.getLong("mono_ms")).coerceAtLeast(0L)))
+                    n++
+                }
+            }
+            return out.toString()
+        }
+        fun rowCount(): Int = synchronized(rows) { rows.size }
         /** The four sensors, by the names GDScript reads them under. */
         private val SENSORS = linkedMapOf(
             Sensor.TYPE_ACCELEROMETER to "accelerometer",
@@ -221,6 +264,7 @@ class HexyKeepService : Service(), SensorEventListener {
                     Log.i(TAG, "svc count=$count wall_ms=${System.currentTimeMillis()}")
                 }
                 try {
+                    if (requestedRun.get() == run.number) appendRow(run.number, count)
                     if (requestedRun.get() == run.number) onBeat?.invoke(run.number, count)
                 } catch (e: Exception) {
                     Log.e(TAG, "beat callback failed", e)

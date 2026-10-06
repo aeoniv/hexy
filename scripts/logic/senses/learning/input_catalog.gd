@@ -63,7 +63,7 @@ const APP_INPUTS: Array[Dictionary] = [
 ## Senses may not load voice, so it is named here once; the stray "ixmnn/8"
 ## this file accepted until step B2 refused every real inventory report.
 ## tests/android/test_plugin_versions.gd holds every copy to the Kotlin.
-const SENSOR_PLUGIN_VERSION: String = "ixmnn/9"
+const SENSOR_PLUGIN_VERSION: String = "ixmnn/10"
 
 ## `sensor_capabilities` is the ixmnn `sensor_capture_capabilities` envelope.
 ## `surface_reports` is keyed by APP_INPUTS id or `motion.temporal.v1` and must
