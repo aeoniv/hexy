@@ -108,6 +108,17 @@ var VALUES: Dictionary = {
 	## adapter is tests/senses/test_ixbody_adapter_signals.gd's.
 	"IxBodyAdapter.native": ["res://scripts/logic/senses/adapters/ixbody_adapter.gd", "native", null,
 		func() -> Variant: return load(HAND_INS).ixbody()],
+	## (b13s2) The keep service's sample door: wire() sets it to
+	## HandIns.keep_sensors(), a lambda on the handshaken IxMnn; headless there
+	## is no IxMnn, so the wiring sets the empty Callable, the same as before
+	## (the fifth element: equal to the unwired value is the expected answer).
+	"MotionSeam.sample_source": ["res://scripts/logic/senses/motion_seam.gd", "sample_source", Callable(),
+		func() -> Variant: return load(HAND_INS).keep_sensors(), true],
+	## (b13s2) The off-screen switch: wire() leaves it alone, only
+	## HandIns.screen() at the activity's pause/resume sets it, so a fresh Ring
+	## is on screen: false.
+	"MotionSeam.off_screen": ["res://scripts/logic/senses/motion_seam.gd", "off_screen", false,
+		func() -> Variant: return false, true],
 }
 
 var failed: bool = false
@@ -142,7 +153,8 @@ func _initialize() -> void:
 		var vrow: Array = VALUES[name]
 		var vgot: Variant = (load(vrow[0]) as Script).get(vrow[1])
 		var want: Variant = (vrow[3] as Callable).call()
-		check(vgot == want and (want == null or vgot != vrow[2]),
+		var same_ok: bool = vrow.size() > 4 and bool(vrow[4])
+		check(vgot == want and (want == null or same_ok or vgot != vrow[2]),
 			"%s is %s after the first Ring" % [name, str(want)])
 
 	var senses: Object = ring.senses
@@ -154,6 +166,12 @@ func _initialize() -> void:
 		"and they are q6's Lattice")
 	if senses is Node:
 		(senses as Node).free()
+	ring = null
+	var motion: Script = load("res://scripts/logic/senses/motion_seam.gd")
+	check(motion.get("sample_source") == load(HAND_INS).keep_sensors(),
+		"MotionSeam.sample_source after the ring's release: still the wired door (a static hand-in, not the ring's)")
+	check(motion.get("off_screen") == false,
+		"MotionSeam.off_screen after the ring's release: false (only HandIns.screen sets it)")
 	quit(1 if failed else 0)
 
 
