@@ -40,10 +40,11 @@ func _initialize() -> void:
 	_clean()
 	_rng.seed = 7
 	FlyConnectomeScript.override_pack_dir = TOY_PACK
-	ring = Ring.new(RECEIPTS)
+	ring = Ring.new(RECEIPTS, Clock.fake(50_000_000))
 	ring.config.autosave = false
 	ring.actions.live.motion_provider = _motion
 	ring.actions.live.has_motion_sensors = true
+	ring.has_motion_sensors = true
 	_t = 50_000_000
 	m = ScreenModel.new()
 	m.config = ring.config
@@ -55,6 +56,7 @@ func _initialize() -> void:
 	s.size = Vector2(720, 1605)
 	_tick()
 	s.call("bind", m)
+	await process_frame
 	m.turn_until_ms = 0
 	m.go(4, 0)
 	m.turn_until_ms = 0
@@ -105,6 +107,7 @@ func _run(seconds: float, mode: String) -> void:
 	var next_tick: int = _t + 1000
 	while _t < end:
 		_t += 63
+		Clock.the().advance_ms(63)
 		ring.actions.live.poll(_t)
 		if _t >= next_tick:
 			_tick()
@@ -126,7 +129,7 @@ func _chat() -> Control:
 
 
 func _field() -> LineEdit:
-	return _chat().get("field")
+	return _chat().stream._field
 
 
 ## The face's drawn texts.
@@ -136,7 +139,8 @@ func _texts() -> String:
 
 
 func _record(seconds: float, mode: String, need: String) -> void:
-	s.call("gesture", "face", {"do": "need", "need": need})
+	if not m.get_meta("teach_sources", []).has("body"):
+		s.call("gesture", "face", {"do": "chip", "sense": "body"})
 	s.call("gesture", "face", {"do": "rec"})
 	check(m.tick.get("teach") != null or _tick().get("teach") != null, "04: the red dot starts a recording (%s)" % m.chat_line(Time.get_ticks_msec())["text"])
 	_run(seconds, mode)
@@ -151,9 +155,8 @@ func _refused() -> void:
 	# The field holds a name the model never heard through text_changed (an
 	# IME that did not report it): Save hands the field's text as it is.
 	_field().text = "lying still"
-	var acc: Button = _chat().get("accept_button")
-	check(acc.visible and acc.text == "Save", "Save is on the card")
-	acc.pressed.emit()
+	check(not _button("Save").is_empty(), "Save is a stream hexagon")
+	_press_drop("Save")
 	check(m.saving == "lying still" and String(m.chat_line(Time.get_ticks_msec())["text"]).contains("saving 'lying still'")
 		and String(m.card_view()["why"]).begins_with("saving") and s.is_processing(),
 		"Save says 'saving ...' at once (line + card); the encode runs on a worker while the screen keeps drawing")
@@ -178,12 +181,12 @@ func _refused() -> void:
 	check(m.teach_why == why and before > 0, "Enter (text_submitted) does what Save does: the same refusal")
 	# An empty name: the backend's own reason, the field takes focus.
 	_field().text = ""
-	acc.pressed.emit()
+	_press_drop("Save")
 	await _settle()
 	check(m.teach_why == "a skill needs a name" and String(m.chat_line(Time.get_ticks_msec() + 10_000)["text"]).ends_with("a skill needs a name"),
 		"an empty name: the backend's reason, kept")
 	# Discard the still draft.
-	(_chat().get("dismiss_button") as Button).pressed.emit()
+	_press_drop("Discard")
 	check(m.tick.get("teach") == null and m.teach_why == "" and not _field().visible, "Discard: the draft and its reason are gone")
 
 
@@ -225,11 +228,15 @@ func _keyboard() -> void:
 	s.set("keyboard_override", 600.0)
 	s.call("refresh", _t)
 	var chat: Control = _chat()
-	var acc: Button = chat.get("accept_button")
+	var acc: Dictionary = _button("Save")
+	if acc.is_empty():
+		check(false, "keyboard check needs a captured draft; backend refused teach_start")
+		s.set("keyboard_override", -1.0)
+		return
 	var top_of_kb: float = s.size.y - 600.0
-	var acc_r: Rect2 = Rect2(chat.position + acc.position, acc.size)
-	var fld_r: Rect2 = Rect2(chat.position + _field().position, _field().size)
-	check(chat.position.y + chat.size.y <= top_of_kb + 0.5 and acc_r.end.y <= top_of_kb and fld_r.end.y <= top_of_kb and acc.visible,
+	var acc_r: Rect2 = Rect2(chat.position + chat.stream.position + acc.rect.position, acc.rect.size)
+	var fld_r: Rect2 = Rect2(chat.position + chat.stream.position + _field().position, _field().size)
+	check(chat.position.y + chat.size.y <= top_of_kb + 0.5 and acc_r.end.y <= top_of_kb and fld_r.end.y <= top_of_kb and not acc.is_empty(),
 		"keyboard open: the band, the name field and Save sit above it (%s, kb top %.0f)" % [str(acc_r), top_of_kb])
 	var cube: Control = s.get("cube")
 	check(cube.position.y + cube.size.y <= chat.position.y + 0.5, "and the scene shrinks above the band")
@@ -237,21 +244,21 @@ func _keyboard() -> void:
 	s.call("refresh", _t)
 	check(absf(chat.position.y + chat.size.y - s.size.y) < 0.5, "keyboard closed: the band is back at the bottom")
 	s.set("keyboard_override", -1.0)
-	(chat.get("dismiss_button") as Button).pressed.emit()
+	_press_drop("Discard")
 	# The words on 04.
 	_tick()
 	var v: Dictionary = m.face_view(4)
 	var texts: String = _texts()
-	check(String(v["needs_label"]) == "skill tag:" and texts.contains("skill tag:"),
-		"04 names the stored skill tag without claiming it feeds that line (%s)" % texts.left(120))
-	check(String(v["hint"]).contains("movement") and texts.replace(" | ", " ").contains(String(v["hint"])) and not texts.contains("…"), "04 says what is recorded (%s)" % v["hint"])
+	check(v["needs_label"] == null and not texts.contains("skill tag:"),
+		"04 has no obsolete skill tag caption (%s)" % texts.left(120))
+	check(String(v["hint"]).contains("movement") and not texts.contains(String(v["hint"])), "04 keeps the recording explanation in chat (%s)" % v["hint"])
 	# Recording, with the label and hint added, everything still fits the face.
 	s.call("gesture", "face", {"do": "rec"})
 	_run(1.0, "wave")
 	var f: Control = s.get("cube").get("face")
 	var fr: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	var out_of: Array = (f.get("items") as Array).filter(func(it): return not fr.encloses(it["rect"]))
-	check(out_of.is_empty() and _texts().contains("Finish"), "04 recording at 1080 x 2408: every element inside the face %s" % str(out_of.slice(0, 2)))
+	check(out_of.is_empty() and m.face_view(4).phase == "recording", "04 recording at 1080 x 2408: every element inside the face %s" % str(out_of.slice(0, 2)))
 	s.call("gesture", "face", {"do": "teach_discard"})
 
 
@@ -259,9 +266,9 @@ func _brain_fold() -> void:
 	m.turn_until_ms = 0
 	m.go(8, 0)
 	m.tap_fold("Brain")
-	var items: Array = (m.face_view(8)["groups"] as Array).filter(func(g): return g["title"] == "Brain")[0]["items"]
+	var items: Array = m.face_view(8).map.cells
 	var present: bool = String(m.tick.packs.brain) == "present"
-	check(present and not items.any(func(it): return String(it.get("type", "")) == "act" and String(it.get("label", "")) == "Download"),
+	check(present and items.any(func(it): return it.key == "pack:brain" and it.status == "on" and it.get("start") == false),
 		"08 Brain: the pack is present -> no Download button (%s)" % str(m.tick.packs.brain))
 
 
@@ -275,3 +282,20 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+func _button(label: String) -> Dictionary:
+	for button: Dictionary in _chat().stream._buttons:
+		if button.label == label:
+			return button
+	return {}
+
+
+func _press_drop(label: String) -> void:
+	var stream = _chat().stream
+	var button: Dictionary = _button(label)
+	if button.is_empty():
+		check(false, "stream has " + label)
+		return
+	# The stream submits the current IME text before its Save action.
+	stream.drop_pressed.emit(button.id, label)

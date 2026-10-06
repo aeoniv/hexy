@@ -167,6 +167,7 @@ const CAMERA_PERMISSION: String = "android.permission.CAMERA"
 ## join in B13.
 const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION,
 	"sight": CAMERA_PERMISSION,
+	"notifications": "android.permission.POST_NOTIFICATIONS",
 	"mesh_advertise": "android.permission.BLUETOOTH_ADVERTISE",
 	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
 	"mesh_scan": "android.permission.BLUETOOTH_SCAN",

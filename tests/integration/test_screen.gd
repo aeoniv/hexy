@@ -228,6 +228,7 @@ func _test_dials(phone: Vector2) -> void:
 	check(rects.size() == 7, "dials: three rings, three labels and the handle are all it draws (%d)" % rects.size())
 	s.free()
 	var md = ScreenModel.new()
+	md.settings["teaching"] = ["dial"]  # These cases check readings after the lesson.
 	var tk: Dictionary = Fakes.nothing()
 	tk["dial_figures"] = {"me": null, "world": 5, "hexy": 12, "dials": {
 		"human": {"distance": null, "lines": [], "mask": null},
@@ -322,6 +323,7 @@ func _labels(n: Node) -> bool:
 
 func _test_gestures() -> void:
 	var m = ScreenModel.new()
+	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
 	var s: Control = _screen(m, SIZES[0])
@@ -534,6 +536,7 @@ func _test_face_drops() -> void:
 		s.free()
 	_test_card_identity()
 	await _test_join2_drops()
+	await _test_join3_drops()
 	var gated = ScreenModel.new()
 	gated._append_drop({"kind": "reading", "text": "one", "self": true}, 100)
 	gated._append_drop({"kind": "person", "text": "gated", "self": true}, 200)
@@ -550,6 +553,7 @@ func _feed(m: Object, fb: Object, t: int) -> void:
 func _test_backend() -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
+	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.ring = fb
 	_feed(m, fb, 0)
 	var hd: Dictionary = m.dials_view()[0]
@@ -582,6 +586,7 @@ func _test_real_ring() -> void:
 	var ring = Ring.new(RECEIPTS)
 	var out: Dictionary = ring.tick(7_000_000)
 	var m = ScreenModel.new()
+	m.settings["teaching"] = ["seat", "dial"]  # First-use lessons have separate host checks.
 	m.config = ring.config
 	m.ring = ring
 	m.update(out, 0)
@@ -695,6 +700,61 @@ class Join2Backend extends Fakes.FakeBackend:
 			calls.append([id, args])
 			return {"ok": true, "reason": ""}
 		return super.act(id, args)
+
+
+class Join3Backend extends Fakes.FakeBackend:
+	var refuse_birth: bool = true
+	func act(id: String, args: Dictionary) -> Dictionary:
+		if id in ["birth_set", "clear", "export"]:
+			calls.append([id, args.duplicate(true)])
+			return {"ok": id != "birth_set" or not refuse_birth, "reason": "birth fixture refusal" if id == "birth_set" and refuse_birth else "kept"}
+		return super.act(id, args)
+
+
+func _out_hit(s: Control, action: Dictionary) -> bool:
+	for hit: Dictionary in s.out.hits:
+		if hit.action == action:
+			var p: Vector2 = s.out.position - s.cube.position + hit.rect.get_center()
+			s.cube.press(p)
+			s.cube.release(p)
+			return true
+	return false
+
+
+func _test_join3_drops() -> void:
+	for sz in [Vector2(412, 840), Vector2(360, 740)]:
+		var m = ScreenModel.new()
+		var backend = Join3Backend.new()
+		m.ring = backend
+		m.update({"records": [{"name": "wave"}], "birth": null}, 0)
+		_at(m, 8)
+		var s = _screen(m, sz)
+		await process_frame
+		check(_out_hit(s, {"do": "group", "group": "Memory"}) and _out_hit(s, {"do": "cell", "key": "act:clear"}), "08 clear reached from scene map %s" % sz)
+		var clear: Dictionary = _stream_kind(s, "choice")
+		check(not clear.is_empty() and clear.text == "Clear all records?" and backend.calls.is_empty(), "08 clear waits for its stream confirmation %s" % sz)
+		s.chat.stream.drop_folded.emit(clear.id)
+		check(_stream_kind(s, "choice").is_empty(), "08 fold removes only the clear confirmation %s" % sz)
+		_out_hit(s, {"do": "cell", "key": "act:export"})
+		var export: Dictionary = _stream_kind(s, "choice")
+		check(not export.is_empty() and export.id != clear.id, "08 folded clear does not hide export %s" % sz)
+		check(_drop_button(s, export.id, "No") and _stream_kind(s, "choice").is_empty(), "08 export refusal removes its drop %s" % sz)
+		_out_hit(s, {"do": "cell", "key": "act:clear"})
+		clear = _stream_kind(s, "choice")
+		check(_drop_button(s, clear.id, "Yes") and backend.calls[-1][0] == "clear" and _stream_kind(s, "choice").is_empty(), "08 new clear confirmation acts once and leaves %s" % sz)
+		_out_hit(s, {"do": "back"})
+		_out_hit(s, {"do": "group", "group": "Dials"})
+		check(_out_hit(s, {"do": "cell", "key": "birth"}), "08 Birth reached through the scene host %s" % sz)
+		var birth: Dictionary = _stream_kind(s, "name")
+		await process_frame
+		check(not birth.is_empty() and s.chat.stream._field.visible, "08 birth field is hosted in its stream drop %s" % sz)
+		s.chat.stream._field.text = "2000-01-02 03:04 Z"
+		check(_drop_button(s, birth.id, "Save") and backend.calls[-1] == ["birth_set", {"date": "2000-01-02", "hour": "03:04", "place": "Z"}], "08 Save sends current birth field through the model %s" % sz)
+		check(not _stream_kind(s, "name").is_empty() and m.chat_line(Clock.now_ms()).text.contains("birth fixture refusal"), "08 refused birth says the act reason and waits %s" % sz)
+		backend.refuse_birth = false
+		s.gesture("send", "2000-01-02 03:04 Z")
+		check(_stream_kind(s, "name").is_empty() and backend.calls[-1][0] == "birth_set" and not backend.calls.any(func(c): return c[0] == "prompt"), "08 next chat text completes birth without becoming prompt %s" % sz)
+		s.free()
 
 func _test_join2_drops() -> void:
 	for sz in [Vector2(412, 840), Vector2(360, 740)]:

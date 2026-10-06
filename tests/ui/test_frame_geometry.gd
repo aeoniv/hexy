@@ -256,11 +256,12 @@ func _marks() -> void:
 	check(is_equal_approx(m["human"], 0.45) and is_equal_approx(m["hexy"], 1.0), "(4, margin 0) / (4, margin 1): 0.45 / 1")
 	m = Frame.seat_marks(vote.call(3, 0.3), vote.call(7, 0.34))
 	check(is_equal_approx(m["human"], 0.615) and is_equal_approx(m["hexy"], 0.637), "(3, .3) / (7, .34): 0.615 / 0.637")
-	var cases: Array = [[0.0, 0.45], [0.5, 0.725], [1.0, 1.0], [-1.0, 0.45], [2.0, 1.0], [NAN, 0.45]]
+	var cases: Array = [[0.0, 0.45], [0.5, 0.725], [1.0, 1.0], [-1.0, 0.45], [2.0, 1.0]]
 	var ok: bool = true
 	for c: Array in cases:
 		ok = ok and is_equal_approx(float(Frame.seat_marks(vote.call(3, c[0]), null)["human"]), c[1])
-	check(ok, "margins 0, .5, 1, -1, 2, NaN give .45, .725, 1, .45, 1, .45")
+	check(ok, "finite margins clamp to the drawn range")
+	check(Frame.seat_marks(vote.call(3, NAN), null).human == null, "NaN margin is absent")
 	var bad: Array = [{"seat": 0, "margin": 1.0}, {"seat": 0, "margin": 1.0, "present": false},
 		{"seat": 0, "margin": 1.0, "present": "true"}, {"seat": 8, "margin": 1.0, "present": true},
 		{"margin": 1.0, "present": true}, "seat 0", 3]

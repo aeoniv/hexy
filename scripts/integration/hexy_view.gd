@@ -50,6 +50,7 @@ func _ready() -> void:
 	timer.autostart = true
 	timer.timeout.connect(step)
 	add_child(timer)
+	if OS.has_feature("debug") and FileAccess.file_exists("user://keep_probe"): add_child(load("res://scripts/integration/keep_probe.gd").new())
 
 
 func _exit_tree() -> void:
