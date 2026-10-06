@@ -1,5 +1,6 @@
 class_name Senses
 extends Node
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 ## THE SIXTEEN, AND THE TWO ELECTIONS THEY HOLD.
 ##
@@ -580,16 +581,21 @@ static func _one_hot(index: int) -> Array[float]:
 func telemetry_from_input() -> Dictionary:
 	var t: Dictionary = {}
 
-	var acc: Vector3 = Input.get_accelerometer()
+	# (B13 slice 2) Through the one seam: off screen the keep service's sample,
+	# null when it is absent or stale (the key is then left out, as a zero is).
+	var acc_v: Variant = MotionSeam.accelerometer()
+	var acc: Vector3 = acc_v if acc_v is Vector3 else Vector3.ZERO
 	if acc.length_squared() > 0.01:
 		t["accel"] = acc
-	var grav: Vector3 = Input.get_gravity()
+	var grav_v: Variant = MotionSeam.gravity()
+	var grav: Vector3 = grav_v if grav_v is Vector3 else Vector3.ZERO
 	if grav.length_squared() > 0.01:
 		t["gravity"] = grav
-	var gyro: Vector3 = Input.get_gyroscope()
-	if gyro.length_squared() > 0.000001:
-		t["gyro"] = gyro
-	var mag: Vector3 = Input.get_magnetometer()
+	var gyro_v: Variant = MotionSeam.gyroscope()
+	if gyro_v is Vector3 and (gyro_v as Vector3).length_squared() > 0.000001:
+		t["gyro"] = gyro_v
+	var mag_v: Variant = MotionSeam.magnetometer()
+	var mag: Vector3 = mag_v if mag_v is Vector3 else Vector3.ZERO
 	if mag.length_squared() > 0.01:
 		t["magnet"] = mag
 		## B2 -- ONE HEADING FORMULA: Geo's tilt-compensated azimuth, the same

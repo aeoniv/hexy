@@ -7,9 +7,11 @@ import sys
 from decimal import Decimal
 
 PACKAGE = "app.ix64.hexy.port"
-KINDS = ("svc", "loop", "thread", "signal", "poll")
+KINDS = ("svc", "loop", "thread", "signal", "poll", "tick", "sense", "mesh")
+SENSORS = ("accelerometer", "gyroscope", "magnetometer", "gravity")
 TAG = re.compile(r"^\s*(\d+\.\d+)\s+.*?\b[IWEDV]\s+HexyKeep\s*:\s*(.*)$")
-SAMPLE = re.compile(r"^(svc|loop|thread|signal|poll) count=\d+ wall_ms=(\d+)\b")
+SAMPLE = re.compile(r"^(svc|loop|thread|signal|poll|tick|sense|mesh|axes) count=\d+ wall_ms=(\d+)\b(.*)$")
+FIELD = re.compile(r"(\w+)=(\S+)")
 NOTICE_ID = re.compile(r"\bid=64013\b")
 NOTICE_PACKAGE = re.compile(r"(?:^|\s)pkg=" + re.escape(PACKAGE) + r"(?=[\s,)])")
 SERVICE_RECORD = re.compile(r"ServiceRecord\{[^\n]*\s" + re.escape(PACKAGE)
@@ -23,6 +25,7 @@ def _ms(epoch: str) -> int:
 def report(logcat: str, notification: str, services: str, run: str) -> str:
     home = end = None
     samples = {kind: [] for kind in KINDS}
+    details = {kind: [] for kind in (*KINDS, "axes")}
     for line in logcat.splitlines():
         match = TAG.match(line)
         if not match:
@@ -35,7 +38,9 @@ def report(logcat: str, notification: str, services: str, run: str) -> str:
         else:
             sample = SAMPLE.match(message)
             if sample:
-                samples[sample[1]].append(int(sample[2]))
+                if sample[1] in samples:
+                    samples[sample[1]].append(int(sample[2]))
+                details[sample[1]].append((int(sample[2]), dict(FIELD.findall(sample[3]))))
     if home is None or end is None or end <= home:
         raise ValueError("matching HexyKeep home/end markers missing or out of order")
 
@@ -52,6 +57,8 @@ def report(logcat: str, notification: str, services: str, run: str) -> str:
         edges = [home, *stamps, end]
         gap = max(b - a for a, b in zip(edges, edges[1:])) / 1000
         out.append(f"{kind}: per minute={counts} largest gap={gap:.3f}s")
+    out += _sense_lines(details["sense"], home, end) + _mesh_lines(details["mesh"], home, end)
+    out += _axes_lines(details["axes"], home)
 
     # NotificationRecord headers in the active Notification List only.
     active = False
@@ -67,6 +74,44 @@ def report(logcat: str, notification: str, services: str, run: str) -> str:
     out += ["notification posted: " + ("yes" if posted else "no"),
             "service listed: " + ("yes" if listed else "no")]
     return "\n".join(out)
+
+
+def _sense_lines(rows: list, home: int, end: int) -> list:
+    """Per sensor off screen: seconds present, the largest age, seconds changed."""
+    inside = [fields for stamp, fields in rows if home <= stamp < end]
+    out = []
+    for name in SENSORS:
+        states = [fields.get(name, "absent") for fields in inside]
+        present = [st for st in states if st.startswith("present")]
+        ages = [int(m[1]) for st in present for m in [re.search(r"age=(\d+)", st)] if m]
+        changed = sum(1 for st in present if "changed=1" in st)
+        out.append(f"sense {name}: present {len(present)}/{len(states)}s"
+                   f" largest age={str(max(ages)) + 'ms' if ages else 'absent'} changed {changed}s")
+    return out
+
+
+def _mesh_lines(rows: list, home: int, end: int) -> list:
+    """Off screen: seconds with advertising and discovery up, the linked Hexys' range."""
+    inside = [fields for stamp, fields in rows if home <= stamp < end and "advertising" in fields]
+    if not inside:
+        return ["mesh radios: absent"]
+    adv = sum(1 for f in inside if f.get("advertising") == "1")
+    disc = sum(1 for f in inside if f.get("discovery") == "1")
+    peers = [int(f["peers"]) for f in inside if f.get("peers", "").isdigit()]
+    linked = f"{min(peers)}..{max(peers)}" if peers else "absent"
+    return [f"mesh radios: advertising up {adv}/{len(inside)}s discovery up {disc}/{len(inside)}s"
+            f" linked {linked}"]
+
+
+def _axes_lines(rows: list, home: int) -> list:
+    """On screen before HOME: per sensor the largest engine-vs-native difference."""
+    before = [fields for stamp, fields in rows if stamp < home]
+    out = []
+    for name in SENSORS:
+        vals = [float(f[name]) for f in before if re.fullmatch(r"[0-9.eE+-]+", f.get(name, ""))]
+        out.append(f"axes {name}: largest difference="
+                   + (f"{max(vals):.4f} over {len(vals)} samples" if vals else "absent"))
+    return out
 
 
 def self_test() -> None:
@@ -86,6 +131,14 @@ def self_test() -> None:
         "225.249 I HexyKeep: svc count=6 wall_ms=225249",
         "225.250 I HexyKeep: mark end run=case",
         "225.250 I HexyKeep: svc count=7 wall_ms=225250",
+        "95.000 I HexyKeep: axes count=1 wall_ms=95000 accelerometer=0.0200 gyroscope=0.0010 magnetometer=absent gravity=0.0100",
+        "96.000 I HexyKeep: axes count=2 wall_ms=96000 accelerometer=0.0500 gyroscope=0.0000 magnetometer=absent gravity=0.0300",
+        "101.000 I HexyKeep: tick count=1 wall_ms=101000 clock_ms=5000",
+        "102.000 I HexyKeep: tick count=2 wall_ms=102000 clock_ms=6000",
+        "101.000 I HexyKeep: sense count=1 wall_ms=101000 accelerometer=present:age=120:changed=1 gyroscope=present:age=900:changed=0 magnetometer=absent gravity=present:age=80:changed=1",
+        "102.000 I HexyKeep: sense count=2 wall_ms=102000 accelerometer=present:age=300:changed=0 gyroscope=absent magnetometer=absent gravity=present:age=60:changed=1",
+        "101.000 I HexyKeep: mesh count=1 wall_ms=101000 advertising=1 discovery=1 peers=0",
+        "102.000 I HexyKeep: mesh count=2 wall_ms=102000 advertising=1 discovery=0 peers=2",
     ])
     notice = "Notification List:\n  NotificationRecord(0x1 pkg=app.ix64.hexy.port id=64013)\n"
     service = "ServiceRecord{a u0 app.ix64.hexy.port/com.ix64.hexy.mnn.HexyKeepService}\n"
@@ -97,6 +150,16 @@ def self_test() -> None:
     assert "signal: per minute=[1, 0, 0]" in result
     assert "poll: per minute=[1, 0, 0]" in result
     assert "notification posted: yes" in result and "service listed: yes" in result
+    assert "tick: per minute=[2, 0, 0]" in result
+    assert "sense: per minute=[2, 0, 0]" in result
+    assert "sense accelerometer: present 2/2s largest age=300ms changed 1s" in result
+    assert "sense gyroscope: present 1/2s largest age=900ms changed 0s" in result
+    assert "sense magnetometer: present 0/2s largest age=absent changed 0s" in result
+    assert "mesh radios: advertising up 2/2s discovery up 1/2s linked 0..2" in result
+    assert "axes accelerometer: largest difference=0.0500 over 2 samples" in result
+    assert "axes magnetometer: largest difference=absent" in result
+    assert "mesh radios: absent" in report("\n".join(l for l in log.splitlines() if "mesh count" not in l),
+                                           notice, service, run)
     assert "notification posted: no" in report(log, "Snoozed:\n  " + notice.splitlines()[1], service, run)
     assert "notification posted: no" in report(log,
         "Notification List:\nOther Section:\n  " + notice.splitlines()[1], service, run)

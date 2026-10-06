@@ -23,7 +23,7 @@ static func write_json(path: String, data: Variant) -> bool:
 	if dir != "" and DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir)) != OK:
 		return false
 
-	var text := JSON.stringify(data, "  ")
+	var text := JSON.stringify(data, "  ", true, true)
 	var tmp_path := "%s.tmp" % path
 	var abs_tmp := ProjectSettings.globalize_path(tmp_path)
 

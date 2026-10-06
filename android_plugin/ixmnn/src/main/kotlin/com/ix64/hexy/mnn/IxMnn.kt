@@ -1257,6 +1257,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		val missing = HexyKeepService.missingGrants(act)
 		if (missing.isNotEmpty()) {
 			Log.w("HexyKeep", "service not started; missing grants: ${missing.joinToString()}")
+			// The probe's own line shape (kind count wall_ms detail), so the report reads the refusal.
+			Log.i("HexyKeep", "refusal count=0 wall_ms=${System.currentTimeMillis()} missing_grants=${missing.joinToString()}")
 			return 0
 		}
 		val present = keepRun.get()
@@ -1268,6 +1270,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			HexyKeepService.start(act).also { keepRun.set(it) }
 		} catch (e: Exception) {
 			Log.e("HexyKeep", "service start request failed", e)
+			// API 34+: a connectedDevice start without its prerequisite throws SecurityException here.
+			Log.i("HexyKeep", "refusal count=0 wall_ms=${System.currentTimeMillis()} start_failed=${e.javaClass.simpleName}")
 			0
 		}
 	}
@@ -1284,6 +1288,15 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 
 	@UsedByGodot
 	fun keep_count(): Int = HexyKeepService.count()
+
+	/**
+	 * (B13 slice 2) The keep service's latest motion and compass samples, in the
+	 * engine's units, axes and signs, each with its age: a JSON object
+	 * {"accelerometer"|"gyroscope"|"magnetometer"|"gravity": {x, y, z, age_ms}};
+	 * a sensor not read now is left out ("{}" while the service is stopped).
+	 */
+	@UsedByGodot
+	fun keep_sensors(): String = HexyKeepService.sensorsJson()
 
 	@UsedByGodot
 	fun keep_probe_log(kind: String, count: Int, wallMs: Long, detail: String) {

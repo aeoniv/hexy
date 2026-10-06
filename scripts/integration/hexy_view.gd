@@ -16,12 +16,100 @@ const BUNDLED_PACK_DIR: String = "res://packs/" + FlyConnectomeScript.PACK_DIR_N
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "connection"]
+const KeepAdapterScript = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
+const HandIns = preload("res://scripts/integration/hand_ins.gd")
+const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 
 var ring = null
 var model = null
 var screen: Control = null
 var last: Dictionary = {}
 var creature_stage: SubViewport = null
+## (B13 slice 2) HEXY LIVES OFF SCREEN. The keep service's beat (once a second,
+## delivered on the main thread while the engine's loop is stopped) ticks the
+## ring off screen; the Timer below ticks it on screen. Who ticks is decided by
+## the one clock in [Driver]; nothing is drawn off screen.
+var keep: IxKeepAdapter = null
+var driver: Driver = Driver.new()
+## The acts sensed on off-screen ticks, handed to the model at the first
+## on-screen tick (its chat says each, as it would have).
+var _off_sensed: Array = []
+## Ring ticks made off screen since launch (the debug probe reads it).
+var off_ticks: int = 0
+
+
+## WHO TICKS THE RING, by the one clock (no flag that can stick):
+##   - a tick within SAME_INSTANT_MS of a beat's tick is refused, so the loop
+##     and the beat never both tick one instant, and the loop's first frame
+##     after a return does not double a tick the beat just made;
+##   - a beat ticks only while the loop's last tick is older than
+##     LOOP_ALIVE_MS: the loop is not running (off screen). On screen the loop
+##     ticks every second, so a beat does nothing; on return the loop's first
+##     tick takes over at once.
+## It also holds the mesh's radios for a run (on at the run's first beat, off
+## when the run stops; never asked when no beat came: the service did not
+## start) and decides the one line said when the notification was refused.
+class Driver:
+	extends RefCounted
+	const SAME_INSTANT_MS: int = 500
+	const LOOP_ALIVE_MS: int = 1500
+	## Android 13 (API 33) asks for the notification; earlier it is not asked.
+	const NOTICE_API: int = 13
+	const REFUSED_LINE: String = "Hexy kept running off screen without its notification: notifications are off for Hexy."
+	## (on: bool) -> Variant: the mesh plugin's keep door (MeshPeer.keep_radios);
+	## null back: no plugin, nothing held.
+	var radios: Callable = Callable()
+	var last_ms: int = -1
+	var loop_ms: int = -1
+	## The last tick a beat made (the loop yields to it within SAME_INSTANT_MS;
+	## loop after loop always ticks: the Timer, or a test's own step()).
+	var beat_ms: int = -1
+	var kept: bool = false
+	## A beat came since the last on-screen tick (the service ran off screen).
+	var ran_off: bool = false
+	var _said: bool = false
+
+	## The loop's tick at `now_ms`: whether it ticks the ring.
+	func admit_loop(now_ms: int) -> bool:
+		loop_ms = now_ms
+		if beat_ms >= 0 and now_ms - beat_ms < SAME_INSTANT_MS:
+			return false
+		last_ms = now_ms
+		return true
+
+	## A beat of the current run at `now_ms`: whether it ticks the ring.
+	func admit_beat(now_ms: int) -> bool:
+		ran_off = true
+		if not kept and radios.is_valid():
+			kept = radios.call(true) != null
+		if loop_ms >= 0 and now_ms - loop_ms < LOOP_ALIVE_MS:
+			return false
+		if last_ms >= 0 and now_ms - last_ms < SAME_INSTANT_MS:
+			return false
+		last_ms = now_ms
+		beat_ms = now_ms
+		return true
+
+	## The run stopped (return to the screen, or a stop): the radios go back.
+	func stopped() -> void:
+		if kept and radios.is_valid():
+			radios.call(false)
+		kept = false
+
+	## At each on-screen tick: the notification's state ("granted", "denied",
+	## ...; null when not asked on this Android) -> the line to say, or "". Said
+	## once at the first return after a run with it refused, and again only
+	## after the answer changed and was refused again.
+	func notice(state: Variant) -> String:
+		var ran: bool = ran_off
+		ran_off = false
+		if state != "denied":
+			_said = false
+			return ""
+		if not ran or _said:
+			return ""
+		_said = true
+		return REFUSED_LINE
 
 
 func _ready() -> void:
@@ -50,10 +138,58 @@ func _ready() -> void:
 	timer.autostart = true
 	timer.timeout.connect(step)
 	add_child(timer)
+	keep = KeepAdapterScript.new()
+	if keep.open():
+		keep.beat.connect(_on_beat)
+	else:
+		keep = null
+	driver.radios = Callable(MeshPeerScript, "keep_radios")
 	if OS.has_feature("debug") and FileAccess.file_exists("user://keep_probe"): add_child(load("res://scripts/integration/keep_probe.gd").new())
 
 
+## The activity leaves the screen: the readings come from the service's
+## samples, the run starts (the plugin started it natively too: the same run).
+## It returns: the engine's readings again, the run stops, the radios go back.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_APPLICATION_PAUSED:
+		HandIns.screen(true)
+		if keep != null:
+			keep.start()
+	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		HandIns.screen(false)
+		if keep != null:
+			keep.stop()
+		driver.stopped()
+		step()
+
+
+## A beat of the current run (the adapter drops a stopped or older run's).
+func _on_beat(_count: int) -> void:
+	if ring == null:
+		return
+	var now: int = ring.clock_ms()
+	if driver.admit_beat(now):
+		beat_step(now)
+
+
+## THE OFF-SCREEN TICK: the ring only. Nothing is drawn and the model is not
+## updated (its labels, faces and readout are the screen's); what the model
+## must know on return it reads from the ring at its first on-screen tick (the
+## stream's gate and the hourly marks live in the ring and the stream's own
+## instants), and the acts sensed meanwhile are handed to it then.
+func beat_step(now: int) -> void:
+	if ring == null or (model != null and model.saving_now()):
+		return
+	var t: Dictionary = ring.tick(now)
+	off_ticks += 1
+	_off_sensed.append_array(t.get("sensed", []) as Array)
+
+
 func _exit_tree() -> void:
+	driver.stopped()
+	if keep != null:
+		keep.stop()
+		keep.close()
 	if model != null:
 		model.finish_save()
 	if ring != null:
@@ -72,8 +208,17 @@ func step() -> void:
 	if model != null and model.saving_now():
 		return
 	var now: int = ring.clock_ms()
+	if not driver.admit_loop(now):
+		return
 	last = ring.tick(now)
+	if not _off_sensed.is_empty():
+		last = last.duplicate()
+		last["sensed"] = _off_sensed + (last.get("sensed", []) as Array)
+		_off_sensed = []
 	model.update(last, now)
+	var line: String = driver.notice(notice_state(last))
+	if line != "":
+		model.say(line, now)
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
@@ -88,6 +233,14 @@ func _match_completed(result: Dictionary) -> void:
 	if model != null:
 		model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [String(result.peer),
 			int(result.sun_figure_distance), int(result.sun_line_distance)], ring.clock_ms())
+
+
+## The notification's state on this phone, from the tick's permissions (the
+## door Allow all reads); null below Android 13, where it is never asked.
+static func notice_state(tick: Dictionary) -> Variant:
+	if not OS.has_feature("android") or int(OS.get_version().get_slice(".", 0)) < Driver.NOTICE_API:
+		return null
+	return (tick.get("permissions", {}) as Dictionary).get("notifications")
 
 
 ## 08 Leave · Close: the app closes; the ring is closed on exit.

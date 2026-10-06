@@ -39,6 +39,7 @@ extends Node
 ##       and no timer reading one. It is kept so the add-on has somewhere to put
 ##       the fix, and so `fix()` can hand it to whatever computes a declination.
 
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 signal heading_changed(deg: float)
 signal accuracy_changed(level: int)
 signal pose_changed(pose: String)
@@ -75,7 +76,10 @@ var _grav := Vector3.ZERO
 
 
 func _process(_delta: float) -> void:
-	step(Input.get_magnetometer(), Input.get_gravity())
+	var mag: Variant = MotionSeam.magnetometer()
+	var grav: Variant = MotionSeam.gravity()
+	if mag is Vector3 and grav is Vector3:
+		step(mag, grav)
 
 
 ## ONE FRAME OF SENSOR, HAND-FED. `_process` calls it with Godot's vectors; a
