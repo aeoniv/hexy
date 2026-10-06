@@ -88,6 +88,10 @@ class HexyKeepService : Service(), SensorEventListener {
                     n++
                 }
             }
+            luxSample?.let {
+                out.put("lux", JSONObject().put("value", it[0])
+                    .put("age_ms", ((now - it[1].toLong()) / 1_000_000L).coerceAtLeast(0L)))
+            }
             return out.toString()
         }
         fun rowCount(): Int = synchronized(rows) { rows.size }
@@ -97,12 +101,16 @@ class HexyKeepService : Service(), SensorEventListener {
             Sensor.TYPE_GYROSCOPE to "gyroscope",
             Sensor.TYPE_MAGNETIC_FIELD to "magnetometer",
             Sensor.TYPE_GRAVITY to "gravity")
+        /** (rk1) The light sensor's latest value, lux, and its boot-clock ns; null before any. */
+        @Volatile private var luxSample: DoubleArray? = null
         /** name -> [x, y, z, boot-clock ns], already in the engine's frame. */
         private val samples = java.util.concurrent.ConcurrentHashMap<String, DoubleArray>()
         /**
          * The latest sample of each sensor the service reads now, with its age:
          * {"accelerometer": {"x", "y", "z", "age_ms"}, ...}. A sensor not read
          * (the phone lacks it, the service is stopped, no sample yet) is left out.
+         * (rk1) Plus "lux": {"value", "age_ms"} from the light sensor, the same
+         * rule (left out with no light sensor or no event yet).
          */
         fun sensorsJson(): String {
             val now = SystemClock.elapsedRealtimeNanos()
@@ -189,6 +197,10 @@ class HexyKeepService : Service(), SensorEventListener {
             val sensor = manager.getDefaultSensor(type) ?: continue
             manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
         }
+        // (rk1) The light sensor too (on change; absent on a phone without one).
+        manager.getDefaultSensor(Sensor.TYPE_LIGHT)?.let {
+            manager.registerListener(this, it, SensorManager.SENSOR_DELAY_NORMAL)
+        }
     }
 
     /** Unregister and forget every sample: a stopped service holds no reading. */
@@ -196,9 +208,14 @@ class HexyKeepService : Service(), SensorEventListener {
         sensorManager?.unregisterListener(this)
         sensorManager = null
         samples.clear()
+        luxSample = null
     }
 
     override fun onSensorChanged(event: SensorEvent) {
+        if (event.sensor.type == Sensor.TYPE_LIGHT) {
+            if (event.values.isNotEmpty()) luxSample = doubleArrayOf(event.values[0].toDouble(), SystemClock.elapsedRealtimeNanos().toDouble())
+            return
+        }
         val name = SENSORS[event.sensor.type] ?: return
         if (event.values.size < 3) return
         val v = engineAxes(event.sensor.type, event.values, keepDisplay?.rotation ?: Surface.ROTATION_0)

@@ -118,7 +118,56 @@ func _initialize() -> void:
 	Clock.use(null)
 	senses.free()
 	off.free()
+	_days()
 	quit(1 if failed else 0)
+
+
+## (rk1) The day's count: steps read are counted into the day handed in; the
+## usual is the median of the last 7 full days, absent under 3; the counts
+## persist through the journal's road and come back; the tick's steps carry them.
+func _days() -> void:
+	var d = Steps.new()
+	check(d.day_reading("2026-10-06") == {"today": 0, "usual": null}, "days: no step yet: today 0, no usual")
+	check(d.day_reading("") == {"today": null, "usual": null}, "days: no day known: both absent")
+	_walk(d, 120, 62, 10000, 0)
+	var n: int = d.count_into("2026-10-06")
+	check(n > 10 and d.count_into("2026-10-06") == 0 and int(d.day_reading("2026-10-06")["today"]) == n,
+		"days: the steps read are counted once (%d)" % n)
+	d.load_days({"2026-10-03": 4000, "2026-10-04": 6000, "bad": 3, "2026-10-05": -1})
+	check(d.day_reading("2026-10-06")["usual"] == null, "days: two full days: no usual yet")
+	d.load_days({"2026-09-27": 100, "2026-09-28": 9000, "2026-09-29": 1000, "2026-09-30": 2000,
+		"2026-10-01": 3000, "2026-10-02": 4000, "2026-10-03": 5000, "2026-10-04": 8000, "2026-10-06": 50})
+	var r: Dictionary = d.day_reading("2026-10-06")
+	check(r["today"] == 50 and not d.days().has("2026-09-27"), "days: today, at most 8 days kept (%s)" % str(r))
+	check(float(r["usual"]) == 4000.0, "days: the oldest of 8 earlier days is outside the 7")
+	d.load_days({"2026-10-01": 1000, "2026-10-02": 3000, "2026-10-03": 2000, "2026-10-04": 6000})
+	check(float(d.day_reading("2026-10-06")["usual"]) == 2500.0, "days: an even count of days: the mean of the middle two")
+	# Through the senses, persisted and read back.
+	var clock: Clock = Clock.fake(1000)
+	Clock.use(clock)
+	MotionSeam.sample_source = Callable()
+	HandIns.screen(false)
+	var path: String = "user://rk1_test/steps_days.json"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(path))
+	var a = SensesScript.new()
+	a.steps_days_path = path
+	for i in range(200):
+		Input.set_accelerometer(Vector3(0, 0, 9.80665 + 3.0 * sin(float(i * 62) / 1000.0 * 4.0 * PI)))
+		clock.advance_ms(62)
+		a.telemetry_from_input()
+	var sr: Dictionary = a.steps_reading()
+	check(sr.get("today") != null and int(sr["today"]) > 10 and sr.has("usual") and sr["usual"] == null,
+		"senses: the tick's steps carry today (%s) and an absent usual" % str(sr.get("today")))
+	check(FileAccess.file_exists(path), "senses: the day's count is written through the journal's road")
+	var b = SensesScript.new()
+	b.steps_days_path = path
+	Input.set_accelerometer(Vector3.ZERO)
+	clock.advance_ms(62)
+	b.telemetry_from_input()
+	check(b.steps_reading().get("today") != null and int(b.steps_reading()["today"]) >= 1, "senses: the count comes back from disk")
+	a.free()
+	b.free()
+	Clock.use(null)
 
 
 ## A walk: `spm` steps a minute, one sine per step, amplitude 3 m/s^2 over

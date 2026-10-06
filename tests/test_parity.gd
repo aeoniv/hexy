@@ -180,6 +180,7 @@ const OWN: PackedStringArray = [
 	# (dl1) the dials as readings
 	"res://tests/ui/test_dials_band.gd",
 	"res://tests/logic/test_dial_readings.gd",
+	"res://tests/senses/test_ixmnn_adapter.gd",
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",
 	"res://tests/integration/test_frame_model.gd",
