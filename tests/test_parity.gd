@@ -108,6 +108,7 @@ const OWN: PackedStringArray = [
 	"res://tests/android/test_android_manifest.gd",
 	"res://tests/android/test_manifest_patch.gd",
 	"res://tests/android/test_aar_preflight.gd",
+	"res://tests/android/test_release_preset.gd",
 	"res://tests/android/test_version_stamp.gd",
 	"res://tests/android/test_plugin_versions.gd",
 	"res://tests/android/test_apk_pack.gd",

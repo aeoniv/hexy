@@ -38,7 +38,7 @@ func _initialize() -> void:
 		for k in cfg.get_section_keys(sec):
 			if k.begins_with("plugins/"):
 				own = true
-		_check(not own or cfg.get_section_keys(dbg).filter(func(k): return k.begins_with("plugins/")) == cfg.get_section_keys(rel).filter(func(k): return k.begins_with("plugins/")), "plugins agree in " + sec)
+		_check(not own or Array(cfg.get_section_keys(dbg)).filter(func(k): return k.begins_with("plugins/")) == Array(cfg.get_section_keys(rel)).filter(func(k): return k.begins_with("plugins/")), "plugins agree in " + sec)
 	# release: bundle, no debug keystore, signed from the environment only
 	_check(int(cfg.get_value(rel, "gradle_build/export_format", 0)) == 1, "release exports an AAB")
 	_check(String(cfg.get_value("preset.1", "export_path", "")).ends_with(".aab"), "release export path is .aab")
