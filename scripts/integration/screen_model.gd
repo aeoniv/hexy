@@ -1079,10 +1079,23 @@ func chips_now() -> Array:
 	return out
 
 
-## (cr2) The motion sense reads now: the tick's body signal (index 2) holds a value.
+## (cr2) The motion sense read within the last second: the tick's body signal
+## (index 2) holds a value stamped (at_ms) no older than CAST_NOISE_MS before
+## the tick's time_ms -- the same window cast_tapped reads its motion rows in
+## (tick_time.gd NOISE_MS), so the chip shows only when the tap would cast.
+const CAST_NOISE_MS: int = 1000
+
+
 func _body_live() -> bool:
 	var sig: Array = _list("human_signals")
-	return sig.size() > 2 and sig[2] is Dictionary and (sig[2] as Dictionary).has("value") and (sig[2] as Dictionary).get("value") != null
+	if not (sig.size() > 2 and sig[2] is Dictionary):
+		return false
+	var b: Dictionary = sig[2]
+	var now: Variant = tick.get("time_ms")
+	var at: Variant = b.get("at_ms")
+	if b.get("value") == null or not (now is int or now is float) or not (at is int or at is float):
+		return false
+	return int(now) - int(at) <= CAST_NOISE_MS and int(now) >= int(at)
 
 
 ## (ch2) chips_now read once per tick (update() forgets it), not per refresh.

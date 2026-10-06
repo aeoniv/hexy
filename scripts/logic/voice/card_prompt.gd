@@ -342,18 +342,28 @@ static func acts_line(possible: Array) -> String:
 	return "acts now: " + ", ".join(ids) + "; after the sentence write act: one of them, or act: none"
 
 
-## Where the act part of a reply begins ("act:" as a word, any case), -1 none.
+## Where the act part of a reply begins, -1 none: only the LAST "act:" (as a
+## word, any case), and only when one single token follows it to the end. A
+## mid-sentence "act:" ("Let's act: now") is words, never cut: the part
+## opens the reply or a line, or follows a sentence's end.
 static func _act_at(text: String) -> int:
 	var low: String = text.to_lower()
-	var from: int = 0
-	while true:
-		var i: int = low.find("act:", from)
-		if i < 0:
+	var i: int = low.rfind("act:")
+	if i < 0 or (i > 0 and _is_word_char(low.unicode_at(i - 1))):
+		return -1
+	var rest: String = text.substr(i + 4).strip_edges()
+	if rest == "" or rest.contains(" ") or rest.contains("
+") or rest.contains("	"):
+		return -1
+	# It opens the reply, a line, or follows a finished sentence ("... . act: x").
+	var before: String = text.substr(0, i).strip_edges(false, true)
+	if before != "" and not before.ends_with("
+") and not text.substr(0, i).ends_with("
+"):
+		var last: String = before.substr(before.length() - 1)
+		if not (last in [".", "!", "?", "。"]):
 			return -1
-		if i == 0 or not _is_word_char(low.unicode_at(i - 1)):
-			return i
-		from = i + 4
-	return -1
+	return i
 
 
 static func _is_word_char(c: int) -> bool:

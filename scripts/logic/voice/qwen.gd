@@ -605,7 +605,10 @@ func _on_done(text: String) -> void:
 		fell_back = true
 		act = ""
 	out = clip(out)
-	_reply = {"text": out.strip_edges(), "act": act, "card": card}
+	# A thought is no answer: it never overwrites the answer's proposal (a
+	# thought finishing before the next tick would drop the answer's chip).
+	if not _ask_is_thought:
+		_reply = {"text": out.strip_edges(), "act": act, "card": card}
 	var obsolete_thought: bool = _ask_is_thought and _figure_key() != _ask_figure_key
 	if obsolete_thought:
 		_owe(0)

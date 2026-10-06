@@ -72,6 +72,9 @@ func _road() -> void:
 	check(CardPromptScript.reply_act("Go. act: leave", []) == "", "nothing possible: none")
 	check(CardPromptScript.reply_act("My contact: leave", possible) == "", "a word ending in act is not the act part")
 	check(CardPromptScript.strip_act("Rest a while. act: leave") == "Rest a while.", "the words lose the act part")
+	check(CardPromptScript.strip_act("Let's act: now and rest.") == "Let's act: now and rest.", "(fix) a mid-sentence act: keeps the sentence whole")
+	check(CardPromptScript.strip_act("Let's act: now") == "Let's act: now" and CardPromptScript.reply_act("Let's act: leave", possible) == "", "(fix) Let's act: now names no act in the set")
+	check(CardPromptScript.reply_act("Let's act: now. act: leave", possible) == "leave" and CardPromptScript.strip_act("Let's act: now. act: leave") == "Let's act: now.", "(fix) only the last act: counts")
 	var line: String = CardPromptScript.acts_line(possible)
 	check(line.contains("leave") and not line.contains("[") and not line.contains("{"), "the prompt's acts part names the set, no bracket")
 	check(CardPromptScript.acts_line([]) == "", "no act possible: no acts part")
@@ -120,6 +123,12 @@ func _with_model() -> void:
 	check(not b.is_empty(), "the answer is said without its act part")
 	var chips: Array = (b.get("chips", []) as Array).filter(func(c): return String(c.label) == "leave" and c.live)
 	check(chips.size() == 1, "the proposed act is a chip on the answer's bubble (%s)" % str(b))
+	# (fix) A thought finishing after the answer, before the next tick, keeps the chip.
+	var q = ring.qwen
+	q._busy = false
+	q.ask(Qwen.THOUGHT_QUESTION, true)
+	stand.answer("A quiet thought.")
+	check(q.proposed_act("Rest a while.") == "leave", "(fix) a thought finishing after an answer keeps its proposal")
 	check(m.chat_view(t0 + 30).bubbles.all(func(x): return not String(x.text).contains("act:")), "no act part in any bubble")
 	if FileAccess.file_exists(ActionsScript.leave_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(ActionsScript.leave_path))
@@ -198,7 +207,11 @@ func _conditions() -> void:
 	tk["X"] = 21
 	m.update(tk, 1100)
 	check(not m.chips_now().any(func(c): return String(c.key) == "cast"), "a figure, no motion: no cast")
-	tk["human_signals"] = [null, null, {"value": 0.3, "source": "imu"}, null, null, null]
+	tk["time_ms"] = 1200
+	tk["human_signals"] = [null, null, {"value": 0.3, "source": "imu", "at_ms": 1200 - 5000}, null, null, null]
+	m.update(tk, 1200)
+	check(not m.chips_now().any(func(c): return String(c.key) == "cast"), "(fix) a 5 s old body signal: no cast")
+	tk["human_signals"] = [null, null, {"value": 0.3, "source": "imu", "at_ms": 1200 - 400}, null, null, null]
 	m.update(tk, 1200)
 	check(m.chips_now().any(func(c): return String(c.key) == "cast" and String(c.act) == "cast"), "a figure and motion: cast")
 	var no_tick: Dictionary = tk.duplicate()
