@@ -120,7 +120,10 @@ func _initialize() -> void:
 		mesh.air = air
 		var host := Host.new()
 		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), host)
-		var ph: Dictionary = {"mesh": mesh, "host": host, "hold": hold, "said": [], "seen": {}, "buzz": []}
+		var ph: Dictionary = {"mesh": mesh, "host": host, "hold": hold, "said": [], "seen": {}, "buzz": [], "voiced": []}
+		hold.voice = func(line: String) -> bool:
+			ph.voiced.append([mesh.clock.get("instant_ms"), line])
+			return true
 		hold.buzz = func(ms: int) -> bool:
 			ph.buzz.append([mesh.clock.get("instant_ms"), ms])
 			return true
@@ -229,26 +232,39 @@ func _test_first_act() -> void:
 	check(allies.ok and (allies.value as Array) == [_id(0)], "b keeps a as an ally in its own file")
 	var go_at: Array = [null, null, null]
 	var t: int = 100250
+	var bad_phase: Array = []
 	while t <= 112200:
 		tg = _step(t)
 		for i in range(3):
 			if tg[i].go and go_at[i] == null:
 				go_at[i] = t
+			# the transition at its instant: counting before 105000, running from it; c stays offered
+			var want: String = "offered" if i == 2 else ("counting" if t < 105000 else "running")
+			if String(tg[i].phase) != want:
+				bad_phase.append("%s@%d=%s" % [names[i], t, tg[i].phase])
 		t += 250
+	check(bad_phase.is_empty(), "counting up to the instant 105000, running from it, c offered throughout (%s)" % str(bad_phase))
 	var at: int = 105000
 	check(go_at[0] == at and go_at[1] == at and go_at[2] == null, "go at the same room instant on the joined phones, none on c (%s)" % str(go_at))
 	for i in [0, 1]:
 		var said: Array = phones[i].said
 		var nums: Array = said.filter(func(s: String) -> bool: return s in ["5", "4", "3", "2", "1", "go"])
 		check(nums == ["5", "4", "3", "2", "1", "go"], "[%s] the countdown said once each, then go (%s)" % [names[i], str(nums)])
-	check(phones[2].said.filter(func(s: String) -> bool: return s in ["1", "go"]).is_empty(), "c says no countdown")
+	check(phones[2].said.filter(func(s: String) -> bool: return s.is_valid_int() or s == "go").is_empty(), "c says no countdown (no number, no go)")
+	check(phones[2].voiced.is_empty(), "c says no countdown aloud")
+	var spoken: Array = [[100000, "5"], [101000, "4"], [102000, "3"], [103000, "2"], [104000, "1"], [105000, "go"]]
+	check(phones[0].voiced == spoken, "a says the count aloud at the room's instants (%s)" % str(phones[0].voiced))
+	var spoken_b: Array = spoken.duplicate(true)
+	spoken_b[0][0] = 100200
+	check(phones[1].voiced == spoken_b, "b says the count aloud at the room's instants (%s)" % str(phones[1].voiced))
 	var period: int = 600
 	for i in [0, 1]:
 		var buzz: Array = phones[i].buzz
-		var on_beat: bool = not buzz.is_empty()
-		for b: Array in buzz:
-			on_beat = on_beat and int(b[0]) >= at and (int(b[0]) - at) % period < 250
-		check(on_beat and absi(buzz.size() - Beat.instants(period, at, at, 112200).size()) <= 1, "[%s] one buzz per beat, only while the act runs (%d)" % [names[i], buzz.size()])
+		# one buzz per beat, on the first tick (a 250 grid) at or after the beat, none before 105000 or after the last tick 112000
+		var want_buzz: Array = []
+		for b: int in Beat.instants(period, at, at, 112000):
+			want_buzz.append([int(ceilf(float(b) / 250.0)) * 250, 60])
+		check(buzz == want_buzz, "[%s] exactly one buzz per beat, only while the act runs (%d of %d)" % [names[i], buzz.size(), want_buzz.size()])
 	check(phones[2].buzz.is_empty(), "c never buzzes")
 	# b's steps fall on the beat; a's phone has none.
 	phones[1].host.steps = Beat.instants(period, at, at, 112700)
@@ -258,7 +274,8 @@ func _test_first_act() -> void:
 	for tt in [112400, 112800, 113000, 113250]:
 		tg = _step(tt)
 	check(tg[0].phase == "ended" and tg[1].phase == "ended", "ended on both")
-	check(phones[0].buzz.size() <= n0 + 1, "no buzz after the end")
+	# the stop takes effect 500 ms on (STOP_LEAD_MS), at 112500: the beat at 112200 buzzes on the tick at 112400, the next (112800) never
+	check(phones[0].buzz.size() == n0 + 1 and phones[0].buzz.back() == [112400, 60], "exactly one buzz after the stop, the beat inside its lead, none after (%d, was %d)" % [phones[0].buzz.size(), n0])
 	var res: Dictionary = tg[0].results
 	check(res.size() == 2 and res.has(_id(0)) and res.has(_id(1)) and tg[1].results == res,
 		"the results of both, the same on both phones (%s)" % str(res))

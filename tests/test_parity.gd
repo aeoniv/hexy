@@ -159,6 +159,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_wiring_addons.gd",
 	"res://tests/integration/test_wiring_download.gd",
 	"res://tests/integration/test_wiring_time.gd",
+	"res://tests/integration/test_together_wire.gd",
 	# the tests of the face lanes, the chat stream and the next pure lanes (a path in OWN need not exist yet)
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",

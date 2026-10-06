@@ -389,6 +389,8 @@ static func _free_built(nodes: Array, owned_config: Variant) -> void:
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_PREDELETE and not _closed:
 		_closed = true
+		if together != null:
+			together.close()
 		if actions != null:
 			actions.close()
 		if mesh != null:

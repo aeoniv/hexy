@@ -35,6 +35,7 @@ const ActSessionScript = preload("res://scripts/logic/mesh/act_session.gd")
 const BeatScript = preload("res://scripts/logic/mesh/beat.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
+const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
 
 ## How often the pump repeats this phone's messages (the match's own retry).
 const AGAIN_MS: int = 5000
@@ -51,6 +52,11 @@ var _host: WeakRef = null
 ## door; a test hands in a counter.
 var buzz: Callable = Callable()
 var _haptic: Node = null
+## Say one line aloud: (line) -> bool. The product's goes through
+## IxVoiceAdapter.say (false, nothing said, while no voice is there: the chat
+## line, said by the screen model, stays); a test hands in a recorder.
+var voice: Callable = Callable()
+var _voice: RefCounted = null
 var _why: Variant = null
 var _again_ms: int = -1
 var _beat_key: String = ""
@@ -63,6 +69,7 @@ func _init(p_mesh: Object, p_allies_path: String, host: Object = null) -> void:
 	allies_path = p_allies_path
 	_host = weakref(host) if host != null else null
 	buzz = _buzz_door
+	voice = _voice_door
 
 
 func host() -> Object:
@@ -234,6 +241,12 @@ func tick(_now_ms: int) -> Variant:
 	var now: Variant = room_now()
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
+	# The count aloud, at the instant the session's beat names it: each whole
+	# second once, then "go" once (the same beat the chat line is said on).
+	if t.get("count") is int:
+		voice.call(str(t["count"]))
+	if bool(t.get("go", false)):
+		voice.call("go")
 	_beat(now, cur)
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
@@ -288,6 +301,12 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		return
 	if h != null and bool((h.together_journal(entry) as Dictionary).get("ok", false)):
 		h.together_happened()
+
+
+func _voice_door(line: String) -> bool:
+	if _voice == null:
+		_voice = IxVoiceAdapterScript.new()
+	return bool(_voice.say(line))
 
 
 func _buzz_door(ms: int) -> bool:
