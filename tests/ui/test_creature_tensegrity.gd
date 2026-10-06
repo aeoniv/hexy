@@ -73,7 +73,7 @@ func count_nodes(n: Node) -> int:
 
 
 ## A tick as the ring makes it: six levels, all fed, figure X. Calm (line 4)
-## stays under the original's sleep cut 0.35 unless a test asks.
+## stays off (under 0.5) unless a test asks.
 func tick(levels: Array, extra: Dictionary = {}) -> Dictionary:
 	var x: int = 0
 	for i in range(6):
@@ -240,8 +240,11 @@ func _initialize() -> void:
 	stage.drive(dwell)
 	stage.creature._process(0.5)
 	check(stage.creature.scale != Vector3.ONE, "dwell: the holder swells")
-	check(Drive.of(tick([0.6, 0.6, 0.6, 0.36, 0.6, 0.6]), 0).state == Body.State.SLEEP
-		and Drive.of(tick([0.6, 0.6, 0.6, 0.35, 0.6, 0.6]), 0).state == Body.State.IDLE, "calm over the original's 0.35 sleep cut: SLEEP")
+	check(Drive.of(tick([0.6, 0.6, 0.6, 0.6, 0.6, 0.6]), 0).state == Body.State.IDLE
+		and Drive.of(tick([0.6, 0.6, 0.2, 0.6, 0.6, 0.6]), 0).state == Body.State.SLEEP
+		and Drive.of(tick([0.6, 0.6, 0.2, 0.6, 0.6, 0.6], {"steps": {"cadence": 100.0, "last": 900}}), 1000).state == Body.State.WALK
+		and Drive.of(tick([0.6, 0.6, 0.2, 0.4, 0.6, 0.6]), 0).state == Body.State.IDLE,
+		"SLEEP only with calm on, arousal off, no cadence: calm 0.6 + arousal 0.6 IDLE, + arousal 0.2 SLEEP")
 	check(Drive.of(tick(LV, {"curl": 0.002}), 0).state == Body.State.ALERT and Drive.of(tick(LV, {"curl": 0.0005}), 0).state == Body.State.IDLE,
 		"curl over the original's 0.001 startle cut: ALERT")
 	stage.drive(Drive.of(tick(LV, {"heading": 90.0, "chat": {"answering": true}}), 0))

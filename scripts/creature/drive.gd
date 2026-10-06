@@ -24,7 +24,8 @@ extends RefCounted
 ##          hexy_character_sheet.gd 239-242, so the original has no thresholds):
 ##          ALERT  curl > 0.001, the original's own startle cut (creature_ball_3d.gd 512)
 ##          WALK   a step cadence present (the step detector's own gate)
-##          SLEEP  calm (dfb) > 0.35, the original's sleep cut (creature_ball_3d.gd 767)
+##          SLEEP  the calm line on (>= 0.5, lines.gd OPEN), the arousal line off and
+##                 no step cadence (the port's own lines; the original's 0.35 slept too often)
 ##          IDLE   otherwise (the original's default); SQUAT has no source and is not driven
 ##   walk_speed     (hexy_character_3d.gd 104)      2.4 x cadence / 288: one gait cycle is two steps
 ##                                                  (left at phi, right at phi + PI, orig 621-629), so the
@@ -39,7 +40,8 @@ const WALK_SPEED: float = 2.4
 const WALK_CADENCE: float = 2.4 * 2.0 * 60.0
 ## Orig creature_ball_3d.gd 512 and 767.
 const STARTLE_CUT: float = 0.001
-const SLEEP_CUT: float = 0.35
+## The port's own line threshold (lines.gd OPEN): SLEEP needs calm on, arousal off.
+const LINE_OPEN: float = 0.5
 
 
 ## The six struts: on/off for a line some act has fed, else null (a seeded,
@@ -95,18 +97,18 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 		"gravity": grav if grav is Vector3 else null,
 		"dwell": dwell,
 		"thinking": bool(chat.get("answering", false)),
-		"state": state_of(walking, curl, calm),
+		"state": state_of(walking, curl, calm, oa),
 		"walk_speed": WALK_SPEED * float(cadence) / WALK_CADENCE if walking else 0.0,
 		"breathing_rate": lerpf(1.2, 3.8, float(oa)) if oa != null else null,
 	}
 
 
-## The gait, by the original's own cuts (see the table above).
-static func state_of(walking: bool, curl: float, calm: Variant) -> int:
+## The gait (see the table above).
+static func state_of(walking: bool, curl: float, calm: Variant, arousal: Variant = null) -> int:
 	if curl > STARTLE_CUT:
 		return Character.State.ALERT
 	if walking:
 		return Character.State.WALK
-	if calm != null and float(calm) > SLEEP_CUT:
+	if calm != null and arousal != null and float(calm) >= LINE_OPEN and float(arousal) < LINE_OPEN:
 		return Character.State.SLEEP
 	return Character.State.IDLE
