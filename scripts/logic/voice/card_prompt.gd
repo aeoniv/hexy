@@ -218,7 +218,18 @@ static func _join_examples(picked: Array) -> String:
 ## 1..64 and `line_ref` in 1..6), the plain sentence is wrapped as a `line`
 ## card so a model that just talked still lands something on the glass.
 ## With no such context, a non-card reply is {} -- never half-fixed.
-static func reply_to_card(text: String, hex: int = 0, line_ref: int = 0) -> Dictionary:
+## (cr2, B12b) `possible`: the acts a person can call now (the chat's chip
+## keys). A reply naming one of them ("act: <id>") carries it as "act"; one
+## outside the set, or none, carries no "act" (dropped, never a second road).
+static func reply_to_card(text: String, hex: int = 0, line_ref: int = 0, possible: Array = []) -> Dictionary:
+	var card: Dictionary = _reply_card(strip_act(text), hex, line_ref)
+	var act: String = reply_act(text, possible)
+	if not card.is_empty() and act != "":
+		card["act"] = act
+	return card
+
+
+static func _reply_card(text: String, hex: int, line_ref: int) -> Dictionary:
 	var card: Dictionary = CardsScript.from_json(text, {"hex": hex, "line_ref": line_ref})
 	if not card.is_empty():
 		return card
@@ -315,3 +326,97 @@ static func _first_sentence(text: String) -> String:
 			return src.substr(0, i + 1).strip_edges()
 		i += 1
 	return src
+
+
+# --- (cr2, B12b) the act a reply may propose ----------------------------------
+
+## The prompt's acts part: the acts possible now, by id, and how to name one.
+## No bracket in the asked form: a reply holding one is not shown (actions.gd
+## _voice_json). "" with no act possible: the model is asked for none.
+static func acts_line(possible: Array) -> String:
+	if possible.is_empty():
+		return ""
+	var ids: Array[String] = ([] as Array[String])
+	for k in possible:
+		ids.append(String(k))
+	return "acts now: " + ", ".join(ids) + "; after the sentence write act: one of them, or act: none"
+
+
+## Where the act part of a reply begins, -1 none: only the LAST "act:" (as a
+## word, any case), and only when one single token follows it to the end. A
+## mid-sentence "act:" ("Let's act: now") is words, never cut: the part
+## opens the reply or a line, or follows a sentence's end.
+static func _act_at(text: String) -> int:
+	var low: String = text.to_lower()
+	var i: int = low.rfind("act:")
+	if i < 0 or (i > 0 and _is_word_char(low.unicode_at(i - 1))):
+		return -1
+	var rest: String = text.substr(i + 4).strip_edges()
+	if rest == "" or rest.contains(" ") or rest.contains("
+") or rest.contains("	"):
+		return -1
+	# It opens the reply, a line, or follows a finished sentence ("... . act: x").
+	var before: String = text.substr(0, i).strip_edges(false, true)
+	if before != "" and not before.ends_with("
+") and not text.substr(0, i).ends_with("
+"):
+		var last: String = before.substr(before.length() - 1)
+		if not (last in [".", "!", "?", "。"]):
+			return -1
+	return i
+
+
+static func _is_word_char(c: int) -> bool:
+	return (c >= 97 and c <= 122) or (c >= 48 and c <= 57) or c == 95
+
+
+## The reply without its act part: what is said.
+static func strip_act(text: String) -> String:
+	var i: int = _act_at(text)
+	return text if i < 0 else text.substr(0, i).strip_edges()
+
+
+## THE ONE ACT A REPLY PROPOSES: the id after "act:", kept only when it is in
+## `possible` -- a chip key exactly, or the act part of exactly one key
+## ("learn_start" for "learn_start:wave"). "" when none, none named, or not in
+## the set: dropped, never another act instead.
+static func reply_act(text: String, possible: Array) -> String:
+	var i: int = _act_at(text)
+	if i < 0 or possible.is_empty():
+		return ""
+	var rest: String = text.substr(i + 4).strip_edges()
+	var id: String = ""
+	for j in rest.length():
+		var c: String = rest[j]
+		if c == " " or c == "
+" or c == "	" or c == "," or c == ";":
+			break
+		id += c
+	id = id.strip_edges().trim_suffix(".").trim_suffix("!").trim_suffix("?")
+	id = id.trim_prefix("\"").trim_suffix("\"").trim_prefix("'").trim_suffix("'")
+	if id == "" or id.to_lower() == "none":
+		return ""
+	for k in possible:
+		if String(k) == id:
+			return id
+	var hits: Array = possible.filter(func(k): return String(k).split(":")[0] == id)
+	return String(hits[0]) if hits.size() == 1 else ""
+
+
+## WITHOUT A MODEL (intent D30): the ask names the lowest line, so the speech
+## proposes that line's act, when one of the possible acts serves it. The
+## line's own act words (lines.gd) read: reward "practise a skill, or learn a
+## new one"; company "meet a Hexy, or teach one". Seeking, arousal, calm and
+## heading are acts of the body or the place, no tap does them: none.
+const LINE_ACTS: Dictionary = {
+	"reward": ["learn_start", "teach_start"],
+	"company": ["act_start", "teach_start"],
+}
+
+
+static func line_act(line_key: String, possible: Array) -> String:
+	for want in LINE_ACTS.get(line_key, []):
+		for k in possible:
+			if String(k).split(":")[0] == String(want):
+				return String(k)
+	return ""
