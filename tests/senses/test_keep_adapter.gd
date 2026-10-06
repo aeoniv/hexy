@@ -62,7 +62,7 @@ func _initialize() -> void:
 	fake.keep_beat.emit(2, 11)
 	check(received == [7, 10] and keep.count() == null, "close disconnects and reads absent")
 	var src: Dictionary = Plugins.describe("ixmnn")
-	for method in ["keep_start", "keep_stop", "keep_running", "keep_count", "keep_sensors", "keep_drain", "keep_rows"]:
+	for method in ["keep_start", "keep_stop", "keep_running", "keep_count", "keep_sensors", "keep_drain", "keep_rows", "keep_anchor"]:
 		check((src.methods as PackedStringArray).has(method), "native door %s is exported" % method)
 	check(FileAccess.get_file_as_string("res://android_plugin/ixmnn/src/main/kotlin/com/ix64/hexy/mnn/IxMnn.kt")
 		.contains("SignalInfo(\"keep_beat\", Integer::class.java, Integer::class.java)"),
@@ -71,7 +71,8 @@ func _initialize() -> void:
 	check(mesh_src.contains("fun keep_inbox_drain(): String") and mesh_src.contains("if (keepRadios && paused)"),
 		"the mesh keeps payloads while away and drains them")
 	var svc_src: String = FileAccess.get_file_as_string("res://android_plugin/ixmnn/src/main/kotlin/com/ix64/hexy/mnn/HexyKeepService.kt")
-	check(svc_src.contains("const val ROWS_CAP = 28_800") and svc_src.contains("appendRow(run.number, count)"),
+	check(svc_src.contains("const val ROWS_CAP = 28_800") and svc_src.contains("appendRow(run.number, count)")
+		and svc_src.contains("const val DRAIN_MAX = 3_600"),
 		"the service keeps one row per beat, bounded at 8 h")
 	quit(1 if failed else 0)
 

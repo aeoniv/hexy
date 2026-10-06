@@ -36,10 +36,16 @@ class FakeKeep extends RefCounted:
 		return live
 	func keep_count() -> int:
 		return rows.size()
-	## As IxMnn.keep_drain: a JSON array, cleared on read.
+	## The boot clock the anchor reads (the test sets it).
+	var boot: int = 0
+	var drains: int = 0
+	func keep_anchor() -> int:
+		return boot
+	## As IxMnn.keep_drain: the oldest rows, at most 3 600 a call, removed.
 	func keep_drain() -> String:
-		var out: String = JSON.stringify(rows)
-		rows = []
+		drains += 1
+		var out: String = JSON.stringify(rows.slice(0, 3600))
+		rows = rows.slice(3600)
 		return out
 	func keep_inbox_drain() -> String:
 		var out: String = JSON.stringify(inbox)
@@ -88,6 +94,9 @@ func _initialize() -> void:
 	_chunks()
 	_gap()
 	_week()
+	_beat_first()
+	_deep_sleep()
+	_drain_calls()
 	view.keep.close()
 	view.free()
 	KeepAdapter.drain_source = Callable()
@@ -117,6 +126,7 @@ func _build() -> void:
 func _away(t0: int, n: int, back: int, age_of: Callable = Callable()) -> void:
 	ring.now = t0
 	view.step()
+	fake.boot = t0
 	view.notification(NOTIFICATION_APPLICATION_PAUSED)
 	for i in n:
 		var at: int = t0 + 1000 * (i + 1)
@@ -183,6 +193,7 @@ func _gap() -> void:
 	var t0: int = 5_000_000
 	ring.now = t0
 	view.step()
+	fake.boot = t0
 	view.notification(NOTIFICATION_APPLICATION_PAUSED)
 	var back: int = t0 + 10_000
 	# The oldest rows were dropped at the cap: the first kept row is 5 s after
@@ -210,6 +221,7 @@ func _week() -> void:
 	var t0: int = 10_000_000
 	ring.now = t0
 	view.step()
+	fake.boot = t0
 	view.notification(NOTIFICATION_APPLICATION_PAUSED)
 	var week: int = 7 * 86_400_000
 	var back: int = t0 + week + 5_000
@@ -228,6 +240,60 @@ func _week() -> void:
 		ordered = ordered and int(ring.ticks[i]) > int(ring.ticks[i - 1])
 	check(ordered and int(ring.ticks[3600]) < t0 + week and int(ring.ticks[3601]) == t0 + week,
 		"the slices spread over the week in order, then the rows")
+
+
+## A beat queued before the RESUMED notification: it drains and replays the
+## rows (its own among them) instead of ticking at now past them; the return
+## then drains nothing more. N ticks, in order.
+func _beat_first() -> void:
+	ring.ticks = []
+	var t0: int = 50_000_000
+	_away(t0, 8, t0 + 8_200)
+	var off_before: int = int(view.off_ticks)
+	fake.keep_beat.emit(fake.run, 8)
+	check(int(view.off_ticks) - off_before == 8 and ring.ticks.slice(1) == range(1, 9).map(func(i: int) -> int: return t0 + 1000 * i),
+		"a beat before the return replays the 8 rows first (%s)" % str(ring.ticks))
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	check(int(view.off_ticks) - off_before == 8 and int(ring.ticks[ring.ticks.size() - 1]) == t0 + 8_200,
+		"the return replays nothing twice and the screen takes over")
+
+
+## Deep sleep: the boot clock ran an hour the engine's clock did not, so the
+## rows placed by the start's anchor land past now: clamped back into
+## (last tick, now], all N, in order, 1 s apart, counted.
+func _deep_sleep() -> void:
+	ring.ticks = []
+	var t0: int = 60_000_000
+	ring.now = t0
+	view.step()
+	fake.boot = 900_000
+	view.notification(NOTIFICATION_APPLICATION_PAUSED)
+	var n: int = 6
+	var slept: int = 3_600_000
+	for i in n:
+		fake.rows.append({"run": fake.run, "count": i + 1, "mono_ms": 900_000 + slept + 1000 * (i + 1), "age_ms": 0, "sensors": {}})
+	ring.now = t0 + 7_000
+	var got: Array = []
+	view.replayed.connect(func(s: Dictionary) -> void: got.append(s), CONNECT_ONE_SHOT)
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	var rows: Array = ring.ticks.slice(1, 1 + n)
+	var ok: bool = rows.size() == n
+	for i in rows.size():
+		ok = ok and int(rows[i]) > t0 and int(rows[i]) <= t0 + 7_000 and (i == 0 or int(rows[i]) - int(rows[i - 1]) == 1000)
+	check(ok, "rows an hour past now after deep sleep: all %d replayed in (last tick, now], 1 s apart (%s)" % [n, str(rows)])
+	check(got.size() == 1 and int(got[0]["clamped"]) == n and int(got[0]["rows"]) == n, "and counted as clamped (%s)" % str(got))
+
+
+## The service hands at most 3 600 rows a call: the adapter calls until none.
+func _drain_calls() -> void:
+	ring.ticks = []
+	var t0: int = 70_000_000
+	_away(t0, 8000, t0 + 8_000_500)
+	fake.drains = 0
+	view.notification(NOTIFICATION_APPLICATION_RESUMED)
+	while view.driver.replaying():
+		view._process(0.016)
+	check(fake.drains == 4 and ring.ticks.size() == 1 + 8000 + 1, "8 000 rows drained in 3 calls (and one empty): %d calls, %d ticks" % [fake.drains, ring.ticks.size() - 2])
 
 
 func check(ok: bool, label: String) -> void:

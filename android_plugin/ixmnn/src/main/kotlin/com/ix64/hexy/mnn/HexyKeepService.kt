@@ -58,6 +58,8 @@ class HexyKeepService : Service(), SensorEventListener {
          * are what the screen replays on its return.
          */
         const val ROWS_CAP = 28_800
+        /** At most this many rows per drain call; the reader calls again until []. */
+        const val DRAIN_MAX = 3_600
         private val rows = ArrayDeque<JSONObject>()
         fun appendRow(run: Int, count: Int) {
             val row = JSONObject().put("run", run).put("count", count)
@@ -69,7 +71,7 @@ class HexyKeepService : Service(), SensorEventListener {
             }
         }
         /**
-         * Every row held, oldest first, as a JSON array, and the buffer cleared.
+         * The oldest rows held (at most DRAIN_MAX), as a JSON array, removed.
          * Each row also carries `age_ms` = elapsedRealtime now - mono_ms, so the
          * reader turns it into its own clock's instant against ITS now (the two
          * clocks differ by deep sleep, which elapsedRealtime counts and the
@@ -79,8 +81,12 @@ class HexyKeepService : Service(), SensorEventListener {
             val now = SystemClock.elapsedRealtime()
             val out = JSONArray()
             synchronized(rows) {
-                for (row in rows) out.put(JSONObject(row.toString()).put("age_ms", (now - row.getLong("mono_ms")).coerceAtLeast(0L)))
-                rows.clear()
+                var n = 0
+                while (n < DRAIN_MAX && rows.isNotEmpty()) {
+                    val row = rows.removeFirst()
+                    out.put(JSONObject(row.toString()).put("age_ms", (now - row.getLong("mono_ms")).coerceAtLeast(0L)))
+                    n++
+                }
             }
             return out.toString()
         }
@@ -254,11 +260,11 @@ class HexyKeepService : Service(), SensorEventListener {
                 try { Thread.sleep(1000) } catch (_: InterruptedException) { break }
                 if (requestedRun.get() != run.number) break
                 val count = beats.incrementAndGet()
-                if (requestedRun.get() == run.number) appendRow(run.number, count)
                 if (requestedRun.get() == run.number) {
                     Log.i(TAG, "svc count=$count wall_ms=${System.currentTimeMillis()}")
                 }
                 try {
+                    if (requestedRun.get() == run.number) appendRow(run.number, count)
                     if (requestedRun.get() == run.number) onBeat?.invoke(run.number, count)
                 } catch (e: Exception) {
                     Log.e(TAG, "beat callback failed", e)

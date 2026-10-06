@@ -45,6 +45,10 @@ var off_ticks: int = 0
 ## (cu1) Where a kept mesh payload goes on replay; invalid: [hand_mesh]
 ## (a test hands its own).
 var mesh_hand: Callable = Callable()
+## (cu1) A return is under way: at the replay's end the screen takes over;
+## and a replay started by a queued beat is followed by one more drain.
+var _resuming: bool = false
+var _drain_again: bool = false
 
 
 ## WHO TICKS THE RING, by the one clock (no flag that can stick):
@@ -97,34 +101,66 @@ class Driver:
 		return _at < _queue.size()
 
 	## (cu1) Set up the replay of `rows` (the adapter's drain, oldest first) and
-	## the mesh's kept `inbox` (by instant). A row at or before the last tick is
-	## already lived and dropped; between the last tick and the first row, and
-	## between rows, a gap wider than SLICE_MS (rows dropped at the native cap,
-	## the service stopped) is stepped in SLICE_MS slices without senses.
-	func replay(rows: Array, inbox: Array) -> void:
+	## the mesh's kept `inbox` (by instant), up to `now_ms`. Rows outside
+	## (last tick, now] (the engine's clock and the boot clock part in deep
+	## sleep) are CLAMPED in, order and spacing kept where they fit, counted,
+	## never dropped. Between the last tick and the first row, and between
+	## rows, a gap wider than SLICE_MS (rows dropped at the native cap, the
+	## service stopped) is stepped in slices without senses.
+	func replay(rows: Array, inbox: Array, now_ms: int) -> void:
 		_queue = []
 		_at = 0
 		_inbox = inbox
 		_in = 0
+		var ts: Array = []
+		for r: Dictionary in rows:
+			ts.append(int(r["ms"]))
+		var clamped: int = _clamp(ts, last_ms, now_ms)
 		var prev: int = last_ms
 		var gap_max: int = 0
 		var first: int = -1
 		var kept: int = 0
-		for r: Dictionary in rows:
-			var t: int = int(r["ms"])
+		for i in rows.size():
+			var t: int = int(ts[i])
 			if prev >= 0 and t <= prev:
 				continue
 			if first >= 0:
 				gap_max = maxi(gap_max, t - prev)
 			if prev >= 0:
 				_slices(prev, t)
-			_queue.append({"ms": t, "sensors": r.get("sensors", {})})
+			_queue.append({"ms": t, "sensors": (rows[i] as Dictionary).get("sensors", {})})
 			if first < 0:
 				first = t
 			prev = t
 			kept += 1
 		summary = {"rows": kept, "first_ms": first, "last_ms": prev if kept > 0 else -1,
-			"gap_max_ms": gap_max, "mesh_in": inbox.size()}
+			"gap_max_ms": gap_max, "mesh_in": inbox.size(), "clamped": clamped}
+
+	## (cu1) Moves the instants `ts` (in order) into (lo, hi]: the whole run is
+	## shifted up past `lo` and down under `hi` (spacing kept); if it does not
+	## fit, it is spread evenly over the span. Returns how many moved.
+	static func _clamp(ts: Array, lo: int, hi: int) -> int:
+		var n: int = ts.size()
+		if n == 0:
+			return 0
+		var was: Array = ts.duplicate()
+		var floor_ms: int = lo if lo >= 0 else mini(int(ts[0]), hi) - 1
+		if int(ts[0]) <= floor_ms:
+			var up: int = floor_ms + SLICE_MS - int(ts[0])
+			for i in n:
+				ts[i] = int(ts[i]) + up
+		if int(ts[n - 1]) > hi:
+			var down: int = mini(int(ts[n - 1]) - hi, int(ts[0]) - floor_ms - 1)
+			for i in n:
+				ts[i] = int(ts[i]) - down
+		if int(ts[n - 1]) > hi:
+			for i in n:
+				ts[i] = floor_ms + int(float(hi - floor_ms) * float(i + 1) / float(n))
+		var moved: int = 0
+		for i in n:
+			if int(ts[i]) != int(was[i]):
+				moved += 1
+		return moved
 
 	## (cu1) The slices between two instants `a` < `b`, without senses: one per
 	## SLICE_MS while that makes at most MAX_SLICES (an hour); a wider span is
@@ -180,6 +216,17 @@ class Driver:
 			return false
 		last_ms = now_ms
 		return true
+
+	## (cu1) A beat with the catch-up wired: whether it starts a catch-up (the
+	## rows tick the ring, the beat itself never does). Dropped during a replay
+	## and while the loop is alive, as [admit_beat].
+	func admit_catch_up(now_ms: int) -> bool:
+		if replaying():
+			return false
+		ran_off = true
+		if not kept and radios.is_valid():
+			kept = radios.call(true) != null
+		return not (loop_ms >= 0 and now_ms - loop_ms < LOOP_ALIVE_MS)
 
 	## A beat of the current run at `now_ms`: whether it ticks the ring.
 	func admit_beat(now_ms: int) -> bool:
@@ -262,21 +309,36 @@ func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED:
 		HandIns.screen(true)
 		if keep != null:
-			keep.start()
+			keep.start(ring.clock_ms() if ring != null else -1)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
 		if keep != null:
 			keep.stop()
 		driver.stopped()
 		# (cu1) THE CATCH-UP: the rows the service kept while the loop was
 		# stopped are replayed first, off screen (the seam reads each row's own
-		# sample, the trace is not fed), then the screen takes over.
-		if ring != null and keep != null:
-			var now: int = ring.clock_ms()
-			driver.replay(keep.drain(now), KeepAdapterScript.inbox(now))
-			if driver.replaying():
-				replay_frame()
-				return
+		# sample, the trace is not fed), then the screen takes over. A replay a
+		# queued beat already started goes on; the rest is drained after it.
+		_resuming = true
+		if driver.replaying():
+			_drain_again = true
+			return
+		if _catch_up():
+			return
+		_resuming = false
 		_back_on_screen()
+
+
+## (cu1) Drains the kept rows and the mesh's payloads and starts their replay
+## (its first chunk now). False: nothing to replay, or no catch-up door.
+func _catch_up() -> bool:
+	if ring == null or keep == null or not KeepAdapterScript.drain_source.is_valid():
+		return false
+	var now: int = ring.clock_ms()
+	driver.replay(keep.drain(now), KeepAdapterScript.inbox(now), now)
+	if not driver.replaying():
+		return false
+	replay_frame()
+	return true
 
 
 ## The screen takes over: the engine's readings again, and the loop ticks.
@@ -293,6 +355,13 @@ func replay_frame() -> void:
 		return
 	if driver.replay_chunk(beat_step, mesh_hand if mesh_hand.is_valid() else hand_mesh):
 		replayed.emit(driver.summary)
+		if not _resuming:
+			return
+		if _drain_again:
+			_drain_again = false
+			if _catch_up():
+				return
+		_resuming = false
 		_back_on_screen()
 
 
@@ -315,6 +384,14 @@ func _on_beat(_count: int) -> void:
 	if ring == null:
 		return
 	var now: int = ring.clock_ms()
+	# (cu1) With the catch-up wired every off-screen tick comes from the kept
+	# rows (this beat's own row among them), replayed whole off screen; a beat
+	# queued before the return drains first, so no row is passed over.
+	if keep != null and KeepAdapterScript.drain_source.is_valid():
+		if driver.admit_catch_up(now) and _catch_up():
+			while driver.replaying():
+				replay_frame()
+		return
 	if driver.admit_beat(now):
 		beat_step(now)
 

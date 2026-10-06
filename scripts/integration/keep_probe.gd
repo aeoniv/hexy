@@ -116,9 +116,9 @@ func _beat(count: int) -> void:
 var _replay_count := 0
 func _replayed(summary: Dictionary) -> void:
 	_replay_count += 1
-	_log("replay", _replay_count, "rows=%d first_ms=%d last_ms=%d gap_max_ms=%d mesh_in=%d" % [
+	_log("replay", _replay_count, "rows=%d first_ms=%d last_ms=%d gap_max_ms=%d mesh_in=%d clamped=%d" % [
 		int(summary.get("rows", 0)), int(summary.get("first_ms", -1)), int(summary.get("last_ms", -1)),
-		int(summary.get("gap_max_ms", 0)), int(summary.get("mesh_in", 0))])
+		int(summary.get("gap_max_ms", 0)), int(summary.get("mesh_in", 0)), int(summary.get("clamped", 0))])
 
 
 ## On screen: the engine's value and the native one, per sensor, the largest

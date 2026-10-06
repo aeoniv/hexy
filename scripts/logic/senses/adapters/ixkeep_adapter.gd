@@ -19,6 +19,8 @@ var _override: Object = null
 var _run := 0
 ## The run the last stop ended: its rows are the ones replayed.
 var _ended := 0
+## (cu1) [engine ms, boot ms] read together at the run's start; [] none.
+var _anchor: Array = []
 
 
 func _init(override: Object = null) -> void:
@@ -54,8 +56,14 @@ func close() -> void:
 	detach()
 
 
-func start() -> bool:
+## `now_ms`: the one clock's now; with the catch-up wired, the run's ANCHOR is
+## taken with it: the pair (engine now, the service's boot clock now) that
+## places each row's mono_ms on the engine's clock in [drain].
+func start(now_ms: int = -1) -> bool:
 	_run = int(node().keep_start()) if available() else 0
+	if _run != 0 and now_ms >= 0 and drain_source.is_valid():
+		var boot: Variant = node().call("keep_anchor")
+		_anchor = [now_ms, int(boot)] if boot != null else []
 	return _run != 0
 
 
@@ -82,26 +90,34 @@ func _on_beat(run: int, count: int) -> void:
 
 ## (cu1) THE ROWS OF THE RUN THAT JUST ENDED, checked, oldest first: each
 ## {count, ms, sensors} with `ms` the row's instant on the one clock, read as
-## `now_ms` (the clock's now, handed in) minus the row's `age_ms` (the service's
-## boot clock now minus the beat's). A row of another run, out of order (its
+## the run's anchor (engine ms + mono_ms - boot ms at the start); with no
+## anchor, `now_ms` minus the row's `age_ms` (the drain's own pair). The two
+## clocks may part in deep sleep: the Driver clamps rows into (last tick, now]. A row of another run, out of order (its
 ## count not above the one before), or malformed is dropped. Cleared on read
 ## natively; [] with no door, no run ended, or an unreadable answer.
 func drain(now_ms: int) -> Array:
 	var out: Array = []
 	var run: int = _ended if _run == 0 else _run
 	var last_count: int = -1
-	for raw: Variant in _read(drain_source):
-		if not (raw is Dictionary):
-			continue
-		var r: Dictionary = raw
-		if r.get("run") == null or r.get("count") == null or r.get("age_ms") == null:
-			continue
-		if run == 0 or int(r["run"]) != run or int(r["count"]) <= last_count:
-			continue
-		last_count = int(r["count"])
-		var sensors: Variant = r.get("sensors")
-		out.append({"count": last_count, "ms": now_ms - maxi(0, int(r["age_ms"])),
-			"sensors": sensors if sensors is Dictionary else {}})
+	# The service hands at most 3 600 rows a call: call until it hands none.
+	for _call in range(64):
+		var got: Array = _read(drain_source)
+		if got.is_empty():
+			break
+		for raw: Variant in got:
+			if not (raw is Dictionary):
+				continue
+			var r: Dictionary = raw
+			if r.get("run") == null or r.get("count") == null or r.get("age_ms") == null:
+				continue
+			if run == 0 or int(r["run"]) != run or int(r["count"]) <= last_count:
+				continue
+			last_count = int(r["count"])
+			var sensors: Variant = r.get("sensors")
+			var ms: int = now_ms - maxi(0, int(r["age_ms"]))
+			if _anchor.size() == 2 and r.get("mono_ms") != null:
+				ms = int(_anchor[0]) + int(r["mono_ms"]) - int(_anchor[1])
+			out.append({"count": last_count, "ms": ms, "sensors": sensors if sensors is Dictionary else {}})
 	return out
 
 
