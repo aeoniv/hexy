@@ -199,7 +199,11 @@ func _test_refusals() -> void:
 	check(_step(null)[0].why == ActSession.REASON_CLOCK, "the reason is the key's why")
 	for kind: String in ["song", "shot"]:
 		r = phones[0].ring.act("act_start", {"kind": kind})
-		check(not r.ok and r.reason == "not built", "%s refuses with its seam's reason" % kind)
+		var want: String = "not built" if kind == "song" else "plugin_unavailable"
+		check(not r.ok and r.reason == want, "%s refuses with its seam's reason (%s)" % [kind, r.reason])
+	# (ws3) the shot's seam is the camera door's own why, never "not built": no IxCap here
+	check(phones[0].hold.seams().shot == {"ready": false, "why": "plugin_unavailable"}, "no camera plugin: the shot's seam says the door's why")
+	check(phones[0].hold.own_shot() == {"ok": false}, "no room clock: this phone's own reading holds nothing (ShotGate.own_quality)")
 	phones[0].host.cadence = null
 	_step(90000)
 	r = phones[0].hold.start("rhythm")

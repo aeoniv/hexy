@@ -52,6 +52,15 @@ const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
 func clock_for(id: String) -> Dictionary:
 	return wmn.clock_for(id) if started and wmn != null else {}
 
+## (ws3) The room clock's reading of each of `ids`, in order, as room_clock.gd
+## offset() gives it ({offset_ms, spread_ms, age_ms, ready, ...}; {} for a phone it
+## holds none of): what ShotGate.own_quality reads as this phone's own clock.
+func room_offsets(ids: Array) -> Array:
+	var out: Array = []
+	for id: Variant in ids:
+		out.append(clock_for(String(id)))
+	return out
+
 func room_time() -> Dictionary:
 	return wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
 
