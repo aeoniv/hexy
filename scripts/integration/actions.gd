@@ -422,7 +422,9 @@ func ensure_match() -> void:
 	var r: Object = ring()
 	if r == null or r.tick_time == null or r.match_wish != null:
 		return
-	_ensure_wallet()
+	# Only the phone's key, no wallet: whoever owns the ring may still set its own key before the first tick builds the wallet.
+	if r.mesh.key == null:
+		r.mesh.key = Ledger.load_or_mint_key()
 	if r.mesh.key == null:
 		return
 	r.match_wish = MatchWishScript.new(r.mesh.key, Callable(), Callable(r.tick_time, "birth_figure"))
@@ -1819,8 +1821,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			var cid: String = "company:" + _gathering_id(company)
 			if not _company_seen.has(cid):
 				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
-					"addon": "people", "source": "mesh", "frame": _frame, "feeds": false,
-					"attested": false, "why_unfed": "a gathering has started; no shared act completed",
+					"addon": "people", "source": "mesh", "frame": _frame,
+					"attested": false,
 					"evidence": company, "completion_id": cid}, now_ms)
 				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):
 					_company_seen[cid] = true

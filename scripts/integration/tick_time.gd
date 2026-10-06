@@ -361,7 +361,10 @@ func birth_set(args: Dictionary) -> Dictionary:
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if fig.has("refused"):
 		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
-	if not SafeWriteScript.write_json(_birth_path, {"kind": BIRTH_KIND, "v": 1, "given": fig["given"], "match": _match_state}):
+	var doc: Dictionary = {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}
+	if not _match_state.is_empty():
+		doc["match"] = _match_state
+	if not SafeWriteScript.write_json(_birth_path, doc):
 		return {"ok": false, "reason": "the birth could not be kept on the phone: unsaved"}
 	_birth = fig
 	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view()}
