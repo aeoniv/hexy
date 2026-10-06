@@ -281,7 +281,7 @@ func gesture(kind: String, arg: Variant) -> void:
 		"chat_line":
 			model.call("tap_chat_line", now)
 		"drop_pressed":
-			if chat.stream._field != null and chat.stream._field.visible and chat.stream._field_id == arg.id:
+			if chat.stream._field != null and chat.stream._field_id == arg.id:
 				model.call("drop_field", arg.id, chat.stream._field.text)
 			var result: Dictionary = model.call("drop_pressed", arg.id, arg.label, now)
 			if result.get("focus_field", false):

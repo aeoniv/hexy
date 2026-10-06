@@ -97,7 +97,7 @@ static func vector_of(row: Dictionary, senses: Array) -> PackedFloat32Array:
 func teach_start(need: String, live_senses: Array, wanted: Array, now_ms: int) -> Dictionary:
 	if not _draft.is_empty():
 		return {"ok": false, "reason": "a recording is already open: finish, save or discard it first"}
-	if need_line(need) <= 0:
+	if need != "" and need_line(need) <= 0:
 		return {"ok": false, "reason": "no such need '%s' (body, food, breath, rest, focus, connection)" % need}
 	var senses: Array = []
 	for s in ["body", "sound"]:
@@ -108,7 +108,7 @@ func teach_start(need: String, live_senses: Array, wanted: Array, now_ms: int) -
 	var av: Dictionary = skills.available()
 	if not bool(av.ok):
 		return {"ok": false, "reason": String(av.reason)}
-	_draft = {"state": "recording", "need": need, "line": need_line(need), "senses": senses,
+	_draft = {"state": "recording", "need": need, "line": maxi(0, need_line(need)), "senses": senses,
 		"rows": [], "steps": [], "seg_from": 0, "elapsed_ms": 0, "seg_ms": now_ms}
 	return {"ok": true, "reason": "recording (%s)" % ", ".join(PackedStringArray(senses))}
 
