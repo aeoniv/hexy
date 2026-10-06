@@ -192,6 +192,8 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_face_reflect_draw.gd",
 	"res://tests/ui/test_face_out_draw.gd",
 	"res://tests/integration/test_wiring_history.gd",
+	"res://tests/mesh/test_history_exchange.gd",  # (hx1) the history cards between phones
+	"res://tests/journal/test_history_card.gd",  # (hx1) the card contract and the store
 	"res://tests/mesh/test_act_session.gd",
 	"res://tests/mesh/test_beat.gd",
 	"res://tests/mesh/test_shot_gate.gd",

@@ -1,11 +1,11 @@
-extends SceneTree
+﻿extends SceneTree
 ## Reflect drawing: cut map 1.0 and 5 (reflectout, polish, second-polish).
 const Face = preload("res://ui/faces/face_reflect.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Geometry = preload("res://ui/frame_geometry.gd")
 const Hour = preload("res://scripts/logic/q6/hour_figure.gd")
-const CASES: Array[String] = ["empty", "pair", "half", "forecast", "scored", "birth", "cast"]
+const CASES: Array[String] = ["empty", "pair", "peers", "half", "forecast", "scored", "birth", "cast"]
 var failed: bool = false
 
 
@@ -26,6 +26,11 @@ static func fixture(key: String) -> Dictionary:
 	var tick: Dictionary = {"X": 45, "hour": Hour.reading_of_seconds(10 * 3600), "heading": 45.0,
 		"seats": {"human": {"seat": 6, "present": true, "margin": 0.8}, "hexy": {"seat": 5, "present": true, "margin": 0.8}}}
 	if key == "pair":
+		return tick
+	if key == "peers":
+		# (hx1) Three linked Hexys' received histories; one latest hour a hole.
+		tick["peer_histories"] = {"count": 3, "peers": [{"hexy": "a", "t": 1, "figure": 9},
+			{"hexy": "b", "t": 1, "figure": null}, {"hexy": "c", "t": 1, "figure": 40}]}
 		return tick
 	var lived: Array = []
 	for f: Variant in [1, 3, 7, 15, 31, 63, null, null, null, null, null, null]:
@@ -136,6 +141,15 @@ func _case(phone: Vector2, key: String) -> void:
 	check(positions, "%s %s: concentric cell centres" % [phone,key])
 	if key == "empty":
 		check(not counts.has("move") and not counts.has("needle") and not counts.has("marker") and not counts.has("score") and not counts.has("period_line"), "%s fresh: no fabricated readings" % phone)
+	if key == "peers":
+		var marks: Array = items.filter(func(it): return it.mark == "peer")
+		var at: bool = marks.size() == 2
+		for i in range(mini(2, marks.size())):
+			var f_: int = [9, 40][i]
+			at = at and marks[i].index == f_ and not marks[i].filled 				and (marks[i].c - centre).distance_to(Geometry.polar(146.5 * f.size.x / 388, v.angles[f_])) < 0.001
+		check(at, "%s peers: one hollow mark per linked Hexy's latest figure on the wheel, the hole left out" % phone)
+	else:
+		check(not counts.has("peer"), "%s %s: no peer mark without a received history" % [phone, key])
 	if key == "half":
 		check(counts.get("period_line") == 36 and counts.get("present") == 1 and not counts.has("score"), "%s half: 36 lived lines, one present, no score" % phone)
 	if key == "scored":
@@ -164,7 +178,7 @@ func _case(phone: Vector2, key: String) -> void:
 	# Same model and face: no case may leak into the next fresh install.
 	m.update({}, 8000)
 	f.show_view(m.face_view(7), phone.x/412)
-	check(f.items.all(func(it): return it.mark not in ["marker","move","needle","score","cast_arc","cast_move"]), "%s %s -> empty: no stale marks" % [phone,key])
+	check(f.items.all(func(it): return it.mark not in ["marker","move","needle","score","cast_arc","cast_move","peer"]), "%s %s -> empty: no stale marks" % [phone,key])
 	f.free()
 
 
