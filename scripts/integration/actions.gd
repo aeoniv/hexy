@@ -128,6 +128,10 @@ const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
 const IxLocAdapterScript = preload("res://scripts/logic/senses/adapters/ixloc_adapter.gd")
+const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
+const CornersScript = preload("res://scripts/logic/journal/corners.gd")
+const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
+const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
@@ -136,7 +140,7 @@ const IDS: PackedStringArray = [
 	# (wire-a end)
 	"allow_all", "teach_start", "teach_pause", "teach_resume", "teach_finish",
 	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
-	"link_request", "share_send", "share_keep", "share_refuse",
+	"link_request", "match_tap", "share_send", "share_keep", "share_refuse",
 	"download", "setting_set", "prompt", "leave", "open_settings",
 	# (wire-b)
 	"cast", "birth_set",
@@ -261,10 +265,40 @@ var _now_ms: int = -1
 var _frame: Variant = null
 ## stored skill id -> why it is not in the brain ("" = it is).
 var _skill_why: Dictionary = {}
+var corners: Array = []
+var _corners_path: String = ""
+var _previous_act_day: Variant = null
+var habit_days: int = 3
+var _line_was_open: Array = [false, false, false, false, false, false]
+var _line_closed: Array = [false, false, false, false, false, false]
+var reply_rate = ReplyRateScript.new()
+## Set only by a real sensor oracle owner; this build holds none at startup.
+var oracle_rig: Object = null
+var _reply_path: String = ""
+var _match_retry_ms: int = -1
+var _habits_cache: Variant = null
 
 
 func _init(p_ring: Object) -> void:
 	_ring = weakref(p_ring)
+	_corners_path = String(p_ring.receipts.path) + ".corners.json"
+	_reply_path = String(p_ring.receipts.path) + ".reply_rate.json"
+	var saved_corners: Dictionary = SafeWriteScript.read_json(_corners_path)
+	if saved_corners.get("value") is Dictionary:
+		var doc: Dictionary = saved_corners.value
+		if doc.get("corners") is Array:
+			corners = CornersScript.born(doc.corners, false)
+		if (doc.get("habit_days") is int or doc.get("habit_days") is float) and int(doc.habit_days) >= 1 and int(doc.habit_days) <= 8:
+			habit_days = int(doc.habit_days)
+		if doc.get("previous_act_day") is int or doc.get("previous_act_day") is float:
+			_previous_act_day = int(doc.previous_act_day)
+		if doc.get("line_was_open") is Array and (doc.line_was_open as Array).size() == 6:
+			_line_was_open = (doc.line_was_open as Array).duplicate()
+		if doc.get("line_closed") is Array and (doc.line_closed as Array).size() == 6:
+			_line_closed = (doc.line_closed as Array).duplicate()
+	var saved_reply: Dictionary = SafeWriteScript.read_json(_reply_path)
+	if saved_reply.get("value") is Dictionary:
+		reply_rate.load_state(_whole_reply(saved_reply.value))
 	history = p_ring.history
 	live = LiveScript.new()
 	live.name = "HexyLive"
@@ -280,6 +314,7 @@ func _init(p_ring: Object) -> void:
 	place = IxLocAdapterScript.new(place_override)
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
+	refresh_habits()
 
 
 ## The live senses sample in _process and hold the mic player, so they need
@@ -318,6 +353,159 @@ func close() -> void:
 ## The ring that owns this, or null once it is gone.
 func ring() -> Object:
 	return _ring.get_ref() as Object if _ring != null else null
+
+static func _whole_reply(value: Dictionary) -> Dictionary:
+	var out: Dictionary = value.duplicate()
+	for key: String in ["v", "pushed", "tapped"]:
+		if not (out.get(key) is float or out.get(key) is int) or float(out[key]) != floorf(float(out[key])):
+			return {}
+		out[key] = int(out[key])
+	return out
+
+func card_offered(id: String = "") -> void:
+	if reply_rate.offer_card(id):
+		SafeWriteScript.write_json(_reply_path, reply_rate.state())
+
+func card_answered(id: String = "") -> void:
+	if reply_rate.answer_card(id):
+		SafeWriteScript.write_json(_reply_path, reply_rate.state())
+
+func _save_corners() -> void:
+	SafeWriteScript.write_json(_corners_path, {"v": 1, "corners": corners,
+		"previous_act_day": _previous_act_day, "line_was_open": _line_was_open, "line_closed": _line_closed,
+		"habit_days": habit_days})
+
+func _corner(next: Array) -> void:
+	if next != corners:
+		corners = next
+		_save_corners()
+
+func habits_view() -> Variant:
+	return _habits_cache
+
+func refresh_habits() -> void:
+	var r: Object = ring()
+	if r == null:
+		_habits_cache = null
+		return
+	var feeds: Variant = r.journal.feeds_since(0)
+	if not (feeds is Array):
+		_habits_cache = null
+		return
+	var rows: Array = []
+	for receipt: Variant in feeds:
+		if receipt is Dictionary and receipt.get("wallet_day") is Dictionary:
+			var day: Variant = (receipt.wallet_day as Dictionary).get("day")
+			if day is int or day is float:
+				rows.append({"line": int(receipt.get("line", 0)), "day": int(day)})
+	var measured: Dictionary = HabitsScript.measure(rows, Clock.the().local_day_index(), habit_days)
+	_corner(CornersScript.habit_formed(corners, int(measured.count) > 0))
+	_habits_cache = measured
+
+func growth_evidence(tick: Dictionary) -> Dictionary:
+	if bool(tick.get("mock", false)):
+		return {"mock": true}
+	var evidence: Dictionary = {}
+	if tick.get("skills") is Array:
+		var count: int = 0
+		for row: Variant in tick.skills:
+			if row is Dictionary and not bool(row.get("mock", false)) and int(row.get("steps", 0)) > 0:
+				count += 1
+		evidence["skills"] = count
+	evidence["reply_rate"] = reply_rate.reply_rate()
+	if oracle_rig != null and is_instance_valid(oracle_rig):
+		var stats: Dictionary = oracle_rig.tendency_stats()
+		evidence["tendency_days"] = stats.get("days")
+		evidence["surprise_falling_weeks"] = stats.get("surprise_falling_weeks")
+	return evidence
+
+func ensure_match() -> void:
+	var r: Object = ring()
+	if r == null or r.tick_time == null or r.match_wish != null:
+		return
+	# Only the phone's key, no wallet: whoever owns the ring may still set its own key before the first tick builds the wallet.
+	if r.mesh.key == null:
+		r.mesh.key = Ledger.load_or_mint_key()
+	if r.mesh.key == null:
+		return
+	r.match_wish = MatchWishScript.new(r.mesh.key, Callable(), Callable(r.tick_time, "birth_figure"))
+	r.match_wish.load_state(r.tick_time.match_state())
+	r.mesh.wallet_heard.connect(_match_heard)
+	r.mesh.linked.connect(_match_linked)
+	r.mesh.pumped.connect(_match_pumped)
+
+func _match_send(items: Array) -> Dictionary:
+	var r: Object = ring()
+	if r == null:
+		return {"ok": false, "reason": "no mesh on this phone"}
+	for item: Dictionary in items:
+		if not r.mesh.send_wallet(String(item.to), item.msg):
+			return {"ok": false, "reason": String(r.mesh.why())}
+	return {"ok": true, "reason": ""}
+
+func _match_tap(peer: String) -> Dictionary:
+	var r: Object = ring()
+	if r == null or r.match_wish == null:
+		return {"ok": false, "reason": "no match on this phone"}
+	if not _direct_linked(peer):
+		return {"ok": false, "reason": "not linked directly"}
+	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
+	if not bool(answer.ok):
+		return {"ok": false, "reason": String(answer.reason)}
+	var sent: Dictionary = _match_send(answer.send)
+	if not bool(sent.ok):
+		r.match_wish.cancel(peer)
+		return sent
+	var wish_sent: bool = false
+	for item: Dictionary in answer.send:
+		wish_sent = wish_sent or String(item.msg.get("m", "")) == "match_wish"
+	return {"ok": true, "reason": "match wish sent" if wish_sent else "match challenge requested"}
+
+func _match_heard(peer: String, msg: Dictionary) -> void:
+	var r: Object = ring()
+	if r == null or r.match_wish == null or not String(msg.get("m", "")).begins_with("match_") or not _direct_linked(peer):
+		return
+	var answer: Dictionary = r.match_wish.hear(peer, msg, Clock.the().ticks_ms())
+	_match_send(answer.send)
+	if not (answer.kept as Dictionary).is_empty():
+		r.tick_time.save_match_state(r.match_wish.state())
+		r.match_completed.emit(answer.kept)
+
+func _match_linked(peer: String) -> void:
+	var r: Object = ring()
+	if r != null and r.match_wish != null:
+		_match_send(r.match_wish.again(peer, Clock.the().ticks_ms()).send)
+
+func _match_pumped(now_ms: int) -> void:
+	var r: Object = ring()
+	if r == null or r.match_wish == null:
+		return
+	r.match_wish.tick(now_ms)
+	if _match_retry_ms < 0 or now_ms - _match_retry_ms >= 5000:
+		_match_retry_ms = now_ms
+		for peer: Dictionary in r.mesh.peers():
+			if bool(peer.get("linked", false)) and bool(peer.get("direct", false)):
+				var id: String = String(peer.id)
+				var standing: Dictionary = r.match_wish.standing(id, now_ms)
+				if bool(standing.mine) or bool(standing.theirs):
+					_match_send(r.match_wish.again(id, now_ms).send)
+
+func match_view(now_ms: int) -> Variant:
+	var r: Object = ring()
+	if r == null or r.match_wish == null:
+		return null
+	var out: Dictionary = {}
+	var peers: Variant = r.mesh.peers()
+	if not (peers is Array):
+		return out
+	for peer: Dictionary in peers:
+		if bool(peer.get("linked", false)) and bool(peer.get("direct", false)):
+			var id: String = String(peer.id)
+			var standing: Dictionary = r.match_wish.standing(id, now_ms)
+			var result: Dictionary = r.match_wish.result_of(id)
+			out[id] = {"mine": bool(standing.mine), "theirs": bool(standing.theirs),
+				"result": null if result.is_empty() else result}
+	return out
 
 
 # -- the tick -------------------------------------------------------------------
@@ -711,6 +899,7 @@ func _teach_save(name: String) -> Dictionary:
 		practice.teach_unsaved(rec)
 		return {"ok": false, "reason": String(kept.reason)}
 	practice.teach_saved()
+	_corner(CornersScript.skill_taught(corners, true))
 	_skill_why[String(rec.id)] = ""
 	var learned: Dictionary = commit({"kind": "sensed", "completion_id": "learned:" + String(rec.id),
 		"addon": "+".join(PackedStringArray(rec.senses)), "source": "skill:" + String(rec.name),
@@ -742,6 +931,7 @@ func _learned(r: Dictionary) -> Dictionary:
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
 	var committed: Dictionary = commit(act, _now_ms)
+	_corner(CornersScript.skill_learned(corners, true))
 	# (wire-a)
 	if bool(committed.get("fed", false)) and skill_exchange != null:
 		skill_exchange.recognised(String(c.skill))
@@ -813,6 +1003,12 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 		return {"ok": false, "reason": signed.get("reason", ""), "completion_id": cid}
 	if bool(signed.get("duplicate", false)):
 		return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
+	if String(act.get("kind", "")) == "sensed" and feeds and bool(act.get("attested", true)):
+		_corner(CornersScript.act_completed(corners, true))
+		var act_day: int = Clock.the().local_day_index()
+		_corner(CornersScript.act_after_missed_day(corners, _previous_act_day, act_day))
+		_previous_act_day = act_day
+		_save_corners()
 	if not feeds:
 		return {"ok": true, "fed": false, "reason": "committed, nothing fed", "completion_id": cid}
 	return _apply(signed, now_ms)
@@ -849,6 +1045,7 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 	# (wire-a)
 	if bool(fed.get("ok", false)):
 		_mint_feed(receipt)
+		refresh_habits()
 	# (wire-a end)
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
 		_unmarked.append(cid)
@@ -979,6 +1176,7 @@ func commit_links(links: Array, now_ms: int) -> Array:
 	var cap: int = _cfg_int("mesh.link_receipts_per_day", 3)
 	var mine: String = String(r.mesh.my_id())
 	for link in links:
+		_corner(CornersScript.hexy_linked(corners, true))
 		var cid: String = "link:%s:%s" % [String(link.id), day]
 		if not r.journal.find(cid).is_empty():
 			out.append({"ok": false, "reason": "already committed today", "completion_id": cid, "duplicate": true})
@@ -1104,6 +1302,13 @@ func _read_packs() -> Dictionary:
 # -- settings, leave, the needs -----------------------------------------------------
 
 func _setting_set(key: String, value: Variant) -> Dictionary:
+	if key == "k":
+		if not (value is int or value is float) or float(value) != floorf(float(value)) or int(value) < 1 or int(value) > 8:
+			return {"ok": false, "reason": "habit days is 1 to 8"}
+		habit_days = int(value)
+		_save_corners()
+		refresh_habits()
+		return {"ok": true, "reason": "habit days kept"}
 	var r: Object = ring()
 	if r == null or r.config == null:
 		return {"ok": false, "reason": "no config drawer"}
@@ -1400,6 +1605,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _prompt(String(args.get("text", "")))
 		"link_request":
 			return _link_state(String(args.get("peer", "")))
+		"match_tap":
+			return _match_tap(String(args.get("peer", "")))
 		"share_send":
 			return _share_send(String(args.get("record", "")), String(args.get("peer", "")))
 		"share_keep":
@@ -1433,7 +1640,7 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 func _close_exchanges() -> void:
 	var r: Object = ring()
 	if r != null:
-		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard]:
+		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped]:
 			for connection: Dictionary in sig.get_connections():
 				var callback: Callable = connection.callable
 				if callback.get_object() in [self, wallet_exchange, skill_exchange]:
@@ -1570,6 +1777,25 @@ func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
+	if state.get("open") is Array and (state.open as Array).size() == 6:
+		_corner(CornersScript.born(corners, true))
+	if out.get("ask") is Dictionary and not (out.ask as Dictionary).is_empty() and not asked().is_empty():
+		_corner(CornersScript.asked(corners, true))
+	if state.get("open") is Array:
+		for i in range(mini(6, (state.open as Array).size())):
+			if not (state.open[i] is bool):
+				continue
+			var open_now: bool = state.open[i] == true
+			var was_open: bool = bool(_line_was_open[i])
+			if bool(_line_was_open[i]) and not open_now:
+				_line_closed[i] = true
+			if open_now and bool(_line_closed[i]):
+				_corner(CornersScript.line_reopened(corners, true, true))
+				_line_closed[i] = false
+			_line_was_open[i] = open_now
+			if was_open != open_now:
+				_save_corners()
+	_corner(CornersScript.aligned_today(corners, ring().journal.today_figure(Clock.wall_now_ms()), state.get("X")))
 	_ensure_wallet()
 	var r: Object = ring()
 	var on: bool = String(mesh_view().state) == "on"
@@ -1597,6 +1823,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			if not _company_seen.has(cid):
 				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
 					"addon": "people", "source": "mesh", "frame": _frame,
+					"attested": false,
 					"evidence": company, "completion_id": cid}, now_ms)
 				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):
 					_company_seen[cid] = true
@@ -1680,6 +1907,8 @@ func _exchange_act(id: String, args: Dictionary) -> Dictionary:
 	return {"ok": false, "reason": "no such exchange act"}
 
 func _exchange_ended(peer: String, name: String, outcome: String) -> void:
+	if outcome == "paid and received":
+		_corner(CornersScript.skill_paid(corners, true))
 	if _exchange.get("peer") == peer and _exchange.get("name") == name:
 		_exchange.step = "done" if outcome == "paid and received" else "staged" if outcome == "staged, awaiting save" else "failed"
 		_exchange.done = outcome != "staged, awaiting save"

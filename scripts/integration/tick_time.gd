@@ -118,6 +118,7 @@ var _latest_t: int = -1
 var _cast: Dictionary = {}
 ## BirthFigure.of_local of the birth as given; {} none.
 var _birth: Dictionary = {}
+var _match_state: Dictionary = {}
 ## Tomorrow's round: its day, the history's hour it was made from, the twelve
 ## forecasts (null: none), which are still to compute, and the history read
 ## once for the round.
@@ -360,7 +361,10 @@ func birth_set(args: Dictionary) -> Dictionary:
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if fig.has("refused"):
 		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
-	if not SafeWriteScript.write_json(_birth_path, {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}):
+	var doc: Dictionary = {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}
+	if not _match_state.is_empty():
+		doc["match"] = _match_state
+	if not SafeWriteScript.write_json(_birth_path, doc):
 		return {"ok": false, "reason": "the birth could not be kept on the phone: unsaved"}
 	_birth = fig
 	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view()}
@@ -371,6 +375,8 @@ func _load_birth() -> void:
 	if not bool(got.get("ok", false)) or not (got.get("value") is Dictionary):
 		return
 	var doc: Dictionary = got["value"]
+	if doc.get("match") is Dictionary:
+		_match_state = (doc["match"] as Dictionary).duplicate(true)
 	var given: Variant = doc.get("given")
 	if String(doc.get("kind", "")) != BIRTH_KIND or not (given is Dictionary):
 		return
@@ -382,6 +388,25 @@ func _load_birth() -> void:
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if not fig.has("refused"):
 		_birth = fig
+
+## The match keeps only its two result numbers beside the local birth.
+func match_state() -> Dictionary:
+	return _match_state.duplicate(true)
+
+func save_match_state(value: Dictionary) -> bool:
+	var got: Dictionary = SafeWriteScript.read_json(_birth_path)
+	if not bool(got.get("ok", false)) or not (got.get("value") is Dictionary):
+		return false
+	var doc: Dictionary = (got["value"] as Dictionary).duplicate(true)
+	doc["match"] = value.duplicate(true)
+	if not SafeWriteScript.write_json(_birth_path, doc):
+		return false
+	_match_state = value.duplicate(true)
+	return true
+
+## (B18) Only the match rule's own needs are taken from this whole figure.
+func birth_figure() -> Variant:
+	return null if _birth.is_empty() else _birth.duplicate(true)
 
 
 func _birth_bits() -> Variant:

@@ -135,9 +135,13 @@ const ActionsScript = preload("res://scripts/integration/actions.gd")
 const AddonHostScript = preload("res://scripts/integration/addon_host.gd")
 const PacksScript = preload("res://scripts/integration/packs.gd")
 const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
+const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
+const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
+const GrowthGatesScript = preload("res://scripts/logic/q6/growth_gates.gd")
 var addon_host = null
 var pack_fetch = null
 var tick_time = null
+var match_wish = null
 var history = null
 # (wire-b end)
 
@@ -201,6 +205,7 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	addon_host = AddonHostScript.new()
 	pack_fetch = PacksScript.new()
 	tick_time = TickTimeScript.new(clock, history, receipts_path + ".birth.json")
+	actions.ensure_match()
 	# (wire-b end)
 
 
@@ -209,6 +214,16 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 	if _closed or actions == null:
 		return {"ok": false, "reason": "the ring is closed"}
 	return actions.act(id, args)
+
+signal match_completed(result: Dictionary)
+
+func card_offered(id: String = "") -> void:
+	if not _closed and actions != null:
+		actions.card_offered(id)
+
+func card_answered(id: String = "") -> void:
+	if not _closed and actions != null:
+		actions.card_answered(id)
 
 
 ## Now on the ring's clock, ms on its base (engine_ticks).
@@ -269,8 +284,16 @@ func tick(now_ms: int) -> Dictionary:
 	_heading(last_tick, state, now_ms)
 	# Record the hour before constructing the wallet's history count.
 	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
+	last_tick["match"] = actions.match_view(now_ms)
+	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)
+	last_tick["corners"] = actions.corners.duplicate()
+	var growth_evidence: Dictionary = actions.growth_evidence(last_tick)
+	last_tick["reply_rate"] = growth_evidence.get("reply_rate")
+	last_tick["tendency_days"] = growth_evidence.get("tendency_days")
+	last_tick["surprise_falling_weeks"] = growth_evidence.get("surprise_falling_weeks")
+	last_tick["growth"] = GrowthGatesScript.evaluate(growth_evidence)
 	# (wire-a end)
 	# (wire-b)
 	last_tick["addons"] = addon_host.entries(last_tick["permissions"])

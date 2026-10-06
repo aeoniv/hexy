@@ -14,6 +14,7 @@ var cords: Array[MeshInstance3D] = []
 var lines: Array = [null, null, null, null, null, null]
 var heading: Variant = null
 var yaw: float = 0.0
+var corners: Array = []
 
 
 static func rest_vertices() -> Array[Vector3]:
@@ -28,7 +29,9 @@ static func rest_vertices() -> Array[Vector3]:
 func _init() -> void:
 	var cyan: StandardMaterial3D = Members.material(Color("33e6ff"))
 	for i in range(12):
-		tips.append(Members.tip(self, "Tip%d" % i, Vector3.ZERO, 0.034, cyan))
+		var tip: MeshInstance3D = Members.tip(self, "Tip%d" % i, Vector3.ZERO, 0.034, cyan)
+		tip.material_override = cyan.duplicate()
+		tips.append(tip)
 	for i in range(6):
 		struts.append(Members.rod(self, "Strut%d" % i, 0.024, Members.material(Color("595959"), true)))
 		var mark := Node3D.new()
@@ -41,6 +44,15 @@ func _init() -> void:
 		cords.append(Members.rod(self, "Cord%d" % i, 0.004, Members.material(Color("33d9ff"))))
 	set_lines(lines.duplicate())
 	advance(0.0)
+
+func set_corners(lit: Array, tip_corner: Array[int]) -> void:
+	corners = lit.duplicate()
+	for i in range(mini(tips.size(), tip_corner.size())):
+		var on: bool = corners.has(tip_corner[i])
+		var mat: StandardMaterial3D = tips[i].material_override
+		mat.emission_enabled = true
+		mat.emission = Color("33e6ff")
+		mat.emission_energy_multiplier = 2.0 if on else 0.35
 
 
 ## null means unknown: a small X at the member centre, with no measured span.

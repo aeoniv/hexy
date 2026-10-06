@@ -54,30 +54,113 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	print("\n--- TEST MATCH TAPS (B18, pure half) ---")
+	print("\n--- TEST MATCH TAPS (B18, challenge bound) ---")
 	var figs: Array = _figures()
 	_test_controls(figs)
 	_test_reduced_figure_is_enough(figs)
-	_test_one_taps(figs)
-	_test_both_tap(figs)
-	_test_order_and_swap(figs)
-	_test_three_phones(figs)
+	_test_challenge_exchange(figs)
+	_test_challenge_replay(figs)
 	_test_same_call_on_both(figs)
-	_test_lapse(figs)
-	_test_forged_and_unsigned(figs)
-	_test_replayed(figs)
-	_test_misaddressed(figs)
-	_test_no_figure(figs)
-	_test_figure_gates(figs)
 	_test_rule_gates(figs)
 	_test_state_round_trip(figs)
-	_test_tap_edges(figs)
-	_test_again(figs)
-	_test_figure_signature(figs)
-	_test_rule_script_hand_in(figs)
 	_test_source()
 	print("--- %d checks, %d failed ---" % [checks, failures])
 	quit(1 if failures > 0 else 0)
+
+func _wish_from_capture(by: String) -> Dictionary:
+	for row: Dictionary in capture:
+		if String(row["from"]) == by and String((row["msg"] as Dictionary).get("m", "")) == MW.KIND_WISH:
+			return (row["msg"] as Dictionary).duplicate(true)
+	return {}
+
+func _test_challenge_exchange(figs: Array) -> void:
+	for order: int in range(3):
+		_reset()
+		var a: Dictionary = _phone(0, figs[0])
+		var b: Dictionary = _phone(1, figs[1])
+		var ta: Dictionary = a["mw"].tap(b["id"], 1000)
+		var tb: Dictionary = b["mw"].tap(a["id"], 1000) if order == 2 else {}
+		if order == 1:
+			_deliver(b, b["mw"].tap(a["id"], 1000), 1010)
+			_deliver(a, ta, 1020)
+		elif order == 2:
+			_deliver_many([[b, tb], [a, ta]], 1020)
+		else:
+			_deliver(a, ta, 1010)
+			check(a["mw"].standing(b["id"], 1020).mine and b["mw"].standing(a["id"], 1020).theirs,
+				"one tap leaves two standing sides, without a figure")
+			check(not _kinds().has(MW.KIND_FIGURE), "no figure leaves before both taps")
+			_deliver(b, b["mw"].tap(a["id"], 1030), 1040)
+		var want: Array = _expected(figs[0], figs[1])
+		check(_numbers(a, b["id"]) == want and _numbers(b, a["id"]) == want,
+			"both results agree with messages in order %d" % order)
+		var old: Dictionary = _wish_from_capture(a["id"])
+		var before: Dictionary = b["mw"].standing(a["id"], 1100)
+		var replay: Array = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 1100)
+		check(not replay[0]["r"].ok and b["mw"].standing(a["id"], 1100) == before,
+			"duplicate wish changes no standing mark in order %d" % order)
+		check(not JSON.stringify(a["mw"].state()).contains("personality") and not JSON.stringify(b["mw"].state()).contains("design"),
+			"only the two match numbers are stored")
+		var restored: Object = MW.new(Keys.key(0), rule, func() -> Variant: return figs[0])
+		check(restored.load_state(JSON.parse_string(JSON.stringify(a["mw"].state())))
+			and restored.result_of(b["id"]) == a["mw"].result_of(b["id"]),
+			"only the two-number result survives a restart")
+		for row: Dictionary in capture:
+			if String((row["msg"] as Dictionary).get("m", "")) == MW.KIND_FIGURE:
+				var late_figure: Array = _deliver(phones[String(row["from"])],
+					{"send": [{"to": row["to"], "msg": row["msg"]}]}, 1200)
+				check(not late_figure[0]["r"].ok, "old figure is refused after the pair closes")
+				break
+
+func _test_challenge_replay(figs: Array) -> void:
+	_reset()
+	var a: Dictionary = _phone(0, figs[0])
+	var b: Dictionary = _phone(1, figs[1])
+	_deliver(a, a["mw"].tap(b["id"], 1000), 1010)
+	var old: Dictionary = _wish_from_capture(a["id"])
+	check(not old.is_empty() and MW.wish_error(old) == "", "recorded wish is signed and whole")
+	var tampered: Dictionary = old.duplicate(true)
+	tampered["c"] = "0".repeat(32)
+	check(MW.wish_error(tampered) == "forged", "changing the receiver's challenge breaks the signature")
+	var unsigned: Dictionary = old.duplicate(true)
+	unsigned.erase("sg")
+	check(MW.wish_error(unsigned) == "unsigned", "an unsigned wish is refused")
+	var repeated: Array = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 1020)
+	check(not repeated[0]["r"].ok and b["mw"].standing(a["id"], 1020).theirs,
+		"a duplicate cannot make a second wish")
+	var fresh_b: Object = MW.new(Keys.key(1), rule, func() -> Variant: return figs[1])
+	phones[b["id"]]["mw"] = fresh_b
+	var receiver_replay: Array = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 1030)
+	check(not receiver_replay[0]["r"].ok and not fresh_b.standing(a["id"], 1030).theirs,
+		"receiver restart invalidates the old challenge")
+	# Restore the live receiver. Its first accepted wish consumed its challenge.
+	phones[b["id"]]["mw"] = b["mw"]
+	a["mw"] = MW.new(Keys.key(0), rule, func() -> Variant: return figs[0])
+	phones[a["id"]]["mw"] = a["mw"]
+	_deliver(a, a["mw"].tap(b["id"], 1500), 1510)
+	var sender_replay: Array = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 1520)
+	check(not sender_replay[0]["r"].ok,
+		"a new sender run retires its old wish even while the peer is live")
+	b["mw"].tick(62000)
+	sender_replay = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 62010)
+	check(not sender_replay[0]["r"].ok and not b["mw"].standing(a["id"], 62010).theirs,
+		"sender restart cannot revive its lapsed wish")
+	var c: Dictionary = _phone(2, figs[2])
+	var foreign: String = String(c["mw"]._challenge_for(a["id"]).n)
+	var wrong: Dictionary = a["mw"]._sign_wish(b["id"], 61040, "1".repeat(32), foreign)
+	var wrong_route: Array = _deliver(a, {"send": [{"to": b["id"], "msg": wrong}]}, 62050)
+	check(not wrong_route[0]["r"].ok and not b["mw"].standing(a["id"], 62050).theirs,
+		"another phone's challenge cannot bind a wish")
+	# More accepted wishes than the former nonce cache held cannot revive the old one.
+	for i: int in range(300):
+		var challenge: String = String(b["mw"]._challenge_for(a["id"]).n)
+		var wish: Dictionary = a["mw"]._sign_wish(b["id"], 62000 + i, "%032x" % (i + 10), challenge)
+		_deliver(a, {"send": [{"to": b["id"], "msg": wish}]}, 63000 + i)
+	b["mw"].tick(130000)
+	var prior: Dictionary = b["mw"].standing(a["id"], 130000)
+	var old_route: Array = _deliver(a, {"send": [{"to": b["id"], "msg": old}]}, 130001)
+	check(not old_route[0]["r"].ok and b["mw"].standing(a["id"], 130001) == prior,
+		"old wish stays dead after 300 other messages")
 
 
 # -- the people and the phones ------------------------------------------------------

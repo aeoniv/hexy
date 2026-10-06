@@ -25,6 +25,7 @@ extends RefCounted
 ##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
 ##   Wmn.cast_script (mesh)               Cast (q6)                called Cast.throws_of
 ##   Wmn.relation_script (mesh)           PairRelation (q6)        preload core/relation/relation.gd
+##   MatchWish.rule_script (mesh)         BirthMatch (q6)          (B18) called BirthMatch.compare
 ##   Q6Core.attach_native(plugin) (q6)    IxMnn (native)           q6.gd called Seam.ixmnn()
 ##   FlySkillMemory.attach_native(plugin) (brain) IxMnn (native)    preload brain/mnn_runtime.gd
 ##   FlyConnectome.external_models_dir (brain) the models folder (value)
@@ -85,6 +86,7 @@ extends RefCounted
 ## (B3) THE ONE REQUESTER: none of the above asks the OS for a permission;
 ## only the shell's allow_all does (scripts/integration/actions.gd).
 ##   SoundSkillSession.bind(capture) (journal)   the mic capture node
+##   MatchWish.new(key, rule, own_figure)        (B18) own_figure = Callable(tick_time, "birth_figure"); rule = Callable(), the static rule_script answers
 ##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)
 ## (MicBandFeed has no class_name: the row names the script
@@ -138,6 +140,8 @@ const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
 const PairRelationScript = preload("res://scripts/logic/q6/relation.gd")
 const RoomScript = preload("res://scripts/logic/mesh/room.gd")
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
+const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
+const BirthMatchScript = preload("res://scripts/logic/q6/match.gd")
 const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.gd")
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
@@ -174,6 +178,7 @@ static func wire() -> void:
 	RoomScript.graph_script = Q6GraphScript
 	WmnScript.cast_script = CastScript
 	WmnScript.relation_script = PairRelationScript
+	MatchWishScript.rule_script = BirthMatchScript
 	Q6CoreScript.attach_native(SeamScript.ixmnn())
 	FlySkillMemoryScript.attach_native(SeamScript.ixmnn())
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()

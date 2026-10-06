@@ -236,7 +236,10 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 		elif act == "pay":
 			why = "no coin" if not has_coin else "a coin pays only for a skill"
 		elif act == "match":
-			why = "birth figures are not available"
+			if not linked:
+				why = "not linked yet"
+			elif m.tick.get("birth") == null:
+				why = "no birth figure of your own"
 		else:
 			why = "this together add-on is not built"
 		out.append({"act": act, "lit": why == "", "reason": why, "skill": want if act == "learn" else "", "confirming": act == "learn" and confirming})
@@ -291,7 +294,9 @@ static func view(m: Object) -> Dictionary:
 	var shell: Variant = null
 	if sel != "":
 		var p: Dictionary = peer_row(m, sel)
-		shell = {"id": sel, "name": String(p.get("name", "")), "acts": acts_of(m, p)}
+		var all_match: Variant = m.tick.get("match")
+		shell = {"id": sel, "name": String(p.get("name", "")), "acts": acts_of(m, p),
+			"match": (all_match as Dictionary).get(sel) if all_match is Dictionary else null}
 	return {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
 		"heading": heading, "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
 		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
@@ -398,7 +403,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if cell.is_empty():
 				return {}
 			var name: String = String(p.get("name", sel))
-			if String(cell["reason"]) != "":
+			if String(cell["act"]) == "match":
+				m._do_reason("match_tap", {"peer": sel}, now_ms)
+			elif String(cell["reason"]) != "":
 				_put(m, "pending", "")
 				m.say(String(cell["reason"]), now_ms)
 			elif String(cell["act"]) != "learn":

@@ -184,7 +184,9 @@ const OWN: PackedStringArray = [
 	"res://tests/journal/test_habits.gd",
 	"res://tests/q6/test_growth_gates.gd",
 	"res://tests/journal/test_corners.gd",
-
+	"res://tests/integration/test_growth_wire.gd",
+	"res://tests/integration/test_match_wire.gd",
+	"res://tests/voice/test_reply_rate.gd",
 	"res://tests/brain/test_brain_bus_smoke.gd",
 	"res://tests/brain/test_character_changing_line.gd",
 	"res://tests/brain/test_connectome_escape.gd",

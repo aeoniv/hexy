@@ -944,6 +944,10 @@ func stream_view(now_ms: int = -1) -> Array:
 	# Allow all belongs to the whole screen until it is answered or folded.
 	if allow_due() and (state != 1 or String(c.get("kind", "")) != "permission"):
 		drops.append(_card_drop(Hexy.card(self), 1))
+	for drop: Dictionary in drops:
+		if String(drop.get("id", "")).begins_with("card:"):
+			if ring != null and ring.has_method("card_offered"):
+				ring.call("card_offered", String(drop.id))
 	return Stream.stream_order(Stream.keep_last(drops))
 
 
@@ -963,6 +967,8 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 	var c: Dictionary = card_view()
 	var result: Dictionary = {}
 	if label == String(c.get("accept", "")):
+		if ring != null and ring.has_method("card_answered"):
+			ring.call("card_answered", String(id))
 		result = card_accept(now_ms)
 	elif label == String(c.get("dismiss", "")) and label != "":
 		card_dismiss(now_ms)

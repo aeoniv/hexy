@@ -14,8 +14,9 @@ extends RefCounted
 ## the phone's own birth figure (a callable that answers the figure or null).
 ##
 ## THE FLOW, from one phone's side:
-##   tap(peer)      a wish goes out: who asks, who is asked, when, a number
-##                  used once, signed with this phone's key the way the
+##   tap(peer)      a signed challenge goes out; once the peer's challenge
+##                  arrives, the wish names it and is signed with this phone's
+##                  key the way the
 ##                  wallet signs its entries (journal/tangle.gd: SHA-256 over
 ##                  a fixed spelling, RSA-2048, the Hexy's id is the hash of
 ##                  the key). Never a birth date, hour, place, figure or line.
@@ -60,8 +61,8 @@ extends RefCounted
 ##
 ## What this file does not do: carry a message (the mesh does, one hop per
 ## link, and does not promise arrival or order: again() says the pending
-## messages once more); keep the nonces seen across a restart (only the mesh's
-## own envelope order covers that); check a figure's bits against its king wen
+## messages once more); persist challenges (a fresh run mints new ones);
+## check a figure's bits against its king wen
 ## number (that needs the q6 tables); keep the two wishes across a restart
 ## (they would lapse within a minute anyway).
 
@@ -71,15 +72,17 @@ const VERSION: int = 1
 ## A wish not answered lapses after this (Claude's proposal, B18).
 const LAPSE_MS: int = 60000
 const KIND_WISH: String = "match_wish"
+const KIND_CHALLENGE: String = "match_challenge"
 const KIND_FIGURE: String = "match_figure"
 const NONCE_BYTES: int = 16
-## The nonces seen, oldest dropped first.
+## The recent nonces are a duplicate shortcut; only a receiver-made challenge
+## decides whether a wish can stand, including after this cache forgets it.
 const SEEN_MAX: int = 256
 const KEY_MAX: int = 1024
 const SIG_MAX: int = 512
 const REASON_NO_FIGURE: String = "no birth figure of your own"
 
-const WISH_FIELDS: PackedStringArray = ["m", "v", "by", "to", "t", "n", "pk", "sg"]
+const WISH_FIELDS: PackedStringArray = ["m", "v", "by", "to", "t", "n", "c", "pk", "sg"]
 const FIGURE_FIELDS: PackedStringArray = ["m", "v", "to", "wish", "answers", "fig", "sg"]
 const RESULT_KEYS: PackedStringArray = ["sun_figure_distance", "sun_line_distance"]
 const MAX_FIGURE_DISTANCE: int = 6
@@ -119,6 +122,10 @@ var _theirs: Dictionary = {}
 var _sent: Dictionary = {}
 ## nonce -> true, in the order seen.
 var _seen: Dictionary = {}
+## Challenges live only in this instance. A restart mints new challenges.
+var _challenges: Dictionary = {}
+var _remote_challenges: Dictionary = {}
+var _run_prefix: String = ""
 ## peer -> {"sun_figure_distance": n, "sun_line_distance": n}: what is kept.
 var _results: Dictionary = {}
 ## Lapses not yet told: [{"peer": id, "side": "mine" | "theirs"}].
@@ -136,6 +143,7 @@ func _init(p_key: CryptoKey, p_rule: Callable, p_own_figure: Callable) -> void:
 	_me = Tangle.id_of_key(_pk)
 	_rule = p_rule
 	_own = p_own_figure
+	_run_prefix = Crypto.new().generate_random_bytes(NONCE_BYTES >> 1).hex_encode()
 
 
 func my_id() -> String:
@@ -191,14 +199,14 @@ static func _field(s: String) -> String:
 
 ## The bytes a wish is signed over: every field but the signature, in one
 ## order, so no two different wishes share a spelling.
-static func _canonical(by: String, to: String, t: int, n: String, pk: String) -> String:
+static func _canonical(by: String, to: String, t: int, n: String, pk: String, challenge: String = "", marker: String = "") -> String:
 	return "|".join(PackedStringArray([
-		"hexy-match-wish-v%d" % VERSION, _field(by), _field(to), str(t), _field(n), _field(pk),
+		"hexy-match-wish-v%d" % VERSION, _field(by), _field(to), str(t), _field(n), _field(pk), _field(challenge), _field(marker),
 	]))
 
 
-static func _digest(by: String, to: String, t: int, n: String, pk: String) -> PackedByteArray:
-	return Tangle.sha256_hex(_canonical(by, to, t, n, pk)).hex_decode()
+static func _digest(by: String, to: String, t: int, n: String, pk: String, challenge: String = "", marker: String = "") -> PackedByteArray:
+	return Tangle.sha256_hex(_canonical(by, to, t, n, pk, challenge, marker)).hex_decode()
 
 
 static func _hex(s: String, length: int) -> bool:
@@ -230,17 +238,17 @@ static func wish_error(wish: Variant) -> String:
 	var by: Variant = w["by"]
 	var to: Variant = w["to"]
 	var n: Variant = w["n"]
-	if not by is String or not to is String or not n is String:
+	if not by is String or not to is String or not n is String or not w["c"] is String:
 		return "not a wish"
 	if not Tangle.is_whole(w["v"]) or int(w["v"]) != VERSION or not Tangle.is_whole(w["t"]) or int(w["t"]) < 0:
 		return "not a wish"
-	if not Tangle.is_id(String(by)) or not Tangle.is_id(String(to)) or not _hex(String(n), NONCE_BYTES * 2):
+	if not Tangle.is_id(String(by)) or not Tangle.is_id(String(to)) or not _hex(String(n), NONCE_BYTES * 2) or not _hex(String(w["c"]), NONCE_BYTES * 2):
 		return "not a wish"
 	if String(pk).length() > KEY_MAX or String(sg).length() > SIG_MAX:
 		return "not a wish"
 	if Tangle.id_of_key(String(pk)) != String(by):
 		return "forged"
-	if not _signature_holds(String(pk), String(sg), _digest(String(by), String(to), int(w["t"]), String(n), String(pk))):
+	if not _signature_holds(String(pk), String(sg), _digest(String(by), String(to), int(w["t"]), String(n), String(pk), String(w["c"]))):
 		return "forged"
 	return ""
 
@@ -266,11 +274,56 @@ func _sign(digest: PackedByteArray) -> String:
 	return Marshalls.raw_to_base64(sig) if sig.size() == Tangle.SIG_BYTES else ""
 
 
-func _sign_wish(to: String, t: int, n: String) -> Dictionary:
-	var sg: String = _sign(_digest(_me, to, t, n, _pk))
+func _sign_wish(to: String, t: int, n: String, challenge: String) -> Dictionary:
+	var sg: String = _sign(_digest(_me, to, t, n, _pk, challenge))
 	if sg == "":
 		return {}
-	return {"m": KIND_WISH, "v": VERSION, "by": _me, "to": to, "t": t, "n": n, "pk": _pk, "sg": sg}
+	return {"m": KIND_WISH, "v": VERSION, "by": _me, "to": to, "t": t, "n": n, "c": challenge, "pk": _pk, "sg": sg}
+
+func _challenge_for(peer: String) -> Dictionary:
+	if not _challenges.has(peer):
+		var n: String = _run_prefix + Crypto.new().generate_random_bytes(NONCE_BYTES >> 1).hex_encode()
+		_challenges[peer] = {"n": n}
+	return _challenges[peer] as Dictionary
+
+func _send_challenge(peer: String, request: bool = true) -> Array:
+	var c: Dictionary = _challenge_for(peer)
+	var marker: String = "request" if request else "reply"
+	var msg: Dictionary = {"m": KIND_CHALLENGE, "v": VERSION, "by": _me, "to": peer,
+		"t": 0, "n": String(c.n), "q": request, "pk": _pk,
+		"sg": _sign(_digest(_me, peer, 0, String(c.n), _pk, "", marker))}
+	return [{"to": peer, "msg": msg}]
+
+func _hear_challenge(peer: String, msg: Dictionary) -> Dictionary:
+	if msg.size() != 9 or not msg.get("q") is bool or not Tangle.is_whole(msg.get("v")) or int(msg.v) != VERSION \
+			or not Tangle.is_whole(msg.get("t")) or int(msg.t) != 0 \
+			or String(msg.get("by", "")) != peer or String(msg.get("to", "")) != _me \
+			or not _hex(String(msg.get("n", "")), NONCE_BYTES * 2) \
+			or Tangle.id_of_key(String(msg.get("pk", ""))) != peer \
+			or not _signature_holds(String(msg.get("pk", "")), String(msg.get("sg", "")),
+				_digest(peer, _me, 0, String(msg.get("n", "")), String(msg.get("pk", "")), "",
+					"request" if bool(msg.q) else "reply")):
+		return _reply(false, "invalid challenge", [], {})
+	var previous: String = String(_remote_challenges.get(peer, ""))
+	if previous != "" and previous.substr(0, NONCE_BYTES) != String(msg.n).substr(0, NONCE_BYTES):
+		# A new run of that phone retires every wish signed in its old run.
+		_theirs.erase(peer)
+		_sent.erase(peer)
+		_challenges.erase(peer)
+		if _mine.has(peer):
+			(_mine[peer] as Dictionary)["wish"] = {}
+	_remote_challenges[peer] = String(msg.n)
+	var send: Array = []
+	if bool(msg.q):
+		send.append_array(_send_challenge(peer, false))
+	if _mine.has(peer) and (_mine[peer] as Dictionary).get("wish", {}) == {}:
+		var mine: Dictionary = _mine[peer]
+		var wish: Dictionary = _sign_wish(peer, int(mine.at), String(mine.n), String(msg.n))
+		mine["wish"] = wish
+		if not wish.is_empty():
+			send.append({"to": peer, "msg": wish})
+		send.append_array(_flush(peer))
+	return _reply(true, "", send, {})
 
 
 # -- the figure message: its spelling, its signature --------------------------------
@@ -313,13 +366,17 @@ func tap(peer: String, now_ms: int) -> Dictionary:
 	if _mine.has(peer):
 		return _reply(false, "a wish to this Hexy is already out", [], {})
 	var nonce: String = Crypto.new().generate_random_bytes(NONCE_BYTES).hex_encode()
-	var wish: Dictionary = _sign_wish(peer, now_ms, nonce)
-	if wish.is_empty():
-		return _reply(false, "the key could not sign", [], {})
+	var challenge: String = String(_remote_challenges.get(peer, ""))
+	var wish: Dictionary = _sign_wish(peer, now_ms, nonce, challenge) if challenge != "" else {}
 	_mine[peer] = {"n": nonce, "at": now_ms, "wish": wish}
-	var send: Array = [{"to": peer, "msg": wish.duplicate(true)}]
+	var send: Array = _send_challenge(peer)
+	if not wish.is_empty():
+		send.append({"to": peer, "msg": wish.duplicate(true)})
 	send.append_array(_flush(peer))
 	return _reply(true, "", send, {})
+
+func cancel(peer: String) -> void:
+	_close(peer)
 
 
 ## A message of the match, from `peer` (the id of the phone that carried it),
@@ -328,6 +385,8 @@ func tap(peer: String, now_ms: int) -> Dictionary:
 func hear(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 	_lapse(now_ms)
 	var kind: String = String(msg.get("m", ""))
+	if kind == KIND_CHALLENGE:
+		return _hear_challenge(peer, msg)
 	if kind == KIND_WISH:
 		return _hear_wish(peer, msg, now_ms)
 	if kind == KIND_FIGURE:
@@ -343,6 +402,8 @@ func _hear_wish(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 		return _reply(false, "misaddressed", [], {})
 	if String(msg["by"]) != peer:
 		return _reply(false, "carried by another phone", [], {})
+	if String(msg["c"]) != String(_challenge_for(peer).n):
+		return _reply(false, "answers another challenge", [], {})
 	var nonce: String = String(msg["n"])
 	if _seen.has(nonce):
 		return _reply(false, "replayed", [], {})
@@ -350,7 +411,10 @@ func _hear_wish(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 	while _seen.size() > SEEN_MAX:
 		_seen.erase(_seen.keys()[0])
 	_theirs[peer] = {"n": nonce, "at": now_ms, "pk": String(msg["pk"])}
-	return _reply(true, "", _flush(peer), {})
+	_challenges.erase(peer)
+	var send: Array = _flush(peer)
+	send.append_array(_send_challenge(peer, false))
+	return _reply(true, "", send, {})
 
 
 func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
@@ -479,7 +543,10 @@ func again(peer: String, now_ms: int) -> Dictionary:
 	_lapse(now_ms)
 	var send: Array = []
 	if _mine.has(peer):
-		send.append({"to": peer, "msg": ((_mine[peer] as Dictionary)["wish"] as Dictionary).duplicate(true)})
+		send.append_array(_send_challenge(peer))
+		var wish: Dictionary = (_mine[peer] as Dictionary).get("wish", {})
+		if not wish.is_empty():
+			send.append({"to": peer, "msg": wish.duplicate(true)})
 		if _sent.has(peer) and String((_sent[peer] as Dictionary)["pair"]) == _pair_of(peer):
 			send.append({"to": peer, "msg": ((_sent[peer] as Dictionary)["msg"] as Dictionary).duplicate(true)})
 	return _reply(true, "", send, {})

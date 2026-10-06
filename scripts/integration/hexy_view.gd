@@ -33,9 +33,11 @@ func _ready() -> void:
 		("installed at " if bool(pack.copied) else "at ") + String(pack.dir) if bool(pack.ok) else "not installed",
 		"" if bool(pack.ok) else " (%s)" % String(pack.why)])
 	ring = Ring.new()
+	ring.match_completed.connect(_match_completed)
 	model = ScreenModel.new()
 	model.config = ring.config
 	model.ring = ring
+	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
 	screen = ScreenScript.new()
 	add_child(screen)
@@ -73,13 +75,19 @@ func step() -> void:
 	last = ring.tick(now)
 	model.update(last, now)
 	if creature_stage != null:
-		creature_stage.set_evidence(creature_evidence(last))
+		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
+		creature_stage.set_corners(last.get("corners", []) as Array)
 		creature_stage.creature.body.brain.set_lines(creature_lines(last))
 		var heading: Variant = last.get("heading")
 		creature_stage.creature.body.brain.heading = deg_to_rad(float(heading)) if heading != null else null
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))
+
+func _match_completed(result: Dictionary) -> void:
+	if model != null:
+		model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [String(result.peer),
+			int(result.sun_figure_distance), int(result.sun_line_distance)], ring.clock_ms())
 
 
 ## 08 Leave · Close: the app closes; the ring is closed on exit.
@@ -155,20 +163,6 @@ static func _sensed(lines: Array) -> int:
 static func fmt(v: Variant) -> String:
 	return "absent" if v == null else str(v)
 
-
-## Saved sensor skills are the only growth input supplied by today's tick.
-## Tendency days, reply rate and falling-surprise weeks remain absent.
-static func creature_evidence(tick: Dictionary) -> Dictionary:
-	if bool(tick.get("mock", false)):
-		return {"mock": true}
-	var evidence: Dictionary = {}
-	if tick.get("skills") is Array:
-		var count: int = 0
-		for row: Variant in tick.skills:
-			if row is Dictionary and not bool(row.get("mock", false)) and int(row.get("steps", 0)) > 0:
-				count += 1
-		evidence["skills"] = count
-	return evidence
 
 
 ## Never expose the current port's seeded, unfed needs as known line lengths.

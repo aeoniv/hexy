@@ -211,6 +211,38 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	var acts: Array = shell.get("acts", [])
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
-		hex_handle(shell_cell(i + 1), "solid" if bool(cell["lit"]) else "dim", String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+		var at: Vector2 = shell_cell(i + 1)
+		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", "" if String(cell["act"]) == "match" else String(cell["act"]), {"do": "peer_act", "act": String(cell["act"])})
+		if String(cell["act"]) == "match":
+			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
+
+## Edges read the Sun figure distance; the two small kit hexagons read wishes.
+func _match_marks(at: Vector2, value: Variant) -> void:
+	if not (value is Dictionary):
+		return
+	var row: Dictionary = value
+	var pts: PackedVector2Array = Hex.shape(at, px(Hex.CELL.x), px(Hex.CELL.y))
+	var result: Variant = row.get("result")
+	if result is Dictionary:
+		for edge in range(6):
+			line(pts[edge], pts[(edge + 1) % 6], Color(MARK, 0.25), px(1.0))
+		var figure_count: int = clampi(int(result.get("sun_figure_distance", 0)), 0, 6)
+		for edge in range(figure_count):
+			line(pts[edge], pts[(edge + 1) % 6], MARK, px(2.5))
+		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
+		for n in range(line_count):
+			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)
+	_wish_hex(at + Vector2(-px(8.0), px(12.0)), bool(row.get("mine", false)))
+	_wish_hex(at + Vector2(px(8.0), px(12.0)), bool(row.get("theirs", false)))
+
+func _wish_hex(at: Vector2, standing: bool) -> void:
+	var mark = Hex.new()
+	mark.centre = at
+	mark.size = Vector2(px(10.0), px(12.0))
+	mark.mode = Hex.Mode.FILLED if standing else Hex.Mode.DASHED
+	for op: Dictionary in mark.plan():
+		match String(op.op):
+			"fill": poly(op.pts, op.color)
+			"rim": poly(op.pts, Color(0, 0, 0, 0), op.color, op.width, op.dash, op.gap)
