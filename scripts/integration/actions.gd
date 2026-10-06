@@ -1065,7 +1065,25 @@ func _prompt(text: String) -> Dictionary:
 	if t == "":
 		return {"ok": false, "reason": "nothing to send: the prompt is empty"}
 	_prompt_ms = _now_ms
-	return {"ok": true, "reason": "heard", "line": "Hexy · heard: %s" % t}
+	# (ch1) The model live and free: Qwen is asked (front.gd composer_send).
+	# Busy: refused as the original refuses, the line kept (the person's own
+	# drop is already in the stream). No model: Hexy's hexagram speech.
+	var r: Object = ring()
+	if _voice_state != VOICE_LOADED or r == null or r.qwen == null:
+		_voice_say(_voice_speech(), "answer")
+		return {"ok": true, "reason": "hexagrams", "said": (_voice_said.back() as Dictionary).duplicate(), "kept": null}
+	if bool(r.qwen.busy()) or _voice_awaiting:
+		return {"ok": false, "reason": "answering", "kept": t}
+	_voice_raw = ""
+	_voice_done_seen = false
+	r.qwen.set_moment(_voice_moment())
+	var done: Signal = r.qwen.ask(t)
+	if not bool(r.qwen.last_ask_accepted()):
+		return {"ok": false, "reason": "answering", "kept": t}
+	_voice_awaiting = true
+	_voice_asks += 1
+	done.connect(_voice_typed_done.bind(_voice_asks), CONNECT_ONE_SHOT)
+	return {"ok": true, "reason": "asked", "kept": null}
 
 
 # -- packs ---------------------------------------------------------------------------
@@ -1096,9 +1114,265 @@ func _read_packs() -> Dictionary:
 			voice = "absent: the native voice plugin (ixmnn) is not in this build"
 		else:
 			voice = "absent: no voice pack on this device (%s)" % why
+	# (ch1) What the ring did with the picked pack: loaded or its reason.
+	if _voice_state == VOICE_LOADED:
+		voice = "loaded"
+	elif _voice_state != "" and _voice_why != null:
+		voice = "%s: %s" % [_voice_state, String(_voice_why)]
 	var dir: String = FlyConnectomeScript.resolve_pack_dir()
 	var brain: String = "present" if dir != "" else "absent: no %s on this device" % FlyConnectomeScript.PACK_DIR_NAME
 	return {"voice": voice, "brain": brain}
+
+
+# -- the voice (ch1) -----------------------------------------------------------------
+##
+## THE CHAT ANSWERS AS HEXY (build-order B12a; intent.md D38, D39, D41).
+## The size is the memory gate's pick (ModelStore.pick_for_ram on the measured
+## memory, the same read packs.gd's download makes); no pick, nothing loads.
+## The picked pack, full and verified on disk at the first tick or when the
+## fetch says `fetched(tier, true)`, is loaded once (mnn.load_tier). The
+## original never loads by hand: Mnn.try_generate loads the floor lazily at
+## the first ask; the port loads the pick at the first tick (record B12a),
+## so the first typed line does not wait on the load.
+## Until it is loaded Hexy speaks in hexagrams and nothing is asked.
+##
+## TICK KEY `chat` (voice_tick):
+##   {answering: bool, model: {state, tier, why}, said: [{n, kind, text}]}
+## state: loaded | absent (no pack on disk) | filling (the fetch is on it) |
+## failed (the load refused) | unpicked (memory unknown); tier: the pick or
+## null; why: null when loaded. said: Hexy's lines, n rising, kind "answer"
+## (to a typed line) or "thought" (Hexy's own, ThoughtDrive); the screen
+## model shows each n once.
+
+const VOICE_LOADED: String = "loaded"
+const VOICE_SAID_MAX: int = 8
+## TEST SEAMS (the product never sets them): the memory in bytes, a tier's
+## disk state ({state}), and the load itself (tier -> bool).
+static var voice_ram: Callable = Callable()
+static var voice_disk: Callable = Callable()
+static var voice_loader: Callable = Callable()
+var _voice_state: String = ""
+var _voice_tier: Variant = null
+var _voice_why: Variant = null
+var _voice_loads: int = 0
+var _voice_awaiting: bool = false
+var _voice_asks: int = 0
+var _voice_raw: String = ""
+var _voice_n: int = 0
+var _voice_said: Array = []
+var _voice_drive: ThoughtDrive = null
+var _voice_fetch: Object = null
+
+
+## Called by the ring right after the voice is bound: the raw reply is heard
+## before Qwen reads it (so an empty or JSON reply is seen as the model gave
+## it), Qwen's own answers on the store's beat become thoughts.
+func voice_wire(qwen: Object, mnn: Object) -> void:
+	mnn.token.connect(_voice_token)
+	mnn.done.connect(_voice_done)
+	qwen.answer_ready.connect(_voice_answer_ready)
+	_voice_drive = ThoughtDrive.new()
+	_voice_drive.register("thought", _voice_think)
+
+
+## The raw reply: the stream as it comes, replaced by done's text when the
+## runtime gives one (Qwen's own rule, _on_done).
+func _voice_token(t: String) -> void:
+	_voice_raw += t
+
+
+func _voice_done(text: String) -> void:
+	_voice_done_seen = true
+	if text.strip_edges() != "":
+		_voice_raw = text
+
+
+## One tick of the voice: follow the pack, maybe think, and the tick key.
+func voice_tick(now_ms: int) -> Dictionary:
+	_voice_follow()
+	var r: Object = ring()
+	if r != null and r.qwen != null:
+		r.qwen.set_moment(_voice_moment())
+	if _voice_drive != null and _voice_state == VOICE_LOADED and r != null and r.qwen != null:
+		_voice_drive.step(now_ms, {"qwen_busy": bool(r.qwen.busy()) or _voice_awaiting,
+			"typing": _prompt_ms >= 0 and now_ms - _prompt_ms < 1000})
+	return {"answering": _voice_awaiting,
+		"model": {"state": _voice_state, "tier": _voice_tier, "why": _voice_why},
+		"said": _voice_said.duplicate(true)}
+
+
+## How many loads were tried (for tests: once per pack).
+func voice_loads() -> int:
+	return _voice_loads
+
+
+func _voice_follow() -> void:
+	var r: Object = ring()
+	if r == null:
+		return
+	if r.pack_fetch != null and is_instance_valid(r.pack_fetch.fetch) and r.pack_fetch.fetch != _voice_fetch:
+		_voice_fetch = r.pack_fetch.fetch
+		_voice_fetch.fetched.connect(_voice_fetched)
+	if _voice_state == VOICE_LOADED or _voice_state == "failed":
+		return
+	var ram: int = int(voice_ram.call()) if voice_ram.is_valid() else ModelStore.measured_ram_bytes()
+	var pick: Dictionary = ModelStore.pick_for_ram(ram)
+	if pick.is_empty():
+		_voice_set("unpicked", null, "the phone's memory is not known: no size is picked")
+		return
+	var tier: String = String(pick["tier"])
+	var view: Dictionary = r.pack_fetch.view() if r.pack_fetch != null else {}
+	if view.get("tier") is String and String(view["tier"]) == tier and String(view.get("state", "")) in ["downloading", "verifying"]:
+		_voice_set("filling", tier, "the %s pack is coming in" % tier)
+		return
+	var disk: Dictionary = voice_disk.call(tier) if voice_disk.is_valid() else ModelFetch.tier_disk_state(tier)
+	if String(disk.get("state", "")) != ModelFetch.STATE_FULL:
+		_voice_set("absent", tier, "no verified %s pack on this phone" % tier)
+		return
+	_voice_load(tier)
+
+
+## The fetch finished a pack: the pick, verified, is loaded now.
+func _voice_fetched(tier: String, ok: bool, _reason: String) -> void:
+	if not ok or _voice_state == VOICE_LOADED:
+		return
+	var ram: int = int(voice_ram.call()) if voice_ram.is_valid() else ModelStore.measured_ram_bytes()
+	var pick: Dictionary = ModelStore.pick_for_ram(ram)
+	if pick.is_empty() or String(pick["tier"]) != tier:
+		return
+	_voice_load(tier)
+
+
+func _voice_load(tier: String) -> void:
+	var r: Object = ring()
+	if r == null or r.mnn == null:
+		return
+	_voice_loads += 1
+	var ok: bool = bool(voice_loader.call(tier)) if voice_loader.is_valid() else bool(r.mnn.load_tier(tier))
+	if ok:
+		_voice_set(VOICE_LOADED, tier, null)
+		return
+	var why: String = String(r.mnn.tier_refusal(tier)) if not voice_loader.is_valid() else ""
+	if why == "" and not voice_loader.is_valid():
+		why = String(r.mnn.why_unavailable())
+	_voice_set("failed", tier, why if why != "" else "the runtime refused the %s pack" % tier)
+
+
+func _voice_set(state: String, tier: Variant, why: Variant) -> void:
+	if state != _voice_state or why != _voice_why:
+		_packs = {}
+	_voice_state = state
+	_voice_tier = tier
+	_voice_why = why
+
+
+## The answer to a typed line (the ask's own done): "" is a refusal or a
+## cancel, nothing is said; raw JSON or empty is replaced by the speech.
+func _voice_typed_done(text: String, ask_n: int) -> void:
+	if ask_n != _voice_asks or not _voice_awaiting:
+		return
+	_voice_awaiting = false
+	if not _voice_done_seen:
+		return  # refused or cancelled: the runtime never finished
+	_voice_say(_voice_shown(text), "answer")
+
+
+## Whether the runtime finished the current ask (a cancel never does).
+var _voice_done_seen: bool = false
+
+
+## A thought (Qwen on its own beat): shown only when it is a sentence.
+func _voice_answer_ready(text: String) -> void:
+	if _voice_awaiting or _voice_state != VOICE_LOADED or text.strip_edges() == Mnn.NO_VOICE:
+		return
+	var shown: String = _voice_shown(text)
+	if shown != "" and not _voice_json(_voice_raw) and _voice_raw.strip_edges() != "":
+		_voice_say(shown, "thought")
+
+
+func _voice_think() -> bool:
+	var r: Object = ring()
+	if r == null or r.qwen == null or _voice_awaiting:
+		return false
+	_voice_raw = ""
+	_voice_done_seen = false
+	r.qwen.ask(Qwen.THOUGHT_QUESTION, true)
+	return bool(r.qwen.last_ask_accepted())
+
+
+## What reaches the screen: the clipped reply, or the speech when the model
+## gave nothing or a JSON object / list (bare or fenced).
+func _voice_shown(text: String) -> String:
+	var r: Object = ring()
+	if _voice_raw.strip_edges() == "" or _voice_json(_voice_raw) or _voice_json(text):
+		return _voice_speech()
+	var out: String = String(r.qwen.clip(text.strip_edges())) if r != null and r.qwen != null else text.strip_edges()
+	return out if out.strip_edges() != "" else _voice_speech()
+
+
+static func _voice_json(text: String) -> bool:
+	var t: String = text.strip_edges()
+	if t.begins_with("```"):
+		t = t.trim_prefix("```")
+		var nl: int = t.find("\n")
+		if nl >= 0 and not t.substr(0, nl).strip_edges().begins_with("{") and not t.substr(0, nl).strip_edges().begins_with("["):
+			t = t.substr(nl + 1)
+		t = t.trim_suffix("```").strip_edges()
+	if not (t.begins_with("{") or t.begins_with("[")):
+		return false
+	var v: Variant = JSON.parse_string(t)
+	return v is Dictionary or v is Array
+
+
+## HEXY'S HEXAGRAM SPEECH: the title of the figure it holds now
+## (ReadingWords.title, in the phone's language); with no figure, the
+## reading's own quiet words. Never an error text.
+func _voice_speech() -> String:
+	var r: Object = ring()
+	var lang: String = Qwen.language
+	var last: Dictionary = r.last_tick if r != null and r.get("last_tick") is Dictionary else {}
+	var n: Variant = last.get("number_X")
+	if (n is int or n is float) and int(n) >= 1 and int(n) <= 64:
+		return ReadingWords.title(int(n), lang)
+	return String(ReadingWords.SAY_UNREADABLE[ReadingWords.lang(lang)])
+
+
+## WHAT HEXY KNOWS WHEN IT ANSWERS, from the last tick only (Qwen.moment_line
+## writes it): its six lines and figure X, the person's figure H, the six
+## senses (a line's value or absent), the Hexys linked now, the phone's
+## language. A value the tick does not hold is left out. No name: the port
+## keeps none the person gave (mesh.start uses a minted short name).
+func _voice_moment() -> Dictionary:
+	var r: Object = ring()
+	var t: Dictionary = r.last_tick if r != null and r.get("last_tick") is Dictionary else {}
+	var m: Dictionary = {}
+	if t.get("X") is int:
+		m["lines"] = int(t["X"])
+	for k in ["number_X", "name_X", "number_H", "name_H"]:
+		if t.get(k) != null:
+			m[k] = t[k]
+	if t.get("human_lines") is Array and (t["human_lines"] as Array).size() == 6:
+		m["senses"] = (t["human_lines"] as Array).duplicate()
+	if t.get("links") is Array:
+		var names: Array = []
+		for l in t["links"]:
+			if not (l is Dictionary):
+				continue
+			for key in ["name", "peer", "id"]:
+				if String((l as Dictionary).get(key, "")) != "":
+					names.append(String(l[key]))
+					break
+		m["linked"] = names
+	if Qwen.language != "":
+		m["language"] = Qwen.language
+	return m
+
+
+func _voice_say(text: String, kind: String) -> void:
+	_voice_n += 1
+	_voice_said.append({"n": _voice_n, "kind": kind, "text": text})
+	if _voice_said.size() > VOICE_SAID_MAX:
+		_voice_said = _voice_said.slice(_voice_said.size() - VOICE_SAID_MAX)
 
 
 # -- settings, leave, the needs -----------------------------------------------------

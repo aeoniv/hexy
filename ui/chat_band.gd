@@ -188,8 +188,11 @@ func _draw() -> void:
 	# The prompt.
 	var pr: Rect2 = prompt_rect()
 	var focused: bool = prompt.has_focus()
+	# While Hexy answers a typed line the prompt's own line dims (the kit has
+	# no waiting mark); it comes back when the answer lands or is cancelled.
+	var dim: float = 0.35 if bool(line.get("answering", false)) else 1.0
 	Kit.round_rect(self, pr, pr.size.y / 2.0,
 		Color(12.0 / 255.0, 20.0 / 255.0, 34.0 / 255.0, 0.9) if focused else Color(10.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.7),
-		Kit.ACCENT if focused else Color(Kit.ACCENT, 0.25), 1.0 * u)
+		Color(Kit.ACCENT, dim) if focused else Color(Kit.ACCENT, 0.25 * dim), 1.0 * u)
 	var c: Vector2 = send_button.position + send_button.size / 2.0
 	Kit.text_centre(self, c, "↑", maxi(8, int(round(15.0 * u))), Color(Kit.ACCENT, 0.3 if send_button.disabled else 1.0), Kit.bold())

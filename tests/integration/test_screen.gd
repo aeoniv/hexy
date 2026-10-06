@@ -268,7 +268,7 @@ func _test_actions() -> void:
 	m.ring = fr
 	_at(m, 8)
 	m.send("hello", 11400)
-	check(fr.calls[-1] == ["prompt", {"text": "hello"}] and m.chat_line(11400)["text"] == "Hexy · heard: hello", "send -> act('prompt'), line 'heard'")
+	check(fr.calls[-1] == ["prompt", {"text": "hello"}] and not String(m.chat_line(11400)["text"]).contains("heard"), "send -> act('prompt'), no echo (ch1: the answer comes on the tick)")
 	m.ring = null
 
 
@@ -364,8 +364,8 @@ func _test_gestures() -> void:
 	prompt.text_changed.emit("hi")
 	check(not (chat.get("send_button") as Button).disabled, "send enabled once there is text")
 	(chat.get("send_button") as Button).pressed.emit()
-	check(String(m.chat_line(Time.get_ticks_msec())["text"]) == "Hexy · heard: hi — not built: prompt" and prompt.text == "",
-		"send: 'heard: hi' and the backend's absence; the field empties")
+	check(String(m.chat_line(Time.get_ticks_msec())["text"]) == "Hexy · not built: prompt" and prompt.text == "",
+		"send: no echo, the backend's absence (ch1); the field empties")
 	s.free()
 
 
