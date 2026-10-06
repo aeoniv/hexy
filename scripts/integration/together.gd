@@ -43,6 +43,23 @@ extends RefCounted
 ## absent; absent corrects nothing and is said once. Said lines (transfer
 ## failures, the lag, the result) are the key `together`'s `lines`.
 ##
+## THE SHOT (lane ws3, B11 slice 5). The camera's one door is IxCapAdapter
+## (made at first need, its gates plugin -> vision consent -> permission -> busy,
+## its schedule on the room's clock through mesh.local_to_room); the seam is its
+## availability(). This phone's own clock reading (ShotGate.own_quality of
+## mesh.room_offsets(the others)) goes to start, hear and join: the session
+## refuses with the gate's words. A joined phone arms at the act's first tick,
+## books shutter_at(instant), ticks the door while session.records(room_now) and
+## closes and disarms at the end, on leave, stop, a fault and close. The stamps:
+## the first frame's room instant (shutter_opened; take_done pinned by
+## room_of_local_ms) and the take's last (the first plus its duration, or the room
+## instant the shutter was closed at). The result ShotGate.result_of(nearest(..))
+## is reported; the journal's evidence is ShotGate.moment(instant, roster,
+## results). The take file stays in the camera's take_dir; no clip travels: the
+## song's piece road (track_pool.gd) takes sound files only (_playable, its kinds
+## track_*), and the first prototype's clip road is an upload to a LAN address
+## (cam_deck.gd _on_wants_upload), which a phone-to-phone link has not.
+##
 ## The host (actions.gd; a test's stand-in) answers: together_journal(entry) ->
 ## {ok, ...}, together_happened() (journey corner 8), together_cadence() ->
 ## steps a minute or null, together_steps(from_ms, to_ms) -> room instants,
@@ -57,6 +74,8 @@ const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
 const DeckScript = preload("res://scripts/logic/mesh/deck.gd")
 const SpeakerLagScript = preload("res://scripts/logic/mesh/speaker_lag.gd")
 const SongPlayerScript = preload("res://scripts/integration/song_player.gd")
+const ShotGateScript = preload("res://scripts/logic/mesh/shot_gate.gd")
+const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
 
 ## How often the pump repeats this phone's messages (the match's own retry).
 const AGAIN_MS: int = 5000
@@ -68,6 +87,15 @@ const NO_CADENCE: String = "no step cadence on this phone"
 const LAG_FILE: String = "user://chirp_cal.cfg"
 const SONG_KINDS: PackedStringArray = ["track_offer", "track_want", "track_chunk"]
 const MAX_LINES: int = 8
+## A shot's take runs from its instant this long (the act's len_ms): as long as the
+## gate's lead before it (cam_session.gd line 151), so the frames run from the
+## shutter to past the instant and nearest() can say the instant was covered.
+## The shutter is booked this long BEFORE the instant so the take spans it: twice
+## the 218 ms start spread the first prototype measured between two handsets
+## (ix64-hexy docs/hexcam.md lines 662 to 670).
+const SHUTTER_LEAD_MS: int = 500
+## The take length: the lead plus the 2 s after the instant it still covers.
+const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 
 var mesh: Object = null
 var session = null
@@ -105,6 +133,27 @@ var _lag: Variant = null
 var _span: Dictionary = {}
 var _local_ms: int = 0
 var _armed: bool = false
+## The shot. camera: the one door (a test's IxCapAdapter on a stand-in plugin;
+## the product's made at first need). The rest lives only for one act.
+var camera: Object = null
+var _shot_key: String = ""
+var _shot_sid: String = ""
+var _stamps: Array = []
+var _shot_instant: Variant = null
+
+
+## The camera's schedule reads the room clock through this: room = local + offset.
+class RoomOffset:
+	extends RefCounted
+	var mesh: Object = null
+
+	func _init(p_mesh: Object) -> void:
+		mesh = p_mesh
+
+	func offset_ms() -> int:
+		var local: int = Clock.now_ms()
+		var room: Variant = mesh.local_to_room(float(local)) if mesh != null else null
+		return int(roundf(float(room))) - local if (room is int or room is float) else 0
 
 
 func _init(p_mesh: Object, p_allies_path: String, host: Object = null) -> void:
@@ -145,6 +194,7 @@ func close() -> void:
 		_haptic.free()
 	_haptic = null
 	_song_stop()
+	_shot_close(null)
 	if player != null and player.has_method("close"):
 		player.close()
 	session = null
@@ -221,9 +271,36 @@ func _scan(dir: String) -> Dictionary:
 	return _own
 
 
-## The shot's camera (the slice after): nothing yet, and it says so.
+## The shot's camera: ready when the door is present and the vision consent and
+## the camera permission are held; else the door's own why (plugin_unavailable,
+## consent_missing, permission_denied, plugin_busy).
 func shot_seam() -> Dictionary:
-	return SEAM_NOT_BUILT.duplicate()
+	var av: Dictionary = _camera().availability()
+	if bool(av.get("ok", false)):
+		return {"ready": true}
+	return {"ready": false, "why": String(av.get("reason", IxCapAdapterScript.REASON_PLUGIN))}
+
+
+func _camera() -> Object:
+	if camera == null:
+		var cam = IxCapAdapterScript.new()
+		cam.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.VISION, false), RoomOffset.new(mesh))
+		camera = cam
+	return camera
+
+
+## This phone's own reading of the room's clock (ShotGate.own_quality): ready,
+## and the clock's reading of every other member of the gathering.
+func own_shot() -> Dictionary:
+	var ready: bool = room_now() != null
+	var who: Variant = (mesh.gathering() as Dictionary).get("who", []) if mesh != null else []
+	var me: String = String(session.my_id()) if session != null else ""
+	var others: Array = []
+	for v: Variant in (who if who is Array else []):
+		if String(v) != me and String(v) != "":
+			others.append(String(v))
+	var readings: Variant = mesh.room_offsets(others) if mesh != null and mesh.has_method("room_offsets") else []
+	return ShotGateScript.own_quality(ready, readings if readings is Array else [])
 
 
 ## {song, shot}: each seam's answer, for the handles.
@@ -283,7 +360,7 @@ func _heard(peer: String, msg: Dictionary) -> void:
 		return
 	var m: String = String(msg.get("m", ""))
 	if m.begins_with("act_"):
-		_send(session.hear(peer, msg, room_now(), {}))
+		_send(session.hear(peer, msg, room_now(), own_shot()))
 	elif m.begins_with("track_") or m.begins_with("song_"):
 		_song_heard(peer, msg, m)
 
@@ -328,8 +405,12 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 			return _refuse("a cadence of %d a minute is outside %d to %d" % [int(roundf(float(spm))),
 				60000 / BeatScript.MAX_PERIOD_MS, 60000 / BeatScript.MIN_PERIOD_MS])
 		a = {"period_ms": period}
+	if kind == ActSessionScript.KIND_SHOT:
+		a = {}
+		len_ms = SHOT_LEN_MS
 	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
-	return _answer(session.start(kind, _clock(), who if who is Array else [], a, {}, -1, len_ms))
+	var own: Dictionary = own_shot() if kind == ActSessionScript.KIND_SHOT else {}
+	return _answer(session.start(kind, _clock(), who if who is Array else [], a, own, -1, len_ms))
 
 
 ## The one accept of an ally's offer: that Hexy becomes an ally (kept in the
@@ -338,7 +419,7 @@ func join(by: String) -> Dictionary:
 	if not ensure():
 		return _refuse("this phone holds no key")
 	var before: Array = session.allies()
-	var answer: Dictionary = session.join_ally(by, room_now(), {})
+	var answer: Dictionary = session.join_ally(by, room_now(), own_shot())
 	if bool(answer.get("ok", false)) and session.allies() != before:
 		SafeWriteScript.write_json(allies_path, session.allies())
 	return _answer(answer)
@@ -365,6 +446,7 @@ func tick(now_ms: int) -> Variant:
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
 	_song_tick(now_ms, now, cur, t)
+	_shot_tick(now, cur, t)
 	# The count aloud, at the instant the session's beat names it: each whole
 	# second once, then "go" once (the same beat the chat line is said on).
 	if t.get("count") is int:
@@ -413,6 +495,15 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		result = _song_result(String((cur["args"] as Dictionary).get("track", "")))
 		var secs: int = int(roundf(float(result["played_ms"]) / 1000.0))
 		_say(key + ":result", "song · %s" % ("%d s" % secs if secs > 0 else "not played"))
+	if String(cur["kind"]) == ActSessionScript.KIND_SHOT:
+		var kept: Dictionary = ShotGateScript.nearest(_stamps if key == _shot_key else [], at)
+		var res: Dictionary = ShotGateScript.result_of(kept)
+		if res.is_empty():
+			_say(key + ":result", "shot · " + ShotGateScript.result_reason(kept))
+		else:
+			_send(session.report(res, now))
+			_say(key + ":result", "shot · %.1f ms%s" % [float(res["spread_us"]) / 1000.0, "" if bool(res["covered"]) else " · not covered"])
+		result = ShotGateScript.moment(at, session.roster_at(at, now), session.results(now))
 	if String(cur["kind"]) == ActSessionScript.KIND_RHYTHM:
 		var steps: Variant = h.together_steps(float(at), to) if h != null else []
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
@@ -623,3 +714,94 @@ func _song_result(track: String) -> Dictionary:
 	var lag: Variant = _own_lag()
 	return {"track": track, "played_ms": int(roundf(to - from)) if not _span.is_empty() else 0,
 		"lag_ms": null if lag == null else float(lag) / 1000000.0}
+
+
+# -- the shot: arm, the shutter, the stamps, the close (lane ws3) -----------------------
+
+## Once per ring tick: a joined phone's camera, only while its shot is counting or
+## running; closed and disarmed in every other case.
+func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
+	var phase: String = String(t["phase"])
+	var mine: bool = not cur.is_empty() and now != null and (phase == "counting" or phase == "running")
+	mine = mine and String(cur["kind"]) == ActSessionScript.KIND_SHOT and String(cur["state"]) == "joined"
+	if not mine:
+		_shot_close(now)
+		return
+	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
+	if key != _shot_key:
+		_shot_close(now)
+		_shot_key = key
+		_stamps = []
+		_shot_sid = ""
+		_shot_instant = int(cur["at"])
+		_shot_connect()
+	if _shot_instant == null:
+		return
+	var cam: Object = _camera()
+	if _shot_sid == "":
+		if not cam.arm():
+			var why: String = String(cam.last_fault)
+			if why != IxCapAdapterScript.REASON_PREPARING:
+				_shot_fault(why)
+			return
+		_shot_sid = String(cam.shutter_at(int(_shot_instant) - SHUTTER_LEAD_MS))
+		if _shot_sid == "":
+			_shot_fault(String(cam.last_fault) if String(cam.last_fault) != "" else "the shutter could not be booked")
+			return
+	cam.tick()
+
+
+## The shutter shut and the camera released: nothing left streaming. The room
+## instant it shut at is the take's last stamp when the camera stated none.
+func _shot_close(now: Variant) -> void:
+	if camera == null or _shot_instant == null:
+		return
+	var rolling: bool = bool(camera.is_rolling())
+	camera.close_shutter()
+	camera.disarm()
+	if rolling and (now is int or now is float) and _stamps.size() == 1:
+		_stamps.append(float(now))
+	_shot_disconnect()
+	_shot_instant = null
+	_shot_sid = ""
+
+
+func _shot_connect() -> void:
+	var cam: Object = _camera()
+	for pair: Array in [[cam.shutter_opened, _on_shutter], [cam.take_done, _on_take], [cam.fault, _on_cam_fault]]:
+		if not (pair[0] as Signal).is_connected(pair[1]):
+			(pair[0] as Signal).connect(pair[1])
+
+
+func _shot_disconnect() -> void:
+	if camera == null:
+		return
+	for pair: Array in [[camera.shutter_opened, _on_shutter], [camera.take_done, _on_take], [camera.fault, _on_cam_fault]]:
+		if (pair[0] as Signal).is_connected(pair[1]):
+			(pair[0] as Signal).disconnect(pair[1])
+
+
+## The first frame's room instant, as the door pinned it.
+func _on_shutter(_sid: String, _t_first_ns: int, room_ms: int) -> void:
+	if _shot_instant != null and _stamps.is_empty():
+		_stamps.append(float(room_ms))
+
+
+## The finished take: its first frame pinned to the room clock, and its last
+## (first plus duration). The file stays where the camera wrote it.
+func _on_take(_path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> void:
+	if _shot_instant == null or camera == null:
+		return
+	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
+	_stamps = [first, first + float(maxi(0, duration_ms))]
+
+
+func _on_cam_fault(why: String) -> void:
+	_shot_fault(why)
+
+
+## A camera fault: said once, the camera closed (the act goes on without a take).
+func _shot_fault(why: String) -> void:
+	if _shot_key != "":
+		_say(_shot_key + ":fault:" + why, "shot · " + why)
+	_shot_close(room_now())
