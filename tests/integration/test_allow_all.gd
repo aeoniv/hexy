@@ -121,7 +121,7 @@ func _paths() -> void:
 	ActionsScript.places_path = _dir.path_join("places.json")
 	ConfigScript.save_path = _dir.path_join("hexy.cfg")
 	IdentityScript.config_path = _dir.path_join("identity.cfg")
-	Consents.set_path(_dir.path_join("consents.json"))
+	Consents.use_path(_dir.path_join("consents.json"))
 
 
 ## The defaults come back through isolate.gd, the one place that names them.

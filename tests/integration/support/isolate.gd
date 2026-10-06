@@ -22,7 +22,7 @@ static func paths(tag: String) -> Array:
 	ActionsScript.needs_path = _p(p, "user://t_%s_needs.json" % tag)
 	ConfigScript.save_path = _p(p, "user://t_%s.cfg" % tag)
 	IdentityScript.config_path = _p(p, "user://t_%s_identity.cfg" % tag)
-	Consents.set_path(_p(p, "user://t_%s_consents.json" % tag))
+	Consents.use_path(_p(p, "user://t_%s_consents.json" % tag))
 	ActionsScript.places_path = _p(p, "user://t_%s_places.json" % tag)
 	return p
 
@@ -61,5 +61,5 @@ static func clean(list: Array) -> void:
 	ActionsScript.needs_path = "user://needs.json"
 	ConfigScript.save_path = ConfigScript.SAVE_PATH
 	IdentityScript.config_path = IdentityScript.CONFIG_PATH
-	Consents.set_path("")
+	Consents.use_path("")
 	ActionsScript.places_path = "user://places.json"

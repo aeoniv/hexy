@@ -45,7 +45,7 @@ func _initialize() -> void:
 	Actions.skills_path = dir.path_join("skills.json"); Actions.practice_path = dir.path_join("practice.json")
 	Actions.leave_path = dir.path_join("leave.json"); Actions.needs_path = dir.path_join("needs.json"); Actions.places_path = dir.path_join("places.json")
 	Config.save_path = dir.path_join("config.cfg"); Identity.config_path = dir.path_join("identity.cfg")
-	Consents.set_path(dir.path_join("consents.json")); FC.override_pack_dir = "res://packs/ffbrain-flywire-v2"
+	Consents.use_path(dir.path_join("consents.json")); FC.override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	# A simulated day must not lose cell intervals to host CPU contention.
 	var ring: Object = Ring.new(dir.path_join("receipts.json"), Clock.fake(0, 100_000_000))
 	var wall: Array = [100_000_000]

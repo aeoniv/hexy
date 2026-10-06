@@ -53,7 +53,7 @@ func _initialize() -> void:
 	ActionsScript.places_path = _dir.path_join("places.json")
 	ConfigScript.save_path = _dir.path_join("hexy.cfg")
 	IdentityScript.config_path = _dir.path_join("identity.cfg")
-	Consents.set_path(_dir.path_join("consents.json"))
+	Consents.use_path(_dir.path_join("consents.json"))
 	FlyConnectomeScript.bundled_install_root = _dir.path_join("models")
 	_jolt_on_the_real_pack()
 	_heading_pull_sketch()

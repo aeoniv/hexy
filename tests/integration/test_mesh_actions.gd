@@ -52,7 +52,7 @@ var _key_dir: String = ""
 func _initialize() -> void:
 	_dir = Scratch.make("mesh_actions")
 	_key_dir = Keys.isolate("mesh_actions_keys")
-	Consents.set_path(_dir.path_join("consents.json"))
+	Consents.use_path(_dir.path_join("consents.json"))
 	ActionsScript.places_path = _dir.path_join("places.json")
 	FlyConnectomeScript.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	ConfigScript.save_path = _f("user://test_ma.cfg")
@@ -199,7 +199,7 @@ func _initialize() -> void:
 	check(not bool(held[0].running) and not bool(held[1].running), "closing the rings stops their links")
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
-	Consents.set_path("")
+	Consents.use_path("")
 	IdentityScript.config_path = IdentityScript.CONFIG_PATH
 	Keys.release(_key_dir)
 	check(Scratch.remove(_dir), "scratch removed")
@@ -213,8 +213,8 @@ func _initialize() -> void:
 func _without_permission(a: Object, b: Object) -> void:
 	print("--- a ring without the permission ---")
 	Consents.clear()
-	# The microphone, coarse place and the camera granted before (Settings); Nearby devices not.
-	var granted: Array = ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.CAMERA"]
+	# The microphone, coarse place, the camera and notifications granted before (Settings); Nearby devices not.
+	var granted: Array = ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"]
 	var requests: Array = []
 	var c = _ring("c", 2)
 	c.actions.is_android = true
