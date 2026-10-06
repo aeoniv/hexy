@@ -3,6 +3,7 @@ extends Control
 
 const Kit = preload("res://ui/kit.gd")
 const ChatStream = preload("res://ui/chat_stream.gd")
+const ChatRoom = preload("res://ui/chat/chat_room.gd")
 ## The band's rows (CSS px): padding top / sides / bottom, the line, the gap, the prompt.
 const PAD_TOP: float = 6.0
 const PAD_SIDE: float = 12.0
@@ -10,12 +11,17 @@ const PAD_BOTTOM: float = 10.0
 const LINE_H: float = 18.0
 const GAP: float = 4.0
 const PROMPT_H: float = 44.0
+## (ch2) The prompt when the chat is its own state: thumb-sized.
+const PROMPT_OPEN_H: float = 52.0
 ## interface.json prompt.
 const PLACEHOLDER: String = "Type, or tap the scene..."
 
 var on_gesture: Callable = Callable()
 var u: float = 1.0
 var stream: Control
+## (ch2) The chat as its own state: the bubbles over the whole band.
+var room: Control
+var open: bool = false
 var line: Dictionary = {}
 
 var prompt: LineEdit
@@ -30,6 +36,11 @@ func _init() -> void:
 	stream.drop_folded.connect(func(id): _emit("drop_folded", id))
 	stream.drop_field.connect(func(id, text): _emit("drop_field", {"id": id, "text": text}))
 	add_child(stream)
+	room = ChatRoom.new()
+	room.name = "Room"
+	room.visible = false
+	room.on_gesture = func(kind: String, arg: Variant): _emit(kind, arg)
+	add_child(room)
 	prompt = LineEdit.new()
 	prompt.name = "Prompt"
 	prompt.placeholder_text = PLACEHOLDER
@@ -94,7 +105,7 @@ func stream_rect() -> Rect2:
 
 
 func prompt_rect() -> Rect2:
-	var h: float = PROMPT_H * u
+	var h: float = (PROMPT_OPEN_H if open else PROMPT_H) * u
 	return Rect2(Vector2(PAD_SIDE * u, size.y - PAD_BOTTOM * u - h), Vector2(size.x - 2.0 * PAD_SIDE * u, h))
 
 
@@ -111,12 +122,25 @@ func layout(unit: float) -> void:
 	stream.position = stream_rect().position
 	stream.size = stream_rect().size
 	stream.call("layout")
+	# (ch2) Open: the room fills the band from its top to the prompt.
+	room.position = Vector2(0.0, PAD_TOP * u)
+	room.size = Vector2(size.x, maxf(0.0, pr.position.y - GAP * u - PAD_TOP * u))
+	prompt.add_theme_font_size_override("font_size", maxi(8, int(round((16.0 if open else 13.0) * u))))
 	queue_redraw()
 
 
-func show_view(p_line: Dictionary, drops: Array) -> void:
+func show_view(p_line: Dictionary, drops: Array, chat: Dictionary = {}) -> void:
 	show_line(p_line)
 	stream.call("set_drops", drops)
+	# (ch2) The chat as its own state: the room in place of the line and the stream.
+	var was: bool = open
+	open = bool(chat.get("open", false))
+	stream.visible = not open
+	room.visible = open
+	if open != was:
+		layout(u)
+	if open:
+		room.call("show_view", chat, u)
 
 
 ## A field of the band has focus (the keyboard may be open).
@@ -157,7 +181,7 @@ func _send() -> void:
 
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if line_rect().has_point(event.position):
+		if not open and line_rect().has_point(event.position):
 			_emit("chat_line", null)
 			accept_event()
 
@@ -180,7 +204,7 @@ func _draw() -> void:
 	var lr: Rect2 = line_rect()
 	var full: bool = bool(line.get("full", false))
 	var fs: int = maxi(6, int(round((9.0 if full else 11.0) * u)))
-	var rows: PackedStringArray = line_rows()
+	var rows: PackedStringArray = line_rows() if not open else PackedStringArray()  # (ch2) open: its lines are bubbles
 	var lh: float = (9.0 if full else 18.0) * u
 	for i in range(rows.size()):
 		var base: float = lr.position.y + i * lh + (lh + Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0

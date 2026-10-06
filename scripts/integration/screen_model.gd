@@ -489,6 +489,7 @@ func exit_config(now_ms: int) -> void:
 func go(n: int, now_ms: int) -> bool:
 	if n < 1 or n > 8 or turning(now_ms):
 		return false
+	close_chat(now_ms)  # (ch2) a jump leaves the chat
 	if n == 1:
 		if config_mode:
 			exit_config(now_ms)
@@ -508,6 +509,7 @@ func key(n: int, now_ms: int) -> bool:
 
 func gear(now_ms: int) -> void:
 	_tapped()
+	close_chat(now_ms)
 	toggle_config(now_ms)
 
 
@@ -569,6 +571,12 @@ func flip_time(dy: float, now_ms: int) -> bool:
 ## returns to 01. Anything else is no move.
 func pinch(direction: String, now_ms: int) -> bool:
 	_tapped()
+	if chat_open:
+		# (ch2) the chat's way back is the faces' own pinch in; nothing else moves.
+		if direction == "in":
+			close_chat(now_ms)
+			return true
+		return false
 	if direction == "out" and state == 1:
 		toggle_config(now_ms)
 		_learned("pinch", now_ms)
@@ -613,6 +621,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
+	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -829,6 +838,7 @@ func chat_line(now_ms: int) -> Dictionary:
 
 ## extras repeatLine: the last line whole for 4 s.
 func tap_chat_line(now_ms: int) -> void:
+	open_chat(now_ms)  # (ch2) a tap on Hexy's line opens the chat
 	_line_sticky = false
 	_line = ""
 	_line_full_until_ms = now_ms + LINE_MS
@@ -857,6 +867,7 @@ func send(text: String, now_ms: int) -> bool:
 	if t == "":
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
+	open_chat(now_ms)  # (ch2) a typed line is a conversation: the chat fills the screen
 	# (ch1) Asked of Hexy: its answer (or, with no model, its hexagram
 	# speech) comes back on the tick's chat.said; no echo. Still answering:
 	# the person's drop stays and the chat line says so.
@@ -896,6 +907,169 @@ func _chat_drops(chat: Dictionary, now_ms: int) -> void:
 ## (ch1) Hexy is answering a typed line (the tick's chat.answering).
 func answering() -> bool:
 	return _dict("chat").get("answering") == true
+
+
+# --- (ch2) the chat as a chatbot: its own full state, bubbles and chips ---------------
+
+## The chat fills the screen under the dials (the rings and the creature do not
+## draw); the way back is the faces' own: a pinch in, a key, a jump, the gear.
+var chat_open: bool = false
+## (ch2) The first minute: on a launch with no journal yet Hexy greets once.
+var _greeting: Dictionary = {}
+var _first_minute: bool = false
+## (ch2) The chips Hexy offered, in order: {key, anchor, act, args, label, gone}.
+## An offer stays where it was made; it dims when its act is no longer possible.
+var _offers: Array = []
+const CHAT_GREETING: String = "Hello, I am Hexy."
+const CHAT_ASK_NAME: String = "What should I call you?"
+const OFFERS_MAX: int = 24
+
+
+func open_chat(_now: int) -> void:
+	chat_open = true
+
+
+func close_chat(_now: int) -> void:
+	chat_open = false
+	_first_minute = false
+
+
+## (ch2) The first launch: no receipt, no feed, no skill on the tick (each one
+## held: an absent field is not "none"). Hexy wakes in the chat: one greeting
+## that asks one thing (the lowest line's ask, else the person's name).
+func _wake(now_ms: int) -> void:
+	if not _greeting.is_empty():
+		return
+	var rc: Variant = tick.get("receipts_count")
+	var feeds: Variant = tick.get("last_feeds")
+	var skills: Variant = tick.get("skills")
+	if not (rc is int and int(rc) == 0 and feeds is Array and (feeds as Array).is_empty() and skills is Array and (skills as Array).is_empty()):
+		return
+	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
+	_greeting = {"id": "hello", "side": "hexy", "text": CHAT_GREETING + " " + (ask if ask != "" else CHAT_ASK_NAME), "sub": [], "chips": []}
+	_first_minute = true
+	open_chat(now_ms)
+
+
+## (ch2) Every act a person can call from the chat now, by the same condition
+## the face that owns it reads; each {key, act, args, label}. The label is the
+## act's own name. Allow all, join and the cards' answers are not here: they
+## are the stream's own drops, whose buttons become their bubble's chips.
+func chips_now() -> Array:
+	var out: Array = []
+	# The acts together (08's and 05's cells): start, leave, stop.
+	for c: Dictionary in Out.together_cells(self):
+		match String(c.get("handle", "")):
+			"start":
+				out.append({"key": "act_start:" + String(c.act), "act": "act_start", "args": {"kind": String(c.act)}, "label": String(c.act)})
+			"leave":
+				out.append({"key": "act_leave", "act": "act_leave", "args": {}, "label": "leave"})
+			"stop":
+				out.append({"key": "act_stop", "act": "act_stop", "args": {}, "label": "stop"})
+	# A pack missing (08's Words, Finder and Brain cells): its download.
+	for p: Array in [["voice", "words"], ["finder", "finder"], ["brain", "brain"]]:
+		var c2: Dictionary = Out._pack_cell(self, String(p[0]), String(p[1]))
+		if bool(c2.get("start", false)) and String(c2.get("status", "")) != "dashed":
+			out.append({"key": "download:" + String(p[0]), "act": "download", "args": {"pack": String(p[0])}, "label": "download " + String(p[1])})
+	var teach_st: Variant = tick.get("teach")
+	var learn_st: Variant = tick.get("learn")
+	var teach_now: String = String((teach_st as Dictionary).get("state", "")) if teach_st is Dictionary else ""
+	if teach_now in ["recording", "paused"]:
+		out.append({"key": "teach_finish", "act": "teach_finish", "args": {}, "label": "finish"})
+	elif teach_st == null and learn_st == null and tick.has("teach") and tick.has("learn"):
+		# A skill can be taught: a granted sense 04 records with (Teach.can_record).
+		var senses: Array = []
+		for key in ["sound", "body"]:
+			if Teach.can_record(self, key):
+				senses.append(key)
+		if not senses.is_empty():
+			out.append({"key": "teach_start", "act": "teach_start", "args": {"senses": senses}, "label": "teach"})
+		# A skill to practise: the newest one the store says is available.
+		var best: Dictionary = {}
+		for row in _list("skills"):
+			if row is Dictionary and (row as Dictionary).get("available") == true and String((row as Dictionary).get("name", "")) != "":
+				if best.is_empty() or int((row as Dictionary).get("at_ms", 0)) > int(best.get("at_ms", 0)):
+					best = row
+		if not best.is_empty():
+			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+	# A permission refused: only Android's page can give it back.
+	for v in _dict("permissions").values():
+		if v is String and String(v) == "denied":
+			out.append({"key": "open_settings", "act": "open_settings", "args": {}, "label": "open settings"})
+			break
+	return out
+
+
+## (ch2) The chat as bubbles: {open, typing, bubbles}. Each bubble {id, side
+## ("hexy" | "me"), text, sub, chips}; each chip {id, label, live}. No key, no
+## stamp, no id is drawn: the words are the said lines, the cards' and the
+## acts' own. A new offer anchors on the newest line Hexy said.
+func chat_view(now_ms: int = -1) -> Dictionary:
+	var bubbles: Array = []
+	if not _greeting.is_empty():
+		bubbles.append(_greeting.duplicate(true))
+	for d: Dictionary in stream_view(now_ms):
+		var own: bool = String(d.get("kind", "")) == "me"
+		var sub: Array = (d.get("sub", []) as Array).duplicate()
+		if String(d.get("status", "")) != "":
+			sub.append(String(d.status))
+		var chips: Array = []
+		if not own and not bool(d.get("done", false)):
+			for label in d.get("buttons", []):
+				chips.append({"id": "drop|%s|%s" % [String(d.id), String(label)], "label": String(label), "live": true})
+		bubbles.append({"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips})
+	var now: Array = chips_now()
+	var live: Dictionary = {}
+	for c: Dictionary in now:
+		live[String(c.key)] = c
+	var ids: Array = bubbles.map(func(b): return String(b.id))
+	ids.append("offer")
+	_offers = _offers.filter(func(o): return ids.has(String(o.anchor)))
+	for o: Dictionary in _offers:
+		# Once dim an offer stays dim; a new one is made when the act comes back.
+		if not live.has(String(o.key)):
+			o["gone"] = true
+	# The newest thing Hexy said (a card's own bubble stands for its card only).
+	var newest: String = ""
+	for b in bubbles:
+		if String(b.side) == "hexy" and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
+			newest = String(b.id)
+	for c: Dictionary in now:
+		if not _offers.any(func(o): return String(o.key) == String(c.key) and o.get("gone") != true):
+			_offers.append({"key": String(c.key), "anchor": newest if newest != "" else "offer", "label": String(c.label)})
+	if _offers.size() > OFFERS_MAX:
+		_offers = _offers.slice(_offers.size() - OFFERS_MAX)
+	if _offers.any(func(o): return String(o.anchor) == "offer"):
+		# No bubble by Hexy held the offer: it is Hexy's own bubble, chips only.
+		bubbles.append({"id": "offer", "side": "hexy", "text": "", "sub": [], "chips": []})
+	for o: Dictionary in _offers:
+		for b: Dictionary in bubbles:
+			if String(b.id) == String(o.anchor):
+				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": o.get("gone") != true})
+	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
+
+
+## (ch2) A chip touched: a card's answer goes the card's way (drop_pressed);
+## an offer calls its act through act() (actions.gd), never a second road. A
+## dim chip does nothing. In the first minute, Allow all answered lets the
+## creature explore: the chat gives the screen back.
+func chip_pressed(id: String, now_ms: int) -> Dictionary:
+	var parts: PackedStringArray = id.split("|")
+	if parts.size() == 3 and parts[0] == "drop":
+		var permission: bool = parts[1].contains(":permission:")
+		var r: Dictionary = drop_pressed(parts[1], parts[2], now_ms)
+		if permission and _first_minute:
+			close_chat(now_ms)
+		return r
+	if parts.size() == 2 and parts[0] == "act":
+		for o: Dictionary in _offers:
+			if String(o.key) == parts[1] and o.get("gone") != true:
+				for c: Dictionary in chips_now():
+					if String(c.key) == parts[1]:
+						_do(String(c.act), c.args, "", now_ms)
+						return {}
+				o["gone"] = true
+	return {}
 
 
 # --- actions: the seam to the backend ----------------------------------------------------

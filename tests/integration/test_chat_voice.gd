@@ -1,5 +1,5 @@
 extends SceneTree
-## OWN TEST (ch1, build-order B12a): the chat answers as Hexy, through the
+## OWN TEST (ch1, build-order B12a; ch2 the bubbles): the chat answers as Hexy, through the
 ## ring and the screen model. No model runs here: a stand-in node (this file,
 ## never the app) is handed to mnn.use_stand_in, as tests/voice/ do; the
 ## memory, the disk and the load go through actions.gd's voice seams.
@@ -209,6 +209,8 @@ func _live() -> void:
 	out = ring.tick(t0 + 40)
 	m.update(out, t0 + 40)
 	check(out.chat.answering == true and m.answering() and m.chat_line(t0 + 40).get("answering") == true, "answering rises")
+	# (ch2) the chat is its own state after a typed line; Hexy's mark while it answers.
+	check(m.chat_open and m.chat_view(t0 + 40).typing == true, "(ch2) a typed line opens the chat; Hexy types while it answers")
 	m.send("and now?", t0 + 50)
 	check(stand.prompts.size() == 2, "a second line while answering is not asked")
 	check(ring.act("prompt", {"text": "x"}).get("kept") == "x", "the act says answering and keeps the line")
@@ -220,6 +222,13 @@ func _live() -> void:
 	check(String(last.kind) == "line" and String(last.text) == "I am here." and not String(last.id).begins_with("card:"),
 		"the answer is one drop by Hexy, clipped, not a card: %s" % str(last))
 	check(out.chat.answering == false and m.chat_line(t0 + 60).get("answering") == null, "answering falls")
+	# (ch2) the answer and the person's lines are bubbles: Hexy's and the person's, no key, no id.
+	var cv: Dictionary = m.chat_view(t0 + 60)
+	var bubbles: Array = cv.bubbles
+	check(cv.typing == false and bubbles.any(func(b): return b.side == "hexy" and b.text == "I am here.")
+		and bubbles.any(func(b): return b.side == "me" and b.text == "how are you"), "(ch2) the answer is Hexy's bubble, the line the person's")
+	check(bubbles.all(func(b): return not String(b.text).contains("said:") and not String(b.text).contains("card:") and not String(b.text).begins_with("Hexy · ")),
+		"(ch2) no raw key, no id, no prefix in a bubble")
 	# JSON, fenced JSON, empty: the speech.
 	var speech: String = ""
 	for reply in ['{"type": "line"}', "```json\n[1, 2]\n```", ""]:
