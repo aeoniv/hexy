@@ -140,29 +140,45 @@ static func get_external_storage_dir() -> String:
 	return "user://models"
 
 
+## The weights check is asked every tick by mnn.gd (available, why_unavailable):
+## the probe and the line run once per change of the inputs (the two roots and
+## the dir name); the same answer is handed back until they change.
+static var _weights_key: String = ""
+static var _weights_answer: bool = false
+## Counters for tests: filesystem probes made and lines printed.
+static var weights_probes: int = 0
+static var weights_prints: int = 0
+
+
 static func check_model_files_exist(dir_name: String) -> bool:
 	if dir_name == "":
 		return false
 
-	# Check Android external files path
 	var ext_root := get_external_storage_dir()
+	var local_root := "user://models"
+	var key := "%s|%s|%s" % [ext_root, local_root, dir_name]
+	if key == _weights_key:
+		return _weights_answer
+
+	# Check Android external files path
 	var config_path := ext_root.path_join(dir_name).path_join("config.json")
 	var ext_ok := FileAccess.file_exists(config_path)
 
 	# Check alternative user://models path
-	var local_config := "user://models".path_join(dir_name).path_join("config.json")
+	var local_config := local_root.path_join(dir_name).path_join("config.json")
 	var user_ok := FileAccess.file_exists(local_config)
+	weights_probes += 1
+
+	var answer: bool = ext_ok or user_ok
+	# On desktop/mock environments, allow standard dirs
+	if not answer and OS.get_name() != "Android":
+		answer = true
 
 	print("hexy mnn: weights %s ext=%s user=%s" % [ext_root.path_join(dir_name), ext_ok, user_ok])
-
-	if ext_ok or user_ok:
-		return true
-
-	# On desktop/mock environments, allow standard dirs
-	if OS.get_name() != "Android":
-		return true
-
-	return false
+	weights_prints += 1
+	_weights_key = key
+	_weights_answer = answer
+	return answer
 
 
 static func resolve_chat_lane() -> Dictionary:
