@@ -233,6 +233,8 @@ func _test_first_song() -> void:
 	check(tg[1].phase == "offered" and tg[2].phase == "offered", "b and c hold the offer")
 	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_")), "no piece before anyone joined")
 	check(phones[1].hold.join(_id(0)).ok, "b joins")
+	var jb: Dictionary = phones[1].hold.session.current(100000)
+	check(String(jb.state) == "joined" and String(jb.kind) == "song", "after the join b's session state is joined (%s)" % str(jb))
 	_step(100100)
 	_step(100200)
 	check(phones[1].hold.pool.ready(hash1), "b holds the track after the transfer")
@@ -307,6 +309,7 @@ func _test_second_song() -> void:
 	check(r.ok, "a starts a second song (%s)" % r.reason)
 	_step(200000)
 	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "b and c join")
+	check(String(phones[1].hold.session.current(200000).state) == "joined" and String(phones[2].hold.session.current(200000).state) == "joined", "b and c are joined after joining")
 	var t: int = 200100
 	var tg: Array = []
 	for i in range(6):
@@ -319,7 +322,7 @@ func _test_second_song() -> void:
 	var lc: Array = _texts(tg[2])
 	check(lc.has("song · retry limit exhausted after 3 re-asks"), "retry exhaustion is said as one line on c (%s)" % str(lc))
 	check(not phones[2].hold.pool.ready(hash2), "c holds no file it did not get whole")
-	check(phones[0].player.calls.size() == 2, "the starter plays its second song (%d)" % phones[0].player.calls.size())
+	check(phones[0].player.calls == [0.0, 300.0], "the starter plays its second song (first from 0, then the deck position 300) (%s)" % str(phones[0].player.calls))
 
 
 func check(ok: bool, label: String) -> void:
