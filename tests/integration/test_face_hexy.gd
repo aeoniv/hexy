@@ -27,6 +27,7 @@ func _initialize() -> void:
 	_test_actions()
 	_test_backend()
 	_test_real_ring()
+	_test_glance()
 	_clean()
 	quit(1 if failed else 0)
 
@@ -133,6 +134,24 @@ func _test_real_ring() -> void:
 	check(bool(v1["absent"]) == (out.tier != "real"), "01: dashed with 'no brain yet' exactly while the brain tier is not real (%s)" % str(out.tier))
 	m.ring = null
 	ring.close()
+
+
+func _test_glance() -> void:
+	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	m.update(tk, 0)
+	check((m.face_view(1)["glance"] as Array).is_empty(), "glance: no peer on the tick, no blip")
+	tk["peers"] = [
+		{"id": "a", "name": "A", "band": "here", "wedge": 2, "hops": 1, "direct": true, "linked": true},
+		{"id": "b", "name": "B", "band": "away", "wedge": null, "hops": 3, "direct": false, "linked": true, "via": "a"},
+		{"id": "c", "name": "C", "band": "here", "wedge": 4, "hops": 1, "direct": true, "linked": false},
+		{"id": "d", "name": "D", "band": "gone", "wedge": 4, "hops": 1, "direct": true, "linked": true}]
+	m.update(tk, 1000)
+	var g: Array = m.face_view(1)["glance"]
+	check(g.size() == 2 and g[0]["id"] == "a" and g[1]["id"] == "b", "glance: only the linked Hexys 05 draws (not unlinked, not gone)")
+	check(is_equal_approx(float(g[0]["angle"]), 90.0) and float(g[0]["blur"]) == 0.0 and not bool(g[0]["dim"]), "glance: a direct one at its wedge, sharp, not dim")
+	check(float(g[1]["blur"]) == 1.0 and bool(g[1]["dim"]) and int(g[1]["hops"]) == 3, "glance: no bearing is the most blurred; long unheard is dim")
+	check(m.face_view(5)["marks"].size() == 3 and not m.face_view(2).has("glance"), "glance: 05 keeps its marks; only 01 carries the glance")
 
 
 func _clean() -> void:

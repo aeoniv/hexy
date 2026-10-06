@@ -1734,7 +1734,26 @@ func face_view(n: int = 0) -> Dictionary:
 			else:
 				habits.append(null)
 		v["habits"] = habits
+	elif k == 1:
+		v["glance"] = radar_glance()
 	return v
+
+
+## 01's glance of the radar (D78, D82): one entry per linked Hexy that 05 draws, read from the same
+## tick keys (peers through Connect.marks). {id, angle (degrees clockwise from the top, 05's own),
+## hops, blur 0..1 (how unsure its place is: 1 when it sent no bearing, .5 when heard through
+## another, 0 direct), light (05's recency light), dim (heard long ago: the unreachable)}.
+## [] with no peer on the tick; nothing is made up.
+func radar_glance() -> Array:
+	var out: Array = []
+	var raw: Variant = tick.get("peers")
+	for mk: Dictionary in Connect.marks(raw if raw is Array else []):
+		if not bool(mk["linked"]):
+			continue
+		var blur: float = 1.0 if bool(mk["hollow"]) else (0.0 if bool(mk["direct"]) else 0.5)
+		out.append({"id": String(mk["id"]), "angle": float(mk["angle"]), "hops": int(mk["hops"]), "blur": blur,
+			"light": float(mk["light"]), "dim": String(mk["band"]) == "away"})
+	return out
 
 
 ## The acts the body add-on is holding toward a receipt (01).
