@@ -8,16 +8,33 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
+import android.view.Display
+import android.view.Surface
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+import org.json.JSONObject
 
-/** Foreground lifetime and one-second native proof. It does not move a sensor or mesh loop. */
-class HexyKeepService : Service() {
+/**
+ * Foreground lifetime and the one-second beat. (B13 slice 2) While it runs it
+ * also reads motion and compass itself, since the engine's own readings stop
+ * when the activity pauses: accelerometer, gyroscope, magnetic field and
+ * gravity at SENSOR_DELAY_NORMAL, registered at start and unregistered at stop.
+ * Each sample is kept in the engine's own units, axes and signs (see
+ * [engineAxes]) with its instant on the boot clock; [sensorsJson] hands them
+ * to GDScript. A sensor the phone lacks is never registered, so never present.
+ */
+class HexyKeepService : Service(), SensorEventListener {
     companion object {
         private const val TAG = "HexyKeep"
         private const val CHANNEL = "hexy_keep"
@@ -31,6 +48,47 @@ class HexyKeepService : Service() {
         @Volatile private var instance: HexyKeepService? = null
         @Volatile var onBeat: ((Int, Int) -> Unit)? = null
         fun count(): Int = beats.get()
+        /** The four sensors, by the names GDScript reads them under. */
+        private val SENSORS = linkedMapOf(
+            Sensor.TYPE_ACCELEROMETER to "accelerometer",
+            Sensor.TYPE_GYROSCOPE to "gyroscope",
+            Sensor.TYPE_MAGNETIC_FIELD to "magnetometer",
+            Sensor.TYPE_GRAVITY to "gravity")
+        /** name -> [x, y, z, boot-clock ns], already in the engine's frame. */
+        private val samples = java.util.concurrent.ConcurrentHashMap<String, DoubleArray>()
+        /**
+         * The latest sample of each sensor the service reads now, with its age:
+         * {"accelerometer": {"x", "y", "z", "age_ms"}, ...}. A sensor not read
+         * (the phone lacks it, the service is stopped, no sample yet) is left out.
+         */
+        fun sensorsJson(): String {
+            val now = SystemClock.elapsedRealtimeNanos()
+            val out = JSONObject()
+            for (name in SENSORS.values) {
+                val v = samples[name] ?: continue
+                out.put(name, JSONObject().put("x", v[0]).put("y", v[1]).put("z", v[2])
+                    .put("age_ms", ((now - v[3].toLong()) / 1_000_000L).coerceAtLeast(0L)))
+            }
+            return out.toString()
+        }
+        /**
+         * THE ENGINE'S CONVERSION (Godot 4 Android, org/godotengine/godot/Godot.kt
+         * onSensorChanged and getRotatedValues): the device axes are first turned
+         * by the display's rotation (0: x, y; 90: -y, x; 180: -x, -y; 270: y, -x;
+         * z kept), then accelerometer, gravity and magnetic field are negated on
+         * all three axes and the gyroscope is passed as it is. Units unchanged:
+         * m/s^2, rad/s, microtesla.
+         */
+        fun engineAxes(type: Int, values: FloatArray, rotation: Int): DoubleArray {
+            val x = values[0].toDouble(); val y = values[1].toDouble(); val z = values[2].toDouble()
+            val r = when (rotation) {
+                Surface.ROTATION_90 -> doubleArrayOf(-y, x, z)
+                Surface.ROTATION_180 -> doubleArrayOf(-x, -y, z)
+                Surface.ROTATION_270 -> doubleArrayOf(y, -x, z)
+                else -> doubleArrayOf(x, y, z)
+            }
+            return if (type == Sensor.TYPE_GYROSCOPE) r else doubleArrayOf(-r[0], -r[1], -r[2])
+        }
         fun running(): Boolean = instance?.beatRun?.get()?.number == requestedRun.get() && requestedRun.get() != 0
         fun currentRun(): Int = requestedRun.get()
         fun missingGrants(context: Context): List<String> {
@@ -63,6 +121,7 @@ class HexyKeepService : Service() {
             synchronized(requestLock) {
                 if (run == 0 || !requestedRun.compareAndSet(run, 0)) return
                 instance?.stopBeats(run)
+                instance?.stopSensors()
                 context.stopService(Intent(context, HexyKeepService::class.java))
             }
         }
@@ -74,6 +133,36 @@ class HexyKeepService : Service() {
 
     private val beatRun = AtomicReference<BeatRun?>(null)
     private var serviceRun = 0
+    @Volatile private var sensorManager: SensorManager? = null
+    @Volatile private var keepDisplay: Display? = null
+
+    /** Register the four sensors the phone has, at the slow rate. Idempotent. */
+    private fun startSensors() {
+        if (sensorManager != null) return
+        val manager = getSystemService(Context.SENSOR_SERVICE) as? SensorManager ?: return
+        keepDisplay = (getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)?.getDisplay(Display.DEFAULT_DISPLAY)
+        sensorManager = manager
+        for (type in SENSORS.keys) {
+            val sensor = manager.getDefaultSensor(type) ?: continue
+            manager.registerListener(this, sensor, SensorManager.SENSOR_DELAY_NORMAL)
+        }
+    }
+
+    /** Unregister and forget every sample: a stopped service holds no reading. */
+    fun stopSensors() {
+        sensorManager?.unregisterListener(this)
+        sensorManager = null
+        samples.clear()
+    }
+
+    override fun onSensorChanged(event: SensorEvent) {
+        val name = SENSORS[event.sensor.type] ?: return
+        if (event.values.size < 3) return
+        val v = engineAxes(event.sensor.type, event.values, keepDisplay?.rotation ?: Surface.ROTATION_0)
+        samples[name] = doubleArrayOf(v[0], v[1], v[2], SystemClock.elapsedRealtimeNanos().toDouble())
+    }
+
+    override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {}
 
     override fun onCreate() {
         super.onCreate()
@@ -143,6 +232,7 @@ class HexyKeepService : Service() {
         }
         beatRun.set(run)
         run.thread.start()
+        startSensors()
         return START_NOT_STICKY
     }
 
@@ -163,6 +253,7 @@ class HexyKeepService : Service() {
     override fun onDestroy() {
         requestedRun.compareAndSet(serviceRun, 0)
         stopBeats(serviceRun)
+        stopSensors()
         if (instance === this) instance = null
         super.onDestroy()
     }
@@ -171,6 +262,7 @@ class HexyKeepService : Service() {
         synchronized(requestLock) {
             if (requestedRun.compareAndSet(serviceRun, 0)) {
                 stopBeats(serviceRun)
+                stopSensors()
                 stopSelf()
             }
         }

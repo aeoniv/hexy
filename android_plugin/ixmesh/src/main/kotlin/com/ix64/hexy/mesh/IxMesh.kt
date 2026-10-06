@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/3"
+const val PLUGIN_VERSION = "ixmesh/4"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -94,6 +94,15 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * are advertising NOW, this says somebody still wants them to be.
 	 */
 	private var resumeMesh = false
+	/**
+	 * (B13 slice 2) THE KEEP SERVICE HOLDS THE RADIOS. While Hexy's keep service
+	 * runs (the shell sets this at a run's first beat and clears it when the run
+	 * stops) the pause teardown is never armed and an armed one is cancelled.
+	 * Off, the pause behaves exactly as before. [paused]: the activity is away
+	 * now, so a release while away arms the grace as a pause would have.
+	 */
+	@Volatile private var keepRadios = false
+	@Volatile private var paused = false
 
 	companion object {
 		private const val TAG = "IxMesh"
@@ -316,6 +325,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 
 	/** Safety net: if the dialog was answered while Godot was paused, retry on resume. */
 	override fun onMainResume() {
+		paused = false
 		// A resume inside the grace window is a blink, not a return: the armed
 		// teardown is disarmed and the radios never noticed anything happened.
 		pauseTask?.cancel(false)
@@ -328,6 +338,26 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			Log.i(TAG, "resume — restarting advertising and discovery")
 			startNearby()
 		}
+	}
+
+	/**
+	 * (B13 slice 2) KEEP THE RADIOS: on while Hexy's keep service runs, off when
+	 * the run stops. On cancels an armed pause teardown and arms none; off while
+	 * the app is away arms the usual grace. Setting the same value again changes
+	 * nothing, so a reader may call it with the value it holds. Answers the
+	 * radios now: "advertising=0|1 discovery=0|1 peers=<n>".
+	 */
+	@UsedByGodot
+	fun keep_radios(on: Boolean): String {
+		val was = keepRadios
+		keepRadios = on
+		if (on) {
+			pauseTask?.cancel(false)
+			pauseTask = null
+		} else if (was && paused) {
+			armPauseTeardown()
+		}
+		return "advertising=${if (advertisingUp) 1 else 0} discovery=${if (discoveryUp) 1 else 0} peers=${peers.size}"
 	}
 
 	@UsedByGodot
@@ -391,11 +421,17 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	 * away for [PAUSE_GRACE_MS], which a pocket satisfies and a dialog never does.
 	 */
 	override fun onMainPause() {
-		if (!running) return
+		paused = true
+		armPauseTeardown()
+	}
+
+	/** Arm the grace teardown, unless the radios are not up or the keep service holds them. */
+	private fun armPauseTeardown() {
+		if (!running || keepRadios) return
 		pauseTask?.cancel(false)
 		pauseTask = rxIdle.schedule({
 			activity?.runOnUiThread {
-				if (!running) return@runOnUiThread
+				if (!running || keepRadios) return@runOnUiThread
 				Log.i(TAG, "paused ${PAUSE_GRACE_MS}ms — stopping advertising and discovery")
 				teardownNearby()
 				running = false

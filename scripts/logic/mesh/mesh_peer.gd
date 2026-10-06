@@ -37,13 +37,23 @@ signal probe_done(id: String, dir: String, bytes: float, seconds: float)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
 ## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
 ## explains why a mismatch is refused aloud rather than half spoken).
-const REQUIRES := "ixmesh/3"
+const REQUIRES := "ixmesh/4"
 const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
 	"mesh_state", "bandwidth_changed", "probe_done"]
 
 ## The handshaken IxMesh singleton the shell hands in, or null (desktop,
 ## headless, every test that does not hand one).
 static var plugin: Object = null
+
+
+## (B13 slice 2) KEEP THE RADIOS while Hexy's keep service runs: on at a run's
+## first beat, off when it stops (IxMesh.keep_radios). The plugin answers the
+## radios now ("advertising=0|1 discovery=0|1 peers=<n>"); null when there is
+## no plugin, and then nothing was asked.
+static func keep_radios(on: bool) -> Variant:
+	if plugin == null:
+		return null
+	return String(plugin.call("keep_radios", on))
 
 ## This peer's own link, when one is handed to it (a test's stand-in). Null:
 ## `plugin`.

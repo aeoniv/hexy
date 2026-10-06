@@ -48,6 +48,8 @@ extends RefCounted
 ##   MeshPeer.plugin (mesh)               IxMesh (native)          (B6) mesh_peer.gd looked the singleton up behind an adapter
 ##   IxVoiceAdapter.native (senses)       IxVoice (native)         (pv1) the adapter looked the singleton up itself
 ##   IxBodyAdapter.native (senses)        IxBody (native)          (pv1) the adapter looked the singleton up itself
+##   MotionSeam.sample_source (senses)    IxMnn.keep_sensors (native) (B13s2) new: off screen the engine reads nothing
+##   MotionSeam.off_screen (senses)       the activity's pause (shell) (B13s2) new: set by screen() below
 ##
 ## (B6, rule R10) THE HAND-IN LAYER FIX. Two hand-ins pointed against the load
 ## table: HexyMsg (mesh) was handed into journal while mesh loads journal, and
@@ -158,6 +160,7 @@ const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
 const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
+const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
 
 
 static func wire() -> void:
@@ -192,6 +195,7 @@ static func wire() -> void:
 	MeshPeerScript.plugin = ixmesh()
 	IxVoiceAdapterScript.native = ixvoice()
 	IxBodyAdapterScript.native = ixbody()
+	MotionSeamScript.sample_source = keep_sensors()
 	# (pv3) Native camera pointer only; the take test covers this block.
 	wire_camera()
 	wire_config(ConfigScript.peek())
@@ -218,6 +222,20 @@ static func ixvoice() -> Object:
 		return null
 	var node: Object = Engine.get_singleton("IxVoice")
 	return node if SeamScript.check(node, IxVoiceAdapterScript.REQUIRES, "voice") else null
+
+
+## (B13 slice 2) THE KEEP SERVICE'S SENSOR DOOR: IxMnn.keep_sensors on the
+## handshaken IxMnn, else an empty Callable (desktop, headless, every test: off
+## screen every motion and compass reading is then absent).
+static func keep_sensors() -> Callable:
+	var node: Object = SeamScript.ixmnn()
+	return Callable(node, "keep_sensors") if node != null else Callable()
+
+
+## (B13 slice 2) THE SCREEN, handed to the motion seam: the shell calls this at
+## the activity's pause (true) and resume (false), and nothing else sets it.
+static func screen(off: bool) -> void:
+	MotionSeamScript.off_screen = off
 
 
 ## (pv1) THE BODY PLUGIN, HANDSHAKEN the same way: the IxBody singleton when it

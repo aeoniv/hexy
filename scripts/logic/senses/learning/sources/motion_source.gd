@@ -5,6 +5,7 @@ extends "res://scripts/logic/senses/learning/sources/sensor_source.gd"
 ## Live feed: `Input.get_accelerometer()` / `Input.get_gyroscope()`.
 ## Provider seam: `func() -> {"accel": Vector3, "gyro": Vector3}`.
 
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const _MotionAdapter := preload("res://scripts/logic/senses/learning/adapters/motion_adapter.gd")
 
 const GRAVITY_MAGNITUDE := 9.80665
@@ -50,8 +51,12 @@ func _on_poll(elapsed_s: float) -> void:
 		accel = (reading as Dictionary).get("accel", Vector3.ZERO)
 		gyro = (reading as Dictionary).get("gyro", Vector3.ZERO)
 	else:
-		accel = Input.get_accelerometer()
-		gyro = Input.get_gyroscope()
+		var accel_v: Variant = MotionSeam.accelerometer()
+		var gyro_v: Variant = MotionSeam.gyroscope()
+		if not (accel_v is Vector3 and gyro_v is Vector3):
+			return  # absent (off screen, stale): no sample, never a zero
+		accel = accel_v
+		gyro = gyro_v
 	_ring.append({
 		"sensor_timestamp_ns": stamp_ns(elapsed_s),
 		"values": [accel.x, accel.y, accel.z],

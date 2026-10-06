@@ -50,6 +50,7 @@ extends Node
 ## {} for none; sound_provider -> float level 0..1 or null. With a provider
 ## set, the device is not read at all.
 
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 signal sampled(row: Dictionary)
 
 const RATE_HZ: float = 16.0
@@ -242,8 +243,13 @@ func _heading_now() -> Variant:
 	else:
 		if not has_motion_sensors:
 			return null
-		mag = Input.get_magnetometer()
-		grav = Input.get_gravity()
+		# (B13 slice 2) the one seam; absent off screen reads no heading.
+		var mag_v: Variant = MotionSeam.magnetometer()
+		var grav_v: Variant = MotionSeam.gravity()
+		if not (mag_v is Vector3):
+			return null
+		mag = mag_v
+		grav = grav_v if grav_v is Vector3 else Vector3.ZERO
 	if mag.length_squared() <= 0.01:
 		return null  # no field: the engine's "no sensor" answer
 	var hd: float = SenseGeomagnetic.heading_of(mag, grav)
@@ -263,8 +269,13 @@ func _motion_now() -> Variant:
 	else:
 		if not has_motion_sensors:
 			return null
-		accel = Input.get_accelerometer()
-		gyro = Input.get_gyroscope()
+		# (B13 slice 2) the one seam; an absent accelerometer is no row.
+		var accel_v: Variant = MotionSeam.accelerometer()
+		var gyro_v: Variant = MotionSeam.gyroscope()
+		if not (accel_v is Vector3):
+			return null
+		accel = accel_v
+		gyro = gyro_v if gyro_v is Vector3 else Vector3.ZERO
 		if accel.length_squared() <= 0.01:
 			return null  # the engine's "no sensor" answer, not a reading
 	return [accel.x, accel.y, accel.z, gyro.x, gyro.y, gyro.z]

@@ -5,6 +5,7 @@ extends "res://scripts/logic/senses/learning/sources/sensor_source.gd"
 ## THIS IS NOT NORTH: it is the direction "down" points in the device plane.
 ## Provider seam: `func() -> {"gravity": Vector3, "gyro": Vector3}`.
 
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const _ContextAdapter := preload("res://scripts/logic/senses/learning/adapters/context_adapter.gd")
 
 
@@ -44,8 +45,12 @@ func _on_poll(elapsed_s: float) -> void:
 		gravity = (reading as Dictionary).get("gravity", Vector3.ZERO)
 		gyro = (reading as Dictionary).get("gyro", Vector3.ZERO)
 	else:
-		gravity = Input.get_gravity()
-		gyro = Input.get_gyroscope()
+		var gravity_v: Variant = MotionSeam.gravity()
+		var gyro_v: Variant = MotionSeam.gyroscope()
+		if not (gravity_v is Vector3 and gyro_v is Vector3):
+			return  # absent (off screen, stale): no sample, never a zero
+		gravity = gravity_v
+		gyro = gyro_v
 	_ring.append({
 		"sensor_timestamp_ns": stamp_ns(elapsed_s),
 		"values": [gravity.x, gravity.y, gravity.z],

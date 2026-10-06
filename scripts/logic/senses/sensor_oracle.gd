@@ -1,5 +1,6 @@
 class_name SensorOracle
 extends Node
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 ## Autonomous 8x8 Cybernetic Sensor Fusion Engine (Machine Context x Human Activity)
 ##
@@ -178,10 +179,17 @@ func _process(delta: float) -> void:
 	var now: float = Clock.now_ms() * 0.001
 	
 	# 1. Raw sensor acquisition & smoothing
-	var raw_acc: Vector3 = Input.get_accelerometer()
-	var raw_grav: Vector3 = Input.get_gravity()
-	var raw_gyro: Vector3 = Input.get_gyroscope()
-	var raw_mag: Vector3 = Input.get_magnetometer()
+	# (B13 slice 2) the one seam; a frame with a reading absent is skipped.
+	var acc_v: Variant = MotionSeam.accelerometer()
+	var grav_v: Variant = MotionSeam.gravity()
+	var gyro_v: Variant = MotionSeam.gyroscope()
+	var mag_v: Variant = MotionSeam.magnetometer()
+	if not (acc_v is Vector3 and grav_v is Vector3 and gyro_v is Vector3 and mag_v is Vector3):
+		return
+	var raw_acc: Vector3 = acc_v
+	var raw_grav: Vector3 = grav_v
+	var raw_gyro: Vector3 = gyro_v
+	var raw_mag: Vector3 = mag_v
 	
 	if raw_grav.length_squared() > 1.0:
 		filtered_grav = filtered_grav.lerp(raw_grav, delta * 8.0)

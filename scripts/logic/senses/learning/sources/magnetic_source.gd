@@ -4,6 +4,7 @@ extends "res://scripts/logic/senses/learning/sources/sensor_source.gd"
 ## Magnetic field (type 2) -> `MagneticAdapter`, 3 channels. Never a heading.
 ## Provider seam: `func() -> Vector3` (microtesla).
 
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const _MagneticAdapter := preload("res://scripts/logic/senses/learning/adapters/magnetic_adapter.gd")
 
 const LEVEL_SCALE := 100.0
@@ -43,7 +44,10 @@ func _on_poll(elapsed_s: float) -> void:
 			return
 		field = reading
 	else:
-		field = Input.get_magnetometer()
+		var field_v: Variant = MotionSeam.magnetometer()
+		if not (field_v is Vector3):
+			return  # absent (off screen, stale): no sample, never a zero
+		field = field_v
 	_ring.append({
 		"sensor_timestamp_ns": stamp_ns(elapsed_s),
 		"values": [field.x, field.y, field.z],

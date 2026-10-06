@@ -1285,6 +1285,15 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun keep_count(): Int = HexyKeepService.count()
 
+	/**
+	 * (B13 slice 2) The keep service's latest motion and compass samples, in the
+	 * engine's units, axes and signs, each with its age: a JSON object
+	 * {"accelerometer"|"gyroscope"|"magnetometer"|"gravity": {x, y, z, age_ms}};
+	 * a sensor not read now is left out ("{}" while the service is stopped).
+	 */
+	@UsedByGodot
+	fun keep_sensors(): String = HexyKeepService.sensorsJson()
+
 	@UsedByGodot
 	fun keep_probe_log(kind: String, count: Int, wallMs: Long, detail: String) {
 		Log.i("HexyKeep", "$kind count=$count wall_ms=$wallMs $detail")
