@@ -28,7 +28,7 @@ extends RefCounted
 ## IT NEVER CROSSES THE WIRE. Nothing in this file, and nothing that reads
 ## it, may put a consent on a signal, a mesh event or a socket.
 ##
-## PURE AND STATIC, so the whole of it is drivable in a test with `set_path`
+## PURE AND STATIC, so the whole of it is drivable in a test with `use_path`
 ## and no scene tree, no node and no app.
 ##
 ## PERSISTENCE NOTE — this writes synchronously on every [method remember]
@@ -73,7 +73,9 @@ static var _path := PATH
 static var store: Object = null
 
 
-static func set_path(p: String) -> void:
+## Named use_path, not set_path: on a class, Consents.set_path(...) resolves to
+## Resource.set_path of the script itself and this function is never called.
+static func use_path(p: String) -> void:
 	_path = p if p != "" else PATH
 
 

@@ -81,7 +81,7 @@ func _isolate() -> void:
 	ActionsScript.places_path = _dir.path_join("places.json")
 	ConfigScript.save_path = _dir.path_join("hexy.cfg")
 	IdentityScript.config_path = _dir.path_join("identity.cfg")
-	Consents.set_path(_dir.path_join("consents.json"))
+	Consents.use_path(_dir.path_join("consents.json"))
 	FlyConnectomeScript.bundled_install_root = _dir.path_join("models")
 	Ledger.key_path = _dir.path_join("device_key.pem")
 	TickTimeScript.history_path = _dir.path_join("lines_history.json")
@@ -97,7 +97,7 @@ func _release() -> void:
 	ActionsScript.places_path = "user://places.json"
 	ConfigScript.save_path = ConfigScript.SAVE_PATH
 	IdentityScript.config_path = IdentityScript.CONFIG_PATH
-	Consents.set_path("")
+	Consents.use_path("")
 	FlyConnectomeScript.bundled_install_root = "user://models"
 	Ledger.key_path = Ledger.KEY_PATH
 	TickTimeScript.history_path = "user://lines_history.json"

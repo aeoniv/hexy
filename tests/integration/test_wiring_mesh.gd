@@ -24,7 +24,7 @@ func _initialize() -> void:
 	dir = Scratch.make("wire_a")
 	key_dir = Keys.isolate("wire_a_keys")
 	Config.save_path = dir.path_join("config.cfg")
-	Consents.set_path(dir.path_join("consents.json"))
+	Consents.use_path(dir.path_join("consents.json"))
 	Actions.places_path = dir.path_join("places.json")
 	Connectome.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	Connectome.bundled_install_root = dir.path_join("models")
@@ -37,7 +37,7 @@ func _initialize() -> void:
 	Actions.places_path = "user://places.json"
 	Connectome.override_pack_dir = ""
 	Connectome.bundled_install_root = "user://models"
-	Consents.set_path("")
+	Consents.use_path("")
 	Keys.release(key_dir)
 	Scratch.remove(dir)
 	quit(1 if failures else 0)

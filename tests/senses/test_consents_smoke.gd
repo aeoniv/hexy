@@ -27,7 +27,7 @@ func _check(cond: bool, what: String) -> void:
 
 func _initialize() -> void:
 	Consents.store = SafeWriteScript
-	Consents.set_path(SUITE_PATH)
+	Consents.use_path(SUITE_PATH)
 	Consents.clear()
 
 	_never_asked_is_null()
@@ -38,8 +38,8 @@ func _initialize() -> void:
 	_clear_forgets()
 
 	Consents.clear()
-	Consents.set_path("")
-	_check(Consents.path() == Consents.PATH, "set_path('') restores the default path")
+	Consents.use_path("")
+	_check(Consents.path() == Consents.PATH, "use_path('') restores the default path")
 
 	print("checks: ", _checks)
 	if _fails == 0:

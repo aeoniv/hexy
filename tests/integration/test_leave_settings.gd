@@ -39,7 +39,7 @@ func _initialize() -> void:
 	FC.override_pack_dir = "res://packs/ffbrain-flywire-v2"
 	ActionsScript.places_path = _dir.path_join("places.json")
 	Identity.config_path = _dir.path_join("identity.cfg")
-	Consents.set_path(_dir.path_join("consents.json"))
+	Consents.use_path(_dir.path_join("consents.json"))
 	_clean()
 	ConfigScript.save_path = CFG
 	ActionsScript.leave_path = LEAVE

@@ -51,7 +51,7 @@ func _initialize() -> void:
 		var old_pack: String = FlyConnectome.override_pack_dir
 		FlyConnectome.override_pack_dir = "res://packs/ffbrain-flywire-v2"
 		var old_consents: String = Consents.path()
-		Consents.set_path(dir.path_join("consents.json"))
+		Consents.use_path(dir.path_join("consents.json"))
 		var old_key: String = Ledger.key_path
 		Ledger.key_path = dir.path_join("key.pem")
 		var clock: Clock = Clock.fake(0, 100_000_000)
@@ -114,7 +114,7 @@ func _initialize() -> void:
 		_test_reopen_alignment(dir)
 		Ledger.key_path = old_key
 		FlyConnectome.override_pack_dir = old_pack
-		Consents.set_path(old_consents)
+		Consents.use_path(old_consents)
 		Scratch.remove(dir)
 	else:
 		check(false, "growth scratch folder available")

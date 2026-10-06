@@ -43,7 +43,7 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	print("\n--- TEST BACKEND GEOMETRY (B1-B4) ---")
-	Consents.set_path("user://test_backend_geometry_consents.json")
+	Consents.use_path("user://test_backend_geometry_consents.json")
 	Consents.clear()
 	Consents.remember(Consents.BODY, true)
 	_test_b2_one_heading_formula()

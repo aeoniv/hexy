@@ -566,7 +566,7 @@ func _test_backend() -> void:
 	check(not Geometry2D.triangulate_polygon(bar).is_empty(), "kit: a 3 x 10 rounded bar triangulates")
 	# Backend (actions.gd): after Allow all, while the OS dialog is open, the
 	# sound line does not claim a denial the person has not given.
-	Consents.set_path(CONSENTS)
+	Consents.use_path(CONSENTS)
 	Consents.clear()
 	var ring = Ring.new(RECEIPTS)
 	ring.actions.is_android = true
@@ -578,7 +578,7 @@ func _test_backend() -> void:
 		"actions: after Allow all the mic line says the OS was asked, not 'denied' outright (%s)" % why)
 	ring.close()
 	Consents.clear()
-	Consents.set_path("")
+	Consents.use_path("")
 
 
 func _test_real_ring() -> void:
