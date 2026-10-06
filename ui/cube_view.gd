@@ -540,7 +540,21 @@ func _local(r: Dictionary) -> Dictionary:
 
 ## (ly1) The handle a press landed on: a tap released off it cancels.
 var press_rect: Rect2 = Rect2()
+var _press_key: Variant = null
 var _press_known: bool = false
+
+
+## (ly1) Which handle is under p, by identity (a seat, a link, a face's action):
+## a ring band's touch square follows the finger, so taps compare this, not rects.
+func handle_key_at(p: Vector2) -> Variant:
+	var s: int = seat_at(p)
+	if s >= 0:
+		return ["seat", s]
+	var l: int = link_at(p)
+	if l >= 0:
+		return ["link", l]
+	var a: Dictionary = face_action_at(p)
+	return null if a.is_empty() else ["face", a]
 
 
 func _note_press(event: InputEvent) -> void:
@@ -549,7 +563,9 @@ func _note_press(event: InputEvent) -> void:
 	var touch: bool = event is InputEventScreenTouch and (event as InputEventScreenTouch).pressed and (event as InputEventScreenTouch).index == 0
 	if down or touch:
 		_press_known = true
-		press_rect = handle_rect_at((event as InputEventMouse).position if down else (event as InputEventScreenTouch).position)
+		var at: Vector2 = (event as InputEventMouse).position if down else (event as InputEventScreenTouch).position
+		press_rect = handle_rect_at(at)
+		_press_key = handle_key_at(at)
 
 
 ## A tap (see the header).
@@ -560,7 +576,7 @@ func tap(p: Vector2) -> void:
 	# A direct call (no press seen) taps as before.
 	var known: bool = _press_known
 	_press_known = false
-	if known and handle_rect_at(p) != press_rect:
+	if known and handle_key_at(p) != _press_key:
 		return
 	var st: int = int(model.get("state"))
 	var s: int = seat_at(p)

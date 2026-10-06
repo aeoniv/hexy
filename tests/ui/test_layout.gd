@@ -37,6 +37,8 @@ func _run() -> void:
 		_pure(ph)
 		await _live(ph)
 	await _press_and_cancel()
+	await _ring_band()
+	await _dials_spread()
 	quit(1 if failed else 0)
 
 
@@ -165,6 +167,68 @@ func _press_and_cancel() -> void:
 	check(s.press_ms < 0, "a press on no handle marks nothing")
 	s.queue_free()
 	await process_frame
+
+
+## (fix round) A ring band's handle: a tap released 6 px along the ring still
+## acts; released 60 px away it does not.
+func _ring_band() -> void:
+	var ph: Array = PHONES[0]
+	var m = _model()
+	var s: Control = _screen(m, ph)
+	await process_frame
+	m.go(2, 0)
+	m.turn_until_ms = 0
+	s.refresh(1000)
+	var cube: Control = s.cube
+	var face: Control = cube.face
+	var c: Vector2 = face.size / 2.0
+	var r: float = float(cube.inner) * 0.5
+	face.hits.clear()
+	face.hit_ring(c, r, 20.0, {"do": "test_ring"})
+	var got: Array = []
+	cube.on_gesture = func(kind: String, arg: Variant) -> void: got.append([kind, arg])
+	var on: Vector2 = cube.content.position + c + Vector2(0.0, -r)
+	cube.press(on, 2000)
+	cube.release(on + Vector2(6.0, 0.0), 2050)
+	check(got.size() == 1 and got[0][0] == "face" and String(got[0][1].get("do", "")) == "test_ring",
+		"a ring band tapped with press and release 6 px apart acts (%s)" % str(got))
+	got.clear()
+	cube.press(on, 3000)
+	cube.release(on + Vector2(60.0, 0.0), 3050)
+	check(not got.any(func(g): return g[0] == "face"), "released 60 px away it does not act (%s)" % str(got))
+	s.queue_free()
+	await process_frame
+
+
+## (fix round) The dials spread over the full width, symmetric, clear of the
+## gear; a release off the dial pressed does nothing.
+func _dials_spread() -> void:
+	for ph in [PHONES[0], PHONES[2]]:
+		var sz: Vector2 = ph[0]
+		var m = _model()
+		var s: Control = _screen(m, ph)
+		await process_frame
+		s.refresh(1000)
+		var d: Control = s.dials
+		var c0: Vector2 = d.centre(0)
+		var c1: Vector2 = d.centre(1)
+		var c2: Vector2 = d.centre(2)
+		var gear: Rect2 = d.handle().touch_rect()
+		var r: float = d.ring_px() / 2.0
+		check(is_equal_approx(c1.x, sz.x / 2.0) and is_equal_approx(c1.x - c0.x, c2.x - c1.x)
+			and c1.x - c0.x >= (sz.x - 2.0 * d.gear_zone()) / 3.0 - 0.01 and c2.x + r < gear.position.x,
+			"%dx%d: the dials spread over the width (%.0f, %.0f, %.0f), the gear clear at %.0f" % [int(sz.x), int(sz.y), c0.x, c1.x, c2.x, gear.position.x])
+		check(minf(gear.size.x, gear.size.y) >= Kit.TOUCH_DP * float(ph[1]) - 0.01, "%dx%d: the gear's touch box is 48 dp (%s)" % [int(sz.x), int(sz.y), gear.size])
+		var got: Array = []
+		d.on_gesture = func(kind: String, arg: Variant) -> void: got.append([kind, arg])
+		d.press(c0, 0)
+		d.release(0, c1)
+		check(got.is_empty(), "%dx%d: a press on a dial released on another does nothing" % [int(sz.x), int(sz.y)])
+		d.press(c0, 0)
+		d.release(0, c0 + Vector2(3, 0))
+		check(got.size() == 1 and got[0][0] == "dial" and int(got[0][1]) == 0, "%dx%d: released on the dial it taps it" % [int(sz.x), int(sz.y)])
+		s.queue_free()
+		await process_frame
 
 
 func check(ok: bool, what: String) -> void:

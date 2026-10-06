@@ -68,11 +68,11 @@ func _hit() -> void:
 	check(not h.hit(Vector2(119.5, 122.0)) and not h.hit(Vector2(80.5, 78.0)), "a hexagon cuts the corners of its box")
 	h.size = Hex.HANDLE
 	var r: Rect2 = h.touch_rect()
-	check(r.size.x >= 40.0 and r.size.y >= 40.0 and r.get_center() == Vector2(100, 100), "the touch box of a 40 x 40 handle is 40 x 40 about its centre")
+	check(r.size.x >= 40.0 and r.size.y >= 40.0 and r.get_center() == Vector2(100, 100), "the touch box of a 40 x 40 handle is 48 x 48 (ly1: 48 dp) about its centre")
 	h.size = Vector2(30, 20)
-	check(h.touch_rect().size == Vector2(40, 40), "a smaller hexagon still has a 40 px touch box")
+	check(h.touch_rect().size == Vector2(48, 48), "a smaller hexagon still has a 48 px touch box (ly1)")
 	h.size = Hex.ALLOW
-	check(h.touch_rect().size == Vector2(76, 40), "Allow all's is 76 x 40")
+	check(h.touch_rect().size == Vector2(76, 48), "Allow all's is 76 x 48 (ly1)")
 
 
 func _level() -> void:
