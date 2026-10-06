@@ -124,7 +124,7 @@ func _initialize() -> void:
 
 ## (rk1) The day's count: steps read are counted into the day handed in; the
 ## usual is the median of the last 7 full days, absent under 3; the counts
-## persist through the journal's road and come back; the tick's steps carry them.
+## persist on disk (tmp + rename) and come back, from the .tmp too; the tick's steps carry them.
 func _days() -> void:
 	var d = Steps.new()
 	check(d.day_reading("2026-10-06") == {"today": 0, "usual": null}, "days: no step yet: today 0, no usual")
@@ -158,13 +158,22 @@ func _days() -> void:
 	var sr: Dictionary = a.steps_reading()
 	check(sr.get("today") != null and int(sr["today"]) > 10 and sr.has("usual") and sr["usual"] == null,
 		"senses: the tick's steps carry today (%s) and an absent usual" % str(sr.get("today")))
-	check(FileAccess.file_exists(path), "senses: the day's count is written through the journal's road")
+	check(FileAccess.file_exists(path), "senses: the day's count is written to disk")
 	var b = SensesScript.new()
 	b.steps_days_path = path
 	Input.set_accelerometer(Vector3.ZERO)
 	clock.advance_ms(62)
 	b.telemetry_from_input()
 	check(b.steps_reading().get("today") != null and int(b.steps_reading()["today"]) >= 1, "senses: the count comes back from disk")
+	# A kill between the remove and the rename: only the .tmp is left.
+	var abs_path: String = ProjectSettings.globalize_path(path)
+	DirAccess.rename_absolute(abs_path, abs_path + ".tmp")
+	var c = SensesScript.new()
+	c.steps_days_path = path
+	clock.advance_ms(62)
+	c.telemetry_from_input()
+	check(c.steps_reading().get("today") != null and int(c.steps_reading()["today"]) >= 1, "senses: the count comes back from the .tmp when the main file is missing")
+	c.free()
 	a.free()
 	b.free()
 	Clock.use(null)

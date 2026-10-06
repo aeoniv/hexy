@@ -88,10 +88,6 @@ class HexyKeepService : Service(), SensorEventListener {
                     n++
                 }
             }
-            luxSample?.let {
-                out.put("lux", JSONObject().put("value", it[0])
-                    .put("age_ms", ((now - it[1].toLong()) / 1_000_000L).coerceAtLeast(0L)))
-            }
             return out.toString()
         }
         fun rowCount(): Int = synchronized(rows) { rows.size }
@@ -119,6 +115,10 @@ class HexyKeepService : Service(), SensorEventListener {
                 val v = samples[name] ?: continue
                 out.put(name, JSONObject().put("x", v[0]).put("y", v[1]).put("z", v[2])
                     .put("age_ms", ((now - v[3].toLong()) / 1_000_000L).coerceAtLeast(0L)))
+            }
+            luxSample?.let {
+                out.put("lux", JSONObject().put("value", it[0])
+                    .put("age_ms", ((now - it[1].toLong()) / 1_000_000L).coerceAtLeast(0L)))
             }
             return out.toString()
         }

@@ -42,6 +42,12 @@ func _initialize() -> void:
 	MotionSeam.off_screen = true
 	MotionSeam.sample_source = func() -> Variant: return {"lux": {"value": 12.0, "age_ms": 90000}}
 	check(a.lux() == 12.0, "lux: off screen the keep row's lux, however old (on change only)")
+	# A keep row's sensors as HexyKeepService.sensorsJson() writes them (JSON
+	# text: the four sensors' {x, y, z, age_ms} first, then lux {value, age_ms}).
+	var row_text: String = JSON.stringify({"accelerometer": {"x": 0.1, "y": 0.2, "z": -9.8, "age_ms": 40},
+		"gravity": {"x": 0.0, "y": 0.0, "z": -9.81, "age_ms": 40}, "lux": {"value": 41.5, "age_ms": 2500}})
+	MotionSeam.sample_source = func() -> Variant: return row_text
+	check(a.lux() == 41.5, "lux: a row laid out as sensorsJson() writes it, as JSON text, gives its lux")
 	MotionSeam.sample_source = func() -> Variant: return {}
 	check(a.lux() == null, "lux: off screen with no light in the row: absent")
 	MotionSeam.replay_sample({"lux": {"value": 7.0, "age_ms": 0}})

@@ -589,8 +589,9 @@ func steps_reading() -> Dictionary:
 
 
 ## (rk1) THE DAYS' COUNTS ON DISK, JSON under user://, written whole to a
-## .tmp then renamed over (the journal's SafeWrite road in miniature: senses may
-## not load the journal, tests/test_layers.gd). "" keeps them in memory only (a test). Read once, on the
+## .tmp then renamed over (its own small write: senses may not load the journal's
+## SafeWrite, tests/test_layers.gd); read back from the .tmp when the main
+## file is missing (a kill between the remove and the rename). "" keeps them in memory only (a test). Read once, on the
 ## first count; written when a count moved, at most once each STEPS_SAVE_MS or
 ## at once when the day turns (a kill loses at most that minute's steps).
 var steps_days_path: String = "user://journal/steps_days.json"
@@ -604,8 +605,10 @@ var _days_day: String = ""
 func _count_day(now_ms: int) -> Dictionary:
 	if not _days_loaded:
 		_days_loaded = true
-		if steps_days_path != "" and FileAccess.file_exists(steps_days_path):
-			var f: FileAccess = FileAccess.open(steps_days_path, FileAccess.READ)
+		# a kill between the remove and the rename leaves only the .tmp: read it then
+		var src: String = steps_days_path if FileAccess.file_exists(steps_days_path) else steps_days_path + ".tmp"
+		if steps_days_path != "" and FileAccess.file_exists(src):
+			var f: FileAccess = FileAccess.open(src, FileAccess.READ)
 			var parsed: Variant = JSON.parse_string(f.get_as_text()) if f != null else null
 			_step_detector.load_days((parsed as Dictionary).get("days") if parsed is Dictionary else null)
 	var day: String = Clock.the().local_date()
