@@ -64,6 +64,8 @@ func _run() -> void:
 	Model.GREETED_PATH = "user://test_chat_greeted.json"
 	_forget_greeting()
 	await _open_and_back()
+	await _ui1_collapsed()
+	_ui1_plain()
 	await _first_minute()
 	await _chips()
 	_forget_greeting()
@@ -99,9 +101,9 @@ func _open_and_back() -> void:
 	var tk: Dictionary = Fakes.nothing()
 	m.update(tk, 1000)
 	s.refresh(1000)
-	check(not m.chat_open and s.cube.visible and not s.chat.room.visible, "a launch with a journal: the faces, the chat closed")
+	check(not m.chat_open and s.cube.visible and s.chat.room.visible and s.chat.room.collapsed, "a launch with a journal: the faces, the chat collapsed under them")
 	s.gesture("chat_line", null)
-	check(m.chat_open and s.chat.room.visible and not s.chat.stream.visible, "a tap on Hexy's line opens the chat")
+	check(m.chat_open and s.chat.room.visible and not s.chat.room.collapsed, "a tap on the chat's grip opens the chat")
 	check(not s.cube.visible, "the rings and the creature do not draw in the chat")
 	# The screen's draw list in the chat: the three dials and the chat, no scene (rings, creature), no panel.
 	var drawn: Array = s.get_children().filter(func(c): return c.visible).map(func(c): return String(c.name))
@@ -160,7 +162,7 @@ func _open_and_back() -> void:
 	var n: int = m.chat_view(4100).bubbles.size()
 	m.pinch("in", 4200)
 	s.refresh(4200)
-	check(not m.chat_open and s.cube.visible and s.chat.stream.visible and not s.chat.room.visible, "a pinch in gives the faces back")
+	check(not m.chat_open and s.cube.visible and s.chat.room.visible and s.chat.room.collapsed, "a pinch in gives the faces back, the chat collapsed")
 	m.go(3, 5000)
 	m.turn_until_ms = 0
 	s.gesture("chat_line", null)
@@ -171,6 +173,108 @@ func _open_and_back() -> void:
 	m.go(1, 5300)
 	check(not m.chat_open, "a jump leaves the chat")
 	s.free()
+
+
+## (ui1) The chat is the chat, always: collapsed under the rings with the newest
+## bubbles; the grip and a swipe up expand it; the entry has no placeholder,
+## its send handle lights with text, and a typed line still goes to send().
+func _ui1_collapsed() -> void:
+	var m = Model.new()
+	var backend = Fakes.FakeBackend.new()
+	m.ring = backend
+	var s = _screen(m, Vector2(412, 915))
+	await process_frame
+	var tk: Dictionary = Fakes.nothing()
+	m.update(tk, 1000)
+	for i in range(6):
+		m.say("line %d" % i, 1000 + i)
+	s.refresh(1100)
+	var room = s.chat.room
+	check(not m.chat_open and room.collapsed and s.cube.visible, "collapsed by default, under the rings")
+	check(s.chat.get_children().map(func(c): return String(c.name)) == ["Room", "Prompt", "Send"], "the band holds the room and the entry only: %s" % str(s.chat.get_children().map(func(c): return String(c.name))))
+	var inside: Array = room.bubbles().filter(func(b): return b.rect.position.y >= -0.5 and b.rect.end.y <= room.size.y + 0.5)
+	check(inside.size() >= 2, "collapsed: at least the last two bubbles show (%d)" % inside.size())
+	check(s.chat.prompt.placeholder_text == "" and s.chat.prompt_rect().size.y >= 48.0, "the entry: no placeholder words, 48 dp")
+	check(not s.chat.send_lit(), "the send handle dim with no text")
+	s.chat.prompt.text = "hello there"
+	s.chat.prompt.text_changed.emit("hello there")
+	check(s.chat.send_lit(), "the send handle lights with text")
+	s.chat.prompt.text_submitted.emit("hello there")
+	check(backend.calls.any(func(c): return c[0] == "prompt" and c[1].get("text") == "hello there"), "a typed line reaches send() and its act")
+	check(m.chat_open, "a typed line expands the chat (ch2)")
+	check(s.chat.prompt.text == "" and not s.chat.send_lit(), "(qa1 b) the entry is empty after a send")
+	s.chat.prompt.text = "later"
+	s.chat.prompt.text_changed.emit("later")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	s.chat.prompt.gui_input.emit(enter)
+	var prompts: Array = backend.calls.filter(func(c): return c[0] == "prompt").map(func(c): return String(c[1].get("text")))
+	check(prompts == ["hello there", "later"], "(qa1 a, b) Enter sends, and each send carries only its own words (%s)" % str(prompts))
+	check(s.chat.prompt.text == "", "(qa1 b) empty again after Enter")
+	s.refresh(1200)
+	_drag_band(s.chat, Vector2(s.chat.size.x / 2.0, 6.0), Vector2(s.chat.size.x / 2.0, 90.0))
+	check(not m.chat_open and s.chat.room.collapsed, "(qa1 c) a drag down on the grip collapses the chat")
+	_drag_band(s.chat, Vector2(s.chat.size.x / 2.0, 20.0), Vector2(s.chat.size.x / 2.0, -60.0))
+	check(m.chat_open, "(qa1 c) a drag up on the grip expands it")
+	m.close_chat(1300)
+	s.refresh(1300)
+	# (qa1 e) A dial: the first tap opens it and says its reading once; the second closes it, silent.
+	var said_world: Callable = func() -> int: return m.chat_view(1400).bubbles.filter(func(b): return String(b.text).begins_with("World")).size()
+	var nb: int = said_world.call()
+	s.gesture("dial", 1)
+	check(m.dial_shown_now(Clock.now_ms()) == 1 and said_world.call() == nb + 1, "(qa1 e) the first tap opens the dial and says one bubble")
+	check(m.dial_shown_now(Clock.now_ms() + 30_000) == 1, "(qa1 e) the dial stays open")
+	s.gesture("dial", 1)
+	check(m.dial_shown_now(Clock.now_ms()) == -1 and said_world.call() == nb + 1, "(qa1 e) the second tap closes it, no second line")
+	m.open_chat(1500)
+	s.refresh(1500)
+	_tap(s.chat, Vector2(s.chat.size.x / 2.0, 4.0))
+	check(not m.chat_open and s.chat.room.collapsed, "a tap on the grip collapses it")
+	_tap(s.chat, Vector2(s.chat.size.x / 2.0, 4.0))
+	check(m.chat_open and not s.chat.room.collapsed, "a tap on the grip expands it")
+	m.close_chat(2000)
+	s.refresh(2000)
+	_drag(s.chat.room, Vector2(200, 120), Vector2(200, 20))
+	check(m.chat_open, "a swipe up at the newest bubble expands it")
+	s.free()
+
+
+## (ui1) The old debug lines: each a plain bubble or the log; no raw id.
+func _ui1_plain() -> void:
+	var m = Model.new()
+	m.ring = Fakes.FakeBackend.new()
+	m.update(Fakes.nothing(), 1000)
+	var cases: Array = [
+		["no voice yet — download the pack", "I have no voice yet. Download the pack?"],
+		["prompt: no reader for skills in this build", ""],
+		["an exchange is already running", ""],
+		["confirm one coin for this skill", "This skill costs one coin. Touch learn again to confirm."],
+		["no birth figure of your own", "I need your birth day first."],
+		["teach a skill on 04", "Teach me a skill first."],
+		["hexy-41af", ""],
+		["learn wave from hexy-41af: costs one coin", "learn wave from a Hexy near: costs one coin"],
+		["not built: cast", ""],
+	]
+	for c in cases:
+		var n: int = m.chat_view(1000).bubbles.size()
+		m.say(String(c[0]), 1100)
+		var bs: Array = m.chat_view(1100).bubbles
+		if String(c[1]) == "":
+			check(bs.size() == n and m.logged.has(String(c[0])), "'%s' goes to the log" % c[0])
+		else:
+			check(String(bs.back().text) == String(c[1]), "'%s' becomes '%s' (%s)" % [c[0], c[1], bs.back().text])
+	var raw := RegEx.create_from_string("hexy-[0-9a-f]{3,}")
+	check(m.chat_view(1200).bubbles.all(func(b): return raw.search(String(b.text)) == null), "no bubble carries a raw mesh name")
+
+
+func _drag_band(band: Control, a: Vector2, b: Vector2) -> void:
+	for down in [true, false]:
+		var e := InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.position = a if down else b
+		e.pressed = down
+		band._gui_input(e)
 
 
 func _first_minute() -> void:
@@ -188,7 +292,13 @@ func _first_minute() -> void:
 	m.update(tk, 1000)
 	s.refresh(1000)
 	var cv: Dictionary = m.chat_view(1000)
-	check(m.chat_open and s.chat.room.visible, "the first launch: Hexy wakes in the chat")
+	check(not m.chat_open and s.chat.room.collapsed and s.cube.visible, "(qa1 d) the first launch: Hexy wakes in the collapsed chat, the creature shows")
+	var others: Array = []
+	for b in cv.bubbles:
+		for c in b.chips:
+			if String(c.id).begins_with("act|"):
+				others.append(String(c.label))
+	check(others.is_empty(), "(qa1 d) while Hexy's question is open only its own chips show (%s)" % str(others))
 	check(String(cv.bubbles[0].side) == "hexy" and String(cv.bubbles[0].text).begins_with(Model.CHAT_GREETING)
 		and String(cv.bubbles[0].text).contains("Rest is lowest today"), "the first bubble greets and asks the lowest line's ask")
 	var allow: Array = []
@@ -201,7 +311,7 @@ func _first_minute() -> void:
 	check(not hit.is_empty() and hit[0].rect.size.y >= 44.0, "the chip is drawn, thumb-sized")
 	_tap(s.chat.room, hit[0].rect.get_center())
 	check(backend.calls.any(func(c): return c[0] == "allow_all"), "the chip asks through the act allow_all")
-	check(not m.chat_open and s.cube.visible, "then the creature explores: the screen goes back to it")
+	check(not m.chat_open and s.cube.visible, "then the creature explores: the scene stays")
 	m.update(tk, 2000)
 	check(not m.chat_open and m.chat_view(2000).bubbles[0].text.begins_with(Model.CHAT_GREETING), "greeted once; the greeting stays in the stream")
 	# The same road as the faces: 01's Allow all accept on another model asks the same act, the same way.
@@ -224,7 +334,7 @@ func _first_minute() -> void:
 	var fresh = Model.new()
 	fresh.ring = Fakes.FakeBackend.new()
 	fresh.update(tk, 6000)
-	check(fresh.chat_open and fresh.chat_view(6000).bubbles[0].id == "hello", "a fresh install greets")
+	check(fresh.chat_view(6000).bubbles[0].id == "hello", "a fresh install greets")
 	_forget_greeting()
 	# A launch with a journal: no greeting.
 	var m2 = Model.new()
@@ -345,7 +455,7 @@ func _birth_first_launch() -> void:
 	m.update(tk, 1000)
 	s.refresh(1000)
 	var cv: Dictionary = m.chat_view(1000)
-	check(m.chat_open and String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
+	check(String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
 		"the first launch's one thing is the birth: the greeting asks its date")
 	check(cv.bubbles[0].chips.any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
 	check(_match_reason(m) == "no birth figure of your own", "05 before: the match lacks a birth figure")
@@ -423,7 +533,7 @@ func _birth_from_dial() -> void:
 	m.go(7, 1170)
 	m.turn_until_ms = 0
 	m.tap_dial(0, 1200)
-	check(m.chat_open and m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
+	check(m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
 	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
 	check(String(m.chat_line(1200).text).contains("absent"), "07's dial line still says why (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)

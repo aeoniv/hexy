@@ -1,28 +1,39 @@
 extends Control
-## The line, ordered stream and prompt in the 176 px chat band.
+## THE CHAT BAND (ui1): the chat is the chat, always. One stream of bubbles
+## (ui/chat/chat_room.gd, screen_model chat_view) in two sizes:
+##   collapsed  the default, under the rings: the newest bubbles and Hexy's
+##              chips, scrolling; the rest of the screen's height is its
+##   expanded   the chat as its own state (ch2): from the dials down
+## A short hexagon-ended grip on the band's top edge: a tap opens (collapsed)
+## or closes (expanded); a swipe up at the newest bubble opens too. At the
+## bottom the entry: a hexagon-ended band (the bubbles' shape), no
+## placeholder words, the keyboard rising above it (the screen's placer); its
+## send handle a small hexagon, lit when there is text. A typed line goes to
+## the model's send() as before; while a card asks for a word (a name, ...)
+## the entry is that card's field: its text goes to the card and Enter
+## answers with the card's own first chip.
 
 const Kit = preload("res://ui/kit.gd")
-const ChatStream = preload("res://ui/chat_stream.gd")
 const ChatRoom = preload("res://ui/chat/chat_room.gd")
-## The band's rows (CSS px): padding top / sides / bottom, the line, the gap, the prompt.
-const PAD_TOP: float = 6.0
+const HexHandle = preload("res://ui/hex_handle.gd")
+## The band's rows (CSS px): the grip strip on top, the sides, the gap, the entry, the bottom.
+const GRIP_H: float = 32.0
 const PAD_SIDE: float = 12.0
-const PAD_BOTTOM: float = 10.0
-const LINE_H: float = 18.0
-const GAP: float = 4.0
-const PROMPT_H: float = 44.0
-## (ch2) The prompt when the chat is its own state: thumb-sized.
-const PROMPT_OPEN_H: float = 52.0
-## interface.json prompt.
-const PLACEHOLDER: String = "Type, or tap the scene..."
+const PAD_BOTTOM: float = 8.0
+const GAP: float = 6.0
+## The entry: 48 dp, the touch minimum.
+const PROMPT_H: float = 48.0
+const SEND_W: float = 30.0
 
 var on_gesture: Callable = Callable()
 var u: float = 1.0
-var stream: Control
-## (ch2) The chat as its own state: the bubbles over the whole band.
 var room: Control
+## Expanded: the chat as its own state.
 var open: bool = false
 var line: Dictionary = {}
+## The card bubble whose field the entry is now ("" none) and that card's answer chip.
+var field_id: String = ""
+var field_label: String = ""
 
 var prompt: LineEdit
 var send_button: Button
@@ -30,24 +41,25 @@ var send_button: Button
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	stream = ChatStream.new()
-	stream.name = "Stream"
-	stream.drop_pressed.connect(func(id, label): _emit("drop_pressed", {"id": id, "label": label}))
-	stream.drop_folded.connect(func(id): _emit("drop_folded", id))
-	stream.drop_field.connect(func(id, text): _emit("drop_field", {"id": id, "text": text}))
-	add_child(stream)
 	room = ChatRoom.new()
 	room.name = "Room"
-	room.visible = false
 	room.on_gesture = func(kind: String, arg: Variant): _emit(kind, arg)
 	add_child(room)
 	prompt = LineEdit.new()
 	prompt.name = "Prompt"
-	prompt.placeholder_text = PLACEHOLDER
+	prompt.placeholder_text = ""
 	prompt.text_changed.connect(func(t: String):
 		_sync_send()
-		_emit("typing", t.length()))
+		if field_id != "":
+			_emit("drop_field", {"id": field_id, "text": t})
+		else:
+			_emit("typing", t.length()))
 	prompt.text_submitted.connect(func(_t: String): _send())
+	# (ui1) Enter as a key too: some Android keyboards send the key and no submit.
+	prompt.gui_input.connect(func(e: InputEvent):
+		if e is InputEventKey and (e as InputEventKey).pressed and (e as InputEventKey).keycode in [KEY_ENTER, KEY_KP_ENTER]:
+			_send()
+			prompt.accept_event())
 	prompt.focus_entered.connect(func():
 		queue_redraw()
 		_emit("editing", null))
@@ -55,100 +67,103 @@ func _init() -> void:
 		queue_redraw()
 		_emit("editing", null))
 	add_child(prompt)
-	send_button = _button("Send")
+	send_button = Button.new()
+	send_button.name = "Send"
+	send_button.flat = true
+	send_button.focus_mode = Control.FOCUS_NONE
 	send_button.pressed.connect(_send)
+	add_child(send_button)
 	_style()
 	_sync_send()
 
 
-func _ready() -> void:
-	var field: LineEdit = stream.get("_field")
-	field.focus_entered.connect(func(): _emit("editing", null))
-	field.focus_exited.connect(func(): _emit("editing", null))
-
-
-func _button(n: String) -> Button:
-	var b: Button = Button.new()
-	b.name = n
-	b.flat = true
-	b.clip_text = true
-	b.focus_mode = Control.FOCUS_NONE
-	add_child(b)
-	return b
-
-
-## The controls draw only their text; the band draws the shapes.
+## The controls draw nothing of their own; the band draws the shapes.
 func _style() -> void:
 	var empty := StyleBoxEmpty.new()
-	for b: Button in [send_button]:
-		for st in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
-			b.add_theme_stylebox_override(st, empty)
-		b.add_theme_font_override("font", Kit.bold())
-	for le: LineEdit in [prompt]:
-		for st in ["normal", "focus", "read_only"]:
-			le.add_theme_stylebox_override(st, empty)
-		le.add_theme_font_override("font", Kit.font())
-		le.add_theme_color_override("font_color", Color.WHITE)
-		le.add_theme_color_override("caret_color", Kit.ACCENT)
-	prompt.add_theme_color_override("font_placeholder_color", Color(148.0 / 255.0, 163.0 / 255.0, 184.0 / 255.0, 0.4))
+	for st in ["normal", "hover", "pressed", "disabled", "focus", "hover_pressed"]:
+		send_button.add_theme_stylebox_override(st, empty)
 	send_button.text = ""
+	for st in ["normal", "focus", "read_only"]:
+		prompt.add_theme_stylebox_override(st, empty)
+	prompt.add_theme_font_override("font", Kit.sans())
+	prompt.add_theme_color_override("font_color", Kit.INK)
+	prompt.add_theme_color_override("caret_color", Kit.ACCENT)
 
 
-func line_rect() -> Rect2:
-	return Rect2(Vector2(PAD_SIDE * u, PAD_TOP * u), Vector2(size.x - 2.0 * PAD_SIDE * u, LINE_H * u))
-
-
-## The stream's row: between the line and the prompt.
-func stream_rect() -> Rect2:
-	var top: float = (PAD_TOP + LINE_H + GAP) * u
-	return Rect2(Vector2(PAD_SIDE * u, top), Vector2(size.x - 2.0 * PAD_SIDE * u, maxf(0.0, prompt_rect().position.y - GAP * u - top)))
+## The grip strip on the band's top edge.
+func grip_rect() -> Rect2:
+	return Rect2(Vector2.ZERO, Vector2(size.x, GRIP_H * u))
 
 
 func prompt_rect() -> Rect2:
-	var h: float = (PROMPT_OPEN_H if open else PROMPT_H) * u
+	var h: float = maxf(PROMPT_H * u, Kit.touch_px())
 	return Rect2(Vector2(PAD_SIDE * u, size.y - PAD_BOTTOM * u - h), Vector2(size.x - 2.0 * PAD_SIDE * u, h))
 
 
-## Lay the rows out at the band's width.
+## The room: between the grip and the entry.
+func room_rect() -> Rect2:
+	var top: float = GRIP_H * u
+	return Rect2(Vector2(0.0, top), Vector2(size.x, maxf(0.0, prompt_rect().position.y - GAP * u - top)))
+
+
+## Lay the rows out at the band's size.
 func layout(unit: float) -> void:
 	u = unit
 	var pr: Rect2 = prompt_rect()
-	var sw: float = 34.0 * u
-	send_button.position = Vector2(pr.end.x - 8.0 * u - sw, pr.get_center().y - sw / 2.0)
+	var sw: float = maxf(pr.size.y, Kit.touch_px())
 	send_button.size = Vector2(sw, sw)
-	prompt.position = Vector2(pr.position.x + 18.0 * u, pr.position.y + 4.0 * u)
-	prompt.size = Vector2(send_button.position.x - prompt.position.x - 4.0 * u, pr.size.y - 8.0 * u)
-	prompt.add_theme_font_size_override("font_size", maxi(8, int(round(13.0 * u))))
-	stream.position = stream_rect().position
-	stream.size = stream_rect().size
-	stream.call("layout")
-	# (ch2) Open: the room fills the band from its top to the prompt.
-	room.position = Vector2(0.0, PAD_TOP * u)
-	room.size = Vector2(size.x, maxf(0.0, pr.position.y - GAP * u - PAD_TOP * u))
-	prompt.add_theme_font_size_override("font_size", maxi(8, int(round((16.0 if open else 13.0) * u))))
+	send_button.position = Vector2(pr.end.x - sw, pr.get_center().y - sw / 2.0)
+	var k: float = pr.size.y * 0.5 * 0.57735
+	prompt.position = Vector2(pr.position.x + k + 6.0 * u, pr.position.y + 4.0 * u)
+	prompt.size = Vector2(maxf(0.0, send_button.position.x - prompt.position.x), pr.size.y - 8.0 * u)
+	prompt.add_theme_font_size_override("font_size", maxi(16, int(round(16.0 * u))))
+	var rr: Rect2 = room_rect()
+	room.position = rr.position
+	room.size = rr.size
 	queue_redraw()
 
 
-func show_view(p_line: Dictionary, drops: Array, chat: Dictionary = {}) -> void:
+## The stream as bubbles (`chat`: screen_model chat_view), collapsed or expanded.
+func show_view(p_line: Dictionary, chat: Dictionary) -> void:
 	show_line(p_line)
-	stream.call("set_drops", drops)
-	# (ch2) The chat as its own state: the room in place of the line and the stream.
 	var was: bool = open
 	open = bool(chat.get("open", false))
-	stream.visible = not open
-	room.visible = open
+	room.set("collapsed", not open)
 	if open != was:
 		layout(u)
-	if open:
-		room.call("show_view", chat, u)
+	_take_field(chat)
+	room.call("show_view", chat, u)
+
+
+## The newest card bubble that asks for a word makes the entry its field.
+func _take_field(chat: Dictionary) -> void:
+	var id: String = ""
+	var label: String = ""
+	var value: String = ""
+	for b in chat.get("bubbles", []):
+		if b is Dictionary and (b as Dictionary).get("field") == true:
+			id = String(b.id)
+			var chips: Array = b.get("chips", [])
+			label = String(chips[0].get("label", "")) if not chips.is_empty() else ""
+			value = String(b.get("value", ""))
+	if id != field_id:
+		var had: bool = field_id != ""
+		field_id = id
+		field_label = label
+		if id != "":
+			prompt.text = value
+		elif had:
+			prompt.text = ""  # the card answered or gone: its word leaves the entry
+		_sync_send()
+	field_label = label
 
 
 ## A field of the band has focus (the keyboard may be open).
 func editing() -> bool:
-	return (stream.get("_field") != null and stream.get("_field").has_focus()) or prompt.has_focus()
+	return prompt.has_focus()
 
 
-## The line row alone (redrawn while a timed line runs).
+## The model's line (only its "answering" is read: the entry dims while Hexy answers).
 func show_line(p_line: Dictionary) -> void:
 	line = p_line
 	queue_redraw()
@@ -159,10 +174,19 @@ func focus_prompt() -> void:
 		prompt.grab_focus()
 
 
+## A card wants its word: the entry is its field.
 func focus_field() -> void:
-	var field: LineEdit = stream.get("_field")
-	if field != null and field.is_inside_tree() and field.visible:
-		field.grab_focus()
+	focus_prompt()
+
+
+## The entry's text now (the card's field reads it).
+func field_text() -> String:
+	return prompt.text
+
+
+## The send handle lights when there is text.
+func send_lit() -> bool:
+	return not send_button.disabled
 
 
 func _sync_send() -> void:
@@ -171,19 +195,66 @@ func _sync_send() -> void:
 
 
 func _send() -> void:
+	if field_id != "":
+		if field_label != "":
+			_emit("drop_pressed", {"id": field_id, "label": field_label})
+		return
 	if prompt.text.strip_edges() == "":
 		return
 	var t: String = prompt.text
-	prompt.text = ""
-	_sync_send()
+	_clear()
 	_emit("send", t)
 
 
+## (ui1) Empty the entry and the keyboard's own copy of it: an Android IME
+## keeps its composing text, which came back on the next send
+## ("hellolater..."); dropping focus and taking it again resets it.
+func _clear() -> void:
+	prompt.clear()
+	prompt.caret_column = 0
+	if prompt.has_focus():
+		prompt.release_focus()
+		prompt.grab_focus.call_deferred()
+	_sync_send()
+	_emit("typing", 0)
+
+
+## (ui1) Where a press on the grip began (INF none): a tap toggles, a drag
+## down collapses, a drag up expands.
+var _grip_from: Vector2 = Vector2.INF
+
+
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventMouseButton and not event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
-		if not open and line_rect().has_point(event.position):
-			_emit("chat_line", null)
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		_grip(t.pressed, t.position)
+	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		_grip((event as InputEventMouseButton).pressed, event.position)
+
+
+func _grip(down: bool, p: Vector2) -> void:
+	if down:
+		_grip_from = p if grip_touch().has_point(p) else Vector2.INF
+		if _grip_from.is_finite():
 			accept_event()
+		return
+	if not _grip_from.is_finite():
+		return
+	var dy: float = p.y - _grip_from.y
+	_grip_from = Vector2.INF
+	accept_event()
+	if dy > 24.0 * u:
+		_emit("chat_close", null)
+	elif dy < -24.0 * u:
+		_emit("chat_open", null)
+	else:
+		_emit("chat_close" if open else "chat_open", null)
+
+
+## The grip's touch strip: the band's whole width, GRIP_H high (the room
+## starts under it, so it never takes the room's touches).
+func grip_touch() -> Rect2:
+	return grip_rect()
 
 
 func _emit(kind: String, arg: Variant) -> void:
@@ -191,32 +262,23 @@ func _emit(kind: String, arg: Variant) -> void:
 		on_gesture.call(kind, arg)
 
 
-## The line's rows as drawn: one elided row, or two at 9px when full.
-func line_rows() -> PackedStringArray:
-	var lr: Rect2 = line_rect()
-	var full: bool = bool(line.get("full", false))
-	var fs: int = maxi(6, int(round((9.0 if full else 11.0) * u)))
-	return Kit.fit(String(line.get("text", "")), fs, lr.size.x - 12.0 * u, 2 if full else 1, Kit.bold())
-
-
 func _draw() -> void:
-	# The Hexy line.
-	var lr: Rect2 = line_rect()
-	var full: bool = bool(line.get("full", false))
-	var fs: int = maxi(6, int(round((9.0 if full else 11.0) * u)))
-	var rows: PackedStringArray = line_rows() if not open else PackedStringArray()  # (ch2) open: its lines are bubbles
-	var lh: float = (9.0 if full else 18.0) * u
-	for i in range(rows.size()):
-		var base: float = lr.position.y + i * lh + (lh + Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0
-		draw_string(Kit.bold(), Vector2(lr.position.x + 6.0 * u, base), rows[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Kit.ACCENT)
-	# The prompt.
+	# The grip: a short hexagon-ended band on the top edge.
+	var g: Rect2 = grip_rect()
+	var gw: float = 56.0 * u
+	var gr: Rect2 = Rect2(Vector2(g.get_center().x - gw / 2.0, g.get_center().y - 3.0 * u), Vector2(gw, 6.0 * u))
+	draw_colored_polygon(ChatRoom.band(gr, 4.0 * u), Color(Kit.ACCENT, 0.85 if open else 0.6))
+	# The entry.
 	var pr: Rect2 = prompt_rect()
 	var focused: bool = prompt.has_focus()
-	# While Hexy answers a typed line the prompt's own line dims (the kit has
-	# no waiting mark); it comes back when the answer lands or is cancelled.
 	var dim: float = 0.35 if bool(line.get("answering", false)) else 1.0
-	Kit.round_rect(self, pr, pr.size.y / 2.0,
-		Color(12.0 / 255.0, 20.0 / 255.0, 34.0 / 255.0, 0.9) if focused else Color(10.0 / 255.0, 16.0 / 255.0, 28.0 / 255.0, 0.7),
-		Color(Kit.ACCENT, dim) if focused else Color(Kit.ACCENT, 0.25 * dim), 1.0 * u)
+	var pts: PackedVector2Array = ChatRoom.band(pr, pr.size.y * 0.5 * 0.57735)
+	draw_colored_polygon(pts, Color(Kit.FACE_ACTIVE, 0.92) if focused else Color(Kit.FACE_ACTIVE, 0.7))
+	Kit.outline(self, pts, Color(Kit.ACCENT, (0.8 if focused else 0.3) * dim), maxf(1.0, u))
+	# The send handle: a small hexagon, lit when there is text.
 	var c: Vector2 = send_button.position + send_button.size / 2.0
-	Kit.text_centre(self, c, "↑", maxi(8, int(round(15.0 * u))), Color(Kit.ACCENT, 0.3 if send_button.disabled else 1.0), Kit.bold())
+	var hp: PackedVector2Array = HexHandle.shape(c, SEND_W * u, SEND_W * u * 0.866)
+	if send_lit():
+		draw_colored_polygon(hp, Color(Kit.ACCENT, dim))
+	else:
+		Kit.outline(self, hp, Color(Kit.ACCENT, 0.3), maxf(1.0, u))

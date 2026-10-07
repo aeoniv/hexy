@@ -145,7 +145,7 @@ func _test_absent() -> void:
 		all_dim = all_dim and st[k]["state"] == "dim"
 	check(all_dim and st["skill"]["n"] == 0 and st["coin"]["n"] == null and st["history"]["n"] == null and st["figure"]["n"] == null, "absent 06: six dim kinds, none counted (skills 0, the rest not held)")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(), "absent 06: no model, no card -- the row stays reserved")
+	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(), "absent 06: no model, no card -- the row stays reserved")
 	var line: String = m.chat_line(2000)["text"]
 	check(line == "Hexy · " + String(ScreenModel.STATES[5]["line"]), "absent 06: the chat line is the frame text (%s)" % line)
 	check(ScreenModel.NO_SEND == Share.NO_SEND, "the model keeps the NO_SEND word its alias reads")
@@ -181,7 +181,7 @@ func _test_backend() -> void:
 	m.face_tap({"do": "incoming", "event": {"id": "t-1", "item": "stretch", "peer_name": "hexy-b2"}}, 5400)
 	check(not m.override.is_empty() and m.override["yes_act"] == "share_keep", "06: the hexagon of an offer that waits raises Keep / Refuse")
 	m.face_tap({"do": "state", "event": {"item": "stretch", "dir": "out", "peer_name": "hexy-b2", "state": "failed", "why": "no ack"}}, 5500)
-	check(_said(m, 5500) == "Hexy · stretch to hexy-b2: failed — no ack", "06: the hexagon of an exchange says its state and why (%s)" % _said(m, 5500))
+	check(_said(m, 5500) == "Hexy · stretch to a Hexy near: failed — no ack", "06: the hexagon of an exchange says its state and why (%s)" % _said(m, 5500))
 
 
 func _test_coins_web() -> void:

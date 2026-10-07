@@ -73,7 +73,7 @@ func _test_absent() -> void:
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
 	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
 	check(texts.is_empty(), "absent 07: no sentences on the plate")
-	check(not (s.get("chat").get("stream").get("drops") as Array).any(func(d): return String(d.id).begins_with("card:")),
+	check(not (s.get("model").call("stream_view") as Array).any(func(d): return String(d.id).begins_with("card:")),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
@@ -220,7 +220,7 @@ func _test_plate_model() -> void:
 	check(m.face_view(7).cast_step == 0 and m.face_view(7).markers.cast == 22, "reflectout 13: leaving ends cast animation; held result remains")
 	m.ring = null
 	m.face_tap({"do": "rf_cast"}, 11000)
-	check(m.chat_line(11000).text.contains("not built: cast"), "unavailable cast says why without inventing a result")
+	check(m.logged.has("not built: cast"), "(ui1) unavailable cast: its reason to the log without inventing a result")
 
 func _test_update_clock() -> void:
 	for shown in [7, 2]:

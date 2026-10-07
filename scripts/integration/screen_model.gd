@@ -626,6 +626,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_chips_tick = null  # (ch2) the chips are read again from this tick
 	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
+	_say_ask(now_ms)  # (ui1) the lowest line's ask: once, as Hexy's bubble
 	if _dict("teach").get("state") != "finished":
 		teach_why = ""
 	# A sensed act committed on this tick: the chat line says so (its reason).
@@ -817,8 +818,61 @@ func frame_text() -> String:
 	return "Hexy · " + String(STATES[state - 1]["line"])
 
 
+## (ui1) THE CHAT'S PLAIN WORDS: a line that reaches the chat is a reading or
+## a handle in words a person reads. Each line the debug panel used to show is
+## here: its plain bubble (Hexy says it, the chips of the moment beside it),
+## or "" -- nobody can act on it or read it: it goes to the log, not the screen.
+const PLAIN: Dictionary = {
+	"no voice yet — download the pack": "I have no voice yet. Download the pack?",
+	"no brain yet — download the pack": "I have no brain yet. Download the pack?",
+	"an exchange is already running": "",
+	"an exchange is running": "",
+	"confirm one coin for this skill": "This skill costs one coin. Touch learn again to confirm.",
+	"no birth figure of your own": "I need your birth day first.",
+	"teach a skill on 04": "Teach me a skill first.",
+}
+## Endings and beginnings of lines that go to the log (the build's own state).
+const LOG_SUFFIX: PackedStringArray = [": no reader for skills in this build"]
+const LOG_PREFIX: PackedStringArray = ["not built: ", "no answer: "]
+## A Hexy's raw mesh name ("hexy-" and its hash): never on the screen.
+static var _raw_id: RegEx = RegEx.create_from_string("\\bhexy-[0-9a-f]{2,}\\b")
+## The lines sent to the log instead of the screen (tests read it).
+var logged: Array[String] = []
+
+
+## (ui1) `text` as the chat shows it: its plain words, the raw mesh name of a
+## Hexy said as "a Hexy near", or "" when the line belongs to the log.
+func plain(text: String) -> String:
+	var t: String = text.strip_edges()
+	if PLAIN.has(t):
+		return String(PLAIN[t])
+	for e in LOG_SUFFIX:
+		if t.ends_with(e):
+			return ""
+	for b in LOG_PREFIX:
+		if t.begins_with(b):
+			return ""
+	if _raw_id.search(t) != null:
+		if _raw_id.sub(t, "", true).strip_edges() == "":
+			return ""  # the line was only the raw name
+		t = _no_raw(t)
+	return t
+
+
+## (ui1) A card's words with a Hexy's raw mesh name said as "a Hexy near".
+func _no_raw(text: String) -> String:
+	return _raw_id.sub(text, "a Hexy near", true).replace("a Hexy near near", "a Hexy near")
+
+
 ## Say one line for 4 s ('Hexy · ' added); `sticky` stays until the next tap.
+## (ui1) In plain words; a line for the log is printed there and not said.
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
+	var said: String = plain(text.trim_prefix("Hexy · "))
+	if said == "":
+		logged.append(text)
+		print("hexy chat log: ", text)
+		return
+	text = said
 	_last_said = text.trim_prefix("Hexy · ")
 	_line = "Hexy · " + _last_said
 	_append_drop({"kind": "line", "text": _last_said, "buttons": []}, now_ms)
@@ -858,7 +912,7 @@ func _tapped() -> void:
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
 	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
-		maxi(Frame.busy_until(self), dial_shown_until_ms))
+		Frame.busy_until(self))  # (ui1) an open dial is still: nothing moves
 
 
 ## The prompt: 'heard: {text}' (screen.chat.prompt); the text goes to the
@@ -1025,8 +1079,23 @@ func _wake(now_ms: int) -> void:
 		# (bd1) D97's one thing is the birth: the greeting asks its date.
 		ask = birth_ask.start()
 	_greeting = {"id": "hello", "side": "hexy", "text": CHAT_GREETING + " " + (ask if ask != "" else CHAT_ASK_NAME), "sub": [], "chips": []}
-	_first_minute = true
-	open_chat(now_ms)
+	_first_minute = true  # (ui1) the band stays collapsed: the creature shows
+
+
+## (ui1) The lowest line's ask (tick.ask.text), said once each time it
+## changes: what the old one-line header showed, now Hexy's own bubble, the
+## chips of the moment beside it. The greeting already says the first one.
+var _asked: String = ""
+
+
+func _say_ask(now_ms: int) -> void:
+	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
+	if ask == "" or ask == _asked:
+		return
+	var greeted_with: bool = not _greeting.is_empty() and String(_greeting.get("text", "")).contains(ask)
+	_asked = ask
+	if not greeted_with:
+		say(ask, now_ms)
 
 
 ## (ch2) Every act a person can call from the chat now, by the same condition
@@ -1139,7 +1208,14 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		if not own and not bool(d.get("done", false)):
 			for label in d.get("buttons", []):
 				chips.append({"id": "drop|%s|%s" % [String(d.id), String(label)], "label": String(label), "live": true})
-		bubbles.append({"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips})
+		var bubble: Dictionary = {"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips}
+		if bool(d.get("fold", false)) and not bool(d.get("done", false)):
+			bubble["fold"] = true  # (ui1) a sideways swipe on it folds the card (drop_folded)
+		if d.has("field") and not bool(d.get("done", false)):
+			# (ui1) A card that asks for a word: the chat's entry is its field.
+			bubble["field"] = true
+			bubble["value"] = String(d.get("value", ""))
+		bubbles.append(bubble)
 	var now: Array = _chips_of_tick()
 	var live: Dictionary = {}
 	for c: Dictionary in now:
@@ -1164,7 +1240,12 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	if _offers.any(func(o): return String(o.anchor) == "offer"):
 		# No bubble by Hexy held the offer: it is Hexy's own bubble, chips only.
 		bubbles.append({"id": "offer", "side": "hexy", "text": "", "sub": [], "chips": []})
+	# (ui1) While Hexy's own question is open (the greeting, the birth), only
+	# its own chips show: the offers of the moment wait.
+	var asking: bool = _first_minute or birth_ask.active()
 	for o: Dictionary in _offers:
+		if asking:
+			break
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor):
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": o.get("gone") != true})
@@ -1218,7 +1299,7 @@ func birth_absent() -> bool:
 func birth_answer(text: String, now_ms: int) -> void:
 	_tapped()
 	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
-	open_chat(now_ms)
+	pass  # (ui1) the band stays as the person left it
 	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
 	var args: Dictionary = r["args"]
 	if args.is_empty():
@@ -1298,7 +1379,7 @@ func _card_drop(c: Dictionary, owner: int) -> Dictionary:
 			buttons.append(String(c[key]))
 	var id: String = _card_identity(c, owner)
 	var d: Dictionary = {"id": id, "key": id,
-		"kind": c.kind, "text": Stream.clip(String(c.get("text", ""))), "sub": [],
+		"kind": c.kind, "text": Stream.clip(_no_raw(String(c.get("text", "")))), "sub": [],
 		"buttons": buttons, "fold": true}
 	if c.kind == "permission" and d.text == "":
 		d.text = "Let Hexy sense"
@@ -1325,7 +1406,7 @@ func stream_view(now_ms: int = -1) -> Array:
 	var offer: Dictionary = _together_offer()
 	if not offer.is_empty():
 		drops.append({"id": "together:" + String(offer.act), "key": "together:" + String(offer.act), "kind": "together",
-			"text": Stream.clip("%s · %s" % [String(offer.kind), Connect._name_of(self, String(offer.by))]), "sub": [],
+			"text": Stream.clip(plain("%s · %s" % [String(offer.kind), Connect._name_of(self, String(offer.by))])), "sub": [],
 			"buttons": [TOGETHER_JOIN], "fold": true})
 	# Allow all belongs to the whole screen until it is answered or folded.
 	if allow_due() and (state != 1 or String(c.get("kind", "")) != "permission"):
@@ -1716,6 +1797,8 @@ func _draft_closed(skill: Variant = null) -> void:
 const DialReadings = preload("res://scripts/logic/dials/readings.gd")
 ## Arc taps reach tap_dial as ARC_TAP + dial * 6 + arc (the band's one gesture).
 const ARC_TAP: int = 100
+## (ui1) An opened dial stays open until tapped again (bounded: ten minutes).
+const DIAL_OPEN_MS: int = 600_000
 
 ## The last minute of flat readings (the live arc), one sample per instant.
 var _dial_hist: Array = []
@@ -1758,7 +1841,7 @@ func tap_dial(i: int, now_ms: int) -> void:
 		var j: int = (i - ARC_TAP) / 6
 		if dial_shown_now(now_ms) == j:
 			say("%s · %s" % [DialReadings.SUBJECTS[j], DialReadings.words(DialReadings.of_tick(tick), j, (i - ARC_TAP) % 6)], now_ms)
-			dial_shown_until_ms = now_ms + LINE_MS
+			dial_shown_until_ms = now_ms + DIAL_OPEN_MS
 		return
 	if i < 0 or i > 2:
 		return
@@ -1768,9 +1851,15 @@ func tap_dial(i: int, now_ms: int) -> void:
 		_birth_on_dial(i, now_ms)
 		return
 	_tapped()
+	# (ui1) The first tap opens the dial (its six values stay on the arcs) and
+	# says its reading once, as Hexy's bubble; the second tap closes it, silent.
+	if state != 8 and dial_shown_now(now_ms) == i:
+		dial_shown = -1
+		dial_shown_until_ms = 0
+		return
 	var d: Dictionary = dials_view()[i]
 	dial_shown = i
-	dial_shown_until_ms = now_ms + LINE_MS
+	dial_shown_until_ms = now_ms + DIAL_OPEN_MS
 	if bool(d["absent"]):
 		say("%s: — (no reading of %s on the phone)" % [DialReadings.SUBJECTS[i], ["the person", "the world", "Hexy"][i]], now_ms)
 	else:
@@ -1787,7 +1876,7 @@ func tap_dial(i: int, now_ms: int) -> void:
 func _birth_on_dial(i: int, now_ms: int) -> void:
 	if i == 2 or state == 8 or not birth_absent():
 		return
-	open_chat(now_ms)
+	pass  # (ui1) asked in the collapsed chat: the scene stays
 	if not birth_ask.active():
 		# The question as Hexy's bubble; the dial's line stays the chat line.
 		_append_drop({"kind": "line", "text": birth_ask.start(), "buttons": []}, now_ms)

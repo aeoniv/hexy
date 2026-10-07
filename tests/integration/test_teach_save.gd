@@ -128,8 +128,14 @@ func _chat() -> Control:
 	return s.get("chat")
 
 
+## (ui1) The chat's entry is the name card's field.
 func _field() -> LineEdit:
-	return _chat().stream._field
+	return _chat().prompt
+
+
+func _field_on() -> bool:
+	s.call("refresh", Time.get_ticks_msec())
+	return String(_chat().field_id) != ""
 
 
 ## The face's drawn texts.
@@ -151,7 +157,7 @@ func _record(seconds: float, mode: String, need: String) -> void:
 func _refused() -> void:
 	_record(5.0, "still", "rest")
 	var card: Dictionary = m.card_view()
-	check(card["visible"] and card["kind"] == "name" and _field().visible, "a finished draft: the name card with its field and Save")
+	check(card["visible"] and card["kind"] == "name" and _field_on(), "a finished draft: the name card with its field and Save")
 	# The field holds a name the model never heard through text_changed (an
 	# IME that did not report it): Save hands the field's text as it is.
 	_field().text = "lying still"
@@ -187,7 +193,7 @@ func _refused() -> void:
 		"an empty name: the backend's reason, kept")
 	# Discard the still draft.
 	_press_drop("Discard")
-	check(m.tick.get("teach") == null and m.teach_why == "" and not _field().visible, "Discard: the draft and its reason are gone")
+	check(m.tick.get("teach") == null and m.teach_why == "" and not _field_on(), "Discard: the draft and its reason are gone")
 
 
 func _saved() -> void:
@@ -199,7 +205,7 @@ func _saved() -> void:
 	await _settle()
 	var now: int = Time.get_ticks_msec()
 	check(String(m.chat_line(now)["text"]).begins_with("Hexy · saved wave"), "Enter saves: the line says '%s'" % m.chat_line(now)["text"])
-	check(m.tick.get("teach") == null and not m.card_view()["visible"] and not _field().visible and _field().text == "",
+	check(m.tick.get("teach") == null and not m.card_view()["visible"] and not _field_on() and _field().text == "",
 		"the draft closes at once; the field is gone and empty")
 	var names3: Array = (m.face_view(3)["skills"] as Array).map(func(r): return String(r.get("name", "")))
 	check(names3.has("wave"), "03 Learn lists it before the next tick %s" % str(names3))
@@ -234,8 +240,8 @@ func _keyboard() -> void:
 		s.set("keyboard_override", -1.0)
 		return
 	var top_of_kb: float = s.size.y - 600.0
-	var acc_r: Rect2 = Rect2(chat.position + chat.stream.position + acc.rect.position, acc.rect.size)
-	var fld_r: Rect2 = Rect2(chat.position + chat.stream.position + _field().position, _field().size)
+	var acc_r: Rect2 = Rect2(chat.position + chat.room.position + acc.rect.position, acc.rect.size)
+	var fld_r: Rect2 = Rect2(chat.position + _field().position, _field().size)
 	check(chat.position.y + chat.size.y <= top_of_kb + 0.5 and acc_r.end.y <= top_of_kb and fld_r.end.y <= top_of_kb and not acc.is_empty(),
 		"keyboard open: the band, the name field and Save sit above it (%s, kb top %.0f)" % [str(acc_r), top_of_kb])
 	var cube: Control = s.get("cube")
@@ -285,17 +291,17 @@ func check(ok: bool, label: String) -> void:
 
 
 func _button(label: String) -> Dictionary:
-	for button: Dictionary in _chat().stream._buttons:
-		if button.label == label:
-			return button
+	s.call("refresh", Time.get_ticks_msec())
+	for c: Dictionary in _chat().room.chips():
+		if String(c.label) == label and String(c.id).begins_with("drop|"):
+			return c
 	return {}
 
 
 func _press_drop(label: String) -> void:
-	var stream = _chat().stream
 	var button: Dictionary = _button(label)
 	if button.is_empty():
 		check(false, "stream has " + label)
 		return
-	# The stream submits the current IME text before its Save action.
-	stream.drop_pressed.emit(button.id, label)
+	# (ui1) The screen hands the entry's current text to the card before its Save.
+	s.call("gesture", "chip", String(button.id))

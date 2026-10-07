@@ -120,7 +120,7 @@ func _test_absent() -> void:
 	check(v["dashed"] and (v["marks"] as Array).is_empty() and v["sectors"] == null and v["bump"] == null and v["shell"] == null and v["room"] == null,
 		"absent 05: the hop circles dashed, no mark, no fill, no bump, no shell, no room")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
+	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent 05: no model, no card -- the row stays reserved")
 	var line: String = m.chat_line(2000)["text"]
 	check(line == "Hexy · " + String(ScreenModel.STATES[4]["line"]), "absent 05: the chat line is the frame text (%s)" % line)
@@ -175,8 +175,8 @@ func _test_backend() -> void:
 	# A peer tap takes it as the other one; its card (name, skills) asks the link.
 	m.face_tap({"do": "peer", "name": "hexy-b2"}, 4200)
 	var card: Dictionary = m.card_view()
-	check(m.peer == "fab-b2" and card["visible"] and card["kind"] == "person" and card["text"] == "hexy-b2" and _said(m, 4200) == "Hexy · hexy-b2",
-		"05: a peer tap takes it as the other one: its name on the chat line and on its card (%s)" % str(card.get("text")))
+	check(m.peer == "fab-b2" and card["visible"] and card["kind"] == "person" and card["text"] == "hexy-b2" and m.logged.has("hexy-b2"),
+		"05: a peer tap takes it as the other one: its card; (ui1) its raw mesh name goes to the log, not the chat (%s)" % str(card.get("text")))
 	m.card_accept(4300)
 	check(fb.calls[-1] == ["link_request", {"peer": "fab-b2"}], "05: the card's Ask for it asks the link of that Hexy")
 
@@ -371,7 +371,7 @@ func _test_touches() -> void:
 	var m3 = _model(_fixture(), rec3)
 	m3.face_tap({"do": "peer", "id": "p1"}, 10)
 	m3.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	check(_said(m3, 20) == "Hexy · an exchange is already running", "a refused request says the backend's reason")
+	check(m3.logged.has("an exchange is already running"), "a refused request: the backend's reason goes to the log (ui1)")
 	m3.face_tap({"do": "peer_act", "act": "learn"}, 30)
 	check(rec3.calls.size() == 2 and rec3.calls[1][0] == "skill_request", "nothing waits after a refusal: the next touch asks again")
 	# The request is already waiting on the tick (I came back): one touch confirms.
@@ -384,7 +384,7 @@ func _test_touches() -> void:
 	var m5 = _model(_fixture())
 	m5.face_tap({"do": "peer", "id": "p1"}, 10)
 	m5.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	check(_said(m5, 20) == "Hexy · not built: skill_request", "with no backend the line says not built")
+	check(m5.logged.has("not built: skill_request"), "with no backend 'not built' goes to the log (ui1)")
 	m5.face_tap({"do": "peer", "id": "nobody"}, 30)
 	m5.face_tap({"do": "peer_act", "act": "nonsense"}, 40)
 	check(m5.face_view(5)["selected"] == "p1", "a Hexy the mesh does not hold, an act that is not one: nothing changes")

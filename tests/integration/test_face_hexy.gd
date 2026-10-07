@@ -70,7 +70,7 @@ func _test_absent() -> void:
 	check(bool(v1["absent"]) and String(v1["line"]) == ScreenModel.NO_BRAIN and String(v1["button"]) == "Download pack",
 		"absent 01: the view still says why (no brain pack) for the chat, not for the face")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
+	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
@@ -91,13 +91,13 @@ func _test_actions() -> void:
 		_at(m, int(b[0]))
 		var before: Dictionary = m.tick.duplicate(true)
 		m.face_tap(b[1], 5000)
-		check(String(m.chat_line(5000)["text"]).ends_with(String(b[2])) and m.state == int(b[0]) and m.tick == before,
+		check(m.logged.has(String(b[2])) and m.state == int(b[0]) and m.tick == before,
 			"%02d %s with no backend: '%s', nothing changes" % [int(b[0]), b[1]["do"], b[2]])
 	_at(m, 1)
 	m.face_tap({"do": "strut", "i": 3}, 9800)
 	check(m.chat_line(9800)["text"] == "Hexy · calm: — (no brain pack)", "01 strut tap: '{need}: — (no brain pack)'")
 	m.raise_card(9900)
-	check(m.chat_line(9900)["text"] == NO_VOICE, "raise with no model: the no-voice line")
+	check(m.chat_line(9900)["text"] == "Hexy · " + String(ScreenModel.PLAIN[ScreenModel.NO_VOICE_TEXT]), "raise with no model: the no-voice line in plain words (ui1)")
 	var under: int = m.pos + 2
 	m.face_tap({"do": "anchor"}, 9950)
 	check(m.state == under, "01 an anchor tap leaves the core to the current face (engine.ts toggleCore)")

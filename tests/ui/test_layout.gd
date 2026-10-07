@@ -39,6 +39,8 @@ func _run() -> void:
 	await _press_and_cancel()
 	await _ring_band()
 	await _dials_spread()
+	for ph in PHONES:
+		await _two_bubbles(ph)
 	quit(1 if failed else 0)
 
 
@@ -71,6 +73,12 @@ func _pure(ph: Array) -> void:
 			check(s.grow(0.01).encloses(Rect2(ctr - Vector2(outer, outer), Vector2(outer, outer) * 2.0)),
 				"%s: the rings inside the scene (outer %.1f in %s)" % [what, outer, s.size])
 			check(float(ring.touch) * float(L.u) >= Kit.TOUCH_DP * dp - 0.01, "%s: a seat's target is 48 dp" % what)
+			# (ui1) The rings right under the dials: the gap from the dials band to the disc.
+			if not bool(opts[0]):
+				var gap: float = (ctr.y - outer) - d.end.y
+				check(gap <= 24.0 * dp + 0.01, "%s: the disc right under the dials (gap %.1f dp)" % [what, gap / dp])
+				check(c.size.y >= Screen.CHAT_MIN * float(L.u) - 0.01 and c.size.y <= maxf(Screen.CHAT_MIN * float(L.u), sz.y * 0.5) + 0.01,
+					"%s: the collapsed chat between its least height and half the screen (%.0f)" % [what, c.size.y])
 
 
 func _model() -> Object:
@@ -229,6 +237,25 @@ func _dials_spread() -> void:
 		check(got.size() == 1 and got[0][0] == "dial" and int(got[0][1]) == 0, "%dx%d: released on the dial it taps it" % [int(sz.x), int(sz.y)])
 		s.queue_free()
 		await process_frame
+
+
+## (ui1) The collapsed chat shows at least two bubbles at every phone, and with the keyboard up.
+func _two_bubbles(ph: Array) -> void:
+	var sz: Vector2 = ph[0]
+	var m = _model()
+	var s: Control = _screen(m, ph)
+	await process_frame
+	for i in range(4):
+		m.say("the light is low %d" % i, 100 + i)
+	for kb in [0.0, 300.0 * float(ph[1])]:
+		s.keyboard_override = kb
+		s.refresh(1000)
+		var room: Control = s.chat.room
+		var inside: Array = room.bubbles().filter(func(b): return b.rect.position.y >= -0.5 and b.rect.end.y <= room.size.y + 0.5)
+		check(not m.chat_open and inside.size() >= 2, "%dx%d kb %d: the collapsed chat shows two bubbles (%d)" % [int(sz.x), int(sz.y), int(kb), inside.size()])
+		check(s.chat.position.y + s.chat.size.y <= sz.y - maxf(kb, float(ph[3])) + 0.01, "%dx%d kb %d: the entry above the keyboard" % [int(sz.x), int(sz.y), int(kb)])
+	s.queue_free()
+	await process_frame
 
 
 func check(ok: bool, what: String) -> void:

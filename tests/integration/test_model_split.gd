@@ -403,6 +403,12 @@ func _compare(snap: Dictionary) -> void:
 	check(gold is Dictionary and not (gold as Dictionary).is_empty(), "the golden %s parses (%d snapshots)" % [GOLDEN, (gold as Dictionary).size() if gold is Dictionary else 0])
 	if not (gold is Dictionary):
 		return
+	# (ui1) No chat line in the golden carries a Hexy's raw mesh name ("hexy-" and hex).
+	# The chat lines are the snapshots' "line" values said by Hexy ("Hexy · ...").
+	var raw := RegEx.create_from_string("\"line\": ?\"Hexy · [^\"]*\\bhexy-[0-9a-f]{2,}\\b[^\"]*\"")
+	var hits: Array = raw.search_all(text).map(func(r): return r.get_string())
+	check(text.contains("\"line\":\"Hexy · ") or text.contains("\"line\": \"Hexy · "), "ui1: the golden holds chat lines to check")
+	check(hits.is_empty(), "ui1: no raw 'hexy-<hex>' name in the golden %s" % str(hits.slice(0, 3)))
 	var live: Variant = JSON.parse_string(JSON.stringify(snap))
 	var only_gold: Array = []
 	var only_live: Array = []
