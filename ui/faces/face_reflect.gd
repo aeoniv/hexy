@@ -1,6 +1,7 @@
 ﻿extends "res://ui/face.gd"
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
+const Wedge = preload("res://scripts/logic/q6/wedge_trigram.gd")
 const BASE: Color = Color("7bc4dc")
 const LIT: Color = Color("d5f5ff")
 var scale_plate: float = 1.0
@@ -29,7 +30,7 @@ func hit_at(p: Vector2) -> Dictionary:
 	for h in hits:
 		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= maxf(12 * scale_plate, Kit.touch_px() / 2.0):  # (ly1) 48 dp
 			return h.action
-	if Rect2(centre - Vector2.ONE * 32 * scale_plate, Vector2.ONE * 64 * scale_plate).has_point(p):
+	if Rect2(centre - Vector2.ONE * 48 * scale_plate, Vector2.ONE * 96 * scale_plate).has_point(p):
 		var best: Dictionary = {}
 		var best_distance: float = INF
 		for h in hits:
@@ -94,22 +95,66 @@ func build(v: Dictionary) -> void:
 		tag("spoke")
 	var xb: Variant = null if v.get("X") == null else v.X.bits
 	var hb: Variant = null if v.get("H") == null else v.H.bits
-	for f in range(64):
-		var p: Vector2 = centre + matrix_point(f) * scale_plate
-		var lit: bool = xb == f or hb == f
-		box(Rect2(p - Vector2.ONE * 3 * scale_plate, Vector2.ONE * 6 * scale_plate),
-			LIT if lit else Color("0b1720"), Color(BASE, 0.6 if hb == f else 0.22), px(0.8))
-		tag("cell", f)
-		target(p, 3, {"do": "rf_read", "kind": "cell", "i": f})
+	# (sh1) no grid: the 8 x 8 matrix is gone; the centre holds the THREE CASTS,
+	# each a hexagram (the only face with hexagram lines): of me by shake (top),
+	# of the pair by meeting (lower right: my figure, its rows gold where theirs
+	# differs, the changing mask of the 4096 pair), of the day by time (lower left).
+	var casts: Array = v.get("casts", [])
+	for ci in range(casts.size()):
+		var cv: Dictionary = casts[ci]
+		var at: Vector2 = centre + Geometry.polar(34 * scale_plate, ci * 120.0)
+		var a_bits: Variant = cv.get("a")
+		if a_bits == null:
+			circle(at, 9 * scale_plate, Color(BASE, 0.25), false, px(0.8), 3 * scale_plate, 3 * scale_plate)
+			tag("cast_absent", ci)
+			continue
+		var b_bits: Variant = cv.get("b")
+		for j in range(6):
+			var y: float = at.y + (7.5 - 3.0 * j) * scale_plate
+			var yang: bool = ((int(a_bits) >> j) & 1) == 1
+			var col: Color = Color(LIT, 0.9)
+			if b_bits != null and (((int(a_bits) ^ int(b_bits)) >> j) & 1) == 1:
+				col = Kit.GOLD
+			if yang:
+				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(1.4))
+				tag("cast_line", ci)
+			else:
+				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x - 2 * scale_plate, y), col, px(1.4))
+				tag("cast_line", ci)
+				line(Vector2(at.x + 2 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(1.4))
+				tag("cast_line", ci)
+		target(at, 12, {"do": "rf_read", "kind": "cell", "i": int(a_bits)})
+	# (sh1) the trigram ring in the Gray order of wedge_trigram.gd (wedge 0 = Kun,
+	# one wedge step = one changing line), three lines per wedge between the
+	# hour ring and the forecast ring (r 113), at the wedge's angle
+	for w in range(8):
+		var tg: int = Wedge.TRIGRAM[w]
+		var tp: Vector2 = point(113, w * 45.0 + 22.5)
+		for j in range(3):
+			var y: float = tp.y + (2.0 - 2.0 * j) * scale_plate
+			if (tg >> j) & 1:
+				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				tag("trigram", w)
+			else:
+				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x - 1.2 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				tag("trigram", w)
+				line(Vector2(tp.x + 1.2 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				tag("trigram", w)
 	if v.get("previous") != null and xb != null and float(v.get("move_opacity", 0)) > 0:
 		var move_color: Color = Color(LIT, float(v.move_opacity))
-		line(centre + matrix_point(v.previous) * scale_plate, centre + matrix_point(xb) * scale_plate, move_color, px(0.8))
+		line(point(143, angles[int(v.previous)]), point(143, angles[int(xb)]), move_color, px(0.8))
 		tag("move")
-		circle(centre + matrix_point(v.previous) * scale_plate, 2 * scale_plate, move_color, true)
+		circle(point(143, angles[int(v.previous)]), 2 * scale_plate, move_color, true)
 		tag("move_dot")
 	if hb != null:
-		circle(centre + matrix_point(hb) * scale_plate, 2 * scale_plate, LIT, false, px(0.8))
+		circle(point(143, angles[int(hb)]), 2 * scale_plate, LIT, false, px(0.8))
 		tag("hour_cell")
+	var chg: Dictionary = v.get("change", {})
+	if chg.get("path") is Array and (chg["path"] as Array).size() >= 2:
+		var pth: Array = chg["path"]
+		for j in range(pth.size() - 1):
+			line(point(146, angles[int(pth[j])]), point(146, angles[int(pth[j + 1])]), Kit.GOLD, px(1.0))
+			tag("path")
 	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
 	var handle_shape: PackedVector2Array = HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)
 	poly(handle_shape, Color(0, 0, 0, 0), Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))
@@ -197,7 +242,5 @@ func build(v: Dictionary) -> void:
 			plate_arc(36 + 2 * i, 20 + 17 * i, 65 + 17 * i, Color("e9f8ff"), 1.6, "cast_arc",
 				0 if (int(cast.figure) >> i) & 1 else 4)
 		if step >= 8 and cast.get("from") != null:
-			line(centre + matrix_point(cast.from) * scale_plate, centre + matrix_point(cast.figure) * scale_plate, LIT, px(1.2))
-			tag("cast_move")
 			line(point(150.9, angles[int(cast.from)]), point(150.9, angles[int(cast.figure)]), LIT, px(1.2))
 			tag("cast_move")
