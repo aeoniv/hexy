@@ -4,6 +4,7 @@ const Live = preload("res://scripts/integration/model/live.gd")
 const Face = preload("res://ui/faces/face_live.gd")
 const Hex = preload("res://ui/hex_handle.gd")
 const Kit = preload("res://ui/kit.gd")
+const Ico = preload("res://ui/ico_glyph.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
@@ -60,8 +61,16 @@ func _face(m: Object, d: float, u: float) -> Variant:
 func _audit(f: Variant) -> void:
 	audited += 1
 	for it: Dictionary in f.items:
-		var h: Variant = it["hex"]
-		for p: Vector2 in h.points():
+		var pts: Array = []
+		if it.has("hex"):
+			pts = Array(it["hex"].points())
+		elif it.type == "line":
+			pts = [it.a, it.b]
+		elif it.type == "poly":
+			pts = Array(it.pts)
+		elif it.type == "circle":
+			pts = [it.c + Vector2(it.r, 0), it.c - Vector2(it.r, 0), it.c + Vector2(0, it.r), it.c - Vector2(0, it.r)]
+		for p: Vector2 in pts:
 			if p.distance_to(f.size / 2.0) > f.size.x / 2.0 + 0.02:
 				bad.append("mark %s" % str(p))
 	for hit: Dictionary in f.hits:
@@ -87,29 +96,22 @@ func _tap(m: Object, f: Variant, action: String, at: int = 0) -> bool:
 func _run(d: float, u: float) -> void:
 	var m = _model({})
 	var f = _face(m, d, u)
-	check(f.items.size() == 7, "fresh six sources and centre %.0f" % d)
-	var angle: Array = [210, 150, 90, 30, 330, 270]
-	for i in range(6):
-		var h: Variant = f.items[i]["hex"]
-		var a: float = deg_to_rad(float(angle[i]))
-		var want: Vector2 = Vector2(d, d) / 2.0 + Vector2(sin(a), -cos(a)) * (d / 2.0 - 36.0)
-		check(h.centre.distance_to(want) < 0.02 and h.mode == Hex.Mode.DASHED, "source angle and absent mark %d at %.0f" % [i, d])
-	if d in [232.0, 180.0]:
-		var farthest: float = 0
-		for it in f.items:
-			for p: Vector2 in it.hex.points():
-				farthest = maxf(farthest, p.distance_to(f.size / 2))
-		check((124.0 if d == 232 else 98.0) - 2 - farthest >= 16.8 and (168.0 if d == 232 else 142.0) - 13 - farthest >= 49.8, "placed source cells clear both rings %.0f" % d)
+	# (sh1) 02 is the brain: the egg (no growth phase yet) around six struts, a source per strut
+	var struts: Array = f.items.filter(func(it): return it.type == "line" and it.color in [Ico.GOLD, Ico.BLUE, Ico.MOVING, Ico.GREY] and it.width >= 1.0)
+	check(struts.size() == 6 and struts.all(func(it): return it.color == Ico.GREY), "fresh: six unread struts (grey) %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "line" and it.color.a < 0.95 and it.color.b > 0.5).size() >= 24, "fresh: the egg's 24 shell edges drawn (day one) %.0f" % d)
+	check(f.hits.filter(func(h): return h.action.do == "source").size() == 6, "a touch per strut opens its line's source %.0f" % d)
 	check(_tap(m, f, "source", 2), "open Body through its hit %.0f" % d)
 	check(f.items.size() == 2 and f.items[1]["mode"] == Hex.Mode.DASHED, "empty honeycomb %.0f" % d)
 	check(_tap(m, f, "addon_file"), "empty cell: the new add-on handle installs from the phone's add-on files %.0f" % d)
 	check(_tap(m, f, "close_source"), "close through centre %.0f" % d)
 	f.free()
 
-	var readings: Array = [null, null, {"value": 0.6, "source": "body"}, null, null, null]
-	m = _model({"human_signals": readings})
+	m = _model({"X": 63, "k": 3, "growth": {"phase": 3}})
 	f = _face(m, d, u)
-	check(f.items[2]["mode"] == Hex.Mode.OUTLINED and absf(float(f.items[2]["level"]) - 0.6) < 0.001, "level 60 without add-on %.0f" % d)
+	var lit_struts: Array = f.items.filter(func(it): return it.type == "line" and it.color in [Ico.GOLD, Ico.MOVING] and it.width >= 1.0)
+	check(lit_struts.size() == 6 and lit_struts.filter(func(it): return it.color == Ico.MOVING).size() == 1, "X = 63, k = 3: six yang struts, line 3 the yellow moving one %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "poly").is_empty(), "past the egg (phase 3): no shell %.0f" % d)
 	f.free()
 
 	m = _model({"permissions": {"sight": "no reader", "sound": "denied", "body": "built in", "place": "no reader", "people": "unknown", "prompt": "built in"}})
@@ -167,20 +169,7 @@ func _run(d: float, u: float) -> void:
 	m = _model({"habits": {"lines": lines, "count": 1}})
 	m.settings["k"] = 3
 	f = _face(m, d, u)
-	var lit: Array = []
-	for i in range(6):
-		var hx: Variant = f.items[i]["hex"]
-		lit.append(hx.lit_edges.size() if hx.show_edges else -1)
-	check(lit == [0, 2, 4, 6, 5, -1] and f.items[5]["habit"] == null and f.items[3]["habit"] == 1.0, "habit edges per line %s %.0f" % [str(lit), d])
-	check(f.items[1]["hex"].lit_edges == [0, 1], "habit edges clockwise from the top %.0f" % d)
-	var hx1: Variant = f.items[1]["hex"]
-	var lit_ops: Array = hx1.plan().filter(func(o): return o["op"] == "edge" and o["color"] == Kit.EDGE_LIT)
-	var ring_top: PackedVector2Array = Hex.shape(hx1.centre, hx1.size.x * u, hx1.size.y * u, u)
-	check(lit_ops.size() == 2 and lit_ops[0]["i"] == 0 and lit_ops[1]["i"] == 1
-		and lit_ops[0]["a"].is_equal_approx(ring_top[0]) and lit_ops[0]["b"].is_equal_approx(ring_top[1])
-		and is_equal_approx(lit_ops[0]["a"].y, hx1.centre.y - hx1.size.y * u / 2.0 + u) and is_equal_approx(lit_ops[0]["a"].y, lit_ops[0]["b"].y) and lit_ops[0]["a"].x < lit_ops[0]["b"].x
-		and lit_ops[1]["a"].is_equal_approx(lit_ops[0]["b"]) and lit_ops[1]["b"].x > lit_ops[1]["a"].x and lit_ops[1]["b"].y > lit_ops[1]["a"].y,
-		"drawn edges: first lit on the top, the next clockwise from its end %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "poly").size() == 1, "the egg: one rhombic face lit per held habit (line 4) %.0f" % d)
 	f.free()
 	m = _model({"habits": {"lines": lines, "count": 1}})
 	f = _face(m, d, u)
@@ -188,14 +177,9 @@ func _run(d: float, u: float) -> void:
 	f.free()
 	m = _model({})
 	f = _face(m, d, u)
-	check(m.face_view(2)["habits"] == [null, null, null, null, null, null] and f.items.slice(0, 6).all(func(it): return not it["hex"].show_edges and it["hex"].lit_edges.is_empty() and it["habit"] == null), "no measure: all absent, never zero %.0f" % d)
+	check(m.face_view(2)["habits"] == [null, null, null, null, null, null] and f.items.filter(func(it): return it.type == "poly").is_empty(), "no measure: all absent, no face lit %.0f" % d)
 	f.free()
 
-	for state in ["idle", "downloading", "failed"]:
-		m = _model({"download": {"state": state, "pack": "voice", "got": 50, "total": 100, "reason": "cut" if state == "failed" else null}})
-		f = _face(m, d, u)
-		check(absf(float(f.items[6]["level"]) - (0.5 if state == "downloading" else -1.0)) < 0.001, "download level %s %.0f" % [state, d])
-		f.free()
 
 func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)

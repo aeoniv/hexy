@@ -98,8 +98,18 @@ static func view(m: Object) -> Dictionary:
 		line = NO_SENSE_YET if never else NO_SENSE_READING
 		button = TO_HEXY if never else ""
 		
+	# (sh1) The creature, drawn only on this face: the brain's figure (tick X), its
+	# moving line (the judgement's k; Pacing is not wired to the lines yet), the
+	# growth phase (growth_gates: 1 = EGG shows the rhombic dodecahedron shell).
+	var gr: Variant = m.tick.get("growth")
+	var phase: Variant = (gr as Dictionary).get("phase") if gr is Dictionary else null
+	var kk: Variant = m.tick.get("k")
+	var brain: Dictionary = {"figure": m.tick["X"] if m.tick.get("X") is int else null,
+		"moving": int(kk) - 1 if kk is int or kk is float else -1,
+		"phase": int(phase) if phase is int or phase is float else null,
+		"heading": m.tick.get("heading"), "curl": m.tick.get("curl")}
 	return {
-		"kind": "hexagon", 
+		"kind": "hexagon", "brain": brain,
 		"tiles": tiles, 
 		"absent": not any, 
 		"line": line, 

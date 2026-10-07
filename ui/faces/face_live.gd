@@ -1,10 +1,19 @@
 extends "res://ui/face.gd"
-## Six readings and one opened source inside the frame's disc. Each source
+## (sh1) 02 LIVE: THE ONLY FACE THAT DRAWS HEXY. The brain fills the disc: the
+## tensegrity icosahedron (ui/ico_glyph.gd), its 6 struts the 6 lines of the
+## brain's figure (tick X; yang long gold, yin short blue), the moving line
+## (the judgement's k) the yellow strut, its 12 tips and 24 cords; the heading
+## as a gold needle. On day one (growth phase 1, EGG, or no phase yet) the
+## egg: the rhombic dodecahedron shell around the brain, one rhombic face lit
+## for each held habit. A touch on a strut opens that line's source and its
+## add-ons (the honeycomb below); the centre says the figure.
+## (before sh1) Six readings and one opened source inside the frame's disc. Each source
 ## hexagon's six edges are its line's habit (view.habits, D61): floor(6 x the
 ## run's fraction of the threshold) edges lit clockwise from the top, all six
 ## when the habit is held; an absent measure is the edge ring dashed.
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
+const Ico = preload("res://ui/ico_glyph.gd")
 var offset: Vector2 = Vector2.ZERO
 
 func hit_at(p: Vector2) -> Dictionary:
@@ -35,7 +44,7 @@ func build(v: Dictionary) -> void:
 		_honeycomb(v, int(v["open_source"]))
 	else:
 		offset = Vector2.ZERO
-		_sources(v)
+		_brain(v)
 
 func _put(h: RefCounted, action: Dictionary) -> void:
 	for p: Vector2 in h.points():
@@ -111,8 +120,48 @@ func _honeycomb(v: Dictionary, source: int) -> void:
 		_put(h, {"do": "addon", "name": h.word})
 
 func _draw() -> void:
+	super._draw()
 	for it: Dictionary in items:
+		if not it.has("hex"):
+			continue
 		var h: Variant = it["hex"]
 		h.draw(self)
 		if it.has("habit") and it["habit"] == null:
 			Kit.outline(self, HexHandle.shape(h.centre, h.size.x * u, h.size.y * u, u), Color(Kit.ACCENT, 0.3), Kit.W_EDGE * u, 4.0 * u, 3.0 * u)
+
+
+## (sh1) The brain, and on day one the egg around it.
+func _brain(v: Dictionary) -> void:
+	var c: Vector2 = size / 2.0
+	var R: float = side() / 2.0
+	var b: Dictionary = v.get("brain", {})
+	var fig: Variant = b.get("figure")
+	var mv: int = int(b.get("moving", -1))
+	var lines: Array = Ico.lines_of(int(fig), mv) if fig is int else [null, null, null, null, null, null]
+	var phase: Variant = b.get("phase")
+	var egg: bool = phase == null or int(phase) <= 1
+	var r: float = R * (0.5 if egg else 0.78)
+	if egg:
+		var habits: Array = v.get("habits", [])
+		var shell: Dictionary = Ico.rd_shell(c, R * 0.92, 0.5, 0.42)
+		for f in range(12):
+			var held: bool = f < habits.size() and habits[f] != null and float(habits[f]) >= 1.0
+			if held:
+				poly(shell["faces"][f], Color(0.35, 0.77, 0.95, 0.18))
+		for e: Array in shell["edges"]:
+			line(e[0], e[1], Color(0.18, 0.44, 0.62, 0.45 if e[2] else 0.9), 0.6 * u, 3.0 * u if e[2] else 0.0, 3.0 * u if e[2] else 0.0)
+		for p: Vector2 in shell["cube"]:
+			circle(p, 3.0 * u, Color(0.18, 0.44, 0.62, 0.9), false, 0.7 * u)
+		for p: Vector2 in shell["octa"]:
+			circle(p, 4.0 * u, Ico.CORD, false, 0.8 * u)
+	Ico.add_to(self, c, r, lines)
+	var g: Dictionary = Ico.parts(c, r)
+	for i in range(6):
+		var st: Array = g["struts"][i]
+		# the touch sits on the strut's upper end, where the six are apart
+		var m: Vector2 = (st[0] as Vector2).lerp(st[1], 0.2)
+		hit(Rect2(m - Vector2.ONE * 12.0 * u, Vector2.ONE * 24.0 * u), {"do": "source", "i": i})
+	var hd: Variant = b.get("heading")
+	if hd is float or hd is int:
+		var a: float = deg_to_rad(float(hd)) - PI / 2.0
+		line(c, c + Vector2(cos(a), sin(a)) * R * 0.95, Ico.GOLD, 1.5 * u)
