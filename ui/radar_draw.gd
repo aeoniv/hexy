@@ -52,9 +52,8 @@ static func hop_rings(f: Control, dashed: bool) -> void:
 ## TOUCH (<1 m) = circle 1 (38), ROOM (<8 m) = circle 2 (57), FAR (<25 m) = circle 3 (76). The map:
 ## a Hexy one hop away (heard directly) sits on ROOM, two hops on FAR, three hops on FAR too (no
 ## farther ring); TOUCH only when the link says the Hexy is within touch, and no tick key says that
-## today, so nothing sits on TOUCH yet. Returns the circle (1..3) a mark would sit on. NOT YET
-## APPLIED to 05's marks (they stay on circle = hops): tests/ui/test_face_connect_draw.gd pins
-## the console's places (hop 1 on 38) in some fifteen checks, another lane's file.
+## today, so nothing sits on TOUCH yet. Returns the circle (1..3) a mark sits on (05's marks,
+## ds1 fix round: the one map).
 const TOUCH: int = 1
 const ROOM: int = 2
 const FAR: int = 3
@@ -72,8 +71,8 @@ static func mark_radius(hops: int, touch: bool = false) -> float:
 
 
 ## Where a Hexy of `hops` at `angle` (degrees clockwise from the top) sits, in the face's px.
-static func mark_at(f: Control, hops: int, angle: float) -> Vector2:
-	return f.size / 2.0 + Frame.place_cell(hop_radius(clampi(hops, 1, 3)) * unit(f), 0, 8, angle)
+static func mark_at(f: Control, hops: int, angle: float, touch: bool = false) -> Vector2:
+	return f.size / 2.0 + Frame.place_cell(mark_radius(hops, touch) * unit(f), 0, 8, angle)
 
 
 ## A Hexy's mark: filled, or hollow when it sent no bearing; `light` its recency.

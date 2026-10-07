@@ -3,13 +3,15 @@ extends "res://ui/face.gd"
 ## drawn from the middle of the square it is handed and scaled with it.
 ##   a disc of 200 drawing units across (one unit = side / 200); the cells and
 ##   strokes in CSS px times u (the two units of the drawing).
-##   hop circles   three, 38 / 57 / 76 units out; dashed while the mesh holds
+##   hop circles   three, 38 / 57 / 76 units out (ds1: the retired TOUCH / ROOM
+##                 / FAR rings, radar_draw.ring_of); dashed while the mesh holds
 ##                 no list (absent); nothing to touch
 ##   sectors       the brain's eight levels fill the eight wedges from the
 ##                 centre out (78 units at 1); no source, no fill
 ##   rim           eight arcs, one per wedge; the heading's bump lights them
 ##                 (absent without a heading); the bump's wedge says the heading
-##   marks         one per Hexy near, on the circle of its hops at its wedge
+##   marks         one per Hexy near at its wedge, on ROOM (57) at 1 hop, FAR (76)
+##                 at 2 or 3 (radar_draw.ring_of; TOUCH only when the link says so)
 ##                 (hollow when it sent none); light by how lately it was heard;
 ##                 a relayed one is soft, has an arc over its wedge and a line
 ##                 to the Hexy it is heard through; touch = take it as the other
@@ -176,7 +178,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		line(p, at[String(mk["via"])], vh["color"], vh["width"])
 	if not direct and int(mk["wedge"]) >= 0:
 		var arc_pts: PackedVector2Array = PackedVector2Array()
-		for q in Frame.cell_arc(hop_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
+		for q in Frame.cell_arc(Radar.mark_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
 			arc_pts.append(_ctr() + q)
 		if arc_pts.size() >= 2:
 			polyline(arc_pts, Color(STROKE, 0.12 * light), 6.5 * uu)

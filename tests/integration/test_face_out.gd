@@ -574,7 +574,7 @@ func _test_teaching() -> void:
 	check(m1.state == 1 and _said(m1, 5000) == "Hexy · Pinch moves in and out." and OutModel.next_teaching(m1) == "swipe", "a touch on the 01 hexagon is the pinch's move: it says the pinch's sentence once")
 	var m2 = _model()
 	_tap(m2, {"do": "view", "n": 5}, 5000)
-	check(m2.state == 5 and _said(m2, 5000) == "Hexy · Swipe turns Hexy between six views." and OutModel.seen_teaching(m2) == PackedStringArray(["swipe"]) and OutModel.next_teaching(m2) == "pinch",
+	check(m2.state == 5 and _said(m2, 5000) == "Hexy · The gear opens the map; a swipe down returns to Hexy." and OutModel.seen_teaching(m2) == PackedStringArray(["swipe"]) and OutModel.next_teaching(m2) == "pinch",
 		"a touch on a view hexagon is the swipe's move: it says the swipe's sentence once")
 	# Nothing in the model says a sentence by itself on a tick.
 	var m3 = _model()
@@ -770,7 +770,7 @@ func _test_teaching_file() -> void:
 	m2.ring = rg2
 	check(OutModel.seen_teaching(m2) == PackedStringArray(["pinch"]) and OutModel.next_teaching(m2) == "swipe" and OutModel.learned(m2, "pinch") == "" and _map(m2)["teach"] == "swipe",
 		"after a restart the pinch is still seen: the swipe is next, and the pinch's sentence is not said again")
-	check(OutModel.learned(m2, "swipe") == "Swipe turns Hexy between six views.", "the swipe is learned and written")
+	check(OutModel.learned(m2, "swipe") == "The gear opens the map; a swipe down returns to Hexy.", "the swipe is learned and written")
 	var rg3 := Ring.new()
 	rg3.receipts = _receipts_at(path)
 	var m3 = _model()
