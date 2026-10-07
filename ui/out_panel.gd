@@ -24,6 +24,8 @@ extends "res://ui/face.gd"
 
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
+## (rd2) The retired RD build page (D120, D121), opened from the twelfth slot.
+const RdBuild = preload("res://ui/rd_build_sheet.gd")
 
 ## The cell: 60 x (30 sqrt3), the regular flat-top hexagon. Rounding its height
 ## to 52 puts the outer ring corners 0.017 units beyond the required reach.
@@ -41,6 +43,14 @@ const WORD_PX: int = 8
 const WORD_MAX: int = 8
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
+## (rd2) The ring-of-twelve slot the RD build cell takes (the model leaves it empty), its word,
+## and the CanvasLayer index the sheet opens on (above everything the screen draws).
+const RD_SLOT: int = 11
+const RD_WORD: String = "RD build"
+const RD_LAYER: int = 100
+## (rd2) The open sheet and its layer; null when closed (nothing kept, nothing rendering).
+var rd_layer: CanvasLayer = null
+var rd_sheet: Control = null
 
 
 func _init() -> void:
@@ -121,6 +131,8 @@ func build(v: Dictionary) -> void:
 		for slot in m.get("slots", []):
 			var act: Dictionary = {"do": "teach"} if bool(slot["teach"]) else {"do": "group", "group": String(slot["group"])}
 			_hex(c + out_ring(int(slot["slot"]), 12) * k, k, {"status": "off", "word": String(slot["word"]), "level": -1.0, "count": 0}, act, false)
+		# (rd2) the twelfth slot: the RD build page, drawn as the other settings cells.
+		_hex(c + out_ring(RD_SLOT, 12) * k, k, {"status": "off", "word": RD_WORD, "level": -1.0, "count": 0}, {"do": "rd_build"}, false)
 		return
 	_hex(c, k, {"status": "on", "word": String(centre.get("word", "")), "level": -1.0, "count": 0}, {"do": "back"}, false)
 	var cells: Array = m.get("cells", [])
@@ -217,8 +229,47 @@ func _target_at(p: Vector2) -> Dictionary:
 ## A tap at `p` (this control's px): the cell's action goes to the model.
 func tap(p: Vector2) -> void:
 	var a: Dictionary = hit_at(p)
+	if String(a.get("do", "")) == "rd_build":
+		open_rd_build()
+		return
 	if not a.is_empty() and on_gesture.is_valid():
 		on_gesture.call("face", a)
+
+
+# --- (rd2) the RD build page -------------------------------------------------------------------
+
+## Opens the sheet on its own CanvasLayer at the viewport's root and hides the screen (the
+## creature stage, the rings, the dials, the chat, this panel), as the retired front.gd did.
+func open_rd_build() -> void:
+	if rd_sheet != null or not is_inside_tree():
+		return
+	rd_layer = CanvasLayer.new()
+	rd_layer.name = "RdBuildLayer"
+	rd_layer.layer = RD_LAYER
+	rd_sheet = RdBuild.new()
+	rd_sheet.name = "RdBuildSheet"
+	rd_sheet.connect("closed", close_rd_build)
+	rd_layer.add_child(rd_sheet)
+	get_tree().root.add_child(rd_layer)
+	var screen: Node = get_parent()
+	if screen is CanvasItem:
+		(screen as CanvasItem).visible = false
+
+
+## The sheet's `closed` (its CLOSE or the swipe down): the sheet and its SubViewport are freed
+## and 08 shows again as it was (the model never moved).
+func close_rd_build() -> void:
+	if rd_layer != null:
+		rd_layer.queue_free()
+	rd_layer = null
+	rd_sheet = null
+	var screen: Node = get_parent()
+	if screen is CanvasItem:
+		(screen as CanvasItem).visible = true
+
+
+func rd_build_open() -> bool:
+	return rd_sheet != null
 
 
 # --- drawing -----------------------------------------------------------------------------------

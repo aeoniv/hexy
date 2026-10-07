@@ -202,7 +202,8 @@ func _audit(f, tag: String) -> void:
 	for h: Dictionary in f.hits:
 		var a: Dictionary = h["action"]
 		var r: Rect2 = h["rect"]
-		if not OutModel.TAPS.has(String(a.get("do", ""))):
+		# (rd2) rd_build is the panel's own (it opens the RD build sheet), not a model tap.
+		if not OutModel.TAPS.has(String(a.get("do", ""))) and String(a.get("do", "")) != "rd_build":
 			bad.append("%s hit %s" % [tag, str(a)])
 		if not scene.encloses(r):
 			bad.append("%s touch outside scene %s" % [tag, r])
@@ -327,7 +328,7 @@ func _run(w: float, h: float, u: float) -> void:
 	check(cs.size() == 2 and absf(float(cs[0]["r"]) - 65.0 * k) < 0.01 and absf(float(cs[1]["r"]) - 128.0 * k) < 0.01 and (cs[0]["c"] as Vector2).distance_to(c) < 0.01,
 		"two guide circles of diameter 130 and 256 o about the centre at %s" % tag)
 	var hx: Array = _hexes(f)
-	check(hx.size() == 18 and f.hits.size() == 18 and f.items.size() == 20, "the centre, six views and eleven groups: 18 hexagons, 18 touches at %s" % tag)
+	check(hx.size() == 19 and f.hits.size() == 19 and f.items.size() == 21, "the centre, six views, eleven groups and (rd2) the RD build cell: 19 hexagons, 19 touches at %s" % tag)
 	check(_near(_centre_of(f, 0), c), "the 01 hexagon is at the centre at %s" % tag)
 	var views_ok: bool = true
 	var slots_ok: bool = true
@@ -344,9 +345,11 @@ func _run(w: float, h: float, u: float) -> void:
 	check(modes_ok, "entered from 01: its hexagon is solid, every other outlined at %s" % tag)
 	var pl: Array = _pulses(f)
 	check(pl.size() == 1 and String(pl[0]["word"]) == "Hexy", "the first teaching pulse is on the 01 hexagon, and only there at %s" % tag)
-	# The 12th slot is empty: the place after Guide holds nothing.
+	# (rd2) The 12th slot, after Guide, holds the RD build cell: outlined like the groups, its hit opens the sheet.
 	var twelfth: Vector2 = c + OutPanel.out_ring(11, 12) * k
-	check(hx.all(func(it): return not _near((it["hex"]).centre, twelfth, 1.0)), "the twelfth slot stays empty at %s" % tag)
+	var rd_cells: Array = hx.filter(func(it): return _near((it["hex"]).centre, twelfth, 1.0))
+	check(rd_cells.size() == 1 and int(rd_cells[0]["mode"]) == Hex.Mode.OUTLINED and String(rd_cells[0]["word"]) == OutPanel.fit_word(OutPanel.RD_WORD, OutPanel.WORD_PX, 54.0 * k)
+		and f.hit_at(twelfth) == {"do": "rd_build"}, "the twelfth slot holds the RD build cell (word %s) at %s" % [String(rd_cells[0]["word"]) if rd_cells.size() > 0 else "", tag])
 	f.free()
 	# Entered from 07: Reflect is lit and the others are not (console 26).
 	var m7 = ScreenModel.new()
@@ -399,7 +402,7 @@ func _open_groups(w: float, h: float, u: float, tag: String) -> void:
 		var slot: Vector2 = c + OutPanel.out_ring(i, 12) * k
 		var a: Dictionary = _press(m, f, slot, 6000 + i, tag)
 		if bool(slots[i].get("teach", false)):
-			check(a == {"do": "teach"} and f.hits.size() == 18, "the Guide hit restarts the teaching and opens nothing at %s" % tag)
+			check(a == {"do": "teach"} and f.hits.size() == 19, "the Guide hit restarts the teaching and opens nothing at %s" % tag)
 			continue
 		check(a == {"do": "group", "group": String(slots[i]["group"])} and String(m.face_view(8)["map"]["open"]) == String(slots[i]["group"]), "the hit on %s opens it at %s" % [String(slots[i]["word"]), tag])
 		var hx: Array = _hexes(f)
@@ -431,7 +434,7 @@ func _open_groups(w: float, h: float, u: float, tag: String) -> void:
 			m.go(8, 9300)
 			m.turn_until_ms = 0
 		_press(m, f, c, 9400 + i, tag)
-		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(f).size() == 18, "the centre closes %s back to the map at %s" % [String(slots[i]["word"]), tag])
+		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(f).size() == 19, "the centre closes %s back to the map at %s" % [String(slots[i]["word"]), tag])
 		opened += 1
 	check(opened == 10 and total >= 40, "ten groups opened and every cell touched through its hit (%d cells) at %s" % [total, tag])
 	f.free()
@@ -647,7 +650,7 @@ func _screen_run() -> void:
 		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 14, "a touch on the panel opens Dials through the screen at %s" % tag)
 		_audit(out, tag)
 		out.call("tap", c)
-		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(out).size() == 18, "the centre closes it at %s" % tag)
+		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(out).size() == 19, "the centre closes it at %s" % tag)
 		out.call("tap", c + OutPanel.out_ring(1, 6) * k)
 		check(m.state == 3 and not out.visible, "a touch on Learn leaves 08 for 03 and hides the panel at %s" % tag)
 		s.free()
