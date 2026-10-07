@@ -1622,16 +1622,18 @@ static func _voice_json(text: String) -> bool:
 	return t.contains("{") or t.contains("[") or t.contains("```")
 
 
-## HEXY'S HEXAGRAM SPEECH: the title of the figure it holds now
-## (ReadingWords.title, in the phone's language); with no figure, the
-## reading's own quiet words. Never an error text.
+## HEXY'S SPEECH WITHOUT A MODEL (D30): the port's plain sentence for the
+## lowest line (the tick's ask, lines.gd: "<line> is lowest: <its act>") and
+## nothing else; with no ask, the reading's own quiet words. Never an error
+## text. (bg1) It used to be the figure's title in three scripts ("2 · kūn ·
+## O Receptivo") for every message: the figure's name belongs on 07.
 func _voice_speech() -> String:
 	var r: Object = ring()
 	var lang: String = Qwen.language
 	var last: Dictionary = r.last_tick if r != null and r.get("last_tick") is Dictionary else {}
-	var n: Variant = last.get("number_X")
-	if (n is int or n is float) and int(n) >= 1 and int(n) <= 64:
-		return ReadingWords.title(int(n), lang)
+	var ask: Variant = last.get("ask")
+	if ask is Dictionary and (ask as Dictionary).get("line") != null and String((ask as Dictionary).get("text", "")).strip_edges() != "":
+		return String((ask as Dictionary)["text"]).strip_edges()
 	return String(ReadingWords.SAY_UNREADABLE[ReadingWords.lang(lang)])
 
 
@@ -1730,9 +1732,32 @@ static func _absent_lines(tick: Dictionary) -> String:
 	return ", ".join(names) if not names.is_empty() else "no tick yet"
 
 
+## (bg1) The OS's grants, read once per tick (the ring's clock `_now_ms`) and
+## again only after a request: Android's getGrantedPermissions walks the whole
+## manifest and logs a warning with a stack trace for each permission this OS
+## does not know (FOREGROUND_SERVICE_CONNECTED_DEVICE below Android 14), so a
+## read per check (a dozen per tick, more from the frames) flooded logcat.
+var _grants_at: int = -2
+var _grants_cache: PackedStringArray = PackedStringArray()
+
+
 func _os_granted() -> PackedStringArray:
+	if _grants_at == _now_ms:
+		return _grants_cache
 	var got: Variant = os_granted.call() if os_granted.is_valid() else PackedStringArray()
-	return PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
+	_grants_cache = PackedStringArray(got) if (got is PackedStringArray or got is Array) else PackedStringArray()
+	_grants_at = _now_ms
+	return _grants_cache
+
+
+## (bg1) The next check reads the OS again (a request made, an answer come, the
+## app back in front).
+func forget_grants() -> void:
+	_grants_at = -2
+
+
+func _on_answer(_permission: String, _granted_now: bool) -> void:
+	forget_grants()
 
 
 ## The permissions Allow all has asked for: the record on disk and this
@@ -1890,6 +1915,10 @@ func _allow_all() -> Dictionary:
 			r.senses.open_dialog_round(_now_ms, waiting)  # until each has its answer
 		if os_request.is_valid():
 			os_request.call()
+		forget_grants()
+		var loop: MainLoop = Engine.get_main_loop()
+		if loop != null and not loop.on_request_permissions_result.is_connected(_on_answer):
+			loop.on_request_permissions_result.connect(_on_answer)
 	var saved: bool = true
 	for k in Consents.KEYS:
 		saved = Consents.remember(String(k), true) and saved

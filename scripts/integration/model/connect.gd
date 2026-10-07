@@ -368,8 +368,18 @@ static func tick(m: Object, now_ms: int) -> bool:
 static func _name_of(m: Object, id: String) -> String:
 	if id == my_id(m):
 		return "me"
-	var p: Dictionary = peer_row(m, id)
-	return String(p.get("name", "")) if String(p.get("name", "")) != "" else id.left(6)
+	return said_name(peer_row(m, id), id)
+
+
+## (bg1) A Hexy near as the chat says it: the mesh mints "hexy-65d8" (identity.gd
+## NAME_PREFIX + the id's head); the person reads "Hexy 65d8", never the raw id.
+static func said_name(p: Dictionary, id: String) -> String:
+	var n: String = String(p.get("name", ""))
+	if n == "":
+		n = id.left(6)
+	if n.begins_with("hexy-"):
+		n = "Hexy " + n.trim_prefix("hexy-")
+	return n
 
 
 # --- the view ----------------------------------------------------------------------------
@@ -472,7 +482,7 @@ static func card(m: Object) -> Dictionary:
 	if p.get("skills") is Array:
 		for s in p["skills"]:
 			skills.append(String(s))
-	var text: String = String(p.get("name", sel))
+	var text: String = said_name(p, sel)
 	if not skills.is_empty():
 		text += " · " + ", ".join(skills)
 	return {"visible": true, "kind": "person", "text": text, "accept": "Ask for it", "dismiss": "×", "field": false, "why": m.GAPS["card"]}
@@ -543,7 +553,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			_put(m, "pending", "")
 			m.peer = pid
 			m.folded.erase(5)
-			m.say(String(p.get("name", "")) if String(p.get("name", "")) != "" else pid, now_ms)
+			m.say(said_name(p, pid), now_ms)
 		"peer_close":
 			_close(m, now_ms)
 		"peer_act":
@@ -557,7 +567,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					cell = c
 			if cell.is_empty():
 				return {}
-			var name: String = String(p.get("name", sel))
+			var name: String = said_name(p, sel)
 			if String(cell.get("handle", "")) == "leave":
 				m._do("act_leave", {}, "", now_ms)
 			elif String(cell.get("handle", "")) == "stop":

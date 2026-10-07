@@ -312,6 +312,8 @@ func _notification(what: int) -> void:
 		if keep != null:
 			keep.start(ring.clock_ms() if ring != null else -1)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
+		if ring != null:
+			ring.actions.forget_grants()  # (bg1) an answer given in Settings is read now
 		if keep != null:
 			keep.stop()
 		driver.stopped()
@@ -338,8 +340,20 @@ func _catch_up() -> bool:
 	driver.replay(keep.drain(now), KeepAdapterScript.inbox(now), now)
 	if not driver.replaying():
 		return false
+	_brain_catch_up(true)
 	replay_frame()
 	return true
+
+
+## (bg1) Tells the brain a replay of the time away runs (on) or ended (off):
+## at the end what it could not live is settled, not carried as owed.
+func _brain_catch_up(on: bool) -> void:
+	var b: Variant = ring.get("brain") if ring != null else null
+	if b == null:
+		return
+	var c: Variant = (b as Object).get("character")
+	if c != null and (c as Object).has_method("catch_up"):
+		(c as Object).call("catch_up", on)
 
 
 ## The screen takes over: the engine's readings again, and the loop ticks.
@@ -355,6 +369,7 @@ func replay_frame() -> void:
 	if not driver.replaying():
 		return
 	if driver.replay_chunk(beat_step, mesh_hand if mesh_hand.is_valid() else hand_mesh):
+		_brain_catch_up(false)
 		replayed.emit(driver.summary)
 		if not _resuming:
 			return

@@ -27,6 +27,11 @@ func _initialize() -> void:
 	var r: Dictionary = ring.act("prompt", {"text": "  I walked 10 minutes "})
 	check(r.ok and r.get("said") is Dictionary and String(r.said.text) != "" and not String(r.said.text).contains("heard")
 		and not String(r.said.text).contains("I walked"), "the reply is Hexy's hexagram speech: %s" % str(r.get("said")))
+	# (bg1) No model: the lowest line's plain sentence (D30), never the figure's title.
+	var ask: Dictionary = out.ask if out.get("ask") is Dictionary else {}
+	var want: String = String(ask.text) if ask.get("line") != null else String(ReadingWords.SAY_UNREADABLE[ReadingWords.lang(Qwen.language)])
+	check(String(r.said.text) == want and not String(r.said.text).contains(" · "),
+		"(bg1) the reply is the lowest line's sentence, no figure name: %s (want %s)" % [str(r.said.text), want])
 	out = ring.tick(t0 + 1000)
 	check(out.human_lines[5] == 1 and out.human_signals[5].source == "prompt", "line 6 reads 1: the person typed")
 	check(out.sensed.is_empty() and ring.receipts.records.is_empty() and out.fed == [false, false, false, false, false, false],

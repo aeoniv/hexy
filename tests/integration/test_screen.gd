@@ -90,7 +90,8 @@ func _at(m: Object, n: int) -> void:
 func _test_navigation() -> void:
 	check(preload("res://ui/frame_geometry.gd").seat_links().size() == 12, "12 links between the eight seats: the cube's 12 edges")
 	var pushes: Dictionary = {"left": Vector2(-100, 0), "right": Vector2(100, 0), "down": Vector2(0, 100), "up": Vector2(0, -100)}
-	var want: Dictionary = {"left": 6, "right": 4, "down": 2, "up": 7}
+	# (bg1) left / right walk 01..08 in order (left the next); up / down the cube's turn.
+	var want: Dictionary = {"left": 4, "right": 2, "down": 2, "up": 7}
 	var got: Dictionary = {}
 	for d in want:
 		var mm = ScreenModel.new()
@@ -98,8 +99,8 @@ func _test_navigation() -> void:
 		_at(mm, 3)
 		mm.swipe((pushes[d] as Vector2).x, (pushes[d] as Vector2).y, 1000, 1.0)
 		got[d] = mm.state
-	check(got == want, "swipe from 03: pushed left -> 06, right -> 04, down -> 02, up -> 07 (%s) [25]" % str(got))
-	# From 04 four swipes the same way: four distinct faces, never Share first, and back (no fixed flips).
+	check(got == want, "swipe from 03: pushed left -> 04, right -> 02, down -> 02, up -> 07 (%s) [25, bg1]" % str(got))
+	# (bg1) From 04 four swipes right: back along the order, 03, 02, 01, 08.
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
 	_at(m, 4)
@@ -108,10 +109,7 @@ func _test_navigation() -> void:
 		m.turn_until_ms = 0
 		m.swipe(100, 0, 2000 + i * 1000, 1.0)
 		seen.append(m.state)
-	var distinct: Dictionary = {}
-	for k in range(4):
-		distinct[seen[k]] = true
-	check(distinct.size() == 4 and seen[1] != 6 and seen[4] == 4, "from 04 four swipes one way visit four faces, never Share first, and come back to 04 (%s) [25]" % str(seen))
+	check(seen == [4, 3, 2, 1, 8], "(bg1) from 04 four swipes right go back along the order: 03, 02, 01, 08 (%s)" % str(seen))
 	_at(m, 3)
 	check(not m.swipe(30, 0, 70000, 1.0) and m.state == 3, "a 30 px drag is not a move (movePx 40)")
 	m.turn_until_ms = 0
@@ -122,7 +120,7 @@ func _test_navigation() -> void:
 	mf.update(Fakes.nothing(), 0)
 	var reached: Dictionary = {mf.state: true}
 	var t: int = 80000
-	for g in ["right", "right", "right", "right", "down", "up", "up", "outside", "pinch_out", "pinch_in", "gear", "gear"]:
+	for g in ["left", "left", "left", "left", "left", "left", "left", "down", "up", "up", "outside", "pinch_out", "pinch_in", "gear", "gear"]:
 		t += 1000
 		mf.turn_until_ms = 0
 		match g:
@@ -153,13 +151,13 @@ func _test_turn() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
 	_at(m, 3)
-	m.swipe(100, 0, 1000, 1.0)
+	m.swipe(-100, 0, 1000, 1.0)
 	var at0: Dictionary = m.turn_view(1000)
 	var mid: Dictionary = m.turn_view(1000 + 190)
-	check(m.state == 4 and at0["dir"] == "right" and at0["out"] == 3 and at0["inc"] == 4 and float(at0["frac"]) == 0.0,
-		"turn: 03 -> 04 is one quarter turn pushed right, from 03 going out to 04 coming in (%s)" % str(at0))
+	check(m.state == 4 and at0["dir"] == "left" and at0["out"] == 3 and at0["inc"] == 4 and float(at0["frac"]) == 0.0,
+		"turn: 03 -> 04 (a swipe left, the next) is one quarter turn the finger's way, from 03 going out to 04 coming in (%s)" % str(at0))
 	check(float(mid["frac"]) > 0.5 and float(mid["frac"]) < 1.0, "half way through the 380 ms the quarter is %.2f done (eased)" % float(mid["frac"]))
-	check(m.turn_view(1000 + 380).is_empty() and m.orient == ScreenModel.Frame.quarter_of("right") and m.pos == 2,
+	check(m.turn_view(1000 + 380).is_empty() and ScreenModel.Frame.face_at(m.orient, [0, 0, 1]) == 2 and m.pos == 2,
 		"the turn ends at 380 ms with the left face in front of the turned orientation")
 	check(absf(ScreenModel.cubic_bezier(0.5, 0.25, 0.7, 0.3, 1.0) - 0.905) < 0.01, "easing cubic-bezier(0.25, 0.7, 0.3, 1): half the time, 0.905 of the turn")
 	check(not m.swipe(100, 0, 1300, 1.0) and m.state == 4, "a move during the turn is ignored")
@@ -358,7 +356,7 @@ func _test_gestures() -> void:
 	var seat_at: Vector2 = ctr + Vector2(0, -float((cube.get("ring") as Dictionary)["r"]) * float(s.get("u")))
 	cube.call("press", seat_at, 3000)
 	cube.call("release", seat_at, 3050)
-	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["tap"])),
+	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])),
 		"a tap on the top seat (Heaven, the senses) says its part's line (%s)" % m.chat_line(3050)["text"])
 	# Between the face's disc and the needs ring, half way between two seats: on nothing.
 	var needs_px: float = float((cube.get("ring") as Dictionary)["needs"]) * float(s.get("u"))

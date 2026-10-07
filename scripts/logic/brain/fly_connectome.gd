@@ -1330,8 +1330,10 @@ func advance(sample: Dictionary, elapsed_us: int) -> int:
 		var stale_us: int = _owed_us - cap_us
 		var gone: String = _drop_stale(stale_us)
 		_skip(stale_us, (("a gap of %d ms in one tick (the app was not running)" % (elapsed_us / 1000)) if elapsed_us > cap_us
+			else (("the time the app was not running, replayed faster than the cells step: %d ms owed; the oldest %d ms, stale"
+				% [(stale_us + cap_us) / 1000, stale_us / 1000]) if catching_up
 			else ("the script brain cannot keep up: %d ms owed; the oldest %d ms, stale"
-				% [(stale_us + cap_us) / 1000, stale_us / 1000])) + ", dropped with " + gone)
+				% [(stale_us + cap_us) / 1000, stale_us / 1000]))) + ", dropped with " + gone)
 	var step_s: float = float(_cell_step_us) / 1_000_000.0
 	var t0: int = Clock.now_us()
 	var ran: int = 0
@@ -1344,6 +1346,26 @@ func advance(sample: Dictionary, elapsed_us: int) -> int:
 		if Clock.now_us() - t0 > STEP_BUDGET_US:
 			break
 	return ran
+
+
+## (bg1) THE CATCH-UP ON RETURN (hexy_view's replay of the kept rows). The rows
+## of the time away arrive many to a frame, far faster than the cells step, so
+## owed time piles to the cap during the replay: that is the time away, not a
+## brain that cannot keep up in the present. On: a drop at the cap is said as
+## the time away. Off (the replay ended): what is still owed is the time away
+## that was not lived, settled as skipped at once, so the first ticks on
+## screen start owing nothing (they used to inherit ~3 s owed and say "cannot
+## keep up" on every tick after a return).
+var catching_up: bool = false
+
+
+func catch_up(on: bool) -> void:
+	catching_up = on
+	if on or _owed_us <= 0:
+		return
+	var us: int = _owed_us
+	var gone: String = _drop_stale(us)
+	_skip(us, "the time the app was not running, not lived by the end of the replay, dropped with " + gone)
 
 
 ## The sample of the owed interval the next step starts in (the oldest). Its

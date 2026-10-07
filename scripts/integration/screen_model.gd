@@ -521,7 +521,17 @@ func gear(now_ms: int) -> void:
 ## From 01 the creature fades as the face comes in; nothing in 08 or mid-turn.
 func push(dir: String, now_ms: int, from_frac: float = 0.0, teaching: bool = true) -> bool:
 	_tapped()
-	if config_mode or turning(now_ms) or not Frame.SIDE.has(dir):
+	if turning(now_ms) or not Frame.SIDE.has(dir):
+		return false
+	# (bg1) left / right walk the eight states in order, 01..08 and round: a push
+	# left the next, a push right the one before. Up / down stay the cube's turn.
+	if dir == "left" or dir == "right":
+		if not step_face(1 if dir == "left" else -1, now_ms, from_frac, dir):
+			return false
+		if teaching:
+			_learned("swipe", now_ms)
+		return true
+	if config_mode:
 		return false
 	var old: int = state
 	_turn(PackedStringArray([dir]), 1 if core_mode else state, now_ms, from_frac)
@@ -532,8 +542,56 @@ func push(dir: String, now_ms: int, from_frac: float = 0.0, teaching: bool = tru
 	return true
 
 
+## (bg1) One step along 01..08 (by = +1 the next, -1 the one before, round):
+## 01 is the creature over the face in front, 08 the panel; 02..07 are reached by
+## the quarter turns that bring that face to the front (go_to). No chat closed:
+## a swipe is not a jump.
+func step_face(by: int, now_ms: int, from_frac: float = 0.0, dir: String = "") -> bool:
+	if turning(now_ms):
+		return false
+	var n: int = next_state(state, by)
+	var old: int = state
+	if n == 1:
+		config_mode = false
+		core_mode = true
+		_set_state_from(old, now_ms)
+		return true
+	if n == 8:
+		config_mode = true
+		_set_state_from(old, now_ms)
+		return true
+	var out_state: int = 0 if config_mode else (1 if core_mode else state)
+	config_mode = false
+	core_mode = false
+	if dir == "left" or dir == "right":
+		# The quarter is drawn the way the finger went (the face it pushed in
+		# is the next one); the cube's orientation then settles, unseen, to the
+		# one with that face in front, so up / down still turn from it.
+		_turn(PackedStringArray([dir]), out_state, now_ms, from_frac)
+		turn_steps[0]["inc"] = n
+		# The upright one: as the cube turns to it from the start, so 02 is
+		# above and 07 below every side face again.
+		orient = Frame.I3.duplicate()
+		for d in Frame.pushes_to(orient, n - 2):
+			orient = Frame.mul(Frame.quarter_of(d), orient)
+	else:
+		var dirs: PackedStringArray = Frame.pushes_to(orient, n - 2)
+		if not dirs.is_empty():
+			_turn(dirs, out_state, now_ms, from_frac if dirs.size() == 1 else 0.0)
+	pos = n - 2
+	_set_state_from(old, now_ms)
+	return true
+
+
+## The state `by` steps from `st` along 01..08, round.
+static func next_state(st: int, by: int) -> int:
+	return posmod(st - 1 + by, 8) + 1
+
+
 ## The state a push `dir` would bring in now (for a finger that is still turning it).
 func face_at_push(dir: String) -> int:
+	if dir == "left" or dir == "right":
+		return next_state(state, 1 if dir == "left" else -1)
 	return Frame.face_at(orient, Frame.SIDE.get(dir, [0, 0, 1])) + 2
 
 
@@ -541,10 +599,12 @@ func face_at_push(dir: String) -> int:
 ## (screen.cube.turn movePx); else one push along the dominant axis.
 func swipe(dx: float, dy: float, now_ms: int, unit: float = 1.0) -> bool:
 	_tapped()
-	if config_mode or maxf(absf(dx), absf(dy)) < SWIPE_PX * unit or turning(now_ms):
+	if maxf(absf(dx), absf(dy)) < SWIPE_PX * unit or turning(now_ms):
 		return false
 	if absf(dx) > absf(dy):
 		return push("left" if dx < 0.0 else "right", now_ms)
+	if config_mode:
+		return false
 	return push("up" if dy < 0.0 else "down", now_ms)
 
 
@@ -680,7 +740,11 @@ func tap_seat(seat: int, now_ms: int) -> void:
 		return
 	var st: Dictionary = Frame.part_states(self)[seat]
 	var node: Dictionary = NODES.get(Frame.bits_of(seat), {})
-	var text: String = String(node.get("tap", st["part"]))
+	# (bg1) The part's name on the chat; the caption that explains it ("Brain:
+	# ring attractor gives the heading, ...") goes to the log.
+	if node.has("tap"):
+		print("hexy seat %d: %s" % [seat, String(node["tap"])])
+	var text: String = String(node.get("name", st["part"]))
 	if String(st["state"]) != "present":
 		text += " — " + String(st["reason"])
 	say(text, now_ms)
@@ -1072,7 +1136,11 @@ func chips_now() -> Array:
 			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
 	# (cr2) 07's act: a cast needs a figure now and a live motion reading
 	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
-	if tick.get("X") is int and _body_live():
+	# (bg1) The ring says whether the cast's own rows are there (cast_noise); the
+	# body line is stamped every tick from the engine's accelerometer even on a
+	# still phone, so on the A22 it showed the chip while the act had no row.
+	var noise: Variant = tick.get("cast_noise")
+	if tick.get("X") is int and (bool(noise) if noise is bool else _body_live()):
 		out.append({"key": "cast", "act": "cast", "args": {}, "label": "cast"})
 	# (cr2) 08's leave (actions._leave: what leaving saves), with a tick held
 	# and no act together running (whose own "leave" is act_leave).
@@ -1190,12 +1258,21 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		return {}
 	if parts.size() == 2 and parts[0] == "act":
 		for o: Dictionary in _offers:
-			if String(o.key) == parts[1] and o.get("gone") != true:
+			if String(o.key) != parts[1]:
+				continue
+			if o.get("gone") != true:
 				for c: Dictionary in chips_now():
 					if String(c.key) == parts[1]:
 						_do(String(c.act), c.args, "", now_ms)
 						return {}
 				o["gone"] = true
+			# (bg1) A chip tapped after its act went away (a dim chip) answers in
+			# one line, never nothing: the cast says why it cannot cast now.
+			if parts[1] == "cast":
+				_do("cast", {}, "", now_ms)
+			else:
+				say("%s: not now" % String(o.get("label", parts[1])), now_ms)
+			return {}
 	return {}
 
 

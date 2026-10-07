@@ -209,7 +209,13 @@ static func pack_refusal(saved_hash: String, here_hash: String, here_name: Strin
 	var saved: String = String(KNOWN_PACKS.get(saved_hash, ""))
 	if saved == "":
 		saved = "another brain pack (%s)" % _short(saved_hash) if saved_hash != "" else "an unknown brain pack"
-	return "taught on %s; this brain is %s, and a skill's cell codes do not carry over to another pack — teach it again" % [saved, here]
+	# (bg1) The pack ids go to the log; the person reads what they can act on.
+	print("hexy skills: taught on %s; this brain is %s; a skill's cell codes do not carry over to another pack" % [saved, here])
+	return PACK_REFUSAL
+
+
+## (bg1) The refusal's words on the screen: plain, no pack id.
+const PACK_REFUSAL: String = "learned on an earlier brain: teach it again"
 
 
 static func _short(h: String) -> String:

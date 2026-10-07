@@ -55,12 +55,27 @@ class FakeKeep extends RefCounted:
 
 class Acts extends RefCounted:
 	var habit_days: int = 3
+	var forgot: int = 0
+	func forget_grants() -> void:
+		forgot += 1
+
+
+## (bg1) The brain's catch-up door: each call recorded.
+class StubCharacter extends RefCounted:
+	var calls: Array = []
+	func catch_up(on: bool) -> void:
+		calls.append(on)
+
+
+class StubBrain extends RefCounted:
+	var character := StubCharacter.new()
 
 
 ## The ring's two doors the view uses: its clock and its tick.
 class StubRing extends RefCounted:
 	var now: int = 0
 	var actions := Acts.new()
+	var brain := StubBrain.new()
 	var ticks: Array = []
 	var seen: Array = []
 	func clock_ms() -> int:
@@ -97,6 +112,10 @@ func _initialize() -> void:
 	_beat_first()
 	_deep_sleep()
 	_drain_calls()
+	check(not ring.brain.character.calls.is_empty() and ring.brain.character.calls.size() % 2 == 0
+		and ring.brain.character.calls[0] == true and ring.brain.character.calls[ring.brain.character.calls.size() - 1] == false,
+		"(bg1) every replay tells the brain it starts and ends, so the time away is settled, not carried as owed (%s)" % str(ring.brain.character.calls))
+	check(ring.actions.forgot > 0, "(bg1) a return reads the OS's grants again (%d)" % ring.actions.forgot)
 	view.keep.close()
 	view.free()
 	KeepAdapter.drain_source = Callable()
