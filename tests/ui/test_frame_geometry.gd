@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_honeycomb()
 	_hits()
 	_clear_of_bands()
+	_face_ring()
 	quit(1 if failed else 0)
 
 
@@ -400,6 +401,27 @@ func _clear_of_bands() -> void:
 
 
 # --- helpers ---------------------------------------------------------------------------
+
+## (cb1) The one ring standard: a 0.5 circle, eight 3 dp dots on it, twelve hairlines; the same values give the same ring.
+func _face_ring() -> void:
+	var seats: Array = []
+	for i in range(8):
+		seats.append({"state": "present" if i == 7 else ("dim" if i == 0 else "absent"), "alpha": 1.0})
+	var links: Array = []
+	for i in range(12):
+		links.append({"on": i == 0, "shine": false})
+	var ops: Array[Dictionary] = Frame.face_ring(116.0, seats, links, 2.0)
+	var circles: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "circle")
+	var lines: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "line")
+	var dots: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "disc")
+	check(circles.size() == 1 and is_equal_approx(float(circles[0].width), 1.0) and is_equal_approx(float(circles[0].r), 229.0), "(cb1) face ring: one circle at the face's edge, 0.5 dp")
+	check(dots.size() == 8 and dots.all(func(o: Dictionary) -> bool: return is_equal_approx(float(o.r), 3.0) and is_equal_approx((o.c as Vector2).length(), 229.0)), "(cb1) face ring: eight 3 dp dots on the circle")
+	check(lines.size() == 12 and lines.all(func(o: Dictionary) -> bool: return is_equal_approx(float(o.width), 1.0)), "(cb1) face ring: twelve hairlines")
+	check(float(lines[0].alpha) == 1.0 and float(lines[1].alpha) < 0.5, "(cb1) face ring: a lit link full, an unlit one faint")
+	var top: Dictionary = dots.filter(func(o: Dictionary) -> bool: return o.seat == 7)[0]
+	check(top.tag == "present" and float(top.alpha) == 1.0 and _at(top.c, 0.0, -229.0), "(cb1) face ring: Heaven present at the top")
+	check(Frame.face_ring(116.0, seats, links, 2.0) == ops and Frame.face_ring(116.0, null, null).size() == 21, "(cb1) face ring: the same values, the same ring; absent values still draw 21 marks")
+
 
 func _at(v: Vector2, x: float, y: float, eps: float = 0.005) -> bool:
 	return absf(v.x - x) <= eps and absf(v.y - y) <= eps

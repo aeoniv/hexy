@@ -615,7 +615,7 @@ func _out_in_run(w: float, h: float, u: float, tag: String) -> void:
 	f2.show_view(m2.face_view(8), f2.u)
 	check(_pulses(f2).size() == 1 and String(_pulses(f2)[0]["word"]) == "Reflect", "restart, in and out again: the same at %s" % tag)
 	var b: Dictionary = _press(m2, f2, c + Vector2(-32.5, 56.29) * k, 400, tag)
-	check(b == {"do": "view", "n": 7} and m2.state == 7 and String(m2.chat_line(400)["text"]) == "Hexy · The gear opens the map; a swipe down returns to Hexy.", "the touch on the lit Reflect is the swipe's move: its sentence once at %s" % tag)
+	check(b == {"do": "view", "n": 7} and m2.state == 7 and String(m2.chat_line(400)["text"]) == "Hexy · Swipe sideways turns the cube; down from the top goes in, up from the bottom comes out.", "the touch on the lit Reflect is the swipe's move: its sentence once at %s" % tag)
 	f2.free()
 	var m3 = ScreenModel.new()
 	m3.ring = _ring_at(path)

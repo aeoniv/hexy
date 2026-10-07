@@ -549,7 +549,17 @@ func push(dir: String, now_ms: int, from_frac: float = 0.0, teaching: bool = tru
 func step_face(by: int, now_ms: int, from_frac: float = 0.0, dir: String = "") -> bool:
 	if turning(now_ms):
 		return false
-	var n: int = next_state(state, by)
+	return ring_to(next_state(state, by), dir, now_ms, from_frac)
+
+
+## (cb1) Turn to state n (01..08) as one step: 02..07 by a quarter drawn the way
+## `dir` went ("left" / "right"; else the quarter turns that bring it in), the
+## cube then settled upright on it. The ui's six-face ring (cube_view.FACE_RING)
+## calls this with its own next face; the swipe is taught once.
+func ring_to(n: int, dir: String, now_ms: int, from_frac: float = 0.0) -> bool:
+	_tapped()
+	if turning(now_ms) or n < 1 or n > 8 or n == state:
+		return false
 	var old: int = state
 	if n == 1:
 		config_mode = false

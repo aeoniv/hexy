@@ -19,8 +19,8 @@ extends SceneTree
 ##              icosahedron projects inside it [29]
 ##   touch      a seat says its part, a link its between, outside the disc goes
 ##              to 01, inside the disc raises the card, a link on 01 nothing [26]
-##   moving     (ds1) no drag or swipe walks the faces; a swipe down on 02..08
-##              returns to 01, none on 01; two fingers
+##   moving     (cb1) a side swipe turns the six faces' ring; IN from the top, OUT from the bottom;
+##              nothing else returns to 01; two fingers
 ##              pinching out on 01 open 08 and pinching in on 08 return to 01,
 ##              once per gesture; the wheel pushes once per 700 ms [18, 19, 25, 27]
 ##   seams      a drag that starts inside a face with pan() is that face's (the
@@ -367,7 +367,11 @@ func _test_touch() -> void:
 	cube.call("press", lp, 0)
 	cube.call("release", lp, 0)
 	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
-	check(li >= 0 and int(cube.call("link_at", lp)) == li and line.contains("⟷"), "touch: a link says its between (%s)" % line)
+	check(li >= 0 and int(cube.call("link_at", lp)) == -1 and not line.contains("⟷"), "(cb1) touch: on a face the large links give way to the face ring's hairlines, no link handle (%s)" % line)
+	var top: Vector2 = c + Geo.seat_point(7, Geo.face_ring_radius(float(cube.get("inner")) / float(s.get("u")))) * float(s.get("u"))
+	cube.call("press", top, 0)
+	cube.call("release", top, 0)
+	check(int(cube.call("seat_at", top)) == 7 and String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])), "(cb1) touch: a dot of the face ring is its seat and says its part")
 	# A point of the disc where the face has no target (the face's own drawing is another lane's).
 	var inside: Vector2 = c
 	for k in range(200):
@@ -381,7 +385,8 @@ func _test_touch() -> void:
 	var out: Vector2 = c + Geo.polar((float(cube.get("inner")) + float(L["needs"])) / 2.0, 22.5)
 	cube.call("press", out, 0)
 	cube.call("release", out, 0)
-	check(m.state == 1, "touch: outside the disc, on no seat or link, goes to 01 [26]")
+	check(m.state == 3, "(cb1) touch: outside the disc, on no seat, nothing: only OUT returns to 01")
+	_at(m, 1)
 	s.call("refresh", 2000)
 	var before: String = m.chat_line(Time.get_ticks_msec())["text"]
 	cube.call("press", lp, 0)
@@ -402,6 +407,13 @@ func _touch(cube: Control, i: int, at: Vector2, down: bool) -> void:
 	cube.call("_feed", e)
 
 
+func _swipe(cube: Control, at: Vector2, d: Vector2) -> void:
+	cube.call("press", at, 0)
+	cube.call("move", at + d * 0.3)
+	cube.call("move", at + d)
+	cube.call("release", at + d, 0)
+
+
 func _slide(cube: Control, i: int, at: Vector2) -> void:
 	var e: InputEventScreenDrag = InputEventScreenDrag.new()
 	e.index = i
@@ -417,35 +429,60 @@ func _test_moving() -> void:
 	s.call("refresh", 1000)
 	var c: Vector2 = cube.get("centre")
 	var p: Vector2 = c + Vector2(0, float(cube.get("inner")) + 25.0)
-	# (ds1, D107) No drag or swipe walks the faces: left, right and up leave 03 where it is.
-	for d: Vector2 in [Vector2(-30, 0), Vector2(-80, 0), Vector2(80, 0), Vector2(0, -80)]:
-		cube.call("press", p, 0)
-		cube.call("move", p + d * 0.3)
-		cube.call("move", p + d)
-		var held: bool = (cube.call("turn_now") as Dictionary).is_empty()
-		cube.call("release", p + d, 0)
-		m.turn_until_ms = 0
-		check(m.state == 3 and held and (cube.get("_follow") as Dictionary).is_empty(), "(ds1) moving: a drag %s on 03 turns nothing, 03 stays (%02d)" % [str(d), m.state])
+	# (cb1) The six faces' ring: Live 02, Connect 05, Learn 03, Teach 04, Share 06, Reflect 07.
+	var sz: Vector2 = cube.size
 	cube.call("press", p, 0)
-	cube.call("move", p + Vector2(0, 30))
-	cube.call("move", p + Vector2(0, 80))
-	cube.call("release", p + Vector2(0, 80), 0)
-	check(m.state == 1, "(ds1) moving: a swipe down on an open face returns to 01 (%02d)" % m.state)
+	cube.call("move", p + Vector2(-9, 0))
+	cube.call("release", p + Vector2(-30, 0), 0)
+	check(m.state == 3, "(cb1) moving: a short drag on 03 turns nothing (%02d)" % m.state)
+	_swipe(cube, p, Vector2(-80, 0))
+	check(m.state == 4, "(cb1) moving: a swipe left on 03 Learn turns to the ring's next, 04 Teach (%02d)" % m.state)
+	check(not (cube.call("turn_now") as Dictionary).is_empty(), "(cb1) moving: the turn is drawn")
+	m.turn_until_ms = 0
+	s.call("refresh", 1100)
+	_swipe(cube, p, Vector2(80, 0))
+	check(m.state == 3, "(cb1) moving: a swipe right on 04 turns back to 03 (%02d)" % m.state)
+	m.turn_until_ms = 0
+	s.call("refresh", 1150)
+	_swipe(cube, p, Vector2(0, -80))
+	check(m.state == 3, "(cb1) moving: a swipe up in the middle of the scene goes nowhere (%02d)" % m.state)
+	_swipe(cube, p, Vector2(0, 80))
+	check(m.state == 3, "(cb1) moving: a swipe down on a face goes nowhere (%02d)" % m.state)
+	var bottom: Vector2 = Vector2(c.x, sz.y - 4.0)
+	_swipe(cube, bottom, Vector2(0, -80))
+	check(m.state == 1, "(cb1) OUT: a swipe up from the bottom 15%% of the scene returns to 01 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	s.call("refresh", 1500)
-	cube.call("press", p, 0)
-	cube.call("move", p + Vector2(0, 80))
-	cube.call("release", p + Vector2(0, 80), 0)
-	check(m.state == 1 and not bool(m.config_mode), "(ds1) moving: 01 has no back: a swipe down there moves nothing (%02d)" % m.state)
+	_swipe(cube, p, Vector2(0, 80))
+	check(m.state == 1, "(cb1) moving: on 01 a swipe down in the middle goes nowhere (%02d)" % m.state)
+	_swipe(cube, Vector2(c.x, 4.0), Vector2(0, 80))
+	check(m.state == 3, "(cb1) IN: a swipe down from the top 15%% on 01 opens the last face used, 03 (%02d)" % m.state)
+	m.turn_until_ms = 0
+	m.go(1, 1550)
+	m.turn_until_ms = 0
+	s.call("refresh", 1550)
+	_swipe(cube, p, Vector2(-80, 0))
+	check(m.state == 7, "(cb1) moving: on 01 a swipe left turns in to the ring's last face, 07 (%02d)" % m.state)
+	m.turn_until_ms = 0
+	m.go(1, 1560)
+	m.turn_until_ms = 0
+	s.call("refresh", 1560)
+	_swipe(cube, p, Vector2(80, 0))
+	check(m.state == 2, "(cb1) moving: on 01 a swipe right turns in to the ring's first face, 02 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	m.go(8, 1600)
 	s.call("refresh", 1600)
 	m.turn_until_ms = 0
-	cube.call("press", p, 0)
-	cube.call("move", p + Vector2(0, 30))
-	cube.call("move", p + Vector2(0, 80))
-	cube.call("release", p + Vector2(0, 80), 0)
-	check(m.state == 1, "(ds1) moving: a swipe down on 08 returns to 01 (%02d)" % m.state)
+	_swipe(cube, p, Vector2(0, 80))
+	_swipe(cube, Vector2(c.x, sz.y - 4.0), Vector2(0, -80))
+	_swipe(cube, p, Vector2(-80, 0))
+	check(m.state == 8, "(cb1) moving: no swipe moves 08 (%02d)" % m.state)
+	var fresh = _model()
+	var s2: Control = _screen(fresh, phone)
+	var cube2: Control = s2.get("cube")
+	_swipe(cube2, Vector2(float(cube2.get("centre").x), 4.0), Vector2(0, 80))
+	check(fresh.state == 5, "(cb1) IN on a first run opens 05 Connect (%02d)" % fresh.state)
+	s2.free()
 	m.turn_until_ms = 0
 	m.go(1, 0)
 	s.call("refresh", 2000)
@@ -497,7 +534,8 @@ func _test_seams() -> void:
 		cube.call("press", c, 0)
 		cube.call("move", c + Vector2(-20, 0))
 		cube.call("release", c + Vector2(-70, 0), 0)
-		check(m.state == n and (cube.call("turn_now") as Dictionary).is_empty(), "(ds1) %02d centre outside the honeycomb: a side drag no longer turns the cube at %s" % [n, phone])
+		var nxt: int = 4 if n == 3 else 6
+		check(m.state == nxt, "(cb1) %02d centre outside the honeycomb: a swipe left turns the cube to the ring's next face %02d at %s" % [n, m.state, phone])
 		# No cells: the same annular start must fall through to a cube turn.
 		_at(m, n)
 		s.call("refresh", 2000)
@@ -506,7 +544,7 @@ func _test_seams() -> void:
 		cube.call("press", origin, 0)
 		cube.call("move", origin + Vector2(-20, 0))
 		cube.call("release", origin + Vector2(-70, 0), 0)
-		check(m.state == n, "(ds1) %02d empty honeycomb: the drag falls through and turns nothing at %s" % [n, phone])
+		check(m.state == nxt, "(cb1) %02d empty honeycomb: the drag falls through to the cube's turn (%02d) at %s" % [n, m.state, phone])
 		s.free()
 
 
@@ -543,28 +581,28 @@ func _test_live_seam() -> void:
 	cube.press(outside)
 	cube.move(outside + Vector2(20, 0))
 	cube.release(outside + Vector2(70, 0))
-	check(m.state == 2, "(ds1) 02 outside opened honeycomb: a side drag turns nothing %s" % phone)
+	check(m.state == 7, "(cb1) 02 outside opened honeycomb: a swipe right turns to the ring's one before, 07 %s" % phone)
 	_at(m, 2)
 	m.update({"addons": []}, 2000)
 	s.refresh(2000)
 	cube.press(c)
 	cube.move(c + Vector2(20, 0))
 	cube.release(c + Vector2(70, 0))
-	check(m.state == 2, "(ds1) 02 empty opened honeycomb: the drag turns nothing %s" % phone)
+	check(m.state == 7, "(cb1) 02 empty opened honeycomb: the swipe right turns to 07 %s" % phone)
 	_at(m, 2)
 	m.update({"addons": [{"id": "eye", "source": "sight", "on": true}]}, 2500)
 	s.refresh(2500)
 	cube.press(c)
 	cube.move(c + Vector2(20, 0))
 	cube.release(c + Vector2(70, 0))
-	check(m.state == 2 and f.offset == Vector2.ZERO, "(ds1) 02 fitting honeycomb has no pan extent and turns nothing %s" % phone)
+	check(m.state == 7 and f.offset == Vector2.ZERO, "(cb1) 02 fitting honeycomb has no pan extent: the swipe turns to 07 %s" % phone)
 	_at(m, 2)
 	m.face_tap({"do": "close_source"}, 3000)
 	s.refresh(3000)
 	cube.press(c)
 	cube.move(c + Vector2(20, 0))
 	cube.release(c + Vector2(70, 0))
-	check(m.state == 2, "(ds1) 02 closed honeycomb: a side drag turns nothing %s" % phone)
+	check(m.state == 7, "(cb1) 02 closed honeycomb: a swipe right turns to 07 %s" % phone)
 	s.free()
 
 func _test_reflect_join() -> void:

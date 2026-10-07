@@ -155,7 +155,8 @@ func _press_and_cancel() -> void:
 	m.turn_until_ms = 0
 	s.refresh(1000)
 	var cube: Control = s.cube
-	var seat: Vector2 = cube.centre + Frame.seat_point(7, float(cube.ring.r)) * s.u
+	# (cb1) On a face the seat is its dot on the face ring.
+	var seat: Vector2 = cube.centre + Frame.seat_point(7, Frame.face_ring_radius(cube.inner / s.u)) * s.u
 	s.press(cube.position + seat, 5000)
 	check(s.press_rect.has_area() and s.press_ms == 5000 and Kit.press_level(s.press_ms, 5000) == 1.0
 		and Kit.press_level(s.press_ms, 5060) > 0.0 and Kit.press_level(s.press_ms, 5120) == 0.0,

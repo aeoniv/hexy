@@ -120,7 +120,7 @@ func _initialize() -> void:
 				idle_struck += 1
 				if Shots.predict(w, g) != w:
 					idle_moves.append(Shots.wkey(w) + g)
-		# The tool's outside point, tapped for real on the cube, must bring 01 (and only on a face).
+		# The tool's outside point, tapped for real on the cube (cb1: it no longer brings 01).
 		if on_face:
 			faces_probed += 1
 			var o: Variant = tool_obj.call("_outside_point")
@@ -129,12 +129,13 @@ func _initialize() -> void:
 			else:
 				cube.call("press", o, NOW)
 				cube.call("release", o, NOW)
-				if m.state != 1:
+				# (cb1) Only OUT returns to 01: a tap there now leaves the face where it is.
+				if m.state != int(w[3]):
 					disagree.append("%s tap at %s left the model at %02d" % [Shots.wkey(w), str(o), m.state])
 	check(misplaced.is_empty(), "the probe puts a real model at each of the 96 places (%d misplaced: %s)" % [misplaced.size(), ", ".join(misplaced.slice(0, 3))])
 	check(swipes_seen > 0, "the probe saw bare space for a swipe somewhere (%d place x swipe pairs): it looks at a drawn screen, not at nothing" % swipes_seen)
 	check(faces_probed == places.size() / 4 and covered.is_empty(), "on all six faces, in every orientation, a bare point outside the face's disc exists (%d probed; none on %s)" % [faces_probed, str(covered)])
-	check(disagree.is_empty(), "the tool's outside point, tapped for real on the drawn screen, brings 01 on every face (%d differ: %s)" % [disagree.size(), ", ".join(disagree.slice(0, 3))])
+	check(disagree.is_empty(), "(cb1) the tool's outside point, tapped for real on the drawn screen, moves nothing on every face (%d differ: %s)" % [disagree.size(), ", ".join(disagree.slice(0, 3))])
 	check(other_on_faces.is_empty(), "on the six faces the screen blocks no finger gesture (%d blocked: %s)" % [other_on_faces.size(), ", ".join(other_on_faces.slice(0, 3))])
 	check(idle_moves.is_empty(), "the %d edges struck at 01 and 08 are gestures the model ignores there anyway (%d would move: %s)"
 		% [idle_struck, idle_moves.size(), ", ".join(idle_moves.slice(0, 3))])
