@@ -683,6 +683,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
+	_together_drops(now_ms)  # (mc1) the meeting and the chat together
 	_chips_tick = null  # (ch2) the chips are read again from this tick
 	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
@@ -993,6 +994,14 @@ func send(text: String, now_ms: int) -> bool:
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	open_chat(now_ms)  # (ch2) a typed line is a conversation: the chat fills the screen
+	if together_open():
+		# (mc1) The two people talk: the line goes to the other phone, Hexy
+		# listens (its model is not asked). A refusal (too long, too soon) is said.
+		var tr: Dictionary = act("together_chat", {"text": t})
+		if not bool(tr["ok"]):
+			say(String(tr["reason"]), now_ms)
+		typing = 0.0
+		return true
 	# (ch1) Asked of Hexy: its answer (or, with no model, its hexagram
 	# speech) comes back on the tick's chat.said; no echo. Still answering:
 	# the person's drop stays and the chat line says so.
@@ -1222,12 +1231,53 @@ func chips_now() -> Array:
 			if w is Dictionary and String((w as Dictionary).get("id", "")) != "":
 				var wid: String = String((w as Dictionary)["id"])
 				out.append({"key": "addon_install_accept:" + wid, "act": "addon_install_accept", "args": {"id": wid}, "label": "install"})
+	# (mc1) The meeting's one chip: a Hexy near asked about, no chat yet.
+	var tc: Dictionary = _dict("together_chat")
+	if tc.get("asking") == true and tc.get("peer") != null:
+		out.append({"key": "together_chat", "act": "together_chat", "args": {}, "label": "together"})
 	# A permission refused: only Android's page can give it back.
 	for v in _dict("permissions").values():
 		if v is String and String(v) == "denied":
 			out.append({"key": "open_settings", "act": "open_settings", "args": {}, "label": "open settings"})
 			break
+	if together_open():
+		# (mc1) While a chat together runs: leave, and what both can still do
+		# (the acts together started from here).
+		out = out.filter(func(c): return String(c.act) in ["leave", "act_start", "act_join"])
+		if not out.any(func(c): return String(c.act) == "leave"):
+			out.append({"key": "leave", "act": "leave", "args": {}, "label": "leave"})
 	return out
+
+
+# --- (mc1) the meeting and the chat together ------------------------------------------
+
+## A chat together runs (tick.together_chat.since_ms held).
+func together_open() -> bool:
+	return _dict("together_chat").get("since_ms") != null
+
+
+## The chat together's lines, each n once: the other person's on the left
+## with the name the person gave or "a Hexy near" under it; Hexy's (the ask,
+## open, leave, ended) as its own bubbles. The person's own lines are already
+## on the right (send()).
+var _tc_seen: int = 0
+
+
+func _together_drops(now_ms: int) -> void:
+	var lines: Variant = _dict("together_chat").get("lines")
+	if not lines is Array:
+		return
+	for l: Variant in lines:
+		if not l is Dictionary or int((l as Dictionary).get("n", 0)) <= _tc_seen:
+			continue
+		var ld: Dictionary = l
+		_tc_seen = int(ld.n)
+		match String(ld.get("side", "")):
+			"them":
+				_append_drop({"kind": "line", "text": String(ld.text), "buttons": [],
+					"sub": [String(ld.get("who", "a Hexy near"))]}, now_ms)
+			"hexy":
+				say(String(ld.text), now_ms)
 
 
 ## (cr2) The motion sense read within the last second: the tick's body signal

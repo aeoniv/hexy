@@ -58,6 +58,9 @@ signal linked(who: String)
 ## (B6) What a directly linked Hexy sent for the linking exchange.
 signal history_heard(who: String, items: Array)
 signal wallet_heard(who: String, msg: Dictionary)
+## (mc1) A chat message a directly linked Hexy sent to this phone (unchecked
+## here: Mesh.chat_heard is the checked one).
+signal chat_heard(who: String, msg: Dictionary)
 
 const IdentityScript := preload("res://scripts/logic/mesh/identity.gd")
 const HexyMsgScript := preload("res://scripts/logic/floor/msg.gd")
@@ -133,6 +136,8 @@ const FIGURE_TTL := EventEnvelope.HOP_LIMIT
 ## (B6) The linking exchange: one link, never relayed.
 const WIRE_KIND_HISTORY := "wmn6hist"
 const WIRE_KIND_WALLET := "wmn6wallet"
+## (mc1) The chat together: one link, never relayed, like the history.
+const WIRE_KIND_CHAT := "wmn6chat"
 ## The most skill names a figure carries, and the longest name.
 const MAX_SKILLS := 16
 const MAX_SKILL_NAME := 64
@@ -504,7 +509,7 @@ func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String
 	if kind == WIRE_KIND_SKILL:
 		ingest_skill(src, body)
 		return
-	if kind == WIRE_KIND_HISTORY or kind == WIRE_KIND_WALLET:
+	if kind == WIRE_KIND_HISTORY or kind == WIRE_KIND_WALLET or kind == WIRE_KIND_CHAT:
 		_take_linking(src, kind, body)
 		return
 	if kind != WIRE_KIND:
@@ -1148,6 +1153,11 @@ func send_wallet(to: String, msg: Dictionary) -> bool:
 	return _send_linking(to, WIRE_KIND_WALLET, {"to": to, "msg": msg})
 
 
+## (mc1) One chat message ({"text"} or {"op"}) for one Hexy linked directly.
+func send_chat(to: String, msg: Dictionary) -> bool:
+	return _send_linking(to, WIRE_KIND_CHAT, {"to": to, "msg": msg})
+
+
 func _send_linking(to: String, kind: String, body: Dictionary) -> bool:
 	if not _started or fabric == null or not fabric.direct_ids().has(to):
 		return false
@@ -1161,6 +1171,8 @@ func _take_linking(src: String, kind: String, body: Dictionary) -> void:
 		history_heard.emit(src, (body["items"] as Array).duplicate(true))
 	elif kind == WIRE_KIND_WALLET and body.get("msg") is Dictionary:
 		wallet_heard.emit(src, (body["msg"] as Dictionary).duplicate(true))
+	elif kind == WIRE_KIND_CHAT and body.get("msg") is Dictionary:
+		chat_heard.emit(src, (body["msg"] as Dictionary).duplicate(true))
 
 
 ## -- SHAPES ------------------------------------------------------------------

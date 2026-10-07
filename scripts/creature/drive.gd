@@ -19,6 +19,10 @@ extends RefCounted
 ##                                                  (hud3.gd 128); steps.last is ms on the one clock
 ##                                                  (senses.gd 612-615: Clock.the().ticks_ms(), the
 ##                                                  ring's clock), null past the 10 s window (steps.gd 126-131)
+##   (mc1) lean_bearing (port only)                  together_chat.bearing: the angle 05's glance draws the
+##                                                  Hexy near at (degrees clockwise from the top); the body
+##                                                  leans toward it, BEARING_LEAN of a full tilt, added to
+##                                                  the phone's tilt and the sum bounded to one g
 ##   is_thinking    (app.gd 1790-1794)              chat.answering
 ##   State (hexy_character_3d.gd 36: default IDLE; set only by the sheet's buttons,
 ##          hexy_character_sheet.gd 239-242, so the original has no thresholds):
@@ -42,6 +46,35 @@ const WALK_CADENCE: float = 2.4 * 2.0 * 60.0
 const STARTLE_CUT: float = 0.001
 ## The port's own line threshold (lines.gd OPEN): SLEEP needs calm on, arousal off.
 const LINE_OPEN: float = 0.5
+## (mc1) The bearing lean: a fraction of the full tilt (the body's own lean
+## reads gravity / 9.81, clamped to 1), and the bound of tilt plus bearing.
+const BEARING_LEAN: float = 0.35
+const G: float = 9.81
+
+
+## (mc1) The tick's lean bearing (degrees) or null: the Hexy asked about or chatted with.
+static func lean_bearing(tick: Dictionary) -> Variant:
+	var tc: Variant = tick.get("together_chat")
+	if not tc is Dictionary:
+		return null
+	var b: Variant = (tc as Dictionary).get("bearing")
+	if not (b is float or b is int) or not is_finite(float(b)):
+		return null
+	if (tc as Dictionary).get("since_ms") == null and (tc as Dictionary).get("asking") != true:
+		return null
+	return float(b)
+
+
+## (mc1) The tilt and the bearing lean added, bounded: the gravity the body
+## reads. Null only when neither is held. Across x (right) and z (toward the top).
+static func leaned(grav: Variant, bearing: Variant) -> Variant:
+	if bearing == null:
+		return grav if grav is Vector3 else null
+	var g: Vector3 = grav if grav is Vector3 else Vector3.ZERO
+	var r: float = deg_to_rad(float(bearing))
+	var flat: Vector2 = Vector2(g.x, g.z) + Vector2(sin(r), -cos(r)) * BEARING_LEAN * G
+	flat = flat.limit_length(G)
+	return Vector3(flat.x, g.y, flat.y)
 
 
 ## The six struts: on/off for a line some act has fed, else null (a seeded,
@@ -94,7 +127,8 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 		"calm": calm,
 		"curl": curl,
 		"heading": deg_to_rad(float(heading)) if (heading is float or heading is int) else null,
-		"gravity": grav if grav is Vector3 else null,
+		"gravity": leaned(grav, lean_bearing(tick)),
+		"lean_bearing": lean_bearing(tick),
 		"dwell": dwell,
 		"thinking": bool(chat.get("answering", false)),
 		"state": state_of(walking, curl, calm, oa),

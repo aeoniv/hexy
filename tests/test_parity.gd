@@ -365,6 +365,9 @@ const OWN: PackedStringArray = [
 	"res://tests/voice/test_thought_drive.gd",
 	# (ad2) an add-on installed from a file and from a Hexy near
 	"res://tests/integration/test_addon_share.gd",
+	# (mc1) the meeting and the chat together
+	"res://tests/mesh/test_mesh_chat.gd",
+	"res://tests/creature/test_bearing_lean.gd",
 ]
 
 var failed: bool = false
