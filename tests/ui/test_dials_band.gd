@@ -7,7 +7,14 @@ extends SceneTree
 ##   touch     a dial shows its six values and says its live reading in the
 ##             chat; an arc while they show names its reading
 ##   all       the dials stay in every state; 07 keeps its figure distances
-##   no text   no number, mark or word drawn on a ring
+##   no text   no number or word drawn on a ring but the touched values
+##   (vs1) line     under each dial its figure's "#n Name" (Human X, World the
+##                  hour's figure, Hexy the present period's lived figure)
+##   (vs1) scrub    a drag turns the wheel: Human and Hexy back over today's
+##                  periods, World ahead over the forecast; the line follows,
+##                  release snaps it home and taps nothing
+##   (vs1) stations six readings on stations 5 6 7 1 2 3, the live one at 0
+##   (vs1) cost     a tick that changes nothing does not redraw
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Band = preload("res://ui/dials_band.gd")
@@ -23,6 +30,9 @@ func _initialize() -> void:
 	_touch()
 	_states()
 	_no_text()
+	_lines()
+	_scrub()
+	_stations()
 	quit(1 if failed else 0)
 
 
@@ -129,18 +139,92 @@ func _states() -> void:
 func _no_text() -> void:
 	var src: String = FileAccess.get_file_as_string("res://ui/dials_band.gd")
 	var body: String = src.substr(src.find("func _draw"))
-	check(not body.contains("\"—\"") and not body.contains("str(n)") and not body.contains("marks") and body.count("text_") == 1,
-		"no text: nothing written on a ring but the touched values")
-	# (ui1) No word under a dial: no draw_string in the band, labels_drawn() 0 after a draw.
+	check(not body.contains("\"—\"") and not body.contains("str(n)") and not body.contains("marks") and body.count("text_") == 2,
+		"no text: nothing written on a ring but the touched values, and the one line under it (vs1)")
 	check(not src.contains("draw_string("), "ui1: no draw_string call in the dials band")
 	var b = Band.new()
 	b.size = Vector2(412, 88)
 	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, false)
-	check(b.labels_drawn() == 0, "ui1: no label drawn under the dials")
+	check(b.line_now(0) == "" and b.line_now(2) == "" and b.line_now(1) == ScreenModel.figure_line(7),
+		"vs1: a dial whose figure is not held has no line; World reads the hour's figure (%s)" % b.line_now(1))
+	var lr: Rect2 = b.label_rect(1)
+	check(lr.size.x > 0.0 and lr.end.y <= 88.0 and lr.position.y > b.centre(1).y + b.ring_px() / 2.0,
+		"vs1: the line sits under its dial inside the 88 px band (%s)" % lr)
 	check(is_equal_approx(b.gear_centre().y, b.centre(0).y), "ui1: the gear on the dials' centre line")
 	check(int(b.handle().get("mode")) != 0, "ui1: the gear dim (its rim) while 08 is closed")
 	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, true)
 	check(int(b.handle().get("mode")) == 0, "ui1: the gear lit (filled) while 08 is open")
+	b.free()
+
+
+## A tick with the three figures and both roads.
+func _figures() -> Dictionary:
+	var t: Dictionary = _tick(0.9)
+	t["X"] = 63
+	t["periods"] = {"present": 2, "lived": [{"figure": 1}, {"figure": 2}, {"figure": 3}, null, null, null, null, null, null, null, null, null]}
+	t["forecast"] = {"periods": [{"figure": 10}, {"figure": 11}, null, {"figure": 13}]}
+	return t
+
+
+func _lines() -> void:
+	var dv: Array = _model(_figures(), 0).dials_view()
+	check(dv[0]["line"] == ScreenModel.figure_line(63) and dv[1]["line"] == ScreenModel.figure_line(7) and dv[2]["line"] == ScreenModel.figure_line(3),
+		"lines: Human the lines' figure, World the hour's, Hexy the present period's (%s | %s | %s)" % [dv[0].line, dv[1].line, dv[2].line])
+	check(ScreenModel.figure_line(63) == "#1 The Creative" or ScreenModel.figure_line(63).begins_with("#1 "), "lines: #n and the King Wen name (%s)" % ScreenModel.figure_line(63))
+	check(dv[0]["road_bits"].slice(0, 4) == [1, 2, 3, null] and dv[1]["road_bits"].slice(0, 4) == [10, 11, null, 13] and dv[0]["now"] == 2 and dv[1]["way"] == "ahead",
+		"lines: the roads (today's lived periods back from the present; the forecast ahead)")
+	var m7 = _model(_figures(), 0)
+	m7.state = 7
+	check(m7.dials_view()[1]["line"] == ScreenModel.figure_line(7), "lines: 07's dials carry the same lines")
+
+
+## Turn dial i's wheel by `deg` (clockwise positive) from its rim, in 10-degree moves.
+func _turn(b: Control, i: int, deg: float) -> void:
+	var c: Vector2 = b.centre(i)
+	var r: float = b.ring_px() * 0.45
+	b.press(c + Vector2.from_angle(deg_to_rad(-90.0)) * r, 0)
+	var n: int = int(absf(deg) / 10.0)
+	for k in range(1, n + 1):
+		b.drag(c + Vector2.from_angle(deg_to_rad(-90.0 + signf(deg) * 10.0 * k)) * r)
+
+
+func _scrub() -> void:
+	var m = _model(_figures(), 0)
+	var b: Control = Band.new()
+	b.size = Vector2(412, 88)
+	var said: Array = []
+	b.on_gesture = func(kind: String, arg: Variant) -> void: said.append([kind, arg])
+	b.show_view(m.dials_view(), 1.0, false)
+	_turn(b, 0, -60.0)
+	check(b.road_index(0) == 0 and b.line_now(0) == ScreenModel.figure_line(1), "scrub: Human turned back two periods reads the first period (%s)" % b.line_now(0))
+	b.release(0, b.centre(0))
+	check(not said.any(func(s): return s[0] == "dial"), "scrub: the release taps nothing")
+	b.advance(1.0)
+	check(b.wheel[0] == 0.0 and b.line_now(0) == ScreenModel.figure_line(63), "scrub: let go, the wheel snaps home and the line is the dial's again")
+	_turn(b, 1, 60.0)
+	check(b.line_now(1) == ScreenModel.figure_line(11), "scrub: World turned ahead two periods reads the forecast's second (%s)" % b.line_now(1))
+	_turn(b, 1, 30.0)
+	b.release(0)
+	said.clear()
+	_turn(b, 2, -30.0)
+	var last: Dictionary = said[-1][1] if not said.is_empty() else {}
+	check(said.size() > 0 and said[-1][0] == "dial_scrub" and int(last.get("dial", -1)) == 2 and last.get("bits") == 2 and bool(last.get("on")),
+		"scrub: Hexy hands the shell the period's figure to pose the creature (%s)" % str(last))
+	b.release(0)
+	check(said[-1][0] == "dial_scrub" and said[-1][1]["bits"] == null and not bool(said[-1][1]["on"]), "scrub: the release lets the creature go")
+	b.free()
+
+
+func _stations() -> void:
+	check([0, 1, 2, 3, 4, 5].map(func(s): return int(round(Band.arc_mid(s)))) == [135, 180, 225, 315, 0, 45],
+		"stations: the six readings on stations 5 6 7 1 2 3 (the needle's targets)")
+	var m = _model(_tick(0.9), 0)
+	var b: Control = Band.new()
+	b.size = Vector2(412, 88)
+	b.show_view(m.dials_view(), 1.0, false)
+	var before: int = b.draw_asks
+	b.show_view(m.dials_view(), 1.0, false)
+	check(b.draw_asks == before, "cost: an unchanged view queues no draw")
 	b.free()
 
 

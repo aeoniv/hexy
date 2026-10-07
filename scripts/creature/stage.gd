@@ -14,6 +14,22 @@ var field: Rect2 = Rect2(0, 0, 256, 256)
 ## The moving line of the last drive (-1 none): a change to a line flares.
 var last_moving: int = -1
 var last_signature: Array = []
+## (vs1) The retired framing (D:/GitHub/hexy glass/hud3.gd:96-106, 1351-1365):
+## the solid comes out CREATURE_FILL x 0.5704 of the BODY band's short side,
+## its rim 0.92 of it (body_dial_2d.gd:59): 0.9 x 0.5704 / 0.92 = 0.558 of
+## the dial's diameter; measured on a22-prev.png 275 / 544 px = 0.51. Here the
+## dial is the creature circle the field is inscribed in (diameter = the
+## field's side x sqrt 2), and the body's larger extent is the solid.
+const DIAL_FILL: float = 0.9 * 0.5704 / 0.92
+## (vs1) The Hexy dial's scrub: the figure a finger holds on the creature's
+## day (null: the tick's own drive), and the orbit it turns the creature by
+## (the retired dial drag, hud3.gd:1203 ball.rotate_y(delta * 2)), easing
+## home at the retired dial's rate (body_dial_2d.gd:51) once let go.
+var scrub_bits: Variant = null
+var orbit_to: float = 0.0
+var _last_drive: Dictionary = {}
+const ORBIT_GAIN: float = 2.0
+const ORBIT_RATE: float = 12.0
 
 
 func _init() -> void:
@@ -70,7 +86,9 @@ func set_corners(lit: Array) -> void:
 
 
 ## One tick's drive (scripts/creature/drive.gd) handed to the parts.
-func drive(d: Dictionary) -> void:
+func drive(tick_drive: Dictionary) -> void:
+	_last_drive = tick_drive
+	var d: Dictionary = Drive.scrubbed(tick_drive, scrub_bits)
 	var brain: Node3D = creature.body.brain
 	brain.set_drive(d.get("octopamine"), float(d.get("curl", 0.0)), int(d.get("moving", -1)), bool(d.get("thinking", false)))
 	brain.set_lines(d.get("lines", []) as Array)
@@ -101,6 +119,26 @@ func drive(d: Dictionary) -> void:
 ## line, the gait, thinking, the levels and curl to a fiftieth, the gravity to
 ## half a m/s^2, the dwell to a tenth. The heading is not in it (the brain
 ## turns to it on its own) .
+## (vs1) The Hexy dial's scrub: hold `bits` (a figure of the creature's day;
+## null lets go) and turn the creature by `turn` radians of the wheel; the
+## drive is applied again at once so the pose follows the finger live.
+func scrub(bits: Variant, turn: float) -> void:
+	scrub_bits = bits
+	orbit_to = turn * ORBIT_GAIN if bits != null or turn != 0.0 else 0.0
+	if not _last_drive.is_empty() or bits != null:
+		drive(_last_drive)
+	set_process(true)
+
+
+## The orbit eases toward orbit_to (home is 0); at rest nothing runs.
+func _process(delta: float) -> void:
+	var y: float = creature.rotation.y
+	if is_equal_approx(y, orbit_to):
+		set_process(false)
+		return
+	creature.rotation.y = orbit_to if absf(y - orbit_to) < 0.001 else lerpf(y, orbit_to, minf(1.0, delta * ORBIT_RATE))
+
+
 static func signature(d: Dictionary) -> Array:
 	var q: Callable = func(v: Variant, step: float) -> Variant:
 		return roundi(float(v) / step) if (v is float or v is int) else null
@@ -124,8 +162,10 @@ func frame() -> void:
 	var bounds: AABB = creature.body.visible_bounds()
 	var mid: Vector3 = bounds.get_center()
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
-	# Source's perspective solution, with depth allowance for the whole cluster.
-	var per_pixel: float = maxf(bounds.size.x / maxf(1, field.size.x * 0.9), bounds.size.y / maxf(1, field.size.y * 0.9))
+	# (vs1) The retired framing: the solid's larger extent is DIAL_FILL of the
+	# creature circle's diameter (field side x sqrt 2), never past the field.
+	var want: float = minf(DIAL_FILL * minf(field.size.x, field.size.y) * sqrt(2.0), 0.9 * minf(field.size.x, field.size.y))
+	var per_pixel: float = maxf(bounds.size.x, bounds.size.y) / maxf(1.0, want)
 	var z: float = per_pixel * size.y / (2.0 * tangent) + bounds.size.z * 0.5
 	var world_per_px: float = 2.0 * tangent * z / size.y
 	var screen_mid: Vector2 = field.get_center()
