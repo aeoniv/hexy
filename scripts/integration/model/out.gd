@@ -81,7 +81,7 @@ const COUNT_MAX: int = 16
 ## Teaching (out.ts TEACHING, learned): the four touches, the sentence each says once.
 const TEACHING: PackedStringArray = ["pinch", "swipe", "seat", "dial"]
 const TEACHING_LINES: Dictionary = {
-	"pinch": "Pinch moves in and out.", "swipe": "The gear opens the map; a swipe down returns to Hexy.",
+	"pinch": "Pinch moves in and out.", "swipe": "Swipe sideways turns the cube; down from the top goes in, up from the bottom comes out.",
 	"seat": "A seat reads the human and Hexy senses.", "dial": "A dial reads the distance between two figures.",
 }
 const TEACHING_KEY: String = "teaching"

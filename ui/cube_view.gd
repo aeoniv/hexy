@@ -28,17 +28,29 @@ extends Control
 ## on the side the push brings in (engine.ts showFaces), the pair turned by the
 ## quarter turn's fraction about the view axis, perspective 1400 at the centre;
 ## each face masked as at rest.
-## MOVING (ds1, D107: the offer is the way in): no drag or swipe walks the
-## faces; a face opens from a chip's jump (the model's go), 08 from the gear.
-## A swipe down of 40 px or more on an open face (02..08) is the jump back to
-## 01; 01 has no back. The turn a jump starts is still drawn (springs are kept
-## for a turn some caller starts). Two fingers pinching: out on 01 opens 08,
-## in on 08 returns to 01, once per gesture (ctrl + wheel on a desktop). The
-## wheel pushes a quarter at a time, 700 ms apart (desktop only).
-## TOUCH (ui/gestures.gd, no hold, no double tap): a tap on a seat or a link
-## (not on 01) is the frame's; inside the face: its own target, else its card
-## (01: a strut says its line, a tip stops the tap, elsewhere the ask);
-## outside the face, not on a seat or a link: 01. A drag that starts inside a
+## MOVING (cb1, D120/D122): the cube has six faces on one ring, in the owner's
+## order FACE_RING: Live 02, Connect 05, Learn 03, Teach 04, Share 06, Reflect 07
+## (the model's states keep their numbers; 01 is home, 08 the gear's panel).
+## A horizontal swipe (40 px or more) on an open face turns the cube to the
+## ring's next face (left) or the one before (right), drawn the way the finger
+## went; on 01 a swipe left turns in to the ring's last face (Reflect), a swipe
+## right to its first (Live). IN: a swipe down that starts in the top EDGE_BAND
+## of the scene, on 01, opens the last face used (first run: Connect). OUT: a
+## swipe up that starts in the bottom EDGE_BAND, on any face, returns to 01.
+## Nothing else returns home (the pinch stays: out on 01 opens 08, in on 08
+## returns to 01, once per gesture; ctrl + wheel on a desktop). 08 opens from
+## the gear and closes to where it came from; no swipe moves it. Chip jumps and
+## the blip tap stay. The wheel pushes a quarter at a time, 700 ms apart
+## (desktop only).
+## THE RING STANDARD (cb1, D124): on 02..07 the frame's large seats and links
+## are not drawn; every face carries the same small ring of the eight parts
+## and twelve links at its edge (frame_geometry.face_ring), from the model's
+## frame_view seats and links. 01 draws no such ring.
+## TOUCH (ui/gestures.gd, no hold, no double tap): a tap on a seat (on 02..07
+## its face ring dot) or a link (only where the large frame shows) is the
+## frame's; inside the face: its own target, else its card (01: a strut says
+## its line, a tip stops the tap, elsewhere the ask); outside the face, not on
+## a seat: nothing (cb1). A drag that starts inside a
 ## face with a `pan(r)` that takes it pans that face; one on a face target is
 ## ignored; one on a scrolling face scrolls; any other turns the cube.
 
@@ -64,6 +76,14 @@ const REFLECT_SIDE: float = 388.0
 const REFLECT_PAD: float = 24.0
 ## A wheel turn holds the next off this long (engine.ts wheelUntil).
 const WHEEL_HOLD_MS: int = 700
+## (cb1) The six faces' ring, in the owner's order: Live, Connect, Learn, Teach, Share, Reflect.
+const FACE_RING: Array[int] = [2, 5, 3, 4, 6, 7]
+## (cb1) The first face IN opens before any face was used: Connect.
+const FIRST_FACE: int = 5
+## (cb1) The scene's top / bottom band where IN / OUT start: 15 % of its height.
+const EDGE_BAND: float = 0.15
+## (cb1) A face ring dot's touch target (CSS px across, the 48 dp rule), centred on the dot.
+const FACE_SEAT_TOUCH: float = 48.0
 
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
@@ -88,6 +108,10 @@ var core_view: Dictionary = {}
 var creature_stage: SubViewport = null
 var rings_layer: Control = null
 var content_layer: Control = null
+## (cb1) The face ring, drawn over the face.
+var face_ring_layer: Control = null
+## (cb1) The last face (02..07) that was open: where IN goes.
+var last_face: int = FIRST_FACE
 var gestures: RefCounted = Gestures.new()
 ## The frame view drawn now (the model's frame_view + layout).
 var frame: Dictionary = {}
@@ -124,6 +148,11 @@ func _init() -> void:
 	content_layer.material = mat
 	content_layer.draw.connect(_draw_content)
 	add_child(content_layer)
+	face_ring_layer = Control.new()
+	face_ring_layer.name = "FaceRing"
+	face_ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	face_ring_layer.draw.connect(_draw_face_ring)
+	add_child(face_ring_layer)
 	core_face = CoreFace.new()
 	core_face.name = "Core"
 	core_face.visible = false
@@ -152,7 +181,7 @@ static func masked(st: int) -> bool:
 
 
 func layout_scene() -> void:
-	for l: Control in [rings_layer, content_layer]:
+	for l: Control in [rings_layer, content_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
 	centre = size / 2.0
@@ -174,6 +203,7 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	if st >= 2 and st <= 7:
 		face = _build(st)
 		face_state = st
+		last_face = st
 	core_view = model.call("face_view", 1)
 	core_face.position = face_square(1).position
 	core_face.size = face_square(1).size
@@ -240,6 +270,7 @@ func animate(now: int) -> void:
 	queue_redraw()
 	rings_layer.queue_redraw()
 	content_layer.queue_redraw()
+	face_ring_layer.queue_redraw()
 
 
 ## The turn drawn now: the model's; else the one a finger holds or springs
@@ -267,7 +298,19 @@ func turn_now() -> Dictionary:
 
 ## The seat (0..7) whose touch target holds p, or -1 (only where the ring of 8 shows).
 func seat_at(p: Vector2) -> int:
-	if ring.is_empty() or not _shows("parts"):
+	if ring.is_empty():
+		return -1
+	# (cb1) On 02..07 a seat is its dot on the face ring, a FACE_SEAT_TOUCH target.
+	if model != null and is_face_state(int(model.get("state"))):
+		# The face's own target under p wins over a dot's square (both may reach the rim).
+		if not face_action_at(p).is_empty():
+			return -1
+		var fr: float = FrameGeometry.face_ring_radius(inner / u)
+		for seat in FrameGeometry.SEAT_ORDER:
+			if (p - centre).distance_to(FrameGeometry.seat_point(seat, fr) * u) <= FACE_SEAT_TOUCH / 2.0 * u:
+				return seat
+		return -1
+	if not _shows("parts"):
 		return -1
 	return FrameGeometry.seat_at((p - centre) / u, ring)
 
@@ -277,8 +320,9 @@ func seat_at(p: Vector2) -> int:
 func handle_rect_at(p: Vector2) -> Rect2:
 	var s: int = seat_at(p)
 	if s >= 0:
-		var c: Vector2 = centre + FrameGeometry.seat_point(s, float(ring["r"])) * u
-		var d: float = maxf(float(ring.get("node_px", FrameGeometry.NODE_PX)), float(ring.get("touch", 0.0))) * u
+		var on_face: bool = model != null and is_face_state(int(model.get("state")))
+		var c: Vector2 = centre + FrameGeometry.seat_point(s, FrameGeometry.face_ring_radius(inner / u) if on_face else float(ring["r"])) * u
+		var d: float = (FACE_SEAT_TOUCH if on_face else maxf(float(ring.get("node_px", FrameGeometry.NODE_PX)), float(ring.get("touch", 0.0)))) * u
 		return Rect2(c - Vector2(d, d) / 2.0, Vector2(d, d))
 	if model != null and face != null and in_face(p):
 		var st: int = int(model.get("state"))
@@ -297,7 +341,24 @@ func link_at(p: Vector2) -> int:
 
 
 func _shows(k: String) -> bool:
+	# (cb1) On 02..07 the parts are the face ring's small dots, not touch seats.
+	if k == "parts" and model != null and is_face_state(int(model.get("state"))):
+		return false
 	return bool((frame.get("show", {}) as Dictionary).get(k, false))
+
+
+## (cb1) One of the six faces (02..07).
+static func is_face_state(st: int) -> bool:
+	return st >= 2 and st <= 7
+
+
+## (cb1) The face `by` steps along the ring from face `st` (+1 next, -1 before);
+## from 01 (or 08): +1 the ring's last face, -1 its first.
+static func ring_step(st: int, by: int) -> int:
+	var i: int = FACE_RING.find(st)
+	if i < 0:
+		return FACE_RING[FACE_RING.size() - 1] if by > 0 else FACE_RING[0]
+	return FACE_RING[posmod(i + by, FACE_RING.size())]
 
 
 ## Inside the face of the state (the disc on 01..06, the square on 07).
@@ -344,6 +405,9 @@ func element_rects() -> Array[Rect2]:
 	if _shows("hours"):
 		var r: float = (float(ring["hours"]) + Kit.W_HOUR / 2.0) * u
 		out.append(Rect2(centre - Vector2(r, r), Vector2(r, r) * 2.0))
+	if model != null and is_face_state(int(model.get("state"))) and not frame.is_empty():
+		var fr: float = (FrameGeometry.face_ring_radius(inner / u) + FrameGeometry.FACE_RING_DOT) * u
+		out.append(Rect2(centre - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 	if _shows("parts"):
 		for seat in range(8):
 			var c: Vector2 = centre + FrameGeometry.seat_point(seat, float(ring["r"])) * u
@@ -476,13 +540,30 @@ func _swipe(r: Dictionary, _now: int) -> void:
 			if absf(d.y) >= absf(d.x):
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 		_:
-			# (ds1, D107) No swipe between faces (a face opens from a chip's jump,
-			# 08 from the gear): a swipe down on an open face (02..08) is the way
-			# back to 01, by the jump road; 01 has no back; anything else is no move.
 			_follow = {}
-			var dd: Vector2 = r["delta"]
-			if int(model.get("state")) != 1 and dd.y > absf(dd.x) and dd.y >= ScreenModel.SWIPE_PX * u:
-				_emit("face", {"do": "jump", "n": 1})
+			_ring_swipe(r)
+
+
+## (cb1) A swipe that is the cube's (see MOVING in the header).
+func _ring_swipe(r: Dictionary) -> void:
+	var st: int = int(model.get("state"))
+	var dd: Vector2 = r["delta"]
+	var o: Vector2 = r.get("origin", r["pos"])
+	var least: float = ScreenModel.SWIPE_PX * u
+	if st == 8 or bool(model.call("turning", Clock.now_ms())):
+		return
+	if absf(dd.x) > absf(dd.y):
+		if absf(dd.x) < least:
+			return
+		var dir: String = "left" if dd.x < 0.0 else "right"
+		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir])
+		return
+	if absf(dd.y) < least:
+		return
+	if st == 1 and dd.y > 0.0 and o.y <= size.y * EDGE_BAND:
+		_emit("face", {"do": "jump", "n": last_face})
+	elif is_face_state(st) and dd.y < 0.0 and o.y >= size.y * (1.0 - EDGE_BAND):
+		_emit("face", {"do": "jump", "n": 1})
 
 
 ## A drag let go short of a quarter: it springs back from where it was.
@@ -609,7 +690,7 @@ func tap(p: Vector2) -> void:
 		if not blip.is_empty():
 			_emit("face", blip)
 		return
-	_emit("centre", null)
+	# (cb1) Outside a face's disc, on no seat: nothing (only OUT returns to 01).
 
 
 func _emit(kind: String, arg: Variant) -> void:
@@ -730,8 +811,32 @@ func _draw_rings() -> void:
 	if model == null or ring.is_empty() or frame.is_empty():
 		return
 	rings_layer.draw_set_transform(centre, 0.0, Vector2(u, u))
-	FrameRings.draw(rings_layer, frame)
+	var fv: Dictionary = frame
+	if is_face_state(int(model.get("state"))):
+		# (cb1) The large seats and links give way to the face ring.
+		fv = frame.duplicate()
+		var sh: Dictionary = (frame.get("show", {}) as Dictionary).duplicate()
+		sh["parts"] = false
+		fv["show"] = sh
+	FrameRings.draw(rings_layer, fv)
 	rings_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+
+
+## (cb1) The one ring standard over the face (02..07), the same on all six.
+func _draw_face_ring() -> void:
+	if model == null or frame.is_empty() or bool(model.get("config_mode")):
+		return
+	if not is_face_state(int(model.get("state"))):
+		return
+	for op: Dictionary in FrameGeometry.face_ring(inner / u, frame.get("seats"), frame.get("links"), u):
+		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
+		match String(op["op"]):
+			"circle":
+				face_ring_layer.draw_arc(centre + Vector2(op["c"]), float(op["r"]), 0.0, TAU, 96, c, float(op["width"]), true)
+			"line":
+				face_ring_layer.draw_line(centre + Vector2(op["a"]), centre + Vector2(op["b"]), c, float(op["width"]), true)
+			"disc":
+				face_ring_layer.draw_circle(centre + Vector2(op["c"]), float(op["r"]), c)
 
 
 ## The face of the state at rest, or the two faces of a turn.

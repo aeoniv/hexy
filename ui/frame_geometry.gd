@@ -498,3 +498,56 @@ static func link_at(p: Vector2, layout: Dictionary) -> int:
 				best_d = d
 				best = i
 	return best
+
+
+# --- (cb1, D124) the one ring standard of the six faces --------------------------------
+
+## Every face (02..07) draws the same ring of its parts at the face's edge: one
+## thin circle (0.5 dp, the faint weight of vs2's rings), the eight seats as
+## 3 dp dots on it, the twelve links as hairlines between them. No label, no
+## larger mark. 01 draws none (the BODY rim with its blips is 01's mark).
+const FACE_RING_STROKE: float = 0.5
+const FACE_RING_DOT: float = 3.0
+const FACE_RING_HAIR: float = 0.5
+## The circle and an unlit link's alpha (vs2's FAINT_A); a lit link and a
+## present seat draw at full alpha, a dim seat at half, an absent one faint.
+const FACE_RING_FAINT: float = 0.18
+
+
+## The ring's radius for a face disc of radius `inner` (CSS px): its edge, less
+## half a dot so the dots stay inside the disc's mask.
+static func face_ring_radius(inner: float) -> float:
+	return inner - FACE_RING_DOT / 2.0
+
+
+## The ring's drawing plan, relative to its centre, at `u` px per CSS px:
+## {op "circle" | "line" | "disc", ...} back to front. `seats` (by seat index
+## 0..7: {state, alpha}) and `links` (seat_links() order: {on, shine}) are the
+## model's frame_view values, the same on every face; an absent value draws faint.
+static func face_ring(inner: float, seats: Variant, links: Variant, u: float = 1.0) -> Array[Dictionary]:
+	var ops: Array[Dictionary] = []
+	var r: float = face_ring_radius(inner)
+	if r <= 0.0:
+		return ops
+	ops.append({"op": "circle", "tag": "ring", "c": Vector2.ZERO, "r": r * u, "width": FACE_RING_STROKE * u, "alpha": FACE_RING_FAINT})
+	var all: Array[Dictionary] = seat_links()
+	for i in range(all.size()):
+		var st: Dictionary = {}
+		if links is Array and i < (links as Array).size() and (links as Array)[i] is Dictionary:
+			st = (links as Array)[i]
+		var lit: bool = bool(st.get("on", false)) or bool(st.get("shine", false))
+		ops.append({"op": "line", "tag": "lit" if lit else "link", "link": i,
+			"a": seat_point(int(all[i]["a"]), r) * u, "b": seat_point(int(all[i]["b"]), r) * u,
+			"width": FACE_RING_HAIR * u, "alpha": 1.0 if lit else FACE_RING_FAINT})
+	for seat in SEAT_ORDER:
+		var s: Dictionary = {}
+		if seats is Array and seat < (seats as Array).size() and (seats as Array)[seat] is Dictionary:
+			s = (seats as Array)[seat]
+		var state: String = String(s.get("state", "absent"))
+		var a: float = {"present": 1.0, "dim": 0.5}.get(state, FACE_RING_FAINT)
+		var own: Variant = s.get("alpha")
+		if own is float or own is int:
+			a *= clampf(float(own), 0.0, 1.0)
+		ops.append({"op": "disc", "tag": state, "seat": seat, "c": seat_point(seat, r) * u,
+			"r": FACE_RING_DOT / 2.0 * u, "alpha": a})
+	return ops
