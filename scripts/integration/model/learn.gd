@@ -1,4 +1,5 @@
 extends RefCounted
+const Comb = preload("res://scripts/integration/model/comb.gd")
 ## 03 Learn: held and nearby skills, selection, and automatic matcher steps.
 ## Session metadata lives on the host model, never in the drawing.
 
@@ -71,6 +72,10 @@ static func view(m: Object) -> Dictionary:
 		"name": chosen.get("name", ""), "steps": int(learn.get("steps", 0)), "step": int(learn.get("step", 0)),
 		"done": done, "match": reading, "held_s": held, "lit_edges": lit_edge_count(done),
 		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0}
+	# (sh1) The pattern honeycomb: the skill in hand at the centre, its door, the inputs.
+	var sig: Variant = chosen.get("lines")
+	out["comb"] = Comb.build(m, {"name": String(chosen.get("name", "")), "lines": sig if sig is Array and (sig as Array).size() == 6 else [],
+		"match": reading, "count": mini(3, done), "reward": bool(out["glow"])}, Comb.door_of(chosen.get("senses", [])))
 	tick(m, m._now_ms)
 	return out
 

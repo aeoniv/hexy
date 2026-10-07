@@ -1,4 +1,5 @@
 extends RefCounted
+const Comb = preload("res://scripts/integration/model/comb.gd")
 ## 04 Teach: source choices, start/stop, capture, and the existing name card.
 ## Moved whole out of the screen model (wire-s): no state of its own, every
 ## function takes the host model `m`. The Save worker (teach_save, saving_now,
@@ -45,7 +46,13 @@ static func view(m: Object) -> Dictionary:
 		if m.card_field.strip_edges() == "":
 			m.card_field = proposed_name(m._list("skills"))
 		m.set_meta("teach_proposed", true)
-	return {"kind": "record", "absent": t.is_empty() and not m.human_here(), "state": st,
+	var draft_senses: Array = senses if not senses.is_empty() else chosen
+	# (sh1) The pattern honeycomb: the draft at the centre, the door its senses open, the inputs.
+	var comb: Dictionary = Comb.build(m, {"name": String(m.card_field), "lines": [], "match": null,
+		"count": mini(3, int(t.get("steps", 0))), "reward": false}, Comb.door_of(draft_senses))
+	for c: Dictionary in comb["inputs"]:
+		c["chosen"] = draft_senses.has(String(c["sense"])) and String(c["sense"]) != ""
+	return {"kind": "record", "comb": comb, "absent": t.is_empty() and not m.human_here(), "state": st,
 		"phase": phase, "recording": st == "recording", "need": null,
 		"needs": [], "elapsed": t.get("elapsed_s"),
 		"steps": int(t.get("steps", 0)), "senses": senses, "off": m.rec_off.duplicate(),
