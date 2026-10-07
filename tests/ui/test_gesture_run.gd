@@ -9,7 +9,8 @@ const STROKES: int = 2000
 ## Explicit ownership: neither ring nor dial owns a backend act.
 const PLACE_ACTS: Dictionary = {
 	1: {"disc": [], "rings": []},
-	2: {"disc": ["open_settings"], "rings": []},
+	# (ad2) 02's disc: the add-on file's install, from the source's hexagon.
+	2: {"disc": ["open_settings", "addon_install_file"], "rings": []},
 	3: {"disc": ["learn_start", "skill_request", "skill_confirm", "allow_all", "learn_done", "learn_skip"], "rings": []},
 	4: {"disc": ["teach_start", "teach_finish", "teach_discard", "allow_all"], "rings": []},
 	5: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},
@@ -21,7 +22,7 @@ const PLACE_ACTS: Dictionary = {
 		"Add-ons · together": ["act_start", "act_join", "act_leave", "act_stop"]},
 }
 const CHAT_ACTS: Dictionary = {
-	1: ["allow_all"], 2: ["allow_all"], 3: ["allow_all", "learn_done", "learn_skip"],
+	1: ["allow_all"], 2: ["allow_all", "addon_install_accept"], 3: ["allow_all", "learn_done", "learn_skip"],
 	4: ["allow_all", "teach_save", "teach_discard"], 5: ["allow_all", "link_request"],
 	6: ["allow_all", "share_send", "share_keep", "share_refuse"], 7: ["allow_all"],
 	8: ["allow_all", "clear", "export", "birth_set", "setting_set", "act_join"],
