@@ -26,13 +26,13 @@ var failed: bool = false
 func _initialize() -> void:
 	_arcs()
 	_needle()
-	_tween()
 	_touch()
 	_states()
 	_no_text()
 	_lines()
-	_scrub()
-	_stations()
+	_rings()
+	_no_scrub()
+	_cost()
 	quit(1 if failed else 0)
 
 
@@ -73,26 +73,6 @@ func _needle() -> void:
 	check(m.dials_view()[2]["needle"] == 2, "needle: calm fell, the needle is on calm (the live reading)")
 
 
-func _tween() -> void:
-	var m = _model(_tick(0.9), 0)
-	var b: Control = Band.new()
-	b.size = Vector2(412, 120)
-	b.show_view(m.dials_view(), 1.0, false)
-	check(is_equal_approx(float(b.needle_deg(2)), Band.arc_mid(5)), "tween: the first needle stands on its arc")
-	m.update(_tick(0.3), 20_000)
-	b.show_view(m.dials_view(), 1.0, false)
-	var start: float = float(b.needle_deg(2))
-	b.advance(0.15)
-	var mid: float = float(b.needle_deg(2))
-	b.advance(0.2)
-	var end: float = float(b.needle_deg(2))
-	check(is_equal_approx(start, Band.arc_mid(5)) and absf(angle_difference(deg_to_rad(mid), deg_to_rad(Band.arc_mid(5)))) > 0.01
-		and absf(angle_difference(deg_to_rad(mid), deg_to_rad(Band.arc_mid(2)))) > 0.01
-		and absf(angle_difference(deg_to_rad(end), deg_to_rad(Band.arc_mid(2)))) < 0.0001,
-		"tween: the needle turns from company to calm over 0.3 s (%.1f, %.1f, %.1f)" % [start, mid, end])
-	b.free()
-
-
 func _touch() -> void:
 	var m = _model(_tick(0.9), 0)
 	m.dials_view()  # the screen reads the dials on every tick
@@ -100,28 +80,23 @@ func _touch() -> void:
 	m.tap_dial(2, 20_100)
 	check(m.dial_shown_now(20_200) == 2 and m.dial_values(2) == ["0.6", "0.2", "0.3", "—", "0.4", "0.0"],
 		"touch: a dial shows its six values")
-	check(String(m.chat_line(20_100)["text"]).ends_with("Hexy: calm 30 percent"), "touch: the chat says the subject and the live reading (%s)" % m.chat_line(20_100)["text"])
-	m.tap_dial(ScreenModel.ARC_TAP + 2 * 6 + 4, 20_300)
-	check(String(m.chat_line(20_300)["text"]).ends_with("Hexy · growth phase 2 of 5"), "touch: an arc while open names its reading")
-	m.tap_dial(ScreenModel.ARC_TAP + 0 * 6 + 3, 20_400)
-	check(String(m.chat_line(20_400)["text"]).ends_with("Hexy · growth phase 2 of 5"), "touch: an arc of a closed dial says nothing")
+	var said_line: String = String(m.chat_line(20_100)["text"])
+	check(said_line.begins_with("Hexy · no figure yet · lowest ") and said_line.count(" · ") == 2 and not said_line.contains("
+"),
+		"hm1 touch: one sentence, the figure's name and the lowest reading (%s)" % said_line)
 	var b: Control = Band.new()
-	b.size = Vector2(412, 120)
+	b.size = Vector2(412, 72)
 	var said: Array = []
 	b.on_gesture = func(kind: String, arg: Variant) -> void: said.append([kind, arg])
 	b.show_view(m.dials_view(), 1.0, false, 2, m.dial_values(2))
-	var c: Vector2 = b.centre(2)
-	b.press(c + Vector2.from_angle(deg_to_rad(Band.arc_mid(4))) * 17.0 * b.k(), 0)
+	b.press(b.centre(2), 0)
 	b.release(0)
 	b.press(b.centre(0), 0)
 	b.release(0)
-	check(said == [["dial", Band.ARC_TAP + 2 * 6 + 4], ["dial", 0]], "touch: the band hands an arc of the open dial, and a dial %s" % str(said))
-	for uu: float in [1.0, 0.874]:
-		b.show_view(m.dials_view(), uu, false, 2, m.dial_values(2))
-		var dir: Vector2 = Vector2.from_angle(deg_to_rad(Band.arc_mid(0)))
-		check(b.arc_reach() >= 48.0 * uu and b.arc_at(b.centre(2) + dir * 47.0 * uu) == 0 and b.arc_at(b.centre(2) + dir * 2.0 * uu) == -1 and b.arc_at(b.centre(2) + dir * 16.0 * uu) == 0
-			and b.arc_at(b.centre(2) + dir * (b.arc_reach() + 1.0)) == -1,
-			"touch: an arc's hit area is its sector from the dial's middle (ui1: the middle closes) to %.0f px (>= 48 dp at u %.3f)" % [b.arc_reach(), uu])
+	b.press(b.centre(1) if b.target_at(b.centre(1)) != 0 else Vector2(-100, -100), 0)
+	b.release(0)
+	check(said == [["dial", 2], ["dial", 0]], "hm1 touch: You and Hexy tap as the model's dials 0 and 2; no World dial (%s)" % str(said))
+	check(b.arc_at(b.centre(2) + Vector2(0, -20)) == -1, "hm1 touch: no station is a target")
 	b.free()
 
 
@@ -138,18 +113,14 @@ func _states() -> void:
 
 func _no_text() -> void:
 	var src: String = FileAccess.get_file_as_string("res://ui/dials_band.gd")
-	var body: String = src.substr(src.find("func _draw"))
-	check(not body.contains("\"—\"") and not body.contains("str(n)") and not body.contains("marks") and body.count("text_") == 2,
-		"no text: nothing written on a ring but the touched values, and the one line under it (vs1)")
-	check(not src.contains("draw_string("), "ui1: no draw_string call in the dials band")
+	check(not src.contains("draw_string(") and not src.contains("text_centre") and not src.contains("text_mid"), "hm1: no word or number drawn on the dials")
+	for gone in ["TICK_MAJOR", "POINTER", "_diamond", "needle_deg", "PROGRESS", "_mark(", "wheel", "STATION_RIM"]:
+		check(not src.contains(gone), "hm1: %s is gone from the dials" % gone)
 	var b = Band.new()
-	b.size = Vector2(412, 88)
+	b.size = Vector2(412, 72)
 	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, false)
-	check(b.line_now(0) == "" and b.line_now(2) == "" and b.line_now(1) == ScreenModel.figure_line(7),
-		"vs1: a dial whose figure is not held has no line; World reads the hour's figure (%s)" % b.line_now(1))
-	var lr: Rect2 = b.label_rect(1)
-	check(lr.size.x > 0.0 and lr.end.y <= 88.0 and lr.position.y > b.centre(1).y + b.ring_px() / 2.0,
-		"vs1: the line sits under its dial inside the 88 px band (%s)" % lr)
+	check(b.labels_drawn() == 0, "hm1: no line under a dial")
+	check(is_equal_approx(b.ring_px(), 56.0) and b.centre(0).y + b.radius() <= 72.0 - 6.0 + 0.01, "hm1: 56 dp dials inside the 72 px band")
 	check(is_equal_approx(b.gear_centre().y, b.centre(0).y), "ui1: the gear on the dials' centre line")
 	check(int(b.handle().get("mode")) != 0, "ui1: the gear dim (its rim) while 08 is closed")
 	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, true)
@@ -178,59 +149,72 @@ func _lines() -> void:
 	check(m7.dials_view()[1]["line"] == ScreenModel.figure_line(7), "lines: 07's dials carry the same lines")
 
 
-## Turn dial i's wheel by `deg` (clockwise positive) from its rim, in 10-degree moves.
-func _turn(b: Control, i: int, deg: float) -> void:
-	var c: Vector2 = b.centre(i)
-	var r: float = b.ring_px() * 0.45
-	b.press(c + Vector2.from_angle(deg_to_rad(-90.0)) * r, 0)
-	var n: int = int(absf(deg) / 10.0)
-	for k in range(1, n + 1):
-		b.drag(c + Vector2.from_angle(deg_to_rad(-90.0 + signf(deg) * 10.0 * k)) * r)
-
-
-func _scrub() -> void:
+## (hm1) The six lines as concentric rings, the readings as one faint band.
+func _rings() -> void:
 	var m = _model(_figures(), 0)
+	var dv: Array = m.dials_view()
 	var b: Control = Band.new()
-	b.size = Vector2(412, 88)
-	var said: Array = []
-	b.on_gesture = func(kind: String, arg: Variant) -> void: said.append([kind, arg])
-	b.show_view(m.dials_view(), 1.0, false)
-	_turn(b, 0, -60.0)
-	check(b.road_index(0) == 0 and b.line_now(0) == ScreenModel.figure_line(1), "scrub: Human turned back two periods reads the first period (%s)" % b.line_now(0))
-	b.release(0, b.centre(0))
-	check(not said.any(func(s): return s[0] == "dial"), "scrub: the release taps nothing")
-	b.advance(1.0)
-	check(b.wheel[0] == 0.0 and b.line_now(0) == ScreenModel.figure_line(63), "scrub: let go, the wheel snaps home and the line is the dial's again")
-	_turn(b, 1, 60.0)
-	check(b.line_now(1) == ScreenModel.figure_line(11), "scrub: World turned ahead two periods reads the forecast's second (%s)" % b.line_now(1))
-	_turn(b, 1, 30.0)
-	b.release(0)
-	said.clear()
-	_turn(b, 2, -30.0)
-	var last: Dictionary = said[-1][1] if not said.is_empty() else {}
-	check(said.size() > 0 and said[-1][0] == "dial_scrub" and int(last.get("dial", -1)) == 2 and last.get("bits") == 2 and bool(last.get("on")),
-		"scrub: Hexy hands the shell the period's figure to pose the creature (%s)" % str(last))
-	b.release(0)
-	check(said[-1][0] == "dial_scrub" and said[-1][1]["bits"] == null and not bool(said[-1][1]["on"]), "scrub: the release lets the creature go")
+	b.size = Vector2(412, 72)
+	b.show_view(dv, 1.0, false)
+	var plan: Array = b.dial_plan(0)
+	var lines: Array = plan.filter(func(o): return o.kind == "line")
+	var k: float = b.k()
+	var radii: Array = []
+	for o in lines:
+		if not radii.has(snappedf(o.r / k, 0.01)):
+			radii.append(snappedf(o.r / k, 0.01))
+	check(radii == [9.0, 13.0, 17.0, 21.0, 25.0, 29.0], "rings: line 1 innermost, radii 9..29 of 32 (%s)" % str(radii))
+	# X = 63: six yang lines, six full rings; the moving line (tick k) orange and 1 dp wider.
+	check(lines.size() == 6 and lines.all(func(o): return o.yang and is_equal_approx(o.a1 - o.a0, TAU)), "rings: yang is a full ring")
+	var t: Dictionary = _figures()
+	t["X"] = 0
+	t["k"] = 2
+	var m2 = _model(t, 0)
+	b.show_view(m2.dials_view(), 1.0, false)
+	var yin: Array = b.dial_plan(0).filter(func(o): return o.kind == "line")
+	check(yin.size() == 12 and yin.all(func(o): return not o.yang and is_equal_approx(o.a1 - o.a0, PI - deg_to_rad(30.0))),
+		"rings: yin is the ring broken by two 30 degree gaps")
+	check(is_equal_approx(yin[0].a0, deg_to_rad(15.0)) and is_equal_approx(yin[1].a0, PI + deg_to_rad(15.0)), "rings: the gaps at 3 and 9 o'clock")
+	var mv: Array = yin.filter(func(o): return o.moving)
+	var still: Array = yin.filter(func(o): return not o.moving)
+	check(mv.size() == 2 and mv[0].line == 1 and mv[0].color == Band.BAR_CHANGING and is_equal_approx(mv[0].w - still[0].w, 1.0),
+		"rings: the moving line orange and 1 dp wider")
+	var reads: Array = b.dial_plan(2).filter(func(o): return o.kind == "reading")
+	var segs: Array = m2.dials_view()[2]["segments"]
+	var held: int = segs.filter(func(v): return v != null).size()
+	check(reads.size() == held and reads.all(func(o): return is_equal_approx(o.r, 30.5 * k) and is_equal_approx(o.w, 3.0 * k)),
+		"readings: one 3 dp band on 29..32, only where a reading exists (%d of 6)" % held)
+	var none = _model(Fakes.nothing(), 0)
+	b.show_view(none.dials_view(), 1.0, false)
+	check(b.dial_plan(0).size() == 1 and b.dial_plan(0)[0].kind == "rim", "absent: nothing but the dial's thin rim (its handle)")
 	b.free()
 
 
-func _stations() -> void:
-	check([0, 1, 2, 3, 4, 5].map(func(s): return int(round(Band.arc_mid(s)))) == [135, 180, 225, 315, 0, 45],
-		"stations: the six readings on stations 5 6 7 1 2 3 (the needle's targets)")
+func _no_scrub() -> void:
+	var m = _model(_figures(), 0)
+	var b: Control = Band.new()
+	b.size = Vector2(412, 72)
+	var said: Array = []
+	b.on_gesture = func(kind: String, arg: Variant) -> void: said.append([kind, arg])
+	b.show_view(m.dials_view(), 1.0, false)
+	var c: Vector2 = b.centre(2)
+	b.press(c + Vector2(0, -20), 0)
+	for k in range(1, 6):
+		b.drag(c + Vector2.from_angle(deg_to_rad(-90.0 + 10.0 * k)) * 20.0)
+	b.release(0, c + Vector2.from_angle(deg_to_rad(-40.0)) * 20.0)
+	check(not said.any(func(s): return s[0] == "dial_scrub"), "hm1: a drag on a dial hands nothing (no scrub)")
+	b.free()
+
+
+func _cost() -> void:
 	var m = _model(_tick(0.9), 0)
 	var b: Control = Band.new()
-	b.size = Vector2(412, 88)
+	b.size = Vector2(412, 72)
 	b.show_view(m.dials_view(), 1.0, false)
 	var before: int = b.draw_asks
 	b.show_view(m.dials_view(), 1.0, false)
 	check(b.draw_asks == before, "cost: an unchanged view queues no draw")
-	var asks: int = 0
-	for i in range(60):
-		if b.pulse_step(1.0 / 60.0, true):
-			asks += 1
-	check(asks <= 4 and asks >= 3, "vs2: the halo pulse redraws at most 4 times a second (%d)" % asks)
-	check(not b.pulse_step(1.0, false), "vs2: hidden, the halo asks for no draw")
+	check(not b.is_processing(), "cost: the band runs nothing per frame")
 	b.free()
 
 

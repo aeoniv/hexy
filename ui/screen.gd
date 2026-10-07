@@ -1,14 +1,15 @@
 extends Control
 ## THE SCREEN (s6 screen): the prototype's phone (interface.css .phone-frame
 ## and its "Bands" block), top to bottom:
-##   dials   88 px   ui/dials_band.gd  human | world | hexy + the hexagon handle
+##   dials   72 px   ui/dials_band.gd  you | hexy + the hexagon handle (hm1)
 ##   scene   fills   ui/cube_view.gd   the frame's rings, the face turning, the creature on 01
-##   chat    the rest ui/chat_band.gd  the chat (bubbles, chips, entry), collapsed
+##   chat    floats  ui/chat_band.gd   (hm1) the last lines and the text field over the
+##                                     lower third of the field: no sheet, no rule
 ## and in 08 the settings panel (ui/out_panel.gd) over the whole scene under
 ## the dials, drawn large. No title caption: the state is the face itself.
 ## The background is the frame's
-## radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%); the chat
-## band rgba(6,10,18,0.92) under a 1 px rgba(56,189,248,0.18) rule.
+## radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%); (hm1) the
+## chat draws no band and no rule of its own.
 ## One unit for every size: u = min(width / 412, height / 840), the
 ## prototype's CSS px scaled to the display, never under 1 (a screen smaller
 ## than the design phone is laid out 1:1, as the console lays out a 360 x 740
@@ -193,21 +194,29 @@ static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bo
 	var dh: float = (176.0 if big else DIALS_H) * uu
 	var ch: float = CHAT_H * uu
 	var dials_r: Rect2 = Rect2(0.0, top, w, dh)
-	var chat_top: float = maxf(top + dh, bottom - ch)
+	# (hm1) The field: everything under the dials. The scene sits right under
+	# the dials, as high as the rings' disc needs (the width), never past the
+	# safe bottom; the chat floats over the field's lower third (at least
+	# CHAT_MIN), down to the keyboard or the safe bottom; raised (`talking`)
+	# its history covers the whole field. In 08 the panel keeps 176 u under it.
+	var field_top: float = top + dh
+	var safe_bottom: float = sa.end.y
+	var field_h: float = maxf(0.0, safe_bottom - field_top)
+	var rest_h: float = maxf(field_h / 3.0, minf(CHAT_MIN * uu, field_h))
+	var chat_top: float = maxf(field_top, bottom - rest_h)
 	if talking:
-		chat_top = top + dh
-	elif not big:
-		# (ui1) The rings right under the dials; the chat takes the rest.
-		var room: float = maxf(0.0, bottom - top - dh)
-		var ch_min: float = CHAT_MIN * uu
-		var disc: float = clampf(minf(w, room - ch_min), 0.0, room)
-		var chat_h: float = clampf(room - disc, minf(ch_min, room), maxf(minf(ch_min, room), sz.y * 0.5))
-		chat_top = bottom - chat_h
+		chat_top = field_top
+	# (hm1 fix) The scene fills the field from the dials to the chat's resting
+	# zone (the keyboard never moves it: the chat and the keyboard overlay it).
+	var scene_h: float = maxf(0.0, safe_bottom - rest_h - field_top)
+	if big:
+		chat_top = maxf(field_top, bottom - ch)
+		scene_h = maxf(0.0, chat_top - field_top)
 	var chat_r: Rect2 = Rect2(0.0, chat_top, w, maxf(0.0, bottom - chat_top))
-	var scene_r: Rect2 = Rect2(0.0, top + dh, w, maxf(0.0, chat_top - top - dh))
+	var scene_r: Rect2 = Rect2(0.0, field_top, w, scene_h)
 	var rl: Dictionary = {}
 	if scene_r.has_area():
-		rl = FrameGeometry.ring_layout(w / uu - 2.0 * FrameGeometry.BORDER, scene_r.size.y / uu - 2.0 * FrameGeometry.BORDER)
+		rl = FrameGeometry.ring_layout(w / uu - 2.0 * FrameGeometry.BORDER - 2.0 * FrameGeometry.SIDE_MARGIN, scene_r.size.y / uu - 2.0 * FrameGeometry.BORDER)
 		if not rl.is_empty():
 			rl["touch"] = Kit.TOUCH_DP * dp_units / uu
 	return {"u": uu, "dp": dp_units, "safe": sa, "column": Rect2(0.0, 0.0, w, sz.y), "dials": dials_r,
@@ -249,7 +258,7 @@ func display_dp() -> float:
 ## The rings' layout of a column `w` px wide over a scene `h` px high: the
 ## kit's ring_layout of the scene in CSS px (less the 1 px border each side).
 func scene_layout(w: float, h: float) -> Dictionary:
-	return FrameGeometry.ring_layout(w / u - 2.0 * FrameGeometry.BORDER, h / u - 2.0 * FrameGeometry.BORDER)
+	return FrameGeometry.ring_layout(w / u - 2.0 * FrameGeometry.BORDER - 2.0 * FrameGeometry.SIDE_MARGIN, h / u - 2.0 * FrameGeometry.BORDER)
 
 
 ## The soft keyboard's height in this screen's units (0 when closed, and on
@@ -293,7 +302,8 @@ func refresh(now_ms: int = -1) -> void:
 	_show_dials(now)
 	cube.call("show_model", model, u, now)
 	# (ch2) While the chat is its own state the rings and the creature do not draw.
-	cube.visible = not chat_open()
+	# (hm1) The field stays drawn under the raised history.
+	cube.visible = true
 	if st == 7:
 		var reflect_view: Dictionary = model.call("face_view", 7).duplicate()
 		reflect_view["teach"] = cube.frame.get("teach", "")
@@ -371,14 +381,6 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.call("tap_dial", int(arg), now)
 		"gear":
 			model.call("gear", now)
-		"dial_scrub":
-			# (vs2) The Hexy dial's scrub poses the creature on the period's
-			# figure and orbits it; the release lets it go (stage.gd scrub).
-			var sa: Dictionary = arg
-			var stage: Object = cube.get("creature_stage")
-			if int(sa.get("dial", -1)) == 2 and stage != null:
-				stage.call("scrub", sa.get("bits") if bool(sa.get("on", false)) else null, float(sa.get("turn", 0.0)) if bool(sa.get("on", false)) else 0.0)
-			return
 		"seat":
 			model.call("tap_seat", int(arg), now)
 		"link":
@@ -467,6 +469,9 @@ func gesture(kind: String, arg: Variant) -> void:
 ## in that returns to 01 (gesture.ts: scale = exp(-deltaY / 100)).
 func _input(event: InputEvent) -> void:
 	_watch_press(event)
+	if _orbit_event(event):
+		get_viewport().set_input_as_handled()
+		return
 	if model == null or (int(model.get("state")) != 8 and not chat_open()) or not (event is InputEventMouseButton):
 		return
 	var mb: InputEventMouseButton = event
@@ -495,9 +500,73 @@ func _draw() -> void:
 	var c: Vector2 = Vector2(size.x * 0.5, size.y * 0.4)
 	var r: Vector2 = Vector2(size.x * 0.7071, size.y * 0.8485)
 	draw_texture_rect(_bg, Rect2(c - r, r * 2.0), false)
-	var top: float = chat.position.y
-	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, size.y - top)), Color(6.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.92), true)
-	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, maxf(1.0, 1.0 * u))), Color(Kit.ACCENT, 0.18), true)
+
+
+# --- the creature's orbit (hm1) ----------------------------------------------------------
+
+## A drag that starts on the creature (its square on 01, the history lowered)
+## orbits it, the retired page's drag; nothing else of it acts. -1 none, else
+## the finger (touch index, or 99 for the mouse).
+var _orbit_finger: int = -1
+var _orbit_last: Vector2 = Vector2.ZERO
+
+
+## The creature's square in this screen's px (empty off 01 or with the history raised).
+func creature_rect() -> Rect2:
+	if model == null or int(model.get("state")) != 1 or chat_open() or cube.get("creature_stage") == null:
+		return Rect2()
+	var sq: Rect2 = cube.call("creature_square")
+	return Rect2(sq.position + cube.position, sq.size)
+
+
+## Takes the event when it belongs to an orbit (true: the GUI never sees it).
+func _orbit_event(event: InputEvent) -> bool:
+	var tf: Transform2D = get_global_transform_with_canvas().affine_inverse() if is_inside_tree() else Transform2D.IDENTITY
+	if event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		return orbit_touch(t.index, t.pressed, tf * t.position)
+	if event is InputEventScreenDrag:
+		var d: InputEventScreenDrag = event
+		return orbit_move(d.index, tf * d.position)
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb: InputEventMouseButton = event
+		return orbit_touch(99, mb.pressed, tf * mb.position)
+	if event is InputEventMouseMotion:
+		return orbit_move(99, tf * (event as InputEventMouseMotion).position)
+	return false
+
+
+## The test seam: a finger down / up at p (this screen's px).
+func orbit_touch(finger: int, down: bool, p: Vector2) -> bool:
+	if down:
+		if _orbit_finger < 0 and creature_rect().has_point(p) and not _over_chat(p):
+			_orbit_finger = finger
+			_orbit_last = p
+			return true
+		# The mouse a touch emulates follows its touch: taken too.
+		return _orbit_finger >= 0
+	if _orbit_finger < 0:
+		return false
+	if finger == _orbit_finger:
+		_orbit_finger = -1
+	return true
+
+
+func orbit_move(finger: int, p: Vector2) -> bool:
+	if _orbit_finger < 0:
+		return false
+	if finger == _orbit_finger:
+		var stage: Object = cube.get("creature_stage")
+		if stage != null:
+			stage.call("orbit", p - _orbit_last)
+		_orbit_last = p
+	return true
+
+
+## A line, a chip or the text field of the floating chat is under p.
+func _over_chat(p: Vector2) -> bool:
+	return Rect2(chat.position, chat.size).has_point(p) and (bool(chat.call("_has_point", p - chat.position))
+		or bool(chat.room.call("_has_point", p - chat.position - chat.room.position)))
 
 
 # --- the press mark (ly1) ----------------------------------------------------------------
@@ -553,7 +622,9 @@ func handle_at(p: Vector2) -> Rect2:
 			for c: Dictionary in room.call("chips"):
 				if (c.touch as Rect2).has_point(rp) and c.live:
 					return Rect2((c.touch as Rect2).position + chat.position + room.position, (c.touch as Rect2).size)
-		return Rect2()
+		# (hm1) floating, the field under the chat keeps its handles.
+		if chat_open() or _over_chat(p):
+			return Rect2()
 	if out.visible and Rect2(out.position, out.size).has_point(p):
 		var orr: Rect2 = out.call("hit_rect_at", p - out.position)
 		return Rect2(orr.position + out.position, orr.size) if orr.has_area() else Rect2()

@@ -64,8 +64,12 @@ func _pure(ph: Array) -> void:
 		check(d.size.x == sz.x and c.size.x == sz.x and s.size.x == sz.x, "%s: dials, scene and chat take the full width" % what)
 		check(d.position.y >= float(ph[2]), "%s: the dials below the safe top (%s)" % [what, d])
 		check(c.end.y <= sz.y - maxf(float(ph[3]), float(opts[2])) + 0.01, "%s: the chat above the gesture bar and the keyboard (%s)" % [what, c])
-		check(not d.grow(-0.01).intersects(s.grow(-0.01)) and not s.grow(-0.01).intersects(c.grow(-0.01)) and not d.grow(-0.01).intersects(c.grow(-0.01)), "%s: no overlap between the bands and the scene" % what)
-		check(is_equal_approx(s.position.y, d.end.y) and (bool(opts[1]) or is_equal_approx(s.end.y, c.position.y)), "%s: the scene fills between the bands" % what)
+		check(not d.grow(-0.01).intersects(s.grow(-0.01)) and not d.grow(-0.01).intersects(c.grow(-0.01)), "%s: no overlap between the dials and the field" % what)
+		# (hm1) The chat floats over the field's lower third (raised: the whole field).
+		var field_h: float = sz.y - float(ph[3]) - d.end.y
+		var floats: bool = c.position.y >= d.end.y + field_h * 2.0 / 3.0 - 0.01 - float(opts[2]) or c.size.y <= Screen.CHAT_MIN * float(L.u) + 0.01
+		check(is_equal_approx(s.position.y, d.end.y) and (is_equal_approx(c.position.y, d.end.y) if bool(opts[1]) else (bool(opts[0]) or floats)),
+			"%s: the scene under the dials, the chat over the field's lower third" % what)
 		var ring: Dictionary = L.ring
 		if not bool(opts[1]) and not ring.is_empty():
 			var outer: float = (float(ring.hours) + Kit.W_HOUR / 2.0) * float(L.u)
@@ -75,8 +79,13 @@ func _pure(ph: Array) -> void:
 			check(float(ring.touch) * float(L.u) >= Kit.TOUCH_DP * dp - 0.01, "%s: a seat's target is 48 dp" % what)
 			# (ui1) The rings right under the dials: the gap from the dials band to the disc.
 			if not bool(opts[0]):
-				var gap: float = (ctr.y - outer) - d.end.y
-				check(gap <= 24.0 * dp + 0.01, "%s: the disc right under the dials (gap %.1f dp)" % [what, gap / dp])
+				# (hm1 fix) The disc fills the field: as wide as the screen less its
+				# side margins, or as high as the field down to the chat's rest.
+				var uu: float = float(L.u)
+				check(2.0 * outer >= minf(s.size.x - 34.0 * uu, s.size.y - 20.0 * uu) - 0.5 and s.size.x / 2.0 - outer >= 14.0 * uu - 0.01,
+					"%s: the disc fills the field, %.1f px in from the side" % [what, s.size.x / 2.0 - outer])
+				var rest: Dictionary = Screen.layout_rects(sz, _safe(ph), dp, false, false, 0.0)
+				check(is_equal_approx(s.end.y, (rest.chat as Rect2).position.y), "%s: the scene reaches the chat's resting zone, keyboard or not" % what)
 				check(c.size.y >= Screen.CHAT_MIN * float(L.u) - 0.01 and c.size.y <= maxf(Screen.CHAT_MIN * float(L.u), sz.y * 0.5) + 0.01,
 					"%s: the collapsed chat between its least height and half the screen (%.0f)" % [what, c.size.y])
 
@@ -224,14 +233,14 @@ func _dials_spread() -> void:
 		var c2: Vector2 = d.centre(2)
 		var gear: Rect2 = d.handle().touch_rect()
 		var r: float = d.ring_px() / 2.0
-		check(is_equal_approx(c1.x, sz.x / 2.0) and is_equal_approx(c1.x - c0.x, c2.x - c1.x)
-			and c1.x - c0.x >= (sz.x - 2.0 * d.gear_zone()) / 3.0 - 0.01 and c2.x + r < gear.position.x,
-			"%dx%d: the dials spread over the width (%.0f, %.0f, %.0f), the gear clear at %.0f" % [int(sz.x), int(sz.y), c0.x, c1.x, c2.x, gear.position.x])
+		# (hm1) two dials, You and Hexy, at 1/4 and 3/4 of the width clear of the gear.
+		check(is_equal_approx((c0.x + c2.x) / 2.0, sz.x / 2.0) and c2.x - c0.x >= (sz.x - 2.0 * d.gear_zone()) / 2.0 - 0.01 and c2.x + r < gear.position.x,
+			"%dx%d: the two dials spread over the width (%.0f, %.0f), the gear clear at %.0f" % [int(sz.x), int(sz.y), c0.x, c2.x, gear.position.x])
 		check(minf(gear.size.x, gear.size.y) >= Kit.TOUCH_DP * float(ph[1]) - 0.01, "%dx%d: the gear's touch box is 48 dp (%s)" % [int(sz.x), int(sz.y), gear.size])
 		var got: Array = []
 		d.on_gesture = func(kind: String, arg: Variant) -> void: got.append([kind, arg])
 		d.press(c0, 0)
-		d.release(0, c1)
+		d.release(0, c2)
 		check(got.is_empty(), "%dx%d: a press on a dial released on another does nothing" % [int(sz.x), int(sz.y)])
 		d.press(c0, 0)
 		d.release(0, c0 + Vector2(3, 0))

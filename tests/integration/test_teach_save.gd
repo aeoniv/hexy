@@ -1,4 +1,5 @@
 extends SceneTree
+const Kit = preload("res://ui/kit.gd")
 ## OWN TEST (s8 teach fix): 04 Teach's Save through the SAME path the phone
 ## uses -- the screen (ui/screen.gd) over the model over a real ring with the
 ## real skill engine on the toy pack, rows fed through the live senses'
@@ -245,7 +246,9 @@ func _keyboard() -> void:
 	check(chat.position.y + chat.size.y <= top_of_kb + 0.5 and acc_r.end.y <= top_of_kb and fld_r.end.y <= top_of_kb and not acc.is_empty(),
 		"keyboard open: the band, the name field and Save sit above it (%s, kb top %.0f)" % [str(acc_r), top_of_kb])
 	var cube: Control = s.get("cube")
-	check(cube.position.y + cube.size.y <= chat.position.y + 0.5, "and the scene shrinks above the band")
+	var rest: Dictionary = s.call("layout_rects", s.size, s.call("safe_rect"), Kit.dp, false, false, 0.0)
+	check(is_equal_approx(cube.size.y, (rest.scene as Rect2).size.y) and cube.position.y + cube.size.y > chat.position.y,
+		"(hm1) the scene never shrinks: the keyboard and the floating chat overlay it")
 	s.set("keyboard_override", 0.0)
 	s.call("refresh", _t)
 	check(absf(chat.position.y + chat.size.y - s.size.y) < 0.5, "keyboard closed: the band is back at the bottom")

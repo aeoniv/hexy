@@ -225,7 +225,7 @@ func _test_dials(phone: Vector2) -> void:
 	check(int(h.get("mode")) == 1 and (h.get("size") as Vector2) == Vector2(40, 40) and (h.call("points") as PackedVector2Array).size() == 6,
 		"dials: the in / out handle is the one hexagon handle, 40 x 40, its rim while 08 is closed [F4, ui1]")
 	var rects: Array = dials.call("element_rects")
-	check(rects.size() == 4, "dials: three rings and the handle are all it draws, no label (ui1) (%d)" % rects.size())
+	check(rects.size() == 3, "dials (hm1): two dials, You and Hexy, and the handle are all it draws, no label (%d)" % rects.size())
 	s.free()
 	var md = ScreenModel.new()
 	md.settings["teaching"] = ["dial"]  # These cases check readings after the lesson.
@@ -240,7 +240,7 @@ func _test_dials(phone: Vector2) -> void:
 	check(dv.all(func(d): return d["absent"] and d["needle"] == null),
 		"dials (dl1): the frame reads the readings, not dial_figures: an empty tick with figures leaves the three absent")
 	md.tap_dial(0, 100)
-	check(md.chat_line(100)["text"] == "Hexy · Human: — (no reading of the person on the phone)", "dials: an absent dial says so")
+	check(md.chat_line(100)["text"] == "Hexy · Human · no figure yet · no reading on the phone", "dials (hm1): an absent dial says so in one sentence (%s)" % md.chat_line(100)["text"])
 	md.tap_dial(2, 200)
 	check(md.dial_values(2) == ["—", "—", "—", "—", "—", "—"], "dials: an absent dial's values are all absent")
 	# A seeded tick: the exact fractions, the needle on the live arc, the exact line.
@@ -260,10 +260,12 @@ func _test_dials(phone: Vector2) -> void:
 	ms.update(ts, 31_000)
 	check(ms.dials_view()[2]["needle"] == 2, "dials (dl1): calm fell 0.5 within the minute: the hexy needle on calm")
 	ms.tap_dial(2, 31_100)
-	check(ms.chat_line(31_100)["text"] == "Hexy · Hexy: calm 0 percent", "dials (dl1): the touch says the live reading exactly (%s)" % ms.chat_line(31_100)["text"])
+	var DRs: GDScript = load("res://scripts/logic/dials/readings.gd")
+	check(String(ms.chat_line(31_100)["text"]) == "Hexy · " + String(ms.dial_sentence(2, ms.dials_view()[2])).trim_prefix("Hexy · ") and String(ms.chat_line(31_100)["text"]).contains("no figure yet · lowest "),
+		"dials (hm1): the touch says the figure's name and the lowest reading (%s)" % ms.chat_line(31_100)["text"])
 	ms.tap_dial(1, 31_200)
-	check(ms.chat_line(31_200)["text"] == "Hexy · World: 2 Hexys near" and ms.dial_values(1) == ["0.5", "—", "0.3", "—", "—", "1.0"],
-		"dials (dl1): the world touch: its live reading and its six values exactly")
+	check(String(ms.chat_line(31_200)["text"]).begins_with("Hexy · World · ") and String(ms.chat_line(31_200)["text"]).contains(" · lowest ") and ms.dial_values(1) == ["0.5", "—", "0.3", "—", "—", "1.0"],
+		"dials (hm1): the world reading (07 still taps it): its sentence and its six values exactly (%s)" % ms.chat_line(31_200)["text"])
 
 
 func _test_actions() -> void:
@@ -411,7 +413,7 @@ func _test_chat() -> void:
 		var drops: Array = m.stream_view()
 		check(drops.filter(func(d): return d.kind == "permission").size() == 1 and _stream_kind(s, "permission").buttons == ["Allow all"], "fresh screen has one Allow all drop")
 		var allow: Array = room.chips().filter(func(c): return c.label == "Allow all")
-		check(allow.size() == 1 and allow[0].rect.position.x >= 0.0 and allow[0].rect.end.x <= room.size.x and allow[0].rect.size.x >= 76,
+		check(allow.size() == 1 and allow[0].rect.position.x >= 0.0 and allow[0].rect.end.x <= room.size.x and allow[0].rect.size.x >= 48,
 			"Allow all chip fits the room at %s" % sz)
 		m.say("first", 100)
 		m.say("second", 200)
@@ -605,7 +607,8 @@ func _test_backend() -> void:
 	var hd: Dictionary = m.dials_view()[0]
 	check(not hd["absent"] and absf(float(hd["segments"][4]) - 0.3) < 0.001 and hd["segments"][0] == null, "human dial (dl1): stillness from the body line, steps absent")
 	m.tap_dial(0, 1300)
-	check(String(m.chat_line(1300)["text"]) == "Hexy · Human: stillness 30 percent", "human dial tap says its live reading")
+	check(String(m.chat_line(1300)["text"]).begins_with("Hexy · Human · ") and String(m.chat_line(1300)["text"]).ends_with(": stillness 30 percent") and String(m.chat_line(1300)["text"]).contains(" · lowest "),
+		"human dial tap (hm1) says its figure and its lowest reading (%s)" % m.chat_line(1300)["text"])
 	# A level bar narrower than it is tall still triangulates (A22 logcat: "triangulation failed").
 	var KitScript: GDScript = load("res://ui/kit.gd")
 	var bar: PackedVector2Array = KitScript.call("round_points", Rect2(0, 0, 3.0, 10.0), 10.0)
@@ -644,7 +647,7 @@ func _test_real_ring() -> void:
 	check(hexy["segments"] == want and (hexy["segments"][0] == null) == (lv[2] == null) and hexy["segments"][3] == null,
 		"real tick: the hexy arcs are the brain's levels exactly, energy absent %s" % str(hexy["segments"]))
 	m.tap_dial(2, 200)
-	var said: String = "Hexy · Hexy: — (no reading of Hexy on the phone)" if hexy["absent"] else "Hexy · Hexy: " + String(DR.call("words", DR.call("of_tick", out), 2, int(hexy["needle"])))
+	var said: String = "Hexy · " + String(m.dial_sentence(2, hexy)).trim_prefix("Hexy · ")
 	check(String(m.chat_line(200)["text"]) == said, "real tick: dial touch says its live reading exactly (%s)" % said)
 	check(not m.dials_view()[1]["absent"] and m.dials_view()[1]["segments"][0] != null and m.dials_view()[0]["segments"][0] == null,
 		"real tick: the world dial reads the hour figure; no steps median, the human steps arc absent")

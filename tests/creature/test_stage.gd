@@ -33,8 +33,8 @@ func run() -> void:
 	stage.creature.breath=null
 	stage.creature._process(0.0)
 	var env: Environment = stage.world.environment
-	check(not stage.transparent_bg and env.background_color==Color("0f1520") and env.glow_enabled and is_equal_approx(env.glow_intensity,0.6) and is_equal_approx(env.glow_bloom,0.25), "source home environment and glow")
-	check(stage.key.light_color==Color(0.9,0.95,1) and is_equal_approx(stage.key.light_energy,1.2) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.6) and not stage.fill.shadow_enabled and stage.camera.fov==52.0, "source home light colours, energies, no shadows and 52 degree camera")
+	check(not stage.transparent_bg and env.background_color==Color("0f1520") and env.glow_enabled and is_equal_approx(env.glow_intensity,0.85) and is_equal_approx(env.glow_bloom,0.28), "hm1: the retired RD page's glow")
+	check(stage.key.light_color==Color(0.95,0.98,1.0) and is_equal_approx(stage.key.light_energy,1.35) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.7) and not stage.fill.shadow_enabled and stage.camera.fov==44.0, "hm1: the retired RD page's light colours, energies, no shadows and 44 degree camera")
 	check((-stage.key.basis.z).y<0, "K2 corrected key light points downward")
 	var brain = stage.creature.body.brain
 	brain.set_lines([null, false, false, false, false, false])
@@ -62,6 +62,29 @@ func run() -> void:
 				for v: Vector3 in shell.mesh.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
 					fits = fits and stage.field.has_point(stage.camera.unproject_position(shell.to_global(v)))
 		check(fits,"phase %d fits its field through the actual perspective camera" % phase)
+	# -- hm1: home's body is the RD humanoid --------------------------------
+	const Character = preload("res://scripts/creature/hexy_character_3d.gd")
+	const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
+	check(not stage.creature.visible and stage.rd.is_inside_tree() and stage.rd.shell_mesh_instances.size() == 11,
+		"hm1: the RD humanoid's 11 cells are home's body; the cr1 creature is kept, hidden")
+	stage.set_growth(0)
+	check(stage.rd.cells_drawn() == 11 and stage.rd.cells_lit() == 1, "hm1: phase 1 draws all 11 cells, one lit (the growth gates light, not presence)")
+	stage.set_growth(4)
+	check(stage.rd.cells_drawn() == 11 and stage.rd.cells_lit() == 11, "hm1: phase 5 lights all 11")
+	var poses: Array = []
+	for st in [Character.State.SLEEP, Character.State.WALK, Character.State.ALERT, Character.State.IDLE, Character.State.SQUAT]:
+		stage.drive({"state": st})
+		poses.append(stage.rd.current_state)
+	check(poses == [RdBody.State.SLEEP, RdBody.State.WALK, RdBody.State.ALERT, RdBody.State.IDLE, RdBody.State.IDLE],
+		"hm1: the pose map rest SLEEP, seeking WALK, alert ALERT, else IDLE (%s)" % str(poses))
+	stage.drive({"gravity": Vector3(3.0, -9.0, 0.0)})
+	check(stage.rd.accel() == Vector3(3.0, -9.0, 0.0), "hm1: the drive's gravity (tilt plus the bearing lean) leans the humanoid")
+	var y0: float = stage.rd_root.rotation.y
+	stage.orbit(Vector2(100, 0))
+	check(is_equal_approx(stage.rd_root.rotation.y - y0, 0.6), "hm1: a drag of 100 px orbits it 0.6 rad (the retired page's 0.006 a px)")
+	stage.orbit(Vector2(0, 10000))
+	check(is_equal_approx(stage.rd_root.rotation.x, PI * 0.35), "hm1: the orbit's pitch is bounded")
+	stage.rd_root.rotation = Vector3.ZERO
 	model.state=2
 	screen.refresh(1000)
 	check(stage.render_target_update_mode==SubViewport.UPDATE_DISABLED, "3D stage stops rendering outside state 01")

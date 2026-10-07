@@ -1298,7 +1298,7 @@ func _together_drops(now_ms: int) -> void:
 		_tc_seen = int(ld.n)
 		match String(ld.get("side", "")):
 			"them":
-				_append_drop({"kind": "line", "text": String(ld.text), "buttons": [],
+				_append_drop({"kind": "line", "text": String(ld.text), "buttons": [], "them": true,
 					"sub": [String(ld.get("who", "a Hexy near"))]}, now_ms)
 			"hexy":
 				say(String(ld.text), now_ms)
@@ -1351,6 +1351,8 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 			for label in d.get("buttons", []):
 				chips.append({"id": "drop|%s|%s" % [String(d.id), String(label)], "label": String(label), "live": true})
 		var bubble: Dictionary = {"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips}
+		if bool(d.get("them", false)):
+			bubble["them"] = true  # (hm1) the other person's line: its own colour, the sender under it
 		if bool(d.get("fold", false)) and not bool(d.get("done", false)):
 			bubble["fold"] = true  # (ui1) a sideways swipe on it folds the card (drop_folded)
 		if d.has("field") and not bool(d.get("done", false)):
@@ -2065,14 +2067,28 @@ func tap_dial(i: int, now_ms: int) -> void:
 	var d: Dictionary = dials_view()[i]
 	dial_shown = i
 	dial_shown_until_ms = now_ms + DIAL_OPEN_MS
-	if bool(d["absent"]):
-		say("%s: — (no reading of %s on the phone)" % [DialReadings.SUBJECTS[i], ["the person", "the world", "Hexy"][i]], now_ms)
-	else:
-		say("%s: %s" % [DialReadings.SUBJECTS[i], DialReadings.words(DialReadings.of_tick(tick), i, int(d["needle"]))], now_ms)
+	say(dial_sentence(i, d), now_ms)
 	if state == 8 and i != 1:
 		var who: String = String(DIALS[i]["who"])
 		dial_who = "" if dial_who == who else who
 		out_open = "Screen"
+
+
+## (hm1) The one sentence a tap on dial i says: its figure's name and its
+## lowest reading (dl1's words of that reading); what the phone does not
+## hold is said as not held, never made up.
+func dial_sentence(i: int, d: Dictionary) -> String:
+	var b: Variant = d.get("bits")
+	var fig: String = KingWenQ6.name(int(b)).replace("_", " ") if (b is int or b is float) and int(b) >= 0 and int(b) <= 63 else "no figure yet"
+	var segs: Array = d.get("segments", [])
+	var low: int = -1
+	for s in range(segs.size()):
+		var v: Variant = segs[s]
+		if (v is float or v is int) and (low < 0 or float(v) < float(segs[low])):
+			low = s
+	if low < 0:
+		return "%s · %s · no reading on the phone" % [DialReadings.SUBJECTS[i], fig]
+	return "%s · %s · lowest %s: %s" % [DialReadings.SUBJECTS[i], fig, String(DialReadings.NAMES[i][low]), DialReadings.words(DialReadings.of_tick(tick), i, low)]
 
 
 ## (bd1, ix2) A tap on 07's human or world dial, the only dials that hold the
