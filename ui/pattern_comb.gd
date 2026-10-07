@@ -33,6 +33,14 @@ var inward: bool = true
 var cell_side: float = 0.0
 
 
+## The disc's rim belongs to the face ring (its seats are touched there): a touch
+## within 8 px of the edge goes to the cube, not to a cell.
+func hit_at(p: Vector2) -> Dictionary:
+	if p.distance_to(size / 2.0) > side() / 2.0 - 8.0 * u:
+		return {}
+	return super.hit_at(p)
+
+
 func swipe_mode(_p: Vector2) -> String:
 	return ""
 
