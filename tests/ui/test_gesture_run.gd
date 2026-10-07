@@ -105,11 +105,13 @@ func _run() -> void:
 				target = s.dials
 				origin = target.centre(rng.randi_range(0, 2))
 			else:
-				target = s.chat.stream
-				origin = Vector2(rng.randf_range(0, target.size.x), rng.randf_range(0, target.size.y))
-				if not target._buttons.is_empty():
-					var button: Dictionary = target._buttons[rng.randi_range(0, target._buttons.size() - 1)]
-					origin = button.rect.get_center()
+				# (ui1) The chat room: a card's answer chip, else an empty corner (an
+				# offer chip calls the acts of the moment, not this face's card).
+				target = s.chat.room
+				origin = Vector2(2.0, 2.0)
+				var cards: Array = target.chips().filter(func(c): return String(c.id).begins_with("drop|") and target.size.y > 0.0 and Rect2(Vector2.ZERO, target.size).has_point(c.rect.get_center()))
+				if not cards.is_empty():
+					origin = (cards[rng.randi_range(0, cards.size() - 1)].rect as Rect2).get_center()
 				allowed = CHAT_ACTS[n]
 			if n == 8 and place < 2:
 				# Every map stroke enters the scene host, never the map control.

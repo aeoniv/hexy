@@ -62,7 +62,7 @@ func _test_absent() -> void:
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
 	check(acts.count("chip") == 6 and acts.has("teach_allow"), "absent 04: six source explanations and Allow all")
 	var card: Dictionary = m.card_view()
-	check(not card["visible"] and (s.get("chat").get("stream").get("drops") as Array).is_empty(),
+	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
 	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
@@ -79,7 +79,7 @@ func _test_actions() -> void:
 		_at(m, int(b[0]))
 		var before: Dictionary = m.tick.duplicate(true)
 		m.face_tap(b[1], 5000)
-		check(String(m.chat_line(5000)["text"]).ends_with(String(b[2])) and m.state == int(b[0]) and m.tick == before,
+		check(m.logged.has(String(b[2])) and m.state == int(b[0]) and m.tick == before,
 			"%02d %s with no backend: '%s', nothing changes" % [int(b[0]), b[1]["do"], b[2]])
 
 

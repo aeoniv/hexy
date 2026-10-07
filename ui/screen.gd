@@ -3,7 +3,7 @@ extends Control
 ## and its "Bands" block), top to bottom:
 ##   dials   88 px   ui/dials_band.gd  human | world | hexy + the hexagon handle
 ##   scene   fills   ui/cube_view.gd   the frame's rings, the face turning, the creature on 01
-##   chat    176 px  ui/chat_band.gd   line · card · prompt
+##   chat    the rest ui/chat_band.gd  the chat (bubbles, chips, entry), collapsed
 ## and in 08 the settings panel (ui/out_panel.gd) over the whole scene under
 ## the dials, drawn large. No title caption: the state is the face itself.
 ## The background is the frame's
@@ -55,6 +55,8 @@ const DESIGN_W: float = 412.0
 const DESIGN_H: float = 840.0
 const DIALS_H: float = FrameGeometry.DIALS_BAND
 const CHAT_H: float = FrameGeometry.CHAT_BAND
+## (ui1) The collapsed chat's least height, CSS px: two bubbles and the 48 dp entry.
+const CHAT_MIN: float = 200.0
 
 var model: Object = null
 var dials: Control
@@ -170,11 +172,14 @@ func layout() -> void:
 ##   u       min(w / 412, h / 840), never under 1 (the words' and the strokes' unit)
 ##   column  the full width (no centred 412 column, no dead margins)
 ##   dials   from the safe top, 88 u high (176 u in 08), the full width
-##   chat    176 u high, its bottom on the keyboard or the safe bottom
-##           (the gesture bar); in the chat state it fills from the dials down
-##   scene   between the dials and the chat, the full width; the rings fit its
-##           shorter side (frame_geometry.ring_layout: the hours ring 9 px in,
-##           one stroke and its glow), the creature's disc with them
+##   scene   (ui1) under the dials, as high as the rings' disc needs (the
+##           width, the rings fitting the shorter side: frame_geometry
+##           ring_layout, the hours ring 9 px in) so the rings sit right
+##           under the dials; never less than leaves the chat CHAT_MIN
+##   chat    the rest down to the keyboard or the safe bottom (the gesture
+##           bar): at least CHAT_MIN u (two bubbles and the 48 dp entry), at
+##           most half the screen (past that the scene takes it back); in
+##           the chat state it fills from the dials down; in 08 176 u
 ##   out     08's panel: the scene's rect
 ##   ring    ring_layout of the scene in CSS px, plus `touch`: 48 dp in CSS px
 static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bool, talking: bool, kb: float) -> Dictionary:
@@ -190,6 +195,13 @@ static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bo
 	var chat_top: float = maxf(top + dh, bottom - ch)
 	if talking:
 		chat_top = top + dh
+	elif not big:
+		# (ui1) The rings right under the dials; the chat takes the rest.
+		var room: float = maxf(0.0, bottom - top - dh)
+		var ch_min: float = CHAT_MIN * uu
+		var disc: float = clampf(minf(w, room - ch_min), 0.0, room)
+		var chat_h: float = clampf(room - disc, minf(ch_min, room), maxf(minf(ch_min, room), sz.y * 0.5))
+		chat_top = bottom - chat_h
 	var chat_r: Rect2 = Rect2(0.0, chat_top, w, maxf(0.0, bottom - chat_top))
 	var scene_r: Rect2 = Rect2(0.0, top + dh, w, maxf(0.0, chat_top - top - dh))
 	var rl: Dictionary = {}
@@ -286,8 +298,8 @@ func refresh(now_ms: int = -1) -> void:
 		reflect_view["teach"] = cube.frame.get("teach", "")
 		cube.face.show_view(reflect_view, u)
 		cube._redraw_face()
-	chat.call("show_view", model.call("chat_line", now), model.call("stream_view", now),
-		model.call("chat_view", now) if chat_open() else {})  # (ch2) read only while it shows
+	# (ui1) The chat is the chat, always: collapsed under the rings, expanded alone.
+	chat.call("show_view", model.call("chat_line", now), model.call("chat_view", now))
 	out.visible = st == 8 and not chat_open()
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
@@ -383,14 +395,22 @@ func gesture(kind: String, arg: Variant) -> void:
 			var r: Dictionary = model.call("face_tap", arg as Dictionary, now)
 			if r.get("focus_prompt", false):
 				chat.call("focus_prompt")
-		"chat_line":
-			model.call("tap_chat_line", now)
+		"chat_line", "chat_open":
+			model.call("open_chat", now)  # (ui1) the grip or a swipe up: the chat expands
+		"chat_close":
+			model.call("close_chat", now)
 		"chip":
 			# (ch2) a chip in the chat: its act through the model, the one road.
-			model.call("chip_pressed", String(arg), now)
+			# (ui1) A card's answer takes the entry's word first when the entry is its field.
+			var fid: String = String(chat.get("field_id"))
+			if fid != "" and String(arg).begins_with("drop|" + fid + "|"):
+				model.call("drop_field", fid, String(chat.call("field_text")))
+			var cr0: Dictionary = model.call("chip_pressed", String(arg), now)
+			if cr0.get("focus_field", false):
+				chat.call("focus_field")
 		"drop_pressed":
-			if chat.stream._field != null and chat.stream._field.visible and chat.stream._field_id == arg.id:
-				model.call("drop_field", arg.id, chat.stream._field.text)
+			if String(chat.get("field_id")) == String(arg.id):
+				model.call("drop_field", arg.id, String(chat.call("field_text")))
 			var result: Dictionary = model.call("drop_pressed", arg.id, arg.label, now)
 			if result.get("focus_field", false):
 				chat.call("focus_field")
@@ -514,7 +534,7 @@ func handle_at(p: Vector2) -> Rect2:
 		return Rect2()
 	if chat.visible and Rect2(chat.position, chat.size).has_point(p):
 		var room: Control = chat.get("room")
-		if room != null and room.visible:
+		if room != null:
 			var rp: Vector2 = p - chat.position - room.position
 			for c: Dictionary in room.call("chips"):
 				if (c.touch as Rect2).has_point(rp) and c.live:

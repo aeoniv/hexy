@@ -214,17 +214,19 @@ func _test_dials(phone: Vector2) -> void:
 	dials.call("release", 0)
 	var t: int = Time.get_ticks_msec()
 	check(int(m.dial_shown_now(t)) == 0 and int(dials.get("holding")) == 0 and (dials.get("vals") as Array) == ["—", "—", "—", "—", "0.3", "—"], "dials: a tap shows the six values on the arcs (stillness = 1 - body 0.7 reads 0.3) [F1, dl1]")
-	check(int(m.dial_shown_now(t + 4100)) == -1, "dials: and they go after 4 s")
-	s.call("animate", t + 4100)
-	check(int(dials.get("holding")) == -1, "dials: the band follows: no values after 4 s")
+	check(int(m.dial_shown_now(t + 4100)) == 0, "dials: (ui1, qa1) they stay open past 4 s")
+	dials.call("press", dials.call("centre", 0), 0)
+	dials.call("release", 0)
+	check(int(m.dial_shown_now(Time.get_ticks_msec())) == -1, "dials: a second tap closes it")
+	check(int(dials.get("holding")) == -1, "dials: the band follows: no values once closed")
 	var src: String = FileAccess.get_file_as_string("res://ui/dials_band.gd")
 	check(not src.contains("⚙") and not src.contains("LONG_MS") and not src.contains("hold_dial") and not src.contains("note"),
 		"dials: no glyph on the handle, no hold, no note under a dial")
 	var h: RefCounted = dials.call("handle")
-	check(int(h.get("mode")) == 0 and (h.get("size") as Vector2) == Vector2(40, 40) and (h.call("points") as PackedVector2Array).size() == 6,
-		"dials: the in / out handle is the one hexagon handle, 40 x 40 [F4]")
+	check(int(h.get("mode")) == 1 and (h.get("size") as Vector2) == Vector2(40, 40) and (h.call("points") as PackedVector2Array).size() == 6,
+		"dials: the in / out handle is the one hexagon handle, 40 x 40, its rim while 08 is closed [F4, ui1]")
 	var rects: Array = dials.call("element_rects")
-	check(rects.size() == 7, "dials: three rings, three labels and the handle are all it draws (%d)" % rects.size())
+	check(rects.size() == 4, "dials: three rings and the handle are all it draws, no label (ui1) (%d)" % rects.size())
 	s.free()
 	var md = ScreenModel.new()
 	md.settings["teaching"] = ["dial"]  # These cases check readings after the lesson.
@@ -382,8 +384,8 @@ func _test_gestures() -> void:
 	prompt.text_changed.emit("hi")
 	check(not (chat.get("send_button") as Button).disabled, "send enabled once there is text")
 	(chat.get("send_button") as Button).pressed.emit()
-	check(String(m.chat_line(Time.get_ticks_msec())["text"]) == "Hexy · not built: prompt" and prompt.text == "",
-		"send: no echo, the backend's absence (ch1); the field empties")
+	check(m.logged.has("not built: prompt") and prompt.text == "",
+		"send: no echo, the backend's absence goes to the log (ch1, ui1); the field empties")
 	s.free()
 
 
@@ -395,26 +397,28 @@ func _test_chat() -> void:
 		_feed(m, fb, 0)
 		var s: Control = _screen(m, sz)
 		var chat: Control = s.get("chat")
-		var stream: Control = chat.get("stream")
-		check(chat.size.y == 176.0 and stream.position == Vector2(12, 28) and stream.size == Vector2(sz.x - 24, 90),
-			"stream occupies the band's actual row at %s" % sz)
-		var drops: Array = stream.get("drops")
-		check(drops.size() == 1 and drops[0].kind == "permission" and drops[0].buttons == ["Allow all"], "fresh screen has one Allow all drop")
-		var buttons: Array = stream.get("_buttons")
-		check(buttons.size() == 1 and Rect2(Vector2.ZERO, stream.size).encloses(buttons[0].rect) and buttons[0].rect.size.x >= 76,
-			"Allow all action fits the hosted stream at %s" % sz)
+		var room: Control = chat.get("room")
+		check(chat.position.y + chat.size.y == sz.y and room.size.x == sz.x and room.size.y > 0.0,
+			"(ui1) the chat room is the band's stream at %s" % sz)
+		var drops: Array = m.stream_view()
+		check(drops.filter(func(d): return d.kind == "permission").size() == 1 and _stream_kind(s, "permission").buttons == ["Allow all"], "fresh screen has one Allow all drop")
+		var allow: Array = room.chips().filter(func(c): return c.label == "Allow all")
+		check(allow.size() == 1 and allow[0].rect.position.x >= 0.0 and allow[0].rect.end.x <= room.size.x and allow[0].rect.size.x >= 76,
+			"Allow all chip fits the room at %s" % sz)
 		m.say("first", 100)
 		m.say("second", 200)
 		s.call("refresh", 200)
-		drops = stream.get("drops")
-		check(drops.map(func(d): return d.kind) == ["line", "line", "permission"] and drops[0].text == "first" and drops[1].text == "second", "said lines keep order and unfinished Allow all stays last")
-		stream.emit_signal("drop_pressed", _stream_kind(s, "permission").id, "Allow all")
-		check(fb.calls[-1][0] == "allow_all" and not m.allow_due(), "stream press reaches Allow all in the model")
+		drops = m.stream_view().filter(func(d): return d.kind != "line" or d.text in ["first", "second"])
+		check(drops.map(func(d): return d.kind).slice(-3) == ["line", "line", "permission"] and drops[-3].text == "first" and drops[-2].text == "second", "said lines keep order and unfinished Allow all stays last")
+		check(_drop_button(s, _stream_kind(s, "permission").id, "Allow all"), "the Allow all chip is pressed")
+		check(fb.calls[-1][0] == "allow_all" and not m.allow_due(), "chip press reaches Allow all in the model")
 		m.allow_folded = false
 		m.tick.allow_all.due = true
 		s.call("refresh", 300)
-		stream.emit_signal("drop_folded", _stream_kind(s, "permission").id)
-		check(m.allow_folded and not (stream.get("drops") as Array).any(func(d): return d.kind == "permission"), "stream fold removes Allow all")
+		var pb: Array = room.bubbles().filter(func(b): return b.id == _stream_kind(s, "permission").id)
+		if not pb.is_empty():
+			_swipe_x(room, (pb[0].rect as Rect2).get_center())
+		check(m.allow_folded and not m.stream_view().any(func(d): return d.kind == "permission"), "a sideways swipe on its bubble folds Allow all")
 		s.free()
 
 
@@ -448,24 +452,41 @@ func _face_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
 	return false
 
 
+## (ui1) The stream as the chat shows it: the model's stream_view.
 func _stream_kind(s: Control, kind: String) -> Dictionary:
-	for d in s.get("chat").get("stream").get("drops"):
+	for d in s.model.stream_view():
 		if d.kind == kind:
 			return d
 	return {}
 
 
+## (ui1) A card's answer: its chip in the chat room, pressed through the screen.
 func _drop_button(s: Control, id: Variant, label: String) -> bool:
-	var stream: Control = s.get("chat").get("stream")
-	for b in stream.get("_buttons"):
-		if b.id == id and b.label == label:
-			var p: Vector2 = b.rect.get_center()
-			if not Rect2(Vector2.ZERO, stream.size).has_point(p):
-				return false
-			stream.call("_begin", p)
-			stream.call("_finish", p)
+	s.refresh(Clock.now_ms())
+	var want: String = "drop|%s|%s" % [String(id), label]
+	for c in s.chat.room.chips():
+		if String(c.id) == want and c.live:
+			s.gesture("chip", want)
 			return true
 	return false
+
+
+## A sideways swipe at `at` in the room (folds a card's bubble).
+func _swipe_x(room: Control, at: Vector2) -> void:
+	var e := InputEventMouseButton.new()
+	e.button_index = MOUSE_BUTTON_LEFT
+	e.position = at
+	e.pressed = true
+	room._gui_input(e)
+	for i in range(1, 7):
+		var mv := InputEventMouseMotion.new()
+		mv.position = at + Vector2(-20.0 * i, 0.0)
+		room._gui_input(mv)
+	var up := InputEventMouseButton.new()
+	up.button_index = MOUSE_BUTTON_LEFT
+	up.position = at + Vector2(-120.0, 0.0)
+	up.pressed = false
+	room._gui_input(up)
 
 
 func _test_face_drops() -> void:
@@ -496,9 +517,8 @@ func _test_face_drops() -> void:
 		s.call("refresh", 400)
 		_visit_drop(s, "name")
 		var name: Dictionary = _stream_kind(s, "name")
-		var stream: Control = s.get("chat").get("stream")
-		var field: LineEdit = stream.get("_field")
-		check(not name.is_empty() and field.visible and field.text == "Recorded skill", "04 name drop exposes its proposed name in the hosted field")
+		var field: LineEdit = s.chat.prompt
+		check(not name.is_empty() and s.chat.field_id == String(name.id) and field.text == "Recorded skill", "04 name drop: the chat's entry is its field, its proposed name in it")
 		field.grab_focus()
 		m.say("a new line while naming", 410)
 		s.call("refresh", 410)
@@ -762,7 +782,7 @@ func _test_join3_drops() -> void:
 		check(_out_hit(s, {"do": "group", "group": "Memory"}) and _out_hit(s, {"do": "cell", "key": "act:clear"}), "08 clear reached from scene map %s" % sz)
 		var clear: Dictionary = _stream_kind(s, "choice")
 		check(not clear.is_empty() and clear.text == "Clear all records?" and backend.calls.is_empty(), "08 clear waits for its stream confirmation %s" % sz)
-		s.chat.stream.drop_folded.emit(clear.id)
+		s.gesture("drop_folded", clear.id)
 		check(_stream_kind(s, "choice").is_empty(), "08 fold removes only the clear confirmation %s" % sz)
 		_out_hit(s, {"do": "cell", "key": "act:export"})
 		var export: Dictionary = _stream_kind(s, "choice")
@@ -776,8 +796,9 @@ func _test_join3_drops() -> void:
 		check(_out_hit(s, {"do": "cell", "key": "birth"}), "08 Birth reached through the scene host %s" % sz)
 		var birth: Dictionary = _stream_kind(s, "name")
 		await process_frame
-		check(not birth.is_empty() and s.chat.stream._field.visible, "08 birth field is hosted in its stream drop %s" % sz)
-		s.chat.stream._field.text = "2000-01-02 03:04 Z"
+		s.refresh(Clock.now_ms())
+		check(not birth.is_empty() and s.chat.field_id == String(birth.id), "08 birth field is the chat's entry %s" % sz)
+		s.chat.prompt.text = "2000-01-02 03:04 Z"
 		check(_drop_button(s, birth.id, "Save") and backend.calls[-1] == ["birth_set", {"date": "2000-01-02", "hour": "03:04", "place": "Z"}], "08 Save sends current birth field through the model %s" % sz)
 		check(not _stream_kind(s, "name").is_empty() and m.chat_line(Clock.now_ms()).text.contains("birth fixture refusal"), "08 refused birth says the act reason and waits %s" % sz)
 		backend.refuse_birth = false
@@ -813,7 +834,7 @@ func _test_join2_drops() -> void:
 		cast = _stream_kind(s, "why")
 		check(not cast.is_empty(), "07 new cast is not hidden by old cast fold %s" % sz)
 		if not cast.is_empty():
-			s.chat.stream.emit_signal("drop_folded", cast.id)
+			s.gesture("drop_folded", cast.id)
 			_at(m, 2)
 			_at(m, 7)
 			s.refresh(400)

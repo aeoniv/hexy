@@ -31,6 +31,9 @@ const FRICTION: float = 0.02
 const WHEEL_PX: float = 60.0
 
 var on_gesture: Callable = Callable()
+## (ui1) The band's default size under the rings: a swipe up at the newest
+## bubble opens the chat (on_gesture "chat_open").
+var collapsed: bool = false
 var u: float = 1.0
 var view: Dictionary = {}
 ## How far the stream is scrolled up from its newest line, px.
@@ -101,7 +104,7 @@ func _layout() -> void:
 		var chip_rows: Array = _chip_rows(chips, max_w)
 		var chips_h: float = float(chip_rows.size()) * (CHIP_H + CHIP_GAP) * u
 		var x: float = size.x - SIDE * u - w if own else SIDE * u
-		_rows.append({"id": String(b.get("id", "")), "own": own, "rect": Rect2(x, y, w, h), "lines": lines, "subs": subs,
+		_rows.append({"id": String(b.get("id", "")), "own": own, "fold": b.get("fold") == true, "rect": Rect2(x, y, w, h), "lines": lines, "subs": subs,
 			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0)})
 		y += h + chips_h + (CHIP_GAP * u if h > 0.0 and chips_h > 0.0 else 0.0) + GAP * u
 	if typing():
@@ -209,7 +212,7 @@ func bubbles() -> Array[Dictionary]:
 	var top: float = _top()
 	for r in _rows:
 		if not r.get("typing", false):
-			out.append({"id": r.id, "own": r.own, "rect": Rect2(r.rect.position + Vector2(0.0, top), r.rect.size), "lines": r.lines})
+			out.append({"id": r.id, "own": r.own, "fold": r.get("fold", false), "rect": Rect2(r.rect.position + Vector2(0.0, top), r.rect.size), "lines": r.lines})
 	return out
 
 
@@ -294,6 +297,14 @@ func _gui_input(event: InputEvent) -> void:
 							_emit("chip", String(c.id))
 						break
 			"drag", "swipe":
+				# (ui1) A sideways swipe on a card's bubble folds it, as the old stream did.
+				var fin: bool = String(r.get("phase", "")) == "end" or String(r.kind) == "swipe"
+				if fin and String(r.get("axis", "")) == "x" and r.get("delta") is Vector2 and absf((r.delta as Vector2).x) > 80.0 * u:
+					var o: Vector2 = Vector2(_gestures.get("_origin"))
+					for b in bubbles():
+						if (b.rect as Rect2).has_point(o) and b.get("fold", false):
+							_emit("drop_folded", String(b.id))
+							break
 				if String(r.get("axis", "")) == "y":
 					var dy: float = (r.step as Vector2).y
 					back += dy
@@ -301,7 +312,10 @@ func _gui_input(event: InputEvent) -> void:
 					velocity = 0.0
 					if dy != 0.0:
 						_fling = dy  # the finger's last move: the release often brings none
-					if String(r.get("phase", "")) == "end" or String(r.kind) == "swipe":
+					var ended: bool = String(r.get("phase", "")) == "end" or String(r.kind) == "swipe"
+					if ended and collapsed and back <= 0.5 and r.get("delta") is Vector2 and (r.delta as Vector2).y < -24.0 * u:
+						_emit("chat_open", null)
+					if ended:
 						velocity = _fling * 60.0  # px per event, at about 60 events a second
 						_fling = 0.0
 						set_process(true)

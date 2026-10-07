@@ -91,9 +91,9 @@ func _test_actions() -> void:
 	_at(m, 8)
 	m.tap_fold("Connect")
 	check(m.set_setting("discoverable on the mesh", true, 10000) == false and m.setting("discoverable on the mesh") == null
-		and String(m.chat_line(10000)["text"]).ends_with("not built: setting_set"), "08 a switch with no backend: reason, value stays unknown")
+		and m.logged.has("not built: setting_set"), "08 a switch with no backend: reason (to the log, ui1), value stays unknown")
 	m.out_act({"do": "download", "pack": "voice"}, 10100)
-	check(String(m.chat_line(10100)["text"]).ends_with("not built: download"), "08 Download with no backend says why")
+	check(m.logged.has("not built: download"), "08 Download with no backend: why, to the log (ui1)")
 	m.out_act({"do": "export"}, 10200)
 	check(m.chat_line(10200)["text"] == "Hexy · nothing to export — no records", "08 export with no records")
 	m.tap_dial(0, 10300)
@@ -515,7 +515,7 @@ func _test_held() -> void:
 		and String(xc[0]["status"]) == "dashed" and String(xc[2]["status"]) == "dashed" and String(xc[3]["status"]) == "dashed",
 		"Mesh: the link, one cell for each Hexy near; discover, name and radar frame have no row (dashed) (%s)" % str(_statuses(mx)))
 	_tap(mx, {"do": "cell", "key": "peer:c3"}, 5100)
-	check(_said(mx, 5100) == "Hexy · hexy-c3: near, 2 hops" and rg2.calls.is_empty(), "a Hexy's touch says how it is heard and asks nothing")
+	check(_said(mx, 5100) == "Hexy · a Hexy near: near, 2 hops" and rg2.calls.is_empty(), "a Hexy's touch says how it is heard and asks nothing")
 	var mq = _model({"peers": null, "mesh": {"state": "absent", "why": "unknown: not granted", "allow": true}})
 	var rg3 := Ring.new()
 	mq.ring = rg3

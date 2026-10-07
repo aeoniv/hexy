@@ -1,8 +1,8 @@
 extends Control
 ## THE DIALS (s6 screen; face-f; dl1 the readings): three dials side by side,
 ## centred, top 6, padding 2 10, gap 10; each a ring (viewBox -22 -22 44 44 at
-## 46 px) over its label (600 8px mono, uppercase, gap 1). In 08 they are
-## drawn large: top 40, gap 18, rings 84 px, labels 11px.
+## 46 px). (ui1) No word under a ring: a touch says the dial in the chat. In
+## 08 they are drawn large: top 40, gap 18, rings 84 px.
 ##   ring     six arcs r 17 (arc 0 at the bottom, clockwise; each from
 ##            90 + 60 i + 4 to + 56 degrees), stroke 3.4: each arc one reading
 ##            of its dial (scripts/logic/dials/readings.gd), its track
@@ -13,14 +13,15 @@ extends Control
 ##   needle   white 1.4 from the hub to 12, pointing at the middle of the live
 ##            arc (90 + 60 s + 30 degrees), turned over NEEDLE_S along the
 ##            shorter way, never a jump; hub r 2 in the dial's colour
-##   absent   all six arcs dashed, no needle, the hub grey, the label muted
+##   absent   all six arcs dashed, no needle, the hub grey
 ##   values   a touch on a dial shows its six values on the arcs for 4 s (the
 ##            model says the dial and its live reading in the chat); a touch
 ##            on an arc while they show names that reading (the gesture
 ##            "dial" with ARC_TAP + dial * 6 + arc); no hold (D13)
-## The in / out handle (F4): one plain flat-top hexagon, no glyph, 40 x 40 at
-## top 24, right 8, filled .28 accent, the accent itself in 08
-## (ui/hex_handle.gd). No number, mark or word on a ring: the words go to the
+## The in / out handle (F4): 08's handle (the gear gesture), one plain
+## flat-top hexagon, no glyph, 40 x 40, right 8, (ui1) its centre on the
+## dials' centre line; a handle, not a block: its rim only (dim accent) while
+## 08 is closed, filled with the accent while 08 is open (ui/hex_handle.gd). No number, mark or word on a ring: the words go to the
 ## chat line.
 
 const Kit = preload("res://ui/kit.gd")
@@ -135,17 +136,23 @@ func k() -> float:
 	return ring_px() / 44.0
 
 
+## (ui1) No label is drawn: an empty rect under the ring (kept for callers).
 func label_rect(i: int) -> Rect2:
-	var name: String = String(dials[i]["name"]).to_upper() if i < dials.size() else ""
-	var fs: int = label_px()
-	var w: float = Kit.width_of(name, fs, Kit.bold())
 	var c: Vector2 = centre(i)
-	return Rect2(Vector2(c.x - w / 2.0, c.y + ring_px() / 2.0 + 1.0 * u), Vector2(w, Kit.bold().get_height(fs)))
+	return Rect2(Vector2(c.x, c.y + ring_px() / 2.0), Vector2.ZERO)
 
 
-## The hexagon handle's centre (top 24, right 8, 40 x 40).
+## (ui1) How many words the band draws: none.
+var _labels: int = 0
+
+
+func labels_drawn() -> int:
+	return _labels
+
+
+## The hexagon handle's centre: right 8, on the dials' centre line.
 func gear_centre() -> Vector2:
-	return Vector2(size.x - 8.0 * u - 20.0 * u, 24.0 * u + 20.0 * u)
+	return Vector2(size.x - 8.0 * u - 20.0 * u, centre(0).y)
 
 
 func gear_radius() -> float:
@@ -158,8 +165,9 @@ func handle() -> RefCounted:
 	h.set("centre", gear_centre())
 	h.set("size", HexHandle.HANDLE)
 	h.set("u", u)
-	h.set("mode", HexHandle.Mode.FILLED)
-	h.set("fill", Kit.ACCENT if gear_on else Kit.HEX_FILL)
+	h.set("mode", HexHandle.Mode.FILLED if gear_on else HexHandle.Mode.OUTLINED)
+	h.set("fill", Kit.ACCENT)
+	h.set("rim", Color(Kit.ACCENT, 0.45))
 	return h
 
 
@@ -169,7 +177,6 @@ func element_rects() -> Array[Rect2]:
 	var r: float = ring_px() / 2.0
 	for i in range(dials.size()):
 		out.append(Rect2(centre(i) - Vector2(r, r), Vector2(r, r) * 2.0))
-		out.append(label_rect(i))
 	out.append(handle().call("touch_rect"))
 	return out
 
@@ -178,7 +185,7 @@ func element_rects() -> Array[Rect2]:
 func target_at(p: Vector2) -> int:
 	for i in range(3):
 		var r: float = maxf(ring_px() / 2.0 + 4.0 * u, 20.0 * u)
-		if p.distance_to(centre(i)) <= r or label_rect(i).grow(4.0 * u).has_point(p):
+		if p.distance_to(centre(i)) <= r:
 			return i
 	if (handle().call("touch_rect") as Rect2).has_point(p):
 		return 3
@@ -186,14 +193,14 @@ func target_at(p: Vector2) -> int:
 
 
 ## The arc of the open dial under p (its values showing): 0..5, -1 none. Its
-## hit area is the arc's whole sector of the dial disc, hub included, out to
+## hit area is the arc's whole sector of the dial disc, (ui1) its middle excluded (a tap there closes the dial), out to
 ## arc_reach() (never under 48 dp, past the 17-unit stroke).
 func arc_at(p: Vector2) -> int:
 	if holding < 0 or holding > 2:
 		return -1
 	var v: Vector2 = p - centre(holding)
-	if v.length() > arc_reach():
-		return -1
+	if v.length() > arc_reach() or v.length() < ring_px() * 0.28:
+		return -1  # (ui1) the dial's middle is the dial itself: a tap there closes it
 	return int(floor(fposmod(rad_to_deg(v.angle()) - 90.0, 360.0) / 60.0)) % 6
 
 
@@ -246,6 +253,7 @@ func _pt(c: Vector2, deg: float, r: float) -> Vector2:
 
 
 func _draw() -> void:
+	_labels = 0
 	for op: Dictionary in teaching_plan():
 		if op.op == "glow":
 			Kit.glow_circle(self, op.c, op.r, op.color, 3.0 * u)
@@ -278,9 +286,6 @@ func _draw() -> void:
 			if nd != null:
 				draw_line(c, _pt(c, float(nd), 12.0), Color.WHITE, 1.4 * k(), true)
 			draw_circle(c, 2.0 * k(), col)
-		var lr: Rect2 = label_rect(i)
-		draw_string(Kit.bold(), Vector2(lr.position.x, lr.position.y + Kit.bold().get_ascent(label_px())),
-			String(d["name"]).to_upper(), HORIZONTAL_ALIGNMENT_LEFT, -1, label_px(), Kit.MUTED if absent else col)
 	handle().call("draw", self)
 
 

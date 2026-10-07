@@ -109,9 +109,9 @@ func _touch() -> void:
 	for uu: float in [1.0, 0.874]:
 		b.show_view(m.dials_view(), uu, false, 2, m.dial_values(2))
 		var dir: Vector2 = Vector2.from_angle(deg_to_rad(Band.arc_mid(0)))
-		check(b.arc_reach() >= 48.0 * uu and b.arc_at(b.centre(2) + dir * 47.0 * uu) == 0 and b.arc_at(b.centre(2) + dir * 2.0 * uu) == 0
+		check(b.arc_reach() >= 48.0 * uu and b.arc_at(b.centre(2) + dir * 47.0 * uu) == 0 and b.arc_at(b.centre(2) + dir * 2.0 * uu) == -1 and b.arc_at(b.centre(2) + dir * 16.0 * uu) == 0
 			and b.arc_at(b.centre(2) + dir * (b.arc_reach() + 1.0)) == -1,
-			"touch: an arc's hit area is its sector of the whole disc, hub to %.0f px (>= 48 dp at u %.3f)" % [b.arc_reach(), uu])
+			"touch: an arc's hit area is its sector from the dial's middle (ui1: the middle closes) to %.0f px (>= 48 dp at u %.3f)" % [b.arc_reach(), uu])
 	b.free()
 
 
@@ -131,6 +131,17 @@ func _no_text() -> void:
 	var body: String = src.substr(src.find("func _draw"))
 	check(not body.contains("\"—\"") and not body.contains("str(n)") and not body.contains("marks") and body.count("text_") == 1,
 		"no text: nothing written on a ring but the touched values")
+	# (ui1) No word under a dial: no draw_string in the band, labels_drawn() 0 after a draw.
+	check(not src.contains("draw_string("), "ui1: no draw_string call in the dials band")
+	var b = Band.new()
+	b.size = Vector2(412, 88)
+	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, false)
+	check(b.labels_drawn() == 0, "ui1: no label drawn under the dials")
+	check(is_equal_approx(b.gear_centre().y, b.centre(0).y), "ui1: the gear on the dials' centre line")
+	check(int(b.handle().get("mode")) != 0, "ui1: the gear dim (its rim) while 08 is closed")
+	b.show_view(_model(_tick(0.3), 1000).dials_view(), 1.0, true)
+	check(int(b.handle().get("mode")) == 0, "ui1: the gear lit (filled) while 08 is open")
+	b.free()
 
 
 func check(ok: bool, label: String) -> void:
