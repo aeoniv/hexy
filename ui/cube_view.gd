@@ -306,7 +306,9 @@ func face_action_at(p: Vector2) -> Dictionary:
 	var st: int = int(model.get("state"))
 	if st == 1:
 		var c: Dictionary = core_at(p)
-		return c if String(c.get("do", "")) == "strut" else {}
+		if not c.is_empty():
+			return c if String(c.get("do", "")) == "strut" else {}
+		return core_face.call("hit_at", p - core_face.position)
 	if face != null and st >= 2 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
@@ -539,7 +541,8 @@ func tap(p: Vector2) -> void:
 			if String(c.get("do", "")) == "strut":
 				_emit("face", c)
 			elif c.is_empty():
-				_emit("raise", null)
+				var b: Dictionary = face_action_at(p)
+				_emit("face", b) if not b.is_empty() else _emit("raise", null)
 			return
 		var a: Dictionary = face_action_at(p)
 		if not a.is_empty():

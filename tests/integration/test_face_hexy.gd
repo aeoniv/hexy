@@ -149,8 +149,15 @@ func _test_glance() -> void:
 	m.update(tk, 1000)
 	var g: Array = m.face_view(1)["glance"]
 	check(g.size() == 2 and g[0]["id"] == "a" and g[1]["id"] == "b", "glance: only the linked Hexys 05 draws (not unlinked, not gone)")
-	check(is_equal_approx(float(g[0]["angle"]), 90.0) and float(g[0]["blur"]) == 0.0 and not bool(g[0]["dim"]), "glance: a direct one at its wedge, sharp, not dim")
-	check(float(g[1]["blur"]) == 1.0 and bool(g[1]["dim"]) and int(g[1]["hops"]) == 3, "glance: no bearing is the most blurred; long unheard is dim")
+	check(is_equal_approx(float(g[0]["angle"]), 90.0) and float(g[0]["blur"]) == 0.0 and float(g[0]["light"]) == 1.0, "glance: a direct one at its wedge, sharp, light 1")
+	check(float(g[1]["blur"]) == 1.0 and is_equal_approx(float(g[1]["light"]), 0.22) and int(g[1]["hops"]) == 3 and not g[1].has("dim"), "glance: no bearing is the most blurred; long unheard is light .22")
+	var keep: Array = tk["peers"]
+	tk["peers"] = [{"id": "r", "name": "R", "band": "near", "wedge": 1, "hops": 2, "direct": false, "linked": true, "via": "a"}]
+	m.update(tk, 2000)
+	var r: Array = m.face_view(1)["glance"]
+	check(r.size() == 1 and float(r[0]["blur"]) == 0.5 and is_equal_approx(float(r[0]["light"]), 0.55) and is_equal_approx(float(r[0]["angle"]), 45.0), "glance: heard through another is blur .5, light .55, at its wedge")
+	tk["peers"] = keep
+	m.update(tk, 3000)
 	check(m.face_view(5)["marks"].size() == 3 and not m.face_view(2).has("glance"), "glance: 05 keeps its marks; only 01 carries the glance")
 
 

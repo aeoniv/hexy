@@ -25,9 +25,9 @@ func _run(d: float, u: float) -> void:
 	check((f.get("items") as Array).is_empty() and (f.get("hits") as Array).is_empty(), "%d: empty glance draws nothing" % int(d))
 	f.free()
 	f = _face(d, u, [
-		{"id": "a", "angle": 90.0, "hops": 1, "blur": 0.0, "light": 1.0, "dim": false},
-		{"id": "b", "angle": 0.0, "hops": 3, "blur": 1.0, "light": 0.22, "dim": true},
-		{"id": "c", "angle": 270.0, "hops": 2, "blur": 0.5, "light": 0.55, "dim": false}])
+		{"id": "a", "angle": 90.0, "hops": 1, "blur": 0.0, "light": 1.0},
+		{"id": "b", "angle": 0.0, "hops": 3, "blur": 1.0, "light": 0.22},
+		{"id": "c", "angle": 270.0, "hops": 2, "blur": 0.5, "light": 0.55}])
 	var items: Array = f.get("items")
 	check(items.size() == 3 and (f.get("hits") as Array).size() == 3, "%d: one blip and one handle per Hexy" % int(d))
 	check(float(items[0]["r"]) > float(items[2]["r"]) and float(items[2]["r"]) > float(items[1]["r"]), "%d: nearer by hops is larger" % int(d))
@@ -40,6 +40,9 @@ func _run(d: float, u: float) -> void:
 	check(c0.x > centre.x and absf(c0.y - centre.y) < 0.01, "%d: bearing 90 is to the right of the centre" % int(d))
 	check(float(items[1]["alpha"]) < float(items[0]["alpha"]) and float(items[1]["blur"]) > float(items[0]["blur"]), "%d: dim and blurred read apart" % int(d))
 	check(f.call("hit_at", c0) == {"do": "jump", "n": 5} and f.call("hit_at", centre).is_empty(), "%d: a blip opens 05, the middle is not a handle" % int(d))
+	check(is_equal_approx(float(items[0]["r"]), 6.0 * u) and is_equal_approx(float(items[2]["r"]), 4.5 * u) and is_equal_approx(float(items[1]["r"]), 3.5 * u), "%d: radii 6 / 4.5 / 3.5 px by hops 1 / 2 / 3" % int(d))
+	var edge: Vector2 = c0 + Vector2(19.0 * u, 0.0)
+	check(f.call("hit_at", c0 + Vector2(19.0 * u, 0.0)) == {"do": "jump", "n": 5} and f.call("hit_at", c0 + Vector2(-26.0 * u, 0.0)).is_empty(), "%d: the hit area is 40 px across (19 px from the centre in, 26 px out of range)" % int(d))
 	check(items.all(func(it): return String(it["type"]) == "blip"), "%d: no word, no needle, only blips" % int(d))
 	f.free()
 
