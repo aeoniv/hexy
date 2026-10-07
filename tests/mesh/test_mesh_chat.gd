@@ -91,15 +91,25 @@ func run_case() -> void:
 	check(lv.ok and not running(b), "leave ends it here (%s)" % str(lv))
 	check(not running(a) and said(a).has(a.actions.LEFT_SAID), "the other side hears it")
 	check(said(a).count(a.actions.ASK_SAID) == 1, "no new ask after leave inside the hour")
-	# Open again, then leave from the first side.
+	# (fix) A line sent after leave shows nothing on the other side.
+	var them_n: int = (b.last_tick.together_chat.lines as Array).filter(func(l): return l.side == "them").size()
+	a.mesh.send_chat(b_id, {"text": "late"})
+	beat(2)
+	check((b.last_tick.together_chat.lines as Array).filter(func(l): return l.side == "them").size() == them_n, "a line after leave shows nothing")
+	# (fix) The other's open, with this phone's auto.chat off and no ask standing: Hexy asks, the chat waits.
 	check(a.act("together_chat").ok, "the chip opens it again")
 	beat(2)
-	check(running(b), "opened on both")
+	check(running(a) and not running(b) and b.last_tick.together_chat.asking, "auto.chat off: the other side asks with its chip, not opened")
+	check(b.act("together_chat").ok, "its chip opens it")
+	beat(2)
+	check(running(b) and running(a), "opened on both")
 	check(a.act("leave").ok, "leave from the first side")
 	beat(2)
 	check(not running(b) and said(b).has(b.actions.LEFT_SAID), "heard on the second")
 	# Unlink ends it.
 	a.act("together_chat")
+	beat(2)
+	b.act("together_chat")
 	beat(2)
 	check(running(a) and running(b), "running before the unlink")
 	air.reach(a.mesh.link, b.mesh.link, false)
@@ -132,5 +142,10 @@ func run_case() -> void:
 	check(a.act("leave").ok, "and leave ends it")
 	beat(2)
 	check(not running(a) and not running(b), "on both sides")
+	# (fix) Two near: fewest hops, then the most recently heard first.
+	var rows: Array = a.actions._near_rows({"peers": [
+		{"id": "x", "linked": true, "direct": true, "hops": 1, "near_s": 5.0},
+		{"id": "y", "linked": true, "direct": true, "hops": 1, "near_s": 50.0}]})
+	check(rows.map(func(p): return p.id) == ["y", "x"], "tie-break: near_s descending")
 	for l: String in _failed_labels:
 		print("FAILED: ", l)

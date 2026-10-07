@@ -2453,7 +2453,7 @@ func exchange_view() -> Variant:
 ## 05's glance draws it at: Connect.marks). Asked once per Hexy per hour: a
 ## relink inside the hour does not ask again; no tap is "no". With 08's switch
 ## auto.chat on (the default), the chat opens on its own and the bubble says so. Two near: the
-## nearer first (fewest hops, then the most recent link).
+## nearer first (fewest hops, then the most recently heard: near_s descending).
 ## The chat together: each typed line goes to that one Hexy as a signed chat
 ## message (Mesh.send_chat: text only, 1..280 characters, one a second) and
 ## arrives on its left side under the name the person gave or "a Hexy near".
@@ -2491,7 +2491,7 @@ static func _near_rows(tick: Dictionary) -> Array:
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.get("hops", 1)) != int(b.get("hops", 1)):
 			return int(a.get("hops", 1)) < int(b.get("hops", 1))
-		return float(a.get("near_s", 0.0)) < float(b.get("near_s", 0.0)))
+		return float(a.get("near_s", 0.0)) > float(b.get("near_s", 0.0)))
 	return out
 
 
@@ -2612,7 +2612,16 @@ func _together_chat_end(tell: bool, said: String) -> Dictionary:
 func _together_chat_heard(id: String, msg: Dictionary) -> void:
 	if msg.has("op"):
 		if String(msg.op) == "open" and _tc_peer == "" and not _tc_row(id).is_empty():
-			_together_chat_open(id, OPEN_SAID, false)
+			# (mc1 fix) The other's tap opens it here only when this phone
+			# opens on its own (auto.chat) or already asked about that Hexy,
+			# and no act together runs; else Hexy asks with the together chip.
+			var last: Dictionary = ring().last_tick if ring() != null and ring().get("last_tick") is Dictionary else {}
+			if (auto_chat or _tc_ask_peer == id) and not _tc_act_together(last):
+				_together_chat_open(id, OPEN_SAID, false)
+			elif _tc_ask_peer != id:
+				_tc_ask_peer = id
+				_tc_asked[id] = _tc_now_ms
+				_tc_say("hexy", ASK_SAID)
 		elif String(msg.op) == "leave" and _tc_peer == id:
 			_together_chat_end(false, LEFT_SAID)
 		return

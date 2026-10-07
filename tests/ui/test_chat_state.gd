@@ -655,6 +655,11 @@ func _together_bubbles() -> void:
 	m.send("hello you", 1300)
 	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "hello you"), "a typed line goes to the other phone")
 	check(backend.calls.filter(func(c): return c[0] == "prompt").size() == asks_before, "Hexy's model is not asked")
+	# (mc1 fix) While the chat runs, the birth ask waits: the line goes to the chat.
+	m.birth_ask.start()
+	m.send("1990-01-01", 1350)
+	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "1990-01-01")
+		and not backend.calls.any(func(c): return c[0] == "birth_set") and m.birth_ask.active(), "the birth ask waits while the chat runs")
 	v = m.chat_view(1300)
 	check(v.bubbles.any(func(b): return b.side == "me" and b.text == "hello you"), "my line on the right")
 	var keys: Array = m.chips_now().map(func(c): return String(c.act))

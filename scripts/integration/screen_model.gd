@@ -984,17 +984,20 @@ func busy_until() -> int:
 ## backend; when it has none the reason is added.
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
-	if birth_ask.active() and t != "":
+	# (mc1) While a chat together runs a typed line goes to it first: the
+	# birth ask and 08's entry wait until it ends.
+	var together: bool = together_open() and t != ""
+	if not together and birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
 		return true
-	if Out.entry(self, t, now_ms):
+	if not together and Out.entry(self, t, now_ms):
 		return true
 	_tapped()
 	if t == "":
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	open_chat(now_ms)  # (ch2) a typed line is a conversation: the chat fills the screen
-	if together_open():
+	if together:
 		# (mc1) The two people talk: the line goes to the other phone, Hexy
 		# listens (its model is not asked). A refusal (too long, too soon) is said.
 		var tr: Dictionary = act("together_chat", {"text": t})
