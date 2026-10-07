@@ -63,6 +63,10 @@ class RelayMesh extends RefCounted:
 			return false
 		other.wallet_heard.emit(my_id(), msg.duplicate(true))
 		return true
+	# The real mesh's history door (scripts/logic/mesh/mesh.gd send_history):
+	# this relay carries the wallet only, so a card goes nowhere.
+	func send_history(_to: String, _items: Array) -> bool:
+		return false
 	func stop() -> void:
 		started = false
 
@@ -116,8 +120,12 @@ func _initialize() -> void:
 	var pending_lapsed: Dictionary = a.actions.match_view(pending_at)[mb.my_id()]
 	check(not pending_lapsed.mine and not pending_lapsed.theirs, "unanswered standing wish lapses at 60 seconds")
 	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok), "a new wish follows the lapse")
+	var sent_before_link: int = ma.sent.size()
 	ma.linked.emit(mb.my_id())
-	check(ma.sent[-1].m == "match_challenge" or ma.sent[-1].m == "match_wish", "new link repeats what is owed")
+	# (ad2) A new link also offers this phone's add-ons (addon_share._linked);
+	# the match's own message must still be among what the link sent.
+	var owed: Array = ma.sent.slice(sent_before_link).filter(func(x: Dictionary) -> bool: return String(x.m) != "addon_offer")
+	check(not owed.is_empty() and (owed[-1].m == "match_challenge" or owed[-1].m == "match_wish"), "new link repeats what is owed")
 	check(bool(b.act("match_tap", {"peer": ma.my_id()}).ok), "other side taps")
 	var ra: Variant = a.tick(a.clock_ms()).match[mb.my_id()].result
 	var rb: Variant = b.tick(b.clock_ms()).match[ma.my_id()].result

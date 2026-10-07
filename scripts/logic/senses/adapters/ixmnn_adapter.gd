@@ -65,8 +65,10 @@ func lux() -> Variant:
 		var s: Variant = MotionSeam.native_samples().get("lux")
 		var v: Variant = _num((s as Dictionary).get("value")) if s is Dictionary else null
 		return v if v != null and float(v) >= 0.0 else null
+	# node() hands the singleton only after the version preflight said ixmnn/10,
+	# which owns this door; never probed with has_method (false on a plugin).
 	var n: Object = node()
-	if n == null or not n.has_method("get_ambient_lux_sample"):
+	if n == null:
 		return null
 	var d: Dictionary = _parse(n.call("get_ambient_lux_sample"))
 	if d.is_empty() or bool(d.get("startup_default", true)):
@@ -81,7 +83,7 @@ func battery(now_ms: int) -> Dictionary:
 	if _battery_ms >= 0 and now_ms - _battery_ms < BATTERY_EVERY_MS and now_ms >= _battery_ms:
 		return _battery.duplicate()
 	var n: Object = node()
-	if n == null or not n.has_method("get_battery_level_sample"):
+	if n == null:
 		return _battery.duplicate()
 	_battery_ms = now_ms
 	var d: Dictionary = _parse(n.call("get_battery_level_sample"))
