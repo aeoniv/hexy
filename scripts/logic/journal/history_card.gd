@@ -4,8 +4,8 @@ extends RefCounted
 ## once per hour of link, after the wallet's entries (actions.gd). Small and
 ## whole: no levels, only figures.
 ##
-##   {kind: KIND, v: VERSION, hexy: the sender's id, t: the hour index of its
-##    latest hour (OracleForecast.hour_index), figures: 24 entries, the hours
+##   {kind: KIND, v: VERSION, hexy: the sender's id, t: the UTC hour index
+##    (wall ms / 3 600 000) of its latest hour, figures: 24 entries, the hours
 ##    t-23 .. t oldest first, each a 6-bit int (0..63, line 1 the low bit) or
 ##    null for an hour the sender holds no row of, periods: {day, figures: 12
 ##    entries, the day's periods as lived, each 0..63 or null}}
@@ -33,13 +33,16 @@ const MAX_BYTES := 1024
 const MAX_ID := 128
 
 
-## My card at hour index `now_t` from a LinesHistory (levels_at) and the tick's
-## periods ({day, present, lived}); {} when there is no id or no hour.
-static func make(my_id: String, now_t: int, history: Object, periods: Variant) -> Dictionary:
-	if my_id == "" or now_t < HOURS or history == null:
+## My card at UTC hour index `now_t` from a LinesHistory (levels_at, read at my
+## local hour index `local_t`, -1: same as now_t) and the tick's periods
+## ({day, present, lived}); {} when there is no id or no hour.
+static func make(my_id: String, now_t: int, history: Object, periods: Variant, local_t: int = -1) -> Dictionary:
+	if local_t < 0:
+		local_t = now_t
+	if my_id == "" or now_t < HOURS or local_t < HOURS or history == null:
 		return {}
 	var figures: Array = []
-	for t in range(now_t - HOURS + 1, now_t + 1):
+	for t in range(local_t - HOURS + 1, local_t + 1):
 		var levels: Array = history.levels_at(t / HOURS, t % HOURS)
 		figures.append(null if levels.is_empty() else ForecastScript.figure(levels))
 	var p: Dictionary = {"day": null, "figures": []}

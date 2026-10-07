@@ -2133,12 +2133,17 @@ func _history_heard(peer: String, items: Array) -> void:
 		elif item is Dictionary and String(item.get("hexy", "")) == peer:
 			history.take(item)
 
-## (hx1) My hour index on the ring's one clock; -1 with no clock.
+## (hx1) My UTC hour index on the ring's one clock (cards are stamped in UTC,
+## so a phone in another zone is not refused); -1 with no clock.
 func _hour_now() -> int:
 	var r: Object = ring()
 	if r == null or r.tick_time == null or r.tick_time.clock == null:
 		return -1
-	var c: Object = r.tick_time.clock
+	return int(r.tick_time.clock.wall_ms()) / 3_600_000
+
+## (hx1) My local hour index: where my own rows sit in the history.
+func _local_hour_now() -> int:
+	var c: Object = ring().tick_time.clock
 	return int(c.local_day_index()) * HistoryCardScript.HOURS + int(c.local_seconds_of_day()) / 3600
 
 func _peer_histories() -> Object:
@@ -2159,15 +2164,17 @@ func _history_cards(out: Dictionary) -> void:
 	for peer: Dictionary in (peers if peers is Array else []):
 		if bool(peer.linked) and bool(peer.direct):
 			linked[String(peer.id)] = true
+	# A Hexy unlinked keeps its sent hour until the hour turns: a relink in
+	# the same hour sends nothing again.
 	for id: Variant in _card_sent.keys():
-		if not linked.has(id):
+		if not linked.has(id) and int(_card_sent[id]) != now_t:
 			_card_sent.erase(id)
 	var card: Dictionary = {}
 	for id: String in linked:
 		if int(_card_sent.get(id, -1)) == now_t:
 			continue
 		if card.is_empty():
-			card = HistoryCardScript.make(String(r.mesh.my_id()), now_t, history, out.get("periods"))
+			card = HistoryCardScript.make(String(r.mesh.my_id()), now_t, history, out.get("periods"), _local_hour_now())
 			if card.is_empty():
 				return
 		if r.mesh.send_history(id, [card]):
@@ -2179,7 +2186,10 @@ func peer_histories_view() -> Variant:
 	var now_t: int = _hour_now()
 	if now_t < 0 or _peer_histories() == null:
 		return null
-	return peer_histories.view(now_t)
+	var v: Dictionary = peer_histories.view(now_t)
+	# One write a tick at most, and only when a card or a drop changed it.
+	peer_histories.flush()
+	return v
 
 func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 	var r: Object = ring()

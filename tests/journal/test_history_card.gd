@@ -56,22 +56,39 @@ func _initialize() -> void:
 	bad = card.duplicate(true); bad.kind = History.KIND
 	check(Card.check(bad, "alpha", now_t) != "" and not Card.is_card(bad), "the rows' kind is not a card")
 	check(Card.check([], "alpha", now_t) != "" and Card.check(null, "alpha", now_t) != "", "not a dictionary is refused")
+	# A phone one zone east: its card is stamped in UTC, its rows read locally.
+	var east: Dictionary = Card.make("east", now_t, h, {}, now_t + 1)
+	check(east.t == now_t and Card.check(east, "east", now_t) == "" and east.figures[22] == fig and east.figures[23] == null,
+		"a card from a phone a zone east is accepted (UTC hour), its rows read at its local hours")
 	# The store: per Hexy, on disk, seven days.
 	var path: String = dir.path_join("peers.json")
 	var s = Peers.new(path)
-	check(s.view(now_t) == {"count": 0, "peers": []}, "an empty store has no peers")
+	check(s.view(now_t) == {"count": 0, "peers": []} and not s.dirty(), "an empty store has no peers")
 	var old: Dictionary = card.duplicate(true); old.t = now_t - Card.KEEP_HOURS
-	check(s.take(old, now_t) and s.take(card, now_t), "two hours of one Hexy kept")
+	check(s.take(old, now_t) and s.take(card, now_t) and s.flush(), "two hours of one Hexy kept")
+	var stamp: String = FileAccess.get_file_as_string(path)
+	s.take(JSON.parse_string(JSON.stringify(card)), now_t)
+	check(not s.dirty() and s.flush() and FileAccess.get_file_as_string(path) == stamp, "a replayed card in the same hour costs no write")
 	var other: Dictionary = card.duplicate(true); other.hexy = "bravo"; other.figures[23] = null
 	s.take(other, now_t)
 	var v: Dictionary = s.view(now_t)
+	s.flush()
 	check(v.count == 2 and v.peers[0].hexy == "alpha" and v.peers[0].figure == fig and v.peers[0].t == now_t
 		and v.peers[1].hexy == "bravo" and v.peers[1].figure == null, "the view: count and each Hexy's latest figure")
 	var again = Peers.new(path)
-	check(again.cards("alpha").size() == 2 and again.cards("bravo") == [other], "the store survives a reload")
+	check(again.cards("alpha").size() == 2 and again.cards("bravo") == [other] and again.heard_at("alpha") == now_t, "the store survives a reload")
 	v = again.view(now_t + 1)
+	again.flush()
 	check(again.cards("alpha").size() == 1 and again.cards("alpha")[0].t == now_t and v.count == 2, "an hour later the oldest is dropped")
 	check(Peers.new(path).cards("alpha").size() == 1, "and the drop is on disk")
-	check(again.view(now_t + Card.KEEP_HOURS + 1).count == 0 and Peers.new(path).ids().is_empty(), "after seven days nothing is kept")
+	check(again.view(now_t + 48).count == 0 and again.ids().size() == 2, "a Hexy last heard two days ago is kept but not in the key")
+	check(again.view(now_t + Card.KEEP_HOURS + 1).count == 0 and again.flush() and Peers.new(path).ids().is_empty(), "after seven days nothing is kept")
+	# At most 32 Hexys: the least recently heard goes.
+	var cap = Peers.new(dir.path_join("cap.json"))
+	for i in range(Peers.MAX_PEERS + 1):
+		var c: Dictionary = card.duplicate(true); c.hexy = "h%02d" % i
+		cap.take(c, now_t + (1 if i == 0 else 0))
+	check(cap.ids().size() == Peers.MAX_PEERS and cap.ids().has("h00") and not cap.ids().has("h01"),
+		"33 Hexys: the least recently heard is dropped, the cap holds at 32")
 	Scratch.remove(dir)
 	quit(1 if failed else 0)
