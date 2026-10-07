@@ -303,6 +303,26 @@ func best_neighbour() -> int:
 	return cube.best_neighbour(bits)
 
 
+## (lg1) THE LINE THE CUBE WOULD TURN NEXT, asked without a fire. The judge
+## reads this as its moving line k: of the six neighbours of `body`, the one the
+## mass leans to after one civil heat step toward `target` (the same anchor,
+## bias and beta `tick` uses, habits included). The body is re-seated only when
+## it changed, so the mass carries from judgement to judgement as it does from
+## tick to tick. -1 when body and target agree: no line has to turn, the cube
+## has no choice to make.
+func choose(body: int, target: int) -> int:
+	_sync_config()
+	var b: int = body & 63
+	var t: int = target & 63
+	if b == t:
+		return -1
+	if b != bits:
+		bits = b
+		cube.inject(bits)
+	_diffuse(t, 1.0, 0.0, 1.0, 1.0)
+	return best_neighbour()
+
+
 ## THE LOWEST DIFFERING BIT, and nothing else. A figure walks; it does not
 ## jump. This is the owner's original rule, kept as the reference the cube is
 ## measured against: at a large enough beta `best_neighbour` returns this.
