@@ -694,7 +694,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	for c in _list("sensed"):
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
 			var cd: Dictionary = c
-			say("%s → %s: %s" % [String(cd.get("act", "act")), String(cd.get("need", "")), String(cd.get("reason", ""))], now_ms)
+			# (bg2) a committed act is the journal's record, not a bubble: the log road.
+			log_line("%s → %s: %s" % [String(cd.get("act", "act")), String(cd.get("need", "")), String(cd.get("reason", ""))])
 	Frame.note_tick(self, now_ms)
 	# A face model with a static tick(m, now) goes on while another face is
 	# shown (03's practice): each is called once per tick, in state order.
@@ -738,7 +739,8 @@ func tap_seat(seat: int, now_ms: int) -> void:
 	_pulse_at[seat] = -1
 	_learned("seat", now_ms)
 	if state == 1:
-		say("you · %s · Hexy · %s" % [_seat_side("human", seat), _seat_side("machine", seat)], now_ms)
+		# (bg2) the two senses' readings are a log line, not a bubble (D117).
+		log_line("you · %s · Hexy · %s" % [_seat_side("human", seat), _seat_side("machine", seat)])
 		return
 	var st: Dictionary = Frame.part_states(self)[seat]
 	var node: Dictionary = NODES.get(Frame.bits_of(seat), {})
@@ -898,7 +900,7 @@ const PLAIN: Dictionary = {
 }
 ## Endings and beginnings of lines that go to the log (the build's own state).
 const LOG_SUFFIX: PackedStringArray = [": no reader for skills in this build"]
-const LOG_PREFIX: PackedStringArray = ["not built: ", "no answer: "]
+const LOG_PREFIX: PackedStringArray = ["not built: ", "no answer: ", "one download at a time"]
 ## A Hexy's raw mesh name ("hexy-" and its hash): never on the screen.
 static var _raw_id: RegEx = RegEx.create_from_string("\\bhexy-[0-9a-f]{2,}\\b")
 ## The lines sent to the log instead of the screen (tests read it).
@@ -938,12 +940,21 @@ func say(text: String, now_ms: int, sticky: bool = false) -> void:
 		print("hexy chat log: ", text)
 		return
 	text = said
+	if not _said.is_empty() and String((_said[-1] as Dictionary).get("kind", "")) == "line" and String((_said[-1] as Dictionary).get("text", "")) == Stream.clip(said):
+		logged.append(text)  # (bg2) never the same bubble twice in a row
+		return
 	_last_said = text.trim_prefix("Hexy · ")
 	_line = "Hexy · " + _last_said
 	_append_drop({"kind": "line", "text": _last_said, "buttons": []}, now_ms)
 	_line_until_ms = now_ms + LINE_MS
 	_line_sticky = sticky
 	_line_full_until_ms = 0
+
+
+## (bg2) A line for the journal/log road only: printed, kept in `logged`, never a bubble.
+func log_line(text: String) -> void:
+	logged.append(text)
+	print("hexy chat log: ", text)
 
 
 ## The chat line now and whether it is shown whole (a tap on it).
@@ -996,7 +1007,7 @@ func send(text: String, now_ms: int) -> bool:
 	if t == "":
 		return false
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
-	open_chat(now_ms)  # (ch2) a typed line is a conversation: the chat fills the screen
+	# (bg2) a typed line keeps the sheet at rest: the disc never vanishes.
 	if together:
 		# (mc1) The two people talk: the line goes to the other phone, Hexy
 		# listens (its model is not asked). A refusal (too long, too soon) is said.
@@ -1724,7 +1735,7 @@ func raise_card(now_ms: int, p_peer: String = "", tapped: bool = true) -> void:
 		peer = p_peer
 	folded.erase(state)
 	if tick.get("card") == null:
-		say("no card — " + GAPS["card"], now_ms)
+		log_line("no card — " + GAPS["card"])  # (bg2) a gap of the build: the log road
 
 
 func _fold() -> void:

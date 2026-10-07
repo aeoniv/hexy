@@ -313,8 +313,7 @@ func _gui_input(event: InputEvent) -> void:
 					if dy != 0.0:
 						_fling = dy  # the finger's last move: the release often brings none
 					var ended: bool = String(r.get("phase", "")) == "end" or String(r.kind) == "swipe"
-					if ended and collapsed and back <= 0.5 and r.get("delta") is Vector2 and (r.delta as Vector2).y < -24.0 * u:
-						_emit("chat_open", null)
+					# (bg2) a drag in the room only scrolls it: the sheet rises by its handle alone.
 					if ended:
 						velocity = _fling * 60.0  # px per event, at about 60 events a second
 						_fling = 0.0

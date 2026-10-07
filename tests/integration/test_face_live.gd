@@ -166,10 +166,11 @@ func _test_download_words() -> void:
 		m.update(tk, n * 1000 + 1)
 		check(m.stream_view() == before, "02 download %s is said once despite byte progress" % state)
 		if state != "idle":
-			check(before[-1].text.contains("started" if state == "downloading" else state)
-				and (state != "failed" or before[-1].text.contains("wrong_hash")), "02 download %s words and reason enter said stream" % state)
+			var last: String = String(m.logged[-1]) if not m.logged.is_empty() else ""
+			check(last.contains("started" if state == "downloading" else state) and (state != "failed" or last.contains("wrong_hash"))
+				and not before.any(func(d): return String(d.text).contains(" download: ")), "(bg2) 02 download %s words and reason go to the log, not the stream" % state)
 		n += 1
 
 	var unnamed = ScreenModel.new()
 	unnamed.update({"download": {"state": "verifying"}}, 0)
-	check(unnamed.stream_view(0)[-1].text == "verifying", "unnamed download says only its stage, never Model")
+	check(unnamed.logged[-1] == "verifying", "unnamed download logs only its stage, never Model")

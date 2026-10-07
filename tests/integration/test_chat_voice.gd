@@ -210,7 +210,7 @@ func _live() -> void:
 	m.update(out, t0 + 40)
 	check(out.chat.answering == true and m.answering() and m.chat_line(t0 + 40).get("answering") == true, "answering rises")
 	# (ch2) the chat is its own state after a typed line; Hexy's mark while it answers.
-	check(m.chat_open and m.chat_view(t0 + 40).typing == true, "(ch2) a typed line opens the chat; Hexy types while it answers")
+	check(not m.chat_open and m.chat_view(t0 + 40).typing == true, "(bg2) a typed line keeps the sheet at rest; Hexy types while it answers")
 	m.send("and now?", t0 + 50)
 	check(stand.prompts.size() == 2, "a second line while answering is not asked")
 	check(ring.act("prompt", {"text": "x"}).get("kept") == "x", "the act says answering and keeps the line")

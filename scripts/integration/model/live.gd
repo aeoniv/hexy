@@ -173,7 +173,8 @@ static func tick(m: Object, now_ms: int) -> bool:
 		return false
 	var pack: String = str(d.get("pack")) if d.get("pack") != null else ""
 	var words: String = "started" if state == "downloading" else state
-	m.say(("%s download: " % pack if pack != "" else "") + "%s%s" % [words, ": " + reason if state == "failed" and reason != "" else ""], now_ms)
+	# (bg2) the download's state shows on its chip; its words go to the log road.
+	m.log_line(("%s download: " % pack if pack != "" else "") + "%s%s" % [words, ": " + reason if state == "failed" and reason != "" else ""])
 	return true
 
 static func card(_m: Object) -> Dictionary:
