@@ -15,6 +15,12 @@ extends Node3D
 ## Who drives each is in scripts/creature/drive.gd. What the port keeps of its
 ## own: the equal FCC cells (K5) and the glass skin (D22), not the original's
 ## overlapping offsets and opaque crystal shader.
+## (vs1) The whole body shows from the first phase, as the retired version
+## shows its creature (D:/GitHub/hexy glass/hud3.gd:1351-1365 frames the whole
+## solid at once); the five phases gate each cell's LIGHT, not its presence: a
+## cell not grown yet is drawn at UNGROWN_LIGHT (its glass, its outline, its
+## links, its ligaments and its joint's cords dim; its joint's poles, hubs and
+## struts stay unlit until it grows). is_cell_grown() is the gate, unchanged.
 const Geometry = preload("res://scripts/creature/cell_geometry.gd")
 const Members = preload("res://scripts/creature/members.gd")
 const Joint = preload("res://scripts/creature/rd_tensegrity_joint_3d.gd")
@@ -55,6 +61,14 @@ const HESITATE_PAUSE: float = 0.35
 const BREATHING_AMPLITUDE: float = 0.022
 const TENSION: float = 1.0
 const STEP_S: float = 1.0 / 30.0
+## (vs1) A cell not grown yet keeps this share of its light.
+const UNGROWN_LIGHT: float = 0.3
+## Per cell: grown at the current phase (the gate).
+var grown: Dictionary = {}
+var glass_mat: StandardMaterial3D
+var dim_glass: StandardMaterial3D
+var wire_mat: StandardMaterial3D
+var dim_wire: StandardMaterial3D
 var _due: float = 0.0
 var growth: int = Growth.EGG
 var cells: Dictionary = {}
@@ -120,6 +134,14 @@ func _init() -> void:
 	wire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	wire.albedo_color = Color(0.20, 0.22, 0.25, 0.95)
 	wire.render_priority = 1
+	glass_mat = glass
+	wire_mat = wire
+	dim_glass = glass.duplicate() as StandardMaterial3D
+	dim_glass.albedo_color.a *= UNGROWN_LIGHT
+	dim_glass.rim *= UNGROWN_LIGHT
+	dim_wire = wire.duplicate() as StandardMaterial3D
+	dim_wire.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	dim_wire.albedo_color.a *= UNGROWN_LIGHT
 	for row in CELLS:
 		var part: String = row[0]
 		var cell := Node3D.new()
@@ -251,7 +273,7 @@ func refresh_joints() -> int:
 		if not _cells_dirty and int(_joint_versions.get(part, -1)) == int(joint.version):
 			continue
 		_joint_versions[part] = joint.version
-		var shown: bool = cells[part].visible
+		var shown: bool = is_cell_grown(part)
 		members_shown[part] = shown
 		var base: Transform3D = cells[part].transform * joint.transform
 		for i in range(14):
@@ -263,8 +285,12 @@ func refresh_joints() -> int:
 		for a in range(3):
 			mm_struts[a].multimesh.set_instance_transform(j, base * joint.struts[a] if shown else gone)
 		for i in range(24):
-			mm_cords.multimesh.set_instance_transform(j * 24 + i, base * joint.cords[i] if shown else gone)
-			mm_cords.multimesh.set_instance_color(j * 24 + i, joint.cord_colours[i])
+			# (vs1) The cords of a cell not grown yet stay, at its dim light.
+			mm_cords.multimesh.set_instance_transform(j * 24 + i, base * joint.cords[i])
+			var cc: Color = joint.cord_colours[i]
+			if not shown:
+				cc.a *= UNGROWN_LIGHT
+			mm_cords.multimesh.set_instance_color(j * 24 + i, cc)
 		written += 41
 	_cells_dirty = false
 	instances_written += written
@@ -344,10 +370,16 @@ func _ligament(a: String, b: String) -> Dictionary:
 
 func set_growth(g: int) -> void:
 	growth = clampi(g, Growth.EGG, Growth.ELDER)
+	# (vs1) Every cell present; the phase gates its light (see the header).
 	for row in CELLS:
-		cells[row[0]].visible = int(row[2]) <= growth
+		var part: String = row[0]
+		grown[part] = int(row[2]) <= growth
+		cells[part].visible = true
+		shells[part].material_override = glass_mat if grown[part] else dim_glass
+		(shells[part].get_node("WireEdges") as MeshInstance3D).material_override = wire_mat if grown[part] else dim_wire
 	for i in range(LINKS.size()):
-		links[i].visible = cells[LINKS[i][0]].visible and cells[LINKS[i][1]].visible
+		links[i].visible = true
+		links[i].transparency = 0.0 if link_lit(i) else 1.0 - UNGROWN_LIGHT
 	_cells_dirty = true
 	if mm_cords.multimesh != null:
 		refresh_joints()
@@ -355,7 +387,12 @@ func set_growth(g: int) -> void:
 
 
 func is_cell_grown(part: String) -> bool:
-	return cells.has(part) and cells[part].visible
+	return bool(grown.get(part, false))
+
+
+## Link i lit: both its cells grown.
+func link_lit(i: int) -> bool:
+	return is_cell_grown(LINKS[i][0]) and is_cell_grown(LINKS[i][1])
 
 
 ## Ligaments whose both cells are grown (0/2/4/6/10 of 10, orig 891-896).
@@ -446,7 +483,8 @@ func glass_colour() -> void:
 	elif thinking:
 		col = col.lerp(Color(0.3, 0.9, 1.0, alpha + 0.15), (sin(anim_time * 5.0) * 0.5 + 0.5) * 0.4 * liveliness)
 	# One glass shared by the eleven cells: one write.
-	(shells.head.material_override as StandardMaterial3D).albedo_color = col
+	glass_mat.albedo_color = col
+	dim_glass.albedo_color = Color(col, col.a * UNGROWN_LIGHT)
 
 
 ## A cell's offset with its ancestors' (the original's nodes are nested).
@@ -577,14 +615,14 @@ func _tension() -> void:
 func draw_ligaments() -> void:
 	ligament_draws += 1
 	ligament_mesh.clear_surfaces()
-	if ligaments_visible() == 0:
-		return
 	ligament_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
-	var base := Color(0.2, 0.88, 1.0, 0.85 * TENSION)
-	var rim := Color(0.2, 0.9, 1.0, 0.35 * TENSION)
 	for lig in ligaments:
-		if lig.pts_a.size() != 4 or not is_cell_grown(lig.a) or not is_cell_grown(lig.b):
+		if lig.pts_a.size() != 4:
 			continue
+		# (vs1) A ligament of a cell not grown yet stays, at its dim light.
+		var light: float = 1.0 if is_cell_grown(lig.a) and is_cell_grown(lig.b) else UNGROWN_LIGHT
+		var base := Color(0.2, 0.88, 1.0, 0.85 * TENSION * light)
+		var rim := Color(0.2, 0.9, 1.0, 0.35 * TENSION * light)
 		var ta: Transform3D = cells[lig.a].transform
 		var tb: Transform3D = cells[lig.b].transform
 		var wa: Array[Vector3] = []

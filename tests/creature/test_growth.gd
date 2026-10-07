@@ -16,9 +16,13 @@ func _initialize() -> void:
 	for phase in range(5):
 		body.set_growth(phase)
 		var shown: Array = []
+		var present: int = 0
 		for part: String in body.cells:
-			if body.cells[part].visible: shown.append(part)
-		check(shown.size()==counts[phase], "phase %d shows %d real cells" % [phase,counts[phase]])
+			if body.is_cell_grown(part): shown.append(part)
+			if body.cells[part].visible: present += 1
+		check(shown.size()==counts[phase], "phase %d lights %d real cells" % [phase,counts[phase]])
+		# (vs1) The whole body is present from the first phase; the phase gates the light.
+		check(present == 11, "vs1: phase %d draws all 11 cells (%d)" % [phase, present])
 		var reached: Array = ["head"]
 		for iteration in range(11):
 			for pair in Body.LINKS:
@@ -29,8 +33,8 @@ func _initialize() -> void:
 		for part: String in shown:
 			if body.joints[part].visible: joint_count += 1
 		var link_count: int = 0
-		for link: Node3D in body.links:
-			if link.visible: link_count += 1
+		for li in range(body.links.size()):
+			if body.link_lit(li): link_count += 1
 		check(reached.size()==counts[phase] and joint_count==counts[phase] and link_count==counts[phase]-1, "phase %d connected, including inner joints and links" % phase)
 	for row in [[0,9,1.0,9,0],[1,0,0.0,0,1],[1,6,1.0,9,1],[1,7,0.49,9,2],
 		[1,7,0.5,0,3],[1,7,0.5,3,3],[1,7,0.5,4,4],[-1,9,1.0,9,0]]:

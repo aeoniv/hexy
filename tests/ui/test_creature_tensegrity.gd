@@ -258,16 +258,52 @@ func _initialize() -> void:
 	for phase in range(5):
 		stage.set_growth(phase)
 		var shown: int = 0
+		var present: int = 0
 		var members: int = 0
 		for part: String in b.cells:
-			if b.cells[part].visible:
+			if b.is_cell_grown(part):
 				shown += 1
+			if b.cells[part].visible:
+				present += 1
 		# The upload's own record (headless MultiMeshes do not read back).
 		for part: String in b.members_shown:
 			if b.members_shown[part]:
 				members += 24
 		check(shown == cells_by[phase] and members == (cells_by[phase] - 1) * 24 and b.ligaments_visible() == ligs_by[phase],
 			"phase %d: %d cells, %d joints' cords drawn, %d ligaments" % [phase + 1, cells_by[phase], cells_by[phase] - 1, ligs_by[phase]])
+		# (vs1) The whole body present, the cells not grown dim.
+		var dim_ok: bool = present == 11
+		for part: String in b.cells:
+			var want: Material = b.glass_mat if b.is_cell_grown(part) else b.dim_glass
+			dim_ok = dim_ok and b.shells[part].material_override == want
+		check(dim_ok and b.dim_glass.albedo_color.a < b.glass_mat.albedo_color.a,
+			"vs1: phase %d draws all 11 cells, the %d not grown in the dim glass" % [phase + 1, 11 - cells_by[phase]])
+
+	# -- vs1: the retired size, the scrub and the orbit -------------------
+	var field := Rect2(100, 100, 400, 400)
+	stage.show_in(Vector2(600, 600), field, true)
+	var bounds: AABB = b.visible_bounds()
+	var z: float = stage.camera.position.z - bounds.end.z  # the framing's near plane (stage.frame)
+	var px_per_m: float = 600.0 / (2.0 * tan(deg_to_rad(stage.camera.fov) * 0.5) * z)
+	var extent: float = maxf(bounds.size.x, bounds.size.y) * px_per_m
+	var disc: float = 400.0 * sqrt(2.0)
+	notes.append("size: the body's larger extent %.0f px of the creature circle %.0f px (%.3f; retired 0.558)" % [extent, disc, extent / disc])
+	check(absf(extent / disc - Stage.DIAL_FILL) < 0.06, "vs1: the body fills the retired 0.558 of the dial's diameter (%.3f)" % (extent / disc))
+	stage.drive(Drive.of(tick(LV), 0))
+	stage.scrub(0b101010, 0.5)
+	var lines_now: Array = []
+	for rod: MeshInstance3D in brain.struts:
+		lines_now.append(rod.visible)
+	check(stage.scrub_bits == 0b101010 and is_equal_approx(stage.orbit_to, 1.0), "vs1: the Hexy scrub holds a figure of the day and turns the orbit (2 x the wheel)")
+	check(Drive.scrubbed({"lines": [null, null, null, null, null, null]}, 0b000011).lines == [true, true, false, false, false, false]
+		and Drive.scrubbed({"lines": [true]}, null).lines == [true], "vs1: the scrub's figure stands in for the six struts; null keeps the tick's")
+	for i in range(60):
+		stage._process(FRAME)
+	var turned: float = stage.creature.rotation.y
+	stage.scrub(null, 0.0)
+	for i in range(120):
+		stage._process(FRAME)
+	check(turned > 0.9 and is_equal_approx(stage.creature.rotation.y, 0.0) and stage.scrub_bits == null, "vs1: the orbit follows the finger (%.2f rad) and eases home on release" % turned)
 	stage.free()
 	print("COST: " + " || ".join(notes))
 	print("FAILS: " + " || ".join(fails))

@@ -4,6 +4,7 @@ extends SceneTree
 ## no word; nothing outside the disc; an empty glance draws nothing.
 const Face = preload("res://ui/faces/face_hexy.gd")
 const Kit = preload("res://ui/kit.gd")
+const Frame = preload("res://ui/frame_geometry.gd")
 var failed := false
 
 
@@ -45,6 +46,23 @@ func _run(d: float, u: float) -> void:
 	var half: float = maxf(40.0 * u, Kit.touch_px()) / 2.0
 	check(f.call("hit_at", c0 + Vector2(half * 0.95, 0.0)) == {"do": "jump", "n": 5} and f.call("hit_at", c0 + Vector2(-half * 1.3, 0.0)).is_empty(), "%d: the hit area is the touch minimum (Kit.touch_px, 48 dp) across: in at 0.95 of half, out at 1.3" % int(d))
 	check(items.all(func(it): return String(it["type"]) == "blip"), "%d: no word, no needle, only blips" % int(d))
+	f.free()
+	# (vs1) The disc as the retired BODY dial's rim: 64 ticks, every 8th long; the seats' diamonds.
+	var ticks: Array = Frame.rim_ticks(d / 2.0)
+	check(ticks.size() == 64 and ticks.filter(func(t): return t["major"]).size() == 8
+		and float(ticks[0]["r1"]) == d / 2.0 and float(ticks[0]["r0"]) < float(ticks[1]["r0"]), "%d: vs1 the rim's 64-tick wheel, every 8th long" % int(d))
+	f = _face(d, u, [])
+	check(f.call("diamond_points").is_empty(), "%d: vs1 no hour ring handed, no diamonds" % int(d))
+	f.set("hour_px", 196.0 * u)
+	f.call("show_view", {"glance": []}, u)
+	var dps: Array = f.call("diamond_points")
+	var on_ring: bool = dps.size() == 8
+	for p: Vector2 in dps:
+		on_ring = on_ring and absf(p.distance_to(Vector2(d, d) / 2.0) - Frame.seat_radius(196.0) * u) < 0.01
+	check(on_ring, "%d: vs1 a diamond in each of the 8 seats, on the ring of 8" % int(d))
+	var asks: Array = f.get("_shown").duplicate()
+	f.call("show_view", {"glance": []}, u)
+	check(f.get("_shown") == asks, "%d: vs1 an unchanged view is not laid out again" % int(d))
 	f.free()
 
 
