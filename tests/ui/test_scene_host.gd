@@ -390,7 +390,7 @@ func _test_touch() -> void:
 	var seat: Vector2 = c + Geo.seat_point(4, float(L["r"]))
 	cube.call("press", seat, 0)
 	cube.call("release", seat, 0)
-	check(String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · you · "), "touch: a seat on 01 says both sides of its pair [F7]")
+	check(m.logged.any(func(l): return String(l).begins_with("you · ")) and not String(m.chat_line(Time.get_ticks_msec())["text"]).contains("you · "), "(bg2) touch: a seat on 01 logs both sides of its pair, no bubble [F7]")
 	s.free()
 
 

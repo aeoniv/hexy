@@ -217,7 +217,7 @@ func _test_touch() -> void:
 	var m = _model()
 	_at(m, 1)
 	m.tap_seat(3, 2000)
-	check(m.chat_line(2000)["text"] == "Hexy · you · not sensed yet · Hexy · not sensed yet", "touch on 01: seat 3 says both sides, not sensed yet without a ring [16]")
+	check(m.logged.has("you · not sensed yet · Hexy · not sensed yet") and m.chat_line(2000)["text"] != "Hexy · you · not sensed yet · Hexy · not sensed yet", "(bg2) touch on 01: seat 3 logs both sides, not sensed yet without a ring, no bubble [16]")
 	_at(m, 2)
 	m.tap_seat(7, 2100)
 	var line: String = m.chat_line(2100)["text"]

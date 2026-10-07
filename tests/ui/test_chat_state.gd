@@ -76,6 +76,7 @@ func _run() -> void:
 	_forget_birth()
 	_forget_greeting()
 	_together_bubbles()
+	_bg2_rest()
 	quit(1 if failed else 0)
 
 
@@ -203,7 +204,7 @@ func _ui1_collapsed() -> void:
 	check(s.chat.send_lit(), "the send handle lights with text")
 	s.chat.prompt.text_submitted.emit("hello there")
 	check(backend.calls.any(func(c): return c[0] == "prompt" and c[1].get("text") == "hello there"), "a typed line reaches send() and its act")
-	check(m.chat_open, "a typed line expands the chat (ch2)")
+	check(not m.chat_open, "(bg2) a typed line keeps the sheet at rest")
 	check(s.chat.prompt.text == "" and not s.chat.send_lit(), "(qa1 b) the entry is empty after a send")
 	s.chat.prompt.text = "later"
 	s.chat.prompt.text_changed.emit("later")
@@ -238,7 +239,7 @@ func _ui1_collapsed() -> void:
 	m.close_chat(2000)
 	s.refresh(2000)
 	_drag(s.chat.room, Vector2(200, 120), Vector2(200, 20))
-	check(m.chat_open, "a swipe up at the newest bubble expands it")
+	check(not m.chat_open, "(bg2) a drag up in the room only scrolls: the sheet stays at rest")
 	s.free()
 
 
@@ -668,3 +669,54 @@ func _together_bubbles() -> void:
 	tk3["together_chat"] = {"peer": null, "since_ms": null, "asking": false, "bearing": null, "lines": []}
 	m.update(tk3, 1400)
 	check(not m.chips_now().any(func(c): return String(c.act) == "together_chat"), "the Hexy gone: the together chip dims")
+
+
+## (bg2) The sheet at rest and the chat not a log (bg2-phone-bugs.md).
+func _bg2_rest() -> void:
+	for sz in [Vector2(720, 1605), Vector2(720, 1844)]:
+		var L: Dictionary = Screen.layout_rects(sz, Rect2(0, 40, sz.x, sz.y - 80), 1.75, false, false, 0.0)
+		check(not (L.ring as Dictionary).is_empty() and (L.scene as Rect2).size.y >= sz.x * 0.9, "%s: the disc's scene at rest (%s)" % [sz, L.scene])
+	var m = Model.new()
+	m.update(Fakes.nothing(), 0)
+	m.send("hello", 10)
+	check(not bool(m.chat_open), "a typed line keeps the sheet at rest")
+	var before: int = (m.chat_view(20).bubbles as Array).size()
+	m.say("the same line", 30)
+	m.say("the same line", 40)
+	check((m.chat_view(50).bubbles as Array).size() == before + 1, "a line said twice in a row is one bubble")
+	before = (m.chat_view(60).bubbles as Array).size()
+	m.raise_card(70)
+	m.tap_seat(0, 80)
+	var texts: Array = (m.chat_view(90).bubbles as Array).map(func(b): return String(b.text))
+	for t in texts:
+		check(not String(t).begins_with("no card") and not String(t).begins_with("you · "), "no log line as a bubble (%s)" % t)
+	check(not bool(m.chat_open), "new lines keep the sheet at rest")
+	var room: Control = (load("res://ui/chat/chat_room.gd") as GDScript).new()
+	root.add_child(room)
+	room.size = Vector2(400, 300)
+	room.collapsed = true
+	var opened: Array = []
+	room.on_gesture = func(kind: String, _a: Variant): opened.append(kind)
+	room.show_view({"bubbles": [{"id": "a", "side": "hexy", "text": "hi", "sub": [], "chips": []}]}, 1.0)
+	for e in _bg2_drag(Vector2(200, 250), Vector2(200, 100)):
+		room._gui_input(e)
+	check(not opened.has("chat_open"), "a drag up in the room never opens the chat")
+	room.queue_free()
+
+
+func _bg2_drag(a: Vector2, b: Vector2) -> Array:
+	var out: Array = []
+	var d := InputEventScreenTouch.new()
+	d.pressed = true
+	d.position = a
+	out.append(d)
+	for i in range(1, 6):
+		var mv := InputEventScreenDrag.new()
+		mv.position = a.lerp(b, float(i) / 5.0)
+		mv.relative = (b - a) / 5.0
+		out.append(mv)
+	var up := InputEventScreenTouch.new()
+	up.pressed = false
+	up.position = b
+	out.append(up)
+	return out
