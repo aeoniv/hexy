@@ -32,7 +32,7 @@ const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
 const Gestures = preload("res://ui/gestures.gd")
 
-## 08 shares the scene recognizer. Its map owns taps; drags and flicks do nothing.
+## 08 shares the scene recognizer. Its map owns taps; drags do nothing; (ds1) a swipe down returns to 01.
 class SceneHost extends CubeView:
 	var out_face: Control
 	func _feed(event: InputEvent) -> void:
@@ -47,7 +47,8 @@ class SceneHost extends CubeView:
 				var o: Vector2 = Vector2(gestures.get("_origin")) + position - out_face.position
 				if out_face.call("hit_rect_at", p) == out_face.call("hit_rect_at", o):
 					out_face.tap(p)
-			elif result.kind == "pinch":
+			elif result.kind == "pinch" or result.kind == "swipe":
+				# (ds1) a swipe down on 08 is the way back to 01 (cube_view._swipe).
 				_result(result)
 
 ## The design phone (CSS px) and its two bands: the kit's numbers.

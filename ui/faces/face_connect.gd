@@ -3,13 +3,15 @@ extends "res://ui/face.gd"
 ## drawn from the middle of the square it is handed and scaled with it.
 ##   a disc of 200 drawing units across (one unit = side / 200); the cells and
 ##   strokes in CSS px times u (the two units of the drawing).
-##   hop circles   three, 38 / 57 / 76 units out; dashed while the mesh holds
+##   hop circles   three, 38 / 57 / 76 units out (ds1: the retired TOUCH / ROOM
+##                 / FAR rings, radar_draw.ring_of); dashed while the mesh holds
 ##                 no list (absent); nothing to touch
 ##   sectors       the brain's eight levels fill the eight wedges from the
 ##                 centre out (78 units at 1); no source, no fill
 ##   rim           eight arcs, one per wedge; the heading's bump lights them
 ##                 (absent without a heading); the bump's wedge says the heading
-##   marks         one per Hexy near, on the circle of its hops at its wedge
+##   marks         one per Hexy near at its wedge, on ROOM (57) at 1 hop, FAR (76)
+##                 at 2 or 3 (radar_draw.ring_of; TOUCH only when the link says so)
 ##                 (hollow when it sent none); light by how lately it was heard;
 ##                 a relayed one is soft, has an arc over its wedge and a line
 ##                 to the Hexy it is heard through; touch = take it as the other
@@ -29,21 +31,21 @@ extends "res://ui/face.gd"
 const Frame = preload("res://ui/frame_geometry.gd")
 const Hex = preload("res://ui/hex_handle.gd")
 
-## connectshare.css: the stroke of the drawing, the sector fill, the mark, a solid cell.
-const STROKE: Color = Color("#72cde3")
-const SECTOR: Color = Color("#58deac")
-const MARK: Color = Color("#b9f8e7")
-const SOLID: Color = Color("#6bcbe1")
-## The sectors reach 78 units at level 1; the rim arcs sit at 90 units.
-const SECTOR_UNITS: float = 78.0
-const RIM_UNITS: float = 90.0
-const MARK_UNITS: float = 3.0
-const HIT_UNITS: float = 10.0
+## (ds1) The radar's constants and its shared strokes live once in ui/radar_draw.gd (01 draws it too).
+const Radar = preload("res://ui/radar_draw.gd")
+const STROKE: Color = Radar.STROKE
+const SECTOR: Color = Radar.SECTOR
+const MARK: Color = Radar.MARK
+const SOLID: Color = Radar.SOLID
+const SECTOR_UNITS: float = Radar.SECTOR_UNITS
+const RIM_UNITS: float = Radar.RIM_UNITS
+const MARK_UNITS: float = Radar.MARK_UNITS
+const HIT_UNITS: float = Radar.HIT_UNITS
 
 
-## The radius (drawing units) of hop circle h: 19 + 19 h = 38, 57, 76.
+## The radius (drawing units) of hop circle h: 19 + 19 h = 38, 57, 76 (radar_draw.gd).
 static func hop_radius(h: int) -> float:
-	return 19.0 + 19.0 * float(h)
+	return Radar.hop_radius(h)
 
 
 func _ctr() -> Vector2:
@@ -52,13 +54,12 @@ func _ctr() -> Vector2:
 
 ## One drawing unit in px: the disc is 200 units across.
 func _uu() -> float:
-	return side() / 200.0
+	return Radar.unit(self)
 
 
 ## A hairline: the drawing's stroke in units, at least 1 px wide, its opacity scaled by the width it lost.
 func _hair(color: Color, units: float, opacity: float = 1.0) -> Dictionary:
-	var w: float = units * _uu()
-	return {"color": Color(color, color.a * opacity * minf(1.0, w)), "width": maxf(1.0, w)}
+	return Radar.hair(self, color, units, opacity)
 
 
 ## One cell of the honeycomb, 40 x 46 CSS px about `at`: "solid" (the app can do it now), "dim" (it cannot),
@@ -124,9 +125,7 @@ func build(v: Dictionary) -> void:
 				poly(pts, Color(SECTOR, 0.12))
 	# The three hop circles: dashed while the mesh holds no list.
 	var dashed: bool = bool(v.get("dashed", false))
-	var hc: Dictionary = _hair(STROKE, 0.6, 0.35)
-	for h in range(1, 4):
-		circle(c, hop_radius(h) * uu, hc["color"], false, hc["width"], 3.0 * uu if dashed else 0.0, 3.0 * uu if dashed else 0.0)
+	Radar.hop_rings(self, dashed)
 	# The rim: eight arcs, one per wedge; the heading's bump lights them.
 	var bump: Variant = v.get("bump")
 	for k in range(8):
@@ -145,7 +144,7 @@ func build(v: Dictionary) -> void:
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
 	for mk in marks:
-		at[String(mk["id"])] = c + Frame.place_cell(hop_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]))
+		at[String(mk["id"])] = Radar.mark_at(self, int(mk["hops"]), float(mk["angle"]))
 	var lh: Dictionary = _hair(STROKE, 0.6, 1.0)
 	if v.get("links") is Array:
 		for pair in v["links"]:
@@ -179,7 +178,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		line(p, at[String(mk["via"])], vh["color"], vh["width"])
 	if not direct and int(mk["wedge"]) >= 0:
 		var arc_pts: PackedVector2Array = PackedVector2Array()
-		for q in Frame.cell_arc(hop_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
+		for q in Frame.cell_arc(Radar.mark_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
 			arc_pts.append(_ctr() + q)
 		if arc_pts.size() >= 2:
 			polyline(arc_pts, Color(STROKE, 0.12 * light), 6.5 * uu)
@@ -187,11 +186,8 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	if not direct:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
-	if bool(mk["hollow"]):
-		circle(p, MARK_UNITS * uu, Color(MARK, light), false, maxf(1.0, 0.6 * uu))
-	else:
-		circle(p, MARK_UNITS * uu, Color(MARK, light), true)
-	hit(Rect2(p - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
+	Radar.mark(self, p, light, bool(mk["hollow"]))
+	hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
 
 
 ## A gathering: the room is lit, the Hexys in it joined to each other and to me, each ringed.

@@ -24,8 +24,9 @@ extends SceneTree
 ##   - the walks it plans, replayed on ONE real model with the turn over
 ##     between gestures, end in the wanted state, and none uses a blocked edge;
 ##   - controls: a state that does not exist is unreachable, without the gear
-##     08 is, and with every outside tap and pinch in struck no walk of
-##     fingers reaches 01 over the launch face from another face.
+##     08 is, and with every outside tap, pinch in and eight-step swipe struck
+##     no walk of fingers reaches 01 over the launch face from another face;
+##     (ds1) the swipe down's jump to 01 lands on 01 from every face 02..08.
 ## Nothing is drawn on a screen (no GPU needed); nothing is written.
 
 const Shots = preload("res://tools/shots.gd")
@@ -44,7 +45,9 @@ func _initialize() -> void:
 		"the app starts in 01: the core over the front face, no settings")
 
 	var places: Array[Array] = _places()
-	check(places.size() == 96, "the graph has 96 places (24 orientations x core x settings), got %d" % places.size())
+	# (ds1) bg1's left / right step settles the cube to the upright orientation of the face it brings,
+	# so the pushes reach 16 orientations, not 24: 16 x core x settings = 64 places.
+	check(places.size() == 64, "the graph has 64 places (16 orientations x core x settings), got %d" % places.size())
 
 	# --- the graph by the model's rules alone ---
 	var dead: PackedStringArray = PackedStringArray()
@@ -66,8 +69,10 @@ func _initialize() -> void:
 				keyless.append("%s key_%d" % [Shots.wkey(w), n])
 	check(keyless.is_empty(), "from every place the key n lands on state n (%d do not: %s)" % [keyless.size(), ", ".join(keyless.slice(0, 4))])
 	check(Shots.hops(start, 9) == -1, "control: state 09 does not exist, no walk leads there")
-	check(Shots.hops(start, 8, PackedStringArray(["swipe_left", "swipe_right", "swipe_up", "swipe_down", "wheel_up", "wheel_down", "outside", "pinch_in"])) == -1,
-		"control: without the gear, the pinch out and the key 8, 08 is unreachable")
+	# (ds1) bg1's eight-step swipe left / right walks to 08 in the model (step_face); the screen no
+	# longer sends it (ds1), so the control strikes it with the gear, the pinch out and the key 8.
+	check(Shots.hops(start, 8, PackedStringArray(["swipe_up", "swipe_down", "wheel_up", "wheel_down", "outside", "pinch_in"])) == -1,
+		"control: without the gear, the pinch out, the key 8 and the eight-step swipe, 08 is unreachable")
 	check(Shots.hops(start, 8, PackedStringArray(["pinch_out"])) == 1, "the pinch out alone opens 08 from the start in one gesture")
 	check(Shots.hops(start, 8, PackedStringArray(["gear"])) == 1, "the gear alone opens 08 from the start in one gesture")
 	check(Shots.hops(start, 8, PackedStringArray(["key_8"])) == 1, "the key 8 alone opens 08 from the start in one gesture")
@@ -128,7 +133,7 @@ func _initialize() -> void:
 					disagree.append("%s tap at %s left the model at %02d" % [Shots.wkey(w), str(o), m.state])
 	check(misplaced.is_empty(), "the probe puts a real model at each of the 96 places (%d misplaced: %s)" % [misplaced.size(), ", ".join(misplaced.slice(0, 3))])
 	check(swipes_seen > 0, "the probe saw bare space for a swipe somewhere (%d place x swipe pairs): it looks at a drawn screen, not at nothing" % swipes_seen)
-	check(faces_probed == 24 and covered.is_empty(), "on all six faces, in every orientation, a bare point outside the face's disc exists (%d probed; none on %s)" % [faces_probed, str(covered)])
+	check(faces_probed == places.size() / 4 and covered.is_empty(), "on all six faces, in every orientation, a bare point outside the face's disc exists (%d probed; none on %s)" % [faces_probed, str(covered)])
 	check(disagree.is_empty(), "the tool's outside point, tapped for real on the drawn screen, brings 01 on every face (%d differ: %s)" % [disagree.size(), ", ".join(disagree.slice(0, 3))])
 	check(other_on_faces.is_empty(), "on the six faces the screen blocks no finger gesture (%d blocked: %s)" % [other_on_faces.size(), ", ".join(other_on_faces.slice(0, 3))])
 	check(idle_moves.is_empty(), "the %d edges struck at 01 and 08 are gestures the model ignores there anyway (%d would move: %s)"
@@ -214,11 +219,22 @@ func _initialize() -> void:
 		"the old defect is closed: 01 over the launch face is reached by fingers from every one of the %d places (by key only: %s)" % [places.size(), str(by_key)])
 	check(key_free.is_empty(), "each walk of fingers alone, replayed on a real model, ends in 01 over the launch face, no key in it (%d do not: %s)" % [key_free.size(), ", ".join(key_free.slice(0, 3))])
 	var strict: Dictionary = blocked.duplicate()
+	# (ds1) The roads to 01 are the tap outside, the pinch in on 08 and bg1's eight-step swipe left /
+	# right (the model's step_face, which the tool still walks); on the screen ds1 replaces that
+	# swipe with the swipe down on an open face, which lands on 01 (the jump road, checked below).
 	for w: Array in places:
-		strict[Shots.wkey(w) + "outside"] = true
-		strict[Shots.wkey(w) + "pinch_in"] = true
+		for g: String in ["outside", "pinch_in", "swipe_left", "swipe_right"]:
+			strict[Shots.wkey(w) + g] = true
 	check(Shots.hops(Shots.where_of(_placed(0, false, false)), 1, Shots.GESTURES, home, strict) == -1,
-		"control: with every outside tap and every pinch in (08 -> 01) struck from the graph, no walk of fingers leads to 01 over the launch face from 02")
+		"control: with every outside tap, every pinch in (08 -> 01) and the eight-step swipe struck from the graph, no walk of fingers leads to 01 over the launch face from 02")
+	var down: int = 0
+	for n: int in range(2, 9):
+		var mj: ScreenModel = _placed(0, false, false)
+		mj.go(n, 0)
+		mj.turn_until_ms = 0
+		mj.face_tap({"do": "jump", "n": 1}, 1000)
+		down += 1 if mj.state == 1 else 0
+	check(down == 7, "(ds1) the swipe down's road: from every face 02..08 the jump to 01 lands on 01 (%d of 7)" % down)
 	check(Shots.hops(Shots.where_of(_placed(0, false, false)), 1, Shots.GESTURES + Shots.KEYS, home, strict) == 2,
 		"and with the keys it takes two gestures: onto the launch face, then the core")
 	check(Shots.hops(start, 1, Shots.GESTURES, home, blocked) == 0, "01 from the start: no gesture (already there)")

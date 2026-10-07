@@ -81,7 +81,7 @@ const COUNT_MAX: int = 16
 ## Teaching (out.ts TEACHING, learned): the four touches, the sentence each says once.
 const TEACHING: PackedStringArray = ["pinch", "swipe", "seat", "dial"]
 const TEACHING_LINES: Dictionary = {
-	"pinch": "Pinch moves in and out.", "swipe": "Swipe turns Hexy between six views.",
+	"pinch": "Pinch moves in and out.", "swipe": "The gear opens the map; a swipe down returns to Hexy.",
 	"seat": "A seat reads the human and Hexy senses.", "dial": "A dial reads the distance between two figures.",
 }
 const TEACHING_KEY: String = "teaching"
@@ -405,7 +405,9 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			else:
 				out.append(_cell("addons", "", "dashed", "add-ons: the phone does not list them yet"))
 		"Connect":
-			out.append(_setting_cell(m, "discoverable on the mesh", "Discover"))
+			# (ds1, D112) Discover is radar.visible: on, this Hexy's blips show on 01; off hides them
+			# (the mesh has no flag to stop being heard, so it still answers).
+			out.append(_setting_cell(m, "radar.visible", "Discover"))
 			out.append(_mesh_cell(m))
 			out.append(_setting_cell(m, "name", "Name"))
 			out.append(_setting_cell(m, "radar frame", "Radar", "", ["heading-up", "north-up"]))

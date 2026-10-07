@@ -4,6 +4,7 @@ extends SceneTree
 ## no word; nothing outside the disc; an empty glance draws nothing.
 const Face = preload("res://ui/faces/face_hexy.gd")
 const Kit = preload("res://ui/kit.gd")
+const Radar = preload("res://ui/radar_draw.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 var failed := false
 
@@ -11,6 +12,8 @@ var failed := false
 func _initialize() -> void:
 	for sz in [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]:
 		_run(float(sz[0]), float(sz[1]))
+	check(Radar.ring_of(1) == Radar.ROOM and Radar.ring_of(2) == Radar.FAR and Radar.ring_of(3) == Radar.FAR and Radar.ring_of(1, true) == Radar.TOUCH
+		and Radar.mark_radius(1) == 57.0 and Radar.mark_radius(2) == 76.0, "(ds1) the retired rings' map: 1 hop ROOM (57), 2 and 3 FAR (76), TOUCH only when the link says so")
 	quit(1 if failed else 0)
 
 
@@ -46,6 +49,14 @@ func _run(d: float, u: float) -> void:
 	var half: float = maxf(40.0 * u, Kit.touch_px()) / 2.0
 	check(f.call("hit_at", c0 + Vector2(half * 0.95, 0.0)) == {"do": "jump", "n": 5} and f.call("hit_at", c0 + Vector2(-half * 1.3, 0.0)).is_empty(), "%d: the hit area is the touch minimum (Kit.touch_px, 48 dp) across: in at 0.95 of half, out at 1.3" % int(d))
 	check(items.all(func(it): return String(it["type"]) == "blip"), "%d: no word, no needle, only blips" % int(d))
+	var want: Array = Radar.blips([
+		{"id": "a", "angle": 90.0, "hops": 1, "blur": 0.0, "light": 1.0},
+		{"id": "b", "angle": 0.0, "hops": 3, "blur": 1.0, "light": 0.22},
+		{"id": "c", "angle": 270.0, "hops": 2, "blur": 0.5, "light": 0.55}], centre, d / 2.0 - 12.0 * u, u)
+	var same: bool = want.size() == 3
+	for i in range(mini(3, want.size())):
+		same = same and (want[i]["c"] as Vector2).distance_to(items[i]["c"]) < 0.001 and is_equal_approx(float(want[i]["r"]), float(items[i]["r"]))
+	check(same, "%d: (ds1) the blips are radar_draw.blips' places and radii, the one road" % int(d))
 	f.free()
 	# (vs1) The disc as the retired BODY dial's rim: 64 ticks, every 8th long; the seats' diamonds.
 	var ticks: Array = Frame.rim_ticks(d / 2.0)

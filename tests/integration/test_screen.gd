@@ -352,7 +352,11 @@ func _test_gestures() -> void:
 	var p: Vector2 = ctr + Vector2(0, inner + 20.0)
 	cube.call("press", p, 1000)
 	cube.call("release", p + Vector2(0, -80), 1100)
-	check(m.state == 7, "a real press / release on the scene: swipe up from 03 (side) -> bottom 07 (%02d)" % m.state)
+	check(m.state == 3, "(ds1) a real press / release on the scene: swipe up on 03 turns nothing (%02d)" % m.state)
+	m.turn_until_ms = 0
+	cube.call("press", p, 1150)
+	cube.call("release", p + Vector2(0, 80), 1200)
+	check(m.state == 1, "(ds1) a real press / release on the scene: swipe down on 03 returns to 01 (%02d)" % m.state)
 	_at(m, 2)
 	s.call("refresh", 2000)
 	var seat_at: Vector2 = ctr + Vector2(0, -float((cube.get("ring") as Dictionary)["r"]) * float(s.get("u")))
