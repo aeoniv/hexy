@@ -24,9 +24,10 @@ var liveliness: float = 0.0
 ## a table) stopped the breath 4 s after the last change: the A22 showed a
 ## still body for 30 s. The holder's swell is one scale per frame (no
 ## physics step), so it keeps breathing at rest, slow and deep by the dwell:
-## REST_SWELL x dwell, about 1.1 mm (0.06 measured 0.73 mm) at the head's top on the A22 at dwell 0.94
+## REST_SWELL x dwell, about 1.1 mm (0.06 measured 0.73 mm) at the head's top on the A22 at dwell 0.94;
+## (vs1) 0.09 -> 0.15: the whole body is framed now, the head about 0.58 as large on screen
 ## (tests/creature/test_rest_breath.gd measures it through the stage's camera).
-const REST_SWELL: float = 0.09
+const REST_SWELL: float = 0.15
 
 
 func _init() -> void:

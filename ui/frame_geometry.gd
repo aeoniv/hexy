@@ -124,7 +124,7 @@ static func ring_layout(w: float, h: float, node_px: float = NODE_PX) -> Diction
 	if _layout_cache.has(key):
 		return (_layout_cache[key] as Dictionary).duplicate()
 	var hours: float = minf(w, h) / 2.0 - 9.0
-	var r: float = hours - node_px / 2.0 - 8.0
+	var r: float = seat_radius(hours, node_px)
 	var depth: float = r - CHORD_DEPTH
 	var lens: Dictionary = lens_of(r, depth, 135.0)
 	var rho: float = r - node_px / 2.0
@@ -141,6 +141,28 @@ static func ring_layout(w: float, h: float, node_px: float = NODE_PX) -> Diction
 		"needs": needs, "hours": hours, "creature": needs - 16.0}
 	_layout_cache[key] = out
 	return out.duplicate()
+
+
+## The ring of 8's radius for the ring of 12 at `hours`: the seats' 40 px
+## targets and an 8 px gap inside the hours (vs1: 01's face finds the seats
+## from the hour radius the cube hands it).
+static func seat_radius(hours: float, node_px: float = NODE_PX) -> float:
+	return hours - node_px / 2.0 - 8.0
+
+
+## (vs1) The BODY dial's rim on 01's disc (the retired body_dial_2d.gd:62-83):
+## the 64 ticks of a disc of radius `radius`, each [inner, outer] radii in px
+## and major (every 8th, gold, long); lengths 18 / 8 and widths 2.5 / 1.2 of
+## the retired dial's radius RETIRED_BODY_R px (its rim 653 px across on a22-prev.png), scaled to `radius`.
+const RETIRED_BODY_R: float = 326.0
+static func rim_ticks(radius: float) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var s: float = radius / RETIRED_BODY_R
+	for i in range(64):
+		var major: bool = i % 8 == 0
+		out.append({"deg": 360.0 * i / 64.0, "r0": radius - (18.0 if major else 8.0) * s, "r1": radius,
+			"major": major, "width": maxf(0.75, (2.5 if major else 1.2) * s)})
+	return out
 
 
 ## The layout of a whole screen `w` x `h`: the scene is the screen less its 1 px
