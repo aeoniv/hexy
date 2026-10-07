@@ -225,6 +225,12 @@ func _stations() -> void:
 	var before: int = b.draw_asks
 	b.show_view(m.dials_view(), 1.0, false)
 	check(b.draw_asks == before, "cost: an unchanged view queues no draw")
+	var asks: int = 0
+	for i in range(60):
+		if b.pulse_step(1.0 / 60.0, true):
+			asks += 1
+	check(asks <= 4 and asks >= 3, "vs2: the halo pulse redraws at most 4 times a second (%d)" % asks)
+	check(not b.pulse_step(1.0, false), "vs2: hidden, the halo asks for no draw")
 	b.free()
 
 

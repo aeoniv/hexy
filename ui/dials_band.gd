@@ -178,6 +178,30 @@ func advance(dt: float) -> void:
 
 func _process(delta: float) -> void:
 	advance(delta)
+	pulse_step(delta, is_visible_in_tree())
+
+
+## (vs2) The live station's halo breathes slowly (the retired pulse,
+## body_dial_2d.gd:118, slowed to PULSE_S a cycle): only while the band is
+## visible and a dial has a live reading, and redrawn at most PULSE_HZ times
+## a second. Returns whether it asked for a draw.
+const PULSE_S: float = 2.0
+const PULSE_HZ: float = 4.0
+var pulse_t: float = 0.0
+var _pulse_due: float = 0.0
+func pulse_step(dt: float, visible_now: bool) -> bool:
+	var live: bool = false
+	for d: Dictionary in dials:
+		live = live or (not bool(d.get("absent", true)) and d.get("needle") != null)
+	if not visible_now or not live:
+		return false
+	pulse_t = fmod(pulse_t + dt, PULSE_S)
+	_pulse_due += dt
+	if _pulse_due < 1.0 / PULSE_HZ:
+		return false
+	_pulse_due = 0.0
+	queue_redraw()
+	return true
 
 
 func ring_px() -> float:
@@ -501,7 +525,7 @@ func _dial(i: int) -> void:
 			if v is bool:
 				v = 1.0 if v else 0.0
 		if active:
-			draw_circle(p, sr + 4.0 * s, Color(ACTIVE, 0.35))
+			draw_circle(p, sr + (4.0 + 2.0 * sin(TAU * pulse_t / PULSE_S)) * s, Color(ACTIVE, 0.35))
 		if v == null and not active:
 			Kit.dash_arc(self, p, sr, 0.0, TAU, Color(Kit.GREY, 0.4), _w(1.5), maxf(1.0, 0.6 * sr), maxf(1.0, 0.6 * sr))
 		else:

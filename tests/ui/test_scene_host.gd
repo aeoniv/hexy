@@ -272,6 +272,20 @@ func _test_creature() -> void:
 	check(far <= cr + 0.5, "creature: every projected tip lies within the creature radius (%.1f <= %.0f) [29]" % [far, cr])
 	check(float((cube.get("ring") as Dictionary)["needs"]) - 2.0 - float((cube.get("ring") as Dictionary)["creature"]) == 14.0,
 		"creature: the gap to the need ring is 14 [3]")
+	# (vs2) The Hexy dial's scrub reaches the stage through the screen; the release lets go.
+	s.call("gesture", "dial_scrub", {"dial": 2, "bits": 5, "turn": 0.5, "on": true})
+	var held: Variant = stage.scrub_bits
+	s.call("gesture", "dial_scrub", {"dial": 2, "bits": null, "turn": 0.0, "on": false})
+	check(held == 5 and stage.scrub_bits == null and stage.orbit_to == 0.0, "vs2: the Hexy scrub poses the creature and the release lets it go")
+	s.call("gesture", "dial_scrub", {"dial": 0, "bits": 7, "turn": 0.5, "on": true})
+	check(stage.scrub_bits == null, "vs2: a Human scrub leaves the creature")
+	# (vs2) On 01 the tracks and unlit links stand at the retired faint weight; the seats keep their taps.
+	var faint: bool = true
+	for op in FrameRings.plan(cube.get("frame")):
+		if (op.ring in ["needs", "hours"] and op.tag == "track") or (op.ring == "links" and op.op == "line" and op.width <= FrameRings.FAINT_W * float(cube.get("u")) + 0.001):
+			faint = faint and op.color.a <= FrameRings.FAINT_A + 0.001 and is_equal_approx(op.width, FrameRings.FAINT_W * float(cube.get("u")))
+	check(faint and cube.call("seat_at", cube.get("centre") + Geo.seat_point(7, float((cube.get("ring") as Dictionary).r)) * float(cube.get("u"))) == 7,
+		"vs2: 01's rings at the retired faint weight (1 px, alpha <= 0.18); a seat still takes its tap")
 	# A touch on a strut says its line in the chat (a phone's size: the stage's tips
 	# take 14 of its px, so a strut is found where no tip is).
 	var s2: Control = _screen(m, phone)
@@ -326,8 +340,9 @@ func _test_creature() -> void:
 			check(act == (cat if String(cat.get("do", "")) == "strut" else {}), "01: where a strut or tip lies under a blip it keeps the tap")
 	var on_hours: bool = true
 	for it: Dictionary in core.get("items"):
-		on_hours = on_hours and absf((it["c"] as Vector2).distance_to(core.size / 2.0) - float(cube2.call("px", "hours"))) < 0.01
-	check(on_hours and jumps + blocked == 8 and jumps == 8, "(ix2) the blips sit on the hour ring and a tap there, outside the disc, is jump 05 through the cube")
+		# (vs1) The blips sit on the BODY rim: the disc's edge, RIM_PX inside it.
+		on_hours = on_hours and absf((it["c"] as Vector2).distance_to(core.size / 2.0) - (core.call("side") / 2.0 - 12.0 * float(core.get("u")))) < 0.01
+	check(on_hours and jumps + blocked == 8 and jumps == 8, "(ix2, vs1) the blips sit on the disc's rim and a tap there is jump 05 through the cube")
 	check(jumps + blocked == 8 and jumps >= 1, "01: a tap on a blip through the cube is jump 05 (%d of 8; %d under the creature)" % [jumps, blocked])
 	s2.free()
 	check(((cube.get("core_face") as Control).get("items") as Array).is_empty(), "01: no word, no button on the face [31]")
@@ -555,7 +570,13 @@ func _test_reflect_join() -> void:
 	var ring: Dictionary = cube.face.items.filter(func(it): return it.mark == "ring" and it.index == 151)[0]
 	var placed: Rect2 = Rect2(square.position + ring.c - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2)
 	check(scene_bounds.encloses(square) and square.encloses(placed) and cube.position.y + square.position.y >= s.dials.position.y + s.dials.size.y and cube.position.y + square.end.y <= s.chat.position.y, "07 plate outer ring and square clear dials and chat %s" % phone)
-	check(s.dials.dials == m.face_view(7).reflect_dials, "07 band reads three Reflect rows %s" % phone)
+	# (vs1) The band's rows carry the line and the road on top of Reflect's own keys.
+	var same_rows: bool = true
+	var rows: Array = m.face_view(7).reflect_dials
+	for i in range(3):
+		for key: String in rows[i]:
+			same_rows = same_rows and s.dials.dials[i].get(key) == rows[i][key]
+	check(same_rows, "07 band reads three Reflect rows %s" % phone)
 	var positions: Array = []
 	for i in range(3):
 		positions.append(s.dials.centre(i))
