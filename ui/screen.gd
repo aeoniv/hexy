@@ -202,12 +202,13 @@ static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bo
 	var field_top: float = top + dh
 	var safe_bottom: float = sa.end.y
 	var field_h: float = maxf(0.0, safe_bottom - field_top)
-	var chat_top: float = maxf(field_top, bottom - maxf(field_h / 3.0, minf(CHAT_MIN * uu, field_h)))
+	var rest_h: float = maxf(field_h / 3.0, minf(CHAT_MIN * uu, field_h))
+	var chat_top: float = maxf(field_top, bottom - rest_h)
 	if talking:
 		chat_top = field_top
-	var scene_h: float = minf(w, field_h)
-	if kb > 0.0 and not talking:
-		scene_h = minf(scene_h, maxf(0.0, chat_top - field_top))  # the keyboard up: the scene shrinks above the chat
+	# (hm1 fix) The scene fills the field from the dials to the chat's resting
+	# zone (the keyboard never moves it: the chat and the keyboard overlay it).
+	var scene_h: float = maxf(0.0, safe_bottom - rest_h - field_top)
 	if big:
 		chat_top = maxf(field_top, bottom - ch)
 		scene_h = maxf(0.0, chat_top - field_top)
@@ -215,7 +216,7 @@ static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bo
 	var scene_r: Rect2 = Rect2(0.0, field_top, w, scene_h)
 	var rl: Dictionary = {}
 	if scene_r.has_area():
-		rl = FrameGeometry.ring_layout(w / uu - 2.0 * FrameGeometry.BORDER, scene_r.size.y / uu - 2.0 * FrameGeometry.BORDER)
+		rl = FrameGeometry.ring_layout(w / uu - 2.0 * FrameGeometry.BORDER - 2.0 * FrameGeometry.SIDE_MARGIN, scene_r.size.y / uu - 2.0 * FrameGeometry.BORDER)
 		if not rl.is_empty():
 			rl["touch"] = Kit.TOUCH_DP * dp_units / uu
 	return {"u": uu, "dp": dp_units, "safe": sa, "column": Rect2(0.0, 0.0, w, sz.y), "dials": dials_r,
@@ -257,7 +258,7 @@ func display_dp() -> float:
 ## The rings' layout of a column `w` px wide over a scene `h` px high: the
 ## kit's ring_layout of the scene in CSS px (less the 1 px border each side).
 func scene_layout(w: float, h: float) -> Dictionary:
-	return FrameGeometry.ring_layout(w / u - 2.0 * FrameGeometry.BORDER, h / u - 2.0 * FrameGeometry.BORDER)
+	return FrameGeometry.ring_layout(w / u - 2.0 * FrameGeometry.BORDER - 2.0 * FrameGeometry.SIDE_MARGIN, h / u - 2.0 * FrameGeometry.BORDER)
 
 
 ## The soft keyboard's height in this screen's units (0 when closed, and on

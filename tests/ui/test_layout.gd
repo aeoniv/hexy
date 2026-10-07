@@ -79,8 +79,13 @@ func _pure(ph: Array) -> void:
 			check(float(ring.touch) * float(L.u) >= Kit.TOUCH_DP * dp - 0.01, "%s: a seat's target is 48 dp" % what)
 			# (ui1) The rings right under the dials: the gap from the dials band to the disc.
 			if not bool(opts[0]):
-				var gap: float = (ctr.y - outer) - d.end.y
-				check(gap <= 24.0 * dp + 0.01, "%s: the disc right under the dials (gap %.1f dp)" % [what, gap / dp])
+				# (hm1 fix) The disc fills the field: as wide as the screen less its
+				# side margins, or as high as the field down to the chat's rest.
+				var uu: float = float(L.u)
+				check(2.0 * outer >= minf(s.size.x - 34.0 * uu, s.size.y - 20.0 * uu) - 0.5 and s.size.x / 2.0 - outer >= 14.0 * uu - 0.01,
+					"%s: the disc fills the field, %.1f px in from the side" % [what, s.size.x / 2.0 - outer])
+				var rest: Dictionary = Screen.layout_rects(sz, _safe(ph), dp, false, false, 0.0)
+				check(is_equal_approx(s.end.y, (rest.chat as Rect2).position.y), "%s: the scene reaches the chat's resting zone, keyboard or not" % what)
 				check(c.size.y >= Screen.CHAT_MIN * float(L.u) - 0.01 and c.size.y <= maxf(Screen.CHAT_MIN * float(L.u), sz.y * 0.5) + 0.01,
 					"%s: the collapsed chat between its least height and half the screen (%.0f)" % [what, c.size.y])
 

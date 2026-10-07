@@ -43,7 +43,9 @@ var last_signature: Array = []
 ## the dial's diameter; measured on a22-prev.png 275 / 544 px = 0.51. Here the
 ## dial is the creature circle the field is inscribed in (diameter = the
 ## field's side x sqrt 2), and the body's larger extent is the solid.
-const DIAL_FILL: float = 0.9 * 0.5704 / 0.92
+## (hm1 fix) Home: the humanoid at 55% of the disc, measured on the A22 as
+## 0.65 of the creature circle (0.558 gave 46%).
+const DIAL_FILL: float = 0.65
 ## (vs1) The Hexy dial's scrub: the figure a finger holds on the creature's
 ## day (null: the tick's own drive), and the orbit it turns the creature by
 ## (the retired dial drag, hud3.gd:1203 ball.rotate_y(delta * 2)), easing
@@ -178,13 +180,15 @@ func scrub(bits: Variant, turn: float) -> void:
 ## (hm1) The frame cost while home shows the body: every COST_S seconds the
 ## log says the frame rate and the process time (the A22's number, logcat).
 const COST_S: float = 10.0
+## Off by default: on only to read the frame cost on a phone.
+const COST_LOG: bool = false
 var _cost_t: float = 0.0
 var active_now: bool = false
 
 
 ## The orbit eases toward orbit_to (home is 0); at rest nothing runs but the cost line.
 func _process(delta: float) -> void:
-	if active_now:
+	if COST_LOG and active_now:
 		_cost_t += delta
 		if _cost_t >= COST_S:
 			_cost_t = 0.0
@@ -252,7 +256,7 @@ func frame() -> void:
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
 	# (vs1) The retired framing: the solid's larger extent is DIAL_FILL of the
 	# creature circle's diameter (field side x sqrt 2), never past the field.
-	var want: float = minf(DIAL_FILL * minf(field.size.x, field.size.y) * sqrt(2.0), 0.9 * minf(field.size.x, field.size.y))
+	var want: float = minf(DIAL_FILL * minf(field.size.x, field.size.y) * sqrt(2.0), 0.95 * minf(field.size.x, field.size.y))
 	var per_pixel: float = maxf(bounds.size.x, bounds.size.y) / maxf(1.0, want)
 	var z: float = per_pixel * size.y / (2.0 * tangent) + bounds.size.z * 0.5
 	var world_per_px: float = 2.0 * tangent * z / size.y
