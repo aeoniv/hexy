@@ -177,6 +177,7 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	core_view = model.call("face_view", 1)
 	core_face.position = face_square(1).position
 	core_face.size = face_square(1).size
+	core_face.set("hour_px", px("hours"))
 	core_face.call("show_view", core_view, u)
 	core_face.visible = st == 1
 	_sync_creature()
@@ -318,14 +319,17 @@ func core_at(p: Vector2) -> Dictionary:
 
 ## The face action under p ({} none): 01's struts, a face's own targets.
 func face_action_at(p: Vector2) -> Dictionary:
-	if model == null or not in_face(p):
+	if model == null:
 		return {}
 	var st: int = int(model.get("state"))
 	if st == 1:
+		# A strut or tip first; then a blip (on the hour ring, outside the disc too).
 		var c: Dictionary = core_at(p)
 		if not c.is_empty():
 			return c if String(c.get("do", "")) == "strut" else {}
 		return core_face.call("hit_at", p - core_face.position)
+	if not in_face(p):
+		return {}
 	if face != null and st >= 2 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
@@ -604,8 +608,12 @@ func tap(p: Vector2) -> void:
 		else:
 			_emit("raise", null)
 		return
-	if st != 1:
-		_emit("centre", null)
+	if st == 1:
+		var blip: Dictionary = face_action_at(p)
+		if not blip.is_empty():
+			_emit("face", blip)
+		return
+	_emit("centre", null)
 
 
 func _emit(kind: String, arg: Variant) -> void:

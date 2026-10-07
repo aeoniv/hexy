@@ -324,6 +324,10 @@ func _test_creature() -> void:
 		else:
 			blocked += 1
 			check(act == (cat if String(cat.get("do", "")) == "strut" else {}), "01: where a strut or tip lies under a blip it keeps the tap")
+	var on_hours: bool = true
+	for it: Dictionary in core.get("items"):
+		on_hours = on_hours and absf((it["c"] as Vector2).distance_to(core.size / 2.0) - float(cube2.call("px", "hours"))) < 0.01
+	check(on_hours and jumps + blocked == 8 and jumps == 8, "(ix2) the blips sit on the hour ring and a tap there, outside the disc, is jump 05 through the cube")
 	check(jumps + blocked == 8 and jumps >= 1, "01: a tap on a blip through the cube is jump 05 (%d of 8; %d under the creature)" % [jumps, blocked])
 	s2.free()
 	check(((cube.get("core_face") as Control).get("items") as Array).is_empty(), "01: no word, no button on the face [31]")

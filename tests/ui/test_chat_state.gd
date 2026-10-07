@@ -416,10 +416,16 @@ func _birth_from_dial() -> void:
 	check(not m.chat_open and not m.birth_ask.active(), "a journal held: no greeting, nothing asked")
 	m.tap_dial(2, 1100)
 	check(not m.birth_ask.active(), "Hexy's dial holds no birth: nothing asked")
+	m.tap_dial(0, 1150)
+	m.tap_dial(1, 1160)
+	check(not m.birth_ask.active() and not m.chat_open, "(ix2) 01's dials read the live tick and hold no birth figure: a tap, birth absent, asks nothing")
+	m.turn_until_ms = 0
+	m.go(7, 1170)
+	m.turn_until_ms = 0
 	m.tap_dial(0, 1200)
-	check(m.chat_open and m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on the human dial, birth absent: Hexy asks the date in the chat")
+	check(m.chat_open and m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
 	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
-	check(String(m.chat_line(1200).text).contains(String(DialReadings.SUBJECTS[0])), "the dial's own line still says why (%s)" % String(m.chat_line(1200).text))
+	check(String(m.chat_line(1200).text).contains("absent"), "07's dial line still says why (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)
 	check(not m.birth_ask.active() and _last_hexy(m, 1300) == BirthAsk.LATER and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
 	m.tap_dial(1, 1400)
@@ -452,6 +458,9 @@ func _birth_from_dial() -> void:
 	var m2 = Model.new()
 	m2.ring = b2
 	m2.update(_birth_tick(b2), 1000)
+	m2.turn_until_ms = 0
+	m2.go(7, 1050)
+	m2.turn_until_ms = 0
 	m2.tap_dial(0, 1100)
 	m2.send("1990-04-21", 1200)
 	m2.send("09:00", 1300)

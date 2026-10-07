@@ -3,6 +3,7 @@ extends SceneTree
 ## larger by fewer hops, blurred by an unsure place, dim when unheard; a touch opens 05; no needle,
 ## no word; nothing outside the disc; an empty glance draws nothing.
 const Face = preload("res://ui/faces/face_hexy.gd")
+const Kit = preload("res://ui/kit.gd")
 var failed := false
 
 
@@ -41,8 +42,8 @@ func _run(d: float, u: float) -> void:
 	check(float(items[1]["alpha"]) < float(items[0]["alpha"]) and float(items[1]["blur"]) > float(items[0]["blur"]), "%d: dim and blurred read apart" % int(d))
 	check(f.call("hit_at", c0) == {"do": "jump", "n": 5} and f.call("hit_at", centre).is_empty(), "%d: a blip opens 05, the middle is not a handle" % int(d))
 	check(is_equal_approx(float(items[0]["r"]), 6.0 * u) and is_equal_approx(float(items[2]["r"]), 4.5 * u) and is_equal_approx(float(items[1]["r"]), 3.5 * u), "%d: radii 6 / 4.5 / 3.5 px by hops 1 / 2 / 3" % int(d))
-	var edge: Vector2 = c0 + Vector2(19.0 * u, 0.0)
-	check(f.call("hit_at", c0 + Vector2(19.0 * u, 0.0)) == {"do": "jump", "n": 5} and f.call("hit_at", c0 + Vector2(-26.0 * u, 0.0)).is_empty(), "%d: the hit area is 40 px across (19 px from the centre in, 26 px out of range)" % int(d))
+	var half: float = maxf(40.0 * u, Kit.touch_px()) / 2.0
+	check(f.call("hit_at", c0 + Vector2(half * 0.95, 0.0)) == {"do": "jump", "n": 5} and f.call("hit_at", c0 + Vector2(-half * 1.3, 0.0)).is_empty(), "%d: the hit area is the touch minimum (Kit.touch_px, 48 dp) across: in at 0.95 of half, out at 1.3" % int(d))
 	check(items.all(func(it): return String(it["type"]) == "blip"), "%d: no word, no needle, only blips" % int(d))
 	f.free()
 

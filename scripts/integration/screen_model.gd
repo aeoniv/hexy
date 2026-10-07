@@ -1779,12 +1779,11 @@ func tap_dial(i: int, now_ms: int) -> void:
 		var who: String = String(DIALS[i]["who"])
 		dial_who = "" if dial_who == who else who
 		out_open = "Screen"
-	_birth_on_dial(i, now_ms)
 
 
-## (bd1) A tap on a dial that holds the birth figure (human, world; 07's too)
-## while it is absent: after the dial's own line, Hexy asks for the birth in
-## the chat. Not in 08, where a dial opens its thresholds.
+## (bd1, ix2) A tap on 07's human or world dial, the only dials that hold the
+## birth figure (the others read the live tick), while it is absent: after the dial's own line, Hexy asks for the birth in
+## the chat. Called from 07's branch of tap_dial only.
 func _birth_on_dial(i: int, now_ms: int) -> void:
 	if i == 2 or state == 8 or not birth_absent():
 		return
