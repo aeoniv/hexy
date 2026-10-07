@@ -294,7 +294,7 @@ func _test_first_act() -> void:
 		check(e.size() == 1 and String(e[0].act) == "together rhythm" and e[0].feeds == false and not e[0].has("frame")
 			and phones[i].host.corners == 1, "[%s] one journal entry of the act, corner 8" % names[i])
 	check(phones[2].host.entries.is_empty(), "c, never joined, writes nothing")
-	check(phones[0].said.any(func(s: String) -> bool: return s.contains("on") and s.contains("hexy-b")), "the result is a said line (%s)" % str(phones[0].said.slice(-2)))
+	check(phones[0].said.any(func(s: String) -> bool: return s.contains("the first Hexy near on") and not s.contains("hexy-")), "the result is a said line (%s)" % str(phones[0].said.slice(-2)))
 
 
 func _test_second_act() -> void:
