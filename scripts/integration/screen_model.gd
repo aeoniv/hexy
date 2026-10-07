@@ -1009,6 +1009,13 @@ func chips_now() -> Array:
 					best = row
 		if not best.is_empty():
 			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+	# (ad2) An add-on staged, waiting for the person's yes: its install.
+	var share: Variant = tick.get("addon_share")
+	if share is Dictionary and (share as Dictionary).get("staged") is Array:
+		for w: Variant in (share as Dictionary)["staged"]:
+			if w is Dictionary and String((w as Dictionary).get("id", "")) != "":
+				var wid: String = String((w as Dictionary)["id"])
+				out.append({"key": "addon_install_accept:" + wid, "act": "addon_install_accept", "args": {"id": wid}, "label": "install"})
 	# A permission refused: only Android's page can give it back.
 	for v in _dict("permissions").values():
 		if v is String and String(v) == "denied":

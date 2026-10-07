@@ -149,7 +149,7 @@ const IDS: PackedStringArray = [
 	# (ws) acts together
 	"act_start", "act_join", "act_leave", "act_stop",
 	# (ad2) an add-on from a file and from a Hexy near
-	"addon_install_file", "addon_request",
+	"addon_install_file", "addon_request", "addon_install_accept",
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
@@ -505,6 +505,8 @@ func _addon_act(id: String, args: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "the ring is gone"}
 	if id == "addon_install_file":
 		return r.addon_host.share.install_file()
+	if id == "addon_install_accept":
+		return r.addon_host.share.accept(String(args.get("id", "")))
 	return r.addon_host.share.request(String(args.get("hash", "")))
 
 # -- (ws) acts together: the taps and what the holder asks of the host ----------
@@ -1947,7 +1949,7 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return wired
 	# (wire-b end)
 	# (ad2)
-	if id == "addon_install_file" or id == "addon_request":
+	if id in ["addon_install_file", "addon_request", "addon_install_accept"]:
 		return _addon_act(id, args)
 	# (ad2 end)
 	match id:

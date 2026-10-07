@@ -42,21 +42,29 @@ const AddonShareScript = preload("res://scripts/integration/addon_share.gd")
 ## "installing an addon" its own owner, never built). THE FILE DOOR: no picker
 ## for a file on the phone exists in the port (the store's downloads fetch over
 ## the network only, packs.gd), so the phone's own add-on files are the ones in
-## `inbox` (user://addons/inbox/), listed. A file is checked (check_file, then
-## _check_built on a staged copy) and only then written to
-## <user_root>/hexy_<id>/addon.gd, where the loader scans (HexyAddons.extra_dirs),
-## and attached at once: no restart. THE CHECK is the loader's own contract
-## (addon.gd valid(), said here in words without its loud errors): the file name
-## hexy_<id>.gd, at most MAX_FILE_BYTES, a script extending HexyAddon, its
-## manifest's name the file's id, a door or a write, every write Sense or Act,
-## every door, read and write a word, a version, no add-on of that id here, no
-## door another holder holds. No signature exists in the port (who may sign an
-## add-on is the owner's, B19 "Open"): the file's sha256 is its identity, and a
-## file from a Hexy near must match the sha256 it was offered under. Building
-## the script to read its manifest runs its _init, as the loader's scan does;
-## nothing of it attaches before the check passes.
+## `inbox` (user://addons/inbox/), listed.
+## THE CHECK, BEFORE ANYTHING RUNS (stage): the file name hexy_<id>.gd, at most
+## MAX_FILE_BYTES, a script extending HexyAddon, and its manifest READ FROM THE
+## TEXT, never built (read_manifest: the bodies of doors(), reads(), writes(),
+## version() must each be one return of strings and the file's own string
+## consts, evaluated with nothing else in reach; anything else is refused). The
+## loader's contract on that manifest (addon.gd valid(), in words): a door or a
+## write, every write Sense or Act, every door, read and write a word, a
+## version, no addon_name of its own, no add-on of that id here or waiting, no
+## door another holder holds. No signature exists in the port (B19 "Open"): the
+## sha256 is the file's identity, and a file from a Hexy near must match the
+## sha256 it was offered under.
+## THE ASK (the default while B19's open question stays open): a file that
+## passes is only STAGED, at <user_root>/.staging/<id>/addon.gd (outside the
+## loader's scan), and Hexy asks in the chat with one bubble and the chip
+## "install" (act addon_install_accept {id}); no tap leaves it waiting. The tap
+## writes it to <user_root>/hexy_<id>/addon.gd, where the loader scans
+## (HexyAddons.extra_dirs), and attaches it at once: only now is the script
+## built and run. A refused attach removes that file. A staged copy is dropped
+## after STAGED_MS.
 const MAX_FILE_BYTES: int = 65536
 const ID_CHARS: String = "abcdefghijklmnopqrstuvwxyz0123456789_"
+const STAGED_MS: int = 86_400_000
 
 ## DOOR -> SOURCE, from what each add-on's own file says it reads:
 ##   eye           sight   hexy_sight: DOOR "eye", organ "compound_eye"
@@ -100,6 +108,8 @@ var user_root: String = "user://addons/"
 var inbox: String = "user://addons/inbox/"
 ## (ad2) The add-ons given and taken over the mesh (addon_share.gd).
 var share = null
+## (ad2) id -> what waits for the person's tap (see stage()).
+var _staged: Dictionary = {}
 
 
 func _init(p_user_root: String = "user://addons/") -> void:
@@ -233,6 +243,8 @@ func ids() -> PackedStringArray:
 ## The phone's own add-on files in the inbox, sorted: hexy_*.gd.
 func inbox_files() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
+	if not DirAccess.dir_exists_absolute(inbox):
+		return out
 	for f: String in DirAccess.get_files_at(inbox):
 		if f.begins_with(AddonsScript.FOLDER_PREFIX) and f.get_extension() == "gd":
 			out.append(inbox.path_join(f))
@@ -262,48 +274,95 @@ func shareable() -> Array:
 	return out
 
 
-## Every add-on file in the inbox whose id is not here yet, installed:
+## Every add-on file in the inbox whose id is not here or waiting, staged:
 ## [{ok, id, reason, hash}] per file, [] when the inbox holds none new.
-func install_inbox() -> Array:
+func install_inbox(now_ms: int = 0) -> Array:
 	var out: Array = []
 	var here: PackedStringArray = ids()
 	for path in inbox_files():
-		if here.has(path.get_file().get_basename()):
+		var id: String = path.get_file().get_basename()
+		if here.has(id) or _staged.has(id):
 			continue
-		out.append(install_bytes(path.get_file(), FileAccess.get_file_as_bytes(path)))
+		out.append(stage(path.get_file(), FileAccess.get_file_as_bytes(path), "", "", now_ms))
 	return out
 
 
-## One add-on file in: checked, written where the loader reads, attached.
-## `want_hash`, when given, is the sha256 it was offered under.
+## One add-on file in, checked from its text and STAGED (nothing built, nothing
+## run, nothing where the loader scans). `want_hash`, when given, is the sha256
+## it was offered under; `from` the peer that gave it ("" for a file).
 ## {ok, id, reason, hash}.
-func install_bytes(name: String, bytes: PackedByteArray, want_hash: String = "") -> Dictionary:
+func stage(name: String, bytes: PackedByteArray, want_hash: String = "", from: String = "", now_ms: int = 0) -> Dictionary:
 	var id: String = name.get_basename()
 	var h: String = AddonShareScript.hash_of(bytes)
 	var bad: String = check_file(name, bytes)
 	if bad == "" and want_hash != "" and h != want_hash:
 		bad = "its sha256 is not the one offered"
+	var m: Dictionary = {}
+	if bad == "":
+		m = read_manifest(bytes.get_string_from_utf8())
+		bad = String(m["why"]) if m.has("why") else check_manifest(m)
 	if bad != "":
 		return {"ok": false, "id": id, "reason": bad, "hash": h}
-	var staged: String = user_root.path_join(".staging").path_join(id).path_join(AddonsScript.ENTRY_FILE)
-	var made: Variant = _build(staged, bytes)
-	bad = _check_built(made, id)
-	if made is Node and is_instance_valid(made):
-		(made as Node).free()
-	DirAccess.remove_absolute(staged)
-	DirAccess.remove_absolute(staged.get_base_dir())
-	if bad != "":
-		return {"ok": false, "id": id, "reason": bad, "hash": h}
-	var final: String = user_root.path_join(id).path_join(AddonsScript.ENTRY_FILE)
-	var built: Variant = _build(final, bytes)
-	if not (built is HexyAddon) or not loader.attach_one(built as HexyAddon):
-		return {"ok": false, "id": id, "reason": "the loader refused it", "hash": h}
-	installed.append(final)
+	if not _write(_staged_path(id), bytes):
+		return {"ok": false, "id": id, "reason": "it could not be kept on this phone", "hash": h}
+	_staged[id] = {"id": id, "hash": h, "from": from, "size": bytes.size(), "at_ms": now_ms,
+		"source": _source_of(m["writes"], m["doors"])}
 	return {"ok": true, "id": id, "reason": "", "hash": h}
 
 
-## The checks a file's name and text pass before anything is built: "" or the
-## reason.
+## The add-ons waiting for the person's tap: [{id, hash, from, size, at_ms, source}].
+func staged() -> Array:
+	var out: Array = []
+	var keys: Array = _staged.keys()
+	keys.sort()
+	for k: Variant in keys:
+		out.append((_staged[k] as Dictionary).duplicate())
+	return out
+
+
+## The tap: the staged file written where the loader reads, built (its _init
+## runs only now) and attached. A refused attach removes it again. {ok, id, reason}.
+func attach_staged(id: String, now_ms: int = 0) -> Dictionary:
+	expire_staged(now_ms)
+	if not _staged.has(id):
+		return {"ok": false, "id": id, "reason": "nothing waits under that name"}
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(_staged_path(id))
+	drop_staged(id)
+	if bytes.is_empty() or ids().has(id):
+		return {"ok": false, "id": id, "reason": "it is no longer waiting"}
+	var final: String = user_root.path_join(id).path_join(AddonsScript.ENTRY_FILE)
+	var built: Variant = _build(final, bytes)
+	if not (built is HexyAddon) or not loader.attach_one(built as HexyAddon):
+		DirAccess.remove_absolute(final)
+		DirAccess.remove_absolute(final.get_base_dir())
+		return {"ok": false, "id": id, "reason": "the loader refused it"}
+	installed.append(final)
+	return {"ok": true, "id": id, "reason": ""}
+
+
+func drop_staged(id: String) -> void:
+	_staged.erase(id)
+	var path: String = _staged_path(id)
+	DirAccess.remove_absolute(path)
+	DirAccess.remove_absolute(path.get_base_dir())
+
+
+## Staged copies STAGED_MS old or more dropped; their ids.
+func expire_staged(now_ms: int) -> Array:
+	var gone: Array = []
+	for id: String in _staged.keys():
+		if now_ms - int(_staged[id]["at_ms"]) >= STAGED_MS:
+			gone.append(id)
+			drop_staged(id)
+	return gone
+
+
+func _staged_path(id: String) -> String:
+	return user_root.path_join(".staging").path_join(id).path_join(AddonsScript.ENTRY_FILE)
+
+
+## The checks a file's name and text pass before its manifest is read: "" or
+## the reason.
 func check_file(name: String, bytes: PackedByteArray) -> String:
 	var id: String = name.get_basename()
 	if name.get_extension() != "gd" or not id.begins_with(AddonsScript.FOLDER_PREFIX) or id.length() <= AddonsScript.FOLDER_PREFIX.length():
@@ -315,49 +374,138 @@ func check_file(name: String, bytes: PackedByteArray) -> String:
 		return "its size is not 1 to %d bytes" % MAX_FILE_BYTES
 	if ids().has(id):
 		return "%s is already here" % id
+	if _staged.has(id):
+		return "%s is already waiting" % id
 	var text: String = bytes.get_string_from_utf8()
-	if not text.contains("extends HexyAddon") and not text.contains("extends \"res://scripts/logic/senses/addon.gd\""):
+	if not text.begins_with("extends HexyAddon") and not text.begins_with("extends \"res://scripts/logic/senses/addon.gd\""):
 		return "not a script extending HexyAddon"
 	return ""
 
 
-## The script written at `path` and built; null when it does not load.
-static func _build(path: String, bytes: PackedByteArray) -> Variant:
+## THE MANIFEST FROM THE TEXT, nothing built: {doors, reads, writes, version}
+## or {why}. Each of the four methods, when the file has it, is one
+## `return <expression>` over string literals, the file's own string consts
+## (top-level `const NAME := <expression>`, read in order) and
+## PackedStringArray([...]); any other name in reach refuses the manifest. A
+## method the file lacks is the contract's default (none; version "0").
+static func read_manifest(text: String) -> Dictionary:
+	var lines: PackedStringArray = text.replace("\r", "").split("\n")
+	var consts: Dictionary = {}
+	var const_re := RegEx.new()
+	const_re.compile("^const\\s+([A-Za-z_][A-Za-z0-9_]*)\\s*(?::\\s*[A-Za-z]*\\s*)?:?=\\s*(.+)$")
+	for l: String in lines:
+		var c: RegExMatch = const_re.search(l)
+		if c != null:
+			var v: Variant = _eval(c.get_string(2), consts)
+			if v is String or v is PackedStringArray:
+				consts[c.get_string(1)] = v
+	for l: String in lines:
+		if l.begins_with("func addon_name("):
+			return {"why": "it names itself (addon_name)"}
+	var out: Dictionary = {"doors": PackedStringArray(), "reads": PackedStringArray(),
+		"writes": PackedStringArray(), "version": "0"}
+	for fn: String in ["doors", "reads", "writes", "version"]:
+		var body: String = _body_of(lines, fn)
+		if body == "":
+			continue
+		if not body.begins_with("return "):
+			return {"why": "its manifest is not plain: %s()" % fn}
+		var v: Variant = _eval(body.trim_prefix("return "), consts)
+		if fn == "version" and v is String:
+			out[fn] = v
+		elif fn != "version" and v is PackedStringArray:
+			out[fn] = v
+		else:
+			return {"why": "its manifest is not plain: %s()" % fn}
+	return out
+
+
+## The body of the top-level `func <fn>(`, its lines joined, comments out; ""
+## when the file has no such method.
+static func _body_of(lines: PackedStringArray, fn: String) -> String:
+	var at: int = -1
+	for i in range(lines.size()):
+		if lines[i].begins_with("func %s(" % fn):
+			at = i
+			break
+	if at < 0:
+		return ""
+	var parts: PackedStringArray = PackedStringArray()
+	for i in range(at + 1, lines.size()):
+		var l: String = lines[i]
+		if l.strip_edges() == "" or l.strip_edges().begins_with("#"):
+			continue
+		if not (l.begins_with("\t") or l.begins_with(" ")):
+			break
+		parts.append(l.strip_edges())
+	return " ".join(parts)
+
+
+## One expression evaluated with only `consts` and PackedStringArray in reach;
+## null when it names anything else or does not evaluate.
+static func _eval(expr: String, consts: Dictionary) -> Variant:
+	var strip := RegEx.new()
+	strip.compile("\"(?:[^\"\\\\]|\\\\.)*\"")
+	var bare: String = strip.sub(expr, "\"\"", true)
+	if bare.contains("'") or bare.contains("$") or bare.contains("@") or bare.contains(":"):
+		return null
+	var word := RegEx.new()
+	word.compile("[A-Za-z_][A-Za-z0-9_]*")
+	for w: RegExMatch in word.search_all(bare):
+		var name: String = w.get_string()
+		if name != "PackedStringArray" and not consts.has(name):
+			return null
+	var comma := RegEx.new()
+	comma.compile(",\\s*\\]")
+	expr = comma.sub(expr, "]", true)
+	var e := Expression.new()
+	if e.parse(expr, PackedStringArray(consts.keys())) != OK:
+		return null
+	var v: Variant = e.execute(consts.values(), null, false, true)
+	return null if e.has_execute_failed() else v
+
+
+## The loader's contract on a manifest read from the text: "" or the reason.
+func check_manifest(m: Dictionary) -> String:
+	var doors: PackedStringArray = m["doors"]
+	var writes: PackedStringArray = m["writes"]
+	if doors.is_empty() and writes.is_empty():
+		return "it opens no door and writes nothing"
+	for t: String in writes:
+		if not HexyAddon.write_topic_valid(t):
+			return "it writes outside Sense and Act (%s)" % ", ".join(writes)
+	for list: PackedStringArray in [doors, m["reads"] as PackedStringArray, writes]:
+		for w: String in list:
+			if w.strip_edges() == "" or w.length() > 64:
+				return "a door or topic of its manifest is not a word"
+	if String(m["version"]).strip_edges() == "":
+		return "its manifest has no version"
+	for d: String in doors:
+		var owner: String = String(broker.holder(d)) if is_instance_valid(broker) else ""
+		if owner != "":
+			return "it wants door %s, %s holds it" % [d, owner]
+	return ""
+
+
+static func _write(path: String, bytes: PackedByteArray) -> bool:
 	DirAccess.make_dir_recursive_absolute(path.get_base_dir())
 	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
 	if f == null:
-		return null
+		return false
 	f.store_buffer(bytes)
 	f.close()
+	return true
+
+
+## The script written at `path` and built (its _init runs: only at the tap);
+## null when it does not load.
+static func _build(path: String, bytes: PackedByteArray) -> Variant:
+	if not _write(path, bytes):
+		return null
 	var script: Script = ResourceLoader.load(path, "", ResourceLoader.CACHE_MODE_IGNORE) as Script
 	if script == null or not script.can_instantiate():
 		return null
 	return script.new()
-
-
-## A built add-on's manifest against the contract, quietly (the loader's
-## valid() pushes its errors; this gives the first reason in words): "" or it.
-func _check_built(made: Variant, id: String) -> String:
-	if not (made is HexyAddon):
-		return "not a script extending HexyAddon"
-	var a: HexyAddon = made
-	if String(a.manifest().get("name", "")) != id:
-		return "its manifest's name is not %s" % id
-	if a.doors().is_empty() and a.writes().is_empty():
-		return "it opens no door and writes nothing"
-	if not a.writes_valid():
-		return "it writes outside Sense and Act (%s)" % ", ".join(a.writes())
-	for list: PackedStringArray in [a.doors(), a.reads(), a.writes()]:
-		for w: String in list:
-			if w.strip_edges() == "" or w.length() > 64:
-				return "a door or topic of its manifest is not a word"
-	if a.version().strip_edges() == "":
-		return "its manifest has no version"
-	for d: String in a.doors():
-		var owner: String = String(broker.holder(d)) if is_instance_valid(broker) else ""
-		if owner != "" and owner != id:
-			return "it wants door %s, %s holds it" % [d, owner]
-	return ""
 
 
 ## Every add-on off (the loader's detach_all, newest first, its doors back),

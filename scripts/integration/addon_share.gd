@@ -6,7 +6,11 @@ extends RefCounted
 ## entries(), the row marked offer); a tap (act addon_request {hash}) asks for
 ## it; the pieces come back and the whole file, its sha256 matched to the
 ## offer's, goes through the same check and install as a file from the inbox
-## (addon_host.gd install_bytes): nothing attaches before its manifest passes.
+## (addon_host.gd stage): its manifest read from its text, nothing built, and
+## then only staged: Hexy asks in the chat (one bubble, the chip "install",
+## act addon_install_accept {id}) and only the tap attaches it
+## (addon_host.gd attach_staged). The ask is the default while B19's open
+## question (what the person is asked before an add-on attaches) stays open.
 ##
 ## THE PIECE ROAD, copied from the song's and the clips' (together.gd _send,
 ## _clip_send, ClipPool; TrackPool's offer / want / piece, its window, re-asks
@@ -191,9 +195,11 @@ func _me() -> String:
 	return String(mesh.my_id()) if mesh != null else ""
 
 
-## The tick key `addon_share`: {lines: [{n, text}], offers: [...]}.
+## The tick key `addon_share`: {lines: [{n, text}], offers: [...], staged: [{id, ...}]}.
 func view() -> Dictionary:
-	return {"lines": _lines.duplicate(true), "offers": offers()}
+	var hst: Object = host()
+	return {"lines": _lines.duplicate(true), "offers": offers(),
+		"staged": hst.staged() if hst != null else []}
 
 
 func offers() -> Array:
@@ -290,10 +296,9 @@ func _install(done: Dictionary, peer: String) -> void:
 	var hst: Object = host()
 	if hst == null:
 		return
-	var r: Dictionary = hst.install_bytes(String(done["name"]), done["bytes"], h)
+	var r: Dictionary = hst.stage(String(done["name"]), done["bytes"], h, peer, _now)
 	if bool(r["ok"]):
-		say("%s · installed from %s" % [String(r["id"]), peer.left(8)])
-		_offered_sig = ""
+		_ask(String(r["id"]))
 	else:
 		say("%s · refused: %s" % [String(r["id"]), String(r["reason"])])
 
@@ -307,6 +312,10 @@ func _linked(_peer: String) -> void:
 ## again when the linked set or what this phone holds changed, or AGAIN_MS passed.
 func pump(now_ms: int) -> void:
 	_now = now_ms
+	var hst: Object = host()
+	if hst != null:
+		for id: String in hst.expire_staged(now_ms):
+			say("%s · not installed: a day passed without a yes" % id)
 	var moved: Dictionary = pool.tick(now_ms, linked())
 	_send(moved)
 	for fl: Variant in moved.get("failed", []):
@@ -358,7 +367,7 @@ func install_file() -> Dictionary:
 	var hst: Object = host()
 	if hst == null:
 		return {"ok": false, "reason": "no add-ons on this ring"}
-	var results: Array = hst.install_inbox()
+	var results: Array = hst.install_inbox(_now)
 	if results.is_empty():
 		say("add-on · no new add-on file on this phone")
 		return {"ok": false, "reason": "no new add-on file on this phone"}
@@ -366,13 +375,38 @@ func install_file() -> Dictionary:
 	for r: Dictionary in results:
 		if bool(r["ok"]):
 			ok = true
-			say("%s · installed from a file" % String(r["id"]))
+			_ask(String(r["id"]))
 		else:
 			say("%s · refused: %s" % [String(r["id"]), String(r["reason"])])
-	if ok:
+	return {"ok": ok, "reason": "" if ok else String((results[0] as Dictionary)["reason"])}
+
+
+## The ask: one line naming what waits (its source, its size, who gave it);
+## the chat hangs the chip "install" on it (screen_model.gd chips_now reads
+## view().staged).
+func _ask(id: String) -> void:
+	var hst: Object = host()
+	for w: Dictionary in (hst.staged() if hst != null else []):
+		if String(w["id"]) == id:
+			var from: String = String(w["from"])
+			say("%s · install? %s · %d KB · %s" % [id, str(w["source"]) if w["source"] != null else "no source",
+				ceili(float(w["size"]) / 1024.0), ("from " + from.left(8)) if from != "" else "from a file"])
+			return
+
+
+## act addon_install_accept {id}: the person's yes, the staged add-on attached.
+func accept(id: String) -> Dictionary:
+	var hst: Object = host()
+	if hst == null:
+		return {"ok": false, "reason": "no add-ons on this ring"}
+	var r: Dictionary = hst.attach_staged(id, _now)
+	if bool(r["ok"]):
+		say("%s · installed" % id)
 		_offered_sig = ""
 		_offer(_now)
-	return {"ok": ok, "reason": "" if ok else String((results[0] as Dictionary)["reason"])}
+	else:
+		say("%s · refused: %s" % [id, String(r["reason"])])
+	return {"ok": bool(r["ok"]), "reason": String(r["reason"])}
 
 
 ## One said line; the newest MAX_LINES kept.
