@@ -2066,7 +2066,11 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 func _close_exchanges() -> void:
 	var r: Object = ring()
 	if r != null:
-		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped, r.mesh.chat_heard]:
+		var sigs: Array = [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped]
+		# (ix6) The product Mesh always has chat_heard (mc1); a stand-in mesh may not.
+		if r.mesh.has_signal("chat_heard"):
+			sigs.append(r.mesh.chat_heard)
+		for sig: Signal in sigs:
 			for connection: Dictionary in sig.get_connections():
 				var callback: Callable = connection.callable
 				if callback.get_object() in [self, wallet_exchange, skill_exchange]:
@@ -2155,7 +2159,8 @@ func _wire_exchanges() -> void:
 	skill_exchange.ended.connect(_exchange_ended)
 	r.mesh.linked.connect(_history_linked)
 	r.mesh.history_heard.connect(_history_heard)
-	r.mesh.chat_heard.connect(_together_chat_heard)
+	if r.mesh.has_signal("chat_heard"):  # (ix6) always on the product Mesh
+		r.mesh.chat_heard.connect(_together_chat_heard)
 
 func _exchange_compatible(rec: Dictionary) -> bool:
 	var mb: Object = practice.skills._engine(int(rec.get("channels", 0)))
@@ -2567,7 +2572,7 @@ func _together_chat_open(id: String, said: String, tell: bool) -> void:
 	_tc_asked[id] = _tc_now_ms
 	_tc_say("hexy", said)
 	if tell:
-		ring().mesh.send_chat(id, {"op": "open"})
+		_tc_send(id, {"op": "open"})
 
 
 ## The chip together_chat: with no text, open the chat with the Hexy asked
@@ -2580,7 +2585,7 @@ func _together_chat_act(args: Dictionary) -> Dictionary:
 	if text != "":
 		if _tc_peer == "":
 			return {"ok": false, "reason": "no chat together"}
-		var why: String = String(r.mesh.send_chat(_tc_peer, {"text": text}))
+		var why: String = _tc_send(_tc_peer, {"text": text})
 		if why != "":
 			return {"ok": false, "reason": why}
 		_tc_say("me", text)
@@ -2596,11 +2601,20 @@ func _together_chat_act(args: Dictionary) -> Dictionary:
 	return {"ok": true, "reason": ""}
 
 
+## (ix6) One chat message through the mesh: "" sent, else why not. The
+## product Mesh always has send_chat (mc1); a stand-in mesh without it sends nothing.
+func _tc_send(to: String, msg: Dictionary) -> String:
+	var r: Object = ring()
+	if r == null or not r.mesh.has_method("send_chat"):
+		return "no chat on this mesh"
+	return String(r.mesh.send_chat(to, msg))
+
+
 func _together_chat_end(tell: bool, said: String) -> Dictionary:
 	if _tc_peer == "":
 		return {"ok": false, "reason": "no chat together"}
 	if tell and ring() != null:
-		ring().mesh.send_chat(_tc_peer, {"op": "leave"})
+		_tc_send(_tc_peer, {"op": "leave"})
 	_tc_peer = ""
 	_tc_since_ms = -1
 	_tc_say("hexy", said)
