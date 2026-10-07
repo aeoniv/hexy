@@ -9,6 +9,7 @@ class RelayMesh extends RefCounted:
 	signal wallet_heard(id: String, msg: Dictionary)
 	signal history_heard(id: String, items: Array)
 	signal pumped(now_ms: int)
+	signal chat_heard(id: String, msg: Dictionary)
 	var key: CryptoKey
 	var started: bool = true
 	var other: RelayMesh
@@ -34,6 +35,8 @@ class RelayMesh extends RefCounted:
 		return "wallet refused" if refuse_wallet else ""
 	func set_wedge(_wedge: int) -> void:
 		pass
+	func send_chat(_to: String, _msg: Dictionary) -> String:
+		return ""
 	func set_skills(_skills: Array) -> void:
 		pass
 	func share(_judgement: Dictionary) -> Dictionary:
