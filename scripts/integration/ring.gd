@@ -311,6 +311,8 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
 	actions.wire_tick(last_tick, state, now_ms)
+	# (hx1) The linked Hexys' received histories: count and latest figure each.
+	last_tick["peer_histories"] = actions.peer_histories_view()
 	last_tick["together"] = together.tick(now_ms)
 	last_tick["together_seams"] = together.seams()
 	last_tick["corners"] = actions.corners.duplicate()

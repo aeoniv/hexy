@@ -169,6 +169,11 @@ func build(v: Dictionary) -> void:
 	for i in range(64):
 		line(point(148, i * 5.625), point(150.9, i * 5.625), Color(BASE, 0.4), px(0.8))
 		tag("tick", i)
+	# (hx1) Each linked Hexy's latest received figure: a small hollow mark on
+	# the wheel at its figure's angle, no new ring, no words.
+	for f: Variant in v.get("peer_figures", []):
+		circle(point(146.5, angles[int(f)]), 1.2 * scale_plate, Color(LIT, 0.75), false, px(0.8))
+		tag("peer", int(f))
 	if v.get("dial") != null:
 		var d: Dictionary = v.reflect_dials[int(v.dial)]
 		if not d.absent:

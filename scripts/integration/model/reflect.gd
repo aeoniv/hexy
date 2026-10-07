@@ -311,12 +311,20 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 			m.remove_meta("reflect_cast_started")
 		started = null
 	var age: Variant = null if moved_at == null else maxi(0, m._now_ms - int(moved_at))
+	# (hx1) The linked Hexys' latest received figure each (tick peer_histories);
+	# a hole stays out, nothing is made up.
+	var peer_figures: Array = []
+	for peer: Variant in dict(m.tick.get("peer_histories")).get("peers", []):
+		var f: Variant = bits(dict(peer).get("figure"))
+		if f != null:
+			peer_figures.append(int(f))
 	return {"markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
 		"periods": today, "present": present, "forecast": forecast, "score": score_fraction,
 		"heading": heading, "angles": angles, "change": change(x, h), "previous": previous_x,
 		"move_age": age, "move_opacity": move_opacity(int(age)) if age != null else 0.0, "cast": cast.duplicate(true),
 		"cast_step": cast_step(started, m._now_ms), "reflect_dials": dials, "dial_figures": df.duplicate(true),
-		"dial": m.get_meta("reflect_dial") if m.has_meta("reflect_dial") else null, "frame_rings": false}
+		"dial": m.get_meta("reflect_dial") if m.has_meta("reflect_dial") else null, "frame_rings": false,
+		"peer_figures": peer_figures}
 
 
 static func reading(v: Dictionary, a: Dictionary) -> String:
