@@ -76,6 +76,9 @@ const EITHER := "either"
 
 const KIND_SONG := "song"
 const KIND_SHOT := "shot"
+## (ad2) An add-on's file in pieces, to the linked Hexy that asked for it: only
+## the parts a file's piece is (a long text, bytes), never a picture or a sound.
+const KIND_ADDON := "addon"
 
 ## A value nested deeper than this is refused (added; see above).
 const MAX_DEPTH := 32
@@ -128,7 +131,7 @@ const KEY_PARTS: Dictionary = {
 ## The allowance for one of the two exceptions: {"kind", "to"}; {} (none) when
 ## the kind is not "song" or "shot". `to` are the ids of the phones it may go to.
 static func allowance(kind: String, to: Array) -> Dictionary:
-	if kind != KIND_SONG and kind != KIND_SHOT:
+	if kind != KIND_SONG and kind != KIND_SHOT and kind != KIND_ADDON:
 		return {}
 	var ids: Array = []
 	for v: Variant in to:
@@ -154,6 +157,8 @@ static func _permit(dest: String, allow: Variant) -> Array:
 				return [AUDIO, EITHER]
 			KIND_SHOT:
 				return [IMAGE, EITHER]
+			KIND_ADDON:
+				return [EITHER]
 	return []
 
 

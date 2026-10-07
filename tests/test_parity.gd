@@ -361,6 +361,8 @@ const OWN: PackedStringArray = [
 	"res://tests/voice/test_qwen_inference_backpressure.gd",
 	"res://tests/voice/test_sentence_smoke.gd",
 	"res://tests/voice/test_thought_drive.gd",
+	# (ad2) an add-on installed from a file and from a Hexy near
+	"res://tests/integration/test_addon_share.gd",
 ]
 
 var failed: bool = false

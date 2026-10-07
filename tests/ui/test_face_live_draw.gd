@@ -102,7 +102,7 @@ func _run(d: float, u: float) -> void:
 		check((124.0 if d == 232 else 98.0) - 2 - farthest >= 16.8 and (168.0 if d == 232 else 142.0) - 13 - farthest >= 49.8, "placed source cells clear both rings %.0f" % d)
 	check(_tap(m, f, "source", 2), "open Body through its hit %.0f" % d)
 	check(f.items.size() == 2 and f.items[1]["mode"] == Hex.Mode.DASHED, "empty honeycomb %.0f" % d)
-	check(_tap(m, f, "say") and String(m.chat_line(3000)["text"]).contains("new add-on"), "empty cell chat %.0f" % d)
+	check(_tap(m, f, "addon_file"), "empty cell: the new add-on handle installs from the phone's add-on files %.0f" % d)
 	check(_tap(m, f, "close_source"), "close through centre %.0f" % d)
 	f.free()
 

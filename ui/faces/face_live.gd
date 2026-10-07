@@ -98,12 +98,16 @@ func _honeycomb(v: Dictionary, source: int) -> void:
 		h.u = u
 		if i == addons.size():
 			h.mode = Hex.Mode.DASHED
-			_put(h, {"do": "say", "text": "new add-on: from a Hexy near or from a file"})
+			_put(h, {"do": "addon_file"})
 			continue
 		var a: Dictionary = addons[i]
 		h.word = String(a.get("id", ""))
 		var missing: Array = a.get("missing", [])
 		h.mode = Hex.Mode.FILLED if bool(a.get("on", false)) else (Hex.Mode.DASHED if not missing.is_empty() or String(a.get("why", "")).contains("refused") else Hex.Mode.OUTLINED)
+		if bool(a.get("offer", false)):
+			# (ad2) Offered by a Hexy near, not here yet: outlined, one mark to take.
+			h.mode = Hex.Mode.OUTLINED
+			h.count = 1
 		_put(h, {"do": "addon", "name": h.word})
 
 func _draw() -> void:
