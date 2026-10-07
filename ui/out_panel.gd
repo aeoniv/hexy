@@ -187,10 +187,29 @@ func _readings(cell: Dictionary, at: Vector2, k: float) -> Array[Dictionary]:
 
 
 func hit_at(p: Vector2) -> Dictionary:
+	var t: Dictionary = _target_at(p)
+	return t.action if not t.is_empty() else {}
+
+
+## (ly1) The touch rect of the cell under `p` (48 dp at least), or an empty Rect2.
+func hit_rect_at(p: Vector2) -> Rect2:
+	var t: Dictionary = _target_at(p)
+	return Kit.touch_rect(t.rect) if not t.is_empty() else Rect2()
+
+
+## The cell whose drawn box holds `p`; else (ly1) the nearest whose box grown
+## to the 48 dp touch minimum holds it (the drawn boxes never overlap).
+func _target_at(p: Vector2) -> Dictionary:
+	var best: Dictionary = {}
+	var best_d: float = INF
 	for target: Dictionary in hits:
 		if target.rect.has_point(p):
-			return target.action
-	return {}
+			return target
+		var d: float = p.distance_to((target.rect as Rect2).get_center())
+		if Kit.touch_rect(target.rect).has_point(p) and d < best_d:
+			best_d = d
+			best = target
+	return best
 
 
 # --- input -------------------------------------------------------------------------------------

@@ -12,8 +12,9 @@ extends Control
 ## One unit for every size: u = min(width / 412, height / 840), the
 ## prototype's CSS px scaled to the display, never under 1 (a screen smaller
 ## than the design phone is laid out 1:1, as the console lays out a 360 x 740
-## phone: its rings shrink, its words do not). The dials, chat and panel sit
-## in a 412 u column, centred; the scene is the whole rect between the bands.
+## phone: its rings shrink, its words do not). (ly1) Every band takes the full
+## width (no centred column); the dials start under the camera cutout, the
+## chat ends over the gesture bar; layout_rects() is the one placer.
 ## THE RINGS' SIZES (face-f): one layout, ui/frame_geometry.gd ring_layout of
 ## the column's scene in CSS px (the column less its 1 px border, between the
 ## bands), scaled by u: at 412 x 840 the scene is 410 x 574 (hours 196, seats
@@ -42,7 +43,10 @@ class SceneHost extends CubeView:
 		for result: Dictionary in gestures.call("feed", event):
 			if result.kind == "tap":
 				var p: Vector2 = result.pos + position - out_face.position
-				out_face.tap(p)
+				# (ly1) a tap released off the cell it was pressed on cancels.
+				var o: Vector2 = Vector2(gestures.get("_origin")) + position - out_face.position
+				if out_face.call("hit_rect_at", p) == out_face.call("hit_rect_at", o):
+					out_face.tap(p)
 			elif result.kind == "pinch":
 				_result(result)
 
@@ -64,6 +68,15 @@ var ring: Dictionary = {}
 ## >= 0: the keyboard height to lay out for (tests); < 0: the OS's.
 var keyboard_override: float = -1.0
 var _kb_h: float = 0.0
+## (ly1) > 0 / with an area: the dp scale and safe area to lay out for (tests); else the OS's.
+var dp_override: float = -1.0
+var safe_override: Rect2 = Rect2()
+## The safe area laid out for now.
+var safe: Rect2 = Rect2()
+## (ly1) The press mark: the handle pressed, brightened PRESS_MS.
+var _press: Control
+var press_rect: Rect2 = Rect2()
+var press_ms: int = -1
 var _anim: bool = false
 var _bg: GradientTexture2D
 
@@ -81,7 +94,12 @@ func _init() -> void:
 	out = OutPanel.new()
 	cube.out_face = out
 	out.name = "Out"
-	for c in [cube, out, dials, chat]:
+	_press = Control.new()
+	_press.name = "Press"
+	_press.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_press.visible = false
+	_press.draw.connect(_draw_press)
+	for c in [cube, out, dials, chat, _press]:
 		add_child(c)
 	for c in [dials, cube, chat, out]:
 		c.set("on_gesture", gesture)
@@ -116,34 +134,103 @@ func _notification(what: int) -> void:
 
 
 func layout() -> void:
-	u = maxf(1.0, minf(size.x / DESIGN_W, size.y / DESIGN_H))
-	var w: float = minf(size.x, DESIGN_W * u)
-	column = Rect2(Vector2((size.x - w) / 2.0, 0), Vector2(w, size.y))
-	var big: bool = model != null and int(model.get("state")) == 8
-	var dh: float = (176.0 if big else DIALS_H) * u
-	var ch: float = CHAT_H * u
-	dials.position = column.position
-	dials.size = Vector2(w, dh)
-	# The soft keyboard, when open, lifts the chat band (and its card's name
-	# field, Save / Discard) to sit on top of it; the scene shrinks above.
+	var dp_now: float = display_dp()
+	Kit.dp = dp_now
 	_kb_h = keyboard_height()
-	var chat_top: float = maxf(dh, size.y - ch - _kb_h)
-	# (ch2) The chat as its own state: the band fills the screen under the dials.
-	var talking: bool = chat_open()
-	if talking:
-		chat_top = dh
-		ch = maxf(0.0, size.y - dh - _kb_h)
-	chat.position = Vector2(column.position.x, chat_top)
-	chat.size = Vector2(w, ch)
-	cube.position = Vector2(0, dh)
-	cube.size = Vector2(size.x, maxf(0.0, chat_top - dh))
-	ring = scene_layout(w, chat_top - dh)
+	var big: bool = model != null and int(model.get("state")) == 8
+	var L: Dictionary = layout_rects(size, safe_rect(), dp_now, big, chat_open(), _kb_h)
+	u = float(L.u)
+	column = L.column
+	safe = L.safe
+	var dr: Rect2 = L.dials
+	var cr: Rect2 = L.chat
+	var sr: Rect2 = L.scene
+	var orr: Rect2 = L.out
+	dials.position = dr.position
+	dials.size = dr.size
+	chat.position = cr.position
+	chat.size = cr.size
+	cube.position = sr.position
+	cube.size = sr.size
+	ring = L.ring
 	cube.set("ring", ring)
-	cube.set("column_w", w)
-	# 08 is handed the whole scene: the column between the (large) dials and the chat band.
-	out.position = Vector2(column.position.x, dials.size.y)
-	out.size = Vector2(w, maxf(0.0, chat_top - dials.size.y))
+	cube.set("column_w", column.size.x)
+	out.position = orr.position
+	out.size = orr.size
 	chat.call("layout", u)
+	_press.position = Vector2.ZERO
+	_press.size = size
+
+
+## (ly1) THE ONE LAYOUT: every rect of the screen from its size `sz`, the safe
+## area `safe_area` (the part clear of the camera cutout and the gesture bar,
+## this screen's units; an empty rect is the whole screen), `dp_units` (units
+## per dp), the large dials of 08 (`big`), the chat as its own state
+## (`talking`) and the soft keyboard's height `kb`. Nothing else places a band:
+##   u       min(w / 412, h / 840), never under 1 (the words' and the strokes' unit)
+##   column  the full width (no centred 412 column, no dead margins)
+##   dials   from the safe top, 88 u high (176 u in 08), the full width
+##   chat    176 u high, its bottom on the keyboard or the safe bottom
+##           (the gesture bar); in the chat state it fills from the dials down
+##   scene   between the dials and the chat, the full width; the rings fit its
+##           shorter side (frame_geometry.ring_layout: the hours ring 9 px in,
+##           one stroke and its glow), the creature's disc with them
+##   out     08's panel: the scene's rect
+##   ring    ring_layout of the scene in CSS px, plus `touch`: 48 dp in CSS px
+static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bool, talking: bool, kb: float) -> Dictionary:
+	var sa: Rect2 = safe_area if safe_area.has_area() else Rect2(Vector2.ZERO, sz)
+	sa = sa.intersection(Rect2(Vector2.ZERO, sz)) if sa.intersects(Rect2(Vector2.ZERO, sz)) else Rect2(Vector2.ZERO, sz)
+	var uu: float = maxf(1.0, minf(sz.x / DESIGN_W, sz.y / DESIGN_H))
+	var w: float = sz.x
+	var top: float = sa.position.y
+	var bottom: float = sz.y - maxf(kb, sz.y - sa.end.y)
+	var dh: float = (176.0 if big else DIALS_H) * uu
+	var ch: float = CHAT_H * uu
+	var dials_r: Rect2 = Rect2(0.0, top, w, dh)
+	var chat_top: float = maxf(top + dh, bottom - ch)
+	if talking:
+		chat_top = top + dh
+	var chat_r: Rect2 = Rect2(0.0, chat_top, w, maxf(0.0, bottom - chat_top))
+	var scene_r: Rect2 = Rect2(0.0, top + dh, w, maxf(0.0, chat_top - top - dh))
+	var rl: Dictionary = {}
+	if scene_r.has_area():
+		rl = FrameGeometry.ring_layout(w / uu - 2.0 * FrameGeometry.BORDER, scene_r.size.y / uu - 2.0 * FrameGeometry.BORDER)
+		if not rl.is_empty():
+			rl["touch"] = Kit.TOUCH_DP * dp_units / uu
+	return {"u": uu, "dp": dp_units, "safe": sa, "column": Rect2(0.0, 0.0, w, sz.y), "dials": dials_r,
+		"chat": chat_r, "scene": scene_r, "out": scene_r, "ring": rl}
+
+
+## (ly1) The display's safe area in this screen's units: the OS's on a phone
+## (clear of the camera cutout and the gesture bar), else the whole screen.
+## `safe_override` (tests) wins when it has an area.
+func safe_rect() -> Rect2:
+	if safe_override.has_area():
+		return safe_override
+	if not OS.has_feature("mobile") or not is_inside_tree():
+		return Rect2(Vector2.ZERO, size)
+	var win: Vector2i = DisplayServer.window_get_size()
+	var sa: Rect2i = DisplayServer.get_display_safe_area()
+	if win.x <= 0 or win.y <= 0 or sa.size.x <= 0 or sa.size.y <= 0:
+		return Rect2(Vector2.ZERO, size)
+	var vp: Vector2 = get_viewport_rect().size
+	var k: Vector2 = Vector2(vp.x / float(win.x), vp.y / float(win.y))
+	return Rect2(Vector2(sa.position) * k, Vector2(sa.size) * k)
+
+
+## (ly1) Units per dp: on a phone its density (dpi / 160) through the canvas
+## stretch; on a desktop and in tests one design px is one dp (u).
+func display_dp() -> float:
+	if dp_override > 0.0:
+		return dp_override
+	var uu: float = maxf(1.0, minf(size.x / DESIGN_W, size.y / DESIGN_H))
+	if not OS.has_feature("mobile") or not is_inside_tree():
+		return uu
+	var win: Vector2i = DisplayServer.window_get_size()
+	var dpi: int = DisplayServer.screen_get_dpi()
+	if win.y <= 0 or dpi <= 0:
+		return uu
+	return get_viewport_rect().size.y / float(win.y) * float(dpi) / 160.0
 
 
 ## The rings' layout of a column `w` px wide over a scene `h` px high: the
@@ -205,7 +292,7 @@ func refresh(now_ms: int = -1) -> void:
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
 	_anim = _moving(now)
-	set_process(_anim or _editing() or _kb_h > 0.0 or _saving())
+	set_process(_anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
 	queue_redraw()
 
 
@@ -224,7 +311,12 @@ func _process(_dt: float) -> void:
 		refresh(now)
 	if _anim:
 		animate(now)
-	elif not _editing() and _kb_h <= 0.0 and not _saving():
+	if press_ms >= 0:
+		_press.queue_redraw()
+		if Kit.press_level(press_ms, now) <= 0.0:
+			press_ms = -1
+			_press.visible = false
+	if not _anim and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 		set_process(false)
 
 
@@ -239,7 +331,7 @@ func animate(now_ms: int) -> void:
 		_show_dials(now_ms)
 	if not _moving(now_ms):
 		_anim = false
-		if not _editing() and _kb_h <= 0.0 and not _saving():
+		if not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 			set_process(false)
 		cube.call("animate", now_ms)
 
@@ -340,6 +432,7 @@ func gesture(kind: String, arg: Variant) -> void:
 ## ctrl + wheel on a desktop in 08 (the panel takes the wheel there): the pinch
 ## in that returns to 01 (gesture.ts: scale = exp(-deltaY / 100)).
 func _input(event: InputEvent) -> void:
+	_watch_press(event)
 	if model == null or (int(model.get("state")) != 8 and not chat_open()) or not (event is InputEventMouseButton):
 		return
 	var mb: InputEventMouseButton = event
@@ -371,3 +464,71 @@ func _draw() -> void:
 	var top: float = chat.position.y
 	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, size.y - top)), Color(6.0 / 255.0, 10.0 / 255.0, 18.0 / 255.0, 0.92), true)
 	draw_rect(Rect2(Vector2(0, top), Vector2(size.x, maxf(1.0, 1.0 * u))), Color(Kit.ACCENT, 0.18), true)
+
+
+# --- the press mark (ly1) ----------------------------------------------------------------
+
+## A first finger or the left button down: the handle under it brightens.
+func _watch_press(event: InputEvent) -> void:
+	var at: Vector2 = Vector2.INF
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT:
+			at = mb.position
+	elif event is InputEventScreenTouch:
+		var t: InputEventScreenTouch = event
+		if t.pressed and t.index == 0:
+			at = t.position
+	if at == Vector2.INF:
+		return
+	var local: Vector2 = get_global_transform_with_canvas().affine_inverse() * at
+	press(local, Clock.now_ms())
+
+
+## The press mark at `p` (this screen's px) at `now`: the test seam too.
+func press(p: Vector2, now: int) -> void:
+	press_rect = handle_at(p)
+	press_ms = now if press_rect.has_area() else -1
+	_press.visible = press_ms >= 0
+	_press.queue_redraw()
+	if press_ms >= 0:
+		set_process(true)
+
+
+## (ly1) The touch rect (this screen's px) of the handle under `p`: a dial or
+## the hexagon handle, a chip of the chat, a cell of 08's panel, a seat or a
+## face's cell; an empty Rect2 where no handle is.
+func handle_at(p: Vector2) -> Rect2:
+	if model == null:
+		return Rect2()
+	if Rect2(dials.position, dials.size).has_point(p):
+		var q: Vector2 = p - dials.position
+		var t: int = int(dials.call("target_at", q))
+		if t == 3:
+			var hr: Rect2 = dials.call("handle").call("touch_rect")
+			return Rect2(hr.position + dials.position, hr.size)
+		if t >= 0:
+			var c: Vector2 = Vector2(dials.call("centre", t)) + dials.position
+			var r: float = maxf(float(dials.call("ring_px")) / 2.0 + 4.0 * u, 20.0 * u)
+			return Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0)
+		return Rect2()
+	if chat.visible and Rect2(chat.position, chat.size).has_point(p):
+		var room: Control = chat.get("room")
+		if room != null and room.visible:
+			var rp: Vector2 = p - chat.position - room.position
+			for c: Dictionary in room.call("chips"):
+				if (c.touch as Rect2).has_point(rp) and c.live:
+					return Rect2((c.touch as Rect2).position + chat.position + room.position, (c.touch as Rect2).size)
+		return Rect2()
+	if out.visible and Rect2(out.position, out.size).has_point(p):
+		var orr: Rect2 = out.call("hit_rect_at", p - out.position)
+		return Rect2(orr.position + out.position, orr.size) if orr.has_area() else Rect2()
+	if cube.visible and Rect2(cube.position, cube.size).has_point(p):
+		var cr: Rect2 = cube.call("handle_rect_at", p - cube.position)
+		return Rect2(cr.position + cube.position, cr.size) if cr.has_area() else Rect2()
+	return Rect2()
+
+
+func _draw_press() -> void:
+	if press_ms >= 0:
+		Kit.draw_press(_press, press_rect, Kit.press_level(press_ms, Clock.now_ms()))

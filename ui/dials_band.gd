@@ -113,15 +113,21 @@ func label_px() -> int:
 	return maxi(6, int(round((11.0 if big else 8.0) * u)))
 
 
-## The ring's centre: the HUD centred, padding 10, dial-round padding 2 4.
+## The ring's centre. (ly1) The three dials spread over the band's width: at
+## 1/6, 1/2 and 5/6 of the width left once the gear's column (its 48 dp box
+## and the 8 px margin) is kept clear on both sides, so the dials stay
+## symmetric and never meet the gear; the dial's size still comes from the height.
 func centre(i: int) -> Vector2:
 	var ring: float = ring_px()
-	var gap: float = (18.0 if big else 10.0) * u
-	var w_round: float = ring + 8.0 * u
-	var hud_w: float = 3.0 * w_round + 2.0 * gap + 20.0 * u
-	var x0: float = (size.x - hud_w) / 2.0 + 10.0 * u
 	var top: float = (40.0 if big else 6.0) * u
-	return Vector2(x0 + i * (w_round + gap) + w_round / 2.0, top + 4.0 * u + ring / 2.0)
+	var m: float = gear_zone()
+	var inner: float = maxf(0.0, size.x - 2.0 * m)
+	return Vector2(m + inner * (2.0 * float(i) + 1.0) / 6.0, top + 4.0 * u + ring / 2.0)
+
+
+## The gear's column kept clear on each side: its touch box and the margin.
+func gear_zone() -> float:
+	return 8.0 * u + maxf(HexHandle.HANDLE.x * u, Kit.touch_px())
 
 
 ## svg units -> px for this ring (viewBox 44 wide).
@@ -202,21 +208,30 @@ func _gui_input(event: InputEvent) -> void:
 		if mb.pressed:
 			press(mb.position, 0)
 		else:
-			release(0)
+			release(0, mb.position)
 		accept_event()
 
 
 func press(p: Vector2, _now_ms: int = 0) -> void:
-	_pressing = target_at(p)
-	if _pressing != 3 and arc_at(p) >= 0:
-		_pressing = ARC_TAP + holding * 6 + arc_at(p)
+	_pressing = _key_at(p)
+
+
+## The handle under p: a dial 0..2, the gear 3, an open dial's arc ARC_TAP + ..., -1 none.
+func _key_at(p: Vector2) -> int:
+	var t: int = target_at(p)
+	if t != 3 and arc_at(p) >= 0:
+		t = ARC_TAP + holding * 6 + arc_at(p)
+	return t
 
 
 ## A tap: a dial says its value and shows its six values; the handle opens / closes 08.
-func release(_now_ms: int = 0) -> void:
+## (ly1) Released at `at` off the handle it was pressed on: nothing.
+func release(_now_ms: int = 0, at: Vector2 = Vector2.INF) -> void:
 	var t: int = _pressing
 	_pressing = -2
 	if t < 0:
+		return
+	if at.is_finite() and _key_at(at) != t:
 		return
 	_emit("gear" if t == 3 else "dial", t)
 

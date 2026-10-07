@@ -31,7 +31,7 @@ const ALLOW: Vector2 = Vector2(76.0, 40.0)
 const CELL: Vector2 = Vector2(40.0, 46.0)
 const CENTRE: Vector2 = Vector2(44.0, 51.0)
 ## The smallest touch target (a node, a handle).
-const TOUCH_MIN: float = 40.0
+const TOUCH_MIN: float = 48.0
 
 var centre: Vector2 = Vector2.ZERO
 var size: Vector2 = CELL
@@ -81,7 +81,8 @@ func hit(p: Vector2) -> bool:
 func touch_rect() -> Rect2:
 	var w: float = maxf(size.x * u, TOUCH_MIN * u)
 	var h: float = maxf(size.y * u, TOUCH_MIN * u)
-	return Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h))
+	# (ly1) and never under 48 dp on a phone whose dp is larger than u.
+	return Kit.touch_rect(Rect2(centre - Vector2(w, h) / 2.0, Vector2(w, h)))
 
 
 # --- drawing -------------------------------------------------------------------------

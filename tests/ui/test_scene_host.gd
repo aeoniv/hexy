@@ -102,7 +102,10 @@ func _test_sizes() -> void:
 	var sw: Control = _screen(mw, wide)
 	var cw: Control = sw.get("cube")
 	var uw: float = float(sw.get("u"))
-	check(absf(float(cw.get("inner")) * 2.0 - 232.0 * uw) < 0.5, "sizes at a wide 906 x 1088: the 412 phone's disc scaled by u %.3f (%.1f)" % [uw, float(cw.get("inner")) * 2.0])
+	# (ly1) the scene takes the full width: the disc is ring_layout's of the whole scene, larger than the 412 column's.
+	var want_w: Dictionary = preload("res://ui/frame_geometry.gd").ring_layout(wide.x / uw - 2.0, float(cw.get("size").y) / uw - 2.0)
+	check(absf(float(cw.get("inner")) * 2.0 - float(want_w["size"]) * uw) < 0.5 and float(cw.get("inner")) * 2.0 > 232.0 * uw,
+		"sizes at a wide 906 x 1088: the full-width scene's disc, larger than the 412 phone's scaled by u %.3f (%.1f)" % [uw, float(cw.get("inner")) * 2.0])
 	_clear(sw, cw, wide)
 	sw.free()
 
