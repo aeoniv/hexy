@@ -300,6 +300,28 @@ func _test_creature() -> void:
 	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
 	check(String(hit.get("do", "")) == "strut" and line.begins_with("Hexy · %s: " % String(ScreenModel.STRUTS[int(hit.get("i", 0))]["need"])),
 		"01: a touch on a strut says its line in the chat (%s at %s)" % [line, str(mid)])
+	# A linked Hexy near is a blip at the rim: through the cube a tap on it is the jump to 05, and a strut or tip still wins where it lies.
+	var tk: Dictionary = Fakes.nothing()
+	var peers: Array = []
+	for w in range(8):
+		peers.append({"id": "p%d" % w, "name": "P", "band": "here", "wedge": w, "hops": 1, "direct": true, "linked": true})
+	tk["peers"] = peers
+	m.update(tk, 1600)
+	s2.call("refresh", 1700)
+	await process_frame
+	var jumps: int = 0
+	var blocked: int = 0
+	var core: Control = cube2.get("core_face")
+	for it: Dictionary in core.get("items"):
+		var q: Vector2 = core.position + (it["c"] as Vector2)
+		var cat: Dictionary = cube2.call("core_at", q)
+		var act: Dictionary = cube2.call("face_action_at", q)
+		if cat.is_empty():
+			jumps += 1 if act == {"do": "jump", "n": 5} else 0
+		else:
+			blocked += 1
+			check(act == (cat if String(cat.get("do", "")) == "strut" else {}), "01: where a strut or tip lies under a blip it keeps the tap")
+	check(jumps + blocked == 8 and jumps >= 1, "01: a tap on a blip through the cube is jump 05 (%d of 8; %d under the creature)" % [jumps, blocked])
 	s2.free()
 	check(((cube.get("core_face") as Control).get("items") as Array).is_empty(), "01: no word, no button on the face [31]")
 	s.free()
