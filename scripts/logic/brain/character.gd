@@ -5,6 +5,7 @@ const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 const FlyBrainScript = preload("res://scripts/logic/brain/fly_brain.gd")
 const FlyStageScript = preload("res://scripts/logic/brain/fly_stage.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
+const FlyConductanceScript = preload("res://scripts/logic/brain/fly_conductance.gd")
 signal line_opened(line: int)
 signal line_closed(line: int)
 signal refused(why: String)
@@ -201,16 +202,26 @@ func mood() -> Variant:
 	var v: float = float(known)
 	return "radiant" if v >= 0.75 else ("steady" if v >= 0.5 else ("quiet" if v >= 0.25 else "sluggish"))
 
-func to_q6_bias(incorporate_habits: bool = true) -> PackedFloat64Array:
-	var out: PackedFloat64Array = PackedFloat64Array()
-	for level: Variant in readout().levels:
-		out.append(2.0 * float(level) - 1.0 if level != null else NAN)
+func to_q6_bias(incorporate_habits: bool = true, coupling_dt_sec: float = 0.0) -> PackedFloat64Array:
+	# (lg1) the retired character 358: the base bias is FlyConductance's, over
+	# the levels as they stand (dt 0) or one coupling step ahead (dt > 0).
+	var levels: Array = coupled_levels(coupling_dt_sec) if coupling_dt_sec > 0.0 else readout().levels
+	var out: PackedFloat64Array = FlyConductanceScript.to_q6_bias(levels)
 	if incorporate_habits and fly_brain != null:
 		var habits: Array[float] = fly_brain.predict_habit_bias() if fly_brain.has_method("predict_habit_bias") else mushroom_body.predict_habit_bias()
 		for i in range(mini(out.size(), habits.size())):
 			if is_finite(out[i]):
 				out[i] = clampf(out[i] * 0.85 + habits[i] * 0.15, -1.0, 1.0)
 	return out
+
+## (lg1) THE CONDUCTANCE COUPLING, the retired character 234. There it wrote
+## the six fills; here the levels are the cells' (B4) and nothing writes them,
+## so the coupling is read, not stored: the six levels one coupling step of
+## `dt_sec` ahead, null where a line has no cells. The Q6 bias (the habits
+## edge Pacing.habit_bias takes) reads it through to_q6_bias(.., dt_sec).
+func coupled_levels(dt_sec: float) -> Array:
+	return FlyConductanceScript.step_coupling(readout().levels, dt_sec)
+
 
 func fly_neuromodulator(line0: int) -> Dictionary:
 	return readout().table[line0].duplicate(true) if line0 >= 0 and line0 < 6 else {}
