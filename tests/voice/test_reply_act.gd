@@ -219,6 +219,23 @@ func _conditions() -> void:
 	tk["human_signals"] = [null, null, {"value": 0.3, "source": "imu", "at_ms": 1200 - 400}, null, null, null]
 	m.update(tk, 1200)
 	check(m.chips_now().any(func(c): return String(c.key) == "cast" and String(c.act) == "cast"), "a figure and motion: cast")
+	# (bg1) The ring's cast_noise (the act's own rows) decides when it is held.
+	tk["cast_noise"] = false
+	m.update(tk, 1200)
+	check(not m.chips_now().any(func(c): return String(c.key) == "cast"), "(bg1) a fresh body line but no motion row for the cast: no cast chip")
+	tk["cast_noise"] = true
+	m.update(tk, 1200)
+	check(m.chips_now().any(func(c): return String(c.key) == "cast"), "(bg1) the cast's rows there: cast chip")
+	# (bg1) A cast chip tapped after its rows went: one line, never nothing.
+	m._offers = [{"key": "cast", "anchor": "offer", "label": "cast", "gone": true}]
+	var fb: Object = m.ring
+	fb.refuse["cast"] = "no motion noise: the motion sensor gave no row in the last second"
+	tk["cast_noise"] = false
+	m.update(tk, 1250)
+	m._last_said = ""
+	m.chip_pressed("act|cast", 1260)
+	check(String(m._last_said).contains("no motion"), "(bg1) a dim cast chip tapped answers with the act's one line (%s)" % m._last_said)
+	tk.erase("cast_noise")
 	var no_tick: Dictionary = tk.duplicate()
 	no_tick.erase("time_ms")
 	m.update(no_tick, 1300)

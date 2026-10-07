@@ -410,8 +410,8 @@ func _test_moving() -> void:
 	cube.call("move", p + Vector2(-30, 0))
 	var tv: Dictionary = cube.call("turn_now")
 	check(m.state == 3 and String(tv.get("dir", "")) == "left" and absf(float(tv.get("frac", -1.0)) - 30.0 / size_px) < 1e-4
-		and int(tv.get("out", 0)) == 3 and int(tv.get("inc", 0)) == int(m.face_at_push("left")) and int(tv["inc"]) == 6,
-		"moving: a drag left follows the finger: 03 going out, 06 coming in, 30 / 232 of a quarter [25]")
+		and int(tv.get("out", 0)) == 3 and int(tv.get("inc", 0)) == int(m.face_at_push("left")) and int(tv["inc"]) == 4,
+		"moving: a drag left follows the finger: 03 going out, 04 (the next, bg1) coming in, 30 / 232 of a quarter [25]")
 	cube.call("release", p + Vector2(-30, 0), 0)
 	check(m.state == 3 and not (cube.get("_spring") as Dictionary).is_empty(), "moving: let go at 30 px, the turn springs back and 03 stays [25]")
 	cube.call("animate", Clock.now_ms() + 1000)
@@ -420,8 +420,8 @@ func _test_moving() -> void:
 	cube.call("move", p + Vector2(-20, 0))
 	cube.call("move", p + Vector2(-80, 0))
 	cube.call("release", p + Vector2(-80, 0), 0)
-	check(m.state == 6 and absf(float(m.turn_from) - 80.0 / size_px) < 1e-4 and String((m.turn_steps[0] as Dictionary)["dir"]) == "left",
-		"moving: let go at 80 px, the quarter completes from where the finger left it (from %.3f) to 06 [18]" % float(m.turn_from))
+	check(m.state == 4 and absf(float(m.turn_from) - 80.0 / size_px) < 1e-4 and String((m.turn_steps[0] as Dictionary)["dir"]) == "left",
+		"moving: let go at 80 px, the quarter completes from where the finger left it (from %.3f) to 04, the next (bg1) [18]" % float(m.turn_from))
 	m.turn_until_ms = 0
 	m.go(1, 0)
 	s.call("refresh", 2000)

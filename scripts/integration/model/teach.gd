@@ -149,7 +149,11 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 		"chip":
 			var sense: String = String(a["sense"])
 			if not can_record(m, sense):
-				m.say(sense + (": not allowed" if sense in ["body", "sound"] else ": no reader for skills in this build"), now_ms)
+				# (bg1) Allowing is the person's to do; a sense with no skill reader
+				# is the build's, said in the log, and the chat says only "not yet".
+				if not (sense in ["body", "sound"]):
+					print("hexy teach: %s has no reader for skills in this build" % sense)
+				m.say(sense + (": not allowed" if sense in ["body", "sound"] else ": not yet"), now_ms)
 				return {}
 			if not m._dict("teach").is_empty() or m.saving != "":
 				return {}

@@ -99,7 +99,8 @@ func _test_earlier_pack_names() -> void:
 		["sha256:417c098370a7d9e2b1ba1d4ec8f99b299596fb914601f6bd93bde89ae5a98a30", "B1, before heading calibration"],
 		["sha256:436be450e86b1c82c88ee830fbb20dfe176078d2974b9816ef28c587ed1a758e", "B4 heading calibration"]]:
 		var why: String = skills.pack_refusal(pair[0], String(cfg.hash), "ffbrain-flywire-v2")
-		check(why.contains("taught on ffbrain-flywire-v2 (" + String(pair[1]) + ")") and not why.contains("another brain pack"), "saved pack hash names its historical v2 calibration: " + why)
+		check(String(skills.KNOWN_PACKS.get(pair[0], "")).contains(String(pair[1])) and why == skills.PACK_REFUSAL and not why.contains("ffbrain"),
+			"(bg1) saved pack hash names its historical v2 calibration in the log; the screen reads plain: " + why)
 		if pair[0] != cfg.hash:
 			var record: Dictionary = {"engine": FlySkillMemoryScript.ENGINE, "version": FlySkillMemoryScript.SKILL_RECORD_VERSION, "pack_hash": pair[0]}
 			var restored: Dictionary = facade.restore([record], 2)

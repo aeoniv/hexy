@@ -188,6 +188,8 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_chat_state.gd",  # (ch2) the chat as a chatbot
 	"res://tests/q6/test_birth_entry.gd",  # (bd1) the birth as typed in the chat
 	"res://tests/voice/test_reply_act.gd",  # (cr2) Hexy acts from the chat
+	"res://tests/integration/test_face_order.gd",  # (bg1) the swipe through the eight faces
+	"res://tests/creature/test_rest_breath.gd",  # (bg1) the creature breathes at rest
 	"res://tests/integration/test_frame_model.gd",
 	"res://tests/ui/test_scene_host.gd",
 	"res://tests/ui/test_face_hexy_draw.gd",

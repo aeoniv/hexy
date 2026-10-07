@@ -19,6 +19,14 @@ var flare: float = 0.0
 var hesitation: float = 0.0
 const SETTLE_S: float = 4.0
 var liveliness: float = 0.0
+## (bg1) THE BREATH AT REST. Liveliness settles the parts after a drive
+## change, and it used to scale the swell too, so a constant drive (a phone on
+## a table) stopped the breath 4 s after the last change: the A22 showed a
+## still body for 30 s. The holder's swell is one scale per frame (no
+## physics step), so it keeps breathing at rest, slow and deep by the dwell:
+## REST_SWELL x dwell, about 1.1 mm (0.06 measured 0.73 mm) at the head's top on the A22 at dwell 0.94
+## (tests/creature/test_rest_breath.gd measures it through the stage's camera).
+const REST_SWELL: float = 0.09
 
 
 func _init() -> void:
@@ -51,7 +59,7 @@ func wake() -> void:
 
 
 func _process(delta: float) -> void:
-	if breath == null and flare <= 0.0 and hesitation <= 0.0 and liveliness <= 0.0:
+	if breath == null and flare <= 0.0 and hesitation <= 0.0:
 		if scale != Vector3.ONE:
 			scale = Vector3.ONE
 		return
@@ -66,4 +74,9 @@ func _process(delta: float) -> void:
 	var dwell: float = clampf(float(breath), 0.0, 1.0)
 	var clock: float = delta * (1.0 - clampf(hesitation, 0.0, 1.0) * (1.0 - HESITATE_PAUSE))
 	breath_phase = fmod(breath_phase + clock * TAU * lerpf(BREATH_FAST_HZ, BREATH_SLOW_HZ, dwell), TAU)
-	scale = Vector3.ONE * (1.0 + sin(breath_phase) * BREATH_AMP * (0.4 + dwell) * liveliness + flare * PULSE_GAIN)
+	scale = Vector3.ONE * (1.0 + sin(breath_phase) * swell(dwell) + flare * PULSE_GAIN)
+
+
+## The swell's amplitude now: the lively breath, never less than the rest breath.
+func swell(dwell: float) -> float:
+	return maxf(BREATH_AMP * (0.4 + dwell) * liveliness, REST_SWELL * dwell)

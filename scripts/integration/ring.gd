@@ -280,6 +280,9 @@ func tick(now_ms: int) -> Dictionary:
 		"human_signals": sample.signals, "human_theta": Senses.LINE_THETA,
 		"human_why": sample.why, "frame": sample.frame,
 		"grants": actions.grants(), "sensed": sensed, "steps": senses.steps_reading(),
+		# (bg1) whether the cast would cast now: the live senses' motion rows of
+		# the last second (the same rows and window tick_time.cast_tapped reads).
+		"cast_noise": is_instance_valid(actions.live) and not tick_time.noise_of(actions.live.rows_between(now_ms - tick_time.NOISE_MS, now_ms)).is_empty(),
 		# (rk1) the phone's light and battery; "sleep" has no real reading: left out.
 		"lux": machine.lux, "battery_pct": machine.battery_pct, "charging": machine.charging,
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),

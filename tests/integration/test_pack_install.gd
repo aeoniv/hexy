@@ -181,9 +181,8 @@ func _test_old_skill_refused(dir: String) -> void:
 			row = r
 	var why: String = str(row.get("why", ""))
 	check(not row.is_empty() and row.get("available") == false, "on the new pack the old skill is refused (available false)")
-	check(why.contains("ffbrain-flywire-v1") and why.contains("ffbrain-flywire-v2") and why.contains("teach it again")
-		and not why.contains("pack_hash_mismatch"),
-		"the refusal is honest: it names the pack it was taught on and the pack this brain runs (%s)" % why)
+	check(why == "learned on an earlier brain: teach it again" and not why.contains("ffbrain") and not why.contains("pack_hash_mismatch"),
+		"(bg1) the refusal is plain: no pack id on the screen (the ids go to the log), and what to do (%s)" % why)
 	var m = ScreenModel.new()
 	m.config = ring.config
 	m.ring = ring
@@ -194,7 +193,7 @@ func _test_old_skill_refused(dir: String) -> void:
 			shown = s
 	m.face_tap({"do": "skill", "row": shown if not shown.is_empty() else row}, 1000)
 	var said: String = String(m.chat_line(1000).get("text", ""))
-	check(said.contains("old wave: taught on") and said.contains(why),
+	check(said.contains("old wave: learned on") and said.contains(why),
 		"the 03 tap says it on the chat line, the way a refused skill is reported (%s)" % said)
 	m.ring = null
 	m.config = null
@@ -203,8 +202,8 @@ func _test_old_skill_refused(dir: String) -> void:
 	var here: Dictionary = _taught_column(dir)
 	var sk = SkillsScript.new()
 	check(bool(sk.restore([here], 6).ok), "the control: a skill taught on this pack loads on it")
-	check(SkillsScript.pack_refusal("", "sha256:abc", "").contains("an unknown brain pack"),
-		"a record with no pack hash is named an unknown brain pack")
+	check(SkillsScript.pack_refusal("", "sha256:abc", "") == SkillsScript.PACK_REFUSAL,
+		"(bg1) a record with no pack hash: the same plain refusal (the log names an unknown brain pack)")
 
 
 ## One step column, taught and exported the way Skills.record does it.

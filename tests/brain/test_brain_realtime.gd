@@ -62,6 +62,7 @@ func _initialize() -> void:
 	_gap()
 	_owed_samples()
 	_stale_drop_takes_its_sample()
+	_catch_up_settles()
 	FlyConnectomeScript.override_pack_dir = ""
 	Clock.use(null)
 	quit(1 if failed else 0)
@@ -321,3 +322,31 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (bg1) The return: 20 s of kept rows replayed far faster than the cells step
+## (200 ms of compute a step) pile owed time to the cap; during the replay the
+## drop is said as the time away, and at its end the rest is settled, so the
+## first tick on screen owes nothing and never says "cannot keep up".
+func _catch_up_settles() -> void:
+	var clock: Clock = Clock.fake(0)
+	Clock.use(clock)
+	var fc := Rec.new()
+	fc.clock = clock
+	fc.cost_ms = 200
+	fc.catch_up(true)
+	for i in range(20):
+		fc.advance({"mark": "R%d" % i}, 1_000_000)
+	var cc: Dictionary = fc.cell_clock()
+	check(String(cc.skip_why).contains("not running") and not String(cc.skip_why).contains("cannot keep up"),
+		"during the replay the drop at the cap is the time away (%s)" % str(cc.skip_why))
+	fc.catch_up(false)
+	cc = fc.cell_clock()
+	check(is_equal_approx(float(cc.owed_ms), 0.0) and is_equal_approx(float(cc.passed_ms), float(cc.lived_ms) + float(cc.skipped_ms)),
+		"the replay's end settles what is owed: 0 ms owed, passed = lived + skipped (%.0f ms skipped)" % float(cc.skipped_ms))
+	fc.cost_ms = 0
+	fc.advance({"mark": "S"}, 64_000)
+	cc = fc.cell_clock()
+	check(float(cc.owed_ms) < float(cc.step_ms) and not String(cc.skip_why).contains("cannot keep up"),
+		"the first 64 ms tick on screen owes less than a step, no 'cannot keep up' (%.0f ms owed)" % float(cc.owed_ms))
+	Clock.use(null)

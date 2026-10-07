@@ -221,7 +221,7 @@ func _test_touch() -> void:
 	_at(m, 2)
 	m.tap_seat(7, 2100)
 	var line: String = m.chat_line(2100)["text"]
-	check(line.begins_with("Hexy · " + String(ScreenModel.NODES["111"]["tap"])) and line.ends_with("— no sense reading yet"),
+	check(line.begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])) and line.ends_with("— no sense reading yet"),
 		"touch on 02: the senses seat says its line and why it is absent (%s)" % line)
 	_at(m, 3)
 	var links: Array = m.frame_view()["links"]

@@ -60,6 +60,13 @@ func _init() -> void:
 	fly_brain.startled.connect(_on_giant_fiber_startled)
 
 
+## (bg1) The catch-up on return begins (on) or ends (off): the connectome tier
+## settles the time away it could not live; the sketch tier owes nothing.
+func catch_up(on: bool) -> void:
+	if fly_brain is FlyConnectomeScript:
+		(fly_brain as FlyConnectomeScript).catch_up(on)
+
+
 ## "real" when the connectome tier is live, "sketch" when the five circuits are.
 func ffbrain_tier() -> String:
 	return "real" if _ffbrain_why == "" else "sketch"
