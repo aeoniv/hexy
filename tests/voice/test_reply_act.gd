@@ -98,6 +98,11 @@ func _with_model() -> void:
 	ActionsScript.voice_ram = func() -> int: return 8 * GIB
 	ActionsScript.voice_disk = func(_t: String) -> Dictionary: return {"state": "full"}
 	ActionsScript.voice_loader = func(_t: String) -> bool: return true
+	# (ix1) Not the first launch: since bd1 a fresh install's greeting asks the
+	# birth, and typed lines answer it, not the model. Greeted already here.
+	var g: FileAccess = FileAccess.open(ScreenModel.GREETED_PATH, FileAccess.WRITE)
+	g.store_string("{\"greeted\": true}")
+	g.close()
 	var ring = Ring.new(RECEIPTS)
 	var stand := StandIn.new()
 	ring.mnn.use_stand_in(stand)
