@@ -6,7 +6,8 @@ extends "res://ui/face.gd"
 ## a tip stops the touch, anywhere else in the disc says the ask. The words
 ## the model's view still carries (the missing pack line, what is fed, the
 ## receipts) are for the chat, never drawn here. 01 keeps a glance of the
-## radar (D78, D82) at the rim of the disc: the linked Hexys as blips at their
+## radar (D78, D82) on the ring of twelve (the cube hands its radius in hour_px;
+## the face draws past its own square, nothing else of it does; without it, the rim of the disc): the linked Hexys as blips at their
 ## bearing (05's own tick keys, view.glance), larger the nearer by hops, blurred
 ## by how unsure the place is, dim when not heard lately; no needle (the lean
 ## shows the heading), no word, no count; a touch on a blip opens 05.
@@ -15,13 +16,20 @@ const Frame = preload("res://ui/frame_geometry.gd")
 const BLIP_PX: Array[float] = [6.0, 4.5, 3.5]
 const HALO: float = 1.8
 const RIM_PX: float = 12.0
+## The hour ring's radius in px (cube_view sets it); 0 = not handed: the disc's rim.
+var hour_px: float = 0.0
+
+
+func _init() -> void:
+	super()
+	clip_contents = false
 
 
 func build(v: Dictionary) -> void:
 	var glance: Variant = v.get("glance")
 	if not (glance is Array):
 		return
-	var rim: float = side() / 2.0 - RIM_PX * u
+	var rim: float = hour_px if hour_px > 0.0 else side() / 2.0 - RIM_PX * u
 	for g: Dictionary in glance:
 		var a: float = deg_to_rad(float(g["angle"]))
 		var c: Vector2 = size / 2.0 + Vector2(sin(a), -cos(a)) * rim
