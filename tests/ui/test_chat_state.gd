@@ -21,6 +21,7 @@ extends SceneTree
 ##     for want of a birth figure.
 
 const Model = preload("res://scripts/integration/screen_model.gd")
+const DialReadings = preload("res://scripts/logic/dials/readings.gd")
 const Screen = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const TickTime = preload("res://scripts/integration/tick_time.gd")
@@ -376,8 +377,13 @@ func _birth_first_launch() -> void:
 	tk = _birth_tick(b)
 	m.update(tk, 2000)
 	check(tk["birth"] is Dictionary and tk["dial_figures"]["me"] != null, "the figure reaches the tick")
+	# (ix1) Since dl1 (merged with rk1) 01's three dials are living readings of
+	# the tick (steps, lux, battery...), not the birth figure: the birth does not
+	# light them. Only 07's dials hold the figure distances (checked below).
 	var dv: Array = m.dials_view()
-	check(not dv[0].absent and not dv[1].absent, "the human and the world dials leave absent")
+	var rd0: Array = DialReadings.of_tick(tk)
+	check(dv[0].absent == rd0[0].all(func(x): return x["value"] == null) and dv[1].absent == rd0[1].all(func(x): return x["value"] == null),
+		"01's human and world dials read the tick's readings, the birth not among them")
 	m.close_chat(2000)
 	m.go(7, 2100)
 	m.turn_until_ms = 0
@@ -412,7 +418,8 @@ func _birth_from_dial() -> void:
 	check(not m.birth_ask.active(), "Hexy's dial holds no birth: nothing asked")
 	m.tap_dial(0, 1200)
 	check(m.chat_open and m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on the human dial, birth absent: Hexy asks the date in the chat")
-	check(String(m.chat_line(1200).text).contains("no birth figure given"), "the dial's own line still says why")
+	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
+	check(String(m.chat_line(1200).text).contains(String(DialReadings.SUBJECTS[0])), "the dial's own line still says why (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)
 	check(not m.birth_ask.active() and _last_hexy(m, 1300) == BirthAsk.LATER and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
 	m.tap_dial(1, 1400)
