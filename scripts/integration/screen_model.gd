@@ -2008,21 +2008,27 @@ func face_view(n: int = 0) -> Dictionary:
 	return v
 
 
-## 01's glance of the radar (D78, D82): one entry per linked Hexy that 05 draws, read from the same
-## tick keys (peers through Connect.marks). {id, angle (degrees clockwise from the top, 05's own),
-## hops, blur 0..1 (how unsure its place is: 1 when it sent no bearing, .5 when heard through
-## another, 0 direct), light (05's recency light: .22 for the unreachable, drawn as alpha)}.
-## [] with no peer on the tick; nothing is made up.
+## 01's radar (D78, D82, ds1 D111, D112): one entry per Hexy near that 05 draws, read from the same
+## tick keys (peers through Connect.marks), linked or not. {id, name (ix4's said name: never the mesh
+## id), angle (degrees clockwise from the top, 05's own), hops, blur 0..1 (how unsure its place is: 1
+## when it sent no bearing, .5 when heard through another, 0 direct), light (05's recency light: .22
+## for the unreachable, drawn as alpha)}. [] with no peer on the tick, or with 08's radar.visible off
+## (the blips hidden on this screen; the mesh has no flag to stop being heard). Nothing is made up.
 func radar_glance() -> Array:
 	var out: Array = []
+	if not radar_visible():
+		return out
 	var raw: Variant = tick.get("peers")
 	for mk: Dictionary in Connect.marks(raw if raw is Array else []):
-		if not bool(mk["linked"]):
-			continue
 		var blur: float = 1.0 if bool(mk["hollow"]) else (0.0 if bool(mk["direct"]) else 0.5)
-		out.append({"id": String(mk["id"]), "angle": float(mk["angle"]), "hops": int(mk["hops"]), "blur": blur,
-			"light": float(mk["light"])})
+		out.append({"id": String(mk["id"]), "name": Connect.said_name(mk, String(mk["id"]), self), "angle": float(mk["angle"]),
+			"hops": int(mk["hops"]), "blur": blur, "light": float(mk["light"])})
 	return out
+
+
+## (ds1) 08's radar.visible: false only when the setting holds false; on by default.
+func radar_visible() -> bool:
+	return Out.setting(self, "radar.visible") != false
 
 
 ## The acts the body add-on is holding toward a receipt (01).

@@ -1,8 +1,13 @@
 extends SceneTree
-## OWN TEST (bg1): THE EIGHT STATES IN ORDER (scripts/integration/screen_model.gd
-## step_face, push, out.gd's map), headless.
-##   swipe     eight swipes left from 01 pass 02..08 and return to 01; eight
-##             right go back the same way; up / down stay the cube's turn
+## OWN TEST (bg1, ds1): HOW A FACE OPENS (scripts/integration/screen_model.gd
+## face_tap's jump, step_face, out.gd's map), headless.
+##   jump      (ds1, D107) the chips' road: {"do": "jump", "n": k} lands on k
+##             for 01..08 from 01, and on 01 from every open face (the swipe
+##             down's road, ui/cube_view.gd)
+##   steps     bg1's eight-step order kept as a road (step_face): +1 from 01
+##             passes 02..08 and returns to 01; -1 goes back the same way
+##   chips     no chip of chips_now is a jump today (each face 02..07 is
+##             reached through the gear's map until one is)
 ##   menu      08's map holds the centre (01) and six views 02..07, each its own
 ##             name; a tap on each lands on its own state, Reflect on 07
 
@@ -27,30 +32,41 @@ func _model() -> Object:
 
 func _test_swipe() -> void:
 	var m = _model()
-	m.turn_until_ms = 0
-	m.go(1, 0)
-	check(m.state == 1, "starts on 01 (%02d)" % m.state)
-	var seen: Array = []
+	var landed: Dictionary = {}
+	var back: Dictionary = {}
 	var t: int = 1000
+	for n in range(1, 9):
+		m.turn_until_ms = 0
+		m.go(1, t)
+		m.turn_until_ms = 0
+		t += 1000
+		m.face_tap({"do": "jump", "n": n}, t)
+		landed[n] = m.state
+		m.turn_until_ms = 0
+		t += 1000
+		m.face_tap({"do": "jump", "n": 1}, t)
+		back[n] = m.state
+	check(landed == {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7, 8: 8}, "(ds1) a chip's jump lands on its own face (%s)" % str(landed))
+	check(back.values().all(func(x): return x == 1), "(ds1) the jump to 01 (the swipe down's road) returns from every face (%s)" % str(back))
+	var seen: Array = []
+	m.turn_until_ms = 0
+	m.go(1, t)
 	for i in range(8):
 		m.turn_until_ms = 0
 		t += 1000
-		m.swipe(-100, 0, t, 1.0)
+		m.step_face(1, t)
 		seen.append(m.state)
-	check(seen == [2, 3, 4, 5, 6, 7, 8, 1], "eight swipes left from 01: 02..08 then 01 (%s)" % str(seen))
-	var back: Array = []
+	check(seen == [2, 3, 4, 5, 6, 7, 8, 1], "the eight-step road kept: +1 from 01 passes 02..08 then 01 (%s)" % str(seen))
+	var rev: Array = []
 	for i in range(8):
 		m.turn_until_ms = 0
 		t += 1000
-		m.swipe(100, 0, t, 1.0)
-		back.append(m.state)
-	check(back == [8, 7, 6, 5, 4, 3, 2, 1], "eight swipes right from 01: 08..02 then 01 (%s)" % str(back))
-	var mv = _model()
-	mv.turn_until_ms = 0
-	mv.go(3, 0)
-	mv.turn_until_ms = 0
-	mv.swipe(0, -100, 1000, 1.0)
-	check(mv.state == 7, "up from 03 is still the cube's: 07 below (%02d)" % mv.state)
+		m.step_face(-1, t)
+		rev.append(m.state)
+	check(rev == [8, 7, 6, 5, 4, 3, 2, 1], "the eight-step road kept: -1 from 01 goes 08..02 then 01 (%s)" % str(rev))
+	var mc = _model()
+	var jumps: Array = mc.chips_now().filter(func(c): return String(c.get("act", "")) == "jump")
+	check(jumps.is_empty(), "(ds1) no chip of chips_now is a face jump today: the gear's map is the way to 02..07")
 
 
 func _test_menu() -> void:
@@ -75,11 +91,11 @@ func _test_menu() -> void:
 		landed[n] = m.state
 	var want: Dictionary = {1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 7}
 	check(landed == want, "each menu entry lands on its own state, Reflect on 07 (%s)" % str(landed))
-	# The eighth entry: the panel itself, reached from 01 by the pinch and by the swipe.
+	# The eighth entry: the panel itself, reached from 01 by the pinch.
 	m.turn_until_ms = 0
 	m.go(1, 90000)
-	m.swipe(100, 0, 91000, 1.0)
-	check(m.state == 8, "08 one swipe right from 01 (%02d)" % m.state)
+	m.pinch("out", 91000)
+	check(m.state == 8, "08 by the pinch out from 01 (%02d)" % m.state)
 
 
 func check(ok: bool, what: String) -> void:

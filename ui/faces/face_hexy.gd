@@ -12,9 +12,8 @@ extends "res://ui/face.gd"
 ## by how unsure the place is, dim when not heard lately; no needle (the lean
 ## shows the heading), no word, no count; a touch on a blip opens 05.
 const Frame = preload("res://ui/frame_geometry.gd")
-## Blip radius in CSS px by hop count 1..3; the blur halo reaches HALO times it.
-const BLIP_PX: Array[float] = [6.0, 4.5, 3.5]
-const HALO: float = 1.8
+const Radar = preload("res://ui/radar_draw.gd")
+const HALO: float = Radar.HALO
 const RIM_PX: float = 12.0
 ## The hour ring's radius in px (cube_view sets it); 0 = not handed: the disc's rim.
 var hour_px: float = 0.0
@@ -30,12 +29,11 @@ func build(v: Dictionary) -> void:
 	if not (glance is Array):
 		return
 	var rim: float = hour_px if hour_px > 0.0 else side() / 2.0 - RIM_PX * u
-	for g: Dictionary in glance:
-		var a: float = deg_to_rad(float(g["angle"]))
-		var c: Vector2 = size / 2.0 + Vector2(sin(a), -cos(a)) * rim
-		var r: float = BLIP_PX[clampi(int(g["hops"]), 1, 3) - 1] * u
-		var alpha: float = float(g["light"])
-		items.append({"type": "blip", "rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), "c": c, "r": r, "blur": float(g["blur"]), "alpha": alpha})
+	# (ds1) The blips' places come from the radar's one drawing (ui/radar_draw.gd blips).
+	for bl: Dictionary in Radar.blips(glance, size / 2.0, rim, u):
+		var c: Vector2 = bl["c"]
+		var r: float = bl["r"]
+		items.append({"type": "blip", "rect": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), "c": c, "r": r, "blur": bl["blur"], "alpha": bl["light"]})
 		hit(Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0), {"do": "jump", "n": 5})
 
 

@@ -148,7 +148,8 @@ func _test_glance() -> void:
 		{"id": "d", "name": "D", "band": "gone", "wedge": 4, "hops": 1, "direct": true, "linked": true}]
 	m.update(tk, 1000)
 	var g: Array = m.face_view(1)["glance"]
-	check(g.size() == 2 and g[0]["id"] == "a" and g[1]["id"] == "b", "glance: only the linked Hexys 05 draws (not unlinked, not gone)")
+	check(g.size() == 3 and g[0]["id"] == "a" and g[1]["id"] == "b" and g[2]["id"] == "c", "(ds1, D112) radar: every Hexy near 05 draws, linked or not (not the gone one)")
+	check(String(g[0]["name"]) == "A" and String(g[2]["name"]) == "C", "(ds1) radar: a name the person gave is the blip's name")
 	check(is_equal_approx(float(g[0]["angle"]), 90.0) and float(g[0]["blur"]) == 0.0 and float(g[0]["light"]) == 1.0, "glance: a direct one at its wedge, sharp, light 1")
 	check(float(g[1]["blur"]) == 1.0 and is_equal_approx(float(g[1]["light"]), 0.22) and int(g[1]["hops"]) == 3 and not g[1].has("dim"), "glance: no bearing is the most blurred; long unheard is light .22")
 	var keep: Array = tk["peers"]
@@ -159,7 +160,17 @@ func _test_glance() -> void:
 	tk["peers"] = keep
 	m.update(tk, 3000)
 	check(m.face_view(5)["marks"].size() == 3 and not m.face_view(2).has("glance"), "glance: 05 keeps its marks; only 01 carries the glance")
-
+	# (ds1) ix4's said name, never the mesh id; 08's radar.visible hides the blips (on by default).
+	tk["peers"] = [{"id": "x1", "name": "hexy-65d8", "band": "here", "wedge": 0, "hops": 1, "direct": true},
+		{"id": "x2", "name": "hexy-9a01", "band": "near", "wedge": 4, "hops": 2, "direct": true}]
+	m.update(tk, 4000)
+	var n: Array = m.face_view(1)["glance"]
+	check(n.size() == 2 and String(n[0]["name"]) == "the first Hexy near" and String(n[1]["name"]) == "the second Hexy near", "(ds1) radar: a minted name is said by order, no id (%s)" % str(n.map(func(e): return e["name"])))
+	check(m.radar_visible(), "(ds1) radar.visible on by default")
+	m.settings["radar.visible"] = false
+	m.update(tk, 5000)
+	check((m.face_view(1)["glance"] as Array).is_empty() and m.face_view(5)["marks"].size() == 2, "(ds1) radar.visible off: 01's blips hidden, 05 still lists the Hexys near")
+	m.settings.erase("radar.visible")
 
 func _clean() -> void:
 	for p in [RECEIPTS]:

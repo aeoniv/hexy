@@ -28,13 +28,13 @@ extends Control
 ## on the side the push brings in (engine.ts showFaces), the pair turned by the
 ## quarter turn's fraction about the view axis, perspective 1400 at the centre;
 ## each face masked as at rest.
-## MOVING (engine.ts dragTo / pointerup / springBack): a drag turns the
-## cube with the finger -- the face on the side it pushes towards comes in,
-## a quarter for every disc's width the finger goes; released at 40 px or
-## more the quarter completes from there (the model's push), less springs
-## back (260 ms x the fraction, at least 90). Two fingers pinching: out on 01
-## opens 08, in on 08 returns to 01, once per gesture (ctrl + wheel on a
-## desktop). The wheel pushes a quarter at a time, 700 ms apart.
+## MOVING (ds1, D107: the offer is the way in): no drag or swipe walks the
+## faces; a face opens from a chip's jump (the model's go), 08 from the gear.
+## A swipe down of 40 px or more on an open face (02..08) is the jump back to
+## 01; 01 has no back. The turn a jump starts is still drawn (springs are kept
+## for a turn some caller starts). Two fingers pinching: out on 01 opens 08,
+## in on 08 returns to 01, once per gesture (ctrl + wheel on a desktop). The
+## wheel pushes a quarter at a time, 700 ms apart (desktop only).
 ## TOUCH (ui/gestures.gd, no hold, no double tap): a tap on a seat or a link
 ## (not on 01) is the frame's; inside the face: its own target, else its card
 ## (01: a strut says its line, a tip stops the tap, elsewhere the ask);
@@ -456,12 +456,7 @@ func _drag(r: Dictionary, _now: int) -> void:
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
 		_pan(r)
-	elif mode == "turn" and not bool(model.call("turning", _now)):
-		if phase == "end" or phase == "cancel":
-			_spring_back(_now)
-		elif String(r.get("dir", "")) != "":
-			_follow = {"dir": String(r["dir"]), "frac": minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))}
-			animate(_now)
+	# (ds1, D107) A drag no longer turns the cube: faces open from chips, not swipes.
 	if phase == "end" or phase == "cancel":
 		_press = {}
 
@@ -480,13 +475,14 @@ func _swipe(r: Dictionary, _now: int) -> void:
 			var d: Vector2 = r["delta"]
 			if absf(d.y) >= absf(d.x):
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
-			else:
-				_emit("push", [String(r["dir"]), 0.0])
 		_:
-			# The quarter completes from where the finger let it go.
-			var frac: float = minf(1.0, absf(float(r.get("along", 0.0))) / maxf(1.0, 2.0 * inner))
+			# (ds1, D107) No swipe between faces (a face opens from a chip's jump,
+			# 08 from the gear): a swipe down on an open face (02..08) is the way
+			# back to 01, by the jump road; 01 has no back; anything else is no move.
 			_follow = {}
-			_emit("push", [String(r["dir"]), frac])
+			var dd: Vector2 = r["delta"]
+			if int(model.get("state")) != 1 and dd.y > absf(dd.x) and dd.y >= ScreenModel.SWIPE_PX * u:
+				_emit("face", {"do": "jump", "n": 1})
 
 
 ## A drag let go short of a quarter: it springs back from where it was.

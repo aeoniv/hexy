@@ -405,7 +405,9 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			else:
 				out.append(_cell("addons", "", "dashed", "add-ons: the phone does not list them yet"))
 		"Connect":
-			out.append(_setting_cell(m, "discoverable on the mesh", "Discover"))
+			# (ds1, D112) Discover is radar.visible: on, this Hexy's blips show on 01; off hides them
+			# (the mesh has no flag to stop being heard, so it still answers).
+			out.append(_setting_cell(m, "radar.visible", "Discover"))
 			out.append(_mesh_cell(m))
 			out.append(_setting_cell(m, "name", "Name"))
 			out.append(_setting_cell(m, "radar frame", "Radar", "", ["heading-up", "north-up"]))
