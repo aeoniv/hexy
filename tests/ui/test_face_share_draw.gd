@@ -76,6 +76,7 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 		m.ring = rec
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
+	tk["X"] = 9  # (sh1) the pieces stand one changing line from my figure: none without it
 	tk.merge(extra, true)
 	m.update(tk, 0)
 	m.turn_until_ms = 0
@@ -88,6 +89,7 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 func _tick(m: Object, extra: Dictionary, now: int) -> void:
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
+	tk["X"] = 9
 	tk.merge(extra, true)
 	m.update(tk, now)
 
@@ -236,7 +238,18 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	var placed: bool = true
 	for i in range(6):
 		placed = placed and f.hit_at(f.kind_at(i)) == {"do": "pick", "kind": KINDS[i]}
-	check(placed and f.hits.size() == 6, "[%s] six kinds as pieces on the board, each a handle for its kind" % tag)
+	check(placed and f.hits.size() == 12, "[%s] six kinds as pieces on the board and six door cells, each a handle" % tag)
+	var m0 = _model({"X": null, "wallet": _wallet(0)})
+	var f0 = _face(m0, side, u, tag)
+	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
+	_f_now = f
+	var door_hit: Array = f.hits.filter(func(h): return h.action.do == "door" and int(h.action.i) == 1)
+	if not door_hit.is_empty():
+		m.face_tap(door_hit[0].action, 5)
+		f.show_view(m.face_view(6), u)
+	check(not door_hit.is_empty() and m.face_view(6)["door_open"] == 1 and _words(f).has("audio") and f.hit_at(c) == {"do": "door", "i": -1}, "[%s] a door cell opens its frame; its centre closes it" % tag)
+	m.face_tap({"do": "door", "i": -1}, 6)
+	_f_now = f
 	check(_items(f, "rect").is_empty(), "[%s] no rectangles" % tag)
 	var m2 = _model({"wallet": null})
 	var f2 = _face(m2, side, u, tag)
@@ -306,7 +319,7 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	var f = _face(m, side, u, tag)
 	var nodes: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
 	check(nodes.size() == 1 and _near(nodes[0]["c"], f.node_at(0, 1), 0.01), "[%s] one Hexy linked directly is one node" % tag)
-	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 7, "[%s] the node is a handle for its Hexy (seven handles: six kinds and the node)" % tag)
+	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 13, "[%s] the node is a handle for its Hexy (13 handles: six kinds, six doors and the node)" % tag)
 	var m3 = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 1, 1), _peer("p3", 2, 1), _peer("p4", 3, 2)], "wallet": _wallet(0)})
 	var f3 = _face(m3, side, u, tag)
 	var three: Array = _items(f3, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
@@ -419,7 +432,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1 and ids2.count("door") == 6
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()

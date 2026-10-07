@@ -37,26 +37,15 @@ const WEB_LAYERS: Array[int] = [6, 8, 10, 12, 14]
 const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
 const NODE_UNITS: float = 88.0
 const KIND_INSET: float = 38.0
-## Up to this many cells count a kind; above it the exact number is printed in their place.
-const COUNT_CELLS: int = 16
 const KINDS: PackedStringArray = ["skill", "coin", "history", "figure", "song", "shot"]
-
-
-## The place of web entry `i` (oldest first): drawing units from the centre and degrees from the top.
-static func web_place(i: int) -> Dictionary:
-	var layer: int = 0
-	var slot: int = i
-	while layer < WEB_LAYERS.size() - 1 and slot >= WEB_LAYERS[layer]:
-		slot -= WEB_LAYERS[layer]
-		layer += 1
-	return {"layer": layer, "slot": slot, "capacity": WEB_LAYERS[layer], "units": WEB_RADII[layer], "start": float(layer) * 11.0}
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
 func kind_at(i: int) -> Vector2:
 	var fig: Variant = view.get("figure")
-	var sq: int = (int(fig) ^ (1 << i)) if fig is int else i * 10
-	return board_point(sq, BOARD_PIECE)
+	if not (fig is int):
+		return Vector2.INF  # no figure: the pieces have no square, nothing is drawn
+	return board_point(int(fig) ^ (1 << i), BOARD_PIECE)
 
 
 ## (sh1) The 64 board around the doors: square `n` (a figure, King Wen wheel
@@ -114,11 +103,14 @@ func build(v: Dictionary) -> void:
 	for i in range(kinds.size()):
 		var k: Dictionary = kinds[i]
 		var at: Vector2 = kind_at(i)
+		if not at.is_finite():
+			continue
 		var pr: float = side() * 0.035
 		if String(v.get("chosen", "")) == String(k["kind"]):
 			circle(at, pr * 1.5, Color(Kit.HEX_GLOW, 0.5), false, px(2.0))
 		var st: String = String(k["state"])
-		circle(at, pr, SOLID if st == "solid" else Kit.ACCENT, st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
+		# (sh1) my pieces amber (a Hexy near's would be cyan: the board holds only mine yet)
+		circle(at, pr, Color("#e8a33a"), st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * pr, Vector2.ONE * pr * 2.0), {"do": "pick", "kind": String(k["kind"])})
 	# The hexagons on their way.
@@ -158,42 +150,6 @@ func _flight(node: Vector2, t: Dictionary, touchable: bool = true) -> void:
 	if touchable and ev is Dictionary and not (ev as Dictionary).is_empty():
 		hit(Rect2(at - Vector2(FLIGHT.x, FLIGHT.y) * u / 2.0, Vector2(FLIGHT.x, FLIGHT.y) * u),
 			{"do": "incoming" if String(t["state"]) == "offered" else "state", "event": ev})
-
-
-## The balance at the centre: the empty cell at zero (dashed while the wallet is absent), else one hexagon per coin
-## (at most 19) and, above that, the exact count.
-func _balance(coins: Variant) -> void:
-	var c: Vector2 = _ctr()
-	if not (coins is Dictionary):
-		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y), px(1.0)), Color(0, 0, 0, 0), EMPTY_RIM, px(2.0), px(4.0), px(3.0))
-		return
-	var n: int = int((coins as Dictionary)["count"])
-	if n == 0:
-		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y)), EMPTY_RIM)
-		poly(Hex.shape(c, px(EMPTY.x), px(EMPTY.y), px(2.0)), Kit.WELL)
-		return
-	for k in range(int((coins as Dictionary)["cells"])):
-		_small(c + Frame.honeycomb_point(k, COIN_SCALE) * u, COIN_CELL, Kit.COIN)
-	if bool((coins as Dictionary)["overflow"]):
-		var fs: int = fpx(13.0)
-		var fo: Font = Kit.bold()
-		var base: Vector2 = Vector2(c.x, c.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0)
-		label(base + Vector2(0.0, px(1.0)), str(n), fs, Color(0, 0, 0, 0.8), true, fo)
-		label(base, str(n), fs, Color.WHITE, true, fo)
-
-
-## What is held of a kind: small cells (2 x 2.5 CSS px) in rows of eight above its hexagon, or the exact number
-## when there are more than 16; nothing when none is held.
-func _count(at: Vector2, n: Variant) -> void:
-	if not (n is int) or int(n) <= 0:
-		return
-	if int(n) > COUNT_CELLS:
-		var fs: int = fpx(8.0)
-		label(at + Vector2(0.0, px(-25.0) + float(fs) / 2.0), str(int(n)), fs, Kit.COIN, true, Kit.bold())
-		return
-	for i in range(int(n)):
-		var p: Vector2 = at + Vector2((float(i % 8) - 3.5) * 3.0, -25.0 - floorf(float(i) / 8.0) * 3.0) * u
-		box(Rect2(p - Vector2(1.0, 1.25) * u, Vector2(2.0, 2.5) * u), Kit.COIN)
 
 
 ## An exchange that waits for my touch, or failed: the dark disc over the web and the kinds, the line and the
@@ -243,8 +199,11 @@ func _board(v: Dictionary) -> void:
 ## wallet cell: each door's add-on state dot and its two half-rings, mine
 ## (amber, left) and theirs (cyan, right); agreed when both are on. The wallet
 ## cell holds the coin count (a reading), dashed while the wallet is absent.
-func _doors(v: Dictionary, _modal: bool) -> void:
+func _doors(v: Dictionary, modal: bool) -> void:
 	var c: Vector2 = _ctr()
+	if int(v.get("door_open", -1)) >= 0:
+		_door_frame(v)
+		return
 	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
 	var doors: Array = v.get("doors", []) if v.get("doors") is Array else []
 	for cell: Dictionary in HexGrid.cells(1, s):
@@ -273,3 +232,31 @@ func _doors(v: Dictionary, _modal: bool) -> void:
 		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if agreed or bool(d.get("mine", false)) else Kit.MUTED, true)
 		var has_addon: bool = not (d.get("addons", []) as Array).is_empty()
 		circle(at + Vector2(0, s * 0.45), px(2.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.6), 0.0 if has_addon else px(1.5), px(1.5))
+		if not modal:
+			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "door", "i": i})
+
+
+## (sh1, S-open) A door opened: the door at the centre, its two halves large
+## (mine amber left, theirs cyan right), the add-ons behind it as dots on a
+## ring with their ids (the code's names), each lit when on; the centre closes.
+func _door_frame(v: Dictionary) -> void:
+	var c: Vector2 = _ctr()
+	var R: float = side() / 2.0 * 0.62
+	var doors: Array = v.get("doors", [])
+	var i: int = int(v["door_open"])
+	if i >= doors.size():
+		return
+	var d: Dictionary = doors[i]
+	var s: float = R * 0.42
+	poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16) if bool(d.get("agreed", false)) else Color(0, 0, 0, 0), Kit.GOLD, px(1.2))
+	var fs: int = maxi(7, int(s * 0.32))
+	label(c + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK, true)
+	hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "door", "i": -1})
+	arc(c, R * 0.7, PI * 0.5, PI * 1.5, Color("#e8a33a", 1.0 if bool(d.get("mine", false)) else 0.25), px(2.0))
+	arc(c, R * 0.7, -PI * 0.5, PI * 0.5, Color("#58c4f2", 1.0 if bool(d.get("theirs", false)) else 0.25), px(2.0))
+	var ids: Array = d.get("addons", [])
+	for k in range(ids.size()):
+		var a: float = -PI / 2.0 + TAU * float(k) / float(maxi(1, ids.size()))
+		var p: Vector2 = c + Vector2(cos(a), sin(a)) * R
+		circle(p, px(3.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.8))
+		label(p + Vector2(0, px(12.0)), String(ids[k]), fpx(7.0), Kit.MUTED, true)

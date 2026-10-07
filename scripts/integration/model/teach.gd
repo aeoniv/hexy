@@ -48,8 +48,17 @@ static func view(m: Object) -> Dictionary:
 		m.set_meta("teach_proposed", true)
 	var draft_senses: Array = senses if not senses.is_empty() else chosen
 	# (sh1) The pattern honeycomb: the draft at the centre, the door its senses open, the inputs.
+	# count = the habit's day count: the held habit's run of days (habits view), 3 = a habit;
+	# a draft has no habit yet, so it counts 0 (steps are not days)
+	var days: int = 0
+	var hl: Variant = m._dict("habits").get("lines")
+	var hk: Variant = t.get("line")
+	if hl is Dictionary and (hk is int or hk is float):
+		var row: Variant = (hl as Dictionary).get(int(hk), (hl as Dictionary).get(str(int(hk))))
+		if row is Dictionary and (row.get("run") is int or row.get("run") is float):
+			days = mini(3, int(row["run"]))
 	var comb: Dictionary = Comb.build(m, {"name": String(m.card_field), "lines": [], "match": null,
-		"count": mini(3, int(t.get("steps", 0))), "reward": false}, Comb.door_of(draft_senses))
+		"count": days, "reward": false}, Comb.door_of(draft_senses))
 	for c: Dictionary in comb["inputs"]:
 		c["chosen"] = draft_senses.has(String(c["sense"])) and String(c["sense"]) != ""
 	return {"kind": "record", "comb": comb, "absent": t.is_empty() and not m.human_here(), "state": st,

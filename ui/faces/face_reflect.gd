@@ -129,7 +129,7 @@ func build(v: Dictionary) -> void:
 	# hour ring and the forecast ring (r 113), at the wedge's angle
 	for w in range(8):
 		var tg: int = Wedge.TRIGRAM[w]
-		var tp: Vector2 = point(113, w * 45.0 + 22.5)
+		var tp: Vector2 = point(113, w * 45.0)
 		for j in range(3):
 			var y: float = tp.y + (2.0 - 2.0 * j) * scale_plate
 			if (tg >> j) & 1:

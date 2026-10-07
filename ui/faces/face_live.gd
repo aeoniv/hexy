@@ -154,6 +154,13 @@ func _brain(v: Dictionary) -> void:
 			circle(p, 3.0 * u, Color(0.18, 0.44, 0.62, 0.9), false, 0.7 * u)
 		for p: Vector2 in shell["octa"]:
 			circle(p, 4.0 * u, Ico.CORD, false, 0.8 * u)
+	# (L6) the breath ring, dashed, just outside the brain
+	circle(c, r * 1.06, Color(0.18, 0.44, 0.62, 0.5), false, 0.6 * u, 3.0 * u, 4.0 * u)
+	# (E4) the growth stations EGG .. ELDER: five marks on the rim's lower arc, the reached ones filled
+	var ph: int = int(phase) if phase != null else 0
+	for k in range(5):
+		var a: float = deg_to_rad(90.0 + (float(k) - 2.0) * 22.0)
+		circle(c + Vector2(cos(a), sin(a)) * R * 0.95, 2.5 * u, Ico.CORD, k < ph, 0.7 * u)
 	Ico.add_to(self, c, r, lines)
 	var g: Dictionary = Ico.parts(c, r)
 	for i in range(6):

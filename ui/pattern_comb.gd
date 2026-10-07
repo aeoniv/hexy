@@ -20,6 +20,7 @@ extends "res://ui/face.gd"
 ## doors on one ring, the inputs on the next, flows from the used inputs and to
 ## the bound door, six stations around with the progress arc.
 const HexGrid = preload("res://ui/hex_grid.gd")
+const LearnModel = preload("res://scripts/integration/model/learn.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
 const CELL_LIT: Color = Color(0.35, 0.77, 0.95, 0.16)
 const RIM: Color = Color(0.35, 0.77, 0.95, 0.85)
@@ -34,6 +35,11 @@ var cell_side: float = 0.0
 
 func swipe_mode(_p: Vector2) -> String:
 	return ""
+
+
+## The kit's cell unit (the shell and the gesture tests read it): px per CSS px, at most side / 210.
+func cell_unit() -> float:
+	return minf(u, side() / 210.0)
 
 
 func comb_radius() -> float:
@@ -152,8 +158,8 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 	arc(at, r, a0, a1, TRACK, 1.0 * u)
 	var m: Variant = row.get("match")
 	if m != null:
-		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= 0.7 else RIM, 1.6 * u)
-	var th: float = a0 + (a1 - a0) * 0.7
+		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= LearnModel.MATCH_PASS else RIM, 1.6 * u)
+	var th: float = a0 + (a1 - a0) * LearnModel.MATCH_PASS
 	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, 0.8 * u)
 	var n: int = int(row.get("count", 0))
 	for k in range(3):

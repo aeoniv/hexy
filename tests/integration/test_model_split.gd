@@ -515,9 +515,10 @@ func _test_files() -> void:
 	# The frame's model (frame.gd) lives beside the eight face files: it is not a face and has no TAPS.
 	var extra: PackedStringArray = PackedStringArray()
 	for f in gd:
-		if not FACES.has(f.get_basename()) and f != "frame.gd":
+		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd":
 			extra.append(f)
-	check(gd.size() == FACES.size() + 1 and gd.has("frame.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files and the frame's (%s)" % str(gd))
+	# (sh1) and comb.gd, the pattern honeycomb's readings shared by 03 and 04 (not a face, no TAPS)
+	check(gd.size() == FACES.size() + 2 and gd.has("frame.gd") and gd.has("comb.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's and comb.gd (%s)" % str(gd))
 	var loads: Array = []
 	var shapes: Array = []
 	var model_re: RegEx = RegEx.new()

@@ -17,6 +17,8 @@ const DOOR_SOURCE: Dictionary = {"chat": "prompt", "audio": "sound", "vision": "
 const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "vision", "clock", "loc", "peer", "words", "baro", "sight", "body"]
 const INPUT_SENSE: Dictionary = {"motion": "body", "mic": "sound", "vision": "sight", "loc": "place", "peer": "people", "words": "prompt",
 	"tilt": "body", "light": "", "clock": "", "baro": "", "sight": "sight", "body": "body"}
+## Inputs that say only that they report (no 0..1 reading): drawn on, never a match arc.
+const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body"]
 ## A skill's sense -> the door a learnt skill opens.
 const SENSE_DOOR: Dictionary = {"sound": "audio", "body": "movement", "sight": "vision", "prompt": "chat", "people": "people"}
 
@@ -56,6 +58,9 @@ static func input_cell(m: Object, name: String) -> Dictionary:
 	if perm == "no reader":
 		known = false
 	var state: String = "none" if not known else ("on" if v != null else "off")
+	# Presence is not a match: tilt, clock and the add-on cells report but carry no level.
+	if name in PRESENCE_ONLY:
+		v = null
 	return {"name": name, "state": state, "level": clampf(float(v), 0.0, 1.0) if v != null else null,
 		"match": clampf(float(v), 0.0, 1.0) if v != null else null, "count": 0, "reward": false, "sense": INPUT_SENSE.get(name, "")}
 

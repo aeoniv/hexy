@@ -31,6 +31,7 @@ extends "res://ui/face.gd"
 const Frame = preload("res://ui/frame_geometry.gd")
 const Hex = preload("res://ui/hex_handle.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
+const HexGrid = preload("res://ui/hex_grid.gd")
 
 ## (ds1) The radar's constants and its shared strokes live once in ui/radar_draw.gd (01 draws it too).
 const Radar = preload("res://ui/radar_draw.gd")
@@ -66,27 +67,28 @@ func _hair(color: Color, units: float, opacity: float = 1.0) -> Dictionary:
 ## One cell of the honeycomb, 40 x 46 CSS px about `at`: "solid" (the app can do it now), "dim" (it cannot),
 ## "outline" (a handle that is only a place) or "dashed" (absent), with at most one word. Returns the box.
 func hex_cell(at: Vector2, state: String, word: String = "") -> Rect2:
-	var w: float = px(Hex.CELL.x)
-	var h: float = px(Hex.CELL.y)
+	# (sh1) a regular flat-top hexagon of the one honeycomb (ui/hex_grid.gd), side 23 CSS px
+	var sd: float = px(Hex.CELL.y / 2.0)
+	var pts: PackedVector2Array = HexGrid.hexagon(at, sd)
 	var rim: float = px(Kit.W_HEX)
 	var ink: Color = Kit.HEX_TEXT_DARK
 	match state:
 		"solid":
-			poly(Hex.shape(at, w, h), SOLID)
+			poly(pts, SOLID)
 		"dim":
-			poly(Hex.shape(at, w, h), Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
+			poly(pts, Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
 			ink = Color(Kit.HEX_TEXT_DARK, Kit.HEX_DIM_OPACITY)
 		"outline":
-			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
 			ink = Kit.HEX_TEXT
 		_:
-			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
 			ink = Kit.HEX_TEXT
 	if word != "":
 		var fs: int = fpx(8.0)
 		var fo: Font = Kit.bold()
 		label(Vector2(at.x, at.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), word, fs, ink, true, fo)
-	return Rect2(at - Vector2(w, h) / 2.0, Vector2(w, h))
+	return Rect2(at - Vector2(sd, sd * sqrt(3.0) / 2.0), Vector2(sd * 2.0, sd * sqrt(3.0)))
 
 
 ## A cell that is touched: its box is its hit.
@@ -270,7 +272,6 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 ## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one icosahedron,
 ## struts by pair state) and the six doors suggested around it on the 7-cell
 ## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
-const HexGrid = preload("res://ui/hex_grid.gd")
 func _meeting(mt: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var s: float = HexGrid.side_to_touch(hop_radius(0) * _uu(), 1)

@@ -529,8 +529,10 @@ func _test_seams() -> void:
 		cube.call("move", origin + Vector2(20, 0))
 		cube.call("move", origin + Vector2(50, 0))
 		cube.call("release", origin + Vector2(70, 0), 0)
-		check(m.state == n and f.pan_offset.distance_to(Vector2(70, 0).clamp(-Vector2.ONE * f.extent, Vector2.ONE * f.extent)) < 0.001
-			and (cube.call("turn_now") as Dictionary).is_empty(), "%02d honeycomb takes a real 70px drag at %s" % [n, phone])
+		# (sh1) the pattern honeycomb is fixed (19 cells, ring 2 on the disc's edge): it takes no drag, the cube turns
+		check(not f.has_method("pan") or not f.call("pan", {"origin": origin, "step": Vector2(70, 0)}), "%02d (sh1) the fixed honeycomb takes no drag at %s" % [n, phone])
+		_at(m, n)
+		s.call("refresh", 1000)
 		cube.call("press", c, 0)
 		cube.call("move", c + Vector2(-20, 0))
 		cube.call("release", c + Vector2(-70, 0), 0)

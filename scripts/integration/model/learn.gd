@@ -10,6 +10,9 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 ## lists it). "ring" is not listed: with a "ring" key it is 05's ring tap and
 ## goes to connect.gd; without one it is the progress of 03 and the model sends
 ## it here (face_of_tap).
+## The match a step must hold (PAM - PPL1 on the KC code) and for how long.
+const MATCH_PASS: float = 0.7
+const MATCH_HOLD_S: float = 2.0
 const TAPS: PackedStringArray = ["skill", "learn_done", "learn_skip", "dot", "match", "learn_centre", "learn_empty", "learn_allow"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["step"]
