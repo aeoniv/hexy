@@ -368,18 +368,28 @@ static func tick(m: Object, now_ms: int) -> bool:
 static func _name_of(m: Object, id: String) -> String:
 	if id == my_id(m):
 		return "me"
-	return said_name(peer_row(m, id), id)
+	return said_name(peer_row(m, id), id, m)
 
 
-## (bg1) A Hexy near as the chat says it: the mesh mints "hexy-65d8" (identity.gd
-## NAME_PREFIX + the id's head); the person reads "Hexy 65d8", never the raw id.
-static func said_name(p: Dictionary, id: String) -> String:
+## (bg1, ix4) A Hexy near as the screen says it. The mesh mints "hexy-65d8"
+## (identity.gd NAME_PREFIX + the id's head): no raw id or hash fragment is
+## shown. A name the person gave stays; else "a Hexy near", or, with two or
+## more near, the port's order word in the tick's peers ("the first Hexy near").
+const ORDER: PackedStringArray = ["first", "second", "third", "fourth", "fifth", "sixth"]
+
+
+static func said_name(p: Dictionary, id: String, m: Object = null) -> String:
 	var n: String = String(p.get("name", ""))
-	if n == "":
-		n = id.left(6)
-	if n.begins_with("hexy-"):
-		n = "Hexy " + n.trim_prefix("hexy-")
-	return n
+	if n != "" and not n.begins_with("hexy-"):
+		return n
+	var peers: Variant = m.tick.get("peers") if m != null else null
+	if peers is Array and (peers as Array).size() > 1:
+		var k: int = 0
+		for row: Variant in peers:
+			if row is Dictionary and String((row as Dictionary).get("id", "")) == id:
+				return "the %s Hexy near" % ORDER[k] if k < ORDER.size() else "a Hexy near"
+			k += 1
+	return "a Hexy near"
 
 
 # --- the view ----------------------------------------------------------------------------
@@ -482,7 +492,7 @@ static func card(m: Object) -> Dictionary:
 	if p.get("skills") is Array:
 		for s in p["skills"]:
 			skills.append(String(s))
-	var text: String = said_name(p, sel)
+	var text: String = said_name(p, sel, m)
 	if not skills.is_empty():
 		text += " · " + ", ".join(skills)
 	return {"visible": true, "kind": "person", "text": text, "accept": "Ask for it", "dismiss": "×", "field": false, "why": m.GAPS["card"]}
@@ -553,7 +563,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			_put(m, "pending", "")
 			m.peer = pid
 			m.folded.erase(5)
-			m.say(said_name(p, pid), now_ms)
+			m.say(said_name(p, pid, m), now_ms)
 		"peer_close":
 			_close(m, now_ms)
 		"peer_act":
@@ -567,7 +577,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					cell = c
 			if cell.is_empty():
 				return {}
-			var name: String = said_name(p, sel)
+			var name: String = said_name(p, sel, m)
 			if String(cell.get("handle", "")) == "leave":
 				m._do("act_leave", {}, "", now_ms)
 			elif String(cell.get("handle", "")) == "stop":

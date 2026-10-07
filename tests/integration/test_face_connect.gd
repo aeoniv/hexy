@@ -175,8 +175,15 @@ func _test_backend() -> void:
 	# A peer tap takes it as the other one; its card (name, skills) asks the link.
 	m.face_tap({"do": "peer", "name": "hexy-b2"}, 4200)
 	var card: Dictionary = m.card_view()
-	check(m.peer == "fab-b2" and card["visible"] and card["kind"] == "person" and card["text"] == "hexy-b2" and m.logged.has("hexy-b2"),
-		"05: a peer tap takes it as the other one: its card; (ui1) its raw mesh name goes to the log, not the chat (%s)" % str(card.get("text")))
+	var said: String = String(m.chat_line(4200)["text"])
+	var named: bool = String(card["text"]).ends_with("Hexy near") and not String(card["text"]).contains("b2") and not said.contains("b2") and not said.contains("hexy-")
+	check(m.peer == "fab-b2" and card["visible"] and card["kind"] == "person" and named,
+		"05: a peer tap takes it as the other one; (ix4) card and line name it 'a Hexy near' or by its order, no id or hash (%s | %s)" % [str(card.get("text")), said])
+	var two: Dictionary = {"peers": [{"id": "x1", "name": "hexy-aa11"}, {"id": "x2", "name": "hexy-bb22"}]}
+	var mo = _model(two)
+	check(Connect.said_name({"name": "hexy-bb22"}, "x2", mo) == "the second Hexy near" and Connect.said_name({"name": "Ana"}, "x1", mo) == "Ana"
+		and Connect.said_name({"name": "hexy-aa11"}, "x1", _model({"peers": [{"id": "x1", "name": "hexy-aa11"}]})) == "a Hexy near",
+		"(ix4) two near are told apart by order; one is 'a Hexy near'; a given name stays")
 	m.card_accept(4300)
 	check(fb.calls[-1] == ["link_request", {"peer": "fab-b2"}], "05: the card's Ask for it asks the link of that Hexy")
 
@@ -337,14 +344,14 @@ func _test_touches() -> void:
 	var rec := Rec.new()
 	var m = _model(_fixture(), rec)
 	m.face_tap({"do": "peer", "id": "p1", "name": "hexy-p1"}, 100)
-	check(m.face_view(5)["selected"] == "p1" and _said(m, 100) == "Hexy · Hexy p1" and rec.calls.is_empty(), "touching a Hexy opens its shell and says its name; no act")
+	check(m.face_view(5)["selected"] == "p1" and _said(m, 100) == "Hexy · the first Hexy near" and rec.calls.is_empty(), "touching a Hexy opens its shell and says its name; no act")
 	m.face_tap({"do": "peer_act", "act": "rhythm"}, 200)
 	check(_said(m, 200) == "Hexy · this together add-on is not built" and rec.calls.is_empty(), "console 5: a dim cell explains and asks nothing")
 	m.face_tap({"do": "peer_act", "act": "pay"}, 300)
 	check(_said(m, 300) == "Hexy · a coin pays only for a skill" and rec.calls.is_empty(), "pay explains why it is dim")
 	m.face_tap({"do": "peer_act", "act": "learn"}, 400)
 	check(rec.calls == [["skill_request", {"peer": "p1", "name": "stretch"}]]
-		and _said(m, 400) == "Hexy · learn stretch from Hexy p1: costs one coin; touch learn again to confirm",
+		and _said(m, 400) == "Hexy · learn stretch from the first Hexy near: costs one coin; touch learn again to confirm",
 		"console 5: the first touch of learn asks for the one-coin confirmation and pays nothing (%s)" % _said(m, 400))
 	m.face_tap({"do": "peer_act", "act": "learn"}, 500)
 	check(rec.calls.size() == 2 and rec.calls[1] == ["skill_confirm", {}], "console 5: the second touch confirms")
@@ -396,7 +403,7 @@ func _test_card() -> void:
 	check(m.card_view()["kind"] == "person" and not m.card_view()["visible"], "05: no Hexy touched, no card of its own")
 	m.face_tap({"do": "peer", "id": "p1", "name": "hexy-p1"}, 10)
 	var c: Dictionary = m.card_view()
-	check(c["visible"] and c["kind"] == "person" and c["text"] == "Hexy p1 · wave, stretch" and c["accept"] == "Ask for it", "the card of a touched Hexy: its name and its skills")
+	check(c["visible"] and c["kind"] == "person" and c["text"] == Connect.said_name({"name": "hexy-p1"}, "p1", m) + " · wave, stretch" and not String(c["text"]).contains("p1") and c["accept"] == "Ask for it", "the card of a touched Hexy: its name (ix4: by order, no id) and its skills")
 	m.card_dismiss(20)
 	check(not m.card_view()["visible"] and m.face_view(5)["selected"] == "p1", "dismissed, the card folds and the shell stays")
 	m.face_tap({"do": "peer", "id": "p1"}, 30)
@@ -441,7 +448,7 @@ func _test_together() -> void:
 	for d in m.stream_view(50):
 		if String(d.get("kind", "")) == "line":
 			said.append(String(d.text))
-	check(said.slice(-5) == ["rhythm · Hexy p1", "3", "2", "1", "go"], "the countdown said once each, then go (%s)" % str(said))
+	check(said.slice(-5) == ["rhythm · " + Connect.said_name({"name": "hexy-p1"}, "p1", m), "3", "2", "1", "go"], "the countdown said once each, then go (%s)" % str(said))
 	check(_acts(m, "")["rhythm"]["handle"] == "leave" and _acts(m, "")["song"]["handle"] == "", "in an ally's act: leave, no stop")
 	m.face_tap({"do": "peer_act", "act": "rhythm"}, 60)
 	check(rec.calls[-1] == ["act_leave", {}], "leave is one tap")
