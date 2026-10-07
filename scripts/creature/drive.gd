@@ -103,6 +103,22 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 	}
 
 
+## (vs1) The scrub input: the Hexy dial's finger on a figure of the creature's
+## day (ui/dials_band.gd road, the journal's lived periods). Its six lines
+## stand in for the tick's struts while it is held, every line known (the
+## period was lived); the rest of the drive stays the tick's. null: the drive
+## as it is.
+static func scrubbed(d: Dictionary, bits: Variant) -> Dictionary:
+	if not (bits is int or bits is float):
+		return d
+	var out: Dictionary = d.duplicate()
+	var lines_now: Array = []
+	for i in range(6):
+		lines_now.append(((int(bits) >> i) & 1) == 1)
+	out["lines"] = lines_now
+	return out
+
+
 ## The gait (see the table above).
 static func state_of(walking: bool, curl: float, calm: Variant, arousal: Variant = null) -> int:
 	if curl > STARTLE_CUT:

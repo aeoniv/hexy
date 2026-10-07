@@ -47,10 +47,10 @@ func run() -> void:
 	await process_frame
 	var shown: int = 0
 	for part in stage.creature.body.cells:
-		if stage.creature.body.cells[part].visible:
+		if stage.creature.body.is_cell_grown(part):  # (vs1) lit; all 11 are drawn
 			shown += 1
 	check(shown == 3 and stage.creature.body.brain.tips.size() == 12,
-		"01 at phase 1 (hatchling): three rhombic cells, the 12-tip icosahedron brain inside the head (%d cells)" % shown)
+		"01 at phase 1 (hatchling): three rhombic cells lit, the 12-tip icosahedron brain inside the head (%d cells)" % shown)
 	stage.creature.breath = 0.94
 	stage.creature.liveliness = 0.0
 	stage.creature.scale = Vector3.ONE

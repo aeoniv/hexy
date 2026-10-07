@@ -1872,6 +1872,7 @@ func _draft_closed(skill: Variant = null) -> void:
 
 ## The 18 readings of the tick (scripts/logic/dials/readings.gd).
 const DialReadings = preload("res://scripts/logic/dials/readings.gd")
+const KingWenQ6 = preload("res://scripts/logic/q6/king_wen.gd")
 ## Arc taps reach tap_dial as ARC_TAP + dial * 6 + arc (the band's one gesture).
 const ARC_TAP: int = 100
 ## (ui1) An opened dial stays open until tapped again (bounded: ten minutes).
@@ -1889,7 +1890,7 @@ var _dial_hist: Array = []
 ## its figure distances (reflect_dials).
 func dials_view() -> Array[Dictionary]:
 	if state == 7:
-		return face_view(7)["reflect_dials"]
+		return dial_lines(face_view(7)["reflect_dials"])
 	var r: Array = DialReadings.of_tick(tick)
 	var flat: Array = DialReadings.flat(r)
 	if _dial_hist.is_empty() or int(_dial_hist[-1]["t"]) != _now_ms or _dial_hist[-1]["v"] != flat:
@@ -1905,7 +1906,60 @@ func dials_view() -> Array[Dictionary]:
 		var nd: Variant = null if absent else DialReadings.live_arc(_dial_hist, i)
 		out.append({"who": DIALS[i]["who"], "name": String(DIALS[i]["name"]), "absent": absent, "segments": segs,
 			"needle": nd, "label": "—" if absent else "", "note": ""})
-	return out
+	return dial_lines(out)
+
+
+## (vs1) The line under each dial, as the retired page's caption (hud3.gd:615,
+## _figure_word l.1875: "#n Name", the figure's King Wen number and name, no
+## other word), and the road its scrub walks:
+##   Human  the person's lines' figure (tick X); its road today's periods as
+##          the journal's hourly history lived them (tick periods.lived),
+##          back from the present one
+##   World  the day's figure (07's H: tick hour.bits); its road the forecast's
+##          twelve periods (07's road, tick forecast.periods), ahead
+##   Hexy   the body's figure: the present period's lived figure (the
+##          creature's own levels as the journal holds them); its road the
+##          same periods, back from the present one (the shell poses the
+##          creature on it)
+## A figure the tick does not hold gives no line ("") and a hole in the road.
+func dial_lines(dials: Array[Dictionary]) -> Array[Dictionary]:
+	var lived: Array = []
+	var per: Dictionary = _dict("periods")
+	var present: Variant = per.get("present")
+	var rows: Variant = per.get("lived")
+	for k in range(12):
+		var row: Variant = (rows as Array)[k] if rows is Array and k < (rows as Array).size() else null
+		var f: Variant = (row as Dictionary).get("figure") if row is Dictionary and present != null and k <= int(present) else null
+		lived.append(int(f) if (f is int or f is float) else null)
+	var ahead: Array = []
+	var fc: Variant = _dict("forecast").get("periods")
+	for k in range(12):
+		var row: Variant = (fc as Array)[k] if fc is Array and k < (fc as Array).size() else null
+		var f: Variant = (row as Dictionary).get("figure") if row is Dictionary else null
+		ahead.append(int(f) if (f is int or f is float) else null)
+	var now: int = int(present) if (present is int or present is float) else -1
+	var x: Variant = tick.get("X")
+	var h: Variant = _dict("hour").get("bits")
+	var body: Variant = lived[now] if now >= 0 else null
+	var own: Array = [x, h, body]
+	var roads: Array = [lived, ahead, lived]
+	for i in range(mini(3, dials.size())):
+		var d: Dictionary = dials[i]
+		d["line"] = figure_line(own[i])
+		d["bits"] = int(own[i]) if (own[i] is int or own[i] is float) else null
+		d["moving_line"] = int(tick.get("k")) - 1 if i == 0 and (tick.get("k") is int or tick.get("k") is float) else -1
+		d["road_bits"] = roads[i]
+		d["road"] = roads[i].map(func(b: Variant) -> String: return figure_line(b))
+		d["way"] = "ahead" if i == 1 else "back"
+		d["now"] = -1 if i == 1 else now
+	return dials
+
+
+## A figure's caption: "#n Name" (King Wen, the name's underscores as spaces), "" when the figure is not held.
+static func figure_line(b: Variant) -> String:
+	if not (b is int or b is float) or int(b) < 0 or int(b) > 63:
+		return ""
+	return "#%d %s" % [KingWenQ6.number(int(b)), KingWenQ6.name(int(b)).replace("_", " ")]
 
 
 ## A touch on a dial: its six values show on its arcs for LINE_MS

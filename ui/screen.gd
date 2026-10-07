@@ -371,6 +371,14 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.call("tap_dial", int(arg), now)
 		"gear":
 			model.call("gear", now)
+		"dial_scrub":
+			# (vs2) The Hexy dial's scrub poses the creature on the period's
+			# figure and orbits it; the release lets it go (stage.gd scrub).
+			var sa: Dictionary = arg
+			var stage: Object = cube.get("creature_stage")
+			if int(sa.get("dial", -1)) == 2 and stage != null:
+				stage.call("scrub", sa.get("bits") if bool(sa.get("on", false)) else null, float(sa.get("turn", 0.0)) if bool(sa.get("on", false)) else 0.0)
+			return
 		"seat":
 			model.call("tap_seat", int(arg), now)
 		"link":

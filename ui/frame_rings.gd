@@ -76,7 +76,28 @@ static func plan(view: Dictionary) -> Array[Dictionary]:
 			ops.append({"op": "glow", "ring": "seats", "tag": "teach", "seat": seat, "c": c,
 				"r": Frame.NODE_DRAWN * u, "color": Color(Kit.HEX_GLOW, 0.55), "blur": 3.0 * u})
 			ops.append(_ring(seat, "teach", c, Frame.NODE_DRAWN * u, Kit.HEX_LIT, Kit.W_SEAT * u, false))
+	if bool(view.get("plain", false)):
+		_faint(ops, u)
 	return ops
+
+
+## (vs2) On 01 the rings stand behind the BODY rim at the retired version's
+## faint weight (D:/GitHub/hexy scripts/body_dial_2d.gd:69, the framing ring
+## 1 px at alpha 0.18; measured on shots/prev-01.png: the thin rings behind
+## the BODY dial): the hour and need tracks and the unlit links drawn 1 px at
+## alpha at most FAINT_A. Readings (levels, lived hours, lit links), the
+## seats and their taps are untouched.
+const FAINT_A: float = 0.18
+const FAINT_W: float = 1.0
+static func _faint(ops: Array[Dictionary], u: float) -> void:
+	for op: Dictionary in ops:
+		var ring: String = String(op.get("ring", ""))
+		var track: bool = (ring == "hours" or ring == "needs") and String(op.get("tag", "")) == "track"
+		var unlit_link: bool = ring == "links" and op.get("op") == "line" and is_equal_approx(float(op.get("width", 0.0)), Kit.W_LINK * u)
+		if track or unlit_link:
+			op["width"] = FAINT_W * u
+			var c: Color = op["color"]
+			op["color"] = Color(c, minf(c.a, FAINT_A))
 
 
 ## Ring of 12: the day waxing. Lived periods lit, the present one brighter (with a glow), the future faint.
