@@ -54,12 +54,26 @@ static func web_place(i: int) -> Dictionary:
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
 func kind_at(i: int) -> Vector2:
-	return _ctr() + Frame.place_cell(side() / 2.0 - px(KIND_INSET), i, 6)
+	var fig: Variant = view.get("figure")
+	var sq: int = (int(fig) ^ (1 << i)) if fig is int else i * 10
+	return board_point(sq, BOARD_PIECE)
+
+
+## (sh1) The 64 board around the doors: square `n` (a figure, King Wen wheel
+## order of Graph.wheel_index) at fraction `f` of the disc's radius.
+const Graph = preload("res://scripts/logic/q6/graph.gd")
+const BOARD_IN: float = 0.86
+const BOARD_OUT: float = 0.97
+const BOARD_PIECE: float = 0.78
+func board_point(n: int, f: float) -> Vector2:
+	var k: int = Graph.wheel_index(n & 63, "head")
+	var a: float = deg_to_rad(-90.0 + 360.0 * (float(k) + 0.5) / 64.0)
+	return _ctr() + Vector2(cos(a), sin(a)) * side() / 2.0 * f
 
 
 ## Where recipient node `i` of `n` sits: 88 units out, from 30 degrees.
 func node_at(i: int, n: int) -> Vector2:
-	return _ctr() + Frame.place_cell(NODE_UNITS * _uu(), i, n, 30.0)
+	return _ctr() + Frame.place_cell(side() / 2.0 * 0.62, i, n, 30.0)
 
 
 ## A hexagon of w x h CSS px about `at`, filled, or hollow (its rim only).
@@ -77,27 +91,7 @@ func build(v: Dictionary) -> void:
 	var uu: float = _uu()
 	var xchg: Variant = v.get("skill_exchange")
 	var modal: bool = xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false)))
-	# The web of the newest entries: a line to each parent held, then the dot.
-	var web: Array = v.get("web", []) if v.get("web") is Array else []
-	var wat: Dictionary = {}
-	for i in range(web.size()):
-		var pl: Dictionary = web_place(i)
-		wat[String(web[i]["id"])] = c + Frame.place_cell(float(pl["units"]) * uu, float(pl["slot"]), int(pl["capacity"]), float(pl["start"]))
-	var wh: Dictionary = _hair(STROKE, 0.4, 0.18)
-	var dot: float = 2.0 * uu
-	var rim: float = maxf(1.0, 0.6 * uu)
-	for e in web:
-		for pid in e["parents"]:
-			if String(pid) != "" and wat.has(String(pid)):
-				line(wat[String(e["id"])], wat[String(pid)], wh["color"], wh["width"])
-		var p: Vector2 = wat[String(e["id"])]
-		if bool(e["void"]):
-			circle(p, dot, VOID_RIM, false, rim)
-		elif String(e["kind"]) == "mint":
-			circle(p, dot, ENTRY, true)
-		else:
-			circle(p, dot, ENTRY_DARK, true)
-			circle(p, dot, ENTRY, false, rim)
+	_board(v)
 	# The recipients, and a line to each that has a transfer.
 	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
 	var npos: Dictionary = {}
@@ -114,19 +108,19 @@ func build(v: Dictionary) -> void:
 			hit(Rect2(np - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0),
 				{"do": "to", "id": String(nodes[i]["id"]), "name": String(nodes[i]["name"]), "linked": bool(nodes[i]["linked"])})
 	# The balance: one hexagon per coin, or the empty cell.
-	_balance(v.get("coins"))
+	_doors(v, modal)
 	# The six kinds, each with its count above it.
 	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
 	for i in range(kinds.size()):
 		var k: Dictionary = kinds[i]
 		var at: Vector2 = kind_at(i)
+		var pr: float = side() * 0.035
 		if String(v.get("chosen", "")) == String(k["kind"]):
-			poly(Hex.shape(at, px(Hex.CELL.x + 8.0), px(Hex.CELL.y + 8.0)), Color(0, 0, 0, 0), Color(Kit.HEX_GLOW, 0.5), px(3.0))
-		if modal:
-			hex_cell(at, String(k["state"]), String(k["kind"]))
-		else:
-			hex_handle(at, String(k["state"]), String(k["kind"]), {"do": "pick", "kind": String(k["kind"])})
-		_count(at, k.get("n"))
+			circle(at, pr * 1.5, Color(Kit.HEX_GLOW, 0.5), false, px(2.0))
+		var st: String = String(k["state"])
+		circle(at, pr, SOLID if st == "solid" else Kit.ACCENT, st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
+		if not modal:
+			hit(Rect2(at - Vector2.ONE * pr, Vector2.ONE * pr * 2.0), {"do": "pick", "kind": String(k["kind"])})
 	# The hexagons on their way.
 	for t in transfers:
 		if npos.has(String(t["to"])) and String(t["dir"]) != "xchg":
@@ -216,3 +210,66 @@ func _exchange_shell(npos: Dictionary, x: Dictionary, transfers: Array) -> void:
 	else:
 		hex_handle(shell_cell(1), "solid", "confirm", {"do": "exch_confirm"})
 		hex_handle(shell_cell(4), "outline", "refuse", {"do": "exch_refuse"})
+
+
+## (sh1) The board: 64 squares as plain ticks (every 8th gold, no glyphs) and a
+## move = the changing lines' arc from my figure to where they take it.
+func _board(v: Dictionary) -> void:
+	var c: Vector2 = _ctr()
+	var r0: float = side() / 2.0 * BOARD_IN
+	var r1: float = side() / 2.0 * BOARD_OUT
+	circle(c, r0, Color(STROKE, 0.35), false, px(0.6))
+	for k in range(64):
+		var a: float = deg_to_rad(-90.0 + 360.0 * float(k) / 64.0)
+		var d: Vector2 = Vector2(cos(a), sin(a))
+		line(c + d * (r1 - (r1 - r0) * (1.0 if k % 8 == 0 else 0.5)), c + d * r1, Kit.GOLD if k % 8 == 0 else Color(STROKE, 0.6), px(0.8 if k % 8 == 0 else 0.5))
+	var fig: Variant = v.get("figure")
+	var to: Variant = v.get("becoming")
+	if fig is int:
+		circle(board_point(int(fig), (BOARD_IN + BOARD_OUT) / 2.0), px(3.0), Color("#e8a33a"), true)
+	if fig is int and to is int and int(fig) != int(to):
+		var a0: float = (board_point(int(fig), 1.0) - c).angle()
+		var a1: float = (board_point(int(to), 1.0) - c).angle()
+		if a1 < a0:
+			a1 += TAU
+		if a1 - a0 > PI:
+			var t: float = a0
+			a0 = a1 - TAU
+			a1 = t
+		arc(c, side() / 2.0 * (BOARD_IN - 0.03), a0, a1, Kit.GOLD, px(1.4))
+
+
+## (sh1) The six doors in one 7-cell honeycomb (ui/hex_grid.gd) around the
+## wallet cell: each door's add-on state dot and its two half-rings, mine
+## (amber, left) and theirs (cyan, right); agreed when both are on. The wallet
+## cell holds the coin count (a reading), dashed while the wallet is absent.
+func _doors(v: Dictionary, _modal: bool) -> void:
+	var c: Vector2 = _ctr()
+	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
+	var doors: Array = v.get("doors", []) if v.get("doors") is Array else []
+	for cell: Dictionary in HexGrid.cells(1, s):
+		var at: Vector2 = c + Vector2(cell["at"])
+		var pts: PackedVector2Array = HexGrid.hexagon(at, s)
+		if int(cell["ring"]) == 0:
+			var coins: Variant = v.get("coins")
+			if coins is Dictionary:
+				poly(pts, Color(Kit.COIN, 0.18), Kit.COIN, px(1.0))
+				var fs: int = maxi(7, int(s * 0.5))
+				label(at + Vector2(0, fs * 0.35), str(int((coins as Dictionary)["count"])), fs, Kit.COIN, true, Kit.bold())
+			else:
+				poly(pts, Color(0, 0, 0, 0), EMPTY_RIM, px(1.0), px(4.0), px(3.0))
+			continue
+		var i: int = int(cell["i"])
+		if i >= doors.size():
+			poly(pts, Color(0, 0, 0, 0), Color(STROKE, 0.4), px(0.7))
+			continue
+		var d: Dictionary = doors[i]
+		var agreed: bool = bool(d.get("agreed", false))
+		poly(pts, Color(Kit.ACCENT, 0.16) if agreed else Color(0, 0, 0, 0), Kit.ACCENT if agreed else Color(STROKE, 0.6), px(1.0 if agreed else 0.7))
+		var hr: float = s * 0.62
+		arc(at, hr, PI * 0.5, PI * 1.5, Color("#e8a33a", 1.0 if bool(d.get("mine", false)) else 0.25), px(1.2))
+		arc(at, hr, -PI * 0.5, PI * 0.5, Color("#58c4f2", 1.0 if bool(d.get("theirs", false)) else 0.25), px(1.2))
+		var fs: int = maxi(6, int(s * 0.28))
+		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if agreed or bool(d.get("mine", false)) else Kit.MUTED, true)
+		var has_addon: bool = not (d.get("addons", []) as Array).is_empty()
+		circle(at + Vector2(0, s * 0.45), px(2.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.6), 0.0 if has_addon else px(1.5), px(1.5))
