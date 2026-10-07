@@ -1,8 +1,31 @@
 extends SubViewport
 ## A real 3D world, supplied to the UI by the integration shell.
+## (hm1) Home shows the RD build humanoid (ui/rd_build/rd_build_character_3d.gd,
+## the 11 cells with their shells, the retired page's camera and lights),
+## driven by the port's drive (scripts/creature/drive.gd). Its pose from the
+## drive's state (POSE): rest SLEEP -> SLEEP, seeking WALK -> WALK, alert
+## ALERT -> ALERT, else IDLE. The growth phases gate each cell's light, not
+## its presence (light_gate). The bearing lean (mc1) reaches it as the
+## gravity it leans by. A drag on it orbits it (orbit, the retired page's
+## 0.006 rad a px). The cr1 creature (`creature`) stays built and driven
+## for its tests, hidden and still: home never draws it.
 const Creature = preload("res://scripts/creature/creature.gd")
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
 const Drive = preload("res://scripts/creature/drive.gd")
+const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
+## (hm1) The drive's state (the cr1 Character.State) -> the humanoid's pose.
+const POSE: Dictionary = {
+	Character.State.SLEEP: RdBody.State.SLEEP,
+	Character.State.WALK: RdBody.State.WALK,
+	Character.State.ALERT: RdBody.State.ALERT,
+}
+## (hm1) The retired page's orbit: radians a px, and the pitch's bound.
+const ORBIT_PER_PX: float = 0.006
+const PITCH_MAX: float = PI * 0.35
+## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
+var rd_root := Node3D.new()
+var rd: Node3D = RdBody.new()
+var _rd_gravity: Vector3 = Vector3.ZERO
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
 const TIP_CORNER: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
 var creature: Node3D = Creature.new()
@@ -44,29 +67,44 @@ func _init() -> void:
 	env.background_mode = Environment.BG_COLOR
 	env.background_color = Color("0f1520")
 	env.glow_enabled = true
-	env.glow_intensity = 0.6
-	env.glow_bloom = 0.25
+	# (hm1) the retired RD page's glow (ui/rd_build_sheet.gd).
+	env.glow_intensity = 0.85
+	env.glow_bloom = 0.28
 	world.environment = env
 	add_child(world)
 	key.name = "Key"
 	# K2: transpose the source's mistaken column basis: upper-right light.
 	key.transform = Transform3D(Basis(Vector3(0.866025,-0.353553,0.353553),
 		Vector3(0,0.707107,0.707107),Vector3(-0.5,-0.612372,0.612372)).transposed(), Vector3(2,4,3))
-	key.light_color = Color(0.9,0.95,1)
-	key.light_energy = 1.2
+	key.light_color = Color(0.95, 0.98, 1.0)
+	key.light_energy = 1.35
 	key.shadow_enabled = false
 	add_child(key)
 	fill.name = "Fill"
 	fill.transform = Transform3D(Basis(Vector3(-0.707107,0,-0.707107),
 		Vector3(0,1,0),Vector3(0.707107,0,-0.707107)).transposed(), Vector3(-2,-2,-2))
-	fill.light_color = Color(0.2,0.6,1)
-	fill.light_energy = 0.6
+	fill.light_color = Color(0.35, 0.65, 0.85)
+	fill.light_energy = 0.7
 	fill.shadow_enabled = false
 	add_child(fill)
 	add_child(creature)
+	creature.visible = false
+	creature.process_mode = Node.PROCESS_MODE_DISABLED
+	rd_root.name = "RdRoot"
+	add_child(rd_root)
+	rd.name = "RdBody"
+	rd.scale = Vector3(2.0, 2.0, 2.0)
+	rd.position = Vector3(0.0, 0.08, 0.0)
+	rd.set("stage_gate", false)
+	rd.set("accel_provider", func() -> Vector3: return _rd_gravity)
+	rd.set("crystal_shell_visible", true)
+	rd.set("light_gate", true)
+	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.
+	rd.set("breathing_amplitude", 0.044)
+	rd_root.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
-	camera.fov = 52.0
+	camera.fov = 44.0
 	camera.current = true
 	camera.near = 0.001
 	add_child(camera)
@@ -75,6 +113,7 @@ func _init() -> void:
 
 func set_growth(phase: int) -> void:
 	creature.body.set_growth(phase)
+	rd.call("set_growth", phase)
 	frame()
 
 
@@ -103,6 +142,12 @@ func drive(tick_drive: Dictionary) -> void:
 	body.line_moving = int(d.get("moving", -1)) >= 0
 	body.thinking = bool(d.get("thinking", false))
 	creature.breath = d.get("dwell")
+	# (hm1) the humanoid: its pose, gait, breath and lean.
+	rd.call("pose", POSE.get(int(d.get("state", Character.State.IDLE)), RdBody.State.IDLE))
+	rd.set("walk_speed", float(d.get("walk_speed", 0.0)) if float(d.get("walk_speed", 0.0)) > 0.0 else 2.4)
+	if d.get("breathing_rate") is float:
+		rd.set("breathing_rate", float(d.get("breathing_rate")))
+	_rd_gravity = d.get("gravity") if d.get("gravity") is Vector3 else Vector3.ZERO
 	var moving: int = int(d.get("moving", -1))
 	if moving >= 0 and moving != last_moving:
 		creature.pulse()
@@ -130,11 +175,25 @@ func scrub(bits: Variant, turn: float) -> void:
 	set_process(true)
 
 
-## The orbit eases toward orbit_to (home is 0); at rest nothing runs.
+## (hm1) The frame cost while home shows the body: every COST_S seconds the
+## log says the frame rate and the process time (the A22's number, logcat).
+const COST_S: float = 10.0
+var _cost_t: float = 0.0
+var active_now: bool = false
+
+
+## The orbit eases toward orbit_to (home is 0); at rest nothing runs but the cost line.
 func _process(delta: float) -> void:
+	if active_now:
+		_cost_t += delta
+		if _cost_t >= COST_S:
+			_cost_t = 0.0
+			print("hexy stage cost: %d fps, process %.1f ms, %d draw calls" % [Engine.get_frames_per_second(),
+				Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0, int(Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))])
 	var y: float = creature.rotation.y
 	if is_equal_approx(y, orbit_to):
-		set_process(false)
+		if not active_now:
+			set_process(false)
 		return
 	creature.rotation.y = orbit_to if absf(y - orbit_to) < 0.001 else lerpf(y, orbit_to, minf(1.0, delta * ORBIT_RATE))
 
@@ -154,12 +213,41 @@ func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0
 	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
 	field = Rect2(target.position * pixel_scale, target.size * pixel_scale)
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	creature.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	rd.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	active_now = active
+	set_process(active or not is_equal_approx(creature.rotation.y, orbit_to))
 	frame()
 
 
+## (hm1) The humanoid's bounds in the stage's space: its shells' boxes through
+## their transforms up to the stage (works before the stage is in a tree);
+## before its shells are built, a standing body of 1.2 x 1.9 x 0.6.
+func rd_bounds() -> AABB:
+	var out: AABB = AABB()
+	var any: bool = false
+	for mi in (rd.get("shell_mesh_instances") as Dictionary).values():
+		if not (mi is MeshInstance3D) or (mi as MeshInstance3D).mesh == null:
+			continue
+		var x: Transform3D = Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != self:
+			if n is Node3D:
+				x = (n as Node3D).transform * x
+			n = n.get_parent()
+		var box: AABB = x * (mi as MeshInstance3D).mesh.get_aabb()
+		out = box if not any else out.merge(box)
+		any = true
+	return out if any else AABB(Vector3(-0.6, -0.95, -0.3), Vector3(1.2, 1.9, 0.6))
+
+
+## (hm1) A drag on the body orbits it (the retired page's drag): px moved.
+func orbit(delta: Vector2) -> void:
+	rd_root.rotation.y += delta.x * ORBIT_PER_PX
+	rd_root.rotation.x = clampf(rd_root.rotation.x + delta.y * ORBIT_PER_PX, -PITCH_MAX, PITCH_MAX)
+
+
 func frame() -> void:
-	var bounds: AABB = creature.body.visible_bounds()
+	var bounds: AABB = rd_bounds()
 	var mid: Vector3 = bounds.get_center()
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
 	# (vs1) The retired framing: the solid's larger extent is DIAL_FILL of the

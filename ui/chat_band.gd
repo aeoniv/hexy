@@ -1,42 +1,45 @@
 extends Control
-## THE CHAT BAND (ui1): the chat is the chat, always. One stream of bubbles
-## (ui/chat/chat_room.gd, screen_model chat_view) in two sizes:
-##   collapsed  the default, under the rings: the newest bubbles and Hexy's
-##              chips, scrolling; the rest of the screen's height is its
-##   expanded   the chat as its own state (ch2): from the dials down
-## A short hexagon-ended grip on the band's top edge: a tap opens (collapsed)
-## or closes (expanded); a swipe up at the newest bubble opens too. At the
-## bottom the entry: a hexagon-ended band (the bubbles' shape), no
-## placeholder words, the keyboard rising above it (the screen's placer); its
-## send handle a small hexagon, lit when there is text. A typed line goes to
-## the model's send() as before; while a card asks for a word (a name, ...)
-## the entry is that card's field: its text goes to the card and Enter
-## answers with the card's own first chip.
+## (ui1, hm1) THE CHAT, FLOATING (D120, D121): no sheet, no divider line, no
+## handle. The lines (ui/chat/chat_room.gd, screen_model chat_view) float
+## over the lower third of the field; at the bottom one text field, a
+## rounded rectangle with a thin outline and a small send mark (lit when
+## there is text). A drag up on the text field raises the history: the
+## lines as a scrolling list over the field ("chat_open", the model's
+## chat_open); a drag down on it, a drag down at the oldest line or a tap
+## off the lines lowers it ("chat_close"). Floating, the band takes a touch
+## only on the field, a line or a chip: the field under it keeps the rest.
+## A typed line goes to the model's send() as before; while a card asks for
+## a word (a name, ...) the field is that card's: its text goes to the card
+## and Enter answers with the card's own first chip.
 
 const Kit = preload("res://ui/kit.gd")
 const ChatRoom = preload("res://ui/chat/chat_room.gd")
-const HexHandle = preload("res://ui/hex_handle.gd")
-## The band's rows (CSS px): the grip strip on top, the sides, the gap, the entry, the bottom.
-const GRIP_H: float = 32.0
+## The band's rows (CSS px): the sides, the gap, the text field, the bottom.
 const PAD_SIDE: float = 12.0
 const PAD_BOTTOM: float = 8.0
 const GAP: float = 6.0
-## The entry: 48 dp, the touch minimum.
-const PROMPT_H: float = 48.0
-const SEND_W: float = 30.0
+## The text field: 44 dp high, its touch 48 dp.
+const PROMPT_H: float = 44.0
+const SEND_R: float = 11.0
+## A drag on the text field this far (CSS px) raises or lowers the history.
+const DRAG_PX: float = 24.0
+## The history's dim over the field (no edge: not a sheet).
+const DIM: Color = Color(0.008, 0.02, 0.043, 0.72)
 
 var on_gesture: Callable = Callable()
 var u: float = 1.0
 var room: Control
-## Expanded: the chat as its own state.
+## The history raised (the model's chat_open).
 var open: bool = false
 var line: Dictionary = {}
-## The card bubble whose field the entry is now ("" none) and that card's answer chip.
+## The card line whose field the text field is now ("" none) and that card's answer chip.
 var field_id: String = ""
 var field_label: String = ""
 
 var prompt: LineEdit
 var send_button: Button
+## Where a press on the text field began (INF none): a drag up raises, down lowers.
+var _drag_from: Vector2 = Vector2.INF
 
 
 func _init() -> void:
@@ -59,7 +62,9 @@ func _init() -> void:
 	prompt.gui_input.connect(func(e: InputEvent):
 		if e is InputEventKey and (e as InputEventKey).pressed and (e as InputEventKey).keycode in [KEY_ENTER, KEY_KP_ENTER]:
 			_send()
-			prompt.accept_event())
+			prompt.accept_event()
+		else:
+			_field_drag(e))
 	prompt.focus_entered.connect(func():
 		queue_redraw()
 		_emit("editing", null))
@@ -90,20 +95,19 @@ func _style() -> void:
 	prompt.add_theme_color_override("caret_color", Kit.ACCENT)
 
 
-## The grip strip on the band's top edge.
-func grip_rect() -> Rect2:
-	return Rect2(Vector2.ZERO, Vector2(size.x, GRIP_H * u))
-
-
 func prompt_rect() -> Rect2:
-	var h: float = maxf(PROMPT_H * u, Kit.touch_px())
+	var h: float = PROMPT_H * u
 	return Rect2(Vector2(PAD_SIDE * u, size.y - PAD_BOTTOM * u - h), Vector2(size.x - 2.0 * PAD_SIDE * u, h))
 
 
-## The room: between the grip and the entry.
+## The text field's touch: its rect grown to the 48 dp target.
+func prompt_touch() -> Rect2:
+	return Kit.touch_rect(prompt_rect())
+
+
+## The lines: from the band's top to the text field.
 func room_rect() -> Rect2:
-	var top: float = GRIP_H * u
-	return Rect2(Vector2(0.0, top), Vector2(size.x, maxf(0.0, prompt_rect().position.y - GAP * u - top)))
+	return Rect2(Vector2.ZERO, Vector2(size.x, maxf(0.0, prompt_rect().position.y - GAP * u)))
 
 
 ## Lay the rows out at the band's size.
@@ -113,17 +117,16 @@ func layout(unit: float) -> void:
 	var sw: float = maxf(pr.size.y, Kit.touch_px())
 	send_button.size = Vector2(sw, sw)
 	send_button.position = Vector2(pr.end.x - sw, pr.get_center().y - sw / 2.0)
-	var k: float = pr.size.y * 0.5 * 0.57735
-	prompt.position = Vector2(pr.position.x + k + 6.0 * u, pr.position.y + 4.0 * u)
-	prompt.size = Vector2(maxf(0.0, send_button.position.x - prompt.position.x), pr.size.y - 8.0 * u)
-	prompt.add_theme_font_size_override("font_size", maxi(16, int(round(16.0 * u))))
+	prompt.position = Vector2(pr.position.x + 14.0 * u, pr.position.y + 2.0 * u)
+	prompt.size = Vector2(maxf(0.0, send_button.position.x - prompt.position.x), pr.size.y - 4.0 * u)
+	prompt.add_theme_font_size_override("font_size", maxi(14, int(round(15.0 * u))))
 	var rr: Rect2 = room_rect()
 	room.position = rr.position
 	room.size = rr.size
 	queue_redraw()
 
 
-## The stream as bubbles (`chat`: screen_model chat_view), collapsed or expanded.
+## The lines (`chat`: screen_model chat_view), floating or as the history.
 func show_view(p_line: Dictionary, chat: Dictionary) -> void:
 	show_line(p_line)
 	var was: bool = open
@@ -135,7 +138,7 @@ func show_view(p_line: Dictionary, chat: Dictionary) -> void:
 	room.call("show_view", chat, u)
 
 
-## The newest card bubble that asks for a word makes the entry its field.
+## The newest card line that asks for a word makes the text field its field.
 func _take_field(chat: Dictionary) -> void:
 	var id: String = ""
 	var label: String = ""
@@ -153,7 +156,7 @@ func _take_field(chat: Dictionary) -> void:
 		if id != "":
 			prompt.text = value
 		elif had:
-			prompt.text = ""  # the card answered or gone: its word leaves the entry
+			prompt.text = ""  # the card answered or gone: its word leaves the field
 		_sync_send()
 	field_label = label
 
@@ -163,7 +166,7 @@ func editing() -> bool:
 	return prompt.has_focus()
 
 
-## The model's line (only its "answering" is read: the entry dims while Hexy answers).
+## The model's line (only its "answering" is read: the field dims while Hexy answers).
 func show_line(p_line: Dictionary) -> void:
 	line = p_line
 	queue_redraw()
@@ -174,17 +177,17 @@ func focus_prompt() -> void:
 		prompt.grab_focus()
 
 
-## A card wants its word: the entry is its field.
+## A card wants its word: the text field is its field.
 func focus_field() -> void:
 	focus_prompt()
 
 
-## The entry's text now (the card's field reads it).
+## The text field's text now (the card's field reads it).
 func field_text() -> String:
 	return prompt.text
 
 
-## The send handle lights when there is text.
+## The send mark lights when there is text.
 func send_lit() -> bool:
 	return not send_button.disabled
 
@@ -206,9 +209,9 @@ func _send() -> void:
 	_emit("send", t)
 
 
-## (ui1) Empty the entry and the keyboard's own copy of it: an Android IME
-## keeps its composing text, which came back on the next send
-## ("hellolater..."); dropping focus and taking it again resets it.
+## (ui1) Empty the field and the keyboard's own copy of it: an Android IME
+## keeps its composing text, which came back on the next send; dropping
+## focus and taking it again resets it.
 func _clear() -> void:
 	prompt.clear()
 	prompt.caret_column = 0
@@ -219,42 +222,57 @@ func _clear() -> void:
 	_emit("typing", 0)
 
 
-## (ui1) Where a press on the grip began (INF none): a tap toggles, a drag
-## down collapses, a drag up expands.
-var _grip_from: Vector2 = Vector2.INF
+## (hm1) A press and its release on the text field (the field's own
+## coordinates): a drag up raises the history, a drag down lowers it.
+func _field_drag(e: InputEvent) -> void:
+	var down: Variant = null
+	var at: Vector2 = Vector2.ZERO
+	if e is InputEventScreenTouch:
+		down = (e as InputEventScreenTouch).pressed
+		at = (e as InputEventScreenTouch).position
+	elif e is InputEventMouseButton and (e as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		down = (e as InputEventMouseButton).pressed
+		at = (e as InputEventMouseButton).position
+	if down == null:
+		return
+	field_drag(bool(down), at + prompt.position)
+
+
+## The test seam: a press (`down`) or release at `p` (the band's px) on the text field.
+func field_drag(down: bool, p: Vector2) -> void:
+	if down:
+		_drag_from = p
+		return
+	if not _drag_from.is_finite():
+		return
+	var dy: float = p.y - _drag_from.y
+	_drag_from = Vector2.INF
+	if dy < -DRAG_PX * u:
+		prompt.release_focus()
+		_emit("chat_open", null)
+	elif dy > DRAG_PX * u and open:
+		prompt.release_focus()
+		_emit("chat_close", null)
+
+
+## (hm1) Floating, the band itself takes a touch only on the text field (the
+## room takes its lines and chips); with the history raised it takes all.
+func _has_point(p: Vector2) -> bool:
+	if not Rect2(Vector2.ZERO, size).has_point(p):
+		return false
+	return open or prompt_touch().has_point(p)
 
 
 func _gui_input(event: InputEvent) -> void:
-	if event is InputEventScreenTouch:
-		var t: InputEventScreenTouch = event
-		_grip(t.pressed, t.position)
-	elif event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
-		_grip((event as InputEventMouseButton).pressed, event.position)
-
-
-func _grip(down: bool, p: Vector2) -> void:
-	if down:
-		_grip_from = p if grip_touch().has_point(p) else Vector2.INF
-		if _grip_from.is_finite():
-			accept_event()
-		return
-	if not _grip_from.is_finite():
-		return
-	var dy: float = p.y - _grip_from.y
-	_grip_from = Vector2.INF
-	accept_event()
-	if dy > 24.0 * u:
-		_emit("chat_close", null)
-	elif dy < -24.0 * u:
-		_emit("chat_open", null)
-	else:
-		_emit("chat_close" if open else "chat_open", null)
-
-
-## The grip's touch strip: the band's whole width, GRIP_H high (the room
-## starts under it, so it never takes the room's touches).
-func grip_touch() -> Rect2:
-	return grip_rect()
+	# A touch the band itself took: on the text field's margin, a drag; with
+	# the history raised, a tap off the lines (the room's own) lowers it.
+	if event is InputEventMouseButton and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT:
+		var mb: InputEventMouseButton = event
+		if prompt_touch().has_point(mb.position) or _drag_from.is_finite():
+			field_drag(mb.pressed, mb.position)
+		elif open and not mb.pressed:
+			_emit("chat_close", null)
+		accept_event()
 
 
 func _emit(kind: String, arg: Variant) -> void:
@@ -263,22 +281,26 @@ func _emit(kind: String, arg: Variant) -> void:
 
 
 func _draw() -> void:
-	# The grip: a short hexagon-ended band on the top edge.
-	var g: Rect2 = grip_rect()
-	var gw: float = 56.0 * u
-	var gr: Rect2 = Rect2(Vector2(g.get_center().x - gw / 2.0, g.get_center().y - 3.0 * u), Vector2(gw, 6.0 * u))
-	draw_colored_polygon(ChatRoom.band(gr, 4.0 * u), Color(Kit.ACCENT, 0.85 if open else 0.6))
-	# The entry.
+	if open:
+		draw_rect(Rect2(Vector2.ZERO, size), DIM, true)
+	# The text field: a rounded rectangle, a thin outline, no fill.
 	var pr: Rect2 = prompt_rect()
 	var focused: bool = prompt.has_focus()
 	var dim: float = 0.35 if bool(line.get("answering", false)) else 1.0
-	var pts: PackedVector2Array = ChatRoom.band(pr, pr.size.y * 0.5 * 0.57735)
-	draw_colored_polygon(pts, Color(Kit.FACE_ACTIVE, 0.92) if focused else Color(Kit.FACE_ACTIVE, 0.7))
-	Kit.outline(self, pts, Color(Kit.ACCENT, (0.8 if focused else 0.3) * dim), maxf(1.0, u))
-	# The send handle: a small hexagon, lit when there is text.
+	var pts: PackedVector2Array = ChatRoom.rounded(pr, pr.size.y / 2.0, 6)
+	draw_colored_polygon(pts, Color(Kit.BG_OUT, 0.55))
+	var closed: PackedVector2Array = pts.duplicate()
+	closed.append(pts[0])
+	draw_polyline(closed, Color(Kit.ACCENT, (0.7 if focused else 0.35) * dim), maxf(0.75, 0.75 * u), true)
+	# The send mark: a small circle with an arrow up, lit when there is text.
 	var c: Vector2 = send_button.position + send_button.size / 2.0
-	var hp: PackedVector2Array = HexHandle.shape(c, SEND_W * u, SEND_W * u * 0.866)
+	var r: float = SEND_R * u
+	var col: Color = Color(Kit.ACCENT, dim) if send_lit() else Color(Kit.ACCENT, 0.3)
 	if send_lit():
-		draw_colored_polygon(hp, Color(Kit.ACCENT, dim))
+		draw_circle(c, r, col)
 	else:
-		Kit.outline(self, hp, Color(Kit.ACCENT, 0.3), maxf(1.0, u))
+		draw_arc(c, r, 0.0, TAU, 24, col, maxf(0.75, 0.75 * u), true)
+	var ink: Color = Kit.BG_OUT if send_lit() else col
+	var a: float = r * 0.5
+	draw_line(c + Vector2(0, a), c + Vector2(0, -a), ink, maxf(1.0, 1.5 * u), true)
+	draw_polyline(PackedVector2Array([c + Vector2(-a * 0.75, -a * 0.2), c + Vector2(0, -a), c + Vector2(a * 0.75, -a * 0.2)]), ink, maxf(1.0, 1.5 * u), true)

@@ -282,7 +282,7 @@ func _initialize() -> void:
 	# -- vs1: the retired size, the scrub and the orbit -------------------
 	var field := Rect2(100, 100, 400, 400)
 	stage.show_in(Vector2(600, 600), field, true)
-	var bounds: AABB = b.visible_bounds()
+	var bounds: AABB = stage.rd_bounds()  # (hm1) home's body is the RD humanoid
 	var z: float = stage.camera.position.z - bounds.end.z  # the framing's near plane (stage.frame)
 	var px_per_m: float = 600.0 / (2.0 * tan(deg_to_rad(stage.camera.fov) * 0.5) * z)
 	var extent: float = maxf(bounds.size.x, bounds.size.y) * px_per_m

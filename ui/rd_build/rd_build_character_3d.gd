@@ -849,7 +849,50 @@ func _update_shell_visibility() -> void:
 	for part_name in shell_mesh_instances.keys():
 		var mi = shell_mesh_instances[part_name]
 		if mi is MeshInstance3D:
-			mi.visible = crystal_shell_visible and is_cell_grown(part_name)
+			if light_gate:
+				# (hm1) every cell present; one not grown yet is dimmed.
+				mi.visible = crystal_shell_visible
+				var fade: float = 0.0 if is_cell_grown(part_name) else UNGROWN_FADE
+				(mi as MeshInstance3D).transparency = fade
+				for edge in (mi as Node).get_children():
+					if edge is GeometryInstance3D:
+						(edge as GeometryInstance3D).transparency = fade
+			else:
+				mi.visible = crystal_shell_visible and is_cell_grown(part_name)
+
+
+# --- (hm1) entry points for home (scripts/creature/stage.gd); the sheet never sets them ---
+
+## (hm1) On: the growth gates each cell's light, never its presence (home's body).
+var light_gate: bool = false:
+	set(v):
+		light_gate = v
+		_update_shell_visibility()
+## (hm1) How faded a cell not yet grown is under the light gate.
+const UNGROWN_FADE: float = 0.7
+
+
+## (hm1) The pose the drive asks for; the same pose again keeps its time.
+func pose(s: State) -> void:
+	if s != current_state:
+		current_state = s
+
+
+## (hm1) The cells lit now (under the light gate) and drawn now.
+func cells_lit() -> int:
+	var n: int = 0
+	for part_name in shell_mesh_instances.keys():
+		if is_cell_grown(part_name):
+			n += 1
+	return n
+
+
+func cells_drawn() -> int:
+	var n: int = 0
+	for mi in shell_mesh_instances.values():
+		if mi is MeshInstance3D and (mi as MeshInstance3D).visible:
+			n += 1
+	return n
 
 func _update_tensegrity_visibility() -> void:
 	for part_name in tensegrity_joints.keys():

@@ -51,17 +51,16 @@ func run() -> void:
 			shown += 1
 	check(shown == 3 and stage.creature.body.brain.tips.size() == 12,
 		"01 at phase 1 (hatchling): three rhombic cells lit, the 12-tip icosahedron brain inside the head (%d cells)" % shown)
-	stage.creature.breath = 0.94
-	stage.creature.liveliness = 0.0
-	stage.creature.scale = Vector3.ONE
-	var rest: Vector2 = _top(stage)
+	# (hm1) Home shows the RD humanoid: its head breathes at rest (IDLE).
+	var head: Node3D = stage.rd.node_head
+	var rest: Vector2 = stage.camera.unproject_position(head.global_position)
 	var most: float = 0.0
 	for i in range(60 * 12):
-		stage.creature._process(1.0 / 60.0)
-		most = maxf(most, _top(stage).distance_to(rest))
+		stage.rd._process(1.0 / 60.0)
+		most = maxf(most, stage.camera.unproject_position(head.global_position).distance_to(rest))
 	var mm: float = most / A22_PX_PER_MM
-	check(is_equal_approx(stage.creature.liveliness, 0.0) and mm >= 1.0,
-		"at rest (liveliness 0, dwell 0.94) the head's top moves %.2f mm on the A22 over 12 s (>= 1 mm)" % mm)
+	check(stage.rd.current_state == 0 and mm >= 1.0,
+		"hm1: at rest (IDLE) the humanoid's head moves %.2f mm on the A22 over 12 s (>= 1 mm)" % mm)
 	stage.creature.breath = null
 	stage.creature._process(1.0 / 60.0)
 	check(stage.creature.scale == Vector3.ONE, "no dwell: no swell")

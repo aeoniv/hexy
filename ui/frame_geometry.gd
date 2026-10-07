@@ -28,7 +28,7 @@ const CHORD_DEPTH: float = 24.0
 const CLEAR: float = 5.0
 ## The phone's border and its two bands (interface.css: --band 176, padding-top 88).
 const BORDER: float = 1.0
-const DIALS_BAND: float = 88.0
+const DIALS_BAND: float = 72.0  # (hm1) two 56 dp dials: 6 + 4 + 56 + 6
 const CHAT_BAND: float = 176.0
 ## The longest step of a drawn arc (a polyline stands in for an svg arc).
 const ARC_STEP_PX: float = 3.0

@@ -77,6 +77,7 @@ func _run() -> void:
 	_forget_greeting()
 	_together_bubbles()
 	_bg2_rest()
+	_hm1_floating()
 	quit(1 if failed else 0)
 
 
@@ -107,15 +108,15 @@ func _open_and_back() -> void:
 	check(not m.chat_open and s.cube.visible and s.chat.room.visible and s.chat.room.collapsed, "a launch with a journal: the faces, the chat collapsed under them")
 	s.gesture("chat_line", null)
 	check(m.chat_open and s.chat.room.visible and not s.chat.room.collapsed, "a tap on the chat's grip opens the chat")
-	check(not s.cube.visible, "the rings and the creature do not draw in the chat")
+	check(s.cube.visible, "(hm1) the history rises over the field: the rings and the creature stay under it")
 	# The screen's draw list in the chat: the three dials and the chat, no scene (rings, creature), no panel.
 	var drawn: Array = s.get_children().filter(func(c): return c.visible).map(func(c): return String(c.name))
-	check(drawn == ["Dials", "Chat"] or (drawn.has("Dials") and drawn.has("Chat") and drawn.size() == 2), "the screen draws the dials and the chat only: %s" % str(drawn))
+	check(drawn.has("Dials") and drawn.has("Chat") and drawn.has("Scene") and not drawn.has("Out"), "(hm1) the screen draws the dials, the field and the chat over it: %s" % str(drawn))
 	check(s.dials.size.y > 0.0 and s.dials.position.y == 0.0 and (s.dials.call("centre", 0) as Vector2).y < s.chat.position.y
 		and (s.dials.call("centre", 2) as Vector2).y < s.chat.position.y, "the three dials stand above the chat")
 	check(is_equal_approx(s.chat.position.y, s.dials.size.y) and is_equal_approx(s.chat.position.y + s.chat.size.y, s.size.y),
 		"the chat fills the screen under the dials (%s, %s)" % [s.chat.position, s.chat.size])
-	check(s.chat.prompt_rect().size.y >= 48.0 and s.chat.prompt_rect().end.y <= s.chat.size.y, "the entry at the bottom, thumb-sized")
+	check(s.chat.prompt_touch().size.y >= 48.0 and s.chat.prompt_rect().end.y <= s.chat.size.y, "the text field at the bottom, its touch 48 dp")
 	# Words: the person's and Hexy's.
 	for i in range(14):
 		s.gesture("send", "line %d is a long sentence that has to wrap across the bubble's width to stay readable" % i)
@@ -135,7 +136,7 @@ func _open_and_back() -> void:
 	check(not me.is_empty() and not hexy.is_empty(), "both sides speak")
 	check(me.all(func(b): return b.rect.get_center().x > room.size.x / 2.0) and hexy.all(func(b): return b.rect.get_center().x < room.size.x / 2.0),
 		"the person's on the right, Hexy's on the left")
-	check(room.font_px() >= 16, "readable: %d px at 412 wide" % room.font_px())
+	check(room.font_px() >= 14, "(hm1) readable: %d px (14 sp) at 412 wide" % room.font_px())
 	check(shown.all(func(b): return b.rect.position.x >= 0.0 and b.rect.end.x <= room.size.x + 0.5), "bubbles wrap inside the room")
 	check(me.any(func(b): return b.lines.size() >= 2), "a long line wraps to more rows")
 	check(absf(shown.back().rect.end.y - room.size.y) < 1.0 and shown.back().rect.end.y > shown.front().rect.end.y, "newest at the bottom")
@@ -143,11 +144,13 @@ func _open_and_back() -> void:
 	check(texts.all(func(t): return not t.contains("said:") and not t.contains("card:") and not t.begins_with("Hexy · ") and not t.contains("{")),
 		"no raw key, no id, no stamp in a bubble")
 	# A drag scrolls back; a flick goes on by itself.
+	room.size = Vector2(room.size.x, 160.0)  # more lines than the room holds
+	room.show_view(room.view, room.u)
 	var before: float = room.back
-	_drag(room, Vector2(100, 200), Vector2(100, 420))
+	_drag(room, Vector2(100, 20), Vector2(100, 100))
 	check(room.back > before, "a drag down shows older bubbles (%f -> %f)" % [before, room.back])
 	room.back = 0.0
-	_drag(room, Vector2(100, 200), Vector2(100, 260))
+	_drag(room, Vector2(100, 20), Vector2(100, 60))
 	var flung: float = room.back
 	var v: float = room.velocity
 	room._process(0.1)
@@ -197,7 +200,7 @@ func _ui1_collapsed() -> void:
 	check(s.chat.get_children().map(func(c): return String(c.name)) == ["Room", "Prompt", "Send"], "the band holds the room and the entry only: %s" % str(s.chat.get_children().map(func(c): return String(c.name))))
 	var inside: Array = room.bubbles().filter(func(b): return b.rect.position.y >= -0.5 and b.rect.end.y <= room.size.y + 0.5)
 	check(inside.size() >= 2, "collapsed: at least the last two bubbles show (%d)" % inside.size())
-	check(s.chat.prompt.placeholder_text == "" and s.chat.prompt_rect().size.y >= 48.0, "the entry: no placeholder words, 48 dp")
+	check(s.chat.prompt.placeholder_text == "" and s.chat.prompt_touch().size.y >= 48.0, "the text field: no placeholder words, 48 dp touch")
 	check(not s.chat.send_lit(), "the send handle dim with no text")
 	s.chat.prompt.text = "hello there"
 	s.chat.prompt.text_changed.emit("hello there")
@@ -216,10 +219,14 @@ func _ui1_collapsed() -> void:
 	check(prompts == ["hello there", "later"], "(qa1 a, b) Enter sends, and each send carries only its own words (%s)" % str(prompts))
 	check(s.chat.prompt.text == "", "(qa1 b) empty again after Enter")
 	s.refresh(1200)
-	_drag_band(s.chat, Vector2(s.chat.size.x / 2.0, 6.0), Vector2(s.chat.size.x / 2.0, 90.0))
-	check(not m.chat_open and s.chat.room.collapsed, "(qa1 c) a drag down on the grip collapses the chat")
-	_drag_band(s.chat, Vector2(s.chat.size.x / 2.0, 20.0), Vector2(s.chat.size.x / 2.0, -60.0))
-	check(m.chat_open, "(qa1 c) a drag up on the grip expands it")
+	var pc: Vector2 = s.chat.prompt_rect().get_center()
+	_drag_band(s.chat, pc, pc + Vector2(0, -90.0))
+	check(m.chat_open and not s.chat.room.collapsed, "(hm1) a drag up on the text field raises the history")
+	pc = s.chat.prompt_rect().get_center()
+	_drag_band(s.chat, pc, pc + Vector2(0, 90.0))
+	check(not m.chat_open and s.chat.room.collapsed, "(hm1) a drag down on the text field lowers it")
+	check(s.chat.get_children().all(func(c): return not String(c.name).to_lower().contains("grip")) and not FileAccess.get_file_as_string("res://ui/chat_band.gd").contains("grip_rect"),
+		"(hm1) no handle, no sheet")
 	m.close_chat(1300)
 	s.refresh(1300)
 	# (qa1 e) A dial: the first tap opens it and says its reading once; the second closes it, silent.
@@ -232,10 +239,10 @@ func _ui1_collapsed() -> void:
 	check(m.dial_shown_now(Clock.now_ms()) == -1 and said_world.call() == nb + 1, "(qa1 e) the second tap closes it, no second line")
 	m.open_chat(1500)
 	s.refresh(1500)
-	_tap(s.chat, Vector2(s.chat.size.x / 2.0, 4.0))
-	check(not m.chat_open and s.chat.room.collapsed, "a tap on the grip collapses it")
-	_tap(s.chat, Vector2(s.chat.size.x / 2.0, 4.0))
-	check(m.chat_open and not s.chat.room.collapsed, "a tap on the grip expands it")
+	_tap(s.chat.room, Vector2(s.chat.room.size.x - 4.0, 4.0))
+	check(not m.chat_open and s.chat.room.collapsed, "(hm1) a tap off the lines lowers the history")
+	check(not s.chat._has_point(Vector2(s.chat.size.x / 2.0, 4.0)) and not s.chat.room._has_point(Vector2(s.chat.room.size.x - 4.0, 4.0)),
+		"(hm1) floating, a touch off the lines and the field passes to the field under it")
 	m.close_chat(2000)
 	s.refresh(2000)
 	_drag(s.chat.room, Vector2(200, 120), Vector2(200, 20))
@@ -311,7 +318,7 @@ func _first_minute() -> void:
 				allow.append(c)
 	check(allow.size() == 1 and allow[0].live, "Allow all is offered as a chip")
 	var hit: Array = s.chat.room.chips().filter(func(c): return c.label == "Allow all")
-	check(not hit.is_empty() and hit[0].rect.size.y >= 44.0, "the chip is drawn, thumb-sized")
+	check(not hit.is_empty() and is_equal_approx(hit[0].rect.size.y, 28.0) and hit[0].touch.size.y >= 48.0, "(hm1) the chip is a 28 dp pill, its touch 48 dp")
 	_tap(s.chat.room, hit[0].rect.get_center())
 	check(backend.calls.any(func(c): return c[0] == "allow_all"), "the chip asks through the act allow_all")
 	check(not m.chat_open and s.cube.visible, "then the creature explores: the scene stays")
@@ -590,6 +597,43 @@ func _labels(m, now: int) -> Array:
 			if c.live:
 				out.append(String(c.label))
 	return out
+
+
+## (hm1) The floating lines: the last three, plain rounded, a line fading
+## 20 s after the next arrives unless it holds a live chip; the other
+## person's line in its own colour with the sender under it.
+func _hm1_floating() -> void:
+	var Room: GDScript = load("res://ui/chat/chat_room.gd")
+	var room: Control = Room.new()
+	room.size = Vector2(412, 400)
+	room.now_override = 0
+	var bs: Array = []
+	for i in range(5):
+		bs.append({"id": "said:%d" % i, "side": "me" if i == 1 else "hexy", "text": "line %d" % i, "sub": [], "chips": []})
+	bs[0]["chips"] = [{"id": "drop|x|go", "label": "go", "live": true}]
+	bs[3]["them"] = true
+	bs[3]["sub"] = ["a Hexy near"]
+	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
+	var shown: Array = room.bubbles()
+	check(shown.size() == 3 and shown.map(func(b): return b.id) == ["said:2", "said:3", "said:4"], "(hm1) floating: the last three lines (%s)" % str(shown.map(func(b): return b.id)))
+	check(shown[1].them and shown[1].rect.get_center().x < 206.0 and String(room._rows[1].subs[0]) == "a Hexy near" and room._rows[1].colour == Room.THEM,
+		"(hm1) the other person's line: left, its own colour, the sender under it")
+	check(room.font_px() == 14 and Room.RADIUS == 10.0 and Room.FILL_A <= 0.12 and Room.OUTLINE == 0.5, "(hm1) plain rounded lines: radius 10, 12% fill, 0.5 outline, 14 sp")
+	room.now_override = 19_000
+	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
+	check(room.bubbles().size() == 3, "(hm1) at 19 s every line still shows")
+	room.now_override = 20_500
+	room.show_view({"open": false, "typing": false, "bubbles": bs}, 1.0)
+	var ids: Array = room.bubbles().map(func(b): return b.id)
+	check(ids == ["said:0", "said:4"], "(hm1) 20 s after the next arrived a line is gone; the line with an un-acted chip stays (%s)" % str(ids))
+	check(room.chips().size() == 1 and is_equal_approx(room.chips()[0].rect.size.y, 28.0), "(hm1) its chip a 28 dp pill under it")
+	room.show_view({"open": true, "typing": false, "bubbles": bs}, 1.0)
+	room.collapsed = false
+	room.show_view({"open": true, "typing": false, "bubbles": bs}, 1.0)
+	check(room.bubbles().size() == 5, "(hm1) the history shows every line")
+	var src: String = FileAccess.get_file_as_string("res://ui/chat/chat_room.gd") + FileAccess.get_file_as_string("res://ui/chat_band.gd")
+	check(not src.contains("HexHandle") and not src.contains("static func band("), "(hm1) no hexagon bubble, chip or field left")
+	room.free()
 
 
 func _tap(target: Control, at: Vector2) -> void:
