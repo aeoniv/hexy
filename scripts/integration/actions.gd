@@ -150,6 +150,8 @@ const IDS: PackedStringArray = [
 	"act_start", "act_join", "act_leave", "act_stop",
 	# (ad2) an add-on from a file and from a Hexy near
 	"addon_install_file", "addon_request", "addon_install_accept",
+	# (mc1) the chat together with a Hexy near
+	"together_chat",
 ]
 
 const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
@@ -297,6 +299,8 @@ func _init(p_ring: Object) -> void:
 			corners = CornersScript.born(doc.corners, false)
 		if (doc.get("habit_days") is int or doc.get("habit_days") is float) and int(doc.habit_days) >= 1 and int(doc.habit_days) <= 8:
 			habit_days = int(doc.habit_days)
+		if doc.get("auto_chat") is bool:
+			auto_chat = bool(doc.auto_chat)
 		if doc.get("previous_act_day") is int or doc.get("previous_act_day") is float:
 			_previous_act_day = int(doc.previous_act_day)
 		if doc.get("line_was_open") is Array and (doc.line_was_open as Array).size() == 6:
@@ -380,7 +384,7 @@ func card_answered(id: String = "") -> void:
 func _save_corners() -> void:
 	SafeWriteScript.write_json(_corners_path, {"v": 1, "corners": corners,
 		"previous_act_day": _previous_act_day, "line_was_open": _line_was_open, "line_closed": _line_closed,
-		"habit_days": habit_days})
+		"habit_days": habit_days, "auto_chat": auto_chat})
 
 func _corner(next: Array) -> void:
 	if next != corners:
@@ -1678,6 +1682,13 @@ func _voice_say(text: String, kind: String) -> void:
 # -- settings, leave, the needs -----------------------------------------------------
 
 func _setting_set(key: String, value: Variant) -> Dictionary:
+	if key == AUTO_CHAT_KEY:
+		# (mc1) 08's per-act switch for the chat together, kept with the corners.
+		if not value is bool:
+			return {"ok": false, "reason": "%s is on or off" % AUTO_CHAT_KEY}
+		auto_chat = bool(value)
+		_save_corners()
+		return {"ok": true, "reason": "%s = %s" % [key, str(auto_chat)], "key": key, "value": auto_chat}
 	if key == "k":
 		if not (value is int or value is float) or float(value) != floorf(float(value)) or int(value) < 1 or int(value) > 8:
 			return {"ok": false, "reason": "habit days is 1 to 8"}
@@ -1698,6 +1709,9 @@ func _setting_set(key: String, value: Variant) -> Dictionary:
 
 
 func _leave() -> Dictionary:
+	if _tc_peer != "":
+		# (mc1) While a chat together runs, leave ends it (both sides hear it).
+		return _together_chat_end(true, LEAVE_SAID)
 	_stop_sound_skills()
 	var r: Object = ring()
 	if r == null:
@@ -2026,6 +2040,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return r.mesh.answer(String(args.get("event", "")), "refused") if r != null else {"ok": false, "reason": "the ring is gone"}
 		"leave":
 			return _leave()
+		"together_chat":
+			return _together_chat_act(args)
 		"open_settings":
 			return _open_settings()
 	return {"ok": false, "reason": "not built: %s" % id}
@@ -2050,7 +2066,7 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 func _close_exchanges() -> void:
 	var r: Object = ring()
 	if r != null:
-		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped]:
+		for sig: Signal in [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped, r.mesh.chat_heard]:
 			for connection: Dictionary in sig.get_connections():
 				var callback: Callable = connection.callable
 				if callback.get_object() in [self, wallet_exchange, skill_exchange]:
@@ -2139,6 +2155,7 @@ func _wire_exchanges() -> void:
 	skill_exchange.ended.connect(_exchange_ended)
 	r.mesh.linked.connect(_history_linked)
 	r.mesh.history_heard.connect(_history_heard)
+	r.mesh.chat_heard.connect(_together_chat_heard)
 
 func _exchange_compatible(rec: Dictionary) -> bool:
 	var mb: Object = practice.skills._engine(int(rec.get("channels", 0)))
@@ -2426,3 +2443,194 @@ func exchange_view() -> Variant:
 			_exchange_ended(String(_exchange.peer), String(_exchange.name), "transfer expired")
 	return _exchange.duplicate(true)
 # (wire-a end)
+
+
+# -- (mc1) THE MEETING AND THE CHAT TOGETHER (D106, D108, D109) -----------------
+## When the tick first shows a Hexy near (a peer linked directly, on the tick
+## now: the mesh keeps a row only while it hears it) and no act together runs,
+## Hexy asks once "A Hexy near. Together?" with the chip together_chat; the
+## creature leans toward that Hexy's bearing (together_chat.bearing, the angle
+## 05's glance draws it at: Connect.marks). Asked once per Hexy per hour: a
+## relink inside the hour does not ask again; no tap is "no". With 08's switch
+## auto.chat on (the default), the chat opens on its own and the bubble says so. Two near: the
+## nearer first (fewest hops, then the most recently heard: near_s descending).
+## The chat together: each typed line goes to that one Hexy as a signed chat
+## message (Mesh.send_chat: text only, 1..280 characters, one a second) and
+## arrives on its left side under the name the person gave or "a Hexy near".
+## Hexy's own model is not asked while it runs and its answers never travel.
+## leave ends it on either side (an op message), and an unlink ends it.
+const ConnectScript = preload("res://scripts/integration/model/connect.gd")
+const AUTO_CHAT_KEY: String = "auto.chat"
+const ASK_SAID: String = "A Hexy near. Together?"
+const AUTO_SAID: String = "A Hexy near. We can talk."
+const OPEN_SAID: String = "Our chat together is open."
+const LEAVE_SAID: String = "You left the chat together."
+const LEFT_SAID: String = "The other Hexy left the chat together."
+const GONE_SAID: String = "The Hexy left. The chat together ended."
+const ASK_AGAIN_MS: int = 3_600_000
+const TC_LINES_MAX: int = 64
+## 08's switch: the chat together opens on its own (on by default, the owner; off: on a tap).
+var auto_chat: bool = true
+var _tc_peer: String = ""       # the Hexy of the chat running ("" none)
+var _tc_since_ms: int = -1
+var _tc_ask_peer: String = ""   # the Hexy asked about, while the ask stands
+var _tc_asked: Dictionary = {}  # peer -> the ring's ms it was last asked about
+var _tc_lines: Array = []       # [{n, side: "them" | "me" | "hexy", text, who?}]
+var _tc_n: int = 0
+var _tc_near: Array = []        # the near rows of the last tick, nearest first
+var _tc_now_ms: int = 0
+
+
+## The Hexys near now, nearest first: linked directly on this tick.
+static func _near_rows(tick: Dictionary) -> Array:
+	var out: Array = []
+	if tick.get("peers") is Array:
+		for p: Variant in tick.peers:
+			if p is Dictionary and bool((p as Dictionary).get("linked", false)) and bool((p as Dictionary).get("direct", false)):
+				out.append(p)
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+		if int(a.get("hops", 1)) != int(b.get("hops", 1)):
+			return int(a.get("hops", 1)) < int(b.get("hops", 1))
+		return float(a.get("near_s", 0.0)) > float(b.get("near_s", 0.0)))
+	return out
+
+
+func _tc_row(id: String) -> Dictionary:
+	for p: Dictionary in _tc_near:
+		if String(p.get("id", "")) == id:
+			return p
+	return {}
+
+
+## The name a person reads (ix4's road): the name the person gave, else "a Hexy near".
+static func _tc_name(p: Dictionary) -> String:
+	var n: String = String(p.get("name", ""))
+	return n if n != "" and not n.begins_with("hexy-") else "a Hexy near"
+
+
+func _tc_say(side: String, text: String, who: String = "") -> void:
+	_tc_n += 1
+	var line: Dictionary = {"n": _tc_n, "side": side, "text": text}
+	if who != "":
+		line["who"] = who
+	_tc_lines.append(line)
+	if _tc_lines.size() > TC_LINES_MAX:
+		_tc_lines = _tc_lines.slice(_tc_lines.size() - TC_LINES_MAX)
+
+
+func _tc_act_together(tick: Dictionary) -> bool:
+	var t: Variant = tick.get("together")
+	return t is Dictionary and not (String((t as Dictionary).get("phase", "")) in ["", "ended", "idle"])
+
+
+## The tick's key together_chat: null with no Hexy asked about, no chat and
+## nothing said yet; else {peer (the name a person reads, null when gone),
+## since_ms (null unless the chat runs), asking, bearing (degrees, the glance's
+## angle; null when not drawn), lines}.
+func together_chat_tick(tick: Dictionary, now_ms: int) -> Variant:
+	_tc_now_ms = now_ms
+	_tc_near = _near_rows(tick)
+	if _tc_peer != "" and _tc_row(_tc_peer).is_empty():
+		_together_chat_end(false, GONE_SAID)
+	if _tc_ask_peer != "" and _tc_row(_tc_ask_peer).is_empty():
+		_tc_ask_peer = ""  # the Hexy left: its chip dims
+	if _tc_peer == "" and _tc_ask_peer == "" and not _tc_act_together(tick):
+		for p: Dictionary in _tc_near:
+			var id: String = String(p.get("id", ""))
+			if _tc_asked.has(id) and now_ms - int(_tc_asked[id]) < ASK_AGAIN_MS:
+				continue
+			_tc_asked[id] = now_ms
+			if auto_chat:
+				_together_chat_open(id, AUTO_SAID, true)
+			else:
+				_tc_ask_peer = id
+				_tc_say("hexy", ASK_SAID)
+			break
+	var who: String = _tc_peer if _tc_peer != "" else _tc_ask_peer
+	if who == "" and _tc_lines.is_empty():
+		return null
+	var row: Dictionary = _tc_row(who)
+	var bearing: Variant = null
+	if not row.is_empty():
+		for mk: Dictionary in ConnectScript.marks(_tc_near):
+			if String(mk["id"]) == who:
+				bearing = float(mk["angle"])
+	return {"peer": _tc_name(row) if not row.is_empty() else null,
+		"since_ms": _tc_since_ms if _tc_peer != "" else null,
+		"asking": _tc_ask_peer != "", "bearing": bearing, "lines": _tc_lines.duplicate(true)}
+
+
+func _together_chat_open(id: String, said: String, tell: bool) -> void:
+	_tc_peer = id
+	_tc_ask_peer = ""
+	_tc_since_ms = _tc_now_ms
+	_tc_asked[id] = _tc_now_ms
+	_tc_say("hexy", said)
+	if tell:
+		ring().mesh.send_chat(id, {"op": "open"})
+
+
+## The chip together_chat: with no text, open the chat with the Hexy asked
+## about (or the nearest); with {text}, send one line in the chat running.
+func _together_chat_act(args: Dictionary) -> Dictionary:
+	var r: Object = ring()
+	if r == null or not bool(r.mesh.started):
+		return {"ok": false, "reason": "no Hexy near"}
+	var text: String = String(args.get("text", "")).strip_edges()
+	if text != "":
+		if _tc_peer == "":
+			return {"ok": false, "reason": "no chat together"}
+		var why: String = String(r.mesh.send_chat(_tc_peer, {"text": text}))
+		if why != "":
+			return {"ok": false, "reason": why}
+		_tc_say("me", text)
+		return {"ok": true, "reason": ""}
+	if _tc_peer != "":
+		return {"ok": true, "reason": ""}
+	var id: String = _tc_ask_peer
+	if id == "" and not _tc_near.is_empty():
+		id = String((_tc_near[0] as Dictionary).get("id", ""))
+	if id == "" or _tc_row(id).is_empty():
+		return {"ok": false, "reason": "no Hexy near"}
+	_together_chat_open(id, OPEN_SAID, true)
+	return {"ok": true, "reason": ""}
+
+
+func _together_chat_end(tell: bool, said: String) -> Dictionary:
+	if _tc_peer == "":
+		return {"ok": false, "reason": "no chat together"}
+	if tell and ring() != null:
+		ring().mesh.send_chat(_tc_peer, {"op": "leave"})
+	_tc_peer = ""
+	_tc_since_ms = -1
+	_tc_say("hexy", said)
+	return {"ok": true, "reason": ""}
+
+
+## A checked chat message (Mesh.chat_heard): a line from the Hexy of the chat
+## running; "open" from a Hexy near opens it here too; "leave" ends it.
+func _together_chat_heard(id: String, msg: Dictionary) -> void:
+	if msg.has("op"):
+		if String(msg.op) == "open" and _tc_peer == "" and not _tc_row(id).is_empty():
+			# (mc1 fix) The other's tap opens it here only when this phone
+			# opens on its own (auto.chat) or already asked about that Hexy,
+			# and no act together runs; else Hexy asks with the together chip.
+			var last: Dictionary = ring().last_tick if ring() != null and ring().get("last_tick") is Dictionary else {}
+			if (auto_chat or _tc_ask_peer == id) and not _tc_act_together(last):
+				_together_chat_open(id, OPEN_SAID, false)
+			elif _tc_ask_peer != id:
+				_tc_ask_peer = id
+				_tc_asked[id] = _tc_now_ms
+				_tc_say("hexy", ASK_SAID)
+		elif String(msg.op) == "leave" and _tc_peer == id:
+			_together_chat_end(false, LEFT_SAID)
+		return
+	if _tc_peer != id:
+		print("chat line from a Hexy near outside a chat together dropped")
+		return
+	_tc_say("them", String(msg.text), _tc_name(_tc_row(id)))
+
+
+## Whether a chat together runs (the screen sends typed lines to it).
+func together_chat_running() -> bool:
+	return _tc_peer != ""

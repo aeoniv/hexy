@@ -47,6 +47,7 @@ extends RefCounted
 ## delivered or failed; finished exchanges past MAX_EVENTS are pruned.
 
 const WmnScript = preload("res://scripts/logic/mesh/wmn.gd")
+const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 
 # B11 room-clock and gathering facade block. pump() already ticks Wmn.
 func clock_for(id: String) -> Dictionary:
@@ -89,6 +90,15 @@ func gathering_company() -> Dictionary:
 signal linked(id: String)
 signal history_heard(id: String, items: Array)
 signal wallet_heard(id: String, msg: Dictionary)
+## (mc1) THE CHAT TOGETHER: one checked chat message from a Hexy linked
+## directly ({"text"} of 1..280 characters, or {"op": "open" | "leave"}).
+## Both ways a message that is not text only (Clean.allowance("chat", ...)),
+## or that comes less than CHAT_GAP_MS after the last one on that link, is
+## dropped: one log line, nothing heard, nothing sent.
+signal chat_heard(id: String, msg: Dictionary)
+const CHAT_GAP_MS: int = 1000
+var _chat_sent_ms: Dictionary = {}   # peer -> the ring's ms of the last line sent
+var _chat_heard_ms: Dictionary = {}  # peer -> the ring's ms of the last line heard
 ## The end of one pump(), on the ring's clock: the wallet exchange's retry rides on it.
 signal pumped(now_ms: int)
 
@@ -146,6 +156,7 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 	wmn.linked.connect(func(id: String) -> void: linked.emit(id))
 	wmn.history_heard.connect(func(id: String, items: Array) -> void: history_heard.emit(id, items))
 	wmn.wallet_heard.connect(func(id: String, msg: Dictionary) -> void: wallet_heard.emit(id, msg))
+	wmn.chat_heard.connect(_chat_take)
 	started = true
 	_why = ""
 	return {"ok": true, "reason": "in the mesh as '%s'" % display_name}
@@ -231,6 +242,37 @@ func send_history(to: String, items: Array) -> bool:
 
 func send_wallet(to: String, msg: Dictionary) -> bool:
 	return wmn != null and started and bool(wmn.send_wallet(to, msg))
+
+
+## (mc1) One chat message to one Hexy linked directly: "" when sent, else why
+## not (not text only, too long, too soon, no link). An op ("open", "leave")
+## is not counted against the one-a-second bound: it is not a line.
+func send_chat(to: String, msg: Dictionary) -> String:
+	if wmn == null or not started:
+		return "the mesh is not running"
+	var why: String = CleanScript.refusal(msg, to, CleanScript.allowance(CleanScript.KIND_CHAT, [to]))
+	if why != "":
+		return why
+	var line: bool = msg.has("text")
+	if line and _chat_sent_ms.has(to) and _now_ms - int(_chat_sent_ms[to]) < CHAT_GAP_MS:
+		return "one line a second"
+	if not bool(wmn.send_chat(to, msg)):
+		return "not linked"
+	if line:
+		_chat_sent_ms[to] = _now_ms
+	return ""
+
+
+func _chat_take(id: String, msg: Dictionary) -> void:
+	var why: String = CleanScript.refusal(msg, my_id(), CleanScript.allowance(CleanScript.KIND_CHAT, [my_id()]))
+	if why == "" and msg.has("text") and _chat_heard_ms.has(id) and _now_ms - int(_chat_heard_ms[id]) < CHAT_GAP_MS:
+		why = "more than one line a second"
+	if why != "":
+		print("chat from a Hexy near dropped: ", why)
+		return
+	if msg.has("text"):
+		_chat_heard_ms[id] = _now_ms
+	chat_heard.emit(id, msg)
 
 
 ## One beat of the mesh on the ring's clock: hear what came, put our figure on

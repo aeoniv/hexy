@@ -74,6 +74,8 @@ func _run() -> void:
 	_birth_from_dial()
 	_forget_greeting()
 	_forget_birth()
+	_forget_greeting()
+	_together_bubbles()
 	quit(1 if failed else 0)
 
 
@@ -619,3 +621,50 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (mc1) The chat together, both sides drawn by the model: Hexy's ask with its
+## one chip; the other person's line on the left under its name, never an id;
+## the person's own line on the right and sent through together_chat, the model
+## not asked; while it runs, only leave among the chips.
+func _together_bubbles() -> void:
+	var m = Model.new()
+	var backend = Fakes.FakeBackend.new()
+	m.ring = backend
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge(backend.tick_fields(0.2), true)
+	tk["together_chat"] = {"peer": "a Hexy near", "since_ms": null, "asking": true, "bearing": 22.5,
+		"lines": [{"n": 1, "side": "hexy", "text": "A Hexy near. Together?"}]}
+	m.update(tk, 1000)
+	var v: Dictionary = m.chat_view(1000)
+	var ask: Array = v.bubbles.filter(func(b): return b.side == "hexy" and b.text == "A Hexy near. Together?")
+	check(ask.size() == 1, "the meeting: one bubble by Hexy")
+	check(ask.size() == 1 and ask[0].chips.any(func(c): return c.id == "act|together_chat" and c.live), "with the together chip")
+	m.chip_pressed("act|together_chat", 1100)
+	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].is_empty()), "the chip calls together_chat")
+	var tk2: Dictionary = tk.duplicate(true)
+	tk2["together_chat"] = {"peer": "a Hexy near", "since_ms": 1100, "asking": false, "bearing": 22.5,
+		"lines": [{"n": 1, "side": "hexy", "text": "A Hexy near. Together?"}, {"n": 2, "side": "hexy", "text": "Our chat together is open."},
+			{"n": 3, "side": "them", "text": "hi there", "who": "a Hexy near"}]}
+	m.update(tk2, 1200)
+	v = m.chat_view(1200)
+	var them: Array = v.bubbles.filter(func(b): return b.text == "hi there")
+	check(them.size() == 1 and them[0].side == "hexy" and them[0].sub == ["a Hexy near"], "the other's line on the left, its sender by name")
+	check(not str(v).contains("hexy-"), "no raw id in any bubble")
+	var asks_before: int = backend.calls.filter(func(c): return c[0] == "prompt").size()
+	m.send("hello you", 1300)
+	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "hello you"), "a typed line goes to the other phone")
+	check(backend.calls.filter(func(c): return c[0] == "prompt").size() == asks_before, "Hexy's model is not asked")
+	# (mc1 fix) While the chat runs, the birth ask waits: the line goes to the chat.
+	m.birth_ask.start()
+	m.send("1990-01-01", 1350)
+	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "1990-01-01")
+		and not backend.calls.any(func(c): return c[0] == "birth_set") and m.birth_ask.active(), "the birth ask waits while the chat runs")
+	v = m.chat_view(1300)
+	check(v.bubbles.any(func(b): return b.side == "me" and b.text == "hello you"), "my line on the right")
+	var keys: Array = m.chips_now().map(func(c): return String(c.act))
+	check(keys.has("leave") and keys.all(func(k): return k in ["leave", "act_start", "act_join"]), "while it runs: leave and the acts both can do (%s)" % str(keys))
+	var tk3: Dictionary = tk.duplicate(true)
+	tk3["together_chat"] = {"peer": null, "since_ms": null, "asking": false, "bearing": null, "lines": []}
+	m.update(tk3, 1400)
+	check(not m.chips_now().any(func(c): return String(c.act) == "together_chat"), "the Hexy gone: the together chip dims")

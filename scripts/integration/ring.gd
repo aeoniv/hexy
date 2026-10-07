@@ -318,6 +318,8 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["peer_histories"] = actions.peer_histories_view()
 	last_tick["together"] = together.tick(now_ms)
 	last_tick["together_seams"] = together.seams()
+	# (mc1) The meeting and the chat together with a Hexy near (actions.gd).
+	last_tick["together_chat"] = actions.together_chat_tick(last_tick, now_ms)
 	last_tick["corners"] = actions.corners.duplicate()
 	var growth_evidence: Dictionary = actions.growth_evidence(last_tick)
 	last_tick["reply_rate"] = growth_evidence.get("reply_rate")

@@ -79,6 +79,14 @@ const KIND_SHOT := "shot"
 ## (ad2) An add-on's file in pieces, to the linked Hexy that asked for it: only
 ## the parts a file's piece is (a long text, bytes), never a picture or a sound.
 const KIND_ADDON := "addon"
+## (mc1) A chat line between two Hexys linked directly: text only. Under this
+## allowance a value passes only when it is exactly {"text": a text of 1 to
+## CHAT_MAX_CHARS characters} or {"op": one of CHAT_OPS}; nothing else, no
+## other key, no number, no list. Longer than MAX_TEXT (256) is let through up
+## to 280 because a line of 280 is still a line, never a picture or a sound.
+const KIND_CHAT := "chat"
+const CHAT_MAX_CHARS := 280
+const CHAT_OPS: PackedStringArray = ["open", "leave"]
 
 ## A value nested deeper than this is refused (added; see above).
 const MAX_DEPTH := 32
@@ -131,7 +139,7 @@ const KEY_PARTS: Dictionary = {
 ## The allowance for one of the two exceptions: {"kind", "to"}; {} (none) when
 ## the kind is not "song" or "shot". `to` are the ids of the phones it may go to.
 static func allowance(kind: String, to: Array) -> Dictionary:
-	if kind != KIND_SONG and kind != KIND_SHOT and kind != KIND_ADDON:
+	if kind != KIND_SONG and kind != KIND_SHOT and kind != KIND_ADDON and kind != KIND_CHAT:
 		return {}
 	var ids: Array = []
 	for v: Variant in to:
@@ -179,11 +187,34 @@ static func _value_class(t: int) -> String:
 	return ""
 
 
+## (mc1) "" when `value` is one chat message (see KIND_CHAT); else why not.
+static func chat_refusal(value: Variant) -> String:
+	if not value is Dictionary:
+		return "a chat message is a dictionary"
+	var d: Dictionary = value
+	if d.size() != 1:
+		return "a chat message holds one field"
+	if d.has("op"):
+		return "" if d["op"] is String and CHAT_OPS.has(String(d["op"])) else "a chat op is open or leave"
+	if not d.has("text") or not d["text"] is String:
+		return "a chat message is text only"
+	var n: int = String(d["text"]).length()
+	if n < 1 or n > CHAT_MAX_CHARS:
+		return "a chat line is 1 to %d characters, not %d" % [CHAT_MAX_CHARS, n]
+	return ""
+
+
 ## "" when `value` is clean to go to `dest` under `allow`; else one sentence
 ## naming the first image- or audio-shaped part found and where. `dest` is the
 ## id of the phone it goes to ("" for a journal entry, or when there is none).
 ## `allow` is allowance()'s answer ({} for none).
 static func refusal(value: Variant, dest: String = "", allow: Variant = {}) -> String:
+	if allow is Dictionary and (allow as Dictionary).get("kind") is String and String((allow as Dictionary)["kind"]) == KIND_CHAT:
+		# (mc1) The chat's own shape, and only to the phones it names.
+		var to: Variant = (allow as Dictionary).get("to")
+		if dest == "" or not to is Array or not (to as Array).has(dest):
+			return "a chat line goes only to the Hexy it names"
+		return chat_refusal(value)
 	var permit: Array = _permit(dest, allow)
 	var why: String = _walk(value, "", 0, permit)
 	if why != "" or not permit.is_empty():
