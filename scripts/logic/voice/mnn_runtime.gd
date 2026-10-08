@@ -122,9 +122,22 @@ func _on_plugin_done(text: String) -> void:
 		chat_done.emit(text)
 
 ## (st2) The plugin's worker finished the load chat_start started.
-func _on_plugin_chat_loaded(ok: bool) -> void:
+func _on_plugin_chat_loaded(ok: Variant) -> void:
 	_chat_loading = false
-	_chat_ready = ok
+	_chat_ready = truthy(ok)
+
+
+## (st3) A plugin's answer as a bool, whatever type the bridge handed back
+## (a Kotlin Boolean can arrive as an int): null -> false, a number -> != 0.
+static func truthy(v: Variant) -> bool:
+	match typeof(v):
+		TYPE_BOOL:
+			return v
+		TYPE_INT, TYPE_FLOAT:
+			return v != 0
+		TYPE_STRING, TYPE_STRING_NAME:
+			return String(v).to_lower() in ["true", "1"]
+	return false
 
 
 ## (st2) THE WORKER IS BUSY: a stream or a load holds the plugin's one chat
@@ -142,10 +155,10 @@ func chat_loading() -> bool:
 	if _android == null:
 		_chat_loading = false
 		return false
-	if bool(_android.call("chat_ready")):
+	if truthy(_android.call("chat_ready")):
 		_chat_loading = false
 		_chat_ready = true
-	elif not bool(_android.call("chat_loading")):
+	elif not truthy(_android.call("chat_loading")):
 		_chat_loading = false
 		_chat_ready = false
 	return _chat_loading
@@ -231,11 +244,11 @@ func chat_start(model_name: String = "") -> bool:
 		# (st2) ASYNC: the plugin starts the load on its worker and returns at
 		# once (true: under way or up). Ready when chat_ready says so; an older
 		# plugin that loaded in the call is ready here already.
-		if not bool(_android.call("chat_start", _chat_model)):
+		if not truthy(_android.call("chat_start", _chat_model)):
 			_chat_ready = false
 			_chat_loading = false
 			return false
-		_chat_ready = bool(_android.call("chat_ready"))
+		_chat_ready = truthy(_android.call("chat_ready"))
 		_chat_loading = not _chat_ready
 		return true
 	_chat_ready = true
