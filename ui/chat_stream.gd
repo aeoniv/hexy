@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## The ordered drop list inside the chat row. Coordinates stay local to this Control.
 
 const HexHandle = preload("res://ui/hex_handle.gd")
@@ -83,11 +84,11 @@ func _layout() -> void:
 		var own: bool = String(d.get("kind", "")) == "me"
 		var width: float = usable * (0.70 if own else 1.0)
 		var x: float = size.x - PAD - width if own else PAD
-		var lines: PackedStringArray = Kit.fit(String(d.get("text", "")), 12, width - 18.0, 2)
+		var lines: PackedStringArray = Kit.fit(String(d.get("text", "")), Style.SMALL, width - 18.0, 2)
 		var h: float = maxf(24.0, float(lines.size()) * 16.0 + 8.0)
 		var sub: Array = d.get("sub", [])
 		for s in sub:
-			h += float(Kit.fit(String(s), 10, width - 18.0, 1).size()) * 14.0
+			h += float(Kit.fit(String(s), Style.SMALL, width - 18.0, 1).size()) * 14.0
 		if d.has("bar"):
 			h += 10.0
 		if d.has("status") and String(d.get("status", "")) != "":
@@ -136,7 +137,7 @@ func _rebuild_button_hits() -> void:
 
 
 func _button_width(label: String, kind: String) -> float:
-	return maxf(76.0 if kind == "permission" else 40.0, Kit.width_of(label, 10, Kit.bold()) + 22.0)
+	return maxf(76.0 if kind == "permission" else 40.0, Kit.width_of(label, Style.SMALL, Kit.bold()) + 22.0)
 
 
 func _button_row_count(labels: Array, width: float, kind: String) -> int:
@@ -190,7 +191,7 @@ func _place_field() -> void:
 		var field_height: float = maxf(26.0, _field.get_combined_minimum_size().y)
 		var band_height: float = maxf(24.0, float(row.text_lines.size()) * 16.0 + 8.0)
 		for sub in d.get("sub", []):
-			band_height += float(Kit.fit(String(sub), 10, r.size.x - 18.0, 1).size()) * 14.0
+			band_height += float(Kit.fit(String(sub), Style.SMALL, r.size.x - 18.0, 1).size()) * 14.0
 		if d.has("bar"):
 			band_height += 10.0
 		if d.has("status") and String(d.get("status", "")) != "":
@@ -226,11 +227,11 @@ func _draw() -> void:
 		var color: Color = Kit.TEXT_2 if own else Kit.TEXT
 		var ty: float = r.position.y + 15.0
 		for line in row.text_lines:
-			_draw_text(Vector2(r.position.x + 9.0, ty), String(line), 12, color)
+			_draw_text(Vector2(r.position.x + 9.0, ty), String(line), Style.SMALL, color)
 			ty += 16.0
 		for sub in d.get("sub", []):
-			for line in Kit.fit(String(sub), 10, r.size.x - 18.0, 1):
-				_draw_text(Vector2(r.position.x + 9.0, ty), String(line), 10, Kit.MUTED)
+			for line in Kit.fit(String(sub), Style.SMALL, r.size.x - 18.0, 1):
+				_draw_text(Vector2(r.position.x + 9.0, ty), String(line), Style.SMALL, Kit.MUTED)
 				ty += 14.0
 		if d.has("bar"):
 			var bar_width: float = r.size.x - 18.0
@@ -238,8 +239,8 @@ func _draw() -> void:
 			draw_rect(Rect2(r.position.x + 9.0, ty, bar_width * clampf(float(d.bar), 0.0, 1.0), 3.0), Kit.ACCENT)
 			ty += 10.0
 		if String(d.get("status", "")) != "":
-			for line in Kit.fit(String(d.status), 10, r.size.x - 18.0, 1):
-				_draw_text(Vector2(r.position.x + 9.0, ty), String(line), 10, Kit.GOLD)
+			for line in Kit.fit(String(d.status), Style.SMALL, r.size.x - 18.0, 1):
+				_draw_text(Vector2(r.position.x + 9.0, ty), String(line), Style.SMALL, Kit.GOLD)
 			ty += 14.0
 		if d.has("field") and not bool(d.get("done", false)):
 			ty += 30.0
@@ -250,12 +251,12 @@ func _draw() -> void:
 				var br: Rect2 = item.rect
 				var pressed: bool = (d.get("pressed", []) as Array).has(label)
 				_hex(br, Kit.ACCENT if pressed or label == labels[0] else Kit.FACE_ACTIVE)
-				_draw_text(Vector2(br.get_center().x - Kit.width_of(label, 10, Kit.bold()) / 2.0, br.get_center().y + 4.0), label, 10, Kit.DARK if pressed or label == labels[0] else Kit.TEXT_2)
+				_draw_text(Vector2(br.get_center().x - Kit.width_of(label, Style.SMALL, Kit.bold()) / 2.0, br.get_center().y + 4.0), label, Style.SMALL, Kit.DARK if pressed or label == labels[0] else Kit.TEXT_2)
 			if bool(d.get("fold", false)) and String(d.get("kind", "")) != "permission":
 				var cx: float = r.end.x - 16.0
 				var cy: float = r.position.y + 12.0
-				draw_line(Vector2(cx - 4.0, cy - 4.0), Vector2(cx + 4.0, cy + 4.0), Kit.MUTED, 1.0)
-				draw_line(Vector2(cx + 4.0, cy - 4.0), Vector2(cx - 4.0, cy + 4.0), Kit.MUTED, 1.0)
+				draw_line(Vector2(cx - 4.0, cy - 4.0), Vector2(cx + 4.0, cy + 4.0), Kit.MUTED, Style.LINE_W)
+				draw_line(Vector2(cx + 4.0, cy - 4.0), Vector2(cx - 4.0, cy + 4.0), Kit.MUTED, Style.LINE_W)
 		# The permission drop has no close mark.
 	# A narrow top mask, drawn last over all visible rows.
 	for i in range(TOP_FADE_HEIGHT):
@@ -275,7 +276,7 @@ func _draw_text(at: Vector2, value: String, font_size: int, color: Color) -> voi
 func _hex(r: Rect2, color: Color) -> void:
 	var p: PackedVector2Array = HexHandle.shape(r.get_center(), r.size.x, r.size.y)
 	draw_colored_polygon(p, color)
-	Kit.outline(self, p, Color(Kit.ACCENT, 0.65), 1.0)
+	Kit.outline(self, p, Color(Kit.ACCENT, 0.65), Style.LINE_W)
 
 
 func _gui_input(event: InputEvent) -> void:

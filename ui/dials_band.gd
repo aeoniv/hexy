@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## (sh1, owner D125 "original circular dials") Each dial is the retired 64-tick
 ## dial (D:/GitHub/hexy scripts/glass/hud3.gd, body_dial_2d.gd, read only): its
 ## rim, 64 ticks on its edge (every 8th long and gold), the 8 stations as ticks,
@@ -36,9 +37,9 @@ const RING_R: Array[float] = [9.0, 13.0, 17.0, 21.0, 25.0, 29.0]
 const RING_W: float = 2.5
 const UNIT_R: float = 32.0
 const YIN_GAP_DEG: float = 30.0
-const BAR_SOLID: Color = Color(1.0, 0.85, 0.30, 0.98)
-const BAR_BROKEN: Color = Color(0.35, 0.85, 1.0, 0.98)
-const BAR_CHANGING: Color = Color(1.0, 0.55, 0.15, 0.98)
+const BAR_SOLID: Color = Style.BRIGHT
+const BAR_BROKEN: Color = Style.LINE
+const BAR_CHANGING: Color = Style.AMBER
 
 var on_gesture: Callable = Callable()
 var dials: Array[Dictionary] = []
@@ -206,7 +207,7 @@ func _draw() -> void:
 		if op.op == "glow":
 			Kit.glow_circle(self, op.c, op.r, op.color, 3.0 * u)
 		else:
-			draw_arc(op.c, op.r, 0.0, TAU, 48, op.color, 1.0 * u, true)
+			draw_arc(op.c, op.r, 0.0, TAU, 48, op.color, Style.LINE_W * u, true)
 	for i in SHOWN:
 		for op: Dictionary in dial_plan(i):
 			if op.has("a") and op.has("b"):

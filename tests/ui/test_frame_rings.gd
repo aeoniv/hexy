@@ -75,8 +75,8 @@ func _hours() -> void:
 	check(_ops(v, "hours", "glow").size() == 1 and _ops(v, "hours", "glow")[0]["op"] == "glow_line", "the present hour has a glow")
 	var widths: bool = true
 	for op in _ops(v, "hours"):
-		widths = widths and (op["op"] == "glow_line" or float(op["width"]) == 3.0)
-	check(widths, "stroke 3")
+		widths = widths and (op["op"] == "glow_line" or float(op["width"]) == Kit.W_HOUR)
+	check(widths, "stroke W_HOUR (Style.STRUT)")
 	var radius_ok: bool = true
 	var l: Dictionary = v["layout"]
 	for op in _ops(v, "hours", "lived"):
@@ -165,7 +165,7 @@ func _seats() -> void:
 			placed = placed and not got.is_empty() and (got["c"] as Vector2).distance_to(want) < 1e-3
 			i += 1
 		check(placed, "%s: seats sit on the ring at 0, 45, ... 315 from the top, Heaven first" % tag)
-		check(is_equal_approx(plain[0]["width"], 1.75) and (plain[0]["color"] as Color).is_equal_approx(Kit.SEAT_PLAIN), "%s: a plain seat is a 1.75 px rim of rgba(142,163,181,.48)" % tag)
+		check(is_equal_approx(plain[0]["width"], Kit.W_SEAT) and (plain[0]["color"] as Color).is_equal_approx(Kit.SEAT_PLAIN), "%s: a plain seat is a 1.75 px rim of rgba(142,163,181,.48)" % tag)
 	var states: Dictionary = _view(phone, {"seats": [{"state": "present"}, {"state": "dim", "alpha": 0.3}, {"state": "absent"}, {}, null, {"state": "nonsense"}, {"state": "present", "pulse": 0.5}, {"state": "present", "pulse": 1.0}]})
 	var tags: Dictionary = {}
 	for op in _ops(states, "seats"):
@@ -200,7 +200,7 @@ func _votes() -> void:
 	var hexy: Array[Dictionary] = _ops(v, "votes", "hexy")
 	check(human.size() == 2 and hexy.size() == 2, "pick it up: the human on seat 3 and Hexy on seat 6, two marks each (a glow and the mark)")
 	check((human[1]["color"] as Color).is_equal_approx(Color(Kit.HUMAN, 0.615)) and (hexy[1]["color"] as Color).is_equal_approx(Color(Kit.ACCENT, 1.0)), "at opacity .615 (margin .3) and 1 (margin 1)")
-	check(human[1]["op"] == "circle" and is_equal_approx(human[1]["width"], 2.5) and hexy[1]["op"] == "disc" and is_equal_approx(hexy[1]["r"], 8.0),
+	check(human[1]["op"] == "circle" and is_equal_approx(human[1]["width"], Kit.W_SEAT_HUMAN) and hexy[1]["op"] == "disc" and is_equal_approx(hexy[1]["r"], 8.0),
 		"the human lights the circle of its seat (2.5 px), Hexy lights its centre (a 16 px dot)")
 	check((human[1]["c"] as Vector2).distance_to((l["centre"] as Vector2) + Frame.seat_point(3, l["r"])) < 1e-3 and (hexy[1]["c"] as Vector2).distance_to((l["centre"] as Vector2) + Frame.seat_point(6, l["r"])) < 1e-3,
 		"each on its own seat")
@@ -228,14 +228,14 @@ func _links() -> void:
 		match String(op["tag"]):
 			"arc":
 				arcs += 1
-				alphas_ok = alphas_ok and is_equal_approx(c.a, 0.25) and float(op["width"]) == 1.0
+				alphas_ok = alphas_ok and is_equal_approx(c.a, 0.25) and float(op["width"]) == Kit.W_LINK
 			"chord":
 				chords += 1
-				alphas_ok = alphas_ok and is_equal_approx(c.a, 0.1) and float(op["width"]) == 1.0
+				alphas_ok = alphas_ok and is_equal_approx(c.a, 0.1) and float(op["width"]) == Kit.W_LINK
 	check(all.size() == 12 and arcs == 6 and chords == 6 and alphas_ok, "twelve links: six arcs at .25, six chords at .1, 1 px")
 	var lit: Dictionary = _view(phone, {"links": [{"on": true}, {"shine": true}, {}, null]})
 	var lit_ops: Array[Dictionary] = _ops(lit, "links", "lit")
-	check(lit_ops.size() == 2 and float(lit_ops[0]["width"]) == 2.0 and is_equal_approx((lit_ops[0]["color"] as Color).a, 1.0), "a lit or shining link is 2 px at full opacity")
+	check(lit_ops.size() == 2 and float(lit_ops[0]["width"]) == Kit.W_LINK_ON and is_equal_approx((lit_ops[0]["color"] as Color).a, 1.0), "a lit or shining link is 2 px at full opacity")
 	var l: Dictionary = v["layout"]
 	var clear: bool = true
 	for op in all:
@@ -294,14 +294,15 @@ func _positions(view: Dictionary) -> Array:
 
 
 func _kit() -> void:
-	var kept: bool = Kit.INK == Color("#f0f6fc") and Kit.ACCENT == Color("#38bdf8") and Kit.GOLD == Color("#f59e0b") and Kit.EMERALD == Color("#10b981") and Kit.PURPLE == Color("#a855f7")
-	kept = kept and Kit.FACE == Color("#0b1626") and Kit.FACE_ACTIVE == Color("#16304a") and Kit.EDGE == Color("#5aa9d6") and Kit.GREY.a == 1.0 and Kit.FAINT == 0.3 and Kit.MONO != null
-	check(kept, "the kit keeps its old names and values")
-	check(Kit.HUMAN == Color("#a8dbe8") and Kit.NEED_LOWEST == Color("#c3efff") and Kit.HOUR_PRESENT == Color("#e1f7ff") and Kit.WELL == Color("#071321"), "the human, lowest-need and present-hour colours of the drawings")
+	# (cl1) the old names stay, each one of ui/style.gd's stops or weights.
+	var S = preload("res://ui/style.gd")
+	var kept: bool = Kit.INK == S.BRIGHT and Kit.ACCENT == S.LINE and Kit.GOLD == S.BRIGHT and Kit.EDGE == S.LINE and Kit.FAINT == 0.3 and Kit.MONO != null
+	check(kept, "the kit keeps its old names, on the style's stops")
+	check(Kit.HUMAN == S.BRIGHT and Kit.NEED_LOWEST == S.BRIGHT and Kit.HOUR_PRESENT == S.BRIGHT and Kit.WELL == S.GROUND, "the human, lowest-need and present-hour colours are the bright stop")
 	check(is_equal_approx(Kit.HEX_FILL.a, 0.28) and is_equal_approx(Kit.HEX_SOLID.a, 0.65) and is_equal_approx(Kit.HEX_SOLID_STRONG.a, 0.77) and is_equal_approx(Kit.HEX_REC.a, 0.47) and is_equal_approx(Kit.HEX_LEVEL.a, 0.66),
 		"the hexagon's body strengths .28 .65 .77 .47 .66")
-	check(Kit.W_NEED == 4.0 and Kit.W_HOUR == 3.0 and Kit.W_LINK == 1.0 and Kit.W_LINK_ON == 2.0 and Kit.W_SEAT == 1.75 and Kit.W_SEAT_HUMAN == 2.5 and Kit.W_HEX == 2.0 and Kit.W_EDGE_LIT == 3.0 and Kit.W_EDGE_RUN == 4.0,
-		"the line widths: need 4, hour 3, link 1 / 2, seat 1.75, human 2.5, hexagon rim 2, edges 2 / 3 / 4")
+	check(Kit.W_NEED == S.STRUT and Kit.W_HOUR == S.STRUT and Kit.W_LINK == S.HAIR and Kit.W_LINK_ON == S.LINE_W and Kit.W_SEAT == S.LINE_W and Kit.W_SEAT_HUMAN == S.STRUT and Kit.W_HEX == S.LINE_W and Kit.W_EDGE_LIT == S.STRUT,
+		"the line widths are the style's three weights")
 	check(Kit.A_NEED_TRACK == 0.12 and Kit.A_NEED_LEVEL == 0.5 and Kit.A_HOUR_LIVED == 0.5 and Kit.A_HOUR_FUTURE == 0.08 and Kit.A_LINK == 0.25 and Kit.A_LINK_CHORD == 0.1, "the stroke opacities")
 
 

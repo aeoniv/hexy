@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## ONE FACE'S CONTENT (s6 screen), the base of ui/faces/*: what extras.ts
 ## FACES draws inside the active face's .face-content. THE CONTRACT (face-f):
 ## the scene host (ui/cube_view.gd) hands a face a square (`size`) and the
@@ -164,12 +165,12 @@ func label(at: Vector2, s: String, fsize: int, color: Color, anchor_mid: bool = 
 	return r
 
 
-func line(a: Vector2, b: Vector2, color: Color, width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+func line(a: Vector2, b: Vector2, color: Color, width: float = Style.LINE_W, dash: float = 0.0, gap: float = 0.0) -> void:
 	var r: Rect2 = Rect2(a, Vector2.ZERO).expand(b).grow(width / 2.0)
 	items.append({"type": "line", "rect": r, "a": a, "b": b, "color": color, "width": width, "dash": dash, "gap": gap})
 
 
-func polyline(pts: PackedVector2Array, color: Color, width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+func polyline(pts: PackedVector2Array, color: Color, width: float = Style.LINE_W, dash: float = 0.0, gap: float = 0.0) -> void:
 	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
 	for p in pts:
 		r = r.expand(p)
@@ -187,11 +188,11 @@ func arc(c: Vector2, r: float, a0: float, a1: float, color: Color, width: float)
 
 
 ## A rect (CSS box): fill and / or border, radius, dashed border.
-func box(r: Rect2, fill: Color, stroke: Color = Color(0, 0, 0, 0), width: float = 1.0, radius: float = 0.0, dash: float = 0.0, gap: float = -1.0) -> void:
+func box(r: Rect2, fill: Color, stroke: Color = Style.NONE, width: float = Style.LINE_W, radius: float = 0.0, dash: float = 0.0, gap: float = -1.0) -> void:
 	items.append({"type": "rect", "rect": r, "fill": fill, "stroke": stroke, "width": width, "radius": radius, "dash": dash, "gap": gap})
 
 
-func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Color(0, 0, 0, 0), width: float = 1.0, dash: float = 0.0, gap: float = 0.0) -> void:
+func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Style.NONE, width: float = Style.LINE_W, dash: float = 0.0, gap: float = 0.0) -> void:
 	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
 	for p in pts:
 		r = r.expand(p)
@@ -214,8 +215,8 @@ func missing(_line_text: String, button: String, action: Dictionary, area: Rect2
 
 ## A hexagon action handle.
 func button_at(br: Rect2, label_text: String, action: Dictionary) -> void:
-	poly(HexHandle.shape(br.get_center(), br.size.x, br.size.y), Color(0, 0, 0, 0), Kit.ACCENT, 1.0 * u)
-	var fs: int = fpx(11)
+	poly(HexHandle.shape(br.get_center(), br.size.x, br.size.y), Style.NONE, Kit.ACCENT, Style.LINE_W * u)
+	var fs: int = Style.type_px(Style.SMALL, u)
 	items.append({"type": "text", "rect": br, "text": label_text, "size": fs, "color": Kit.ACCENT, "font": Kit.bold(),
 		"base": br.get_center().y + (Kit.bold().get_ascent(fs) - Kit.bold().get_descent(fs)) / 2.0,
 		"x": br.get_center().x - Kit.width_of(label_text, fs, Kit.bold()) / 2.0})
@@ -226,7 +227,7 @@ func button_at(br: Rect2, label_text: String, action: Dictionary) -> void:
 
 func _draw() -> void:
 	for it in items:
-		var col: Color = it["color"] if it.has("color") else Color.WHITE
+		var col: Color = it["color"] if it.has("color") else Style.BRIGHT
 		match String(it["type"]):
 			"text":
 				var r: Rect2 = it["rect"]

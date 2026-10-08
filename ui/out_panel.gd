@@ -37,9 +37,9 @@ const REACH: float = 158.0
 ## out.ts VIEW_CELLS: the honeycomb cell each cube position took; opposite faces on opposite cells.
 const VIEW_CELLS: Array[int] = [5, 6, 4, 3, 1, 2]
 ## .out-guide i: 1 px rgba(123, 196, 220, .2).
-const GUIDE: Color = Color(123.0 / 255.0, 196.0 / 255.0, 220.0 / 255.0, 0.2)
+const GUIDE: Color = Color(Style.LINE, 0.2)
 ## The word's smallest drawn size (px) and its longest (characters).
-const WORD_PX: int = 8
+const WORD_PX: int = Style.SMALL
 const WORD_MAX: int = 8
 ## Handed in by ui/screen.gd: called with (kind: String, arg: Variant).
 var on_gesture: Callable = Callable()
@@ -98,7 +98,7 @@ static func word_px(k: float) -> int:
 ## too wide for the hexagon (width `w` px at font size `px`).
 static func fit_word(word: String, px: int, w: float) -> String:
 	var s: String = word.substr(0, WORD_MAX)
-	if s != "" and Kit.width_of(s, px, Kit.bold()) > w:
+	if s != "" and Kit.width_of(s, px, Kit.sans_bold()) > w:
 		s = word.substr(0, 5)
 	return s
 
@@ -193,7 +193,7 @@ func _readings(cell: Dictionary, at: Vector2, k: float) -> Array[Dictionary]:
 		for i in range(2):
 			rows.append({"at": at + Vector2((i * 2 - 1) * 10 * k, 0), "text": str(cell.counts[i])})
 	for row: Dictionary in rows:
-		var extent: Vector2 = Vector2(Kit.width_of(row.text, WORD_PX, Kit.bold()), Kit.bold().get_height(WORD_PX))
+		var extent: Vector2 = Vector2(Kit.width_of(row.text, WORD_PX, Kit.sans_bold()), Kit.sans_bold().get_height(WORD_PX))
 		row["rect"] = Rect2(row.at - extent / 2, extent)
 	return rows
 
@@ -280,4 +280,4 @@ func _draw() -> void:
 		if String(it["type"]) == "hex":
 			(it["hex"] as RefCounted).call("draw", self)
 			for reading: Dictionary in it.readings:
-				Kit.text_centre(self, reading.at, reading.text, WORD_PX, Kit.HEX_TEXT, Kit.bold())
+				Kit.text_centre(self, reading.at, reading.text, WORD_PX, Kit.HEX_TEXT, Kit.sans_bold())

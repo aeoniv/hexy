@@ -138,7 +138,7 @@ func _draw() -> void:
 		var dash: float = 4.0 * u if mode == Hex.Mode.DASHED else 0.0
 		Kit.outline(self, pts, Kit.ACCENT, Kit.W_HEX * u, dash, 3.0 * u if dash > 0.0 else -1.0)
 		if String(it.get("word", "")) != "":
-			Kit.text_centre(self, h.centre, String(it["word"]).left(8), maxi(7, int(8 * u)), Kit.HEX_TEXT_DARK if mode == Hex.Mode.FILLED else Kit.HEX_TEXT)
+			Kit.text_centre(self, h.centre, String(it["word"]).left(8), Style.type_px(Style.SMALL, u), Kit.HEX_TEXT_DARK if mode == Hex.Mode.FILLED else Kit.HEX_TEXT)
 		if int(h.count) > 0:
 			draw_circle(h.centre + Vector2(0, -sd * 0.6), 2.0 * u, Kit.HEX_LIT)
 
@@ -160,15 +160,15 @@ func _brain(v: Dictionary) -> void:
 		for f in range(12):
 			var held: bool = f < habits.size() and habits[f] != null and float(habits[f]) >= 1.0
 			if held:
-				poly(shell["faces"][f], Color(0.35, 0.77, 0.95, 0.18))
+				poly(shell["faces"][f], Color(Style.LINE, 0.18))
 		for e: Array in shell["edges"]:
-			line(e[0], e[1], Color(0.18, 0.44, 0.62, 0.45 if e[2] else 0.9), 0.6 * u, 3.0 * u if e[2] else 0.0, 3.0 * u if e[2] else 0.0)
+			line(e[0], e[1], Color(Style.DIM, 0.45 if e[2] else 0.9), Style.HAIR * u, 3.0 * u if e[2] else 0.0, 3.0 * u if e[2] else 0.0)
 		for p: Vector2 in shell["cube"]:
-			circle(p, 3.0 * u, Color(0.18, 0.44, 0.62, 0.9), false, 0.7 * u)
+			circle(p, 3.0 * u, Color(Style.DIM, 0.9), false, 0.7 * u)
 		for p: Vector2 in shell["octa"]:
 			circle(p, 4.0 * u, Ico.CORD, false, 0.8 * u)
 	# (L6) the breath ring, dashed, just outside the brain
-	circle(c, r * 1.06, Color(0.18, 0.44, 0.62, 0.5), false, 0.6 * u, 3.0 * u, 4.0 * u)
+	circle(c, r * 1.06, Color(Style.DIM, 0.5), false, 0.6 * u, 3.0 * u, 4.0 * u)
 	# (E4) the growth stations EGG .. ELDER: five marks on the rim's lower arc, the reached ones filled
 	var ph: int = int(phase) if phase != null else 0
 	for k in range(5):
@@ -193,10 +193,10 @@ func _brain(v: Dictionary) -> void:
 	if phase != null:
 		parts.append(["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"][clampi(int(phase) - 1, 0, 4)])
 	if not parts.is_empty():
-		var fs: int = maxi(7, int(7.0 * u))
+		var fs: int = Style.type_px(Style.SMALL, u)
 		var at: Vector2 = c + Vector2(0, R * 0.8)
 		text(Rect2(at - Vector2(R * 0.55, 0), Vector2(R * 1.1, fs * 1.4)), " · ".join(parts), fs, Kit.MUTED, true, 1)
 	var hd: Variant = b.get("heading")
 	if hd is float or hd is int:
 		var a: float = deg_to_rad(float(hd)) - PI / 2.0
-		line(c, c + Vector2(cos(a), sin(a)) * R * 0.95, Ico.GOLD, 1.5 * u)
+		line(c, c + Vector2(cos(a), sin(a)) * R * 0.95, Ico.GOLD, Style.STRUT * u)

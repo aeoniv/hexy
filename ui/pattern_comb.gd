@@ -22,11 +22,11 @@ extends "res://ui/face.gd"
 const HexGrid = preload("res://ui/hex_grid.gd")
 const LearnModel = preload("res://scripts/integration/model/learn.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
-const CELL_LIT: Color = Color(0.35, 0.77, 0.95, 0.16)
-const RIM: Color = Color(0.35, 0.77, 0.95, 0.85)
-const RIM_DIM: Color = Color(0.5, 0.6, 0.7, 0.45)
-const GOLD: Color = Color("#f2d23a")
-const TRACK: Color = Color(0.13, 0.19, 0.29, 1.0)
+const CELL_LIT: Color = Color(Style.LINE, 0.16)
+const RIM: Color = Color(Style.LINE, 0.85)
+const RIM_DIM: Color = Color(Style.DIM, 0.45)
+const GOLD: Color = Style.AMBER
+const TRACK: Color = Color(Style.DIM, 0.4)
 
 ## 03: inputs -> pattern -> door (true); 04 flips every arrow (false).
 var inward: bool = true
@@ -152,11 +152,11 @@ func _lines(row: Dictionary) -> Array:
 
 
 func _cell(at: Vector2, s: float, lit: bool, rim: Color, dashed: bool) -> void:
-	poly(HexGrid.hexagon(at, s), CELL_LIT if lit else Color(0, 0, 0, 0), rim, (1.0 if lit else 0.7) * u, 3.0 * u if dashed else 0.0, 3.0 * u if dashed else 0.0)
+	poly(HexGrid.hexagon(at, s), CELL_LIT if lit else Style.NONE, rim, (1.0 if lit else 0.7) * u, 3.0 * u if dashed else 0.0, 3.0 * u if dashed else 0.0)
 
 
 func _word(at: Vector2, s: float, w: String, lit: bool) -> void:
-	label(at + Vector2(0, s * 0.12), w, maxi(6, int(s * 0.26)), Kit.INK if lit else Kit.MUTED)
+	label(at + Vector2(0, s * 0.12), w, Style.type_px(Style.SMALL, u), Kit.INK if lit else Kit.MUTED)
 
 
 ## The three metrics, the same marks on every cell.
@@ -164,12 +164,12 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 	var r: float = s * 0.8
 	var a0: float = deg_to_rad(-210.0)
 	var a1: float = deg_to_rad(30.0)
-	arc(at, r, a0, a1, TRACK, 1.0 * u)
+	arc(at, r, a0, a1, TRACK, Style.LINE_W * u)
 	var m: Variant = row.get("match")
 	if m != null:
-		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= LearnModel.MATCH_PASS else RIM, 1.6 * u)
+		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= LearnModel.MATCH_PASS else RIM, Style.STRUT * u)
 	var th: float = a0 + (a1 - a0) * LearnModel.MATCH_PASS
-	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, 0.8 * u)
+	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, Style.LINE_W * u)
 	var n: int = int(row.get("count", 0))
 	for k in range(3):
 		circle(at + Vector2((k - 1) * s * 0.18, s * 0.55), maxf(1.2, s * 0.045), RIM if k < n else RIM_DIM, k < n, 0.6 * u)
@@ -180,7 +180,7 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 func _arrow(from: Vector2, to: Vector2) -> void:
 	var a: Vector2 = from.lerp(to, 0.38)
 	var b: Vector2 = from.lerp(to, 0.62)
-	line(a, b, RIM_DIM, 0.6 * u)
+	line(a, b, RIM_DIM, Style.HAIR * u)
 	circle(b, 1.4 * u, RIM_DIM, true)
 
 
@@ -222,7 +222,7 @@ func _opened(v: Dictionary, comb: Dictionary) -> void:
 		circle(p, R * 0.045, GOLD if k == reached - 1 else (RIM if k < reached else RIM_DIM), k < reached, 0.8 * u)
 		_hit(Rect2(p - Vector2.ONE * R * 0.05, Vector2.ONE * R * 0.1), station_action(v, k))
 	if reached > 1:
-		arc(c0, R * 0.985, deg_to_rad(-150.0), deg_to_rad(-150.0 + 60.0 * float(reached - 1)), GOLD, 1.6 * u)
+		arc(c0, R * 0.985, deg_to_rad(-150.0), deg_to_rad(-150.0 + 60.0 * float(reached - 1)), GOLD, Style.STRUT * u)
 
 
 ## A used flow: 03 runs it as given (input -> pattern -> door), 04 flips it.
@@ -232,7 +232,7 @@ func _flow(a: Vector2, b: Vector2, R: float) -> void:
 	var d: Vector2 = (to - from).normalized()
 	from += d * R * 0.08
 	to -= d * R * 0.1
-	line(from, to, GOLD, 0.7 * u, 3.0 * u, 2.0 * u)
+	line(from, to, GOLD, Style.HAIR * u, 3.0 * u, 2.0 * u)
 	circle(to, 1.8 * u, GOLD, true)
 
 
@@ -250,18 +250,10 @@ func _ladder(row: Dictionary) -> void:
 		reached = 3
 	if bool(row.get("reward", false)):
 		reached = 4
-	var fs: int = maxi(6, int(6.5 * u))
-	var fo: Font = Kit.font()
-	var sep: String = ">"
-	var total: float = 0.0
+	# (cl1) the ladder pattern > skill > habit > body as four rungs, no words:
+	# a dot each at the disc's foot, the reached ones filled, inside the disc.
+	var step: float = 12.0 * u
+	var y: float = size.y / 2.0 + comb_radius() - 6.0 * u
 	for k in range(LADDER.size()):
-		total += Kit.width_of(LADDER[k], fs, fo) + (Kit.width_of(sep, fs, fo) + 4.0 * u if k < LADDER.size() - 1 else 0.0)
-	# as low as the disc lets the whole line fit inside it
-	var half: float = total / 2.0 + 2.0 * u
-	var y: float = size.y / 2.0 + sqrt(maxf(0.0, comb_radius() * comb_radius() - half * half)) - float(fs) * 0.6
-	var x: float = size.x / 2.0 - total / 2.0
-	for k in range(LADDER.size()):
-		var r: Rect2 = label(Vector2(x, y), LADDER[k], fs, Kit.INK if k < reached else Kit.MUTED, false, fo)
-		x += r.size.x
-		if k < LADDER.size() - 1:
-			x += label(Vector2(x + 2.0 * u, y), sep, fs, Kit.MUTED, false, fo).size.x + 4.0 * u
+		var at: Vector2 = Vector2(size.x / 2.0 + (float(k) - 1.5) * step, y)
+		circle(at, 2.5 * u, Kit.INK if k < reached else Kit.MUTED, k < reached, Style.LINE_W * u)

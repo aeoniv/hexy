@@ -88,13 +88,13 @@ func hex_cell(at: Vector2, state: String, word: String = "") -> Rect2:
 			poly(pts, Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
 			ink = Color(Kit.HEX_TEXT_DARK, Kit.HEX_DIM_OPACITY)
 		"outline":
-			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Style.NONE, Kit.ACCENT, rim)
 			ink = Kit.HEX_TEXT
 		_:
-			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Style.NONE, Kit.ACCENT, rim, px(4.0), px(3.0))
 			ink = Kit.HEX_TEXT
 	if word != "":
-		var fs: int = fpx(8.0)
+		var fs: int = Style.type_px(Style.SMALL, u)
 		var fo: Font = Kit.bold()
 		label(Vector2(at.x, at.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), word, fs, ink, true, fo)
 	return Rect2(at - Vector2(sd, sd * sqrt(3.0) / 2.0), Vector2(sd * 2.0, sd * sqrt(3.0)))
@@ -148,7 +148,7 @@ func build(v: Dictionary) -> void:
 		for p in Frame.cell_arc(RIM_UNITS * uu, k, 8, 0.0, 1.0, 6.0):
 			arc_pts.append(c + p)
 		if arc_pts.size() >= 2:
-			polyline(arc_pts, Color(STROKE, a), 2.6 * uu)
+			polyline(arc_pts, Color(STROKE, a), Style.STRUT * uu)
 	if shell is Dictionary:
 		_shell(v, shell)
 		return
@@ -207,8 +207,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		for q in Frame.cell_arc(Radar.mark_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
 			arc_pts.append(_ctr() + q)
 		if arc_pts.size() >= 2:
-			polyline(arc_pts, Color(STROKE, 0.12 * light), 6.5 * uu)
-			polyline(arc_pts, Color(STROKE, 0.35 * light), 4.0 * uu)
+			polyline(arc_pts, Color(STROKE, 0.35 * light), Style.LINE_W * uu)
 	if not direct:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
@@ -232,10 +231,10 @@ func _room(at: Dictionary, who: Variant) -> void:
 	for i in range(inside.size()):
 		var p: Vector2 = at[inside[i]]
 		var toward: Vector2 = (p - c).normalized()
-		line(c + toward * px(26.0), p, Color(MARK, 0.9), maxf(1.0, 1.2 * uu))
+		line(c + toward * px(26.0), p, Color(MARK, 0.9), Style.LINE_W * uu)
 		circle(p, (MARK_UNITS + 2.5) * uu, Color(MARK, 0.9), false, maxf(1.0, 0.6 * uu))
 		for j in range(i + 1, inside.size()):
-			line(p, at[inside[j]], Color(MARK, 0.9), maxf(1.0, 1.2 * uu))
+			line(p, at[inside[j]], Color(MARK, 0.9), Style.LINE_W * uu)
 
 
 ## A touched Hexy: the dark disc, the six acts around the centre, the centre that closes, the Hexy beside it.
@@ -267,10 +266,10 @@ func _match_marks(at: Vector2, value: Variant) -> void:
 	var result: Variant = row.get("result")
 	if result is Dictionary:
 		for edge in range(6):
-			line(pts[edge], pts[(edge + 1) % 6], Color(MARK, 0.25), px(1.0))
+			line(pts[edge], pts[(edge + 1) % 6], Color(MARK, 0.25), px(Style.LINE_W))
 		var figure_count: int = clampi(int(result.get("sun_figure_distance", 0)), 0, 6)
 		for edge in range(figure_count):
-			line(pts[edge], pts[(edge + 1) % 6], MARK, px(2.5))
+			line(pts[edge], pts[(edge + 1) % 6], MARK, px(Style.STRUT))
 		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
 		for n in range(line_count):
 			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)
@@ -285,7 +284,7 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 	for op: Dictionary in mark.plan():
 		match String(op.op):
 			"fill": poly(op.pts, op.color)
-			"rim": poly(op.pts, Color(0, 0, 0, 0), op.color, op.width, op.dash, op.gap)
+			"rim": poly(op.pts, Style.NONE, op.color, op.width, op.dash, op.gap)
 
 
 ## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one icosahedron,
@@ -308,7 +307,7 @@ func _meeting(mt: Dictionary) -> void:
 			continue
 		var d: Dictionary = doors[int(cell["i"])] if int(cell["i"]) < doors.size() else {}
 		var lit: bool = bool(d.get("lit", false))
-		poly(pts, Color(Kit.ACCENT, 0.18) if lit else Color(0, 0, 0, 0), Kit.ACCENT if lit else Color(STROKE, 0.45), px(1.0 if lit else 0.6))
-		var fs: int = maxi(6, int(s * 0.3))
+		poly(pts, Color(Kit.ACCENT, 0.18) if lit else Style.NONE, Kit.ACCENT if lit else Color(STROKE, 0.45), px(1.0 if lit else 0.6))
+		var fs: int = Style.type_px(Style.SMALL, u)
 		label(at + Vector2(0, fs * 0.35), String(d.get("name", "")), fs, Kit.INK if lit else Kit.MUTED, true)
 		hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "peer", "id": String(mt["id"]), "name": String(mt["name"])})

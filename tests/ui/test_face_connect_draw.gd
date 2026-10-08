@@ -1,4 +1,5 @@
 extends SceneTree
+const Style = preload("res://ui/style.gd")
 ## 05 CONNECT DRAWN (face-l3, ui/faces/face_connect.gd), headless, off-screen, at the two discs of the
 ## frame: 232 px (412 x 840, u 1) and 180 px (360 x 740, u .874), plus the old host's larger square.
 ## The face is built from the model's own view, and a state is reached the way a person reaches it:
@@ -423,7 +424,7 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	check(halos.size() == 3, "[%s] the relayed mark is soft (two halos and its mark) and the direct one sharp" % tag)
 	var own: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and (it["c"] as Vector2).distance_to(marks[0]["c"]) < 0.01)
 	check(own.size() == 1, "[%s] a Hexy heard directly has no halo" % tag)
-	var arcs: Array = _items(f, "polyline").filter(func(it): return absf(float(it["width"]) - 4.0 * uu) < 0.01)
+	var arcs: Array = _items(f, "polyline").filter(func(it): return absf(float(it["width"]) - Style.LINE_W * uu) < 0.01 and absf(it["color"].a - 0.35) < 1e-6)
 	var arc_ok: bool = arcs.size() == 1
 	if arc_ok:
 		var pts: PackedVector2Array = arcs[0]["pts"]

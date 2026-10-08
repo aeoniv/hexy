@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## THE SCENE (face-f): the host of everything between the dials and the chat
 ## band -- the frame's rings, the face of the state turning as a cube's face,
 ## the creature on 01. The console's engine.ts (drawFrame, showFaces, animate,
@@ -786,7 +787,7 @@ func _draw() -> void:
 			var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner
 			pts.append(p)
 			uvs.append(p / size)
-		draw_polygon(pts, PackedColorArray([Color(1, 1, 1, a)]), uvs, tex)
+		draw_polygon(pts, PackedColorArray([Color(Style.TINT, a)]), uvs, tex)
 
 
 ## The creature's opacity: 1 on 01 at rest, fading out as a face turns in
@@ -877,7 +878,7 @@ func _face(st: int, place: Array, turn: Array, at_rest: bool) -> void:
 			else:
 				var pr: Vector3 = project(p, place, turn, inner, centre, PERSPECTIVE * u)
 				pts.append(Vector2(pr.x, pr.y))
-		content_layer.draw_polygon(pts, PackedColorArray([Color.WHITE]), cell[1], tex)
+		content_layer.draw_polygon(pts, PackedColorArray([Style.TINT]), cell[1], tex)
 
 
 ## Only the shell constructs the stage: the UI has no access to app state.

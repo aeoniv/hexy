@@ -2,8 +2,8 @@
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
 const Wedge = preload("res://scripts/logic/q6/wedge_trigram.gd")
-const BASE: Color = Color("7bc4dc")
-const LIT: Color = Color("d5f5ff")
+const BASE: Color = Style.LINE
+const LIT: Color = Style.BRIGHT
 var scale_plate: float = 1.0
 var centre: Vector2 = Vector2.ZERO
 
@@ -73,11 +73,11 @@ func build(v: Dictionary) -> void:
 		circle(centre, radius * scale_plate, Color(BASE, 0.18), false, px(0.8))
 		tag("ring", radius)
 	for i in range(32):
-		line(point(150.9, i * 5.625), point(150.9, (i + 32) * 5.625), Color(BASE, 0.055), px(0.4))
+		line(point(150.9, i * 5.625), point(150.9, (i + 32) * 5.625), Color(BASE, 0.055), px(Style.HAIR))
 		tag("diameter", i)
 	if v.get("heading") != null:
 		# The tick is already clockwise from north; the SVG's extra -90 was wrong.
-		line(centre, point(150.9, float(v.heading)), Color(LIT, 0.7), px(0.7))
+		line(centre, point(150.9, float(v.heading)), Color(LIT, 0.7), px(Style.HAIR))
 		tag("needle")
 	for edge: Vector2i in Geometry.one_line_pairs():
 		var a: Vector2 = Geometry.seat_point(edge.x, 66 * scale_plate)
@@ -86,12 +86,12 @@ func build(v: Dictionary) -> void:
 		for j in range(25):
 			var t: float = j / 24.0
 			pts.append(centre + (1 - t) * (1 - t) * a + t * t * b)
-		polyline(pts, Color(BASE, 0.07), px(0.8))
+		polyline(pts, Color(BASE, 0.07), px(Style.LINE_W))
 		tag("seat_link")
 	var markers: Dictionary = v.get("markers", {})
 	var angles: Array = v.get("angles", [])
 	for key: String in markers:
-		line(centre, point(148.9, angles[int(markers[key])]), Color(BASE, 0.16), px(0.8))
+		line(centre, point(148.9, angles[int(markers[key])]), Color(BASE, 0.16), px(Style.LINE_W))
 		tag("spoke")
 	var xb: Variant = null if v.get("X") == null else v.X.bits
 	var hb: Variant = null if v.get("H") == null else v.H.bits
@@ -116,12 +116,12 @@ func build(v: Dictionary) -> void:
 			if b_bits != null and (((int(a_bits) ^ int(b_bits)) >> j) & 1) == 1:
 				col = Kit.GOLD
 			if yang:
-				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(1.4))
+				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(Style.LINE_W))
 				tag("cast_line", ci)
 			else:
-				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x - 2 * scale_plate, y), col, px(1.4))
+				line(Vector2(at.x - 8 * scale_plate, y), Vector2(at.x - 2 * scale_plate, y), col, px(Style.LINE_W))
 				tag("cast_line", ci)
-				line(Vector2(at.x + 2 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(1.4))
+				line(Vector2(at.x + 2 * scale_plate, y), Vector2(at.x + 8 * scale_plate, y), col, px(Style.LINE_W))
 				tag("cast_line", ci)
 		target(at, 12, {"do": "rf_read", "kind": "cell", "i": int(a_bits)})
 	# (sh1) the trigram ring in the Gray order of wedge_trigram.gd (wedge 0 = Kun,
@@ -133,16 +133,16 @@ func build(v: Dictionary) -> void:
 		for j in range(3):
 			var y: float = tp.y + (2.0 - 2.0 * j) * scale_plate
 			if (tg >> j) & 1:
-				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(Style.LINE_W))
 				tag("trigram", w)
 			else:
-				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x - 1.2 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				line(Vector2(tp.x - 4 * scale_plate, y), Vector2(tp.x - 1.2 * scale_plate, y), Color(BASE, 0.7), px(Style.LINE_W))
 				tag("trigram", w)
-				line(Vector2(tp.x + 1.2 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(0.8))
+				line(Vector2(tp.x + 1.2 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(Style.LINE_W))
 				tag("trigram", w)
 	if v.get("previous") != null and xb != null and float(v.get("move_opacity", 0)) > 0:
 		var move_color: Color = Color(LIT, float(v.move_opacity))
-		line(point(143, angles[int(v.previous)]), point(143, angles[int(xb)]), move_color, px(0.8))
+		line(point(143, angles[int(v.previous)]), point(143, angles[int(xb)]), move_color, px(Style.LINE_W))
 		tag("move")
 		circle(point(143, angles[int(v.previous)]), 2 * scale_plate, move_color, true)
 		tag("move_dot")
@@ -153,11 +153,11 @@ func build(v: Dictionary) -> void:
 	if chg.get("path") is Array and (chg["path"] as Array).size() >= 2:
 		var pth: Array = chg["path"]
 		for j in range(pth.size() - 1):
-			line(point(146, angles[int(pth[j])]), point(146, angles[int(pth[j + 1])]), Kit.GOLD, px(1.0))
+			line(point(146, angles[int(pth[j])]), point(146, angles[int(pth[j + 1])]), Kit.GOLD, px(Style.LINE_W))
 			tag("path")
 	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
 	var handle_shape: PackedVector2Array = HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)
-	poly(handle_shape, Color(0, 0, 0, 0), Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))
+	poly(handle_shape, Style.NONE, Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))
 	tag("cast_handle")
 	target(handle_at, 13, {"do": "rf_cast"})
 	var seats: Dictionary = v.get("seats", {})
@@ -192,10 +192,10 @@ func build(v: Dictionary) -> void:
 			if value == null:
 				continue
 			var left: Vector2 = p + Vector2(-7, 6 - 2.4 * j) * scale_plate
-			line(left, left + Vector2(14 if value else 5, 0) * scale_plate, Color(BASE, alpha), px(0.8))
+			line(left, left + Vector2(14 if value else 5, 0) * scale_plate, Color(BASE, alpha), px(Style.LINE_W))
 			tag("period_line", i)
 			if not value:
-				line(left + Vector2(9, 0) * scale_plate, left + Vector2(14, 0) * scale_plate, Color(BASE, alpha), px(0.8))
+				line(left + Vector2(9, 0) * scale_plate, left + Vector2(14, 0) * scale_plate, Color(BASE, alpha), px(Style.LINE_W))
 				tag("period_yin", i)
 		target(p, 10, {"do": "rf_read", "kind": "period", "i": i})
 		var forecast: Dictionary = v.forecast[i]
@@ -206,13 +206,13 @@ func build(v: Dictionary) -> void:
 		if forecast.get("open") != null and forecast.get("lean") != null:
 			var rotation: float = deg_to_rad(i * 30 + 180)
 			line(fp + Vector2(-3, 0).rotated(rotation) * scale_plate,
-				fp + Vector2(3, -5 * float(forecast.lean)).rotated(rotation) * scale_plate, Color(BASE, light), px(0.8))
+				fp + Vector2(3, -5 * float(forecast.lean)).rotated(rotation) * scale_plate, Color(BASE, light), px(Style.LINE_W))
 			tag("forecast_tick", i)
 		target(fp, 8, {"do": "rf_read", "kind": "forecast", "i": i})
 	if v.get("score") != null and float(v.score) > 0:
-		plate_arc(139, 0, 360 * float(v.score), Color("c2e9b6"), 0.8, "score")
+		plate_arc(139, 0, 360 * float(v.score), Style.LINE, 0.8, "score")
 	for i in range(64):
-		line(point(148, i * 5.625), point(150.9, i * 5.625), Color(BASE, 0.4), px(0.8))
+		line(point(148, i * 5.625), point(150.9, i * 5.625), Color(BASE, 0.4), px(Style.LINE_W))
 		tag("tick", i)
 	# (hx1) Each linked Hexy's latest received figure: a small hollow mark on
 	# the wheel at its figure's angle, no new ring, no words.
@@ -228,7 +228,7 @@ func build(v: Dictionary) -> void:
 				var swap: float = a
 				a = b
 				b = swap
-			plate_arc(145, a, a + fposmod(b - a, 360), Color.WHITE, 2, "distance")
+			plate_arc(145, a, a + fposmod(b - a, 360), Style.BRIGHT, 2, "distance")
 	for key: String in markers:
 		var p: Vector2 = point(148.9, angles[int(markers[key])])
 		circle(p, 2 * scale_plate, LIT, true)
@@ -239,8 +239,8 @@ func build(v: Dictionary) -> void:
 	var step: int = int(v.get("cast_step", 0))
 	if cast.get("figure") != null:
 		for i in range(mini(6, step)):
-			plate_arc(36 + 2 * i, 20 + 17 * i, 65 + 17 * i, Color("e9f8ff"), 1.6, "cast_arc",
+			plate_arc(36 + 2 * i, 20 + 17 * i, 65 + 17 * i, Style.BRIGHT, 1.6, "cast_arc",
 				0 if (int(cast.figure) >> i) & 1 else 4)
 		if step >= 8 and cast.get("from") != null:
-			line(point(150.9, angles[int(cast.from)]), point(150.9, angles[int(cast.figure)]), LIT, px(1.2))
+			line(point(150.9, angles[int(cast.from)]), point(150.9, angles[int(cast.figure)]), LIT, px(Style.LINE_W))
 			tag("cast_move")

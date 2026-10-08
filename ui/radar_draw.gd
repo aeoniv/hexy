@@ -1,4 +1,5 @@
 extends RefCounted
+const Style = preload("res://ui/style.gd")
 ## THE RADAR'S ONE DRAWING (D111): what 05 Connect and 01's disc draw alike,
 ## into a face (ui/face.gd) handed a square. A disc of 200 drawing units
 ## across (one unit = side / 200); the hop circles 38 / 57 / 76 units out
@@ -11,10 +12,10 @@ extends RefCounted
 const Frame = preload("res://ui/frame_geometry.gd")
 
 ## connectshare.css: the stroke of the drawing, the sector fill, the mark, a solid cell.
-const STROKE: Color = Color("#72cde3")
-const SECTOR: Color = Color("#58deac")
-const MARK: Color = Color("#b9f8e7")
-const SOLID: Color = Color("#6bcbe1")
+const STROKE: Color = Style.LINE
+const SECTOR: Color = Style.DIM
+const MARK: Color = Style.BRIGHT
+const SOLID: Color = Style.LINE
 ## The sectors reach 78 units at level 1; the rim arcs sit at 90 units.
 const SECTOR_UNITS: float = 78.0
 const RIM_UNITS: float = 90.0

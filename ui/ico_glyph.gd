@@ -1,14 +1,15 @@
 extends RefCounted
+const Style = preload("res://ui/style.gd")
 ## SIX LINES OUTSIDE REFLECT = THE ICOSAHEDRON GLYPH (sh1, v8 wireframe): the
 ## brain in miniature, projected: 12 tips, 6 struts (the 6 lines, bottom to
 ## top), 24 cords. Yang = a long gold strut, yin = a short blue one, the
 ## changing line = yellow, an unread line = grey. Hexagram lines are drawn only
 ## on Reflect (06); everywhere else six lines are this glyph.
-const GOLD: Color = Color("#d9b941")
-const BLUE: Color = Color("#4a7bd6")
-const MOVING: Color = Color("#ffe14d")
-const GREY: Color = Color("#595959")
-const CORD: Color = Color(0.35, 0.77, 0.95, 0.55)
+const GOLD: Color = Style.BRIGHT
+const BLUE: Color = Style.DIM
+const MOVING: Color = Style.AMBER
+const GREY: Color = Color(Style.DIM, 0.5)
+const CORD: Color = Color(Style.LINE, 0.55)
 
 
 static func _p(c: Vector2, r: float, deg: float) -> Vector2:
@@ -68,12 +69,12 @@ static func lines_of(bits: int, moving: int = -1) -> Array:
 static func add_to(face: Object, c: Vector2, r: float, lines: Array, colors: Array = []) -> void:
 	var g: Dictionary = parts(c, r)
 	for cd: Array in g["cords"]:
-		face.line(cd[0], cd[1], CORD, maxf(0.5, r / 40.0))
+		face.line(cd[0], cd[1], CORD, Style.HAIR * face.u)
 	for i in range(6):
 		var v: Variant = lines[i] if i < lines.size() else null
 		var e: Array = strut_ends(g["struts"][i], v)
 		var col: Color = colors[i] if i < colors.size() and colors[i] is Color else strut_color(v)
-		face.line(e[0], e[1], col, maxf(1.0, r / 9.0))
+		face.line(e[0], e[1], col, Style.STRUT * face.u)
 	for t: Vector2 in g["tips"]:
 		face.circle(t, maxf(0.8, r / 16.0), CORD, false, 0.6)
 
@@ -84,7 +85,7 @@ static func pair_colors(a_bits: int, b_bits: int) -> Array:
 	var cols: Array = []
 	for i in range(6):
 		var st: int = ((a_bits >> i) & 1) * 2 + ((b_bits >> i) & 1)
-		cols.append([Color("#1b2740"), Color("#58c4f2"), Color("#e8a33a"), Color("#f2d23a")][st])
+		cols.append([Style.DIM, Style.LINE, Style.BRIGHT, Style.AMBER][st])
 	return cols
 
 
