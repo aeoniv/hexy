@@ -60,6 +60,8 @@ func _initialize() -> void:
 	var ring = Ring.new(RECEIPTS)
 	var out: Dictionary = ring.tick(now_ms)
 	check(out.time_ms == now_ms, "the ring ticks on the clock it is handed")
+	var lean: PackedFloat64Array = ring.q6.pacing.habit_bias
+	check(lean.size() == 6 and Array(lean).all(func(v: float) -> bool: return is_finite(v) and absf(v) <= 1.0), "(lg1) the beat hands the habits lean to Pacing: six finite numbers in [-1, 1]")
 	check(out.X == null and out.figure == null and out.levels == none and out.needs == none and out.open == none,
 		"first tick, no brain pack: no line is read, so X is absent (null, not 0) and so are the six levels (%s / %s)" % [str(out.X), str(out.levels)])
 	check(out.k == null and out.moving == null and out.becoming == null and out.geodesic == null
