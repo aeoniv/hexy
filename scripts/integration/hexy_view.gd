@@ -288,6 +288,8 @@ func _ready() -> void:
 	creature_stage = CreatureStage.new()
 	screen.cube.call("set_creature_stage", creature_stage)
 	step()
+	# (cl1, gate 1) the app always wakes on Connect, whatever the first tick left.
+	model.wake(Clock.now_ms())
 	screen.call("bind", model)
 	var timer := Timer.new()
 	timer.wait_time = 1.0

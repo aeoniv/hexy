@@ -331,9 +331,9 @@ func _run(w: float, h: float, u: float) -> void:
 	var views: Array = ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
 	var groups: Array = ["Dials", "Senses", "Add-ons", "Mesh", "Voice", "Memory", "Screen", "Leave", "Brain", "Access", "Guide"]
 	for i in range(6):
-		views_ok = views_ok and _near(_centre_of(f, 1 + i), c + OutPanel.out_ring(i, 6) * k) and String(hx[1 + i]["word"]) == views[i]
+		views_ok = views_ok and _near(_centre_of(f, 1 + i), c + OutPanel.out_ring(i, 6) * k) and String(hx[1 + i]["word"]) == OutPanel.fit_word(views[i], OutPanel.WORD_PX, 54.0 * k)
 	for i in range(11):
-		slots_ok = slots_ok and _near(_centre_of(f, 7 + i), c + OutPanel.out_ring(i, 12) * k) and String(hx[7 + i]["word"]) == groups[i]
+		slots_ok = slots_ok and _near(_centre_of(f, 7 + i), c + OutPanel.out_ring(i, 12) * k) and String(hx[7 + i]["word"]) == OutPanel.fit_word(groups[i], OutPanel.WORD_PX, 54.0 * k)
 	check(views_ok and slots_ok, "the six views and the eleven groups stand on the two rings, with the drawing's words at %s" % tag)
 	var modes_ok: bool = int(hx[0]["mode"]) == Hex.Mode.FILLED
 	for i in range(1, 18):
@@ -404,7 +404,7 @@ func _open_groups(w: float, h: float, u: float, tag: String) -> void:
 		var hx: Array = _hexes(f)
 		var cells: Array = m.face_view(8)["map"]["cells"]
 		check(hx.size() == 1 + cells.size() and f.hits.size() == hx.size() and _circles(f).size() == 0, "%s opened: the name and its %d cells (sh1: no guide rings) at %s" % [String(slots[i]["word"]), cells.size(), tag])
-		var pos_ok: bool = _near(_centre_of(f, 0), c) and int(hx[0]["mode"]) == Hex.Mode.FILLED and String(hx[0]["word"]) == String(slots[i]["word"]).substr(0, 8)
+		var pos_ok: bool = _near(_centre_of(f, 0), c) and int(hx[0]["mode"]) == Hex.Mode.FILLED and String(hx[0]["word"]) == OutPanel.fit_word(String(slots[i]["word"]), OutPanel.WORD_PX, 54.0 * k)
 		for j in range(cells.size()):
 			pos_ok = pos_ok and _near(_centre_of(f, 1 + j), c + HONEY[j + 1] * k)
 		check(pos_ok, "%s opened: its name solid in the centre, cell j on the kit's honeycomb at %s" % [String(slots[i]["word"]), tag])

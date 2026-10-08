@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## THE SCENE (face-f): the host of everything between the dials and the chat
 ## band -- the frame's rings, the face of the state turning as a cube's face,
 ## the creature on 01. The console's engine.ts (drawFrame, showFaces, animate,
@@ -110,6 +111,10 @@ var rings_layer: Control = null
 var content_layer: Control = null
 ## (cb1) The face ring, drawn over the face.
 var face_ring_layer: Control = null
+## (cl1) The original creature over the face (Connect at the radar's centre, Live filling the disc).
+var creature_layer: Control = null
+## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35, Live the whole.
+const CREATURE_CONNECT: float = 0.35
 ## (cb1) The last face (02..07) that was open: where IN goes.
 var last_face: int = FIRST_FACE
 var gestures: RefCounted = Gestures.new()
@@ -128,8 +133,14 @@ var _touches: int = 0
 ## short drag {dir, from, start, ms}.
 var _follow: Dictionary = {}
 var _spring: Dictionary = {}
+## (cl1) The face sliding with the finger: {o: px offset, from: the face beside it (0: the ring's), start, ms}.
+var _slide: Dictionary = {}
 ## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
 const SPRING_MS: float = 260.0
+## (cl1) The slide's snap on release: 150 ms.
+const SNAP_MS: float = 150.0
+## (cl1) Android's back-gesture strip at each side edge: a swipe starting there is the system's.
+const SYSTEM_EDGE_DP: float = 24.0
 
 
 func _init() -> void:
@@ -148,6 +159,11 @@ func _init() -> void:
 	content_layer.material = mat
 	content_layer.draw.connect(_draw_content)
 	add_child(content_layer)
+	creature_layer = Control.new()
+	creature_layer.name = "Creature"
+	creature_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	creature_layer.draw.connect(_draw_creature)
+	add_child(creature_layer)
 	face_ring_layer = Control.new()
 	face_ring_layer.name = "FaceRing"
 	face_ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -169,23 +185,22 @@ func px(k: String) -> float:
 
 ## The square a state's face is handed, in this control's px.
 func face_square(st: int) -> Rect2:
+	# (cl1) every face, Reflect too, is the one disc (Style.disc_radius).
 	var side: float = 2.0 * inner
-	if st == 7:
-		side = minf(REFLECT_SIDE, column_w / u - REFLECT_PAD) * u
 	return Rect2(centre - Vector2(side, side) / 2.0, Vector2(side, side))
 
 
 ## True when the state's face is masked to the disc (01..06).
 static func masked(st: int) -> bool:
-	return st >= 1 and st <= 6
+	return st >= 1 and st <= 7
 
 
 func layout_scene() -> void:
-	for l: Control in [rings_layer, content_layer, face_ring_layer]:
+	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
 	centre = size / 2.0
-	inner = px("inner")
+	inner = Style.disc_radius(size, u)
 	content = face_square(int(model.get("state")) if model != null else 1)
 
 
@@ -271,6 +286,7 @@ func animate(now: int) -> void:
 	queue_redraw()
 	rings_layer.queue_redraw()
 	content_layer.queue_redraw()
+	creature_layer.queue_redraw()
 	face_ring_layer.queue_redraw()
 
 
@@ -302,6 +318,8 @@ func seat_at(p: Vector2) -> int:
 	if ring.is_empty():
 		return -1
 	# (cb1) On 02..07 a seat is its dot on the face ring, a FACE_SEAT_TOUCH target.
+	if model != null and int(model.get("state")) != 7:
+		return -1  # (cl1) the ring of 8 parts is on Reflect only
 	if model != null and is_face_state(int(model.get("state"))):
 		# The face's own target under p wins over a dot's square (both may reach the rim).
 		if not face_action_at(p).is_empty():
@@ -336,8 +354,7 @@ func handle_rect_at(p: Vector2) -> Rect2:
 
 ## The link under p, or -1: none on 01 (the console disables them there).
 func link_at(p: Vector2) -> int:
-	if ring.is_empty() or not _shows("parts") or model == null or int(model.get("state")) == 1:
-		return -1
+	return -1  # (cl1) the large frame is retired: its links are the face ring's on Reflect
 	return FrameGeometry.link_at((p - centre) / u, ring)
 
 
@@ -374,9 +391,7 @@ func in_face(p: Vector2) -> bool:
 	if model == null:
 		return false
 	var st: int = int(model.get("state"))
-	if st == 7:
-		return content.has_point(p)
-	return st >= 1 and st <= 6 and p.distance_to(centre) <= inner
+	return st >= 1 and st <= 7 and p.distance_to(centre) <= inner
 
 
 ## 01: the stage's strut or tip under p ({} none).
@@ -393,6 +408,11 @@ func face_action_at(p: Vector2) -> Dictionary:
 	var st: int = int(model.get("state"))
 	if not in_face(p):
 		return {}
+	# (cl1) on the creature: the original's push, and on Live its strut opens its line.
+	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(centre) <= creature_radius(st):
+		var hit: Dictionary = creature_stage.call("ball_tap", p, size)
+		if face_of(st) == 2 and not hit.is_empty():
+			return hit
 	if face != null and st >= 1 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
@@ -404,10 +424,7 @@ func element_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if model == null or ring.is_empty():
 		return out
-	if _shows("hours"):
-		var r: float = (float(ring["hours"]) + Kit.W_HOUR / 2.0) * u
-		out.append(Rect2(centre - Vector2(r, r), Vector2(r, r) * 2.0))
-	if model != null and is_face_state(int(model.get("state"))) and not frame.is_empty():
+	if model != null and int(model.get("state")) == 7 and not frame.is_empty():
 		var fr: float = (FrameGeometry.face_ring_radius(inner / u) + FrameGeometry.FACE_RING_DOT) * u
 		out.append(Rect2(centre - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 	if _shows("parts"):
@@ -522,6 +539,14 @@ func _drag(r: Dictionary, _now: int) -> void:
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
 		_pan(r)
+	# (cl1) the cube follows the finger: a horizontal drag slides the face with it.
+	if mode == "turn" and String(r.get("axis", "")) == "x" and int(model.get("state")) != 8:
+		if phase == "start" or phase == "move":
+			_slide = {"o": clampf((r["delta"] as Vector2).x, -2.0 * inner, 2.0 * inner), "prev": 0}
+			_build_neighbour()
+			animate(Clock.now_ms())
+		elif not _slide.is_empty():
+			_snap(float(_slide["o"]), 0, Clock.now_ms())
 	# (ds1, D107) A drag no longer turns the cube: faces open from chips, not swipes.
 	if phase == "end" or phase == "cancel":
 		_press = {}
@@ -543,7 +568,18 @@ func _swipe(r: Dictionary, _now: int) -> void:
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 		_:
 			_follow = {}
+			var o: float = float(_slide.get("o", 0.0))
+			var before: int = int(model.get("state"))
 			_ring_swipe(r)
+			var after: int = int(model.get("state"))
+			var dd: Vector2 = r["delta"]
+			if absf(dd.x) > absf(dd.y) and after != before:
+				# (cl1) the new face comes in from where the finger brought it: it starts a disc away
+				# beside the old one and snaps to the centre in SNAP_MS.
+				var D: float = 2.0 * inner
+				_snap(o + (D if dd.x < 0.0 else -D), face_of(before), Clock.now_ms())
+			elif not _slide.is_empty():
+				_snap(o, 0, Clock.now_ms())
 
 
 ## (cb1) A swipe that is the cube's (see MOVING in the header).
@@ -557,8 +593,14 @@ func _ring_swipe(r: Dictionary) -> void:
 	if absf(dd.x) > absf(dd.y):
 		if absf(dd.x) < least:
 			return
+		# (cl1, gate 1 on the Fold 4) a horizontal swipe from the screen's side edge is the
+		# system's back gesture, not the cube's: it turned 01 to Reflect on the Fold.
+		var gx: float = get_global_transform_with_canvas().origin.x + o.x if is_inside_tree() else o.x
+		var vw: float = get_viewport_rect().size.x if is_inside_tree() else size.x
+		if gx < SYSTEM_EDGE_DP * u or gx > vw - SYSTEM_EDGE_DP * u:
+			return
 		var dir: String = "left" if dd.x < 0.0 else "right"
-		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir])
+		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir, 1.0])  # (cl1) the slide is the turn: the model's quarter starts done
 		return
 	if absf(dd.y) < least:
 		return
@@ -579,9 +621,44 @@ func _spring_back(now: int) -> void:
 	animate(now)
 
 
+## (cl1) The slide eases from offset `from_o` to 0 in SNAP_MS; `prev` the face beside it (0: the ring's).
+func _snap(from_o: float, prev: int, now: int) -> void:
+	_slide = {"o": from_o, "from_o": from_o, "prev": prev, "start": now}
+	_build_neighbour()
+	set_process(true)
+	animate(now)
+
+
+## (cl1) The slide now: its offset eased toward 0, {} once home.
+func _slide_step(now: int) -> void:
+	if _slide.is_empty() or not _slide.has("start"):
+		return
+	var t: float = clampf(float(now - int(_slide["start"])) / SNAP_MS, 0.0, 1.0)
+	if t >= 1.0:
+		_slide = {}
+		return
+	_slide["o"] = float(_slide["from_o"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.25, 0.7, 0.3, 1.0))
+
+
+## (cl1) The face beside the sliding one: `prev` after a turn, else the ring's on the open side.
+func neighbour_face() -> int:
+	if _slide.is_empty():
+		return 0
+	if int(_slide.get("prev", 0)) > 0:
+		return int(_slide["prev"])
+	return face_of(ring_step(int(model.get("state")), 1 if float(_slide["o"]) < 0.0 else -1))
+
+
+func _build_neighbour() -> void:
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7:
+		_build(n)
+
+
 func _process(_dt: float) -> void:
+	_slide_step(Clock.now_ms())
 	animate(Clock.now_ms())
-	if _spring.is_empty() and _follow.is_empty():
+	if _spring.is_empty() and _follow.is_empty() and (_slide.is_empty() or not _slide.has("start")):
 		set_process(false)
 
 
@@ -773,36 +850,57 @@ static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
 
 # --- drawing ------------------------------------------------------------------------------
 
-func _draw() -> void:
-	if model == null or bool(model.get("config_mode")):
-		return
-	# 01: the creature's stage in the disc, fading as a face turns in or the core goes.
-	var a: float = _creature_alpha()
-	if a > 0.0 and creature_stage != null:
-		var tex: Texture2D = creature_stage.get_texture()
-		var pts: PackedVector2Array = PackedVector2Array()
-		var uvs: PackedVector2Array = PackedVector2Array()
-		for i in range(DISC_ANGLES):
-			var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner
-			pts.append(p)
-			uvs.append(p / size)
-		draw_polygon(pts, PackedColorArray([Color(1, 1, 1, a)]), uvs, tex)
+## (cl1) The creature's radius (px) on state `st` at rest: Connect (and 01) CREATURE_CONNECT
+## of the disc at the radar's centre, Live the whole disc, else 0.
+func creature_radius(st: int) -> float:
+	match face_of(st):
+		5:
+			return inner * CREATURE_CONNECT
+		2:
+			return inner
+	return 0.0
 
 
-## The creature's opacity: 1 on 01 at rest, fading out as a face turns in
-## (engine.ts --core-fade) or the core is left; 0 elsewhere.
-func _creature_alpha() -> float:
+## (cl1) The creature now: its radius and opacity, faded with the turn (out: 1 - frac,
+## in: frac), with the slide (1 - |offset| / disc) and on entering a state.
+func creature_now() -> Dictionary:
+	if model == null:
+		return {"r": 0.0, "a": 0.0}
+	var st: int = int(model.get("state"))
 	var tv: Dictionary = turn_now()
-	if not tv.is_empty() and int(tv.get("out", -1)) == 1:
-		return 1.0 - float(tv["frac"])
-	if int(model.get("state")) != 1:
-		return 0.0
-	var t: float = clampf(float(now_ms - int(model.get("mode_ms"))) / 350.0, 0.0, 1.0)
-	return ScreenModel.cubic_bezier(t, 0.25, 0.1, 0.25, 1.0)
+	if not tv.is_empty() and _slide.is_empty():
+		var ro: float = creature_radius(int(tv.get("out", 0)))
+		var ri: float = creature_radius(int(tv.get("inc", 0)))
+		var f: float = float(tv["frac"])
+		return {"r": ri if f >= 0.5 else ro, "a": absf(1.0 - 2.0 * f) if (f >= 0.5 and ri > 0.0) or (f < 0.5 and ro > 0.0) else 0.0}
+	var r: float = creature_radius(st)
+	var a: float = 1.0 if r > 0.0 else 0.0
+	if not _slide.is_empty():
+		a *= clampf(1.0 - absf(float(_slide["o"])) / maxf(1.0, inner), 0.0, 1.0)
+	return {"r": r, "a": a}
+
+
+func _draw_creature() -> void:
+	if model == null or bool(model.get("config_mode")) or creature_stage == null:
+		return
+	var cn: Dictionary = creature_now()
+	if float(cn["r"]) <= 0.0 or float(cn["a"]) <= 0.0:
+		return
+	var tex: Texture2D = creature_stage.get_texture()
+	var pts: PackedVector2Array = PackedVector2Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for i in range(DISC_ANGLES):
+		var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
+		pts.append(p)
+		uvs.append(p / size)
+	creature_layer.draw_polygon(pts, PackedColorArray([Color(Style.TINT, float(cn["a"]))]), uvs, tex)
 
 
 func _draw_rings() -> void:
-	if model == null or ring.is_empty() or frame.is_empty():
+	# (cl1, owner 2026-10-08 "lines crossing everywhere") the frame's rings of 12, 6 and 8
+	# lay outside the disc and under every face: no longer drawn. The ring of 8 parts and
+	# 12 links is the face ring, on Reflect only (_draw_face_ring).
+	if true:
 		return
 	rings_layer.draw_set_transform(centre, 0.0, Vector2(u, u))
 	var fv: Dictionary = frame
@@ -816,13 +914,41 @@ func _draw_rings() -> void:
 	rings_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## (cb1) The one ring standard over the face (02..07), the same on all six.
+## (cl1) The cube's six faces as six marks on the disc's rim, in the ring's order along the
+## lower arc (Live first), the current face BRIGHT, the others DIM; none in 08.
+const MARK_STEP_DEG: float = 6.0
+func rim_marks() -> Array:
+	var out: Array = []
+	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
+		return out
+	var cur: int = face_of(int(model.get("state")))
+	var r: float = Style.STRUT * u
+	for i in range(FACE_RING.size()):
+		var deg: float = 90.0 + (float(FACE_RING.size() - 1) / 2.0 - float(i)) * MARK_STEP_DEG
+		out.append({"c": Vector2.from_angle(deg_to_rad(deg)) * (inner - r - Style.LINE_W * u), "r": r,
+			"face": FACE_RING[i], "color": Style.BRIGHT if FACE_RING[i] == cur else Style.DIM})
+	return out
+
+
+## (cl1) What the frame's rings layer draws: nothing, on every state.
+func rings_plan() -> Array:
+	return []
+
+
+## (cl1) The ring of 8 parts and 12 links, relative to the centre: on Reflect only.
+func face_ring_plan() -> Array:
+	if model == null or frame.is_empty() or int(model.get("state")) != 7:
+		return []
+	return FrameGeometry.face_ring(inner / u, frame.get("seats"), frame.get("links"), u)
+
+
+## (cb1) The one ring standard over the face; (cl1) on Reflect only.
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
-	if not is_face_state(int(model.get("state"))):
-		return
-	for op: Dictionary in FrameGeometry.face_ring(inner / u, frame.get("seats"), frame.get("links"), u):
+	for m: Dictionary in rim_marks():
+		face_ring_layer.draw_circle(centre + Vector2(m["c"]), float(m["r"]), m["color"])
+	for op: Dictionary in face_ring_plan():
 		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
 		match String(op["op"]):
 			"circle":
@@ -838,6 +964,9 @@ func _draw_content() -> void:
 	if model == null or bool(model.get("config_mode")):
 		return
 	var tv: Dictionary = turn_now()
+	if not _slide.is_empty():
+		_draw_slide()
+		return
 	if tv.is_empty():
 		var st: int = int(model.get("state"))
 		if st >= 1 and st <= 7:
@@ -860,6 +989,53 @@ func _draw_content() -> void:
 		_face(int(d[1]), d[2], turn, false)
 
 
+## (cl1) The sliding face at its offset and its neighbour a disc beside it, both clipped to the disc.
+func _draw_slide() -> void:
+	var o: float = float(_slide["o"])
+	var D: float = 2.0 * inner
+	var st: int = int(model.get("state"))
+	_face_at(face_of(st), o)
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7 and absf(o) > 0.5:
+		_face_at(n, o + (-D if o > 0.0 else D))
+
+
+## (cl1) Where the slide draws now: [face, offset] pairs (the tests).
+func slide_plan() -> Array:
+	if _slide.is_empty():
+		return []
+	var o: float = float(_slide["o"])
+	var out: Array = [[face_of(int(model.get("state"))), o]]
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7 and absf(o) > 0.5:
+		out.append([n, o + (-2.0 * inner if o > 0.0 else 2.0 * inner)])
+	return out
+
+
+## (cl1) Face `st`'s texture shifted by `dx`, each disc cell clipped to the disc.
+func _face_at(st: int, dx: float) -> void:
+	var h: Dictionary = _hosts.get(st, {})
+	if h.is_empty():
+		return
+	var tex: Texture2D = (h["vp"] as SubViewport).get_texture()
+	if tex == null:
+		return
+	var side: float = 2.0 * inner
+	var disc: PackedVector2Array = PackedVector2Array()
+	for i in range(DISC_ANGLES):
+		disc.append(centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner)
+	var off: Vector2 = Vector2(dx, 0.0)
+	for cell in cells(side, true):
+		var pts: PackedVector2Array = PackedVector2Array()
+		for p in (cell[0] as PackedVector2Array):
+			pts.append(centre + p + off)
+		for clip: PackedVector2Array in Geometry2D.intersect_polygons(pts, disc):
+			var uvs: PackedVector2Array = PackedVector2Array()
+			for q in clip:
+				uvs.append((q - centre - off) / side + Vector2(0.5, 0.5))
+			content_layer.draw_polygon(clip, PackedColorArray([Style.TINT]), uvs, tex)
+
+
 ## One face's texture through its cells (masked to the disc on 01..06).
 func _face(st: int, place: Array, turn: Array, at_rest: bool) -> void:
 	var h: Dictionary = _hosts.get(st, {})
@@ -877,7 +1053,7 @@ func _face(st: int, place: Array, turn: Array, at_rest: bool) -> void:
 			else:
 				var pr: Vector3 = project(p, place, turn, inner, centre, PERSPECTIVE * u)
 				pts.append(Vector2(pr.x, pr.y))
-		content_layer.draw_polygon(pts, PackedColorArray([Color.WHITE]), cell[1], tex)
+		content_layer.draw_polygon(pts, PackedColorArray([Style.TINT]), cell[1], tex)
 
 
 ## Only the shell constructs the stage: the UI has no access to app state.
@@ -896,5 +1072,11 @@ func creature_square() -> Rect2:
 func _sync_creature() -> void:
 	if creature_stage == null or ring.is_empty():
 		return
-	var active: bool = false  # (sh1) the RD humanoid left home; it stays on the Build page
-	creature_stage.call("show_in", size, creature_square(), active, canvas_scale())
+	# (cl1) the original ball, at the radius of the state (the RD humanoid stays on the Build page).
+	var st: int = int(model.get("state")) if model != null else 1
+	var r: float = creature_radius(st)
+	if not creature_stage.has_method("show_ball"):
+		creature_stage.call("show_in", size, creature_square(), false, canvas_scale())
+		return
+	var rr: float = maxf(r, 1.0)
+	creature_stage.call("show_ball", size, Rect2(centre - Vector2(rr, rr), Vector2(rr, rr) * 2.0), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())

@@ -124,6 +124,8 @@ func bind(p_model: Object) -> void:
 	if model != null and model.has_signal("redraw_requested") and model.is_connected("redraw_requested", refresh):
 		model.disconnect("redraw_requested", refresh)
 	model = p_model
+	# (cl1, gate 1) no last face across a bind: IN opens Connect until a face is used.
+	cube.set("last_face", CubeView.FIRST_FACE)
 	if model.has_signal("redraw_requested"):
 		model.connect("redraw_requested", refresh)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
@@ -297,6 +299,9 @@ func refresh(now_ms: int = -1) -> void:
 	if model == null:
 		return
 	var now: int = Clock.now_ms() if now_ms < 0 else now_ms
+	# (cl1, gate 1) a card's borrowed state never reaches the screen.
+	if model.has_method("heal"):
+		model.call("heal")
 	layout()
 	var st: int = int(model.get("state"))
 	_show_dials(now)
@@ -367,6 +372,8 @@ func _show_dials(now: int) -> void:
 	var shown: int = -1 if int(model.get("state")) == 7 else int(model.call("dial_shown_now", now))
 	_dial_shown = shown
 	dials.teach = model.call("frame_view", now).get("teach", "")
+	# (cl1) the dials are Live's (off Connect and every other face); the gear stays.
+	dials.dials_on = int(model.get("state")) == 2
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])
 
@@ -390,7 +397,7 @@ func gesture(kind: String, arg: Variant) -> void:
 		"ring":
 			# (cb1) a horizontal swipe: the cube turns to that face of the ring, the way the finger went.
 			var ra: Array = arg
-			if model.call("ring_to", int(ra[0]), String(ra[1]), now) == true:
+			if model.call("ring_to", int(ra[0]), String(ra[1]), now, float(ra[2]) if ra.size() > 2 else 0.0) == true:
 				model.call("_learned", "swipe", now)
 		"push":
 			var pa: Array = arg
@@ -512,7 +519,11 @@ var _orbit_last: Vector2 = Vector2.ZERO
 
 
 ## The creature's square in this screen's px (empty off 01 or with the history raised).
+## (cl1, coordinator 2026-10-08) No orbit: the original turns on its own and a tap pushes it;
+## a horizontal drag always turns the cube. No square takes a drag.
 func creature_rect() -> Rect2:
+	if true:
+		return Rect2()
 	if model == null or int(model.get("state")) != 1 or chat_open() or cube.get("creature_stage") == null:
 		return Rect2()
 	var sq: Rect2 = cube.call("creature_square")

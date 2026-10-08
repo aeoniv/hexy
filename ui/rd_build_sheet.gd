@@ -1,5 +1,6 @@
 class_name RdBuildSheet
 extends Control
+const Style = preload("res://ui/style.gd")
 
 ## RHOMBIC DODECAHEDRON INTERACTIVE 3D ASSEMBLY & EDITING SHEET
 ##
@@ -17,7 +18,7 @@ const THIRD_RD_GLB := preload("res://ui/rd_build/3rd.glb")
 const RD_TENSEGRITY_JOINT := preload("res://ui/rd_build/rd_build_joint_3d.gd")
 const HEXY_CHARACTER_3D := preload("res://ui/rd_build/rd_build_character_3d.gd")
 
-const GROUND := Color(0.035, 0.05, 0.08, 1.0)
+const GROUND := Color(Style.GROUND, 1.0)
 const SWIPE_PX: float = 80.0
 const SCALE: float = 11.0
 const CLUSTER_CENTER := Vector3(-0.01122689, 0.0, 0.0)
@@ -77,9 +78,9 @@ const RC_NAMES: Array[String] = [
 ]
 
 const RC_COLORS: Array[Color] = [
-	Color(0.20, 0.85, 0.95, 0.85),
-	Color(0.30, 0.92, 0.70, 0.85),
-	Color(0.98, 0.82, 0.25, 0.85)
+	Color(Style.LINE, 0.85),
+	Color(Style.LINE, 0.85),
+	Color(Style.BRIGHT, 0.85)
 ]
 
 # Mode & State
@@ -282,7 +283,7 @@ func _build_3d_stage() -> void:
 		Vector3(-0.5, -0.612, 0.612),
 		Vector3(2.0, 4.0, 3.0)
 	)
-	key_light.light_color = Color(0.95, 0.98, 1.0)
+	key_light.light_color = Style.BRIGHT
 	key_light.light_energy = 1.35
 	viewport_3d.add_child(key_light)
 
@@ -293,7 +294,7 @@ func _build_3d_stage() -> void:
 		Vector3(0.707, 0.0, -0.707),
 		Vector3(-2.0, -1.0, -2.0)
 	)
-	fill_light.light_color = Color(0.35, 0.65, 0.85)
+	fill_light.light_color = Style.LINE
 	fill_light.light_energy = 0.7
 	viewport_3d.add_child(fill_light)
 
@@ -411,7 +412,7 @@ func _build_cluster_group_3d() -> void:
 		wire_mesh_inst.mesh = wire_mesh
 		var wire_mat := StandardMaterial3D.new()
 		wire_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		wire_mat.albedo_color = Color(0.2, 0.8, 1.0, 0.45)
+		wire_mat.albedo_color = Color(Style.LINE, 0.45)
 		wire_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		wire_mesh_inst.material_override = wire_mat
 		cluster_group.add_child(wire_mesh_inst)
@@ -454,11 +455,11 @@ func _build_joint_chain_3d() -> void:
 	var mat1 := StandardMaterial3D.new()
 	mat1.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mat1.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat1.albedo_color = Color(0.20, 0.75, 0.95, 0.75)
+	mat1.albedo_color = Color(Style.LINE, 0.75)
 	mat1.metallic = 0.3
 	mat1.roughness = 0.2
 	mat1.emission_enabled = true
-	mat1.emission = Color(0.1, 0.45, 0.8) * 0.6
+	mat1.emission = Style.DIM * 0.6
 	mat1.cull_mode = BaseMaterial3D.CULL_DISABLED
 	limb1_mesh_inst.material_override = mat1
 	limb1_root.add_child(limb1_mesh_inst)
@@ -468,7 +469,7 @@ func _build_joint_chain_3d() -> void:
 	limb1_wire_inst.mesh = rd_wire
 	var wire_mat1 := StandardMaterial3D.new()
 	wire_mat1.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wire_mat1.albedo_color = Color(0.4, 0.95, 1.0, 0.95)
+	wire_mat1.albedo_color = Color(Style.BRIGHT, 0.95)
 	wire_mat1.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	limb1_wire_inst.material_override = wire_mat1
 	limb1_root.add_child(limb1_wire_inst)
@@ -496,11 +497,11 @@ func _build_joint_chain_3d() -> void:
 	var mat2 := StandardMaterial3D.new()
 	mat2.shading_mode = BaseMaterial3D.SHADING_MODE_PER_PIXEL
 	mat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat2.albedo_color = Color(0.96, 0.78, 0.25, 0.75)
+	mat2.albedo_color = Color(Style.BRIGHT, 0.75)
 	mat2.metallic = 0.3
 	mat2.roughness = 0.2
 	mat2.emission_enabled = true
-	mat2.emission = Color(0.85, 0.55, 0.12) * 0.6
+	mat2.emission = Style.LINE * 0.6
 	mat2.cull_mode = BaseMaterial3D.CULL_DISABLED
 	limb2_mesh_inst.material_override = mat2
 	limb2_root.add_child(limb2_mesh_inst)
@@ -510,7 +511,7 @@ func _build_joint_chain_3d() -> void:
 	limb2_wire_inst.mesh = rd_wire
 	var wire_mat2 := StandardMaterial3D.new()
 	wire_mat2.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	wire_mat2.albedo_color = Color(1.0, 0.88, 0.35, 0.95)
+	wire_mat2.albedo_color = Color(Style.BRIGHT, 0.95)
 	wire_mat2.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	limb2_wire_inst.material_override = wire_mat2
 	limb2_root.add_child(limb2_wire_inst)
@@ -647,21 +648,21 @@ func _build_ui() -> void:
 
 	lbl_title = Label.new()
 	lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
-	lbl_title.add_theme_font_size_override("font_size", 12)
-	lbl_title.add_theme_color_override("font_color", Color(0.35, 0.95, 0.75))
+	lbl_title.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_title.add_theme_color_override("font_color", Style.LINE)
 	title_box.add_child(lbl_title)
 
 	lbl_status = Label.new()
 	lbl_status.text = "11 CELLS • SCREEN-TOUCH ARM IK • 10 ELASTIC LIGAMENTS"
-	lbl_status.add_theme_font_size_override("font_size", 9)
-	lbl_status.add_theme_color_override("font_color", Color(0.7, 0.9, 0.85))
+	lbl_status.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
 	title_box.add_child(lbl_status)
 
 	btn_close = Button.new()
 	btn_close.text = " ✕ CLOSE "
 	btn_close.flat = true
-	btn_close.add_theme_font_size_override("font_size", 11)
-	btn_close.add_theme_color_override("font_color", Color(0.85, 0.90, 0.95))
+	btn_close.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_close.add_theme_color_override("font_color", Style.BRIGHT)
 	btn_close.pressed.connect(_on_close_pressed)
 	top_bar.add_child(btn_close)
 
@@ -676,7 +677,7 @@ func _build_ui() -> void:
 	btn_mode_character.text = "[ 🐾 HUMANOID HEXY ]"
 	btn_mode_character.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_mode_character.flat = true
-	btn_mode_character.add_theme_font_size_override("font_size", 11)
+	btn_mode_character.add_theme_font_size_override("font_size", Style.SMALL)
 	btn_mode_character.pressed.connect(func(): set_mode(Mode.CHARACTER))
 	mode_bar.add_child(btn_mode_character)
 
@@ -684,7 +685,7 @@ func _build_ui() -> void:
 	btn_mode_chain.text = "[ ☍ JOINTS ]"
 	btn_mode_chain.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_mode_chain.flat = true
-	btn_mode_chain.add_theme_font_size_override("font_size", 11)
+	btn_mode_chain.add_theme_font_size_override("font_size", Style.SMALL)
 	btn_mode_chain.pressed.connect(func(): set_mode(Mode.JOINT_CHAIN))
 	mode_bar.add_child(btn_mode_chain)
 
@@ -692,7 +693,7 @@ func _build_ui() -> void:
 	btn_mode_cluster.text = "[ ⬡ CLUSTER ]"
 	btn_mode_cluster.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_mode_cluster.flat = true
-	btn_mode_cluster.add_theme_font_size_override("font_size", 11)
+	btn_mode_cluster.add_theme_font_size_override("font_size", Style.SMALL)
 	btn_mode_cluster.pressed.connect(func(): set_mode(Mode.CLUSTER))
 	mode_bar.add_child(btn_mode_cluster)
 
@@ -705,7 +706,7 @@ func _build_ui() -> void:
 	for i in range(3):
 		var pip := ColorRect.new()
 		pip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		pip.color = RC_COLORS[i] if assembled_cells[i] else Color(0.2, 0.3, 0.4, 0.4)
+		pip.color = RC_COLORS[i] if assembled_cells[i] else Color(Style.DIM, 0.4)
 		progress_bar.add_child(pip)
 		progress_pips.append(pip)
 
@@ -729,8 +730,8 @@ func _build_ui() -> void:
 	btn_reset.text = "RESET ALL"
 	btn_reset.custom_minimum_size = Vector2(110, 36)
 	btn_reset.mouse_filter = Control.MOUSE_FILTER_STOP
-	btn_reset.add_theme_font_size_override("font_size", 12)
-	btn_reset.add_theme_color_override("font_color", Color(0.7, 0.75, 0.8))
+	btn_reset.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_reset.add_theme_color_override("font_color", Style.LINE)
 	btn_reset.pressed.connect(reset_assembly)
 	action_bar.add_child(btn_reset)
 
@@ -742,8 +743,8 @@ func _build_ui() -> void:
 	btn_auto.text = "AUTO-ASSEMBLE"
 	btn_auto.custom_minimum_size = Vector2(140, 36)
 	btn_auto.mouse_filter = Control.MOUSE_FILTER_STOP
-	btn_auto.add_theme_font_size_override("font_size", 12)
-	btn_auto.add_theme_color_override("font_color", Color(0.3, 0.9, 0.7))
+	btn_auto.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_auto.add_theme_color_override("font_color", Style.LINE)
 	btn_auto.pressed.connect(auto_assemble_all)
 	action_bar.add_child(btn_auto)
 
@@ -804,16 +805,16 @@ func _build_joint_ui() -> PanelContainer:
 	btn_pulse_reflex = Button.new()
 	btn_pulse_reflex.text = "⚡ PULSE"
 	btn_pulse_reflex.custom_minimum_size = Vector2(85, 32)
-	btn_pulse_reflex.add_theme_font_size_override("font_size", 11)
-	btn_pulse_reflex.add_theme_color_override("font_color", Color(0.2, 0.95, 1.0))
+	btn_pulse_reflex.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_pulse_reflex.add_theme_color_override("font_color", Style.LINE)
 	btn_pulse_reflex.pressed.connect(_on_pulse_reflex_pressed)
 	act_row.add_child(btn_pulse_reflex)
 
 	btn_reset_joint = Button.new()
 	btn_reset_joint.text = "↺ RESET"
 	btn_reset_joint.custom_minimum_size = Vector2(75, 32)
-	btn_reset_joint.add_theme_font_size_override("font_size", 11)
-	btn_reset_joint.add_theme_color_override("font_color", Color(0.8, 0.85, 0.9))
+	btn_reset_joint.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_reset_joint.add_theme_color_override("font_color", Style.BRIGHT)
 	btn_reset_joint.pressed.connect(_on_reset_joint_pressed)
 	act_row.add_child(btn_reset_joint)
 
@@ -822,8 +823,8 @@ func _build_joint_ui() -> PanelContainer:
 	btn_joint_count.name = "BtnJointCount"
 	btn_joint_count.text = "[ 3 JOINTS ]"
 	btn_joint_count.custom_minimum_size = Vector2(90, 32)
-	btn_joint_count.add_theme_font_size_override("font_size", 11)
-	btn_joint_count.add_theme_color_override("font_color", Color(0.96, 0.85, 0.35))
+	btn_joint_count.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_joint_count.add_theme_color_override("font_color", Style.BRIGHT)
 	btn_joint_count.pressed.connect(func():
 		set_joint_count(1 if joint_count == 3 else 3)
 	)
@@ -834,8 +835,8 @@ func _build_joint_ui() -> PanelContainer:
 	btn_conn_vertex.name = "BtnConnVertex"
 	btn_conn_vertex.text = "☍ VERTEX"
 	btn_conn_vertex.custom_minimum_size = Vector2(85, 32)
-	btn_conn_vertex.add_theme_font_size_override("font_size", 11)
-	btn_conn_vertex.add_theme_color_override("font_color", Color(0.2, 0.95, 1.0))
+	btn_conn_vertex.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_conn_vertex.add_theme_color_override("font_color", Style.LINE)
 	btn_conn_vertex.pressed.connect(func(): set_connection_config(ConnectionConfig.VERTEX))
 	act_row.add_child(btn_conn_vertex)
 
@@ -843,8 +844,8 @@ func _build_joint_ui() -> PanelContainer:
 	btn_conn_face.name = "BtnConnFace"
 	btn_conn_face.text = "⬡ FACE"
 	btn_conn_face.custom_minimum_size = Vector2(75, 32)
-	btn_conn_face.add_theme_font_size_override("font_size", 11)
-	btn_conn_face.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+	btn_conn_face.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_conn_face.add_theme_color_override("font_color", Style.LINE)
 	btn_conn_face.pressed.connect(func(): set_connection_config(ConnectionConfig.FACE))
 	act_row.add_child(btn_conn_face)
 
@@ -853,8 +854,8 @@ func _build_joint_ui() -> PanelContainer:
 	btn_toggle_limbs.name = "BtnToggleLimbs"
 	btn_toggle_limbs.text = "🦴 LIMBS: ON"
 	btn_toggle_limbs.custom_minimum_size = Vector2(95, 32)
-	btn_toggle_limbs.add_theme_font_size_override("font_size", 10)
-	btn_toggle_limbs.add_theme_color_override("font_color", Color(0.3, 0.95, 0.8))
+	btn_toggle_limbs.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_toggle_limbs.add_theme_color_override("font_color", Style.LINE)
 	btn_toggle_limbs.pressed.connect(toggle_limbs)
 	act_row.add_child(btn_toggle_limbs)
 
@@ -862,8 +863,8 @@ func _build_joint_ui() -> PanelContainer:
 	hint_lbl.text = "[L1] <─ [J0] ─ [J1] ─ [J2] ─> [L2]"
 	hint_lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	hint_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	hint_lbl.add_theme_font_size_override("font_size", 9)
-	hint_lbl.add_theme_color_override("font_color", Color(0.5, 0.7, 0.85))
+	hint_lbl.add_theme_font_size_override("font_size", Style.SMALL)
+	hint_lbl.add_theme_color_override("font_color", Style.LINE)
 	act_row.add_child(hint_lbl)
 
 	# 5 Sliders for Strut controls
@@ -893,8 +894,8 @@ func _create_slider_row(parent: Control, label_text: String, initial_val_text: S
 	var title_lbl := Label.new()
 	title_lbl.text = label_text
 	title_lbl.custom_minimum_size = Vector2(136, 0)
-	title_lbl.add_theme_font_size_override("font_size", 10)
-	title_lbl.add_theme_color_override("font_color", Color(0.7, 0.85, 0.95))
+	title_lbl.add_theme_font_size_override("font_size", Style.SMALL)
+	title_lbl.add_theme_color_override("font_color", Style.BRIGHT)
 	row.add_child(title_lbl)
 
 	var slider := HSlider.new()
@@ -911,8 +912,8 @@ func _create_slider_row(parent: Control, label_text: String, initial_val_text: S
 	val_lbl.text = initial_val_text
 	val_lbl.custom_minimum_size = Vector2(48, 0)
 	val_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	val_lbl.add_theme_font_size_override("font_size", 10)
-	val_lbl.add_theme_color_override("font_color", Color(0.96, 0.85, 0.35))
+	val_lbl.add_theme_font_size_override("font_size", Style.SMALL)
+	val_lbl.add_theme_color_override("font_color", Style.BRIGHT)
 	row.add_child(val_lbl)
 
 	assign_cb.call(val_lbl)
@@ -969,8 +970,8 @@ func _build_character_ui() -> PanelContainer:
 	tension_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lbl_t_title := Label.new()
 	lbl_t_title.text = "Tension:"
-	lbl_t_title.add_theme_font_size_override("font_size", 10)
-	lbl_t_title.add_theme_color_override("font_color", Color(0.7, 0.85, 0.95))
+	lbl_t_title.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_t_title.add_theme_color_override("font_color", Style.BRIGHT)
 	tension_box.add_child(lbl_t_title)
 
 	slider_char_tension = HSlider.new()
@@ -985,8 +986,8 @@ func _build_character_ui() -> PanelContainer:
 	lbl_char_tension = Label.new()
 	lbl_char_tension.text = "1.00x"
 	lbl_char_tension.custom_minimum_size = Vector2(40, 0)
-	lbl_char_tension.add_theme_font_size_override("font_size", 10)
-	lbl_char_tension.add_theme_color_override("font_color", Color(0.2, 0.9, 1.0))
+	lbl_char_tension.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_char_tension.add_theme_color_override("font_color", Style.LINE)
 	tension_box.add_child(lbl_char_tension)
 	sliders_row.add_child(tension_box)
 
@@ -994,8 +995,8 @@ func _build_character_ui() -> PanelContainer:
 	speed_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	var lbl_s_title := Label.new()
 	lbl_s_title.text = "Speed:"
-	lbl_s_title.add_theme_font_size_override("font_size", 10)
-	lbl_s_title.add_theme_color_override("font_color", Color(0.7, 0.85, 0.95))
+	lbl_s_title.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_s_title.add_theme_color_override("font_color", Style.BRIGHT)
 	speed_box.add_child(lbl_s_title)
 
 	slider_char_speed = HSlider.new()
@@ -1010,8 +1011,8 @@ func _build_character_ui() -> PanelContainer:
 	lbl_char_speed = Label.new()
 	lbl_char_speed.text = "2.40"
 	lbl_char_speed.custom_minimum_size = Vector2(35, 0)
-	lbl_char_speed.add_theme_font_size_override("font_size", 10)
-	lbl_char_speed.add_theme_color_override("font_color", Color(0.2, 0.9, 1.0))
+	lbl_char_speed.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_char_speed.add_theme_color_override("font_color", Style.LINE)
 	speed_box.add_child(lbl_char_speed)
 	sliders_row.add_child(speed_box)
 
@@ -1033,8 +1034,8 @@ func _build_character_ui() -> PanelContainer:
 	lbl_char_growth = Label.new()
 	lbl_char_growth.text = GROWTH_WORDS[int(slider_char_growth.value)]
 	lbl_char_growth.custom_minimum_size = Vector2(70, 0)
-	lbl_char_growth.add_theme_font_size_override("font_size", 10)
-	lbl_char_growth.add_theme_color_override("font_color", Color(0.2, 0.9, 1.0))
+	lbl_char_growth.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_char_growth.add_theme_color_override("font_color", Style.LINE)
 	growth_box.add_child(lbl_char_growth)
 	sliders_row.add_child(growth_box)
 
@@ -1047,32 +1048,32 @@ func _build_character_ui() -> PanelContainer:
 	btn_char_shell = Button.new()
 	btn_char_shell.text = "💎 SHELL: ON"
 	btn_char_shell.flat = true
-	btn_char_shell.add_theme_font_size_override("font_size", 10)
-	btn_char_shell.add_theme_color_override("font_color", Color(0.3, 0.95, 0.8))
+	btn_char_shell.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_shell.add_theme_color_override("font_color", Style.LINE)
 	btn_char_shell.pressed.connect(_on_char_toggle_shell)
 	toggles_row.add_child(btn_char_shell)
 
 	btn_char_core = Button.new()
 	btn_char_core.text = "⚡ CORE: OFF"
 	btn_char_core.flat = true
-	btn_char_core.add_theme_font_size_override("font_size", 10)
-	btn_char_core.add_theme_color_override("font_color", Color(0.96, 0.85, 0.35))
+	btn_char_core.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_core.add_theme_color_override("font_color", Style.BRIGHT)
 	btn_char_core.pressed.connect(_on_char_toggle_core)
 	toggles_row.add_child(btn_char_core)
 
 	btn_char_ligaments = Button.new()
 	btn_char_ligaments.text = "🔗 LIGAMENTS: OFF"
 	btn_char_ligaments.flat = true
-	btn_char_ligaments.add_theme_font_size_override("font_size", 10)
-	btn_char_ligaments.add_theme_color_override("font_color", Color(0.2, 0.9, 1.0))
+	btn_char_ligaments.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_ligaments.add_theme_color_override("font_color", Style.LINE)
 	btn_char_ligaments.pressed.connect(_on_char_toggle_ligaments)
 	toggles_row.add_child(btn_char_ligaments)
 
 	btn_char_eye = Button.new()
 	btn_char_eye.text = "👁 EYE: OFF"
 	btn_char_eye.flat = true
-	btn_char_eye.add_theme_font_size_override("font_size", 10)
-	btn_char_eye.add_theme_color_override("font_color", Color(0.85, 0.9, 0.95))
+	btn_char_eye.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_eye.add_theme_color_override("font_color", Style.BRIGHT)
 	btn_char_eye.pressed.connect(_on_char_toggle_eye)
 	toggles_row.add_child(btn_char_eye)
 
@@ -1080,8 +1081,8 @@ func _build_character_ui() -> PanelContainer:
 	var hint := Label.new()
 	hint.text = "Touch & Drag to aim Screen-Touch Arm IK & Head Look-At"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	hint.add_theme_font_size_override("font_size", 9)
-	hint.add_theme_color_override("font_color", Color(0.5, 0.65, 0.75, 0.8))
+	hint.add_theme_font_size_override("font_size", Style.SMALL)
+	hint.add_theme_color_override("font_color", Color(Style.LINE, 0.8))
 	vb.add_child(hint)
 
 	return cont
@@ -1091,7 +1092,7 @@ func _create_char_state_btn(title: String, state: RdBuildCharacter3D.State) -> B
 	var btn := Button.new()
 	btn.text = title
 	btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	btn.add_theme_font_size_override("font_size", 10)
+	btn.add_theme_font_size_override("font_size", Style.SMALL)
 	btn.pressed.connect(func(): _on_char_state_selected(state))
 	return btn
 
@@ -1103,8 +1104,8 @@ func _on_char_state_selected(state: RdBuildCharacter3D.State) -> void:
 
 
 func _update_char_state_buttons(active_state: RdBuildCharacter3D.State) -> void:
-	var active_color := Color(0.2, 0.95, 1.0)
-	var idle_color := Color(0.65, 0.75, 0.85)
+	var active_color := Style.LINE
+	var idle_color := Style.LINE
 	if btn_char_idle:
 		btn_char_idle.modulate = active_color if active_state == RdBuildCharacter3D.State.IDLE else idle_color
 	if btn_char_walk:
@@ -1199,10 +1200,10 @@ func set_mode(m: int) -> void:
 		progress_bar.visible = (current_mode == Mode.CLUSTER)
 
 	if btn_mode_chain != null and btn_mode_cluster != null:
-		btn_mode_chain.add_theme_color_override("font_color", Color(0.2, 0.95, 1.0) if current_mode == Mode.JOINT_CHAIN else Color(0.5, 0.6, 0.7))
-		btn_mode_cluster.add_theme_color_override("font_color", Color(0.96, 0.85, 0.35) if current_mode == Mode.CLUSTER else Color(0.5, 0.6, 0.7))
+		btn_mode_chain.add_theme_color_override("font_color", Style.LINE if current_mode == Mode.JOINT_CHAIN else Style.LINE)
+		btn_mode_cluster.add_theme_color_override("font_color", Style.BRIGHT if current_mode == Mode.CLUSTER else Style.LINE)
 		if btn_mode_character != null:
-			btn_mode_character.add_theme_color_override("font_color", Color(0.35, 0.95, 0.75) if current_mode == Mode.CHARACTER else Color(0.5, 0.6, 0.7))
+			btn_mode_character.add_theme_color_override("font_color", Style.LINE if current_mode == Mode.CHARACTER else Style.LINE)
 
 		if current_mode == Mode.JOINT_CHAIN:
 			_update_status_labels()
@@ -1247,7 +1248,7 @@ func toggle_limbs() -> void:
 		limb2_root.visible = show_limbs
 	if btn_toggle_limbs != null:
 		btn_toggle_limbs.text = "🦴 LIMBS: %s" % ("ON" if show_limbs else "OFF")
-		btn_toggle_limbs.add_theme_color_override("font_color", Color(0.3, 0.95, 0.8) if show_limbs else Color(0.6, 0.65, 0.7))
+		btn_toggle_limbs.add_theme_color_override("font_color", Style.LINE if show_limbs else Style.LINE)
 	_update_status_labels()
 
 
@@ -1257,12 +1258,12 @@ func _update_status_labels() -> void:
 	if current_mode == Mode.JOINT_CHAIN:
 		var j_str := "%d CONNECTED TENSEGRITY JOINTS" % joint_count if joint_count > 1 else "TENSEGRITY JOINT"
 		lbl_title.text = "%s • Multi-Segment Spine" % j_str
-		lbl_title.add_theme_color_override("font_color", Color(0.3, 0.92, 1.0))
+		lbl_title.add_theme_color_override("font_color", Style.LINE)
 
 		var conn_str := "Vertex (Axial Poles)" if current_conn_config == ConnectionConfig.VERTEX else "Face (4 Connected Vertices)"
 		var limb_str := "2 Rigid Limbs" if show_limbs else "Limbs Hidden"
 		lbl_status.text = "%d SPRING JOINTS • %s • %s" % [joint_count, limb_str, conn_str]
-		lbl_status.add_theme_color_override("font_color", Color(0.7, 0.85, 0.95))
+		lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
 
 		if hint_lbl != null:
 			if joint_count == 3:
@@ -1271,9 +1272,9 @@ func _update_status_labels() -> void:
 				hint_lbl.text = "[L1] <─ [JOINT] ─> [L2]" if show_limbs else "[JOINT]"
 	elif current_mode == Mode.CHARACTER:
 		lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
-		lbl_title.add_theme_color_override("font_color", Color(0.35, 0.95, 0.75))
+		lbl_title.add_theme_color_override("font_color", Style.LINE)
 		lbl_status.text = "11 CELLS • SCREEN-TOUCH ARM IK • 10 ELASTIC LIGAMENTS"
-		lbl_status.add_theme_color_override("font_color", Color(0.7, 0.9, 0.85))
+		lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
 		if hint_lbl != null:
 			hint_lbl.text = "Touch stage to guide arms & gaze • Real-time tensegrity gait"
 
@@ -1285,11 +1286,11 @@ func set_connection_config(cfg: int) -> void:
 
 	if btn_conn_vertex != null and btn_conn_face != null:
 		if current_conn_config == ConnectionConfig.VERTEX:
-			btn_conn_vertex.add_theme_color_override("font_color", Color(0.2, 0.95, 1.0))
-			btn_conn_face.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
+			btn_conn_vertex.add_theme_color_override("font_color", Style.LINE)
+			btn_conn_face.add_theme_color_override("font_color", Style.LINE)
 		else:
-			btn_conn_vertex.add_theme_color_override("font_color", Color(0.5, 0.6, 0.7))
-			btn_conn_face.add_theme_color_override("font_color", Color(1.0, 0.88, 0.35))
+			btn_conn_vertex.add_theme_color_override("font_color", Style.LINE)
+			btn_conn_face.add_theme_color_override("font_color", Style.BRIGHT)
 
 	_update_status_labels()
 	_update_joint_chain_kinematics()
@@ -1497,7 +1498,7 @@ func _rebuild_tray() -> void:
 			btn.name = "RC_Tile_%d" % i
 			btn.text = RC_NAMES[i]
 			btn.custom_minimum_size = Vector2(116, 52)
-			btn.add_theme_font_size_override("font_size", 12)
+			btn.add_theme_font_size_override("font_size", Style.SMALL)
 			btn.add_theme_color_override("font_color", RC_COLORS[i])
 			btn.add_theme_stylebox_override("normal", _skin())
 
@@ -1620,19 +1621,19 @@ func _update_progress_display() -> void:
 			if assembled_cells[i]:
 				progress_pips[i].color = RC_COLORS[i]
 			else:
-				progress_pips[i].color = Color(0.2, 0.3, 0.4, 0.4)
+				progress_pips[i].color = Color(Style.DIM, 0.4)
 
 	if current_mode == Mode.CLUSTER:
 		if count == 3:
 			lbl_title.text = "✦ 3-RD CLUSTER SYNTHESIZED ✦"
-			lbl_title.add_theme_color_override("font_color", Color(0.3, 1.0, 0.8))
+			lbl_title.add_theme_color_override("font_color", Style.BRIGHT)
 			lbl_status.text = "3 / 3 RHOMBIC CELLS ASSEMBLED • Space-Filling Triad Complete"
-			lbl_status.add_theme_color_override("font_color", Color(0.9, 0.95, 1.0))
+			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
 		else:
 			lbl_title.text = "RHOMBIC DODECAHEDRON SYNTHESIS"
-			lbl_title.add_theme_color_override("font_color", Color(0.96, 0.85, 0.35))
+			lbl_title.add_theme_color_override("font_color", Style.BRIGHT)
 			lbl_status.text = "%d / 3 RHOMBIC CELLS • Drag RC to dock face-by-face" % count
-			lbl_status.add_theme_color_override("font_color", Color(0.65, 0.80, 0.90, 0.85))
+			lbl_status.add_theme_color_override("font_color", Color(Style.BRIGHT, 0.85))
 
 
 func _trigger_synthesis() -> void:
@@ -1686,7 +1687,7 @@ func _render_scaffold() -> void:
 				var t_cell: int = port["target_cell"]
 				if not assembled_cells[t_cell]:
 					var is_hovered: bool = (p_idx == targeted_port)
-					var port_col: Color = Color(1.0, 0.95, 0.3, 0.95) if is_hovered else Color(0.3, 0.8, 1.0, 0.5)
+					var port_col: Color = Color(Style.BRIGHT, 0.95) if is_hovered else Color(Style.LINE, 0.5)
 					var pts: Array = port["vertices"]
 					var pt_count: int = pts.size()
 					for j in range(pt_count):
@@ -1866,12 +1867,12 @@ func _fit_to_viewport() -> void:
 ## The retired bubble.gd skin (its one used constant set): the panel box of the sheet.
 static func _skin() -> StyleBoxFlat:
 	var box := StyleBoxFlat.new()
-	box.bg_color = Color(0.0784314, 0.117647, 0.180392, 0.8)
+	box.bg_color = Color(Style.GROUND, 0.8)
 	box.border_width_left = 1
 	box.border_width_top = 1
 	box.border_width_right = 1
 	box.border_width_bottom = 1
-	box.border_color = Color(0.2, 0.5, 0.8, 0.35)
+	box.border_color = Color(Style.LINE, 0.35)
 	box.corner_radius_top_left = 12
 	box.corner_radius_top_right = 12
 	box.corner_radius_bottom_right = 12

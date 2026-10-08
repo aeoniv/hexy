@@ -154,7 +154,7 @@ func _draws() -> void:
 			correct = correct and edges.size() == 6
 			for edge in edges:
 				correct = correct and edge.a == ring[edge.i] and edge.b == ring[(edge.i + 1) % 6]
-				correct = correct and edge.color == (Color.WHITE if edge.i == 4 else (Kit.EDGE_LIT if edge.i in [0, 2] else Color(Kit.ACCENT, 0.3)))
+				correct = correct and edge.color == (Kit.EDGE_LIT if edge.i == 4 else (Kit.EDGE_LIT if edge.i in [0, 2] else Color(Kit.ACCENT, 0.3)))
 			var counts: Array = ops.filter(func(op): return op.op == "count")
 			correct = correct and counts.size() == 9 and counts[8].rect.get_center().distance_to(h.centre + Vector2(-10.5, -25.5) * u) < 0.001
 			check(correct, "draw plan mode %d scale %.3f: placed polygons, half fill, rim state, lit/run edges and ninth coin" % [mode, u])

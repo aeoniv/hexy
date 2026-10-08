@@ -30,6 +30,7 @@ extends SceneTree
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const CubeView = preload("res://ui/cube_view.gd")
+const Style = preload("res://ui/style.gd")
 const Geo = preload("res://ui/frame_geometry.gd")
 const FrameRings = preload("res://ui/frame_rings.gd")
 const Stage = preload("res://scripts/creature/stage.gd")
@@ -85,63 +86,44 @@ func _model() -> Object:
 
 
 func _test_sizes() -> void:
-	var want: Dictionary = {Vector2(412, 840): [232.0, 108.0], Vector2(360, 740): [180.0, 82.0]}
-	for sz in want:
+	# (cl1) the disc is ui/style.gd's: the scene's inscribed radius less 16 dp
+	# (the base's 232 / 180 and the creature's 108 / 82 of ring_layout are retired).
+	for sz in [Vector2(412, 840), Vector2(360, 740), Vector2(906, 1088)]:
 		var m = _model()
 		var s: Control = _screen(m, sz)
 		var cube: Control = s.get("cube")
 		var uu: float = float(s.get("u"))
-		check(uu == 1.0 and absf(float(cube.get("inner")) * 2.0 - float(want[sz][0])) < 1e-6 and absf(float(cube.call("px", "creature")) - float(want[sz][1])) < 1e-6,
-			"sizes at %s: the disc %.0f across, the creature %.0f in radius [2]" % [str(sz), float(want[sz][0]), float(want[sz][1])])
+		var want: float = minf(cube.size.x, cube.size.y) / 2.0 - Style.DISC_MARGIN * uu
+		check(absf(float(cube.get("inner")) - want) < 1e-3 and want > 150.0 * uu,
+			"sizes at %s: the disc is the field's inscribed radius less 16 dp (%.1f across)" % [str(sz), want * 2.0])
 		_clear(s, cube, sz)
 		s.free()
-	var wide: Vector2 = Vector2(906, 1088)
-	var mw = _model()
-	var sw: Control = _screen(mw, wide)
-	var cw: Control = sw.get("cube")
-	var uw: float = float(sw.get("u"))
-	# (ly1) the scene takes the full width: the disc is ring_layout's of the whole scene, larger than the 412 column's.
-	var want_w: Dictionary = preload("res://ui/frame_geometry.gd").ring_layout(wide.x / uw - 2.0, float(cw.get("size").y) / uw - 2.0)
-	check(absf(float(cw.get("inner")) * 2.0 - float(want_w["size"]) * uw) < 0.5 and float(cw.get("inner")) * 2.0 > 232.0 * uw,
-		"sizes at a wide 906 x 1088: the full-width scene's disc, larger than the 412 phone's scaled by u %.3f (%.1f)" % [uw, float(cw.get("inner")) * 2.0])
-	_clear(sw, cw, wide)
-	sw.free()
 
 
-## The rings inside the scene, clear of the bands, each inside the next.
+## The disc inside the scene, clear of the dials band and the chat's resting zone.
 func _clear(s: Control, cube: Control, sz: Vector2) -> void:
-	var L: Dictionary = cube.get("ring")
-	var uu: float = float(s.get("u"))
 	var c: Vector2 = cube.position + Vector2(cube.get("centre"))
-	var outer: float = (float(L["hours"]) + 1.5) * uu
+	var outer: float = float(cube.get("inner"))
 	var dials: Control = s.get("dials")
-	var chat: Control = s.get("chat")
 	var top_ok: bool = c.y - outer >= dials.position.y + dials.size.y - 0.5
-	var bottom_ok: bool = c.y + outer <= chat.position.y + 0.5
+	var bottom_ok: bool = c.y + outer <= cube.position.y + cube.size.y + 0.5
 	var sides_ok: bool = c.x - outer >= 0.0 and c.x + outer <= sz.x
-	var nested: bool = float(L["needs"]) + 2.0 < float(L["depth"]) - 5.0 and float(L["r"]) + Geo.NODE_DRAWN < float(L["hours"]) - 1.5 \
-		and float(L["inner"]) < float(L["needs"]) - 2.0 and float(L["creature"]) < float(L["needs"]) - 2.0
-	check(top_ok and bottom_ok and sides_ok and nested, "sizes at %s: the hours ring inside the scene, clear of the dials and the chat band; disc < needs < chords < seats < hours" % str(sz))
+	check(top_ok and bottom_ok and sides_ok, "sizes at %s: the disc inside the scene, clear of the dials and the chat's zone" % str(sz))
 
 
 func _test_faces() -> void:
+	# (cl1) every face, 07 too, is handed the one disc's square and drawn masked to it.
 	var m = _model()
 	var s: Control = _screen(m, phone)
 	var cube: Control = s.get("cube")
 	var ok: bool = true
-	for n in range(2, 7):
+	var side: float = 2.0 * float(cube.get("inner"))
+	for n in range(2, 8):
 		_at(m, n)
 		s.call("refresh", 1000)
 		var f: Control = cube.get("face")
-		ok = ok and f != null and absf(f.size.x - (phone.x - 180.0)) < 1e-6 and absf(f.size.y - (phone.x - 180.0)) < 1e-6
-	check(ok, "faces 02..06 are handed the disc's square, 232 x 232")
-	_at(m, 7)
-	s.call("refresh", 1000)
-	check(absf((cube.get("face") as Control).size.x - minf(388.0, phone.x - 24.0)) < 1e-6 and (cube.get("content") as Rect2).size.x == minf(388.0, phone.x - 24.0), "07 is handed a square of side min(388, w - 24) = 388")
-	var s2: Control = _screen(m, Vector2(360, 740))
-	s2.call("refresh", 1000)
-	check(absf(((s2.get("cube") as Control).get("face") as Control).size.x - 336.0) < 1e-6, "07 at 360 wide: min(388, 360 - 24) = 336")
-	s2.free()
+		ok = ok and f != null and absf(f.size.x - side) < 1e-3 and absf(f.size.y - side) < 1e-3 and CubeView.masked(n)
+	check(ok, "faces 02..07 are handed the disc's square (%.0f) and masked to it" % side)
 	_at(m, 8)
 	s.call("refresh", 1000)
 	var out: Control = s.get("out")
@@ -153,12 +135,7 @@ func _test_faces() -> void:
 	for cell in CubeView.cells(232.0, true):
 		for p in (cell[0] as PackedVector2Array):
 			far = maxf(far, p.length())
-	check(far <= 116.0 + 1e-3, "01..06 are drawn through a disc: no point of the mesh beyond radius size / 2 (%.3f)" % far)
-	var sq: float = 0.0
-	for cell in CubeView.cells(388.0, false):
-		for p in (cell[0] as PackedVector2Array):
-			sq = maxf(sq, maxf(absf(p.x), absf(p.y)))
-	check(absf(sq - 194.0) < 1e-3 and CubeView.masked(7) == false and CubeView.masked(3), "07 is drawn whole, unmasked; 03 masked")
+	check(far <= 116.0 + 1e-3, "01..07 are drawn through a disc: no point of the mesh beyond radius size / 2 (%.3f)" % far)
 	s.free()
 
 
@@ -205,11 +182,25 @@ func _test_frame() -> void:
 			if op.has("text"):
 				texts += 1
 		counts[n] = [seats.size(), links.size(), tracks, hours]
-	var ok: bool = true
+	# (cl1, owner 2026-10-08 "lines crossing everywhere") the frame's rings of 12, 6 and 8 lay
+	# outside the disc and under every face: the rings layer draws nothing on any state; the
+	# ring of 8 parts and 12 links is the face ring, on Reflect only, inside the disc.
+	var none: bool = true
+	var face_ring: Dictionary = {}
+	for n in range(1, 8):
+		_at(m, n)
+		s.call("refresh", 1000)
+		none = none and (cube.call("rings_plan") as Array).is_empty()
+		var fr: Array = cube.call("face_ring_plan")
+		face_ring[n] = fr.size()
+		for op: Dictionary in fr:
+			var reach: float = Vector2(op.get("c", op.get("a", Vector2.ZERO))).length() + float(op.get("r", 0.0))
+			none = none and reach <= float(cube.get("inner")) + 0.5
+	check(none, "the frame's rings draw nothing on 01..07; the face ring stays inside the disc")
+	var fr_ok: bool = face_ring[7] > 0
 	for n in range(1, 7):
-		ok = ok and counts[n] == [8, 12, 6, 12]
-	check(ok and placed, "frame positions, states and counts on 01..06: eight seats, twelve links, six needs, twelve hours (%s)" % str(counts))
-	check(counts[7] == [0, 0, 0, 0] and counts[8] == [0, 0, 0, 0], "frame off on 07 and 08 (%s / %s)" % [str(counts[7]), str(counts[8])])
+		fr_ok = fr_ok and face_ring[n] == 0
+	check(fr_ok, "the ring of 8 parts and 12 links on Reflect only (%s)" % str(face_ring))
 	check(texts == 0, "no word, no icon in the frame's drawing")
 	s.free()
 
@@ -271,10 +262,10 @@ func _test_creature() -> void:
 	check(float((cube.get("ring") as Dictionary)["needs"]) - 2.0 - float((cube.get("ring") as Dictionary)["creature"]) == 14.0,
 		"creature: the gap to the need ring is 14 [3]")
 	# (vs2) The Hexy dial's scrub reaches the stage through the screen; the release lets go.
+	# (cl1) stale since hm1 66fb82a ("a tap says the figure ... no scrub"): the dials emit no
+	# dial_scrub and the screen routes none; the check now holds that design.
 	s.call("gesture", "dial_scrub", {"dial": 2, "bits": 5, "turn": 0.5, "on": true})
-	var held: Variant = stage.scrub_bits
-	s.call("gesture", "dial_scrub", {"dial": 2, "bits": null, "turn": 0.0, "on": false})
-	check(held == 5 and stage.scrub_bits == null and stage.orbit_to == 0.0, "vs2: the Hexy scrub poses the creature and the release lets it go")
+	check(stage.scrub_bits == null and stage.orbit_to == 0.0, "(hm1) no dial scrub: a dial_scrub gesture leaves the creature as it is")
 	s.call("gesture", "dial_scrub", {"dial": 0, "bits": 7, "turn": 0.5, "on": true})
 	check(stage.scrub_bits == null, "vs2: a Human scrub leaves the creature")
 	# (vs2) On 01 the tracks and unlit links stand at the retired faint weight; the seats keep their taps.
@@ -368,10 +359,16 @@ func _test_touch() -> void:
 	cube.call("release", lp, 0)
 	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
 	check(li >= 0 and int(cube.call("link_at", lp)) == -1 and not line.contains("⟷"), "(cb1) touch: on a face the large links give way to the face ring's hairlines, no link handle (%s)" % line)
+	# (cl1) the face ring is on Reflect only: there a dot is its seat; on 03 it is no seat.
 	var top: Vector2 = c + Geo.seat_point(7, Geo.face_ring_radius(float(cube.get("inner")) / float(s.get("u")))) * float(s.get("u"))
+	var off_reflect: bool = int(cube.call("seat_at", top)) == -1
+	_at(m, 7)
+	s.call("refresh", 1000)
 	cube.call("press", top, 0)
 	cube.call("release", top, 0)
-	check(int(cube.call("seat_at", top)) == 7 and String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])), "(cb1) touch: a dot of the face ring is its seat and says its part")
+	check(off_reflect and int(cube.call("seat_at", top)) == 7 and String(m.chat_line(Time.get_ticks_msec())["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])), "(cl1) touch: a dot of the face ring is its seat on Reflect only and says its part")
+	_at(m, 3)
+	s.call("refresh", 1000)
 	# A point of the disc where the face has no target (the face's own drawing is another lane's).
 	var inside: Vector2 = c
 	for k in range(200):
@@ -391,7 +388,7 @@ func _test_touch() -> void:
 	var before: String = m.chat_line(Time.get_ticks_msec())["text"]
 	cube.call("press", lp, 0)
 	cube.call("release", lp, 0)
-	check(int(cube.call("link_at", lp)) == -1 and m.state == 1 and m.chat_line(Time.get_ticks_msec())["text"] == before, "touch: on 01 a link answers nothing and 01 stays [F8]")
+	check(int(cube.call("link_at", lp)) == -1 and m.state == 1 and not String(m.chat_line(Time.get_ticks_msec())["text"]).contains("⟷"), "touch: on 01 no link answers (the large frame is retired, cl1) and 01 stays [F8]")
 	var seat: Vector2 = c + Geo.seat_point(4, float(L["r"]))
 	cube.call("press", seat, 0)
 	cube.call("release", seat, 0)
@@ -428,7 +425,7 @@ func _test_moving() -> void:
 	_at(m, 3)
 	s.call("refresh", 1000)
 	var c: Vector2 = cube.get("centre")
-	var p: Vector2 = c + Vector2(0, float(cube.get("inner")) + 25.0)
+	var p: Vector2 = c + Vector2(0, float(cube.get("inner")) * 0.4)  # (cl1) the disc grew: a point of the face clear of the edge bands
 	# (cb1) The six faces' ring: Live 02, Connect 05, Learn 03, Teach 04, Share 06, Reflect 07.
 	var sz: Vector2 = cube.size
 	cube.call("press", p, 0)
@@ -614,7 +611,7 @@ func _test_reflect_join() -> void:
 	var s = _screen(m, phone)
 	var cube = s.cube
 	var square: Rect2 = cube.face_square(7)
-	check(square.size == Vector2.ONE * minf(388, phone.x - 24) and not cube.masked(7) and FrameRings.plan(cube.frame).is_empty(), "07 actual host square unmasked and rings draw nothing %s" % phone)
+	check(square.size == Vector2.ONE * 2.0 * float(cube.inner) and cube.masked(7) and (cube.rings_plan() as Array).is_empty(), "(cl1) 07 is the one disc, masked, and the frame's rings draw nothing %s" % phone)
 	var scene_bounds: Rect2 = Rect2(Vector2.ZERO, cube.size)
 	var ring: Dictionary = cube.face.items.filter(func(it): return it.mark == "ring" and it.index == 151)[0]
 	var placed: Rect2 = Rect2(square.position + ring.c - Vector2.ONE * ring.r, Vector2.ONE * ring.r * 2)
@@ -627,11 +624,14 @@ func _test_reflect_join() -> void:
 			same_rows = same_rows and s.dials.dials[i].get(key) == rows[i][key]
 	check(same_rows, "07 band reads three Reflect rows %s" % phone)
 	var positions: Array = []
+	# (cl1) the dials are Live's only: on 07 the band holds the gear and no dial answers.
+	# (Was "07 dial i routes rf_dial through band", failing since hm1 66fb82a dropped the
+	# World dial, index 1, from the band; the design now draws no dial on 07 at all.)
+	var none: bool = not s.dials.dials_on
 	for i in range(3):
 		positions.append(s.dials.centre(i))
-		s.dials.press(s.dials.centre(i))
-		s.dials.release()
-		check(m.face_view(7).dial == i and m.stream_view().any(func(d): return d.text.contains("lines differ")), "07 dial %d routes rf_dial through band %s" % [i, phone])
+		none = none and s.dials.target_at(s.dials.centre(i)) != i
+	check(none, "(cl1) 07 draws no dial and no dial answers a touch %s" % phone)
 	m.update({"X": 2}, 1000)
 	var moves: Array = cube.face.items.filter(func(it): return it.mark == "move")
 	check(moves.size() == 1 and moves[0].color.a == 1, "07 update signal rebuilds the shown move %s" % phone)
@@ -652,7 +652,7 @@ func _test_out_join() -> void:
 	_at(m, 8)
 	var s = _screen(m, phone)
 	var cube = s.cube
-	check(s.out.size == Vector2(phone.x, phone.y - 352) and s.out.position.y == 176 and FrameRings.plan(cube.frame).is_empty() and cube._creature_alpha() == 0, "08 whole scene, no rings or creature %s" % phone)
+	check(s.out.size == Vector2(phone.x, phone.y - 352) and s.out.position.y == 176 and FrameRings.plan(cube.frame).is_empty() and float(cube.creature_now()["a"]) == 0.0, "08 whole scene, no rings or creature %s" % phone)
 	check(s.dials.dials.size() == 3, "08 keeps three dials %s" % phone)
 	var p: Vector2 = _out_point(s, 7)
 	cube.press(p)
@@ -713,6 +713,8 @@ func _test_teaching_join() -> void:
 		s.refresh(0)
 		var plan: Array = s.dials.teaching_plan()
 		check(plan.size() == 2 and plan[0].c == s.dials.centre(0) and plan[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and plan[1].color == ScreenScript.Kit.HEX_LIT, "state %d first dial fixed teaching glow/rim %s" % [state, phone])
+	_at(m, 2)  # (cl1) the dials are Live's
+	s.refresh(0)
 	s.dials.press(s.dials.centre(0))
 	s.dials.release()
 	check(s.dials.teaching_plan().is_empty(), "dial touch ends the teaching glow %s" % phone)

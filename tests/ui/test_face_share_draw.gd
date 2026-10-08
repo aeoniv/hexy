@@ -1,4 +1,5 @@
 extends SceneTree
+const Style = preload("res://ui/style.gd")
 ## 06 SHARE DRAWN (face-l3, ui/faces/face_share.gd), headless, off-screen, at the two discs of the frame:
 ## 232 px (412 x 840, u 1) and 180 px (360 x 740, u .874), plus the old host's larger square.
 ## The face is built from the model's own view (the tick shapes of reports/wire-a.md), and a state is
@@ -277,12 +278,12 @@ func _web(side: float, u: float, tag: String) -> void:
 	check(doors[1]["mine"] and doors[1]["theirs"] and doors[1]["agreed"] and doors[1]["addons"].has("ixvoice"), "[%s] audio: mine on, theirs offered: agreed; its add-on read from the tick" % tag)
 	check(doors[2]["mine"] and not doors[2]["theirs"] and not doors[2]["agreed"], "[%s] vision: mine only, not agreed" % tag)
 	var f = _face(m, side, u, tag)
-	var amber: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Color("#e8a33a")) and it["color"].a > 0.9)
-	var cyan: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Color("#58c4f2")) and it["color"].a > 0.9)
+	var amber: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.BRIGHT) and it["color"].a > 0.9)
+	var cyan: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.LINE) and it["color"].a > 0.9)
 	var mine_n: int = doors.filter(func(d): return d["mine"]).size()
 	var theirs_n: int = doors.filter(func(d): return d["theirs"]).size()
 	check(mine_n >= 2 and theirs_n == 1 and amber.size() == mine_n and cyan.size() == theirs_n, "[%s] one bright half per door on: mine %d, theirs %d" % [tag, mine_n, theirs_n])
-	var moves: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Kit.GOLD))
+	var moves: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.AMBER))
 	check(moves.size() == 1, "[%s] a move: the gold arc from my figure to its becoming on the board" % tag)
 
 
@@ -299,10 +300,10 @@ func _kinds(side: float, u: float, tag: String) -> void:
 	# Choosing a kind, by touching it.
 	_tick(m, extra, 20)
 	_redraw(m, f, u, tag)
-	var glow: Array = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW))
+	var glow: Array = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW) and is_equal_approx(it["color"].a, 0.5) and not it["filled"])
 	check(glow.is_empty(), "[%s] no kind is chosen: no glow" % tag)
 	_press(m, f, _kind_at(side, u, 0), 30, u, tag)
-	glow = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW))
+	glow = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW) and is_equal_approx(it["color"].a, 0.5) and not it["filled"])
 	check(m.face_view(6)["chosen"] == "skill" and glow.size() == 1 and _near(glow[0]["c"], _kind_at(side, u, 0), 0.05)
 		and m.chat_line(30)["text"] == "Hexy · choose a linked Hexy for a", "[%s] touching the skill chooses it: it glows and the chat says to choose a Hexy" % tag)
 	_press(m, f, _kind_at(side, u, 1), 40, u, tag)

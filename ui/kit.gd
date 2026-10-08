@@ -6,31 +6,32 @@ extends RefCounted
 ## row elided), so no drawn text ever leaves its box.
 ## Sizes everywhere are CSS px of the prototype's phone times u (ui/screen.gd).
 
-## interface.css:3 .hc-scope variables.
-const INK := Color("#f0f6fc")
-const MUTED := Color("#8ea3b5")
-const LINE := Color("#213244")
-const ACCENT := Color("#38bdf8")
-const GOLD := Color("#f59e0b")
-const EMERALD := Color("#10b981")
-const PURPLE := Color("#a855f7")
-const RED := Color("#ef4444")
+## (cl1) Every colour and weight is ui/style.gd's: the old names stay as aliases.
+const S = preload("res://ui/style.gd")
+const INK: Color = S.BRIGHT
+const MUTED: Color = S.DIM
+const LINE: Color = Color(S.DIM, 0.5)
+const ACCENT: Color = S.LINE
+const GOLD: Color = S.BRIGHT
+const EMERALD: Color = S.LINE
+const PURPLE: Color = S.LINE
+const RED: Color = S.BRIGHT
 ## interface.css:317-325: face fill, active face fill, the one edge colour.
-const FACE := Color("#0b1626")
-const FACE_ACTIVE := Color("#16304a")
-const EDGE := Color("#5aa9d6")
+const FACE: Color = Color(S.DIM, 0.12)
+const FACE_ACTIVE: Color = Color(S.DIM, 0.3)
+const EDGE: Color = S.LINE
 ## interface.css:22 phone-frame radial-gradient(ellipse at 50% 40%, #0d1e30 0%, #02050b 70%).
-const BG_IN := Color("#0d1e30")
-const BG_OUT := Color("#02050b")
+const BG_IN: Color = S.GROUND
+const BG_OUT: Color = S.GROUND
 ## rgba(142, 163, 181, a): the prototype's grey for empty / absent strokes.
-const GREY := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0)
+const GREY: Color = S.DIM
 ## Text greys: #e2e8f0 (component), #cbd5e1 (buttons), #94a3b8 (gear, close),
 ## #64748b (config sub).
-const TEXT := Color("#e2e8f0")
-const TEXT_2 := Color("#cbd5e1")
-const SLATE := Color("#94a3b8")
-const SLATE_DIM := Color("#64748b")
-const DARK := Color("#04121c")
+const TEXT: Color = S.BRIGHT
+const TEXT_2: Color = S.BRIGHT
+const SLATE: Color = S.DIM
+const SLATE_DIM: Color = S.DIM
+const DARK: Color = S.GROUND
 
 ## Opacity of everything not on the active face (screen.cube "1.0 or 0.3").
 const FAINT: float = 0.3
@@ -41,36 +42,36 @@ const FAINT: float = 0.3
 ## .node-btn / .node-ico seat rules, .hex-handle and .honey-cell, learnteach.css
 ## (.lt-fill, .lt-edge), connectshare.css (.cs-count).
 ## The human's vote (.seat-human), the hours lived (.hour-arc.lived).
-const HUMAN := Color("#a8dbe8")
+const HUMAN: Color = S.BRIGHT
 ## The lowest need's arc (.need-cell.lowest).
-const NEED_LOWEST := Color("#c3efff")
+const NEED_LOWEST: Color = S.BRIGHT
 ## The hour that is now (.hour-arc.present).
-const HOUR_PRESENT := Color("#e1f7ff")
+const HOUR_PRESENT: Color = S.BRIGHT
 ## The dark inside of an outlined hexagon (.source-hex::before) and of a seat (.node-ico).
-const WELL := Color("#071321")
-const SEAT_WELL := Color("#07101c")
+const WELL: Color = S.GROUND
+const SEAT_WELL: Color = S.GROUND
 ## A word on a pale hexagon (.hex-handle), on a solid one (.honey-cell).
-const HEX_TEXT := Color("#d7f3ff")
-const HEX_TEXT_DARK := Color("#061521")
+const HEX_TEXT: Color = S.BRIGHT
+const HEX_TEXT_DARK: Color = S.GROUND
 ## A lit cell (.honey-cell.lit), the match fill (.lt-fill), the selected glow, a lit edge (.lt-edge.lit).
-const HEX_LIT := Color("#d7f3ff")
-const HEX_MATCH := Color("#a8e7ff")
-const HEX_GLOW := Color("#bfeeff")
-const EDGE_LIT := Color("#e2f8ff")
+const HEX_LIT: Color = S.BRIGHT
+const HEX_MATCH: Color = S.BRIGHT
+const HEX_GLOW: Color = S.BRIGHT
+const EDGE_LIT: Color = S.BRIGHT
 ## A coin / a counted cell (.cs-count, .cs-coin).
-const COIN := Color("#f5d285")
+const COIN: Color = S.BRIGHT
 ## rgba(56,189,248,a): the hexagon's body at its strengths (.hex-handle .28,
 ## recording .47, .honey-cell .65, solid .77, source level .66).
-const HEX_FILL := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.28)
-const HEX_REC := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.47)
-const HEX_SOLID := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.65)
-const HEX_LEVEL := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.66)
-const HEX_SOLID_STRONG := Color(56.0 / 255.0, 189.0 / 255.0, 248.0 / 255.0, 0.77)
+const HEX_FILL: Color = Color(S.LINE, 0.28)
+const HEX_REC: Color = Color(S.LINE, 0.47)
+const HEX_SOLID: Color = Color(S.LINE, 0.65)
+const HEX_LEVEL: Color = Color(S.LINE, 0.66)
+const HEX_SOLID_STRONG: Color = Color(S.LINE, 0.77)
 ## rgba(142,163,181,a) at the alphas the seats and the dim hexagon use.
-const SEAT_PLAIN := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.48)
-const SEAT_ABSENT := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.75)
-const SEAT_DIM := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.45)
-const HEX_DIM := Color(142.0 / 255.0, 163.0 / 255.0, 181.0 / 255.0, 0.32)
+const SEAT_PLAIN: Color = Color(S.DIM, 0.48)
+const SEAT_ABSENT: Color = Color(S.DIM, 0.75)
+const SEAT_DIM: Color = Color(S.DIM, 0.45)
+const HEX_DIM: Color = Color(S.DIM, 0.32)
 ## The dim hexagon is drawn at this opacity as a whole (.lt-skill.dim).
 const HEX_DIM_OPACITY: float = 0.72
 
@@ -86,17 +87,17 @@ const A_LINK_CHORD: float = 0.1
 
 ## Line widths: the need arc, the hour arc, a link, a lit link, a seat's rim,
 ## the human's mark on a seat, a hexagon's rim, an edge, a lit edge, the running edge.
-const W_NEED: float = 4.0
-const W_HOUR: float = 3.0
-const W_LINK: float = 1.0
-const W_LINK_ON: float = 2.0
-const W_SEAT: float = 1.75
-const W_SEAT_STATE: float = 1.5
-const W_SEAT_HUMAN: float = 2.5
-const W_HEX: float = 2.0
-const W_EDGE: float = 2.0
-const W_EDGE_LIT: float = 3.0
-const W_EDGE_RUN: float = 4.0
+const W_NEED: float = S.STRUT
+const W_HOUR: float = S.STRUT
+const W_LINK: float = S.HAIR
+const W_LINK_ON: float = S.LINE_W
+const W_SEAT: float = S.LINE_W
+const W_SEAT_STATE: float = S.LINE_W
+const W_SEAT_HUMAN: float = S.STRUT
+const W_HEX: float = S.LINE_W
+const W_EDGE: float = S.LINE_W
+const W_EDGE_LIT: float = S.STRUT
+const W_EDGE_RUN: float = S.STRUT
 
 ## --mono "JetBrains Mono", ui-monospace (design.css:134): not on Android, so
 ## the screen bundles DejaVu Sans Mono (ui/fonts, free licence,
@@ -338,6 +339,6 @@ static func draw_press(ci: CanvasItem, r: Rect2, level: float) -> void:
 	var pts: PackedVector2Array = PackedVector2Array([
 		c + Vector2(-w / 4.0, -h / 2.0), c + Vector2(w / 4.0, -h / 2.0), c + Vector2(w / 2.0, 0.0),
 		c + Vector2(w / 4.0, h / 2.0), c + Vector2(-w / 4.0, h / 2.0), c + Vector2(-w / 2.0, 0.0)])
-	ci.draw_colored_polygon(pts, Color(ACCENT, 0.28 * level))
+	ci.draw_colored_polygon(pts, Color(S.LINE, 0.28 * level))
 	pts.append(pts[0])
-	ci.draw_polyline(pts, Color(ACCENT, level), maxf(1.0, 2.0 * dp))
+	ci.draw_polyline(pts, Color(S.LINE, level), S.STRUT * dp)

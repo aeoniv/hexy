@@ -1,0 +1,71 @@
+extends SceneTree
+## (cl1) THE ORIGINAL ON THE FACES: the retired app's CreatureBall3D
+## (scripts/creature/creature_ball_original.gd) mounted in the stage as glass/app.gd did:
+## RHOMBIC_DODECAHEDRON on day one (growth EGG or no phase), ICOSAHEDRON after; the
+## brain's figure its hexagram_bits (an unfed line's strut unknown through the fresh
+## mask), the judgement's k - 1 its moving line; shown at 0.35 of the disc on Connect
+## and 01, filling it on Live, the stage dark elsewhere; a tap on it pushes it and on
+## Live its strut opens that line.
+const Stage = preload("res://scripts/creature/stage.gd")
+const Screen = preload("res://ui/screen.gd")
+const Model = preload("res://scripts/integration/screen_model.gd")
+const Ball = preload("res://scripts/creature/creature_ball_original.gd")
+var failed: bool = false
+
+
+func _initialize() -> void:
+	call_deferred("run")
+
+
+func run() -> void:
+	var stage = Stage.new()
+	var screen = Screen.new()
+	root.add_child(screen)
+	screen.size = Vector2(412, 840)
+	var model = Model.new()
+	screen.bind(model)
+	screen.cube.set_creature_stage(stage)
+	await process_frame
+	var ball = stage.ball
+	check(ball.get_script() == Ball and int(ball.geometry_mode) == Ball.GeometryMode.RHOMBIC_DODECAHEDRON, "no phase yet: the egg, the rhombic dodecahedron")
+	check(int(ball.strut_fresh_mask) == 0, "no figure: every strut unknown (no mock figure)")
+	stage.set_growth(0)
+	check(int(ball.geometry_mode) == Ball.GeometryMode.RHOMBIC_DODECAHEDRON, "day one (EGG): rhombic dodecahedron")
+	stage.set_growth(2)
+	check(int(ball.geometry_mode) == Ball.GeometryMode.ICOSAHEDRON and ball.strut_nodes.size() == 6, "after day one: the icosahedron, six struts")
+	stage.drive({"lines": [true, false, true, true, null, false], "moving": 2})
+	check(int(ball.hexagram_bits) == 0b001101 and int(ball.strut_fresh_mask) == 0b101111 and int(ball.moving_line) == 2,
+		"the figure's fed lines are its bits, line 5 unfed is unknown, the moving line is k - 1")
+	var cube = screen.cube
+	var R: float = float(cube.inner)
+	check(is_equal_approx(cube.creature_radius(1), 0.35 * R) and is_equal_approx(cube.creature_radius(5), 0.35 * R)
+		and is_equal_approx(cube.creature_radius(2), R) and cube.creature_radius(3) == 0.0 and cube.creature_radius(7) == 0.0,
+		"at the radar's centre at 0.35 of the disc on 01 / Connect, the whole disc on Live, nowhere else")
+	model.go(2, 0)
+	model.turn_until_ms = 0
+	screen.refresh(1000)
+	check(stage.render_target_update_mode == SubViewport.UPDATE_ALWAYS and stage.transparent_bg, "Live: the stage renders, clear behind the creature")
+	await process_frame
+	var hit: Dictionary = {}
+	var c: Vector2 = cube.centre
+	for k in range(400):
+		var q: Vector2 = c + Vector2.from_angle(float(k) * 0.37) * R * (0.05 + 0.002 * float(k))
+		var a: Dictionary = cube.face_action_at(q)
+		if String(a.get("do", "")) == "source":
+			hit = a
+			break
+	check(hit.has("i") and int(hit["i"]) >= 0 and int(hit["i"]) < 6, "Live: a touch on a strut opens its line (%s)" % str(hit))
+	check(ball.impulse_wobble > 0.0, "a tap pushes it (the original's touch impulse)")
+	model.go(3, 2000)
+	model.turn_until_ms = 0
+	screen.refresh(3000)
+	check(stage.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Learn: the stage is dark")
+	check(screen.creature_rect() == Rect2(), "no orbit: no square takes a drag")
+	screen.free()
+	quit(1 if failed else 0)
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true

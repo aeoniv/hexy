@@ -143,7 +143,7 @@ func _live(ph: Array) -> void:
 				if minf(orr.size.x, orr.size.y) < min_px:
 					small.append("08 cell %s" % orr.size)
 		# The hexagon handle of the dials is ui/dials_band.gd's (another lane): not asserted here.
-		for i in range(3):
+		for i in (s.dials.shown() if s.dials.dials_on else []):  # (cl1) dials only where drawn (Live)
 			var dr: Rect2 = s.handle_at(s.dials.position + Vector2(s.dials.call("centre", i)))
 			if minf(dr.size.x, dr.size.y) < min_px:
 				small.append("%02d dial %d %s" % [st, i, dr.size])
@@ -153,14 +153,14 @@ func _live(ph: Array) -> void:
 	s.queue_free()
 	await process_frame
 
-
+## The press mark and the cancel on the top seat of 07 (cl1: the face ring is on Reflect only).
 ## The press mark and the cancel on the top seat of 02.
 func _press_and_cancel() -> void:
 	var ph: Array = PHONES[0]
 	var m = _model()
 	var s: Control = _screen(m, ph)
 	await process_frame
-	m.go(2, 0)
+	m.go(7, 0)
 	m.turn_until_ms = 0
 	s.refresh(1000)
 	var cube: Control = s.cube
@@ -226,6 +226,8 @@ func _dials_spread() -> void:
 		var m = _model()
 		var s: Control = _screen(m, ph)
 		await process_frame
+		m.go(2, 0)  # (cl1) the dials are Live's
+		m.turn_until_ms = 0
 		s.refresh(1000)
 		var d: Control = s.dials
 		var c0: Vector2 = d.centre(0)

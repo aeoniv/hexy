@@ -59,13 +59,13 @@ func _layouts() -> void:
 		var tag: String = "%d x %d" % [int(w), int(h)]
 		var sl: Dictionary = Frame.screen_layout(w, h)
 		var scene: Rect2 = sl["scene"]
-		check(scene == Rect2(1.0, 89.0, w - 2.0, h - 266.0), "%s: the scene is the screen less the border and the bands (%s)" % [tag, str(scene)])
-		var l: Dictionary = Frame.ring_layout(w - 2.0, h - 2.0 - 88.0 - 176.0)
+		check(scene == Rect2(1.0, 1.0 + Frame.DIALS_BAND, w - 2.0, h - 2.0 - Frame.DIALS_BAND - Frame.CHAT_BAND), "%s: the scene is the screen less the border and the bands (%s)" % [tag, str(scene)])
+		var l: Dictionary = Frame.ring_layout(w - 2.0, h - 2.0 - Frame.DIALS_BAND - Frame.CHAT_BAND)
 		check(float(sl["r"]) == float(l["r"]) and float(sl["inner"]) == float(l["inner"]), "%s: screen_layout is ring_layout of the scene" % tag)
 		check(l["r"] == p[2] and l["needs"] == p[3] and l["hours"] == p[4] and l["creature"] == p[5],
 			"%s: parts %d, needs %d, hours %d, creature %d" % [tag, p[2], p[3], p[4], p[5]])
 		check(l["inner"] == p[6] and l["size"] == 2.0 * p[6] and l["depth"] == p[7], "%s: content disc %d (size %d), chord depth %d" % [tag, p[6], 2 * p[6], p[7]])
-		check(is_equal_approx(sl["centre"].x, w / 2.0) and is_equal_approx(sl["centre"].y, 89.0 + (h - 266.0) / 2.0), "%s: the rings' centre is the scene's" % tag)
+		check(is_equal_approx(sl["centre"].x, w / 2.0) and is_equal_approx(sl["centre"].y, 1.0 + Frame.DIALS_BAND + (h - 2.0 - Frame.DIALS_BAND - Frame.CHAT_BAND) / 2.0), "%s: the rings' centre is the scene's" % tag)
 		check(float(l["needs"]) - 2.0 - float(l["creature"]) == 14.0, "%s: needs - 2 - creature = 14" % tag)
 		check(float(l["depth"]) - 5.0 - (float(l["needs"]) + 2.0) == 13.0, "%s: depth - 5 - (needs + 2) = 13" % tag)
 		check(float(l["hours"]) - 1.5 - (float(l["r"]) + 20.0) == 6.5, "%s: hours - 1.5 - (r + 20) = 6.5" % tag)
@@ -385,8 +385,8 @@ func _clear_of_bands() -> void:
 		var l: Dictionary = Frame.screen_layout(w, h)
 		var centre: Vector2 = l["centre"]
 		var scene: Rect2 = l["scene"]
-		var dials: Rect2 = Rect2(0.0, 0.0, w, 89.0)
-		var chat: Rect2 = Rect2(0.0, h - 177.0, w, 177.0)
+		var dials: Rect2 = Rect2(0.0, 0.0, w, 1.0 + Frame.DIALS_BAND)  # (cl1) hm1 made the band 72 (was 88): read, not written
+		var chat: Rect2 = Rect2(0.0, h - 1.0 - Frame.CHAT_BAND, w, 1.0 + Frame.CHAT_BAND)
 		var hours_box: Rect2 = Rect2(centre - Vector2.ONE * (float(l["hours"]) + 1.5), Vector2.ONE * 2.0 * (float(l["hours"]) + 1.5))
 		var seats_box: Rect2 = Rect2(centre - Vector2.ONE * (float(l["r"]) + 13.0), Vector2.ONE * 2.0 * (float(l["r"]) + 13.0))
 		check(scene.encloses(hours_box) and scene.encloses(seats_box), "%s: the hours ring and the seats lie inside the scene" % tag)

@@ -29,10 +29,10 @@ const FLIGHT: Vector2 = Vector2(7.0, 8.0)
 const COIN_CELL: Vector2 = Vector2(6.0, 7.0)
 const COIN_SCALE: float = 0.23
 const EMPTY: Vector2 = Vector2(24.0, 28.0)
-const EMPTY_RIM: Color = Color("#79cbe3")
-const ENTRY: Color = Color("#8bdccb")
-const ENTRY_DARK: Color = Color("#102d35")
-const VOID_RIM: Color = Color("#caa978")
+const EMPTY_RIM: Color = Style.LINE
+const ENTRY: Color = Style.LINE
+const ENTRY_DARK: Color = Color(Style.GROUND, 0.9)
+const VOID_RIM: Color = Style.DIM
 const WEB_LAYERS: Array[int] = [6, 8, 10, 12, 14]
 const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
 const NODE_UNITS: float = 88.0
@@ -68,7 +68,7 @@ func node_at(i: int, n: int) -> Vector2:
 ## A hexagon of w x h CSS px about `at`, filled, or hollow (its rim only).
 func _small(at: Vector2, size_px: Vector2, color: Color, hollow: bool = false) -> void:
 	if hollow:
-		poly(Hex.shape(at, px(size_px.x), px(size_px.y), px(1.0)), Color(0, 0, 0, 0), color, px(1.5))
+		poly(Hex.shape(at, px(size_px.x), px(size_px.y), px(1.0)), Style.NONE, color, px(1.5))
 	else:
 		poly(Hex.shape(at, px(size_px.x), px(size_px.y)), color)
 
@@ -110,7 +110,7 @@ func build(v: Dictionary) -> void:
 			circle(at, pr * 1.5, Color(Kit.HEX_GLOW, 0.5), false, px(2.0))
 		var st: String = String(k["state"])
 		# (sh1) my pieces amber (a Hexy near's would be cyan: the board holds only mine yet)
-		circle(at, pr, Color("#e8a33a"), st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
+		circle(at, pr, Style.LINE, st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * pr, Vector2.ONE * pr * 2.0), {"do": "pick", "kind": String(k["kind"])})
 	# The hexagons on their way.
@@ -178,11 +178,12 @@ func _board(v: Dictionary) -> void:
 	for k in range(64):
 		var a: float = deg_to_rad(-90.0 + 360.0 * float(k) / 64.0)
 		var d: Vector2 = Vector2(cos(a), sin(a))
-		line(c + d * (r1 - (r1 - r0) * (1.0 if k % 8 == 0 else 0.5)), c + d * r1, Kit.GOLD if k % 8 == 0 else Color(STROKE, 0.6), px(0.8 if k % 8 == 0 else 0.5))
+		var tick_w: float = Style.LINE_W if k % 8 == 0 else Style.HAIR
+		line(c + d * (r1 - (r1 - r0) * (1.0 if k % 8 == 0 else 0.5)), c + d * r1, Kit.GOLD if k % 8 == 0 else Color(STROKE, 0.6), px(tick_w))
 	var fig: Variant = v.get("figure")
 	var to: Variant = v.get("becoming")
 	if fig is int:
-		circle(board_point(int(fig), (BOARD_IN + BOARD_OUT) / 2.0), px(3.0), Color("#e8a33a"), true)
+		circle(board_point(int(fig), (BOARD_IN + BOARD_OUT) / 2.0), px(3.0), Style.BRIGHT, true)
 	if fig is int and to is int and int(fig) != int(to):
 		var a0: float = (board_point(int(fig), 1.0) - c).angle()
 		var a1: float = (board_point(int(to), 1.0) - c).angle()
@@ -192,7 +193,7 @@ func _board(v: Dictionary) -> void:
 			var t: float = a0
 			a0 = a1 - TAU
 			a1 = t
-		arc(c, side() / 2.0 * (BOARD_IN - 0.03), a0, a1, Kit.GOLD, px(1.4))
+		arc(c, side() / 2.0 * (BOARD_IN - 0.03), a0, a1, Style.AMBER, px(Style.LINE_W))
 
 
 ## (sh1) The six doors in one 7-cell honeycomb (ui/hex_grid.gd) around the
@@ -213,22 +214,22 @@ func _doors(v: Dictionary, modal: bool) -> void:
 			var coins: Variant = v.get("coins")
 			if coins is Dictionary:
 				poly(pts, Color(Kit.COIN, 0.18), Kit.COIN, px(1.0))
-				var fs: int = maxi(7, int(s * 0.5))
+				var fs: int = Style.type_px(Style.SMALL, u)
 				label(at + Vector2(0, fs * 0.35), str(int((coins as Dictionary)["count"])), fs, Kit.COIN, true, Kit.bold())
 			else:
-				poly(pts, Color(0, 0, 0, 0), EMPTY_RIM, px(1.0), px(4.0), px(3.0))
+				poly(pts, Style.NONE, EMPTY_RIM, px(1.0), px(4.0), px(3.0))
 			continue
 		var i: int = int(cell["i"])
 		if i >= doors.size():
-			poly(pts, Color(0, 0, 0, 0), Color(STROKE, 0.4), px(0.7))
+			poly(pts, Style.NONE, Color(STROKE, 0.4), px(0.7))
 			continue
 		var d: Dictionary = doors[i]
 		var agreed: bool = bool(d.get("agreed", false))
-		poly(pts, Color(Kit.ACCENT, 0.16) if agreed else Color(0, 0, 0, 0), Kit.ACCENT if agreed else Color(STROKE, 0.6), px(1.0 if agreed else 0.7))
+		poly(pts, Color(Kit.ACCENT, 0.16) if agreed else Style.NONE, Kit.ACCENT if agreed else Color(STROKE, 0.6), px(1.0 if agreed else 0.7))
 		var hr: float = s * 0.62
-		arc(at, hr, PI * 0.5, PI * 1.5, Color("#e8a33a", 1.0 if bool(d.get("mine", false)) else 0.25), px(1.2))
-		arc(at, hr, -PI * 0.5, PI * 0.5, Color("#58c4f2", 1.0 if bool(d.get("theirs", false)) else 0.25), px(1.2))
-		var fs: int = maxi(6, int(s * 0.28))
+		arc(at, hr, PI * 0.5, PI * 1.5, Color(Style.BRIGHT, 1.0 if bool(d.get("mine", false)) else 0.25), px(Style.LINE_W))
+		arc(at, hr, -PI * 0.5, PI * 0.5, Color(Style.LINE, 1.0 if bool(d.get("theirs", false)) else 0.25), px(Style.LINE_W))
+		var fs: int = Style.type_px(Style.SMALL, u)
 		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if agreed or bool(d.get("mine", false)) else Kit.MUTED, true)
 		var has_addon: bool = not (d.get("addons", []) as Array).is_empty()
 		circle(at + Vector2(0, s * 0.45), px(2.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.6), 0.0 if has_addon else px(1.5), px(1.5))
@@ -248,15 +249,15 @@ func _door_frame(v: Dictionary) -> void:
 		return
 	var d: Dictionary = doors[i]
 	var s: float = R * 0.42
-	poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16) if bool(d.get("agreed", false)) else Color(0, 0, 0, 0), Kit.GOLD, px(1.2))
-	var fs: int = maxi(7, int(s * 0.32))
+	poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16) if bool(d.get("agreed", false)) else Style.NONE, Kit.GOLD, px(1.2))
+	var fs: int = Style.type_px(Style.SMALL, u)
 	label(c + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK, true)
 	hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "door", "i": -1})
-	arc(c, R * 0.7, PI * 0.5, PI * 1.5, Color("#e8a33a", 1.0 if bool(d.get("mine", false)) else 0.25), px(2.0))
-	arc(c, R * 0.7, -PI * 0.5, PI * 0.5, Color("#58c4f2", 1.0 if bool(d.get("theirs", false)) else 0.25), px(2.0))
+	arc(c, R * 0.7, PI * 0.5, PI * 1.5, Color(Style.BRIGHT, 1.0 if bool(d.get("mine", false)) else 0.25), px(Style.STRUT))
+	arc(c, R * 0.7, -PI * 0.5, PI * 0.5, Color(Style.LINE, 1.0 if bool(d.get("theirs", false)) else 0.25), px(Style.STRUT))
 	var ids: Array = d.get("addons", [])
 	for k in range(ids.size()):
 		var a: float = -PI / 2.0 + TAU * float(k) / float(maxi(1, ids.size()))
 		var p: Vector2 = c + Vector2(cos(a), sin(a)) * R
 		circle(p, px(3.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.8))
-		label(p + Vector2(0, px(12.0)), String(ids[k]), fpx(7.0), Kit.MUTED, true)
+		label(p + Vector2(0, px(12.0)), String(ids[k]), Style.type_px(Style.SMALL, u), Kit.MUTED, true)

@@ -207,6 +207,7 @@ func _test_dials(phone: Vector2) -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
 	_feed(m, fb, 0)
+	_at(m, 2)  # (cl1) the dials are Live's
 	var s: Control = _screen(m, phone)
 	var dials: Control = s.get("dials")
 	dials.call("press", dials.call("centre", 0), 0)
@@ -352,7 +353,7 @@ func _test_gestures() -> void:
 	var cube: Control = s.get("cube")
 	var ctr: Vector2 = cube.get("centre")
 	var inner: float = float(cube.get("inner"))
-	var p: Vector2 = ctr + Vector2(0, inner + 20.0)
+	var p: Vector2 = ctr + Vector2(0, inner * 0.4)  # (cl1) the disc grew: a point of the face clear of the edge bands
 	cube.call("press", p, 1000)
 	cube.call("release", p + Vector2(0, -80), 1100)
 	check(m.state == 3, "(cb1) a real press / release on the scene: swipe up in the middle of 03 turns nothing (%02d)" % m.state)
@@ -365,7 +366,7 @@ func _test_gestures() -> void:
 	cube.call("press", low, 1250)
 	cube.call("release", low + Vector2(0, -80), 1300)
 	check(m.state == 1, "(cb1) a real press / release on the scene: swipe up from the bottom edge returns to 01 (%02d)" % m.state)
-	_at(m, 2)
+	_at(m, 7)  # (cl1) the ring of 8 parts is on Reflect only
 	s.call("refresh", 2000)
 	var seat_at: Vector2 = ctr + Vector2(0, -FrameGeometry.face_ring_radius(inner / float(s.get("u"))) * float(s.get("u")))
 	cube.call("press", seat_at, 3000)
@@ -373,11 +374,11 @@ func _test_gestures() -> void:
 	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])),
 		"a tap on the top seat (Heaven, the senses) says its part's line (%s)" % m.chat_line(3050)["text"])
 	# Between the face's disc and the needs ring, half way between two seats: on nothing.
-	var needs_px: float = float((cube.get("ring") as Dictionary)["needs"]) * float(s.get("u"))
-	var off: Vector2 = ctr + Vector2.from_angle(deg_to_rad(22.5 - 90.0)) * (inner + needs_px) / 2.0
+	# (cl1) the margin outside the one disc (16 dp), half way between two seats: on nothing.
+	var off: Vector2 = ctr + Vector2.from_angle(deg_to_rad(22.5 - 90.0)) * (inner + 8.0 * float(s.get("u")))
 	cube.call("press", off, 4000)
 	cube.call("release", off, 4020)
-	check(m.state == 2, "(cb1) a tap outside the face's disc, on no seat, goes nowhere (%02d)" % m.state)
+	check(m.state == 7, "(cb1) a tap outside the face's disc, on no seat, goes nowhere (%02d)" % m.state)
 	m.turn_until_ms = 0
 	var dials: Control = s.get("dials")
 	dials.call("press", dials.call("gear_centre"), 9000)
@@ -828,7 +829,9 @@ func _test_join2_drops() -> void:
 		m.face_tap({"do": "close_source"}, 0)
 		var s = _screen(m, sz)
 		await process_frame
-		check(_face_hit(s, "source", {"i": 1}) and m.allow_due(), "02 source opens Allow all drop through host %s" % sz)
+		# (cl1) a strut is the stage's (the original tensegrity): it hands the screen the same action.
+		s.gesture("face", {"do": "source", "i": 1})
+		check(m.allow_due(), "02 source (a strut of the creature) opens Allow all drop through host %s" % sz)
 		_visit_drop(s, "permission")
 		var permission: Dictionary = _stream_kind(s, "permission")
 		check(_drop_button(s, permission.get("id"), "Allow all") and fb.calls[-1][0] == "allow_all" and _stream_kind(s, "permission").is_empty(), "02 Allow all drop press reaches requester and leaves %s" % sz)

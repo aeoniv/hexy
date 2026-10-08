@@ -23,12 +23,12 @@ const Radar = preload("res://ui/radar_draw.gd")
 const HALO: float = Radar.HALO
 const RIM_PX: float = 12.0
 ## The retired BODY dial's colours (body_dial_2d.gd:65-67, 80, 126-130).
-const RIM_GOLD: Color = Color(1.0, 0.78, 0.22, 0.45)
-const TRACK_CYAN: Color = Color(0.18, 0.85, 1.0, 0.35)
-const TICK_MAJOR: Color = Color(1.0, 0.85, 0.3, 0.95)
-const TICK_MINOR: Color = Color(0.25, 0.75, 0.95, 0.45)
-const DIAMOND_WELL: Color = Color(0.08, 0.18, 0.28, 0.8)
-const DIAMOND_RIM: Color = Color(0.2, 0.7, 0.9, 0.6)
+const RIM_GOLD: Color = Color(Style.BRIGHT, 0.45)
+const TRACK_CYAN: Color = Color(Style.LINE, 0.35)
+const TICK_MAJOR: Color = Style.BRIGHT
+const TICK_MINOR: Color = Color(Style.LINE, 0.45)
+const DIAMOND_WELL: Color = Color(Style.GROUND, 0.8)
+const DIAMOND_RIM: Color = Color(Style.LINE, 0.6)
 ## The hour ring's radius in px (cube_view sets it): the seats' ring comes
 ## from it (Frame.seat_radius); 0 = not handed: no diamonds.
 var hour_px: float = 0.0
@@ -81,8 +81,8 @@ func _draw() -> void:
 	var c0: Vector2 = size / 2.0
 	var big_r: float = side() / 2.0
 	var s: float = big_r / Frame.RETIRED_BODY_R
-	draw_arc(c0, big_r, 0.0, TAU, 96, RIM_GOLD, maxf(0.75, 3.0 * s), true)
-	draw_arc(c0, big_r - 22.0 * s, 0.0, TAU, 96, TRACK_CYAN, maxf(0.75, 1.5 * s), true)
+	draw_arc(c0, big_r, 0.0, TAU, 96, RIM_GOLD, maxf(Style.LINE_W, Style.STRUT * s), true)
+	draw_arc(c0, big_r - 22.0 * s, 0.0, TAU, 96, TRACK_CYAN, maxf(Style.LINE_W, Style.STRUT * s), true)
 	var major: PackedVector2Array = PackedVector2Array()
 	var minor: PackedVector2Array = PackedVector2Array()
 	var wm: float = 0.75
@@ -103,7 +103,7 @@ func _draw() -> void:
 		var pts := PackedVector2Array([p + Vector2(0, -dz), p + Vector2(dz, 0), p + Vector2(0, dz), p + Vector2(-dz, 0)])
 		draw_colored_polygon(pts, DIAMOND_WELL)
 		pts.append(pts[0])
-		draw_polyline(pts, DIAMOND_RIM, maxf(0.75, 1.5 * u * 0.5))
+		draw_polyline(pts, DIAMOND_RIM, maxf(Style.LINE_W, Style.STRUT * u * Style.HAIR))
 	for it: Dictionary in items:
 		var c: Vector2 = it["c"]
 		var r: float = it["r"]

@@ -1,4 +1,5 @@
 extends RefCounted
+const Style = preload("res://ui/style.gd")
 ## THE ONE HEXAGON HANDLE (wire-k): the flat-top hexagon every face uses for
 ## a handle or a cell -- the in / out handles, Allow all, the 02 source cells,
 ## the honeycomb cells, the 03 centre. interface.css .hex-handle:
@@ -50,8 +51,8 @@ var count: int = 0
 var count_color: Color = Kit.COIN
 var word: String = ""
 var word_under: bool = false
-var font_px: int = 10
-var glow: Color = Color(0.0, 0.0, 0.0, 0.0)
+var font_px: int = Style.SMALL
+var glow: Color = Style.NONE
 
 
 # --- the shape -----------------------------------------------------------------------
@@ -118,7 +119,7 @@ func plan() -> Array[Dictionary]:
 			var running: bool = i == run_edge
 			var lit: bool = lit_edges.has(i)
 			ops.append({"op": "edge", "i": i, "a": ring[i], "b": ring[(i + 1) % 6],
-				"color": Color.WHITE if running else (Kit.EDGE_LIT if lit else Color(Kit.ACCENT, 0.3)),
+				"color": Style.BRIGHT if running else (Kit.EDGE_LIT if lit else Color(Kit.ACCENT, 0.3)),
 				"width": (Kit.W_EDGE_RUN if running else (Kit.W_EDGE_LIT if lit else Kit.W_EDGE)) * u,
 				"blur": (5.0 if running else (3.0 if lit else 0.0)) * u})
 	for i in range(count):
@@ -147,16 +148,16 @@ func draw(ci: CanvasItem) -> void:
 
 
 func _draw_word(ci: CanvasItem, w: float, h: float, fade: float) -> void:
-	var rows: PackedStringArray = Kit.fit(word, maxi(5, int(round(font_px * u))), maxf(8.0, w - 6.0 * u), 1, Kit.bold())
+	var rows: PackedStringArray = Kit.fit(word, Style.type_px(font_px, u), maxf(8.0, w - 6.0 * u), 1, Kit.sans_bold())
 	if rows.is_empty():
 		return
 	var solid: bool = mode == Mode.FILLED and fill.a >= 0.6
 	var color: Color = _faded(Kit.HEX_TEXT_DARK if solid else Kit.HEX_TEXT, fade)
-	var px: int = maxi(5, int(round(font_px * u)))
+	var px: int = Style.type_px(font_px, u)
 	if word_under:
-		Kit.text_mid(ci, centre + Vector2(0.0, h / 2.0 + float(px) + 2.0 * u), rows[0], px, color, Kit.bold())
+		Kit.text_mid(ci, centre + Vector2(0.0, h / 2.0 + float(px) + 2.0 * u), rows[0], px, color, Kit.sans_bold())
 	else:
-		Kit.text_centre(ci, centre, rows[0], px, color, Kit.bold())
+		Kit.text_centre(ci, centre, rows[0], px, color, Kit.sans_bold())
 
 
 static func _faded(c: Color, opacity: float) -> Color:
@@ -168,7 +169,7 @@ static func _glow(ci: CanvasItem, pts: PackedVector2Array, color: Color, blur: f
 	var closed: PackedVector2Array = pts.duplicate()
 	closed.append(pts[0])
 	for k in [1.0, 0.6, 0.3]:
-		ci.draw_polyline(closed, Color(color, color.a * 0.12), blur * k * 2.0, true)
+		ci.draw_polyline(closed, Color(color, color.a * 0.12), blur * k * Style.STRUT, true)
 
 
 ## `pts` (a convex polygon) cut to the part at or below y = cut (screen y down): the part

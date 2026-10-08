@@ -129,7 +129,7 @@ func _case(phone: Vector2, key: String) -> void:
 	var legal: bool = true
 	for h: Dictionary in f.hits:
 		legal = legal and Reflect.TAPS.has(h.action.do) and Rect2(Vector2.ZERO, f.size).encloses(h.rect)
-	var handle_at: Vector2 = centre + Vector2(170, 170) * f.size.x / 388.0
+	var handle_at: Vector2 = centre + Vector2(0, 170) * f.size.x / 388.0
 	var centre_hit: Dictionary = f.hit_at(centre)
 	var any_cast: bool = (v.get("casts", []) as Array).any(func(c): return c.get("a") != null)
 	check(legal and f.hit_at(handle_at).get("do") == "rf_cast" and (not any_cast or (centre_hit.get("do") == "rf_read"

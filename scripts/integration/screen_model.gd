@@ -235,6 +235,10 @@ const GAPS: Dictionary = {
 var state: int = 1
 var pos: int = START_POS
 var core_mode: bool = true
+## (cl1, gate 1 on the Fold) The state a card's drop borrowed (drop_pressed / drop_folded set
+## `state` to the card's owner for the answer): -1 none. If the answer aborts on a script
+## error the borrow is undone by heal(), so the screen never shows the owner's face.
+var _borrowed: int = -1
 var config_mode: bool = false
 var came_from: int = 1
 
@@ -419,6 +423,27 @@ func _turn(dirs: PackedStringArray, out_state: int, now_ms: int, from_frac: floa
 	for k in range(turn_steps.size()):
 		total += _step_ms(k)
 	turn_until_ms = now_ms + total
+
+
+## (cl1) A borrowed state left behind (an answer that aborted) goes back to the shown one.
+func heal() -> void:
+	if _borrowed >= 0:
+		state = _borrowed
+		_borrowed = -1
+
+
+## (cl1, gate 1) THE WAKE: the app always opens on Connect (01, the radar), whatever face,
+## turn, panel or borrowed state the model holds; nothing of a last face survives a launch.
+func wake(now_ms: int) -> void:
+	_borrowed = -1
+	config_mode = false
+	core_mode = true
+	turn_steps = []
+	turn_until_ms = 0
+	orient = Frame.I3.duplicate()
+	pos = START_POS
+	_sync()
+	mode_ms = now_ms
 
 
 func _sync() -> void:
@@ -1608,6 +1633,7 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 	if owner == 0:
 		return {}
 	var shown: int = state
+	_borrowed = shown
 	state = owner
 	var c: Dictionary = card_view()
 	var result: Dictionary = {}
@@ -1618,6 +1644,7 @@ func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
 	elif label == String(c.get("dismiss", "")) and label != "":
 		card_dismiss(now_ms)
 	state = shown
+	_borrowed = -1
 	return result
 
 
@@ -1629,9 +1656,11 @@ func drop_folded(id: Variant, now_ms: int) -> void:
 	if owner == 0:
 		return
 	var shown: int = state
+	_borrowed = shown
 	state = owner
 	card_swipe(SWIPE_PX, now_ms)
 	state = shown
+	_borrowed = -1
 
 
 func drop_field(id: Variant, text: String) -> void:

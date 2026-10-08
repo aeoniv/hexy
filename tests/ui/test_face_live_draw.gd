@@ -81,6 +81,13 @@ func _audit(f: Variant) -> void:
 			bad.append("hit " + id)
 
 func _tap(m: Object, f: Variant, action: String, at: int = 0) -> bool:
+	# (cl1) a strut is the stage's (the original tensegrity, scripts/creature/stage.gd
+	# ball_tap answers {"do": "source", "i": line}): the face holds no strut hit.
+	if action == "source" and f.hits.filter(func(h): return h.action.do == "source").is_empty():
+		m.face_tap({"do": "source", "i": at}, 2000 + audited)
+		f.call("show_view", m.face_view(2), f.u)
+		_audit(f)
+		return true
 	for h: Dictionary in f.hits:
 		var a: Dictionary = h["action"]
 		if String(a.get("do", "")) == action and (not a.has("i") or int(a["i"]) == at):
@@ -97,10 +104,11 @@ func _run(d: float, u: float) -> void:
 	var m = _model({})
 	var f = _face(m, d, u)
 	# (sh1) 02 is the brain: the egg (no growth phase yet) around six struts, a source per strut
-	var struts: Array = f.items.filter(func(it): return it.type == "line" and it.color in [Ico.GOLD, Ico.BLUE, Ico.MOVING, Ico.GREY] and it.width >= 1.0)
-	check(struts.size() == 6 and struts.all(func(it): return it.color == Ico.GREY), "fresh: six unread struts (grey) %.0f" % d)
-	check(f.items.filter(func(it): return it.type == "line" and it.color.a < 0.95 and it.color.b > 0.5).size() >= 24, "fresh: the egg's 24 shell edges drawn (day one) %.0f" % d)
-	check(f.hits.filter(func(h): return h.action.do == "source").size() == 6, "a touch per strut opens its line's source %.0f" % d)
+	# (cl1) the brain is the original 3D tensegrity over the disc: the face draws no strut,
+	# shell, ring or needle (no line at all), only the five growth stations.
+	check(f.items.filter(func(it): return it.type in ["line", "poly", "polyline"]).is_empty(), "(cl1) no 2D brain: no strut, shell edge or needle drawn %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "circle").size() == 5 and f.items.filter(func(it): return it.type == "circle" and it.filled).is_empty(), "(cl1) fresh: the five growth stations, none reached %.0f" % d)
+	check(f.hits.filter(func(h): return h.action.do == "source").is_empty(), "(cl1) the struts' touches are the stage's, not the face's %.0f" % d)
 	check(_tap(m, f, "source", 2), "open Body through its hit %.0f" % d)
 	check(f.items.size() == 2 and f.items[1]["mode"] == Hex.Mode.DASHED, "empty honeycomb %.0f" % d)
 	check(_tap(m, f, "addon_file"), "empty cell: the new add-on handle installs from the phone's add-on files %.0f" % d)
@@ -109,8 +117,7 @@ func _run(d: float, u: float) -> void:
 
 	m = _model({"X": 63, "k": 3, "growth": {"phase": 3}})
 	f = _face(m, d, u)
-	var lit_struts: Array = f.items.filter(func(it): return it.type == "line" and it.color in [Ico.GOLD, Ico.MOVING] and it.width >= 1.0)
-	check(lit_struts.size() == 6 and lit_struts.filter(func(it): return it.color == Ico.MOVING).size() == 1, "X = 63, k = 3: six yang struts, line 3 the yellow moving one %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "circle" and it.filled).size() == 3, "(cl1) phase 3: three growth stations reached (the struts are the stage's, tests/creature/test_stage.gd) %.0f" % d)
 	check(f.items.filter(func(it): return it.type == "poly").is_empty(), "past the egg (phase 3): no shell %.0f" % d)
 	f.free()
 
@@ -169,7 +176,7 @@ func _run(d: float, u: float) -> void:
 	m = _model({"habits": {"lines": lines, "count": 1}})
 	m.settings["k"] = 3
 	f = _face(m, d, u)
-	check(f.items.filter(func(it): return it.type == "poly").size() == 1, "the egg: one rhombic face lit per held habit (line 4) %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "poly").is_empty(), "(cl1) the egg is the original rhombic dodecahedron on the stage (its lit facet the original's, figure mod 12): the face draws no rhombus %.0f" % d)
 	f.free()
 	m = _model({"habits": {"lines": lines, "count": 1}})
 	f = _face(m, d, u)

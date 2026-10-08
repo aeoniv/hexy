@@ -1,4 +1,5 @@
 extends Control
+const Style = preload("res://ui/style.gd")
 ## (ui1, hm1) THE CHAT, FLOATING (D120, D121): no sheet, no divider line, no
 ## handle. The lines (ui/chat/chat_room.gd, screen_model chat_view) float
 ## over the lower third of the field; at the bottom one text field, a
@@ -24,7 +25,7 @@ const SEND_R: float = 11.0
 ## A drag on the text field this far (CSS px) raises or lowers the history.
 const DRAG_PX: float = 24.0
 ## The history's dim over the field (no edge: not a sheet).
-const DIM: Color = Color(0.008, 0.02, 0.043, 0.72)
+const DIM: Color = Color(Style.GROUND, 0.72)
 
 var on_gesture: Callable = Callable()
 var u: float = 1.0
@@ -119,7 +120,7 @@ func layout(unit: float) -> void:
 	send_button.position = Vector2(pr.end.x - sw, pr.get_center().y - sw / 2.0)
 	prompt.position = Vector2(pr.position.x + 14.0 * u, pr.position.y + 2.0 * u)
 	prompt.size = Vector2(maxf(0.0, send_button.position.x - prompt.position.x), pr.size.y - 4.0 * u)
-	prompt.add_theme_font_size_override("font_size", maxi(14, int(round(15.0 * u))))
+	prompt.add_theme_font_size_override("font_size", Style.type_px(Style.BODY, u))
 	var rr: Rect2 = room_rect()
 	room.position = rr.position
 	room.size = rr.size
@@ -291,7 +292,7 @@ func _draw() -> void:
 	draw_colored_polygon(pts, Color(Kit.BG_OUT, 0.55))
 	var closed: PackedVector2Array = pts.duplicate()
 	closed.append(pts[0])
-	draw_polyline(closed, Color(Kit.ACCENT, (0.7 if focused else 0.35) * dim), maxf(0.75, 0.75 * u), true)
+	draw_polyline(closed, Color(Kit.ACCENT, (0.7 if focused else 0.35) * dim), Style.LINE_W * u, true)
 	# The send mark: a small circle with an arrow up, lit when there is text.
 	var c: Vector2 = send_button.position + send_button.size / 2.0
 	var r: float = SEND_R * u
@@ -299,8 +300,8 @@ func _draw() -> void:
 	if send_lit():
 		draw_circle(c, r, col)
 	else:
-		draw_arc(c, r, 0.0, TAU, 24, col, maxf(0.75, 0.75 * u), true)
+		draw_arc(c, r, 0.0, TAU, 24, col, Style.LINE_W * u, true)
 	var ink: Color = Kit.BG_OUT if send_lit() else col
 	var a: float = r * 0.5
-	draw_line(c + Vector2(0, a), c + Vector2(0, -a), ink, maxf(1.0, 1.5 * u), true)
-	draw_polyline(PackedVector2Array([c + Vector2(-a * 0.75, -a * 0.2), c + Vector2(0, -a), c + Vector2(a * 0.75, -a * 0.2)]), ink, maxf(1.0, 1.5 * u), true)
+	draw_line(c + Vector2(0, a), c + Vector2(0, -a), ink, Style.STRUT * u, true)
+	draw_polyline(PackedVector2Array([c + Vector2(-a * 0.75, -a * 0.2), c + Vector2(0, -a), c + Vector2(a * 0.75, -a * 0.2)]), ink, Style.STRUT * u, true)
