@@ -1,4 +1,5 @@
 class_name CreatureBall3D
+## (cl2, test_one_clock) Its time reads the app's one clock (Clock.now_ms), not Time.get_ticks_msec.
 extends Node3D
 
 signal machine_node_clicked(node_idx: int)
@@ -280,7 +281,7 @@ func get_current_geometry_name() -> String:
 func set_hexagram(bits: int, moving: int = -1) -> void:
 	hexagram_bits = bits & 0x3F
 	moving_line = moving
-	_update_geometry(Time.get_ticks_msec() * 0.001)
+	_update_geometry(Clock.now_ms() * 0.001)
 
 func _init_materials() -> void:
 	cord_material = StandardMaterial3D.new()
@@ -818,7 +819,7 @@ func _update_geometry(anim_time: float) -> void:
 			face_immediate_mesh.surface_end()
 
 func _process(delta: float) -> void:
-	var t: float = Time.get_ticks_msec() * 0.001
+	var t: float = Clock.now_ms() * 0.001
 	
 	# Harmonic spring impulse recovery
 	var spring_k: float = 42.0
@@ -888,10 +889,10 @@ func _unhandled_input(event: InputEvent) -> void:
 
 	if is_press:
 		touch_press_pos = pos
-		touch_press_time = int(Time.get_ticks_msec())
+		touch_press_time = int(Clock.now_ms())
 	elif is_release:
 		var dist: float = (pos - touch_press_pos).length()
-		var dur: int = int(Time.get_ticks_msec()) - touch_press_time
+		var dur: int = int(Clock.now_ms()) - touch_press_time
 		if dist < 24.0 and dur < 400:
 			var vp_size: Vector2 = get_viewport().get_visible_rect().size
 			var center := Vector2(vp_size.x * 0.5, vp_size.y * 0.40)

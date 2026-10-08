@@ -197,8 +197,13 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 func _arrow(from: Vector2, to: Vector2) -> void:
 	var a: Vector2 = from.lerp(to, 0.38)
 	var b: Vector2 = from.lerp(to, 0.62)
-	line(a, b, RIM_DIM, Style.HAIR * u)
-	circle(b, 1.4 * u, RIM_DIM, true)
+	line(a, b, RIM, Style.LINE_W * u)
+	# (cl2, two-phone test of build 524: Teach read as Learn) a chevron head at the arrow's
+	# end, so the way it runs is seen at a glance: inward on Learn, outward on Teach.
+	var d: Vector2 = (b - a).normalized()
+	var n: Vector2 = d.orthogonal()
+	var hl: float = 4.0 * u
+	polyline(PackedVector2Array([b - d * hl + n * hl * 0.7, b, b - d * hl - n * hl * 0.7]), RIM, Style.LINE_W * u)
 
 
 ## The opened frame: the pattern big, the doors ring, the inputs ring, six stations.
