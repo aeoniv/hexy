@@ -282,9 +282,9 @@ func _test_creature() -> void:
 	for op in FrameRings.plan(cube.get("frame")):
 		if (op.ring in ["needs", "hours"] and op.tag == "track") or (op.ring == "links" and op.op == "line" and op.width <= FrameRings.FAINT_W * float(cube.get("u")) + 0.001):
 			faint = faint and op.color.a <= FrameRings.FAINT_A + 0.001 and is_equal_approx(op.width, FrameRings.FAINT_W * float(cube.get("u")))
-	# (sh1) 01 is Live: it shows the face of 02 and the face ring, the RD humanoid is not on it
-	check(int(cube.get("face_state")) == 2 and not bool((cube.get("core_face") as Control).visible),
-		"(sh1) 01 is Live: the face of 02 is shown, the old core face and the humanoid are not")
+	# (cut1) 01 is the radar: it shows the face of 05, the RD humanoid is not on it
+	check(int(cube.get("face_state")) == 5 and not bool((cube.get("core_face") as Control).visible),
+		"(cut1) 01 is the radar: the face of 05 is shown, the old core face and the humanoid are not")
 	# A touch on a strut says its line in the chat (a phone's size: the stage's tips
 	# take 14 of its px, so a strut is found where no tip is).
 	var s2: Control = _screen(m, phone)
@@ -462,13 +462,13 @@ func _test_moving() -> void:
 	m.turn_until_ms = 0
 	s.call("refresh", 1550)
 	_swipe(cube, p, Vector2(-80, 0))
-	check(m.state == 5, "(sh1) moving: 01 is Live, a swipe left turns to the ring's next face, 05 (%02d)" % m.state)
+	check(m.state == 7, "(cut1) moving: 01 is the radar, a swipe left turns to Reflect, 07 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	m.go(1, 1560)
 	m.turn_until_ms = 0
 	s.call("refresh", 1560)
 	_swipe(cube, p, Vector2(80, 0))
-	check(m.state == 7, "(sh1) moving: 01 is Live, a swipe right turns to the ring's last face, 07 (%02d)" % m.state)
+	check(m.state == 2, "(cut1) moving: 01 is the radar, a swipe right turns to Live, 02 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	m.go(8, 1600)
 	s.call("refresh", 1600)

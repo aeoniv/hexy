@@ -21,6 +21,7 @@ var failed: bool = false
 func _initialize() -> void:
 	_test_swipe()
 	_test_menu()
+	_test_home()
 	quit(1 if failed else 0)
 
 
@@ -96,6 +97,17 @@ func _test_menu() -> void:
 	m.go(1, 90000)
 	m.pinch("out", 91000)
 	check(m.state == 8, "08 by the pinch out from 01 (%02d)" % m.state)
+
+
+## (cut1, owner 2026-10-07) the resting face is the radar: 01 shows 05; Live one swipe right, Reflect one left; the out gesture's 01 is the radar.
+func _test_home() -> void:
+	var CubeView: Script = load("res://ui/cube_view.gd")
+	check(int(CubeView.face_of(1)) == 5, "(cut1) 01 the resting face shows Connect's radar (%d)" % int(CubeView.face_of(1)))
+	check(int(CubeView.ring_step(1, -1)) == 2 and int(CubeView.ring_step(1, 1)) == 7, "(cut1) from the radar a swipe right turns to Live, left to Reflect (%d, %d)" % [int(CubeView.ring_step(1, -1)), int(CubeView.ring_step(1, 1))])
+	var m = _model()
+	var v: Dictionary = m.face_view(5)
+	check(v.has("me") and v.has("sweep"), "(cut1) the radar's view carries the creature (me) and the sweep")
+	check(v.get("sweep") is float, "(cut1) with no Hexy near the radar sweeps (%s)" % str(v.get("sweep")))
 
 
 func check(ok: bool, what: String) -> void:
