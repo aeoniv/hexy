@@ -28,7 +28,9 @@ import org.godotengine.godot.plugin.UsedByGodot
 import java.io.File
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 
 const val PLUGIN_VERSION = "ixmnn/10"
 
@@ -47,6 +49,10 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		// A listener asked for outside the session a sound skill or a shared act
 		// opened (D34), or that session refused: said aloud, never quietly.
 		const val MIC_NO_SESSION = -4
+		// (st2) A read on the chat worker (embed, tokenize, get_perf, ...) waits at
+		// most this long; past it the caller gets the empty answer, never a frame
+		// held behind a load or a stream.
+		const val READ_WAIT_MS = 200L
 		const val FIND_ENGINE = "dfine-s/o365"
 		const val FIND_NOT_STARTED = "{\"ok\":false,\"reason\":\"not_started\"}"
 		const val FIND_INFER_FAILED = "{\"ok\":false,\"reason\":\"infer_failed\"}"
@@ -115,6 +121,9 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@Volatile private var embedDim = 0
 	@Volatile private var chatHandle = 0L
 	private val streaming = AtomicBoolean(false)
+	// (st2) chat_start runs nativeLlmCreate on the worker and returns at once;
+	// true from the accepted start until the worker finished it (chat_loaded).
+	private val chatLoading = AtomicBoolean(false)
 	// The microphone opens while Hexy is on screen, during a sound skill or a
 	// shared act (D34), so capture starts here directly. The original routed it
 	// through a microphone foreground service with a notification; that
@@ -143,6 +152,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		// `chat_done` still carries the speech alone, exactly as it always did.
 		SignalInfo("chat_thought", String::class.java),
 		SignalInfo("chat_fault", String::class.java),
+		// (st2) chat_start's load finished on the worker: true, the chat is ready.
+		SignalInfo("chat_loaded", java.lang.Boolean::class.java),
 		SignalInfo("mic_partial", String::class.java),
 		SignalInfo("mic_result", String::class.java),
 		SignalInfo("mic_permission_result", java.lang.Boolean::class.java),
@@ -168,6 +179,21 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	} catch (t: Throwable) {
 		Log.e(TAG, "native call failed", t)
 		default
+	}
+
+	/** (st2) A READ on the chat worker from the engine's thread: while a load or
+	 *  a stream holds the worker it answers [default] at once; otherwise it
+	 *  waits at most READ_WAIT_MS. Nothing in a frame blocks behind Qwen. */
+	private fun <T> onWorkerRead(default: T, body: () -> T): T {
+		if (streaming.get() || chatLoading.get()) return default
+		return try {
+			worker.submit(Callable { body() }).get(READ_WAIT_MS, TimeUnit.MILLISECONDS)
+		} catch (t: java.util.concurrent.TimeoutException) {
+			default
+		} catch (t: Throwable) {
+			Log.e(TAG, "native read failed", t)
+			default
+		}
 	}
 
 	private fun <T> onFfWorker(default: T, body: () -> T): T = try {
@@ -347,6 +373,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		if (!runtime_ready()) return 0
 		if (embedHandle != 0L) return embedDim
 		val config = configPath(dir) ?: return 0
+		// (st2) never queued behind a chat load or stream: asked again later.
+		if (streaming.get() || chatLoading.get()) return embedDim
 		return onWorker(0) {
 			// Re-check on the single worker thread: two callers can both pass the
 			// fast-path check above; only the first may create a native session.
@@ -372,33 +400,57 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun embed(text: String): FloatArray {
 		if (embedHandle == 0L) return FloatArray(0)
-		return onWorker(FloatArray(0)) { IxMnnNative.nativeEmbed(embedHandle, text) }
+		return onWorkerRead(FloatArray(0)) { IxMnnNative.nativeEmbed(embedHandle, text) }
 	}
 
+	/**
+	 * (st2) ASYNC. Starts the chat load on the worker and returns at once: true
+	 * when the load is under way (or the chat is already up), false when it
+	 * cannot start (no runtime, no config). [chat_ready] turns true when it is
+	 * up; `chat_loaded(ok)` says when the worker finished, either way.
+	 */
 	@UsedByGodot
 	fun chat_start(dir: String): Boolean {
 		if (!runtime_ready()) return false
 		if (chatHandle != 0L) return true
 		val config = configPath(dir) ?: return false
-		return onWorker(false) {
-			// Re-check on the single worker thread (see embed_start).
-			if (chatHandle != 0L) return@onWorker true
-			val h = IxMnnNative.nativeLlmCreate(config)
-			if (h == 0L) {
-				false
-			} else if (chatHandle != 0L) {
-				IxMnnNative.nativeLlmRelease(h)
-				true
-			} else {
-				chatHandle = h
-				Log.i(TAG, "chat ready: $dir")
-				true
+		if (!chatLoading.compareAndSet(false, true)) return true
+		try {
+			worker.submit {
+				var ok = false
+				try {
+					// Re-check on the single worker thread (see embed_start).
+					if (chatHandle != 0L) {
+						ok = true
+					} else {
+						val h = IxMnnNative.nativeLlmCreate(config)
+						if (h != 0L) {
+							chatHandle = h
+							ok = true
+							Log.i(TAG, "chat ready: $dir")
+						}
+					}
+				} catch (t: Throwable) {
+					Log.e(TAG, "chat load failed", t)
+				} finally {
+					chatLoading.set(false)
+					emitSignal("chat_loaded", ok)
+				}
 			}
+		} catch (t: Throwable) {
+			Log.e(TAG, "chat load not started", t)
+			chatLoading.set(false)
+			return false
 		}
+		return true
 	}
 
 	@UsedByGodot
 	fun chat_ready(): Boolean = chatHandle != 0L
+
+	/** (st2) True while an accepted [chat_start] is loading on the worker. */
+	@UsedByGodot
+	fun chat_loading(): Boolean = chatLoading.get()
 
 	@UsedByGodot
 	fun chat(prompt: String): String = chat_at(prompt, -1)
@@ -473,14 +525,14 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun tokenize(text: String): IntArray {
 		if (chatHandle == 0L) return IntArray(0)
-		return onWorker(IntArray(0)) { IxMnnNative.nativeTokenize(chatHandle, text) }
+		return onWorkerRead(IntArray(0)) { IxMnnNative.nativeTokenize(chatHandle, text) }
 	}
 
 	/** Decodes one token id back to its piece of text. */
 	@UsedByGodot
 	fun detokenize(tokenId: Int): String {
 		if (chatHandle == 0L) return ""
-		return onWorker("") { IxMnnNative.nativeDetokenize(chatHandle, tokenId) }
+		return onWorkerRead("") { IxMnnNative.nativeDetokenize(chatHandle, tokenId) }
 	}
 
 	/**
@@ -492,7 +544,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun get_perf(): String {
 		if (chatHandle == 0L) return "{}"
-		return onWorker("{}") { IxMnnNative.nativeGetPerf(chatHandle) }
+		return onWorkerRead("{}") { IxMnnNative.nativeGetPerf(chatHandle) }
 	}
 
 	/** Temperature / top-p / repetition penalty, pushed into MNN's own config. */
@@ -508,7 +560,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun get_history_count(): Int {
 		if (chatHandle == 0L) return 0
-		return onWorker(0) { IxMnnNative.nativeHistoryCount(chatHandle) }
+		return onWorkerRead(0) { IxMnnNative.nativeHistoryCount(chatHandle) }
 	}
 
 	/** Drops the window [begin, end) out of the kv-cache. */
@@ -522,7 +574,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@UsedByGodot
 	fun apply_template(prompt: String): String {
 		if (chatHandle == 0L) return ""
-		return onWorker("") { IxMnnNative.nativeApplyTemplate(chatHandle, prompt) }
+		return onWorkerRead("") { IxMnnNative.nativeApplyTemplate(chatHandle, prompt) }
 	}
 
 	// --- Q6: the six-bit cube -------------------------------------------------

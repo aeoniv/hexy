@@ -1433,13 +1433,15 @@ func _read_packs() -> Dictionary:
 ##
 ## TICK KEY `chat` (voice_tick):
 ##   {answering: bool, model: {state, tier, why}, said: [{n, kind, text}]}
-## state: loaded | absent (no pack on disk) | filling (the fetch is on it) |
+## state: loaded | loading (st2: on the plugin's worker) | absent (no pack on disk) | filling (the fetch is on it) |
 ## failed (the load refused) | unpicked (memory unknown); tier: the pick or
 ## null; why: null when loaded. said: Hexy's lines, n rising, kind "answer"
 ## (to a typed line) or "thought" (Hexy's own, ThoughtDrive); the screen
 ## model shows each n once.
 
 const VOICE_LOADED: String = "loaded"
+## (st2) The pick is loading on the plugin's worker (the tick never waits on it).
+const VOICE_LOADING: String = "loading"
 const VOICE_SAID_MAX: int = 8
 ## TEST SEAMS (the product never sets them): the memory in bytes, a tier's
 ## disk state ({state}), and the load itself (tier -> bool).
@@ -1526,6 +1528,9 @@ func _voice_follow() -> void:
 		_voice_fetch.fetched.connect(_voice_fetched)
 	if voice_held:
 		return
+	if _voice_state == VOICE_LOADING:
+		_voice_settle()
+		return
 	if _voice_state == VOICE_LOADED or _voice_state == "failed":
 		return
 	var ram: int = int(voice_ram.call()) if voice_ram.is_valid() else ModelStore.measured_ram_bytes()
@@ -1562,6 +1567,10 @@ func _voice_load(tier: String) -> void:
 		return
 	_voice_loads += 1
 	var ok: bool = bool(voice_loader.call(tier)) if voice_loader.is_valid() else bool(r.mnn.load_tier(tier))
+	if ok and not voice_loader.is_valid() and r.mnn.has_method("loading") and bool(r.mnn.loading()):
+		# (st2) the load runs on the plugin's worker: "loading" until it is up
+		_voice_set(VOICE_LOADING, tier, "the %s voice is loading" % tier)
+		return
 	if ok:
 		_voice_set(VOICE_LOADED, tier, null)
 		return
@@ -1569,6 +1578,20 @@ func _voice_load(tier: String) -> void:
 	if why == "" and not voice_loader.is_valid():
 		why = String(r.mnn.why_unavailable())
 	_voice_set("failed", tier, why if why != "" else "the runtime refused the %s pack" % tier)
+
+
+## (st2) A load under way: loaded once the runtime is up, failed when its
+## worker finished without it. Asked each tick; it never waits.
+func _voice_settle() -> void:
+	var r: Object = ring()
+	if r == null or r.mnn == null or bool(r.mnn.loading()):
+		return
+	var tier: Variant = _voice_tier
+	if bool(r.mnn.speaks()):
+		_voice_set(VOICE_LOADED, tier, null)
+	else:
+		var why: String = String(r.mnn.why_unavailable())
+		_voice_set("failed", tier, why if why != "" else "the runtime refused the %s pack" % str(tier))
 
 
 func _voice_set(state: String, tier: Variant, why: Variant) -> void:

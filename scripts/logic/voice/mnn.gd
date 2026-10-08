@@ -264,6 +264,17 @@ func load_tier(tier_id: String = TIER_FLOOR) -> bool:
 	return _loaded
 
 
+## (st2) An accepted load still under way on the plugin's worker: the tier is
+## not ready to speak yet (try_generate refuses "loading").
+func loading() -> bool:
+	return _runtime != null and _runtime.has_method("chat_loading") and bool(_runtime.chat_loading())
+
+
+## (st2) The loaded tier is up and can speak.
+func speaks() -> bool:
+	return _loaded and not loading()
+
+
 # --- speaking ---------------------------------------------------------------
 
 ## The returned Signal belongs to this request. Accepted requests emit their
@@ -295,6 +306,9 @@ func try_generate(prompt: String, max_tokens: int = 80) -> bool:
 	if available():
 		if not _loaded:
 			load_tier(_tier if _tier != "" else TIER_FLOOR)
+		if _loaded and loading():
+			generation_rejected.emit("loading")
+			return false
 		if _loaded:
 			_live = true
 			_generating = true
