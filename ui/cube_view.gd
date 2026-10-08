@@ -139,6 +139,8 @@ var _slide: Dictionary = {}
 const SPRING_MS: float = 260.0
 ## (cl1) The slide's snap on release: 150 ms.
 const SNAP_MS: float = 150.0
+## (cl1) Android's back-gesture strip at each side edge: a swipe starting there is the system's.
+const SYSTEM_EDGE_DP: float = 24.0
 
 
 func _init() -> void:
@@ -590,6 +592,12 @@ func _ring_swipe(r: Dictionary) -> void:
 		return
 	if absf(dd.x) > absf(dd.y):
 		if absf(dd.x) < least:
+			return
+		# (cl1, gate 1 on the Fold 4) a horizontal swipe from the screen's side edge is the
+		# system's back gesture, not the cube's: it turned 01 to Reflect on the Fold.
+		var gx: float = get_global_transform_with_canvas().origin.x + o.x if is_inside_tree() else o.x
+		var vw: float = get_viewport_rect().size.x if is_inside_tree() else size.x
+		if gx < SYSTEM_EDGE_DP * u or gx > vw - SYSTEM_EDGE_DP * u:
 			return
 		var dir: String = "left" if dd.x < 0.0 else "right"
 		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir, 1.0])  # (cl1) the slide is the turn: the model's quarter starts done

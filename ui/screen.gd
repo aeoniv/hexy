@@ -124,6 +124,8 @@ func bind(p_model: Object) -> void:
 	if model != null and model.has_signal("redraw_requested") and model.is_connected("redraw_requested", refresh):
 		model.disconnect("redraw_requested", refresh)
 	model = p_model
+	# (cl1, gate 1) no last face across a bind: IN opens Connect until a face is used.
+	cube.set("last_face", CubeView.FIRST_FACE)
 	if model.has_signal("redraw_requested"):
 		model.connect("redraw_requested", refresh)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
@@ -297,6 +299,9 @@ func refresh(now_ms: int = -1) -> void:
 	if model == null:
 		return
 	var now: int = Clock.now_ms() if now_ms < 0 else now_ms
+	# (cl1, gate 1) a card's borrowed state never reaches the screen.
+	if model.has_method("heal"):
+		model.call("heal")
 	layout()
 	var st: int = int(model.get("state"))
 	_show_dials(now)

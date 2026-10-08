@@ -1,11 +1,16 @@
 extends SceneTree
 ## Whole-screen seeded strokes. The backend records only; no phone or network acts.
+## (cl1) The run is split over tests/ui/test_gesture_run_*.gd (one phone and one seed
+## each, `strokes` strokes) so each file passes the runner's 120 s per-file limit; the
+## four together run the old 2 x 2000 strokes.
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Screen = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Geo = preload("res://ui/frame_geometry.gd")
 const SEED: int = 20702026
-const STROKES: int = 2000
+var strokes: int = 1000
+var phones: Array = [Vector2(412, 840), Vector2(360, 740)]
+var seed_v: int = SEED
 ## Explicit ownership: neither ring nor dial owns a backend act.
 const PLACE_ACTS: Dictionary = {
 	1: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},  # (cut1, cl1) 01 is Connect: its acts
@@ -43,9 +48,9 @@ func _run() -> void:
 	var pinned: Dictionary = {}
 	for n in range(1, 9):
 		pinned[n] = golden["view/nothing/%d" % n].face.keys()
-	for phone in [Vector2(412, 840), Vector2(360, 740)]:
+	for phone in phones:
 		var rng = RandomNumberGenerator.new()
-		rng.seed = SEED
+		rng.seed = seed_v
 		var m = Model.new()
 		var backend = Backend.new()
 		m.ring = backend
@@ -57,7 +62,7 @@ func _run() -> void:
 		m.defer_save = false
 		await process_frame
 		var counts: Dictionary = {"states": [0,0,0,0,0,0,0,0], "places": [0,0,0,0], "kinds": [0,0,0,0]}
-		for stroke in range(STROKES):
+		for stroke in range(strokes):
 			var n: int = stroke % 8 + 1
 			var place: int = (stroke / 8) % 4
 			var kind: int = (stroke / 32) % 4
@@ -150,12 +155,12 @@ func _run() -> void:
 			count += 1
 			if reason != "":
 				failed = true
-				print("FAIL: gesture seed=%d stroke=%d size=%s state=%d place=%d kind=%d: %s" % [SEED, stroke, phone, n, place, kind, reason])
+				print("FAIL: gesture seed=%d stroke=%d size=%s state=%d place=%d kind=%d: %s" % [seed_v, stroke, phone, n, place, kind, reason])
 				break
-			print("PASS: gesture seed=%d stroke=%d size=%s state=%d place=%d kind=%d" % [SEED, stroke, phone, n, place, kind])
+			print("PASS: gesture seed=%d stroke=%d size=%s state=%d place=%d kind=%d" % [seed_v, stroke, phone, n, place, kind])
 			if stroke % 100 == 0:
 				await process_frame
-		print("%s: gesture seed=%d size=%s counts=%s" % ["FAIL" if failed else "PASS", SEED, phone, counts])
+		print("%s: gesture seed=%d size=%s counts=%s" % ["FAIL" if failed else "PASS", seed_v, phone, counts])
 		s.free()
 	print("%s: gesture run %d strokes; runner rejects every script error" % ["FAIL" if failed else "PASS", count])
 	quit(1 if failed else 0)
