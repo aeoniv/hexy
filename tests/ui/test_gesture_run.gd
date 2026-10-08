@@ -8,7 +8,7 @@ const SEED: int = 20702026
 const STROKES: int = 2000
 ## Explicit ownership: neither ring nor dial owns a backend act.
 const PLACE_ACTS: Dictionary = {
-	1: {"disc": [], "rings": []},
+	1: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},  # (cut1, cl1) 01 is Connect: its acts
 	# (ad2) 02's disc: the add-on file's install, from the source's hexagon.
 	2: {"disc": ["open_settings", "addon_install_file"], "rings": []},
 	3: {"disc": ["learn_start", "skill_request", "skill_confirm", "allow_all", "learn_done", "learn_skip"], "rings": []},
@@ -100,7 +100,8 @@ func _run() -> void:
 				allowed = PLACE_ACTS[n].disc
 			elif place == 1:
 				allowed = PLACE_ACTS[n].rings
-				origin += Geo.polar(cube.px(["needs", "r", "hours"][rng.randi_range(0, 2)]), rng.randf_range(0, 360))
+				# (cl1) the frame's rings are retired: this place is the margin outside the one disc.
+				origin += Geo.polar(cube.inner + rng.randf_range(2.0, 14.0) * cube.u, rng.randf_range(0, 360))
 			elif place == 2:
 				target = s.dials
 				origin = target.centre(rng.randi_range(0, 2))
