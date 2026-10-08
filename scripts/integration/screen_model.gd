@@ -1567,6 +1567,7 @@ func _append_drop(candidate: Dictionary, now_ms: int) -> void:
 		return
 	_drop_serial += 1
 	d["id"] = "said:%d" % _drop_serial
+	d["face"] = state  # (cl2) the face it was said on: Connect leaves Reflect's readings out
 	d["text"] = Stream.clip(String(d.text))
 	_said.append(d)
 	_said = Stream.keep_last(_said)
@@ -1597,6 +1598,10 @@ func _card_drop(c: Dictionary, owner: int) -> Dictionary:
 
 func stream_view(now_ms: int = -1) -> Array:
 	var drops: Array = _said.duplicate(true)
+	# (cl2, owner) words on Connect are only the chat's: no Reflect reading ("Figure 0 becomes
+	# figure 8. 1 lines change.") said on 07 follows the person to Connect.
+	if state == 1 or state == 5:
+		drops = drops.filter(func(d): return int(d.get("face", 0)) != 7)
 	var candidates: Array = []
 	var c: Dictionary = card_view()
 	if bool(c.get("visible", false)):
