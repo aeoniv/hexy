@@ -183,6 +183,9 @@ const OWN: PackedStringArray = [
 	# (dl1) the dials as readings
 	"res://tests/ui/test_dials_band.gd",
 	"res://tests/logic/test_dial_readings.gd",
+	"res://tests/q6/test_pacing_judge.gd",  # (lg1) Pacing chooses the moving line
+	"res://tests/brain/test_fly_conductance.gd",  # (lg1) the conductance matrix restored
+	"res://tests/mesh/test_addon_agree.gd",  # (lg1) the add-on handshake agree
 	"res://tests/senses/test_ixmnn_adapter.gd",
 	"res://tests/integration/test_stream_rules.gd",
 	"res://tests/ui/test_chat_stream.gd",
@@ -418,6 +421,15 @@ func _initialize() -> void:
 		if e["status"] == "ported":
 			claimed["res://" + String(e["here"])] = true
 	check(bad == 0, "every ledger entry is well formed (%d bad)" % bad)
+
+	# (lg1) the ledger says the truth about needs_edge: D26 removed it, so no
+	# reason may call it ported while the file is absent.
+	var edge_claims: int = 0
+	for e: Variant in entries:
+		if e is Dictionary and String(e.get("reason", "")).contains("needs_edge.gd is ported"):
+			edge_claims += 1
+	check(edge_claims == 0 or FileAccess.file_exists("res://scripts/logic/voice/needs_edge.gd"),
+		"no ledger reason calls needs_edge ported while it is absent (%d)" % edge_claims)
 
 	var files: PackedStringArray = _collect()
 	var orphans: PackedStringArray = _orphans(files, claimed)

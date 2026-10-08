@@ -183,6 +183,8 @@ var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios"
 
 var _owns_config: bool = false
 var _closed: bool = false
+## (lg1) The ring clock at the last beat whose habits reached Pacing, -1 none.
+var _habit_ms: int = -1
 
 
 func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock = null) -> void:
@@ -258,6 +260,18 @@ func tick(now_ms: int) -> Dictionary:
 	brain.character.readout().last_feed_times = journal.last_feed_times()
 	var state: Dictionary = brain.step(sample)
 	sensed.append_array(actions.after_step(state, now_ms))
+	# (lg1) THE HABITS EDGE (B9): the body's lean, the cells' levels one
+	# conductance step of this beat's dt ahead blended with the mushroom
+	# body's habits, reaches Pacing before it chooses the moving line. A line
+	# with no cells leans nowhere (0), never NAN into the cube.
+	if brain.character != null and q6 != null:
+		var dt: float = clampf(float(now_ms - _habit_ms) / 1000.0, 0.0, 1.0) if _habit_ms >= 0 else 0.0
+		_habit_ms = now_ms
+		var lean: PackedFloat64Array = brain.character.to_q6_bias(true, dt)
+		for i in range(lean.size()):
+			if not is_finite(lean[i]):
+				lean[i] = 0.0
+		q6.pacing.habit_bias = lean
 	var judgement: Dictionary = q6.judge(sample.human, state.X, state.k, state.moving)
 	var spoken: Dictionary = voice.speak(judgement)
 	brain.character.readout().last_feed_times = journal.last_feed_times()

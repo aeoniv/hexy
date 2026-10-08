@@ -9,6 +9,13 @@ extends RefCounted
 
 const Lattice = preload("res://scripts/logic/q6/q6_lattice.gd")
 const KingWenScript = preload("res://scripts/logic/q6/king_wen.gd")
+const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
+
+## (lg1) PACING CHOOSES THE FLIP. One walk of X toward H, carried judgement to
+## judgement: when both figures exist and differ, the moving line k is the
+## line Pacing's cube turns next (1..6). Otherwise k is the caller's rule
+## (the brain's changing line) unchanged.
+var pacing: RefCounted = PacingScript.new()
 
 
 func vertex(lines: int) -> Dictionary:
@@ -45,6 +52,9 @@ func judge(human: Variant, hexy: Variant, k: Variant = null, moving: Variant = n
 	var h_ok: bool = _is_vertex(human)
 	var x_ok: bool = _is_vertex(hexy)
 	var km_ok: bool = x_ok and k is int and moving is int
+	var paced: int = pacing.choose(int(hexy), int(human)) if (h_ok and x_ok) else -1
+	if km_ok and paced >= 0:
+		k = paced + 1
 	return {
 		"H": human if h_ok else null,
 		"X": hexy if x_ok else null,

@@ -32,8 +32,12 @@ extends RefCounted
 
 const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
+const AddonAgreeScript = preload("res://scripts/logic/mesh/addon_agree.gd")
 
-const KINDS: PackedStringArray = ["addon_offer", "addon_want", "addon_chunk"]
+## (lg1) addon_agree: both halves of an add-on on (attached here, offered there)
+## -> each side says it once and learns the pair from the other (addon_agree.gd).
+## It travels the same road under the same "addon" allowance as the offer.
+const KINDS: PackedStringArray = ["addon_offer", "addon_want", "addon_chunk", "addon_agree"]
 const AGAIN_MS: int = 30000
 const MAX_LINES: int = 8
 const MAX_FILE_BYTES: int = 65536
@@ -136,6 +140,7 @@ class AddonPool:
 var _host: WeakRef = null
 var mesh: Object = null
 var pool: AddonPool = AddonPool.new()
+var agree: RefCounted = AddonAgreeScript.new()
 var _lines: Array = []
 var _n: int = 0
 var _now: int = 0
@@ -199,7 +204,7 @@ func _me() -> String:
 func view() -> Dictionary:
 	var hst: Object = host()
 	return {"lines": _lines.duplicate(true), "offers": offers(),
-		"staged": hst.staged() if hst != null else []}
+		"staged": hst.staged() if hst != null else [], "agreed": agree.pairs()}
 
 
 func offers() -> Array:
@@ -262,6 +267,11 @@ func _heard(peer: String, msg: Dictionary) -> void:
 	if CleanScript.refusal(msg, me, CleanScript.allowance("addon", [me])) != "":
 		return
 	var body: Variant = msg.get(m)
+	if m == "addon_agree":
+		_agree_out(agree.heard(peer, msg))
+		return
+	if m == "addon_offer":
+		_agree_out(agree.offer_heard(peer, body))
 	if m == "addon_want" and body is Dictionary:
 		_serve(String((body as Dictionary).get("hash", "")))
 	var out: Dictionary = pool.on_event(peer, unwire(msg), linked(), _now)
@@ -316,6 +326,7 @@ func pump(now_ms: int) -> void:
 	if hst != null:
 		for id: String in hst.expire_staged(now_ms):
 			say("%s · not installed: a day passed without a yes" % id)
+	agree.set_linked(linked())
 	var moved: Dictionary = pool.tick(now_ms, linked())
 	_send(moved)
 	for fl: Variant in moved.get("failed", []):
@@ -336,8 +347,16 @@ func _offer(now_ms: int) -> void:
 		return
 	_offered_sig = sig
 	_again_ms = now_ms
+	_agree_out(agree.set_mine(files.map(func(f: Dictionary) -> Dictionary: return {"hash": hash_of(f["bytes"]), "id": String(f["id"])})))
 	for s: Dictionary in files:
 		_send(pool.give(String(s["name"]), s["bytes"], peers, now_ms, s["source"]))
+
+
+## The agree's rows on the one send road; each pair learned is one said line.
+func _agree_out(out: Dictionary) -> void:
+	_send(out)
+	for l: Variant in out.get("learned", []):
+		say("%s · agreed with %s" % [String((l as Dictionary)["id"]), String((l as Dictionary)["peer"]).left(8)])
 
 
 func _id_of(h: String) -> String:

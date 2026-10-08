@@ -205,6 +205,12 @@ func _initialize() -> void:
 	row = _row(b, "hexy_tide")
 	check(row.get("source") == "place" and not bool(row.get("offer", false)) and _offer_row(b, "hexy_tide").is_empty(), "phone b: hexy_tide in place, no more an offer (%s)" % str(row))
 	check(_after(b, nb) == ["hexy_tide · installed"], "one line for the install from a Hexy near (%s)" % str(_after(b, nb)))
+	# (lg1) both halves on: the agree goes both ways and both phones learn the pair.
+	air.flush()
+	var agrees: Array = air.sent.filter(func(s: Dictionary) -> bool: return s.msg.get("m") == "addon_agree" and String(s.msg.addon_agree.id) == "hexy_tide")
+	check(agrees.size() == 2 and agrees.all(func(s: Dictionary) -> bool: return CleanScript.refusal(s.msg, s.to, CleanScript.allowance("addon", [s.to])) == ""), "one addon_agree each way, clean under the addon allowance (%d)" % agrees.size())
+	check(a.share.view().agreed.any(func(p: Dictionary) -> bool: return p.peer == "phone_b" and p.id == "hexy_tide") and b.share.view().agreed.any(func(p: Dictionary) -> bool: return p.peer == "phone_a" and p.id == "hexy_tide"), "both phones learned hexy_tide agreed")
+	check(_texts(a).has("hexy_tide · agreed with phone_b") and _texts(b).has("hexy_tide · agreed with phone_a"), "one agreed line on each phone")
 
 	# -- refusal 2: a corrupt transfer ---------------------------------------------------
 	_put(a.inbox.path_join("hexy_wave.gd"), addon_text("hexy_wave", "/sense/gps", 40))

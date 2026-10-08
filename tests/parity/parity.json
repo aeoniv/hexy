@@ -870,7 +870,7 @@
    "frozen": "tests/test_hexy_growth.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/creature/hexy_character_3d.gd and glass/hexy_character_sheet.gd (3D creature / UI, screen step), not ported; core/needs_edge.gd is ported (scripts/logic/voice/needs_edge.gd, s2 learning)"
+   "reason": "loads scripts/creature/hexy_character_3d.gd and glass/hexy_character_sheet.gd (3D creature / UI, screen step), not ported; core/needs_edge.gd is not ported: D26 removed the needs engine and its voice adapter (lines read cells, B4; tests/brain/test_line_sources.gd holds scripts/logic/voice/needs_edge.gd absent)"
   },
   {
    "frozen": "tests/test_hud3_lines.gd",
@@ -1034,13 +1034,13 @@
    "frozen": "tests/test_needs_lab.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); core/needs_edge.gd is ported (scripts/logic/voice/needs_edge.gd)"
+   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); core/needs_edge.gd is not ported (D26 removed it; lines read cells, B4)"
   },
   {
    "frozen": "tests/test_needs_probe.gd",
    "tech": "brain",
    "status": "deferred",
-   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); Needs (brain), NeedsEdge and Cards (voice) are ported"
+   "reason": "loads scripts/glass/app.gd (whole glass app, shell; screen step); Cards (voice) is ported; Needs and NeedsEdge are not (D26 removed them; lines read cells, B4)"
   },
   {
    "frozen": "tests/test_needs_wiring.gd",
