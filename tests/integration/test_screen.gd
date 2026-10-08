@@ -356,16 +356,19 @@ func _test_gestures() -> void:
 	var p: Vector2 = ctr + Vector2(0, inner * 0.4)  # (cl1) the disc grew: a point of the face clear of the edge bands
 	cube.call("press", p, 1000)
 	cube.call("release", p + Vector2(0, -80), 1100)
-	check(m.state == 3, "(cb1) a real press / release on the scene: swipe up in the middle of 03 turns nothing (%02d)" % m.state)
+	check(m.state == 7, "(cl2) a real press / release on the scene: a swipe up on 03 brings the bottom, Reflect (%02d)" % m.state)
+	cube.call("press", p, 1120)
+	cube.call("release", p + Vector2(0, 80), 1130)
+	check(m.state == 3, "(cl2) and a swipe down turns back to 03 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	cube.call("press", p, 1150)
 	cube.call("release", p + Vector2(-80, 0), 1200)
-	check(m.state == 4, "(cb1) a real press / release on the scene: swipe left on 03 turns to the ring's next, 04 (%02d)" % m.state)
+	check(m.state == 4, "(cl2) a real press / release on the scene: swipe left on 03 turns to the cube's back, 04 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	var low: Vector2 = Vector2(ctr.x, (cube.get("size") as Vector2).y - 4.0)
 	cube.call("press", low, 1250)
 	cube.call("release", low + Vector2(0, -80), 1300)
-	check(m.state == 1, "(cb1) a real press / release on the scene: swipe up from the bottom edge returns to 01 (%02d)" % m.state)
+	check(m.state == 7, "(cl2) a real press / release on the scene: a swipe up brings the cube's bottom, Reflect (%02d)" % m.state)
 	_at(m, 7)  # (cl1) the ring of 8 parts is on Reflect only
 	s.call("refresh", 2000)
 	var seat_at: Vector2 = ctr + Vector2(0, -FrameGeometry.face_ring_radius(inner / float(s.get("u"))) * float(s.get("u")))

@@ -471,6 +471,30 @@ func _set_state_from(old: int, now_ms: int) -> void:
 		mode_ms = now_ms
 
 
+## (cl2, owner 2026-10-08 "cube has 6 faces!!! up, down and sides!!!!") The 3D cube in the
+## view (ui/cube3d.gd) turned to face `n` by the finger: the state follows it at once, with
+## no turn of the model's own (the view drew the turn). Connect (05) is 01, the resting face.
+func face_to(n: int, now_ms: int) -> bool:
+	if n < 1 or n > 7:
+		return false
+	_tapped()
+	close_chat(now_ms)
+	var old: int = state
+	turn_steps = []
+	turn_until_ms = 0
+	config_mode = false
+	if n == 1 or n == 5:
+		core_mode = true
+	else:
+		core_mode = false
+		pos = n - 2
+		orient = Frame.I3.duplicate()
+		for d in Frame.pushes_to(orient, pos):
+			orient = Frame.mul(Frame.quarter_of(d), orient)
+	_set_state_from(old, now_ms)
+	return true
+
+
 ## engine.ts goTo: leaves 08 and 01 and turns to position p by the quarter
 ## turns that bring it to the front (one, or two the same way).
 func go_to(p: int, now_ms: int) -> bool:
