@@ -649,7 +649,7 @@ func _test_out_join() -> void:
 	_at(m, 8)
 	var s = _screen(m, phone)
 	var cube = s.cube
-	check(s.out.size == Vector2(phone.x, phone.y - 352) and s.out.position.y == 176 and FrameRings.plan(cube.frame).is_empty() and cube._creature_alpha() == 0, "08 whole scene, no rings or creature %s" % phone)
+	check(s.out.size == Vector2(phone.x, phone.y - 352) and s.out.position.y == 176 and FrameRings.plan(cube.frame).is_empty() and float(cube.creature_now()["a"]) == 0.0, "08 whole scene, no rings or creature %s" % phone)
 	check(s.dials.dials.size() == 3, "08 keeps three dials %s" % phone)
 	var p: Vector2 = _out_point(s, 7)
 	cube.press(p)

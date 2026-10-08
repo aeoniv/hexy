@@ -16,7 +16,7 @@ extends "res://ui/face.gd"
 ##                 a relayed one is soft, has an arc over its wedge and a line
 ##                 to the Hexy it is heard through; touch = take it as the other
 ##   links         the pairs that claim each other; a gathering lights its room
-##   creature      (cut1) the brain's figure as the small icosahedron glyph in the centre
+##   creature      (cl1) the original tensegrity over the centre, drawn by the cube (no glyph)
 ##   sweep         (cut1) with no Hexy near, one hair turning from the centre to the rim
 ##   centre        the one hexagon: outlined (touch says what the mesh holds),
 ##                 dashed when the mesh is absent (then the handle to Allow all)
@@ -182,11 +182,15 @@ func build(v: Dictionary) -> void:
 		var sh: Dictionary = _hair(STROKE, 0.8, 0.5)
 		line(c, c + Vector2(cos(a), sin(a)) * RIM_UNITS * uu, sh["color"], sh["width"])
 	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
-	hex_handle(c, "dashed" if dashed else "outline", "", {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"})
-	# (cut1) the creature in it: the brain's figure as the small icosahedron glyph.
-	var me: Variant = v.get("me")
-	if me is Dictionary and (me as Dictionary).get("figure") is int:
-		Ico.add_to(self, c, 9.0 * uu, Ico.lines_of(int(me["figure"]), int(me.get("moving", -1))))
+	# (cl1) the creature is the original tensegrity drawn over the centre by the cube (its 3D
+	# stage, 0.35 of the disc): no glyph here. The centre keeps its touch; only the absent
+	# mesh's dashed hexagon (the way to Allow all) is drawn.
+	var act: Dictionary = {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"}
+	if dashed:
+		hex_handle(c, "dashed", "", act)
+	else:
+		var sd: float = px(Hex.CELL.y / 2.0)
+		hit(Rect2(c - Vector2(sd, sd), Vector2(sd, sd) * 2.0), act)
 	var hw: Variant = v.get("heading_wedge")
 	if bump is Array and hw is int and int(hw) >= 0:
 		var rp: Vector2 = c + Frame.place_cell(RIM_UNITS * uu, float(hw), 8)

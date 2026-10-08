@@ -33,7 +33,7 @@ func run() -> void:
 	stage.creature.breath=null
 	stage.creature._process(0.0)
 	var env: Environment = stage.world.environment
-	check(not stage.transparent_bg and env.background_color==Color("0f1520") and env.glow_enabled and is_equal_approx(env.glow_intensity,0.85) and is_equal_approx(env.glow_bloom,0.28), "hm1: the retired RD page's glow")
+	check(env.background_mode == Environment.BG_CLEAR_COLOR and env.glow_enabled and is_equal_approx(env.glow_intensity,0.85) and is_equal_approx(env.glow_bloom,0.28), "hm1: the retired RD page's glow (cl1: the background clear, the creature drawn over the face)")
 	check(stage.key.light_color==Color(0.95,0.98,1.0) and is_equal_approx(stage.key.light_energy,1.35) and not stage.key.shadow_enabled and is_equal_approx(stage.fill.light_energy,0.7) and not stage.fill.shadow_enabled and stage.camera.fov==44.0, "hm1: the retired RD page's light colours, energies, no shadows and 44 degree camera")
 	check((-stage.key.basis.z).y<0, "K2 corrected key light points downward")
 	var brain = stage.creature.body.brain
@@ -85,9 +85,9 @@ func run() -> void:
 	stage.orbit(Vector2(0, 10000))
 	check(is_equal_approx(stage.rd_root.rotation.x, PI * 0.35), "hm1: the orbit's pitch is bounded")
 	stage.rd_root.rotation = Vector3.ZERO
-	model.state=2
+	model.state=3
 	screen.refresh(1000)
-	check(stage.render_target_update_mode==SubViewport.UPDATE_DISABLED, "3D stage stops rendering outside state 01")
+	check(stage.render_target_update_mode==SubViewport.UPDATE_DISABLED, "(cl1) 3D stage stops rendering off Connect, 01 and Live")
 	var code: String = FileAccess.get_file_as_string("res://ui/cube_view.gd")
 	check(not code.contains("func _tensegrity") and not code.contains("func _tens_points"), "old hand-projected core drawing removed")
 	# run1.sh forces --headless: dummy rendering has no image to save.

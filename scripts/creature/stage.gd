@@ -13,6 +13,20 @@ const Creature = preload("res://scripts/creature/creature.gd")
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
 const Drive = preload("res://scripts/creature/drive.gd")
 const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
+## (cl1, owner 2026-10-08 "why did you draw stupid lines instead the original tensegrity
+## geometries?") THE CREATURE ON THE FACES: the retired app's CreatureBall3D carried whole
+## (scripts/creature/creature_ball_original.gd), mounted as D:/GitHub/hexy glass/app.gd
+## mounted it: ICOSAHEDRON after day one, RHOMBIC_DODECAHEDRON on day one (growth EGG or no
+## phase), hexagram_bits = the brain's figure (the tick's X, a line not fed is unknown:
+## its strut grey through set_strut_fresh), moving_line = the judgement's k - 1. It turns on
+## its own (the original's rot_velocity and heading) and a tap pushes it (apply_touch_impulse).
+const Ball = preload("res://scripts/creature/creature_ball_original.gd")
+## (cl1) The ball's world radius the camera frames: its farthest tip (rest + EXTENSION).
+const BALL_R: float = 0.5
+var ball: Node3D = Ball.new()
+## (cl1) The disc (stage px) the ball fills; empty: the humanoid's framing.
+var ball_disc: Rect2 = Rect2()
+var growth_phase: int = -1
 ## (hm1) The drive's state (the cr1 Character.State) -> the humanoid's pose.
 const POSE: Dictionary = {
 	Character.State.SLEEP: RdBody.State.SLEEP,
@@ -66,7 +80,7 @@ func _init() -> void:
 	msaa_3d = Viewport.MSAA_DISABLED
 	render_target_update_mode = SubViewport.UPDATE_DISABLED
 	var env := Environment.new()
-	env.background_mode = Environment.BG_COLOR
+	env.background_mode = Environment.BG_CLEAR_COLOR
 	env.background_color = Color("0f1520")
 	env.glow_enabled = true
 	# (hm1) the retired RD page's glow (ui/rd_build_sheet.gd).
@@ -89,6 +103,10 @@ func _init() -> void:
 	fill.light_energy = 0.7
 	fill.shadow_enabled = false
 	add_child(fill)
+	ball.name = "Ball"
+	add_child(ball)
+	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON)
+	ball.set_strut_fresh(0)
 	add_child(creature)
 	creature.visible = false
 	creature.process_mode = Node.PROCESS_MODE_DISABLED
@@ -114,6 +132,9 @@ func _init() -> void:
 
 
 func set_growth(phase: int) -> void:
+	growth_phase = phase
+	# (cl1) the egg (day one, growth EGG = 0, or no phase yet) is the rhombic dodecahedron.
+	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON if phase <= Character.Growth.EGG else Ball.GeometryMode.ICOSAHEDRON)
 	creature.body.set_growth(phase)
 	rd.call("set_growth", phase)
 	frame()
@@ -130,6 +151,7 @@ func set_corners(lit: Array) -> void:
 func drive(tick_drive: Dictionary) -> void:
 	_last_drive = tick_drive
 	var d: Dictionary = Drive.scrubbed(tick_drive, scrub_bits)
+	_drive_ball(d)
 	var brain: Node3D = creature.body.brain
 	brain.set_drive(d.get("octopamine"), float(d.get("curl", 0.0)), int(d.get("moving", -1)), bool(d.get("thinking", false)))
 	brain.set_lines(d.get("lines", []) as Array)
@@ -202,6 +224,26 @@ func _process(delta: float) -> void:
 	creature.rotation.y = orbit_to if absf(y - orbit_to) < 0.001 else lerpf(y, orbit_to, minf(1.0, delta * ORBIT_RATE))
 
 
+## (cl1) The original ball from the drive: the figure's fed lines, the moving line, the brain.
+func _drive_ball(d: Dictionary) -> void:
+	var lines: Array = d.get("lines", []) as Array
+	var bits: int = 0
+	var fresh: int = 0
+	for i in range(mini(6, lines.size())):
+		if lines[i] is bool:
+			fresh |= 1 << i
+			if lines[i]:
+				bits |= 1 << i
+	ball.set_strut_fresh(fresh)
+	ball.set_hexagram(bits, int(d.get("moving", -1)))
+	var hd: Variant = d.get("heading")
+	var oa: Variant = d.get("octopamine")
+	var da: Variant = d.get("dopamine")
+	ball.set_fly_brain_state(deg_to_rad(float(hd)) if (hd is float or hd is int) else float(ball.get("target_heading_yaw")),
+		float(oa) if (oa is float or oa is int) else 0.0, float(da) if (da is float or da is int) else 0.0, 0.0, float(d.get("curl", 0.0)))
+	ball.set_thinking(bool(d.get("thinking", false)))
+
+
 static func signature(d: Dictionary) -> Array:
 	var q: Callable = func(v: Variant, step: float) -> Variant:
 		return roundi(float(v) / step) if (v is float or v is int) else null
@@ -210,6 +252,53 @@ static func signature(d: Dictionary) -> Array:
 		q.call(d.get("octopamine"), 0.02), q.call(d.get("dopamine"), 0.02), q.call(d.get("calm"), 0.02),
 		q.call(d.get("curl"), 0.02), q.call(d.get("dwell"), 0.1), q.call(d.get("walk_speed"), 0.02),
 		(g as Vector3).snapped(Vector3.ONE * 0.5) if g is Vector3 else null]
+
+
+## (cl1) The ball filling the disc `disc` (box px), the stage rendering only while it shows.
+func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0) -> void:
+	var pixels: Vector2 = box * pixel_scale
+	size = Vector2i(maxi(2, int(pixels.x)), maxi(2, int(pixels.y)))
+	ball_disc = Rect2(disc.position * pixel_scale, disc.size * pixel_scale)
+	transparent_bg = true
+	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
+	ball.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	rd.process_mode = Node.PROCESS_MODE_DISABLED
+	rd_root.visible = false
+	active_now = active
+	_frame_ball()
+
+
+## (cl1) The camera puts the ball's BALL_R at the disc's radius, centred on the disc.
+func _frame_ball() -> void:
+	if not ball_disc.has_area():
+		return
+	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
+	var radius_px: float = ball_disc.size.x / 2.0
+	var z: float = BALL_R * size.y / (2.0 * tangent * radius_px)
+	var world_per_px: float = 2.0 * tangent * z / size.y
+	var mid: Vector2 = ball_disc.get_center()
+	camera.position = Vector3((size.x * 0.5 - mid.x) * world_per_px, (mid.y - size.y * 0.5) * world_per_px, z)
+
+
+## (cl1) A tap at p (box px): the original's push away from the finger when it lands on the
+## ball's disc, and the strut under it ({"do": "source", "i": line} when the strut stands
+## for one line, the icosahedron's six) or {}.
+func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
+	var point: Vector2 = p * Vector2(size) / box
+	if not ball_disc.has_point(point):
+		return {}
+	var v: Vector2 = (point - ball_disc.get_center()) / maxf(1.0, ball_disc.size.x * 0.5)
+	ball.apply_touch_impulse(Vector3(v.x, -v.y, 0.6), 1.3)
+	if not is_inside_tree() or int(ball.get("geometry_mode")) != Ball.GeometryMode.ICOSAHEDRON:
+		return {}
+	var struts: Array = ball.get("strut_nodes")
+	for i in range(struts.size()):
+		var rod: MeshInstance3D = struts[i]
+		var a: Vector2 = camera.unproject_position(rod.to_global(Vector3(0, -0.5, 0)))
+		var b: Vector2 = camera.unproject_position(rod.to_global(Vector3(0, 0.5, 0)))
+		if point.distance_to(Geometry2D.get_closest_point_to_segment(point, a, b)) <= 10.0:
+			return {"do": "source", "i": i}
+	return {}
 
 
 func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0) -> void:

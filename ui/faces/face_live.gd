@@ -1,5 +1,6 @@
 extends "res://ui/face.gd"
-## (sh1) 02 LIVE: THE ONLY FACE THAT DRAWS HEXY. The brain fills the disc: the
+## (cl1) 02 LIVE: the creature fills the disc, the ORIGINAL tensegrity (the cube's 3D
+## stage, scripts/creature/creature_ball_original.gd), not a 2D glyph. (sh1, retired) the
 ## tensegrity icosahedron (ui/ico_glyph.gd), its 6 struts the 6 lines of the
 ## brain's figure (tick X; yang long gold, yin short blue), the moving line
 ## (the judgement's k) the yellow strut, its 12 tips and 24 cords; the heading
@@ -143,60 +144,16 @@ func _draw() -> void:
 			draw_circle(h.centre + Vector2(0, -sd * 0.6), 2.0 * u, Kit.HEX_LIT)
 
 
-## (sh1) The brain, and on day one the egg around it.
+## (cl1) The brain is the original tensegrity, drawn over the whole disc by the cube's
+## stage (icosahedron, or on day one the rhombic dodecahedron egg); a strut's touch opens
+## its line's source (the stage answers it). The face keeps only the growth stations,
+## five marks on the rim's lower arc, the reached ones filled.
 func _brain(v: Dictionary) -> void:
 	var c: Vector2 = size / 2.0
 	var R: float = side() / 2.0
 	var b: Dictionary = v.get("brain", {})
-	var fig: Variant = b.get("figure")
-	var mv: int = int(b.get("moving", -1))
-	var lines: Array = Ico.lines_of(int(fig), mv) if fig is int else [null, null, null, null, null, null]
 	var phase: Variant = b.get("phase")
-	var egg: bool = phase == null or int(phase) <= 1
-	var r: float = R * (0.5 if egg else 0.78)
-	if egg:
-		var habits: Array = v.get("habits", [])
-		var shell: Dictionary = Ico.rd_shell(c, R * 0.92, 0.5, 0.42)
-		for f in range(12):
-			var held: bool = f < habits.size() and habits[f] != null and float(habits[f]) >= 1.0
-			if held:
-				poly(shell["faces"][f], Color(Style.LINE, 0.18))
-		for e: Array in shell["edges"]:
-			line(e[0], e[1], Color(Style.DIM, 0.45 if e[2] else 0.9), Style.HAIR * u, 3.0 * u if e[2] else 0.0, 3.0 * u if e[2] else 0.0)
-		for p: Vector2 in shell["cube"]:
-			circle(p, 3.0 * u, Color(Style.DIM, 0.9), false, 0.7 * u)
-		for p: Vector2 in shell["octa"]:
-			circle(p, 4.0 * u, Ico.CORD, false, 0.8 * u)
-	# (L6) the breath ring, dashed, just outside the brain
-	circle(c, r * 1.06, Color(Style.DIM, 0.5), false, 0.6 * u, 3.0 * u, 4.0 * u)
-	# (E4) the growth stations EGG .. ELDER: five marks on the rim's lower arc, the reached ones filled
 	var ph: int = int(phase) if phase != null else 0
 	for k in range(5):
-		var a: float = deg_to_rad(90.0 + (float(k) - 2.0) * 22.0)
-		circle(c + Vector2(cos(a), sin(a)) * R * 0.95, 2.5 * u, Ico.CORD, k < ph, 0.7 * u)
-	Ico.add_to(self, c, r, lines)
-	var g: Dictionary = Ico.parts(c, r)
-	for i in range(6):
-		var st: Array = g["struts"][i]
-		# the touch sits on the strut's upper end, where the six are apart
-		var m: Vector2 = (st[0] as Vector2).lerp(st[1], 0.2)
-		hit(Rect2(m - Vector2.ONE * 12.0 * u, Vector2.ONE * 24.0 * u), {"do": "source", "i": i})
-	# (L8) the reading line, small type in the port's font, words only where they read
-	# something: the figure's number and name, the moving line, the heading, the phase
-	var parts: PackedStringArray = PackedStringArray()
-	if b.get("number") != null:
-		parts.append("#%s %s" % [str(b["number"]), String(b.get("name", ""))])
-	if mv >= 0:
-		parts.append("line %d" % (mv + 1))
-	if b.get("heading") is float or b.get("heading") is int:
-		parts.append("%d°" % int(round(float(b["heading"]))))
-	if phase != null:
-		parts.append(["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"][clampi(int(phase) - 1, 0, 4)])
-	if not parts.is_empty():
-		var fs: int = Style.type_px(Style.SMALL, u)
-		var at: Vector2 = c + Vector2(0, R * 0.8)
-		text(Rect2(at - Vector2(R * 0.55, 0), Vector2(R * 1.1, fs * 1.4)), " · ".join(parts), fs, Kit.MUTED, true, 1)
-	var hd: Variant = b.get("heading")
-	if hd is float or hd is int:
-		var a: float = deg_to_rad(float(hd)) - PI / 2.0
-		line(c, c + Vector2(cos(a), sin(a)) * R * 0.95, Ico.GOLD, Style.STRUT * u)
+		var a: float = deg_to_rad(90.0 + (float(k) - 2.0) * 10.0)
+		circle(c + Vector2(cos(a), sin(a)) * (R - 6.0 * u), 2.5 * u, Kit.ACCENT, k < ph, Style.LINE_W * u)

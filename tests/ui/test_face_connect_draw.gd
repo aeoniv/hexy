@@ -304,8 +304,8 @@ func _permission(side: float, u: float, tag: String, _uu: float, c: Vector2) -> 
 	for it in circles:
 		solid = solid and float(it["dash"]) == 0.0
 	var centre: Array = _items(f, "poly").filter(func(it): return _near(_poly_centre(it), c, 0.01))
-	check(solid and centre.size() == 1 and float(centre[0]["dash"]) == 0.0 and centre[0]["stroke"].a > 0.0 and f.hit_at(c) == {"do": "me"},
-		"[%s] the mesh on and nobody near: solid circles, the centre an outlined hexagon, a touch on it is the mesh's own" % tag)
+	check(solid and centre.is_empty() and f.hit_at(c) == {"do": "me"},
+		"[%s] the mesh on and nobody near: solid circles, the centre is the creature's (cl1: no hexagon drawn), a touch on it is the mesh's own" % tag)
 	var m2 = _model({"peers": []})
 	var f2 = _face(m2, side, u, tag)
 	_press(m2, f2, c, 5, u, tag)

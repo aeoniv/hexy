@@ -512,7 +512,11 @@ var _orbit_last: Vector2 = Vector2.ZERO
 
 
 ## The creature's square in this screen's px (empty off 01 or with the history raised).
+## (cl1, coordinator 2026-10-08) No orbit: the original turns on its own and a tap pushes it;
+## a horizontal drag always turns the cube. No square takes a drag.
 func creature_rect() -> Rect2:
+	if true:
+		return Rect2()
 	if model == null or int(model.get("state")) != 1 or chat_open() or cube.get("creature_stage") == null:
 		return Rect2()
 	var sq: Rect2 = cube.call("creature_square")

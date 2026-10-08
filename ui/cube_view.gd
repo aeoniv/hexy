@@ -111,6 +111,10 @@ var rings_layer: Control = null
 var content_layer: Control = null
 ## (cb1) The face ring, drawn over the face.
 var face_ring_layer: Control = null
+## (cl1) The original creature over the face (Connect at the radar's centre, Live filling the disc).
+var creature_layer: Control = null
+## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35, Live the whole.
+const CREATURE_CONNECT: float = 0.35
 ## (cb1) The last face (02..07) that was open: where IN goes.
 var last_face: int = FIRST_FACE
 var gestures: RefCounted = Gestures.new()
@@ -129,6 +133,8 @@ var _touches: int = 0
 ## short drag {dir, from, start, ms}.
 var _follow: Dictionary = {}
 var _spring: Dictionary = {}
+## (cl1) The face sliding with the finger: {o: px offset, from: the face beside it (0: the ring's), start, ms}.
+var _slide: Dictionary = {}
 ## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
 const SPRING_MS: float = 260.0
 
@@ -149,6 +155,11 @@ func _init() -> void:
 	content_layer.material = mat
 	content_layer.draw.connect(_draw_content)
 	add_child(content_layer)
+	creature_layer = Control.new()
+	creature_layer.name = "Creature"
+	creature_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	creature_layer.draw.connect(_draw_creature)
+	add_child(creature_layer)
 	face_ring_layer = Control.new()
 	face_ring_layer.name = "FaceRing"
 	face_ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -181,7 +192,7 @@ static func masked(st: int) -> bool:
 
 
 func layout_scene() -> void:
-	for l: Control in [rings_layer, content_layer, face_ring_layer]:
+	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
 	centre = size / 2.0
@@ -271,6 +282,7 @@ func animate(now: int) -> void:
 	queue_redraw()
 	rings_layer.queue_redraw()
 	content_layer.queue_redraw()
+	creature_layer.queue_redraw()
 	face_ring_layer.queue_redraw()
 
 
@@ -392,6 +404,11 @@ func face_action_at(p: Vector2) -> Dictionary:
 	var st: int = int(model.get("state"))
 	if not in_face(p):
 		return {}
+	# (cl1) on the creature: the original's push, and on Live its strut opens its line.
+	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(centre) <= creature_radius(st):
+		var hit: Dictionary = creature_stage.call("ball_tap", p, size)
+		if face_of(st) == 2 and not hit.is_empty():
+			return hit
 	if face != null and st >= 1 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
@@ -769,32 +786,50 @@ static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
 
 # --- drawing ------------------------------------------------------------------------------
 
-func _draw() -> void:
-	if model == null or bool(model.get("config_mode")):
-		return
-	# 01: the creature's stage in the disc, fading as a face turns in or the core goes.
-	var a: float = _creature_alpha()
-	if a > 0.0 and creature_stage != null:
-		var tex: Texture2D = creature_stage.get_texture()
-		var pts: PackedVector2Array = PackedVector2Array()
-		var uvs: PackedVector2Array = PackedVector2Array()
-		for i in range(DISC_ANGLES):
-			var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner
-			pts.append(p)
-			uvs.append(p / size)
-		draw_polygon(pts, PackedColorArray([Color(Style.TINT, a)]), uvs, tex)
+## (cl1) The creature's radius (px) on state `st` at rest: Connect (and 01) CREATURE_CONNECT
+## of the disc at the radar's centre, Live the whole disc, else 0.
+func creature_radius(st: int) -> float:
+	match face_of(st):
+		5:
+			return inner * CREATURE_CONNECT
+		2:
+			return inner
+	return 0.0
 
 
-## The creature's opacity: 1 on 01 at rest, fading out as a face turns in
-## (engine.ts --core-fade) or the core is left; 0 elsewhere.
-func _creature_alpha() -> float:
+## (cl1) The creature now: its radius and opacity, faded with the turn (out: 1 - frac,
+## in: frac), with the slide (1 - |offset| / disc) and on entering a state.
+func creature_now() -> Dictionary:
+	if model == null:
+		return {"r": 0.0, "a": 0.0}
+	var st: int = int(model.get("state"))
 	var tv: Dictionary = turn_now()
-	if not tv.is_empty() and int(tv.get("out", -1)) == 1:
-		return 1.0 - float(tv["frac"])
-	if int(model.get("state")) != 1:
-		return 0.0
-	var t: float = clampf(float(now_ms - int(model.get("mode_ms"))) / 350.0, 0.0, 1.0)
-	return ScreenModel.cubic_bezier(t, 0.25, 0.1, 0.25, 1.0)
+	if not tv.is_empty() and _slide.is_empty():
+		var ro: float = creature_radius(int(tv.get("out", 0)))
+		var ri: float = creature_radius(int(tv.get("inc", 0)))
+		var f: float = float(tv["frac"])
+		return {"r": ri if f >= 0.5 else ro, "a": absf(1.0 - 2.0 * f) if (f >= 0.5 and ri > 0.0) or (f < 0.5 and ro > 0.0) else 0.0}
+	var r: float = creature_radius(st)
+	var a: float = 1.0 if r > 0.0 else 0.0
+	if not _slide.is_empty():
+		a *= clampf(1.0 - absf(float(_slide["o"])) / maxf(1.0, inner), 0.0, 1.0)
+	return {"r": r, "a": a}
+
+
+func _draw_creature() -> void:
+	if model == null or bool(model.get("config_mode")) or creature_stage == null:
+		return
+	var cn: Dictionary = creature_now()
+	if float(cn["r"]) <= 0.0 or float(cn["a"]) <= 0.0:
+		return
+	var tex: Texture2D = creature_stage.get_texture()
+	var pts: PackedVector2Array = PackedVector2Array()
+	var uvs: PackedVector2Array = PackedVector2Array()
+	for i in range(DISC_ANGLES):
+		var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
+		pts.append(p)
+		uvs.append(p / size)
+	creature_layer.draw_polygon(pts, PackedColorArray([Color(Style.TINT, float(cn["a"]))]), uvs, tex)
 
 
 func _draw_rings() -> void:
@@ -905,5 +940,11 @@ func creature_square() -> Rect2:
 func _sync_creature() -> void:
 	if creature_stage == null or ring.is_empty():
 		return
-	var active: bool = false  # (sh1) the RD humanoid left home; it stays on the Build page
-	creature_stage.call("show_in", size, creature_square(), active, canvas_scale())
+	# (cl1) the original ball, at the radius of the state (the RD humanoid stays on the Build page).
+	var st: int = int(model.get("state")) if model != null else 1
+	var r: float = creature_radius(st)
+	if not creature_stage.has_method("show_ball"):
+		creature_stage.call("show_in", size, creature_square(), false, canvas_scale())
+		return
+	var rr: float = maxf(r, 1.0)
+	creature_stage.call("show_ball", size, Rect2(centre - Vector2(rr, rr), Vector2(rr, rr) * 2.0), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
