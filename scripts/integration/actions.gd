@@ -1461,6 +1461,9 @@ var _voice_n: int = 0
 var _voice_said: Array = []
 var _voice_drive: ThoughtDrive = null
 var _voice_fetch: Object = null
+## (st2) THE START-UP HOLD: while true the pick is not loaded (the app's first
+## frame comes first); the app lets go of it after the frame is drawn.
+var voice_held: bool = false
 
 
 ## Called by the ring right after the voice is bound: the raw reply is heard
@@ -1521,6 +1524,8 @@ func _voice_follow() -> void:
 	if r.pack_fetch != null and is_instance_valid(r.pack_fetch.fetch) and r.pack_fetch.fetch != _voice_fetch:
 		_voice_fetch = r.pack_fetch.fetch
 		_voice_fetch.fetched.connect(_voice_fetched)
+	if voice_held:
+		return
 	if _voice_state == VOICE_LOADED or _voice_state == "failed":
 		return
 	var ram: int = int(voice_ram.call()) if voice_ram.is_valid() else ModelStore.measured_ram_bytes()
@@ -1542,7 +1547,7 @@ func _voice_follow() -> void:
 
 ## The fetch finished a pack: the pick, verified, is loaded now.
 func _voice_fetched(tier: String, ok: bool, _reason: String) -> void:
-	if not ok or _voice_state == VOICE_LOADED:
+	if not ok or _voice_state == VOICE_LOADED or voice_held:
 		return
 	var ram: int = int(voice_ram.call()) if voice_ram.is_valid() else ModelStore.measured_ram_bytes()
 	var pick: Dictionary = ModelStore.pick_for_ram(ram)

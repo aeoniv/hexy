@@ -378,10 +378,48 @@ func _init() -> void:
 ##   ""              a pack is on disk (and, on Android, a plugin to match)
 ##   "weights:<dir>" there is no pack
 static func why_unavailable() -> String:
+	if held != "":
+		return "held:%s" % held
 	var dir: String = resolve_pack_dir()
 	if dir != "" and FileAccess.file_exists(dir.path_join(WEIGHTS_FILE)):
 		return ""
 	return "weights:%s" % PACK_DIR_NAME
+
+
+## (st2) THE START-UP HOLD. While not "", why_unavailable() answers
+## "held:<it>", so a Character built meanwhile comes up on the sketch tier at
+## once and reads nothing from disk; the app sets it around the ring it builds
+## before its first frame, and adopt() brings the connectome in after.
+static var held: String = ""
+
+
+## (st2) THE CONNECTOME TAKES OVER a Character built on the sketch tier (the
+## start-up hold): a pack that resolves and loads replaces its fly brain, the
+## startle wired as Character wires it, and its tier reads "real". Returns ""
+## when it took over (or the connectome was already there), else why not; the
+## Character stays on the sketch tier then, its why says so.
+static func adopt(character: Object) -> String:
+	if character == null:
+		return "no character"
+	var current: Variant = character.get("fly_brain")
+	if current is FlyConnectome:
+		return ""
+	var why_not: String = why_unavailable()
+	if why_not != "":
+		character.set("_ffbrain_why", why_not)
+		return why_not
+	var real: FlyConnectome = FlyConnectome.new()
+	if not real.is_loaded():
+		why_not = "load-failed:%s" % real.load_error()
+		character.set("_ffbrain_why", why_not)
+		return why_not
+	var on_startle: Callable = Callable(character, "_on_giant_fiber_startled")
+	if current != null and (current as Object).has_signal("startled") and (current as Object).is_connected("startled", on_startle):
+		(current as Object).disconnect("startled", on_startle)
+	character.set("fly_brain", real)
+	character.set("_ffbrain_why", "")
+	real.startled.connect(on_startle)
+	return ""
 
 
 ## An explicit override wins; otherwise the app's installed bundle wins.
