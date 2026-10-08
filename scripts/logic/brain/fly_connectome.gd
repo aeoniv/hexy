@@ -378,10 +378,71 @@ func _init() -> void:
 ##   ""              a pack is on disk (and, on Android, a plugin to match)
 ##   "weights:<dir>" there is no pack
 static func why_unavailable() -> String:
+	if held != "":
+		return "held:%s" % held
 	var dir: String = resolve_pack_dir()
 	if dir != "" and FileAccess.file_exists(dir.path_join(WEIGHTS_FILE)):
 		return ""
 	return "weights:%s" % PACK_DIR_NAME
+
+
+## (st2) THE START-UP HOLD. While not "", why_unavailable() answers
+## "held:<it>", so a Character built meanwhile comes up on the sketch tier at
+## once and reads nothing from disk; the app sets it around the ring it builds
+## before its first frame, and adopt() brings the connectome in after.
+static var held: String = ""
+
+
+## (st2) THE CONNECTOME TAKES OVER a Character built on the sketch tier (the
+## start-up hold): a pack that resolves and loads replaces its fly brain, the
+## startle wired as Character wires it, and its tier reads "real". Returns ""
+## when it took over (or the connectome was already there), else why not; the
+## Character stays on the sketch tier then, its why says so.
+static func adopt(character: Object) -> String:
+	if character == null:
+		return "no character"
+	var current: Variant = character.get("fly_brain")
+	if current is FlyConnectome:
+		return ""
+	var why_not: String = why_unavailable()
+	if why_not != "":
+		character.set("_ffbrain_why", why_not)
+		return why_not
+	var real: FlyConnectome = FlyConnectome.new()
+	if not real.is_loaded():
+		why_not = "load-failed:%s" % real.load_error()
+		character.set("_ffbrain_why", why_not)
+		return why_not
+	var on_startle: Callable = Callable(character, "_on_giant_fiber_startled")
+	if current != null and (current as Object).has_signal("startled") and (current as Object).is_connected("startled", on_startle):
+		(current as Object).disconnect("startled", on_startle)
+	character.set("fly_brain", real)
+	character.set("_ffbrain_why", "")
+	real.startled.connect(on_startle)
+	return ""
+
+
+## (st2) THE NATIVE LOAD OFF THE MAIN THREAD. Starts IxMnn.ffbrain_load_async
+## on the plugin's ffbrain thread for the pack that resolves; true when it
+## started. False (nothing started): no pack, no native op, or a plugin without
+## the async door (null back), and adopt() then loads in the call as before.
+## Once it is loaded, the brain adopt() builds asks ffbrain_load for the same
+## dir and the plugin answers at once without reading it again.
+static func native_load_begin() -> bool:
+	if why_unavailable() != "":
+		return false
+	var ix: Object = resolve_native()
+	if ix == null:
+		return false
+	return ix.call("ffbrain_load_async", ProjectSettings.globalize_path(resolve_pack_dir())) == true
+
+
+## (st2) The async load is still running on the plugin's thread.
+static func native_load_pending() -> bool:
+	var ix: Object = resolve_native()
+	if ix == null:
+		return false
+	return str(ix.call("ffbrain_load_state")) == "loading"
 
 
 ## An explicit override wins; otherwise the app's installed bundle wins.
@@ -411,6 +472,15 @@ static func bundled_install_dir() -> String:
 ## and checked, and the old pack moved aside until the new one is in place.
 const PART_SUFFIX := ".part"
 const OLD_SUFFIX := ".old"
+## (st2) THE INSTALL STAMP, written beside an installed pack once every file
+## was checked against its sha256: the pack's name, the sha256 of its
+## SHA256SUMS text and each listed file's size. A later start whose stamp
+## matches (same sums, every file there at its size) hashes nothing; a
+## truncated or missing file, or a new pack inside the app, misses it and the
+## files are hashed (and copied) as before.
+const STAMP_FILE := ".install_stamp"
+## Files hashed by the installer since launch (a test reads it).
+static var hashed_files: int = 0
 
 
 ## FIRST LAUNCH: copy the pack inside the app (src_dir, handed in by the shell) to
@@ -453,7 +523,10 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 	var listed: Array = _listed(sums_text)
 	if listed.is_empty() or not _has_weights(listed):
 		return {"ok": false, "copied": false, "dir": dst, "why": "the pack inside the app lists no weights in %s" % src_sums}
+	if _stamp_matches(dst, sums_text, listed):
+		return {"ok": true, "copied": false, "dir": dst, "why": "", "stamped": true}
 	if _installed_matches(dst, sums_text, listed):
+		_write_stamp(dst, sums_text, listed)
 		return {"ok": true, "copied": false, "dir": dst, "why": ""}
 	var part: String = dst + PART_SUFFIX
 	_remove_dir(part)
@@ -469,6 +542,7 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 			return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s (error %d)" % [part.path_join(fname), FileAccess.get_open_error()]}
 		w.store_buffer(bytes)
 		w.close()
+		hashed_files += 1
 		if FileAccess.get_sha256(part.path_join(fname)) != String(item[0]):
 			_remove_dir(part)
 			return {"ok": false, "copied": false, "dir": dst, "why": "%s copied with the wrong sha256" % fname}
@@ -480,6 +554,7 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 		return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s" % part.path_join(SUMS_FILE)}
 	s.store_string(sums_text)
 	s.close()
+	_write_stamp(part, sums_text, listed)
 	if _stop_at(at_step, "verified"):
 		return _stopped(dst, "verified")
 	# THE SWAP. The old pack stays on disk until the new one is in place.
@@ -586,9 +661,41 @@ static func _installed_matches(dir: String, sums_text: String, listed: Array) ->
 	if FileAccess.get_file_as_string(dir.path_join(SUMS_FILE)) != sums_text:
 		return false
 	for item in listed:
+		hashed_files += 1
 		if FileAccess.get_sha256(dir.path_join(String(item[1]))) != String(item[0]):
 			return false
 	return true
+
+
+## (st2) The stamp's text for these sums and the files now in `dir`.
+static func _stamp_text(dir: String, sums_text: String, listed: Array) -> String:
+	var sizes: Dictionary = {}
+	for item in listed:
+		var f := FileAccess.open(dir.path_join(String(item[1])), FileAccess.READ)
+		sizes[String(item[1])] = f.get_length() if f != null else -1
+	return JSON.stringify({"pack": PACK_DIR_NAME, "sums_sha256": sums_text.sha256_text(), "sizes": sizes}, "", true)
+
+
+static func _write_stamp(dir: String, sums_text: String, listed: Array) -> void:
+	var f := FileAccess.open(dir.path_join(STAMP_FILE), FileAccess.WRITE)
+	if f != null:
+		f.store_string(_stamp_text(dir, sums_text, listed))
+		f.close()
+
+
+## (st2) The installed pack is the one these sums list, by its stamp: the
+## SHA256SUMS beside it the same text, and every file there at its stamped size.
+static func _stamp_matches(dir: String, sums_text: String, listed: Array) -> bool:
+	var stamp_path: String = dir.path_join(STAMP_FILE)
+	if not FileAccess.file_exists(stamp_path) or not FileAccess.file_exists(dir.path_join(SUMS_FILE)):
+		return false
+	if FileAccess.get_file_as_string(dir.path_join(SUMS_FILE)) != sums_text:
+		return false
+	var want: String = FileAccess.get_file_as_string(stamp_path)
+	for item in listed:
+		if not FileAccess.file_exists(dir.path_join(String(item[1]))):
+			return false
+	return want == _stamp_text(dir, sums_text, listed)
 
 
 ## Remove a flat pack directory (files only, then the directory).

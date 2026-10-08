@@ -22,6 +22,9 @@ const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+## (st2) Boot timing: one "hexy boot:" line per start-up block (logcat on a
+## phone), ms since the engine started. Off: no line.
+const BOOT_TIMING: bool = true
 
 ## (cu1) The catch-up's summary at its end, {rows, first_ms, last_ms,
 ## gap_max_ms, mesh_in} (the debug probe logs it).
@@ -50,6 +53,23 @@ var mesh_hand: Callable = Callable()
 ## and a replay started by a queued beat is followed by one more drain.
 var _resuming: bool = false
 var _drain_again: bool = false
+## (st2) THE BOOT AFTER THE FIRST FRAME. _ready draws the ring on the sketch
+## brain with the voice held; the frames below run the rest, one stage at a
+## time: "wait" (the first frame is drawn), "pack" (the brain pack installed),
+## "brain" (the connectome takes over), "voice" (the voice let go), "done".
+## A test that builds the view by hand never boots (""); boot_now() runs it all.
+var boot_stage: String = ""
+var _boot_frames: int = 0
+var _boot_us: int = 0
+## The install's answer ({ok, copied, dir, why, recovered}); {} until it ran.
+var boot_pack: Dictionary = {}
+## (st2) The install runs on its own thread (a first copy is seconds of disk);
+## the frames go on, the ring on the sketch tier.
+var _pack_thread: Thread = null
+## (st2) The connectome's native load runs on the plugin's ffbrain thread;
+## the brain stage waits for it by frames.
+var _brain_loading: bool = false
+const BOOT_WAIT_FRAMES: int = 2
 
 
 ## WHO TICKS THE RING, by the one clock (no flag that can stick):
@@ -268,29 +288,41 @@ class Driver:
 		return REFUSED_LINE
 
 
+## (st2) One boot timing line: the block's name, its own ms, ms since start.
+static func boot_mark(block: String, since_us: int) -> void:
+	if BOOT_TIMING:
+		print("hexy boot: %s %d ms (at %d ms)" % [block, (Clock.the().ticks_us() - since_us) / 1000, Clock.the().ticks_ms()])
+
+
 func _ready() -> void:
-	# (B1 slice 3) First launch: the brain pack inside the app is copied once to
-	# the app's storage, before the ring builds the brain, so a fresh install
-	# with no network runs the brain from it.
-	var pack: Dictionary = FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR)
-	print("hexy pack: %s %s%s" % [FlyConnectomeScript.PACK_DIR_NAME,
-		("installed at " if bool(pack.copied) else "at ") + String(pack.dir) if bool(pack.ok) else "not installed",
-		"" if bool(pack.ok) else " (%s)" % String(pack.why)])
+	var t0: int = Clock.the().ticks_us()
+	# (st2) THE FIRST FRAME FIRST. The ring comes up on the sketch brain (the
+	# hold: nothing of the pack is read) with the voice held; the pack install,
+	# the connectome and the voice load run after the first frame is drawn
+	# (_boot_step), and the ring ticks on the sketch tier until each is ready.
+	FlyConnectomeScript.held = "start-up"
 	ring = Ring.new()
+	FlyConnectomeScript.held = ""
+	ring.actions.voice_held = true
 	ring.match_completed.connect(_match_completed)
 	model = ScreenModel.new()
 	model.config = ring.config
 	model.ring = ring
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
+	boot_mark("ring", t0)
+	t0 = Clock.the().ticks_us()
 	screen = ScreenScript.new()
 	add_child(screen)
 	creature_stage = CreatureStage.new()
 	screen.cube.call("set_creature_stage", creature_stage)
+	boot_mark("screen", t0)
+	t0 = Clock.the().ticks_us()
 	step()
 	# (cl1, gate 1) the app always wakes on Connect, whatever the first tick left.
 	model.wake(Clock.now_ms())
 	screen.call("bind", model)
+	boot_mark("first tick", t0)
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
@@ -303,6 +335,79 @@ func _ready() -> void:
 		keep = null
 	driver.radios = Callable(MeshPeerScript, "keep_radios")
 	if OS.has_feature("debug") and FileAccess.file_exists("user://keep_probe"): add_child(load("res://scripts/integration/keep_probe.gd").new())
+	boot_stage = "wait"
+	_boot_frames = 0
+
+
+## (st2) One stage of the boot per call; false when there is nothing left.
+func _boot_step() -> bool:
+	match boot_stage:
+		"wait":
+			_boot_frames += 1
+			if _boot_frames < BOOT_WAIT_FRAMES:
+				return true
+			boot_stage = "pack"
+			_boot_us = Clock.the().ticks_us()
+		"pack":
+			# (B1 slice 3) First launch: the brain pack inside the app is copied
+			# once to the app's storage, so a fresh install with no network runs
+			# the brain from it.
+			if _pack_thread == null:
+				_pack_thread = Thread.new()
+				_pack_thread.start(func() -> Dictionary: return FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR))
+				return true
+			if _pack_thread.is_alive():
+				return true
+			var pack: Variant = _pack_thread.wait_to_finish()
+			_pack_thread = null
+			_pack_done(pack if pack is Dictionary else {"ok": false, "copied": false, "dir": "", "why": "the install thread answered nothing"})
+		"brain":
+			if not _brain_loading:
+				_brain_loading = FlyConnectomeScript.native_load_begin()
+				if _brain_loading:
+					return true
+			elif FlyConnectomeScript.native_load_pending():
+				return true
+			_brain_loading = false
+			_brain_in()
+		"voice":
+			if ring != null:
+				ring.actions.voice_held = false
+			boot_stage = "done"
+			boot_mark("voice let go", _boot_us)
+		_:
+			return false
+	return true
+
+
+## (st2) The whole boot now, in order (a test's way; the app runs it by frames).
+func boot_now() -> void:
+	if boot_stage == "" or boot_stage == "wait":
+		boot_stage = "pack"
+		_boot_us = Clock.the().ticks_us()
+	while _boot_step():
+		if _pack_thread != null or _brain_loading:
+			OS.delay_msec(1)
+
+
+func _pack_done(pack: Dictionary) -> void:
+	boot_pack = pack
+	print("hexy pack: %s %s%s" % [FlyConnectomeScript.PACK_DIR_NAME,
+		("installed at " if bool(pack.get("copied", false)) else "at ") + String(pack.get("dir", "")) if bool(pack.get("ok", false)) else "not installed",
+		"" if bool(pack.get("ok", false)) else " (%s)" % String(pack.get("why", ""))])
+	boot_mark("pack", _boot_us)
+	_boot_us = Clock.the().ticks_us()
+	boot_stage = "brain"
+
+
+## The connectome takes over the sketch brain the ring ticked on.
+func _brain_in() -> void:
+	var ch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
+	var why_not: String = FlyConnectomeScript.adopt(ch) if ch != null else "no ring"
+	print("hexy boot: brain %s" % ("real" if why_not == "" else "sketch (%s)" % why_not))
+	boot_mark("brain", _boot_us)
+	_boot_us = Clock.the().ticks_us()
+	boot_stage = "voice"
 
 
 ## The activity leaves the screen: the readings come from the service's
@@ -384,6 +489,8 @@ func replay_frame() -> void:
 
 
 func _process(_delta: float) -> void:
+	if boot_stage != "" and boot_stage != "done":
+		_boot_step()
 	if driver.replaying():
 		replay_frame()
 
@@ -428,6 +535,9 @@ func beat_step(now: int) -> void:
 
 
 func _exit_tree() -> void:
+	if _pack_thread != null:
+		_pack_thread.wait_to_finish()
+		_pack_thread = null
 	driver.stopped()
 	if keep != null:
 		keep.stop()

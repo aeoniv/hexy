@@ -47,6 +47,10 @@ var _android: Object = null
 ## 0 until a real embedder says its width; off device it stays 0 (absent).
 var _dim := 0
 var _chat_ready := false
+## (st2) An accepted chat_start the plugin is still loading on its worker.
+var _chat_loading := false
+## (st2) The last history count read, answered while the worker is busy.
+var _last_history_count := 0
 var _chat_model := ""
 var _lane_info: Dictionary = {}
 var _streaming := false
@@ -74,6 +78,8 @@ func _init() -> void:
 			_android.connect("chat_done", _on_plugin_done)
 		if _android.has_signal("chat_thought"):
 			_android.connect("chat_thought", _on_plugin_thought)
+		if _android.has_signal("chat_loaded"):
+			_android.connect("chat_loaded", _on_plugin_chat_loaded)
 	else:
 		_warn_mock_fallback("no IxMnn singleton (desktop/headless)")
 
@@ -115,6 +121,36 @@ func _on_plugin_done(text: String) -> void:
 	else:
 		chat_done.emit(text)
 
+## (st2) The plugin's worker finished the load chat_start started.
+func _on_plugin_chat_loaded(ok: bool) -> void:
+	_chat_loading = false
+	_chat_ready = ok
+
+
+## (st2) THE WORKER IS BUSY: a stream or a load holds the plugin's one chat
+## worker, and a call that waits on it would hold the frame for seconds. Every
+## read below answers its empty (or last) value at once instead.
+func worker_busy() -> bool:
+	return _streaming or chat_loading()
+
+
+## (st2) True while an accepted chat_start is still loading on the worker
+## (polled: the plugin's chat_ready turns true, or its chat_loading false).
+func chat_loading() -> bool:
+	if not _chat_loading:
+		return false
+	if _android == null:
+		_chat_loading = false
+		return false
+	if bool(_android.call("chat_ready")):
+		_chat_loading = false
+		_chat_ready = true
+	elif not bool(_android.call("chat_loading")):
+		_chat_loading = false
+		_chat_ready = false
+	return _chat_loading
+
+
 func cancel() -> void:
 	if _streaming:
 		# Native generation cannot be interrupted through this seam. Hold its
@@ -150,6 +186,8 @@ func is_gated() -> bool:
 	return bool(_lane_info.get("gated_by_ram", false))
 
 func embed_start(model_name: String = EMBED_MODEL) -> int:
+	if worker_busy():
+		return _dim
 	if available():
 		var ret: int = int(_android.call("embed_start", model_name))
 		if ret > 0:
@@ -163,6 +201,8 @@ func embed_dim() -> int:
 	return _dim
 
 func embed(text: String) -> PackedFloat32Array:
+	if worker_busy():
+		return PackedFloat32Array()
 	if available():
 		var raw = _android.call("embed", text)
 		if raw is PackedFloat32Array:
@@ -188,12 +228,21 @@ func chat_start(model_name: String = "") -> bool:
 	])
 	
 	if available():
-		_chat_ready = bool(_android.call("chat_start", _chat_model))
-		return _chat_ready
+		# (st2) ASYNC: the plugin starts the load on its worker and returns at
+		# once (true: under way or up). Ready when chat_ready says so; an older
+		# plugin that loaded in the call is ready here already.
+		if not bool(_android.call("chat_start", _chat_model)):
+			_chat_ready = false
+			_chat_loading = false
+			return false
+		_chat_ready = bool(_android.call("chat_ready"))
+		_chat_loading = not _chat_ready
+		return true
 	_chat_ready = true
 	return true
 
 func chat_ready() -> bool:
+	chat_loading()
 	return _chat_ready
 
 func chat_model() -> String:
@@ -401,6 +450,8 @@ func _attach_plugin_for_test(node: Object) -> bool:
 	if _can_stream:
 		node.connect("chat_token", _on_plugin_token)
 		node.connect("chat_done", _on_plugin_done)
+	if node.has_signal("chat_loaded"):
+		node.connect("chat_loaded", _on_plugin_chat_loaded)
 	return true
 
 
@@ -465,6 +516,8 @@ static func stream_chunks(text: String) -> Array:
 ## Encodes a prompt into model token ids. The mock keeps a growing word->id
 ## vocabulary, so the same word is the same id for the life of the runtime.
 func tokenize(text: String) -> PackedInt32Array:
+	if _plugin_owns("tokenize") and worker_busy():
+		return PackedInt32Array()
 	if _plugin_owns("tokenize"):
 		# The engine marshals a Kotlin IntArray as PackedInt32Array, but an older
 		# aar may hand back a plain Array; both are accepted rather than assumed.
@@ -493,6 +546,8 @@ func tokenize(text: String) -> PackedInt32Array:
 
 ## Decodes one token id back into text. Round-trips whatever [tokenize] made.
 func detokenize(token_id: int) -> String:
+	if _plugin_owns("detokenize") and worker_busy():
+		return ""
 	if _plugin_owns("detokenize"):
 		return String(_android.call("detokenize", token_id))
 	if _mock_inv_vocab.has(token_id):
@@ -503,7 +558,7 @@ func detokenize(token_id: int) -> String:
 ## Native execution telemetry: prefill/decode latency, tokens per second and the
 ## three sequence lengths. Milliseconds out, microseconds in.
 func get_perf() -> Dictionary:
-	if _plugin_owns("get_perf"):
+	if _plugin_owns("get_perf") and not worker_busy():
 		var parsed: Variant = JSON.parse_string(String(_android.call("get_perf")))
 		if parsed is Dictionary:
 			var d: Dictionary = parsed
@@ -546,7 +601,9 @@ func get_sampling() -> Dictionary:
 ## How many tokens of context history the session is carrying.
 func get_history_count() -> int:
 	if _plugin_owns("get_history_count"):
-		return int(_android.call("get_history_count"))
+		if not worker_busy():
+			_last_history_count = int(_android.call("get_history_count"))
+		return _last_history_count
 	return _mock_history_count
 
 
@@ -562,6 +619,8 @@ func trim_history(begin: int, end: int) -> bool:
 ## Formats a prompt with the model's own ChatML template. The mock writes the
 ## Qwen shape by hand so a caller can be tested against a real-looking string.
 func apply_template(prompt: String) -> String:
+	if _plugin_owns("apply_template") and worker_busy():
+		return ""
 	if _plugin_owns("apply_template"):
 		return String(_android.call("apply_template", prompt))
 	return "<|im_start|>user\n" + prompt.strip_edges() + "<|im_end|>\n<|im_start|>assistant\n"
