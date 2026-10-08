@@ -16,6 +16,8 @@ extends "res://ui/face.gd"
 ##                 a relayed one is soft, has an arc over its wedge and a line
 ##                 to the Hexy it is heard through; touch = take it as the other
 ##   links         the pairs that claim each other; a gathering lights its room
+##   creature      (cut1) the brain's figure as the small icosahedron glyph in the centre
+##   sweep         (cut1) with no Hexy near, one hair turning from the centre to the rim
 ##   centre        the one hexagon: outlined (touch says what the mesh holds),
 ##                 dashed when the mesh is absent (then the handle to Allow all)
 ##   shell         a touched Hexy: a dark disc over the radar, the six acts in
@@ -166,8 +168,18 @@ func build(v: Dictionary) -> void:
 	if meeting is Dictionary:
 		_meeting(meeting)
 		return
+	# (cut1) no Hexy near: the sweep, one hair from the centre to the rim at the model clock's angle.
+	var sw: Variant = v.get("sweep")
+	if (sw is float or sw is int) and is_finite(float(sw)):
+		var a: float = deg_to_rad(float(sw) - 90.0)
+		var sh: Dictionary = _hair(STROKE, 0.8, 0.5)
+		line(c, c + Vector2(cos(a), sin(a)) * RIM_UNITS * uu, sh["color"], sh["width"])
 	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
 	hex_handle(c, "dashed" if dashed else "outline", "", {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"})
+	# (cut1) the creature in it: the brain's figure as the small icosahedron glyph.
+	var me: Variant = v.get("me")
+	if me is Dictionary and (me as Dictionary).get("figure") is int:
+		Ico.add_to(self, c, 9.0 * uu, Ico.lines_of(int(me["figure"]), int(me.get("moving", -1))))
 	var hw: Variant = v.get("heading_wedge")
 	if bump is Array and hw is int and int(hw) >= 0:
 		var rp: Vector2 = c + Frame.place_cell(RIM_UNITS * uu, float(hw), 8)

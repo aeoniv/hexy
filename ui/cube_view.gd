@@ -210,7 +210,7 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	core_face.size = face_square(1).size
 	core_face.set("hour_px", px("hours"))
 	core_face.call("show_view", core_view, u)
-	core_face.visible = false  # (sh1) home is Live: the old core face is not drawn
+	core_face.visible = false  # (cut1) home is the radar (05): the old core face is not drawn
 	_sync_creature()
 	animate(now)
 
@@ -353,17 +353,18 @@ static func is_face_state(st: int) -> bool:
 	return st >= 1 and st <= 7
 
 
-## (sh1, owner D125 "6 cubic pages only", Hexy only on Live) 01 the resting
-## face IS Live: it shows 02's face, the RD humanoid leaves it.
+## (cut1, owner 2026-10-07 "the radar replaces the rings on the default
+## screen") 01 the resting face IS Connect: it shows 05's radar, the creature
+## at its centre as the brain's icosahedron glyph; Live is one swipe right.
 static func face_of(st: int) -> int:
-	return 2 if st == 1 else st
+	return 5 if st == 1 else st
 
 
 ## (cb1) The face `by` steps along the ring from face `st` (+1 next, -1 before);
 ## from 01 (or 08): +1 the ring's last face, -1 its first.
 static func ring_step(st: int, by: int) -> int:
 	var i: int = FACE_RING.find(face_of(st))
-	if i < 0:
+	if st == 1 or i < 0:
 		return FACE_RING[FACE_RING.size() - 1] if by > 0 else FACE_RING[0]
 	return FACE_RING[posmod(i + by, FACE_RING.size())]
 

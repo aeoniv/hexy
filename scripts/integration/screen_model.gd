@@ -2127,6 +2127,10 @@ func dial_values(i: int) -> Array:
 ## of the threshold (settings.k, the actions' habit_days), 1.0 when the habit
 ## is held; null when the tick holds no measure for that line, or holds a run
 ## but no threshold to read it against (absent, never 0).
+## (cut1) One sweep of the empty radar, in ms.
+const SWEEP_MS: int = 4000
+
+
 func face_view(n: int = 0) -> Dictionary:
 	var k: int = state if n == 0 else n
 	var v: Dictionary = MODELS[k if k >= 1 and k <= 7 else 8].view(self)
@@ -2149,6 +2153,13 @@ func face_view(n: int = 0) -> Dictionary:
 		v["habits"] = habits
 	elif k == 1:
 		v["glance"] = radar_glance()
+	elif k == 5:
+		# (cut1) the creature at the radar's centre: the brain's figure and moving line (02's own reading).
+		var b: Variant = MODELS[2].view(self).get("brain")
+		v["me"] = {"figure": (b as Dictionary).get("figure"), "moving": int((b as Dictionary).get("moving", -1))} if b is Dictionary else {}
+		# (cut1) with no Hexy near the radar sweeps: one turn every SWEEP_MS of the model's clock.
+		var none: bool = not (v.get("marks") is Array) or (v["marks"] as Array).is_empty()
+		v["sweep"] = float(posmod(_now_ms, SWEEP_MS)) / float(SWEEP_MS) * 360.0 if none and v.get("meeting") == null else null
 	return v
 
 
