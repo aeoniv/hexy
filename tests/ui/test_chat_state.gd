@@ -397,7 +397,7 @@ func _chips() -> void:
 		for c in b.chips:
 			if String(c.label) == "rhythm":
 				chip.append(c)
-	check(chip.size() == 1 and chip[0].live == false, "no longer possible: the chip dims (%s)" % str(chip))
+	check(chip.is_empty(), "(cl2) no longer possible: the chip is hidden, not dimmed (%s)" % str(chip))
 	var n: int = backend.calls.size()
 	m.chip_pressed(String(chip[0].id) if not chip.is_empty() else "", 2100)
 	hit = s.chat.room.chips().filter(func(c): return c.label == "rhythm")
@@ -413,7 +413,7 @@ func _chips() -> void:
 		for c in b.chips:
 			if String(c.label) == "rhythm":
 				rh.append([String(b.text), c.live])
-	check(rh.size() == 2 and rh[0][1] == false and rh[1][1] == true and rh[1][0] == "Ana waits.", "back again: a new chip on the newest bubble (%s)" % str(rh))
+	check(rh.size() == 1 and rh[0][1] == true and rh[0][0] == "Ana waits.", "back again: a new chip on the newest bubble, the old one hidden (%s)" % str(rh))
 	# An act running, mine: stop; a pack absent with a download held: no chip for a pack the phone does not hold.
 	tk["together"] = {"phase": "running", "kind": "rhythm", "by": "me1", "roster": ["me1", "p1"]}
 	m.update(tk, 4000)
@@ -545,7 +545,7 @@ func _birth_from_dial() -> void:
 	m.tap_dial(0, 1200)
 	check(m.birth_ask.active() and _last_hexy(m, 1200) == BirthAsk.ASK_DATE, "a tap on 07's human dial, birth absent: Hexy asks the date in the chat")
 	# (ix1) The dial's own line is dl1's now: its subject and its reading, or why it is absent.
-	check(String(m.chat_line(1200).text).contains("absent"), "07's dial line still says why (%s)" % String(m.chat_line(1200).text))
+	check(not String(m.chat_line(1200).text).contains("absent"), "(cl2) 07's dial line says nothing absent (%s)" % String(m.chat_line(1200).text))
 	m.send("later", 1300)
 	check(not m.birth_ask.active() and _last_hexy(m, 1300) == BirthAsk.LATER and not b.calls.any(func(c): return c[0] == "birth_set"), "later skips")
 	m.tap_dial(1, 1400)

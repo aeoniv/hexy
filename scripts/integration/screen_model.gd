@@ -938,9 +938,10 @@ func unfed_note() -> String:
 ## 'Hexy · ' + states[].line (extras onState frameText).
 func frame_text() -> String:
 	if tick.get("ask") is Dictionary:
-		return "Hexy · " + String(tick.ask.get("text", "The six lines are absent."))
+		var ask_text: String = String(tick.ask.get("text", ""))
+		return "" if ask_text == "" or silent(ask_text) else "Hexy · " + ask_text
 	if state == 1 and not has_voice():
-		return NO_VOICE
+		return ""  # (cl2) silence over refusal: no voice is said by nothing
 	return "Hexy · " + String(STATES[state - 1]["line"])
 
 
@@ -992,8 +993,27 @@ func _no_raw(text: String) -> String:
 
 ## Say one line for 4 s ('Hexy · ' added); `sticky` stays until the next tap.
 ## (ui1) In plain words; a line for the log is printed there and not said.
+## (cl2, owner via coordinator: silence over refusal) No chat line says a reading is absent
+## or refused, and no machine text reaches the chat: a part with nothing real says nothing.
+## What such a line would have said goes to the log.
+## A handle (where to grant a permission, a pack to download on a tap) is not a refusal: it stays.
+const SILENT: PackedStringArray = ["absent", "not now", "cannot be sensed", "no line cells are loaded",
+	"no earlier figure", "history goes when a hexy links", "lines change", "lines differ"]
+static var _machine: RegEx = RegEx.create_from_string(r"(?i)figure \d+ (becomes|to) (figure )?\d+")
+
+
+static func silent(text: String) -> bool:
+	var low: String = text.to_lower()
+	for w in SILENT:
+		if low.contains(w):
+			return true
+	return _machine.search(text) != null
+
+
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
 	var said: String = plain(text.trim_prefix("Hexy · "))
+	if said != "" and silent(said):
+		said = ""
 	if said == "":
 		logged.append(text)
 		print("hexy chat log: ", text)
@@ -1392,6 +1412,8 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		bubbles.append(_greeting.duplicate(true))
 	for d: Dictionary in stream_view(now_ms):
 		var own: bool = String(d.get("kind", "")) == "me"
+		if not own and silent(String(d.get("text", ""))):
+			continue  # (cl2) silence over refusal
 		var sub: Array = (d.get("sub", []) as Array).duplicate()
 		if String(d.get("status", "")) != "":
 			sub.append(String(d.status))
@@ -1399,6 +1421,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		if not own and not bool(d.get("done", false)):
 			for label in d.get("buttons", []):
 				chips.append({"id": "drop|%s|%s" % [String(d.id), String(label)], "label": String(label), "live": true})
+		chips = chips.filter(func(c): return bool(c.get("live", false)))  # (cl2) a chip that cannot act is hidden, not dimmed
 		var bubble: Dictionary = {"id": String(d.id), "side": "me" if own else "hexy", "text": String(d.get("text", "")), "sub": sub, "chips": chips}
 		if bool(d.get("them", false)):
 			bubble["them"] = true  # (hm1) the other person's line: its own colour, the sender under it
@@ -1440,8 +1463,8 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		if asking:
 			break
 		for b: Dictionary in bubbles:
-			if String(b.id) == String(o.anchor):
-				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": o.get("gone") != true})
+			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
+				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
 	_birth_chip(bubbles)
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
 

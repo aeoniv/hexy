@@ -135,7 +135,7 @@ func _test_actions() -> void:
 	m.face_tap({"do": "ring", "ring": "room", "v": 0.56}, 9200)
 	check(m.chat_line(9200)["text"] == "Hexy · " + String(ScreenModel.STATES[4]["line"]), "05 a hop circle is no handle: it says nothing")
 	m.face_tap({"do": "me"}, 9300)
-	check(m.chat_line(9300)["text"] == "Hexy · mesh absent", "05 centre tap says what the mesh holds (%s)" % m.chat_line(9300)["text"])
+	check(not String(m.chat_line(9300)["text"]).contains("absent"), "(cl2) 05 centre tap with the mesh absent says nothing (silence over refusal) (%s)" % m.chat_line(9300)["text"])
 	var m2 = _model({"peers": []})
 	m2.face_tap({"do": "me"}, 100)
 	check(_said(m2, 100) == "Hexy · nobody near", "05 centre tap with the mesh on and nobody near")
