@@ -24,7 +24,7 @@ func swipe_mode(_p: Vector2) -> String:
 
 
 func hit_at(p: Vector2) -> Dictionary:
-	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
+	var handle_at: Vector2 = centre + Vector2(0, 170) * scale_plate
 	if Geometry.point_in_polygon(p, HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)):
 		return {"do": "rf_cast"}
 	for h in hits:
@@ -155,7 +155,7 @@ func build(v: Dictionary) -> void:
 		for j in range(pth.size() - 1):
 			line(point(146, angles[int(pth[j])]), point(146, angles[int(pth[j + 1])]), Kit.GOLD, px(Style.LINE_W))
 			tag("path")
-	var handle_at: Vector2 = centre + Vector2(170, 170) * scale_plate
+	var handle_at: Vector2 = centre + Vector2(0, 170) * scale_plate
 	var handle_shape: PackedVector2Array = HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)
 	poly(handle_shape, Style.NONE, Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))
 	tag("cast_handle")

@@ -170,15 +170,14 @@ func px(k: String) -> float:
 
 ## The square a state's face is handed, in this control's px.
 func face_square(st: int) -> Rect2:
+	# (cl1) every face, Reflect too, is the one disc (Style.disc_radius).
 	var side: float = 2.0 * inner
-	if st == 7:
-		side = minf(REFLECT_SIDE, column_w / u - REFLECT_PAD) * u
 	return Rect2(centre - Vector2(side, side) / 2.0, Vector2(side, side))
 
 
 ## True when the state's face is masked to the disc (01..06).
 static func masked(st: int) -> bool:
-	return st >= 1 and st <= 6
+	return st >= 1 and st <= 7
 
 
 func layout_scene() -> void:
@@ -186,7 +185,7 @@ func layout_scene() -> void:
 		l.position = Vector2.ZERO
 		l.size = size
 	centre = size / 2.0
-	inner = px("inner")
+	inner = Style.disc_radius(size, u)
 	content = face_square(int(model.get("state")) if model != null else 1)
 
 
@@ -303,6 +302,8 @@ func seat_at(p: Vector2) -> int:
 	if ring.is_empty():
 		return -1
 	# (cb1) On 02..07 a seat is its dot on the face ring, a FACE_SEAT_TOUCH target.
+	if model != null and int(model.get("state")) != 7:
+		return -1  # (cl1) the ring of 8 parts is on Reflect only
 	if model != null and is_face_state(int(model.get("state"))):
 		# The face's own target under p wins over a dot's square (both may reach the rim).
 		if not face_action_at(p).is_empty():
@@ -337,8 +338,7 @@ func handle_rect_at(p: Vector2) -> Rect2:
 
 ## The link under p, or -1: none on 01 (the console disables them there).
 func link_at(p: Vector2) -> int:
-	if ring.is_empty() or not _shows("parts") or model == null or int(model.get("state")) == 1:
-		return -1
+	return -1  # (cl1) the large frame is retired: its links are the face ring's on Reflect
 	return FrameGeometry.link_at((p - centre) / u, ring)
 
 
@@ -375,9 +375,7 @@ func in_face(p: Vector2) -> bool:
 	if model == null:
 		return false
 	var st: int = int(model.get("state"))
-	if st == 7:
-		return content.has_point(p)
-	return st >= 1 and st <= 6 and p.distance_to(centre) <= inner
+	return st >= 1 and st <= 7 and p.distance_to(centre) <= inner
 
 
 ## 01: the stage's strut or tip under p ({} none).
@@ -405,10 +403,7 @@ func element_rects() -> Array[Rect2]:
 	var out: Array[Rect2] = []
 	if model == null or ring.is_empty():
 		return out
-	if _shows("hours"):
-		var r: float = (float(ring["hours"]) + Kit.W_HOUR / 2.0) * u
-		out.append(Rect2(centre - Vector2(r, r), Vector2(r, r) * 2.0))
-	if model != null and is_face_state(int(model.get("state"))) and not frame.is_empty():
+	if model != null and int(model.get("state")) == 7 and not frame.is_empty():
 		var fr: float = (FrameGeometry.face_ring_radius(inner / u) + FrameGeometry.FACE_RING_DOT) * u
 		out.append(Rect2(centre - Vector2(fr, fr), Vector2(fr, fr) * 2.0))
 	if _shows("parts"):
@@ -803,7 +798,10 @@ func _creature_alpha() -> float:
 
 
 func _draw_rings() -> void:
-	if model == null or ring.is_empty() or frame.is_empty():
+	# (cl1, owner 2026-10-08 "lines crossing everywhere") the frame's rings of 12, 6 and 8
+	# lay outside the disc and under every face: no longer drawn. The ring of 8 parts and
+	# 12 links is the face ring, on Reflect only (_draw_face_ring).
+	if true:
 		return
 	rings_layer.draw_set_transform(centre, 0.0, Vector2(u, u))
 	var fv: Dictionary = frame
@@ -817,13 +815,23 @@ func _draw_rings() -> void:
 	rings_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
-## (cb1) The one ring standard over the face (02..07), the same on all six.
+## (cl1) What the frame's rings layer draws: nothing, on every state.
+func rings_plan() -> Array:
+	return []
+
+
+## (cl1) The ring of 8 parts and 12 links, relative to the centre: on Reflect only.
+func face_ring_plan() -> Array:
+	if model == null or frame.is_empty() or int(model.get("state")) != 7:
+		return []
+	return FrameGeometry.face_ring(inner / u, frame.get("seats"), frame.get("links"), u)
+
+
+## (cb1) The one ring standard over the face; (cl1) on Reflect only.
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
-	if not is_face_state(int(model.get("state"))):
-		return
-	for op: Dictionary in FrameGeometry.face_ring(inner / u, frame.get("seats"), frame.get("links"), u):
+	for op: Dictionary in face_ring_plan():
 		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
 		match String(op["op"]):
 			"circle":

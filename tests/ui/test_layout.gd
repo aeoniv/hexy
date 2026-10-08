@@ -153,14 +153,14 @@ func _live(ph: Array) -> void:
 	s.queue_free()
 	await process_frame
 
-
+## The press mark and the cancel on the top seat of 07 (cl1: the face ring is on Reflect only).
 ## The press mark and the cancel on the top seat of 02.
 func _press_and_cancel() -> void:
 	var ph: Array = PHONES[0]
 	var m = _model()
 	var s: Control = _screen(m, ph)
 	await process_frame
-	m.go(2, 0)
+	m.go(7, 0)
 	m.turn_until_ms = 0
 	s.refresh(1000)
 	var cube: Control = s.cube
