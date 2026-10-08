@@ -1,4 +1,6 @@
 extends SceneTree
+const Kit = preload("res://ui/kit.gd")
+const Ico = preload("res://ui/ico_glyph.gd")
 ## THE DIALS BAND as readings (dl1, ui/dials_band.gd with screen_model.dials_view):
 ##   arcs      each arc lit in proportion to its reading (0 to the full arc),
 ##             dashed when the phone does not hold it; a dial with none absent
@@ -149,7 +151,8 @@ func _lines() -> void:
 	check(m7.dials_view()[1]["line"] == ScreenModel.figure_line(7), "lines: 07's dials carry the same lines")
 
 
-## (hm1) The six lines as concentric rings, the readings as one faint band.
+## (sh1) The retired 64-tick dial: rim, 64 ticks (every 8th gold), the figure at the hub as the
+## icosahedron glyph (yang long gold, yin short blue, the moving line the yellow strut).
 func _rings() -> void:
 	var m = _model(_figures(), 0)
 	var dv: Array = m.dials_view()
@@ -157,28 +160,22 @@ func _rings() -> void:
 	b.size = Vector2(412, 72)
 	b.show_view(dv, 1.0, false)
 	var plan: Array = b.dial_plan(0)
+	var ticks: Array = plan.filter(func(o): return o.kind == "tick")
+	check(ticks.size() == 64 and ticks.filter(func(o): return o.color == Kit.GOLD).size() == 8, "dial: 64 ticks, every 8th gold")
 	var lines: Array = plan.filter(func(o): return o.kind == "line")
-	var k: float = b.k()
-	var radii: Array = []
-	for o in lines:
-		if not radii.has(snappedf(o.r / k, 0.01)):
-			radii.append(snappedf(o.r / k, 0.01))
-	check(radii == [9.0, 13.0, 17.0, 21.0, 25.0, 29.0], "rings: line 1 innermost, radii 9..29 of 32 (%s)" % str(radii))
-	# X = 63: six yang lines, six full rings; the moving line (tick k) orange and 1 dp wider.
-	check(lines.size() == 6 and lines.all(func(o): return o.yang and is_equal_approx(o.a1 - o.a0, TAU)), "rings: yang is a full ring")
+	check(lines.size() == 6 and lines.all(func(o): return o.yang and o.color == Ico.GOLD), "dial: X = 63 is six long gold struts at the hub")
+	check(plan.filter(func(o): return o.kind == "cord").size() == 24, "dial: the glyph's 24 cords")
 	var t: Dictionary = _figures()
 	t["X"] = 0
 	t["k"] = 2
 	var m2 = _model(t, 0)
 	b.show_view(m2.dials_view(), 1.0, false)
 	var yin: Array = b.dial_plan(0).filter(func(o): return o.kind == "line")
-	check(yin.size() == 12 and yin.all(func(o): return not o.yang and is_equal_approx(o.a1 - o.a0, PI - deg_to_rad(30.0))),
-		"rings: yin is the ring broken by two 30 degree gaps")
-	check(is_equal_approx(yin[0].a0, deg_to_rad(15.0)) and is_equal_approx(yin[1].a0, PI + deg_to_rad(15.0)), "rings: the gaps at 3 and 9 o'clock")
 	var mv: Array = yin.filter(func(o): return o.moving)
 	var still: Array = yin.filter(func(o): return not o.moving)
-	check(mv.size() == 2 and mv[0].line == 1 and mv[0].color == Band.BAR_CHANGING and is_equal_approx(mv[0].w - still[0].w, 1.0),
-		"rings: the moving line orange and 1 dp wider")
+	check(yin.size() == 6 and mv.size() == 1 and mv[0].line == 1 and mv[0].color == Ico.MOVING, "dial: the moving line is the yellow strut")
+	check(still.all(func(o): return o.color == Ico.BLUE) and still[0].a.distance_to(still[0].b) < lines[0].a.distance_to(lines[0].b), "dial: yin short and blue")
+	var k: float = b.k()
 	var reads: Array = b.dial_plan(2).filter(func(o): return o.kind == "reading")
 	var segs: Array = m2.dials_view()[2]["segments"]
 	var held: int = segs.filter(func(v): return v != null).size()
@@ -186,7 +183,7 @@ func _rings() -> void:
 		"readings: one 3 dp band on 29..32, only where a reading exists (%d of 6)" % held)
 	var none = _model(Fakes.nothing(), 0)
 	b.show_view(none.dials_view(), 1.0, false)
-	check(b.dial_plan(0).size() == 1 and b.dial_plan(0)[0].kind == "rim", "absent: nothing but the dial's thin rim (its handle)")
+	check(b.dial_plan(0).filter(func(o): return o.kind in ["line", "cord", "reading"]).is_empty(), "absent: the rim and ticks only, no figure")
 	b.free()
 
 

@@ -1,4 +1,7 @@
 extends RefCounted
+const Comb = preload("res://scripts/integration/model/comb.gd")
+## (sh1) How long a meeting holds the face after two Hexys first meet (the chat's 20 s).
+const MEETING_MS: int = 20000
 ## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
 ## eight wedges, the marks, the links, the room, the shell of one touched
 ## Hexy), the taps and the person card. Static: every function takes the host
@@ -478,6 +481,45 @@ static func view(m: Object) -> Dictionary:
 	# (ws) the roster of the act together, only while the acts together are built.
 	if not together(m).is_empty():
 		out["joined"] = joined(m, shown)
+	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
+	# blip draws it as the icosahedron glyph; the shell's centre is the pair.
+	var figs: Dictionary = peer_figures(m)
+	for mk in shown:
+		mk["figure"] = figs.get(String(mk["id"]))
+	var mine: Variant = m.tick.get("X")
+	if shell is Dictionary:
+		(shell as Dictionary)["pair"] = {"me": mine if mine is int else null, "them": figs.get(sel)}
+	# (sh1) Two Hexys meet, no tap: the first direct, linked Hexy not met yet gives
+	# the meeting -- the pair cast at the centre and the six doors suggested
+	# around it (lit = a door open here); the chat says it once.
+	# The meeting stays MEETING_MS from the first time that Hexy was seen, then the radar.
+	if sel == "":
+		var met: Dictionary = m.get_meta("met", {})
+		for mk in shown:
+			if bool(mk["direct"]) and bool(mk["linked"]):
+				var id: String = String(mk["id"])
+				if not met.has(id):
+					met[id] = m._now_ms
+					m.set_meta("met", met)
+					m.say("%s is here" % String(mk["name"]), m._now_ms)
+				if m._now_ms - int(met[id]) < MEETING_MS:
+					var doors: Array = []
+					for d in Comb.DOORS:
+						doors.append(Comb.door_cell(m, d))
+					out["meeting"] = {"id": id, "name": String(mk["name"]), "me": mine if mine is int else null,
+						"them": figs.get(id), "doors": doors}
+					break
+	return out
+
+
+## The latest figure each Hexy near sent (tick peer_histories, hx1), by id.
+static func peer_figures(m: Object) -> Dictionary:
+	var out: Dictionary = {}
+	var ph: Variant = m.tick.get("peer_histories")
+	if ph is Dictionary and (ph as Dictionary).get("peers") is Array:
+		for row in ph["peers"]:
+			if row is Dictionary and row.get("figure") is int:
+				out[String(row.get("hexy", ""))] = int(row["figure"])
 	return out
 
 
@@ -554,6 +596,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var pid: String = String(a.get("id", ""))
 			if pid == "":
 				pid = m._peer_id(String(a.get("name", "")))
+			# (sh1) a touch ends the meeting with that Hexy: the radar is back after the shell
+			var met: Dictionary = m.get_meta("met", {})
+			met[pid] = -MEETING_MS
+			m.set_meta("met", met)
 			var p: Dictionary = peer_row(m, pid)
 			if p.is_empty():
 				return {}

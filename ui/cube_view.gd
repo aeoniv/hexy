@@ -200,16 +200,17 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	gestures.set("move_px", Gestures.MOVE_PX * u)
 	_stamp += 1
 	var st: int = int(model.get("state"))
-	if st >= 2 and st <= 7:
-		face = _build(st)
-		face_state = st
-		last_face = st
+	if st >= 1 and st <= 7:
+		face = _build(face_of(st))
+		face_state = face_of(st)
+		if st != 1:
+			last_face = st
 	core_view = model.call("face_view", 1)
 	core_face.position = face_square(1).position
 	core_face.size = face_square(1).size
 	core_face.set("hour_px", px("hours"))
 	core_face.call("show_view", core_view, u)
-	core_face.visible = st == 1
+	core_face.visible = false  # (sh1) home is Live: the old core face is not drawn
 	_sync_creature()
 	animate(now)
 
@@ -265,8 +266,8 @@ func animate(now: int) -> void:
 	var tv: Dictionary = turn_now()
 	for k in ["out", "inc"]:
 		var st: int = int(tv.get(k, 0))
-		if st >= 2 and st <= 7:
-			_build(st)
+		if st >= 1 and st <= 7:
+			_build(face_of(st))
 	queue_redraw()
 	rings_layer.queue_redraw()
 	content_layer.queue_redraw()
@@ -326,7 +327,7 @@ func handle_rect_at(p: Vector2) -> Rect2:
 		return Rect2(c - Vector2(d, d) / 2.0, Vector2(d, d))
 	if model != null and face != null and in_face(p):
 		var st: int = int(model.get("state"))
-		if st >= 2 and st <= 7:
+		if st >= 1 and st <= 7:
 			var r: Rect2 = face.call("hit_rect_at", p - content.position)
 			if r.has_area():
 				return Rect2(r.position + content.position, r.size)
@@ -349,13 +350,19 @@ func _shows(k: String) -> bool:
 
 ## (cb1) One of the six faces (02..07).
 static func is_face_state(st: int) -> bool:
-	return st >= 2 and st <= 7
+	return st >= 1 and st <= 7
+
+
+## (sh1, owner D125 "6 cubic pages only", Hexy only on Live) 01 the resting
+## face IS Live: it shows 02's face, the RD humanoid leaves it.
+static func face_of(st: int) -> int:
+	return 2 if st == 1 else st
 
 
 ## (cb1) The face `by` steps along the ring from face `st` (+1 next, -1 before);
 ## from 01 (or 08): +1 the ring's last face, -1 its first.
 static func ring_step(st: int, by: int) -> int:
-	var i: int = FACE_RING.find(st)
+	var i: int = FACE_RING.find(face_of(st))
 	if i < 0:
 		return FACE_RING[FACE_RING.size() - 1] if by > 0 else FACE_RING[0]
 	return FACE_RING[posmod(i + by, FACE_RING.size())]
@@ -383,15 +390,9 @@ func face_action_at(p: Vector2) -> Dictionary:
 	if model == null:
 		return {}
 	var st: int = int(model.get("state"))
-	if st == 1:
-		# A strut or tip first; then a blip (on the hour ring, outside the disc too).
-		var c: Dictionary = core_at(p)
-		if not c.is_empty():
-			return c if String(c.get("do", "")) == "strut" else {}
-		return core_face.call("hit_at", p - core_face.position)
 	if not in_face(p):
 		return {}
-	if face != null and st >= 2 and st <= 7:
+	if face != null and st >= 1 and st <= 7:
 		return face.call("hit_at", p - content.position)
 	return {}
 
@@ -587,7 +588,7 @@ func _process(_dt: float) -> void:
 func _mode_at(r: Dictionary) -> String:
 	var o: Vector2 = r.get("origin", r["pos"])
 	var st: int = int(model.get("state"))
-	if face == null or st < 2 or st > 7 or not in_face(o):
+	if face == null or st < 1 or st > 7 or not in_face(o):
 		return "turn"
 	var local: Vector2 = o - content.position
 	var m: String = String(face.call("swipe_mode", local))
@@ -671,14 +672,6 @@ func tap(p: Vector2) -> void:
 		_emit("link", l)
 		return
 	if in_face(p):
-		if st == 1:
-			var c: Dictionary = core_at(p)
-			if String(c.get("do", "")) == "strut":
-				_emit("face", c)
-			elif c.is_empty():
-				var b: Dictionary = face_action_at(p)
-				_emit("face", b) if not b.is_empty() else _emit("raise", null)
-			return
 		var a: Dictionary = face_action_at(p)
 		if not a.is_empty():
 			_emit("face", a)
@@ -846,15 +839,15 @@ func _draw_content() -> void:
 	var tv: Dictionary = turn_now()
 	if tv.is_empty():
 		var st: int = int(model.get("state"))
-		if st >= 2 and st <= 7:
-			_face(st, [], [], true)
+		if st >= 1 and st <= 7:
+			_face(face_of(st), [], [], true)
 		return
 	var turn: Array = Array(ScreenModel.turn_basis(String(tv["dir"]), float(tv["frac"])))
 	var place: Array = ScreenModel.place_incoming(String(tv["dir"]))
 	var h: float = inner
 	var draws: Array = []
 	for pair in [[int(tv.get("out", 0)), []], [int(tv.get("inc", 0)), place]]:
-		var st2: int = int(pair[0])
+		var st2: int = face_of(int(pair[0]))
 		if st2 < 2 or st2 > 7 or not facing(pair[1], turn, h, PERSPECTIVE * u):
 			continue
 		var q: Vector3 = Vector3(0, 0, h)
@@ -902,5 +895,5 @@ func creature_square() -> Rect2:
 func _sync_creature() -> void:
 	if creature_stage == null or ring.is_empty():
 		return
-	var active: bool = model != null and int(model.get("state")) == 1
+	var active: bool = false  # (sh1) the RD humanoid left home; it stays on the Build page
 	creature_stage.call("show_in", size, creature_square(), active, canvas_scale())

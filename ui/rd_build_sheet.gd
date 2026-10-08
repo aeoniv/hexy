@@ -149,6 +149,10 @@ var btn_char_eye: Button = null
 var slider_char_tension: HSlider = null
 var lbl_char_tension: Label = null
 var slider_char_speed: HSlider = null
+## (sh1) the growth preview over the five stations
+var slider_char_growth: HSlider = null
+var lbl_char_growth: Label = null
+const GROWTH_WORDS: Array[String] = ["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"]
 var lbl_char_speed: Label = null
 
 # Connection Configuration for Joint Chain
@@ -1011,6 +1015,29 @@ func _build_character_ui() -> PanelContainer:
 	speed_box.add_child(lbl_char_speed)
 	sliders_row.add_child(speed_box)
 
+	# (sh1) The growth slider over the five stations EGG HATCHLING PUP COMPANION ELDER: a drag
+	# sets the humanoid's growth (RdBuildCharacter3D.growth, its real setter) as a PREVIEW on
+	# this page only; the phase the app lives by is growth_gates' and is not written from here.
+	var growth_box := HBoxContainer.new()
+	growth_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider_char_growth = HSlider.new()
+	slider_char_growth.min_value = 0
+	slider_char_growth.max_value = 4
+	slider_char_growth.step = 1
+	slider_char_growth.tick_count = 5
+	slider_char_growth.ticks_on_borders = true
+	slider_char_growth.value = int(character_inst.growth) if character_inst else 4
+	slider_char_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	slider_char_growth.value_changed.connect(_on_char_growth_changed)
+	growth_box.add_child(slider_char_growth)
+	lbl_char_growth = Label.new()
+	lbl_char_growth.text = GROWTH_WORDS[int(slider_char_growth.value)]
+	lbl_char_growth.custom_minimum_size = Vector2(70, 0)
+	lbl_char_growth.add_theme_font_size_override("font_size", 10)
+	lbl_char_growth.add_theme_color_override("font_color", Color(0.2, 0.9, 1.0))
+	growth_box.add_child(lbl_char_growth)
+	sliders_row.add_child(growth_box)
+
 	# 3. Layer Toggles Row
 	var toggles_row := HBoxContainer.new()
 	toggles_row.alignment = BoxContainer.ALIGNMENT_CENTER
@@ -1095,6 +1122,14 @@ func _on_char_tension_changed(val: float) -> void:
 		lbl_char_tension.text = "%.2fx" % val
 	if character_inst:
 		character_inst.tensegrity_tension = val
+
+
+func _on_char_growth_changed(val: float) -> void:
+	var g: int = clampi(int(val), 0, 4)
+	if lbl_char_growth:
+		lbl_char_growth.text = GROWTH_WORDS[g]
+	if character_inst:
+		character_inst.growth = g as RdBuildCharacter3D.Growth
 
 
 func _on_char_speed_changed(val: float) -> void:

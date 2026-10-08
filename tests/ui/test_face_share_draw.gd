@@ -3,11 +3,12 @@ extends SceneTree
 ## 232 px (412 x 840, u 1) and 180 px (360 x 740, u .874), plus the old host's larger square.
 ## The face is built from the model's own view (the tick shapes of reports/wire-a.md), and a state is
 ## reached the way a person reaches it: through the face's hits and the tap ids (hit_at -> face_tap).
-##   fresh     one empty outlined hexagon (dashed when the wallet is absent), six dim kinds, no web, no node
-##   coins     one small hexagon per coin at .23 x the honeycomb (console 6): 1, 7, 19; above 19 the exact count
-##   web       the newest entries in layers of 6, 8, 10, 12, 14 at 17..71 units (console 7); mint, pay, void
-##   kinds     solid, outlined, dim; the count cells above each kind (console 8); the chosen kind glows
-##   nodes     one per Hexy linked directly at 88 units from 30 degrees; kind, node, node sends (console 9)
+##   (sh1)     the six doors on a 7-cell honeycomb about the wallet cell (its count a reading), each door
+##             with its add-on dot and two half-rings (mine amber, theirs cyan; agreed when both are on);
+##             the 64 board around as plain ticks, every 8th gold; the kinds are pieces (circles) on the
+##             board, one changing line from my figure; a move = the arc from my figure to its becoming
+##   kinds     solid, outlined, dim; the chosen kind glows
+##   nodes     one per Hexy linked directly at .62 of the radius from 30 degrees; kind, node, node sends
 ##   transfers a line and a hexagon by the event's state (console 10)
 ##   exchange  its hexagon walks node -> centre by step; confirm / refuse and retry are handles
 ##   frame     nothing beyond the circle of radius size / 2; every hit has a tap id the model lists
@@ -75,6 +76,7 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 		m.ring = rec
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
+	tk["X"] = 9  # (sh1) the pieces stand one changing line from my figure: none without it
 	tk.merge(extra, true)
 	m.update(tk, 0)
 	m.turn_until_ms = 0
@@ -87,6 +89,7 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 func _tick(m: Object, extra: Dictionary, now: int) -> void:
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
+	tk["X"] = 9
 	tk.merge(extra, true)
 	m.update(tk, now)
 
@@ -95,12 +98,14 @@ func _face(m: Object, side: float, u: float, tag: String):
 	var f = FaceScript.new()
 	f.size = Vector2(side, side)
 	f.show_view(m.face_view(6), u)
+	_f_now = f
 	_audit(f, tag)
 	return f
 
 
 func _redraw(m: Object, f, u: float, tag: String) -> void:
 	f.show_view(m.face_view(6), u)
+	_f_now = f
 	_audit(f, tag)
 
 
@@ -118,9 +123,9 @@ func _at(side: float, units: float, deg: float) -> Vector2:
 	return Vector2(side / 2.0, side / 2.0) + Vector2(sin(a), -cos(a)) * units * side / 200.0
 
 
-func _kind_at(side: float, u: float, i: int) -> Vector2:
-	var a: float = deg_to_rad(60.0 * float(i))
-	return Vector2(side / 2.0, side / 2.0) + Vector2(sin(a), -cos(a)) * (side / 2.0 - 38.0 * u)
+var _f_now = null
+func _kind_at(_side: float, _u: float, i: int) -> Vector2:
+	return _f_now.kind_at(i)
 
 
 func _items(f, type: String) -> Array:
@@ -161,15 +166,13 @@ func _cell(f, at: Vector2, u: float) -> Dictionary:
 	return {}
 
 
-func _kind_state(f, at: Vector2, u: float) -> String:
-	var it: Dictionary = _cell(f, at, u)
-	if it.is_empty():
-		return "none"
-	if it["fill"].a < 0.01:
-		return "outline" if it["stroke"].a > 0.0 and float(it["dash"]) == 0.0 else "dashed"
-	if _same_rgb(it["fill"], Kit.HEX_SOLID):
-		return "dim"
-	return "solid" if _same_rgb(it["fill"], Color("#6bcbe1")) else "other"
+func _kind_state(f, at: Vector2, _u: float) -> String:
+	for it in _items(f, "circle"):
+		if _near(it["c"], at, 0.05) and not _same_rgb(it["color"], Kit.HEX_GLOW):
+			if bool(it["filled"]):
+				return "solid"
+			return "dim" if float(it["dash"]) > 0.0 else "outline"
+	return "none"
 
 
 ## Every item inside the disc and every hit with an id of the model, noted in `bad`.
@@ -182,6 +185,10 @@ func _audit(f, tag: String) -> void:
 		var pts: Array = []
 		var pad: float = 0.0
 		match String(it["type"]):
+			"arc":
+				if (it["c"] as Vector2).distance_to(c) + float(it["r"]) + float(it["width"]) / 2.0 > reach:
+					bad.append("%s arc" % tag)
+				continue
 			"circle":
 				var r: float = float(it["r"]) + (0.0 if bool(it["filled"]) else float(it["width"]) / 2.0)
 				if (it["c"] as Vector2).distance_to(c) + r > reach:
@@ -220,110 +227,63 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	var c: Vector2 = Vector2(side, side) / 2.0
 	var m = _model({"wallet": _wallet(0), "records": [], "peers": [], "events": []})
 	var f = _face(m, side, u, tag)
-	var rim: Array = _polys(f, 24.0, 28.0, u, Color("#79cbe3"))
-	var well: Array = _polys(f, 20.0, 24.0, u, Kit.WELL, 0.99)
-	check(rim.size() == 1 and well.size() == 1 and _near(_bbox(rim[0]).get_center(), c, 0.01) and _near(_bbox(well[0]).get_center(), c, 0.01),
-		"[%s] console 12: fresh and readable: one empty outlined hexagon, 24 x 28 CSS px, a 2 px rim, at the centre" % tag)
-	check(_polys(f, 6.0, 7.0, u, Kit.COIN).is_empty() and _items(f, "circle").is_empty() and _items(f, "line").is_empty(), "[%s] console 14: no coin, no web dot, no line, no node" % tag)
-	check(_words(f) == KINDS, "[%s] the only words are the six kinds, skill coin history figure song shot" % tag)
-	var dim: bool = true
+	var cells: Array = _items(f, "poly").filter(func(it): return it["pts"].size() == 6)
+	check(cells.size() == 7, "[%s] the six doors and the wallet: one 7-cell honeycomb (%d)" % [tag, cells.size()])
+	var centre_cell: Array = cells.filter(func(it): return _near(_bbox(it).get_center(), c, 0.05))
+	check(centre_cell.size() == 1, "[%s] the wallet cell at the centre" % tag)
+	var words: Array = _words(f)
+	check(words.slice(0, 1) == ["0"] and words.slice(1) == ["chat", "audio", "vision", "movement", "payment", "people"], "[%s] the words are the coin count and the six doors (%s)" % [tag, str(words)])
+	var ticks: Array = _items(f, "line").filter(func(it): return (it["b"] as Vector2).distance_to(c) > side / 2.0 * 0.95)
+	check(ticks.size() == 64 and ticks.filter(func(it): return _same_rgb(it["color"], Kit.GOLD)).size() == 8, "[%s] the board: 64 plain ticks, every 8th gold, no glyphs" % tag)
 	var placed: bool = true
 	for i in range(6):
-		dim = dim and _kind_state(f, _kind_at(side, u, i), u) == "dim"
-		placed = placed and f.hit_at(_kind_at(side, u, i)) == {"do": "pick", "kind": KINDS[i]}
-	check(dim and placed and f.hits.size() == 6, "[%s] six dim kinds on the ring inside the circle (CSS 38 px in), clockwise from the top, each a handle for its kind" % tag)
-	var counts: Array = _items(f, "rect")
-	check(counts.is_empty(), "[%s] nothing is held, nothing is counted" % tag)
-	var dim_fill: Color = _cell(f, _kind_at(side, u, 0), u)["fill"]
-	check(absf(dim_fill.a - 0.65 * 0.72) < 0.002, "[%s] a dim kind is the cell at .72 opacity" % tag)
-	# A wallet that cannot be read is absent: the same cell, dashed.
+		placed = placed and f.hit_at(f.kind_at(i)) == {"do": "pick", "kind": KINDS[i]}
+	check(placed and f.hits.size() == 12, "[%s] six kinds as pieces on the board and six door cells, each a handle" % tag)
+	var m0 = _model({"X": null, "wallet": _wallet(0)})
+	var f0 = _face(m0, side, u, tag)
+	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
+	_f_now = f
+	var door_hit: Array = f.hits.filter(func(h): return h.action.do == "door" and int(h.action.i) == 1)
+	if not door_hit.is_empty():
+		m.face_tap(door_hit[0].action, 5)
+		f.show_view(m.face_view(6), u)
+	check(not door_hit.is_empty() and m.face_view(6)["door_open"] == 1 and _words(f).has("audio") and f.hit_at(c) == {"do": "door", "i": -1}, "[%s] a door cell opens its frame; its centre closes it" % tag)
+	m.face_tap({"do": "door", "i": -1}, 6)
+	_f_now = f
+	check(_items(f, "rect").is_empty(), "[%s] no rectangles" % tag)
 	var m2 = _model({"wallet": null})
 	var f2 = _face(m2, side, u, tag)
-	var dashed: Array = _items(f2, "poly").filter(func(it): return float(it["dash"]) > 0.0 and _near(_bbox(it).get_center(), c, 0.01))
-	check(dashed.size() == 1 and dashed[0]["fill"].a == 0.0 and _polys(f2, 24.0, 28.0, u, Color("#79cbe3")).is_empty(), "[%s] no readable wallet: the empty cell is dashed, nothing inside" % tag)
+	var dashed: Array = _items(f2, "poly").filter(func(it): return float(it["dash"]) > 0.0 and _near(_bbox(it).get_center(), c, 0.05))
+	check(dashed.size() == 1 and dashed[0]["fill"].a == 0.0, "[%s] no readable wallet: the wallet cell is dashed, nothing inside" % tag)
 
 
 func _coins(side: float, u: float, tag: String) -> void:
 	var c: Vector2 = Vector2(side, side) / 2.0
-	for n in [1, 3, 7, 19]:
-		var m = _model({"wallet": _wallet(n)})
-		var f = _face(m, side, u, tag)
-		var cells: Array = _polys(f, 6.0, 7.0, u, Kit.COIN)
-		var ok: bool = cells.size() == n
-		for k in COIN_AT:
-			if k < n and k < cells.size():
-				ok = ok and _near(_bbox(cells[k]).get_center(), c + (COIN_AT[k] as Vector2) * u, 0.02 * u + 0.01)
-		check(ok, "[%s] console 6: %d coins are %d small hexagons at .23 x the honeycomb about the centre" % [tag, n, n])
-		var named: Array = _words(f).filter(func(w): return not String(w).is_valid_int())
-		var centre_words: Array = _items(f, "text").filter(func(it): return (it["rect"] as Rect2).get_center().distance_to(c) < side * 0.1)
-		check(named == KINDS and centre_words.is_empty() and _polys(f, 24.0, 28.0, u, Color("#79cbe3")).is_empty(), "[%s] up to 19 coins nothing is printed at the centre and the empty cell is gone" % tag)
-	for n in [20, 1000000]:
+	for n in [1, 19, 1000000]:
 		var m = _model({"wallet": _wallet(n)})
 		var f = _face(m, side, u, tag)
 		var printed: Array = _items(f, "text").filter(func(it): return it["text"] == str(n) and (it["rect"] as Rect2).get_center().distance_to(c) < side * 0.1)
-		var white: Array = printed.filter(func(it): return _same_rgb(it["color"], Color.WHITE))
-		check(_polys(f, 6.0, 7.0, u, Kit.COIN).size() == 19 and printed.size() == 2 and white.size() == 1 and absf((white[0]["rect"] as Rect2).get_center().x - c.x) < 0.01,
-			"[%s] console 6: %d coins: the full 19 cells and the exact count printed at the centre" % [tag, n])
+		check(printed.size() == 1, "[%s] %d coins: the exact count read in the wallet cell" % [tag, n])
 
 
+## (sh1) The doors' halves and the board's move.
 func _web(side: float, u: float, tag: String) -> void:
-	var c: Vector2 = Vector2(side, side) / 2.0
-	var uu: float = side / 200.0
-	var m = _model({"wallet": _wallet(40, _chain(40))})
+	var addons: Array = [{"id": "ixvoice", "source": "sound", "on": true, "missing": [], "why": null},
+		{"id": "ixvoice", "source": "sound", "on": false, "offer": true, "missing": [], "why": null},
+		{"id": "hexy_sight", "source": "sight", "on": true, "missing": [], "why": null}]
+	var m = _model({"wallet": _wallet(2), "addons": addons, "X": 9, "becoming": 13})
+	var v: Dictionary = m.face_view(6)
+	var doors: Array = v["doors"]
+	check(doors[1]["mine"] and doors[1]["theirs"] and doors[1]["agreed"] and doors[1]["addons"].has("ixvoice"), "[%s] audio: mine on, theirs offered: agreed; its add-on read from the tick" % tag)
+	check(doors[2]["mine"] and not doors[2]["theirs"] and not doors[2]["agreed"], "[%s] vision: mine only, not agreed" % tag)
 	var f = _face(m, side, u, tag)
-	var dots: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 2.0 * uu) < 0.01)
-	check(dots.size() == 40, "[%s] console 7: forty entries are forty dots" % tag)
-	var layers: Array = [6, 8, 10, 12, 14]
-	var radii: Array = [17.0, 29.0, 42.0, 56.0, 71.0]
-	var ok: bool = dots.size() == 40
-	var nondecreasing: bool = true
-	var last: float = 0.0
-	for i in range(mini(40, dots.size())):
-		var layer: int = 0
-		var slot: int = i
-		while layer < 4 and slot >= layers[layer]:
-			slot -= layers[layer]
-			layer += 1
-		var want: Vector2 = _at(side, radii[layer], float(layer) * 11.0 + float(slot) * 360.0 / float(layers[layer]))
-		ok = ok and _near(dots[i]["c"], want, 0.02 * uu + 0.01)
-		var r: float = (dots[i]["c"] as Vector2).distance_to(c)
-		nondecreasing = nondecreasing and r >= last - 0.01
-		last = r
-	check(ok, "[%s] console 7: entries are placed by their walk ordinal alone, layers of 6, 8, 10, 12, 14 at 17, 29, 42, 56, 71 units, each layer 11 degrees on" % tag)
-	check(absf((dots[0]["c"] as Vector2).distance_to(c) - 17.0 * uu) < 0.01 and absf((dots[39]["c"] as Vector2).distance_to(c) - 71.0 * uu) < 0.01 and nondecreasing,
-		"[%s] console 7: the first is 17 units out, the 40th 71, and the radius never decreases with the ordinal" % tag)
-	var gap: float = INF
-	for i in range(dots.size()):
-		for j in range(i + 1, dots.size()):
-			gap = minf(gap, (dots[i]["c"] as Vector2).distance_to(dots[j]["c"]))
-	check(gap / uu > 8.0, "[%s] console 7 / polish 13: no two dots closer than 8 units (%.1f)" % [tag, gap / uu])
-	var parents: Array = _items(f, "line").filter(func(it): return it["color"].a < 0.2)
-	check(parents.size() == 77, "[%s] each entry has a line to each parent held: 1 + 38 x 2 = 77 (%d)" % [tag, parents.size()])
-	var m2 = _model({"wallet": _wallet(40, _chain(40, "other"))})
-	var f2 = _face(m2, side, u, tag)
-	var dots2: Array = _items(f2, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 2.0 * uu) < 0.01)
-	var same: bool = dots2.size() == 40
-	for i in range(mini(40, dots2.size())):
-		same = same and _near(dots2[i]["c"], dots[i]["c"], 0.001)
-	check(same, "[%s] console 7: new ids give the same layout" % tag)
-	# A payment has a dark inside; a void one is hollow and gold-rimmed.
-	var entries: Array = [{"id": "a", "kind": "mint", "parents": ["", ""], "void": false}, {"id": "b", "kind": "mint", "parents": ["a", ""], "void": false},
-		{"id": "p", "kind": "pay", "parents": ["b", "a"], "void": false}, {"id": "v", "kind": "pay", "parents": ["p", "b"], "void": true}]
-	var m3 = _model({"wallet": _wallet(2, entries)})
-	var f3 = _face(m3, side, u, tag)
-	var pos: Array = []
-	for i in range(4):
-		pos.append(_at(side, 17.0, float(i) * 60.0))
-	var circles: Array = _items(f3, "circle")
-	var at_pos: Callable = func(i: int) -> Array: return circles.filter(func(it): return (it["c"] as Vector2).distance_to(pos[i]) < 0.02 * uu + 0.01)
-	var a_: Array = at_pos.call(0)
-	var p_: Array = at_pos.call(2)
-	var v_: Array = at_pos.call(3)
-	check(a_.size() == 1 and a_[0]["filled"] and _same_rgb(a_[0]["color"], Color("#8bdccb")), "[%s] a mint is a filled dot" % tag)
-	check(p_.size() == 2 and p_[0]["filled"] and _same_rgb(p_[0]["color"], Color("#102d35")) and not p_[1]["filled"] and _same_rgb(p_[1]["color"], Color("#8bdccb")),
-		"[%s] a payment is a dark dot with a rim" % tag)
-	check(v_.size() == 1 and not v_[0]["filled"] and _same_rgb(v_[0]["color"], Color("#caa978")), "[%s] console 10: a void payment is hollow, gold-rimmed: drawn void" % tag)
-	check(_items(f3, "line").filter(func(it): return it["color"].a < 0.2).size() == 1 + 2 + 2, "[%s] and joined to the parents held (1 + 2 + 2 lines)" % tag)
+	var amber: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Color("#e8a33a")) and it["color"].a > 0.9)
+	var cyan: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Color("#58c4f2")) and it["color"].a > 0.9)
+	var mine_n: int = doors.filter(func(d): return d["mine"]).size()
+	var theirs_n: int = doors.filter(func(d): return d["theirs"]).size()
+	check(mine_n >= 2 and theirs_n == 1 and amber.size() == mine_n and cyan.size() == theirs_n, "[%s] one bright half per door on: mine %d, theirs %d" % [tag, mine_n, theirs_n])
+	var moves: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Kit.GOLD))
+	check(moves.size() == 1, "[%s] a move: the gold arc from my figure to its becoming on the board" % tag)
 
 
 func _kinds(side: float, u: float, tag: String) -> void:
@@ -336,31 +296,14 @@ func _kinds(side: float, u: float, tag: String) -> void:
 	for i in range(6):
 		got.append(_kind_state(f, _kind_at(side, u, i), u))
 	check(got == want, "[%s] console 8: a skill held with a Hexy linked directly is solid; a coin and the hours held but not by hand outlined; a figure, a song, a shot dim (%s)" % [tag, str(got)])
-	# The count cells above each kind: 2 x 2.5 CSS px, rows of eight, -25 px above its centre.
-	var boxes: Array = _items(f, "rect")
-	var ok: bool = boxes.size() == 3 + 3 + 5
-	var n_at: Array = [3, 3, 5]
-	var k: int = 0
-	for i in range(3):
-		for j in range(n_at[i]):
-			var want_at: Vector2 = _kind_at(side, u, i) + Vector2((float(j % 8) - 3.5) * 3.0, -25.0 - floorf(float(j) / 8.0) * 3.0) * u
-			ok = ok and k < boxes.size() and _near((boxes[k]["rect"] as Rect2).get_center(), want_at, 0.01) and absf((boxes[k]["rect"] as Rect2).size.x - 2.0 * u) < 0.01 \
-				and absf((boxes[k]["rect"] as Rect2).size.y - 2.5 * u) < 0.01
-			k += 1
-	check(ok, "[%s] console 8: three skills, three coins, five hours are 3 + 3 + 5 cells of 2 x 2.5 px; three sit at x = -10.5, -7.5, -4.5 above the kind" % tag)
-	_tick(m, {"records": [], "wallet": _wallet(3, [], 20), "peers": [_peer("p1", 0, 1)], "events": []}, 10)
-	_redraw(m, f, u, tag)
-	var number: Array = _items(f, "text").filter(func(it): return it["text"] == "20")
-	check(number.size() == 1 and absf((number[0]["rect"] as Rect2).get_center().x - _kind_at(side, u, 2).x) < 0.01 and _items(f, "rect").size() == 3,
-		"[%s] more than sixteen of a kind: the exact number takes the place of the cells (20 hours; the 3 coins still count in cells)" % tag)
 	# Choosing a kind, by touching it.
 	_tick(m, extra, 20)
 	_redraw(m, f, u, tag)
-	var glow: Array = _items(f, "poly").filter(func(it): return it["fill"].a == 0.0 and _same_rgb(it["stroke"], Kit.HEX_GLOW))
+	var glow: Array = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW))
 	check(glow.is_empty(), "[%s] no kind is chosen: no glow" % tag)
 	_press(m, f, _kind_at(side, u, 0), 30, u, tag)
-	glow = _items(f, "poly").filter(func(it): return it["fill"].a == 0.0 and _same_rgb(it["stroke"], Kit.HEX_GLOW))
-	check(m.face_view(6)["chosen"] == "skill" and glow.size() == 1 and _near(_bbox(glow[0]).get_center(), _kind_at(side, u, 0), 0.05)
+	glow = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW))
+	check(m.face_view(6)["chosen"] == "skill" and glow.size() == 1 and _near(glow[0]["c"], _kind_at(side, u, 0), 0.05)
 		and m.chat_line(30)["text"] == "Hexy · choose a linked Hexy for a", "[%s] touching the skill chooses it: it glows and the chat says to choose a Hexy" % tag)
 	_press(m, f, _kind_at(side, u, 1), 40, u, tag)
 	check(m.chat_line(40)["text"] == "Hexy · a coin pays only for a skill" and m.face_view(6)["chosen"] == "", "[%s] the coin cannot go by hand: the chat says why and nothing is chosen" % tag)
@@ -375,18 +318,16 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	var m = _model(extra, rec)
 	var f = _face(m, side, u, tag)
 	var nodes: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
-	check(nodes.size() == 1 and _near(nodes[0]["c"], _at(side, 88.0, 30.0), 0.01) and _near(nodes[0]["c"], Vector2(side, side) / 2.0 + Vector2(44.0, -76.21) * uu, 0.1),
-		"[%s] cut map 06.8: one Hexy linked directly is one node at (44, -76.2) units" % tag)
-	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 7, "[%s] the node is a handle for its Hexy (seven handles: six kinds and the node)" % tag)
+	check(nodes.size() == 1 and _near(nodes[0]["c"], f.node_at(0, 1), 0.01), "[%s] one Hexy linked directly is one node" % tag)
+	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 13, "[%s] the node is a handle for its Hexy (13 handles: six kinds, six doors and the node)" % tag)
 	var m3 = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 1, 1), _peer("p3", 2, 1), _peer("p4", 3, 2)], "wallet": _wallet(0)})
 	var f3 = _face(m3, side, u, tag)
 	var three: Array = _items(f3, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
-	var want: Array = [_at(side, 88.0, 30.0), _at(side, 88.0, 150.0), _at(side, 88.0, 270.0)]
 	var ok: bool = three.size() == 3
 	for i in range(mini(3, three.size())):
-		ok = ok and _near(three[i]["c"], want[i], 0.01)
-	check(ok and _near(want[1], Vector2(side, side) / 2.0 + Vector2(44.0, 76.21) * uu, 0.1) and _near(want[2], Vector2(side, side) / 2.0 + Vector2(-88.0, 0.0) * uu, 0.01),
-		"[%s] cut map 06.8: three Hexys linked directly sit at (44,-76.2), (44, 76.2), (-88, 0) units; one heard through another has no node" % tag)
+		ok = ok and _near(three[i]["c"], f3.node_at(i, 3), 0.01)
+	check(ok, "[%s] three Hexys linked directly are three nodes; one heard through another has none" % tag)
+	_f_now = f
 	# A kind, then its node twice: the person's path through the face.
 	_press(m, f, _kind_at(side, u, 0), 100, u, tag)
 	check(m.face_view(6)["chosen"] == "skill" and rec.calls.is_empty(), "[%s] console 9: the skill is chosen; nothing is sent" % tag)
@@ -419,10 +360,10 @@ func _line_to(f, a: Vector2, b: Vector2) -> Array:
 
 func _transfers(side: float, u: float, tag: String) -> void:
 	var c: Vector2 = Vector2(side, side) / 2.0
-	var node: Vector2 = _at(side, 88.0, 30.0)
 	var base: Dictionary = {"records": [{"name": "wave"}], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)]}
 	var m = _model(base)
 	var f = _face(m, side, u, tag)
+	var node: Vector2 = f.node_at(0, 1)
 	check(_flights(f, u).is_empty() and _line_to(f, c, node).is_empty(), "[%s] nothing sent: no line to the node, no hexagon" % tag)
 	var cases: Array = [["pending", true, 0.9, 1.0], ["delivered", false, 1.0, 1.0], ["kept", false, 1.0, 1.0], ["failed", true, 0.5, 0.72], ["refused", true, 0.5, 0.72]]
 	for cs in cases:
@@ -462,7 +403,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	var base: Dictionary = {"records": [], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)], "events": []}
 	var m = _model(base, rec)
 	var f = _face(m, side, u, tag)
-	var dir: Vector2 = (_at(side, 88.0, 30.0) - c).normalized()
+	var node_at: Vector2 = f.node_at(0, 1)
 	var steps: Array = [["confirm", false, null, 0.9], ["receive", false, null, 0.75], ["staged", false, null, 0.6], ["restore", false, null, 0.45], ["done", true, null, 0.3], ["failed", true, "link lost", 0.5]]
 	var walked: bool = true
 	var last: float = INF
@@ -472,7 +413,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 		_tick(m, e, 10)
 		_redraw(m, f, u, tag)
 		var fl: Array = _flights(f, u)
-		var want: Vector2 = c + dir * float(st[3]) * 88.0 * uu
+		var want: Vector2 = c + (node_at - c) * float(st[3])
 		var ok: bool = fl.size() == 1 and _near(_bbox(fl[0]).get_center(), want, 0.05)
 		walked = walked and ok
 		if st[0] != "failed":
@@ -491,7 +432,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1 and ids2.count("door") == 6
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()
@@ -504,7 +445,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	_press(m, f, confirm_at, 110, u, tag)
 	_press(m, f, refuse_at, 120, u, tag)
 	check(rec.calls == [["skill_confirm", {}], ["skill_refuse", {}]], "[%s] touching them is skill_confirm and skill_refuse" % tag)
-	check(f.hit_at(_kind_at(side, u, 0)).get("do") != "pick" and f.hit_at(_at(side, 88.0, 30.0)).get("do") != "to", "[%s] while it waits the kinds and the node beneath cannot be touched" % tag)
+	check(f.hit_at(_kind_at(side, u, 0)).get("do") != "pick" and f.hit_at(node_at).get("do") != "to", "[%s] while it waits the kinds and the node beneath cannot be touched" % tag)
 	var e2: Dictionary = base.duplicate()
 	e2["exchange"] = {"peer": "p1", "name": "x", "step": "failed", "done": true, "reason": "link lost", "tx": "t", "started_ms": 1}
 	_tick(m, e2, 200)
@@ -518,7 +459,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	_redraw(m, f, u, tag)
 	check(_flights(f, u).is_empty() and f.hits.size() == 2, "[%s] the exchange's Hexy is no node now: no hexagon is drawn, the two handles remain" % tag)
 	# Only these words ever appear.
-	var allowed: Array = KINDS + ["confirm", "refuse", "retry"]
+	var allowed: Array = KINDS + ["confirm", "refuse", "retry", "chat", "audio", "vision", "movement", "payment", "people"]
 	var stray: Array = _words(f).filter(func(w): return not allowed.has(w) and not String(w).is_valid_int())
 	check(stray.is_empty(), "[%s] no word but the kinds, the handles and a count (%s)" % [tag, str(stray)])
 

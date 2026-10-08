@@ -318,9 +318,24 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 		var f: Variant = bits(dict(peer).get("figure"))
 		if f != null:
 			peer_figures.append(int(f))
-	return {"markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
+	# (sh1) reached = the becoming of the cast (the judgement's moving lines), not
+	# A XOR B; the path A -> reached runs by those moving lines (Graph.path). The
+	# A != B mask stays as the changing mask.
+	var chg: Dictionary = change(x, h)
+	var becoming: Variant = bits(m.tick.get("becoming"))
+	if not chg.is_empty() and becoming != null:
+		chg["reached"] = int(becoming)
+		var mv: Variant = m.tick.get("moving")
+		chg["path"] = Graph.path(int(x), int(mv)) if mv is int else [int(x), int(becoming)]
+	# (sh1) the three casts: of me by shake (the cast), of the pair by meeting (my
+	# figure and the first Hexy near's), of the day by time (the hour's figure).
+	var casts: Array = [
+		{"kind": "me", "a": cast.get("figure") if cast.get("figure") != null else x},
+		{"kind": "pair", "a": x, "b": peer_figures[0] if not peer_figures.is_empty() else null},
+		{"kind": "day", "a": h}]
+	return {"casts": casts, "markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
 		"periods": today, "present": present, "forecast": forecast, "score": score_fraction,
-		"heading": heading, "angles": angles, "change": change(x, h), "previous": previous_x,
+		"heading": heading, "angles": angles, "change": chg, "previous": previous_x,
 		"move_age": age, "move_opacity": move_opacity(int(age)) if age != null else 0.0, "cast": cast.duplicate(true),
 		"cast_step": cast_step(started, m._now_ms), "reflect_dials": dials, "dial_figures": df.duplicate(true),
 		"dial": m.get_meta("reflect_dial") if m.has_meta("reflect_dial") else null, "frame_rings": false,

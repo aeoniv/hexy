@@ -56,11 +56,11 @@ func _test_absent() -> void:
 	_at(m, n)
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
-	var hexes: Array = f.get("items").filter(func(it): return it.type == "hex")
-	check(hexes.size() == 7 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
-		"absent 04: six dim sources and centre; absent sentence stays in model")
+	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
+	check(cells.size() == 19 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
+		"absent 04 (sh1): the 19-cell honeycomb; absent sentence stays in model")
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("chip") == 6 and acts.has("teach_allow"), "absent 04: six source explanations and Allow all")
+	check(acts.count("chip") >= 6 and acts.has("teach_allow"), "absent 04: input cells explain their sense, the centre is Allow all")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)

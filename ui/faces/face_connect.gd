@@ -30,6 +30,8 @@ extends "res://ui/face.gd"
 
 const Frame = preload("res://ui/frame_geometry.gd")
 const Hex = preload("res://ui/hex_handle.gd")
+const Ico = preload("res://ui/ico_glyph.gd")
+const HexGrid = preload("res://ui/hex_grid.gd")
 
 ## (ds1) The radar's constants and its shared strokes live once in ui/radar_draw.gd (01 draws it too).
 const Radar = preload("res://ui/radar_draw.gd")
@@ -65,27 +67,28 @@ func _hair(color: Color, units: float, opacity: float = 1.0) -> Dictionary:
 ## One cell of the honeycomb, 40 x 46 CSS px about `at`: "solid" (the app can do it now), "dim" (it cannot),
 ## "outline" (a handle that is only a place) or "dashed" (absent), with at most one word. Returns the box.
 func hex_cell(at: Vector2, state: String, word: String = "") -> Rect2:
-	var w: float = px(Hex.CELL.x)
-	var h: float = px(Hex.CELL.y)
+	# (sh1) a regular flat-top hexagon of the one honeycomb (ui/hex_grid.gd), side 23 CSS px
+	var sd: float = px(Hex.CELL.y / 2.0)
+	var pts: PackedVector2Array = HexGrid.hexagon(at, sd)
 	var rim: float = px(Kit.W_HEX)
 	var ink: Color = Kit.HEX_TEXT_DARK
 	match state:
 		"solid":
-			poly(Hex.shape(at, w, h), SOLID)
+			poly(pts, SOLID)
 		"dim":
-			poly(Hex.shape(at, w, h), Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
+			poly(pts, Color(Kit.HEX_SOLID, Kit.HEX_SOLID.a * Kit.HEX_DIM_OPACITY))
 			ink = Color(Kit.HEX_TEXT_DARK, Kit.HEX_DIM_OPACITY)
 		"outline":
-			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim)
 			ink = Kit.HEX_TEXT
 		_:
-			poly(Hex.shape(at, w, h, rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
+			poly(HexGrid.hexagon(at, sd - rim / 2.0), Color(0, 0, 0, 0), Kit.ACCENT, rim, px(4.0), px(3.0))
 			ink = Kit.HEX_TEXT
 	if word != "":
 		var fs: int = fpx(8.0)
 		var fo: Font = Kit.bold()
 		label(Vector2(at.x, at.y + (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), word, fs, ink, true, fo)
-	return Rect2(at - Vector2(w, h) / 2.0, Vector2(w, h))
+	return Rect2(at - Vector2(sd, sd * sqrt(3.0) / 2.0), Vector2(sd * 2.0, sd * sqrt(3.0)))
 
 
 ## A cell that is touched: its box is its hit.
@@ -159,6 +162,10 @@ func build(v: Dictionary) -> void:
 		for id in v["joined"]:
 			if at.has(String(id)):
 				_wish_hex(at[String(id)] + Vector2(0.0, -(MARK_UNITS + 5.0) * uu), true)
+	var meeting: Variant = v.get("meeting")
+	if meeting is Dictionary:
+		_meeting(meeting)
+		return
 	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
 	hex_handle(c, "dashed" if dashed else "outline", "", {"do": "allow"} if bool(v.get("allow", false)) else {"do": "me"})
 	var hw: Variant = v.get("heading_wedge")
@@ -187,6 +194,9 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
 	Radar.mark(self, p, light, bool(mk["hollow"]))
+	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
+	if mk.get("figure") is int:
+		Ico.add_to(self, p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 5.0 * uu, Ico.lines_of(int(mk["figure"])))
 	hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
 
 
@@ -222,7 +232,12 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 		if String(cell["act"]) == "match":
 			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
-	circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
+	var pair: Variant = shell.get("pair")
+	if pair is Dictionary and (pair as Dictionary).get("me") is int and (pair as Dictionary).get("them") is int:
+		# (sh1) the pair: one icosahedron, struts coloured by pair state (amber me, cyan them)
+		Ico.add_to(self, _ctr(), px(14.0), Ico.lines_of(int(pair["me"])), Ico.pair_colors(int(pair["me"]), int(pair["them"])))
+	else:
+		circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
 
 ## Edges read the Sun figure distance; the two small kit hexagons read wishes.
 func _match_marks(at: Vector2, value: Variant) -> void:
@@ -252,3 +267,29 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 		match String(op.op):
 			"fill": poly(op.pts, op.color)
 			"rim": poly(op.pts, Color(0, 0, 0, 0), op.color, op.width, op.dash, op.gap)
+
+
+## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one icosahedron,
+## struts by pair state) and the six doors suggested around it on the 7-cell
+## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
+func _meeting(mt: Dictionary) -> void:
+	var c: Vector2 = _ctr()
+	var s: float = HexGrid.side_to_touch(hop_radius(0) * _uu(), 1)
+	var doors: Array = mt.get("doors", [])
+	for cell: Dictionary in HexGrid.cells(1, s):
+		var at: Vector2 = c + Vector2(cell["at"])
+		var pts: PackedVector2Array = HexGrid.hexagon(at, s)
+		if int(cell["ring"]) == 0:
+			poly(pts, Color(Kit.ACCENT, 0.12), Kit.GOLD, px(1.0))
+			if mt.get("me") is int and mt.get("them") is int:
+				Ico.add_to(self, at, s * 0.55, Ico.lines_of(int(mt["me"])), Ico.pair_colors(int(mt["me"]), int(mt["them"])))
+			elif mt.get("me") is int:
+				Ico.add_to(self, at, s * 0.55, Ico.lines_of(int(mt["me"])))
+			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "peer", "id": String(mt["id"]), "name": String(mt["name"])})
+			continue
+		var d: Dictionary = doors[int(cell["i"])] if int(cell["i"]) < doors.size() else {}
+		var lit: bool = bool(d.get("lit", false))
+		poly(pts, Color(Kit.ACCENT, 0.18) if lit else Color(0, 0, 0, 0), Kit.ACCENT if lit else Color(STROKE, 0.45), px(1.0 if lit else 0.6))
+		var fs: int = maxi(6, int(s * 0.3))
+		label(at + Vector2(0, fs * 0.35), String(d.get("name", "")), fs, Kit.INK if lit else Kit.MUTED, true)
+		hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "peer", "id": String(mt["id"]), "name": String(mt["name"])})

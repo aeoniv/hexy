@@ -121,7 +121,7 @@ func _case(phone: Vector2, key: String) -> void:
 				for p: Vector2 in [r.position, r.end, Vector2(r.position.x,r.end.y), Vector2(r.end.x,r.position.y)]:
 					inside = inside and centre.distance_to(p) <= bound
 	check(text_free and inside, "%s %s: no text, every primitive inside wheel including stroke" % [phone,key])
-	check(counts.get("cell") == 64 and counts.get("seat") == 8 and counts.get("vote") == 8
+	check(counts.get("trigram") == 36 and not counts.has("cell") and counts.get("seat") == 8 and counts.get("vote") == 8
 		and counts.get("period") == 12 and counts.get("forecast") == 12 and counts.get("tick") == 64
 		and counts.get("diameter") == 32 and counts.get("ring") == 4 and counts.get("seat_link") == 12,
 		"%s %s: all plate counts" % [phone,key])
@@ -131,8 +131,9 @@ func _case(phone: Vector2, key: String) -> void:
 		legal = legal and Reflect.TAPS.has(h.action.do) and Rect2(Vector2.ZERO, f.size).encloses(h.rect)
 	var handle_at: Vector2 = centre + Vector2(170, 170) * f.size.x / 388.0
 	var centre_hit: Dictionary = f.hit_at(centre)
-	check(legal and f.hit_at(handle_at).get("do") == "rf_cast" and centre_hit.get("do") == "rf_read"
-		and centre_hit.get("kind") == "cell" and f.swipe_mode(centre) == "", "%s %s: hex casts; matrix centre reads nearest cell" % [phone,key])
+	var any_cast: bool = (v.get("casts", []) as Array).any(func(c): return c.get("a") != null)
+	check(legal and f.hit_at(handle_at).get("do") == "rf_cast" and (not any_cast or (centre_hit.get("do") == "rf_read"
+		and centre_hit.get("kind") == "cell")) and f.swipe_mode(centre) == "", "%s %s: hex casts; the centre reads the nearest of the three casts" % [phone,key])
 	var positions: bool = true
 	for it: Dictionary in items:
 		if it.mark in ["period", "forecast", "seat"]:
@@ -164,15 +165,12 @@ func _case(phone: Vector2, key: String) -> void:
 		m.update(m.tick, 3450)
 		check(int(m.face_view(7).cast_step) == 8, "%s cast: tick advances to move lines at +2450" % phone)
 		f.show_view(m.face_view(7), phone.x/412.0)
-		check(f.items.filter(func(it): return it.mark == "cast_move").size() == 2, "%s cast: two move lines drawn at +2450" % phone)
+		check(f.items.filter(func(it): return it.mark == "cast_move").size() == 1, "%s cast: the move drawn on the wheel at +2450 (no grid)" % phone)
 	if key == "pair":
 		var needle: Dictionary = items.filter(func(it): return it.mark == "needle")[0]
-		var x_cell: Vector2 = centre + Face.matrix_point(v.X.bits) * f.size.x / 388.0
-		var h_cell: Vector2 = centre + Face.matrix_point(v.H.bits) * f.size.x / 388.0
-		var lit_at_x: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(x_cell) < 0.001 and it.fill == Color("d5f5ff"))
-		var lit_at_h: bool = items.any(func(it): return it.mark == "cell" and it.rect.get_center().distance_to(h_cell) < 0.001 and it.fill == Color("d5f5ff"))
+		var casts_drawn: int = items.filter(func(it): return it.mark == "cast_line").size()
 		check((needle.b-centre).distance_to(Geometry.polar(150.9*f.size.x/388,45)) < 0.001 and counts.get("move",0) == 0
-			and lit_at_x and lit_at_h and counts.get("hour_cell", 0) == 1, "%s pair: X and hour cells are lit without an unearned move" % phone)
+			and casts_drawn >= 18 and counts.get("hour_cell", 0) == 1, "%s pair: the three casts and the hour drawn without an unearned move" % phone)
 	if key == "birth":
 		check(counts.get("marker") == 4 and counts.get("distance") == 1, "%s birth: supplied birth/design and dial arc" % phone)
 	# Same model and face: no case may leak into the next fresh install.
@@ -214,7 +212,8 @@ func _move_draw(phone: Vector2) -> void:
 		var moves: Array = f.items.filter(func(it): return it.mark in ["move", "move_dot"])
 		check(moves.is_empty() if age == 60000 else moves.size() == 2 and moves.all(func(it): return is_equal_approx(it.color.a, 1.0 if age == 0 else 0.5)), "planned line and dot opacity at %d ms %s" % [age, phone])
 		if age == 0:
-			check(moves[0].a.distance_to(f.centre + Face.matrix_point(5) * f.scale_plate) < 0.001 and moves[0].b.distance_to(f.centre + Face.matrix_point(9) * f.scale_plate) < 0.001, "drawn move joins predecessor to X %s" % phone)
+			var angles: Array = m.face_view(7).angles
+			check(moves[0].a.distance_to(f.point(143, angles[5])) < 0.001 and moves[0].b.distance_to(f.point(143, angles[9])) < 0.001, "drawn move joins predecessor to X on the wheel (no grid) %s" % phone)
 	# Forecast periods have expanded touch targets: a north marker overlaps one.
 	m.update({"X": 35}, 62000)
 	f.show_view(m.face_view(7), phone.x / 412.0)

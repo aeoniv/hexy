@@ -133,9 +133,9 @@ func _test_absent() -> void:
 	var f: Control = cube.get("face")
 	var words: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
 	words.sort()
-	var kinds: Array = ["skill", "coin", "history", "figure", "song", "shot"]
+	var kinds: Array = ["chat", "audio", "vision", "movement", "payment", "people"]
 	kinds.sort()
-	check(words == kinds, "absent 06 draws the six kind words and nothing else (%s)" % str(words))
+	check(words == kinds, "absent 06 (sh1) draws the six door words and nothing else (%s)" % str(words))
 	var v: Dictionary = m.face_view(6)
 	var st: Dictionary = _kind_states(m)
 	check(v["wallet"] == null and v["coins"] == null and (v["web"] as Array).is_empty() and (v["nodes"] as Array).is_empty() and (v["transfers"] as Array).is_empty()
@@ -195,15 +195,6 @@ func _test_coins_web() -> void:
 	check(Share.coins(20) == {"count": 20, "cells": 19, "overflow": true} and Share.coins(1000000) == {"count": 1000000, "cells": 19, "overflow": true},
 		"console 6: above 19 the full 19 cells and the exact count")
 	check(Share.coins(-4) == {"count": 0, "cells": 0, "overflow": false}, "a balance below zero reads as none")
-	# The web's places: layers of 6, 8, 10, 12, 14 at 17, 29, 42, 56, 71.
-	var w0: Dictionary = Share.web_place(0)
-	var w5: Dictionary = Share.web_place(5)
-	var w6: Dictionary = Share.web_place(6)
-	var w49: Dictionary = Share.web_place(49)
-	check(w0 == {"layer": 0, "slot": 0, "capacity": 6, "units": 17.0, "start": 0.0} and w5["slot"] == 5 and w5["layer"] == 0
-		and w6 == {"layer": 1, "slot": 0, "capacity": 8, "units": 29.0, "start": 11.0}, "console 7: the first six entries fill the inner layer, the seventh opens the next at 29 units, 11 degrees on")
-	check(w49 == {"layer": 4, "slot": 13, "capacity": 14, "units": 71.0, "start": 44.0} and Share.web_place(14)["layer"] == 2 and Share.web_place(24)["layer"] == 3 and Share.web_place(36)["layer"] == 4,
-		"console 7: layers hold 6, 8, 10, 12, 14: the 50th entry is the last place of the outer layer")
 	# The wallet of the tick: balance and entries; at most the newest 50; an unreadable wallet is null.
 	var m = _model(_fixture({"wallet": _wallet(60, _chain(60), 2)}))
 	var v: Dictionary = m.face_view(6)
@@ -221,10 +212,7 @@ func _test_coins_web() -> void:
 	m.update(_tick(_fixture({"wallet": _wallet(0)})), 30)
 	check(m.face_view(6)["coins"] == {"count": 0, "cells": 0, "overflow": false} and (m.face_view(6)["web"] as Array).is_empty(),
 		"console 12: a fresh readable wallet is zero coins and no entry")
-	var alike: bool = true
-	for i in range(50):
-		alike = alike and FaceScript.web_place(i) == Share.web_place(i)
-	check(alike and Array(FaceScript.KINDS) == Array(Share.KINDS), "the model and the drawing agree on the web's places (50) and on the six kinds")
+	check(Array(FaceScript.KINDS) == Array(Share.KINDS), "the model and the drawing agree on the six kinds (sh1: the web is the 64 board now)")
 
 
 func _test_kinds() -> void:

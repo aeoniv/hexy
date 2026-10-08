@@ -1,4 +1,5 @@
 extends RefCounted
+const Comb = preload("res://scripts/integration/model/comb.gd")
 ## 06 SHARE, what this phone holds and gives: the view (the balance, the web of
 ## the newest entries, the six kinds, the Hexys that can receive, the transfers,
 ## the exchange of a skill for one coin), the taps and the Keep / Send cards of
@@ -33,7 +34,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "door"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -223,6 +224,26 @@ static func view(m: Object) -> Dictionary:
 		"wallet": w, "coins": coins(w["balance"]) if w != null else null, "web": (w["entries"] if w != null else []),
 		"kinds": kinds(m, not recipients.is_empty()), "nodes": recipients, "chosen": String(_state(m).get("kind", "")),
 		"transfers": transfers(m), "skill_exchange": x if not x.is_empty() else null}
+	# (sh1) The six doors around the wallet: mine = an add-on behind the door is on
+	# here; theirs = a Hexy near offers an add-on behind it (addon_host offer). A
+	# door is agreed when both halves are on (the agree handshake is new: addon_share
+	# has no agree message yet, so "theirs" reads the offers).
+	var doors: Array = []
+	for d in Comb.DOORS:
+		var c: Dictionary = Comb.door_cell(m, d)
+		var theirs: bool = false
+		for a in (m.tick.get("addons", []) if m.tick.get("addons") is Array else []):
+			if a is Dictionary and bool(a.get("offer", false)) and String(a.get("source", "")) == String(Comb.DOOR_SOURCE[d]):
+				theirs = true
+		c["mine"] = bool(c["lit"])
+		c["theirs"] = theirs
+		c["agreed"] = c["mine"] and theirs
+		doors.append(c)
+	out["doors"] = doors
+	out["door_open"] = int(_state(m).get("door", -1))
+	# The board: my figure and where its moving lines take it (the tick's judgement).
+	out["figure"] = int(m.tick["X"]) if m.tick.get("X") is int else null
+	out["becoming"] = int(m.tick["becoming"]) if m.tick.get("becoming") is int else null
 	return out
 
 
@@ -272,6 +293,9 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"door":
+			# (sh1) a door cell opens its frame; the centre of the frame closes it
+			_put(m, "door", int(a.get("i", -1)))
 		"pick":
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))

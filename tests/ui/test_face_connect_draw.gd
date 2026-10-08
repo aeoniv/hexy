@@ -252,7 +252,7 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	check(centre.size() == 1 and float(centre[0]["dash"]) > 0.0 and centre[0]["fill"].a == 0.0, "[%s] the centre is one dashed hexagon with nothing inside" % tag)
 	check(f.hits.size() == 1 and f.hit_at(c) == {"do": "me"} and f.hit_at(_at(side, 50.0, 0.0)).is_empty(), "[%s] console 14: one handle, the centre, and no touch target beside it" % tag)
 	var cell: Rect2 = f.hits[0]["rect"]
-	check(absf(cell.size.x - 40.0 * u) < 0.01 and absf(cell.size.y - 46.0 * u) < 0.01 and _near(cell.get_center(), c, 0.01), "[%s] the centre hexagon is 40 x 46 CSS px about the centre" % tag)
+	check(absf(cell.size.x - 46.0 * u) < 0.01 and absf(cell.size.y - 23.0 * sqrt(3.0) * u) < 0.01 and _near(cell.get_center(), c, 0.01), "[%s] (sh1) the centre is a regular flat-top hexagon of side 23 CSS px about the centre" % tag)
 	# The mesh absent for a permission: the centre is the way to Allow all, and a touch asks it.
 	var fb := Fakes.FakeBackend.new()
 	var m2 = ScreenModel.new()
