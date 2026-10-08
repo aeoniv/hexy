@@ -33,9 +33,9 @@ func _initialize() -> void:
 	check(FileAccess.file_exists(stamp), "the copy carries its install stamp")
 
 	FlyConnectomeScript.hashed_files = 0
-	var t0: int = Time.get_ticks_usec()
+	var t0: int = Clock.the().ticks_us()
 	var again: Dictionary = FlyConnectomeScript.install_bundled_pack(View.BUNDLED_PACK_DIR)
-	var us: int = Time.get_ticks_usec() - t0
+	var us: int = Clock.the().ticks_us() - t0
 	check(bool(again.ok) and not bool(again.copied) and bool(again.get("stamped", false)),
 		"the next launch matches the stamp, copies nothing (%s)" % str(again))
 	check(FlyConnectomeScript.hashed_files == 0, "and hashes no file (%d hashed, %d us)" % [FlyConnectomeScript.hashed_files, us])

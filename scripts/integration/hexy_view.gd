@@ -291,11 +291,11 @@ class Driver:
 ## (st2) One boot timing line: the block's name, its own ms, ms since start.
 static func boot_mark(block: String, since_us: int) -> void:
 	if BOOT_TIMING:
-		print("hexy boot: %s %d ms (at %d ms)" % [block, (Time.get_ticks_usec() - since_us) / 1000, Time.get_ticks_msec()])
+		print("hexy boot: %s %d ms (at %d ms)" % [block, (Clock.the().ticks_us() - since_us) / 1000, Clock.the().ticks_ms()])
 
 
 func _ready() -> void:
-	var t0: int = Time.get_ticks_usec()
+	var t0: int = Clock.the().ticks_us()
 	# (st2) THE FIRST FRAME FIRST. The ring comes up on the sketch brain (the
 	# hold: nothing of the pack is read) with the voice held; the pack install,
 	# the connectome and the voice load run after the first frame is drawn
@@ -311,13 +311,13 @@ func _ready() -> void:
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
 	boot_mark("ring", t0)
-	t0 = Time.get_ticks_usec()
+	t0 = Clock.the().ticks_us()
 	screen = ScreenScript.new()
 	add_child(screen)
 	creature_stage = CreatureStage.new()
 	screen.cube.call("set_creature_stage", creature_stage)
 	boot_mark("screen", t0)
-	t0 = Time.get_ticks_usec()
+	t0 = Clock.the().ticks_us()
 	step()
 	screen.call("bind", model)
 	boot_mark("first tick", t0)
@@ -345,7 +345,7 @@ func _boot_step() -> bool:
 			if _boot_frames < BOOT_WAIT_FRAMES:
 				return true
 			boot_stage = "pack"
-			_boot_us = Time.get_ticks_usec()
+			_boot_us = Clock.the().ticks_us()
 		"pack":
 			# (B1 slice 3) First launch: the brain pack inside the app is copied
 			# once to the app's storage, so a fresh install with no network runs
@@ -382,7 +382,7 @@ func _boot_step() -> bool:
 func boot_now() -> void:
 	if boot_stage == "" or boot_stage == "wait":
 		boot_stage = "pack"
-		_boot_us = Time.get_ticks_usec()
+		_boot_us = Clock.the().ticks_us()
 	while _boot_step():
 		if _pack_thread != null or _brain_loading:
 			OS.delay_msec(1)
@@ -394,7 +394,7 @@ func _pack_done(pack: Dictionary) -> void:
 		("installed at " if bool(pack.get("copied", false)) else "at ") + String(pack.get("dir", "")) if bool(pack.get("ok", false)) else "not installed",
 		"" if bool(pack.get("ok", false)) else " (%s)" % String(pack.get("why", ""))])
 	boot_mark("pack", _boot_us)
-	_boot_us = Time.get_ticks_usec()
+	_boot_us = Clock.the().ticks_us()
 	boot_stage = "brain"
 
 
@@ -404,7 +404,7 @@ func _brain_in() -> void:
 	var why_not: String = FlyConnectomeScript.adopt(ch) if ch != null else "no ring"
 	print("hexy boot: brain %s" % ("real" if why_not == "" else "sketch (%s)" % why_not))
 	boot_mark("brain", _boot_us)
-	_boot_us = Time.get_ticks_usec()
+	_boot_us = Clock.the().ticks_us()
 	boot_stage = "voice"
 
 
