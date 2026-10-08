@@ -63,6 +63,9 @@ var _boot_frames: int = 0
 var _boot_us: int = 0
 ## The install's answer ({ok, copied, dir, why, recovered}); {} until it ran.
 var boot_pack: Dictionary = {}
+## (st2) The install runs on its own thread (a first copy is seconds of disk);
+## the frames go on, the ring on the sketch tier.
+var _pack_thread: Thread = null
 const BOOT_WAIT_FRAMES: int = 2
 
 
@@ -344,7 +347,15 @@ func _boot_step() -> bool:
 			# (B1 slice 3) First launch: the brain pack inside the app is copied
 			# once to the app's storage, so a fresh install with no network runs
 			# the brain from it.
-			_pack_done(FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR))
+			if _pack_thread == null:
+				_pack_thread = Thread.new()
+				_pack_thread.start(func() -> Dictionary: return FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR))
+				return true
+			if _pack_thread.is_alive():
+				return true
+			var pack: Variant = _pack_thread.wait_to_finish()
+			_pack_thread = null
+			_pack_done(pack if pack is Dictionary else {"ok": false, "copied": false, "dir": "", "why": "the install thread answered nothing"})
 		"brain":
 			_brain_in()
 		"voice":
@@ -363,7 +374,8 @@ func boot_now() -> void:
 		boot_stage = "pack"
 		_boot_us = Time.get_ticks_usec()
 	while _boot_step():
-		pass
+		if _pack_thread != null:
+			OS.delay_msec(1)
 
 
 func _pack_done(pack: Dictionary) -> void:
@@ -511,6 +523,9 @@ func beat_step(now: int) -> void:
 
 
 func _exit_tree() -> void:
+	if _pack_thread != null:
+		_pack_thread.wait_to_finish()
+		_pack_thread = null
 	driver.stopped()
 	if keep != null:
 		keep.stop()

@@ -449,6 +449,15 @@ static func bundled_install_dir() -> String:
 ## and checked, and the old pack moved aside until the new one is in place.
 const PART_SUFFIX := ".part"
 const OLD_SUFFIX := ".old"
+## (st2) THE INSTALL STAMP, written beside an installed pack once every file
+## was checked against its sha256: the pack's name, the sha256 of its
+## SHA256SUMS text and each listed file's size. A later start whose stamp
+## matches (same sums, every file there at its size) hashes nothing; a
+## truncated or missing file, or a new pack inside the app, misses it and the
+## files are hashed (and copied) as before.
+const STAMP_FILE := ".install_stamp"
+## Files hashed by the installer since launch (a test reads it).
+static var hashed_files: int = 0
 
 
 ## FIRST LAUNCH: copy the pack inside the app (src_dir, handed in by the shell) to
@@ -491,7 +500,10 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 	var listed: Array = _listed(sums_text)
 	if listed.is_empty() or not _has_weights(listed):
 		return {"ok": false, "copied": false, "dir": dst, "why": "the pack inside the app lists no weights in %s" % src_sums}
+	if _stamp_matches(dst, sums_text, listed):
+		return {"ok": true, "copied": false, "dir": dst, "why": "", "stamped": true}
 	if _installed_matches(dst, sums_text, listed):
+		_write_stamp(dst, sums_text, listed)
 		return {"ok": true, "copied": false, "dir": dst, "why": ""}
 	var part: String = dst + PART_SUFFIX
 	_remove_dir(part)
@@ -507,6 +519,7 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 			return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s (error %d)" % [part.path_join(fname), FileAccess.get_open_error()]}
 		w.store_buffer(bytes)
 		w.close()
+		hashed_files += 1
 		if FileAccess.get_sha256(part.path_join(fname)) != String(item[0]):
 			_remove_dir(part)
 			return {"ok": false, "copied": false, "dir": dst, "why": "%s copied with the wrong sha256" % fname}
@@ -518,6 +531,7 @@ static func _install_bundled(src_dir: String, dst: String, at_step: Callable) ->
 		return {"ok": false, "copied": false, "dir": dst, "why": "cannot write %s" % part.path_join(SUMS_FILE)}
 	s.store_string(sums_text)
 	s.close()
+	_write_stamp(part, sums_text, listed)
 	if _stop_at(at_step, "verified"):
 		return _stopped(dst, "verified")
 	# THE SWAP. The old pack stays on disk until the new one is in place.
@@ -624,9 +638,41 @@ static func _installed_matches(dir: String, sums_text: String, listed: Array) ->
 	if FileAccess.get_file_as_string(dir.path_join(SUMS_FILE)) != sums_text:
 		return false
 	for item in listed:
+		hashed_files += 1
 		if FileAccess.get_sha256(dir.path_join(String(item[1]))) != String(item[0]):
 			return false
 	return true
+
+
+## (st2) The stamp's text for these sums and the files now in `dir`.
+static func _stamp_text(dir: String, sums_text: String, listed: Array) -> String:
+	var sizes: Dictionary = {}
+	for item in listed:
+		var f := FileAccess.open(dir.path_join(String(item[1])), FileAccess.READ)
+		sizes[String(item[1])] = f.get_length() if f != null else -1
+	return JSON.stringify({"pack": PACK_DIR_NAME, "sums_sha256": sums_text.sha256_text(), "sizes": sizes}, "", true)
+
+
+static func _write_stamp(dir: String, sums_text: String, listed: Array) -> void:
+	var f := FileAccess.open(dir.path_join(STAMP_FILE), FileAccess.WRITE)
+	if f != null:
+		f.store_string(_stamp_text(dir, sums_text, listed))
+		f.close()
+
+
+## (st2) The installed pack is the one these sums list, by its stamp: the
+## SHA256SUMS beside it the same text, and every file there at its stamped size.
+static func _stamp_matches(dir: String, sums_text: String, listed: Array) -> bool:
+	var stamp_path: String = dir.path_join(STAMP_FILE)
+	if not FileAccess.file_exists(stamp_path) or not FileAccess.file_exists(dir.path_join(SUMS_FILE)):
+		return false
+	if FileAccess.get_file_as_string(dir.path_join(SUMS_FILE)) != sums_text:
+		return false
+	var want: String = FileAccess.get_file_as_string(stamp_path)
+	for item in listed:
+		if not FileAccess.file_exists(dir.path_join(String(item[1]))):
+			return false
+	return want == _stamp_text(dir, sums_text, listed)
 
 
 ## Remove a flat pack directory (files only, then the directory).
