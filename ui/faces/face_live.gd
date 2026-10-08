@@ -14,6 +14,7 @@ extends "res://ui/face.gd"
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
+const HexGrid = preload("res://ui/hex_grid.gd")
 var offset: Vector2 = Vector2.ZERO
 
 func hit_at(p: Vector2) -> Dictionary:
@@ -125,9 +126,21 @@ func _draw() -> void:
 		if not it.has("hex"):
 			continue
 		var h: Variant = it["hex"]
-		h.draw(self)
-		if it.has("habit") and it["habit"] == null:
-			Kit.outline(self, HexHandle.shape(h.centre, h.size.x * u, h.size.y * u, u), Color(Kit.ACCENT, 0.3), Kit.W_EDGE * u, 4.0 * u, 3.0 * u)
+		# (sh1) the opened source's honeycomb as regular flat-top cells of ui/hex_grid.gd,
+		# edge to edge at the honeycomb's pitch (side = pitch / sqrt 3), no 40 x 46 handle
+		var sd: float = Frame.honeycomb_pitch() * u / sqrt(3.0) - 1.0 * u
+		var pts: PackedVector2Array = HexGrid.hexagon(h.centre, sd)
+		var mode: int = int(it["mode"])
+		if mode == Hex.Mode.FILLED:
+			draw_colored_polygon(pts, Kit.HEX_SOLID_STRONG)
+		elif mode == Hex.Mode.DIM:
+			draw_colored_polygon(pts, Kit.HEX_DIM)
+		var dash: float = 4.0 * u if mode == Hex.Mode.DASHED else 0.0
+		Kit.outline(self, pts, Kit.ACCENT, Kit.W_HEX * u, dash, 3.0 * u if dash > 0.0 else -1.0)
+		if String(it.get("word", "")) != "":
+			Kit.text_centre(self, h.centre, String(it["word"]).left(8), maxi(7, int(8 * u)), Kit.HEX_TEXT_DARK if mode == Hex.Mode.FILLED else Kit.HEX_TEXT)
+		if int(h.count) > 0:
+			draw_circle(h.centre + Vector2(0, -sd * 0.6), 2.0 * u, Kit.HEX_LIT)
 
 
 ## (sh1) The brain, and on day one the egg around it.
@@ -168,6 +181,21 @@ func _brain(v: Dictionary) -> void:
 		# the touch sits on the strut's upper end, where the six are apart
 		var m: Vector2 = (st[0] as Vector2).lerp(st[1], 0.2)
 		hit(Rect2(m - Vector2.ONE * 12.0 * u, Vector2.ONE * 24.0 * u), {"do": "source", "i": i})
+	# (L8) the reading line, small type in the port's font, words only where they read
+	# something: the figure's number and name, the moving line, the heading, the phase
+	var parts: PackedStringArray = PackedStringArray()
+	if b.get("number") != null:
+		parts.append("#%s %s" % [str(b["number"]), String(b.get("name", ""))])
+	if mv >= 0:
+		parts.append("line %d" % (mv + 1))
+	if b.get("heading") is float or b.get("heading") is int:
+		parts.append("%d°" % int(round(float(b["heading"]))))
+	if phase != null:
+		parts.append(["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"][clampi(int(phase) - 1, 0, 4)])
+	if not parts.is_empty():
+		var fs: int = maxi(7, int(7.0 * u))
+		var at: Vector2 = c + Vector2(0, R * 0.8)
+		text(Rect2(at - Vector2(R * 0.55, 0), Vector2(R * 1.1, fs * 1.4)), " · ".join(parts), fs, Kit.MUTED, true, 1)
 	var hd: Variant = b.get("heading")
 	if hd is float or hd is int:
 		var a: float = deg_to_rad(float(hd)) - PI / 2.0

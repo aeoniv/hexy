@@ -118,6 +118,7 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 			from = to
 			to = t2
 		_arrow(from, to)
+	_ladder(comb["pattern"])
 	for c: Dictionary in cells:
 		var at: Vector2 = c0 + Vector2(c["at"])
 		var ring: int = int(c["ring"])
@@ -233,3 +234,34 @@ func _flow(a: Vector2, b: Vector2, R: float) -> void:
 	to -= d * R * 0.1
 	line(from, to, GOLD, 0.7 * u, 3.0 * u, 2.0 * u)
 	circle(to, 1.8 * u, GOLD, true)
+
+
+## (N5 / T5) The ladder, one line of small type at the foot of the disc:
+## pattern > skill > habit > body, the rungs the pattern has reached lit
+## (skill: match >= the pass; habit: count 3; body: a reward minted).
+## Learn enters at the inputs, Teach at the doors: the same ladder.
+const LADDER: PackedStringArray = ["pattern", "skill", "habit", "body"]
+func _ladder(row: Dictionary) -> void:
+	var m: Variant = row.get("match")
+	var reached: int = 1
+	if m != null and float(m) >= LearnModel.MATCH_PASS:
+		reached = 2
+	if int(row.get("count", 0)) >= 3:
+		reached = 3
+	if bool(row.get("reward", false)):
+		reached = 4
+	var fs: int = maxi(6, int(6.5 * u))
+	var fo: Font = Kit.font()
+	var sep: String = ">"
+	var total: float = 0.0
+	for k in range(LADDER.size()):
+		total += Kit.width_of(LADDER[k], fs, fo) + (Kit.width_of(sep, fs, fo) + 4.0 * u if k < LADDER.size() - 1 else 0.0)
+	# as low as the disc lets the whole line fit inside it
+	var half: float = total / 2.0 + 2.0 * u
+	var y: float = size.y / 2.0 + sqrt(maxf(0.0, comb_radius() * comb_radius() - half * half)) - float(fs) * 0.6
+	var x: float = size.x / 2.0 - total / 2.0
+	for k in range(LADDER.size()):
+		var r: Rect2 = label(Vector2(x, y), LADDER[k], fs, Kit.INK if k < reached else Kit.MUTED, false, fo)
+		x += r.size.x
+		if k < LADDER.size() - 1:
+			x += label(Vector2(x + 2.0 * u, y), sep, fs, Kit.MUTED, false, fo).size.x + 4.0 * u

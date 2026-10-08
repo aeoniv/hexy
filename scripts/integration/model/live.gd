@@ -107,7 +107,8 @@ static func view(m: Object) -> Dictionary:
 	var brain: Dictionary = {"figure": m.tick["X"] if m.tick.get("X") is int else null,
 		"moving": int(kk) - 1 if kk is int or kk is float else -1,
 		"phase": int(phase) if phase is int or phase is float else null,
-		"heading": m.tick.get("heading"), "curl": m.tick.get("curl")}
+		"heading": m.tick.get("heading"), "curl": m.tick.get("curl"),
+		"number": m.tick.get("number_X"), "name": m.tick.get("name_X")}
 	return {
 		"kind": "hexagon", "brain": brain,
 		"tiles": tiles, 
