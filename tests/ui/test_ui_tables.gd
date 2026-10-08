@@ -21,6 +21,9 @@ func _initialize() -> void:
 	check(Comb.DOORS == CombModel.DOORS and Comb.SENSE_DOOR == CombModel.SENSE_DOOR, "the doors and their senses are comb.gd's")
 	for senses in [["sound"], ["Body", "sight"], ["place"], []]:
 		check(Comb.door_of(senses) == CombModel.door_of(senses), "door_of %s" % str(senses))
+	# (cl2, A22: "vision" read twice) no input shares a door's word.
+	var both: Array = Array(CombModel.INPUTS).filter(func(n): return CombModel.DOORS.has(n))
+	check(both.is_empty(), "no input reads like a door (%s)" % str(both))
 	quit(1 if failed else 0)
 
 

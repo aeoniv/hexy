@@ -62,8 +62,11 @@ func cell_unit() -> float:
 	return minf(u, side() / 210.0)
 
 
+## (cl2, A22 1080 x 2408: ring 2's cells and words crossed the disc's edge) the comb fits
+## COMB_FILL of the disc, so ring 2's corners and its words stay inside it.
+const COMB_FILL: float = 0.86
 func comb_radius() -> float:
-	return side() / 2.0 - 1.0
+	return side() / 2.0 * COMB_FILL
 
 
 ## The opened frame is shown (a pattern in hand)? Overridden.
@@ -168,7 +171,9 @@ func _cell(at: Vector2, s: float, lit: bool, rim: Color, dashed: bool) -> void:
 
 
 func _word(at: Vector2, s: float, w: String, lit: bool) -> void:
-	label(at + Vector2(0, s * 0.12), w, Style.type_px(Style.SMALL, u), Kit.INK if lit else Kit.MUTED)
+	# (cl2) fitted to the cell's width (elided), never past its hexagon.
+	var fs: int = Style.type_px(Style.SMALL, u)
+	text(Rect2(at + Vector2(-s * 0.9, s * 0.12 - float(fs) * 0.8), Vector2(s * 1.8, float(fs) * 1.4)), w, fs, Kit.INK if lit else Kit.MUTED, true, 1)
 
 
 ## The three metrics, the same marks on every cell.
