@@ -121,6 +121,10 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@Volatile private var embedDim = 0
 	@Volatile private var chatHandle = 0L
 	private val streaming = AtomicBoolean(false)
+	// (st2) ffbrain_load_async: "idle" | "loading" | "loaded" | "failed".
+	private val ffLoadState = AtomicReference("idle")
+	// The absolute dir of the network loaded now; null when none.
+	@Volatile private var ffLoadedDir: String? = null
 	// (st2) chat_start runs nativeLlmCreate on the worker and returns at once;
 	// true from the accepted start until the worker finished it (chat_loaded).
 	private val chatLoading = AtomicBoolean(false)
@@ -154,6 +158,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		SignalInfo("chat_fault", String::class.java),
 		// (st2) chat_start's load finished on the worker: true, the chat is ready.
 		SignalInfo("chat_loaded", java.lang.Boolean::class.java),
+		// (st2) ffbrain_load_async finished on the ffbrain thread.
+		SignalInfo("ffbrain_loaded", java.lang.Boolean::class.java),
 		SignalInfo("mic_partial", String::class.java),
 		SignalInfo("mic_result", String::class.java),
 		SignalInfo("mic_permission_result", java.lang.Boolean::class.java),
@@ -719,10 +725,56 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			Log.w(TAG, "IxMnn: no ffbrain at ${brainDir.absolutePath} — push one with tools/push_ffbrain.ps1")
 			return false
 		}
+		// (st2) the same network already loaded (ffbrain_load_async before):
+		// nothing is read again.
+		if (ffLoadedDir == brainDir.absolutePath) return true
 		val result = onFfWorker(false) { IxMnnNative.nativeFfbrainLoad(brainDir.absolutePath) }
+		ffLoadedDir = if (result) brainDir.absolutePath else null
+		ffLoadState.set(if (result) "loaded" else "failed")
 		Log.i(TAG, "IxMnn: ffbrain_load result=$result")
 		return result
 	}
+
+	/**
+	 * (st2) ASYNC [ffbrain_load]: the load runs on the ffbrain thread and this
+	 * returns at once, true when it started (or that dir is loaded already).
+	 * [ffbrain_load_state] says where it is; `ffbrain_loaded(ok)` when it ends.
+	 * A later ffbrain_load of the same dir answers true without reading again,
+	 * so the GDScript brain built after it costs nothing on the main thread.
+	 */
+	@UsedByGodot
+	fun ffbrain_load_async(dir: String): Boolean {
+		if (!runtime_ready()) return false
+		val base = activity?.getExternalFilesDir(null) ?: return false
+		val brainDir = if (File(dir).isAbsolute) File(dir) else File(base, dir)
+		if (!File(brainDir, "weights.csr").isFile || !File(brainDir, "config.json").isFile) return false
+		val path = brainDir.absolutePath
+		if (ffLoadedDir == path) return true
+		if (ffLoadState.getAndSet("loading") == "loading") return true
+		try {
+			ffWorker.submit {
+				var ok = false
+				try {
+					ok = IxMnnNative.nativeFfbrainLoad(path)
+				} catch (t: Throwable) {
+					Log.e(TAG, "ffbrain async load failed", t)
+				} finally {
+					ffLoadedDir = if (ok) path else null
+					ffLoadState.set(if (ok) "loaded" else "failed")
+					Log.i(TAG, "IxMnn: ffbrain_load_async result=$ok")
+					emitSignal("ffbrain_loaded", ok)
+				}
+			}
+		} catch (t: Throwable) {
+			ffLoadState.set("failed")
+			return false
+		}
+		return true
+	}
+
+	/** (st2) "idle" | "loading" | "loaded" | "failed". */
+	@UsedByGodot
+	fun ffbrain_load_state(): String = ffLoadState.get()
 
 	/** One frame. The rates of every neuron, or EMPTY when nothing is loaded. */
 	@UsedByGodot
@@ -759,6 +811,8 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	fun ffbrain_release() {
 		if (!runtime_ready()) return
 		onFfWorker(Unit) { IxMnnNative.nativeFfbrainRelease() }
+		ffLoadedDir = null
+		ffLoadState.set("idle")
 	}
 
 

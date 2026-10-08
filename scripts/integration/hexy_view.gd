@@ -66,6 +66,9 @@ var boot_pack: Dictionary = {}
 ## (st2) The install runs on its own thread (a first copy is seconds of disk);
 ## the frames go on, the ring on the sketch tier.
 var _pack_thread: Thread = null
+## (st2) The connectome's native load runs on the plugin's ffbrain thread;
+## the brain stage waits for it by frames.
+var _brain_loading: bool = false
 const BOOT_WAIT_FRAMES: int = 2
 
 
@@ -357,6 +360,13 @@ func _boot_step() -> bool:
 			_pack_thread = null
 			_pack_done(pack if pack is Dictionary else {"ok": false, "copied": false, "dir": "", "why": "the install thread answered nothing"})
 		"brain":
+			if not _brain_loading:
+				_brain_loading = FlyConnectomeScript.native_load_begin()
+				if _brain_loading:
+					return true
+			elif FlyConnectomeScript.native_load_pending():
+				return true
+			_brain_loading = false
 			_brain_in()
 		"voice":
 			if ring != null:
@@ -374,7 +384,7 @@ func boot_now() -> void:
 		boot_stage = "pack"
 		_boot_us = Time.get_ticks_usec()
 	while _boot_step():
-		if _pack_thread != null:
+		if _pack_thread != null or _brain_loading:
 			OS.delay_msec(1)
 
 

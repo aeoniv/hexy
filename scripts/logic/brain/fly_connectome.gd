@@ -422,6 +422,29 @@ static func adopt(character: Object) -> String:
 	return ""
 
 
+## (st2) THE NATIVE LOAD OFF THE MAIN THREAD. Starts IxMnn.ffbrain_load_async
+## on the plugin's ffbrain thread for the pack that resolves; true when it
+## started. False (nothing started): no pack, no native op, or a plugin without
+## the async door (null back), and adopt() then loads in the call as before.
+## Once it is loaded, the brain adopt() builds asks ffbrain_load for the same
+## dir and the plugin answers at once without reading it again.
+static func native_load_begin() -> bool:
+	if why_unavailable() != "":
+		return false
+	var ix: Object = resolve_native()
+	if ix == null:
+		return false
+	return ix.call("ffbrain_load_async", ProjectSettings.globalize_path(resolve_pack_dir())) == true
+
+
+## (st2) The async load is still running on the plugin's thread.
+static func native_load_pending() -> bool:
+	var ix: Object = resolve_native()
+	if ix == null:
+		return false
+	return str(ix.call("ffbrain_load_state")) == "loading"
+
+
 ## An explicit override wins; otherwise the app's installed bundle wins.
 ## External models are a fallback only when no installed bundle exists, so
 ## an older pack in the same named external folder cannot shadow an update.
