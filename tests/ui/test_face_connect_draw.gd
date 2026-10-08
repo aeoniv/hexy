@@ -43,6 +43,7 @@ class Rec:
 func _initialize() -> void:
 	_frame_fit()
 	_match_states()
+	_meeting_swipe()
 	for sz in SIZES:
 		_run(float(sz[0]), float(sz[1]))
 	check(bad.is_empty() and audited > 60, "every drawn item lies inside the circle of radius size / 2 and every hit has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
@@ -64,6 +65,22 @@ func _match_states() -> void:
 
 
 # --- helpers -------------------------------------------------------------------------------
+
+## (cut1 fix, build 505) With the meeting on (a Hexy near), a swipe that starts on any
+## target of the radar (the doors, the pair cast, the blip) is the cube's turn, never ignored.
+func _meeting_swipe() -> void:
+	var f = FaceScript.new()
+	f.size = Vector2(232, 232)
+	var v: Dictionary = {"marks": [{"id": "p1", "name": "Ana", "hops": 1, "angle": 180.0, "light": 1.0, "direct": true, "hollow": false, "via": "", "wedge": 4, "figure": 9}],
+		"meeting": {"id": "p1", "name": "Ana", "me": 5, "them": 9, "doors": []}, "me": {"figure": 5, "moving": -1}}
+	f.show_view(v, 1.0)
+	var swallowed: Array = []
+	for h in f.hits:
+		var c: Vector2 = (h["rect"] as Rect2).get_center()
+		if String(f.swipe_mode(c)) == "ignore":
+			swallowed.append(c)
+	check(f.hits.size() >= 2 and swallowed.is_empty(), "(cut1) the meeting at home: a swipe from any of its %d targets turns the cube (ignored at %s)" % [f.hits.size(), str(swallowed)])
+
 
 func _peer(id: String, wedge: Variant, hops: int, band: String = "here", extra: Dictionary = {}) -> Dictionary:
 	var p: Dictionary = {"id": id, "name": "hexy-" + id, "ring": band, "band": band, "bearing": null, "wedge": wedge, "hexagram": null, "d": null,

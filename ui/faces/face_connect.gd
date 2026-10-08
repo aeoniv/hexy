@@ -47,6 +47,13 @@ const MARK_UNITS: float = Radar.MARK_UNITS
 const HIT_UNITS: float = Radar.HIT_UNITS
 
 
+## (cut1 fix, build 505) The radar is the resting face: a drag on it is always the
+## cube's turn, also when it starts on a blip, a door of the meeting or the centre
+## (a tap still lands on them; face.gd's default "ignore" swallowed the swipe at home).
+func swipe_mode(_p: Vector2) -> String:
+	return ""
+
+
 ## The radius (drawing units) of hop circle h: 19 + 19 h = 38, 57, 76 (radar_draw.gd).
 static func hop_radius(h: int) -> float:
 	return Radar.hop_radius(h)
