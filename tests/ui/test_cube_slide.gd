@@ -21,6 +21,15 @@ func _initialize() -> void:
 	s.call("bind", m)
 	var cube: Control = s.get("cube")
 	check(m.state == 1 and int(cube.face_state) == 5, "the app wakes on Connect (01 is the radar, no last face)")
+	var dials: Control = s.get("dials")
+	check(not dials.dials_on and dials.target_at(dials.centre(0)) == -1 and dials.target_at(dials.gear_centre()) == 3, "(cl1 item 5) on Connect the band holds the gear only, no dial")
+	m.go(2, 0)
+	m.turn_until_ms = 0
+	s.refresh(10)
+	check(dials.dials_on and dials.target_at(dials.centre(0)) == 0, "(cl1 item 5) on Live the dials show and answer")
+	m.go(1, 20)
+	m.turn_until_ms = 0
+	s.refresh(30)
 	var marks: Array = cube.rim_marks()
 	var bright: Array = marks.filter(func(k): return k.color == Style.BRIGHT)
 	var inside: bool = marks.all(func(k): return Vector2(k.c).length() + float(k.r) <= float(cube.inner) + 0.01)

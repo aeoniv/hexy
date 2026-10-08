@@ -624,11 +624,14 @@ func _test_reflect_join() -> void:
 			same_rows = same_rows and s.dials.dials[i].get(key) == rows[i][key]
 	check(same_rows, "07 band reads three Reflect rows %s" % phone)
 	var positions: Array = []
+	# (cl1) the dials are Live's only: on 07 the band holds the gear and no dial answers.
+	# (Was "07 dial i routes rf_dial through band", failing since hm1 66fb82a dropped the
+	# World dial, index 1, from the band; the design now draws no dial on 07 at all.)
+	var none: bool = not s.dials.dials_on
 	for i in range(3):
 		positions.append(s.dials.centre(i))
-		s.dials.press(s.dials.centre(i))
-		s.dials.release()
-		check(m.face_view(7).dial == i and m.stream_view().any(func(d): return d.text.contains("lines differ")), "07 dial %d routes rf_dial through band %s" % [i, phone])
+		none = none and s.dials.target_at(s.dials.centre(i)) != i
+	check(none, "(cl1) 07 draws no dial and no dial answers a touch %s" % phone)
 	m.update({"X": 2}, 1000)
 	var moves: Array = cube.face.items.filter(func(it): return it.mark == "move")
 	check(moves.size() == 1 and moves[0].color.a == 1, "07 update signal rebuilds the shown move %s" % phone)
@@ -710,6 +713,8 @@ func _test_teaching_join() -> void:
 		s.refresh(0)
 		var plan: Array = s.dials.teaching_plan()
 		check(plan.size() == 2 and plan[0].c == s.dials.centre(0) and plan[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and plan[1].color == ScreenScript.Kit.HEX_LIT, "state %d first dial fixed teaching glow/rim %s" % [state, phone])
+	_at(m, 2)  # (cl1) the dials are Live's
+	s.refresh(0)
 	s.dials.press(s.dials.centre(0))
 	s.dials.release()
 	check(s.dials.teaching_plan().is_empty(), "dial touch ends the teaching glow %s" % phone)

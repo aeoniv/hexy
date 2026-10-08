@@ -367,6 +367,8 @@ func _show_dials(now: int) -> void:
 	var shown: int = -1 if int(model.get("state")) == 7 else int(model.call("dial_shown_now", now))
 	_dial_shown = shown
 	dials.teach = model.call("frame_view", now).get("teach", "")
+	# (cl1) the dials are Live's (off Connect and every other face); the gear stays.
+	dials.dials_on = int(model.get("state")) == 2
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])
 
