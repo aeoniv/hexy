@@ -22,6 +22,9 @@ const HandIns = preload("res://scripts/integration/hand_ins.gd")
 const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
 const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")
+## (st2) Boot timing: one "hexy boot:" line per start-up block (logcat on a
+## phone), ms since the engine started. Off: no line.
+const BOOT_TIMING: bool = true
 
 ## (cu1) The catch-up's summary at its end, {rows, first_ms, last_ms,
 ## gap_max_ms, mesh_in} (the debug probe logs it).
@@ -268,7 +271,14 @@ class Driver:
 		return REFUSED_LINE
 
 
+## (st2) One boot timing line: the block's name, its own ms, ms since start.
+static func boot_mark(block: String, since_us: int) -> void:
+	if BOOT_TIMING:
+		print("hexy boot: %s %d ms (at %d ms)" % [block, (Time.get_ticks_usec() - since_us) / 1000, Time.get_ticks_msec()])
+
+
 func _ready() -> void:
+	var t0: int = Time.get_ticks_usec()
 	# (B1 slice 3) First launch: the brain pack inside the app is copied once to
 	# the app's storage, before the ring builds the brain, so a fresh install
 	# with no network runs the brain from it.
@@ -276,6 +286,8 @@ func _ready() -> void:
 	print("hexy pack: %s %s%s" % [FlyConnectomeScript.PACK_DIR_NAME,
 		("installed at " if bool(pack.copied) else "at ") + String(pack.dir) if bool(pack.ok) else "not installed",
 		"" if bool(pack.ok) else " (%s)" % String(pack.why)])
+	boot_mark("pack", t0)
+	t0 = Time.get_ticks_usec()
 	ring = Ring.new()
 	ring.match_completed.connect(_match_completed)
 	model = ScreenModel.new()
@@ -283,12 +295,17 @@ func _ready() -> void:
 	model.ring = ring
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
+	boot_mark("ring", t0)
+	t0 = Time.get_ticks_usec()
 	screen = ScreenScript.new()
 	add_child(screen)
 	creature_stage = CreatureStage.new()
 	screen.cube.call("set_creature_stage", creature_stage)
+	boot_mark("screen", t0)
+	t0 = Time.get_ticks_usec()
 	step()
 	screen.call("bind", model)
+	boot_mark("first tick", t0)
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
