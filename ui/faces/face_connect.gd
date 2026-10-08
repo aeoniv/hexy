@@ -137,7 +137,9 @@ func build(v: Dictionary) -> void:
 				poly(pts, Color(SECTOR, 0.12))
 	# The three hop circles: dashed while the mesh holds no list.
 	var dashed: bool = bool(v.get("dashed", false))
-	Radar.hop_rings(self, dashed)
+	# (cl2) the rings are the original radar's (scripts/integration/radar/fly_calcium_radar_original.gd:
+	# touch / room / far at 0.30 / 0.56 / 0.82 of its field), handed in by the model.
+	_orig_rings(v, dashed)
 	# The rim: eight arcs, one per wedge; the heading's bump lights them.
 	var bump: Variant = v.get("bump")
 	for k in range(8):
@@ -156,7 +158,7 @@ func build(v: Dictionary) -> void:
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
 	for mk in marks:
-		at[String(mk["id"])] = Radar.mark_at(self, int(mk["hops"]), float(mk["angle"]))
+		at[String(mk["id"])] = blip_at(v, mk)
 	var lh: Dictionary = _hair(STROKE, 0.6, 1.0)
 	if v.get("links") is Array:
 		for pair in v["links"]:
@@ -208,7 +210,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		line(p, at[String(mk["via"])], vh["color"], vh["width"])
 	if not direct and int(mk["wedge"]) >= 0:
 		var arc_pts: PackedVector2Array = PackedVector2Array()
-		for q in Frame.cell_arc(Radar.mark_radius(int(mk["hops"])) * uu, 0, 8, float(mk["angle"]), 1.0, 0.0):
+		for q in Frame.cell_arc(p.distance_to(_ctr()), 0, 8, float(mk["angle"]), 1.0, 0.0):  # (cl2) on the blip's own ring
 			arc_pts.append(_ctr() + q)
 		if arc_pts.size() >= 2:
 			polyline(arc_pts, Color(STROKE, 0.35 * light), Style.LINE_W * uu)
@@ -218,7 +220,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	Radar.mark(self, p, light, bool(mk["hollow"]))
 	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
 	if mk.get("figure") is int:
-		Ico.add_to(self, p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 5.0 * uu, Ico.lines_of(int(mk["figure"])))
+		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
 	hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
 
 
@@ -295,23 +297,57 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 ## struts by pair state) and the six doors suggested around it on the 7-cell
 ## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
 func _meeting(mt: Dictionary) -> void:
+	# (cl2, A22 build 522: the doors and their words over the egg) the six doors sit on a ring
+	# OUTSIDE the creature's disc (0.35): cell centres at 0.55 of the disc's radius, side 0.17,
+	# never over it; no words on them and no pair cast at the centre (the chat says the meeting).
 	var c: Vector2 = _ctr()
-	var s: float = HexGrid.side_to_touch(hop_radius(0) * _uu(), 1)
+	var R: float = side() / 2.0
+	var sd: float = R * DOOR_SIDE
 	var doors: Array = mt.get("doors", [])
-	for cell: Dictionary in HexGrid.cells(1, s):
-		var at: Vector2 = c + Vector2(cell["at"])
-		var pts: PackedVector2Array = HexGrid.hexagon(at, s)
-		if int(cell["ring"]) == 0:
-			poly(pts, Color(Kit.ACCENT, 0.12), Kit.GOLD, px(1.0))
-			if mt.get("me") is int and mt.get("them") is int:
-				Ico.add_to(self, at, s * 0.55, Ico.lines_of(int(mt["me"])), Ico.pair_colors(int(mt["me"]), int(mt["them"])))
-			elif mt.get("me") is int:
-				Ico.add_to(self, at, s * 0.55, Ico.lines_of(int(mt["me"])))
-			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "peer", "id": String(mt["id"]), "name": String(mt["name"])})
-			continue
-		var d: Dictionary = doors[int(cell["i"])] if int(cell["i"]) < doors.size() else {}
+	for i in range(6):
+		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
+		var at: Vector2 = c + Vector2(cos(a), sin(a)) * R * DOOR_RING
+		var d: Dictionary = doors[i] if i < doors.size() else {}
 		var lit: bool = bool(d.get("lit", false))
-		poly(pts, Color(Kit.ACCENT, 0.18) if lit else Style.NONE, Kit.ACCENT if lit else Color(STROKE, 0.45), px(1.0 if lit else 0.6))
-		var fs: int = Style.type_px(Style.SMALL, u)
-		label(at + Vector2(0, fs * 0.35), String(d.get("name", "")), fs, Kit.INK if lit else Kit.MUTED, true)
-		hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "peer", "id": String(mt["id"]), "name": String(mt["name"])})
+		poly(HexGrid.hexagon(at, sd), Color(Kit.ACCENT, 0.18) if lit else Style.NONE, Kit.ACCENT if lit else Color(STROKE, 0.45), px(Style.LINE_W if lit else Style.HAIR))
+		hit(Rect2(at - Vector2.ONE * sd * 0.9, Vector2.ONE * sd * 1.8), {"do": "meet_door", "door": String(d.get("name", "")), "id": String(mt["id"])})
+
+
+## (cl2) The meeting's door ring and door side, as fractions of the disc's radius.
+const DOOR_RING: float = 0.55
+const DOOR_SIDE: float = 0.17
+
+
+## (cl2) The original radar's three rings, at their fractions of its field (the disc x field).
+func _orig_rings(v: Dictionary, dashed: bool) -> void:
+	var geo: Dictionary = v.get("radar_geo", {})
+	var rings: Array = geo.get("rings", [])
+	if rings.is_empty():
+		Radar.hop_rings(self, dashed)
+		return
+	var field: float = side() / 2.0 * float(geo.get("field", 0.9))
+	var hc: Dictionary = _hair(STROKE, 0.6, 0.35)
+	for f in rings:
+		circle(_ctr(), field * float(f), hc["color"], false, hc["width"], px(3.0) if dashed else 0.0, px(3.0) if dashed else 0.0)
+
+
+## (cl2) Where a Hexy near sits: the original radar's place (its bearing when one exists,
+## else its ring by hops at the fan angle), in this face's px.
+func blip_at(v: Dictionary, mk: Dictionary) -> Vector2:
+	var geo: Dictionary = v.get("radar_geo", {})
+	var g: Variant = (geo.get("marks", {}) as Dictionary).get(String(mk["id"]))
+	if not (g is Dictionary):
+		return Radar.mark_at(self, int(mk["hops"]), float(mk["angle"]))
+	var r: float = side() / 2.0 * float(geo.get("field", 0.9)) * float(g["frac"])
+	var a: float = deg_to_rad(float(g["angle"]) - 90.0)
+	return _ctr() + Vector2(cos(a), sin(a)) * r
+
+
+## (cl2) A figure as the 6-dot ring (no star): line i a dot at 60 i degrees from the top,
+## filled for yang, an outline for yin.
+func six_dots(at: Vector2, r: float, figure: int) -> void:
+	for i in range(6):
+		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
+		var p: Vector2 = at + Vector2(cos(a), sin(a)) * r
+		var yang: bool = ((figure >> i) & 1) == 1
+		circle(p, r * 0.32, Color(MARK, 0.9), yang, Style.HAIR * u)
