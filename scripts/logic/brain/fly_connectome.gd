@@ -431,18 +431,40 @@ static func adopt(character: Object) -> String:
 static func native_load_begin() -> bool:
 	if why_unavailable() != "":
 		return false
-	var ix: Object = resolve_native()
+	return native_load_begin_on(resolve_native(), ProjectSettings.globalize_path(resolve_pack_dir()))
+
+
+## (st3) The same on a given plugin (a test hands a stand-in). A JNI plugin
+## may hand a Kotlin Boolean back as an int: every answer goes through truthy().
+static func native_load_begin_on(ix: Object, dir: String) -> bool:
 	if ix == null:
 		return false
-	return ix.call("ffbrain_load_async", ProjectSettings.globalize_path(resolve_pack_dir())) == true
+	return truthy(ix.call("ffbrain_load_async", dir))
 
 
 ## (st2) The async load is still running on the plugin's thread.
 static func native_load_pending() -> bool:
-	var ix: Object = resolve_native()
+	return native_load_pending_on(resolve_native())
+
+
+static func native_load_pending_on(ix: Object) -> bool:
 	if ix == null:
 		return false
-	return str(ix.call("ffbrain_load_state")) == "loading"
+	var state: Variant = ix.call("ffbrain_load_state")
+	return state is String and String(state) == "loading"
+
+
+## (st3) A plugin's answer as a bool, whatever type the bridge handed back:
+## null -> false, bool as is, a number -> != 0, a String -> "true" or "1".
+static func truthy(v: Variant) -> bool:
+	match typeof(v):
+		TYPE_BOOL:
+			return v
+		TYPE_INT, TYPE_FLOAT:
+			return v != 0
+		TYPE_STRING, TYPE_STRING_NAME:
+			return String(v).to_lower() in ["true", "1"]
+	return false
 
 
 ## An explicit override wins; otherwise the app's installed bundle wins.
@@ -769,7 +791,7 @@ func _load() -> void:
 	var resolved: Dictionary = resolve_native_ex()
 	var ix: Object = resolved.get("native")
 	var reason: String = String(resolved.get("reason", ""))
-	if ix != null and bool(ix.call("ffbrain_load", ProjectSettings.globalize_path(pack_dir))):
+	if ix != null and truthy(ix.call("ffbrain_load", ProjectSettings.globalize_path(pack_dir))):
 		native = ix
 		why = ""
 	else:
