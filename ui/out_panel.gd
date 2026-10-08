@@ -73,9 +73,12 @@ static func out_metrics(w: float, h: float) -> Dictionary:
 		"shell2": 2.0 * sqrt(3.0) * 30.0 * Frame.HONEYCOMB_SCALE * s, "outer": REACH * s, "dial_gap": (h - 88.0 - 176.0) / 2.0 - REACH * s}
 
 
-## outRing: cell i of `count` (6 or 12) on its ring, the first at the left, clockwise; before `o`.
+## (sh1) Cell i of `count` (6 views or 12 settings) on ring 1 or ring 2 of ONE
+## flat-top honeycomb (ui/hex_grid.gd), side 30: the regular cells (60 x 30 sqrt3)
+## edge to edge, no hexagon floating on a circle; before `o`.
+const HexGrid = preload("res://ui/hex_grid.gd")
 static func out_ring(i: int, count: int) -> Vector2:
-	return Frame.place_cell(RING6 if count == 6 else RING12, float(i), count, -90.0)
+	return HexGrid.point((1 if count == 6 else 7) + i, CELL.x / 2.0)
 
 
 ## outCell: cell k of the honeycomb at the drawing's pitch (the kit's one scale, 1.85); before `o`.
@@ -116,9 +119,6 @@ func build(v: Dictionary) -> void:
 		return
 	var k: float = map_scale()
 	var c: Vector2 = size / 2.0
-	var gw: float = maxf(1.0, k)
-	circle(c, RING6 * k, GUIDE, false, gw)
-	circle(c, RING12 * k, GUIDE, false, gw)
 	var centre: Dictionary = m.get("centre", {})
 	var teach: String = String(m.get("teach", ""))
 	if String(m.get("open", "")) == "":

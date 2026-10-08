@@ -6,7 +6,7 @@ extends SceneTree
 ## model's taps (hit_at -> face_tap), never by setting a state by hand.
 ##   numbers   console 17 to 19 at both phones: o, cell, pitches, outer, side clearance, the 19 cells apart,
 ##             opposite faces on opposite cells, the two rings' neighbours
-##   closed    two guide circles, the 01 hexagon, six views, eleven groups: positions, words, modes, hits
+##   closed    (sh1) no guide circles, the 01 hexagon, six views, eleven groups: positions, words, modes, hits
 ##   opened    each group through its hit: the name in the centre, the cells on the kit's honeycomb
 ##   cases     the cut map's 08 cases: empty, allowed, denied, group, step, done, again
 ##   pulse     one hexagon brighter at a time: the 01 hexagon (pinch), Reflect (swipe), none for seat and dial
@@ -98,7 +98,7 @@ func _initialize() -> void:
 	_screen_run()
 	_input_run()
 	_missing_run()
-	check(bad.is_empty() and audited > 150, "every mark lies inside the circle of radius 158 o and the panel, no two hexagons touch, there is no text, and every hit (whole rectangle) has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
+	check(bad.is_empty() and audited > 150, "every mark lies inside the circle of radius 158 o and the panel, no two hexagons overlap, there is no text, and every hit (whole rectangle) has a tap id the model lists (%d views, %s)" % [audited, str(bad.slice(0, 4))])
 	quit(1 if failed else 0)
 
 
@@ -196,8 +196,11 @@ func _audit(f, tag: String) -> void:
 	var hx: Array = _hexes(f)
 	for i in range(hx.size()):
 		for j in range(i + 1, hx.size()):
-			if not Geometry2D.intersect_polygons(hx[i]["hex"].points(), hx[j]["hex"].points()).is_empty():
-				bad.append("%s hexes %d and %d touch" % [tag, i, j])
+			# (sh1) one honeycomb: cells edge to edge, never overlapping (centres a pitch apart at least)
+			var hi: Variant = hx[i]["hex"]
+			var pitch: float = hi.size.x * float(hi.u) / 2.0 * sqrt(3.0)
+			if (hi.centre as Vector2).distance_to(hx[j]["hex"].centre) < pitch - 0.05:
+				bad.append("%s hexes %d and %d overlap" % [tag, i, j])
 	var scene: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	for h: Dictionary in f.hits:
 		var a: Dictionary = h["action"]
@@ -283,27 +286,21 @@ func _numbers() -> void:
 		if not _near(p + q, Vector2.ZERO, 0.001):
 			opp = false
 	check(opp and OutPanel.out_cell(OutPanel.VIEW_CELLS[0]).y < 0.0, "console 18: opposite cube faces occupy opposite honeycomb cells, the first above the centre")
-	# The rings: neighbours more than 60 apart, the drawing's places.
-	var live: Vector2 = OutPanel.out_ring(0, 6)
-	check(_near(live, Vector2(-65.0, 0.0), 0.01) and _near(OutPanel.out_ring(1, 6), Vector2(-32.5, -56.29), 0.01) and _near(OutPanel.out_ring(2, 6), Vector2(32.5, -56.29), 0.01)
-		and _near(OutPanel.out_ring(3, 6), Vector2(65.0, 0.0), 0.01) and _near(OutPanel.out_ring(4, 6), Vector2(32.5, 56.29), 0.01) and _near(OutPanel.out_ring(5, 6), Vector2(-32.5, 56.29), 0.01),
-		"console 19: the six views at Live (-65, 0), Learn, Teach, Connect, Share, Reflect clockwise")
-	var six_ok: bool = true
-	var twelve_ok: bool = true
+	# (sh1) The views on ring 1 and the settings on ring 2 of one flat-top honeycomb, side 30: edge to edge.
+	var ring1: bool = true
 	for i in range(6):
-		if OutPanel.out_ring(i, 6).distance_to(OutPanel.out_ring((i + 1) % 6, 6)) <= 60.0:
-			six_ok = false
+		ring1 = ring1 and absf(OutPanel.out_ring(i, 6).length() - 30.0 * sqrt(3.0)) < 0.01
+	var all: Array = []
+	for i in range(6):
+		all.append(OutPanel.out_ring(i, 6))
 	for i in range(12):
-		var d: float = OutPanel.out_ring(i, 12).distance_to(OutPanel.out_ring((i + 1) % 12, 12))
-		if d <= 60.0 or absf(d - 66.2) > 0.1:
-			twelve_ok = false
-	check(six_ok and twelve_ok and _near(OutPanel.out_ring(0, 12), Vector2(-128.0, 0.0), 0.01) and _near(OutPanel.out_ring(3, 12), Vector2(0.0, -128.0), 0.01),
-		"console 19: neighbours on the ring of six (65) and of twelve (66.2) are more than 60 apart; the twelve start at the left")
-	var six_to_twelve: float = INF
-	for i in range(6):
-		for j in range(12):
-			six_to_twelve = minf(six_to_twelve, OutPanel.out_ring(i, 6).distance_to(OutPanel.out_ring(j, 12)))
-	check(six_to_twelve > 60.0, "the two rings' cells are more than 60 apart (%.1f)" % six_to_twelve)
+		all.append(OutPanel.out_ring(i, 12))
+	var nearest: float = INF
+	for a in range(all.size()):
+		nearest = minf(nearest, (all[a] as Vector2).length())
+		for b in range(a + 1, all.size()):
+			nearest = minf(nearest, (all[a] as Vector2).distance_to(all[b]))
+	check(ring1 and absf(nearest - 30.0 * sqrt(3.0)) < 0.01, "(sh1) six views on ring 1, twelve settings on ring 2 of one honeycomb: cells edge to edge at pitch 30 sqrt3")
 	# The word: at least 8 px drawn, at most 8 characters, five when the eight do not fit.
 	var px_ok: bool = true
 	for k in [0.759, 0.924, 1.0, 1.295, 2.2]:
@@ -325,10 +322,9 @@ func _run(w: float, h: float, u: float) -> void:
 	check(h / 2.0 - OutPanel.REACH * k > 70.0 * minf(1.0, u) - 0.001 or u > 1.0, "the map keeps over 70 from the dials and the chat band at %s" % tag)
 	# Fresh: two guides, the 01 hexagon, six views, eleven groups; nothing else, no word that is not a cell's.
 	var cs: Array = _circles(f)
-	check(cs.size() == 2 and absf(float(cs[0]["r"]) - 65.0 * k) < 0.01 and absf(float(cs[1]["r"]) - 128.0 * k) < 0.01 and (cs[0]["c"] as Vector2).distance_to(c) < 0.01,
-		"two guide circles of diameter 130 and 256 o about the centre at %s" % tag)
+	check(cs.is_empty(), "(sh1) no guide circles: the cells are one honeycomb at %s" % tag)
 	var hx: Array = _hexes(f)
-	check(hx.size() == 19 and f.hits.size() == 19 and f.items.size() == 21, "the centre, six views, eleven groups and (rd2) the RD build cell: 19 hexagons, 19 touches at %s" % tag)
+	check(hx.size() == 19 and f.hits.size() == 19 and f.items.size() == 19, "the centre, six views, eleven groups and (rd2) the RD build cell: 19 hexagons, 19 touches at %s" % tag)
 	check(_near(_centre_of(f, 0), c), "the 01 hexagon is at the centre at %s" % tag)
 	var views_ok: bool = true
 	var slots_ok: bool = true
@@ -407,7 +403,7 @@ func _open_groups(w: float, h: float, u: float, tag: String) -> void:
 		check(a == {"do": "group", "group": String(slots[i]["group"])} and String(m.face_view(8)["map"]["open"]) == String(slots[i]["group"]), "the hit on %s opens it at %s" % [String(slots[i]["word"]), tag])
 		var hx: Array = _hexes(f)
 		var cells: Array = m.face_view(8)["map"]["cells"]
-		check(hx.size() == 1 + cells.size() and f.hits.size() == hx.size() and _circles(f).size() == 2, "%s opened: the name and its %d cells in place of the two rings at %s" % [String(slots[i]["word"]), cells.size(), tag])
+		check(hx.size() == 1 + cells.size() and f.hits.size() == hx.size() and _circles(f).size() == 0, "%s opened: the name and its %d cells (sh1: no guide rings) at %s" % [String(slots[i]["word"]), cells.size(), tag])
 		var pos_ok: bool = _near(_centre_of(f, 0), c) and int(hx[0]["mode"]) == Hex.Mode.FILLED and String(hx[0]["word"]) == String(slots[i]["word"]).substr(0, 8)
 		for j in range(cells.size()):
 			pos_ok = pos_ok and _near(_centre_of(f, 1 + j), c + HONEY[j + 1] * k)
@@ -600,7 +596,7 @@ func _out_in_run(w: float, h: float, u: float, tag: String) -> void:
 	m.pinch("out", 500)
 	f.show_view(m.face_view(8), f.u)
 	var ps: Array = _pulses(f)
-	check(m.state == 8 and ps.size() == 1 and String(ps[0]["word"]) == "Reflect" and _near((ps[0]["hex"]).centre, c + Vector2(-32.5, 56.29) * k, 0.05), "out once more: the swipe pulse is on Reflect, lower left of the centre at %s" % tag)
+	check(m.state == 8 and ps.size() == 1 and String(ps[0]["word"]) == "Reflect" and _near((ps[0]["hex"]).centre, c + OutPanel.out_ring(5, 6) * k, 0.05), "out once more: the swipe pulse is on Reflect, its honeycomb cell at %s" % tag)
 	f.free()
 	# A restart (a new model and ring on the same receipts): the pinch is not asked again, out, in and out.
 	var m2 = ScreenModel.new()
@@ -614,7 +610,7 @@ func _out_in_run(w: float, h: float, u: float, tag: String) -> void:
 	m2.pinch("out", 300)
 	f2.show_view(m2.face_view(8), f2.u)
 	check(_pulses(f2).size() == 1 and String(_pulses(f2)[0]["word"]) == "Reflect", "restart, in and out again: the same at %s" % tag)
-	var b: Dictionary = _press(m2, f2, c + Vector2(-32.5, 56.29) * k, 400, tag)
+	var b: Dictionary = _press(m2, f2, c + OutPanel.out_ring(5, 6) * k, 400, tag)
 	check(b == {"do": "view", "n": 7} and m2.state == 7 and String(m2.chat_line(400)["text"]) == "Hexy · Swipe sideways turns the cube; down from the top goes in, up from the bottom comes out.", "the touch on the lit Reflect is the swipe's move: its sentence once at %s" % tag)
 	f2.free()
 	var m3 = ScreenModel.new()
