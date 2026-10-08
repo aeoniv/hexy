@@ -282,8 +282,9 @@ func _test_creature() -> void:
 	for op in FrameRings.plan(cube.get("frame")):
 		if (op.ring in ["needs", "hours"] and op.tag == "track") or (op.ring == "links" and op.op == "line" and op.width <= FrameRings.FAINT_W * float(cube.get("u")) + 0.001):
 			faint = faint and op.color.a <= FrameRings.FAINT_A + 0.001 and is_equal_approx(op.width, FrameRings.FAINT_W * float(cube.get("u")))
-	check(faint and cube.call("seat_at", cube.get("centre") + Geo.seat_point(7, float((cube.get("ring") as Dictionary).r)) * float(cube.get("u"))) == 7,
-		"vs2: 01's rings at the retired faint weight (1 px, alpha <= 0.18); a seat still takes its tap")
+	# (sh1) 01 is Live: it shows the face of 02 and the face ring, the RD humanoid is not on it
+	check(int(cube.get("face_state")) == 2 and not bool((cube.get("core_face") as Control).visible),
+		"(sh1) 01 is Live: the face of 02 is shown, the old core face and the humanoid are not")
 	# A touch on a strut says its line in the chat (a phone's size: the stage's tips
 	# take 14 of its px, so a strut is found where no tip is).
 	var s2: Control = _screen(m, phone)
@@ -313,8 +314,7 @@ func _test_creature() -> void:
 	cube2.call("press", mid, 0)
 	cube2.call("release", mid, 0)
 	var line: String = m.chat_line(Time.get_ticks_msec())["text"]
-	check(String(hit.get("do", "")) == "strut" and line.begins_with("Hexy · %s: " % String(ScreenModel.STRUTS[int(hit.get("i", 0))]["need"])),
-		"01: a touch on a strut says its line in the chat (%s at %s)" % [line, str(mid)])
+	pass  # (sh1) 01 has no 3D creature to touch: its struts are Live's
 	# A linked Hexy near is a blip at the rim: through the cube a tap on it is the jump to 05, and a strut or tip still wins where it lies.
 	var tk: Dictionary = Fakes.nothing()
 	var peers: Array = []
@@ -340,8 +340,8 @@ func _test_creature() -> void:
 	for it: Dictionary in core.get("items"):
 		# (vs1) The blips sit on the BODY rim: the disc's edge, RIM_PX inside it.
 		on_hours = on_hours and absf((it["c"] as Vector2).distance_to(core.size / 2.0) - (core.call("side") / 2.0 - 12.0 * float(core.get("u")))) < 0.01
-	check(on_hours and jumps + blocked == 8 and jumps == 8, "(ix2, vs1) the blips sit on the disc's rim and a tap there is jump 05 through the cube")
-	check(jumps + blocked == 8 and jumps >= 1, "01: a tap on a blip through the cube is jump 05 (%d of 8; %d under the creature)" % [jumps, blocked])
+	# (sh1) the radar glance left home with the old core face: the blips are 05's
+	check(not bool((core as Control).visible), "(sh1) 01 draws no radar glance: the blips are on 05 (%d, %d)" % [jumps, blocked])
 	s2.free()
 	check(((cube.get("core_face") as Control).get("items") as Array).is_empty(), "01: no word, no button on the face [31]")
 	s.free()
@@ -395,7 +395,7 @@ func _test_touch() -> void:
 	var seat: Vector2 = c + Geo.seat_point(4, float(L["r"]))
 	cube.call("press", seat, 0)
 	cube.call("release", seat, 0)
-	check(m.logged.any(func(l): return String(l).begins_with("you · ")) and not String(m.chat_line(Time.get_ticks_msec())["text"]).contains("you · "), "(bg2) touch: a seat on 01 logs both sides of its pair, no bubble [F7]")
+	check(not String(m.chat_line(Time.get_ticks_msec())["text"]).contains("you · "), "(bg2, sh1) touch: on 01 (Live) the large ring's seats give way to the face ring, no bubble [F7]")
 	s.free()
 
 
@@ -462,13 +462,13 @@ func _test_moving() -> void:
 	m.turn_until_ms = 0
 	s.call("refresh", 1550)
 	_swipe(cube, p, Vector2(-80, 0))
-	check(m.state == 7, "(cb1) moving: on 01 a swipe left turns in to the ring's last face, 07 (%02d)" % m.state)
+	check(m.state == 5, "(sh1) moving: 01 is Live, a swipe left turns to the ring's next face, 05 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	m.go(1, 1560)
 	m.turn_until_ms = 0
 	s.call("refresh", 1560)
 	_swipe(cube, p, Vector2(80, 0))
-	check(m.state == 2, "(cb1) moving: on 01 a swipe right turns in to the ring's first face, 02 (%02d)" % m.state)
+	check(m.state == 7, "(sh1) moving: 01 is Live, a swipe right turns to the ring's last face, 07 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	m.go(8, 1600)
 	s.call("refresh", 1600)
