@@ -6,7 +6,6 @@ extends "res://ui/pattern_comb.gd"
 ## have no skill reader yet). While recording or reviewing it is the opened
 ## frame: stations ask through a door / do it / inputs confirm / day counted /
 ## habit at 3 / body grows.
-const Comb = preload("res://scripts/integration/model/comb.gd")
 
 
 func _init() -> void:

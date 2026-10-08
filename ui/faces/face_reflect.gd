@@ -1,7 +1,8 @@
 ﻿extends "res://ui/face.gd"
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
-const Wedge = preload("res://scripts/logic/q6/wedge_trigram.gd")
+## (cl2, test_layers: the ui loads no logic) wedge_trigram.gd TRIGRAM, the Gray order; tests/ui/test_ui_tables.gd holds it equal.
+const WEDGE_TRIGRAM: Array[int] = [0, 1, 3, 2, 6, 7, 5, 4]
 const BASE: Color = Style.LINE
 const LIT: Color = Style.BRIGHT
 var scale_plate: float = 1.0
@@ -128,7 +129,7 @@ func build(v: Dictionary) -> void:
 	# one wedge step = one changing line), three lines per wedge between the
 	# hour ring and the forecast ring (r 113), at the wedge's angle
 	for w in range(8):
-		var tg: int = Wedge.TRIGRAM[w]
+		var tg: int = WEDGE_TRIGRAM[w]
 		var tp: Vector2 = point(113, w * 45.0)
 		for j in range(3):
 			var y: float = tp.y + (2.0 - 2.0 * j) * scale_plate

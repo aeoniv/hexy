@@ -20,7 +20,19 @@ extends "res://ui/face.gd"
 ## doors on one ring, the inputs on the next, flows from the used inputs and to
 ## the bound door, six stations around with the progress arc.
 const HexGrid = preload("res://ui/hex_grid.gd")
-const LearnModel = preload("res://scripts/integration/model/learn.gd")
+## (cl2, test_layers) learn.gd MATCH_PASS and comb.gd DOORS / SENSE_DOOR; tests/ui/test_ui_tables.gd holds them equal.
+const MATCH_PASS: float = 0.7
+const DOORS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
+const SENSE_DOOR: Dictionary = {"sound": "audio", "body": "movement", "sight": "vision", "prompt": "chat", "people": "people"}
+
+
+## comb.gd door_of: the door a skill row's senses open.
+static func door_of(senses: Array) -> String:
+	for s in senses:
+		var d: String = String(SENSE_DOOR.get(String(s).to_lower(), ""))
+		if d != "":
+			return d
+	return ""
 const Ico = preload("res://ui/ico_glyph.gd")
 const CELL_LIT: Color = Color(Style.LINE, 0.16)
 const RIM: Color = Color(Style.LINE, 0.85)
@@ -167,8 +179,8 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 	arc(at, r, a0, a1, TRACK, Style.LINE_W * u)
 	var m: Variant = row.get("match")
 	if m != null:
-		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= LearnModel.MATCH_PASS else RIM, Style.STRUT * u)
-	var th: float = a0 + (a1 - a0) * LearnModel.MATCH_PASS
+		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= MATCH_PASS else RIM, Style.STRUT * u)
+	var th: float = a0 + (a1 - a0) * MATCH_PASS
 	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, Style.LINE_W * u)
 	var n: int = int(row.get("count", 0))
 	for k in range(3):
@@ -244,7 +256,7 @@ const LADDER: PackedStringArray = ["pattern", "skill", "habit", "body"]
 func _ladder(row: Dictionary) -> void:
 	var m: Variant = row.get("match")
 	var reached: int = 1
-	if m != null and float(m) >= LearnModel.MATCH_PASS:
+	if m != null and float(m) >= MATCH_PASS:
 		reached = 2
 	if int(row.get("count", 0)) >= 3:
 		reached = 3
