@@ -147,7 +147,7 @@ func _draw() -> void:
 ## (cl1) The brain is the original tensegrity, drawn over the whole disc by the cube's
 ## stage (icosahedron, or on day one the rhombic dodecahedron egg); a strut's touch opens
 ## its line's source (the stage answers it). The face keeps only the growth stations,
-## five marks on the rim's lower arc, the reached ones filled.
+## five marks on the rim's upper arc, the reached ones filled.
 func _brain(v: Dictionary) -> void:
 	var c: Vector2 = size / 2.0
 	var R: float = side() / 2.0
@@ -155,5 +155,5 @@ func _brain(v: Dictionary) -> void:
 	var phase: Variant = b.get("phase")
 	var ph: int = int(phase) if phase != null else 0
 	for k in range(5):
-		var a: float = deg_to_rad(90.0 + (float(k) - 2.0) * 10.0)
+		var a: float = deg_to_rad(-90.0 + (float(k) - 2.0) * 10.0)  # (cl1) the upper arc: the lower one holds the cube's six marks
 		circle(c + Vector2(cos(a), sin(a)) * (R - 6.0 * u), 2.5 * u, Kit.ACCENT, k < ph, Style.LINE_W * u)

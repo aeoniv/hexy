@@ -390,7 +390,7 @@ func gesture(kind: String, arg: Variant) -> void:
 		"ring":
 			# (cb1) a horizontal swipe: the cube turns to that face of the ring, the way the finger went.
 			var ra: Array = arg
-			if model.call("ring_to", int(ra[0]), String(ra[1]), now) == true:
+			if model.call("ring_to", int(ra[0]), String(ra[1]), now, float(ra[2]) if ra.size() > 2 else 0.0) == true:
 				model.call("_learned", "swipe", now)
 		"push":
 			var pa: Array = arg

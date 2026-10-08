@@ -137,6 +137,8 @@ var _spring: Dictionary = {}
 var _slide: Dictionary = {}
 ## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
 const SPRING_MS: float = 260.0
+## (cl1) The slide's snap on release: 150 ms.
+const SNAP_MS: float = 150.0
 
 
 func _init() -> void:
@@ -535,6 +537,14 @@ func _drag(r: Dictionary, _now: int) -> void:
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
 		_pan(r)
+	# (cl1) the cube follows the finger: a horizontal drag slides the face with it.
+	if mode == "turn" and String(r.get("axis", "")) == "x" and int(model.get("state")) != 8:
+		if phase == "start" or phase == "move":
+			_slide = {"o": clampf((r["delta"] as Vector2).x, -2.0 * inner, 2.0 * inner), "prev": 0}
+			_build_neighbour()
+			animate(Clock.now_ms())
+		elif not _slide.is_empty():
+			_snap(float(_slide["o"]), 0, Clock.now_ms())
 	# (ds1, D107) A drag no longer turns the cube: faces open from chips, not swipes.
 	if phase == "end" or phase == "cancel":
 		_press = {}
@@ -556,7 +566,18 @@ func _swipe(r: Dictionary, _now: int) -> void:
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 		_:
 			_follow = {}
+			var o: float = float(_slide.get("o", 0.0))
+			var before: int = int(model.get("state"))
 			_ring_swipe(r)
+			var after: int = int(model.get("state"))
+			var dd: Vector2 = r["delta"]
+			if absf(dd.x) > absf(dd.y) and after != before:
+				# (cl1) the new face comes in from where the finger brought it: it starts a disc away
+				# beside the old one and snaps to the centre in SNAP_MS.
+				var D: float = 2.0 * inner
+				_snap(o + (D if dd.x < 0.0 else -D), face_of(before), Clock.now_ms())
+			elif not _slide.is_empty():
+				_snap(o, 0, Clock.now_ms())
 
 
 ## (cb1) A swipe that is the cube's (see MOVING in the header).
@@ -571,7 +592,7 @@ func _ring_swipe(r: Dictionary) -> void:
 		if absf(dd.x) < least:
 			return
 		var dir: String = "left" if dd.x < 0.0 else "right"
-		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir])
+		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir, 1.0])  # (cl1) the slide is the turn: the model's quarter starts done
 		return
 	if absf(dd.y) < least:
 		return
@@ -592,9 +613,44 @@ func _spring_back(now: int) -> void:
 	animate(now)
 
 
+## (cl1) The slide eases from offset `from_o` to 0 in SNAP_MS; `prev` the face beside it (0: the ring's).
+func _snap(from_o: float, prev: int, now: int) -> void:
+	_slide = {"o": from_o, "from_o": from_o, "prev": prev, "start": now}
+	_build_neighbour()
+	set_process(true)
+	animate(now)
+
+
+## (cl1) The slide now: its offset eased toward 0, {} once home.
+func _slide_step(now: int) -> void:
+	if _slide.is_empty() or not _slide.has("start"):
+		return
+	var t: float = clampf(float(now - int(_slide["start"])) / SNAP_MS, 0.0, 1.0)
+	if t >= 1.0:
+		_slide = {}
+		return
+	_slide["o"] = float(_slide["from_o"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.25, 0.7, 0.3, 1.0))
+
+
+## (cl1) The face beside the sliding one: `prev` after a turn, else the ring's on the open side.
+func neighbour_face() -> int:
+	if _slide.is_empty():
+		return 0
+	if int(_slide.get("prev", 0)) > 0:
+		return int(_slide["prev"])
+	return face_of(ring_step(int(model.get("state")), 1 if float(_slide["o"]) < 0.0 else -1))
+
+
+func _build_neighbour() -> void:
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7:
+		_build(n)
+
+
 func _process(_dt: float) -> void:
+	_slide_step(Clock.now_ms())
 	animate(Clock.now_ms())
-	if _spring.is_empty() and _follow.is_empty():
+	if _spring.is_empty() and _follow.is_empty() and (_slide.is_empty() or not _slide.has("start")):
 		set_process(false)
 
 
@@ -850,6 +906,22 @@ func _draw_rings() -> void:
 	rings_layer.draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 
 
+## (cl1) The cube's six faces as six marks on the disc's rim, in the ring's order along the
+## lower arc (Live first), the current face BRIGHT, the others DIM; none in 08.
+const MARK_STEP_DEG: float = 6.0
+func rim_marks() -> Array:
+	var out: Array = []
+	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
+		return out
+	var cur: int = face_of(int(model.get("state")))
+	var r: float = Style.STRUT * u
+	for i in range(FACE_RING.size()):
+		var deg: float = 90.0 + (float(FACE_RING.size() - 1) / 2.0 - float(i)) * MARK_STEP_DEG
+		out.append({"c": Vector2.from_angle(deg_to_rad(deg)) * (inner - r - Style.LINE_W * u), "r": r,
+			"face": FACE_RING[i], "color": Style.BRIGHT if FACE_RING[i] == cur else Style.DIM})
+	return out
+
+
 ## (cl1) What the frame's rings layer draws: nothing, on every state.
 func rings_plan() -> Array:
 	return []
@@ -866,6 +938,8 @@ func face_ring_plan() -> Array:
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
+	for m: Dictionary in rim_marks():
+		face_ring_layer.draw_circle(centre + Vector2(m["c"]), float(m["r"]), m["color"])
 	for op: Dictionary in face_ring_plan():
 		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
 		match String(op["op"]):
@@ -882,6 +956,9 @@ func _draw_content() -> void:
 	if model == null or bool(model.get("config_mode")):
 		return
 	var tv: Dictionary = turn_now()
+	if not _slide.is_empty():
+		_draw_slide()
+		return
 	if tv.is_empty():
 		var st: int = int(model.get("state"))
 		if st >= 1 and st <= 7:
@@ -902,6 +979,53 @@ func _draw_content() -> void:
 	draws.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
 	for d in draws:
 		_face(int(d[1]), d[2], turn, false)
+
+
+## (cl1) The sliding face at its offset and its neighbour a disc beside it, both clipped to the disc.
+func _draw_slide() -> void:
+	var o: float = float(_slide["o"])
+	var D: float = 2.0 * inner
+	var st: int = int(model.get("state"))
+	_face_at(face_of(st), o)
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7 and absf(o) > 0.5:
+		_face_at(n, o + (-D if o > 0.0 else D))
+
+
+## (cl1) Where the slide draws now: [face, offset] pairs (the tests).
+func slide_plan() -> Array:
+	if _slide.is_empty():
+		return []
+	var o: float = float(_slide["o"])
+	var out: Array = [[face_of(int(model.get("state"))), o]]
+	var n: int = neighbour_face()
+	if n >= 2 and n <= 7 and absf(o) > 0.5:
+		out.append([n, o + (-2.0 * inner if o > 0.0 else 2.0 * inner)])
+	return out
+
+
+## (cl1) Face `st`'s texture shifted by `dx`, each disc cell clipped to the disc.
+func _face_at(st: int, dx: float) -> void:
+	var h: Dictionary = _hosts.get(st, {})
+	if h.is_empty():
+		return
+	var tex: Texture2D = (h["vp"] as SubViewport).get_texture()
+	if tex == null:
+		return
+	var side: float = 2.0 * inner
+	var disc: PackedVector2Array = PackedVector2Array()
+	for i in range(DISC_ANGLES):
+		disc.append(centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner)
+	var off: Vector2 = Vector2(dx, 0.0)
+	for cell in cells(side, true):
+		var pts: PackedVector2Array = PackedVector2Array()
+		for p in (cell[0] as PackedVector2Array):
+			pts.append(centre + p + off)
+		for clip: PackedVector2Array in Geometry2D.intersect_polygons(pts, disc):
+			var uvs: PackedVector2Array = PackedVector2Array()
+			for q in clip:
+				uvs.append((q - centre - off) / side + Vector2(0.5, 0.5))
+			content_layer.draw_polygon(clip, PackedColorArray([Style.TINT]), uvs, tex)
 
 
 ## One face's texture through its cells (masked to the disc on 01..06).
