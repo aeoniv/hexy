@@ -414,12 +414,12 @@ func _face_ring() -> void:
 	var circles: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "circle")
 	var lines: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "line")
 	var dots: Array = ops.filter(func(o: Dictionary) -> bool: return o.op == "disc")
-	check(circles.size() == 1 and is_equal_approx(float(circles[0].width), 1.0) and is_equal_approx(float(circles[0].r), 229.0), "(cb1) face ring: one circle at the face's edge, 0.5 dp")
-	check(dots.size() == 8 and dots.all(func(o: Dictionary) -> bool: return is_equal_approx(float(o.r), 3.0) and is_equal_approx((o.c as Vector2).length(), 229.0)), "(cb1) face ring: eight 3 dp dots on the circle")
+	check(circles.size() == 1 and is_equal_approx(float(circles[0].width), 1.0) and is_equal_approx(float(circles[0].r), 221.0), "(cb1) face ring: one circle at the face's edge, 0.5 dp")
+	check(dots.size() == 8 and dots.all(func(o: Dictionary) -> bool: return is_equal_approx(float(o.r), 3.0) and is_equal_approx((o.c as Vector2).length(), 221.0)), "(cb1) face ring: eight 3 dp dots on the circle")
 	check(lines.size() == 12 and lines.all(func(o: Dictionary) -> bool: return is_equal_approx(float(o.width), 1.0)), "(cb1) face ring: twelve hairlines")
 	check(float(lines[0].alpha) == 1.0 and float(lines[1].alpha) < 0.5, "(cb1) face ring: a lit link full, an unlit one faint")
 	var top: Dictionary = dots.filter(func(o: Dictionary) -> bool: return o.seat == 7)[0]
-	check(top.tag == "present" and float(top.alpha) == 1.0 and _at(top.c, 0.0, -229.0), "(cb1) face ring: Heaven present at the top")
+	check(top.tag == "present" and float(top.alpha) == 1.0 and _at(top.c, 0.0, -221.0), "(cb1) face ring: Heaven present at the top")
 	check(Frame.face_ring(116.0, seats, links, 2.0) == ops and Frame.face_ring(116.0, null, null).size() == 21, "(cb1) face ring: the same values, the same ring; absent values still draw 21 marks")
 
 

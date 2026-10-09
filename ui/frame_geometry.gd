@@ -511,6 +511,9 @@ static func link_at(p: Vector2, layout: Dictionary) -> int:
 ## larger mark. 01 draws none (the BODY rim with its blips is 01's mark).
 const FACE_RING_STROKE: float = 0.5
 const FACE_RING_DOT: float = 3.0
+## (fx1) The clear gap (dp) between the ring's outermost mark and the disc's edge: the Fold's ring
+## touched the edge (0.457 of the width against the disc's 0.4612).
+const FACE_RING_INSET: float = 4.0
 const FACE_RING_HAIR: float = 0.5
 ## The circle and an unlit link's alpha (vs2's FAINT_A); a lit link and a
 ## present seat draw at full alpha, a dim seat at half, an absent one faint.
@@ -520,7 +523,7 @@ const FACE_RING_FAINT: float = 0.18
 ## The ring's radius for a face disc of radius `inner` (CSS px): its edge, less
 ## half a dot so the dots stay inside the disc's mask.
 static func face_ring_radius(inner: float) -> float:
-	return inner - FACE_RING_DOT / 2.0
+	return inner - FACE_RING_DOT / 2.0 - FACE_RING_INSET
 
 
 ## The ring's drawing plan, relative to its centre, at `u` px per CSS px:

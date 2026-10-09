@@ -1316,7 +1316,7 @@ func chips_now() -> Array:
 				if best.is_empty() or int((row as Dictionary).get("at_ms", 0)) > int(best.get("at_ms", 0)):
 					best = row
 		if not best.is_empty():
-			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name).to_lower()})
 	# (cr2) 07's act: a cast needs a figure now and a live motion reading
 	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
 	# (bg1) The ring says whether the cast's own rows are there (cast_noise); the
