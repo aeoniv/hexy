@@ -11,9 +11,14 @@ extends SceneTree
 const LATE: PackedStringArray = [
 	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
 	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
-	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd"]
-## Bytes of script on the first-frame path (2 500 537 after the fix; about 300 KB more before it) plus 5 %.
-const BUDGET: int = 2_450_000
+	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd",
+	# (fx1) loaded on use: a meeting's radar geometry, a pack download, a link's exchanges, a history card, a card prompt
+	"res://scripts/integration/radar/fly_calcium_radar_original.gd", "res://scripts/logic/voice/model_fetch.gd",
+	"res://scripts/logic/mesh/wallet_exchange.gd", "res://scripts/logic/mesh/skill_exchange.gd",
+	"res://scripts/logic/journal/skill_relations.gd", "res://scripts/logic/journal/peer_histories.gd",
+	"res://scripts/logic/journal/history_card.gd", "res://scripts/logic/voice/card_prompt.gd"]
+## Bytes of script on the first-frame path (2 305 000 after build 540's fix, from 2 500 537: the exchanges, history cards, relations, radar geometry and model fetch load on use) plus 1 %.
+const BUDGET: int = 2_330_000
 var failed: bool = false
 
 

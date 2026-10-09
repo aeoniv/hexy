@@ -2114,15 +2114,22 @@ func _close_exchanges() -> void:
 	wallet_exchange = null
 	skill_exchange = null
 
-const RelationsScript = preload("res://scripts/logic/journal/skill_relations.gd")
-const RecordGateScript = preload("res://scripts/logic/journal/skill_record.gd")
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const RelationsScript_PATH: String = "res://scripts/logic/journal/skill_relations.gd"
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const RecordGateScript_PATH: String = "res://scripts/logic/journal/skill_record.gd"
 const TangleScript = preload("res://scripts/logic/journal/tangle.gd")
 const HistoryScript = preload("res://scripts/logic/journal/lines_history.gd")
-const HistoryCardScript = preload("res://scripts/logic/journal/history_card.gd")
-const PeerHistoriesScript = preload("res://scripts/logic/journal/peer_histories.gd")
-const WalletExchangeScript = preload("res://scripts/logic/mesh/wallet_exchange.gd")
-const SkillExchangeScript = preload("res://scripts/logic/mesh/skill_exchange.gd")
-const WedgeScript = preload("res://scripts/logic/q6/wedge_trigram.gd")
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const HistoryCardScript_PATH: String = "res://scripts/logic/journal/history_card.gd"
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const PeerHistoriesScript_PATH: String = "res://scripts/logic/journal/peer_histories.gd"
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const WalletExchangeScript_PATH: String = "res://scripts/logic/mesh/wallet_exchange.gd"
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const SkillExchangeScript_PATH: String = "res://scripts/logic/mesh/skill_exchange.gd"
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const WedgeScript_PATH: String = "res://scripts/logic/q6/wedge_trigram.gd"
 const WALLET_ENTRIES: int = 50
 var wallet = null
 var history = null
@@ -2179,10 +2186,10 @@ func _wire_exchanges() -> void:
 	if wallet == null or wallet.fault() != "" or wallet_exchange != null or not ring().mesh.has_link():
 		return
 	var r: Object = ring()
-	wallet_exchange = WalletExchangeScript.new(r.mesh, wallet)
-	skill_relations = RelationsScript.new(String(r.receipts.path) + ".relations.json")
+	wallet_exchange = load(WalletExchangeScript_PATH).new(r.mesh, wallet)
+	skill_relations = load(RelationsScript_PATH).new(String(r.receipts.path) + ".relations.json")
 	skill_relations.load_records()
-	skill_exchange = SkillExchangeScript.new(r.mesh, wallet, skill_store,
+	skill_exchange = load(SkillExchangeScript_PATH).new(r.mesh, wallet, skill_store,
 		_restore_exchange, _forget_exchange, skill_relations, _exchange_compatible)
 	skill_exchange.ended.connect(_exchange_ended)
 	r.mesh.linked.connect(_history_linked)
@@ -2192,7 +2199,7 @@ func _wire_exchanges() -> void:
 
 func _exchange_compatible(rec: Dictionary) -> bool:
 	var mb: Object = practice.skills._engine(int(rec.get("channels", 0)))
-	return mb != null and RecordGateScript.check_brain(rec, mb.state()) == ""
+	return mb != null and load(RecordGateScript_PATH).check_brain(rec, mb.state()) == ""
 
 func _restore_exchange(rec: Dictionary) -> Dictionary:
 	var result: Dictionary = practice.skills.restore(rec.columns, int(rec.channels))
@@ -2220,9 +2227,9 @@ func _history_heard(peer: String, items: Array) -> void:
 	for item: Variant in items:
 		# (hx1) A history card: checked against the signed sender and my hour;
 		# a malformed one is dropped with one log line, never a chat line.
-		if HistoryCardScript.is_card(item):
+		if load(HistoryCardScript_PATH).is_card(item):
 			var now_t: int = _hour_now()
-			var why: String = HistoryCardScript.check(item, peer, now_t)
+			var why: String = load(HistoryCardScript_PATH).check(item, peer, now_t)
 			if why != "" or now_t < 0:
 				print("history card from %s dropped: %s" % [peer, why if why != "" else "no hour"])
 			elif _peer_histories() != null:
@@ -2241,11 +2248,11 @@ func _hour_now() -> int:
 ## (hx1) My local hour index: where my own rows sit in the history.
 func _local_hour_now() -> int:
 	var c: Object = ring().tick_time.clock
-	return int(c.local_day_index()) * HistoryCardScript.HOURS + int(c.local_seconds_of_day()) / 3600
+	return int(c.local_day_index()) * load(HistoryCardScript_PATH).HOURS + int(c.local_seconds_of_day()) / 3600
 
 func _peer_histories() -> Object:
 	if peer_histories == null and ring() != null and ring().receipts != null:
-		peer_histories = PeerHistoriesScript.new(String(ring().receipts.path) + ".peer_histories.json")
+		peer_histories = load(PeerHistoriesScript_PATH).new(String(ring().receipts.path) + ".peer_histories.json")
 	return peer_histories
 
 ## (hx1) Once per hour of link, after the wallet's entries (sent on linking by
@@ -2271,7 +2278,7 @@ func _history_cards(out: Dictionary) -> void:
 		if int(_card_sent.get(id, -1)) == now_t:
 			continue
 		if card.is_empty():
-			card = HistoryCardScript.make(String(r.mesh.my_id()), now_t, history, out.get("periods"), _local_hour_now())
+			card = load(HistoryCardScript_PATH).make(String(r.mesh.my_id()), now_t, history, out.get("periods"), _local_hour_now())
 			if card.is_empty():
 				return
 		if r.mesh.send_history(id, [card]):
@@ -2292,7 +2299,7 @@ func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 	var r: Object = ring()
 	var compass_now: Dictionary = compass(now_ms)
 	var heading: Variant = state.get("heading_rad")
-	r.mesh.set_wedge(WedgeScript.wedge_of_heading(float(heading)) if compass_now.has("value") and heading != null else -1)
+	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(float(heading)) if compass_now.has("value") and heading != null else -1)
 	var names: Array = []
 	for rec: Dictionary in skill_store.records:
 		if skill_exchange == null or bool(skill_exchange.row_state(rec).available):

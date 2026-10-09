@@ -81,7 +81,8 @@ extends RefCounted
 
 const Stream = preload("res://scripts/integration/stream.gd")
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
-const CardPromptScript = preload("res://scripts/logic/voice/card_prompt.gd")
+## (fx1) loaded where it is first used: off the first frame's path
+const CardPromptScript_PATH: String = "res://scripts/logic/voice/card_prompt.gd"
 
 ## The face files, by state (index = state; 0 is unused).
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
@@ -1166,7 +1167,7 @@ func proposed_act(text: String) -> String:
 		if q != null and q.has_method("proposed_act"):
 			act = String(q.call("proposed_act", text))
 	else:
-		act = CardPromptScript.line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
+		act = load(CardPromptScript_PATH).line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
 	return act if keys.has(act) else ""
 
 

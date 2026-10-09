@@ -23,7 +23,8 @@ extends RefCounted
 ## inside the tap itself, before any request (ModelFetch.ensure), so no tick
 ## ever shows it under way: a pack that does not fit reads failed, no_space.
 
-const ModelFetchScript = preload("res://scripts/logic/voice/model_fetch.gd")
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const ModelFetchScript_PATH: String = "res://scripts/logic/voice/model_fetch.gd"
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 
@@ -63,7 +64,7 @@ func download_requested(pack: String) -> Dictionary:
 	if is_instance_valid(fetch) and bool(fetch.is_busy()):
 		return {"ok": false, "reason": "one download at a time: the %s pack is downloading" % _pack, "download": view()}
 	if not is_instance_valid(fetch):
-		fetch = ModelFetchScript.new()
+		fetch = load(ModelFetchScript_PATH).new()
 		fetch.name = "HexyModelFetch"
 		ActionsScript._adopt(fetch)  # in the tree: its _process steps the transfer
 	if setup.is_valid():
@@ -94,12 +95,12 @@ func view() -> Dictionary:
 ## The fetch's status as one of the tick's states.
 static func state_of(st: Dictionary) -> String:
 	var s: String = String(st.get("state", ""))
-	if s == ModelFetchScript.STATE_FULL:
+	if s == load(ModelFetchScript_PATH).STATE_FULL:
 		return "done"
-	if s == ModelFetchScript.STATE_FAILED:
+	if s == load(ModelFetchScript_PATH).STATE_FAILED:
 		return "failed"
-	if s == ModelFetchScript.STATE_FILLING:
-		return "verifying" if String(st.get("stage", "")) == ModelFetchScript.STAGE_CHECK else "downloading"
+	if s == load(ModelFetchScript_PATH).STATE_FILLING:
+		return "verifying" if String(st.get("stage", "")) == load(ModelFetchScript_PATH).STAGE_CHECK else "downloading"
 	return "idle"
 
 
