@@ -126,6 +126,7 @@ func bind(p_model: Object) -> void:
 	model = p_model
 	# (cl1, gate 1) no last face across a bind: IN opens Connect until a face is used.
 	cube.set("last_face", CubeView.FIRST_FACE)
+	cube.call("rest_cube")
 	if model.has_signal("redraw_requested"):
 		model.connect("redraw_requested", refresh)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
@@ -399,6 +400,9 @@ func gesture(kind: String, arg: Variant) -> void:
 			var ra: Array = arg
 			if model.call("ring_to", int(ra[0]), String(ra[1]), now, float(ra[2]) if ra.size() > 2 else 0.0) == true:
 				model.call("_learned", "swipe", now)
+		"cube":
+			# (cl2) the 3D cube landed a quarter turn: the face at its front is the state.
+			model.call("face_to", int(arg), now)
 		"push":
 			var pa: Array = arg
 			model.call("push", String(pa[0]), now, float(pa[1]))

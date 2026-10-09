@@ -73,8 +73,8 @@ func _test_absent() -> void:
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
-	check(line == (NO_VOICE if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
-		"absent %02d: the chat line is the frame text (%s)" % [n, line])
+	check(line == ("" if n == 1 else "Hexy · " + String(ScreenModel.STATES[n - 1]["line"])),
+		"absent %02d: the chat line is the frame text; (cl2) on 01 with no voice it says nothing (%s)" % [n, line])
 	_at(m, 1)
 	s.call("refresh", 4000)
 	var tens: Dictionary = s.get("cube").get("core_view")

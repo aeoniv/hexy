@@ -170,7 +170,7 @@ func _test_plate_model() -> void:
 	check(v.X.bits == 0 and not v.X.has("moving") and v.H.bits == 63 and v.change.count == 6 and v.change.reached == 63, "centre holds zero, keeps absent moving absent, and Q6 change reaches hour")
 	check(v.reflect_dials.map(func(d): return d.count) == [6, 3, 3], "reflectout 6: tick dial figures give distances 6,3,3")
 	m.face_tap({"do": "rf_dial", "i": 0}, 2100)
-	check(m.face_view(7).dial == 0 and m.chat_line(2100).text.contains("6 lines differ"), "present dial tap selects its arc and reads the Q6 distance")
+	check(m.face_view(7).dial == 0 and not m.chat_line(2100).text.contains("lines differ"), "(cl2) present dial tap selects its arc; the distance is the arc, no machine line")
 	var all_paths: bool = true
 	var rotation: bool = true
 	var opposite: bool = true
@@ -202,11 +202,11 @@ func _test_plate_model() -> void:
 	check(v.markers.cast == 22 and m.stream_view().any(func(d): return d.kind == "why" and d.text.contains("5 lines change")), "cast uses held record: five changes and existing why card")
 	var cast_drop: Dictionary = m.stream_view().filter(func(d): return d.kind == "why")[0]
 	m.drop_pressed(cast_drop.id, "Tell", 5800)
-	check(not m.stream_view().any(func(d): return d.kind == "why") and m.chat_line(5800).text.contains("Figure 45 becomes figure 22"), "why card tells the cast reading and folds")
+	check(not m.stream_view().any(func(d): return d.kind == "why") and not m.chat_line(5800).text.contains("becomes figure"), "(cl2) the why card folds on Tell; the cast is the plate's, no machine line")
 	m.face_tap({"do": "rf_dial", "i": 0}, 5900)
-	check(m.chat_line(5900).text.contains("Figures absent"), "missing dial pair reads absent")
+	check(not m.chat_line(5900).text.contains("absent"), "(cl2) a missing dial pair says nothing")
 	m.face_tap({"do": "rf_read", "kind": "cell", "i": 63}, 6000)
-	check(m.chat_line(6000).text.contains("Human 7 x Hexy 7: figure 63") and m.chat_line(6000).text.contains("No earlier figure"), "reflectout 14: matrix reading stays in chat")
+	check(not m.chat_line(6000).text.contains("No earlier figure"), "(cl2) reflectout 14: a reading with nothing earlier says nothing of it")
 	m.ring = null
 	m.update({}, 7000)
 	v = m.face_view(7)

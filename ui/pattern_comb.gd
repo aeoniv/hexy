@@ -20,7 +20,19 @@ extends "res://ui/face.gd"
 ## doors on one ring, the inputs on the next, flows from the used inputs and to
 ## the bound door, six stations around with the progress arc.
 const HexGrid = preload("res://ui/hex_grid.gd")
-const LearnModel = preload("res://scripts/integration/model/learn.gd")
+## (cl2, test_layers) learn.gd MATCH_PASS and comb.gd DOORS / SENSE_DOOR; tests/ui/test_ui_tables.gd holds them equal.
+const MATCH_PASS: float = 0.7
+const DOORS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
+const SENSE_DOOR: Dictionary = {"sound": "audio", "body": "movement", "sight": "vision", "prompt": "chat", "people": "people"}
+
+
+## comb.gd door_of: the door a skill row's senses open.
+static func door_of(senses: Array) -> String:
+	for s in senses:
+		var d: String = String(SENSE_DOOR.get(String(s).to_lower(), ""))
+		if d != "":
+			return d
+	return ""
 const Ico = preload("res://ui/ico_glyph.gd")
 const CELL_LIT: Color = Color(Style.LINE, 0.16)
 const RIM: Color = Color(Style.LINE, 0.85)
@@ -50,8 +62,11 @@ func cell_unit() -> float:
 	return minf(u, side() / 210.0)
 
 
+## (cl2, A22 1080 x 2408: ring 2's cells and words crossed the disc's edge) the comb fits
+## COMB_FILL of the disc, so ring 2's corners and its words stay inside it.
+const COMB_FILL: float = 0.86
 func comb_radius() -> float:
-	return side() / 2.0 - 1.0
+	return side() / 2.0 * COMB_FILL
 
 
 ## The opened frame is shown (a pattern in hand)? Overridden.
@@ -106,13 +121,11 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 		var b: Dictionary = cells[pr.y]
 		if a["ring"] == b["ring"]:
 			continue
-		# a is the inner cell. 03: ring 2 -> ring 1 inward, centre -> ring 1 outward; 04 flipped.
+		# a is the inner cell. (cl2, build 538: the phones showed Learn's inner arrows outward and
+		# Teach's inward) EVERY arrow on 03 points inward, toward the centre; on 04 every arrow
+		# points outward. No ring is an exception.
 		var from: Vector2 = c0 + Vector2(b["at"])
 		var to: Vector2 = c0 + Vector2(a["at"])
-		if int(a["ring"]) == 0:
-			var t: Vector2 = from
-			from = to
-			to = t
 		if not inward:
 			var t2: Vector2 = from
 			from = to
@@ -156,7 +169,9 @@ func _cell(at: Vector2, s: float, lit: bool, rim: Color, dashed: bool) -> void:
 
 
 func _word(at: Vector2, s: float, w: String, lit: bool) -> void:
-	label(at + Vector2(0, s * 0.12), w, Style.type_px(Style.SMALL, u), Kit.INK if lit else Kit.MUTED)
+	# (cl2) fitted to the cell's width (elided), never past its hexagon.
+	var fs: int = Style.type_px(Style.SMALL, u)
+	text(Rect2(at + Vector2(-s * 0.9, s * 0.12 - float(fs) * 0.8), Vector2(s * 1.8, float(fs) * 1.4)), w, fs, Kit.INK if lit else Kit.MUTED, true, 1)
 
 
 ## The three metrics, the same marks on every cell.
@@ -167,8 +182,8 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 	arc(at, r, a0, a1, TRACK, Style.LINE_W * u)
 	var m: Variant = row.get("match")
 	if m != null:
-		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= LearnModel.MATCH_PASS else RIM, Style.STRUT * u)
-	var th: float = a0 + (a1 - a0) * LearnModel.MATCH_PASS
+		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= MATCH_PASS else RIM, Style.STRUT * u)
+	var th: float = a0 + (a1 - a0) * MATCH_PASS
 	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, Style.LINE_W * u)
 	var n: int = int(row.get("count", 0))
 	for k in range(3):
@@ -180,8 +195,13 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 func _arrow(from: Vector2, to: Vector2) -> void:
 	var a: Vector2 = from.lerp(to, 0.38)
 	var b: Vector2 = from.lerp(to, 0.62)
-	line(a, b, RIM_DIM, Style.HAIR * u)
-	circle(b, 1.4 * u, RIM_DIM, true)
+	line(a, b, RIM, Style.LINE_W * u)
+	# (cl2, two-phone test of build 524: Teach read as Learn) a chevron head at the arrow's
+	# end, so the way it runs is seen at a glance: inward on Learn, outward on Teach.
+	var d: Vector2 = (b - a).normalized()
+	var n: Vector2 = d.orthogonal()
+	var hl: float = 4.0 * u
+	polyline(PackedVector2Array([b - d * hl + n * hl * 0.7, b, b - d * hl - n * hl * 0.7]), RIM, Style.LINE_W * u)
 
 
 ## The opened frame: the pattern big, the doors ring, the inputs ring, six stations.
@@ -244,7 +264,7 @@ const LADDER: PackedStringArray = ["pattern", "skill", "habit", "body"]
 func _ladder(row: Dictionary) -> void:
 	var m: Variant = row.get("match")
 	var reached: int = 1
-	if m != null and float(m) >= LearnModel.MATCH_PASS:
+	if m != null and float(m) >= MATCH_PASS:
 		reached = 2
 	if int(row.get("count", 0)) >= 3:
 		reached = 3

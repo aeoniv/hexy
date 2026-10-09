@@ -4,8 +4,6 @@ extends "res://ui/pattern_comb.gd"
 ## it practises it (opened frame: stations pick inputs / record / practise /
 ## match >= 0.7 held 2 s / door bound / done). A door cell picks the next held
 ## skill that opens that door; with none it says the match rule.
-const Learn = preload("res://scripts/integration/model/learn.gd")
-const Comb = preload("res://scripts/integration/model/comb.gd")
 
 
 func _init() -> void:
@@ -29,13 +27,13 @@ func centre_action(v: Dictionary) -> Dictionary:
 
 
 func door_action(v: Dictionary, i: int) -> Dictionary:
-	var door: String = Comb.DOORS[i]
+	var door: String = DOORS[i]
 	var cells: Array = v.get("cells", [])
 	var chosen: Dictionary = v.get("chosen", {})
 	var start: int = cells.find(chosen)
 	for k in range(1, cells.size() + 1):
 		var row: Dictionary = cells[(start + k) % cells.size()]
-		if not row.get("offer", false) and Comb.door_of(row.get("senses", [])) == door:
+		if not row.get("offer", false) and door_of(row.get("senses", [])) == door:
 			return {"do": "skill", "row": row}
 	return {"do": "match"}
 

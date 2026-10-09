@@ -250,7 +250,7 @@ func _test_sending() -> void:
 	m.face_tap({"do": "pick", "kind": "coin"}, 30)
 	check(_said(m, 30) == "Hexy · a coin pays only for a skill" and m.face_view(6)["chosen"] == "", "a coin has no way to go by itself: it says so")
 	m.face_tap({"do": "pick", "kind": "history"}, 40)
-	check(_said(m, 40) == "Hexy · history goes when a Hexy links" and m.face_view(6)["chosen"] == "", "the hours of history go when a Hexy links, not by hand")
+	check(not _said(m, 40).contains("history goes") and m.face_view(6)["chosen"] == "", "(cl2) history is not picked by hand and the chat says nothing of it")
 	m.face_tap({"do": "pick", "kind": "skill"}, 50)
 	check(_said(m, 50) == "Hexy · choose a linked Hexy for wave" and m.face_view(6)["chosen"] == "skill", "console 9: a kind chosen: choose a linked Hexy (for the saved skill that is picked)")
 	m.face_tap({"do": "pick", "kind": "skill"}, 60)

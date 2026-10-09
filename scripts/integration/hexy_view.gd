@@ -7,7 +7,9 @@ extends Control
 ## below; logcat on a phone, the clean-exit test on desktop). An absent value
 ## is "absent", never a number.
 
-const CreatureStage = preload("res://scripts/creature/stage.gd")
+## (cl2, build 533: first frame 8.9 s on the A22) the creature stage and its 3D chain (about 170 KB of
+## script: ball, character, RD body) is loaded after the first frame, in _boot_step, not preloaded.
+const CREATURE_STAGE: String = "res://scripts/creature/stage.gd"
 const Ring = preload("res://scripts/integration/ring.gd")
 const CreatureDrive = preload("res://scripts/creature/drive.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
@@ -314,8 +316,8 @@ func _ready() -> void:
 	t0 = Clock.the().ticks_us()
 	screen = ScreenScript.new()
 	add_child(screen)
-	creature_stage = CreatureStage.new()
-	screen.cube.call("set_creature_stage", creature_stage)
+	# (cl2, gate h0: first frame 10-24 s on the A22) the creature's 3D stage (its materials
+	# and shaders, the RD shell) is built after the first frame, in _boot_step.
 	boot_mark("screen", t0)
 	t0 = Clock.the().ticks_us()
 	step()
@@ -348,6 +350,14 @@ func _boot_step() -> bool:
 				return true
 			boot_stage = "pack"
 			_boot_us = Clock.the().ticks_us()
+			# (cl2) the first frame is drawn: now the creature's 3D stage.
+			var tc: int = Clock.the().ticks_us()
+			creature_stage = (load(CREATURE_STAGE) as GDScript).new()
+			screen.cube.call("set_creature_stage", creature_stage)
+			if not last.is_empty():
+				creature_stage.drive(CreatureDrive.of(last, Clock.now_ms()))
+			screen.call("refresh")
+			boot_mark("creature", tc)
 		"pack":
 			# (B1 slice 3) First launch: the brain pack inside the app is copied
 			# once to the app's storage, so a fresh install with no network runs

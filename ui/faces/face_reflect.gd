@@ -1,7 +1,8 @@
 ﻿extends "res://ui/face.gd"
 ## 07: one concentric plate. Drawing units scale with the square, strokes with u.
 const Geometry = preload("res://ui/frame_geometry.gd")
-const Wedge = preload("res://scripts/logic/q6/wedge_trigram.gd")
+## (cl2, test_layers: the ui loads no logic) wedge_trigram.gd TRIGRAM, the Gray order; tests/ui/test_ui_tables.gd holds it equal.
+const WEDGE_TRIGRAM: Array[int] = [0, 1, 3, 2, 6, 7, 5, 4]
 const BASE: Color = Style.LINE
 const LIT: Color = Style.BRIGHT
 var scale_plate: float = 1.0
@@ -56,6 +57,14 @@ func target(at: Vector2, radius: float, action: Dictionary) -> void:
 	hit(Rect2(at - Vector2.ONE * radius * scale_plate, Vector2.ONE * 2 * radius * scale_plate), action)
 
 
+## (cl2) An arc of the wheel at plate radius `r` from `a0` to `a1` degrees, the short way round.
+func _wheel_arc(r: float, a0: float, a1: float, color: Color, mark: String) -> void:
+	var d: float = fposmod(a1 - a0 + 180.0, 360.0) - 180.0
+	if is_zero_approx(d):
+		return
+	plate_arc(r, minf(a0, a0 + d), maxf(a0, a0 + d), color, Style.LINE_W, mark)
+
+
 func plate_arc(radius: float, start: float, end: float, color: Color, width: float, mark: String, dash: float = 0.0) -> void:
 	if is_equal_approx(start, end):
 		return
@@ -72,9 +81,7 @@ func build(v: Dictionary) -> void:
 	for radius in [66, 100, 126, 151]:
 		circle(centre, radius * scale_plate, Color(BASE, 0.18), false, px(0.8))
 		tag("ring", radius)
-	for i in range(32):
-		line(point(150.9, i * 5.625), point(150.9, (i + 32) * 5.625), Color(BASE, 0.055), px(Style.HAIR))
-		tag("diameter", i)
+	# (cl2, A22: "long straight chords that cross the disc") the 32 diameters are gone.
 	if v.get("heading") != null:
 		# The tick is already clockwise from north; the SVG's extra -90 was wrong.
 		line(centre, point(150.9, float(v.heading)), Color(LIT, 0.7), px(Style.HAIR))
@@ -128,7 +135,7 @@ func build(v: Dictionary) -> void:
 	# one wedge step = one changing line), three lines per wedge between the
 	# hour ring and the forecast ring (r 113), at the wedge's angle
 	for w in range(8):
-		var tg: int = Wedge.TRIGRAM[w]
+		var tg: int = WEDGE_TRIGRAM[w]
 		var tp: Vector2 = point(113, w * 45.0)
 		for j in range(3):
 			var y: float = tp.y + (2.0 - 2.0 * j) * scale_plate
@@ -142,8 +149,8 @@ func build(v: Dictionary) -> void:
 				tag("trigram", w)
 	if v.get("previous") != null and xb != null and float(v.get("move_opacity", 0)) > 0:
 		var move_color: Color = Color(LIT, float(v.move_opacity))
-		line(point(143, angles[int(v.previous)]), point(143, angles[int(xb)]), move_color, px(Style.LINE_W))
-		tag("move")
+		# (cl2) the move rides the wheel (an arc the short way round), no chord across the plate.
+		_wheel_arc(143, float(angles[int(v.previous)]), float(angles[int(xb)]), move_color, "move")
 		circle(point(143, angles[int(v.previous)]), 2 * scale_plate, move_color, true)
 		tag("move_dot")
 	if hb != null:
@@ -153,8 +160,7 @@ func build(v: Dictionary) -> void:
 	if chg.get("path") is Array and (chg["path"] as Array).size() >= 2:
 		var pth: Array = chg["path"]
 		for j in range(pth.size() - 1):
-			line(point(146, angles[int(pth[j])]), point(146, angles[int(pth[j + 1])]), Kit.GOLD, px(Style.LINE_W))
-			tag("path")
+			_wheel_arc(146, float(angles[int(pth[j])]), float(angles[int(pth[j + 1])]), Kit.GOLD, "path")
 	var handle_at: Vector2 = centre + Vector2(0, 170) * scale_plate
 	var handle_shape: PackedVector2Array = HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)
 	poly(handle_shape, Style.NONE, Color(LIT if v.get("cast_step", 0) > 0 else BASE, 0.8), px(0.8))

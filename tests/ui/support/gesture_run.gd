@@ -13,12 +13,12 @@ var phones: Array = [Vector2(412, 840), Vector2(360, 740)]
 var seed_v: int = SEED
 ## Explicit ownership: neither ring nor dial owns a backend act.
 const PLACE_ACTS: Dictionary = {
-	1: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},  # (cut1, cl1) 01 is Connect: its acts
+	1: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse", "together_chat"], "rings": []},  # (cut1, cl1) 01 is Connect: its acts
 	# (ad2) 02's disc: the add-on file's install, from the source's hexagon.
 	2: {"disc": ["open_settings", "addon_install_file"], "rings": []},
 	3: {"disc": ["learn_start", "skill_request", "skill_confirm", "allow_all", "learn_done", "learn_skip"], "rings": []},
 	4: {"disc": ["teach_start", "teach_finish", "teach_discard", "allow_all"], "rings": []},
-	5: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse"], "rings": []},
+	5: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse", "together_chat"], "rings": []},
 	6: {"disc": ["share_send", "skill_confirm", "skill_refuse", "skill_retry"], "rings": []},
 	7: {"disc": ["cast"], "rings": []},
 	8: {"disc": [], "rings": [], "map": [], "home": [], "back": [],

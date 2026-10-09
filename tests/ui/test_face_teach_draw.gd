@@ -115,14 +115,16 @@ func _initialize() -> void:
 		var lp: Array = l.items.filter(func(it): return it.type == "poly").map(func(it): return it.pts[0])
 		var tp: Array = f.items.filter(func(it): return it.type == "poly").map(func(it): return it.pts[0])
 		check(lp == tp, "04 the same 19 cells as 03")
-		var arrows_l: Array = l.items.filter(func(it): return it.type == "line" and it.color == l.RIM_DIM)
-		var arrows_t: Array = f.items.filter(func(it): return it.type == "line" and it.color == f.RIM_DIM)
+		var arrows_l: Array = l.items.filter(func(it): return it.type == "line" and it.color == l.RIM)
+		var arrows_t: Array = f.items.filter(func(it): return it.type == "line" and it.color == f.RIM)
 		var flipped: bool = arrows_l.size() == arrows_t.size() and arrows_l.size() == 24
 		for i in range(mini(arrows_l.size(), arrows_t.size())):
 			var ml: Vector2 = (arrows_l[i].a + arrows_l[i].b) / 2.0
 			var mt: Vector2 = (arrows_t[i].a + arrows_t[i].b) / 2.0
 			flipped = flipped and ml.is_equal_approx(mt) and (arrows_l[i].b - arrows_l[i].a).is_equal_approx(arrows_t[i].a - arrows_t[i].b)
 		check(flipped, "04 every arrow of 03 reversed (equivariant under the flip)")
+		var heads_t: Array = f.items.filter(func(it): return it.type == "polyline" and it.color == f.RIM and (it.pts as PackedVector2Array).size() == 3)
+		check(heads_t.size() == 24, "(cl2) every arrow wears a chevron head: the way it runs is seen (%d)" % heads_t.size())
 		check(heads.call(l).size() == heads.call(f).size(), "04 one head per arrow, as 03")
 		l.free()
 		f.free()

@@ -356,16 +356,19 @@ func _test_gestures() -> void:
 	var p: Vector2 = ctr + Vector2(0, inner * 0.4)  # (cl1) the disc grew: a point of the face clear of the edge bands
 	cube.call("press", p, 1000)
 	cube.call("release", p + Vector2(0, -80), 1100)
-	check(m.state == 3, "(cb1) a real press / release on the scene: swipe up in the middle of 03 turns nothing (%02d)" % m.state)
+	check(m.state == 7, "(cl2) a real press / release on the scene: a swipe up on 03 brings the bottom, Reflect (%02d)" % m.state)
+	cube.call("press", p, 1120)
+	cube.call("release", p + Vector2(0, 80), 1130)
+	check(m.state == 3, "(cl2) and a swipe down turns back to 03 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	cube.call("press", p, 1150)
 	cube.call("release", p + Vector2(-80, 0), 1200)
-	check(m.state == 4, "(cb1) a real press / release on the scene: swipe left on 03 turns to the ring's next, 04 (%02d)" % m.state)
+	check(m.state == 4, "(cl2) a real press / release on the scene: swipe left on 03 turns to the cube's back, 04 (%02d)" % m.state)
 	m.turn_until_ms = 0
 	var low: Vector2 = Vector2(ctr.x, (cube.get("size") as Vector2).y - 4.0)
 	cube.call("press", low, 1250)
 	cube.call("release", low + Vector2(0, -80), 1300)
-	check(m.state == 1, "(cb1) a real press / release on the scene: swipe up from the bottom edge returns to 01 (%02d)" % m.state)
+	check(m.state == 7, "(cl2) a real press / release on the scene: a swipe up brings the cube's bottom, Reflect (%02d)" % m.state)
 	_at(m, 7)  # (cl1) the ring of 8 parts is on Reflect only
 	s.call("refresh", 2000)
 	var seat_at: Vector2 = ctr + Vector2(0, -FrameGeometry.face_ring_radius(inner / float(s.get("u"))) * float(s.get("u")))
@@ -641,7 +644,7 @@ func _test_real_ring() -> void:
 	m.config = ring.config
 	m.ring = ring
 	m.update(out, 0)
-	check(m.frame_text().contains(String(out.ask.text)), "the real screen names the same lowest line as the tick")
+	check(m.frame_text().contains(String(out.ask.text)) or (ScreenModel.silent(String(out.ask.text)) and m.frame_text() == ""), "the real screen names the same lowest line as the tick; (cl2) an absent one is not said")
 	var hexy: Dictionary = m.dials_view()[2]
 	var lv: Array = out.levels
 	var DR: GDScript = load("res://scripts/logic/dials/readings.gd")
@@ -840,18 +843,8 @@ func _test_join2_drops() -> void:
 		check(_face_hit(s, "rf_cast") and fb.calls[-1][0] == "cast", "07 cast hex reaches act %s" % sz)
 		m.update({"cast": {"from": 45, "figure": 22, "made": 1}}, 200)
 		s.refresh(200)
-		_visit_drop(s, "why")
-		var cast: Dictionary = _stream_kind(s, "why")
-		check(_drop_button(s, cast.get("id"), "Tell") and _stream_kind(s, "why").is_empty(), "07 Tell drop press says held cast and leaves %s" % sz)
-		check(m.stream_view().any(func(d): return d.text.contains("Figure 45 becomes figure 22")), "07 cast reading stays among said lines %s" % sz)
-		m.update({"cast": {"from": 22, "figure": 23, "made": 2}}, 300)
-		s.refresh(300)
-		cast = _stream_kind(s, "why")
-		check(not cast.is_empty(), "07 new cast is not hidden by old cast fold %s" % sz)
-		if not cast.is_empty():
-			s.gesture("drop_folded", cast.id)
-			_at(m, 2)
-			_at(m, 7)
-			s.refresh(400)
-			check(_stream_kind(s, "why").is_empty(), "07 stream fold remains on return %s" % sz)
+		# (cl2, silence over refusal) the cast's "Figure 45 becomes figure 22. 5 lines change."
+		# is machine text: the chat shows no bubble of it (the cast is the plate's to draw).
+		var shown: Array = m.chat_view(250).bubbles.filter(func(b): return String(b.text).contains("becomes figure"))
+		check(shown.is_empty(), "(cl2) 07 the cast's machine line is not in the chat %s" % sz)
 		s.free()

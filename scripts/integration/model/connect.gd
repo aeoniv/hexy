@@ -1,7 +1,12 @@
 extends RefCounted
 const Comb = preload("res://scripts/integration/model/comb.gd")
-## (sh1) How long a meeting holds the face after two Hexys first meet (the chat's 20 s).
-const MEETING_MS: int = 20000
+## (cl2) The meeting holds while that Hexy stays near: its mark is on the radar only while
+## the mesh heard it within its own beacon window (Presence.NEAR_MS, band here / near); no
+## timer of its own (the 20 s MEETING_MS ended it by itself with the Fold beside the A22).
+## A touch on it closes it until the Hexy leaves the window and comes back.
+const MEETING_MS: int = 20000  # kept for the closed mark (-MEETING_MS); no longer a timer
+## (cl2) The retired radar, carried whole: its geometry places the rings and the blips.
+const OrigRadar = preload("res://scripts/integration/radar/fly_calcium_radar_original.gd")
 ## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
 ## eight wedges, the marks, the links, the room, the shell of one touched
 ## Hexy), the taps and the person card. Static: every function takes the host
@@ -50,7 +55,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "meet_door"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -98,7 +103,8 @@ static func marks(peers: Variant) -> Array[Dictionary]:
 		var wedge: int = wedge_of(pd.get("wedge"))
 		shown.append({"id": String(pd["id"]), "name": String(pd.get("name", "")), "wedge": wedge, "hops": int(hops),
 			"direct": pd.get("direct") == true, "linked": pd.get("linked") == true, "via": String(pd.get("via", "")),
-			"band": String(pd.get("band")), "light": light, "angle": 0.0, "hollow": wedge < 0, "skills": skills})
+			"band": String(pd.get("band")), "light": light, "angle": 0.0, "hollow": wedge < 0, "skills": skills,
+			"bearing": pd.get("bearing") if (pd.get("bearing") is float or pd.get("bearing") is int) else null})
 	var total: Dictionary = {}
 	for mk in shown:
 		var key: String = "%d:%d" % [mk["hops"], mk["wedge"]]
@@ -481,6 +487,9 @@ static func view(m: Object) -> Dictionary:
 	# (ws) the roster of the act together, only while the acts together are built.
 	if not together(m).is_empty():
 		out["joined"] = joined(m, shown)
+	# (cl2) the original radar's geometry: its three rings (touch / room / far as fractions of
+	# its field) and each blip at its bearing when one exists, else on its ring by hops.
+	out["radar_geo"] = radar_geometry(shown)
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the icosahedron glyph; the shell's centre is the pair.
 	var figs: Dictionary = peer_figures(m)
@@ -492,24 +501,81 @@ static func view(m: Object) -> Dictionary:
 	# (sh1) Two Hexys meet, no tap: the first direct, linked Hexy not met yet gives
 	# the meeting -- the pair cast at the centre and the six doors suggested
 	# around it (lit = a door open here); the chat says it once.
-	# The meeting stays MEETING_MS from the first time that Hexy was seen, then the radar.
+	# (cl2) The meeting stays while that Hexy is near (in the beacon window), closed by a touch.
 	if sel == "":
 		var met: Dictionary = m.get_meta("met", {})
+		var here: Dictionary = {}
 		for mk in shown:
-			if bool(mk["direct"]) and bool(mk["linked"]):
+			if String(mk.get("band", "")) in ["here", "near"]:
+				here[String(mk["id"])] = true
+		# A Hexy out of the beacon window leaves the meeting's memory: back in range, it meets again.
+		for id in met.keys():
+			if not here.has(String(id)):
+				met.erase(id)
+		m.set_meta("met", met)
+		for mk in shown:
+			if bool(mk["direct"]) and bool(mk["linked"]) and here.has(String(mk["id"])):
 				var id: String = String(mk["id"])
 				if not met.has(id):
 					met[id] = m._now_ms
 					m.set_meta("met", met)
-					m.say("%s is here" % String(mk["name"]), m._now_ms)
-				if m._now_ms - int(met[id]) < MEETING_MS:
+				if int(met[id]) >= 0:
 					var doors: Array = []
 					for d in Comb.DOORS:
 						doors.append(Comb.door_cell(m, d))
 					out["meeting"] = {"id": id, "name": String(mk["name"]), "me": mine if mine is int else null,
 						"them": figs.get(id), "doors": doors}
 					break
+	# (cl2, phone gate) one log line when a meeting starts and one when it ends.
+	var now_id: String = String((out["meeting"] as Dictionary)["id"]) if out.get("meeting") is Dictionary else ""
+	var was_id: String = String(m.get_meta("meeting_logged", ""))
+	if now_id != was_id:
+		if was_id != "":
+			print("hexy meeting end")
+		if now_id != "":
+			print("hexy meeting: %s" % now_id)
+			# (cl2) the pair cast goes in the chat, once, when the meeting starts.
+			var mt: Dictionary = out["meeting"]
+			var pair: String = String(mt["name"])
+			if mt.get("me") is int and mt.get("them") is int:
+				pair += ": %d and %d" % [int(mt["me"]), int(mt["them"])]
+			m.say(pair, m._now_ms)
+		m.set_meta("meeting_logged", now_id)
 	return out
+
+
+## (cl2) The original radar's geometry for the marks: {rings: [touch, room, far] fractions of
+## the field, field: the field's share of the disc, marks: id -> {frac, angle (degrees clockwise
+## from the top), by: "bearing" | "ring"}}. A bearing (degrees, the nav door's) places a blip
+## by the original's peer_plots; without one it sits on its ring at the fan angle of marks().
+static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
+	var r: Control = OrigRadar.new()
+	var cls: Dictionary = {}
+	var brg: Dictionary = {}
+	var seen: Dictionary = {}
+	for mk in shown:
+		var id: String = String(mk["id"])
+		cls[id] = OrigRadar.CLS_ROOM if int(mk["hops"]) <= 1 else OrigRadar.CLS_FAR
+		seen[id] = Clock.ms_or_ticks(-1)
+		if mk.get("bearing") is float or mk.get("bearing") is int:
+			brg[id] = deg_to_rad(float(mk["bearing"]) - 90.0)
+	r.set_peer_proximity(cls)
+	r.set_peer_bearings(brg)
+	r.set_peer_seen(seen)
+	var plots: Dictionary = r.peer_plots()
+	var rings: Array = []
+	for c in OrigRadar.RING_ORDER:
+		rings.append(OrigRadar.ring_frac(c))
+	var marks_out: Dictionary = {}
+	for mk in shown:
+		var id: String = String(mk["id"])
+		var p: Dictionary = plots.get(id, {})
+		if bool(p.get("bearing", false)):
+			marks_out[id] = {"frac": float(p["frac"]), "angle": fposmod(rad_to_deg(float(p["screen"])) + 90.0, 360.0), "by": "bearing"}
+		else:
+			marks_out[id] = {"frac": OrigRadar.ring_frac(String(cls[id])), "angle": float(mk["angle"]), "by": "ring"}
+	r.free()
+	return {"rings": rings, "field": 0.9, "marks": marks_out}
 
 
 ## The latest figure each Hexy near sent (tick peer_histories, hx1), by id.
@@ -612,6 +678,27 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			m.say(said_name(p, pid, m), now_ms)
 		"peer_close":
 			_close(m, now_ms)
+		"meet_door":
+			# (cl2) a door of the meeting starts its act: chat opens the chat with that Hexy (the
+			# chat together); a door with an add-on on opens that add-on's sheet (02's source);
+			# a dim door says nothing.
+			var door: String = String(a.get("door", ""))
+			var pid2: String = String(a.get("id", ""))
+			var cell2: Dictionary = Comb.door_cell(m, door) if Comb.DOORS.has(door) else {}
+			if cell2.is_empty() or not bool(cell2.get("lit", false)):
+				return {}
+			if door == "chat":
+				var r2: Dictionary = m.act("together_chat", {"peer": pid2})
+				if bool(r2.get("ok", false)):
+					m.open_chat(now_ms)
+				return {}
+			var src: String = String(Comb.DOOR_SOURCE[door])
+			var i2: int = (m.SENSE_KEYS as Array).find(src)
+			if i2 < 0:
+				return {}
+			m.go(2, now_ms)
+			m.turn_until_ms = 0
+			m.face_tap({"do": "source", "i": i2}, now_ms)
 		"peer_act":
 			var sel: String = selected(m)
 			if sel == "":

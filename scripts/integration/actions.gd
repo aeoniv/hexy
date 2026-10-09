@@ -2621,6 +2621,9 @@ func _together_chat_act(args: Dictionary) -> Dictionary:
 	if _tc_peer != "":
 		return {"ok": true, "reason": ""}
 	var id: String = _tc_ask_peer
+	# (cl2) the meeting's chat door names its Hexy.
+	if String(args.get("peer", "")) != "" and not _tc_row(String(args["peer"])).is_empty():
+		id = String(args["peer"])
 	if id == "" and not _tc_near.is_empty():
 		id = String((_tc_near[0] as Dictionary).get("id", ""))
 	if id == "" or _tc_row(id).is_empty():

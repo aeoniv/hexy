@@ -14,8 +14,9 @@ extends RefCounted
 const DOORS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
 const DOOR_SOURCE: Dictionary = {"chat": "prompt", "audio": "sound", "vision": "sight", "movement": "body", "payment": "", "people": "people"}
 ## The twelve inputs and the sense key a tap records from (04's chips; "" none).
-const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "vision", "clock", "loc", "peer", "words", "baro", "sight", "body"]
-const INPUT_SENSE: Dictionary = {"motion": "body", "mic": "sound", "vision": "sight", "loc": "place", "peer": "people", "words": "prompt",
+## (cl2, A22: "vision" read twice, a door and an input) the camera input is "camera", the door "vision".
+const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "camera", "clock", "loc", "peer", "words", "baro", "sight", "body"]
+const INPUT_SENSE: Dictionary = {"motion": "body", "mic": "sound", "camera": "sight", "loc": "place", "peer": "people", "words": "prompt",
 	"tilt": "body", "light": "", "clock": "", "baro": "", "sight": "sight", "body": "body"}
 ## Inputs that say only that they report (no 0..1 reading): drawn on, never a match arc.
 const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body"]
@@ -42,7 +43,7 @@ static func input_cell(m: Object, name: String) -> Dictionary:
 			v = _sig(m, 1)
 			if v == null and t.get("mic_open") == true:
 				v = 0.0
-		"vision": v = _sig(m, 0)
+		"camera": v = _sig(m, 0)
 		"clock":
 			v = 1.0 if t.has("time_ms") else null
 		"loc": v = _sig(m, 3)

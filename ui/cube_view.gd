@@ -66,6 +66,7 @@ const FACE_SCRIPTS: Dictionary = {
 	6: preload("res://ui/faces/face_share.gd"), 7: preload("res://ui/faces/face_reflect.gd"),
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
+const Cube3D = preload("res://ui/cube3d.gd")
 
 ## interface.css .stage perspective.
 const PERSPECTIVE: float = 1400.0
@@ -134,7 +135,10 @@ var _touches: int = 0
 var _follow: Dictionary = {}
 var _spring: Dictionary = {}
 ## (cl1) The face sliding with the finger: {o: px offset, from: the face beside it (0: the ring's), start, ms}.
-var _slide: Dictionary = {}
+## (cl2) The real cube (ui/cube3d.gd): the six faces' canvases on a Node3D cube.
+var cube3d: SubViewport = null
+## The turn the finger holds: {dir} while a drag turns the cube.
+var _hold: Dictionary = {}
 ## engine.ts springBack: 260 ms x the fraction, cubic-bezier(0.3, 0.7, 0.3, 1).
 const SPRING_MS: float = 260.0
 ## (cl1) The slide's snap on release: 150 ms.
@@ -169,6 +173,8 @@ func _init() -> void:
 	face_ring_layer.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	face_ring_layer.draw.connect(_draw_face_ring)
 	add_child(face_ring_layer)
+	cube3d = Cube3D.new()
+	add_child(cube3d)
 	core_face = CoreFace.new()
 	core_face.name = "Core"
 	core_face.visible = false
@@ -216,10 +222,21 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	_stamp += 1
 	var st: int = int(model.get("state"))
 	if st >= 1 and st <= 7:
+		# (cl2) the face in front now; the other five sides are built when the cube first moves
+		# (the first frame never waits for six canvases, coordinator 2026-10-08).
 		face = _build(face_of(st))
+		if cube_moving():
+			_build_sides()
 		face_state = face_of(st)
 		if st != 1:
 			last_face = st
+		# A jump from elsewhere (a chip, a key, the wake) turns the cube to it at once.
+		if int(Cube3D.front_of(cube3d.call("shown_target"))) != face_state:
+			_hold = {}
+			cube3d.call("rest_on", face_state)
+	var sq: Rect2 = face_square(5)
+	var k: float = canvas_scale()
+	cube3d.size = Vector2i(maxi(2, int(ceil(sq.size.x * k))), maxi(2, int(ceil(sq.size.y * k))))
 	core_view = model.call("face_view", 1)
 	core_face.position = face_square(1).position
 	core_face.size = face_square(1).size
@@ -539,17 +556,47 @@ func _drag(r: Dictionary, _now: int) -> void:
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
 		_pan(r)
-	# (cl1) the cube follows the finger: a horizontal drag slides the face with it.
-	if mode == "turn" and String(r.get("axis", "")) == "x" and int(model.get("state")) != 8:
+	# (cl2) the cube turns with the finger, about the axis the drag locked to.
+	if mode == "turn" and int(model.get("state")) != 8:
+		var d: Vector2 = r["delta"]
+		var dir: String = _dir_of(d, String(r.get("axis", "")))
 		if phase == "start" or phase == "move":
-			_slide = {"o": clampf((r["delta"] as Vector2).x, -2.0 * inner, 2.0 * inner), "prev": 0}
-			_build_neighbour()
-			animate(Clock.now_ms())
-		elif not _slide.is_empty():
-			_snap(float(_slide["o"]), 0, Clock.now_ms())
-	# (ds1, D107) A drag no longer turns the cube: faces open from chips, not swipes.
+			if bool(cube3d.call("busy")):
+				cube3d.call("step", Clock.now_ms() + 100000)
+			if dir != "" and _turnable(r):
+				if _hold.is_empty():
+					_build_sides()
+				_hold = {"dir": dir}
+				cube3d.call("hold", dir, absf(d.x if dir in ["left", "right"] else d.y) / maxf(1.0, 2.0 * inner))
+				animate(Clock.now_ms())
+		elif not _hold.is_empty():
+			cube3d.call("release", String(_hold["dir"]), false, Clock.now_ms())
+			_hold = {}
+			set_process(true)
 	if phase == "end" or phase == "cancel":
 		_press = {}
+
+
+## (cl2) The way a drag of `d` locked to `axis` turns the cube: "left" | "right" | "up" | "down".
+static func _dir_of(d: Vector2, axis: String) -> String:
+	if axis == "x" or (axis == "" and absf(d.x) > absf(d.y)):
+		return "left" if d.x < 0.0 else "right"
+	if axis == "y" or axis == "":
+		return "up" if d.y < 0.0 else "down"
+	return ""
+
+
+## (cl1, gate 1 on the Fold 4) a horizontal drag from the screen's side edge is the system's
+## back gesture, not the cube's.
+func _turnable(r: Dictionary) -> bool:
+	var o: Vector2 = r.get("origin", r["pos"])
+	var d: Vector2 = r["delta"]
+	if absf(d.x) > absf(d.y):
+		var gx: float = get_global_transform_with_canvas().origin.x + o.x if is_inside_tree() else o.x
+		var vw: float = get_viewport_rect().size.x if is_inside_tree() else size.x
+		if gx < SYSTEM_EDGE_DP * u or gx > vw - SYSTEM_EDGE_DP * u:
+			return false
+	return true
 
 
 func _swipe(r: Dictionary, _now: int) -> void:
@@ -568,97 +615,73 @@ func _swipe(r: Dictionary, _now: int) -> void:
 				_emit("face", {"do": "scroll", "by": 1 if d.y < 0.0 else -1})
 		_:
 			_follow = {}
-			var o: float = float(_slide.get("o", 0.0))
-			var before: int = int(model.get("state"))
-			_ring_swipe(r)
-			var after: int = int(model.get("state"))
-			var dd: Vector2 = r["delta"]
-			if absf(dd.x) > absf(dd.y) and after != before:
-				# (cl1) the new face comes in from where the finger brought it: it starts a disc away
-				# beside the old one and snaps to the centre in SNAP_MS.
-				var D: float = 2.0 * inner
-				_snap(o + (D if dd.x < 0.0 else -D), face_of(before), Clock.now_ms())
-			elif not _slide.is_empty():
-				_snap(o, 0, Clock.now_ms())
+			_cube_swipe(r)
 
 
-## (cb1) A swipe that is the cube's (see MOVING in the header).
-func _ring_swipe(r: Dictionary) -> void:
+## (cl2) A swipe the cube's: a quarter turn the way the finger went, completed in ~250 ms;
+## the face it brings to the front becomes the state when the turn lands (_process).
+func _cube_swipe(r: Dictionary) -> void:
 	var st: int = int(model.get("state"))
-	var dd: Vector2 = r["delta"]
-	var o: Vector2 = r.get("origin", r["pos"])
-	var least: float = ScreenModel.SWIPE_PX * u
-	if st == 8 or bool(model.call("turning", Clock.now_ms())):
+	var d: Vector2 = r["delta"]
+	# A flick while the last quarter still runs lands it at once and turns on from there.
+	if bool(cube3d.call("busy")):
+		cube3d.call("step", Clock.now_ms() + 100000)
+	if st == 8 or not _turnable(r):
+		if not _hold.is_empty():
+			cube3d.call("release", String(_hold["dir"]), false, Clock.now_ms())
+			_hold = {}
+			set_process(true)
 		return
-	if absf(dd.x) > absf(dd.y):
-		if absf(dd.x) < least:
-			return
-		# (cl1, gate 1 on the Fold 4) a horizontal swipe from the screen's side edge is the
-		# system's back gesture, not the cube's: it turned 01 to Reflect on the Fold.
-		var gx: float = get_global_transform_with_canvas().origin.x + o.x if is_inside_tree() else o.x
-		var vw: float = get_viewport_rect().size.x if is_inside_tree() else size.x
-		if gx < SYSTEM_EDGE_DP * u or gx > vw - SYSTEM_EDGE_DP * u:
-			return
-		var dir: String = "left" if dd.x < 0.0 else "right"
-		_emit("ring", [ring_step(st, 1 if dir == "left" else -1), dir, 1.0])  # (cl1) the slide is the turn: the model's quarter starts done
-		return
-	if absf(dd.y) < least:
-		return
-	if st == 1 and dd.y > 0.0 and o.y <= size.y * EDGE_BAND:
-		_emit("face", {"do": "jump", "n": last_face})
-	elif is_face_state(st) and dd.y < 0.0 and o.y >= size.y * (1.0 - EDGE_BAND):
-		_emit("face", {"do": "jump", "n": 1})
-
-
-## A drag let go short of a quarter: it springs back from where it was.
-func _spring_back(now: int) -> void:
-	if _follow.is_empty():
-		return
-	var f: float = float(_follow["frac"])
-	_spring = {"dir": _follow["dir"], "from": f, "start": now, "ms": maxf(90.0, SPRING_MS * f)}
-	_follow = {}
+	var dir: String = _dir_of(d, String(r.get("axis", "")))
+	# The state follows at the release (the face that will face the camera takes the taps);
+	# the cube draws the rest of the quarter.
+	var q: Array = Cube3D.quarter(dir)
+	var to: int = Cube3D.front_of(Basis(q[0], q[1]) * (cube3d.get("orient") as Basis))
+	if not _hold.is_empty() and String(_hold["dir"]) == dir:
+		cube3d.call("release", dir, true, Clock.now_ms())
+	else:
+		_build_sides()
+		cube3d.call("turn", dir, Clock.now_ms())
+	_hold = {}
+	_emit("cube", 1 if to == 5 else to)
 	set_process(true)
-	animate(now)
+	animate(Clock.now_ms())
 
 
-## (cl1) The slide eases from offset `from_o` to 0 in SNAP_MS; `prev` the face beside it (0: the ring's).
-func _snap(from_o: float, prev: int, now: int) -> void:
-	_slide = {"o": from_o, "from_o": from_o, "prev": prev, "start": now}
-	_build_neighbour()
-	set_process(true)
-	animate(now)
+## (cl2) Lands the cube's turn: true when a quarter completed and the state followed it.
+func cube_step(now: int) -> bool:
+	if not bool(cube3d.call("step", now)):
+		return false
+	var f: int = int(cube3d.call("front"))
+	if face_of(int(model.get("state"))) != f:
+		_emit("cube", 1 if f == 5 else f)
+	return true
 
 
-## (cl1) The slide now: its offset eased toward 0, {} once home.
-func _slide_step(now: int) -> void:
-	if _slide.is_empty() or not _slide.has("start"):
-		return
-	var t: float = clampf(float(now - int(_slide["start"])) / SNAP_MS, 0.0, 1.0)
-	if t >= 1.0:
-		_slide = {}
-		return
-	_slide["o"] = float(_slide["from_o"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.25, 0.7, 0.3, 1.0))
+## (cl2) Every side of the cube built for the model now, its texture on the cube.
+func _build_sides() -> void:
+	for f: int in FACE_RING:
+		_build(f)
+		cube3d.call("set_face", f, (_hosts[f]["vp"] as SubViewport).get_texture())
 
 
-## (cl1) The face beside the sliding one: `prev` after a turn, else the ring's on the open side.
-func neighbour_face() -> int:
-	if _slide.is_empty():
-		return 0
-	if int(_slide.get("prev", 0)) > 0:
-		return int(_slide["prev"])
-	return face_of(ring_step(int(model.get("state")), 1 if float(_slide["o"]) < 0.0 else -1))
+## (cl2) The cube is turning (a drag holds it or a turn runs).
+func cube_moving() -> bool:
+	return not _hold.is_empty() or bool(cube3d.call("busy"))
 
 
-func _build_neighbour() -> void:
-	var n: int = neighbour_face()
-	if n >= 2 and n <= 7:
-		_build(n)
+## (cl2) The wake: Connect at the front, upright.
+func rest_cube() -> void:
+	_hold = {}
+	cube3d.call("rest")
 
 
 func _process(_dt: float) -> void:
-	_slide_step(Clock.now_ms())
-	animate(Clock.now_ms())
-	if _spring.is_empty() and _follow.is_empty() and (_slide.is_empty() or not _slide.has("start")):
+	var now: int = Clock.now_ms()
+	cube_step(now)
+	cube3d.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cube_moving() else SubViewport.UPDATE_DISABLED
+	animate(now)
+	if _spring.is_empty() and _follow.is_empty() and not cube_moving():
 		set_process(false)
 
 
@@ -868,15 +891,15 @@ func creature_now() -> Dictionary:
 		return {"r": 0.0, "a": 0.0}
 	var st: int = int(model.get("state"))
 	var tv: Dictionary = turn_now()
-	if not tv.is_empty() and _slide.is_empty():
+	if not tv.is_empty() and not cube_moving():
 		var ro: float = creature_radius(int(tv.get("out", 0)))
 		var ri: float = creature_radius(int(tv.get("inc", 0)))
 		var f: float = float(tv["frac"])
 		return {"r": ri if f >= 0.5 else ro, "a": absf(1.0 - 2.0 * f) if (f >= 0.5 and ri > 0.0) or (f < 0.5 and ro > 0.0) else 0.0}
 	var r: float = creature_radius(st)
 	var a: float = 1.0 if r > 0.0 else 0.0
-	if not _slide.is_empty():
-		a *= clampf(1.0 - absf(float(_slide["o"])) / maxf(1.0, inner), 0.0, 1.0)
+	if cube_moving():
+		a *= clampf(1.0 - absf(float(cube3d.get("turn_angle"))) / (PI / 4.0), 0.0, 1.0)
 	return {"r": r, "a": a}
 
 
@@ -959,81 +982,22 @@ func _draw_face_ring() -> void:
 				face_ring_layer.draw_circle(centre + Vector2(op["c"]), float(op["r"]), c)
 
 
-## The face of the state at rest, or the two faces of a turn.
+## The face of the state at rest; (cl2) while the cube turns, the cube, masked to the disc.
 func _draw_content() -> void:
 	if model == null or bool(model.get("config_mode")):
 		return
-	var tv: Dictionary = turn_now()
-	if not _slide.is_empty():
-		_draw_slide()
+	if cube_moving():
+		var tex: Texture2D = cube3d.get_texture()
+		var side: float = 2.0 * inner
+		for cell in cells(side, true):
+			var pts: PackedVector2Array = PackedVector2Array()
+			for p in (cell[0] as PackedVector2Array):
+				pts.append(centre + p)
+			content_layer.draw_polygon(pts, PackedColorArray([Style.TINT]), cell[1], tex)
 		return
-	if tv.is_empty():
-		var st: int = int(model.get("state"))
-		if st >= 1 and st <= 7:
-			_face(face_of(st), [], [], true)
-		return
-	var turn: Array = Array(ScreenModel.turn_basis(String(tv["dir"]), float(tv["frac"])))
-	var place: Array = ScreenModel.place_incoming(String(tv["dir"]))
-	var h: float = inner
-	var draws: Array = []
-	for pair in [[int(tv.get("out", 0)), []], [int(tv.get("inc", 0)), place]]:
-		var st2: int = face_of(int(pair[0]))
-		if st2 < 2 or st2 > 7 or not facing(pair[1], turn, h, PERSPECTIVE * u):
-			continue
-		var q: Vector3 = Vector3(0, 0, h)
-		if not (pair[1] as Array).is_empty():
-			q = m3(pair[1], q)
-		draws.append([m3(turn, q).z, st2, pair[1]])
-	draws.sort_custom(func(x: Array, y: Array) -> bool: return float(x[0]) < float(y[0]))
-	for d in draws:
-		_face(int(d[1]), d[2], turn, false)
-
-
-## (cl1) The sliding face at its offset and its neighbour a disc beside it, both clipped to the disc.
-func _draw_slide() -> void:
-	var o: float = float(_slide["o"])
-	var D: float = 2.0 * inner
 	var st: int = int(model.get("state"))
-	_face_at(face_of(st), o)
-	var n: int = neighbour_face()
-	if n >= 2 and n <= 7 and absf(o) > 0.5:
-		_face_at(n, o + (-D if o > 0.0 else D))
-
-
-## (cl1) Where the slide draws now: [face, offset] pairs (the tests).
-func slide_plan() -> Array:
-	if _slide.is_empty():
-		return []
-	var o: float = float(_slide["o"])
-	var out: Array = [[face_of(int(model.get("state"))), o]]
-	var n: int = neighbour_face()
-	if n >= 2 and n <= 7 and absf(o) > 0.5:
-		out.append([n, o + (-2.0 * inner if o > 0.0 else 2.0 * inner)])
-	return out
-
-
-## (cl1) Face `st`'s texture shifted by `dx`, each disc cell clipped to the disc.
-func _face_at(st: int, dx: float) -> void:
-	var h: Dictionary = _hosts.get(st, {})
-	if h.is_empty():
-		return
-	var tex: Texture2D = (h["vp"] as SubViewport).get_texture()
-	if tex == null:
-		return
-	var side: float = 2.0 * inner
-	var disc: PackedVector2Array = PackedVector2Array()
-	for i in range(DISC_ANGLES):
-		disc.append(centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * inner)
-	var off: Vector2 = Vector2(dx, 0.0)
-	for cell in cells(side, true):
-		var pts: PackedVector2Array = PackedVector2Array()
-		for p in (cell[0] as PackedVector2Array):
-			pts.append(centre + p + off)
-		for clip: PackedVector2Array in Geometry2D.intersect_polygons(pts, disc):
-			var uvs: PackedVector2Array = PackedVector2Array()
-			for q in clip:
-				uvs.append((q - centre - off) / side + Vector2(0.5, 0.5))
-			content_layer.draw_polygon(clip, PackedColorArray([Style.TINT]), uvs, tex)
+	if st >= 1 and st <= 7:
+		_face(face_of(st), [], [], true)
 
 
 ## One face's texture through its cells (masked to the disc on 01..06).

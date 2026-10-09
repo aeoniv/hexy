@@ -305,9 +305,15 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 	var links: Array = []
 	for id in _peers:
 		var p: Dictionary = _peers[id]
-		if not bool(p.linked) and bool(p.direct) and now_ms - int(p.first_ms) >= link_after_ms:
+		# (cl2) Symmetric: a Hexy that says it has met me, and that I hear directly, is met at once.
+		if not bool(p.linked) and bool(p.direct) and (bool(p.get("met_me", false)) or now_ms - int(p.first_ms) >= link_after_ms):
 			p.linked = true
 			links.append({"id": String(id), "name": String(p.name), "ring": String(p.ring)})
+	var met_ids: Array = []
+	for id in _peers:
+		if bool((_peers[id] as Dictionary).linked):
+			met_ids.append(String(id))
+	wmn.set_own_met(met_ids)
 	pumped.emit(now_ms)
 	return links
 
@@ -331,6 +337,7 @@ func _refresh() -> void:
 		p.hops = int(row.hops)
 		p.direct = bool(row.direct)
 		p.via = String(row.via)
+		p.met_me = bool(row.get("met_me", false))
 		p.wedge = int(row.wedge)
 		p.skills = row.skills
 		if not p.direct:

@@ -1,0 +1,53 @@
+extends SceneTree
+## (cl2, build 533) THE WEIGHT BEFORE THE FIRST FRAME. The A22 took 8.9 s to its first tick (target
+## under 8 s); a PC parses a script about 18 times faster than that phone, so no PC test saw the
+## cost: the main scene's preload closure dragged in the creature's 3D chain (stage, ball, RD body)
+## and the RD build page (about 310 KB of script) that nothing draws before the first frame. Here the
+## closure of res://scenes/hexy.tscn by preload() and extends is walked, and
+##   - none of the late files (the stage and its 3D chain, the RD build page) is in it;
+##   - its size stays under a budget (bytes of script, the phone's parse cost);
+##   - the late files are still loadable (the boot and 08's page load them by path).
+
+const LATE: PackedStringArray = [
+	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
+	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
+	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd"]
+## Bytes of script on the first-frame path (2 500 537 after the fix; about 300 KB more before it) plus 5 %.
+const BUDGET: int = 2_450_000
+var failed: bool = false
+
+
+func _initialize() -> void:
+	var seen: Dictionary = {}
+	var todo: Array = ["res://scripts/integration/hexy_view.gd"]
+	var rx: RegEx = RegEx.create_from_string(r'(?:preload\(|extends )"(res://[^"]+\.gd)"')
+	var bytes: int = 0
+	while not todo.is_empty():
+		var p: String = todo.pop_back()
+		if seen.has(p):
+			continue
+		var f: FileAccess = FileAccess.open(p, FileAccess.READ)
+		if f == null:
+			continue
+		var src: String = f.get_as_text()
+		seen[p] = src.length()
+		bytes += src.length()
+		for m in rx.search_all(src):
+			todo.append(m.get_string(1))
+	print("closure of the first frame: %d scripts, %d bytes" % [seen.size(), bytes])
+	for p in LATE:
+		check(not seen.has(p), "not on the first-frame path: %s" % p)
+		check(ResourceLoader.exists(p), "still there for the boot and 08: %s" % p)
+	# drive.gd holds the pose numbers so it need not load the character: they equal its enum.
+	var Drive: GDScript = load("res://scripts/creature/drive.gd")
+	var Ch: GDScript = load("res://scripts/creature/hexy_character_3d.gd")
+	var st: Dictionary = Ch.get_script_constant_map()["State"]
+	check(Drive.STATE_IDLE == st["IDLE"] and Drive.STATE_WALK == st["WALK"] and Drive.STATE_ALERT == st["ALERT"] and Drive.STATE_SLEEP == st["SLEEP"], "drive.gd's pose numbers equal the character's State enum")
+	check(bytes <= BUDGET, "the first-frame closure stays within its budget (%d of %d bytes)" % [bytes, BUDGET])
+	quit(1 if failed else 0)
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true

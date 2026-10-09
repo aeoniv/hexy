@@ -123,7 +123,7 @@ func _case(phone: Vector2, key: String) -> void:
 	check(text_free and inside, "%s %s: no text, every primitive inside wheel including stroke" % [phone,key])
 	check(counts.get("trigram") == 36 and not counts.has("cell") and counts.get("seat") == 8 and counts.get("vote") == 8
 		and counts.get("period") == 12 and counts.get("forecast") == 12 and counts.get("tick") == 64
-		and counts.get("diameter") == 32 and counts.get("ring") == 4 and counts.get("seat_link") == 12,
+		and not counts.has("diameter") and counts.get("ring") == 4 and counts.get("seat_link") == 12,
 		"%s %s: all plate counts" % [phone,key])
 	check(int(counts.get("marker",0)) == v.markers.size() and int(counts.get("spoke",0)) == v.markers.size(), "%s %s: held markers equal spokes" % [phone,key])
 	var legal: bool = true
@@ -213,7 +213,8 @@ func _move_draw(phone: Vector2) -> void:
 		check(moves.is_empty() if age == 60000 else moves.size() == 2 and moves.all(func(it): return is_equal_approx(it.color.a, 1.0 if age == 0 else 0.5)), "planned line and dot opacity at %d ms %s" % [age, phone])
 		if age == 0:
 			var angles: Array = m.face_view(7).angles
-			check(moves[0].a.distance_to(f.point(143, angles[5])) < 0.001 and moves[0].b.distance_to(f.point(143, angles[9])) < 0.001, "drawn move joins predecessor to X on the wheel (no grid) %s" % phone)
+			var mp: PackedVector2Array = moves[0].pts
+			check(mp[0].distance_to(f.point(143, angles[5])) < 0.5 and mp[mp.size() - 1].distance_to(f.point(143, angles[9])) < 0.5 or mp[0].distance_to(f.point(143, angles[9])) < 0.5 and mp[mp.size() - 1].distance_to(f.point(143, angles[5])) < 0.5, "(cl2) the drawn move rides the wheel from the predecessor to X, an arc, no chord %s" % phone)
 	# Forecast periods have expanded touch targets: a north marker overlaps one.
 	m.update({"X": 35}, 62000)
 	f.show_view(m.face_view(7), phone.x / 412.0)

@@ -1,4 +1,6 @@
 extends RefCounted
+## (cl2, test_layers) the ui keeps to ui: the honeycomb is frame_geometry\'s.
+const Frame = preload("res://ui/frame_geometry.gd")
 ## THE ONE HONEYCOMB (sh1, v8 wireframe): every hexagonal face (Learn, Teach,
 ## Share's doors, Settings, Connect's acts) lays its cells out here, and only
 ## here. Flat-top hexagons edge to edge, no gaps, axial (q, r):
@@ -7,7 +9,6 @@ extends RefCounted
 ## x = 30 q, y = 20 sqrt(3) (r + q / 2)) at scale s / 20 -- one scale, one grid.
 ## Cell 0 is the centre; ring n holds 6 n cells; rings 0..2 make the 19 cells.
 ## A hex cell belongs to this honeycomb or it does not exist.
-const Geo = preload("res://ui/frame_geometry.gd")
 const UNIT_SIDE: float = 20.0
 
 
@@ -18,17 +19,17 @@ static func count(rings: int) -> int:
 
 ## Centre of cell k for hexagons of side `side`, relative to the honeycomb's centre.
 static func point(k: int, side: float) -> Vector2:
-	return Geo.honeycomb_point(k, side / UNIT_SIDE)
+	return Frame.honeycomb_point(k, side / UNIT_SIDE)
 
 
 ## The ring cell k lies on (0 for the centre).
 static func ring_of(k: int) -> int:
-	return Geo.honeycomb_shell(k)
+	return Frame.honeycomb_shell(k)
 
 
 ## Cell k's place along its ring, 0 .. 6 n - 1 (0 for the centre).
 static func index_in_ring(k: int) -> int:
-	return int(Geo.honeycomb_cell(k).get("position", 0))
+	return int(Frame.honeycomb_cell(k).get("position", 0))
 
 
 ## The side that makes ring `rings`' farthest corner touch a circle of
@@ -43,7 +44,7 @@ static func side_to_touch(radius: float, rings: int) -> float:
 
 ## The flat-top hexagon of cell k (side = circumradius).
 static func hexagon(centre: Vector2, side: float) -> PackedVector2Array:
-	return Geo.hexagon_points(centre, side, true)
+	return Frame.hexagon_points(centre, side, true)
 
 
 ## Every cell of rings 0..rings: {k, ring, i, at}.
