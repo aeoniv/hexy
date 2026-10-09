@@ -10,10 +10,10 @@ extends SceneTree
 
 const LATE: PackedStringArray = [
 	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
-	"res://ui/rd_build_sheet.gd",
+	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
 	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd"]
 ## Bytes of script on the first-frame path (2 500 537 after the fix; about 300 KB more before it) plus 5 %.
-const BUDGET: int = 2_625_000
+const BUDGET: int = 2_450_000
 var failed: bool = false
 
 
@@ -38,6 +38,11 @@ func _initialize() -> void:
 	for p in LATE:
 		check(not seen.has(p), "not on the first-frame path: %s" % p)
 		check(ResourceLoader.exists(p), "still there for the boot and 08: %s" % p)
+	# drive.gd holds the pose numbers so it need not load the character: they equal its enum.
+	var Drive: GDScript = load("res://scripts/creature/drive.gd")
+	var Ch: GDScript = load("res://scripts/creature/hexy_character_3d.gd")
+	var st: Dictionary = Ch.get_script_constant_map()["State"]
+	check(Drive.STATE_IDLE == st["IDLE"] and Drive.STATE_WALK == st["WALK"] and Drive.STATE_ALERT == st["ALERT"] and Drive.STATE_SLEEP == st["SLEEP"], "drive.gd's pose numbers equal the character's State enum")
 	check(bytes <= BUDGET, "the first-frame closure stays within its budget (%d of %d bytes)" % [bytes, BUDGET])
 	quit(1 if failed else 0)
 

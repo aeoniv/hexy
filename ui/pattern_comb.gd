@@ -121,13 +121,11 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 		var b: Dictionary = cells[pr.y]
 		if a["ring"] == b["ring"]:
 			continue
-		# a is the inner cell. 03: ring 2 -> ring 1 inward, centre -> ring 1 outward; 04 flipped.
+		# a is the inner cell. (cl2, build 538: the phones showed Learn's inner arrows outward and
+		# Teach's inward) EVERY arrow on 03 points inward, toward the centre; on 04 every arrow
+		# points outward. No ring is an exception.
 		var from: Vector2 = c0 + Vector2(b["at"])
 		var to: Vector2 = c0 + Vector2(a["at"])
-		if int(a["ring"]) == 0:
-			var t: Vector2 = from
-			from = to
-			to = t
 		if not inward:
 			var t2: Vector2 = from
 			from = to

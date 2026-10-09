@@ -36,7 +36,13 @@ extends RefCounted
 ##                                                  original's default 2.4 cycles a second is 288 steps a
 ##                                                  minute; at that cadence the port walks at exactly 2.4
 ##   breathing_rate (hexy_character_3d.gd 105)      lerp(1.2, 3.8, octopamine), the brain's breath
-const Character = preload("res://scripts/creature/hexy_character_3d.gd")
+## (cl2, build 538: the A22's launch to first tick is dominated by parsing the main scene's script
+## closure) the character's 3D chain is not loaded for four numbers: the pose enum of
+## hexy_character_3d.gd State { IDLE, WALK, SQUAT, ALERT, SLEEP }, held equal by test_boot_weight.
+const STATE_IDLE: int = 0
+const STATE_WALK: int = 1
+const STATE_ALERT: int = 3
+const STATE_SLEEP: int = 4
 ## Orig hud3.gd 128 / pacing.gd 23: the stillness span, seconds.
 const CIVIL_FIRE_S: float = 2.5
 ## Orig hexy_character_3d.gd 104 and its cadence (two steps a gait cycle).
@@ -156,9 +162,9 @@ static func scrubbed(d: Dictionary, bits: Variant) -> Dictionary:
 ## The gait (see the table above).
 static func state_of(walking: bool, curl: float, calm: Variant, arousal: Variant = null) -> int:
 	if curl > STARTLE_CUT:
-		return Character.State.ALERT
+		return STATE_ALERT
 	if walking:
-		return Character.State.WALK
+		return STATE_WALK
 	if calm != null and arousal != null and float(calm) >= LINE_OPEN and float(arousal) < LINE_OPEN:
-		return Character.State.SLEEP
-	return Character.State.IDLE
+		return STATE_SLEEP
+	return STATE_IDLE
