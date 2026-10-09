@@ -242,6 +242,8 @@ var cord_material: StandardMaterial3D
 var face_mesh_instance: MeshInstance3D
 var face_immediate_mesh: ImmediateMesh
 
+## (fx1) the app's one seam for motion and compass (on screen the engine, off screen the service's sample)
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const RD_SCENE: PackedScene = preload("res://rd.glb")
 var rd_shell_node: Node3D = null
 var rd_shell_mesh: MeshInstance3D = null
@@ -831,7 +833,8 @@ func _process(delta: float) -> void:
 	impulse_phase += delta * 22.0
 	
 	if sensor_mode_enabled:
-		var gyro: Vector3 = Input.get_gyroscope()
+		var gyro_read: Variant = MotionSeam.gyroscope()
+		var gyro: Vector3 = gyro_read if gyro_read is Vector3 else Vector3.ZERO
 		if gyro.length_squared() > 0.002:
 			current_rot.x += gyro.y * delta * 1.8
 			current_rot.y += gyro.x * delta * 1.8
@@ -839,7 +842,8 @@ func _process(delta: float) -> void:
 			current_rot += rot_velocity
 			rot_velocity = rot_velocity.lerp(Vector2(0.004, 0.002), delta * 1.5)
 			
-		var raw_grav: Vector3 = Input.get_gravity()
+		var grav_read: Variant = MotionSeam.gravity()
+		var raw_grav: Vector3 = grav_read if grav_read is Vector3 else Vector3.ZERO
 		if raw_grav.length_squared() > 1.0:
 			var g_local: Vector3 = transform.basis.inverse() * raw_grav.normalized()
 			var target_strain: Vector3 = g_local * 0.20
