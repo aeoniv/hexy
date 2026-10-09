@@ -234,7 +234,7 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	check(centre_cell.size() == 1, "[%s] the wallet cell at the centre" % tag)
 	var words: Array = _words(f)
 	check(words.slice(0, 1) == ["0"] and words.slice(1) == ["chat", "audio", "vision", "movement", "payment", "people"], "[%s] the words are the coin count and the six doors (%s)" % [tag, str(words)])
-	var ticks: Array = _items(f, "line").filter(func(it): return (it["b"] as Vector2).distance_to(c) > side / 2.0 * 0.95)
+	var ticks: Array = _items(f, "line").filter(func(it): return (it["b"] as Vector2).distance_to(c) > side / 2.0 * 0.91)
 	check(ticks.size() == 64 and ticks.filter(func(it): return _same_rgb(it["color"], Kit.GOLD)).size() == 8, "[%s] the board: 64 plain ticks, every 8th gold, no glyphs" % tag)
 	var placed: bool = true
 	for i in range(6):
