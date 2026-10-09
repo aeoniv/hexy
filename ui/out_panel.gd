@@ -25,7 +25,8 @@ extends "res://ui/face.gd"
 const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 ## (rd2) The retired RD build page (D120, D121), opened from the twelfth slot.
-const RdBuild = preload("res://ui/rd_build_sheet.gd")
+## (cl2, build 533) the RD build page (about 140 KB of script with its body) loads when it opens.
+const RD_BUILD: String = "res://ui/rd_build_sheet.gd"
 
 ## The cell: 60 x (30 sqrt3), the regular flat-top hexagon. Rounding its height
 ## to 52 puts the outer ring corners 0.017 units beyond the required reach.
@@ -246,7 +247,7 @@ func open_rd_build() -> void:
 	rd_layer = CanvasLayer.new()
 	rd_layer.name = "RdBuildLayer"
 	rd_layer.layer = RD_LAYER
-	rd_sheet = RdBuild.new()
+	rd_sheet = (load(RD_BUILD) as GDScript).new()
 	rd_sheet.name = "RdBuildSheet"
 	rd_sheet.connect("closed", close_rd_build)
 	rd_layer.add_child(rd_sheet)
