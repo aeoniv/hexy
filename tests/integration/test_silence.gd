@@ -25,6 +25,11 @@ func _initialize() -> void:
 		check(Model.silent(t), "silent: %s" % t.replace("\n", " "))
 	m.say("Figure 0 becomes figure 8.\n1 lines change.", 300000)
 	check(m.chat_view(300000)["bubbles"].is_empty(), "a machine line said is kept out of the chat")
+	# (build 533) the Fold's log still carried the refusal: silent in the chat AND in the log road.
+	var ask: String = "company is lowest: cannot be sensed: gatherings and teaching each other are not sensed in this build"
+	m.say(ask, 300500)
+	check(m.chat_view(300500)["bubbles"].is_empty() and String(m.chat_line(300500)["text"]).find("company") < 0, "the lowest line that cannot be sensed is not in the chat")
+	check(not m.printed.any(func(t: String) -> bool: return t.contains("cannot be sensed")) and m.logged.has(ask), "and not printed to the log (kept in logged)")
 	m.say("Our chat together is open.", 301000)
 	check(m.chat_view(301000)["bubbles"].size() == 1, "a real line still reaches the chat")
 	var any_dead: bool = false

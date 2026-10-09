@@ -1013,12 +1013,20 @@ static func silent(text: String) -> bool:
 	return _machine.search(text) != null
 
 
+## (cl2) What reached the log road as "hexy chat log:" (the tests read it).
+var printed: Array[String] = []
+
+
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
 	var said: String = plain(text.trim_prefix("Hexy · "))
 	if said != "" and silent(said):
-		said = ""
+		# (cl2, build 533) a refusal is silent in the log too ("company is lowest: cannot be
+		# sensed: ..." was still printed there): kept in `logged`, never printed, never said.
+		logged.append(text)
+		return
 	if said == "":
 		logged.append(text)
+		printed.append(text)
 		print("hexy chat log: ", text)
 		return
 	text = said
@@ -1036,6 +1044,7 @@ func say(text: String, now_ms: int, sticky: bool = false) -> void:
 ## (bg2) A line for the journal/log road only: printed, kept in `logged`, never a bubble.
 func log_line(text: String) -> void:
 	logged.append(text)
+	printed.append(text)
 	print("hexy chat log: ", text)
 
 
