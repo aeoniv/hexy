@@ -56,7 +56,8 @@ const Style = preload("res://ui/style.gd")
 ## ignored; one on a scrolling face scrolls; any other turns the cube.
 
 const Kit = preload("res://ui/kit.gd")
-const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+## (fx1) by path: the model is built after the first frame, and this script need not drag it in
+const SCREEN_MODEL_PATH: String = "res://scripts/integration/screen_model.gd"
 const FrameGeometry = preload("res://ui/frame_geometry.gd")
 const FrameRings = preload("res://ui/frame_rings.gd")
 const Gestures = preload("res://ui/gestures.gd")
@@ -323,7 +324,7 @@ func turn_now() -> Dictionary:
 		if t >= 1.0:
 			_spring = {}
 			return {}
-		var f: float = float(_spring["from"]) * (1.0 - ScreenModel.cubic_bezier(t, 0.3, 0.7, 0.3, 1.0))
+		var f: float = float(_spring["from"]) * (1.0 - load(SCREEN_MODEL_PATH).cubic_bezier(t, 0.3, 0.7, 0.3, 1.0))
 		return {"dir": _spring["dir"], "frac": f, "out": st, "inc": int(model.call("face_at_push", String(_spring["dir"])))}
 	return {}
 
