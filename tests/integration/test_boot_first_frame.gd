@@ -38,6 +38,7 @@ func _init() -> void:
 		"the first frame's brain is the sketch tier, held (%s)" % (ch.ffbrain_why() if ch != null else "none"))
 	check(not FileAccess.file_exists(weights), "nothing of the pack is copied before the first frame")
 	check(FlyConnectomeScript.held == "", "the hold is let go once the ring is built")
+	check(app.get("creature_stage") == null, "(cl2) the creature's 3D stage waits for the first frame")
 	check(bool(ring.actions.voice_held), "the voice is held for the first frame")
 	check(String(app.get("boot_stage")) == "wait", "the boot waits for the first frame (%s)" % app.get("boot_stage"))
 	check(not (app.get("last") as Dictionary).is_empty() and String((app.get("last") as Dictionary).get("tier", "")) == "sketch",
@@ -47,6 +48,7 @@ func _init() -> void:
 		await process_frame
 		frames += 1
 	check(String(app.get("boot_stage")) == "done", "the boot finished after the first frame (%d frames)" % frames)
+	check(app.get("creature_stage") != null, "(cl2) the creature's stage is up after the first frame")
 	check(bool((app.get("boot_pack") as Dictionary).get("ok", false)) and FileAccess.file_exists(weights),
 		"the pack was installed by the boot (%s)" % str(app.get("boot_pack")))
 	check(ch.ffbrain_tier() == "real" and ch.ffbrain_why() == "" and ch.fly_brain is FlyConnectome,

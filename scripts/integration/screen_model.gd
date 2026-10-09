@@ -1004,6 +1004,9 @@ static var _machine: RegEx = RegEx.create_from_string(r"(?i)figure \d+ (becomes|
 
 static func silent(text: String) -> bool:
 	var low: String = text.to_lower()
+	# (cl2, gate h0: a bubble "None.") an empty value printed is no line.
+	if low.strip_edges().trim_suffix(".") in ["none", "null", "<null>", ""]:
+		return true
 	for w in SILENT:
 		if low.contains(w):
 			return true

@@ -314,8 +314,8 @@ func _ready() -> void:
 	t0 = Clock.the().ticks_us()
 	screen = ScreenScript.new()
 	add_child(screen)
-	creature_stage = CreatureStage.new()
-	screen.cube.call("set_creature_stage", creature_stage)
+	# (cl2, gate h0: first frame 10-24 s on the A22) the creature's 3D stage (its materials
+	# and shaders, the RD shell) is built after the first frame, in _boot_step.
 	boot_mark("screen", t0)
 	t0 = Clock.the().ticks_us()
 	step()
@@ -348,6 +348,14 @@ func _boot_step() -> bool:
 				return true
 			boot_stage = "pack"
 			_boot_us = Clock.the().ticks_us()
+			# (cl2) the first frame is drawn: now the creature's 3D stage.
+			var tc: int = Clock.the().ticks_us()
+			creature_stage = CreatureStage.new()
+			screen.cube.call("set_creature_stage", creature_stage)
+			if not last.is_empty():
+				creature_stage.drive(CreatureDrive.of(last, Clock.now_ms()))
+			screen.call("refresh")
+			boot_mark("creature", tc)
 		"pack":
 			# (B1 slice 3) First launch: the brain pack inside the app is copied
 			# once to the app's storage, so a fresh install with no network runs

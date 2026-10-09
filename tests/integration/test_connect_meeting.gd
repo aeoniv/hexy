@@ -46,6 +46,15 @@ func _initialize() -> void:
 	m.face_tap({"do": "peer_close"}, 322000)
 	_tick(m, [peer("here")], 330000)
 	check(not (m.face_view(5).get("meeting") is Dictionary), "a touch closes it while the Hexy stays near")
+	# (cl2, gate) the meeting is logged: one line when it starts, one when it ends.
+	var ml = Model.new()
+	_tick(ml, [peer("here")], 1000)
+	ml.face_view(5)
+	check(String(ml.get_meta("meeting_logged", "")) == "fold", "the meeting's start is logged (hexy meeting: fold)")
+	check(ml.stream_view().any(func(d): return String(d.get("text", "")).begins_with("Fold")) or ml.logged.any(func(t): return String(t).begins_with("Fold")), "(cl2) the meeting's pair cast is said in the chat (named for the peer)")
+	_tick(ml, [peer("away")], 60000)
+	ml.face_view(5)
+	check(String(ml.get_meta("meeting_logged", "x")) == "", "its end is logged (hexy meeting end)")
 	# 3: the doors.
 	var m3 = Model.new()
 	var fb := Fakes.FakeBackend.new()

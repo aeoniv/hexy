@@ -21,7 +21,7 @@ func _initialize() -> void:
 			lines[cl] = true
 	check(lines.is_empty(), "200 ticks, no sensors, no peer: zero chat lines (%s)" % str(lines.keys().slice(0, 4)))
 	for t: String in ["sight: absent", "Figure 0 becomes figure 8.\n1 lines change.", "Figure 3 to 9: 2 lines differ", "learn: not now",
-			"the six lines cannot be sensed", "no line cells are loaded", "No earlier figure", "history goes when a Hexy links", "Figure 12 becomes figure 40."]:
+			"the six lines cannot be sensed", "no line cells are loaded", "No earlier figure", "history goes when a Hexy links", "Figure 12 becomes figure 40.", "None."]:
 		check(Model.silent(t), "silent: %s" % t.replace("\n", " "))
 	m.say("Figure 0 becomes figure 8.\n1 lines change.", 300000)
 	check(m.chat_view(300000)["bubbles"].is_empty(), "a machine line said is kept out of the chat")

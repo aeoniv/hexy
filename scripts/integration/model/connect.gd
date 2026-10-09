@@ -526,6 +526,21 @@ static func view(m: Object) -> Dictionary:
 					out["meeting"] = {"id": id, "name": String(mk["name"]), "me": mine if mine is int else null,
 						"them": figs.get(id), "doors": doors}
 					break
+	# (cl2, phone gate) one log line when a meeting starts and one when it ends.
+	var now_id: String = String((out["meeting"] as Dictionary)["id"]) if out.get("meeting") is Dictionary else ""
+	var was_id: String = String(m.get_meta("meeting_logged", ""))
+	if now_id != was_id:
+		if was_id != "":
+			print("hexy meeting end")
+		if now_id != "":
+			print("hexy meeting: %s" % now_id)
+			# (cl2) the pair cast goes in the chat, once, when the meeting starts.
+			var mt: Dictionary = out["meeting"]
+			var pair: String = String(mt["name"])
+			if mt.get("me") is int and mt.get("them") is int:
+				pair += ": %d and %d" % [int(mt["me"]), int(mt["them"])]
+			m.say(pair, m._now_ms)
+		m.set_meta("meeting_logged", now_id)
 	return out
 
 
