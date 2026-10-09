@@ -214,6 +214,8 @@ var _own_stage := -1
 ## -1 while no compass said; and the names of the skills it can teach.
 var _own_wedge := -1
 var _own_skills: Array = []
+## (cl2) the 8-hex prefixes of the Hexys I have met: carried in my figure, so the other side meets me at once.
+var _own_met: Array = []
 ## who -> what that Hexy last sent: {"name", "wedge" (-1 unknown), "skills"}.
 var _peer_hello := {}
 var _absent_why := ""
@@ -1049,6 +1051,16 @@ func set_own_wedge(wedge: int) -> void:
 
 
 ## The names of the skills this Hexy can teach (names only, never a record).
+func set_own_met(ids: Array) -> void:
+	var out: Array = []
+	for i in ids:
+		var k: String = String(i).left(8)
+		if k != "" and not out.has(k) and out.size() < 8:
+			out.append(k)
+	out.sort()
+	_own_met = out
+
+
 func set_own_skills(names: Array) -> void:
 	_own_skills = _clean_skills(names)
 
@@ -1066,7 +1078,7 @@ func own_skills() -> Array:
 ## else goes on the wire with a figure; a birth figure has no key here.
 static func _hello_keys() -> PackedStringArray:
 	return PackedStringArray(["moving", "body", "body_moving", "throws", "when", "who",
-		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk"])
+		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt"])
 
 
 func _put_hello(payload: Dictionary) -> void:
@@ -1076,13 +1088,20 @@ func _put_hello(payload: Dictionary) -> void:
 		payload["w"] = _own_wedge
 	if not _own_skills.is_empty():
 		payload["sk"] = _own_skills.duplicate()
+	if not _own_met.is_empty():
+		payload["mt"] = _own_met.duplicate()
 
 
 ## What a figure's payload says about its Hexy: {"name", "wedge", "skills"}.
 static func hello_of(payload: Dictionary) -> Dictionary:
 	var w: Variant = payload.get("w", -1)
 	var wedge: int = int(w) if (w is int or w is float) and int(w) >= 0 and int(w) < 8 else -1
-	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge,
+	var mt: Array = []
+	if payload.get("mt") is Array:
+		for i in (payload["mt"] as Array):
+			if mt.size() < 8:
+				mt.append(String(i).left(8))
+	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge, "met": mt,
 		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else [])}
 
 
@@ -1122,6 +1141,7 @@ func hexys() -> Array:
 			"wedge": _own_wedge if me else int(hello.get("wedge", -1)),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,
+			"met_me": (not me) and (hello.get("met", []) as Array).has(fabric.fabric_id.left(8)),
 			"via": String((g["via"] as Dictionary).get(id, "")),
 			"band": Presence.BAND_HERE if me else Presence.band(now - int(heard.get(id, now - Presence.NEAR_MS - 1))),
 		})
