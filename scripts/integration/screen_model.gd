@@ -1018,8 +1018,16 @@ static func silent(text: String) -> bool:
 var printed: Array[String] = []
 
 
+static func _bare_code(s: String) -> bool:
+	var rx := RegEx.create_from_string(r"^[A-Za-z]{1,3}\d+$")
+	return rx.search(s.strip_edges().trim_suffix(".")) != null
+
+
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
 	var said: String = plain(text.trim_prefix("Hexy · "))
+	if said != "" and _bare_code(said):
+		logged.append(text)  # (lv1, g553) a bare code ("Q6") is never chat text
+		return
 	if said != "" and silent(said):
 		# (cl2, build 533) a refusal is silent in the log too ("company is lowest: cannot be
 		# sensed: ..." was still printed there): kept in `logged`, never printed, never said.
