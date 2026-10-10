@@ -257,8 +257,15 @@ func _door_frame(v: Dictionary) -> void:
 	arc(c, R * 0.7, PI * 0.5, PI * 1.5, Color(Style.BRIGHT, 1.0 if bool(d.get("mine", false)) else 0.25), px(Style.STRUT))
 	arc(c, R * 0.7, -PI * 0.5, PI * 0.5, Color(Style.LINE, 1.0 if bool(d.get("theirs", false)) else 0.25), px(Style.STRUT))
 	var ids: Array = d.get("addons", [])
+	var rows: Array = d.get("rows", []) if d.get("rows") is Array else []
 	for k in range(ids.size()):
 		var a: float = -PI / 2.0 + TAU * float(k) / float(maxi(1, ids.size()))
 		var p: Vector2 = c + Vector2(cos(a), sin(a)) * R
-		circle(p, px(3.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.8))
+		var row: Dictionary = rows[k] if k < rows.size() and rows[k] is Dictionary else {}
+		var offered: bool = bool(row.get("offer", false))
+		# (sh2) A dot is a handle: an offered add-on is a hollow ring that asks for it; the others say their state.
+		circle(p, px(3.0 if not offered else 4.5), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)) and not offered, px(0.8))
 		label(p + Vector2(0, px(12.0)), String(ids[k]), Style.type_px(Style.SMALL, u), Kit.MUTED, true)
+		if not row.is_empty():
+			hit(Rect2(p - Vector2.ONE * px(10.0), Vector2.ONE * px(20.0)), {"do": "door_addon", "id": String(row["id"]), "on": bool(row["on"]),
+				"offer": offered, "hash": String(row["hash"])})

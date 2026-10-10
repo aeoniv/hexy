@@ -272,7 +272,8 @@ func _web(side: float, u: float, tag: String) -> void:
 	var addons: Array = [{"id": "ixvoice", "source": "sound", "on": true, "missing": [], "why": null},
 		{"id": "ixvoice", "source": "sound", "on": false, "offer": true, "missing": [], "why": null},
 		{"id": "hexy_sight", "source": "sight", "on": true, "missing": [], "why": null}]
-	var m = _model({"wallet": _wallet(2), "addons": addons, "X": 9, "becoming": 13})
+	var rec := Rec.new()
+	var m = _model({"wallet": _wallet(2), "addons": addons, "X": 9, "becoming": 13}, rec)
 	var v: Dictionary = m.face_view(6)
 	var doors: Array = v["doors"]
 	check(doors[1]["mine"] and doors[1]["theirs"] and doors[1]["agreed"] and doors[1]["addons"].has("ixvoice"), "[%s] audio: mine on, theirs offered: agreed; its add-on read from the tick" % tag)
@@ -285,6 +286,18 @@ func _web(side: float, u: float, tag: String) -> void:
 	check(mine_n >= 2 and theirs_n == 1 and amber.size() == mine_n and cyan.size() == theirs_n, "[%s] one bright half per door on: mine %d, theirs %d" % [tag, mine_n, theirs_n])
 	var moves: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.AMBER))
 	check(moves.size() == 1, "[%s] a move: the gold arc from my figure to its becoming on the board" % tag)
+	# (sh2) Behind the open door each add-on dot is a handle; the offered one asks for it, the one held says its state.
+	addons[1]["hash"] = "h1"
+	m.tick["addons"] = addons
+	m.face_tap({"do": "door", "i": 1}, 5)
+	f.show_view(m.face_view(6), u)
+	_f_now = f
+	var dots: Array = f.hits.filter(func(h): return h.action.do == "door_addon")
+	check(dots.size() == 2 and dots[1].action.offer and dots[1].action.hash == "h1" and not dots[0].action.offer, "[%s] sh2: two add-on dots behind the audio door, the offered one carries its hash" % tag)
+	m.face_tap(dots[1].action, 6)
+	m.face_tap(dots[0].action, 7)
+	check(rec.calls.has(["addon_request", {"hash": "h1"}]) and rec.calls.size() == 1, "[%s] sh2: the offered dot requests the add-on over the share; the held one only says its state" % tag)
+	m.face_tap({"do": "door", "i": -1}, 8)
 
 
 func _kinds(side: float, u: float, tag: String) -> void:
