@@ -675,7 +675,7 @@ static func first_sentences(text: String, n: int) -> String:
 	var count: int = 0
 	var i: int = 0
 	while i < src.length():
-		if _is_terminator(src[i]):
+		if _is_terminator(src[i]) and not _is_ellipsis(src, i):
 			while i + 1 < src.length() and _is_terminator(src[i + 1]):
 				i += 1
 			count += 1
@@ -683,6 +683,14 @@ static func first_sentences(text: String, n: int) -> String:
 				return src.substr(0, i + 1).strip_edges()
 		i += 1
 	return src
+
+
+## (ch7) "..." is a pause, not an end: "I am feeling something... calm." is one sentence, and a cut
+## at the dots left the unfinished "I am feeling something...".
+static func _is_ellipsis(src: String, i: int) -> bool:
+	if src[i] != ".":
+		return src[i] == "…"
+	return (i + 1 < src.length() and src[i + 1] == ".") or (i > 0 and src[i - 1] == ".")
 
 
 static func _is_terminator(c: String) -> bool:
