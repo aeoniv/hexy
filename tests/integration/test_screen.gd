@@ -210,6 +210,8 @@ func _test_dials(phone: Vector2) -> void:
 	_at(m, 2)  # (cl1) the dials are Live's
 	var s: Control = _screen(m, phone)
 	var dials: Control = s.get("dials")
+	s.set("band_dials", true)  # (lv1) the band component alone: Live draws its dials inside the disc now
+	dials.set("dials_on", true)
 	dials.call("press", dials.call("centre", 0), 0)
 	dials.call("release", 0)
 	var t: int = Time.get_ticks_msec()

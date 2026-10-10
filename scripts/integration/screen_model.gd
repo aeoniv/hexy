@@ -2125,6 +2125,26 @@ func dial_lines(dials: Array[Dictionary]) -> Array[Dictionary]:
 	return dials
 
 
+## (lv1) The dials Live draws inside its disc: one row per dial the app really reads, in the
+## model's order (human, world, hexy), {name, index, bits, moving_line, segments, source}. A
+## dial with no figure and no reading is not in the list (never faked). `source` names the tick
+## key it reads: human tick.X (the brain's figure, the judgement's k its moving line), world
+## tick.hour.bits (the day's figure), hexy the present period of tick.periods.lived.
+func live_dials() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var rows: Array[Dictionary] = dials_view()
+	for i in range(rows.size()):
+		var d: Dictionary = rows[i]
+		var held: bool = d.get("bits") != null
+		for sv: Variant in d.get("segments", []):
+			held = held or (sv is float or sv is int or sv is bool)
+		if not held:
+			continue
+		out.append({"name": String(d["name"]), "index": i, "bits": d.get("bits"), "moving_line": int(d.get("moving_line", -1)),
+			"segments": d.get("segments", []), "source": ["tick.X", "tick.hour.bits", "tick.periods.lived"][i]})
+	return out
+
+
 ## A figure's caption: "#n Name" (King Wen, the name's underscores as spaces), "" when the figure is not held.
 static func figure_line(b: Variant) -> String:
 	if not (b is int or b is float) or int(b) < 0 or int(b) > 63:
@@ -2245,6 +2265,7 @@ func face_view(n: int = 0) -> Dictionary:
 			else:
 				habits.append(null)
 		v["habits"] = habits
+		v["dials"] = live_dials()
 	elif k == 1:
 		v["glance"] = radar_glance()
 	elif k == 5:
@@ -2383,6 +2404,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			raise_card(now_ms, String(a.get("peer", "")), false)
 		"anchor":
 			toggle_core(now_ms)
+		"dial":
+			tap_dial(int(a["i"]), now_ms)
 		"say":
 			say(String(a["text"]), now_ms)
 		_:
