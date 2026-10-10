@@ -18,6 +18,13 @@ const BARE_NUMBERS: String = r"(?i)\b\d+\s*(?:and|&|,|/)\s*\d+\b|^[\s\d.,:;-]+$|
 const SHORT_CODE: String = r"^[A-Za-z]{1,3}\d+$"
 const ONE_WORD_OK: PackedStringArray = ["hello", "hi", "hey", "yes", "no", "ok", "okay", "thanks", "sure", "maybe", "calm", "quiet", "hungry", "tired", "ready", "good", "fine"]
 
+## (ch7) A line is a finished sentence: it never ends in an ellipsis, and a line of several words
+## carries at least three words of content (not counting I, am, a, the ...). Known lines and bare
+## names pass: the pair line, the auto line, "a Hexy near", a name of capitalised words.
+const FILLER: PackedStringArray = ["i", "am", "is", "are", "a", "an", "the", "to", "of", "and", "it", "its", "so", "be"]
+const KNOWN_LINES: PackedStringArray = ["A Hexy near. We can talk."]
+const MIN_CONTENT: int = 3
+
 static var _rx: Array[RegEx] = []
 static var _code: RegEx = null
 static var _ascii_token: RegEx = RegEx.create_from_string(r"^[!-~]+$")
@@ -27,6 +34,10 @@ static var _letters: RegEx = RegEx.create_from_string(r"^[A-Za-z]+$")
 static func well_formed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	if t == "":
+		return false
+	if t.ends_with("...") or t.ends_with("…") or t.ends_with(". . ."):
+		return false
+	if not _finished(t):
 		return false
 	if _code == null:
 		_code = RegEx.create_from_string(SHORT_CODE)
@@ -45,3 +56,26 @@ static func well_formed(text: String) -> bool:
 		if rx.search(t) != null:
 			return false
 	return true
+
+
+## (ch7) Several words with no closing mark need three of content; known lines, "a Hexy near ...", pair lines and names pass.
+static func _finished(t: String) -> bool:
+	if KNOWN_LINES.has(t) or t.to_lower().begins_with("a hexy near") or t.contains(": you are "):
+		return true
+	var words: PackedStringArray = t.split(" ", false)
+	if words.size() < 2:
+		return true
+	# a sentence the model closed with . ! ? is finished, short or not ("I am here.")
+	if t.ends_with(".") or t.ends_with("!") or t.ends_with("?"):
+		return true
+	var content: int = 0
+	var name_like: bool = true
+	for w: String in words:
+		var bare: String = w.strip_edges().trim_suffix(".").trim_suffix(",").trim_suffix("!").trim_suffix("?")
+		if bare == "":
+			continue
+		if not (bare[0] == bare[0].to_upper() and bare[0] != bare[0].to_lower()) and not bare.is_valid_int():
+			name_like = false
+		if not FILLER.has(bare.to_lower()):
+			content += 1
+	return name_like or content >= MIN_CONTENT
