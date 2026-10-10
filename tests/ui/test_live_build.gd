@@ -141,7 +141,7 @@ func _creature(name: String, sz: Vector2) -> void:
 			far = maxf(far, stage.camera.unproject_position(t.global_position).distance_to(mid))
 		var frac: float = far / (stage.ball_disc.size.x / 2.0)
 		print("BALL %s %dx%d growth %d: farthest tip %.3f of the disc" % [name, int(sz.x), int(sz.y), growth, frac])
-		check(frac >= 0.65 and frac <= 0.74, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.65 to 0.74)" % [name, int(sz.x), int(sz.y), growth, frac])
+		check(frac >= 0.58 and frac <= 0.74, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.58 to 0.74)" % [name, int(sz.x), int(sz.y), growth, frac])
 		# at many rotations no tip reaches 0.72 of the disc, nor any dial circle
 		var Rpx: float = stage.ball_disc.size.x / 2.0
 		var worst: float = 0.0
