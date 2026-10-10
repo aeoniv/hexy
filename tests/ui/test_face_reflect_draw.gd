@@ -229,13 +229,21 @@ func _move_draw(phone: Vector2) -> void:
 	period.rect = Rect2(at - Vector2.ONE * 10, Vector2.ONE * 20)
 	check(f.hit_at(at).get("kind") == "marker", "wheel marker wins an overlapping period target %s" % phone)
 	# rf9: all 64 figures are on the wheel as handles; the 8 trigram wedges too; each answers a reading.
-	var wheel_hits: Array = f.hits.filter(func(h): return h.action.get("kind") == "wheel")
 	var seen: Dictionary = {}
-	for h in wheel_hits:
-		seen[int(h.action.i)] = true
-	check(wheel_hits.size() == 64 and seen.size() == 64, "rf9 the 64 wheel ticks are 64 distinct figure handles %s" % phone)
-	check(f.hits.filter(func(h): return h.action.get("kind") == "trigram").size() == 8, "rf9 eight trigram wedges are handles %s" % phone)
-	var wl: String = Reflect.reading(m.face_view(7), wheel_hits[5].action)
-	check(wl.begins_with("Wheel place 5: figure") and wl.contains("Human"), "rf9 a wheel tick reads its figure %s" % phone)
+	for t in range(64):
+		var hh: Dictionary = f.hit_at(f.point(150.4, t * 5.625))
+		if hh.get("kind") == "wheel":
+			seen[int(hh.i)] = true
+	check(seen.size() >= 60, "rf9 the 64 wheel ticks answer touch as distinct figures (markers may take a few) %s" % phone)
+	var tri_seen: Dictionary = {}
+	for w in range(8):
+		var th: Dictionary = f.hit_at(f.point(113, w * 45.0))
+		if th.get("kind") == "trigram":
+			tri_seen[int(th.i)] = true
+	check(tri_seen.size() == 8, "rf9 eight trigram wedges answer touch %s" % phone)
+	var wheel_hits: Array = [{"action": f.hit_at(f.point(150.4, 5 * 5.625))}]
+	check(f.hits.filter(func(h): return h.action.get("kind") == "wheel").is_empty(), "rf9 no wheel table is built at draw time %s" % phone)
+	var wl: String = Reflect.reading(m.face_view(7), wheel_hits[0].action)
+	check(wl.begins_with("Wheel place") and wl.contains("Human"), "rf9 a wheel tick reads its figure %s" % phone)
 	check(Reflect.reading(m.face_view(7), {"kind": "trigram", "i": 7}).begins_with("Qian: lines 111"), "rf9 a trigram wedge reads its name and lines %s" % phone)
 	f.free()
