@@ -228,4 +228,14 @@ func _move_draw(phone: Vector2) -> void:
 	var at: Vector2 = marker.rect.get_center()
 	period.rect = Rect2(at - Vector2.ONE * 10, Vector2.ONE * 20)
 	check(f.hit_at(at).get("kind") == "marker", "wheel marker wins an overlapping period target %s" % phone)
+	# rf9: all 64 figures are on the wheel as handles; the 8 trigram wedges too; each answers a reading.
+	var wheel_hits: Array = f.hits.filter(func(h): return h.action.get("kind") == "wheel")
+	var seen: Dictionary = {}
+	for h in wheel_hits:
+		seen[int(h.action.i)] = true
+	check(wheel_hits.size() == 64 and seen.size() == 64, "rf9 the 64 wheel ticks are 64 distinct figure handles %s" % phone)
+	check(f.hits.filter(func(h): return h.action.get("kind") == "trigram").size() == 8, "rf9 eight trigram wedges are handles %s" % phone)
+	var wl: String = Reflect.reading(m.face_view(7), wheel_hits[5].action)
+	check(wl.begins_with("Wheel place 5: figure") and wl.contains("Human"), "rf9 a wheel tick reads its figure %s" % phone)
+	check(Reflect.reading(m.face_view(7), {"kind": "trigram", "i": 7}).begins_with("Qian: lines 111"), "rf9 a trigram wedge reads its name and lines %s" % phone)
 	f.free()

@@ -147,6 +147,7 @@ func build(v: Dictionary) -> void:
 				tag("trigram", w)
 				line(Vector2(tp.x + 1.2 * scale_plate, y), Vector2(tp.x + 4 * scale_plate, y), Color(BASE, 0.7), px(Style.LINE_W))
 				tag("trigram", w)
+		target(tp, 7, {"do": "rf_read", "kind": "trigram", "i": tg})
 	if v.get("previous") != null and xb != null and float(v.get("move_opacity", 0)) > 0:
 		var move_color: Color = Color(LIT, float(v.move_opacity))
 		# (cl2) the move rides the wheel (an arc the short way round), no chord across the plate.
@@ -220,6 +221,11 @@ func build(v: Dictionary) -> void:
 	for i in range(64):
 		line(point(148, i * 5.625), point(150.9, i * 5.625), Color(BASE, 0.4), px(Style.LINE_W))
 		tag("tick", i)
+		# Each tick is one of the 64 figures: the figure whose wheel angle is this place.
+		for f in range(angles.size()):
+			if absf(float(angles[f]) - i * 5.625) < 0.01:
+				target(point(149.5, i * 5.625), 6, {"do": "rf_read", "kind": "wheel", "i": f, "tick": i})
+				break
 	# (hx1) Each linked Hexy's latest received figure: a small hollow mark on
 	# the wheel at its figure's angle, no new ring, no words.
 	for f: Variant in v.get("peer_figures", []):

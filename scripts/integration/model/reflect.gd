@@ -364,6 +364,15 @@ static func reading(v: Dictionary, a: Dictionary) -> String:
 			if kind == "forecast" and rows[index].get("open") != null:
 				var lean: Variant = rows[index].get("lean")
 				title += ", %d open, %s" % [rows[index].open, "unknown trend" if lean == null else ("rising" if lean > 0 else ("falling" if lean < 0 else "level"))]
+		"wheel":
+			var fw: int = int(a.get("i", 0))
+			return "Wheel place %d: figure %d, %s
+Human %d x Hexy %d" % [int(a.get("tick", 0)), fw, KingWenScript.name(fw), fw >> 3, fw & 7]
+		"trigram":
+			var tg: int = int(a.get("i", 0))
+			var key: String = _tri3(tg)
+			return "%s: lines %s
+One wedge step changes one line" % [TRI_NAME.get(key, ""), key]
 		"marker":
 			title = String(a.get("marker", ""))
 			figure = v.markers.get(title)
