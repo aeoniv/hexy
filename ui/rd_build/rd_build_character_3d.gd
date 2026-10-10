@@ -1236,7 +1236,8 @@ func accel() -> Vector3:
 		if reading is Vector3:
 			return reading
 		return Vector3.ZERO
-	return Input.get_accelerometer()
+	var seam_read: Variant = load("res://scripts/logic/senses/motion_seam.gd").accelerometer()  # the app's motion seam
+	return seam_read if seam_read is Vector3 else Vector3.ZERO
 
 
 ## True when there is an accelerometer answering. A device without one (and a

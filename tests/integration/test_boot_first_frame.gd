@@ -60,8 +60,28 @@ func _init() -> void:
 	app.call("step")
 	check(int(ch.brain_steps()) > before and String((app.get("last") as Dictionary).get("tier", "")) == "real",
 		"the ring ticks on the real tier after the boot")
-	print("Passed: %d, Failed: %d" % [passes, failures])
+	# (fx1, g544) As the main scene the first frame draws the screen only; the ring, the model and the
+	# first tick come one per frame after it.
 	app.queue_free()
 	await process_frame
+	change_scene_to_packed(load("res://scenes/hexy.tscn") as PackedScene)
+	await process_frame
+	await process_frame
+	var staged: Node = current_scene
+	check(staged != null and staged.get("screen") != null, "(fx1) the main scene's first frame has its screen")
+	check(staged.get("ring") == null and staged.get("model") == null, "(fx1) ... and no ring and no model yet")
+	var seen: Array = []
+	frames = 0
+	while String(staged.get("boot_stage")) != "creature" and String(staged.get("boot_stage")) != "pack" and frames < 600:
+		var st: String = String(staged.get("boot_stage"))
+		if seen.is_empty() or seen[seen.size() - 1] != st:
+			seen.append(st)
+		await process_frame
+		frames += 1
+	check(seen.has("ring") and seen.has("model") and seen.has("tick") and seen.find("ring") < seen.find("model") and seen.find("model") < seen.find("tick"), "(fx1) the ring, the model and the first tick are boot stages, in order (%s)" % str(seen))
+	check(staged.get("ring") != null and staged.get("model") != null and not (staged.get("last") as Dictionary).is_empty(), "(fx1) after them the ring, the model and a first tick are there")
+	staged.queue_free()
+	await process_frame
+	print("Passed: %d, Failed: %d" % [passes, failures])
 	iso.call("clean_pack")
 	quit(0 if failures == 0 else 1)

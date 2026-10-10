@@ -6,7 +6,8 @@ const Comb = preload("res://scripts/integration/model/comb.gd")
 ## A touch on it closes it until the Hexy leaves the window and comes back.
 const MEETING_MS: int = 20000  # kept for the closed mark (-MEETING_MS); no longer a timer
 ## (cl2) The retired radar, carried whole: its geometry places the rings and the blips.
-const OrigRadar = preload("res://scripts/integration/radar/fly_calcium_radar_original.gd")
+## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
+const OrigRadar_PATH: String = "res://scripts/integration/radar/fly_calcium_radar_original.gd"
 ## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
 ## eight wedges, the marks, the links, the room, the shell of one touched
 ## Hexy), the taps and the person card. Static: every function takes the host
@@ -32,6 +33,8 @@ const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 
 const RADAR_WEDGES: int = 8
 const RADAR_FRAME: String = "heading-up"
+const LineGuardScript = preload("res://scripts/logic/voice/line_guard.gd")
+const KingWenName = preload("res://scripts/logic/q6/king_wen.gd")
 const NO_PEERS: String = "no Hexy near"
 ## The three hop circles of the drawing (svg units on a 200 unit disc): 19 + 19 h.
 const RADAR_RINGS: Array[Dictionary] = [{"k": "hop1", "v": 38.0}, {"k": "hop2", "v": 57.0}, {"k": "hop3", "v": 76.0}]
@@ -536,12 +539,27 @@ static func view(m: Object) -> Dictionary:
 			print("hexy meeting: %s" % now_id)
 			# (cl2) the pair cast goes in the chat, once, when the meeting starts.
 			var mt: Dictionary = out["meeting"]
-			var pair: String = String(mt["name"])
-			if mt.get("me") is int and mt.get("them") is int:
-				pair += ": %d and %d" % [int(mt["me"]), int(mt["them"])]
-			m.say(pair, m._now_ms)
+			var pair: String = meeting_words(String(mt["name"]), mt.get("me"), mt.get("them"))
+			if LineGuardScript.well_formed(pair):
+				m.say(pair, m._now_ms)
 		m.set_meta("meeting_logged", now_id)
 	return out
+
+
+## (fx1, g547) The pair cast in words. The chat said "a Hexy near: 0 and 0": bare figure numbers where
+## names belong. A name that is empty, a bare number or a minted "hexy-..." reads "a Hexy near"; a
+## figure reads by its King Wen name ("Field"), and with a figure missing the line is the name alone.
+static func meeting_words(peer: String, me: Variant, them: Variant) -> String:
+	var who: String = peer.strip_edges()
+	if who == "" or who.is_valid_int() or who.begins_with("hexy-"):
+		who = "a Hexy near"
+	if not (me is int and them is int) or int(me) < 0 or int(me) > 63 or int(them) < 0 or int(them) > 63:
+		return who
+	var a: String = String(KingWenName.name(int(me))).replace("_", " ")
+	var b: String = String(KingWenName.name(int(them))).replace("_", " ")
+	if a == "" or b == "":
+		return who
+	return "%s: you are %s, they are %s" % [who, a, b]
 
 
 ## (cl2) The original radar's geometry for the marks: {rings: [touch, room, far] fractions of
@@ -549,13 +567,13 @@ static func view(m: Object) -> Dictionary:
 ## from the top), by: "bearing" | "ring"}}. A bearing (degrees, the nav door's) places a blip
 ## by the original's peer_plots; without one it sits on its ring at the fan angle of marks().
 static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
-	var r: Control = OrigRadar.new()
+	var r: Control = load(OrigRadar_PATH).new()
 	var cls: Dictionary = {}
 	var brg: Dictionary = {}
 	var seen: Dictionary = {}
 	for mk in shown:
 		var id: String = String(mk["id"])
-		cls[id] = OrigRadar.CLS_ROOM if int(mk["hops"]) <= 1 else OrigRadar.CLS_FAR
+		cls[id] = load(OrigRadar_PATH).CLS_ROOM if int(mk["hops"]) <= 1 else load(OrigRadar_PATH).CLS_FAR
 		seen[id] = Clock.ms_or_ticks(-1)
 		if mk.get("bearing") is float or mk.get("bearing") is int:
 			brg[id] = deg_to_rad(float(mk["bearing"]) - 90.0)
@@ -564,8 +582,8 @@ static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
 	r.set_peer_seen(seen)
 	var plots: Dictionary = r.peer_plots()
 	var rings: Array = []
-	for c in OrigRadar.RING_ORDER:
-		rings.append(OrigRadar.ring_frac(c))
+	for c in load(OrigRadar_PATH).RING_ORDER:
+		rings.append(load(OrigRadar_PATH).ring_frac(c))
 	var marks_out: Dictionary = {}
 	for mk in shown:
 		var id: String = String(mk["id"])
@@ -573,7 +591,7 @@ static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
 		if bool(p.get("bearing", false)):
 			marks_out[id] = {"frac": float(p["frac"]), "angle": fposmod(rad_to_deg(float(p["screen"])) + 90.0, 360.0), "by": "bearing"}
 		else:
-			marks_out[id] = {"frac": OrigRadar.ring_frac(String(cls[id])), "angle": float(mk["angle"]), "by": "ring"}
+			marks_out[id] = {"frac": load(OrigRadar_PATH).ring_frac(String(cls[id])), "angle": float(mk["angle"]), "by": "ring"}
 	r.free()
 	return {"rings": rings, "field": 0.9, "marks": marks_out}
 

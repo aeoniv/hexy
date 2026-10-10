@@ -10,20 +10,24 @@ extends Control
 ## (cl2, build 533: first frame 8.9 s on the A22) the creature stage and its 3D chain (about 170 KB of
 ## script: ball, character, RD body) is loaded after the first frame, in _boot_step, not preloaded.
 const CREATURE_STAGE: String = "res://scripts/creature/stage.gd"
-const Ring = preload("res://scripts/integration/ring.gd")
+## (fx1, g544: first frame 8.9 s on the A22) THE FIRST FRAME DRAWS THE SCREEN ONLY. The ring (about
+## 0.5 MB of script with everything it wires), the screen model and the rest load by path in the
+## boot stages after the first frame, one per frame (_boot_step), so this script's own parse stays
+## small. Under a test (no main scene) _ready builds them at once, as before.
+const RING_PATH: String = "res://scripts/integration/ring.gd"
+const MODEL_PATH: String = "res://scripts/integration/screen_model.gd"
+const FLY_PATH: String = "res://scripts/logic/brain/fly_connectome.gd"
+const KEEP_PATH: String = "res://scripts/logic/senses/adapters/ixkeep_adapter.gd"
+const HAND_INS_PATH: String = "res://scripts/integration/hand_ins.gd"
+const MESH_PEER_PATH: String = "res://scripts/logic/mesh/mesh_peer.gd"
+const MOTION_SEAM_PATH: String = "res://scripts/logic/senses/motion_seam.gd"
 const CreatureDrive = preload("res://scripts/creature/drive.gd")
-const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 ## (B1 slice 3) The brain pack inside the app: the export carries packs/, the
 ## shell's to read (the layer table), handed to the brain's first-launch copy.
-const BUNDLED_PACK_DIR: String = "res://packs/" + FlyConnectomeScript.PACK_DIR_NAME
-const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const PACK_DIR_NAME: String = "ffbrain-flywire-v2"  # = _load(FLY_PATH).PACK_DIR_NAME (test_boot_weight checks)
+const BUNDLED_PACK_DIR: String = "res://packs/" + PACK_DIR_NAME
 const ScreenScript = preload("res://ui/screen.gd")
 const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "connection"]
-const KeepAdapterScript = preload("res://scripts/logic/senses/adapters/ixkeep_adapter.gd")
-const HandIns = preload("res://scripts/integration/hand_ins.gd")
-const MeshPeerScript = preload("res://scripts/logic/mesh/mesh_peer.gd")
-const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
-const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 ## (st2) Boot timing: one "hexy boot:" line per start-up block (logcat on a
 ## phone), ms since the engine started. Off: no line.
 const BOOT_TIMING: bool = true
@@ -41,7 +45,7 @@ var creature_stage: SubViewport = null
 ## delivered on the main thread while the engine's loop is stopped) ticks the
 ## ring off screen; the Timer below ticks it on screen. Who ticks is decided by
 ## the one clock in [Driver]; nothing is drawn off screen.
-var keep: IxKeepAdapter = null
+var keep = null  # an IxKeepAdapter (loaded by path)
 var driver: Driver = Driver.new()
 ## The acts sensed on off-screen ticks, handed to the model at the first
 ## on-screen tick (its chat says each, as it would have).
@@ -110,7 +114,7 @@ class Driver:
 	const CHUNK: int = 600
 	## The brain's own cap on one step (character.gd); a gap wider than this
 	## between two instants is stepped in slices of it, without senses.
-	const SLICE_MS: int = int(CharacterScript.MAX_STEP_SEC * 1000.0)
+	const SLICE_MS: int = 1000  # = int(Character.MAX_STEP_SEC * 1000.0) (test_boot_weight checks)
 	## At most this many slices fill one gap (an hour of seconds).
 	const MAX_SLICES: int = 3600
 	var _queue: Array = []
@@ -215,7 +219,7 @@ class Driver:
 			while _in < _inbox.size() and int((_inbox[_in] as Dictionary)["ms"]) <= t:
 				hand.call(_inbox[_in])
 				_in += 1
-			MotionSeamScript.replay_sample(item["sensors"] if item["sensors"] is Dictionary else {})
+			load(MOTION_SEAM_PATH).replay_sample(item["sensors"] if item["sensors"] is Dictionary else {})
 			last_ms = t
 			step.call(t)
 		if replaying():
@@ -223,7 +227,7 @@ class Driver:
 		while _in < _inbox.size():
 			hand.call(_inbox[_in])
 			_in += 1
-		MotionSeamScript.end_replay()
+		load(MOTION_SEAM_PATH).end_replay()
 		_queue = []
 		_at = 0
 		_inbox = []
@@ -291,35 +295,68 @@ class Driver:
 
 
 ## (st2) One boot timing line: the block's name, its own ms, ms since start.
+static func _load(path: String) -> GDScript:
+	return load(path) as GDScript
+
+
 static func boot_mark(block: String, since_us: int) -> void:
 	if BOOT_TIMING:
 		print("hexy boot: %s %d ms (at %d ms)" % [block, (Clock.the().ticks_us() - since_us) / 1000, Clock.the().ticks_ms()])
 
 
 func _ready() -> void:
+	# (fx1) THE FIRST FRAME DRAWS THE SCREEN ONLY (disc, radar rings, chat bar). As the app's main
+	# scene the ring, the model, the first tick and the timer come in the boot stages after it, one
+	# per frame (_boot_step: ring, model, tick). A test (the view added under the root) gets them all
+	# here at once, as before.
+	if get_tree().current_scene == self:
+		_add_screen()
+		boot_stage = "wait"
+		_boot_frames = 0
+		return
+	_build_ring()
+	_build_model()
+	_add_screen()
+	_first_tick()
+	boot_stage = "wait"
+	_boot_frames = 0
+
+
+## (st2) The ring comes up on the sketch brain (the hold: nothing of the pack is read) with the
+## voice held; the pack install, the connectome and the voice load run after the first frame is
+## drawn (_boot_step), and the ring ticks on the sketch tier until each is ready.
+func _build_ring() -> void:
 	var t0: int = Clock.the().ticks_us()
-	# (st2) THE FIRST FRAME FIRST. The ring comes up on the sketch brain (the
-	# hold: nothing of the pack is read) with the voice held; the pack install,
-	# the connectome and the voice load run after the first frame is drawn
-	# (_boot_step), and the ring ticks on the sketch tier until each is ready.
-	FlyConnectomeScript.held = "start-up"
-	ring = Ring.new()
-	FlyConnectomeScript.held = ""
+	var fly: GDScript = _load(FLY_PATH)
+	fly.held = "start-up"
+	ring = _load(RING_PATH).new()
+	fly.held = ""
 	ring.actions.voice_held = true
 	ring.match_completed.connect(_match_completed)
-	model = ScreenModel.new()
+	boot_mark("ring", t0)
+
+
+func _build_model() -> void:
+	var t0: int = Clock.the().ticks_us()
+	model = _load(MODEL_PATH).new()
 	model.config = ring.config
 	model.ring = ring
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
-	boot_mark("ring", t0)
-	t0 = Clock.the().ticks_us()
+	boot_mark("model", t0)
+
+
+func _add_screen() -> void:
+	var t0: int = Clock.the().ticks_us()
 	screen = ScreenScript.new()
 	add_child(screen)
 	# (cl2, gate h0: first frame 10-24 s on the A22) the creature's 3D stage (its materials
 	# and shaders, the RD shell) is built after the first frame, in _boot_step.
 	boot_mark("screen", t0)
-	t0 = Clock.the().ticks_us()
+
+
+func _first_tick() -> void:
+	var t0: int = Clock.the().ticks_us()
 	step()
 	# (cl1, gate 1) the app always wakes on Connect, whatever the first tick left.
 	model.wake(Clock.now_ms())
@@ -330,15 +367,13 @@ func _ready() -> void:
 	timer.autostart = true
 	timer.timeout.connect(step)
 	add_child(timer)
-	keep = KeepAdapterScript.new()
+	keep = _load(KEEP_PATH).new()
 	if keep.open():
 		keep.beat.connect(_on_beat)
 	else:
 		keep = null
-	driver.radios = Callable(MeshPeerScript, "keep_radios")
+	driver.radios = Callable(_load(MESH_PEER_PATH), "keep_radios")
 	if OS.has_feature("debug") and FileAccess.file_exists("user://keep_probe"): add_child(load("res://scripts/integration/keep_probe.gd").new())
-	boot_stage = "wait"
-	_boot_frames = 0
 
 
 ## (st2) One stage of the boot per call; false when there is nothing left.
@@ -348,6 +383,18 @@ func _boot_step() -> bool:
 			_boot_frames += 1
 			if _boot_frames < BOOT_WAIT_FRAMES:
 				return true
+			_boot_us = Clock.the().ticks_us()
+			boot_stage = "ring" if ring == null else "creature"
+		"ring":
+			_build_ring()
+			boot_stage = "model"
+		"model":
+			_build_model()
+			boot_stage = "tick"
+		"tick":
+			_first_tick()
+			boot_stage = "creature"
+		"creature":
 			boot_stage = "pack"
 			_boot_us = Clock.the().ticks_us()
 			# (cl2) the first frame is drawn: now the creature's 3D stage.
@@ -364,7 +411,7 @@ func _boot_step() -> bool:
 			# the brain from it.
 			if _pack_thread == null:
 				_pack_thread = Thread.new()
-				_pack_thread.start(func() -> Dictionary: return FlyConnectomeScript.install_bundled_pack(BUNDLED_PACK_DIR))
+				_pack_thread.start(func() -> Dictionary: return _load(FLY_PATH).install_bundled_pack(BUNDLED_PACK_DIR))
 				return true
 			if _pack_thread.is_alive():
 				return true
@@ -373,10 +420,10 @@ func _boot_step() -> bool:
 			_pack_done(pack if pack is Dictionary else {"ok": false, "copied": false, "dir": "", "why": "the install thread answered nothing"})
 		"brain":
 			if not _brain_loading:
-				_brain_loading = FlyConnectomeScript.native_load_begin()
+				_brain_loading = _load(FLY_PATH).native_load_begin()
 				if _brain_loading:
 					return true
-			elif FlyConnectomeScript.native_load_pending():
+			elif _load(FLY_PATH).native_load_pending():
 				return true
 			_brain_loading = false
 			_brain_in()
@@ -393,7 +440,7 @@ func _boot_step() -> bool:
 ## (st2) The whole boot now, in order (a test's way; the app runs it by frames).
 func boot_now() -> void:
 	if boot_stage == "" or boot_stage == "wait":
-		boot_stage = "pack"
+		boot_stage = "ring" if ring == null else "pack"
 		_boot_us = Clock.the().ticks_us()
 	while _boot_step():
 		if _pack_thread != null or _brain_loading:
@@ -402,7 +449,7 @@ func boot_now() -> void:
 
 func _pack_done(pack: Dictionary) -> void:
 	boot_pack = pack
-	print("hexy pack: %s %s%s" % [FlyConnectomeScript.PACK_DIR_NAME,
+	print("hexy pack: %s %s%s" % [_load(FLY_PATH).PACK_DIR_NAME,
 		("installed at " if bool(pack.get("copied", false)) else "at ") + String(pack.get("dir", "")) if bool(pack.get("ok", false)) else "not installed",
 		"" if bool(pack.get("ok", false)) else " (%s)" % String(pack.get("why", ""))])
 	boot_mark("pack", _boot_us)
@@ -413,7 +460,7 @@ func _pack_done(pack: Dictionary) -> void:
 ## The connectome takes over the sketch brain the ring ticked on.
 func _brain_in() -> void:
 	var ch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
-	var why_not: String = FlyConnectomeScript.adopt(ch) if ch != null else "no ring"
+	var why_not: String = _load(FLY_PATH).adopt(ch) if ch != null else "no ring"
 	print("hexy boot: brain %s" % ("real" if why_not == "" else "sketch (%s)" % why_not))
 	boot_mark("brain", _boot_us)
 	_boot_us = Clock.the().ticks_us()
@@ -425,7 +472,7 @@ func _brain_in() -> void:
 ## It returns: the engine's readings again, the run stops, the radios go back.
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_APPLICATION_PAUSED:
-		HandIns.screen(true)
+		_load(HAND_INS_PATH).screen(true)
 		if keep != null:
 			keep.start(ring.clock_ms() if ring != null else -1)
 	elif what == NOTIFICATION_APPLICATION_RESUMED:
@@ -451,10 +498,10 @@ func _notification(what: int) -> void:
 ## (cu1) Drains the kept rows and the mesh's payloads and starts their replay
 ## (its first chunk now). False: nothing to replay, or no catch-up door.
 func _catch_up() -> bool:
-	if ring == null or keep == null or not KeepAdapterScript.drain_source.is_valid():
+	if ring == null or keep == null or not _load(KEEP_PATH).drain_source.is_valid():
 		return false
 	var now: int = ring.clock_ms()
-	driver.replay(keep.drain(now), KeepAdapterScript.inbox(now), now)
+	driver.replay(keep.drain(now), _load(KEEP_PATH).inbox(now), now)
 	if not driver.replaying():
 		return false
 	_brain_catch_up(true)
@@ -475,7 +522,7 @@ func _brain_catch_up(on: bool) -> void:
 
 ## The screen takes over: the engine's readings again, and the loop ticks.
 func _back_on_screen() -> void:
-	HandIns.screen(false)
+	_load(HAND_INS_PATH).screen(false)
 	step()
 
 
@@ -509,7 +556,7 @@ func _process(_delta: float) -> void:
 ## arrived: through the plugin's own signal to whatever listens (MeshPeer).
 ## No plugin: nothing listens, it is dropped.
 static func hand_mesh(item: Dictionary) -> void:
-	var p: Object = MeshPeerScript.plugin
+	var p: Object = _load(MESH_PEER_PATH).plugin
 	if p != null and p.has_signal("event_received"):
 		p.emit_signal("event_received", String(item["endpoint"]), String(item["text"]))
 
@@ -522,7 +569,7 @@ func _on_beat(_count: int) -> void:
 	# (cu1) With the catch-up wired every off-screen tick comes from the kept
 	# rows (this beat's own row among them), replayed whole off screen; a beat
 	# queued before the return drains first, so no row is passed over.
-	if keep != null and KeepAdapterScript.drain_source.is_valid():
+	if keep != null and _load(KEEP_PATH).drain_source.is_valid():
 		if driver.admit_catch_up(now) and _catch_up():
 			while driver.replaying():
 				replay_frame()

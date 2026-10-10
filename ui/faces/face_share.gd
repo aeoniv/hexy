@@ -52,8 +52,8 @@ func kind_at(i: int) -> Vector2:
 ## order of Graph.wheel_index) at fraction `f` of the disc's radius.
 ## (cl2, test_layers) graph.gd wheel_index(n, "head") for n 0..63; tests/ui/test_ui_tables.gd holds it equal.
 const WHEEL_HEAD: Array[int] = [18, 17, 34, 1, 26, 9, 42, 57, 22, 13, 38, 61, 30, 5, 46, 53, 20, 15, 36, 63, 28, 7, 44, 55, 24, 11, 40, 59, 32, 3, 48, 51, 19, 16, 35, 0, 27, 8, 43, 56, 23, 12, 39, 60, 31, 4, 47, 52, 21, 14, 37, 62, 29, 6, 45, 54, 25, 10, 41, 58, 33, 2, 49, 50]
-const BOARD_IN: float = 0.86
-const BOARD_OUT: float = 0.97
+const BOARD_IN: float = 0.81
+const BOARD_OUT: float = 0.92
 const BOARD_PIECE: float = 0.78
 func board_point(n: int, f: float) -> Vector2:
 	var k: int = WHEEL_HEAD[n & 63]

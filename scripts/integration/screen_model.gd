@@ -81,7 +81,8 @@ extends RefCounted
 
 const Stream = preload("res://scripts/integration/stream.gd")
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
-const CardPromptScript = preload("res://scripts/logic/voice/card_prompt.gd")
+## (fx1) loaded where it is first used: off the first frame's path
+const CardPromptScript_PATH: String = "res://scripts/logic/voice/card_prompt.gd"
 
 ## The face files, by state (index = state; 0 is unused).
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
@@ -1166,7 +1167,7 @@ func proposed_act(text: String) -> String:
 		if q != null and q.has_method("proposed_act"):
 			act = String(q.call("proposed_act", text))
 	else:
-		act = CardPromptScript.line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
+		act = load(CardPromptScript_PATH).line_act((String(_dict("ask")["key"]) if _dict("ask").get("key") is String else ""), keys)
 	return act if keys.has(act) else ""
 
 
@@ -1316,7 +1317,7 @@ func chips_now() -> Array:
 				if best.is_empty() or int((row as Dictionary).get("at_ms", 0)) > int(best.get("at_ms", 0)):
 					best = row
 		if not best.is_empty():
-			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name)})
+			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name).to_lower()})
 	# (cr2) 07's act: a cast needs a figure now and a live motion reading
 	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
 	# (bg1) The ring says whether the cast's own rows are there (cast_noise); the
