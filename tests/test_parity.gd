@@ -379,6 +379,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_boot_weight.gd",
 	"res://tests/ui/test_arrow_direction.gd",
 	"res://tests/ui/test_fx1.gd",
+	"res://tests/voice/test_line_guard.gd",
 	"res://tests/creature/test_ball_original.gd",
 	"res://tests/voice/test_connectome_plugin_compatibility_voice.gd",
 	"res://tests/voice/test_core_mnn.gd",

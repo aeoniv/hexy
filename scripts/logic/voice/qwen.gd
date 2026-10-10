@@ -33,7 +33,11 @@ signal answer_ready(text: String)
 class AskResult extends RefCounted:
 	signal done(text: String)
 
-const SYSTEM_LINE: String = "You are Hexy. Answer in one short sentence, plain ASCII. If a [mb ...] line is present, end with one key from: none, show_again, show_contrast, hold_still, name_skill."
+const SYSTEM_LINE: String = "You are Hexy. Answer in one short sentence, plain ASCII."
+## (fx1, g546) The key clause is in the prompt ONLY when an [mb ...] line is: the small model, shown
+## the key names with no [mb line to act on, echoed them back as its answer ("(hex) end with one key:
+## show_again umbaly, the system is asking for ..."), and the chat printed it.
+const MB_CLAUSE: String = " End with one key from: none, show_again, show_contrast, hold_still, name_skill."
 const THOUGHT_QUESTION: String = "What is this moment?"
 const COOLDOWN_MS: int = 3000
 const MAX_TOKENS: int = 80
@@ -146,7 +150,7 @@ func ground(head_desc: Dictionary, body_desc: Dictionary, machine_sentence: Stri
 		skill_line: String = "", knows_line: String = "", needs_line: String = "",
 		doors_line: String = "", receipts_line: String = "") -> String:
 	var parts: Array[String] = ([] as Array[String])
-	parts.append(SYSTEM_LINE)
+	parts.append(SYSTEM_LINE + (MB_CLAUSE if state_line.contains("[mb") or skill_line.contains("[mb") else ""))
 	if state_line != "":
 		parts.append(state_line)
 	if skill_line != "":

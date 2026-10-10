@@ -1700,7 +1700,18 @@ func _voice_moment() -> Dictionary:
 	return m
 
 
+## (fx1, g546) Lines the guard held back (line_guard.gd): kept in memory, never printed or shown.
+const LineGuardScript = preload("res://scripts/logic/voice/line_guard.gd")
+var voice_silent: Array = []
+const VOICE_SILENT_MAX: int = 20
+
+
 func _voice_say(text: String, kind: String) -> void:
+	if not LineGuardScript.well_formed(text):
+		voice_silent.append({"kind": kind, "text": text})
+		if voice_silent.size() > VOICE_SILENT_MAX:
+			voice_silent = voice_silent.slice(voice_silent.size() - VOICE_SILENT_MAX)
+		return
 	_voice_n += 1
 	_voice_said.append({"n": _voice_n, "kind": kind, "text": text})
 	if _voice_said.size() > VOICE_SAID_MAX:
