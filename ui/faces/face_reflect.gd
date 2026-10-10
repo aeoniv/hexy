@@ -7,6 +7,7 @@ const BASE: Color = Style.LINE
 const LIT: Color = Style.BRIGHT
 var scale_plate: float = 1.0
 var centre: Vector2 = Vector2.ZERO
+var _wheel_angles: Array = []
 
 
 static func matrix_point(figure: int) -> Vector2:
@@ -41,7 +42,23 @@ func hit_at(p: Vector2) -> Dictionary:
 					best = h.action
 					best_distance = d
 		return best
+	# rf9: the 64 wheel ticks and 8 trigram wedges answer on touch, found by geometry (no table built at first frame).
+	var r: float = p.distance_to(centre) / scale_plate
+	if r >= 143.0 and r <= 156.0:
+		var tick: int = posmod(roundi(_deg_of(p - centre) / 5.625), 64)
+		for f in range(_wheel_angles.size()):
+			if absf(float(_wheel_angles[f]) - tick * 5.625) < 0.01:
+				return {"do": "rf_read", "kind": "wheel", "i": f, "tick": tick}
+	if r >= 104.0 and r <= 122.0:
+		var w: int = posmod(roundi(_deg_of(p - centre) / 45.0), 8)
+		if p.distance_to(point(113, w * 45.0)) <= 9 * scale_plate:
+			return {"do": "rf_read", "kind": "trigram", "i": WEDGE_TRIGRAM[w]}
 	return super.hit_at(p)
+
+
+## Degrees clockwise from north, in [0, 360), matching Geometry.polar.
+func _deg_of(rel: Vector2) -> float:
+	return fposmod(rad_to_deg(atan2(rel.x, -rel.y)), 360.0)
 
 
 func point(radius: float, angle: float) -> Vector2:
@@ -77,6 +94,7 @@ func plate_arc(radius: float, start: float, end: float, color: Color, width: flo
 
 func build(v: Dictionary) -> void:
 	scale_plate = minf(size.x, size.y) / 388.0
+	_wheel_angles = v.get("angles", [])
 	centre = size / 2.0
 	for radius in [66, 100, 126, 151]:
 		circle(centre, radius * scale_plate, Color(BASE, 0.18), false, px(0.8))
