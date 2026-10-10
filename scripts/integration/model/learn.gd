@@ -166,6 +166,14 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 					m._do_reason("learn_start", {"skill": String(row.get("name", ""))}, now_ms)
 		"learn_centre":
 			var chosen: Dictionary = v.get("chosen", {})
+			if chosen.is_empty():
+				# No skill held: take in the first skill a linked Hexy offers.
+				for row in v.get("cells", []):
+					if row.get("offer", false) and row.get("available", false):
+						m.folded.erase(3)
+						m.set_meta("learn_pick", cell_key(row))
+						m._do_reason("skill_request", {"peer": row.get("peer", ""), "name": row.get("name", "")}, now_ms)
+						return {}
 			if chosen.get("offer", false):
 				m._do_reason("skill_confirm", {}, now_ms)
 			else:

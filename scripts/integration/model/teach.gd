@@ -9,7 +9,7 @@ const Comb = preload("res://scripts/integration/model/comb.gd")
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["need", "rec", "teach_finish", "teach_discard", "mark", "chip", "trace", "teach_keep", "teach_allow"]
+const TAPS: PackedStringArray = ["need", "rec", "teach_finish", "teach_discard", "mark", "chip", "trace", "teach_keep", "teach_allow", "teach_offer"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -61,7 +61,8 @@ static func view(m: Object) -> Dictionary:
 		"count": days, "reward": false}, Comb.door_of(draft_senses))
 	for c: Dictionary in comb["inputs"]:
 		c["chosen"] = draft_senses.has(String(c["sense"])) and String(c["sense"]) != ""
-	return {"kind": "record", "comb": comb, "absent": t.is_empty() and not m.human_here(), "state": st,
+	return {"kind": "record", "comb": comb, "held": offered(m), "near": near_names(m),
+		 "absent": t.is_empty() and not m.human_here(), "state": st,
 		"phase": phase, "recording": st == "recording", "need": null,
 		"needs": [], "elapsed": t.get("elapsed_s"),
 		"steps": int(t.get("steps", 0)), "senses": senses, "off": m.rec_off.duplicate(),
@@ -69,6 +70,24 @@ static func view(m: Object) -> Dictionary:
 		"needs_label": null, "hint": _record_hint(m, st, senses),
 		"allow": m._dict("grants").get("sound") != true,
 		"pulse": int(m._now_ms / 1000) % 6}
+
+
+## The Hexys linked directly now: the ones that can take a skill from me.
+static func near_names(m: Object) -> Array:
+	var out: Array = []
+	for p in m._list("peers"):
+		if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
+			out.append(String(p.get("name", p.get("id", ""))))
+	return out
+
+
+## My saved skills (the mesh already advertises these names; a learner pulls one).
+static func offered(m: Object) -> Array:
+	var out: Array = []
+	for r in m._list("skills"):
+		if r is Dictionary and r.get("available", true) != false:
+			out.append({"name": String(r.get("name", "")), "door": Comb.door_of(r.get("senses", []))})
+	return out
 
 
 static func can_record(m: Object, sense: String) -> bool:
@@ -179,6 +198,14 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			else:
 				chosen.append(sense)
 			m.set_meta("teach_sources", chosen)
+		"teach_offer":
+			var door: String = String(Comb.DOORS[int(a.get("i", 0))])
+			var near: Array = near_names(m)
+			for r in offered(m):
+				if r.door == door:
+					m.say("%s: %s" % [r.name, ("offered to " + ", ".join(near)) if not near.is_empty() else "no Hexy near"], now_ms)
+					return {}
+			m.say("recording: pause cuts a step", now_ms)
 		"trace":
 			m.say("recording: pause cuts a step", now_ms)
 	return {}

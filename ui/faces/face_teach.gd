@@ -30,7 +30,9 @@ func centre_action(v: Dictionary) -> Dictionary:
 	return {"do": "rec"}
 
 
-func door_action(_v: Dictionary, _i: int) -> Dictionary:
+func door_action(v: Dictionary, i: int) -> Dictionary:
+	if (v.get("held", []) as Array).any(func(r): return r.door == DOORS[i]):
+		return {"do": "teach_offer", "i": i}
 	return {"do": "trace"}
 
 
