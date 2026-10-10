@@ -48,6 +48,11 @@ const LEAKS: Array = [
 	"It is represented as a hexagram.",
 	"Use the given value.",
 	"Two parameters changed.",
+	"I am feeling something...",
+	"I am feeling...",
+	"I am feeling something…",
+	"I am feeling",
+	"I am",
 	"",
 	"   ",
 ]
@@ -60,6 +65,12 @@ const GOOD: Array = [
 	"Hexy hears you.",
 	"Hexy · no voice yet — download the pack",
 	"Hoje está calmo.",
+	"A Hexy near. We can talk.",
+	"Fold",
+	"a Hexy near",
+	"Fold 4",
+	"I am here.",
+	"Fold: you are Calm, they are Quiet",
 ]
 
 
@@ -87,6 +98,8 @@ func _initialize() -> void:
 		check(Guard.well_formed(w) and not w.contains("0 and") and not w.begins_with("0"), "pair line is words, not numbers: %s" % w)
 	check(Connect.meeting_words("", 0, 0).begins_with("a Hexy near"), "a link with no name reads 'a Hexy near'")
 	check(Connect.meeting_words("0", 0, 0).begins_with("a Hexy near"), "a 0 name reads 'a Hexy near'")
+	check(Qwen.first_sentences("I am feeling something... calm and ready.", 1) == "I am feeling something... calm and ready.", "an ellipsis is not the end of the sentence")
+	check(Qwen.first_sentences("I am calm today. More.", 1) == "I am calm today.", "a full stop still ends it")
 	var iso: Array = Isolate.paths("lg")
 	var ring = Ring.new("user://t_lg_receipts.json")
 	var a: Object = ring.actions
