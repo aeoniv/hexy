@@ -1607,6 +1607,10 @@ func _append_drop(candidate: Dictionary, now_ms: int) -> void:
 	d["text"] = Stream.clip(String(d.text))
 	_said.append(d)
 	_said = Stream.keep_last(_said)
+	# (lv1) every line printed in the chat reaches the log road too (the gate reads "hexy chat log:";
+	# it counted 0 of 0 lines while Hexy's voice lines were on screen). The person's own lines stay out.
+	if String(d.get("kind", "")) != "me":
+		print("hexy chat log: ", d.text)
 	if d.get("self", false) and Stream.SELF_DROP_KINDS.has(String(d.kind)):
 		_last_self_drop = now_ms
 
