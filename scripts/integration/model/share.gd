@@ -34,7 +34,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "door"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "door", "door_addon"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -237,6 +237,12 @@ static func view(m: Object) -> Dictionary:
 				theirs = true
 		c["mine"] = bool(c["lit"])
 		c["theirs"] = theirs
+		# (sh2) The add-ons behind the door, one row each: on here, or offered by a Hexy near (its hash asks for it).
+		var rows: Array = []
+		for a in Comb._addons_of(m, String(Comb.DOOR_SOURCE[d])):
+			rows.append({"id": String(a.get("id", "")), "on": bool(a.get("on", false)), "offer": bool(a.get("offer", false)),
+				"hash": String(a.get("hash", "")), "peer": String(a.get("peer", ""))})
+		c["rows"] = rows
 		c["agreed"] = c["mine"] and theirs
 		doors.append(c)
 	out["doors"] = doors
@@ -296,6 +302,13 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"door":
 			# (sh1) a door cell opens its frame; the centre of the frame closes it
 			_put(m, "door", int(a.get("i", -1)))
+		"door_addon":
+			# (sh2) An add-on a linked Hexy offers behind the open door: the tap asks for it over the add-on share
+			# (the same request Live's honeycomb makes). One a Hexy does not offer says its state.
+			if bool(a.get("offer", false)) and String(a.get("hash", "")) != "":
+				m.act("addon_request", {"hash": String(a["hash"])})
+			else:
+				m.say("%s: %s" % [String(a.get("id", "")), "on" if bool(a.get("on", false)) else "off"], now_ms)
 		"pick":
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))
