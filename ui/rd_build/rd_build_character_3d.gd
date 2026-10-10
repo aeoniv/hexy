@@ -1236,8 +1236,10 @@ func accel() -> Vector3:
 		if reading is Vector3:
 			return reading
 		return Vector3.ZERO
-	var seam_read: Variant = load("res://scripts/logic/senses/motion_seam.gd").accelerometer()  # the app's motion seam
-	return seam_read if seam_read is Vector3 else Vector3.ZERO
+	# (lv1) The ui layer may not load the motion seam (tests/test_layers.gd): the running app's
+	# stage hands this body its accelerometer through accel_provider (scripts/creature/stage.gd);
+	# a body built without one reads still.
+	return Vector3.ZERO
 
 
 ## True when there is an accelerometer answering. A device without one (and a

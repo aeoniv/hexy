@@ -230,6 +230,8 @@ func _dials_spread() -> void:
 		m.turn_until_ms = 0
 		s.refresh(1000)
 		var d: Control = s.dials
+		s.band_dials = true
+		d.dials_on = true  # (lv1) the band component alone: Live draws its dials inside the disc now
 		var c0: Vector2 = d.centre(0)
 		var c1: Vector2 = d.centre(1)
 		var c2: Vector2 = d.centre(2)

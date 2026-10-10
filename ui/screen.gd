@@ -62,6 +62,9 @@ const CHAT_MIN: float = 200.0
 
 var model: Object = null
 var dials: Control
+## (lv1) Whether the band draws its own two dials: never in the app (Live draws its dials inside its disc,
+## ui/faces/face_live.gd); a test sets it to exercise the band as a component.
+var band_dials: bool = false
 var cube: Control
 var chat: Control
 var out: Control
@@ -374,7 +377,7 @@ func _show_dials(now: int) -> void:
 	_dial_shown = shown
 	dials.teach = model.call("frame_view", now).get("teach", "")
 	# (cl1) the dials are Live's (off Connect and every other face); the gear stays.
-	dials.dials_on = int(model.get("state")) == 2
+	dials.dials_on = band_dials  # (lv1) Live's dials are inside its disc (ui/faces/face_live.gd); the band holds the gear only
 	dials.call("show_view", model.call("dials_view"), u, int(model.get("state")) == 8, shown,
 		model.call("dial_values", shown) if shown >= 0 else [])
 

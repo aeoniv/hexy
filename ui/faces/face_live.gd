@@ -16,6 +16,7 @@ const Hex = preload("res://ui/hex_handle.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
 const HexGrid = preload("res://ui/hex_grid.gd")
+const DialMarks = preload("res://ui/dial_marks.gd")
 var offset: Vector2 = Vector2.ZERO
 
 func hit_at(p: Vector2) -> Dictionary:
@@ -47,6 +48,7 @@ func build(v: Dictionary) -> void:
 	else:
 		offset = Vector2.ZERO
 		_brain(v)
+		_dials(v)
 
 func _put(h: RefCounted, action: Dictionary) -> void:
 	for p: Vector2 in h.points():
@@ -157,3 +159,33 @@ func _brain(v: Dictionary) -> void:
 	for k in range(5):
 		var a: float = deg_to_rad(-90.0 + (float(k) - 2.0) * 10.0)  # (cl1) the upper arc: the lower one holds the cube's six marks
 		circle(c + Vector2(cos(a), sin(a)) * (R - 6.0 * u), 2.5 * u, Kit.ACCENT, k < ph, Style.LINE_W * u)
+
+
+## (lv1) The three dials inside the disc, the retired 64-tick dial (ui/dial_marks.gd) in the
+## model's order: human at 10 o'clock, world at 2, hexy at 6, each DIAL_R of the disc's radius
+## at DIAL_AT of it from the centre. view["dials"] holds only the dials the app really reads
+## (screen_model.live_dials); a dial without a reading is absent here, never drawn empty.
+## Drawn through ui/style.gd: dim rim and minor ticks, bright long ticks, the figure's struts.
+const DIAL_R: float = 0.11
+const DIAL_AT: float = 0.86
+const DIAL_DEG: Array[float] = [-150.0, -30.0, 90.0]
+
+func dial_centre(index: int) -> Vector2:
+	var a: float = deg_to_rad(DIAL_DEG[clampi(index, 0, 2)])
+	return size / 2.0 + Vector2(cos(a), sin(a)) * DIAL_AT * side() / 2.0
+
+func _dials(v: Dictionary) -> void:
+	var rad: float = DIAL_R * side() / 2.0
+	for d: Dictionary in v.get("dials", []):
+		var c: Vector2 = dial_centre(int(d["index"]))
+		for op: Dictionary in DialMarks.plan(d, c, rad / DialMarks.UNIT_R, u, Style.LINE, Style.BRIGHT):
+			var tag: Dictionary = {"dial": String(d["name"]), "source": String(d["source"])}
+			match String(op["kind"]):
+				"rim":
+					circle(c, float(op["r"]), op["color"], false, float(op["w"]))
+				"tick", "cord", "line":
+					line(op["a"], op["b"], op["color"], float(op["w"]))
+				"reading":
+					arc(c, float(op["r"]), float(op["a0"]), float(op["a1"]), op["color"], float(op["w"]))
+			items[-1].merge(tag)
+		hit(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), {"do": "dial", "i": int(d["index"])})

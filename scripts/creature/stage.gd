@@ -23,6 +23,9 @@ const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
 const Ball = preload("res://scripts/creature/creature_ball_original.gd")
 ## (cl1) The ball's world radius the camera frames: its farthest tip (rest + EXTENSION).
 const BALL_R: float = 0.5
+## (lv1) The share of the disc's radius the ball's farthest tip reaches at rest: measured 0.99 (egg)
+## and 0.96 (icosahedron) unframed, over the 0.95 ceiling; framed to 0.69 the farthest tip stays at 0.72 or less at every rotation, clear of the dials (0.75 to 0.97).
+const BALL_FILL: float = 0.69
 var ball: Node3D = Ball.new()
 ## (cl1) The disc (stage px) the ball fills; empty: the humanoid's framing.
 var ball_disc: Rect2 = Rect2()
@@ -273,7 +276,7 @@ func _frame_ball() -> void:
 	if not ball_disc.has_area():
 		return
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
-	var radius_px: float = ball_disc.size.x / 2.0
+	var radius_px: float = ball_disc.size.x / 2.0 * BALL_FILL
 	var z: float = BALL_R * size.y / (2.0 * tangent * radius_px)
 	var world_per_px: float = 2.0 * tangent * z / size.y
 	var mid: Vector2 = ball_disc.get_center()

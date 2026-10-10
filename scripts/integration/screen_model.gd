@@ -1018,8 +1018,16 @@ static func silent(text: String) -> bool:
 var printed: Array[String] = []
 
 
+static func _bare_code(s: String) -> bool:
+	var rx := RegEx.create_from_string(r"^[A-Za-z]{1,3}\d+$")
+	return rx.search(s.strip_edges().trim_suffix(".")) != null
+
+
 func say(text: String, now_ms: int, sticky: bool = false) -> void:
 	var said: String = plain(text.trim_prefix("Hexy · "))
+	if said != "" and _bare_code(said):
+		logged.append(text)  # (lv1, g553) a bare code ("Q6") is never chat text
+		return
 	if said != "" and silent(said):
 		# (cl2, build 533) a refusal is silent in the log too ("company is lowest: cannot be
 		# sensed: ..." was still printed there): kept in `logged`, never printed, never said.
@@ -1607,6 +1615,10 @@ func _append_drop(candidate: Dictionary, now_ms: int) -> void:
 	d["text"] = Stream.clip(String(d.text))
 	_said.append(d)
 	_said = Stream.keep_last(_said)
+	# (lv1) every line printed in the chat reaches the log road too (the gate reads "hexy chat log:";
+	# it counted 0 of 0 lines while Hexy's voice lines were on screen). The person's own lines stay out.
+	if String(d.get("kind", "")) != "me":
+		print("hexy chat log: ", d.text)
 	if d.get("self", false) and Stream.SELF_DROP_KINDS.has(String(d.kind)):
 		_last_self_drop = now_ms
 
@@ -2125,6 +2137,26 @@ func dial_lines(dials: Array[Dictionary]) -> Array[Dictionary]:
 	return dials
 
 
+## (lv1) The dials Live draws inside its disc: one row per dial the app really reads, in the
+## model's order (human, world, hexy), {name, index, bits, moving_line, segments, source}. A
+## dial with no figure and no reading is not in the list (never faked). `source` names the tick
+## key it reads: human tick.X (the brain's figure, the judgement's k its moving line), world
+## tick.hour.bits (the day's figure), hexy the present period of tick.periods.lived.
+func live_dials() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var rows: Array[Dictionary] = dials_view()
+	for i in range(rows.size()):
+		var d: Dictionary = rows[i]
+		var held: bool = d.get("bits") != null
+		for sv: Variant in d.get("segments", []):
+			held = held or (sv is float or sv is int or sv is bool)
+		if not held:
+			continue
+		out.append({"name": String(d["name"]), "index": i, "bits": d.get("bits"), "moving_line": int(d.get("moving_line", -1)),
+			"segments": d.get("segments", []), "source": ["tick.X", "tick.hour.bits", "tick.periods.lived"][i]})
+	return out
+
+
 ## A figure's caption: "#n Name" (King Wen, the name's underscores as spaces), "" when the figure is not held.
 static func figure_line(b: Variant) -> String:
 	if not (b is int or b is float) or int(b) < 0 or int(b) > 63:
@@ -2245,6 +2277,7 @@ func face_view(n: int = 0) -> Dictionary:
 			else:
 				habits.append(null)
 		v["habits"] = habits
+		v["dials"] = live_dials()
 	elif k == 1:
 		v["glance"] = radar_glance()
 	elif k == 5:
@@ -2383,6 +2416,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			raise_card(now_ms, String(a.get("peer", "")), false)
 		"anchor":
 			toggle_core(now_ms)
+		"dial":
+			tap_dial(int(a["i"]), now_ms)
 		"say":
 			say(String(a["text"]), now_ms)
 		_:

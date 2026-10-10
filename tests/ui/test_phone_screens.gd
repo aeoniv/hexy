@@ -124,7 +124,7 @@ func _creature(name: String, sz: Vector2) -> void:
 			far = maxf(far, stage.camera.unproject_position(t.global_position).distance_to(mid))
 		var frac: float = far / (stage.ball_disc.size.x / 2.0)
 		print("BALL %s growth %d: farthest tip %.3f of the disc" % [name, growth, frac])
-		check(frac >= 0.75 and frac <= 1.02, "%s growth %d: the ball fills the disc (%.2f of its radius)" % [name, growth, frac])
+		check(frac >= 0.58 and frac <= 0.74, "%s growth %d: the ball fills the disc (%.2f of its radius)" % [name, growth, frac])
 		model.go(5, 0)
 		screen.refresh(2000)
 		await process_frame

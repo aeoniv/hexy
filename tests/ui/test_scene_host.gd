@@ -706,6 +706,8 @@ func _test_teaching_join() -> void:
 		check(plan.size() == 2 and plan[0].c == s.dials.centre(0) and plan[0].color == Color(ScreenScript.Kit.HEX_GLOW, 0.55) and plan[1].color == ScreenScript.Kit.HEX_LIT, "state %d first dial fixed teaching glow/rim %s" % [state, phone])
 	_at(m, 2)  # (cl1) the dials are Live's
 	s.refresh(0)
+	s.band_dials = true
+	s.dials.dials_on = true  # (lv1) the band component alone: Live draws its dials inside the disc now
 	s.dials.press(s.dials.centre(0))
 	s.dials.release()
 	check(s.dials.teaching_plan().is_empty(), "dial touch ends the teaching glow %s" % phone)

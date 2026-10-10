@@ -75,7 +75,7 @@ func _audit(f: Variant) -> void:
 				bad.append("mark %s" % str(p))
 	for hit: Dictionary in f.hits:
 		var id: String = String(hit["action"].get("do", ""))
-		if not Live.TAPS.has(id) and not id in ["say", "allow", "download", "jump"]:
+		if not Live.TAPS.has(id) and not id in ["say", "allow", "download", "jump", "dial"]:
 			bad.append("tap " + id)
 		if hit["rect"].get_center().distance_to(f.size / 2.0) > f.size.x / 2.0:
 			bad.append("hit " + id)

@@ -33,12 +33,16 @@ signal answer_ready(text: String)
 class AskResult extends RefCounted:
 	signal done(text: String)
 
-const SYSTEM_LINE: String = "You are Hexy. Answer in one short sentence, plain ASCII."
+const SYSTEM_LINE: String = "You are Hexy. Answer in one short sentence, plain ASCII. Speak as yourself about how you feel; never describe the lines you are given."
 ## (fx1, g546) The key clause is in the prompt ONLY when an [mb ...] line is: the small model, shown
 ## the key names with no [mb line to act on, echoed them back as its answer ("(hex) end with one key:
 ## show_again umbaly, the system is asking for ..."), and the chat printed it.
 const MB_CLAUSE: String = " End with one key from: none, show_again, show_contrast, hold_still, name_skill."
-const THOUGHT_QUESTION: String = "What is this moment?"
+## (lv1) The thought question asked for "this moment", and the small model answered by describing its
+## own input ("The moment is represented by the field with a closed link and a reference to the
+## line.") from the [me: ...] line's words (lines, linked, senses). It now asks how Hexy feels, which
+## has no input to describe; the [me ...] line stays as context only.
+const THOUGHT_QUESTION: String = "How do you feel right now?"
 const COOLDOWN_MS: int = 3000
 const MAX_TOKENS: int = 80
 const MAX_NEIGHBOURS: int = 4

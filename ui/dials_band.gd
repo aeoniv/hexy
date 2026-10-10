@@ -27,6 +27,7 @@ const Style = preload("res://ui/style.gd")
 
 const Kit = preload("res://ui/kit.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
+const DialMarks = preload("res://ui/dial_marks.gd")
 const HexHandle = preload("res://ui/hex_handle.gd")
 const COLORS: Array[Color] = [Kit.ACCENT, Kit.GOLD, Kit.EMERALD]
 const ARC_TAP: int = 100
@@ -231,40 +232,7 @@ func dial_plan(i: int) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if i >= dials.size():
 		return out
-	var d: Dictionary = dials[i]
-	var c: Vector2 = centre(i)
-	var kk: float = k()
-	out.append({"kind": "rim", "c": c, "r": UNIT_R * kk, "a0": 0.0, "a1": TAU, "n": 48,
-		"color": Color(COLORS[i], 0.3), "w": maxf(0.5 * u, 0.5)})
-	# (sh1) the retired dial: 64 ticks, every 8th long and gold; 8 station ticks
-	for t in range(64):
-		var a: float = -PI / 2.0 + TAU * float(t) / 64.0
-		var major: bool = t % 8 == 0
-		var r1: float = UNIT_R * kk
-		var r0: float = (UNIT_R - (5.0 if major else 2.5)) * kk
-		out.append({"kind": "tick", "c": c, "a": c + Vector2(cos(a), sin(a)) * r0, "b": c + Vector2(cos(a), sin(a)) * r1,
-			"color": Kit.GOLD if major else Color(COLORS[i], 0.45), "w": maxf(0.5, (1.0 if major else 0.4) * u)})
-	var fb: Variant = d.get("bits")
-	if fb is int or fb is float:
-		var mv: int = int(d.get("moving_line", -1))
-		var g: Dictionary = Ico.parts(c, 13.0 * kk)
-		var lines: Array = Ico.lines_of(int(fb), mv)
-		for cd: Array in g["cords"]:
-			out.append({"kind": "cord", "c": c, "a": cd[0], "b": cd[1], "color": Ico.CORD, "w": maxf(0.5, 0.4 * u)})
-		for li in range(6):
-			var e: Array = Ico.strut_ends(g["struts"][li], lines[li])
-			out.append({"kind": "line", "line": li, "yang": int(lines[li]) != 0, "moving": li == mv, "c": c, "a": e[0], "b": e[1],
-				"color": Ico.strut_color(lines[li]), "w": maxf(1.0, 1.6 * kk)})
-	var segs: Array = d.get("segments", [])
-	for s in range(mini(6, segs.size())):
-		var v: Variant = segs[s]
-		if v is bool:
-			v = 1.0 if v else null
-		if not (v is float or v is int):
-			continue
-		var a0: float = -PI / 2.0 + deg_to_rad(60.0 * s + 2.0)
-		out.append({"kind": "reading", "s": s, "c": c, "r": 30.5 * kk, "a0": a0, "a1": a0 + deg_to_rad(56.0), "n": 12,
-			"color": Color(COLORS[i], 0.12 + 0.38 * clampf(float(v), 0.0, 1.0)), "w": 3.0 * kk})
+	out.assign(DialMarks.plan(dials[i], centre(i), k(), u, COLORS[i], Kit.GOLD))
 	return out
 
 
