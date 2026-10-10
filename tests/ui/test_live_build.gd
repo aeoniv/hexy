@@ -141,7 +141,27 @@ func _creature(name: String, sz: Vector2) -> void:
 			far = maxf(far, stage.camera.unproject_position(t.global_position).distance_to(mid))
 		var frac: float = far / (stage.ball_disc.size.x / 2.0)
 		print("BALL %s %dx%d growth %d: farthest tip %.3f of the disc" % [name, int(sz.x), int(sz.y), growth, frac])
-		check(frac >= 0.75 and frac <= 0.95, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.75 to 0.95)" % [name, int(sz.x), int(sz.y), growth, frac])
+		check(frac >= 0.65 and frac <= 0.74, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.65 to 0.74)" % [name, int(sz.x), int(sz.y), growth, frac])
+		# at many rotations no tip reaches 0.72 of the disc, nor any dial circle
+		var Rpx: float = stage.ball_disc.size.x / 2.0
+		var worst: float = 0.0
+		var clash: int = 0
+		var dial_c: Array = []
+		for i in range(3):
+			var a: float = deg_to_rad(Live.DIAL_DEG[i])
+			dial_c.append(mid + Vector2(cos(a), sin(a)) * Live.DIAL_AT * Rpx)
+		for yaw in range(0, 360, 20):
+			for pitch in range(-80, 81, 40):
+				stage.ball.rotation = Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0.0)
+				for t: MeshInstance3D in stage.ball.tip_nodes:
+					var q: Vector2 = stage.camera.unproject_position(t.global_position)
+					worst = maxf(worst, q.distance_to(mid) / Rpx)
+					for c: Vector2 in dial_c:
+						if q.distance_to(c) <= Live.DIAL_R * Rpx:
+							clash += 1
+		print("ROT %s %dx%d growth %d: farthest tip %.3f" % [name, int(sz.x), int(sz.y), growth, worst])
+		check(worst <= 0.72 and clash == 0, "%s %dx%d growth %d: at every rotation the creature (%.3f) stays clear of the dials" % [name, int(sz.x), int(sz.y), growth, worst])
+		stage.ball.rotation = Vector3.ZERO
 		# a tap on it pushes it
 		var v0: Vector3 = stage.ball.impulse_vel
 		var w0: float = stage.ball.impulse_wobble

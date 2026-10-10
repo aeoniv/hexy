@@ -24,8 +24,8 @@ const Ball = preload("res://scripts/creature/creature_ball_original.gd")
 ## (cl1) The ball's world radius the camera frames: its farthest tip (rest + EXTENSION).
 const BALL_R: float = 0.5
 ## (lv1) The share of the disc's radius the ball's farthest tip reaches at rest: measured 0.99 (egg)
-## and 0.96 (icosahedron) unframed, over the 0.95 ceiling; framed to 0.88 it measures 0.84 to 0.87.
-const BALL_FILL: float = 0.88
+## and 0.96 (icosahedron) unframed, over the 0.95 ceiling; framed to 0.735 the farthest tip stays at 0.72 or less at every rotation, clear of the dials (0.75 to 0.97).
+const BALL_FILL: float = 0.735
 var ball: Node3D = Ball.new()
 ## (cl1) The disc (stage px) the ball fills; empty: the humanoid's framing.
 var ball_disc: Rect2 = Rect2()

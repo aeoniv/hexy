@@ -166,8 +166,8 @@ func _brain(v: Dictionary) -> void:
 ## at DIAL_AT of it from the centre. view["dials"] holds only the dials the app really reads
 ## (screen_model.live_dials); a dial without a reading is absent here, never drawn empty.
 ## Drawn through ui/style.gd: dim rim and minor ticks, bright long ticks, the figure's struts.
-const DIAL_R: float = 0.17
-const DIAL_AT: float = 0.74
+const DIAL_R: float = 0.11
+const DIAL_AT: float = 0.86
 const DIAL_DEG: Array[float] = [-150.0, -30.0, 90.0]
 
 func dial_centre(index: int) -> Vector2:

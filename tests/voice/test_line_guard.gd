@@ -33,6 +33,10 @@ const LEAKS: Array = [
 	"Fold: 12 and 40",
 	"0",
 	"3, 4",
+	"The moment is represented as a line with the given parameters.",
+	"It is represented as a hexagram.",
+	"Use the given value.",
+	"Two parameters changed.",
 	"",
 	"   ",
 ]
