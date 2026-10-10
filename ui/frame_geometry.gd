@@ -512,8 +512,8 @@ static func link_at(p: Vector2, layout: Dictionary) -> int:
 const FACE_RING_STROKE: float = 0.5
 const FACE_RING_DOT: float = 3.0
 ## (fx1) The clear gap (dp) between the ring's outermost mark and the disc's edge: the Fold's ring
-## touched the edge (0.457 of the width against the disc's 0.4612).
-const FACE_RING_INSET: float = 4.0
+## touched the edge (0.457 of the width, 4.4 dp on the Fold; g547 widened it to 6 dp against the disc's 0.4612).
+const FACE_RING_INSET: float = 6.0
 const FACE_RING_HAIR: float = 0.5
 ## The circle and an unlit link's alpha (vs2's FAINT_A); a lit link and a
 ## present seat draw at full alpha, a dim seat at half, an absent one faint.

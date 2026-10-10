@@ -28,6 +28,11 @@ const LEAKS: Array = [
 	"[mb step 2] name_skill",
 	"```python print(1)```",
 	"<|im_start|>assistant",
+	"a Hexy near: 0 and 0",
+	"another Hexy near: 0",
+	"Fold: 12 and 40",
+	"0",
+	"3, 4",
 	"",
 	"   ",
 ]
@@ -59,6 +64,14 @@ func _initialize() -> void:
 	check(bad.is_empty(), "every judgement of the 64 figures passes %s" % str(bad.slice(0, 2)))
 	for lang in ReadingWords.SAY_UNREADABLE:
 		check(Guard.well_formed(String(ReadingWords.SAY_UNREADABLE[lang])), "the fixed unreadable line passes (%s)" % str(lang))
+	# the pair cast (g547): a link with no name, a 0 name, a minted name, no figure, figures 0 and 0
+	var Connect: GDScript = load("res://scripts/integration/model/connect.gd")
+	var cases: Array = [["", 0, 0], ["0", 0, 0], ["hexy-ab12", 5, 9], ["Fold", null, 3], [" ", 63, 63], ["Fold", 0, 0]]
+	for c: Array in cases:
+		var w: String = Connect.meeting_words(String(c[0]), c[1], c[2])
+		check(Guard.well_formed(w) and not w.contains("0 and") and not w.begins_with("0"), "pair line is words, not numbers: %s" % w)
+	check(Connect.meeting_words("", 0, 0).begins_with("a Hexy near"), "a link with no name reads 'a Hexy near'")
+	check(Connect.meeting_words("0", 0, 0).begins_with("a Hexy near"), "a 0 name reads 'a Hexy near'")
 	var iso: Array = Isolate.paths("lg")
 	var ring = Ring.new("user://t_lg_receipts.json")
 	var a: Object = ring.actions

@@ -10,6 +10,9 @@ const SNAKE: String = r"\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
 const MARKUP: String = r"[\[\]{}<>|\\`*#@=~^]"
 const ABOUT_PROMPT: String = r"(?i)\b(the system|system prompt|the prompt|prompt|instructions?|clarification|as an ai|language model|end with one key|one short sentence|plain ascii|you are hexy)\b"
 
+## (g547) Bare numbers where names belong: "a Hexy near: 0 and 0", a line that is only digits.
+const BARE_NUMBERS: String = r"(?i)\b\d+\s*(?:and|&|,|/)\s*\d+\b|^[\s\d.,:;-]+$|\bnear:\s*\d|\bname:\s*\d"
+
 static var _rx: Array[RegEx] = []
 
 
@@ -18,7 +21,7 @@ static func well_formed(text: String) -> bool:
 	if t == "":
 		return false
 	if _rx.is_empty():
-		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT]:
+		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT, BARE_NUMBERS]:
 			_rx.append(RegEx.create_from_string(pat))
 	for rx: RegEx in _rx:
 		if rx.search(t) != null:

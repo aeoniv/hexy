@@ -33,6 +33,8 @@ const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 
 const RADAR_WEDGES: int = 8
 const RADAR_FRAME: String = "heading-up"
+const LineGuardScript = preload("res://scripts/logic/voice/line_guard.gd")
+const KingWenName = preload("res://scripts/logic/q6/king_wen.gd")
 const NO_PEERS: String = "no Hexy near"
 ## The three hop circles of the drawing (svg units on a 200 unit disc): 19 + 19 h.
 const RADAR_RINGS: Array[Dictionary] = [{"k": "hop1", "v": 38.0}, {"k": "hop2", "v": 57.0}, {"k": "hop3", "v": 76.0}]
@@ -537,12 +539,27 @@ static func view(m: Object) -> Dictionary:
 			print("hexy meeting: %s" % now_id)
 			# (cl2) the pair cast goes in the chat, once, when the meeting starts.
 			var mt: Dictionary = out["meeting"]
-			var pair: String = String(mt["name"])
-			if mt.get("me") is int and mt.get("them") is int:
-				pair += ": %d and %d" % [int(mt["me"]), int(mt["them"])]
-			m.say(pair, m._now_ms)
+			var pair: String = meeting_words(String(mt["name"]), mt.get("me"), mt.get("them"))
+			if LineGuardScript.well_formed(pair):
+				m.say(pair, m._now_ms)
 		m.set_meta("meeting_logged", now_id)
 	return out
+
+
+## (fx1, g547) The pair cast in words. The chat said "a Hexy near: 0 and 0": bare figure numbers where
+## names belong. A name that is empty, a bare number or a minted "hexy-..." reads "a Hexy near"; a
+## figure reads by its King Wen name ("Field"), and with a figure missing the line is the name alone.
+static func meeting_words(peer: String, me: Variant, them: Variant) -> String:
+	var who: String = peer.strip_edges()
+	if who == "" or who.is_valid_int() or who.begins_with("hexy-"):
+		who = "a Hexy near"
+	if not (me is int and them is int) or int(me) < 0 or int(me) > 63 or int(them) < 0 or int(them) > 63:
+		return who
+	var a: String = String(KingWenName.name(int(me))).replace("_", " ")
+	var b: String = String(KingWenName.name(int(them))).replace("_", " ")
+	if a == "" or b == "":
+		return who
+	return "%s: you are %s, they are %s" % [who, a, b]
 
 
 ## (cl2) The original radar's geometry for the marks: {rings: [touch, room, far] fractions of

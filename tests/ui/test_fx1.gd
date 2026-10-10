@@ -42,7 +42,7 @@ func _ring(tag: String, R: float, u: float) -> void:
 		if op.has("b"):
 			reach = maxf(reach, Vector2(op["b"]).length())
 		worst = maxf(worst, reach)
-	check(worst <= R - 4.0 * u + 0.01, "%s: Reflect's ring ends %.2f dp inside the disc (4 dp wanted)" % [tag, (R - worst) / u])
+	check(worst <= R - 6.0 * u + 0.01, "%s: Reflect's ring ends %.2f dp inside the disc (6 dp wanted)" % [tag, (R - worst) / u])
 
 
 func _dots(tag: String, R: float, u: float) -> void:
