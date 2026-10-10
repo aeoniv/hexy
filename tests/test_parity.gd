@@ -201,6 +201,7 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_live_build.gd",  # (lv1) Live: dials bound, disc, fill, push, style
 	"res://tests/ui/test_face_learn_draw.gd",
 	"res://tests/ui/test_face_teach_draw.gd",
+	"res://tests/ui/test_learn_teach_offer.gd",
 	"res://tests/ui/test_face_connect_draw.gd",
 	"res://tests/ui/test_face_share_draw.gd",
 	"res://tests/ui/test_face_reflect_draw.gd",
