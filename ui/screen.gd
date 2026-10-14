@@ -32,6 +32,7 @@ const CubeView = preload("res://ui/cube_view.gd")
 const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
 const Gestures = preload("res://ui/gestures.gd")
+const HitTable = preload("res://ui/hit_table.gd")
 
 ## 08 shares the scene recognizer. Its map owns taps; drags and swipes do nothing (cb1); the pinch in returns to 01.
 class SceneHost extends CubeView:
@@ -86,6 +87,8 @@ var press_rect: Rect2 = Rect2()
 var press_ms: int = -1
 var _anim: bool = false
 var _bg: GradientTexture2D
+## (f1) The hash of the "hexy hit:" table last printed (debug builds only; 0: none yet).
+var _hit_hash: int = 0
 
 
 func _init() -> void:
@@ -326,6 +329,31 @@ func refresh(now_ms: int = -1) -> void:
 	_anim = _moving(now)
 	set_process(_anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
 	queue_redraw()
+	if OS.is_debug_build():
+		print_hits(now)
+
+
+## (f1) The handles a finger can hit now, one "hexy hit:" line each (ui/hit_table.gd),
+## printed only when the set changes and never while a face turns (the table of the
+## face that settled). Debug builds only. Returns the lines printed.
+func print_hits(now: int) -> PackedStringArray:
+	var none: PackedStringArray = PackedStringArray()
+	if model == null or bool(model.call("turning", now)) or bool(cube.call("cube_moving")):
+		return none
+	var lines: PackedStringArray = HitTable.lines_of(HitTable.collect(self, _face_name()), size)
+	var h: int = hash("\n".join(lines)) if not lines.is_empty() else 0
+	if h == _hit_hash:
+		return none
+	_hit_hash = h
+	for l in lines:
+		print(l)
+	return lines
+
+
+## The face in front by name: 01 is Connect's radar, 08 is "out".
+func _face_name() -> String:
+	var k: String = String(model.call("state_key"))
+	return "connect" if k == "hexy" else k
 
 
 ## Something moves: a turn, a timed line, a flash, a pulse, a fade. Nothing
