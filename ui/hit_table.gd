@@ -102,8 +102,9 @@ static func collect(screen: Control, face_name: String) -> Array:
 				_face_hits(out, "out", panel.get("hits"), panel.position, Vector2.ZERO)
 		elif cube != null and cube.visible and cube.get("face") != null and face_name != "":
 			var f: Control = cube.get("face")
-			_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position)
+			_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
 			if st == 7:
+				_reflect_hits(out, f, cube.position + Rect2(cube.get("content")).position)
 				_seats(out, cube)
 	# The chat: the field, its send mark, and the chips on the lines.
 	if chat != null and chat.visible:
@@ -113,19 +114,36 @@ static func collect(screen: Control, face_name: String) -> Array:
 		out.append({"face": ANY, "handle": "chat_send", "at": chat.position + sb.position + sb.size / 2.0})
 		var room: Control = chat.get("room")
 		if room != null:
+			var clip: Rect2 = Rect2(Vector2.ZERO, room.size)
 			for c: Dictionary in room.call("chips"):
 				if bool(c.get("live", true)):
+					var visible: Rect2 = (c.rect as Rect2).intersection(clip)
+					if not visible.has_area():
+						continue
 					out.append({"face": ANY, "handle": "chip_" + token(String(c.get("label", c.id)).to_lower()),
-						"at": chat.position + room.position + (c.touch as Rect2).get_center()})
+						"at": chat.position + room.position + visible.get_center()})
 	return out
 
 
-static func _face_hits(out: Array, face_name: String, hits: Variant, origin: Vector2, inner: Vector2) -> void:
+static func _face_hits(out: Array, face_name: String, hits: Variant, origin: Vector2, inner: Vector2, face: Control = null) -> void:
 	if not (hits is Array):
 		return
 	for h: Dictionary in hits:
 		var local: Vector2 = (h.c as Vector2) + Vector2(0.0, -float(h.ring)) if h.has("ring") else (h.rect as Rect2).get_center()
+		if face != null and face.call("hit_at", local) != h.action:
+			continue
 		out.append({"face": face_name, "handle": handle_id(h.action), "at": origin + inner + local})
+
+
+## Reflect resolves these by geometry, outside `hits`. Use the drawn centres
+## and the same resolver as a tap; a marker covering a tick keeps its own id.
+static func _reflect_hits(out: Array, face: Control, origin: Vector2) -> void:
+	for spec in [[64, 149.45, "wheel"], [8, 113.0, "trigram"]]:
+		for i in range(int(spec[0])):
+			var at: Vector2 = face.call("point", float(spec[1]), i * 360.0 / float(spec[0]))
+			var action: Dictionary = face.call("hit_at", at)
+			if action.get("kind", "") == spec[2]:
+				out.append({"face": "reflect", "handle": handle_id(action), "at": origin + at})
 
 
 ## Reflect's face ring: the eight parts as dots (seat_<n>), as cube_view.seat_at places them.
@@ -134,5 +152,9 @@ static func _seats(out: Array, cube: Control) -> void:
 	var centre: Vector2 = cube.get("centre")
 	var fr: float = FrameGeometry.face_ring_radius(float(cube.get("inner")) / u)
 	for seat in FrameGeometry.SEAT_ORDER:
+		var at: Vector2 = centre + FrameGeometry.seat_point(seat, fr) * u
+		# The face's own target wins where it covers a dot (notably the cast).
+		if int(cube.call("seat_at", at)) != seat:
+			continue
 		out.append({"face": "reflect", "handle": "seat_" + str(seat),
-			"at": cube.position + centre + FrameGeometry.seat_point(seat, fr) * u})
+			"at": cube.position + at})

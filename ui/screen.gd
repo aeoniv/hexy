@@ -113,6 +113,8 @@ func _init() -> void:
 		add_child(c)
 	for c in [dials, cube, chat, out]:
 		c.set("on_gesture", gesture)
+	if OS.is_debug_build():
+		chat.room.hits_changed.connect(_chat_hits_changed, CONNECT_DEFERRED)
 	var g: Gradient = Gradient.new()
 	g.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
 	g.colors = PackedColorArray([Kit.BG_IN, Kit.BG_OUT, Kit.BG_OUT])
@@ -338,7 +340,7 @@ func refresh(now_ms: int = -1) -> void:
 ## face that settled). Debug builds only. Returns the lines printed.
 func print_hits(now: int) -> PackedStringArray:
 	var none: PackedStringArray = PackedStringArray()
-	if model == null or bool(model.call("turning", now)) or bool(cube.call("cube_moving")):
+	if not OS.is_debug_build() or model == null or bool(model.call("turning", now)) or bool(cube.call("cube_moving")):
 		return none
 	var lines: PackedStringArray = HitTable.lines_of(HitTable.collect(self, _face_name()), size)
 	var h: int = hash("\n".join(lines)) if not lines.is_empty() else 0
@@ -348,6 +350,10 @@ func print_hits(now: int) -> PackedStringArray:
 	for l in lines:
 		print(l)
 	return lines
+
+
+func _chat_hits_changed() -> void:
+	print_hits(Clock.now_ms())
 
 
 ## The face in front by name: 01 is Connect's radar, 08 is "out".
@@ -394,6 +400,8 @@ func animate(now_ms: int) -> void:
 		if not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 			set_process(false)
 		cube.call("animate", now_ms)
+	if OS.is_debug_build():
+		print_hits(now_ms)
 
 
 ## The dials as the model has them now, with a tapped dial's six values.

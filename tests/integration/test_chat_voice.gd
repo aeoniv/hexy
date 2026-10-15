@@ -65,10 +65,14 @@ var _loads: Array = []
 var _disk: String = "full"
 var _load_ok: bool = true
 var _ram: int = 8 * GIB
+var _greeted_path: String = ""
 
 
 func _initialize() -> void:
 	_iso = Isolate.paths("cv")
+	_greeted_path = ScreenModel.GREETED_PATH
+	ScreenModel.GREETED_PATH = "user://test_cv_greeted.json"
+	_iso.append(ScreenModel.GREETED_PATH)
 	ActionsScript.voice_ram = func() -> int: return _ram
 	ActionsScript.voice_disk = func(_t: String) -> Dictionary: return {"state": _disk}
 	ActionsScript.voice_loader = func(t: String) -> bool:
@@ -87,10 +91,14 @@ func _run() -> void:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 	Isolate.clean(_iso)
+	ScreenModel.GREETED_PATH = _greeted_path
 	quit(1 if failed else 0)
 
 
 func _build() -> Array:
+	# Each case starts fresh; no greeting file left by another test controls routing.
+	if FileAccess.file_exists(ScreenModel.GREETED_PATH):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(ScreenModel.GREETED_PATH))
 	var ring = Ring.new(RECEIPTS)
 	var stand := StandIn.new()
 	ring.mnn.use_stand_in(stand)
@@ -102,6 +110,9 @@ func _build() -> Array:
 
 ## A state with no model: speech on the screen, nothing asked.
 func _speaks(ring, stand: StandIn, m, now: int, state: String, label: String) -> void:
+	if m.birth_ask.active():
+		m.chip_pressed(ScreenModel.BIRTH_LATER_CHIP, now - 1)
+	m.close_chat(now - 1)
 	var before: int = m.stream_view(now).size()
 	m.send("are you there", now)
 	var drops: Array = m.stream_view(now)
@@ -184,6 +195,15 @@ func _live() -> void:
 	check(stand.prompts.size() == 1 and stand.prompts[0].ends_with("question: " + Qwen.THOUGHT_QUESTION),
 		"Hexy thinks by itself at the first beat")
 	check(out.chat.answering == false, "a thought is not answering a typed line")
+	# A fresh install asks birth first. Until 'later', input belongs to that
+	# question, not Qwen; this used to make 'asked once' depend on the profile.
+	check(m.birth_ask.active(), "fresh profile asks birth before voice chat")
+	m.send("not a date", t0 + 1)
+	check(stand.prompts.size() == 1 and String(_last_line(m, t0 + 1).get("text", "")) == ScreenModel.BirthAsk.AGAIN_DATE,
+		"birth input is kept out of Qwen")
+	m.chip_pressed(ScreenModel.BIRTH_LATER_CHIP, t0 + 2)
+	m.close_chat(t0 + 2)
+	check(not m.birth_ask.active() and ScreenModel.greeted(), "later returns the field to voice chat and keeps the greeting")
 	# A typed line while the thought runs: refused, kept.
 	m.send("hello", t0 + 10)
 	check(stand.prompts.size() == 1, "a typed line does not cut the thought (the original refuses it)")
@@ -197,6 +217,9 @@ func _live() -> void:
 	# A typed line, live: asked once with the grounding.
 	m.send("how are you", t0 + 30)
 	check(stand.prompts.size() == 2, "asked once")
+	if stand.prompts.size() != 2:
+		ring.close()
+		return
 	var p: String = stand.prompts[1]
 	check(p.ends_with("question: how are you") and p.contains("[me: ") and p.contains("answer in pt"), "grounded, in the phone's language")
 	if out.get("X") is int:

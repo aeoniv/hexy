@@ -19,6 +19,9 @@ extends Control
 const Kit = preload("res://ui/kit.gd")
 const Gestures = preload("res://ui/gestures.gd")
 
+## The screen's debug hit table follows scrolling and fading as well as ticks.
+signal hits_changed
+
 ## CSS px at u = 1: the type, the line's padding, its widest share, the gaps.
 const FONT: float = 14.0
 const SUB_FONT: float = 11.0
@@ -278,6 +281,7 @@ func _hits() -> void:
 				_chips.append({"id": String(item.chip.get("id", "")), "live": item.chip.get("live", true) == true,
 					"label": String(item.chip.get("label", "")), "rect": rect, "touch": Kit.touch_rect(rect)})
 			y += (CHIP_H + CHIP_GAP) * u
+	hits_changed.emit()
 
 
 ## The chips as drawn: {id, label, live, rect, touch} (tests read it).
