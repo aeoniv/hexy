@@ -20,6 +20,7 @@ const OrigRadar_PATH: String = "res://scripts/integration/radar/fly_calcium_rada
 ##              or null while the mesh is not on
 ##   radar      the brain's eight wedge levels (0..1) or null
 ##   heading    degrees clockwise from north, or null
+##   radar_facing  IxLoc degrees and known accuracy for the facing needle, else {}
 ##   nodes / links   the mesh's Hexys and the pairs that claim each other
 ##   gathering  {gathered, who, ...} or null
 ##   wallet     {balance, ...} or null          exchange   {peer, name, step, done, reason, ...} or null
@@ -37,6 +38,7 @@ const RADAR_WEDGES: int = 8
 const RADAR_FRAME: String = "heading-up"
 const LineGuardScript = preload("res://scripts/logic/voice/line_guard.gd")
 const KingWenName = preload("res://scripts/logic/q6/king_wen.gd")
+const Presence = preload("res://scripts/logic/mesh/presence.gd")
 const NO_PEERS: String = "no Hexy near"
 ## The three hop circles of the drawing (svg units on a 200 unit disc): 19 + 19 h.
 const RADAR_RINGS: Array[Dictionary] = [{"k": "hop1", "v": 38.0}, {"k": "hop2", "v": 57.0}, {"k": "hop3", "v": 76.0}]
@@ -107,6 +109,7 @@ static func marks(peers: Variant) -> Array[Dictionary]:
 			skills = (pd["skills"] as Array).duplicate()
 		var wedge: int = wedge_of(pd.get("wedge"))
 		shown.append({"id": String(pd["id"]), "name": String(pd.get("name", "")), "wedge": wedge, "hops": int(hops),
+			"facing": pd.get("facing", {}), "last_seen_ms": pd.get("last_seen_ms"),
 			"direct": pd.get("direct") == true, "linked": pd.get("linked") == true, "via": String(pd.get("via", "")),
 			"band": String(pd.get("band")), "light": light, "angle": 0.0, "hollow": wedge < 0, "skills": skills,
 			"bearing": pd.get("bearing") if (pd.get("bearing") is float or pd.get("bearing") is int) else null})
@@ -125,6 +128,76 @@ static func marks(peers: Variant) -> Array[Dictionary]:
 		else:
 			mk["angle"] = fposmod(22.5 + float(i) * 360.0 / float(n), 360.0)
 	return shown
+
+
+## A slot is layout, not a bearing. Keep the first wedge/ring fan position for
+## each identity, including after a rejoin. New arrivals only move themselves.
+## A lost link leaves its last real reading to fade for the beacon window;
+## it is no longer linked or touchable. No FIGURE timestamp means no mark.
+static func radar_marks(m: Object) -> Array[Dictionary]:
+	var slots: Dictionary = m.get_meta("radar_slots", {})
+	var recent: Dictionary = m.get_meta("radar_recent", {})
+	var raw: Variant = m.tick.get("peers")
+	var live: Dictionary = {}
+	var rows: Array = []
+	if raw is Array:
+		for p: Variant in raw:
+			if not (p is Dictionary):
+				continue
+			var id: String = String(p.get("id", ""))
+			live[id] = true
+			if p.get("last_seen_ms") is int:
+				recent[id] = p.duplicate(true)
+	for id in recent.keys():
+		var row: Dictionary = recent[id].duplicate(true)
+		var age: int = m._now_ms - int(row.last_seen_ms)
+		if age < 0 or age > Presence.NEAR_MS:
+			recent.erase(id)
+			continue
+		row.band = Presence.band(age)
+		if not live.has(id):
+			row.band = Presence.BAND_NEAR
+			row.linked = false
+			row.facing = {}
+		rows.append(row)
+	var shown: Array[Dictionary] = marks(rows)
+	for mk in shown:
+		var id: String = String(mk.id)
+		if not slots.has(id):
+			var angle: float = float(mk.angle)
+			# Prefer the old fan, then find a free layout position on this ring.
+			for attempt in range(360):
+				var occupied: bool = false
+				for held: Dictionary in slots.values():
+					if int(held.hops) == int(mk.hops) and absf(wrapf(angle - float(held.angle), -180.0, 180.0)) < 8.0:
+						occupied = true
+						break
+				if not occupied:
+					break
+				angle = fposmod(float(mk.angle) + float(attempt + 1) * 16.0, 360.0)
+			slots[id] = {"slot": slots.size(), "angle": angle, "hops": int(mk.hops)}
+		mk.angle = slots[id].angle
+		mk["slot_hops"] = slots[id].hops
+		mk["slot"] = slots[id].slot
+		mk["age_ms"] = m._now_ms - int(mk.last_seen_ms)
+		mk["level"] = "bright" if mk.band == Presence.BAND_HERE else "dim"
+		mk["touchable"] = live.has(id)
+	m.set_meta("radar_slots", slots)
+	m.set_meta("radar_recent", recent)
+	return shown
+
+
+## The needle needs an actual IxLoc reading and a known Android accuracy.
+static func facing_of(value: Variant) -> Dictionary:
+	if not (value is Dictionary):
+		return {}
+	var deg: Variant = value.get("deg")
+	var acc: Variant = value.get("accuracy_level")
+	if not (deg is float or deg is int) or not is_finite(float(deg)):
+		return {}
+	if not (acc is int) or int(acc) < 1 or int(acc) > 3:
+		return {}
+	return {"deg": fposmod(float(deg), 360.0), "accuracy_level": acc, "accuracy_deg": null}
 
 
 ## The eight sector levels the brain gives (0..1), or null: no source, no fill. A level that is not a finite number is null.
@@ -435,9 +508,10 @@ static func view(m: Object) -> Dictionary:
 	var allow: bool = not on and mesh.get("allow") == true
 	var raw: Variant = m.tick.get("peers")
 	var peers: Array = raw if raw is Array else []
-	var shown: Array[Dictionary] = marks(peers)
+	var shown: Array[Dictionary] = radar_marks(m)
 	var me: String = my_id(m)
-	var heading: Variant = m.tick.get("heading")
+	var facing: Dictionary = facing_of(m.tick.get("radar_facing"))
+	var heading: Variant = facing.get("deg")
 	var room: Variant = null
 	var g: Variant = m.tick.get("gathering")
 	if g is Dictionary:
@@ -458,10 +532,11 @@ static func view(m: Object) -> Dictionary:
 		shell = {"id": sel, "name": String(p.get("name", "")), "acts": acts_of(m, p),
 			"match": (all_match as Dictionary).get(sel) if all_match is Dictionary else null}
 	var out: Dictionary = {"kind": "radar", "absent": peers.is_empty(), "wedges": RADAR_WEDGES, "rings": RADAR_RINGS,
+		"facing": facing, "now_ms": m._now_ms,
 		"heading": heading, "peers": peers, "mesh_on": on, "mesh_state": st, "allow": allow,
 		"mesh_why": String(mesh.get("why", "")) if mesh.get("why") != null else "",
 		"line": NO_PEERS if peers.is_empty() else "", "button": String(m._dict("allow_all").get("accept", "Allow all")) if allow else "",
-		"why": m.GAPS["heading"],
+		"why": "no measured heading with known accuracy" if facing.is_empty() else "",
 		"dashed": not (raw is Array), "sectors": sectors(m.tick.get("radar")), "bump": bump(heading), "heading_wedge": heading_wedge(heading),
 		"marks": shown, "links": mutual_links(m.tick.get("links"), shown, me), "room": room, "selected": sel, "shell": shell}
 	# (ws) the roster of the act together, only while the acts together are built.
@@ -548,7 +623,7 @@ static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
 	var seen: Dictionary = {}
 	for mk in shown:
 		var id: String = String(mk["id"])
-		cls[id] = load(OrigRadar_PATH).CLS_ROOM if int(mk["hops"]) <= 1 else load(OrigRadar_PATH).CLS_FAR
+		cls[id] = load(OrigRadar_PATH).CLS_ROOM if int(mk.get("slot_hops", mk["hops"])) <= 1 else load(OrigRadar_PATH).CLS_FAR
 		seen[id] = Clock.ms_or_ticks(-1)
 		if mk.get("bearing") is float or mk.get("bearing") is int:
 			brg[id] = deg_to_rad(float(mk["bearing"]) - 90.0)
@@ -626,7 +701,8 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			# A hop circle is a reading, not a handle: nothing to say.
 			return {}
 		"heading":
-			m.say("heading %s°" % str(m.tick.get("heading")), now_ms)
+			var facing: Dictionary = facing_of(m.tick.get("radar_facing"))
+			m.say("heading %s°" % str(facing.deg) if facing.has("deg") else "heading absent", now_ms)
 		"me":
 			# The closed centre: nothing is touched; it says what the mesh holds.
 			_close(m, now_ms)

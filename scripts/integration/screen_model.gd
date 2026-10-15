@@ -2338,11 +2338,10 @@ func radar_glance() -> Array:
 	var out: Array = []
 	if not radar_visible():
 		return out
-	var raw: Variant = tick.get("peers")
-	for mk: Dictionary in Connect.marks(raw if raw is Array else []):
+	for mk: Dictionary in Connect.radar_marks(self):
 		var blur: float = 1.0 if bool(mk["hollow"]) else (0.0 if bool(mk["direct"]) else 0.5)
 		out.append({"id": String(mk["id"]), "name": Connect.said_name(mk, String(mk["id"]), self), "angle": float(mk["angle"]),
-			"hops": int(mk["hops"]), "blur": blur, "light": float(mk["light"])})
+			"hops": int(mk["slot_hops"]), "blur": blur, "light": float(mk["light"])})
 	return out
 
 
