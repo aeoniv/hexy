@@ -7,7 +7,7 @@ const MENU_KINDS: Array[String] = ["line", "ask", "permission", "step", "name", 
 const MENU_DEFAULT: Dictionary = {
 	"line": [], "ask": ["Do it", "Later"], "permission": ["Allow all"],
 	"step": ["Done", "Skip"], "name": ["Save", "Discard"],
-	"person": ["Offer", "Ask for it", "Do it together", "Wave"],
+	"person": [],
 	"offer": ["Send", "Keep"], "keep": ["Keep", "Refuse"],
 	"reading": ["Tell"], "choice": ["Keep", "Reset"],
 	"add-on": ["Open", "Install"], "together": ["Join", "Do it", "Leave"],

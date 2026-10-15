@@ -23,12 +23,10 @@ const ConnectSpine = preload("res://scripts/logic/floor/spine.gd")
 ##                 dashed when the mesh is absent (then the handle to Allow all)
 ##   shell         a touched Hexy: a dark disc over the radar, chat and match in
 ##                 one honeycomb shell (solid = the app can do it now, dim says
-##                 why in the chat), the centre closes; (ws) while this phone is
-##                 in an act together, its kind's cell is leave and, for the
-##                 starter, the next cell is stop
+##                 why in the chat), the centre closes
 ##   roster        (ws) a Hexy in the current act together: a small kit hexagon
 ##                 beside its mark (a reading, no word)
-## Nothing on it is a sentence: the only words are the six on the acts.
+## Nothing on it is a sentence: chat is a word, match shows two numbers.
 ## Nothing is drawn beyond the circle of radius side / 2.
 
 const Frame = preload("res://ui/frame_geometry.gd")
@@ -174,7 +172,6 @@ func build(v: Dictionary) -> void:
 		for id in v["joined"]:
 			if at.has(String(id)):
 				_wish_hex(at[String(id)] + Vector2(0.0, -(MARK_UNITS + 5.0) * uu), true)
-		return
 	# (cut1) no Hexy near: the sweep, one hair from the centre to the rim at the model clock's angle.
 	var sw: Variant = v.get("sweep")
 	if (sw is float or sw is int) and is_finite(float(sw)):
@@ -250,9 +247,8 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
 		var at: Vector2 = shell_cell(1 if i == 0 else 3)
-		var handle: String = String(cell.get("handle", ""))
-		var word: String = handle if handle == "leave" or handle == "stop" else ("" if String(cell["act"]) == ConnectSpine.DOOR_MATCH else String(cell["act"]))
-		hex_handle(at, "outline" if word == handle and handle != "" else ("solid" if bool(cell["lit"]) else "dim"), word, {"do": "peer_act", "act": String(cell["act"])})
+		var word: String = "" if String(cell["act"]) == ConnectSpine.DOOR_MATCH else String(cell["act"])
+		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", word, {"do": "peer_act", "act": String(cell["act"])})
 		if String(cell["act"]) == ConnectSpine.DOOR_MATCH:
 			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})

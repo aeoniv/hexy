@@ -456,6 +456,8 @@ func _match_tap(peer: String) -> Dictionary:
 		return {"ok": false, "reason": "not linked directly"}
 	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
 	if not bool(answer.ok):
+		if String(answer.reason) == MatchWishScript.REASON_NO_FIGURE:
+			_match_proof("match_wait", peer, "birth_missing mine")
 		return {"ok": false, "reason": String(answer.reason)}
 	var sent: Dictionary = _match_send(answer.send)
 	if not bool(sent.ok):
@@ -473,6 +475,10 @@ func _match_heard(peer: String, msg: Dictionary) -> void:
 	var answer: Dictionary = r.match_wish.hear(peer, msg, Clock.the().ticks_ms())
 	if bool(answer.ok) and String(msg.get("m", "")) == Spine.RADIO.match_wish:
 		_match_proof(Spine.RADIO.match_wish, peer, "heard")
+	if bool(answer.ok):
+		var missing: String = String(match_view(Clock.the().ticks_ms()).get(peer, {}).get("missing", ""))
+		if missing != "" and String(msg.get("m", "")) in [MatchWishScript.KIND_WISH, MatchWishScript.KIND_MISSING]:
+			_match_proof("match_wait", peer, "birth_missing " + missing)
 	_match_send(answer.send)
 	if not (answer.kept as Dictionary).is_empty():
 		_match_proof("match_result", peer, "sun=%d lines=%d" % [int(answer.kept.sun_figure_distance), int(answer.kept.sun_line_distance)])

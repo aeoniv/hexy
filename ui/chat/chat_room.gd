@@ -405,6 +405,22 @@ func _draw_typing(rect: Rect2) -> void:
 		draw_circle(c, 2.5 * u, HEXY if i == lit else Color(HEXY, 0.3))
 
 
+## A real empty point for the debug hit table's chat_lower handle. Leave a
+## margin around text and touch boxes for the table's rounded coordinates.
+func lower_point() -> Vector2:
+	if collapsed:
+		return Vector2.INF
+	var occupied: Array = bubbles().map(func(b): return b.rect)
+	occupied.append_array(_chips.map(func(c): return c.touch))
+	var gap: float = maxf(4.0, 4.0 * u)
+	for y in range(int(gap), int(size.y - gap), int(gap * 2.0)):
+		for x in range(int(gap), int(size.x - gap), int(gap * 2.0)):
+			var p := Vector2(x, y)
+			if not occupied.any(func(r): return (r as Rect2).grow(2.0).has_point(p)):
+				return p
+	return Vector2.INF
+
+
 func _gui_input(event: InputEvent) -> void:
 	for r: Dictionary in _gestures.feed(event):
 		match String(r.kind):

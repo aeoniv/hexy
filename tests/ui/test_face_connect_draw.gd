@@ -241,6 +241,7 @@ func _run(side: float, u: float) -> void:
 	_rotation(side, u, tag, uu, c)
 	_bump(side, u, tag, uu, c)
 	_together(side, u, tag, uu, c)
+	_idle_together(side, u, tag, uu, c)
 
 
 func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
@@ -490,6 +491,22 @@ func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	for it in _items(f2, "polyline"):
 		flat = flat and absf(it["color"].a - 0.12) < 1e-6
 	check(flat and f2.hit_at(at).is_empty(), "[%s] no heading, no bump and no handle on the rim" % tag)
+
+
+## A phone holds an idle together dictionary even before anyone is near.
+func _idle_together(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
+	for absent in [false, true]:
+		var m = _model({"peers": [] if not absent else null, "heading": 45.0,
+			"mesh": {"state": "absent" if absent else "on", "allow": absent},
+			"together": {"phase": "idle", "roster": []}})
+		var v: Dictionary = m.face_view(5)
+		var f = _face(m, side, u, tag)
+		check(v.get("joined") is Array and v.shell == null, "[%s] idle phone fixture reaches the joined array without a shell" % tag)
+		check(f.hit_at(c) == {"do": "allow" if absent else "me"}, "[%s] idle phone keeps its centre handle (absent=%s)" % [tag, absent])
+		check(f.hit_at(_at(side, 90.0, 45.0)) == {"do": "heading"}, "[%s] idle phone keeps its heading handle" % tag)
+		var angle: float = deg_to_rad(float(v.sweep) - 90.0)
+		var end: Vector2 = c + Vector2(cos(angle), sin(angle)) * FaceScript.RIM_UNITS * uu
+		check(_items(f, "line").any(func(it): return _near(it.a, c, 0.01) and _near(it.b, end, 0.01)), "[%s] idle phone draws the sweep from centre to rim" % tag)
 
 
 func check(ok: bool, label: String) -> void:

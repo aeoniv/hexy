@@ -142,15 +142,23 @@ func _initialize() -> void:
 	var before_no_birth: int = ma.sent.size()
 	var no_birth: Dictionary = a.act("match_tap", {"peer": mb.my_id()})
 	check(not no_birth.ok and String(no_birth.reason) == MatchWish.REASON_NO_FIGURE and ma.sent.size() == before_no_birth, "no birth sends nothing and answers why")
+	check(proof_a.has(Proof.line("match_wait", mb.my_id(), "birth_missing mine")), "local missing birth prints its proof")
+	# The person postponed the greeting's birth question before tapping match.
+	model_a.birth_answer(Model.BirthAsk.LATER_LABEL, a.clock_ms())
 	model_a.face_tap({"do": "peer_act", "act": "match"}, a.clock_ms())
 	var offer: Array = model_a.chat_view(a.clock_ms()).bubbles.filter(func(d): return String(d.get("text", "")).begins_with("Your birth is missing"))
 	check(offer.size() == 1 and offer[0].chips.size() == 1 and offer[0].chips[0].id == Model.BIRTH_ASK_CHIP, "missing local birth offers exactly one ask chip")
 	model_a.chip_pressed(Model.BIRTH_ASK_CHIP, a.clock_ms())
 	check(model_a.birth_ask.step == "date", "ask chip starts the existing birth question")
-	check(bool(a.tick_time.birth_set({"date": "1990-01-02", "hour": "12:00", "place": "Z"}).ok), "A keeps birth locally")
-	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok), "a wish can reach a phone without a birth")
+	model_a.birth_answer("1990-01-01", a.clock_ms())
+	model_a.birth_answer("12:00", a.clock_ms())
+	model_a.birth_answer("-02:00", a.clock_ms())
+	check(a.tick_time.birth_figure() is Dictionary, "A keeps proof birth locally through the ask (Sao Paulo UTC-02:00)")
+	check(a.actions.match_view(a.clock_ms())[mb.my_id()].mine, "keeping birth resumes the tapped match over the real ring")
 	var missing: Dictionary = a.actions.match_view(a.clock_ms())[mb.my_id()]
 	check(missing.missing == "theirs" and missing.result == null, "caller knows the peer birth is missing, with no numbers")
+	check(proof_a.has(Proof.line("match_wait", mb.my_id(), "birth_missing theirs")) and proof_b.has(Proof.line("match_wait", ma.my_id(), "birth_missing mine")), "both phones print which birth is missing")
+	model_b.birth_answer(Model.BirthAsk.LATER_LABEL, b.clock_ms())
 	_card(model_b, b, ma.my_id())
 	check(model_b._match_birth_offer and b.actions.match_view(b.clock_ms())[ma.my_id()].missing == "mine", "receiving phone names its own missing birth and offers the ask")
 	var missing_msg: Dictionary = mb.sent.filter(func(msg): return msg.m == MatchWish.KIND_MISSING)[0].duplicate(true)
@@ -160,7 +168,7 @@ func _initialize() -> void:
 	b.match_wish.cancel(ma.my_id())
 	ma.sent.clear()
 	mb.sent.clear()
-	check(bool(b.tick_time.birth_set({"date": "1992-03-04", "hour": "08:30", "place": "Z"}).ok), "B keeps birth locally")
+	check(bool(b.tick_time.birth_set({"date": "1985-06-15", "hour": "08:30", "place": 60}).ok), "B keeps proof birth locally (Lisbon UTC+01:00)")
 	ma.refuse_wallet = true
 	var refused: Dictionary = a.act("match_tap", {"peer": mb.my_id()})
 	check(not refused.ok and refused.reason == "wallet refused" and not a.actions.match_view(a.clock_ms())[mb.my_id()].mine,
@@ -193,6 +201,7 @@ func _initialize() -> void:
 	check(ra is Dictionary and rb is Dictionary and ra == rb and ra.has("sun_figure_distance") and ra.has("sun_line_distance"), "both keep equal two-number result")
 	check(completions.size() == 1, "the completed match emits one result event")
 	var detail: String = "sun=%d lines=%d" % [int(ra.sun_figure_distance), int(ra.sun_line_distance)]
+	check(detail == "sun=3 lines=0", "the two real rings compute the phone proof's exact numbers")
 	check(proof_a.has(Proof.line("match_result", mb.my_id(), detail)) and proof_b.has(Proof.line("match_result", ma.my_id(), detail)), "both actual result proof lines contain identical numbers")
 	var ca: Dictionary = _card(model_a, a, mb.my_id())
 	var cb: Dictionary = _card(model_b, b, ma.my_id())

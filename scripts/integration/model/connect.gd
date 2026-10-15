@@ -30,6 +30,8 @@ const OrigRadar_PATH: String = "res://scripts/integration/radar/fly_calcium_rada
 
 const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
 const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
+const MatchWish = preload("res://scripts/logic/mesh/match_wish.gd")
+const MATCH_ASKED: String = "Match asked."
 
 const RADAR_WEDGES: int = 8
 const RADAR_FRAME: String = "heading-up"
@@ -212,19 +214,6 @@ static func peer_row(m: Object, id: String) -> Dictionary:
 	return {}
 
 
-## The first skill the Hexy holds that I do not (by name), "" when none.
-static func wanted_skill(m: Object, p: Dictionary) -> String:
-	var mine: Dictionary = {}
-	for r in m._list("records"):
-		if r is Dictionary:
-			mine[String((r as Dictionary).get("name", ""))] = true
-	if p.get("skills") is Array:
-		for s in p["skills"]:
-			if String(s) != "" and not mine.has(String(s)):
-				return String(s)
-	return ""
-
-
 ## The two acts a touched Hexy offers: {act, lit, reason}.
 ## Connect owns only chat and match; the link is automatic.
 static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
@@ -290,6 +279,10 @@ static func joined(m: Object, shown: Array[Dictionary]) -> Array:
 ## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
 ## the results are said lines in the stream, each once per act.
 static func tick(m: Object, now_ms: int) -> bool:
+	if m._match_birth_offer and now_ms >= m._match_birth_until_ms:
+		m._match_birth_offer = false
+		if not m.birth_ask.active():
+			m._match_birth_peer = ""
 	# A missing birth is reported by its own phone, never inferred from silence.
 	var matches: Variant = m.tick.get("match")
 	if matches is Dictionary:
@@ -621,6 +614,9 @@ static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
 ## Close the person card without starting or refusing an act on another face.
 static func _close(m: Object, _now_ms: int) -> void:
 	_put(m, "sel", "")
+	m._match_birth_offer = false
+	if not m.birth_ask.active():
+		m._match_birth_peer = ""
 
 
 ## One tap of this face's ids; `v` is the view of the current state.
@@ -674,8 +670,11 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				return {}
 			if String(cell["act"]) == Spine.DOOR_MATCH:
 				var reply: Dictionary = m.act(Spine.ACT_MATCH_TAP, {"peer": sel})
-				if String(reply.get("reason", "")) == "no birth figure of your own":
+				if String(reply.get("reason", "")) == MatchWish.REASON_NO_FIGURE:
+					m._match_birth_peer = sel
 					m.offer_match_birth(now_ms)
+				elif bool(reply.get("ok", false)):
+					m.say(MATCH_ASKED, now_ms)
 				elif String(reply.get("reason", "")) != "":
 					m.say(String(reply.reason), now_ms)
 			elif String(cell["reason"]) != "":
