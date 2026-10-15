@@ -6,7 +6,6 @@ extends SceneTree
 
 const Dials := preload("res://scripts/logic/q6/dials.gd")
 const Rel := preload("res://scripts/logic/q6/relation.gd")
-const DyadScript := preload("res://scripts/logic/q6/dyad.gd")
 const Q6Graph := preload("res://scripts/logic/q6/graph.gd")
 
 var failures: int = 0
@@ -25,7 +24,7 @@ func _init() -> void:
 	_test_figure_rule()
 	_test_checks_can_fail()
 	_test_every_pair()
-	_test_agrees_with_relation_and_dyad()
+	_test_agrees_with_relation_and_graph()
 	_test_every_triple()
 	_test_each_dial_reads_its_pair()
 	_test_absent()
@@ -171,9 +170,8 @@ func _lowest_differing(a: int, b: int) -> int:
 
 # --- the port's own rule ---------------------------------------------------
 
-func _test_agrees_with_relation_and_dyad() -> void:
+func _test_agrees_with_relation_and_graph() -> void:
 	var bad_rel: int = 0
-	var bad_dyad: int = 0
 	var bad_graph: int = 0
 	for a in range(64):
 		for b in range(64):
@@ -185,24 +183,11 @@ func _test_agrees_with_relation_and_dyad() -> void:
 					or int(s["distance"]) != int(p["count"]) \
 					or String(s["status"]) == Rel.STATUS_INVALID:
 				bad_rel += 1
-			# dyad.gd: a line differs exactly when it is a donor or a recipient
-			var differs: Dictionary = {}
-			for i in range(6):
-				var st: String = DyadScript.line_state(a, b, i)
-				if st == DyadScript.DONOR_A_TO_B or st == DyadScript.RECIPIENT_B_TO_A:
-					differs[i] = true
-			var from_dyad: Array[int] = ([] as Array[int])
-			for i in range(6):
-				if differs.has(i):
-					from_dyad.append(i)
-			if not _same_lines(p["lines"], from_dyad):
-				bad_dyad += 1
 			# the geodesic on Q6
 			if int(p["count"]) != Q6Graph.distance(a, b) \
 					or int(p["count"]) != Q6Graph.path(a, int(p["mask"])).size() - 1:
 				bad_graph += 1
 	check(bad_rel == 0, "agrees with PairRelation.relate (lines, mask, distance) on all 4096 pairs (%d bad)" % bad_rel)
-	check(bad_dyad == 0, "agrees with Dyad.line_state (donor or recipient = differs) on all 4096 pairs (%d bad)" % bad_dyad)
 	check(bad_graph == 0, "the count is the Q6 geodesic: Q6.distance and the length of Q6.path (%d bad)" % bad_graph)
 
 

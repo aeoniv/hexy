@@ -11,12 +11,19 @@ extends SceneTree
 ## the ones whose numbers were quoted from the Fold dumps.
 
 const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memory.gd")
-const Motion := preload("res://scripts/logic/senses/learning/adapters/motion_adapter.gd")
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
 const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # The bundled v2 pack; B4 recalibrates its EPG weights and time constants
 const C := 6
 const T := 64
 const GRAVITY_Y := -9.6
+
+## The six motion channel units used by the memory floor map.
+static func _motion_manifest() -> Array:
+	var channels: Array = []
+	for i in 6:
+		channels.append({"unit": "m_s2" if i < 3 else "rad_s", "norm_hint": "robust_zscore"})
+	return channels
+
 
 var _failures := 0
 
@@ -45,7 +52,7 @@ func _mb(pack: String) -> RefCounted:
 	var mb: RefCounted = FlySkillMemoryScript.new()
 	_check(mb.load_pack(pack), "pack loads (%s)" % mb.load_error)
 	mb.configure(C, T, 8)
-	mb.set_sd_floors(FlySkillMemoryScript.sd_floor_from_manifest(Motion.channel_manifest()))
+	mb.set_sd_floors(FlySkillMemoryScript.sd_floor_from_manifest(_motion_manifest()))
 	return mb
 
 

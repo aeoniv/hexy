@@ -1,4 +1,3 @@
-class_name HexyBag
 extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
 

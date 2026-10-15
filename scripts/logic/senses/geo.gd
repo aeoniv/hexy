@@ -11,9 +11,9 @@ extends RefCounted
 ##
 ## WHAT IS DELIBERATELY NOT HERE. There is no provider, no `current()`, no
 ## `changed` signal and no GPS. A position is a future add-on's gift: it comes
-## in through `Heading.set_fix()` and `FlyCalciumRadar2D.set_peer_distances_m()`
-## and nothing in base ever asks the platform for one. The seam is these
-## statics: an add-on that learns two lat/lon pairs calls `bearing_deg` and
+## in through `Heading.set_fix()`; a caller can also use the pure bearing and
+## distance results for a peer display. Base never asks the platform. The seam
+## is these statics: an add-on that learns two lat/lon pairs calls `bearing_deg` and
 ## `distance_m` here and hands the answers in. Base never opens the door.
 ##
 ## STATES, NOT CRASHES. Every predicate answers "we do not know" with a value a

@@ -23,8 +23,7 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	print("\n--- TEST CORE MNN (q6_embed + figure_net + mnn) ---")
-	_test_q6_embed()
+	print("\n--- TEST CORE MNN ---")
 	await _test_mnn()
 	if failures == 0:
 		print("--- ALL CORE MNN TESTS PASSED PERFECTLY ---\n")
@@ -32,30 +31,6 @@ func _initialize() -> void:
 	else:
 		print("--- CORE MNN TESTS FAILED: ", failures, " ---\n")
 		quit(1)
-
-
-func _test_q6_embed() -> void:
-	var v: PackedFloat32Array = Q6Embed.vec(0b101010)
-	check(v.size() == 32, "vec is 32 wide")
-	check(v[0] == -1.0 and v[1] == 1.0, "line bits map to -1 / +1")
-	check(v[6 + 2] == 1.0, "lower trigram one-hot")
-	check(v[14 + 5] == 1.0, "upper trigram one-hot")
-	check(absf(v[25] - 0.5) < 0.0001, "popcount / 6")
-
-	var all_near_closer: bool = true
-	for bits in range(64):
-		var far: float = Q6Embed.dist(bits, Q6.flip_all(bits))
-		for n in Q6.neighbors(bits):
-			if Q6Embed.dist(bits, n) >= far:
-				all_near_closer = false
-	check(all_near_closer, "each figure sits closer to its neighbours than to its antipode")
-
-	var fused: PackedFloat32Array = Q6Embed.fuse(Q6Embed.vec(63), Q6Embed.vec(0))
-	var sum_sq: float = 0.0
-	for x in fused:
-		sum_sq += x * x
-	check(fused.size() == 64, "fuse concatenates")
-	check(absf(sum_sq - 1.0) < 0.0001, "fuse is L2 normalised")
 
 
 func _test_mnn() -> void:

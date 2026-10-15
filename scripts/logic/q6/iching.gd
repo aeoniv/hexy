@@ -36,14 +36,6 @@ static func trigram_glyph(t: int) -> String:
 
 # --- casting ----------------------------------------------------------------
 
-static func tap_cast(seed: int) -> Dictionary:
-	return Cast.tap_cast(seed)
-
-
-static func sense_cast(machine_scores: Array[float], human_scores: Array[float], prev_bits: int = -1) -> Dictionary:
-	return Cast.sense_cast(machine_scores, human_scores, prev_bits)
-
-
 static func room_cast(peer_bits: Array[int]) -> Dictionary:
 	return Cast.room_cast(peer_bits)
 

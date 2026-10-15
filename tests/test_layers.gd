@@ -361,7 +361,7 @@ func _hand_in_edges() -> void:
 		"control: the row reader takes receiver, provider and both techs, and stops at the table's end (%s)" % str(parsed))
 
 	var rows: Array = _hand_in_rows(FileAccess.get_file_as_string(HAND_INS))
-	check(rows.size() >= 30, "the hand-ins' WIRED HERE table lists %d rows" % rows.size())
+	check(rows.size() >= 25, "the hand-ins' WIRED HERE table lists %d rows" % rows.size())
 	var unknown: PackedStringArray = PackedStringArray()
 	for r: Dictionary in rows:
 		if not SIX.has(String(r.rtech)) or not (TECHS.has(String(r.ptech)) or NO_EDGE.has(String(r.ptech))):

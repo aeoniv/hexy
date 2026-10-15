@@ -906,7 +906,7 @@ static func _habit_cells(m: Object) -> Array[Dictionary]:
 	return out
 
 
-## Journey order, using one identifying word of each name in journey.gd.
+## Chapter order, using one identifying word of each name in the gauge table.
 static func _corner_cells(m: Object) -> Array[Dictionary]:
 	var words: Array[String] = ["Ordinary", "Call", "Refusal", "Mentor", "Threshold", "Trials", "Ordeal", "Reward", "Road", "Return", "Approach", "Resurrection"]
 	var kept: Variant = m.tick.get("corners")

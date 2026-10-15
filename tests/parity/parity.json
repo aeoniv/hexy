@@ -4,10 +4,6 @@
  "notes": {
   "tests/test_connectome_realpack.gd": "was deferred because the real FlyWire pack was not in the repo; since B1 it is (packs/ffbrain-flywire-v2). Ported with the pack inside the app as its default; an absent pack is a FAIL, not the frozen PASS-SKIP. Its calibration numbers stay REPORT lines, as frozen.",
   "tests/test_mesh_live.gd": "ported verbatim but proves nothing: a smoke run with 0 checks that prints LIVE TEST PASS unconditionally and beacons on the real LAN. What it shows is asserted by the own test tests/mesh/test_mesh_peer_start.gd.",
-  "tests/test_fusion_disabled_below_minimums.gd": "fusion.gd (scripts/logic/brain/learning/fusion.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision. Same for tests/test_fusion_weights_shrinkage.gd.",
-  "tests/test_core_learning_input_catalog.gd": "input_catalog.gd (scripts/logic/senses/learning/input_catalog.gd) is reachable from tests only (no frozen product reference; build-order 'rewrite'); kept, awaiting an owner decision.",
-  "scripts/logic/senses/sensor_oracle.gd": "SensorOracle emits unmeasured defaults as readings with no seam (frozen behaviour); must be made absent-aware before the ring uses it",
-  "scripts/logic/senses/learning/sources/motion_source.gd": "MotionSource, MagneticSource and TiltSource report available with no provider and read Input.get_accelerometer/gyroscope/magnetometer/gravity, zeros on desktop recorded as samples (frozen behaviour). Not changed in s2 learning: tests/senses/test_sensor_sources_headless.gd:39-43 (frozen tests/test_sensor_sources_headless.gd:38-43) asserts they are available from the live Input feed with no provider. Owner decision needed before making them absent-aware.",
   "scripts/logic/brain/character.gd": "(s5 ring) needs are not persisted (frozen behaviour: Character.to_dict had no product caller); every launch starts at the seed fills [0.6 x5, 0.0], X = 31, and 0.6 sits inside the 0.15 changing band, so k = 1 comes from the seed alone. Page 01 marks the needs and k 'unfed since launch' (Character.fed, bookkeeping only, not persisted). Owner to decide persistence. (s7 actions) behind the drawer key needs.persist (default false = this frozen behaviour; owner to rule): Leave saves Character.to_dict, the next launch restores it decayed for the wall-clock time away (scripts/integration/actions.gd; tests/integration/test_leave_settings.gd).",
   "scripts/integration/ring.gd": "(s5 ring) contract gaps of the ring facades vs sdlc/hexy/design/contracts.json + sequences.mmd, recorded not built: Brain.step lacks heading and returns moving as an int mask (contract moving[6]); sequences.mmd says becoming(X, k) while contracts say becoming(X, moving mask) (mask used); Brain.feed/tick/lines/changing_line, Q6.complement/inverse/nuclear/name/number, Journal.sign/path not on the facades; the Loop's Journal -> character.feed step, Cards.word and Mesh.peers/send are missing. (s7 actions) CLOSED: the add-on -> line mapping (interface.json synthesis.user.lines; Senses.feed_addons each tick, tests/senses/test_addon_lines.gd, tests/integration/test_tick_frame.gd). Table in the header of scripts/integration/ring.gd. (s7 actions) CLOSED: Brain.feed (facade), Journal.sign (a sensed act only: stable completion_id, parent, dedupe) and the Loop Journal -> Brain feed (commit first, feed once, mark applied); tests/integration/test_sensed_act.gd. (s7 actions) CLOSED: Skill.record / Skill.match (scripts/logic/brain/skills.gd over FlySkillMemory), Teach and Learn (brain practice.gd), skills persisted by the journal (skill_store.gd); tests/integration/test_teach_learn.gd. (s7 actions) CLOSED: Mesh.peers / Mesh.send (scripts/logic/mesh/mesh.gd over Wmn on Nearby through the plugin ixmesh/3, started by the ring once its permissions are on record, no tap; auto-link after mesh.link_after_s per AC-S06, delivery only on the recipient acknowledgement per AC-S08; bearing null, no ecoloc); tests/integration/test_mesh_actions.gd.",
   "scripts/integration/screen_model.gd": "(s6 screen) the screen draws only what the ring holds; absent states and their missing sources are listed in ScreenModel.GAPS; values read from needs nothing has fed since launch are marked 'unfed since launch'. Records conflict, owner decision pending: build-order step 5 keeps glass/front.gd, dashboard.gd, state_dials.gd and the sheets and gates on test_eight_views / test_dials_page / test_front_smoke / test_glass_smoke, while wireframes.json has none of those widgets; those tests are deferred until the owner decides. Dropped (s6) only where the wireframes plainly have no such UI and nothing in build-order keeps it: glass_context_routes, glass_home_touch, hud3_lines, hud_telemetry_smoke, native_cube_shell, studio_app_composition. Deferred to build-order step 6 (body phases): the 3D creature / character / tensegrity tests."
@@ -116,9 +112,9 @@
   {
    "frozen": "tests/gauge_smoke_sentence.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_gauge_smoke.gd",
-   "split_of": "tests/gauge_smoke.gd"
+   "status": "dropped",
+   "split_of": "tests/gauge_smoke.gd",
+   "reason": "Retired sentence or sensor oracle code was cut."
   },
   {
    "frozen": "tests/geo_smoke.gd",
@@ -155,22 +151,22 @@
   {
    "frozen": "tests/ixmnn_seam_smoke_oracle.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/voice/test_ixmnn_seam_smoke.gd",
-   "split_of": "tests/ixmnn_seam_smoke.gd"
+   "status": "dropped",
+   "split_of": "tests/ixmnn_seam_smoke.gd",
+   "reason": "Retired sentence or sensor oracle code was cut."
   },
   {
    "frozen": "tests/ixmnn_seam_smoke_oracle_seam.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/voice/test_ixmnn_seam_smoke.gd",
-   "split_of": "tests/ixmnn_seam_smoke.gd"
+   "status": "dropped",
+   "split_of": "tests/ixmnn_seam_smoke.gd",
+   "reason": "Retired sentence or sensor oracle code was cut."
   },
   {
    "frozen": "tests/journey_smoke.gd",
    "tech": "journal",
-   "status": "ported",
-   "here": "tests/q6/test_journey_smoke.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/mesh_smoke.gd",
@@ -194,8 +190,8 @@
   {
    "frozen": "tests/oracle_feed_smoke.gd",
    "tech": "q6",
-   "status": "ported",
-   "here": "tests/q6/test_oracle_feed_smoke.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/oracle_feed_smoke_sheet.gd",
@@ -255,8 +251,8 @@
   {
    "frozen": "tests/sentence_smoke.gd",
    "tech": "voice",
-   "status": "ported",
-   "here": "tests/voice/test_sentence_smoke.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/stage_smoke.gd",
@@ -374,8 +370,8 @@
   {
    "frozen": "tests/test_clock_phase_wraps.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_clock_phase_wraps.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_composer_attribution.gd",
@@ -447,8 +443,8 @@
   {
    "frozen": "tests/test_context_heading_no_absolute_north.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_context_heading_no_absolute_north.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_context_sheet_close.gd",
@@ -484,8 +480,8 @@
   {
    "frozen": "tests/test_core_learning_contracts.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_learning_contracts.gd"
+   "status": "dropped",
+   "reason": "Retired lesson contract or teaching support code was cut."
   },
   {
    "frozen": "tests/test_core_learning_contracts_coordinator.gd",
@@ -503,8 +499,8 @@
   {
    "frozen": "tests/test_core_learning_input_catalog.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_core_learning_input_catalog.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_core_learning_integration.gd",
@@ -546,9 +542,9 @@
   {
    "frozen": "tests/test_core_pacing_voice.gd",
    "tech": "senses",
-   "status": "ported",
+   "status": "dropped",
    "split_of": "tests/test_core_pacing.gd",
-   "here": "tests/voice/test_core_pacing_voice.gd"
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_core_pacing_store.gd",
@@ -579,8 +575,8 @@
   {
    "frozen": "tests/test_core_teaching_support.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_core_teaching_support.gd"
+   "status": "dropped",
+   "reason": "Retired lesson contract or teaching support code was cut."
   },
   {
    "frozen": "tests/test_core_wmn.gd",
@@ -609,8 +605,8 @@
   {
    "frozen": "tests/test_decay_and_caps.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_decay_and_caps.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_device_profile.gd",
@@ -652,8 +648,8 @@
   {
    "frozen": "tests/test_duet_cues.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_duet_cues.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_duet_device_flow.gd",
@@ -664,8 +660,8 @@
   {
    "frozen": "tests/test_duet_exchange.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_duet_exchange.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_duet_glass.gd",
@@ -676,8 +672,8 @@
   {
    "frozen": "tests/test_duet_lifecycle.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_duet_lifecycle.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_duet_pairing.gd",
@@ -688,14 +684,14 @@
   {
    "frozen": "tests/test_duet_session.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_duet_session.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_duet_sound_gate.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_duet_sound_gate.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_dyad.gd",
@@ -718,14 +714,14 @@
   {
    "frozen": "tests/test_event_rate_channel.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_event_rate_channel.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_event_zero_is_not_missing.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_event_zero_is_not_missing.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_ffbrain_encode_ref_parity.gd",
@@ -791,8 +787,8 @@
   {
    "frozen": "tests/test_fold4_gating.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_fold4_gating.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_front_card_reading.gd",
@@ -815,14 +811,14 @@
   {
    "frozen": "tests/test_fusion_disabled_below_minimums.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_fusion_disabled_below_minimums.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_fusion_weights_shrinkage.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_fusion_weights_shrinkage.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_gauge_wall.gd",
@@ -893,8 +889,8 @@
   {
    "frozen": "tests/test_ideal_window_c11.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_ideal_window_c11.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_ixbody_adapter_absent.gd",
@@ -948,14 +944,14 @@
   {
    "frozen": "tests/test_light_adapter_resample.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_light_adapter_resample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_magnetic_adapter_resample.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_magnetic_adapter_resample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_mb_line_is_pure.gd",
@@ -972,20 +968,20 @@
   {
    "frozen": "tests/test_mic_band_adapter_resample.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_mic_band_adapter_resample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_mic_band_feed.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_mic_band_feed.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_mic_consent_revocation_voids_window.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_mic_consent_revocation_voids_window.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_model_fetch.gd",
@@ -1009,14 +1005,14 @@
   {
    "frozen": "tests/test_motion_adapter_gap_voids.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_motion_adapter_gap_voids.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_motion_adapter_resample.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_motion_adapter_resample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_native_cube_shell.gd",
@@ -1051,8 +1047,8 @@
   {
    "frozen": "tests/test_on_change_age_voiding.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_on_change_age_voiding.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_optic_lobe_from_thumbnail.gd",
@@ -1100,14 +1096,14 @@
   {
    "frozen": "tests/test_pressure_adapter_resample.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_pressure_adapter_resample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_pressure_not_exposed_reports_honestly.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_pressure_not_exposed_reports_honestly.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_prior_stillness.gd",
@@ -1150,8 +1146,8 @@
   {
    "frozen": "tests/test_qwen_menu_rejects_free_text.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_qwen_menu_rejects_free_text.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_radar_capabilities.gd",
@@ -1198,26 +1194,26 @@
   {
    "frozen": "tests/test_rig_lesson_persist.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_rig_lesson_persist.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_rig_manifest_stable.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_rig_manifest_stable.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_rig_oracle_channels.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_rig_oracle_channels.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_rig_variable_span.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_rig_variable_span.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_robust_state_scorer.gd",
@@ -1240,8 +1236,8 @@
   {
    "frozen": "tests/test_sense_from_skill.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_sense_from_skill.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_sense_skill_hop.gd",
@@ -1252,50 +1248,50 @@
   {
    "frozen": "tests/test_sensor_oracle_8x8.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_sensor_oracle_8x8.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_sensor_rig_compose.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_sensor_rig_compose.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_sensor_sources_headless.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_sensor_sources_headless.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_episodic_recall.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_episodic_recall.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_lesson_ask_counterexample.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_lesson_ask_counterexample.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_lesson_fly_alone.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_lesson_fly_alone.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_lesson_loop.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_lesson_loop.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_lesson_reward_gain.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_lesson_reward_gain.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_memory.gd",
@@ -1336,20 +1332,20 @@
   {
    "frozen": "tests/test_skill_recall_by_name.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_recall_by_name.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_record_exchange.gd",
    "tech": "mesh",
-   "status": "ported",
-   "here": "tests/mesh/test_skill_record_exchange.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_reward_event.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_reward_event.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_skill_studio_panel.gd",
@@ -1366,14 +1362,14 @@
   {
    "frozen": "tests/test_skill_window_contract.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_skill_window_contract.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_sound_skill_session.gd",
    "tech": "journal",
-   "status": "ported",
-   "here": "tests/journal/test_sound_skill_session.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_state_skill_end_to_end.gd",
@@ -1384,8 +1380,8 @@
   {
    "frozen": "tests/test_storage_budget_lru.gd",
    "tech": "brain",
-   "status": "ported",
-   "here": "tests/brain/test_storage_budget_lru.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_studio_app_composition.gd",
@@ -1407,8 +1403,8 @@
   {
    "frozen": "tests/test_vision_source_gates.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_vision_source_gates.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_watcher_consent.gd",
@@ -1465,27 +1461,27 @@
   {
    "frozen": "tests/test_watcher_output.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_watcher_output.gd"
+   "status": "dropped",
+   "reason": "Retired watcher output code was cut."
   },
   {
    "frozen": "tests/test_watcher_output_acts.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_watcher_output.gd",
-   "split_of": "tests/test_watcher_output.gd"
+   "status": "dropped",
+   "split_of": "tests/test_watcher_output.gd",
+   "reason": "Retired watcher output code was cut."
   },
   {
    "frozen": "tests/test_watcher_sensor_coverage.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_watcher_sensor_coverage.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_watcher_sources_v3.gd",
    "tech": "senses",
-   "status": "ported",
-   "here": "tests/senses/test_watcher_sources_v3.gd"
+   "status": "dropped",
+   "reason": "Retired code cut: this test exercised the removed implementation."
   },
   {
    "frozen": "tests/test_watcher_stale.gd",
