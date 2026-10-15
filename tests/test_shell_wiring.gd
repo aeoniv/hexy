@@ -104,6 +104,8 @@ var VALUES: Dictionary = {
 	## stand-in reaching the adapter is tests/senses/test_ixvoice_adapter.gd's.
 	"IxVoiceAdapter.native": ["res://scripts/logic/senses/adapters/ixvoice_adapter.gd", "native", null,
 		func() -> Variant: return load(HAND_INS).ixvoice()],
+	"SongStore.native": ["res://scripts/logic/journal/song_store.gd", "native", null,
+		func() -> Variant: return load(HAND_INS).ixcap()],
 	## (pv1) The body plugin pointer, the same way; a stand-in reaching the
 	## adapter is tests/senses/test_ixbody_adapter_signals.gd's.
 	"IxBodyAdapter.native": ["res://scripts/logic/senses/adapters/ixbody_adapter.gd", "native", null,

@@ -7,6 +7,8 @@ extends RefCounted
 ## JSON transport (event_envelope.gd:80): keep source kind-keyed bodies/base64,
 ## with m for dispatch and ttl for the shell's hop budget (not milliseconds).
 
+const Songs = preload("res://scripts/logic/journal/song_store.gd")
+
 const CHUNK_BYTES := 768
 const MAX_WIRE_BYTES := 1472
 const WIRE_OVERHEAD := 320
@@ -14,6 +16,7 @@ const WANT_WINDOW := 8
 const RETRY_MS := 2500
 const RETRY_LIMIT := 3
 const SERVE_IDLE_MS := 60000
+## ClipPool retains its 32 MB transport ceiling; songs use Songs.MAX_BYTES.
 const MAX_TRACK_BYTES := 32 * 1024 * 1024
 const OFFER_TTL := 2
 const MOVE_TTL := 1
@@ -63,8 +66,15 @@ func status(hash: String) -> Dictionary:
 		"received": (g.get("chunks", {}) as Dictionary).size(),
 		"asked": (g.get("asked", []) as Array).duplicate(), "retries": g.get("retries", 0)}
 
+## A local selection is read by the one directory owner, then offered whole.
+func offer_track(songs: Songs, name: String, joined: Array, now_ms: int) -> Dictionary:
+	var bytes: PackedByteArray = songs.read_track(name)
+	if bytes.is_empty():
+		return _result(false, songs.last_error)
+	return offer(name, bytes, joined, now_ms)
+
 func offer(name: String, bytes: PackedByteArray, joined: Array, now_ms: int) -> Dictionary:
-	if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES:
+	if bytes.is_empty() or bytes.size() > Songs.MAX_BYTES:
 		return _result(false, "invalid track size")
 	if not _playable(name):
 		return _result(false, "not a playable sound file")
@@ -132,7 +142,7 @@ func tick(now_ms: int, joined: Array) -> Dictionary:
 func _on_offer(src: String, o: Dictionary, now: int) -> Dictionary:
 	if not o.get("name") is String or not _playable(o.name):
 		return _result(false, "not a playable sound file")
-	if not _whole(o.get("size")) or o["size"] <= 0 or o["size"] > MAX_TRACK_BYTES:
+	if not _whole(o.get("size")) or o["size"] <= 0 or o["size"] > Songs.MAX_BYTES:
 		return _result(false, "invalid track size")
 	if not _whole(o.get("chunks")) or int(o.chunks) != chunk_count_for(int(o["size"])):
 		return _result(false, "invalid chunk count")
@@ -238,4 +248,4 @@ static func _valid_hash(v: Variant) -> bool:
 	return true
 
 static func _playable(name: String) -> bool:
-	return name.get_extension().to_lower() in ["mp3", "ogg", "wav"]
+	return Songs.accepts(name)

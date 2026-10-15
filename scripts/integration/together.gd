@@ -29,7 +29,7 @@ extends RefCounted
 ##
 ## THE SONG (lane ws2, B11 slice 4). The track is the first playable file the
 ## phone holds under the host's together_songs_dir() ("user://songs/" in the
-## product; no picker for a user file exists in the port, no network is used);
+## product; SongStore imports a document picked by the person);
 ## its sha256 and length through TrackPool and the player. The starter offers it
 ## to each joined phone (pool.offer, once per change of the joined set and on a
 ## new link) and says its own speaker lag (song_cue); a joined phone without it
@@ -86,6 +86,7 @@ const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoic
 const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
 const DeckScript = preload("res://scripts/logic/mesh/deck.gd")
 const SpeakerLagScript = preload("res://scripts/logic/mesh/speaker_lag.gd")
+const SongStoreScript = preload("res://scripts/logic/journal/song_store.gd")
 const SongPlayerScript = preload("res://scripts/integration/song_player.gd")
 const ShotGateScript = preload("res://scripts/logic/mesh/shot_gate.gd")
 const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
@@ -311,28 +312,21 @@ func _player() -> Object:
 ## The phone's own song: the first file (by name) of `dir` the pool plays; {}
 ## when none, {why} when it cannot be used. Read again only when the file changes.
 func _scan(dir: String) -> Dictionary:
-	var names: Array = []
-	if not DirAccess.dir_exists_absolute(dir):
+	var songs := SongStoreScript.new(dir)
+	var tracks: Array[Dictionary] = songs.list_tracks()
+	if tracks.is_empty():
 		_own = {}
 		_own_sig = ""
 		return {}
-	for f: String in DirAccess.get_files_at(dir):
-		if f.get_extension().to_lower() in ["mp3", "ogg", "wav"]:
-			names.append(f)
-	names.sort()
-	if names.is_empty():
-		_own = {}
-		_own_sig = ""
-		return {}
-	var name: String = String(names[0])
-	var path: String = dir.path_join(name)
-	var sig: String = "%s@%d" % [path, FileAccess.get_modified_time(path)]
+	var row: Dictionary = tracks[0]
+	var name: String = row["name"]
+	var sig: String = "%s@%d:%d" % [row["path"], row["modified"], row["size_bytes"]]
 	if sig == _own_sig:
 		return _own
 	_own_sig = sig
-	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path)
-	if bytes.is_empty() or bytes.size() > TrackPoolScript.MAX_TRACK_BYTES:
-		_own = {"why": "song file empty or over 32 MB"}
+	var bytes: PackedByteArray = songs.read_track(name)
+	if bytes.is_empty():
+		_own = {"why": songs.last_error}
 		return _own
 	var len: Variant = _player().length_ms(name, bytes)
 	if len == null:

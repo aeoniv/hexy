@@ -1,6 +1,7 @@
 package com.ix64.hexy.cap
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
@@ -41,11 +42,12 @@ import java.io.File
  * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixcap/3"
+const val PLUGIN_VERSION = "ixcap/4"
 
 /**
  * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
- * shares. Host for `scripts/voice/cam_deck.gd`, which is the only caller.
+ * shares. Also imports a chosen music document into private songs/ storage.
+ * IxCap already owns media files and paths; this adds no camera or mic use.
  *
  * ITS OWN AAR RATHER THAN A SIXTH LANE IN IxBody, and the reason is not
  * tidiness. `ixbody` owns an ImageAnalysis pipeline whose whole design is that
@@ -61,7 +63,8 @@ const val PLUGIN_VERSION = "ixcap/3"
  *
  * WHAT CROSSES THIS BOUNDARY, EXHAUSTIVELY: `cap_ready()`, `cap_started(path, t_first_ns)`,
  * `cap_done(path, bytes, duration_ms, t_first_ns)`,
- * `cap_exported(name, where)`, `cap_fault(why)`. Paths, three integers and
+ * `cap_exported(name, where)`, `cap_fault(why)`,
+ * `audio_picked(path, name, size_bytes)`, `audio_pick_failed(reason)`. Paths, integers and
  * strings — plus, on request, two JSON documents of camera METADATA:
  * `cap_intrinsics()` and `cap_lock_state()`. NO FRAME, no buffer, no thumbnail,
  * no surface handle. A `CaptureResult` carries numbers about an image and never
@@ -167,7 +170,19 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 			Long::class.javaObjectType, Long::class.javaObjectType),
 		// Original export signal retained for API compatibility; pv3 refuses shared export.
 		SignalInfo("cap_exported", String::class.java, String::class.java),
-		SignalInfo("cap_fault", String::class.java))
+		SignalInfo("cap_fault", String::class.java),
+		SignalInfo("audio_picked", String::class.java, String::class.java, Long::class.javaObjectType),
+		SignalInfo("audio_pick_failed", String::class.java))
+
+	private val audioPicker = AudioPicker({ activity }) { name, args -> emitSignal(name, *args) }
+
+	/** Only an explicit request opens the system document picker. */
+	@UsedByGodot
+	fun pick_audio() = audioPicker.pick()
+
+	override fun onMainActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+		audioPicker.result(requestCode, resultCode, data)
+	}
 
 	private var provider: ProcessCameraProvider? = null
 	private var videoCapture: VideoCapture<Recorder>? = null

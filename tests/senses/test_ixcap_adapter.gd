@@ -1,6 +1,6 @@
 extends SceneTree
 
-## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/3`
+## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/4`
 ## surface and a fake shared clock. Pins: the version gate, the room -> local
 ## conversion, a shutter that never fires early and never fires late, one name
 ## per room instant, the busy gate, `cap_started` stamped on both clocks, and
@@ -18,7 +18,7 @@ class FakeCap extends RefCounted:
 	signal cap_exported(take: String, where: String)
 	signal cap_fault(why: String)
 
-	var version := "ixcap/3"
+	var version := "ixcap/4"
 	var calls: Array = []
 	var permission := true
 	var lens := ""
@@ -104,7 +104,7 @@ func _fresh() -> void:
 func _test_wrong_version_refused() -> void:
 	_fresh()
 	_fake.version = "ixcap/1"
-	_check(_adapter.plugin() == null, "ixcap/1 under an ixcap/3 script -> null")
+	_check(_adapter.plugin() == null, "ixcap/1 under an ixcap/4 script -> null")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(not _fake.calls.has("prepare_lens"), "stale never calls prepare_lens")
 	_check(_adapter.shutter_at(0) == "", "stale books no shutter")
@@ -251,8 +251,11 @@ func _test_port_contract() -> void:
 	var declared: Array = AdapterScript.METHODS.keys()
 	real.sort()
 	declared.sort()
-	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 14, "native ixcap/3 surface found")
-	_check(real == declared, "adapter allow-list equals Kotlin surface")
+	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 15, "native ixcap/4 surface found")
+	_check(info["version"] == load("res://scripts/logic/journal/song_store.gd").REQUIRES and real.has("pick_audio"),
+		"song store requires the native version that exposes the picker")
+	real.erase("pick_audio")
+	_check(real == declared, "camera allow-list equals Kotlin surface except the song picker")
 	AdapterScript.native = null
 	var absent = AdapterScript.new()
 	_check(absent.plugin() == null and absent.why_unavailable() == "plugin_unavailable", "absent plugin names its absence")
