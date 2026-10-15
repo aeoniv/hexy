@@ -597,7 +597,8 @@ func _take_figure(src: String, bits: int, payload: Dictionary) -> void:
 	else:
 		_peer_caps.erase(src)
 	_peer_hello[src] = hello_of(payload)
-	_peer_hello[src]["facing_at_ms"] = now_ms()
+	# Only a received FIGURE refreshes the advert, never other signed traffic.
+	_peer_hello[src]["figure_at_ms"] = Clock.now_ms()
 	_relate_peer(src)
 	_publish_room()
 	if not msg_body.is_empty():
@@ -1163,8 +1164,8 @@ func hexys() -> Array:
 			"name": _who if me else String(hello.get("name", IdentityScript.short_name(id))),
 			"figure": _own_figure() if me else (int(room.peers[id]["bits"]) if room.has(id) else -1),
 			"wedge": _own_wedge if me else int(hello.get("wedge", -1)),
-			"facing": _own_facing.duplicate() if me else (hello.get("facing", {}) if now - int(hello.get("facing_at_ms", -5001)) <= 5000 else {}),
-			"last_seen_ms": now if me else heard.get(id),
+			"facing": _own_facing.duplicate() if me else (hello.get("facing", {}) if now - int(hello.get("figure_at_ms", -5001)) <= 5000 else {}),
+			"last_seen_ms": now if me else hello.get("figure_at_ms"),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,
 			"met_me": (not me) and (hello.get("met", []) as Array).has(fabric.fabric_id.left(8)),

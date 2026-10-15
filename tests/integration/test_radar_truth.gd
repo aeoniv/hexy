@@ -12,6 +12,8 @@ const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Face = preload("res://ui/faces/face_connect.gd")
+const Screen = preload("res://ui/screen.gd")
+const Style = preload("res://ui/style.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Isolate = preload("res://tests/integration/support/isolate.gd")
 
@@ -77,6 +79,7 @@ func _run() -> void:
 	var slot: int = int(first.slot)
 	var angle: float = float(first.angle)
 	var at: Vector2 = faces[1].blip_at(views[1], first)
+	_phone_sizes(other, slot, angle, "before turn")
 	check(first.bearing == null and first.level == "bright" and first.age_ms >= 0, "bright blip has a real age and no invented bearing")
 	check(first.facing.get("deg") == 350.0 and first.facing.get("accuracy_deg") == null
 		and _mark(0, phones[1].mesh.my_id()).get("facing", {}).get("deg") == 25.0,
@@ -97,6 +100,7 @@ func _run() -> void:
 	_step(100)
 	check(faces[0]._needle == 80.0 and Clock.now_ms() - turn_at <= 3000, "a 90-degree turn across north reaches this needle within 3 seconds")
 	check(_mark(1, other).slot == slot and faces[1].blip_at(views[1], _mark(1, other)).is_equal_approx(at), "turning the A22 leaves the Fold blip in exactly its slot")
+	_phone_sizes(other, slot, angle, "after turn")
 	for n in range(3):
 		_step(1000)
 	check(_mark(1, other).facing.get("deg") == 80.0, "the peer facing turns on the next existing heartbeat")
@@ -127,23 +131,47 @@ func _run() -> void:
 	third.link = air.link()
 	third.key = Keys.key(2)
 	third.start("scripted-third")
+	air.flush()
+	check(third.wmn.send_chat(phones[1].mesh.my_id(), {"op": "open"}), "peer with no FIGURE sends signed chat")
+	air.flush()
+	phones[1].mesh._refresh()
+	_refresh_views()
+	var third_id: String = third.my_id()
+	var unseen: Array = phones[1].mesh.peers().filter(func(p): return p.id == third_id)
+	check(unseen.size() == 1 and unseen[0].last_seen_ms == null
+		and phones[1].mesh.wmn.fabric.heard_ms().has(third_id), "signed traffic without a FIGURE has no advert timestamp")
+	check(_mark(1, third_id).is_empty() and not faces[1].hits.any(func(h): return h.action.get("id") == third_id),
+		"peer with no FIGURE draws no ageless dim blip or touch target")
+	var saved_clock = phones[1].mesh.wmn.clock
+	phones[1].mesh.wmn.clock = ChirpClock.new()
+	phones[1].mesh.wmn.clock.note(Clock.now_ms() + 60000, Clock.now_ms())
+	third.wmn.broadcast({"bits": 7, "moving": 0}, {"bits": 7, "moving": 0})
+	air.flush()
+	phones[1].mesh._refresh()
+	_refresh_views()
+	check(_mark(1, third_id).get("age_ms") == 0 and _mark(1, third_id).get("level") == "bright",
+		"first signed FIGURE draws at local receipt age even with a room clock offset")
+	phones[1].mesh.wmn.clock = saved_clock
 	for n in range(4):
 		third.pump(Clock.now_ms(), 7)
 		_step(1000)
 	check(_mark(1, other).slot == slot and _mark(1, other).angle == angle, "another signed peer arriving never repacks the existing slot")
 	third.stop()
-	# Silence with a transport still connected: recency alone must dim and expire.
+	# FIGURE silence while signed chat continues: only advert age dims the blip.
 	var last_seen: int = int(_mark(1, other).last_seen_ms)
 	clock.advance_ms(6000)
+	_chat_without_figure(other, last_seen)
 	phones[1].mesh.pump(Clock.now_ms(), 2)
 	_refresh_views()
 	check(_mark(1, other).level == "dim" and _mark(1, other).age_ms == Clock.now_ms() - last_seen, "silent peer dims from the real last-seen age")
 	check(_mark(1, other).slot == slot and _mark(1, other).angle == angle, "dimming leaves slot and angle unchanged")
+	_phone_sizes(other, slot, angle, "dim despite chat")
 	check(_mark(1, other).facing.is_empty(), "old peer facing expires independently of the fading blip")
 	await process_frame
 	await process_frame
 	check(faces[1]._drawn_blips.get(other, {}).get("level") == "dim", "canvas records the dim transition")
 	clock.advance_ms(10000)
+	_chat_without_figure(other, last_seen)
 	phones[1].mesh.pump(Clock.now_ms(), 2)
 	_refresh_views()
 	check(_mark(1, other).is_empty(), "over 15 seconds unheard: blip gone even if transport still claims a link")
@@ -180,6 +208,35 @@ func _run() -> void:
 	for payload in [{}, {"hd": 20.0}, {"hd": "north", "ha": 3}, {"hd": 20, "ha": 2.5}, {"hd": 20, "ha": -1}]:
 		check(parser.hello_of(payload).facing.is_empty(), "old or malformed facing stays absent: %s" % str(payload))
 	_finish(key_dir)
+
+
+## Real signed chat refreshes fabric presence but cannot refresh the figure.
+func _chat_without_figure(peer: String, figure_at: int) -> void:
+	check(phones[0].mesh.wmn.send_chat(phones[1].mesh.my_id(), {"op": "open"}), "silent advertiser still sends signed chat")
+	air.flush()
+	phones[1].mesh._refresh()
+	var rows: Array = phones[1].mesh.peers().filter(func(p): return p.id == peer)
+	check(phones[1].mesh.wmn.fabric.heard_ms().get(peer) == Clock.now_ms()
+		and rows.size() == 1 and rows[0].last_seen_ms == figure_at, "chat advances fabric heard time but keeps the last FIGURE time")
+
+
+## Both physical screen sizes use the app's layout and the real face canvas.
+func _phone_sizes(peer: String, slot: int, angle: float, phase: String) -> void:
+	var face = faces[1]
+	var saved_size: Vector2 = face.size
+	for size: Vector2 in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		var layout: Dictionary = Screen.layout_rects(size, Rect2(), 1.0, false, false, 0.0)
+		var radius: float = Style.disc_radius((layout.scene as Rect2).size, float(layout.u))
+		face.size = Vector2.ONE * radius * 2.0
+		face.show_view(views[1], float(layout.u))
+		var mark: Dictionary = _mark(1, peer)
+		var expected: Vector2 = face.size / 2.0 + Vector2.from_angle(deg_to_rad(angle - 90.0)) * radius * 0.9 * 0.56
+		check(mark.slot == slot and mark.angle == angle and face.blip_at(views[1], mark).is_equal_approx(expected),
+			"%dx%d %s: same slot and blip position on the original room ring" % [int(size.x), int(size.y), phase])
+		check(face.items.any(func(it): return it.type == "circle" and (it.c as Vector2).is_equal_approx(expected)),
+			"%dx%d %s: canvas draws the blip at that position" % [int(size.x), int(size.y), phase])
+	face.size = saved_size
+	face.show_view(views[1], 1.0)
 
 
 func _step(ms: int, emit_heading: bool = true) -> void:

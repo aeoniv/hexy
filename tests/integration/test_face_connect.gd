@@ -81,7 +81,7 @@ func _feed(m: Object, fb: Object, t: int) -> void:
 ## One Hexy as mesh.peers() gives it through wire_tick (reports/wire-a.md).
 func _peer(id: String, wedge: Variant, hops: int, band: String = "here", extra: Dictionary = {}) -> Dictionary:
 	var p: Dictionary = {"id": id, "name": "hexy-" + id, "ring": band, "band": band, "bearing": null, "wedge": wedge, "hexagram": null, "d": null,
-		"linked": hops == 1, "hops": hops, "direct": hops == 1, "via": "" if hops == 1 else "a", "skills": [], "near_s": 12.0}
+		"linked": hops == 1, "hops": hops, "direct": hops == 1, "via": "" if hops == 1 else "a", "skills": [], "near_s": 12.0, "last_seen_ms": 0}
 	p.merge(extra, true)
 	return p
 

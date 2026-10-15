@@ -26,7 +26,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##   bearing     null: Hexy never knows where another Hexy is (D2)
 ##   wedge       the way ITS phone points, one of 8 wedges, -1 unsaid
 ##   facing      its measured degrees and Android accuracy, {} unsaid or stale
-##   last_seen_ms  when a checked message was heard, on this phone's clock
+##   last_seen_ms  when a checked FIGURE advert was heard, on this phone's clock
 ##   hexagram    its figure (0..63) or null until heard; d = Hamming(own, its)
 ##   hops        links from me (1 = linked directly); via = the Hexy of mine
 ##               it is heard through ("" when direct)

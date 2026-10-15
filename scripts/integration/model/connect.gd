@@ -133,7 +133,7 @@ static func marks(peers: Variant) -> Array[Dictionary]:
 ## A slot is layout, not a bearing. Keep the first wedge/ring fan position for
 ## each identity, including after a rejoin. New arrivals only move themselves.
 ## A lost link leaves its last real reading to fade for the beacon window;
-## it is no longer linked or touchable. No timestamp means no retained ghost.
+## it is no longer linked or touchable. No FIGURE timestamp means no mark.
 static func radar_marks(m: Object) -> Array[Dictionary]:
 	var slots: Dictionary = m.get_meta("radar_slots", {})
 	var recent: Dictionary = m.get_meta("radar_recent", {})
@@ -148,8 +148,6 @@ static func radar_marks(m: Object) -> Array[Dictionary]:
 			live[id] = true
 			if p.get("last_seen_ms") is int:
 				recent[id] = p.duplicate(true)
-			else:
-				rows.append(p)
 	for id in recent.keys():
 		var row: Dictionary = recent[id].duplicate(true)
 		var age: int = m._now_ms - int(row.last_seen_ms)
@@ -181,7 +179,7 @@ static func radar_marks(m: Object) -> Array[Dictionary]:
 		mk.angle = slots[id].angle
 		mk["slot_hops"] = slots[id].hops
 		mk["slot"] = slots[id].slot
-		mk["age_ms"] = m._now_ms - int(mk.last_seen_ms) if mk.last_seen_ms is int else null
+		mk["age_ms"] = m._now_ms - int(mk.last_seen_ms)
 		mk["level"] = "bright" if mk.band == Presence.BAND_HERE else "dim"
 		mk["touchable"] = live.has(id)
 	m.set_meta("radar_slots", slots)
