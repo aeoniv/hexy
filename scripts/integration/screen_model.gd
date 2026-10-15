@@ -716,6 +716,7 @@ static func faces_of(keys: Array) -> String:
 # --- the tick -----------------------------------------------------------------------
 
 func update(p_tick: Dictionary, now_ms: int) -> void:
+	var said_before: int = _drop_serial
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
@@ -735,7 +736,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	Frame.note_tick(self, now_ms)
 	# A face model with a static tick(m, now) goes on while another face is
 	# shown (03's practice): each is called once per tick, in state order.
-	var redraw: bool = false
+	var redraw: bool = _drop_serial != said_before
 	for k in range(1, 9):
 		if _has_tick(k):
 			var changed: Variant = MODELS[k].tick(self, now_ms)
@@ -1355,6 +1356,19 @@ func _together_drops(now_ms: int) -> void:
 	var lines: Variant = _dict("together_chat").get("lines")
 	if not lines is Array:
 		return
+	_take_together_lines(lines, now_ms)
+
+
+## (f5) The heard-line signal and the tick share one store and one serial.
+## The signal refreshes the floating room immediately, even between ticks.
+func receive_chat(lines: Array, now_ms: int) -> void:
+	var before: int = _drop_serial
+	_take_together_lines(lines, now_ms)
+	if _drop_serial != before:
+		redraw_requested.emit(now_ms)
+
+
+func _take_together_lines(lines: Array, now_ms: int) -> void:
 	for l: Variant in lines:
 		if not l is Dictionary or int((l as Dictionary).get("n", 0)) <= _tc_seen:
 			continue
@@ -1407,7 +1421,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		bubbles.append(_greeting.duplicate(true))
 	for d: Dictionary in stream_view(now_ms):
 		var own: bool = String(d.get("kind", "")) == "me"
-		if not own and silent(String(d.get("text", ""))):
+		if not own and not bool(d.get("them", false)) and silent(String(d.get("text", ""))):
 			continue  # (cl2) silence over refusal
 		var sub: Array = (d.get("sub", []) as Array).duplicate()
 		if String(d.get("status", "")) != "":
@@ -1441,7 +1455,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# The newest thing Hexy said (a card's own bubble stands for its card only).
 	var newest: String = ""
 	for b in bubbles:
-		if String(b.side) == "hexy" and String(b.text) != MATCH_BIRTH_OFFER and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
+		if String(b.side) == "hexy" and not bool(b.get("them", false)) and String(b.text) != MATCH_BIRTH_OFFER and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
 			newest = String(b.id)
 	for c: Dictionary in now:
 		if not _offers.any(func(o): return String(o.key) == String(c.key) and o.get("gone") != true):
@@ -1594,7 +1608,7 @@ func _birth_chip(bubbles: Array) -> void:
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
-		if String(b.side) == "hexy" and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+		if String(b.side) == "hexy" and not bool(b.get("them", false)) and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
 			if birth_ask.offered() != "":
 				(b.chips as Array).append({"id": BIRTH_YES_CHIP, "label": BirthAsk.YES_LABEL, "live": true})
 				(b.chips as Array).append({"id": BIRTH_NO_CHIP, "label": BirthAsk.NO_LABEL, "live": true})
@@ -1680,7 +1694,7 @@ func stream_view(now_ms: int = -1) -> Array:
 	# (cl2, owner) words on Connect are only the chat's: no Reflect reading ("Figure 0 becomes
 	# figure 8. 1 lines change.") said on 07 follows the person to Connect.
 	if state == 1 or state == 5:
-		drops = drops.filter(func(d): return int(d.get("face", 0)) != 7)
+		drops = drops.filter(func(d): return int(d.get("face", 0)) != 7 or bool(d.get("them", false)) or String(d.get("kind", "")) == "me")
 	var candidates: Array = []
 	var c: Dictionary = card_view()
 	if bool(c.get("visible", false)):

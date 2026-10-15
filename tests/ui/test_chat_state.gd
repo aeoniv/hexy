@@ -76,6 +76,9 @@ func _run() -> void:
 	_forget_birth()
 	_forget_greeting()
 	_together_bubbles()
+	await _heard_floating()
+	_keyboard_phones()
+	await _drawn_once()
 	_bg2_rest()
 	_hm1_floating()
 	quit(1 if failed else 0)
@@ -468,7 +471,7 @@ func _birth_first_launch() -> void:
 	check(String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
 		"the first launch's one thing is the birth: the greeting asks its date")
 	check(cv.bubbles[0].chips.any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
-	check(_match_reason(m) == "no birth figure of your own", "05 before: the match lacks a birth figure")
+	check(_match_reason(m) == "Your birth is missing.", "05 before: the match lacks a birth figure")
 	# A wrong date: asked again in one line; nothing called.
 	s.gesture("send", "yesterday")
 	check(_last_hexy(m, 1100) == BirthAsk.AGAIN_DATE and not b.calls.any(func(c): return c[0] == "birth_set"), "a wrong date is asked again in one line")
@@ -716,6 +719,117 @@ func _together_bubbles() -> void:
 	tk3["together_chat"] = {"peer": null, "since_ms": null, "asking": false, "bearing": null, "lines": []}
 	m.update(tk3, 1400)
 	check(not m.chips_now().any(func(c): return String(c.act) == "together_chat"), "the Hexy gone: the together chip dims")
+
+
+## (f5) A received line reaches the floating drawer without a gesture.
+func _heard_floating() -> void:
+	var m = Model.new()
+	m.ring = Fakes.FakeBackend.new()
+	var s = _screen(m)
+	var drawn: Array[String] = []
+	s.chat.room.bubble_drawn.connect(func(line: String): drawn.append(line))
+	var tk: Dictionary = Fakes.nothing()
+	tk["together_chat"] = {"peer": "River", "since_ms": 100, "asking": false, "lines": []}
+	m.update(tk, 1000)
+	s.refresh(1000)
+	for face in range(1, 8):
+		m.state = face
+		s.refresh(1000)
+		var words: String = "ping%d" % face
+		tk.together_chat.lines.append({"n": face, "side": "them", "text": words, "who": "River"})
+		m.update(tk, 1100 + face)
+		await process_frame
+		await process_frame
+		var found: Array = s.chat.room.bubbles().filter(func(b): return " ".join(b.lines) == words)
+		check(not m.chat_open and found.size() == 1 and not found[0].own and found[0].them
+			and Rect2(Vector2.ZERO, s.chat.room.size).encloses(found[0].rect),
+			"heard on face %d: signed left bubble inside the floating room without a tap" % face)
+		var signed: Array = m.chat_view().bubbles.filter(func(b): return b.text == words)
+		check(signed.size() == 1 and signed[0].sub == ["River"], "heard line keeps the sender's name")
+		check(drawn.has("hexy drawn: bubble left " + words), "face %d: the drawer proves the heard bubble was visible" % face)
+	m.state = 1
+	s.refresh(1200)
+	check(s.chat.room.bubbles().any(func(b): return " ".join(b.lines) == "ping7"), "a conversation heard on Reflect stays on Connect")
+	m.receive_chat([{"n": 8, "side": "them", "text": "not now", "who": "River"}], 1300)
+	check(s.chat.room.bubbles().any(func(b): return " ".join(b.lines) == "not now"), "peer words bypass Hexy's silence filter and arrive between ticks")
+	m.update(tk, 1400)
+	check(m.chat_view().bubbles.filter(func(b): return b.text == "not now").size() == 1, "the next tick never repeats a received bubble")
+	m.chat_open = true
+	for i in range(12):
+		m.say("older line %d" % i, 1500 + i)
+	s.refresh(1600)
+	s.chat.room.back = 200.0
+	m.receive_chat([{"n": 9, "side": "them", "text": "pong1", "who": "River"}], 1700)
+	var newest: Array = s.chat.room.bubbles().filter(func(b): return " ".join(b.lines) == "pong1")
+	check(s.chat.room.back == 0.0 and newest.size() == 1 and Rect2(Vector2.ZERO, s.chat.room.size).encloses(newest[0].rect),
+		"a heard line is visible even with the history raised and scrolled back")
+	s.chat.prompt.grab_focus()
+	s.chat.prompt.text = "sent"
+	s.chat._clear()
+	check(s.chat.prompt.has_focus() and s.chat.prompt.text == "", "clearing a sent line keeps the IME's field focused")
+	s.queue_free()
+
+
+## (f5) Both phone shapes, with an overlay, a late height and a resized window.
+func _keyboard_phones() -> void:
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		var s = Screen.new()
+		var kb: float = phone.y * 0.45
+		check(s.keyboard_inset(0, phone, phone, false) == 0.0, "keyboard closed: no inset")
+		check(is_equal_approx(s.keyboard_inset(0, phone, phone, true), kb), "zero height while editing reserves space on %s" % phone)
+		check(is_equal_approx(s.keyboard_inset(kb, phone, phone, true), kb), "late keyboard height on %s" % phone)
+		check(is_equal_approx(s.keyboard_inset(kb, phone, phone / 2.0, true), kb / 2.0), "keyboard pixels follow canvas stretch")
+		check(is_equal_approx(s.keyboard_inset(0, phone, phone, true, 1000), kb), "a transient zero keeps the bubble above the IME")
+		check(s.keyboard_inset(0, phone, phone, true, 1700) == 0.0, "a settled zero after a measured height closes the inset")
+		var smaller: Vector2 = Vector2(phone.x, phone.y - kb)
+		check(is_zero_approx(s.keyboard_inset(kb, smaller, smaller, true)), "resized window does not subtract the keyboard twice")
+		check(is_zero_approx(s.keyboard_inset(0, smaller, smaller, true)), "resized window works with zero reported height")
+		check(s.keyboard_inset(0, phone, phone, false) == 0.0, "closing restores the bottom")
+		for raised in [false, true]:
+			var L: Dictionary = Screen.layout_rects(phone, Rect2(), 1.0, false, raised, kb)
+			s.chat.position = L.chat.position
+			s.chat.size = L.chat.size
+			s.chat.layout(L.u)
+			s.chat.show_view({}, {"open": raised, "bubbles": [
+				{"id": "heard", "side": "hexy", "text": "ping1", "sub": ["River"], "them": true},
+				{"id": "sent", "side": "me", "text": "pong1"}]})
+			check(s.chat.position.y + s.chat.prompt_rect().end.y <= phone.y - kb,
+				"%s raised=%s: field stays above a 45 percent keyboard" % [phone, raised])
+			for b in s.chat.room.bubbles():
+				check(Rect2(Vector2.ZERO, s.chat.room.size).encloses(b.rect)
+					and s.chat.position.y + s.chat.room.position.y + b.rect.end.y <= phone.y - kb,
+					"%s raised=%s: newest bubbles stay inside the room above the keyboard" % [phone, raised])
+		s.free()
+
+
+## (f5) Only the drawer emits the proof: not fitting, clipping or a repeat frame.
+func _drawn_once() -> void:
+	var room = (load("res://ui/chat/chat_room.gd") as GDScript).new()
+	root.add_child(room)
+	room.size = Vector2(400, 4)
+	var printed: Array[String] = []
+	room.bubble_drawn.connect(func(line: String): printed.append(line))
+	var v: Dictionary = {"bubbles": [{"id": "proof-left", "side": "hexy", "text": "ping1", "sub": ["River"], "them": true}]}
+	room.show_view(v, 1.0)
+	await process_frame
+	await process_frame
+	check(printed.is_empty(), "a clipped bubble emits no drawn proof")
+	room.size = Vector2(400, 300)
+	room.show_view(v, 1.0)
+	await process_frame
+	await process_frame
+	check(printed == ["hexy drawn: bubble left ping1"], "visible left bubble prints its drawn proof")
+	room.show_view(v, 1.0)
+	room.queue_redraw()
+	await process_frame
+	await process_frame
+	check(printed.size() == 1, "redrawing the same bubble prints nothing again")
+	v.bubbles.append({"id": "proof-right", "side": "me", "text": "pong1"})
+	room.show_view(v, 1.0)
+	await process_frame
+	await process_frame
+	check(printed == ["hexy drawn: bubble left ping1", "hexy drawn: bubble right pong1"], "visible sent bubble prints once on the right")
+	room.queue_free()
 
 
 ## (bg2) The sheet at rest and the chat not a log (bg2-phone-bugs.md).

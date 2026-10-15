@@ -76,6 +76,11 @@ var ring: Dictionary = {}
 ## >= 0: the keyboard height to lay out for (tests); < 0: the OS's.
 var keyboard_override: float = -1.0
 var _kb_h: float = 0.0
+## (f5) The unobscured window, in OS pixels. A resized window already avoids
+## that part of the keyboard; subtract only the overlap that remains.
+var _keyboard_window: Vector2 = Vector2.ZERO
+var _keyboard_last: float = 0.0
+var _keyboard_zero_at: int = -1
 ## (ly1) > 0 / with an area: the dp scale and safe area to lay out for (tests); else the OS's.
 var dp_override: float = -1.0
 var safe_override: Rect2 = Rect2()
@@ -145,6 +150,10 @@ func bind(p_model: Object) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
+		refresh()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and chat != null and _editing():
+		chat.prompt.release_focus()
+		DisplayServer.virtual_keyboard_hide()
 		refresh()
 
 
@@ -280,11 +289,40 @@ func keyboard_height() -> float:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		return 0.0
 	var kb: int = DisplayServer.virtual_keyboard_get_height()
-	if kb <= 0 or not is_inside_tree():
+	if not is_inside_tree():
 		return 0.0
 	var win: Vector2i = DisplayServer.window_get_size()
 	var vp: Vector2 = get_viewport_rect().size
-	return float(kb) * (vp.y / float(win.y)) if win.y > 0 else 0.0
+	return keyboard_inset(float(kb), Vector2(win), vp, _editing())
+
+
+## (f5) Test seam for Android's two layouts: overlay and resized window.
+## While the field owns the IME, reserve space even before its first height
+## arrives (SwiftKey can report zero). The real height wins when available.
+func keyboard_inset(reported: float, win: Vector2, viewport: Vector2, editing: bool, now_ms: int = -1) -> float:
+	if win.y <= 0.0:
+		return 0.0
+	if _keyboard_window == Vector2.ZERO or not is_equal_approx(win.x, _keyboard_window.x) or (not editing and reported <= 0.0):
+		_keyboard_window = win
+		_keyboard_last = 0.0
+		_keyboard_zero_at = -1
+	_keyboard_window.y = maxf(_keyboard_window.y, win.y)
+	var resized: float = maxf(0.0, _keyboard_window.y - win.y)
+	var covered: float = reported
+	if reported > 0.0:
+		_keyboard_last = reported
+		_keyboard_zero_at = -1
+	elif editing and _keyboard_last > 0.0:
+		# A transient zero must not drop a sent bubble into the closing IME.
+		# A settled zero after a measured height is a dismissal, not a new IME.
+		var now: int = Clock.now_ms() if now_ms < 0 else now_ms
+		if _keyboard_zero_at < 0:
+			_keyboard_zero_at = now
+		covered = _keyboard_last if now - _keyboard_zero_at < 600 else resized
+	elif editing:
+		covered = maxf(resized, _keyboard_window.y * 0.45)
+	var overlap: float = maxf(0.0, covered - resized)
+	return overlap * viewport.y / win.y if overlap > 0.5 else 0.0
 
 
 ## (ch2) The chat is its own state (the model's chat_open).

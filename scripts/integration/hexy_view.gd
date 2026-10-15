@@ -344,7 +344,13 @@ func _build_model() -> void:
 	model.ring = ring
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
+	ring.actions.chat_changed.connect(_chat_changed)
 	boot_mark("model", t0)
+
+
+## (f5) Radio delivery goes straight to the same chat store the tick reads.
+func _chat_changed(lines: Array) -> void:
+	model.receive_chat(lines, ring.clock_ms())
 
 
 func _add_screen() -> void:

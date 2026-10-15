@@ -106,9 +106,23 @@ func _two_rings_no_wallet() -> void:
 	beat(2)
 	check(b.act("together_chat").ok, "B opens it too")
 	beat(2)
+	var m = Model.new()
+	m.ring = b
+	m.update(b.last_tick, clock.ticks_ms())
+	var s = Screen.new()
+	root.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.size = Vector2(412, 840)
+	s.bind(m)
+	b.actions.chat_changed.connect(func(lines: Array): m.receive_chat(lines, clock.ticks_ms()))
 	check(a.act("together_chat", {"text": "across with no wallet"}).ok, "A sends a line")
 	beat(2)
 	check(said_them(b) == ["across with no wallet"], "it shows on B (%s)" % str(said_them(b)))
+	var heard: Array = s.chat.room.bubbles().filter(func(row): return " ".join(row.lines) == "across with no wallet")
+	check(not m.chat_open and heard.size() == 1 and not heard[0].own and heard[0].them
+		and Rect2(Vector2.ZERO, s.chat.room.size).encloses(heard[0].rect),
+		"the checked mesh line reaches B's visible floating left bubble without a screen tick or tap")
+	s.queue_free()
 
 
 func _proof_lines() -> void:
