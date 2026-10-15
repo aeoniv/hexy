@@ -811,17 +811,7 @@ func _test_join3_drops() -> void:
 		check(_drop_button(s, clear.id, "Yes") and backend.calls[-1][0] == "clear" and _stream_kind(s, "choice").is_empty(), "08 new clear confirmation acts once and leaves %s" % sz)
 		_out_hit(s, {"do": "back"})
 		_out_hit(s, {"do": "group", "group": "Dials"})
-		check(_out_hit(s, {"do": "cell", "key": "birth"}), "08 Birth reached through the scene host %s" % sz)
-		var birth: Dictionary = _stream_kind(s, "name")
-		await process_frame
-		s.refresh(Clock.now_ms())
-		check(not birth.is_empty() and s.chat.field_id == String(birth.id), "08 birth field is the chat's entry %s" % sz)
-		s.chat.prompt.text = "2000-01-02 03:04 Z"
-		check(_drop_button(s, birth.id, "Save") and backend.calls[-1] == ["birth_set", {"date": "2000-01-02", "hour": "03:04", "place": "Z"}], "08 Save sends current birth field through the model %s" % sz)
-		check(not _stream_kind(s, "name").is_empty() and m.chat_line(Clock.now_ms()).text.contains("birth fixture refusal"), "08 refused birth says the act reason and waits %s" % sz)
-		backend.refuse_birth = false
-		s.gesture("send", "2000-01-02 03:04 Z")
-		check(_stream_kind(s, "name").is_empty() and backend.calls[-1][0] == "birth_set" and not backend.calls.any(func(c): return c[0] == "prompt"), "08 next chat text completes birth without becoming prompt %s" % sz)
+		check(not _out_hit(s, {"do": "cell", "key": "birth"}) and _stream_kind(s, "name").is_empty(), "(bc1) 08 has no Birth cell to reach %s" % sz)
 		s.free()
 
 func _test_join2_drops() -> void:

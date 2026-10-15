@@ -716,7 +716,7 @@ func _wire_b_act(id: String, args: Dictionary) -> Variant:
 		"cast":
 			return r.tick_time.cast_tapped(r.last_tick.get("X"), live, _now_ms)
 		"birth_set":
-			return r.tick_time.birth_set(args)
+			return r.tick_time.birth_set(args, tz_rules())
 		"teach_start":
 			if args.get("senses") is Array and (args.get("senses") as Array).has("sound"):
 				return _sound_start("teach", id, args)
@@ -869,6 +869,12 @@ func compass(now_ms: int) -> Dictionary:
 ## The plugin is on this device (an Android build with ixloc).
 func place_reader() -> bool:
 	return place != null and bool(place.present())
+
+
+## (bc1) The phone's time-zone rules for the birth ask (ixloc/3 tz_offset_s), or no
+## callable when this host has none (a PC): the birth by city is then refused, never guessed.
+func tz_rules() -> Callable:
+	return Callable(place, "tz_offset_s") if place_reader() else Callable()
 
 
 ## Arm the adapter while coarse place is granted and switched on; disarm when

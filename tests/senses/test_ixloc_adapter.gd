@@ -1,6 +1,6 @@
 extends SceneTree
 
-## N11 step 2 — `IxLocAdapter` against a fake with exactly the `ixloc/2`
+## N11 step 2 — `IxLocAdapter` against a fake with exactly the `ixloc/3`
 ## surface. Pins: the version gate, `location_changed` -> `fix` -> the place
 ## sink with a sunrise hour, refused fixes, the NOAA sunrise on known days,
 ## and every recorded call on the allow-list. (B3) The grant is the coarse
@@ -18,7 +18,7 @@ class FakeLoc extends RefCounted:
 	signal heading_accuracy_changed(level: int)
 	signal pose_changed(pose: String, tilt_deg: float)
 
-	var version := "ixloc/2"
+	var version := "ixloc/3"
 	var calls: Array = []
 	var permission := true
 	var running := false
@@ -91,7 +91,7 @@ func _fresh() -> void:
 func _test_wrong_version_refused() -> void:
 	_fresh()
 	_fake.version = "ixloc/1"
-	_check(_adapter.plugin() == null, "ixloc/1 (the FINE-asking build) under an ixloc/2 script -> null")
+	_check(_adapter.plugin() == null, "ixloc/1 (the FINE-asking build) under an ixloc/3 script -> null")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(not _fake.calls.has("start"), "stale never calls start")
 

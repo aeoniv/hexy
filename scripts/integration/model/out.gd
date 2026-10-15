@@ -2,9 +2,9 @@ extends RefCounted
 ## 08 OUT, everything Hexy has as one map of hexagons: the centre (01), the ring
 ## of six views, the ring of twelve settings, a group opened as a honeycomb. Static:
 ## every function takes the host model `m` and reads or sets what it holds
-## (out_open, dial_who, settings, override, came_from). The one thing it keeps
-## beside them is the birth entry waiting for the chat's next text, in a meta of
-## the host (META), so the host file needs no new variable.
+## (out_open, dial_who, settings, override, came_from). It keeps nothing of its
+## own. (bc1) The birth is not here: the one road to it is Hexy's ask in the chat
+## (birth_ask.gd), reached by the first message or a tap on the human or world dial.
 ##
 ## THE VIEW. `kind`, `align` and `dial_who` accompany `map`, the single
 ## description of the drawing: {open, from, teach, centre, views, slots, cells}.
@@ -39,9 +39,6 @@ extends RefCounted
 
 ## The crash-safe JSON writer of the port (the birth and the wallet are kept with it).
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
-
-## The host's meta that holds the birth entry waiting for the chat's next text.
-const META: String = "face_l5_08"
 
 ## The six source cells, in their sensed-line order.
 const SENSE_ITEMS: PackedStringArray = ["Sight · camera", "Sound · microphone", "Body · motion", "Place · location",
@@ -381,7 +378,6 @@ static func settings_for(m: Object, group: String) -> Array[Dictionary]:
 			if not hd.is_empty():
 				out.append(hd)
 			out.append(_setting_cell(m, "tickS", "tickS"))
-			out.append(_birth_cell(m))
 			out.append_array(_habit_cells(m))
 		"human", "hexy":
 			var who: String = "user" if group == "human" else "hexy"
@@ -706,75 +702,6 @@ static func _brain_cells(m: Object) -> Array[Dictionary]:
 	return out
 
 
-## A figure and its line as the tick gives them {king_wen 1..64, line 1..6}: [king_wen, line], or
-## null when either is not held.
-static func _figure_of(d: Variant) -> Variant:
-	if not (d is Dictionary):
-		return null
-	var kw: Variant = _count((d as Dictionary).get("king_wen"))
-	var ln: Variant = _count((d as Dictionary).get("line"))
-	if kw == null or ln == null or int(kw) < 1 or int(kw) > 64 or int(ln) < 1 or int(ln) > 6:
-		return null
-	return [int(kw), int(ln)]
-
-
-## The birth moment (the tick's birth): held when it gives its figure and line (solid, it says
-## them, and the design's when that is held too); else dashed, and a touch asks for it in the
-## chat (the entry is taken by entry()).
-static func _birth_cell(m: Object) -> Dictionary:
-	var b: Variant = m.tick.get("birth")
-	var fig: Variant = _figure_of(b)
-	if fig != null:
-		var line: String = "Birth: figure %d, line %d" % [int(fig[0]), int(fig[1])]
-		var dfig: Variant = _figure_of((b as Dictionary).get("design"))
-		if dfig != null:
-			line += " · design figure %d, line %d" % [int(dfig[0]), int(dfig[1])]
-		return _cell("birth", "Birth", "on", line, {"kind": "birth", "held": true})
-	return _cell("birth", "Birth", "dashed", "Type the birth date, time and UTC offset in the chat.", {"kind": "birth", "held": false})
-
-
-# --- the birth entry, asked in the chat -----------------------------------------------------
-
-## The date, the time and the UTC offset in a text ("YYYY-MM-DD HH:MM -03:00"), as the
-## act birth_set takes them {date, hour, place}; {} when one of the three is missing.
-static func parse_birth(text: String) -> Dictionary:
-	var re_date: RegEx = RegEx.new()
-	re_date.compile("^\\d{4}-\\d{1,2}-\\d{1,2}$")
-	var re_time: RegEx = RegEx.new()
-	re_time.compile("^\\d{1,2}:\\d{2}$")
-	var date: String = ""
-	var hour: String = ""
-	var rest: PackedStringArray = PackedStringArray()
-	for tok in text.replace(",", " ").split(" ", false):
-		if date == "" and re_date.search(tok) != null:
-			date = tok
-		elif hour == "" and re_time.search(tok) != null:
-			hour = tok
-		else:
-			rest.append(tok)
-	if date == "" or hour == "" or rest.is_empty():
-		return {}
-	return {"date": date, "hour": hour, "place": "".join(rest)}
-
-
-## The chat's next text, taken as the birth entry when a touch on Birth asked for it:
-## true when it was taken (a text that is not one says what is missing and waits).
-static func entry(m: Object, text: String, now_ms: int) -> bool:
-	if not m.has_meta(META):
-		return false
-	var pend: Variant = m.get_meta(META)
-	if not (pend is Dictionary) or not bool((pend as Dictionary).get("birth", false)):
-		return false
-	var args: Dictionary = parse_birth(text)
-	if args.is_empty():
-		m.say("Birth: the date as YYYY-MM-DD, the time as HH:MM and the UTC offset", now_ms)
-		return true
-	if bool(m._do_reason("birth_set", args, now_ms)["ok"]):
-		m.remove_meta(META)
-		m.card_field = ""
-	return true
-
-
 # --- the taps ---------------------------------------------------------------------------------
 
 ## A touch on the map. `v` is the view the face drew from.
@@ -794,7 +721,6 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				if not bool(r.get("teach", false)) and String(r["group"]) == g:
 					m.out_open = g
 					m.dial_who = ""
-					_forget_entry(m)
 					m.say(g, now_ms)
 		"back":
 			close_group(m)
@@ -810,14 +736,8 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 ## Dials, a group closes to the map.
 static func close_group(m: Object) -> void:
 	var was: String = open_group(m)
-	_forget_entry(m)
 	m.dial_who = ""
 	m.out_open = "Memory" if was == "Corners" else ("Dials" if SUBS.has(was) else "")
-
-
-static func _forget_entry(m: Object) -> void:
-	if m.has_meta(META):
-		m.remove_meta(META)
 
 
 ## The cell `key` of the group open now, found again from the model's own readings.
@@ -891,12 +811,6 @@ static func _cell_tap(m: Object, key: String, now_ms: int) -> void:
 				out_act(m, {"do": "download", "pack": String(c["pack"])}, now_ms)
 			elif String(c["line"]) != "":
 				m.say(String(c["line"]), now_ms)
-		"birth":
-			if not bool(c["held"]):
-				m.override = {}
-				m.set_meta(META, {"birth": true, "id": _request_id(m)})
-			m.card_field = ""
-			m.say(String(c["line"]), now_ms)
 		_:
 			# A reading: its line (a dashed one says why only when it has a why).
 			if String(c["line"]) != "":
@@ -1002,11 +916,8 @@ static func _corner_cells(m: Object) -> Array[Dictionary]:
 	return out
 
 
-## The birth prompt is a field-bearing drop; its identity survives edits and refusals.
-static func card(m: Object) -> Dictionary:
-	if m.has_meta(META) and m.get_meta(META).get("birth", false):
-		return {"visible": true, "kind": "name", "subject": ["birth", m.get_meta(META).get("id")],
-			"text": "Birth: YYYY-MM-DD HH:MM UTC offset", "accept": "Save", "dismiss": "Cancel", "field": true}
+## (bc1) The 08 map holds no field card: the birth prompt left with the Birth cell.
+static func card(_m: Object) -> Dictionary:
 	return {}
 
 
@@ -1058,7 +969,6 @@ static func out_act(m: Object, item: Dictionary, now_ms: int) -> void:
 			if m._list("records").is_empty():
 				m.say("nothing to %s — no records" % what, now_ms)
 			else:
-				_forget_entry(m)
 				m.override = {"text": "%s all records?" % what.capitalize(), "accept": "Yes", "dismiss": "No",
 					"yes_act": what, "no_line": "%s cancelled" % what, "subject": _request_id(m)}
 		"back":
