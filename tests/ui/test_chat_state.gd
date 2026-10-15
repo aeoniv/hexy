@@ -80,6 +80,7 @@ func _run() -> void:
 	_keyboard_phones()
 	await _drawn_once()
 	await _idle_model_draws()
+	await _real_chat_draws()
 	_bg2_rest()
 	_hm1_floating()
 	quit(1 if failed else 0)
@@ -893,6 +894,106 @@ func _idle_model_draws() -> void:
 					s.free()
 	viewport.free()
 	Clock.use(was)
+
+
+## (f5) The shipping listener and send action, after the boot offers have aged.
+## Check the drawer's proof, not just a model list or a fitted rectangle.
+func _real_chat_draws() -> void:
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		await _real_chat_phone(phone)
+
+
+func _real_chat_phone(phone: Vector2) -> void:
+	var Isolate = load("res://tests/integration/support/isolate.gd")
+	var paths: Array = Isolate.paths("f5_real_chat")
+	var was: Clock = Clock.the()
+	var clock: Clock = Clock.fake(100000)
+	Clock.use(clock)
+	var app = load("res://scripts/integration/hexy_view.gd").new()
+	var receipt: String = "user://test_f5_real_chat.json"
+	paths.append(receipt)
+	app.ring = load("res://scripts/integration/ring.gd").new(receipt, clock)
+	var mesh = load("res://tests/integration/test_chat_always.gd").ChatOnlyMesh.new()
+	app.ring.mesh = mesh
+	app._build_model()
+	var m = app.model
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(phone)
+	root.add_child(viewport)
+	var s = Screen.new()
+	viewport.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.size = phone
+	s.bind(m)
+	m.defer_save = false
+	var drawn: Array[String] = []
+	s.chat.room.bubble_drawn.connect(func(line: String): drawn.append(line))
+	app.ring.actions._start_mesh()
+	var tk: Dictionary = Fakes.nothing()
+	tk["receipts_count"] = 2
+	tk["time_ms"] = Clock.now_ms()
+	m.update(tk, Clock.now_ms())
+	s.refresh()
+	await process_frame
+	await process_frame
+	check(s.chat.room.view.bubbles.any(func(b): return b.id == "offer"), "boot offers exist before the first spoken line")
+	clock.advance_ms(34000)
+	var peer: String = "abcdef0123456789abcdef0123456789"
+	tk["peers"] = [{"id": peer, "name": "River", "linked": true, "direct": true, "hops": 1, "near_s": 10.0}]
+	tk["together_chat"] = app.ring.actions.together_chat_tick(tk, Clock.now_ms())
+	m.update(tk, Clock.now_ms())
+	m.say("River: you are Field, they are Field", Clock.now_ms())
+	await process_frame
+	clock.advance_ms(13000)
+	mesh.chat_heard.emit(peer, {"text": "ping1"})
+	await process_frame
+	check(drawn.has("hexy drawn: bubble left ping1"), "real mesh listener draws ping1 on the next frame")
+	var heard: Array = s.chat.room._rows.filter(func(row): return row.get("text") == "ping1")
+	check(heard.size() == 1 and Array(heard[0].subs) == ["River"], "the real heard bubble draws the other Hexy's name")
+	s.chat.prompt.grab_focus()
+	s.chat.prompt.insert_text_at_caret("pong1")
+	s.chat.prompt.text_changed.emit(s.chat.prompt.text)
+	s.chat.prompt.caret_column = 2
+	s.chat.prompt.select(1, 3)
+	var prompt: LineEdit = s.chat.prompt
+	mesh.chat_heard.emit(peer, {"text": "Are you there?"})
+	m.say("I am still here.", Clock.now_ms())
+	await process_frame
+	check(drawn.count("hexy drawn: bubble left Are you there?") == 1
+		and drawn.count("hexy drawn: bubble left I am still here.") == 1,
+		"a peer line and Hexy's line both draw on the next frame while a draft is held")
+	for raised in [false, true]:
+		m.chat_open = raised
+		for keyboard in [0.0, phone.y * 0.45, 0.0]:
+			s.keyboard_override = keyboard
+			s.refresh()
+			m.say("I am still here.", Clock.now_ms())
+			await process_frame
+			check(s.chat.prompt == prompt and prompt.text == "pong1" and prompt.caret_column == 2
+				and prompt.has_focus() and prompt.get_selection_from_column() == 1 and prompt.get_selection_to_column() == 3,
+				"redraw, history and keyboard layout preserve the field, text, caret, selection and focus")
+	m.chat_open = false
+	s.refresh()
+	s.chat.send_button.pressed.emit()
+	await process_frame
+	check(mesh.sent.any(func(row): return row[1].get("text") == "pong1")
+		and drawn.has("hexy drawn: bubble right pong1"), "real send action draws pong1 on the next frame")
+	check(m.chat_view().bubbles.filter(func(b): return b.text == "pong1").size() == 1,
+		"the send action and its change signal keep one own bubble")
+	var words: Array = m.chat_view().bubbles.map(func(b): return b.text)
+	check(words.find("ping1") < words.find("Are you there?") and words.find("Are you there?") < words.find("I am still here.")
+		and words.find("I am still here.") < words.find("pong1"), "heard, Hexy and sent lines keep their arrival order")
+	tk["together_chat"] = app.ring.actions.together_chat_tick(tk, Clock.now_ms())
+	m.update(tk, Clock.now_ms())
+	await process_frame
+	check(drawn.count("hexy drawn: bubble left ping1") == 1 and drawn.count("hexy drawn: bubble right pong1") == 1,
+		"the next tick does not repeat the heard or sent draw proof")
+	s.free()
+	viewport.free()
+	app.ring.close()
+	app.free()
+	Clock.use(was)
+	Isolate.clean(paths)
 
 
 ## (bg2) The sheet at rest and the chat not a log (bg2-phone-bugs.md).

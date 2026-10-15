@@ -1474,6 +1474,9 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
 	_birth_chip(bubbles)
+	# (f5) A gone boot offer must not leave an empty row after new speech.
+	# Its old fade stamp made the newest sent or heard line disappear at once.
+	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
 
 
