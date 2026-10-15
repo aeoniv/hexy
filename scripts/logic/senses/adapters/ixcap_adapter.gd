@@ -1,10 +1,10 @@
 class_name IxCapAdapter
 extends PluginAdapter
 
-## N11 STEP 2 — THE ONE DOOR TO `IxCap`: the back camera's shutter, opened on
+## N11 STEP 2 — THE CAMERA DOOR TO `IxCap`: the back camera's shutter, opened on
 ## the ROOM'S clock rather than this phone's.
 ##
-## SIGNAL SINK. `ixcap/3` admits to a first frame with `cap_started(path,
+## SIGNAL SINK. `ixcap/4` admits to a first frame with `cap_started(path,
 ## t_first_ns)` and to a finished take with `cap_done`; the only synchronous
 ## questions are about its own state. The shutter is a SCHEDULE: a room instant
 ## comes in ([shutter_at]), the shared `ChirpClock` turns it into a local one
@@ -12,8 +12,8 @@ extends PluginAdapter
 ## the local clock reaches it. Two phones fed the same room instant name the
 ## same take and open within the clock's spread of each other.
 ##
-## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixcap/.../IxCap.kt`,
-## `PLUGIN_VERSION = "ixcap/3"`):
+## THE CAMERA SURFACE (`android_plugin/ixcap/.../IxCap.kt`, ixcap/4).
+## SongStore owns pick_audio and its two signals.
 ##
 ##   methods  plugin_version, available, has_permission, prepare,
 ##            prepare_lens(lens), record(sid), stop_record, release, recording,
@@ -31,7 +31,7 @@ extends PluginAdapter
 ## -> plugin_busy (a take already rolling).
 
 const SINGLETON := "IxCap"
-const REQUIRES := "ixcap/3"
+const REQUIRES := "ixcap/4"
 const TAG := "hexy_senses.cap"
 const REAL := "camerax-video"
 const MOCK := "none"
@@ -136,7 +136,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixcap: refused an unknown method '%s' — ixcap/3 has no such door" % method)
+		push_error("ixcap: refused an unknown method '%s' — ixcap/4 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixcap: '%s' takes %d argument(s), got %d"

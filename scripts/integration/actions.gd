@@ -575,7 +575,7 @@ func together_steps(from_ms: float, to_ms: float) -> Array:
 ## or wav in it (together.gd song_seam). The act's args {track: sha256} are the
 ## holder's own, made at the start from that file.
 func together_songs_dir() -> String:
-	return "user://songs/"
+	return preload("res://scripts/logic/journal/song_store.gd").DIR
 
 func match_view(now_ms: int) -> Variant:
 	var r: Object = ring()

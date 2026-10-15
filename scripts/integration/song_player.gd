@@ -1,13 +1,10 @@
 extends RefCounted
-## THE SONG'S ONE PLAYER (step B11 slice 4; lane ws2). One AudioStreamPlayer on
-## the engine's own bus ("Master"), made at the first play and put under the
-## tree's root; the track is the bytes the phone holds (its own file, or the
-## pieces that travelled), built into a stream the way the first prototype's
-## track_store.gd stream_for does (:214-243): mp3 from its buffer, ogg from its
-## buffer, wav not playable (Godot 4.7 has no buffer loader for it: null, said).
-## The holder (together.gd) asks: length_ms(name, bytes) -> ms or null,
-## load_track(name, bytes) -> bool, play_from(ms) -> bool, stop(), playing(),
-## set_pitch(rate), close(). A test hands in a stand-in with the same names.
+## THE SONG'S ONE PLAYER. The core song store owns runtime audio decoding,
+## including WAV received in chunks. This shell owns only playback on Master.
+## Together asks length_ms, load_track, play_from, stop, playing, set_pitch,
+## close; a test may hand in a player with those same methods.
+
+const Songs = preload("res://scripts/logic/journal/song_store.gd")
 
 const BUS: String = "Master"
 
@@ -16,16 +13,7 @@ var _stream: AudioStream = null
 
 
 static func stream_of(name: String, bytes: PackedByteArray) -> AudioStream:
-	if bytes.is_empty():
-		return null
-	match name.get_extension().to_lower():
-		"mp3":
-			var m := AudioStreamMP3.new()
-			m.data = bytes
-			return m
-		"ogg":
-			return AudioStreamOggVorbis.load_from_buffer(bytes)
-	return null
+	return Songs.stream_of(name, bytes)
 
 
 ## The track's length in ms; null when this phone cannot play that file.

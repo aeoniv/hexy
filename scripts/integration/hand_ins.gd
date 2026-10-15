@@ -48,6 +48,7 @@ extends RefCounted
 ##   Wmn.config_peek (mesh)               HexyConfig.peek (shell)  HexyConfig.peek()
 ##   MeshPeer.plugin (mesh)               IxMesh (native)          (B6) mesh_peer.gd looked the singleton up behind an adapter
 ##   IxVoiceAdapter.native (senses)       IxVoice (native)         (pv1) the adapter looked the singleton up itself
+##   SongStore.native (journal)          IxCap (native)           (sp1) chosen audio documents
 ##   IxBodyAdapter.native (senses)        IxBody (native)          (pv1) the adapter looked the singleton up itself
 ##   MotionSeam.sample_source (senses)    IxMnn.keep_sensors (native) (B13s2) new: off screen the engine reads nothing
 ##   MotionSeam.off_screen (senses)       the activity's pause (shell) (B13s2) new: set by screen() below
@@ -296,8 +297,12 @@ static func wire_config(cfg: Object) -> void:
 ## Kept in its own block; no capture caller is wired in this slice.
 const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
 
+const SongStoreScript = preload("res://scripts/logic/journal/song_store.gd")
+
 static func wire_camera() -> void:
-	IxCapAdapterScript.native = ixcap()
+	var cap: Object = ixcap()
+	IxCapAdapterScript.native = cap
+	SongStoreScript.native = cap
 
 static func ixcap() -> Object:
 	if not Engine.has_singleton("IxCap"):
