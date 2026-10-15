@@ -102,8 +102,9 @@ func _two_phone_act(scratch: String) -> void:
 		"two real mesh clocks agree on the smaller-id epoch and aligned bias within the stated error bound")
 	var a_gathering: Dictionary = phones[0].gathering()
 	var b_gathering: Dictionary = phones[1].gathering()
-	check(a_gathering.gathered and b_gathering.gathered and a_gathering.count == 2 and b_gathering.count == 2,
-		"two real mesh phones gather together")
+	check(not a_gathering.gathered and not b_gathering.gathered
+		and a_gathering.count == 2 and b_gathering.count == 2,
+		"two real mesh clocks are ready while the company gathering stays closed")
 	air.use_phone(0, 30000)
 	var answer: Dictionary = holds[0].start("rhythm")
 	check(bool(answer.get("ok", false)) and not String(answer.get("act", "")).is_empty()
@@ -192,8 +193,8 @@ func _pair_return(air, phones: Array, holds: Array, departing: int, leave_at: in
 		"returned pair shares its epoch and aligned bias within the clock bound")
 	for i in range(2):
 		air.use_phone(i, end_at)
-		check(phones[i].gathering().gathered and phones[i].gathering().count == 2,
-			"returned partner restores a two-phone gathering")
+		check(not phones[i].gathering().gathered and phones[i].gathering().count == 2,
+			"returned partner restores the pair clock without a company gathering")
 
 
 func _controls() -> void:
