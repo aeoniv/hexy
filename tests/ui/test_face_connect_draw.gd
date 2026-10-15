@@ -97,6 +97,8 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
 	tk.merge(extra, true)
+	if extra.get("heading") is float or extra.get("heading") is int:
+		tk["radar_facing"] = {"deg": extra.heading, "accuracy_level": 3}
 	m.update(tk, 0)
 	m.turn_until_ms = 0
 	m.go(5, 0)

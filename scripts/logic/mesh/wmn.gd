@@ -26,11 +26,11 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## and every two-second heartbeat, to three hops: its name ("who"), its figure
 ## (six lines: byte 0 of the wire word, the body's six bits and six levels
 ## beside it), the way its phone points (one of 8 wedges, "w", only once a
-## caller set it) and the names of the skills it can teach ("sk"). NEVER its
+## caller set it), measured facing ("hd", "ha": degrees and Android accuracy),
+## and the names of the skills it can teach ("sk"). NEVER its
 ## birth figure: nothing here takes one, and _hello_keys() is the whole list of
-## what a figure may carry (tests/mesh/test_mesh_line.gd holds it). The exact
-## heading still rides only the bio pulse, at one hop: a fact about a body in
-## a room stops in that room.
+## what a figure may carry (tests/mesh/test_mesh_line.gd holds it). Facing also
+## rides the bio pulse, whose other body readings stay at one hop.
 ##
 ## ON LINKING (the hooks, not connected here): `linked(id)` when a Hexy is
 ## linked to this phone directly; send_history(to, items) and
@@ -216,6 +216,7 @@ var _own_stage := -1
 ## (B6) The way this phone points, one of 8 wedges (0 = north, clockwise), or
 ## -1 while no compass said; and the names of the skills it can teach.
 var _own_wedge := -1
+var _own_facing: Dictionary = {}
 var _own_skills: Array = []
 ## (cl2) the 8-hex prefixes of the Hexys I have met: carried in my figure, so the other side meets me at once.
 var _own_met: Array = []
@@ -596,6 +597,7 @@ func _take_figure(src: String, bits: int, payload: Dictionary) -> void:
 	else:
 		_peer_caps.erase(src)
 	_peer_hello[src] = hello_of(payload)
+	_peer_hello[src]["facing_at_ms"] = now_ms()
 	_relate_peer(src)
 	_publish_room()
 	if not msg_body.is_empty():
@@ -1053,6 +1055,21 @@ func set_own_wedge(wedge: int) -> void:
 	_own_wedge = wedge if wedge >= 0 and wedge < 8 else -1
 
 
+## Facing is a measurement about this phone, never a bearing to it.
+func set_own_facing(reading: Dictionary) -> void:
+	_own_facing = facing_of(reading.get("deg"), reading.get("accuracy_level"))
+
+
+static func facing_of(deg: Variant, accuracy: Variant) -> Dictionary:
+	if not (deg is float or deg is int) or not is_finite(float(deg)):
+		return {}
+	if not (accuracy is int or accuracy is float) or not is_finite(float(accuracy)):
+		return {}
+	if float(accuracy) != floorf(float(accuracy)) or int(accuracy) < 1 or int(accuracy) > 3:
+		return {}
+	return {"deg": fposmod(float(deg), 360.0), "accuracy_level": int(accuracy), "accuracy_deg": null}
+
+
 ## The names of the skills this Hexy can teach (names only, never a record).
 func set_own_met(ids: Array) -> void:
 	var out: Array = []
@@ -1077,11 +1094,11 @@ func own_skills() -> Array:
 
 
 ## Every key a figure may carry: the original's figure, the Body beside it,
-## the activity capabilities, and (B6) the wedge and the skill names. Nothing
+## the activity capabilities, the wedge, measured facing and the skill names. Nothing
 ## else goes on the wire with a figure; a birth figure has no key here.
 static func _hello_keys() -> PackedStringArray:
 	return PackedStringArray(["moving", "body", "body_moving", "throws", "when", "who",
-		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt"])
+		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt", "hd", "ha"])
 
 
 func _put_hello(payload: Dictionary) -> void:
@@ -1089,6 +1106,9 @@ func _put_hello(payload: Dictionary) -> void:
 		payload["who"] = _who
 	if _own_wedge >= 0:
 		payload["w"] = _own_wedge
+	if not _own_facing.is_empty():
+		payload["hd"] = _own_facing.deg
+		payload["ha"] = _own_facing.accuracy_level
 	if not _own_skills.is_empty():
 		payload["sk"] = _own_skills.duplicate()
 	if not _own_met.is_empty():
@@ -1105,6 +1125,7 @@ static func hello_of(payload: Dictionary) -> Dictionary:
 			if mt.size() < 8:
 				mt.append(String(i).left(8))
 	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge, "met": mt,
+		"facing": facing_of(payload.get("hd"), payload.get("ha")),
 		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else [])}
 
 
@@ -1142,6 +1163,8 @@ func hexys() -> Array:
 			"name": _who if me else String(hello.get("name", IdentityScript.short_name(id))),
 			"figure": _own_figure() if me else (int(room.peers[id]["bits"]) if room.has(id) else -1),
 			"wedge": _own_wedge if me else int(hello.get("wedge", -1)),
+			"facing": _own_facing.duplicate() if me else (hello.get("facing", {}) if now - int(hello.get("facing_at_ms", -5001)) <= 5000 else {}),
+			"last_seen_ms": now if me else heard.get(id),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,
 			"met_me": (not me) and (hello.get("met", []) as Array).has(fabric.fabric_id.left(8)),

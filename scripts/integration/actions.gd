@@ -2342,11 +2342,16 @@ func peer_histories_view() -> Variant:
 	peer_histories.flush()
 	return v
 
-func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
+## The facing reading is shared by the radar and the existing mesh advert.
+func radar_facing() -> Dictionary:
+	return place.facing() if place != null and place.has_method("facing") else {}
+
+
+func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 	var r: Object = ring()
-	var compass_now: Dictionary = compass(now_ms)
-	var heading: Variant = state.get("heading_rad")
-	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(float(heading)) if compass_now.has("value") and heading != null else -1)
+	var facing: Dictionary = radar_facing()
+	r.mesh.set_facing(facing)
+	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(deg_to_rad(float(facing.deg))) if facing.has("deg") else -1)
 	var names: Array = []
 	for rec: Dictionary in skill_store.records:
 		if skill_exchange == null or bool(skill_exchange.row_state(rec).available):
@@ -2364,6 +2369,7 @@ func _wire_mesh_tick(state: Dictionary, now_ms: int) -> void:
 
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
+	out["radar_facing"] = radar_facing()
 	# (ad2) The add-on share hears this ring's mesh; its lines and offers are the key `addon_share`.
 	var rr: Object = ring()
 	if rr != null and rr.get("addon_host") != null and rr.addon_host.share != null:

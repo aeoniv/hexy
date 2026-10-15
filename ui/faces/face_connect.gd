@@ -11,11 +11,12 @@ const ConnectSpine = preload("res://scripts/logic/floor/spine.gd")
 ##                 centre out (78 units at 1); no source, no fill
 ##   rim           eight arcs, one per wedge; the heading's bump lights them
 ##                 (absent without a heading); the bump's wedge says the heading
-##   marks         one per Hexy near at its wedge, on ROOM (57) at 1 hop, FAR (76)
+##   marks         one per Hexy near in a fixed slot, on ROOM (57) at 1 hop, FAR (76)
 ##                 at 2 or 3 (radar_draw.ring_of; TOUCH only when the link says so)
 ##                 (hollow when it sent none); light by how lately it was heard;
 ##                 a relayed one is soft, has an arc over its wedge and a line
 ##                 to the Hexy it is heard through; touch = take it as the other
+##   facing        this phone's measured heading as a needle; a peer's as a short tick
 ##   links         the pairs that claim each other; a gathering lights its room
 ##   creature      (cl1) the original tensegrity over the centre, drawn by the cube (no glyph)
 ##   sweep         (cut1) with no Hexy near, one hair turning from the centre to the rim
@@ -44,6 +45,10 @@ const SECTOR_UNITS: float = Radar.SECTOR_UNITS
 const RIM_UNITS: float = Radar.RIM_UNITS
 const MARK_UNITS: float = Radar.MARK_UNITS
 const HIT_UNITS: float = Radar.HIT_UNITS
+
+var _drawn_heading: Variant = null
+var _drawn_blips: Dictionary = {}
+var _needle: Variant = null
 
 
 ## (cut1 fix, build 505) The radar is the resting face: a drag on it is always the
@@ -119,6 +124,7 @@ func shell_cell(k: int) -> Vector2:
 
 
 func build(v: Dictionary) -> void:
+	_needle = null
 	if side() < 1.0:
 		return
 	var c: Vector2 = _ctr()
@@ -153,6 +159,10 @@ func build(v: Dictionary) -> void:
 	if shell is Dictionary:
 		_shell(v, shell)
 		return
+	var facing: Dictionary = v.get("facing", {})
+	if facing.get("deg") is float or facing.get("deg") is int:
+		_needle = float(facing.deg)
+		Radar.needle(self, float(_needle))
 	# The marks of the Hexys near, then what joins them.
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
@@ -213,12 +223,46 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
 	Radar.mark(self, p, light, bool(mk["hollow"]))
+	Radar.facing_tick(self, p, mk.get("facing"), light)
 	if bool(mk.get("wish", false)):
 		_wish_hex(p + (_ctr() - p).normalized() * px(13.0), true)
 	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
 	if mk.get("figure") is int:
 		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
-	hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
+	if bool(mk.get("touchable", true)):
+		hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
+
+
+## Proof follows the canvas draw, never just the model tick. The log keeps the
+## last printed heading so small turns accumulate to the ten-degree boundary.
+func _draw() -> void:
+	super._draw()
+	if not OS.is_debug_build():
+		return
+	if _needle == null:
+		_drawn_heading = null
+	elif _drawn_heading == null or absf(wrapf(float(_needle) - float(_drawn_heading), -180.0, 180.0)) >= 10.0:
+		print("hexy proof: radar_heading %.1f acc=none" % float(_needle))
+		print("hexy drawn: needle %.1f" % float(_needle))
+		_drawn_heading = _needle
+	# Opening a card hides the radar; it says nothing about the real link age.
+	if view.get("shell") is Dictionary:
+		return
+	var current: Dictionary = {}
+	for mk: Dictionary in view.get("marks", []):
+		if not (mk.get("age_ms") is int) or not mk.has("slot"):
+			continue
+		var id: String = String(mk.id)
+		var row: Dictionary = {"slot": mk.slot, "level": mk.level, "seen": mk.last_seen_ms}
+		current[id] = row
+		var old: Dictionary = _drawn_blips.get(id, {})
+		if old.get("slot") != row.slot or old.get("level") != row.level:
+			print("hexy proof: radar_blip %s slot=%d level=%s age_ms=%d" % [id.left(8), row.slot, row.level, mk.age_ms])
+	for id: String in _drawn_blips:
+		if not current.has(id):
+			var row: Dictionary = _drawn_blips[id]
+			print("hexy proof: radar_blip %s slot=%d level=gone age_ms=%d" % [id.left(8), row.slot, maxi(0, int(view.get("now_ms", 0)) - int(row.seen))])
+	_drawn_blips = current
 
 
 ## A gathering: the room is lit, the Hexys in it joined to each other and to me, each ringed.
@@ -309,7 +353,7 @@ func blip_at(v: Dictionary, mk: Dictionary) -> Vector2:
 	var geo: Dictionary = v.get("radar_geo", {})
 	var g: Variant = (geo.get("marks", {}) as Dictionary).get(String(mk["id"]))
 	if not (g is Dictionary):
-		return Radar.mark_at(self, int(mk["hops"]), float(mk["angle"]))
+		return Radar.mark_at(self, int(mk.get("slot_hops", mk["hops"])), float(mk["angle"]))
 	var r: float = side() / 2.0 * float(geo.get("field", 0.9)) * float(g["frac"])
 	var a: float = deg_to_rad(float(g["angle"]) - 90.0)
 	return _ctr() + Vector2(cos(a), sin(a)) * r

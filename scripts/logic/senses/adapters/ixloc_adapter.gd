@@ -97,6 +97,7 @@ var last_fix: Dictionary = {}
 var last_heading_deg := NAN
 var last_declination_deg := 0.0
 var last_heading_accuracy := -1
+var _heading_at_ns: int = -1
 var last_pose := ""
 var sig_prints: Dictionary = {}
 
@@ -228,11 +229,28 @@ func disarm() -> void:
 	_call("stop", [])
 	_disconnect_signals()
 	_armed = false
+	last_heading_deg = NAN
+	last_heading_accuracy = -1
+	_heading_at_ns = -1
 	print(LOG_KEY, " disarm ok=true calls=stop")
 
 
 func is_armed() -> bool:
 	return _armed
+
+
+## The radar reads IxLoc directly, without the brain's compass smoothing.
+## Accuracy is Android's category, not an angular error: never invent degrees.
+## The plugin repeats a stationary heading each second; silence expires it.
+func facing() -> Dictionary:
+	if not _armed or not place_consent() or not is_finite(last_heading_deg):
+		return {}
+	if last_heading_accuracy < 1 or last_heading_accuracy > 3 or _heading_at_ns < 0:
+		return {}
+	var age_ns: int = _clock_ns() - _heading_at_ns
+	if age_ns < 0 or age_ns > 3_000_000_000:
+		return {}
+	return {"deg": fposmod(last_heading_deg, 360.0), "accuracy_level": last_heading_accuracy, "accuracy_deg": null}
 
 
 # ── the fix ──────────────────────────────────────────────────────────────────
@@ -345,6 +363,7 @@ func _on_location_changed(lat: float, lon: float, acc: float) -> void:
 func _on_heading_changed(deg: float) -> void:
 	_sig_once("heading_changed")
 	last_heading_deg = deg
+	_heading_at_ns = _clock_ns()
 	heading.emit(deg)
 
 

@@ -142,7 +142,7 @@ func _test_actions() -> void:
 	m2.update(_tick({"peers": [_peer("a", 0, 1), _peer("b", 1, 1)]}), 200)
 	m2.face_tap({"do": "me"}, 300)
 	check(_said(m2, 300) == "Hexy · 2 near", "05 centre tap: how many are near")
-	m2.update(_tick({"peers": [_peer("a", 0, 1)], "heading": 90.0}), 400)
+	m2.update(_tick({"peers": [_peer("a", 0, 1)], "radar_facing": {"deg": 90.0, "accuracy_level": 3}}), 400)
 	m2.face_tap({"do": "heading"}, 500)
 	check(_said(m2, 500).contains("heading 90"), "05 the bump says the heading (%s)" % _said(m2, 500))
 
@@ -259,7 +259,7 @@ func _test_sectors_bump_links() -> void:
 	check(Connect.mutual_links(null, shown, "me").is_empty(), "no links: none")
 	# The room: the gathering's members that are drawn.
 	var m = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 3, 1)], "nodes": [{"id": "me", "me": true}, {"id": "p1"}, {"id": "p2"}],
-		"links": [["me", "p1"], ["me", "p2"], ["p1", "p2"]], "radar": [0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "heading": 45.0,
+		"links": [["me", "p1"], ["me", "p2"], ["p1", "p2"]], "radar": [0.2, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0], "radar_facing": {"deg": 45.0, "accuracy_level": 3},
 		"gathering": {"gathered": true, "who": ["me", "p1", "p2", "zz"], "count": 3, "since_ms": 5, "figure": 9, "clock_base": "engine_ticks", "clock_id": "me"}})
 	var v: Dictionary = m.face_view(5)
 	check(v["room"] == {"gathered": true, "who": ["p1", "p2"]} and v["links"] == [["p1", "p2"]] and v["sectors"][7] == 1.0 and v["heading_wedge"] == 1,
