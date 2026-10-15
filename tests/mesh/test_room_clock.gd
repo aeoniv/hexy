@@ -5,6 +5,7 @@ const Air = preload("res://tests/mesh/support/clock_air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
 const Msg = preload("res://scripts/logic/floor/msg.gd")
+const Together = preload("res://scripts/integration/together.gd")
 # The wall is sampled inside a deliberately slow pair of tick reads.
 class BracketClock extends Clock:
 	func wall_ms() -> int:
@@ -12,6 +13,11 @@ class BracketClock extends Clock:
 		var wall: int = super.wall_ms()
 		advance_us(1250)
 		return wall
+
+
+class ActHost extends RefCounted:
+	func together_cadence() -> float:
+		return 100.0
 
 
 var failures: int = 0
@@ -40,15 +46,64 @@ func _initialize() -> void:
 	check(baseline.offsets == shifted.offsets, "shifting every clock by 20 hours leaves every offset unchanged")
 	_observer_controls()
 	_jump_controls()
+	_two_phone_act(scratch)
 	Keys.release(scratch)
 	Clock.use(null)
 	check(checks >= 35, "all clock sections executed")
 	quit(1 if failures else 0)
 
 
+func _two_phone_act(scratch: String) -> void:
+	var air = Air.new()
+	air.auto = false
+	var phones: Array = []
+	for i in range(2):
+		air.use_phone(i, 0)
+		var mesh = MeshScript.new()
+		mesh.link = air.link()
+		mesh.key = Keys.key(i)
+		check(mesh.start("pair%d" % i).ok, "a pair phone starts with its signing key")
+		phones.append(mesh)
+	for at in range(0, 30001, 100):
+		_tick(air, phones, at)
+	var a_clock: Dictionary = phones[0].room_time()
+	var b_clock: Dictionary = phones[1].room_time()
+	var bound: float = maxf(float(a_clock.get("error_bound_ms", 0.0)), float(b_clock.get("error_bound_ms", 0.0)))
+	var a_id: String = String(phones[0].my_id())
+	var b_id: String = String(phones[1].my_id())
+	var expected_epoch: String = a_id if a_id < b_id else b_id
+	var a_bias: float = float(phones[0].wmn.room_clock.advertisement().get("bias_ms", 0.0))
+	var b_bias: float = float(phones[1].wmn.room_clock.advertisement().get("bias_ms", 0.0))
+	var aligned_bias_error: float = absf((float(air.local_ms(0, 30000)) + a_bias)
+		- (float(air.local_ms(1, 30000)) + b_bias))
+	check(a_clock.ready and b_clock.ready and a_clock.epoch == b_clock.epoch
+		and a_clock.epoch == expected_epoch
+		and aligned_bias_error <= bound
+		and absf(float(a_clock.instant_ms) - float(b_clock.instant_ms)) <= bound,
+		"two real mesh clocks agree on the smaller-id epoch and aligned bias within the stated error bound")
+	var a_gathering: Dictionary = phones[0].gathering()
+	var b_gathering: Dictionary = phones[1].gathering()
+	check(a_gathering.gathered and b_gathering.gathered and a_gathering.count == 2 and b_gathering.count == 2,
+		"two real mesh phones gather together")
+	var hold := Together.new(phones[0], scratch.path_join("pair.allies.json"), ActHost.new())
+	var answer: Dictionary = hold.start("rhythm")
+	check(bool(answer.get("ok", false)) and not String(answer.get("act", "")).is_empty(),
+		"two clocked phones start rhythm through Together and ActSession")
+	hold.close()
+	for phone in phones:
+		phone.stop()
+	for radio in air._links:
+		radio.air = null
+	air._links.clear()
+
+
 func _controls() -> void:
 	var c = RoomClock.new()
 	c.reset("a")
+	c.discipline(["a"], 0)
+	var alone: Dictionary = c.status(0)
+	check(not alone.ready and alone.epoch == "" and alone.instant_ms == null,
+		"one member alone never establishes a ready room clock")
 	c.beacon(0, ["b"])
 	check(not c.receive("b", {"s": 36000000, "e": {}}, 10) and c.offset("b", 10).is_empty(),
 		"missing echo has no offset, even with a ten-hour clock gap")

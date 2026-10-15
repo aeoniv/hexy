@@ -1,5 +1,6 @@
 extends SceneTree
 const R = preload("res://scripts/logic/mesh/room.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 var failures: int = 0
 
 func check(ok: bool, what: String) -> void:
@@ -8,6 +9,17 @@ func check(ok: bool, what: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + what)
 
 func _initialize() -> void:
+	var pair_nodes: Array = [{"id": "a", "me": true}, {"id": "b", "direct": true}]
+	var pair_links: Array = [["a", "b"]]
+	var pair: Dictionary = R.gather(pair_nodes, pair_links, "a", 0)
+	check(not pair.gathered and pair.count == 2, "two direct phones wait through the gather hold")
+	pair = R.gather(pair_nodes, pair_links, "a", R.GATHER_HOLD_MS, pair)
+	check(pair.gathered and pair.count == Spine.ROOM_MIN_MEMBERS and pair.who == ["a", "b"],
+		"two direct phones gather after the hold")
+	var alone: Dictionary = R.gather([{"id": "a", "me": true}], [], "a", 0)
+	for at in range(1, 5):
+		alone = R.gather([{"id": "a", "me": true}], [], "a", at * R.GATHER_HOLD_MS, alone)
+	check(not alone.gathered and alone.count == 1, "one phone never gathers")
 	var nodes: Array = [{"id": "a", "me": true, "figure": 63},
 		{"id": "b", "direct": true, "figure": 3}, {"id": "c", "direct": true, "figure": 1},
 		{"id": "d", "direct": false, "figure": 63}]
