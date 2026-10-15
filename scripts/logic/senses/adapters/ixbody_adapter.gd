@@ -80,7 +80,7 @@ extends PluginAdapter
 ## and it is an ORDER, not a set: the first shut gate is the one named.
 ##
 ## (port pv1) RECONCILED WITH THE PLUGIN THE PORT NOW BUILDS
-## (android_plugin/ixbody, `ixbody/3`):
+## (android_plugin/ixbody, `ixbody/4`):
 ##   - THE POINTER IS HANDED IN. The shell runs the version handshake and sets
 ##     [native] (scripts/integration/hand_ins.gd, `IxBodyAdapter.native`), as
 ##     it hands IxVoiceAdapter and MeshPeer theirs; this file never asks the
@@ -113,7 +113,7 @@ const SINGLETON := "IxBody"
 ## The version string `scripts/core/senses.gd` was written against. Same
 ## constant, one source: a seam that disagreed with the organ would be two
 ## contracts for one aar.
-const REQUIRES := "ixbody/3"
+const REQUIRES := "ixbody/4"
 const TAG := "hexy_senses.body"
 const REAL := "mediapipe"
 const MOCK := "none"
@@ -206,7 +206,7 @@ const METHODS := {
 	"pose_stats": 0,
 	"process_video": 1,
 	"video_running": 0,
-	# (pv1) the finder's frame feed, in ixbody/3's Kotlin and missing here.
+	# (pv1) the finder's frame feed, in ixbody/4's Kotlin and missing here.
 	"frame_tap": 1,
 }
 
@@ -358,7 +358,7 @@ func vision_consent() -> bool:
 ## answers, so a caller never has to tell "it said no" from "it was not asked".
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixbody: refused an unknown method '%s' — ixbody/3 has no such door" % method)
+		push_error("ixbody: refused an unknown method '%s' — ixbody/4 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixbody: '%s' takes %d argument(s), got %d"

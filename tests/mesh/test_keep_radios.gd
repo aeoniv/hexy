@@ -2,7 +2,7 @@ extends SceneTree
 ## (B13 slice 2) THE MESH STAYS UNDER THE KEEP SERVICE: MeshPeer.keep_radios is
 ## the one new door (IxMesh.keep_radios), asked nothing with no plugin; the
 ## Kotlin pause teardown is never armed while the radios are kept, an armed one
-## is cancelled, a release while away arms the usual grace; ixmesh/5 is the
+## is cancelled, a release while away arms the usual grace; ixmesh/6 is the
 ## version on all three sides; the two plugins name none of each other's classes.
 
 const MeshPeer = preload("res://scripts/logic/mesh/mesh_peer.gd")
@@ -36,8 +36,8 @@ func _initialize() -> void:
 		"keeping cancels an armed teardown; a release while away arms the grace")
 	check(kt.contains("PAUSE_GRACE_MS = 60_000L"), "the grace is unchanged when the service does not run")
 	var version: String = FileAccess.get_file_as_string("res://addons/ixmesh/bin/VERSION").strip_edges()
-	check(kt.contains("const val PLUGIN_VERSION = \"ixmesh/5\"") and version == "ixmesh/5" and MeshPeer.REQUIRES == "ixmesh/5",
-		"ixmesh/5 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
+	check(kt.contains("const val PLUGIN_VERSION = \"ixmesh/6\"") and version == "ixmesh/6" and MeshPeer.REQUIRES == "ixmesh/6",
+		"ixmesh/6 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
 	check(not kt.contains("com.ix64.hexy.mnn") and not kt.contains("HexyKeepService"), "the mesh plugin names no class of ixmnn")
 	var d := DirAccess.open(MNN_DIR)
 	var mnn_names_mesh: bool = false

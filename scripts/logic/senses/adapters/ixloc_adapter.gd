@@ -9,11 +9,11 @@ extends PluginAdapter
 ## [fix], which is public so a test (or a replayed bag) can feed it directly.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixloc/.../IxLoc.kt`,
-## `PLUGIN_VERSION = "ixloc/3"`):
+## `PLUGIN_VERSION = "ixloc/4"`):
 ##
 ##   methods  plugin_version, available, has_permission, open_settings, start,
 ##            set_mode(high), high_accuracy, stop,
-##            tz_offset_s(tz, y, mo, d, h, mi) (ixloc/3: the time-zone rules)
+##            tz_offset_s(tz, y, mo, d, h, mi) (ixloc/4: the time-zone rules)
 ##   signals  location_changed(lat, lon, acc), heading_changed(deg),
 ##            declination_changed(deg), heading_accuracy_changed(level),
 ##            pose_changed(pose, tilt_deg)
@@ -37,7 +37,7 @@ extends PluginAdapter
 ## visited, and never leaves the phone.
 
 const SINGLETON := "IxLoc"
-const REQUIRES := "ixloc/3"
+const REQUIRES := "ixloc/4"
 const TAG := "hexy_senses.place"
 const REAL := "fused-location"
 const MOCK := "none"
@@ -137,7 +137,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixloc: refused an unknown method '%s' — ixloc/3 has no such door" % method)
+		push_error("ixloc: refused an unknown method '%s' — ixloc/4 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixloc: '%s' takes %d argument(s), got %d"
@@ -163,7 +163,7 @@ func _sig_once(kind: String, detail: String = "") -> void:
 	print(LOG_KEY, " sig ", kind, "" if detail == "" else " " + detail)
 
 
-# ── the time-zone rules (ixloc/3) ────────────────────────────────────────────
+# ── the time-zone rules (ixloc/4) ────────────────────────────────────────────
 
 ## The UTC offset in seconds east of a time zone (IANA name) at a civil moment,
 ## from the phone's own rules (daylight saving and old rule changes included),

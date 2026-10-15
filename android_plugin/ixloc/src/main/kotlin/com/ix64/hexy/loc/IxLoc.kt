@@ -27,6 +27,7 @@ import org.godotengine.godot.Godot
 import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.cos
@@ -47,7 +48,7 @@ import kotlin.math.sin
  * `./gradlew exportAllAars` copies this string into addons/ixloc/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixloc/3"
+const val PLUGIN_VERSION = "ixloc/4"
 
 /**
  * Where the owner's *body* is, and which way it is facing, for
@@ -103,6 +104,18 @@ const val PLUGIN_VERSION = "ixloc/3"
  * Android's settings, where a denied permission is given back.
  */
 class IxLoc(godot: Godot) : GodotPlugin(godot) {
+	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
+	private var destroyed = false
+
+	/** A queued sensor callback can outlive Godot's signal registration. */
+	private fun safeEmit(name: String, vararg args: Any) {
+		if (destroyed) return
+		try {
+			emitSignal(name, *args)
+		} catch (e: IllegalArgumentException) {
+			if (failedSignals.add(name)) Log.w(TAG, "signal $name is not registered", e)
+		}
+	}
 
 	private var client: FusedLocationProviderClient? = null
 	private var pendingStart = false
@@ -405,6 +418,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		client = LocationServices.getFusedLocationProviderClient(activity)
 		val request = buildRequest()
 		runOnUiThread {
+			if (!running || destroyed) return@runOnUiThread
 			try {
 				client?.requestLocationUpdates(request, callback, Looper.getMainLooper())
 					?.addOnFailureListener { Log.w(TAG, "requestLocationUpdates failed", it) }
@@ -418,6 +432,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 				// it is at least as good as the gate downstream, and a coarser
 				// one is logged and dropped.
 				client?.lastLocation?.addOnSuccessListener { last ->
+					if (!running || destroyed) return@addOnSuccessListener
 					if (last == null) return@addOnSuccessListener
 					if (last.accuracy <= PLACEABLE_ACC_M) {
 						publish(last)
@@ -486,8 +501,8 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 	override fun onMainPause() {
 		if (running) {
 			Log.i(TAG, "pause — dropping location updates until resume")
-			client?.removeLocationUpdates(callback)
 			running = false
+			client?.removeLocationUpdates(callback)
 			resumeUpdates = true
 		}
 		stopHeading()
@@ -500,6 +515,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 	 * and on Godot's restart-in-place path, a second one alongside it.
 	 */
 	override fun onMainDestroy() {
+		destroyed = true
 		stop()
 		resumeUpdates = false
 		client = null
@@ -509,8 +525,8 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 
 	@UsedByGodot
 	fun stop() {
-		client?.removeLocationUpdates(callback)
 		running = false
+		client?.removeLocationUpdates(callback)
 		pendingStart = false
 		// An explicit stop is a decision, not an interruption: a later resume must
 		// not undo it.
@@ -522,7 +538,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		Log.i(TAG, "fix acc=${location.accuracy}m " +
 			"placeable=${location.accuracy <= PLACEABLE_ACC_M} " +
 			"mode=" + (if (highAccuracy) "high" else "balanced"))
-		emitSignal(
+		safeEmit(
 			"location_changed",
 			location.latitude, location.longitude, location.accuracy.toDouble()
 		)
@@ -571,7 +587,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		Log.i(TAG, String.format(java.util.Locale.US,
 			"declination: %+.2f deg east at %.5f,%.5f alt=%.0fm — heading is now TRUE north",
 			next, location.latitude, location.longitude, location.altitude))
-		emitSignal("declination_changed", next)
+		safeEmit("declination_changed", next)
 		// The dial is pointing somewhere else now and no sensor sample is owed —
 		// a phone lying still would otherwise keep the old caption forever.
 		val h = heading
@@ -584,6 +600,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 
 	private val callback = object : LocationCallback() {
 		override fun onLocationResult(result: LocationResult) {
+			if (!running || destroyed) return
 			val last = result.lastLocation ?: return
 			publish(last)
 		}
@@ -665,8 +682,8 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 
 	private fun stopHeading() {
 		if (!headingRunning) return
-		sensors?.unregisterListener(headingListener)
 		headingRunning = false
+		sensors?.unregisterListener(headingListener)
 		Log.i(TAG, "heading: listener unregistered (samples stop until resume)")
 	}
 
@@ -702,10 +719,10 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 				java.util.Locale.US, "%.1f magnetic", h)) +
 			" declination=" + (if (hasDeclination) String.format(
 				java.util.Locale.US, "%+.2f", declination) else "none"))
-		if (pose.isNotEmpty()) emitSignal("pose_changed", pose, lastPoseTilt)
-		if (lastAccuracy != Int.MIN_VALUE) emitSignal("heading_accuracy_changed", lastAccuracy)
-		if (hasDeclination) emitSignal("declination_changed", declination)
-		if (h != null) emitSignal("heading_changed", h)
+		if (pose.isNotEmpty()) safeEmit("pose_changed", pose, lastPoseTilt)
+		if (lastAccuracy != Int.MIN_VALUE) safeEmit("heading_accuracy_changed", lastAccuracy)
+		if (hasDeclination) safeEmit("declination_changed", declination)
+		if (h != null) safeEmit("heading_changed", h)
 		// Whatever the gate remembers is about a listener that is gone. Forget it,
 		// so the next sample is news again.
 		lastSentHeading = Double.NaN
@@ -797,6 +814,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		 * line in logcat explaining itself.
 		 */
 		override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) {
+			if (!headingRunning || destroyed) return
 			// Against the sensor we actually registered, not a hardcoded type. The
 			// fallback path registers TYPE_GEOMAGNETIC_ROTATION_VECTOR, and a
 			// hardcoded TYPE_ROTATION_VECTOR here would have silently dropped every
@@ -812,10 +830,11 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 				else -> "unknown($accuracy)"
 			}
 			Log.i(TAG, "heading accuracy: $name ($accuracy)")
-			emitSignal("heading_accuracy_changed", accuracy)
+			safeEmit("heading_accuracy_changed", accuracy)
 		}
 
 		override fun onSensorChanged(event: SensorEvent?) {
+			if (!headingRunning || destroyed) return
 			val e = event ?: return
 			if (e.sensor?.type != rotationSensor?.type) return
 			samplesSeen++
@@ -872,7 +891,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		pose = next
 		Log.i(TAG, String.format(java.util.Locale.US,
 			"pose=%s pitch=%.1f (screen tilted off horizontal)", next, tiltDeg))
-		emitSignal("pose_changed", next, tiltDeg)
+		safeEmit("pose_changed", next, tiltDeg)
 	}
 
 	/**
@@ -933,7 +952,7 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		// there is exactly one place it is applied and exactly one place it can be
 		// wrong — and a heading that arrived before the first fix does not have to
 		// be retracted when the declination lands.
-		emitSignal("heading_changed", next)
+		safeEmit("heading_changed", next)
 	}
 
 	/**
