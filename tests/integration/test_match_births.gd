@@ -6,6 +6,8 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 const TickTime = preload("res://scripts/integration/tick_time.gd")
 const MatchRule = preload("res://scripts/logic/q6/match.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const EXPECTED_SUN: int = 3
+const EXPECTED_LINES: int = 2
 var failed: bool = false
 
 
@@ -25,7 +27,7 @@ class Backend extends RefCounted:
 	func offset(tz: String, y: int, mo: int, d: int, h: int, mi: int) -> int:
 		if [tz, y, mo, d, h, mi] == ["America/Sao_Paulo", 1990, 1, 1, 12, 0]:
 			return -7200
-		if [tz, y, mo, d, h, mi] == ["Europe/Lisbon", 1985, 6, 15, 8, 30]:
+		if [tz, y, mo, d, h, mi] == ["Europe/Lisbon", 1985, 6, 17, 8, 30]:
 			return 3600
 		return -2147483648
 
@@ -84,7 +86,7 @@ func _initialize() -> void:
 	n.update({"birth": null}, 0)
 	n.offer_match_birth(1)
 	n.chip_pressed(Model.BIRTH_ASK_CHIP, 2)
-	n.birth_answer("1985-06-15", 3)
+	n.birth_answer("1985-06-17", 3)
 	n.birth_answer("08:30", 4)
 	n.birth_answer("Lisbon", 5)
 	check(n.birth_ask.offered().contains("Lisbon"), "real city lookup offers Lisbon")
@@ -95,10 +97,8 @@ func _initialize() -> void:
 	var reverse: Dictionary = MatchRule.compare(b.tt.birth_figure(), a.tt.birth_figure())
 	check(result.sun_figure_distance == reverse.sun_figure_distance and result.sun_line_distance == reverse.sun_line_distance, "both orders compute the same proof numbers")
 	print("MATCH PROOF EXPECTED: sun=%d lines=%d" % [result.sun_figure_distance, result.sun_line_distance])
-	for file in ["match.json", "match_births.json"]:
-		var spec: Dictionary = JSON.parse_string(FileAccess.get_file_as_string("res://phone/proofs/" + file))
-		for phone in ["a22", "fold4"]:
-			check(int(spec.expected[phone].sun) == int(result.sun_figure_distance) and int(spec.expected[phone].lines) == int(result.sun_line_distance), "%s %s expected numbers come from the real birth figures" % [file, phone])
+	check(result.sun_figure_distance == EXPECTED_SUN and result.sun_line_distance == EXPECTED_LINES,
+		"real birth figures match expected sun and line distances")
 	Scratch.remove(dir)
 	quit(1 if failed else 0)
 

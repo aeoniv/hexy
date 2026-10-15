@@ -433,9 +433,16 @@ func ensure_match() -> void:
 
 ## Match proof lines also reach observers of the same real send/hear path.
 signal match_proof(line: String)
+var _match_missing_logged: Dictionary = {}
 
 func _match_proof(act: String, peer: String, detail: String) -> void:
 	match_proof.emit(ProofScript.say(act, peer, detail))
+
+func _match_missing_proof(peer: String, missing: String) -> void:
+	if String(_match_missing_logged.get(peer, "")) == missing:
+		return
+	_match_missing_logged[peer] = missing
+	_match_proof("match_wait", peer, "birth_missing " + missing)
 
 func _match_send(items: Array) -> Dictionary:
 	var r: Object = ring()
@@ -457,7 +464,7 @@ func _match_tap(peer: String) -> Dictionary:
 	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
 	if not bool(answer.ok):
 		if String(answer.reason) == MatchWishScript.REASON_NO_FIGURE:
-			_match_proof("match_wait", peer, "birth_missing mine")
+			_match_missing_proof(peer, "mine")
 		return {"ok": false, "reason": String(answer.reason)}
 	var sent: Dictionary = _match_send(answer.send)
 	if not bool(sent.ok):
@@ -478,7 +485,9 @@ func _match_heard(peer: String, msg: Dictionary) -> void:
 	if bool(answer.ok):
 		var missing: String = String(match_view(Clock.the().ticks_ms()).get(peer, {}).get("missing", ""))
 		if missing != "" and String(msg.get("m", "")) in [MatchWishScript.KIND_WISH, MatchWishScript.KIND_MISSING]:
-			_match_proof("match_wait", peer, "birth_missing " + missing)
+			_match_missing_proof(peer, missing)
+		elif missing == "":
+			_match_missing_logged.erase(peer)
 	_match_send(answer.send)
 	if not (answer.kept as Dictionary).is_empty():
 		_match_proof("match_result", peer, "sun=%d lines=%d" % [int(answer.kept.sun_figure_distance), int(answer.kept.sun_line_distance)])
