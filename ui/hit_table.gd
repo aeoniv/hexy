@@ -81,7 +81,7 @@ static func lines_of(entries: Array, view: Vector2) -> PackedStringArray:
 ## key of the face in front ("" while no face is, e.g. the settings panel's own "out").
 static func collect(screen: Control, face_name: String) -> Array:
 	var out: Array = []
-	if screen.get("model") == null:
+	if screen.get("model") == null or screen.size.x < 1.0 or screen.size.y < 1.0:
 		return out
 	var model: Object = screen.get("model")
 	var st: int = int(model.get("state"))
@@ -124,7 +124,12 @@ static func collect(screen: Control, face_name: String) -> Array:
 						continue
 					out.append({"face": ANY, "handle": "chip_" + token(String(c.get("label", c.id)).to_lower()),
 						"at": chat.position + room.position + visible.get_center()})
-	return out
+	# A face drawn under floating chat cannot own the same tap. Use the
+	# rounded point the harness receives, just as the screen routes it.
+	return out.filter(func(e):
+		var at: Vector2 = e.at
+		var rounded: Vector2 = Vector2(snappedf(at.x / screen.size.x, 0.001), snappedf(at.y / screen.size.y, 0.001)) * screen.size
+		return e.face == ANY or not screen._over_chat(rounded))
 
 
 static func _face_hits(out: Array, face_name: String, hits: Variant, origin: Vector2, inner: Vector2, face: Control = null) -> void:

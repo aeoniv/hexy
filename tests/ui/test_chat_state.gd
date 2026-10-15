@@ -23,6 +23,7 @@ extends SceneTree
 const Model = preload("res://scripts/integration/screen_model.gd")
 const DialReadings = preload("res://scripts/logic/dials/readings.gd")
 const Screen = preload("res://ui/screen.gd")
+const HitTable = preload("res://ui/hit_table.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const TickTime = preload("res://scripts/integration/tick_time.gd")
 const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
@@ -708,11 +709,11 @@ func _together_bubbles() -> void:
 	m.send("hello you", 1300)
 	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "hello you"), "a typed line goes to the other phone")
 	check(backend.calls.filter(func(c): return c[0] == "prompt").size() == asks_before, "Hexy's model is not asked")
-	# (mc1 fix) While the chat runs, the birth ask waits: the line goes to the chat.
+	# A pending local birth question keeps its answers even if peer chat reopens.
 	m.birth_ask.start()
 	m.send("1990-01-01", 1350)
-	check(backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "1990-01-01")
-		and not backend.calls.any(func(c): return c[0] == "birth_set") and m.birth_ask.active(), "the birth ask waits while the chat runs")
+	check(not backend.calls.any(func(c): return c[0] == "together_chat" and c[1].get("text") == "1990-01-01")
+		and not backend.calls.any(func(c): return c[0] == "birth_set") and m.birth_ask.step == "hour", "the pending birth ask owns the submitted line")
 	v = m.chat_view(1300)
 	check(v.bubbles.any(func(b): return b.side == "me" and b.text == "hello you"), "my line on the right")
 	var keys: Array = m.chips_now().map(func(c): return String(c.act))
@@ -884,7 +885,9 @@ func _idle_model_draws() -> void:
 							label + ": one frame draws " + proof)
 						await process_frame
 						check(drawn.count(proof) == 1, label + ": idle frame never repeats " + words)
-					check(raised or s._hit_hash == hit_hash, label + ": unchanged hit table cannot hold back chat")
+					var current: PackedStringArray = HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
+					check((raised or keyboard or s._hit_hash == hit_hash) and s._hit_hash == hash("\n".join(current)),
+						label + ": chat draws with an unchanged table or republishes handles it now covers")
 					m.receive_chat([{"n": 6, "side": "them", "text": "first together", "who": "River"}], Clock.now_ms())
 					m.receive_chat([{"n": 7, "side": "them", "text": "second together", "who": "River"}], Clock.now_ms())
 					await process_frame

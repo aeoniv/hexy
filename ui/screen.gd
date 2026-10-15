@@ -37,6 +37,24 @@ const HIT_TABLE_PATH: String = "res://ui/hit_table.gd"
 ## 08 shares the scene recognizer. Its map owns taps; drags and swipes do nothing (cb1); the pinch in returns to 01.
 class SceneHost extends CubeView:
 	var out_face: Control
+	var covered_fingers: Dictionary = {}
+	func _input(event: InputEvent) -> void:
+		# Raw touch arrives before GUI picking. A touch on the floating chat
+		# belongs to it until release, even if the keyboard moves the band.
+		if event is InputEventScreenTouch:
+			var t: InputEventScreenTouch = event
+			var screen: Control = get_parent()
+			var at: Vector2 = screen.get_global_transform_with_canvas().affine_inverse() * t.position
+			if t.pressed and screen._over_chat(at):
+				covered_fingers[t.index] = true
+			if covered_fingers.has(t.index):
+				if not t.pressed:
+					covered_fingers.erase(t.index)
+				return
+		elif event is InputEventScreenDrag and covered_fingers.has(event.index):
+			return
+		super._input(event)
+
 	func _feed(event: InputEvent) -> void:
 		if model == null or int(model.get("state")) != 8:
 			super._feed(event)
@@ -96,6 +114,9 @@ var _bg: GradientTexture2D
 var _hit_hash: int = 0
 ## (f5) Model-only chat work is independent of animation and the hit table.
 var _chat_dirty: bool = false
+## Keep the keyboard layout still from pointer down to up. Focus is taken
+## during that same GUI event, before the LineEdit has finished its press.
+var _layout_fingers: Dictionary = {}
 
 
 func _init() -> void:
@@ -166,7 +187,8 @@ func _notification(what: int) -> void:
 func layout() -> void:
 	var dp_now: float = display_dp()
 	Kit.dp = dp_now
-	_kb_h = keyboard_height()
+	if _layout_fingers.is_empty():
+		_kb_h = keyboard_height()
 	var big: bool = model != null and int(model.get("state")) == 8
 	var L: Dictionary = layout_rects(size, safe_rect(), dp_now, big, chat_open(), _kb_h)
 	u = float(L.u)
@@ -427,7 +449,7 @@ func _moving(now: int) -> bool:
 
 func _process(_dt: float) -> void:
 	var now: int = Clock.now_ms()
-	if absf(keyboard_height() - _kb_h) > 0.5:
+	if _layout_fingers.is_empty() and absf(keyboard_height() - _kb_h) > 0.5:
 		refresh(now)
 	# A Save running on its worker: its answer lands here.
 	if _saving() and bool(model.call("poll_save", now)):
@@ -561,8 +583,8 @@ func gesture(kind: String, arg: Variant) -> void:
 			model.set("card_field", String(arg))
 			return
 		"editing":
-			# A field took or left focus: watch the keyboard.
-			refresh(now)
+			# Finish GUI picking before focus can move the pressed control.
+			set_process(true)
 			return
 		"typing":
 			model.call("set_typing", int(arg))
@@ -577,6 +599,18 @@ func gesture(kind: String, arg: Variant) -> void:
 ## ctrl + wheel on a desktop in 08 (the panel takes the wheel there): the pinch
 ## in that returns to 01 (gesture.ts: scale = exp(-deltaY / 100)).
 func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		if event.pressed:
+			_layout_fingers[event.index] = true
+		else:
+			_layout_fingers.erase(event.index)
+		set_process(true)
+	elif event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		if event.pressed:
+			_layout_fingers[-1] = true
+		else:
+			_layout_fingers.erase(-1)
+		set_process(true)
 	_watch_press(event)
 	if _orbit_event(event):
 		get_viewport().set_input_as_handled()
