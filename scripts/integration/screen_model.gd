@@ -101,6 +101,8 @@ const Frame = preload("res://scripts/integration/model/frame.gd")
 
 signal close_requested
 signal redraw_requested(now_ms: int)
+## (f5) The chat store wakes its drawer even when no face or input changes.
+signal chat_changed
 
 ## engine.ts turnTo: one quarter 380 ms, two 300 ms each, never under 90 ms.
 const QUARTER_MS: int = 380
@@ -742,6 +744,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 			redraw = changed == true or redraw
 	if redraw:
 		redraw_requested.emit(now_ms)
+	chat_changed.emit()  # typing, cards and chips can change without a new serial
 
 
 ## Whether face file k has a static tick(m, now) (read once per file).
@@ -1355,6 +1358,16 @@ func _together_drops(now_ms: int) -> void:
 	var lines: Variant = _dict("together_chat").get("lines")
 	if not lines is Array:
 		return
+	_take_together_lines(lines, now_ms)
+
+
+## (f5) The heard-line signal and the tick share one store and one serial.
+## The store invalidates the room for the next frame, even between ticks.
+func receive_chat(lines: Array, now_ms: int) -> void:
+	_take_together_lines(lines, now_ms)
+
+
+func _take_together_lines(lines: Array, now_ms: int) -> void:
 	for l: Variant in lines:
 		if not l is Dictionary or int((l as Dictionary).get("n", 0)) <= _tc_seen:
 			continue
@@ -1407,7 +1420,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		bubbles.append(_greeting.duplicate(true))
 	for d: Dictionary in stream_view(now_ms):
 		var own: bool = String(d.get("kind", "")) == "me"
-		if not own and silent(String(d.get("text", ""))):
+		if not own and not bool(d.get("them", false)) and silent(String(d.get("text", ""))):
 			continue  # (cl2) silence over refusal
 		var sub: Array = (d.get("sub", []) as Array).duplicate()
 		if String(d.get("status", "")) != "":
@@ -1441,7 +1454,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# The newest thing Hexy said (a card's own bubble stands for its card only).
 	var newest: String = ""
 	for b in bubbles:
-		if String(b.side) == "hexy" and String(b.text) != MATCH_BIRTH_OFFER and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
+		if String(b.side) == "hexy" and not bool(b.get("them", false)) and String(b.text) != MATCH_BIRTH_OFFER and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
 			newest = String(b.id)
 	for c: Dictionary in now:
 		if not _offers.any(func(o): return String(o.key) == String(c.key) and o.get("gone") != true):
@@ -1461,6 +1474,9 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
 	_birth_chip(bubbles)
+	# (f5) A gone boot offer must not leave an empty row after new speech.
+	# Its old fade stamp made the newest sent or heard line disappear at once.
+	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
 
 
@@ -1594,7 +1610,7 @@ func _birth_chip(bubbles: Array) -> void:
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
-		if String(b.side) == "hexy" and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+		if String(b.side) == "hexy" and not bool(b.get("them", false)) and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
 			if birth_ask.offered() != "":
 				(b.chips as Array).append({"id": BIRTH_YES_CHIP, "label": BirthAsk.YES_LABEL, "live": true})
 				(b.chips as Array).append({"id": BIRTH_NO_CHIP, "label": BirthAsk.NO_LABEL, "live": true})
@@ -1652,6 +1668,7 @@ func _append_drop(candidate: Dictionary, now_ms: int) -> void:
 		print("hexy chat log: ", d.text)
 	if d.get("self", false) and Stream.SELF_DROP_KINDS.has(String(d.kind)):
 		_last_self_drop = now_ms
+	chat_changed.emit()
 
 
 func _card_drop(c: Dictionary, owner: int) -> Dictionary:
@@ -1680,7 +1697,7 @@ func stream_view(now_ms: int = -1) -> Array:
 	# (cl2, owner) words on Connect are only the chat's: no Reflect reading ("Figure 0 becomes
 	# figure 8. 1 lines change.") said on 07 follows the person to Connect.
 	if state == 1 or state == 5:
-		drops = drops.filter(func(d): return int(d.get("face", 0)) != 7)
+		drops = drops.filter(func(d): return int(d.get("face", 0)) != 7 or bool(d.get("them", false)) or String(d.get("kind", "")) == "me")
 	var candidates: Array = []
 	var c: Dictionary = card_view()
 	if bool(c.get("visible", false)):

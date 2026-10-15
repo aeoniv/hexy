@@ -76,6 +76,11 @@ var ring: Dictionary = {}
 ## >= 0: the keyboard height to lay out for (tests); < 0: the OS's.
 var keyboard_override: float = -1.0
 var _kb_h: float = 0.0
+## (f5) The unobscured window, in OS pixels. A resized window already avoids
+## that part of the keyboard; subtract only the overlap that remains.
+var _keyboard_window: Vector2 = Vector2.ZERO
+var _keyboard_last: float = 0.0
+var _keyboard_zero_at: int = -1
 ## (ly1) > 0 / with an area: the dp scale and safe area to lay out for (tests); else the OS's.
 var dp_override: float = -1.0
 var safe_override: Rect2 = Rect2()
@@ -89,6 +94,8 @@ var _anim: bool = false
 var _bg: GradientTexture2D
 ## (f1) The hash of the "hexy hit:" table last printed (debug builds only; 0: none yet).
 var _hit_hash: int = 0
+## (f5) Model-only chat work is independent of animation and the hit table.
+var _chat_dirty: bool = false
 
 
 func _init() -> void:
@@ -129,6 +136,8 @@ func _init() -> void:
 
 
 func bind(p_model: Object) -> void:
+	if model != null and model.has_signal("chat_changed") and model.is_connected("chat_changed", _chat_changed):
+		model.disconnect("chat_changed", _chat_changed)
 	if model != null and model.has_signal("redraw_requested") and model.is_connected("redraw_requested", refresh):
 		model.disconnect("redraw_requested", refresh)
 	model = p_model
@@ -137,6 +146,8 @@ func bind(p_model: Object) -> void:
 	cube.call("rest_cube")
 	if model.has_signal("redraw_requested"):
 		model.connect("redraw_requested", refresh)
+	if model.has_signal("chat_changed"):
+		model.connect("chat_changed", _chat_changed)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
 	if "defer_save" in model:
 		model.set("defer_save", true)
@@ -145,6 +156,10 @@ func bind(p_model: Object) -> void:
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_RESIZED:
+		refresh()
+	elif what == NOTIFICATION_WM_GO_BACK_REQUEST and chat != null and _editing():
+		chat.prompt.release_focus()
+		DisplayServer.virtual_keyboard_hide()
 		refresh()
 
 
@@ -280,11 +295,40 @@ func keyboard_height() -> float:
 	if not DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
 		return 0.0
 	var kb: int = DisplayServer.virtual_keyboard_get_height()
-	if kb <= 0 or not is_inside_tree():
+	if not is_inside_tree():
 		return 0.0
 	var win: Vector2i = DisplayServer.window_get_size()
 	var vp: Vector2 = get_viewport_rect().size
-	return float(kb) * (vp.y / float(win.y)) if win.y > 0 else 0.0
+	return keyboard_inset(float(kb), Vector2(win), vp, _editing())
+
+
+## (f5) Test seam for Android's two layouts: overlay and resized window.
+## While the field owns the IME, reserve space even before its first height
+## arrives (SwiftKey can report zero). The real height wins when available.
+func keyboard_inset(reported: float, win: Vector2, viewport: Vector2, editing: bool, now_ms: int = -1) -> float:
+	if win.y <= 0.0:
+		return 0.0
+	if _keyboard_window == Vector2.ZERO or not is_equal_approx(win.x, _keyboard_window.x) or (not editing and reported <= 0.0):
+		_keyboard_window = win
+		_keyboard_last = 0.0
+		_keyboard_zero_at = -1
+	_keyboard_window.y = maxf(_keyboard_window.y, win.y)
+	var resized: float = maxf(0.0, _keyboard_window.y - win.y)
+	var covered: float = reported
+	if reported > 0.0:
+		_keyboard_last = reported
+		_keyboard_zero_at = -1
+	elif editing and _keyboard_last > 0.0:
+		# A transient zero must not drop a sent bubble into the closing IME.
+		# A settled zero after a measured height is a dismissal, not a new IME.
+		var now: int = Clock.now_ms() if now_ms < 0 else now_ms
+		if _keyboard_zero_at < 0:
+			_keyboard_zero_at = now
+		covered = _keyboard_last if now - _keyboard_zero_at < 600 else resized
+	elif editing:
+		covered = maxf(resized, _keyboard_window.y * 0.45)
+	var overlap: float = maxf(0.0, covered - resized)
+	return overlap * viewport.y / win.y if overlap > 0.5 else 0.0
 
 
 ## (ch2) The chat is its own state (the model's chat_open).
@@ -324,12 +368,12 @@ func refresh(now_ms: int = -1) -> void:
 		cube.face.show_view(reflect_view, u)
 		cube._redraw_face()
 	# (ui1) The chat is the chat, always: collapsed under the rings, expanded alone.
-	chat.call("show_view", model.call("chat_line", now), model.call("chat_view", now))
+	_refresh_chat(now)
 	out.visible = st == 8 and not chat_open()
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
 	_anim = _moving(now)
-	set_process(_anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
+	set_process(_chat_dirty or _anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
 	queue_redraw()
 	if OS.is_debug_build():
 		print_hits(now)
@@ -357,6 +401,18 @@ func _chat_hits_changed() -> void:
 	print_hits(Clock.now_ms())
 
 
+## (f5) Coalesce store changes until the next frame, after the writer finishes.
+## A sent line, heard line or Hexy line wakes even a completely idle screen.
+func _chat_changed() -> void:
+	_chat_dirty = true
+	set_process(true)
+
+
+func _refresh_chat(now: int) -> void:
+	_chat_dirty = false
+	chat.call("show_view", model.call("chat_line", now), model.call("chat_view", now))
+
+
 ## The face in front by name: 01 is Connect's radar, 08 is "out".
 func _face_name() -> String:
 	var k: String = String(model.call("state_key"))
@@ -376,6 +432,8 @@ func _process(_dt: float) -> void:
 	# A Save running on its worker: its answer lands here.
 	if _saving() and bool(model.call("poll_save", now)):
 		refresh(now)
+	if _chat_dirty:
+		_refresh_chat(now)
 	if _anim:
 		animate(now)
 	if press_ms >= 0:
@@ -383,12 +441,12 @@ func _process(_dt: float) -> void:
 		if Kit.press_level(press_ms, now) <= 0.0:
 			press_ms = -1
 			_press.visible = false
-	if not _anim and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
+	if not _chat_dirty and not _anim and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 		set_process(false)
 
 
-## Per frame while something moves: the cube's redraw and the chat line;
-## the views are rebuilt on a tick or a gesture (refresh), never per frame.
+## Per frame while something moves: the cube's redraw and the prompt line.
+## Chat store changes rebuild the room independently, through _refresh_chat.
 func animate(now_ms: int) -> void:
 	if model == null:
 		return
@@ -398,7 +456,7 @@ func animate(now_ms: int) -> void:
 		_show_dials(now_ms)
 	if not _moving(now_ms):
 		_anim = false
-		if not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
+		if not _chat_dirty and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 			set_process(false)
 		cube.call("animate", now_ms)
 	if OS.is_debug_build():

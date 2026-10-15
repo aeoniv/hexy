@@ -210,15 +210,14 @@ func _send() -> void:
 	_emit("send", t)
 
 
-## (ui1) Empty the field and the keyboard's own copy of it: an Android IME
-## keeps its composing text, which came back on the next send; dropping
-## focus and taking it again resets it.
+## (f5) Empty the field and the IME's copy without hiding and reopening it.
+## A focus cycle made SwiftKey report zero height while still covering chat.
 func _clear() -> void:
 	prompt.clear()
 	prompt.caret_column = 0
-	if prompt.has_focus():
-		prompt.release_focus()
-		prompt.grab_focus.call_deferred()
+	if prompt.has_focus() and DisplayServer.has_feature(DisplayServer.FEATURE_VIRTUAL_KEYBOARD):
+		DisplayServer.virtual_keyboard_show("", get_viewport().get_screen_transform() * prompt.get_global_transform_with_canvas() * Rect2(Vector2.ZERO, prompt.size),
+			DisplayServer.KEYBOARD_TYPE_DEFAULT, prompt.max_length if prompt.max_length > 0 else -1, 0, 0)
 	_sync_send()
 	_emit("typing", 0)
 

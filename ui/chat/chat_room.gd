@@ -21,6 +21,8 @@ const Gestures = preload("res://ui/gestures.gd")
 
 ## The screen's debug hit table follows scrolling and fading as well as ticks.
 signal hits_changed
+## (f5) Emitted with the debug line only when a whole bubble was drawn in view.
+signal bubble_drawn(line: String)
 
 ## CSS px at u = 1: the type, the line's padding, its widest share, the gaps.
 const FONT: float = 14.0
@@ -66,6 +68,7 @@ var _fits: Dictionary = {}
 var _lit: int = -1
 ## When each line was first seen (ms on the one clock): the fades' times.
 var _seen: Dictionary = {}
+var _drawn: Dictionary = {}
 ## How many lines were fitted since the room was made (tests read it).
 var fitted: int = 0
 var _content_h: float = 0.0
@@ -87,6 +90,7 @@ func _now() -> int:
 
 func show_view(p_view: Dictionary, unit: float) -> void:
 	var grew: bool = (p_view.get("bubbles", []) as Array).size() != (view.get("bubbles", []) as Array).size()
+	var heard: bool = false
 	view = p_view
 	u = unit
 	var now: int = _now()
@@ -97,11 +101,12 @@ func show_view(p_view: Dictionary, unit: float) -> void:
 			ids[id] = true
 			if not _seen.has(id):
 				_seen[id] = now
+				heard = heard or bool(b.get("them", false))
 	for id in _seen.keys():
 		if not ids.has(id):
 			_seen.erase(id)
 	_layout()
-	if grew and back < 4.0 * u:
+	if heard or (grew and back < 4.0 * u):
 		back = 0.0  # at the newest line: a new line keeps it in view
 	_clamp()
 	_hits()
@@ -172,7 +177,7 @@ func _layout() -> void:
 		var chips_h: float = float(chip_rows.size()) * (CHIP_H + CHIP_GAP) * u
 		var x: float = size.x - SIDE * u - w if own else SIDE * u
 		var colour: Color = ME if own else (THEM if b.get("them") == true else HEXY)
-		_rows.append({"id": String(b.get("id", "")), "own": own, "them": b.get("them") == true, "fold": b.get("fold") == true,
+		_rows.append({"id": String(b.get("id", "")), "text": String(b.get("text", "")), "own": own, "them": b.get("them") == true, "fold": b.get("fold") == true,
 			"rect": Rect2(x, y, w, h), "lines": lines, "subs": subs, "colour": colour, "alpha": float(item.alpha),
 			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0)})
 		y += h + chips_h + (CHIP_GAP * u if h > 0.0 and chips_h > 0.0 else 0.0) + GAP * u
@@ -381,6 +386,7 @@ func _draw() -> void:
 			for l in r.subs:
 				draw_string(Kit.sans(), Vector2(rect.position.x + PAD * u, ty + SUB_LINE * u * 0.75), String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(Kit.MUTED, a))
 				ty += SUB_LINE * u
+			_note_drawn(r, rect)
 	var cfs: int = maxi(11, int(round(12.0 * u)))
 	for c in _chips:
 		var cr: Rect2 = c.rect
@@ -389,6 +395,21 @@ func _draw() -> void:
 		var col: Color = HEXY if c.live else Kit.GREY
 		draw_line_box(cr, col, 1.0 if c.live else 0.45, cr.size.y / 2.0)
 		Kit.text_centre(self, cr.get_center(), String(c.label), cfs, Color(Kit.INK, 0.95) if c.live else Color(Kit.SLATE, 0.5), Kit.sans())
+
+
+## (f5) The proof belongs to the drawer, after the words and sender were drawn.
+## Clipped, faded, hidden and chip-only rows cannot claim to have been seen.
+func _note_drawn(row: Dictionary, rect: Rect2) -> void:
+	if not OS.is_debug_build() or _drawn.has(row.id) or String(row.text) == "" or float(row.alpha) < 1.0:
+		return
+	if not is_visible_in_tree() or not Rect2(Vector2.ZERO, size).encloses(rect):
+		return
+	if not get_viewport_rect().encloses(get_global_transform_with_canvas() * rect):
+		return
+	_drawn[row.id] = true
+	var line: String = "hexy drawn: bubble %s %s" % ["right" if row.own else "left", String(row.text).replace("\n", " ").replace("\r", " ")]
+	print(line)
+	bubble_drawn.emit(line)
 
 
 func _lit_index() -> int:
