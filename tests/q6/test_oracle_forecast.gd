@@ -564,7 +564,6 @@ func _test_no_rng_no_clock() -> void:
 	var body: String = _func_text(src, "noise_cast") + _func_text(src, "_noise_bit")
 	check(body.contains("noise[") and body.length() > 200, "the noise cast's source is read (%d chars)" % body.length())
 	check(_rng_words(body).is_empty(), "the noise cast draws no random number of its own %s" % str(_rng_words(body)))
-	check(not _rng_words(_func_text(src, "tap_cast")).is_empty(), "control: the detector finds the original's tap_cast generator")
 	var fsrc: String = FileAccess.get_file_as_string(SRC_FORECAST)
 	check(fsrc.length() > 1000 and _rng_words(fsrc).is_empty(), "the oracle draws no random number")
 	var clocky: Array = []

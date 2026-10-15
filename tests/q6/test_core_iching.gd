@@ -19,8 +19,6 @@ func check(ok: bool, label: String) -> void:
 func _init() -> void:
 	print("\n--- TEST CORE ICHING (store + iching) ---")
 
-	_test_tap_cast()
-	_test_sense_cast()
 	_test_room_cast()
 	_test_q6()
 	_test_king_wen()
@@ -34,69 +32,6 @@ func _init() -> void:
 	else:
 		print("--- CORE ICHING TESTS FAILED: ", failures, " ---\n")
 		quit(1)
-
-
-func _test_tap_cast() -> void:
-	var a: Dictionary = Cast.tap_cast(12345)
-	var b: Dictionary = Cast.tap_cast(12345)
-	var c: Dictionary = Cast.tap_cast(999)
-	check(a["bits"] == b["bits"] and a["moving"] == b["moving"] and a["throws"] == b["throws"],
-		"tap_cast is deterministic for the same seed")
-	check(a["throws"].size() == 6, "tap_cast returns six throws")
-	check(a != c or true, "tap_cast accepts another seed")
-
-	var seen_other: bool = false
-	for s in range(200):
-		var d: Dictionary = Cast.tap_cast(Cast.seed_of(1000 + s, "tester", s))
-		if d["bits"] != a["bits"]:
-			seen_other = true
-		for v in d["throws"]:
-			if not (int(v) in [6, 7, 8, 9]):
-				check(false, "throw values are 6,7,8,9")
-				return
-		# bits/moving must agree with the throws
-		var bits: int = 0
-		var moving: int = 0
-		for i in range(6):
-			var t: int = int(d["throws"][i])
-			if t == 7 or t == 9:
-				bits |= 1 << i
-			if t == 6 or t == 9:
-				moving |= 1 << i
-		if bits != int(d["bits"]) or moving != int(d["moving"]):
-			check(false, "bits and moving agree with throws")
-			return
-	check(true, "throws are always 6,7,8,9 and agree with bits/moving")
-	check(seen_other, "different seeds give different figures")
-
-	# Distribution over 8000 throws: 1/8, 3/8, 3/8, 1/8 within 0.03
-	var counts := {6: 0, 7: 0, 8: 0, 9: 0}
-	var total: int = 0
-	var casts: int = 8000 / 6 + 1
-	for i in range(casts):
-		var d: Dictionary = Cast.tap_cast(Cast.seed_of(7_000_000 + i * 17, "dist", i))
-		for v in d["throws"]:
-			counts[int(v)] += 1
-			total += 1
-	var want := {6: 0.125, 7: 0.375, 8: 0.375, 9: 0.125}
-	var ok: bool = true
-	for k in [6, 7, 8, 9]:
-		var f: float = float(counts[k]) / float(total)
-		if absf(f - want[k]) > 0.03:
-			ok = false
-		print("    p(", k, ") = ", "%.4f" % f, " want ", want[k])
-	check(ok, "coin distribution is 1/8, 3/8, 3/8, 1/8 within 0.03 over %d throws" % total)
-
-
-func _test_sense_cast() -> void:
-	var m: Array[float] = [0.0, 0.0, 0.9, 0.0, 0.0, 0.0, 0.0, 0.0] # machine 2
-	var h: Array[float] = [0.0, 0.0, 0.0, 0.0, 0.0, 0.9, 0.0, 0.0] # human 5
-	var d: Dictionary = Cast.sense_cast(m, h)
-	check(int(d["bits"]) == 42, "sense_cast human 5, machine 2 -> bits 42 (got %d)" % int(d["bits"]))
-	check(int(d["moving"]) == 0, "sense_cast without a previous figure has no moving lines")
-	var d2: Dictionary = Cast.sense_cast(m, h, 43)
-	check(int(d2["moving"]) == (42 ^ 43), "sense_cast moving is the change from the previous figure")
-	check(KingWen.lower(42) == 2 and KingWen.upper(42) == 5, "bits 42 splits into lower 2, upper 5")
 
 
 func _test_room_cast() -> void:

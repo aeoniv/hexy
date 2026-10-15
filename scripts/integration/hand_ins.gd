@@ -19,7 +19,6 @@ extends RefCounted
 ##   OracleTendency.day_source (q6)       Clock.local_day_now (clock) (B1) read the UTC unix day itself
 ##   Character.msg_schema (brain)        HexyMsg (floor)          called HexyMsg (core/msg.gd)
 ##   HexyStore.msg_schema (journal)       HexyMsg (floor)          called HexyMsg (core/msg.gd)
-##   WatcherOutput.msg_schema (senses)    HexyMsg (floor)          called HexyMsg (core/msg.gd)
 ##   HexyAddon.msg_schema (senses)        HexyMsg (floor)          called HexyMsg (core/msg.gd) in add-ons
 ##   Room.cast_script (mesh)              Cast (q6)                called Cast.room_cast
 ##   Room.graph_script (mesh)             Q6 (q6)                  called Q6.distance
@@ -31,17 +30,6 @@ extends RefCounted
 ##   FlyConnectome.external_models_dir (brain) the models folder (value)
 ##                                                                 called ModelStore.get_external_storage_dir()
 ##   DeviceProfile.model_store (senses)   ModelStore (voice)       preload brain/model_store.gd
-##   LightAdapter.skill_window (senses)   SkillWindow (brain)      preload core/learning/skill_window.gd
-##   SensorRig.skill_window (senses)      SkillWindow (brain)      preload core/learning/skill_window.gd
-##   SensorRig.oracle_rig (senses)        OracleRig (q6)           preload core/iching/oracle_rig.gd
-##   SensorRig.oracle_feed_script (senses) OracleFeed (q6)         preload core/iching/oracle_feed.gd
-##   SensorRig.safe_write (senses)        SafeWrite (journal)      preload core/safe_write.gd
-##   SkillLesson.msg_schema (brain)       HexyMsg (floor)          preload core/msg.gd (+ named HexyTopic)
-##   DuetCue.name_rule (mesh)             TeachingSupport (brain)  called TeachingSupport.validate_skill_name
-##   SensorOracle.seam (senses)           Seam (voice)             preload scripts/seam.gd
-##   SensorOracle.msg_schema (senses)     HexyMsg (floor)          called HexyMsg.sense
-##   WatcherSessionAnchor.seam (senses)   Seam (voice)             preload scripts/seam.gd
-##   MicBandFeed.seam (senses)            Seam (voice)             preload scripts/seam.gd
 ##   Pacing.use_config(cfg) (q6)          HexyConfig (shell)       HexyConfig.peek()
 ##   Qwen.config (voice)                  HexyConfig (shell)       HexyConfig.peek()
 ##   Senses.config (senses)               HexyConfig (shell)       HexyConfig.peek()
@@ -82,20 +70,11 @@ extends RefCounted
 ##                                               (actions.gd): Consents.resolve
 ##                                               ("place"); its `fixed` signal is
 ##                                               the shell's place, no sink
-##   MicBandFeed.session                         (B3, D34) the mic's holder now,
-##                                               "sound_skill" | "shared_act" | "";
-##                                               not bound: (W-b) a sound skill
-##                                               holds the microphone through
-##                                               actions.gd hold_mic, from its
-##                                               start to its stop
 ## (B3) THE ONE REQUESTER: none of the above asks the OS for a permission;
 ## only the shell's allow_all does (scripts/integration/actions.gd).
-##   SoundSkillSession.bind(capture) (journal)   the mic capture node
 ##   MatchWish.new(key, rule, own_figure)        (B18) own_figure = Callable(tick_time, "birth_figure"); rule = Callable(), the static rule_script answers
 ##   Mnn.use_stand_in(node) (voice)              TESTS ONLY; the product never binds it
 ## (FlyConnectome.override_pack_dir is a developer/CLI pack override, not a hand-in.)
-## (MicBandFeed has no class_name: the row names the script
-## scripts/logic/senses/learning/mic_band_feed.gd.)
 ##
 ## What each voice hand-in is with no plugin (desktop, headless, every test):
 ##   Q6Core gets null -> the desktop arithmetic, exactly as when the seam
@@ -138,7 +117,6 @@ const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 const ConsentsScript = preload("res://scripts/logic/senses/consents.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const HexyMsgScript = preload("res://scripts/logic/floor/msg.gd")
-const WatcherOutputScript = preload("res://scripts/logic/senses/watcher/output.gd")
 const HexyAddonScript = preload("res://scripts/logic/senses/addon.gd")
 const CastScript = preload("res://scripts/logic/q6/cast.gd")
 const Q6GraphScript = preload("res://scripts/logic/q6/graph.gd")
@@ -150,17 +128,6 @@ const BirthMatchScript = preload("res://scripts/logic/q6/match.gd")
 const DeviceProfileScript = preload("res://scripts/logic/senses/device_profile.gd")
 const SeamScript = preload("res://scripts/logic/voice/seam.gd")
 const ModelStoreScript = preload("res://scripts/logic/voice/model_store.gd")
-const LightAdapterScript = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
-const SkillWindowScript = preload("res://scripts/logic/brain/learning/skill_window.gd")
-const SensorRigScript = preload("res://scripts/logic/senses/learning/sensor_rig.gd")
-const OracleRigScript = preload("res://scripts/logic/q6/oracle_rig.gd")
-const OracleFeedScript = preload("res://scripts/logic/q6/oracle_feed.gd")
-const SkillLessonScript = preload("res://scripts/logic/brain/learning/skill_lesson.gd")
-const DuetCueScript = preload("res://scripts/logic/mesh/duet_cue.gd")
-const TeachingSupportScript = preload("res://scripts/logic/brain/learning/teaching_support.gd")
-const SensorOracleScript = preload("res://scripts/logic/senses/sensor_oracle.gd")
-const SessionAnchorScript = preload("res://scripts/logic/senses/watcher/session_anchor.gd")
-const MicBandFeedScript = preload("res://scripts/logic/senses/learning/mic_band_feed.gd")
 const ConfigScript = preload("res://scripts/integration/config.gd")
 const PacingScript = preload("res://scripts/logic/q6/pacing.gd")
 const QwenScript = preload("res://scripts/logic/voice/qwen.gd")
@@ -179,7 +146,6 @@ static func wire() -> void:
 	OracleTendencyScript.day_source = Callable(Clock, "local_day_now")
 	CharacterScript.msg_schema = HexyMsgScript
 	HexyStoreScript.msg_schema = HexyMsgScript
-	WatcherOutputScript.msg_schema = HexyMsgScript
 	HexyAddonScript.msg_schema = HexyMsgScript
 	RoomScript.cast_script = CastScript
 	RoomScript.graph_script = Q6GraphScript
@@ -190,17 +156,6 @@ static func wire() -> void:
 	FlySkillMemoryScript.attach_native(SeamScript.ixmnn())
 	FlyConnectomeScript.external_models_dir = ModelStoreScript.get_external_storage_dir()
 	DeviceProfileScript.model_store = ModelStoreScript
-	LightAdapterScript.skill_window = SkillWindowScript
-	SensorRigScript.skill_window = SkillWindowScript
-	SensorRigScript.oracle_rig = OracleRigScript
-	SensorRigScript.oracle_feed_script = OracleFeedScript
-	SensorRigScript.safe_write = SafeWriteScript
-	SkillLessonScript.msg_schema = HexyMsgScript
-	DuetCueScript.name_rule = TeachingSupportScript
-	SensorOracleScript.seam = SeamScript
-	SensorOracleScript.msg_schema = HexyMsgScript
-	SessionAnchorScript.seam = SeamScript
-	MicBandFeedScript.seam = SeamScript
 	MeshPeerScript.plugin = ixmesh()
 	IxVoiceAdapterScript.native = ixvoice()
 	IxBodyAdapterScript.native = ixbody()

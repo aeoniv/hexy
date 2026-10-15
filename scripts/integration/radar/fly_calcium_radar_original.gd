@@ -77,21 +77,10 @@ func state_fresh(now_ms: int = -1) -> bool:
 
 func set_peer_seen(seen: Dictionary) -> void:
 	_peer_seen = seen.duplicate()
-
-func set_place(value: Dictionary) -> void:
-	_place = value.duplicate()
-
 func place_state(now_ms: int = -1) -> String:
 	if _place.get("state", "unknown") == "closed":
 		return "closed"
 	return "fresh" if _place.get("state") == "fresh" and fresh(int(_place.get("at_ms", -1)), 600000, now_ms) else "unknown"
-
-## Fix (opus): a days value with no stamp must stay unknown — do not
-## backfill the stamp with "now", which would fake freshness forever.
-func set_dawn(days_ago: float, at_ms: int = -1) -> void:
-	_dawn_days = days_ago
-	_dawn_at_ms = at_ms
-
 func dawn_caption(now_ms: int = -1) -> String:
 	if not is_finite(_dawn_days) or _dawn_days < 0.0 or not fresh(_dawn_at_ms, 600000, now_ms):
 		return "dawn unknown"
@@ -262,25 +251,6 @@ var _reaction_text: String = ""
 var _reaction_color: Color = Color.WHITE
 var _reaction_timer: float = 0.0
 var _reaction_duration: float = 2.5
-
-
-func set_bio_mode(on: bool) -> void:
-	bio_mode = on
-	if bio_mode:
-		show_wedges = true
-		show_bars = true
-		show_neuromodulators = true
-	else:
-		if quiet:
-			show_wedges = false
-			show_bars = false
-	queue_redraw()
-
-
-func is_bio_mode() -> bool:
-	return bio_mode
-
-
 func trigger_reaction(text: String, col: Color = Color(0.3, 0.95, 0.7), duration: float = 2.5) -> void:
 	_reaction_text = text
 	_reaction_color = col
@@ -333,28 +303,6 @@ func mind_narrative() -> String:
 		parts.append(coherence_str)
 
 	return " · ".join(parts)
-
-
-## Sets `quiet` and, with it, `show_wedges` / `show_bars` together: quiet hides
-## both, loud restores both. Queues a redraw so the change is seen on the next
-## frame rather than waiting for whatever else happens to touch the tree.
-func set_quiet(on: bool) -> void:
-	quiet = on
-	if not bio_mode:
-		show_wedges = not on
-		show_bars = not on
-	queue_redraw()
-
-
-## The square the creature stands in: centred on the disc, side
-## `2 * field_radius() * HUB_FRAC`. Identical in both modes -- the room's
-## floor plan does not change when the instrument panel does.
-func hub_rect() -> Rect2:
-	var side: float = 2.0 * field_radius() * HUB_RECT_FRAC
-	var c: Vector2 = disc_center()
-	return Rect2(c - Vector2(side, side) * 0.5, Vector2(side, side))
-
-
 func _init() -> void:
 	custom_minimum_size = Vector2(220, 260)
 
@@ -409,55 +357,12 @@ static func bump_of(heading: float, coherence: float) -> PackedFloat32Array:
 	for i in range(8):
 		out[i] = out[i] / total
 	return out
-
-
-## The swarm, as MeshFabric.peer_headings keeps it: peer id -> radians.
-func set_peer_headings(headings: Dictionary) -> void:
-	_peers = headings.duplicate()
-
-
-func peer_heading_count() -> int:
-	return _peers.size()
-
-
 ## fabric peer id -> proximity class, as MeshFabric.peer_proximity_by_src keeps it.
 func set_peer_proximity(classes: Dictionary) -> void:
 	_proximity = classes.duplicate()
-
-
-func note_proximity(id: String, cls: String) -> void:
-	var prev_cls: String = String(_proximity.get(id, ""))
-	_proximity[id] = cls if RING_FRAC.has(cls) else DEFAULT_CLASS
-	if cls == CLS_TOUCH and prev_cls != CLS_TOUCH:
-		trigger_reaction("🤝 TOUCH RESONANCE · Peer Near-Field Dyad", Color(0.35, 0.88, 1.0), 3.0)
-
-
 ## fabric peer id -> allocentric bearing in radians. The nav door's gift.
 func set_peer_bearings(bearings: Dictionary) -> void:
 	_bearings = bearings.duplicate()
-
-
-## fabric peer id -> 0..1 of their internal day. A value outside [0, 1) or not
-## finite is dropped rather than wrapped: an out-of-range phase is a field that
-## was filled in wrong, not a time of day.
-func set_peer_phase(d: Dictionary) -> void:
-	_phases = {}
-	for id in d:
-		var v: float = float(d[id])
-		if is_finite(v) and v >= 0.0 and v < 1.0:
-			_phases[id] = v
-
-
-## fabric peer id -> journey chapter. Negative is the wire's "unknown" and is
-## dropped, so `peer_plots` never compares against a stage nobody claimed.
-func set_peer_stage(d: Dictionary) -> void:
-	_stages = {}
-	for id in d:
-		var v: int = int(d[id])
-		if v >= 0:
-			_stages[id] = v
-
-
 ## WHERE YOU STAND, which is the other half of every comparison on this dial.
 ## Pass -1 for either to say you do not know; nothing is then flagged.
 func set_own_phase(phase: float = -1.0, stage: int = -1) -> void:
@@ -494,74 +399,6 @@ func _is_mentor(id: Variant) -> bool:
 	if _own_stage < 0 or not _stages.has(id):
 		return false
 	return int(_stages[id]) == _own_stage + 1
-
-
-func drop_peer(id: String) -> void:
-	_peer_seen.erase(id)
-	_peers.erase(id)
-	_phases.erase(id)
-	_stages.erase(id)
-	_proximity.erase(id)
-	_bearings.erase(id)
-	_distances.erase(id)
-	_spreads.erase(id)
-	_blips.erase(id)
-	if guide_id == id:
-		guide_id = ""
-
-
-## fabric peer id -> how far away they are, in METRES. THE ONLY THING THAT PUTS
-## A PEER ON THE LOG RINGS. Empty in base and it stays empty: this app has no
-## GPS, asks for none, and the door that will have one hands the metres in here
-## rather than reaching into the radar. A peer absent from this dictionary keeps
-## the coarse proximity ring, which is what the transport can honestly say.
-##
-## A non-positive or non-finite distance is dropped rather than drawn: "0 m" is
-## not a measurement, it is a field that was never filled in.
-func set_peer_distances_m(metres: Dictionary) -> void:
-	_distances = {}
-	for id in metres:
-		var d: float = float(metres[id])
-		if is_finite(d) and d > 0.0:
-			_distances[id] = d
-
-
-## fabric peer id -> half-angle, in degrees, of how much that peer's bearing can
-## be believed (Geo.bearing_spread_deg). The nav door's third gift.
-func set_peer_spreads_deg(spreads: Dictionary) -> void:
-	_spreads = {}
-	for id in spreads:
-		var v: float = float(spreads[id])
-		if is_finite(v):
-			_spreads[id] = clampf(v, Geo.SPREAD_MIN_DEG, Geo.SPREAD_MAX_DEG)
-
-
-# -- the compass ---------------------------------------------------------------
-
-## THE WHOLE COMPASS IN ONE DICTIONARY, exactly the shape `Heading` publishes.
-## Keys, all optional: heading_rad, accuracy, pose, live, seen, true_north,
-## declination. An absent key keeps what was there, so a caller that only knows
-## half of it does not silently blank the other half.
-func set_compass(c: Dictionary) -> void:
-	## Fix (opus): stamp from the caller's own sample time, not "now" — an
-	## empty/stale call must not become fake-fresh.
-	_compass_at_ms = int(c.get("at_ms", -1))
-	if c.has("heading_rad"):
-		_heading_rad = fposmod(float(c["heading_rad"]), TAU)
-	if c.has("accuracy"):
-		_heading_accuracy = int(c["accuracy"])
-	if c.has("pose"):
-		_heading_pose = String(c["pose"])
-	if c.has("live"):
-		_heading_live = bool(c["live"])
-	if c.has("seen"):
-		_heading_seen = bool(c["seen"])
-	if c.has("true_north"):
-		_true_north = bool(c["true_north"])
-	if c.has("declination"):
-		_declination = float(c["declination"])
-
-
 ## True when a live compass exists AND the derived accuracy is one we may
 ## believe. The single condition behind everything that turns or points.
 func compass_ok() -> bool:
@@ -780,13 +617,6 @@ func blip_at(at: Vector2) -> String:
 			best_d = d
 			best = String(id)
 	return best
-
-
-## Where each blip currently sits, for a test and for the hit-test above.
-func blip_positions() -> Dictionary:
-	return _blips.duplicate()
-
-
 ## The centre of the disc in this Control's coordinates. The one place the
 ## drawing and the hit-test agree.
 func disc_center() -> Vector2:

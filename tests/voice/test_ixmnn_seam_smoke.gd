@@ -1,53 +1,12 @@
 extends SceneTree
-## THE ONE IXMNN DOOR, WALKED WITH NO PHONE IN THE ROOM.
-##
-## Three files share the IxMnn singleton -- the cube (`core/iching/q6.gd`), the
-## recogniser (`core/mic.gd`) and the three hardware senses (`sensor_oracle.gd`)
-## -- and each of them used to reach for it behind a `has_method` probe. A
-## JNISingleton answers `has_method` FALSE for every @UsedByGodot method it
-## owns, so on every real phone the cube ran the desktop arithmetic, the mic ran
-## its mock and lux/proximity/battery never moved off their defaults. Silently.
-##
-## `scripts/seam.gd` now owns the ONE accessor: the version handshake against
-## `mnn_runtime.gd`'s REQUIRES runs once, the verdict is cached, and past it
-## every ixmnn/3 method is called bare. This suite pins both halves of that --
-## the source carries no fence any more, and a fake plugin that is never asked
-## `has_method` is nonetheless reached by all three callers.
-
-##
-## PORT SPLIT (s2 voice). Ported here: _source for the two files that are
-## ported (the cube scripts/core/iching/q6.gd -> scripts/logic/q6/q6_core.gd,
-## the runtime -> scripts/logic/voice/mnn_runtime.gd), _accessor, and _q6.
-##   - _mic and the _source checks of scripts/core/mic.gd load Mic (not
-##     ported): the deferred part tests/ixmnn_seam_smoke_senses.gd.
-##   - (s2 learning) _oracle, _desktop and the _source has_method checks of the
-##     oracle are back (part tests/ixmnn_seam_smoke_oracle.gd): SensorOracle is
-##     ported (scripts/logic/senses/sensor_oracle.gd) and takes the seam as a
-##     hand-in (SensorOracle.seam), so _oracle calls HandIns.wire() first (TEST
-##     EDIT: one added line, no assertion changed).
-##   - "the oracle reaches for it through the one accessor" (part
-##     tests/ixmnn_seam_smoke_oracle_seam.gd): frozen, a source-text check that
-##     sensor_oracle.gd contains "Seam.ixmnn()". Senses may not load voice, so
-##     the ported oracle reaches the seam only through the handed-in
-##     SensorOracle.seam; the same label is now asserted IN CODE at the end of
-##     _oracle: with the seam attached but SensorOracle.seam taken away, the
-##     oracle reaches nothing (TEST EDIT: a behavioural check in place of the
-##     text match, which the frozen comment in the ported file would satisfy
-##     for the wrong reason).
-##   - "the cube reaches for it through the one accessor" (q6.gd contains
-##     "Seam.ixmnn()") is the dropped part tests/ixmnn_seam_smoke_cube_seam.gd:
-##     q6 may not load voice, so the ported cube never names the seam; the
-##     shell hands the seam's singleton in (scripts/integration/hand_ins.gd ->
-##     Q6Core.attach_native), proven in tests/voice/test_voice_hand_ins.gd.
-##   - _q6 calls HandIns.wire() after each Seam attach/reset (TEST EDIT: two
-##     added lines, no assertion changed): that is the door the cube now takes
-##     to the same singleton.
+## The cube and voice runtime use the same IxMnn seam. A script fake proves
+## the handshake and native cube lease; headless falls back to the pure cube.
+## Source checks guard against has_method probes on JNISingleton methods.
 
 const Seam := preload("res://scripts/logic/voice/seam.gd")
 const MnnRuntime := preload("res://scripts/logic/voice/mnn_runtime.gd")
 const Q6 := preload("res://scripts/logic/q6/q6_core.gd")
 const HandIns := preload("res://scripts/integration/hand_ins.gd")
-const SensorOracle := preload("res://scripts/logic/senses/sensor_oracle.gd")
 
 var _fails := 0
 var _checks := 0
@@ -139,8 +98,6 @@ func _initialize() -> void:
 	_source()
 	_accessor()
 	_q6()
-	_oracle()
-	_desktop()
 	Seam.reset_for_test()
 	# (g5) Re-wire on the empty seam so no static hand-in keeps a fake: _oracle's
 	# wire() left MotionSeam.sample_source holding the keep_sensors lambda bound
@@ -161,7 +118,7 @@ func _source() -> void:
 		"get_ambient_lux", "get_proximity", "get_battery_level",
 		"chat_at", "chat_stream_at", "tokenize", "get_perf",
 	]
-	for path in ["res://scripts/logic/q6/q6_core.gd", "res://scripts/logic/senses/sensor_oracle.gd",
+	for path in ["res://scripts/logic/q6/q6_core.gd",
 			"res://scripts/logic/voice/mnn_runtime.gd"]:
 		var src := FileAccess.get_file_as_string(path)
 		check(src != "", "%s is readable" % path)
@@ -211,47 +168,3 @@ func _q6() -> void:
 	check(not desktop.is_native(), "headless, the cube is pure GDScript")
 	check(Q6.prior_mismatches() == 0, "and reports no mismatches")
 	check(Q6.native_figure_version() == -1, "and no native figure version")
-
-
-func _oracle() -> void:
-	var fake := FakeIxMnn.new()
-	Seam._attach_for_test(fake)
-	HandIns.wire()  # (port) SensorOracle.seam is a hand-in now
-	var oracle := SensorOracle.new()
-	oracle.current_lux = 321.0
-	oracle._sample_hardware_extensions()
-	check(fake.calls.has("get_ambient_lux"), "lux is read on device")
-	check(fake.calls.has("get_proximity"), "proximity is read on device")
-	check(fake.calls.has("get_battery_level"), "battery is read on device")
-	check(absf(oracle.current_proximity - 2.0) < 0.001, "proximity lands in the oracle")
-	check(absf(oracle.current_battery - 0.75) < 0.001, "battery lands in the oracle")
-	check(absf(oracle.current_lux - 321.0) < 0.5, "lux lands in the oracle")
-
-	# A negative reading is the plugin saying "no such sensor": it must not land.
-	fake.prox = -1.0
-	fake.battery = -1.0
-	oracle._sample_hardware_extensions()
-	check(absf(oracle.current_proximity - 2.0) < 0.001, "a missing sensor does not overwrite")
-	check(absf(oracle.current_battery - 0.75) < 0.001, "nor does a missing battery")
-	oracle.free()
-
-	# The one accessor: the seam still answers the fake, but with the hand-in
-	# taken away the oracle has no other road to the singleton.
-	SensorOracle.seam = null
-	fake.calls.clear()
-	var unwired := SensorOracle.new()
-	unwired._sample_hardware_extensions()
-	check(Seam.ixmnn() == fake and not fake.calls.has("get_ambient_lux")
-			and not fake.calls.has("get_proximity") and not fake.calls.has("get_battery_level"),
-		"the oracle reaches for it through the one accessor")
-	unwired.free()
-	HandIns.wire()
-
-
-func _desktop() -> void:
-	Seam.reset_for_test()
-	var oracle := SensorOracle.new()
-	var before := oracle.current_lux
-	oracle._sample_hardware_extensions()
-	check(is_equal_approx(oracle.current_lux, before), "headless, nothing is sampled")
-	oracle.free()

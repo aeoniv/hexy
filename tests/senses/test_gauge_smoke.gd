@@ -1,30 +1,8 @@
 extends SceneTree
 
-## GAUGE SMOKE — scripts/core/gauge.gd (W8b, "the one mutable thing").
-##
-## THREE THINGS ARE BEING PROVED HERE:
-##   1. The DEFAULT gauge reproduces today's behaviour — the same phase band
-##      Entrain names, the same chapter Journey names, the same word Sentence
-##      reaches for, the same threshold Alchemy turns a line on.
-##   2. A SECOND GAUGE FILE is a different interpretation of the same
-##      organism: different words, different lean, same lines. Bias is a file
-##      you can diff, and the diff never reaches the body.
-##   3. The file round-trips: unknown fields written by a newer build survive
-##      a load/save here, and the glass wall holds in the source text.
-##
-## Prints === ALL PASS === or fails.
-##
-## PORT SPLIT (s3 senses) deferred _fit and _words' Sentence loop while
-## msg.gd and sentence.gd were unported.
-## (s3 mesh) Both deferred parts run here again: _fit builds its input with
-##   HexyMsg.sense (scripts/logic/floor/msg.gd) -- ledger part
-##   tests/gauge_smoke_bus.gd -- and _words' Sentence loop reads
-##   Sentence.word_for_line (scripts/logic/voice/sentence.gd) -- ledger part
-##   tests/gauge_smoke_sentence.gd. A test may load mesh and voice; the gauge
-##   itself loads neither.
-## The gauge no longer preloads king_wen.gd (q6); it is handed in as
-## HexyGauge.king_wen, and this test hands in the same script the frozen
-## gauge preloaded (the KingWen const below), as the shell does.
+## The gauge reads the same body through editable interpretations. Its stage,
+## words, thresholds, file round trip and glass boundary are checked here.
+## The ring hands KingWen in before any gauge is built.
 
 const KingWen = preload("res://scripts/logic/q6/king_wen.gd")
 
@@ -137,30 +115,8 @@ func _phase_bands() -> void:
 
 ## --- 3. the ten stages, as a data table ----------------------------------
 func _chapters() -> void:
-	print("\n- chapter_rules reproduce Journey.stage_of_path")
+	print("\n- chapter rules remain available")
 	var g := HexyGauge.new(MAIN_PATH)
-
-	## A grid of paths wide enough to hit every rule row that bits can reach.
-	var paths: Array = [
-		[0b000100, 0b000101],            # one lower line: THRESHOLD
-		[0b000100, 0b001100],            # one upper line: MENTOR
-		[0b000100, 0b010101],            # three lines: TRIALS
-		[0b000100, 0b111011],            # many lines: ORDEAL
-		[0b000100, 0b000100],            # nothing moved
-		[0b010101, 0b001100, 0b010101],  # old ground
-		[0b000100, 0b111111],            # Qian: RETURN
-		[0b000100, 0b000000],            # Kun: RETURN
-		[0b101010],                      # no predecessor at all
-	]
-	for days in [0, 14, 28]:
-		for p in paths:
-			var typed: Array[int] = ([] as Array[int])
-			for b in p:
-				typed.append(int(b))
-			var got: int = g.stage_of(typed, days)
-			var want: int = Journey.stage_of_path(typed, days)
-			_check(got == want, "path %s at %d days still is stage %d (got %d)"
-				% [str(p), days, want, got])
 
 	_check(g.stage_name(0) == "Ordinary World", "stage 0 is named the ordinary world")
 	_check(g.stage_name(9) == "Return", "stage 9 is named the return")
@@ -174,16 +130,8 @@ func _chapters() -> void:
 
 ## --- 4. the word tables --------------------------------------------------
 func _words() -> void:
-	print("\n- word tables reproduce Sentence")
+	print("\n- gauge word tables")
 	var g := HexyGauge.new(MAIN_PATH)
-	for line in range(6):
-		var ok := true
-		for value in [-1, 0, 1]:
-			for lean in [-0.9, -0.2, 0.0, 0.2, 0.9]:
-				if g.word_for_line(line, value, lean) != Sentence.word_for_line(line, value, lean):
-					ok = false
-		_check(ok, "line %d says the same word Sentence does, for every bit and lean" % line)
-
 	_check(g.day_word("dawn") == "dawn", "a dawn phase is one word")
 	_check(g.day_word("midday") == "midday", "and midday is its own")
 	_check(g.day_word("twilight blue") == "dusk", "twilight reads as dusk")

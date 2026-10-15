@@ -1,21 +1,10 @@
 extends SceneTree
 
-## W8f -- BAG + REPLAY (tests/bag/README.md, scripts/core/bag.gd).
-##
-## How bias is tested without a phone: a recorded day of senses replays
-## through the same graph deterministically. Two gauges, two caption sets,
-## one body.
-##
-## Time is driven entirely by HexyBag.play()'s simulated tick loop -- nothing
-## here waits on a clock.
+## A recorded day replays through the same body graph on a simulated clock.
+## The bag lives under tests/tools; two gauges may read the same replay without
+## writing back to the body.
 
-## PORT (s4 journal, s3 mesh): the whole frozen test runs here. The bus
-## (HexyMsg, HexyTopic: scripts/logic/mesh/) and the store's Character come
-## through the shell's hand-ins (HandIns.wire, also HexyGauge.king_wen); the
-## gauge half reads HexyGauge (scripts/logic/senses/gauge.gd) and Sentence
-## (scripts/logic/voice/sentence.gd) -- a test may load any tech. Ledger parts:
-## tests/bag_replay_bus.gd and tests/bag_replay_gauge.gd.
-
+const Bag = preload("res://tests/tools/bag.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 const FC = preload("res://scripts/logic/brain/fly_connectome.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
@@ -47,18 +36,18 @@ func _initialize() -> void:
 	print("\n--- TEST BAG REPLAY (recorded senses, one body out) ---")
 	var t_start: int = Time.get_ticks_msec()
 
-	var hdr: Dictionary = HexyBag.header(QUIET_PATH)
+	var hdr: Dictionary = Bag.header(QUIET_PATH)
 	check(not hdr.is_empty(), "quiet_day.json has a header")
 	check(int(hdr.get("tick", 0)) > 0, "and it names a nonzero tick count (%d)" % int(hdr.get("tick", 0)))
 	check(int(hdr.get("dt_ms", 0)) == 60000, "one tick is 60 simulated seconds")
 	check(String(hdr.get("name", "")) == "quiet_day", "and the header names itself quiet_day")
-	var senses: Array = HexyBag.load(QUIET_PATH)
+	var senses: Array = Bag.load(QUIET_PATH)
 	check(senses.size() > 0, "quiet_day.json carries senses (%d)" % senses.size())
 	var sorted: bool = true
 	for i in range(1, senses.size()):
 		if int((senses[i - 1] as Dictionary)["t_ns"]) > int((senses[i] as Dictionary)["t_ns"]):
 			sorted = false
-	check(sorted, "and HexyBag.load returns them sorted by t_ns")
+	check(sorted, "and Bag.load returns them sorted by t_ns")
 	var all_valid: bool = true
 	for s in senses:
 		if not HexyMsg.validate(s):
@@ -66,8 +55,8 @@ func _initialize() -> void:
 			break
 	check(all_valid, "every sense in quiet_day.json is a valid HexyMsg")
 
-	var hdr_busy: Dictionary = HexyBag.header(BUSY_PATH)
-	var senses_busy: Array = HexyBag.load(BUSY_PATH)
+	var hdr_busy: Dictionary = Bag.header(BUSY_PATH)
+	var senses_busy: Array = Bag.load(BUSY_PATH)
 	check(int(hdr_busy.get("tick", 0)) == int(hdr.get("tick", 0)),
 		"busy_day.json covers the same tick count as quiet_day.json")
 	check(senses_busy.size() > senses.size(),
@@ -126,8 +115,8 @@ func _play(path: String) -> Array:
 	var rig: Dictionary = _rig()
 	var topic: HexyTopic = rig["topic"]
 	var ch: RefCounted = rig["ch"]
-	var senses: Array = HexyBag.load(path)
-	var hdr: Dictionary = HexyBag.header(path)
+	var senses: Array = Bag.load(path)
+	var hdr: Dictionary = Bag.header(path)
 	var dt_ms: int = int(hdr.get("dt_ms", 60000))
 	var ticks: int = mini(int(hdr.get("tick", 0)), 16)
 	# A sparse historical snapshot is not 60 seconds of continuous IMU.
@@ -138,7 +127,7 @@ func _play(path: String) -> Array:
 		var b: Dictionary = topic.last("/body")
 		if not b.is_empty():
 			bodies.append(_snapshot(b))
-	HexyBag.play(topic, senses, cb, dt_ms, ticks)
+	Bag.play(topic, senses, cb, dt_ms, ticks)
 	ch.detach_bus()
 	(rig["store"] as HexyStore).detach_bus()
 	return bodies
@@ -197,7 +186,6 @@ func _test_gauge_does_not_touch_the_body() -> void:
 
 	var bits_differ: bool = false
 	var stage_differ: bool = false
-	var caption_differ: bool = false
 	var path_default: Array[int] = ([] as Array[int])
 	var path_second: Array[int] = ([] as Array[int])
 	for s in run_a:
@@ -209,15 +197,8 @@ func _test_gauge_does_not_touch_the_body() -> void:
 		path_default.append(bits_default)
 		path_second.append(bits_second)
 
-		var cap_default: String = Sentence.of(bits_default, {}, [], {"phase_name": "day"},
-			[0.0, 0.0, 0.0, 0.0, 0.0, 0.0], {}, "", g_default)
-		var cap_second: String = Sentence.of(bits_second, {}, [], {"phase_name": "day"},
-			[0.0, 0.0, 0.0, 0.0, 0.0, 0.0], {}, "", g_second)
-		if cap_default != cap_second:
-			caption_differ = true
 
 	check(bits_differ, "bits_of(lines) reads at least one tick as a different hexagram between gauges")
-	check(caption_differ, "and Sentence.of(..., gauge) says a different caption for at least one tick")
 
 	for i in range(1, path_default.size()):
 		var stage_d: int = g_default.stage_of([path_default[i - 1], path_default[i]], 0)

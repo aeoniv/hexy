@@ -7,12 +7,19 @@ extends SceneTree
 ## drives a code. Amplitude is identity for motion.
 
 const FlySkillMemoryScript := preload("res://scripts/logic/brain/fly_skill_memory.gd")
-const Motion := preload("res://scripts/logic/senses/learning/adapters/motion_adapter.gd")
 const TOY_PACK := "res://tests/golden/ffbrain-toy-pack"
 const REAL_PACK := "res://packs/ffbrain-flywire-v2"  # The bundled v2 pack; B4 recalibrates its EPG weights and time constants
 const C := 6
 const T := 64
 const GRAVITY_Y := -9.6
+
+## The six motion channel units used by the memory floor map.
+static func _motion_manifest() -> Array:
+	var channels: Array = []
+	for i in 6:
+		channels.append({"unit": "m_s2" if i < 3 else "rad_s", "norm_hint": "robust_zscore"})
+	return channels
+
 
 var _failures := 0
 
@@ -28,7 +35,7 @@ func _initialize() -> void:
 
 
 func _test_floor_map() -> void:
-	var map: Dictionary = FlySkillMemoryScript.sd_floor_from_manifest(Motion.channel_manifest())
+	var map: Dictionary = FlySkillMemoryScript.sd_floor_from_manifest(_motion_manifest())
 	_check(map.size() == 6, "all six motion rows get a floor (%d)" % map.size())
 	_check(float(map.get(0, 0.0)) > float(map.get(3, 0.0)), "accel floor is above gyro floor")
 	var none: Dictionary = FlySkillMemoryScript.sd_floor_from_manifest(
@@ -64,7 +71,7 @@ func _run_pack(pack: String, label: String) -> void:
 	var mb: RefCounted = FlySkillMemoryScript.new()
 	_check(mb.load_pack(pack), "[%s] pack loads (%s)" % [label, mb.load_error])
 	mb.configure(C, T, 8)
-	mb.set_sd_floors(FlySkillMemoryScript.sd_floor_from_manifest(Motion.channel_manifest()))
+	mb.set_sd_floors(FlySkillMemoryScript.sd_floor_from_manifest(_motion_manifest()))
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
 	# knob 5: three YES is now past the point where the step has flattened.

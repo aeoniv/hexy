@@ -1,44 +1,12 @@
 extends SceneTree
-## THE TWO MAPS OF A CHANNEL MANIFEST, IN Q6 (s1 brain; B6c). Not a frozen
-## test: it proves the move made when the last hand-in against the load table
-## went.
-##
-## Frozen scripts/core/iching/oracle_sense.gd (cb18a61, lines ~29-33) computed,
-## for a window carrying only a `manifest`,
-##     sd_floor = window.get("sd_floor", FlySkillMemory.sd_floor_from_manifest(manifest))
-##     circular = window.get("circular", FlySkillMemory.circular_map_from_manifest(manifest))
-## The first port cut that call (q6 may not load brain) into a hand-in,
-## `OracleSense.manifest_reader`. B6c moved the two pure maps (and their unit
-## table) into q6 itself, where the brain, which loads q6, calls them: no
-## reader, no hand-in. A manifest-only window must give exactly what the frozen
-## code gave, with nothing wired:
-##   - the two maps equal the frozen tables (SD_FLOOR_BY_UNIT: m_s2 0.6,
-##     rad_s 0.2; robust_zscore with an unknown unit -> no floor; circular_sincos
-##     with unit "rad" -> 1.0, any other unit -> TAU);
-##   - on the app's real manifest (every adapter's channel declaration, stacked
-##     as the rig stacks them) the moved functions give what the code that was
-##     moved gave, row for row: OLD below is that code, verbatim, and the brain's
-##     FlySkillMemory forwards to the same q6 functions;
-##   - cast() on the manifest-only window equals cast() on the same window with
-##     those maps spelled out explicitly (the frozen code path).
-## A control shows that a window with its maps spelled EMPTY casts differently
-## (the old "no reader" window), so the equalities above are not vacuous.
+## The live skill memory and oracle read the same channel manifest maps.
+## A manifest-only cast must match the same cast with explicit maps. An empty
+## map is the control: it must change the reading.
 
 const OracleSenseScript = preload("res://scripts/logic/q6/oracle_sense.gd")
 const FlySkillMemoryScript = preload("res://scripts/logic/brain/fly_skill_memory.gd")
-const Motion = preload("res://scripts/logic/senses/learning/adapters/motion_adapter.gd")
-const Magnetic = preload("res://scripts/logic/senses/learning/adapters/magnetic_adapter.gd")
-const Light = preload("res://scripts/logic/senses/learning/adapters/light_adapter.gd")
-const Proximity = preload("res://scripts/logic/senses/learning/adapters/proximity_adapter.gd")
-const Pressure = preload("res://scripts/logic/senses/learning/adapters/pressure_adapter.gd")
-const Battery = preload("res://scripts/logic/senses/learning/adapters/battery_adapter.gd")
-const Context = preload("res://scripts/logic/senses/learning/adapters/context_adapter.gd")
-const Vision = preload("res://scripts/logic/senses/learning/sources/vision_source.gd")
 
 const T: int = 10
-
-## The code that was moved, verbatim from scripts/logic/brain/fly_skill_memory.gd
-## at fb5a498 (its table and its two static functions).
 const OLD_SD_FLOOR_BY_UNIT: Dictionary = {"m_s2": 0.6, "rad_s": 0.2, "uT": 0.5, "hPa": 0.05,
 	"indicator": 0.05, "normalized": 0.05, "frame_fraction": 0.02}
 
@@ -73,19 +41,6 @@ func _initialize() -> void:
 		and OracleSenseScript.SD_FLOOR_BY_UNIT == OLD_SD_FLOOR_BY_UNIT,
 		"the unit table is the one table, equal to the frozen one")
 
-	# The real manifest: old code against the moved code, one check per function.
-	var real: Array = _real_manifest()
-	var old_sd: Dictionary = _old_sd_floor_from_manifest(real)
-	var old_circ: Dictionary = _old_circular_map_from_manifest(real)
-	check(real.size() >= 30 and old_sd.size() >= 25 and old_circ.size() == 2,
-		"the real manifest is the app's (%d rows, %d floors, %d circular)" % [real.size(), old_sd.size(), old_circ.size()])
-	check(_same(old_sd, OracleSenseScript.sd_floor_from_manifest(real))
-		and _same(old_sd, FlySkillMemoryScript.sd_floor_from_manifest(real)),
-		"real manifest: sd_floor_from_manifest, old == new (q6) == brain's forward, %d rows" % old_sd.size())
-	check(_same(old_circ, OracleSenseScript.circular_map_from_manifest(real))
-		and _same(old_circ, FlySkillMemoryScript.circular_map_from_manifest(real)),
-		"real manifest: circular_map_from_manifest, old == new (q6) == brain's forward, %s" % str(old_circ))
-
 	var bare: Dictionary = OracleSenseScript.cast(
 		{"length": T, "channels": manifest.size(), "sd_floor": {}, "circular": {}}, values, prev, {})
 	var via_manifest: Dictionary = OracleSenseScript.cast({"length": T, "manifest": manifest}, values, prev, {})
@@ -109,49 +64,6 @@ func _initialize() -> void:
 	check(own == bare, "a window with its own sd_floor/circular reads those, not the manifest")
 
 	quit(1 if failed else 0)
-
-
-## Every adapter's own channel declaration, stacked in the rig's way: what
-## OracleSense.cast reads as `manifest` in the app.
-func _real_manifest() -> Array:
-	var out: Array = []
-	out.append_array(Motion.channel_manifest())
-	out.append_array(Magnetic.channel_manifest())
-	out.append(Light.channel_manifest(false))
-	out.append(Light.channel_manifest(true))
-	out.append(Proximity.channel_manifest())
-	out.append_array(Pressure.channel_manifest())
-	out.append(Battery.channel_manifest())
-	out.append(Context.tilt_channel())
-	out.append(Context.clock_channel())
-	out.append_array(Vision.channels())
-	return out
-
-
-static func _old_sd_floor_from_manifest(manifest: Array) -> Dictionary:
-	var out: Dictionary = {}
-	for c in range(manifest.size()):
-		var entry: Variant = manifest[c]
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		if String((entry as Dictionary).get("norm_hint", "")) != "robust_zscore":
-			continue
-		var unit := String((entry as Dictionary).get("unit", ""))
-		if OLD_SD_FLOOR_BY_UNIT.has(unit):
-			out[c] = float(OLD_SD_FLOOR_BY_UNIT[unit])
-	return out
-
-
-static func _old_circular_map_from_manifest(manifest: Array) -> Dictionary:
-	var out: Dictionary = {}
-	for c in range(manifest.size()):
-		var entry: Variant = manifest[c]
-		if typeof(entry) != TYPE_DICTIONARY:
-			continue
-		var inv: Variant = (entry as Dictionary).get("invariance", [])
-		if typeof(inv) == TYPE_ARRAY and (inv as Array).has("circular_sincos"):
-			out[c] = 1.0 if String((entry as Dictionary).get("unit", "")) == "rad" else TAU
-	return out
 
 
 ## Six channels, channel-major. Channel 0 sits at 0 (prev at 2.0); channel 2
