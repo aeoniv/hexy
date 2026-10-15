@@ -67,7 +67,7 @@ func _run() -> void:
 	_centres("blip")
 	m.face_tap({"do": "peer", "id": "abcdef0123456789"}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("card_close") and _handles().has("card_match"), "opening a card publishes its cells")
+	check(_handles().filter(func(h): return h.begins_with("card_")).size() == 3 and _handles().has("card_close") and _handles().has("card_chat") and _handles().has("card_match"), "opening a card publishes only chat, match and close")
 	_centres("card")
 	before = s._hit_hash
 	m.face_tap({"do": "peer_close"}, Clock.now_ms())

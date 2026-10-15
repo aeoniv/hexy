@@ -38,7 +38,7 @@ const STATES: Array[Dictionary] = [
 		"card": {"kind": "name", "accept": "Save", "dismiss": "Discard"}},
 	{"n": 5, "key": "connect", "name": "Connect", "jump": "05 Connect", "line": "Hexys near, on Q6",
 		"how": "The calcium radar: the ring attractor of Hexy's brain model gives the heading (bump on 8 rim wedges + needle). Peers heard on the mesh are blips at their bearing and proximity ring (touch 0.30 / room 0.56 / far 0.82).",
-		"card": {"kind": "person", "accept": "Ask for it", "dismiss": "×"}},
+		"card": {"kind": "person", "accept": "", "dismiss": "×"}},
 	{"n": 6, "key": "share", "name": "Share", "jump": "06 Share", "line": "give a way to restore a line",
 		"how": "Share = one record or add-on over one link. Pick item + Hexy, Send signs an event (journal), mesh carries it, pending → delivered on receipt.",
 		"card": {"kind": "offer", "accept": "Send", "dismiss": "Keep"}},
@@ -133,7 +133,6 @@ const ACTS: Dictionary = {
 	"teach_practice_start": "teach",
 	"teach_practice_done": "teach",
 	"teach_practice_skip": "teach",
-	"link_request": "connect",
 	"match_tap": "connect",
 	"share_send": "share",
 	"share_keep": "share",
@@ -155,7 +154,7 @@ const ACTS: Dictionary = {
 	"together_chat": "connect",
 	"chat_leave": "connect",
 }
-const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "link_request", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave"]
+const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave"]
 const ACT_SKILL_REQUEST: String = "skill_request"
 const ACT_SKILL_CONFIRM: String = "skill_confirm"
 const ACT_SKILL_REFUSE: String = "skill_refuse"
@@ -170,7 +169,6 @@ const ACT_LEARN_RECORD_DISCARD: String = "learn_record_discard"
 const ACT_TEACH_PRACTICE_START: String = "teach_practice_start"
 const ACT_TEACH_PRACTICE_DONE: String = "teach_practice_done"
 const ACT_TEACH_PRACTICE_SKIP: String = "teach_practice_skip"
-const ACT_LINK_REQUEST: String = "link_request"
 const ACT_MATCH_TAP: String = "match_tap"
 const ACT_SHARE_SEND: String = "share_send"
 const ACT_SHARE_KEEP: String = "share_keep"
@@ -210,6 +208,7 @@ const RADIO: Dictionary = {
 	"match_wish": "match_wish",
 	"match_challenge": "match_challenge",
 	"match_figure": "match_figure",
+	"match_birth_missing": "match_birth_missing",
 	"k6": "k6",
 	"mesh_link": "mesh_link",
 	"topic_sense": "/sense",

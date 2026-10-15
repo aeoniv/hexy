@@ -1,6 +1,5 @@
 extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
-const Comb = preload("res://scripts/integration/model/comb.gd")
 ## (cl2) The meeting holds while that Hexy stays near: its mark is on the radar only while
 ## the mesh heard it within its own beacon window (Presence.NEAR_MS, band here / near); no
 ## timer of its own (the 20 s MEETING_MS ended it by itself with the Fold beside the A22).
@@ -12,8 +11,8 @@ const OrigRadar_PATH: String = "res://scripts/integration/radar/fly_calcium_rada
 ## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
 ## eight wedges, the marks, the links, the room, the shell of one touched
 ## Hexy), the taps and the person card. Static: every function takes the host
-## model `m`. The one thing it keeps is the Hexy touched and the act waiting
-## for its second touch, in a dictionary on the host (`m.set_meta(META)`), so
+## model `m`. It keeps the Hexy touched and the lines already said
+## in a dictionary on the host (`m.set_meta(META)`), so
 ## the host file needs no new variable.
 ##
 ## What it reads from the tick (scripts/integration/actions.gd wire_tick):
@@ -45,8 +44,8 @@ const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
 ## Two or more marks on one wedge and hop spread along the circle: `FAN_MAX` degrees apart, never more than `FAN_SPAN` in all.
 const FAN_MAX: float = 16.0
 const FAN_SPAN: float = 40.0
-## The six acts of the drawing, in the order of the honeycomb cells around the centre.
-const ACTS: PackedStringArray = ["learn", Spine.DOOR_PAY, Spine.DOOR_MATCH, Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]
+## The two acts of the drawing, in the order of the honeycomb cells around the centre.
+const ACTS: PackedStringArray = [Spine.DOOR_CHAT, Spine.DOOR_MATCH]
 const META: String = "face_l3_05"
 ## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
 ## the starter's stop on the next one.
@@ -59,7 +58,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "meet_door"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -226,51 +225,19 @@ static func wanted_skill(m: Object, p: Dictionary) -> String:
 	return ""
 
 
-## The six acts a touched Hexy offers, each lit only when the app can do it now: {act, lit, reason, skill,
-## confirming}. Learn is the one real act (one coin, a skill the Hexy holds and I do not, a Hexy linked
-## directly); a request waits for its confirmation, which is the second touch. The reasons are the
-## drawing's words where it has them.
+## The two acts a touched Hexy offers: {act, lit, reason}.
+## Connect owns only chat and match; the link is automatic.
 static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
-	var id: String = String(p.get("id", ""))
-	var direct: bool = p.get("direct") == true
-	var linked: bool = p.get("linked") == true
-	var coin: Variant = balance(m)
-	var has_coin: bool = coin is int and int(coin) > 0
-	var ex: Dictionary = exchange(m)
-	var running: bool = not ex.is_empty() and ex.get("done") != true
-	var confirming: bool = running and String(ex.get("peer", "")) == id and String(ex.get("step", "")) == "confirm"
-	var want: String = String(ex.get("name", "")) if confirming else wanted_skill(m, p)
 	var out: Array[Dictionary] = []
-	var handles: Dictionary = together_handles(m)
 	for act in ACTS:
 		var why: String = ""
-		if handles.has(act):
-			out.append({"act": act, "lit": true, "reason": "", "skill": "", "confirming": false, "handle": String(handles[act])})
-			continue
-		if not direct:
+		if p.get("direct") != true:
 			why = "not linked directly"
-		elif act == "learn":
-			if confirming:
-				why = ""
-			elif not linked:
-				why = "not linked yet"
-			elif want == "":
-				why = "nothing to learn"
-			elif not has_coin:
-				why = "no coin"
-			elif running:
-				why = "an exchange is running"
-		elif act == "pay":
-			why = "no coin" if not has_coin else "a coin pays only for a skill"
-		elif act == "match":
-			if not linked:
-				why = "not linked yet"
-			elif m.tick.get("birth") == null:
-				why = "no birth figure of your own"
-		else:
-			why = together_reason(m, act, linked)
-		out.append({"act": act, "lit": why == "", "reason": why, "skill": want if act == "learn" else "", "confirming": act == "learn" and confirming,
-			"handle": "start" if TOGETHER.has(act) and why == "" else ""})
+		elif p.get("linked") != true:
+			why = "not linked yet"
+		elif act == Spine.DOOR_MATCH and m.tick.get("birth") == null:
+			why = "Your birth is missing."
+		out.append({"act": act, "lit": why == "", "reason": why})
 	return out
 
 
@@ -323,6 +290,22 @@ static func joined(m: Object, shown: Array[Dictionary]) -> Array:
 ## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
 ## the results are said lines in the stream, each once per act.
 static func tick(m: Object, now_ms: int) -> bool:
+	# A missing birth is reported by its own phone, never inferred from silence.
+	var matches: Variant = m.tick.get("match")
+	if matches is Dictionary:
+		var seen: Dictionary = m.get_meta("match_missing_said", {})
+		for id: String in matches:
+			var row: Dictionary = matches[id]
+			var missing: String = String(row.get("missing", ""))
+			var active: bool = bool(row.get("mine", false)) or bool(row.get("theirs", false))
+			var mark: String = missing if active else ""
+			if mark != String(seen.get(id, "")) and mark != "":
+				if mark == "mine":
+					m.offer_match_birth(now_ms)
+				else:
+					m.say("%s's birth is missing. Hexy on their phone can ask for it." % said_name(peer_row(m, id), id, m), now_ms)
+			seen[id] = mark
+		m.set_meta("match_missing_said", seen)
 	var said_addon: bool = addon_lines(m, now_ms)
 	var t: Dictionary = together(m)
 	var st: Dictionary = _state(m)
@@ -499,12 +482,13 @@ static func view(m: Object) -> Dictionary:
 	var figs: Dictionary = peer_figures(m)
 	for mk in shown:
 		mk["figure"] = figs.get(String(mk["id"]))
+		var match_row: Dictionary = m._dict("match").get(String(mk["id"]), {})
+		mk["wish"] = bool(match_row.get("theirs", false))
 	var mine: Variant = m.tick.get("X")
 	if shell is Dictionary:
 		(shell as Dictionary)["pair"] = {"me": mine if mine is int else null, "them": figs.get(sel)}
 	# (sh1) Two Hexys meet, no tap: the first direct, linked Hexy not met yet gives
-	# the meeting -- the pair cast at the centre and the six doors suggested
-	# around it (lit = a door open here); the chat says it once.
+	# the meeting; the chat says it once. Acts live on the touched person card.
 	# (cl2) The meeting stays while that Hexy is near (in the beacon window), closed by a touch.
 	if sel == "":
 		var met: Dictionary = m.get_meta("met", {})
@@ -524,11 +508,8 @@ static func view(m: Object) -> Dictionary:
 					met[id] = m._now_ms
 					m.set_meta("met", met)
 				if int(met[id]) >= 0:
-					var doors: Array = []
-					for d in Comb.PORTS:
-						doors.append(Comb.door_cell(m, d))
 					out["meeting"] = {"id": id, "name": String(mk["name"]), "me": mine if mine is int else null,
-						"them": figs.get(id), "doors": doors}
+						"them": figs.get(id)}
 					break
 	# (cl2, phone gate) one log line when a meeting starts and one when it ends.
 	var now_id: String = String((out["meeting"] as Dictionary)["id"]) if out.get("meeting") is Dictionary else ""
@@ -608,7 +589,7 @@ static func peer_figures(m: Object) -> Dictionary:
 	return out
 
 
-## The person card of a touched Hexy (its name, its skills): Ask for it asks the link. {} with none touched,
+## The person card of a touched Hexy holds its name and advertised skills. {} with none touched,
 ## or once the card was folded.
 static func card(m: Object) -> Dictionary:
 	var sel: String = selected(m)
@@ -622,15 +603,12 @@ static func card(m: Object) -> Dictionary:
 	var text: String = said_name(p, sel, m)
 	if not skills.is_empty():
 		text += " · " + ", ".join(skills)
-	return {"visible": true, "kind": "person", "text": text, "accept": "Ask for it", "dismiss": "×", "field": false, "why": m.GAPS["card"]}
+	return {"visible": true, "kind": "person", "text": text, "accept": "", "dismiss": "×", "field": false, "why": m.GAPS["card"]}
 
 
-## The card's Accept for kind "person": ask the peer for the link. True = the card folds.
-static func accept(m: Object, c: Dictionary, now_ms: int) -> bool:
-	match String(c["kind"]):
-		"person":
-			return m._do("link_request", {"peer": m.peer}, "", now_ms)
-	return true
+## The person card only names the peer; its face holds the two handles.
+static func accept(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
+	return false
 
 
 ## The card's Dismiss for kind "person": nothing to answer, it folds.
@@ -640,23 +618,9 @@ static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
 
 # --- taps --------------------------------------------------------------------------------
 
-## True while a learn request waits for its second touch: the tick's exchange awaits my confirmation, or
-## I just asked and the tick has not moved on.
-static func _waiting(m: Object, sel: String) -> bool:
-	var ex: Dictionary = exchange(m)
-	var running: bool = not ex.is_empty() and ex.get("done") != true
-	if running and String(ex.get("peer", "")) == sel and String(ex.get("step", "")) == "confirm":
-		return true
-	return String(_state(m).get("pending", "")) == "learn:" + sel and not running
-
-
-## Close the shell: a request still waiting for its confirmation is refused (the second touch never came).
-static func _close(m: Object, now_ms: int) -> void:
-	var sel: String = String(_state(m).get("sel", ""))
-	if sel != "" and _waiting(m, sel):
-		m._do_reason("skill_refuse", {}, now_ms)
+## Close the person card without starting or refusing an act on another face.
+static func _close(m: Object, _now_ms: int) -> void:
 	_put(m, "sel", "")
-	_put(m, "pending", "")
 
 
 ## One tap of this face's ids; `v` is the view of the current state.
@@ -697,27 +661,6 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			m.say(said_name(p, pid, m), now_ms)
 		"peer_close":
 			_close(m, now_ms)
-		"meet_door":
-			# (cl2) a door of the meeting starts its act: chat opens the chat with that Hexy (the
-			# chat together); a door with an add-on on opens that add-on's sheet (02's source);
-			# a dim door says nothing.
-			var door: String = String(a.get("door", ""))
-			var pid2: String = String(a.get("id", ""))
-			var cell2: Dictionary = Comb.door_cell(m, door) if Comb.PORTS.has(door) else {}
-			if cell2.is_empty() or not bool(cell2.get("lit", false)):
-				return {}
-			if door == "chat":
-				var r2: Dictionary = m.act("together_chat", {"peer": pid2})
-				if bool(r2.get("ok", false)):
-					m.open_chat(now_ms)
-				return {}
-			var src: String = String(Comb.PORT_SOURCE[door])
-			var i2: int = (m.SENSE_KEYS as Array).find(src)
-			if i2 < 0:
-				return {}
-			m.go(2, now_ms)
-			m.turn_until_ms = 0
-			m.face_tap({"do": "source", "i": i2}, now_ms)
 		"peer_act":
 			var sel: String = selected(m)
 			if sel == "":
@@ -729,29 +672,18 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					cell = c
 			if cell.is_empty():
 				return {}
-			var name: String = said_name(p, sel, m)
-			if String(cell.get("handle", "")) == "leave":
-				m._do("act_leave", {}, "", now_ms)
-			elif String(cell.get("handle", "")) == "stop":
-				m._do("act_stop", {}, "", now_ms)
-			elif String(cell.get("handle", "")) == "start":
-				m._do("act_start", {"kind": String(cell["act"])}, "", now_ms)
-			elif String(cell["act"]) == "match":
-				m._do_reason("match_tap", {"peer": sel}, now_ms)
+			if String(cell["act"]) == Spine.DOOR_MATCH:
+				var reply: Dictionary = m.act(Spine.ACT_MATCH_TAP, {"peer": sel})
+				if String(reply.get("reason", "")) == "no birth figure of your own":
+					m.offer_match_birth(now_ms)
+				elif String(reply.get("reason", "")) != "":
+					m.say(String(reply.reason), now_ms)
 			elif String(cell["reason"]) != "":
-				_put(m, "pending", "")
 				m.say(String(cell["reason"]), now_ms)
-			elif String(cell["act"]) != "learn":
-				m.say("not built: " + String(cell["act"]), now_ms)
-			elif _waiting(m, sel):
-				_put(m, "pending", "")
-				m._do_reason("skill_confirm", {}, now_ms)
-			else:
-				var r: Dictionary = m.act("skill_request", {"peer": sel, "name": String(cell["skill"])})
-				if bool(r["ok"]):
-					_put(m, "pending", "learn:" + sel)
-					m.say("learn %s from %s: costs one coin; touch learn again to confirm" % [String(cell["skill"]), name], now_ms)
+			elif String(cell["act"]) == Spine.DOOR_CHAT:
+				var reply: Dictionary = m.act(Spine.ACT_TOGETHER_CHAT, {"peer": sel})
+				if bool(reply.get("ok", false)):
+					m.open_chat(now_ms)
 				else:
-					_put(m, "pending", "")
-					m.say(String(r["reason"]) if String(r["reason"]) != "" else "not built: skill_request", now_ms)
+					m.say(String(reply.get("reason", "")), now_ms)
 	return {}

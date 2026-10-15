@@ -185,7 +185,7 @@ func _test_backend() -> void:
 		and Connect.said_name({"name": "hexy-aa11"}, "x1", _model({"peers": [{"id": "x1", "name": "hexy-aa11"}]})) == "a Hexy near",
 		"(ix4) two near are told apart by order; one is 'a Hexy near'; a given name stays")
 	m.card_accept(4300)
-	check(fb.calls[-1] == ["link_request", {"peer": "fab-b2"}], "05: the card's Ask for it asks the link of that Hexy")
+	check(card["accept"] == "", "05: auto-link needs no card button")
 
 
 func _test_marks() -> void:
@@ -287,46 +287,18 @@ func _acts(m: Object, _id: String) -> Dictionary:
 
 func _test_shell_reasons() -> void:
 	var m = _model(_fixture())
-	check(m.face_view(5)["shell"] == null and m.face_view(5)["selected"] == "", "no shell until a Hexy is touched")
-	m.face_tap({"do": "peer", "id": "p1", "name": "hexy-p1"}, 10)
+	check(m.face_view(5)["shell"] == null, "no shell before a blip tap")
+	m.face_tap({"do": "peer", "id": "p1"}, 10)
 	var a: Dictionary = _acts(m, "p1")
-	check(String(m.face_view(5)["shell"]["name"]) == "hexy-p1" and (m.face_view(5)["shell"]["acts"] as Array).size() == 6
-		and Array(a.keys()) == ["learn", "pay", "match", "rhythm", "song", "shot"], "the shell holds the six acts in the drawing's order")
-	check(a["learn"]["lit"] and a["learn"]["skill"] == "stretch" and a["learn"]["reason"] == "",
-		"learn is lit: linked directly, one coin, a skill the Hexy holds and I do not (it asks for 'stretch', not the 'wave' I hold)")
-	check(not a["pay"]["lit"] and a["pay"]["reason"] == "a coin pays only for a skill", "pay is dim: a coin has no way to go by itself")
-	check(a["match"]["reason"] == "no birth figure of your own" and a["rhythm"]["reason"] == "this together add-on is not built"
-		and a["song"]["reason"] == a["rhythm"]["reason"] and a["shot"]["reason"] == a["rhythm"]["reason"], "match, rhythm, song and shot are dim with the drawing's reasons")
+	check(Array(a.keys()) == ["chat", "match"], "Connect card has only chat and match")
+	check(a.chat.lit and not a.match.lit and a.match.reason == "Your birth is missing.", "chat is ready; match names the missing local birth")
 	m.update(_tick(_fixture({"birth": {"figure": 0}, "match": {"p1": {"mine": true, "theirs": false, "result": null}}})), 20)
-	check(_acts(m, "p1")["match"]["lit"] and m.face_view(5)["shell"]["match"]["mine"],
-		"a linked Hexy with my birth lights match and shows my standing wish")
-	# What turns learn dim.
-	m.update(_tick(_fixture({"wallet": {"balance": 0, "entries": [], "holds": {}}})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "no coin" and _acts(m, "")["pay"]["reason"] == "no coin", "no coin: learn and pay say so")
-	m.update(_tick(_fixture({"wallet": null})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "no coin", "a wallet that cannot be read holds no coin I can show")
-	m.update(_tick(_fixture({"records": [{"name": "wave"}, {"name": "stretch"}]})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "nothing to learn", "a Hexy that holds only what I hold: nothing to learn")
-	m.update(_tick(_fixture({"peers": [_peer("p1", 0, 1, "here", {"skills": []})]})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "nothing to learn", "a Hexy that holds no skill: nothing to learn")
-	m.update(_tick(_fixture({"peers": [_peer("p1", 0, 1, "here", {"skills": ["stretch"], "linked": false})]})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "not linked yet", "heard directly but not linked yet")
-	m.update(_tick(_fixture({"exchange": {"peer": "p2", "name": "x", "step": "receive", "done": false, "reason": null, "tx": "t", "started_ms": 1}})), 20)
-	check(_acts(m, "")["learn"]["reason"] == "an exchange is running", "another exchange is running")
-	m.update(_tick(_fixture({"exchange": {"peer": "p1", "name": "stretch", "step": "done", "done": true, "reason": null, "tx": "t", "started_ms": 1}})), 20)
-	check(_acts(m, "")["learn"]["lit"], "a finished exchange does not hold learn back")
-	m.update(_tick(_fixture({"exchange": {"peer": "p1", "name": "stretch", "step": "confirm", "done": false, "reason": null, "tx": "", "started_ms": 1}})), 20)
-	check(_acts(m, "")["learn"]["lit"] and _acts(m, "")["learn"]["confirming"], "a request waiting for me: learn is lit and its next touch confirms")
-	# A Hexy heard through another: every act says so.
-	m.face_tap({"do": "peer", "id": "p2", "name": "hexy-p2"}, 30)
-	var r: Dictionary = _acts(m, "")
-	var all_dim: bool = true
-	for k in r:
-		all_dim = all_dim and not r[k]["lit"] and r[k]["reason"] == "not linked directly"
-	check(all_dim and r.size() == 6, "a Hexy heard through another: all six are dim, 'not linked directly'")
-	# A Hexy that left is no longer touched.
+	check(_acts(m, "p1").match.lit and m.face_view(5).shell.match.mine, "birth lights match; own wish is shown")
+	m.face_tap({"do": "peer", "id": "p2"}, 30)
+	var r: Dictionary = _acts(m, "p2")
+	check(r.size() == 2 and r.values().all(func(c): return not c.lit and c.reason == "not linked directly"), "relayed peer has two dim cells")
 	m.update(_tick(_fixture({"peers": [_peer("p1", 0, 1)]})), 40)
-	check(m.face_view(5)["shell"] == null and m.face_view(5)["selected"] == "" and not m.card_view()["visible"], "the touched Hexy left the list: the shell and its card close")
+	check(m.face_view(5).shell == null, "departed peer closes the card")
 
 
 func _test_match_touch() -> void:
@@ -343,58 +315,14 @@ func _test_match_touch() -> void:
 func _test_touches() -> void:
 	var rec := Rec.new()
 	var m = _model(_fixture(), rec)
-	m.face_tap({"do": "peer", "id": "p1", "name": "hexy-p1"}, 100)
-	check(m.face_view(5)["selected"] == "p1" and _said(m, 100) == "Hexy · the first Hexy near" and rec.calls.is_empty(), "touching a Hexy opens its shell and says its name; no act")
-	m.face_tap({"do": "peer_act", "act": "rhythm"}, 200)
-	check(_said(m, 200) == "Hexy · this together add-on is not built" and rec.calls.is_empty(), "console 5: a dim cell explains and asks nothing")
-	m.face_tap({"do": "peer_act", "act": "pay"}, 300)
-	check(_said(m, 300) == "Hexy · a coin pays only for a skill" and rec.calls.is_empty(), "pay explains why it is dim")
-	m.face_tap({"do": "peer_act", "act": "learn"}, 400)
-	check(rec.calls == [["skill_request", {"peer": "p1", "name": "stretch"}]]
-		and _said(m, 400) == "Hexy · learn stretch from the first Hexy near: costs one coin; touch learn again to confirm",
-		"console 5: the first touch of learn asks for the one-coin confirmation and pays nothing (%s)" % _said(m, 400))
-	m.face_tap({"do": "peer_act", "act": "learn"}, 500)
-	check(rec.calls.size() == 2 and rec.calls[1] == ["skill_confirm", {}], "console 5: the second touch confirms")
-	m.face_tap({"do": "peer_act", "act": "learn"}, 600)
-	check(rec.calls.size() == 3 and rec.calls[2][0] == "skill_request", "a third touch starts over with a request, it does not confirm twice")
-	# Closing with a request waiting refuses it.
-	m.face_tap({"do": "peer_close"}, 700)
-	check(rec.calls[-1] == ["skill_refuse", {}] and m.face_view(5)["selected"] == "" and m.face_view(5)["shell"] == null,
-		"the centre closes the shell; a request that waited for its second touch is refused")
-	m.face_tap({"do": "peer_close"}, 710)
-	check(rec.calls.size() == 4, "closing with nothing waiting refuses nothing")
-	# Another Hexy touched resets the waiting act.
-	var rec2 := Rec.new()
-	var m2 = _model(_fixture({"peers": [_peer("p1", 0, 1, "here", {"skills": ["stretch"]}), _peer("p3", 4, 1, "here", {"skills": ["lift"]})]}), rec2)
-	m2.face_tap({"do": "peer", "id": "p1"}, 10)
-	m2.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	m2.face_tap({"do": "peer", "id": "p3"}, 30)
-	check(rec2.calls[-1] == ["skill_refuse", {}] and m2.face_view(5)["selected"] == "p3", "touching another Hexy resets the act that waited")
-	m2.face_tap({"do": "peer_act", "act": "learn"}, 40)
-	check(rec2.calls[-1] == ["skill_request", {"peer": "p3", "name": "lift"}], "and its first touch is a request again, to the new Hexy")
-	# A refused request says why and waits for nothing.
-	var rec3 := Rec.new()
-	rec3.refuse["skill_request"] = "an exchange is already running"
-	var m3 = _model(_fixture(), rec3)
-	m3.face_tap({"do": "peer", "id": "p1"}, 10)
-	m3.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	check(m3.logged.has("an exchange is already running"), "a refused request: the backend's reason goes to the log (ui1)")
-	m3.face_tap({"do": "peer_act", "act": "learn"}, 30)
-	check(rec3.calls.size() == 2 and rec3.calls[1][0] == "skill_request", "nothing waits after a refusal: the next touch asks again")
-	# The request is already waiting on the tick (I came back): one touch confirms.
-	var rec4 := Rec.new()
-	var m4 = _model(_fixture({"exchange": {"peer": "p1", "name": "stretch", "step": "confirm", "done": false, "reason": null, "tx": "", "started_ms": 1}}), rec4)
-	m4.face_tap({"do": "peer", "id": "p1"}, 10)
-	m4.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	check(rec4.calls == [["skill_confirm", {}]], "a request waiting on the tick is confirmed by one touch of learn")
-	# No backend: the reason is the seam's own.
-	var m5 = _model(_fixture())
-	m5.face_tap({"do": "peer", "id": "p1"}, 10)
-	m5.face_tap({"do": "peer_act", "act": "learn"}, 20)
-	check(m5.logged.has("not built: skill_request"), "with no backend 'not built' goes to the log (ui1)")
-	m5.face_tap({"do": "peer", "id": "nobody"}, 30)
-	m5.face_tap({"do": "peer_act", "act": "nonsense"}, 40)
-	check(m5.face_view(5)["selected"] == "p1", "a Hexy the mesh does not hold, an act that is not one: nothing changes")
+	m.face_tap({"do": "peer", "id": "p1"}, 100)
+	for old in ["learn", "pay", "rhythm", "song", "shot"]:
+		m.face_tap({"do": "peer_act", "act": old}, 200)
+	check(rec.calls.is_empty(), "retired Share handles cannot start an act on Connect")
+	m.face_tap({"do": "peer_act", "act": "chat"}, 300)
+	check(rec.calls == [["together_chat", {"peer": "p1"}]], "chat uses the existing peer chat action")
+	m.face_tap({"do": "peer_close"}, 400)
+	check(m.face_view(5).shell == null and rec.calls.size() == 1, "closing does not call a Share action")
 
 
 func _test_card() -> void:
@@ -403,13 +331,13 @@ func _test_card() -> void:
 	check(m.card_view()["kind"] == "person" and not m.card_view()["visible"], "05: no Hexy touched, no card of its own")
 	m.face_tap({"do": "peer", "id": "p1", "name": "hexy-p1"}, 10)
 	var c: Dictionary = m.card_view()
-	check(c["visible"] and c["kind"] == "person" and c["text"] == Connect.said_name({"name": "hexy-p1"}, "p1", m) + " · wave, stretch" and not String(c["text"]).contains("p1") and c["accept"] == "Ask for it", "the card of a touched Hexy: its name (ix4: by order, no id) and its skills")
+	check(c["visible"] and c["kind"] == "person" and c["text"] == Connect.said_name({"name": "hexy-p1"}, "p1", m) + " · wave, stretch" and not String(c["text"]).contains("p1") and c["accept"] == "", "the card of a touched Hexy: its name (ix4: by order, no id) and its skills")
 	m.card_dismiss(20)
 	check(not m.card_view()["visible"] and m.face_view(5)["selected"] == "p1", "dismissed, the card folds and the shell stays")
 	m.face_tap({"do": "peer", "id": "p1"}, 30)
 	check(m.card_view()["visible"], "touching the Hexy again brings its card back")
 	m.card_accept(40)
-	check(rec.calls[-1] == ["link_request", {"peer": "p1"}], "Ask for it asks the link of the touched Hexy")
+	check(rec.calls.is_empty(), "no redundant link request")
 	var ids: Array = Array(Connect.TAPS)
 	var src: String = FileAccess.get_file_as_string("res://scripts/integration/model/connect.gd")
 	var missing: Array = ids.filter(func(i): return not src.contains("\"%s\":" % i))
@@ -431,12 +359,7 @@ func _test_together() -> void:
 	var tg: Dictionary = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
 	var m = _model(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": false, "instant_ms": null}, "nodes": [{"id": "me", "me": true}]}), rec)
 	m.face_tap({"do": "peer", "id": "p1"}, 10)
-	check(_acts(m, "")["rhythm"]["reason"] == "the room's clock is not ready" and _acts(m, "")["song"]["reason"] == "not built",
-		"rhythm dim with the session's clock reason; song with its seam's")
-	m.update(_tick(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": true, "instant_ms": 1}, "nodes": [{"id": "me", "me": true}]})), 20)
-	check(_acts(m, "")["rhythm"]["lit"], "linked and the room's clock ready: rhythm lit")
-	m.face_tap({"do": "peer_act", "act": "rhythm"}, 30)
-	check(rec.calls == [["act_start", {"kind": "rhythm"}]], "a tap starts a rhythm")
+	check(Array(_acts(m, "").keys()) == ["chat", "match"], "a shared session adds no Connect cells")
 	var said: Array = []
 	for k in [3, 3, 2, 1]:
 		var t2: Dictionary = tg.duplicate()
@@ -449,9 +372,6 @@ func _test_together() -> void:
 		if String(d.get("kind", "")) == "line":
 			said.append(String(d.text))
 	check(said.slice(-5) == ["rhythm · " + Connect.said_name({"name": "hexy-p1"}, "p1", m), "3", "2", "1", "go"], "the countdown said once each, then go (%s)" % str(said))
-	check(_acts(m, "")["rhythm"]["handle"] == "leave" and _acts(m, "")["song"]["handle"] == "", "in an ally's act: leave, no stop")
-	m.face_tap({"do": "peer_act", "act": "rhythm"}, 60)
-	check(rec.calls[-1] == ["act_leave", {}], "leave is one tap")
 	var t4: Dictionary = tg.duplicate()
 	t4.merge({"phase": "offered", "kind": "rhythm", "by": "p1", "offer": {"by": "p1", "kind": "rhythm", "act": "ab", "at": 5}}, true)
 	m.update(_tick(_fixture({"together": t4, "together_seams": seams, "nodes": [{"id": "me", "me": true}]})), 70)
