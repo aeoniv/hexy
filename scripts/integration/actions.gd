@@ -133,6 +133,7 @@ const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
 const CornersScript = preload("res://scripts/logic/journal/corners.gd")
 const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = [
@@ -350,6 +351,7 @@ func close() -> void:
 	# (wire-a)
 	_close_exchanges()
 	# (wire-a end)
+	_stop_chat()
 	if place != null and bool(place.is_armed()):
 		place.disarm()
 	if is_instance_valid(live):
@@ -1203,10 +1205,38 @@ func _start_mesh() -> Dictionary:
 		var k: CryptoKey = r.mesh.key if r.mesh.key != null else Ledger.load_or_mint_key()
 		if k != null:
 			name = IdentityScript.short_name(Ledger.hexy_id(k))
+	# (f1) Chat belongs to Connect: it listens from the start, wallet or no wallet.
+	_listen_chat()
 	# (wire-a)
 	_wire_exchanges()
 	# (wire-a end)
 	return r.mesh.start(name)
+
+
+## (f1) THE ONE PLACE the chat listener is connected: Mesh.chat_heard ->
+## _together_chat_heard, once (guarded), where the mesh starts. It does not
+## depend on the wallet or on a link (_wire_exchanges returns early on both),
+## and _close_exchanges leaves it alone: chat is Connect's, not an exchange's.
+func _listen_chat() -> void:
+	var r: Object = ring()
+	# The product Mesh always has chat_heard (mc1); a stand-in mesh may not.
+	if r == null or not r.mesh.has_signal("chat_heard"):
+		return
+	if not r.mesh.chat_heard.is_connected(_together_chat_heard):
+		r.mesh.chat_heard.connect(_together_chat_heard)
+
+
+## (f1) Whether the chat listener is on the mesh now (the tests read it).
+func chat_listening() -> bool:
+	var r: Object = ring()
+	return r != null and r.mesh.has_signal("chat_heard") and r.mesh.chat_heard.is_connected(_together_chat_heard)
+
+
+## (f1) The chat listener leaves with the mesh (close, before Mesh.stop).
+func _stop_chat() -> void:
+	var r: Object = ring()
+	if r != null and r.mesh.has_signal("chat_heard") and r.mesh.chat_heard.is_connected(_together_chat_heard):
+		r.mesh.chat_heard.disconnect(_together_chat_heard)
 
 
 ## The permissions Nearby needs on this phone (the plugin's word).
@@ -2111,10 +2141,8 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 func _close_exchanges() -> void:
 	var r: Object = ring()
 	if r != null:
+		# (f1) chat_heard is not here: chat is Connect's (_listen_chat / _stop_chat).
 		var sigs: Array = [r.mesh.linked, r.mesh.wallet_heard, r.mesh.history_heard, r.mesh.pumped]
-		# (ix6) The product Mesh always has chat_heard (mc1); a stand-in mesh may not.
-		if r.mesh.has_signal("chat_heard"):
-			sigs.append(r.mesh.chat_heard)
 		for sig: Signal in sigs:
 			for connection: Dictionary in sig.get_connections():
 				var callback: Callable = connection.callable
@@ -2211,8 +2239,6 @@ func _wire_exchanges() -> void:
 	skill_exchange.ended.connect(_exchange_ended)
 	r.mesh.linked.connect(_history_linked)
 	r.mesh.history_heard.connect(_history_heard)
-	if r.mesh.has_signal("chat_heard"):  # (ix6) always on the product Mesh
-		r.mesh.chat_heard.connect(_together_chat_heard)
 
 func _exchange_compatible(rec: Dictionary) -> bool:
 	var mb: Object = practice.skills._engine(int(rec.get("channels", 0)))
@@ -2662,7 +2688,11 @@ func _tc_send(to: String, msg: Dictionary) -> String:
 	var r: Object = ring()
 	if r == null or not r.mesh.has_method("send_chat"):
 		return "no chat on this mesh"
-	return String(r.mesh.send_chat(to, msg))
+	var why: String = String(r.mesh.send_chat(to, msg))
+	# (f1) the proof line: the text sent, or why it was refused (an op names itself).
+	var what: String = String(msg["text"]) if msg.has("text") else "op " + String(msg.get("op", ""))
+	ProofScript.say("chat_send", to, what if why == "" else "refused " + why)
+	return why
 
 
 func _together_chat_end(tell: bool, said: String) -> Dictionary:
@@ -2696,7 +2726,9 @@ func _together_chat_heard(id: String, msg: Dictionary) -> void:
 		return
 	if _tc_peer != id:
 		print("chat line from a Hexy near outside a chat together dropped")
+		ProofScript.say("chat_drop", id, "no chat open with this Hexy")
 		return
+	ProofScript.say("chat_heard", id, String(msg.text))
 	_tc_say("them", String(msg.text), _tc_name(_tc_row(id)))
 
 

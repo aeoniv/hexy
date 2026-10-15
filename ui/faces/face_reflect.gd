@@ -32,7 +32,9 @@ func hit_at(p: Vector2) -> Dictionary:
 	for h in hits:
 		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= maxf(12 * scale_plate, Kit.touch_px() / 2.0):  # (ly1) 48 dp
 			return h.action
-	if Rect2(centre - Vector2.ONE * 48 * scale_plate, Vector2.ONE * 96 * scale_plate).has_point(p):
+	# The cast cluster is central; its old square also swallowed the four
+	# diagonal seat centres at radius 66, even with no cast to read.
+	if p.distance_to(centre) <= 48 * scale_plate:
 		var best: Dictionary = {}
 		var best_distance: float = INF
 		for h in hits:
@@ -41,7 +43,8 @@ func hit_at(p: Vector2) -> Dictionary:
 				if d < best_distance:
 					best = h.action
 					best_distance = d
-		return best
+		if not best.is_empty():
+			return best
 	# rf9: the 64 wheel ticks and 8 trigram wedges answer on touch, found by geometry (no table built at first frame).
 	var r: float = p.distance_to(centre) / scale_plate
 	if r >= 143.0 and r <= 156.0:

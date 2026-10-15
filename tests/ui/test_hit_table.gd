@@ -1,0 +1,185 @@
+extends SceneTree
+## (f1) The phone harness taps the printed, rounded coordinates. Exercise
+## turns, blips, cards, raised chat and scrolling through the real controls.
+const Model = preload("res://scripts/integration/screen_model.gd")
+const Screen = preload("res://ui/screen.gd")
+const HitTable = preload("res://ui/hit_table.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+var failed: bool = false
+var clock = Clock.fake(100000)
+var m = Model.new()
+var s: Control
+
+
+func _initialize() -> void:
+	Clock.use(clock)
+	_run.call_deferred()
+
+
+func _run() -> void:
+	m.ring = Fakes.FakeBackend.new()
+	m.update(Fakes.nothing(), Clock.now_ms())
+	s = Screen.new()
+	root.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.size = Vector2(412, 840)
+	s.bind(m)
+	var first: PackedStringArray = _lines()
+	_centres("rest")
+	check(s.print_hits(Clock.now_ms()).is_empty(), "rest does not repeat the table")
+	# A real cube quarter: no intermediate table, then Reflect on completion.
+	s.cube.cube3d.turn("up", Clock.now_ms())
+	check(s.print_hits(Clock.now_ms()).is_empty(), "a turning cube prints no intermediate handles")
+	clock.advance_ms(1000)
+	s.cube.cube_step(Clock.now_ms())
+	s.animate(Clock.now_ms())
+	check(m.state == 7 and _lines() != first and s._hit_hash == hash("\n".join(_lines())), "the settled turn publishes Reflect")
+	var handles: Array = _handles()
+	check(handles.filter(func(h): return h.begins_with("rf_wheel_")).size() == 64, "Reflect reports all 64 uncovered wheel ticks")
+	check(handles.filter(func(h): return h.begins_with("rf_trigram_")).size() == 8, "Reflect reports all 8 trigram wedges")
+	_centres("reflect")
+	check(handles.filter(func(h): return h.begins_with("rf_seat_")).size() == 8, "all eight inner seats have reachable centres")
+	var filled: Dictionary = Fakes.nothing()
+	filled["X"] = 3
+	filled["hour"] = {"bits": 37}
+	m.update(filled, Clock.now_ms())
+	for phone in [Vector2(360, 740), Vector2(720, 1605)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("rf_marker_hexy") and _handles().has("rf_marker_hour"), "Reflect reports the markers covering their wheel ticks")
+		_centres("populated Reflect %s" % str(phone))
+	s.size = Vector2(412, 840)
+	m.update(Fakes.nothing(), Clock.now_ms())
+	# The model turn path also publishes on animation completion, without a tick.
+	m.go(5, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	var during: int = s._hit_hash
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	check(s._hit_hash != during and s._hit_hash == hash("\n".join(_lines())), "model turn publishes when its animation settles")
+	var tk: Dictionary = Fakes.nothing()
+	tk["mesh"] = {"state": "on", "allow": false}
+	tk["peers"] = [{"id": "abcdef0123456789", "name": "test peer", "linked": true, "hops": 1, "band": "here", "bearing": 90.0}]
+	var before: int = s._hit_hash
+	m.update(tk, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(s._hit_hash != before and _handles().has("blip_abcdef01"), "a new blip publishes its handle")
+	_centres("blip")
+	m.face_tap({"do": "peer", "id": "abcdef0123456789"}, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("card_close") and _handles().has("card_match"), "opening a card publishes its cells")
+	_centres("card")
+	before = s._hit_hash
+	m.face_tap({"do": "peer_close"}, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(s._hit_hash != before and not _handles().has("card_close"), "closing a card removes its cells")
+	m.open_chat(Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(Array(_lines()).all(func(l): return l.split(" ")[2] == "any"), "raised chat hides all face handles")
+	_centres("raised chat")
+	await _scroll()
+	s.free()
+	Clock.use(null)
+	quit(1 if failed else 0)
+
+
+func _lines() -> PackedStringArray:
+	return HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
+
+
+func _handles() -> Array:
+	return Array(_lines()).map(func(l): return String(l.split(" ")[3]))
+
+
+## Resolve the rounded fractions a harness receives, not just raw centres.
+func _centres(label: String) -> void:
+	var entries: Array = HitTable.collect(s, s._face_name())
+	var index: int = 0
+	for l in _lines():
+		var words: PackedStringArray = l.split(" ")
+		var handle: String = words[3]
+		var base_handle: String = entries[index].handle
+		index += 1
+		var p: Vector2 = Vector2(float(words[4]), float(words[5])) * s.size
+		var ok: bool = Rect2(Vector2.ZERO, s.size).has_point(p)
+		if words[2] != "any":
+			var tapped: Array = []
+			var callback: Callable = s.cube.on_gesture
+			s.cube.on_gesture = func(kind, arg): tapped.append([kind, arg])
+			s.cube.tap(p - s.cube.position)
+			s.cube.on_gesture = callback
+			var actual: String = ""
+			if tapped.size() == 1 and tapped[0][0] in ["seat", "face"]:
+				actual = "seat_" + str(tapped[0][1]) if tapped[0][0] == "seat" else HitTable.handle_id(tapped[0][1])
+			ok = ok and actual == base_handle
+		elif handle == "chat_field":
+			ok = ok and s.chat.prompt_rect().has_point(p - s.chat.position)
+		elif handle == "chat_send":
+			ok = ok and s.chat.send_button.get_rect().has_point(p - s.chat.position)
+		elif handle == "gear":
+			ok = ok and (p - s.dials.position).distance_to(s.dials.gear_centre()) < 1.0
+		elif handle.begins_with("chip_"):
+			var room: Control = s.chat.room
+			var local: Vector2 = p - s.chat.position - room.position
+			var tapped: Array = []
+			var callback: Callable = room.on_gesture
+			room.on_gesture = func(kind, arg): tapped.append([kind, arg])
+			ok = ok and room._has_point(local)
+			for down in [true, false]:
+				var e := InputEventMouseButton.new()
+				e.button_index = MOUSE_BUTTON_LEFT
+				e.position = local
+				e.pressed = down
+				room._gui_input(e)
+			room.on_gesture = callback
+			var chips: Array = room.chips().filter(func(c): return "chip_" + HitTable.token(String(c.label).to_lower()) == handle)
+			ok = ok and chips.size() == 1 and tapped == [["chip", chips[0].id]]
+		check(ok, "%s: rounded centre taps %s" % [label, handle])
+
+
+## Long history with unique test chips, including a partially visible pill.
+func _scroll() -> void:
+	var room: Control = s.chat.room
+	room.size = Vector2(room.size.x, 170)
+	var bubbles: Array = []
+	for i in range(14):
+		bubbles.append({"id": "test:%d" % i, "side": "hexy", "text": "test line %d" % i, "sub": [],
+			"chips": [{"id": "test_chip_%d" % i, "label": "test %d" % i, "live": true}]})
+	room.show_view({"open": true, "typing": false, "bubbles": bubbles}, 1.0)
+	await process_frame
+	await process_frame
+	_check_clip("history at bottom")
+	var before: int = s._hit_hash
+	var wheel := InputEventMouseButton.new()
+	wheel.button_index = MOUSE_BUTTON_WHEEL_UP
+	wheel.pressed = true
+	wheel.position = Vector2(150, 80)
+	room._gui_input(wheel)
+	await process_frame
+	await process_frame
+	check(room.back > 0 and s._hit_hash != before and s._hit_hash == hash("\n".join(_lines())), "scroll publishes changed centres without a screen refresh")
+	_check_clip("scrolled history")
+	# Position a chip halfway through the room's upper clipping edge.
+	var c: Dictionary = room.chips()[6]
+	room.back += -float(c.rect.position.y) - float(c.rect.size.y) / 2.0
+	room._clamp()
+	room._hits()
+	await process_frame
+	await process_frame
+	check(_handles().has("chip_test_6"), "a partially visible chip remains tappable")
+	_check_clip("partially clipped history")
+	check(s.print_hits(Clock.now_ms()).is_empty(), "unchanged scrolled table is not repeated")
+
+
+func _check_clip(label: String) -> void:
+	var room: Control = s.chat.room
+	var visible: Array = room.chips().filter(func(c): return (c.rect as Rect2).intersection(Rect2(Vector2.ZERO, room.size)).has_area())
+	var reported: Array = _handles().filter(func(h): return h.begins_with("chip_"))
+	check(visible.size() > 0 and visible.size() < room.chips().size() and reported.size() == visible.size(), label + ": only visible chips are reported")
+	_centres(label)
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
