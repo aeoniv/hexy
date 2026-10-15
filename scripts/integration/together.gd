@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## ACTS TOGETHER, THE ONE HOLDER (step B11 slices 3 to 5; lane ws: the session
 ## and the rhythm). The phone's one ActSession (scripts/logic/mesh/act_session.gd,
 ## report sa1d section 6) and everything the shell does around it:
@@ -99,7 +100,7 @@ const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
 const LAG_FILE: String = "user://chirp_cal.cfg"
-const SONG_KINDS: PackedStringArray = ["track_offer", "track_want", "track_chunk"]
+const SONG_KINDS: PackedStringArray = [Spine.RADIO.track_offer, Spine.RADIO.track_want, Spine.RADIO.track_chunk]
 const MAX_LINES: int = 8
 ## A shot's take runs from its instant this long (the act's len_ms): as long as the
 ## gate's lead before it (cam_session.gd line 151), so the frames run from the
@@ -606,8 +607,8 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
 		if not result.is_empty():
 			_send(session.report(result, now))
-	var entry: Dictionary = {"kind": "sensed", "act": "together " + String(cur["kind"]), "line": 6,
-		"addon": "people", "source": "mesh", "feeds": false,
+	var entry: Dictionary = {"kind": "sensed", Spine.RADIO.act: "together " + String(cur["kind"]), "line": 6,
+		Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "feeds": false,
 		"evidence": {"act": String(cur["act"]), "by": String(cur["by"]), "at": at, "end_at": int(to),
 			"roster": session.roster_at(at, now), "result": result},
 		"completion_id": "together:" + key}
@@ -687,16 +688,16 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 		return
 	var track: String = String((cur["args"] as Dictionary).get("track", ""))
 	match m:
-		"song_cue":
+		Spine.RADIO.song_cue:
 			var lag: Variant = msg.get("lag_ns")
 			if peer == String(cur["by"]) and SpeakerLagScript.valid(lag) and msg.get("track") == track:
 				_starter_lag = lag
-		"song_flip":
+		Spine.RADIO.song_flip:
 			if deck != null and now != null:
 				deck.on_event(peer, msg, float(now), roster)
-		"track_offer", "track_want", "track_chunk":
+		Spine.RADIO.track_offer, Spine.RADIO.track_want, Spine.RADIO.track_chunk:
 			var body: Variant = msg.get(m)
-			if m == "track_offer" and (peer != String(cur["by"]) or not (body is Dictionary) or (body as Dictionary).get("hash") != track):
+			if m == Spine.RADIO.track_offer and (peer != String(cur["by"]) or not (body is Dictionary) or (body as Dictionary).get("hash") != track):
 				return
 			_pool_out(pool.on_event(peer, msg, roster, _local_ms), m)
 
@@ -713,7 +714,7 @@ func _pool_out(out: Dictionary, m: String) -> void:
 			return
 		_held[String(d["hash"])] = {"name": String(d["name"]), "bytes": d["bytes"], "length_ms": len}
 		_say("song:got:" + String(d["hash"]), "song · got " + String(d["name"]))
-	elif m == "track_chunk" and not bool(out.get("ok", false)):
+	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
 		_say("song:bad:" + String(out.get("reason", "")), "song · " + String(out.get("reason", "")))
 
 
@@ -779,7 +780,7 @@ func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int
 	if lag != null:
 		var rows: Array = []
 		for p: Variant in others:
-			rows.append({"to": String(p), "msg": {"m": "song_cue", "track": String((cur["args"] as Dictionary).get("track", "")),
+			rows.append({"to": String(p), "msg": {"m": Spine.RADIO.song_cue, "track": String((cur["args"] as Dictionary).get("track", "")),
 				"length_ms": held["length_ms"], "instant_ms": cur["at"], "lag_ns": lag}})
 		_send({"send": rows})
 
@@ -1015,7 +1016,7 @@ func _is_clip_msg(_peer: String, msg: Dictionary, m: String) -> bool:
 	var body: Variant = msg.get(m)
 	if not (body is Dictionary):
 		return false
-	if m == "track_offer":
+	if m == Spine.RADIO.track_offer:
 		return CLIP_EXTS.has(String((body as Dictionary).get("name", "")).get_extension().to_lower())
 	var h: String = String((body as Dictionary).get("hash", ""))
 	return h != "" and (h == String(_moment["own_hash"]) or (_moment["from"] as Dictionary).has(h))
@@ -1068,13 +1069,13 @@ func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
 		return
 	var body: Variant = msg.get(m)
 	_moment["seen_ms"] = _local_ms
-	if m == "track_want" and body is Dictionary and String((body as Dictionary).get("hash", "")) == String(_moment["own_hash"]) and (body as Dictionary).get("chunks") is Array:
+	if m == Spine.RADIO.track_want and body is Dictionary and String((body as Dictionary).get("hash", "")) == String(_moment["own_hash"]) and (body as Dictionary).get("chunks") is Array:
 		var got: Dictionary = (_moment["served"] as Dictionary).get(peer, {})
 		for i: Variant in (body as Dictionary)["chunks"]:
 			if i is int or i is float:
 				got[int(i)] = true
 		_moment["served"][peer] = got
-	if m == "track_offer" and body is Dictionary and (body as Dictionary).get("hash") is String:
+	if m == Spine.RADIO.track_offer and body is Dictionary and (body as Dictionary).get("hash") is String:
 		if not (_moment["from"] as Dictionary).has((body as Dictionary)["hash"]):
 			_moment["from"][(body as Dictionary)["hash"]] = peer
 	_clip_out(clips.on_event(peer, msg, roster, _local_ms), m, peer)
@@ -1098,7 +1099,7 @@ func _clip_out(out: Dictionary, m: String, peer: String) -> void:
 		f.store_buffer(bytes)
 		f.close()
 		_say(key + ":clip:" + taker, "shot · clip " + taker.left(8))
-	elif m == "track_chunk" and not bool(out.get("ok", false)):
+	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
 		var reason: String = String(out.get("reason", ""))
 		if reason.begins_with("sha256"):
 			_moment["lost"][peer] = true

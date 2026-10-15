@@ -1,5 +1,6 @@
-extends Node
 class_name MeshFabric
+extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## Store-and-forward event fabric over one or more MeshPeer links (the
 ## original's scripts/net/mesh_fabric.gd, built in step B6).
 ##
@@ -98,7 +99,7 @@ const DEFAULT_TTL := Envelope.HOP_LIMIT
 const STALE_PEER_MSEC := 10_000
 ## The hello that proves a link (see the header). Consumed here, never
 ## delivered to an app and never relayed.
-const LINK_KIND := "mesh_link"
+const LINK_KIND := Spine.RADIO.mesh_link
 ## How many origins' last orders are kept (they outlive the age-out, so a late
 ## replay of an aged-out Hexy stays old).
 const ORDER_CAP := 4096

@@ -2179,8 +2179,8 @@ func _test_source() -> void:
 		if not loaded.has(path):
 			loaded.append(path)
 	loaded.sort()
-	check(loaded == ["res://scripts/logic/journal/tangle.gd", "res://scripts/logic/mesh/beat.gd", "res://scripts/logic/mesh/clean.gd", "res://scripts/logic/mesh/shot_gate.gd"],
-		"source: it loads the wallet's signing, and beat, shot gate and boundary check of this folder, nothing else %s" % str(loaded))
+	check(loaded == ["res://scripts/logic/floor/spine.gd", "res://scripts/logic/journal/tangle.gd", "res://scripts/logic/mesh/beat.gd", "res://scripts/logic/mesh/clean.gd", "res://scripts/logic/mesh/shot_gate.gd"],
+		"source: it loads Spine, the wallet's signing, and beat, shot gate and boundary check of this folder, nothing else %s" % str(loaded))
 	var clockless: bool = true
 	for call: String in ["Time.", "OS.", "Clock", "randi", "randf", "FileAccess", "DirAccess", "await", "Timer", "Input."]:
 		if text.contains(call):

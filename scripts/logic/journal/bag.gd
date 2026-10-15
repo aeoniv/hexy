@@ -1,5 +1,6 @@
 class_name HexyBag
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## W8f -- BAG + REPLAY: how bias is tested without a phone.
 ##
@@ -43,7 +44,7 @@ func record(topic: RefCounted, name: String = "bag", dt_ms: int = DEFAULT_DT_MS)
 	_dt_ms = dt_ms
 	_senses = []
 	_t0 = -1
-	_sub = int(topic.subscribe("/sense", Callable(self, "_on_sense")))
+	_sub = int(topic.subscribe(Spine.RADIO.topic_sense, Callable(self, "_on_sense")))
 
 
 func _on_sense(msg: Dictionary) -> void:
@@ -133,12 +134,12 @@ static func play(topic: RefCounted, senses: Array, tick_cb: Callable,
 	for i in range(ticks):
 		var t_ns: int = i * dt_ms * 1_000_000
 		while idx < senses.size() and int((senses[idx] as Dictionary).get("t_ns", 0)) <= t_ns:
-			topic.publish("/sense", senses[idx])
+			topic.publish(Spine.RADIO.topic_sense, senses[idx])
 			idx += 1
 		if tick_cb.is_valid():
 			tick_cb.call(t_ns)
 	## Anything stamped after the last tick boundary still goes out, so a
 	## short `ticks` never silently drops the tail of a longer bag.
 	while idx < senses.size():
-		topic.publish("/sense", senses[idx])
+		topic.publish(Spine.RADIO.topic_sense, senses[idx])
 		idx += 1

@@ -1,5 +1,6 @@
 extends "res://ui/face.gd"
-## (sh1) 03 LEARN AND 04 TEACH: ONE HONEYCOMB, ONE METRIC SET (owner decision,
+const Spine = preload("res://scripts/logic/floor/spine.gd")
+## (sh1) 03 TEACH AND 04 LEARN: ONE HONEYCOMB, ONE METRIC SET (owner decision,
 ## v8 wireframe parts N1-N6 / T1-T6, NO1-NO6 / TO1-TO6). The 19 flat-top cells
 ## of ui/hex_grid.gd, ring 2's corners touching the disc:
 ##   centre   the pattern: the skill in hand (03) or the draft (04); its six-line
@@ -20,16 +21,16 @@ extends "res://ui/face.gd"
 ## doors on one ring, the inputs on the next, flows from the used inputs and to
 ## the bound door, six stations around with the progress arc.
 const HexGrid = preload("res://ui/hex_grid.gd")
-## (cl2, test_layers) learn.gd MATCH_PASS and comb.gd DOORS / SENSE_DOOR; tests/ui/test_ui_tables.gd holds them equal.
+## (cl2, test_layers) teach.gd MATCH_PASS and comb.gd PORTS / SENSE_PORT; tests/ui/test_ui_tables.gd holds them equal.
 const MATCH_PASS: float = 0.7
-const DOORS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
-const SENSE_DOOR: Dictionary = {"sound": "audio", "body": "movement", "sight": "vision", "prompt": "chat", "people": "people"}
+const PORTS: PackedStringArray = Spine.PATTERN_PORTS
+const SENSE_PORT: Dictionary = Spine.SENSE_PORT
 
 
 ## comb.gd door_of: the door a skill row's senses open.
 static func door_of(senses: Array) -> String:
 	for s in senses:
-		var d: String = String(SENSE_DOOR.get(String(s).to_lower(), ""))
+		var d: String = String(SENSE_PORT.get(String(s).to_lower(), ""))
 		if d != "":
 			return d
 	return ""
@@ -121,8 +122,8 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 		var b: Dictionary = cells[pr.y]
 		if a["ring"] == b["ring"]:
 			continue
-		# a is the inner cell. (cl2, build 538: the phones showed Learn's inner arrows outward and
-		# Teach's inward) EVERY arrow on 03 points inward, toward the centre; on 04 every arrow
+		# a is the inner cell. (cl2, build 538: the phones showed Teach's inner arrows outward and
+		# Learn's inward) EVERY arrow on 03 points inward, toward the centre; on 04 every arrow
 		# points outward. No ring is an exception.
 		var from: Vector2 = c0 + Vector2(b["at"])
 		var to: Vector2 = c0 + Vector2(a["at"])
@@ -196,8 +197,8 @@ func _arrow(from: Vector2, to: Vector2) -> void:
 	var a: Vector2 = from.lerp(to, 0.38)
 	var b: Vector2 = from.lerp(to, 0.62)
 	line(a, b, RIM, Style.LINE_W * u)
-	# (cl2, two-phone test of build 524: Teach read as Learn) a chevron head at the arrow's
-	# end, so the way it runs is seen at a glance: inward on Learn, outward on Teach.
+	# (cl2, two-phone test of build 524: Learn read as Teach) a chevron head at the arrow's
+	# end, so the way it runs is seen at a glance: inward on Teach, outward on Learn.
 	var d: Vector2 = (b - a).normalized()
 	var n: Vector2 = d.orthogonal()
 	var hl: float = 4.0 * u
@@ -259,7 +260,7 @@ func _flow(a: Vector2, b: Vector2, R: float) -> void:
 ## (N5 / T5) The ladder, one line of small type at the foot of the disc:
 ## pattern > skill > habit > body, the rungs the pattern has reached lit
 ## (skill: match >= the pass; habit: count 3; body: a reward minted).
-## Learn enters at the inputs, Teach at the doors: the same ladder.
+## Teach enters at the inputs, Learn at the doors: the same ladder.
 const LADDER: PackedStringArray = ["pattern", "skill", "habit", "body"]
 func _ladder(row: Dictionary) -> void:
 	var m: Variant = row.get("match")

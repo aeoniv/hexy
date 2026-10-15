@@ -1,4 +1,5 @@
 extends SceneTree
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
 
 const Air := preload("res://tests/mesh/support/air.gd")
 const Keys := preload("res://tests/mesh/support/keys.gd")

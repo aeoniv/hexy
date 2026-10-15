@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## (s7 actions) THE ACTIONS: what a person does, and the real backends behind
 ## it. Owned by the ring (scripts/integration/ring.gd), which builds it after the techs
 ## and routes its one seam here:
@@ -11,7 +12,7 @@ extends RefCounted
 ##   1 sight   ABSENT: no camera reader in this build (step B11)
 ##   2 sound   the microphone level (LiveSenses), only while it is granted
 ##             AND a sound skill or a shared act holds it (D34, hold_mic);
-##             sound teach and practice hold it until stopped or left
+##             sound learn and practice hold it until stopped or left
 ##   3 body    movement over the last second of 16 Hz motion rows
 ##             (LiveSenses.body_reading); with none, Senses' own filter
 ##   4 place   coarse place (D33) from the ixloc plugin (IxLocAdapter, armed
@@ -69,12 +70,12 @@ extends RefCounted
 ## feeds a line from here: not a tap, not a prompt, not a timer, not a typed
 ## act (the seam has no "feed" id at all).
 ##
-## TEACH / LEARN (slice 4; the loops are brain's practice.gd, its header has
+## LEARN / TEACH (slice 4; the loops are brain's practice.gd, its header has
 ## the rules). The live rows reach a recording through LiveSenses.sampled;
-## teach_save hands the brain's step columns to the journal (SkillStore,
+## learn_record_save hands the brain's step columns to the journal (SkillStore,
 ## user://skills.json) and the draft is done only once the row is on disk;
 ## a launch restores every stored skill into the brain (same pack, or the
-## skill reads unavailable with why). A learn completion -- every step passed,
+## skill reads unavailable with why). A teach completion -- every step passed,
 ## none skipped -- takes the one completion route (commit, then feed the
 ## reward cells) and is written to the practice log (sensor_confirmed).
 ##
@@ -136,32 +137,15 @@ const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 ## The ids of the seam, in the order the screen meets them.
-const IDS: PackedStringArray = [
-	# (wire-a)
-	"skill_request", "skill_confirm", "skill_refuse", "skill_retry",
-	# (wire-a end)
-	"allow_all", "teach_start", "teach_pause", "teach_resume", "teach_finish",
-	"teach_save", "teach_discard", "learn_start", "learn_done", "learn_skip",
-	"link_request", "match_tap", "share_send", "share_keep", "share_refuse",
-	"download", "setting_set", "prompt", "leave", "open_settings",
-	# (wire-b)
-	"cast", "birth_set",
-	# (wire-b end)
-	# (ws) acts together
-	"act_start", "act_join", "act_leave", "act_stop",
-	# (ad2) an add-on from a file and from a Hexy near
-	"addon_install_file", "addon_request", "addon_install_accept",
-	# (mc1) the chat together with a Hexy near
-	"together_chat",
-]
+const IDS: PackedStringArray = Spine.ACT_IDS
 
-const MIC_PERMISSION: String = "android.permission.RECORD_AUDIO"
-const PLACE_PERMISSION: String = "android.permission.ACCESS_COARSE_LOCATION"
+const MIC_PERMISSION: String = Spine.SENSES.sound.permission
+const PLACE_PERMISSION: String = Spine.SENSES.place.permission
 ## The camera (sense sight): declared by the ixbody plugin, asked by this one
 ## request like the rest. The original asked it on its own when vision consent
 ## was switched on (IxBodyAdapter.request_permission, OS.request_permission);
 ## here nothing but Allow all asks (tests/integration/test_single_requester.gd).
-const CAMERA_PERMISSION: String = "android.permission.CAMERA"
+const CAMERA_PERMISSION: String = Spine.SENSES.sight.permission
 ## (B3) THE PERMISSIONS THAT RAISE A DIALOG IN THIS BUILD, sense -> permission:
 ## exactly the dangerous permissions of the merged manifest (held to
 ## tests/android/test_android_manifest.gd's readers by test_allow_all.gd).
@@ -173,8 +157,8 @@ const CAMERA_PERMISSION: String = "android.permission.CAMERA"
 ## read from it). (pv1) The camera is the plugin ixbody's: sense sight, one row
 ## here, one tile (a refused camera reads "denied: open Settings"). Notifications
 ## join in B13.
-const DECLARED: Dictionary = {"sound": MIC_PERMISSION, "place": PLACE_PERMISSION,
-	"sight": CAMERA_PERMISSION,
+const DECLARED: Dictionary = {Spine.SENSE_KEYS[1]: MIC_PERMISSION, Spine.SENSE_KEYS[3]: PLACE_PERMISSION,
+	Spine.SENSE_KEYS[0]: CAMERA_PERMISSION,
 	"notifications": "android.permission.POST_NOTIFICATIONS",
 	"mesh_advertise": "android.permission.BLUETOOTH_ADVERTISE",
 	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
@@ -229,7 +213,7 @@ var os_request: Callable = Callable(OS, "request_permissions")
 var _asked_here: PackedStringArray = PackedStringArray()
 ## (B3, D34) WHO HOLDS THE MICROPHONE: reason -> true. It opens only while it
 ## is granted AND something holds it: a sound skill (step B10) or a shared act
-## (step B11). Sound teach and practice each own a hold.
+## (step B11). Sound learn and practice each own a hold.
 var _mic_holds: Dictionary = {}
 ## (B3, D33) Coarse place: the ixloc plugin's adapter (null when it could not
 ## be built), the last fix on the ring's clock, the cells visited.
@@ -314,7 +298,7 @@ func _init(p_ring: Object) -> void:
 	history = p_ring.history
 	live = LiveScript.new()
 	live.name = "HexyLive"
-	live.sampled.connect(practice.teach_row)
+	live.sampled.connect(practice.learn_row)
 	_adopt(live)
 	skill_store = SkillStoreScript.new(skills_path)
 	skill_store.load_records()
@@ -471,7 +455,7 @@ func _match_tap(peer: String) -> Dictionary:
 		return sent
 	var wish_sent: bool = false
 	for item: Dictionary in answer.send:
-		wish_sent = wish_sent or String(item.msg.get("m", "")) == "match_wish"
+		wish_sent = wish_sent or String(item.msg.get("m", "")) == Spine.RADIO.match_wish
 	return {"ok": true, "reason": "match wish sent" if wish_sent else "match challenge requested"}
 
 func _match_heard(peer: String, msg: Dictionary) -> void:
@@ -602,9 +586,9 @@ func match_view(now_ms: int) -> Variant:
 ## The six add-on readings for Senses.feed_addons. body is left to Senses.
 func readings(now_ms: int) -> Dictionary:
 	var out: Dictionary = {
-		"sight": {"absent": SIGHT_ABSENT},
-		"place": _place_reading(now_ms),
-		"people": {"absent": PEOPLE_ABSENT},
+		Spine.SENSE_KEYS[0]: {"absent": SIGHT_ABSENT},
+		Spine.SENSE_KEYS[3]: _place_reading(now_ms),
+		Spine.SENSE_KEYS[4]: {"absent": PEOPLE_ABSENT},
 	}
 	if not _granted("sound"):
 		out["sound"] = {"absent": _not_granted_why("sound")}
@@ -683,21 +667,21 @@ func mic_held() -> bool:
 
 
 # (wire-b)
-## (W-b, D34) THE MICROPHONE DURING A SOUND SKILL. A teach whose wanted senses
-## name sound (teach_start {senses: [..., "sound"]}) and the practice of a
-## saved skill that carries sound (learn_start) hold the microphone from their
-## start to their stop -- teach_finish or teach_discard; the practice's last
-## learn_done or learn_skip -- each under its own reason, and nothing else
+## (W-b, D34) THE MICROPHONE DURING A SOUND SKILL. A learn whose wanted senses
+## name sound (learn_record_start {senses: [..., "sound"]}) and the practice of a
+## saved skill that carries sound (teach_practice_start) hold the microphone from their
+## start to their stop -- learn_record_finish or learn_record_discard; the practice's last
+## teach_practice_done or teach_practice_skip -- each under its own reason, and nothing else
 ## does (the card of Allow all: "the microphone is used only during a sound
 ## skill or a shared act"). The microphone opens on the next tick and its
 ## first level comes a moment later, and a row without sound would drop the
-## sense from the skill (practice.gd teach_save) or refuse the practice, so a
+## sense from the skill (practice.gd learn_record_save) or refuse the practice, so a
 ## start waits for the sound to read: it is made on the first tick the sound
 ## reads, or given up after SOUND_WAIT_MS with the microphone's why. Not
 ## granted: nothing is held and the practice answers as it would. The tick's
 ## sound_skill (sound_skill_view) says where each kind stands.
 const SOUND_WAIT_MS: int = 3000
-const SOUND_HOLD: Dictionary = {"teach": "sound skill: teach", "learn": "sound skill: learn"}
+const SOUND_HOLD: Dictionary = {"learn": "sound skill: learn", "teach": "sound skill: teach"}
 ## kind -> {state: "opening" | "on", at_ms, id, args}
 var _sound: Dictionary = {}
 ## kind -> why its last start was refused (the practice's or the microphone's)
@@ -710,7 +694,7 @@ var _wb_through: bool = false
 ## stops of a sound skill; null for any other act, which runs as before.
 func _wire_b_act(id: String, args: Dictionary) -> Variant:
 	var r: Object = ring()
-	if r == null and ["download", "cast", "birth_set"].has(id):
+	if r == null and [Spine.ACT_IDS[19], Spine.ACT_IDS[24], Spine.ACT_IDS[25]].has(id):
 		return {"ok": false, "reason": "the ring is gone"}
 	match id:
 		"download":
@@ -719,21 +703,21 @@ func _wire_b_act(id: String, args: Dictionary) -> Variant:
 			return r.tick_time.cast_tapped(r.last_tick.get("X"), live, _now_ms)
 		"birth_set":
 			return r.tick_time.birth_set(args, tz_rules())
-		"teach_start":
+		"learn_record_start":
 			if args.get("senses") is Array and (args.get("senses") as Array).has("sound"):
-				return _sound_start("teach", id, args)
-		"learn_start":
+				return _sound_start("learn", id, args)
+		"teach_practice_start":
 			var rec: Dictionary = skill_store.by_name(String(args.get("skill", "")))
 			if rec.is_empty():
 				rec = skill_store.by_id(String(args.get("skill", "")))
 			if (rec.get("senses", []) as Array).has("sound"):
-				return _sound_start("learn", id, args)
-		"teach_finish", "teach_discard":
-			if _sound.has("teach"):
-				return _sound_stop("teach", id, args)
-		"learn_done", "learn_skip":
+				return _sound_start("teach", id, args)
+		"learn_record_finish", "learn_record_discard":
 			if _sound.has("learn"):
 				return _sound_stop("learn", id, args)
+		"teach_practice_done", "teach_practice_skip":
+			if _sound.has("teach"):
+				return _sound_stop("teach", id, args)
 	return null
 
 
@@ -775,9 +759,9 @@ func _sound_begin(kind: String, id: String, args: Dictionary) -> Dictionary:
 func _sound_stop(kind: String, id: String, args: Dictionary) -> Dictionary:
 	var opening: bool = String((_sound[kind] as Dictionary)["state"]) == "opening"
 	var out: Dictionary = _wb_act(id, args)
-	var t: Variant = practice.teach_state(_now_ms)
-	var still: bool = (t != null and String((t as Dictionary)["state"]) != "finished") if kind == "teach" \
-		else practice.learn_state(_now_ms) != null
+	var t: Variant = practice.learn_state(_now_ms)
+	var still: bool = (t != null and String((t as Dictionary)["state"]) != "finished") if kind == "learn" \
+		else practice.teach_state(_now_ms) != null
 	if opening or not still:
 		_sound.erase(kind)
 		hold_mic(String(SOUND_HOLD[kind]), false)
@@ -786,13 +770,13 @@ func _sound_stop(kind: String, id: String, args: Dictionary) -> Dictionary:
 
 ## Leaving or closing ends sound work, including a start awaiting its first level.
 func _stop_sound_skills() -> void:
-	if _sound.has("teach"):
-		_sound_stop("teach", "teach_finish", {})
 	if _sound.has("learn"):
-		while practice.learn_state(_now_ms) != null:
-			_sound_stop("learn", "learn_skip", {})
-		if _sound.has("learn"):
-			_sound_stop("learn", "learn_skip", {})
+		_sound_stop("learn", "learn_record_finish", {})
+	if _sound.has("teach"):
+		while practice.teach_state(_now_ms) != null:
+			_sound_stop("teach", "teach_practice_skip", {})
+		if _sound.has("teach"):
+			_sound_stop("teach", "teach_practice_skip", {})
 	if not mic_held() and is_instance_valid(live):
 		live.close_mic()
 
@@ -812,7 +796,7 @@ func _sound_step(now_ms: int) -> void:
 			_sound_why[kind] = String(live.sound_reading(now_ms).get("absent", "the microphone gave no level"))
 
 
-## The tick's sound_skill: {teach, learn}, each null (none), {state: "opening"
+## The tick's sound_skill: {learn, teach}, each null (none), {state: "opening"
 ## | "on", why: null} or {state: "refused", why}.
 func sound_skill_view() -> Dictionary:
 	var out: Dictionary = {}
@@ -852,7 +836,7 @@ func halteres(now_ms: int) -> Array:
 			value["heading_deg"] = float(hd)
 			_compass_deg = float(hd)
 			_compass_ms = t
-		out.append({"kind": "sense", "organ": "halteres", "door": "imu", "t_ms": t, "t_ns": t * 1_000_000, "value": value})
+		out.append({"kind": Spine.RADIO.sense, "organ": "halteres", "door": "imu", "t_ms": t, "t_ns": t * 1_000_000, "value": value})
 	return out
 
 
@@ -971,12 +955,12 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 	for act in held.step(sample, now_ms, int(wall_ms.call()), focused):
 		out.append(commit(act as Dictionary, now_ms))
 	if is_instance_valid(live):
-		if practice.learn_state(now_ms) != null:  # no scan, no score while nobody practises
-			practice.learn_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
+		if practice.teach_state(now_ms) != null:  # no scan, no score while nobody practises
+			practice.teach_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
 	return out
 
 
-# -- teach / learn ----------------------------------------------------------------
+# -- learn / teach ----------------------------------------------------------------
 
 ## The senses the newest live row carries, if it is fresh.
 func live_senses() -> Array:
@@ -988,22 +972,22 @@ func live_senses() -> Array:
 	return PracticeScript.row_senses(rows[rows.size() - 1] as Dictionary)
 
 
-func _teach_save(name: String) -> Dictionary:
+func _learn_record_save(name: String) -> Dictionary:
 	# A name already taken is refused before the brain encodes anything: the
 	# encode is the slow part (seconds on a phone without the native brain).
 	if name.strip_edges() != "" and not skill_store.by_name(name).is_empty():
 		return {"ok": false, "reason": "'%s' is already a skill" % name.strip_edges()}
 	var id: String = "skill-%d-%d" % [int(wall_ms.call()), skill_store.records.size()]
-	var r: Dictionary = practice.teach_save(name, id, int(wall_ms.call()))
+	var r: Dictionary = practice.learn_record_save(name, id, int(wall_ms.call()))
 	if not bool(r.ok):
 		return r
 	var rec: Dictionary = r.record
 	var kept: Dictionary = skill_store.add(rec)
 	if not bool(kept.ok):
-		practice.teach_unsaved(rec)
+		practice.learn_unsaved(rec)
 		return {"ok": false, "reason": String(kept.reason)}
-	practice.teach_saved()
-	_corner(CornersScript.skill_taught(corners, true))
+	practice.learn_saved()
+	_corner(CornersScript.skill_recorded(corners, true))
 	_skill_why[String(rec.id)] = ""
 	var learned: Dictionary = commit({"kind": "sensed", "completion_id": "learned:" + String(rec.id),
 		"addon": "+".join(PackedStringArray(rec.senses)), "source": "skill:" + String(rec.name),
@@ -1012,7 +996,7 @@ func _teach_save(name: String) -> Dictionary:
 	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned}
 
 
-func _learn_start(name: String) -> Dictionary:
+func _teach_practice_start(name: String) -> Dictionary:
 	var rec: Dictionary = skill_store.by_name(name)
 	if rec.is_empty():
 		rec = skill_store.by_id(name)
@@ -1020,10 +1004,10 @@ func _learn_start(name: String) -> Dictionary:
 		if skill_store.records.is_empty():
 			return {"ok": false, "reason": "nothing taught yet — show me something"}
 		return {"ok": false, "reason": "no skill named '%s'" % name}
-	return practice.learn_start(rec, live_senses(), _now_ms, int(wall_ms.call()))
+	return practice.teach_practice_start(rec, live_senses(), _now_ms, int(wall_ms.call()))
 
 
-## A learn step result; a completion takes the one route (commit, then feed).
+## A teach step result; a completion takes the one route (commit, then feed).
 func _learned(r: Dictionary) -> Dictionary:
 	if not r.has("completion"):
 		return r
@@ -1035,7 +1019,7 @@ func _learned(r: Dictionary) -> Dictionary:
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
 	var committed: Dictionary = commit(act, _now_ms)
-	_corner(CornersScript.skill_learned(corners, true))
+	_corner(CornersScript.skill_practised(corners, true))
 	# (wire-a)
 	if bool(committed.get("fed", false)) and skill_exchange != null:
 		skill_exchange.recognised(String(c.skill))
@@ -1321,8 +1305,8 @@ func commit_links(links: Array, now_ms: int) -> Array:
 			out.append({"ok": false, "reason": "%d link receipts today: the cap" % cap, "completion_id": cid})
 			continue
 		out.append(commit({"kind": "sensed", "completion_id": cid, "day": day,
-			"addon": "people", "source": "mesh", "line": 6, "need": "connection",
-			"act": "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
+			Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "line": 6, "need": "connection",
+			Spine.RADIO.act: "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
 			"why_unfed": "linked; connection not restored: a link is not an attested act in this build",
 			"peer_id": String(link.id), "own_id": mine,
 			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
@@ -1783,10 +1767,7 @@ func _setting_set(key: String, value: Variant) -> Dictionary:
 	return {"ok": true, "reason": "%s = %s" % [key, str(now)], "key": key, "value": now}
 
 
-func _leave() -> Dictionary:
-	if _tc_peer != "":
-		# (mc1) While a chat together runs, leave ends it (both sides hear it).
-		return _together_chat_end(true, LEAVE_SAID)
+func _map_close() -> Dictionary:
 	_stop_sound_skills()
 	var r: Object = ring()
 	if r == null:
@@ -1908,12 +1889,12 @@ func grants() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
 	return {
-		"sight": _granted("sight") if DECLARED.has("sight") else null,
-		"place": _granted("place") if place_reader() else null,
-		"sound": _granted("sound"),
-		"body": true if motion else null,
-		"people": {"granted": true, "built in": true, "no reader": null}.get(_people_permission(), false),
-		"prompt": true,
+		Spine.SENSE_KEYS[0]: _granted("sight") if DECLARED.has("sight") else null,
+		Spine.SENSE_KEYS[3]: _granted("place") if place_reader() else null,
+		Spine.SENSE_KEYS[1]: _granted("sound"),
+		Spine.SENSE_KEYS[2]: true if motion else null,
+		Spine.SENSE_KEYS[4]: {"granted": true, "built in": true, "no reader": null}.get(_people_permission(), false),
+		Spine.SENSE_KEYS[5]: true,
 	}
 
 
@@ -1927,8 +1908,8 @@ func grants() -> Dictionary:
 func permissions() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
-	var out: Dictionary = {"sight": "no reader", "body": "built in" if motion else "no reader",
-		"people": _people_permission(), "prompt": "built in"}
+	var out: Dictionary = {Spine.SENSE_KEYS[0]: "no reader", Spine.SENSE_KEYS[2]: "built in" if motion else "no reader",
+		Spine.SENSE_KEYS[4]: _people_permission(), Spine.SENSE_KEYS[5]: "built in"}
 	for sense in DECLARED:
 		if String(sense).begins_with("mesh_"):
 			continue
@@ -2028,12 +2009,12 @@ func _allow_all() -> Dictionary:
 		_start_mesh()
 	var g: Dictionary = grants()
 	var pending: PackedStringArray = PackedStringArray()
-	for sense in ["sight", "sound", "place", "people"]:
+	for sense in [Spine.SENSE_KEYS[0], Spine.SENSE_KEYS[1], Spine.SENSE_KEYS[3], Spine.SENSE_KEYS[4]]:
 		if is_android and g.get(sense) == false:
 			pending.append(String(sense))
 	var names: PackedStringArray = PackedStringArray()
 	for sense in asked_now:
-		var word: String = {"sound": "the microphone", "place": "coarse place", "sight": "the camera"}.get(sense,
+		var word: String = {Spine.SENSE_KEYS[1]: "the microphone", Spine.SENSE_KEYS[3]: "coarse place", Spine.SENSE_KEYS[0]: "the camera"}.get(sense,
 			"Hexys near" if String(sense).begins_with("mesh_") else sense)
 		if not names.has(word):
 			names.append(word)
@@ -2067,7 +2048,7 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return wired
 	# (wire-b end)
 	# (ad2)
-	if id in ["addon_install_file", "addon_request", "addon_install_accept"]:
+	if id in [Spine.ACT_IDS[30], Spine.ACT_IDS[31], Spine.ACT_IDS[32]]:
 		return _addon_act(id, args)
 	# (ad2 end)
 	match id:
@@ -2077,24 +2058,24 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		# (wire-a end)
 		"allow_all":
 			return _allow_all()
-		"teach_start":
-			return practice.teach_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
-		"teach_pause":
-			return practice.teach_pause(_now_ms)
-		"teach_resume":
-			return practice.teach_resume(_now_ms)
-		"teach_finish":
-			return practice.teach_finish(_now_ms)
-		"teach_save":
-			return _teach_save(String(args.get("name", "")))
-		"teach_discard":
-			return practice.teach_discard()
-		"learn_start":
-			return _learn_start(String(args.get("skill", "")))
-		"learn_done":
-			return _learned(practice.learn_done(_now_ms))
-		"learn_skip":
-			return _learned(practice.learn_skip(_now_ms))
+		"learn_record_start":
+			return practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
+		"learn_record_pause":
+			return practice.learn_record_pause(_now_ms)
+		"learn_record_resume":
+			return practice.learn_record_resume(_now_ms)
+		"learn_record_finish":
+			return practice.learn_record_finish(_now_ms)
+		"learn_record_save":
+			return _learn_record_save(String(args.get("name", "")))
+		"learn_record_discard":
+			return practice.learn_record_discard()
+		"teach_practice_start":
+			return _teach_practice_start(String(args.get("skill", "")))
+		"teach_practice_done":
+			return _learned(practice.teach_practice_done(_now_ms))
+		"teach_practice_skip":
+			return _learned(practice.teach_practice_skip(_now_ms))
 		"setting_set":
 			return _setting_set(String(args.get("key", "")), args.get("value"))
 		"prompt":
@@ -2113,8 +2094,10 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		"share_refuse":
 			var r: Object = ring()
 			return r.mesh.answer(String(args.get("event", "")), "refused") if r != null else {"ok": false, "reason": "the ring is gone"}
-		"leave":
-			return _leave()
+		"chat_leave":
+			return _together_chat_end(true, LEAVE_SAID)
+		"map_close":
+			return _map_close()
 		"together_chat":
 			return _together_chat_act(args)
 		"open_settings":
@@ -2129,12 +2112,12 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 	var place_ok: bool = _place_reading(now_ms).has("value")
 	var heading_ok: bool = compass(now_ms).has("value")
 	var skill_ok: bool = (body or sound) and bool(practice.skills.available().get("ok", false))
-	return {"reward": {"ok": skill_ok, "why": "no live motion or sound source with a skill matcher"},
-		"seeking": {"ok": place_ok, "why": String(_place_reading(now_ms).get("absent", "no coarse place"))},
-		"arousal": {"ok": body, "why": "no motion reading"},
-		"calm": {"ok": body, "why": "no motion reading; night needs Hexy open"},
-		"heading": {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
-		"company": {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}
+	return {Spine.LINE_IDS[0]: {"ok": skill_ok, "why": "no live motion or sound source with a skill matcher"},
+		Spine.LINE_IDS[1]: {"ok": place_ok, "why": String(_place_reading(now_ms).get("absent", "no coarse place"))},
+		Spine.LINE_IDS[2]: {"ok": body, "why": "no motion reading"},
+		Spine.LINE_IDS[3]: {"ok": body, "why": "no motion reading; night needs Hexy open"},
+		Spine.LINE_IDS[4]: {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
+		Spine.LINE_IDS[5]: {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}
 # (wire-a)
 
 
@@ -2400,8 +2383,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	if on:
 		_gathering_pending.append_array(r.mesh.take_gatherings())
 		for event: Dictionary in _gathering_pending.duplicate():
-			var row: Dictionary = {"kind": "sensed", "act": "gathering " + String(event.get("kind", "")),
-				"line": 6, "addon": "people", "source": "mesh", "feeds": false,
+			var row: Dictionary = {"kind": "sensed", Spine.RADIO.act: "gathering " + String(event.get("kind", "")),
+				"line": 6, Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "feeds": false,
 				"frame": _frame, "evidence": event.duplicate(true), "completion_id": _gathering_id(event)}
 			if bool(commit(row, now_ms).get("ok", false)) or not r.journal.find(String(row.completion_id)).is_empty():
 				_gathering_pending.erase(event)
@@ -2409,8 +2392,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 		if bool(company.active):
 			var cid: String = "company:" + _gathering_id(company)
 			if not _company_seen.has(cid):
-				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
-					"addon": "people", "source": "mesh", "frame": _frame,
+				var result: Dictionary = commit({"kind": "sensed", Spine.RADIO.act: "gathering", "line": 6,
+					Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "frame": _frame,
 					"attested": false,
 					"evidence": company, "completion_id": cid}, now_ms)
 				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):

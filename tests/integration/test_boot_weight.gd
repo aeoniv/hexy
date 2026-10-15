@@ -21,8 +21,10 @@ const LATE: PackedStringArray = [
 	"res://scripts/integration/ring.gd", "res://scripts/integration/screen_model.gd", "res://scripts/integration/hand_ins.gd",
 	"res://scripts/logic/brain/fly_connectome.gd", "res://scripts/logic/mesh/mesh_peer.gd", "res://scripts/logic/senses/adapters/ixkeep_adapter.gd",
 	"res://scripts/logic/senses/motion_seam.gd", "res://scripts/logic/brain/character.gd", "res://scripts/integration/actions.gd"]
-## Bytes of script on the first-frame path: 331 989 (the screen and its faces; 2 305 000 with the ring and the model, 2 500 537 before build 540's fix) plus 4 %.
-const BUDGET: int = 345_000
+## The screen now reads the one constants-only Spine (about 11 KB). Allow that
+## vocabulary once; keep the existing exclusions for every late implementation.
+## This is still a fixed ceiling, not an allowance that grows with Spine.
+const BUDGET: int = 357_000
 var failed: bool = false
 
 

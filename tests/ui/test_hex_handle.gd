@@ -110,7 +110,7 @@ func _draws() -> void:
 			var inside: Hex = _handle(m, u)
 			inside.word = "Sight"
 			var under: Hex = _handle(m, u)
-			under.word = "Learn"
+			under.word = "Teach"
 			under.word_under = true
 			var long_word: Hex = _handle(m, u)
 			long_word.word = "Supercalifragilistic"

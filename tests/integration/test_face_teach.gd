@@ -1,11 +1,11 @@
 extends SceneTree
 ## OWN TEST (s6 screen; moved out of test_screen.gd by wire-s, no check weakened):
-## 04 TEACH, the fourth face (scripts/integration/model/teach.gd), headless.
-##   absent    with the ring holding nothing: nothing to record and Allow all as
-##             its one tap, no card (row kept), the frame text in the chat line
-##   actions   Allow all with no backend says its reason and changes nothing
-##   backend   pick the need, record, pause, finish, name, save; a refused start
-##             says the backend's reason
+## 03 TEACH, the third face (scripts/integration/model/teach.gd), headless.
+##   absent    with the ring holding nothing: nothing taught yet and the jump to
+##             Learn, no card (row kept), the frame text in the chat line
+##   actions   the jump to 04
+##   backend   the skills, a skill tap -> teach_practice_start, the practising view, Done
+##             refused with the backend's why
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -20,8 +20,8 @@ func _initialize() -> void:
 	_test_absent()
 	_test_actions()
 	_test_backend()
-	_test_states()
-	await _test_worker()
+	_test_honeycomb_model()
+	_test_auto_match()
 	quit(1 if failed else 0)
 
 
@@ -52,15 +52,13 @@ func _test_absent() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
-	var n: int = 4
+	var n: int = 3
 	_at(m, n)
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
 	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
-	check(cells.size() == 19 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
-		"absent 04 (sh1): the 19-cell honeycomb; absent sentence stays in model")
-	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("chip") >= 6 and acts.has("teach_allow"), "absent 04: input cells explain their sense, the centre is Allow all")
+	check(cells.size() == 19 and m.face_view(3).line == ScreenModel.NO_RECORDS
+		and f.hit_at(f.size / 2.0).get("do") == "teach_empty", "absent 03 (sh1): the 19-cell honeycomb, the centre goes to Learn; words remain in model")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -73,14 +71,9 @@ func _test_absent() -> void:
 func _test_actions() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
-	# No backend: the button says its reason and changes nothing.
-	var buttons: Array = [[4, {"do": "allow"}, "not built: allow_all"]]
-	for b in buttons:
-		_at(m, int(b[0]))
-		var before: Dictionary = m.tick.duplicate(true)
-		m.face_tap(b[1], 5000)
-		check(m.logged.has(String(b[2])) and m.state == int(b[0]) and m.tick == before,
-			"%02d %s with no backend: '%s', nothing changes" % [int(b[0]), b[1]["do"], b[2]])
+	_at(m, 3)
+	m.face_tap({"do": "jump", "n": 4}, 6000)
+	check(m.state == 4, "03 Learn (data-jump) -> 04")
 
 
 func _test_backend() -> void:
@@ -88,96 +81,84 @@ func _test_backend() -> void:
 	var m = ScreenModel.new()
 	m.ring = fb
 	_feed(m, fb, 0)
-	# 04: source -> record -> finish -> name -> save.
-	_at(m, 4)
-	_feed(m, fb, 2000)
-	m.teach_need = "rest"
-	m.face_tap({"do": "chip", "sense": "body"}, 2000)
-	m.face_tap({"do": "rec"}, 2010)
-	check(fb.calls[-1] == ["teach_start", {"senses": ["body"]}] and String(m.chat_line(2010)["text"]) == "Hexy · recording (body)", "04: choose Body, centre starts without a need")
-	_feed(m, fb, 2100)
-	m.face_tap({"do": "rec"}, 2100)
-	check(fb.calls[-1][0] == "teach_finish" and String(m.chat_line(2100)["text"]).contains("recorded"), "04: centre again stops and captures")
-	_feed(m, fb, 2200)
-	m.face_tap({"do": "teach_finish"}, 2200)
-	_feed(m, fb, 2300)
-	var card: Dictionary = m.card_view()
-	check(card["visible"] and card["kind"] == "name" and card["field"], "04 finished: the card asks the name (no voice needed)")
-	check(m.card_field == "Recorded skill", "04: proposed name reaches the existing chat field")
-	m.card_field = ""
-	check(m.card_accept(2300).get("focus_field", false) and String(m.chat_line(9000)["text"]) == "Hexy · a skill needs a name"
-		and m.card_view()["why"] == "a skill needs a name", "04: Save with no name: the backend's reason stays (line + card), the field takes focus")
-	m.card_field = "stretch"
-	m.card_accept(2400)
-	check(fb.calls[-1] == ["teach_save", {"name": "stretch"}] and String(m.chat_line(2400)["text"]).contains("saved stretch")
-		and m.tick.get("teach") == null and not m.card_view()["visible"], "04: Save -> teach_save {name}; the draft closes at once")
-	fb.refuse["teach_start"] = "no brain pack: ffbrain-flywire-v1 is not on this device"
-	_feed(m, fb, 2500)
-	m.face_tap({"do": "rec"}, 2500)
-	check(String(m.chat_line(2500)["text"]) == "Hexy · no brain pack: ffbrain-flywire-v1 is not on this device", "04: a refused start says the backend's reason")
+	# 03: skills -> start -> Done refused with why.
+	_at(m, 3)
+	_feed(m, fb, 3000)
+	var v3: Dictionary = m.face_view(3)
+	check(not v3["absent"] and not v3["practising"] and (v3["skills"] as Array).size() == 1, "03: the skills list")
+	m.face_tap({"do": "skill", "row": (v3["skills"] as Array)[0]}, 3000)
+	check(fb.calls[-1] == ["teach_practice_start", {"skill": "wave"}], "03: a skill tap -> teach_practice_start {skill}")
+	_feed(m, fb, 3100)
+	v3 = m.face_view(3)
+	check(v3["practising"] and v3["step"] == 1 and v3["steps"] == 2 and v3["match"] == null, "03 practising: step 1/2, match '—'")
+	m.face_tap({"do": "teach_practice_done"}, 3200)
+	check(String(m.chat_line(3200)["text"]).contains("not yet: no live match"), "03: Done before it passed says the backend's why")
 
 
-func _test_states() -> void:
+func _test_honeycomb_model() -> void:
 	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk["skills"] = [{"name": "Blocked", "senses": ["sound"], "available": true}]
+	tk["grants"] = {"sound": false}
+	tk["peers"] = [{"id": "near", "name": "Nearby", "linked": true, "skills": ["Offered"]}]
+	m.update(tk, 1000)
+	_at(m, 3)
+	var v: Dictionary = m.face_view(3)
+	check(v.cells.size() == 2 and v.cells[0].mode == "dim" and v.cells[0].allow,
+		"03: denied microphone is absent with Allow all")
+	check(v.cells[1].mode == "outline" and v.cells[1].offer and not v.cells[1].has("senses"),
+		"03: peer names stay separate; no invented offer senses")
+	m.face_tap({"do": "skill", "row": v.cells[0]}, 1100)
+	check(String(m.chat_line(1100).text).contains("sound is not allowed") and m.get_meta("teach_pick", "") == "",
+		"03: blocked tap says why and does not move selection")
 	var fb := Fakes.FakeBackend.new()
+	m.ring = fb
+	m.face_tap({"do": "skill", "row": v.cells[1]}, 1200)
+	check(fb.calls[-1] == ["skill_request", {"peer": "near", "name": "Offered"}], "03: offer asks through exchange")
+	m.face_tap({"do": "teach_centre"}, 1300)
+	check(fb.calls[-1][0] == "skill_confirm", "03: centre confirms through exchange, never fabricates a saved skill")
+	tk.peers[0].linked = false
+	tk.skills[0].senses = ["sight"]
+	m.update(tk, 1400)
+	v = m.face_view(3)
+	check(v.cells[1].mode == "dim" and v.cells[0].allow, "03: unlinked offer dims; missing camera grant also offers Allow all")
+	check(ScreenModel.Teach.skill_word("Demo skill 1") == "Demo", "skillWord: first word, eight characters")
+	var inputs: Array = [-0.2, 0.0, 0.4, 0.7, 1.0, 1.4, NAN]
+	var expected: Array = [0, 0, 40, 70, 100, 100, 0]
+	for i in range(inputs.size()):
+		check(ScreenModel.Teach.match_fill(inputs[i]) == expected[i], "matchFill %s -> %d" % [inputs[i], expected[i]])
+	var steps: Array = [1, 2, 6, 7, 8]
+	var edges: Array = [0, 1, 5, 0, 1]
+	var done: Array = [0, 1, 6, 7, 8]
+	var lit: Array = [0, 1, 6, 1, 2]
+	for i in range(steps.size()):
+		check(ScreenModel.Teach.edge_for_step(steps[i]) == edges[i]
+			and ScreenModel.Teach.edge_for_step(steps[i] + 6) == edges[i]
+			and ScreenModel.Teach.lit_edge_count(done[i]) == lit[i], "six-edge circuit %d" % steps[i])
+
+
+func _test_auto_match() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
 	m.ring = fb
 	var tk: Dictionary = fb.tick_fields(0.7)
-	tk.grants.sound = true
-	tk.permissions.sound = "granted"
-	m.update(tk, 0)
-	_at(m, 4)
-	var v: Dictionary = m.face_view(4)
-	check(v.need == null and v.needs.is_empty() and v.needs_label == null, "04: no need picker or saved need reading")
-	check(v.phase == "idle" and v.sources[1].mode == "outline" and v.sources[2].mode == "outline"
-		and v.sources[0].mode == "dim", "04: granted Sound and Body outline; Sight has no skill reader")
-	m.face_tap({"do": "rec"}, 1)
-	check(fb.calls.is_empty(), "04: start requires a chosen source")
-	m.teach_need = "rest"
-	m.face_tap({"do": "chip", "sense": "sound"}, 2)
-	check(m.face_view(4).sources[1].mode == "solid", "04: touch selects Sound")
-	m.face_tap({"do": "rec"}, 3)
-	check(fb.calls[-1] == ["teach_start", {"senses": ["sound"]}], "04: only chosen sources sent to recorder")
-	tk.teach = {"state": "recording", "elapsed_s": 9.0, "steps": 3, "senses": ["body", "sound"]}
-	m.update(tk, 9000)
-	check(m.face_view(4).phase == "recording", "04 recording phase")
-	tk.teach.state = "finished"
-	tk.skills = [{"name": "Recorded skill"}, {"name": "Recorded skill 2"}]
-	m.update(tk, 10000)
-	check(m.face_view(4).phase == "captured" and m.card_field == "Recorded skill 3", "04 captured and unique proposed name")
-	m.saving = "Recorded skill 3"
-	check(m.face_view(4).phase == "saving", "04 saving follows the existing worker flag")
-	var calls: int = fb.calls.size()
-	m.face_tap({"do": "teach_keep"}, 10001)
-	m.face_tap({"do": "teach_discard"}, 10002)
-	check(fb.calls.size() == calls, "04 cannot keep twice or discard during save")
-	m.saving = ""
-	m.teach_why = "duplicate name"
-	check(m.face_view(4).phase == "failed" and m.card_view().why == "duplicate name", "04 failed save keeps draft and reason in chat")
-	m.teach_why = ""
-	m.face_tap({"do": "teach_keep"}, 10003)
-	check(fb.calls[-1] == ["teach_save", {"name": "Recorded skill 3"}] and m.face_view(4).phase == "saved",
-		"04 keep uses model save and draws saved only after success")
-
-
-func _test_worker() -> void:
-	var m = ScreenModel.new()
-	var fb := Fakes.FakeBackend.new()
-	m.ring = fb
-	m.defer_save = true
-	m.update({"teach": {"state": "finished", "steps": 1, "senses": ["body"]}}, 0)
-	_at(m, 4)
-	m.face_view(4)
-	var result: Dictionary = m.face_tap({"do": "teach_keep"}, 1)
-	check(result.get("run_save", false) and m.face_view(4).phase == "saving", "04 keep launches existing save worker")
-	var finished: bool = false
-	for frame in range(300):
-		await process_frame
-		if m.poll_save(frame + 2):
-			finished = true
-			break
-	check(finished and m.face_view(4).phase == "saved" and m.tick.get("teach") == null,
-		"04 worker result closes draft and changes saving to saved")
-	m.finish_save()
+	tk.teach = {"skill": "wave", "step": 2, "steps": 8, "match": 0.72, "held_s": 1.99}
+	m.update(tk, 2000)
+	m.face_view(3)
+	check(fb.calls.is_empty(), "03: below two seconds never completes a step")
+	tk.teach.held_s = 2.0
+	m.update(tk, 2100)
+	var v: Dictionary = m.face_view(3)
+	m.face_view(3)
+	check(fb.calls == [["teach_practice_done", {}]] and v.glow and v.lit_edges == 1 and v.match == 0.72,
+		"03: matcher held result advances automatically once, 72 percent fill, glow, one edge")
+	_at(m, 5)
+	tk.teach.step = 3
+	m.update(tk, 2200)
+	check(m.state == 5 and fb.calls == [["teach_practice_done", {}], ["teach_practice_done", {}]], "03: next step advances on a tick while another face is shown")
+	tk.teach.match = NAN
+	m.update(tk, 2300)
+	check(m.face_view(3).match == null and fb.calls.size() == 2, "03: invalid match remains absent and never advances")
 
 
 func check(ok: bool, label: String) -> void:

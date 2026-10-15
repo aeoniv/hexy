@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## (W-b) THE ADD-ONS, LOADED. The ring builds this when it starts and closes it
 ## when it closes. It builds the bus the add-ons need -- a HexyTopic of their
 ## own and a Broker for their doors (the only two keys any add-on reads from
@@ -25,7 +26,7 @@ extends RefCounted
 ## source: the one of the six sources (sight, sound, body, place, people,
 ## prompt) the add-on belongs to, read from the door its Sense fans out on
 ## ("/sense/<door>", its writes()), else from the first door it holds, through
-## DOOR_SOURCE; null when none maps. on: attached, its permission held and its
+## PORT_SOURCE; null when none maps. on: attached, its permission held and its
 ## sensor read (a Sense on its own topic carrying a source other than "none").
 ## missing: [] when on, else any of "loader" (the loader refused it),
 ## "permission", "sensor"; why: the words, or null when on.
@@ -78,13 +79,10 @@ const STAGED_MS: int = 86_400_000
 ##                         presence detector")
 ##   wifi          people  hexy_example: "how crowded the wifi looks"
 ## No add-on in this build names sound, body or prompt.
-const DOOR_SOURCE: Dictionary = {
-	"eye": "sight", "barometer": "place", "gps": "place", "mesh": "people",
-	"peer_bearing": "people", "wifi_csi": "people", "wifi": "people",
-}
+const PORT_SOURCE: Dictionary = Spine.PORTS
 ## DOOR -> the sense whose permission (and reader) it needs, as actions.gd
 ## permissions() names it. A door not here needs no permission.
-const DOOR_PERMISSION: Dictionary = {"eye": "sight", "gps": "place", "mesh": "people"}
+const PORT_PERMISSION: Dictionary = Spine.PORT_PERMISSION
 
 
 ## The loader, refusing the test fixtures before they reach the bus.
@@ -166,7 +164,7 @@ func _entry(a: HexyAddon, permissions: Dictionary) -> Dictionary:
 	var missing: Array = []
 	var whys: Array = []
 	for d in doors:
-		var sense: String = String(DOOR_PERMISSION.get(String(d), ""))
+		var sense: String = String(PORT_PERMISSION.get(String(d), ""))
 		if sense == "":
 			continue
 		var state: Variant = permissions.get(sense)
@@ -217,11 +215,11 @@ static func _says_none(m: Dictionary) -> bool:
 static func _source_of(writes: PackedStringArray, doors: PackedStringArray) -> Variant:
 	for w in writes:
 		var door: String = String(w).trim_prefix("/sense/")
-		if String(w).begins_with("/sense/") and DOOR_SOURCE.has(door):
-			return DOOR_SOURCE[door]
+		if String(w).begins_with("/sense/") and PORT_SOURCE.has(door):
+			return PORT_SOURCE[door]
 	for d in doors:
-		if DOOR_SOURCE.has(String(d)):
-			return DOOR_SOURCE[String(d)]
+		if PORT_SOURCE.has(String(d)):
+			return PORT_SOURCE[String(d)]
 	return null
 
 

@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE SCREEN MODEL (s6 screen): where the person is on the cube and what each
 ## of the eight states shows, as plain data. No Node, no drawing: ui/ draws
 ## what this answers and hands every gesture back here. The UI talks to this
@@ -11,7 +12,7 @@ extends RefCounted
 ## words are the document's, copied verbatim.
 ##
 ## THE CUBE (engine.ts). Six positions top front left back right bottom carry
-## the faces live learn teach connect share reflect (interface.faces order);
+## the faces live teach learn connect share reflect (interface.faces order);
 ## state 0n+2 = position n. 01 is the core mode over the cube (the creature
 ## in the face's disc); 08 is the config mode (the settings panel up). The
 ## cube itself is not drawn (interface.json screen.cube.visible false): its
@@ -67,7 +68,7 @@ extends RefCounted
 ## navigation, the cube and its parts, the tick helpers, the chat line, the
 ## card shell and the 04 Save worker, the dials, the act seam, the title. Each
 ## face's view, taps and card live in a static file under
-## scripts/integration/model/ (hexy live learn teach connect share reflect out):
+## scripts/integration/model/ (hexy live teach learn connect share reflect out):
 ## `view(m)`, `tap(m, a, v, now_ms)`, `card(m)`, a TAPS list of the tap ids it
 ## answers and a CARDS list of the card kinds it answers (`accept`, `dismiss`).
 ## The model sends a tap by its id (face_of_tap) and a card answer by its kind
@@ -87,14 +88,14 @@ const CardPromptScript_PATH: String = "res://scripts/logic/voice/card_prompt.gd"
 ## The face files, by state (index = state; 0 is unused).
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
 const Live = preload("res://scripts/integration/model/live.gd")
-const Learn = preload("res://scripts/integration/model/learn.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
+const Learn = preload("res://scripts/integration/model/learn.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const Reflect = preload("res://scripts/integration/model/reflect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
 const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
-const MODELS: Array = [null, Hexy, Live, Learn, Teach, Connect, Share, Reflect, Out]
+const MODELS: Array = [null, Hexy, Live, Teach, Learn, Connect, Share, Reflect, Out]
 ## The frame every face shares (not a face: no TAPS).
 const Frame = preload("res://scripts/integration/model/frame.gd")
 
@@ -115,9 +116,9 @@ const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 ## engine.ts:9 POSITIONS, in the order of interface.faces.
 const POSITIONS: PackedStringArray = ["top", "front", "left", "back", "right", "bottom"]
 ## interface.json faces[].key, same order.
-const POS_KEY: PackedStringArray = ["live", "learn", "teach", "connect", "share", "reflect"]
+const POS_KEY: PackedStringArray = Spine.STATE_FACE_KEYS
 ## interface.json faces[].jump without its number (extras faceName).
-const POS_NAME: PackedStringArray = ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
+const POS_NAME: PackedStringArray = Spine.STATE_FACE_NAMES
 ## engine.ts:19-26 NORMAL (y up).
 const NORMAL: Array[Vector3] = [Vector3(0, 1, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0), Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, -1, 0)]
 ## interface.json start: 1 -> front.
@@ -126,69 +127,44 @@ const START_POS: int = 1
 ## interface.json states (journey order), the state's line (frame text) and
 ## its how (else purpose), copied whole; engine.ts howLine takes the first
 ## sentence. card = states[].component kind / accept / dismiss.
-const STATES: Array[Dictionary] = [
-	{"n": 1, "key": "hexy", "name": "Hexy", "jump": "01 Hexy", "line": "one thing today",
-		"how": "Loop step: tick → needs decay → moving line k → I Ching (X, k) → Qwen ask → act sensed by add-on → need_k restored → line flips → d recomputed → journal event.",
-		"card": {"kind": "ask", "accept": "Do it", "dismiss": "Later"}},
-	{"n": 2, "key": "live", "name": "Live · Add-ons", "jump": "02 Live", "line": "the six ways to move a line",
-		"how": "Live = the six add-ons: each tick every granted add-on samples once (addons.gd → Senses.sample), the signal is compared with θ_i to give human line i (H); a tile shows the real reading and the need it serves; an ungranted add-on is dashed and its line reads absent, never yin by default; Allow all lives on 01; a denied tile reads 'denied: open Settings'; an empty line offers + install from a Hexy near (06).",
-		"card": {"kind": "hold", "accept": "Keep going", "dismiss": "Stop"}},
-	{"n": 3, "key": "learn", "name": "Learn", "jump": "03 Learn", "line": "a recorded way to restore a line (bring its need back above 0.5)",
-		"how": "Learn = replay a skill that closes a line: FlySkillMemory holds the KC code per step; live window embedded the same way; s = PAM − PPL1; step passes at s ≥ 0.7 for 2 s. No skill for this line → 'nothing taught yet' with a jump to Teach. No pack → UNAVAILABLE.",
-		"card": {"kind": "step", "accept": "Done", "dismiss": "Skip"}},
-	{"n": 4, "key": "teach", "name": "Teach", "jump": "04 Teach", "line": "show me a way to restore a line",
-		"how": "Teach = record a way to restore a line: pick the need, do it, pauses cut steps, Save projects each step into a KC code, names it, rewards it (PAM). The skill is tagged with the need it serves.",
-		"card": {"kind": "name", "accept": "Save", "dismiss": "Discard"}},
-	{"n": 5, "key": "connect", "name": "Connect", "jump": "05 Connect", "line": "Hexys near, on Q6",
-		"how": "The calcium radar: the ring attractor of Hexy's brain model gives the heading (bump on 8 rim wedges + needle). Peers heard on the mesh are blips at their bearing and proximity ring (touch 0.30 / room 0.56 / far 0.82).",
-		"card": {"kind": "person", "accept": "Ask for it", "dismiss": "×"}},
-	{"n": 6, "key": "share", "name": "Share", "jump": "06 Share", "line": "give a way to restore a line",
-		"how": "Share = one record or add-on over one link. Pick item + Hexy, Send signs an event (journal), mesh carries it, pending → delivered on receipt.",
-		"card": {"kind": "offer", "accept": "Send", "dismiss": "Keep"}},
-	{"n": 7, "key": "reflect", "name": "Reflect · I Ching", "jump": "07 Reflect", "line": "explore Q6",
-		"how": " Learning: Hexy explains the hexagram and its changing lines (Ordeal). Teaching: the person tells Hexy what a moment meant; the reading is stored on the event and travels when shared (Reward).",
-		"card": {"kind": "why", "accept": "Tell", "dismiss": "×"}},
-	{"n": 8, "key": "out", "name": "Out · Config", "jump": "08 Out", "line": "alignment",
-		"how": "Leave with something. Config: switches, export a record, close.",
-		"card": {"kind": "choice", "accept": "Keep", "dismiss": "Reset"}},
-]
+const STATES: Array[Dictionary] = Spine.STATES
 
 ## interface.nodes: the eight parts (the cube's corners, the frame's seats),
 ## keyed by their bits time.reach.giving (seat index = the bits read bottom
 ## line first, model/frame.gd bits_of); tap = the part's tap line. No icon: a
 ## seat carries no emoji.
 const NODES: Dictionary = {
-	"100": {"name": "Mesh", "faces": ["live", "connect", "share"],
+	"100": {"name": "Mesh", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[1], Spine.FACE_KEYS[4]],
 		"tap": "Mesh: who is near, links, transport"},
-	"101": {"name": "Brain", "faces": ["live", "connect", "teach"],
+	"101": {"name": "Brain", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[1], Spine.FACE_KEYS[3]],
 		"tap": "Brain: ring attractor gives the heading, six chemistries drive the struts"},
-	"110": {"name": "Language model", "faces": ["live", "learn", "share"],
+	"110": {"name": "Language model", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[2], Spine.FACE_KEYS[4]],
 		"tap": "Language model: Qwen through MNN, speaks in the chat band"},
-	"111": {"name": "Senses", "faces": ["live", "learn", "teach"],
+	"111": {"name": "Senses", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[2], Spine.FACE_KEYS[3]],
 		"tap": "Senses: six add-ons, one line each on the human dial"},
-	"011": {"name": "Memory", "faces": ["reflect", "learn", "teach"],
+	"011": {"name": "Memory", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[2], Spine.FACE_KEYS[3]],
 		"tap": "Memory: named records and progress per skill"},
-	"010": {"name": "Journal", "faces": ["reflect", "learn", "share"],
+	"010": {"name": "Journal", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[2], Spine.FACE_KEYS[4]],
 		"tap": "Journal: signed events, sent and received"},
-	"001": {"name": "Clock", "faces": ["reflect", "connect", "teach"],
+	"001": {"name": "Clock", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[1], Spine.FACE_KEYS[3]],
 		"tap": "Clock: the tick and the calendar order everything"},
-	"000": {"name": "Q6", "faces": ["reflect", "connect", "share"],
+	"000": {"name": "Q6", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[1], Spine.FACE_KEYS[4]],
 		"tap": "Q6: before over now = hexagram; distance = relation"},
 }
 
 ## interface.edges: the two faces it joins, the axis it flips, its tap line.
 const EDGES: Array[Dictionary] = [
-	{"faces": ["learn", "teach"], "flips": "time", "tap": "Senses ⟷ Memory: record / replay — sense windows go into memory; memory replays them"},
-	{"faces": ["learn", "share"], "flips": "time", "tap": "Language model ⟷ Journal: wording / log — the model words an event; the journal keeps what was said"},
-	{"faces": ["connect", "teach"], "flips": "time", "tap": "Brain ⟷ Clock: tick — the clock ticks the brain; the brain marks the time of a heading"},
+	{"faces": ["teach", "learn"], "flips": "time", "tap": "Senses ⟷ Memory: record / replay — sense windows go into memory; memory replays them"},
+	{"faces": ["teach", "share"], "flips": "time", "tap": "Language model ⟷ Journal: wording / log — the model words an event; the journal keeps what was said"},
+	{"faces": ["connect", "learn"], "flips": "time", "tap": "Brain ⟷ Clock: tick — the clock ticks the brain; the brain marks the time of a heading"},
 	{"faces": ["connect", "share"], "flips": "time", "tap": "Mesh ⟷ Q6: peer state — mesh peer signals feed Q6; Q6 gives the distance to a peer"},
-	{"faces": ["live", "teach"], "flips": "reach", "tap": "Senses ⟷ Brain: sense stream — senses feed the brain each tick"},
+	{"faces": ["live", "learn"], "flips": "reach", "tap": "Senses ⟷ Brain: sense stream — senses feed the brain each tick"},
 	{"faces": ["live", "share"], "flips": "reach", "tap": "Language model ⟷ Mesh: message — the model words what goes over the mesh"},
-	{"faces": ["reflect", "teach"], "flips": "reach", "tap": "Memory ⟷ Clock: timestamp — every record carries its clock time"},
+	{"faces": ["reflect", "learn"], "flips": "reach", "tap": "Memory ⟷ Clock: timestamp — every record carries its clock time"},
 	{"faces": ["reflect", "share"], "flips": "reach", "tap": "Journal ⟷ Q6: event → hexagram — journal events are placed on Q6"},
-	{"faces": ["live", "learn"], "flips": "giving", "tap": "Senses ⟷ Language model: description — senses give the model something to name"},
+	{"faces": ["live", "teach"], "flips": "giving", "tap": "Senses ⟷ Language model: description — senses give the model something to name"},
 	{"faces": ["live", "connect"], "flips": "giving", "tap": "Brain ⟷ Mesh: heading ↔ bearing — the brain heading places peers; peers pull the heading"},
-	{"faces": ["reflect", "learn"], "flips": "giving", "tap": "Memory ⟷ Journal: record → event — a memory record becomes a signed event to send"},
+	{"faces": ["reflect", "teach"], "flips": "giving", "tap": "Memory ⟷ Journal: record → event — a memory record becomes a signed event to send"},
 	{"faces": ["reflect", "connect"], "flips": "giving", "tap": "Clock ⟷ Q6: time → change — the clock decides which lines are changing on Q6"},
 ]
 
@@ -205,8 +181,8 @@ const DIALS: Array[Dictionary] = [
 ## The records' absent lines (extras.ts FACES, interface.honesty.absent). Each
 ## face file holds its own words; these are the names the tests read.
 const NO_BRAIN: String = "no brain yet — download the pack"
-const NO_RECORDS: String = Learn.NO_RECORDS
-const NO_RECORD_SENSE: String = Teach.NO_RECORD_SENSE
+const NO_RECORDS: String = Teach.NO_RECORDS
+const NO_RECORD_SENSE: String = Learn.NO_RECORD_SENSE
 const NO_SEND: String = Share.NO_SEND
 const NO_ADDON: String = "no add-on granted"
 ## (B3) The prototype's empty 02 when no sense was ever granted, and its jump
@@ -281,7 +257,7 @@ var picked: int = 0
 var to_peer: String = ""
 var peer: String = ""
 ## 04: the stored skill tag. Every sensed completion now feeds reward (B4).
-var teach_need: String = "reward"
+var learn_need: String = "reward"
 ## The chat card: folded per state, an override card (ask / keep).
 var folded: Dictionary = {}
 var _card_ids: Dictionary = {}
@@ -295,7 +271,7 @@ var override: Dictionary = {}
 var card_field: String = ""
 ## 04: the backend's reason for the last refused Save, kept on the name card
 ## while the finished draft is open (cleared when it closes).
-var teach_why: String = ""
+var learn_why: String = ""
 ## 04: the name a deferred Save is encoding now ("" when none).
 var saving: String = ""
 ## The screen sets it: Save says "saving ..." and draws before the encode.
@@ -748,8 +724,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_hand_acts()  # (cr2) the acts possible now, for the next typed line
 	_wake(now_ms)  # (ch2) the first launch: Hexy greets in the chat
 	_say_ask(now_ms)  # (ui1) the lowest line's ask: once, as Hexy's bubble
-	if _dict("teach").get("state") != "finished":
-		teach_why = ""
+	if _dict("learn").get("state") != "finished":
+		learn_why = ""
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
@@ -955,9 +931,9 @@ const PLAIN: Dictionary = {
 	"no brain yet — download the pack": "I have no brain yet. Download the pack?",
 	"an exchange is already running": "",
 	"an exchange is running": "",
-	"confirm one coin for this skill": "This skill costs one coin. Touch learn again to confirm.",
+	"confirm one coin for this skill": "This skill costs one coin. Touch teach again to confirm.",
 	"no birth figure of your own": "I need your birth day first.",
-	"teach a skill on 04": "Teach me a skill first.",
+	"learn a skill on 04": "Learn me a skill first.",
 }
 ## Endings and beginnings of lines that go to the log (the build's own state).
 const LOG_SUFFIX: PackedStringArray = [": no reader for skills in this build"]
@@ -1303,19 +1279,19 @@ func chips_now() -> Array:
 		var c2: Dictionary = Out._pack_cell(self, String(p[0]), String(p[1]))
 		if bool(c2.get("start", false)) and String(c2.get("status", "")) != "dashed":
 			out.append({"key": "download:" + String(p[0]), "act": "download", "args": {"pack": String(p[0])}, "label": "download " + String(p[1])})
-	var teach_st: Variant = tick.get("teach")
 	var learn_st: Variant = tick.get("learn")
-	var teach_now: String = String((teach_st as Dictionary).get("state", "")) if teach_st is Dictionary else ""
-	if teach_now in ["recording", "paused"]:
-		out.append({"key": "teach_finish", "act": "teach_finish", "args": {}, "label": "finish"})
-	elif teach_st == null and learn_st == null and tick.has("teach") and tick.has("learn"):
-		# A skill can be taught: a granted sense 04 records with (Teach.can_record).
+	var teach_st: Variant = tick.get("teach")
+	var learn_now: String = String((learn_st as Dictionary).get("state", "")) if learn_st is Dictionary else ""
+	if learn_now in ["recording", "paused"]:
+		out.append({"key": "learn_record_finish", "act": "learn_record_finish", "args": {}, "label": "finish"})
+	elif learn_st == null and teach_st == null and tick.has("learn") and tick.has("teach"):
+		# A skill can be taught: a granted sense 04 records with (Learn.can_record).
 		var senses: Array = []
 		for key in ["sound", "body"]:
-			if Teach.can_record(self, key):
+			if Learn.can_record(self, key):
 				senses.append(key)
 		if not senses.is_empty():
-			out.append({"key": "teach_start", "act": "teach_start", "args": {"senses": senses}, "label": "teach"})
+			out.append({"key": "learn_record_start", "act": "learn_record_start", "args": {"senses": senses}, "label": "learn"})
 		# A skill to practise: the newest one the store says is available.
 		var best: Dictionary = {}
 		for row in _list("skills"):
@@ -1323,7 +1299,7 @@ func chips_now() -> Array:
 				if best.is_empty() or int((row as Dictionary).get("at_ms", 0)) > int(best.get("at_ms", 0)):
 					best = row
 		if not best.is_empty():
-			out.append({"key": "learn_start:" + String(best.name), "act": "learn_start", "args": {"skill": String(best.name)}, "label": "learn " + String(best.name).to_lower()})
+			out.append({"key": "teach_practice_start:" + String(best.name), "act": "teach_practice_start", "args": {"skill": String(best.name)}, "label": "teach " + String(best.name).to_lower()})
 	# (cr2) 07's act: a cast needs a figure now and a live motion reading
 	# (tick_time.cast_tapped: the noise is the motion rows of the last second).
 	# (bg1) The ring says whether the cast's own rows are there (cast_noise); the
@@ -1332,10 +1308,10 @@ func chips_now() -> Array:
 	var noise: Variant = tick.get("cast_noise")
 	if tick.get("X") is int and (bool(noise) if noise is bool else _body_live()):
 		out.append({"key": "cast", "act": "cast", "args": {}, "label": "cast"})
-	# (cr2) 08's leave (actions._leave: what leaving saves), with a tick held
+	# (cr2) 08's close (actions._map_close: what leaving saves), with a tick held
 	# and no act together running (whose own "leave" is act_leave).
 	if tick.has("time_ms") and not out.any(func(c): return String(c.act) in ["act_leave", "act_stop"]):
-		out.append({"key": "leave", "act": "leave", "args": {}, "label": "leave"})
+		out.append({"key": "map_close", "act": "map_close", "args": {}, "label": "leave"})
 	# (ad2) An add-on staged, waiting for the person's yes: its install.
 	var share: Variant = tick.get("addon_share")
 	if share is Dictionary and (share as Dictionary).get("staged") is Array:
@@ -1355,9 +1331,9 @@ func chips_now() -> Array:
 	if together_open():
 		# (mc1) While a chat together runs: leave, and what both can still do
 		# (the acts together started from here).
-		out = out.filter(func(c): return String(c.act) in ["leave", "act_start", "act_join"])
-		if not out.any(func(c): return String(c.act) == "leave"):
-			out.append({"key": "leave", "act": "leave", "args": {}, "label": "leave"})
+		out = out.filter(func(c): return String(c.act) in [Spine.ACT_IDS[34], Spine.ACT_IDS[26], Spine.ACT_IDS[27]])
+		if not out.any(func(c): return String(c.act) == "chat_leave"):
+			out.append({"key": "chat_leave", "act": "chat_leave", "args": {}, "label": "leave"})
 	return out
 
 
@@ -1754,7 +1730,7 @@ func drop_folded(id: Variant, now_ms: int) -> void:
 
 
 func drop_field(id: Variant, text: String) -> void:
-	if _drop_owner(id) == 4 and bool(Teach.card(self).get("field", false)):
+	if _drop_owner(id) == 4 and bool(Learn.card(self).get("field", false)):
 		card_field = text
 
 
@@ -1771,10 +1747,10 @@ func _card_identity(c: Dictionary, owner: int) -> String:
 	match kind:
 		"permission": subject = "allow_all"
 		"step":
-			if not _dict("learn").is_empty():
-				subject = [_dict("learn").get("skill"), _dict("learn").get("step")]
+			if not _dict("teach").is_empty():
+				subject = [_dict("teach").get("skill"), _dict("teach").get("step")]
 		"name":
-			if owner == 4 and not _dict("teach").is_empty(): subject = _dict("teach")
+			if owner == 4 and not _dict("learn").is_empty(): subject = _dict("learn")
 		"person":
 			if peer != "": subject = peer
 		"offer": subject = [_record_name(picked), _peer_id(to_peer)]
@@ -1887,7 +1863,7 @@ func card_accept(now_ms: int) -> Dictionary:
 		return {}
 	var ok: bool = true
 	if String(c["kind"]) == "name" and state == 4:
-		return teach_save(now_ms)
+		return learn_record_save(now_ms)
 	match String(c["kind"]):
 		"permission":
 			var r: Dictionary = _do_reason("allow_all", {}, now_ms)
@@ -1906,7 +1882,7 @@ func card_accept(now_ms: int) -> Dictionary:
 		"name":
 			if card_field.strip_edges() == "":
 				return {"focus_field": true}
-			ok = _do("teach_save", {"name": card_field.strip_edges()}, "saved " + card_field.strip_edges(), now_ms)
+			ok = _do("learn_record_save", {"name": card_field.strip_edges()}, "saved " + card_field.strip_edges(), now_ms)
 		"choice":
 			say("kept", now_ms)
 		_:
@@ -1936,16 +1912,16 @@ func card_dismiss(now_ms: int) -> void:
 	if String(c["kind"]) == "name" and state == 4:
 		if saving != "":
 			return
-		if bool(_do_reason("teach_discard", {}, now_ms)["ok"]):
+		if bool(_do_reason("learn_record_discard", {}, now_ms)["ok"]):
 			_draft_closed()
 		card_field = ""
-		teach_why = ""
+		learn_why = ""
 		return
 	match String(c["kind"]):
 		"permission":
 			return  # no Not now: a swipe folds it (card_swipe)
 		"name":
-			ok = _do("teach_discard", {}, "discarded", now_ms)
+			ok = _do("learn_record_discard", {}, "discarded", now_ms)
 		"choice":
 			ok = _do("setting_set", {"key": "reset", "value": true}, "reset", now_ms)
 		_:
@@ -1971,14 +1947,14 @@ static func face_of_card(kind: String) -> int:
 ## says the backend's "saved ..."; refused -> the backend's reason stays on
 ## the line until the next tap and on the card while the draft is open.
 ## Returns {focus_field} when the name is what is missing.
-## The brain's encode behind teach_save takes long on a phone without the
+## The brain's encode behind learn_record_save takes long on a phone without the
 ## native brain (~28 s for a 13 s recording on the A22, GDScript fallback),
 ## so with defer_save (the screen sets it) a Save says "saving ..." at once
 ## (line + card) and runs the backend on a worker thread; poll_save() (each
 ## frame, from the screen) applies its answer. Meanwhile the ring does not
 ## tick (hexy_view.step asks saving_now()) and a second Save / Discard is
 ## ignored.
-func teach_save(now_ms: int) -> Dictionary:
+func learn_record_save(now_ms: int) -> Dictionary:
 	_tapped()
 	if saving != "":
 		return {}
@@ -1987,9 +1963,9 @@ func teach_save(now_ms: int) -> Dictionary:
 		saving = name
 		say(SAVING % name, now_ms, true)
 		_save_result = {}
-		_save_task = WorkerThreadPool.add_task(func(): _save_result = act("teach_save", {"name": name}), false, "hexy teach_save")
+		_save_task = WorkerThreadPool.add_task(func(): _save_result = act("learn_record_save", {"name": name}), false, "hexy learn_record_save")
 		return {"run_save": true}
-	return _save_done(act("teach_save", {"name": name}), name, now_ms)
+	return _save_done(act("learn_record_save", {"name": name}), name, now_ms)
 
 
 ## A threaded Save still running.
@@ -2013,24 +1989,24 @@ func poll_save(now_ms: int) -> bool:
 	_save_task = -1
 	var name: String = saving
 	saving = ""
-	var r: Dictionary = _save_result if not _save_result.is_empty() else {"ok": false, "reason": "no answer: teach_save"}
+	var r: Dictionary = _save_result if not _save_result.is_empty() else {"ok": false, "reason": "no answer: learn_record_save"}
 	_save_result = {}
 	_save_done(r, name, now_ms)
 	return true
 
 
-## The backend's answer to a Save, ok or refused (see teach_save). Either
+## The backend's answer to a Save, ok or refused (see learn_record_save). Either
 ## stays on the line until the next tap.
 func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 	var reason: String = String(r["reason"])
 	if bool(r["ok"]):
 		card_field = ""
-		teach_why = ""
+		learn_why = ""
 		_draft_closed(r.get("skill"))
 		say(reason if reason != "" else "saved " + name, now_ms, true)
 		return {"saved": true}
-	teach_why = reason if reason != "" else "not built: teach_save"
-	say(teach_why, now_ms, true)
+	learn_why = reason if reason != "" else "not built: learn_record_save"
+	say(learn_why, now_ms, true)
 	return {"focus_field": name == ""}
 
 
@@ -2038,7 +2014,7 @@ func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 ## model holds says so until the ring's next tick (which agrees).
 func _draft_closed(skill: Variant = null) -> void:
 	var t: Dictionary = tick.duplicate()
-	t["teach"] = null
+	t["learn"] = null
 	if skill is Dictionary:
 		var sk: Dictionary = skill
 		for k in ["skills", "records"]:
@@ -2362,7 +2338,7 @@ func close_config(now_ms: int) -> void:
 
 
 ## The add-on keys of the six lines (Senses.ADDON_LINES; grants keys).
-const SENSE_KEYS: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+const SENSE_KEYS: PackedStringArray = Spine.SENSE_KEYS
 
 
 func _human_why(i: int) -> String:

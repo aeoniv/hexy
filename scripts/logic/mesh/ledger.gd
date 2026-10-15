@@ -1,5 +1,6 @@
 class_name Ledger
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## WHAT THIS INSTALL SIGNS, AND WHAT IT HAS CAST OR HEARD. Three parts:
 ##   1. THE KEY (step B10, for B6): one RSA-2048 key per install, kept across
@@ -52,9 +53,9 @@ const KEY_PATH := "user://device_key.pem"
 ## file first.
 static var key_path: String = KEY_PATH
 
-const SYNC_SUMMARY := "wallet_sum"
-const SYNC_WANT := "wallet_want"
-const SYNC_GIVE := "wallet_give"
+const SYNC_SUMMARY := Spine.RADIO.wallet_sum
+const SYNC_WANT := Spine.RADIO.wallet_want
+const SYNC_GIVE := Spine.RADIO.wallet_give
 
 var _by_id := {}
 var _order: Array[String] = ([] as Array[String])

@@ -426,16 +426,16 @@ func _test_moving() -> void:
 	s.call("refresh", 1000)
 	var c: Vector2 = cube.get("centre")
 	var p: Vector2 = c + Vector2(0, float(cube.get("inner")) * 0.4)  # (cl1) the disc grew: a point of the face clear of the edge bands
-	# (cb1) The six faces' ring: Live 02, Connect 05, Learn 03, Teach 04, Share 06, Reflect 07.
+	# (cb1) The six faces' ring: Live 02, Connect 05, Teach 03, Learn 04, Share 06, Reflect 07.
 	var sz: Vector2 = cube.size
 	cube.call("press", p, 0)
 	cube.call("move", p + Vector2(-9, 0))
 	cube.call("release", p + Vector2(-30, 0), 0)
 	check(m.state == 3, "(cb1) moving: a short drag on 03 turns nothing (%02d)" % m.state)
 	_swipe(cube, p, Vector2(-80, 0))
-	check(m.state == 4, "(cb1) moving: a swipe left on 03 Learn turns to the ring's next, 04 Teach (%02d)" % m.state)
+	check(m.state == 4, "(cb1) moving: a swipe left on 03 Teach turns to the ring's next, 04 Learn (%02d)" % m.state)
 	# (cl2, owner 2026-10-08 "cube has 6 faces!!! up, down and sides!!!!") the cube is a real one
-	# (ui/cube3d.gd): front Connect, right Learn, back Teach, left Share, top Live, bottom Reflect.
+	# (ui/cube3d.gd): front Connect, right Teach, back Learn, left Share, top Live, bottom Reflect.
 	# Replaced: the ring of six in a row (cb1), the edge IN / OUT and 01's Reflect / Live (cut1).
 	check(bool(cube.call("cube_moving")), "(cl2) moving: the turn is drawn, the 3D cube turning")
 	s.call("refresh", 1100)
@@ -452,7 +452,7 @@ func _test_moving() -> void:
 	m.turn_until_ms = 0
 	s.call("refresh", 1550)
 	_swipe(cube, p, Vector2(-80, 0))
-	check(m.state == 3, "(cl2) moving: 01 is Connect, the front; a swipe left turns to Learn, 03 (%02d)" % m.state)
+	check(m.state == 3, "(cl2) moving: 01 is Connect, the front; a swipe left turns to Teach, 03 (%02d)" % m.state)
 	m.go(1, 1560)
 	m.turn_until_ms = 0
 	s.call("refresh", 1560)

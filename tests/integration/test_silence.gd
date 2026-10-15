@@ -20,7 +20,7 @@ func _initialize() -> void:
 		if cl != "":
 			lines[cl] = true
 	check(lines.is_empty(), "200 ticks, no sensors, no peer: zero chat lines (%s)" % str(lines.keys().slice(0, 4)))
-	for t: String in ["sight: absent", "Figure 0 becomes figure 8.\n1 lines change.", "Figure 3 to 9: 2 lines differ", "learn: not now",
+	for t: String in ["sight: absent", "Figure 0 becomes figure 8.\n1 lines change.", "Figure 3 to 9: 2 lines differ", "teach: not now",
 			"the six lines cannot be sensed", "no line cells are loaded", "No earlier figure", "history goes when a Hexy links", "Figure 12 becomes figure 40.", "None."]:
 		check(Model.silent(t), "silent: %s" % t.replace("\n", " "))
 	m.say("Figure 0 becomes figure 8.\n1 lines change.", 300000)

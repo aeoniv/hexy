@@ -1,5 +1,6 @@
 class_name HexyAddon
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## W8d -- THE ADD-ON CONTRACT: a modular FUNCTION, not a body part.
 ##
@@ -36,7 +37,7 @@ extends Node
 ## so the two topic names are spelled here, the same strings. The bus itself
 ## (topic, broker) reaches an add-on only in the dictionary its loader hands
 ## in -- nothing here names a mesh class.
-const WRITE_TOPICS := ["/sense", "/act"]
+const WRITE_TOPICS := [Spine.RADIO.topic_sense, Spine.RADIO.topic_act]
 const WRITE_PREFIX := "/sense/"
 
 ## THE BUS SCHEMA, HANDED IN (port s3 mesh). Add-ons shaped their messages

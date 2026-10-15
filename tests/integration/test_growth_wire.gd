@@ -79,7 +79,7 @@ func _initialize() -> void:
 		check(ring.actions.corners.has(2), "first ask after Allow all lights corner 2")
 		ring.actions._learned({})
 		check(not ring.actions.corners.has(4), "learning without confirmation leaves corner 4 dark")
-		ring.actions._learned({"completion": {"completion_id": "learn:confirmed", "name": "test", "senses": ["body"],
+		ring.actions._learned({"completion": {"completion_id": "teach:confirmed", "name": "test", "senses": ["body"],
 			"match": 0.8, "held_s": 2.5, "steps": 1, "skill": "test", "to_ms": 3000, "from_ms": 0}, "reason": "confirmed"})
 		check(ring.actions.corners.has(4), "confirmed learning lights corner 4")
 		var walk: Dictionary = {"kind": "sensed", "completion_id": "walk:first", "act": "walk", "source": "accelerometer+gyroscope",

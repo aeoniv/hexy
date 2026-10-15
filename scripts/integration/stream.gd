@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## Pure stream rules. Time and candidate order come from the caller.
 
 const Cards = preload("res://scripts/logic/voice/cards.gd")
@@ -18,8 +19,8 @@ const GATE_MS: int = Cards.HOUR_MS
 const MAX_CHARS: int = Cards.MAX_SENTENCE_LEN
 const LATER_MS: int = 20 * 60 * 1000
 const ACTS: Dictionary = {
-	"body": "walk 10 min", "food": "replay a meal skill", "breath": "breathe slowly 2 min",
-	"rest": "bedside mode tonight", "focus": "sit still 20 min", "connection": "a shared task with an ally",
+	Spine.LINE_LABELS[0]: "walk 10 min", Spine.LINE_LABELS[1]: "replay a meal skill", Spine.LINE_LABELS[2]: "breathe slowly 2 min",
+	Spine.LINE_LABELS[3]: "bedside mode tonight", Spine.LINE_LABELS[4]: "sit still 20 min", Spine.LINE_LABELS[5]: "a shared task with an ally",
 }
 
 ## Draw order, with every open permission at the end.

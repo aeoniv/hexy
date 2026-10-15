@@ -1,9 +1,9 @@
 extends SceneTree
 const Kit = preload("res://ui/kit.gd")
-## OWN TEST (s8 teach fix): 04 Teach's Save through the SAME path the phone
+## OWN TEST (s8 learn fix): 04 Learn's Save through the SAME path the phone
 ## uses -- the screen (ui/screen.gd) over the model over a real ring with the
 ## real skill engine on the toy pack, rows fed through the live senses'
-## provider seam at 16 Hz (the clock of tests/integration/test_teach_learn.gd).
+## provider seam at 16 Hz (the clock of tests/integration/test_learn_teach.gd).
 ## A22 report: Save after a recording on a still phone did nothing visible.
 ##   refused   a still recording: Save (button, the field's text as it is
 ##             now) -> the backend refuses; its reason stays on the chat line
@@ -146,12 +146,12 @@ func _texts() -> String:
 
 
 func _record(seconds: float, mode: String, need: String) -> void:
-	if not m.get_meta("teach_sources", []).has("body"):
+	if not m.get_meta("learn_sources", []).has("body"):
 		s.call("gesture", "face", {"do": "chip", "sense": "body"})
 	s.call("gesture", "face", {"do": "rec"})
-	check(m.tick.get("teach") != null or _tick().get("teach") != null, "04: the red dot starts a recording (%s)" % m.chat_line(Time.get_ticks_msec())["text"])
+	check(m.tick.get("learn") != null or _tick().get("learn") != null, "04: the red dot starts a recording (%s)" % m.chat_line(Time.get_ticks_msec())["text"])
 	_run(seconds, mode)
-	s.call("gesture", "face", {"do": "teach_finish"})
+	s.call("gesture", "face", {"do": "learn_record_finish"})
 	_tick()
 
 
@@ -169,32 +169,32 @@ func _refused() -> void:
 		"Save says 'saving ...' at once (line + card); the encode runs on a worker while the screen keeps drawing")
 	await _settle()
 	var t_ui: int = Time.get_ticks_msec()
-	var direct: Dictionary = ring.act("teach_save", {"name": "lying still"})
+	var direct: Dictionary = ring.act("learn_record_save", {"name": "lying still"})
 	var why: String = String(direct.reason)
 	check(not bool(direct.ok) and why != "", "a still recording: the backend refuses the save (%s)" % why)
-	check(m.teach_why == why and m.card_view()["why"] == why, "the refusal's reason is on the name card, next to Save (%s)" % m.teach_why)
+	check(m.learn_why == why and m.card_view()["why"] == why, "the refusal's reason is on the name card, next to Save (%s)" % m.learn_why)
 	check(String(m.chat_line(t_ui + 20_000)["text"]) == "Hexy · " + why, "and stays on the chat line long enough to read (still there 20 s later)")
 	_tick()
 	_run(2.0, "still")
-	check(m.card_view()["why"] == why and String(m.tick.teach.state) == "finished",
+	check(m.card_view()["why"] == why and String(m.tick.learn.state) == "finished",
 		"ticks later the draft is still open and the card still says why")
 	check(m.tick.skills.is_empty() and ring.actions.skill_store.records.is_empty()
 		and not FileAccess.file_exists(ring.actions.skill_store.path), "nothing saved, nothing written")
 	# Enter on the keyboard: the same as Save.
-	var before: int = m.teach_why.length()
-	m.teach_why = ""
+	var before: int = m.learn_why.length()
+	m.learn_why = ""
 	_field().text_submitted.emit("lying still")
 	await _settle()
-	check(m.teach_why == why and before > 0, "Enter (text_submitted) does what Save does: the same refusal")
+	check(m.learn_why == why and before > 0, "Enter (text_submitted) does what Save does: the same refusal")
 	# An empty name: the backend's own reason, the field takes focus.
 	_field().text = ""
 	_press_drop("Save")
 	await _settle()
-	check(m.teach_why == "a skill needs a name" and String(m.chat_line(Time.get_ticks_msec() + 10_000)["text"]).ends_with("a skill needs a name"),
+	check(m.learn_why == "a skill needs a name" and String(m.chat_line(Time.get_ticks_msec() + 10_000)["text"]).ends_with("a skill needs a name"),
 		"an empty name: the backend's reason, kept")
 	# Discard the still draft.
 	_press_drop("Discard")
-	check(m.tick.get("teach") == null and m.teach_why == "" and not _field_on(), "Discard: the draft and its reason are gone")
+	check(m.tick.get("learn") == null and m.learn_why == "" and not _field_on(), "Discard: the draft and its reason are gone")
 
 
 func _saved() -> void:
@@ -206,10 +206,10 @@ func _saved() -> void:
 	await _settle()
 	var now: int = Time.get_ticks_msec()
 	check(String(m.chat_line(now)["text"]).begins_with("Hexy · saved wave"), "Enter saves: the line says '%s'" % m.chat_line(now)["text"])
-	check(m.tick.get("teach") == null and not m.card_view()["visible"] and not _field_on() and _field().text == "",
+	check(m.tick.get("learn") == null and not m.card_view()["visible"] and not _field_on() and _field().text == "",
 		"the draft closes at once; the field is gone and empty")
 	var names3: Array = (m.face_view(3)["skills"] as Array).map(func(r): return String(r.get("name", "")))
-	check(names3.has("wave"), "03 Learn lists it before the next tick %s" % str(names3))
+	check(names3.has("wave"), "03 Teach lists it before the next tick %s" % str(names3))
 	m.turn_until_ms = 0
 	m.go(6, 0)
 	m.turn_until_ms = 0
@@ -219,25 +219,25 @@ func _saved() -> void:
 	m.turn_until_ms = 0
 	var out: Dictionary = _tick()
 	check((out.skills as Array).size() == 1 and String(out.skills[0].name) == "wave" and out.skills[0].need == null and out.skills[0].line == null
-		and out.teach == null, "the ring's next tick: skills holds wave without need/line tags, no draft")
+		and out.learn == null, "the ring's next tick: skills holds wave without need/line tags, no draft")
 	check(FileAccess.file_exists(ring.actions.skill_store.path), "the skill file is written")
 
 
 func _keyboard() -> void:
 	s.call("gesture", "face", {"do": "rec"})
 	_run(4.0, "wave")
-	s.call("gesture", "face", {"do": "teach_finish"})
+	s.call("gesture", "face", {"do": "learn_record_finish"})
 	_tick()
 	var t0: int = Time.get_ticks_usec()
-	var dup: Dictionary = ring.act("teach_save", {"name": "WAVE"})
-	check(not bool(dup.ok) and String(dup.reason) == "'WAVE' is already a skill" and String(_tick().teach.state) == "finished",
+	var dup: Dictionary = ring.act("learn_record_save", {"name": "WAVE"})
+	check(not bool(dup.ok) and String(dup.reason) == "'WAVE' is already a skill" and String(_tick().learn.state) == "finished",
 		"a name already taken: refused before the brain encodes (%d us), the draft stays" % (Time.get_ticks_usec() - t0))
 	s.set("keyboard_override", 600.0)
 	s.call("refresh", _t)
 	var chat: Control = _chat()
 	var acc: Dictionary = _button("Save")
 	if acc.is_empty():
-		check(false, "keyboard check needs a captured draft; backend refused teach_start")
+		check(false, "keyboard check needs a captured draft; backend refused learn_record_start")
 		s.set("keyboard_override", -1.0)
 		return
 	var top_of_kb: float = s.size.y - 600.0
@@ -268,7 +268,7 @@ func _keyboard() -> void:
 	var fr: Rect2 = Rect2(Vector2.ZERO, f.size).grow(0.5)
 	var out_of: Array = (f.get("items") as Array).filter(func(it): return not fr.encloses(it["rect"]))
 	check(out_of.is_empty() and m.face_view(4).phase == "recording", "04 recording at 1080 x 2408: every element inside the face %s" % str(out_of.slice(0, 2)))
-	s.call("gesture", "face", {"do": "teach_discard"})
+	s.call("gesture", "face", {"do": "learn_record_discard"})
 
 
 func _brain_fold() -> void:

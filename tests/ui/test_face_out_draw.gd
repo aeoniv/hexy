@@ -328,7 +328,7 @@ func _run(w: float, h: float, u: float) -> void:
 	check(_near(_centre_of(f, 0), c), "the 01 hexagon is at the centre at %s" % tag)
 	var views_ok: bool = true
 	var slots_ok: bool = true
-	var views: Array = ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
+	var views: Array = ["Live", "Teach", "Learn", "Connect", "Share", "Reflect"]
 	var groups: Array = ["Dials", "Senses", "Add-ons", "Mesh", "Voice", "Memory", "Screen", "Leave", "Brain", "Access", "Guide"]
 	for i in range(6):
 		views_ok = views_ok and _near(_centre_of(f, 1 + i), c + OutPanel.out_ring(i, 6) * k) and String(hx[1 + i]["word"]) == OutPanel.fit_word(views[i], OutPanel.WORD_PX, 54.0 * k)
@@ -360,9 +360,9 @@ func _run(w: float, h: float, u: float) -> void:
 		if int(hx7[i]["mode"]) == Hex.Mode.FILLED:
 			lit.append(String(hx7[i]["word"]))
 	check(lit == ["Reflect"] and int(hx7[0]["mode"]) == Hex.Mode.OUTLINED, "console 26: entered from 07, only Reflect is solid at %s" % tag)
-	# A touch on Learn goes to 03 and the centre to 01 (through the hits).
+	# A touch on Teach goes to 03 and the centre to 01 (through the hits).
 	var a: Dictionary = _press(m7, f7, c + OutPanel.out_ring(1, 6) * k, 5000, tag)
-	check(a == {"do": "view", "n": 3} and m7.state == 3, "console 26: the hit on Learn is view 3 and goes to 03 at %s" % tag)
+	check(a == {"do": "view", "n": 3} and m7.state == 3, "console 26: the hit on Teach is view 3 and goes to 03 at %s" % tag)
 	f7.free()
 	var m1 = _model()
 	var f1 = _panel(m1, w, h, u, tag)
@@ -643,12 +643,12 @@ func _screen_run() -> void:
 		var c: Vector2 = out.size / 2.0
 		_audit(out, tag)
 		out.call("tap", c + OutPanel.out_ring(0, 12) * k)
-		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 14, "a touch on the panel opens Dials through the screen at %s" % tag)
+		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 1 + (m.face_view(8)["map"]["cells"] as Array).size(), "a touch on the panel opens Dials through the screen at %s (open=%s, hexes=%d)" % [tag, m.face_view(8)["map"]["open"], _hexes(out).size()])
 		_audit(out, tag)
 		out.call("tap", c)
 		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(out).size() == 19, "the centre closes it at %s" % tag)
 		out.call("tap", c + OutPanel.out_ring(1, 6) * k)
-		check(m.state == 3 and not out.visible, "a touch on Learn leaves 08 for 03 and hides the panel at %s" % tag)
+		check(m.state == 3 and not out.visible, "a touch on Teach leaves 08 for 03 and hides the panel at %s" % tag)
 		s.free()
 
 

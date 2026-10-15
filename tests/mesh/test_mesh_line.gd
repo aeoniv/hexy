@@ -1,4 +1,6 @@
 extends SceneTree
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
+const EventEnvelope = preload("res://scripts/logic/mesh/event_envelope.gd")
 ## OWN TEST (step B6): the original's mesh -- Wmn over MeshFabric over
 ## MeshPeer -- with three to six Hexys in one process over the stand-in link
 ## (tests/mesh/support/air.gd), each signing with a key of its own, on the one

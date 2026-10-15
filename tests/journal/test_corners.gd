@@ -7,7 +7,7 @@ func check(ok: bool, label: String) -> void:
 	if not ok: failures += 1
 
 func _initialize() -> void:
-	var handlers: Array[String] = ["born", "asked", "act_completed", "skill_learned", "skill_taught", "hexy_linked", "skill_paid", "shared_act", "habit_formed"]
+	var handlers: Array[String] = ["born", "asked", "act_completed", "skill_practised", "skill_recorded", "hexy_linked", "skill_paid", "shared_act", "habit_formed"]
 	var kept: Array = []
 	for i in handlers.size():
 		var event: Callable = Callable(Corners, handlers[i])

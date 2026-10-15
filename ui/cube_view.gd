@@ -1,4 +1,5 @@
 extends Control
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Style = preload("res://ui/style.gd")
 ## THE SCENE (face-f): the host of everything between the dials and the chat
 ## band -- the frame's rings, the face of the state turning as a cube's face,
@@ -30,7 +31,7 @@ const Style = preload("res://ui/style.gd")
 ## quarter turn's fraction about the view axis, perspective 1400 at the centre;
 ## each face masked as at rest.
 ## MOVING (cb1, D120/D122): the cube has six faces on one ring, in the owner's
-## order FACE_RING: Live 02, Connect 05, Learn 03, Teach 04, Share 06, Reflect 07
+## order FACE_RING: Live 02, Connect 05, Teach 03, Learn 04, Share 06, Reflect 07
 ## (the model's states keep their numbers; 01 is home, 08 the gear's panel).
 ## A horizontal swipe (40 px or more) on an open face turns the cube to the
 ## ring's next face (left) or the one before (right), drawn the way the finger
@@ -62,8 +63,8 @@ const FrameGeometry = preload("res://ui/frame_geometry.gd")
 const FrameRings = preload("res://ui/frame_rings.gd")
 const Gestures = preload("res://ui/gestures.gd")
 const FACE_SCRIPTS: Dictionary = {
-	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_learn.gd"),
-	4: preload("res://ui/faces/face_teach.gd"), 5: preload("res://ui/faces/face_connect.gd"),
+	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_teach.gd"),
+	4: preload("res://ui/faces/face_learn.gd"), 5: preload("res://ui/faces/face_connect.gd"),
 	6: preload("res://ui/faces/face_share.gd"), 7: preload("res://ui/faces/face_reflect.gd"),
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
@@ -79,8 +80,8 @@ const REFLECT_SIDE: float = 388.0
 const REFLECT_PAD: float = 24.0
 ## A wheel turn holds the next off this long (engine.ts wheelUntil).
 const WHEEL_HOLD_MS: int = 700
-## (cb1) The six faces' ring, in the owner's order: Live, Connect, Learn, Teach, Share, Reflect.
-const FACE_RING: Array[int] = [2, 5, 3, 4, 6, 7]
+## (cb1) The six faces' ring, in the owner's order: Live, Connect, Teach, Learn, Share, Reflect.
+const FACE_RING: Array[int] = Spine.FACE_RING
 ## (cb1) The first face IN opens before any face was used: Connect.
 const FIRST_FACE: int = 5
 ## (cb1) The scene's top / bottom band where IN / OUT start: 15 % of its height.

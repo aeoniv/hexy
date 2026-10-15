@@ -1,5 +1,6 @@
 class_name SensorOracle
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 ## Autonomous 8x8 Cybernetic Sensor Fusion Engine (Machine Context x Human Activity)
@@ -283,7 +284,7 @@ func _process(delta: float) -> void:
 					step_mutation_count += 1
 					
 					var is_yang: bool = ((current_hex_bits >> bit_to_flip) & 1) == 1
-					var line_names: Array[String] = ["Body", "Food", "Breath", "Rest", "Focus", "Connection"]
+					var line_names: Array[String] = Spine.LINE_TITLES
 					var reason: String = "Civil Fire (文火): 1 Breath Stillness Anchor ➔ Line %d (%s) %s" % [
 						bit_to_flip + 1,
 						line_names[bit_to_flip],
@@ -320,7 +321,7 @@ func _process(delta: float) -> void:
 			step_mutation_count += 1
 			
 			var is_yang: bool = ((current_hex_bits >> bit_to_flip) & 1) == 1
-			var line_names: Array[String] = ["Body", "Food", "Breath", "Rest", "Focus", "Connection"]
+			var line_names: Array[String] = Spine.LINE_TITLES
 			var reason: String = "Martial Fire (武火): Kinetic Surge ➔ Line %d (%s) %s" % [
 				bit_to_flip + 1,
 				line_names[bit_to_flip],
@@ -562,7 +563,7 @@ func _reward(kind: String) -> void:
 	if msg_schema == null:
 		return
 	var t_ns: int = Clock.now_ns()
-	topic.publish("/sense", msg_schema.sense("tarsi", kind, t_ns,
+	topic.publish(Spine.RADIO.topic_sense, msg_schema.sense("tarsi", kind, t_ns,
 		{"line": line, "amount": REWARD_AMOUNT}, {}))
 
 

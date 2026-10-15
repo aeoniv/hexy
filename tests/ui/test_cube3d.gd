@@ -1,8 +1,8 @@
 extends SceneTree
 ## (cl2, owner 2026-10-08 "cube has 6 faces!!! up, down and sides!!!!") THE CUBE IS A CUBE:
 ## a Node3D cube (ui/cube3d.gd) with the six faces' canvases on its sides; the resting
-## face is Connect; one swipe each way lands on the named face (left Learn, right Share,
-## down pulls the top Live, up the bottom Reflect), two lefts reach the back, Teach; a drag
+## face is Connect; one swipe each way lands on the named face (left Teach, right Share,
+## down pulls the top Live, up the bottom Reflect), two lefts reach the back, Learn; a drag
 ## turns it with the finger and a short one springs back; six rim marks, one bright.
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -42,7 +42,7 @@ func _initialize() -> void:
 	_reset()
 	_swipe("left")
 	_swipe("left")
-	check(CubeOf(m.state) == 4, "two swipes left reach the back, Teach (%02d)" % m.state)
+	check(CubeOf(m.state) == 4, "two swipes left reach the back, Learn (%02d)" % m.state)
 	_reset()
 	var c: Vector2 = cube.centre
 	cube.press(c)

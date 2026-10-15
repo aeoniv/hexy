@@ -9,9 +9,9 @@ extends SceneTree
 ##   permission not granted), present once its sensor reads (hexy_baro fed a
 ##   pressure); the ring's close takes every add-on off the bus.
 ##   MICROPHONE (actions.gd hold_mic, D34): only a sound skill holds it -- a
-##   teach naming sound, from its start (the recording begins once the sound
-##   reads) to teach_finish; the practice of a skill that carries sound, from
-##   learn_start to its last step; a teach without sound, or with no grant,
+##   learn naming sound, from its start (the recording begins once the sound
+##   reads) to learn_record_finish; the practice of a skill that carries sound, from
+##   teach_practice_start to its last step; a learn without sound, or with no grant,
 ##   holds nothing; a microphone that gives no level within the wait is given
 ##   up with why. The skill engine is a stand-in (no brain pack is needed to
 ##   show who holds the microphone).
@@ -163,79 +163,79 @@ func _microphone() -> void:
 	var t: int = 70_000_000
 	var out: Dictionary = ring.tick(t)
 
-	# no grant: a sound teach holds nothing
-	var r: Dictionary = ring.act("teach_start", {"need": "body", "senses": ["sound"]})
-	check(not r.ok and not a.mic_held(), "no grant: a sound teach is refused by the practice and holds nothing (%s)" % r.reason)
+	# no grant: a sound learn holds nothing
+	var r: Dictionary = ring.act("learn_record_start", {"need": "body", "senses": ["sound"]})
+	check(not r.ok and not a.mic_held(), "no grant: a sound learn is refused by the practice and holds nothing (%s)" % r.reason)
 	check(ring.act("allow_all").ok, "allow_all: on a desktop the tap is the yes")
 
-	# a teach without sound holds nothing
+	# a learn without sound holds nothing
 	t += 1000
 	clock.advance_ms(1000)
 	ring.tick(t)
-	r = ring.act("teach_start", {"need": "body"})
-	check(r.ok and not a.mic_held(), "a teach without sound records the body and holds nothing (%s)" % r.reason)
-	check(ring.act("teach_discard").ok and not a.mic_held(), "discarded, nothing held")
+	r = ring.act("learn_record_start", {"need": "body"})
+	check(r.ok and not a.mic_held(), "a learn without sound records the body and holds nothing (%s)" % r.reason)
+	check(ring.act("learn_record_discard").ok and not a.mic_held(), "discarded, nothing held")
 
-	# a sound teach: held from its start, recording once the sound reads, released at finish
-	r = ring.act("teach_start", {"need": "body", "senses": ["sound"]})
+	# a sound learn: held from its start, recording once the sound reads, released at finish
+	r = ring.act("learn_record_start", {"need": "body", "senses": ["sound"]})
 	check(r.ok and bool(r.get("opening", false)) and a.mic_held() and not a.live.mic_open(),
-		"a sound teach holds the microphone at once; it opens on the next tick (%s)" % r.reason)
-	check(not ring.act("teach_start", {"need": "body", "senses": ["sound"]}).ok, "a second start while it opens: refused")
+		"a sound learn holds the microphone at once; it opens on the next tick (%s)" % r.reason)
+	check(not ring.act("learn_record_start", {"need": "body", "senses": ["sound"]}).ok, "a second start while it opens: refused")
 	out = ring.tick(t)
-	check(out.sound_skill.teach != null and out.sound_skill.teach.state == "opening", "the tick: the sound teach is opening")
+	check(out.sound_skill.learn != null and out.sound_skill.learn.state == "opening", "the tick: the sound learn is opening")
 	t += 1000
 	clock.advance_ms(1000)
 	out = ring.tick(t)
-	check(a.live.mic_open() and out.teach != null and out.teach.senses == ["sound"] and out.teach.state == "recording",
-		"the next tick: the microphone open, the recording begun on the sound (%s)" % str(out.teach))
-	check(out.sound_skill.teach.state == "on" and out.human_signals[1] != null, "the sound skill is on; the sound line reads")
-	check(ring.act("teach_pause").ok and a.mic_held(), "a pause cuts a step and keeps the microphone")
-	check(ring.act("teach_resume").ok and a.mic_held(), "resume: still held")
+	check(a.live.mic_open() and out.learn != null and out.learn.senses == ["sound"] and out.learn.state == "recording",
+		"the next tick: the microphone open, the recording begun on the sound (%s)" % str(out.learn))
+	check(out.sound_skill.learn.state == "on" and out.human_signals[1] != null, "the sound skill is on; the sound line reads")
+	check(ring.act("learn_record_pause").ok and a.mic_held(), "a pause cuts a step and keeps the microphone")
+	check(ring.act("learn_record_resume").ok and a.mic_held(), "resume: still held")
 	t += 1000
 	clock.advance_ms(1000)
 	ring.tick(t)
-	ring.act("teach_finish")
-	check(not a.mic_held(), "teach_finish: the microphone released")
+	ring.act("learn_record_finish")
+	check(not a.mic_held(), "learn_record_finish: the microphone released")
 	t += 1000
 	clock.advance_ms(1000)
 	out = ring.tick(t)
-	check(not a.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED and out.sound_skill.teach == null,
+	check(not a.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED and out.sound_skill.learn == null,
 		"the next tick: closed again (%s)" % str(out.human_why[1]))
-	check(ring.act("teach_discard").ok, "the draft discarded")
+	check(ring.act("learn_record_discard").ok, "the draft discarded")
 
 	# a microphone that gives no level: the start is given up, with why
 	_level = null
-	r = ring.act("teach_start", {"need": "body", "senses": ["sound"]})
-	check(r.ok and a.mic_held(), "a sound teach while the microphone gives no level: held, waiting")
+	r = ring.act("learn_record_start", {"need": "body", "senses": ["sound"]})
+	check(r.ok and a.mic_held(), "a sound learn while the microphone gives no level: held, waiting")
 	for i in range(5):
 		t += 1000
 		clock.advance_ms(1000)
 		out = ring.tick(t)
-	check(not a.mic_held() and out.teach == null and out.sound_skill.teach != null and out.sound_skill.teach.state == "refused"
-		and String(out.sound_skill.teach.why).contains("no level"),
-		"after the wait: given up, released, with why (%s)" % str(out.sound_skill.teach))
+	check(not a.mic_held() and out.learn == null and out.sound_skill.learn != null and out.sound_skill.learn.state == "refused"
+		and String(out.sound_skill.learn.why).contains("no level"),
+		"after the wait: given up, released, with why (%s)" % str(out.sound_skill.learn))
 	_level = 0.5
 
-	# a sound skill's practice: held from learn_start to its last step
+	# a sound skill's practice: held from teach_practice_start to its last step
 	a.skill_store.records.append({"id": "hum-1", "name": "hum", "need": "body", "line": 1, "senses": ["sound"],
 		"channels": 1, "steps": 2, "at_ms": 0})
-	r = ring.act("learn_start", {"skill": "hum"})
-	check(r.ok and a.mic_held() and out.learn == null, "learn a sound skill: held, waiting for the sound (%s)" % r.reason)
+	r = ring.act("teach_practice_start", {"skill": "hum"})
+	check(r.ok and a.mic_held() and out.teach == null, "teach a sound skill: held, waiting for the sound (%s)" % r.reason)
 	t += 1000
 	clock.advance_ms(1000)
 	out = ring.tick(t)
-	check(out.learn != null and out.learn.skill == "hum" and out.sound_skill.learn.state == "on" and a.mic_held(),
-		"the next tick: practising on the sound (%s)" % str(out.learn))
-	check(ring.act("learn_skip").ok and a.mic_held(), "a step skipped: still practising, still held")
-	check(ring.act("learn_skip").ok and not a.mic_held(), "the last step: the practice ends, released")
+	check(out.teach != null and out.teach.skill == "hum" and out.sound_skill.teach.state == "on" and a.mic_held(),
+		"the next tick: practising on the sound (%s)" % str(out.teach))
+	check(ring.act("teach_practice_skip").ok and a.mic_held(), "a step skipped: still practising, still held")
+	check(ring.act("teach_practice_skip").ok and not a.mic_held(), "the last step: the practice ends, released")
 	out = ring.tick(t + 1000)
-	check(out.learn == null and out.sound_skill.learn == null, "the tick: nothing practised, nothing held")
+	check(out.teach == null and out.sound_skill.teach == null, "the tick: nothing practised, nothing held")
 	ring.close()
 
 
 func _microphone_exit() -> void:
 	for exit_kind in ["leave", "close"]:
-		for kind in ["teach", "learn"]:
+		for kind in ["learn", "teach"]:
 			for active in [false, true]:
 				var clock: Clock = Clock.fake(80_000_000)
 				var ring = Ring.new(RECEIPTS, clock)
@@ -247,20 +247,20 @@ func _microphone_exit() -> void:
 					"channels": 1, "steps": 2, "at_ms": 0})
 				ring.act("allow_all")
 				ring.tick(clock.ticks_ms())
-				var args: Dictionary = {"need": "body", "senses": ["sound"]} if kind == "teach" else {"skill": "exit-hum"}
-				var started: Dictionary = ring.act(kind + "_start", args)
+				var args: Dictionary = {"need": "body", "senses": ["sound"]} if kind == "learn" else {"skill": "exit-hum"}
+				var started: Dictionary = ring.act("learn_record_start" if kind == "learn" else "teach_practice_start", args)
 				clock.advance_ms(1000)
 				ring.tick(clock.ticks_ms())
 				check(started.ok and a.mic_held() and a.sound_skill_view()[kind].state == ("on" if active else "opening"),
 					"%s %s active=%s: holds while %s" % [exit_kind, kind, active, a.sound_skill_view()[kind].state])
 				if exit_kind == "leave":
-					ring.act("leave")
+					ring.act("map_close")
 				else:
 					ring.close()
-				var teaching: Variant = a.practice.teach_state(clock.ticks_ms())
+				var teaching: Variant = a.practice.learn_state(clock.ticks_ms())
 				check(not a.mic_held() and a.sound_skill_view()[kind] == null
 					and (a.live == null or not a.live.mic_open())
-					and a.practice.learn_state(clock.ticks_ms()) == null
+					and a.practice.teach_state(clock.ticks_ms()) == null
 					and (teaching == null or teaching.state == "finished"),
 					"%s %s active=%s: stopped and microphone released" % [exit_kind, kind, active])
 				if exit_kind == "leave":

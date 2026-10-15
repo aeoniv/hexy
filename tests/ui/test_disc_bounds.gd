@@ -11,8 +11,8 @@ const Screen = preload("res://ui/screen.gd")
 const Style = preload("res://ui/style.gd")
 const ReflectDraw = preload("res://tests/ui/test_face_reflect_draw.gd")
 const FACES: Dictionary = {
-	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_learn.gd"),
-	4: preload("res://ui/faces/face_teach.gd"), 5: preload("res://ui/faces/face_connect.gd"),
+	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_teach.gd"),
+	4: preload("res://ui/faces/face_learn.gd"), 5: preload("res://ui/faces/face_connect.gd"),
 	6: preload("res://ui/faces/face_share.gd"), 7: preload("res://ui/faces/face_reflect.gd")}
 var failed: bool = false
 

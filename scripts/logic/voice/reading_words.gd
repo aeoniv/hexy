@@ -1,5 +1,6 @@
 class_name ReadingWords
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE MEANING LAYER — the reading said out loud, in three languages.
 ##
 ## `hexagram.gd` turns six bits into a King Wen NUMBER and stops there, because
@@ -73,14 +74,14 @@ const LANGS := [EN, PT, ZH]
 ## `creature.gd`'s NEEDS and `character.gd`'s NEED_NAMES — asserted equal by
 ## the suite, so a rename in either file is a red suite rather than a sentence
 ## about a need that no longer exists.
-const NEEDS := ["body", "food", "breath", "rest", "focus", "connection"]
+const NEEDS := Spine.LINE_LABELS
 
 ## THE NEED, IN THE OWNER'S LANGUAGE. English is the key itself; the other two
 ## columns are index-aligned with NEEDS above. The chinese column is one
 ## character per need on purpose — the sentence it sits in is already short,
 ## and a hexagram's own name beside it is one or two characters.
 const NEED_WORDS := {
-	EN: ["body", "food", "breath", "rest", "focus", "connection"],
+	EN: Spine.LINE_LABELS,
 	PT: ["corpo", "comida", "respiração", "descanso", "atenção", "companhia"],
 	ZH: ["身", "食", "息", "休", "專", "伴"],
 }

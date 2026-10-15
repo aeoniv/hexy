@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE THREE DIALS AS READINGS (dl1). Pure: a tick in, the 18 readings out
 ## (three dials, six arcs each), each a fraction 0..1 of its arc or null when
 ## the phone does not hold it (never a default). The owner's pick (2026-10-06):
@@ -40,7 +41,7 @@ const STILL: float = 0.001
 const NAMES: Array = [
 	["steps today", "cadence", "calm", "sleep", "stillness", "light"],
 	["the hour figure", "light", "Hexys near", "battery", "charging", "room clock"],
-	["arousal", "reward", "calm", "energy", "growth", "company"],
+	[Spine.LINE_IDS[2], Spine.LINE_IDS[0], Spine.LINE_IDS[3], "energy", "growth", Spine.LINE_IDS[5]],
 ]
 const SUBJECTS: PackedStringArray = ["Human", "World", "Hexy"]
 

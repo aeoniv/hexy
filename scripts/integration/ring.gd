@@ -99,8 +99,8 @@ extends RefCounted
 ##                                                          mark_applied (actions.gd)
 ##   Skill.record/match    Memory corner (NEW)               CLOSED (s7): brain
 ##                                                          skills.gd over
-##                                                          FlySkillMemory; Teach /
-##                                                          Learn in practice.gd
+##                                                          FlySkillMemory; Learn /
+##                                                          Teach in practice.gd
 ##   Cards.word            the per-tick card entry (NEW)     not built: no card raised
 ##   Mesh.peers/send       NEW                               CLOSED (s7, b6w): mesh.gd
 ##                                                          over Wmn and Nearby, started
@@ -301,7 +301,7 @@ func tick(now_ms: int) -> Dictionary:
 		"lux": machine.lux, "battery_pct": machine.battery_pct, "charging": machine.charging,
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
 		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
-		"teach": actions.practice.teach_state(now_ms), "learn": actions.practice.learn_state(now_ms),
+		"learn": actions.practice.learn_state(now_ms), "teach": actions.practice.teach_state(now_ms),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],

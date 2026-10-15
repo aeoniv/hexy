@@ -378,7 +378,7 @@ static func strip_act(text: String) -> String:
 
 ## THE ONE ACT A REPLY PROPOSES: the id after "act:", kept only when it is in
 ## `possible` -- a chip key exactly, or the act part of exactly one key
-## ("learn_start" for "learn_start:wave"). "" when none, none named, or not in
+## ("teach_practice_start" for "teach_practice_start:wave"). "" when none, none named, or not in
 ## the set: dropped, never another act instead.
 static func reply_act(text: String, possible: Array) -> String:
 	var i: int = _act_at(text)
@@ -409,8 +409,8 @@ static func reply_act(text: String, possible: Array) -> String:
 ## new one"; company "meet a Hexy, or teach one". Seeking, arousal, calm and
 ## heading are acts of the body or the place, no tap does them: none.
 const LINE_ACTS: Dictionary = {
-	"reward": ["learn_start", "teach_start"],
-	"company": ["act_start", "teach_start"],
+	"reward": ["teach_practice_start", "learn_record_start"],
+	"company": ["act_start", "learn_record_start"],
 }
 
 

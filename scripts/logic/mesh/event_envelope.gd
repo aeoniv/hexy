@@ -1,5 +1,6 @@
-extends RefCounted
 class_name EventEnvelope
+extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## The wire shape of every fabric event, SIGNED (step B6). Pure data, no
 ## transport knowledge: the same dictionary rides every link.
 ##
@@ -237,7 +238,7 @@ static func ttl_of(d: Dictionary) -> int:
 ## nothing one hop further.
 const PRIVATE_BODY_KEYS := ["geo", "head", "ask", "answer", "receipt", "witness",
 	"notes", "chirp", "ready", "arrival", "rave", "clock",
-	"track_want", "track_chunk", "live_frame", "lt"]
+	Spine.RADIO.track_want, Spine.RADIO.track_chunk, "live_frame", "lt"]
 
 
 ## True when a phone that handled `d` passes it on: hops are left and its body

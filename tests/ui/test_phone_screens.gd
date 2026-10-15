@@ -26,8 +26,8 @@ const Bounds = preload("res://tests/ui/test_disc_bounds.gd")
 const ReflectDraw = preload("res://tests/ui/test_face_reflect_draw.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const FACES: Dictionary = {
-	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_learn.gd"),
-	4: preload("res://ui/faces/face_teach.gd"), 5: preload("res://ui/faces/face_connect.gd"),
+	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_teach.gd"),
+	4: preload("res://ui/faces/face_learn.gd"), 5: preload("res://ui/faces/face_connect.gd"),
 	6: preload("res://ui/faces/face_share.gd"), 7: preload("res://ui/faces/face_reflect.gd")}
 ## Screen name -> its size in px; the logical one is what the app lays out (width 720).
 const SCREENS: Array = [["A22", Vector2(1080, 2408)], ["Fold", Vector2(904, 2316)]]

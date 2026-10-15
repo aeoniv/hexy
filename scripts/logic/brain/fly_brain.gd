@@ -1,5 +1,6 @@
 class_name FlyBrain
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## THE ONE FLY BRAIN.
 ##
@@ -307,7 +308,7 @@ func attach_bus(topic: RefCounted) -> void:
 		return
 	detach_bus()
 	bus = topic
-	_bus_sub = int(topic.subscribe("/sense", Callable(self, "_on_sense")))
+	_bus_sub = int(topic.subscribe(Spine.RADIO.topic_sense, Callable(self, "_on_sense")))
 
 
 func detach_bus() -> void:

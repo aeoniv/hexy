@@ -4,7 +4,7 @@ extends SceneTree
 ## scripts/integration/screen_model.gd keeps the frame (navigation, the cube,
 ## the chat, the card shell, the 04 Save worker, the dials, the act seam) and
 ## all state; each face's view, taps and card live in a static file
-## scripts/integration/model/<key>.gd (hexy live learn teach connect share
+## scripts/integration/model/<key>.gd (hexy live teach learn connect share
 ## reflect out).
 ##   golden   tests/golden/screen_views.json was written from the code BEFORE
 ##            the split (HEXY_WRITE_GOLDEN=1, see _write) and holds, on five
@@ -27,7 +27,7 @@ const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const GOLDEN: String = "res://tests/golden/screen_views.json"
 const MODEL_DIR: String = "res://scripts/integration/model"
-const FACES: PackedStringArray = ["hexy", "live", "learn", "teach", "connect", "share", "reflect", "out"]
+const FACES: PackedStringArray = ["hexy", "live", "teach", "learn", "connect", "share", "reflect", "out"]
 const SHARED_IDS: PackedStringArray = ["download", "allow", "jump", "raise", "anchor", "say"]
 const WRITE_ENV: String = "HEXY_WRITE_GOLDEN"
 const GROUPS: PackedStringArray = ["Brain", "Dials", "Senses", "Add-ons · together", "Connect", "Voice and words", "Memory", "Corners", "Screen", "Leave", "Permissions", "human", "hexy", "remap"]
@@ -66,7 +66,7 @@ func _ticks() -> Dictionary:
 	# The mesh on, a recording running, the mic asked.
 	var fm = Fakes.FakeBackend.new()
 	fm.mesh_on = true
-	fm.teach = {"state": "recording", "need": "rest", "elapsed_s": 3.0, "senses": ["body"], "steps": 1}
+	fm.learn = {"state": "recording", "need": "rest", "elapsed_s": 3.0, "senses": ["body"], "steps": 1}
 	var mesh: Dictionary = nothing.duplicate()
 	mesh.merge(fm.tick_fields(0.7), true)
 	var mesh_perms: Dictionary = mesh["permissions"]
@@ -74,8 +74,8 @@ func _ticks() -> Dictionary:
 	# Every field filled: a figure pair, needs, fed, the brain, the voice, a card, a practising skill.
 	var ff = Fakes.FakeBackend.new()
 	ff.mesh_on = true
-	ff.learn = {"skill": "wave", "step": 2, "steps": 3, "match": 0.4, "held_s": 1.5, "why": null}
-	ff.teach = {"state": "paused", "need": "rest", "elapsed_s": 4.5, "senses": ["body", "sound"], "steps": 2}
+	ff.teach = {"skill": "wave", "step": 2, "steps": 3, "match": 0.4, "held_s": 1.5, "why": null}
+	ff.learn = {"state": "paused", "need": "rest", "elapsed_s": 4.5, "senses": ["body", "sound"], "steps": 2}
 	var full: Dictionary = nothing.duplicate()
 	full.merge(ff.tick_fields(0.8), true)
 	full.merge({
@@ -97,7 +97,7 @@ func _ticks() -> Dictionary:
 			{"id": "fab-c3", "name": "hexy-c3", "ring": "far", "bearing": 120.0, "hexagram": 3, "d": 4, "linked": false, "near_s": 2.0}],
 	}, true)
 	var finished: Dictionary = full.duplicate(true)
-	finished["teach"] = {"state": "finished", "need": "rest", "elapsed_s": 9.0, "senses": ["body"], "steps": 2}
+	finished["learn"] = {"state": "finished", "need": "rest", "elapsed_s": 9.0, "senses": ["body"], "steps": 2}
 	finished["allow_all"] = {"due": true, "text": "Let Hexy sense: motion", "line2": "the microphone", "accept": "Allow all"}
 	return {"nothing": nothing, "fake": fake, "mesh": mesh, "full": full, "finished": finished}
 
@@ -179,8 +179,8 @@ func _scenarios() -> Array:
 	# 03
 	out.append(["03 skill", 3, [["tap", {"do": "skill", "row": row}]]])
 	out.append(["03 skill gone", 3, [["tap", {"do": "skill", "row": gone}]]])
-	out.append(["03 learn_done", 3, [["tap", {"do": "learn_done"}]]])
-	out.append(["03 learn_skip", 3, [["tap", {"do": "learn_skip"}]]])
+	out.append(["03 teach_practice_done", 3, [["tap", {"do": "teach_practice_done"}]]])
+	out.append(["03 teach_practice_skip", 3, [["tap", {"do": "teach_practice_skip"}]]])
 	for i in range(3):
 		out.append(["03 dot %d" % i, 3, [["tap", {"do": "dot", "i": i}]]])
 	out.append(["03 match", 3, [["tap", {"do": "match"}]]])
@@ -190,8 +190,8 @@ func _scenarios() -> Array:
 	out.append(["04 need", 4, [["tap", {"do": "need", "need": "rest"}]]])
 	out.append(["04 need then rec", 4, [["tap", {"do": "need", "need": "calm"}], ["tap", {"do": "rec"}]]])
 	out.append(["04 rec", 4, [["tap", {"do": "rec"}]]])
-	out.append(["04 teach_finish", 4, [["tap", {"do": "teach_finish"}]]])
-	out.append(["04 teach_discard", 4, [["tap", {"do": "teach_discard"}]]])
+	out.append(["04 learn_record_finish", 4, [["tap", {"do": "learn_record_finish"}]]])
+	out.append(["04 learn_record_discard", 4, [["tap", {"do": "learn_record_discard"}]]])
 	out.append(["04 mark", 4, [["tap", {"do": "mark", "k": 2}]]])
 	out.append(["04 chip", 4, [["tap", {"do": "chip", "sense": "body"}]]])
 	out.append(["04 chip twice", 4, [["tap", {"do": "chip", "sense": "body"}], ["tap", {"do": "chip", "sense": "body"}]]])
@@ -264,8 +264,8 @@ func _scenarios() -> Array:
 	out.append(["card 04 accept named", 4, [["prep", {"card_field": "stretch"}], ["accept"]]])
 	out.append(["card 04 dismiss named", 4, [["prep", {"card_field": "stretch"}], ["dismiss"]]])
 	out.append(["card 04 accept blank", 4, [["prep", {"card_field": "   "}], ["accept"]]])
-	out.append(["card 04 accept why", 4, [["prep", {"teach_why": "a refusal"}], ["accept"]]])
-	out.append(["card 03 accept then 03 view", 3, [["accept"], ["tap", {"do": "learn_skip"}]]])
+	out.append(["card 04 accept why", 4, [["prep", {"learn_why": "a refusal"}], ["accept"]]])
+	out.append(["card 03 accept then 03 view", 3, [["accept"], ["tap", {"do": "teach_practice_skip"}]]])
 	return out
 
 
@@ -278,11 +278,11 @@ func _configs() -> Array:
 func _members(m: Object) -> Dictionary:
 	var card: Dictionary = m.card_view()
 	return _norm({"state": m.state, "pos": m.pos, "core": m.core_mode, "config_mode": m.config_mode, "section": m.section,
-		"picked": m.picked, "to_peer": m.to_peer, "peer": m.peer, "rec_off": m.rec_off, "teach_need": m.teach_need,
-		"override": m.override, "card_field": m.card_field, "teach_why": m.teach_why, "saving": m.saving, "folded": m.folded,
+		"picked": m.picked, "to_peer": m.to_peer, "peer": m.peer, "rec_off": m.rec_off, "learn_need": m.learn_need,
+		"override": m.override, "card_field": m.card_field, "learn_why": m.learn_why, "saving": m.saving, "folded": m.folded,
 		"allow_folded": m.allow_folded, "out_open": m.out_open, "dial_who": m.dial_who, "settings": m.settings,
 		"turn": m.turn_until_ms > 0, "card": [card["visible"], card["kind"], card["text"]],
-		"tick_allow": m.tick.get("allow_all"), "tick_teach": m.tick.get("teach"),
+		"tick_allow": m.tick.get("allow_all"), "tick_learn": m.tick.get("learn"),
 		"tick_skills": (m.tick.get("skills") as Array).size() if m.tick.get("skills") is Array else null,
 		"tick_records": (m.tick.get("records") as Array).size() if m.tick.get("records") is Array else null})
 
@@ -297,8 +297,8 @@ func _tap_snapshots(snap: Dictionary, ticks: Dictionary) -> void:
 			var m = ScreenModel.new()
 			if fb != null:
 				fb.mesh_on = tick.get("mesh", {}).get("state") == "on"
-				fb.teach = (tick["teach"] as Dictionary).duplicate(true) if tick.get("teach") is Dictionary else null
 				fb.learn = (tick["learn"] as Dictionary).duplicate(true) if tick.get("learn") is Dictionary else null
+				fb.teach = (tick["teach"] as Dictionary).duplicate(true) if tick.get("teach") is Dictionary else null
 				m.ring = fb
 			m.config = Fakes.FakeConfig.new() if sc[1] == 8 else null
 			m.update(tick, 1000)
@@ -498,7 +498,7 @@ func _test_routing() -> void:
 		var src: String = FileAccess.get_file_as_string("%s/%s.gd" % [MODEL_DIR, FACES[i]])
 		var ids: Array = Array(_const(scripts[i], "TAPS") as PackedStringArray)
 		ids.append_array(Array(_const(scripts[i], "CARDS") as PackedStringArray))
-		if FACES[i] == "learn" or FACES[i] == "connect":
+		if FACES[i] == "teach" or FACES[i] == "connect":
 			ids.append("ring")
 		for id in ids:
 			if not src.contains("\"%s\":" % id) and not src.contains("\"%s\", " % id):

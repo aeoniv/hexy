@@ -89,7 +89,7 @@ func _off() -> void:
 	ring.tick(1000)
 	ring.actions.commit(_act("walk:1"), 1000)
 	var out: Dictionary = ring.tick(2000)
-	var r: Dictionary = ring.act("leave")
+	var r: Dictionary = ring.act("map_close")
 	check(r.ok and r.reason.contains("H absent"), "leave keeps absent H with its reason")
 	var doc: Dictionary = SafeWriteScript.read_json(LEAVE).get("value", {})
 	check(doc.H == null and doc.d == null and doc.X == out.X and doc.at_ms == _wall[0], "leave saves actual figures and wall time")

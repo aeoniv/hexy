@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE JOURNAL FACADE the ring calls: remember. Every tick is returned as a
 ## plain `tick` row (never written) and MINTS NOTHING -- whatever the sample
 ## carries, `acts` included. What counts as "an act an add-on sensed"
@@ -165,13 +166,13 @@ func last_feed_time(key: String) -> Variant:
 			return int(row.time_ms)
 	# Older feed rows have a line number but no key; the table owns that map.
 	for line in range(1, 7):
-		if key == ["reward", "seeking", "arousal", "calm", "heading", "company"][line - 1] and _last_by_line.has(line):
+		if key == Spine.LINE_IDS[line - 1] and _last_by_line.has(line):
 			return int((_last_by_line[line] as Dictionary).time_ms)
 	return null
 
 func last_feed_times() -> Dictionary:
 	var out: Dictionary = {}
-	for key: String in ["reward", "seeking", "arousal", "calm", "heading", "company"]:
+	for key: String in Spine.LINE_IDS:
 		out[key] = last_feed_time(key)
 	return out
 

@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## One-hop, stop-and-wait exchange of a wallet web. Both linked Hexys run one.
 ## A page follows the wallet walk, so parents precede their children. An ack
@@ -98,7 +99,7 @@ func retry(peer: String) -> void:
 
 func hear(peer: String, msg: Dictionary) -> void:
 	match String(msg.get("m", "")):
-		"sum":
+		Spine.RADIO.sum:
 			var run: int = int(msg.get("run", -1))
 			var page: int = int(msg.get("p", -1))
 			var ids: Variant = msg.get("ids", null)
@@ -116,15 +117,15 @@ func hear(peer: String, msg: Dictionary) -> void:
 				if run > highest and not web.observe_exchange_run(peer, run):
 					return
 				_in[peer] = {"page": page, "batch": 0, "run": run}
-			_send(peer, {"m": "want", "p": page, "run": run,
+			_send(peer, {"m": Spine.RADIO.want, "p": page, "run": run,
 				"ids": LedgerScript.wallet_want(web, {"ids": ids})["ids"]})
-		"want":
+		Spine.RADIO.want:
 			if not _out.has(peer):
 				return
 			var state: Dictionary = _out[peer]
 			if int(msg.get("p", -1)) != int(state.page) or int(msg.get("run", -1)) != int(state.run):
 				return
-			if String((state.pending as Dictionary).get("m", "")) == "give":
+			if String((state.pending as Dictionary).get("m", "")) == Spine.RADIO.give:
 				retry(peer)
 				return
 			var ids: Variant = msg.get("ids", null)
@@ -133,7 +134,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			state.entries = LedgerScript.wallet_give(web, {"ids": ids})["entries"]
 			state.at = 0
 			_give(peer)
-		"give":
+		Spine.RADIO.give:
 			var page: int = int(msg.get("p", -1))
 			var batch: int = int(msg.get("b", -1))
 			var state: Dictionary = _in.get(peer, {})
@@ -152,17 +153,17 @@ func hear(peer: String, msg: Dictionary) -> void:
 					refused.emit(peer, result["refused"])
 				state.batch = batch + (entries as Array).size()
 			if batch < int(state.batch):
-				_send(peer, {"m": "ack", "p": page, "b": batch, "run": int(state.run)})
-		"ack":
+				_send(peer, {"m": Spine.RADIO.ack, "p": page, "b": batch, "run": int(state.run)})
+		Spine.RADIO.ack:
 			if not _out.has(peer):
 				return
 			var state: Dictionary = _out[peer]
 			var pending: Dictionary = state.pending
-			if String(pending.get("m", "")) != "give" or int(msg.get("p", -1)) != int(state.page) or int(msg.get("b", -1)) != int(pending.get("b", -2)) or int(msg.get("run", -1)) != int(state.run):
+			if String(pending.get("m", "")) != Spine.RADIO.give or int(msg.get("p", -1)) != int(state.page) or int(msg.get("b", -1)) != int(pending.get("b", -2)) or int(msg.get("run", -1)) != int(state.run):
 				return
 			state.at = int(state.at) + (pending["entries"] as Array).size()
 			_give(peer)
-		"end":
+		Spine.RADIO.end:
 			var state: Dictionary = _in.get(peer, {})
 			if state.is_empty() and int(msg.get("p", -2)) == -1:
 				settled.emit(peer)
@@ -178,12 +179,12 @@ func _summary(peer: String) -> void:
 	var page: int = int(state.page)
 	var ids: Array = state.ids
 	if page * IDS_PER_PAGE >= ids.size():
-		_send(peer, {"m": "end", "p": page - 1, "run": int(state.run)})
+		_send(peer, {"m": Spine.RADIO.end, "p": page - 1, "run": int(state.run)})
 		_out.erase(peer)
 		if _again.erase(peer) and _is_linked(peer):
 			begin(peer)
 		return
-	var msg := {"m": "sum", "p": page, "run": int(state.run), "ids": ids.slice(page * IDS_PER_PAGE, (page + 1) * IDS_PER_PAGE)}
+	var msg := {"m": Spine.RADIO.sum, "p": page, "run": int(state.run), "ids": ids.slice(page * IDS_PER_PAGE, (page + 1) * IDS_PER_PAGE)}
 	state.pending = msg
 	_send(peer, msg)
 
@@ -207,7 +208,7 @@ func _give(peer: String) -> void:
 		state.at = at + 1
 		_give(peer)
 		return
-	var msg := {"m": "give", "p": int(state.page), "b": at, "run": int(state.run), "entries": batch}
+	var msg := {"m": Spine.RADIO.give, "p": int(state.page), "b": at, "run": int(state.run), "entries": batch}
 	state.pending = msg
 	_send(peer, msg)
 

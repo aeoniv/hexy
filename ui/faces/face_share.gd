@@ -1,4 +1,5 @@
 extends "res://ui/faces/face_connect.gd"
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## 06 Share (connectshare.ts shareHtml): what this phone holds and gives, drawn
 ## from the middle of the square it is handed and scaled with it (the helpers
 ## of 05 are inherited: one geometry, one honeycomb, one hexagon).
@@ -37,7 +38,7 @@ const WEB_LAYERS: Array[int] = [6, 8, 10, 12, 14]
 const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
 const NODE_UNITS: float = 88.0
 const KIND_INSET: float = 38.0
-const KINDS: PackedStringArray = ["skill", "coin", "history", "figure", "song", "shot"]
+const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.

@@ -1,5 +1,6 @@
 ﻿class_name WatcherContractsV3
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## Watcher contracts v3 (docs/plans/live-learning-contracts.md, FROZEN).
 ## Pure data shapes and validators only: no Time.*, no OS.*, no Engine.*, no
@@ -50,7 +51,7 @@ const EVENT_REASONS := [
 ]
 const EVENT_KINDS := ["finish_detected", "correction"]
 const CORRECTION_LABELS := ["correct", "only_pause", "wrong_sound"]
-const RECEIPT_DOORS := ["speaker", "haptic", "screen", "radio"]
+const RECEIPT_DOORS := [Spine.OUTS[0], Spine.OUTS[2], Spine.OUTS[1], Spine.OUTS[3]]
 const RECEIPT_PROVENANCE := ["live", "fixture"]
 const RECEIPT_STATUS := ["requested", "executed", "failed", "cancelled"]
 const DELIVERY_LEVELS := ["physical_actuation", "software_submitted", "none"]

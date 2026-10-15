@@ -49,7 +49,7 @@ const TYPE_STARTLE: String = "startle"
 const TYPE_ASK_DUET: String = "ask-duet"
 
 const MAX_SENTENCE_LEN: int = 120
-const DOORS: Array = ["eye", "ear", "mouth", "place", "lens", "tarsi", "antenna", "pulse", "shutter", "speaker", "wire"]
+const ORGANS: Array = ["eye", "ear", "mouth", "place", "lens", "tarsi", "antenna", "pulse", "shutter", "speaker", "wire"]
 
 ## THE FIXED CHIP ENUM, ONE ARRAY PER TYPE. A card's `chips` must equal this
 ## set exactly (same members, IN THIS ORDER -- the schema's `const` clauses
@@ -173,7 +173,7 @@ static func validate(d: Dictionary) -> Dictionary:
 			return {}
 		clean["card_id"] = String(d["card_id"])
 	if d.has("door"):
-		if t != TYPE_DOOR or not d["door"] is String or not DOORS.has(String(d["door"])):
+		if t != TYPE_DOOR or not d["door"] is String or not ORGANS.has(String(d["door"])):
 			return {}
 		clean["door"] = String(d["door"])
 	if d.has("peer"):

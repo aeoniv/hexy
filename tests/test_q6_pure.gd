@@ -10,6 +10,8 @@ extends SceneTree
 ##      frozen source tangled q6 with brain without one res:// string.
 ## A negative control proves each detector fires before trusting its silence.
 
+## The shared vocabulary is constants only, as test_spine and test_layers require.
+const FLOOR_FILE: String = "res://scripts/logic/floor/spine.gd"
 const ROOT: String = "res://scripts/logic/q6/"
 const TEXT_EXT: PackedStringArray = ["gd", "tscn", "tres", "json", "cfg", "gdshader", "txt"]
 
@@ -26,7 +28,7 @@ func _initialize() -> void:
 	_string_re.compile("\"(?:[^\"\\\\\\n]|\\\\.)*\"|'(?:[^'\\\\\\n]|\\\\.)*'")
 	for entry: Dictionary in ProjectSettings.get_global_class_list():
 		var path: String = String(entry.get("path", ""))
-		if not path.begins_with(ROOT):
+		if not path.begins_with(ROOT) and path != FLOOR_FILE:
 			_outside_classes[String(entry.get("class", ""))] = path
 
 	# Negative controls: each detector must fire on a known-bad line.
@@ -58,7 +60,7 @@ func _bad_paths(text: String) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	for m: RegExMatch in _path_re.search_all(text):
 		var p: String = m.get_string()
-		if not p.begins_with(ROOT):
+		if not p.begins_with(ROOT) and p != FLOOR_FILE:
 			out.append(p)
 	return out
 

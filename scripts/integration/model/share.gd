@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 ## 06 SHARE, what this phone holds and gives: the view (the balance, the web of
 ## the newest entries, the six kinds, the Hexys that can receive, the transfers,
@@ -18,7 +19,7 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 
 const NO_SEND: String = "nothing to send — no link yet"
 const META: String = "face_l3_06"
-const KINDS: PackedStringArray = ["skill", "coin", "history", "figure", "song", "shot"]
+const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
 ## At most this many coins are drawn one by one; above it the exact count is printed.
 const COIN_CELLS: int = 19
 ## The web: layers of 6, 8, 10, 12 and 14 places at 17, 29, 42, 56 and 71 units: the newest 50 entries.
@@ -229,17 +230,17 @@ static func view(m: Object) -> Dictionary:
 	# door is agreed when both halves are on (the agree handshake is new: addon_share
 	# has no agree message yet, so "theirs" reads the offers).
 	var doors: Array = []
-	for d in Comb.DOORS:
+	for d in Comb.PORTS:
 		var c: Dictionary = Comb.door_cell(m, d)
 		var theirs: bool = false
 		for a in (m.tick.get("addons", []) if m.tick.get("addons") is Array else []):
-			if a is Dictionary and bool(a.get("offer", false)) and String(a.get("source", "")) == String(Comb.DOOR_SOURCE[d]):
+			if a is Dictionary and bool(a.get("offer", false)) and String(a.get("source", "")) == String(Comb.PORT_SOURCE[d]):
 				theirs = true
 		c["mine"] = bool(c["lit"])
 		c["theirs"] = theirs
 		# (sh2) The add-ons behind the door, one row each: on here, or offered by a Hexy near (its hash asks for it).
 		var rows: Array = []
-		for a in Comb._addons_of(m, String(Comb.DOOR_SOURCE[d])):
+		for a in Comb._addons_of(m, String(Comb.PORT_SOURCE[d])):
 			rows.append({"id": String(a.get("id", "")), "on": bool(a.get("on", false)), "offer": bool(a.get("offer", false)),
 				"hash": String(a.get("hash", "")), "peer": String(a.get("peer", ""))})
 		c["rows"] = rows

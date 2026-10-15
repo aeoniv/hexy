@@ -1,62 +1,59 @@
 extends "res://ui/pattern_comb.gd"
-## 03 Learn (sh1): the pattern honeycomb of ui/pattern_comb.gd with its arrows
-## inward (inputs -> pattern -> door). The centre is the skill in hand; a tap on
-## it practises it (opened frame: stations pick inputs / record / practise /
-## match >= 0.7 held 2 s / door bound / done). A door cell picks the next held
-## skill that opens that door; with none it says the match rule.
+## 04 Learn (sh1): the same honeycomb as 03 with every arrow flipped (door ->
+## pattern -> inputs; equivariant under the flip). The centre is the draft:
+## a tap records (or keeps a finished one); an input cell picks the sense it
+## records from (motion / tilt / body -> body, mic -> sound; the others say they
+## have no skill reader yet). While recording or reviewing it is the opened
+## frame: stations ask through a door / do it / inputs confirm / day counted /
+## habit at 3 / body grows.
 
 
 func _init() -> void:
 	super()
-	inward = true
+	inward = false
 
 
 func opened(v: Dictionary) -> bool:
-	return bool(v.get("practising", false))
+	return String(v.get("phase", "idle")) in ["recording", "captured", "saving"] or String(v.get("state", "")) in ["paused", "finished"]
 
 
 func centre_action(v: Dictionary) -> Dictionary:
-	var chosen: Dictionary = v.get("chosen", {})
-	if chosen.get("allow", false):
+	var phase: String = String(v.get("phase", "idle"))
+	if phase == "saving":
+		return {}
+	if phase == "captured":
+		return {"do": "learn_keep"}
+	if phase == "failed" and String(v.get("state", "")) == "finished":
+		return {"do": "learn_record_discard"}
+	if phase == "idle" and v.get("allow", false) and not (v.get("sources", []) as Array).any(func(s): return s.available):
 		return {"do": "learn_allow"}
-	if (v.get("cells", []) as Array).is_empty():
-		return {"do": "learn_empty"}
-	if opened(v) or chosen.is_empty() or chosen.get("offer", false):
-		return {"do": "learn_centre"}
-	return {"do": "skill", "row": chosen}
+	return {"do": "rec"}
 
 
 func door_action(v: Dictionary, i: int) -> Dictionary:
-	var door: String = DOORS[i]
-	var cells: Array = v.get("cells", [])
-	var chosen: Dictionary = v.get("chosen", {})
-	var start: int = cells.find(chosen)
-	for k in range(1, cells.size() + 1):
-		var row: Dictionary = cells[(start + k) % cells.size()]
-		if not row.get("offer", false) and door_of(row.get("senses", [])) == door:
-			return {"do": "skill", "row": row}
-	return {"do": "match"}
+	if (v.get("held", []) as Array).any(func(r): return r.door == PORTS[i]):
+		return {"do": "learn_offer", "i": i}
+	return {"do": "trace"}
 
 
-func input_action(_v: Dictionary, _i: int) -> Dictionary:
-	return {"do": "match"}
+func input_action(v: Dictionary, i: int) -> Dictionary:
+	var sense: String = String(v["comb"]["inputs"][i].get("sense", ""))
+	return {"do": "chip", "sense": sense} if sense != "" else {"do": "trace"}
 
 
 func station_action(_v: Dictionary, i: int) -> Dictionary:
-	return {"do": "dot", "i": i}
+	return {"do": "mark", "k": i + 1}
 
 
 func station(v: Dictionary) -> int:
-	if (v.get("chosen", {}) as Dictionary).is_empty():
-		return 0
-	var n: int = 2 if int(v.get("steps", 0)) > 0 else 1
-	if bool(v.get("practising", false)):
+	var phase: String = String(v.get("phase", "idle"))
+	var n: int = 1
+	if phase == "recording":
+		n = 2
+	if int(v.get("steps", 0)) > 0:
 		n = 3
-	var m: Variant = v.get("match")
-	if m != null and float(m) >= 0.7:
+	if phase in ["captured", "saving"]:
 		n = 4
-	if bool(v.get("glow", false)):
+	if phase == "saved":
 		n = 5
-	if int(v.get("steps", 0)) > 0 and int(v.get("done", 0)) >= int(v.get("steps", 0)):
-		n = 6
 	return n

@@ -14,7 +14,7 @@ extends SceneTree
 ##   steps     step_value / fill_level; a stepped cell steps and says "label: value"; no row: dashed, does nothing
 ##   access    five permission cells: unasked leads to Allow all once, refused says where and opens Android's page
 ##   held      add-ons, downloads, wallet, Hexys near, brain, birth: drawn from their tick key, dashed without it
-##   teaching  four pulses, each sentence once, restart; the touches that use a handle learn it
+##   teaching  four pulses, each sentence once, restart; the touches that use a handle teach it
 ##   habit     (o8) habitDays reads the actions' habit days (settings.k) and steps it through setting_set k
 ##   together  (o8) the three acts together read 05's together / together_seams and tap the same act_* acts
 ##   birth     the chat's next text is the birth entry only after a touch asked for it
@@ -247,11 +247,11 @@ func _test_map() -> void:
 		distinct[w] = true
 	check(map["open"] == "" and (map["views"] as Array).size() == 6 and (map["slots"] as Array).size() == 11 and (map["cells"] as Array).is_empty(),
 		"console 19: the closed map holds the centre, six views and eleven groups (the twelfth slot is empty)")
-	check(words.size() == 18 and distinct.size() == 18 and words.slice(1, 7) == ["Live", "Learn", "Teach", "Connect", "Share", "Reflect"]
+	check(words.size() == 18 and distinct.size() == 18 and words.slice(1, 7) == ["Live", "Teach", "Learn", "Connect", "Share", "Reflect"]
 		and words.slice(7) == ["Dials", "Senses", "Add-ons", "Mesh", "Voice", "Memory", "Screen", "Leave", "Brain", "Access", "Guide"],
 		"console 19: the eighteen words are all different, the drawing's (%s)" % str(words))
 	var guides: int = (map["slots"] as Array).filter(func(s): return bool(s["teach"])).size()
-	check(guides == 1 and (map["slots"] as Array).size() - guides == 10, "console 19: ten group cells (nine and Permissions) and one Teach cell")
+	check(guides == 1 and (map["slots"] as Array).size() - guides == 10, "console 19: ten group cells (nine and Permissions) and one Learn cell")
 	check(bool(map["centre"]["lit"]) and int(map["from"]) == 1 and (map["views"] as Array).all(func(v): return not bool(v["lit"])),
 		"entered from 01: the 01 hexagon is lit, no view")
 	# Entered from 07: Reflect is lit (console 26).
@@ -264,7 +264,7 @@ func _test_map() -> void:
 	check(int(map7["from"]) == 7 and not bool(map7["centre"]["lit"]) and bool(map7["views"][5]["lit"]) and (map7["views"] as Array).filter(func(v): return bool(v["lit"])).size() == 1,
 		"console 26: entering 08 from 07 lights Reflect, and only it")
 	_tap(m7, {"do": "view", "n": 3}, 6000)
-	check(m7.state == 3 and m7.state_key() == "learn", "console 26: a touch on Learn goes to 03")
+	check(m7.state == 3 and m7.state_key() == "teach", "console 26: a touch on Teach goes to 03")
 	var m1 = _model()
 	_tap(m1, {"do": "view", "n": 1}, 6000)
 	check(m1.state == 1, "console 26: the centre goes to 01")
@@ -544,13 +544,13 @@ func _test_held() -> void:
 	_open(ml, "Leave")
 	check(_cells(ml).size() == 2 and _statuses(ml) == ["on", "on"], "Leave: Back and Close")
 	_tap(ml, {"do": "cell", "key": "act:back"}, 5100)
-	check(rg5.count("leave") == 1 and ml.state == 1, "Back: the act leave, and the person is back where they came from")
+	check(rg5.count("map_close") == 1 and ml.state == 1, "Back: the act leave, and the person is back where they came from")
 	var ml2 = _model()
 	var rg6 := Ring.new()
 	ml2.ring = rg6
 	_open(ml2, "Leave")
 	_tap(ml2, {"do": "cell", "key": "act:close"}, 5100)
-	check(rg6.count("leave") == 1 and ml2.state != 8, "Close: the act leave, 08 closed")
+	check(rg6.count("map_close") == 1 and ml2.state != 8, "Close: the act leave, 08 closed")
 	# Screen: motion and reduce motion have no row: dashed.
 	var ms = _model()
 	_open(ms, "Screen")
@@ -568,7 +568,7 @@ func _test_teaching() -> void:
 	check(OutModel.next_teaching(m) == "" and _map(m)["teach"] == "", "console 25: all four seen leaves no pulse")
 	_tap(m, {"do": "teach"}, 5000)
 	check(OutModel.next_teaching(m) == "pinch" and _said(m, 5000) == "Hexy · Teaching started again.", "console 25: the guide starts all four again")
-	# The touches that use a handle learn it, and say the sentence in the same touch.
+	# The touches that use a handle teach it, and say the sentence in the same touch.
 	var m1 = _model()
 	_tap(m1, {"do": "view", "n": 1}, 5000)
 	check(m1.state == 1 and _said(m1, 5000) == "Hexy · Pinch moves in and out." and OutModel.next_teaching(m1) == "swipe", "a touch on the 01 hexagon is the pinch's move: it says the pinch's sentence once")
@@ -782,7 +782,7 @@ func _test_teaching_file() -> void:
 	rg8.receipts = _receipts_at(path)
 	var m8 = _model()
 	m8.ring = rg8
-	check(OutModel.seen_teaching(m8) == PackedStringArray(["pinch"]), "a name the guide does not teach, twice or not a text is dropped")
+	check(OutModel.seen_teaching(m8) == PackedStringArray(["pinch"]), "a name the guide does not learn, twice or not a text is dropped")
 	# Out and in: a real pinch learns its name; subsequent pinches and the home hexagon keep that lesson learned.
 	_forget(path)
 	var rg9 := Ring.new()
@@ -861,7 +861,7 @@ func _test_real_lessons() -> void:
 	var m = ScreenModel.new()
 	m.update(Fakes.nothing(), 0)
 	m.wheel(1, 100)
-	check(not OutModel.seen_teaching(m).has("swipe"), "wheel turning does not teach swipe")
+	check(not OutModel.seen_teaching(m).has("swipe"), "wheel turning does not learn swipe")
 	m.turn_until_ms = 0
 	m.swipe(80, 0, 200)
 	check(OutModel.seen_teaching(m).has("swipe"), "real swipe teaches swipe")

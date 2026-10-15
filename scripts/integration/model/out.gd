@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## 08 OUT, everything Hexy has as one map of hexagons: the centre (01), the ring
 ## of six views, the ring of twelve settings, a group opened as a honeycomb. Static:
 ## every function takes the host model `m` and reads or sets what it holds
@@ -67,7 +68,7 @@ const TOGETHER: PackedStringArray = ["Motion", "Speakers", "Camera"]
 ## 05's reading of the acts together (together, together_handles, together_reason): one road.
 const Connect = preload("res://scripts/integration/model/connect.gd")
 ## The chemistry of each need (the record's Brain row), by line.
-const CHEMISTRY: PackedStringArray = ["DA", "NPF", "OA", "5-HT", "ACh", "Fru"]
+const CHEMISTRY: PackedStringArray = Spine.CHEMISTRY
 ## A group opens in at most two shells of the honeycomb.
 const MAX_CELLS: int = 18
 ## A stepped setting goes around in at most this many touches (21 places).
@@ -972,14 +973,14 @@ static func out_act(m: Object, item: Dictionary, now_ms: int) -> void:
 				m.override = {"text": "%s all records?" % what.capitalize(), "accept": "Yes", "dismiss": "No",
 					"yes_act": what, "no_line": "%s cancelled" % what, "subject": _request_id(m)}
 		"back":
-			var r: Dictionary = m.act("leave")
+			var r: Dictionary = m.act("map_close")
 			var prev: int = m.came_from
 			m.exit_config(now_ms)
 			if prev >= 1 and prev != 8:
 				m.go(prev, now_ms)
 			m.say(String(r["reason"]), now_ms)
 		"close":
-			var r2: Dictionary = m.act("leave")
+			var r2: Dictionary = m.act("map_close")
 			m.exit_config(now_ms)
 			m.say(String(r2["reason"]), now_ms)
 

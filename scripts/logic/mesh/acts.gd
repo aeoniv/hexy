@@ -1,5 +1,6 @@
 class_name HexyActs
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## W10a -- THE OUT DOORS, AND THE ONLY THING THAT OPENS THEM.
 ##
@@ -27,7 +28,7 @@ extends Node
 ## No timers, no queue, no retry. An act that arrives while the speaker is
 ## held is dropped, not deferred: a song a second late is a different song.
 
-const ACT_TOPIC := "/act"
+const ACT_TOPIC := Spine.RADIO.topic_act
 
 ## Who this file asks the broker as, and for which door. The speaker is the
 ## only contended device an act opens today -- `chirp` is the four-law table's

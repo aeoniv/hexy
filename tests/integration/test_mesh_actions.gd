@@ -76,7 +76,7 @@ func _initialize() -> void:
 
 	# A skill on a to share later. Its ticks start a's mesh: no tap.
 	_ident("a")
-	_teach(a)
+	_learn(a)
 	var out: Dictionary = a.tick(_t)
 	check(a.mesh.started and out.mesh.state == "on" and out.mesh.why == null,
 		"the first tick started the mesh, no tap (%s)" % str(out.mesh))
@@ -324,21 +324,21 @@ func _motion() -> Dictionary:
 	return {"accel": accel, "gyro": gyro}
 
 
-func _teach(a: Object) -> void:
+func _learn(a: Object) -> void:
 	_sweep = true
 	for i in range(16):
 		_t += 63
 		a.actions.live.poll(_t)
 	a.tick(_t)
-	var started: Dictionary = a.act("teach_start", {"need": "body"})
-	check(started.ok, "a: teach_start (%s)" % started.reason)
+	var started: Dictionary = a.act("learn_record_start", {"need": "body"})
+	check(started.ok, "a: learn_record_start (%s)" % started.reason)
 	var end: int = _t + 4000
 	while _t < end:
 		_t += 63
 		a.actions.live.poll(_t)
 	a.tick(_t)
-	a.act("teach_finish")
-	var r: Dictionary = a.act("teach_save", {"name": "sweep"})
+	a.act("learn_record_finish")
+	var r: Dictionary = a.act("learn_record_save", {"name": "sweep"})
 	check(r.ok, "a: a skill to share (%s)" % r.reason)
 	_sweep = false
 

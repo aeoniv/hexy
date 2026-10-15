@@ -1,5 +1,6 @@
 class_name Dyad
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## THE DYADIC RELATIONAL HYPERGRAM (4096-State Engine).
 ##
@@ -12,14 +13,7 @@ extends RefCounted
 
 const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 
-const LINE_NAMES: Array[String] = [
-	"Body",
-	"Food",
-	"Breath",
-	"Rest",
-	"Focus",
-	"Connection"
-]
+const LINE_NAMES: Array[String] = Spine.LINE_TITLES
 
 const LINE_BIOLOGY: Array[String] = [
 	"Dopamine / Motor Excitation",
