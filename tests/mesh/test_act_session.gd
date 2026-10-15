@@ -31,6 +31,7 @@ extends SceneTree
 ## own seeded order with duplicates (_replay): every reader equal to run 1's.
 
 const Act := preload("res://scripts/logic/mesh/act_session.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Beat := preload("res://scripts/logic/mesh/beat.gd")
 const Gate := preload("res://scripts/logic/mesh/shot_gate.gd")
 const Clean := preload("res://scripts/logic/mesh/clean.gd")
@@ -2168,6 +2169,15 @@ func _test_convergence() -> void:
 
 
 func _test_source() -> void:
+	var expected: Array = [Spine.RADIO.act_start, Spine.RADIO.act_join, Spine.RADIO.act_leave,
+		Spine.RADIO.act_stop, Spine.RADIO.act_report]
+	var actual: Array = Act.REQUIRED.keys()
+	actual.sort()
+	expected.sort()
+	check(actual == expected and Array(Act.SEND_ORDER) == [Spine.RADIO.act_start, Spine.RADIO.act_join,
+		Spine.RADIO.act_leave, Spine.RADIO.act_stop, Spine.RADIO.act_report]
+		and Act.OPTIONAL.keys() == [Spine.RADIO.act_start],
+		"act wire schema uses exactly the named radio kinds")
 	var text: String = FileAccess.get_file_as_string(SRC)
 	check(text != "" and not text.contains("res://scripts/logic/q6") and not text.contains("res://scripts/integration") and not text.contains("res://ui"),
 		"source: the file loads nothing from the q6 folder, the shell or the ui")

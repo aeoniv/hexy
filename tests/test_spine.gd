@@ -14,16 +14,24 @@ var groups: Array = []
 func _initialize() -> void:
 	tokens.compile("#[^\\n]*|\"(?:\\\\.|[^\"\\\\])*\"|'(?:\\\\.|[^'\\\\])*'|[\\[\\]{}()]")
 	groups = [Spine.FACE_KEYS, Spine.SENSE_KEYS, Spine.DOOR_KEYS, Spine.LINE_IDS,
-		Spine.LINE_LABELS, Spine.LINE_TITLES, Spine.CHEMISTRY, Spine.ACT_IDS, Spine.OUTS, Spine.RADIO.values(),
+		Spine.LINE_LABELS, Spine.LINE_TITLES, Spine.CHEMISTRY, Spine.ACT_IDS, Spine.OUTS,
 		Spine.STATE_FACE_NAMES, Spine.PATTERN_PORTS]
+	var radio_names: Array = []
+	for value: String in Spine.RADIO.values():
+		if value.contains("_") or value.begins_with("/") or value.begins_with("wmn"):
+			radio_names.append(value)
+	groups.append(radio_names)
 	check(not copies('const COPY = ["live", "connect", "teach"]').is_empty(), "control: three face names fail")
 	check(not copies('var d = {"sound": 1, "sight": 2, "body": 3}').is_empty(), "control: dictionary keys fail")
 	check(not copies('var d = [\n\t"reward", # comment\n\t"seeking", "arousal"\n]').is_empty(), "control: multiline arrays fail")
 	check(copies('# ["live", "connect", "teach"]\nvar a = ["live", "connect"]').is_empty(), "control: comments and pairs pass")
 	check(copies('var a = [Spine.FACE_KEYS[0], Spine.FACE_KEYS[1], Spine.FACE_KEYS[2]]').is_empty(), "control: spine references pass")
-	check(not handled('func act(id):\n\tmatch id:\n\t\t"missing_act":\n\t\t\tpass\n').is_empty(), "control: unknown handler fails")
+	check(not handled('func act(id):\r\n\tmatch id:\r\n\t\t"missing_act":\r\n\t\t\tpass\r\n').is_empty(), "control: unknown CRLF handler fails")
 	check(definitions('const WIRE_KIND = "wmn6"').has("wmn6"), "control: wire definition is found")
 	check(definitions('var frame = {"wire": "wmn6"}').has("wmn6"), "control: inline wire discriminator is found")
+	for family in ["skill_ask", "song_cue", "wallet_give", "act_report"]:
+		check(definitions('var frame = {"m": "' + family + '"}').has(family), "control: wire family " + family)
+	check(definitions('var row = {"source": "mesh", "act": "song"}').is_empty(), "control: journal fields are not wire kinds")
 	check(definitions('# const WIRE_KIND = "wmn6"').is_empty(), "control: wire comments are ignored")
 	check(Spine.FACE_KEYS == PackedStringArray(["live", "connect", "teach", "learn", "share", "reflect"]), "owner face order")
 	check(Spine.FACE_RING == [2, 5, 3, 4, 6, 7] and Spine.FACES.teach.state == 3 and Spine.FACES.learn.state == 4, "state numbers and meanings")
@@ -37,6 +45,13 @@ func _initialize() -> void:
 		var row: Dictionary = Spine.DOORS[door]
 		check(Spine.FACES.has(row.face) and Spine.SENSES.has(row.sense), "door has an owner and a sense: " + door)
 	check(Spine.ACTS.map_close == "core" and Spine.ACTS.chat_leave == "connect" and Spine.ACTS.act_leave == "share", "three distinct leave actions")
+	var named: Dictionary = (load(SPINE_PATH) as GDScript).get_script_constant_map()
+	for row in [["ACT_", Spine.ACT_IDS], ["SENSE_", Spine.SENSE_KEYS],
+		["FACE_", Spine.FACE_KEYS], ["DOOR_", Spine.DOOR_KEYS],
+		["LINE_", Spine.LINE_IDS], ["LABEL_", Spine.LINE_LABELS], ["OUT_", Spine.OUTS]]:
+		for id: String in row[1]:
+			check(named.get(String(row[0]) + id.to_upper(), "") == id,
+				"named Spine key agrees with registry: " + id)
 	check(Spine.ACT_IDS.size() == Spine.ACTS.size(), "one registry entry per action")
 	var seen: Dictionary = {}
 	for id: String in Spine.ACT_IDS:
@@ -56,10 +71,22 @@ func _initialize() -> void:
 		var bad: PackedStringArray = copies(source)
 		if not ALLOW.has(path):
 			check(bad.is_empty(), path + " literal lists: " + str(bad))
+		var message_kind := RegEx.new()
+		message_kind.compile('[\\"\']m[\\"\']\\s*:\\s*[\\"\']([^\\"\']+)[\\"\']')
+		for found: RegExMatch in message_kind.search_all(source):
+			check(found.get_string(1) in Spine.RADIO.values(), path + " message family belongs to Spine.RADIO: " + found.get_string(1))
 		for value: String in definitions(source):
 			check(not wire_files.has(value) or wire_files[value] == path,
 				"wire kind %s has one home (%s, %s)" % [value, wire_files.get(value, ""), path])
 			wire_files[value] = path
+	var actions_source: String = FileAccess.get_file_as_string(ACTIONS_PATH)
+	var action_ids: PackedStringArray = handled_ids(actions_source)
+	for known in ["map_close", "chat_leave", "act_leave"]:
+		check(action_ids.has(known), "real CRLF action scan finds " + known)
+	check(handled(actions_source.replace('"map_close":', '"map_closed":')).has("map_closed"),
+		"control: mutated real handler fails")
+	check(not copies('const IDS = ["chat_leave", "map_close", "act_leave"]').is_empty(),
+		"control: literal action list copy fails")
 	check(handled(FileAccess.get_file_as_string(ACTIONS_PATH)).is_empty(), "every handled action belongs to Spine.ACTS")
 	check(not FileAccess.get_file_as_string(SPINE_PATH).contains("func "), "Spine contains no functions")
 	quit(1 if failed else 0)
@@ -98,10 +125,18 @@ func copies(source: String) -> PackedStringArray:
 ## Public dispatcher and its three delegated dispatchers all use match id.
 func handled(source: String) -> PackedStringArray:
 	var bad: PackedStringArray = []
+	for id: String in handled_ids(source):
+		if not Spine.ACTS.has(id):
+			bad.append(id)
+	return bad
+
+
+func handled_ids(source: String) -> PackedStringArray:
+	var ids: PackedStringArray = []
 	var in_handler: bool = false
 	var branch := RegEx.new()
 	branch.compile('"([a-z][a-z0-9_]*)"')
-	for line: String in source.split("\n"):
+	for line: String in source.replace("\r", "").split("\n"):
 		if line.begins_with("func "):
 			in_handler = false
 			for name in ["act", "_exchange_act", "_together_act", "_wire_b_act"]:
@@ -110,9 +145,8 @@ func handled(source: String) -> PackedStringArray:
 		if in_handler and line.begins_with('\t\t"') and line.ends_with(":"):
 			for found: RegExMatch in branch.search_all(line):
 				var id: String = found.get_string(1)
-				if not Spine.ACTS.has(id):
-					bad.append(id)
-	return bad
+				ids.append(id)
+	return ids
 
 
 func definitions(source: String) -> PackedStringArray:
@@ -123,6 +157,12 @@ func definitions(source: String) -> PackedStringArray:
 		var name: String = found.get_string(1)
 		var value: String = found.get_string(2)
 		if "KIND" in name or "TOPIC" in name or name.begins_with("M_") or name.begins_with("SYNC_"):
+			out.append(value)
+	var discriminator := RegEx.new()
+	discriminator.compile('[\\"\'](?:m|wire)[\\"\']\\s*:\\s*[\\"\']([^\\"\']+)[\\"\']')
+	for found: RegExMatch in discriminator.search_all(source):
+		var value: String = found.get_string(1)
+		if value in Spine.RADIO.values() and not out.has(value):
 			out.append(value)
 	# These protocol names are unambiguous even in an inline message or comparison.
 	# Generic words such as body or chat also name non-wire fields and UI states.

@@ -36,7 +36,7 @@ extends Node
 ## THE ROWS. Each poll that is due appends one row {t_ms, motion: [ax, ay, az,
 ## gx, gy, gz] | null, sound: float | null, heading: degrees | null} to a ring
 ## of RING_S seconds and
-## emits `sampled(row)`. Teach records from these rows; Learn scores the last
+## emits `sampled(row)`. Learn records from these rows; Teach scores the last
 ## window of them. A row never carries an invented channel: a channel with no
 ## reading is null in that row.
 ##

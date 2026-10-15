@@ -15,6 +15,7 @@ extends SceneTree
 ##          gives no credit and no completion; a fresh ring restores the skill
 
 const Ring = preload("res://scripts/integration/ring.gd")
+const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 const ActionsScript = preload("res://scripts/integration/actions.gd")
 const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd")
 const SkillStoreScript = preload("res://scripts/logic/journal/skill_store.gd")
@@ -38,6 +39,10 @@ func _initialize() -> void:
 	_clean()
 	ActionsScript.skills_path = SKILLS
 	ActionsScript.practice_path = PRACTICE
+	check(PracticeScript.completion_aliases("learn:wave:42").has("teach:wave:42"),
+		"old learn completion id is read as the same practice")
+	check(PracticeScript.completion_aliases("teach:wave:42").has("learn:wave:42"),
+		"new teach completion id reads the saved learn id")
 	_rng.seed = 11
 	_no_pack()
 	FlyConnectomeScript.override_pack_dir = TOY_PACK
@@ -233,6 +238,16 @@ func _teach(ring: Object) -> void:
 	r = ring.act("teach_practice_done")
 	check(r.ok and r.get("finished") == true and r.completed.get("fed", false)
 		and ring.receipts.records.size() == before_cd + 1, "another sensed completion: another reward feed (%s)" % r.reason)
+
+	var old: Dictionary = ring.journal.sign({"kind": "sensed", "completion_id": "learn:wave:legacy",
+		"addon": "body", "source": "skill:wave", "act": "recognised:wave", "line": 1, "frame": {}})
+	check(bool(old.get("ok", false)), "an old learn id remains readable in the journal")
+	var count_before: int = ring.receipts.records.size()
+	var duplicate: Dictionary = ring.actions.commit({"kind": "sensed", "completion_id": "teach:wave:legacy",
+		"addon": "body", "source": "skill:wave", "act": "recognised:wave", "line": 1, "frame": {},
+		"feeds": false}, _t)
+	check(bool(duplicate.get("duplicate", false)) and ring.receipts.records.size() == count_before,
+		"the new teach id does not commit an old learn practice twice")
 
 
 func _restore() -> void:

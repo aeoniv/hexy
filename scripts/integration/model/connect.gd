@@ -46,7 +46,7 @@ const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
 const FAN_MAX: float = 16.0
 const FAN_SPAN: float = 40.0
 ## The six acts of the drawing, in the order of the honeycomb cells around the centre.
-const ACTS: PackedStringArray = ["learn", Spine.DOOR_KEYS[2], Spine.DOOR_KEYS[1], Spine.DOOR_KEYS[3], Spine.DOOR_KEYS[4], Spine.DOOR_KEYS[5]]
+const ACTS: PackedStringArray = ["learn", Spine.DOOR_PAY, Spine.DOOR_MATCH, Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]
 const META: String = "face_l3_05"
 ## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
 ## the starter's stop on the next one.

@@ -607,8 +607,8 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
 		if not result.is_empty():
 			_send(session.report(result, now))
-	var entry: Dictionary = {"kind": "sensed", Spine.RADIO.act: "together " + String(cur["kind"]), "line": 6,
-		Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "feeds": false,
+	var entry: Dictionary = {"kind": "sensed", "act": "together " + String(cur["kind"]), "line": 6,
+		"addon": "people", "source": "mesh", "feeds": false,
 		"evidence": {"act": String(cur["act"]), "by": String(cur["by"]), "at": at, "end_at": int(to),
 			"roster": session.roster_at(at, now), "result": result},
 		"completion_id": "together:" + key}

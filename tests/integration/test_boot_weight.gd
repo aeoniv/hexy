@@ -10,6 +10,9 @@ extends SceneTree
 
 const LATE: PackedStringArray = [
 	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
+	"res://ui/faces/face_live.gd", "res://ui/faces/face_connect.gd",
+	"res://ui/faces/face_teach.gd", "res://ui/faces/face_learn.gd",
+	"res://ui/faces/face_share.gd", "res://ui/faces/face_reflect.gd",
 	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
 	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd",
 	# (fx1) loaded on use: a meeting's radar geometry, a pack download, a link's exchanges, a history card, a card prompt
@@ -24,7 +27,7 @@ const LATE: PackedStringArray = [
 ## The screen now reads the one constants-only Spine (about 11 KB). Allow that
 ## vocabulary once; keep the existing exclusions for every late implementation.
 ## This is still a fixed ceiling, not an allowance that grows with Spine.
-const BUDGET: int = 357_000
+const BUDGET: int = 345_000
 var failed: bool = false
 
 

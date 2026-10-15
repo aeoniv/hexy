@@ -12,6 +12,12 @@ const FACES: Dictionary = {
 	"reflect": {"state": 7, "name": "Reflect"},
 }
 const FACE_KEYS: PackedStringArray = ["live", "connect", "teach", "learn", "share", "reflect"]
+const FACE_LIVE: String = "live"
+const FACE_CONNECT: String = "connect"
+const FACE_TEACH: String = "teach"
+const FACE_LEARN: String = "learn"
+const FACE_SHARE: String = "share"
+const FACE_REFLECT: String = "reflect"
 const FACE_RING: Array[int] = [FACES.live.state, FACES.connect.state, FACES.teach.state, FACES.learn.state, FACES.share.state, FACES.reflect.state]
 const SHELLS: Dictionary = {"home": 1, "map": 8}
 ## State slots preserve the existing drawings and saved navigation.
@@ -37,7 +43,7 @@ const STATES: Array[Dictionary] = [
 		"how": "Share = one record or add-on over one link. Pick item + Hexy, Send signs an event (journal), mesh carries it, pending → delivered on receipt.",
 		"card": {"kind": "offer", "accept": "Send", "dismiss": "Keep"}},
 	{"n": 7, "key": "reflect", "name": "Reflect · I Ching", "jump": "07 Reflect", "line": "explore Q6",
-		"how": " Learning: Hexy explains the hexagram and its changing lines (Ordeal). Teaching: the person tells Hexy what a moment meant; the reading is stored on the event and travels when shared (Reward).",
+		"how": " Reflect shows the hexagram and its changing lines. The person can tell Hexy what a moment meant; the reading is stored on the event and travels when shared.",
 		"card": {"kind": "why", "accept": "Tell", "dismiss": "×"}},
 	{"n": 8, "key": "out", "name": "Out · Config", "jump": "08 Out", "line": "alignment",
 		"how": "Leave with something. Config: switches, export a record, close.",
@@ -54,6 +60,12 @@ const SENSES: Dictionary = {
 	"prompt": {"permission": "", "consent": "agent"},
 }
 const SENSE_KEYS: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+const SENSE_SIGHT: String = "sight"
+const SENSE_SOUND: String = "sound"
+const SENSE_BODY: String = "body"
+const SENSE_PLACE: String = "place"
+const SENSE_PEOPLE: String = "people"
+const SENSE_PROMPT: String = "prompt"
 ## Activity doors and the sense each needs. No built-in add-on gate.
 const DOORS: Dictionary = {
 	"chat": {"face": "connect", "sense": "prompt"},
@@ -64,6 +76,12 @@ const DOORS: Dictionary = {
 	"shot": {"face": "share", "sense": "sight"},
 }
 const DOOR_KEYS: PackedStringArray = ["chat", "match", "pay", "rhythm", "song", "shot"]
+const DOOR_CHAT: String = "chat"
+const DOOR_MATCH: String = "match"
+const DOOR_PAY: String = "pay"
+const DOOR_RHYTHM: String = "rhythm"
+const DOOR_SONG: String = "song"
+const DOOR_SHOT: String = "shot"
 const TOGETHER: PackedStringArray = ["rhythm", "song", "shot"]
 ## Hardware ports behind the unchanged pattern honeycomb, distinct from activity doors.
 const PATTERN_PORTS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
@@ -86,6 +104,18 @@ const LINE_IDS: Array[String] = [LINES[0]["key"], LINES[1]["key"], LINES[2]["key
 const LINE_LABELS: Array[String] = [LINES[0]["label"], LINES[1]["label"], LINES[2]["label"], LINES[3]["label"], LINES[4]["label"], LINES[5]["label"]]
 const LINE_TITLES: Array[String] = [LINES[0]["title"], LINES[1]["title"], LINES[2]["title"], LINES[3]["title"], LINES[4]["title"], LINES[5]["title"]]
 const CHEMISTRY: PackedStringArray = [LINES[0]["chemical"], LINES[1]["chemical"], LINES[2]["chemical"], LINES[3]["chemical"], LINES[4]["chemical"], LINES[5]["chemical"]]
+const LINE_REWARD: String = "reward"
+const LINE_SEEKING: String = "seeking"
+const LINE_AROUSAL: String = "arousal"
+const LINE_CALM: String = "calm"
+const LINE_HEADING: String = "heading"
+const LINE_COMPANY: String = "company"
+const LABEL_BODY: String = "body"
+const LABEL_FOOD: String = "food"
+const LABEL_BREATH: String = "breath"
+const LABEL_REST: String = "rest"
+const LABEL_FOCUS: String = "focus"
+const LABEL_CONNECTION: String = "connection"
 
 ## Every public action has exactly one owner.
 const ACTS: Dictionary = {
@@ -126,7 +156,46 @@ const ACTS: Dictionary = {
 	"chat_leave": "connect",
 }
 const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "link_request", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave"]
+const ACT_SKILL_REQUEST: String = "skill_request"
+const ACT_SKILL_CONFIRM: String = "skill_confirm"
+const ACT_SKILL_REFUSE: String = "skill_refuse"
+const ACT_SKILL_RETRY: String = "skill_retry"
+const ACT_ALLOW_ALL: String = "allow_all"
+const ACT_LEARN_RECORD_START: String = "learn_record_start"
+const ACT_LEARN_RECORD_PAUSE: String = "learn_record_pause"
+const ACT_LEARN_RECORD_RESUME: String = "learn_record_resume"
+const ACT_LEARN_RECORD_FINISH: String = "learn_record_finish"
+const ACT_LEARN_RECORD_SAVE: String = "learn_record_save"
+const ACT_LEARN_RECORD_DISCARD: String = "learn_record_discard"
+const ACT_TEACH_PRACTICE_START: String = "teach_practice_start"
+const ACT_TEACH_PRACTICE_DONE: String = "teach_practice_done"
+const ACT_TEACH_PRACTICE_SKIP: String = "teach_practice_skip"
+const ACT_LINK_REQUEST: String = "link_request"
+const ACT_MATCH_TAP: String = "match_tap"
+const ACT_SHARE_SEND: String = "share_send"
+const ACT_SHARE_KEEP: String = "share_keep"
+const ACT_SHARE_REFUSE: String = "share_refuse"
+const ACT_DOWNLOAD: String = "download"
+const ACT_SETTING_SET: String = "setting_set"
+const ACT_PROMPT: String = "prompt"
+const ACT_MAP_CLOSE: String = "map_close"
+const ACT_OPEN_SETTINGS: String = "open_settings"
+const ACT_CAST: String = "cast"
+const ACT_BIRTH_SET: String = "birth_set"
+const ACT_ACT_START: String = "act_start"
+const ACT_ACT_JOIN: String = "act_join"
+const ACT_ACT_LEAVE: String = "act_leave"
+const ACT_ACT_STOP: String = "act_stop"
+const ACT_ADDON_INSTALL_FILE: String = "addon_install_file"
+const ACT_ADDON_REQUEST: String = "addon_request"
+const ACT_ADDON_INSTALL_ACCEPT: String = "addon_install_accept"
+const ACT_TOGETHER_CHAT: String = "together_chat"
+const ACT_CHAT_LEAVE: String = "chat_leave"
 const OUTS: Array[String] = ["speaker", "screen", "haptic", "radio"]
+const OUT_SPEAKER: String = "speaker"
+const OUT_SCREEN: String = "screen"
+const OUT_HAPTIC: String = "haptic"
+const OUT_RADIO: String = "radio"
 
 ## Wire discriminators and topics keep their bytes.
 const RADIO: Dictionary = {

@@ -362,6 +362,15 @@ func _next(now_ms: int, reason: String, s: float, held: float) -> Dictionary:
 		"completion_id": "teach:%s:%d" % [String(done["id"]), int(done["wall_from"])]}}
 
 
+## Saved completion ids from the old Learn name still identify the same practice.
+static func completion_aliases(id: String) -> PackedStringArray:
+	if id.begins_with("teach:"):
+		return PackedStringArray([id, "learn:" + id.substr(6)])
+	if id.begins_with("learn:"):
+		return PackedStringArray([id, "teach:" + id.substr(6)])
+	return PackedStringArray([id])
+
+
 ## {skill, step, steps, match, held_s, why} or null when not practising.
 func teach_state(now_ms: int) -> Variant:
 	if _teach.is_empty():

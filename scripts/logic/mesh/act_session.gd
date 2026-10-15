@@ -170,14 +170,14 @@ const M_LEAVE: String = Spine.RADIO.act_leave
 const M_STOP: String = Spine.RADIO.act_stop
 const M_REPORT: String = Spine.RADIO.act_report
 ## The order again() says them in.
-const SEND_ORDER: PackedStringArray = [Spine.ACT_IDS[26], Spine.ACT_IDS[27], Spine.ACT_IDS[28], Spine.ACT_IDS[29], Spine.RADIO.act_report]
+const SEND_ORDER: PackedStringArray = [Spine.RADIO.act_start, Spine.RADIO.act_join, Spine.RADIO.act_leave, Spine.RADIO.act_stop, Spine.RADIO.act_report]
 
 ## HOW FAR AHEAD THE START NAMES ITS INSTANT, per kind, in milliseconds. A shot:
 ## the gate's two seconds (cam_session.gd line 151), exactly. A rhythm or a song:
 ## five seconds, chosen here (no source gives a countdown for them: the camera's
 ## is two seconds, the first prototype's pause 500 ms, session_reel.gd 131): long
 ## enough for a person to put the phone down or in a pocket and hear the count.
-const LEAD_MS: Dictionary = {Spine.DOOR_KEYS[3]: 5000, Spine.DOOR_KEYS[4]: 5000, Spine.DOOR_KEYS[5]: ShotGate.ARM_LEAD_MS}
+const LEAD_MS: Dictionary = {Spine.DOOR_RHYTHM: 5000, Spine.DOOR_SONG: 5000, Spine.DOOR_SHOT: ShotGate.ARM_LEAD_MS}
 const MIN_LEAD_MS: int = 1000
 ## The longest countdown a rhythm or a song may name: under MAX_FUTURE_MS with a
 ## second to spare for the clocks' own error.
@@ -204,7 +204,7 @@ const OFFER_MS: int = 60000
 ## Who may join once the instant has passed: a rhythm and a song, yes (B11:
 ## "a phone arriving mid-song lands on the beat"); a shot, no (the camera must
 ## bind and settle before the shutter).
-const LATE_JOIN: Dictionary = {Spine.DOOR_KEYS[3]: true, Spine.DOOR_KEYS[4]: true, Spine.DOOR_KEYS[5]: false}
+const LATE_JOIN: Dictionary = {Spine.DOOR_RHYTHM: true, Spine.DOOR_SONG: true, Spine.DOOR_SHOT: false}
 
 const NONCE_BYTES: int = 16
 const MAX_MEMBERS: int = 16
@@ -229,13 +229,13 @@ const REASON_LOST: String = "lost to an earlier start"
 ## A start carries its sender's start counter ("n"); every other message names
 ## the act's starter ("of"): the act's key is "act:of" (the start's "act:by").
 const REQUIRED: Dictionary = {
-	Spine.ACT_IDS[26]: ["m", "v", "by", "act", "kind", "at", "t", "c", "n", "members", "args", "pk", "sg"],
-	Spine.ACT_IDS[27]: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
-	Spine.ACT_IDS[28]: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
-	Spine.ACT_IDS[29]: ["m", "v", "by", "act", "of", "t", "c", "at", "pk", "sg"],
+	Spine.RADIO.act_start: ["m", "v", "by", "act", "kind", "at", "t", "c", "n", "members", "args", "pk", "sg"],
+	Spine.RADIO.act_join: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	Spine.RADIO.act_leave: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	Spine.RADIO.act_stop: ["m", "v", "by", "act", "of", "t", "c", "at", "pk", "sg"],
 	Spine.RADIO.act_report: ["m", "v", "by", "act", "of", "t", "c", "result", "pk", "sg"],
 }
-const OPTIONAL: Dictionary = {"act_start": ["len_ms"]}
+const OPTIONAL: Dictionary = {Spine.RADIO.act_start: ["len_ms"]}
 
 ## Verified messages (digest + signature -> true) and made signatures (key id +
 ## digest -> signature): both are deterministic, so a cache changes no answer.

@@ -157,8 +157,8 @@ const CAMERA_PERMISSION: String = Spine.SENSES.sight.permission
 ## read from it). (pv1) The camera is the plugin ixbody's: sense sight, one row
 ## here, one tile (a refused camera reads "denied: open Settings"). Notifications
 ## join in B13.
-const DECLARED: Dictionary = {Spine.SENSE_KEYS[1]: MIC_PERMISSION, Spine.SENSE_KEYS[3]: PLACE_PERMISSION,
-	Spine.SENSE_KEYS[0]: CAMERA_PERMISSION,
+const DECLARED: Dictionary = {Spine.SENSE_SOUND: MIC_PERMISSION, Spine.SENSE_PLACE: PLACE_PERMISSION,
+	Spine.SENSE_SIGHT: CAMERA_PERMISSION,
 	"notifications": "android.permission.POST_NOTIFICATIONS",
 	"mesh_advertise": "android.permission.BLUETOOTH_ADVERTISE",
 	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
@@ -586,9 +586,9 @@ func match_view(now_ms: int) -> Variant:
 ## The six add-on readings for Senses.feed_addons. body is left to Senses.
 func readings(now_ms: int) -> Dictionary:
 	var out: Dictionary = {
-		Spine.SENSE_KEYS[0]: {"absent": SIGHT_ABSENT},
-		Spine.SENSE_KEYS[3]: _place_reading(now_ms),
-		Spine.SENSE_KEYS[4]: {"absent": PEOPLE_ABSENT},
+		Spine.SENSE_SIGHT: {"absent": SIGHT_ABSENT},
+		Spine.SENSE_PLACE: _place_reading(now_ms),
+		Spine.SENSE_PEOPLE: {"absent": PEOPLE_ABSENT},
 	}
 	if not _granted("sound"):
 		out["sound"] = {"absent": _not_granted_why("sound")}
@@ -694,7 +694,7 @@ var _wb_through: bool = false
 ## stops of a sound skill; null for any other act, which runs as before.
 func _wire_b_act(id: String, args: Dictionary) -> Variant:
 	var r: Object = ring()
-	if r == null and [Spine.ACT_IDS[19], Spine.ACT_IDS[24], Spine.ACT_IDS[25]].has(id):
+	if r == null and [Spine.ACT_DOWNLOAD, Spine.ACT_CAST, Spine.ACT_BIRTH_SET].has(id):
 		return {"ok": false, "reason": "the ring is gone"}
 	match id:
 		"download":
@@ -1085,8 +1085,12 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 	if feeds:
 		row["wallet_day"] = Clock.the().local_day()
 	# (wire-a end)
-	var signed: Dictionary = r.journal.sign(row)
 	var cid: String = String(act.get("completion_id", ""))
+	if cid.begins_with("teach:"):
+		for old_id: String in PracticeScript.completion_aliases(cid):
+			if old_id != cid and not r.journal.find(old_id).is_empty():
+				return {"ok": false, "reason": "already committed: fed nothing", "completion_id": cid, "duplicate": true}
+	var signed: Dictionary = r.journal.sign(row)
 	if not bool(signed.get("ok", false)):
 		return {"ok": false, "reason": signed.get("reason", ""), "completion_id": cid}
 	if bool(signed.get("duplicate", false)):
@@ -1305,8 +1309,8 @@ func commit_links(links: Array, now_ms: int) -> Array:
 			out.append({"ok": false, "reason": "%d link receipts today: the cap" % cap, "completion_id": cid})
 			continue
 		out.append(commit({"kind": "sensed", "completion_id": cid, "day": day,
-			Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "line": 6, "need": "connection",
-			Spine.RADIO.act: "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
+			"addon": "people", "source": "mesh", "line": 6, "need": "connection",
+			"act": "another Hexy near: %s" % String(link.name), "attested": false, "feeds": false,
 			"why_unfed": "linked; connection not restored: a link is not an attested act in this build",
 			"peer_id": String(link.id), "own_id": mine,
 			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
@@ -1889,12 +1893,12 @@ func grants() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
 	return {
-		Spine.SENSE_KEYS[0]: _granted("sight") if DECLARED.has("sight") else null,
-		Spine.SENSE_KEYS[3]: _granted("place") if place_reader() else null,
-		Spine.SENSE_KEYS[1]: _granted("sound"),
-		Spine.SENSE_KEYS[2]: true if motion else null,
-		Spine.SENSE_KEYS[4]: {"granted": true, "built in": true, "no reader": null}.get(_people_permission(), false),
-		Spine.SENSE_KEYS[5]: true,
+		Spine.SENSE_SIGHT: _granted("sight") if DECLARED.has("sight") else null,
+		Spine.SENSE_PLACE: _granted("place") if place_reader() else null,
+		Spine.SENSE_SOUND: _granted("sound"),
+		Spine.SENSE_BODY: true if motion else null,
+		Spine.SENSE_PEOPLE: {"granted": true, "built in": true, "no reader": null}.get(_people_permission(), false),
+		Spine.SENSE_PROMPT: true,
 	}
 
 
@@ -1908,8 +1912,8 @@ func grants() -> Dictionary:
 func permissions() -> Dictionary:
 	var r: Object = ring()
 	var motion: bool = bool(r.has_motion_sensors) if r != null else false
-	var out: Dictionary = {Spine.SENSE_KEYS[0]: "no reader", Spine.SENSE_KEYS[2]: "built in" if motion else "no reader",
-		Spine.SENSE_KEYS[4]: _people_permission(), Spine.SENSE_KEYS[5]: "built in"}
+	var out: Dictionary = {Spine.SENSE_SIGHT: "no reader", Spine.SENSE_BODY: "built in" if motion else "no reader",
+		Spine.SENSE_PEOPLE: _people_permission(), Spine.SENSE_PROMPT: "built in"}
 	for sense in DECLARED:
 		if String(sense).begins_with("mesh_"):
 			continue
@@ -2009,12 +2013,12 @@ func _allow_all() -> Dictionary:
 		_start_mesh()
 	var g: Dictionary = grants()
 	var pending: PackedStringArray = PackedStringArray()
-	for sense in [Spine.SENSE_KEYS[0], Spine.SENSE_KEYS[1], Spine.SENSE_KEYS[3], Spine.SENSE_KEYS[4]]:
+	for sense in [Spine.SENSE_SIGHT, Spine.SENSE_SOUND, Spine.SENSE_PLACE, Spine.SENSE_PEOPLE]:
 		if is_android and g.get(sense) == false:
 			pending.append(String(sense))
 	var names: PackedStringArray = PackedStringArray()
 	for sense in asked_now:
-		var word: String = {Spine.SENSE_KEYS[1]: "the microphone", Spine.SENSE_KEYS[3]: "coarse place", Spine.SENSE_KEYS[0]: "the camera"}.get(sense,
+		var word: String = {Spine.SENSE_SOUND: "the microphone", Spine.SENSE_PLACE: "coarse place", Spine.SENSE_SIGHT: "the camera"}.get(sense,
 			"Hexys near" if String(sense).begins_with("mesh_") else sense)
 		if not names.has(word):
 			names.append(word)
@@ -2048,7 +2052,7 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return wired
 	# (wire-b end)
 	# (ad2)
-	if id in [Spine.ACT_IDS[30], Spine.ACT_IDS[31], Spine.ACT_IDS[32]]:
+	if id in [Spine.ACT_ADDON_INSTALL_FILE, Spine.ACT_ADDON_REQUEST, Spine.ACT_ADDON_INSTALL_ACCEPT]:
 		return _addon_act(id, args)
 	# (ad2 end)
 	match id:
@@ -2112,12 +2116,12 @@ func line_senses(sample: Dictionary, now_ms: int) -> Dictionary:
 	var place_ok: bool = _place_reading(now_ms).has("value")
 	var heading_ok: bool = compass(now_ms).has("value")
 	var skill_ok: bool = (body or sound) and bool(practice.skills.available().get("ok", false))
-	return {Spine.LINE_IDS[0]: {"ok": skill_ok, "why": "no live motion or sound source with a skill matcher"},
-		Spine.LINE_IDS[1]: {"ok": place_ok, "why": String(_place_reading(now_ms).get("absent", "no coarse place"))},
-		Spine.LINE_IDS[2]: {"ok": body, "why": "no motion reading"},
-		Spine.LINE_IDS[3]: {"ok": body, "why": "no motion reading; night needs Hexy open"},
-		Spine.LINE_IDS[4]: {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
-		Spine.LINE_IDS[5]: {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}
+	return {Spine.LINE_REWARD: {"ok": skill_ok, "why": "no live motion or sound source with a skill matcher"},
+		Spine.LINE_SEEKING: {"ok": place_ok, "why": String(_place_reading(now_ms).get("absent", "no coarse place"))},
+		Spine.LINE_AROUSAL: {"ok": body, "why": "no motion reading"},
+		Spine.LINE_CALM: {"ok": body, "why": "no motion reading; night needs Hexy open"},
+		Spine.LINE_HEADING: {"ok": heading_ok, "why": String(compass(now_ms).get("absent", "no compass"))},
+		Spine.LINE_COMPANY: {"ok": false, "why": "gatherings and teaching each other are not sensed in this build"}}
 # (wire-a)
 
 
@@ -2383,8 +2387,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	if on:
 		_gathering_pending.append_array(r.mesh.take_gatherings())
 		for event: Dictionary in _gathering_pending.duplicate():
-			var row: Dictionary = {"kind": "sensed", Spine.RADIO.act: "gathering " + String(event.get("kind", "")),
-				"line": 6, Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "feeds": false,
+			var row: Dictionary = {"kind": "sensed", "act": "gathering " + String(event.get("kind", "")),
+				"line": 6, "addon": "people", "source": "mesh", "feeds": false,
 				"frame": _frame, "evidence": event.duplicate(true), "completion_id": _gathering_id(event)}
 			if bool(commit(row, now_ms).get("ok", false)) or not r.journal.find(String(row.completion_id)).is_empty():
 				_gathering_pending.erase(event)
@@ -2392,8 +2396,8 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 		if bool(company.active):
 			var cid: String = "company:" + _gathering_id(company)
 			if not _company_seen.has(cid):
-				var result: Dictionary = commit({"kind": "sensed", Spine.RADIO.act: "gathering", "line": 6,
-					Spine.RADIO.addon: "people", "source": Spine.RADIO.mesh, "frame": _frame,
+				var result: Dictionary = commit({"kind": "sensed", "act": "gathering", "line": 6,
+					"addon": "people", "source": "mesh", "frame": _frame,
 					"attested": false,
 					"evidence": company, "completion_id": cid}, now_ms)
 				if bool(result.get("ok", false)) or bool(result.get("duplicate", false)):

@@ -62,10 +62,11 @@ const SCREEN_MODEL_PATH: String = "res://scripts/integration/screen_model.gd"
 const FrameGeometry = preload("res://ui/frame_geometry.gd")
 const FrameRings = preload("res://ui/frame_rings.gd")
 const Gestures = preload("res://ui/gestures.gd")
+## Face canvases are built only after a face is opened or the cube turns.
 const FACE_SCRIPTS: Dictionary = {
-	2: preload("res://ui/faces/face_live.gd"), 3: preload("res://ui/faces/face_teach.gd"),
-	4: preload("res://ui/faces/face_learn.gd"), 5: preload("res://ui/faces/face_connect.gd"),
-	6: preload("res://ui/faces/face_share.gd"), 7: preload("res://ui/faces/face_reflect.gd"),
+	2: "res://ui/faces/face_live.gd", 3: "res://ui/faces/face_teach.gd",
+	4: "res://ui/faces/face_learn.gd", 5: "res://ui/faces/face_connect.gd",
+	6: "res://ui/faces/face_share.gd", 7: "res://ui/faces/face_reflect.gd",
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
 const Cube3D = preload("res://ui/cube3d.gd")
@@ -260,7 +261,7 @@ func _build(st: int) -> Control:
 		vp.gui_disable_input = true
 		vp.render_target_update_mode = SubViewport.UPDATE_ONCE
 		add_child(vp)
-		var f: Control = (FACE_SCRIPTS[st] as Script).new() as Control
+		var f: Control = (load(String(FACE_SCRIPTS[st])) as Script).new() as Control
 		f.name = "Face%02d" % st
 		vp.add_child(f)
 		h = {"vp": vp, "face": f, "stamp": -1}

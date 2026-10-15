@@ -41,7 +41,7 @@ const STILL: float = 0.001
 const NAMES: Array = [
 	["steps today", "cadence", "calm", "sleep", "stillness", "light"],
 	["the hour figure", "light", "Hexys near", "battery", "charging", "room clock"],
-	[Spine.LINE_IDS[2], Spine.LINE_IDS[0], Spine.LINE_IDS[3], "energy", "growth", Spine.LINE_IDS[5]],
+	[Spine.LINE_AROUSAL, Spine.LINE_REWARD, Spine.LINE_CALM, "energy", "growth", Spine.LINE_COMPANY],
 ]
 const SUBJECTS: PackedStringArray = ["Human", "World", "Hexy"]
 

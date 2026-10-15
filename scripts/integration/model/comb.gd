@@ -17,8 +17,8 @@ const PORT_SOURCE: Dictionary = Spine.PATTERN_SOURCE
 ## The twelve inputs and the sense key a tap records from (04's chips; "" none).
 ## (cl2, A22: "vision" read twice, a door and an input) the camera input is "camera", the door "vision".
 const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "camera", "clock", "loc", "peer", "words", "baro", "sight", "body"]
-const INPUT_SENSE: Dictionary = {"motion": Spine.SENSE_KEYS[2], "mic": Spine.SENSE_KEYS[1], "camera": Spine.SENSE_KEYS[0], "loc": Spine.SENSE_KEYS[3], "peer": Spine.SENSE_KEYS[4], "words": Spine.SENSE_KEYS[5],
-	"tilt": Spine.SENSE_KEYS[2], "light": "", "clock": "", "baro": "", Spine.SENSE_KEYS[0]: Spine.SENSE_KEYS[0], Spine.SENSE_KEYS[2]: Spine.SENSE_KEYS[2]}
+const INPUT_SENSE: Dictionary = {"motion": Spine.SENSE_BODY, "mic": Spine.SENSE_SOUND, "camera": Spine.SENSE_SIGHT, "loc": Spine.SENSE_PLACE, "peer": Spine.SENSE_PEOPLE, "words": Spine.SENSE_PROMPT,
+	"tilt": Spine.SENSE_BODY, "light": "", "clock": "", "baro": "", Spine.SENSE_SIGHT: Spine.SENSE_SIGHT, Spine.SENSE_BODY: Spine.SENSE_BODY}
 ## Inputs that say only that they report (no 0..1 reading): drawn on, never a match arc.
 const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body"]
 ## A skill's sense -> the door a learnt skill opens.

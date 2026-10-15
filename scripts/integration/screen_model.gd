@@ -134,21 +134,21 @@ const STATES: Array[Dictionary] = Spine.STATES
 ## line first, model/frame.gd bits_of); tap = the part's tap line. No icon: a
 ## seat carries no emoji.
 const NODES: Dictionary = {
-	"100": {"name": "Mesh", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[1], Spine.FACE_KEYS[4]],
+	"100": {"name": "Mesh", "faces": [Spine.FACE_LIVE, Spine.FACE_CONNECT, Spine.FACE_SHARE],
 		"tap": "Mesh: who is near, links, transport"},
-	"101": {"name": "Brain", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[1], Spine.FACE_KEYS[3]],
+	"101": {"name": "Brain", "faces": [Spine.FACE_LIVE, Spine.FACE_CONNECT, Spine.FACE_LEARN],
 		"tap": "Brain: ring attractor gives the heading, six chemistries drive the struts"},
-	"110": {"name": "Language model", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[2], Spine.FACE_KEYS[4]],
+	"110": {"name": "Language model", "faces": [Spine.FACE_LIVE, Spine.FACE_TEACH, Spine.FACE_SHARE],
 		"tap": "Language model: Qwen through MNN, speaks in the chat band"},
-	"111": {"name": "Senses", "faces": [Spine.FACE_KEYS[0], Spine.FACE_KEYS[2], Spine.FACE_KEYS[3]],
+	"111": {"name": "Senses", "faces": [Spine.FACE_LIVE, Spine.FACE_TEACH, Spine.FACE_LEARN],
 		"tap": "Senses: six add-ons, one line each on the human dial"},
-	"011": {"name": "Memory", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[2], Spine.FACE_KEYS[3]],
+	"011": {"name": "Memory", "faces": [Spine.FACE_REFLECT, Spine.FACE_TEACH, Spine.FACE_LEARN],
 		"tap": "Memory: named records and progress per skill"},
-	"010": {"name": "Journal", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[2], Spine.FACE_KEYS[4]],
+	"010": {"name": "Journal", "faces": [Spine.FACE_REFLECT, Spine.FACE_TEACH, Spine.FACE_SHARE],
 		"tap": "Journal: signed events, sent and received"},
-	"001": {"name": "Clock", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[1], Spine.FACE_KEYS[3]],
+	"001": {"name": "Clock", "faces": [Spine.FACE_REFLECT, Spine.FACE_CONNECT, Spine.FACE_LEARN],
 		"tap": "Clock: the tick and the calendar order everything"},
-	"000": {"name": "Q6", "faces": [Spine.FACE_KEYS[5], Spine.FACE_KEYS[1], Spine.FACE_KEYS[4]],
+	"000": {"name": "Q6", "faces": [Spine.FACE_REFLECT, Spine.FACE_CONNECT, Spine.FACE_SHARE],
 		"tap": "Q6: before over now = hexagram; distance = relation"},
 }
 
@@ -933,7 +933,7 @@ const PLAIN: Dictionary = {
 	"an exchange is running": "",
 	"confirm one coin for this skill": "This skill costs one coin. Touch teach again to confirm.",
 	"no birth figure of your own": "I need your birth day first.",
-	"learn a skill on 04": "Learn me a skill first.",
+	"learn a skill on 04": "Teach me a skill first.",
 }
 ## Endings and beginnings of lines that go to the log (the build's own state).
 const LOG_SUFFIX: PackedStringArray = [": no reader for skills in this build"]
@@ -1331,7 +1331,7 @@ func chips_now() -> Array:
 	if together_open():
 		# (mc1) While a chat together runs: leave, and what both can still do
 		# (the acts together started from here).
-		out = out.filter(func(c): return String(c.act) in [Spine.ACT_IDS[34], Spine.ACT_IDS[26], Spine.ACT_IDS[27]])
+		out = out.filter(func(c): return String(c.act) in [Spine.ACT_CHAT_LEAVE, Spine.ACT_ACT_START, Spine.ACT_ACT_JOIN])
 		if not out.any(func(c): return String(c.act) == "chat_leave"):
 			out.append({"key": "chat_leave", "act": "chat_leave", "args": {}, "label": "leave"})
 	return out

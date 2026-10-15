@@ -165,9 +165,9 @@ func last_feed_time(key: String) -> Variant:
 		if String(row.feed.get("key", "")) == key:
 			return int(row.time_ms)
 	# Older feed rows have a line number but no key; the table owns that map.
-	for line in range(1, 7):
-		if key == Spine.LINE_IDS[line - 1] and _last_by_line.has(line):
-			return int((_last_by_line[line] as Dictionary).time_ms)
+	var line: int = Spine.LINE_IDS.find(key) + 1
+	if line > 0 and _last_by_line.has(line):
+		return int((_last_by_line[line] as Dictionary).time_ms)
 	return null
 
 func last_feed_times() -> Dictionary:
