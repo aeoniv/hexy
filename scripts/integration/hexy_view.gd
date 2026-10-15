@@ -643,8 +643,7 @@ func step() -> void:
 
 func _match_completed(result: Dictionary) -> void:
 	if model != null:
-		model.say("match %s: Sun figure %d of 6, Sun line %d of 5" % [String(result.peer),
-			int(result.sun_figure_distance), int(result.sun_line_distance)], ring.clock_ms())
+		model.match_result(result, ring.clock_ms())
 
 
 ## The notification's state on this phone, from the tick's permissions (the

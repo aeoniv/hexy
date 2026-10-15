@@ -105,7 +105,7 @@ func _initialize() -> void:
 	bp = b.tick(_t).peers
 	check(bp[0].hexagram == ax and bp[0].d == _pop(int(ax) ^ int(bx)), "a's X reaches b, d = Hamming (%s)" % str(bp[0]))
 	check(out.human_lines[4] == 1 and out.human_signals[4].source == "mesh", "people reads 1: a Hexy is linked")
-	check(pa.linked == false and not a.act("link_request", {"peer": pa.id}).ok, "not linked before link_after_s")
+	check(pa.linked == false, "not linked before link_after_s")
 	var r: Dictionary = a.act("skill_request", {"name": "sweep", "peer": pa.id})
 	check(not r.ok and r.reason.contains("linked Hexy"), "request from an unlinked peer: refused (%s)" % r.reason)
 
@@ -114,7 +114,7 @@ func _initialize() -> void:
 		var sa: Array = _both(a, b)
 		links += sa.size()
 	out = a.tick(_t)
-	check(out.peers[0].linked == true and a.act("link_request", {"peer": pa.id}).ok, "linked by itself after 3 s near")
+	check(out.peers[0].linked == true, "linked by itself after 3 s near")
 	check(links == 1, "one link -> one connection act on a (%d)" % links)
 	var row: Dictionary = a.receipts.records[a.receipts.records.size() - 1]
 	check(row.act.begins_with("another Hexy near") and row.line == 6 and row.need == "connection" and row.attested == false

@@ -9,8 +9,7 @@ extends SceneTree
 ##             marks and the doors' ring lie on or inside it
 ##   faces     every item of every face 02..07 (empty, pair, peers, cast, and a meeting on
 ##             Connect) stays inside the disc, the sweep hair and the heading needle included
-##   meeting   a Hexy near gives the six doors at 0.55 of the disc's radius, and they are on the
-##             face's hits too (the Fold showed none: it had not met, test_meeting_symmetric)
+##   meeting   a Hexy near keeps its radar blip, with no Live honeycomb doors
 ##   creature  Live fills the disc with the original ball, in BOTH its modes (the rhombic
 ##             dodecahedron on day one, the icosahedron after: the Fold had taught a skill, so it
 ##             draws the icosahedron, which has no facets by the original's design): the farthest
@@ -80,12 +79,7 @@ func _faces(tag: String, R: float, u: float) -> void:
 			check(out.is_empty(), "%s %s: face %02d draws inside the disc %s" % [tag, key, st, str(out.slice(0, 3))])
 			if key == "meeting" and st == 5:
 				var doors: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "meet_door")
-				var ring_ok: bool = doors.size() == 6
-				for h: Dictionary in doors:
-					ring_ok = ring_ok and absf((h.rect as Rect2).get_center().distance_to(Vector2(R, R)) / R - 0.55) < 0.01
-				check(ring_ok, "%s: a meeting gives six doors at 0.55 of the disc's radius (%d)" % [tag, doors.size()])
-				var hexes: int = f.items.filter(func(it: Dictionary) -> bool: return String(it["type"]) == "poly" and (it["pts"] as PackedVector2Array).size() == 6 and (it["pts"][0] as Vector2).distance_to(Vector2(R, R)) > 0.3 * R).size()
-				check(hexes >= 6, "%s: the six doors are drawn (%d hexagons on the ring)" % [tag, hexes])
+				check(doors.is_empty(), "%s: meeting has no Live honeycomb doors" % tag)
 			f.free()
 
 

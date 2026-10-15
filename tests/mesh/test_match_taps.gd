@@ -60,6 +60,7 @@ func _initialize() -> void:
 	_test_reduced_figure_is_enough(figs)
 	_test_challenge_exchange(figs)
 	_test_challenge_replay(figs)
+	_test_missing_birth_reply(figs)
 	_test_same_call_on_both(figs)
 	_test_rule_gates(figs)
 	_test_state_round_trip(figs)
@@ -111,6 +112,31 @@ func _test_challenge_exchange(figs: Array) -> void:
 					{"send": [{"to": row["to"], "msg": row["msg"]}]}, 1200)
 				check(not late_figure[0]["r"].ok, "old figure is refused after the pair closes")
 				break
+
+func _test_missing_birth_reply(figs: Array) -> void:
+	_reset()
+	var a: Dictionary = _phone(0, figs[0])
+	var b: Dictionary = _phone(1, null)
+	_deliver(a, a.mw.tap(b.id, 1000), 1010)
+	check(a.mw.birth_missing(b.id, 1010) and b.mw.standing(a.id, 1010).theirs, "signed missing-birth reply leaves the caller wish standing")
+	check(not _kinds().has(MW.KIND_FIGURE) and a.mw.result_of(b.id).is_empty(), "missing birth never produces a figure or number")
+	var report: Dictionary = capture.filter(func(row): return row.msg.m == MW.KIND_MISSING)[0].msg
+	var bad: Dictionary = report.duplicate(true)
+	bad.n = "0".repeat(32)
+	check(not a.mw.hear(b.id, bad, 1020).ok, "missing-birth reply cannot answer another nonce")
+	bad = report.duplicate(true)
+	bad.to = b.id
+	check(not a.mw.hear(b.id, bad, 1020).ok, "misaddressed missing-birth reply is refused")
+	b.figure = figs[1]
+	_deliver(b, b.mw.tap(a.id, 2000), 2010)
+	check(_numbers(a, b.id) == _expected(figs[0], figs[1]) and _numbers(b, a.id) == _expected(figs[0], figs[1]), "birth supplied inside the minute lets both taps complete")
+	check(not a.mw.birth_missing(b.id, 2020) and not a.mw.hear(b.id, report, 2020).ok, "old missing-birth reply cannot replace a completed result")
+	_reset()
+	a = _phone(0, figs[0])
+	b = _phone(1, null)
+	_deliver(a, a.mw.tap(b.id, 1000), 1010)
+	check(not a.mw.birth_missing(b.id, 61000), "missing-birth status expires with the wish")
+
 
 func _test_challenge_replay(figs: Array) -> void:
 	_reset()

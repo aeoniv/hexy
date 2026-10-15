@@ -42,8 +42,6 @@ static func handle_id(a: Dictionary) -> String:
 			return "card_" + token(String(a.get("act", "")))
 		"peer_close":
 			return "card_close"
-		"meet_door":
-			return "meet_" + token(String(a.get("door", "")))
 		"rf_read":
 			var tail: String = str(a.get("marker", a.get("i", "")))
 			return "rf_" + token(String(a.get("kind", "")) + ("_" + tail if tail != "" else ""))
@@ -114,6 +112,10 @@ static func collect(screen: Control, face_name: String) -> Array:
 		out.append({"face": ANY, "handle": "chat_send", "at": chat.position + sb.position + sb.size / 2.0})
 		var room: Control = chat.get("room")
 		if room != null:
+			if raised:
+				var lower: Vector2 = room.call("lower_point")
+				if lower.is_finite():
+					out.append({"face": ANY, "handle": "chat_lower", "at": chat.position + room.position + lower})
 			var clip: Rect2 = Rect2(Vector2.ZERO, room.size)
 			for c: Dictionary in room.call("chips"):
 				if bool(c.get("live", true)):

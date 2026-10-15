@@ -1,4 +1,5 @@
 extends "res://ui/face.gd"
+const ConnectSpine = preload("res://scripts/logic/floor/spine.gd")
 ## 05 Connect (connectshare.ts connectHtml): the radar of the Hexys near,
 ## drawn from the middle of the square it is handed and scaled with it.
 ##   a disc of 200 drawing units across (one unit = side / 200); the cells and
@@ -20,14 +21,12 @@ extends "res://ui/face.gd"
 ##   sweep         (cut1) with no Hexy near, one hair turning from the centre to the rim
 ##   centre        the one hexagon: outlined (touch says what the mesh holds),
 ##                 dashed when the mesh is absent (then the handle to Allow all)
-##   shell         a touched Hexy: a dark disc over the radar, the six acts in
+##   shell         a touched Hexy: a dark disc over the radar, chat and match in
 ##                 one honeycomb shell (solid = the app can do it now, dim says
-##                 why in the chat), the centre closes; (ws) while this phone is
-##                 in an act together, its kind's cell is leave and, for the
-##                 starter, the next cell is stop
+##                 why in the chat), the centre closes
 ##   roster        (ws) a Hexy in the current act together: a small kit hexagon
 ##                 beside its mark (a reading, no word)
-## Nothing on it is a sentence: the only words are the six on the acts.
+## Nothing on it is a sentence: chat is a word, match shows two numbers.
 ## Nothing is drawn beyond the circle of radius side / 2.
 
 const Frame = preload("res://ui/frame_geometry.gd")
@@ -173,10 +172,6 @@ func build(v: Dictionary) -> void:
 		for id in v["joined"]:
 			if at.has(String(id)):
 				_wish_hex(at[String(id)] + Vector2(0.0, -(MARK_UNITS + 5.0) * uu), true)
-	var meeting: Variant = v.get("meeting")
-	if meeting is Dictionary:
-		_meeting(meeting)
-		return
 	# (cut1) no Hexy near: the sweep, one hair from the centre to the rim at the model clock's angle.
 	var sw: Variant = v.get("sweep")
 	if (sw is float or sw is int) and is_finite(float(sw)):
@@ -218,6 +213,8 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
 	Radar.mark(self, p, light, bool(mk["hollow"]))
+	if bool(mk.get("wish", false)):
+		_wish_hex(p + (_ctr() - p).normalized() * px(13.0), true)
 	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
 	if mk.get("figure") is int:
 		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
@@ -243,17 +240,16 @@ func _room(at: Dictionary, who: Variant) -> void:
 			line(p, at[inside[j]], Color(MARK, 0.9), Style.LINE_W * uu)
 
 
-## A touched Hexy: the dark disc, the six acts around the centre, the centre that closes, the Hexy beside it.
+## A touched Hexy: the dark disc, chat and match around the centre, the centre that closes, the Hexy beside it.
 func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	backdrop()
 	var acts: Array = shell.get("acts", [])
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
-		var at: Vector2 = shell_cell(i + 1)
-		var handle: String = String(cell.get("handle", ""))
-		var word: String = handle if handle == "leave" or handle == "stop" else ("" if String(cell["act"]) == "match" else String(cell["act"]))
-		hex_handle(at, "outline" if word == handle and handle != "" else ("solid" if bool(cell["lit"]) else "dim"), word, {"do": "peer_act", "act": String(cell["act"])})
-		if String(cell["act"]) == "match":
+		var at: Vector2 = shell_cell(1 if i == 0 else 3)
+		var word: String = "" if String(cell["act"]) == ConnectSpine.DOOR_MATCH else String(cell["act"])
+		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", word, {"do": "peer_act", "act": String(cell["act"])})
+		if String(cell["act"]) == ConnectSpine.DOOR_MATCH:
 			_match_marks(at, shell.get("match"))
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	var pair: Variant = shell.get("pair")
@@ -276,6 +272,7 @@ func _match_marks(at: Vector2, value: Variant) -> void:
 		var figure_count: int = clampi(int(result.get("sun_figure_distance", 0)), 0, 6)
 		for edge in range(figure_count):
 			line(pts[edge], pts[(edge + 1) % 6], MARK, px(Style.STRUT))
+		text(Rect2(at + Vector2(-px(25.0), -px(10.0)), Vector2(px(50.0), px(16.0))), "%d / %d" % [figure_count, int(result.sun_line_distance)], int(px(10.0)), MARK, true)
 		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
 		for n in range(line_count):
 			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)
@@ -291,31 +288,6 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 		match String(op.op):
 			"fill": poly(op.pts, op.color)
 			"rim": poly(op.pts, Style.NONE, op.color, op.width, op.dash, op.gap)
-
-
-## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one icosahedron,
-## struts by pair state) and the six doors suggested around it on the 7-cell
-## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
-func _meeting(mt: Dictionary) -> void:
-	# (cl2, A22 build 522: the doors and their words over the egg) the six doors sit on a ring
-	# OUTSIDE the creature's disc (0.35): cell centres at 0.55 of the disc's radius, side 0.17,
-	# never over it; no words on them and no pair cast at the centre (the chat says the meeting).
-	var c: Vector2 = _ctr()
-	var R: float = side() / 2.0
-	var sd: float = R * DOOR_SIDE
-	var doors: Array = mt.get("doors", [])
-	for i in range(6):
-		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
-		var at: Vector2 = c + Vector2(cos(a), sin(a)) * R * DOOR_RING
-		var d: Dictionary = doors[i] if i < doors.size() else {}
-		var lit: bool = bool(d.get("lit", false))
-		poly(HexGrid.hexagon(at, sd), Color(Kit.ACCENT, 0.18) if lit else Style.NONE, Kit.ACCENT if lit else Color(STROKE, 0.45), px(Style.LINE_W if lit else Style.HAIR))
-		hit(Rect2(at - Vector2.ONE * sd * 0.9, Vector2.ONE * sd * 1.8), {"do": "meet_door", "door": String(d.get("name", "")), "id": String(mt["id"])})
-
-
-## (cl2) The meeting's door ring and door side, as fractions of the disc's radius.
-const DOOR_RING: float = 0.55
-const DOOR_SIDE: float = 0.17
 
 
 ## (cl2) The original radar's three rings, at their fractions of its field (the disc x field).

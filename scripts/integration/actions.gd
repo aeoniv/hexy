@@ -103,7 +103,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## mesh.link_after_s links by itself (AC-S06) and that link is the
 ## connection act the mesh add-on sensed -- see commit_links: a receipt per
 ## peer per day, capped, keyed by the peer's key id and naming mine, NOT
-## attested and so NOT fed. link_request only reports the link. share_send offers a saved
+## attested and so NOT fed. share_send offers a saved
 ## skill to a linked Hexy for legacy screen callers. share_keep refuses the
 ## unpaid import: receiving uses the confirmed one-coin skill exchange.
 ## share_refuse applies nothing. An exchange mints no receipt.
@@ -431,6 +431,19 @@ func ensure_match() -> void:
 	r.mesh.linked.connect(_match_linked)
 	r.mesh.pumped.connect(_match_pumped)
 
+## Match proof lines also reach observers of the same real send/hear path.
+signal match_proof(line: String)
+var _match_missing_logged: Dictionary = {}
+
+func _match_proof(act: String, peer: String, detail: String) -> void:
+	match_proof.emit(ProofScript.say(act, peer, detail))
+
+func _match_missing_proof(peer: String, missing: String) -> void:
+	if String(_match_missing_logged.get(peer, "")) == missing:
+		return
+	_match_missing_logged[peer] = missing
+	_match_proof("match_wait", peer, "birth_missing " + missing)
+
 func _match_send(items: Array) -> Dictionary:
 	var r: Object = ring()
 	if r == null:
@@ -438,6 +451,8 @@ func _match_send(items: Array) -> Dictionary:
 	for item: Dictionary in items:
 		if not r.mesh.send_wallet(String(item.to), item.msg):
 			return {"ok": false, "reason": String(r.mesh.why())}
+		if String(item.msg.get("m", "")) == Spine.RADIO.match_wish:
+			_match_proof(Spine.RADIO.match_wish, String(item.to), "sent")
 	return {"ok": true, "reason": ""}
 
 func _match_tap(peer: String) -> Dictionary:
@@ -448,6 +463,8 @@ func _match_tap(peer: String) -> Dictionary:
 		return {"ok": false, "reason": "not linked directly"}
 	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
 	if not bool(answer.ok):
+		if String(answer.reason) == MatchWishScript.REASON_NO_FIGURE:
+			_match_missing_proof(peer, "mine")
 		return {"ok": false, "reason": String(answer.reason)}
 	var sent: Dictionary = _match_send(answer.send)
 	if not bool(sent.ok):
@@ -463,8 +480,17 @@ func _match_heard(peer: String, msg: Dictionary) -> void:
 	if r == null or r.match_wish == null or not String(msg.get("m", "")).begins_with("match_") or not _direct_linked(peer):
 		return
 	var answer: Dictionary = r.match_wish.hear(peer, msg, Clock.the().ticks_ms())
+	if bool(answer.ok) and String(msg.get("m", "")) == Spine.RADIO.match_wish:
+		_match_proof(Spine.RADIO.match_wish, peer, "heard")
+	if bool(answer.ok):
+		var missing: String = String(match_view(Clock.the().ticks_ms()).get(peer, {}).get("missing", ""))
+		if missing != "" and String(msg.get("m", "")) in [MatchWishScript.KIND_WISH, MatchWishScript.KIND_MISSING]:
+			_match_missing_proof(peer, missing)
+		elif missing == "":
+			_match_missing_logged.erase(peer)
 	_match_send(answer.send)
 	if not (answer.kept as Dictionary).is_empty():
+		_match_proof("match_result", peer, "sun=%d lines=%d" % [int(answer.kept.sun_figure_distance), int(answer.kept.sun_line_distance)])
 		r.tick_time.save_match_state(r.match_wish.state())
 		r.match_completed.emit(answer.kept)
 
@@ -576,7 +602,10 @@ func match_view(now_ms: int) -> Variant:
 			var id: String = String(peer.id)
 			var standing: Dictionary = r.match_wish.standing(id, now_ms)
 			var result: Dictionary = r.match_wish.result_of(id)
-			out[id] = {"mine": bool(standing.mine), "theirs": bool(standing.theirs),
+			var missing: String = "mine" if r.tick_time.birth_figure() == null else ("theirs" if r.match_wish.birth_missing(id, now_ms) else "")
+			if missing != "":
+				result = {}
+			out[id] = {"mine": bool(standing.mine), "theirs": bool(standing.theirs), "missing": missing,
 				"result": null if result.is_empty() else result}
 	return out
 
@@ -1315,19 +1344,6 @@ func commit_links(links: Array, now_ms: int) -> Array:
 			"peer_id": String(link.id), "own_id": mine,
 			"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": now_ms}, "body": null}}, now_ms))
 	return out
-
-
-func _link_state(peer: String) -> Dictionary:
-	var r: Object = ring()
-	if r == null or not bool(r.mesh.started):
-		return {"ok": false, "reason": "the mesh is not running: %s" % String(mesh_view().why)}
-	for p in r.mesh.peers():
-		if String(p.id) == peer or String(p.name) == peer:
-			if bool(p.linked):
-				return {"ok": true, "reason": "linked with %s" % String(p.name), "linked": true}
-			return {"ok": false, "reason": "not linked yet: %s near %.0f s of %d" % [String(p.name), float(p.near_s),
-				int(r.mesh.link_after_ms) / 1000], "linked": false}
-	return {"ok": false, "reason": "no Hexy '%s' near" % peer, "linked": false}
 
 
 func _share_send(name: String, peer: String) -> Dictionary:
@@ -2084,8 +2100,6 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _setting_set(String(args.get("key", "")), args.get("value"))
 		"prompt":
 			return _prompt(String(args.get("text", "")))
-		"link_request":
-			return _link_state(String(args.get("peer", "")))
 		"match_tap":
 			return _match_tap(String(args.get("peer", "")))
 		# (ws) acts together: one tap each, a thin call into the holder (together.gd).

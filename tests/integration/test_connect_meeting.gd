@@ -55,23 +55,15 @@ func _initialize() -> void:
 	_tick(ml, [peer("away")], 60000)
 	ml.face_view(5)
 	check(String(ml.get_meta("meeting_logged", "x")) == "", "its end is logged (hexy meeting end)")
-	# 3: the doors.
+	# 3: the meeting cannot open another face's honeycomb.
 	var m3 = Model.new()
 	var fb := Fakes.FakeBackend.new()
 	m3.ring = fb
-	_tick(m3, [peer("here")], 1000, {"voice_available": true, "addons": [{"id": "ear", "source": "sound", "on": true}]})
-	var doors: Array = m3.face_view(5)["meeting"]["doors"]
-	check(doors.size() == 6 and bool(doors[0]["lit"]) and bool(doors[1]["lit"]) and not bool(doors[2]["lit"]), "chat and audio lit, vision dim")
-	m3.face_tap({"do": "meet_door", "door": "chat", "id": "fold"}, 2000)
-	var chat_call: Array = fb.calls.filter(func(c): return c[0] == "together_chat")
-	check(chat_call.size() == 1 and String(chat_call[0][1].get("peer", "")) == "fold", "chat: the chat together with that Hexy is asked for")
-	var calls_before: int = fb.calls.size()
-	var line_before: String = String(m3.chat_line(2500)["text"])
-	m3.face_tap({"do": "meet_door", "door": "vision", "id": "fold"}, 3000)
-	check(fb.calls.size() == calls_before and String(m3.chat_line(3000)["text"]) == line_before and m3.state == 1, "a dim door says nothing and stays")
-	m3.face_tap({"do": "meet_door", "door": "audio", "id": "fold"}, 4000)
-	m3.turn_until_ms = 0
-	check(m3.state == 2 and int(m3.face_view(2)["open_source"]) == Array(Model.SENSE_KEYS).find("sound"), "audio: its add-on's sheet opens on Live")
+	_tick(m3, [peer("here")], 1000)
+	check(not m3.face_view(5).meeting.has("doors"), "meeting holds no Live doors")
+	for door in ["chat", "audio", "vision"]:
+		m3.face_tap({"do": "meet_door", "door": door, "id": "fold"}, 2000)
+	check(fb.calls.is_empty() and m3.state == 1, "retired meeting doors do nothing")
 	# 4: placement and glyph.
 	var shown: Array[Dictionary] = Connect.marks([peer("here", {"bearing": 90.0}), peer("here", {"id": "a22", "hops": 2})])
 	var geo: Dictionary = Connect.radar_geometry(shown)
@@ -108,7 +100,7 @@ func _initialize() -> void:
 		if String(h.action.get("do", "")) == "meet_door":
 			var r: Rect2 = h.rect
 			clear = clear and r.get_center().distance_to(Vector2(180, 180)) - r.size.x / 2.0 >= 0.35 * R - 0.5
-	check(clear and f5.items.all(func(it): return it.type != "text"), "the six doors sit outside the creature's 0.35 disc, no words on them")
+	check(clear and f5.items.all(func(it): return it.type != "text"), "meeting adds no words or doors")
 	f5.free()
 	# 5: no line of the meeting's own, no Reflect reading on Connect.
 	var m6 = Model.new()

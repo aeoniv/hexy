@@ -67,7 +67,7 @@ func _run() -> void:
 	_centres("blip")
 	m.face_tap({"do": "peer", "id": "abcdef0123456789"}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("card_close") and _handles().has("card_match"), "opening a card publishes its cells")
+	check(_handles().filter(func(h): return h.begins_with("card_")).size() == 3 and _handles().has("card_close") and _handles().has("card_chat") and _handles().has("card_match"), "opening a card publishes only chat, match and close")
 	_centres("card")
 	before = s._hit_hash
 	m.face_tap({"do": "peer_close"}, Clock.now_ms())
@@ -77,6 +77,14 @@ func _run() -> void:
 	s.refresh(Clock.now_ms())
 	check(Array(_lines()).all(func(l): return l.split(" ")[2] == "any"), "raised chat hides all face handles")
 	_centres("raised chat")
+	check(_handles().has("chat_lower"), "raised chat publishes an empty point for lowering")
+	for phone in [Vector2(360, 740), Vector2(720, 1605)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("chat_lower"), "phone size %s keeps the chat_lower handle" % str(phone))
+		_centres("raised chat %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	await _scroll()
 	s.free()
 	Clock.use(null)
@@ -118,7 +126,7 @@ func _centres(label: String) -> void:
 			ok = ok and s.chat.send_button.get_rect().has_point(p - s.chat.position)
 		elif handle == "gear":
 			ok = ok and (p - s.dials.position).distance_to(s.dials.gear_centre()) < 1.0
-		elif handle.begins_with("chip_"):
+		elif handle.begins_with("chip_") or handle == "chat_lower":
 			var room: Control = s.chat.room
 			var local: Vector2 = p - s.chat.position - room.position
 			var tapped: Array = []
@@ -133,7 +141,10 @@ func _centres(label: String) -> void:
 				room._gui_input(e)
 			room.on_gesture = callback
 			var chips: Array = room.chips().filter(func(c): return "chip_" + HitTable.token(String(c.label).to_lower()) == handle)
-			ok = ok and chips.size() == 1 and tapped == [["chip", chips[0].id]]
+			if handle == "chat_lower":
+				ok = ok and tapped == [["chat_close", null]]
+			else:
+				ok = ok and chips.size() == 1 and tapped == [["chip", chips[0].id]]
 		check(ok, "%s: rounded centre taps %s" % [label, handle])
 
 

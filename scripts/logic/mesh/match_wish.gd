@@ -75,6 +75,7 @@ const LAPSE_MS: int = 60000
 const KIND_WISH: String = Spine.RADIO.match_wish
 const KIND_CHALLENGE: String = Spine.RADIO.match_challenge
 const KIND_FIGURE: String = Spine.RADIO.match_figure
+const KIND_MISSING: String = Spine.RADIO.match_birth_missing
 const NONCE_BYTES: int = 16
 ## The recent nonces are a duplicate shortcut; only a receiver-made challenge
 ## decides whether a wish can stand, including after this cache forgets it.
@@ -129,6 +130,8 @@ var _remote_challenges: Dictionary = {}
 var _run_prefix: String = ""
 ## peer -> {"sun_figure_distance": n, "sun_line_distance": n}: what is kept.
 var _results: Dictionary = {}
+## A missing birth is bound to our current wish, never saved.
+var _missing: Dictionary = {}
 ## Lapses not yet told: [{"peer": id, "side": "mine" | "theirs"}].
 var _gone: Array = []
 
@@ -308,6 +311,7 @@ func _hear_challenge(peer: String, msg: Dictionary) -> Dictionary:
 	var previous: String = String(_remote_challenges.get(peer, ""))
 	if previous != "" and previous.substr(0, NONCE_BYTES) != String(msg.n).substr(0, NONCE_BYTES):
 		# A new run of that phone retires every wish signed in its old run.
+		_missing.erase(peer)
 		_theirs.erase(peer)
 		_sent.erase(peer)
 		_challenges.erase(peer)
@@ -392,6 +396,8 @@ func hear(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 		return _hear_wish(peer, msg, now_ms)
 	if kind == KIND_FIGURE:
 		return _hear_figure(peer, msg)
+	if kind == KIND_MISSING:
+		return _hear_missing(peer, msg)
 	return _reply(false, "not a message of the match", [], {})
 
 
@@ -411,11 +417,40 @@ func _hear_wish(peer: String, msg: Dictionary, now_ms: int) -> Dictionary:
 	_seen[nonce] = true
 	while _seen.size() > SEEN_MAX:
 		_seen.erase(_seen.keys()[0])
+	_missing.erase(peer)
 	_theirs[peer] = {"n": nonce, "at": now_ms, "pk": String(msg["pk"])}
 	_challenges.erase(peer)
 	var send: Array = _flush(peer)
 	send.append_array(_send_challenge(peer, false))
+	send.append_array(_send_missing(peer))
 	return _reply(true, "", send, {})
+
+
+## Tell only the absence, signed for the wish being answered. No birth leaves.
+func _send_missing(peer: String) -> Array:
+	if not _theirs.has(peer) or not _own_need().is_empty():
+		return []
+	var nonce: String = String(_theirs[peer].n)
+	var msg: Dictionary = {"m": KIND_MISSING, "v": VERSION, "by": _me, "to": peer,
+		"n": nonce, "pk": _pk, "sg": _sign(_digest(_me, peer, 0, nonce, _pk, "", KIND_MISSING))}
+	return [{"to": peer, "msg": msg}]
+
+
+func _hear_missing(peer: String, msg: Dictionary) -> Dictionary:
+	if msg.size() != 7 or not _mine.has(peer) or _theirs.has(peer) or not Tangle.is_whole(msg.get("v")) or int(msg.v) != VERSION \
+			or String(msg.get("by", "")) != peer or String(msg.get("to", "")) != _me \
+			or String(msg.get("n", "")) != String(_mine[peer].n) \
+			or Tangle.id_of_key(String(msg.get("pk", ""))) != peer \
+			or not _signature_holds(String(msg.get("pk", "")), String(msg.get("sg", "")),
+				_digest(peer, _me, 0, String(msg.get("n", "")), String(msg.get("pk", "")), "", KIND_MISSING)):
+		return _reply(false, "invalid missing birth", [], {})
+	_missing[peer] = String(msg.n)
+	return _reply(true, "", [], {})
+
+
+func birth_missing(peer: String, now_ms: int) -> bool:
+	_lapse(now_ms)
+	return _mine.has(peer) and _missing.get(peer, "") == String(_mine[peer].n)
 
 
 func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
@@ -532,6 +567,7 @@ func _close(peer: String) -> void:
 	_mine.erase(peer)
 	_theirs.erase(peer)
 	_sent.erase(peer)
+	_missing.erase(peer)
 
 
 ## What this phone says to that Hexy again, for the mesh's own beat or a new
@@ -542,7 +578,7 @@ func _close(peer: String) -> void:
 ## lacked. A lapsed wish is never said again.
 func again(peer: String, now_ms: int) -> Dictionary:
 	_lapse(now_ms)
-	var send: Array = []
+	var send: Array = _send_missing(peer)
 	if _mine.has(peer):
 		send.append_array(_send_challenge(peer))
 		var wish: Dictionary = (_mine[peer] as Dictionary).get("wish", {})
@@ -570,6 +606,7 @@ func _lapse(now_ms: int) -> void:
 	for peer: String in _mine.keys():
 		if now_ms - int((_mine[peer] as Dictionary)["at"]) >= LAPSE_MS:
 			_mine.erase(peer)
+			_missing.erase(peer)
 			_sent.erase(peer)
 			_gone.append({"peer": peer, "side": "mine"})
 	for peer: String in _theirs.keys():

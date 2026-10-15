@@ -24,8 +24,8 @@ const Frame = preload("res://ui/frame_geometry.gd")
 const Kit = preload("res://ui/kit.gd")
 ## The two discs of the frame, and a larger square (the host before the frame lane): side, u.
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
-const ACT_ANGLES: Array = [120.0, 180.0, 240.0, 300.0, 0.0, 60.0]
-const ACT_WORDS: Array = ["learn", "pay", "match", "rhythm", "song", "shot"]
+const ACT_ANGLES: Array = [120.0, 240.0]
+const ACT_WORDS: Array = ["chat", "match"]
 
 var failed: bool = false
 var audited: int = 0
@@ -241,6 +241,7 @@ func _run(side: float, u: float) -> void:
 	_rotation(side, u, tag, uu, c)
 	_bump(side, u, tag, uu, c)
 	_together(side, u, tag, uu, c)
+	_idle_together(side, u, tag, uu, c)
 
 
 func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
@@ -337,32 +338,26 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	# A touch on the mark opens its shell.
 	check(f.hit_at(_at(side, 50.4, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
 	_press(m, f, _at(side, 50.4, 0.0), 100, u, tag)
-	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 7, "[%s] a touch on the mark takes it as the other one: seven handles (six acts and the centre)" % tag)
+	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 3, "[%s] a touch on the mark takes it as the other one: three handles (chat, match and the centre)" % tag)
 	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
-	var cells_ok: bool = acts.size() == 6
-	for i in range(mini(6, acts.size())):
+	var cells_ok: bool = acts.size() == 2
+	for i in range(mini(2, acts.size())):
 		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u
 		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
-	check(cells_ok, "[%s] the six acts sit in the honeycomb about the centre, learn at 120 degrees and clockwise (pitch 64.1 CSS px)" % tag)
-	check(f.hit_at(c) == {"do": "peer_close"} and _words(f) == ["learn", "pay", "rhythm", "song", "shot"], "[%s] the centre closes; match is a mark without a word" % tag)
+	check(cells_ok, "[%s] the two acts sit in the honeycomb about the centre, chat at 120 degrees and clockwise (pitch 64.1 CSS px)" % tag)
+	check(f.hit_at(c) == {"do": "peer_close"} and _words(f) == ["chat"], "[%s] the centre closes; match is a mark without a word" % tag)
 	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
 	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
 		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)
 	var solid: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SOLID) and it["fill"].a > 0.99)
 	var dim: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a < 0.5 and it["fill"].a > 0.1)
-	check(solid.size() == 2 and dim.size() == 5 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
-		"[%s] learn (and the centre) solid, the other five dim: only what the app can do now is lit" % tag)
+	check(solid.size() == 2 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
+		"[%s] chat (and the centre) solid, match dim: only what the app can do now is lit" % tag)
 	check(f.hit_at(_at(side, 50.4, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
-	# The two touches of learn, by their cell.
-	var teach_at: Vector2 = (acts[0]["rect"] as Rect2).get_center()
-	_press(m, f, teach_at, 200, u, tag)
-	check(rec.calls == [["skill_request", {"peer": "A", "name": "wave"}]], "[%s] console 5: the first touch of learn asks for the one-coin confirmation" % tag)
-	_press(m, f, teach_at, 300, u, tag)
-	check(rec.calls.size() == 2 and rec.calls[1] == ["skill_confirm", {}], "[%s] console 5: the second touch confirms" % tag)
-	var pay_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
-	var calls_before: int = rec.calls.size()
-	_press(m, f, pay_at, 400, u, tag)
-	check(rec.calls.size() == calls_before and m.chat_line(400)["text"] == "Hexy · a coin pays only for a skill", "[%s] a dim cell explains in the chat and asks nothing" % tag)
+	# The match cell stays a real handle even before birth is known.
+	var match_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
+	_press(m, f, match_at, 200, u, tag)
+	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action" % tag)
 	_press(m, f, c, 500, u, tag)
 	check(m.face_view(5)["selected"] == "" and f.hits.size() == 2 and _words(f).is_empty() and f.hit_at(_at(side, 50.4, 0.0)).get("do") == "peer",
 		"[%s] the centre closes the shell: the radar and its marks are back" % tag)
@@ -498,44 +493,33 @@ func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	check(flat and f2.hit_at(at).is_empty(), "[%s] no heading, no bump and no handle on the rim" % tag)
 
 
+## A phone holds an idle together dictionary even before anyone is near.
+func _idle_together(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
+	for absent in [false, true]:
+		var m = _model({"peers": [] if not absent else null, "heading": 45.0,
+			"mesh": {"state": "absent" if absent else "on", "allow": absent},
+			"together": {"phase": "idle", "roster": []}})
+		var v: Dictionary = m.face_view(5)
+		var f = _face(m, side, u, tag)
+		check(v.get("joined") is Array and v.shell == null, "[%s] idle phone fixture reaches the joined array without a shell" % tag)
+		check(f.hit_at(c) == {"do": "allow" if absent else "me"}, "[%s] idle phone keeps its centre handle (absent=%s)" % [tag, absent])
+		check(f.hit_at(_at(side, 90.0, 45.0)) == {"do": "heading"}, "[%s] idle phone keeps its heading handle" % tag)
+		var angle: float = deg_to_rad(float(v.sweep) - 90.0)
+		var end: Vector2 = c + Vector2(cos(angle), sin(angle)) * FaceScript.RIM_UNITS * uu
+		check(_items(f, "line").any(func(it): return _near(it.a, c, 0.01) and _near(it.b, end, 0.01)), "[%s] idle phone draws the sweep from centre to rim" % tag)
+
+
 func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
 
 
-## (ws) The acts together on the shell: rhythm lit with the room's clock, song and shot dim with their
-## seam's reason; in an act, leave on its kind's cell, stop on the next for the starter; the roster a
-## kit hexagon beside a joined Hexy's mark; a tap on rhythm starts it.
-func _together(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
-	var rec := Rec.new()
-	var seams: Dictionary = {"song": {"ready": false, "why": "not built"}, "shot": {"ready": false, "why": "not built"}}
-	var idle: Dictionary = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
-	var m = _model({"peers": [_peer("A", 0, 1)], "nodes": [{"id": "me", "me": true}], "together": idle, "together_seams": seams,
-		"room_time": {"ready": true, "instant_ms": 5000}}, rec)
+## A Share session never replaces Connect's two handles with leave or stop.
+func _together(side: float, u: float, tag: String, _uu: float, _c: Vector2) -> void:
+	var m = _model({"peers": [_peer("A", 0, 1)],
+		"together": {"phase": "running", "kind": "rhythm", "by": "me", "roster": ["me", "A"]}})
 	var f = _face(m, side, u, tag)
 	_press(m, f, _at(side, 50.4, 0.0), 100, u, tag)
-	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
-	var cells: Dictionary = {}
-	for cl in m.face_view(5)["shell"]["acts"]:
-		cells[String(cl["act"])] = cl
-	check(cells["rhythm"]["lit"] and cells["rhythm"]["handle"] == "start" and not cells["song"]["lit"] and cells["song"]["reason"] == "not built"
-		and cells["shot"]["reason"] == "not built", "[%s] rhythm lit, song and shot dim with their seam's reason" % tag)
-	_press(m, f, (acts[3]["rect"] as Rect2).get_center(), 200, u, tag)
-	check(rec.calls.size() == 1 and rec.calls[0] == ["act_start", {"kind": "rhythm"}], "[%s] a tap on rhythm starts it (%s)" % [tag, str(rec.calls)])
-	var tk: Dictionary = Fakes.nothing()
-	tk.merge({"mesh": {"state": "on", "why": null, "allow": false}, "peers": [_peer("A", 0, 1)], "nodes": [{"id": "me", "me": true}],
-		"together": {"phase": "running", "kind": "rhythm", "by": "me", "count": null, "go": false, "roster": ["me", "A"], "offer": null, "results": {}, "why": null},
-		"together_seams": seams, "room_time": {"ready": true, "instant_ms": 9000}}, true)
-	m.update(tk, 300)
-	f.show_view(m.face_view(5), u)
-	_audit(f, tag)
-	check(_words(f) == ["learn", "pay", "leave", "stop", "shot"], "[%s] in the act: leave on rhythm, the starter's stop on the next cell (%s)" % [tag, str(_words(f))])
-	acts = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
-	_press(m, f, (acts[4]["rect"] as Rect2).get_center(), 400, u, tag)
-	_press(m, f, (acts[3]["rect"] as Rect2).get_center(), 500, u, tag)
-	check(rec.calls.size() == 3 and rec.calls[1][0] == "act_stop" and rec.calls[2][0] == "act_leave", "[%s] stop and leave are one tap each" % tag)
-	_press(m, f, c, 600, u, tag)
-	check(m.face_view(5)["joined"] == ["A"], "[%s] the roster reads on the marks" % tag)
-	var small: Array = _items(f, "poly").filter(func(it): return (it["pts"] as PackedVector2Array).size() >= 6 and _poly_centre(it).distance_to(_at(side, 50.4, 0.0)) < 9.0 * uu)
-	check(not small.is_empty(), "[%s] a joined Hexy carries a kit hexagon beside its mark" % tag)
+	var acts: Array = f.hits.filter(func(h): return h.action.get("do") == "peer_act")
+	check(acts.map(func(h): return h.action.act) == ["chat", "match"], "[%s] session leaves only chat and match" % tag)

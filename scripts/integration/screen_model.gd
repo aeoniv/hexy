@@ -1441,7 +1441,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# The newest thing Hexy said (a card's own bubble stands for its card only).
 	var newest: String = ""
 	for b in bubbles:
-		if String(b.side) == "hexy" and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
+		if String(b.side) == "hexy" and String(b.text) != MATCH_BIRTH_OFFER and (String(b.id).begins_with("said:") or String(b.id) == "hello"):
 			newest = String(b.id)
 	for c: Dictionary in now:
 		if not _offers.any(func(o): return String(o.key) == String(c.key) and o.get("gone") != true):
@@ -1476,6 +1476,13 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		if permission and _first_minute:
 			close_chat(now_ms)
 		return r
+	if id == BIRTH_ASK_CHIP and _match_birth_offer:
+		_match_birth_offer = false
+		if birth_absent():
+			act(Spine.ACT_CHAT_LEAVE, {})
+			say(birth_ask.start(), now_ms)
+			open_chat(now_ms)
+		return {}
 	if id == BIRTH_LATER_CHIP:
 		if birth_ask.active():
 			birth_answer(BirthAsk.LATER_LABEL, now_ms)
@@ -1508,11 +1515,33 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 
 ## The ask's state machine (scripts/integration/birth_ask.gd).
 var birth_ask = BirthAsk.new()
+const BIRTH_ASK_CHIP: String = "birth|ask"
+var _match_birth_offer: bool = false
+var _match_birth_until_ms: int = 0
+## A match tapped before birth resumes only after that birth is kept.
+var _match_birth_peer: String = ""
+const MATCH_BIRTH_OFFER: String = "Your birth is missing for this match. Shall I ask for it?"
 const BIRTH_LATER_CHIP: String = "birth|later"
 const BIRTH_KEPT: String = "Kept on this phone: %s, %s, UTC%s%s."
 const BIRTH_KEPT_CITY: String = "Kept on this phone: %s, %s, %s, UTC%s."
 const BIRTH_YES_CHIP: String = "birth|yes"
 const BIRTH_NO_CHIP: String = "birth|no"
+
+
+## Both phones say the two distances from the completed match once.
+func match_result(result: Dictionary, now_ms: int) -> void:
+	var who: String = Connect.said_name(Connect.peer_row(self, String(result.peer)), String(result.peer), self)
+	say("Match with %s: Sun distance %d of 6, line distance %d of 5." % [who,
+		int(result.sun_figure_distance), int(result.sun_line_distance)], now_ms)
+
+
+## A match needs this phone's birth. Offer the existing chat ask with one chip.
+func offer_match_birth(now_ms: int) -> void:
+	if birth_ask.active():
+		return
+	_match_birth_offer = true
+	_match_birth_until_ms = now_ms + Connect.MatchWish.LAPSE_MS
+	say(MATCH_BIRTH_OFFER, now_ms)
 
 
 ## The tick says the birth is absent (its key held, its value null).
@@ -1528,6 +1557,8 @@ func birth_answer(text: String, now_ms: int) -> void:
 	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
 	pass  # (ui1) the band stays as the person left it
 	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+	if not birth_ask.active() and (r["args"] as Dictionary).is_empty():
+		_match_birth_peer = ""
 	var args: Dictionary = r["args"]
 	if args.is_empty():
 		if String(r["say"]) != "":
@@ -1535,12 +1566,17 @@ func birth_answer(text: String, now_ms: int) -> void:
 		return
 	var done: Dictionary = act("birth_set", args)
 	if bool(done["ok"]):
+		_match_birth_offer = false
 		if String(r["how"]) == "city":
 			say(BIRTH_KEPT_CITY % [String(args.date), String(args.hour), String(args.city),
 				BirthAsk.BirthPlace.offset_text(int(done["offset_s"]))], now_ms)
 		else:
 			say(BIRTH_KEPT % [String(args.date), String(args.hour), BirthAsk.Entry.offset_text(int(args.place)),
 				" (this phone's zone now)" if String(r["how"]) == "here" else ""], now_ms)
+		if _match_birth_peer != "":
+			var peer_id: String = _match_birth_peer
+			_match_birth_peer = ""
+			_do(Spine.ACT_MATCH_TAP, {"peer": peer_id}, Connect.MATCH_ASKED, now_ms)
 	else:
 		say(birth_ask.refused(String(done["reason"])), now_ms)
 
@@ -1548,6 +1584,12 @@ func birth_answer(text: String, now_ms: int) -> void:
 ## The "later" chip on the newest line Hexy said (not a card) while the birth is asked;
 ## beside a city offered, the "yes" and "no" chips.
 func _birth_chip(bubbles: Array) -> void:
+	if _match_birth_offer and birth_absent():
+		for k in range(bubbles.size() - 1, -1, -1):
+			var b: Dictionary = bubbles[k]
+			if String(b.side) == "hexy" and String(b.get("text", "")) == MATCH_BIRTH_OFFER:
+				b["chips"] = [{"id": BIRTH_ASK_CHIP, "label": "ask birth", "live": true}]
+				return
 	if not birth_ask.active():
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
