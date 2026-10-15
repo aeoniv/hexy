@@ -42,6 +42,7 @@ const NODE_UNITS: float = 88.0
 const KIND_INSET: float = 38.0
 const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
 var _rhythm_drawn: String = ""
+var _song_drawn: String = ""
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
@@ -111,6 +112,19 @@ func build(v: Dictionary) -> void:
 		if mark != _rhythm_drawn:
 			print("hexy drawn: rhythm " + mark)
 	_rhythm_drawn = mark
+	var song: String = String(v.get("song_state", ""))
+	if song != "":
+		label(c + Vector2(0.0, side() * 0.30), song, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		if bool(v.get("song_starter", false)) and song in ["playing", "paused"]:
+			var control: String = "song_pause" if song == "playing" else "song_resume"
+			var at: Vector2 = c + Vector2(0.0, side() * 0.38)
+			hex_handle(at, "solid", "pause" if song == "playing" else "resume", {"do": control})
+		if song != _song_drawn:
+			print("hexy drawn: song " + song)
+	_song_drawn = song
+	var song_notice: String = String(v.get("song_notice", ""))
+	if song_notice != "":
+		label(c + Vector2(0.0, side() * 0.30), song_notice, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
 	# The six kinds, each with its count above it.
 	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
 	for i in range(kinds.size()):
@@ -215,9 +229,9 @@ func _doors(v: Dictionary, modal: bool) -> void:
 	var c: Vector2 = _ctr()
 	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
 	var offer: Variant = v.get("rhythm_offer")
-	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:
 		poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.2))
-		label(c, "join rhythm", Style.type_px(Style.SMALL, u), Kit.INK, true)
+		label(c, "join " + String((offer as Dictionary).get("kind", "")), Style.type_px(Style.SMALL, u), Kit.INK, true)
 		hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "join_offer"})
 		return
 	var doors: Array = v.get("activity_doors", []) if v.get("activity_doors") is Array else []
