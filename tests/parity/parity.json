@@ -769,8 +769,8 @@
   {
    "frozen": "tests/test_fly_memory.gd",
    "tech": "brain",
-   "status": "dropped",
-   "reason": "Retired code cut: this test exercised the removed implementation."
+   "status": "ported",
+   "here": "tests/brain/test_fly_memory.gd"
   },
   {
    "frozen": "tests/test_fly_outputs.gd",

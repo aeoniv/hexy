@@ -24,7 +24,7 @@ func _init() -> void:
 	_test_figure_rule()
 	_test_checks_can_fail()
 	_test_every_pair()
-	_test_agrees_with_relation_and_dyad()
+	_test_agrees_with_relation_and_graph()
 	_test_every_triple()
 	_test_each_dial_reads_its_pair()
 	_test_absent()
@@ -170,7 +170,7 @@ func _lowest_differing(a: int, b: int) -> int:
 
 # --- the port's own rule ---------------------------------------------------
 
-func _test_agrees_with_relation_and_dyad() -> void:
+func _test_agrees_with_relation_and_graph() -> void:
 	var bad_rel: int = 0
 	var bad_graph: int = 0
 	for a in range(64):

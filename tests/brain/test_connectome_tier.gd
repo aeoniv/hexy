@@ -40,11 +40,39 @@ func _initialize() -> void:
 	_test_corrupt_pack()
 	_test_surfaces_match()
 	_test_state_keys_match()
+	_test_skill_reward_table()
 	_test_bundled_precedence()
 	FlyConnectomeScript.override_pack_dir = ""
 	print("\nPassed: %d, Failed: %d" % [passes, failures])
 	print("=== %s ===" % ("ALL PASS" if failures == 0 else "FAILURES"))
 	quit(0 if failures == 0 else 1)
+
+
+func _test_skill_reward_table() -> void:
+	print("\n[e] skill reward names on both tiers")
+	check(FlyBrainScript.REWARDS.has("skill_recognized")
+		and absf(float(FlyBrainScript.REWARDS.get("skill_recognized", 0.0)) - 0.5) < 1e-6,
+		"FlyBrain.REWARDS.skill_recognized is 0.5")
+	check(FlyBrainScript.REWARDS.has("skill_taught")
+		and absf(float(FlyBrainScript.REWARDS.get("skill_taught", 0.0)) - 0.3) < 1e-6,
+		"FlyBrain.REWARDS.skill_taught is 0.3")
+	check(FlyConnectomeScript.REWARDS.has("skill_recognized")
+		and FlyConnectomeScript.REWARDS.has("skill_taught"),
+		"the connectome tier has both skill reward names")
+	var brain: RefCounted = FlyBrainScript.new()
+	brain.feed({"accel": Vector3(0.1, 0.2, 9.7), "gyro": Vector3(0.02, 0.0, 0.01),
+		"lux": 120.0, "solar_hour": 10.0, "touch": 0.4}, 0.1)
+	check(absf(float(brain.reward_event("skill_recognized")) - 0.5) < 1e-6,
+		"reward_event('skill_recognized') applies 0.5")
+	check(absf(float(brain.reward_event("skill_taught")) - 0.3) < 1e-6,
+		"reward_event('skill_taught') applies 0.3")
+	check(float(brain.reward_event("skill_invented")) == 0.0,
+		"an unknown reward name pays nothing")
+	FlyConnectomeScript.override_pack_dir = "res://tests/no-pack"
+	var ch: RefCounted = CharacterScript.new()
+	check(absf(float(ch.reward_event("skill_recognized")) - 0.5) < 1e-6,
+		"Character.reward_event forwards the skill reward")
+	FlyConnectomeScript.override_pack_dir = ""
 
 
 func _test_bundled_precedence() -> void:

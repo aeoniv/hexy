@@ -25,9 +25,8 @@ extends RefCounted
 ## the creature actually is — are never touched from here. Bias is a file you
 ## can diff.
 ##
-## DEFAULTS REPRODUCE TODAY'S BEHAVIOUR. Every number below was read off the
-## source that owns it today: scripts/core/entrain.gd, scripts/core/alchemy.gd,
-## scripts/core/iching/journey.gd and scripts/core/sentence.gd.
+## DEFAULTS PRESERVE THE CURRENT READINGS. The values come from entrainment,
+## alchemy, sentence rules and the chapter table below.
 
 ## THE KING WEN TABLE, HANDED IN (port s3 senses). The frozen file preloaded
 ## scripts/core/iching/king_wen.gd for one call, KingWen.number(bits), in
@@ -140,11 +139,10 @@ static func defaults() -> Dictionary:
 		## Alchemy.INJECT_WEIGHT — a whole cast's weight when injected.
 		"inject_weight": 1.0,
 
-		## --- from scripts/core/iching/journey.gd ------------------------
+		## --- chapter rules ----------------------------------------------
 		## THE TWELVE STAGES AS A DATA TABLE (ten from bits, plus APPROACH
-		## and RESURRECTION that only Journey.stage_with_events assigns).
-		## `rules` is checked in order, first match wins — the same order
-		## Journey.stage_of_path codes.
+		## and RESURRECTION that bit rules alone do not assign).
+		## `rules` is checked in order; first match wins.
 		"chapter_rules": {
 			"stage_names": [
 				"Ordinary World",
@@ -163,12 +161,12 @@ static func defaults() -> Dictionary:
 			"stage_gloss": [
 				"Nothing moving. Life as usual.",
 				"Stuck long enough that something has to give.",
-				"Kept in the enum; Journey never assigns this from bits alone.",
+				"Kept in the table; bit rules alone do not assign this.",
 				"An outer, outward-facing line shifted first.",
 				"An inner line shifted first: a step actually taken.",
 				"Several lines moved at once: the middle of the story.",
 				"Most or all of the body changed at once: the low point.",
-				"Kept in the enum; Journey never assigns this from bits alone.",
+				"Kept in the table; bit rules alone do not assign this.",
 				"Circled back to ground already covered.",
 				"Landed on one of the four axis hexagrams: Qian, Kun, Ji Ji, Wei Ji.",
 				"A week of tendency rows: the oracle can see the shape of the days ahead.",
@@ -421,7 +419,7 @@ func internal_hour(wall_hour: float) -> float:
 	return fposmod(wall_hour - float(get_field("clock_offset_h", 0.0)), 24.0)
 
 
-## THE CHAPTER A PATH IS IN. Reproduces Journey.stage_of_path for the default
+## THE CHAPTER A PATH IS IN. Applies the default
 ## rule table — same order, first match wins — but the rules are DATA, so a
 ## second gauge file can call four changed lines "Trials" without a rebuild.
 func stage_of(path_bits: Array, days_still: int = 0) -> int:

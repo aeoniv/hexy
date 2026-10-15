@@ -559,9 +559,8 @@ static func _floats(value: Variant, n: int) -> Array:
 ## THREE FLOATS OUT OF A SENTENCE, heuristic-free and stable across runs and
 ## sessions: Godot's String.hash() is a fixed algorithm (not process-salted),
 ## so the same text always yields the same 32-bit hash here, on this install
-## and the next. FlyHash (fly_hash.gd) projects a 768-dim embedding onto
-## Kenyon cells -- it has nothing to say about a bare String, so this splits
-## the hash's 24 low bits into three independent bytes instead, each
+## and the next. The mushroom body's context projection takes sense values,
+## so this splits the String hash's 24 low bits into three bytes, each
 ## normalised to 0..1. A different sentence almost certainly lands on a
 ## different hash and so a different triple.
 static func _text_vec3(text: String) -> Array:
