@@ -1,5 +1,6 @@
 extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
+const Proof = preload("res://scripts/logic/floor/proof.gd")
 ## ACTS TOGETHER, THE ONE HOLDER (step B11 slices 3 to 5; lane ws: the session
 ## and the rhythm). The phone's one ActSession (scripts/logic/mesh/act_session.gd,
 ## report sa1d section 6) and everything the shell does around it:
@@ -96,6 +97,8 @@ const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_ad
 const AGAIN_MS: int = 5000
 ## One beat's buzz, ms (acts.gd clamps to its own HAPTIC_MAX_MS).
 const BUZZ_MS: int = 60
+## Long enough to judge at least eight beats at the slowest allowed cadence.
+const RHYTHM_LEN_MS: int = 20000
 const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
@@ -137,6 +140,7 @@ var _again_ms: int = -1
 var _beat_key: String = ""
 var _next_beat: Variant = null
 var _done: Dictionary = {}
+var _rhythm_proofs: Dictionary = {}
 ## The song. player: the one player (a test's stand-in; the product's is made at
 ## first need). lag_ns: () -> the phone's speaker lag in ns, or null.
 var player: Object = null
@@ -390,7 +394,27 @@ func _send(answer: Dictionary, allow: Variant = null) -> void:
 		if bad != "":
 			_why = "not clean: " + bad
 			continue
-		mesh.send_wallet(to, msg)
+		if mesh.send_wallet(to, msg) and msg is Dictionary:
+			var m: Dictionary = msg as Dictionary
+			if String(m.get("m", "")) == Spine.RADIO.act_start and String(m.get("kind", "")) == Spine.DOOR_RHYTHM:
+				_rhythm_proof("rhythm_offer", to, String(m.get("act", "")) + ":sent", "sent")
+			elif String(m.get("m", "")) == Spine.RADIO.act_join and String(session.current(room_now()).get("kind", "")) == Spine.DOOR_RHYTHM:
+				_rhythm_proof("rhythm_join", to, String(m.get("act", "")) + ":sent", "sent")
+
+
+func _rhythm_proof(kind: String, peer: String, key: String, detail: String) -> void:
+	var once: String = kind + ":" + peer + ":" + key
+	if _rhythm_proofs.has(once):
+		return
+	_rhythm_proofs[once] = true
+	Proof.say(kind, peer, detail)
+
+
+func _rhythm_peer(cur: Dictionary) -> String:
+	for id: Variant in cur.get("members", []):
+		if String(id) != session.my_id():
+			return String(id)
+	return String(cur.get("by", "")) if String(cur.get("by", "")) != session.my_id() else ""
 
 
 ## The boundary check of one row. A song's message (the offer, the want, a piece)
@@ -457,7 +481,14 @@ func _heard(peer: String, msg: Dictionary) -> void:
 		return
 	var m: String = String(msg.get("m", ""))
 	if m.begins_with("act_"):
-		_send(session.hear(peer, msg, room_now(), own_shot()))
+		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
+		_send(answer)
+		if bool(answer.get("ok", false)) and m == Spine.RADIO.act_start and String(msg.get("kind", "")) == Spine.DOOR_RHYTHM:
+			_rhythm_proof("rhythm_offer", peer, String(msg.get("act", "")) + ":heard", "heard")
+		elif bool(answer.get("ok", false)) and m == Spine.RADIO.act_join:
+			var cur: Dictionary = session.current(room_now())
+			if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM:
+				_rhythm_proof("rhythm_join", peer, String(msg.get("act", "")) + ":heard", "heard")
 	elif m.begins_with("track_") and _is_clip_msg(peer, msg, m):
 		_clip_heard(peer, msg, m)
 	elif m.begins_with("track_") or m.begins_with("song_"):
@@ -506,10 +537,16 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 			return _refuse("a cadence of %d a minute is outside %d to %d" % [int(roundf(float(spm))),
 				60000 / BeatScript.MAX_PERIOD_MS, 60000 / BeatScript.MIN_PERIOD_MS])
 		a = {"period_ms": period}
+		len_ms = RHYTHM_LEN_MS
 	if kind == ActSessionScript.KIND_SHOT:
 		a = {}
 		len_ms = SHOT_LEN_MS
 	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
+	var picked: String = String(args.get("peer", ""))
+	if picked != "":
+		if not (who is Array) or not (who as Array).has(picked):
+			return _refuse("the chosen Hexy is not in this room")
+		who = [session.my_id(), picked]
 	var own: Dictionary = own_shot() if kind == ActSessionScript.KIND_SHOT else {}
 	return _answer(session.start(kind, _clock(), who if who is Array else [], a, own, -1, len_ms))
 
@@ -546,6 +583,11 @@ func tick(now_ms: int) -> Variant:
 	var now: Variant = room_now()
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
+	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and String(t.get("phase", "")) in ["counting", "running"]:
+		var roster: Array = session.roster(now)
+		if roster.size() >= Spine.ROOM_MIN_MEMBERS:
+			_rhythm_proof("rhythm_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(cur["at"]), roster.size()])
+	var buzzed: bool = _beat(now, cur)
 	_song_tick(now_ms, now, cur, t)
 	_shot_tick(now, cur, t)
 	# The count aloud, at the instant the session's beat names it: each whole
@@ -554,7 +596,6 @@ func tick(now_ms: int) -> Variant:
 		voice.call(str(t["count"]))
 	if bool(t.get("go", false)):
 		voice.call("go")
-	_beat(now, cur)
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
 	_clip_tick(now_ms)
@@ -562,22 +603,41 @@ func tick(now_ms: int) -> Variant:
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
 	return {"phase": String(t["phase"]), "kind": cur.get("kind"), "by": cur.get("by"),
-		"count": session.countdown(now), "go": bool(t["go"]), "roster": session.roster(now),
+		"count": session.countdown(now), "go": bool(t["go"]), "buzz": buzzed, "roster": session.roster(now),
 		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true)}
 
 
 ## One short buzz per beat of the rhythm, only while buzzes(room_now) holds.
-func _beat(now: Variant, cur: Dictionary) -> void:
-	if now == null or cur.is_empty() or not session.buzzes(now):
-		return
+func _beat(now: Variant, cur: Dictionary) -> bool:
+	var actual: Variant = room_now()
+	if now == null or actual == null or cur.is_empty() or not session.buzzes(actual):
+		return false
 	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
 	var period: int = int((cur["args"] as Dictionary).get("period_ms", 0))
 	if key != _beat_key:
 		_beat_key = key
-		_next_beat = BeatScript.next_instant(period, int(cur["at"]), now)
-	if _next_beat != null and float(now) >= float(_next_beat):
-		buzz.call(BUZZ_MS)
-		_next_beat = BeatScript.next_instant(period, int(cur["at"]), float(now) + 1.0)
+		_next_beat = int(cur["at"])
+	if _next_beat != null and float(actual) >= float(_next_beat):
+		var did: bool = bool(buzz.call(BUZZ_MS))
+		if did:
+			_rhythm_proof("rhythm_buzz", _rhythm_peer(cur), key, "at=%d err_ms=%d" % [int(_next_beat), int(roundf(float(actual) - float(_next_beat)))])
+		_next_beat = BeatScript.next_instant(period, int(cur["at"]), float(actual) + 1.0)
+		return did
+	return false
+
+
+## The foreground frame checks the room instant between the shell's one-second
+## ticks. It uses the same beat gate as tick, so a beat can buzz only once.
+func pulse_rhythm() -> bool:
+	if session == null:
+		return false
+	var now: Variant = room_now()
+	if now == null:
+		return false
+	var cur: Dictionary = session.current(now)
+	if String(cur.get("kind", "")) != Spine.DOOR_RHYTHM:
+		return false
+	return _beat(now, cur)
 
 
 ## The end, once per act on a phone that took part to it: the rhythm's result
@@ -612,8 +672,9 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
 		if not result.is_empty():
 			_send(session.report(result, now))
+			Proof.say("rhythm_report", _rhythm_peer(cur), "on_beat=%s judged=%d" % [str(bool(result.get("on_beat", false))), int(result.get("judged", 0))])
 	var entry: Dictionary = {"kind": "sensed", "act": "together " + String(cur["kind"]), "line": 6,
-		"addon": "people", "source": "mesh", "feeds": false,
+		"addon": "people", "source": "mesh", "feeds": String(cur["kind"]) == ActSessionScript.KIND_RHYTHM and not result.is_empty(),
 		"evidence": {"act": String(cur["act"]), "by": String(cur["by"]), "at": at, "end_at": int(to),
 			"roster": session.roster_at(at, now), "result": result},
 		"completion_id": "together:" + key}

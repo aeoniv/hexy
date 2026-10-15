@@ -18,6 +18,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	m.ring = Fakes.FakeBackend.new()
+	check(HitTable.handle_id({"do": "to", "id": "abcdef0123456789"}) == "to_abcdef01"
+		and HitTable.handle_id({"do": "activity_door", "act": "rhythm"}) == "door_rhythm"
+		and HitTable.handle_id({"do": "join_offer"}) == "join_offer", "Share rhythm has stable phone handles")
 	m.update(Fakes.nothing(), Clock.now_ms())
 	s = Screen.new()
 	root.add_child(s)
@@ -59,7 +62,8 @@ func _run() -> void:
 	check(s._hit_hash != during and s._hit_hash == hash("\n".join(_lines())), "model turn publishes when its animation settles")
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "allow": false}
-	tk["peers"] = [{"id": "abcdef0123456789", "name": "test peer", "linked": true, "hops": 1, "band": "here", "bearing": 90.0}]
+	tk["peers"] = [{"id": "abcdef0123456789", "name": "test peer", "linked": true, "direct": true,
+		"hops": 1, "band": "here", "bearing": 90.0}]
 	var before: int = s._hit_hash
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
@@ -73,6 +77,20 @@ func _run() -> void:
 	m.face_tap({"do": "peer_close"}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(s._hit_hash != before and not _handles().has("card_close"), "closing a card removes its cells")
+	m.go(6, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("to_abcdef01") and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
+	tk["together"] = {"phase": "offered", "kind": "rhythm", "by": "abcdef0123456789", "count": null, "go": false,
+		"roster": [], "offer": {"by": "abcdef0123456789", "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
+	m.update(tk, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
+	m.go(5, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
 	m.open_chat(Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(Array(_lines()).all(func(l): return l.split(" ")[2] == "any"), "raised chat hides all face handles")

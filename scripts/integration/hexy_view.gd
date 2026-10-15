@@ -557,6 +557,15 @@ func _process(_delta: float) -> void:
 		_boot_step()
 	if driver.replaying():
 		replay_frame()
+	# The room's first rhythm beat cannot wait for the one-second shell tick.
+	# On a successful frame buzz, put its mark into the current Share reading.
+	if ring != null and ring.together != null and model != null and screen != null and not driver.replaying():
+		var together_view: Variant = model.tick.get("together")
+		if together_view is Dictionary and String((together_view as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+			if ring.together.pulse_rhythm():
+				(together_view as Dictionary)["buzz"] = true
+				if int(model.state) == 6:
+					screen.call("refresh", ring.clock_ms())
 
 
 ## (cu1) A payload the mesh kept off screen, handed over as it would have
