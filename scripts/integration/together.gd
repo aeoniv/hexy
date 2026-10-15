@@ -141,6 +141,8 @@ var _beat_key: String = ""
 var _next_beat: Variant = null
 var _done: Dictionary = {}
 var _rhythm_proofs: Dictionary = {}
+var _rhythm_waiting: Dictionary = {}
+var _rhythm_report_times: Dictionary = {}
 ## The song. player: the one player (a test's stand-in; the product's is made at
 ## first need). lag_ns: () -> the phone's speaker lag in ns, or null.
 var player: Object = null
@@ -483,6 +485,14 @@ func _heard(peer: String, msg: Dictionary) -> void:
 	if m.begins_with("act_"):
 		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
 		_send(answer)
+		if bool(answer.get("ok", false)) and m == Spine.RADIO.act_report:
+			var reported: Dictionary = session.current(room_now())
+			if String(reported.get("kind", "")) == Spine.DOOR_RHYTHM and String(reported.get("act", "")) == String(msg.get("act", "")):
+				var report_key: String = ActSessionScript.key_of(String(reported["act"]), String(reported["by"]))
+				if not _rhythm_report_times.has(report_key):
+					_rhythm_report_times[report_key] = {}
+				(_rhythm_report_times[report_key] as Dictionary)[peer] = int(msg.get("t", 0))
+				_rhythm_sync(report_key)
 		if bool(answer.get("ok", false)) and m == Spine.RADIO.act_start and String(msg.get("kind", "")) == Spine.DOOR_RHYTHM:
 			_rhythm_proof("rhythm_offer", peer, String(msg.get("act", "")) + ":heard", "heard")
 		elif bool(answer.get("ok", false)) and m == Spine.RADIO.act_join:
@@ -598,6 +608,8 @@ func tick(now_ms: int) -> Variant:
 		voice.call("go")
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
+	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and not cur.is_empty():
+		_rhythm_sync(ActSessionScript.key_of(String(cur["act"]), String(cur["by"])))
 	_clip_tick(now_ms)
 	var offer: Variant = null
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
@@ -671,8 +683,12 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		var steps: Variant = h.together_steps(float(at), to) if h != null else []
 		result = BeatScript.judge(steps if steps is Array else [], int((cur["args"] as Dictionary).get("period_ms", 0)), at, float(at), to)
 		if not result.is_empty():
-			_send(session.report(result, now))
-			Proof.say("rhythm_report", _rhythm_peer(cur), "on_beat=%s judged=%d" % [str(bool(result.get("on_beat", false))), int(result.get("judged", 0))])
+			var answer: Dictionary = session.report(result, now)
+			if bool(answer.get("ok", false)):
+				if not _rhythm_report_times.has(key):
+					_rhythm_report_times[key] = {}
+				(_rhythm_report_times[key] as Dictionary)[session.my_id()] = int(roundf(float(now)))
+				_send(answer)
 	var entry: Dictionary = {"kind": "sensed", "act": "together " + String(cur["kind"]), "line": 6,
 		"addon": "people", "source": "mesh", "feeds": String(cur["kind"]) == ActSessionScript.KIND_RHYTHM and not result.is_empty(),
 		"evidence": {"act": String(cur["act"]), "by": String(cur["by"]), "at": at, "end_at": int(to),
@@ -681,7 +697,34 @@ func _end(now: Variant, cur: Dictionary) -> void:
 	if String(cur["kind"]) == ActSessionScript.KIND_SHOT and String(_moment.get("key", "")) == key:
 		_moment["entry"] = entry
 		return
+	if String(cur["kind"]) == ActSessionScript.KIND_RHYTHM and not result.is_empty():
+		_rhythm_waiting[key] = entry
+		_rhythm_sync(key)
+		return
 	_journal(entry)
+
+
+## The rhythm feed is committed only after each joined phone's signed report is held.
+func _rhythm_sync(key: String) -> void:
+	if not _rhythm_waiting.has(key) or session == null:
+		return
+	var entry: Dictionary = _rhythm_waiting[key]
+	var now: Variant = room_now()
+	if now == null:
+		return
+	var results: Dictionary = session.results(now)
+	var roster: Array = (entry["evidence"] as Dictionary)["roster"]
+	for id: Variant in roster:
+		if not results.has(String(id)):
+			return
+	var times: Dictionary = _rhythm_report_times.get(key, {})
+	var detail: String = "on_beat=%s judged=%d" % [str(bool((entry.evidence.result as Dictionary).get("on_beat", false))), int((entry.evidence.result as Dictionary).get("judged", 0))]
+	if roster.size() == 2 and times.has(String(roster[0])) and times.has(String(roster[1])):
+		detail += " report_skew_ms=%d" % absi(int(times[String(roster[0])]) - int(times[String(roster[1])]))
+	Proof.say("rhythm_report", _rhythm_peer(session.current(now)), detail)
+	_journal(entry)
+	_rhythm_waiting.erase(key)
+	_rhythm_report_times.erase(key)
 
 
 ## One journal entry after the boundary check; journey corner 8.

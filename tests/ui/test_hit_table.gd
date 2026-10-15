@@ -82,11 +82,28 @@ func _run() -> void:
 	s.animate(Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(_handles().has("to_abcdef01") and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("to_abcdef01") and _handles().has("door_rhythm"),
+			"Share %s publishes peer and rhythm door" % str(phone))
+		_centres("Share doors %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	tk["together"] = {"phase": "offered", "kind": "rhythm", "by": "abcdef0123456789", "count": null, "go": false,
 		"roster": [], "offer": {"by": "abcdef0123456789", "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var share_handles: Array = _handles()
+		for wanted: String in ["to_abcdef01", "join_offer"]:
+			check(share_handles.has(wanted), "Share %s publishes %s" % [str(phone), wanted])
+		_centres("Share %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	m.go(5, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())

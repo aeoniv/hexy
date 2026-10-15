@@ -6,6 +6,8 @@ const Together = preload("res://scripts/integration/together.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
+const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
+const SafeWrite = preload("res://scripts/logic/journal/safe_write.gd")
 
 class Air:
 	extends RefCounted
@@ -30,9 +32,10 @@ class Wire:
 	var now: int = 100000
 	var who: Array = []
 	var peers: Dictionary = {}
+	var clock = RoomClock.new()
 
 	func room_time() -> Dictionary:
-		return {"ready": who.size() >= 2, "instant_ms": now if who.size() >= 2 else null}
+		return clock.status(now)
 
 	func gathering() -> Dictionary:
 		return {"gathered": who.size() >= 2, "who": who.duplicate(), "count": who.size()}
@@ -53,9 +56,17 @@ class Host:
 	var wallet = null
 	var reports: Array = []
 	var happened: int = 0
+	var journal_path: String = ""
+	var wallet_path: String = ""
 
-	func _init(key: CryptoKey) -> void:
-		wallet = Wallet.new("", key, "")
+	func _init(key: CryptoKey, folder: String) -> void:
+		journal_path = folder.path_join("journal.json")
+		wallet_path = folder.path_join("wallet.json")
+		wallet = Wallet.new("", key, wallet_path)
+		wallet.load_web()
+		var loaded: Dictionary = SafeWrite.read_json(journal_path)
+		if bool(loaded.get("ok", false)) and loaded.get("value") is Array:
+			reports = loaded.value
 
 	func together_cadence() -> Variant:
 		return 100.0
@@ -64,7 +75,12 @@ class Host:
 		return []
 
 	func together_journal(entry: Dictionary) -> Dictionary:
+		for old: Dictionary in reports:
+			if String(old.get("completion_id", "")) == String(entry.get("completion_id", "")):
+				return {"ok": false, "duplicate": true}
 		reports.append(entry.duplicate(true))
+		if not SafeWrite.write_json(journal_path, reports):
+			return {"ok": false}
 		if bool(entry.get("feeds", false)):
 			wallet.mint(entry, {"frame": "local_day", "day": 20261015})
 		return {"ok": true}
@@ -98,12 +114,15 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	var air := Air.new()
 	var dir: String = Keys.isolate("rhythm_pair")
+	var test_user: String = "user://tests/rhythm_pair_%d" % OS.get_process_id()
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(test_user))
 	var phones: Array = []
 	for i in range(2):
 		var mesh := Wire.new()
 		mesh.key = Keys.key(i)
 		mesh.air = air
-		var host := Host.new(mesh.key)
+		var host := Host.new(mesh.key, test_user.path_join("p%d" % i))
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(test_user.path_join("p%d" % i)))
 		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), host)
 		var ring := Ring.new()
 		ring.together = hold
@@ -117,6 +136,7 @@ func _initialize() -> void:
 		hold.voice = func(_line: String) -> bool: return true
 		check(hold.tick(mesh.now) is Dictionary, "session is built")
 		mesh.id = hold.session.my_id()
+		mesh.clock.reset(mesh.id)
 		air.by_id[mesh.id] = mesh
 		phones.append(phone)
 	var a: Dictionary = phones[0]
@@ -127,6 +147,12 @@ func _initialize() -> void:
 	b.mesh.who = a.mesh.who.duplicate()
 	a.mesh.peers[b.mesh.id] = true
 	b.mesh.peers[a.mesh.id] = true
+	_pair_clocks(a.mesh, b.mesh, 76000)
+	check(a.mesh.room_time().ready and b.mesh.room_time().ready
+		and a.mesh.room_time().epoch == b.mesh.room_time().epoch
+		and absf(float(a.mesh.clock.advertisement().get("bias_ms", 0.0))
+			- float(b.mesh.clock.advertisement().get("bias_ms", 0.0))) >= 30.0,
+		"both Together holders read the real RoomClock epoch and distinct biases")
 	_update_model(a, b)
 	_update_model(b, a)
 	a.model.face_tap({"do": "to", "id": b.mesh.id, "name": "Fold"}, 100000)
@@ -147,29 +173,69 @@ func _initialize() -> void:
 		"both count down with two members")
 	var at: int = int(started.at)
 	check(int(b.hold.session.current(100000).at) == at, "both hold the signed start instant")
+	_pair_clocks(a.mesh, b.mesh, 100000, 3)
 	for phone: Dictionary in phones:
-		phone.mesh.now = at + 16
+		_set_room_now(phone.mesh, at + 16)
 	check(a.hold.pulse_rhythm() and b.hold.pulse_rhythm(), "both foreground frames buzz near the room instant")
-	var ga: Dictionary = a.hold.tick(at + 16)
-	var gb: Dictionary = b.hold.tick(at + 16)
+	var ga: Dictionary = a.hold.tick(int(a.mesh.now))
+	var gb: Dictionary = b.hold.tick(int(b.mesh.now))
 	check(ga.phase == "running" and gb.phase == "running" and ga.go and gb.go and not ga.buzz and not gb.buzz,
 		"shell ticks start both phones without a second buzz")
-	check(a.buzz == [[at + 16, Together.BUZZ_MS]] and b.buzz == a.buzz, "both buzz on the first beat within 50 ms")
+	check(a.buzz.size() == 1 and b.buzz.size() == 1 and int(a.buzz[0][1]) == Together.BUZZ_MS
+		and int(b.buzz[0][1]) == Together.BUZZ_MS
+		and absf(float(a.mesh.room_time().instant_ms) - float(b.mesh.room_time().instant_ms)) < 50.0,
+		"both buzz on the first room beat within 50 ms")
+	_pair_clocks(a.mesh, b.mesh, 106000, 10)
 	for phone: Dictionary in phones:
-		phone.mesh.now = at + Together.RHYTHM_LEN_MS
+		_set_room_now(phone.mesh, at + Together.RHYTHM_LEN_MS)
 		hold_end(phone)
+	check(a.host.reports.is_empty() and b.host.reports.is_empty()
+		and a.host.wallet.balance(a.host.wallet.me) == 0 and b.host.wallet.balance(b.host.wallet.me) == 0,
+		"neither phone journals or mints before queued peer reports arrive")
 	air.flush()
 	for phone: Dictionary in phones:
-		check(phone.host.reports.size() == 1 and String(phone.host.reports[0].act) == "together rhythm", "one report on each phone")
-		check((phone.host.reports[0].evidence.roster as Array).size() == 2 and not (phone.host.reports[0].evidence.result as Dictionary).is_empty(),
+		phone.hold.tick(int(phone.mesh.now))
+	for phone: Dictionary in phones:
+		check(phone.host.reports.size() == 1, "one report on each phone")
+		if phone.host.reports.is_empty():
+			continue
+		check(String(phone.host.reports[0].act) == "together rhythm"
+			and (phone.host.reports[0].evidence.roster as Array).size() == 2 and not (phone.host.reports[0].evidence.result as Dictionary).is_empty(),
 			"each journal feed has the pair roster and a sensed result")
 		check((phone.hold.session.results(int(phone.mesh.now)) as Dictionary).size() == 2, "both reports reach each phone")
 		check(phone.host.wallet.balance(phone.host.wallet.me) == 1, "one coin on each phone")
-		phone.hold.tick(at + Together.RHYTHM_LEN_MS + 50)
+		_set_room_now(phone.mesh, at + Together.RHYTHM_LEN_MS + 50)
+		phone.hold.tick(int(phone.mesh.now))
 		check(phone.host.reports.size() == 1 and phone.host.wallet.balance(phone.host.wallet.me) == 1,
 			"repeat ticks neither report nor mint again")
 		phone.hold.close()
+		var reopened := Host.new(phone.mesh.key, test_user.path_join("p%d" % phones.find(phone)))
+		check(reopened.reports.size() == 1 and reopened.wallet.balance(reopened.wallet.me) == 1,
+			"journal and wallet survive reopening")
+		check(bool(reopened.together_journal(reopened.reports[0]).get("duplicate", false))
+			and reopened.wallet.balance(reopened.wallet.me) == 1,
+			"the same act id cannot mint after restart")
+	Keys.release(dir)
 	quit(1 if bad else 0)
+
+
+func _pair_clocks(a: Wire, b: Wire, first: int, rounds: int = 12) -> void:
+	var members: Array = [a.id, b.id]
+	for i in range(rounds):
+		var base: int = first + i * 2000
+		var ap: Dictionary = a.clock.beacon(base, [b.id])
+		var bp: Dictionary = b.clock.beacon(base + 40, [a.id])
+		b.clock.receive(a.id, ap, base + 50)
+		a.clock.receive(b.id, bp, base + 10)
+		a.clock.discipline(members, base + 10)
+		b.clock.discipline(members, base + 50)
+	# Each wire's local time differs; RoomClock's bias maps them to one epoch.
+	a.now = first + rounds * 2000
+	b.now = first + rounds * 2000 + 40
+
+
+func _set_room_now(mesh: Wire, instant: int) -> void:
+	mesh.now = int(roundf(float(instant) - float(mesh.clock.advertisement().get("bias_ms", 0.0))))
 
 
 func hold_end(phone: Dictionary) -> void:

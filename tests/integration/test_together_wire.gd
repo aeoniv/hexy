@@ -327,7 +327,8 @@ func _test_second_act() -> void:
 	for k in range(4):
 		tg = _step(t + 250 * k)
 	check(tg[0].phase == "ended" and (tg[0].results as Dictionary).keys() == [_id(0)], "a's result alone")
-	check(phones[0].host.entries.size() == 2 and phones[1].host.entries.size() == 1, "a writes its second entry; b, who left, none")
+	check(phones[0].host.entries.size() == 1 and phones[1].host.entries.size() == 1,
+		"the second rhythm feeds neither phone without both signed reports")
 
 
 func _test_outsiders() -> void:
