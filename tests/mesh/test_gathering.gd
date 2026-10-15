@@ -25,7 +25,8 @@ func _initialize() -> void:
 		{"id": "d", "direct": false, "figure": 63}]
 	var links: Array = [["a", "b"], ["a", "c"], ["b", "c"], ["c", "d"]]
 	check(R.members(nodes, links, "a") == ["a", "b", "c"], "relay-only fourth phone is not in the room")
-	check(R.members(nodes, [["a", "b"], ["a", "c"]], "a").size() < 3, "two spokes without the third edge are not a gathering")
+	check(R.members(nodes, [["a", "b"], ["a", "c"]], "a") == ["a", "b"],
+		"two spokes without the third edge form a pair, not a three-phone room")
 	var reversed: Array = nodes.duplicate(true)
 	reversed.reverse()
 	var edges: Array = links.duplicate(true)
@@ -53,13 +54,13 @@ func _initialize() -> void:
 	var relayed: Array = nodes.duplicate(true)
 	relayed[2]["direct"] = false
 	var left: Dictionary = R.gather(relayed, [["a", "b"], ["b", "c"]], "a", 2001, state)
-	check(not left.gathered and not left.who.has("c") and left.events.size() == 1,
+	check(left.gathered and left.who == ["a", "b"] and left.events.is_empty(),
 		"newly relay-only member leaves immediately without edge grace")
-	check(left.events.size() == 1 and left.events[0].get("clock_base") == Clock.BASE
-		and left.events[0].get("clock_id") == "a", "end record names this phone's engine clock")
+	check(left.get("clock_base") == Clock.BASE and left.get("clock_id") == "a",
+		"relay removal still names this phone's engine clock")
 	state = R.gather(nodes, links, "a", 3000, state)
 	check(state.events.is_empty(), "steady gathering does not repeat its start")
-	var blink: Array = [["a", "b"], ["a", "c"]]
+	var blink: Array = [["b", "c"]]
 	state = R.gather(nodes, blink, "a", 7000, state)
 	check(state.gathered and state.events.is_empty(), "four-second link blink keeps the same gathering")
 	state = R.gather(nodes, links, "a", 7500, state)
@@ -69,6 +70,8 @@ func _initialize() -> void:
 	state = R.gather(nodes, blink, "a", 12500, state)
 	check(not state.gathered and state.events.size() == 1 and state.events[0].kind == "end"
 		and state.events[0].count == 3 and state.events[0].since_ms == 0, "five seconds without the link ends once with the original record")
+	check(state.events.size() == 1 and state.events[0].get("clock_base") == Clock.BASE
+		and state.events[0].get("clock_id") == "a", "end record names this phone's engine clock")
 	state = R.gather(nodes, blink, "a", 20000, state)
 	check(state.events.is_empty(), "ended gathering does not repeat its end")
 	state = R.gather(nodes, links, "a", 21000, state)

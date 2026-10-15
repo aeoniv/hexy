@@ -85,10 +85,11 @@ func _two_phone_act(scratch: String) -> void:
 	var b_gathering: Dictionary = phones[1].gathering()
 	check(a_gathering.gathered and b_gathering.gathered and a_gathering.count == 2 and b_gathering.count == 2,
 		"two real mesh phones gather together")
-	var hold := Together.new(phones[0], scratch.path_join("pair.allies.json"), ActHost.new())
+	var host := ActHost.new()
+	var hold := Together.new(phones[0], scratch.path_join("pair.allies.json"), host)
 	var answer: Dictionary = hold.start("rhythm")
 	check(bool(answer.get("ok", false)) and not String(answer.get("act", "")).is_empty(),
-		"two clocked phones start rhythm through Together and ActSession")
+		"two clocked phones start rhythm through Together and ActSession: %s" % String(answer.get("reason", "")))
 	hold.close()
 	for phone in phones:
 		phone.stop()
@@ -115,8 +116,8 @@ func _controls() -> void:
 	check(c.offset("b", 10030).get("ready", false), "four fresh narrow rounds open readiness")
 	c.discipline(["a", "b"], 10030)
 	var unready: Dictionary = c.status(10030)
-	check(not unready.ready and unready.epoch == "" and unready.instant_ms == null and unready.error_bound_ms == null,
-		"a ready peer offset without a room advertisement leaves room time absent before an epoch")
+	check(not unready.ready and unready.epoch == "a" and unready.instant_ms == null and unready.error_bound_ms == null,
+		"a ready peer offset without its room advertisement leaves room time unavailable")
 	c.receive("b", {"s": 36011000, "e": {"a": [10000, 36010010]}}, 11010)
 	var repeated: Dictionary = c.offset("b", 11010)
 	check(repeated.get("samples", 0) == 5 and repeated.get("age_ms", 0) == 980,
@@ -356,6 +357,10 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 	air.reach(phones[left].link, phones[right].link, false)
 	air.use_phone(left, 636000)
 	check(phones[left].clock_for(phones[right].my_id()).is_empty(), "link loss removes offset immediately even when peer remains relayed")
+	# Drop the remaining direct links too; a pair would still be a room.
+	for i in range(live.size()):
+		for j in range(i + 1, live.size()):
+			air.reach(phones[live[i]].link, phones[live[j]].link, false)
 	for at in range(636100, 644001, 100):
 		_tick(air, phones, at)
 	for i in live:
@@ -364,7 +369,7 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 		var ends: int = 0
 		for event in events:
 			ends += 1 if event.kind == "end" else 0
-		check(not phones[i].gathering().gathered and ends == 1, "mesh triangle becoming a line ends gathering once after grace")
+		check(not phones[i].gathering().gathered and ends == 1, "mesh room losing every direct link ends gathering once after grace")
 
 
 func _jump_controls() -> void:
