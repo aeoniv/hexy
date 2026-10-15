@@ -1,6 +1,7 @@
 extends RefCounted
-## (sh1) THE PATTERN HONEYCOMB'S READINGS, one builder for 03 Learn and 04
-## Teach (owner: "Learn and Teach share one topology and one metric set").
+const Spine = preload("res://scripts/logic/floor/spine.gd")
+## (sh1) THE PATTERN HONEYCOMB'S READINGS, one builder for 03 Teach and 04
+## Learn (owner: "Teach and Learn share one topology and one metric set").
 ## Centre = the pattern (the skill in hand on 03, the draft on 04); ring 1 =
 ## the six doors; ring 2 = the twelve inputs. Every cell carries the same three
 ## metrics: match 0..1 (null = no reading), count 0..3 (repetitions on 03,
@@ -11,17 +12,17 @@ extends RefCounted
 ## The six doors (v8 wireframe), each with the sense source (addon_share.SOURCES,
 ## the add-ons' "source" key) whose add-ons stand behind it; payment is the
 ## wallet, which no add-on source feeds ("").
-const DOORS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
-const DOOR_SOURCE: Dictionary = {"chat": "prompt", "audio": "sound", "vision": "sight", "movement": "body", "payment": "", "people": "people"}
+const PORTS: PackedStringArray = Spine.PATTERN_PORTS
+const PORT_SOURCE: Dictionary = Spine.PATTERN_SOURCE
 ## The twelve inputs and the sense key a tap records from (04's chips; "" none).
 ## (cl2, A22: "vision" read twice, a door and an input) the camera input is "camera", the door "vision".
 const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "camera", "clock", "loc", "peer", "words", "baro", "sight", "body"]
-const INPUT_SENSE: Dictionary = {"motion": "body", "mic": "sound", "camera": "sight", "loc": "place", "peer": "people", "words": "prompt",
-	"tilt": "body", "light": "", "clock": "", "baro": "", "sight": "sight", "body": "body"}
+const INPUT_SENSE: Dictionary = {"motion": Spine.SENSE_BODY, "mic": Spine.SENSE_SOUND, "camera": Spine.SENSE_SIGHT, "loc": Spine.SENSE_PLACE, "peer": Spine.SENSE_PEOPLE, "words": Spine.SENSE_PROMPT,
+	"tilt": Spine.SENSE_BODY, "light": "", "clock": "", "baro": "", Spine.SENSE_SIGHT: Spine.SENSE_SIGHT, Spine.SENSE_BODY: Spine.SENSE_BODY}
 ## Inputs that say only that they report (no 0..1 reading): drawn on, never a match arc.
 const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body"]
 ## A skill's sense -> the door a learnt skill opens.
-const SENSE_DOOR: Dictionary = {"sound": "audio", "body": "movement", "sight": "vision", "prompt": "chat", "people": "people"}
+const SENSE_PORT: Dictionary = Spine.SENSE_PORT
 
 
 static func _sig(m: Object, i: int) -> Variant:
@@ -84,7 +85,7 @@ static func _addon_on(m: Object, source: String) -> bool:
 
 ## One door cell: {name, lit, addons [ids from the tick], match, count, reward}.
 static func door_cell(m: Object, name: String) -> Dictionary:
-	var src: String = String(DOOR_SOURCE[name])
+	var src: String = String(PORT_SOURCE[name])
 	var ids: Array = []
 	for a in _addons_of(m, src):
 		ids.append(String(a.get("id", "")))
@@ -96,12 +97,12 @@ static func door_cell(m: Object, name: String) -> Dictionary:
 	return {"name": name, "lit": lit, "addons": ids, "match": null, "count": 0, "reward": false}
 
 
-## The honeycomb for `mode` "learn" | "teach". `pattern` = the centre's
+## The honeycomb for `mode` "teach" | "learn". `pattern` = the centre's
 ## {name, lines (6, or [] when no signature is held), match, count, reward},
 ## `bound` = the door the pattern opens ("" none).
 static func build(m: Object, pattern: Dictionary, bound: String) -> Dictionary:
 	var doors: Array = []
-	for d in DOORS:
+	for d in PORTS:
 		var c: Dictionary = door_cell(m, d)
 		if d == bound:
 			c["match"] = pattern.get("match")
@@ -118,7 +119,7 @@ static func build(m: Object, pattern: Dictionary, bound: String) -> Dictionary:
 ## The door a skill row opens: its first sense with a door.
 static func door_of(senses: Array) -> String:
 	for s in senses:
-		var d: String = String(SENSE_DOOR.get(String(s).to_lower(), ""))
+		var d: String = String(SENSE_PORT.get(String(s).to_lower(), ""))
 		if d != "":
 			return d
 	return ""

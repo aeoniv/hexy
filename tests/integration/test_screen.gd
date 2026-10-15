@@ -277,7 +277,7 @@ func _test_actions() -> void:
 	check(m.act("download", {"pack": "brain"}) == {"ok": false, "reason": "not built: download"}, "act() with no ring: {ok false, 'not built: <id>'}")
 	# Every prototype tap id has a handler: in the model or in a face file under model/.
 	var ids: Array = ["download", "allow", "jump", "raise", "strut", "anchor", "tile", "bar", "install", "dot", "match", "ring", "rec",
-		"mark", "chip", "trace", "heading", "me", "peer", "pick", "to", "skill", "learn_centre", "learn_allow", "learn_empty", "teach_keep", "teach_discard", "teach_allow", "peer_act", "peer_close", "exch_confirm", "exch_refuse", "exch_retry", "state", "incoming", "goto", "scroll", "hline", "tri", "kw", "nbr", "say"]
+		"mark", "chip", "trace", "heading", "me", "peer", "pick", "to", "skill", "teach_centre", "teach_allow", "teach_empty", "learn_keep", "learn_record_discard", "learn_allow", "peer_act", "peer_close", "exch_confirm", "exch_refuse", "exch_retry", "state", "incoming", "goto", "scroll", "hline", "tri", "kw", "nbr", "say"]
 	var src: String = FileAccess.get_file_as_string("res://scripts/integration/screen_model.gd")
 	for f in DirAccess.get_files_at("res://scripts/integration/model"):
 		if f.ends_with(".gd"):
@@ -441,7 +441,7 @@ func _test_chat() -> void:
 class DropBackend:
 	extends Fakes.FakeBackend
 	func act(id: String, args: Dictionary) -> Dictionary:
-		if id in ["learn_done", "learn_skip", "link_request"]:
+		if id in ["teach_practice_done", "teach_practice_skip", "link_request"]:
 			calls.append([id, args])
 			return {"ok": true, "reason": ""}
 		return super.act(id, args)
@@ -521,7 +521,7 @@ func _test_face_drops() -> void:
 		_visit_drop(s, "step")
 		var step: Dictionary = _stream_kind(s, "step")
 		check(not step.is_empty() and step.buttons == ["Done", "Skip"], "03 practice owns a step drop without voice")
-		check(_drop_button(s, step.get("id"), "Done") and fb.calls[-1][0] == "learn_done", "03 drop press reaches Done")
+		check(_drop_button(s, step.get("id"), "Done") and fb.calls[-1][0] == "teach_practice_done", "03 drop press reaches Done")
 		check(_stream_kind(s, "step").is_empty(), "03 completed step drop leaves")
 		_at(m, 4)
 		s.call("refresh", 200)
@@ -730,8 +730,8 @@ func _test_card_identity() -> void:
 		_at(m, n)
 		var tk: Dictionary = {"voice_available": true, "packs": {"voice": "present"}, "card": {"text": "first"}}
 		match n:
-			3: tk["learn"] = {"skill": "one", "step": 1, "steps": 2}
-			4: tk["teach"] = {"state": "finished", "steps": 1, "elapsed_s": 1}
+			3: tk["teach"] = {"skill": "one", "step": 1, "steps": 2}
+			4: tk["learn"] = {"state": "finished", "steps": 1, "elapsed_s": 1}
 			5:
 				m.peer = "one"
 				tk["peers"] = [{"id": "one", "name": "one"}, {"id": "two", "name": "two"}]
@@ -749,8 +749,8 @@ func _test_card_identity() -> void:
 		check(m.stream_view().all(func(d): return d.id != first.id), "%02d folded subject stays folded away and back" % n)
 		tk["card"] = {"text": "second"}
 		match n:
-			3: tk.learn.skill = "two"
-			4: tk.teach.elapsed_s = 2
+			3: tk.teach.skill = "two"
+			4: tk.learn.elapsed_s = 2
 			5: m.face_tap({"do": "peer", "id": "two"}, 20)
 			6: tk.events[0].id = "two"
 			7: tk.cast.made = 2

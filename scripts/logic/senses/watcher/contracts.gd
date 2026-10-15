@@ -1,5 +1,6 @@
 class_name WatcherContracts
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## Watcher contracts v2 (docs/plans/watcher-contracts.md). Pure data shapes
 ## and validators only: no Time.*, no OS.*, no Engine.*, no Input.*, no
@@ -15,7 +16,7 @@ const OBS_SOURCES := ["mic", "mic_fixture"]
 const EVENT_KINDS := ["finish_detected", "correction"]
 const EVENT_STATES := ["candidate", "finished", "rejected", "expired", "recorded"]
 const CORRECTION_LABELS := ["correct", "only_pause", "wrong_sound"]
-const RECEIPT_DOORS := ["speaker", "haptic", "screen", "radio"]
+const RECEIPT_DOORS := [Spine.OUT_SPEAKER, Spine.OUT_HAPTIC, Spine.OUT_SCREEN, Spine.OUT_RADIO]
 const RECEIPT_PROVENANCE := ["live", "fixture"]
 const RECEIPT_STATUS := ["requested", "executed", "failed", "cancelled"]
 const EXAMPLE_LABELS := ["running", "finished", "pause"]

@@ -62,27 +62,27 @@ func _run() -> void:
 
 
 func _road() -> void:
-	var possible: Array = ["leave", "learn_start:wave", "download:voice"]
-	check(CardPromptScript.reply_act("Rest a while. act: leave", possible) == "leave", "an act in the set is kept")
-	check(CardPromptScript.reply_act("Rest a while.\nact: leave.", possible) == "leave", "on its own line, with a stop")
-	check(CardPromptScript.reply_act("Practise. act: learn_start", possible) == "learn_start:wave", "the act part of one key names it")
+	var possible: Array = ["map_close", "teach_practice_start:wave", "download:voice"]
+	check(CardPromptScript.reply_act("Rest a while. act: map_close", possible) == "map_close", "an act in the set is kept")
+	check(CardPromptScript.reply_act("Rest a while.\nact: map_close.", possible) == "map_close", "on its own line, with a stop")
+	check(CardPromptScript.reply_act("Practise. act: teach_practice_start", possible) == "teach_practice_start:wave", "the act part of one key names it")
 	check(CardPromptScript.reply_act("Go. act: cast", possible) == "", "an act out of the set is dropped")
 	check(CardPromptScript.reply_act("Go. act: none", possible) == "", "none is none")
 	check(CardPromptScript.reply_act("Go on.", possible) == "", "no act part: none")
-	check(CardPromptScript.reply_act("Go. act: leave", []) == "", "nothing possible: none")
-	check(CardPromptScript.reply_act("My contact: leave", possible) == "", "a word ending in act is not the act part")
-	check(CardPromptScript.strip_act("Rest a while. act: leave") == "Rest a while.", "the words lose the act part")
+	check(CardPromptScript.reply_act("Go. act: map_close", []) == "", "nothing possible: none")
+	check(CardPromptScript.reply_act("My contact: map_close", possible) == "", "a word ending in act is not the act part")
+	check(CardPromptScript.strip_act("Rest a while. act: map_close") == "Rest a while.", "the words lose the act part")
 	check(CardPromptScript.strip_act("Let's act: now and rest.") == "Let's act: now and rest.", "(fix) a mid-sentence act: keeps the sentence whole")
-	check(CardPromptScript.strip_act("Let's act: now") == "Let's act: now" and CardPromptScript.reply_act("Let's act: leave", possible) == "", "(fix) Let's act: now names no act in the set")
-	check(CardPromptScript.reply_act("Let's act: now. act: leave", possible) == "leave" and CardPromptScript.strip_act("Let's act: now. act: leave") == "Let's act: now.", "(fix) only the last act: counts")
+	check(CardPromptScript.strip_act("Let's act: now") == "Let's act: now" and CardPromptScript.reply_act("Let's act: map_close", possible) == "", "(fix) Let's act: now names no act in the set")
+	check(CardPromptScript.reply_act("Let's act: now. act: map_close", possible) == "map_close" and CardPromptScript.strip_act("Let's act: now. act: map_close") == "Let's act: now.", "(fix) only the last act: counts")
 	var line: String = CardPromptScript.acts_line(possible)
-	check(line.contains("leave") and not line.contains("[") and not line.contains("{"), "the prompt's acts part names the set, no bracket")
+	check(line.contains("map_close") and not line.contains("[") and not line.contains("{"), "the prompt's acts part names the set, no bracket")
 	check(CardPromptScript.acts_line([]) == "", "no act possible: no acts part")
-	var card: Dictionary = CardPromptScript.reply_to_card("Rest a while. act: leave", 7, 1, possible)
-	check(String(card.get("act", "")) == "leave" and String(card.get("sentence", "")) == "Rest a while.", "reply_to_card carries the act: %s" % str(card))
+	var card: Dictionary = CardPromptScript.reply_to_card("Rest a while. act: map_close", 7, 1, possible)
+	check(String(card.get("act", "")) == "map_close" and String(card.get("sentence", "")) == "Rest a while.", "reply_to_card carries the act: %s" % str(card))
 	card = CardPromptScript.reply_to_card("Rest a while. act: cast", 7, 1, possible)
 	check(not card.has("act"), "reply_to_card drops an act out of the set")
-	check(CardPromptScript.line_act("reward", possible) == "learn_start:wave", "reward's act: learn the skill")
+	check(CardPromptScript.line_act("reward", possible) == "teach_practice_start:wave", "reward's act: learn the skill")
 	check(CardPromptScript.line_act("calm", possible) == "", "calm: no tap does it")
 
 
@@ -116,12 +116,12 @@ func _with_model() -> void:
 	m.update(out, t0 + 10)
 	m.chat_view(t0 + 10)
 	var keys: Array = m.chips_now().map(func(c): return String(c.key))
-	check(keys.has("leave"), "a tick held: leave is possible (%s)" % str(keys))
+	check(keys.has("map_close"), "a tick held: leave is possible (%s)" % str(keys))
 	# In the set.
 	m.send("what now", t0 + 20)
 	var p: String = stand.prompts.back()
-	check(p.contains("acts now: ") and p.contains("leave") and p.ends_with("question: what now"), "a typed line is asked with the acts possible now")
-	stand.answer("Rest a while. act: leave")
+	check(p.contains("acts now: ") and p.contains("map_close") and p.ends_with("question: what now"), "a typed line is asked with the acts possible now")
+	stand.answer("Rest a while. act: map_close")
 	out = ring.tick(t0 + 30)
 	m.update(out, t0 + 30)
 	var b: Dictionary = _bubble(m, t0 + 30, "Rest a while.")
@@ -133,7 +133,7 @@ func _with_model() -> void:
 	q._busy = false
 	q.ask(Qwen.THOUGHT_QUESTION, true)
 	stand.answer("A quiet thought.")
-	check(q.proposed_act("Rest a while.") == "leave", "(fix) a thought finishing after an answer keeps its proposal")
+	check(q.proposed_act("Rest a while.") == "map_close", "(fix) a thought finishing after an answer keeps its proposal")
 	check(m.chat_view(t0 + 30).bubbles.all(func(x): return not String(x.text).contains("act:")), "no act part in any bubble")
 	if FileAccess.file_exists(ActionsScript.leave_path):
 		DirAccess.remove_absolute(ProjectSettings.globalize_path(ActionsScript.leave_path))
@@ -181,8 +181,8 @@ func _without_model() -> void:
 	s.refresh(2000)
 	var b: Dictionary = _bubble(m, 2000, "Figure three.")
 	var labels: Array = (b.get("chips", []) as Array).map(func(c): return String(c.label))
-	check(labels.size() == 1 and String(labels[0]).begins_with("learn "), "no model: the speech proposes the lowest line's act (%s)" % str(labels))
-	var hit: Array = s.chat.room.chips().filter(func(c): return String(c.label).begins_with("learn "))
+	check(labels.size() == 1 and String(labels[0]).begins_with("teach "), "no model: the speech proposes the lowest line's act (%s)" % str(labels))
+	var hit: Array = s.chat.room.chips().filter(func(c): return String(c.label).begins_with("teach "))
 	check(not hit.is_empty(), "the proposed chip is drawn")
 	if not hit.is_empty():
 		var at: Vector2 = hit.back().rect.get_center()
@@ -192,7 +192,7 @@ func _without_model() -> void:
 			e.position = at
 			e.pressed = down
 			s.chat.room._gui_input(e)
-	check(backend.calls.any(func(c): return c[0] == "learn_start"), "the drawn chip calls learn_start through act(): %s" % str(backend.calls))
+	check(backend.calls.any(func(c): return c[0] == "teach_practice_start"), "the drawn chip calls teach_practice_start through act(): %s" % str(backend.calls))
 	# A line no tap serves: nothing proposed on the speech.
 	tk["ask"] = {"line": 4, "key": "calm", "act": "rest", "can_sense": true, "text": "calm is lowest"}
 	tk["chat"] = {"answering": false, "model": {"state": "absent", "tier": null, "why": "no pack"}, "said": [{"n": 2, "kind": "answer", "text": "Figure four."}]}
@@ -239,10 +239,10 @@ func _conditions() -> void:
 	var no_tick: Dictionary = tk.duplicate()
 	no_tick.erase("time_ms")
 	m.update(no_tick, 1300)
-	check(not m.chips_now().any(func(c): return String(c.key) == "leave"), "no tick held: no leave")
+	check(not m.chips_now().any(func(c): return String(c.key) == "map_close"), "no tick held: no leave")
 	tk["time_ms"] = 1400
 	m.update(tk, 1400)
-	check(m.chips_now().any(func(c): return String(c.key) == "leave"), "a tick held: leave")
+	check(m.chips_now().any(func(c): return String(c.key) == "map_close"), "a tick held: leave")
 
 
 func check(ok: bool, label: String) -> void:

@@ -1,4 +1,6 @@
 extends RefCounted
+const EventEnvelope = preload("res://scripts/logic/mesh/event_envelope.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE MESH FACADE the ring calls: share. (B6) Built on the original's stack:
 ## Wmn over MeshFabric over MeshPeer over the ixmesh plugin (Google Nearby,
 ## P2P_CLUSTER: Bluetooth and the Wi-Fi radio directly between phones). No
@@ -110,7 +112,7 @@ const MAX_OFFER_BYTES: int = 24000
 const MAX_OPEN_OFFERS: int = 8
 const MAX_OPEN_BYTES: int = 262144
 const MAX_EVENTS: int = 32
-const WIRE_KIND: String = "k6"
+const WIRE_KIND: String = Spine.RADIO.k6
 
 var wmn: Node = null
 var started: bool = false

@@ -1,198 +1,212 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
-## 03 Learn: held and nearby skills, selection, and automatic matcher steps.
-## Session metadata lives on the host model, never in the drawing.
+## 04 Learn: source choices, start/stop, capture, and the existing name card.
+## Moved whole out of the screen model (wire-s): no state of its own, every
+## function takes the host model `m`. The Save worker (learn_record_save, saving_now,
+## finish_save, poll_save) and the answers to the name card's Save / Discard
+## stay in the model with their state.
 
-## The records' absent line (extras.ts FACES, interface.honesty.absent).
-const NO_RECORDS: String = "nothing taught yet — show me something"
+const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 
-## The tap ids this face answers (the model sends each id to the one file that
-## lists it). "ring" is not listed: with a "ring" key it is 05's ring tap and
-## goes to connect.gd; without one it is the progress of 03 and the model sends
-## it here (face_of_tap).
-## The match a step must hold (PAM - PPL1 on the KC code) and for how long.
-const MATCH_PASS: float = 0.7
-const MATCH_HOLD_S: float = 2.0
-const TAPS: PackedStringArray = ["skill", "learn_done", "learn_skip", "dot", "match", "learn_centre", "learn_empty", "learn_allow"]
-## The card kinds whose accept / dismiss this face answers.
-const CARDS: PackedStringArray = ["step"]
+## The tap ids this face answers (the model sends each id to the one file that lists it).
+const TAPS: PackedStringArray = ["need", "rec", "learn_record_finish", "learn_record_discard", "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer"]
+## The card kinds whose accept / dismiss this face answers (none: Save and Discard
+## run the model's Save worker).
+const CARDS: PackedStringArray = []
 
 
-## The original view keys stay; cells and chosen describe the honeycomb.
+## 04: choose sources, start, stop, and name the captured recording in chat.
 static func view(m: Object) -> Dictionary:
-	var skills: Array = m._list("skills")
-	var cells: Array[Dictionary] = []
-	for raw in skills:
-		if not raw is Dictionary:
-			continue
-		var row: Dictionary = raw.duplicate(true)
-		row["offer"] = false
-		row["allow"] = false
-		for sense in row.get("senses", []):
-			var key: String = String(sense).to_lower()
-			if key in ["sound", "sight"] and (m._dict("grants").get(key) != true or m._dict("permissions").get(key) == "denied"):
-				row["available"] = false
-				row["allow"] = true
-				row["why"] = key + " is not allowed (Allow all)"
-			elif key not in ["sound", "body"] or m._dict("permissions").get(key) == "no reader" or (key == "body" and m._dict("grants").get(key) != true):
-				row["available"] = false
-				row["why"] = key + " has no skill reader"
-		row["mode"] = "solid" if row.get("available", true) else "dim"
-		cells.append(row)
-	for peer in m._list("peers"):
-		if not peer is Dictionary:
-			continue
-		for name in peer.get("skills", []):
-			cells.append({"name": String(name), "peer": String(peer.get("id", "")),
-				"peer_name": String(peer.get("name", "")), "offer": true, "allow": false,
-				"available": peer.get("linked") == true, "mode": "outline" if peer.get("linked") == true else "dim",
-				"why": "not linked"})
-	var learn: Dictionary = m._dict("learn")
-	var chosen: Dictionary = {}
-	var picked: String = String(m.get_meta("learn_pick", ""))
-	for cell in cells:
-		if cell_key(cell) == picked:
-			chosen = cell
-	if chosen.is_empty():
-		for cell in cells:
-			if not cell.offer and cell.mode == "solid":
-				chosen = cell
-				break
-	if not learn.is_empty() and (picked == "" or picked == "|" + String(learn.get("skill", ""))):
-		for cell in cells:
-			if not cell.offer and cell.name == learn.get("skill"):
-				chosen = cell
-	var in_hand: bool = not chosen.get("offer", false) and chosen.get("name") == learn.get("skill") and chosen.get("available", false)
-	var mt: Variant = learn.get("match") if in_hand else null
-	var reading: Variant = null
-	if mt != null and is_finite(float(mt)):
-		reading = clampf(float(mt), 0.0, 1.0)
-	var done: int = maxi(0, int(learn.get("step", 1)) - 1) if in_hand else 0
-	var held: float = float(learn.get("held_s", 0.0))
-	var out: Dictionary = {"kind": "match", "absent": skills.is_empty() and learn.is_empty(),
-		"line": NO_RECORDS, "button": "Teach", "jump": 4, "why": learn.get("why", m.GAPS["memory"]),
-		"skills": skills, "cells": cells, "chosen": chosen, "practising": not learn.is_empty(),
-		"name": chosen.get("name", ""), "steps": int(learn.get("steps", 0)), "step": int(learn.get("step", 0)),
-		"done": done, "match": reading, "held_s": held, "lit_edges": lit_edge_count(done),
-		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0}
-	# (sh1) The pattern honeycomb: the skill in hand at the centre, its door, the inputs.
-	var sig: Variant = chosen.get("lines")
-	out["comb"] = Comb.build(m, {"name": String(chosen.get("name", "")), "lines": sig if sig is Array and (sig as Array).size() == 6 else [],
-		"match": reading, "count": mini(3, done), "reward": bool(out["glow"])}, Comb.door_of(chosen.get("senses", [])))
-	tick(m, m._now_ms)
+	var t: Dictionary = m._dict("learn")
+	var st: String = String(t.get("state", ""))
+	var sources: Array[Dictionary] = []
+	var chosen: Array = m.get_meta("learn_sources", [])
+	var senses: Array = t.get("senses", []) if t.get("senses") is Array else []
+	for key in Spine.SENSE_KEYS:
+		var available: bool = can_record(m, key)
+		var selected: bool = senses.has(key) if not t.is_empty() else chosen.has(key)
+		sources.append({"key": key, "name": String(key).capitalize(), "available": available,
+			"mode": "dim" if not available else ("solid" if selected else "outline")})
+	var phase: String = "idle"
+	if st in ["recording", "paused"]:
+		phase = "recording"
+	elif st == "finished":
+		phase = "failed" if m.learn_why != "" else "captured"
+	elif m.get_meta("learn_saving", false):
+		phase = "saved"
+	if m.saving != "":
+		phase = "saving"
+		m.set_meta("learn_saving", true)
+	elif m.learn_why != "":
+		phase = "failed"
+		m.set_meta("learn_saving", false)
+	elif m.get_meta("learn_failed", false):
+		phase = "failed"
+	if st == "finished" and not m.get_meta("learn_proposed", false):
+		if m.card_field.strip_edges() == "":
+			m.card_field = proposed_name(m._list("skills"))
+		m.set_meta("learn_proposed", true)
+	var draft_senses: Array = senses if not senses.is_empty() else chosen
+	# (sh1) The pattern honeycomb: the draft at the centre, the door its senses open, the inputs.
+	# count = the habit's day count: the held habit's run of days (habits view), 3 = a habit;
+	# a draft has no habit yet, so it counts 0 (steps are not days)
+	var days: int = 0
+	var hl: Variant = m._dict("habits").get("lines")
+	var hk: Variant = t.get("line")
+	if hl is Dictionary and (hk is int or hk is float):
+		var row: Variant = (hl as Dictionary).get(int(hk), (hl as Dictionary).get(str(int(hk))))
+		if row is Dictionary and (row.get("run") is int or row.get("run") is float):
+			days = mini(3, int(row["run"]))
+	var comb: Dictionary = Comb.build(m, {"name": String(m.card_field), "lines": [], "match": null,
+		"count": days, "reward": false}, Comb.door_of(draft_senses))
+	for c: Dictionary in comb["inputs"]:
+		c["chosen"] = draft_senses.has(String(c["sense"])) and String(c["sense"]) != ""
+	return {"kind": "record", "comb": comb, "held": offered(m), "near": near_names(m),
+		 "absent": t.is_empty() and not m.human_here(), "state": st,
+		"phase": phase, "recording": st == "recording", "need": null,
+		"needs": [], "elapsed": t.get("elapsed_s"),
+		"steps": int(t.get("steps", 0)), "senses": senses, "off": m.rec_off.duplicate(),
+		"sources": sources, "line": NO_RECORD_SENSE, "button": "Allow all", "why": m.GAPS["recorder"],
+		"needs_label": null, "hint": _record_hint(m, st, senses),
+		"allow": m._dict("grants").get("sound") != true,
+		"pulse": int(m._now_ms / 1000) % 6}
+
+
+## The Hexys linked directly now: the ones that can take a skill from me.
+static func near_names(m: Object) -> Array:
+	var out: Array = []
+	for p in m._list("peers"):
+		if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
+			out.append(String(p.get("name", p.get("id", ""))))
 	return out
 
 
-static func cell_key(row: Dictionary) -> String:
-	return String(row.get("peer", "")) + "|" + String(row.get("name", ""))
+## My saved skills (the mesh already advertises these names; a learner pulls one).
+static func offered(m: Object) -> Array:
+	var out: Array = []
+	for r in m._list("skills"):
+		if r is Dictionary and r.get("available", true) != false:
+			out.append({"name": String(r.get("name", "")), "door": Comb.door_of(r.get("senses", []))})
+	return out
 
 
-static func skill_word(name: String) -> String:
-	var words: PackedStringArray = name.replace("\t", " ").replace("\n", " ").split(" ", false)
-	return "" if words.is_empty() else words[0].left(8)
+static func can_record(m: Object, sense: String) -> bool:
+	if sense not in ["body", "sound"] or m.rec_off.has(sense):
+		return false
+	if m._dict("permissions").get(sense) in ["denied", "no reader"]:
+		return false
+	return m._dict("grants").get(sense) == true
 
 
-static func edge_for_step(k: int) -> int:
-	return (maxi(1, k) - 1) % 6
+static func proposed_name(skills: Array) -> String:
+	var names: Array = skills.map(func(s): return String(s.get("name", "")))
+	var name: String = "Recorded skill"
+	var n: int = 2
+	while names.has(name):
+		name = "Recorded skill %d" % n
+		n += 1
+	return name
 
 
-static func lit_edge_count(done: int) -> int:
-	return 0 if done <= 0 else (done - 1) % 6 + 1
+## 04: what the recorder takes in, in plain words -- the draft's own senses,
+## else the ones reading now (the backend records the live body / sound rows).
+static func _record_hint(m: Object, st: String, senses: Array) -> String:
+	var src: Array = senses
+	if st == "":
+		src = []
+		if m._signal_value(m.human_signals()[2]) != null:
+			src.append("body")
+		if m._signal_value(m.human_signals()[1]) != null:
+			src.append("sound")
+	var words: PackedStringArray = PackedStringArray()
+	for s in src:
+		words.append({"body": "movement", "sound": "sound"}.get(String(s), String(s)))
+	if words.is_empty():
+		return "records movement or sound — none is reading now"
+	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
 
 
-static func match_fill(value: float) -> int:
-	return roundi(clampf(value, 0.0, 1.0) * 100.0) if is_finite(value) else 0
-
-
-## Consume the matcher's held result once, even if the same tick is drawn again.
-## The frame calls tick after update so practice continues off this face.
-static func tick(m: Object, now: int) -> void:
-	var l: Dictionary = m._dict("learn")
-	var token: String = "%s|%s" % [l.get("skill", ""), l.get("step", 0)]
-	var mt: Variant = l.get("match")
-	if l.is_empty() or mt == null or not is_finite(float(mt)) or float(mt) < 0.7 or float(l.get("held_s", 0.0)) < 2.0:
-		m.set_meta("learn_pass", "")
-		return
-	if String(m.get_meta("learn_pass", "")) == token:
-		return
-	m.set_meta("learn_pass", token)
-	m._do_reason("learn_done", {}, now)
-
-
-## A live practice step owns its Done / Skip drop, independently of voice.
+## A finished recording asks its name; a refused Save keeps the backend's
+## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:
-	var practice: Dictionary = m._dict("learn")
-	if practice.is_empty() or m.folded.get(3, false):
-		return {}
-	return {"visible": true, "kind": "step", "text": "%s: step %d of %d" % [practice.get("skill", ""), practice.get("step", 0), practice.get("steps", 0)],
-		"accept": "Done", "dismiss": "Skip", "field": false}
-
-
-## The card's Accept for kind "step": Done. True = the card folds.
-static func accept(m: Object, c: Dictionary, now_ms: int) -> bool:
-	match String(c["kind"]):
-		"step":
-			return m._do("learn_done", {}, "", now_ms)
-	return true
-
-
-## The card's Dismiss for kind "step": Skip. True = the card folds.
-static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
-	match String(c["kind"]):
-		"step":
-			return m._do("learn_skip", {}, "", now_ms)
-	return true
+	if m._dict("learn").get("state") == "finished" and not m.folded.get(4, false):
+		view(m)
+		return {"visible": true, "kind": "name", "text": "%s: %d steps" % [m.card_field, int(m._dict("learn").get("steps", 0))],
+			"accept": "Save", "dismiss": "Discard", "field": true, "why": (m.SAVING % m.saving) if m.saving != "" else m.learn_why}
+	return {}
 
 
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
-		"skill":
-			var row: Dictionary = a.get("row", {})
-			# Re-read availability; a stale hit must not bypass a revoked grant.
-			for cell in v.get("cells", []):
-				if cell_key(cell) == cell_key(row):
-					row = cell
-					break
-			if row.get("available") == false:
-				m.say("%s: %s" % [row.get("name", ""), str(row.get("why", ""))], now_ms)
-			else:
-				m.folded.erase(3)
-				m.set_meta("learn_pick", cell_key(row))
-				m.set_meta("learn_pass", "")
-				if row.get("offer", false):
-					m._do_reason("skill_request", {"peer": row.get("peer", ""), "name": row.get("name", "")}, now_ms)
-				else:
-					m._do_reason("learn_start", {"skill": String(row.get("name", ""))}, now_ms)
-		"learn_centre":
-			var chosen: Dictionary = v.get("chosen", {})
-			if chosen.is_empty():
-				# No skill held: take in the first skill a linked Hexy offers.
-				for row in v.get("cells", []):
-					if row.get("offer", false) and row.get("available", false):
-						m.folded.erase(3)
-						m.set_meta("learn_pick", cell_key(row))
-						m._do_reason("skill_request", {"peer": row.get("peer", ""), "name": row.get("name", "")}, now_ms)
-						return {}
-			if chosen.get("offer", false):
-				m._do_reason("skill_confirm", {}, now_ms)
-			else:
-				m.say(String(chosen.get("name", "teach a skill on 04")), now_ms)
-		"learn_empty":
-			m.go(4, now_ms)
+		"need":
+			pass
+		"rec":
+			if m.saving != "":
+				return {}
+			var st: String = String(v.get("state", ""))
+			if st in ["recording", "paused"]:
+				m._do_reason("learn_record_finish", {}, now_ms)
+			elif st == "":
+				var senses: Array = []
+				for key in m.get_meta("learn_sources", []):
+					if can_record(m, key):
+						senses.append(key)
+				if senses.is_empty():
+					m.say("choose Sound or Body after allowing the sense", now_ms)
+					return {}
+				m.set_meta("learn_saving", false)
+				m.set_meta("learn_proposed", false)
+				m.folded.erase(4)
+				var result: Dictionary = m._do_reason("learn_record_start", {"senses": senses}, now_ms)
+				m.set_meta("learn_failed", not bool(result.ok))
+		"learn_record_finish":
+			m._do_reason("learn_record_finish", {}, now_ms)
+		"learn_keep":
+			if m._dict("learn").get("state") == "finished" and m.saving == "":
+				var result: Dictionary = m.learn_record_save(now_ms)
+				m.set_meta("learn_saving", bool(result.get("saved", false)) or m.saving != "")
+				return result
 		"learn_allow":
 			m._do_reason("allow_all", {}, now_ms)
-		"learn_done":
-			m._do_reason("learn_done", {}, now_ms)
-		"learn_skip":
-			m._do_reason("learn_skip", {}, now_ms)
-		"dot":
-			var i: int = int(a["i"])
-			var done: int = int(v.get("done", 0))
-			m.say("step %d %s" % [i + 1, "done" if i < done else ("now" if i == done else "later")], now_ms)
-		"match":
-			var why: Variant = v.get("why")
-			m.say("match = PAM − PPL1 on the KC code; pass ≥ 0.7 for 2 s" + (" — %s" % str(why) if why != null else ""), now_ms)
-		"ring":
-			m.say("%s: step %d of %d" % [v.get("name", ""), int(v.get("step", 0)), int(v.get("steps", 0))], now_ms)
+		"learn_record_discard":
+			if m.saving != "":
+				return {}
+			m.set_meta("learn_saving", false)
+			m.set_meta("learn_proposed", false)
+			m.set_meta("learn_failed", false)
+			if bool(m._do_reason("learn_record_discard", {}, now_ms)["ok"]):
+				m._draft_closed()
+				m.card_field = ""
+				m.learn_why = ""
+		"mark":
+			m.say("step %d" % int(a["k"]), now_ms)
+		"chip":
+			var sense: String = String(a["sense"])
+			if not can_record(m, sense):
+				# (bg1) Allowing is the person's to do; a sense with no skill reader
+				# is the build's, said in the log, and the chat says only "not yet".
+				if not (sense in ["body", "sound"]):
+					print("hexy learn: %s has no reader for skills in this build" % sense)
+				m.say(sense + (": not allowed" if sense in ["body", "sound"] else ": not yet"), now_ms)
+				return {}
+			if not m._dict("learn").is_empty() or m.saving != "":
+				return {}
+			var chosen: Array = m.get_meta("learn_sources", [])
+			if chosen.has(sense):
+				chosen.erase(sense)
+			else:
+				chosen.append(sense)
+			m.set_meta("learn_sources", chosen)
+		"learn_offer":
+			var door: String = String(Comb.PORTS[int(a.get("i", 0))])
+			var near: Array = near_names(m)
+			for r in offered(m):
+				if r.door == door:
+					m.say("%s: %s" % [r.name, ("offered to " + ", ".join(near)) if not near.is_empty() else "no Hexy near"], now_ms)
+					return {}
+			m.say("recording: pause cuts a step", now_ms)
+		"trace":
+			m.say("recording: pause cuts a step", now_ms)
 	return {}

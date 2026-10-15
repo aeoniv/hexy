@@ -1,5 +1,6 @@
 class_name HexyTopic
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## W8a — the ROS shape without ROS. A topic bus, nothing else: no timers, no
 ## state beyond the latest retained message per topic ("latched", like ROS's
@@ -12,10 +13,10 @@ extends RefCounted
 ## listen to one organ's door without filtering every /sense message itself;
 ## publish() fans a "/sense" message out to both "/sense" and
 ## "/sense/<door>" when the msg carries a "door" field.
-const TOPIC_SENSE := "/sense"
-const TOPIC_BODY := "/body"
-const TOPIC_PHASE := "/phase"
-const TOPIC_ACT := "/act"
+const TOPIC_SENSE := Spine.RADIO.topic_sense
+const TOPIC_BODY := Spine.RADIO.topic_body
+const TOPIC_PHASE := Spine.RADIO.topic_phase
+const TOPIC_ACT := Spine.RADIO.topic_act
 
 var _subs: Dictionary = {}  # topic:String -> Array[Dictionary{id:int, callable:Callable}]
 var _last: Dictionary = {}  # topic:String -> Dictionary (latest retained msg)

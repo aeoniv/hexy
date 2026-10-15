@@ -1,5 +1,8 @@
 class_name Wmn
 extends Node
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
+const EventEnvelope = preload("res://scripts/logic/mesh/event_envelope.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## The Wireless Mesh Network, whose wire word is a hexagram.
 ##
@@ -118,14 +121,14 @@ const WIRE_IDLE_KEY := "idle"
 ## One kind on the fabric, because the kind that matters is in byte 0 of the
 ## payload. A fabric that had to learn a new `kind` string for every sort of
 ## figure would be a fabric this folder had forked rather than reused.
-const WIRE_KIND := "wmn6"
+const WIRE_KIND := Spine.RADIO.wmn6
 const WIRE_KEY := "e6"
 ## N8 step 4 -- the ONE new event kind on the fabric, additive: a taught skill
 ## column, creature to creature. It is deliberately NOT an `Envelope6` figure:
 ## byte 0 of the wire word is a hexagram and a skill column is not one, so
 ## rather than steal a meaning from a frozen contract this rides beside it as
 ## its own fabric kind. A peer that does not know the kind simply relays it.
-const WIRE_KIND_SKILL := "wmn6skill"
+const WIRE_KIND_SKILL := Spine.RADIO.wmn6skill
 const SKILL_KEY := "sr"
 ## The mesh's own ceiling on a skill record, the same 4 KB the lesson asserts
 ## before it ever hands one over (N8 step 4).
@@ -134,10 +137,10 @@ const SKILL_RECORD_MAX_BYTES := 4096
 ## the line of four phones, one past the original's 2.
 const FIGURE_TTL := EventEnvelope.HOP_LIMIT
 ## (B6) The linking exchange: one link, never relayed.
-const WIRE_KIND_HISTORY := "wmn6hist"
-const WIRE_KIND_WALLET := "wmn6wallet"
+const WIRE_KIND_HISTORY := Spine.RADIO.wmn6hist
+const WIRE_KIND_WALLET := Spine.RADIO.wmn6wallet
 ## (mc1) The chat together: one link, never relayed, like the history.
-const WIRE_KIND_CHAT := "wmn6chat"
+const WIRE_KIND_CHAT := Spine.RADIO.wmn6chat
 ## The most skill names a figure carries, and the longest name.
 const MAX_SKILLS := 16
 const MAX_SKILL_NAME := 64

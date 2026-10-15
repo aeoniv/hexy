@@ -1,5 +1,6 @@
 class_name TrackPool
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## Pure song exchange. Caller supplies verified senders, joined peers and time.
 ## Results: {ok, reason, send: [{to, msg}]}; completion additionally carries
 ## verified bytes for the shell to store. No partial file is exposed as ready.
@@ -20,9 +21,9 @@ const SERVE_IDLE_MS := 60000
 const MAX_TRACK_BYTES := 32 * 1024 * 1024
 const OFFER_TTL := 2
 const MOVE_TTL := 1
-const KIND_OFFER := "track_offer"
-const KIND_WANT := "track_want"
-const KIND_CHUNK := "track_chunk"
+const KIND_OFFER := Spine.RADIO.track_offer
+const KIND_WANT := Spine.RADIO.track_want
+const KIND_CHUNK := Spine.RADIO.track_chunk
 
 var _serving: Dictionary = {}
 var _getting: Dictionary = {}

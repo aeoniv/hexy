@@ -1,4 +1,5 @@
 extends SceneTree
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
 ## THE MESH'S HAND-INS (this repo's own test, not a frozen one).
 ##
 ## Two directions cross the layer table here, both through the shell

@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## ONE SHARED ACT, FROM ITS START TO ITS END (step B11, slices 3 to 5: the
 ## rhythm, the song, the shot -- the pure half that the three share). One phone's
 ## view of the acts of a room.
@@ -158,25 +159,25 @@ const Clean := preload("res://scripts/logic/mesh/clean.gd")
 ## Version 2: every message carries its counter ("c") and the sender's instant ("t").
 const VERSION: int = 2
 
-const KIND_RHYTHM: String = "rhythm"
-const KIND_SONG: String = "song"
-const KIND_SHOT: String = "shot"
-const KINDS: PackedStringArray = ["rhythm", "song", "shot"]
+const KIND_RHYTHM: String = Spine.RADIO.rhythm
+const KIND_SONG: String = Spine.RADIO.song
+const KIND_SHOT: String = Spine.RADIO.shot
+const KINDS: PackedStringArray = Spine.TOGETHER
 
-const M_START: String = "act_start"
-const M_JOIN: String = "act_join"
-const M_LEAVE: String = "act_leave"
-const M_STOP: String = "act_stop"
-const M_REPORT: String = "act_report"
+const M_START: String = Spine.RADIO.act_start
+const M_JOIN: String = Spine.RADIO.act_join
+const M_LEAVE: String = Spine.RADIO.act_leave
+const M_STOP: String = Spine.RADIO.act_stop
+const M_REPORT: String = Spine.RADIO.act_report
 ## The order again() says them in.
-const SEND_ORDER: PackedStringArray = ["act_start", "act_join", "act_leave", "act_stop", "act_report"]
+const SEND_ORDER: PackedStringArray = [Spine.RADIO.act_start, Spine.RADIO.act_join, Spine.RADIO.act_leave, Spine.RADIO.act_stop, Spine.RADIO.act_report]
 
 ## HOW FAR AHEAD THE START NAMES ITS INSTANT, per kind, in milliseconds. A shot:
 ## the gate's two seconds (cam_session.gd line 151), exactly. A rhythm or a song:
 ## five seconds, chosen here (no source gives a countdown for them: the camera's
 ## is two seconds, the first prototype's pause 500 ms, session_reel.gd 131): long
 ## enough for a person to put the phone down or in a pocket and hear the count.
-const LEAD_MS: Dictionary = {"rhythm": 5000, "song": 5000, "shot": ShotGate.ARM_LEAD_MS}
+const LEAD_MS: Dictionary = {Spine.DOOR_RHYTHM: 5000, Spine.DOOR_SONG: 5000, Spine.DOOR_SHOT: ShotGate.ARM_LEAD_MS}
 const MIN_LEAD_MS: int = 1000
 ## The longest countdown a rhythm or a song may name: under MAX_FUTURE_MS with a
 ## second to spare for the clocks' own error.
@@ -203,7 +204,7 @@ const OFFER_MS: int = 60000
 ## Who may join once the instant has passed: a rhythm and a song, yes (B11:
 ## "a phone arriving mid-song lands on the beat"); a shot, no (the camera must
 ## bind and settle before the shutter).
-const LATE_JOIN: Dictionary = {"rhythm": true, "song": true, "shot": false}
+const LATE_JOIN: Dictionary = {Spine.DOOR_RHYTHM: true, Spine.DOOR_SONG: true, Spine.DOOR_SHOT: false}
 
 const NONCE_BYTES: int = 16
 const MAX_MEMBERS: int = 16
@@ -228,13 +229,13 @@ const REASON_LOST: String = "lost to an earlier start"
 ## A start carries its sender's start counter ("n"); every other message names
 ## the act's starter ("of"): the act's key is "act:of" (the start's "act:by").
 const REQUIRED: Dictionary = {
-	"act_start": ["m", "v", "by", "act", "kind", "at", "t", "c", "n", "members", "args", "pk", "sg"],
-	"act_join": ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
-	"act_leave": ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
-	"act_stop": ["m", "v", "by", "act", "of", "t", "c", "at", "pk", "sg"],
-	"act_report": ["m", "v", "by", "act", "of", "t", "c", "result", "pk", "sg"],
+	Spine.RADIO.act_start: ["m", "v", "by", "act", "kind", "at", "t", "c", "n", "members", "args", "pk", "sg"],
+	Spine.RADIO.act_join: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	Spine.RADIO.act_leave: ["m", "v", "by", "act", "of", "t", "c", "pk", "sg"],
+	Spine.RADIO.act_stop: ["m", "v", "by", "act", "of", "t", "c", "at", "pk", "sg"],
+	Spine.RADIO.act_report: ["m", "v", "by", "act", "of", "t", "c", "result", "pk", "sg"],
 }
-const OPTIONAL: Dictionary = {"act_start": ["len_ms"]}
+const OPTIONAL: Dictionary = {Spine.RADIO.act_start: ["len_ms"]}
 
 ## Verified messages (digest + signature -> true) and made signatures (key id +
 ## digest -> signature): both are deterministic, so a cache changes no answer.

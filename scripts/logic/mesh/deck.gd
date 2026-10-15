@@ -1,5 +1,6 @@
 class_name Deck
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## Pure player decisions, all times already on the room clock, in ms.
 ## The shell sets pitch BEFORE applying a seek/play action. No audio here.
 const Lag := preload("res://scripts/logic/mesh/speaker_lag.gd")
@@ -70,7 +71,7 @@ func start(track: String, length_ms: float, instant_ms: float, now_ms: float, jo
 	var out := accept_cue(track, length_ms, instant_ms, now_ms, _lag.self_lag(), null, true)
 	if not out.ok:
 		return out
-	out.send = _broadcast({"m": "song_cue", "track": track, "length_ms": length_ms,
+	out.send = _broadcast({"m": Spine.RADIO.song_cue, "track": track, "length_ms": length_ms,
 		"instant_ms": instant_ms, "lag_ns": _lag.self_lag()}, joined)
 	return out
 
@@ -126,11 +127,11 @@ func on_event(src: String, msg: Dictionary, now_ms: float, joined: Array,
 		drift_ppm: Variant = null) -> Dictionary:
 	if not joined.has(src):
 		return _answer("refuse", "phone not joined")
-	if msg.get("m") == "song_cue":
+	if msg.get("m") == Spine.RADIO.song_cue:
 		if not msg.get("track") is String or not _finite(msg.get("length_ms")) or not _finite(msg.get("instant_ms")):
 			return _answer("refuse", "invalid cue")
 		return accept_cue(msg.track, msg.length_ms, msg.instant_ms, now_ms, msg.get("lag_ns"), drift_ppm)
-	if msg.get("m") != "song_flip" or _track == null or msg.get("track") != _track:
+	if msg.get("m") != Spine.RADIO.song_flip or _track == null or msg.get("track") != _track:
 		return _answer("refuse", "no matching song")
 	if not _finite(msg.get("at_ms")) or not _finite(msg.get("position_ms")) or not msg.get("playing") is bool:
 		return _answer("refuse", "invalid transport command")
@@ -176,7 +177,7 @@ func _request(requester: String, playing: bool, now: float, joined: Array) -> Di
 		return _answer("refuse", "song not ready for this transport request")
 	var at := now + PAUSE_LEAD_MS
 	var pos: float = _pos if playing else float(position(at))
-	var msg := {"m": "song_flip", "track": _track, "at_ms": at,
+	var msg := {"m": Spine.RADIO.song_flip, "track": _track, "at_ms": at,
 		"position_ms": pos, "playing": playing, "generation": _generation + 1}
 	var out := on_event(requester, msg, now, joined)
 	if out.ok:

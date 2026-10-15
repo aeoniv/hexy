@@ -1,4 +1,5 @@
 extends SceneTree
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
 
 ## Headless checks for scripts/core/config.gd: the schema's own honesty, the
 ## clamps, the signal, the JSON round trip, the reset -- and then the proof

@@ -1,9 +1,9 @@
 extends SceneTree
-## (cl2, phone gate on build 524: "from Learn, a further swipe does not reach the back face")
+## (cl2, phone gate on build 524: "from Teach, a further swipe does not reach the back face")
 ## THE WALK: all six faces reached by finger drags fed as real mouse events through the
 ## scene (press, moves, release), each drag starting on one of the face's own touch
-## targets when it has one (a cell of Learn's comb, a door of Connect): Connect -> left Learn
-## -> left Teach -> left Share -> left Connect -> down Live -> up Connect -> up Reflect.
+## targets when it has one (a cell of Teach's comb, a door of Connect): Connect -> left Teach
+## -> left Learn -> left Share -> left Connect -> down Live -> up Connect -> up Reflect.
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")

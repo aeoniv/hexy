@@ -1,5 +1,6 @@
 class_name HexyMsg
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## W8a — "msg + topic bus", the ROS shape without ROS.
 ##
@@ -15,14 +16,14 @@ extends RefCounted
 ## never preload anything under scripts/brain or scripts/glass -- the glass
 ## only looks and the organs know topics, not each other.
 
-const KIND_SENSE := "sense"
-const KIND_BODY := "body"
-const KIND_PHASE := "phase"
-const KIND_ACT := "act"
+const KIND_SENSE := Spine.RADIO.sense
+const KIND_BODY := Spine.RADIO.body
+const KIND_PHASE := Spine.RADIO.phase
+const KIND_ACT := Spine.RADIO.act
 
 # B11 room-clock wire block. Numbers are whole milliseconds on a named
 # sender's local base, never a comparison against this phone's uptime.
-const KIND_ROOM_CLOCK := "wmn-room-clock/1"
+const KIND_ROOM_CLOCK := Spine.RADIO.wmn_room_clock_1
 
 static func clock_stamp(value: Variant) -> bool:
 	return (value is int or value is float) and is_finite(float(value)) \
@@ -54,7 +55,7 @@ static func room_clock_valid(body: Dictionary) -> bool:
 # End B11 room-clock wire block.
 
 const SENSE_ORGANS := ["ocelli", "halteres", "tarsi", "compound_eye", "antenna", "pheromone", "words"]
-const ACT_DOORS := ["speaker", "screen", "haptic", "radio"]
+const ACT_DOORS := Spine.OUTS
 
 
 ## ---------------------------------------------------------------- Sense ----
@@ -148,14 +149,9 @@ static func body_from_fly_state(fs: Dictionary, bits: int, t_ns: int = 0,
 		stage: String = "") -> Dictionary:
 	var heading: float = float(fs.get("heading_rad", 0.0))
 	var coherence: float = clampf(float(fs.get("coherence", 0.0)), 0.0, 1.0)
-	var lines: Array = [
-		float(fs.get("dopamine", 0.0)),
-		float(fs.get("npf", 0.0)),
-		float(fs.get("octopamine", 0.0)),
-		float(fs.get("gaba", 0.0)),
-		float(fs.get("serotonin", 0.0)),
-		float(fs.get("fruitless", 0.0)),
-	]
+	var lines: Array = []
+	for row: Dictionary in Spine.LINES:
+		lines.append(float(fs.get(row.body_chemical, 0.0)))
 	var activity := _bump_of(heading, coherence)
 	return body(t_ns, bits, lines, heading, activity, coherence,
 		String(fs.get("phase", "Day")), stage)

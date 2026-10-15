@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 ## (cl2) The meeting holds while that Hexy stays near: its mark is on the radar only while
 ## the mesh heard it within its own beacon window (Presence.NEAR_MS, band here / near); no
@@ -45,11 +46,11 @@ const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
 const FAN_MAX: float = 16.0
 const FAN_SPAN: float = 40.0
 ## The six acts of the drawing, in the order of the honeycomb cells around the centre.
-const ACTS: PackedStringArray = ["learn", "pay", "match", "rhythm", "song", "shot"]
+const ACTS: PackedStringArray = ["learn", Spine.DOOR_PAY, Spine.DOOR_MATCH, Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]
 const META: String = "face_l3_05"
 ## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
 ## the starter's stop on the next one.
-const TOGETHER: PackedStringArray = ["rhythm", "song", "shot"]
+const TOGETHER: PackedStringArray = Spine.TOGETHER
 const NOT_BUILT: String = "this together add-on is not built"
 ## The phases in which this phone is in an act (joined, not left, not over).
 const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
@@ -524,7 +525,7 @@ static func view(m: Object) -> Dictionary:
 					m.set_meta("met", met)
 				if int(met[id]) >= 0:
 					var doors: Array = []
-					for d in Comb.DOORS:
+					for d in Comb.PORTS:
 						doors.append(Comb.door_cell(m, d))
 					out["meeting"] = {"id": id, "name": String(mk["name"]), "me": mine if mine is int else null,
 						"them": figs.get(id), "doors": doors}
@@ -702,7 +703,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			# a dim door says nothing.
 			var door: String = String(a.get("door", ""))
 			var pid2: String = String(a.get("id", ""))
-			var cell2: Dictionary = Comb.door_cell(m, door) if Comb.DOORS.has(door) else {}
+			var cell2: Dictionary = Comb.door_cell(m, door) if Comb.PORTS.has(door) else {}
 			if cell2.is_empty() or not bool(cell2.get("lit", false)):
 				return {}
 			if door == "chat":
@@ -710,7 +711,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				if bool(r2.get("ok", false)):
 					m.open_chat(now_ms)
 				return {}
-			var src: String = String(Comb.DOOR_SOURCE[door])
+			var src: String = String(Comb.PORT_SOURCE[door])
 			var i2: int = (m.SENSE_KEYS as Array).find(src)
 			if i2 < 0:
 				return {}

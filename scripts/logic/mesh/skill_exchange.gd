@@ -1,4 +1,6 @@
 extends RefCounted
+const SkillRelations = preload("res://scripts/logic/journal/skill_relations.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 const RecordGate := preload("res://scripts/logic/journal/skill_record.gd")
 const StoreScript := preload("res://scripts/logic/journal/skill_store.gd")
@@ -89,7 +91,7 @@ func request(peer: String, name: String) -> Dictionary:
 		return {"ok": false, "reason": "too many transfers"}
 	var tx: String = Crypto.new().generate_random_bytes(32).hex_encode()
 	_asks[tx] = {"peer": peer, "name": name, "part": 0, "parts": [], "hash": "", "count": 0, "bytes": 0, "payment": "", "at": Clock.the().ticks_ms()}
-	_send(peer, {"m": "skill_ask", "tx": tx, "name": name})
+	_send(peer, {"m": Spine.RADIO.skill_ask, "tx": tx, "name": name})
 	return {"ok": true, "tx": tx}
 
 func retry(tx: String) -> void:
@@ -100,9 +102,9 @@ func retry(tx: String) -> void:
 	if a.has("staged"):
 		_commit(String(a.peer), tx, a)
 	elif int(a.count) == 0:
-		_send(String(a.peer), {"m": "skill_ask", "tx": tx, "name": String(a.name)})
+		_send(String(a.peer), {"m": Spine.RADIO.skill_ask, "tx": tx, "name": String(a.name)})
 	else:
-		_send(String(a.peer), {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": String(a.hash)})
+		_send(String(a.peer), {"m": Spine.RADIO.skill_piece_ask, "tx": tx, "part": int(a.part), "hash": String(a.hash)})
 
 func retry_peer(peer: String) -> void:
 	refresh_names()
@@ -139,21 +141,21 @@ func hear(peer: String, msg: Dictionary) -> void:
 	var kind: String = String(msg.get("m", ""))
 	if not kind.begins_with("skill_") or not mesh.is_linked(peer):
 		return
-	if kind == "skill_recognised" or kind == "skill_recognised_ack":
+	if kind == Spine.RADIO.skill_recognised or kind == Spine.RADIO.skill_recognised_ack:
 		_recognition(peer, msg)
 		return
 	var tx: String = String(msg.get("tx", ""))
 	if tx.length() != 64:
 		return
 	match kind:
-		"skill_ask":
+		Spine.RADIO.skill_ask:
 			var name: String = String(msg.get("name", ""))
 			var bytes: PackedByteArray = _record_bytes(name)
 			if bytes.is_empty() or bytes.size() > MAX_RECORD_BYTES:
-				_send(peer, {"m": "skill_refused", "tx": tx, "why": "record unavailable"})
+				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record unavailable"})
 				return
-			_send(peer, {"m": "skill_meta", "tx": tx, "hash": _hash(bytes), "count": ceili(float(bytes.size()) / PIECE_BYTES), "bytes": bytes.size()})
-		"skill_meta":
+			_send(peer, {"m": Spine.RADIO.skill_meta, "tx": tx, "hash": _hash(bytes), "count": ceili(float(bytes.size()) / PIECE_BYTES), "bytes": bytes.size()})
+		Spine.RADIO.skill_meta:
 			if not _asks.has(tx):
 				return
 			var a: Dictionary = _asks[tx]
@@ -170,8 +172,8 @@ func hear(peer: String, msg: Dictionary) -> void:
 			a.hash = hash
 			a.count = count
 			a.bytes = size
-			_send(peer, {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": hash})
-		"skill_piece_ask":
+			_send(peer, {"m": Spine.RADIO.skill_piece_ask, "tx": tx, "part": int(a.part), "hash": hash})
+		Spine.RADIO.skill_piece_ask:
 			var name: String = ""
 			var hash: String = String(msg.get("hash", ""))
 			for value: Variant in store.records:
@@ -181,15 +183,15 @@ func hear(peer: String, msg: Dictionary) -> void:
 						name = String(row.name)
 						break
 			if name == "":
-				_send(peer, {"m": "skill_refused", "tx": tx, "why": "record changed or unavailable"})
+				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record changed or unavailable"})
 				return
 			var bytes: PackedByteArray = _record_bytes(name)
 			var part: int = int(msg.get("part", -1))
 			if part < 0 or part >= ceili(float(bytes.size()) / PIECE_BYTES):
 				return
-			_send(peer, {"m": "skill_piece", "tx": tx, "part": part, "hash": hash,
+			_send(peer, {"m": Spine.RADIO.skill_piece, "tx": tx, "part": part, "hash": hash,
 				"data": Marshalls.raw_to_base64(bytes.slice(part * PIECE_BYTES, (part + 1) * PIECE_BYTES))})
-		"skill_piece":
+		Spine.RADIO.skill_piece:
 			if not _asks.has(tx):
 				return
 			var a: Dictionary = _asks[tx]
@@ -202,18 +204,18 @@ func hear(peer: String, msg: Dictionary) -> void:
 			a.part = int(a.part) + 1
 			a.at = Clock.the().ticks_ms()
 			if int(a.part) < int(a.count):
-				_send(peer, {"m": "skill_piece_ask", "tx": tx, "part": int(a.part), "hash": String(a.hash)})
+				_send(peer, {"m": Spine.RADIO.skill_piece_ask, "tx": tx, "part": int(a.part), "hash": String(a.hash)})
 			else:
 				_finish(peer, tx, a)
-		"skill_refused":
+		Spine.RADIO.skill_refused:
 			if _asks.has(tx) and String((_asks[tx] as Dictionary).peer) == peer:
 				if (_asks[tx] as Dictionary).has("staged"):
 					return
 				var name: String = String((_asks[tx] as Dictionary).name)
 				_asks.erase(tx)
 				ended.emit(peer, name, "refused")
-			_send(peer, {"m": "skill_refused_ack", "tx": tx})
-		"skill_refused_ack":
+			_send(peer, {"m": Spine.RADIO.skill_refused_ack, "tx": tx})
+		Spine.RADIO.skill_refused_ack:
 			pass
 
 func _finish(peer: String, tx: String, a: Dictionary) -> void:
@@ -333,7 +335,7 @@ func _refuse(peer: String, tx: String, name: String) -> void:
 	_asks.erase(tx)
 	if _staged.erase(tx):
 		_save_staged()
-	_send(peer, {"m": "skill_refused", "tx": tx, "why": "record refused"})
+	_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record refused"})
 	ended.emit(peer, name, "refused")
 
 func _defer(peer: String, tx: String, a: Dictionary) -> void:
@@ -351,7 +353,7 @@ func recognised(skill_id: String) -> bool:
 	var original_id: String = String(row.get("origin_id", ""))
 	if peer == "" or original_id == "" or not _available(row):
 		return false
-	var first: bool = bool(relations.recognised(peer, original_id, "learned"))
+	var first: bool = bool(relations.recognised(peer, original_id, SkillRelations.TEACH_PRACTISED))
 	_send_recognitions(peer)
 	return first
 
@@ -361,15 +363,15 @@ func _send_recognitions(peer: String) -> void:
 	for value: Variant in store.records:
 		var row: Dictionary = value
 		var original: String = String(row.get("origin_id", ""))
-		if String(row.get("from_id", "")) == peer and original != "" and _available(row) and relations.has_recognition(peer, original, "learned") and not relations.acknowledged(peer, original):
-			_send(peer, {"m": "skill_recognised", "tx": String(row.get("payment_id", "")), "skill_id": original, "payment": String(row.get("payment_id", ""))})
+		if String(row.get("from_id", "")) == peer and original != "" and _available(row) and relations.has_recognition(peer, original, SkillRelations.TEACH_PRACTISED) and not relations.acknowledged(peer, original):
+			_send(peer, {"m": Spine.RADIO.skill_recognised, "tx": String(row.get("payment_id", "")), "skill_id": original, "payment": String(row.get("payment_id", ""))})
 
 func _recognition(peer: String, msg: Dictionary) -> void:
 	if relations == null:
 		return
 	var original: String = String(msg.get("skill_id", ""))
 	var payment: String = String(msg.get("payment", ""))
-	if String(msg.get("m", "")) == "skill_recognised_ack":
+	if String(msg.get("m", "")) == Spine.RADIO.skill_recognised_ack:
 		var learned: Dictionary = store.by_id("skill-in-" + payment)
 		if String(learned.get("from_id", "")) == peer and String(learned.get("origin_id", "")) == original:
 			relations.acknowledge(peer, original)
@@ -377,9 +379,9 @@ func _recognition(peer: String, msg: Dictionary) -> void:
 	var e: Dictionary = web.get_entry(payment)
 	if e.is_empty() or String(e.get("by", "")) != peer or String(e.get("to", "")) != mesh.my_id() or String(_offered.get(String(e.get("act", "")), "")) != original or not bool(web.status(payment).get("moves", false)):
 		return
-	if not relations.has_recognition(peer, original, "taught") and not relations.recognised(peer, original, "taught"):
+	if not relations.has_recognition(peer, original, SkillRelations.LEARN_RECORDED) and not relations.recognised(peer, original, SkillRelations.LEARN_RECORDED):
 		return
-	_send(peer, {"m": "skill_recognised_ack", "tx": payment, "skill_id": original, "payment": payment})
+	_send(peer, {"m": Spine.RADIO.skill_recognised_ack, "tx": payment, "skill_id": original, "payment": payment})
 
 func _room(peer: String, bytes: int) -> bool:
 	var count: int = 0

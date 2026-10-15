@@ -1,14 +1,8 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## B4: a readout of cells. Only observe() advances the smoothing window.
 ## The table travels with a permutation; identities, never seats, break ties.
-const TABLE: Array[Dictionary] = [
-	{"key": "reward", "need": "reward", "chemical": "dopamine", "chemistry": "dopamine", "act": "practise a skill, or learn a new one", "sources": ["body", "sound"]},
-	{"key": "seeking", "need": "seeking", "chemical": "NPF", "chemistry": "NPF", "act": "go somewhere new", "sources": ["place"]},
-	{"key": "arousal", "need": "arousal", "chemical": "octopamine", "chemistry": "octopamine", "act": "move", "sources": ["body"]},
-	{"key": "calm", "need": "calm", "chemical": "serotonin", "chemistry": "serotonin", "act": "rest", "sources": ["body"]},
-	{"key": "heading", "need": "heading", "chemical": "acetylcholine", "chemistry": "acetylcholine", "act": "keep one direction for a while", "sources": ["body"]},
-	{"key": "company", "need": "company", "chemical": "fruitless", "chemistry": "fruitless", "act": "meet a Hexy, or teach one", "sources": ["people"]},
-]
+const TABLE: Array[Dictionary] = Spine.LINES
 const CEILING: float = 8.0
 const WINDOW_MS: float = 500.0
 const OPEN: float = 0.5

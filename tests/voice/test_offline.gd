@@ -77,7 +77,7 @@ func _actions_fetch_nothing() -> void:
 	check(not ring.actions.IDS.has("mesh_start") and ring.actions.IDS.has("allow_all"),
 		"the seam has no mesh_start act (the mesh starts by itself); allow_all is the one request")
 	for id in ring.actions.IDS:
-		if id == "leave" or id == "download":
+		if id == "map_close" or id == "chat_leave" or id == "download":
 			continue
 		ring.act(id, {"pack": "voice", "need": "body", "skill": "x", "peer": "x", "record": "x", "event": "x",
 			"key": "acts.feed_strength", "value": 0.25, "name": "x", "text": "hi"})

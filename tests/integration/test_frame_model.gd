@@ -160,9 +160,9 @@ func _test_parts() -> void:
 			lit.append(String(ScreenModel.NODES[Frame.bits_of(s)]["name"]))
 	lit.sort()
 	check(lit == ["Journal", "Language model", "Memory", "Senses"] and not bool(m2.frame_view()["plain"]),
-		"on 03 Learn its four parts are lit, the other four faint; not plain (%s) [F11]" % str(lit))
+		"on 03 Teach its four parts are lit, the other four faint; not plain (%s) [F11]" % str(lit))
 	var on: int = (m2.frame_view()["links"] as Array).filter(func(l): return bool(l["on"])).size()
-	check(on == 4, "on 03 Learn its four links are on (%d) [F11]" % on)
+	check(on == 4, "on 03 Teach its four links are on (%d) [F11]" % on)
 	_at(m2, 1)
 	var v1: Dictionary = m2.frame_view()
 	check(bool(v1["plain"]) and (v1["seats"] as Array).all(func(s): return float(s["alpha"]) == 1.0)

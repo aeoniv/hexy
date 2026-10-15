@@ -6,7 +6,7 @@ extends RefCounted
 ##    step_seconds: [...], at_ms (wall clock), columns: [the brain's step
 ##    columns, FlySkillMemory.export_skill records]}
 ## Nothing is kept without the person's yes (states[n=4].unique): a row is
-## written only by add(), which the shell calls on teach_save. add() reports
+## written only by add(), which the shell calls on learn_record_save. add() reports
 ## a write that did not reach the disk and keeps nothing (design review C12:
 ## a failed save stays unsaved).
 

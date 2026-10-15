@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## 02 LIVE
 
 static var STATE: Dictionary = {"open_source": -1}
@@ -16,12 +17,12 @@ const NO_SENSE_YET: String = "no sense granted yet: Allow all is on 01"
 const NO_SENSE_READING: String = "no sense reading yet"
 const TO_HEXY: String = "01 Hexy"
 const TILE_FEEDS: Dictionary = {
-	"sight": ["camera", "no line yet", "only during a shared shot"],
-	"sound": ["microphone", "no line yet", "only during a sound skill or a shared act"],
-	"body": ["motion and compass", "the brain", "always on"],
-	"place": ["coarse place", "seeking", "only to tell a place never visited; no place leaves the phone"],
-	"people": ["the mesh", "company", "always on, by itself"],
-	"prompt": ["the typed chat", "no line", "while the person types"],
+	Spine.SENSE_SIGHT: ["camera", "no line yet", "only during a shared shot"],
+	Spine.SENSE_SOUND: ["microphone", "no line yet", "only during a sound skill or a shared act"],
+	Spine.SENSE_BODY: ["motion and compass", "the brain", "always on"],
+	Spine.SENSE_PLACE: ["coarse place", "seeking", "only to tell a place never visited; no place leaves the phone"],
+	Spine.SENSE_PEOPLE: ["the mesh", "company", "always on, by itself"],
+	Spine.SENSE_PROMPT: ["the typed chat", "no line", "while the person types"],
 }
 
 const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "addon_file"]

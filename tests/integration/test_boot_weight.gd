@@ -10,6 +10,9 @@ extends SceneTree
 
 const LATE: PackedStringArray = [
 	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
+	"res://ui/faces/face_live.gd",
+	"res://ui/faces/face_teach.gd", "res://ui/faces/face_learn.gd",
+	"res://ui/faces/face_share.gd", "res://ui/faces/face_reflect.gd",
 	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
 	"res://ui/rd_build/rd_build_character_3d.gd", "res://ui/rd_build/rd_build_joint_3d.gd",
 	# (fx1) loaded on use: a meeting's radar geometry, a pack download, a link's exchanges, a history card, a card prompt
@@ -21,14 +24,17 @@ const LATE: PackedStringArray = [
 	"res://scripts/integration/ring.gd", "res://scripts/integration/screen_model.gd", "res://scripts/integration/hand_ins.gd",
 	"res://scripts/logic/brain/fly_connectome.gd", "res://scripts/logic/mesh/mesh_peer.gd", "res://scripts/logic/senses/adapters/ixkeep_adapter.gd",
 	"res://scripts/logic/senses/motion_seam.gd", "res://scripts/logic/brain/character.gd", "res://scripts/integration/actions.gd"]
-## Bytes of script on the first-frame path: 331 989 (the screen and its faces; 2 305 000 with the ring and the model, 2 500 537 before build 540's fix) plus 4 %.
+## The screen now reads the one constants-only Spine (about 11 KB). Allow that
+## vocabulary once; keep the existing exclusions for every late implementation.
+## This is still a fixed ceiling, not an allowance that grows with Spine.
 const BUDGET: int = 345_000
 var failed: bool = false
 
 
 func _initialize() -> void:
 	var seen: Dictionary = {}
-	var todo: Array = ["res://scripts/integration/hexy_view.gd"]
+	# The home screen builds the Connect face on its first frame.
+	var todo: Array = ["res://scripts/integration/hexy_view.gd", "res://ui/faces/face_connect.gd"]
 	var rx: RegEx = RegEx.create_from_string(r'(?:preload\(|extends )"(res://[^"]+\.gd)"')
 	var bytes: int = 0
 	while not todo.is_empty():

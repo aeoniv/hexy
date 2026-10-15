@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE MATCH ON A TAP BY BOTH (step B18, D72) -- pure part: the taps between
 ## two phones, as one state machine. Two people's birth figures are compared
 ## only when BOTH tap; only the result is kept; nothing of a chart is sent
@@ -71,9 +72,9 @@ const Tangle := preload("res://scripts/logic/journal/tangle.gd")
 const VERSION: int = 1
 ## A wish not answered lapses after this (Claude's proposal, B18).
 const LAPSE_MS: int = 60000
-const KIND_WISH: String = "match_wish"
-const KIND_CHALLENGE: String = "match_challenge"
-const KIND_FIGURE: String = "match_figure"
+const KIND_WISH: String = Spine.RADIO.match_wish
+const KIND_CHALLENGE: String = Spine.RADIO.match_challenge
+const KIND_FIGURE: String = Spine.RADIO.match_figure
 const NONCE_BYTES: int = 16
 ## The recent nonces are a duplicate shortcut; only a receiver-made challenge
 ## decides whether a wish can stand, including after this cache forgets it.

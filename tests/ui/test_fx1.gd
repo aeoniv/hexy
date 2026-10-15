@@ -4,7 +4,7 @@ extends SceneTree
 ##   ring    Reflect's ring of parts stays at least 4 dp inside the disc (it drew at 0.457 of the width
 ##           against the disc's 0.4612: touching)
 ##   dots    the six page dots on the disc's rim keep a clear gap from Share's lowest board ticks
-##   chip    the learn chip reads "learn recorded skill", the skill's name in lower case
+##   chip    the teach chip reads "teach recorded skill", the skill's name in lower case
 ##   reflect Reflect's one small hexagon is its own cast handle; it carries no Connect door
 
 const Screen = preload("res://ui/screen.gd")
@@ -91,7 +91,7 @@ func _chip() -> void:
 	m.turn_until_ms = 0
 	m.update(tk, 1000)
 	var labels: Array = m.chips_now().map(func(c: Dictionary) -> String: return String(c["label"]))
-	check(labels.has("learn recorded skill") and not labels.has("learn Recorded skill"), "the learn chip reads in lower case %s" % str(labels))
+	check(labels.has("teach recorded skill") and not labels.has("teach Recorded skill"), "the teach chip reads in lower case %s" % str(labels))
 
 
 func check(ok: bool, label: String) -> void:

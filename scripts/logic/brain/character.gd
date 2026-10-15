@@ -1,5 +1,6 @@
 class_name Character
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## B4: the figure and levels read cells. No stored fills or independent decay.
 const LinesScript = preload("res://scripts/logic/brain/lines.gd")
 const FlyBrainScript = preload("res://scripts/logic/brain/fly_brain.gd")
@@ -20,7 +21,7 @@ const LINE_BREATH: int = 2
 const LINE_REST: int = 3
 const LINE_FOCUS: int = 4
 const LINE_CONNECTION: int = 5
-const NEED_NAMES: Array[String] = ["reward", "seeking", "arousal", "calm", "heading", "company"]
+const NEED_NAMES: Array[String] = Spine.LINE_IDS
 const ATTESTED: String = "attested"
 var fly_brain: RefCounted = null
 var fly_stage: RefCounted = null
@@ -111,7 +112,8 @@ func get_neuromodulators() -> Dictionary:
 	var out: Dictionary = {}
 	for i in range(6):
 		if get_fullness(i) != null:
-			out[String(readout().table[i].chemical).to_lower()] = get_fullness(i)
+			var row: Dictionary = readout().table[i]
+			out[String(row.get("chemistry", row.get("chemical", ""))).to_lower()] = get_fullness(i)
 	return out
 
 func get_fly_state() -> Dictionary:
@@ -233,9 +235,9 @@ func from_dict(_d: Dictionary) -> void:
 	# Old need snapshots cannot write cell rates. A launch starts with its cells.
 	pass
 
-const BUS_TOPIC_SENSE: String = "/sense"
-const BUS_TOPIC_BODY: String = "/body"
-const BUS_TOPIC_PHASE: String = "/phase"
+const BUS_TOPIC_SENSE: String = Spine.RADIO.topic_sense
+const BUS_TOPIC_BODY: String = Spine.RADIO.topic_body
+const BUS_TOPIC_PHASE: String = Spine.RADIO.topic_phase
 var bus: RefCounted = null
 var _bus_sub: int = -1
 
@@ -319,7 +321,7 @@ func body_msg(now_ms: int = 0) -> Dictionary:
 	var fs: Dictionary = get_fly_state()
 	var heading: Variant = fs.get("heading_rad")
 	if lines() == null:
-		return {"kind": "body", "t_ns": now_ms * 1_000_000, "bits": null,
+		return {"kind": Spine.RADIO.body, "t_ns": now_ms * 1_000_000, "bits": null,
 			"lines": readout().levels.duplicate(), "heading_rad": heading,
 			"activity": fs.get("cx_activity", []), "glow": fs.get("coherence"),
 			"phase": fs.get("phase"), "stage": stage()}

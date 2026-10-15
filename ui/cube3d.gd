@@ -6,8 +6,8 @@ extends SubViewport
 ## (apps/hive playground design engine.ts: one orientation composed of quarter turns, the
 ## finger turns it, the face in front is the active one) built as geometry.
 ##   front  Connect 05 (the resting face, 01)   top     Live 02
-##   right  Learn 03                            bottom  Reflect 07
-##   back   Teach 04                            left    Share 06
+##   right  Teach 03                            bottom  Reflect 07
+##   back   Learn 04                            left    Share 06
 ## A swipe turns it a quarter about the screen's axis the finger went: left / right about
 ## the vertical (the side faces come in), down pulls the top face into view, up the
 ## bottom. The drag turns it with the finger (`hold`), a release completes the quarter in

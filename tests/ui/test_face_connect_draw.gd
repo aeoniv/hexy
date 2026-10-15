@@ -354,10 +354,10 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 		"[%s] learn (and the centre) solid, the other five dim: only what the app can do now is lit" % tag)
 	check(f.hit_at(_at(side, 50.4, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
 	# The two touches of learn, by their cell.
-	var learn_at: Vector2 = (acts[0]["rect"] as Rect2).get_center()
-	_press(m, f, learn_at, 200, u, tag)
+	var teach_at: Vector2 = (acts[0]["rect"] as Rect2).get_center()
+	_press(m, f, teach_at, 200, u, tag)
 	check(rec.calls == [["skill_request", {"peer": "A", "name": "wave"}]], "[%s] console 5: the first touch of learn asks for the one-coin confirmation" % tag)
-	_press(m, f, learn_at, 300, u, tag)
+	_press(m, f, teach_at, 300, u, tag)
 	check(rec.calls.size() == 2 and rec.calls[1] == ["skill_confirm", {}], "[%s] console 5: the second touch confirms" % tag)
 	var pay_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
 	var calls_before: int = rec.calls.size()

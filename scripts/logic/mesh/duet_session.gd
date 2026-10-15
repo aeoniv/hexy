@@ -1,5 +1,7 @@
 class_name DuetSession
 extends Node
+const MeshFabric = preload("res://scripts/logic/mesh/mesh_fabric.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## One-shot duet. v2 binds both process epochs; v1 cannot safely resume it.
 
 const _DuetCue := preload("res://scripts/logic/mesh/duet_cue.gd")
@@ -12,7 +14,7 @@ const _DuetCue := preload("res://scripts/logic/mesh/duet_cue.gd")
 
 signal session_changed(session_id: String)
 
-const WIRE_KIND := "duet_session"
+const WIRE_KIND := Spine.RADIO.duet_session
 const WIRE_VERSION := 2
 const WIRE_TTL := 1
 const PROV_SELF := "self"

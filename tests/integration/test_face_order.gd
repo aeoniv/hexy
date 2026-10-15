@@ -78,7 +78,7 @@ func _test_menu() -> void:
 	var names: Dictionary = {}
 	for vw in map.get("views", []):
 		names[int(vw["n"])] = String(vw["word"])
-	check(names == {2: "Live", 3: "Learn", 4: "Teach", 5: "Connect", 6: "Share", 7: "Reflect"},
+	check(names == {2: "Live", 3: "Teach", 4: "Learn", 5: "Connect", 6: "Share", 7: "Reflect"},
 		"08's map: six views 02..07 by their own names (%s)" % str(names))
 	var landed: Dictionary = {}
 	var t: int = 1000

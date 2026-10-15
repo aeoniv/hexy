@@ -252,7 +252,7 @@ func _actions_open_nothing() -> void:
 	var ids: PackedStringArray = ring.actions.IDS
 	var tapped: int = 0
 	for id in ids:
-		if id == "leave" or id == "allow_all" or id == "model_fetch" or id == "download":
+		if id == "map_close" or id == "chat_leave" or id == "allow_all" or id == "model_fetch" or id == "download":
 			continue
 		ring.act(id, {"need": "body", "skill": "x", "peer": "x", "record": "x", "event": "x", "pack": "voice",
 			"key": "acts.feed_strength", "value": 0.25, "name": "x", "text": "hi"})

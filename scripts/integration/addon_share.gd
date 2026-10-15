@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## (ad2, step B19) AN ADD-ON FROM A HEXY NEAR. The phone's installed add-ons
 ## (addon_host.gd shareable(): the text of each attached add-on's addon.gd) are
 ## offered to every Hexy linked directly to it, by name, sha256 and source; an
@@ -41,7 +42,7 @@ const KINDS: PackedStringArray = ["addon_offer", "addon_want", "addon_chunk", "a
 const AGAIN_MS: int = 30000
 const MAX_LINES: int = 8
 const MAX_FILE_BYTES: int = 65536
-const SOURCES: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+const SOURCES: PackedStringArray = Spine.SENSE_KEYS
 const ID_CHARS: String = "abcdefghijklmnopqrstuvwxyz0123456789_"
 
 

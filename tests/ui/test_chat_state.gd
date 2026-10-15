@@ -259,11 +259,11 @@ func _ui1_plain() -> void:
 		["no voice yet — download the pack", "I have no voice yet. Download the pack?"],
 		["prompt: no reader for skills in this build", ""],
 		["an exchange is already running", ""],
-		["confirm one coin for this skill", "This skill costs one coin. Touch learn again to confirm."],
+		["confirm one coin for this skill", "This skill costs one coin. Touch teach again to confirm."],
 		["no birth figure of your own", "I need your birth day first."],
-		["teach a skill on 04", "Teach me a skill first."],
+		["learn a skill on 04", "Teach me a skill first."],
 		["hexy-41af", ""],
-		["learn wave from hexy-41af: costs one coin", "learn wave from a Hexy near: costs one coin"],
+		["teach wave from hexy-41af: costs one coin", "teach wave from a Hexy near: costs one coin"],
 		["not built: cast", ""],
 	]
 	for c in cases:
@@ -376,8 +376,8 @@ func _chips() -> void:
 	s.refresh(1000)
 	var labels: Array = _labels(m, 1000)
 	check(labels.has("rhythm"), "an ally linked and the room's clock: the act rhythm is a chip (%s)" % str(labels))
-	check(labels.has("teach"), "a granted sense: teach is a chip")
-	check(labels.has("learn wave"), "an available skill: learn is a chip")
+	check(labels.has("learn"), "a granted sense: learn is a chip")
+	check(labels.has("teach wave"), "an available skill: teach is a chip")
 	check(labels.has("open settings"), "a refused permission: open settings is a chip")
 	check(labels.has("Allow all"), "a permission missing: Allow all")
 	check(not labels.has("song") and not labels.has("shot"), "an act whose seam is not ready is no chip")
@@ -711,7 +711,7 @@ func _together_bubbles() -> void:
 	v = m.chat_view(1300)
 	check(v.bubbles.any(func(b): return b.side == "me" and b.text == "hello you"), "my line on the right")
 	var keys: Array = m.chips_now().map(func(c): return String(c.act))
-	check(keys.has("leave") and keys.all(func(k): return k in ["leave", "act_start", "act_join"]), "while it runs: leave and the acts both can do (%s)" % str(keys))
+	check(keys.has("chat_leave") and keys.all(func(k): return k in ["chat_leave", "act_start", "act_join"]), "while it runs: leave and the acts both can do (%s)" % str(keys))
 	var tk3: Dictionary = tk.duplicate(true)
 	tk3["together_chat"] = {"peer": null, "since_ms": null, "asking": false, "bearing": null, "lines": []}
 	m.update(tk3, 1400)

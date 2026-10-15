@@ -1,4 +1,5 @@
 extends SceneTree
+const EventEnvelope = preload("res://scripts/logic/mesh/event_envelope.gd")
 const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
 const Air = preload("res://tests/mesh/support/clock_air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")

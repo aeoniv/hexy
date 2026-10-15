@@ -4,6 +4,9 @@ extends RefCounted
 ## The learner's brain calls recognised() through SkillExchange once it really
 ## recognises a received skill in practice. Replays never increase a count.
 const SafeWrite := preload("res://scripts/logic/journal/safe_write.gd")
+## Face names describe the direction; stored receipt keys keep their original bytes.
+const LEARN_RECORDED: String = "taught"
+const TEACH_PRACTISED: String = "learned"
 const DEFAULT_PATH := "user://skill_relations.json"
 
 var path: String
@@ -25,7 +28,7 @@ func load_records() -> bool:
 
 
 func recognised(peer: String, skill_id: String, direction: String) -> bool:
-	if peer == "" or skill_id == "" or not direction in ["taught", "learned"]:
+	if peer == "" or skill_id == "" or not direction in [LEARN_RECORDED, TEACH_PRACTISED]:
 		return false
 	var key: String = "%s:%s:%s" % [direction, peer, skill_id]
 	if _seen.has(key):
@@ -59,8 +62,8 @@ func acknowledge(peer: String, skill_id: String) -> bool:
 func counts(peer: String) -> Dictionary:
 	var out := {"taught": 0, "learned": 0}
 	for key: String in _seen:
-		if key.begins_with("taught:" + peer + ":"):
+		if key.begins_with(LEARN_RECORDED + ":" + peer + ":"):
 			out.taught += 1
-		elif key.begins_with("learned:" + peer + ":"):
+		elif key.begins_with(TEACH_PRACTISED + ":" + peer + ":"):
 			out.learned += 1
 	return out

@@ -1,5 +1,6 @@
 class_name Consents
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## THE CONSENT STORE. Ported from ix64-hexy's Phase 9.7.
 ##
@@ -44,11 +45,11 @@ extends RefCounted
 ## them, deliberately the same: a rename that changed one and not the other
 ## would silently forget a person's NO. VOICE is the microphone, BODY motion
 ## and the compass, PLACE coarse place (B3; the ixloc adapter's gate).
-const VOICE := "voice"
-const VISION := "vision"
-const BODY := "body"
-const AGENT := "agent"
-const PLACE := "place"
+const VOICE := Spine.SENSES.sound.consent
+const VISION := Spine.SENSES.sight.consent
+const BODY := Spine.SENSES.body.consent
+const AGENT := Spine.SENSES.people.consent
+const PLACE := Spine.SENSES.place.consent
 const KEYS := [VOICE, VISION, BODY, AGENT, PLACE]
 ## The file's one list: the permissions Allow all asked for (full Android names).
 const ASKED := "asked"

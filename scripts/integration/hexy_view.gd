@@ -1,4 +1,5 @@
 extends Control
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE APP (s6 screen): builds the ring, ticks it once per second, and hands
 ## each tick to the screen model (scripts/integration/screen_model.gd), which
 ## the screen (ui/screen.gd) draws: dials, the cube with the active face, the
@@ -27,7 +28,7 @@ const CreatureDrive = preload("res://scripts/creature/drive.gd")
 const PACK_DIR_NAME: String = "ffbrain-flywire-v2"  # = _load(FLY_PATH).PACK_DIR_NAME (test_boot_weight checks)
 const BUNDLED_PACK_DIR: String = "res://packs/" + PACK_DIR_NAME
 const ScreenScript = preload("res://ui/screen.gd")
-const NEED_NAMES: Array[String] = ["body", "food", "breath", "rest", "focus", "connection"]
+const NEED_NAMES: Array[String] = Spine.LINE_LABELS
 ## (st2) Boot timing: one "hexy boot:" line per start-up block (logcat on a
 ## phone), ms since the engine started. Off: no line.
 const BOOT_TIMING: bool = true

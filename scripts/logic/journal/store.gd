@@ -1,5 +1,6 @@
 class_name HexyStore
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## The ONLY shared state of the Hexy core.
 ##
@@ -185,7 +186,7 @@ func note_cast(kind: String = "cast_confirmed", c: Dictionary = {}) -> float:
 		note_seat(Seat.BODY, c)
 	if _bus == null or msg_schema == null:
 		return 0.0
-	var ok: bool = bool(_bus.publish("/sense", msg_schema.call("sense", "words", "cast",
+	var ok: bool = bool(_bus.publish(Spine.RADIO.topic_sense, msg_schema.call("sense", "words", "cast",
 		Clock.now_ns(), 1.0, {"kind": kind})))
 	return 1.0 if ok else 0.0
 
@@ -296,13 +297,13 @@ func attach_bus(topic: RefCounted) -> void:
 		return
 	detach_bus()
 	_bus = topic
-	_bus_sub = int(topic.subscribe("/body", Callable(self, "_on_body_msg")))
+	_bus_sub = int(topic.subscribe(Spine.RADIO.topic_body, Callable(self, "_on_body_msg")))
 	_seat_sub = int(topic.subscribe("/sense/%s" % DOOR_SEAT,
 		Callable(self, "_on_seat_sense")))
 	## A LATCHED BODY IS STILL A BODY. The bus retains the last message on
 	## every topic, so a store attached after the brain has already spoken
 	## stands on the figure that is live rather than on an empty one.
-	var latched: Dictionary = topic.last("/body")
+	var latched: Dictionary = topic.last(Spine.RADIO.topic_body)
 	if not latched.is_empty():
 		_on_body_msg(latched)
 

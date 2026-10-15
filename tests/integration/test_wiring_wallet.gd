@@ -29,7 +29,7 @@ func run_case() -> void:
 	a.actions._history_linked(b.mesh.my_id())
 	air.flush()
 	check(b.actions.history.met()[a.mesh.my_id()].size() == a.actions.history.mine().size(), "long held history crosses the mesh in bounded pages")
-	# Teach a real mushroom-body column, save it, then buy through the action seam.
+	# Learn a real mushroom-body column, save it, then buy through the action seam.
 	var mb: Object = b.actions.practice.skills._engine(6)
 	var values := PackedFloat32Array()
 	for ch in 6:

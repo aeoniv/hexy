@@ -13,10 +13,10 @@ static func asked(kept: Array, ask_after_allow_all: bool) -> Array:
 static func act_completed(kept: Array, sensed_to_end: bool) -> Array:
 	return _light(kept, 3, sensed_to_end)
 
-static func skill_learned(kept: Array, learned: bool) -> Array:
+static func skill_practised(kept: Array, learned: bool) -> Array:
 	return _light(kept, 4, learned)
 
-static func skill_taught(kept: Array, taught: bool) -> Array:
+static func skill_recorded(kept: Array, taught: bool) -> Array:
 	return _light(kept, 5, taught)
 
 static func hexy_linked(kept: Array, linked: bool) -> Array:

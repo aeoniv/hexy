@@ -1,5 +1,6 @@
 class_name Senses
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const StepDetector = preload("res://scripts/logic/senses/steps.gd")
 const IxMnnAdapter = preload("res://scripts/logic/senses/adapters/ixmnn_adapter.gd")
@@ -55,7 +56,7 @@ const IxMnnAdapter = preload("res://scripts/logic/senses/adapters/ixmnn_adapter.
 
 ## The topic a Sense is published on. HexyTopic.TOPIC_SENSE, spelled here so
 ## the bus is reached by its handed-in object and never by its class.
-const TOPIC_SENSE: String = "/sense"
+const TOPIC_SENSE: String = Spine.RADIO.topic_sense
 
 ## The frozen config drawer, HexyConfig.peek(), handed in. Read once per new
 ## Senses: `get_value("senses.period_ms")` and a `changed(key, value)` signal.
@@ -833,7 +834,7 @@ func sample(now_ms: int) -> Dictionary:
 ## speaking") and interface.json config.remap (the same six, in line order).
 ## Line i is ADDON_LINES[i - 1]. The remap select of 08 is not built: the
 ## order is the record's default.
-const ADDON_LINES: PackedStringArray = ["sight", "sound", "body", "place", "people", "prompt"]
+const ADDON_LINES: PackedStringArray = Spine.SENSE_KEYS
 
 ## Why each line is absent, set by feed_addons (null = it has a reading).
 var _why: Array = [null, null, null, null, null, null]

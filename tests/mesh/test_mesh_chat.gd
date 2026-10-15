@@ -85,8 +85,13 @@ func run_case() -> void:
 	a.act("prompt", {"text": "what is the weather"})
 	beat(2)
 	check((b.last_tick.together_chat.lines as Array).slice(n).all(func(l): return l.side != "them"), "Hexy's model answers do not travel")
+	# Closing the map saves state even with a chat open; only chat_leave ends it.
+	check(not a.act("leave").ok, "the ambiguous leave id is refused")
+	check(a.act("map_close").ok, "map_close saves while chatting")
+	beat(2)
+	check(running(a) and running(b), "map_close leaves the chat connected on both sides")
 	# Leave from the other side.
-	var lv: Dictionary = b.act("leave")
+	var lv: Dictionary = b.act("chat_leave")
 	beat(2)
 	check(lv.ok and not running(b), "leave ends it here (%s)" % str(lv))
 	check(not running(a) and said(a).has(a.actions.LEFT_SAID), "the other side hears it")
@@ -103,7 +108,7 @@ func run_case() -> void:
 	check(b.act("together_chat").ok, "its chip opens it")
 	beat(2)
 	check(running(b) and running(a), "opened on both")
-	check(a.act("leave").ok, "leave from the first side")
+	check(a.act("chat_leave").ok, "leave from the first side")
 	beat(2)
 	check(not running(b) and said(b).has(b.actions.LEFT_SAID), "heard on the second")
 	# Unlink ends it.
@@ -129,7 +134,7 @@ func run_case() -> void:
 	# The default: auto.chat on, the chat opens by itself with its bubble.
 	a.act("together_chat")
 	beat(2)
-	a.act("leave")
+	a.act("chat_leave")
 	air.reach(a.mesh.link, b.mesh.link, false)
 	beat(4)
 	clock.advance_ms(3_600_000)
@@ -139,7 +144,7 @@ func run_case() -> void:
 	beat(4)
 	check(running(a) and running(b) and said(a).has(a.actions.AUTO_SAID), "auto.chat on: the chat opens on its own, the bubble says so")
 	check(not a.last_tick.together_chat.asking, "no meeting chip when it opened on its own")
-	check(a.act("leave").ok, "and leave ends it")
+	check(a.act("chat_leave").ok, "and leave ends it")
 	beat(2)
 	check(not running(a) and not running(b), "on both sides")
 	# (fix) Two near: fewest hops, then the most recently heard first.

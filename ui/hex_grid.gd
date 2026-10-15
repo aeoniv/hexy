@@ -1,7 +1,7 @@
 extends RefCounted
 ## (cl2, test_layers) the ui keeps to ui: the honeycomb is frame_geometry\'s.
 const Frame = preload("res://ui/frame_geometry.gd")
-## THE ONE HONEYCOMB (sh1, v8 wireframe): every hexagonal face (Learn, Teach,
+## THE ONE HONEYCOMB (sh1, v8 wireframe): every hexagonal face (Teach, Learn,
 ## Share's doors, Settings, Connect's acts) lays its cells out here, and only
 ## here. Flat-top hexagons edge to edge, no gaps, axial (q, r):
 ##     x = 1.5 s q,   y = s sqrt(3) (r + q / 2)

@@ -11,12 +11,12 @@ extends SceneTree
 ##   journal  scripts/logic/journal/                         q6
 ##   floor    scripts/logic/floor/                           --   (every tech may load it)
 ##   shell    scripts/integration/, scenes/                  all six (and anything else)
-##   ui       ui/                                            the screen model only
+##   ui       ui/                                            screen model, floor
 ## A layer always may load its own folders. (B6, rule R10) The floor holds
 ## the one shared vocabulary, the message schema (HexyMsg): it loads nothing,
 ## and every tech may load it. (s6 screen) The UI is its own
 ## layer: it draws what the shell hands it and may load, of the shell, ONLY
-## scripts/integration/screen_model.gd (UI_SHELL_FILES) -- not the ring, not
+## scripts/integration/screen_model.gd (UI_SHELL_FILES), plus floor constants -- not the ring, not
 ## the hand-ins, not the drawer -- and no tech: not a preload, not a
 ## class_name (Q6Core, KingWen, HexyConfig ...). scenes/ is the app's entry
 ## (hexy.tscn -> scripts/integration/hexy_view.gd), so it sits with the shell.
@@ -78,7 +78,7 @@ const MAY_LOAD: Dictionary = {
 	"journal": ["q6", "floor"],
 	"floor": [],
 	"shell": ["senses", "brain", "q6", "voice", "mesh", "journal", "floor", "ui"],
-	"ui": ["shell"],
+	"ui": ["shell", "floor"],
 }
 const HAND_INS: String = "res://scripts/integration/hand_ins.gd"
 ## Providers that are no tech's code (see the header).
@@ -258,6 +258,7 @@ func _controls() -> void:
 		shell_loads_all = shell_loads_all and _allowed("shell", ROOTS[t][0] + "x.gd")
 	check(shell_loads_all, "control: shell may load all six")
 	check(not _allowed("mesh", "res://tools/run_tests.gd"), "control: a tech may not load outside the table")
+	check(_allowed("ui", "res://scripts/logic/floor/spine.gd"), "control: ui may read the floor vocabulary")
 	# The one clock: every layer may load it, it loads nothing, and nothing
 	# else in senses rides on the exception.
 	var all_load_clock: bool = true

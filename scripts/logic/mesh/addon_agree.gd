@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## (lg1) THE ADD-ON HANDSHAKE, "agree". Two halves of one add-on between two
 ## Hexys linked directly: MINE is an add-on attached here (its sha256), THEIRS
 ## is the same sha256 read from that peer's addon_offer (a Hexy offers only what
@@ -16,7 +17,7 @@ extends RefCounted
 
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 
-const KIND: String = "addon_agree"
+const KIND: String = Spine.RADIO.addon_agree
 
 ## hash -> id, the add-ons attached here.
 var _mine: Dictionary = {}

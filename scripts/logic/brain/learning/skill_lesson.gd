@@ -1,5 +1,6 @@
 class_name SkillLesson
 extends Node
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 const _SkillContracts := preload("res://scripts/logic/brain/learning/skill_contracts.gd")
 const _SkillWindow := preload("res://scripts/logic/brain/learning/skill_window.gd")
@@ -17,7 +18,7 @@ const _FlyHash := preload("res://scripts/logic/brain/fly_hash.gd")
 ## is just not announced on the bus.
 static var msg_schema: Object = null
 ## HexyTopic.TOPIC_SENSE, as a literal (brain may not load mesh).
-const BUS_TOPIC_SENSE := "/sense"
+const BUS_TOPIC_SENSE := Spine.RADIO.topic_sense
 
 ## P1 teach loop for a `kind = gesture` skill on one universal `[C,T]`
 ## channel set (universal skill contract §4). Wired in P1 to

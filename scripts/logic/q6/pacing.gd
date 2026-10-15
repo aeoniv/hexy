@@ -1,5 +1,6 @@
 class_name Pacing
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
 ## THE ALCHEMICAL FIRE, taken out of the device and made testable.
 ##
@@ -66,7 +67,7 @@ const YANG_WORD: String = "Ignited into Yang ⚊"
 const YIN_WORD: String = "Yielded into Yin ⚋"
 
 ## Line 1 at the bottom, line 6 at the top: the six habits of a body.
-const LINE_NAMES: Array[String] = ["Body", "Food", "Breath", "Rest", "Focus", "Connection"]
+const LINE_NAMES: Array[String] = Spine.LINE_TITLES
 
 ## THE LIVE TUNABLES. Every one of them starts at the const above it, so a
 ## Pacing built in a test that never hands in a config behaves exactly as

@@ -1,4 +1,5 @@
 extends RefCounted
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE BOUNDARY CHECK (step B11, the gate "the boundary check refuses an image-
 ## or audio-shaped value in any message or journal entry, except the two named
 ## exceptions"). Before any message or journal entry leaves the phone, this
@@ -74,17 +75,17 @@ const AUDIO := "audio"
 ## A part that a picture, a sound or a clip may all be called.
 const EITHER := "either"
 
-const KIND_SONG := "song"
-const KIND_SHOT := "shot"
+const KIND_SONG := Spine.RADIO.song
+const KIND_SHOT := Spine.RADIO.shot
 ## (ad2) An add-on's file in pieces, to the linked Hexy that asked for it: only
 ## the parts a file's piece is (a long text, bytes), never a picture or a sound.
-const KIND_ADDON := "addon"
+const KIND_ADDON := Spine.RADIO.addon
 ## (mc1) A chat line between two Hexys linked directly: text only. Under this
 ## allowance a value passes only when it is exactly {"text": a text of 1 to
 ## CHAT_MAX_CHARS characters} or {"op": one of CHAT_OPS}; nothing else, no
 ## other key, no number, no list. Longer than MAX_TEXT (256) is let through up
 ## to 280 because a line of 280 is still a line, never a picture or a sound.
-const KIND_CHAT := "chat"
+const KIND_CHAT := Spine.RADIO.chat
 const CHAT_MAX_CHARS := 280
 const CHAT_OPS: PackedStringArray = ["open", "leave"]
 
