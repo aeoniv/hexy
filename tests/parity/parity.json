@@ -1521,6 +1521,13 @@
    "here": "tests/mesh/test_wmn_restart.gd"
   },
   {
+   "frozen": "tests/q6_core_match_births.gd",
+   "tech": "q6",
+   "status": "ported",
+   "here": "tests/integration/test_match_births.gd",
+   "split_of": "tests/q6_core.gd"
+  },
+  {
    "frozen": "tests/topic_smoke.gd",
    "tech": "mesh",
    "status": "ported",

@@ -27,6 +27,7 @@ const DISC_MARGIN: float = 16.0
 
 const SMALL: int = 12
 const BODY: int = 14
+const TINY: int = 10
 
 
 ## One of the three stops at opacity `a`.

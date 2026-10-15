@@ -473,7 +473,7 @@ func _birth_first_launch() -> void:
 	check(String(cv.bubbles[0].text) == Model.CHAT_GREETING + " " + BirthAsk.ASK_DATE,
 		"the first launch's one thing is the birth: the greeting asks its date")
 	check(cv.bubbles[0].chips.any(func(c): return String(c.label) == "later"), "a later chip on the asking bubble")
-	check(_match_reason(m) == "Your birth is missing.", "05 before: the match lacks a birth figure")
+	check(_match_reason(m) == "Your birth is missing.", "05 before: the match names the missing local birth")
 	# A wrong date: asked again in one line; nothing called.
 	s.gesture("send", "yesterday")
 	check(_last_hexy(m, 1100) == BirthAsk.AGAIN_DATE and not b.calls.any(func(c): return c[0] == "birth_set"), "a wrong date is asked again in one line")
@@ -518,7 +518,7 @@ func _birth_first_launch() -> void:
 	var rd: Array = m.dials_view()
 	check(m.state == 7 and not rd[0].absent and not rd[1].absent, "07's reflect dials too")
 	# B18: 05's match is no longer refused for want of a birth figure.
-	check(_match_reason(m) != "no birth figure of your own", "05 after: the match offer stands as merged (%s)" % _match_reason(m))
+	check(_match_reason(m) == "", "05 after: the saved birth clears the match reason (%s)" % _match_reason(m))
 	# Asked once: a relaunch with the birth kept does not ask.
 	var again = Model.new()
 	var b3 := BirthBackend.new(clock)
