@@ -437,7 +437,12 @@ func _answer(answer: Dictionary) -> Dictionary:
 	var ok: bool = bool(answer.get("ok", false))
 	var reason: String = String(answer.get("reason", ""))
 	_why = null if ok and reason == "" else (reason if reason != "" else null)
-	return {"ok": ok, "reason": reason}
+	var out: Dictionary = {"ok": ok, "reason": reason}
+	if answer.has("act"):
+		out["act"] = answer["act"]
+	if answer.has("at"):
+		out["at"] = answer["at"]
+	return out
 
 
 func _refuse(reason: String) -> Dictionary:

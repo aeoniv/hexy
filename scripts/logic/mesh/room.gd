@@ -1,5 +1,6 @@
 class_name Room
 extends RefCounted
+const Spine := preload("res://scripts/logic/floor/spine.gd")
 
 ## Who is here, and what the room as a whole is saying.
 ##
@@ -266,7 +267,7 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 	var active: bool = bool(state.get("gathered", false))
 	if not active:
 		group = members(nodes, links, me)
-	if group.size() >= 3:
+	if group.size() >= Spine.ROOM_MIN_MEMBERS:
 		if not active:
 			if state.get("pending", []) != group:
 				state["pending"] = group.duplicate()

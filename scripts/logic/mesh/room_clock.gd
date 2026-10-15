@@ -2,6 +2,7 @@ extends RefCounted
 ## B11. One offset per direct neighbour, on the one Clock's local base.
 ## No radio, wall clock or timer here: Wmn supplies signed deliveries and ticks.
 const Chirp := preload("res://scripts/logic/mesh/chirp_clock.gd")
+const Spine := preload("res://scripts/logic/floor/spine.gd")
 const PERIOD_MS := 2000
 const FRESH_MS := Chirp.ROUND_FRESH_MS
 const SLEW_MS_PER_SECOND := 1.0
@@ -163,7 +164,7 @@ func discipline(members: Array, now: int) -> void:
 	_members = members.duplicate()
 	var elapsed: int = maxi(0, now - _updated) if _updated >= 0 else 0
 	_updated = now
-	if members.size() < 3 or not members.has(id):
+	if members.size() < Spine.ROOM_MIN_MEMBERS or not members.has(id):
 		return
 	var readings: Dictionary = {}
 	for who in members:
@@ -209,7 +210,7 @@ func advertisement() -> Dictionary:
 
 func status(now: int) -> Dictionary:
 	_observe_clock()
-	var ready: bool = _epoch != "" and _members.size() >= 3 and _members.has(id)
+	var ready: bool = _epoch != "" and _members.size() >= Spine.ROOM_MIN_MEMBERS and _members.has(id)
 	var error: float = 0.0
 	for who in _members:
 		if who == id:
