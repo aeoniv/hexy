@@ -63,7 +63,7 @@ const NEEDS_12: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "
 const NEEDS_11: PackedStringArray = ["android.permission.ACCESS_FINE_LOCATION"]
 
 
-## A stand-in for the IxLoc singleton (ixloc/2): has_permission reads the OS
+## A stand-in for the IxLoc singleton (ixloc/3): has_permission reads the OS
 ## list the test holds; open_settings is counted.
 class FakeLoc extends RefCounted:
 	signal location_changed(lat: float, lon: float, acc: float)
@@ -75,7 +75,7 @@ class FakeLoc extends RefCounted:
 	var started: int = 0
 	var settings_opened: int = 0
 	func plugin_version() -> String:
-		return "ixloc/2"
+		return "ixloc/3"
 	func available() -> bool:
 		return true
 	func has_permission() -> bool:

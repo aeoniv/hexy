@@ -488,9 +488,12 @@ func _birth_first_launch() -> void:
 	var mine: Array = m.chat_view(1400).bubbles.filter(func(x): return String(x.side) == "me").map(func(x): return String(x.text))
 	check(mine == ["yesterday", "2999-01-01", "1850-05-01", "what is the weather?", "1990-04-21", "25:00", "07:30"], "each answer is the person's bubble (%s)" % str(mine))
 	s.gesture("send", "here")
+	check(_last_hexy(m, 1500) == BirthAsk.ASK_PLACE and not b.calls.any(func(c): return c[0] == "birth_set"),
+		"here asks the city; today's offset is not the birth's offset")
+	s.gesture("send", "-03:00")
 	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
 	check(sets.size() == 1 and sets[0][1] == {"date": "1990-04-21", "hour": "07:30", "place": -180},
-		"here: birth_set once with the one clock's zone (%s)" % str(sets))
+		"birth_set once with the explicitly typed offset (%s)" % str(sets))
 	check(_last_hexy(m, 1500).begins_with("Kept on this phone: 1990-04-21, 07:30, UTC-03:00") and not m.birth_ask.active(),
 		"kept, said back, the ask ends (%s)" % _last_hexy(m, 1500))
 	# The figure reaches the tick; the two dials that hold it leave absent.
@@ -556,12 +559,12 @@ func _birth_from_dial() -> void:
 	m.send("21/04/1990", 1600)
 	m.send("7:30", 1700)
 	m.send("Lisbon", 1800)
-	check(_last_hexy(m, 1800) == BirthAsk.ASK_OFFSET % "Lisbon" and not b.calls.any(func(c): return c[0] == "birth_set"),
-		"a named place: no zone list, its offset is asked")
+	check(_last_hexy(m, 1800) == BirthAsk.ASK_MATCH % "Lisbon, Portugal" and not b.calls.any(func(c): return c[0] == "birth_set"),
+		"(bc1) a named city: Hexy offers the best match from the offline index (%s)" % _last_hexy(m, 1800))
 	m.send("tell me a story", 1850)
-	check(_last_hexy(m, 1850) == BirthAsk.AGAIN_OFFSET, "an unrelated text at the offset: asked again")
-	m.send("noon", 1900)
-	check(_last_hexy(m, 1900) == BirthAsk.AGAIN_OFFSET, "a wrong offset is asked again")
+	check(_last_hexy(m, 1850) == BirthAsk.NOT_FOUND, "an unrelated text at the city: asked again")
+	m.send("12345", 1900)
+	check(_last_hexy(m, 1900) == BirthAsk.AGAIN_PLACE, "a text that is no place is asked again")
 	m.send("later", 1950)
 	check(not m.birth_ask.active() and not b.calls.any(func(c): return c[0] == "birth_set"), "later still escapes mid-ask")
 	m.tap_dial(1, 1960)

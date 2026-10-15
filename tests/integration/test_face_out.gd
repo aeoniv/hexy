@@ -582,39 +582,23 @@ func _test_teaching() -> void:
 	check(_said(m3, 9000).begins_with("Hexy · ") and not _said(m3, 9000).contains("Pinch"), "a tick says no teaching sentence")
 
 
+## (bc1) The birth has ONE road, Hexy's ask in the chat: 08 holds no Birth cell, no entry
+## and no field card for it.
 func _test_birth() -> void:
 	var rg := Ring.new()
 	var m = _model()
 	m.ring = rg
 	_open(m, "Dials")
-	var b: Dictionary = _cell(m, "birth")
-	check(String(b["status"]) == "dashed" and String(b["kind"]) == "birth" and not bool(b["held"]), "no birth on the tick: the Birth cell is dashed")
-	check(not OutModel.entry(m, "1990-05-17 14:30 -03:00", 7000) and rg.calls.is_empty(), "a chat text is not a birth entry until a touch asked for it")
-	_tap(m, {"do": "cell", "key": "birth"}, 7100)
-	check(_said(m, 7100).contains("in the chat") and m.has_meta(OutModel.META), "a touch on Birth asks for it in the chat")
-	check(OutModel.entry(m, "hello", 7200) and rg.count("birth_set") == 0 and _said(m, 7200).contains("YYYY-MM-DD") and m.has_meta(OutModel.META), "a text that is not one says what is missing and waits")
-	check(OutModel.entry(m, "1990-05-17 14:30 -03:00", 7300) and rg.count("birth_set") == 1 and rg.calls[-1][1] == {"date": "1990-05-17", "hour": "14:30", "place": "-03:00"}
-		and not m.has_meta(OutModel.META), "the entry goes to the act birth_set as the date, the hour and the place, and the wait ends")
-	check(not OutModel.entry(m, "again", 7400), "after it, the chat's text is the chat's")
-	var rg2 := Ring.new()
-	rg2.refuse = {"birth_set": "a birth hour is HH:MM"}
-	var m2 = _model()
-	m2.ring = rg2
-	_open(m2, "Dials")
-	_tap(m2, {"do": "cell", "key": "birth"}, 7100)
-	check(OutModel.entry(m2, "1990-05-17 25:99 -03:00", 7200) and _said(m2, 7200) == "Hexy · a birth hour is HH:MM" and m2.has_meta(OutModel.META), "a refused entry says the act's reason and waits for another")
-	_tap(m2, {"do": "back"}, 7300)
-	check(not m2.has_meta(OutModel.META), "leaving the group ends the wait")
-	check(OutModel.parse_birth("2000-1-5 7:05 UTC+5:30") == {"date": "2000-1-5", "hour": "7:05", "place": "UTC+5:30"}
-		and OutModel.parse_birth("1990-05-17, 14:30, Z") == {"date": "1990-05-17", "hour": "14:30", "place": "Z"}
-		and OutModel.parse_birth("1990-05-17 14:30").is_empty() and OutModel.parse_birth("1990-05-17 -03:00").is_empty() and OutModel.parse_birth("14:30 -03:00").is_empty(),
-		"parse_birth takes the date, the hour and the offset in any order; one missing is nothing")
+	check(_cell(m, "birth").is_empty() and not _cells(m).any(func(c): return String(c.get("kind", "")) == "birth"), "08 Dials holds no Birth cell")
+	var out_model = OutModel.new()
+	check(not out_model.has_method("entry") and not out_model.has_method("parse_birth"), "08 has no birth entry of its own")
+	check(OutModel.card(m).is_empty(), "08 holds no field card")
+	m.send("1990-05-17 14:30 -03:00", 7000)
+	check(rg.count("birth_set") == 0, "a birth typed in the chat is a chat line until Hexy asks")
 	var held: Dictionary = {"figure": 17, "king_wen": 18, "line": 3, "design": {"figure": 42, "king_wen": 5, "line": 1, "unix": 0, "days_before": 88.0}, "profile": "3/5", "given": {"date": "1990-05-17", "time": "14:30", "utc_offset_minutes": -180}}
 	var m3 = _model({"birth": held})
 	_open(m3, "Dials")
-	_tap(m3, {"do": "cell", "key": "birth"}, 7000)
-	check(String(_cell(m3, "birth")["status"]) == "on" and _said(m3, 7000).contains("figure 18") and _said(m3, 7000).contains("design figure 5") and not m3.has_meta(OutModel.META),
-		"a birth on the tick: the Birth cell is on and says its figure and the design's (%s)" % _said(m3, 7000))
+	check(_cell(m3, "birth").is_empty(), "a birth on the tick adds no cell to 08")
 
 
 # --- (face-l5b) a field the tick does not hold is absent, never a number --------------------------
@@ -648,25 +632,6 @@ func _test_absent_fields() -> void:
 	_open(mr, "Memory")
 	check(String(_cell(mr, "records")["status"]) == "dashed" and String(_cell(mr, "receipts")["status"]) == "dashed" and int(_cell(mr, "records")["count"]) == 0
 		and not String(_cell(mr, "records")["line"]).contains("0") and not String(_cell(mr, "receipts")["line"]).contains("0"), "no list of records and no receipts count: dashed, no zero")
-	# The birth: the figure, the line, the design's.
-	var full: Dictionary = {"king_wen": 18, "line": 3, "design": {"king_wen": 5, "line": 1}}
-	for gone in ["king_wen", "line"]:
-		var b: Dictionary = full.duplicate(true)
-		b.erase(gone)
-		var mbirth = _model({"birth": b})
-		_open(mbirth, "Dials")
-		check(String(_cell(mbirth, "birth")["status"]) == "dashed" and not bool(_cell(mbirth, "birth")["held"]) and not String(_cell(mbirth, "birth")["line"]).contains("figure 0")
-			and not String(_cell(mbirth, "birth")["line"]).contains("line 0"), "a birth without its %s: the Birth cell is dashed, no zero" % gone)
-	for gone in ["king_wen", "line"]:
-		var b2: Dictionary = full.duplicate(true)
-		(b2["design"] as Dictionary).erase(gone)
-		var md = _model({"birth": b2})
-		_open(md, "Dials")
-		_tap(md, {"do": "cell", "key": "birth"}, 7000)
-		check(String(_cell(md, "birth")["status"]) == "on" and _said(md, 7000) == "Hexy · Birth: figure 18, line 3", "a design without its %s: the birth says its own figure only (%s)" % [gone, _said(md, 7000)])
-	var mrange = _model({"birth": {"king_wen": 0, "line": 7}})
-	_open(mrange, "Dials")
-	check(String(_cell(mrange, "birth")["status"]) == "dashed", "a figure 0 and a line 7 are not a birth the app holds: dashed")
 	# The Hexys near: id, hops, linked, name.
 	var peers: Array = [
 		{"id": "a1", "name": "hexy-a", "linked": true},
@@ -917,23 +882,7 @@ func _test_birth_drop() -> void:
 	var backend = Ring.new()
 	m.ring = backend
 	_open(m, "Dials")
-	_tap(m, {"do": "cell", "key": "birth"}, 1000)
-	var drops: Array = m.stream_view(1000).filter(func(d): return d.kind == "name")
-	check(drops.size() == 1 and drops[0].has("field"), "birth prompt is a field-bearing stream drop")
-	var id: Variant = drops[0].id
-	m.drop_field(id, "2000-01-02 03:04 Z")
-	backend.refuse["birth_set"] = "birth refused by fixture"
-	m.drop_pressed(id, "Save", 1100)
-	check(backend.calls[-1][0] == "birth_set" and not OutModel.card(m).is_empty(), "birth field reaches birth_set and refusal waits")
-	check(_said(m, 1100).contains("birth refused by fixture"), "birth refusal says the act's own reason")
-	backend.refuse.clear()
-	m.send("2000-01-02 03:04 Z", 1200)
-	check(OutModel.card(m).is_empty() and backend.count("prompt") == 0 and backend.count("birth_set") == 2, "next chat text retries birth and completion removes the drop without prompt")
-	_tap(m, {"do": "cell", "key": "birth"}, 1300)
-	var next: Variant = m.stream_view(1300).filter(func(d): return d.kind == "name")[0].id
-	m.drop_folded(next, 1400)
-	_tap(m, {"do": "cell", "key": "birth"}, 1500)
-	check(m.stream_view(1500).any(func(d): return d.kind == "name" and d.id != next), "a folded birth request does not hide a new birth request")
+	check(m.stream_view(1000).filter(func(d): return d.kind == "name").is_empty() and OutModel.card(m).is_empty(), "(bc1) 08 raises no birth prompt")
 
 
 # --- (o8) the acts together on 08 -------------------------------------------------------------

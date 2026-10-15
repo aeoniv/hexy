@@ -36,7 +36,8 @@ extends RefCounted
 ##                   (BirthFigure personality.sun) and at the design moment
 ##                   (design: {figure, king_wen, line, unix, days_before}, null
 ##                   where the root-finder gave none); kept on the phone only
-##                   (birth_path), never sent
+##                   (birth_path), never sent; place: {label, tz, offset_s}
+##                   when the birth was given by a city (bc1), else absent
 ##   dial_figures    {me, world, hexy, dials, checks}: the three figures the
 ##                   dials compare (me: the birth figure, else null; world:
 ##                   the hour's figure; hexy: X) and DialDistances.read:
@@ -58,6 +59,7 @@ const ForecastScript = preload("res://scripts/logic/q6/oracle_forecast.gd")
 const BirthFigureScript = preload("res://scripts/logic/q6/birth_figure.gd")
 const DialsScript = preload("res://scripts/logic/q6/dials.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
+const BirthPlaceScript = preload("res://scripts/integration/birth_place.gd")
 
 ## Ring history batches automatic forecast and row saves into one hourly write.
 ## Forecasts computed later in the hour remain in memory until the next write.
@@ -118,6 +120,8 @@ var _latest_t: int = -1
 var _cast: Dictionary = {}
 ## BirthFigure.of_local of the birth as given; {} none.
 var _birth: Dictionary = {}
+## (bc1) The city the birth was given by: {label, tz, offset_s}; {} when it was given by an offset.
+var _birth_place: Dictionary = {}
 var _match_state: Dictionary = {}
 ## Tomorrow's round: its day, the history's hour it was made from, the twelve
 ## forecasts (null: none), which are still to compute, and the history read
@@ -344,30 +348,49 @@ static func noise_of(rows: Array) -> PackedByteArray:
 
 # -- the birth ----------------------------------------------------------------------
 
-## THE ACT birth_set {date: "YYYY-MM-DD", hour: "HH:MM", place: the UTC offset
-## at the birth, "-03:00" / "UTC+5:30" / "Z", or minutes east as a number}.
-## The phone holds no list of places, so a place name is refused (B17: a zone
-## list turning a place into an offset is not built). Kept on the phone only.
-func birth_set(args: Dictionary) -> Dictionary:
+## THE ACT birth_set {date: "YYYY-MM-DD", hour: "HH:MM", and the place by ONE of
+## two ways: place: the UTC offset at the birth, "-03:00" / "UTC+5:30" / "Z", or
+## minutes east as a number; or tz: an IANA zone ("Europe/Lisbon") with city: its
+## label ("Porto, Portugal")}. (bc1) A zone gives the offset of the birth's own
+## day, daylight saving included, from `tz_rules` (BirthPlace.utc_offset_s's
+## provider: the phone's time-zone rules); with none the act is refused, it never
+## guesses an offset. Date, hour, city, zone and offset are kept on the phone only.
+func birth_set(args: Dictionary, tz_rules: Callable = Callable()) -> Dictionary:
 	var date: Array = _date_of(args.get("date"))
 	if date.is_empty():
 		return {"ok": false, "reason": "a birth date is YYYY-MM-DD"}
 	var hm: Array = _time_of(args.get("hour"))
 	if hm.is_empty():
 		return {"ok": false, "reason": "a birth hour is HH:MM"}
-	var offset: Variant = offset_of(args.get("place"))
+	var offset: Variant = null
+	var place: Dictionary = {}
+	var tz: String = String(args.get("tz", "")).strip_edges() if args.get("tz") is String else ""
+	if tz != "":
+		var got: Dictionary = BirthPlaceScript.utc_offset_s(tz, "%04d-%02d-%02d" % [int(date[0]), int(date[1]), int(date[2])],
+			"%02d:%02d" % [int(hm[0]), int(hm[1])], tz_rules)
+		if not bool(got["ok"]):
+			return {"ok": false, "reason": String(got["reason"])}
+		offset = int(got["minutes"])
+		place = {"label": String(args.get("city", "")).strip_edges(), "tz": tz, "offset_s": int(got["offset_s"])}
+	else:
+		offset = offset_of(args.get("place"))
 	if offset == null:
-		return {"ok": false, "reason": "a birth place is given as its UTC offset at the birth (for example -03:00): the phone holds no list of places"}
+		return {"ok": false, "reason": "a birth place is a city, or its UTC offset at the birth (for example -03:00)"}
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if fig.has("refused"):
 		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
+	fig = _exact_birth(fig, place)
 	var doc: Dictionary = {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}
+	if not place.is_empty():
+		doc["place"] = place
 	if not _match_state.is_empty():
 		doc["match"] = _match_state
 	if not SafeWriteScript.write_json(_birth_path, doc):
 		return {"ok": false, "reason": "the birth could not be kept on the phone: unsaved"}
 	_birth = fig
-	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view()}
+	_birth_place = place
+	return {"ok": true, "reason": "birth kept on this phone", "birth": _birth_view(), "offset_minutes": int(offset),
+		"offset_s": int(place.get("offset_s", int(offset) * 60))}
 
 
 func _load_birth() -> void:
@@ -378,6 +401,7 @@ func _load_birth() -> void:
 	if doc.get("match") is Dictionary:
 		_match_state = (doc["match"] as Dictionary).duplicate(true)
 	var given: Variant = doc.get("given")
+	_birth_place = {}
 	if String(doc.get("kind", "")) != BIRTH_KIND or not (given is Dictionary):
 		return
 	var date: Array = _date_of((given as Dictionary).get("date"))
@@ -388,6 +412,24 @@ func _load_birth() -> void:
 	var fig: Dictionary = BirthFigureScript.of_local(int(date[0]), int(date[1]), int(date[2]), int(hm[0]), int(hm[1]), int(offset))
 	if not fig.has("refused"):
 		_birth = fig
+		var kept: Variant = doc.get("place")
+		if kept is Dictionary and (kept as Dictionary).get("tz") is String and (kept as Dictionary).get("label") is String:
+			var seconds: Variant = (kept as Dictionary).get("offset_s")
+			if (seconds is int or seconds is float) and float(seconds) == float(int(seconds)) and absi(int(seconds)) <= BirthPlaceScript.MAX_OFFSET_S:
+				_birth_place = {"label": String(kept["label"]), "tz": String(kept["tz"]), "offset_s": int(seconds)}
+				_birth = _exact_birth(fig, _birth_place)
+
+
+## Historic zone offsets can include seconds. Keep the old minute field for
+## readers, but calculate both the birth and design from the exact instant.
+static func _exact_birth(fig: Dictionary, place: Dictionary) -> Dictionary:
+	if place.is_empty():
+		return fig
+	var given: Dictionary = fig["given"]
+	var unix_s: int = int(fig["birth_unix"]) + int(given["utc_offset_minutes"]) * 60 - int(place["offset_s"])
+	var exact: Dictionary = BirthFigureScript.of_utc(unix_s)
+	exact["given"] = given
+	return exact
 
 ## The match keeps only its two result numbers beside the local birth.
 func match_state() -> Dictionary:
@@ -426,9 +468,12 @@ func _birth_view() -> Variant:
 		var ds: Dictionary = d["sun"]
 		design = {"figure": int(ds["bits"]), "king_wen": int(ds["king_wen"]), "line": int(ds["line"]),
 			"unix": int(round(float(d["unix"]))), "days_before": float(d["days_before_birth"])}
-	return {"figure": int(sun["bits"]), "king_wen": int(sun["king_wen"]), "line": int(sun["line"]),
+	var view: Dictionary = {"figure": int(sun["bits"]), "king_wen": int(sun["king_wen"]), "line": int(sun["line"]),
 		"design": design, "profile": String(_birth["profile"]) if has_design else null,
 		"given": (_birth["given"] as Dictionary).duplicate()}
+	if not _birth_place.is_empty():
+		view["place"] = _birth_place.duplicate()
+	return view
 
 
 ## [year, month, day] of "YYYY-MM-DD", [] when it is not one (the ranges are

@@ -9,10 +9,11 @@ extends PluginAdapter
 ## [fix], which is public so a test (or a replayed bag) can feed it directly.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixloc/.../IxLoc.kt`,
-## `PLUGIN_VERSION = "ixloc/2"`):
+## `PLUGIN_VERSION = "ixloc/3"`):
 ##
 ##   methods  plugin_version, available, has_permission, open_settings, start,
-##            set_mode(high), high_accuracy, stop
+##            set_mode(high), high_accuracy, stop,
+##            tz_offset_s(tz, y, mo, d, h, mi) (ixloc/3: the time-zone rules)
 ##   signals  location_changed(lat, lon, acc), heading_changed(deg),
 ##            declination_changed(deg), heading_accuracy_changed(level),
 ##            pose_changed(pose, tilt_deg)
@@ -36,7 +37,7 @@ extends PluginAdapter
 ## visited, and never leaves the phone.
 
 const SINGLETON := "IxLoc"
-const REQUIRES := "ixloc/2"
+const REQUIRES := "ixloc/3"
 const TAG := "hexy_senses.place"
 const REAL := "fused-location"
 const MOCK := "none"
@@ -60,6 +61,9 @@ const ZENITH_DEG := 90.833
 
 const LOG_KEY := "hexy.place"
 
+## tz_offset_s answers this when the phone cannot know (the plugin's Int.MIN_VALUE).
+const TZ_ABSENT := -2147483648
+
 const METHODS := {
 	"plugin_version": 0,
 	"available": 0,
@@ -69,6 +73,7 @@ const METHODS := {
 	"set_mode": 1,
 	"high_accuracy": 0,
 	"stop": 0,
+	"tz_offset_s": 6,
 }
 
 const SIGNALS := ["location_changed", "heading_changed", "declination_changed",
@@ -132,7 +137,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixloc: refused an unknown method '%s' — ixloc/2 has no such door" % method)
+		push_error("ixloc: refused an unknown method '%s' — ixloc/3 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixloc: '%s' takes %d argument(s), got %d"
@@ -156,6 +161,17 @@ func _sig_once(kind: String, detail: String = "") -> void:
 		return
 	sig_prints[kind] = 1
 	print(LOG_KEY, " sig ", kind, "" if detail == "" else " " + detail)
+
+
+# ── the time-zone rules (ixloc/3) ────────────────────────────────────────────
+
+## The UTC offset in seconds east of a time zone (IANA name) at a civil moment,
+## from the phone's own rules (daylight saving and old rule changes included),
+## or TZ_ABSENT when this host has no rules, the name is unknown or the moment
+## is not a date. Needs no permission and no consent: it reads nothing of the
+## phone, it only asks the rules. Never a guess.
+func tz_offset_s(tz: String, year: int, month: int, day: int, hour: int, minute: int) -> int:
+	return int(_call("tz_offset_s", [tz, year, month, day, hour, minute], TZ_ABSENT))
 
 
 # ── gates ────────────────────────────────────────────────────────────────────

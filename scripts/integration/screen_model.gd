@@ -1096,12 +1096,10 @@ func busy_until() -> int:
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
 	# (mc1) While a chat together runs a typed line goes to it first: the
-	# birth ask and 08's entry wait until it ends.
+	# birth ask waits until it ends.
 	var together: bool = together_open() and t != ""
 	if not together and birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
-		return true
-	if not together and Out.entry(self, t, now_ms):
 		return true
 	_tapped()
 	if t == "":
@@ -1506,6 +1504,10 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 		if birth_ask.active():
 			birth_answer(BirthAsk.LATER_LABEL, now_ms)
 		return {}
+	if id == BIRTH_YES_CHIP or id == BIRTH_NO_CHIP:
+		if birth_ask.offered() != "":
+			birth_answer(BirthAsk.YES_LABEL if id == BIRTH_YES_CHIP else BirthAsk.NO_LABEL, now_ms)
+		return {}
 	if parts.size() == 2 and parts[0] == "act":
 		for o: Dictionary in _offers:
 			if String(o.key) != parts[1]:
@@ -1532,6 +1534,9 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 var birth_ask = BirthAsk.new()
 const BIRTH_LATER_CHIP: String = "birth|later"
 const BIRTH_KEPT: String = "Kept on this phone: %s, %s, UTC%s%s."
+const BIRTH_KEPT_CITY: String = "Kept on this phone: %s, %s, %s, UTC%s."
+const BIRTH_YES_CHIP: String = "birth|yes"
+const BIRTH_NO_CHIP: String = "birth|no"
 
 
 ## The tick says the birth is absent (its key held, its value null).
@@ -1554,19 +1559,27 @@ func birth_answer(text: String, now_ms: int) -> void:
 		return
 	var done: Dictionary = act("birth_set", args)
 	if bool(done["ok"]):
-		say(BIRTH_KEPT % [String(args.date), String(args.hour), BirthAsk.Entry.offset_text(int(args.place)),
-			" (this phone's zone now)" if String(r["how"]) == "here" else ""], now_ms)
+		if String(r["how"]) == "city":
+			say(BIRTH_KEPT_CITY % [String(args.date), String(args.hour), String(args.city),
+				BirthAsk.BirthPlace.offset_text(int(done["offset_s"]))], now_ms)
+		else:
+			say(BIRTH_KEPT % [String(args.date), String(args.hour), BirthAsk.Entry.offset_text(int(args.place)),
+				" (this phone's zone now)" if String(r["how"]) == "here" else ""], now_ms)
 	else:
 		say(birth_ask.refused(String(done["reason"])), now_ms)
 
 
-## The "later" chip on the newest line Hexy said (not a card) while the birth is asked.
+## The "later" chip on the newest line Hexy said (not a card) while the birth is asked;
+## beside a city offered, the "yes" and "no" chips.
 func _birth_chip(bubbles: Array) -> void:
 	if not birth_ask.active():
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
 		if String(b.side) == "hexy" and (String(b.id) == "hello" or String(b.id).begins_with("said:")):
+			if birth_ask.offered() != "":
+				(b.chips as Array).append({"id": BIRTH_YES_CHIP, "label": BirthAsk.YES_LABEL, "live": true})
+				(b.chips as Array).append({"id": BIRTH_NO_CHIP, "label": BirthAsk.NO_LABEL, "live": true})
 			(b.chips as Array).append({"id": BIRTH_LATER_CHIP, "label": BirthAsk.LATER_LABEL, "live": true})
 			return
 
@@ -1741,9 +1754,6 @@ func drop_folded(id: Variant, now_ms: int) -> void:
 
 
 func drop_field(id: Variant, text: String) -> void:
-	if _drop_owner(id) == 8 and not Out.card(self).is_empty():
-		card_field = text
-		return
 	if _drop_owner(id) == 4 and bool(Teach.card(self).get("field", false)):
 		card_field = text
 
@@ -1863,9 +1873,6 @@ func _fold() -> void:
 
 ## extras accept(): the component's action through act().
 func card_accept(now_ms: int) -> Dictionary:
-	if state == 8 and not Out.card(self).is_empty():
-		Out.entry(self, card_field.strip_edges(), now_ms)
-		return {}
 	_tapped()
 	if not override.is_empty():
 		var o: Dictionary = override
@@ -1913,10 +1920,6 @@ func card_accept(now_ms: int) -> Dictionary:
 
 ## extras dismiss().
 func card_dismiss(now_ms: int) -> void:
-	if state == 8 and not Out.card(self).is_empty():
-		Out._forget_entry(self)
-		card_field = ""
-		return
 	_tapped()
 	if not override.is_empty():
 		var o: Dictionary = override

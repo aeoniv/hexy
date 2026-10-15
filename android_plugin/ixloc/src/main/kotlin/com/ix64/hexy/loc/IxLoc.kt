@@ -11,6 +11,7 @@ import android.hardware.SensorManager
 import android.hardware.GeomagneticField
 import android.location.Location
 import android.net.Uri
+import android.os.Build
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
@@ -46,7 +47,7 @@ import kotlin.math.sin
  * `./gradlew exportAllAars` copies this string into addons/ixloc/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixloc/2"
+const val PLUGIN_VERSION = "ixloc/3"
 
 /**
  * Where the owner's *body* is, and which way it is facing, for
@@ -239,6 +240,9 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 		 * about a phone carried a long way by a source too coarse to notice.
 		 */
 		private const val DECLINATION_REFRESH_MS = 300000L
+
+		/** tz_offset_s answers this when it cannot know (an Int no real offset reaches). */
+		const val TZ_ABSENT = Int.MIN_VALUE
 	}
 
 	override fun getPluginName() = "IxLoc"
@@ -296,6 +300,28 @@ class IxLoc(godot: Godot) : GodotPlugin(godot) {
 	/** The coarse grant, checked, never asked: the GDScript adapter's gate. */
 	@UsedByGodot
 	fun has_permission(): Boolean = hasAnyLocationPermission()
+
+	/**
+	 * (ixloc/3) THE UTC OFFSET OF A TIME ZONE AT A LOCAL MOMENT, in seconds east
+	 * of UTC, from the phone's own time-zone rules (java.time): the offset a clock
+	 * on that wall showed then, daylight saving and old rule changes included.
+	 * `tz` is an IANA name ("Europe/Lisbon"); the local moment is a civil
+	 * date and time. In a clock gap the offset before it answers, in an overlap
+	 * the earlier one (java.time's rule). TZ_ABSENT when the name is unknown, the
+	 * date is not a date, or the rules are not on this Android (below API 26):
+	 * never a guess. Reads no permission, no sensor and no clock.
+	 */
+	@UsedByGodot
+	fun tz_offset_s(tz: String, year: Int, month: Int, day: Int, hour: Int, minute: Int): Int {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return TZ_ABSENT
+		return try {
+			java.time.ZoneId.of(tz).rules
+				.getOffset(java.time.LocalDateTime.of(year, month, day, hour, minute))
+				.totalSeconds
+		} catch (e: java.time.DateTimeException) {
+			TZ_ABSENT
+		}
+	}
 
 	/**
 	 * THIS APP'S OWN PAGE IN ANDROID'S SETTINGS, where a denied or blocked

@@ -32,6 +32,16 @@ const HISTORY: String = "user://t_wt_lines.json"
 const BIRTH: String = "user://t_wt_birth.json"
 const RING_HISTORY: String = RECEIPTS + ".lines_history.json"
 const RING_BIRTH: String = RECEIPTS + ".birth.json"
+
+## Time-zone rules are available without arming a location sensor or granting it.
+class RulesPlace extends RefCounted:
+	var asked: Array = []
+	func present() -> bool:
+		return true
+	func tz_offset_s(tz: String, y: int, mo: int, d: int, h: int, mi: int) -> int:
+		asked = [tz, y, mo, d, h, mi]
+		return 3600
+
 ## A local midnight (day 20500, UTC, zone 0).
 const DAY0: int = 20_500
 const HOUR_MS: int = 3_600_000
@@ -253,6 +263,13 @@ func _through_the_ring() -> void:
 	check(int(out.hour.double_hour) == 5 and out.periods.present == 5, "10:00 on the ring's clock: period 5")
 	var r: Dictionary = ring.act("birth_set", {"date": "1988-07-04", "hour": "14:30", "place": "-03:00"})
 	check(r.ok and ring.tick(90_001_000).birth != null, "birth_set through the seam: kept, on the tick")
+	var original_place: Object = ring.actions.place
+	var rules := RulesPlace.new()
+	ring.actions.place = rules
+	var city: Dictionary = ring.act("birth_set", {"date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
+	ring.actions.place = original_place
+	check(bool(city.ok) and int(city.offset_s) == 3600 and rules.asked == ["Europe/Lisbon", 1990, 7, 1, 14, 30],
+		"city birth through the action seam asks the rules for that date and hour")
 	r = ring.act("cast")
 	check(not r.ok, "cast through the seam on a desktop: no motion noise, refused (%s)" % r.reason)
 	ring.close()
