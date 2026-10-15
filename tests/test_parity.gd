@@ -191,6 +191,10 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_chat_stream.gd",
 	"res://tests/ui/test_chat_state.gd",  # (ch2) the chat as a chatbot
 	"res://tests/q6/test_birth_entry.gd",  # (bd1) the birth as typed in the chat
+	"res://tests/integration/test_birth_city.gd",  # (bc1) the city as part of that birth
+	"res://tests/integration/test_chat_always.gd",  # (f1) chat and its proof lines
+	"res://tests/journal/test_song_store.gd",  # (sp1) the song picker
+	"res://tests/ui/test_hit_table.gd",  # (f1) the handles in the phone log
 	"res://tests/voice/test_reply_act.gd",  # (cr2) Hexy acts from the chat
 	"res://tests/integration/test_face_order.gd",  # (bg1) the swipe through the eight faces
 	"res://tests/creature/test_rest_breath.gd",  # (bg1) the creature breathes at rest

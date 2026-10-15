@@ -643,7 +643,7 @@ func _screen_run() -> void:
 		var c: Vector2 = out.size / 2.0
 		_audit(out, tag)
 		out.call("tap", c + OutPanel.out_ring(0, 12) * k)
-		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 14, "a touch on the panel opens Dials through the screen at %s" % tag)
+		check(String(m.face_view(8)["map"]["open"]) == "Dials" and _hexes(out).size() == 13, "a touch on the panel opens Dials through the screen at %s" % tag)
 		_audit(out, tag)
 		out.call("tap", c)
 		check(String(m.face_view(8)["map"]["open"]) == "" and _hexes(out).size() == 19, "the centre closes it at %s" % tag)
