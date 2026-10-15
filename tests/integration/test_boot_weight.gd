@@ -10,7 +10,7 @@ extends SceneTree
 
 const LATE: PackedStringArray = [
 	"res://scripts/creature/stage.gd", "res://scripts/creature/creature_ball_original.gd",
-	"res://ui/faces/face_live.gd", "res://ui/faces/face_connect.gd",
+	"res://ui/faces/face_live.gd",
 	"res://ui/faces/face_teach.gd", "res://ui/faces/face_learn.gd",
 	"res://ui/faces/face_share.gd", "res://ui/faces/face_reflect.gd",
 	"res://scripts/creature/hexy_character_3d.gd", "res://ui/rd_build_sheet.gd",
@@ -33,7 +33,8 @@ var failed: bool = false
 
 func _initialize() -> void:
 	var seen: Dictionary = {}
-	var todo: Array = ["res://scripts/integration/hexy_view.gd"]
+	# The home screen builds the Connect face on its first frame.
+	var todo: Array = ["res://scripts/integration/hexy_view.gd", "res://ui/faces/face_connect.gd"]
 	var rx: RegEx = RegEx.create_from_string(r'(?:preload\(|extends )"(res://[^"]+\.gd)"')
 	var bytes: int = 0
 	while not todo.is_empty():

@@ -261,7 +261,7 @@ func _ui1_plain() -> void:
 		["an exchange is already running", ""],
 		["confirm one coin for this skill", "This skill costs one coin. Touch teach again to confirm."],
 		["no birth figure of your own", "I need your birth day first."],
-		["learn a skill on 04", "Learn me a skill first."],
+		["learn a skill on 04", "Teach me a skill first."],
 		["hexy-41af", ""],
 		["teach wave from hexy-41af: costs one coin", "teach wave from a Hexy near: costs one coin"],
 		["not built: cast", ""],
