@@ -18,6 +18,12 @@ class BracketClock extends Clock:
 class ActHost extends RefCounted:
 	func together_cadence() -> float:
 		return 100.0
+	func together_steps(_from_ms: float, _to_ms: float) -> Array:
+		return []
+	func together_journal(_entry: Dictionary) -> Dictionary:
+		return {"ok": true}
+	func together_happened() -> void:
+		pass
 
 
 var failures: int = 0
@@ -57,6 +63,8 @@ func _two_phone_act(scratch: String) -> void:
 	var air = Air.new()
 	air.auto = false
 	var phones: Array = []
+	var hosts: Array = []
+	var holds: Array = []
 	for i in range(2):
 		air.use_phone(i, 0)
 		var mesh = MeshScript.new()
@@ -64,15 +72,26 @@ func _two_phone_act(scratch: String) -> void:
 		mesh.key = Keys.key(i)
 		check(mesh.start("pair%d" % i).ok, "a pair phone starts with its signing key")
 		phones.append(mesh)
+		var host := ActHost.new()
+		hosts.append(host)
+		var hold := Together.new(mesh, scratch.path_join("pair%d.allies.json" % i), host)
+		hold.voice = func(_line: String) -> bool: return true
+		hold.buzz = func(_ms: int) -> bool: return true
+		holds.append(hold)
+		check(hold.holds_session(), "each pair phone holds an ActSession receiver")
 	for at in range(0, 30001, 100):
 		_tick(air, phones, at)
+	air.use_phone(0, 30000)
 	var a_clock: Dictionary = phones[0].room_time()
+	air.use_phone(1, 30000)
 	var b_clock: Dictionary = phones[1].room_time()
 	var bound: float = maxf(float(a_clock.get("error_bound_ms", 0.0)), float(b_clock.get("error_bound_ms", 0.0)))
 	var a_id: String = String(phones[0].my_id())
 	var b_id: String = String(phones[1].my_id())
 	var expected_epoch: String = a_id if a_id < b_id else b_id
+	air.use_phone(0, 30000)
 	var a_bias: float = float(phones[0].wmn.room_clock.advertisement().get("bias_ms", 0.0))
+	air.use_phone(1, 30000)
 	var b_bias: float = float(phones[1].wmn.room_clock.advertisement().get("bias_ms", 0.0))
 	var aligned_bias_error: float = absf((float(air.local_ms(0, 30000)) + a_bias)
 		- (float(air.local_ms(1, 30000)) + b_bias))
@@ -85,17 +104,96 @@ func _two_phone_act(scratch: String) -> void:
 	var b_gathering: Dictionary = phones[1].gathering()
 	check(a_gathering.gathered and b_gathering.gathered and a_gathering.count == 2 and b_gathering.count == 2,
 		"two real mesh phones gather together")
-	var host := ActHost.new()
-	var hold := Together.new(phones[0], scratch.path_join("pair.allies.json"), host)
-	var answer: Dictionary = hold.start("rhythm")
-	check(bool(answer.get("ok", false)) and not String(answer.get("act", "")).is_empty(),
-		"two clocked phones start rhythm through Together and ActSession: %s" % String(answer.get("reason", "")))
-	hold.close()
+	air.use_phone(0, 30000)
+	var answer: Dictionary = holds[0].start("rhythm")
+	check(bool(answer.get("ok", false)) and not String(answer.get("act", "")).is_empty()
+		and answer.get("at") is int, "two clocked phones start rhythm through Together and ActSession: %s" % String(answer.get("reason", "")))
+	for at in range(30100, 30501, 100):
+		_tick(air, phones, at)
+	air.use_phone(1, 30500)
+	var offer: Dictionary = holds[1].session.current(holds[1].room_now())
+	check(offer.get("act") == answer.get("act") and offer.get("at") == answer.get("at")
+		and offer.get("state") == "offered", "signed start reaches B with the same act id and instant")
+	air.use_phone(1, 30500)
+	var joined: Dictionary = holds[1].join(a_id)
+	check(bool(joined.get("ok", false)), "B joins the signed offer: %s" % String(joined.get("reason", "")))
+	for at in range(30600, 36101, 100):
+		_tick(air, phones, at)
+	var expected_roster: Array = [a_id, b_id]
+	expected_roster.sort()
+	for i in range(2):
+		air.use_phone(i, 36100)
+		var state: Dictionary = holds[i].tick(air.local_ms(i, 36100))
+		var current: Dictionary = holds[i].session.current(holds[i].room_now())
+		check(current.get("act") == answer.get("act") and current.get("at") == answer.get("at")
+			and state.get("phase") == "running" and state.get("roster") == expected_roster,
+			"both phones run the same signed rhythm with the two-member roster")
+	air.use_phone(0, 36100)
+	check(bool(holds[0].stop().get("ok", false)), "starter stops the running rhythm")
+	for at in range(36200, 37101, 100):
+		_tick(air, phones, at)
+	_pair_return(air, phones, holds, 1, 37200, expected_epoch)
+	_pair_return(air, phones, holds, 0, 75200, expected_epoch)
+	check(largest_slew_step <= 0.101, "pair departures and returns preserve the 1 ms/s slew limit")
+	for hold in holds:
+		hold.close()
 	for phone in phones:
+		air.use_phone(phones.find(phone), 113200)
 		phone.stop()
+	air.delayed.clear()
 	for radio in air._links:
 		radio.air = null
 	air._links.clear()
+
+
+func _pair_return(air, phones: Array, holds: Array, departing: int, leave_at: int, epoch: String) -> void:
+	var survivor: int = 1 - departing
+	air.use_phone(departing, leave_at)
+	phones[departing].stop()
+	for at in range(leave_at, leave_at + 8101, 100):
+		_tick(air, phones, at)
+	air.use_phone(survivor, leave_at + 8100)
+	var alone: Dictionary = phones[survivor].room_time()
+	var gathering: Dictionary = phones[survivor].gathering()
+	check(not alone.ready and not gathering.gathered and gathering.count == 1
+		and phones[survivor].clock_for(phones[departing].my_id()).is_empty(),
+		"either partner leaving removes room readiness and gathering")
+	air.use_phone(survivor, leave_at + 8100)
+	var refused: Dictionary = holds[survivor].start("rhythm")
+	check(not bool(refused.get("ok", false)), "a lone phone cannot start rhythm")
+	var return_at: int = leave_at + 8200
+	air.use_phone(departing, return_at)
+	check(bool(phones[departing].start("pair%d" % departing).get("ok", false)),
+		"departed phone returns with its signing key")
+	for at in range(return_at, return_at + 29801, 100):
+		_tick(air, phones, at)
+	var end_at: int = return_at + 29800
+	var states: Array = []
+	var biases: Array = []
+	var bound: float = 0.0
+	for i in range(2):
+		air.use_phone(i, end_at)
+		var state: Dictionary = phones[i].room_time()
+		states.append(state)
+		var error_bound: Variant = state.get("error_bound_ms")
+		if error_bound is int or error_bound is float:
+			bound = maxf(bound, float(error_bound))
+		air.use_phone(i, end_at)
+		biases.append(float(phones[i].wmn.room_clock.advertisement().get("bias_ms", 0.0)))
+		air.use_phone(i, end_at)
+		var reading: Dictionary = phones[i].clock_for(phones[1 - i].my_id())
+		check(bool(reading.get("ready", false)) and int(reading.get("samples", 0)) >= 4,
+			"return builds fresh signed clock rounds on each phone")
+	var aligned: float = absf(float(air.local_ms(0, end_at)) + float(biases[0])
+		- float(air.local_ms(1, end_at)) - float(biases[1]))
+	check(states[0].ready and states[1].ready and states[0].epoch == states[1].epoch
+		and states[0].epoch == epoch and aligned <= bound
+		and absf(float(states[0].instant_ms) - float(states[1].instant_ms)) <= bound,
+		"returned pair shares its epoch and aligned bias within the clock bound")
+	for i in range(2):
+		air.use_phone(i, end_at)
+		check(phones[i].gathering().gathered and phones[i].gathering().count == 2,
+			"returned partner restores a two-phone gathering")
 
 
 func _controls() -> void:
@@ -139,7 +237,7 @@ func _controls() -> void:
 func _tick(air, phones: Array, at: int) -> void:
 	air.advance(at)
 	for i in range(phones.size()):
-		if phones[i] != null:
+		if phones[i] != null and phones[i].started:
 			air.use_phone(i, at)
 			var before: Dictionary = phones[i].wmn.room_clock.advertisement()
 			phones[i].pump(air.local_ms(i, at), null)
