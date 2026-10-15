@@ -5,6 +5,9 @@ const Model = preload("res://scripts/integration/screen_model.gd")
 const Screen = preload("res://ui/screen.gd")
 const HitTable = preload("res://ui/hit_table.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const Air = preload("res://tests/mesh/support/air.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
 var failed: bool = false
 var clock = Clock.fake(100000)
 var m = Model.new()
@@ -60,16 +63,33 @@ func _run() -> void:
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
 	check(s._hit_hash != during and s._hit_hash == hash("\n".join(_lines())), "model turn publishes when its animation settles")
+	var key_dir: String = Keys.isolate("hit_table")
+	var air = Air.new()
+	air.auto = false
+	var receiver = MeshScript.new()
+	receiver.link = air.link()
+	receiver.key = Keys.key(0)
+	receiver.link_after_ms = 0
+	var sender = MeshScript.new()
+	sender.link = air.link()
+	sender.key = Keys.key(1)
+	check(receiver.start("receiver").ok and sender.start("test peer").ok, "two signed peers start")
+	air.flush()
+	sender.pump(Clock.now_ms(), 3)
+	air.flush()
+	receiver.pump(Clock.now_ms(), 2)
+	var peer_id: String = sender.my_id()
+	var peers: Array = receiver.peers()
+	check(peers.size() == 1 and peers[0].id == peer_id and peers[0].last_seen_ms is int and peers[0].linked, "the new peer has a heard FIGURE advert")
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "allow": false}
-	tk["peers"] = [{"id": "abcdef0123456789", "name": "test peer", "linked": true, "direct": true,
-		"hops": 1, "band": "here", "bearing": 90.0}]
+	tk["peers"] = peers
 	var before: int = s._hit_hash
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(s._hit_hash != before and _handles().has("blip_abcdef01"), "a new blip publishes its handle")
+	check(s._hit_hash != before and _handles().has("blip_" + peer_id.substr(0, 8)), "a new blip publishes its handle")
 	_centres("blip")
-	m.face_tap({"do": "peer", "id": "abcdef0123456789"}, Clock.now_ms())
+	m.face_tap({"do": "peer", "id": peer_id}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(_handles().filter(func(h): return h.begins_with("card_")).size() == 3 and _handles().has("card_close") and _handles().has("card_chat") and _handles().has("card_match"), "opening a card publishes only chat, match and close")
 	_centres("card")
@@ -81,17 +101,17 @@ func _run() -> void:
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("to_abcdef01") and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
+	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("to_abcdef01") and _handles().has("door_rhythm"),
+		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"),
 			"Share %s publishes peer and rhythm door" % str(phone))
 		_centres("Share doors %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
-	tk["together"] = {"phase": "offered", "kind": "rhythm", "by": "abcdef0123456789", "count": null, "go": false,
-		"roster": [], "offer": {"by": "abcdef0123456789", "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
+	tk["together"] = {"phase": "offered", "kind": "rhythm", "by": peer_id, "count": null, "go": false,
+		"roster": [], "offer": {"by": peer_id, "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
@@ -99,7 +119,7 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var share_handles: Array = _handles()
-		for wanted: String in ["to_abcdef01", "join_offer"]:
+		for wanted: String in ["to_" + peer_id.substr(0, 8), "join_offer"]:
 			check(share_handles.has(wanted), "Share %s publishes %s" % [str(phone), wanted])
 		_centres("Share %s" % str(phone))
 	s.size = Vector2(412, 840)
@@ -122,6 +142,9 @@ func _run() -> void:
 	s.refresh(Clock.now_ms())
 	await _scroll()
 	s.free()
+	sender.stop()
+	receiver.stop()
+	Keys.release(key_dir)
 	Clock.use(null)
 	quit(1 if failed else 0)
 
