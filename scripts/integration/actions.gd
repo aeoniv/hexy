@@ -857,7 +857,7 @@ func place_reader() -> bool:
 	return place != null and bool(place.present())
 
 
-## (bc1) The phone's time-zone rules for the birth ask (ixloc/3 tz_offset_s), or no
+## (bc1) The phone's time-zone rules for the birth ask (ixloc/4 tz_offset_s), or no
 ## callable when this host has none (a PC): the birth by city is then refused, never guessed.
 func tz_rules() -> Callable:
 	return Callable(place, "tz_offset_s") if place_reader() else Callable()

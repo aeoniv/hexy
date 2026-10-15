@@ -25,7 +25,7 @@ extends RefCounted
 ## link says "waiting" and starts by itself on the next resume() that finds it
 ## true, as the plugin does on the grant's result. Unset: nothing is withheld.
 
-const REQUIRES := "ixmesh/5"
+const REQUIRES := "ixmesh/6"
 
 var auto: bool = true
 var _links: Array = []

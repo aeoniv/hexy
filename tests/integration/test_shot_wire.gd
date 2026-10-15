@@ -3,7 +3,7 @@ extends SceneTree
 ## parts, scripts/logic/mesh/mesh.gd room_offsets). Three phones, each a holder on
 ## a stand-in mesh that passes the others' wallet messages (the air), one room
 ## clock for all, each phone's own clock readings handed in, and each with the
-## real camera door (IxCapAdapter) on a stand-in plugin with the ixcap/4 surface
+## real camera door (IxCapAdapter) on a stand-in plugin with the ixcap/5 surface
 ## and its own local clock (room = local + offset):
 ##   - the seam: the door's own why (plugin_unavailable, consent_missing,
 ##     permission_denied, plugin_busy), ready when all hold
@@ -113,7 +113,7 @@ class Host:
 		corners += 1
 
 
-## The ixcap/4 surface: the first frame first_ms after record() on this phone's
+## The ixcap/5 surface: the first frame first_ms after record() on this phone's
 ## local clock, the take done on stop_record().
 class FakeCap:
 	extends RefCounted
@@ -135,7 +135,7 @@ class FakeCap:
 	var takes: Dictionary = {}
 
 	func plugin_version() -> String:
-		return "ixcap/4"
+		return "ixcap/5"
 	func available() -> bool:
 		return true
 	func has_permission() -> bool:

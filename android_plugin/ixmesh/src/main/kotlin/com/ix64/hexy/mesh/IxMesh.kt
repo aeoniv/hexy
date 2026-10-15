@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/5"
+const val PLUGIN_VERSION = "ixmesh/6"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -57,6 +57,16 @@ const val PLUGIN_VERSION = "ixmesh/5"
  *  - mesh_state(state, why): "on", "waiting", "off" or "absent", and why.
  */
 class IxMesh(godot: Godot) : GodotPlugin(godot) {
+	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
+
+	/** Nearby can deliver a callback while Godot is registering or leaving. */
+	private fun safeEmit(name: String, vararg args: Any) {
+		try {
+			emitSignal(name, *args)
+		} catch (e: IllegalArgumentException) {
+			if (failedSignals.add(name)) Log.w(TAG, "signal $name is not registered", e)
+		}
+	}
 
 	private val serviceId = "ix64.hexy.mesh"
 	private val strategy = Strategy.P2P_CLUSTER
@@ -187,13 +197,13 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		if (bandwidth[endpointId] == name) return
 		bandwidth[endpointId] = name
 		Log.i(TAG, "bandwidth_changed $endpointId $name at ${System.currentTimeMillis()}")
-		emitSignal("bandwidth_changed", endpointId, name)
+		safeEmit("bandwidth_changed", endpointId, name)
 	}
 
 	/** The mesh's state, said once per change. */
 	private fun emitState(state: String, why: String) {
 		Log.i(TAG, "mesh_state $state $why")
-		emitSignal("mesh_state", state, why)
+		safeEmit("mesh_state", state, why)
 	}
 
 	/**
@@ -253,8 +263,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		// again everything already known. A signal emitted before GDScript
 		// connected is destroyed, not delayed — see ixloc's heading.
 		for ((endpointId, name) in peers) {
-			emitSignal("peer_found", endpointId, name)
-			bandwidth[endpointId]?.let { emitSignal("bandwidth_changed", endpointId, it) }
+			safeEmit("peer_found", endpointId, name)
+			bandwidth[endpointId]?.let { safeEmit("bandwidth_changed", endpointId, it) }
 		}
 		// The name GDScript hands in is already unique per install (the first 8
 		// of the Hexy's id): the discovery tiebreak below compares it.
@@ -690,7 +700,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		// so probe_done reaches GDScript on the Godot/main thread like every
 		// other signal here.
 		activity?.runOnUiThread {
-			emitSignal("probe_done", endpointId, dir, bytes.toDouble(), seconds)
+			safeEmit("probe_done", endpointId, dir, bytes.toDouble(), seconds)
 		}
 	}
 
@@ -733,7 +743,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
 			if (result.status.isSuccess) {
 				peers[endpointId] = names[endpointId] ?: "?"
-				emitSignal("peer_found", endpointId, peers[endpointId])
+				safeEmit("peer_found", endpointId, peers[endpointId] ?: "")
 				// A baseline with a timestamp on it: whatever the link is at the
 				// moment it comes up, before any bulk traffic asks it to be more.
 				emitBandwidth(endpointId, "UNKNOWN")
@@ -754,7 +764,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			peers.remove(endpointId)
 			bandwidth.remove(endpointId)
 			tokens.remove(endpointId)
-			emitSignal("peer_lost", endpointId)
+			safeEmit("peer_lost", endpointId)
 		}
 	}
 
@@ -808,7 +818,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				}
 				return
 			}
-			emitSignal("event_received", endpointId, text)
+			safeEmit("event_received", endpointId, text)
 		}
 
 		override fun onPayloadTransferUpdate(endpointId: String, update: PayloadTransferUpdate) {

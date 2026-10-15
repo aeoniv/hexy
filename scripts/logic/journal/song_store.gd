@@ -7,7 +7,7 @@ extends RefCounted
 
 const DIR: String = "user://songs/"
 const MAX_BYTES: int = 20 * 1024 * 1024
-const REQUIRES: String = "ixcap/4"
+const REQUIRES: String = "ixcap/5"
 static var native: Object = null
 
 signal track_arrived(track: Dictionary)

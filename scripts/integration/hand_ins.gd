@@ -269,7 +269,7 @@ static func screen(off: bool) -> void:
 
 
 ## (pv1) THE BODY PLUGIN, HANDSHAKEN the same way: the IxBody singleton when it
-## answers ixbody/3 (IxBodyAdapter.REQUIRES), else null. Handing in the pointer
+## answers ixbody/4 (IxBodyAdapter.REQUIRES), else null. Handing in the pointer
 ## opens no camera: the front window, the look and the finder start only when a
 ## caller asks the adapter.
 static func ixbody() -> Object:

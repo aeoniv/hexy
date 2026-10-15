@@ -51,7 +51,7 @@ class FakeBody extends RefCounted:
 	signal found_box(label: String, score: float, x: float, y: float, w: float, h: float)
 	signal found_frame()
 	signal body_fault(why: String)
-	## (pv1) the finder's fault, ixbody/3.
+	## (pv1) the finder's fault, ixbody/4.
 	signal find_fault(why: String)
 
 	## EVERY METHOD NAME THAT ARRIVED, in order. The whole point of this class.
@@ -153,7 +153,7 @@ class FakeBody extends RefCounted:
 		_note("video_running")
 		return false
 
-	## (pv1) ixbody/3's finder frame feed.
+	## (pv1) ixbody/4's finder frame feed.
 	func frame_tap(_every_ms: int) -> void:
 		_note("frame_tap")
 

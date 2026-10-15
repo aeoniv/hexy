@@ -26,6 +26,7 @@ import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * THE VERSION THIS AAR ANSWERS TO. Bump the number with ANY change to the seam
@@ -42,7 +43,7 @@ import java.io.File
  * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixcap/4"
+const val PLUGIN_VERSION = "ixcap/5"
 
 /**
  * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
@@ -125,6 +126,16 @@ const val PLUGIN_VERSION = "ixcap/4"
  * the only caller that tells it is gated on an FSM gated on a thumb.
  */
 class IxCap(godot: Godot) : GodotPlugin(godot) {
+	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
+
+	/** Camera and audio picker completions may arrive after plugin teardown. */
+	private fun safeEmit(name: String, vararg args: Any) {
+		try {
+			emitSignal(name, *args)
+		} catch (e: IllegalArgumentException) {
+			if (failedSignals.add(name)) Log.w(TAG, "signal $name is not registered", e)
+		}
+	}
 
 	private companion object {
 		const val TAG = "IxCap"
@@ -174,7 +185,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 		SignalInfo("audio_picked", String::class.java, String::class.java, Long::class.javaObjectType),
 		SignalInfo("audio_pick_failed", String::class.java))
 
-	private val audioPicker = AudioPicker({ activity }) { name, args -> emitSignal(name, *args) }
+	private val audioPicker = AudioPicker({ activity }) { name, args -> safeEmit(name, *args) }
 
 	/** Only an explicit request opens the system document picker. */
 	@UsedByGodot
@@ -270,7 +281,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 		act.runOnUiThread {
 			if (request != preparation.get()) return@runOnUiThread
 			if (videoCapture != null) {
-				emitSignal("cap_ready")
+				safeEmit("cap_ready")
 				return@runOnUiThread
 			}
 			try {
@@ -335,7 +346,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 						camera?.cameraControl?.setZoomRatio(1.0f)
 						Log.i(TAG, "camera bound, $lens, 1080p$FPS," +
 							" waiting for the instant")
-						if (request == preparation.get()) emitSignal("cap_ready")
+						if (request == preparation.get()) safeEmit("cap_ready")
 					} catch (e: Exception) {
 						fault("could not open the camera: ${e.message}")
 					}
@@ -702,7 +713,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 					// class header: they differ by this handset's total deep
 					// sleep, and the chirp is on this one.
 					tFirstNs = System.nanoTime() - recorded
-					emitSignal("cap_started", outFile?.absolutePath ?: "", tFirstNs)
+					safeEmit("cap_started", outFile?.absolutePath ?: "", tFirstNs)
 				}
 				lastDurationMs = event.recordingStats.recordedDurationNanos / 1_000_000L
 			}
@@ -728,7 +739,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 				// a take loses its last second. Finalize is the callback that
 				// says the file is closed.
 				releaseCamera()
-				emitSignal("cap_done", file?.absolutePath ?: "", bytes,
+				safeEmit("cap_done", file?.absolutePath ?: "", bytes,
 					lastDurationMs, tFirstNs)
 			}
 			else -> {}
@@ -756,6 +767,6 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 
 	private fun fault(why: String) {
 		Log.w(TAG, why)
-		emitSignal("cap_fault", why)
+		safeEmit("cap_fault", why)
 	}
 }

@@ -21,6 +21,7 @@ import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 import java.util.concurrent.Executors
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.max
 
 /**
@@ -38,7 +39,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/3"
+const val PLUGIN_VERSION = "ixbody/4"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four
@@ -81,6 +82,16 @@ const val PLUGIN_VERSION = "ixbody/3"
  * would be a second place it could be wrong.
  */
 class IxBody(godot: Godot) : GodotPlugin(godot) {
+	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
+
+	/** Camera and inference callbacks can finish after Godot removes the plugin. */
+	private fun safeEmit(name: String, vararg args: Any) {
+		try {
+			emitSignal(name, *args)
+		} catch (e: IllegalArgumentException) {
+			if (failedSignals.add(name)) Log.w(TAG, "signal $name is not registered", e)
+		}
+	}
 
 	private companion object {
 		const val TAG = "IxBody"
@@ -407,7 +418,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	@UsedByGodot
 	fun start() {
 		lastSeen?.let {
-			emitSignal("face_seen", it[0].toDouble(), it[1].toDouble(),
+			safeEmit("face_seen", it[0].toDouble(), it[1].toDouble(),
 				it[2].toDouble(), it[3].toDouble())
 		}
 		if (running) return
@@ -495,14 +506,14 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	private fun ensureFinder(): IxFinder {
 		return finder ?: IxFinder(godot,
 			onBox = { name, score, x, y, w, h ->
-				emitSignal("found_box", name, score.toDouble(), x.toDouble(),
+				safeEmit("found_box", name, score.toDouble(), x.toDouble(),
 					y.toDouble(), w.toDouble(), h.toDouble())
 			},
-			onFrameEnd = { emitSignal("found_frame") },
-			onPreview = { bytes -> emitSignal("preview_frame", bytes) },
-			onOpen = { open -> emitSignal("find_lens", open) },
-			onFault = { why -> emitSignal("find_fault", why) },
-			onFrameRgb = { bytes, w, h -> emitSignal("frame_rgb", bytes, w, h) }).also { finder = it }
+			onFrameEnd = { safeEmit("found_frame") },
+			onPreview = { bytes -> safeEmit("preview_frame", bytes) },
+			onOpen = { open -> safeEmit("find_lens", open) },
+			onFault = { why -> safeEmit("find_fault", why) },
+			onFrameRgb = { bytes, w, h -> safeEmit("frame_rgb", bytes, w, h) }).also { finder = it }
 	}
 
 	/** Emit `frame_rgb` every `everyMs` while the finder runs; 0 = off. */
@@ -608,7 +619,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	@UsedByGodot
 	fun process_video(path: String) {
 		logRemovedOnce("process_video")
-		emitSignal("video_error", "removed")
+		safeEmit("video_error", "removed")
 	}
 
 	/** NO-OP since 2026-09-23; nothing is ever baking. */
@@ -625,10 +636,10 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 		val act = activity ?: return null
 		return pose ?: IxPose(act, analysisExecutor,
 			onPose = { atNs, world, norm ->
-				emitSignal("pose_seen", atNs, world, norm)
+				safeEmit("pose_seen", atNs, world, norm)
 			},
-			onHand = { side, lms -> emitSignal("hand_seen", side, lms) },
-			onFault = { why -> emitSignal("body_fault", why) }).also { pose = it }
+			onHand = { side, lms -> safeEmit("hand_seen", side, lms) },
+			onFault = { why -> safeEmit("body_fault", why) }).also { pose = it }
 	}
 
 	override fun onMainRequestPermissionsResult(
@@ -655,7 +666,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 				finder?.onPermissionDenied()
 				// A denial is a state, not a crash — and it is a state the
 				// person chose, so it is reported once and never retried.
-				emitSignal("body_fault", "camera permission denied")
+				safeEmit("body_fault", "camera permission denied")
 			}
 		}
 	}
@@ -767,7 +778,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 				// on this window, and never calls the stop that would have tidied
 				// it. So the lane is torn down before the sentence is emitted.
 				stop()
-				emitSignal("body_fault", "camera unavailable: ${t.javaClass.simpleName}")
+				safeEmit("body_fault", "camera unavailable: ${t.javaClass.simpleName}")
 			}
 		}, ContextCompat.getMainExecutor(act))
 	}
@@ -850,7 +861,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 					// already knows how to hear.
 					.setErrorListener { e ->
 						Log.w(TAG, "landmarker error", e)
-						emitSignal("body_fault",
+						safeEmit("body_fault",
 							"face graph: ${e.message ?: e.javaClass.simpleName}")
 					}
 					.build())
@@ -863,7 +874,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 			true
 		} catch (t: Throwable) {
 			Log.e(TAG, "landmarker build failed", t)
-			emitSignal("body_fault", "model missing or unloadable")
+			safeEmit("body_fault", "model missing or unloadable")
 			false
 		}
 	}
@@ -899,7 +910,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 					// side letterboxes with them and reads the pixel count off
 					// the decoded image. Sending the scaled numbers would say
 					// something true and useless.
-					emitSignal("face_frame", jpeg, bitmap.width, bitmap.height)
+					safeEmit("face_frame", jpeg, bitmap.width, bitmap.height)
 				}
 			}
 			val image: MPImage = BitmapImageBuilder(bitmap).build()
@@ -992,7 +1003,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 		val now = SystemClock.uptimeMillis()
 		if (now - lastEmitMs < EMIT_EVERY_MS) return
 		lastEmitMs = now
-		emitSignal("face_seen", conf.toDouble(), smile.toDouble(),
+		safeEmit("face_seen", conf.toDouble(), smile.toDouble(),
 			surprise.toDouble(), blink.toDouble())
 	}
 
@@ -1007,6 +1018,6 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 		if (now - lastEmitMs < EMIT_EVERY_MS) return
 		lastEmitMs = now
 		lastSeen = null
-		emitSignal("face_gone")
+		safeEmit("face_gone")
 	}
 }

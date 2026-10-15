@@ -9,7 +9,7 @@ extends SceneTree
 ##     here), and an explicit refusal with none; never a guess
 ##   - birth_set by zone: the offset of the birth's own day, kept with city and zone
 ##     on this phone only, read back after a restart; refused without rules
-##   - the ixloc adapter's tz_offset_s door (ixloc/3), and its answer on a plugin
+##   - the ixloc adapter's tz_offset_s door (ixloc/4), and its answer on a plugin
 ##     that lacks it
 ##   - the ask in the chat, end to end: date, hour, a city typed, Hexy's best match
 ##     with yes / no chips, the next match on "no", birth_set called once with the
@@ -229,7 +229,7 @@ class FakeLoc extends RefCounted:
 	signal declination_changed(deg: float)
 	signal heading_accuracy_changed(level: int)
 	signal pose_changed(pose: String, tilt_deg: float)
-	var version: String = "ixloc/3"
+	var version: String = "ixloc/4"
 	func plugin_version() -> String:
 		return version
 	func tz_offset_s(tz: String, y: int, mo: int, d: int, h: int, mi: int) -> int:
@@ -239,7 +239,7 @@ class FakeLoc extends RefCounted:
 class OldLoc extends RefCounted:
 	signal location_changed(lat: float, lon: float, acc: float)
 	func plugin_version() -> String:
-		return "ixloc/3"
+		return "ixloc/4"
 
 
 func _adapter() -> void:
