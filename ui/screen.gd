@@ -32,7 +32,7 @@ const CubeView = preload("res://ui/cube_view.gd")
 const ChatBand = preload("res://ui/chat_band.gd")
 const OutPanel = preload("res://ui/out_panel.gd")
 const Gestures = preload("res://ui/gestures.gd")
-const HitTable = preload("res://ui/hit_table.gd")
+const HIT_TABLE_PATH: String = "res://ui/hit_table.gd"
 
 ## 08 shares the scene recognizer. Its map owns taps; drags and swipes do nothing (cb1); the pinch in returns to 01.
 class SceneHost extends CubeView:
@@ -342,7 +342,8 @@ func print_hits(now: int) -> PackedStringArray:
 	var none: PackedStringArray = PackedStringArray()
 	if not OS.is_debug_build() or model == null or bool(model.call("turning", now)) or bool(cube.call("cube_moving")):
 		return none
-	var lines: PackedStringArray = HitTable.lines_of(HitTable.collect(self, _face_name()), size)
+	var hit_table: GDScript = load(HIT_TABLE_PATH)
+	var lines: PackedStringArray = hit_table.lines_of(hit_table.collect(self, _face_name()), size)
 	var h: int = hash("\n".join(lines)) if not lines.is_empty() else 0
 	if h == _hit_hash:
 		return none
