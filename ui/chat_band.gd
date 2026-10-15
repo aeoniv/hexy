@@ -36,6 +36,9 @@ var line: Dictionary = {}
 ## The card line whose field the text field is now ("" none) and that card's answer chip.
 var field_id: String = ""
 var field_label: String = ""
+## Unsent words belong to their field. Opening or folding another card
+## must not erase the chat draft (or a card's unfinished answer).
+var _drafts: Dictionary = {}
 
 var prompt: LineEdit
 var send_button: Button
@@ -144,20 +147,22 @@ func _take_field(chat: Dictionary) -> void:
 	var id: String = ""
 	var label: String = ""
 	var value: String = ""
-	for b in chat.get("bubbles", []):
+	for b in ([] if chat.get("asking_birth", false) else chat.get("bubbles", [])):
 		if b is Dictionary and (b as Dictionary).get("field") == true:
 			id = String(b.id)
 			var chips: Array = b.get("chips", [])
 			label = String(chips[0].get("label", "")) if not chips.is_empty() else ""
 			value = String(b.get("value", ""))
 	if id != field_id:
-		var had: bool = field_id != ""
+		_drafts[field_id] = {"text": prompt.text, "caret": prompt.caret_column,
+			"from": prompt.get_selection_from_column() if prompt.get_selected_text() != "" else 0,
+			"to": prompt.get_selection_to_column() if prompt.get_selected_text() != "" else 0}
 		field_id = id
 		field_label = label
-		if id != "":
-			prompt.text = value
-		elif had:
-			prompt.text = ""  # the card answered or gone: its word leaves the field
+		var draft: Dictionary = _drafts.get(id, {"text": value, "caret": value.length(), "from": 0, "to": 0})
+		prompt.text = draft.text
+		prompt.caret_column = draft.caret
+		prompt.select(draft.from, draft.to)
 		_sync_send()
 	field_label = label
 

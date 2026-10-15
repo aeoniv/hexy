@@ -14,8 +14,10 @@ func _initialize() -> void:
 	var pair: Dictionary = R.gather(pair_nodes, pair_links, "a", 0)
 	check(not pair.gathered and pair.count == 2, "two direct phones wait through the gather hold")
 	pair = R.gather(pair_nodes, pair_links, "a", R.GATHER_HOLD_MS, pair)
-	check(pair.gathered and pair.count == Spine.ROOM_MIN_MEMBERS and pair.who == ["a", "b"],
-		"two direct phones gather after the hold")
+	check(not pair.gathered and pair.count == 2 and pair.who == ["a", "b"],
+		"two direct phones remain a link after the hold")
+	check(Spine.ROOM_MIN_MEMBERS == 2 and Spine.GATHER_MIN_MEMBERS == 3,
+		"a pair shares room time while a company gathering needs three phones")
 	var alone: Dictionary = R.gather([{"id": "a", "me": true}], [], "a", 0)
 	for at in range(1, 5):
 		alone = R.gather([{"id": "a", "me": true}], [], "a", at * R.GATHER_HOLD_MS, alone)
@@ -54,8 +56,9 @@ func _initialize() -> void:
 	var relayed: Array = nodes.duplicate(true)
 	relayed[2]["direct"] = false
 	var left: Dictionary = R.gather(relayed, [["a", "b"], ["b", "c"]], "a", 2001, state)
-	check(left.gathered and left.who == ["a", "b"] and left.events.is_empty(),
-		"newly relay-only member leaves immediately without edge grace")
+	check(not left.gathered and left.who == ["a", "b"] and left.events.size() == 1
+		and left.events[0].kind == "end" and left.events[0].count == 3,
+		"a relay-only third member ends the gathering, leaving a pair link")
 	check(left.get("clock_base") == Clock.BASE and left.get("clock_id") == "a",
 		"relay removal still names this phone's engine clock")
 	state = R.gather(nodes, links, "a", 3000, state)

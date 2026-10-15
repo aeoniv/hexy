@@ -6,9 +6,19 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 const TickTime = preload("res://scripts/integration/tick_time.gd")
 const MatchRule = preload("res://scripts/logic/q6/match.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Screen = preload("res://ui/screen.gd")
+const HitTable = preload("res://ui/hit_table.gd")
 const EXPECTED_SUN: int = 3
 const EXPECTED_LINES: int = 2
 var failed: bool = false
+
+
+## Android's first keyboard height follows focus, before the IME reports it.
+class PhoneScreen extends Screen:
+	func keyboard_height() -> float:
+		if keyboard_override >= 0.0:
+			return keyboard_override
+		return size.y * 0.45 if _editing() else 0.0
 
 
 class Backend extends RefCounted:
@@ -40,6 +50,10 @@ func _chips(m: Object, now: int) -> Array:
 
 
 func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
 	var dir: String = Scratch.make("f4_match_births")
 	if dir == "":
 		quit(1)
@@ -99,8 +113,141 @@ func _initialize() -> void:
 	print("MATCH PROOF EXPECTED: sun=%d lines=%d" % [result.sun_figure_distance, result.sun_line_distance])
 	check(result.sun_figure_distance == EXPECTED_SUN and result.sun_line_distance == EXPECTED_LINES,
 		"real birth figures match expected sun and line distances")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		await _phone_entry(dir, phone)
 	Scratch.remove(dir)
 	quit(1 if failed else 0)
+
+
+## The printed centres go through the viewport, including the raw touch
+## and its emulated mouse. Calling Button.pressed misses the phone failure.
+func _pointer(viewport: SubViewport, at: Vector2, down: bool) -> void:
+	var touch := InputEventScreenTouch.new()
+	touch.position = at
+	touch.pressed = down
+	viewport.push_input(touch, true)
+	var mouse := InputEventMouseButton.new()
+	mouse.position = at
+	mouse.global_position = at
+	mouse.button_index = MOUSE_BUTTON_LEFT
+	mouse.button_mask = MOUSE_BUTTON_MASK_LEFT if down else 0
+	mouse.pressed = down
+	viewport.push_input(mouse, true)
+
+
+func _centre(s: Control, handle: String) -> Vector2:
+	var lines: PackedStringArray = HitTable.lines_of(HitTable.collect(s, s._face_name()), s.size)
+	check(s._hit_hash == hash("\n".join(lines)), "the last printed table matches the current layout")
+	for line in lines:
+		var words: PackedStringArray = line.split(" ")
+		if words[3] == handle:
+			return Vector2(float(words[4]), float(words[5])) * s.size
+	check(false, "missing printed handle " + handle)
+	return Vector2.ZERO
+
+
+func _tap(viewport: SubViewport, s: Control, handle: String) -> void:
+	var at: Vector2 = _centre(s, handle)
+	_pointer(viewport, at, true)
+	_pointer(viewport, at, false)
+
+
+func _phone_entry(dir: String, phone: Vector2) -> void:
+	var backend = Backend.new(dir.path_join("phone_%d.json" % int(phone.x)))
+	var m = Model.new()
+	m.ring = backend
+	m.update({"birth": null, "voice_available": true, "mesh": {"state": "on"},
+		"peers": [{"id": "peer", "name": "other", "direct": true, "linked": true, "hops": 1, "band": "here", "bearing": 90.0}]}, Clock.now_ms())
+	var viewport := SubViewport.new()
+	viewport.size = Vector2i(phone)
+	root.add_child(viewport)
+	var s := PhoneScreen.new()
+	viewport.add_child(s)
+	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
+	s.size = phone
+	if phone.x == 1080:
+		s.dp_override = 2.8125
+		s.safe_override = Rect2(0, 64, phone.x, phone.y - 64)
+	s.bind(m)
+	var drawn: Array[String] = []
+	s.chat.room.bubble_drawn.connect(func(line: String): drawn.append(line))
+	await process_frame
+	_tap(viewport, s, "blip_peer")
+	_tap(viewport, s, "card_match")
+	_tap(viewport, s, "chip_ask_birth")
+	check(m.birth_ask.step == "date" and m.chat_open, "printed peer, match and birth chips start the local ask")
+	var at: Vector2 = _centre(s, "chat_field")
+	_pointer(viewport, at, true)
+	await process_frame
+	check(s.chat.prompt.has_focus() and s.chat.prompt.get_global_rect().has_point(at), "focus keeps the field under the held finger")
+	_pointer(viewport, at, false)
+	await process_frame
+	await process_frame
+	check(m.chat_open and s.chat.prompt.has_focus(), "release keeps history raised and the keyboard field focused")
+	check(Connect.selected(m) == "peer", "the peer card stays open beneath the birth ask")
+	# Every keyboard layout publishes its new send centre. Keep the peer card
+	# open below the raised and collapsed history, as on m591.
+	for raised in [true, false]:
+		for kb in [0.0, phone.y * 0.45, phone.y * 0.377]:
+			m.chat_open = raised
+			s.keyboard_override = kb
+			s.refresh()
+			if phone.x == 1080:
+				var centre: Vector2 = _centre(s, "chat_send") / phone
+				check(is_equal_approx(centre.x, 0.908) and is_equal_approx(centre.y, 0.967 - kb / phone.y),
+					"A22 reproduces the printed 0.967, 0.517 and 0.590 send centres")
+			for pair in [["1990-01-01", "hour"], ["12:00", "place"], ["São Paulo", "confirm"]]:
+				if pair[0] == "1990-01-01":
+					m.birth_ask.start()
+					m.tick["together_chat"] = {"since_ms": Clock.now_ms()}
+				var before: int = m.logged.size()
+				_tap(viewport, s, "chat_field")
+				for i in String(pair[0]).length():
+					var key := InputEventKey.new()
+					key.unicode = String(pair[0]).unicode_at(i)
+					key.pressed = true
+					viewport.push_input(key, true)
+				await process_frame
+				check(s.chat.prompt.text == pair[0] and s.chat.send_lit(), "typed keys stay in the focused field and light send")
+				drawn.clear()
+				_tap(viewport, s, "chat_send")
+				await process_frame
+				check(m.birth_ask.step == pair[1] and m.chat_view().bubbles.any(func(row): return row.side == "me" and row.text == pair[0]),
+					"%s raised=%s keyboard=%d: printed send answers %s" % [phone, raised, kb, pair[0]])
+				check(m.logged.size() == before and s.chat.prompt.text == "", "field and send taps never reach the cube's raise handle")
+				check(drawn.has("hexy drawn: bubble right " + pair[0]), "the submitted answer draws on the screen")
+			m.chip_pressed(Model.BIRTH_YES_CHIP, Clock.now_ms())
+			s.refresh()
+			check(m.chat_view().bubbles.any(func(row): return row.text.begins_with("Kept on this phone: 1990-01-01, 12:00,") and row.text.ends_with("UTC-02:00.")),
+				"São Paulo is kept with its historical UTC-02:00 offset")
+			check(Connect.selected(m) == "peer", "send leaves the underlying peer card open")
+	check(not backend.calls.any(func(c): return c[0] == "together_chat" or c[0] == "prompt"), "all birth answers stay local when peer chat reopens")
+	s.chat.prompt.text = "unfinished words"
+	s.chat.prompt.text_changed.emit(s.chat.prompt.text)
+	s.chat.prompt.caret_column = 4
+	s.chat.prompt.select(2, 5)
+	s.gesture("raise", null)
+	s.gesture("gear", null)
+	s.gesture("gear", null)
+	check(s.chat.prompt.text == "unfinished words" and s.chat.prompt.caret_column == 4,
+		"other handles keep the unsent text and caret")
+	check(m.logged.any(func(line): return line.begins_with("no card"))
+		and not m.chat_view().bubbles.any(func(row): return row.text.begins_with("no card")), "a missing card is logged and never shown as a bubble")
+	# A card borrowing the shared field stores each draft separately. The
+	# birth ask takes the plain field back even while that card remains.
+	var card: Dictionary = {"bubbles": [{"id": "test_name", "field": true, "value": "", "chips": [{"label": "save"}]}]}
+	s.chat._take_field(card)
+	s.chat.prompt.text = "unfinished name"
+	s.chat._take_field({"bubbles": []})
+	check(s.chat.prompt.text == "unfinished words" and s.chat.prompt.get_selection_from_column() == 2
+		and s.chat.prompt.get_selection_to_column() == 5, "closing a word card restores the chat draft and selection")
+	s.chat._take_field(card)
+	check(s.chat.prompt.text == "unfinished name", "reopening a word card restores its unfinished answer")
+	card["asking_birth"] = true
+	s.chat._take_field(card)
+	check(s.chat.field_id == "" and s.chat.prompt.text == "unfinished words", "a pending birth ask owns the shared field")
+	s.free()
+	viewport.free()
 
 
 func check(ok: bool, label: String) -> void:

@@ -272,7 +272,7 @@ func _match_marks(at: Vector2, value: Variant) -> void:
 		var figure_count: int = clampi(int(result.get("sun_figure_distance", 0)), 0, 6)
 		for edge in range(figure_count):
 			line(pts[edge], pts[(edge + 1) % 6], MARK, px(Style.STRUT))
-		text(Rect2(at + Vector2(-px(25.0), -px(10.0)), Vector2(px(50.0), px(16.0))), "%d / %d" % [figure_count, int(result.sun_line_distance)], int(px(10.0)), MARK, true)
+		text(Rect2(at + Vector2(-px(25.0), -px(10.0)), Vector2(px(50.0), px(16.0))), "%d / %d" % [figure_count, int(result.sun_line_distance)], Style.type_px(Style.TINY, u), MARK, true)
 		var line_count: int = clampi(int(result.get("sun_line_distance", 0)), 0, 5)
 		for n in range(line_count):
 			circle(at + Vector2((float(n) - 2.0) * px(5.0), -px(29.0)), px(1.8), MARK, true)

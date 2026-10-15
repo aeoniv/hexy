@@ -83,8 +83,10 @@ const DOOR_RHYTHM: String = "rhythm"
 const DOOR_SONG: String = "song"
 const DOOR_SHOT: String = "shot"
 const TOGETHER: PackedStringArray = ["rhythm", "song", "shot"]
-## A room needs two direct phones to share time or gather.
+## Two direct phones are enough to share time in a room.
 const ROOM_MIN_MEMBERS: int = 2
+## A company gathering still needs three phones; a pair alone is a link.
+const GATHER_MIN_MEMBERS: int = 3
 ## Hardware ports behind the unchanged pattern honeycomb, distinct from activity doors.
 const PATTERN_PORTS: PackedStringArray = ["chat", "audio", "vision", "movement", "payment", "people"]
 const PATTERN_SOURCE: Dictionary = {"chat": "prompt", "audio": "sound", "vision": "sight", "movement": "body", "payment": "", "people": "people"}
