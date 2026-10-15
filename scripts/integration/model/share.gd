@@ -1,6 +1,5 @@
 extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
-const Comb = preload("res://scripts/integration/model/comb.gd")
 ## 06 SHARE, what this phone holds and gives: the view (the balance, the web of
 ## the newest entries, the six kinds, the Hexys that can receive, the transfers,
 ## the exchange of a skill for one coin), the taps and the Keep / Send cards of
@@ -35,7 +34,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "door", "door_addon"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -225,29 +224,18 @@ static func view(m: Object) -> Dictionary:
 		"wallet": w, "coins": coins(w["balance"]) if w != null else null, "web": (w["entries"] if w != null else []),
 		"kinds": kinds(m, not recipients.is_empty()), "nodes": recipients, "chosen": String(_state(m).get("kind", "")),
 		"transfers": transfers(m), "skill_exchange": x if not x.is_empty() else null}
-	# (sh1) The six doors around the wallet: mine = an add-on behind the door is on
-	# here; theirs = a Hexy near offers an add-on behind it (addon_host offer). A
-	# door is agreed when both halves are on (the agree handshake is new: addon_share
-	# has no agree message yet, so "theirs" reads the offers).
-	var doors: Array = []
-	for d in Comb.PORTS:
-		var c: Dictionary = Comb.door_cell(m, d)
-		var theirs: bool = false
-		for a in (m.tick.get("addons", []) if m.tick.get("addons") is Array else []):
-			if a is Dictionary and bool(a.get("offer", false)) and String(a.get("source", "")) == String(Comb.PORT_SOURCE[d]):
-				theirs = true
-		c["mine"] = bool(c["lit"])
-		c["theirs"] = theirs
-		# (sh2) The add-ons behind the door, one row each: on here, or offered by a Hexy near (its hash asks for it).
-		var rows: Array = []
-		for a in Comb._addons_of(m, String(Comb.PORT_SOURCE[d])):
-			rows.append({"id": String(a.get("id", "")), "on": bool(a.get("on", false)), "offer": bool(a.get("offer", false)),
-				"hash": String(a.get("hash", "")), "peer": String(a.get("peer", ""))})
-		c["rows"] = rows
-		c["agreed"] = c["mine"] and theirs
-		doors.append(c)
-	out["doors"] = doors
-	out["door_open"] = int(_state(m).get("door", -1))
+	var selected: String = String(_state(m).get("peer", ""))
+	var selected_linked: bool = recipients.any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
+	out["selected_peer"] = selected if selected_linked else ""
+	var acts: Array = []
+	for key: String in Spine.DOOR_KEYS:
+		if String(Spine.DOORS[key]["face"]) == "share":
+			acts.append({"name": key, "why": Connect.together_reason(m, key, selected_linked) if key != Spine.DOOR_PAY else "not built"})
+	out["activity_doors"] = acts
+	out["rhythm_offer"] = Connect.together(m).get("offer")
+	var rhythm: bool = Connect.together(m).get("kind") == Spine.DOOR_RHYTHM
+	out["rhythm_count"] = Connect.together(m).get("count") if rhythm else null
+	out["rhythm_buzz"] = bool(Connect.together(m).get("buzz", false)) if rhythm else false
 	# The board: my figure and where its moving lines take it (the tick's judgement).
 	out["figure"] = int(m.tick["X"]) if m.tick.get("X") is int else null
 	out["becoming"] = int(m.tick["becoming"]) if m.tick.get("becoming") is int else null
@@ -300,16 +288,19 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
-		"door":
-			# (sh1) a door cell opens its frame; the centre of the frame closes it
-			_put(m, "door", int(a.get("i", -1)))
-		"door_addon":
-			# (sh2) An add-on a linked Hexy offers behind the open door: the tap asks for it over the add-on share
-			# (the same request Live's honeycomb makes). One a Hexy does not offer says its state.
-			if bool(a.get("offer", false)) and String(a.get("hash", "")) != "":
-				m.act("addon_request", {"hash": String(a["hash"])})
+		"activity_door":
+			var act: String = String(a.get("act", ""))
+			var selected: String = String(_state(m).get("peer", ""))
+			var linked: bool = nodes(m.tick.get("peers")).any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
+			var why: String = Connect.together_reason(m, act, linked) if act != Spine.DOOR_PAY else "not built"
+			if why != "":
+				m.say(why, now_ms)
 			else:
-				m.say("%s: %s" % [String(a.get("id", "")), "on" if bool(a.get("on", false)) else "off"], now_ms)
+				m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
+		"join_offer":
+			var offer: Variant = Connect.together(m).get("offer")
+			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+				m._do(Spine.ACT_ACT_JOIN, {"by": String(offer["by"])}, "", now_ms)
 		"pick":
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))
@@ -335,15 +326,18 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if p.is_empty() or p.get("direct") != true:
 				_put(m, "pending", "")
 				m.say("not linked directly", now_ms)
-			elif kind == "":
-				m.say("choose what to share", now_ms)
-			elif kind_reason(m, kind, true) != "":
-				_put(m, "pending", "")
-				m.say(kind_reason(m, kind, true), now_ms)
 			elif p.get("linked") != true:
 				_put(m, "pending", "")
 				m.say("not linked yet", now_ms)
+			elif kind == "":
+				_put(m, "peer", id)
+				m.say("%s selected; choose an act" % name, now_ms)
+			elif kind_reason(m, kind, true) != "":
+				_put(m, "peer", id)
+				_put(m, "pending", "")
+				m.say(kind_reason(m, kind, true), now_ms)
 			else:
+				_put(m, "peer", id)
 				var key: String = "%s:%s" % [kind, id]
 				var item: String = m._record_name(m.picked)
 				m.to_peer = name

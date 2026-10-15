@@ -1,0 +1,42 @@
+{
+  "name": "Share rhythm between A22 and Fold",
+  "note": "Both phones start at home with each other linked; Fold has not previously accepted A22 as an act ally, so it gets a join offer. A22 needs a measured walking cadence of 30 to 120 steps per minute when rhythm starts. Swipe left from home to Reflect, then right to Share. Run before either phone has minted line 6 today; the existing wallet permits one coin per line per local day. Compare the two rhythm_start instants in the logs.",
+  "steps": [
+    {"name": "a22 turns toward Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "a22 reaches Reflect", "on": "a22", "do": ["wait", 1]},
+    {"name": "a22 turns to Share", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "fold turns toward Share", "on": "fold4", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "fold reaches Reflect", "on": "fold4", "do": ["wait", 1]},
+    {"name": "fold turns to Share", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "the pair clock settles", "on": "a22", "do": ["wait", 5]},
+    {"name": "a22 picks the linked Fold", "on": "a22", "do": ["tap_hit_prefix", "share", "to_"], "shots": true},
+    {"name": "a22 touches rhythm", "on": "a22", "do": ["tap_hit", "share", "door_rhythm"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: rhythm_offer [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: rhythm_offer [a-f0-9]{8} heard", "within_s": 5}
+      ]},
+    {"name": "Fold reads and joins the offer", "on": "fold4", "do": ["tap_hit", "share", "join_offer"], "shots": true,
+      "expect": [
+        {"on": "fold4", "regex": "hexy proof: rhythm_join [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: rhythm_join [a-f0-9]{8} heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: rhythm_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: rhythm_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 5},
+        {"on": "a22", "regex": "hexy drawn: rhythm countdown [1-5]", "within_s": 5},
+        {"on": "fold4", "regex": "hexy drawn: rhythm countdown [1-5]", "within_s": 5}
+      ]},
+    {"name": "both phones reach the room beat", "on": "a22", "do": ["wait", 6], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: rhythm_buzz [a-f0-9]{8} at=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 7},
+        {"on": "fold4", "regex": "hexy proof: rhythm_buzz [a-f0-9]{8} at=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 7},
+        {"on": "a22", "regex": "hexy drawn: rhythm buzz", "within_s": 7},
+        {"on": "fold4", "regex": "hexy drawn: rhythm buzz", "within_s": 7}
+      ]},
+    {"name": "both phones finish the rhythm", "on": "a22", "do": ["wait", 21], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: rhythm_report [a-f0-9]{8} on_beat=(true|false) judged=[0-9]+", "within_s": 25},
+        {"on": "fold4", "regex": "hexy proof: rhythm_report [a-f0-9]{8} on_beat=(true|false) judged=[0-9]+", "within_s": 25},
+        {"on": "a22", "regex": "hexy proof: coin_mint [a-f0-9]{8} act=rhythm balance=[0-9]+", "within_s": 25},
+        {"on": "fold4", "regex": "hexy proof: coin_mint [a-f0-9]{8} act=rhythm balance=[0-9]+", "within_s": 25}
+      ]}
+  ]
+}

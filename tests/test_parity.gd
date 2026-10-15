@@ -180,6 +180,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_wiring_download.gd",
 	"res://tests/integration/test_wiring_time.gd",
 	"res://tests/integration/test_together_wire.gd",
+	"res://tests/integration/test_rhythm_pair.gd",
 	"res://tests/integration/test_song_wire.gd",
 	# (ws3) the shot together wired, and the mesh's room-clock readings
 	"res://tests/integration/test_shot_wire.gd",

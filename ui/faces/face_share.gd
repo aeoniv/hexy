@@ -19,10 +19,12 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##                 while pending, solid when arrived, dashed and dimmed when
 ##                 lost or refused; a hexagon from the node that waits for me
 ##                 is hollow (touch: Keep / Refuse in the chat)
+##   doors         pay, rhythm, song, shot around the wallet; a linked Hexy
+##                 is picked on its node before a door is touched
+##   rhythm        an offered act puts Join at the centre; a joined act draws
+##                 its countdown and a mark on a successful buzz
 ##   exchange      a skill asked of a Hexy for one coin: its hexagon walks from
-##                 the node to the centre by its step (confirm, receive, staged,
-##                 restore, done); it waits for my touch (confirm / refuse) or
-##                 failed (retry) in a shell like 05's
+##                 the node to the centre by its step
 ## Nothing is paid or received on it that the wallet does not hold. The only
 ## words are the six kinds, the shell's handles and the exact coin count.
 
@@ -39,6 +41,7 @@ const WEB_RADII: Array[float] = [17.0, 29.0, 42.0, 56.0, 71.0]
 const NODE_UNITS: float = 88.0
 const KIND_INSET: float = 38.0
 const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
+var _rhythm_drawn: String = ""
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
@@ -100,6 +103,14 @@ func build(v: Dictionary) -> void:
 				{"do": "to", "id": String(nodes[i]["id"]), "name": String(nodes[i]["name"]), "linked": bool(nodes[i]["linked"])})
 	# The balance: one hexagon per coin, or the empty cell.
 	_doors(v, modal)
+	var count: Variant = v.get("rhythm_count")
+	var mark: String = "buzz" if bool(v.get("rhythm_buzz", false)) else ("countdown %d" % int(count) if count is int else "")
+	if mark != "":
+		var at: Vector2 = c + Vector2(0.0, side() * 0.36)
+		label(at, "buzz" if mark == "buzz" else str(count), Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		if mark != _rhythm_drawn:
+			print("hexy drawn: rhythm " + mark)
+	_rhythm_drawn = mark
 	# The six kinds, each with its count above it.
 	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
 	for i in range(kinds.size()):
@@ -198,17 +209,18 @@ func _board(v: Dictionary) -> void:
 		arc(c, side() / 2.0 * (BOARD_IN - 0.03), a0, a1, Style.AMBER, px(Style.LINE_W))
 
 
-## (sh1) The six doors in one 7-cell honeycomb (ui/hex_grid.gd) around the
-## wallet cell: each door's add-on state dot and its two half-rings, mine
-## (amber, left) and theirs (cyan, right); agreed when both are on. The wallet
-## cell holds the coin count (a reading), dashed while the wallet is absent.
+## Share's act doors in the honeycomb around the wallet. The wallet cell holds
+## the coin count (a reading), dashed while the wallet is absent.
 func _doors(v: Dictionary, modal: bool) -> void:
 	var c: Vector2 = _ctr()
-	if int(v.get("door_open", -1)) >= 0:
-		_door_frame(v)
-		return
 	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
-	var doors: Array = v.get("doors", []) if v.get("doors") is Array else []
+	var offer: Variant = v.get("rhythm_offer")
+	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+		poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.2))
+		label(c, "join rhythm", Style.type_px(Style.SMALL, u), Kit.INK, true)
+		hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "join_offer"})
+		return
+	var doors: Array = v.get("activity_doors", []) if v.get("activity_doors") is Array else []
 	for cell: Dictionary in HexGrid.cells(1, s):
 		var at: Vector2 = c + Vector2(cell["at"])
 		var pts: PackedVector2Array = HexGrid.hexagon(at, s)
@@ -226,47 +238,9 @@ func _doors(v: Dictionary, modal: bool) -> void:
 			poly(pts, Style.NONE, Color(STROKE, 0.4), px(0.7))
 			continue
 		var d: Dictionary = doors[i]
-		var agreed: bool = bool(d.get("agreed", false))
-		poly(pts, Color(Kit.ACCENT, 0.16) if agreed else Style.NONE, Kit.ACCENT if agreed else Color(STROKE, 0.6), px(1.0 if agreed else 0.7))
-		var hr: float = s * 0.62
-		arc(at, hr, PI * 0.5, PI * 1.5, Color(Style.BRIGHT, 1.0 if bool(d.get("mine", false)) else 0.25), px(Style.LINE_W))
-		arc(at, hr, -PI * 0.5, PI * 0.5, Color(Style.LINE, 1.0 if bool(d.get("theirs", false)) else 0.25), px(Style.LINE_W))
+		var ready: bool = String(d.get("why", "")) == ""
+		poly(pts, Color(Kit.ACCENT, 0.16) if ready else Style.NONE, Kit.ACCENT if ready else Color(STROKE, 0.6), px(1.0 if ready else 0.7))
 		var fs: int = Style.type_px(Style.SMALL, u)
-		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if agreed or bool(d.get("mine", false)) else Kit.MUTED, true)
-		var has_addon: bool = not (d.get("addons", []) as Array).is_empty()
-		circle(at + Vector2(0, s * 0.45), px(2.0), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)), px(0.6), 0.0 if has_addon else px(1.5), px(1.5))
+		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if ready else Kit.MUTED, true)
 		if not modal:
-			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "door", "i": i})
-
-
-## (sh1, S-open) A door opened: the door at the centre, its two halves large
-## (mine amber left, theirs cyan right), the add-ons behind it as dots on a
-## ring with their ids (the code's names), each lit when on; the centre closes.
-func _door_frame(v: Dictionary) -> void:
-	var c: Vector2 = _ctr()
-	var R: float = side() / 2.0 * 0.62
-	var doors: Array = v.get("doors", [])
-	var i: int = int(v["door_open"])
-	if i >= doors.size():
-		return
-	var d: Dictionary = doors[i]
-	var s: float = R * 0.42
-	poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16) if bool(d.get("agreed", false)) else Style.NONE, Kit.GOLD, px(1.2))
-	var fs: int = Style.type_px(Style.SMALL, u)
-	label(c + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK, true)
-	hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "door", "i": -1})
-	arc(c, R * 0.7, PI * 0.5, PI * 1.5, Color(Style.BRIGHT, 1.0 if bool(d.get("mine", false)) else 0.25), px(Style.STRUT))
-	arc(c, R * 0.7, -PI * 0.5, PI * 0.5, Color(Style.LINE, 1.0 if bool(d.get("theirs", false)) else 0.25), px(Style.STRUT))
-	var ids: Array = d.get("addons", [])
-	var rows: Array = d.get("rows", []) if d.get("rows") is Array else []
-	for k in range(ids.size()):
-		var a: float = -PI / 2.0 + TAU * float(k) / float(maxi(1, ids.size()))
-		var p: Vector2 = c + Vector2(cos(a), sin(a)) * R
-		var row: Dictionary = rows[k] if k < rows.size() and rows[k] is Dictionary else {}
-		var offered: bool = bool(row.get("offer", false))
-		# (sh2) A dot is a handle: an offered add-on is a hollow ring that asks for it; the others say their state.
-		circle(p, px(3.0 if not offered else 4.5), Kit.EMERALD if bool(d.get("lit", false)) else Kit.MUTED, bool(d.get("lit", false)) and not offered, px(0.8))
-		label(p + Vector2(0, px(12.0)), String(ids[k]), Style.type_px(Style.SMALL, u), Kit.MUTED, true)
-		if not row.is_empty():
-			hit(Rect2(p - Vector2.ONE * px(10.0), Vector2.ONE * px(20.0)), {"do": "door_addon", "id": String(row["id"]), "on": bool(row["on"]),
-				"offer": offered, "hash": String(row["hash"])})
+			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "activity_door", "act": String(d["name"])})

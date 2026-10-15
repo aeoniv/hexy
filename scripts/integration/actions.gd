@@ -1152,7 +1152,17 @@ func _valid_feed(act: Dictionary) -> bool:
 		4: return name == "night" and String(act.get("addon", "")) == "body"
 		5: return name == "heading" and String(act.get("addon", "")) == "body"
 		# (wire-a)
-		6: return _company_feed_valid(act)
+		6:
+			if name == "together rhythm" and String(act.get("source", "")) == "mesh" and String(act.get("addon", "")) == "people":
+				var evidence: Variant = act.get("evidence")
+				if not (evidence is Dictionary):
+					return false
+				var proof: Dictionary = evidence as Dictionary
+				var roster: Variant = proof.get("roster")
+				var result: Variant = proof.get("result")
+				return String(proof.get("act", "")) != "" and roster is Array and (roster as Array).size() >= Spine.ROOM_MIN_MEMBERS \
+					and result is Dictionary and not (result as Dictionary).is_empty()
+			return _company_feed_valid(act)
 		# (wire-a end)
 	return false # Social confirmations arrive in B6/B10/B11.
 
@@ -2227,6 +2237,15 @@ func _mint_feed(receipt: Dictionary) -> void:
 		_wallet_pending.erase(cid)
 	elif bool(wallet.mint(receipt, day).get("ok", false)):
 		_wallet_pending.erase(cid)
+		if String(receipt.get("act", "")) == "together rhythm" or String((receipt.get("feed", {}) as Dictionary).get("act", "")) == "together rhythm":
+			var evidence: Dictionary = receipt.get("evidence", {}) if receipt.get("evidence") is Dictionary else {}
+			var peers: Array = evidence.get("roster", []) if evidence.get("roster") is Array else []
+			var peer: String = ""
+			for id: Variant in peers:
+				if String(id) != wallet.me:
+					peer = String(id)
+					break
+			ProofScript.say("coin_mint", peer, "act=rhythm balance=%d" % wallet.balance(wallet.me))
 	else:
 		_wallet_pending[cid] = receipt.duplicate(true)
 

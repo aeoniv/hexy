@@ -47,7 +47,11 @@ static func handle_id(a: Dictionary) -> String:
 			return "rf_" + token(String(a.get("kind", "")) + ("_" + tail if tail != "" else ""))
 		"to":
 			return "to_" + token(String(a.get("id", "")).substr(0, PEER_CHARS))
-		"addon", "door_addon":
+		"activity_door":
+			return "door_" + token(String(a.get("act", "")))
+		"join_offer":
+			return "join_offer"
+		"addon":
 			return d + "_" + token(String(a.get("name", a.get("id", ""))))
 	for k in ["i", "n", "k", "kind", "act", "key", "sense", "row", "id", "name"]:
 		if a.has(k) and not (a[k] is Dictionary) and not (a[k] is Array):

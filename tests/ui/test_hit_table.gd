@@ -21,6 +21,9 @@ func _initialize() -> void:
 
 func _run() -> void:
 	m.ring = Fakes.FakeBackend.new()
+	check(HitTable.handle_id({"do": "to", "id": "abcdef0123456789"}) == "to_abcdef01"
+		and HitTable.handle_id({"do": "activity_door", "act": "rhythm"}) == "door_rhythm"
+		and HitTable.handle_id({"do": "join_offer"}) == "join_offer", "Share rhythm has stable phone handles")
 	m.update(Fakes.nothing(), Clock.now_ms())
 	s = Screen.new()
 	root.add_child(s)
@@ -94,6 +97,37 @@ func _run() -> void:
 	m.face_tap({"do": "peer_close"}, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(s._hit_hash != before and not _handles().has("card_close"), "closing a card removes its cells")
+	m.go(6, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"),
+			"Share %s publishes peer and rhythm door" % str(phone))
+		_centres("Share doors %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
+	tk["together"] = {"phase": "offered", "kind": "rhythm", "by": peer_id, "count": null, "go": false,
+		"roster": [], "offer": {"by": peer_id, "kind": "rhythm", "act": "a1", "at": 105000}, "results": {}, "why": null}
+	m.update(tk, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var share_handles: Array = _handles()
+		for wanted: String in ["to_" + peer_id.substr(0, 8), "join_offer"]:
+			check(share_handles.has(wanted), "Share %s publishes %s" % [str(phone), wanted])
+		_centres("Share %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
+	m.go(5, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
 	m.open_chat(Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(Array(_lines()).all(func(l): return l.split(" ")[2] == "any"), "raised chat hides all face handles")

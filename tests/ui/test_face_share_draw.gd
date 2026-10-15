@@ -4,8 +4,7 @@ const Style = preload("res://ui/style.gd")
 ## 232 px (412 x 840, u 1) and 180 px (360 x 740, u .874), plus the old host's larger square.
 ## The face is built from the model's own view (the tick shapes of reports/wire-a.md), and a state is
 ## reached the way a person reaches it: through the face's hits and the tap ids (hit_at -> face_tap).
-##   (sh1)     the six doors on a 7-cell honeycomb about the wallet cell (its count a reading), each door
-##             with its add-on dot and two half-rings (mine amber, theirs cyan; agreed when both are on);
+##   doors     pay, rhythm, song and shot around the wallet cell;
 ##             the 64 board around as plain ticks, every 8th gold; the kinds are pieces (circles) on the
 ##             board, one changing line from my figure; a move = the arc from my figure to its becoming
 ##   kinds     solid, outlined, dim; the chosen kind glows
@@ -229,27 +228,23 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	var m = _model({"wallet": _wallet(0), "records": [], "peers": [], "events": []})
 	var f = _face(m, side, u, tag)
 	var cells: Array = _items(f, "poly").filter(func(it): return it["pts"].size() == 6)
-	check(cells.size() == 7, "[%s] the six doors and the wallet: one 7-cell honeycomb (%d)" % [tag, cells.size()])
+	check(cells.size() == 7, "[%s] the Share doors and wallet use one 7-cell honeycomb (%d)" % [tag, cells.size()])
 	var centre_cell: Array = cells.filter(func(it): return _near(_bbox(it).get_center(), c, 0.05))
 	check(centre_cell.size() == 1, "[%s] the wallet cell at the centre" % tag)
 	var words: Array = _words(f)
-	check(words.slice(0, 1) == ["0"] and words.slice(1) == ["chat", "audio", "vision", "movement", "payment", "people"], "[%s] the words are the coin count and the six doors (%s)" % [tag, str(words)])
+	check(words.slice(0, 1) == ["0"] and words.slice(1) == ["pay", "rhythm", "song", "shot"], "[%s] the words are the coin count and Share doors (%s)" % [tag, str(words)])
 	var ticks: Array = _items(f, "line").filter(func(it): return (it["b"] as Vector2).distance_to(c) > side / 2.0 * 0.91)
 	check(ticks.size() == 64 and ticks.filter(func(it): return _same_rgb(it["color"], Kit.GOLD)).size() == 8, "[%s] the board: 64 plain ticks, every 8th gold, no glyphs" % tag)
 	var placed: bool = true
 	for i in range(6):
 		placed = placed and f.hit_at(f.kind_at(i)) == {"do": "pick", "kind": KINDS[i]}
-	check(placed and f.hits.size() == 12, "[%s] six kinds as pieces on the board and six door cells, each a handle" % tag)
+	check(placed and f.hits.size() == 10, "[%s] six kinds and four Share doors are handles" % tag)
 	var m0 = _model({"X": null, "wallet": _wallet(0)})
 	var f0 = _face(m0, side, u, tag)
 	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
 	_f_now = f
-	var door_hit: Array = f.hits.filter(func(h): return h.action.do == "door" and int(h.action.i) == 1)
-	if not door_hit.is_empty():
-		m.face_tap(door_hit[0].action, 5)
-		f.show_view(m.face_view(6), u)
-	check(not door_hit.is_empty() and m.face_view(6)["door_open"] == 1 and _words(f).has("audio") and f.hit_at(c) == {"do": "door", "i": -1}, "[%s] a door cell opens its frame; its centre closes it" % tag)
-	m.face_tap({"do": "door", "i": -1}, 6)
+	var door_hit: Array = f.hits.filter(func(h): return h.action == {"do": "activity_door", "act": "rhythm"})
+	check(door_hit.size() == 1, "[%s] rhythm has one Share door handle" % tag)
 	_f_now = f
 	check(_items(f, "rect").is_empty(), "[%s] no rectangles" % tag)
 	var m2 = _model({"wallet": null})
@@ -267,7 +262,7 @@ func _coins(side: float, u: float, tag: String) -> void:
 		check(printed.size() == 1, "[%s] %d coins: the exact count read in the wallet cell" % [tag, n])
 
 
-## (sh1) The doors' halves and the board's move.
+## Share's acts keep add-ons on Live; the board's move remains a reading.
 func _web(side: float, u: float, tag: String) -> void:
 	var addons: Array = [{"id": "ixvoice", "source": "sound", "on": true, "missing": [], "why": null},
 		{"id": "ixvoice", "source": "sound", "on": false, "offer": true, "missing": [], "why": null},
@@ -275,29 +270,24 @@ func _web(side: float, u: float, tag: String) -> void:
 	var rec := Rec.new()
 	var m = _model({"wallet": _wallet(2), "addons": addons, "X": 9, "becoming": 13}, rec)
 	var v: Dictionary = m.face_view(6)
-	var doors: Array = v["doors"]
-	check(doors[1]["mine"] and doors[1]["theirs"] and doors[1]["agreed"] and doors[1]["addons"].has("ixvoice"), "[%s] audio: mine on, theirs offered: agreed; its add-on read from the tick" % tag)
-	check(doors[2]["mine"] and not doors[2]["theirs"] and not doors[2]["agreed"], "[%s] vision: mine only, not agreed" % tag)
+	check(not v.has("doors") and (v["activity_doors"] as Array).map(func(d): return d["name"]) == ["pay", "rhythm", "song", "shot"],
+		"[%s] Share shows only its own act doors" % tag)
 	var f = _face(m, side, u, tag)
-	var amber: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.BRIGHT) and it["color"].a > 0.9)
-	var cyan: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.LINE) and it["color"].a > 0.9)
-	var mine_n: int = doors.filter(func(d): return d["mine"]).size()
-	var theirs_n: int = doors.filter(func(d): return d["theirs"]).size()
-	check(mine_n >= 2 and theirs_n == 1 and amber.size() == mine_n and cyan.size() == theirs_n, "[%s] one bright half per door on: mine %d, theirs %d" % [tag, mine_n, theirs_n])
+	check(f.hits.filter(func(h): return h.action.do == "door_addon").is_empty(), "[%s] Share offers no add-on handle" % tag)
 	var moves: Array = _items(f, "arc").filter(func(it): return _same_rgb(it["color"], Style.AMBER))
 	check(moves.size() == 1, "[%s] a move: the gold arc from my figure to its becoming on the board" % tag)
-	# (sh2) Behind the open door each add-on dot is a handle; the offered one asks for it, the one held says its state.
-	addons[1]["hash"] = "h1"
-	m.tick["addons"] = addons
-	m.face_tap({"do": "door", "i": 1}, 5)
+	m.tick["together"] = {"phase": "offered", "kind": "rhythm", "offer": {"by": "p1", "kind": "rhythm", "act": "a1", "at": 105000}}
 	f.show_view(m.face_view(6), u)
 	_f_now = f
-	var dots: Array = f.hits.filter(func(h): return h.action.do == "door_addon")
-	check(dots.size() == 2 and dots[1].action.offer and dots[1].action.hash == "h1" and not dots[0].action.offer, "[%s] sh2: two add-on dots behind the audio door, the offered one carries its hash" % tag)
-	m.face_tap(dots[1].action, 6)
-	m.face_tap(dots[0].action, 7)
-	check(rec.calls.has(["addon_request", {"hash": "h1"}]) and rec.calls.size() == 1, "[%s] sh2: the offered dot requests the add-on over the share; the held one only says its state" % tag)
-	m.face_tap({"do": "door", "i": -1}, 8)
+	check(f.hits.any(func(h): return h.action.do == "join_offer"), "[%s] the offered rhythm has a join handle" % tag)
+	m.face_tap({"do": "join_offer"}, 6)
+	check(rec.calls.has(["act_join", {"by": "p1"}]), "[%s] the Share join handle reaches the act" % tag)
+	m.tick["together"] = {"phase": "counting", "kind": "rhythm", "count": 3, "offer": null, "buzz": false}
+	f.show_view(m.face_view(6), u)
+	check(_words(f).has("3"), "[%s] Share draws the room countdown" % tag)
+	m.tick["together"]["buzz"] = true
+	f.show_view(m.face_view(6), u)
+	check(_words(f).has("buzz"), "[%s] Share draws the successful buzz mark" % tag)
 
 
 func _kinds(side: float, u: float, tag: String) -> void:
@@ -333,7 +323,7 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	var f = _face(m, side, u, tag)
 	var nodes: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
 	check(nodes.size() == 1 and _near(nodes[0]["c"], f.node_at(0, 1), 0.01), "[%s] one Hexy linked directly is one node" % tag)
-	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 13, "[%s] the node is a handle for its Hexy (13 handles: six kinds, six doors and the node)" % tag)
+	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 11, "[%s] the node is a handle for its Hexy" % tag)
 	var m3 = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 1, 1), _peer("p3", 2, 1), _peer("p4", 3, 2)], "wallet": _wallet(0)})
 	var f3 = _face(m3, side, u, tag)
 	var three: Array = _items(f3, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 4.0 * uu) < 0.01)
@@ -353,7 +343,8 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	var m4 = _model(extra, Rec.new())
 	var f4 = _face(m4, side, u, tag)
 	_press(m4, f4, nodes[0]["c"], 10, u, tag)
-	check(m4.chat_line(10)["text"] == "Hexy · choose what to share", "[%s] a node touched before a kind: choose what to share" % tag)
+	check(String(m4.chat_line(10)["text"]).contains("selected; choose an act") and String(m4.face_view(6)["selected_peer"]) == "p1",
+		"[%s] a node touched before a kind selects the linked Hexy" % tag)
 
 
 ## A hexagon on its way: the filled one (7 x 8 CSS px, the coin's colour) or the hollow one of an offer that waits.
@@ -446,7 +437,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1 and ids2.count("door") == 6
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1 and ids2.count("activity_door") == 4
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()
@@ -473,7 +464,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	_redraw(m, f, u, tag)
 	check(_flights(f, u).is_empty() and f.hits.size() == 2, "[%s] the exchange's Hexy is no node now: no hexagon is drawn, the two handles remain" % tag)
 	# Only these words ever appear.
-	var allowed: Array = KINDS + ["confirm", "refuse", "retry", "chat", "audio", "vision", "movement", "payment", "people"]
+	var allowed: Array = KINDS + ["confirm", "refuse", "retry", "pay", "rhythm"]
 	var stray: Array = _words(f).filter(func(w): return not allowed.has(w) and not String(w).is_valid_int())
 	check(stray.is_empty(), "[%s] no word but the kinds, the handles and a count (%s)" % [tag, str(stray)])
 
