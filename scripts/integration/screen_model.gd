@@ -1074,10 +1074,10 @@ func busy_until() -> int:
 ## backend; when it has none the reason is added.
 func send(text: String, now_ms: int) -> bool:
 	var t: String = text.strip_edges()
-	# (mc1) While a chat together runs a typed line goes to it first: the
-	# birth ask waits until it ends.
+	# A pending birth question owns the next line, even if a peer chat
+	# arrives again after the local ask left it.
 	var together: bool = together_open() and t != ""
-	if not together and birth_ask.active() and t != "":
+	if birth_ask.active() and t != "":
 		birth_answer(t, now_ms)
 		return true
 	_tapped()
@@ -1477,7 +1477,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
-	return {"open": chat_open, "typing": answering(), "bubbles": bubbles}
+	return {"open": chat_open, "typing": answering(), "bubbles": bubbles, "asking_birth": birth_ask.active()}
 
 
 ## (ch2) A chip touched: a card's answer goes the card's way (drop_pressed);
