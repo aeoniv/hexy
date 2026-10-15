@@ -267,7 +267,7 @@ static func gather(nodes: Array, links: Array, me: String, now: int, previous: D
 	var active: bool = bool(state.get("gathered", false))
 	if not active:
 		group = members(nodes, links, me)
-	if group.size() >= Spine.ROOM_MIN_MEMBERS:
+	if group.size() >= Spine.GATHER_MIN_MEMBERS:
 		if not active:
 			if state.get("pending", []) != group:
 				state["pending"] = group.duplicate()
