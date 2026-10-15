@@ -119,7 +119,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## freshness window after a send. The language model's answer in 01 needs a
 ## voice pack, which this build cannot run.
 
-## (f5) A heard conversation wakes the screen without waiting for the ring tick.
+## (f5) A changed conversation wakes the screen without waiting for the ring tick.
 signal chat_changed(lines: Array)
 
 const MotionSeamScript = preload("res://scripts/logic/senses/motion_seam.gd")
@@ -2603,8 +2603,7 @@ func _tc_say(side: String, text: String, who: String = "") -> void:
 	_tc_lines.append(line)
 	if _tc_lines.size() > TC_LINES_MAX:
 		_tc_lines = _tc_lines.slice(_tc_lines.size() - TC_LINES_MAX)
-	if side == "them":
-		chat_changed.emit(_tc_lines.duplicate(true))
+	chat_changed.emit(_tc_lines.duplicate(true))
 
 
 func _tc_act_together(tick: Dictionary) -> bool:

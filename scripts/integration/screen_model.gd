@@ -101,6 +101,8 @@ const Frame = preload("res://scripts/integration/model/frame.gd")
 
 signal close_requested
 signal redraw_requested(now_ms: int)
+## (f5) The chat store wakes its drawer even when no face or input changes.
+signal chat_changed
 
 ## engine.ts turnTo: one quarter 380 ms, two 300 ms each, never under 90 ms.
 const QUARTER_MS: int = 380
@@ -716,7 +718,6 @@ static func faces_of(keys: Array) -> String:
 # --- the tick -----------------------------------------------------------------------
 
 func update(p_tick: Dictionary, now_ms: int) -> void:
-	var said_before: int = _drop_serial
 	tick = p_tick
 	_now_ms = now_ms
 	_chat_drops(_dict("chat"), now_ms)  # (ch1) Hexy's answers and thoughts
@@ -736,13 +737,14 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	Frame.note_tick(self, now_ms)
 	# A face model with a static tick(m, now) goes on while another face is
 	# shown (03's practice): each is called once per tick, in state order.
-	var redraw: bool = _drop_serial != said_before
+	var redraw: bool = false
 	for k in range(1, 9):
 		if _has_tick(k):
 			var changed: Variant = MODELS[k].tick(self, now_ms)
 			redraw = changed == true or redraw
 	if redraw:
 		redraw_requested.emit(now_ms)
+	chat_changed.emit()  # typing, cards and chips can change without a new serial
 
 
 ## Whether face file k has a static tick(m, now) (read once per file).
@@ -1360,12 +1362,9 @@ func _together_drops(now_ms: int) -> void:
 
 
 ## (f5) The heard-line signal and the tick share one store and one serial.
-## The signal refreshes the floating room immediately, even between ticks.
+## The store invalidates the room for the next frame, even between ticks.
 func receive_chat(lines: Array, now_ms: int) -> void:
-	var before: int = _drop_serial
 	_take_together_lines(lines, now_ms)
-	if _drop_serial != before:
-		redraw_requested.emit(now_ms)
 
 
 func _take_together_lines(lines: Array, now_ms: int) -> void:
@@ -1666,6 +1665,7 @@ func _append_drop(candidate: Dictionary, now_ms: int) -> void:
 		print("hexy chat log: ", d.text)
 	if d.get("self", false) and Stream.SELF_DROP_KINDS.has(String(d.kind)):
 		_last_self_drop = now_ms
+	chat_changed.emit()
 
 
 func _card_drop(c: Dictionary, owner: int) -> Dictionary:

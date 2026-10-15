@@ -94,6 +94,8 @@ var _anim: bool = false
 var _bg: GradientTexture2D
 ## (f1) The hash of the "hexy hit:" table last printed (debug builds only; 0: none yet).
 var _hit_hash: int = 0
+## (f5) Model-only chat work is independent of animation and the hit table.
+var _chat_dirty: bool = false
 
 
 func _init() -> void:
@@ -134,6 +136,8 @@ func _init() -> void:
 
 
 func bind(p_model: Object) -> void:
+	if model != null and model.has_signal("chat_changed") and model.is_connected("chat_changed", _chat_changed):
+		model.disconnect("chat_changed", _chat_changed)
 	if model != null and model.has_signal("redraw_requested") and model.is_connected("redraw_requested", refresh):
 		model.disconnect("redraw_requested", refresh)
 	model = p_model
@@ -142,6 +146,8 @@ func bind(p_model: Object) -> void:
 	cube.call("rest_cube")
 	if model.has_signal("redraw_requested"):
 		model.connect("redraw_requested", refresh)
+	if model.has_signal("chat_changed"):
+		model.connect("chat_changed", _chat_changed)
 	# A Save says "saving ..." and the brain's (slow) encode runs off-frame.
 	if "defer_save" in model:
 		model.set("defer_save", true)
@@ -362,12 +368,12 @@ func refresh(now_ms: int = -1) -> void:
 		cube.face.show_view(reflect_view, u)
 		cube._redraw_face()
 	# (ui1) The chat is the chat, always: collapsed under the rings, expanded alone.
-	chat.call("show_view", model.call("chat_line", now), model.call("chat_view", now))
+	_refresh_chat(now)
 	out.visible = st == 8 and not chat_open()
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)
 	_anim = _moving(now)
-	set_process(_anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
+	set_process(_chat_dirty or _anim or _editing() or _kb_h > 0.0 or _saving() or press_ms >= 0)
 	queue_redraw()
 	if OS.is_debug_build():
 		print_hits(now)
@@ -395,6 +401,18 @@ func _chat_hits_changed() -> void:
 	print_hits(Clock.now_ms())
 
 
+## (f5) Coalesce store changes until the next frame, after the writer finishes.
+## A sent line, heard line or Hexy line wakes even a completely idle screen.
+func _chat_changed() -> void:
+	_chat_dirty = true
+	set_process(true)
+
+
+func _refresh_chat(now: int) -> void:
+	_chat_dirty = false
+	chat.call("show_view", model.call("chat_line", now), model.call("chat_view", now))
+
+
 ## The face in front by name: 01 is Connect's radar, 08 is "out".
 func _face_name() -> String:
 	var k: String = String(model.call("state_key"))
@@ -414,6 +432,8 @@ func _process(_dt: float) -> void:
 	# A Save running on its worker: its answer lands here.
 	if _saving() and bool(model.call("poll_save", now)):
 		refresh(now)
+	if _chat_dirty:
+		_refresh_chat(now)
 	if _anim:
 		animate(now)
 	if press_ms >= 0:
@@ -421,12 +441,12 @@ func _process(_dt: float) -> void:
 		if Kit.press_level(press_ms, now) <= 0.0:
 			press_ms = -1
 			_press.visible = false
-	if not _anim and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
+	if not _chat_dirty and not _anim and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 		set_process(false)
 
 
-## Per frame while something moves: the cube's redraw and the chat line;
-## the views are rebuilt on a tick or a gesture (refresh), never per frame.
+## Per frame while something moves: the cube's redraw and the prompt line.
+## Chat store changes rebuild the room independently, through _refresh_chat.
 func animate(now_ms: int) -> void:
 	if model == null:
 		return
@@ -436,7 +456,7 @@ func animate(now_ms: int) -> void:
 		_show_dials(now_ms)
 	if not _moving(now_ms):
 		_anim = false
-		if not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
+		if not _chat_dirty and not _editing() and _kb_h <= 0.0 and not _saving() and press_ms < 0:
 			set_process(false)
 		cube.call("animate", now_ms)
 	if OS.is_debug_build():

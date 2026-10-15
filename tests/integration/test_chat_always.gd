@@ -118,6 +118,7 @@ func _two_rings_no_wallet() -> void:
 	check(a.act("together_chat", {"text": "across with no wallet"}).ok, "A sends a line")
 	beat(2)
 	check(said_them(b) == ["across with no wallet"], "it shows on B (%s)" % str(said_them(b)))
+	s._process(0.0)  # the next screen frame consumes the store invalidation, without input
 	var heard: Array = s.chat.room.bubbles().filter(func(row): return " ".join(row.lines) == "across with no wallet")
 	check(not m.chat_open and heard.size() == 1 and not heard[0].own and heard[0].them
 		and Rect2(Vector2.ZERO, s.chat.room.size).encloses(heard[0].rect),

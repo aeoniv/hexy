@@ -57,6 +57,7 @@ const LEAKS: Array = [
 	"   ",
 ]
 const GOOD: Array = [
+	"I feel like I'm feeling something... maybe a little nervous or something... but I can't really tell exactly what.",
 	"The moon is up and I am calm.",
 	"I feel a little hungry. Maybe we can walk?",
 	"Quiet room, steady light.",
