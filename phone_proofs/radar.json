@@ -1,0 +1,57 @@
+{
+ "name": "build 3: radar truth on two phones",
+ "note": "Start both phones at 01 Connect, linked, with the radar visible and no peer card open. Use only these two phones. The owner performs the two named physical actions when each step starts. Check both screenshots for the needle and fixed blip slot. After proof.sh, run python phone_proofs/check_radar.py <proof-folder>: the harness regex alone cannot check a circular heading change, ordered fading, or an unchanged slot. Require at least 60 degrees on a22 within 15 seconds (target 3 seconds), and fold4 bright -> dim -> gone within 90 seconds with no return from dim to bright and one slot from the first bright row before the turn through gone. Blip age is the local receipt age of the last signed FIGURE advert; chat and other traffic cannot refresh it. A peer without a FIGURE advert has no blip. IxLoc supplies accuracy categories only, so acc=none means no degree error estimate; an unknown category draws no needle.",
+ "steps": [
+  {
+   "name": "both at 01 Connect, linked",
+   "on": "a22",
+   "do": [
+    "wait",
+    3
+   ],
+   "shots": true
+  },
+  {
+   "name": "owner turns the A22 90 degrees",
+   "on": "a22",
+   "do": [
+    "wait",
+    15
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: radar_heading [0-9.]+ acc=([0-9.]+|none)",
+     "within_s": 15
+    },
+    {
+     "on": "a22",
+     "regex": "hexy drawn: needle [0-9.]+",
+     "within_s": 15
+    }
+   ]
+  },
+  {
+   "name": "owner carries the A22 away",
+   "on": "a22",
+   "do": [
+    "wait",
+    90
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: radar_blip [0-9a-f]{8} slot=[0-9]+ level=dim age_ms=[0-9]+",
+     "within_s": 90
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy proof: radar_blip [0-9a-f]{8} slot=[0-9]+ level=gone age_ms=[0-9]+",
+     "within_s": 90
+    }
+   ]
+  }
+ ]
+}

@@ -4,7 +4,7 @@ const Style = preload("res://ui/style.gd")
 ## into a face (ui/face.gd) handed a square. A disc of 200 drawing units
 ## across (one unit = side / 200); the hop circles 38 / 57 / 76 units out
 ## (19 + 19 h, connect.gd RADAR_RINGS); a Hexy near is a mark on the circle
-## of its hops at its bearing, its light by how lately it was heard. 05 adds
+## of its hops in a fixed layout slot, its light by how lately it was heard. 05 adds
 ## its sectors, rim, links, room and shell around these; any face draws the
 ## glance's blips from blips() (01 on its rim, no needle). Every constant of
 ## the drawing lives here, once.
@@ -76,13 +76,38 @@ static func mark_at(f: Control, hops: int, angle: float, touch: bool = false) ->
 	return f.size / 2.0 + Frame.place_cell(mark_radius(hops, touch) * unit(f), 0, 8, angle)
 
 
-## A Hexy's mark: filled, or hollow when it sent no bearing; `light` its recency.
+## A Hexy's mark: filled, or hollow when it sent no wedge; `light` its recency.
+## The slot is layout and never claims a direction to the other phone.
 static func mark(f: Control, p: Vector2, light: float, hollow: bool) -> void:
 	var uu: float = unit(f)
 	if hollow:
 		f.call("circle", p, MARK_UNITS * uu, Color(MARK, light), false, maxf(1.0, 0.6 * uu))
 	else:
 		f.call("circle", p, MARK_UNITS * uu, Color(MARK, light), true)
+
+
+## Facing is clockwise from north, independent of a blip's layout slot.
+## A short stroke outside the centre creature leaves every radar ring visible.
+static func needle(f: Control, deg: float) -> void:
+	var direction: Vector2 = Vector2(sin(deg_to_rad(deg)), -cos(deg_to_rad(deg)))
+	var centre: Vector2 = f.size / 2.0
+	var stroke: Dictionary = hair(f, MARK, Style.STRUT)
+	f.call("line", centre + direction * 35.0 * unit(f), centre + direction * 85.0 * unit(f), stroke.color, stroke.width)
+
+
+## The peer's own facing tick. Empty or invalid readings produce no tick.
+static func facing_tick(f: Control, p: Vector2, reading: Variant, light: float) -> void:
+	if not (reading is Dictionary):
+		return
+	var deg: Variant = reading.get("deg")
+	var accuracy: Variant = reading.get("accuracy_level")
+	if not (deg is float or deg is int) or not is_finite(float(deg)):
+		return
+	if not (accuracy is int) or int(accuracy) < 1 or int(accuracy) > 3:
+		return
+	var direction: Vector2 = Vector2(sin(deg_to_rad(float(deg))), -cos(deg_to_rad(float(deg))))
+	var stroke: Dictionary = hair(f, MARK, Style.LINE_W, light)
+	f.call("line", p + direction * MARK_UNITS * unit(f), p + direction * (MARK_UNITS + 5.0) * unit(f), stroke.color, stroke.width)
 
 
 ## The touch square of a mark (HIT_UNITS each way), at least the touch minimum across.

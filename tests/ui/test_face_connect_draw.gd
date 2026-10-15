@@ -85,7 +85,8 @@ func _meeting_swipe() -> void:
 
 func _peer(id: String, wedge: Variant, hops: int, band: String = "here", extra: Dictionary = {}) -> Dictionary:
 	var p: Dictionary = {"id": id, "name": "hexy-" + id, "ring": band, "band": band, "bearing": null, "wedge": wedge, "hexagram": null, "d": null,
-		"linked": hops == 1, "hops": hops, "direct": hops == 1, "via": "" if hops == 1 else "A", "skills": [], "near_s": 12.0}
+		"linked": hops == 1, "hops": hops, "direct": hops == 1, "via": "" if hops == 1 else "A", "skills": [], "near_s": 12.0,
+		"last_seen_ms": {"here": 0, "near": -6000, "away": -16000, "gone": -16000}.get(band)}
 	p.merge(extra, true)
 	return p
 
@@ -97,6 +98,8 @@ func _model(extra: Dictionary, rec: Object = null) -> Object:
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "why": null, "allow": false}
 	tk.merge(extra, true)
+	if extra.get("heading") is float or extra.get("heading") is int:
+		tk["radar_facing"] = {"deg": extra.heading, "accuracy_level": 3}
 	m.update(tk, 0)
 	m.turn_until_ms = 0
 	m.go(5, 0)
@@ -410,10 +413,10 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	var m = _model({"peers": [_peer("A", 0, 1), _peer("B", 2, 2, "here", {"via": "A"}), _peer("N", 5, 1, "near"), _peer("W", 6, 1, "away"), _peer("G", 7, 1, "gone"), _peer("Z", 1, 4)]})
 	var f = _face(m, side, u, tag)
 	var marks: Array = _marks(f, side)
-	check(marks.size() == 4, "[%s] console 3: a gone Hexy and one at 4 hops are not drawn (%d marks)" % [tag, marks.size()])
+	check(marks.size() == 3, "[%s] console 3: expired adverts and a peer at 4 hops are not drawn (%d marks)" % [tag, marks.size()])
 	check(_near(marks[1]["c"], _at(side, 73.8, 90.0), 0.01) and absf(marks[1]["c"].distance_to(c) - 73.8 * uu) < 0.01, "[%s] (ds1) a Hexy 2 hops away at wedge 2 sits on FAR, the original far ring, 73.8 units" % tag)
-	check(absf(marks[0]["color"].a - 1.0) < 1e-6 and absf(marks[2]["color"].a - 0.55) < 1e-6 and absf(marks[3]["color"].a - 0.22) < 1e-6,
-		"[%s] here is full light, near .55, away .22" % tag)
+	check(absf(marks[0]["color"].a - 1.0) < 1e-6 and absf(marks[2]["color"].a - 0.55) < 1e-6,
+		"[%s] fresh advert is full light, six seconds old is .55, expired is absent" % tag)
 	# The relayed one is soft: halos about its mark, an arc over its wedge, a line to the Hexy it is heard through.
 	var halos: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and (it["c"] as Vector2).distance_to(marks[1]["c"]) < 0.01)
 	check(halos.size() == 3, "[%s] the relayed mark is soft (two halos and its mark) and the direct one sharp" % tag)

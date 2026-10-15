@@ -25,6 +25,8 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##               metres, never a signal strength (D2)
 ##   bearing     null: Hexy never knows where another Hexy is (D2)
 ##   wedge       the way ITS phone points, one of 8 wedges, -1 unsaid
+##   facing      its measured degrees and Android accuracy, {} unsaid or stale
+##   last_seen_ms  when a checked FIGURE advert was heard, on this phone's clock
 ##   hexagram    its figure (0..63) or null until heard; d = Hamming(own, its)
 ##   hops        links from me (1 = linked directly); via = the Hexy of mine
 ##               it is heard through ("" when direct)
@@ -132,6 +134,7 @@ var _seq: int = 0
 var _why: String = "the mesh is not started"
 var _tried: bool = false
 var _wedge: int = -1
+var _facing: Dictionary = {}
 var _skills: Array = []
 
 
@@ -149,6 +152,7 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 		wmn.keep_ledger = false
 		wmn.bio_pulse = false
 	wmn.set_own_wedge(_wedge)
+	wmn.set_own_facing(_facing)
 	wmn.set_own_skills(_skills)
 	var err: int = int(wmn.start(display_name))
 	if err != OK:
@@ -228,6 +232,13 @@ func set_wedge(wedge: int) -> void:
 	_wedge = wedge
 	if wmn != null:
 		wmn.set_own_wedge(wedge)
+
+
+## This phone's measured facing, carried by the existing signed figure advert.
+func set_facing(reading: Dictionary) -> void:
+	_facing = reading.duplicate()
+	if wmn != null:
+		wmn.set_own_facing(_facing)
 
 
 func set_skills(names: Array) -> void:
@@ -342,6 +353,8 @@ func _refresh() -> void:
 		p.met_me = bool(row.get("met_me", false))
 		p.wedge = int(row.wedge)
 		p.skills = row.skills
+		p.last_seen_ms = row.get("last_seen_ms")
+		p.facing = row.get("facing", {})
 		if not p.direct:
 			p.first_ms = _now_ms  # a link starts its count when it is direct
 	for id in _peers.keys():
@@ -422,6 +435,7 @@ func peers() -> Variant:
 			d = _popcount(int(p.x) ^ int(own))
 		out.append({"id": String(id), "name": String(p.name), "ring": String(p.ring), "band": String(p.ring),
 			"bearing": null, "wedge": int(p.wedge), "hexagram": p.x, "d": d, "linked": bool(p.linked),
+			"last_seen_ms": p.get("last_seen_ms"), "facing": p.get("facing", {}),
 			"hops": int(p.hops), "direct": bool(p.direct), "via": String(p.via), "skills": (p.skills as Array).duplicate(),
 			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
