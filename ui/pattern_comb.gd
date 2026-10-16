@@ -211,7 +211,7 @@ func _opened(v: Dictionary, comb: Dictionary) -> void:
 	var R: float = comb_radius()
 	var row: Dictionary = comb["pattern"]
 	circle(c0, R * 0.26, GOLD, false, 1.0 * u)
-	Ico.add_to(self, c0, R * 0.19, _lines(row))
+	_centre_mark(v, c0, R, row)
 	_metrics(c0, R * 0.3, row)
 	_hit(Rect2(c0 - Vector2.ONE * R * 0.26, Vector2.ONE * R * 0.52), centre_action(v))
 	var doors: Array = comb["doors"]
@@ -244,6 +244,12 @@ func _opened(v: Dictionary, comb: Dictionary) -> void:
 		_hit(Rect2(p - Vector2.ONE * R * 0.05, Vector2.ONE * R * 0.1), station_action(v, k))
 	if reached > 1:
 		arc(c0, R * 0.985, deg_to_rad(-150.0), deg_to_rad(-150.0 + 60.0 * float(reached - 1)), GOLD, Style.STRUT * u)
+
+
+## (t9) What the opened frame's centre circle shows: the pattern's six-line signature. 03 Teach
+## overrides it to show the recorded movement while a step is practised.
+func _centre_mark(_v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void:
+	Ico.add_to(self, c0, R * 0.19, _lines(row))
 
 
 ## A used flow: 03 runs it as given (input -> pattern -> door), 04 flips it.

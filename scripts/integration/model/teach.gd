@@ -13,7 +13,10 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 ## The match a step must hold (PAM - PPL1 on the KC code) and for how long.
 const MATCH_PASS: float = 0.7
 const MATCH_HOLD_S: float = 2.0
-const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow"]
+## "teach_pick" is one dot of the practice log: that held skill becomes the one in hand.
+const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow", "teach_pick"]
+## Dots drawn at most (the practice log's row at the foot of the disc).
+const MAX_DOTS: int = 11
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["step"]
 
@@ -69,18 +72,34 @@ static func view(m: Object) -> Dictionary:
 		reading = clampf(float(mt), 0.0, 1.0)
 	var done: int = maxi(0, int(teach.get("step", 1)) - 1) if in_hand else 0
 	var held: float = float(teach.get("held_s", 0.0))
+	# (t9) The practice log: a dot per saved skill (how long since it was practised, how many Hexys
+	# recognised it), the one in hand marked; and, while a step is practised, the recorded movement
+	# next to the person's own.
+	var dots: Array[Dictionary] = []
+	for raw in m._list("teach_dots"):
+		if raw is Dictionary and dots.size() < MAX_DOTS:
+			var dot: Dictionary = (raw as Dictionary).duplicate()
+			dot["chosen"] = in_hand_name(chosen) == String(dot.get("name", ""))
+			dots.append(dot)
+	var shown: Dictionary = m._dict("teach_view") if in_hand else {}
 	var out: Dictionary = {"kind": "match", "absent": skills.is_empty() and teach.is_empty(),
 		"line": NO_RECORDS, "button": "Learn", "jump": 4, "why": teach.get("why", m.GAPS["memory"]),
 		"skills": skills, "cells": cells, "chosen": chosen, "practising": not teach.is_empty(),
 		"name": chosen.get("name", ""), "steps": int(teach.get("steps", 0)), "step": int(teach.get("step", 0)),
 		"done": done, "match": reading, "held_s": held, "lit_edges": lit_edge_count(done),
-		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0}
+		"glow": reading != null and float(reading) >= 0.7 and held >= 2.0,
+		"dots": dots, "demo": shown.get("demo", []), "live": shown.get("live", [])}
 	# (sh1) The pattern honeycomb: the skill in hand at the centre, its door, the inputs.
 	var sig: Variant = chosen.get("lines")
 	out["comb"] = Comb.build(m, {"name": String(chosen.get("name", "")), "lines": sig if sig is Array and (sig as Array).size() == 6 else [],
 		"match": reading, "count": mini(3, done), "reward": bool(out["glow"])}, Comb.door_of(chosen.get("senses", [])))
 	tick(m, m._now_ms)
 	return out
+
+
+## The name of the held skill a cell stands for ("" for a skill another Hexy offers).
+static func in_hand_name(cell: Dictionary) -> String:
+	return "" if cell.is_empty() or bool(cell.get("offer", false)) else String(cell.get("name", ""))
 
 
 static func cell_key(row: Dictionary) -> String:
@@ -163,7 +182,12 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 				if row.get("offer", false):
 					m._do_reason("skill_request", {"peer": row.get("peer", ""), "name": row.get("name", "")}, now_ms)
 				else:
-					m._do_reason("teach_practice_start", {"skill": String(row.get("name", ""))}, now_ms)
+					var started: Dictionary = m.act("teach_practice_start", {"skill": String(row.get("name", ""))})
+					var said: String = String(started.get("reason", "")) if String(started.get("reason", "")) != "" else "not built: teach_practice_start"
+					# (t9) The once-a-day rule, said plainly in the line of the first practice ever started.
+					if bool(started.get("ok", false)) and String(started.get("note", "")) != "":
+						said += " · " + String(started["note"])
+					m.say(said, now_ms)
 		"teach_centre":
 			var chosen: Dictionary = v.get("chosen", {})
 			if chosen.is_empty():
@@ -178,6 +202,21 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 				m._do_reason("skill_confirm", {}, now_ms)
 			else:
 				m.say(String(chosen.get("name", "learn a skill on 04")), now_ms)
+		"teach_pick":
+			var dots: Array = v.get("dots", [])
+			var i: int = int(a.get("i", -1))
+			if i < 0 or i >= dots.size():
+				return {}
+			var dot: Dictionary = dots[i]
+			if not m._dict("teach").is_empty() and String(m._dict("teach").get("skill", "")) != String(dot.get("name", "")):
+				m.say("practising %s: done or skip its steps first" % String(m._dict("teach").get("skill", "")), now_ms)
+			elif dot.get("available") == false:
+				m.say("%s: payment is void" % String(dot.get("name", "")), now_ms)
+			else:
+				m.folded.erase(3)
+				m.set_meta("teach_pick", "|" + String(dot.get("name", "")))
+				m.set_meta("teach_pass", "")
+				print("hexy proof: teach_pick %s" % String(dot.get("name", "")))
 		"teach_empty":
 			m.go(4, now_ms)
 		"teach_allow":

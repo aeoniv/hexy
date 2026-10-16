@@ -59,6 +59,18 @@ func acknowledge(peer: String, skill_id: String) -> bool:
 	return true
 
 
+## (t9) How many Hexys have recognised my skill `skill_id` in practice: the
+## teacher side's receipts ("taught:<peer>:<skill id>"), one per learner.
+func learners_of(skill_id: String) -> int:
+	var n: int = 0
+	if skill_id == "":
+		return n
+	for key: String in _seen:
+		if key.begins_with(LEARN_RECORDED + ":") and key.ends_with(":" + skill_id):
+			n += 1
+	return n
+
+
 func counts(peer: String) -> Dictionary:
 	var out := {"taught": 0, "learned": 0}
 	for key: String in _seen:

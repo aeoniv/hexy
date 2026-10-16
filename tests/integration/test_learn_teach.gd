@@ -229,15 +229,16 @@ func _teach(ring: Object) -> void:
 	check(r.ok and r.get("finished") == true and not r.has("completed") and ring.receipts.records.size() == n,
 		"skipping to the end: finished, no completion, no receipt (%s)" % r.reason)
 
-	# A second sensed recognition feeds reward; there is no 24-hour cooldown.
+	# (t9) A second sensed recognition the same local day is signed and feeds nothing: practising
+	# feeds Hexy once a day.
 	var before_cd: int = ring.receipts.records.size()
 	check(ring.act("teach_practice_start", {"skill": "wave"}).ok, "teach a third time")
 	_run(ring, 5.0, "wave")
 	ring.act("teach_practice_done")
 	_run(ring, 5.0, "wave")
 	r = ring.act("teach_practice_done")
-	check(r.ok and r.get("finished") == true and r.completed.get("fed", false)
-		and ring.receipts.records.size() == before_cd + 1, "another sensed completion: another reward feed (%s)" % r.reason)
+	check(r.ok and r.get("finished") == true and not r.completed.get("fed", false) and r.reason.contains("once a day")
+		and ring.receipts.records.size() == before_cd + 1, "another sensed completion the same day: a receipt, no second feed (%s)" % r.reason)
 
 	var old: Dictionary = ring.journal.sign({"kind": "sensed", "completion_id": "learn:wave:legacy",
 		"addon": "body", "source": "skill:wave", "act": "recognised:wave", "line": 1, "frame": {}})

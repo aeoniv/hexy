@@ -271,6 +271,10 @@ var _line_closed: Array = [false, false, false, false, false, false]
 var reply_rate = ReplyRateScript.new()
 ## Set only by a real sensor oracle owner; this build holds none at startup.
 var _reply_path: String = ""
+## (t9) Teach: the once-a-day rule has been told on the screen (kept beside the receipts), and
+## the last "teach_match" proof line (printed again only when the score or the hold moved).
+var _teach_told: Variant = null
+var _teach_match_said: String = ""
 var _match_retry_ms: int = -1
 var _habits_cache: Variant = null
 
@@ -992,6 +996,7 @@ func after_sample(sample: Dictionary, now_ms: int) -> Array:
 	if is_instance_valid(live):
 		if practice.teach_state(now_ms) != null:  # no scan, no score while nobody practises
 			practice.teach_tick(live.rows_between(now_ms - 4000, now_ms), now_ms)
+			_teach_match_proof(now_ms)
 	return out
 
 
@@ -1043,7 +1048,99 @@ func _teach_practice_start(name: String) -> Dictionary:
 		if skill_store.records.is_empty():
 			return {"ok": false, "reason": "nothing taught yet — show me something"}
 		return {"ok": false, "reason": "no skill named '%s'" % name}
-	return practice.teach_practice_start(rec, live_senses(), _now_ms, int(wall_ms.call()))
+	var started: Dictionary = practice.teach_practice_start(rec, live_senses(), _now_ms, int(wall_ms.call()))
+	if bool(started.ok):
+		_teach_match_said = ""
+		ProofScript.raw("teach_start %s" % String(rec.name))
+		var note: String = _teach_rule_note()
+		if note != "":
+			started["note"] = note
+	return started
+
+
+## (t9) THE COIN RULE, said once: practising feeds Hexy at most once a local day. The sentence is
+## returned on the first practice ever started (kept beside the receipts, so a restart does not say it
+## again); "" afterwards.
+const TEACH_RULE: String = "practising feeds Hexy once a day"
+
+func _teach_rule_note() -> String:
+	var r: Object = ring()
+	if r == null:
+		return ""
+	var path: String = String(r.receipts.path) + ".teach.json"
+	if _teach_told == null:
+		var got: Dictionary = SafeWriteScript.read_json(path)
+		_teach_told = got.get("value") is Dictionary and bool((got.value as Dictionary).get("rule_told", false))
+	if bool(_teach_told):
+		return ""
+	if not SafeWriteScript.write_json(path, {"rule_told": true}):
+		return ""
+	_teach_told = true
+	return TEACH_RULE
+
+
+## (t9) Whether a practice already fed Hexy today (the local day, from the signed receipts, so it holds
+## across a restart). A receipt that cannot be read counts as fed: nothing is fed on a guess.
+func _practice_fed_today() -> bool:
+	var r: Object = ring()
+	if r == null:
+		return true
+	var feeds: Variant = r.journal.feeds_since(int(wall_ms.call()) - 2 * 86_400_000)
+	if not (feeds is Array):
+		return true
+	var today: int = Clock.the().local_day_index()
+	for value: Variant in feeds:
+		var receipt: Dictionary = value
+		if receipt.has("feed") and String(receipt.get("act", "")).begins_with("recognised:") 				and receipt.get("wallet_day") is Dictionary and int((receipt.wallet_day as Dictionary).get("day", -1)) == today:
+			return true
+	return false
+
+
+## (t9) "hexy proof: teach_match <skill> score=<0..1> held_ms=<n>", when either moved.
+func _teach_match_proof(now_ms: int) -> void:
+	var st: Variant = practice.teach_state(now_ms)
+	if st == null or st.get("match") == null:
+		return
+	var line: String = "teach_match %s score=%.2f held_ms=%d" % [String(st.skill), float(st.match), roundi(float(st.held_s) * 1000.0)]
+	if line != _teach_match_said:
+		_teach_match_said = line
+		ProofScript.raw(line)
+
+
+## (t9) The practice log's dots, one per saved skill: how long since it was practised (-1 = never), and
+## how many Hexys recognised it in practice (the teacher's receipts of the exchange).
+func teach_dots() -> Array:
+	var out: Array = []
+	var wall: int = int(wall_ms.call())
+	for value: Variant in skill_store.records:
+		var rec: Dictionary = value
+		var id: String = String(rec.get("id", ""))
+		var last: int = practice_log.last_practice_ms(id, String(rec.get("name", ""))) if practice_log != null else -1
+		out.append({"id": id, "name": String(rec.get("name", "")), "held": String(rec.get("from_id", "")) != "",
+			"days": PracticeLogScript.days_since(-1, last, wall),
+			"taught": int(skill_relations.learners_of(id)) if skill_relations != null else 0,
+			"available": bool(_skill_row(rec).available)})
+	# The skills bought from a Hexy come first (the ones the person came to practise), then their own.
+	out.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return bool(x.held) and not bool(y.held))
+	return out
+
+
+## (t9) THE MOVEMENT SHOWN: while a step is practised, the recorded step's prototype window as lanes
+## (a reading of the stored skill) and the last two seconds of the person's own rows on the same lanes.
+## null when nothing is practised; empty lanes when the record carries no prototype.
+func teach_view(now_ms: int) -> Variant:
+	var at: Dictionary = practice.teach_at()
+	if at.is_empty():
+		return null
+	var rec: Dictionary = skill_store.by_id(String(at.id))
+	var columns: Array = rec.get("columns", []) as Array
+	var demo: Dictionary = {}
+	if int(at.step) < columns.size():
+		demo = PracticeScript.SkillsScript.demo_of(columns[int(at.step)] as Dictionary, int(at.channels))
+	var lanes: Array = []
+	if not demo.is_empty() and is_instance_valid(live):
+		lanes = PracticeScript.lanes_of(live.rows_between(now_ms - 4000, now_ms), at.senses as Array, demo.mid as Array, demo.span as Array)
+	return {"skill": String(rec.get("name", "")), "step": int(at.step) + 1, "demo": demo.get("lanes", []), "live": lanes}
 
 
 ## A teach step result; a completion takes the one route (commit, then feed).
@@ -1057,10 +1154,20 @@ func _learned(r: Dictionary) -> Dictionary:
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null},
 		"evidence": {"match": float(c.match), "held_s": float(c.held_s), "steps": int(c.steps)},
 		"skill_id": String(c.skill)}
+	# (t9) Practising feeds the economy once a local day: a second recognition the same day is still
+	# signed and still sent to the seller, and feeds nothing.
+	var once: bool = _practice_fed_today()
+	if once:
+		act["feeds"] = false
 	var committed: Dictionary = commit(act, _now_ms)
+	if once and bool(committed.get("ok", false)):
+		committed["reason"] = TEACH_RULE
+	ProofScript.raw("teach_feed %s fed=%s reason=%s" % [String(c.name), str(bool(committed.get("fed", false))).to_lower(),
+		TEACH_RULE if once else ("first today" if bool(committed.get("fed", false)) else String(committed.get("reason", "")))])
 	_corner(CornersScript.skill_practised(corners, true))
 	# (wire-a)
-	if bool(committed.get("fed", false)) and skill_exchange != null:
+	# (t9) The seller hears the recognition whether or not it fed today.
+	if skill_exchange != null:
 		skill_exchange.recognised(String(c.skill))
 	# (wire-a end)
 	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
