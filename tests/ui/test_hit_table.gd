@@ -124,6 +124,37 @@ func _run() -> void:
 		_centres("Share %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
+	m.go(4, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	var learn_tick: Dictionary = tk.duplicate(true)
+	learn_tick["learn"] = {"state": "recording", "steps": 1, "senses": ["body"]}
+	m.update(learn_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var learn_handles: Array = _handles()
+		check(learn_handles.has("learn_record_pause") and learn_handles.has("learn_record_finish"),
+			"Learn %s publishes pause and stop handles" % str(phone))
+		_centres("Learn %s" % str(phone))
+	learn_tick.learn.state = "paused"
+	m.update(learn_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("learn_record_resume") and _handles().has("learn_record_finish"),
+			"Learn %s publishes resume and stop handles" % str(phone))
+	learn_tick.learn.state = "finished"
+	m.card_field = "Recorded skill"
+	m.update(learn_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("chat_field") and _handles().has("chip_save"),
+			"Learn save %s publishes name and Save handles" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	m.go(5, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())

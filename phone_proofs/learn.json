@@ -1,0 +1,48 @@
+{
+  "name": "Learn one skill in each direction between A22 and Fold",
+  "note": "Both phones start unlocked at Connect and linked. Leave each phone still on a table during recording; the real motion sensor noise floor is a valid short recording. Allow Body if Android asks. Save only succeeds when the sensor reader and brain pack accept the recording. The Connect card is on the phone that did not record.",
+  "steps": [
+    {"name": "A22 turns from Connect through Reflect to Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 reaches Share", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350]},
+    {"name": "A22 passes Connect and reaches Learn", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350]},
+    {"name": "A22 reaches Learn", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "A22 selects Body", "on": "a22", "do": ["tap_hit", "learn", "chip_body"]},
+    {"name": "A22 starts recording", "on": "a22", "do": ["tap_hit", "learn", "rec"], "expect": [{"on": "a22", "regex": "hexy proof: learn_record start [0-9]+", "within_s": 5}]},
+    {"name": "A22 pauses", "on": "a22", "do": ["tap_hit", "learn", "learn_record_pause"], "expect": [{"on": "a22", "regex": "hexy proof: learn_record pause [0-9]+", "within_s": 5}]},
+    {"name": "A22 resumes", "on": "a22", "do": ["tap_hit", "learn", "learn_record_resume"], "expect": [{"on": "a22", "regex": "hexy proof: learn_record resume [0-9]+", "within_s": 5}]},
+    {"name": "A22 stops", "on": "a22", "do": ["tap_hit", "learn", "learn_record_finish"], "expect": [{"on": "a22", "regex": "hexy proof: learn_record stop [0-9]+", "within_s": 5}]},
+    {"name": "A22 names the skill", "on": "a22", "do": ["tap_hit", "any", "chat_field"]},
+    {"name": "A22 types the skill name", "on": "a22", "do": ["type", "quiet sway"]},
+    {"name": "A22 saves and the Fold hears Share's advert", "on": "a22", "do": ["tap_hit", "any", "chip_save"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: learn_save quiet sway samples=[1-9][0-9]*", "within_s": 20},
+        {"on": "a22", "regex": "hexy proof: skill_advert [a-f0-9]{8} quiet sway sent", "within_s": 20},
+        {"on": "fold4", "regex": "hexy proof: skill_advert [a-f0-9]{8} quiet sway heard", "within_s": 20}
+      ]},
+    {"name": "Fold opens the A22 person card", "on": "fold4", "do": ["tap_hit_prefix", "connect", "blip_"], "shots": true,
+      "expect": [{"on": "fold4", "regex": "hexy drawn: card skill quiet sway", "within_s": 4}]},
+    {"name": "A22 returns from Learn to Connect", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 turns past Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 turns past Reflect", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 reaches Connect", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350], "shots": true},
+    {"name": "Fold turns from Connect through Reflect to Share", "on": "fold4", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "Fold reaches Share", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350]},
+    {"name": "Fold passes Connect and reaches Learn", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350]},
+    {"name": "Fold reaches Learn", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "Fold selects Body", "on": "fold4", "do": ["tap_hit", "learn", "chip_body"]},
+    {"name": "Fold starts recording", "on": "fold4", "do": ["tap_hit", "learn", "rec"], "expect": [{"on": "fold4", "regex": "hexy proof: learn_record start [0-9]+", "within_s": 5}]},
+    {"name": "Fold pauses", "on": "fold4", "do": ["tap_hit", "learn", "learn_record_pause"], "expect": [{"on": "fold4", "regex": "hexy proof: learn_record pause [0-9]+", "within_s": 5}]},
+    {"name": "Fold resumes", "on": "fold4", "do": ["tap_hit", "learn", "learn_record_resume"], "expect": [{"on": "fold4", "regex": "hexy proof: learn_record resume [0-9]+", "within_s": 5}]},
+    {"name": "Fold stops", "on": "fold4", "do": ["tap_hit", "learn", "learn_record_finish"], "expect": [{"on": "fold4", "regex": "hexy proof: learn_record stop [0-9]+", "within_s": 5}]},
+    {"name": "Fold names the skill", "on": "fold4", "do": ["tap_hit", "any", "chat_field"]},
+    {"name": "Fold types the skill name", "on": "fold4", "do": ["type", "quiet sway two"]},
+    {"name": "Fold saves and the A22 hears Share's advert", "on": "fold4", "do": ["tap_hit", "any", "chip_save"], "shots": true,
+      "expect": [
+        {"on": "fold4", "regex": "hexy proof: learn_save quiet sway two samples=[1-9][0-9]*", "within_s": 20},
+        {"on": "fold4", "regex": "hexy proof: skill_advert [a-f0-9]{8} quiet sway two sent", "within_s": 20},
+        {"on": "a22", "regex": "hexy proof: skill_advert [a-f0-9]{8} quiet sway two heard", "within_s": 20}
+      ]},
+    {"name": "A22 opens the Fold person card", "on": "a22", "do": ["tap_hit_prefix", "connect", "blip_"], "shots": true,
+      "expect": [{"on": "a22", "regex": "hexy drawn: card skill quiet sway two", "within_s": 4}]}
+  ]
+}

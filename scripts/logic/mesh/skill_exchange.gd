@@ -28,6 +28,7 @@ var _stage_fault: bool = false
 var _offered: Dictionary = {}
 var _offer_fault: bool = false
 var sent: int = 0
+var _heard_names: Dictionary = {}
 
 func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
 		p_forget: Callable = Callable(), p_relations: Object = null,
@@ -70,6 +71,24 @@ func refresh_names() -> void:
 		if bool(row.available):
 			names.append(String(row.get("name", "")))
 	mesh.set_skills(names)
+
+
+## Learn owns the saved record; Share owns the one signed skill-name advert.
+func advert_saved(name: String) -> void:
+	refresh_names()
+	for peer: Dictionary in mesh.peers():
+		if bool(peer.get("linked", false)) and bool(peer.get("direct", false)):
+			print("hexy proof: skill_advert %s %s sent" % [String(peer.get("id", "")).left(8), name])
+
+
+## Called by Connect's live peer reading when a new advertised skill name arrives.
+func observe_peer(peer: String, names: Array) -> void:
+	var seen: Array = _heard_names.get(peer, [])
+	for name in names:
+		if String(name) != "" and not seen.has(name):
+			print("hexy proof: skill_advert %s %s heard" % [peer.left(8), String(name)])
+			seen.append(name)
+	_heard_names[peer] = seen
 
 func _available(row: Dictionary) -> bool:
 	var payment: String = String(row.get("payment_id", ""))
