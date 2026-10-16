@@ -1,6 +1,6 @@
 extends SceneTree
 
-	## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/6`
+	## N11 step 2 — `IxCapAdapter` against a fake with exactly the `ixcap/7`
 ## surface and a fake shared clock. Pins: the version gate, the room -> local
 ## conversion, a shutter that never fires early and never fires late, one name
 ## per room instant, the busy gate, `cap_started` stamped on both clocks, and
@@ -16,9 +16,10 @@ class FakeCap extends RefCounted:
 	signal cap_started(path: String, t_first_ns: int)
 	signal cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 	signal cap_exported(take: String, where: String)
+	signal cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 	signal cap_fault(why: String)
 
-	var version := "ixcap/6"
+	var version := "ixcap/7"
 	var calls: Array = []
 	var permission := true
 	var lens := ""
@@ -254,7 +255,7 @@ func _test_port_contract() -> void:
 	var declared: Array = AdapterScript.METHODS.keys()
 	real.sort()
 	declared.sort()
-	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 16, "native ixcap/6 surface found")
+	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 16, "native ixcap/7 surface found")
 	_check(info["version"] == load("res://scripts/logic/journal/song_store.gd").REQUIRES and real.has("pick_audio"),
 		"song store requires the native version that exposes the picker")
 	real.erase("pick_audio")

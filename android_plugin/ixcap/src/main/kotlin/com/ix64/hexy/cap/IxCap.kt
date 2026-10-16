@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.os.Build
 import android.util.Log
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -46,7 +48,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixcap/6"
+const val PLUGIN_VERSION = "ixcap/7"
 
 /**
  * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
@@ -67,7 +69,8 @@ const val PLUGIN_VERSION = "ixcap/6"
  *
  * WHAT CROSSES THIS BOUNDARY, EXHAUSTIVELY: `cap_ready()`, `cap_started(path, t_first_ns)`,
  * `cap_done(path, bytes, duration_ms, t_first_ns)`,
- * `cap_exported(name, where)`, `cap_fault(why)`,
+ * `cap_exported(name, where)`, `cap_frame_exported(sid, path, presentation_ms, ok)`,
+ * `cap_fault(why)`,
  * `audio_picked(path, name, size_bytes)`, `audio_pick_failed(reason)`. Paths, integers and
  * strings — plus, on request, two JSON documents of camera METADATA:
  * `cap_intrinsics()` and `cap_lock_state()`. NO FRAME, no buffer, no thumbnail,
@@ -184,6 +187,8 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 			Long::class.javaObjectType, Long::class.javaObjectType),
 		// Original export signal retained for API compatibility; pv3 refuses shared export.
 		SignalInfo("cap_exported", String::class.java, String::class.java),
+		SignalInfo("cap_frame_exported", String::class.java, String::class.java,
+			Long::class.javaObjectType, Boolean::class.javaObjectType),
 		SignalInfo("cap_fault", String::class.java),
 		SignalInfo("audio_picked", String::class.java, String::class.java, Long::class.javaObjectType),
 		SignalInfo("audio_pick_failed", String::class.java))
@@ -550,34 +555,79 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	/** Write one scaled JPEG from the recorded frame nearest the requested time. */
 	@UsedByGodot
 	fun export_frame(takeId: String, atMs: Long, path: String): Boolean {
-		if (!takeId.matches(Regex("take_[0-9]+")) || atMs < 0L || path.isBlank()) return false
-		val act = activity ?: return false
-		val source = File(File(act.filesDir, DIR), "$takeId.mp4")
-		if (!source.isFile || source.length() <= 0L) return false
-		val retriever = MediaMetadataRetriever()
-		var frame: Bitmap? = null
-		return try {
-			retriever.setDataSource(source.absolutePath)
-			frame = retriever.getFrameAtTime(atMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
-			val original = frame ?: return false
-			val scale = minOf(1.0, 320.0 / maxOf(original.width, original.height))
-			val small = if (scale < 1.0) Bitmap.createScaledBitmap(original,
-				(original.width * scale).toInt().coerceAtLeast(1),
-				(original.height * scale).toInt().coerceAtLeast(1), true) else original
-			val target = File(path)
-			target.parentFile?.mkdirs()
-			FileOutputStream(target).use { out ->
-				if (!small.compress(Bitmap.CompressFormat.JPEG, 65, out)) return false
-			}
-			if (small !== original) small.recycle()
-			true
-		} catch (e: Exception) {
-			Log.w(TAG, "could not make shot thumbnail: ${e.message}")
-			false
-		} finally {
-			frame?.recycle()
-			retriever.release()
+		if (!takeId.matches(Regex("take_[0-9]+")) || atMs < 0L || path.isBlank()) {
+			safeEmit("cap_frame_exported", takeId, path, 0L, false)
+			return false
 		}
+		Thread({
+			val act = activity
+			val source = if (act == null) null else File(File(act.filesDir, DIR), "$takeId.mp4")
+			var presentationMs = -1L
+			var original: Bitmap? = null
+			var small: Bitmap? = null
+			var temp: File? = null
+			var ok = false
+			try {
+				if (source == null || !source.isFile || source.length() <= 0L) return@Thread
+				val extractor = MediaExtractor()
+				try {
+					extractor.setDataSource(source.absolutePath)
+					var video = -1
+					for (index in 0 until extractor.trackCount) {
+						val format = extractor.getTrackFormat(index)
+						if (format.getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) {
+							video = index
+							break
+						}
+					}
+					if (video >= 0) {
+						extractor.selectTrack(video)
+						val wantedUs = atMs * 1000L
+						extractor.seekTo(wantedUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+						var bestUs = extractor.sampleTime
+						var bestDelta = if (bestUs >= 0L) kotlin.math.abs(bestUs - wantedUs) else Long.MAX_VALUE
+						while (extractor.sampleTime >= 0L && extractor.sampleTime <= wantedUs + 100_000L) {
+							val sampleUs = extractor.sampleTime
+							val delta = kotlin.math.abs(sampleUs - wantedUs)
+							if (delta < bestDelta) { bestUs = sampleUs; bestDelta = delta }
+							if (!extractor.advance()) break
+						}
+						if (bestUs >= 0L) presentationMs = bestUs / 1000L
+					}
+				} finally {
+					extractor.release()
+				}
+				val retriever = MediaMetadataRetriever()
+				try {
+					retriever.setDataSource(source.absolutePath)
+					val targetMs = if (presentationMs >= 0L) presentationMs else atMs
+					original = retriever.getFrameAtTime(targetMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+				} finally { retriever.release() }
+				val frame = original ?: return@Thread
+				val scale = minOf(1.0, 320.0 / maxOf(frame.width, frame.height))
+				small = if (scale < 1.0) Bitmap.createScaledBitmap(frame,
+					(frame.width * scale).toInt().coerceAtLeast(1),
+					(frame.height * scale).toInt().coerceAtLeast(1), true) else frame
+				val target = File(path)
+				target.parentFile?.mkdirs()
+				temp = File(target.parentFile, target.name + ".tmp")
+				for (quality in intArrayOf(80, 70, 60, 50, 40, 30, 20)) {
+					FileOutputStream(temp).use { out ->
+						if (!small!!.compress(Bitmap.CompressFormat.JPEG, quality, out)) throw IllegalStateException("JPEG compression failed")
+					}
+					if (temp.length() <= 48L * 1024L) break
+				}
+				if (temp.length() <= 48L * 1024L && temp.renameTo(target)) ok = true
+			} catch (e: Exception) {
+				Log.w(TAG, "could not make shot thumbnail: ${e.message}")
+			} finally {
+				small?.let { if (it !== original && !it.isRecycled) it.recycle() }
+				original?.let { if (!it.isRecycled) it.recycle() }
+				temp?.let { if (it.exists()) it.delete() }
+				runOnGodot { safeEmit("cap_frame_exported", takeId, path, presentationMs, ok) }
+			}
+		}, "IxCap-frame-export").start()
+		return true
 	}
 
 	/** Back to the thread Godot's signals must be emitted on. */
@@ -774,7 +824,6 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 				// unbinding a recording that has not finished writing is how
 				// a take loses its last second. Finalize is the callback that
 				// says the file is closed.
-				releaseCamera()
 				safeEmit("cap_done", file?.absolutePath ?: "", bytes,
 					lastDurationMs, tFirstNs)
 			}

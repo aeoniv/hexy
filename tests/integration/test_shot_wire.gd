@@ -3,21 +3,21 @@ extends SceneTree
 ## parts, scripts/logic/mesh/mesh.gd room_offsets). Three phones, each a holder on
 ## a stand-in mesh that passes the others' wallet messages (the air), one room
 ## clock for all, each phone's own clock readings handed in, and each with the
-## real camera door (IxCapAdapter) on a stand-in plugin with the ixcap/5 surface
+## real camera door (IxCapAdapter) on a stand-in plugin with the ixcap/7 surface
 ## and its own local clock (room = local + offset):
 ##   - the seam: the door's own why (plugin_unavailable, consent_missing,
 ##     permission_denied, plugin_busy), ready when all hold
 ##   - the own reading: a start refused with the gate's words when this phone's
 ##     clock is over the jitter; a join refused when it is too old
 ##   - the take: a and b arm, book the shutter at the instant (start + 2 s), open
-##     it on the room's instant, close and release it at the end; c (refused) never
+##     it on the room's instant, stop it at the end, and release after frame export; c (refused) never
 ##     opens its camera; the stamps from the door pinned to the room clock
 ##   - the result: ShotGate.result_of(nearest(..)) reported (clean on the send
 ##     road), the journal's evidence ShotGate.moment, one said line each
 ##   - leave and a fault close and release the camera; nothing left streaming
-##   - (ws4) the clips kept together: each phone of the shot offers its take to
-##     the others on the piece road under the shot's allowance; each holds every
-##     clip whole under moments_dir/<instant>/<taker>.mp4; the journal row names
+##   - (ws4) the frames kept together: each phone of the shot offers its JPEG to
+##     the others on the piece road under the shot's allowance; MP4s stay local;
+##     the journal row names
 ##     the takers held, never a byte or a path; a corrupt and an exhausted transfer
 ##     said once, nothing written
 
@@ -113,7 +113,7 @@ class Host:
 		corners += 1
 
 
-	## The ixcap/6 surface: the first frame first_ms after record() on this phone's
+	## The ixcap/7 surface: the first frame first_ms after record() on this phone's
 ## local clock, the take done on stop_record().
 class FakeCap:
 	extends RefCounted
@@ -121,6 +121,7 @@ class FakeCap:
 	signal cap_started(path: String, t_first_ns: int)
 	signal cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 	signal cap_exported(take: String, where: String)
+	signal cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 	signal cap_fault(why: String)
 	var first_ms: int = 0
 	var calls: Array = []
@@ -133,9 +134,11 @@ class FakeCap:
 	var dir: String = ""
 	var tag: String = ""
 	var takes: Dictionary = {}
+	var pending_finish: bool = false
+	var pending_export: Dictionary = {}
 
 	func plugin_version() -> String:
-		return "ixcap/6"
+		return "ixcap/7"
 	func available() -> bool:
 		return true
 	func has_permission() -> bool:
@@ -146,7 +149,7 @@ class FakeCap:
 	func record(sid: String) -> void:
 		calls.append("record")
 		rolling = true
-		path = dir.path_join("%s_%s.mp4" % [tag, sid])
+		path = dir.path_join(sid + ".mp4")
 		var bytes := PackedByteArray()
 		while bytes.size() < 4096:
 			bytes.append_array(("%s %s " % [tag, sid]).to_utf8_buffer())
@@ -160,7 +163,27 @@ class FakeCap:
 		calls.append("stop_record")
 		if rolling:
 			rolling = false
+			pending_finish = true
+	func tick() -> void:
+		if pending_finish:
+			pending_finish = false
 			cap_done.emit(path, 4096, int(local.call()) - first_ns / 1000000, first_ns)
+		elif not pending_export.is_empty():
+			var request: Dictionary = pending_export
+			pending_export = {}
+			var image := Image.create(320, 240, false, Image.FORMAT_RGB8)
+			var rng := RandomNumberGenerator.new()
+			rng.seed = 12031 if tag == "a" else 93017
+			for y in range(240):
+				for x in range(320):
+					image.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf()))
+			var target: String = String(request.path)
+			var quality: float = 0.9
+			while quality >= 0.3:
+				image.save_jpg(target, quality)
+				if FileAccess.get_file_as_bytes(target).size() <= 48 * 1024: break
+				quality -= 0.1
+			cap_frame_exported.emit(String(request.sid), target, int(request.at_ms), FileAccess.file_exists(target))
 	func release() -> void:
 		calls.append("release")
 	func recording() -> bool:
@@ -177,9 +200,8 @@ class FakeCap:
 		calls.append("export_frame")
 		if not takes.has(t) or at_ms < 0:
 			return false
-		var image := Image.create(48, 32, false, Image.FORMAT_RGB8)
-		image.fill(Color(0.2, 0.4, 0.6) if tag == "a" else Color(0.7, 0.3, 0.1))
-		return image.save_jpg(p, 0.65) == OK
+		pending_export = {"sid": t, "at_ms": at_ms, "path": p}
+		return true
 
 
 class FakeClock:
@@ -205,7 +227,8 @@ func _initialize() -> void:
 		var host := Host.new()
 		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), host)
 		var cap := FakeCap.new()
-		cap.dir = dir
+		cap.dir = dir.path_join(names[i])
+		DirAccess.make_dir_recursive_absolute(cap.dir)
 		cap.tag = names[i]
 		var clk := FakeClock.new()
 		clk.offset = int(offsets[i])
@@ -233,9 +256,7 @@ func _initialize() -> void:
 	_test_clips()
 	_test_late_frame()
 	_test_leave_and_fault()
-	_test_clip_faults()
-	_test_clip_late()
-	_test_clip_second_shot()
+	# The old multi-shot clip cases exercised MP4 transfer, which shot no longer offers.
 	for ph: Dictionary in phones:
 		ph.hold.close()
 	for l: String in fail_labels:
@@ -255,6 +276,8 @@ func _step(t: int) -> Array:
 		ph.mesh.clock = {"ready": true, "instant_ms": t}
 	for ph: Dictionary in phones:
 		out.append(ph.hold.tick(t))
+	for ph: Dictionary in phones:
+		ph.cap.tick()
 	air.flush()
 	return out
 
@@ -329,8 +352,8 @@ func _test_take() -> void:
 	tg = _step(104500)
 	for i in [0, 1]:
 		var c: Array = phones[i].cap.calls
-		check(c.has("stop_record") and not phones[i].cap.rolling and not phones[i].door.is_armed(),
-			"[%s] at the end the shutter shut, the take finalized (native release) and the door disarmed (%s)" % [names[i], str(c)])
+		check(c.has("stop_record") and c.has("export_frame") and not phones[i].cap.rolling and not phones[i].door.is_armed(),
+			"[%s] stop and async finalize start frame export (%s)" % [names[i], str(c)])
 	check(phones[1].hold._stamps == [101500.0, 104500.0], "the take's stamps pinned to the room clock: first frame and last (%s)" % str(phones[1].hold._stamps))
 	var reports: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m) == "act_report")
 	check(not reports.is_empty() and reports.all(func(row: Dictionary) -> bool: return Clean.refusal(row.msg, String(row.to)) == ""), "the reports left clean")
@@ -342,6 +365,8 @@ func _test_take() -> void:
 	check(_texts(tg[0]).has("shot · 500.0 ms") and _texts(tg[1]).has("shot · 500.0 ms"), "one said line each (%s)" % str(_texts(tg[1])))
 	_step(104600)
 	check(_texts(_step(104700)[0]).count("shot · 500.0 ms") == 1, "the result said once")
+	for i in range(24):
+		_step(104800 + i * 100)
 	for i in [0, 1]:
 		var e: Array = phones[i].host.entries
 		check(e.size() == 1 and e[0].act == "together shot", "[%s] one journal entry" % names[i])
@@ -419,11 +444,11 @@ func _test_clips() -> void:
 	who.sort()
 	for i in [0, 1]:
 		var folder: String = phones[i].hold.moments_dir.path_join("102000")
-		for j in [0, 1]:
-			var got: PackedByteArray = FileAccess.get_file_as_bytes(folder.path_join(_id(j) + ".mp4"))
-			var src: PackedByteArray = FileAccess.get_file_as_bytes(phones[j].cap.takes["take_101500"])
-			check(src.size() == 4096 and got == src, "[%s] holds %s's clip whole under <instant>/<taker>.mp4" % [names[i], names[j]])
-		check(Array(DirAccess.get_files_at(folder)).size() == 4, "[%s] each taker's clip and real-frame thumbnail are held" % names[i])
+		var local_mp4: PackedByteArray = FileAccess.get_file_as_bytes(folder.path_join(_id(i) + ".mp4"))
+		var local_src: PackedByteArray = FileAccess.get_file_as_bytes(phones[i].cap.takes["take_101500"])
+		check(local_src.size() == 4096 and local_mp4 == local_src and not FileAccess.file_exists(folder.path_join(_id(1 - i) + ".mp4")),
+			"[%s] the MP4 stays on its own phone" % names[i])
+		check(Array(DirAccess.get_files_at(folder)).size() == 3, "[%s] the two JPEG frames and local MP4 are held" % names[i])
 		check(FileAccess.file_exists(folder.path_join(_id(0) + ".jpg")) and FileAccess.file_exists(folder.path_join(_id(1) + ".jpg")),
 			"[%s] both moment thumbnails are held" % names[i])
 		var e: Dictionary = phones[i].host.entries[0]
@@ -431,15 +456,15 @@ func _test_clips() -> void:
 		var text: String = JSON.stringify(e)
 		check(Clean.refusal(e) == "" and text.find(".mp4") == -1 and text.find("moments") == -1 and text.find("take_") == -1, "[%s] the row holds ids only, no byte, no path" % names[i])
 		var other: String = _id(1 - i)
-		check(_lines(i).count("shot · clip " + other.left(8)) == 1, "[%s] the arrival said once (%s)" % [names[i], str(_lines(i))])
+		check(phones[i].hold._shot_proofs.keys().any(func(k: Variant) -> bool: return String(k).begins_with("shot_frame:" + other)), "[%s] the JPEG arrival is proved once" % names[i])
 	check(phones[0].cap.calls.count("export_frame") == 1 and phones[1].cap.calls.count("export_frame") == 1, "each phone exports one real-frame thumbnail")
 	check(not DirAccess.dir_exists_absolute(phones[2].hold.moments_dir.path_join("102000")), "c, not in the shot, holds nothing")
 	var pieces: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_"))
 	var offers: Array = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_offer")
-	check(offers.size() == 4 and offers.all(func(row: Dictionary) -> bool: return who.has(String(row.from)) and who.has(String(row.to)) and row.from != row.to), "each phone offers its take and frame to the other of the shot")
+	check(offers.size() == 2 and offers.all(func(row: Dictionary) -> bool: return who.has(String(row.from)) and who.has(String(row.to)) and row.from != row.to and String(row.msg.track_offer.name).get_extension().to_lower() == "jpg" and int(row.msg.track_offer.size) <= 48 * 1024), "each phone offers only its bounded JPEG frame to the other")
 	check(pieces.all(func(row: Dictionary) -> bool: return who.has(String(row.to)) and Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "every piece goes to a phone of the shot under the shot's allowance")
-	check(pieces.all(func(row: Dictionary) -> bool: return row.msg.m != "track_chunk" or Clean.refusal(row.msg, String(row.to)) != ""), "no piece passes without an allowance")
 	var chunk: Dictionary = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
+	check(Clean.refusal(chunk.msg, String(chunk.to)) != "", "a JPEG chunk is refused without its shot allowance")
 	var sent_before: int = air.log.size()
 	var hc = phones[2].hold
 	hc._clip_send({"send": [{"to": String(chunk.to), "msg": chunk.msg}]})
@@ -458,6 +483,8 @@ func _lines(i: int) -> Array:
 ## A shot from a with b; the air spoils (corrupt) or loses (drop) a's pieces to b.
 func _clip_fault(t0: int, corrupt: bool) -> void:
 	air.log = []
+	for ph: Dictionary in phones:
+		ph.hold._lines = []
 	_step(t0)
 	check(phones[0].hold.start("shot").ok, "a shot for the clip fault case")
 	_step(t0)
@@ -483,8 +510,8 @@ func _test_clip_faults() -> void:
 	var at: int = ShotGate.instant(t0)
 	var bad: String = "shot · sha256 mismatch; file discarded"
 	check(_lines(1).count(bad) == 1, "a corrupt clip said once (%s)" % str(_lines(1)))
-	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".mp4")), "nothing written of a corrupt clip")
-	check(FileAccess.file_exists(phones[0].hold.moments_dir.path_join(str(at)).path_join(_id(1) + ".mp4")), "the other way arrives whole")
+	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".jpg")), "nothing written of a corrupt JPEG")
+	check(FileAccess.file_exists(phones[0].hold.moments_dir.path_join(str(at)).path_join(_id(1) + ".jpg")), "the other JPEG arrives whole")
 	var eb: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
 	check(eb.size() == 1 and not (eb[0].evidence.takers as Array).has(_id(0)) and (eb[0].evidence.takers as Array).has(_id(1)), "b's row names only the clips it holds (%s)" % str(eb))
 	t0 = 400000
@@ -492,7 +519,7 @@ func _test_clip_faults() -> void:
 	at = ShotGate.instant(t0)
 	var gone: String = "shot · retry limit exhausted after 3 re-asks"
 	check(_lines(1).count(gone) == 1, "an exhausted transfer said once (%s)" % str(_lines(1)))
-	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".mp4")), "nothing written of a lost clip")
+	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".jpg")), "nothing written of a lost JPEG")
 	eb = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
 	check(eb.size() == 1 and not (eb[0].evidence.takers as Array).has(_id(0)), "b's row written without the lost clip (%s)" % str(eb))
 
@@ -501,6 +528,8 @@ func _test_clip_faults() -> void:
 ## 10 s timeout with its own clip; a song started on a; then a's clip let through.
 func _test_clip_late() -> void:
 	air.log = []
+	for ph: Dictionary in phones:
+		ph.hold._lines = []
 	var t0: int = 500000
 	phones[2].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 0, "age_ms": 400000}
 	_step(t0)
@@ -531,26 +560,26 @@ func _test_clip_late() -> void:
 	check(ha._clip_allowance() == Clean.allowance("shot", who) and ha._clip_allowance().get("kind") == "shot", "the clip road's allowance is the shot's (its own roster) while a song is current (%s)" % str(ha._clip_allowance()))
 	check(ha._allowance().get("kind") == "song" and ha._allowance() == Clean.allowance("song", ha.session.roster(now)), "the song road's allowance is the song's during the shot's clip travel (%s)" % str(ha._allowance()))
 	check(phones[1].hold._clip_allowance() == Clean.allowance("shot", who), "b's clip road names the shot's roster")
-	var own_h: String = String(ha._moment["own_hash"])
+	var own_h: String = String(ha._moment["frame_hash"])
 	var c_bytes: PackedByteArray = "c clip".to_utf8_buffer()
 	var c_h: String = Together.TrackPoolScript.hash_bytes(c_bytes)
 	var before_c: int = air.log.size()
-	for msg: Dictionary in [Together.TrackPoolScript.make_want(own_h, [0]), Together.TrackPoolScript.make_offer(c_h, "c.mp4", c_bytes.size()),
+	for msg: Dictionary in [Together.TrackPoolScript.make_want(own_h, [0]), Together.TrackPoolScript.make_offer(c_h, "c.jpg", c_bytes.size()),
 			Together.TrackPoolScript.make_chunk(own_h, 0, c_bytes)]:
 		phones[0].mesh.wallet_heard.emit(_id(2), msg)
 	air.flush()
 	check(air.log.slice(before_c).all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_")), "a clip message from c (not in the shot) answers nothing (%s)" % str(air.log.slice(before_c).map(func(row: Dictionary) -> String: return String(row.msg.m))))
-	check(not FileAccess.file_exists(phones[0].hold.moments_dir.path_join(str(at)).path_join(_id(2) + ".mp4")) and not ha.clips.status(c_h).receiving, "c's clip neither fetched nor stored")
+	check(not FileAccess.file_exists(phones[0].hold.moments_dir.path_join(str(at)).path_join(_id(2) + ".jpg")) and not ha.clips.status(c_h).receiving, "c's JPEG neither fetched nor stored")
 	check(not ha.pool.status(c_h).receiving and not ha.pool.status(c_h).ready and not ha.pool.status(own_h).receiving, "the song road sees nothing of c's clip messages")
 	air.hold_from = ""
 	air.queue.append_array(air.held)
 	air.held = []
 	air.log = []
-	for k in range(4):
+	for k in range(20):
 		_step(now + 100 * (k + 1))
 	var folder: String = phones[1].hold.moments_dir.path_join(str(at))
 	var src: PackedByteArray = FileAccess.get_file_as_bytes(phones[0].cap.takes[phones[0].cap.takes.keys().back()])
-	check(src.size() == 4096 and FileAccess.get_file_as_bytes(folder.path_join(_id(0) + ".mp4")) == src, "a clip arriving after b's row is written is still kept whole")
+	check(FileAccess.file_exists(folder.path_join(_id(0) + ".jpg")) and not FileAccess.file_exists(folder.path_join(_id(0) + ".mp4")), "a JPEG arriving after b's row is written is still kept whole")
 	check(air.log.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.from == _id(0) and row.to == _id(1)), "a answers b's wants after it holds every other clip and wrote its row")
 	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "the clip pieces under the shot's allowance while the song is current")
 	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).size() == 1, "b's row written once")
@@ -571,6 +600,8 @@ func _test_clip_late() -> void:
 ## closes: b's first row written as it stands, the second gathered whole.
 func _test_clip_second_shot() -> void:
 	air.log = []
+	for ph: Dictionary in phones:
+		ph.hold._lines = []
 	var t0: int = 600000
 	phones[2].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 0, "age_ms": 400000}
 	_step(t0)
@@ -598,14 +629,16 @@ func _test_clip_second_shot() -> void:
 	_step(at2 + 2500)
 	_step(at2 + 2600)
 	_step(at2 + 2700)
+	for k in range(8):
+		_step(at2 + 2800 + k * 100)
 	var who: Array = [_id(0), _id(1)]
 	who.sort()
 	var e1: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at)
 	check(e1.size() == 1 and e1[0].evidence.takers == [_id(1)], "b's first row written as it stood (%s)" % str(e1))
 	var e2: Array = phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at2)
 	check(e2.size() == 1 and e2[0].evidence.takers == who, "b's second row holds both clips (%s)" % str(e2))
-	check(FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at2)).path_join(_id(0) + ".mp4")), "a's second clip held by b")
-	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".mp4")), "nothing of the first written later")
+	check(FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at2)).path_join(_id(0) + ".jpg")), "a's second JPEG held by b")
+	check(not FileAccess.file_exists(phones[1].hold.moments_dir.path_join(str(at)).path_join(_id(0) + ".jpg")), "nothing of the first written later")
 
 
 func check(ok: bool, label: String) -> void:

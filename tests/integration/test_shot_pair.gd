@@ -12,11 +12,19 @@ class Air:
 	var by_id: Dictionary = {}
 	var queue: Array = []
 	var sent: Array = []
+	var now_ms: int = -1
+	var rate_limited: bool = false
 	func flush() -> void:
-		while not queue.is_empty():
+		var budget: int = 2 if rate_limited else 1000000
+		if rate_limited and now_ms == _last_delivery_ms:
+			return
+		_last_delivery_ms = now_ms
+		while not queue.is_empty() and budget > 0:
 			var row: Dictionary = queue.pop_front()
 			if by_id.has(row.to):
 				by_id[row.to].wallet_heard.emit(row.from, row.msg)
+			budget -= 1
+	var _last_delivery_ms: int = -1
 
 class Wire:
 	extends RefCounted
@@ -43,7 +51,10 @@ class Wire:
 		if not peers.has(to):
 			return false
 		air.queue.append({"from": id, "to": to, "msg": msg.duplicate(true)})
-		air.sent.append({"from": id, "to": to, "kind": String(msg.get("m", ""))})
+		var body: Variant = msg.get(String(msg.get("m", "")), {})
+		air.sent.append({"from": id, "to": to, "kind": String(msg.get("m", "")),
+			"name": String(body.get("name", "")) if body is Dictionary else "",
+			"size": int(body.get("size", 0)) if body is Dictionary else 0})
 		return true
 
 class Host:
@@ -75,6 +86,7 @@ class FakeCap:
 	signal cap_started(path: String, t_first_ns: int)
 	signal cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 	signal cap_exported(take: String, where: String)
+	signal cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 	signal cap_fault(why: String)
 	var rolling: bool = false
 	var permission: bool = true
@@ -84,7 +96,12 @@ class FakeCap:
 	var dir: String
 	var tag: String = ""
 	var frames: Dictionary = {}
-	func plugin_version() -> String: return "ixcap/6"
+	var pending_finish: bool = false
+	var pending_export: Dictionary = {}
+	var order: Array = []
+	var stop_at: int = -1
+	var tick_no: int = 0
+	func plugin_version() -> String: return "ixcap/7"
 	func available() -> bool: return true
 	func has_permission() -> bool: return permission
 	func recording() -> bool: return rolling
@@ -103,19 +120,45 @@ class FakeCap:
 	func stop_record() -> void:
 		if not rolling: return
 		rolling = false
-		cap_done.emit(path, 2048, 3000, first_ns)
-	func release() -> void: pass
+		pending_finish = true
+		stop_at = tick_no
+		order.append("stop")
+	func release() -> void: order.append("release")
+	func tick() -> void:
+		tick_no += 1
+		if pending_finish:
+			pending_finish = false
+			order.append("finalize")
+			cap_done.emit(path, 2048, 3000, first_ns)
+		elif not pending_export.is_empty():
+			var request: Dictionary = pending_export
+			pending_export = {}
+			var image := _representative_image()
+			var target: String = String(request.path)
+			var quality: float = 0.9
+			while quality >= 0.3:
+				image.save_jpg(target, quality)
+				if FileAccess.get_file_as_bytes(target).size() <= 48 * 1024: break
+				quality -= 0.1
+			frames[String(request.sid)] = target
+			order.append("frame")
+			cap_frame_exported.emit(String(request.sid), target, int(request.at_ms), FileAccess.file_exists(target))
 	func take_dir() -> String: return dir
 	func export_take(_sid: String, _target: String) -> void: pass
 	func export_frame(sid: String, at_ms: int, target: String) -> bool:
 		if not FileAccess.file_exists(dir.path_join(sid + ".mp4")) or at_ms < 0:
 			return false
-		var image := Image.create(48, 32, false, Image.FORMAT_RGB8)
-		image.fill(Color(0.2, 0.4, 0.6) if tag == "a" else Color(0.7, 0.3, 0.1))
-		if image.save_jpg(target, 0.65) != OK:
-			return false
-		frames[sid] = target
+		order.append("export")
+		pending_export = {"sid": sid, "at_ms": at_ms, "path": target}
 		return true
+	func _representative_image() -> Image:
+		var image := Image.create(320, 240, false, Image.FORMAT_RGB8)
+		var rng := RandomNumberGenerator.new()
+		rng.seed = 12031 if tag == "a" else 93017
+		for y in range(240):
+			for x in range(320):
+				image.set_pixel(x, y, Color(rng.randf(), rng.randf(), rng.randf()))
+		return image
 
 var failed: bool = false
 func check(ok: bool, what: String) -> void:
@@ -176,7 +219,8 @@ func _initialize() -> void:
 	for now in [100000, at - Together.SHUTTER_LEAD_MS, at, at + Together.SHOT_LEN_MS]:
 		_pump(phones, air, int(now))
 	check(a.cap.frames.size() == 1 and b.cap.frames.size() == 1, "both phones took one camera frame at the room instant")
-	for i in range(8):
+	air.rate_limited = true
+	for i in range(80):
 		_pump(phones, air, at + Together.SHOT_LEN_MS + i * 100)
 	_update_model(a, b)
 	_update_model(b, a)
@@ -190,17 +234,24 @@ func _initialize() -> void:
 			var image: Image = Image.load_from_file(String(frame.path))
 			check(image != null and image.get_width() > 0, "thumbnail is a readable image on this phone")
 		check(phone.host.reports.size() == 1 and String(phone.host.reports[0].act) == "together shot", "one shot report is held")
+		check(phone.cap.order.find("stop") < phone.cap.order.find("finalize") and phone.cap.order.find("finalize") < phone.cap.order.find("export") and phone.cap.order.find("export") < phone.cap.order.find("frame") and phone.cap.order.find("frame") < phone.cap.order.find("release"), "camera stops, finalizes, exports and releases in order")
 		phone.hold.close()
 	check(a.hold._shot_proofs.size() >= 5 and b.hold._shot_proofs.size() >= 5, "shot offer, join, start, take and frame proofs are emitted")
+	var frame_offer: Dictionary = air.sent.filter(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "jpg").front() if not air.sent.filter(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "jpg").is_empty() else {}
+	check(frame_offer.get("size", 0) >= 40 * 1024 and frame_offer.get("size", 0) <= 48 * 1024, "a representative 320 px JPEG stays within the 48 KB frame budget")
+	check(not air.sent.any(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "mp4"), "the mesh offers JPEG frames only; MP4 stays local")
+	check(a.cap.frames.size() == 1 and b.cap.frames.size() == 1, "rate-limited frame delivery completes within eight seconds")
 	quit(1 if failed else 0)
 
 func _pump(phones: Array, air: Air, now: int) -> void:
+	air.now_ms = now
 	for phone: Dictionary in phones:
 		phone.mesh.now = now
 	for cycle in range(5):
 		air.flush()
 		for phone: Dictionary in phones:
 			phone.hold.tick(now)
+			phone.cap.tick()
 		air.flush()
 
 func _update_model(phone: Dictionary, other: Dictionary) -> void:

@@ -115,6 +115,7 @@ const SHUTTER_LEAD_MS: int = 500
 const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 ## The camera's take files (ixcap writes mp4).
 const CLIP_EXTS: PackedStringArray = ["mp4", "jpg"]
+const FRAME_EXTS: PackedStringArray = ["jpg"]
 ## How long after the end a moment waits for a clip no phone is sending.
 const CLIP_WAIT_MS: int = TrackPoolScript.RETRY_MS * (TrackPoolScript.RETRY_LIMIT + 1)
 ## After the row: the moment stays held for serving and late arrivals until every
@@ -168,6 +169,7 @@ var _armed: bool = false
 ## the product's made at first need). The rest lives only for one act.
 var camera: Object = null
 var _shot_key: String = ""
+var _shot_closed_key: String = ""
 var _shot_sid: String = ""
 var _closing_shot: Dictionary = {}
 var _stamps: Array = []
@@ -191,8 +193,8 @@ class ClipPool:
 	func offer(name: String, bytes: PackedByteArray, joined: Array, now_ms: int) -> Dictionary:
 		if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES:
 			return _result(false, "invalid clip size")
-		if not CLIP_EXTS.has(name.get_extension().to_lower()):
-			return _result(false, "not a clip file")
+		if not FRAME_EXTS.has(name.get_extension().to_lower()):
+			return _result(false, "shot sends frames only")
 		var h := hash_bytes(bytes)
 		var recipients: Array = []
 		var out := _result(true)
@@ -206,8 +208,8 @@ class ClipPool:
 		return out
 
 	func _on_offer(src: String, o: Dictionary, now: int) -> Dictionary:
-		if not o.get("name") is String or not CLIP_EXTS.has(String(o.name).get_extension().to_lower()):
-			return _result(false, "not a clip file")
+		if not o.get("name") is String or not FRAME_EXTS.has(String(o.name).get_extension().to_lower()):
+			return _result(false, "shot receives frames only")
 		if not _whole(o.get("size")) or o["size"] <= 0 or o["size"] > MAX_TRACK_BYTES:
 			return _result(false, "invalid clip size")
 		if not _whole(o.get("chunks")) or int(o.chunks) != chunk_count_for(int(o["size"])):
@@ -1100,12 +1102,15 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
 	if key != _shot_key:
 		_shot_close(now)
+		_shot_closed_key = ""
 		_shot_key = key
 		_stamps = []
 		_take = {}
 		_shot_sid = ""
 		_shot_instant = int(cur["at"])
 		_shot_connect()
+	elif _shot_closed_key == key:
+		return
 	if _shot_instant == null:
 		return
 	var cam: Object = _camera()
@@ -1128,20 +1133,22 @@ func _shot_close(now: Variant) -> void:
 	if camera == null or _shot_instant == null:
 		return
 	var rolling: bool = bool(camera.is_rolling())
+	_shot_closed_key = _shot_key
 	if rolling:
 		_closing_shot = {"sid": _shot_sid, "key": _shot_key}
-	camera.close_shutter()
-	camera.disarm()
+		camera.close_shutter()
+	else:
+		camera.disarm()
+		_shot_disconnect()
 	if rolling and (now is int or now is float) and _stamps.size() == 1:
 		_stamps.append(float(now))
-	_shot_disconnect()
 	_shot_instant = null
 	_shot_sid = ""
 
 
 func _shot_connect() -> void:
 	var cam: Object = _camera()
-	for pair: Array in [[cam.shutter_opened, _on_shutter], [cam.take_done, _on_take], [cam.fault, _on_cam_fault]]:
+	for pair: Array in [[cam.shutter_opened, _on_shutter], [cam.take_done, _on_take], [cam.frame_exported, _on_frame_exported], [cam.fault, _on_cam_fault]]:
 		if not (pair[0] as Signal).is_connected(pair[1]):
 			(pair[0] as Signal).connect(pair[1])
 
@@ -1149,7 +1156,7 @@ func _shot_connect() -> void:
 func _shot_disconnect() -> void:
 	if camera == null:
 		return
-	for pair: Array in [[camera.shutter_opened, _on_shutter], [camera.take_done, _on_take], [camera.fault, _on_cam_fault]]:
+	for pair: Array in [[camera.shutter_opened, _on_shutter], [camera.take_done, _on_take], [camera.frame_exported, _on_frame_exported], [camera.fault, _on_cam_fault]]:
 		if (pair[0] as Signal).is_connected(pair[1]):
 			(pair[0] as Signal).disconnect(pair[1])
 
@@ -1171,8 +1178,9 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 		sid = String(_closing_shot.get("sid", ""))
 		key = String(_closing_shot.get("key", ""))
 	if key == "":
+		_shot_release_after_take()
 		return
-	_take = {"path": path, "sid": sid, "key": key}
+	_take = {"path": path, "sid": sid, "key": key, "t_first_ns": t_first_ns}
 	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
 	if String(_moment.get("key", "")) == key:
@@ -1181,6 +1189,42 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 
 func _on_cam_fault(why: String) -> void:
 	_shot_fault(why)
+
+
+## The async native export has selected a recorded presentation timestamp.
+func _on_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool) -> void:
+	if sid != String(_take.get("sid", "")):
+		return
+	var key: String = String(_take.get("key", ""))
+	if ok and String(_moment.get("key", "")) == key:
+		var frame: PackedByteArray = FileAccess.get_file_as_bytes(path) if FileAccess.file_exists(path) else PackedByteArray()
+		if not frame.is_empty() and frame.size() <= 48 * 1024:
+			_moment["frame"] = {"name": String(session.my_id()) + ".jpg", "bytes": frame}
+			if presentation_ms >= 0:
+				var local_first: int = int(int(_take.get("t_first_ns", 0)) / 1000000)
+				var frame_room: int = int(camera.room_of_local_ms(local_first + presentation_ms))
+				var error_ms: int = frame_room - int(_moment["at"])
+				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=%d bytes=%d" % [frame_room, error_ms, frame.size()])
+			else:
+				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=unknown bytes=%d" % [int(_moment["at"]), frame.size()])
+		else:
+			_say(key + ":frame-size", "shot · camera frame unavailable")
+	else:
+		_say(key + ":frame-missing", "shot · camera frame unavailable")
+	_shot_release_after_take()
+
+
+func _shot_peer() -> String:
+	for id: Variant in _moment.get("roster", []):
+		if String(id) != String(session.my_id()):
+			return String(id)
+	return ""
+
+
+func _shot_release_after_take() -> void:
+	if camera != null:
+		camera.release_after_take()
+		_shot_disconnect()
 
 
 ## A camera fault: said once, the camera closed (the act goes on without a take).
@@ -1220,6 +1264,7 @@ func _moment_add_own_take() -> void:
 	var ext: String = path.get_extension().to_lower()
 	var me: String = String(session.my_id())
 	if not CLIP_EXTS.has(ext):
+		_shot_release_after_take()
 		return
 	var f: FileAccess = FileAccess.open(path, FileAccess.READ) if FileAccess.file_exists(path) else null
 	var size: int = f.get_length() if f != null else 0
@@ -1227,35 +1272,22 @@ func _moment_add_own_take() -> void:
 		f.close()
 	if size > TrackPoolScript.MAX_TRACK_BYTES:
 		_say(key + ":clip-size", "shot · clip over %d MB, kept on this phone" % (TrackPoolScript.MAX_TRACK_BYTES / 1048576))
-		return
-	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path) if size > 0 else PackedByteArray()
-	if not bytes.is_empty() and (_moment["own"] as Dictionary).is_empty():
-		_moment["own"] = {"name": me + "." + ext, "bytes": bytes}
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path) if size > 0 and size <= TrackPoolScript.MAX_TRACK_BYTES else PackedByteArray()
+	if not bytes.is_empty():
 		var local_path: String = _moment_dir(at).path_join(me + "." + ext)
 		var local_file := FileAccess.open(local_path, FileAccess.WRITE)
 		if local_file != null:
 			local_file.store_buffer(bytes)
 			local_file.close()
-	if not (_moment["frame"] as Dictionary).is_empty():
+	if not (_moment["frame"] as Dictionary).is_empty() or bool(_moment.get("frame_pending", false)):
 		return
 	var frame_path: String = _moment_dir(at).path_join(me + ".jpg")
+	_moment["frame_pending"] = true
 	if not camera.export_frame(String(_take["sid"]), SHUTTER_LEAD_MS, ProjectSettings.globalize_path(frame_path)):
+		_moment["frame_pending"] = false
 		_say(key + ":frame-missing", "shot · camera frame unavailable")
+		_shot_release_after_take()
 		return
-	var frame: PackedByteArray = FileAccess.get_file_as_bytes(frame_path)
-	if frame.is_empty() or frame.size() > 256 * 1024:
-		DirAccess.remove_absolute(frame_path)
-		_say(key + ":frame-size", "shot · camera frame unavailable")
-		return
-	_moment["frame"] = {"name": me + ".jpg", "bytes": frame}
-	var frame_offset: int = int(roundf(float(at) - (float(_stamps[0]) + float(SHUTTER_LEAD_MS))))
-	var frame_err: int = int(roundf(float(frame_offset) - roundf(float(frame_offset) / (1000.0 / 30.0)) * (1000.0 / 30.0)))
-	var peer: String = ""
-	for id: Variant in _moment["roster"]:
-		if String(id) != me:
-			peer = String(id)
-	_shot_proof("shot_take", peer, key,
-		"at=%d err_ms=%d bytes=%d" % [at + frame_err, frame_err, frame.size()])
 
 
 ## Once per tick while a moment gathers: the pool's re-asks, the own clip offered
@@ -1277,17 +1309,6 @@ func _clip_tick(local_ms: int) -> void:
 	var me: String = String(session.my_id())
 	var others: Array = roster.filter(func(id: Variant) -> bool: return String(id) != me)
 	others.sort()
-	var own: Dictionary = _moment["own"]
-	if not own.is_empty() and not others.is_empty() and others != _moment["offered_to"]:
-		_moment["offered_to"] = others
-		var r: Dictionary = clips.offer(String(own["name"]), own["bytes"], others, local_ms)
-		if bool(r.get("ok", false)):
-			_moment["own_hash"] = String(r.get("hash", ""))
-			_moment["chunks"] = TrackPoolScript.chunk_count_for((own["bytes"] as PackedByteArray).size())
-			_moment["seen_ms"] = local_ms
-			_clip_send(r)
-		else:
-			_say(String(_moment["key"]) + ":clip-offer", "shot · " + String(r.get("reason", "")))
 	var frame: Dictionary = _moment["frame"]
 	if not frame.is_empty() and not others.is_empty() and others != _moment["frame_offered_to"]:
 		_moment["frame_offered_to"] = others
@@ -1337,9 +1358,9 @@ func _is_clip_msg(_peer: String, msg: Dictionary, m: String) -> bool:
 	if not (body is Dictionary):
 		return false
 	if m == Spine.RADIO.track_offer:
-		return CLIP_EXTS.has(String((body as Dictionary).get("name", "")).get_extension().to_lower())
+		return FRAME_EXTS.has(String((body as Dictionary).get("name", "")).get_extension().to_lower())
 	var h: String = String((body as Dictionary).get("hash", ""))
-	return h != "" and (h == String(_moment["own_hash"]) or h == String(_moment.get("frame_hash", ""))
+	return h != "" and (h == String(_moment.get("frame_hash", ""))
 		or (_moment["from"] as Dictionary).has(h))
 
 
