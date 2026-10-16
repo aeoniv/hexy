@@ -2476,7 +2476,11 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 ## Runs an action and says the backend's own reason, ok or not.
 func _do_reason(id: String, args: Dictionary, now_ms: int, prefix: String = "") -> Dictionary:
 	var r: Dictionary = act(id, args)
-	say(prefix + (String(r["reason"]) if String(r["reason"]) != "" else ("done: " + id if bool(r["ok"]) else "not built: " + id)), now_ms)
+	if String(r["reason"]) == "" and bool(r["ok"]):
+		# A done act with nothing to tell is not a sentence for a person: its id goes to the log road only.
+		log_line("done: " + id)
+		return r
+	say(prefix + (String(r["reason"]) if String(r["reason"]) != "" else "not built: " + id), now_ms)
 	return r
 
 

@@ -2388,6 +2388,8 @@ func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(deg_to_rad(float(facing.deg))) if facing.has("deg") else -1)
 	if skill_exchange != null and bool(r.mesh.started) and (now_ms - _exchange_retry_ms >= 5000 or _exchange_retry_ms < 0):
 		_exchange_retry_ms = now_ms
+		# A skill the brain cannot hold is not advertised: re-read which names are for sale (the brain loads late).
+		skill_exchange.refresh_names()
 		for peer: Dictionary in r.mesh.peers():
 			if bool(peer.linked) and bool(peer.direct):
 				wallet_exchange.retry(String(peer.id))

@@ -35,6 +35,46 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
 const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill"]
+## What Share says when a paid skill waits for the touch that pays.
+const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
+
+
+## A failed payment in plain words: what the exchange gave, said so a person can act on it. Nothing here
+## names an action id or a Hexy's raw name.
+static func fail_words(reason: String) -> String:
+	match reason:
+		"", "refused":
+			return "The skill was refused. No coin moved."
+		"no coin":
+			return "You have no coin to pay with."
+		"not linked", "not linked directly":
+			return "That Hexy is no longer linked."
+		"transfer expired":
+			return "The skill did not arrive in time."
+		"skill name already used":
+			return "You already hold a skill with that name."
+		"too many transfers":
+			return "Too many transfers are open. Try again soon."
+	return reason
+
+
+## Once per failed exchange, while Share is shown: one plain line with the reason (the retry hexagon stays).
+static func tick(m: Object, _now_ms: int) -> bool:
+	if m.state != 6:
+		return false
+	var x: Dictionary = exchange_reading(m)
+	if x.is_empty() or not bool(x.get("failed", false)):
+		if String(_state(m).get("said_fail", "")) != "":
+			_put(m, "said_fail", "")
+		return false
+	var key: String = "%s|%s|%s" % [x.get("peer", ""), x.get("name", ""), x.get("reason", "")]
+	if String(_state(m).get("said_fail", "")) == key:
+		return false
+	_put(m, "said_fail", key)
+	m.say(fail_words(str(x.get("reason", "")) if x.get("reason") != null else ""), _now_ms)
+	return false
+
+
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -318,7 +358,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var skills: Array = view(m).get("pay_skills", [])
 			if index >= 0 and index < skills.size():
 				_put(m, "pay_picker", false)
-				m._do_reason("skill_request", {"peer": String(_state(m).get("peer", "")), "name": String(skills[index])}, now_ms)
+				# The act is on Share, so the prompt names what to touch on Share: the confirm hexagon.
+				var asked: Dictionary = m.act("skill_request", {"peer": String(_state(m).get("peer", "")), "name": String(skills[index])})
+				m.say(CONFIRM_SAID if bool(asked.get("ok", false)) else fail_words(String(asked.get("reason", ""))), now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")
 			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
