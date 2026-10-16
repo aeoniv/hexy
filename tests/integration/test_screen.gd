@@ -479,7 +479,7 @@ func _stream_kind(s: Control, kind: String) -> Dictionary:
 ## (ui1) A card's answer: its chip in the chat room, pressed through the screen.
 func _drop_button(s: Control, id: Variant, label: String) -> bool:
 	s.refresh(Clock.now_ms())
-	var want: String = "drop|%s|%s" % [String(id), label]
+	var want: String = "drop|%s|%s" % [str(id), label]
 	for c in s.chat.room.chips():
 		if String(c.id) == want and c.live:
 			s.gesture("chip", want)
@@ -528,7 +528,13 @@ func _test_face_drops() -> void:
 		check(_face_hit(s, "chip", {"sense": "body"}) and _face_hit(s, "rec"), "04 source and record reached through face hits")
 		_feed(m, fb, 300)
 		s.call("refresh", 300)
-		check(_face_hit(s, "rec"), "04 stop reached through centre hit")
+		check(_face_hit(s, "learn_record_pause"), "04 centre pauses while recording")
+		_feed(m, fb, 320)
+		s.call("refresh", 320)
+		check(_face_hit(s, "learn_record_resume"), "04 centre resumes while paused")
+		_feed(m, fb, 340)
+		s.call("refresh", 340)
+		check(_face_hit(s, "learn_record_finish"), "04 stop reached through the last station hit")
 		_feed(m, fb, 400)
 		s.call("refresh", 400)
 		_visit_drop(s, "name")
