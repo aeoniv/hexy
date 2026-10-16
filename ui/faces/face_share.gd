@@ -124,7 +124,7 @@ func build(v: Dictionary) -> void:
 		if song == "receiving":
 			var progress: float = clampf(float(v.get("song_progress", 0.0)), 0.0, 1.0)
 			var radius: float = side() * 0.15
-			draw_arc(c, radius, -PI / 2.0, -PI / 2.0 + TAU * progress, 48, Kit.GOLD, px(3.0))
+			draw_arc(c, radius, -PI / 2.0, -PI / 2.0 + TAU * progress, 48, Kit.GOLD, px(Style.STRUT))
 		if not modal and bool(v.get("song_starter", false)) and song in ["playing", "paused"]:
 			var control: String = "song_pause" if song == "playing" else "song_resume"
 			var at: Vector2 = c + Vector2(0.0, side() * 0.38)
@@ -346,7 +346,7 @@ func _draw_moment(value: Variant) -> void:
 		var uv := PackedVector2Array()
 		for point: Vector2 in pts:
 			uv.append((point - (at - Vector2.ONE * radius)) / (radius * 2.0))
-		draw_polygon(pts, PackedColorArray([Color.WHITE]), uv, textures[i])
+		draw_polygon(pts, PackedColorArray([Style.TINT]), uv, textures[i])
 		poly(pts, Style.NONE, Kit.GOLD, px(1.0))
 	var now: String = "|".join(signature)
 	if now != _shot_drawn:

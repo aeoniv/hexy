@@ -59,7 +59,7 @@ func heard_position_ms(started_us: int) -> Variant:
 	if not is_finite(latency) or latency <= 0.0 or not is_finite(since_mix) or since_mix < 0.0:
 		return null
 	## The last mix clock must have reset after play_from returned.
-	if float(Time.get_ticks_usec() - started_us) <= since_mix * 1000000.0:
+	if float(Clock.the().ticks_us() - started_us) <= since_mix * 1000000.0:
 		return null
 	var playback_ms: float = _node.get_playback_position() * 1000.0
 	if not is_finite(playback_ms) or playback_ms <= 0.0:

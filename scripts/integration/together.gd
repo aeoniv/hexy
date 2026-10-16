@@ -513,7 +513,7 @@ func _send(answer: Dictionary, allow: Variant = null) -> void:
 				if total > 0:
 					_song_sent_progress = float(indices.size()) / float(total)
 				if total > 0 and indices.size() == total:
-					_song_proof("song_track", to, act_id + ":" + hash + ":sent", "bytes=%d ms=%d sent" % [(_held[hash]["bytes"] as PackedByteArray).size(), maxi(0, int(Time.get_ticks_msec()) - _song_offer_tick)])
+					_song_proof("song_track", to, act_id + ":" + hash + ":sent", "bytes=%d ms=%d sent" % [(_held[hash]["bytes"] as PackedByteArray).size(), maxi(0, int(Clock.the().ticks_ms()) - _song_offer_tick)])
 					_song_chunks.erase(sent_key)
 			if String(m.get("m", "")) == Spine.RADIO.act_start and String(m.get("kind", "")) == Spine.DOOR_RHYTHM:
 				_rhythm_proof("rhythm_offer", to, String(m.get("act", "")) + ":sent", "sent")
@@ -557,7 +557,7 @@ func _song_play_print(err: String) -> void:
 func _song_play_sample() -> void:
 	if _song_probe.is_empty():
 		return
-	var elapsed_ms: float = float(Time.get_ticks_usec() - int(_song_probe["started_us"])) / 1000.0
+	var elapsed_ms: float = float(Clock.the().ticks_us() - int(_song_probe["started_us"])) / 1000.0
 	if elapsed_ms <= SONG_PROBE_MS and player != null and player.has_method("heard_position_ms"):
 		var heard: Variant = player.heard_position_ms(int(_song_probe["started_us"]))
 		var room: Variant = room_now()
@@ -1095,7 +1095,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				return
 			if m == Spine.RADIO.track_offer:
 				_song_since = _local_ms
-				_song_offer_tick = int(Time.get_ticks_msec())
+				_song_offer_tick = int(Clock.the().ticks_ms())
 			var out: Dictionary = pool.on_event(peer, msg, roster, _local_ms)
 			if m == Spine.RADIO.track_offer and String(out.get("reason", "")) == "already held or receiving" and pool.ready(track):
 				var cached: Variant = _held.get(track)
@@ -1120,7 +1120,7 @@ func _pool_out(out: Dictionary, m: String) -> void:
 		if not _player().load_track(String(d["name"]), d["bytes"]):
 			_song_fail("cannot decode " + String(d["name"]))
 			return
-		_song_transfer_ms = maxi(0, int(Time.get_ticks_msec()) - _song_offer_tick)
+		_song_transfer_ms = maxi(0, int(Clock.the().ticks_ms()) - _song_offer_tick)
 		_held.clear()
 		pool.evict_except(String(d["hash"]))
 		_held[String(d["hash"])] = {"name": String(d["name"]), "bytes": d["bytes"], "length_ms": len}
@@ -1198,7 +1198,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 				_song_probe = {"peer": _rhythm_peer(cur), "key": _song_key + ":" + str(deck.generation()),
 					"at": int(roundf(deck.boundary_at())), "gen": deck.generation(),
 					"pos_ms": int(roundf(float(st["position_ms"]))), "boundary_pos": deck.boundary_position(),
-					"started_us": Time.get_ticks_usec(), "samples": []}
+					"started_us": Clock.the().ticks_us(), "samples": []}
 	else:
 		_song_hush(float(now))
 
@@ -1256,7 +1256,7 @@ func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int
 		return
 	_offered_to = others
 	_song_since = local_ms
-	_song_offer_tick = int(Time.get_ticks_msec())
+	_song_offer_tick = int(Clock.the().ticks_ms())
 	if _song_at != null:
 		var late_rows: Array = []
 		for peer: Variant in others:
