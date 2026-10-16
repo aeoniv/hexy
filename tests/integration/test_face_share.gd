@@ -344,7 +344,11 @@ func _test_exchange() -> void:
 	m2.face_tap({"do": "exch_refuse"}, 20)
 	m2.face_tap({"do": "exch_retry"}, 30)
 	check(rec.calls == [["skill_confirm", {}], ["skill_refuse", {}], ["skill_retry", {}]], "confirm, refuse and retry are the acts skill_confirm, skill_refuse, skill_retry")
-	check(_said(m2, 30) == "Hexy · done: skill_retry", "the line says the backend's answer (%s)" % _said(m2, 30))
+	check(not _said(m2, 30).contains("skill_retry") and m2.logged.has("done: skill_retry"),
+		"a done act with no words never shows its action id to a person; it goes to the log (%s)" % _said(m2, 30))
+	rec.refuse = {"skill_retry": "no running exchange"}
+	m2.face_tap({"do": "exch_retry"}, 40)
+	check(_said(m2, 40) == "Hexy · no running exchange", "a refused act still says the backend's own reason (%s)" % _said(m2, 40))
 
 
 func check(ok: bool, label: String) -> void:

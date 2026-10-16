@@ -105,6 +105,7 @@ func run_case() -> void:
 		r.close()
 	rings.clear()
 	_remove_test_tree(ProjectSettings.globalize_path(dir))
+	_stale_pack_and_pace_case()
 
 
 func _remove_test_tree(path: String) -> void:
@@ -117,3 +118,114 @@ func _remove_test_tree(path: String) -> void:
 	for file: String in folder.get_files():
 		DirAccess.remove_absolute(path.path_join(file))
 	DirAccess.remove_absolute(path)
+
+
+## The first real phone run: Fold sold a skill taught on an earlier brain pack and A22 drew "pay failed" with no
+## reason. Here the same record crosses the real signed envelope, the clock moves one second a message as Nearby
+## does (0.2-2 s a hop), and the skill is bigger than one piece.
+const OLD_PACK: String = "sha256:37b0d5500a3ce03fdb6c4cacbb90edef13dc833323a6466bd9a97ad9c47934d4"
+
+func _stale_pack_and_pace_case() -> void:
+	for r: Object in rings.duplicate():
+		r.close()
+	rings.clear()
+	dir = "user://pay_pair_b_%d_%d" % [OS.get_process_id(), Time.get_ticks_usec()]
+	check(DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(dir)) == OK, "the second pair folder is isolated under the redirected user profile")
+	var a = new_ring(0, true)
+	var b = new_ring(1, true)
+	beat(3)
+	var mb: Object = b.actions.practice.skills._engine(6)
+	var values := PackedFloat32Array()
+	for ch in 6:
+		for t in 32:
+			values.append(sin(float(t) * 0.5 + ch) * 6.0)
+	mb.teach("tilt#0", values, "yes")
+	mb.teach("wave#0", values, "yes")
+	var tilt_column: Dictionary = mb.export_skill("tilt#0")
+	tilt_column["pack_hash"] = OLD_PACK
+	var wave_column: Dictionary = mb.export_skill("wave#0")
+	var tilt: Dictionary = {"id": "tilt", "name": "tilt", "senses": ["body"], "channels": 6,
+		"steps": 1, "samples": 32, "step_seconds": [2.0], "columns": [tilt_column]}
+	var wave: Dictionary = {"id": "wave", "name": "wave", "senses": ["body"], "channels": 6,
+		"steps": 1, "samples": 32, "step_seconds": [2.0], "columns": [wave_column], "memo": "x".repeat(20000)}
+	check(bool(b.actions.skill_store.add(tilt).get("ok", false)) and bool(b.actions.skill_store.add(wave).get("ok", false)),
+		"Fold saves one skill taught on an earlier pack and one on its own pack")
+	b.actions.skill_exchange.advert_saved("tilt")
+	b.actions.skill_exchange.advert_saved("wave")
+	beat(3)
+	var heard: Array = a.last_tick.peers[0].skills
+	check(heard.has("wave") and not heard.has("tilt"),
+		"Fold advertises only the skill its own brain holds; the earlier-pack skill is not for sale: %s" % [heard])
+	var feed: Dictionary = {"kind": "sensed", "line": 3, "act": "walk", "source": "motion",
+		"addon": "body", "frame": a.last_tick.frame, "completion_id": "pay-pair-b-fund"}
+	check(a.actions.commit(feed, clock.ticks_ms()).ok, "A22 has one coin")
+	beat()
+	var model_a = ScreenModel.new()
+	model_a.ring = a
+	model_a.state = 6
+	var fold: String = b.mesh.my_id()
+	# 1. A request for the unsellable skill (an old advert, or a hand-made ask): Fold refuses with its reason; no coin moves.
+	check(bool(a.act("skill_request", {"peer": fold, "name": "tilt"}).get("ok", false)) and bool(a.act("skill_confirm", {}).get("ok", false)),
+		"A22 asks for the earlier-pack skill")
+	beat(3)
+	model_a.update(a.last_tick, clock.ticks_ms())
+	var x: Dictionary = a.last_tick.exchange
+	check(x.step == "failed" and x.done and x.reason == "That skill is not ready to be taught.",
+		"Fold's refusal reaches A22 as one plain reason: %s" % [x])
+	check(String(model_a.chat_line(clock.ticks_ms()).get("text", "")) == "Hexy · That skill is not ready to be taught.",
+		"Share says that one reason line (%s)" % String(model_a.chat_line(clock.ticks_ms()).get("text", "")))
+	check(a.actions.wallet.balance(a.mesh.my_id()) == 1 and b.actions.wallet.balance(fold) == 0 and a.actions.skill_store.by_name("tilt").is_empty(),
+		"the refused ask moved no coin and saved nothing")
+	# 2. A seller that does not check (older build): A22's own gate still refuses, before paying, with its reason.
+	b.actions.skill_exchange.compatible = Callable()
+	b.actions.skill_exchange.refresh_names()
+	check(bool(a.act("skill_request", {"peer": fold, "name": "tilt"}).get("ok", false)) and bool(a.act("skill_confirm", {}).get("ok", false)),
+		"A22 asks again, now to a seller that offers it")
+	beat(6)
+	model_a.update(a.last_tick, clock.ticks_ms())
+	x = a.last_tick.exchange
+	check(x.step == "failed" and x.reason == "That skill does not fit your brain.", "A22's brain gate names its reason: %s" % [x])
+	check(String(model_a.chat_line(clock.ticks_ms()).get("text", "")) == "Hexy · That skill does not fit your brain.",
+		"Share says the brain reason once")
+	check(a.actions.wallet.balance(a.mesh.my_id()) == 1 and b.actions.wallet.balance(fold) == 0,
+		"the brain refusal moved no coin")
+	var pays: Array = a.actions.wallet.entries().filter(func(e: Dictionary) -> bool: return String(e.get("kind", "")) == "pay")
+	check(pays.is_empty(), "no payment entry was ever signed for the refused skill")
+	# 3. The sellable, three-piece skill at the pace of the radio: one message a second, never failed mid-flight.
+	var rec_bytes: int = JSON.stringify(b.actions.skill_store.by_name("wave")).to_utf8_buffer().size()
+	check(rec_bytes > 2 * 8000, "the record is more than two pieces (%d bytes)" % rec_bytes)
+	var model_b = ScreenModel.new()
+	model_b.ring = b
+	model_b.state = 6
+	model_a.face_tap({"do": "to", "id": fold, "name": "Fold", "linked": true}, clock.ticks_ms())
+	model_a.update(a.last_tick, clock.ticks_ms())
+	model_a.face_tap({"do": "activity_door", "act": "pay"}, clock.ticks_ms())
+	var offered: Array = model_a.face_view(6).pay_skills
+	check(offered.has("wave"), "A22 sees the sellable skill in the picker: %s" % [offered])
+	model_a.face_tap({"do": "pay_skill", "i": offered.find("wave")}, clock.ticks_ms())
+	var said: String = String(model_a.chat_line(clock.ticks_ms()).get("text", ""))
+	check(said == "Hexy · " + ScreenModel.Share.CONFIRM_SAID and said.contains("confirm") and not said.to_lower().contains("teach"),
+		"the confirm prompt says what to touch on Share (%s)" % said)
+	model_a.face_tap({"do": "exch_confirm"}, clock.ticks_ms())
+	var never_failed: bool = true
+	var raw_id: bool = false
+	for i in 14:
+		clock.advance_ms(1000)
+		for r: Object in rings:
+			r.tick(clock.ticks_ms())
+		air.flush()
+		model_a.update(a.last_tick, clock.ticks_ms())
+		var ex: Variant = a.last_tick.exchange
+		never_failed = never_failed and not (ex is Dictionary and (ex as Dictionary).step == "failed")
+		for bubble: Variant in model_a.chat_view(clock.ticks_ms()).bubbles:
+			raw_id = raw_id or String((bubble as Dictionary).get("text", "")).contains("skill_confirm")
+		if a.actions.skill_store.by_name("wave").is_empty() == false and b.actions.wallet.balance(fold) == 1:
+			break
+	check(never_failed, "the exchange never showed failed while the record crossed piece by piece")
+	check(not raw_id, "no bubble shows a raw action id")
+	check(a.actions.skill_store.by_name("wave").get("from_id") == fold and a.actions.wallet.balance(a.mesh.my_id()) == 0
+		and b.actions.wallet.balance(fold) == 1, "the three-piece skill arrives and the one coin moves at the radio's pace")
+	for r: Object in rings.duplicate():
+		r.close()
+	rings.clear()
+	_remove_test_tree(ProjectSettings.globalize_path(dir))

@@ -13,6 +13,13 @@ const MAX_PEER_OPEN := 4
 const MAX_PEER_BYTES := 1000000
 const MAX_OPEN_BYTES := 2000000
 const STALE_MS := 120000
+## Why an exchange ended, in words a person reads (Share says them as they are).
+const WHY_BRAIN := "That skill does not fit your brain."
+const WHY_NOT_READY := "That skill is not ready to be taught."
+const WHY_BAD := "The skill record did not check out."
+const WHY_HELD := "You already hold a skill with that name."
+const WHY_UNPAID := "The coin could not be paid."
+const WHY_SAVE := "This phone could not save the skill."
 
 signal ended(peer: String, name: String, outcome: String)
 
@@ -78,7 +85,7 @@ func refresh_names() -> void:
 	for value: Variant in store.records:
 		var row: Dictionary = value
 		row["available"] = _available(row)
-		if bool(row.available):
+		if bool(row.available) and _fits(row):
 			names.append(String(row.get("name", "")))
 	mesh.set_skills(names)
 
@@ -112,6 +119,10 @@ func observe_peer(peer: String, names: Array) -> void:
 func _available(row: Dictionary) -> bool:
 	var payment: String = String(row.get("payment_id", ""))
 	return payment == "" or bool(web.status(payment).get("moves", false))
+
+## A skill this phone's own brain cannot hold (taught on another pack) is not for sale: the buyer's gate would refuse it.
+func _fits(row: Dictionary) -> bool:
+	return not compatible.is_valid() or bool(compatible.call(row))
 
 func row_state(row: Dictionary) -> Dictionary:
 	return {"available": _available(row), "payment_id": String(row.get("payment_id", ""))}
@@ -156,7 +167,7 @@ func retry_peer(peer: String) -> void:
 
 func _record(name: String) -> Dictionary:
 	var row: Dictionary = store.by_name(name)
-	if row.is_empty() or not _available(row):
+	if row.is_empty() or not _available(row) or not _fits(row):
 		return {}
 	var rec: Dictionary = StoreScript._without_tags(row)
 	rec.erase("available")
@@ -193,6 +204,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			var name: String = String(msg.get("name", ""))
 			var bytes: PackedByteArray = _record_bytes(name)
 			if bytes.is_empty() or bytes.size() > MAX_RECORD_BYTES:
+				print("hexy proof: pay_offer %s %s unavailable" % [peer.left(8), name])
 				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record unavailable"})
 				return
 			print("hexy proof: pay_offer %s %s heard" % [peer.left(8), name])
@@ -209,7 +221,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			if int(a.count) != 0 and (String(a.hash) != hash or int(a.bytes) != size):
 				return
 			if int(a.count) == 0 and not _room(peer, size):
-				_refuse(peer, tx, String(a.name))
+				_refuse(peer, tx, String(a.name), "too many transfers")
 				return
 			a.hash = hash
 			a.count = count
@@ -255,7 +267,9 @@ func hear(peer: String, msg: Dictionary) -> void:
 					return
 				var name: String = String((_asks[tx] as Dictionary).name)
 				_asks.erase(tx)
-				ended.emit(peer, name, "refused")
+				var why: String = WHY_NOT_READY if String(msg.get("why", "")) in ["record unavailable", "record changed or unavailable"] else "refused"
+				print("hexy proof: pay_refused %s %s why=%s" % [peer.left(8), name, String(msg.get("why", "")).left(60)])
+				ended.emit(peer, name, why)
 			_send(peer, {"m": Spine.RADIO.skill_refused_ack, "tx": tx})
 		Spine.RADIO.skill_refused_ack:
 			pass
@@ -273,19 +287,19 @@ func _finish(peer: String, tx: String, a: Dictionary) -> void:
 		return
 	var rec: Dictionary = StoreScript._without_tags(parsed as Dictionary)
 	if String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name) or RecordGate.check(rec) != "":
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
 	if not store.by_name(String(a.name)).is_empty():
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_HELD)
 		return
 	if compatible.is_valid() and not bool(compatible.call(rec)):
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_BRAIN)
 		return
 	if not compatible.is_valid():
 		for value: Variant in rec.columns:
 			var column: Dictionary = value
 			if column.has("pack_hash") or column.has("engine"):
-				_refuse(peer, tx, String(a.name))
+				_refuse(peer, tx, String(a.name), WHY_BRAIN)
 				return
 	a.peer = peer
 	a.staged = true
@@ -294,7 +308,7 @@ func _finish(peer: String, tx: String, a: Dictionary) -> void:
 	_staged[tx] = a.duplicate(true)
 	if not _save_staged():
 		_staged.erase(tx)
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_SAVE)
 		return
 	_commit(peer, tx, a)
 
@@ -303,15 +317,15 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		return
 	var raw: PackedByteArray = Marshalls.base64_to_raw(String(a.get("raw", "")))
 	if raw.size() != int(a.get("bytes", -1)) or _hash(raw) != String(a.get("hash", "")):
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
 	var parsed: Variant = JSON.parse_string(raw.get_string_from_utf8())
 	if not parsed is Dictionary:
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
 	var rec: Dictionary = StoreScript._without_tags(parsed as Dictionary)
 	if RecordGate.check(rec) != "" or String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name):
-		_refuse(peer, tx, String(a.name))
+		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
 	var original_id: String = String(rec.get("id", ""))
 	var payment: String = String(a.get("payment", ""))
@@ -319,7 +333,7 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		payment = _payment_for(peer, String(a.hash))
 	if compatible.is_valid() and not bool(compatible.call(rec)):
 		if payment == "":
-			_refuse(peer, tx, String(a.name))
+			_refuse(peer, tx, String(a.name), WHY_BRAIN)
 		else:
 			_defer(peer, tx, a)
 		return
@@ -330,14 +344,14 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 			_staged.erase(tx)
 			_save_staged()
 		elif payment == "":
-			_refuse(peer, tx, String(a.name))
+			_refuse(peer, tx, String(a.name), WHY_HELD)
 		else:
 			_defer(peer, tx, a)
 		return
 	if payment == "":
 		var paid: Dictionary = web.pay(peer, String(a.hash), [peer])
 		if not bool(paid.get("ok", false)):
-			_refuse(peer, tx, String(a.name))
+			_refuse(peer, tx, String(a.name), WHY_UNPAID)
 			return
 		payment = String(paid.id)
 		a.payment = payment
@@ -392,12 +406,13 @@ func wallet_settled(peer: String) -> void:
 		_paid_proved[payment] = true
 		print("hexy proof: pay_done %s %s balance=%d" % [peer.left(8), String(record.get("name", "")), web.balance(mesh.my_id())])
 
-func _refuse(peer: String, tx: String, name: String) -> void:
+func _refuse(peer: String, tx: String, name: String, why: String = "") -> void:
 	_asks.erase(tx)
 	if _staged.erase(tx):
 		_save_staged()
 	_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record refused"})
-	ended.emit(peer, name, "refused")
+	print("hexy proof: pay_refused %s %s why=%s" % [peer.left(8), name, why if why != "" else "refused"])
+	ended.emit(peer, name, why if why != "" else "refused")
 
 func _defer(peer: String, tx: String, a: Dictionary) -> void:
 	if _asks.has(tx):
