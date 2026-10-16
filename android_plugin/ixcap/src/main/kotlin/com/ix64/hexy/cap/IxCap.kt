@@ -3,6 +3,7 @@ package com.ix64.hexy.cap
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.media.MediaMetadataRetriever
 import android.os.Build
 import android.util.Log
 import androidx.camera.camera2.interop.Camera2CameraControl
@@ -26,6 +27,8 @@ import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.plugin.SignalInfo
 import org.godotengine.godot.plugin.UsedByGodot
 import java.io.File
+import java.io.FileOutputStream
+import android.graphics.Bitmap
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -43,7 +46,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixcap/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixcap/5"
+const val PLUGIN_VERSION = "ixcap/6"
 
 /**
  * HEXCAM'S EYE — the back camera, writing one MP4 at a contract the whole rig
@@ -542,6 +545,39 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	@UsedByGodot
 	fun export_take(takeId: String, path: String) {
 		fault("take stays in app-private storage; shared export is unavailable")
+	}
+
+	/** Write one scaled JPEG from the recorded frame nearest the requested time. */
+	@UsedByGodot
+	fun export_frame(takeId: String, atMs: Long, path: String): Boolean {
+		if (!takeId.matches(Regex("take_[0-9]+")) || atMs < 0L || path.isBlank()) return false
+		val act = activity ?: return false
+		val source = File(File(act.filesDir, DIR), "$takeId.mp4")
+		if (!source.isFile || source.length() <= 0L) return false
+		val retriever = MediaMetadataRetriever()
+		var frame: Bitmap? = null
+		return try {
+			retriever.setDataSource(source.absolutePath)
+			frame = retriever.getFrameAtTime(atMs * 1000L, MediaMetadataRetriever.OPTION_CLOSEST)
+			val original = frame ?: return false
+			val scale = minOf(1.0, 320.0 / maxOf(original.width, original.height))
+			val small = if (scale < 1.0) Bitmap.createScaledBitmap(original,
+				(original.width * scale).toInt().coerceAtLeast(1),
+				(original.height * scale).toInt().coerceAtLeast(1), true) else original
+			val target = File(path)
+			target.parentFile?.mkdirs()
+			FileOutputStream(target).use { out ->
+				if (!small.compress(Bitmap.CompressFormat.JPEG, 65, out)) return false
+			}
+			if (small !== original) small.recycle()
+			true
+		} catch (e: Exception) {
+			Log.w(TAG, "could not make shot thumbnail: ${e.message}")
+			false
+		} finally {
+			frame?.recycle()
+			retriever.release()
+		}
 	}
 
 	/** Back to the thread Godot's signals must be emitted on. */

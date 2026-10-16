@@ -43,6 +43,8 @@ const KIND_INSET: float = 38.0
 const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
 var _rhythm_drawn: String = ""
 var _song_drawn: String = ""
+var _shot_drawn: String = ""
+var _shot_textures: Dictionary = {}
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
@@ -125,6 +127,7 @@ func build(v: Dictionary) -> void:
 	var song_notice: String = String(v.get("song_notice", ""))
 	if song_notice != "":
 		label(c + Vector2(0.0, side() * 0.30), song_notice, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+	_draw_moment(v.get("shot_frames", []))
 	# The six kinds, each with its count above it.
 	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
 	for i in range(kinds.size()):
@@ -229,7 +232,7 @@ func _doors(v: Dictionary, modal: bool) -> void:
 	var c: Vector2 = _ctr()
 	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
 	var offer: Variant = v.get("rhythm_offer")
-	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:
+	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]:
 		poly(HexGrid.hexagon(c, s), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.2))
 		label(c, "join " + String((offer as Dictionary).get("kind", "")), Style.type_px(Style.SMALL, u), Kit.INK, true)
 		hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "join_offer"})
@@ -258,3 +261,42 @@ func _doors(v: Dictionary, modal: bool) -> void:
 		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if ready else Kit.MUTED, true)
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "activity_door", "act": String(d["name"])})
+
+
+## Two real stills from one shot, once this phone holds both JPEGs.
+func _draw_moment(value: Variant) -> void:
+	var frames: Array = value if value is Array else []
+	var textures: Array[Texture2D] = []
+	var signature: Array[String] = []
+	for frame: Variant in frames:
+		if not frame is Dictionary:
+			continue
+		var path: String = String((frame as Dictionary).get("path", ""))
+		if path == "":
+			continue
+		var texture: Texture2D = _shot_textures.get(path)
+		if texture == null:
+			var image: Image = Image.load_from_file(path)
+			if image == null:
+				continue
+			texture = ImageTexture.create_from_image(image)
+			_shot_textures[path] = texture
+		textures.append(texture)
+		signature.append(String((frame as Dictionary).get("id", "")) + ":" + path)
+	if textures.size() != 2:
+		_shot_drawn = ""
+		return
+	var c: Vector2 = _ctr() + Vector2(0.0, side() * 0.34)
+	var radius: float = side() * 0.12
+	for i in range(2):
+		var at: Vector2 = c + Vector2(-1.25 if i == 0 else 1.25, 0.0) * radius
+		var pts: PackedVector2Array = HexGrid.hexagon(at, radius)
+		var uv := PackedVector2Array()
+		for point: Vector2 in pts:
+			uv.append((point - (at - Vector2.ONE * radius)) / (radius * 2.0))
+		draw_polygon(pts, PackedColorArray([Color.WHITE]), uv, textures[i])
+		poly(pts, Style.NONE, Kit.GOLD, px(1.0))
+	var now: String = "|".join(signature)
+	if now != _shot_drawn:
+		print("hexy drawn: shot hexagons 2")
+	_shot_drawn = now

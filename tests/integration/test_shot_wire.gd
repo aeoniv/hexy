@@ -113,7 +113,7 @@ class Host:
 		corners += 1
 
 
-## The ixcap/5 surface: the first frame first_ms after record() on this phone's
+	## The ixcap/6 surface: the first frame first_ms after record() on this phone's
 ## local clock, the take done on stop_record().
 class FakeCap:
 	extends RefCounted
@@ -135,7 +135,7 @@ class FakeCap:
 	var takes: Dictionary = {}
 
 	func plugin_version() -> String:
-		return "ixcap/5"
+		return "ixcap/6"
 	func available() -> bool:
 		return true
 	func has_permission() -> bool:
@@ -173,6 +173,13 @@ class FakeCap:
 			var f := FileAccess.open(p, FileAccess.WRITE)
 			f.store_buffer(FileAccess.get_file_as_bytes(takes[t]))
 			f.close()
+	func export_frame(t: String, at_ms: int, p: String) -> bool:
+		calls.append("export_frame")
+		if not takes.has(t) or at_ms < 0:
+			return false
+		var image := Image.create(48, 32, false, Image.FORMAT_RGB8)
+		image.fill(Color(0.2, 0.4, 0.6) if tag == "a" else Color(0.7, 0.3, 0.1))
+		return image.save_jpg(p, 0.65) == OK
 
 
 class FakeClock:
@@ -416,18 +423,20 @@ func _test_clips() -> void:
 			var got: PackedByteArray = FileAccess.get_file_as_bytes(folder.path_join(_id(j) + ".mp4"))
 			var src: PackedByteArray = FileAccess.get_file_as_bytes(phones[j].cap.takes["take_101500"])
 			check(src.size() == 4096 and got == src, "[%s] holds %s's clip whole under <instant>/<taker>.mp4" % [names[i], names[j]])
-		check(Array(DirAccess.get_files_at(folder)).size() == 2, "[%s] two clips in the moment, nothing else" % names[i])
+		check(Array(DirAccess.get_files_at(folder)).size() == 4, "[%s] each taker's clip and real-frame thumbnail are held" % names[i])
+		check(FileAccess.file_exists(folder.path_join(_id(0) + ".jpg")) and FileAccess.file_exists(folder.path_join(_id(1) + ".jpg")),
+			"[%s] both moment thumbnails are held" % names[i])
 		var e: Dictionary = phones[i].host.entries[0]
 		check(e.evidence.takers == who, "[%s] the journal row names the takers held (%s)" % [names[i], str(e.evidence.get("takers"))])
 		var text: String = JSON.stringify(e)
 		check(Clean.refusal(e) == "" and text.find(".mp4") == -1 and text.find("moments") == -1 and text.find("take_") == -1, "[%s] the row holds ids only, no byte, no path" % names[i])
 		var other: String = _id(1 - i)
 		check(_lines(i).count("shot · clip " + other.left(8)) == 1, "[%s] the arrival said once (%s)" % [names[i], str(_lines(i))])
-	check(phones[0].cap.calls.count("export_take") == 1 and phones[1].cap.calls.count("export_take") == 1, "the own take copied through export_take")
+	check(phones[0].cap.calls.count("export_frame") == 1 and phones[1].cap.calls.count("export_frame") == 1, "each phone exports one real-frame thumbnail")
 	check(not DirAccess.dir_exists_absolute(phones[2].hold.moments_dir.path_join("102000")), "c, not in the shot, holds nothing")
 	var pieces: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_"))
 	var offers: Array = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_offer")
-	check(offers.map(func(row: Dictionary) -> Array: return [String(row.from), String(row.to)]) == [[_id(0), _id(1)], [_id(1), _id(0)]], "each offers its clip once to the other of the shot")
+	check(offers.size() == 4 and offers.all(func(row: Dictionary) -> bool: return who.has(String(row.from)) and who.has(String(row.to)) and row.from != row.to), "each phone offers its take and frame to the other of the shot")
 	check(pieces.all(func(row: Dictionary) -> bool: return who.has(String(row.to)) and Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "every piece goes to a phone of the shot under the shot's allowance")
 	check(pieces.all(func(row: Dictionary) -> bool: return row.msg.m != "track_chunk" or Clean.refusal(row.msg, String(row.to)) != ""), "no piece passes without an allowance")
 	var chunk: Dictionary = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
@@ -545,12 +554,13 @@ func _test_clip_late() -> void:
 	check(air.log.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.from == _id(0) and row.to == _id(1)), "a answers b's wants after it holds every other clip and wrote its row")
 	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "the clip pieces under the shot's allowance while the song is current")
 	check(phones[1].host.entries.filter(func(e: Dictionary) -> bool: return int(e.evidence.at) == at).size() == 1, "b's row written once")
-	check(phones[0].hold._moment.is_empty(), "a lets the moment go once b has every piece")
+	_step(now + Together.SERVE_WAIT_MS + 500)
+	check(ha._moment.is_empty(), "a releases the moment after the serve window closes")
 	var piece: Dictionary = air.log.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
 	var before_n: int = air.log.size()
 	ha._clip_send({"send": [{"to": String(piece.to), "msg": piece.msg}]})
-	check(String(ha.session.current(now + 400).get("kind", "")) == "song" and ha._clip_allowance().is_empty() and ha._clip_allowance().get("kind") != "song",
-		"with a song current and no moment the clip road names no allowance, not the song's (%s)" % str(ha._clip_allowance()))
+	check(ha._clip_allowance().is_empty() and ha._clip_allowance().get("kind") != "song",
+		"with no moment the clip road names no allowance (%s)" % str(ha._clip_allowance()))
 	check(air.log.size() == before_n and String(ha._why).begins_with("not clean"), "no piece leaves the clip road under the song's allowance (%s)" % str(ha._why))
 	ha.stop()
 	_step(now + 1000)

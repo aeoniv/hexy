@@ -4,7 +4,7 @@ extends PluginAdapter
 ## N11 STEP 2 — THE CAMERA DOOR TO `IxCap`: the back camera's shutter, opened on
 ## the ROOM'S clock rather than this phone's.
 ##
-## SIGNAL SINK. `ixcap/5` admits to a first frame with `cap_started(path,
+## SIGNAL SINK. `ixcap/6` admits to a first frame with `cap_started(path,
 ## t_first_ns)` and to a finished take with `cap_done`; the only synchronous
 ## questions are about its own state. The shutter is a SCHEDULE: a room instant
 ## comes in ([shutter_at]), the shared `ChirpClock` turns it into a local one
@@ -12,7 +12,7 @@ extends PluginAdapter
 ## the local clock reaches it. Two phones fed the same room instant name the
 ## same take and open within the clock's spread of each other.
 ##
-## THE CAMERA SURFACE (`android_plugin/ixcap/.../IxCap.kt`, ixcap/5).
+## THE CAMERA SURFACE (`android_plugin/ixcap/.../IxCap.kt`, ixcap/6).
 ## SongStore owns pick_audio and its two signals.
 ##
 ##   methods  plugin_version, available, has_permission, prepare,
@@ -31,7 +31,7 @@ extends PluginAdapter
 ## -> plugin_busy (a take already rolling).
 
 const SINGLETON := "IxCap"
-const REQUIRES := "ixcap/5"
+const REQUIRES := "ixcap/6"
 const TAG := "hexy_senses.cap"
 const REAL := "camerax-video"
 const MOCK := "none"
@@ -71,6 +71,7 @@ const METHODS := {
 	"cap_intrinsics": 0,
 	"cap_lock_state": 0,
 	"export_take": 2,
+	"export_frame": 3,
 }
 
 const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_fault"]
@@ -136,7 +137,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixcap: refused an unknown method '%s' — ixcap/5 has no such door" % method)
+		push_error("ixcap: refused an unknown method '%s' — ixcap/6 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixcap: '%s' takes %d argument(s), got %d"
@@ -355,6 +356,14 @@ func export_take(sid: String, path: String) -> void:
 	if sid == "" or path == "":
 		return
 	_call("export_take", [sid, path])
+
+
+## A small still from a real recorded frame, scaled on the phone before it can
+## enter the mesh. The plugin returns no image buffer through JNI.
+func export_frame(sid: String, at_ms: int, path: String) -> bool:
+	if sid == "" or at_ms < 0 or path == "":
+		return false
+	return bool(_call("export_frame", [sid, at_ms, path], false))
 
 
 # ── wiring ───────────────────────────────────────────────────────────────────

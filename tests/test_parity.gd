@@ -37,6 +37,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_birth_city.gd",
 	"res://tests/integration/test_chat_always.gd",
 	"res://tests/journal/test_song_store.gd",
+	"res://tests/integration/test_shot_pair.gd",
 	"res://tests/ui/test_hit_table.gd",
 	"res://tests/journal/test_feed_history.gd",
 	"res://tests/brain/test_heading_wedge_0.gd",
@@ -182,6 +183,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_song_wire.gd",
 	# (ws3) the shot together wired, and the mesh's room-clock readings
 	"res://tests/integration/test_shot_wire.gd",
+	"res://tests/integration/test_shot_pair.gd",
 	"res://tests/mesh/test_mesh.gd",
 	# the tests of the face lanes, the chat stream and the next pure lanes (a path in OWN need not exist yet)
 	# (dl1) the dials as readings

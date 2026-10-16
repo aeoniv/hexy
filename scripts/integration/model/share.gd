@@ -256,6 +256,9 @@ static func view(m: Object) -> Dictionary:
 	out["song_starter"] = song_by is String and String(song_by) == Connect.my_id(m)
 	var song_why: Variant = Connect.together(m).get("why")
 	out["song_notice"] = String(song_why) if song_why != null else ""
+	var shot: Dictionary = Connect.together(m)
+	out["shot_frames"] = shot.get("shot_frames", []) if shot.get("shot_frames") is Array else []
+	out["shot_state"] = String(shot.get("phase", "")) if shot.get("kind") == Spine.DOOR_SHOT else ""
 	# The board: my figure and where its moving lines take it (the tick's judgement).
 	out["figure"] = int(m.tick["X"]) if m.tick.get("X") is int else null
 	out["becoming"] = int(m.tick["becoming"]) if m.tick.get("becoming") is int else null
@@ -319,7 +322,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")
-			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:
+			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]:
 				m._do(Spine.ACT_ACT_JOIN, {"by": String(offer["by"])}, "", now_ms)
 		"song_pause", "song_resume":
 			m._do_reason(Spine.ACT_SONG_PAUSE if String(a["do"]) == "song_pause" else Spine.ACT_SONG_RESUME, {}, now_ms)

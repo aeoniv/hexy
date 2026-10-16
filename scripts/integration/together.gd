@@ -114,7 +114,7 @@ const SHUTTER_LEAD_MS: int = 500
 ## The take length: the lead plus the 2 s after the instant it still covers.
 const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 ## The camera's take files (ixcap writes mp4).
-const CLIP_EXTS: PackedStringArray = ["mp4"]
+const CLIP_EXTS: PackedStringArray = ["mp4", "jpg"]
 ## How long after the end a moment waits for a clip no phone is sending.
 const CLIP_WAIT_MS: int = TrackPoolScript.RETRY_MS * (TrackPoolScript.RETRY_LIMIT + 1)
 ## After the row: the moment stays held for serving and late arrivals until every
@@ -141,6 +141,7 @@ var _next_beat: Variant = null
 var _done: Dictionary = {}
 var _rhythm_proofs: Dictionary = {}
 var _song_proofs: Dictionary = {}
+var _shot_proofs: Dictionary = {}
 var _song_chunks: Dictionary = {}
 var _song_picker: SongStoreScript = null
 var _picked_name: String = ""
@@ -168,6 +169,7 @@ var _armed: bool = false
 var camera: Object = null
 var _shot_key: String = ""
 var _shot_sid: String = ""
+var _closing_shot: Dictionary = {}
 var _stamps: Array = []
 var _shot_instant: Variant = null
 ## The clips: where the moments are kept, the second pool, this act's own take
@@ -178,6 +180,7 @@ var moments_dir: String = "user://moments"
 var clips: ClipPool = ClipPool.new()
 var _take: Dictionary = {}
 var _moment: Dictionary = {}
+var _last_moment: Dictionary = {}
 
 
 ## The song's pool taking the camera's clip files: offer and the hearing of an
@@ -288,6 +291,20 @@ func room_now() -> Variant:
 	if st is Dictionary and bool((st as Dictionary).get("ready", false)):
 		return (st as Dictionary).get("instant_ms")
 	return null
+
+
+## The last paired moment's real JPEGs, in the shot's roster order.
+func moment_frames() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if _last_moment.is_empty() or session == null:
+		return out
+	var dir: String = _moment_dir(int(_last_moment["at"]))
+	for id: Variant in _last_moment["roster"]:
+		var peer: String = String(id)
+		var path: String = dir.path_join(peer + ".jpg")
+		if FileAccess.file_exists(path):
+			out.append({"id": peer, "path": ProjectSettings.globalize_path(path)})
+	return out
 
 
 func _clock() -> Dictionary:
@@ -451,10 +468,15 @@ func _send(answer: Dictionary, allow: Variant = null) -> void:
 			continue
 		if mesh.send_wallet(to, msg) and msg is Dictionary:
 			var m: Dictionary = msg as Dictionary
+			_shot_frame_chunk_sent(to, m)
 			if String(m.get("m", "")) == Spine.RADIO.act_start and String(m.get("kind", "")) == Spine.DOOR_SONG:
 				_song_proof("song_offer", to, String(m.get("act", "")) + ":sent", "sent")
+			elif String(m.get("m", "")) == Spine.RADIO.act_start and String(m.get("kind", "")) == Spine.DOOR_SHOT:
+				_shot_proof("shot_offer", to, String(m.get("act", "")) + ":sent", "sent")
 			elif String(m.get("m", "")) == Spine.RADIO.act_join and String(session.current(room_now()).get("kind", "")) == Spine.DOOR_SONG:
 				_song_proof("song_join", to, String(m.get("act", "")) + ":sent", "sent")
+			elif String(m.get("m", "")) == Spine.RADIO.act_join and String(session.current(room_now()).get("kind", "")) == Spine.DOOR_SHOT:
+				_shot_proof("shot_join", to, String(m.get("act", "")) + ":sent", "sent")
 			elif String(m.get("m", "")) == Spine.RADIO.song_flip:
 				var act_id: String = String(session.current(room_now()).get("act", ""))
 				_song_proof("song_resume" if bool(m.get("playing", false)) else "song_pause", to,
@@ -489,6 +511,36 @@ func _song_proof(kind: String, peer: String, key: String, detail: String) -> voi
 		return
 	_song_proofs[once] = true
 	Proof.say(kind, peer, detail)
+
+
+func _shot_proof(kind: String, peer: String, key: String, detail: String) -> void:
+	var once: String = kind + ":" + peer + ":" + key
+	if _shot_proofs.has(once):
+		return
+	_shot_proofs[once] = true
+	Proof.say(kind, peer, detail)
+
+
+func _shot_frame_chunk_sent(peer: String, msg: Dictionary) -> void:
+	if _moment.is_empty() or String(msg.get("m", "")) != Spine.RADIO.track_chunk:
+		return
+	var body: Variant = msg.get(Spine.RADIO.track_chunk)
+	if not body is Dictionary:
+		return
+	var hash: String = String((body as Dictionary).get("hash", ""))
+	if hash == "" or hash not in [String(_moment.get("own_hash", "")), String(_moment.get("frame_hash", ""))]:
+		return
+	var served: Dictionary = _moment["served"]
+	var by_peer: Dictionary = served.get(peer, {})
+	var by_hash: Dictionary = by_peer.get(hash, {})
+	by_hash[int((body as Dictionary).get("index", -1))] = true
+	by_peer[hash] = by_hash
+	served[peer] = by_peer
+	_moment["served"] = served
+	if hash == String(_moment.get("frame_hash", "")) and by_hash.size() >= int(_moment.get("frame_chunks", 0)):
+		var frame: Dictionary = _moment["frame"]
+		_shot_proof("shot_frame", peer, String(_moment["key"]) + ":" + peer + ":sent",
+			"bytes=%d sent" % (frame["bytes"] as PackedByteArray).size())
 
 
 func _rhythm_peer(cur: Dictionary) -> String:
@@ -568,12 +620,16 @@ func _heard(peer: String, msg: Dictionary) -> void:
 			_rhythm_proof("rhythm_offer", peer, String(msg.get("act", "")) + ":heard", "heard")
 		elif bool(answer.get("ok", false)) and m == Spine.RADIO.act_start and String(msg.get("kind", "")) == Spine.DOOR_SONG:
 			_song_proof("song_offer", peer, String(msg.get("act", "")) + ":heard", "heard")
+		elif bool(answer.get("ok", false)) and m == Spine.RADIO.act_start and String(msg.get("kind", "")) == Spine.DOOR_SHOT:
+			_shot_proof("shot_offer", peer, String(msg.get("act", "")) + ":heard", "heard")
 		elif bool(answer.get("ok", false)) and m == Spine.RADIO.act_join:
 			var cur: Dictionary = session.current(room_now())
 			if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM:
 				_rhythm_proof("rhythm_join", peer, String(msg.get("act", "")) + ":heard", "heard")
 			elif String(cur.get("kind", "")) == Spine.DOOR_SONG:
 				_song_proof("song_join", peer, String(msg.get("act", "")) + ":heard", "heard")
+			elif String(cur.get("kind", "")) == Spine.DOOR_SHOT:
+				_shot_proof("shot_join", peer, String(msg.get("act", "")) + ":heard", "heard")
 	elif m.begins_with("track_") and _is_clip_msg(peer, msg, m):
 		_clip_heard(peer, msg, m)
 	elif m.begins_with("track_") or m.begins_with("song_"):
@@ -713,6 +769,10 @@ func tick(now_ms: int) -> Variant:
 		var roster: Array = session.roster(now)
 		if roster.size() >= Spine.ROOM_MIN_MEMBERS:
 			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(cur["at"]), roster.size()])
+	if String(cur.get("kind", "")) == Spine.DOOR_SHOT and String(t.get("phase", "")) in ["counting", "running"]:
+		var roster: Array = session.roster(now)
+		if roster.size() == 2:
+			_shot_proof("shot_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(cur["at"]), roster.size()])
 	var buzzed: bool = _beat(now, cur)
 	_song_tick(now_ms, now, cur, t)
 	_shot_tick(now, cur, t)
@@ -730,7 +790,8 @@ func tick(now_ms: int) -> Variant:
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
 	return {"phase": String(t["phase"]), "kind": cur.get("kind"), "by": cur.get("by"),
 		"count": session.countdown(now), "go": bool(t["go"]), "buzz": buzzed, "roster": session.roster(now),
-		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true), "song_state": song_state()}
+		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true), "song_state": song_state(),
+		"shot_frames": moment_frames()}
 
 
 ## One short buzz per beat of the rhythm, only while buzzes(room_now) holds.
@@ -1067,6 +1128,8 @@ func _shot_close(now: Variant) -> void:
 	if camera == null or _shot_instant == null:
 		return
 	var rolling: bool = bool(camera.is_rolling())
+	if rolling:
+		_closing_shot = {"sid": _shot_sid, "key": _shot_key}
 	camera.close_shutter()
 	camera.disarm()
 	if rolling and (now is int or now is float) and _stamps.size() == 1:
@@ -1100,11 +1163,20 @@ func _on_shutter(_sid: String, _t_first_ns: int, room_ms: int) -> void:
 ## The finished take: its first frame pinned to the room clock, and its last
 ## (first plus duration). The file stays where the camera wrote it.
 func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> void:
-	if _shot_instant == null or camera == null:
+	if camera == null:
 		return
-	_take = {"path": path, "sid": _shot_sid, "key": _shot_key}
+	var sid: String = _shot_sid
+	var key: String = _shot_key
+	if _shot_instant == null:
+		sid = String(_closing_shot.get("sid", ""))
+		key = String(_closing_shot.get("key", ""))
+	if key == "":
+		return
+	_take = {"path": path, "sid": sid, "key": key}
 	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
+	if String(_moment.get("key", "")) == key:
+		_moment_add_own_take()
 
 
 func _on_cam_fault(why: String) -> void:
@@ -1130,18 +1202,25 @@ func _moment_dir(at: int) -> String:
 ## for the offer.
 func _moment_open(key: String, at: int, roster: Array) -> void:
 	_moment_close()
-	_moment = {"key": key, "at": at, "roster": roster.duplicate(), "own": {}, "offered_to": [],
+	_moment = {"key": key, "at": at, "roster": roster.duplicate(), "own": {}, "frame": {}, "offered_to": [], "frame_offered_to": [],
 		"from": {}, "lost": {}, "entry": {}, "ended_ms": _local_ms, "written": false,
 		"own_hash": "", "chunks": 0, "served": {}, "seen_ms": _local_ms}
+	_last_moment = {"at": at, "roster": roster.duplicate()}
 	DirAccess.make_dir_recursive_absolute(_moment_dir(at))
-	if String(_take.get("key", "")) != key or camera == null:
+	_moment_add_own_take()
+
+
+## Copy this phone's take and make the small real frame for the mesh.
+func _moment_add_own_take() -> void:
+	if _moment.is_empty() or String(_take.get("key", "")) != String(_moment.get("key", "")) or camera == null:
 		return
+	var key: String = String(_moment["key"])
+	var at: int = int(_moment["at"])
 	var path: String = String(_take["path"])
 	var ext: String = path.get_extension().to_lower()
 	var me: String = String(session.my_id())
 	if not CLIP_EXTS.has(ext):
 		return
-	camera.export_take(String(_take["sid"]), ProjectSettings.globalize_path(_moment_dir(at).path_join(me + "." + ext)))
 	var f: FileAccess = FileAccess.open(path, FileAccess.READ) if FileAccess.file_exists(path) else null
 	var size: int = f.get_length() if f != null else 0
 	if f != null:
@@ -1150,8 +1229,33 @@ func _moment_open(key: String, at: int, roster: Array) -> void:
 		_say(key + ":clip-size", "shot · clip over %d MB, kept on this phone" % (TrackPoolScript.MAX_TRACK_BYTES / 1048576))
 		return
 	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path) if size > 0 else PackedByteArray()
-	if not bytes.is_empty():
+	if not bytes.is_empty() and (_moment["own"] as Dictionary).is_empty():
 		_moment["own"] = {"name": me + "." + ext, "bytes": bytes}
+		var local_path: String = _moment_dir(at).path_join(me + "." + ext)
+		var local_file := FileAccess.open(local_path, FileAccess.WRITE)
+		if local_file != null:
+			local_file.store_buffer(bytes)
+			local_file.close()
+	if not (_moment["frame"] as Dictionary).is_empty():
+		return
+	var frame_path: String = _moment_dir(at).path_join(me + ".jpg")
+	if not camera.export_frame(String(_take["sid"]), SHUTTER_LEAD_MS, ProjectSettings.globalize_path(frame_path)):
+		_say(key + ":frame-missing", "shot · camera frame unavailable")
+		return
+	var frame: PackedByteArray = FileAccess.get_file_as_bytes(frame_path)
+	if frame.is_empty() or frame.size() > 256 * 1024:
+		DirAccess.remove_absolute(frame_path)
+		_say(key + ":frame-size", "shot · camera frame unavailable")
+		return
+	_moment["frame"] = {"name": me + ".jpg", "bytes": frame}
+	var frame_offset: int = int(roundf(float(at) - (float(_stamps[0]) + float(SHUTTER_LEAD_MS))))
+	var frame_err: int = int(roundf(float(frame_offset) - roundf(float(frame_offset) / (1000.0 / 30.0)) * (1000.0 / 30.0)))
+	var peer: String = ""
+	for id: Variant in _moment["roster"]:
+		if String(id) != me:
+			peer = String(id)
+	_shot_proof("shot_take", peer, key,
+		"at=%d err_ms=%d bytes=%d" % [at + frame_err, frame_err, frame.size()])
 
 
 ## Once per tick while a moment gathers: the pool's re-asks, the own clip offered
@@ -1184,6 +1288,17 @@ func _clip_tick(local_ms: int) -> void:
 			_clip_send(r)
 		else:
 			_say(String(_moment["key"]) + ":clip-offer", "shot · " + String(r.get("reason", "")))
+	var frame: Dictionary = _moment["frame"]
+	if not frame.is_empty() and not others.is_empty() and others != _moment["frame_offered_to"]:
+		_moment["frame_offered_to"] = others
+		var fr: Dictionary = clips.offer(String(frame["name"]), frame["bytes"], others, local_ms)
+		if bool(fr.get("ok", false)):
+			_moment["frame_hash"] = String(fr.get("hash", ""))
+			_moment["frame_chunks"] = TrackPoolScript.chunk_count_for((frame["bytes"] as PackedByteArray).size())
+			_moment["seen_ms"] = local_ms
+			_clip_send(fr)
+		else:
+			_say(String(_moment["key"]) + ":frame-offer", "shot · " + String(fr.get("reason", "")))
 	var held: Array = _clips_held()
 	var open: int = 0
 	var receiving: bool = false
@@ -1200,10 +1315,12 @@ func _clip_tick(local_ms: int) -> void:
 	# fetches this clip (has not wanted every piece, linked, in the roster) or a
 	# clip is still to come, until no clip message moved for SERVE_WAIT_MS.
 	var serving: int = 0
-	if String(_moment["own_hash"]) != "":
+	if String(_moment["own_hash"]) != "" or String(_moment.get("frame_hash", "")) != "":
 		for id: Variant in _moment["offered_to"]:
-			var got: int = ((_moment["served"] as Dictionary).get(String(id), {}) as Dictionary).size()
-			if got < int(_moment["chunks"]) and roster.has(id) and bool(mesh.is_linked(String(id))):
+			var by_hash: Dictionary = (_moment["served"] as Dictionary).get(String(id), {})
+			var video_left: bool = String(_moment["own_hash"]) != "" and (by_hash.get(String(_moment["own_hash"]), {}) as Dictionary).size() < int(_moment["chunks"])
+			var frame_left: bool = String(_moment.get("frame_hash", "")) != "" and (by_hash.get(String(_moment["frame_hash"]), {}) as Dictionary).size() < int(_moment.get("frame_chunks", 0))
+			if (video_left or frame_left) and roster.has(id) and bool(mesh.is_linked(String(id))):
 				serving += 1
 	if (serving == 0 and open == 0) or local_ms - int(_moment["seen_ms"]) >= SERVE_WAIT_MS:
 		_moment = {}
@@ -1222,7 +1339,8 @@ func _is_clip_msg(_peer: String, msg: Dictionary, m: String) -> bool:
 	if m == Spine.RADIO.track_offer:
 		return CLIP_EXTS.has(String((body as Dictionary).get("name", "")).get_extension().to_lower())
 	var h: String = String((body as Dictionary).get("hash", ""))
-	return h != "" and (h == String(_moment["own_hash"]) or (_moment["from"] as Dictionary).has(h))
+	return h != "" and (h == String(_moment["own_hash"]) or h == String(_moment.get("frame_hash", ""))
+		or (_moment["from"] as Dictionary).has(h))
 
 
 ## The ids of the shot whose clips this phone holds in the moment's folder.
@@ -1268,20 +1386,28 @@ func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
 	var roster: Array = _moment["roster"]
 	if not roster.has(peer) or not roster.has(session.my_id()):
 		return
-	if CleanScript.refusal(msg, String(session.my_id()), _clip_allowance()) != "":
+	var clean_why: String = CleanScript.refusal(msg, String(session.my_id()), _clip_allowance())
+	if clean_why != "":
 		return
 	var body: Variant = msg.get(m)
 	_moment["seen_ms"] = _local_ms
-	if m == Spine.RADIO.track_want and body is Dictionary and String((body as Dictionary).get("hash", "")) == String(_moment["own_hash"]) and (body as Dictionary).get("chunks") is Array:
-		var got: Dictionary = (_moment["served"] as Dictionary).get(peer, {})
-		for i: Variant in (body as Dictionary)["chunks"]:
-			if i is int or i is float:
-				got[int(i)] = true
-		_moment["served"][peer] = got
+	if m == Spine.RADIO.track_want and body is Dictionary:
+		var hash: String = String((body as Dictionary).get("hash", ""))
+		if hash in [String(_moment.get("own_hash", "")), String(_moment.get("frame_hash", ""))]:
+			var served: Dictionary = _moment["served"]
+			var by_peer: Dictionary = served.get(peer, {})
+			var by_hash: Dictionary = by_peer.get(hash, {})
+			for index: Variant in (body as Dictionary).get("chunks", []):
+				if index is int or index is float:
+					by_hash[int(index)] = true
+			by_peer[hash] = by_hash
+			served[peer] = by_peer
+			_moment["served"] = served
 	if m == Spine.RADIO.track_offer and body is Dictionary and (body as Dictionary).get("hash") is String:
 		if not (_moment["from"] as Dictionary).has((body as Dictionary)["hash"]):
 			_moment["from"][(body as Dictionary)["hash"]] = peer
-	_clip_out(clips.on_event(peer, msg, roster, _local_ms), m, peer)
+	var answer: Dictionary = clips.on_event(peer, msg, roster, _local_ms)
+	_clip_out(answer, m, peer)
 
 
 ## What the clip pool answered: rows sent, a whole clip written, a bad one said.
@@ -1301,7 +1427,10 @@ func _clip_out(out: Dictionary, m: String, peer: String) -> void:
 			return
 		f.store_buffer(bytes)
 		f.close()
-		_say(key + ":clip:" + taker, "shot · clip " + taker.left(8))
+		if ext == "jpg":
+			_shot_proof("shot_frame", taker, key + ":" + taker + ":done", "bytes=%d done" % bytes.size())
+		else:
+			_say(key + ":clip:" + taker, "shot · clip " + taker.left(8))
 	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
 		var reason: String = String(out.get("reason", ""))
 		if reason.begins_with("sha256"):
