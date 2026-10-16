@@ -201,6 +201,37 @@ func _run() -> void:
 			"Learn save %s publishes name and Save handles" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
+	# (t9) Teach: the centre starts the skill in hand; each dot of the practice log picks one.
+	m.go(3, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	var teach_tick: Dictionary = tk.duplicate(true)
+	teach_tick["skills"] = [{"name": "wave", "senses": ["body"], "available": true, "steps": 1}]
+	teach_tick["grants"] = {"body": true}
+	teach_tick["teach_dots"] = [
+		{"id": "w", "name": "wave", "held": true, "days": 2.0, "taught": 0, "available": true},
+		{"id": "q", "name": "sway", "held": false, "days": -1.0, "taught": 1, "available": true}]
+	m.update(teach_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var teach_handles: Array = _handles()
+		check(teach_handles.has("skill") and teach_handles.has("teach_pick_0") and teach_handles.has("teach_pick_1"),
+			"Teach %s publishes the centre and one handle per practice dot" % str(phone))
+		_centres("Teach %s" % str(phone))
+	teach_tick["teach"] = {"skill": "wave", "step": 1, "steps": 1, "match": 0.4, "held_s": 0.0, "why": null}
+	teach_tick["teach_view"] = {"skill": "wave", "step": 1, "demo": [[0.5, 0.6, 0.7, 0.6]], "live": [[0.5, 0.5]]}
+	m.update(teach_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var practice_handles: Array = _handles()
+		check(practice_handles.has("teach_centre") and practice_handles.has("teach_pick_0"),
+			"Teach %s keeps the centre and the dots while a step is practised" % str(phone))
+		_centres("Teach practising %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	m.go(5, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())

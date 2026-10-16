@@ -302,6 +302,8 @@ func tick(now_ms: int) -> Dictionary:
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
 		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
 		"learn": actions.practice.learn_state(now_ms), "teach": actions.practice.teach_state(now_ms),
+		# (t9) Teach: the practice log's dots, and the recorded movement beside the person's own while practising.
+		"teach_dots": actions.teach_dots(), "teach_view": actions.teach_view(now_ms),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],

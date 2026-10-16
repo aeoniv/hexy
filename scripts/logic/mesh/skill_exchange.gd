@@ -1,6 +1,7 @@
 extends RefCounted
 const SkillRelations = preload("res://scripts/logic/journal/skill_relations.gd")
 const Spine = preload("res://scripts/logic/floor/spine.gd")
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 const RecordGate := preload("res://scripts/logic/journal/skill_record.gd")
 const StoreScript := preload("res://scripts/logic/journal/skill_store.gd")
@@ -30,6 +31,8 @@ var _offer_fault: bool = false
 var sent: int = 0
 var _heard_names: Dictionary = {}
 var _paid_proved: Dictionary = {}
+## (t9) recognised acks already logged: "sent:<peer>:<skill id>" / "heard:..." once each.
+var _recognised_logged: Dictionary = {}
 
 func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
 		p_forget: Callable = Callable(), p_relations: Object = null,
@@ -413,7 +416,8 @@ func _send_recognitions(peer: String) -> void:
 		var row: Dictionary = value
 		var original: String = String(row.get("origin_id", ""))
 		if String(row.get("from_id", "")) == peer and original != "" and _available(row) and relations.has_recognition(peer, original, SkillRelations.TEACH_PRACTISED) and not relations.acknowledged(peer, original):
-			_send(peer, {"m": Spine.RADIO.skill_recognised, "tx": String(row.get("payment_id", "")), "skill_id": original, "payment": String(row.get("payment_id", ""))})
+			if _send(peer, {"m": Spine.RADIO.skill_recognised, "tx": String(row.get("payment_id", "")), "skill_id": original, "payment": String(row.get("payment_id", ""))}):
+				_log_recognised("sent", peer, original, String(row.get("name", "")))
 
 func _recognition(peer: String, msg: Dictionary) -> void:
 	if relations == null:
@@ -430,7 +434,18 @@ func _recognition(peer: String, msg: Dictionary) -> void:
 		return
 	if not relations.has_recognition(peer, original, SkillRelations.LEARN_RECORDED) and not relations.recognised(peer, original, SkillRelations.LEARN_RECORDED):
 		return
+	_log_recognised("heard", peer, original, String(store.by_id(original).get("name", "")))
 	_send(peer, {"m": Spine.RADIO.skill_recognised_ack, "tx": payment, "skill_id": original, "payment": payment})
+
+
+## (t9) The proof line of a recognised ack, once per direction, peer and skill:
+## "hexy proof: teach_recognised <skill> to=<peer8> sent|heard" (peer8 is the other phone).
+func _log_recognised(way: String, peer: String, original: String, name: String) -> void:
+	var key: String = "%s:%s:%s" % [way, peer, original]
+	if name == "" or _recognised_logged.has(key):
+		return
+	_recognised_logged[key] = true
+	ProofScript.raw("teach_recognised %s to=%s %s" % [name, ProofScript.peer8(peer), way])
 
 func _room(peer: String, bytes: int) -> bool:
 	var count: int = 0

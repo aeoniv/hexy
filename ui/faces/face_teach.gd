@@ -4,11 +4,34 @@ extends "res://ui/pattern_comb.gd"
 ## it practises it (opened frame: stations pick inputs / record / practise /
 ## match >= 0.7 held 2 s / door bound / done). A door cell picks the next held
 ## skill that opens that door; with none it says the match rule.
+## (t9) Two more readings. The recorded movement: while a step is practised the centre
+## shows the stored step's prototype window, one thin line per channel (gold), and the
+## person's own last two seconds on the same lanes (ink): the movement to copy. The
+## practice log: a row of dots at the foot, one per saved skill, drawn fainter the
+## longer since it was practised (hollow = never); a gold core = a Hexy recognised it in
+## practice; a gold ring = the skill in hand. A dot is a handle: it picks that skill.
+
+
+## The practice log's row: on an arc at the foot of the disc, clear of the comb (COMB_FILL).
+const DOT_RADIUS: float = 0.915
+const DOT_STEP_DEG: float = 10.0
+## A dot fades to this alpha after FADE_DAYS without practice.
+const FADE_DAYS: float = 7.0
+const FADE_MIN: float = 0.25
+
+## Each dot / lesson reading is logged when first drawn (the phone harness reads "hexy drawn:").
+var _dots_told: Dictionary = {}
+var _demo_told: String = ""
 
 
 func _init() -> void:
 	super()
 	inward = true
+
+
+func build(v: Dictionary) -> void:
+	super.build(v)
+	_dots(v)
 
 
 func opened(v: Dictionary) -> bool:
@@ -60,3 +83,67 @@ func station(v: Dictionary) -> int:
 	if int(v.get("steps", 0)) > 0 and int(v.get("done", 0)) >= int(v.get("steps", 0)):
 		n = 6
 	return n
+
+
+## (t9) The centre of the opened frame: the recorded movement and the person's own on the same lanes.
+## With no stored prototype (an older record) the six-line signature stays: nothing is made up.
+func _centre_mark(v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void:
+	var demo: Array = v.get("demo", [])
+	if demo.is_empty():
+		super._centre_mark(v, c0, R, row)
+		return
+	var live: Array = v.get("live", [])
+	var w: float = R * 0.36
+	var h: float = R * 0.34
+	var n: int = demo.size()
+	var slots: int = (demo[0] as Array).size()
+	for k in range(n):
+		var y: float = c0.y - h / 2.0 + (float(k) + 0.5) * h / float(n)
+		var amp: float = h / float(n) * 0.45
+		_lane(demo[k] as Array, Vector2(c0.x - w / 2.0, y), w, amp, 0, slots, Color(GOLD, 0.7))
+		if k < live.size():
+			_lane(live[k] as Array, Vector2(c0.x - w / 2.0, y), w, amp, maxi(0, slots - (live[k] as Array).size()), slots, Kit.INK)
+	var told: String = "%s|%d" % [String(v.get("name", "")), int(v.get("step", 0))]
+	if told != _demo_told:
+		_demo_told = told
+		print("hexy drawn: teach demo %s" % String(v.get("name", "")))
+
+
+## One lane: `vals` (0.5 = the lane's mid) at sample slots `from`.. of `slots` across `w` from `left`.
+func _lane(vals: Array, left: Vector2, w: float, amp: float, from: int, slots: int, color: Color) -> void:
+	if vals.size() < 2:
+		return
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i in range(vals.size()):
+		var x: float = left.x + w * float(from + i) / float(maxi(1, slots - 1))
+		var d: float = clampf((float(vals[i]) - 0.5) * 2.0, -1.25, 1.25)
+		pts.append(Vector2(x, left.y - d * amp))
+	polyline(pts, color, Style.LINE_W * u)
+
+
+## (t9) The practice log, a row of dots on an arc at the foot of the disc.
+func _dots(v: Dictionary) -> void:
+	var dots: Array = v.get("dots", [])
+	if dots.is_empty():
+		return
+	var c0: Vector2 = size / 2.0
+	var rd: float = side() / 2.0
+	var pr: float = rd * 0.032
+	var step: float = deg_to_rad(minf(DOT_STEP_DEG, 100.0 / float(maxi(1, dots.size() - 1))))
+	for i in range(dots.size()):
+		var d: Dictionary = dots[i]
+		var at: Vector2 = c0 + Vector2.from_angle(PI / 2.0 + (float(i) - float(dots.size() - 1) / 2.0) * step) * rd * DOT_RADIUS
+		var days: float = float(d.get("days", -1.0))
+		var alpha: float = FADE_MIN if days < 0.0 else clampf(1.0 - days / FADE_DAYS, FADE_MIN, 1.0)
+		var ok: bool = d.get("available") != false
+		circle(at, pr, Color(Style.LINE, alpha), days >= 0.0 and days < 1.0 and ok, Style.LINE_W * u, 0.0 if days >= 0.0 and ok else 2.0 * u, 2.0 * u)
+		if bool(d.get("chosen", false)):
+			circle(at, pr * 1.7, GOLD, false, Style.LINE_W * u)
+		var taught: int = int(d.get("taught", 0))
+		if taught > 0:
+			circle(at, pr * 0.5, GOLD, true)
+		hit(Rect2(at - Vector2.ONE * rd * 0.075, Vector2.ONE * rd * 0.15), {"do": "teach_pick", "i": i})
+		var key: String = "%s|%d" % [String(d.get("name", "")), taught]
+		if not _dots_told.has(key):
+			_dots_told[key] = true
+			print("hexy drawn: teach %s %s" % ["dot" if taught > 0 else "held", String(d.get("name", ""))])

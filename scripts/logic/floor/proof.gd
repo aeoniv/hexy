@@ -40,8 +40,22 @@ static func line(act: String, peer: String, detail: String) -> String:
 	return PREFIX + (a if a != "" else "-") + " " + peer8(peer) + " " + clean(detail)
 
 
+## The last TAIL_MAX lines said, newest last (a test reads what a phone would have printed).
+const TAIL_MAX: int = 64
+static var tail: Array[String] = []
+
+
 ## Print the line (the log road the harness reads) and return it.
 static func say(act: String, peer: String, detail: String) -> String:
-	var l: String = line(act, peer, detail)
+	return raw(line(act, peer, detail))
+
+
+## (t9) A proof line whose words are not "<act> <peer8> <detail>" (teach_start <skill> ...):
+## cleaned the same way, printed, kept in the tail.
+static func raw(text: String) -> String:
+	var l: String = PREFIX + clean(text.trim_prefix(PREFIX))
 	print(l)
+	tail.append(l)
+	while tail.size() > TAIL_MAX:
+		tail.pop_front()
 	return l

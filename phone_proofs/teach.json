@@ -1,0 +1,34 @@
+{
+  "name": "Teach: the A22 practises the skill it bought from the Fold, the Fold hears it was recognised",
+  "note": "Start both phones unlocked, linked, on the same local day. The Fold recorded its skill as ONE step (Learn without a pause) and the A22 bought it on Share (run the pay proof first); the A22 holds that skill and the bought skill is its first dot. The OWNER copies the shown movement with the A22 in the hand for the whole of each practice step: the same sweep the Fold recorded, held steadily for at least 10 s. Run before the A22 has practised today, so the first practice feeds Hexy; the second practice the same day must not.",
+  "steps": [
+    {"name": "A22 turns to Teach", "on": "a22", "do": ["goto", "teach"], "shots": true},
+    {"name": "Fold turns to Teach", "on": "fold4", "do": ["goto", "teach"], "shots": true},
+    {"name": "A22 picks the skill it bought from the Fold", "on": "a22", "do": ["tap_hit", "teach", "teach_pick_0"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: teach_pick .+", "within_s": 5}
+      ]},
+    {"name": "A22 touches the centre and sees the movement shown", "on": "a22", "do": ["tap_hit", "teach", "skill"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: teach_start .+", "within_s": 5},
+        {"on": "a22", "regex": "hexy drawn: teach demo .+", "within_s": 8}
+      ]},
+    {"name": "OWNER copies the shown movement with the A22 for 12 s (at least 10 s, held steady)", "on": "a22", "do": ["wait", 12], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: teach_match .+ score=(0[.][7-9][0-9]|1[.]00) held_ms=[0-9]+", "within_s": 14},
+        {"on": "a22", "regex": "hexy proof: teach_feed .+ fed=true reason=first today", "within_s": 16},
+        {"on": "a22", "regex": "hexy proof: teach_recognised .+ to=[a-f0-9]{8} sent", "within_s": 18},
+        {"on": "fold4", "regex": "hexy proof: teach_recognised .+ to=[a-f0-9]{8} heard", "within_s": 22},
+        {"on": "fold4", "regex": "hexy drawn: teach dot .+", "within_s": 26}
+      ]},
+    {"name": "Fold shows the dot of the skill that was recognised", "on": "fold4", "do": ["wait", 1], "shots": true},
+    {"name": "A22 practises the same skill again the same day", "on": "a22", "do": ["tap_hit", "teach", "skill"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: teach_start .+", "within_s": 5}
+      ]},
+    {"name": "OWNER copies the shown movement again with the A22 for 12 s (at least 10 s)", "on": "a22", "do": ["wait", 12], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: teach_feed .+ fed=false reason=practising feeds Hexy once a day", "within_s": 16}
+      ]}
+  ]
+}

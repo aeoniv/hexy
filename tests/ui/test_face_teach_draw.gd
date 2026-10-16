@@ -92,5 +92,25 @@ func _initialize() -> void:
 		check(is_equal_approx(float(v2.comb.pattern.match), 0.72) and v2.comb.doors[3].bound, "03 the match reads on the pattern and its bound door (movement)")
 		check(f.station(v2) == 5, "03 match held 2 s: station 5 reached")
 		bounds(f, "03 practice at %d" % screen.x)
+		# (t9) The practice log's dots, and the recorded movement in the opened frame's centre.
+		tk["teach_dots"] = [
+			{"id": "p", "name": "Practice", "held": true, "days": 0.5, "taught": 0, "available": true},
+			{"id": "q", "name": "Sway", "held": false, "days": 9.0, "taught": 2, "available": true},
+			{"id": "r", "name": "Never", "held": false, "days": -1.0, "taught": 0, "available": false}]
+		tk["teach_view"] = {"skill": "Practice", "step": 2, "demo": [[0.2, 0.5, 0.8, 0.5, 0.2], [0.5, 0.5, 0.5, 0.5, 0.5]], "live": [[0.3, 0.6, 0.7], [0.5, 0.5, 0.5]]}
+		m2.update(tk, 2100)
+		var v3: Dictionary = m2.face_view(3)
+		var told: Dictionary = f._dots_told.duplicate()
+		f.show_view(v3, unit)
+		var picks: Array = f.hits.filter(func(h): return h.action.do == "teach_pick")
+		check(v3.dots.size() == 3 and v3.dots[0].chosen and not v3.dots[1].chosen and picks.size() == 3,
+			"03 a dot per saved skill, the one in hand marked, each a handle")
+		check(f._dots_told.has("Sway|2") and f._dots_told.has("Practice|0") and told.is_empty(), "03 each dot is logged once, a recognised one as a dot")
+		check(f._demo_told == "Practice|2" and f.items.filter(func(it): return it.type == "polyline").size() >= 4,
+			"03 practising draws the recorded movement and the person's own, lane by lane")
+		var before: int = f._dots_told.size()
+		f.show_view(v3, unit)
+		check(f._dots_told.size() == before, "03 a dot is not logged again when redrawn")
+		bounds(f, "03 dots and movement at %d" % screen.x)
 		f.free()
 	quit(1 if failed else 0)

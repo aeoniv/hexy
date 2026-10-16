@@ -371,6 +371,31 @@ static func completion_aliases(id: String) -> PackedStringArray:
 	return PackedStringArray([id])
 
 
+## (t9) Where practice stands: {id, step (0-based), channels, senses}, or {} when not practising.
+func teach_at() -> Dictionary:
+	if _teach.is_empty():
+		return {}
+	return {"id": String(_teach["id"]), "step": int(_teach["step"]), "channels": int(_teach["channels"]),
+		"senses": (_teach["senses"] as Array).duplicate()}
+
+
+## The last SAMPLES rows of `rows` as one lane per channel of `senses`, each value
+## placed on a demo's lanes (mid and span from SkillsScript.demo_of), 0.5 the mid.
+## Fewer rows than that give shorter lanes; a row missing a sense ends the lane there.
+static func lanes_of(rows: Array, senses: Array, mid: Array, span: Array) -> Array:
+	var lanes: Array = []
+	for c in range(mid.size()):
+		lanes.append([])
+	var tail: Array = rows.slice(maxi(0, rows.size() - SkillsScript.SAMPLES))
+	for r in tail:
+		var v: PackedFloat32Array = vector_of(r as Dictionary, senses)
+		if v.size() != mid.size():
+			continue
+		for c in range(mid.size()):
+			(lanes[c] as Array).append(0.5 + (float(v[c]) - float(mid[c])) / float(span[c]))
+	return lanes
+
+
 ## {skill, step, steps, match, held_s, why} or null when not practising.
 func teach_state(now_ms: int) -> Variant:
 	if _teach.is_empty():

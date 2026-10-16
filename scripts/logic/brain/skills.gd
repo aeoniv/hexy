@@ -110,6 +110,39 @@ static func window_at(rows: Array, start: int, channels: int) -> PackedFloat32Ar
 	return w
 
 
+## (t9 TEACH) THE MOVEMENT TO COPY: the stored prototype window of one step
+## column (FlySkillMemory.dequantize_proto: the mean of that step's recorded
+## windows, the same bytes a paid skill carries) as one lane per channel, each
+## SAMPLES long. A lane is centred on its mid and scaled by its span, which is
+## never under four floors of that channel (a channel that barely moved stays
+## a quiet line, as the matcher hears it), so 0.5 is the mid and 0..1 the span.
+## Empty when the column carries no prototype (an older record): nothing is
+## invented. {lanes: [[SAMPLES floats]...], mid: [C], span: [C]}.
+static func demo_of(column: Dictionary, channels: int) -> Dictionary:
+	var proto: PackedFloat32Array = FlySkillMemoryScript.dequantize_proto(column, channels, SAMPLES)
+	if proto.is_empty():
+		return {}
+	var floors: Dictionary = sd_floors(channels)
+	var lanes: Array = []
+	var mids: Array = []
+	var spans: Array = []
+	for c in range(channels):
+		var lo: float = proto[c * SAMPLES]
+		var hi: float = lo
+		for t in range(SAMPLES):
+			lo = minf(lo, proto[c * SAMPLES + t])
+			hi = maxf(hi, proto[c * SAMPLES + t])
+		var mid: float = (lo + hi) / 2.0
+		var span: float = maxf(hi - lo, 4.0 * float(floors[c]))
+		var lane: Array = []
+		for t in range(SAMPLES):
+			lane.append(0.5 + (proto[c * SAMPLES + t] - mid) / span)
+		lanes.append(lane)
+		mids.append(mid)
+		spans.append(span)
+	return {"lanes": lanes, "mid": mids, "span": spans}
+
+
 ## Skill.record: teach every step of `skill_id`. steps = Array of row Arrays.
 ## {ok, reason, columns: [export records], step_windows: [n per step]}.
 func record(skill_id: String, steps: Array, channels: int, need: String) -> Dictionary:
