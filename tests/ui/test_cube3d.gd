@@ -1,8 +1,9 @@
 extends SceneTree
 ## (cl2, owner 2026-10-08 "cube has 6 faces!!! up, down and sides!!!!") THE CUBE IS A CUBE:
 ## a Node3D cube (ui/cube3d.gd) with the six faces' canvases on its sides; the resting
-## face is Connect; one swipe each way lands on the named face (left Teach, right Share,
-## down pulls the top Live, up the bottom Reflect), two lefts reach the back, Learn; a drag
+## face is Connect; a quarter each way brings the named side (left Teach, right Share,
+## down pulls the top Live, up the bottom Reflect); (cr1) a swipe lands on the ring's face
+## (left Teach, right Live, down Live, up Reflect), two lefts reach the back, Learn; a drag
 ## turns it with the finger and a short one springs back; six rim marks, one bright.
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -35,10 +36,12 @@ func _initialize() -> void:
 	s.call("bind", m)
 	cube = s.get("cube")
 	check(m.state == 1 and int(cube.face_state) == 5 and int(cube.cube3d.front()) == 5, "the resting face is Connect")
-	for dir: String in named:
+	# (cr1) a swipe walks the six-face ring: right from Connect is Live, not the left side's Share.
+	var ring: Dictionary = {"left": 3, "right": 2, "down": 2, "up": 7}
+	for dir: String in ring:
 		_reset()
 		_swipe(dir)
-		check(CubeOf(m.state) == named[dir], "a swipe %s lands on %02d (%02d)" % [dir, named[dir], m.state])
+		check(CubeOf(m.state) == ring[dir], "a swipe %s lands on %02d (%02d)" % [dir, ring[dir], m.state])
 	_reset()
 	_swipe("left")
 	_swipe("left")

@@ -6,7 +6,9 @@ extends RefCounted
 ## face    live, connect, teach, learn, share, reflect (the face in front; 01
 ##         is Connect's radar), out (08), or "any" for a handle on every face
 ##         (the chat field and its send mark, a chat chip by its word, the gear)
-## handle  a stable id: blip_<peer8>, card_<act> (the touched Hexy's cells),
+## handle  a stable id: face (cr1: the face in front, its disc's centre, where a
+##         swipe turns the cube: every face has it, so a harness sees Live with no
+##         dial and Reflect at once), blip_<peer8>, card_<act> (the touched Hexy's cells),
 ##         chip_<word> (together, install, ...), chat_field, chat_send, gear,
 ##         dial_<i>, door_<i>, rf_cast ...
 ## fx, fy  the handle's centre as a fraction of the viewport (3 decimals)
@@ -109,6 +111,7 @@ static func collect(screen: Control, face_name: String) -> Array:
 		elif cube != null and cube.visible and cube.get("face") != null and face_name != "" \
 				and int(cube.get("face_state")) == int(cube.call("face_of", st)):
 			var f: Control = cube.get("face")
+			out.append({"face": face_name, "handle": "face", "at": cube.position + Vector2(cube.get("centre"))})
 			_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
 			if st == 7:
 				_reflect_hits(out, f, cube.position + Rect2(cube.get("content")).position)
