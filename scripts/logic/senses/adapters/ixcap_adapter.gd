@@ -4,7 +4,7 @@ extends PluginAdapter
 ## N11 STEP 2 — THE CAMERA DOOR TO `IxCap`: the back camera's shutter, opened on
 ## the ROOM'S clock rather than this phone's.
 ##
-## SIGNAL SINK. `ixcap/5` admits to a first frame with `cap_started(path,
+## SIGNAL SINK. `ixcap/7` admits to a first frame with `cap_started(path,
 ## t_first_ns)` and to a finished take with `cap_done`; the only synchronous
 ## questions are about its own state. The shutter is a SCHEDULE: a room instant
 ## comes in ([shutter_at]), the shared `ChirpClock` turns it into a local one
@@ -12,15 +12,16 @@ extends PluginAdapter
 ## the local clock reaches it. Two phones fed the same room instant name the
 ## same take and open within the clock's spread of each other.
 ##
-## THE CAMERA SURFACE (`android_plugin/ixcap/.../IxCap.kt`, ixcap/5).
+## THE CAMERA SURFACE (`android_plugin/ixcap/.../IxCap.kt`, ixcap/7).
 ## SongStore owns pick_audio and its two signals.
 ##
 ##   methods  plugin_version, available, has_permission, prepare,
 ##            prepare_lens(lens), record(sid), stop_record, release, recording,
 ##            take_dir, cap_now_nanos, cap_intrinsics, cap_lock_state,
-##            export_take(take_id, path)
+##            export_take(take_id, path), export_frame(take_id, at_ms, path)
 ##   signals  cap_ready(), cap_started(path, t_first_ns), cap_done(path, bytes, duration_ms,
-##            t_first_ns), cap_exported(take, where), cap_fault(why)
+##            t_first_ns), cap_exported(take, where),
+##            cap_frame_exported(sid, path, presentation_ms, ok), cap_fault(why)
 ##
 ## WHERE IT GOES: `hexy_capture` has no sink of its own in this app yet — no
 ## `Senses.sample_*` takes a take. So this seam EMITS: [shutter_opened] with the
@@ -31,7 +32,7 @@ extends PluginAdapter
 ## -> plugin_busy (a take already rolling).
 
 const SINGLETON := "IxCap"
-const REQUIRES := "ixcap/5"
+const REQUIRES := "ixcap/7"
 const TAG := "hexy_senses.cap"
 const REAL := "camerax-video"
 const MOCK := "none"
@@ -71,12 +72,14 @@ const METHODS := {
 	"cap_intrinsics": 0,
 	"cap_lock_state": 0,
 	"export_take": 2,
+	"export_frame": 3,
 }
 
-const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_fault"]
+const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_frame_exported", "cap_fault"]
 
 signal shutter_opened(sid: String, t_first_ns: int, room_ms: int)
 signal take_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
+signal frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 signal fault(why: String)
 
 ## (pv3) Handshaken plugin pointer from the shell; construction opens nothing.
@@ -136,7 +139,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixcap: refused an unknown method '%s' — ixcap/5 has no such door" % method)
+		push_error("ixcap: refused an unknown method '%s' — ixcap/7 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixcap: '%s' takes %d argument(s), got %d"
@@ -260,6 +263,16 @@ func disarm() -> void:
 	print(LOG_KEY, " disarm ok=true calls=stop_record, release")
 
 
+## The finalized take is no longer rolling. Release only after its requested still is done.
+func release_after_take() -> void:
+	if rolling_sid != "":
+		return
+	_call("release", [])
+	_disconnect_signals()
+	pending = {}
+	_armed = false
+
+
 func is_armed() -> bool:
 	_check_prepare_timeout()
 	return _armed
@@ -357,6 +370,14 @@ func export_take(sid: String, path: String) -> void:
 	_call("export_take", [sid, path])
 
 
+## A small still from a real recorded frame, scaled on the phone before it can
+## enter the mesh. The plugin returns no image buffer through JNI.
+func export_frame(sid: String, at_ms: int, path: String) -> bool:
+	if sid == "" or at_ms < 0 or path == "":
+		return false
+	return bool(_call("export_frame", [sid, at_ms, path], false))
+
+
 # ── wiring ───────────────────────────────────────────────────────────────────
 
 func _connect_signals() -> void:
@@ -419,6 +440,10 @@ func _on_cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int) -
 
 func _on_cap_exported(take: String, where: String) -> void:
 	_sig_once("cap_exported", take + " -> " + where)
+
+
+func _on_cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool) -> void:
+	frame_exported.emit(sid, path, presentation_ms, ok)
 
 
 func _on_cap_fault(why: String) -> void:

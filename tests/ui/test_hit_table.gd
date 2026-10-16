@@ -6,6 +6,7 @@ const ShareModel = preload("res://scripts/integration/model/share.gd")
 const ConnectModel = preload("res://scripts/integration/model/connect.gd")
 const Screen = preload("res://ui/screen.gd")
 const HitTable = preload("res://ui/hit_table.gd")
+const HexGrid = preload("res://ui/hex_grid.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
@@ -217,6 +218,58 @@ func _run() -> void:
 		tk["nodes"] = before_nodes
 	m.update(tk, Clock.now_ms())
 	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
+	var song_together: Variant = tk.get("together")
+	tk["together"] = {"phase": "off", "kind": "", "by": "", "count": null, "go": false,
+		"roster": [], "offer": null, "results": {}, "why": null, "shot_frames": []}
+	m.update(tk, Clock.now_ms())
+	m.face_tap({"do": "to", "id": peer_id, "name": "test peer", "linked": true}, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("door_shot"), "Share publishes the shot door handle")
+	tk["together"] = {"phase": "offered", "kind": "shot", "by": peer_id, "count": null, "go": false,
+		"roster": [], "offer": {"by": peer_id, "kind": "shot", "act": "a2", "at": 105000}, "results": {}, "why": null}
+	m.update(tk, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("join_offer"), "Share publishes the shot join offer handle")
+	_centres("shot door and join offer")
+	var fixture_dir: String = "user://hit_table_shot"
+	DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(fixture_dir))
+	var image_a := Image.create(96, 72, false, Image.FORMAT_RGB8)
+	var image_b := Image.create(96, 72, false, Image.FORMAT_RGB8)
+	image_a.fill(Color(0.2, 0.4, 0.6))
+	image_b.fill(Color(0.7, 0.3, 0.1))
+	var path_a: String = fixture_dir.path_join("a.jpg")
+	var path_b: String = fixture_dir.path_join("b.jpg")
+	image_a.save_jpg(path_a, 0.8)
+	image_b.save_jpg(path_b, 0.8)
+	tk["together"] = {"phase": "running", "kind": "shot", "by": peer_id, "count": null, "go": true,
+		"roster": [peer_id], "offer": null, "results": {}, "why": null,
+		"shot_frames": [{"id": "aaaaaaaaaaaaaaaa", "path": path_a}, {"id": "bbbbbbbbbbbbbbbb", "path": path_b}]}
+	m.update(tk, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var face: Control = s.cube.face
+		var centre: Vector2 = face.call("_ctr")
+		var side: float = float(face.call("side"))
+		var radius: float = side * 0.12
+		var left: Vector2 = centre + Vector2(-1.25, 0.0) * radius
+		var right: Vector2 = centre + Vector2(1.25, 0.0) * radius
+		var left_hex: PackedVector2Array = HexGrid.hexagon(left, radius)
+		var right_hex: PackedVector2Array = HexGrid.hexagon(right, radius)
+		check(String(face.get("_shot_drawn")) != "" and left.distance_to(right) > radius * 2.0,
+			"two shot frame hexagons draw separately at %s" % str(phone))
+		var left_inside: bool = true
+		var right_inside: bool = true
+		for point: Vector2 in left_hex:
+			left_inside = left_inside and Rect2(Vector2.ZERO, face.size).has_point(point)
+		for point: Vector2 in right_hex:
+			right_inside = right_inside and Rect2(Vector2.ZERO, face.size).has_point(point)
+		check(left_inside and right_inside,
+			"shot frame hexagon geometry stays on screen at %s" % str(phone))
+	s.size = Vector2(412, 840)
+	tk["together"] = song_together
+	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	m.go(4, Clock.now_ms())
 	clock.advance_ms(1000)

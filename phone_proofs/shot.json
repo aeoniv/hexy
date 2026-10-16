@@ -1,0 +1,35 @@
+{
+  "name": "Take one shared camera frame between A22 and Fold",
+  "note": "Both phones start linked and their room clock is settled. Grant CAMERA through the owner's Allow all card first; the owner answers Android's permission dialog. Fold must not already be A22's act ally. If camera permission is missing, Share shows one plain line and sends no shot offer. Compare both shot_start instants and shot_take errors, then check both Share screens show the two real moment hexagons.",
+  "steps": [
+    {"name": "A22 turns toward Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 reaches Reflect", "on": "a22", "do": ["wait", 1]},
+    {"name": "A22 turns to Share", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "Fold turns toward Share", "on": "fold4", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "Fold reaches Reflect", "on": "fold4", "do": ["wait", 1]},
+    {"name": "Fold turns to Share", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "The pair clock settles", "on": "a22", "do": ["wait", 5]},
+    {"name": "A22 picks the linked Fold", "on": "a22", "do": ["tap_hit_prefix", "share", "to_"], "shots": true},
+    {"name": "A22 touches shot", "on": "a22", "do": ["tap_hit", "share", "door_shot"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: shot_offer [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: shot_offer [a-f0-9]{8} heard", "within_s": 5}
+      ]},
+    {"name": "Fold joins shot", "on": "fold4", "do": ["tap_hit", "share", "join_offer"], "shots": true,
+      "expect": [
+        {"on": "fold4", "regex": "hexy proof: shot_join [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: shot_join [a-f0-9]{8} heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: shot_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 6},
+        {"on": "fold4", "regex": "hexy proof: shot_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 6}
+      ]},
+    {"name": "Both take and exchange the real frame", "on": "a22", "do": ["wait", 8], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: shot_take [a-f0-9]{8} at=[0-9]+ err_ms=-?[0-9]+ bytes=[1-9][0-9]*", "within_s": 10},
+        {"on": "fold4", "regex": "hexy proof: shot_take [a-f0-9]{8} at=[0-9]+ err_ms=-?[0-9]+ bytes=[1-9][0-9]*", "within_s": 10},
+        {"on": "a22", "regex": "hexy proof: shot_frame [a-f0-9]{8} bytes=[1-9][0-9]* sent", "within_s": 10},
+        {"on": "fold4", "regex": "hexy proof: shot_frame [a-f0-9]{8} bytes=[1-9][0-9]* done", "within_s": 10},
+        {"on": "a22", "regex": "hexy drawn: shot hexagons 2", "within_s": 10},
+        {"on": "fold4", "regex": "hexy drawn: shot hexagons 2", "within_s": 10}
+      ]}
+  ]
+}
