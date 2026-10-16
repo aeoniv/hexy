@@ -169,6 +169,7 @@ var _song_ready: Dictionary = {}
 var _song_at: Variant = null
 var _song_failed: bool = false
 var _song_since: int = 0
+var _song_offer_tick: int = 0
 var _song_transfer_ms: int = 0
 var _song_sent_progress: float = 0.0
 var _song_end_stop_sent: bool = false
@@ -482,7 +483,7 @@ func _send(answer: Dictionary, allow: Variant = null) -> void:
 				if total > 0:
 					_song_sent_progress = float(indices.size()) / float(total)
 				if total > 0 and indices.size() == total:
-					_song_proof("song_track", to, act_id + ":" + hash + ":sent", "bytes=%d ms=%d sent" % [(_held[hash]["bytes"] as PackedByteArray).size(), maxi(0, _local_ms - _song_since)])
+					_song_proof("song_track", to, act_id + ":" + hash + ":sent", "bytes=%d ms=%d sent" % [(_held[hash]["bytes"] as PackedByteArray).size(), maxi(0, int(Time.get_ticks_msec()) - _song_offer_tick)])
 					_song_chunks.erase(sent_key)
 			if String(m.get("m", "")) == Spine.RADIO.act_start and String(m.get("kind", "")) == Spine.DOOR_RHYTHM:
 				_rhythm_proof("rhythm_offer", to, String(m.get("act", "")) + ":sent", "sent")
@@ -657,6 +658,10 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 func join(by: String) -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
+	var cur: Dictionary = session.current(room_now())
+	var late_song: bool = String(cur.get("kind", "")) == Spine.DOOR_SONG and String(cur.get("by", "")) == by
+	if late_song and session.phase(room_now()) == "running":
+		return _refuse("song already playing; join next song")
 	var before: Array = session.allies()
 	var answer: Dictionary = session.join_ally(by, room_now(), own_shot())
 	if bool(answer.get("ok", false)) and session.allies() != before:
@@ -917,7 +922,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 	match m:
 		Spine.RADIO.song_cue:
 			var lag: Variant = msg.get("lag_ns")
-			if peer == String(cur["by"]) and msg.get("track") == track and msg.get("instant_ms") is int:
+			if peer == String(cur["by"]) and msg.get("track") == track and _whole_wire(msg.get("instant_ms")):
 				var at: int = int(msg["instant_ms"])
 				if _song_ready.has(session.my_id()) and _song_ready.has(peer) and at >= int(float(now)) + 1500:
 					_starter_lag = lag if SpeakerLagScript.valid(lag) else null
@@ -926,7 +931,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				else:
 					_song_fail("start arrived before this phone was ready")
 		"song_ready":
-			if msg.get("track") == track and msg.get("act") == cur["act"] and bool(msg.get("decoded", false)):
+			if msg.get("track") == track and msg.get("act") == cur["act"] and msg.get("decoded") == true:
 				_song_ready[peer] = true
 		"song_fail":
 			if msg.get("track") == track and msg.get("act") == cur["act"]:
@@ -943,7 +948,16 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				return
 			if m == Spine.RADIO.track_offer:
 				_song_since = _local_ms
-			_pool_out(pool.on_event(peer, msg, roster, _local_ms), m)
+				_song_offer_tick = int(Time.get_ticks_msec())
+			var out: Dictionary = pool.on_event(peer, msg, roster, _local_ms)
+			if m == Spine.RADIO.track_offer and String(out.get("reason", "")) == "already held or receiving" and pool.ready(track):
+				var cached: Variant = _held.get(track)
+				if not (cached is Dictionary) or TrackPoolScript.hash_bytes(cached["bytes"]) != track or not _player().load_track(String(cached["name"]), cached["bytes"]):
+					_song_fail("cached song failed validation")
+					return
+				_song_ready[session.my_id()] = true
+				_send({"send": [{"to": peer, "msg": {"m": "song_ready", "act": cur["act"], "track": track, "decoded": true}}]})
+			_pool_out(out, m)
 
 
 ## What the pool answered: its rows sent, a finished track held, a bad piece said.
@@ -959,7 +973,7 @@ func _pool_out(out: Dictionary, m: String) -> void:
 		if not _player().load_track(String(d["name"]), d["bytes"]):
 			_song_fail("cannot decode " + String(d["name"]))
 			return
-		_song_transfer_ms = maxi(0, _local_ms - _song_since)
+		_song_transfer_ms = maxi(0, int(Time.get_ticks_msec()) - _song_offer_tick)
 		_held.clear()
 		pool.evict_except(String(d["hash"]))
 		_held[String(d["hash"])] = {"name": String(d["name"]), "bytes": d["bytes"], "length_ms": len}
@@ -1022,6 +1036,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	deck.tick(float(now))
 	var st: Dictionary = deck.state(float(now))
 	if String(st["mode"]) == "stopped":
+		_song_hush(minf(float(now), deck.end_at()))
 		_end(now, cur)
 		if String(cur["by"]) == session.my_id() and not _song_end_stop_sent:
 			_song_end_stop_sent = true
@@ -1029,20 +1044,19 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	if String(st["mode"]) == "playing":
 		var pl: Object = _player()
 		if not pl.playing():
-			if _span.is_empty():
-				_span = {"from": float(now)}
 			pl.set_pitch(float(st["rate"]))
 			if pl.play_from(float(st["position_ms"])):
-				var boundary: Variant = room_now()
+				_span["from"] = float(now)
+				var output_now: Variant = room_now()
+				var delay: Variant = pl.output_delay_ms(float(st["position_ms"])) if pl.has_method("output_delay_ms") else null
 				var err_text: String = "unknown"
-				if boundary != null and _own_lag() != null and (String(cur["by"]) == session.my_id() or _starter_lag != null):
-					var target: float = float(deck.boundary_at())
-					err_text = str(int(roundf(float(boundary) + float(_own_lag()) / 1000000.0 - target)))
+				if output_now != null and delay != null:
+					var target: float = float(deck.boundary_at()) + float(st["position_ms"]) - deck.boundary_position()
+					err_text = str(int(roundf(float(output_now) + float(delay) - target)))
 				_song_proof("song_play", _rhythm_peer(cur), _song_key + ":" + str(deck.generation()),
-					"at=%d gen=%d err_ms=%s" % [int(deck.boundary_at()), deck.generation(), err_text])
-		_span["to"] = float(now)
+					"at=%d pos_ms=%d err_ms=%s" % [int(deck.boundary_at()), int(roundf(float(st["position_ms"]))), err_text])
 	else:
-		_song_hush()
+		_song_hush(float(now))
 
 
 func _song_prepare(cur: Dictionary, local_ms: int) -> void:
@@ -1051,7 +1065,7 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 		return
 	_song_stop()
 	_song_key = key
-	_span = {}
+	_span = {"played_ms": 0.0}
 	_offered_to = []
 	_starter_lag = null
 	_song_ready = {}
@@ -1059,6 +1073,7 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 	_song_at = null
 	_song_failed = false
 	_song_since = local_ms
+	_song_offer_tick = 0
 	_song_transfer_ms = 0
 	_song_sent_progress = 0.0
 	_song_end_stop_sent = false
@@ -1096,6 +1111,15 @@ func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int
 		return
 	_offered_to = others
 	_song_since = local_ms
+	_song_offer_tick = int(Time.get_ticks_msec())
+	if _song_at != null:
+		var late_rows: Array = []
+		for peer: Variant in others:
+			if not _song_ready.has(peer):
+				late_rows.append({"to": String(peer), "msg": {"m": "song_fail", "act": cur["act"],
+					"track": (cur["args"] as Dictionary).get("track", ""), "reason": "song already playing; join next song"}})
+		_send({"send": late_rows})
+		return
 	var r: Dictionary = pool.offer(String(held["name"]), held["bytes"], others, local_ms)
 	if not bool(r.get("ok", false)):
 		_song_fail(String(r.get("reason", "transfer failed")))
@@ -1123,7 +1147,11 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 
 
 ## Silence the player (a pause, the end, a leave); the span stays for the result.
-func _song_hush() -> void:
+func _song_hush(at: Variant = null) -> void:
+	if _span.has("from"):
+		var to: float = float(at) if at != null else float(room_now()) if room_now() != null else float(_span["from"])
+		_span["played_ms"] = float(_span.get("played_ms", 0.0)) + maxf(0.0, to - float(_span["from"]))
+		_span.erase("from")
 	if player != null and player.playing():
 		player.stop()
 
@@ -1136,11 +1164,16 @@ func _song_stop() -> void:
 
 ## The deck's played span on the room clock and the lag used.
 func _song_result(track: String) -> Dictionary:
-	var from: float = float(_span.get("from", 0.0))
-	var to: float = float(_span.get("to", 0.0))
+	var played: float = float(_span.get("played_ms", 0.0))
+	if _span.has("from") and room_now() != null:
+		played += maxf(0.0, float(room_now()) - float(_span["from"]))
 	var lag: Variant = _own_lag()
-	return {"track": track, "played_ms": int(roundf(to - from)) if not _span.is_empty() else 0,
+	return {"track": track, "played_ms": int(roundf(played)),
 		"lag_ms": null if lag == null else float(lag) / 1000000.0}
+
+
+static func _whole_wire(value: Variant) -> bool:
+	return (value is int or value is float) and is_finite(float(value)) and absf(float(value)) <= 9000000000000000.0 and float(value) == floor(float(value))
 
 
 # -- the shot: arm, the shutter, the stamps, the close (lane ws3) -----------------------

@@ -166,6 +166,7 @@ func _initialize() -> void:
 	hash2 = TrackPoolScript.hash_bytes(bytes2)
 	_test_seam()
 	_test_first_song()
+	_test_late_join()
 	_test_second_song()
 	for ph: Dictionary in phones:
 		ph.hold.close()
@@ -245,7 +246,31 @@ func _test_first_song() -> void:
 	check(phones.all(func(ph: Dictionary) -> bool: return ph.host.entries.size() == 1), "all three hold a journal result")
 
 
+func _test_late_join() -> void:
+	phones[2].hold.session.set_allies([])
+	_step(150000)
+	check(phones[0].hold.start("song").ok, "starter offers the cached song to a fresh room")
+	_step(150000)
+	check(phones[1].hold.join(_id(0)).ok, "first receiver joins before the cue")
+	for i in range(5):
+		_step(150100 + i * 100)
+	var at: int = int(phones[0].hold._song_at) if phones[0].hold._song_at != null else 0
+	check(at > 150000, "the first receiver gets a fresh cue")
+	_step(at + 100)
+	var offers_before: int = air.log.filter(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer").size()
+	var late: Dictionary = phones[2].hold.join(_id(0))
+	_step(at + 200)
+	var offers_after: int = air.log.filter(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer").size()
+	check(offers_after == offers_before, "mid-song join receives no file transfer")
+	check(not late.ok and String(late.reason) != "" or
+		phones[2].hold._lines.any(func(row: Dictionary) -> bool: return String(row.text).contains("join next song")),
+		"mid-song join receives a plain refusal")
+	phones[0].hold.stop()
+	_step(at + 300)
+
+
 func _test_second_song() -> void:
+	var play_counts: Array = phones.map(func(ph: Dictionary) -> int: return ph.player.calls.size())
 	DirAccess.remove_absolute(String(phones[0].host.dir).path_join("t.mp3"))
 	_put(0, "a_second.mp3", bytes2)
 	air.tamper = func(row: Dictionary) -> Variant:
@@ -269,7 +294,8 @@ func _test_second_song() -> void:
 		and tg.all(func(row: Dictionary) -> bool: return _texts(row).filter(func(s: String) -> bool: return s.contains("sha256") or s.contains("retry limit")).size() == 1),
 		"bad or lost transfer ends with one plain line on all three")
 	check(not phones[1].hold.pool.ready(hash2) and not phones[2].hold.pool.ready(hash2), "neither receiver accepts incomplete bytes")
-	check(phones.all(func(ph: Dictionary) -> bool: return ph.player.calls.size() == 1), "no phone plays the failed track")
+	check(phones[0].player.calls.size() == play_counts[0] and phones[1].player.calls.size() == play_counts[1]
+		and phones[2].player.calls.size() == play_counts[2], "no phone plays the failed track")
 	check(_texts(tg[1]).filter(func(s: String) -> bool: return s.contains("sha256")).size() == 1,
 		"corrupt bytes are said once")
 

@@ -22,6 +22,8 @@ var _pos: float = 0.0
 var _generation: int = 0
 var _starter_lag: Variant = null
 var _boundary: float = 0.0
+var _boundary_pos: float = 0.0
+var _end_at: float = 0.0
 var _author := ""
 var _bend: Dictionary = {"rate": 1.0, "bend_case": "unknown drift"}
 
@@ -37,7 +39,7 @@ static func pitch_bend(ppm: Variant) -> Dictionary:
 		return {"rate": 1.0, "bend_case": "outside 200 ppm"}
 	return {"rate": 1.0 + float(ppm) * 1e-6, "bend_case": "bent"}
 
-## Stage 1: bounds, reject negative delay, pair correction, clamp, arm.
+## Stage 1: bounds, reject a late cue, map the audible instant to this phone's command time, arm.
 ## chirp_sync.gd:591-592,1720-1758. Offset conversion is already done by caller.
 func accept_cue(track: String, length_ms: float, instant_ms: float, now_ms: float,
 		starter_lag_ns: Variant = null, drift_ppm: Variant = null, starter: bool = false) -> Dictionary:
@@ -52,20 +54,20 @@ func accept_cue(track: String, length_ms: float, instant_ms: float, now_ms: floa
 	_starter_lag = starter_lag_ns if Lag.valid(starter_lag_ns) else null
 	if starter:
 		correction = {"corrected": false, "reason": "starter schedules plainly", "ns": null}
-	if correction.corrected:
-		delay += float(correction.ns) / 1000000.0
-	delay = maxf(0.0, delay)
+	var due: float = instant_ms + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
 	_track = track
 	_length = length_ms
 	_bend = pitch_bend(0.0 if starter else drift_ppm)
-	_armed = {"due_ms": now_ms + delay, "at_ms": instant_ms}
+	_armed = {"due_ms": due, "at_ms": instant_ms}
 	_boundary = instant_ms + (float(_starter_lag) / 1000000.0 if _starter_lag != null else 0.0)
+	_boundary_pos = 0.0
+	_end_at = due + length_ms
 	_flip.clear()
 	_generation = 0
 	_author = ""
 	_mode = "armed"
 	var out := _answer("armed")
-	out.merge({"due_ms": now_ms + delay, "wait_ms": delay, "lag": correction})
+	out.merge({"due_ms": due, "wait_ms": maxf(0.0, due - now_ms), "lag": correction})
 	return out
 
 ## Starter arms locally and offers the exact same room instant to joined peers.
@@ -84,7 +86,6 @@ func playback_due(now_ms: float) -> Dictionary:
 	if _armed.is_empty():
 		return _answer("none")
 	var due: float = _armed.due_ms
-	var common_at: float = float(_armed.get("at_ms", due))
 	if now_ms < due:
 		var waiting := _answer("wait")
 		waiting["wait_ms"] = due - now_ms
@@ -93,8 +94,9 @@ func playback_due(now_ms: float) -> Dictionary:
 	if now_ms - due > MAX_LATE_MS:
 		_mode = "stopped"
 		return _answer("refuse", "playback more than 1500 ms late")
-	_at = common_at
+	_at = due
 	_pos = 0.0
+	_end_at = due + _length
 	_mode = "playing"
 	return _placement(now_ms)
 
@@ -140,7 +142,7 @@ func on_event(src: String, msg: Dictionary, now_ms: float, joined: Array,
 		return _answer("refuse", "no matching song")
 	if not _finite(msg.get("at_ms")) or not _finite(msg.get("position_ms")) or not msg.get("playing") is bool:
 		return _answer("refuse", "invalid transport command")
-	if msg.position_ms < 0 or msg.position_ms > _length or not _finite(msg.get("generation")) or msg.generation != floor(msg.generation):
+	if msg.position_ms < 0 or msg.position_ms > _length or not _whole_generation(msg.get("generation")):
 		return _answer("refuse", "invalid transport position or generation")
 	# Deterministic source reel ordering: generation, then author on a tie.
 	if int(msg.generation) < _generation or (int(msg.generation) == _generation and src <= _author):
@@ -148,20 +150,19 @@ func on_event(src: String, msg: Dictionary, now_ms: float, joined: Array,
 	_generation = int(msg.generation)
 	_author = src
 	_flip = msg.duplicate(true)
-	if bool(msg.playing):
-		var correction: Dictionary = _lag.correction_for(_starter_lag)
-		_flip["due_ms"] = float(msg.at_ms) + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
-	else:
-		_flip["due_ms"] = float(msg.at_ms)
+	var correction: Dictionary = _lag.correction_for(_starter_lag)
+	_flip["due_ms"] = float(msg.at_ms) + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
 	return _answer("armed flip")
 
 func tick(now_ms: float) -> Dictionary:
 	if not _flip.is_empty() and now_ms >= float(_flip.due_ms):
-		_at = float(_flip.at_ms)
+		_at = float(_flip.due_ms)
 		_pos = float(_flip.position_ms)
+		_end_at = _at + maxf(0.0, _length - _pos)
 		_mode = "playing" if _flip.playing else "paused"
 		if _flip.playing:
 			_boundary = float(_flip.at_ms) + (float(_starter_lag) / 1000000.0 if _starter_lag != null else 0.0)
+			_boundary_pos = float(_flip.position_ms)
 		_flip.clear()
 		_armed.clear()
 		return _placement(now_ms)
@@ -187,6 +188,12 @@ func generation() -> int:
 func boundary_at() -> float:
 	return _boundary
 
+func boundary_position() -> float:
+	return _boundary_pos
+
+func end_at() -> float:
+	return _end_at
+
 func _request(requester: String, playing: bool, now: float, joined: Array) -> Dictionary:
 	# Check membership BEFORE tick: an outsider changes absolutely nothing.
 	if requester != _id or not joined.has(requester):
@@ -194,7 +201,9 @@ func _request(requester: String, playing: bool, now: float, joined: Array) -> Di
 	if _track == null or not _flip.is_empty() or _mode != ("paused" if playing else "playing"):
 		return _answer("refuse", "song not ready for this transport request")
 	var at := now + PAUSE_LEAD_MS
-	var pos: float = _pos if playing else float(position(at))
+	var correction: Dictionary = _lag.correction_for(_starter_lag)
+	var command_at: float = at + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
+	var pos: float = _pos if playing else float(position(command_at))
 	var msg := {"m": Spine.RADIO.song_flip, "track": _track, "at_ms": at,
 		"position_ms": pos, "playing": playing, "generation": _generation + 1}
 	var out := on_event(requester, msg, now, joined)
@@ -228,3 +237,6 @@ func _answer(action: String, reason: String = "") -> Dictionary:
 
 static func _finite(v: Variant) -> bool:
 	return (v is int or v is float) and is_finite(float(v))
+
+static func _whole_generation(v: Variant) -> bool:
+	return _finite(v) and float(v) >= 0.0 and float(v) <= 1000000.0 and float(v) == floor(float(v))

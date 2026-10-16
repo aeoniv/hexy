@@ -6,6 +6,8 @@ const Together = preload("res://scripts/integration/together.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
+const Envelope = preload("res://scripts/logic/mesh/event_envelope.gd")
+const DeckPart = preload("res://scripts/logic/mesh/deck.gd")
 
 class Air:
 	extends RefCounted
@@ -20,7 +22,8 @@ class Air:
 			if drop_chunks and row.msg.m == "track_chunk":
 				continue
 			if by_id.has(row.to):
-				by_id[row.to].wallet_heard.emit(row.from, row.msg)
+				if Envelope.check(row.env) == "":
+					by_id[row.to].wallet_heard.emit(row.from, Envelope.body_of(row.env))
 
 
 class Wire:
@@ -48,7 +51,10 @@ class Wire:
 	func send_wallet(to: String, msg: Dictionary) -> bool:
 		if not peers.has(to):
 			return false
-		var row: Dictionary = {"from": id, "to": to, "msg": msg.duplicate(true)}
+		var env: Dictionary = Envelope.make(id.substr(0, 16) + ":song:" + str(air.sent.size()), id,
+			"wallet", msg, 1, Envelope.PROV_SELF, [to], key, Ledger.public_key(key), [1, air.sent.size()])
+		var row: Dictionary = {"from": id, "to": to, "msg": msg.duplicate(true),
+			"env": JSON.parse_string(JSON.stringify(env))}
 		air.queue.append(row)
 		air.sent.append(row)
 		return true
@@ -118,6 +124,7 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	_timing_cases()
 	var path: String = "user://proof_song.wav"
 	var invalid_path: String = "user://proof_song.mp3"
 	var wav: PackedByteArray = _wav()
@@ -154,6 +161,8 @@ func _initialize() -> void:
 		phones.append({"mesh": mesh, "host": host, "hold": hold, "player": player, "model": model})
 	var a: Dictionary = phones[0]
 	var b: Dictionary = phones[1]
+	check(a.hold._own_lag() == 100000000 and b.hold._own_lag() == 250000000,
+		"the two phones retain distinct measured speaker lags")
 	for phone: Dictionary in phones:
 		var other: Dictionary = b if phone == a else a
 		phone.mesh.who = [a.mesh.id, b.mesh.id]
@@ -197,8 +206,9 @@ func _initialize() -> void:
 	_step(phones, air, at)
 	check(a.player.playing() and b.player.playing() and a.player.starts.size() == 1 and b.player.starts.size() == 1, "both use SongPlayer at the corrected room boundary")
 	check(a.hold.song_state() == "playing" and b.hold.song_state() == "playing", "both screen readings show playing")
-	check(absf(float(a.hold.deck.state(float(at))["position_ms"]) - float(b.hold.deck.state(float(at))["position_ms"])) < 1.0,
-		"unequal speaker lags keep one shared position")
+	check(absf(float(a.player.starts[0]) - float(b.player.starts[0])) < 1.0
+		and absf(a.hold.deck.boundary_at() - b.hold.deck.boundary_at()) < 1.0,
+		"unequal speaker lags start the same sample at one audible instant")
 	check(a.hold.song_transport(false).ok, "A22 requests pause")
 	air.flush()
 	_step(phones, air, at + 500)
@@ -210,14 +220,35 @@ func _initialize() -> void:
 	_step(phones, air, at + 8850)
 	_step(phones, air, at + 9000)
 	check(a.player.playing() and b.player.playing() and a.player.starts.size() == 2 and b.player.starts.size() == 2, "both resume after the original end")
-	check(absf(float(a.hold.deck.state(float(at + 9000))["position_ms"]) - float(b.hold.deck.state(float(at + 9000))["position_ms"])) < 1.0
-		and absf(float(a.player.starts[1]) - float(b.player.starts[1])) < 1.0,
-		"resume keeps equal shared positions with unequal lags")
+	check(absf(float(a.player.starts[1]) - float(b.player.starts[1])) < 1.0
+		and absf(a.hold.deck.boundary_at() - b.hold.deck.boundary_at()) < 1.0,
+		"resume starts the same sample at one audible instant")
 	_step(phones, air, at + 17000)
 	check(a.hold.song_state() == "stopped" and b.hold.song_state() == "stopped", "resumed playback reaches the real end")
 	_step(phones, air, at + 17600)
 	check(a.hold.session.phase(float(at + 17600)) == "ended" and b.hold.session.phase(float(at + 17600)) == "ended",
 		"the real end closes the act on both phones")
+	check(a.host.entries.size() == 1 and int(a.host.entries[0].evidence.result.played_ms) <= 8000,
+		"the result sums playing spans without the long pause")
+	var replay_at: int = at + 18000
+	_step(phones, air, replay_at)
+	check(a.hold.start("song", {"peer": b.mesh.id}).ok, "the same file starts a fresh act")
+	_step(phones, air, replay_at)
+	check(b.hold.join(a.mesh.id).ok, "Fold joins the cached file again")
+	var old_chunks: int = air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk").size()
+	var replay_tick: int = replay_at + 100
+	while a.hold._song_at == null and replay_tick < replay_at + 5000:
+		_step(phones, air, replay_tick)
+		replay_tick += 100
+	check(a.hold._song_at != null and b.hold._song_at == a.hold._song_at,
+		"cached bytes produce a fresh ready acknowledgement and cue")
+	check(air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk").size() == old_chunks,
+		"a valid cached song needs no second transfer")
+	var replay_due: int = int(a.hold._song_at) if a.hold._song_at != null else replay_at + 7000
+	_step(phones, air, replay_due)
+	check(a.player.starts.size() == 3 and b.player.starts.size() == 3, "both play the same file again")
+	check(a.hold.stop().ok, "starter ends the repeated song")
+	_step(phones, air, replay_due + 100)
 	var next_path: String = String(a.host.dir).path_join("next.wav")
 	var next_wav: PackedByteArray = _wav()
 	next_wav[50] = 129
@@ -227,7 +258,7 @@ func _initialize() -> void:
 	a.hold._picked_name = "next.wav"
 	a.hold._own_sig = ""
 	air.drop_chunks = true
-	var second_at: int = at + 18000
+	var second_at: int = replay_due + 1000
 	_step(phones, air, second_at)
 	check(a.hold.start("song", {"peer": b.mesh.id}).ok, "starter offers another decoded track")
 	_step(phones, air, second_at)
@@ -235,7 +266,7 @@ func _initialize() -> void:
 	for n in range(6):
 		_step(phones, air, second_at + 100 + n * 2600)
 	check(a.hold.song_state() == "failed" and b.hold.song_state() == "failed", "a failed transfer ends on both phones")
-	check(a.player.starts.size() == 2 and b.player.starts.size() == 2, "failed transfer never plays")
+	check(a.player.starts.size() == 3 and b.player.starts.size() == 3, "failed transfer never plays")
 	check(a.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).size() == 1
 		and b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).size() == 1,
 		"both phones show one plain failure line")
@@ -249,6 +280,38 @@ func _initialize() -> void:
 	DirAccess.remove_absolute(path)
 	DirAccess.remove_absolute(next_path)
 	quit(1 if failed else 0)
+
+
+func _timing_cases() -> void:
+	check(Together._whole_wire(10000.0) and not Together._whole_wire(10000.5)
+		and not Together._whole_wire(INF) and not Together._whole_wire("10000"),
+		"song cue accepts only a finite whole wire instant")
+	for lags: Array in [[100, 25], [25, 100]]:
+		var starter = DeckPart.new("a", int(lags[0]) * 1000000)
+		var follower = DeckPart.new("b", int(lags[1]) * 1000000)
+		var cue: Dictionary = starter.start("track", 8000.0, 10000.0, 7000.0, ["a", "b"])
+		var wire: Dictionary = JSON.parse_string(JSON.stringify(cue.send[0].msg))
+		follower.on_event("a", wire, 7100.0, ["a", "b"])
+		var follower_due: float = 10000.0 + float(lags[0]) - float(lags[1])
+		check(starter.tick(10000.0).seek_ms == 0.0 and follower.tick(follower_due).seek_ms == 0.0
+			and starter.boundary_at() == follower.boundary_at(),
+			"both lag orders start sample zero at the shared audible instant")
+		var pause: Dictionary = starter.request_pause("a", 12000.0, ["a", "b"])
+		follower.on_event("a", JSON.parse_string(JSON.stringify(pause.send[0].msg)), 12100.0, ["a", "b"])
+		var pause_due: float = 12500.0 + float(lags[0]) - float(lags[1])
+		check(starter.tick(12500.0).seek_ms == follower.tick(pause_due).seek_ms,
+			"both lag orders pause the same sample at the shared audible instant")
+		var resume: Dictionary = starter.request_resume("a", 16000.0, ["a", "b"])
+		follower.on_event("a", JSON.parse_string(JSON.stringify(resume.send[0].msg)), 16100.0, ["a", "b"])
+		var resume_due: float = 16500.0 + float(lags[0]) - float(lags[1])
+		check(starter.tick(16500.0).seek_ms == follower.tick(resume_due).seek_ms
+			and starter.boundary_at() == follower.boundary_at(),
+			"both lag orders resume the same sample")
+		var delayed = DeckPart.new("late", int(lags[1]) * 1000000)
+		delayed.on_event("a", wire, 7100.0, ["a", "late"])
+		var late_start: Dictionary = delayed.tick(follower_due + 125.0)
+		check(late_start.action == "seek" and late_start.seek_ms == 125.0,
+			"late delivery seeks by command lateness for either lag order")
 
 
 func _step(phones: Array, air: Air, t: int) -> void:

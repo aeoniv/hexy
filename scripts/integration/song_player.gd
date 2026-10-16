@@ -48,6 +48,21 @@ func playing() -> bool:
 	return _node != null and is_instance_valid(_node) and _node.playing
 
 
+## Delay from a newly queued sample to the output boundary; absent on a
+## backend that cannot report its output latency.
+func output_delay_ms(pos_ms: float) -> Variant:
+	if _node == null or not is_instance_valid(_node) or not _node.playing:
+		return null
+	var latency: float = AudioServer.get_output_latency()
+	var since_mix: float = AudioServer.get_time_since_last_mix()
+	if not is_finite(latency) or latency <= 0.0 or not is_finite(since_mix) or since_mix < 0.0:
+		return null
+	var playback_ms: float = _node.get_playback_position() * 1000.0
+	if not is_finite(playback_ms):
+		return null
+	return pos_ms - (playback_ms + since_mix * 1000.0 - latency * 1000.0)
+
+
 ## The deck's rate (1.0 plus the bend), applied as the player's pitch.
 func set_pitch(rate: float) -> void:
 	if _ensure():
