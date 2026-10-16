@@ -13,6 +13,7 @@ const Connect = preload("res://scripts/integration/model/connect.gd")
 const OrigRadar = preload("res://scripts/integration/radar/fly_calcium_radar_original.gd")
 const Face = preload("res://ui/faces/face_connect.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const Presence = preload("res://scripts/logic/mesh/presence.gd")
 var failed: bool = false
 
 
@@ -24,6 +25,10 @@ static func peer(band: String, extra: Dictionary = {}) -> Dictionary:
 
 func _tick(m: Object, peers: Array, at: int, extra: Dictionary = {}) -> void:
 	var tk: Dictionary = Fakes.nothing()
+	# Each supplied band stands for an advert heard on this model's clock.
+	for p: Dictionary in peers:
+		var age: int = Presence.HERE_MS + 1 if p.band == "near" else (Presence.NEAR_MS + 1 if p.band == "away" else 0)
+		p["last_seen_ms"] = at - age
 	tk["peers"] = peers
 	tk["mesh"] = {"state": "on"}
 	tk.merge(extra, true)

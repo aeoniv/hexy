@@ -156,8 +156,10 @@ func _phone_entry(dir: String, phone: Vector2) -> void:
 	var backend = Backend.new(dir.path_join("phone_%d.json" % int(phone.x)))
 	var m = Model.new()
 	m.ring = backend
+	var observed_ms: int = Clock.now_ms()
 	m.update({"birth": null, "voice_available": true, "mesh": {"state": "on"},
-		"peers": [{"id": "peer", "name": "other", "direct": true, "linked": true, "hops": 1, "band": "here", "bearing": 90.0}]}, Clock.now_ms())
+		"peers": [{"id": "peer", "name": "other", "direct": true, "linked": true, "hops": 1, "band": "here", "bearing": 90.0,
+			"last_seen_ms": observed_ms}]}, observed_ms)
 	var viewport := SubViewport.new()
 	viewport.size = Vector2i(phone)
 	root.add_child(viewport)

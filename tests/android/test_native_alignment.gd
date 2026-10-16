@@ -11,19 +11,16 @@ extends SceneTree
 ##      table is read, every LOAD line's Align taken; a 0x1000 among 0x4000s
 ##      fails, a table with no LOAD line is not a pass.
 ##   2. The built APK (HEXY_APK, or build/android/last_apk.txt): every
-##      lib/<abi>/*.so is copied out to this test's scratch folder and read with
-##      the NDK's llvm-readelf -lW; each LOAD Align must be at least 0x4000. And
+##      lib/<abi>/*.so is copied out to this test's scratch folder and its ELF
+##      program headers read directly; each LOAD Align must be at least 0x4000. And
 ##      zipalign -c -P 16: each uncompressed .so starts on a 16 KB boundary
-##      inside the APK. No APK, no NDK or no zipalign is a SKIP line, and a FAIL
+##      inside the APK. No APK or no zipalign is a SKIP line, and a FAIL
 ##      when HEXY_REQUIRE_MERGED=1 (tools/android/export_apk.sh runs it so).
 
 const Scratch := preload("res://tests/support/scratch.gd")
 const LAST_APK := "res://build/android/last_apk.txt"
 ## The page size the Play Store asks for, in bytes.
 const PAGE := 16384
-## The NDK the port builds with (android_plugin/ixmnn/build.gradle.kts);
-## any other installed one is tried after it.
-const NDK := "27.0.12077973"
 
 ## llvm-readelf -lW's program headers of a 16 KB library (libc++_shared.so, NDK 27).
 const FIXTURE_16K := """
@@ -62,6 +59,7 @@ func check(ok: bool, what: String) -> void:
 func _initialize() -> void:
 	print("\n--- NATIVE LIBRARIES ALIGNED TO 16 KB (pv2) ---")
 	_reader_on_fixtures()
+	_elf_reader_on_fixtures()
 	_apk_half()
 	print("--- %d checks, %d failures ---" % [_checks, _fails])
 	quit(0 if _fails == 0 else 1)
@@ -106,6 +104,69 @@ func _reader_on_fixtures() -> void:
 	check(min_load_align("") == -1, "control: no output at all is not a pass")
 
 
+## Android ELF32 / ELF64 are little-endian. Read every PT_LOAD's p_align;
+## a malformed header, missing table or unsupported encoding is unread, not a pass.
+static func min_elf_load_align(data: PackedByteArray) -> int:
+	if data.size() < 52 or data.slice(0, 4) != PackedByteArray([0x7f, 0x45, 0x4c, 0x46]):
+		return -1
+	if data[4] not in [1, 2] or data[5] != 1 or data[6] != 1:
+		return -1
+	var wide: bool = data[4] == 2
+	var header_size: int = 64 if wide else 52
+	if data.size() < header_size:
+		return -1
+	var offset: int = data.decode_u64(32) if wide else data.decode_u32(28)
+	var stride: int = data.decode_u16(54 if wide else 42)
+	var count: int = data.decode_u16(56 if wide else 44)
+	if offset < header_size or offset > data.size() or stride < (56 if wide else 32) or count == 0 or count == 0xffff:
+		return -1
+	if count * stride > data.size() - offset:
+		return -1
+	var smallest: int = -1
+	for i in range(count):
+		var at: int = offset + i * stride
+		if data.decode_u32(at) != 1:
+			continue
+		var align: int = data.decode_u64(at + 48) if wide else data.decode_u32(at + 28)
+		if align <= 0 or (align & (align - 1)) != 0:
+			return -1
+		smallest = align if smallest < 0 else mini(smallest, align)
+	return smallest
+
+
+## Two independent ELF header fixtures, each with LOAD alignments 64 KB and
+## 16 KB. Controls change the later LOAD so reading only the first cannot pass.
+func _elf_reader_on_fixtures() -> void:
+	var elf32: PackedByteArray = ("7f454c46010101000000000000000000030028000100000000000000340000000000000000000000340020000200000000000000"
+		+ "01000000000000000000000000000000000000000000000005000000000001000100000000000000000000000000000000000000000000000500000000400000").hex_decode()
+	var elf64: PackedByteArray = ("7f454c460201010000000000000000000300b7000100000000000000000000004000000000000000000000000000000000000000400038000200000000000000"
+		+ "01000000050000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000100000000000100000005000000000000000000000000000000000000000000000000000000000000000000000000000000000000000040000000000000").hex_decode()
+	for row: Array in [[elf32, 52, 32, 28], [elf64, 64, 56, 48]]:
+		var data: PackedByteArray = row[0]
+		var header: int = row[1]
+		var stride: int = row[2]
+		var alignment_at: int = header + stride + int(row[3])
+		check(min_elf_load_align(data) == PAGE, "ELF%d reads the smaller of both LOAD alignments" % (32 if header == 52 else 64))
+		var low: PackedByteArray = data.duplicate()
+		low.encode_u32(alignment_at, 0x1000)
+		check(min_elf_load_align(low) == 0x1000, "ELF later 4 KB LOAD fails despite the first 64 KB LOAD")
+		check(min_elf_load_align(data.slice(0, data.size() - 1)) == -1, "ELF truncated program table is unread")
+		var none: PackedByteArray = data.duplicate()
+		none.encode_u32(header, 4)
+		none.encode_u32(header + stride, 4)
+		check(min_elf_load_align(none) == -1, "ELF with no LOAD is unread")
+		var invalid: PackedByteArray = data.duplicate()
+		invalid.encode_u32(alignment_at, 0x5000)
+		check(min_elf_load_align(invalid) == -1, "ELF non-power-of-two alignment is unread")
+	for index in [0, 4, 5, 6]:
+		var invalid: PackedByteArray = elf64.duplicate()
+		invalid[index] = 0
+		check(min_elf_load_align(invalid) == -1, "ELF invalid magic, class, endian or version is unread (%d)" % index)
+	var outside: PackedByteArray = elf64.duplicate()
+	outside.encode_u64(32, 0x7fffffffffffffff)
+	check(min_elf_load_align(outside) == -1 and min_elf_load_align(PackedByteArray()) == -1, "ELF outside table and empty data are unread")
+
+
 func _apk_half() -> void:
 	print("--- the built APK ---")
 	var required := OS.get_environment("HEXY_REQUIRE_MERGED") == "1"
@@ -115,11 +176,7 @@ func _apk_half() -> void:
 	if apk == "" or not FileAccess.file_exists(apk):
 		_absent(required, "an APK to read (HEXY_APK or build/android/last_apk.txt): '%s'" % apk)
 		return
-	var readelf := _ndk_tool("llvm-readelf")
-	if readelf == "":
-		_absent(required, "the NDK's llvm-readelf (ANDROID_NDK_HOME, or ANDROID_HOME/ndk/<version>)")
-		return
-	print("reading %s with %s" % [apk, readelf])
+	print("reading ELF program headers in %s" % apk)
 	var zip := ZIPReader.new()
 	if zip.open(apk) != OK:
 		check(false, "the APK opens as a zip: %s" % apk)
@@ -143,10 +200,8 @@ func _apk_half() -> void:
 		var f := FileAccess.open(tmp, FileAccess.WRITE)
 		f.store_buffer(zip.read_file(n))
 		f.close()
-		var out: Array = []
-		var code := OS.execute(readelf, ["-lW", ProjectSettings.globalize_path(tmp)], out, true)
-		var align := min_load_align("".join(out)) if code == 0 else -1
-		print("  %-60s LOAD align %s" % [n, ("0x%x" % align) if align >= 0 else "unread (exit %d)" % code])
+		var align: int = min_elf_load_align(FileAccess.get_file_as_bytes(tmp))
+		print("  %-60s LOAD align %s" % [n, ("0x%x" % align) if align >= 0 else "unread"])
 		if align < PAGE:
 			under.append("%s (%s)" % [n, ("0x%x" % align) if align >= 0 else "unread"])
 		DirAccess.remove_absolute(tmp)
@@ -177,29 +232,6 @@ func _absent(required: bool, what: String) -> void:
 
 static func _exe(name: String) -> String:
 	return name + (".exe" if OS.get_name() == "Windows" else "")
-
-
-## The NDK's tool `name`: ANDROID_NDK_HOME first, then the SDK's ndk/NDK, then
-## the newest other NDK under the SDK. "" when none is there.
-static func _ndk_tool(name: String) -> String:
-	var roots: PackedStringArray = PackedStringArray()
-	if OS.get_environment("ANDROID_NDK_HOME") != "":
-		roots.append(OS.get_environment("ANDROID_NDK_HOME"))
-	var sdk := _sdk()
-	if sdk != "":
-		roots.append(sdk.path_join("ndk").path_join(NDK))
-		var others: PackedStringArray = DirAccess.get_directories_at(sdk.path_join("ndk"))
-		others.sort()
-		others.reverse()
-		for v in others:
-			roots.append(sdk.path_join("ndk").path_join(v))
-	for r in roots:
-		var pre := String(r).replace("\\", "/").path_join("toolchains/llvm/prebuilt")
-		for host in DirAccess.get_directories_at(pre):
-			var p := pre.path_join(host).path_join("bin").path_join(_exe(name))
-			if FileAccess.file_exists(p):
-				return p
-	return ""
 
 
 ## The newest build-tools' `name`. "" when none is there.

@@ -21,13 +21,15 @@ class RelayMesh extends RefCounted:
 	var queued: bool = false
 	var inbox: Array = []
 	var wmn: Variant = null
+	var heard_ms: int = 0
 	func _init(k: CryptoKey) -> void:
 		key = k
 	func my_id() -> String:
 		return Ledger.hexy_id(key)
 	func peers() -> Array:
 		return [{"id": other.my_id(), "name": "other", "linked": true, "direct": true,
-			"wedge": -1, "hops": 1, "band": "here", "skills": [], "near_s": 10.0}] if other != null else []
+			"wedge": -1, "hops": 1, "band": "here", "skills": [], "near_s": 10.0,
+			"last_seen_ms": heard_ms}] if other != null else []
 	func has_link() -> bool:
 		return true
 	func is_linked(id: String) -> bool:
@@ -42,6 +44,8 @@ class RelayMesh extends RefCounted:
 		return "wallet refused" if refuse_wallet else ""
 	func set_wedge(_wedge: int) -> void:
 		pass
+	func set_facing(_facing: Dictionary) -> void:
+		pass
 	func send_chat(_to: String, _msg: Dictionary) -> String:
 		return ""
 	func set_skills(_skills: Array) -> void:
@@ -49,6 +53,7 @@ class RelayMesh extends RefCounted:
 	func share(_judgement: Dictionary) -> Dictionary:
 		return {"available": true, "sent": false}
 	func pump(now_ms: int, _x: Variant) -> Array:
+		heard_ms = now_ms
 		pumped.emit(now_ms)
 		return []
 	func nodes() -> Array:

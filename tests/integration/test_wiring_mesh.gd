@@ -9,12 +9,15 @@ const CharacterScript = preload("res://scripts/logic/brain/character.gd")
 const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Adapter = preload("res://scripts/logic/senses/adapters/ixloc_adapter.gd")
+const LocTest = preload("res://tests/senses/test_ixloc_adapter.gd")
 var failures: int = 0
 var dir: String
 var key_dir: String
 var air = Air.new()
 var rings: Array = []
 var clock = Clock.fake(90_000_000)
+var facing_sensor: Variant = null
 
 func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
@@ -62,6 +65,9 @@ func new_ring(index: int, cells: bool = false) -> Object:
 func beat(count: int = 1) -> void:
 	for i in count:
 		clock.advance_ms(1000)
+		if facing_sensor != null:
+			facing_sensor.heading_accuracy_changed.emit(3)
+			facing_sensor.heading_changed.emit(90.0)
 		for r: Object in rings: r.tick(clock.ticks_ms())
 		air.flush()
 
@@ -82,11 +88,25 @@ func run_case() -> void:
 	var peer: Dictionary = b.tick(clock.ticks_ms()).peers[0]
 	check(peer.id == a.mesh.my_id() and peer.hops == 1 and peer.direct and peer.linked, "tick carries a real direct Hexy")
 	check(peer.name != "" and peer.band == "here" and peer.skills == [], "peer name, band and offered skills come from mesh")
-	check(peer.wedge == 2, "my heading goes out as its wedge")
-	a.actions.live.motion_provider = func() -> Dictionary: return {}
+	check(peer.wedge == null and peer.facing.is_empty(), "a brain heading alone advertises no measured facing")
+	Consents.remember_asked(PackedStringArray(["android.permission.ACCESS_COARSE_LOCATION"]))
+	facing_sensor = LocTest.FakeLoc.new()
+	var adapter = Adapter.new(facing_sensor)
+	adapter.bind_deps(func(_key: String) -> bool: return true, Callable(), func() -> int: return clock.ticks_ms() * 1000000)
+	a.actions.place = adapter
+	check(adapter.arm(), "the measured heading source is armed")
 	beat(4)
 	peer = b.tick(clock.ticks_ms()).peers[0]
-	check(peer.wedge == null, "stale heading sends no wedge")
+	check(peer.wedge == 2 and peer.facing.get("deg") == 90.0 and peer.facing.get("accuracy_level") == 3,
+		"the measured heading and its wedge reach the other ring")
+	facing_sensor = null
+	a.actions.live.motion_provider = func() -> Dictionary: return {}
+	beat(4)
+	check(a.last_tick.radar_facing.is_empty(), "a sensor silent beyond three seconds is absent locally")
+	# Source expiry can fall between the mesh's two-second advertisements.
+	beat(2)
+	peer = b.tick(clock.ticks_ms()).peers[0]
+	check(peer.wedge == null and peer.facing.is_empty(), "the next advert clears the stale wedge and facing on the other ring")
 	check(a.last_tick.room_time is Dictionary and a.last_tick.gathering is Dictionary, "two linked rings carry the real room readings")
 	check(a.last_tick.room_time == a.mesh.room_time(), "before an epoch, the tick carries only the facade's room reading")
 	check(not a.last_tick.gathering.gathered, "two Hexys do not invent a gathering")

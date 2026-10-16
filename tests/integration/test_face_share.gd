@@ -133,9 +133,9 @@ func _test_absent() -> void:
 	var f: Control = cube.get("face")
 	var words: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
 	words.sort()
-	var kinds: Array = ["chat", "audio", "vision", "movement", "payment", "people"]
+	var kinds: Array = ["pay", "rhythm", "song", "shot"]
 	kinds.sort()
-	check(words == kinds, "absent 06 (sh1) draws the six door words and nothing else (%s)" % str(words))
+	check(words == kinds, "absent 06 draws Share's four activity doors and nothing else (%s)" % str(words))
 	var v: Dictionary = m.face_view(6)
 	var st: Dictionary = _kind_states(m)
 	check(v["wallet"] == null and v["coins"] == null and (v["web"] as Array).is_empty() and (v["nodes"] as Array).is_empty() and (v["transfers"] as Array).is_empty()
@@ -244,7 +244,8 @@ func _test_sending() -> void:
 	var rec := Rec.new()
 	var m = _model(_fixture({"records": [{"name": "wave"}, {"name": "stretch"}]}), rec)
 	m.face_tap({"do": "to", "id": "p1", "name": "hexy-p1", "linked": true}, 10)
-	check(_said(m, 10) == "Hexy · choose what to share" and rec.calls.is_empty(), "console 9: a node touched before a kind: choose what to share")
+	check(_said(m, 10) == "Hexy · hexy-p1 selected; choose an act" and m.face_view(6).selected_peer == "p1" and rec.calls.is_empty(),
+		"a node touched before a kind selects the linked Hexy without starting an act")
 	m.face_tap({"do": "pick", "kind": "figure"}, 20)
 	check(_said(m, 20) == "Hexy · no figure held" and m.face_view(6)["chosen"] == "", "a kind not held says so and is not chosen")
 	m.face_tap({"do": "pick", "kind": "coin"}, 30)

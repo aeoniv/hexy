@@ -554,7 +554,8 @@ func _test_face_drops() -> void:
 		check(_stream_kind(s, "name").is_empty(), "04 saved name drop leaves")
 		var tk: Dictionary = fb.tick_fields(0.7)
 		tk["X"] = 9  # (sh1) 06's pieces stand one changing line from my figure
-		tk.peers = [{"id": "peer-one", "name": "Nearby", "hops": 1, "direct": true, "linked": true, "band": "near", "wedge": 2, "skills": ["wave"]}]
+		tk.peers = [{"id": "peer-one", "name": "Nearby", "hops": 1, "direct": true, "linked": true, "band": "here", "wedge": 2,
+			"skills": ["wave"], "last_seen_ms": 600}]
 		tk.events = []
 		tk.mesh = {"state": "on"}
 		m.update(tk, 600)

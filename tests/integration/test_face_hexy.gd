@@ -142,33 +142,38 @@ func _test_glance() -> void:
 	m.update(tk, 0)
 	check((m.face_view(1)["glance"] as Array).is_empty(), "glance: no peer on the tick, no blip")
 	tk["peers"] = [
-		{"id": "a", "name": "A", "band": "here", "wedge": 2, "hops": 1, "direct": true, "linked": true},
-		{"id": "b", "name": "B", "band": "away", "wedge": null, "hops": 3, "direct": false, "linked": true, "via": "a"},
-		{"id": "c", "name": "C", "band": "here", "wedge": 4, "hops": 1, "direct": true, "linked": false},
-		{"id": "d", "name": "D", "band": "gone", "wedge": 4, "hops": 1, "direct": true, "linked": true}]
-	m.update(tk, 1000)
+		{"id": "a", "name": "A", "band": "here", "wedge": 2, "hops": 1, "direct": true, "linked": true, "last_seen_ms": 20000},
+		{"id": "b", "name": "B", "band": "near", "wedge": null, "hops": 3, "direct": false, "linked": true, "via": "a", "last_seen_ms": 14000},
+		{"id": "c", "name": "C", "band": "here", "wedge": 4, "hops": 1, "direct": true, "linked": false, "last_seen_ms": 20000},
+		{"id": "d", "name": "D", "band": "gone", "wedge": 4, "hops": 1, "direct": true, "linked": true, "last_seen_ms": 0},
+		{"id": "unheard", "name": "Unheard", "band": "here", "wedge": 4, "hops": 1, "direct": true, "linked": true}]
+	m.update(tk, 20000)
 	var g: Array = m.face_view(1)["glance"]
-	check(g.size() == 3 and g[0]["id"] == "a" and g[1]["id"] == "b" and g[2]["id"] == "c", "(ds1, D112) radar: every Hexy near 05 draws, linked or not (not the gone one)")
+	check(g.size() == 3 and g[0]["id"] == "a" and g[1]["id"] == "b" and g[2]["id"] == "c", "(ds1, D112) radar: observed Hexys draw, linked or not; expired and unheard peers do not")
 	check(String(g[0]["name"]) == "A" and String(g[2]["name"]) == "C", "(ds1) radar: a name the person gave is the blip's name")
 	check(is_equal_approx(float(g[0]["angle"]), 90.0) and float(g[0]["blur"]) == 0.0 and float(g[0]["light"]) == 1.0, "glance: a direct one at its wedge, sharp, light 1")
-	check(float(g[1]["blur"]) == 1.0 and is_equal_approx(float(g[1]["light"]), 0.22) and int(g[1]["hops"]) == 3 and not g[1].has("dim"), "glance: no bearing is the most blurred; long unheard is light .22")
+	check(float(g[1]["blur"]) == 1.0 and is_equal_approx(float(g[1]["light"]), 0.55) and int(g[1]["hops"]) == 3 and not g[1].has("dim"), "glance: no facing is the most blurred; a six-second-old advert is light .55")
 	var keep: Array = tk["peers"]
-	tk["peers"] = [{"id": "r", "name": "R", "band": "near", "wedge": 1, "hops": 2, "direct": false, "linked": true, "via": "a"}]
-	m.update(tk, 2000)
+	# Old identities have aged out before testing the next set of observations.
+	tk["peers"] = [{"id": "r", "name": "R", "band": "near", "wedge": 1, "hops": 2, "direct": false, "linked": true, "via": "a", "last_seen_ms": 34000}]
+	m.update(tk, 40000)
 	var r: Array = m.face_view(1)["glance"]
 	check(r.size() == 1 and float(r[0]["blur"]) == 0.5 and is_equal_approx(float(r[0]["light"]), 0.55) and is_equal_approx(float(r[0]["angle"]), 45.0), "glance: heard through another is blur .5, light .55, at its wedge")
 	tk["peers"] = keep
-	m.update(tk, 3000)
+	for p: Dictionary in keep:
+		if p.id in ["a", "b", "c"]:
+			p.last_seen_ms += 40000
+	m.update(tk, 60000)
 	check(m.face_view(5)["marks"].size() == 3 and not m.face_view(2).has("glance"), "glance: 05 keeps its marks; only 01 carries the glance")
 	# (ds1) ix4's said name, never the mesh id; 08's radar.visible hides the blips (on by default).
-	tk["peers"] = [{"id": "x1", "name": "hexy-65d8", "band": "here", "wedge": 0, "hops": 1, "direct": true},
-		{"id": "x2", "name": "hexy-9a01", "band": "near", "wedge": 4, "hops": 2, "direct": true}]
-	m.update(tk, 4000)
+	tk["peers"] = [{"id": "x1", "name": "hexy-65d8", "band": "here", "wedge": 0, "hops": 1, "direct": true, "last_seen_ms": 80000},
+		{"id": "x2", "name": "hexy-9a01", "band": "near", "wedge": 4, "hops": 2, "direct": true, "last_seen_ms": 74000}]
+	m.update(tk, 80000)
 	var n: Array = m.face_view(1)["glance"]
 	check(n.size() == 2 and String(n[0]["name"]) == "the first Hexy near" and String(n[1]["name"]) == "the second Hexy near", "(ds1) radar: a minted name is said by order, no id (%s)" % str(n.map(func(e): return e["name"])))
 	check(m.radar_visible(), "(ds1) radar.visible on by default")
 	m.settings["radar.visible"] = false
-	m.update(tk, 5000)
+	m.update(tk, 81000)
 	check((m.face_view(1)["glance"] as Array).is_empty() and m.face_view(5)["marks"].size() == 2, "(ds1) radar.visible off: 01's blips hidden, 05 still lists the Hexys near")
 	m.settings.erase("radar.visible")
 

@@ -74,6 +74,7 @@ class StubBrain extends RefCounted:
 ## The ring's two doors the view uses: its clock and its tick.
 class StubRing extends RefCounted:
 	var now: int = 0
+	var together: Variant = null
 	var actions := Acts.new()
 	var brain := StubBrain.new()
 	var ticks: Array = []
