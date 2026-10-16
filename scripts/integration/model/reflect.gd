@@ -16,7 +16,7 @@ const TRI: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳",
 const TRI_NAME: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt", "rf_read", "rf_cast", "rf_dial"]
+const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt", "rf_read", "rf_cast", "rf_dial", "rf_pair", "rf_today"]
 ## The existing seventh state's card kind.
 const CARDS: PackedStringArray = ["why"]
 
@@ -107,7 +107,7 @@ static func card(m: Object) -> Dictionary:
 
 
 static func accept(m: Object, c: Dictionary, now_ms: int) -> bool:
-	m.say(String(c.get("text", "")), now_ms)
+	m.say_reflect(String(c.get("text", "")), now_ms)
 	return true
 
 
@@ -119,15 +119,29 @@ static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"rf_read":
-			m.say(reading(v, a), now_ms)
+			m.say_reflect(reading(v, a), now_ms)
 		"rf_cast":
 			var result: Dictionary = m.act("cast")
 			if result.get("ok") == true:
 				m._now_ms = now_ms
 				m.set_meta("reflect_cast_started", now_ms)
 				m.folded[7] = false
+				if result.get("cast") is Dictionary:
+					m.tick["cast"] = result.cast.duplicate(true)
+					m.say_reflect("Cast figure %d; lines %s" % [result.cast.figure, line_digits(int(result.cast.figure))], now_ms)
 			else:
-				m.say(String(result.get("reason", "Cast absent")), now_ms)
+				m.say_reflect(String(result.get("reason", "Cast absent")), now_ms)
+		"rf_pair":
+			for d: Dictionary in pair_dials(m.tick):
+				if d.id == String(a.get("id", "")):
+					var lines: String = line_list(d.lines)
+					print("hexy proof: pair_dial %s mine=%d theirs=%d differ=%d lines=%s" % [d.id.substr(0, 8), d.a, d.b, d.count, lines])
+					m.say_reflect("%d lines differ: %s. My figure %d; theirs %d." % [d.count, lines, d.a, d.b], now_ms)
+		"rf_today":
+			var f: Dictionary = dict(m.tick.get("forecast_today"))
+			var figure: Variant = bits(f.get("figure"))
+			print("hexy proof: forecast today %s history=%d" % [str(figure) if figure != null else "none", int(f.get("history", 0))])
+			m.say_reflect("Later today: figure %d." % int(figure) if figure != null else String(f.get("reason", "Later today: no recorded history.")), now_ms)
 		"rf_dial":
 			var index: int = clampi(int(a.get("i", 0)), 0, 2)
 			m.set_meta("reflect_dial", index)
@@ -311,13 +325,8 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 			m.remove_meta("reflect_cast_started")
 		started = null
 	var age: Variant = null if moved_at == null else maxi(0, m._now_ms - int(moved_at))
-	# (hx1) The linked Hexys' latest received figure each (tick peer_histories);
-	# a hole stays out, nothing is made up.
-	var peer_figures: Array = []
-	for peer: Variant in dict(m.tick.get("peer_histories")).get("peers", []):
-		var f: Variant = bits(dict(peer).get("figure"))
-		if f != null:
-			peer_figures.append(int(f))
+	var pairs: Array[Dictionary] = pair_dials(m.tick)
+	var peer_figures: Array = linked_figures(m.tick).map(func(peer): return peer.hexagram)
 	# (sh1) reached = the becoming of the cast (the judgement's moving lines), not
 	# A XOR B; the path A -> reached runs by those moving lines (Graph.path). The
 	# A != B mask stays as the changing mask.
@@ -333,7 +342,7 @@ static func plate(m: Object, x: Variant, h: Variant) -> Dictionary:
 		{"kind": "me", "a": cast.get("figure") if cast.get("figure") != null else x},
 		{"kind": "pair", "a": x, "b": peer_figures[0] if not peer_figures.is_empty() else null},
 		{"kind": "day", "a": h}]
-	return {"casts": casts, "markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
+	return {"pair_dials": pairs, "forecast_today": dict(m.tick.get("forecast_today")), "casts": casts, "markers": markers, "before": before.duplicate(), "seats": dict(m.tick.get("seats")).duplicate(true),
 		"periods": today, "present": present, "forecast": forecast, "score": score_fraction,
 		"heading": heading, "angles": angles, "change": chg, "previous": previous_x,
 		"move_age": age, "move_opacity": move_opacity(int(age)) if age != null else 0.0, "cast": cast.duplicate(true),
@@ -379,3 +388,42 @@ One wedge step changes one line" % [TRI_NAME.get(key, ""), key]
 			previous = v.before.get(title)
 	return "%s: %s\n%s" % [title, "absent" if figure == null else "figure %d" % int(figure),
 		"No earlier figure" if previous == null else "Moved from figure %d" % int(previous)]
+
+
+## Current linked figures come from signed FIGURE adverts, never old history.
+static func pair_dials(tk: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for peer: Dictionary in linked_figures(tk):
+		var d: Dictionary = Distances.pair(bits(tk.get("X")), peer.hexagram)
+		if d.present:
+			d["id"] = String(peer.id)
+			out.append(d)
+	return out
+
+
+## A known peer figure stays on the wheel even before my own lines are read.
+static func linked_figures(tk: Dictionary) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var peers: Variant = tk.get("peers")
+	if not peers is Array:
+		return out
+	for peer: Variant in peers:
+		if peer is Dictionary and peer.get("linked") == true and bits(peer.get("hexagram")) != null and String(peer.get("id", "")) != "":
+			out.append(peer)
+	out.sort_custom(func(a, b): return a.id < b.id)
+	return out
+
+
+## Six bottom-first binary digits; line names shown to a person start at one.
+static func line_digits(figure: int) -> String:
+	var out: String = ""
+	for i in range(6):
+		out += str((figure >> i) & 1)
+	return out
+
+
+static func line_list(lines: Array) -> String:
+	var out: PackedStringArray = []
+	for i in lines:
+		out.append(str(int(i) + 1))
+	return ",".join(out) if not out.is_empty() else "none"

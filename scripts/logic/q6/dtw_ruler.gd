@@ -5,7 +5,7 @@ extends RefCounted
 ## What survives of prototype_dtw.gd: a metric over [C,T] channel-major
 ## windows (values[c * T + t]), TRAIN-free normalization helpers and one banded
 ## DTW distance. No fit, no predict, no artifact, no verdict. Users:
-## oracle_sense.gd (moving-line ruler, N12 §1) and offline scratch/replay.
+## oracle_forecast.gd (recorded line histories) and offline scratch/replay.
 
 
 ## Metric presets are kept by name so a metric dictionary from an old bench or

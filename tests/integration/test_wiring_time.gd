@@ -130,6 +130,10 @@ func _days(clock: Clock) -> void:
 		var before: int = tt.computed
 		out = tt.tick(_levels(hour), _fig(hour))
 		most = maxi(most, tt.computed - before)
+		# Today takes the first computation; the next tick can work on tomorrow.
+		before = tt.computed
+		out = tt.tick(_levels(hour), _fig(hour))
+		most = maxi(most, tt.computed - before)
 		if i == 0:
 			check(tt.history.mine().size() == 1, "the first tick with levels: one row")
 			clock.advance_ms(60_000)
@@ -158,7 +162,7 @@ func _days(clock: Clock) -> void:
 		out = tt.tick(_levels(0), _fig(0))
 		pend.append(int(out.forecast.pending) if out.forecast != null else -1)
 		clock.advance_ms(60_000)
-	check(pend[0] == 11 and pend[11] == 0 and pend[12] == 0, "the round counts down one period a tick (%s)" % str(pend))
+	check(pend[0] == 12 and pend[1] == 11 and pend[12] == 0, "today first, then tomorrow counts down one period a tick (%s)" % str(pend))
 	var fc: Dictionary = out.forecast
 	check(fc.day == DAY0 + 6 and fc.periods.size() == 12, "tomorrow's twelve periods")
 	var right: bool = true

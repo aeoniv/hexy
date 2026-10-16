@@ -19,7 +19,7 @@ extends SceneTree
 ##   7. with nothing handed in (Qwen.config null) a two-sentence answer reaches
 ##      the store cut to one sentence (the frozen config defaults).
 
-const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
+const VoiceScript = preload("res://scripts/logic/voice/mnn.gd")
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
 const HexyStoreScript = preload("res://scripts/logic/journal/store.gd")
 
@@ -145,7 +145,7 @@ func _run() -> void:
 	bare.queue_free()
 
 	# 5. The ring's door.
-	var spoken: Dictionary = VoiceScript.new().speak({"H": null, "X": null, "d": null})
+	var spoken: Dictionary = load("res://scripts/integration/ring.gd").voice_status(null)
 	check(not spoken.available and spoken.card == null and spoken.line == VoiceScript.NO_VOICE,
 		"Voice.speak: the fixed line, available false, card null")
 	await process_frame

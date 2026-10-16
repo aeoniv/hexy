@@ -28,9 +28,9 @@ static func fixture(key: String) -> Dictionary:
 	if key == "pair":
 		return tick
 	if key == "peers":
-		# (hx1) Three linked Hexys' received histories; one latest hour a hole.
-		tick["peer_histories"] = {"count": 3, "peers": [{"hexy": "a", "t": 1, "figure": 9},
-			{"hexy": "b", "t": 1, "figure": null}, {"hexy": "c", "t": 1, "figure": 40}]}
+		# (hx1) Three linked signed adverts; one current figure absent.
+		tick["peers"] = [{"id": "a", "linked": true, "hexagram": 9},
+			{"id": "b", "linked": true, "hexagram": null}, {"id": "c", "linked": true, "hexagram": 40}]
 		return tick
 	var lived: Array = []
 	for f: Variant in [1, 3, 7, 15, 31, 63, null, null, null, null, null, null]:
@@ -106,7 +106,9 @@ func _case(phone: Vector2, key: String) -> void:
 	for it: Dictionary in items:
 		var mark: String = it.get("mark", "")
 		counts[mark] = int(counts.get(mark, 0)) + 1
-		text_free = text_free and it.type != "text"
+		text_free = text_free and (it.type != "text" or mark == "pair_count")
+		var edge: bool = mark in ["pair_dial", "pair_count", "pair_line"]
+		bound = (187 if edge else 151) * f.size.x / 388.0 + 0.501
 		var width: float = float(it.get("width", 0)) / 2
 		match it.type:
 			"circle":
@@ -120,7 +122,7 @@ func _case(phone: Vector2, key: String) -> void:
 				var r: Rect2 = it.rect
 				for p: Vector2 in [r.position, r.end, Vector2(r.position.x,r.end.y), Vector2(r.end.x,r.position.y)]:
 					inside = inside and centre.distance_to(p) <= bound
-	check(text_free and inside, "%s %s: no text, every primitive inside wheel including stroke" % [phone,key])
+	check(text_free and inside, "%s %s: only pair counts use text; plate and edge dials fit including stroke" % [phone,key])
 	check(counts.get("trigram") == 36 and not counts.has("cell") and counts.get("seat") == 8 and counts.get("vote") == 8
 		and counts.get("period") == 12 and counts.get("forecast") == 12 and counts.get("tick") == 64
 		and not counts.has("diameter") and counts.get("ring") == 4 and counts.get("seat_link") == 12,
@@ -150,7 +152,7 @@ func _case(phone: Vector2, key: String) -> void:
 			at = at and marks[i].index == f_ and not marks[i].filled 				and (marks[i].c - centre).distance_to(Geometry.polar(146.5 * f.size.x / 388, v.angles[f_])) < 0.001
 		check(at, "%s peers: one hollow mark per linked Hexy's latest figure on the wheel, the hole left out" % phone)
 	else:
-		check(not counts.has("peer"), "%s %s: no peer mark without a received history" % [phone, key])
+		check(not counts.has("peer"), "%s %s: no peer mark without a signed figure" % [phone, key])
 	if key == "half":
 		check(counts.get("period_line") == 36 and counts.get("present") == 1 and not counts.has("score"), "%s half: 36 lived lines, one present, no score" % phone)
 	if key == "scored":

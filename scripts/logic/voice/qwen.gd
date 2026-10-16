@@ -4,7 +4,7 @@ extends Node
 ## The language layer: the figure, the two sentences, and one short answer.
 ##
 ## Qwen owns the prompt. It reads the figure from HexyStore, dresses it with
-## IChing.describe, hands a short grounded prompt to Mnn, and writes whatever
+## KingWen.describe, hands a short grounded prompt to Mnn, and writes whatever
 ## comes back into store.answer. It is the only part of core that touches Mnn.
 ##
 ## PORT CUTS (s2 voice). Voice may load only voice, q6 and brain:
@@ -307,17 +307,17 @@ static func receipts_line(receipts: Array) -> String:
 ## The prompt for the two figures currently in the store, plus a question.
 ## (cr2) `acts`: the acts a person can call now, asked of a typed line only.
 func prompt_now(question: String, acts: Array = []) -> String:
-	var head_desc: Dictionary = IChing.describe(0, 0)
-	var body_desc: Dictionary = IChing.describe(0, 0)
+	var head_desc: Dictionary = KingWen.describe(0, 0)
+	var body_desc: Dictionary = KingWen.describe(0, 0)
 	var m: String = ""
 	var h: String = ""
 	var flip: Dictionary = {}
 	var state_line: String = ""
 	var skill_line: String = ""
 	if _store != null:
-		head_desc = IChing.describe(
+		head_desc = KingWen.describe(
 			_store.head_bits(), int(_store.head.get("moving", 0)))
-		body_desc = IChing.describe(
+		body_desc = KingWen.describe(
 			_store.body_bits(), int(_store.body.get("moving", 0)))
 		m = String(_store.machine.get("sentence", ""))
 		h = String(_store.human.get("sentence", ""))
@@ -582,7 +582,7 @@ func _reply_to_card_text(text: String) -> Dictionary:
 	var hex: int = 0
 	var line_ref: int = 0
 	if _store != null:
-		var desc: Dictionary = IChing.describe(
+		var desc: Dictionary = KingWen.describe(
 			_store.head_bits(), int(_store.head.get("moving", 0)))
 		hex = int(desc.get("number", 0))
 		var flip: Dictionary = _store.last_flip

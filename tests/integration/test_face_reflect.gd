@@ -202,11 +202,11 @@ func _test_plate_model() -> void:
 	check(v.markers.cast == 22 and m.stream_view().any(func(d): return d.kind == "why" and d.text.contains("5 lines change")), "cast uses held record: five changes and existing why card")
 	var cast_drop: Dictionary = m.stream_view().filter(func(d): return d.kind == "why")[0]
 	m.drop_pressed(cast_drop.id, "Tell", 5800)
-	check(not m.stream_view().any(func(d): return d.kind == "why") and not m.chat_line(5800).text.contains("becomes figure"), "(cl2) the why card folds on Tell; the cast is the plate's, no machine line")
+	check(not m.stream_view().any(func(d): return d.kind == "why") and m.chat_line(5800).text.contains("becomes figure"), "(cl2) the why card folds on Tell; the requested cast result stays visible")
 	m.face_tap({"do": "rf_dial", "i": 0}, 5900)
 	check(not m.chat_line(5900).text.contains("absent"), "(cl2) a missing dial pair says nothing")
 	m.face_tap({"do": "rf_read", "kind": "cell", "i": 63}, 6000)
-	check(not m.chat_line(6000).text.contains("No earlier figure"), "(cl2) reflectout 14: a reading with nothing earlier says nothing of it")
+	check(m.chat_line(6000).text.contains("No earlier figure"), "(cl2) reflectout 14: a requested reading with nothing earlier says so")
 	m.ring = null
 	m.update({}, 7000)
 	v = m.face_view(7)

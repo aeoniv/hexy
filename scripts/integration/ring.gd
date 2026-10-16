@@ -5,7 +5,7 @@ extends RefCounted
 ##   feel     Brain.step(sample)           Character.bus_tick: needs decay,
 ##                                         X = lines(), k, moving
 ##   judge    Q6.judge(H, X, k, moving)    d, geodesic, becoming, King Wen
-##   speak    Voice.speak(judgement)       Mnn: no model -> NO_VOICE, no card
+##   speak    voice_status(mnn)       Mnn: no model -> NO_VOICE, no card
 ##   share    Mesh.share(judgement)        (b6w) the mesh starts by itself
 ##            (actions.gd _follow_mesh, no tap) and is pumped each tick with X
 ##   remember Journal.remember(...)        a tick mints nothing
@@ -19,7 +19,7 @@ extends RefCounted
 ##   3. Senses                         reads senses.period_ms from the drawer
 ##   4. HexyStore -> its Character     (character_script handed in in 1.)
 ##   5. Brain(character), Q6
-##   6. Mnn -> Voice(mnn)
+##   6. Mnn -> voice_status
 ##   7. Mesh (the facade, not started), ActionReceipts -> Journal(receipts)
 ##   8. HourlyHistory                  scoped by receipts, shared by Actions/Time
 ##   9. Actions(self)                  (s7) the seam act(id, args) and the
@@ -117,7 +117,6 @@ extends RefCounted
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
 const Q6 = preload("res://scripts/logic/q6/q6.gd")
-const Voice = preload("res://scripts/logic/voice/voice.gd")
 const MeshLogic = preload("res://scripts/logic/mesh/mesh.gd")
 const Journal = preload("res://scripts/logic/journal/journal.gd")
 const HandIns = preload("res://scripts/integration/hand_ins.gd")
@@ -168,7 +167,6 @@ var store = null
 var brain = null
 var q6 = null
 var mnn = null
-var voice = null
 ## (ch1) Qwen, the language layer, bound to the store and mnn as app.gd binds it.
 var qwen = null
 var mesh = null
@@ -202,7 +200,6 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	brain = Brain.new(store.get_character())
 	q6 = Q6.new()
 	mnn = MnnScript.new()
-	voice = Voice.new(mnn)
 	mesh = MeshLogic.new()
 	receipts = ReceiptsScript.new(receipts_path)
 	receipts.load_records()
@@ -273,7 +270,7 @@ func tick(now_ms: int) -> Dictionary:
 				lean[i] = 0.0
 		q6.pacing.habit_bias = lean
 	var judgement: Dictionary = q6.judge(sample.human, state.X, state.k, state.moving)
-	var spoken: Dictionary = voice.speak(judgement)
+	var spoken: Dictionary = voice_status(mnn)
 	brain.character.readout().last_feed_times = journal.last_feed_times()
 	var ask: Dictionary = brain.ask(actions.line_senses(sample, now_ms), sample.frame)
 	state["lowest_line"] = ask.line
@@ -308,7 +305,7 @@ func tick(now_ms: int) -> Dictionary:
 		"mesh": actions.mesh_view(),
 		"nodes": _nodes(judgement.X), "links": mesh.links(),
 		"sixteen_ran": ran,
-		# "line" is the VOICE's line (Voice.speak: NO_VOICE while no model is on
+		# "line" is the VOICE's line (voice_status: NO_VOICE while no model is on
 		# the device); the lowest line's ask, which the screen reads, is "ask".
 		"line": spoken.line, "card": spoken.card, "voice_available": spoken.available,
 		"voice_why": spoken.get("why"), "voice_tier": String(mnn.tier()) if mnn != null else null,
@@ -393,8 +390,6 @@ func close() -> void:
 	_closed = true
 	if brain != null:
 		brain.character = null
-	if voice != null:
-		voice.mnn = null
 	if together != null:
 		together.close()
 	if actions != null:
@@ -443,3 +438,12 @@ func _notification(what: int) -> void:
 			pack_fetch.close()
 		# (wire-b end)
 		_free_built([senses, store, qwen, mnn], config if _owns_config else null)
+
+
+## The runtime's availability is the only voice gate at a tick.
+static func voice_status(runtime: Object) -> Dictionary:
+	if runtime == null or not is_instance_valid(runtime):
+		return {"available": false, "card": null, "line": Mnn.NO_VOICE, "why": "no runtime"}
+	if not runtime.available():
+		return {"available": false, "card": null, "line": Mnn.NO_VOICE, "why": runtime.why_unavailable()}
+	return {"available": true, "card": null, "line": null, "why": "Cards.word not built"}

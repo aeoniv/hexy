@@ -12,7 +12,7 @@ extends SceneTree
 ## record (vertices[i].name), recomputed here independently of the techs.
 
 const Ring = preload("res://scripts/integration/ring.gd")
-const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
+const VoiceScript = preload("res://scripts/logic/voice/mnn.gd")
 const JournalScript = preload("res://scripts/logic/journal/journal.gd")
 const ReceiptsScript = preload("res://scripts/logic/journal/receipts.gd")
 const CharacterScript = preload("res://scripts/logic/brain/character.gd")

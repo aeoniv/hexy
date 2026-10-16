@@ -11,7 +11,7 @@ extends Node
 ## behind the runtime and spoke a King Wen judgement plus the echoed sentences
 ## when no model was on the device. Here, with no model, `generate()` still
 ## answers -- so nothing upstream has to branch on availability -- but what it
-## answers is exactly Voice.NO_VOICE ("Hexy · no voice yet — download the
+## answers is exactly Mnn.NO_VOICE ("Hexy · no voice yet — download the
 ## pack"), no tokens, and Qwen raises no card from it. The mock now lives in
 ## tests/voice/support/mock_llm.gd; a TEST may stand it in with
 ## `use_stand_in()`. The product never calls that, and hand_ins.gd does not wire
@@ -20,10 +20,9 @@ extends Node
 ## Only scripts/logic/voice/qwen.gd talks to this node.
 
 const MnnRuntimeScript = preload("res://scripts/logic/voice/mnn_runtime.gd")
-const VoiceScript = preload("res://scripts/logic/voice/voice.gd")
 
-## What the voice says when there is no model pack. One string, owned by voice.gd.
-const NO_VOICE: String = VoiceScript.NO_VOICE
+## What the voice says when there is no model pack. One string, owned by the runtime.
+const NO_VOICE: String = "Hexy · no voice yet — download the pack"
 
 signal token(t: String)
 signal done(text: String)

@@ -41,7 +41,6 @@ extends RefCounted
 
 const FlyConnectomeRefScript := preload("res://scripts/logic/brain/fly_connectome_ref.gd")
 ## The two pure maps of a channel manifest live in q6 (brain loads q6).
-const OracleSenseScript := preload("res://scripts/logic/q6/oracle_sense.gd")
 
 const ENGINE := "ffbrain-mb/1"
 ## skill-contract §1a, revised 2026-09-23: ONE continuous channel is a window.
@@ -326,20 +325,39 @@ func set_sd_floors(map: Dictionary) -> void:
 
 
 ## Physical noise floors per unit for `robust_zscore` rows: the one table is
-## q6's (OracleSense.SD_FLOOR_BY_UNIT), kept here under its old name.
-const SD_FLOOR_BY_UNIT: Dictionary = OracleSenseScript.SD_FLOOR_BY_UNIT
+## held by the skill memory that normalizes the measured channels.
+const SD_FLOOR_BY_UNIT: Dictionary = {"m_s2": 0.6, "rad_s": 0.2, "uT": 0.5, "hPa": 0.05,
+	"indicator": 0.05, "normalized": 0.05, "frame_fraction": 0.02}
 
 
 ## From a skill_window channel manifest: the floor of each `robust_zscore`
-## row's unit. The map is q6's (OracleSense.sd_floor_from_manifest).
+## row's unit. Unknown units keep per-window scaling.
 static func sd_floor_from_manifest(manifest: Array) -> Dictionary:
-	return OracleSenseScript.sd_floor_from_manifest(manifest)
+	var out: Dictionary = {}
+	for c in range(manifest.size()):
+		var entry: Variant = manifest[c]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		if String((entry as Dictionary).get("norm_hint", "")) != "robust_zscore":
+			continue
+		var unit := String((entry as Dictionary).get("unit", ""))
+		if SD_FLOOR_BY_UNIT.has(unit):
+			out[c] = float(SD_FLOOR_BY_UNIT[unit])
+	return out
 
 
 ## From a skill_window channel manifest: the scale of each `circular_sincos`
-## row. The map is q6's (OracleSense.circular_map_from_manifest).
+## row. Radians keep their unit; phases scale by TAU.
 static func circular_map_from_manifest(manifest: Array) -> Dictionary:
-	return OracleSenseScript.circular_map_from_manifest(manifest)
+	var out: Dictionary = {}
+	for c in range(manifest.size()):
+		var entry: Variant = manifest[c]
+		if typeof(entry) != TYPE_DICTIONARY:
+			continue
+		var inv: Variant = (entry as Dictionary).get("invariance", [])
+		if typeof(inv) == TYPE_ARRAY and (inv as Array).has("circular_sincos"):
+			out[c] = 1.0 if String((entry as Dictionary).get("unit", "")) == "rad" else TAU
+	return out
 
 
 func ready() -> bool:

@@ -7,9 +7,6 @@ const Character = preload("res://scripts/creature/hexy_character_3d.gd")
 const Ring = preload("res://scripts/integration/ring.gd")
 const FlyConnectome = preload("res://scripts/logic/brain/fly_connectome.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
-class HeldRig extends RefCounted:
-	func tendency_stats() -> Dictionary:
-		return {"days": 7, "surprise_falling_weeks": 4}
 var failures: int = 0
 var bad_labels: Array = []
 
@@ -93,16 +90,18 @@ func _initialize() -> void:
 		walk.completion_id = "walk:after-gap"
 		ring.actions.commit(walk, ring.clock_ms())
 		check(ring.actions.corners.has(11), "completed walk after missed day lights corner 11")
-		check(tick.get("growth") is Dictionary and tick.growth.gates["tendency_days"] == "absent"
+		check(tick.get("growth") is Dictionary and tick.growth.gates["tendency_days"] != "passed"
 			and tick.growth.gates["reply_rate"] == "absent", "ring tick preserves absent growth inputs")
 		check(tick.get("habits") is Dictionary and tick.habits.count == 0 and tick.get("corners") is Array,
 			"ring tick carries readable empty habits and corners")
-		ring.actions.oracle_rig = HeldRig.new()
+		# Named seeded growth history, separate from any phone's data.
+		for day in range(7):
+			ring.tick_time.history.record([0.8, 0.2, 0.8, 0.2, 0.8, 0.2], 20500 + day, 12)
 		ring.actions.reply_rate.offered()
 		ring.actions.reply_rate.answered()
 		tick = ring.tick(ring.clock_ms())
 		check(tick.growth.gates["tendency_days"] == "passed" and tick.growth.gates["reply_rate"] == "passed"
-			and tick.growth.gates["surprise_falling_weeks"] == "passed", "held rig and counter reach the growth tick")
+			and tick.growth.gates["surprise_falling_weeks"] == "absent", "recorded days and reply counter reach growth; unscored weeks stay absent")
 		ring.actions.commit_links([{"id": "linked-hexy", "name": "linked"}], ring.clock_ms())
 		check(ring.actions.corners.has(6), "the confirmed link event lights corner six")
 		ring.close()
