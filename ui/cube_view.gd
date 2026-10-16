@@ -35,8 +35,11 @@ const Style = preload("res://ui/style.gd")
 ## (the model's states keep their numbers; 01 is home, 08 the gear's panel).
 ## A horizontal swipe (40 px or more) on an open face turns the cube to the
 ## ring's next face (left) or the one before (right), drawn the way the finger
-## went; on 01 a swipe left turns in to the ring's last face (Reflect), a swipe
-## right to its first (Live). IN: a swipe down that starts in the top EDGE_BAND
+## went; 01 is Connect's place on the ring (cr1, phone build 626: Connect left
+## Teach, Learn, Share, Reflect, Live, Connect; right the reverse). A vertical
+## swipe: down brings Live in, up Reflect; from Live up (from Reflect down)
+## returns to the side face (Connect, Teach, Learn, Share) last shown, the other
+## way to the one across from it. IN: a swipe down that starts in the top EDGE_BAND
 ## of the scene, on 01, opens the last face used (first run: Connect). OUT: a
 ## swipe up that starts in the bottom EDGE_BAND, on any face, returns to 01.
 ## Nothing else returns home (the pinch stays: out on 01 opens 08, in on 08
@@ -121,6 +124,8 @@ var creature_layer: Control = null
 const CREATURE_CONNECT: float = 0.35
 ## (cb1) The last face (02..07) that was open: where IN goes.
 var last_face: int = FIRST_FACE
+## (cr1) The side face (SIDE_FACES) last in front: where Live up / Reflect down return.
+var last_side: int = FIRST_FACE
 var gestures: RefCounted = Gestures.new()
 ## The frame view drawn now (the model's frame_view + layout).
 var frame: Dictionary = {}
@@ -225,18 +230,23 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	_stamp += 1
 	var st: int = int(model.get("state"))
 	if st >= 1 and st <= 7:
-		# (cl2) the face in front now; the other five sides are built when the cube first moves
-		# (the first frame never waits for six canvases, coordinator 2026-10-08).
+		# (cl2) the face in front now; (cr1) the face a quarter brings in is built when the cube
+		# moves (_dress: the first frame never waits for six canvases, coordinator 2026-10-08).
 		face = _build(face_of(st))
-		if cube_moving():
-			_build_sides()
 		face_state = face_of(st)
 		if st != 1:
 			last_face = st
+		if face_state in SIDE_FACES:
+			last_side = face_state
 		# A jump from elsewhere (a chip, a key, the wake) turns the cube to it at once.
-		if int(Cube3D.front_of(cube3d.call("shown_target"))) != face_state:
+		if int(cube3d.call("target_face")) != face_state:
 			_hold = {}
 			cube3d.call("rest_on", face_state)
+		# While it turns, the faces it is dressed with are redrawn for the model now.
+		if cube_moving():
+			for f: int in (cube3d.get("skin") as Dictionary).values():
+				if _hosts.has(f):
+					_build(f)
 	var sq: Rect2 = face_square(5)
 	var k: float = canvas_scale()
 	cube3d.size = Vector2i(maxi(2, int(ceil(sq.size.x * k))), maxi(2, int(ceil(sq.size.y * k))))
@@ -398,12 +408,32 @@ static func face_of(st: int) -> int:
 
 
 ## (cb1) The face `by` steps along the ring from face `st` (+1 next, -1 before);
-## from 01 (or 08): +1 the ring's last face, -1 its first.
+## (cr1) 01 is Connect's place; from 08: +1 the ring's last face, -1 its first.
 static func ring_step(st: int, by: int) -> int:
 	var i: int = FACE_RING.find(face_of(st))
-	if st == 1 or i < 0:
+	if i < 0:
 		return FACE_RING[FACE_RING.size() - 1] if by > 0 else FACE_RING[0]
 	return FACE_RING[posmod(i + by, FACE_RING.size())]
+
+
+## (cr1) The side faces round the cube's middle, in the order a swipe left meets them.
+const SIDE_FACES: Array[int] = [5, 3, 4, 6]
+
+
+## (cr1) The face a swipe `dir` brings in from state `st` (`side`: the side face last
+## shown): left / right one step along the ring; down Live, up Reflect from a side
+## face; from Live up (from Reflect down) back to `side`, the other way across from it.
+static func target_of(st: int, dir: String, side: int = FIRST_FACE) -> int:
+	var f: int = face_of(st)
+	if dir == "left" or dir == "right":
+		return ring_step(st, 1 if dir == "left" else -1)
+	var i: int = maxi(0, SIDE_FACES.find(side))
+	var back: int = SIDE_FACES[(i + 2) % SIDE_FACES.size()]
+	if f == 2:
+		return side if dir == "up" else back
+	if f == 7:
+		return side if dir == "down" else back
+	return 2 if dir == "down" else 7
 
 
 ## Inside the face of the state (the disc on 01..06, the square on 07).
@@ -567,8 +597,8 @@ func _drag(r: Dictionary, _now: int) -> void:
 			if bool(cube3d.call("busy")):
 				cube3d.call("step", Clock.now_ms() + 100000)
 			if dir != "" and _turnable(r):
-				if _hold.is_empty():
-					_build_sides()
+				if String(_hold.get("dir", "")) != dir:
+					_dress(dir)
 				_hold = {"dir": dir}
 				cube3d.call("hold", dir, absf(d.x if dir in ["left", "right"] else d.y) / maxf(1.0, 2.0 * inner))
 				animate(Clock.now_ms())
@@ -637,13 +667,12 @@ func _cube_swipe(r: Dictionary) -> void:
 		return
 	var dir: String = _dir_of(d, String(r.get("axis", "")))
 	# The state follows at the release (the face that will face the camera takes the taps);
-	# the cube draws the rest of the quarter.
-	var q: Array = Cube3D.quarter(dir)
-	var to: int = Cube3D.front_of(Basis(q[0], q[1]) * (cube3d.get("orient") as Basis))
+	# the cube draws the rest of the quarter. (cr1) The face is the ring's, not the side's.
+	var to: int = target_of(st, dir, last_side)
 	if not _hold.is_empty() and String(_hold["dir"]) == dir:
 		cube3d.call("release", dir, true, Clock.now_ms())
 	else:
-		_build_sides()
+		_dress(dir)
 		cube3d.call("turn", dir, Clock.now_ms())
 	_hold = {}
 	_emit("cube", 1 if to == 5 else to)
@@ -661,11 +690,21 @@ func cube_step(now: int) -> bool:
 	return true
 
 
-## (cl2) Every side of the cube built for the model now, its texture on the cube.
-func _build_sides() -> void:
-	for f: int in FACE_RING:
-		_build(f)
-		cube3d.call("set_face", f, (_hosts[f]["vp"] as SubViewport).get_texture())
+## (cr1) The cube dressed for a quarter `dir` from rest: the face in front on the front
+## side, the face the swipe brings in (target_of) on the side the quarter turns in, each
+## built for the model now. Only these two sides are seen during a quarter.
+func _dress(dir: String) -> void:
+	if model == null:
+		return
+	var st: int = int(model.get("state"))
+	var cur: int = face_of(st)
+	_build(cur)
+	cube3d.call("dress", 5, cur, (_hosts[cur]["vp"] as SubViewport).get_texture())
+	if dir == "":
+		return
+	var to: int = target_of(st, dir, last_side)
+	_build(to)
+	cube3d.call("dress", Cube3D.side_in(dir), to, (_hosts[to]["vp"] as SubViewport).get_texture())
 
 
 ## (cl2) The cube is turning (a drag holds it or a turn runs).

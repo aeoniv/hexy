@@ -99,11 +99,12 @@ func _test_menu() -> void:
 	check(m.state == 8, "08 by the pinch out from 01 (%02d)" % m.state)
 
 
-## (cut1, owner 2026-10-07) the resting face is the radar: 01 shows 05; Live one swipe right, Reflect one left; the out gesture's 01 is the radar.
+## (cut1, owner 2026-10-07) the resting face is the radar: 01 shows 05; Live one swipe right, (cr1) Teach one left; the out gesture's 01 is the radar.
 func _test_home() -> void:
 	var CubeView: Script = load("res://ui/cube_view.gd")
 	check(int(CubeView.face_of(1)) == 5, "(cut1) 01 the resting face shows Connect's radar (%d)" % int(CubeView.face_of(1)))
-	check(int(CubeView.ring_step(1, -1)) == 2 and int(CubeView.ring_step(1, 1)) == 7, "(cut1) from the radar a swipe right turns to Live, left to Reflect (%d, %d)" % [int(CubeView.ring_step(1, -1)), int(CubeView.ring_step(1, 1))])
+	# (cr1, phone build 626) 01 is Connect's place on the six-face ring: left Teach, right Live.
+	check(int(CubeView.ring_step(1, -1)) == 2 and int(CubeView.ring_step(1, 1)) == 3, "(cr1) from the radar a swipe right turns to Live, left to Teach (%d, %d)" % [int(CubeView.ring_step(1, -1)), int(CubeView.ring_step(1, 1))])
 	var m = _model()
 	var v: Dictionary = m.face_view(5)
 	check(v.has("me") and v.has("sweep"), "(cut1) the radar's view carries the creature (me) and the sweep")

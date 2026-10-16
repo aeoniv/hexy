@@ -346,7 +346,10 @@ func _centres(label: String) -> void:
 		index += 1
 		var p: Vector2 = Vector2(float(words[4]), float(words[5])) * s.size
 		var ok: bool = Rect2(Vector2.ZERO, s.size).has_point(p)
-		if words[2] != "any":
+		if handle == "face":
+			# (cr1) the face in front: its disc's centre, where a swipe turns the cube.
+			ok = ok and words[2] != "any" and (p - s.cube.position).distance_to(s.cube.centre) <= 0.0005 * (s.size.x + s.size.y) and s.cube.in_face(p - s.cube.position)
+		elif words[2] != "any":
 			var tapped: Array = []
 			var callback: Callable = s.cube.on_gesture
 			s.cube.on_gesture = func(kind, arg): tapped.append([kind, arg])

@@ -5,13 +5,19 @@ extends SubViewport
 ## so the face at the front fills the disc exactly. The prototype's invisible cube
 ## (apps/hive playground design engine.ts: one orientation composed of quarter turns, the
 ## finger turns it, the face in front is the active one) built as geometry.
+## Its six SIDES are named by the face each shows at first (the skin):
 ##   front  Connect 05 (the resting face, 01)   top     Live 02
 ##   right  Teach 03                            bottom  Reflect 07
 ##   back   Learn 04                            left    Share 06
 ## A swipe turns it a quarter about the screen's axis the finger went: left / right about
-## the vertical (the side faces come in), down pulls the top face into view, up the
+## the vertical (the right / left side comes in), down pulls the top side into view, up the
 ## bottom. The drag turns it with the finger (`hold`), a release completes the quarter in
-## TURN_MS or springs back. Which face looks at the camera is read from the rotation.
+## TURN_MS or springs back. Which side looks at the camera is read from the rotation.
+## (cr1, phone build 626: quarters about one axis only ever visit four sides, so the
+## six-face ring never reached Live or Reflect) THE SKIN: a side shows whatever face the
+## view dresses it with (`dress`), so the side a turn brings in is the ring's next face; a
+## landed quarter settles back upright (the front side in front) carrying the face it
+## brought, unseen (at rest the view draws the face itself, not the cube).
 
 const TURN_MS: float = 250.0
 ## The faces on the cube: state -> [its outward normal, its basis on the cube].
@@ -22,6 +28,8 @@ const FACES: Dictionary = {
 var cube := Node3D.new()
 var camera := Camera3D.new()
 var quads: Dictionary = {}
+## (cr1) The face each side shows now: side -> state (02..07).
+var skin: Dictionary = {5: 5, 3: 3, 4: 4, 6: 6, 2: 2, 7: 7}
 ## The cube at rest (a composition of quarter turns) and the turn drawn on top of it.
 var orient: Basis = Basis.IDENTITY
 var turn_axis: Vector3 = Vector3.UP
@@ -60,7 +68,13 @@ static func quarter(dir: String) -> Array:
 	return [Vector3.UP, 0.0]
 
 
-## The face looking at the camera for the cube's rotation `b`.
+## (cr1) The side a quarter `dir` brings to the front from rest: left the right side,
+## right the left, down the top, up the bottom.
+static func side_in(dir: String) -> int:
+	return int({"left": 3, "right": 6, "down": 2, "up": 7}.get(dir, 5))
+
+
+## The side looking at the camera for the cube's rotation `b`.
 static func front_of(b: Basis) -> int:
 	var best: int = 5
 	var best_z: float = -2.0
@@ -105,10 +119,16 @@ func _init() -> void:
 	_apply()
 
 
-## Face `st` shows texture `tex`.
-func set_face(st: int, tex: Texture2D) -> void:
-	if quads.has(st):
-		((quads[st] as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture = tex
+## (cr1) Side `side` shows face `st` with texture `tex`.
+func dress(side: int, st: int, tex: Texture2D) -> void:
+	if not quads.has(side):
+		return
+	skin[side] = st
+	((quads[side] as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture = tex
+
+
+func _texture(side: int) -> Texture2D:
+	return ((quads[side] as MeshInstance3D).material_override as StandardMaterial3D).albedo_texture
 
 
 ## The rotation drawn now.
@@ -116,8 +136,14 @@ func shown() -> Basis:
 	return Basis(turn_axis, turn_angle) * orient
 
 
+## The face in front (the skin of the side looking at the camera).
 func front() -> int:
-	return front_of(orient)
+	return int(skin[front_of(orient)])
+
+
+## (cr1) The face the cube is going to: the running quarter's end, else the one in front.
+func target_face() -> int:
+	return int(skin[front_of(shown_target())])
 
 
 ## The finger holds the turn `dir` at `frac` (0..1 of a quarter).
@@ -164,6 +190,11 @@ func step(now_ms: int) -> bool:
 			# snap to the exact quarter-turn lattice
 			for i in range(3):
 				orient[i] = Vector3(roundf(orient[i].x), roundf(orient[i].y), roundf(orient[i].z))
+			# (cr1) settle upright: the landed face moves to the front side, unseen.
+			var side: int = front_of(orient)
+			if side != 5:
+				dress(5, int(skin[side]), _texture(side))
+			orient = Basis.IDENTITY
 		turn_angle = 0.0
 		_anim = {}
 	_apply()
@@ -179,7 +210,9 @@ func shown_target() -> Basis:
 
 ## Face `st` at the front, upright, at once (a jump from a chip, a key, the gear).
 func rest_on(st: int) -> void:
-	orient = face_basis(st).inverse()
+	orient = Basis.IDENTITY
+	if int(skin[5]) != st:
+		dress(5, st, null)
 	turn_angle = 0.0
 	_anim = {}
 	_apply()
@@ -188,6 +221,8 @@ func rest_on(st: int) -> void:
 ## Back to Connect at the front, upright (the wake).
 func rest() -> void:
 	orient = Basis.IDENTITY
+	if int(skin[5]) != 5:
+		dress(5, 5, null)
 	turn_angle = 0.0
 	_anim = {}
 	_apply()
