@@ -2269,6 +2269,7 @@ func _wire_exchanges() -> void:
 		return
 	var r: Object = ring()
 	wallet_exchange = load(WalletExchangeScript_PATH).new(r.mesh, wallet)
+	wallet_exchange.settled.connect(_wallet_settled)
 	skill_relations = load(RelationsScript_PATH).new(String(r.receipts.path) + ".relations.json")
 	skill_relations.load_records()
 	skill_exchange = load(SkillExchangeScript_PATH).new(r.mesh, wallet, skill_store,
@@ -2543,11 +2544,16 @@ func _exchange_act(id: String, args: Dictionary) -> Dictionary:
 func _exchange_ended(peer: String, name: String, outcome: String) -> void:
 	if outcome == "paid and received":
 		_corner(CornersScript.skill_paid(corners, true))
+		ProofScript.say("pay_done", peer, "%s balance=%d" % [name, wallet.balance(wallet.me)])
 	if _exchange.get("peer") == peer and _exchange.get("name") == name:
 		_exchange.step = "done" if outcome == "paid and received" else "staged" if outcome == "staged, awaiting save" else "failed"
 		_exchange.done = outcome != "staged, awaiting save"
 		_exchange.reason = null if outcome == "paid and received" else outcome
 	_rows_dirty = true
+
+func _wallet_settled(peer: String) -> void:
+	if skill_exchange != null:
+		skill_exchange.wallet_settled(peer)
 
 func exchange_view() -> Variant:
 	if skill_exchange != null:

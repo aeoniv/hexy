@@ -29,6 +29,7 @@ var _offered: Dictionary = {}
 var _offer_fault: bool = false
 var sent: int = 0
 var _heard_names: Dictionary = {}
+var _paid_proved: Dictionary = {}
 
 func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
 		p_forget: Callable = Callable(), p_relations: Object = null,
@@ -57,6 +58,12 @@ func _init(p_mesh: Object, p_web: Object, p_store: Object, p_restore: Callable,
 	mesh.wallet_heard.connect(hear)
 	mesh.linked.connect(retry_peer)
 	web.effect_changed.connect(func(_id: String, _moves: bool) -> void: refresh_names())
+	if web.has_method("entries"):
+		for value: Variant in web.entries():
+			var entry: Dictionary = value
+			var id: String = String(entry.get("id", ""))
+			if String(entry.get("kind", "")) == "pay" and id != "" and bool(web.status(id).get("moves", false)):
+				_paid_proved[id] = true
 	refresh_names()
 	for tx: String in _asks.keys():
 		var a: Dictionary = _asks[tx]
@@ -119,7 +126,10 @@ func request(peer: String, name: String) -> Dictionary:
 		return {"ok": false, "reason": "too many transfers"}
 	var tx: String = Crypto.new().generate_random_bytes(32).hex_encode()
 	_asks[tx] = {"peer": peer, "name": name, "part": 0, "parts": [], "hash": "", "count": 0, "bytes": 0, "payment": "", "at": Clock.the().ticks_ms()}
-	_send(peer, {"m": Spine.RADIO.skill_ask, "tx": tx, "name": name})
+	if not _send(peer, {"m": Spine.RADIO.skill_ask, "tx": tx, "name": name}):
+		_asks.erase(tx)
+		return {"ok": false, "reason": "not linked"}
+	print("hexy proof: pay_offer %s %s sent" % [peer.left(8), name])
 	return {"ok": true, "tx": tx}
 
 func retry(tx: String) -> void:
@@ -182,6 +192,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			if bytes.is_empty() or bytes.size() > MAX_RECORD_BYTES:
 				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record unavailable"})
 				return
+			print("hexy proof: pay_offer %s %s heard" % [peer.left(8), name])
 			_send(peer, {"m": Spine.RADIO.skill_meta, "tx": tx, "hash": _hash(bytes), "count": ceili(float(bytes.size()) / PIECE_BYTES), "bytes": bytes.size()})
 		Spine.RADIO.skill_meta:
 			if not _asks.has(tx):
@@ -357,7 +368,26 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 	_staged.erase(tx)
 	_save_staged()
 	refresh_names()
+	print("hexy proof: skill_held %s from=%s" % [String(a.name), peer.left(8)])
 	ended.emit(peer, String(a.name), "paid and received")
+
+
+## Called when a wallet run settles. A signed incoming payment is the seller's proof of completion.
+func wallet_settled(peer: String) -> void:
+	for value: Variant in web.entries():
+		var entry: Dictionary = value
+		var payment: String = String(entry.get("id", ""))
+		var hash: String = String(entry.get("act", ""))
+		if String(entry.get("kind", "")) != "pay" or String(entry.get("by", "")) != peer or String(entry.get("to", "")) != mesh.my_id():
+			continue
+		if bool(_paid_proved.get(payment, false)) or not bool(web.status(payment).get("moves", false)):
+			continue
+		var record_id: String = String(_offered.get(hash, ""))
+		var record: Dictionary = store.by_id(record_id)
+		if record.is_empty():
+			continue
+		_paid_proved[payment] = true
+		print("hexy proof: pay_done %s %s balance=%d" % [peer.left(8), String(record.get("name", "")), web.balance(mesh.my_id())])
 
 func _refuse(peer: String, tx: String, name: String) -> void:
 	_asks.erase(tx)
@@ -453,9 +483,11 @@ func _save_staged() -> bool:
 func _offer_path() -> String:
 	return String(store.path) + ".offered"
 
-func _send(peer: String, msg: Dictionary) -> void:
+func _send(peer: String, msg: Dictionary) -> bool:
 	if bool(mesh.send_wallet(peer, msg)):
 		sent += 1
+		return true
+	return false
 
 static func _hash(bytes: PackedByteArray) -> String:
 	var h := HashingContext.new()

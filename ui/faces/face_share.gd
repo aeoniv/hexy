@@ -42,6 +42,9 @@ const NODE_UNITS: float = 88.0
 const KIND_INSET: float = 38.0
 const KINDS: PackedStringArray = [Spine.RADIO.skill, Spine.RADIO.coin, "history", "figure", Spine.RADIO.song, Spine.RADIO.shot]
 var _rhythm_drawn: String = ""
+var _pay_drawn: String = ""
+var _pay_seen: Dictionary = {}
+var _pay_ready: bool = false
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
@@ -84,7 +87,8 @@ func build(v: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var uu: float = _uu()
 	var xchg: Variant = v.get("skill_exchange")
-	var modal: bool = xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false)))
+	var pay_picker: bool = bool(v.get("pay_picker", false))
+	var modal: bool = pay_picker or (xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false))))
 	_board(v)
 	# The recipients, and a line to each that has a transfer.
 	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
@@ -131,11 +135,34 @@ func build(v: Dictionary) -> void:
 		if npos.has(String(t["to"])) and String(t["dir"]) != "xchg":
 			_flight(npos[String(t["to"])], t, not modal)
 	if modal:
-		_exchange_shell(npos, xchg as Dictionary, transfers)
+		if xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false))):
+			_exchange_shell(npos, xchg as Dictionary, transfers)
+		else:
+			_pay_picker(v)
 	else:
 		for t in transfers:
 			if npos.has(String(t["to"])) and String(t["dir"]) == "xchg":
 				_flight(npos[String(t["to"])], t)
+	var pay_state: String = "choose" if pay_picker else String((xchg as Dictionary).get("step", "")) if xchg is Dictionary else ""
+	if pay_state != "" and pay_state != _pay_drawn:
+		print("hexy drawn: pay " + pay_state)
+	_pay_drawn = pay_state
+	var wallet: Variant = v.get("wallet")
+	if wallet is Dictionary and (wallet as Dictionary).get("entries") is Array:
+		var first_wallet: bool = not _pay_ready
+		_pay_ready = true
+		for entry: Variant in ((wallet as Dictionary).get("entries") as Array):
+			if not entry is Dictionary:
+				continue
+			var payment_row: Dictionary = entry
+			if String(payment_row.get("kind", "")) != "pay" or bool(payment_row.get("void", false)):
+				continue
+			var payment: String = String(payment_row.get("id", ""))
+			if payment != "" and not _pay_seen.has(payment):
+				_pay_seen[payment] = true
+				if not first_wallet and _pay_drawn != "done":
+					print("hexy drawn: pay done")
+					_pay_drawn = "done"
 
 
 ## The line from the centre to a node: dashed while pending, solid when arrived, dashed and dimmed when lost
@@ -179,6 +206,27 @@ func _exchange_shell(npos: Dictionary, x: Dictionary, transfers: Array) -> void:
 	else:
 		hex_handle(shell_cell(1), "solid", "confirm", {"do": "exch_confirm"})
 		hex_handle(shell_cell(4), "outline", "refuse", {"do": "exch_refuse"})
+
+
+## The advertised names come from the selected linked peer's mesh advert.
+func _pay_picker(v: Dictionary) -> void:
+	backdrop()
+	var skills: Array = v.get("pay_skills", []) if v.get("pay_skills") is Array else []
+	var c: Vector2 = _ctr()
+	var shown: int = skills.size()
+	if shown == 0:
+		return
+	var h: float = minf(px(22.0), side() * 0.68 / float(shown))
+	var gap: float = h * 0.1
+	var start_y: float = c.y - (float(shown) * (h + gap) - gap) / 2.0
+	for i in range(shown):
+		var at: Vector2 = Vector2(c.x, start_y + float(i) * (h + gap))
+		var name: String = String(skills[i])
+		var w: float = minf(side() * 0.72, maxf(px(100.0), float(name.length()) * px(9.0)))
+		var rect := Rect2(at - Vector2(w / 2.0, h / 2.0), Vector2(w, h))
+		poly(Hex.shape(at, w, h), Color(Kit.ACCENT, 0.18), Kit.GOLD, px(1.0))
+		label(at, name, Style.type_px(Style.SMALL, u), Kit.INK, true)
+		hit(rect, {"do": "pay_skill", "i": i})
 
 
 ## (sh1) The board: 64 squares as plain ticks (every 8th gold, no glyphs) and a
