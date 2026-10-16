@@ -10,7 +10,7 @@ const Comb = preload("res://scripts/integration/model/comb.gd")
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["need", "rec", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_discard", "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer"]
+const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Spine.ACT_LEARN_RECORD_RESUME, Spine.ACT_LEARN_RECORD_FINISH, Spine.ACT_LEARN_RECORD_DISCARD, "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
