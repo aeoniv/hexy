@@ -49,6 +49,8 @@ static func handle_id(a: Dictionary) -> String:
 			return "to_" + token(String(a.get("id", "")).substr(0, PEER_CHARS))
 		"activity_door":
 			return "door_" + token(String(a.get("act", "")))
+		"pay_skill":
+			return "skill_" + token(str(a.get("i", a.get("name", ""))))
 		"join_offer":
 			return "join_offer"
 		"addon":

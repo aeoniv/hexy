@@ -1,0 +1,31 @@
+{
+  "name": "Share pays one coin for a linked skill",
+  "note": "Start both phones linked on the same local day, with A22's balance at 1 or more. Run the rhythm proof first if A22 needs its one line 6 coin and line 6 has not already minted today; the wallet allows one coin per line per day. Fold must have saved and advertised an unused skill. Keep each phone's wallet key and the skill advert between the coin mint, skill Save, and payment. The proof can be repeated in the other direction after A22 has a coin again.",
+  "steps": [
+    {"name": "A22 opens Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "A22 reaches Reflect", "on": "a22", "do": ["wait", 1]},
+    {"name": "A22 turns to Share", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "Fold opens Share", "on": "fold4", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "Fold reaches Reflect", "on": "fold4", "do": ["wait", 1]},
+    {"name": "Fold turns to Share", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "A22 selects Fold", "on": "a22", "do": ["tap_hit_prefix", "share", "to_"], "shots": true},
+    {"name": "A22 opens the pay picker", "on": "a22", "do": ["tap_hit", "share", "door_pay"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy drawn: pay choose", "within_s": 5}
+      ]},
+    {"name": "A22 sees Fold's advertised skill", "on": "a22", "do": ["tap_hit_prefix", "share", "skill_"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy drawn: pay confirm", "within_s": 5}
+      ]},
+    {"name": "A22 confirms one coin", "on": "a22", "do": ["tap_hit", "share", "exch_confirm"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: pay_offer [a-f0-9]{8} .+ sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: pay_offer [a-f0-9]{8} .+ heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: skill_held .+ from=[a-f0-9]{8}", "within_s": 10},
+        {"on": "a22", "regex": "hexy proof: pay_done [a-f0-9]{8} .+ balance=[0-9]+", "within_s": 10},
+        {"on": "fold4", "regex": "hexy proof: pay_done [a-f0-9]{8} .+ balance=[0-9]+", "within_s": 15},
+        {"on": "a22", "regex": "hexy drawn: pay done", "within_s": 15},
+        {"on": "fold4", "regex": "hexy drawn: pay done", "within_s": 15}
+      ]}
+  ]
+}

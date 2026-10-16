@@ -2,6 +2,8 @@ extends SceneTree
 ## (f1) The phone harness taps the printed, rounded coordinates. Exercise
 ## turns, blips, cards, raised chat and scrolling through the real controls.
 const Model = preload("res://scripts/integration/screen_model.gd")
+const ShareModel = preload("res://scripts/integration/model/share.gd")
+const ConnectModel = preload("res://scripts/integration/model/connect.gd")
 const Screen = preload("res://ui/screen.gd")
 const HitTable = preload("res://ui/hit_table.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
@@ -101,12 +103,56 @@ func _run() -> void:
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
 	s.refresh(Clock.now_ms())
-	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"), "Share publishes peer and rhythm door handles")
+	check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_pay") and _handles().has("door_rhythm"), "Share publishes peer, pay and rhythm door handles")
+	var share_peer: Dictionary = peers[0].duplicate(true)
+	share_peer["skills"] = ["wave"]
+	tk["peers"] = [share_peer]
+	tk["wallet"] = _wallet(1)
+	m.update(tk, Clock.now_ms())
+	m.face_tap({"do": "to", "id": peer_id, "name": "test peer", "linked": true}, Clock.now_ms())
+	var pay_view: Dictionary = ShareModel.view(m)
+	var normalized_peers: Array[Dictionary] = ConnectModel.marks(m.tick.get("peers"))
+	check(normalized_peers.size() == 1 and normalized_peers[0].get("skills", []) == ["wave"]
+		and String(pay_view.get("selected_peer", "")) == peer_id and pay_view.get("pay_skills", []) == ["wave"],
+		"Share reads the selected linked peer's advertised skill")
+	m.face_tap({"do": "activity_door", "act": "pay"}, Clock.now_ms())
+	s.refresh(Clock.now_ms())
+	check(_handles().has("skill_0"), "Share pay picker publishes the advertised skill handle")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_rhythm"),
-			"Share %s publishes peer and rhythm door" % str(phone))
+		check(_handles().has("skill_0"), "Share %s publishes the pay skill handle" % str(phone))
+		_centres("Share pay picker %s" % str(phone))
+	s.size = Vector2(412, 840)
+	m.face_tap({"do": "pay_skill", "i": 0}, Clock.now_ms())
+	check(m.ring.calls.any(func(c: Array) -> bool: return String(c[0]) == "skill_request" and String(c[1].get("name", "")) == "wave"),
+		"choosing an advertised skill asks the linked peer for one-coin confirmation")
+	tk["exchange"] = {"peer": peer_id, "name": "wave", "step": "confirm", "done": false, "reason": null, "tx": "", "started_ms": 1}
+	m.update(tk, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("exch_confirm") and _handles().has("exch_refuse"), "Share %s publishes confirm and refuse handles" % str(phone))
+		_centres("Share pay confirm %s" % str(phone))
+	s.size = Vector2(412, 840)
+	tk.erase("exchange")
+	tk["wallet"] = _wallet(0)
+	m.update(tk, Clock.now_ms())
+	var actions_before: int = m.ring.calls.size()
+	m.face_tap({"do": "activity_door", "act": "pay"}, Clock.now_ms())
+	check(String(m.chat_line(Clock.now_ms()).get("text", "")).contains("no coin") and m.ring.calls.size() == actions_before,
+		"an empty wallet shows one plain no-coin line and starts no exchange")
+	tk["peers"] = peers
+	tk.erase("wallet")
+	m.update(tk, Clock.now_ms())
+	check(HitTable.handle_id({"do": "pay_skill", "i": 3}) == "skill_3", "pay skills have stable skill index handles")
+	s.refresh(Clock.now_ms())
+	check(_handles().has("door_pay") and _handles().has("door_rhythm"), "Share publishes the pay and rhythm door handles")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("to_" + peer_id.substr(0, 8)) and _handles().has("door_pay") and _handles().has("door_rhythm"),
+			"Share %s publishes peer and activity doors" % str(phone))
 		_centres("Share doors %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
@@ -277,6 +323,10 @@ func _check_clip(label: String) -> void:
 	var reported: Array = _handles().filter(func(h): return h.begins_with("chip_"))
 	check(visible.size() > 0 and visible.size() < room.chips().size() and reported.size() == visible.size(), label + ": only visible chips are reported")
 	_centres(label)
+
+
+func _wallet(balance: int) -> Dictionary:
+	return {"balance": balance, "entries": [], "holds": {"skills": 1, "coins": balance, "history_hours": 0}}
 
 
 func check(ok: bool, label: String) -> void:

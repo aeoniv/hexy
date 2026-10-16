@@ -34,6 +34,7 @@ const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
 	"res://tests/integration/test_radar_truth.gd",
+	"res://tests/integration/test_pay_pair.gd",
 	"res://tests/test_spine.gd",
 	"res://tests/integration/test_birth_city.gd",
 	"res://tests/integration/test_chat_always.gd",

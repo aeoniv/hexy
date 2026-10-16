@@ -34,7 +34,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -227,10 +227,20 @@ static func view(m: Object) -> Dictionary:
 	var selected: String = String(_state(m).get("peer", ""))
 	var selected_linked: bool = recipients.any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
 	out["selected_peer"] = selected if selected_linked else ""
+	var offered: Array = []
+	if selected_linked:
+		for peer: Dictionary in Connect.marks(m.tick.get("peers")):
+			if String(peer["id"]) == selected and peer.get("skills") is Array:
+				offered = (peer.skills as Array).duplicate()
+	out["pay_picker"] = bool(_state(m).get("pay_picker", false)) and selected_linked and not offered.is_empty()
+	out["pay_skills"] = offered
 	var acts: Array = []
 	for key: String in Spine.DOOR_KEYS:
 		if String(Spine.DOORS[key]["face"]) == "share":
-			acts.append({"name": key, "why": Connect.together_reason(m, key, selected_linked) if key != Spine.DOOR_PAY else "not built"})
+			var why: String = Connect.together_reason(m, key, selected_linked)
+			if key == Spine.DOOR_PAY:
+				why = "choose a linked Hexy" if not selected_linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
+			acts.append({"name": key, "why": why})
 	out["activity_doors"] = acts
 	out["rhythm_offer"] = Connect.together(m).get("offer")
 	var rhythm: bool = Connect.together(m).get("kind") == Spine.DOOR_RHYTHM
@@ -292,11 +302,23 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var act: String = String(a.get("act", ""))
 			var selected: String = String(_state(m).get("peer", ""))
 			var linked: bool = nodes(m.tick.get("peers")).any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
-			var why: String = Connect.together_reason(m, act, linked) if act != Spine.DOOR_PAY else "not built"
+			var why: String = Connect.together_reason(m, act, linked)
+			if act == Spine.DOOR_PAY:
+				var v: Dictionary = view(m)
+				why = "choose a linked Hexy" if not linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if (v.pay_skills as Array).is_empty() else ""
 			if why != "":
 				m.say(why, now_ms)
+			elif act == Spine.DOOR_PAY:
+				_put(m, "pay_picker", true)
+				m.folded.erase(6)
 			else:
 				m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
+		"pay_skill":
+			var index: int = int(a.get("i", -1))
+			var skills: Array = view(m).get("pay_skills", [])
+			if index >= 0 and index < skills.size():
+				_put(m, "pay_picker", false)
+				m._do_reason("skill_request", {"peer": String(_state(m).get("peer", "")), "name": String(skills[index])}, now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")
 			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
@@ -305,6 +327,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))
 			var has_node: bool = not nodes(m.tick.get("peers")).is_empty()
+			_put(m, "pay_picker", false)
 			_put(m, "pending", "")
 			var why: String = kind_reason(m, k, has_node)
 			if why != "":
@@ -323,6 +346,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var p: Dictionary = Connect.peer_row(m, id)
 			var kind: String = String(_state(m).get("kind", ""))
 			var name: String = String(p.get("name", id))
+			_put(m, "pay_picker", false)
 			if p.is_empty() or p.get("direct") != true:
 				_put(m, "pending", "")
 				m.say("not linked directly", now_ms)
