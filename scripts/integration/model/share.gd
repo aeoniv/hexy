@@ -252,6 +252,7 @@ static func view(m: Object) -> Dictionary:
 	out["rhythm_count"] = Connect.together(m).get("count") if rhythm else null
 	out["rhythm_buzz"] = bool(Connect.together(m).get("buzz", false)) if rhythm else false
 	out["song_state"] = String(Connect.together(m).get("song_state", "")) if Connect.together(m).get("kind") == Spine.DOOR_SONG else ""
+	out["song_progress"] = float(Connect.together(m).get("song_progress", 0.0))
 	var song_by: Variant = Connect.together(m).get("by")
 	out["song_starter"] = song_by is String and String(song_by) == Connect.my_id(m)
 	var song_why: Variant = Connect.together(m).get("why")
@@ -316,7 +317,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if why != "":
 				m.say(why, now_ms)
 			else:
-				m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
+				if act == Spine.DOOR_SONG:
+					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
+				else:
+					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")
 			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:

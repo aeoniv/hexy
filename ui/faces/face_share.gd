@@ -115,6 +115,10 @@ func build(v: Dictionary) -> void:
 	var song: String = String(v.get("song_state", ""))
 	if song != "":
 		label(c + Vector2(0.0, side() * 0.30), song, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		if song == "receiving":
+			var progress: float = clampf(float(v.get("song_progress", 0.0)), 0.0, 1.0)
+			var radius: float = side() * 0.15
+			draw_arc(c, radius, -PI / 2.0, -PI / 2.0 + TAU * progress, 48, Kit.GOLD, px(3.0))
 		if bool(v.get("song_starter", false)) and song in ["playing", "paused"]:
 			var control: String = "song_pause" if song == "playing" else "song_resume"
 			var at: Vector2 = c + Vector2(0.0, side() * 0.38)

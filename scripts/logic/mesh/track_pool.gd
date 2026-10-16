@@ -60,11 +60,23 @@ static func make_chunk(hash: String, index: int, bytes: PackedByteArray) -> Dict
 func ready(hash: String) -> bool:
 	return _held.has(hash)
 
+## Keep only the track in the current act after a new selection or completion.
+func evict_except(hash: String) -> void:
+	for h: String in _serving.keys():
+		if h != hash:
+			_serving.erase(h)
+	for h: String in _getting.keys():
+		if h != hash:
+			_getting.erase(h)
+	for h: String in _held.keys():
+		if h != hash:
+			_held.erase(h)
+
 ## Snapshot only; no private state or partial bytes escape.
 func status(hash: String) -> Dictionary:
 	var g: Dictionary = _getting.get(hash, {})
 	return {"ready": ready(hash), "receiving": not g.is_empty(), "serving": _serving.has(hash),
-		"received": (g.get("chunks", {}) as Dictionary).size(),
+		"received": (g.get("chunks", {}) as Dictionary).size(), "total": int(g.get("count", 0)),
 		"asked": (g.get("asked", []) as Array).duplicate(), "retries": g.get("retries", 0)}
 
 ## A local selection is read by the one directory owner, then offered whole.
@@ -211,12 +223,12 @@ func _finish(h: String, g: Dictionary, now: int) -> Dictionary:
 	var bytes := PackedByteArray()
 	for i in int(g.count):
 		bytes.append_array(g.chunks[i])
+	g.chunks.clear()
 	if bytes.size() != int(g["size"]) or hash_bytes(bytes) != h:
 		return _result(false, "sha256 mismatch; file discarded")
 	_held[h] = g.name
-	_serving[h] = {"name": g.name, "bytes": bytes, "last_ms": now, "offered": []}
 	var out := _result(true)
-	out["completed"] = {"hash": h, "name": g.name, "bytes": bytes.duplicate()}
+	out["completed"] = {"hash": h, "name": g.name, "bytes": bytes}
 	return out
 
 func _next(h: String, g: Dictionary, now: int) -> Dictionary:

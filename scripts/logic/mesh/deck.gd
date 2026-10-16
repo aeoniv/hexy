@@ -20,6 +20,8 @@ var _mode := "empty"
 var _at: float = 0.0
 var _pos: float = 0.0
 var _generation: int = 0
+var _starter_lag: Variant = null
+var _boundary: float = 0.0
 var _author := ""
 var _bend: Dictionary = {"rate": 1.0, "bend_case": "unknown drift"}
 
@@ -47,6 +49,7 @@ func accept_cue(track: String, length_ms: float, instant_ms: float, now_ms: floa
 	if delay < 0:
 		return _answer("refuse", "cue arrived after its instant")
 	var correction: Dictionary = _lag.correction_for(starter_lag_ns)
+	_starter_lag = starter_lag_ns if Lag.valid(starter_lag_ns) else null
 	if starter:
 		correction = {"corrected": false, "reason": "starter schedules plainly", "ns": null}
 	if correction.corrected:
@@ -55,7 +58,8 @@ func accept_cue(track: String, length_ms: float, instant_ms: float, now_ms: floa
 	_track = track
 	_length = length_ms
 	_bend = pitch_bend(0.0 if starter else drift_ppm)
-	_armed = {"due_ms": now_ms + delay}
+	_armed = {"due_ms": now_ms + delay, "at_ms": instant_ms}
+	_boundary = instant_ms + (float(_starter_lag) / 1000000.0 if _starter_lag != null else 0.0)
 	_flip.clear()
 	_generation = 0
 	_author = ""
@@ -80,6 +84,7 @@ func playback_due(now_ms: float) -> Dictionary:
 	if _armed.is_empty():
 		return _answer("none")
 	var due: float = _armed.due_ms
+	var common_at: float = float(_armed.get("at_ms", due))
 	if now_ms < due:
 		var waiting := _answer("wait")
 		waiting["wait_ms"] = due - now_ms
@@ -88,7 +93,7 @@ func playback_due(now_ms: float) -> Dictionary:
 	if now_ms - due > MAX_LATE_MS:
 		_mode = "stopped"
 		return _answer("refuse", "playback more than 1500 ms late")
-	_at = due
+	_at = common_at
 	_pos = 0.0
 	_mode = "playing"
 	return _placement(now_ms)
@@ -143,13 +148,20 @@ func on_event(src: String, msg: Dictionary, now_ms: float, joined: Array,
 	_generation = int(msg.generation)
 	_author = src
 	_flip = msg.duplicate(true)
+	if bool(msg.playing):
+		var correction: Dictionary = _lag.correction_for(_starter_lag)
+		_flip["due_ms"] = float(msg.at_ms) + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
+	else:
+		_flip["due_ms"] = float(msg.at_ms)
 	return _answer("armed flip")
 
 func tick(now_ms: float) -> Dictionary:
-	if not _flip.is_empty() and now_ms >= float(_flip.at_ms):
+	if not _flip.is_empty() and now_ms >= float(_flip.due_ms):
 		_at = float(_flip.at_ms)
 		_pos = float(_flip.position_ms)
 		_mode = "playing" if _flip.playing else "paused"
+		if _flip.playing:
+			_boundary = float(_flip.at_ms) + (float(_starter_lag) / 1000000.0 if _starter_lag != null else 0.0)
 		_flip.clear()
 		_armed.clear()
 		return _placement(now_ms)
@@ -168,6 +180,12 @@ func state(now_ms: float) -> Dictionary:
 	return {"track": _track, "mode": _mode, "position_ms": position(now_ms),
 		"due_ms": _armed.get("due_ms"), "flip_ms": _flip.get("at_ms"),
 		"rate": _bend.rate, "bend_case": _bend.bend_case}
+
+func generation() -> int:
+	return _generation
+
+func boundary_at() -> float:
+	return _boundary
 
 func _request(requester: String, playing: bool, now: float, joined: Array) -> Dictionary:
 	# Check membership BEFORE tick: an outsider changes absolutely nothing.

@@ -87,6 +87,27 @@ func _run() -> void:
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())
 	check(_handles().has("join_offer"), "Share publishes the rhythm join offer handle")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		tk["together"] = {"phase": "running", "kind": "song", "by": "self", "song_state": "playing",
+			"count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
+		tk["nodes"] = [{"id": "self", "me": true}]
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("door_song") and _handles().has("song_pause"),
+			"Share song door and pause handle at %s" % str(phone))
+		_centres("song playing %s" % str(phone))
+		tk["together"]["song_state"] = "paused"
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("song_resume"), "Share song resume handle at %s" % str(phone))
+		_centres("song paused %s" % str(phone))
+		tk["together"]["offer"] = {"by": "abcdef0123456789", "kind": "song", "act": "a2", "at": 105000}
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("join_offer"), "Share song join handle at %s" % str(phone))
+		_centres("song offer %s" % str(phone))
+	s.size = Vector2(412, 840)
 	m.go(5, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())
