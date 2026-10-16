@@ -561,7 +561,7 @@ func _process(_delta: float) -> void:
 	# On a successful frame buzz, put its mark into the current Share reading.
 	if ring != null and ring.together != null and model != null and screen != null and not driver.replaying():
 		var together_view: Variant = model.tick.get("together")
-		if together_view is Dictionary and String((together_view as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+		if together_view is Dictionary and (together_view as Dictionary).get("kind") == Spine.DOOR_RHYTHM:
 			if ring.together.pulse_rhythm():
 				(together_view as Dictionary)["buzz"] = true
 				if int(model.state) == 6:

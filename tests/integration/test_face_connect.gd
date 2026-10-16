@@ -145,6 +145,14 @@ func _test_actions() -> void:
 	m2.update(_tick({"peers": [_peer("a", 0, 1)], "radar_facing": {"deg": 90.0, "accuracy_level": 3}}), 400)
 	m2.face_tap({"do": "heading"}, 500)
 	check(_said(m2, 500).contains("heading 90"), "05 the bump says the heading (%s)" % _said(m2, 500))
+	# Unknown or malformed facing never becomes a number in the tap line.
+	for facing in [null, {}, {"deg": null, "accuracy_level": 3}, {"deg": 90.0, "accuracy_level": -1}, {"deg": NAN, "accuracy_level": 3}]:
+		var absent = _model({"peers": [], "heading": 45.0, "radar_facing": facing})
+		absent.face_tap({"do": "heading"}, 500)
+		check(absent.face_view(5).heading == null and not _said(absent, 500).contains("heading")
+			and not _said(absent, 500).contains("<null>")
+			and absent.chat_view(500).bubbles.all(func(b): return not String(b.text).contains("<null>")),
+			"05 unknown facing says no heading or null despite a brain heading (%s)" % str(facing))
 
 
 func _test_backend() -> void:
