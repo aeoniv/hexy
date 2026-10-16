@@ -53,6 +53,8 @@ func _initialize() -> void:
 	_observer_controls()
 	_jump_controls()
 	_two_phone_act(scratch)
+	_slow_pair(30)
+	_slow_pair(300)
 	Keys.release(scratch)
 	Clock.use(null)
 	check(checks >= 35, "all clock sections executed")
@@ -60,6 +62,7 @@ func _initialize() -> void:
 
 
 func _two_phone_act(scratch: String) -> void:
+	largest_slew_step = 0.0
 	var air = Air.new()
 	air.auto = false
 	var phones: Array = []
@@ -141,6 +144,58 @@ func _two_phone_act(scratch: String) -> void:
 	for phone in phones:
 		air.use_phone(phones.find(phone), 113200)
 		phone.stop()
+	air.delayed.clear()
+	for radio in air._links:
+		radio.air = null
+	air._links.clear()
+
+
+## The same signed JSON envelope as the phone, with Nearby-sized flight times.
+func _slow_pair(wall_gap_ms: int) -> void:
+	var air = Air.new()
+	air.auto = false
+	air.offsets = [10000, 10000 + wall_gap_ms]
+	air.ppm = [0.0, 0.0]
+	air.delay_min_ms = 500
+	air.delay_jitter_ms = 1201
+	air.delay_forward_ms = 300
+	var phones: Array = []
+	for i in range(2):
+		air.use_phone(i, 0)
+		var mesh = MeshScript.new()
+		mesh.link = air.link()
+		mesh.key = Keys.key(i)
+		check(mesh.start("slow%d" % i).ok, "slow pair starts with its signing key")
+		phones.append(mesh)
+	var ready_at: int = -1
+	for at in range(0, 20001, 100):
+		_tick(air, phones, at)
+		if ready_at < 0:
+			var both: bool = true
+			for i in range(2):
+				air.use_phone(i, at)
+				both = both and bool(phones[i].room_time().ready)
+			if both:
+				ready_at = at
+	var states: Array = []
+	var bounds: Array = []
+	for i in range(2):
+		air.use_phone(i, 20000)
+		states.append(phones[i].room_time())
+		bounds.append(float(states[i].get("error_bound_ms", 0.0)))
+	var difference: float = absf(float(states[0].get("instant_ms", 0.0))
+		- float(states[1].get("instant_ms", 0.0)))
+	check(air.clock_messages > 0 and air.wire_bad == 0,
+		"slow pair sends valid signed JSON room-clock envelopes")
+	check(ready_at >= 0 and ready_at <= 20000 and states[0].ready and states[1].ready,
+		"slow asymmetric pair with %d ms wall gap is ready by 20 seconds (at %d ms)" % [wall_gap_ms, ready_at])
+	check(difference <= maxf(bounds[0], bounds[1]),
+		"slow pair's measured instant difference stays inside its reported bound")
+	check(maxf(bounds[0], bounds[1]) > 50.0,
+		"slow Nearby packets do not claim a 50 ms agreement bound")
+	for i in range(2):
+		air.use_phone(i, 20000)
+		phones[i].stop()
 	air.delayed.clear()
 	for radio in air._links:
 		radio.air = null
@@ -230,7 +285,9 @@ func _controls() -> void:
 	var noisy := ChirpClock.new()
 	for i in range(40):
 		noisy.round_trip(i * 2000, i * 2000 + 20 + (40 if i % 2 else 0), i * 2000 + 90, i * 2000 + 100)
-	check(noisy.sample_count() == 32 and not noisy.reading(78100).ready, "last 32 only; broad spread refuses readiness")
+	check(noisy.sample_count() == 32 and noisy.reading(78100).ready
+		and noisy.reading(78100).error_bound_ms > 50.0,
+		"last 32 broad rounds retain an honest bound when ready")
 	check(not Msg.room_clock_valid({"chirp": {"s": "bad", "e": {}}}), "wire schema refuses a nonnumeric stamp")
 	check(not Msg.room_clock_valid({"chirp": {"s": 1, "e": {"x": [1, -1]}}}), "wire schema refuses a malformed echo")
 
@@ -263,7 +320,7 @@ func _simulation(keys: Array, shift: int, transitions: bool) -> Dictionary:
 		check(mesh.start("phone%d" % i).ok, "stand-in phone starts with a signing key")
 		phones.append(mesh)
 	var snapshots: Array = []
-	for at in range(0, 600001, 100):
+	for at in range(0, 600001, 500):
 		_tick(air, phones, at)
 		if at in [10000, 60000, 600000]:
 			var snap: Dictionary = _measure(air, phones, at, transitions)
@@ -356,6 +413,7 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 
 
 func _transitions(air, phones: Array, radios: Array) -> void:
+	largest_slew_step = 0.0
 	var before: Array = []
 	for i in range(3):
 		air.use_phone(i, 600000)

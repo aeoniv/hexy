@@ -211,22 +211,45 @@ func advertisement() -> Dictionary:
 func status(now: int) -> Dictionary:
 	_observe_clock()
 	var ready: bool = _epoch != "" and _members.size() >= Spine.ROOM_MIN_MEMBERS and _members.has(id)
+	var why: String = ""
+	if _epoch == "":
+		why = "epoch"
+	elif _members.size() < Spine.ROOM_MIN_MEMBERS:
+		why = "members"
+	elif not _members.has(id):
+		why = "self"
 	var error: float = 0.0
+	var gap: Variant = null
 	for who in _members:
 		if who == id:
 			continue
 		var r := offset(who, now)
 		if r.is_empty() or not r.ready:
 			ready = false
+			if why == "":
+				why = "offset"
 		else:
 			error = maxf(error, float(r.error_bound_ms))
 			var ad: Dictionary = _advertised.get(who, {})
-			if _epoch == "" or String(ad.get("epoch", "")) != _epoch or not ad.has("bias_ms"):
+			if _epoch == "" or String(ad.get("epoch", "")) != _epoch:
 				ready = false
-			elif absf(_bias - (float(r.offset_ms) + float(ad.bias_ms))) > float(r.error_bound_ms):
+				if why == "":
+					why = "advertised_epoch"
+			elif not ad.has("bias_ms"):
 				ready = false
+				if why == "":
+					why = "bias_ms"
+			else:
+				var peer_gap: float = absf(_bias - (float(r.offset_ms) + float(ad.bias_ms)))
+				gap = maxf(float(gap), peer_gap) if gap != null else peer_gap
+				if peer_gap > float(r.error_bound_ms):
+					ready = false
+					if why == "":
+						why = "bias_gap"
 	return {"ready": ready, "epoch": _epoch, "error_bound_ms": error if ready else null,
-		"instant_ms": float(now) + _bias if ready else null}
+		"instant_ms": float(now) + _bias if ready else null, "members": _members.size(),
+		"why": why if why != "" else "none", "err_ms": error if error > 0.0 else null,
+		"gap_ms": gap}
 
 
 ## A conversion snapshots today's affine mapping; callers should keep the

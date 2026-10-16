@@ -10,6 +10,9 @@ var delayed: Array = []
 var serial: int = 0
 var clock_messages: int = 0
 var wire_bad: int = 0
+var delay_min_ms: int = 8
+var delay_jitter_ms: int = 5
+var delay_forward_ms: int = 4
 
 
 func local_ms(index: int, at: int) -> int:
@@ -31,7 +34,8 @@ func _send(from: Link, json: String) -> void:
 	for ep in from.peers:
 		var to: Link = from.peers[ep]
 		var b: int = _links.find(to)
-		var delay: int = 8 + ((serial * 7 + a * 3 + b * 5) % 5) + (4 if a < b else 0)
+		var delay: int = delay_min_ms + ((serial * 7 + a * 3 + b * 5) % delay_jitter_ms) \
+			+ (delay_forward_ms if a < b else 0)
 		delayed.append({"due": world_ms + delay, "to": to, "from": from.endpoint, "json": json, "index": b})
 
 
