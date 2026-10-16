@@ -1,6 +1,6 @@
 {
   "name": "Share a phone music file between A22 and Fold",
-  "note": "Both phones start at home and linked. The coordinator pushes a real playable 3-5 MB MP3 of at least 15 seconds to A22 user://proof_song.mp3. Wait for full transfer and both decoded-ready acknowledgements before the fresh room instant. Compare song_start instants and each song_play generation on both phones.",
+  "note": "Both phones start at home and linked. The coordinator pushes a real playable 3-5 MB MP3 of at least 15 seconds to A22 user://proof_song.mp3. Wait for full transfer and both decoded-ready acknowledgements before the fresh room instant. After the live proof, run python -I phone_proofs/check_song.py <proof-folder> to pair each act and generation from a22.full.log and fold4.full.log, check the 50 ms pair difference, and report transfer rate.",
   "steps": [
     {"name": "a22 turns toward Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
     {"name": "a22 reaches Reflect", "on": "a22", "do": ["wait", 1]},
