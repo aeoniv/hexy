@@ -37,8 +37,8 @@ const Proof = preload("res://scripts/logic/floor/proof.gd")
 ## asks for it (the pool, on the starter's offer only), the pieces going through
 ## Clean.split(.., Clean.allowance("song", the joined)) on _send's check and on
 ## the hearing check; nothing travels without the allowance. The play: one deck
-## per act (Deck: the due instant plus this phone's lag minus the starter's, a
-## mid-song join at the deck's position), one player, playing only while
+## per act (Deck: the due instant plus this phone's lag minus the starter's;
+## late joins are refused), one player, playing only while
 ## session.plays(room_now). The lag is the phone's stored measurement
 ## (user://chirp_cal.cfg, the first prototype's chirp_cal.gd:20-31, 71-77) or
 ## absent; absent corrects nothing and is said once. Said lines (transfer
@@ -105,6 +105,9 @@ const LAG_FILE: String = "user://chirp_cal.cfg"
 const SONG_KINDS: PackedStringArray = [Spine.RADIO.track_offer, Spine.RADIO.track_want, Spine.RADIO.track_chunk]
 const SONG_WAIT_MS: int = 180000
 const SONG_LEAD_MS: int = 2000
+const SONG_PROBE_MS: int = 1000
+const SONG_PROBE_TIMEOUT_MS: int = 1500
+const SONG_PROBE_SAMPLES: int = 10
 const MAX_LINES: int = 8
 ## A shot's take runs from its instant this long (the act's len_ms): as long as the
 ## gate's lead before it (cam_session.gd line 151), so the frames run from the
@@ -143,6 +146,7 @@ var _next_beat: Variant = null
 var _done: Dictionary = {}
 var _rhythm_proofs: Dictionary = {}
 var _song_proofs: Dictionary = {}
+var _song_probe: Dictionary = {}
 var _song_chunks: Dictionary = {}
 var _song_picker: SongStoreScript = null
 var _picked_name: String = ""
@@ -505,6 +509,43 @@ func _song_proof(kind: String, peer: String, key: String, detail: String) -> voi
 		return
 	_song_proofs[once] = true
 	Proof.say(kind, peer, detail)
+
+
+## This is the exact line printed for one play generation.
+static func song_play_line(peer: String, at: int, generation: int, pos_ms: int, err: String) -> String:
+	return Proof.line("song_play", peer, "at=%d gen=%d pos_ms=%d err_ms=%s" % [at, generation, pos_ms, err])
+
+
+func _song_play_print(err: String) -> void:
+	if _song_probe.is_empty():
+		return
+	var once: String = "song_play:" + String(_song_probe["peer"]) + ":" + String(_song_probe["key"])
+	if not _song_proofs.has(once):
+		_song_proofs[once] = true
+		print(song_play_line(String(_song_probe["peer"]), int(_song_probe["at"]),
+			int(_song_probe["gen"]), int(_song_probe["pos_ms"]), err))
+	_song_probe.clear()
+
+
+## Gather the first ten output estimates during the first second of this play.
+func _song_play_sample() -> void:
+	if _song_probe.is_empty():
+		return
+	var elapsed_ms: float = float(Time.get_ticks_usec() - int(_song_probe["started_us"])) / 1000.0
+	if elapsed_ms <= SONG_PROBE_MS and player != null and player.has_method("heard_position_ms"):
+		var heard: Variant = player.heard_position_ms(int(_song_probe["started_us"]))
+		var room: Variant = room_now()
+		if heard != null and room != null and is_finite(float(heard)) and is_finite(float(room)):
+			var expected: float = float(_song_probe["boundary_pos"]) + float(room) - float(_song_probe["at"])
+			(_song_probe["samples"] as Array).append(float(heard) - expected)
+	var samples: Array = _song_probe["samples"]
+	if samples.size() >= SONG_PROBE_SAMPLES or (elapsed_ms >= SONG_PROBE_MS and not samples.is_empty()):
+		samples.sort()
+		var middle: int = samples.size() / 2
+		var median: float = float(samples[middle]) if samples.size() % 2 == 1 else (float(samples[middle - 1]) + float(samples[middle])) / 2.0
+		_song_play_print(str(int(roundf(median))))
+	elif elapsed_ms >= SONG_PROBE_TIMEOUT_MS:
+		_song_play_print("unknown")
 
 
 func _rhythm_peer(cur: Dictionary) -> String:
@@ -1033,6 +1074,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		_song_arm(cur, track, held, float(now))
 	if deck == null:
 		return
+	_song_play_sample()
 	deck.tick(float(now))
 	var st: Dictionary = deck.state(float(now))
 	if String(st["mode"]) == "stopped":
@@ -1047,14 +1089,10 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 			pl.set_pitch(float(st["rate"]))
 			if pl.play_from(float(st["position_ms"])):
 				_span["from"] = float(now)
-				var output_now: Variant = room_now()
-				var delay: Variant = pl.output_delay_ms(float(st["position_ms"])) if pl.has_method("output_delay_ms") else null
-				var err_text: String = "unknown"
-				if output_now != null and delay != null:
-					var target: float = float(deck.boundary_at()) + float(st["position_ms"]) - deck.boundary_position()
-					err_text = str(int(roundf(float(output_now) + float(delay) - target)))
-				_song_proof("song_play", _rhythm_peer(cur), _song_key + ":" + str(deck.generation()),
-					"at=%d pos_ms=%d err_ms=%s" % [int(deck.boundary_at()), int(roundf(float(st["position_ms"]))), err_text])
+				_song_probe = {"peer": _rhythm_peer(cur), "key": _song_key + ":" + str(deck.generation()),
+					"at": int(roundf(deck.boundary_at())), "gen": deck.generation(),
+					"pos_ms": int(roundf(float(st["position_ms"]))), "boundary_pos": deck.boundary_position(),
+					"started_us": Time.get_ticks_usec(), "samples": []}
 	else:
 		_song_hush(float(now))
 
@@ -1069,6 +1107,7 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 	_offered_to = []
 	_starter_lag = null
 	_song_ready = {}
+	_song_probe.clear()
 	_song_chunks.clear()
 	_song_at = null
 	_song_failed = false
@@ -1132,8 +1171,8 @@ func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int
 	_send({"send": ready_rows})
 
 
-## The deck of this act: its cue while the instant is ahead, else the song as it
-## stands (a mid-song join at the deck's position).
+## The deck arms a joined phone for the shared cue. A phone that joins after
+## playback begins is refused by _song_offer above.
 func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> void:
 	_armed = true
 	deck = DeckScript.new(String(session.my_id()), _own_lag())
@@ -1148,6 +1187,15 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 
 ## Silence the player (a pause, the end, a leave); the span stays for the result.
 func _song_hush(at: Variant = null) -> void:
+	if not _song_probe.is_empty():
+		var samples: Array = _song_probe["samples"]
+		if samples.is_empty():
+			_song_play_print("unknown")
+		else:
+			samples.sort()
+			var middle: int = samples.size() / 2
+			var median: float = float(samples[middle]) if samples.size() % 2 == 1 else (float(samples[middle - 1]) + float(samples[middle])) / 2.0
+			_song_play_print(str(int(roundf(median))))
 	if _span.has("from"):
 		var to: float = float(at) if at != null else float(room_now()) if room_now() != null else float(_span["from"])
 		_span["played_ms"] = float(_span.get("played_ms", 0.0)) + maxf(0.0, to - float(_span["from"]))

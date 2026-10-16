@@ -125,6 +125,7 @@ func check(ok: bool, label: String) -> void:
 
 func _initialize() -> void:
 	_timing_cases()
+	_proof_line_cases()
 	var path: String = "user://proof_song.wav"
 	var invalid_path: String = "user://proof_song.mp3"
 	var wav: PackedByteArray = _wav()
@@ -312,6 +313,35 @@ func _timing_cases() -> void:
 		var late_start: Dictionary = delayed.tick(follower_due + 125.0)
 		check(late_start.action == "seek" and late_start.seek_ms == 125.0,
 			"late delivery seeks by command lateness for either lag order")
+
+
+## Read the phone proof so its four checks stay aligned with the printed line.
+func _proof_line_cases() -> void:
+	var file := FileAccess.open("res://phone_proofs/song.json", FileAccess.READ)
+	check(file != null, "song phone proof opens")
+	if file == null:
+		return
+	var spec: Variant = JSON.parse_string(file.get_as_text())
+	check(spec is Dictionary, "song phone proof parses")
+	if not (spec is Dictionary):
+		return
+	var seen: Dictionary = {"0": {}, "2": {}}
+	for step: Dictionary in spec["steps"]:
+		for expect: Dictionary in step.get("expect", []):
+			var pattern: String = String(expect.get("regex", ""))
+			for generation: int in [0, 2]:
+				if not pattern.contains("song_play ") or not pattern.contains("gen=%d " % generation):
+					continue
+				var compiled: RegEx = RegEx.create_from_string(pattern)
+				var line: String = Together.song_play_line("abcdef12", 123456, generation, 750, "-37")
+				var matches: bool = compiled != null and compiled.search(line) != null
+				check(matches, "printed song play generation %d matches %s proof" % [generation, expect["on"]])
+				check(compiled != null and compiled.search(Together.song_play_line("abcdef12", 123456, generation, 750, "unknown")) == null,
+					"unknown song error cannot pass the %s generation %d proof" % [expect["on"], generation])
+				seen[str(generation)][String(expect["on"])] = true
+	check(seen["0"].size() == 2 and seen["0"].has("a22") and seen["0"].has("fold4")
+		and seen["2"].size() == 2 and seen["2"].has("a22") and seen["2"].has("fold4"),
+		"start and resume each require song play proof on both phones")
 
 
 func _step(phones: Array, air: Air, t: int) -> void:
