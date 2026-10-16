@@ -102,7 +102,10 @@ static func collect(screen: Control, face_name: String) -> Array:
 			var panel: Control = screen.get("out")
 			if panel != null and panel.visible:
 				_face_hits(out, "out", panel.get("hits"), panel.position, Vector2.ZERO)
-		elif cube != null and cube.visible and cube.get("face") != null and face_name != "":
+		# Until the next refresh after a model turn the cube still holds the old
+		# face: its handles are not the named face's, so none are published.
+		elif cube != null and cube.visible and cube.get("face") != null and face_name != "" \
+				and int(cube.get("face_state")) == int(cube.call("face_of", st)):
 			var f: Control = cube.get("face")
 			_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
 			if st == 7:

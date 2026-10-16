@@ -25,6 +25,8 @@ extends RefCounted
 ##                   when that one has no figure; pending: periods still to
 ##                   compute this round (ONE forecast per tick, so no frame
 ##                   stalls; a round starts at each new hour of the history)
+##   forecast_today  the six-hour horizon on this date, or a plain reason;
+##                   history is the recorded row count, score the settled fraction
 ##   forecast_score  null until a forecast was scored; else {lines_right, of,
 ##                   n}: OracleForecast.running over the forecasts kept
 ##                   (lines right out of six, on average, over n)
@@ -110,7 +112,7 @@ static var birth_path: String = "user://birth.json"
 var _birth_path: String
 var clock: Clock = null
 var history: RefCounted = null
-## How many forecasts were computed so far (at most one a tick).
+## How many forecasts were computed so far (today or tomorrow, at most one a tick).
 var computed: int = 0
 
 ## The hour index last recorded in this process (-1 none), and the history's
@@ -134,6 +136,8 @@ var _fc_mine: Array = []
 var _fc_met: Dictionary = {}
 ## Hour indexes a period forecast was kept for.
 var _fc_kept: Dictionary = {}
+var _today_from: int = -1
+var _today: Dictionary = {}
 var _score: Variant = null
 var _score_dirty: bool = true
 
@@ -182,13 +186,16 @@ func tick(levels: Variant, x: Variant) -> Dictionary:
 	var present: int = int(hour["double_hour"])
 	var pday: int = day + 1 if sod + HourFigureScript.ZI_SHIFT_S >= HourFigureScript.DAY_S else day
 	var periods: Dictionary = _periods(pday, present)
-	_forecast_step(pday + 1)
+	var before: int = computed
+	var today: Dictionary = _today_view(day, sod / 3600)
+	_forecast_step(pday + 1, computed == before)
 	if history is HourlyHistory:
 		history.end_tick(ForecastScript.hour_index(day, sod / 3600))
 	return {
 		"hour": hour,
 		"periods": periods,
 		"forecast": _forecast_view(periods),
+		"forecast_today": today,
 		"forecast_score": _score_view(),
 		"cast": _cast.duplicate(true) if not _cast.is_empty() else null,
 		"birth": _birth_view(),
@@ -238,7 +245,7 @@ static func _lived(levels: Array) -> Dictionary:
 ## One period's forecast this tick, the next still to compute in the round. A
 ## new day starts the round empty; a new hour of the history starts it again
 ## over the forecasts kept (each replaced as it is computed).
-func _forecast_step(tomorrow: int) -> void:
+func _forecast_step(tomorrow: int, compute: bool = true) -> void:
 	if tomorrow != _fc_day:
 		_fc_day = tomorrow
 		_fc = []
@@ -253,6 +260,8 @@ func _forecast_step(tomorrow: int) -> void:
 		_fc_stale.fill(true)
 		_fc_mine = history.mine()
 		_fc_met = history.met()
+	if not compute:
+		return
 	var k: int = _fc_stale.find(true)
 	if k < 0:
 		return
@@ -268,6 +277,35 @@ func _forecast_step(tomorrow: int) -> void:
 		_fc_kept[target] = true
 		history.add_forecast(f)
 		_score_dirty = true
+
+
+## The inner arc uses the recorded six-hour horizon only while it is still
+## later on this local day. A stale last row is not a forecast of today.
+func _today_view(day: int, hour: int) -> Dictionary:
+	var now_t: int = ForecastScript.hour_index(day, hour)
+	var mine: Array = history.mine()
+	var out: Dictionary = {"history": mine.size(), "reason": "Later today: no recorded history."}
+	if mine.is_empty():
+		return out
+	out.reason = "Later today: not enough recorded history."
+	if _latest_t != now_t:
+		out.reason = "Later today: no reading for this hour."
+		return out
+	if hour + int(ForecastScript.HORIZONS[0].ahead) >= 24:
+		out.reason = "Later today: the six-hour horizon falls tomorrow."
+		return out
+	if _today_from != now_t:
+		_today_from = now_t
+		computed += 1
+		_today = ForecastScript.forecast(mine, history.met(), ForecastScript.HORIZONS[0])
+		if not _today.is_empty():
+			var kept: bool = history.forecasts().any(func(f): return f.get("horizon") == "today" and f.get("for") == _today.get("for"))
+			if not kept:
+				history.add_forecast(_today)
+	out.merge(_today)
+	var score: Dictionary = ForecastScript.running(history.forecasts(), "today")
+	out["score"] = float(score.mean) / LINES if score.n > 0 else null
+	return out
 
 
 func _forecast_view(periods: Dictionary) -> Variant:
@@ -325,6 +363,10 @@ func cast_tapped(present: Variant, live: Object, now_ms: int) -> Dictionary:
 		return {"ok": false, "reason": "the motion noise was flat: no cast"}
 	var kept: bool = history.add_cast(rec)
 	_cast = rec
+	var digits: String = ""
+	for i in range(LINES):
+		digits += str((int(rec.figure) >> i) & 1)
+	print("hexy proof: cast %d lines=%s" % [int(rec.figure), digits])
 	return {"ok": true, "reason": "cast: %d becomes %d" % [int(rec["from"]), int(rec["figure"])], "cast": rec.duplicate(true),
 		"kept": kept}
 

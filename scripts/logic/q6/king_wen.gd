@@ -143,3 +143,24 @@ static func body_next(bits: int) -> int:
 
 static func body_prev(bits: int) -> int:
 	return _step(bits, Huohoutu.BODY_SEQUENCE, -1)
+
+
+## The figure description handed to the voice.
+static func describe(bits: int, moving: int) -> Dictionary:
+	var b: int = bits & 63
+	var t: int = Cast.transform(b, moving)
+	var names: Array[String] = ([] as Array[String])
+	for n in Q6.neighbors(b):
+		names.append(KingWen.name(n))
+	return {
+		"number": KingWen.number(b),
+		"name": KingWen.name(b),
+		"pinyin": KingWen.pinyin(b),
+		"glyph": KingWen.glyph(b),
+		"upper": KingWen.trigram_name(KingWen.upper(b)),
+		"lower": KingWen.trigram_name(KingWen.lower(b)),
+		"transformed_number": KingWen.number(t),
+		"transformed_name": KingWen.name(t),
+		"neighbors_names": names,
+		"distance_to_transformed": Q6.distance(b, t),
+	}

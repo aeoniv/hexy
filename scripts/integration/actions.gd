@@ -270,7 +270,6 @@ var _line_was_open: Array = [false, false, false, false, false, false]
 var _line_closed: Array = [false, false, false, false, false, false]
 var reply_rate = ReplyRateScript.new()
 ## Set only by a real sensor oracle owner; this build holds none at startup.
-var oracle_rig: Object = null
 var _reply_path: String = ""
 var _match_retry_ms: int = -1
 var _habits_cache: Variant = null
@@ -413,10 +412,9 @@ func growth_evidence(tick: Dictionary) -> Dictionary:
 				count += 1
 		evidence["skills"] = count
 	evidence["reply_rate"] = reply_rate.reply_rate()
-	if oracle_rig != null and is_instance_valid(oracle_rig):
-		var stats: Dictionary = oracle_rig.tendency_stats()
-		evidence["tendency_days"] = stats.get("days")
-		evidence["surprise_falling_weeks"] = stats.get("surprise_falling_weeks")
+	var r: Object = ring()
+	if r != null and r.tick_time != null:
+		evidence.merge(r.tick_time.history.growth_evidence())
 	return evidence
 
 func ensure_match() -> void:

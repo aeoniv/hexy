@@ -1,0 +1,190 @@
+{
+ "name": "Reflect local cast and signed pair dial",
+ "note": "Start both linked phones on Connect with current figures and motion sensors reading. One right swipe opens Reflect. Use only these two peers. Compare reciprocal mine/theirs, differ count and line list in the two pair_dial logs while figures are stable; repeat if a live figure changes between taps. Each cast stays on its phone; inspect its six lines and marker in the screenshots, and confirm the other phone does not receive that cast. Forecast uses real history only and may correctly report none. The named rf11_repeat_20500 forecast and score proof is a PC test, never seeded on a phone.",
+ "steps": [
+  {
+   "name": "a22 turns right from Connect to Reflect",
+   "on": "a22",
+   "do": [
+    "swipe",
+    0.3,
+    0.43,
+    0.7,
+    0.43,
+    350
+   ]
+  },
+  {
+   "name": "a22 settles on Reflect",
+   "on": "a22",
+   "do": [
+    "wait",
+    1
+   ],
+   "shots": true
+  },
+  {
+   "name": "fold4 turns right from Connect to Reflect",
+   "on": "fold4",
+   "do": [
+    "swipe",
+    0.3,
+    0.43,
+    0.7,
+    0.43,
+    350
+   ]
+  },
+  {
+   "name": "fold4 settles on Reflect",
+   "on": "fold4",
+   "do": [
+    "wait",
+    1
+   ],
+   "shots": true
+  },
+  {
+   "name": "a22 casts from current motion noise",
+   "on": "a22",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_cast"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: cast (?:[0-9]|[1-5][0-9]|6[0-3]) lines=[01]{6}",
+     "within_s": 5
+    },
+    {
+     "on": "a22",
+     "regex": "hexy drawn: reflect figure (?:[0-9]|[1-5][0-9]|6[0-3])",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "a22 reads its local cast history marker",
+   "on": "a22",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_marker_cast"
+   ],
+   "shots": true
+  },
+  {
+   "name": "fold4 casts from current motion noise",
+   "on": "fold4",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_cast"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: cast (?:[0-9]|[1-5][0-9]|6[0-3]) lines=[01]{6}",
+     "within_s": 5
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy drawn: reflect figure (?:[0-9]|[1-5][0-9]|6[0-3])",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "fold4 reads its local cast history marker",
+   "on": "fold4",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_marker_cast"
+   ],
+   "shots": true
+  },
+  {
+   "name": "a22 reads the signed peer dial",
+   "on": "a22",
+   "do": [
+    "tap_hit_prefix",
+    "reflect",
+    "rf_pair_"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: pair_dial [a-f0-9]{8} mine=[0-9]+ theirs=[0-9]+ differ=[0-6] lines=(?:none|[1-6](?:,[1-6])*)",
+     "within_s": 5
+    },
+    {
+     "on": "a22",
+     "regex": "hexy drawn: bubble left .*lines differ:",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "a22 reads later today",
+   "on": "a22",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_today"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: forecast today (?:none|[0-9]+) history=[0-9]+",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "fold4 reads the signed peer dial",
+   "on": "fold4",
+   "do": [
+    "tap_hit_prefix",
+    "reflect",
+    "rf_pair_"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: pair_dial [a-f0-9]{8} mine=[0-9]+ theirs=[0-9]+ differ=[0-6] lines=(?:none|[1-6](?:,[1-6])*)",
+     "within_s": 5
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy drawn: bubble left .*lines differ:",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "fold4 reads later today",
+   "on": "fold4",
+   "do": [
+    "tap_hit",
+    "reflect",
+    "rf_today"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: forecast today (?:none|[0-9]+) history=[0-9]+",
+     "within_s": 5
+    }
+   ]
+  }
+ ]
+}

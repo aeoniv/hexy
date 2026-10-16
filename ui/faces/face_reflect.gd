@@ -8,6 +8,8 @@ const LIT: Color = Style.BRIGHT
 var scale_plate: float = 1.0
 var centre: Vector2 = Vector2.ZERO
 var _wheel_angles: Array = []
+var _drawn_cast: Variant = null
+var _drawn_pairs: String = ""
 
 
 static func matrix_point(figure: int) -> Vector2:
@@ -29,6 +31,10 @@ func hit_at(p: Vector2) -> Dictionary:
 	var handle_at: Vector2 = centre + Vector2(0, 170) * scale_plate
 	if Geometry.point_in_polygon(p, HexHandle.shape(handle_at, 26 * scale_plate, 26 * scale_plate)):
 		return {"do": "rf_cast"}
+	# The new cast remains readable when its wheel place equals another marker.
+	for h in hits:
+		if h.action.get("marker") == "cast" and p.distance_to(h.rect.get_center()) <= maxf(12 * scale_plate, Kit.touch_px() / 2.0):
+			return h.action
 	for h in hits:
 		if h.action.get("kind") == "marker" and p.distance_to(h.rect.get_center()) <= maxf(12 * scale_plate, Kit.touch_px() / 2.0):  # (ly1) 48 dp
 			return h.action
@@ -262,9 +268,42 @@ func build(v: Dictionary) -> void:
 		tag("marker")
 		items[-1]["marker"] = key
 		target(p, 2, {"do": "rf_read", "kind": "marker", "marker": key})
+	# Linked pair dials sit on the plate edge, outside the wheel's handles.
+	var pairs: Array = v.get("pair_dials", [])
+	var pair_mark: String = ""
+	for i in range(pairs.size()):
+		var d: Dictionary = pairs[i]
+		var at: Vector2 = point(174, -70 + i * 35)
+		circle(at, 11 * scale_plate, Kit.GOLD, false, px(0.8))
+		tag("pair_dial", i)
+		label(at, str(d.count), Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		tag("pair_count", d.count)
+		for j in range(6):
+			var a: Vector2 = at + Geometry.polar(8 * scale_plate, j * 60)
+			circle(a, scale_plate, Kit.GOLD if d.lines.has(j) else Color(BASE, 0.25), true)
+			tag("pair_line", j)
+		target(at, 12, {"do": "rf_pair", "id": d.id})
+		pair_mark += "%s:%d:%d;" % [d.id, d.a, d.b]
+	if pair_mark != _drawn_pairs and pair_mark != "":
+		for d: Dictionary in pairs:
+			print("hexy drawn: reflect pair %s differ=%d" % [d.id.substr(0, 8), d.count])
+	_drawn_pairs = pair_mark
+	# The inner arc is the six-hour forecast; a hollow mark means no reading.
+	var today: Dictionary = v.get("forecast_today", {})
+	var later: Vector2 = point(82, 180)
+	circle(later, 7 * scale_plate, Color(BASE, 0.5), today.get("figure") != null, px(0.8))
+	tag("forecast_today")
+	if today.get("figure") != null:
+		plate_arc(82, 150, 210, Kit.GOLD, 1.2, "today_arc")
+	if today.get("score") != null:
+		plate_arc(86, 150, 150 + 60 * float(today.score), LIT, 1.2, "today_score")
+	target(later, 7, {"do": "rf_today"})
 	var cast: Dictionary = v.get("cast", {})
 	var step: int = int(v.get("cast_step", 0))
 	if cast.get("figure") != null:
+		if _drawn_cast != cast:
+			print("hexy drawn: reflect figure %d" % int(cast.figure))
+		_drawn_cast = cast.duplicate(true)
 		for i in range(mini(6, step)):
 			plate_arc(36 + 2 * i, 20 + 17 * i, 65 + 17 * i, Style.BRIGHT, 1.6, "cast_arc",
 				0 if (int(cast.figure) >> i) & 1 else 4)

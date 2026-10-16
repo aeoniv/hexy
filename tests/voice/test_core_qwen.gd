@@ -90,13 +90,13 @@ func _test_ground() -> void:
 	var flip: Dictionary = {"line": 2, "to_yang": true,
 		"reason": "the breath line opened", "when": 5}
 	var text: String = qwen.ground(
-		IChing.describe(63, 1), IChing.describe(42, 2),
+		KingWen.describe(63, 1), KingWen.describe(42, 2),
 		"the room is still", "the breath is slow", flip)
 	check(text.contains("head figure 1"), "ground names the HEAD figure")
 	check(text.contains("body figure"), "ground names the BODY figure")
-	check(text.contains(IChing.name_of(63)), "ground names the head by name")
-	check(text.contains(IChing.name_of(42)), "ground names the body by name")
-	check(text.contains(IChing.pinyin(63)), "ground carries the head pinyin")
+	check(text.contains(KingWen.name(63)), "ground names the head by name")
+	check(text.contains(KingWen.name(42)), "ground names the body by name")
+	check(text.contains(KingWen.pinyin(63)), "ground carries the head pinyin")
 	check(text.contains("the room is still"), "ground echoes the machine sentence")
 	check(text.contains("the breath is slow"), "ground echoes the human sentence")
 	check(text.contains("the breath line opened"), "ground carries the flip reason")
@@ -111,19 +111,19 @@ func _test_ground() -> void:
 
 	# No line has turned yet: the prompt says so rather than inventing one.
 	var blank: String = qwen.ground(
-		IChing.describe(63, 1), IChing.describe(42, 2), "m", "h", {})
+		KingWen.describe(63, 1), KingWen.describe(42, 2), "m", "h", {})
 	check(blank.contains("no line has turned yet"), "an empty flip says so plainly")
 
 	# A flip with no reason is still named by its habit.
 	var bare: String = qwen.ground(
-		IChing.describe(63, 1), IChing.describe(42, 2), "m", "h",
+		KingWen.describe(63, 1), KingWen.describe(42, 2), "m", "h",
 		{"line": 4, "to_yang": false, "reason": "", "when": 9})
 	check(bare.contains("line 5 (Focus)"), "a reasonless flip is named by its habit")
 
 	# prompt_now reads BOTH figures out of the store.
 	store.set_last_flip({"line": 0, "to_yang": true, "reason": "body line lit", "when": 7})
 	var now_text: String = qwen.prompt_now("what is this moment?")
-	check(now_text.contains(IChing.name_of(63)) and now_text.contains(IChing.name_of(42)),
+	check(now_text.contains(KingWen.name(63)) and now_text.contains(KingWen.name(42)),
 		"prompt_now carries the head and the body")
 	check(now_text.contains("body line lit"), "prompt_now carries the last flip")
 
@@ -138,7 +138,7 @@ func _test_ground() -> void:
 	var needs: String = "[needs: motion fading · dawn unknown · nobody near]"
 	var knows: String = "[knows: wave 6/1]"
 	var full: String = qwen.ground(
-		IChing.describe(63, 1), IChing.describe(42, 2),
+		KingWen.describe(63, 1), KingWen.describe(42, 2),
 		"the room is still", "the breath is slow", flip,
 		"[state DA .82 OA .45 rest .14 | heading Thunder | phase dawn | startle 0]",
 		"", knows, needs, doors)
@@ -154,7 +154,7 @@ func _test_ground() -> void:
 	check(full.contains("motion_fading") == false and full.contains("it is fading"),
 		"a needs-tagged fewshot is picked for motion fading, its tag stripped")
 	var plain: String = qwen.ground(
-		IChing.describe(63, 1), IChing.describe(42, 2), "m", "h", flip)
+		KingWen.describe(63, 1), KingWen.describe(42, 2), "m", "h", flip)
 	check(not plain.contains("[doors") and not plain.contains("[needs"),
 		"empty doors/needs lines are omitted entirely")
 	check(CardPrompt.needs_from_line(needs) == ["motion_fading", "dawn_unknown", "nobody_near"],
@@ -174,8 +174,8 @@ func _test_ground() -> void:
 	check(CardPrompt.speech_of("6:15 the light dims. more.") == "6:15 the light dims.",
 		"speech_of keeps a clock-time sentence")
 
-	check(qwen.label(63) == IChing.name_of(63), "cached label matches KingWen")
-	check(qwen.label(63) == IChing.name_of(63), "cached label is stable on the second call")
+	check(qwen.label(63) == KingWen.name(63), "cached label matches KingWen")
+	check(qwen.label(63) == KingWen.name(63), "cached label is stable on the second call")
 	store.queue_free()
 	parts[1].queue_free()
 	qwen.queue_free()
@@ -300,7 +300,7 @@ func _test_receipts() -> void:
 		"prompt carries only the last two receipts")
 	check(p.contains("no installer here"), "a rejection picks the honest-rejection fewshot")
 	var flip: Dictionary = {"line": 2, "to_yang": true, "reason": "the breath line opened", "when": 5}
-	var full: String = qwen.ground(IChing.describe(63, 1), IChing.describe(42, 2),
+	var full: String = qwen.ground(KingWen.describe(63, 1), KingWen.describe(42, 2),
 		"the room is still", "the breath is slow", flip,
 		"[state DA .82 OA .45 rest .14 | heading Thunder | phase dawn | startle 0]", "",
 		"[knows: wave 6/1]", "[needs: motion fading · dawn unknown · nobody near]",

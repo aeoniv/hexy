@@ -204,14 +204,14 @@
   {
    "frozen": "tests/oracle_rig_smoke.gd",
    "tech": "q6",
-   "status": "ported",
-   "here": "tests/q6/test_oracle_rig_smoke.gd"
+   "status": "dropped",
+   "reason": "rf11: dead window oracle removed; live manifest maps tested in tests/brain/test_oracle_manifest_reader.gd; recorded-history forecasts tested in tests/integration/test_reflect_forecast.gd and signed peer dials in tests/integration/test_reflect_pair.gd"
   },
   {
    "frozen": "tests/oracle_sense_smoke.gd",
    "tech": "q6",
-   "status": "ported",
-   "here": "tests/q6/test_oracle_sense_smoke.gd"
+   "status": "dropped",
+   "reason": "rf11: dead window oracle removed; live manifest maps tested in tests/brain/test_oracle_manifest_reader.gd; recorded-history forecasts tested in tests/integration/test_reflect_forecast.gd and signed peer dials in tests/integration/test_reflect_pair.gd"
   },
   {
    "frozen": "tests/oracle_tendency_smoke.gd",

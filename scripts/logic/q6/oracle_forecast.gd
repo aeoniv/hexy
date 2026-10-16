@@ -40,7 +40,6 @@ extends RefCounted
 const DtwRulerScript := preload("res://scripts/logic/q6/dtw_ruler.gd")
 const TendencyScript := preload("res://scripts/logic/q6/oracle_tendency.gd")
 const CastScript := preload("res://scripts/logic/q6/cast.gd")
-const OracleRigScript := preload("res://scripts/logic/q6/oracle_rig.gd")
 
 const LINES: int = 6
 const HOURS: int = 24
@@ -60,7 +59,7 @@ const BEST: int = 3
 const OPEN_AT: float = 0.5
 ## What came is new above this surprise: the level the original's oracle wakes
 ## at (OracleRig.WAKE_SURPRISE).
-const NEW_ABOVE: float = OracleRigScript.WAKE_SURPRISE
+const NEW_ABOVE: float = 3.0
 ## The two horizons (interface.json oracle.horizons; D45). One table transition
 ## at each horizon's own gap (B8, AC-H11).
 const HORIZONS: Array[Dictionary] = [

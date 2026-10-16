@@ -1002,12 +1002,17 @@ static func _bare_code(s: String) -> bool:
 	return rx.search(s.strip_edges().trim_suffix(".")) != null
 
 
-func say(text: String, now_ms: int, sticky: bool = false) -> void:
+## Reflect readings are requested results and remain visible in their own face.
+func say_reflect(text: String, now_ms: int) -> void:
+	say(text, now_ms, false, true)
+
+
+func say(text: String, now_ms: int, sticky: bool = false, reflect: bool = false) -> void:
 	var said: String = plain(text.trim_prefix("Hexy · "))
 	if said != "" and _bare_code(said):
 		logged.append(text)  # (lv1, g553) a bare code ("Q6") is never chat text
 		return
-	if said != "" and silent(said):
+	if said != "" and not reflect and silent(said):
 		# (cl2, build 533) a refusal is silent in the log too ("company is lowest: cannot be
 		# sensed: ..." was still printed there): kept in `logged`, never printed, never said.
 		logged.append(text)
@@ -1023,7 +1028,7 @@ func say(text: String, now_ms: int, sticky: bool = false) -> void:
 		return
 	_last_said = text.trim_prefix("Hexy · ")
 	_line = "Hexy · " + _last_said
-	_append_drop({"kind": "line", "text": _last_said, "buttons": []}, now_ms)
+	_append_drop({"kind": "line", "text": _last_said, "buttons": [], "reflect": reflect}, now_ms)
 	_line_until_ms = now_ms + LINE_MS
 	_line_sticky = sticky
 	_line_full_until_ms = 0
@@ -1420,7 +1425,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		bubbles.append(_greeting.duplicate(true))
 	for d: Dictionary in stream_view(now_ms):
 		var own: bool = String(d.get("kind", "")) == "me"
-		if not own and not bool(d.get("them", false)) and silent(String(d.get("text", ""))):
+		if not own and not bool(d.get("them", false)) and not bool(d.get("reflect", false)) and silent(String(d.get("text", ""))):
 			continue  # (cl2) silence over refusal
 		var sub: Array = (d.get("sub", []) as Array).duplicate()
 		if String(d.get("status", "")) != "":

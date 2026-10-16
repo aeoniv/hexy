@@ -37,6 +37,7 @@ var _mine: Dictionary = {}        # t -> row
 var _met: Dictionary = {}         # hexy id -> {t -> row}
 var _forecasts: Array = []
 var _casts: Array = []
+var _growth: Variant = null
 
 
 func _init(p: String = DEFAULT_PATH, load_now: bool = true) -> void:
@@ -70,6 +71,7 @@ func record(levels: Variant, day: int, hour: int) -> bool:
 	var row: Array = row_of(levels, day, hour)
 	if row.is_empty():
 		return false
+	_growth = null
 	_mine[ForecastScript.hour_index(day, hour)] = row
 	ForecastScript.settle(_forecasts, mine(), met())
 	return save()
@@ -134,6 +136,7 @@ func take(value: Dictionary) -> bool:
 func add_forecast(f: Dictionary) -> bool:
 	if f.is_empty() or String(f.get("method", "")) == "cast":
 		return false
+	_growth = null
 	_forecasts.append(f.duplicate(true))
 	return save()
 
@@ -165,6 +168,7 @@ func save() -> bool:
 ## Loads the file. False when there is none or it cannot be read (the store
 ## is then empty). A row in it that is not a sample is left out.
 func load_file() -> bool:
+	_growth = null
 	_mine = {}
 	_met = {}
 	_forecasts = []
@@ -219,4 +223,49 @@ static func _sorted(h: Dictionary) -> Array:
 	var out: Array = []
 	for t: Variant in ts:
 		out.append((h[t] as Array).duplicate())
+	return out
+
+
+## Growth reads distinct recorded days and consecutive completed score weeks.
+## Missing weeks break the trend; casts never count as forecast evidence.
+func growth_evidence() -> Dictionary:
+	if _growth != null:
+		return _growth.duplicate()
+	_growth = _growth_evidence()
+	return _growth.duplicate()
+
+
+func _growth_evidence() -> Dictionary:
+	var days: Dictionary = {}
+	for row: Array in mine():
+		days[int(row[0])] = true
+	var out: Dictionary = {}
+	if days.is_empty():
+		return out
+	out["tendency_days"] = days.size()
+	var last_day: int = int(mine().back()[0])
+	var weeks: Dictionary = {}
+	for f: Dictionary in _forecasts:
+		if f.get("method") == "cast" or not f.has("came") or not f.has("surprise"):
+			continue
+		var week: int = int(f["for"]) / (24 * 7)
+		if week >= last_day / 7:
+			continue
+		var values: Array = weeks.get(week, [])
+		values.append(float(f.surprise))
+		weeks[week] = values
+	if weeks.is_empty():
+		return out
+	var means: Dictionary = {}
+	for week: int in weeks:
+		var sum: float = 0.0
+		for value: float in weeks[week]:
+			sum += value
+		means[week] = sum / weeks[week].size()
+	var w: int = last_day / 7 - 1
+	var falling: int = 0
+	while means.has(w) and means.has(w - 1) and means[w] < means[w - 1]:
+		falling += 1
+		w -= 1
+	out["surprise_falling_weeks"] = falling
 	return out

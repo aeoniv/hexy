@@ -53,8 +53,7 @@ extends RefCounted
 ## edges and finds the load graph with them acyclic, with no exception.
 ## (B6c) The last two loops closed the same two ways: FlySkillMemory is handed
 ## the IxMnn pointer as Q6Core is (and calls ffbrain_encode on it itself), and
-## the two pure maps of a channel manifest moved into q6 (OracleSense), which
-## brain loads, so q6 is handed nothing.
+## the two pure maps of a channel manifest belong to FlySkillMemory.
 ##
 ## PER INSTANCE (bound by whoever builds the instance; the ring binds none
 ## of these yet -- its Senses has no store and no bus; (s7) the six lines are

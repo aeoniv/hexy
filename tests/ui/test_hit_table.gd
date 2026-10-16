@@ -84,6 +84,24 @@ func _run() -> void:
 	var tk: Dictionary = Fakes.nothing()
 	tk["mesh"] = {"state": "on", "allow": false}
 	tk["peers"] = peers
+	# Reflect reads the signed figure already on the peer row, at both phone sizes.
+	tk["X"] = 2
+	tk["cast"] = {"from": 2, "figure": 22, "moving": 20, "made": 1}
+	m.update(tk, Clock.now_ms())
+	m.go(7, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		for wanted: String in ["rf_cast", "rf_today", "rf_pair_" + peer_id.substr(0, 8), "rf_marker_cast"]:
+			check(_handles().has(wanted), "Reflect %s publishes %s" % [str(phone), wanted])
+		_centres("Reflect act %s" % str(phone))
+	s.size = Vector2(412, 840)
+	m.go(5, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	tk.erase("cast")
 	var before: int = s._hit_hash
 	m.update(tk, Clock.now_ms())
 	s.refresh(Clock.now_ms())

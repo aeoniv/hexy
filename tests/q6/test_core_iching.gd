@@ -186,7 +186,7 @@ func _test_lattice() -> void:
 
 
 func _test_describe() -> void:
-	var d: Dictionary = IChing.describe(KingWen.bits_of(1), 1)
+	var d: Dictionary = KingWen.describe(KingWen.bits_of(1), 1)
 	check(int(d["number"]) == 1, "describe names hexagram 1")
 	check(String(d["pinyin"]) == "qian", "describe carries the pinyin")
 	check(String(d["glyph"]) == String.chr(0x4DC0), "describe carries the glyph")

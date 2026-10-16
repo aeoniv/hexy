@@ -33,6 +33,8 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/integration/test_reflect_pair.gd",
+	"res://tests/integration/test_reflect_forecast.gd",
 	"res://tests/integration/test_radar_truth.gd",
 	"res://tests/test_spine.gd",
 	"res://tests/integration/test_birth_city.gd",
@@ -283,8 +285,6 @@ const OWN: PackedStringArray = [
 	"res://tests/q6/test_dyad.gd",
 	"res://tests/q6/test_habits_q6.gd",
 	"res://tests/q6/test_huohoutu_dual_mandala.gd",
-	"res://tests/q6/test_oracle_rig_smoke.gd",
-	"res://tests/q6/test_oracle_sense_smoke.gd",
 	"res://tests/q6/test_oracle_tendency_smoke.gd",
 	"res://tests/q6/test_prior_stillness.gd",
 	"res://tests/q6/test_q6_cast_version.gd",
