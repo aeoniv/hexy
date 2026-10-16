@@ -76,9 +76,18 @@ func refresh_names() -> void:
 ## Learn owns the saved record; Share owns the one signed skill-name advert.
 func advert_saved(name: String) -> void:
 	refresh_names()
+	var peers: Array = []
 	for peer: Dictionary in mesh.peers():
 		if bool(peer.get("linked", false)) and bool(peer.get("direct", false)):
-			print("hexy proof: skill_advert %s %s sent" % [String(peer.get("id", "")).left(8), name])
+			peers.append(peer)
+	if peers.is_empty():
+		return
+	# Skills ride the signed figure payload. Send one now so Save does not wait
+	# for the next two-second presence heartbeat.
+	if not mesh.publish_skills():
+		return
+	for peer: Dictionary in peers:
+		print("hexy proof: skill_advert %s %s sent" % [String(peer.get("id", "")).left(8), name])
 
 
 ## Called by Connect's live peer reading when a new advertised skill name arrives.

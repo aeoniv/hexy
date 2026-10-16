@@ -204,7 +204,7 @@ func learn_record_save(name: String, id: String, wall_ms: int) -> Dictionary:
 		"step_seconds": seconds, "at_ms": wall_ms, "columns": taught.columns,
 	}
 	return {"ok": true, "reason": "saved %s: %d steps (%s)" % [rec.name, steps.size(), ", ".join(PackedStringArray(senses))],
-		"record": rec}
+		"record": rec, "draft_samples": rows.size()}
 
 
 ## The journal kept the record: the draft is done.

@@ -1477,7 +1477,11 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
-	return {"open": chat_open, "typing": answering(), "bubbles": bubbles, "asking_birth": birth_ask.active()}
+	var learn_card: Dictionary = card_view() if state == 4 else {}
+	var learn_field_active: bool = state == 4 and bool(learn_card.get("visible", false)) \
+		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
+	return {"open": chat_open, "typing": answering(), "bubbles": bubbles,
+		"asking_birth": birth_ask.active(), "learn_field_active": learn_field_active}
 
 
 ## (ch2) A chip touched: a card's answer goes the card's way (drop_pressed);

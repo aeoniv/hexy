@@ -1025,10 +1025,11 @@ func _learn_record_save(name: String) -> Dictionary:
 		"addon": "+".join(PackedStringArray(rec.senses)), "source": "skill:" + String(rec.name),
 		"line": 1, "need": "reward", "act": "learned:" + String(rec.name), "skill_id": String(rec.id),
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null}}, _now_ms)
-	print("hexy proof: learn_save %s samples=%d" % [String(rec.name), int(rec.get("samples", 0))])
+	print("hexy proof: learn_save %s samples=%d" % [String(rec.name), int(r.get("draft_samples", 0))])
 	if skill_exchange != null:
 		skill_exchange.advert_saved(String(rec.name))
-	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned}
+	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned,
+		"draft_samples": int(r.get("draft_samples", 0))}
 
 
 func _teach_practice_start(name: String) -> Dictionary:
