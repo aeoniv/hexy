@@ -411,6 +411,7 @@ func request_clock(who: String) -> bool:
 const RoomClockScript := preload("res://scripts/logic/mesh/room_clock.gd")
 var room_clock = RoomClockScript.new(true)
 var _clock_session: int = -1
+var _room_clock_proof_next: int = -1
 var _gathering: Dictionary = {}
 var _gathering_events: Array = []
 
@@ -432,6 +433,7 @@ func room_clock_tick() -> void:
 		return
 	if _clock_session != fabric.epoch:
 		_clock_session = fabric.epoch
+		_room_clock_proof_next = -1
 		room_clock.reset(fabric_id())
 		_gathering.clear()
 		_gathering_events.clear()
@@ -448,6 +450,15 @@ func room_clock_tick() -> void:
 	room_clock.prune(fabric.direct_ids(), now)
 	# Time uses the current clique, never the gathering's link-loss grace.
 	room_clock.discipline(Room.members(nodes, edges, fabric_id()), now)
+	if OS.is_debug_build() and OS.get_name() == "Android" and not fabric.direct_ids().is_empty() \
+			and (_room_clock_proof_next < 0 or now >= _room_clock_proof_next):
+		_room_clock_proof_next = now + 2000
+		var state: Dictionary = room_clock.status(now)
+		var epoch8: String = "none" if String(state.epoch) == "" else String(state.epoch).substr(0, 8)
+		var err: String = "none" if state.err_ms == null else "%.1f" % float(state.err_ms)
+		var gap: String = "none" if state.gap_ms == null else "%.1f" % float(state.gap_ms)
+		print("hexy proof: room_clock ready=%s members=%d epoch=%s why=%s err=%s gap=%s" % [
+			str(state.ready), int(state.members), epoch8, String(state.why), err, gap])
 	var stamp: Dictionary = room_clock.beacon(now, fabric.direct_ids())
 	if not stamp.is_empty():
 		fabric.emit_event(HexyMsgScript.KIND_ROOM_CLOCK, {"chirp": stamp}, 1)
