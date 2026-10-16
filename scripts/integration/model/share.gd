@@ -15,6 +15,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## A value the tick does not hold stays null here and is drawn absent; nothing is drawn as paid or received that the wallet does not hold.
 
 const Connect = preload("res://scripts/integration/model/connect.gd")
+const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 
 const NO_SEND: String = "nothing to send — no link yet"
 const META: String = "face_l3_06"
@@ -34,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume"]
 ## The card kinds whose accept / dismiss this face answers: "keep" (an offer
 ## that came in) and "offer" (06's own Send / Keep).
 const CARDS: PackedStringArray = ["keep", "offer"]
@@ -204,6 +205,20 @@ static func _put(m: Object, key: String, value: Variant) -> void:
 	m.set_meta(META, d)
 
 
+## The song door opens the phone picker before the phone holds a song file.
+static func _door_reason(m: Object, act: String, linked: bool) -> String:
+	if act != Spine.DOOR_SONG:
+		return Connect.together_reason(m, act, linked)
+	if Connect.together(m).is_empty():
+		return Connect.NOT_BUILT
+	if not linked:
+		return "not linked yet"
+	var room: Variant = m.tick.get("room_time")
+	if not (room is Dictionary) or (room as Dictionary).get("ready") != true:
+		return ActSession.REASON_CLOCK
+	return ""
+
+
 ## 06 share. Keys the older drawing read stay (kind, absent, line, button, jump, why, record, records,
 ## peers, to, events, incoming, mesh_on, mesh_why); the new drawing adds: wallet, coins, web, kinds, nodes,
 ## chosen, transfers, skill_exchange. Nothing in it is a default: a wallet that is not readable is null.
@@ -237,7 +252,7 @@ static func view(m: Object) -> Dictionary:
 	var acts: Array = []
 	for key: String in Spine.DOOR_KEYS:
 		if String(Spine.DOORS[key]["face"]) == "share":
-			var why: String = Connect.together_reason(m, key, selected_linked)
+			var why: String = _door_reason(m, key, selected_linked)
 			if key == Spine.DOOR_PAY:
 				why = "choose a linked Hexy" if not selected_linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
 			acts.append({"name": key, "why": why})
@@ -246,6 +261,12 @@ static func view(m: Object) -> Dictionary:
 	var rhythm: bool = Connect.together(m).get("kind") == Spine.DOOR_RHYTHM
 	out["rhythm_count"] = Connect.together(m).get("count") if rhythm else null
 	out["rhythm_buzz"] = bool(Connect.together(m).get("buzz", false)) if rhythm else false
+	out["song_state"] = String(Connect.together(m).get("song_state", "")) if Connect.together(m).get("kind") == Spine.DOOR_SONG else ""
+	out["song_progress"] = float(Connect.together(m).get("song_progress", 0.0))
+	var song_by: Variant = Connect.together(m).get("by")
+	out["song_starter"] = song_by is String and String(song_by) == Connect.my_id(m)
+	var song_why: Variant = Connect.together(m).get("why")
+	out["song_notice"] = String(song_why) if song_why != null else ""
 	# The board: my figure and where its moving lines take it (the tick's judgement).
 	out["figure"] = int(m.tick["X"]) if m.tick.get("X") is int else null
 	out["becoming"] = int(m.tick["becoming"]) if m.tick.get("becoming") is int else null
@@ -302,7 +323,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var act: String = String(a.get("act", ""))
 			var selected: String = String(_state(m).get("peer", ""))
 			var linked: bool = nodes(m.tick.get("peers")).any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
-			var why: String = Connect.together_reason(m, act, linked)
+			var why: String = _door_reason(m, act, linked)
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)
 				why = "choose a linked Hexy" if not linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if (v.pay_skills as Array).is_empty() else ""
@@ -312,7 +333,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				_put(m, "pay_picker", true)
 				m.folded.erase(6)
 			else:
-				m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
+				if act == Spine.DOOR_SONG:
+					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
+				else:
+					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
 		"pay_skill":
 			var index: int = int(a.get("i", -1))
 			var skills: Array = view(m).get("pay_skills", [])
@@ -321,8 +345,12 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m._do_reason("skill_request", {"peer": String(_state(m).get("peer", "")), "name": String(skills[index])}, now_ms)
 		"join_offer":
 			var offer: Variant = Connect.together(m).get("offer")
-			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) == Spine.DOOR_RHYTHM:
+			if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]:
 				m._do(Spine.ACT_ACT_JOIN, {"by": String(offer["by"])}, "", now_ms)
+		"song_pause":
+			m._do_reason(Spine.ACT_SONG_PAUSE, {}, now_ms)
+		"song_resume":
+			m._do_reason(Spine.ACT_SONG_RESUME, {}, now_ms)
 		"pick":
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))

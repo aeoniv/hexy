@@ -1,0 +1,53 @@
+{
+  "name": "Share a phone music file between A22 and Fold",
+  "note": "Both phones start at home and linked. The coordinator pushes a real playable 3-5 MB MP3 of at least 15 seconds to A22 user://proof_song.mp3. Wait for full transfer and both decoded-ready acknowledgements before the fresh room instant. After the live proof, run python -I phone_proofs/check_song.py <proof-folder> to pair each act and generation from a22.full.log and fold4.full.log, check the 50 ms pair difference, and report transfer rate.",
+  "steps": [
+    {"name": "a22 turns toward Share", "on": "a22", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "a22 reaches Reflect", "on": "a22", "do": ["wait", 1]},
+    {"name": "a22 turns to Share", "on": "a22", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "fold turns toward Share", "on": "fold4", "do": ["swipe", 0.70, 0.43, 0.30, 0.43, 350]},
+    {"name": "fold reaches Reflect", "on": "fold4", "do": ["wait", 1]},
+    {"name": "fold turns to Share", "on": "fold4", "do": ["swipe", 0.30, 0.43, 0.70, 0.43, 350], "shots": true},
+    {"name": "the pair clock settles", "on": "a22", "do": ["wait", 5]},
+    {"name": "a22 picks the linked Fold", "on": "a22", "do": ["tap_hit_prefix", "share", "to_"], "shots": true},
+    {"name": "a22 touches song", "on": "a22", "do": ["tap_hit", "share", "door_song"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: song_offer [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: song_offer [a-f0-9]{8} heard", "within_s": 5}
+      ]},
+    {"name": "Fold joins the song", "on": "fold4", "do": ["tap_hit", "share", "join_offer"], "shots": true,
+      "expect": [
+        {"on": "fold4", "regex": "hexy proof: song_join [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: song_join [a-f0-9]{8} heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: song_track [a-f0-9]{8} bytes=[0-9]+ ms=[0-9]+ sent", "within_s": 180},
+        {"on": "fold4", "regex": "hexy proof: song_track [a-f0-9]{8} bytes=[0-9]+ ms=[0-9]+ done", "within_s": 180},
+        {"on": "a22", "regex": "hexy proof: song_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 180},
+        {"on": "fold4", "regex": "hexy proof: song_start [a-f0-9]{8} at=[0-9]+ members=2", "within_s": 180},
+        {"on": "a22", "regex": "hexy drawn: song countdown", "within_s": 180},
+        {"on": "fold4", "regex": "hexy drawn: song (receiving|countdown)", "within_s": 180}
+      ]},
+    {"name": "both phones play", "on": "a22", "do": ["wait", 6], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: song_play [a-f0-9]{8} at=[0-9]+ gen=0 pos_ms=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 7},
+        {"on": "fold4", "regex": "hexy proof: song_play [a-f0-9]{8} at=[0-9]+ gen=0 pos_ms=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 7},
+        {"on": "a22", "regex": "hexy drawn: song playing", "within_s": 7},
+        {"on": "fold4", "regex": "hexy drawn: song playing", "within_s": 7}
+      ]},
+    {"name": "a22 pauses both", "on": "a22", "do": ["tap_hit", "share", "song_pause"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: song_pause [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: song_pause [a-f0-9]{8} heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy drawn: song paused", "within_s": 5},
+        {"on": "fold4", "regex": "hexy drawn: song paused", "within_s": 5}
+      ]},
+    {"name": "a22 resumes both", "on": "a22", "do": ["tap_hit", "share", "song_resume"], "shots": true,
+      "expect": [
+        {"on": "a22", "regex": "hexy proof: song_resume [a-f0-9]{8} sent", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: song_resume [a-f0-9]{8} heard", "within_s": 5},
+        {"on": "a22", "regex": "hexy proof: song_play [a-f0-9]{8} at=[0-9]+ gen=2 pos_ms=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 5},
+        {"on": "fold4", "regex": "hexy proof: song_play [a-f0-9]{8} at=[0-9]+ gen=2 pos_ms=[0-9]+ err_ms=-?(?:[0-9]|[1-4][0-9]|50)$", "within_s": 5},
+        {"on": "a22", "regex": "hexy drawn: song playing", "within_s": 5},
+        {"on": "fold4", "regex": "hexy drawn: song playing", "within_s": 5}
+      ]}
+  ]
+}

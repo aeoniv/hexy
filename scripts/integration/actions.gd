@@ -534,11 +534,19 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "the ring is gone"}
 	match id:
 		"act_start":
-			return r.together.start(String(args.get("kind", "")), args.get("args", {}) if args.get("args") is Dictionary else {})
+			var kind: String = String(args.get("kind", ""))
+			var act_args: Dictionary = args.get("args", {}) if args.get("args") is Dictionary else {}
+			if kind == Spine.DOOR_SONG:
+				return r.together.pick_song(String(act_args.get("peer", "")))
+			return r.together.start(kind, act_args)
 		"act_join":
 			return r.together.join(String(args.get("by", "")))
 		"act_leave":
 			return r.together.leave()
+		"song_pause":
+			return r.together.song_transport(false)
+		"song_resume":
+			return r.together.song_transport(true)
 	return r.together.stop()
 
 ## The act's journal entry, through the one completion route (it feeds nothing).
@@ -583,10 +591,7 @@ func together_steps(from_ms: float, to_ms: float) -> Array:
 				out.append(at)
 	return out
 
-## Where this phone's own songs are (the song's file; no picker for a user file
-## exists in the port, nothing is downloaded): the holder reads the first mp3, ogg
-## or wav in it (together.gd song_seam). The act's args {track: sha256} are the
-## holder's own, made at the start from that file.
+## The phone's private songs folder, filled by the system document picker.
 func together_songs_dir() -> String:
 	return preload("res://scripts/logic/journal/song_store.gd").DIR
 
@@ -2130,7 +2135,7 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		"match_tap":
 			return _match_tap(String(args.get("peer", "")))
 		# (ws) acts together: one tap each, a thin call into the holder (together.gd).
-		"act_start", "act_join", "act_leave", "act_stop":
+		"act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume":
 			return _together_act(id, args)
 		"share_send":
 			return _share_send(String(args.get("record", "")), String(args.get("peer", "")))

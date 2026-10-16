@@ -127,24 +127,72 @@ func pick_audio() -> bool:
 
 func _picked(path: String, name: String, size_bytes: int) -> void:
 	close()
-	var expected: String = ProjectSettings.globalize_path(directory.path_join(name)).simplify_path()
-	if not accepts(name) or path.replace("\\", "/").simplify_path() != expected.replace("\\", "/"):
-		_failed("picked audio is outside the songs folder")
+	# IxCap closes its copy in the app's private files/songs directory. Godot's
+	# user:// directory can be elsewhere, so bring the verified file into it.
+	var expected: String = ProjectSettings.globalize_path(directory.path_join(name)).replace("\\", "/").simplify_path()
+	var local: bool = path.replace("\\", "/").simplify_path() == expected
+	if not accepts(name) or (not local and not path.replace("\\", "/").ends_with("/files/songs/" + name)):
+		_failed("picked audio is outside the phone's songs folder")
 		return
-	var row: Dictionary = _metadata(name)
-	if row.is_empty() or int(row.get("size_bytes", 0)) != size_bytes:
+	var source := FileAccess.open(path, FileAccess.READ)
+	if source == null or source.get_length() != size_bytes:
+		if source != null:
+			source.close()
 		_failed("picked audio has an invalid size")
 		return
-	var stream: AudioStream = load_track(name)
-	if stream == null:
-		# A copied document with an unsupported codec must not block the next song.
-		DirAccess.remove_absolute(directory.path_join(name))
-		_failed(last_error)
+	source.close()
+	var row: Dictionary = _metadata(name) if local else import_path(path, name)
+	if local and not row.is_empty():
+		var stream: AudioStream = load_track(name)
+		if stream == null:
+			DirAccess.remove_absolute(directory.path_join(name))
+			row = {}
+		else:
+			row["duration"] = stream.get_length()
+	if row.is_empty():
+		_failed(last_error if last_error != "" else "picked audio has an invalid size")
 		return
-	row["duration"] = stream.get_length()
 	last_error = ""
 	print("song_picked name=%s size_bytes=%d" % [name, size_bytes])
 	track_arrived.emit(row)
+
+
+## Import a closed file, including the debug proof file, only after decoding it.
+func import_path(path: String, name: String) -> Dictionary:
+	last_error = ""
+	if not accepts(name):
+		last_error = "choose an MP3, Ogg Vorbis or WAV file"
+		return {}
+	var source := FileAccess.open(path, FileAccess.READ)
+	if source == null:
+		last_error = "cannot read the chosen audio"
+		return {}
+	last_error = refusal(name, source.get_length())
+	var bytes := source.get_buffer(source.get_length()) if last_error == "" else PackedByteArray()
+	source.close()
+	if last_error != "":
+		return {}
+	var stream: AudioStream = stream_of(name, bytes)
+	if stream == null:
+		last_error = "this phone cannot play " + name
+		return {}
+	if DirAccess.make_dir_recursive_absolute(directory) != OK:
+		last_error = "cannot create the songs folder"
+		return {}
+	var target: String = directory.path_join(name)
+	var suffix: int = 2
+	while FileAccess.file_exists(target):
+		target = directory.path_join("%s (%d).%s" % [name.get_basename(), suffix, name.get_extension()])
+		suffix += 1
+	var saved := FileAccess.open(target, FileAccess.WRITE)
+	if saved == null:
+		last_error = "cannot save the chosen audio"
+		return {}
+	saved.store_buffer(bytes)
+	saved.close()
+	var row: Dictionary = _metadata(target.get_file())
+	row["duration"] = stream.get_length()
+	return row
 
 
 func _failed(reason: String) -> void:

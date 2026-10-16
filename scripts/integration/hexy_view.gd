@@ -566,6 +566,13 @@ func _process(_delta: float) -> void:
 				(together_view as Dictionary)["buzz"] = true
 				if int(model.state) == 6:
 					screen.call("refresh", ring.clock_ms())
+		elif together_view is Dictionary and String((together_view as Dictionary).get("kind", "")) == Spine.DOOR_SONG:
+			var before: String = String((together_view as Dictionary).get("song_state", ""))
+			var after: String = ring.together.pulse_song()
+			if after != before:
+				(together_view as Dictionary)["song_state"] = after
+				if int(model.state) == 6:
+					screen.call("refresh", ring.clock_ms())
 
 
 ## (cu1) A payload the mesh kept off screen, handed over as it would have

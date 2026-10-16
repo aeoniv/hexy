@@ -188,6 +188,36 @@ func _run() -> void:
 		_centres("Share %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
+	var rhythm_together: Variant = tk.get("together")
+	var before_nodes: Variant = tk.get("nodes")
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		tk["together"] = {"phase": "running", "kind": "song", "by": "self", "song_state": "playing",
+			"count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
+		tk["nodes"] = [{"id": "self", "me": true}]
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("door_song") and _handles().has("song_pause"),
+			"Share song door and pause handle at %s" % str(phone))
+		_centres("song playing %s" % str(phone))
+		tk["together"]["song_state"] = "paused"
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("song_resume"), "Share song resume handle at %s" % str(phone))
+		_centres("song paused %s" % str(phone))
+		tk["together"]["offer"] = {"by": peer_id, "kind": "song", "act": "a2", "at": 105000}
+		m.update(tk, Clock.now_ms())
+		s.refresh(Clock.now_ms())
+		check(_handles().has("join_offer"), "Share song join handle at %s" % str(phone))
+		_centres("song offer %s" % str(phone))
+	tk["together"] = rhythm_together
+	if before_nodes == null:
+		tk.erase("nodes")
+	else:
+		tk["nodes"] = before_nodes
+	m.update(tk, Clock.now_ms())
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
 	m.go(4, Clock.now_ms())
 	clock.advance_ms(1000)
 	s.animate(Clock.now_ms())

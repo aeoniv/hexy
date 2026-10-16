@@ -48,6 +48,25 @@ func playing() -> bool:
 	return _node != null and is_instance_valid(_node) and _node.playing
 
 
+## Estimated heard position, after a mix of this play. Godot's playback cursor
+## can include MP3 resampler prefill, so this measures the engine's output
+## timeline estimate, not a microphone reading of sound at the speaker.
+func heard_position_ms(started_us: int) -> Variant:
+	if _node == null or not is_instance_valid(_node) or not _node.playing:
+		return null
+	var latency: float = AudioServer.get_output_latency()
+	var since_mix: float = AudioServer.get_time_since_last_mix()
+	if not is_finite(latency) or latency <= 0.0 or not is_finite(since_mix) or since_mix < 0.0:
+		return null
+	## The last mix clock must have reset after play_from returned.
+	if float(Time.get_ticks_usec() - started_us) <= since_mix * 1000000.0:
+		return null
+	var playback_ms: float = _node.get_playback_position() * 1000.0
+	if not is_finite(playback_ms) or playback_ms <= 0.0:
+		return null
+	return playback_ms + since_mix * 1000.0 - latency * 1000.0
+
+
 ## The deck's rate (1.0 plus the bend), applied as the player's pitch.
 func set_pitch(rate: float) -> void:
 	if _ensure():

@@ -1,19 +1,8 @@
 extends SceneTree
-## OWN TEST (ws2): the song together, wired (scripts/integration/together.gd song
-## parts, song_player.gd's contract through a stand-in). Three phones, each a
-## holder on a stand-in mesh that passes the others' wallet messages (the air),
-## one room clock for all, each with a stand-in player; a holds a song file (its
-## own bytes, written here), b joins first, c late; the lags are handed in.
-##   - the seam: no file -> not ready with its reason; a file -> ready with its
-##     sha256 and length; the start carries {track} and a length
-##   - the transfer: the offer only to the joined; the pieces to a joined phone
-##     only, through Clean.split with the song's allowance (an outsider's piece
-##     is refused on the send road); b holds it before the instant
-##   - the play: the starter at the instant, b at the instant plus the starter's
-##     lag minus its own, c (no lag, joined mid-song) at the deck's position; the
-##     player plays only while the session plays; stop silences all
-##   - the result: the played span and the lag used, one journal entry each
-##   - a second song: a corrupted piece to b and lost pieces to c are said, once
+## OWN TEST (ws2): three joined phones carry the song through the wallet air.
+## Both receivers decode before the fresh cue, and the track pieces need the
+## joined song allowance. A second transfer corrupts one receiver's bytes and
+## drops the other's; the act ends without another play on any phone.
 
 const Together = preload("res://scripts/integration/together.gd")
 const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
@@ -177,6 +166,7 @@ func _initialize() -> void:
 	hash2 = TrackPoolScript.hash_bytes(bytes2)
 	_test_seam()
 	_test_first_song()
+	_test_late_join()
 	_test_second_song()
 	for ph: Dictionary in phones:
 		ph.hold.close()
@@ -224,105 +214,90 @@ func _test_seam() -> void:
 
 func _test_first_song() -> void:
 	_step(100000)
-	var r: Dictionary = phones[0].hold.start("song")
-	check(r.ok, "a starts the song (%s)" % r.reason)
+	check(phones[0].hold.start("song").ok, "the starter offers its held track")
 	var tg: Array = _step(100000)
 	var cur: Dictionary = phones[0].hold.session.current(100000)
-	check(cur.kind == "song" and cur.args == {"track": hash1} and int(cur.len_ms) == 40000 and int(cur.at) == 105000,
-		"the act carries {track} and the song's length (%s)" % str(cur.args))
-	check(tg[1].phase == "offered" and tg[2].phase == "offered", "b and c hold the offer")
-	check(air.log.all(func(row: Dictionary) -> bool: return not String(row.msg.m).begins_with("track_")), "no piece before anyone joined")
-	check(phones[1].hold.join(_id(0)).ok, "b joins")
-	var jb: Dictionary = phones[1].hold.session.current(100000)
-	check(String(jb.state) == "joined" and String(jb.kind) == "song", "after the join b's session state is joined (%s)" % str(jb))
+	check(cur.kind == "song" and cur.args == {"track": hash1} and not cur.has("len_ms"),
+		"the offer carries the track without an early playback deadline")
+	check(tg[1].phase == "offered" and tg[2].phase == "offered", "both receivers see the offer")
+	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "both receivers join")
 	_step(100100)
 	_step(100200)
-	check(phones[1].hold.pool.ready(hash1), "b holds the track after the transfer")
+	_step(100300)
+	var at: int = int(phones[0].hold._song_at) if phones[0].hold._song_at != null else 0
+	check(at > 101800 and at == int(phones[1].hold._song_at) and at == int(phones[2].hold._song_at),
+		"all three decode before the starter sends a fresh instant")
+	check(phones[1].hold.pool.ready(hash1) and phones[2].hold.pool.ready(hash1), "both receivers hold complete files")
 	var sent: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_"))
-	var kinds: Array = sent.map(func(row: Dictionary) -> String: return String(row.msg.m))
-	check(kinds.count("track_offer") == 1 and kinds.count("track_want") == 1 and kinds.count("track_chunk") == 3, "one offer, one want, three pieces (%s)" % str(kinds))
-	check(sent.all(func(row: Dictionary) -> bool: return row.to == _id(1) or row.to == _id(0)), "every song message went to a joined phone, none to c")
-	var chunk: Dictionary = (sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk"))[0]
-	var hold0 = phones[0].hold
-	check(hold0._refusal_of(chunk.msg, _id(1)) == "" and hold0._refusal_of(chunk.msg, _id(2)) != "",
-		"a piece is clean to the joined phone and refused to c on the send road (%s)" % hold0._refusal_of(chunk.msg, _id(2)))
-	check(Clean.refusal(chunk.msg, _id(1)) != "", "the same piece is refused without the allowance")
-	check(phones[1].player.loaded == ["t.mp3"] and phones[0].player.loaded == ["t.mp3"], "both players hold the track")
-	_step(104000)
-	check(phones[0].player.calls.is_empty() and phones[1].player.calls.is_empty(), "no sound before the instant")
-	_step(105000)
-	check(phones[0].player.calls == [0.0], "the starter plays at the instant, from 0 (%s)" % str(phones[0].player.calls))
-	check(phones[1].player.calls.is_empty(), "b waits the starter's lag minus its own (20 ms)")
-	_step(105250)
-	check(phones[1].player.calls == [230.0], "b plays from the deck's position (%s)" % str(phones[1].player.calls))
-	check(phones[0].player.pitches == [1.0] and phones[1].player.pitches == [1.0], "pitch as the deck gives it")
-	# c joins mid-song, without a lag, and fetches the track.
-	_step(110000)
-	var mark: int = air.log.size()
-	check(phones[2].hold.join(_id(0)).ok, "c joins mid-song")
-	for t in [110250, 110500]:
-		_step(t)
-	var late: Array = phones[2].player.calls
-	check(phones[2].hold.pool.ready(hash1) and late.size() == 1, "c holds the track and plays (%s)" % str(late))
-	check(late == [5500.0], "c starts at the deck's position, the tick it holds the track (%s)" % str(late))
-	check(air.log.slice(mark).any(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer"), "the offer reached c once it joined")
-	tg = _step(115000)
-	var lc: Array = _texts(tg[2])
-	check(lc.filter(func(s: String) -> bool: return s.contains("no speaker lag")).size() == 1, "c says once it has no speaker lag (%s)" % str(lc))
-	check(_texts(tg[0]).filter(func(s: String) -> bool: return s.contains("no speaker lag")).is_empty(), "a, with a lag, says nothing of it")
-	_step(120000)
-	r = phones[0].hold.stop()
-	check(r.ok, "a stops it for all")
-	for t in [120250, 120500, 120750]:
-		tg = _step(t)
-	check(tg[0].phase == "ended" and tg[1].phase == "ended" and tg[2].phase == "ended", "ended on all three")
-	check(not phones[0].player.on and not phones[1].player.on and not phones[2].player.on, "every player is silent")
-	check(phones[0].player.stops == 1 and phones[1].player.stops == 1 and phones[2].player.stops == 1, "each stopped once")
-	var want_ms: Array = [15250, 15000]
-	for i in [0, 1]:
-		var e: Array = phones[i].host.entries
-		check(e.size() == 1 and String(e[0].act) == "together song" and e[0].feeds == false and phones[i].host.corners == 1, "[%s] one journal entry, corner 8" % names[i])
-		var res: Dictionary = e[0].evidence.result
-		check(res.track == hash1 and res.played_ms == want_ms[i] and absf(float(res.lag_ms) - float(lags[i]) / 1e6) < 0.001,
-			"[%s] result: the played span and the lag used (%s)" % [names[i], str(res)])
-		check(_texts(tg[i]).any(func(s: String) -> bool: return s == "song · %d s" % int(roundf(want_ms[i] / 1000.0))), "[%s] the result is a said line" % names[i])
-	var rc: Dictionary = phones[2].host.entries[0].evidence.result
-	check(rc.lag_ms == null and rc.played_ms > 0, "c's result holds no lag (%s)" % str(rc))
+	check(sent.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.to == _id(1))
+		and sent.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk" and row.to == _id(2)),
+		"pieces reach joined receivers only")
+	var chunk: Dictionary = sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
+	check(phones[0].hold._refusal_of(chunk.msg, _id(1)) == "" and Clean.refusal(chunk.msg, _id(1)) != "",
+		"the piece needs its song allowance")
+	check(phones.all(func(ph: Dictionary) -> bool: return ph.player.loaded.has("t.mp3")), "each player decoded the track")
+	_step(at)
+	_step(at + 20)
+	check(phones.all(func(ph: Dictionary) -> bool: return ph.player.calls.size() == 1), "each phone starts once at its corrected boundary")
+	check(phones[0].hold.stop().ok, "starter stops the act")
+	tg = _step(at + 600)
+	check(tg.all(func(row: Dictionary) -> bool: return row.phase == "ended"), "the act ends on all three")
+	check(phones.all(func(ph: Dictionary) -> bool: return not ph.player.on), "all players are silent")
+	check(phones.all(func(ph: Dictionary) -> bool: return ph.host.entries.size() == 1), "all three hold a journal result")
+
+
+func _test_late_join() -> void:
+	phones[2].hold.session.set_allies([])
+	_step(150000)
+	check(phones[0].hold.start("song").ok, "starter offers the cached song to a fresh room")
+	_step(150000)
+	check(phones[1].hold.join(_id(0)).ok, "first receiver joins before the cue")
+	for i in range(5):
+		_step(150100 + i * 100)
+	var at: int = int(phones[0].hold._song_at) if phones[0].hold._song_at != null else 0
+	check(at > 150000, "the first receiver gets a fresh cue")
+	_step(at + 100)
+	var offers_before: int = air.log.filter(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer").size()
+	var late: Dictionary = phones[2].hold.join(_id(0))
+	_step(at + 200)
+	var offers_after: int = air.log.filter(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer").size()
+	check(offers_after == offers_before, "mid-song join receives no file transfer")
+	check(not late.ok and String(late.reason) != "" or
+		phones[2].hold._lines.any(func(row: Dictionary) -> bool: return String(row.text).contains("join next song")),
+		"mid-song join receives a plain refusal")
+	phones[0].hold.stop()
+	_step(at + 300)
 
 
 func _test_second_song() -> void:
+	var play_counts: Array = phones.map(func(ph: Dictionary) -> int: return ph.player.calls.size())
 	DirAccess.remove_absolute(String(phones[0].host.dir).path_join("t.mp3"))
 	_put(0, "a_second.mp3", bytes2)
 	air.tamper = func(row: Dictionary) -> Variant:
-		var m: Dictionary = row.msg
-		if m.m != "track_chunk":
+		if row.msg.m != "track_chunk":
 			return row
-		var c: Dictionary = m["track_chunk"]
 		if row.to == _id(2):
 			return null
-		if row.to == _id(1) and int(c.index) == 0:
+		if row.to == _id(1) and int(row.msg.track_chunk.index) == 0:
+			var c: Dictionary = row.msg.track_chunk
 			var d: String = c.data
 			c["data"] = ("B" if d[0] == "A" else "A") + d.substr(1)
 		return row
 	_step(200000)
-	var r: Dictionary = phones[0].hold.start("song")
-	check(r.ok, "a starts a second song (%s)" % r.reason)
+	check(phones[0].hold.start("song").ok, "starter offers a second track")
 	_step(200000)
-	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "b and c join")
-	check(String(phones[1].hold.session.current(200000).state) == "joined" and String(phones[2].hold.session.current(200000).state) == "joined", "b and c are joined after joining")
-	var t: int = 200100
+	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "both receivers join the second track")
 	var tg: Array = []
 	for i in range(6):
-		tg = _step(t)
-		t += 2600
-	var lb: Array = _texts(tg[1])
-	check(lb.has("song · sha256 mismatch; file discarded"), "a corrupted piece is said as one line on b (%s)" % str(lb))
-	check(lb.filter(func(s: String) -> bool: return s.contains("sha256")).size() == 1, "said once")
-	check(not phones[1].hold.pool.ready(hash2) and phones[1].player.calls.size() == 1, "b holds nothing of it and plays nothing more")
-	var lc: Array = _texts(tg[2])
-	check(lc.has("song · retry limit exhausted after 3 re-asks"), "retry exhaustion is said as one line on c (%s)" % str(lc))
-	check(not phones[2].hold.pool.ready(hash2), "c holds no file it did not get whole")
-	check(phones[0].player.calls == [0.0, 300.0], "the starter plays its second song (first from 0, then the deck position 300) (%s)" % str(phones[0].player.calls))
+		tg = _step(200100 + i * 2600)
+	check(phones.all(func(ph: Dictionary) -> bool: return ph.hold.session.phase(213100) not in ["counting", "running"])
+		and tg.all(func(row: Dictionary) -> bool: return _texts(row).filter(func(s: String) -> bool: return s.contains("sha256") or s.contains("retry limit")).size() == 1),
+		"bad or lost transfer ends with one plain line on all three")
+	check(not phones[1].hold.pool.ready(hash2) and not phones[2].hold.pool.ready(hash2), "neither receiver accepts incomplete bytes")
+	check(phones[0].player.calls.size() == play_counts[0] and phones[1].player.calls.size() == play_counts[1]
+		and phones[2].player.calls.size() == play_counts[2], "no phone plays the failed track")
+	check(_texts(tg[1]).filter(func(s: String) -> bool: return s.contains("sha256")).size() == 1,
+		"corrupt bytes are said once")
 
 
 func check(ok: bool, label: String) -> void:

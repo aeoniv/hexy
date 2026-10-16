@@ -64,7 +64,7 @@ func test_stages() -> void:
 		check(d.state(10000).track == null, "refused cue does not arm")
 	for delay in [0.0, 1.0, 3000.0, 5000.0]:
 		var r := d.accept_cue("song", 60000, 10000 + delay, 10000, 203000000)
-		check(r.ok and r.due_ms == 10000 + maxf(0, delay - 43), "validate then correct lag then clamp")
+		check(r.ok and r.due_ms == 10000 + delay - 43, "cue keeps its corrected command time even when already due")
 	# Correction may cross the upper bound after acceptance; cannot rescue an
 	# invalid original delay. These catch the order, not just the arithmetic.
 	var slow := DeckPart.new("b", 0)

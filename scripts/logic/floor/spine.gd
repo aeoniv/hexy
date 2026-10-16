@@ -152,13 +152,15 @@ const ACTS: Dictionary = {
 	"act_join": "share",
 	"act_leave": "share",
 	"act_stop": "share",
+	"song_pause": "share",
+	"song_resume": "share",
 	"addon_install_file": "live",
 	"addon_request": "live",
 	"addon_install_accept": "live",
 	"together_chat": "connect",
 	"chat_leave": "connect",
 }
-const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave"]
+const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave"]
 const ACT_SKILL_REQUEST: String = "skill_request"
 const ACT_SKILL_CONFIRM: String = "skill_confirm"
 const ACT_SKILL_REFUSE: String = "skill_refuse"
@@ -188,6 +190,8 @@ const ACT_ACT_START: String = "act_start"
 const ACT_ACT_JOIN: String = "act_join"
 const ACT_ACT_LEAVE: String = "act_leave"
 const ACT_ACT_STOP: String = "act_stop"
+const ACT_SONG_PAUSE: String = "song_pause"
+const ACT_SONG_RESUME: String = "song_resume"
 const ACT_ADDON_INSTALL_FILE: String = "addon_install_file"
 const ACT_ADDON_REQUEST: String = "addon_request"
 const ACT_ADDON_INSTALL_ACCEPT: String = "addon_install_accept"
@@ -255,6 +259,8 @@ const RADIO: Dictionary = {
 	"skill_refused_ack": "skill_refused_ack",
 	"song_cue": "song_cue",
 	"song_flip": "song_flip",
+	"song_ready": "song_ready",
+	"song_fail": "song_fail",
 	"sum": "sum",
 	"wallet_give": "wallet_give",
 	"wallet_sum": "wallet_sum",
