@@ -112,6 +112,7 @@ var _anim: bool = false
 var _bg: GradientTexture2D
 ## (f1) The hash of the "hexy hit:" table last printed (debug builds only; 0: none yet).
 var _hit_hash: int = 0
+var _drawn_skill_card: String = ""
 ## (f5) Model-only chat work is independent of animation and the hit table.
 var _chat_dirty: bool = false
 ## Keep the keyboard layout still from pointer down to up. Focus is taken
@@ -391,6 +392,20 @@ func refresh(now_ms: int = -1) -> void:
 		cube._redraw_face()
 	# (ui1) The chat is the chat, always: collapsed under the rings, expanded alone.
 	_refresh_chat(now)
+	var card: Dictionary = model.call("card_view")
+	if bool(card.get("visible", false)) and String(card.get("kind", "")) == "person":
+		var text: String = String(card.get("text", ""))
+		var tick: Dictionary = model.get("tick")
+		var peers: Array = tick.get("peers", []) if tick.get("peers") is Array else []
+		for peer: Dictionary in peers:
+			var skills: Array = peer.get("skills", []) if peer.get("skills") is Array else []
+			for skill in skills:
+				var name: String = String(skill)
+				if name != "" and text.contains(name) and _drawn_skill_card != name:
+					print("hexy drawn: card skill %s" % name)
+					_drawn_skill_card = name
+	else:
+		_drawn_skill_card = ""
 	out.visible = st == 8 and not chat_open()
 	if st == 8:
 		out.call("show_view", model.call("face_view", 8), u)

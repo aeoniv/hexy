@@ -73,13 +73,20 @@ func cycle(f: Control, unit: float, width: int, refuse: bool) -> void:
 	f.show_view(m.face_view(4), unit)
 	check(m.face_view(4).phase == "recording" and f.items.filter(func(it): return it.type == "poly").is_empty(), "04 recording: the opened frame")
 	bounds(f, "04 recording at %d" % width)
-	hit(f, "rec", m, 9001)
+	hit(f, "learn_record_pause", m, 9001)
 	m.update(fb.tick_fields(0.7), 9002)
+	check(String(m.face_view(4).get("state", "")) == "paused", "04 centre pauses recording")
+	f.show_view(m.face_view(4), unit)
+	hit(f, "learn_record_resume", m, 9003)
+	m.update(fb.tick_fields(0.7), 9004)
+	f.show_view(m.face_view(4), unit)
+	hit(f, "learn_record_finish", m, 9005)
+	m.update(fb.tick_fields(0.7), 9006)
 	f.show_view(m.face_view(4), unit)
 	check(m.face_view(4).phase == "captured" and m.card_field == "Recorded skill", "04 captured proposes a name")
 	if refuse:
 		fb.refuse["learn_record_save"] = "save failed"
-	var result: Dictionary = hit(f, "learn_keep", m, 9003)
+	var result: Dictionary = hit(f, "learn_keep", m, 9007)
 	check(result.get("run_save", false), "04 the centre keeps the draft")
 	var completed: bool = false
 	for frame in range(300):

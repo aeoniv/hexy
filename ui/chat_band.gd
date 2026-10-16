@@ -147,7 +147,8 @@ func _take_field(chat: Dictionary) -> void:
 	var id: String = ""
 	var label: String = ""
 	var value: String = ""
-	for b in ([] if chat.get("asking_birth", false) else chat.get("bubbles", [])):
+	var learn_field_active: bool = bool(chat.get("learn_field_active", false))
+	for b in ([] if chat.get("asking_birth", false) and not learn_field_active else chat.get("bubbles", [])):
 		if b is Dictionary and (b as Dictionary).get("field") == true:
 			id = String(b.id)
 			var chips: Array = b.get("chips", [])

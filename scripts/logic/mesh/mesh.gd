@@ -247,6 +247,13 @@ func set_skills(names: Array) -> void:
 		wmn.set_own_skills(names)
 
 
+## Send the current signed figure now, including the latest skill names.
+func publish_skills() -> bool:
+	if not started or wmn == null:
+		return false
+	return not wmn.broadcast_figure({}).is_empty()
+
+
 ## The linking exchange, to one Hexy linked directly (Wmn.send_history and
 ## Wmn.send_wallet): false when the mesh is not running or `to` is not linked.
 func send_history(to: String, items: Array) -> bool:

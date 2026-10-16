@@ -25,6 +25,7 @@ const FlyConnectomeScript = preload("res://scripts/logic/brain/fly_connectome.gd
 const Isolate = preload("res://tests/integration/support/isolate.gd")
 const TOY_PACK: String = "res://tests/golden/ffbrain-toy-pack"
 const RECEIPTS: String = "user://test_ts_receipts.json"
+const GREETED: String = "user://test_ts_chat_greeted.json"
 
 var failed: bool = false
 var _iso: Array = []
@@ -37,6 +38,7 @@ var s: Control = null
 
 
 func _initialize() -> void:
+	ScreenModel.GREETED_PATH = GREETED
 	_iso = Isolate.paths("ts")
 	_clean()
 	_rng.seed = 7
@@ -73,6 +75,7 @@ func _initialize() -> void:
 	FlyConnectomeScript.override_pack_dir = ""
 	_clean()
 	Isolate.clean(_iso)
+	ScreenModel.GREETED_PATH = "user://chat_greeted.json"
 	quit(1 if failed else 0)
 
 
@@ -158,7 +161,10 @@ func _record(seconds: float, mode: String, need: String) -> void:
 func _refused() -> void:
 	_record(5.0, "still", "rest")
 	var card: Dictionary = m.card_view()
-	check(card["visible"] and card["kind"] == "name" and _field_on(), "a finished draft: the name card with its field and Save")
+	var chat: Dictionary = m.chat_view(Time.get_ticks_msec())
+	check(card["visible"] and card["kind"] == "name" and bool(chat.get("asking_birth", false))
+		and bool(chat.get("learn_field_active", false)) and _field_on(),
+		"a finished draft: Learn's name field owns the entry while the birth question waits")
 	# The field holds a name the model never heard through text_changed (an
 	# IME that did not report it): Save hands the field's text as it is.
 	_field().text = "lying still"
@@ -282,7 +288,7 @@ func _brain_fold() -> void:
 
 
 func _clean() -> void:
-	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp", RECEIPTS + ".feeds.jsonl"]:
+	for f in [RECEIPTS, RECEIPTS + ".bak", RECEIPTS + ".tmp", RECEIPTS + ".feeds.jsonl", GREETED]:
 		if FileAccess.file_exists(f):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(f))
 

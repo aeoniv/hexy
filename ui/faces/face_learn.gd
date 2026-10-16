@@ -27,6 +27,8 @@ func centre_action(v: Dictionary) -> Dictionary:
 		return {"do": "learn_record_discard"}
 	if phase == "idle" and v.get("allow", false) and not (v.get("sources", []) as Array).any(func(s): return s.available):
 		return {"do": "learn_allow"}
+	if phase == "recording":
+		return {"do": "learn_record_pause"} if String(v.get("state", "")) == "recording" else {"do": "learn_record_resume"}
 	return {"do": "rec"}
 
 
@@ -41,7 +43,9 @@ func input_action(v: Dictionary, i: int) -> Dictionary:
 	return {"do": "chip", "sense": sense} if sense != "" else {"do": "trace"}
 
 
-func station_action(_v: Dictionary, i: int) -> Dictionary:
+func station_action(v: Dictionary, i: int) -> Dictionary:
+	if i == 5 and String(v.get("state", "")) in ["recording", "paused"]:
+		return {"do": "learn_record_finish"}
 	return {"do": "mark", "k": i + 1}
 
 

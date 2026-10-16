@@ -35,6 +35,11 @@ class FakeBackend:
 					return {"ok": false, "reason": "not recording"}
 				learn["state"] = "paused"
 				return {"ok": true, "reason": "paused: step 1 cut"}
+			"learn_record_resume":
+				if learn == null or String(learn.get("state", "")) != "paused":
+					return {"ok": false, "reason": "not paused"}
+				learn["state"] = "recording"
+				return {"ok": true, "reason": "recording step 2"}
 			"learn_record_finish":
 				if learn == null:
 					return {"ok": false, "reason": "nothing is being recorded"}

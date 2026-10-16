@@ -10,7 +10,7 @@ const Comb = preload("res://scripts/integration/model/comb.gd")
 const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["need", "rec", "learn_record_finish", "learn_record_discard", "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer"]
+const TAPS: PackedStringArray = ["need", "rec", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_discard", "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -163,6 +163,10 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 				m.set_meta("learn_failed", not bool(result.ok))
 		"learn_record_finish":
 			m._do_reason("learn_record_finish", {}, now_ms)
+		"learn_record_pause":
+			m._do_reason("learn_record_pause", {}, now_ms)
+		"learn_record_resume":
+			m._do_reason("learn_record_resume", {}, now_ms)
 		"learn_keep":
 			if m._dict("learn").get("state") == "finished" and m.saving == "":
 				var result: Dictionary = m.learn_record_save(now_ms)

@@ -1025,7 +1025,11 @@ func _learn_record_save(name: String) -> Dictionary:
 		"addon": "+".join(PackedStringArray(rec.senses)), "source": "skill:" + String(rec.name),
 		"line": 1, "need": "reward", "act": "learned:" + String(rec.name), "skill_id": String(rec.id),
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null}}, _now_ms)
-	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned}
+	print("hexy proof: learn_save %s samples=%d" % [String(rec.name), int(r.get("draft_samples", 0))])
+	if skill_exchange != null:
+		skill_exchange.advert_saved(String(rec.name))
+	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned,
+		"draft_samples": int(r.get("draft_samples", 0))}
 
 
 func _teach_practice_start(name: String) -> Dictionary:
@@ -2092,13 +2096,25 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		"allow_all":
 			return _allow_all()
 		"learn_record_start":
-			return practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
+			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
+			if bool(started.get("ok", false)):
+				print("hexy proof: learn_record start 0")
+			return started
 		"learn_record_pause":
-			return practice.learn_record_pause(_now_ms)
+			var paused: Dictionary = practice.learn_record_pause(_now_ms)
+			if bool(paused.get("ok", false)):
+				print("hexy proof: learn_record pause %d" % int(practice._draft.get("elapsed_ms", 0)))
+			return paused
 		"learn_record_resume":
-			return practice.learn_record_resume(_now_ms)
+			var resumed: Dictionary = practice.learn_record_resume(_now_ms)
+			if bool(resumed.get("ok", false)):
+				print("hexy proof: learn_record resume %d" % int(practice._draft.get("elapsed_ms", 0)))
+			return resumed
 		"learn_record_finish":
-			return practice.learn_record_finish(_now_ms)
+			var stopped: Dictionary = practice.learn_record_finish(_now_ms)
+			if bool(stopped.get("ok", false)):
+				print("hexy proof: learn_record stop %d" % int(practice._draft.get("elapsed_ms", 0)))
+			return stopped
 		"learn_record_save":
 			return _learn_record_save(String(args.get("name", "")))
 		"learn_record_discard":
@@ -2201,9 +2217,9 @@ var wallet_exchange = null
 var skill_exchange = null
 var _wallet_built: bool = false
 var _wallet_pending: Dictionary = {}
-var _skill_names: Array = []
 var _exchange: Dictionary = {}
 var _exchange_retry_ms: int = -1
+var _observed_skill_names: Dictionary = {}
 var _company_seen: Dictionary = {}
 var _gathering_pending: Array = []
 
@@ -2371,20 +2387,21 @@ func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 	var facing: Dictionary = radar_facing()
 	r.mesh.set_facing(facing)
 	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(deg_to_rad(float(facing.deg))) if facing.has("deg") else -1)
-	var names: Array = []
-	for rec: Dictionary in skill_store.records:
-		if skill_exchange == null or bool(skill_exchange.row_state(rec).available):
-			names.append(String(rec.get("name", "")))
-	names.sort()
-	if names != _skill_names:
-		_skill_names = names
-		r.mesh.set_skills(names)
 	if skill_exchange != null and bool(r.mesh.started) and (now_ms - _exchange_retry_ms >= 5000 or _exchange_retry_ms < 0):
 		_exchange_retry_ms = now_ms
 		for peer: Dictionary in r.mesh.peers():
 			if bool(peer.linked) and bool(peer.direct):
 				wallet_exchange.retry(String(peer.id))
 				skill_exchange.retry_peer(String(peer.id))
+	if skill_exchange != null:
+		for peer: Dictionary in r.mesh.peers():
+			var peer_id: String = String(peer.get("id", ""))
+			var names: Array = peer.get("skills", []) if peer.get("skills") is Array else []
+			var prior: Array = _observed_skill_names.get(peer_id, [])
+			for name in names:
+				if not prior.has(name):
+					skill_exchange.observe_peer(peer_id, [name])
+			_observed_skill_names[peer_id] = names.duplicate()
 
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
