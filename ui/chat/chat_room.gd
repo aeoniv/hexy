@@ -188,10 +188,21 @@ func _layout() -> void:
 	_fits = kept  # lines that left are forgotten
 
 
+## A bubble's text in rows: a newline in the text starts a new row (Kit.fit
+## splits on spaces only, so a break inside a word was drawn as no break).
+static func fit_text(text: String, fs: int, inner: float) -> PackedStringArray:
+	var rows: PackedStringArray = PackedStringArray()
+	for part: String in text.split("\n", false):
+		rows.append_array(Kit.fit(part, fs, inner, 64 - rows.size(), Kit.sans()))
+		if rows.size() >= 64:
+			break
+	return rows
+
+
 ## One line's words fitted to `inner` px: {lines, subs, widest}.
 func _fit(b: Dictionary, inner: float, fs: int, sfs: int) -> Dictionary:
 	fitted += 1
-	var lines: PackedStringArray = Kit.fit(String(b.get("text", "")), fs, inner, 64, Kit.sans()) if String(b.get("text", "")) != "" else PackedStringArray()
+	var lines: PackedStringArray = fit_text(String(b.get("text", "")), fs, inner)
 	var subs: PackedStringArray = PackedStringArray()
 	for s in b.get("sub", []):
 		subs.append_array(Kit.fit(String(s), sfs, inner, 8, Kit.sans()))

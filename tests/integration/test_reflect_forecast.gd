@@ -37,6 +37,23 @@ func _initialize() -> void:
 	model.update(tick, 1)
 	model.face_tap({"do": "rf_today"}, 1)
 	check(model.chat_view().bubbles.any(func(row): return row.text.contains("Later today: figure %d" % figure(16))), "forecast result is a visible reading")
+	check(today.get("distinct") > 1, "rf12: the varied history reports many distinct figures")
+	check(not model.chat_view().bubbles.any(func(row): return row.text.contains("Every one of the")), "rf12: a varied history never says every hour was one figure")
+	var flat = MemoryHistory.new("user://rf12_flat_20500.json", false)
+	for day in range(20500, 20506):
+		for hour in range(24 if day < 20505 else 11):
+			flat.record([0.2, 0.2, 0.2, 0.2, 0.2, 0.2], day, hour)
+	var flat_time = TickTime.new(clock, flat, "user://rf11_absent_birth.json")
+	var flat_tick: Dictionary = flat_time.tick([0.2, 0.2, 0.2, 0.2, 0.2, 0.2], 0)
+	var flat_today: Dictionary = flat_tick.forecast_today
+	check(flat_today.get("figure") == 0 and flat_today.get("history") == 131 and flat_today.get("distinct") == 1 and flat_today.get("now") == 0,
+		"rf12: a flat figure 0 history of the same shape forecasts a true 0 and says it is flat")
+	var flat_model = Model.new()
+	flat_model.state = 7
+	flat_model.update(flat_tick, 3)
+	flat_model.face_tap({"do": "rf_today"}, 3)
+	check(flat_model.chat_view().bubbles.any(func(row): return row.text == "Later today: figure 0. Every one of the 131 recorded hours read figure 0."),
+		"rf12: later today figure 0 on a flat history is said as flat")
 	var face = Face.new()
 	face.size = Vector2(388, 388)
 	face.show_view(model.face_view(7), 1)

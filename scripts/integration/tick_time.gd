@@ -26,7 +26,9 @@ extends RefCounted
 ##                   compute this round (ONE forecast per tick, so no frame
 ##                   stalls; a round starts at each new hour of the history)
 ##   forecast_today  the six-hour horizon on this date, or a plain reason;
-##                   history is the recorded row count, score the settled fraction
+##                   history is the recorded row count, score the settled fraction;
+##                   distinct: how many different figures those rows hold, now: the
+##                   figure the last row holds (one distinct figure is a flat history)
 ##   forecast_score  null until a forecast was scored; else {lines_right, of,
 ##                   n}: OracleForecast.running over the forecasts kept
 ##                   (lines right out of six, on average, over n)
@@ -138,6 +140,9 @@ var _fc_met: Dictionary = {}
 var _fc_kept: Dictionary = {}
 var _today_from: int = -1
 var _today: Dictionary = {}
+## How many different figures the history holds, and the figure it ends on, read once per hour with _today.
+var _today_distinct: int = 0
+var _today_now: Variant = null
 var _score: Variant = null
 var _score_dirty: bool = true
 
@@ -298,11 +303,19 @@ func _today_view(day: int, hour: int) -> Dictionary:
 		_today_from = now_t
 		computed += 1
 		_today = ForecastScript.forecast(mine, history.met(), ForecastScript.HORIZONS[0])
+		var seen: Dictionary = {}
+		for row: Variant in mine:
+			seen[ForecastScript.figure((row as Array).slice(2))] = true
+		_today_distinct = seen.size()
+		_today_now = ForecastScript.figure((mine[mine.size() - 1] as Array).slice(2))
 		if not _today.is_empty():
 			var kept: bool = history.forecasts().any(func(f): return f.get("horizon") == "today" and f.get("for") == _today.get("for"))
 			if not kept:
 				history.add_forecast(_today)
 	out.merge(_today)
+	if not _today.is_empty():
+		out["distinct"] = _today_distinct
+		out["now"] = _today_now
 	var score: Dictionary = ForecastScript.running(history.forecasts(), "today")
 	out["score"] = float(score.mean) / LINES if score.n > 0 else null
 	return out
