@@ -56,6 +56,10 @@ var off_ticks: int = 0
 ## (sf1) The cadence last said in a proof line (spm, -1 none) and when (ms).
 var _proof_spm: float = -1.0
 var _proof_ms: int = -1
+## (sf2) The step feed's proof line: the last one's instant, how many were said.
+const FEED_PROOF_MS: int = 2000
+var _feed_proof_ms: int = -1
+var feed_proofs: int = 0
 ## (cu1) Where a kept mesh payload goes on replay; invalid: [hand_mesh]
 ## (a test hands its own).
 var mesh_hand: Callable = Callable()
@@ -564,6 +568,7 @@ func _process(_delta: float) -> void:
 		# (sf1) The step detector reads about 16 samples a second or more; the
 		# 1 s tick alone cannot show a step. Off screen this does nothing.
 		ring.senses.feed_steps(ring.clock_ms())
+	_proof_feed()
 	# The room's first rhythm beat cannot wait for the one-second shell tick.
 	# On a successful frame buzz, put its mark into the current Share reading.
 	if ring != null and ring.together != null and model != null and screen != null and not driver.replaying():
@@ -685,6 +690,27 @@ func _proof_cadence(now: int) -> void:
 		_proof_spm = spm
 		_proof_ms = now
 		print("hexy proof: step_cadence %d steps=%d" % [int(roundf(spm)), ring.senses.step_instants_since(-1).size()])
+
+## (sf2) "hexy proof: step_feed hz=.. mag=.. amp=.. thr=.. steps=.. off=.. rep=..":
+## what the step detector saw on screen since the last line, at most once in
+## FEED_PROOF_MS (frames run only on screen; a debug build only).
+func _proof_feed() -> void:
+	if ring == null or ring.senses == null or not OS.is_debug_build():
+		return
+	var now: int = ring.clock_ms()
+	if _feed_proof_ms >= 0 and now - _feed_proof_ms < FEED_PROOF_MS:
+		return
+	var first: bool = _feed_proof_ms < 0
+	_feed_proof_ms = now
+	var w: Dictionary = ring.senses.step_feed_window(now)
+	if first:
+		return
+	print("hexy proof: step_feed hz=%.0f mag=%s amp=%.2f thr=%.2f steps=%d off=%s rep=%s" % [
+		float(w["hz"]), ("%.2f" % float(w["mag"])) if w["mag"] != null else "none", float(w["amp"]),
+		float(w["thr"]), int(w["steps"]), str(_load(MOTION_SEAM_PATH).off_screen).to_lower(),
+		str(driver.replaying()).to_lower()])
+	feed_proofs += 1
+
 
 func _match_completed(result: Dictionary) -> void:
 	if model != null:

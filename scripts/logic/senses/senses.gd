@@ -654,6 +654,12 @@ func machine_reading(now_ms: int) -> Dictionary:
 const FRAME_FED_MS: int = 500
 ## The instant of the last frame feed (the one clock); -1 before any.
 var _frame_fed_ms: int = -1
+## (sf2) The proof line's window (step_feed_window).
+var _feed_since_ms: int = -1
+var _feed_n: int = 0
+var _feed_mag_sum: float = 0.0
+var _feed_mag_n: int = 0
+var _feed_amp: float = 0.0
 
 
 ## (sf1) THE STEP FEED ON SCREEN: one accelerometer sample per frame, read
@@ -669,6 +675,34 @@ func feed_steps(now_ms: int) -> void:
 	var has: bool = acc_v is Vector3 and (acc_v as Vector3).length_squared() > 0.01
 	_step_detector.feed(now_ms, acc_v if has else null)
 	_frame_fed_ms = now_ms
+	# (sf2) the proof line's window: samples, their mean |a|, the largest filtered value
+	if _feed_since_ms < 0:
+		_feed_since_ms = now_ms
+	_feed_n += 1
+	if has:
+		_feed_mag_sum += (acc_v as Vector3).length()
+		_feed_mag_n += 1
+	_feed_amp = maxf(_feed_amp, float(_step_detector.probe()["filtered"]))
+
+
+## (sf2) The frame feed's window since the last call (then a new one starts):
+## {hz, mag, amp, thr, steps}: samples a second, mean |a| (m/s^2, null with no
+## sample), largest filtered value and the threshold now (m/s^2), the steps
+## read in the last CADENCE_WINDOW_MS. hz 0 when nothing was fed.
+func step_feed_window(now_ms: int) -> Dictionary:
+	var span: int = now_ms - _feed_since_ms if _feed_since_ms >= 0 else 0
+	var out: Dictionary = {
+		"hz": float(_feed_n) * 1000.0 / float(span) if span > 0 else 0.0,
+		"mag": _feed_mag_sum / float(_feed_mag_n) if _feed_mag_n > 0 else null,
+		"amp": _feed_amp,
+		"thr": float(_step_detector.probe()["threshold"]),
+		"steps": _step_detector.steps_since(now_ms - StepDetector.CADENCE_WINDOW_MS).size()}
+	_feed_since_ms = now_ms
+	_feed_n = 0
+	_feed_mag_sum = 0.0
+	_feed_mag_n = 0
+	_feed_amp = 0.0
+	return out
 
 
 ## FOR THE ACTS TOGETHER: the instants (ms, the one clock) of the steps after

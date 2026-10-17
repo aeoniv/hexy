@@ -3,7 +3,8 @@ extends SceneTree
 ## still reads none; one jolt at most one step; a gap of samples no false step;
 ## any walk from 60 to 140 a minute at 16 Hz reads within 5 and at 1 Hz reads
 ## absent (the rate is too slow to see a step; it never guesses); a stale sample
-## gives no cadence; the telemetry carries steps_per_min and the stream is bounded.
+## gives no cadence; the telemetry carries steps_per_min and the stream is bounded;
+## (sf2) knocks, taps and a car's sway read no cadence.
 
 const Steps = preload("res://scripts/logic/senses/steps.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
@@ -69,6 +70,7 @@ func _initialize() -> void:
 		quiet.feed(t, null)
 	check(quiet.steps_since(-1).is_empty() and quiet.cadence(90062) == null, "70 s of null samples after a walk: no step, no cadence")
 	check(long.reading(95000)["last"] == null and long.reading(95000)["cadence"] == null, "a sample older than the seam's limit: nothing")
+	_not_gaits()
 	# The telemetry, on screen (the engine's value) on a fake clock.
 	var clock: Clock = Clock.fake(1000)
 	Clock.use(clock)
@@ -177,6 +179,70 @@ func _days() -> void:
 	a.free()
 	b.free()
 	Clock.use(null)
+
+
+## (sf2) WHAT IS NOT A GAIT reads no cadence, at 60 samples a second:
+## three knocks (1.0, 1.3, 9.5 s), random taps 200 to 500 ms apart at 2 and
+## 4 m/s^2, and a car: 0.8 m/s^2 of vertical sway at 0.6 Hz, a 1.5 m/s^2
+## swerve at 1.2 Hz (sideways, as a swerve is) and 0.5 m/s^2 of 15 Hz
+## vibration; also the same swerve along gravity on top of the sway. A walk
+## that loses one crest in four still reads its cadence.
+func _not_gaits() -> void:
+	var knocks = Steps.new()
+	var at: Array[int] = [1000, 1300, 9500]
+	for i in range(0, 600):
+		var t: int = i * 16
+		var hit: bool = false
+		for k in at:
+			hit = hit or (t >= k and t < k + 48)
+		knocks.feed(t, Vector3(0, 0, 9.6 + (6.0 if hit else 0.0)))
+	check(knocks.steps_since(-1).size() == 3 and knocks.cadence(9600) == null,
+		"three knocks (1.0, 1.3, 9.5 s): 3 steps, no cadence (%s)" % str(knocks.cadence(9600)))
+	var tapped: int = 0
+	var read: int = 0
+	for amp in [2.0, 4.0]:
+		for seed in range(1, 11):
+			var rng := RandomNumberGenerator.new()
+			rng.seed = seed
+			var taps = Steps.new()
+			var next: float = 500.0
+			var pulse_end: float = -1.0
+			var any: bool = false
+			for i in range(0, 750):
+				var t: float = float(i) * 16.0
+				if t >= next:
+					pulse_end = t + 32.0
+					next = t + rng.randf_range(200.0, 500.0)
+				var up: bool = t < pulse_end
+				taps.feed(int(t), Vector3(0, 0, 9.80665 + (amp if up else 0.0) + rng.randfn(0.0, 0.05)))
+				if i > 300 and taps.cadence(int(t)) != null:
+					any = true
+			tapped += taps.steps_since(-1).size()
+			read += 1 if any else 0
+	check(read == 0 and tapped > 100, "random taps 200 to 500 ms apart at 2 and 4 m/s^2: no cadence (%d of 20 trains read one, %d taps seen)" % [read, tapped])
+	for along in [false, true]:
+		var car = Steps.new()
+		var said: Variant = null
+		for i in range(0, 1250):
+			var t: float = float(i) * 16.0
+			var s: float = t / 1000.0
+			var sway: float = 0.8 * sin(2.0 * PI * 0.6 * s) + 0.5 * sin(2.0 * PI * 15.0 * s)
+			var swerve: float = 1.5 * sin(2.0 * PI * 1.2 * s)
+			var a := Vector3(0.0 if along else swerve, 0.0, 9.80665 + sway + (swerve if along else 0.0))
+			car.feed(int(t), a)
+			if i > 300 and car.cadence(int(t)) != null and said == null:
+				said = car.cadence(int(t))
+		check(said == null, "a car's sway and a %s swerve: no cadence (%s, %d steps)" % [
+			"vertical" if along else "sideways", str(said), car.steps_since(-1).size()])
+	var lossy = Steps.new()
+	var n: int = 0
+	for i in range(0, 1250):
+		var t: int = i * 16
+		var ph: float = float(t) / 1000.0 * 2.0 * PI * 1.8
+		var crest: bool = int(floor(ph / (2.0 * PI))) % 4 != 3
+		lossy.feed(t, Vector3(0, 0, 9.80665 + (1.5 * sin(ph) if crest or sin(ph) < 0.0 else 0.0)))
+	var lc: Variant = lossy.cadence(20000)
+	check(lc != null and absf(float(lc) - 108.0) <= 5.0, "a walk losing one crest in four: about 108 a minute (%s)" % str(lc))
 
 
 ## A walk: `spm` steps a minute, one sine per step, amplitude 3 m/s^2 over
