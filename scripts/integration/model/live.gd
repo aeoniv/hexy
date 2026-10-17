@@ -127,6 +127,23 @@ static func view(m: Object) -> Dictionary:
 	}
 
 
+## (lb1 fix) Whether the body sense is on: this model's own tap turned it on,
+## or the tick says so.
+static func _body_on(m: Object) -> bool:
+	var b: Variant = m.tick.get("body")
+	return bool(m.get_meta("live_body_tapped", false)) or (b is Dictionary and bool((b as Dictionary).get("on", false)))
+
+
+## (lb1 fix) The cube left Live (screen_model._set_state_from, and every tick on
+## another face): the front camera is let go. It starts again only from the
+## ring's tap on Live (the ring then reads dashed, off).
+static func left(m: Object, _now_ms: int) -> void:
+	if not _body_on(m):
+		return
+	m.set_meta("live_body_tapped", false)
+	m.act(Spine.ACT_BODY_SENSE, {"on": false})
+
+
 ## (lb1) 02 LIVE = BODY (owner 2026-10-17): the tick's body reading
 ## (scripts/integration/body_live.gd view) as the face draws it: the switch,
 ## the two words and their points while it reads, why not, the near Hexy's.
@@ -175,7 +192,8 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			# (lb1) The one handle: the front-camera body sense on or off. A camera
 			# never asked for offers Allow all (the one requester); a refusal says why.
 			var perm: String = String(m._dict("permissions").get(Spine.SENSE_SIGHT, ""))
-			var turned: Dictionary = m.act(Spine.ACT_BODY_SENSE, {"on": not bool((v.get("body", {}) as Dictionary).get("on", false))})
+			var turned: Dictionary = m.act(Spine.ACT_BODY_SENSE, {"on": not _body_on(m)})
+			m.set_meta("live_body_tapped", bool(turned.get("ok", false)) and bool(turned.get("on", false)))
 			if not bool(turned.get("ok", false)):
 				if perm == "unknown":
 					m.allow_offered = true
@@ -202,6 +220,9 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 
 ## Bytes change every tick; words change only with the download's stage or failure.
 static func tick(m: Object, now_ms: int) -> bool:
+	# (lb1 fix) The camera reads only while Live is in front: on any other face it is let go.
+	if int(m.state) != 2 and _body_on(m):
+		left(m, now_ms)
 	# (lb1) A body sense that stopped on its own (a denial, the camera lost) says why once.
 	var bv: Variant = m.tick.get("body")
 	var body_why: String = String((bv as Dictionary).get("why", "")) if bv is Dictionary else ""

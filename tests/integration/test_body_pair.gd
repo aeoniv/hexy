@@ -16,6 +16,7 @@ const BodyRead = preload("res://scripts/logic/senses/body_read.gd")
 const BodyFixtures = preload("res://tests/senses/test_body_read.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const FlyConnectome = preload("res://scripts/logic/brain/fly_connectome.gd")
 const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
@@ -222,6 +223,55 @@ func _run() -> void:
 	t += BodyLive.PEER_FRESH_MS + 1000
 	b.tick(t)
 	check((b.last_tick.get("body", {}).get("peer", {}) as Dictionary).is_empty(), "a summary older than PEER_FRESH_MS is no longer drawn")
+
+	# (lb1 fix) The cube leaves Live: the camera is let go at once, nothing more is sent,
+	# and back on Live the ring reads off until the owner taps it again.
+	var lm = ScreenModel.new()
+	lm.ring = a
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	lm.turn_until_ms = 0
+	lm.go(2, t)
+	lm.turn_until_ms = 0
+	lm.face_tap({"do": "body_sense"}, t)
+	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "the ring's tap on Live turns A on again")
+	cam_a.pose_seen.emit(0, upright, PackedFloat32Array())
+	cam_a.face_seen.emit(0.9, 0.72, 0.1, 0.05)
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	ProofScript.tail.clear()
+	lm.go(5, t)
+	lm.turn_until_ms = 0
+	check(lm.state != 2 and not bool(a.actions.body.on) and cam_a.calls[-1] == "stop" and not bool(cam_a.running)
+		and _said(0, "hexy proof: body_off"), "turning the cube away from Live releases the front camera at once")
+	for i in range(3):
+		clock.advance_ms(BodyLive.RESEND_MS + 500)
+		t += BodyLive.RESEND_MS + 500
+		cam_a.pose_seen.emit(0, upright, PackedFloat32Array())
+		cam_a.face_seen.emit(0.9, 0.72, 0.1, 0.05)
+		a.tick(t)
+		lm.update(a.last_tick, t)
+		air.flush()
+		_pump(air)
+	check(not _said(0, "hexy proof: body_sent") and not _said(0, "hexy proof: body_read") and a.actions.body.telemetry().is_empty(),
+		"on another face no body_read and no body_sent follow, and the sixteen hear nothing")
+	lm.go(2, t)
+	lm.turn_until_ms = 0
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	check(not bool(a.actions.body.on) and not bool((lm.face_view(2).body as Dictionary).on) and cam_a.calls[-1] == "stop",
+		"back on Live the ring reads off: no restart without the owner's tap")
+	# The app paused: the sense turns off too, and stays off on return.
+	lm.face_tap({"do": "body_sense"}, t)
+	check(bool(a.actions.body.on), "the tap turns it on before the pause")
+	MotionSeam.off_screen = true
+	a.tick(t)
+	MotionSeam.off_screen = false
+	clock.advance_ms(1000)
+	t += 1000
+	a.tick(t)
+	check(not bool(a.actions.body.on) and cam_a.calls[-1] == "stop", "a paused app releases the camera, and it stays off on return")
+	lm.ring = null
 
 	a.close()
 	b.close()

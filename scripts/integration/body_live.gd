@@ -11,7 +11,9 @@ extends RefCounted
 ##            face and pose graphs on), off disarms it. Nothing asks for the
 ##            camera here: a camera not granted is refused in plain words (the
 ##            one requester is Allow all on 01; a denial is the owner's answer).
-##            Off screen the camera is let go and taken again on return.
+##            Off screen (the app paused) the sense turns off, as it does when
+##            the cube leaves Live (model/live.gd left): the camera is let go and
+##            starts again only from the ring's tap.
 ##   reading  each poll: posture (head over shoulders, world pose) and mood (the
 ##            face's expression from the blendshapes), a confidence, the instant;
 ##            "unseen" for a part the camera did not see. The words go to the log
@@ -49,7 +51,6 @@ var mesh: Object = null
 var on: bool = false
 ## Why the sense reads nothing ("" while it reads or while it is off).
 var why: String = ""
-var _paused: bool = false
 ## The last reading: {posture, mood, conf, upright, face, at_ms, figure}; {} none.
 var _reading: Dictionary = {}
 var _said: String = ""
@@ -91,7 +92,6 @@ func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 		if adapter != null and bool(adapter.is_armed()):
 			adapter.disarm()
 		on = false
-		_paused = false
 		why = ""
 		_reading = {}
 		_said = ""
@@ -108,7 +108,6 @@ func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 		ProofScript.raw("body_refused why=%s" % said)
 		return {"ok": false, "reason": said, "on": false}
 	on = true
-	_paused = false
 	why = ""
 	ProofScript.raw("body_on src=front")
 	return {"ok": true, "reason": "", "on": true}
@@ -131,22 +130,14 @@ func _refusal(camera_why: String) -> String:
 
 
 ## Once a tick: follow the screen, read the camera, say and share what changed.
+## Off screen the sense turns off (no auto-restart: the ring's tap starts it).
 func poll(now_ms: int, off_screen: bool) -> void:
 	_now_ms = now_ms
 	if not on:
 		return
 	if off_screen:
-		if bool(adapter.is_armed()):
-			adapter.disarm()
-		_paused = true
-		_reading = {}
+		switch(false, now_ms, "")
 		return
-	if _paused:
-		_paused = false
-		if not bool(adapter.arm()):
-			on = false
-			why = String(adapter.last_fault) if String(adapter.last_fault) != "" else NOT_OPENED
-			return
 	var fault: String = String(adapter.last_fault)
 	if fault.contains("denied"):
 		# The person answered Android's dialog no: a state, said once, never retried.
@@ -230,7 +221,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 
 ## The sense's telemetry for the sixteen: {} while off or with nothing read.
 func telemetry() -> Dictionary:
-	if not on or _paused:
+	if not on:
 		return {}
 	var out: Dictionary = {"face_on": bool(_reading.get("face", false))}
 	if _reading.get("upright") != null:
