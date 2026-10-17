@@ -187,6 +187,8 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_rhythm_pair.gd",
 	"res://tests/integration/test_learn_pair.gd",
 	"res://tests/integration/test_teach_pair.gd",
+	"res://tests/integration/test_body_pair.gd",  # (lb1) Live = BODY between two phones
+	"res://tests/senses/test_body_read.gd",  # (lb1) posture and mood words from landmark geometry
 	"res://tests/integration/test_song_wire.gd",
 	"res://tests/integration/test_song_pair.gd",
 	"res://tests/integration/test_rhythm_pair.gd",

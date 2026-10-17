@@ -49,6 +49,7 @@ func build(v: Dictionary) -> void:
 		offset = Vector2.ZERO
 		_brain(v)
 		_dials(v)
+		_body(v)
 
 func _put(h: RefCounted, action: Dictionary) -> void:
 	for p: Vector2 in h.points():
@@ -189,3 +190,88 @@ func _dials(v: Dictionary) -> void:
 					arc(c, float(op["r"]), float(op["a0"]), float(op["a1"]), op["color"], float(op["w"]))
 			items[-1].merge(tag)
 		hit(Rect2(c - Vector2(rad, rad), Vector2(rad, rad) * 2.0), {"do": "dial", "i": int(d["index"])})
+
+
+## (lb1) 02 LIVE = BODY (owner 2026-10-17: "Hexy watches your face/body pose
+## through the front camera and reads your posture and mood as a sense"). Two
+## rings in the two free sixths of the dials' hexagon (8 and 4 o'clock), BODY_R
+## of the disc's radius at BODY_AT of it:
+##   8 o'clock  this phone's body, THE HANDLE (do body_sense): dashed while the
+##              sense is off; a solid ring while on; while it reads, the camera's
+##              own landmarks as a few thin lines (view.body.lines: shoulders,
+##              ears through the eyes, the mouth, the neck to the nose, in a
+##              mirror's frame) and the two words under them: posture, then mood
+##              (the face's expression; "unseen" for a part not seen).
+##   4 o'clock  the near Hexy's last summary (words only cross: its lines are the
+##              posture word's schematic); absent while nothing fresh was heard
+##              (never drawn empty).
+## Each reading is logged once when first drawn: "hexy drawn: live body ...".
+const BODY_R: float = 0.24
+const BODY_AT: float = 0.70
+const BODY_DEG: Array[float] = [150.0, 30.0]
+var _drawn_body: String = ""
+var _drawn_peer: String = ""
+
+func body_centre(index: int) -> Vector2:
+	var a: float = deg_to_rad(BODY_DEG[clampi(index, 0, 1)])
+	return size / 2.0 + Vector2(cos(a), sin(a)) * BODY_AT * side() / 2.0
+
+func _body(v: Dictionary) -> void:
+	var b: Dictionary = v.get("body", {}) if v.get("body") is Dictionary else {}
+	var rr: float = BODY_R * side() / 2.0
+	var c: Vector2 = body_centre(0)
+	var on: bool = bool(b.get("on", false))
+	if on:
+		circle(c, rr, Style.LINE, false, Style.LINE_W * u)
+	else:
+		circle(c, rr, Style.DIM, false, Style.LINE_W * u, 4.0 * u, 3.0 * u)
+	items[-1]["body"] = "own"
+	var reading: bool = on and b.get("lines") is Array and b.has("posture")
+	if reading:
+		_figure(c, rr, b["lines"], Style.LINE)
+		_words(c, rr, String(b["posture"]), String(b.get("mood", "")))
+		var key: String = "posture=%s mood=%s" % [String(b["posture"]), String(b.get("mood", ""))]
+		if key != _drawn_body:
+			_drawn_body = key
+			print("hexy drawn: live body " + key)
+	else:
+		_drawn_body = ""
+	hit(Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2.0), {"do": "body_sense"})
+	var peer: Dictionary = b.get("peer", {}) if b.get("peer") is Dictionary else {}
+	if peer.is_empty() or not peer.has("posture"):
+		_drawn_peer = ""
+		return
+	var pc: Vector2 = body_centre(1)
+	circle(pc, rr, Style.DIM, false, Style.LINE_W * u)
+	items[-1]["body"] = "peer"
+	if peer.get("lines") is Array:
+		_figure(pc, rr, peer["lines"], Style.DIM)
+	_words(pc, rr, String(peer["posture"]), String(peer.get("mood", "")))
+	var pkey: String = "peer %s posture=%s mood=%s" % [String(peer.get("id8", "-")), String(peer["posture"]), String(peer.get("mood", ""))]
+	if pkey != _drawn_peer:
+		_drawn_peer = pkey
+		print("hexy drawn: live body " + pkey)
+
+
+## The lines ([[x, y], [x, y]] in shoulder widths, origin the shoulder midpoint,
+## y down) inside a ring of radius rr: the shoulder line a little below the
+## centre, one shoulder width 0.8 rr; a point beyond 0.9 rr is held on that
+## circle, so nothing leaves its ring.
+func _figure(c: Vector2, rr: float, lines: Array, col: Color) -> void:
+	for seg: Variant in lines:
+		if not (seg is Array) or (seg as Array).size() != 2:
+			continue
+		var ends: Array[Vector2] = []
+		for q: Variant in (seg as Array):
+			if q is Array and (q as Array).size() == 2:
+				ends.append(c + (Vector2(float(q[0]), float(q[1])) * 0.8 * rr + Vector2(0.0, 0.05 * rr)).limit_length(0.9 * rr))
+		if ends.size() == 2:
+			line(ends[0], ends[1], col, Style.LINE_W * u)
+
+
+## Posture over mood, small, in the ring's lower part.
+func _words(c: Vector2, rr: float, posture: String, mood: String) -> void:
+	var fs: int = Style.type_px(Style.TINY, u)
+	label(c + Vector2(0.0, 0.50 * rr), posture.replace("_", " "), fs, Style.BRIGHT)
+	if mood != "":
+		label(c + Vector2(0.0, 0.80 * rr), mood.replace("_", " "), fs, Style.LINE)

@@ -263,6 +263,12 @@ var _marks := PackedFloat32Array()
 var _marks_at := -1.0
 var _thumb := PackedFloat32Array()
 var _thumb_at := -1.0
+## (lb1) Live's body reading: the face's four scalars [conf, smile, surprise,
+## blink] and the last WORLD pose (33 x 4), each with its arrival.
+var _scores := PackedFloat32Array()
+var _scores_at := -1.0
+var _world := PackedFloat32Array()
+var _world_at := -1.0
 ## The last thing the plugin complained about. Kept so a workshop line can print
 ## it; nothing in this file changes behaviour because of it.
 var last_fault := ""
@@ -626,6 +632,10 @@ func _forget() -> void:
 	_marks_at = -1.0
 	_thumb = PackedFloat32Array()
 	_thumb_at = -1.0
+	_scores = PackedFloat32Array()
+	_scores_at = -1.0
+	_world = PackedFloat32Array()
+	_world_at = -1.0
 
 
 static func _now_s() -> float:
@@ -642,20 +652,25 @@ func _fresh(at_s: float) -> bool:
 # plugin back, emits anything, or touches the broker: a signal handler that can
 # re-enter the plugin is a signal handler that can deadlock the analysis thread.
 
-## conf, smile, surprise, blink — all 0..1. Only PRESENCE is kept; the three
-## expression scalars are read and dropped, because nothing above this seam has
-## ever asked what a face was doing, only whether there was one.
-func _on_face_seen(_conf: float, _smile: float, _surprise: float,
-		_blink: float) -> void:
+## conf, smile, surprise, blink — all 0..1. (lb1) Presence, and the four
+## scalars as they came: Live's mood word is read from them
+## (scripts/logic/senses/body_read.gd mood). Four floats, never sent on.
+func _on_face_seen(conf: float, smile: float, surprise: float,
+		blink: float) -> void:
 	_sig_once("face_seen")
 	_face = true
 	_face_at = _now_s()
+	_scores = PackedFloat32Array([clampf(conf, 0.0, 1.0), clampf(smile, 0.0, 1.0),
+		clampf(surprise, 0.0, 1.0), clampf(blink, 0.0, 1.0)])
+	_scores_at = _face_at
 
 
 func _on_face_gone() -> void:
 	_sig_once("face_seen")
 	_face = false
 	_face_at = _now_s()
+	_scores = PackedFloat32Array()
+	_scores_at = _face_at
 
 
 func _on_face_frame(jpeg: PackedByteArray, _w: int, _h: int) -> void:
@@ -682,9 +697,14 @@ func _take_frame(jpeg: PackedByteArray) -> void:
 ## midpoint, `norm` in [0, 1] fractions of the frame. The posture is taken from
 ## `norm`, because "how upright" is a question about the picture, not about
 ## metres — and `norm` is honestly empty when the graph had no image-space list.
-func _on_pose_seen(_at_ns: int, _world: PackedFloat32Array,
+func _on_pose_seen(_at_ns: int, world: PackedFloat32Array,
 		norm: PackedFloat32Array) -> void:
 	_sig_once("pose_seen")
+	# (lb1) The world pose as it came, for Live's posture (head over shoulders,
+	# in metres: the frame's aspect does not bend it). Never sent on.
+	if world.size() == POSE_FLOATS:
+		_world = world.duplicate()
+		_world_at = _now_s()
 	var w := _wrists_from_pose(norm)
 	if not w.is_empty():
 		_wrists = w
@@ -838,6 +858,21 @@ func thumbnail() -> PackedFloat32Array:
 	if why_unavailable() != "" or not _fresh(_thumb_at):
 		return PackedFloat32Array()
 	return _thumb.duplicate()
+
+
+## (lb1) [conf, smile, surprise, blink] of the face now, or EMPTY (no face in
+## view, a gate shut, or the reading went stale).
+func face_scores() -> PackedFloat32Array:
+	if why_unavailable() != "" or not _fresh(_scores_at):
+		return PackedFloat32Array()
+	return _scores.duplicate()
+
+
+## (lb1) The last world pose (33 x (x, y, z, visibility)), or EMPTY.
+func pose_world() -> PackedFloat32Array:
+	if why_unavailable() != "" or not _fresh(_world_at):
+		return PackedFloat32Array()
+	return _world.duplicate()
 
 
 ## The whole seam in one read, so a caller takes ONE set of gated readings

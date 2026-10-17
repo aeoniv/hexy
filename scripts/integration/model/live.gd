@@ -25,7 +25,7 @@ const TILE_FEEDS: Dictionary = {
 	Spine.SENSE_PROMPT: ["the typed chat", "no line", "while the person types"],
 }
 
-const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "addon_file"]
+const TAPS: PackedStringArray = ["tile", "bar", "install", "source", "close_source", "addon", "addon_file", "body_sense"]
 const CARDS: PackedStringArray = []
 
 static func view(m: Object) -> Dictionary:
@@ -122,8 +122,26 @@ static func view(m: Object) -> Dictionary:
 		"why": NO_SENSE_READING if not any else "",
 		"open_source": STATE["open_source"],
 		"pan": Vector2.ZERO, # Pinned compatibility key; the face owns the only offset.
-		"download": download_tick
+		"download": download_tick,
+		"body": body_view(m),
 	}
+
+
+## (lb1) 02 LIVE = BODY (owner 2026-10-17): the tick's body reading
+## (scripts/integration/body_live.gd view) as the face draws it: the switch,
+## the two words and their points while it reads, why not, the near Hexy's.
+## With no reading in the tick: off, nothing heard.
+static func body_view(m: Object) -> Dictionary:
+	var b: Variant = m.tick.get("body")
+	var out: Dictionary = {"on": false, "why": "", "peer": {}}
+	if b is Dictionary:
+		out["on"] = bool((b as Dictionary).get("on", false))
+		out["why"] = String((b as Dictionary).get("why", ""))
+		out["peer"] = (b as Dictionary).get("peer", {}) if (b as Dictionary).get("peer") is Dictionary else {}
+		for k: String in ["posture", "mood", "conf", "lines"]:
+			if (b as Dictionary).has(k):
+				out[k] = (b as Dictionary)[k]
+	return out
 
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
@@ -153,6 +171,16 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			STATE["open_source"] = i
 		"close_source":
 			STATE["open_source"] = -1
+		"body_sense":
+			# (lb1) The one handle: the front-camera body sense on or off. A camera
+			# never asked for offers Allow all (the one requester); a refusal says why.
+			var perm: String = String(m._dict("permissions").get(Spine.SENSE_SIGHT, ""))
+			var turned: Dictionary = m.act(Spine.ACT_BODY_SENSE, {"on": not bool((v.get("body", {}) as Dictionary).get("on", false))})
+			if not bool(turned.get("ok", false)):
+				if perm == "unknown":
+					m.allow_offered = true
+					m.allow_folded = false
+				m.say(String(turned.get("reason", "")) if String(turned.get("reason", "")) != "" else "the body sense did not start", now_ms)
 		"addon_file":
 			# (ad2) The phone's own add-on files (the inbox): checked, installed; the lines come from the share.
 			m.act("addon_install_file")
@@ -174,6 +202,14 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 
 ## Bytes change every tick; words change only with the download's stage or failure.
 static func tick(m: Object, now_ms: int) -> bool:
+	# (lb1) A body sense that stopped on its own (a denial, the camera lost) says why once.
+	var bv: Variant = m.tick.get("body")
+	var body_why: String = String((bv as Dictionary).get("why", "")) if bv is Dictionary else ""
+	var was_on: bool = bool(m.get_meta("live_body_on", false))
+	var now_on: bool = bv is Dictionary and bool((bv as Dictionary).get("on", false))
+	m.set_meta("live_body_on", now_on)
+	if was_on and not now_on and body_why != "":
+		m.say(body_why, now_ms)
 	var d: Dictionary = m._dict("download")
 	var state: String = String(d.get("state", "idle"))
 	var reason: String = str(d.get("reason", "")) if d.get("reason") != null else ""

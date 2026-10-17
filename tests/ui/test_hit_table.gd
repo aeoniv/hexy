@@ -11,6 +11,8 @@ const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
+const BodyRead = preload("res://scripts/logic/senses/body_read.gd")
+const BodyFixtures = preload("res://tests/senses/test_body_read.gd")
 var failed: bool = false
 var clock = Clock.fake(100000)
 var m = Model.new()
@@ -331,6 +333,34 @@ func _run() -> void:
 		check(practice_handles.has("teach_centre") and practice_handles.has("teach_pick_0"),
 			"Teach %s keeps the centre and the dots while a step is practised" % str(phone))
 		_centres("Teach practising %s" % str(phone))
+	s.size = Vector2(412, 840)
+	s.refresh(Clock.now_ms())
+	# (lb1) Live = BODY: the one handle, off, and while it reads beside a near Hexy's reading.
+	m.go(2, Clock.now_ms())
+	clock.advance_ms(1000)
+	s.animate(Clock.now_ms())
+	var live_tick: Dictionary = tk.duplicate(true)
+	m.update(live_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		check(_handles().has("body_sense"), "Live %s publishes the body sense handle while it is off" % str(phone))
+		_centres("Live off %s" % str(phone))
+	live_tick["body"] = {"on": true, "why": "", "posture": "upright", "mood": "smile", "conf": 0.9,
+		"lines": BodyRead.lines(BodyRead.figure(BodyFixtures.pose(0.0, 0.0, 0.0))),
+		"peer": {"id8": peer_id.substr(0, 8), "posture": "slumped", "mood": "neutral", "conf": 0.8,
+			"lines": BodyRead.lines(BodyRead.figure_of_word("slumped"))}}
+	m.update(live_tick, Clock.now_ms())
+	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
+		s.size = phone
+		s.refresh(Clock.now_ms())
+		var live_handles: Array = _handles()
+		check(live_handles.has("body_sense") and live_handles.filter(func(h): return h.begins_with("body_")).size() == 1,
+			"Live %s keeps one body handle while reading (the near Hexy's ring is a reading, no handle)" % str(phone))
+		var lf: Control = s.cube.face
+		check(String(lf.get("_drawn_body")) == "posture=upright mood=smile" and String(lf.get("_drawn_peer")).ends_with("posture=slumped mood=neutral"),
+			"Live %s draws both bodies" % str(phone))
+		_centres("Live reading %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
 	m.go(5, Clock.now_ms())
