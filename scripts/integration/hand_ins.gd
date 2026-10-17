@@ -181,7 +181,7 @@ static func ixmesh() -> Object:
 
 ## (pv1) THE VOICE PLUGIN, HANDSHAKEN: the IxVoice singleton when the plugin is
 ## in this build and answers the version IxVoiceAdapter was written against
-## (ixvoice/2), else null (desktop, headless, every test: the adapter then
+## (ixvoice/3), else null (desktop, headless, every test: the adapter then
 ## reads plugin_unavailable). Handing in the pointer opens nothing: the ear,
 ## the mouth, the pulse and the chirp start only when a caller arms the adapter.
 static func ixvoice() -> Object:

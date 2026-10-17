@@ -17,4 +17,8 @@ dependencies {
 	// artifacts beyond core-ktx's permission helper. That is the whole reason
 	// voice is a week and not a quarter.
 	implementation("androidx.core:core-ktx:1.15.0")
+
+	// (ck1) The matched filter is pure Kotlin, proven on the JVM with
+	// synthesized PCM: ./gradlew :ixvoice:testDebugUnitTest
+	testImplementation("junit:junit:4.13.2")
 }

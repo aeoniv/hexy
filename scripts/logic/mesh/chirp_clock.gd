@@ -286,3 +286,111 @@ func offset_at_ms(at_local_ms: int) -> float:
 		return base
 	var newest := int(_drift[_drift.size() - 1]["at_ms"])
 	return base + float(d["ppm"]) * (float(at_local_ms - newest) / 1000.0) / 1000.0
+
+
+# ── the air (lane ck1) ───────────────────────────────────────────────────────
+#
+# THE SAME FOUR TIMESTAMPS, TAKEN BY TWO MICROPHONES. The radio's four stamps
+# cannot tell a clock offset from a slow one-way path (rc3: Nearby's 500 to
+# 2000 ms flights leave up to 750 ms of bias). Sound is the same speed both
+# ways, so the pair round (Chirp.kt round, scripts/logic/mesh/air_round.gd)
+# measures the four instants at the two microphones instead:
+#   t1  my clock,   my own train reaching my microphone   (self-loopback)
+#   t2  peer clock, my train reaching the peer's microphone
+#   t3  peer clock, the peer's own train reaching its microphone
+#   t4  my clock,   the peer's train reaching my microphone
+# offset = ((t2 - t1) + (t3 - t4)) / 2. The flight d/c enters t2 and t4 with
+# the same sign and cancels; each speaker's output delay enters both of its
+# own train's arrivals and cancels; only the microphones' stamps remain.
+#
+# THE HONEST BOUND, term by term (error_bound_ms in air_reading):
+#   AIR_STAMP_MS     each phone's capture stamp (the audio HAL's
+#                    getTimestamp): not observable from two phones; an
+#                    allowance per phone, two phones
+#   AIR_BODY_MS      half the difference of the two phones' own speaker-to-
+#                    microphone distances (up to 15 cm between handsets)
+#   spread           the largest distance of a sweep's offset from the median
+#   motion           how far the distance moved between the two trains, read
+#                    from how each phone's train spacing changed in the other
+#   read             each phone's ns-to-Clock pin bracket (air_round.gd)
+#   AIR_DRIFT_PPM    two crystals since the round, never a measured slope
+
+const AIR_SAMPLES := 3
+const AIR_STAMP_MS := 1.0
+const AIR_BODY_MS := 0.25
+const AIR_DRIFT_PPM := 40.0
+## A round lasts this long: its bound has grown 36 ms by then, and a fresh
+## round is one chirp away.
+const AIR_FRESH_MS := 900000
+## Any |t2 - t1| larger than this is two clocks on different bases, not air.
+const AIR_MAX_OFFSET_MS := 86400000.0
+
+var _air_ms: Array[float] = []
+var _air_at: int = -1
+var _air_motion_ms: float = 0.0
+var _air_read_ms: float = 0.0
+
+
+## One whole pair round, all four arrays of AIR_SAMPLES microsecond instants
+## on each phone's own Clock base (mine on mine, the peer's on the peer's).
+## `read_ms` is both pins' brackets added. false, and nothing kept, when a
+## round is malformed or not one physical event.
+func air_round(my_self: Array, my_other: Array, peer_self: Array, peer_other: Array,
+		read_ms: float, at_ms: int) -> bool:
+	for a: Array in [my_self, my_other, peer_self, peer_other]:
+		if a.size() != AIR_SAMPLES:
+			return false
+		for v: Variant in a:
+			if not ((v is int or v is float) and is_finite(float(v))):
+				return false
+	var ests: Array[float] = []
+	for i in AIR_SAMPLES:
+		var t1: float = float(my_self[i])
+		var t2: float = float(peer_other[i])
+		var t3: float = float(peer_self[i])
+		var t4: float = float(my_other[i])
+		var est: float = ((t2 - t1) + (t3 - t4)) / 2000.0
+		if absf(est) > AIR_MAX_OFFSET_MS:
+			return false
+		ests.append(est)
+	var span: float = (float(my_self[AIR_SAMPLES - 1]) - float(my_self[0])) / 1000.0
+	if span <= 0.0:
+		return false
+	# How each phone's view of the other's train stretched against its own.
+	var dm: float = absf((float(my_other[AIR_SAMPLES - 1]) - float(my_other[0])) / 1000.0 - span)
+	var peer_span: float = (float(peer_self[AIR_SAMPLES - 1]) - float(peer_self[0])) / 1000.0
+	var dp: float = absf((float(peer_other[AIR_SAMPLES - 1]) - float(peer_other[0])) / 1000.0 - peer_span)
+	var sep: float = absf(_mean(my_other) - _mean(my_self)) / 1000.0
+	_air_motion_ms = (dm + dp) / 2.0 / span * sep / 2.0
+	_air_read_ms = maxf(0.0, read_ms)
+	_air_ms = ests
+	_air_at = at_ms
+	return true
+
+
+## The air's reading, or {} when there is none (or it is AIR_FRESH_MS old).
+## {offset_ms, error_bound_ms, spread_ms, motion_ms, age_ms, samples, ready,
+## source: "air"}.
+func air_reading(local_ms: int) -> Dictionary:
+	if _air_at < 0 or _air_ms.is_empty() or local_ms < _air_at or local_ms - _air_at > AIR_FRESH_MS:
+		return {}
+	var sorted: Array[float] = _air_ms.duplicate()
+	sorted.sort()
+	var mid: float = sorted[sorted.size() / 2] if sorted.size() % 2 == 1 \
+		else (sorted[sorted.size() / 2 - 1] + sorted[sorted.size() / 2]) / 2.0
+	var spread: float = 0.0
+	for v in sorted:
+		spread = maxf(spread, absf(v - mid))
+	var age: int = local_ms - _air_at
+	var bound: float = 2.0 * AIR_STAMP_MS + AIR_BODY_MS + spread + _air_motion_ms + _air_read_ms \
+		+ AIR_DRIFT_PPM * float(age) / 1000000.0
+	return {"offset_ms": mid, "error_bound_ms": bound, "spread_ms": spread,
+		"motion_ms": _air_motion_ms, "age_ms": age, "samples": _air_ms.size(),
+		"ready": true, "source": "air"}
+
+
+static func _mean(xs: Array) -> float:
+	var s := 0.0
+	for v: Variant in xs:
+		s += float(v)
+	return s / float(maxi(1, xs.size()))

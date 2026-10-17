@@ -1,6 +1,6 @@
 extends SceneTree
 
-## N11 step 2 — `IxVoiceAdapter` against a fake with exactly the `ixvoice/2`
+## N11 step 2 — `IxVoiceAdapter` against a fake with exactly the `ixvoice/3`
 ## surface. Pins: the version gate refuses a wrong version, `heard` reaches the
 ## words sink and the `words` signal, `say` becomes `speak`, `ping` becomes
 ## `pulse_tick`, chirp signals pass through, and EVERY recorded call is on the
@@ -30,8 +30,9 @@ class FakeVoice extends RefCounted:
 	signal chirp_sent(t_ns: int, precise: bool)
 	signal chirp_pattern(t_ns: int, precise: bool)
 	signal chirp_fault(why: String)
+	signal chirp_round_done(json: String)
 
-	var version := "ixvoice/2"
+	var version := "ixvoice/3"
 	var calls: Array = []
 	var permission := true
 	var listening := false
@@ -75,6 +76,9 @@ class FakeVoice extends RefCounted:
 	func chirp_now_nanos() -> int:
 		calls.append("chirp_now_nanos")
 		return 42
+	func chirp_round(window_ms: int, emit_at_ms: int, up: bool) -> void:
+		calls.append("chirp_round")
+		ticks.append(["round", window_ms, emit_at_ms, up])
 
 
 var _fake: FakeVoice = null
@@ -119,7 +123,7 @@ func _fresh() -> void:
 func _test_wrong_version_refused() -> void:
 	_fresh()
 	_fake.version = "ixvoice/1"
-	_check(_adapter.plugin() == null, "ixvoice/1 under an ixvoice/2 script -> null")
+	_check(_adapter.plugin() == null, "ixvoice/1 under an ixvoice/3 script -> null")
 	_check(_adapter.why_unavailable() == "plugin_unavailable", "stale reads as plugin_unavailable")
 	_check(not _adapter.arm(), "stale never arms")
 	_check(_fake.calls == ["plugin_version", "plugin_version", "plugin_version", "plugin_version"] or
@@ -199,6 +203,19 @@ func _test_chirp_passthrough() -> void:
 	_check(sent == [[2_000_000, false]], "chirp_sent passes through")
 	_check(faults == ["mic_busy"] and _adapter.last_fault == "mic_busy", "chirp_fault -> fault")
 	_check(_adapter.chirp_now_ns() == 42, "chirp_now_ns bare call")
+	# (ck1) the pair round: the call through the one door, its JSON parsed.
+	var rounds: Array = []
+	_adapter.round_done.connect(func(a: Dictionary): rounds.append(a))
+	_check(_adapter.chirp_pair_round(5900, 1400, true), "chirp_pair_round -> true")
+	_check(_fake.ticks.back() == ["round", 5900, 1400, true], "chirp_pair_round -> chirp_round(5900, 1400, true)")
+	_fake.chirp_round_done.emit('{"ok":true,"why":"","self_ns":[1,2,3],"other_ns":[4,5,6]}')
+	_fake.chirp_round_done.emit("not json")
+	_check(rounds.size() == 2 and bool(rounds[0].ok) and (rounds[0].self_ns as Array).size() == 3,
+		"chirp_round_done -> round_done, parsed")
+	_check(not bool(rounds[1].ok) and String(rounds[1].why).contains("did not parse"), "an answer that does not parse is a refusal")
+	_fake.permission = false
+	_check(not _adapter.chirp_pair_round(5900, 1400, true) and _fake.ticks.size() == 2,
+		"no permission -> no pair round")
 
 
 func _test_disarm_and_allow_list() -> void:
@@ -265,4 +282,4 @@ func _test_the_declared_surface_is_the_kotlins() -> void:
 	real.sort()
 	_check(String(info["version"]) == AdapterScript.REQUIRES and real.size() >= 20,
 		"the Kotlin in the tree is %s with %d @UsedByGodot methods" % [String(info["version"]), real.size()])
-	_check(declared == real, "METHODS is exactly ixvoice/2's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))
+	_check(declared == real, "METHODS is exactly ixvoice/3's @UsedByGodot surface, read from the Kotlin (%s)" % str(declared))

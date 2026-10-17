@@ -54,6 +54,8 @@ const OWN: PackedStringArray = [
 	"res://tests/brain/test_heading_wedge_7.gd",
 	"res://tests/brain/test_line_sources.gd",
 	"res://tests/mesh/test_room_clock.gd",
+	"res://tests/mesh/test_air_clock.gd",  # (ck1) the pair clock out of air
+	"res://tests/integration/test_chirp_pair.gd",  # (ck1) two phones chirp at the start of a rhythm
 	"res://tests/integration/test_offscreen.gd",
 	"res://tests/integration/test_replay.gd",
 	"res://tests/senses/test_motion_seam.gd",

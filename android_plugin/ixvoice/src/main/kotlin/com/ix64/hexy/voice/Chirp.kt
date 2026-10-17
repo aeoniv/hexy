@@ -217,21 +217,18 @@ internal class Chirp(
 
 		/**
 		 * THE REFERENCE, as floats in -1..1. Deterministic: same numbers on
-		 * every phone, every run, and (to float tolerance) in GDScript.
+		 * every phone, every run, and (to float tolerance) in GDScript. (ck1)
+		 * Generated in one place, [ChirpMatch.sweep], the matched filter's own.
 		 */
-		fun reference(): FloatArray {
-			val n = REF_SAMPLES
-			val out = FloatArray(n)
-			val durS = DURATION_MS / 1000.0
-			val k = (F1 - F0) / durS
-			for (i in 0 until n) {
-				val t = i.toDouble() / RATE
-				val phase = 2.0 * PI * (F0 * t + 0.5 * k * t * t)
-				val w = 0.5 * (1.0 - cos(2.0 * PI * i / (n - 1).toDouble()))
-				out[i] = (w * sin(phase)).toFloat()
-			}
-			return out
-		}
+		fun reference(): FloatArray = ChirpMatch.sweep(true)
+
+		/** (ck1) The pair round's window, bounded so a caller with a bug
+		 * cannot hold the microphone open for a minute. */
+		const val ROUND_MIN_MS = 1000
+		const val ROUND_MAX_MS = 9000
+		/** A capture clock further than this from nanoTime is a bad stamp,
+		 * not a crystal; the nominal rate is used and said as 0 ppm. */
+		const val RATE_SANE_PPM = 2000.0
 
 		// ---------------------------------------------------- PHASE 18b, THE RAVE
 
@@ -617,6 +614,211 @@ internal class Chirp(
 			} catch (_: Throwable) {
 			}
 			track = null
+		}
+	}
+
+	// ------------------------------------------------- LANE ck1, THE PAIR ROUND
+
+	/**
+	 * ONE PAIR ROUND: record one window, play this phone's train of
+	 * [ChirpMatch.TRAIN] sweeps `emitAtMs` into it, and find in the same
+	 * recording this phone's own train (rising when `up`) and the other
+	 * phone's (the other shape). Answers exactly once, with
+	 * one JSON object on `chirp_round_done`:
+	 *
+	 *   ok        both trains found, every stamp precise
+	 *   why       "" when ok, the plain reason otherwise
+	 *   self_ns   [3] monotonic ns each own sweep reached this microphone
+	 *   other_ns  [3] monotonic ns each of the other phone's sweeps did
+	 *   self_q / other_q, peak quality; rms, the window's level
+	 *   precise   the capture stamps came from the audio HAL, not a guess
+	 *   rate_ppm  the capture clock against nanoTime, from two HAL stamps
+	 *   emit_ns   the playback head's own stamp of the train (-1 unknown)
+	 *   source    "unprocessed" or "voice_recognition"
+	 *
+	 * WHY OWN ARRIVALS AND NOT THE PLAYBACK HEAD. Each phone hears its own
+	 * train through its own microphone (the self-loopback), and the other
+	 * phone hears the same train. Their difference holds the clock offset and
+	 * the flight in air, and the speaker's output delay is gone from it: both
+	 * microphones heard the same physical sound. The reverse train gives the
+	 * same flight with the opposite sign, so the four arrivals cancel the
+	 * flight too (scripts/logic/mesh/chirp_clock.gd, air_round). `emit_ns` is
+	 * kept for the log only.
+	 *
+	 * WHY TWO HAL STAMPS. Frame times are the first stamp plus frames at the
+	 * capture clock's MEASURED rate, read off the first and the last HAL
+	 * stamp of the window. A nominal 48 kHz that is really 48 kHz plus 50 ppm
+	 * would move an arrival 0.3 ms late over a 6 s window.
+	 */
+	fun round(windowMs: Int, emitAtMs: Int, up: Boolean, done: () -> Unit) {
+		val windowFrames = RATE * windowMs.coerceIn(ROUND_MIN_MS, ROUND_MAX_MS) / 1000
+		val t = Thread({
+			try {
+				roundBody(windowFrames, emitAtMs.coerceAtLeast(0), up)
+			} finally {
+				done()
+			}
+		}, "ix-chirp-round")
+		val claimed = synchronized(this) {
+			if (recorder != null) false else { cancelled = false; recorder = t; true }
+		}
+		if (!claimed) {
+			emit("chirp_round_done", arrayOf(roundRefusal("the microphone is already recording")))
+			done()
+			return
+		}
+		t.start()
+	}
+
+	private fun roundRefusal(why: String): String =
+		org.json.JSONObject().put("ok", false).put("why", why).toString()
+
+	private fun roundBody(totalFrames: Int, emitAtMs: Int, up: Boolean) {
+		var rec: AudioRecord? = null
+		var player: Thread? = null
+		val emitted = longArrayOf(-1L)
+		val emitWhy = arrayOf("")
+		try {
+			val minBuf = AudioRecord.getMinBufferSize(
+				RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
+			if (minBuf <= 0) {
+				emit("chirp_round_done", arrayOf(roundRefusal("this phone cannot record 48 kHz mono")))
+				return
+			}
+			val source = chooseSource()
+			rec = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO,
+				AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, REF_SAMPLES * 2))
+			if (rec.state != AudioRecord.STATE_INITIALIZED) {
+				emit("chirp_round_done", arrayOf(roundRefusal("the microphone would not open (permission or busy)")))
+				return
+			}
+			record = rec
+			rec.startRecording()
+			val pcm = ByteArray(totalFrames * 2)
+			var got = 0
+			var first: Pair<Long, Long>? = null
+			var last: Pair<Long, Long>? = null
+			var t0Guess = 0L
+			while (got < pcm.size && !cancelled) {
+				val n = rec.read(pcm, got, pcm.size - got)
+				if (n <= 0) {
+					emit("chirp_round_done", arrayOf(roundRefusal("the microphone stopped (read $n)")))
+					return
+				}
+				got += n
+				val stamp = recordTimestamp(rec)
+				if (stamp != null) {
+					if (first == null) first = stamp
+					last = stamp
+				}
+				if (player == null) {
+					// FRAME 0's TIME, then the train scheduled against it.
+					t0Guess = if (stamp != null) stamp.first - framesToNanos(stamp.second)
+						else System.nanoTime() - framesToNanos(got / 2L)
+					val at = t0Guess + emitAtMs * 1_000_000L
+					player = Thread({ playTrainAt(at, up, emitted, emitWhy) }, "ix-chirp-train")
+					player.start()
+				}
+			}
+			if (cancelled) {
+				emit("chirp_round_done", arrayOf(roundRefusal("cancelled")))
+				return
+			}
+			try { rec.stop() } catch (_: Throwable) {}
+			player?.join(3000)
+			if (emitWhy[0] != "") {
+				emit("chirp_round_done", arrayOf(roundRefusal(emitWhy[0])))
+				return
+			}
+			// FRAME -> NANOSECOND, at the measured rate when two stamps agree.
+			var precise = first != null && last != null
+			var nsPerFrame = 1e9 / RATE
+			var ppm = 0.0
+			val f = first
+			val l = last
+			if (f != null && l != null && l.second - f.second > RATE / 2) {
+				val measured = (l.first - f.first).toDouble() / (l.second - f.second).toDouble()
+				ppm = (measured * RATE / 1e9 - 1.0) * 1e6
+				if (kotlin.math.abs(ppm) <= RATE_SANE_PPM) nsPerFrame = measured else ppm = 0.0
+			}
+			val anchorNs = f?.first ?: t0Guess
+			val anchorFrame = f?.second ?: 0L
+			if (!precise) degraded(NO_TIMESTAMP)
+			val x = ChirpMatch.fromPcm16(pcm, got / 2)
+			val own = ChirpMatch.find(x, up)
+			val other = ChirpMatch.find(x, !up)
+			fun ns(pos: Double): Long = anchorNs + Math.round((pos - anchorFrame) * nsPerFrame)
+			val out = org.json.JSONObject()
+			val selfNs = org.json.JSONArray()
+			val otherNs = org.json.JSONArray()
+			if (own.ok) for (p in own.positions) selfNs.put(ns(p))
+			if (other.ok) for (p in other.positions) otherNs.put(ns(p))
+			val why = when {
+				!own.ok -> "this phone did not hear its own chirp: " + own.why
+				!other.ok -> "the other phone's chirp was not heard: " + other.why
+				!precise -> "this microphone gives no audio timestamp"
+				else -> ""
+			}
+			out.put("ok", why == "").put("why", why)
+				.put("self_ns", selfNs).put("other_ns", otherNs)
+				.put("self_q", own.quality).put("other_q", other.quality)
+				.put("rms", own.rms).put("precise", precise).put("rate_ppm", ppm)
+				.put("emit_ns", emitted[0])
+				.put("source", if (source == MediaRecorder.AudioSource.UNPROCESSED) "unprocessed" else "voice_recognition")
+			emit("chirp_round_done", arrayOf(out.toString()))
+		} catch (t: Throwable) {
+			Log.e(TAG, "round", t)
+			emit("chirp_round_done", arrayOf(roundRefusal("the round failed (${t.javaClass.simpleName})")))
+		} finally {
+			try { rec?.stop() } catch (_: Throwable) {}
+			try { rec?.release() } catch (_: Throwable) {}
+			record = null
+			recorder = null
+		}
+	}
+
+	/** The train, out loud, at the monotonic instant `atNs`. Same speaker road
+	 * and the same head check as [emitBody]: a train that did not leave the
+	 * speaker is a reason, never a stamp. */
+	private fun playTrainAt(atNs: Long, up: Boolean, emitted: LongArray, why: Array<String>) {
+		var tr: AudioTrack? = null
+		try {
+			val pcm = ChirpMatch.trainPcm16(up)
+			val loaded = loadTrack(pcm)
+			if (loaded == null) {
+				why[0] = "this phone's speaker would not play the chirp"
+				return
+			}
+			tr = loaded.track
+			var wait = (atNs - System.nanoTime()) / 1_000_000L
+			while (wait > 0L && !cancelled) {
+				Thread.sleep(minOf(wait, 20L))
+				wait = (atNs - System.nanoTime()) / 1_000_000L
+			}
+			if (cancelled) return
+			tr.play()
+			if (!startedPlaying(tr)) {
+				why[0] = "this phone's speaker did not start"
+				return
+			}
+			if (loaded.streamed && loaded.leftover < pcm.size) {
+				tr.write(pcm, loaded.leftover, pcm.size - loaded.leftover)
+			}
+			if (!headMoved(tr, HEAD_WAIT_MS)) {
+				why[0] = "this phone's speaker played nothing"
+				return
+			}
+			val ts = AudioTimestamp()
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && tr.getTimestamp(ts) && ts.framePosition > 0) {
+				emitted[0] = ts.nanoTime - framesToNanos(ts.framePosition)
+			}
+			Thread.sleep(pcm.size * 1000L / RATE + 60L)
+		} catch (t: Throwable) {
+			Log.e(TAG, "train", t)
+			why[0] = "the chirp failed (${t.javaClass.simpleName})"
+		} finally {
+			try { tr?.stop() } catch (_: Throwable) {}
+			releaseQuietly(tr)
 		}
 	}
 
