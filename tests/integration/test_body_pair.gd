@@ -271,6 +271,23 @@ func _run() -> void:
 	t += 1000
 	a.tick(t)
 	check(not bool(a.actions.body.on) and cam_a.calls[-1] == "stop", "a paused app releases the camera, and it stays off on return")
+	lm.update(a.last_tick, t)
+	lm.face_tap({"do": "body_sense"}, t)
+	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "after the pause one tap on the ring starts the camera again")
+	# Android's dialog answered no while on: the sense stops, says why, and one tap tries again.
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	cam_a.body_fault.emit("camera permission denied")
+	clock.advance_ms(1000)
+	t += 1000
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	check(not bool(a.actions.body.on) and cam_a.calls[-1] == "stop" and String(lm.chat_line(t).text).contains("denied"),
+		"a denial stops the camera and the chat says so")
+	lm.face_tap({"do": "body_sense"}, t)
+	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "after the denial one tap on the ring starts the camera again")
+	lm.face_tap({"do": "body_sense"}, t)
+	check(not bool(a.actions.body.on), "and the next tap turns it off")
 	lm.ring = null
 
 	a.close()

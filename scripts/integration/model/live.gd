@@ -229,6 +229,10 @@ static func tick(m: Object, now_ms: int) -> bool:
 	var was_on: bool = bool(m.get_meta("live_body_on", false))
 	var now_on: bool = bv is Dictionary and bool((bv as Dictionary).get("on", false))
 	m.set_meta("live_body_on", now_on)
+	# (lb1 fix 2) The tap's own "on" bridges only to the next tick: from here the tick
+	# is the truth, so a camera stopped without a tap (a pause, a denial, a loss)
+	# reads off and the next tap starts it.
+	m.set_meta("live_body_tapped", false)
 	if was_on and not now_on and body_why != "":
 		m.say(body_why, now_ms)
 	var d: Dictionary = m._dict("download")
