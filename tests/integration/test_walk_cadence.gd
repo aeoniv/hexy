@@ -6,6 +6,14 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## second, a 1.8 Hz walk (108 steps a minute), 1.5 m/s^2 above gravity, 10 s.
 ## Before the fix only the 1 s tick sampled, every gap was over MAX_GAP_MS and
 ## no step was ever read: "no step cadence on this phone".
+## (sf2) THE FOLD'S WALK: a phone held in front of the eyes, its sensor reading
+## 0.4 m/s^2 under 9.80665 at rest (its own gravity), a heel-strike shape (two
+## harmonics) of 1.3 m/s^2 a step, the sensor's value new every 20 ms (50 Hz,
+## as dumpsys showed), frames at 60 a second and the frame the 1 s tick runs
+## in lasting 250 ms. Before sf2 (magnitude minus the constant 9.80665, |peak|
+## threshold, MAX_GAP_MS 150) it read no step; now a cadence within 10 s, and
+## the phone's proof line "hexy proof: step_feed ..." says what was fed. A
+## phone held still in the hand on the same sensor reads no step.
 const HexyView = preload("res://scripts/integration/hexy_view.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
@@ -32,6 +40,48 @@ func _walk(r: Object, seconds: int, on_frames: bool) -> void:
 		if at_ms >= next_tick_ms:
 			next_tick_ms += 1000
 			view.step()
+
+
+## (sf2) The Fold's walk (see the head), `seconds` long, through the view's
+## frames and its 1 s step(). `amp` 0: the phone held still (noise and a slow
+## sway of the hand only). Returns the first instant a cadence was read (-1 none).
+func _phone_walk(seconds: int, amp: float, offset: float, hitch_ms: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 11
+	var t0: int = clock.ticks_ms()
+	var t: float = 0.0
+	var next_tick: float = 1000.0
+	var first: int = -1
+	var noise := Vector3.ZERO
+	var held_at: int = -1
+	while t < float(seconds) * 1000.0:
+		var frame_ms: float = FRAME_MS
+		var sensor_ms: int = int(floor(t / 20.0)) * 20
+		if sensor_ms != held_at:
+			held_at = sensor_ms
+			noise = Vector3(rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08))
+		var sec: float = float(sensor_ms) / 1000.0
+		var ph: float = 2.0 * PI * WALK_HZ * sec
+		var swing: float = amp * (0.8 * sin(ph) + 0.35 * sin(2.0 * ph + 0.6)) + 0.1 * sin(2.0 * PI * 0.3 * sec)
+		# the phone tilted toward the eyes: gravity on y and z, the step along
+		# gravity (a turn of the phone moves no magnitude; the hand's own drift is small)
+		var g: float = 9.80665 + offset + swing
+		Input.set_accelerometer(Vector3(0.0, g * 0.6, g * 0.8) + noise)
+		view._process(0.016)
+		if t >= next_tick:
+			next_tick += 1000.0
+			view.step()
+			frame_ms = float(hitch_ms)
+			if first < 0 and r_cadence() != null:
+				first = clock.ticks_ms() - t0
+		var to: float = t + frame_ms
+		clock.advance_ms(int(round(to)) - int(round(t)))
+		t = to
+	return first
+
+
+func r_cadence() -> Variant:
+	return view.ring.actions.together_cadence()
 
 
 func run_case() -> void:
@@ -68,6 +118,33 @@ func run_case() -> void:
 	clock.advance_ms(1000)
 	view._process(0.016)
 	check(r.senses.step_instants_since(-1).size() == before, "off screen the frame feed reads no step")
+	MotionSeam.off_screen = false
+	Input.set_accelerometer(Vector3.ZERO)
+	view.free()
+	# (sf2) The Fold's walk on a fresh ring: a cadence within 10 s.
+	var fr = new_ring(1)
+	fr.senses.steps_days_path = dir.path_join("steps_days1.json")
+	view = HexyView.new()
+	view.ring = fr
+	view.model = ScreenModel.new()
+	view.model.config = fr.config
+	view.model.ring = fr
+	var held: int = _phone_walk(12, 0.0, -0.4, 250)
+	check(fr.senses.step_instants_since(-1).is_empty() and fr.actions.together_cadence() == null,
+		"the Fold held still in the hand: no step (%d)" % fr.senses.step_instants_since(-1).size())
+	var at: int = _phone_walk(20, 1.3, -0.4, 250)
+	var fold_spm: Variant = fr.actions.together_cadence()
+	check(at >= 0 and at <= 10000, "the Fold's hand-held walk: a cadence within 10 s (first at %d ms)" % at)
+	check(fold_spm != null and absf(float(fold_spm) - 108.0) <= 12.0, "the Fold's hand-held walk: about 108 spm (%s)" % str(fold_spm))
+	check(view.feed_proofs >= 10, "the step_feed proof line is said every 2 s on screen (%d)" % view.feed_proofs)
+	fr.senses.step_feed_window(fr.clock_ms())
+	for i in range(30):
+		Input.set_accelerometer(Vector3(0.0, 9.40665 * 0.6, 9.40665 * 0.8))
+		clock.advance_ms(16)
+		fr.senses.feed_steps(fr.clock_ms())
+	var w: Dictionary = fr.senses.step_feed_window(fr.clock_ms())
+	check(w["mag"] != null and absf(float(w["mag"]) - 9.40665) < 0.01 and absf(float(w["hz"]) - 62.5) < 1.0,
+		"the proof window: the sensor's own gravity and the feed's rate (%s)" % str(w))
 	MotionSeam.off_screen = false
 	Input.set_accelerometer(Vector3.ZERO)
 	view.free()

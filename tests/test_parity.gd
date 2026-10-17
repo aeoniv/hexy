@@ -58,6 +58,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_replay.gd",
 	"res://tests/senses/test_motion_seam.gd",
 	"res://tests/senses/test_steps.gd",
+	"res://tests/integration/test_walk_cadence.gd",  # (sf1, sf2) a walk on screen reads a cadence through the view's frames
 	"res://tests/mesh/test_keep_radios.gd",
 	"res://tests/senses/test_keep_adapter.gd",
 	"res://tests/senses/test_keep_step.gd",
