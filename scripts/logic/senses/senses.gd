@@ -650,6 +650,27 @@ func machine_reading(now_ms: int) -> Dictionary:
 		"battery_pct": b.get("pct"), "charging": b.get("charging")}
 
 
+## (sf1) How long after a frame feed the poll still counts it as running, ms.
+const FRAME_FED_MS: int = 500
+## The instant of the last frame feed (the one clock); -1 before any.
+var _frame_fed_ms: int = -1
+
+
+## (sf1) THE STEP FEED ON SCREEN: one accelerometer sample per frame, read
+## through the motion seam and stamped `now_ms` on the one clock, handed to the
+## step detector (a step is read only between samples at most MAX_GAP_MS apart:
+## the tick's one sample a second can never show one). Off screen nothing is
+## fed here: the keep service's 1 Hz sample is the tick's, and reads no step.
+## One vector read and a few float operations per call.
+func feed_steps(now_ms: int) -> void:
+	if MotionSeam.off_screen:
+		return
+	var acc_v: Variant = MotionSeam.accelerometer()
+	var has: bool = acc_v is Vector3 and (acc_v as Vector3).length_squared() > 0.01
+	_step_detector.feed(now_ms, acc_v if has else null)
+	_frame_fed_ms = now_ms
+
+
 ## FOR THE ACTS TOGETHER: the instants (ms, the one clock) of the steps after
 ## `since_ms`, the last 60 s at most, oldest first; [] when none is read.
 func step_instants_since(since_ms: int) -> Array[int]:
@@ -675,8 +696,12 @@ func telemetry_from_input() -> Dictionary:
 	# a stale sample) leaves the key out.
 	# The sample's own instant: the poll instant minus the seam's age for it.
 	var poll_now: int = Clock.the().ticks_ms()
-	var step_now: int = poll_now - MotionSeam.accelerometer_age_ms()
-	_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
+	# (sf1) While the frame feed is running (feed_steps, about 60 a second on
+	# screen) the poll adds no sample: one sample a second between frames would
+	# be a gap that restarts the filter and loses a step.
+	if _frame_fed_ms < 0 or poll_now - _frame_fed_ms > FRAME_FED_MS:
+		var step_now: int = poll_now - MotionSeam.accelerometer_age_ms()
+		_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
 	_steps_reading = _step_detector.reading(poll_now)
 	_steps_reading.merge(_count_day(poll_now), true)
 	if _steps_reading["cadence"] != null:
