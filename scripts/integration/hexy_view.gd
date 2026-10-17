@@ -53,6 +53,9 @@ var driver: Driver = Driver.new()
 var _off_sensed: Array = []
 ## Ring ticks made off screen since launch (the debug probe reads it).
 var off_ticks: int = 0
+## (sf1) The cadence last said in a proof line (spm, -1 none) and when (ms).
+var _proof_spm: float = -1.0
+var _proof_ms: int = -1
 ## (cu1) Where a kept mesh payload goes on replay; invalid: [hand_mesh]
 ## (a test hands its own).
 var mesh_hand: Callable = Callable()
@@ -557,6 +560,10 @@ func _process(_delta: float) -> void:
 		_boot_step()
 	if driver.replaying():
 		replay_frame()
+	elif ring != null and ring.senses != null:
+		# (sf1) The step detector reads about 16 samples a second or more; the
+		# 1 s tick alone cannot show a step. Off screen this does nothing.
+		ring.senses.feed_steps(ring.clock_ms())
 	# The room's first rhythm beat cannot wait for the one-second shell tick.
 	# On a successful frame buzz, put its mark into the current Share reading.
 	if ring != null and ring.together != null and model != null and screen != null and not driver.replaying():
@@ -662,6 +669,22 @@ func step() -> void:
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))
+	_proof_cadence(now)
+
+
+## (sf1) "hexy proof: step_cadence <spm> steps=<n>": when the cadence first
+## appears or moves 5 steps a minute or more, at most once in 2 s. steps=n:
+## the steps read in the last 60 s.
+func _proof_cadence(now: int) -> void:
+	var c: Variant = ring.senses.steps_reading().get("cadence")
+	if c == null:
+		_proof_spm = -1.0
+		return
+	var spm: float = float(c)
+	if (_proof_spm < 0.0 or absf(spm - _proof_spm) >= 5.0) and (_proof_ms < 0 or now - _proof_ms >= 2000):
+		_proof_spm = spm
+		_proof_ms = now
+		print("hexy proof: step_cadence %d steps=%d" % [int(roundf(spm)), ring.senses.step_instants_since(-1).size()])
 
 func _match_completed(result: Dictionary) -> void:
 	if model != null:
