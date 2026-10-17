@@ -10,6 +10,7 @@ const Air = preload("res://tests/mesh/support/air.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const MeshScript = preload("res://scripts/logic/mesh/mesh.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
+const Room = preload("res://ui/chat/chat_room.gd")
 var failed: bool = false
 
 class Motion extends RefCounted:
@@ -98,6 +99,35 @@ func _run() -> void:
 	check(ma.face_view(7).pair_dials[0].count == 0, "new signed advert replaces old relation; equal figures have zero differences")
 	ma.face_tap({"do": "rf_pair", "id": b.my_id()}, Clock.now_ms())
 	check(ma.chat_view().bubbles.any(func(row): return row.text.contains("0 lines differ: none")), "zero differences is visible, not absent")
+	# rf12: a resting figure 0 on both phones is said as resting, never as a reading of zero lines fed.
+	var id_b: String = b.my_id()
+	var peer_zero: Array = [{"id": id_b, "linked": true, "hexagram": 0}]
+	var unfed: Array = [false, false, false, false, false, false]
+	ma.update({"X": 0, "fed": unfed, "peers": peer_zero}, Clock.now_ms())
+	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms())
+	check(ma.chat_view().bubbles.any(func(row): return row.text.contains("My figure 0; theirs 0.") and row.text.contains("None of my lines has been fed since launch")),
+		"rf12: figure 0 from a Hexy with no fed line says it is the resting figure")
+	var fed_lines: Array = [true, false, false, false, false, false]
+	ma.update({"X": 0, "fed": fed_lines, "peers": peer_zero}, Clock.now_ms() + 10)
+	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms() + 10)
+	check(ma.chat_view().bubbles.back().text == "0 lines differ: none. My figure 0; theirs 0.", "rf12: a fed line makes figure 0 a plain reading")
+	check(Reflect.fed_lines({"fed": fed_lines}) == 1 and Reflect.fed_lines({"fed": unfed}) == 0 and Reflect.fed_lines({}) == null, "rf12: fed lines are counted from the tick mask, null when the mask is absent")
+	# rf12: the peer's figure has not arrived: the tap says so, it never reads 0.
+	ma.update({"X": 3, "fed": fed_lines, "peers": [{"id": id_b, "linked": true, "hexagram": null}]}, Clock.now_ms() + 20)
+	check(ma.face_view(7).pair_dials.is_empty(), "rf12: an unheard peer figure draws no pair dial")
+	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms() + 20)
+	check(ma.chat_view().bubbles.any(func(row): return row.text == "Their figure has not arrived yet."), "rf12: a pair tap with no peer figure says it has not arrived")
+	ma.update({"X": 3, "fed": fed_lines, "peers": []}, Clock.now_ms() + 30)
+	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms() + 30)
+	check(ma.chat_view().bubbles.any(func(row): return row.text == "That Hexy is not linked now."), "rf12: a pair tap on a Hexy that left says so")
+	ma.update({"X": null, "peers": peer_zero}, Clock.now_ms() + 40)
+	ma.face_tap({"do": "rf_pair", "id": id_b}, Clock.now_ms() + 40)
+	check(ma.chat_view().bubbles.any(func(row): return row.text.begins_with("My lines are not read yet")), "rf12: no own figure says so, never a zero")
+	# rf12: the cast marker reading is two lines; the bubble keeps the break between them.
+	var reading: String = Reflect.reading({"markers": {"cast": 7}, "before": {"cast": 10}}, {"kind": "marker", "marker": "cast"})
+	var rows: PackedStringArray = Room.fit_text(reading, 14, 400.0)
+	check(rows.size() == 2 and rows[0] == "cast: figure 7" and rows[1] == "Moved from figure 10", "rf12: cast line and Moved-from line are separate rows, never 'figure 7Moved'")
+	check(Room.fit_text("one\ntwo three", 14, 400.0) == PackedStringArray(["one", "two three"]) and Room.fit_text("", 14, 400.0).is_empty(), "rf12: plain text and empty text keep their rows")
 	face.free()
 	a.stop()
 	b.stop()

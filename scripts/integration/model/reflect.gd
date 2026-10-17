@@ -132,16 +132,29 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			else:
 				m.say_reflect(String(result.get("reason", "Cast absent")), now_ms)
 		"rf_pair":
+			var pair_id: String = String(a.get("id", ""))
+			var shown: bool = false
 			for d: Dictionary in pair_dials(m.tick):
-				if d.id == String(a.get("id", "")):
+				if d.id == pair_id:
+					shown = true
 					var lines: String = line_list(d.lines)
-					print("hexy proof: pair_dial %s mine=%d theirs=%d differ=%d lines=%s" % [d.id.substr(0, 8), d.a, d.b, d.count, lines])
-					m.say_reflect("%d lines differ: %s. My figure %d; theirs %d." % [d.count, lines, d.a, d.b], now_ms)
+					var fed: Variant = fed_lines(m.tick)
+					print("hexy proof: pair_dial %s mine=%d theirs=%d differ=%d lines=%s fed=%s" % [d.id.substr(0, 8), d.a, d.b, d.count, lines,
+						"none" if fed == null else "%d/6" % int(fed)])
+					m.say_reflect("%d lines differ: %s. My figure %d; theirs %d.%s" % [d.count, lines, d.a, d.b,
+						" None of my lines has been fed since launch, so my figure is the resting one." if fed == 0 else ""], now_ms)
+			if not shown:
+				var why: String = pair_why(m.tick, pair_id)
+				print("hexy proof: pair_dial %s absent why=%s" % [pair_id.substr(0, 8), why])
+				m.say_reflect(why, now_ms)
 		"rf_today":
 			var f: Dictionary = dict(m.tick.get("forecast_today"))
 			var figure: Variant = bits(f.get("figure"))
-			print("hexy proof: forecast today %s history=%d" % [str(figure) if figure != null else "none", int(f.get("history", 0))])
-			m.say_reflect("Later today: figure %d." % int(figure) if figure != null else String(f.get("reason", "Later today: no recorded history.")), now_ms)
+			var flat: bool = figure != null and f.get("distinct") != null and int(f.get("distinct")) == 1
+			print("hexy proof: forecast today %s history=%d distinct=%s now=%s" % [str(figure) if figure != null else "none", int(f.get("history", 0)),
+				str(f.get("distinct")) if f.get("distinct") != null else "none", str(f.get("now")) if f.get("now") != null else "none"])
+			m.say_reflect(("Later today: figure %d.%s" % [int(figure), " Every one of the %d recorded hours read figure %d." % [int(f.get("history", 0)), int(f.get("now"))] if flat else ""])
+				if figure != null else String(f.get("reason", "Later today: no recorded history.")), now_ms)
 		"rf_dial":
 			var index: int = clampi(int(a.get("i", 0)), 0, 2)
 			m.set_meta("reflect_dial", index)
@@ -399,6 +412,28 @@ static func pair_dials(tk: Dictionary) -> Array[Dictionary]:
 			d["id"] = String(peer.id)
 			out.append(d)
 	return out
+
+
+## How many of my six lines were fed since launch (the tick's `fed` mask); null when the mask is absent.
+static func fed_lines(tk: Dictionary) -> Variant:
+	var fed: Variant = tk.get("fed")
+	if not fed is Array or (fed as Array).size() != 6:
+		return null
+	return (fed as Array).filter(func(v): return v == true).size()
+
+
+## Why a pair dial that was tapped has nothing to read now, in plain words.
+static func pair_why(tk: Dictionary, id: String) -> String:
+	var linked: bool = false
+	var peers: Variant = tk.get("peers")
+	for peer: Variant in (peers as Array) if peers is Array else []:
+		if peer is Dictionary and String(peer.get("id", "")) == id and peer.get("linked") == true:
+			linked = true
+			if bits(peer.get("hexagram")) == null:
+				return "Their figure has not arrived yet."
+	if not linked:
+		return "That Hexy is not linked now."
+	return "My lines are not read yet, so there is no figure to compare."
 
 
 ## A known peer figure stays on the wheel even before my own lines are read.
