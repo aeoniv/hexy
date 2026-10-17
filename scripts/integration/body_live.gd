@@ -1,0 +1,250 @@
+extends RefCounted
+## (lb1) 02 LIVE = BODY: THE FRONT CAMERA AS A SENSE, SWITCHED BY ONE HANDLE.
+##
+## Owner 2026-10-17: "Hexy watches your face/body pose through the front camera
+## and reads your posture and mood as a sense", offline, shared with the near
+## Hexy. This holds the switch and the reading; the words come from
+## scripts/logic/senses/body_read.gd, the camera from the ixbody plugin through
+## its one door (scripts/logic/senses/adapters/ixbody_adapter.gd).
+##
+##   switch   act body_sense: on arms the adapter (the front camera bound, the
+##            face and pose graphs on), off disarms it. Nothing asks for the
+##            camera here: a camera not granted is refused in plain words (the
+##            one requester is Allow all on 01; a denial is the owner's answer).
+##            Off screen (the app paused) the sense turns off, as it does when
+##            the cube leaves Live (model/live.gd left): the camera is let go and
+##            starts again only from the ring's tap.
+##   reading  each poll: posture (head over shoulders, world pose) and mood (the
+##            face's expression from the blendshapes), a confidence, the instant;
+##            "unseen" for a part the camera did not see. The words go to the log
+##            when they change: hexy proof: body_read posture=<w> mood=<w> conf=<f>
+##   sense    telemetry() feeds the sixteen: pose_upright (SensePosture, human 7)
+##            and face_on (SenseGaze, human 5), only while the sense is on.
+##   share    the summary (two words, conf, at_ms; never an image or a point) to
+##            every Hexy linked directly, over the signed linking path
+##            (Mesh.send_wallet: the envelope is RSA-signed by the fabric), when
+##            the words change and every RESEND_MS; heard ones are checked
+##            (linked, mesh/clean.gd, body_read.summary_ok) and kept PEER_FRESH_MS.
+##            hexy proof: body_sent <id8> / body_heard <id8> posture=<w> mood=<w>
+
+const Spine = preload("res://scripts/logic/floor/spine.gd")
+const BodyRead = preload("res://scripts/logic/senses/body_read.gd")
+const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
+const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+
+## The reasons, in a person's words.
+const NO_READER: String = "no front camera reader on this device"
+const SWITCHED_OFF: String = "the camera sense is switched off in 08"
+const BUSY: String = "the front camera is busy"
+const NOT_OPENED: String = "the front camera did not open"
+## A summary is sent again after this long with the same words (a keepalive the
+## near Hexy's PEER_FRESH_MS outlasts), and never more often than MIN_SEND_MS.
+const RESEND_MS: int = 10000
+const MIN_SEND_MS: int = 1000
+## A heard summary is drawn this long after it arrived.
+const PEER_FRESH_MS: int = 30000
+
+var adapter: Object = null
+var mesh: Object = null
+## The person's switch.
+var on: bool = false
+## Why the sense reads nothing ("" while it reads or while it is off).
+var why: String = ""
+## The last reading: {posture, mood, conf, upright, face, at_ms, figure}; {} none.
+var _reading: Dictionary = {}
+var _said: String = ""
+## peer -> {key, ms} of the last summary sent.
+var _sent: Dictionary = {}
+## peer -> {posture, mood, conf, at_ms, heard_ms}.
+var _heard: Dictionary = {}
+var _now_ms: int = 0
+
+
+func _init(p_mesh: Object, plugin: Object = null) -> void:
+	mesh = p_mesh
+	adapter = IxBodyAdapterScript.new(plugin)
+	adapter.bind_deps(null, func(_k: String) -> bool: return Consents.resolve(Consents.VISION, true))
+	if mesh != null and mesh.has_signal("wallet_heard") and mesh.has_signal("linked"):
+		mesh.wallet_heard.connect(hear)
+		mesh.linked.connect(_linked)
+	else:
+		mesh = null  # a stand-in with no mesh signals: nothing shared, nothing heard
+
+
+## Let go of the camera and the mesh. Idempotent.
+func close() -> void:
+	if adapter != null and bool(adapter.is_armed()):
+		adapter.disarm()
+	on = false
+	if mesh != null:
+		if mesh.wallet_heard.is_connected(hear):
+			mesh.wallet_heard.disconnect(hear)
+		if mesh.linked.is_connected(_linked):
+			mesh.linked.disconnect(_linked)
+
+
+## act body_sense: the switch turned. `camera_why` is the shell's word for a
+## camera not granted ("denied: open Settings", "unknown: ..."). {ok, reason, on}.
+func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
+	_now_ms = now_ms
+	if not want:
+		if adapter != null and bool(adapter.is_armed()):
+			adapter.disarm()
+		on = false
+		why = ""
+		_reading = {}
+		_said = ""
+		ProofScript.raw("body_off")
+		return {"ok": true, "reason": "", "on": false}
+	var shut: String = _refusal(camera_why)
+	if shut != "":
+		ProofScript.raw("body_refused why=%s" % shut)
+		return {"ok": false, "reason": shut, "on": false}
+	adapter.last_fault = ""  # a fault of an earlier switch is not this one's
+	if not bool(adapter.arm()):
+		var fault: String = String(adapter.last_fault)
+		var said: String = fault if fault != "" else NOT_OPENED
+		ProofScript.raw("body_refused why=%s" % said)
+		return {"ok": false, "reason": said, "on": false}
+	on = true
+	why = ""
+	ProofScript.raw("body_on src=front")
+	return {"ok": true, "reason": "", "on": true}
+
+
+## The first shut gate in a person's words, "" when the camera can open now.
+func _refusal(camera_why: String) -> String:
+	match String(adapter.why_unavailable()):
+		"":
+			return ""
+		IxBodyAdapterScript.REASON_PLUGIN:
+			return NO_READER
+		IxBodyAdapterScript.REASON_CONSENT:
+			return SWITCHED_OFF
+		IxBodyAdapterScript.REASON_PERMISSION:
+			return camera_why if camera_why != "" else "the camera is not allowed"
+		IxBodyAdapterScript.REASON_BUSY:
+			return BUSY
+	return NOT_OPENED
+
+
+## Once a tick: follow the screen, read the camera, say and share what changed.
+## Off screen the sense turns off (no auto-restart: the ring's tap starts it).
+func poll(now_ms: int, off_screen: bool) -> void:
+	_now_ms = now_ms
+	if not on:
+		return
+	if off_screen:
+		switch(false, now_ms, "")
+		return
+	var fault: String = String(adapter.last_fault)
+	if fault.contains("denied"):
+		# The person answered Android's dialog no: a state, said once, never retried.
+		adapter.disarm()
+		on = false
+		why = "the camera is denied: open Settings"
+		ProofScript.raw("body_refused why=%s" % why)
+		return
+	var world: PackedFloat32Array = adapter.pose_world()
+	var scores: PackedFloat32Array = adapter.face_scores()
+	var pose: Dictionary = BodyRead.posture(world)
+	var face: bool = scores.size() == 4
+	if pose.is_empty() and not face:
+		_reading = {}
+		why = "no face in view"
+		return
+	why = ""
+	var mood: String = BodyRead.mood(scores[1], scores[2], scores[3]) if face else BodyRead.UNSEEN
+	var confs: Array[float] = []
+	if not pose.is_empty():
+		confs.append(float(pose.conf))
+	if face:
+		confs.append(scores[0])
+	var conf: float = confs.min()
+	_reading = {"posture": String(pose.word) if not pose.is_empty() else BodyRead.UNSEEN, "mood": mood,
+		"conf": conf, "upright": float(pose.upright) if not pose.is_empty() else null, "face": face,
+		"at_ms": Clock.wall_now_ms(), "figure": BodyRead.figure(world)}
+	var key: String = "posture=%s mood=%s" % [_reading.posture, _reading.mood]
+	if key != _said:
+		_said = key
+		ProofScript.raw("body_read %s conf=%.2f" % [key, conf])
+	_share(now_ms, key)
+
+
+## The summary to every Hexy linked directly: when the words changed for that
+## Hexy, or RESEND_MS after the last send; never twice within MIN_SEND_MS.
+func _share(now_ms: int, key: String) -> void:
+	if mesh == null or _reading.is_empty():
+		return
+	var peers: Variant = mesh.peers()
+	if not (peers is Array):
+		return
+	for peer: Dictionary in peers:
+		if not (bool(peer.get("linked", false)) and bool(peer.get("direct", false))):
+			continue
+		var id: String = String(peer.get("id", ""))
+		var last: Dictionary = _sent.get(id, {})
+		var since: int = now_ms - int(last.get("ms", -RESEND_MS))
+		if since < MIN_SEND_MS or (String(last.get("key", "")) == key and since < RESEND_MS):
+			continue
+		_send(id, key, now_ms)
+
+
+func _send(id: String, key: String, now_ms: int) -> void:
+	var msg: Dictionary = BodyRead.summary(String(_reading.posture), String(_reading.mood), float(_reading.conf), int(_reading.at_ms))
+	msg["m"] = Spine.RADIO.body_read
+	if CleanScript.refusal(msg) != "":
+		return
+	if bool(mesh.send_wallet(id, msg)):
+		_sent[id] = {"key": key, "ms": now_ms}
+		ProofScript.raw("body_sent %s" % ProofScript.peer8(id))
+
+
+## A Hexy linked anew hears this phone's reading at once.
+func _linked(peer: String) -> void:
+	if on and not _reading.is_empty():
+		_sent.erase(peer)
+		_send(peer, _said, _now_ms)
+
+
+## A summary from a Hexy linked directly: checked, kept, said.
+func hear(peer: String, msg: Dictionary) -> void:
+	if String(msg.get("m", "")) != Spine.RADIO.body_read or mesh == null or not bool(mesh.is_linked(peer)):
+		return
+	if CleanScript.refusal(msg) != "" or not BodyRead.summary_ok(msg):
+		return
+	_heard[peer] = {"posture": String(msg.posture), "mood": String(msg.mood), "conf": float(msg.conf),
+		"at_ms": int(msg.at_ms), "heard_ms": Clock.the().ticks_ms()}
+	ProofScript.raw("body_heard %s posture=%s mood=%s" % [ProofScript.peer8(peer), String(msg.posture), String(msg.mood)])
+
+
+## The sense's telemetry for the sixteen: {} while off or with nothing read.
+func telemetry() -> Dictionary:
+	if not on:
+		return {}
+	var out: Dictionary = {"face_on": bool(_reading.get("face", false))}
+	if _reading.get("upright") != null:
+		out["pose_upright"] = float(_reading.upright)
+	return out
+
+
+## What Live draws: the switch, the reading (or why none), and the newest
+## fresh reading heard from a Hexy linked directly.
+func view(now_ms: int) -> Dictionary:
+	var peer: Dictionary = {}
+	var newest: int = -1
+	for id: String in _heard:
+		var h: Dictionary = _heard[id]
+		var age: int = now_ms - int(h.heard_ms)
+		if age < 0 or age > PEER_FRESH_MS or (mesh != null and not bool(mesh.is_linked(id))):
+			continue
+		if int(h.heard_ms) > newest:
+			newest = int(h.heard_ms)
+			peer = {"id8": ProofScript.peer8(id), "posture": String(h.posture), "mood": String(h.mood),
+				"conf": float(h.conf), "lines": BodyRead.lines(BodyRead.figure_of_word(String(h.posture)))}
+	var out: Dictionary = {"on": on, "why": why, "peer": peer}
+	if on and not _reading.is_empty():
+		out.merge({"posture": String(_reading.posture), "mood": String(_reading.mood),
+			"conf": snappedf(float(_reading.conf), 0.01), "lines": BodyRead.lines(_reading.figure as Dictionary)})
+	return out

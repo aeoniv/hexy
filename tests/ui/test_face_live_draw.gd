@@ -7,6 +7,8 @@ const Kit = preload("res://ui/kit.gd")
 const Ico = preload("res://ui/ico_glyph.gd")
 const Frame = preload("res://ui/frame_geometry.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const BodyRead = preload("res://scripts/logic/senses/body_read.gd")
+const BodyFixtures = preload("res://tests/senses/test_body_read.gd")
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
 var failed := false
 var audited := 0
@@ -107,12 +109,31 @@ func _run(d: float, u: float) -> void:
 	# (cl1) the brain is the original 3D tensegrity over the disc: the face draws no strut,
 	# shell, ring or needle (no line at all), only the five growth stations.
 	check(f.items.filter(func(it): return it.type in ["line", "poly", "polyline"]).is_empty(), "(cl1) no 2D brain: no strut, shell edge or needle drawn %.0f" % d)
-	check(f.items.filter(func(it): return it.type == "circle").size() == 5 and f.items.filter(func(it): return it.type == "circle" and it.filled).is_empty(), "(cl1) fresh: the five growth stations, none reached %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "circle" and not it.has("body")).size() == 5 and f.items.filter(func(it): return it.type == "circle" and it.filled).is_empty(), "(cl1) fresh: the five growth stations, none reached %.0f" % d)
+	# (lb1) Live = BODY: one dashed ring at 8 o'clock, the body sense's handle, while it is off; no near Hexy's ring.
+	var rings: Array = f.items.filter(func(it): return it.has("body"))
+	check(rings.size() == 1 and rings[0].body == "own" and float(rings[0].dash) > 0.0
+		and f.hits.filter(func(h): return h.action.do == "body_sense").size() == 1, "(lb1) the body sense's one handle, dashed while off %.0f" % d)
 	check(f.hits.filter(func(h): return h.action.do == "source").is_empty(), "(cl1) the struts' touches are the stage's, not the face's %.0f" % d)
 	check(_tap(m, f, "source", 2), "open Body through its hit %.0f" % d)
 	check(f.items.size() == 2 and f.items[1]["mode"] == Hex.Mode.DASHED, "empty honeycomb %.0f" % d)
 	check(_tap(m, f, "addon_file"), "empty cell: the new add-on handle installs from the phone's add-on files %.0f" % d)
 	check(_tap(m, f, "close_source"), "close through centre %.0f" % d)
+	f.free()
+
+	# (lb1) Reading: the camera's lines and two words in the own ring, the near Hexy's ring beside it.
+	m = _model({"body": {"on": true, "why": "", "posture": "upright", "mood": "smile", "conf": 0.9,
+		"lines": BodyRead.lines(BodyRead.figure(BodyFixtures.pose(0.0, 0.0, 0.0))),
+		"peer": {"id8": "abcdef01", "posture": "tilted", "mood": "neutral", "conf": 0.7, "lines": BodyRead.lines(BodyRead.figure_of_word("tilted"))}}})
+	f = _face(m, d, u)
+	var own: Array = f.items.filter(func(it): return it.get("body") == "own")
+	var peer_ring: Array = f.items.filter(func(it): return it.get("body") == "peer")
+	var words: Array = f.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
+	check(own.size() == 1 and float(own[0].dash) == 0.0 and peer_ring.size() == 1, "(lb1) reading: a solid own ring and the near Hexy's ring %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "line").size() == BodyRead.BONES.size() + 1 + 5, "(lb1) six lines of the camera's points and five of the heard posture %.0f" % d)
+	check(words.has("upright") and words.has("smile") and words.has("tilted") and words.has("neutral"), "(lb1) posture and mood, both phones' %s" % str(words))
+	check(f.get("_drawn_body") == "posture=upright mood=smile" and String(f.get("_drawn_peer")) == "peer abcdef01 posture=tilted mood=neutral", "(lb1) both readings logged as drawn %.0f" % d)
+	check(_tap(m, f, "body_sense"), "(lb1) the own ring is the handle %.0f" % d)
 	f.free()
 
 	m = _model({"X": 63, "k": 3, "growth": {"phase": 3}})

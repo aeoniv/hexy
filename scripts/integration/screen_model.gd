@@ -437,6 +437,9 @@ func _sync() -> void:
 func _set_state_from(old: int, now_ms: int) -> void:
 	_sync()
 	if state != old:
+		# (lb1 fix) leaving Live lets the front camera go (model/live.gd left).
+		if old == 2:
+			Live.left(self, now_ms)
 		if state == 8:
 			came_from = old
 		_line = ""

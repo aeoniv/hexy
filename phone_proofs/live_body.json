@@ -1,0 +1,164 @@
+{
+ "name": "Live body sense and the signed body summary",
+ "note": "Both phones start unlocked, linked and with the camera allowed (Allow all on 01; if Android asks for the camera, the owner answers; a denial shows as 'the camera is denied: open Settings' in the chat and body_refused in the log, and this proof stops there). On each phone in turn the owner holds that phone at the face for 10 s, front camera toward the face with both shoulders in view. Posture and mood words are whatever the camera reads (any word passes); the screenshots show the 8 o'clock ring with thin lines over the face and shoulders and two words, and the other phone's 4 o'clock ring with the heard words. Only words cross: the log never shows a picture or a point leaving the phone.",
+ "steps": [
+  {
+   "name": "a22 goes to Live",
+   "on": "a22",
+   "do": [
+    "goto",
+    "live"
+   ],
+   "shots": true
+  },
+  {
+   "name": "fold4 goes to Live",
+   "on": "fold4",
+   "do": [
+    "goto",
+    "live"
+   ],
+   "shots": true
+  },
+  {
+   "name": "A22 turns its body sense on (the 8 o'clock ring on Live)",
+   "on": "a22",
+   "do": [
+    "tap_hit",
+    "live",
+    "body_sense"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: body_on src=front",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "Owner holds the A22 at the face for 10 s (front camera toward the face, shoulders in view)",
+   "on": "a22",
+   "do": [
+    "wait",
+    10
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: body_read posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen) conf=[01]\\.[0-9]{2}",
+     "within_s": 12
+    },
+    {
+     "on": "a22",
+     "regex": "hexy drawn: live body posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 12
+    },
+    {
+     "on": "a22",
+     "regex": "hexy proof: body_sent [a-f0-9]{8}",
+     "within_s": 12
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy proof: body_heard [a-f0-9]{8} posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 12
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy drawn: live body peer [a-f0-9]{8} posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 14
+    }
+   ]
+  },
+  {
+   "name": "Fold turns its body sense on (the 8 o'clock ring on Live)",
+   "on": "fold4",
+   "do": [
+    "tap_hit",
+    "live",
+    "body_sense"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: body_on src=front",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "Owner holds the Fold at the face for 10 s (front camera toward the face, shoulders in view)",
+   "on": "fold4",
+   "do": [
+    "wait",
+    10
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: body_read posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen) conf=[01]\\.[0-9]{2}",
+     "within_s": 12
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy drawn: live body posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 12
+    },
+    {
+     "on": "fold4",
+     "regex": "hexy proof: body_sent [a-f0-9]{8}",
+     "within_s": 12
+    },
+    {
+     "on": "a22",
+     "regex": "hexy proof: body_heard [a-f0-9]{8} posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 12
+    },
+    {
+     "on": "a22",
+     "regex": "hexy drawn: live body peer [a-f0-9]{8} posture=(?:upright|slumped|tilted|unseen) mood=(?:smile|surprise|eyes_shut|neutral|unseen)",
+     "within_s": 14
+    }
+   ]
+  },
+  {
+   "name": "A22 turns its body sense off",
+   "on": "a22",
+   "do": [
+    "tap_hit",
+    "live",
+    "body_sense"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "a22",
+     "regex": "hexy proof: body_off",
+     "within_s": 5
+    }
+   ]
+  },
+  {
+   "name": "Fold turns its body sense off",
+   "on": "fold4",
+   "do": [
+    "tap_hit",
+    "live",
+    "body_sense"
+   ],
+   "shots": true,
+   "expect": [
+    {
+     "on": "fold4",
+     "regex": "hexy proof: body_off",
+     "within_s": 5
+    }
+   ]
+  }
+ ]
+}

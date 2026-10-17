@@ -247,6 +247,8 @@ func tick(now_ms: int) -> Dictionary:
 	if _closed:
 		return {"time_ms": now_ms, "closed": true, "X": null, "H": null, "d": null}
 	var telemetry: Dictionary = gate_telemetry(senses.telemetry_from_input(), has_motion_sensors)
+	# (lb1) Live's body sense, while it is on: posture (human 7) and a face (human 5).
+	telemetry.merge(actions.body_telemetry(), true)
 	var ran: bool = bool(senses.tick(now_ms, telemetry))
 	actions.before_sample(now_ms)
 	senses.feed_addons(actions.readings(now_ms), now_ms)
@@ -299,6 +301,8 @@ func tick(now_ms: int) -> Dictionary:
 		"permissions": actions.permissions(), "allow_all": actions.allow_all_card(),
 		"place": actions.place_state(now_ms), "mic_open": actions.live != null and bool(actions.live.mic_open()),
 		"learn": actions.practice.learn_state(now_ms), "teach": actions.practice.teach_state(now_ms),
+		# (lb1) Live's body reading: the switch, posture and mood, the near Hexy's.
+		"body": actions.body_view(now_ms),
 		# (t9) Teach: the practice log's dots, and the recorded movement beside the person's own while practising.
 		"teach_dots": actions.teach_dots(), "teach_view": actions.teach_view(now_ms),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),

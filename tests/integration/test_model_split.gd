@@ -176,6 +176,7 @@ func _scenarios() -> Array:
 	out.append(["02 install", 2, [["tap", {"do": "install", "i": 0}]]])
 	out.append(["02 allow", 2, [["tap", {"do": "allow"}]]])
 	out.append(["02 download voice", 2, [["tap", {"do": "download", "pack": "voice"}]]])
+	out.append(["02 body_sense", 2, [["tap", {"do": "body_sense"}]]])  # (lb1) the body sense's one handle
 	# 03
 	out.append(["03 skill", 3, [["tap", {"do": "skill", "row": row}]]])
 	out.append(["03 skill gone", 3, [["tap", {"do": "skill", "row": gone}]]])

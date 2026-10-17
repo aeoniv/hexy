@@ -138,6 +138,7 @@ const CornersScript = preload("res://scripts/logic/journal/corners.gd")
 const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+const BodyLiveScript = preload("res://scripts/integration/body_live.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = Spine.ACT_IDS
@@ -223,6 +224,8 @@ var _mic_holds: Dictionary = {}
 var place: Object = null
 ## TEST SEAM: a stand-in for the IxLoc singleton, set before the ring is built.
 static var place_override: Object = null
+## (lb1) Live's body sense: the front camera's posture and mood (body_live.gd).
+var body: Object = null
 static var places_path: String = "user://places.json"
 var _fix: Dictionary = {}
 var _visited: Dictionary = {}
@@ -316,6 +319,7 @@ func _init(p_ring: Object) -> void:
 	place = IxLocAdapterScript.new(place_override)
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
+	body = BodyLiveScript.new(p_ring.mesh)
 	refresh_habits()
 
 
@@ -344,6 +348,8 @@ func close() -> void:
 	_stop_chat()
 	if place != null and bool(place.is_armed()):
 		place.disarm()
+	if body != null:
+		body.close()
 	if is_instance_valid(live):
 		live.close_mic()
 		if live.get_parent() != null:
@@ -670,6 +676,8 @@ func before_sample(now_ms: int) -> void:
 		r.senses.settle_dialog_round(now_ms)  # a round no dialog took the focus from ends
 	_follow_place()
 	_follow_mesh()
+	if body != null:
+		body.poll(now_ms, MotionSeamScript.off_screen)
 	if not is_instance_valid(live):
 		return
 	var mic: bool = _granted("sound") and mic_held()
@@ -2116,6 +2124,30 @@ func allow_all_card() -> Dictionary:
 ## THE ONE REQUESTER (see the header). One OS request for every declared
 ## permission not granted yet; every sense consent saved on; the asked record
 ## written; the dialogs' round opened (a blink, not leaving).
+## (lb1) act body_sense {on?}: Live's front-camera body sense on or off (the
+## switch turns when `on` is left out). A camera not granted is refused in
+## plain words; this act never asks Android (Allow all is the one requester).
+func _body_sense(args: Dictionary) -> Dictionary:
+	if body == null:
+		return {"ok": false, "reason": "the ring is gone"}
+	var want: bool = bool(args.get("on")) if args.get("on") is bool else not bool(body.on)
+	var camera_why: String = ""
+	if not _granted("sight"):
+		var why: String = _not_granted_why("sight")
+		camera_why = {UNKNOWN: "the camera is not allowed yet: Allow all is on 01", ASKING: "the camera waits for Android's dialog"}.get(why, "the camera is " + DENIED)
+	return body.switch(want, _now_ms, camera_why)
+
+
+## Live's body reading for the tick (body_live.gd view).
+func body_view(now_ms: int) -> Dictionary:
+	return body.view(now_ms) if body != null else {"on": false, "why": "", "peer": {}}
+
+
+## The body sense's telemetry for the sixteen ({} while it is off).
+func body_telemetry() -> Dictionary:
+	return body.telemetry() if body != null else {}
+
+
 func _allow_all() -> Dictionary:
 	var r: Object = ring()
 	var missing: PackedStringArray = PackedStringArray()
@@ -2205,6 +2237,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		# (wire-a end)
 		"allow_all":
 			return _allow_all()
+		"body_sense":
+			return _body_sense(args)
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
 			if bool(started.get("ok", false)):
