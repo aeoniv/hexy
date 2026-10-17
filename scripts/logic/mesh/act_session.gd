@@ -223,6 +223,12 @@ const KEY_MAX: int = 1024
 const SIG_MAX: int = 512
 
 const REASON_CLOCK: String = "the room's clock is not ready"
+## (ck1, rc3.check issue 1) THE CLOCK'S OWN BOUND IS READ, NOT JUST ITS READY.
+## Two phones whose room instants may differ by more than half of SLACK_MS
+## cannot both judge a start "not stale" and "not too far ahead" the same way,
+## so a start is refused while the room's stated error bound is past this.
+const MAX_CLOCK_ERR_MS: float = SLACK_MS / 2.0
+const REASON_CLOCK_WIDE: String = "the room's clock is only good to %d ms"
 const REASON_BUSY: String = "an earlier act holds the room"
 const REASON_LOST: String = "lost to an earlier start"
 
@@ -944,6 +950,29 @@ func roster_at(instant_ms: Variant, now: Variant = null) -> Array:
 	return _roster_of(a, float(instant_ms))
 
 
+## (ck1) Each joined member of the current act -> the room instant ("t") its
+## newest join was made at (the starter's start counts as its join). The same
+## signed numbers on every phone that holds the same messages: the pair round
+## (air_round.gd) is planned from them.
+func joined_at(now: Variant = null) -> Dictionary:
+	var a: Dictionary = _cur(now)
+	var out: Dictionary = {}
+	if a.is_empty():
+		return out
+	for x: String in (a["events"] as Dictionary):
+		var best_c: int = -1
+		var kind: String = ""
+		var t: int = 0
+		for e: Array in (a["events"] as Dictionary)[x]:
+			if int(e[0]) > best_c:
+				best_c = int(e[0])
+				kind = String(e[1])
+				t = int(e[2])
+		if kind == "join":
+			out[x] = t
+	return out
+
+
 ## The results said in the current act, by id (a detached copy).
 func results(now: Variant = null) -> Dictionary:
 	var a: Dictionary = _cur(now)
@@ -1091,6 +1120,10 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 		now = _num((clock as Dictionary).get("instant_ms", null))
 	if now == null:
 		out["reason"] = REASON_CLOCK
+		return out
+	var err: Variant = _num((clock as Dictionary).get("error_bound_ms", null))
+	if err != null and float(err) > MAX_CLOCK_ERR_MS:
+		out["reason"] = REASON_CLOCK_WIDE % int(ceilf(float(err)))
 		return out
 	_see(now)
 	_prune(float(now))

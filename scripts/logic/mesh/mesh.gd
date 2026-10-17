@@ -75,6 +75,13 @@ func room_to_local(instant_ms: float) -> Variant:
 func local_to_room(instant_ms: float) -> Variant:
 	return wmn.room_clock.to_room(instant_ms, Clock.now_ms()) if started and wmn != null else null
 
+## (ck1) The pair round's own microphone stamps, and the air's state with a peer.
+func air_heard(peer: String, round_id: String, self_us: Array, other_us: Array, read_ms: float) -> bool:
+	return wmn.air_heard(peer, round_id, self_us, other_us, read_ms) if started and wmn != null else false
+
+func air_status(peer: String) -> Dictionary:
+	return wmn.air_status(peer) if started and wmn != null else {}
+
 ## Ring: read each tick. Journal: drain once. Company: a level with its start
 ## key, so the wiring feeds once per gathering rather than once per frame.
 func gathering() -> Dictionary:

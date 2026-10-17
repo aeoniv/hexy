@@ -33,7 +33,7 @@ import java.util.Locale
  * `./gradlew exportAllAars` copies this string into addons/ixvoice/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixvoice/2"
+const val PLUGIN_VERSION = "ixvoice/3"
 
 /**
  * VOICE, Phase 7 — the ear and the mouth, and nothing between them but words.
@@ -182,7 +182,11 @@ class IxVoice(godot: Godot) : GodotPlugin(godot) {
 		// was on time.
 		SignalInfo("chirp_pattern", Long::class.javaObjectType,
 			Boolean::class.javaObjectType),
-		SignalInfo("chirp_fault", String::class.java))
+		SignalInfo("chirp_fault", String::class.java),
+		// (ck1) THE PAIR ROUND. One JSON object per [chirp_round] call, on `chirp_round_done`: both
+		// trains' arrival instants on the monotonic clock, or the plain reason
+		// none could be given. See Chirp.round.
+		SignalInfo("chirp_round_done", String::class.java))
 
 	/** Built lazily: an activity is needed, and nothing here touches the motor
 	 * until something asks for a pulse. */
@@ -663,6 +667,49 @@ class IxVoice(godot: Godot) : GodotPlugin(godot) {
 	 */
 	@UsedByGodot
 	fun chirp_now_nanos(): Long = System.nanoTime()
+
+	/**
+	 * (ck1) ONE PAIR ROUND: record `window_ms`, play this phone's quiet train
+	 * of three sweeps `emit_at_ms` into the window (rising when `up`, the
+	 * smaller Hexy id; falling otherwise), find both trains in the recording,
+	 * and answer once on `chirp_round_done`. The ear is parked first, exactly as
+	 * [ear_park] does it (a live recognizer hands every other capture zeros),
+	 * and let go again when the round has answered.
+	 */
+	@UsedByGodot
+	fun chirp_round(window_ms: Int, emit_at_ms: Int, up: Boolean) {
+		val act = activity ?: run {
+			emitSignal("chirp_round_done", "{\"ok\":false,\"why\":\"no activity\"}")
+			return
+		}
+		act.runOnUiThread {
+			pendingListen = false
+			try {
+				recognizer?.cancel()
+			} catch (t: Throwable) {
+				Log.w(TAG, "cancel on round", t)
+			}
+			try {
+				recognizer?.destroy()
+			} catch (t: Throwable) {
+				Log.w(TAG, "destroy on round", t)
+			}
+			if (recognizer != null || listening) emitSignal("listen_ended", PARKED)
+			recognizer = null
+			listening = false
+			earParked = true
+			val c = ensureChirp()
+			if (c == null) {
+				earParked = false
+				emitSignal("chirp_round_done", "{\"ok\":false,\"why\":\"no activity\"}")
+				return@runOnUiThread
+			}
+			c.round(window_ms, emit_at_ms, up) {
+				earParked = false
+				Log.i(TAG, "ear resumed after the pair round")
+			}
+		}
+	}
 
 	/** Microphone and speaker down, now. */
 	@UsedByGodot

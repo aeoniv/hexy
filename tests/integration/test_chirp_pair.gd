@@ -1,0 +1,411 @@
+extends SceneTree
+## Lane ck1: two phones in one process take a rhythm through the real Together,
+## ActSession and RoomClock, over a radio whose flights are 1500 ms one way and
+## 300 ms the other (the radio clock settles ~600 ms wrong and says ~900 ms).
+## Each phone has its own skewed clock, its own boot clock for the plugin's
+## nanoseconds, its own unseen speaker delay, microphone start delay and a
+## capture stamp off by a fraction of a millisecond. A stand-in IxVoice
+## plays and hears the two trains through 1.4 m of air exactly as Chirp.kt's
+## round answers (the matched filter itself: ChirpMatchTest.kt).
+##   heard      both phones print chirp_sync with err_ms <= 5; the room clock
+##              reads "air"; in truth the two room instants agree within 5 ms
+##   rhythm     no buzz while the chirp is coming; after it, both phones buzz
+##              the same beats, rhythm_buzz err_ms within 50, in truth within
+##              a frame of each other
+##   denied     a phone without the microphone permission says so; the other
+##              says the chirp was not heard; both keep the radio clock and
+##              buzz best effort with the real bound said
+
+const Together = preload("res://scripts/integration/together.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
+const IxVoiceAdapter = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
+const HexyMsg = preload("res://scripts/logic/floor/msg.gd")
+const Proof = preload("res://scripts/logic/floor/proof.gd")
+
+const STEP_MS: int = 5
+const WALLET_MS: int = 400
+const SPEED: float = 343.0
+const METRES: float = 1.4
+
+
+class Stage:
+	extends RefCounted
+	var t: int = 0
+	var queue: Array = []
+	var wires: Dictionary = {}
+	var rounds: Array = []
+	var slow_to: String = ""
+
+	func flight(from: String) -> int:
+		return 1500 if from != slow_to else 300
+
+	func deliver() -> void:
+		var keep: Array = []
+		var due: Array = []
+		for row: Dictionary in queue:
+			(due if int(row.at) <= t else keep).append(row)
+		queue = keep
+		for row: Dictionary in due:
+			var to = wires.get(row.to)
+			if to == null:
+				continue
+			if String(row.kind) == "wallet":
+				to.wallet_heard.emit(row.from, row.msg)
+			else:
+				to.clock.receive(row.from, row.msg, to.local())
+
+	## The air: each round answers once its window is over, from where both
+	## trains really were.
+	func air_step() -> void:
+		for r: Dictionary in rounds:
+			if bool(r.answered) or t < int(r.frame0) + int(r.window) + 300:
+				continue
+			r["answered"] = true
+			var me = r.voice
+			var self_ns: Array = []
+			var other_ns: Array = []
+			var other: Dictionary = {}
+			for o: Dictionary in rounds:
+				if o.voice != me:
+					other = o
+			for j in 3:
+				var own_t: float = float(r.emit_true) + 200.0 * j + 0.1
+				self_ns.append(me.stamp(own_t))
+				if not other.is_empty():
+					var arr: float = float(other.emit_true) + 200.0 * j + METRES / SPEED * 1000.0
+					if arr >= float(r.frame0) and arr + 50.0 <= float(r.frame0) + float(r.window):
+						other_ns.append(me.stamp(arr))
+			var ok: bool = other_ns.size() == 3
+			var answer: Dictionary = {"ok": ok, "why": "" if ok else "the other phone's chirp was not heard: no chirp in this window (quality 1.10, needs 1.80)",
+				"self_ns": self_ns, "other_ns": other_ns if ok else [], "precise": true, "source": "unprocessed"}
+			me.emit_signal("chirp_round_done", JSON.stringify(answer))
+
+
+class Wire:
+	extends RefCounted
+	signal wallet_heard(id: String, msg: Dictionary)
+	signal linked(id: String)
+	signal pumped(now_ms: int)
+	var key: CryptoKey
+	var id: String = ""
+	var sky: Stage
+	var skew: int = 0
+	var who: Array = []
+	var peers: Dictionary = {}
+	var clock = RoomClock.new()
+	var beacons_ok: bool = true
+
+	func local() -> int:
+		return sky.t + skew
+
+	func room_time() -> Dictionary:
+		return clock.status(local())
+
+	func local_to_room(ms: float) -> Variant:
+		return clock.to_room(ms, local())
+
+	func room_to_local(ms: float) -> Variant:
+		return clock.to_local(ms, local())
+
+	func gathering() -> Dictionary:
+		return {"gathered": who.size() >= 2, "who": who.duplicate(), "count": who.size()}
+
+	func is_linked(peer: String) -> bool:
+		return peers.has(peer)
+
+	func send_wallet(to: String, msg: Dictionary) -> bool:
+		if not peers.has(to):
+			return false
+		sky.queue.append({"at": sky.t + WALLET_MS, "kind": "wallet", "from": id, "to": to, "msg": msg.duplicate(true)})
+		return true
+
+	func air_heard(peer: String, round_id: String, self_us: Array, other_us: Array, read_ms: float) -> bool:
+		return peers.has(peer) and clock.air_heard(peer, round_id, self_us, other_us, read_ms, local())
+
+	func air_status(peer: String) -> Dictionary:
+		return clock.air_status(peer, local())
+
+	func clock_tick() -> void:
+		var direct: Array = peers.keys()
+		clock.prune(direct, local())
+		clock.discipline(who, local())
+		var p: Dictionary = clock.beacon(local(), direct)
+		if p.is_empty():
+			return
+		var wire: Variant = JSON.parse_string(JSON.stringify(p))
+		beacons_ok = beacons_ok and HexyMsg.room_clock_valid({"chirp": wire})
+		for peer: String in direct:
+			sky.queue.append({"at": sky.t + sky.flight(id), "kind": "beacon", "from": id, "to": peer, "msg": wire})
+
+
+## Chirp.kt's round, played by the test's air. Native ns = this phone's Clock
+## us x 1000 + its boot gap; a capture stamp is off by cap_ms.
+class FakeVoice:
+	extends RefCounted
+	signal heard_partial(text: String)
+	signal heard(text: String)
+	signal listen_ended(why: String)
+	signal spoke_done()
+	signal voice_error(why: String)
+	signal tts_changed(ready: bool)
+	signal pulse_done()
+	signal pulse_degraded(why: String)
+	signal chirp_window(pcm: PackedByteArray, t0_ns: int, precise: bool)
+	signal chirp_sent(t_ns: int, precise: bool)
+	signal chirp_pattern(t_ns: int, precise: bool)
+	signal chirp_fault(why: String)
+	signal chirp_round_done(json: String)
+	var version: String = IxVoiceAdapter.REQUIRES
+	var permission: bool = true
+	var wire: Wire
+	var sky: Stage
+	var boot_ns: int = 0
+	var out_ms: float = 0.0
+	var mic_ms: float = 0.0
+	var cap_ms: float = 0.0
+	var calls: int = 0
+
+	func plugin_version() -> String:
+		return version
+
+	func has_mic_permission() -> bool:
+		return permission
+
+	func chirp_now_nanos() -> int:
+		return wire.local() * 1000000 + boot_ns
+
+	func chirp_round(window_ms: int, emit_at_ms: int, _up: bool) -> void:
+		calls += 1
+		var frame0: float = float(sky.t) + mic_ms
+		sky.rounds.append({"voice": self, "asked": sky.t, "frame0": frame0, "window": window_ms,
+			"emit_true": frame0 + float(emit_at_ms) + out_ms, "answered": false})
+
+	## A true instant (ms) as this phone's native stamp, ns.
+	func stamp(true_ms: float) -> int:
+		return int(roundf((true_ms + float(wire.skew) + cap_ms) * 1000000.0)) + boot_ns
+
+
+class Host:
+	extends RefCounted
+	var entries: Array = []
+
+	func together_cadence() -> Variant:
+		return 100.0
+
+	func together_steps(_from_ms: float, _to_ms: float) -> Array:
+		return []
+
+	func together_journal(entry: Dictionary) -> Dictionary:
+		entries.append(entry)
+		return {"ok": true}
+
+	func together_happened() -> void:
+		pass
+
+
+var bad: bool = false
+var lines: Array = []
+var times: Array = []
+
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + what)
+	if not ok:
+		bad = true
+
+
+func _initialize() -> void:
+	var dir: String = Keys.isolate("chirp_pair")
+	_heard_pair(dir)
+	_denied_pair(dir)
+	Keys.release(dir)
+	quit(1 if bad else 0)
+
+
+func _phones(dir: String, k0: int, k1: int, tag: String) -> Dictionary:
+	var sky := Stage.new()
+	sky.t = 1000
+	var phones: Array = []
+	var skews: Array = [100000, 61234]
+	var boots: Array = [50_000_000_000_000, 9_000_000_000_000]
+	var outs: Array = [23.4, 41.7]
+	var mics: Array = [80.0, 140.0]
+	var caps: Array = [0.4, -0.3]
+	for i in 2:
+		var w := Wire.new()
+		w.key = Keys.key(k0 if i == 0 else k1)
+		w.sky = sky
+		w.skew = skews[i]
+		var host := Host.new()
+		var hold = Together.new(w, dir.path_join("%s%d.allies.json" % [tag, i]), host)
+		var phone: Dictionary = {"wire": w, "host": host, "hold": hold, "buzz": [], "said": []}
+		hold.buzz = func(_ms: int) -> bool:
+			(phone.buzz as Array).append(sky.t)
+			return true
+		hold.voice = func(line: String) -> bool:
+			(phone.said as Array).append([sky.t, line])
+			return true
+		hold.local_us = func() -> int: return w.local() * 1000
+		var v := FakeVoice.new()
+		v.wire = w
+		v.sky = sky
+		v.boot_ns = boots[i]
+		v.out_ms = outs[i]
+		v.mic_ms = mics[i]
+		v.cap_ms = caps[i]
+		hold.air_door = IxVoiceAdapter.new(v)
+		phone["voice"] = v
+		hold.tick(w.local())
+		w.id = hold.session.my_id()
+		w.clock.reset(w.id)
+		sky.wires[w.id] = w
+		phones.append(phone)
+	var a: Dictionary = phones[0] if String(phones[0].wire.id) < String(phones[1].wire.id) else phones[1]
+	var b: Dictionary = phones[1] if a == phones[0] else phones[0]
+	for p: Dictionary in phones:
+		p.wire.who = [a.wire.id, b.wire.id]
+	a.wire.peers[b.wire.id] = true
+	b.wire.peers[a.wire.id] = true
+	# The smaller id's packets are the slow ones: the radio offset lands ~600 ms off.
+	sky.slow_to = b.wire.id
+	return {"sky": sky, "a": a, "b": b}
+
+
+func _run(w: Dictionary, ms: int) -> void:
+	var sky: Stage = w.sky
+	var end: int = sky.t + ms
+	while sky.t < end:
+		sky.t += STEP_MS
+		sky.deliver()
+		for p: Dictionary in [w.a, w.b]:
+			if sky.t % 50 == 0:
+				p.wire.clock_tick()
+			p.hold.pulse_rhythm()
+			if sky.t % 1000 == 0:
+				p.hold.tick(p.wire.local())
+		sky.air_step()
+		for l: String in Proof.tail:
+			lines.append(l)
+			times.append(sky.t)
+		Proof.tail.clear()
+
+
+## In truth, how far apart the two phones' room instants are, ms.
+static func _true_gap(w: Dictionary) -> float:
+	var ra: Variant = w.a.wire.room_time().instant_ms
+	var rb: Variant = w.b.wire.room_time().instant_ms
+	if ra == null or rb == null:
+		return INF
+	return absf(float(ra) - float(rb))
+
+
+func _start_rhythm(w: Dictionary) -> void:
+	check(bool(w.a.hold.start("rhythm").ok), "the smaller id starts a rhythm on the radio clock")
+	_run(w, WALLET_MS + 20)
+	check(bool(w.b.hold.join(w.a.wire.id).ok), "the other phone joins the offer")
+
+
+func _heard_pair(dir: String) -> void:
+	lines.clear()
+	times.clear()
+	var w: Dictionary = _phones(dir, 4, 5, "heard")
+	_run(w, 30000)
+	var radio_gap: float = _true_gap(w)
+	var st: Dictionary = w.a.wire.room_time()
+	check(bool(st.ready) and String(st.source) == "radio" and radio_gap > 300.0 and float(st.error_bound_ms) > radio_gap,
+		"the radio clock is ready, %.0f ms wrong in truth, and says %.0f" % [radio_gap, float(st.error_bound_ms)])
+	var t_start: int = w.sky.t
+	_start_rhythm(w)
+	_run(w, 30000)
+	var a8: String = Proof.peer8(w.a.wire.id)
+	var b8: String = Proof.peer8(w.b.wire.id)
+	var syncs: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync"))
+	check(syncs.size() == 2, "two chirp_sync lines, one per phone %s" % str(syncs))
+	var errs: Array = []
+	for l: String in syncs:
+		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=3$").search(l)
+		if m != null:
+			errs.append(float(m.get_string(3)))
+	check(errs.size() == 2 and float(errs.max()) <= 5.0, "both chirp_sync lines say err_ms <= 5 (%s)" % str(errs))
+	check(syncs.any(func(l: String) -> bool: return l.contains("peer=" + a8)) and syncs.any(func(l: String) -> bool: return l.contains("peer=" + b8)),
+		"each phone names the other")
+	var sa: Dictionary = w.a.wire.room_time()
+	var sb: Dictionary = w.b.wire.room_time()
+	var gap: float = _true_gap(w)
+	check(String(sa.source) == "air" and String(sb.source) == "air" and float(sa.error_bound_ms) <= 5.0 and float(sb.error_bound_ms) <= 5.0,
+		"both room clocks read the air within 5 ms (%.2f, %.2f)" % [float(sa.error_bound_ms), float(sb.error_bound_ms)])
+	check(gap <= 5.0 and gap <= float(sa.error_bound_ms), "in truth the two room instants agree within %.3f ms" % gap)
+	check(w.a.wire.beacons_ok and w.b.wire.beacons_ok, "every beacon passed the wire check after a JSON trip")
+	check(int(w.a.voice.calls) == 1 and int(w.b.voice.calls) == 1, "one pair round on each phone")
+	var waits: Array = lines.filter(func(l: String) -> bool: return l.contains("rhythm_wait"))
+	check(waits.size() == 2, "both phones held the beat for the chirp (%d)" % waits.size())
+	var buzz_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("rhythm_buzz"))
+	var buzz_ok: bool = buzz_lines.size() == 2
+	for l: String in buzz_lines:
+		var m: RegExMatch = RegEx.create_from_string("rhythm_buzz [a-f0-9]{8} at=[0-9]+ err_ms=(-?[0-9]+)$").search(l)
+		buzz_ok = buzz_ok and m != null and absi(int(m.get_string(1))) <= 50
+	check(buzz_ok, "rhythm_buzz on both phones, err_ms within 50 %s" % str(buzz_lines))
+	var clock_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("rhythm_clock") and l.contains("source=air"))
+	check(clock_lines.size() == 2, "both phones say the rhythm runs on the air clock")
+	var ba: Array = w.a.buzz
+	var bb: Array = w.b.buzz
+	# The larger id steps first and may buzz a few beats before the smaller
+	# reads its advertisement; every beat the smaller buzzes, both buzz.
+	check(ba.size() >= 8 and bb.size() >= 8, "both phones buzz the rest of the rhythm (%d, %d)" % [ba.size(), bb.size()])
+	var worst: int = 0
+	var pairs: int = 0
+	var fewer: Array = ba if ba.size() <= bb.size() else bb
+	var more: Array = bb if fewer == ba else ba
+	for ta: int in fewer:
+		var best: int = 1 << 30
+		for tb: int in more:
+			best = mini(best, absi(ta - tb))
+		if best < 300:
+			pairs += 1
+			worst = maxi(worst, best)
+	check(pairs >= fewer.size() - 1 and worst <= STEP_MS + 1, "in truth each beat buzzes on both phones within a frame (%d ms, %d pairs)" % [worst, pairs])
+	var synced_ok: bool = true
+	for k in lines.size():
+		var l: String = lines[k]
+		if not l.contains("chirp_sync peer="):
+			continue
+		# A line naming the other phone was printed by this one.
+		var mine: Array = ba if l.contains("peer=" + b8) else bb
+		synced_ok = synced_ok and not mine.is_empty() and int(mine[0]) >= int(times[k]) and int(times[k]) > t_start
+	check(synced_ok, "no phone buzzes before its own chirp_sync")
+	var muted: bool = true
+	for p: Dictionary in [w.a, w.b]:
+		for said: Array in p.said:
+			for r: Dictionary in w.sky.rounds:
+				if r.voice == p.voice and int(said[0]) >= int(r.asked) and float(said[0]) < float(r.frame0) + float(r.window):
+					muted = false
+	check(muted, "nothing is said aloud while the microphones listen")
+
+
+func _denied_pair(dir: String) -> void:
+	lines.clear()
+	times.clear()
+	var w: Dictionary = _phones(dir, 6, 7, "denied")
+	w.b.voice.permission = false
+	_run(w, 30000)
+	_start_rhythm(w)
+	_run(w, 30000)
+	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed why="))
+	check(fails.any(func(l: String) -> bool: return l.ends_with("why=the microphone permission is not granted")),
+		"the phone without the permission says so %s" % str(fails))
+	check(fails.any(func(l: String) -> bool: return l.contains("why=the other phone's chirp was not heard")),
+		"the other phone says the chirp was not heard")
+	check(not lines.any(func(l: String) -> bool: return l.contains("chirp_sync peer=")), "no phone claims a chirp clock")
+	check(String(w.a.wire.room_time().source) == "radio" and bool(w.a.wire.room_time().ready), "the radio clock stays, ready")
+	check(int(w.b.voice.calls) == 0, "a phone without the permission never opens the microphone")
+	var best: Array = lines.filter(func(l: String) -> bool: return l.contains("rhythm_clock") and l.contains("best_effort"))
+	check(best.size() == 2, "both phones buzz best effort and print the bound %s" % str(best))
+	var said: bool = false
+	for p: Dictionary in [w.a, w.b]:
+		var view: Dictionary = p.hold.tick(p.wire.local())
+		for l: Dictionary in view.get("lines", []):
+			if String(l.text).begins_with("rhythm · best effort: the two phones agree within"):
+				said = true
+	check(said, "the real bound is said in the act's lines")
+	check((w.a.buzz as Array).size() > 0 and (w.b.buzz as Array).size() > 0, "both phones still buzz")

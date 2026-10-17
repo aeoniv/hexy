@@ -51,6 +51,30 @@ static func room_clock_valid(body: Dictionary) -> bool:
 		var bias: Variant = room.get("bias_ms")
 		if not (bias is int or bias is float) or not is_finite(float(bias)):
 			return false
+		# (ck1) the pair rounds this phone stepped its bias to: id -> round id.
+		var aligned: Variant = room.get("air", {})
+		if not aligned is Dictionary:
+			return false
+		for who in aligned:
+			if not who is String or not aligned[who] is String or String(aligned[who]).length() > 64:
+				return false
+	# (ck1) a pair round's own microphone stamps, per peer: {r, s: [3], o: [3], u}.
+	var air: Variant = p.get("air", {})
+	if not air is Dictionary:
+		return false
+	for who in air:
+		var a: Variant = air[who]
+		if not who is String or not a is Dictionary or not a.get("r") is String or String(a.r).length() > 64:
+			return false
+		for k in ["s", "o"]:
+			if not a.get(k) is Array or a[k].size() != 3:
+				return false
+			for v in a[k]:
+				if not clock_stamp(v):
+					return false
+		var u: Variant = a.get("u")
+		if not (u is int or u is float) or not is_finite(float(u)) or float(u) < 0.0:
+			return false
 	return true
 # End B11 room-clock wire block.
 

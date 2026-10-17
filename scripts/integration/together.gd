@@ -18,6 +18,21 @@ const Proof = preload("res://scripts/logic/floor/proof.gd")
 ##             end, this phone's result and one journal entry
 ## The room's time is mesh.room_time() (Wmn: room_clock.status(local_now));
 ## instant_ms null = not ready, and the session refuses with its own reason.
+## (ck1) THE CLOCK'S BOUND IS READ. A room clock whose stated error bound is
+## past ActSession.MAX_CLOCK_ERR_MS reads as not ready here (room_now null:
+## nothing starts, joins or buzzes on it). A rhythm buzzes, and a song is cued,
+## only while the bound is within TIGHT_MS, or, when no better clock is coming,
+## best effort with the real bound said once in `lines`.
+## THE CHIRP (owner 2026-10-17, "Yes, chirp"). Once both joins of a two-phone
+## rhythm or song are held, both phones plan the same pair round from them
+## (air_round.gd plan: the later join's signed instant plus LEAD_MS), start it
+## when the room reaches that instant (IxVoiceAdapter.chirp_pair_round: a quiet
+## train of three sweeps each, both microphones listening), and hand the
+## arrival stamps to the room clock (mesh.air_heard), which steps the pair to
+## the air's offset. While the round runs the count is not said aloud (the
+## microphones are listening) and the beat waits; the outcome is one line:
+##   hexy proof: chirp_sync peer=<id8> offset_ms=<f> err_ms=<f> heard=<n>
+##   hexy proof: chirp_sync failed why=<plain>    (the radio clock stays)
 ##
 ## THE PERIOD of a rhythm. No source holds one: no beat detection exists in
 ## the original or the first prototype (beat.gd header, B11 slice 3 "new"), so
@@ -91,13 +106,26 @@ const SongStoreScript = preload("res://scripts/logic/journal/song_store.gd")
 const SongPlayerScript = preload("res://scripts/integration/song_player.gd")
 const ShotGateScript = preload("res://scripts/logic/mesh/shot_gate.gd")
 const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
+const AirRoundScript = preload("res://scripts/logic/mesh/air_round.gd")
 
 ## How often the pump repeats this phone's messages (the match's own retry).
 const AGAIN_MS: int = 5000
+## (ck1) Two phones whose room instants agree within this buzz and play
+## together (the rhythm's own gate: a buzz 50 ms off is still one beat).
+const TIGHT_MS: float = 50.0
+## Why a pair round could not be started, by the adapter's gate.
+const AIR_GATES: Dictionary = {
+	IxVoiceAdapterScript.REASON_PLUGIN: "no microphone plugin on this phone",
+	IxVoiceAdapterScript.REASON_CONSENT: "the voice consent is off",
+	IxVoiceAdapterScript.REASON_PERMISSION: "the microphone permission is not granted",
+}
 ## One beat's buzz, ms (acts.gd clamps to its own HAPTIC_MAX_MS).
 const BUZZ_MS: int = 60
 ## Long enough to judge at least eight beats at the slowest allowed cadence.
-const RHYTHM_LEN_MS: int = 20000
+## (ck1) 40 s, not 20: the pair's chirp takes the first ~16 s after the join
+## (air_round.gd LEAD_MS + WINDOW_MS + the stamps' two radio trips), and the
+## beats wait for it, so 20 s left a rhythm of a few synced beats.
+const RHYTHM_LEN_MS: int = 40000
 const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
@@ -140,10 +168,21 @@ var _haptic: Node = null
 ## line, said by the screen model, stays); a test hands in a recorder.
 var voice: Callable = Callable()
 var _voice: RefCounted = null
+## (ck1) The chirp's door: an IxVoiceAdapter (the product's is the voice
+## door's own, made at first need; a test hands in one on a stand-in plugin).
+var air_door: Object = null
+## This phone's Clock now, in us (the product's is Clock's; a test with two
+## phones in one process hands in each phone's own).
+var local_us: Callable = Callable()
+## The pair round of the current act: {round, plan, peer, state ("planned",
+## "listening", "sent", "done", "failed"), pin, until_ms, why}.
+var _air: Dictionary = {}
+var _air_proofs: Dictionary = {}
 var _why: Variant = null
 var _again_ms: int = -1
 var _beat_key: String = ""
 var _next_beat: Variant = null
+var _beat_held: bool = false
 var _done: Dictionary = {}
 var _rhythm_proofs: Dictionary = {}
 var _rhythm_waiting: Dictionary = {}
@@ -303,11 +342,14 @@ func close() -> void:
 	session = null
 
 
-## The room's clock now: its instant in ms, null while it is not ready.
+## The room's clock now: its instant in ms, null while it is not ready or its
+## stated bound is past ActSession.MAX_CLOCK_ERR_MS.
 func room_now() -> Variant:
-	var st: Variant = mesh.room_time() if mesh != null else null
-	if st is Dictionary and bool((st as Dictionary).get("ready", false)):
-		return (st as Dictionary).get("instant_ms")
+	if mesh == null:
+		return null
+	var st: Dictionary = _clock()
+	if bool(st.get("ready", false)):
+		return st.get("instant_ms")
 	return null
 
 
@@ -327,7 +369,14 @@ func moment_frames() -> Array[Dictionary]:
 
 func _clock() -> Dictionary:
 	var st: Variant = mesh.room_time()
-	return st if st is Dictionary else {"ready": false, "instant_ms": null}
+	if not st is Dictionary:
+		return {"ready": false, "instant_ms": null}
+	var d: Dictionary = st
+	var err: Variant = d.get("error_bound_ms")
+	if bool(d.get("ready", false)) and (err is int or err is float) and float(err) > ActSessionScript.MAX_CLOCK_ERR_MS:
+		return {"ready": false, "instant_ms": null, "error_bound_ms": err,
+			"why": ActSessionScript.REASON_CLOCK_WIDE % int(ceilf(float(err)))}
+	return d
 
 
 # -- the two seams of the next slices ---------------------------------------------------
@@ -818,6 +867,7 @@ func song_state() -> String:
 func pulse_song() -> String:
 	if session == null:
 		return ""
+	_air_tick()
 	var now: Variant = room_now()
 	if now == null:
 		return ""
@@ -836,6 +886,7 @@ func tick(now_ms: int) -> Variant:
 	if not holds_session():
 		return null
 	_local_ms = now_ms
+	_air_tick()
 	var now: Variant = room_now()
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
@@ -852,9 +903,10 @@ func tick(now_ms: int) -> Variant:
 	_shot_tick(now, cur, t)
 	# The count aloud, at the instant the session's beat names it: each whole
 	# second once, then "go" once (the same beat the chat line is said on).
-	if t.get("count") is int:
+	# Not while the pair round's microphones listen: the count is drawn anyway.
+	if t.get("count") is int and not _air_listening():
 		voice.call(str(t["count"]))
-	if bool(t.get("go", false)):
+	if bool(t.get("go", false)) and not _air_listening():
 		voice.call("go")
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
@@ -896,6 +948,15 @@ func _beat(now: Variant, cur: Dictionary) -> bool:
 	if key != _beat_key:
 		_beat_key = key
 		_next_beat = int(cur["at"])
+		_beat_held = false
+	if not _together_timing(cur, key):
+		_beat_held = true
+		return false
+	if _beat_held:
+		# The beats that passed while the beat waited for the chirp (and the
+		# clock stepped to the air) are gone: the next one is the next beat.
+		_beat_held = false
+		_next_beat = BeatScript.next_instant(period, int(cur["at"]), float(actual))
 	if _next_beat != null and float(actual) >= float(_next_beat):
 		var did: bool = bool(buzz.call(BUZZ_MS))
 		if did:
@@ -910,6 +971,7 @@ func _beat(now: Variant, cur: Dictionary) -> bool:
 func pulse_rhythm() -> bool:
 	if session == null:
 		return false
+	_air_tick()
 	var now: Variant = room_now()
 	if now == null:
 		return false
@@ -1017,6 +1079,147 @@ func _buzz_door(ms: int) -> bool:
 	if _haptic == null:
 		_haptic = HexyActs.new()
 	return bool(_haptic.perform({"kind": HexyMsg.KIND_ACT, "door": "haptic", "value": ms}))
+
+
+# -- the chirp: the pair round of a rhythm or a song (lane ck1) --------------------------
+
+## May the act's timing run now? True when the room's two instants agree within
+## TIGHT_MS; false while a pair round is still coming (said once as
+## `<kind>_wait`); true, best effort, when none is coming (the real bound said
+## once in `lines`, and `<kind>_clock` printed once either way).
+func _together_timing(cur: Dictionary, key: String) -> bool:
+	var kind: String = String(cur.get("kind", ""))
+	var st: Dictionary = _clock()
+	var err: Variant = st.get("error_bound_ms")
+	# A clock that states no bound (a stand-in; RoomClock always states one
+	# when ready) is read as before: nothing to honour, nothing to say.
+	if not (err is int or err is float):
+		return true
+	var bound: float = float(err)
+	var source: String = String(st.get("source", "radio"))
+	if bound <= TIGHT_MS:
+		_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f" % [source, bound])
+		return true
+	if _air_waiting():
+		_air_proof(kind + "_wait", _rhythm_peer(cur), key + ":wait", "err_ms=%.0f why=the chirp clock is coming" % bound)
+		return false
+	_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f best_effort" % [source, bound])
+	_say(key + ":best", "%s · best effort: the two phones agree within %d ms" % [kind, int(ceilf(bound))])
+	return true
+
+
+func _air_proof(kind: String, peer: String, once: String, detail: String) -> void:
+	if _air_proofs.has(once):
+		return
+	_air_proofs[once] = true
+	Proof.say(kind, peer, detail)
+
+
+func _air_waiting() -> bool:
+	return not _air.is_empty() and String(_air.get("state", "")) in ["planned", "listening", "sent"]
+
+
+func _air_listening() -> bool:
+	return not _air.is_empty() and String(_air.get("state", "")) == "listening"
+
+
+func _local_us() -> int:
+	return int(local_us.call()) if local_us.is_valid() else Clock.the().ticks_us()
+
+
+func _air_door() -> Object:
+	if air_door == null:
+		if _voice == null:
+			_voice = IxVoiceAdapterScript.new()
+		air_door = _voice
+	if air_door.has_signal("round_done") and not air_door.is_connected("round_done", _on_air_round):
+		air_door.connect("round_done", _on_air_round)
+	return air_door
+
+
+## Once per tick and per foreground frame: plan the current act's pair round
+## when both joins are held, start it at its instant, watch it to its end.
+func _air_tick() -> void:
+	if session == null:
+		return
+	var now: Variant = room_now()
+	var local: int = _local_us() / 1000
+	var cur: Dictionary = session.current(now)
+	if now != null and not cur.is_empty() and String(cur.get("state", "")) == "joined" \
+			and String(cur.get("kind", "")) in [ActSessionScript.KIND_RHYTHM, ActSessionScript.KIND_SONG]:
+		var roster: Array = session.roster(now)
+		if roster.size() == 2 and roster.has(session.my_id()):
+			var peer: String = _rhythm_peer(cur)
+			var p: Dictionary = AirRoundScript.plan(String(cur["act"]), session.joined_at(now), session.my_id(), peer)
+			if not p.is_empty() and String(p["round"]) != String(_air.get("round", "")):
+				_air = {"round": p["round"], "plan": p, "peer": peer, "state": "planned", "why": ""}
+				# A phone that cannot listen says so now, not at the instant.
+				var gate: String = String(_air_door().why_unavailable())
+				if gate != "":
+					_air_fail(String(AIR_GATES.get(gate, gate)))
+	if _air.is_empty():
+		return
+	match String(_air["state"]):
+		"planned":
+			if now != null and float(now) >= float(_air.plan.at):
+				_air_start(float(now), local)
+		"listening":
+			if local > int(_air["until_ms"]):
+				_air_fail("this phone's microphone gave no answer")
+		"sent":
+			var st: Dictionary = mesh.air_status(String(_air.peer)) if mesh.has_method("air_status") else {}
+			var reading: Dictionary = st.get("reading", {})
+			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.round):
+				_air["state"] = "done"
+				Proof.raw("chirp_sync peer=%s offset_ms=%.2f err_ms=%.2f heard=%d" % [Proof.peer8(String(_air.peer)),
+					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
+			elif local > int(_air["until_ms"]):
+				_air_fail("the other phone's chirp stamps never came back")
+
+
+func _air_start(now: float, local: int) -> void:
+	var door: Object = _air_door()
+	var gate: String = String(door.why_unavailable())
+	if gate != "":
+		_air_fail(String(AIR_GATES.get(gate, gate)))
+		return
+	var s: Dictionary = AirRoundScript.start_now(_air.plan, now)
+	if not bool(s["ok"]):
+		_air_fail(String(s["why"]))
+		return
+	var before: int = _local_us()
+	var native: int = int(door.chirp_now_ns())
+	var after: int = _local_us()
+	if native <= 0:
+		_air_fail("the microphone clock did not answer")
+		return
+	_air["pin"] = AirRoundScript.pin(before, native, after)
+	_air["state"] = "listening"
+	_air["until_ms"] = local + int(s["window_ms"]) + AirRoundScript.ANSWER_MS
+	if not bool(door.chirp_pair_round(int(s["window_ms"]), int(s["emit_ms"]), bool(_air.plan.up))):
+		_air_fail(String(AIR_GATES.get(String(door.why_unavailable()), "the microphone would not open")))
+
+
+## The native round's one answer: its stamps on this phone's Clock, to the
+## room clock; or the plain reason it has none.
+func _on_air_round(answer: Dictionary) -> void:
+	if _air.is_empty() or String(_air.get("state", "")) != "listening":
+		return
+	var st: Dictionary = AirRoundScript.stamps(answer, int((_air.pin as Dictionary).gap_ns))
+	if not bool(st["ok"]):
+		_air_fail(String(st["why"]))
+		return
+	if not bool(mesh.air_heard(String(_air.peer), String(_air.round), st.self_us, st.other_us, float((_air.pin as Dictionary).read_ms))):
+		_air_fail("the other phone is no longer linked")
+		return
+	_air["state"] = "sent"
+	_air["until_ms"] = _local_us() / 1000 + AirRoundScript.PEER_MS
+
+
+func _air_fail(why: String) -> void:
+	_air["state"] = "failed"
+	_air["why"] = why
+	Proof.raw("chirp_sync failed why=" + why)
 
 
 # -- the song: hearing, the offer, the play, the result (lane ws2) -----------------------
@@ -1165,7 +1368,8 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 				return
 			_song_ready[session.my_id()] = true
 		_song_offer(session.roster(now), cur, held, local_ms)
-		if _song_at == null and _song_ready.size() == session.roster(now).size() and session.roster(now).size() >= 2:
+		if _song_at == null and _song_ready.size() == session.roster(now).size() and session.roster(now).size() >= 2 \
+				and _together_timing(cur, _song_key):
 			_song_at = int(float(now)) + SONG_LEAD_MS
 			var rows: Array = []
 			for peer: Variant in session.roster(now):

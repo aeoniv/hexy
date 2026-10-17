@@ -185,7 +185,7 @@ func _initialize() -> void:
 		and int(b.buzz[0][1]) == Together.BUZZ_MS
 		and absf(float(a.mesh.room_time().instant_ms) - float(b.mesh.room_time().instant_ms)) < 50.0,
 		"both buzz on the first room beat within 50 ms")
-	_pair_clocks(a.mesh, b.mesh, 106000, 10)
+	_pair_clocks(a.mesh, b.mesh, 106000 + Together.RHYTHM_LEN_MS - 20000, 10)
 	for phone: Dictionary in phones:
 		_set_room_now(phone.mesh, at + Together.RHYTHM_LEN_MS)
 		hold_end(phone)

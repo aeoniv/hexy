@@ -503,6 +503,20 @@ func room_time() -> Dictionary:
 	return room_clock.status(Clock.now_ms()) if _started else {"ready": false, "instant_ms": null}
 
 
+## (ck1) This phone's own stamps of a pair round with a direct neighbour
+## (room_clock.gd air_heard); they ride in the next room-clock beacon.
+func air_heard(who: String, round_id: String, self_us: Array, other_us: Array, read_ms: float) -> bool:
+	if not _started or fabric == null or not fabric.direct_ids().has(who):
+		return false
+	return room_clock.air_heard(who, round_id, self_us, other_us, read_ms, Clock.now_ms())
+
+
+func air_status(who: String) -> Dictionary:
+	if not _started or fabric == null:
+		return {}
+	return room_clock.air_status(who, Clock.now_ms())
+
+
 func gathering() -> Dictionary:
 	return {"clock_base": Clock.BASE, "clock_id": fabric_id(),
 		"gathered": bool(_gathering.get("gathered", false)) if _started else false,

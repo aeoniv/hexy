@@ -4,14 +4,14 @@ extends PluginAdapter
 ## N11 STEP 2 — THE ONE DOOR TO `IxVoice`: the ear, the mouth, the pulse and
 ## the chirp microphone, behind one allow-list.
 ##
-## SIGNAL SINK, NOT A POLLING CLIENT (the `ixbody_adapter.gd` rule). `ixvoice/2`
+## SIGNAL SINK, NOT A POLLING CLIENT (the `ixbody_adapter.gd` rule). `ixvoice/3`
 ## pushes words as `heard`, finishes a line with `spoke_done`, hands back a raw
 ## PCM window as `chirp_window`; the only synchronous questions are about its
 ## own state. `senses.poll_ixvoice` used to ask a `last_utterance()` that the
 ## Kotlin never had — this file replaces that poll with the real signal.
 ##
 ## THE REAL SURFACE, EXHAUSTIVELY (`android_plugin/ixvoice/.../IxVoice.kt`,
-## `PLUGIN_VERSION = "ixvoice/2"`), and [METHODS]/[SIGNALS] ARE the contract:
+## `PLUGIN_VERSION = "ixvoice/3"`), and [METHODS]/[SIGNALS] ARE the contract:
 ##
 ##   methods  plugin_version, available, has_mic_permission,
 ##            offline_asr_available, state, asr_fallback, start_listen,
@@ -20,12 +20,13 @@ extends PluginAdapter
 ##            pulse_has_amplitude, pulse_hexagram(lines), pulse_line(line, open),
 ##            pulse_tick(ms, amplitude, times), pulse_stop,
 ##            chirp_record_window(ms), chirp_emit, chirp_play_pattern(delay_ms),
-##            chirp_now_nanos, chirp_stop, road
+##            chirp_now_nanos, chirp_stop, chirp_round(window_ms, emit_at_ms,
+##            up), road
 ##   signals  heard_partial(text), heard(text), listen_ended(why), spoke_done,
 ##            voice_error(why), tts_changed(ready), pulse_done,
 ##            pulse_degraded(why), chirp_window(pcm, t0_ns, precise),
 ##            chirp_sent(t_ns, precise), chirp_pattern(t_ns, precise),
-##            chirp_fault(why)
+##            chirp_fault(why), chirp_round_done(json)
 ##
 ## WHERE EACH SIGNAL GOES:
 ##
@@ -37,6 +38,8 @@ extends PluginAdapter
 ##                     yet — the mouth IS [say]: one line in, `speak()` out.
 ##   chirp_window   -> [chirp_window], for `ChirpClock.observe` above this seam.
 ##   chirp_sent     -> [chirp_sent]. Same.
+##   chirp_round_done -> [round_done], the JSON parsed to a Dictionary (ck1: the
+##                     pair round; together.gd hands it to air_round.gd).
 ##   pulse_done     -> nothing; `ping()` is fire and forget.
 ##   voice_error / chirp_fault / pulse_degraded -> [fault], remembered in
 ##                     [last_fault].
@@ -60,7 +63,7 @@ extends PluginAdapter
 ##     does (a later wiring slice names who).
 
 const SINGLETON := "IxVoice"
-const REQUIRES := "ixvoice/2"
+const REQUIRES := "ixvoice/3"
 const TAG := "hexy_senses.voice"
 const REAL := "android-speech"
 const MOCK := "none"
@@ -109,12 +112,13 @@ const METHODS := {
 	"chirp_play_pattern": 1,
 	"chirp_now_nanos": 0,
 	"chirp_stop": 0,
+	"chirp_round": 3,
 	"road": 0,
 }
 
 const SIGNALS := ["heard_partial", "heard", "listen_ended", "spoke_done",
 	"voice_error", "tts_changed", "pulse_done", "pulse_degraded",
-	"chirp_window", "chirp_sent", "chirp_pattern", "chirp_fault"]
+	"chirp_window", "chirp_sent", "chirp_pattern", "chirp_fault", "chirp_round_done"]
 
 ## ── what this seam emits upward ──────────────────────────────────────────────
 signal words(text: String, t_ns: int)
@@ -123,6 +127,8 @@ signal spoke_done()
 signal chirp_window(pcm: PackedByteArray, t0_ns: int, precise: bool)
 signal chirp_sent(t_ns: int, precise: bool)
 signal fault(why: String)
+## (ck1) One pair round's answer (Chirp.kt round): {ok, why, self_ns, other_ns, ...}.
+signal round_done(answer: Dictionary)
 
 ## THE HAND-IN: the IxVoice singleton the shell handshook
 ## (HandIns.ixvoice()), or null (desktop, headless, a phone without the
@@ -182,7 +188,7 @@ func plugin() -> Object:
 
 func _call(method: String, args: Array = [], fallback: Variant = null) -> Variant:
 	if not METHODS.has(method):
-		push_error("ixvoice: refused an unknown method '%s' — ixvoice/2 has no such door" % method)
+		push_error("ixvoice: refused an unknown method '%s' — ixvoice/3 has no such door" % method)
 		return fallback
 	if args.size() != int(METHODS[method]):
 		push_error("ixvoice: '%s' takes %d argument(s), got %d"
@@ -327,6 +333,17 @@ func chirp_now_ns() -> int:
 	return int(_call("chirp_now_nanos", [], 0))
 
 
+## (ck1) One pair round: record `window_ms`, play this phone's train `emit_ms`
+## into it (rising when `up`), answer once as [round_done]. false, nothing
+## started, behind a shut gate (why_unavailable says which).
+func chirp_pair_round(window_ms: int, emit_ms: int, up: bool) -> bool:
+	if why_unavailable() != "":
+		return false
+	_connect_signals()
+	_call("chirp_round", [maxi(1, window_ms), maxi(0, emit_ms), up])
+	return true
+
+
 # ── wiring ───────────────────────────────────────────────────────────────────
 
 func _connect_signals() -> void:
@@ -424,6 +441,12 @@ func _on_chirp_sent(t_ns: int, precise: bool) -> void:
 
 func _on_chirp_pattern(_t_ns: int, _precise: bool) -> void:
 	_sig_once("chirp_pattern")
+
+
+func _on_chirp_round_done(json: String) -> void:
+	_sig_once("chirp_round_done")
+	var parsed: Variant = JSON.parse_string(json)
+	round_done.emit(parsed if parsed is Dictionary else {"ok": false, "why": "the microphone answer did not parse"})
 
 
 func _on_chirp_fault(why: String) -> void:
