@@ -16,8 +16,9 @@ extends RefCounted
 ## hand-held walk (about 1 to 2 m/s^2) under the threshold, and the deeper
 ## troughs raised the old |peak|; no step was read at all.
 ## CADENCE: steps a minute from the spacing of the steps inside the last
-## CADENCE_WINDOW_MS (a spacing near twice the lower quartile counts as two steps, sf2); absent with fewer than CADENCE_MIN_STEPS steps there, or
-## when the last sample is older than the seam's own limit (MotionSeam.STALE_MS).
+## CADENCE_WINDOW_MS; absent with fewer than CADENCE_MIN_STEPS steps there,
+## when the spacings are not a regular gait (sf2: taps, knocks, a car's sway),
+## or when the last sample is older than the seam's own limit (MotionSeam.STALE_MS).
 ##
 ## RATE: a step is read only between two samples at most MAX_GAP_MS apart. On
 ## screen the samples come once a frame (a long frame, such as the one the 1 s
@@ -56,6 +57,24 @@ const MAX_GAP_MS: int = 400
 const CADENCE_WINDOW_MS: int = 10000
 ## Fewest steps in the window for a cadence.
 const CADENCE_MIN_STEPS: int = 3
+## (sf2) A regular spacing is within this fraction of the unit (a walk's
+## steps vary by about 5 %; a long frame moves a step by up to a quarter;
+## the spread below is the finer test).
+const SINGLE_BAND: float = 0.25
+## (sf2) A spacing within this many units of twice the unit is two steps.
+const DOUBLE_BAND: float = 0.4
+## (sf2) The share of the spacings (pauses left out) that must be regular.
+const REGULAR_FRACTION: float = 0.85
+## (sf2) Fewest regular spacings for a cadence: six steps in a row (about
+## 3 s at 110 a minute); three or four taps fall in a rhythm by chance.
+const CADENCE_MIN_REGULAR: int = 5
+## (sf2) The largest spread of the regular spacings (standard deviation over
+## mean, a double counted as two halves): a walk's steps vary by 2 to 5 %
+## (6 % with the Fold's long frames); taps that fall in a rhythm by chance
+## vary by 10 % or more.
+const MAX_SPREAD: float = 0.08
+## (sf2) The longest step of a gait, ms (50 a minute).
+const MAX_STEP_MS: int = 1200
 ## Step instants are kept this long, ms (the stream the acts together read).
 const KEEP_MS: int = 60000
 
@@ -157,21 +176,61 @@ func cadence(now_ms: int) -> Variant:
 	var span: int = in_window[in_window.size() - 1] - in_window[0]
 	if span <= 0:
 		return null
-	# (sf2) a step missed (a long frame hid its crest) is one spacing twice as
-	# long: each spacing counts as round(spacing / unit) steps, the unit the
-	# lower quartile of the spacings (a step is never read twice: REFRACTORY_MS
-	# and the re-arm), so the span is divided by the steps that were walked,
-	# not only the ones read; up to three in four missed still read true.
+	# (sf2) THE SPACINGS MUST BE A GAIT. The unit is the median of the short
+	# spacings (those at most 1.5 times the lower quartile). A spacing within
+	# SINGLE_BAND of the unit is one step; within DOUBLE_BAND of twice the unit
+	# it is two (one crest hidden by a long frame; never more than two); a
+	# spacing past the double band is a pause and is left out; any other is
+	# IRREGULAR. A cadence is said only with at least CADENCE_MIN_REGULAR
+	# regular spacings, at least REGULAR_FRACTION of the spacings that are not
+	# pauses regular, their spread at most MAX_SPREAD, and a unit inside a gait
+	# (REFRACTORY_MS to MAX_STEP_MS).
+	# Taps 200 to 500 ms apart at random, or three knocks, read none.
 	var gaps: Array[int] = ([] as Array[int])
 	for i in range(1, in_window.size()):
 		gaps.append(in_window[i] - in_window[i - 1])
 	var sorted: Array[int] = gaps.duplicate()
 	sorted.sort()
-	var unit: float = float(sorted[(sorted.size() - 1) / 4])
+	var q1: float = float(sorted[(sorted.size() - 1) / 4])
+	var short: Array[int] = ([] as Array[int])
+	for g in sorted:
+		if float(g) <= 1.5 * q1:
+			short.append(g)
+	var unit: float = float(short[short.size() / 2]) if short.size() % 2 == 1 		else (short[short.size() / 2 - 1] + short[short.size() / 2]) / 2.0
+	if unit < float(REFRACTORY_MS) or unit > float(MAX_STEP_MS):
+		return null
 	var walked: int = 0
+	var regular: int = 0
+	var irregular: int = 0
+	var regular_ms: int = 0
+	var each: Array[float] = ([] as Array[float])
 	for g in gaps:
-		walked += maxi(1, int(roundf(float(g) / unit)))
-	return float(walked) * 60000.0 / float(span)
+		var r: float = float(g) / unit
+		if absf(r - 1.0) <= SINGLE_BAND:
+			walked += 1
+			each.append(float(g))
+		elif absf(r - 2.0) <= DOUBLE_BAND:
+			walked += 2
+			each.append(float(g) / 2.0)
+		elif r > 2.0 + DOUBLE_BAND:
+			continue
+		else:
+			irregular += 1
+			continue
+		regular += 1
+		regular_ms += g
+	if regular < CADENCE_MIN_REGULAR or float(regular) < REGULAR_FRACTION * float(regular + irregular):
+		return null
+	var mean: float = 0.0
+	for e in each:
+		mean += e
+	mean /= float(each.size())
+	var vsum: float = 0.0
+	for e in each:
+		vsum += (e - mean) * (e - mean)
+	if sqrt(vsum / float(each.size())) > MAX_SPREAD * mean:
+		return null
+	return float(walked) * 60000.0 / float(regular_ms)
 
 
 ## The instant of the last step within CADENCE_WINDOW_MS, or null.
