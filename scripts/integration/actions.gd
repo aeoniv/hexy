@@ -569,7 +569,9 @@ func together_happened() -> void:
 
 ## The starter's own cadence, steps a minute, or null: the footsteps' reading
 ## (senses.steps_reading().cadence); the motion telemetry's steps_per_min stays
-## the fallback only while the footsteps give none.
+## the fallback only while the footsteps give none. (sf3) Then the HELD
+## cadence: the last one read within senses.CADENCE_HOLD_MS (15 s), so a
+## walk's rhythm does not flicker off for a pause of a few steps.
 func together_cadence() -> Variant:
 	var r: Object = ring()
 	if r == null or r.senses == null:
@@ -579,7 +581,10 @@ func together_cadence() -> Variant:
 	if (c is int or c is float) and c > 0:
 		return c
 	var spm: Variant = r.senses.telemetry_from_input().get("steps_per_min")
-	return spm if (spm is int or spm is float) else null
+	if spm is int or spm is float:
+		return spm
+	var held: Variant = r.senses.held_cadence(Clock.the().ticks_ms()) if r.senses.has_method("held_cadence") else null
+	return held if (held is int or held is float) and held > 0 else null
 
 ## This phone's step instants between two room instants, in room instants. The
 ## footsteps stamp the one clock (Clock.now_ms); the room instants are converted

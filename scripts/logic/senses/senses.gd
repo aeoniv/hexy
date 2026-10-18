@@ -589,6 +589,24 @@ func steps_reading() -> Dictionary:
 	return _steps_reading.duplicate()
 
 
+## (sf3) How long the last cadence read is held for the acts together, ms.
+const CADENCE_HOLD_MS: int = 15000
+## (sf3) The last cadence read (steps a minute, null none) and its instant.
+var _held_cadence: Variant = null
+var _held_ms: int = -1
+
+
+## (sf3) THE HELD CADENCE, for a rhythm started with a tap: the last cadence a
+## tick read, while it is at most CADENCE_HOLD_MS old at `now_ms`; else null.
+## A pause of a few steps (a turn, a door, the tap itself) does not take the
+## walk's rhythm away. The step stream the acts judge stays the live one
+## (step_instants_since); only the period is held.
+func held_cadence(now_ms: int) -> Variant:
+	if _held_cadence == null or _held_ms < 0 or now_ms - _held_ms > CADENCE_HOLD_MS or now_ms < _held_ms:
+		return null
+	return _held_cadence
+
+
 ## (rk1) THE DAYS' COUNTS ON DISK, JSON under user://, written whole to a
 ## .tmp then renamed over (its own small write: senses may not load the journal's
 ## SafeWrite, tests/test_layers.gd); read back from the .tmp when the main
@@ -738,6 +756,9 @@ func telemetry_from_input() -> Dictionary:
 		_step_detector.feed(step_now, acc if acc.length_squared() > 0.01 else null)
 	_steps_reading = _step_detector.reading(poll_now)
 	_steps_reading.merge(_count_day(poll_now), true)
+	if _steps_reading["cadence"] != null:
+		_held_cadence = float(_steps_reading["cadence"])
+		_held_ms = poll_now
 	if _steps_reading["cadence"] != null:
 		t["steps_per_min"] = float(_steps_reading["cadence"])
 	var grav_v: Variant = MotionSeam.gravity()

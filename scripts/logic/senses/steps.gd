@@ -39,12 +39,19 @@ const BASELINE_TAU_MS: float = 2000.0
 const LOWPASS_TAU_MS: float = 40.0
 ## Smallest threshold, m/s^2 (a phone lying still or in a hand does not reach
 ## it: sensor noise of 0.4 m/s^2 rms filtered stays under 0.3). sf2: 0.7, was
-## 1.0: a phone held in front of the eyes swings about 1 m/s^2 a step.
-const THRESHOLD_MIN: float = 0.7
+## 1.0: a phone held in front of the eyes swings about 1 m/s^2 a step. sf3:
+## 0.5: the weaker foot's crest of a hand-held walk is about 1 m/s^2, and the
+## 40 ms filter keeps about 60 % of its narrow heel strike.
+const THRESHOLD_MIN: float = 0.5
 ## The signal must fall below this fraction of the threshold before it can step again.
 const REARM_FRACTION: float = 0.5
-## The threshold as a fraction of the recent peak (unitless, 0..1).
-const THRESHOLD_FRACTION: float = 0.6
+## The threshold as a fraction of the recent peak (unitless, 0..1). sf3: 0.3,
+## was 0.6: the two feet do not strike alike (the Fold's walk: crests of 2 to
+## 3.3 m/s^2 against about 1.2 for the other foot); at 0.6 of the strong
+## crest the weak foot never crossed and half the steps were lost (about 54
+## a minute for 108). A trough still re-arms it (REARM_FRACTION), so the
+## push-off bump inside one step is not a second step.
+const THRESHOLD_FRACTION: float = 0.3
 ## Time constant of the peak's fading, ms.
 const PEAK_TAU_MS: float = 3000.0
 ## No second step this soon after a step, ms (4 steps a second is the limit of a run).
@@ -70,9 +77,10 @@ const REGULAR_FRACTION: float = 0.85
 const CADENCE_MIN_REGULAR: int = 5
 ## (sf2) The largest spread of the regular spacings (standard deviation over
 ## mean, a double counted as two halves): a walk's steps vary by 2 to 5 %
-## (6 % with the Fold's long frames); taps that fall in a rhythm by chance
-## vary by 10 % or more.
-const MAX_SPREAD: float = 0.08
+## (6 % with the Fold's long frames; the two feet crossing the threshold at
+## different heights add a little); taps that fall in a rhythm by chance
+## vary by 10 % or more. sf3: 0.10, was 0.08.
+const MAX_SPREAD: float = 0.10
 ## (sf2) The longest step of a gait, ms (50 a minute).
 const MAX_STEP_MS: int = 1200
 ## Step instants are kept this long, ms (the stream the acts together read).
