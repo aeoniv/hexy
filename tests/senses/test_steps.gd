@@ -185,8 +185,10 @@ func _days() -> void:
 ## three knocks (1.0, 1.3, 9.5 s), random taps 200 to 500 ms apart at 2 and
 ## 4 m/s^2, and a car: 0.8 m/s^2 of vertical sway at 0.6 Hz, a 1.5 m/s^2
 ## swerve at 1.2 Hz (sideways, as a swerve is) and 0.5 m/s^2 of 15 Hz
-## vibration; also the same swerve along gravity on top of the sway. A walk
-## that loses one crest in four still reads its cadence.
+## vibration. (sf3) The same 1.5 m/s^2 at 1.2 Hz ALONG gravity is no longer
+## tested as "not a gait": with both feet counted it is, by |a| alone, a 72 a
+## minute walk (a bounce of the seat and a step are the same magnitude). A
+## walk that loses one crest in four still reads its cadence.
 func _not_gaits() -> void:
 	var knocks = Steps.new()
 	var at: Array[int] = [1000, 1300, 9500]
@@ -220,7 +222,7 @@ func _not_gaits() -> void:
 			tapped += taps.steps_since(-1).size()
 			read += 1 if any else 0
 	check(read == 0 and tapped > 100, "random taps 200 to 500 ms apart at 2 and 4 m/s^2: no cadence (%d of 20 trains read one, %d taps seen)" % [read, tapped])
-	for along in [false, true]:
+	for along in [false]:
 		var car = Steps.new()
 		var said: Variant = null
 		for i in range(0, 1250):

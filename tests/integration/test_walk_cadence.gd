@@ -14,6 +14,12 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## threshold, MAX_GAP_MS 150) it read no step; now a cadence within 10 s, and
 ## the phone's proof line "hexy proof: step_feed ..." says what was fed. A
 ## phone held still in the hand on the same sensor reads no step.
+## (sf3) THE TWO FEET (the Fold's real walk, build 656: crests of 2 to 3.3
+## m/s^2, about half the steps read): one foot strikes at 3.0 m/s^2, the other
+## at 1.2, each step a narrow heel strike, a trough and a push-off bump, 108 a
+## minute, frames 40 to 49 a second with jitter, the sensor new every 20 ms.
+## Both feet count: 108 +- 5, not 54. Then the walker stops: the rhythm keeps
+## the cadence for 15 s (held), the live step stream shows the stop.
 const HexyView = preload("res://scripts/integration/hexy_view.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
@@ -75,6 +81,45 @@ func _phone_walk(seconds: int, amp: float, offset: float, hitch_ms: int) -> int:
 			if first < 0 and r_cadence() != null:
 				first = clock.ticks_ms() - t0
 		var to: float = t + frame_ms
+		clock.advance_ms(int(round(to)) - int(round(t)))
+		t = to
+	return first
+
+
+## (sf3) The two feet (see the head) for `seconds`, or standing still (`walk`
+## false), through the view's frames at 40 to 49 a second and its 1 s step().
+## Returns the first instant (ms from the start) a cadence was read, -1 none.
+func _two_feet(seconds: int, walk: bool, seed: int) -> int:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var t0: int = clock.ticks_ms()
+	var t: float = 0.0
+	var next_tick: float = 1000.0
+	var first: int = -1
+	var held_at: int = -1
+	var noise := Vector3.ZERO
+	var period: float = 60000.0 / 108.0
+	while t < float(seconds) * 1000.0:
+		var sensor_ms: int = int(floor(t / 20.0)) * 20
+		if sensor_ms != held_at:
+			held_at = sensor_ms
+			noise = Vector3(rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08))
+		var v: float = 0.0
+		if walk:
+			var k: int = int(floor(float(sensor_ms) / period))
+			var ph: float = fmod(float(sensor_ms), period) / period
+			var a: float = 3.0 if k % 2 == 0 else 1.2
+			v = a * (exp(-pow((ph - 0.1) / 0.09, 2.0)) - 0.45 * exp(-pow((ph - 0.3) / 0.12, 2.0))
+				+ 0.4 * exp(-pow((ph - 0.55) / 0.07, 2.0)) - 0.1)
+		var g: float = 9.80665 - 0.2 + v
+		Input.set_accelerometer(Vector3(0.0, g * 0.6, g * 0.8) + noise)
+		view._process(0.022)
+		if t >= next_tick:
+			next_tick += 1000.0
+			view.step()
+			if first < 0 and r_cadence() != null:
+				first = clock.ticks_ms() - t0
+		var to: float = t + 1000.0 / rng.randf_range(40.0, 49.0)
 		clock.advance_ms(int(round(to)) - int(round(t)))
 		t = to
 	return first
@@ -148,3 +193,30 @@ func run_case() -> void:
 	MotionSeam.off_screen = false
 	Input.set_accelerometer(Vector3.ZERO)
 	view.free()
+	# (sf3) The two feet, three walks on fresh rings: 108 +- 5 each, not 54.
+	for seed in [3, 4, 5]:
+		var tr = new_ring(2 + seed)
+		tr.senses.steps_days_path = dir.path_join("steps_days%d.json" % (2 + seed))
+		view = HexyView.new()
+		view.ring = tr
+		view.model = ScreenModel.new()
+		view.model.config = tr.config
+		view.model.ring = tr
+		var first: int = _two_feet(20, true, seed)
+		var both: Variant = tr.actions.together_cadence()
+		var n10: int = tr.senses.step_instants_since(tr.clock_ms() - 10000).size()
+		check(first >= 0 and first <= 10000 and both != null and absf(float(both) - 108.0) <= 5.0 and n10 >= 16,
+			"two feet 3.0 / 1.2 m/s^2 at 40-49 Hz (seed %d): %s spm, %d steps in 10 s, first at %d ms" % [seed, str(both), n10, first])
+		if seed == 5:
+			# The walker stops: 8 s still, the rhythm holds the cadence; the live stream shows the stop.
+			_two_feet(8, false, seed)
+			var still_spm: Variant = tr.actions.together_cadence()
+			var live: Variant = tr.senses.steps_reading().get("cadence")
+			check(live == null and still_spm != null and absf(float(still_spm) - 108.0) <= 5.0
+				and tr.senses.step_instants_since(tr.clock_ms() - 6000).is_empty(),
+				"stopped 8 s: the live cadence is gone (%s), the rhythm holds %s" % [str(live), str(still_spm)])
+			# 15 s after the last cadence read (the 10 s window outlives the stop by a few seconds)
+			_two_feet(14, false, seed)
+			check(tr.actions.together_cadence() == null, "stopped 22 s: the hold of 15 s is over (%s)" % str(tr.actions.together_cadence()))
+		Input.set_accelerometer(Vector3.ZERO)
+		view.free()
