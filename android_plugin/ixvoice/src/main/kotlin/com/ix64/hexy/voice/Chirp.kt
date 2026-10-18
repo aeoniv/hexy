@@ -682,6 +682,7 @@ internal class Chirp(
 		var player: Thread? = null
 		val emitted = longArrayOf(-1L)
 		val emitWhy = arrayOf("")
+		val train = TrainLog()
 		try {
 			val minBuf = AudioRecord.getMinBufferSize(
 				RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT)
@@ -720,8 +721,17 @@ internal class Chirp(
 			var first: Pair<Long, Long>? = null
 			var last: Pair<Long, Long>? = null
 			var t0Guess = 0L
+			val startNs = System.nanoTime()
+			var firstReadNs = -1L
+			// (ck3) A BLOCKING read of the whole window returned only when the
+			// window was over (r8a: both phones' own train then played after their
+			// windows, and self_snr sat at the noise ceiling, 4.2, at full volume).
+			// The window is read in short chunks, so the train is scheduled from
+			// the first chunk and plays inside it.
+			val chunk = ChirpMatch.readChunkBytes(minBuf)
 			while (got < pcm.size && !cancelled) {
-				val n = rec.read(pcm, got, pcm.size - got)
+				val n = rec.read(pcm, got, minOf(chunk, pcm.size - got))
+				if (firstReadNs < 0L) firstReadNs = System.nanoTime()
 				if (n <= 0) {
 					emit("chirp_round_done", arrayOf(roundRefusal("the microphone stopped (read $n)")))
 					return
@@ -737,7 +747,8 @@ internal class Chirp(
 					t0Guess = if (stamp != null) stamp.first - framesToNanos(stamp.second)
 						else System.nanoTime() - framesToNanos(got / 2L)
 					val at = t0Guess + emitAtMs * 1_000_000L
-					player = Thread({ playTrainAt(at, up, emitted, emitWhy) }, "ix-chirp-train")
+					train.askNs = at
+					player = Thread({ playTrainAt(at, up, emitted, emitWhy, train) }, "ix-chirp-train")
 					player.start()
 				}
 			}
@@ -769,6 +780,14 @@ internal class Chirp(
 			val own = ChirpMatch.find(x, up)
 			val other = ChirpMatch.find(x, !up)
 			fun ns(pos: Double): Long = anchorNs + Math.round((pos - anchorFrame) * nsPerFrame)
+			// (ck3) THE EVIDENCE: where in the window the train was asked for and
+			// where it really left (the head's stamp), how much of it the head
+			// played, and where in the window each shape's best match sat.
+			val frame0Ns = anchorNs - Math.round(anchorFrame * nsPerFrame)
+			fun inWindowMs(tNs: Long): Double = if (tNs <= 0L) -1.0 else (tNs - frame0Ns) / 1e6
+			val windowMs = got / 2 * 1000.0 / RATE
+			val playedMs = inWindowMs(emitted[0])
+			val outside = emitted[0] > 0L && !ChirpMatch.trainInWindow(playedMs, windowMs)
 			val out = org.json.JSONObject()
 			val selfNs = org.json.JSONArray()
 			val otherNs = org.json.JSONArray()
@@ -780,6 +799,7 @@ internal class Chirp(
 			// The volume's words first: a proof line keeps 120 characters, and
 			// the act a person can take must survive the cut.
 			val why = when {
+				outside -> ChirpMatch.fmt("this phone's own chirp played at %.0f ms, outside its %.0f ms window", playedMs, windowMs)
 				!own.ok -> (if (volumeWhy != "") "$volumeWhy; " else "") +
 					"this phone did not hear its own chirp: " + own.why
 				!other.ok -> "the other phone's chirp was not heard: " + other.why
@@ -801,6 +821,11 @@ internal class Chirp(
 				.put("source", ChirpSource.name(source))
 				.put("effects", effectsSaid)
 				.put("volume", vol.first).put("volume_max", vol.second)
+				.put("window_ms", windowMs).put("ask_ms", inWindowMs(train.askNs))
+				.put("play_ms", inWindowMs(train.playNs)).put("emit_ms", playedMs)
+				.put("first_read_ms", if (firstReadNs > 0L) (firstReadNs - startNs) / 1e6 else -1.0)
+				.put("head", train.head).put("frames", train.frames).put("underruns", train.underruns)
+				.put("track", train.mode).put("self_at_ms", own.at * 1000.0 / RATE).put("other_at_ms", other.at * 1000.0 / RATE)
 			emit("chirp_round_done", arrayOf(out.toString()))
 		} catch (t: Throwable) {
 			Log.e(TAG, "round", t)
@@ -812,6 +837,18 @@ internal class Chirp(
 			record = null
 			recorder = null
 		}
+	}
+
+	/** (ck3) What the train's thread saw: the instant asked, the instant play()
+	 * ran, the road (static | stream), the frames the head played of how many,
+	 * and the track's underruns (-1 unknown). */
+	private class TrainLog {
+		@Volatile var askNs = -1L
+		@Volatile var playNs = -1L
+		@Volatile var mode = "none"
+		@Volatile var head = -1L
+		@Volatile var frames = 0
+		@Volatile var underruns = -1
 	}
 
 	/** (ck2) Where the next pair round's roads start (ChirpSource.next). */
@@ -875,10 +912,11 @@ internal class Chirp(
 	/** The train, out loud, at the monotonic instant `atNs`. Same speaker road
 	 * and the same head check as [emitBody]: a train that did not leave the
 	 * speaker is a reason, never a stamp. */
-	private fun playTrainAt(atNs: Long, up: Boolean, emitted: LongArray, why: Array<String>) {
+	private fun playTrainAt(atNs: Long, up: Boolean, emitted: LongArray, why: Array<String>, log: TrainLog) {
 		var tr: AudioTrack? = null
 		try {
 			val pcm = ChirpMatch.trainPcm16(up)
+			log.frames = pcm.size
 			val loaded = loadTrack(pcm)
 			if (loaded == null) {
 				why[0] = "this phone's speaker would not play the chirp"
@@ -891,6 +929,8 @@ internal class Chirp(
 				wait = (atNs - System.nanoTime()) / 1_000_000L
 			}
 			if (cancelled) return
+			log.mode = if (loaded.streamed) "stream" else "static"
+			log.playNs = System.nanoTime()
 			tr.play()
 			if (!startedPlaying(tr)) {
 				why[0] = "this phone's speaker did not start"
@@ -908,6 +948,8 @@ internal class Chirp(
 				emitted[0] = ts.nanoTime - framesToNanos(ts.framePosition)
 			}
 			Thread.sleep(pcm.size * 1000L / RATE + 60L)
+			log.head = tr.playbackHeadPosition.toLong() and 0xffffffffL
+			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) log.underruns = tr.underrunCount
 		} catch (t: Throwable) {
 			Log.e(TAG, "train", t)
 			why[0] = "the chirp failed (${t.javaClass.simpleName})"

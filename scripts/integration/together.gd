@@ -36,6 +36,9 @@ const Proof = preload("res://scripts/logic/floor/proof.gd")
 ## (ck2) and, for every round the microphone answered, before either:
 ##   hexy proof: chirp_road <id8> source=<road> effects=<ns,aec,agc> volume=<v>/<max>
 ##               self_snr=<f> self_peak=<f> other_snr=<f>
+## (ck3) and, when the native says it (ixvoice from ck3 on), ms into the window:
+##   hexy proof: chirp_play <id8> w=<window> ask=<ms> play=<ms> emit=<ms> r1=<first read>
+##               h=<head frames>/<frames> u=<underruns> static|stream s=<own best> o=<other best>
 ## source: the microphone road the round recorded on (Chirp.kt, ChirpSource:
 ## unprocessed, mic, camcorder, voice_recognition). The success line keeps its
 ## shape (the phone gates read it to its end); the road is its own line.
@@ -132,6 +135,10 @@ const BUZZ_MS: int = 60
 ## (air_round.gd LEAD_MS + WINDOW_MS + the stamps' two radio trips), and the
 ## beats wait for it, so 20 s left a rhythm of a few synced beats.
 const RHYTHM_LEN_MS: int = 40000
+## (ck3) How long after a judged rhythm's end the other phone's signed report
+## may take; past it the rhythm ends with "coin_none ... why=the other phone's
+## report never came" and feeds nothing (the feed waits for every report).
+const REPORT_WAIT_MS: int = 30000
 const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
@@ -918,6 +925,7 @@ func tick(now_ms: int) -> Variant:
 		_end(now, cur)
 	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and not cur.is_empty():
 		_rhythm_sync(ActSessionScript.key_of(String(cur["act"]), String(cur["by"])))
+	_rhythm_overdue(now)
 	_clip_tick(now_ms)
 	var offer: Variant = null
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
@@ -1077,15 +1085,64 @@ func _rhythm_sync(key: String) -> void:
 	_rhythm_report_times.erase(key)
 
 
+## (ck3) A number of the native answer, -1 when absent or not a number.
+static func _n(answer: Dictionary, key: String) -> float:
+	var v: Variant = answer.get(key)
+	return float(v) if (v is int or v is float) and is_finite(float(v)) else -1.0
+
+
+## (ck3) A judged rhythm whose other reports never came: one coin_none, then forgotten.
+func _rhythm_overdue(now: Variant) -> void:
+	if now == null or _rhythm_waiting.is_empty():
+		return
+	for key: String in _rhythm_waiting.keys():
+		var entry: Dictionary = _rhythm_waiting[key]
+		if float(now) > float(int((entry["evidence"] as Dictionary).get("end_at", 0))) + float(REPORT_WAIT_MS):
+			_coin_line(entry, {"minted": false, "why": "the other phone's report never came"})
+			_rhythm_waiting.erase(key)
+			_rhythm_report_times.erase(key)
+
+
+## (ck3) THE COIN, SAID ONCE PER JUDGED RHYTHM on this phone: coin_mint with
+## the balance, or coin_none with the reason (actions.gd _mint_feed, the
+## brain's feed, the commit's own refusal, the boundary check, a report that
+## never came).
+func _coin_line(entry: Dictionary, coin: Dictionary) -> void:
+	var key: String = String(entry.get("completion_id", ""))
+	if _coin_said.has(key):
+		return
+	_coin_said[key] = true
+	var peer: String = ""
+	for id: Variant in (entry["evidence"] as Dictionary).get("roster", []):
+		if String(id) != session.my_id():
+			peer = String(id)
+			break
+	if bool(coin.get("minted", false)):
+		Proof.say("coin_mint", peer, "act=rhythm balance=%d" % int(coin.get("balance", 0)))
+	else:
+		Proof.say("coin_none", peer, "act=rhythm why=" + String(coin.get("why", "no reason given")))
+
+
+## (ck3) The rhythm completions whose coin line was said.
+var _coin_said: Dictionary = {}
+
+
 ## One journal entry after the boundary check; journey corner 8.
 func _journal(entry: Dictionary) -> void:
 	var h: Object = host()
+	var rhythm: bool = String(entry.get("act", "")) == "together " + ActSessionScript.KIND_RHYTHM and bool(entry.get("feeds", false))
 	var bad: String = CleanScript.refusal(entry)
 	if bad != "":
 		_why = "not clean: " + bad
+		if rhythm:
+			_coin_line(entry, {"minted": false, "why": "not clean: " + bad})
 		return
-	if h != null and bool((h.together_journal(entry) as Dictionary).get("ok", false)):
+	var done: Dictionary = h.together_journal(entry) if h != null else {"ok": false, "reason": "no host"}
+	if bool(done.get("ok", false)):
 		h.together_happened()
+	if rhythm:
+		var coin: Variant = done.get("coin")
+		_coin_line(entry, coin if coin is Dictionary else {"minted": false, "why": String(done.get("reason", "not committed"))})
 
 
 func _voice_door(line: String) -> bool:
@@ -1230,6 +1287,13 @@ func _on_air_round(answer: Dictionary) -> void:
 			String(_air["source"]), String(answer.get("effects", "unknown")),
 			"%d/%d" % [int(answer.get("volume", -1)), int(answer.get("volume_max", -1))] if answer.get("volume") is float or answer.get("volume") is int else "unknown",
 			float(answer.get("self_snr", 0.0)), float(answer.get("self_peak", 0.0)), float(answer.get("other_snr", 0.0))])
+	if answer.has("window_ms"):
+		# (ck3) where the own train was asked for and really left, how much the
+		# head played, and where each shape's best match sat (ms into the window)
+		Proof.say("chirp_play", String(_air.peer), "w=%d ask=%d play=%d emit=%d r1=%d h=%d/%d u=%d %s s=%d o=%d" % [
+			int(_n(answer, "window_ms")), int(_n(answer, "ask_ms")), int(_n(answer, "play_ms")), int(_n(answer, "emit_ms")),
+			int(_n(answer, "first_read_ms")), int(_n(answer, "head")), int(_n(answer, "frames")), int(_n(answer, "underruns")),
+			String(answer.get("track", "none")), int(_n(answer, "self_at_ms")), int(_n(answer, "other_at_ms"))])
 	var st: Dictionary = AirRoundScript.stamps(answer, int((_air.pin as Dictionary).gap_ns))
 	if not bool(st["ok"]):
 		_air_fail(String(st["why"]))

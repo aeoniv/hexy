@@ -145,11 +145,14 @@ internal object ChirpMatch {
 		val rms: Double,
 		val why: String,
 		/** (ck2) The train's score over the window's median score (the floor). */
-		val snr: Double = 0.0
+		val snr: Double = 0.0,
+		/** (ck3) The best train's first sample (coarse, in samples from frame 0),
+		 * kept on a refusal too: where in the window the best match sat. -1 none. */
+		val at: Double = -1.0
 	)
 
-	private fun refuse(why: String, rms: Double = 0.0, quality: Double = 0.0, peak: Double = 0.0, snr: Double = 0.0) =
-		Found(false, DoubleArray(0), quality, peak, rms, why, snr)
+	private fun refuse(why: String, rms: Double = 0.0, quality: Double = 0.0, peak: Double = 0.0, snr: Double = 0.0, at: Double = -1.0) =
+		Found(false, DoubleArray(0), quality, peak, rms, why, snr, at)
 
 	/** PCM16 little-endian bytes to floats in -1..1. */
 	fun fromPcm16(pcm: ByteArray, frames: Int = pcm.size / 2): FloatArray {
@@ -214,12 +217,13 @@ internal object ChirpMatch {
 		val quality = if (runner <= 1e-12) 999.0 else top / runner
 		val floor = median(score)
 		val snr = if (floor <= 1e-12) 999.0 else top / floor
+		val bestAt = (first * DECIMATION).toDouble()
 		if (top / count < PEAK_ABS_MIN || snr < SNR_MIN) {
 			return refuse(fmt("no chirp in this window (peak %.3f, %.1f times its floor, needs %.1f)", top / count, snr, SNR_MIN),
-				level, quality, top / count, snr)
+				level, quality, top / count, snr, bestAt)
 		}
 		if (quality < QUALITY_MIN) {
-			return refuse(fmt("no chirp in this window (quality %.2f, needs %.2f)", quality, QUALITY_MIN), level, quality, top / count, snr)
+			return refuse(fmt("no chirp in this window (quality %.2f, needs %.2f)", quality, QUALITY_MIN), level, quality, top / count, snr, bestAt)
 		}
 		// THE SHAPE: the opposite sweep's best train within one sweep of this
 		// one (a rising template meets a falling sweep off its start, so the
@@ -238,7 +242,7 @@ internal object ChirpMatch {
 		}
 		if (opposite * SHAPE_RATIO > score[first]) {
 			return refuse(fmt("no chirp of this shape in this window (the other sweep matches %.1f times better)", opposite / maxOf(score[first], 1e-12)),
-				level, quality, top / count, snr)
+				level, quality, top / count, snr, bestAt)
 		}
 
 		// ── fine: each sweep at full rate, around its coarse place ──
@@ -262,7 +266,20 @@ internal object ChirpMatch {
 			peakSum += fine[p]
 			positions[j] = lo + p + parabola(fine, p)
 		}
-		return Found(true, positions, quality, peakSum / count, level, "", snr)
+		return Found(true, positions, quality, peakSum / count, level, "", snr, positions[0])
+	}
+
+	/** (ck3) How much one read of the pair round asks for, bytes: 20 ms of
+	 * mono PCM16 (960 frames), or the recorder's own minimum when larger. A
+	 * read never asks for the whole window: a blocking read returns only
+	 * when it is full, and the train is scheduled after the first read. */
+	fun readChunkBytes(minBuf: Int): Int = maxOf(RATE / 50 * 2, if (minBuf > 0) minBuf else 0)
+
+	/** (ck3) Whether a train that left the speaker `playedMs` into a window of
+	 * `windowMs` lies wholly inside it (the train is [TRAIN] sweeps). */
+	fun trainInWindow(playedMs: Double, windowMs: Double): Boolean {
+		val trainMs = (TRAIN - 1) * TRAIN_GAP_MS + DURATION_MS
+		return playedMs >= 0.0 && playedMs + trainMs <= windowMs
 	}
 
 	/** (ck2) Numbers in a reason, the same on every phone: "0.014", never
