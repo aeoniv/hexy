@@ -570,7 +570,7 @@ func together_happened() -> void:
 ## The starter's own cadence, steps a minute, or null: the footsteps' reading
 ## (senses.steps_reading().cadence); the motion telemetry's steps_per_min stays
 ## the fallback only while the footsteps give none. (sf3) Then the HELD
-## cadence: the last one read within senses.CADENCE_HOLD_MS (15 s), so a
+## cadence: the last one read within senses.CADENCE_HOLD_MS (30 s, sf4), so a
 ## walk's rhythm does not flicker off for a pause of a few steps.
 func together_cadence() -> Variant:
 	var r: Object = ring()

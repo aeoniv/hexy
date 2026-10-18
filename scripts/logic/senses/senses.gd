@@ -589,8 +589,9 @@ func steps_reading() -> Dictionary:
 	return _steps_reading.duplicate()
 
 
-## (sf3) How long the last cadence read is held for the acts together, ms.
-const CADENCE_HOLD_MS: int = 15000
+## (sf3) How long the last cadence read is held for the acts together, ms
+## (sf4: 30 s, was 15: the r6a tap came 16 s after the last cadence).
+const CADENCE_HOLD_MS: int = 30000
 ## (sf3) The last cadence read (steps a minute, null none) and its instant.
 var _held_cadence: Variant = null
 var _held_ms: int = -1
