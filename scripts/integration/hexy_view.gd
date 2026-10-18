@@ -697,7 +697,7 @@ func _proof_cadence(now: int) -> void:
 		_proof_ms = now
 		print("hexy proof: step_cadence %d steps=%d" % [int(roundf(spm)), ring.senses.step_instants_since(-1).size()])
 
-## (sf2) "hexy proof: step_feed hz=.. mag=.. amp=.. thr=.. steps=.. off=.. rep=..":
+## (sf2) "hexy proof: step_feed src=hw|acc hz=.. mag=.. amp=.. thr=.. steps=.. off=.. rep=.. sensor=.. perm=..":
 ## what the step detector saw on screen since the last line, at most once in
 ## FEED_PROOF_MS (frames run only on screen; a debug build only).
 func _proof_feed() -> void:
@@ -711,10 +711,12 @@ func _proof_feed() -> void:
 	var w: Dictionary = ring.senses.step_feed_window(now)
 	if first:
 		return
-	print("hexy proof: step_feed hz=%.0f mag=%s amp=%.2f thr=%.2f steps=%d off=%s rep=%s" % [
-		float(w["hz"]), ("%.2f" % float(w["mag"])) if w["mag"] != null else "none", float(w["amp"]),
+	# (sf5) src: hw (the phone's step sensor) or acc; perm: the sensor's grant
+	var ss: Dictionary = ring.senses.step_sensor
+	print("hexy proof: step_feed src=%s hz=%.0f mag=%s amp=%.2f thr=%.2f steps=%d off=%s rep=%s sensor=%s perm=%s" % [
+		String(w.get("src", "acc")), float(w["hz"]), ("%.2f" % float(w["mag"])) if w["mag"] != null else "none", float(w["amp"]),
 		float(w["thr"]), int(w["steps"]), str(_load(MOTION_SEAM_PATH).off_screen).to_lower(),
-		str(driver.replaying()).to_lower()])
+		str(driver.replaying()).to_lower(), str(bool(ss.get("present", false))).to_lower(), String(ss.get("permission", "unknown"))])
 	feed_proofs += 1
 
 

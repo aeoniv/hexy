@@ -30,6 +30,42 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 const HexyView = preload("res://scripts/integration/hexy_view.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
+const IxMnnAdapter = preload("res://scripts/logic/senses/adapters/ixmnn_adapter.gd")
+
+
+## (sf5) A stand-in for IxMnn's step_events: Android's step detector reports
+## each step `latency_ms` after it happened, stamped with its own instant; the
+## answer is each undrained step's age now, as StepStream.kt drains them.
+class FakeStepSensor:
+	extends RefCounted
+	var clock: Clock
+	var present: bool = true
+	var permission: String = "granted"
+	var latency_ms: int = 300
+	var steps: Array = []
+	var calls: int = 0
+
+	## The lux and battery doors the senses also read through this node: none here.
+	func get_ambient_lux_sample() -> String:
+		return "{}"
+
+	func get_battery_level_sample() -> String:
+		return "{}"
+
+	func step_events() -> String:
+		calls += 1
+		var now: int = clock.ticks_ms()
+		var ages: Array = []
+		var keep: Array = []
+		for t: int in steps:
+			if t + latency_ms <= now:
+				ages.append(float(now - t))
+			else:
+				keep.append(t)
+		steps = keep
+		var registered: bool = present and permission == "granted"
+		return JSON.stringify({"present": present, "permission": permission, "registered": registered,
+			"steps": ages if registered else [], "dropped": 0})
 const WALK_HZ: float = 1.8
 const FRAME_MS: float = 1000.0 / 60.0
 const SECONDS: int = 10
@@ -211,6 +247,57 @@ func _hand_walk(seconds: int, strong: float, miss: float, hz: Array, seed: int, 
 	return {"first": first, "ticks": ticks, "good": good}
 
 
+## (sf5) A walk read by the phone's own step sensor: steps every 60000/spm ms
+## with a 6 % spread, the accelerometer held STILL (it reads nothing), 60
+## frames a second with a 250 ms frame at each tick. Returns {first, ticks,
+## good}: the first instant the cadence read within 6 of `spm`, and after 8 s
+## the ticks and how many did.
+func _hw_walk(sensor: FakeStepSensor, seconds: int, spm: float, seed: int) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var t0: int = clock.ticks_ms()
+	var next_step: float = 300.0
+	var t: float = 0.0
+	var next_tick: float = 1000.0
+	var first: int = -1
+	var ticks: int = 0
+	var good: int = 0
+	while t < float(seconds) * 1000.0:
+		while next_step <= t:
+			sensor.steps.append(t0 + int(roundf(next_step)))
+			next_step += 60000.0 / spm * (1.0 + rng.randfn(0.0, 0.06))
+		Input.set_accelerometer(Vector3(0.0, 5.88, 7.84))
+		view._process(0.016)
+		var frame_ms: float = FRAME_MS
+		if t >= next_tick:
+			next_tick += 1000.0
+			view.step()
+			var c: Variant = r_cadence()
+			var ok: bool = c != null and absf(float(c) - spm) <= 6.0
+			if first < 0 and ok:
+				first = clock.ticks_ms() - t0
+			if t >= 8000.0:
+				ticks += 1
+				good += 1 if ok else 0
+			frame_ms = 250.0
+		var to: float = t + frame_ms
+		clock.advance_ms(int(round(to)) - int(round(t)))
+		t = to
+	return {"first": first, "ticks": ticks, "good": good}
+
+
+func _hw_ring(idx: int, sensor: FakeStepSensor) -> Object:
+	var hr = new_ring(idx)
+	hr.senses.steps_days_path = dir.path_join("steps_days%d.json" % idx)
+	hr.senses.ixmnn = IxMnnAdapter.new(sensor, true)
+	view = HexyView.new()
+	view.ring = hr
+	view.model = ScreenModel.new()
+	view.model.config = hr.config
+	view.model.ring = hr
+	return hr
+
+
 func r_cadence() -> Variant:
 	return view.ring.actions.together_cadence()
 
@@ -341,3 +428,48 @@ func run_case() -> void:
 			int(rres["first"]), int(rres["good"]), int(rres["ticks"])])
 	Input.set_accelerometer(Vector3.ZERO)
 	view.free()
+	# (sf5) THE PHONE'S OWN STEP SENSOR: the cadence from its spacings, the accelerometer still.
+	for hw_spm: float in [110.0, 125.0, 60.0]:
+		var hw_sensor := FakeStepSensor.new()
+		hw_sensor.clock = clock
+		var hr = _hw_ring(40 + int(hw_spm), hw_sensor)
+		var hw_res: Dictionary = _hw_walk(hw_sensor, 30, hw_spm, int(hw_spm))
+		check(hr.senses.step_source() == "hw" and int(hw_res["first"]) >= 0 and int(hw_res["first"]) <= 8000
+			and float(hw_res["good"]) >= 0.9 * float(hw_res["ticks"]),
+			"the step sensor at %d a minute: src=hw, within 6 first at %d ms, on %d of %d ticks after 8 s" % [
+				int(hw_spm), int(hw_res["first"]), int(hw_res["good"]), int(hw_res["ticks"])])
+		var hw_n10: int = hr.senses.step_instants_since(hr.clock_ms() - 10000).size()
+		check(absi(hw_n10 - int(roundf(hw_spm / 6.0))) <= 2, "the judged stream holds the sensor's steps (%d in 10 s at %d a minute)" % [hw_n10, int(hw_spm)])
+		if hw_spm == 110.0:
+			var hw_w: Dictionary = hr.senses.step_feed_window(hr.clock_ms())
+			check(String(hw_w["src"]) == "hw" and view.feed_proofs > 0, "the proof window says src=hw")
+			check(hw_sensor.calls > 0 and hw_sensor.calls <= 30 * 1000 / hr.senses.STEP_SENSOR_POLL_MS + 5,
+				"the sensor is read at most once each %d ms (%d reads in 30 s)" % [hr.senses.STEP_SENSOR_POLL_MS, hw_sensor.calls])
+			# off screen it is never read
+			var hw_before: int = hw_sensor.calls
+			MotionSeam.off_screen = true
+			for i in 60:
+				clock.advance_ms(16)
+				view._process(0.016)
+			MotionSeam.off_screen = false
+			check(hw_sensor.calls == hw_before, "off screen the step sensor is not read")
+		Input.set_accelerometer(Vector3.ZERO)
+		view.free()
+	# No sensor, or no grant: the accelerometer, as before.
+	for hw_why: String in ["absent", "denied"]:
+		var hw_sensor := FakeStepSensor.new()
+		hw_sensor.clock = clock
+		# absent: no step detector on this phone; denied: the grant was refused
+		hw_sensor.present = hw_why == "denied"
+		if hw_why == "denied":
+			hw_sensor.permission = "denied"
+		var fr2 = _hw_ring(60 + (0 if hw_why == "absent" else 1), hw_sensor)
+		var at2: int = _phone_walk(20, 1.3, -0.4, 250)
+		var spm2: Variant = fr2.actions.together_cadence()
+		check(fr2.senses.step_source() == "acc" and at2 >= 0 and spm2 != null and absf(float(spm2) - 108.0) <= 12.0,
+			"step sensor %s: the accelerometer reads the walk (src=acc, %s spm, first at %d ms)" % [hw_why, str(spm2), at2])
+		check(String(fr2.senses.step_sensor.get("permission", "")) == ("denied" if hw_why == "denied" else "granted")
+			and bool(fr2.senses.step_sensor.get("present", true)) == (hw_why == "denied"),
+			"the proof line can say why (%s)" % str(fr2.senses.step_sensor))
+		Input.set_accelerometer(Vector3.ZERO)
+		view.free()

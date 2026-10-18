@@ -55,6 +55,8 @@ const PLACE: String = "android.permission.ACCESS_COARSE_LOCATION"
 const FINE: String = "android.permission.ACCESS_FINE_LOCATION"
 const CAMERA: String = "android.permission.CAMERA"
 const NOTIFICATIONS: String = "android.permission.POST_NOTIFICATIONS"
+## (sf5) the phone's own step detector (ixmnn step_events)
+const STEPS: String = "android.permission.ACTIVITY_RECOGNITION"
 ## What IxMesh.kt requiredPermissions answers on each Android version.
 const NEEDS_13: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTISE", "android.permission.BLUETOOTH_CONNECT",
 	"android.permission.BLUETOOTH_SCAN", "android.permission.NEARBY_WIFI_DEVICES"]
@@ -376,6 +378,8 @@ func _focus_rule() -> void:
 	check(ring.senses.dialog_round_open(), "two of the three: the camera's answer is still to come, the round stays open")
 	emit_signal("on_request_permissions_result", CAMERA, false)
 	check(ring.senses.dialog_round_open(), "the notification answer is still to come")
+	emit_signal("on_request_permissions_result", STEPS, false)
+	check(ring.senses.dialog_round_open(), "(sf5) the steps answered: the notification answer is still to come")
 	emit_signal("on_request_permissions_result", NOTIFICATIONS, false)
 	check(not ring.senses.dialog_round_open(), "every permission asked has its answer: the round ends there, at its real end")
 	ring.senses.notification(Node.NOTIFICATION_APPLICATION_FOCUS_IN)
@@ -461,7 +465,7 @@ func _relaunch() -> void:
 	check(not ring.actions.live.mic_open() and out.human_why[1] == ActionsScript.MIC_CLOSED, "the microphone stays closed")
 	ring.close()
 	# A later step declares a permission with no Allow all tap on record: the card returns once.
-	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC, CAMERA, NOTIFICATIONS]}
+	var doc: Dictionary = {"voice": true, "vision": true, "body": true, "agent": true, "place": true, "asked": [MIC, CAMERA, NOTIFICATIONS, STEPS]}
 	var f := FileAccess.open(Consents.path(), FileAccess.WRITE)
 	f.store_string(JSON.stringify(doc))
 	f.close()
@@ -499,8 +503,8 @@ func _mesh_group() -> void:
 	# A phone that tapped Allow all before this build: mic and place granted and
 	# on record, the Nearby devices group never asked (Android 13).
 	Consents.clear()
-	Consents.remember_asked(PackedStringArray([MIC, PLACE, CAMERA, NOTIFICATIONS]))
-	var granted: Array = [MIC, PLACE, CAMERA, NOTIFICATIONS]
+	Consents.remember_asked(PackedStringArray([MIC, PLACE, CAMERA, NOTIFICATIONS, STEPS]))
+	var granted: Array = [MIC, PLACE, CAMERA, NOTIFICATIONS, STEPS]
 	var requests: Array = []
 	var clock: Clock = Clock.fake(12_000_000)
 	var ring = _mesh_ring(granted, requests, NEEDS_13, 3, clock)
@@ -534,7 +538,7 @@ func _mesh_group() -> void:
 
 	# Android 12: the trio; NEARBY_WIFI_DEVICES is no runtime permission there.
 	Consents.clear()
-	granted = [MIC, PLACE, CAMERA, NOTIFICATIONS]
+	granted = [MIC, PLACE, CAMERA, NOTIFICATIONS, STEPS]
 	requests = []
 	ring = _mesh_ring(granted, requests, NEEDS_12, 4, clock)
 	out = ring.tick(t)

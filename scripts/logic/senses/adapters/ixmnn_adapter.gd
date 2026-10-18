@@ -77,6 +77,19 @@ func lux() -> Variant:
 	return v2 if v2 != null and float(v2) >= 0.0 else null
 
 
+## (sf5) THE PHONE'S OWN STEPS since the last call (IxMnn.kt step_events,
+## Android's step detector, on screen only): {present, permission, registered,
+## steps: [age_ms, oldest first], dropped}; {} off screen, with no plugin, or an
+## unreadable answer. Each step's instant is the caller's now minus its age.
+func step_events() -> Dictionary:
+	if MotionSeam.off_screen or MotionSeam.replayed is Dictionary:
+		return {}
+	var n: Object = node()
+	if n == null:
+		return {}
+	return _parse(n.call("step_events"))
+
+
 ## {pct, charging} as of the last poll (at most one each BATTERY_EVERY_MS of
 ## `now_ms`, the one clock), or {}.
 func battery(now_ms: int) -> Dictionary:

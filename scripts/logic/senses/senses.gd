@@ -694,6 +694,7 @@ func feed_steps(now_ms: int) -> void:
 	var has: bool = acc_v is Vector3 and (acc_v as Vector3).length_squared() > 0.01
 	_step_detector.feed(now_ms, acc_v if has else null)
 	_frame_fed_ms = now_ms
+	_poll_step_sensor(now_ms)
 	# (sf2) the proof line's window: samples, their mean |a|, the largest filtered value
 	if _feed_since_ms < 0:
 		_feed_since_ms = now_ms
@@ -702,6 +703,42 @@ func feed_steps(now_ms: int) -> void:
 		_feed_mag_sum += (acc_v as Vector3).length()
 		_feed_mag_n += 1
 	_feed_amp = maxf(_feed_amp, float(_step_detector.probe()["filtered"]))
+
+
+## (sf5) How often the phone's own step sensor is read on screen, ms.
+const STEP_SENSOR_POLL_MS: int = 250
+var _step_polled_ms: int = -1
+## (sf5) The step sensor's last answer: {present, permission, registered}.
+var step_sensor: Dictionary = {}
+
+
+## (sf5) THE PHONE'S OWN STEPS, read at most once each STEP_SENSOR_POLL_MS on
+## screen (ixmnn step_events): while the sensor exists, its grant is held and
+## it is registered, the step stream and the cadence are its (steps.gd
+## use_hardware); else the accelerometer's, as before. Each step's instant is
+## now minus its age (the sensor's own clock never meets the engine's).
+func _poll_step_sensor(now_ms: int) -> void:
+	if _step_polled_ms >= 0 and now_ms - _step_polled_ms < STEP_SENSOR_POLL_MS and now_ms >= _step_polled_ms:
+		return
+	_step_polled_ms = now_ms
+	var d: Dictionary = ixmnn.step_events() if ixmnn != null and ixmnn.has_method("step_events") else {}
+	var perm: String = String(d.get("permission", ""))
+	var live: bool = bool(d.get("present", false)) and (perm == "granted" or perm == "not_needed") and bool(d.get("registered", false))
+	step_sensor = {"present": bool(d.get("present", false)), "permission": perm if perm != "" else "unknown",
+		"registered": bool(d.get("registered", false))}
+	_step_detector.use_hardware(live)
+	if not live:
+		return
+	var ages: Variant = d.get("steps", [])
+	if ages is Array:
+		for age: Variant in ages:
+			if (age is int or age is float) and is_finite(float(age)) and float(age) >= 0.0:
+				_step_detector.add_step(now_ms - int(roundf(float(age))))
+
+
+## Where the steps come from now: "hw" (the phone's step sensor) or "acc".
+func step_source() -> String:
+	return "hw" if _step_detector.hardware() else "acc"
 
 
 ## (sf2) The frame feed's window since the last call (then a new one starts):
@@ -715,7 +752,8 @@ func step_feed_window(now_ms: int) -> Dictionary:
 		"mag": _feed_mag_sum / float(_feed_mag_n) if _feed_mag_n > 0 else null,
 		"amp": _feed_amp,
 		"thr": float(_step_detector.probe()["threshold"]),
-		"steps": _step_detector.steps_since(now_ms - StepDetector.CADENCE_WINDOW_MS).size()}
+		"steps": _step_detector.steps_since(now_ms - StepDetector.CADENCE_WINDOW_MS).size(),
+		"src": step_source()}
 	_feed_since_ms = now_ms
 	_feed_n = 0
 	_feed_mag_sum = 0.0

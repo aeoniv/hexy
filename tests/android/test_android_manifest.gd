@@ -84,6 +84,9 @@ const READERS: Dictionary = {
 	"android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE": {"dialog": false, "plugin": "ixmnn",
 		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
 		"reader": "the off-screen keep service for the mesh radios"},
+	"android.permission.ACTIVITY_RECOGNITION": {"dialog": true, "plugin": "ixmnn",
+		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
+		"reader": "(sf5) the phone's own step detector, on screen (IxMnn step_events): the steps and cadence a rhythm keeps"},
 	"android.permission.POST_NOTIFICATIONS": {"dialog": true, "plugin": "ixmnn",
 		"declared_in": "android_plugin/ixmnn/src/main/AndroidManifest.xml",
 		"reader": "the keep service's ongoing notification"},
@@ -137,7 +140,7 @@ const NEARBY_DEVICES: PackedStringArray = ["android.permission.BLUETOOTH_ADVERTI
 
 ## Never in Hexy's manifest, with the reason.
 const NEVER: Dictionary = {
-	"android.permission.ACTIVITY_RECOGNITION": "no reader of the step sensors ships",
+	# (sf5) ACTIVITY_RECOGNITION left this list: the step detector reads it (READERS)
 	"android.permission.ACCESS_BACKGROUND_LOCATION": "never: background location",
 	"android.permission.READ_EXTERNAL_STORAGE": "never: storage (a song is picked with the phone's file picker)",
 	"android.permission.WRITE_EXTERNAL_STORAGE": "never: storage",
@@ -330,8 +333,8 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 	check(_merged_problems(good, on).is_empty(), "a manifest with exactly the shipped readers' permissions passes: %s" % str(_merged_problems(good, on)))
 	var capped := _fixture(on, "<uses-permission android:name=\"android.permission.INTERNET\" android:maxSdkVersion=\"32\" />", "INTERNET")
 	check(_has(_merged_problems(capped, on), "maxSdkVersion"), "a maxSdkVersion on a permission is refused")
-	var extra := _fixture(on, "<uses-permission android:name=\"android.permission.ACTIVITY_RECOGNITION\" />", "")
-	check(_has(_merged_problems(extra, on), "ACTIVITY_RECOGNITION"), "a permission with no shipped reader is refused (activity recognition)")
+	var extra := _fixture(on, "<uses-permission android:name=\"android.permission.BODY_SENSORS\" />", "")
+	check(_has(_merged_problems(extra, on), "BODY_SENSORS"), "a permission with no shipped reader is refused (body sensors)")
 	var fg := _fixture(on, "<uses-permission android:name=\"android.permission.FOREGROUND_SERVICE_MICROPHONE\" />", "")
 	check(_has(_merged_problems(fg, on), "FOREGROUND_SERVICE_MICROPHONE"), "microphone foreground-service permission is refused")
 	var missing := _fixture(on, "", "RECORD_AUDIO")
@@ -474,7 +477,8 @@ func _apk_reader_on_fixture() -> void:
 	var probs := _merged_problems(xml, b2)
 	check(_has(probs, "FOREGROUND_SERVICE is missing") and _has(probs, "FOREGROUND_SERVICE_CONNECTED_DEVICE is missing")
 		and _has(probs, "POST_NOTIFICATIONS is missing") and _has(probs, "HexyKeepService must occur once")
-		and probs.size() == 4, "the historical B2 APK lacks exactly B13's new entries %s" % str(probs))
+		and _has(probs, "ACTIVITY_RECOGNITION is missing")
+		and probs.size() == 5, "the historical B2 APK lacks exactly B13's and sf5's new entries %s" % str(probs))
 	# A permission packaged into the APK (as a library's manifest would add it).
 	var camera := "      E: uses-permission (line=24)\n        A: http://schemas.android.com/apk/res/android:name(0x01010003)=\"android.permission.CAMERA\" (Raw: \"android.permission.CAMERA\")\n"
 	var at := dump.find("      E: uses-feature (line=25)")

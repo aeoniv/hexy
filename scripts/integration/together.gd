@@ -805,9 +805,16 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 		if not ((spm is int or spm is float) and is_finite(float(spm)) and float(spm) > 0.0):
 			return _refuse(NO_CADENCE)
 		var period: int = int(roundf(60000.0 / float(spm)))
+		# (sf5) A WALK FASTER THAN ONE BEAT IN MIN_PERIOD_MS (120 a minute; walks
+		# run 100 to 125) BEATS ONCE A STRIDE: one beat each second step. A
+		# narrower period would break beat.gd's luck bound (at 500 ms one random
+		# step per beat is inside +-100 ms 40% of the time); at a stride every
+		# beat still has its step, so the rhythm is the same walk, judged as fairly.
+		if period < BeatScript.MIN_PERIOD_MS:
+			period = int(roundf(120000.0 / float(spm)))
 		if not BeatScript.valid_period(period):
 			return _refuse("a cadence of %d a minute is outside %d to %d" % [int(roundf(float(spm))),
-				60000 / BeatScript.MAX_PERIOD_MS, 60000 / BeatScript.MIN_PERIOD_MS])
+				60000 / BeatScript.MAX_PERIOD_MS, 120000 / BeatScript.MIN_PERIOD_MS])
 		a = {"period_ms": period}
 		len_ms = RHYTHM_LEN_MS
 	if kind == ActSessionScript.KIND_SHOT:
