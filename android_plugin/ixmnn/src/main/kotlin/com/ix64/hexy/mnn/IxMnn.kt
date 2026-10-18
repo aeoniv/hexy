@@ -849,6 +849,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 
 	override fun onSensorChanged(event: SensorEvent) {
 		when (event.sensor.type) {
+			Sensor.TYPE_STEP_DETECTOR -> stepStream.add(event.timestamp)
 			Sensor.TYPE_LIGHT -> synchronized(this) {
 				ambientLux = event.values[0]
 				ambientLuxTimestampNs = event.timestamp
@@ -867,6 +868,49 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 			Sensor.TYPE_LIGHT -> ambientLuxAccuracy = accuracy
 			Sensor.TYPE_PROXIMITY -> proximityAccuracy = accuracy
 		}
+	}
+
+	// (sf5) THE PHONE'S OWN STEPS: Android's step detector, on screen only (it is
+	// unregistered with the rest in onMainPause and registered again on resume).
+	private val stepStream = StepStream()
+	@Volatile private var stepSensor: Sensor? = null
+	@Volatile private var stepRegistered = false
+	@Volatile private var stepLooked = false
+
+	/** "granted" | "denied" | "not_needed" (below Android 10 the step sensors
+	 * need no runtime permission). Never asks: Allow all is the one requester. */
+	private fun stepPermission(): String {
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return "not_needed"
+		val act = activity ?: return "denied"
+		return if (act.checkSelfPermission(Manifest.permission.ACTIVITY_RECOGNITION) ==
+			PackageManager.PERMISSION_GRANTED) "granted" else "denied"
+	}
+
+	/** Registers the step detector when it exists, the grant is held and Hexy is
+	 * on screen; true while it is registered. */
+	private fun ensureStepSensor(): Boolean {
+		if (stepRegistered) return true
+		ensureSensors()
+		val sm = sensorManager ?: return false
+		if (!stepLooked) {
+			stepLooked = true
+			stepSensor = sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)
+			Log.i(TAG, "step detector present=" + (stepSensor != null))
+		}
+		val s = stepSensor ?: return false
+		if (stepPermission() == "denied" || !micGate.onScreen) return false
+		// No batching: each step as soon as the sensor has it.
+		stepRegistered = sm.registerListener(this, s, SensorManager.SENSOR_DELAY_FASTEST, 0)
+		Log.i(TAG, "step detector registered=" + stepRegistered)
+		return stepRegistered
+	}
+
+	/** (sf5) The steps since the last call, each as its age now (ms), with whether
+	 * the sensor exists, the grant, and whether it is registered (StepStream). */
+	@UsedByGodot
+	fun step_events(): String {
+		val registered = ensureStepSensor()
+		return stepStream.drain(SystemClock.elapsedRealtimeNanos(), stepSensor != null, stepPermission(), registered)
 	}
 
 	@UsedByGodot
@@ -1343,6 +1387,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		}
 		if (sensorCaptureServiceDelegate.isInitialized()) sensorCaptureService.shutdown("lifecycle_pause")
 		sensorManager?.unregisterListener(this)
+		stepRegistered = false  // (sf5) the next step_events on screen registers it again
 	}
 
 	override fun onMainResume() {

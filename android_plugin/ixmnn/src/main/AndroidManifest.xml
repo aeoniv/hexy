@@ -4,6 +4,8 @@
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
 	<uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
 	<uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+	<!-- (sf5) the phone's own step detector (IxMnn step_events), asked by Allow all -->
+	<uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
 	<application>
 		<service android:name="com.ix64.hexy.mnn.HexyKeepService"

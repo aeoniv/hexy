@@ -212,7 +212,7 @@ func _test_refusals() -> void:
 	check(not r.ok and r.reason == Together.NO_CADENCE, "no cadence: no tempo is made up")
 	phones[0].host.cadence = 20.0
 	r = phones[0].hold.start("rhythm")
-	check(not r.ok and r.reason.contains("outside"), "a cadence outside 30 to 120 a minute is refused")
+	check(not r.ok and r.reason.contains("outside 30 to 240"), "a cadence outside 30 to 240 a minute is refused (%s)" % r.reason)
 	phones[0].host.cadence = 100.0
 	check(air.log.is_empty(), "nothing was sent by a refusal")
 	# (ws2) the song's seam: a host with no songs door is "not built"; the key carries the said lines (none yet)

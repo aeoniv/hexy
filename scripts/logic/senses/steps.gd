@@ -124,6 +124,16 @@ const ACF_RMS_MIN: float = 0.2
 const COUNT_RATIO: float = 1.5
 ## (sf4) The autocorrelation is computed at most this often, ms.
 const ACF_EVERY_MS: int = 500
+## (sf5) THE PHONE'S OWN STEP SENSOR. While it runs (use_hardware(true)) the
+## steps are the ones it reports (add_step), the accelerometer reads no step,
+## and the cadence is 60000 / the MEDIAN of the last HW_INTERVALS_MAX spacings
+## inside CADENCE_WINDOW_MS (at least HW_INTERVALS_MIN of them), a spacing over
+## HW_PAUSE_MS being a pause (left out). Why: four accelerometer methods did not
+## survive a hand-held walk on the Fold (r9b: 63 to 180 a minute within 90 s at
+## 0.2 to 1.1 m/s^2); Android's detector is tuned per phone by its maker.
+const HW_INTERVALS_MIN: int = 6
+const HW_INTERVALS_MAX: int = 10
+const HW_PAUSE_MS: int = 2000
 ## Step instants are kept this long, ms (the stream the acts together read).
 const KEEP_MS: int = 60000
 
@@ -134,6 +144,8 @@ var _filtered: float = 0.0
 ## Whether the signal is up at or over the threshold since its last step (re-armed below).
 var _up: bool = true
 var _peak: float = 0.0
+## (sf5) Whether the steps come from the phone's own step sensor.
+var _hw: bool = false
 ## (sf2) The slow mean of the magnitude, m/s^2 (the sensor's own gravity).
 var _baseline: float = GRAVITY
 var _has_baseline: bool = false
@@ -191,14 +203,62 @@ func feed(at_ms: int, acc: Variant) -> bool:
 		_up = false
 	if not _up and _filtered >= threshold:
 		_up = true
-		var last: int = _steps[_steps.size() - 1] if not _steps.is_empty() else -REFRACTORY_MS
-		if at_ms - last >= REFRACTORY_MS:
-			_steps.append(at_ms)
-			step = true
+		# (sf5) while the step sensor reads the steps, the filter runs for the proof line only
+		if not _hw:
+			var last: int = _steps[_steps.size() - 1] if not _steps.is_empty() else -REFRACTORY_MS
+			if at_ms - last >= REFRACTORY_MS:
+				_steps.append(at_ms)
+				step = true
 	# (sf2) the crest only: a trough does not raise the bar an upward crossing must clear
 	_peak = maxf(maxf(_filtered, 0.0), _peak * exp(-float(dt) / PEAK_TAU_MS))
 	_prune(at_ms)
 	return step
+
+
+## (sf5) The steps from the phone's own step sensor (on) or from the
+## accelerometer (off). A change starts the stream again: two methods' steps
+## are never mixed in one spacing.
+func use_hardware(on: bool) -> void:
+	if on == _hw:
+		return
+	_hw = on
+	_steps.clear()
+	_acf_ms = -1
+	_acf_cadence = null
+
+
+func hardware() -> bool:
+	return _hw
+
+
+## (sf5) One step the sensor reported, at `at_ms` on the one clock; ignored
+## when the sensor is not in use or the step is not after the last one. True
+## when held.
+func add_step(at_ms: int) -> bool:
+	if not _hw:
+		return false
+	if not _steps.is_empty() and at_ms <= _steps[_steps.size() - 1]:
+		return false
+	_steps.append(at_ms)
+	_prune(at_ms)
+	return true
+
+
+## (sf5) The step sensor's cadence (see HW_INTERVALS_MIN), or null.
+func _hw_cadence(now_ms: int) -> Variant:
+	var s: Array[int] = steps_since(now_ms - CADENCE_WINDOW_MS)
+	var gaps: Array[int] = ([] as Array[int])
+	for i in range(1, s.size()):
+		var g: int = s[i] - s[i - 1]
+		if g <= HW_PAUSE_MS:
+			gaps.append(g)
+	if gaps.size() < HW_INTERVALS_MIN:
+		return null
+	gaps = gaps.slice(maxi(0, gaps.size() - HW_INTERVALS_MAX))
+	gaps.sort()
+	var n: int = gaps.size()
+	var median: float = float(gaps[n / 2]) if n % 2 == 1 else (gaps[n / 2 - 1] + gaps[n / 2]) / 2.0
+	return 60000.0 / median if median > 0.0 else null
 
 
 ## (sf2) What the detector holds now, for the phone's proof line:
@@ -346,6 +406,8 @@ func fresh(now_ms: int) -> bool:
 func cadence(now_ms: int) -> Variant:
 	if not fresh(now_ms):
 		return null
+	if _hw:
+		return _hw_cadence(now_ms)
 	if steps_since(now_ms - CADENCE_WINDOW_MS).size() < CADENCE_MIN_STEPS:
 		return null
 	if _acf_ms < 0 or now_ms - _acf_ms >= ACF_EVERY_MS or now_ms < _acf_ms:

@@ -213,8 +213,8 @@ func _initialize() -> void:
 func _without_permission(a: Object, b: Object) -> void:
 	print("--- a ring without the permission ---")
 	Consents.clear()
-	# The microphone, coarse place, the camera and notifications granted before (Settings); Nearby devices not.
-	var granted: Array = ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS"]
+	# The microphone, coarse place, the camera, notifications and (sf5) the steps granted before (Settings); Nearby devices not.
+	var granted: Array = ["android.permission.RECORD_AUDIO", "android.permission.ACCESS_COARSE_LOCATION", "android.permission.CAMERA", "android.permission.POST_NOTIFICATIONS", "android.permission.ACTIVITY_RECOGNITION"]
 	var requests: Array = []
 	var c = _ring("c", 2)
 	c.actions.is_android = true

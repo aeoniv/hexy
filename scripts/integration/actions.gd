@@ -33,7 +33,8 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## test_single_requester.gd scans for any other); add-ons and adapters only
 ## check grants. One tap makes ONE OS request, OS.request_permissions(), which
 ## asks for every dangerous permission the merged manifest declares (DECLARED:
-## the microphone, coarse place, the camera and the mesh's in this build);
+## the microphone, coarse place, the camera, the mesh's and (sf5) the step
+## sensor's physical activity in this build);
 ## Android shows its own dialog per permission group, back to back. The tap
 ## also saves every sense consent on (Consents) and records the permissions it asked
 ## (Consents.remember_asked), so a relaunch resumes the senses with no tap and
@@ -168,7 +169,10 @@ const DECLARED: Dictionary = {Spine.SENSE_SOUND: MIC_PERMISSION, Spine.SENSE_PLA
 	"mesh_connect": "android.permission.BLUETOOTH_CONNECT",
 	"mesh_scan": "android.permission.BLUETOOTH_SCAN",
 	"mesh_wifi": "android.permission.NEARBY_WIFI_DEVICES",
-	"mesh_fine": "android.permission.ACCESS_FINE_LOCATION"}
+	"mesh_fine": "android.permission.ACCESS_FINE_LOCATION",
+	# (sf5) the phone's own step detector (ixmnn step_events); a runtime
+	# permission from Android 10, asked there only (_needed)
+	"steps": "android.permission.ACTIVITY_RECOGNITION"}
 ## The Allow all card's words (intent.md section 6): the senses whose readers
 ## ship in this build (in the order of the six lines: sight, body, place,
 ## people), then the microphone's rule.
@@ -2018,6 +2022,8 @@ func _perm_granted(perm: String) -> bool:
 ## (b6w) Whether a declared permission is asked on this phone: the mesh's only
 ## where Nearby needs it here (mesh.needs()); the others always.
 func _needed(key: String) -> bool:
+	if String(key) == "steps":
+		return not is_android or int(OS.get_version().get_slice(".", 0)) >= 10
 	if not String(key).begins_with("mesh_"):
 		return true
 	return _mesh_needs().has(String(DECLARED[key]))
@@ -2199,7 +2205,7 @@ func _allow_all() -> Dictionary:
 			pending.append(String(sense))
 	var names: PackedStringArray = PackedStringArray()
 	for sense in asked_now:
-		var word: String = {Spine.SENSE_SOUND: "the microphone", Spine.SENSE_PLACE: "coarse place", Spine.SENSE_SIGHT: "the camera"}.get(sense,
+		var word: String = {Spine.SENSE_SOUND: "the microphone", Spine.SENSE_PLACE: "coarse place", Spine.SENSE_SIGHT: "the camera", "steps": "your steps"}.get(sense,
 			"Hexys near" if String(sense).begins_with("mesh_") else sense)
 		if not names.has(word):
 			names.append(word)
