@@ -20,6 +20,13 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## minute, frames 40 to 49 a second with jitter, the sensor new every 20 ms.
 ## Both feet count: 108 +- 5, not 54. Then the walker stops: the rhythm keeps
 ## the cadence for 15 s (held), the live step stream shows the stop.
+## (sf4) THE REAL HAND-HELD WALK (build 658: 60 to 100 crests counted a
+## minute, the spacing cadence 132 to 186): the cadence comes from the
+## signal's autocorrelation. Walks with 30 to 50 % of the crests at a third,
+## two feet 3.0 / 1.2 m/s^2, 7 % spread of the steps, 36 to 51 samples a
+## second, a 250 ms frame each second: 108 +- 6 within 8 s and on at least
+## 90 % of the ticks after; and a replay of the r6a walk's own amplitude and
+## frame rate, 2 s by 2 s (11:20:19 to 11:20:54). The hold is 30 s.
 const HexyView = preload("res://scripts/integration/hexy_view.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
@@ -125,6 +132,85 @@ func _two_feet(seconds: int, walk: bool, seed: int) -> int:
 	return first
 
 
+## (sf4) A hand-held walk through the view's frames and its 1 s step(): 108 a
+## minute, two feet `strong` and 0.4 x strong, `miss` of the crests at a third,
+## the steps' spacing spread 7 %, frames at `hz` (a range [lo, hi], or one rate
+## per 2 s from `plan`), one frame of 250 ms at each tick. `plan`: rows
+## [strong, hz] per 2 s (the r6a replay). Returns {first, ticks, good}: the
+## first instant (ms) the cadence read right, and after 8 s the ticks and how
+## many read right: within 6 of the walk's own cadence over the last 8 s (108
+## drawn with a 7 % spread) and within 10 of 108.
+func _hand_walk(seconds: int, strong: float, miss: float, hz: Array, seed: int, plan: Array = []) -> Dictionary:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed
+	var t0: int = clock.ticks_ms()
+	var t: float = 0.0
+	var next_tick: float = 1000.0
+	var first: int = -1
+	var ticks: int = 0
+	var good: int = 0
+	var held_at: int = -1
+	var noise := Vector3.ZERO
+	var period: float = 60000.0 / 108.0
+	# the steps' instants and crests, drawn once
+	var at: Array[float] = ([] as Array[float])
+	var amp: Array[float] = ([] as Array[float])
+	var s_ms: float = 0.0
+	var i_step: int = 0
+	while s_ms < float(seconds) * 1000.0 + 2000.0:
+		at.append(s_ms)
+		var row: int = mini(int(s_ms / 2000.0), plan.size() - 1)
+		var a: float = float(plan[row][0]) if not plan.is_empty() else strong
+		a = a if i_step % 2 == 0 else 0.4 * a
+		amp.append(a / 3.0 if rng.randf() < miss else a)
+		s_ms += period * (1.0 + rng.randfn(0.0, 0.07))
+		i_step += 1
+	var k: int = 0
+	while t < float(seconds) * 1000.0:
+		var sensor_ms: float = floor(t / 20.0) * 20.0
+		if int(sensor_ms) != held_at:
+			held_at = int(sensor_ms)
+			noise = Vector3(rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08), rng.randfn(0.0, 0.08))
+		while k + 1 < at.size() and at[k + 1] <= sensor_ms:
+			k += 1
+		var ph: float = (sensor_ms - at[k]) / (at[k + 1] - at[k])
+		var a: float = amp[k]
+		var v: float = a * (exp(-pow((ph - 0.1) / 0.09, 2.0)) - 0.45 * exp(-pow((ph - 0.3) / 0.12, 2.0))
+			+ 0.4 * exp(-pow((ph - 0.55) / 0.07, 2.0)) - 0.1)
+		var g: float = 9.80665 - 0.2 + v
+		Input.set_accelerometer(Vector3(0.0, g * 0.6, g * 0.8) + noise)
+		view._process(0.022)
+		var frame_ms: float
+		if not plan.is_empty():
+			var rate: float = float(plan[mini(int(t / 2000.0), plan.size() - 1)][1])
+			frame_ms = 1000.0 / (rate * rng.randf_range(0.9, 1.1))
+		else:
+			frame_ms = 1000.0 / rng.randf_range(float(hz[0]), float(hz[1]))
+		if t >= next_tick:
+			next_tick += 1000.0
+			view.step()
+			var c: Variant = r_cadence()
+			# the walk's own cadence over the last 8 s (the 7 % spread moves it by a few)
+			var inside: Array[float] = ([] as Array[float])
+			for s_at in at:
+				if s_at > sensor_ms - 8000.0 and s_at <= sensor_ms:
+					inside.append(s_at)
+			var truth: float = 108.0
+			if inside.size() >= 3:
+				truth = float(inside.size() - 1) * 60000.0 / (inside[inside.size() - 1] - inside[0])
+			var ok: bool = c != null and absf(float(c) - truth) <= 6.0 and absf(float(c) - 108.0) <= 10.0
+			if first < 0 and ok:
+				first = clock.ticks_ms() - t0
+			if t >= 8000.0:
+				ticks += 1
+				good += 1 if ok else 0
+			frame_ms = 250.0
+		var to: float = t + frame_ms
+		clock.advance_ms(int(round(to)) - int(round(t)))
+		t = to
+	return {"first": first, "ticks": ticks, "good": good}
+
+
 func r_cadence() -> Variant:
 	return view.ring.actions.together_cadence()
 
@@ -215,8 +301,43 @@ func run_case() -> void:
 			check(live == null and still_spm != null and absf(float(still_spm) - 108.0) <= 5.0
 				and tr.senses.step_instants_since(tr.clock_ms() - 6000).is_empty(),
 				"stopped 8 s: the live cadence is gone (%s), the rhythm holds %s" % [str(live), str(still_spm)])
-			# 15 s after the last cadence read (the 10 s window outlives the stop by a few seconds)
-			_two_feet(14, false, seed)
-			check(tr.actions.together_cadence() == null, "stopped 22 s: the hold of 15 s is over (%s)" % str(tr.actions.together_cadence()))
+			# (sf4) 30 s after the last cadence read (the window outlives the stop by a few seconds)
+			_two_feet(29, false, seed)
+			check(tr.actions.together_cadence() == null, "stopped 37 s: the hold of 30 s is over (%s)" % str(tr.actions.together_cadence()))
 		Input.set_accelerometer(Vector3.ZERO)
 		view.free()
+	# (sf4) Hand-held walks with lost crests, and the r6a replay, each on a fresh ring.
+	var cases: Array = [[0.3, 11], [0.4, 12], [0.5, 13], [0.3, 14], [0.5, 15]]
+	var idx: int = 20
+	for cs: Array in cases:
+		var hr = new_ring(idx)
+		hr.senses.steps_days_path = dir.path_join("steps_days%d.json" % idx)
+		idx += 1
+		view = HexyView.new()
+		view.ring = hr
+		view.model = ScreenModel.new()
+		view.model.config = hr.config
+		view.model.ring = hr
+		var res: Dictionary = _hand_walk(30, 3.0, float(cs[0]), [36.0, 51.0], int(cs[1]))
+		check(int(res["first"]) >= 0 and int(res["first"]) <= 8000 and float(res["good"]) >= 0.9 * float(res["ticks"]),
+			"hand-held walk, %d %% of the crests lost (seed %d): right (+- 6) first at %d ms, on %d of %d ticks after 8 s" % [
+				int(float(cs[0]) * 100.0), int(cs[1]), int(res["first"]), int(res["good"]), int(res["ticks"])])
+		Input.set_accelerometer(Vector3.ZERO)
+		view.free()
+	# The r6a walk's own amplitude (the step_feed amp) and frame rate (hz), 2 s by 2 s.
+	var r6a: Array = [[4.84, 37], [2.36, 40], [1.87, 42], [1.99, 50], [1.84, 41], [1.89, 41], [2.13, 43],
+		[1.64, 51], [2.87, 33], [1.53, 39], [1.33, 51], [1.52, 36], [1.69, 39], [2.76, 43], [1.96, 30],
+		[4.79, 37], [1.23, 37]]
+	var rr = new_ring(idx)
+	rr.senses.steps_days_path = dir.path_join("steps_days%d.json" % idx)
+	view = HexyView.new()
+	view.ring = rr
+	view.model = ScreenModel.new()
+	view.model.config = rr.config
+	view.model.ring = rr
+	var rres: Dictionary = _hand_walk(34, 0.0, 0.4, [], 21, r6a)
+	check(int(rres["first"]) >= 0 and int(rres["first"]) <= 8000 and float(rres["good"]) >= 0.9 * float(rres["ticks"]),
+		"the r6a walk replayed (its amp and hz, 40 %% of crests lost): right (+- 6) first at %d ms, on %d of %d ticks after 8 s" % [
+			int(rres["first"]), int(rres["good"]), int(rres["ticks"])])
+	Input.set_accelerometer(Vector3.ZERO)
+	view.free()

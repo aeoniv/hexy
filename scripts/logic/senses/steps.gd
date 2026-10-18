@@ -15,10 +15,26 @@ extends RefCounted
 ## 9.80665 only to its calibration: a part reading 0.4 low took the crests of a
 ## hand-held walk (about 1 to 2 m/s^2) under the threshold, and the deeper
 ## troughs raised the old |peak|; no step was read at all.
-## CADENCE: steps a minute from the spacing of the steps inside the last
-## CADENCE_WINDOW_MS; absent with fewer than CADENCE_MIN_STEPS steps there,
-## when the spacings are not a regular gait (sf2: taps, knocks, a car's sway),
-## or when the last sample is older than the seam's own limit (MotionSeam.STALE_MS).
+## CADENCE (sf4): from the AUTOCORRELATION of the same filtered signal, not
+## from the spacing of the steps read. The signal is put on a fixed grid
+## (GRID_MS, 25 a second) over the last ACF_WINDOW_MS; a grid point inside a
+## frame longer than HOLE_MS is a hole and is left out of every product (a
+## long frame's straight line would itself repeat once a second). The lag of the
+## first normalized peak in ACF_MIN_LAG_MS..ACF_MAX_LAG_MS at least
+## FIRST_FRACTION of the highest is the period; while a positive peak sits
+## at half that lag (at least HALF_FRACTION of it), the half is taken: one
+## foot's stride is two steps.
+## Steps a minute = 60 / lag (the lag refined between grid points). Absent
+## when the peak is under ACF_MIN (random taps, knocks, a car's sway, a phone
+## held still), the signal's spread is under ACF_RMS_MIN, the step lag is
+## outside STEP_MIN_MS..STEP_MAX_MS, fewer than CADENCE_MIN_STEPS steps were
+## read in the last CADENCE_WINDOW_MS, more crests read than COUNT_RATIO
+## times the period allows, or the last sample is older than
+## MotionSeam.STALE_MS. Why: on a real hand-held walk (build 658) the crests
+## came and went (half read, then a third), so their spacing said 132 to 186
+## for a walk counted at 60 to 100; the signal's own repetition does not need
+## every crest. Computed at most once each ACF_EVERY_MS (about 200 x 53
+## products), never per frame.
 ##
 ## RATE: a step is read only between two samples at most MAX_GAP_MS apart. On
 ## screen the samples come once a frame (a long frame, such as the one the 1 s
@@ -64,25 +80,50 @@ const MAX_GAP_MS: int = 400
 const CADENCE_WINDOW_MS: int = 10000
 ## Fewest steps in the window for a cadence.
 const CADENCE_MIN_STEPS: int = 3
-## (sf2) A regular spacing is within this fraction of the unit (a walk's
-## steps vary by about 5 %; a long frame moves a step by up to a quarter;
-## the spread below is the finer test).
-const SINGLE_BAND: float = 0.25
-## (sf2) A spacing within this many units of twice the unit is two steps.
-const DOUBLE_BAND: float = 0.4
-## (sf2) The share of the spacings (pauses left out) that must be regular.
-const REGULAR_FRACTION: float = 0.85
-## (sf2) Fewest regular spacings for a cadence: six steps in a row (about
-## 3 s at 110 a minute); three or four taps fall in a rhythm by chance.
-const CADENCE_MIN_REGULAR: int = 5
-## (sf2) The largest spread of the regular spacings (standard deviation over
-## mean, a double counted as two halves): a walk's steps vary by 2 to 5 %
-## (6 % with the Fold's long frames; the two feet crossing the threshold at
-## different heights add a little); taps that fall in a rhythm by chance
-## vary by 10 % or more. sf3: 0.10, was 0.08.
-const MAX_SPREAD: float = 0.10
-## (sf2) The longest step of a gait, ms (50 a minute).
-const MAX_STEP_MS: int = 1200
+## (sf4) The grid the cadence's signal is put on, ms (25 a second).
+const GRID_MS: int = 40
+## (sf4) The window of the autocorrelation, ms (200 grid points).
+const ACF_WINDOW_MS: int = 8000
+## (sf4) Fewest grid points before a cadence (6 s: over 4 to
+## 5 s, random taps lined up by chance to a peak of 0.43).
+const ACF_MIN_POINTS: int = 150
+## (sf4) Fewest of them with a value (not holes).
+const ACF_MIN_VALUES: int = 100
+## (sf4) A grid point inside a frame longer than this is a hole, ms.
+const HOLE_MS: int = 100
+## (sf4) The lags searched, ms: a step (0.32 s) to a stride of the slowest
+## walk (2 x 1.2 s).
+const ACF_MIN_LAG_MS: int = 320
+const ACF_MAX_LAG_MS: int = 2400
+## (sf4) The band a step's lag must end in, ms (180 to 50 a minute).
+const STEP_MIN_MS: int = 330
+const STEP_MAX_MS: int = 1200
+## (sf4) A half lag is taken only while it stays this long or more, ms (150
+## a minute): a slow walk's push-off bump half way through the step is not
+## halved into a run.
+const HALF_MIN_MS: int = 400
+## (sf4) The smallest normalized peak for a cadence. Measured on synthetic
+## hand-held walks (two feet 3.0 / 1.2 m/s^2, 0 to 50 % of the crests at a
+## third, 7 % spread, 36 to 51 samples a second, a 250 ms frame each second):
+## the tenth percentile of the peak is 0.44; on random taps 200 to 500 ms
+## apart at 2 and 4 m/s^2 the ninetieth percentile is 0.36.
+const ACF_MIN: float = 0.4
+## (sf4) The first peak at least this fraction of the highest is the period.
+const FIRST_FRACTION: float = 0.85
+## (sf4) A half-lag peak is taken when it is at least this fraction of the
+## peak above it, and at least HALF_MIN_R.
+const HALF_FRACTION: float = 0.2
+const HALF_MIN_R: float = 0.05
+## (sf4) The smallest spread (rms) of the filtered signal for a cadence,
+## m/s^2 (a phone held still is under 0.1).
+const ACF_RMS_MIN: float = 0.2
+## (sf4) The crests read over ACF_WINDOW_MS may be at most this many times
+## the steps the period gives, plus two: a walk's crests are read at most
+## once a step (fewer when some are lost); random taps read 25 crests in
+## 10 s where the chance period said 9.
+const COUNT_RATIO: float = 1.5
+## (sf4) The autocorrelation is computed at most this often, ms.
+const ACF_EVERY_MS: int = 500
 ## Step instants are kept this long, ms (the stream the acts together read).
 const KEEP_MS: int = 60000
 
@@ -98,6 +139,14 @@ var _baseline: float = GRAVITY
 var _has_baseline: bool = false
 ## (sf2) The threshold at the last sample, m/s^2 (the proof line reads it).
 var _threshold: float = THRESHOLD_MIN
+## (sf4) The cadence's grid: values of the filtered signal, NAN for a hole,
+## oldest first; the instant of the next grid point (-1 none).
+var _grid: Array[float] = ([] as Array[float])
+var _grid_next_ms: int = -1
+## (sf4) The last autocorrelation's answer, its peak, and when it was computed.
+var _acf_ms: int = -1
+var _acf_cadence: Variant = null
+var _acf_peak: float = 0.0
 
 
 ## One sample. `acc` null (no sample) still advances the window; an
@@ -110,6 +159,7 @@ func feed(at_ms: int, acc: Variant) -> bool:
 		_last_sample_ms = at_ms
 		_filtered = 0.0
 		_up = true
+		_grid_reset(at_ms)
 		_prune(at_ms)
 		return false
 	var a: Vector3 = acc
@@ -129,8 +179,11 @@ func feed(at_ms: int, acc: Variant) -> bool:
 		# a gap: the filter starts again from this sample; no step is read across it
 		_filtered = x
 		_up = true
+		_grid_reset(at_ms)
 		return false
+	var before: float = _filtered
 	_filtered += (x - _filtered) * (float(dt) / (LOWPASS_TAU_MS + float(dt)))
+	_grid_fill(was, before, at_ms, _filtered)
 	var threshold: float = maxf(THRESHOLD_MIN, THRESHOLD_FRACTION * _peak)
 	_threshold = threshold
 	var step: bool = false
@@ -149,9 +202,124 @@ func feed(at_ms: int, acc: Variant) -> bool:
 
 
 ## (sf2) What the detector holds now, for the phone's proof line:
-## {filtered, threshold, baseline} in m/s^2.
+## {filtered, threshold, baseline} in m/s^2; (sf4) acf: the last
+## autocorrelation's peak.
 func probe() -> Dictionary:
-	return {"filtered": _filtered, "threshold": _threshold, "baseline": _baseline}
+	return {"filtered": _filtered, "threshold": _threshold, "baseline": _baseline, "acf": _acf_peak}
+
+
+## (sf4) The grid starts again after `at_ms` (a gap, no sample).
+func _grid_reset(at_ms: int) -> void:
+	_grid.clear()
+	_grid_next_ms = (at_ms / GRID_MS + 1) * GRID_MS
+
+
+## (sf4) The grid points in (from_ms, to_ms], the filtered value drawn
+## straight between the two samples; inside a frame longer than HOLE_MS a hole.
+func _grid_fill(from_ms: int, from_v: float, to_ms: int, to_v: float) -> void:
+	if _grid_next_ms < 0:
+		_grid_next_ms = (from_ms / GRID_MS + 1) * GRID_MS
+	var span: int = to_ms - from_ms
+	while _grid_next_ms <= to_ms:
+		if span > HOLE_MS:
+			_grid.append(NAN)
+		else:
+			_grid.append(from_v + (to_v - from_v) * float(_grid_next_ms - from_ms) / float(span))
+		_grid_next_ms += GRID_MS
+	var keep: int = ACF_WINDOW_MS / GRID_MS
+	if _grid.size() > keep:
+		_grid = _grid.slice(_grid.size() - keep)
+
+
+## (sf4) The autocorrelation's cadence over the grid now: {cadence, peak}
+## (cadence null when absent; see the head).
+func acf_reading() -> Dictionary:
+	var n: int = _grid.size()
+	var mean: float = 0.0
+	var count: int = 0
+	for v in _grid:
+		if not is_nan(v):
+			mean += v
+			count += 1
+	if n < ACF_MIN_POINTS or count < ACF_MIN_VALUES:
+		return {"cadence": null, "peak": 0.0}
+	mean /= float(count)
+	var x: PackedFloat32Array = PackedFloat32Array()
+	x.resize(n)
+	var ok: PackedByteArray = PackedByteArray()
+	ok.resize(n)
+	var ss: float = 0.0
+	for i in n:
+		var v: float = _grid[i]
+		ok[i] = 0 if is_nan(v) else 1
+		x[i] = 0.0 if is_nan(v) else v - mean
+		ss += x[i] * x[i]
+	if sqrt(ss / float(count)) < ACF_RMS_MIN:
+		return {"cadence": null, "peak": 0.0}
+	var k_lo: int = ACF_MIN_LAG_MS / GRID_MS - 1
+	var k_hi: int = mini(ACF_MAX_LAG_MS / GRID_MS + 1, n - 21)
+	if k_hi <= k_lo + 2:
+		return {"cadence": null, "peak": 0.0}
+	var r: PackedFloat32Array = PackedFloat32Array()
+	r.resize(k_hi + 1)
+	for k in range(k_lo, k_hi + 1):
+		var num: float = 0.0
+		var sa: float = 0.0
+		var sb: float = 0.0
+		var c: int = 0
+		for i in range(0, n - k):
+			if ok[i] == 0 or ok[i + k] == 0:
+				continue
+			var a: float = x[i]
+			var b: float = x[i + k]
+			num += a * b
+			sa += a * a
+			sb += b * b
+			c += 1
+		r[k] = num / sqrt(sa * sb) if c > 20 and sa > 0.0 and sb > 0.0 else 0.0
+	# the local peaks inside the searched lags, and the highest
+	var peaks: Array[int] = ([] as Array[int])
+	var best: int = -1
+	for k in range(k_lo + 1, k_hi):
+		if r[k] >= r[k - 1] and r[k] >= r[k + 1]:
+			peaks.append(k)
+			if best < 0 or r[k] > r[best]:
+				best = k
+	if best < 0:
+		return {"cadence": null, "peak": 0.0}
+	var peak: float = r[best]
+	# the first peak nearly as high as the highest: a pure rhythm repeats at
+	# every multiple of its period, and the highest of them may be any one
+	var cur: int = best
+	for k in peaks:
+		if r[k] >= FIRST_FRACTION * peak:
+			cur = k
+			break
+	var lag: float = _refine(r, cur)
+	# one foot's stride is two steps: a positive peak at half the lag is the step
+	while lag * 0.5 * float(GRID_MS) >= float(HALF_MIN_MS):
+		var half: int = -1
+		for k in peaks:
+			if k < cur and absf(float(k) - lag * 0.5) <= 2.0 and (half < 0 or r[k] > r[half]):
+				half = k
+		if half < 0 or r[half] < HALF_FRACTION * r[cur] or r[half] < HALF_MIN_R:
+			break
+		# the step's lag: the half of the stride's and the half peak's own, averaged
+		lag = 0.5 * (lag * 0.5 + _refine(r, half))
+		cur = half
+	var step_ms: float = lag * float(GRID_MS)
+	if peak < ACF_MIN or step_ms < float(STEP_MIN_MS) or step_ms > float(STEP_MAX_MS):
+		return {"cadence": null, "peak": peak}
+	return {"cadence": 60000.0 / step_ms, "peak": peak}
+
+
+## (sf4) The peak's lag between grid points (a parabola through three).
+static func _refine(r: PackedFloat32Array, k: int) -> float:
+	var y0: float = r[k - 1]
+	var y1: float = r[k]
+	var y2: float = r[k + 1]
+	var d: float = y0 - 2.0 * y1 + y2
+	return float(k) + (0.5 * (y0 - y2) / d if d != 0.0 else 0.0)
 
 
 func _prune(at_ms: int) -> void:
@@ -174,71 +342,23 @@ func fresh(now_ms: int) -> bool:
 	return _last_sample_ms >= 0 and now_ms - _last_sample_ms <= MotionSeam.STALE_MS
 
 
-## Steps a minute over the last CADENCE_WINDOW_MS, or null.
+## Steps a minute (sf4: the autocorrelation's, see the head), or null.
 func cadence(now_ms: int) -> Variant:
 	if not fresh(now_ms):
 		return null
-	var in_window: Array[int] = steps_since(now_ms - CADENCE_WINDOW_MS)
-	if in_window.size() < CADENCE_MIN_STEPS:
+	if steps_since(now_ms - CADENCE_WINDOW_MS).size() < CADENCE_MIN_STEPS:
 		return null
-	var span: int = in_window[in_window.size() - 1] - in_window[0]
-	if span <= 0:
-		return null
-	# (sf2) THE SPACINGS MUST BE A GAIT. The unit is the median of the short
-	# spacings (those at most 1.5 times the lower quartile). A spacing within
-	# SINGLE_BAND of the unit is one step; within DOUBLE_BAND of twice the unit
-	# it is two (one crest hidden by a long frame; never more than two); a
-	# spacing past the double band is a pause and is left out; any other is
-	# IRREGULAR. A cadence is said only with at least CADENCE_MIN_REGULAR
-	# regular spacings, at least REGULAR_FRACTION of the spacings that are not
-	# pauses regular, their spread at most MAX_SPREAD, and a unit inside a gait
-	# (REFRACTORY_MS to MAX_STEP_MS).
-	# Taps 200 to 500 ms apart at random, or three knocks, read none.
-	var gaps: Array[int] = ([] as Array[int])
-	for i in range(1, in_window.size()):
-		gaps.append(in_window[i] - in_window[i - 1])
-	var sorted: Array[int] = gaps.duplicate()
-	sorted.sort()
-	var q1: float = float(sorted[(sorted.size() - 1) / 4])
-	var short: Array[int] = ([] as Array[int])
-	for g in sorted:
-		if float(g) <= 1.5 * q1:
-			short.append(g)
-	var unit: float = float(short[short.size() / 2]) if short.size() % 2 == 1 		else (short[short.size() / 2 - 1] + short[short.size() / 2]) / 2.0
-	if unit < float(REFRACTORY_MS) or unit > float(MAX_STEP_MS):
-		return null
-	var walked: int = 0
-	var regular: int = 0
-	var irregular: int = 0
-	var regular_ms: int = 0
-	var each: Array[float] = ([] as Array[float])
-	for g in gaps:
-		var r: float = float(g) / unit
-		if absf(r - 1.0) <= SINGLE_BAND:
-			walked += 1
-			each.append(float(g))
-		elif absf(r - 2.0) <= DOUBLE_BAND:
-			walked += 2
-			each.append(float(g) / 2.0)
-		elif r > 2.0 + DOUBLE_BAND:
-			continue
-		else:
-			irregular += 1
-			continue
-		regular += 1
-		regular_ms += g
-	if regular < CADENCE_MIN_REGULAR or float(regular) < REGULAR_FRACTION * float(regular + irregular):
-		return null
-	var mean: float = 0.0
-	for e in each:
-		mean += e
-	mean /= float(each.size())
-	var vsum: float = 0.0
-	for e in each:
-		vsum += (e - mean) * (e - mean)
-	if sqrt(vsum / float(each.size())) > MAX_SPREAD * mean:
-		return null
-	return float(walked) * 60000.0 / float(regular_ms)
+	if _acf_ms < 0 or now_ms - _acf_ms >= ACF_EVERY_MS or now_ms < _acf_ms:
+		var a: Dictionary = acf_reading()
+		_acf_cadence = a["cadence"]
+		_acf_peak = float(a["peak"])
+		_acf_ms = now_ms
+		# more crests read than the period allows: not a walk (taps, about 150 a minute read against 54)
+		if _acf_cadence != null:
+			var expected: float = float(_acf_cadence) * float(ACF_WINDOW_MS) / 60000.0
+			if float(steps_since(now_ms - ACF_WINDOW_MS).size()) > COUNT_RATIO * expected + 2.0:
+				_acf_cadence = null
+	return _acf_cadence
 
 
 ## The instant of the last step within CADENCE_WINDOW_MS, or null.
