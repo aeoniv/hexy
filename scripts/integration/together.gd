@@ -32,7 +32,13 @@ const Proof = preload("res://scripts/logic/floor/proof.gd")
 ## the air's offset. While the round runs the count is not said aloud (the
 ## microphones are listening) and the beat waits; the outcome is one line:
 ##   hexy proof: chirp_sync peer=<id8> offset_ms=<f> err_ms=<f> heard=<n>
-##   hexy proof: chirp_sync failed why=<plain>    (the radio clock stays)
+##   hexy proof: chirp_sync failed [source=<road> ]why=<plain>    (the radio clock stays)
+## (ck2) and, for every round the microphone answered, before either:
+##   hexy proof: chirp_road <id8> source=<road> effects=<ns,aec,agc> volume=<v>/<max>
+##               self_snr=<f> self_peak=<f> other_snr=<f>
+## source: the microphone road the round recorded on (Chirp.kt, ChirpSource:
+## unprocessed, mic, camcorder, voice_recognition). The success line keeps its
+## shape (the phone gates read it to its end); the road is its own line.
 ##
 ## THE PERIOD of a rhythm. No source holds one: no beat detection exists in
 ## the original or the first prototype (beat.gd header, B11 slice 3 "new"), so
@@ -981,6 +987,19 @@ func pulse_rhythm() -> bool:
 	return _beat(now, cur)
 
 
+## (ck2) THE COUNTDOWN BETWEEN TICKS: the seconds left on this phone's own
+## countdown now (ActSession.countdown), or null. The view reads it every
+## frame, so a phone that joins late (r7d: the A22 joined 0.7 s before the
+## instant, between two 1 s ticks) still draws the marks it has left.
+func pulse_count() -> Variant:
+	if session == null:
+		return null
+	var now: Variant = room_now()
+	if now == null:
+		return null
+	return session.countdown(now)
+
+
 ## The end, once per act on a phone that took part to it: the rhythm's result
 ## sent, one journal entry (after the boundary check), journey corner 8.
 func _end(now: Variant, cur: Dictionary) -> void:
@@ -1205,6 +1224,12 @@ func _air_start(now: float, local: int) -> void:
 func _on_air_round(answer: Dictionary) -> void:
 	if _air.is_empty() or String(_air.get("state", "")) != "listening":
 		return
+	_air["source"] = String(answer.get("source", "")) if answer.get("source") is String else ""
+	if String(_air["source"]) != "":
+		Proof.say("chirp_road", String(_air.peer), "source=%s effects=%s volume=%s self_snr=%.1f self_peak=%.3f other_snr=%.1f" % [
+			String(_air["source"]), String(answer.get("effects", "unknown")),
+			"%d/%d" % [int(answer.get("volume", -1)), int(answer.get("volume_max", -1))] if answer.get("volume") is float or answer.get("volume") is int else "unknown",
+			float(answer.get("self_snr", 0.0)), float(answer.get("self_peak", 0.0)), float(answer.get("other_snr", 0.0))])
 	var st: Dictionary = AirRoundScript.stamps(answer, int((_air.pin as Dictionary).gap_ns))
 	if not bool(st["ok"]):
 		_air_fail(String(st["why"]))
@@ -1219,7 +1244,8 @@ func _on_air_round(answer: Dictionary) -> void:
 func _air_fail(why: String) -> void:
 	_air["state"] = "failed"
 	_air["why"] = why
-	Proof.raw("chirp_sync failed why=" + why)
+	var road: String = String(_air.get("source", "")) if not _air.is_empty() else ""
+	Proof.raw("chirp_sync failed " + ("source=%s " % road if road != "" else "") + "why=" + why)
 
 
 # -- the song: hearing, the offer, the play, the result (lane ws2) -----------------------
