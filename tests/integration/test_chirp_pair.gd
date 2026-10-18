@@ -82,7 +82,10 @@ class Stage:
 						other_ns.append(me.stamp(arr))
 			var ok: bool = other_ns.size() == 3
 			var answer: Dictionary = {"ok": ok, "why": "" if ok else "the other phone's chirp was not heard: no chirp in this window (quality 1.10, needs 1.80)",
-				"self_ns": self_ns, "other_ns": other_ns if ok else [], "precise": true, "source": "unprocessed"}
+				"self_ns": self_ns, "other_ns": other_ns if ok else [], "precise": true, "source": "unprocessed",
+				"window_ms": float(r.window), "ask_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)), "play_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)) + 0.4, "emit_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)) + 3.0,
+				"first_read_ms": 21.0, "head": 21600, "frames": 21600, "underruns": 0, "track": "static",
+				"self_at_ms": (float(r.emit_true) - float(r.frame0)), "other_at_ms": -1.0}
 			if bool(me.own_missed):
 				answer = {"ok": false, "self_ns": [], "other_ns": [], "precise": true, "source": "mic",
 					"effects": "ns=off,aec=off,agc=absent", "volume": 5, "volume_max": 15,
@@ -209,7 +212,7 @@ class Host:
 
 	func together_journal(entry: Dictionary) -> Dictionary:
 		entries.append(entry)
-		return {"ok": true}
+		return {"ok": true, "coin": {"minted": true, "why": "", "balance": entries.size()}}
 
 	func together_happened() -> void:
 		pass
@@ -342,6 +345,13 @@ func _heard_pair(dir: String) -> void:
 	check(errs.size() == 2 and float(errs.max()) <= 5.0, "both chirp_sync lines say err_ms <= 5 (%s)" % str(errs))
 	var roads: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_road") and l.contains("source=unprocessed"))
 	check(roads.size() == 2, "(ck2) both phones say the road they recorded on %s" % str(roads))
+	# (ck3) where each own train was asked for and left, in its window
+	var plays: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_play"))
+	var play_ok: bool = plays.size() == 2
+	for l: String in plays:
+		var m: RegExMatch = RegEx.create_from_string("w=([0-9]+) ask=([0-9]+) play=([0-9]+) emit=([0-9]+) r1=21 h=21600/21600 u=0 static s=([0-9]+) o=-1$").search(l)
+		play_ok = play_ok and m != null and int(m.get_string(4)) + 450 <= int(m.get_string(1)) and int(m.get_string(5)) >= int(m.get_string(2))
+	check(play_ok, "(ck3) both phones say where their own train left, inside the window %s" % str(plays))
 	check(syncs.any(func(l: String) -> bool: return l.contains("peer=" + a8)) and syncs.any(func(l: String) -> bool: return l.contains("peer=" + b8)),
 		"each phone names the other")
 	var sa: Dictionary = w.a.wire.room_time()
@@ -395,6 +405,11 @@ func _heard_pair(dir: String) -> void:
 				if r.voice == p.voice and int(said[0]) >= int(r.asked) and float(said[0]) < float(r.frame0) + float(r.window):
 					muted = false
 	check(muted, "nothing is said aloud while the microphones listen")
+	# (ck3) past the rhythm's end and both reports: exactly one coin line per phone
+	_run(w, 30000)
+	var coin_lines: Array = lines.filter(func(l: String) -> bool: return l.contains("coin_mint") or l.contains("coin_none"))
+	check(coin_lines.size() == 2 and coin_lines.all(func(l: String) -> bool: return l.contains("coin_mint") and l.contains("act=rhythm")),
+		"(ck3) one coin line on each phone after the judged rhythm %s" % str(coin_lines))
 
 
 func _denied_pair(dir: String) -> void:

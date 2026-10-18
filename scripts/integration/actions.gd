@@ -1304,17 +1304,14 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 		if bool(fed.get("ok", false)):
 			_fed_here[cid] = true
 	# (wire-a)
+	var coin: Dictionary = {"minted": false, "why": String(fed.get("reason", "the line was not fed")), "balance": 0}
 	if bool(fed.get("ok", false)):
-		_mint_feed(receipt)
+		coin = _mint_feed(receipt)
 		refresh_habits()
-	elif _is_rhythm(receipt) and not _coin_said.has(cid):
-		# (ck2) no feed, no coin: said once, with the brain's reason
-		_coin_said[cid] = true
-		ProofScript.say("coin_none", _rhythm_peer_of(receipt), "act=rhythm why=%s" % String(fed.get("reason", "the line was not fed")))
 	# (wire-a end)
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
 		_unmarked.append(cid)
-	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else fed.get("reason", ""), "completion_id": cid, "receipt": receipt.get("event_id"), "line": feed.get("line"), "need": receipt.get("need"), "act": feed.get("act"), "source": feed.get("source"), "time_ms": receipt.get("time_ms"), "fed": bool(fed.get("ok", false))}
+	return {"ok": bool(fed.get("ok", false)), "reason": "committed and fed" if bool(fed.get("ok", false)) else fed.get("reason", ""), "completion_id": cid, "receipt": receipt.get("event_id"), "line": feed.get("line"), "need": receipt.get("need"), "act": feed.get("act"), "source": feed.get("source"), "time_ms": receipt.get("time_ms"), "fed": bool(fed.get("ok", false)), "coin": coin}
 
 
 func _cfg_int(key: String, fallback: int) -> int:
@@ -2395,44 +2392,27 @@ func _ensure_wallet() -> void:
 			if bool(receipt.get("applied", false)) and receipt.get("wallet_day") is Dictionary:
 				_mint_feed(receipt)
 
-func _mint_feed(receipt: Dictionary) -> void:
+## The coin of one applied feed: {minted, why, balance}. (ck3) Every road out
+## answers with its reason, so the act that asked (together.gd, a rhythm) can
+## say exactly one coin_mint or coin_none line; nothing is printed here.
+func _mint_feed(receipt: Dictionary) -> Dictionary:
 	_ensure_wallet()
-	if wallet == null or not receipt.get("wallet_day") is Dictionary:
-		return
+	if wallet == null:
+		return {"minted": false, "why": "no wallet on this phone (no key)", "balance": 0}
+	if not receipt.get("wallet_day") is Dictionary:
+		return {"minted": false, "why": "the feed carries no local day", "balance": wallet.balance(wallet.me)}
 	var day: Dictionary = receipt.wallet_day
 	var cid: String = String(receipt.get("completion_id", ""))
 	# A repeat feed is ordinary; do not emit a refusal on every tick or replay.
 	if wallet._minted(wallet.me, int(receipt.line), int(day.day)):
 		_wallet_pending.erase(cid)
-		# (ck2) said once per rhythm: one coin a line a day, this line had today's
-		if _is_rhythm(receipt) and not _coin_said.has(cid):
-			_coin_said[cid] = true
-			ProofScript.say("coin_none", _rhythm_peer_of(receipt), "act=rhythm why=already fed today (line %d)" % int(receipt.line))
-	elif bool(wallet.mint(receipt, day).get("ok", false)):
+		return {"minted": false, "why": "already fed today (line %d)" % int(receipt.line), "balance": wallet.balance(wallet.me)}
+	var got: Dictionary = wallet.mint(receipt, day)
+	if bool(got.get("ok", false)):
 		_wallet_pending.erase(cid)
-		if _is_rhythm(receipt):
-			ProofScript.say("coin_mint", _rhythm_peer_of(receipt), "act=rhythm balance=%d" % wallet.balance(wallet.me))
-	else:
-		_wallet_pending[cid] = receipt.duplicate(true)
-
-
-## (ck2) Rhythm completions said once each (coin_none).
-var _coin_said: Dictionary = {}
-
-
-## Whether `receipt` is a rhythm's feed.
-static func _is_rhythm(receipt: Dictionary) -> bool:
-	return String(receipt.get("act", "")) == "together rhythm" or String((receipt.get("feed", {}) as Dictionary).get("act", "")) == "together rhythm"
-
-
-## The other phone of a rhythm's roster ("" none).
-func _rhythm_peer_of(receipt: Dictionary) -> String:
-	var evidence: Dictionary = receipt.get("evidence", {}) if receipt.get("evidence") is Dictionary else {}
-	var peers: Array = evidence.get("roster", []) if evidence.get("roster") is Array else []
-	for id: Variant in peers:
-		if wallet == null or String(id) != wallet.me:
-			return String(id)
-	return ""
+		return {"minted": true, "why": "", "balance": wallet.balance(wallet.me)}
+	_wallet_pending[cid] = receipt.duplicate(true)
+	return {"minted": false, "why": String(got.get("reason", "the wallet refused the coin")), "balance": wallet.balance(wallet.me)}
 
 func _wire_exchanges() -> void:
 	_ensure_wallet()

@@ -8,6 +8,7 @@ const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
 const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
 const SafeWrite = preload("res://scripts/logic/journal/safe_write.gd")
+const Proof = preload("res://scripts/logic/floor/proof.gd")
 
 class Air:
 	extends RefCounted
@@ -81,9 +82,11 @@ class Host:
 		reports.append(entry.duplicate(true))
 		if not SafeWrite.write_json(journal_path, reports):
 			return {"ok": false}
+		var coin: Dictionary = {"minted": false, "why": "fed nothing", "balance": wallet.balance(wallet.me)}
 		if bool(entry.get("feeds", false)):
-			wallet.mint(entry, {"frame": "local_day", "day": 20261015})
-		return {"ok": true}
+			var got: Dictionary = wallet.mint(entry, {"frame": "local_day", "day": 20261015})
+			coin = {"minted": bool(got.get("ok", false)), "why": String(got.get("reason", "")), "balance": wallet.balance(wallet.me)}
+		return {"ok": true, "coin": coin}
 
 	func together_happened() -> void:
 		happened += 1
@@ -195,6 +198,10 @@ func _initialize() -> void:
 	air.flush()
 	for phone: Dictionary in phones:
 		phone.hold.tick(int(phone.mesh.now))
+	# (ck3) every judged rhythm ends with exactly one coin line on each phone
+	var coins: Array = Proof.tail.filter(func(l: String) -> bool: return l.contains("coin_mint") or l.contains("coin_none"))
+	check(coins.size() == 2 and coins.all(func(l: String) -> bool: return l.contains("coin_mint") and l.contains("act=rhythm balance=1")),
+		"one coin_mint line on each phone %s" % str(coins))
 	for phone: Dictionary in phones:
 		check(phone.host.reports.size() == 1, "one report on each phone")
 		if phone.host.reports.is_empty():
@@ -208,6 +215,8 @@ func _initialize() -> void:
 		phone.hold.tick(int(phone.mesh.now))
 		check(phone.host.reports.size() == 1 and phone.host.wallet.balance(phone.host.wallet.me) == 1,
 			"repeat ticks neither report nor mint again")
+		check(Proof.tail.filter(func(l: String) -> bool: return l.contains("coin_mint") or l.contains("coin_none")).size() == 2,
+			"repeat ticks say no second coin line")
 		phone.hold.close()
 		var reopened := Host.new(phone.mesh.key, test_user.path_join("p%d" % phones.find(phone)))
 		check(reopened.reports.size() == 1 and reopened.wallet.balance(reopened.wallet.me) == 1,
