@@ -1307,6 +1307,10 @@ func _apply(receipt: Dictionary, now_ms: int) -> Dictionary:
 	if bool(fed.get("ok", false)):
 		_mint_feed(receipt)
 		refresh_habits()
+	elif _is_rhythm(receipt) and not _coin_said.has(cid):
+		# (ck2) no feed, no coin: said once, with the brain's reason
+		_coin_said[cid] = true
+		ProofScript.say("coin_none", _rhythm_peer_of(receipt), "act=rhythm why=%s" % String(fed.get("reason", "the line was not fed")))
 	# (wire-a end)
 	if bool(fed.get("ok", false)) and not r.journal.mark_applied(cid, now_ms) and not _unmarked.has(cid):
 		_unmarked.append(cid)
@@ -2400,19 +2404,35 @@ func _mint_feed(receipt: Dictionary) -> void:
 	# A repeat feed is ordinary; do not emit a refusal on every tick or replay.
 	if wallet._minted(wallet.me, int(receipt.line), int(day.day)):
 		_wallet_pending.erase(cid)
+		# (ck2) said once per rhythm: one coin a line a day, this line had today's
+		if _is_rhythm(receipt) and not _coin_said.has(cid):
+			_coin_said[cid] = true
+			ProofScript.say("coin_none", _rhythm_peer_of(receipt), "act=rhythm why=already fed today (line %d)" % int(receipt.line))
 	elif bool(wallet.mint(receipt, day).get("ok", false)):
 		_wallet_pending.erase(cid)
-		if String(receipt.get("act", "")) == "together rhythm" or String((receipt.get("feed", {}) as Dictionary).get("act", "")) == "together rhythm":
-			var evidence: Dictionary = receipt.get("evidence", {}) if receipt.get("evidence") is Dictionary else {}
-			var peers: Array = evidence.get("roster", []) if evidence.get("roster") is Array else []
-			var peer: String = ""
-			for id: Variant in peers:
-				if String(id) != wallet.me:
-					peer = String(id)
-					break
-			ProofScript.say("coin_mint", peer, "act=rhythm balance=%d" % wallet.balance(wallet.me))
+		if _is_rhythm(receipt):
+			ProofScript.say("coin_mint", _rhythm_peer_of(receipt), "act=rhythm balance=%d" % wallet.balance(wallet.me))
 	else:
 		_wallet_pending[cid] = receipt.duplicate(true)
+
+
+## (ck2) Rhythm completions said once each (coin_none).
+var _coin_said: Dictionary = {}
+
+
+## Whether `receipt` is a rhythm's feed.
+static func _is_rhythm(receipt: Dictionary) -> bool:
+	return String(receipt.get("act", "")) == "together rhythm" or String((receipt.get("feed", {}) as Dictionary).get("act", "")) == "together rhythm"
+
+
+## The other phone of a rhythm's roster ("" none).
+func _rhythm_peer_of(receipt: Dictionary) -> String:
+	var evidence: Dictionary = receipt.get("evidence", {}) if receipt.get("evidence") is Dictionary else {}
+	var peers: Array = evidence.get("roster", []) if evidence.get("roster") is Array else []
+	for id: Variant in peers:
+		if wallet == null or String(id) != wallet.me:
+			return String(id)
+	return ""
 
 func _wire_exchanges() -> void:
 	_ensure_wallet()

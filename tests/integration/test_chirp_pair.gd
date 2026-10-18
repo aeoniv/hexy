@@ -15,6 +15,10 @@ extends SceneTree
 ##   denied     a phone without the microphone permission says so; the other
 ##              says the chirp was not heard; both keep the radio clock and
 ##              buzz best effort with the real bound said
+##   quiet      (ck2) a phone whose own sweep was not heard on its road (the
+##              r7d case) says why with the road (source=mic), the media
+##              volume's words and a dot in its numbers; the round that was
+##              heard carries its road too
 
 const Together = preload("res://scripts/integration/together.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
@@ -79,6 +83,11 @@ class Stage:
 			var ok: bool = other_ns.size() == 3
 			var answer: Dictionary = {"ok": ok, "why": "" if ok else "the other phone's chirp was not heard: no chirp in this window (quality 1.10, needs 1.80)",
 				"self_ns": self_ns, "other_ns": other_ns if ok else [], "precise": true, "source": "unprocessed"}
+			if bool(me.own_missed):
+				answer = {"ok": false, "self_ns": [], "other_ns": [], "precise": true, "source": "mic",
+					"effects": "ns=off,aec=off,agc=absent", "volume": 5, "volume_max": 15,
+					"self_snr": 2.1, "self_peak": 0.014, "other_snr": 0.0,
+					"why": "the media volume is 5 of 15: turn it up to half or more; this phone did not hear its own chirp: no chirp in this window (peak 0.014, 2.1 times its floor, needs 6.0)"}
 			me.emit_signal("chirp_round_done", JSON.stringify(answer))
 
 
@@ -165,6 +174,8 @@ class FakeVoice:
 	var mic_ms: float = 0.0
 	var cap_ms: float = 0.0
 	var calls: int = 0
+	## (ck2) This phone's own train is not heard (Chirp.kt's answer for it).
+	var own_missed: bool = false
 
 	func plugin_version() -> String:
 		return version
@@ -219,6 +230,7 @@ func _initialize() -> void:
 	var dir: String = Keys.isolate("chirp_pair")
 	_heard_pair(dir)
 	_denied_pair(dir)
+	_quiet_pair(dir)
 	Keys.release(dir)
 	quit(1 if bad else 0)
 
@@ -328,6 +340,8 @@ func _heard_pair(dir: String) -> void:
 		if m != null:
 			errs.append(float(m.get_string(3)))
 	check(errs.size() == 2 and float(errs.max()) <= 5.0, "both chirp_sync lines say err_ms <= 5 (%s)" % str(errs))
+	var roads: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_road") and l.contains("source=unprocessed"))
+	check(roads.size() == 2, "(ck2) both phones say the road they recorded on %s" % str(roads))
 	check(syncs.any(func(l: String) -> bool: return l.contains("peer=" + a8)) and syncs.any(func(l: String) -> bool: return l.contains("peer=" + b8)),
 		"each phone names the other")
 	var sa: Dictionary = w.a.wire.room_time()
@@ -391,7 +405,7 @@ func _denied_pair(dir: String) -> void:
 	_run(w, 30000)
 	_start_rhythm(w)
 	_run(w, 30000)
-	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed why="))
+	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed "))
 	check(fails.any(func(l: String) -> bool: return l.ends_with("why=the microphone permission is not granted")),
 		"the phone without the permission says so %s" % str(fails))
 	check(fails.any(func(l: String) -> bool: return l.contains("why=the other phone's chirp was not heard")),
@@ -409,3 +423,38 @@ func _denied_pair(dir: String) -> void:
 				said = true
 	check(said, "the real bound is said in the act's lines")
 	check((w.a.buzz as Array).size() > 0 and (w.b.buzz as Array).size() > 0, "both phones still buzz")
+
+
+## (ck2) The r7d case: one phone's own sweep is not heard on its road.
+func _quiet_pair(dir: String) -> void:
+	lines.clear()
+	times.clear()
+	var w: Dictionary = _phones(dir, 2, 3, "quiet")
+	w.a.voice.own_missed = true
+	_run(w, 30000)
+	_start_rhythm(w)
+	# (ck2) the joiner's countdown between ticks: a mark at once, then each one left down to 1
+	var marks: Array = []
+	for i in 2000:
+		_run(w, STEP_MS)
+		var c: Variant = w.b.hold.pulse_count()
+		if c is int and (marks.is_empty() or int(marks[marks.size() - 1]) != int(c)):
+			marks.append(int(c))
+		if i == 0:
+			check(c is int, "the joiner reads its countdown at once, between ticks (%s)" % str(c))
+	var steady: bool = not marks.is_empty() and int(marks[marks.size() - 1]) == 1
+	for k in range(1, marks.size()):
+		steady = steady and int(marks[k]) == int(marks[k - 1]) - 1
+	check(steady, "the joiner's marks run down to 1, none skipped %s" % str(marks))
+	_run(w, 30000)
+	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed "))
+	var own: Array = fails.filter(func(l: String) -> bool: return l.contains("chirp_sync failed source=mic why=the media volume is 5 of 15: turn it up to half or more; this phone did not hear"))
+	check(own.size() == 1, "the quiet phone says its road, the volume first, then why %s" % str(fails))
+	var road: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_road") and l.contains("source=mic"))
+	check(road.size() == 1 and String(road[0]).contains("effects=ns=off,aec=off,agc=absent") and String(road[0]).contains("volume=5/15")
+		and String(road[0]).contains("self_peak=0.014") and not RegEx.create_from_string("[0-9],[0-9]").search(String(road[0])),
+		"its road line: the effects, the volume and its numbers with a dot %s" % str(road))
+	check(fails.any(func(l: String) -> bool: return l.contains("why=the other phone's chirp stamps never came back")),
+		"the other phone says the stamps never came back %s" % str(fails))
+	check(not lines.any(func(l: String) -> bool: return l.contains("chirp_sync peer=")), "no phone claims a chirp clock")
+	check(String(w.a.wire.room_time().source) == "radio" and bool(w.a.wire.room_time().ready), "the radio clock stays, ready")

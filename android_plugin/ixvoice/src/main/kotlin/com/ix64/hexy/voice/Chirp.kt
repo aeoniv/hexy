@@ -8,6 +8,10 @@ import android.media.AudioRecord
 import android.media.AudioTimestamp
 import android.media.AudioTrack
 import android.media.MediaRecorder
+import android.media.audiofx.AcousticEchoCanceler
+import android.media.audiofx.AudioEffect
+import android.media.audiofx.AutomaticGainControl
+import android.media.audiofx.NoiseSuppressor
 import android.os.Build
 import android.util.Log
 import kotlin.math.PI
@@ -685,13 +689,30 @@ internal class Chirp(
 				emit("chirp_round_done", arrayOf(roundRefusal("this phone cannot record 48 kHz mono")))
 				return
 			}
-			val source = chooseSource()
-			rec = AudioRecord(source, RATE, AudioFormat.CHANNEL_IN_MONO,
-				AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, REF_SAMPLES * 2))
-			if (rec.state != AudioRecord.STATE_INITIALIZED) {
+			// (ck2) THE ROAD: the first of this round's roads that opens
+			// (ChirpSource: why this order, and the step after a round that did
+			// not hear its own train).
+			val order = ChirpSource.order(unprocessedSupported())
+			var source = -1
+			for (s in ChirpSource.from(order, roundSourceAt)) {
+				val r = try {
+					AudioRecord(s, RATE, AudioFormat.CHANNEL_IN_MONO,
+						AudioFormat.ENCODING_PCM_16BIT, maxOf(minBuf * 2, REF_SAMPLES * 2))
+				} catch (t: Throwable) {
+					Log.w(TAG, "round source ${ChirpSource.name(s)}", t); null
+				}
+				if (r != null && r.state == AudioRecord.STATE_INITIALIZED) {
+					rec = r; source = s; break
+				}
+				try { r?.release() } catch (_: Throwable) {}
+			}
+			if (rec == null) {
 				emit("chirp_round_done", arrayOf(roundRefusal("the microphone would not open (permission or busy)")))
 				return
 			}
+			if (source != MediaRecorder.AudioSource.UNPROCESSED) degraded(NO_UNPROCESSED)
+			effectsSaid = quietEffects(rec.audioSessionId, effects)
+			Log.i(TAG, "round source=${ChirpSource.name(source)} effects=$effectsSaid")
 			record = rec
 			rec.startRecording()
 			val pcm = ByteArray(totalFrames * 2)
@@ -753,28 +774,102 @@ internal class Chirp(
 			val otherNs = org.json.JSONArray()
 			if (own.ok) for (p in own.positions) selfNs.put(ns(p))
 			if (other.ok) for (p in other.positions) otherNs.put(ns(p))
+			// (ck2) The media volume, read now: a quiet stream is named as the reason.
+			val vol = mediaVolume()
+			val volumeWhy = ChirpSource.volumeWhy(vol.first, vol.second)
+			// The volume's words first: a proof line keeps 120 characters, and
+			// the act a person can take must survive the cut.
 			val why = when {
-				!own.ok -> "this phone did not hear its own chirp: " + own.why
+				!own.ok -> (if (volumeWhy != "") "$volumeWhy; " else "") +
+					"this phone did not hear its own chirp: " + own.why
 				!other.ok -> "the other phone's chirp was not heard: " + other.why
 				!precise -> "this microphone gives no audio timestamp"
 				else -> ""
 			}
+			val nextAt = ChirpSource.next(order, source, own.ok)
+			if (nextAt != order.indexOf(source)) {
+				Log.i(TAG, "own train not heard on ${ChirpSource.name(source)}: the next round starts on ${ChirpSource.name(order[nextAt])}")
+			}
+			roundSourceAt = nextAt
 			out.put("ok", why == "").put("why", why)
 				.put("self_ns", selfNs).put("other_ns", otherNs)
 				.put("self_q", own.quality).put("other_q", other.quality)
+				.put("self_snr", own.snr).put("other_snr", other.snr)
+				.put("self_peak", own.peak).put("other_peak", other.peak)
 				.put("rms", own.rms).put("precise", precise).put("rate_ppm", ppm)
 				.put("emit_ns", emitted[0])
-				.put("source", if (source == MediaRecorder.AudioSource.UNPROCESSED) "unprocessed" else "voice_recognition")
+				.put("source", ChirpSource.name(source))
+				.put("effects", effectsSaid)
+				.put("volume", vol.first).put("volume_max", vol.second)
 			emit("chirp_round_done", arrayOf(out.toString()))
 		} catch (t: Throwable) {
 			Log.e(TAG, "round", t)
 			emit("chirp_round_done", arrayOf(roundRefusal("the round failed (${t.javaClass.simpleName})")))
 		} finally {
 			try { rec?.stop() } catch (_: Throwable) {}
+			releaseEffects(effects)
 			try { rec?.release() } catch (_: Throwable) {}
 			record = null
 			recorder = null
 		}
+	}
+
+	/** (ck2) Where the next pair round's roads start (ChirpSource.next). */
+	@Volatile private var roundSourceAt = 0
+	/** (ck2) The effects this round switched off, held to release them. */
+	private val effects = ArrayList<AudioEffect>()
+	/** (ck2) What [quietEffects] said for this round ("ns=off,aec=absent,agc=off"). */
+	@Volatile private var effectsSaid = ""
+
+	/** Whether the platform says it really has an UNPROCESSED source. */
+	private fun unprocessedSupported(): Boolean = try {
+		val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+		"true".equals(am?.getProperty(AudioManager.PROPERTY_SUPPORT_AUDIO_SOURCE_UNPROCESSED), ignoreCase = true)
+	} catch (t: Throwable) {
+		Log.w(TAG, "unprocessed query", t); false
+	}
+
+	/**
+	 * (ck2) THE EFFECTS THIS APP CAN SEE, OFF on the record session: noise
+	 * suppression, echo cancelling and gain control would each take the
+	 * phone's own sweep for something to remove or level. Each is "absent"
+	 * (the platform has none), "off" (created and disabled), "on" (it would not
+	 * turn off) or "failed". A vendor's effects below the HAL are out of reach:
+	 * that is what the road order is for.
+	 */
+	private fun quietEffects(session: Int, held: MutableList<AudioEffect>): String {
+		fun one(tag: String, available: () -> Boolean, create: () -> AudioEffect?): String = try {
+			if (!available()) "$tag=absent" else {
+				val e = create()
+				if (e == null) "$tag=failed" else {
+					held.add(e)
+					e.enabled = false
+					if (e.enabled) "$tag=on" else "$tag=off"
+				}
+			}
+		} catch (t: Throwable) {
+			Log.w(TAG, "effect $tag", t); "$tag=failed"
+		}
+		return listOf(
+			one("ns", { NoiseSuppressor.isAvailable() }, { NoiseSuppressor.create(session) }),
+			one("aec", { AcousticEchoCanceler.isAvailable() }, { AcousticEchoCanceler.create(session) }),
+			one("agc", { AutomaticGainControl.isAvailable() }, { AutomaticGainControl.create(session) })
+		).joinToString(",")
+	}
+
+	private fun releaseEffects(held: MutableList<AudioEffect>) {
+		for (e in held) try { e.release() } catch (_: Throwable) {}
+		held.clear()
+	}
+
+	/** (ck2) The media stream's volume and its steps (STREAM_MUSIC, the stream
+	 * USAGE_MEDIA plays on); (-1, -1) unknown. */
+	private fun mediaVolume(): Pair<Int, Int> = try {
+		val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+		if (am == null) Pair(-1, -1)
+		else Pair(am.getStreamVolume(AudioManager.STREAM_MUSIC), am.getStreamMaxVolume(AudioManager.STREAM_MUSIC))
+	} catch (t: Throwable) {
+		Log.w(TAG, "volume", t); Pair(-1, -1)
 	}
 
 	/** The train, out loud, at the monotonic instant `atNs`. Same speaker road

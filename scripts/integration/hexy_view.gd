@@ -578,6 +578,12 @@ func _process(_delta: float) -> void:
 				(together_view as Dictionary)["buzz"] = true
 				if int(model.state) == 6:
 					screen.call("refresh", ring.clock_ms())
+			# (ck2) the countdown's marks between ticks: a late joiner draws the ones left
+			var count: Variant = ring.together.pulse_count()
+			if count != (together_view as Dictionary).get("count"):
+				(together_view as Dictionary)["count"] = count
+				if int(model.state) == 6:
+					screen.call("refresh", ring.clock_ms())
 		elif together_view is Dictionary and (together_view as Dictionary).get("kind") == Spine.DOOR_SONG:
 			var before: String = str((together_view as Dictionary).get("song_state", "")) if (together_view as Dictionary).get("song_state") is String else ""
 			var after: String = ring.together.pulse_song()

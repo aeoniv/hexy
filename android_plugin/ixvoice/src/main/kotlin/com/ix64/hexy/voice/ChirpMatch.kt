@@ -6,6 +6,7 @@ import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
+import java.util.Locale
 
 /**
  * THE MATCHED FILTER — lane ck1, the pair clock out of air.
@@ -72,10 +73,35 @@ internal object ChirpMatch {
 	/** The runner-up is looked for this far outside the train (5 ms). */
 	const val GUARD_SAMPLES = 240
 	/** Same thresholds as the first prototype's correlator (chirp_clock.gd
-	 * QUALITY_MIN, SILENCE_RMS, PEAK_MIN), with the same field reasons. */
+	 * QUALITY_MIN, SILENCE_RMS), with the same field reasons. */
 	const val QUALITY_MIN = 1.8
 	const val SILENCE_RMS = 0.0004
-	const val PEAK_MIN = 0.05
+	/**
+	 * (ck2) THE TRAIN OVER ITS OWN NOISE FLOOR, not an absolute peak. The
+	 * envelope is normalized by the window's whole energy, so its value is how
+	 * much of the window's sound has the sweep's shape: room noise below 2 kHz
+	 * (a voice, traffic, handling) fills the window without matching, and a
+	 * clean but quiet sweep then reads 0.014 (the A22 in r7d, against the old
+	 * absolute 0.05). The floor is the MEDIAN train score over every lag of
+	 * the window, the level noise alone gives at this window. Measured
+	 * (numpy port of this filter, 6 s windows, 30 seeds each): noise alone,
+	 * white / pink / brown, never above 2.8 / 3.3 / 4.1 times its floor (and
+	 * quality never above 1.4); a sweep 0.1 of the noise's rms in brown noise
+	 * reads 12 to 22 times its floor, quality 3.8 to 6.8, with an absolute
+	 * peak of 0.03 to 0.05 that the old rule refused. 6.0 sits over every
+	 * noise-only window; QUALITY_MIN still applies.
+	 */
+	const val SNR_MIN = 6.0
+	/** (ck2) The absolute floor kept only against a digitally silent window
+	 * (a muted path hands back dither): a twentieth of the old 0.05. */
+	const val PEAK_ABS_MIN = 0.0025
+	/** (ck2) THE SHAPE, said twice: at the found train the opposite sweep's
+	 * score must be at most 1 / SHAPE_RATIO of this one's. A rising and a
+	 * falling sweep correlate at about 0.07, so the right shape wins by about
+	 * 14; the other phone's loud train under a quiet own one (or no own one)
+	 * loses by the same, where the floor rule alone took it (numpy: a loud
+	 * falling train in brown noise read 44 times the rising one's floor). */
+	const val SHAPE_RATIO = 2.0
 	const val FIRST_LOOKBACK_MS = 15
 	const val FIRST_FRACTION = 0.5
 
@@ -117,11 +143,13 @@ internal object ChirpMatch {
 		val quality: Double,
 		val peak: Double,
 		val rms: Double,
-		val why: String
+		val why: String,
+		/** (ck2) The train's score over the window's median score (the floor). */
+		val snr: Double = 0.0
 	)
 
-	private fun refuse(why: String, rms: Double = 0.0, quality: Double = 0.0, peak: Double = 0.0) =
-		Found(false, DoubleArray(0), quality, peak, rms, why)
+	private fun refuse(why: String, rms: Double = 0.0, quality: Double = 0.0, peak: Double = 0.0, snr: Double = 0.0) =
+		Found(false, DoubleArray(0), quality, peak, rms, why, snr)
 
 	/** PCM16 little-endian bytes to floats in -1..1. */
 	fun fromPcm16(pcm: ByteArray, frames: Int = pcm.size / 2): FloatArray {
@@ -151,7 +179,7 @@ internal object ChirpMatch {
 		for (v in x) sum += v.toDouble() * v
 		val level = sqrt(sum / x.size)
 		if (level < SILENCE_RMS) {
-			return refuse("the window is silent (rms %.4f): the microphone delivered nothing".format(level), level)
+			return refuse(fmt("the window is silent (rms %.4f): the microphone delivered nothing", level), level)
 		}
 
 		// ── coarse: the envelope at RATE/DECIMATION, then the train's sum ──
@@ -184,11 +212,33 @@ internal object ChirpMatch {
 		}
 		val top = score[best]
 		val quality = if (runner <= 1e-12) 999.0 else top / runner
-		if (top / count < PEAK_MIN) {
-			return refuse("no chirp in this window (peak %.3f, needs %.2f)".format(top / count, PEAK_MIN), level, quality, top / count)
+		val floor = median(score)
+		val snr = if (floor <= 1e-12) 999.0 else top / floor
+		if (top / count < PEAK_ABS_MIN || snr < SNR_MIN) {
+			return refuse(fmt("no chirp in this window (peak %.3f, %.1f times its floor, needs %.1f)", top / count, snr, SNR_MIN),
+				level, quality, top / count, snr)
 		}
 		if (quality < QUALITY_MIN) {
-			return refuse("no chirp in this window (quality %.2f, needs %.2f)".format(quality, QUALITY_MIN), level, quality, top / count)
+			return refuse(fmt("no chirp in this window (quality %.2f, needs %.2f)", quality, QUALITY_MIN), level, quality, top / count, snr)
+		}
+		// THE SHAPE: the opposite sweep's best train within one sweep of this
+		// one (a rising template meets a falling sweep off its start, so the
+		// opposite is looked for around the place, not only at it).
+		val oI = decimate(sweep(!up, false))
+		val oQ = decimate(sweep(!up, true))
+		val reach = m / DECIMATION
+		val oLo = maxOf(0, first - reach)
+		val oCurve = envelope(dx, oI, oQ, oLo, minOf(dx.size - oI.size, first + reach + span))
+		var opposite = 0.0
+		for (l in 0..(2 * reach)) {
+			if (l + span >= oCurve.size) break
+			var s = 0.0
+			for (j in 0 until count) s += oCurve[l + j * gD]
+			if (s > opposite) opposite = s
+		}
+		if (opposite * SHAPE_RATIO > score[first]) {
+			return refuse(fmt("no chirp of this shape in this window (the other sweep matches %.1f times better)", opposite / maxOf(score[first], 1e-12)),
+				level, quality, top / count, snr)
 		}
 
 		// ── fine: each sweep at full rate, around its coarse place ──
@@ -206,13 +256,25 @@ internal object ChirpMatch {
 			if ((p == 0 && lo > 0) || (p == fine.size - 1 && hi < x.size - m)) {
 				return refuse("the refined peak is pinned to the edge of its search", level, quality)
 			}
-			if (fine[p] < PEAK_MIN) {
-				return refuse("chirp %d is too weak (peak %.3f)".format(j + 1, fine[p]), level, quality)
+			if (fine[p] < PEAK_ABS_MIN) {
+				return refuse(fmt("chirp %d is too weak (peak %.4f)", j + 1, fine[p]), level, quality)
 			}
 			peakSum += fine[p]
 			positions[j] = lo + p + parabola(fine, p)
 		}
-		return Found(true, positions, quality, peakSum / count, level, "")
+		return Found(true, positions, quality, peakSum / count, level, "", snr)
+	}
+
+	/** (ck2) Numbers in a reason, the same on every phone: "0.014", never
+	 * "0,014" (the A22's locale wrote a comma into the r7d log). */
+	fun fmt(pattern: String, vararg args: Any): String = String.format(Locale.ROOT, pattern, *args)
+
+	/** The median of `v` (a copy is sorted). */
+	private fun median(v: DoubleArray): Double {
+		if (v.isEmpty()) return 0.0
+		val c = v.copyOf()
+		c.sort()
+		return if (c.size % 2 == 1) c[c.size / 2] else 0.5 * (c[c.size / 2 - 1] + c[c.size / 2])
 	}
 
 	/** The earliest hump within `lookback` before `best` that reaches
