@@ -20,6 +20,8 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##                        no code; the draft stays (retry or discard) on any
 ##                        refusal (C12: a failed save stays unsaved)
 ##   discard              the draft is dropped, nothing kept
+## (gd2) AUTO CAPTURE: start(.., auto) catches the examples by itself (see
+## "auto capture" below); EXAMPLES_NEEDED of them make the one step a save keeps.
 ## A sense that missed a row while recording is dropped from the skill; if
 ## none is left on every row the save is refused.
 ##
@@ -52,6 +54,15 @@ var skills = SkillsScript.new()
 
 var _draft: Dictionary = {}
 var _teach: Dictionary = {}
+## (gd2) The examples caught since the shell last asked (take_caught): {n, len_ms, input}.
+var _caught: Array = []
+
+
+## (gd2) The examples caught since the last call, for the shell's proof lines.
+func take_caught() -> Array:
+	var out: Array = _caught
+	_caught = []
+	return out
 
 
 # -- helpers --------------------------------------------------------------------
@@ -95,7 +106,7 @@ static func vector_of(row: Dictionary, senses: Array) -> PackedFloat32Array:
 
 # -- learn ----------------------------------------------------------------------
 
-func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms: int) -> Dictionary:
+func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms: int, auto: bool = false, input: String = "") -> Dictionary:
 	if not _draft.is_empty():
 		return {"ok": false, "reason": "a recording is already open: finish, save or discard it first"}
 	if need != "" and need_line(need) <= 0:
@@ -111,12 +122,185 @@ func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms:
 		return {"ok": false, "reason": String(av.reason)}
 	_draft = {"state": "recording", "need": (need if need != "" else null), "line": maxi(0, need_line(need)), "senses": senses,
 		"rows": [], "steps": [], "seg_from": 0, "elapsed_ms": 0, "seg_ms": now_ms}
+	if auto:
+		_draft.merge({"auto": true, "input": input, "gate": GATE_WAITING, "level": 0.0, "floor": NAN, "ring": [],
+			"examples": [], "t0": -1, "rest_ms": 0, "last_t": -1, "since_ms": now_ms})
+		return {"ok": true, "reason": "catching %s: do it %d times" % [input if input != "" else ", ".join(PackedStringArray(senses)), EXAMPLES_NEEDED]}
 	return {"ok": true, "reason": "recording (%s)" % ", ".join(PackedStringArray(senses))}
+
+
+# -- (gd2) auto capture -----------------------------------------------------------
+## THE ORIGINAL'S MOTION-GATED, VARIABLE-LENGTH WINDOWS (hexy skill_studio_panel.gd
+## _segment, sensor_rig.gd activity, motion_source.gd / mic_source.gd levels), ported
+## onto the live rows (16 Hz). An example starts when the sense's activity crosses
+## ONSET_LEVEL (its window reaching PRE_ROLL_MS before the crossing: the gesture had
+## begun) and ends once the activity stayed under REST_LEVEL for REST_HOLD_MS, or at
+## MAX_SPAN_MS; its span is clamped to MIN_SPAN_MS..MAX_SPAN_MS (the rows of that span
+## up to the end, as the original cut its window). The span goes onto the skill window
+## grid (SkillsScript.SAMPLES rows at 16 Hz): a span the grid holds whole keeps its
+## native rate (the last SAMPLES rows up to the end: the gesture and the rows about
+## it; the Teach matcher scores raw 2 s windows, so a stretched short gesture would
+## not match its own replay); a longer one is resampled onto it (linear, per channel).
+## Activity: body = max(| |accel| - g | / 20, |gyro| / 3) with a peak-hold decay;
+## sound = the level above a slow noise floor x 4, peak-held. The original's decay
+## (0.92) and floor step (0.02) are per 60 Hz frame; per 16 Hz row the same time
+## constants are 0.92^(60/16) and 1 - 0.98^(60/16).
+## EXAMPLES_NEEDED examples close the catching; a save teaches them as ONE step.
+const ONSET_LEVEL: float = 0.12
+const REST_LEVEL: float = 0.06
+const REST_HOLD_MS: int = 500
+const PRE_ROLL_MS: int = 250
+const MIN_SPAN_MS: int = 1000
+const MAX_SPAN_MS: int = 8000
+const KEEP_MS: int = MAX_SPAN_MS + PRE_ROLL_MS + 1000
+const EXAMPLES_NEEDED: int = 3
+const GRAVITY: float = 9.80665
+const LEVEL_SCALE: float = 20.0
+const GYRO_SCALE: float = 3.0
+const MIC_GAIN: float = 4.0
+const FRAME_PER_ROW: float = 60.0 / 16.0
+## The points an example's activity trace is drawn with.
+const TRACE_POINTS: int = 16
+const GATE_WAITING: String = "waiting"
+const GATE_MOVING: String = "moving"
+const GATE_FULL: String = "full"
+
+
+static func decay_per_row() -> float:
+	return pow(0.92, FRAME_PER_ROW)
+
+
+static func floor_step_per_row() -> float:
+	return 1.0 - pow(0.98, FRAME_PER_ROW)
+
+
+## The activity of one row for `senses` (0..1), given the last activity and the
+## sound floor (NAN before the first sound row). {level, floor}.
+static func activity_of(row: Dictionary, senses: Array, last: float, sound_floor: float) -> Dictionary:
+	var step: float = 0.0
+	var fl: float = sound_floor
+	if senses.has("body") and row.get("motion") is Array and (row["motion"] as Array).size() == 6:
+		var m: Array = row["motion"]
+		var accel: Vector3 = Vector3(float(m[0]), float(m[1]), float(m[2]))
+		var gyro: Vector3 = Vector3(float(m[3]), float(m[4]), float(m[5]))
+		step = maxf(step, maxf(absf(accel.length() - GRAVITY) / LEVEL_SCALE, gyro.length() / GYRO_SCALE))
+	if senses.has("sound") and row.get("sound") != null:
+		var now: float = float(row["sound"])
+		fl = now if is_nan(fl) else fl + (now - fl) * floor_step_per_row()
+		step = maxf(step, clampf((now - fl) * MIC_GAIN, 0.0, 1.0))
+	return {"level": clampf(maxf(step, last * decay_per_row()), 0.0, 1.0), "floor": fl}
+
+
+## One row of an auto draft: the gate's next step. Returns the example this row
+## closed ({n, len_ms, rows, trace}) or {}.
+func _auto_row(row: Dictionary) -> Dictionary:
+	var t: int = int(row.get("t_ms", 0))
+	var a: Dictionary = activity_of(row, _draft["senses"] as Array, float(_draft["level"]), float(_draft["floor"]))
+	var level: float = float(a["level"])
+	_draft["level"] = level
+	_draft["floor"] = a["floor"]
+	var ring: Array = _draft["ring"]
+	ring.append({"row": row, "level": level})
+	while not ring.is_empty() and t - int((ring[0]["row"] as Dictionary).get("t_ms", 0)) > KEEP_MS:
+		ring.pop_front()
+	var dt: int = t - int(_draft["last_t"]) if int(_draft["last_t"]) >= 0 else 0
+	_draft["last_t"] = t
+	var gate: String = String(_draft["gate"])
+	if gate == GATE_FULL:
+		return {}
+	if gate == GATE_WAITING:
+		if level >= ONSET_LEVEL:
+			_draft["t0"] = maxi(0, t - PRE_ROLL_MS)
+			_draft["rest_ms"] = 0
+			_draft["gate"] = GATE_MOVING
+		return {}
+	if level < REST_LEVEL:
+		_draft["rest_ms"] = int(_draft["rest_ms"]) + dt
+	else:
+		_draft["rest_ms"] = 0
+	if int(_draft["rest_ms"]) < REST_HOLD_MS and t - int(_draft["t0"]) < MAX_SPAN_MS:
+		return {}
+	var span: int = clampi(t - int(_draft["t0"]), MIN_SPAN_MS, MAX_SPAN_MS)
+	var cut: Array = ring.filter(func(e): return int((e["row"] as Dictionary).get("t_ms", 0)) >= t - span)
+	var rows: Array = cut.map(func(e): return e["row"])
+	var levels: Array = cut.map(func(e): return float(e["level"]))
+	var grid: Array = to_grid(ring.map(func(e): return e["row"]), rows)
+	var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": span, "rows": grid,
+		"trace": resample_levels(levels, TRACE_POINTS)}
+	(_draft["examples"] as Array).append(ex)
+	_draft["gate"] = GATE_FULL if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED else GATE_WAITING
+	_draft["since_ms"] = t
+	return ex
+
+
+## An example's rows on the skill window grid (see "auto capture"): `span` its rows,
+## `history` every kept row up to its end.
+static func to_grid(history: Array, span: Array) -> Array:
+	var n: int = SkillsScript.SAMPLES
+	if span.size() <= n and history.size() >= n:
+		return history.slice(history.size() - n)
+	return resample_rows(span if span.size() > n else history, n)
+
+
+## Rows resampled onto `n` rows, each channel linearly between its neighbours (a
+## channel missing on a neighbour takes the nearer row's).
+static func resample_rows(rows: Array, n: int) -> Array:
+	var out: Array = []
+	if rows.is_empty():
+		return out
+	for i in range(n):
+		var x: float = float(i) * float(rows.size() - 1) / float(maxi(1, n - 1))
+		var k: int = int(floor(x))
+		var f: float = x - float(k)
+		var a: Dictionary = rows[k]
+		var b: Dictionary = rows[mini(k + 1, rows.size() - 1)]
+		var near: Dictionary = a if f < 0.5 else b
+		var r: Dictionary = {"t_ms": int(lerpf(float(a.get("t_ms", 0)), float(b.get("t_ms", 0)), f))}
+		if a.get("motion") is Array and b.get("motion") is Array and (a["motion"] as Array).size() == 6 and (b["motion"] as Array).size() == 6:
+			var m: Array = []
+			for c in range(6):
+				m.append(lerpf(float(a["motion"][c]), float(b["motion"][c]), f))
+			r["motion"] = m
+		else:
+			r["motion"] = near.get("motion")
+		if a.get("sound") != null and b.get("sound") != null:
+			r["sound"] = lerpf(float(a["sound"]), float(b["sound"]), f)
+		else:
+			r["sound"] = near.get("sound")
+		out.append(r)
+	return out
+
+
+## Levels averaged into `n` points (a trace to draw).
+static func resample_levels(levels: Array, n: int) -> Array:
+	var out: Array = []
+	if levels.is_empty():
+		return out
+	for i in range(n):
+		var from: int = int(floor(float(i) * levels.size() / n))
+		var to: int = mini(levels.size(), maxi(from + 1, int(floor(float(i + 1) * levels.size() / n))))
+		var sum: float = 0.0
+		for k in range(from, to):
+			sum += float(levels[k])
+		out.append(sum / float(maxi(1, to - from)))
+	return out
+
+
+## The examples an auto draft caught: [{n, len_ms, trace}] (the rows stay here).
+func learn_examples() -> Array:
+	if _draft.is_empty() or not bool(_draft.get("auto", false)):
+		return []
+	return (_draft["examples"] as Array).map(func(e): return {"n": int(e["n"]), "len_ms": int(e["len_ms"]), "trace": (e["trace"] as Array).duplicate()})
 
 
 ## One live row while recording; ignored otherwise.
 func learn_row(row: Dictionary) -> void:
 	if _draft.is_empty() or String(_draft["state"]) != "recording":
+		return
+	if bool(_draft.get("auto", false)):
+		var ex: Dictionary = _auto_row(row)
+		if not ex.is_empty():
+			_caught.append({"n": int(ex["n"]), "len_ms": int(ex["len_ms"]), "input": String(_draft.get("input", ""))})
 		return
 	var rows: Array = _draft["rows"]
 	if rows.size() < MAX_ROWS:
@@ -135,6 +319,8 @@ func _close_step(now_ms: int) -> void:
 func learn_record_pause(now_ms: int) -> Dictionary:
 	if _draft.is_empty() or String(_draft["state"]) != "recording":
 		return {"ok": false, "reason": "not recording"}
+	if bool(_draft.get("auto", false)):
+		return {"ok": false, "reason": "Hexy cuts the examples by itself"}
 	_close_step(now_ms)
 	_draft["state"] = "paused"
 	return {"ok": true, "reason": "paused: step %d cut" % (_draft["steps"] as Array).size()}
@@ -151,6 +337,13 @@ func learn_record_resume(now_ms: int) -> Dictionary:
 func learn_record_finish(now_ms: int) -> Dictionary:
 	if _draft.is_empty() or String(_draft["state"]) == "finished":
 		return {"ok": false, "reason": "nothing is being recorded"}
+	if bool(_draft.get("auto", false)):
+		var k: int = (_draft["examples"] as Array).size()
+		if k < EXAMPLES_NEEDED:
+			return {"ok": false, "reason": "Hexy needs %d examples, %d caught" % [EXAMPLES_NEEDED, k]}
+		_draft["elapsed_ms"] = maxi(0, now_ms - int(_draft["seg_ms"]))
+		_draft["state"] = "finished"
+		return {"ok": true, "reason": "%d examples caught · what is this called?" % k}
 	if String(_draft["state"]) == "recording":
 		_close_step(now_ms)
 	_draft["state"] = "finished"
@@ -167,6 +360,8 @@ func learn_record_save(name: String, id: String, wall_ms: int) -> Dictionary:
 		return {"ok": false, "reason": "finish the recording first"}
 	if name.strip_edges() == "":
 		return {"ok": false, "reason": "a skill needs a name"}
+	if bool(_draft.get("auto", false)):
+		return _save_examples(name, id, wall_ms)
 	var rows: Array = _draft["rows"]
 	var senses: Array = []
 	for s in _draft["senses"]:
@@ -207,6 +402,51 @@ func learn_record_save(name: String, id: String, wall_ms: int) -> Dictionary:
 		"record": rec, "draft_samples": rows.size()}
 
 
+## (gd2) An auto draft's save: its examples, each one window on the grid, taught as ONE
+## step (one column, one YES per example: SkillsScript.record_examples).
+func _save_examples(name: String, id: String, wall_ms: int) -> Dictionary:
+	var examples: Array = _draft["examples"]
+	if examples.size() < EXAMPLES_NEEDED:
+		return {"ok": false, "reason": "Hexy needs %d examples, %d caught" % [EXAMPLES_NEEDED, examples.size()]}
+	var senses: Array = []
+	for s in _draft["senses"]:
+		var everywhere: bool = true
+		for e in examples:
+			for r in e["rows"]:
+				if not row_senses(r as Dictionary).has(s):
+					everywhere = false
+		if everywhere:
+			senses.append(s)
+	if senses.is_empty():
+		return {"ok": false, "reason": "no sense read on every row of the examples: nothing to keep"}
+	var channels: int = channels_of(senses)
+	var windows: Array = []
+	var samples: int = 0
+	for e in examples:
+		var vecs: Array = []
+		for r in e["rows"]:
+			vecs.append(vector_of(r as Dictionary, senses))
+		samples += vecs.size()
+		windows.append(vecs)
+	var need_tag: String = "" if _draft["need"] == null else String(_draft["need"])
+	var taught: Dictionary = skills.record_examples(id, windows, channels, need_tag)
+	if not bool(taught.ok):
+		return {"ok": false, "reason": String(taught.reason)}
+	if need_tag == "":
+		for col in taught.columns:
+			(col as Dictionary).erase("need")
+	var rec: Dictionary = {
+		"id": id, "name": name.strip_edges(),
+		"senses": senses, "channels": channels, "samples": SkillsScript.SAMPLES, "steps": 1,
+		"step_seconds": [float(SkillsScript.SAMPLES) / SkillsScript.RATE_HZ], "at_ms": wall_ms, "columns": taught.columns,
+		"examples": examples.size(), "example_ms": examples.map(func(e): return int(e["len_ms"])),
+	}
+	if String(_draft.get("input", "")) != "":
+		rec["input"] = String(_draft["input"])
+	return {"ok": true, "reason": "saved %s: %d examples (%s)" % [rec.name, examples.size(), ", ".join(PackedStringArray(senses))],
+		"record": rec, "draft_samples": samples}
+
+
 ## The journal kept the record: the draft is done.
 func learn_saved() -> void:
 	_draft = {}
@@ -234,6 +474,13 @@ func learn_state(now_ms: int) -> Variant:
 	var steps: int = (_draft["steps"] as Array).size()
 	if String(_draft["state"]) == "recording":
 		steps += 1
+	if bool(_draft.get("auto", false)):
+		# (gd2) an auto draft: its examples are its parts; where the gate stands.
+		var ex: Array = learn_examples()
+		return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
+			"senses": (_draft["senses"] as Array).duplicate(), "steps": ex.size(), "auto": true,
+			"input": String(_draft.get("input", "")), "gate": String(_draft["gate"]), "level": float(_draft["level"]),
+			"examples": ex, "needed": EXAMPLES_NEEDED, "waiting_s": float(maxi(0, now_ms - int(_draft["since_ms"]))) / 1000.0}
 	return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
 		"senses": (_draft["senses"] as Array).duplicate(), "steps": steps}
 

@@ -305,6 +305,8 @@ func tick(now_ms: int) -> Dictionary:
 		"body": actions.body_view(now_ms),
 		# (t9) Teach: the practice log's dots, and the recorded movement beside the person's own while practising.
 		"teach_dots": actions.teach_dots(), "teach_view": actions.teach_view(now_ms),
+		# (gd2) the live senses' last row in units (a sense card's value)
+		"sense_now": actions.sense_now(now_ms),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],

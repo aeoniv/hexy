@@ -68,7 +68,7 @@ func _test_absent() -> void:
 	check(cells.size() == 19 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
 		"absent 04 (sh1): the 19-cell honeycomb; absent sentence stays in model")
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("chip") >= 6 and acts.has("learn_allow"), "absent 04: input cells explain their sense, the centre is Allow all")
+	check(acts.count("sense") == 13, "absent 04 (gd2): each of the twelve sense cells and the centre opens a sense card (where allow is) %d" % acts.count("sense"))
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -185,6 +185,9 @@ func _chat(m: Object, t: int) -> Dictionary:
 	return {"labels": labels, "guide": last if String(last.get("id", "")).begins_with("guide:") else {}, "bubbles": bubbles}
 
 
+## (gd2) No record button: the line is one sentence matching the sense card, with no
+## chip; a cell opens its card and NEW SKILL catches the examples by itself; three
+## caught, Hexy proposes a name, the name card is the line (Save / Discard).
 func _test_guide() -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
@@ -193,62 +196,75 @@ func _test_guide() -> void:
 	_at(m, 4)
 	_feed(m, fb, 2000)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "idle" and g.text == "Move the phone. Tap record to teach Hexy a movement." and _labels(g) == ["record"],
+	check(g.phase == "idle" and g.text == "Tap a sense to teach Hexy something" and _labels(g).is_empty(),
 		"guide idle: '%s' %s" % [g.text, str(_labels(g))])
 	var c: Dictionary = _chat(m, 2000)
-	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).map(func(x): return x.id) == ["guide|record"],
-		"guide idle: Hexy's last bubble is the line, its chip guide|record")
+	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).is_empty(),
+		"guide idle: Hexy's last bubble is the line, no chip")
 	check(not c.labels.has("learn"), "guide on 04: the chat's own 'learn' offer is not a second record chip %s" % str(c.labels))
-	m.chip_pressed("guide|record", 2010)
-	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"]}], "chip record with no sense chosen picks body and starts (chip -> rec)")
-	fb.learn["elapsed_s"] = 4.2
-	_feed(m, fb, 6200)
+	m.face_tap({"do": "sense", "sense": "motion"}, 2010)
+	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}], "a tap on motion opens its card and NEW SKILL starts catching")
+	_feed(m, fb, 2100)
 	g = m.guide_view()
-	check(g.phase == "recording" and g.text == "Recording movement 0:04 · pause cuts a part" and _labels(g) == ["pause", "finish"],
-		"guide recording: '%s' %s" % [g.text, str(_labels(g))])
-	c = _chat(m, 6200)
-	check(c.labels.count("finish") == 1 and c.guide.guide == "learn line recording", "guide recording: one finish chip in the chat %s" % str(c.labels))
-	m.chip_pressed("guide|pause", 6300)
-	check(fb.calls[-1][0] == "learn_record_pause", "chip pause -> learn_record_pause")
-	_feed(m, fb, 6400)
+	check(g.phase == "catching" and g.text == "Do the movement once · Hexy catches it by itself" and _labels(g).is_empty(),
+		"guide catching: '%s' %s" % [g.text, str(_labels(g))])
+	fb.catch_example(1400)
+	_feed(m, fb, 3000)
+	check(m.guide_view().text == "Good · do it twice more", "guide after one example: '%s'" % m.guide_view().text)
+	fb.catch_example(1100)
+	_feed(m, fb, 4000)
+	check(m.guide_view().text == "Good · do it once more", "guide after two examples: '%s'" % m.guide_view().text)
+	_feed(m, fb, 4100)
+	check(fb.calls.filter(func(x): return x[0] == "learn_record_start").size() == 1, "catching starts once, not per tick")
+	fb.catch_example(1200)
+	_feed(m, fb, 5000)
 	g = m.guide_view()
-	check(g.phase == "paused" and g.text == "Paused at 0:04 · 1 part · resume or finish" and _labels(g) == ["resume", "finish", "discard"],
-		"guide paused: '%s' %s" % [g.text, str(_labels(g))])
-	m.chip_pressed("guide|resume", 6500)
-	check(fb.calls[-1][0] == "learn_record_resume", "chip resume -> learn_record_resume")
-	_feed(m, fb, 6600)
-	m.chip_pressed("guide|finish", 6700)
-	check(fb.calls[-1][0] == "learn_record_finish", "chip finish -> learn_record_finish")
-	_feed(m, fb, 6800)
-	g = m.guide_view()
-	check(g.phase == "captured" and g.text == "Recorded skill: 1 part, 4 s · type a name, then save" and _labels(g) == ["save", "discard"],
+	check(g.phase == "captured" and g.text == "Motion 1? · name it, or type another name" and _labels(g) == ["save", "discard"],
 		"guide captured: '%s' %s" % [g.text, str(_labels(g))])
-	c = _chat(m, 6800)
+	c = _chat(m, 5000)
 	var card: Array = c.bubbles.filter(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Save"))
 	check(c.guide.is_empty() and card.size() == 1 and String(card[0].text) == g.text and c.labels.count("save") == 1,
 		"guide captured: the name card is the line (its Save / Discard the chips), no second line")
 	var calls: int = fb.calls.size()
-	m.chip_pressed("guide|nothing", 6850)
+	m.chip_pressed("guide|nothing", 5050)
 	check(fb.calls.size() == calls and m.logged.has("nothing: not now"), "a chip not in the guide now does nothing (its 'not now' on the log road)")
-	m.chip_pressed("guide|save", 6900)
-	check(fb.calls[-1] == ["learn_record_save", {"name": "Recorded skill"}] and String(m.chat_line(6900)["text"]) == "Hexy · I learned Recorded skill.",
-		"chip save -> learn_record_save; Hexy says 'I learned Recorded skill.'")
-	_feed(m, fb, 7000)
-	g = m.guide_view()
-	check(g.phase == "saved" and g.text == "Recorded skill is saved · record another movement, or practise it on Teach" and _labels(g) == ["record"],
-		"guide saved: '%s' %s" % [g.text, str(_labels(g))])
+	m.face_tap({"do": "sense_name"}, 5100)
+	check(fb.calls[-1] == ["learn_record_save", {"name": "Motion 1"}] and String(m.chat_line(5100)["text"]) == "Hexy · I learned Motion 1.",
+		"name it -> learn_record_save; Hexy says 'I learned Motion 1.'")
+	_feed(m, fb, 5200)
+	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}] and m.guide_view().phase == "catching",
+		"saved, the card still open on NEW SKILL: Hexy catches the next")
 	# A refused Save: the backend's reason on the line, save again or discard.
-	m.chip_pressed("guide|record", 7100)
-	_feed(m, fb, 7200)
-	m.chip_pressed("guide|finish", 7300)
-	_feed(m, fb, 7400)
+	for k in range(3):
+		fb.catch_example(1000)
+	_feed(m, fb, 5300)
 	fb.refuse["learn_record_save"] = "no brain pack: ffbrain-flywire-v1 is not on this device"
-	m.chip_pressed("guide|save", 7500)
+	m.face_tap({"do": "sense_name"}, 5400)
 	g = m.guide_view()
 	check(g.phase == "failed" and g.text == "Not saved: no brain pack: ffbrain-flywire-v1 is not on this device" and _labels(g) == ["save", "discard"],
 		"guide failed: '%s' %s" % [g.text, str(_labels(g))])
-	m.chip_pressed("guide|discard", 7600)
-	check(fb.calls[-1][0] == "learn_record_discard", "chip discard -> learn_record_discard")
+	check(String(m.sense_card_view().new.phase) == "failed", "the card's NEW SKILL says it was not saved")
+	m.face_tap({"do": "sense_discard"}, 5500)
+	check(fb.calls[-2][0] == "learn_record_discard" and fb.calls[-1][0] == "learn_record_start", "discard drops the set; Hexy catches again")
+	m.face_tap({"do": "sense_close"}, 5600)
+	check(fb.calls[-1][0] == "learn_record_discard" and m.sense_card_view().is_empty() and m.guide_view().phase == "idle",
+		"tap outside: the card closes, the catching is dropped, the line is idle again")
+	# A sense that cannot learn yet says so, plainly.
+	m.face_tap({"do": "sense", "sense": "light"}, 5700)
+	g = m.guide_view()
+	var nv: Dictionary = m.sense_card_view().new
+	check(g.phase == "cannot" and g.text == "Light cannot learn yet · tap motion or mic" and String(nv.text) == "this sense cannot learn yet" and fb.calls[-1][0] == "learn_record_discard",
+		"light: '%s' / '%s', nothing started" % [g.text, nv.text])
+	m.face_tap({"do": "sense_close"}, 5800)
+	# A recording started the old way (from the chat) keeps its pause / finish chips.
+	fb.act("learn_record_start", {"senses": ["body"]})
+	fb.learn["elapsed_s"] = 4.2
+	_feed(m, fb, 6200)
+	g = m.guide_view()
+	check(g.phase == "recording" and g.text == "Recording movement 0:04 · pause cuts a part" and _labels(g) == ["pause", "finish"],
+		"guide recording (the old way): '%s' %s" % [g.text, str(_labels(g))])
+	m.chip_pressed("guide|pause", 6300)
+	check(fb.calls[-1][0] == "learn_record_pause", "chip pause -> learn_record_pause")
 
 
 func _test_guide_allow() -> void:
@@ -260,17 +276,20 @@ func _test_guide_allow() -> void:
 	tk.grants.body = false
 	m.update(tk, 0)
 	_at(m, 4)
+	m.face_tap({"do": "sense", "sense": "motion"}, 5)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "allow" and g.text == "Hexy cannot feel the phone move yet · tap allow" and _labels(g) == ["allow"],
-		"guide allow: '%s' %s" % [g.text, str(_labels(g))])
-	m.chip_pressed("guide|allow", 10)
-	check(fb.calls[-1][0] == "allow_all", "chip allow -> learn_allow -> allow_all")
+	var v: Dictionary = m.sense_card_view()
+	check(g.phase == "allow" and g.text == "Hexy cannot feel motion yet · tap allow on the card" and _labels(g).is_empty() and v.status == "allow" and String(v.new.phase) == "allow",
+		"guide allow: '%s' %s, card %s" % [g.text, str(_labels(g)), str(v.get("status"))])
+	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "nothing is caught before motion is allowed")
+	m.face_tap({"do": "sense_allow"}, 10)
+	check(fb.calls[-1][0] == "allow_all", "the card's allow -> allow_all")
 	check(m.guide_view(5).is_empty() and m.guide_view(4).face == "learn", "the guide is 03 / 04's only")
 
 
-## On the screen: the guide's chips are chat chips (chip_<label> on "any" in the hit
-## table) and the proof handles of phone/proofs/learn.json stay (chip_body, rec, then
-## learn_record_pause / learn_record_finish while recording).
+## On the screen: every sense cell is a handle (sense_<name>), no record handle; the
+## open card's handles replace the cells (sense_section_*, sense_name / sense_discard
+## once caught) and a point outside it closes it (sense_close).
 func _test_guide_screen() -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
@@ -280,14 +299,25 @@ func _test_guide_screen() -> void:
 	var s: Control = _screen(m, SIZE)
 	s.call("refresh", 1000)
 	var handles: Array = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("any chip_record") and handles.has("learn chip_body") and handles.has("learn rec"),
-		"screen idle: any chip_record (the guide), learn chip_body and learn rec (the proof's) %s" % str(handles.filter(func(h): return h.contains("chip") or h.contains("rec"))))
-	m.chip_pressed("guide|record", 1100)
+	var cells: Array = handles.filter(func(h): return h.begins_with("learn sense_"))
+	check(handles.has("learn sense_motion") and handles.has("learn sense_mic") and not handles.has("learn rec") and not handles.has("learn chip_body"),
+		"screen idle: the sense cells are handles, no record %s" % str(cells))
+	m.face_tap({"do": "sense", "sense": "motion"}, 1100)
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("any chip_pause") and handles.has("any chip_finish") and handles.has("learn learn_record_pause") and handles.has("learn learn_record_finish"),
-		"screen recording: any chip_pause / chip_finish, and the centre / station handles stay")
+	check(handles.has("learn sense_section_new") and handles.has("learn sense_section_skills") and not handles.has("learn sense_mic"),
+		"screen card: the card's handles, the cells under it none %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
+	for k in range(3):
+		fb.catch_example(1000)
+	_feed(m, fb, 1300)
+	s.call("refresh", 1300)
+	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
+	check(handles.has("learn sense_name") and handles.has("learn sense_discard"), "screen caught: name it and discard are handles %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
+	var card: Control = s.cube.get("sense_card")
+	var pr: Rect2 = card.get("panel")
+	var size_ok: bool = pr.size.x <= s.size.x and pr.position.y >= 0.0 and pr.end.y <= s.cube.size.y
+	check(size_ok and card.visible, "screen card: the panel fits the scene %s in %s" % [str(pr), str(s.cube.size)])
 	s.free()
 
 

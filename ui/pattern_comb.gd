@@ -10,9 +10,14 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##            add-on behind it is on; the bound door = the pattern's, gold)
 ##   ring 2   the twelve inputs (bright = reporting, hollow = silent, dashed = no
 ##            reader in this build)
-##   metrics  on EVERY cell, the same marks on both faces: match 0..1 as a gauge
-##            arc inside the cell (a gold tick at 0.7), count as a row of 3 dots
-##            (03 repetitions, 04 days; 3 = habit), reward as one gold dot
+##   metrics  the centre and the doors: match 0..1 as a gauge arc inside the cell
+##            (a gold tick at 0.7), reward as one gold dot; the count (3 = habit)
+##            is the ladder's habit rung (gd2: the row of 3 dots is gone)
+##   (gd2) a SENSE cell is the summary of its card (scripts/integration/model/sense.gd):
+##            inside the hexagon a small live trace of the sense (flat when quiet);
+##            its six edges six skill slots (lit = a known skill, brightness = how
+##            well known; partly drawn = a skill being caught, a third per example;
+##            dark = free); dashed = no reader on this phone. A tap opens the card.
 ##   arrows   hairlines between touching cells; 03 runs inputs -> pattern -> door,
 ##            04 is the same cells with every arrow flipped (equivariant under the
 ##            flip): `inward` says which
@@ -157,10 +162,14 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 			row = comb["inputs"][i]
 			var st: String = String(row["state"])
 			var picked: bool = bool(row.get("chosen", false))
-			# (gd1) the chosen sense is solid (gold fill), the others outline, the silent dim
-			_cell(at, s, st == "on", GOLD if picked else (RIM if st == "on" else RIM_DIM), st == "none", CHOSEN_FILL if picked else Style.NONE)
-			_word(at, s, String(row["name"]), st == "on" or picked)
+			# (gd1) the chosen sense is solid (gold fill), the others outline, the silent dim;
+			# (gd2) the sense whose card is open has a gold rim
+			var carded: bool = String(comb.get("card", "")) == String(row["name"])
+			_cell(at, s, st == "on", GOLD if picked or carded else (RIM if st == "on" else RIM_DIM), st == "none", CHOSEN_FILL if picked else Style.NONE)
+			_word(at + Vector2(0.0, -s * 0.22), s, String(row["name"]), st == "on" or picked)
 			_hit(box_r, input_action(v, i))
+			_summary(at, s, row)
+			continue
 		_metrics(at, s, row)
 
 
@@ -191,11 +200,50 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 		arc(at, r, a0, a0 + (a1 - a0) * float(m), GOLD if float(m) >= MATCH_PASS else RIM, Style.STRUT * u)
 	var th: float = a0 + (a1 - a0) * MATCH_PASS
 	line(at + Vector2.from_angle(th) * (r - 2.5 * u), at + Vector2.from_angle(th) * (r + 2.5 * u), GOLD, Style.LINE_W * u)
-	var n: int = int(row.get("count", 0))
-	for k in range(3):
-		circle(at + Vector2((k - 1) * s * 0.18, s * 0.55), maxf(1.2, s * 0.045), RIM if k < n else RIM_DIM, k < n, 0.6 * u)
 	if bool(row.get("reward", false)):
 		circle(at + Vector2(s * 0.55, -s * 0.42), maxf(1.6, s * 0.06), GOLD, true)
+
+
+## (gd2) A sense cell's summary: the live trace inside, the six edges as skill slots.
+var _cells_told: Dictionary = {}
+func _summary(at: Vector2, s: float, row: Dictionary) -> void:
+	var tr: Array = row.get("trace", [])
+	var w: float = s * 1.0
+	var h: float = s * 0.27
+	var base: Vector2 = at + Vector2(-w / 2.0, s * 0.72)
+	var pts: PackedVector2Array = PackedVector2Array()
+	for i in range(tr.size()):
+		var val: Variant = tr[i]
+		if val == null:
+			if pts.size() >= 2:
+				polyline(pts, Color(Style.LINE, 0.9), Style.LINE_W * u)
+			pts = PackedVector2Array()
+			continue
+		pts.append(base + Vector2(w * float(i) / float(maxi(1, tr.size() - 1)), -h * clampf(float(val), 0.0, 1.0)))
+	if pts.size() >= 2:
+		polyline(pts, Color(Style.LINE, 0.9), Style.LINE_W * u)
+	var hex: PackedVector2Array = HexGrid.hexagon(at, s)
+	var slots: Array = row.get("slots", [])
+	for k in range(mini(6, slots.size())):
+		var sl: Dictionary = slots[k]
+		var a: Vector2 = hex[k]
+		var b: Vector2 = hex[(k + 1) % hex.size()]
+		# pulled a hair inside the rim, so a slot never sits on the neighbour's edge
+		a = a.lerp(at, 0.08)
+		b = b.lerp(at, 0.08)
+		match String(sl.get("kind", "free")):
+			"known":
+				line(a, b, Color(Style.BRIGHT, clampf(float(sl.get("level", 0.35)), 0.2, 1.0)), Style.STRUT * u)
+			"caught":
+				var f: float = clampf(float(sl.get("level", 0.0)), 0.0, 1.0)
+				if f > 0.0:
+					line(a, a.lerp(b, f), GOLD, Style.STRUT * u)
+				line(a.lerp(b, f), b, Color(GOLD, 0.3), Style.HAIR * u, 2.0 * u, 2.0 * u)
+	var told: String = "%d|%s" % [int(row.get("skills", 0)), str(bool(row.get("reader", true)))]
+	var name: String = String(row.get("name", ""))
+	if String(_cells_told.get(name, "")) != told:
+		_cells_told[name] = told
+		print("hexy drawn: cell %s skills=%d reader=%s" % [name, int(row.get("skills", 0)), str(bool(row.get("reader", true))).to_lower()])
 
 
 func _arrow(from: Vector2, to: Vector2) -> void:

@@ -100,6 +100,9 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_sensed_act.gd",
 	"res://tests/integration/test_learn_teach.gd",
 	"res://tests/integration/test_learn_save.gd",
+	# (gd2) Learn by auto capture (the original's motion-gated windows) and the sense card
+	"res://tests/integration/test_learn_auto.gd",
+	"res://tests/ui/test_sense_card.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

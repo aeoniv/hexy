@@ -72,6 +72,8 @@ const FACE_SCRIPTS: Dictionary = {
 	6: "res://ui/faces/face_share.gd", 7: "res://ui/faces/face_reflect.gd",
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
+## (gd2) The sense card over the scene on 03 / 04 (scripts/integration/model/sense.gd).
+const SenseCard = preload("res://ui/sense_card.gd")
 const Cube3D = preload("res://ui/cube3d.gd")
 
 ## interface.css .stage perspective.
@@ -120,6 +122,9 @@ var content_layer: Control = null
 var face_ring_layer: Control = null
 ## (cl1) The original creature over the face (Connect at the radar's centre, Live filling the disc).
 var creature_layer: Control = null
+## (gd2) The sense card: over everything of the scene while open; it takes every tap
+## (outside its panel a tap closes it).
+var sense_card: Control = null
 ## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35, Live the whole.
 const CREATURE_CONNECT: float = 0.35
 ## (cb1) The last face (02..07) that was open: where IN goes.
@@ -187,6 +192,9 @@ func _init() -> void:
 	core_face.name = "Core"
 	core_face.visible = false
 	add_child(core_face)
+	sense_card = SenseCard.new()
+	sense_card.name = "SenseCard"
+	add_child(sense_card)
 	set_process(false)
 
 
@@ -256,8 +264,27 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	core_face.set("hour_px", px("hours"))
 	core_face.call("show_view", core_view, u)
 	core_face.visible = false  # (cut1) home is the radar (05): the old core face is not drawn
+	_show_card()
 	_sync_creature()
 	animate(now)
+
+
+## (gd2) The sense card as the model has it now: on 03 / 04 at rest, never in 08.
+func _show_card() -> void:
+	sense_card.position = Vector2.ZERO
+	sense_card.size = size
+	var tp: Dictionary = title_plan()
+	sense_card.set("top_min", Vector2(tp["at"]).y + float(tp["size"]) if not tp.is_empty() else 0.0)
+	var st: int = int(model.get("state"))
+	var v: Dictionary = {}
+	if (st == 3 or st == 4) and not bool(model.get("config_mode")) and model.has_method("sense_card_view"):
+		v = model.call("sense_card_view")
+	sense_card.call("show_card", v, u)
+
+
+## (gd2) The sense card is open (it owns the scene's taps).
+func card_open() -> bool:
+	return sense_card != null and sense_card.visible
 
 
 ## The face of state `st` in its own SubViewport, laid out for the model now.
@@ -367,6 +394,8 @@ func seat_at(p: Vector2) -> int:
 ## (ly1) The touch rect (this control's px) of the handle under p: a seat's
 ## 48 dp square, a face's cell; an empty Rect2 where no handle is.
 func handle_rect_at(p: Vector2) -> Rect2:
+	if card_open():
+		return sense_card.call("hit_rect_at", p) if sense_card.call("on_panel", p) else Rect2()
 	var s: int = seat_at(p)
 	if s >= 0:
 		var on_face: bool = model != null and is_face_state(int(model.get("state")))
@@ -731,6 +760,8 @@ func _process(_dt: float) -> void:
 func _mode_at(r: Dictionary) -> String:
 	var o: Vector2 = r.get("origin", r["pos"])
 	var st: int = int(model.get("state"))
+	if card_open():
+		return "turn"  # (gd2) a drag on the card turns the cube as anywhere (the card closes off its face)
 	if face == null or st < 1 or st > 7 or not in_face(o):
 		return "turn"
 	var local: Vector2 = o - content.position
@@ -774,6 +805,9 @@ var _press_known: bool = false
 ## (ly1) Which handle is under p, by identity (a seat, a link, a face's action):
 ## a ring band's touch square follows the finger, so taps compare this, not rects.
 func handle_key_at(p: Vector2) -> Variant:
+	if card_open():
+		var ca: Dictionary = sense_card.call("hit_at", p) if sense_card.call("on_panel", p) else {}
+		return ["card", ca] if sense_card.call("on_panel", p) else ["card_out"]
 	var s: int = seat_at(p)
 	if s >= 0:
 		return ["seat", s]
@@ -804,6 +838,15 @@ func tap(p: Vector2) -> void:
 	var known: bool = _press_known
 	_press_known = false
 	if known and handle_key_at(p) != _press_key:
+		return
+	# (gd2) the sense card open: its panel's handles, or outside it, back to the honeycomb.
+	if card_open():
+		if sense_card.call("on_panel", p):
+			var ca: Dictionary = sense_card.call("hit_at", p)
+			if not ca.is_empty():
+				_emit("face", ca)
+		else:
+			_emit("face", {"do": "sense_close"})
 		return
 	var st: int = int(model.get("state"))
 	var s: int = seat_at(p)
@@ -995,6 +1038,21 @@ func rim_marks() -> Array:
 	return out
 
 
+## (gd2) THE SCREEN'S NAME, small and quiet above the disc on every face (01 shows
+## Connect's radar: Connect): {text, at (centre of the words), size}; {} in 08.
+func title_plan() -> Dictionary:
+	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
+		return {}
+	var f: int = face_of(int(model.get("state")))
+	if f < 2 or f > 7:
+		return {}
+	var fs: int = Style.type_px(Style.SMALL, u)
+	var y: float = centre.y - inner - Style.DISC_MARGIN * u / 2.0
+	if y < float(fs) * 0.7:
+		y = centre.y - inner + float(fs) * 1.2  # no room above the disc: just inside its top
+	return {"text": String(Spine.STATE_FACE_NAMES[f - 2]), "at": Vector2(centre.x, y), "size": fs}
+
+
 ## (cl1) What the frame's rings layer draws: nothing, on every state.
 func rings_plan() -> Array:
 	return []
@@ -1011,6 +1069,9 @@ func face_ring_plan() -> Array:
 func _draw_face_ring() -> void:
 	if model == null or frame.is_empty() or bool(model.get("config_mode")):
 		return
+	var tp: Dictionary = title_plan()
+	if not tp.is_empty():
+		Kit.text_centre(face_ring_layer, Vector2(tp["at"]), String(tp["text"]), int(tp["size"]), Kit.MUTED, Kit.sans())
 	for m: Dictionary in rim_marks():
 		face_ring_layer.draw_circle(centre + Vector2(m["c"]), float(m["r"]), m["color"])
 	for op: Dictionary in face_ring_plan():

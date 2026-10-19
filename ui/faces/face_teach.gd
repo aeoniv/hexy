@@ -62,8 +62,9 @@ func door_action(v: Dictionary, i: int) -> Dictionary:
 	return {"do": "match"}
 
 
-func input_action(_v: Dictionary, _i: int) -> Dictionary:
-	return {"do": "match"}
+## (gd2) A sense cell opens its card (sense.gd) on TEACH.
+func input_action(v: Dictionary, i: int) -> Dictionary:
+	return {"do": "sense", "sense": String(v["comb"]["inputs"][i].get("name", ""))}
 
 
 func station_action(_v: Dictionary, i: int) -> Dictionary:

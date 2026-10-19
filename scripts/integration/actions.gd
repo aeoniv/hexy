@@ -744,6 +744,36 @@ func before_sample(now_ms: int) -> void:
 	# (wire-b)
 	_sound_step(now_ms)
 	# (wire-b end)
+	_auto_learn_step()
+
+
+## (gd2) The auto capture's examples, one proof line each; the third closes the
+## catching through the act (so a sound skill's microphone hold is released too).
+func _auto_learn_step() -> void:
+	for c: Dictionary in practice.take_caught():
+		ProofScript.raw("learn_example %s n=%d len_ms=%d" % [String(c.get("input", "")) if String(c.get("input", "")) != "" else "-", int(c.n), int(c.len_ms)])
+	var d: Dictionary = practice._draft
+	if bool(d.get("auto", false)) and String(d.get("state", "")) == "recording" and String(d.get("gate", "")) == PracticeScript.GATE_FULL:
+		act("learn_record_finish", {})
+
+
+## (gd2) The live senses' last row in their units, for a sense card's value:
+## {accel_ms2: | |accel| - g | m/s2, gyro_rad_s, sound 0..1}, each null without a reading.
+func sense_now(now_ms: int) -> Dictionary:
+	var out: Dictionary = {"accel_ms2": null, "gyro_rad_s": null, "sound": null}
+	if not is_instance_valid(live):
+		return out
+	var rows: Array = live.rows_between(now_ms - 500, now_ms)
+	if rows.is_empty():
+		return out
+	var r: Dictionary = rows[-1]
+	var m: Variant = r.get("motion")
+	if m is Array and (m as Array).size() == 6:
+		out["accel_ms2"] = absf(Vector3(float(m[0]), float(m[1]), float(m[2])).length() - PracticeScript.GRAVITY)
+		out["gyro_rad_s"] = Vector3(float(m[3]), float(m[4]), float(m[5])).length()
+	if r.get("sound") != null:
+		out["sound"] = float(r["sound"])
+	return out
 
 
 ## (D34) Hold or release the microphone for `reason` (a sound skill, a shared
@@ -1088,6 +1118,8 @@ func _learn_record_save(name: String) -> Dictionary:
 		"line": 1, "need": "reward", "act": "learned:" + String(rec.name), "skill_id": String(rec.id),
 		"frame": _frame if _frame is Dictionary else {"place": null, "time": {"t_ms": _now_ms}, "body": null}}, _now_ms)
 	print("hexy proof: learn_save %s samples=%d" % [String(rec.name), int(r.get("draft_samples", 0))])
+	if rec.has("examples"):
+		ProofScript.raw("learn_saved %s %s examples=%d" % [String(rec.get("input", "-")), String(rec.name), int(rec.examples)])
 	if skill_exchange != null:
 		skill_exchange.advert_saved(String(rec.name))
 	return {"ok": true, "reason": String(r.reason), "skill": _skill_row(rec), "feed": learned,
@@ -1166,11 +1198,15 @@ func _teach_match_proof(now_ms: int) -> void:
 func teach_dots() -> Array:
 	var out: Array = []
 	var wall: int = int(wall_ms.call())
+	var logged: Array = practice_log.rows() if practice_log != null else []
 	for value: Variant in skill_store.records:
 		var rec: Dictionary = value
 		var id: String = String(rec.get("id", ""))
 		var last: int = practice_log.last_practice_ms(id, String(rec.get("name", ""))) if practice_log != null else -1
-		out.append({"id": id, "name": String(rec.get("name", "")), "held": String(rec.get("from_id", "")) != "",
+		# (gd2) the practices completed (the practice log's rows of this skill): the sense card's how-well bar
+		var done: int = logged.filter(func(l): return l is Dictionary and (String((l as Dictionary).get("skill_id", "")) == id
+			or String((l as Dictionary).get("skill_name", "")) == String(rec.get("name", "")))).size()
+		out.append({"id": id, "name": String(rec.get("name", "")), "held": String(rec.get("from_id", "")) != "", "done": done,
 			"days": PracticeLogScript.days_since(-1, last, wall),
 			"taught": int(skill_relations.learners_of(id)) if skill_relations != null else 0,
 			"available": bool(_skill_row(rec).available)})
@@ -1243,7 +1279,9 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 	return {"id": String(rec.id), "name": String(rec.name), "need": null, "line": null,
 		"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
 		"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
-		"why": why if why != "" else "payment is void" if not paid else null}
+		"why": why if why != "" else "payment is void" if not paid else null,
+		# (gd2) the sense card's readings: who it came from, the examples it was learnt from, its input
+		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", ""))}
 	# (wire-a end)
 
 
@@ -2289,7 +2327,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		"body_sense":
 			return _body_sense(args)
 		"learn_record_start":
-			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms)
+			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
+				bool(args.get("auto", false)), String(args.get("input", "")))
 			if bool(started.get("ok", false)):
 				print("hexy proof: learn_record start 0")
 			return started

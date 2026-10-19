@@ -98,6 +98,8 @@ const BirthAsk = preload("res://scripts/integration/birth_ask.gd")
 const MODELS: Array = [null, Hexy, Live, Teach, Learn, Connect, Share, Reflect, Out]
 ## The frame every face shares (not a face: no TAPS).
 const Frame = preload("res://scripts/integration/model/frame.gd")
+## (gd2) The sense card's readings, 03 and 04 (not a face: learn.gd answers its taps).
+const Sense = preload("res://scripts/integration/model/sense.gd")
 
 signal close_requested
 signal redraw_requested(now_ms: int)
@@ -303,6 +305,8 @@ var _last_self_drop: Variant = null
 
 var _last_said: String = ""
 var _now_ms: int = 0
+## (gd2) Each sense cell's live trace: input -> [level 0..1 | null], one per tick (sense.gd note_tick).
+var sense_traces: Dictionary = {}
 
 
 func _init() -> void:
@@ -731,6 +735,8 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 	_say_ask(now_ms)  # (ui1) the lowest line's ask: once, as Hexy's bubble
 	if _dict("learn").get("state") != "finished":
 		learn_why = ""
+	Sense.note_tick(self)  # (gd2) the cells' live traces
+	Sense.step(self, now_ms)  # (gd2) the sense card: closed off its face, catching on NEW SKILL
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
@@ -1494,6 +1500,11 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles,
 		"asking_birth": birth_ask.active(), "learn_field_active": learn_field_active}
+
+
+## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.
+func sense_card_view() -> Dictionary:
+	return Sense.view(self)
 
 
 ## (gd1) THE FACE'S GUIDE LINE on 03 Teach and 04 Learn (teach.gd / learn.gd

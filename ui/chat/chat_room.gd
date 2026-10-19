@@ -179,13 +179,66 @@ func _layout() -> void:
 		var colour: Color = ME if own else (THEM if b.get("them") == true else HEXY)
 		_rows.append({"id": String(b.get("id", "")), "text": String(b.get("text", "")), "own": own, "them": b.get("them") == true, "fold": b.get("fold") == true,
 			"rect": Rect2(x, y, w, h), "lines": lines, "subs": subs, "colour": colour, "alpha": float(item.alpha),
-			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0), "guide": String(b.get("guide", ""))})
+			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0), "guide": String(b.get("guide", "")),
+			"card": bool(b.get("field", false)) or b.get("fold") == true, "field": bool(b.get("field", false)), "live": chips.any(func(c): return c is Dictionary and c.get("live", true) == true)})
 		y += h + chips_h + (CHIP_GAP * u if h > 0.0 and chips_h > 0.0 else 0.0) + GAP * u
 	if typing():
 		_rows.append({"id": "", "typing": true, "rect": Rect2(SIDE * u, y, 52.0 * u, TYPING_H * u)})
 		y += TYPING_H * u + GAP * u
 	_content_h = maxf(0.0, y - GAP * u)
 	_fits = kept  # lines that left are forgotten
+	_whole_lines()
+
+
+## (gd2, owner's shot of Teach: "a Hexy near: you are Field..." cut at its top) FLOATING,
+## A LINE IS SHOWN WHOLE OR NOT AT ALL: while the lines are taller than the room, one
+## line goes -- the oldest with nothing to touch first, then the oldest that is not a
+## card (a card waits for its answer: Allow all, a name; chips of the moment with no
+## words go here too), then a card that asks no word (the entry is the asking card's
+## field), last the oldest. The newest to arrive of the lines with words and the cards
+## always stays whole. The history scrolls, so it keeps every line.
+func _whole_lines() -> void:
+	if not collapsed or size.y <= 0.0:
+		return
+	while _content_h > size.y + 0.5 and _rows.size() > 1:
+		var all: Array = range(_rows.size()).filter(func(i): return not bool(_rows[i].get("typing", false)))
+		var card: Callable = func(i): return bool(_rows[i].get("card", false))
+		# The line kept whole: the newest to arrive of the lines with words and the cards
+		# (a card asking a word first on a tie, then the lower one).
+		var keep: int = -1
+		var best: Array = []
+		for i in all:
+			if not card.call(i) and String(_rows[i].get("text", "")) == "":
+				continue
+			var rank: Array = [int(_seen.get(String(_rows[i].get("id", "")), 0)), 1 if bool(_rows[i].get("field", false)) else 0, i]
+			if best.is_empty() or rank > best:
+				best = rank
+				keep = i
+		var rest: Array = all.filter(func(i): return i != keep)
+		var pick: Array = rest.filter(func(i): return not card.call(i) and not bool(_rows[i].get("live", false)))
+		if pick.is_empty():
+			pick = rest.filter(func(i): return not card.call(i))
+		if pick.is_empty():
+			pick = rest.filter(func(i): return card.call(i) and not bool(_rows[i].get("field", false)))
+		if pick.is_empty():
+			pick = rest
+		if pick.is_empty() or rest.size() == all.size() and all.size() <= 1:
+			return
+		_drop_row(int(pick[0]))
+
+
+## Takes row k out of the floating lines, the rows under it moved up into its place.
+func _drop_row(k: int) -> void:
+	var top: float = float((_rows[k].rect as Rect2).position.y)
+	var gone: float = (float((_rows[k + 1].rect as Rect2).position.y) - top) if k + 1 < _rows.size() else (_content_h - top + (GAP * u if k > 0 else 0.0))
+	_rows.remove_at(k)
+	for i in range(k, _rows.size()):
+		var r: Dictionary = _rows[i]
+		var rr: Rect2 = r.rect
+		r["rect"] = Rect2(rr.position - Vector2(0.0, gone), rr.size)
+		if r.has("chip_top"):
+			r["chip_top"] = float(r.chip_top) - gone
+	_content_h = maxf(0.0, _content_h - gone)
 
 
 ## A bubble's text in rows: a newline in the text starts a new row (Kit.fit
