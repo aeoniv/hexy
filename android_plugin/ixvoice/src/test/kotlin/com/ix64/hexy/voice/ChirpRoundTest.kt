@@ -25,9 +25,13 @@ class ChirpRoundTest {
 
 	@Test
 	fun aTrainInsideOrOutsideItsWindow() {
-		// FIRST_MS 1400 and SECOND_MS 4050 in a 5900 ms window (air_round.gd).
+		// ck1's FIRST_MS 1400 and SECOND_MS 4050 in a 5900 ms window, and (ck4)
+		// 2900 and 6650 in 10000 (air_round.gd, covering a 2.5 s bound).
 		assertTrue(ChirpMatch.trainInWindow(1400.0, 5900.0))
 		assertTrue(ChirpMatch.trainInWindow(4050.0, 5900.0))
+		assertTrue(ChirpMatch.trainInWindow(2900.0, 10000.0))
+		assertTrue(ChirpMatch.trainInWindow(6650.0, 10000.0))
+		assertTrue(10000 <= Chirp.ROUND_MAX_MS)
 		// the r8a case: played when the window was already over
 		assertFalse(ChirpMatch.trainInWindow(5950.0, 5900.0))
 		// the train is 450 ms long: a start 5500 ms in runs past the end

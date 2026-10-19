@@ -563,9 +563,46 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 			return r.together.song_transport(true)
 	return r.together.stop()
 
-## The act's journal entry, through the one completion route (it feeds nothing).
+## The act's journal entry, through the one completion route (a judged
+## rhythm's feeds line 6; the others feed nothing).
+## (ck4) WITH ITS FRAME. On r11c both phones judged the rhythm and said
+## `coin_none ... why=no frame: every value carries its place, time and body`:
+## journal.gd sign refuses a receipt without a `frame`, and together.gd's entry
+## never had one (it cannot: Clean refuses a key named "frame" on the radio
+## road, so the frame is this phone's own and is added here, where every other
+## act's receipt gets its frame).
 func together_journal(entry: Dictionary) -> Dictionary:
-	return commit(entry, _now_ms)
+	var act: Dictionary = entry.duplicate(true)
+	if not act.get("frame") is Dictionary:
+		act["frame"] = _act_frame(_now_ms)
+	return commit(act, _now_ms)
+
+
+## (ck4) The frame a together act's receipt carries, from what this phone
+## holds now: the senses' frame (time, local day, body or the reason it is
+## absent) with the coarse place reading (new or visited and its accuracy; no
+## coordinates), or null with the reason the place is absent beside it. The
+## senses' own frame says place null "ixloc is not in this build"; the place is
+## read where the coarse place lives (_place_reading).
+func _act_frame(now_ms: int) -> Dictionary:
+	var r: Object = ring()
+	var f: Dictionary = {}
+	if r != null and r.senses != null and r.senses.has_method("frame"):
+		f = (r.senses.frame(now_ms) as Dictionary).duplicate(true)
+	elif _frame is Dictionary:
+		f = (_frame as Dictionary).duplicate(true)
+	else:
+		f = {"place": null, "time": {"t_ms": now_ms}, "body": null, "why": {"body": "no senses on this phone"}}
+	var why: Dictionary = (f.get("why") as Dictionary).duplicate() if f.get("why") is Dictionary else {}
+	var place: Dictionary = _place_reading(now_ms)
+	if place.has("value"):
+		f["place"] = {"new": float(place["value"]) >= 0.5, "acc_m": float(_fix.get("acc_m", 0.0)), "source": String(place["source"])}
+		why["place"] = null
+	else:
+		f["place"] = null
+		why["place"] = String(place["absent"])
+	f["why"] = why
+	return f
 
 ## Journey corner 8: a shared act happened on this phone.
 func together_happened() -> void:

@@ -227,9 +227,11 @@ internal class Chirp(
 		fun reference(): FloatArray = ChirpMatch.sweep(true)
 
 		/** (ck1) The pair round's window, bounded so a caller with a bug
-		 * cannot hold the microphone open for a minute. */
+		 * cannot hold the microphone open for a minute. (ck4) 12 s, was 9: the
+		 * plan now covers the room clock's whole 2.5 s bound in a 10 s window
+		 * (air_round.gd WINDOW_MS, PLUGIN_WINDOW_MAX_MS). */
 		const val ROUND_MIN_MS = 1000
-		const val ROUND_MAX_MS = 9000
+		const val ROUND_MAX_MS = 12000
 		/** A capture clock further than this from nanoTime is a bad stamp,
 		 * not a crystal; the nominal rate is used and said as 0 ppm. */
 		const val RATE_SANE_PPM = 2000.0
@@ -778,7 +780,9 @@ internal class Chirp(
 			if (!precise) degraded(NO_TIMESTAMP)
 			val x = ChirpMatch.fromPcm16(pcm, got / 2)
 			val own = ChirpMatch.find(x, up)
-			val other = ChirpMatch.find(x, !up)
+			// (ck4) the other train away from the own one (r11c: the own train's
+			// echo out-scored the Fold's real train): ChirpMatch.findOther
+			val other = ChirpMatch.findOther(x, !up, own)
 			fun ns(pos: Double): Long = anchorNs + Math.round((pos - anchorFrame) * nsPerFrame)
 			// (ck3) THE EVIDENCE: where in the window the train was asked for and
 			// where it really left (the head's stamp), how much of it the head
@@ -797,12 +801,16 @@ internal class Chirp(
 			val vol = mediaVolume()
 			val volumeWhy = ChirpSource.volumeWhy(vol.first, vol.second)
 			// The volume's words first: a proof line keeps 120 characters, and
-			// the act a person can take must survive the cut.
+			// the act a person can take must survive the cut. (ck4) Then the
+			// decisive numbers, tagged own / other, then the plain words (r11c
+			// cut "... (the other" before the number that said why). The head's
+			// stamp (filled from ck4 on) judges a train outside its window only
+			// when the own train was not heard: a heard train was inside.
 			val why = when {
-				outside -> ChirpMatch.fmt("this phone's own chirp played at %.0f ms, outside its %.0f ms window", playedMs, windowMs)
+				!own.ok && outside -> ChirpMatch.fmt("own played at %.0f ms of a %.0f ms window: this phone's own chirp played outside its window", playedMs, windowMs)
 				!own.ok -> (if (volumeWhy != "") "$volumeWhy; " else "") +
-					"this phone did not hear its own chirp: " + own.why
-				!other.ok -> "the other phone's chirp was not heard: " + other.why
+					"own " + own.why + "; this phone did not hear its own chirp"
+				!other.ok -> "other " + other.why + "; the other phone's chirp was not heard"
 				!precise -> "this microphone gives no audio timestamp"
 				else -> ""
 			}
@@ -943,11 +951,22 @@ internal class Chirp(
 				why[0] = "this phone's speaker played nothing"
 				return
 			}
+			// (ck4) THE HEAD'S STAMP, POLLED while the train plays. r11c read it
+			// once, right after the head first moved, and both phones said
+			// emit=-1: a track's timestamp is not ready until the HAL has
+			// presented frames (getTimestamp false, or framePosition 0, for the
+			// first tens of ms). The train's own 450 ms are being waited out
+			// anyway, so the stamp is asked for every TIMESTAMP_WAIT_MS of them
+			// until one comes; none in all that time stays -1.
 			val ts = AudioTimestamp()
-			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && tr.getTimestamp(ts) && ts.framePosition > 0) {
-				emitted[0] = ts.nanoTime - framesToNanos(ts.framePosition)
+			val until = System.nanoTime() + (pcm.size * 1000L / RATE + 60L) * 1_000_000L
+			while (System.nanoTime() < until && !cancelled) {
+				if (emitted[0] < 0L && Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+					tr.getTimestamp(ts) && ts.framePosition > 0) {
+					emitted[0] = ts.nanoTime - framesToNanos(ts.framePosition)
+				}
+				Thread.sleep(if (emitted[0] < 0L) TIMESTAMP_WAIT_MS else maxOf(1L, minOf(20L, (until - System.nanoTime()) / 1_000_000L)))
 			}
-			Thread.sleep(pcm.size * 1000L / RATE + 60L)
 			log.head = tr.playbackHeadPosition.toLong() and 0xffffffffL
 			if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) log.underruns = tr.underrunCount
 		} catch (t: Throwable) {

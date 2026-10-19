@@ -102,6 +102,46 @@ internal object ChirpMatch {
 	 * loses by the same, where the floor rule alone took it (numpy: a loud
 	 * falling train in brown noise read 44 times the rising one's floor). */
 	const val SHAPE_RATIO = 2.0
+	/**
+	 * (ck4) THE OTHER PHONE'S TRAIN, AWAY FROM MY OWN. On r11c the A22's own
+	 * falling train (self_snr 185.6, at 4201 ms) left a rising-template match
+	 * 51 ms after it (other_snr 31.9, at 4252 ms): the room's reverberation of
+	 * a loud sweep reads as a sweep of either shape under a window normalized
+	 * by its own energy. It beat the Fold's real, quieter train, and the shape
+	 * check then rightly refused it, so the round failed. The other train is
+	 * looked for only outside a guard around this phone's own train: from
+	 * [GUARD_BEFORE_MS] before the own train's first sweep to [GUARD_AFTER_MS]
+	 * after it, its three sweeps (400 ms), one more sweep on each side (the
+	 * opposite shape meets a sweep across one sweep's length), and 650 ms of
+	 * reverberation after the last one. The guard is kept out of the
+	 * runner-up and the floor too: the own train's echo is not "another
+	 * candidate" of the other's train. The tail's length: a sweep 40 dB over
+	 * the room's noise stays above it for 40/60 of the room's reverberation
+	 * time. Numpy port of this filter, a loud own train and no other train:
+	 * with 350 ms of tail (800 in all) a 0.9 s room left matches up to 5.8
+	 * times the floor just past the guard and a 1.2 s room locked; with 650 ms
+	 * (1100 in all) nothing outside the guard passed 3.4, up to 1.2 s. The
+	 * pair round's plan keeps the other train at least 1250 ms from the own
+	 * one (air_round.gd TRAIN_MS + SPACE_MS), so the guard never hides it.
+	 */
+	const val GUARD_BEFORE_MS = 500
+	const val GUARD_AFTER_MS = 1100
+	/**
+	 * (ck4) THE OTHER TRAIN'S SHAPE, honest under reverberation. The other
+	 * phone's sweep crosses a room: at a metre or more most of what reaches
+	 * the microphone is reverberation (direct-to-reverberant -5 to -10 dB),
+	 * which the opposite template reads about as well as the right one. In
+	 * the numpy port the right train read 0.30 to 0.57 (-5 dB) and 0.47 to
+	 * 0.86 (-10 dB) of its own score in the opposite shape, so [SHAPE_RATIO]'s
+	 * one half refused real trains: the Fold's on r11c (other_snr 43 at
+	 * 4239 ms, refused on shape). Once the own train and its tail are out of
+	 * the search, the rule for the other train is that the opposite shape must
+	 * not match BETTER (a ratio of 1); a sound of this phone's own shape still
+	 * reads 2.8 to 6 times better in its own shape and is refused. The own
+	 * train is heard from centimetres (0.15 to 0.22 in the port) and keeps
+	 * [SHAPE_RATIO].
+	 */
+	const val OTHER_SHAPE_RATIO = 1.0
 	const val FIRST_LOOKBACK_MS = 15
 	const val FIRST_FRACTION = 0.5
 
@@ -170,8 +210,17 @@ internal object ChirpMatch {
 	 * WHERE IN THIS WINDOW DID THE TRAIN OF SHAPE `up` ARRIVE? Never silent: a
 	 * refusal carries its reason (silence, no match, a weak match, a peak
 	 * pinned to its search edge).
+	 *
+	 * (ck4) `avoid`: the first sample of a train of the OTHER shape already
+	 * found in this window (this phone's own); no lag in its guard
+	 * ([GUARD_BEFORE_MS], [GUARD_AFTER_MS]) is a candidate, the runner-up or
+	 * the floor. -1: none. `shapeRatio`: how much better this shape must match
+	 * than the opposite one ([SHAPE_RATIO], [OTHER_SHAPE_RATIO]).
+	 * Every reason begins with its decisive numbers (a proof line keeps 120
+	 * characters): the gate, its value and its limit, and where it sat.
 	 */
-	fun find(x: FloatArray, up: Boolean, count: Int = TRAIN, gap: Int = TRAIN_GAP): Found {
+	fun find(x: FloatArray, up: Boolean, count: Int = TRAIN, gap: Int = TRAIN_GAP,
+			avoid: Double = -1.0, shapeRatio: Double = SHAPE_RATIO): Found {
 		val refI = sweep(up, false)
 		val refQ = sweep(up, true)
 		val m = refI.size
@@ -182,7 +231,7 @@ internal object ChirpMatch {
 		for (v in x) sum += v.toDouble() * v
 		val level = sqrt(sum / x.size)
 		if (level < SILENCE_RMS) {
-			return refuse(fmt("the window is silent (rms %.4f): the microphone delivered nothing", level), level)
+			return refuse(fmt("rms %.4f: the window is silent: the microphone delivered nothing", level), level)
 		}
 
 		// ── coarse: the envelope at RATE/DECIMATION, then the train's sum ──
@@ -195,39 +244,53 @@ internal object ChirpMatch {
 		val lags = curve.size - span
 		if (lags <= 0) return refuse("window shorter than the chirps it should hold", level)
 		val score = DoubleArray(lags)
-		var best = 0
+		// (ck4) the guard around the own train, in coarse lags (empty when none)
+		val avoidLo = if (avoid >= 0.0) Math.floor((avoid - GUARD_BEFORE_MS * RATE / 1000.0) / DECIMATION).toInt() else Int.MAX_VALUE
+		val avoidHi = if (avoid >= 0.0) Math.ceil((avoid + GUARD_AFTER_MS * RATE / 1000.0) / DECIMATION).toInt() else Int.MIN_VALUE
+		fun open(l: Int) = l < avoidLo || l > avoidHi
+		var best = -1
 		for (l in 0 until lags) {
 			var s = 0.0
 			for (j in 0 until count) s += curve[l + j * gD]
 			score[l] = s
-			if (s > score[best]) best = l
+			if (open(l) && (best < 0 || s > score[best])) best = l
 		}
+		if (best < 0) return refuse("the own train's guard covers the whole window", level)
 		val lobeD = LOBE_SAMPLES / DECIMATION
-		val first = firstArrival(score, best, FIRST_LOOKBACK_MS * RATE / 1000 / DECIMATION, lobeD)
+		var first = firstArrival(score, best, FIRST_LOOKBACK_MS * RATE / 1000 / DECIMATION, lobeD)
+		if (!open(first)) first = best
 		// The runner-up: the best train score outside the train's own reach. A
 		// lag one gap early or late still lines two of the three sweeps up
 		// (2/3 of the peak), so the reach is the train's span on BOTH sides.
 		val guardD = GUARD_SAMPLES / DECIMATION
 		var runner = 0.0
+		var opened = 0
 		for (l in 0 until lags) {
+			if (!open(l)) continue
+			opened++
 			if (l >= first - span - guardD && l <= first + span + guardD) continue
 			if (score[l] > runner) runner = score[l]
 		}
 		val top = score[best]
 		val quality = if (runner <= 1e-12) 999.0 else top / runner
-		val floor = median(score)
+		val floor = if (opened == lags) median(score) else median(score.filterIndexed { l, _ -> open(l) }.toDoubleArray())
 		val snr = if (floor <= 1e-12) 999.0 else top / floor
 		val bestAt = (first * DECIMATION).toDouble()
+		val atMs = bestAt * 1000.0 / RATE
 		if (top / count < PEAK_ABS_MIN || snr < SNR_MIN) {
-			return refuse(fmt("no chirp in this window (peak %.3f, %.1f times its floor, needs %.1f)", top / count, snr, SNR_MIN),
+			return refuse(fmt("snr %.1f (needs %.1f) peak %.3f at %.0f ms: no chirp in this window", snr, SNR_MIN, top / count, atMs),
 				level, quality, top / count, snr, bestAt)
 		}
 		if (quality < QUALITY_MIN) {
-			return refuse(fmt("no chirp in this window (quality %.2f, needs %.2f)", quality, QUALITY_MIN), level, quality, top / count, snr, bestAt)
+			return refuse(fmt("quality %.2f (needs %.2f) snr %.1f at %.0f ms: no chirp in this window", quality, QUALITY_MIN, snr, atMs),
+				level, quality, top / count, snr, bestAt)
 		}
 		// THE SHAPE: the opposite sweep's best train within one sweep of this
 		// one (a rising template meets a falling sweep off its start, so the
-		// opposite is looked for around the place, not only at it).
+		// opposite is looked for around the place, not only at it), against
+		// (ck4) the train's own best score: the first-arrival rule may place
+		// the train on an earlier, weaker hump (a direct path under a louder
+		// echo), which is the timing, not how well the shape matched.
 		val oI = decimate(sweep(!up, false))
 		val oQ = decimate(sweep(!up, true))
 		val reach = m / DECIMATION
@@ -240,8 +303,9 @@ internal object ChirpMatch {
 			for (j in 0 until count) s += oCurve[l + j * gD]
 			if (s > opposite) opposite = s
 		}
-		if (opposite * SHAPE_RATIO > score[first]) {
-			return refuse(fmt("no chirp of this shape in this window (the other sweep matches %.1f times better)", opposite / maxOf(score[first], 1e-12)),
+		if (opposite * shapeRatio > top) {
+			return refuse(fmt("shape %.2f (max %.2f) snr %.1f at %.0f ms: no chirp of this shape in this window (the opposite sweep matches as well)",
+					opposite / maxOf(top, 1e-12), 1.0 / shapeRatio, snr, atMs),
 				level, quality, top / count, snr, bestAt)
 		}
 
@@ -252,16 +316,17 @@ internal object ChirpMatch {
 			val centre = (first + j * gD) * DECIMATION
 			val lo = maxOf(0, centre - REFINE_RADIUS)
 			val hi = minOf(x.size - m, centre + REFINE_RADIUS)
-			if (hi - lo < 3) return refuse("a chirp sits past the end of the window", level, quality)
+			val centreMs = centre * 1000.0 / RATE
+			if (hi - lo < 3) return refuse(fmt("sweep %d at %.0f ms: a chirp sits past the end of the window", j + 1, centreMs), level, quality, at = bestAt)
 			val fine = envelope(x, refI, refQ, lo, hi)
 			var p = 0
 			for (i in fine.indices) if (fine[i] > fine[p]) p = i
 			p = firstArrival(fine, p, REFINE_RADIUS, LOBE_SAMPLES)
 			if ((p == 0 && lo > 0) || (p == fine.size - 1 && hi < x.size - m)) {
-				return refuse("the refined peak is pinned to the edge of its search", level, quality)
+				return refuse(fmt("sweep %d at %.0f ms: the refined peak is pinned to the edge of its search", j + 1, centreMs), level, quality, at = bestAt)
 			}
 			if (fine[p] < PEAK_ABS_MIN) {
-				return refuse(fmt("chirp %d is too weak (peak %.4f)", j + 1, fine[p]), level, quality)
+				return refuse(fmt("peak %.4f (needs %.4f) sweep %d at %.0f ms: a chirp is too weak", fine[p], PEAK_ABS_MIN, j + 1, centreMs), level, quality, at = bestAt)
 			}
 			peakSum += fine[p]
 			positions[j] = lo + p + parabola(fine, p)
@@ -274,6 +339,14 @@ internal object ChirpMatch {
 	 * read never asks for the whole window: a blocking read returns only
 	 * when it is full, and the train is scheduled after the first read. */
 	fun readChunkBytes(minBuf: Int): Int = maxOf(RATE / 50 * 2, if (minBuf > 0) minBuf else 0)
+
+	/** (ck4) The other phone's train, in a window where this phone's own train
+	 * was found at `own`: the guard keeps the own train and its echo out of
+	 * the search, and the shape rule is the far one. With no own train found
+	 * there is no guard, and the strict rule stays (the round fails on the
+	 * own train anyway; this is evidence only). */
+	fun findOther(x: FloatArray, up: Boolean, own: Found): Found =
+		if (own.ok) find(x, up, avoid = own.at, shapeRatio = OTHER_SHAPE_RATIO) else find(x, up)
 
 	/** (ck3) Whether a train that left the speaker `playedMs` into a window of
 	 * `windowMs` lies wholly inside it (the train is [TRAIN] sweeps). */
