@@ -11,7 +11,7 @@ const Kit = preload("res://ui/kit.gd")
 ##             nothing is written; Enter (text_submitted) does the same
 ##   saved     a moving recording: Enter -> saved; the draft closes at once,
 ##             the skill is in 03's and 06's lists before the next tick, the
-##             line says "saved ...", the field empties; the next ring tick's
+##             line says "I learned <name>." (gd1; the backend's "saved ..." on the log road), the field empties; the next ring tick's
 ##             `skills` holds it
 ##   keyboard  with the soft keyboard open the chat band (name field, Save)
 ##             sits above it
@@ -211,7 +211,7 @@ func _saved() -> void:
 	_field().text_submitted.emit("wave")
 	await _settle()
 	var now: int = Time.get_ticks_msec()
-	check(String(m.chat_line(now)["text"]).begins_with("Hexy · saved wave"), "Enter saves: the line says '%s'" % m.chat_line(now)["text"])
+	check(String(m.chat_line(now)["text"]) == "Hexy · I learned wave." and m.logged.any(func(l): return String(l).begins_with("saved wave")), "Enter saves: the line says '%s', the backend's reason on the log road" % m.chat_line(now)["text"])
 	check(m.tick.get("learn") == null and not m.card_view()["visible"] and not _field_on() and _field().text == "",
 		"the draft closes at once; the field is gone and empty")
 	var names3: Array = (m.face_view(3)["skills"] as Array).map(func(r): return String(r.get("name", "")))

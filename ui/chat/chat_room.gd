@@ -179,7 +179,7 @@ func _layout() -> void:
 		var colour: Color = ME if own else (THEM if b.get("them") == true else HEXY)
 		_rows.append({"id": String(b.get("id", "")), "text": String(b.get("text", "")), "own": own, "them": b.get("them") == true, "fold": b.get("fold") == true,
 			"rect": Rect2(x, y, w, h), "lines": lines, "subs": subs, "colour": colour, "alpha": float(item.alpha),
-			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0)})
+			"chips": chip_rows, "chip_top": y + h + (CHIP_GAP * u if h > 0.0 else 0.0), "guide": String(b.get("guide", ""))})
 		y += h + chips_h + (CHIP_GAP * u if h > 0.0 and chips_h > 0.0 else 0.0) + GAP * u
 	if typing():
 		_rows.append({"id": "", "typing": true, "rect": Rect2(SIDE * u, y, 52.0 * u, TYPING_H * u)})
@@ -398,6 +398,7 @@ func _draw() -> void:
 				draw_string(Kit.sans(), Vector2(rect.position.x + PAD * u, ty + SUB_LINE * u * 0.75), String(l), HORIZONTAL_ALIGNMENT_LEFT, -1, sfs, Color(Kit.MUTED, a))
 				ty += SUB_LINE * u
 			_note_drawn(r, rect)
+			_note_guide(r, rect)
 	var cfs: int = maxi(11, int(round(12.0 * u)))
 	for c in _chips:
 		var cr: Rect2 = c.rect
@@ -421,6 +422,24 @@ func _note_drawn(row: Dictionary, rect: Rect2) -> void:
 	var line: String = "hexy drawn: bubble %s %s" % ["right" if row.own else "left", String(row.text).replace("\n", " ").replace("\r", " ")]
 	print(line)
 	bubble_drawn.emit(line)
+
+
+## (gd1) A face's guide line (03 / 04, screen_model _guide_bubble): "hexy drawn: <face> line
+## <phase>" and one "hexy drawn: chip <label>" per chip, when the phase shown changes.
+var _guide_told: String = ""
+
+
+func _note_guide(row: Dictionary, rect: Rect2) -> void:
+	var g: String = String(row.get("guide", ""))
+	if not OS.is_debug_build() or g == "" or g == _guide_told or float(row.alpha) < 1.0:
+		return
+	if not is_visible_in_tree() or not Rect2(Vector2.ZERO, size).encloses(rect):
+		return
+	_guide_told = g
+	print("hexy drawn: %s" % g)
+	for chip_row in row.chips:
+		for item in chip_row:
+			print("hexy drawn: chip %s" % String(item.chip.get("label", "")).to_lower())
 
 
 func _lit_index() -> int:

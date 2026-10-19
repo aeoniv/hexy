@@ -127,6 +127,85 @@ static func _record_hint(m: Object, st: String, senses: Array) -> String:
 	return "%s %s · pause cuts a step" % ["recording" if st == "recording" else "records", " and ".join(words)]
 
 
+## (gd1, owner: "learn what? click where? nothing is clear and has any feedback")
+## THE GUIDE: one plain line that always says the next physical action, and the
+## chips valid now. {face, phase, text, chips: [{label, taps: [{do, ...}]}]}; a
+## chip runs its taps in order through face_tap (the same roads as the centre and
+## the cells: nothing new decides). The chat draws it under the honeycomb as
+## Hexy's last line (screen_model chat_view); while the name card is open the
+## card is this line and its Save / Discard are the chips.
+## phase  allow (no sense can record) · idle · recording · paused · captured ·
+##        saving · saved · failed
+static func guide(m: Object) -> Dictionary:
+	var v: Dictionary = view(m)
+	var st: String = String(v.get("state", ""))
+	var phase: String = String(v.get("phase", "idle"))
+	var chosen: Array = m.get_meta("learn_sources", [])
+	var senses: Array = v.get("senses", []) if not (v.get("senses", []) as Array).is_empty() else chosen
+	var secs: float = float(v.get("elapsed")) if (v.get("elapsed") is float or v.get("elapsed") is int) else 0.0
+	var parts: int = int(v.get("steps", 0))
+	var keep: Array = [{"label": "save", "taps": [{"do": "learn_keep"}]}]
+	var discard: Array = [{"label": "discard", "taps": [{"do": Spine.ACT_LEARN_RECORD_DISCARD}]}]
+	var out: Dictionary = {"face": "learn", "phase": phase, "text": "", "chips": []}
+	if st == "recording":
+		out.phase = "recording"
+		out.text = "Recording %s %s · pause cuts a part" % [what_of(senses), clock(secs)]
+		out.chips = [{"label": "pause", "taps": [{"do": Spine.ACT_LEARN_RECORD_PAUSE}]},
+			{"label": "finish", "taps": [{"do": Spine.ACT_LEARN_RECORD_FINISH}]}]
+	elif st == "paused":
+		out.phase = "paused"
+		out.text = "Paused at %s · %d %s · resume or finish" % [clock(secs), parts, "part" if parts == 1 else "parts"]
+		out.chips = [{"label": "resume", "taps": [{"do": Spine.ACT_LEARN_RECORD_RESUME}]},
+			{"label": "finish", "taps": [{"do": Spine.ACT_LEARN_RECORD_FINISH}]}] + discard
+	elif phase == "saving":
+		out.text = "Saving %s · Hexy is learning it" % String(m.saving)
+	elif st == "finished" and phase == "failed":
+		out.text = "Not saved: %s" % String(m.learn_why)
+		out.chips = keep + discard
+	elif st == "finished":
+		out.phase = "captured"
+		var name: String = String(m.card_field).strip_edges()
+		out.text = "%s: %d %s, %d s · type a name, then save" % [name if name != "" else "Unnamed", parts, "part" if parts == 1 else "parts", roundi(secs)]
+		out.chips = keep + discard
+	else:
+		# No draft open: what a record tap would record, or why it cannot.
+		var sources: Array = v.get("sources", [])
+		var can: Array = sources.filter(func(s): return bool(s.available)).map(func(s): return String(s.key))
+		var picked: Array = chosen.filter(func(k): return can.has(k))
+		var record: Array = [{"do": "rec"}]
+		if picked.is_empty() and not can.is_empty():
+			picked = ["body"] if can.has("body") else [can[0]]
+			record = [{"do": "chip", "sense": picked[0]}, {"do": "rec"}]
+		if can.is_empty():
+			out.phase = "allow"
+			var denied: bool = m._dict("permissions").get("body") == "denied"
+			out.text = "Hexy cannot feel the phone move yet · tap allow%s" % (" (Android's settings: motion is denied)" if denied else "")
+			out.chips = [{"label": "allow", "taps": [{"do": "learn_allow"}]}]
+			return out
+		var noun: String = what_of(picked)
+		if phase == "saved" and String(m.get_meta("learn_learned", "")) != "":
+			out.text = "%s is saved · record another %s, or practise it on Teach" % [String(m.get_meta("learn_learned", "")), noun]
+		elif phase == "failed":
+			out.text = "Recording did not start · tap record to try again"
+		else:
+			out.phase = "idle"
+			out.text = ("Move the phone. Tap record to teach Hexy a movement." if noun == "movement"
+				else "Make a sound. Tap record to teach Hexy a sound.")
+		out.chips = [{"label": "record", "taps": record}]
+	return out
+
+
+## The guide's word for what a recording takes in.
+static func what_of(senses: Array) -> String:
+	return "movement" if senses.has("body") or senses.is_empty() else "sound"
+
+
+## Seconds as m:ss.
+static func clock(secs: float) -> String:
+	var s: int = maxi(0, int(floor(secs)))
+	return "%d:%02d" % [s / 60, s % 60]
+
+
 ## A finished recording asks its name; a refused Save keeps the backend's
 ## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:

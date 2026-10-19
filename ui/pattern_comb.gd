@@ -40,6 +40,8 @@ const RIM: Color = Color(Style.LINE, 0.85)
 const RIM_DIM: Color = Color(Style.DIM, 0.45)
 const GOLD: Color = Style.AMBER
 const TRACK: Color = Color(Style.DIM, 0.4)
+## (gd1) a chosen input's fill: solid against the others' outline.
+const CHOSEN_FILL: Color = Color(Style.AMBER, 0.32)
 
 ## 03: inputs -> pattern -> door (true); 04 flips every arrow (false).
 var inward: bool = true
@@ -154,8 +156,10 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 		else:
 			row = comb["inputs"][i]
 			var st: String = String(row["state"])
-			_cell(at, s, st == "on", GOLD if bool(row.get("chosen", false)) else (RIM if st == "on" else RIM_DIM), st == "none")
-			_word(at, s, String(row["name"]), st == "on")
+			var picked: bool = bool(row.get("chosen", false))
+			# (gd1) the chosen sense is solid (gold fill), the others outline, the silent dim
+			_cell(at, s, st == "on", GOLD if picked else (RIM if st == "on" else RIM_DIM), st == "none", CHOSEN_FILL if picked else Style.NONE)
+			_word(at, s, String(row["name"]), st == "on" or picked)
 			_hit(box_r, input_action(v, i))
 		_metrics(at, s, row)
 
@@ -165,8 +169,9 @@ func _lines(row: Dictionary) -> Array:
 	return l if l.size() == 6 else [null, null, null, null, null, null]
 
 
-func _cell(at: Vector2, s: float, lit: bool, rim: Color, dashed: bool) -> void:
-	poly(HexGrid.hexagon(at, s), CELL_LIT if lit else Style.NONE, rim, (1.0 if lit else 0.7) * u, 3.0 * u if dashed else 0.0, 3.0 * u if dashed else 0.0)
+func _cell(at: Vector2, s: float, lit: bool, rim: Color, dashed: bool, fill: Color = Style.NONE) -> void:
+	var f: Color = fill if fill.a > 0.0 else (CELL_LIT if lit else Style.NONE)
+	poly(HexGrid.hexagon(at, s), f, rim, (1.4 if fill.a > 0.0 else (1.0 if lit else 0.7)) * u, 3.0 * u if dashed else 0.0, 3.0 * u if dashed else 0.0)
 
 
 func _word(at: Vector2, s: float, w: String, lit: bool) -> void:
@@ -231,6 +236,8 @@ func _opened(v: Dictionary, comb: Dictionary) -> void:
 		var d: Dictionary = ins[i]
 		var st: String = String(d["state"])
 		var used: bool = bool(d.get("chosen", false)) or (st == "on" and inward)
+		if bool(d.get("chosen", false)):
+			circle(p, R * 0.065, CHOSEN_FILL, true)
 		circle(p, R * 0.065, GOLD if used else (RIM if st == "on" else RIM_DIM), false, 0.7 * u, 2.0 * u if st == "none" else 0.0, 2.0 * u)
 		_hit(Rect2(p - Vector2.ONE * R * 0.065, Vector2.ONE * R * 0.13), input_action(v, i))
 		if used:

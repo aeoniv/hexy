@@ -97,6 +97,70 @@ static func view(m: Object) -> Dictionary:
 	return out
 
 
+## (gd1) THE GUIDE, as 04's (learn.gd guide): one plain line that says what Hexy
+## teaches and what the person does now, with the chips valid now; each chip runs
+## its taps through face_tap. While the step card is open the card is this line
+## and its Done / Skip are the chips.
+## phase  empty · offer · allow · unavailable · ready · practising · holding
+static func guide(m: Object) -> Dictionary:
+	var v: Dictionary = view(m)
+	var cells: Array = v.get("cells", [])
+	var chosen: Dictionary = v.get("chosen", {})
+	var practice: Dictionary = m._dict("teach")
+	var out: Dictionary = {"face": "teach", "phase": "empty", "text": "", "chips": []}
+	var learn: Array = [{"label": "learn", "taps": [{"do": "teach_empty"}]}]
+	if not practice.is_empty():
+		var name: String = String(practice.get("skill", ""))
+		var k: int = int(practice.get("step", 1))
+		var n: int = int(practice.get("steps", 1))
+		var mt: Variant = v.get("match") if v.get("match") != null else practice.get("match")
+		var held: float = float(practice.get("held_s", 0.0))
+		out.chips = [{"label": "done", "taps": [{"do": "teach_practice_done"}]}, {"label": "skip", "taps": [{"do": "teach_practice_skip"}]}]
+		if mt != null and is_finite(float(mt)) and float(mt) >= MATCH_PASS:
+			out.phase = "holding"
+			out.text = "Hold it · %s step %d of %d · match %.2f · held %.1f of %d s" % [name, k, n, float(mt), minf(held, MATCH_HOLD_S), int(MATCH_HOLD_S)]
+		else:
+			out.phase = "practising"
+			var reading: String = (" · match %.2f, reach %.2f" % [float(mt), MATCH_PASS]) if mt != null and is_finite(float(mt)) else ""
+			out.text = "Copy the movement Hexy shows · %s step %d of %d%s" % [name, k, n, reading]
+		return out
+	if cells.is_empty():
+		out.text = "Nothing to practise yet. Learn a movement first, or take one from a Hexy near."
+		out.chips = learn
+		return out
+	if chosen.is_empty() or bool(chosen.get("offer", false)):
+		var offer: Dictionary = chosen
+		if offer.is_empty():
+			for row in cells:
+				if bool(row.get("offer", false)) and bool(row.get("available", false)):
+					offer = row
+					break
+		if offer.is_empty() or not bool(offer.get("available", false)):
+			out.phase = "unavailable"
+			out.text = "Nothing to practise now. Learn a movement first, or take one from a Hexy near."
+			out.chips = learn
+			return out
+		out.phase = "offer"
+		out.text = "%s offers %s · tap take to learn it from them" % [String(offer.get("peer_name", "a Hexy near")), String(offer.get("name", ""))]
+		out.chips = [{"label": "take", "taps": [{"do": "teach_centre"}]}]
+		return out
+	var cname: String = String(chosen.get("name", ""))
+	if bool(chosen.get("allow", false)):
+		out.phase = "allow"
+		out.text = "%s needs %s · tap allow" % [cname, String(chosen.get("why", "a sense")).trim_suffix(" (Allow all)")]
+		out.chips = [{"label": "allow", "taps": [{"do": "teach_allow"}]}]
+		return out
+	if not bool(chosen.get("available", true)):
+		out.phase = "unavailable"
+		out.text = "%s cannot be practised: %s · learn another movement" % [cname, String(chosen.get("why", ""))]
+		out.chips = learn
+		return out
+	out.phase = "ready"
+	out.text = "Practise %s: Hexy shows the movement, you copy it · tap practise" % cname
+	out.chips = [{"label": "practise", "taps": [{"do": "skill", "row": chosen}]}]
+	return out
+
+
 ## The name of the held skill a cell stands for ("" for a skill another Hexy offers).
 static func in_hand_name(cell: Dictionary) -> String:
 	return "" if cell.is_empty() or bool(cell.get("offer", false)) else String(cell.get("name", ""))

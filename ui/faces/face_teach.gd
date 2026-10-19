@@ -22,6 +22,7 @@ const FADE_MIN: float = 0.25
 ## Each dot / lesson reading is logged when first drawn (the phone harness reads "hexy drawn:").
 var _dots_told: Dictionary = {}
 var _demo_told: String = ""
+var _progress_told: String = ""
 
 
 func _init() -> void:
@@ -88,6 +89,7 @@ func station(v: Dictionary) -> int:
 ## (t9) The centre of the opened frame: the recorded movement and the person's own on the same lanes.
 ## With no stored prototype (an older record) the six-line signature stays: nothing is made up.
 func _centre_mark(v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void:
+	_progress(v, c0, R)
 	var demo: Array = v.get("demo", [])
 	if demo.is_empty():
 		super._centre_mark(v, c0, R, row)
@@ -107,6 +109,29 @@ func _centre_mark(v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void
 	if told != _demo_told:
 		_demo_told = told
 		print("hexy drawn: teach demo %s" % String(v.get("name", "")))
+
+
+## (gd1) The practice's progress on the centre: the hold at the pass as a ring
+## filling over MATCH_HOLD_S (gold once held), and "step k/n" at the circle's foot.
+func _progress(v: Dictionary, c0: Vector2, R: float) -> void:
+	var steps: int = int(v.get("steps", 0))
+	if steps <= 0:
+		return
+	var r: float = R * 0.26 + 5.0 * u
+	var top: float = -PI / 2.0
+	var m: Variant = v.get("match")
+	var held: float = float(v.get("held_s", 0.0)) if m != null and float(m) >= MATCH_PASS else 0.0
+	arc(c0, r, 0.0, TAU, TRACK, Style.LINE_W * u)
+	var f: float = clampf(held / 2.0, 0.0, 1.0)
+	if f > 0.0:
+		arc(c0, r, top, top + TAU * f, GOLD, Style.STRUT * 1.6 * u)
+	var fs: int = Style.type_px(Style.SMALL, u)
+	var k: int = clampi(int(v.get("step", 1)), 1, steps)
+	text(Rect2(c0 + Vector2(-R * 0.2, R * 0.13), Vector2(R * 0.4, float(fs) * 1.4)), "%d/%d" % [k, steps], fs, Kit.INK, true, 1)
+	var told: String = "%s|%d|%s" % [String(v.get("name", "")), k, "held" if f >= 1.0 else "hold"]
+	if told != _progress_told:
+		_progress_told = told
+		print("hexy drawn: teach progress %d/%d %s" % [k, steps, "held" if f >= 1.0 else "holding" if f > 0.0 else "copying"])
 
 
 ## One lane: `vals` (0.5 = the lane's mid) at sample slots `from`.. of `slots` across `w` from `left`.
