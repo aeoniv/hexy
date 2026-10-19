@@ -147,7 +147,7 @@ static func guide(m: Object) -> Dictionary:
 	var cname: String = String(chosen.get("name", ""))
 	if bool(chosen.get("allow", false)):
 		out.phase = "allow"
-		out.text = "%s needs %s · tap allow" % [cname, String(chosen.get("why", "a sense")).trim_suffix(" (Allow all)")]
+		out.text = "%s needs %s allowed · tap allow" % [cname, String(chosen.get("why", "a sense")).get_slice(" ", 0)]
 		out.chips = [{"label": "allow", "taps": [{"do": "teach_allow"}]}]
 		return out
 	if not bool(chosen.get("available", true)):

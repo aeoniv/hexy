@@ -85,7 +85,7 @@ func _centre_mark(v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void
 	arc(c0, r, 0.0, TAU, TRACK, Style.STRUT * u)
 	var turn: float = fmod(secs, RING_S) / RING_S
 	if turn > 0.0:
-		arc(c0, r, top, top + TAU * turn, GOLD if live else RIM, Style.STRUT * 1.6 * u)
+		arc(c0, r, top, top + TAU * turn, GOLD if live else RIM, Style.STRUT * u)
 	if live:
 		# the beat: a thin ring just outside, on every other second
 		if int(v.get("pulse", 0)) % 2 == 0:

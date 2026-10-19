@@ -124,7 +124,7 @@ func _progress(v: Dictionary, c0: Vector2, R: float) -> void:
 	arc(c0, r, 0.0, TAU, TRACK, Style.LINE_W * u)
 	var f: float = clampf(held / 2.0, 0.0, 1.0)
 	if f > 0.0:
-		arc(c0, r, top, top + TAU * f, GOLD, Style.STRUT * 1.6 * u)
+		arc(c0, r, top, top + TAU * f, GOLD, Style.STRUT * u)
 	var fs: int = Style.type_px(Style.SMALL, u)
 	var k: int = clampi(int(v.get("step", 1)), 1, steps)
 	text(Rect2(c0 + Vector2(-R * 0.2, R * 0.13), Vector2(R * 0.4, float(fs) * 1.4)), "%d/%d" % [k, steps], fs, Kit.INK, true, 1)

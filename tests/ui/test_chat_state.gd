@@ -171,14 +171,16 @@ func _open_and_back() -> void:
 	s.refresh(4100)
 	check(not room.typing(), "the mark goes with the answer")
 	# The stream is kept across states.
-	var n: int = m.chat_view(4100).bubbles.size()
+	# (gd1) the stream, not a face's guide line (03 / 04 add theirs as the last bubble)
+	var stream: Callable = func(t: int) -> int: return m.chat_view(t).bubbles.filter(func(b): return not String(b.id).begins_with("guide:")).size()
+	var n: int = stream.call(4100)
 	m.pinch("in", 4200)
 	s.refresh(4200)
 	check(not m.chat_open and s.cube.visible and s.chat.room.visible and s.chat.room.collapsed, "a pinch in gives the faces back, the chat collapsed")
 	m.go(3, 5000)
 	m.turn_until_ms = 0
 	s.gesture("chat_line", null)
-	check(m.chat_open and m.chat_view(5000).bubbles.size() == n, "the stream is kept across states")
+	check(m.chat_open and stream.call(5000) == n, "the stream is kept across states")
 	m.gear(5100)
 	check(not m.chat_open, "the gear leaves the chat")
 	m.open_chat(5200)
@@ -891,9 +893,10 @@ func _idle_model_draws() -> void:
 					m.receive_chat([{"n": 6, "side": "them", "text": "first together", "who": "River"}], Clock.now_ms())
 					m.receive_chat([{"n": 7, "side": "them", "text": "second together", "who": "River"}], Clock.now_ms())
 					await process_frame
-					check((face == 8 or drawn.count("hexy drawn: bubble left first together") == 1)
+					# (gd1) on 03 / 04 the face's guide line holds the lowest of the floating slots
+					check((face in [3, 4, 8] or drawn.count("hexy drawn: bubble left first together") == 1)
 						and drawn.count("hexy drawn: bubble left second together") == 1,
-						label + ": two arrivals before one frame draw the newest (08 may clip the older)")
+						label + ": two arrivals before one frame draw the newest (08, and 03 / 04 under their guide line, may clip the older)")
 					s.free()
 	viewport.free()
 	Clock.use(was)
