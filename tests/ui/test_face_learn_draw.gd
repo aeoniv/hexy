@@ -67,10 +67,19 @@ func cycle(f: Control, unit: float, width: int, refuse: bool) -> void:
 	if not chip.is_empty():
 		m.face_tap(chip[0].action, 1)
 	f.show_view(m.face_view(4), unit)
+	# (gd1) the chosen sense is solid: its cell filled gold, the others outline
+	var solid: Array = f.items.filter(func(it): return it.type == "poly" and it.fill == f.CHOSEN_FILL)
+	check(solid.size() == 3, "04 the chosen sense's input cells are solid (motion, tilt, body: %d)" % solid.size())
 	hit(f, "rec", m, 2)
 	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"]}], "04 start sends only the chosen sense")
+	fb.learn["elapsed_s"] = 4.2
 	m.update(fb.tick_fields(0.7), 9000)
 	f.show_view(m.face_view(4), unit)
+	var c0: Vector2 = f.size / 2.0
+	var secs: Array = f.items.filter(func(it): return it.type == "text" and String(it.text) == "0:04" and (it.rect as Rect2).get_center().distance_to(c0) < f.size.x * 0.15)
+	var ring: Array = f.items.filter(func(it): return it.type == "arc" and it.c == c0 and it.color == f.GOLD and absf(float(it.a1) - float(it.a0) - TAU * 0.42) < 0.01)
+	check(secs.size() == 1 and ring.size() == 1, "04 recording: the centre shows the elapsed 0:04 and a gold ring 0.42 round (%d, %d)" % [secs.size(), ring.size()])
+	check(f.items.any(func(it): return it.type == "circle" and it.filled and it.color == f.CHOSEN_FILL), "04 recording: the chosen input is solid in the opened frame")
 	check(m.face_view(4).phase == "recording" and f.items.filter(func(it): return it.type == "poly").is_empty(), "04 recording: the opened frame")
 	bounds(f, "04 recording at %d" % width)
 	hit(f, "learn_record_pause", m, 9001)

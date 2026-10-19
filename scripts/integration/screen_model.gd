@@ -1293,9 +1293,11 @@ func chips_now() -> Array:
 	var learn_st: Variant = tick.get("learn")
 	var teach_st: Variant = tick.get("teach")
 	var learn_now: String = String((learn_st as Dictionary).get("state", "")) if learn_st is Dictionary else ""
-	if learn_now in ["recording", "paused"]:
+	# (gd1) On 03 and 04 the face's guide line holds these acts as its own chips.
+	var guided: bool = state == 3 or state == 4
+	if learn_now in ["recording", "paused"] and not guided:
 		out.append({"key": "learn_record_finish", "act": "learn_record_finish", "args": {}, "label": "finish"})
-	elif learn_st == null and teach_st == null and tick.has("learn") and tick.has("teach"):
+	elif learn_st == null and teach_st == null and tick.has("learn") and tick.has("teach") and not guided:
 		# A skill can be taught: a granted sense 04 records with (Learn.can_record).
 		var senses: Array = []
 		for key in ["sound", "body"]:
@@ -1485,11 +1487,64 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
+	if not asking:
+		_guide_bubble(bubbles)
 	var learn_card: Dictionary = card_view() if state == 4 else {}
 	var learn_field_active: bool = state == 4 and bool(learn_card.get("visible", false)) \
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles,
 		"asking_birth": birth_ask.active(), "learn_field_active": learn_field_active}
+
+
+## (gd1) THE FACE'S GUIDE LINE on 03 Teach and 04 Learn (teach.gd / learn.gd
+## guide): {face, phase, text, chips}, {} on the other faces. `n` the face (the
+## state now by default).
+const GUIDE_CHIP: String = "guide"
+
+
+func guide_view(n: int = -1) -> Dictionary:
+	var k: int = state if n < 0 else n
+	if k == 3:
+		return Teach.guide(self)
+	if k == 4:
+		return Learn.guide(self)
+	return {}
+
+
+## The guide as Hexy's last bubble, under every other line, its chips live. While
+## the face's own card (04 name, 03 step) is open the card's bubble is the guide
+## (_card_drop) and no second line is added. The id follows the phase and the line
+## before it: a new line gets its full fade time, the words of one phase (the
+## seconds ticking) are one bubble.
+func _guide_bubble(bubbles: Array) -> void:
+	var g: Dictionary = guide_view()
+	if g.is_empty() or String(g.get("text", "")) == "":
+		return
+	var c: Dictionary = card_view()
+	if bool(c.get("visible", false)) and String(c.get("kind", "")) == ("name" if state == 4 else "step"):
+		return
+	var before: String = String((bubbles[-1] as Dictionary).get("id", "")) if not bubbles.is_empty() else ""
+	var chips: Array = []
+	for chip: Dictionary in g.get("chips", []):
+		chips.append({"id": "%s|%s" % [GUIDE_CHIP, String(chip.label)], "label": String(chip.label), "live": true})
+	bubbles.append({"id": "guide:%d:%s:%s" % [state, String(g.phase), before], "side": "hexy", "text": String(g.text),
+		"sub": [], "chips": chips, "guide": "%s line %s" % [String(g.face), String(g.phase)]})
+
+
+## A guide chip touched: the guide read NOW (never a stale copy) and the chip's
+## taps run in order through face_tap, the roads the centre and the cells take.
+func guide_pressed(label: String, now_ms: int) -> Dictionary:
+	var g: Dictionary = guide_view()
+	for chip: Dictionary in g.get("chips", []):
+		if String(chip.label) != label:
+			continue
+		print("hexy proof: guide %s %s %s" % [String(g.face), String(g.phase), label])
+		var r: Dictionary = {}
+		for t: Dictionary in chip.taps:
+			r = face_tap(t, now_ms)
+		return r
+	say("%s: not now" % label, now_ms)
+	return {}
 
 
 ## (ch2) A chip touched: a card's answer goes the card's way (drop_pressed);
@@ -1498,6 +1553,8 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 ## creature explore: the chat gives the screen back.
 func chip_pressed(id: String, now_ms: int) -> Dictionary:
 	var parts: PackedStringArray = id.split("|")
+	if parts.size() == 2 and parts[0] == GUIDE_CHIP:
+		return guide_pressed(parts[1], now_ms)
 	if parts.size() == 3 and parts[0] == "drop":
 		var permission: bool = parts[1].contains(":permission:")
 		var r: Dictionary = drop_pressed(parts[1], parts[2], now_ms)
@@ -1701,6 +1758,13 @@ func _card_drop(c: Dictionary, owner: int) -> Dictionary:
 		d["value"] = card_field
 	if String(c.get("why", "")) != "" and String(c.kind) == "name":
 		d["status"] = String(c.why)
+	# (gd1) 04's name card and 03's step card are the face's guide line while open:
+	# the line's words, the card's own Save / Discard or Done / Skip as its chips.
+	if (owner == 4 and String(c.kind) == "name") or (owner == 3 and String(c.kind) == "step"):
+		var g: Dictionary = guide_view(owner)
+		if not g.is_empty():
+			d.text = Stream.clip(String(g.text))
+			d["guide"] = "%s line %s" % [String(g.face), String(g.phase)]
 	return d
 
 
@@ -2074,7 +2138,14 @@ func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 		card_field = ""
 		learn_why = ""
 		_draft_closed(r.get("skill"))
-		say(reason if reason != "" else "saved " + name, now_ms, true)
+		# (gd1) Hexy says what it learned, in one line; the backend's reason goes to the log road.
+		var learned: String = name
+		if r.get("skill") is Dictionary and String((r["skill"] as Dictionary).get("name", "")) != "":
+			learned = String((r["skill"] as Dictionary)["name"])
+		if reason != "":
+			log_line(reason)
+		set_meta("learn_learned", learned)
+		say("I learned %s." % learned, now_ms, true)
 		return {"saved": true}
 	learn_why = reason if reason != "" else "not built: learn_record_save"
 	say(learn_why, now_ms, true)

@@ -6,6 +6,9 @@ extends SceneTree
 ##   actions   the jump to 04
 ##   backend   the skills, a skill tap -> teach_practice_start, the practising view, Done
 ##             refused with the backend's why
+##   guide     (gd1) the one line per phase (empty, offer, ready, practising,
+##             holding) and its chips, each routed to the existing tap; the step
+##             card is the line while open
 
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const ScreenScript = preload("res://ui/screen.gd")
@@ -22,6 +25,8 @@ func _initialize() -> void:
 	_test_backend()
 	_test_honeycomb_model()
 	_test_auto_match()
+	_test_guide()
+	_test_guide_empty_offer()
 	quit(1 if failed else 0)
 
 
@@ -165,3 +170,76 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+func _labels(g: Dictionary) -> Array:
+	return (g.get("chips", []) as Array).map(func(c): return String(c.label))
+
+
+func _test_guide() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
+	m.ring = fb
+	_feed(m, fb, 0)
+	_at(m, 3)
+	_feed(m, fb, 1000)
+	var g: Dictionary = m.guide_view()
+	check(g.phase == "ready" and g.text == "Practise wave: Hexy shows the movement, you copy it · tap practise" and _labels(g) == ["practise"],
+		"guide ready: '%s' %s" % [g.text, str(_labels(g))])
+	var bubbles: Array = m.chat_view(1000).bubbles
+	check(String(bubbles[-1].id).begins_with("guide:3:ready") and bubbles[-1].guide == "teach line ready"
+		and (bubbles[-1].chips as Array).map(func(x): return x.id) == ["guide|practise"], "guide ready: Hexy's last bubble, chip guide|practise")
+	var labels: Array = []
+	for b in bubbles:
+		labels.append_array((b.chips as Array).map(func(x): return String(x.label)))
+	check(not labels.any(func(l): return String(l).begins_with("teach ") or l == "learn"), "guide on 03: no second teach / learn offer %s" % str(labels))
+	m.chip_pressed("guide|practise", 1100)
+	check(fb.calls[-1] == ["teach_practice_start", {"skill": "wave"}], "chip practise -> teach_practice_start wave")
+	_feed(m, fb, 1200)
+	g = m.guide_view()
+	check(g.phase == "practising" and g.text == "Copy the movement Hexy shows · wave step 1 of 2" and _labels(g) == ["done", "skip"],
+		"guide practising: '%s' %s" % [g.text, str(_labels(g))])
+	bubbles = m.chat_view(1200).bubbles
+	var card: Array = bubbles.filter(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Done"))
+	check(card.size() == 1 and String(card[0].text) == g.text and not bubbles.any(func(b): return String(b.id).begins_with("guide:")),
+		"guide practising: the step card is the line, Done / Skip its chips")
+	fb.teach["match"] = 0.5
+	_feed(m, fb, 1300)
+	check(m.guide_view().text == "Copy the movement Hexy shows · wave step 1 of 2 · match 0.50, reach 0.70", "guide practising with a reading: '%s'" % m.guide_view().text)
+	fb.teach["match"] = 0.82
+	fb.teach["held_s"] = 1.2
+	_feed(m, fb, 1400)
+	g = m.guide_view()
+	check(g.phase == "holding" and g.text == "Hold it · wave step 1 of 2 · match 0.82 · held 1.2 of 2 s", "guide holding: '%s'" % g.text)
+	m.folded[3] = true
+	bubbles = m.chat_view(1400).bubbles
+	check(String(bubbles[-1].id).begins_with("guide:3:holding") and (bubbles[-1].chips as Array).map(func(x): return x.label) == ["done", "skip"],
+		"guide holding, card folded: the line carries done / skip")
+	m.chip_pressed("guide|skip", 1500)
+	check(fb.calls[-1][0] == "teach_practice_skip", "chip skip -> teach_practice_skip")
+	m.chip_pressed("guide|done", 1600)
+	check(fb.calls[-1][0] == "teach_practice_done", "chip done -> teach_practice_done")
+
+
+func _test_guide_empty_offer() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
+	m.ring = fb
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge(fb.tick_fields(0.7), true)
+	tk.skills = []
+	m.update(tk, 0)
+	_at(m, 3)
+	var g: Dictionary = m.guide_view()
+	check(g.phase == "empty" and g.text == "Nothing to practise yet. Learn a movement first, or take one from a Hexy near." and _labels(g) == ["learn"],
+		"guide empty: '%s' %s" % [g.text, str(_labels(g))])
+	m.chip_pressed("guide|learn", 10)
+	check(m.state == 4, "chip learn -> 04 Learn")
+	tk.peers = [{"id": "fab-b2", "name": "hexy-b2", "linked": true, "skills": ["sway"]}]
+	m.update(tk, 20)
+	_at(m, 3)
+	g = m.guide_view()
+	check(g.phase == "offer" and g.text == "hexy-b2 offers sway · tap take to learn it from them" and _labels(g) == ["take"],
+		"guide offer: '%s' %s" % [g.text, str(_labels(g))])
+	m.chip_pressed("guide|take", 30)
+	check(fb.calls[-1] == ["skill_request", {"peer": "fab-b2", "name": "sway"}], "chip take -> skill_request from the Hexy near")
