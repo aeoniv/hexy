@@ -134,6 +134,9 @@ const BUZZ_MS: int = 60
 ## (ck1) 40 s, not 20: the pair's chirp takes the first ~16 s after the join
 ## (air_round.gd LEAD_MS + WINDOW_MS + the stamps' two radio trips), and the
 ## beats wait for it, so 20 s left a rhythm of a few synced beats.
+## (ck4) The window is now 10 s (it covers a 2.5 s radio bound), so the chirp
+## takes about the first 19 s; 40 s still leaves 21 s of beats (eight beats at
+## the slowest cadence take 16 s).
 const RHYTHM_LEN_MS: int = 40000
 ## (ck3) How long after a judged rhythm's end the other phone's signed report
 ## may take; past it the rhythm ends with "coin_none ... why=the other phone's
@@ -1266,7 +1269,9 @@ func _air_start(now: float, local: int) -> void:
 	if gate != "":
 		_air_fail(String(AIR_GATES.get(gate, gate)))
 		return
-	var s: Dictionary = AirRoundScript.start_now(_air.plan, now)
+	# (ck4) the plan covers the room clock's bound up to SKEW_MS: a bound (plus
+	# this start's lateness) past it is refused with both numbers
+	var s: Dictionary = AirRoundScript.start_now(_air.plan, now, _clock().get("error_bound_ms"))
 	if not bool(s["ok"]):
 		_air_fail(String(s["why"]))
 		return

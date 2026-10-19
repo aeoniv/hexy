@@ -89,7 +89,7 @@ class ChirpRelativeTest {
 			for (seed in 10L..15L) {
 				val f = ChirpMatch.find(floats(noise(6.0, 0.01, seed, low)), seed % 2L == 0L)
 				assertFalse("noise (low=$low, seed $seed) read as a chirp (snr ${f.snr})", f.ok)
-				assertTrue(f.why, f.why.startsWith("no chirp"))
+				assertTrue(f.why, f.why.contains("no chirp"))
 			}
 		}
 	}

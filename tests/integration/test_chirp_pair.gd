@@ -19,6 +19,15 @@ extends SceneTree
 ##              r7d case) says why with the road (source=mic), the media
 ##              volume's words and a dot in its numbers; the round that was
 ##              heard carries its road too
+##   skewed     (ck4) the r11c radio: flights of 2900 and 300 ms leave the
+##              radio clock ~1300 ms wrong (r11c stated 1380 and 1293). The
+##              plan covers it: each train lands inside the other window
+##              (under ck1's 1000 ms plan the first train would have played
+##              before the later window opened), both phones chirp_sync
+##              within 5 ms, with r11c's loud own and quieter other train
+##              (self_snr 185.6, other_snr 31.9) and the head's stamp filled
+##   echo       (ck4) a refusal keeps its decisive numbers inside the proof
+##              line's 120 characters (r11c cut "... (the other" before them)
 
 const Together = preload("res://scripts/integration/together.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
@@ -26,6 +35,7 @@ const RoomClock = preload("res://scripts/logic/mesh/room_clock.gd")
 const IxVoiceAdapter = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
 const HexyMsg = preload("res://scripts/logic/floor/msg.gd")
 const Proof = preload("res://scripts/logic/floor/proof.gd")
+const AirRound = preload("res://scripts/logic/mesh/air_round.gd")
 
 const STEP_MS: int = 5
 const WALLET_MS: int = 400
@@ -40,9 +50,11 @@ class Stage:
 	var wires: Dictionary = {}
 	var rounds: Array = []
 	var slow_to: String = ""
+	## (ck4) the slow way's flight, ms (r11c's radio: 2900)
+	var slow_ms: int = 1500
 
 	func flight(from: String) -> int:
-		return 1500 if from != slow_to else 300
+		return slow_ms if from != slow_to else 300
 
 	func deliver() -> void:
 		var keep: Array = []
@@ -80,8 +92,10 @@ class Stage:
 					var arr: float = float(other.emit_true) + 200.0 * j + METRES / SPEED * 1000.0
 					if arr >= float(r.frame0) and arr + 50.0 <= float(r.frame0) + float(r.window):
 						other_ns.append(me.stamp(arr))
-			var ok: bool = other_ns.size() == 3
-			var answer: Dictionary = {"ok": ok, "why": "" if ok else "the other phone's chirp was not heard: no chirp in this window (quality 1.10, needs 1.80)",
+			var ok: bool = other_ns.size() == 3 and String(me.other_why) == ""
+			var why: String = "" if ok else (String(me.other_why) if String(me.other_why) != "" else
+				"other quality 1.10 (needs 1.80) snr 4.2 at 2210 ms: no chirp in this window; the other phone's chirp was not heard")
+			var answer: Dictionary = {"ok": ok, "why": why, "self_snr": 185.6, "self_peak": 0.814, "other_snr": 31.9,
 				"self_ns": self_ns, "other_ns": other_ns if ok else [], "precise": true, "source": "unprocessed",
 				"window_ms": float(r.window), "ask_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)), "play_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)) + 0.4, "emit_ms": (float(r.emit_true) - float(r.frame0) - float(me.out_ms)) + 3.0,
 				"first_read_ms": 21.0, "head": 21600, "frames": 21600, "underruns": 0, "track": "static",
@@ -90,7 +104,7 @@ class Stage:
 				answer = {"ok": false, "self_ns": [], "other_ns": [], "precise": true, "source": "mic",
 					"effects": "ns=off,aec=off,agc=absent", "volume": 5, "volume_max": 15,
 					"self_snr": 2.1, "self_peak": 0.014, "other_snr": 0.0,
-					"why": "the media volume is 5 of 15: turn it up to half or more; this phone did not hear its own chirp: no chirp in this window (peak 0.014, 2.1 times its floor, needs 6.0)"}
+					"why": "the media volume is 5 of 15: turn it up to half or more; own snr 2.1 (needs 6.0) peak 0.014 at 1412 ms: no chirp in this window; this phone did not hear its own chirp"}
 			me.emit_signal("chirp_round_done", JSON.stringify(answer))
 
 
@@ -179,6 +193,8 @@ class FakeVoice:
 	var calls: int = 0
 	## (ck2) This phone's own train is not heard (Chirp.kt's answer for it).
 	var own_missed: bool = false
+	## (ck4) Chirp.kt's refusal of the other train, as it would say it ("" heard).
+	var other_why: String = ""
 
 	func plugin_version() -> String:
 		return version
@@ -234,6 +250,8 @@ func _initialize() -> void:
 	_heard_pair(dir)
 	_denied_pair(dir)
 	_quiet_pair(dir)
+	_skewed_pair(dir)
+	_echo_pair(dir)
 	Keys.release(dir)
 	quit(1 if bad else 0)
 
@@ -423,8 +441,8 @@ func _denied_pair(dir: String) -> void:
 	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed "))
 	check(fails.any(func(l: String) -> bool: return l.ends_with("why=the microphone permission is not granted")),
 		"the phone without the permission says so %s" % str(fails))
-	check(fails.any(func(l: String) -> bool: return l.contains("why=the other phone's chirp was not heard")),
-		"the other phone says the chirp was not heard")
+	check(fails.any(func(l: String) -> bool: return l.contains("why=other quality 1.10 (needs 1.80) snr 4.2 at 2210 ms")),
+		"the other phone says the chirp was not heard, its numbers first")
 	check(not lines.any(func(l: String) -> bool: return l.contains("chirp_sync peer=")), "no phone claims a chirp clock")
 	check(String(w.a.wire.room_time().source) == "radio" and bool(w.a.wire.room_time().ready), "the radio clock stays, ready")
 	check(int(w.b.voice.calls) == 0, "a phone without the permission never opens the microphone")
@@ -463,7 +481,7 @@ func _quiet_pair(dir: String) -> void:
 	check(steady, "the joiner's marks run down to 1, none skipped %s" % str(marks))
 	_run(w, 30000)
 	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed "))
-	var own: Array = fails.filter(func(l: String) -> bool: return l.contains("chirp_sync failed source=mic why=the media volume is 5 of 15: turn it up to half or more; this phone did not hear"))
+	var own: Array = fails.filter(func(l: String) -> bool: return l.contains("chirp_sync failed source=mic why=the media volume is 5 of 15: turn it up to half or more; own snr 2.1 (needs 6.0)"))
 	check(own.size() == 1, "the quiet phone says its road, the volume first, then why %s" % str(fails))
 	var road: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_road") and l.contains("source=mic"))
 	check(road.size() == 1 and String(road[0]).contains("effects=ns=off,aec=off,agc=absent") and String(road[0]).contains("volume=5/15")
@@ -473,3 +491,77 @@ func _quiet_pair(dir: String) -> void:
 		"the other phone says the stamps never came back %s" % str(fails))
 	check(not lines.any(func(l: String) -> bool: return l.contains("chirp_sync peer=")), "no phone claims a chirp clock")
 	check(String(w.a.wire.room_time().source) == "radio" and bool(w.a.wire.room_time().ready), "the radio clock stays, ready")
+
+
+## (ck4) The r11c radio: the clock ~1300 ms wrong, stating a bound past ck1's
+## 1000 ms plan. The trains still land inside both windows, and the pair
+## agrees within 5 ms.
+func _skewed_pair(dir: String) -> void:
+	lines.clear()
+	times.clear()
+	var w: Dictionary = _phones(dir, 0, 1, "skewed")
+	w.sky.slow_ms = 2900
+	_run(w, 40000)
+	var radio_gap: float = _true_gap(w)
+	var bounds: Array = [float(w.a.wire.room_time().get("error_bound_ms", 0.0)), float(w.b.wire.room_time().get("error_bound_ms", 0.0))]
+	check(radio_gap > 1200.0 and float(bounds.min()) > 1000.0 and float(bounds.max()) < AirRound.SKEW_MS,
+		"(ck4) the radio clock is %.0f ms wrong in truth and states %s, past ck1's 1000 and inside %d" % [radio_gap, str(bounds), AirRound.SKEW_MS])
+	_start_rhythm(w)
+	_run(w, 35000)
+	# Where each train sat in the other phone's window, ms after its first frame.
+	var first_in: float = INF
+	var second_in: float = INF
+	var inside: bool = w.sky.rounds.size() == 2
+	for r: Dictionary in w.sky.rounds:
+		for o: Dictionary in w.sky.rounds:
+			if o.voice == r.voice:
+				continue
+			var at: float = float(o.emit_true) + METRES / SPEED * 1000.0 - float(r.frame0)
+			inside = inside and at >= float(AirRound.MARGIN_MS) and at + float(AirRound.TRAIN_MS) <= float(r.window)
+			if float(o.emit_true) < float(r.emit_true):
+				first_in = at
+			else:
+				second_in = at
+	check(inside, "(ck4) each train lands inside the other phone's window, past its margin (first %.0f, second %.0f of %d ms)" % [
+		first_in, second_in, AirRound.WINDOW_MS])
+	# ck1's plan (FIRST 1400, SECOND 4050, WINDOW 5900) at the same skew: the
+	# same "at", so each train moves by the change of its own emit.
+	var old_first: float = first_in - float(AirRound.FIRST_MS - 1400)
+	var old_second: float = second_in - float(AirRound.SECOND_MS - 4050)
+	check(old_first < float(AirRound.MARGIN_MS) or old_second + float(AirRound.TRAIN_MS) > 5900.0,
+		"(ck4) under ck1's plan a train would have missed: the first at %.0f ms (the microphones took 103 and 136 ms to deliver a first frame on r11c), the second ending at %.0f of 5900 ms" % [
+			old_first, old_second + float(AirRound.TRAIN_MS)])
+	var syncs: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync"))
+	var errs: Array = []
+	for l: String in syncs:
+		var m: RegExMatch = RegEx.create_from_string("chirp_sync peer=([0-9a-f]{8}) offset_ms=(-?[0-9.]+) err_ms=([0-9.]+) heard=3$").search(l)
+		if m != null:
+			errs.append(float(m.get_string(3)))
+	check(errs.size() == 2 and float(errs.max()) <= 5.0, "(ck4) both phones chirp_sync within 5 ms over the 1.3 s radio %s" % str(syncs))
+	var gap: float = _true_gap(w)
+	check(gap <= 5.0, "(ck4) in truth the two room instants agree within %.3f ms" % gap)
+	var roads: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_road") and l.contains("self_snr=185.6") and l.contains("other_snr=31.9"))
+	check(roads.size() == 2, "(ck4) a loud own train and a quieter other one, both taken %s" % str(roads))
+	var plays: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_play") and not l.contains("emit=-1"))
+	check(plays.size() == 2, "(ck4) the head's stamp is filled on both phones %s" % str(plays))
+	var w_ok: bool = plays.size() == 2
+	for l: String in plays:
+		var m: RegExMatch = RegEx.create_from_string(" w=([0-9]+) ").search(l)
+		w_ok = w_ok and m != null and absi(int(m.get_string(1)) - AirRound.WINDOW_MS) <= 1000
+	check(w_ok, "(ck4) both windows are the plan's %d ms" % AirRound.WINDOW_MS)
+
+
+## (ck4) Chirp.kt's refusal of the other train is cut at 120 characters on the
+## proof line: its gate, value, limit and place come first.
+func _echo_pair(dir: String) -> void:
+	lines.clear()
+	times.clear()
+	var w: Dictionary = _phones(dir, 6, 7, "echo")
+	w.a.voice.other_why = "other shape 1.31 (max 1.00) snr 43.0 at 4239 ms: no chirp of this shape in this window (the opposite sweep matches as well); the other phone's chirp was not heard"
+	_run(w, 30000)
+	_start_rhythm(w)
+	_run(w, 30000)
+	var fails: Array = lines.filter(func(l: String) -> bool: return l.contains("chirp_sync failed "))
+	var cut: Array = fails.filter(func(l: String) -> bool: return l.contains("why=other shape 1.31 (max 1.00) snr 43.0 at 4239 ms"))
+	check(cut.size() == 1 and String(cut[0]).length() <= Proof.PREFIX.length() + Proof.DETAIL_MAX,
+		"(ck4) the refusal's numbers survive the 120-character cut %s" % str(fails))

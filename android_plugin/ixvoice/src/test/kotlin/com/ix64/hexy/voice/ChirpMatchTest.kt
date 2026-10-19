@@ -76,7 +76,7 @@ class ChirpMatchTest {
 		assertTrue(silent.why, silent.why.contains("silent"))
 		val noise = ChirpMatch.find(floats(window(2.0, 0.02, 3)), false)
 		assertFalse(noise.ok)
-		assertTrue(noise.why, noise.why.startsWith("no chirp"))
+		assertTrue(noise.why, noise.why.contains("no chirp"))
 	}
 
 	@Test

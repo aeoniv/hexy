@@ -15,6 +15,7 @@ extends SceneTree
 
 const Chirp := preload("res://scripts/logic/mesh/chirp_clock.gd")
 const AirRound := preload("res://scripts/logic/mesh/air_round.gd")
+const ActSession := preload("res://scripts/logic/mesh/act_session.gd")
 const RoomClock := preload("res://scripts/logic/mesh/room_clock.gd")
 const HexyMsg := preload("res://scripts/logic/floor/msg.gd")
 
@@ -99,17 +100,38 @@ func _plan_and_stamps() -> void:
 		"both phones plan one round at the later join plus the lead (%s)" % str(pa.round))
 	check(bool(pa.up) and not bool(pb.up) and int(pa.emit_ms) == AirRound.FIRST_MS and int(pb.emit_ms) == AirRound.SECOND_MS,
 		"the smaller id plays the rising train first, the other the falling one second")
-	check(AirRound.FIRST_MS - AirRound.SKEW_MS >= AirRound.MARGIN_MS
-		and AirRound.SECOND_MS - AirRound.SKEW_MS >= AirRound.FIRST_MS + AirRound.SKEW_MS + AirRound.TRAIN_MS
-		and AirRound.WINDOW_MS >= AirRound.SECOND_MS + AirRound.TRAIN_MS + AirRound.SKEW_MS,
-		"each train lands inside the other window and after the other train, for any skew within SKEW_MS")
-	check(AirRound.WINDOW_MS <= 9000, "the window fits the plugin's 9 s bound (%d ms)" % AirRound.WINDOW_MS)
+	# (ck4) THE GEOMETRY, walked: the other phone's window opens d ms after this
+	# one's, every d within SKEW_MS; each train's speaker delay 150 to 250 ms
+	# (r11c: 158 and 202). Each train lands wholly inside both windows, after
+	# MARGIN_MS, the two never overlap, and the other train never sits in the
+	# guard the own train's search keeps (500 before, OWN_GUARD_AFTER_MS after).
+	var geometry_ok: bool = true
+	var worst: Array = []
+	for d: int in range(-AirRound.SKEW_MS, AirRound.SKEW_MS + 1, 50):
+		for lat: Array in [[150, 250], [250, 150], [200, 200]]:
+			# window L opens at 0, window F at d; L's train at FIRST + lat0, F's at d + SECOND + lat1
+			var l_train: float = float(AirRound.FIRST_MS + int(lat[0]))
+			var f_train: float = float(d + AirRound.SECOND_MS + int(lat[1]))
+			for w0: float in [0.0, float(d)]:
+				for t: float in [l_train, f_train]:
+					geometry_ok = geometry_ok and t - w0 >= float(AirRound.MARGIN_MS) and t + AirRound.TRAIN_MS <= w0 + AirRound.WINDOW_MS
+			var apart: float = f_train - l_train
+			geometry_ok = geometry_ok and apart >= float(AirRound.OWN_GUARD_AFTER_MS) and apart >= 500.0 + AirRound.TRAIN_MS
+			if worst.is_empty() or apart < float(worst[0]):
+				worst = [apart, d]
+	check(geometry_ok, "(ck4) for every skew within %d ms each train lands in both windows, apart from the other's guard (closest %s)" % [AirRound.SKEW_MS, str(worst)])
+	check(AirRound.SKEW_MS == int(ActSession.MAX_CLOCK_ERR_MS),
+		"(ck4) the plan covers the bound every act runs under (%d = ActSession.MAX_CLOCK_ERR_MS)" % AirRound.SKEW_MS)
+	check(AirRound.WINDOW_MS <= AirRound.PLUGIN_WINDOW_MAX_MS, "the window fits the plugin's bound (%d of %d ms)" % [AirRound.WINDOW_MS, AirRound.PLUGIN_WINDOW_MAX_MS])
 	check(AirRound.plan("x", {a: 1}, a, b).is_empty(), "no plan before both joins are held")
-	var ok: Dictionary = AirRound.start_now(pa, float(pa.at) + 300.0)
+	var ok: Dictionary = AirRound.start_now(pa, float(pa.at) + 300.0, 1380.0)
 	check(bool(ok.ok) and int(ok.window_ms) == AirRound.WINDOW_MS - 300 and int(ok.emit_ms) == AirRound.FIRST_MS - 300,
-		"a start 300 ms late keeps the room's schedule")
-	var late: Dictionary = AirRound.start_now(pa, float(pa.at) + 1500.0)
-	check(not bool(late.ok) and String(late.why).contains("1500 ms late"), "a start past the skew is refused in words")
+		"a start 300 ms late under r11c's 1380 ms bound keeps the room's schedule")
+	var wide: Dictionary = AirRound.start_now(pa, float(pa.at) + 300.0, 2400.0)
+	check(not bool(wide.ok) and String(wide.why).begins_with("bound 2400 + late 300 > %d ms" % AirRound.SKEW_MS),
+		"(ck4) a bound plus lateness past the plan is refused, the numbers first (%s)" % String(wide.why))
+	var late: Dictionary = AirRound.start_now(pa, float(pa.at) + 2600.0)
+	check(not bool(late.ok) and String(late.why).contains("late 2600"), "a start past the skew is refused in words")
 	var pin: Dictionary = AirRound.pin(5_000_000, 7_005_000_200_000, 5_000_100)
 	check(int(pin.gap_ns) == 7_000_000_150_000 and is_equal_approx(float(pin.read_ms), 0.05),
 		"the pin is the bracket's middle and half its width")
@@ -117,8 +139,8 @@ func _plan_and_stamps() -> void:
 		"other_ns": [7_000_003_150_000, 7_000_203_150_000, 7_000_403_150_000]}, int(pin.gap_ns))
 	check(bool(st.ok) and is_equal_approx(float(st.self_us[0]), 1000.0) and is_equal_approx(float(st.other_us[2]), 403_000.0),
 		"native ns become this phone's Clock us %s" % str(st))
-	var refused: Dictionary = AirRound.stamps({"ok": false, "why": "the other phone's chirp was not heard: no chirp in this window"}, 0)
-	check(not bool(refused.ok) and String(refused.why).begins_with("the other phone's chirp"), "the native's reason is kept")
+	var refused: Dictionary = AirRound.stamps({"ok": false, "why": "other snr 4.2 (needs 6.0) peak 0.004 at 2210 ms: no chirp in this window; the other phone's chirp was not heard"}, 0)
+	check(not bool(refused.ok) and String(refused.why).begins_with("other snr 4.2 (needs 6.0)"), "the native's reason is kept")
 	check(not bool(AirRound.stamps({"ok": true, "self_ns": [1, 2], "other_ns": [1, 2, 3]}, 0).ok), "a short answer is malformed")
 
 
