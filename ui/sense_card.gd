@@ -7,10 +7,14 @@ extends "res://ui/face.gd"
 ## handle, no pictogram:
 ##   header     the sense's name, its status (live / off / no sensor / allow: a handle),
 ##              the live trace and the value in its unit
-##   SKILLS k/6 one row per saved skill of this sense: name, how well known (a bar of
-##              5: the practices completed), "seen n x" (the examples it was learnt
-##              from), mine / from <peer>; a row is a handle (it is picked); the
-##              picked one's buttons [do] [share]
+##   SKILLS k/6 one row per saved skill of this sense, two lines: its name and how well
+##              Hexy knows it (a bar of 5: the fly's last score when it saw it);
+##              "seen n×" (the times Hexy recognised it), the yes k/5 to its trigger,
+##              mine / from <peer>; on the right "→" and its THEN chip, the trigger
+##              it is bound to (a handle: a tap binds the next one, trigger.gd
+##              ORDER; "nothing" when none), or "not watched" for a skill Hexy
+##              cannot watch for. The row's left is a handle (it is picked); the
+##              picked one's button [do] (gd3: no [share]: no share act exists)
 ##   NEW SKILL  the examples caught of the needed (filled / hollow dots), what to do,
 ##              the caught examples drawn; [name it] [discard] once caught; [allow]
 ##   TEACH      the practice streak: <skill> · day r/k -> habit, and the step in practice
@@ -27,6 +31,9 @@ const TRACE_H: float = 40.0
 const BUTTON_H: float = 40.0
 const BUTTON_W: float = 88.0
 const BUTTON_GAP: float = 10.0
+## (gd3) a skill row: two lines, its then chip on the right.
+const SKILL_ROW: float = 48.0
+const CHIP_H: float = 36.0
 const RADIUS: float = 12.0
 ## Opaque: the cells under it are not handles while it is open, so they are not seen either.
 const PANEL_FILL: Color = Style.GROUND
@@ -66,6 +73,9 @@ func build(v: Dictionary) -> void:
 	var sections: Array = ["skills", "new"]
 	if not (v.get("teach", {}) as Dictionary).is_empty():
 		sections.append("teach")
+	if not sections.has(focus):
+		# (gd3, gd2 check D7) Teach's focus without a streak to show: SKILLS is the open section
+		focus = "skills"
 	var header_h: float = (PAD + ROW + TRACE_H + PAD) * u
 	var full: float = header_h + PAD * u
 	for s in sections:
@@ -176,11 +186,13 @@ func _body_h(v: Dictionary, s: String) -> float:
 	match s:
 		"skills":
 			var n: int = (v.get("skills", []) as Array).size()
-			return (maxi(1, n) * ROW + (BUTTON_H + 8.0 if n > 0 else 0.0) + 6.0) * u
+			return ((float(n) * SKILL_ROW if n > 0 else ROW) + (BUTTON_H + 8.0 if n > 0 else 0.0) + 6.0) * u
 		"new":
 			var nv: Dictionary = v.get("new", {})
 			var buttons: bool = String(nv.get("phase", "")) in ["captured", "failed", "allow"]
-			return (ROW + (ROW if not (nv.get("traces", []) as Array).is_empty() else 0.0) + (BUTTON_H + 8.0 if buttons else 0.0) + 6.0) * u
+			# (gd3) waiting: its words on their own line over the activity bar (never cut beside the dots)
+			var bar: bool = String(nv.get("phase", "")) == "waiting" and nv.get("level") != null
+			return (ROW + (ROW if bar else 0.0) + (ROW if not (nv.get("traces", []) as Array).is_empty() else 0.0) + (BUTTON_H + 8.0 if buttons else 0.0) + 6.0) * u
 		"teach":
 			var t: Dictionary = v.get("teach", {})
 			return (ROW + 6.0) * u if int(t.get("steps", 0)) > 0 else 0.0
@@ -210,38 +222,59 @@ func _skills(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	if rows.is_empty():
 		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), "no skill of this sense yet", sfs, Kit.MUTED)
 		return y + (ROW + 6.0) * u
+	var rh: float = SKILL_ROW * u
 	for i in range(rows.size()):
 		var r: Dictionary = rows[i]
 		var picked: bool = bool(r.get("picked", false))
-		var ty: float = y + (ROW * u - float(sfs) * 1.3) / 2.0
-		text(Rect2(x0, ty, iw * 0.34, float(sfs) * 1.4), String(r.get("name", "")), sfs, Kit.INK if picked else Kit.MUTED, false, 1, Kit.bold() if picked else null)
-		# how well known: 5 segments, filled by the practices completed
+		var t1: float = y + rh * 0.27 - float(sfs) * 0.7
+		var t2: float = y + rh * 0.73 - float(sfs) * 0.7
+		text(Rect2(x0, t1, iw * 0.3, float(sfs) * 1.4), String(r.get("name", "")), sfs, Kit.INK if picked else Kit.MUTED, false, 1, Kit.bold() if picked else null)
+		# how well Hexy knows it: 5 segments, filled by the fly's last score when it saw it
 		var seg: float = iw * 0.03
 		for k in range(5):
-			var sr: Rect2 = Rect2(x0 + iw * 0.36 + float(k) * seg * 1.3, y + ROW * u * 0.3, seg, ROW * u * 0.4)
+			var sr: Rect2 = Rect2(x0 + iw * 0.31 + float(k) * seg * 1.3, y + rh * 0.27 - ROW * u * 0.2, seg, ROW * u * 0.4)
 			box(sr, Style.LINE if k < int(r.get("well", 0)) else Style.NONE, Style.DIM, Style.HAIR * u)
-		if int(r.get("examples", 0)) > 0:
-			text(Rect2(x0 + iw * 0.58, ty, iw * 0.2, float(sfs) * 1.4), "seen %d×" % int(r.examples), sfs, Kit.MUTED)
 		var from: String = String(r.get("from", ""))
-		text(Rect2(x0 + iw * 0.78, ty, iw * 0.22, float(sfs) * 1.4), "mine" if from == "" else "from " + from, sfs, Kit.MUTED)
-		hit(Rect2(x0, y, iw, ROW * u), {"do": "sense_pick", "i": i})
+		var who: String = "mine" if from == "" else "from " + from
+		var watched: bool = String(r.get("watch", "")) == ""
+		var sub: String = who
+		if watched:
+			sub = "seen %d× · %d/%d · %s" % [int(r.get("seen", 0)), mini(int(r.get("confirmed", 0)), CONFIRM_NEEDED), CONFIRM_NEEDED, who]
+		elif int(r.get("examples", 0)) > 0:
+			sub = "%d examples · %s" % [int(r.examples), who]
+		text(Rect2(x0, t2, iw * 0.58, float(sfs) * 1.4), sub, sfs, Kit.MUTED)
+		hit(Rect2(x0, y, iw * 0.58, rh), {"do": "sense_pick", "i": i})
 		if picked:
-			line(Vector2(x0, y + ROW * u - 2.0 * u), Vector2(x0 + iw * 0.34, y + ROW * u - 2.0 * u), Style.LINE, Style.LINE_W * u)
-		y += ROW * u
+			line(Vector2(x0, y + rh - 2.0 * u), Vector2(x0 + iw * 0.3, y + rh - 2.0 * u), Style.LINE, Style.LINE_W * u)
+		# THEN: "→" and the trigger chip (a handle), or why Hexy does not watch for it
+		var cx: float = x0 + iw * 0.64
+		if watched:
+			text(Rect2(x0 + iw * 0.59, y + rh / 2.0 - float(sfs) * 0.7, iw * 0.05, float(sfs) * 1.4), "→", sfs, Kit.INK, true)
+			var cr: Rect2 = Rect2(cx, y + (rh - CHIP_H * u) / 2.0, x0 + iw - cx, CHIP_H * u)
+			var words: String = String(r.get("then_words", ""))
+			var bound: bool = words != ""
+			box(cr, Color(Style.AMBER, 0.14) if bound else Style.NONE, Style.AMBER if bound else Style.DIM, Style.LINE_W * u, CHIP_H * u / 2.0, 0.0 if bound else 3.0 * u, 3.0 * u)
+			text(Rect2(cr.position.x, cr.get_center().y - float(sfs) * 0.7, cr.size.x, float(sfs) * 1.4), words if bound else "nothing", sfs, Kit.INK if bound else Kit.MUTED, true, 1, Kit.bold() if bound else null)
+			hit(cr, {"do": "sense_then", "i": i})
+		else:
+			text(Rect2(cx, y + rh / 2.0 - float(sfs) * 0.7, x0 + iw - cx, float(sfs) * 1.4), "not watched", sfs, Kit.MUTED, true)
+		y += rh
 	var pick: int = int(v.get("pick", 0))
 	if pick >= 0 and pick < rows.size():
 		var row: Dictionary = rows[pick]
-		var bx: float = x0
 		if bool(row.get("available", true)):
-			bx = _button(Vector2(bx, y + 4.0 * u), "do", {"do": "sense_do", "i": pick})
-			bx = _button(Vector2(bx, y + 4.0 * u), "share", {"do": "sense_share", "i": pick})
+			_button(Vector2(x0, y + 4.0 * u), "do", {"do": "sense_do", "i": pick})
 		else:
 			text(Rect2(x0, y + (BUTTON_H * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(row.get("why", "")), sfs, Kit.MUTED)
 		y += (BUTTON_H + 8.0) * u
 	return y + 6.0 * u
 
 
-func _caught_dots(nv: Dictionary, at: Vector2, w: float) -> void:
+## (gd3) The yes a trigger asks before it fires directly (trigger.gd CONFIRM_NEEDED).
+const CONFIRM_NEEDED: int = 5
+
+
+func _caught_dots(nv: Dictionary, at: Vector2, _w: float) -> void:
 	if not bool(nv.get("learns", false)) or String(nv.get("phase", "")) in ["allow", "cannot", "refused"]:
 		return
 	var n: int = int(nv.get("needed", 3))
@@ -252,9 +285,7 @@ func _caught_dots(nv: Dictionary, at: Vector2, w: float) -> void:
 		circle(c, r, Style.AMBER if i < k else Style.DIM, i < k, Style.LINE_W * u)
 		if i == k and bool(nv.get("moving", false)):
 			circle(c, r + 3.0 * u, Style.AMBER, false, Style.HAIR * u)
-	var sfs: int = Style.type_px(Style.SMALL, u)
-	var tx: float = at.x + r * 3.2 * float(n) + 6.0 * u
-	text(Rect2(tx, at.y - float(sfs) * 0.7, maxf(0.0, at.x + w - tx), float(sfs) * 1.4), String(nv.get("text", "")) if String(nv.get("phase", "")) == "waiting" else "", sfs, Kit.INK)
+	# (gd3) the dots alone here: the words are the body's first line, whole (they were cut beside the dots)
 
 
 func _new(nv: Dictionary, x0: float, y: float, iw: float) -> float:
@@ -262,15 +293,15 @@ func _new(nv: Dictionary, x0: float, y: float, iw: float) -> float:
 	var phase: String = String(nv.get("phase", ""))
 	var words: String = String(nv.get("text", ""))
 	if phase == "waiting":
-		# the live activity the gate reads: a bar, the onset mark on it
+		# (gd3) what to do, whole on its own line; under it the live activity the gate reads: a bar, the onset mark on it
+		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK)
 		var lv: Variant = nv.get("level")
 		if lv != null:
+			y += ROW * u
 			var br: Rect2 = Rect2(x0, y + ROW * u * 0.4, iw, ROW * u * 0.2)
 			box(br, Style.NONE, Style.DIM, Style.HAIR * u)
 			box(Rect2(br.position, Vector2(br.size.x * clampf(float(lv), 0.0, 1.0), br.size.y)), Style.LINE, Style.NONE)
 			line(Vector2(br.position.x + br.size.x * 0.12, br.position.y - 3.0 * u), Vector2(br.position.x + br.size.x * 0.12, br.end.y + 3.0 * u), Style.AMBER, Style.LINE_W * u)
-		else:
-			text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK)
 	else:
 		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK if phase in ["captured", "saving"] else Kit.MUTED)
 	y += ROW * u

@@ -796,6 +796,19 @@ func score(skill_id: String, values: PackedFloat32Array) -> Dictionary:
 	return _score_bag(skill_id, _encode_bag(values))
 
 
+## (gd3) One window scored for several skills of this contract: the window is
+## encoded ONCE (the slow part) and its bag scored for each id, as score() would.
+## [score dicts with "skill_id"], in the order of `skill_ids`.
+func score_each(skill_ids: Array, values: PackedFloat32Array) -> Array:
+	var bag: Dictionary = _encode_bag(values)
+	var out: Array = []
+	for id in skill_ids:
+		var sc: Dictionary = _score_bag(String(id), bag)
+		sc["skill_id"] = String(id)
+		out.append(sc)
+	return out
+
+
 func _score_bag(skill_id: String, bag: Dictionary) -> Dictionary:
 	var code: PackedInt32Array = bag_code(bag)
 	if bag.is_empty():

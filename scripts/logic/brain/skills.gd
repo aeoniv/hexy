@@ -221,6 +221,52 @@ func match_step(skill_id: String, k: int, window: PackedFloat32Array, channels: 
 	return {"ok": true, "s": float(sc.get("s", 0.0)), "verdict": String(sc.get("verdict", "")), "reason": "scored"}
 
 
+## (gd3) Skill.match for several skills on one live window (the watcher): step `k`
+## of each id, the window encoded once. [{id, ok, s, verdict, reason}] in id order.
+func match_many(skill_ids: Array, k: int, window: PackedFloat32Array, channels: int) -> Array:
+	var out: Array = []
+	var mb: Object = _engine(channels)
+	if mb == null or window.size() != channels * SAMPLES:
+		var why: String = String(available().reason) if mb == null else "the window is not %d x %d" % [channels, SAMPLES]
+		for id in skill_ids:
+			out.append({"id": String(id), "ok": false, "s": null, "verdict": "", "reason": why})
+		return out
+	var held: Array = []
+	for id in skill_ids:
+		if mb.has_skill(step_id(String(id), k)):
+			held.append(step_id(String(id), k))
+	var scored: Dictionary = {}
+	for sc: Dictionary in mb.score_each(held, window):
+		scored[String(sc.skill_id)] = sc
+	for id in skill_ids:
+		var sc: Dictionary = scored.get(step_id(String(id), k), {})
+		if sc.is_empty():
+			out.append({"id": String(id), "ok": false, "s": null, "verdict": "", "reason": "this brain does not hold step %d of that skill" % (k + 1)})
+		else:
+			out.append({"id": String(id), "ok": true, "s": float(sc.get("s", 0.0)), "verdict": String(sc.get("verdict", "")), "reason": "scored"})
+	return out
+
+
+## (gd3) THE PERSON'S ANSWER TAUGHT: one more window of step `k`, labelled "yes" (it
+## was the skill: PAM) or "no" (it was not: PPL1), through FlySkillMemory.teach, the
+## path a recording's windows take; then the step column again for the journal.
+## {ok, reason, column, yes, no}.
+func teach_window(skill_id: String, k: int, window: PackedFloat32Array, channels: int, label: String) -> Dictionary:
+	if not (label in ["yes", "no"]):
+		return {"ok": false, "reason": "an answer is yes or no"}
+	var mb: Object = _engine(channels)
+	if mb == null:
+		return {"ok": false, "reason": String(available().reason)}
+	if not mb.has_skill(step_id(skill_id, k)):
+		return {"ok": false, "reason": "this brain does not hold step %d of that skill" % (k + 1)}
+	if window.size() != channels * SAMPLES:
+		return {"ok": false, "reason": "the window is not %d x %d" % [channels, SAMPLES]}
+	var r: Dictionary = mb.teach(step_id(skill_id, k), window, label)
+	if not bool(r.get("ok", false)):
+		return {"ok": false, "reason": "the window formed no code" if String(r.get("error", "")) == "empty_code" else String(r.get("error", "not taught"))}
+	return {"ok": true, "reason": "taught %s" % label, "column": mb.export_skill(step_id(skill_id, k)), "yes": int(r.yes), "no": int(r.no)}
+
+
 ## {ok, reason}: whether this brain holds every step of the skill.
 func holds(skill_id: String, steps: int, channels: int) -> Dictionary:
 	var mb: Object = _engine(channels)

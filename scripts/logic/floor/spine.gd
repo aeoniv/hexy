@@ -160,8 +160,10 @@ const ACTS: Dictionary = {
 	"together_chat": "connect",
 	"chat_leave": "connect",
 	"body_sense": "live",
+	"skill_bind": "learn",
+	"skill_answer": "learn",
 }
-const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave", "body_sense"]
+const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave", "body_sense", "skill_bind", "skill_answer"]
 const ACT_SKILL_REQUEST: String = "skill_request"
 const ACT_SKILL_CONFIRM: String = "skill_confirm"
 const ACT_SKILL_REFUSE: String = "skill_refuse"
@@ -200,6 +202,9 @@ const ACT_TOGETHER_CHAT: String = "together_chat"
 const ACT_CHAT_LEAVE: String = "chat_leave"
 ## (lb1) Live: the front-camera body sense, on or off (one handle).
 const ACT_BODY_SENSE: String = "body_sense"
+## (gd3) what a saved skill triggers when Hexy sees it, and the person's yes / no to "Wave? -> rhythm".
+const ACT_SKILL_BIND: String = "skill_bind"
+const ACT_SKILL_ANSWER: String = "skill_answer"
 const OUTS: Array[String] = ["speaker", "screen", "haptic", "radio"]
 const OUT_SPEAKER: String = "speaker"
 const OUT_SCREEN: String = "screen"

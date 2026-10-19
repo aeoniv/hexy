@@ -100,6 +100,7 @@ const MODELS: Array = [null, Hexy, Live, Teach, Learn, Connect, Share, Reflect, 
 const Frame = preload("res://scripts/integration/model/frame.gd")
 ## (gd2) The sense card's readings, 03 and 04 (not a face: learn.gd answers its taps).
 const Sense = preload("res://scripts/integration/model/sense.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
 
 signal close_requested
 signal redraw_requested(now_ms: int)
@@ -737,6 +738,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		learn_why = ""
 	Sense.note_tick(self)  # (gd2) the cells' live traces
 	Sense.step(self, now_ms)  # (gd2) the sense card: closed off its face, catching on NEW SKILL
+	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
@@ -1495,6 +1497,11 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
 	if not asking:
 		_guide_bubble(bubbles)
+	# (gd3) Hexy's open question "Wave? → start rhythm" is the newest line: the floating
+	# room keeps it whole with its [yes] [no] (an older line or the guide gives way).
+	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
+	if not open_asks.is_empty():
+		bubbles = bubbles.filter(func(b): return not open_asks.has(b)) + open_asks
 	var learn_card: Dictionary = card_view() if state == 4 else {}
 	var learn_field_active: bool = state == 4 and bool(learn_card.get("visible", false)) \
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
@@ -1835,6 +1842,8 @@ func _fold_offer_on_join(by: String) -> void:
 
 
 func drop_pressed(id: Variant, label: String, now_ms: int) -> Dictionary:
+	if Trigger.owns(self, String(id)):
+		return Trigger.answer(self, String(id), label, now_ms)  # (gd3) "Wave? → start rhythm" [yes] [no]
 	if String(id).begins_with("together:"):
 		var offer: Dictionary = _together_offer()
 		if offer.is_empty() or "together:" + String(offer.act) != String(id) or label != TOGETHER_JOIN:

@@ -3,6 +3,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
 ## 04 Learn: source choices, start/stop, capture, and the existing name card.
 ## Moved whole out of the screen model (wire-s): no state of its own, every
 ## function takes the host model `m`. The Save worker (learn_record_save, saving_now,
@@ -14,7 +15,7 @@ const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## (gd2) and the sense card's (sense.gd), on 03 and 04 alike: "sense" opens a cell's card, the others are its handles.
 const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Spine.ACT_LEARN_RECORD_RESUME, Spine.ACT_LEARN_RECORD_FINISH, Spine.ACT_LEARN_RECORD_DISCARD, "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer",
-	"sense", "sense_close", "sense_section", "sense_pick", "sense_do", "sense_share", "sense_name", "sense_discard", "sense_allow"]
+	"sense", "sense_close", "sense_section", "sense_pick", "sense_do", "sense_then", "sense_name", "sense_discard", "sense_allow"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -348,10 +349,18 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			Teach.tap(m, {"do": "skill", "row": {"name": String(row.name), "peer": "", "offer": false}}, Teach.view(m), now_ms)
 			if int(m.state) != 3:
 				m.go(3, now_ms)
-		"sense_share":
+		"sense_then":
+			# (gd3) the skill's "then": the next trigger of Trigger.ORDER (none after the last), kept with the skill
 			var row2: Dictionary = _card_skill(m, int(a.get("i", 0)))
-			if not row2.is_empty():
-				m.say(offer_line(m, String(row2.name)), now_ms)
+			if row2.is_empty():
+				return {}
+			var c2: Dictionary = Sense.card(m)
+			c2["pick"] = int(a.get("i", 0))
+			m.set_meta("sense_card", c2)
+			var bound: Dictionary = m.act(Spine.ACT_SKILL_BIND, {"name": String(row2.name), "then": Trigger.next(String(row2.get("then", "")))})
+			if not bool(bound.ok):
+				m.say(String(bound.reason), now_ms)
+			return bound
 		"sense_name":
 			# the name the card shows: the field's, else Hexy's proposal (a caught set seen on Teach)
 			var t2: Dictionary = m._dict("learn")

@@ -229,6 +229,14 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 
 signal match_completed(result: Dictionary)
 
+
+## (gd3) A short buzz through the one haptic door the acts together use
+## (together.gd buzz: HexyActs' haptic door, Input.vibrate_handheld). -> performed.
+func buzz(ms: int) -> bool:
+	if _closed or together == null:
+		return false
+	return bool(together.buzz.call(ms))
+
 func card_offered(id: String = "") -> void:
 	if not _closed and actions != null:
 		actions.card_offered(id)
@@ -307,6 +315,8 @@ func tick(now_ms: int) -> Dictionary:
 		"teach_dots": actions.teach_dots(), "teach_view": actions.teach_view(now_ms),
 		# (gd2) the live senses' last row in units (a sense card's value)
 		"sense_now": actions.sense_now(now_ms),
+		# (gd3) the bound skills Hexy recognised (the watcher): the screen asks or fires each once
+		"skill_seen": actions.skill_seen(),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],

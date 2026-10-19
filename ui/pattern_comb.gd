@@ -18,6 +18,10 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ##            its six edges six skill slots (lit = a known skill, brightness = how
 ##            well known; partly drawn = a skill being caught, a third per example;
 ##            dark = free); dashed = no reader on this phone. A tap opens the card.
+##            (gd3) the trace is drawn bright in a band under the word, scaled to its
+##            own peak over the quiet floor (a still phone stays a flat line), and
+##            the match gauge is back where it carries a reading: the fly's best last
+##            score of the sense's skills (no gauge on a sense with none)
 ##   arrows   hairlines between touching cells; 03 runs inputs -> pattern -> door,
 ##            04 is the same cells with every arrow flipped (equivariant under the
 ##            flip): `inward` says which
@@ -169,6 +173,8 @@ func _closed(v: Dictionary, comb: Dictionary) -> void:
 			_word(at + Vector2(0.0, -s * 0.22), s, String(row["name"]), st == "on" or picked)
 			_hit(box_r, input_action(v, i))
 			_summary(at, s, row)
+			if row.get("skill_match") != null:
+				_metrics(at, s, {"match": row.skill_match, "reward": false})
 			continue
 		_metrics(at, s, row)
 
@@ -206,22 +212,31 @@ func _metrics(at: Vector2, s: float, row: Dictionary) -> void:
 
 ## (gd2) A sense cell's summary: the live trace inside, the six edges as skill slots.
 var _cells_told: Dictionary = {}
+## (gd3) The cell trace's scale floor: a level under it is drawn as under it (quiet stays flat).
+const TRACE_FLOOR: float = 0.15
 func _summary(at: Vector2, s: float, row: Dictionary) -> void:
 	var tr: Array = row.get("trace", [])
-	var w: float = s * 1.0
-	var h: float = s * 0.27
-	var base: Vector2 = at + Vector2(-w / 2.0, s * 0.72)
+	# (gd3) the band: under the word, inside the hexagon (its half width at 0.62 s down is 0.64 s)
+	var w: float = s * 1.1
+	var h: float = s * 0.42
+	var base: Vector2 = at + Vector2(-w / 2.0, s * 0.62)
+	var peak: float = TRACE_FLOOR
+	for val in tr:
+		if val != null:
+			peak = maxf(peak, clampf(float(val), 0.0, 1.0))
+	if not tr.is_empty():
+		line(base, base + Vector2(w, 0.0), Color(Style.DIM, 0.6), Style.HAIR * u)
 	var pts: PackedVector2Array = PackedVector2Array()
 	for i in range(tr.size()):
 		var val: Variant = tr[i]
 		if val == null:
 			if pts.size() >= 2:
-				polyline(pts, Color(Style.LINE, 0.9), Style.LINE_W * u)
+				polyline(pts, Style.BRIGHT, Style.STRUT * u)
 			pts = PackedVector2Array()
 			continue
-		pts.append(base + Vector2(w * float(i) / float(maxi(1, tr.size() - 1)), -h * clampf(float(val), 0.0, 1.0)))
+		pts.append(base + Vector2(w * float(i) / float(maxi(1, tr.size() - 1)), -h * clampf(float(val), 0.0, 1.0) / peak))
 	if pts.size() >= 2:
-		polyline(pts, Color(Style.LINE, 0.9), Style.LINE_W * u)
+		polyline(pts, Style.BRIGHT, Style.STRUT * u)
 	var hex: PackedVector2Array = HexGrid.hexagon(at, s)
 	var slots: Array = row.get("slots", [])
 	for k in range(mini(6, slots.size())):

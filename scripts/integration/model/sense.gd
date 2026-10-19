@@ -1,15 +1,19 @@
 extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
 ## (gd2, owner: "record what? learn and teach what? what about the other skills?")
 ## THE SENSE CARD'S READINGS, one builder for 03 Teach and 04 Learn (not a face, no
 ## TAPS: learn.gd answers the card's taps). A tap on a sense cell of the honeycomb
 ## opens that sense as a card over the comb; a tap outside it closes it:
 ##   header   the sense's name, its status (live / off / no sensor / allow) and its
 ##            live trace with the value in its unit
-##   SKILLS   the saved skills of this sense: name, how well known (the practices
-##            completed, 0..5), the examples it was learnt from, mine / from <peer>;
-##            the picked one's buttons [do] [share]
+##   SKILLS   the saved skills of this sense: name, how well known (gd3: the fly's last
+##            score when Hexy saw it, 0..5), "seen n×" (gd3: the times Hexy recognised
+##            it), the yes k/5 to its trigger, mine / from <peer>, and its "then": the
+##            trigger it is bound to (a chip that cycles them, trigger.gd); the picked
+##            one's button [do] (gd3: [share] is gone, no share act exists: the mesh
+##            advertises a skill at its save)
 ##   NEW SKILL  Hexy catching examples by itself (practice.gd auto capture): the
 ##            examples caught of EXAMPLES_NEEDED, their traces, then [name it] [discard]
 ##   TEACH    the practice streak (the habits' reward line, which every practised
@@ -220,7 +224,9 @@ static func from_name(m: Object, from_id: String) -> String:
 	return from_id.substr(0, 8)
 
 
-## The saved skills of `input`: [{name, from, examples, done, well, available, why}].
+## The saved skills of `input`: [{name, from, examples, done, well, available, why,
+## then, seen, confirmed, score, watch}] (gd3: well = the last score x 5, rounded;
+## watch = why Hexy cannot watch for it, "" when it can).
 static func skills_of(m: Object, input: String) -> Array:
 	var done: Dictionary = {}
 	for d in m._list("teach_dots"):
@@ -232,9 +238,12 @@ static func skills_of(m: Object, input: String) -> Array:
 			continue
 		var name: String = String(r.get("name", ""))
 		var n: int = int(done.get(name, 0))
+		var score: Variant = r.get("score") if (r.get("score") is float or r.get("score") is int) else null
 		out.append({"name": name, "from": from_name(m, String(r.get("from_id", ""))), "examples": int(r.get("examples", 0)),
-			"done": n, "well": mini(WELL_SEGMENTS, n), "available": r.get("available", true) != false,
-			"why": String(r.get("why", "")) if r.get("why") != null else ""})
+			"done": n, "well": roundi(clampf(float(score), 0.0, 1.0) * float(WELL_SEGMENTS)) if score != null else 0,
+			"available": r.get("available", true) != false, "why": String(r.get("why", "")) if r.get("why") != null else "",
+			"then": String(r.get("then", "")), "then_words": String(Trigger.ASK_WORDS.get(String(r.get("then", "")), "")), "seen": int(r.get("seen", 0)), "confirmed": int(r.get("confirmed", 0)),
+			"score": score, "watch": String(r.get("watch", "")) if r.get("watch") != null else ""})
 	return out
 
 
@@ -247,8 +256,10 @@ static func draft_of(m: Object, input: String) -> Dictionary:
 
 
 ## THE CELL'S SUMMARY: {skills, slots [SLOTS x {kind known|caught|free, level 0..1}],
-## reader, trace}. A known skill's level is how well known (0.35 .. 1 by the practices
-## completed); the slot after them, while this input catches, is the share caught.
+## reader, trace, skill_match}. A known skill's level is how well known (0.35 .. 1 by
+## its last score); the slot after them, while this input catches, is the share
+## caught. (gd3, gd2 check D5) skill_match: the best last score of this input's skills
+## (the fly's, when Hexy saw one), null without one: the cell's match gauge.
 static func cell(m: Object, input: String) -> Dictionary:
 	var rows: Array = skills_of(m, input)
 	var slots: Array = []
@@ -262,7 +273,12 @@ static func cell(m: Object, input: String) -> Dictionary:
 		var needed: int = maxi(1, int(d.get("needed", 3)))
 		slots[rows.size()] = {"kind": "caught", "level": clampf(float((d.get("examples", []) as Array).size()) / float(needed), 0.0, 1.0)}
 	var c: Dictionary = Comb.input_cell(m, input)
-	return {"skills": rows.size(), "slots": slots, "reader": String(c.get("state", "")) != "none", "trace": trace(m, input, 16)}
+	var best: Variant = null
+	for r in rows:
+		if r.score != null and (best == null or float(r.score) > float(best)):
+			best = float(r.score)
+	return {"skills": rows.size(), "slots": slots, "reader": String(c.get("state", "")) != "none", "trace": trace(m, input, 16),
+		"skill_match": best}
 
 
 ## Each input cell of a honeycomb dressed with its summary (03 and 04's views).
@@ -273,6 +289,7 @@ static func dress(m: Object, comb: Dictionary) -> void:
 		c["skills"] = s.skills
 		c["reader"] = s.reader
 		c["trace"] = s.trace
+		c["skill_match"] = s.skill_match
 	var open: Dictionary = card(m)
 	comb["card"] = String(open.get("input", ""))
 
