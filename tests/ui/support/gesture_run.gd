@@ -15,7 +15,7 @@ var seed_v: int = SEED
 const PLACE_ACTS: Dictionary = {
 	1: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse", "together_chat"], "rings": []},  # (cut1, cl1) 01 is Connect: its acts
 	# (ad2) 02's disc: the add-on file's install, from the source's hexagon.
-	2: {"disc": ["open_settings", "addon_install_file"], "rings": []},
+	2: {"disc": ["open_settings", "addon_install_file", "body_sense"], "rings": []},  # (gd2) and lb1's body switch, a Live handle (live.gd TAPS)
 	3: {"disc": ["teach_practice_start", "skill_request", "skill_confirm", "allow_all", "teach_practice_done", "teach_practice_skip"], "rings": []},
 	4: {"disc": ["learn_record_start", "learn_record_finish", "learn_record_discard", "allow_all"], "rings": []},
 	5: {"disc": ["allow_all", "skill_request", "skill_confirm", "skill_refuse", "together_chat"], "rings": []},

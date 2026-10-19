@@ -5,6 +5,8 @@ const HexGrid = preload("res://ui/hex_grid.gd")
 const Face = preload("res://ui/faces/face_learn.gd")
 const TeachFace = preload("res://ui/faces/face_teach.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const Sense = preload("res://scripts/integration/model/sense.gd")
+const Style = preload("res://ui/style.gd")
 var failed: bool = false
 
 
@@ -62,41 +64,44 @@ func cycle(f: Control, unit: float, width: int, refuse: bool) -> void:
 	f.show_view(m.face_view(4), unit)
 	check(f.items.filter(func(it): return it.type == "poly").size() == 19, "04 idle at %d: 19 honeycomb cells" % width)
 	bounds(f, "04 idle at %d" % width)
-	var chip: Array = f.hits.filter(func(h): return h.action.get("sense") == "body")
-	check(not chip.is_empty(), "04 an input cell records from body")
-	if not chip.is_empty():
-		m.face_tap(chip[0].action, 1)
-	f.show_view(m.face_view(4), unit)
-	# (gd1) the chosen sense is solid: its cell filled gold, the others outline
-	var solid: Array = f.items.filter(func(it): return it.type == "poly" and it.fill == f.CHOSEN_FILL)
-	check(solid.size() == 3, "04 the chosen sense's input cells are solid (motion, tilt, body: %d)" % solid.size())
-	hit(f, "rec", m, 2)
-	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"]}], "04 start sends only the chosen sense")
-	fb.learn["elapsed_s"] = 4.2
+	# (gd2) every sense cell opens its card: the twelve inputs (and the centre, the last used)
+	var cells: Array = f.hits.filter(func(h): return h.action.do == "sense")
+	var names: Dictionary = {}
+	for h in cells:
+		names[String(h.action.sense)] = true
+	check(names.size() == 12, "04 each of the twelve sense cells opens its card (%d)" % names.size())
+	var motion: Array = cells.filter(func(h): return h.action.get("sense") == "motion")
+	if not motion.is_empty():
+		m.face_tap(motion[0].action, 1)
+	check(String(Sense.card(m).get("input", "")) == "motion" and String(Sense.card(m).get("section", "")) == "new", "04 the motion card opens on NEW SKILL")
+	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}], "04 NEW SKILL starts catching motion by itself (no record button)")
+	check(not f.hits.any(func(h): return h.action.do in ["rec", "chip"]), "04 no record button and no sense chip")
 	m.update(fb.tick_fields(0.7), 9000)
 	f.show_view(m.face_view(4), unit)
-	var c0: Vector2 = f.size / 2.0
-	var secs: Array = f.items.filter(func(it): return it.type == "text" and String(it.text) == "0:04" and (it.rect as Rect2).get_center().distance_to(c0) < f.size.x * 0.15)
-	var ring: Array = f.items.filter(func(it): return it.type == "arc" and it.c == c0 and it.color == f.GOLD and absf(float(it.a1) - float(it.a0) - TAU * 0.42) < 0.01)
-	check(secs.size() == 1 and ring.size() == 1, "04 recording: the centre shows the elapsed 0:04 and a gold ring 0.42 round (%d, %d)" % [secs.size(), ring.size()])
-	check(f.items.any(func(it): return it.type == "circle" and it.filled and it.color == f.CHOSEN_FILL), "04 recording: the chosen input is solid in the opened frame")
-	check(m.face_view(4).phase == "recording" and f.items.filter(func(it): return it.type == "poly").is_empty(), "04 recording: the opened frame")
-	bounds(f, "04 recording at %d" % width)
-	hit(f, "learn_record_pause", m, 9001)
+	var caught: Callable = func(): return ((m.face_view(4).comb.inputs as Array).filter(func(c): return c.name == "motion")[0].slots as Array).filter(func(sl): return sl.kind == "caught")
+	var known: Array = ((m.face_view(4).comb.inputs as Array).filter(func(c): return c.name == "motion")[0].slots as Array).filter(func(sl): return sl.kind == "known")
+	check(known.size() == 1 and caught.call().size() == 1 and is_zero_approx(float(caught.call()[0].level)), "04 the motion cell: one known skill (wave), its next slot the skill being caught, 0 of 3")
+	check(String(m.guide_view(4).text).begins_with("Do the movement once") and (m.guide_view(4).chips as Array).is_empty(), "04 the guide says the one next action, no chip")
+	check(f.items.any(func(it): return it.type == "poly" and it.stroke == f.GOLD), "04 the open card's cell has a gold rim")
+	fb.catch_example(1500)
+	m.update(fb.tick_fields(0.7), 9001)
+	f.show_view(m.face_view(4), unit)
+	check(absf(float(caught.call()[0].level) - 1.0 / 3.0) < 0.01, "04 one example caught: a third of the slot drawn")
+	check(String(m.guide_view(4).text) == "Good · do it twice more", "04 after one example: do it twice more")
+	check(f.items.any(func(it): return it.type == "line" and it.color == f.GOLD and it.width == Style.STRUT * unit), "04 the caught third is drawn gold on its edge")
+	fb.catch_example(1200)
 	m.update(fb.tick_fields(0.7), 9002)
-	check(String(m.face_view(4).get("state", "")) == "paused", "04 centre pauses recording")
-	f.show_view(m.face_view(4), unit)
-	hit(f, "learn_record_resume", m, 9003)
-	m.update(fb.tick_fields(0.7), 9004)
-	f.show_view(m.face_view(4), unit)
-	hit(f, "learn_record_finish", m, 9005)
+	check(String(m.guide_view(4).text) == "Good · do it once more", "04 after two: do it once more")
+	fb.catch_example(1300)
 	m.update(fb.tick_fields(0.7), 9006)
 	f.show_view(m.face_view(4), unit)
-	check(m.face_view(4).phase == "captured" and m.card_field == "Recorded skill", "04 captured proposes a name")
+	check(m.face_view(4).phase == "captured" and m.card_field == "Motion 1", "04 three examples caught: Hexy proposes a name (Motion 1)")
+	var nv: Dictionary = m.sense_card_view().new
+	check(String(nv.phase) == "captured" and int(nv.caught) == 3 and (nv.traces as Array).size() == 3, "04 NEW SKILL holds the three caught examples, drawn")
 	if refuse:
 		fb.refuse["learn_record_save"] = "save failed"
-	var result: Dictionary = hit(f, "learn_keep", m, 9007)
-	check(result.get("run_save", false), "04 the centre keeps the draft")
+	var result: Dictionary = m.face_tap({"do": "sense_name"}, 9007)
+	check(result.get("run_save", false), "04 name it keeps the caught set (the save worker)")
 	var completed: bool = false
 	for frame in range(300):
 		await process_frame

@@ -21,10 +21,16 @@ func _init() -> void:
 	inward = false
 
 
+## (gd2) A draft Hexy catches by itself stays on the honeycomb: its cell is the reading.
 func opened(v: Dictionary) -> bool:
+	if bool(v.get("auto", false)):
+		return false
 	return String(v.get("phase", "idle")) in ["recording", "captured", "saving"] or String(v.get("state", "")) in ["paused", "finished"]
 
 
+## (gd2) No record button: the centre keeps a caught set (save), and otherwise opens the
+## card of the sense last used (motion at first), where Hexy catches by itself. A draft
+## recorded the old way (from the chat) keeps its pause / resume on the centre.
 func centre_action(v: Dictionary) -> Dictionary:
 	var phase: String = String(v.get("phase", "idle"))
 	if phase == "saving":
@@ -33,11 +39,9 @@ func centre_action(v: Dictionary) -> Dictionary:
 		return {"do": "learn_keep"}
 	if phase == "failed" and String(v.get("state", "")) == "finished":
 		return {"do": "learn_record_discard"}
-	if phase == "idle" and v.get("allow", false) and not (v.get("sources", []) as Array).any(func(s): return s.available):
-		return {"do": "learn_allow"}
-	if phase == "recording":
+	if phase == "recording" and not bool(v.get("auto", false)):
 		return {"do": "learn_record_pause"} if String(v.get("state", "")) == "recording" else {"do": "learn_record_resume"}
-	return {"do": "rec"}
+	return {"do": "sense", "sense": String(v.get("card_input", "motion"))}
 
 
 func door_action(v: Dictionary, i: int) -> Dictionary:
@@ -46,13 +50,13 @@ func door_action(v: Dictionary, i: int) -> Dictionary:
 	return {"do": "trace"}
 
 
+## (gd2) A sense cell opens its card (sense.gd), every one of the twelve.
 func input_action(v: Dictionary, i: int) -> Dictionary:
-	var sense: String = String(v["comb"]["inputs"][i].get("sense", ""))
-	return {"do": "chip", "sense": sense} if sense != "" else {"do": "trace"}
+	return {"do": "sense", "sense": String(v["comb"]["inputs"][i].get("name", ""))}
 
 
 func station_action(v: Dictionary, i: int) -> Dictionary:
-	if i == 5 and String(v.get("state", "")) in ["recording", "paused"]:
+	if i == 5 and String(v.get("state", "")) in ["recording", "paused"] and not bool(v.get("auto", false)):
 		return {"do": "learn_record_finish"}
 	return {"do": "mark", "k": i + 1}
 

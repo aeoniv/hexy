@@ -28,8 +28,16 @@ class FakeBackend:
 				mesh_on = true
 				return {"ok": true, "reason": "asked the OS for the microphone; the answer comes from its dialog", "asked": ["sound"], "pending": ["sound"]}
 			"learn_record_start":
+				if bool(args.get("auto", false)):
+					# (gd2) practice.gd's auto draft, as learn_state shows it
+					learn = {"state": "recording", "need": null, "elapsed_s": 0.0, "senses": (args.get("senses", ["body"]) as Array).duplicate(), "steps": 0,
+						"auto": true, "input": String(args.get("input", "")), "gate": "waiting", "level": 0.0, "examples": [], "needed": 3, "waiting_s": 0.0}
+					return {"ok": true, "reason": "catching %s: do it 3 times" % String(args.get("input", ""))}
 				learn = {"state": "recording", "need": String(args.get("need", "")), "elapsed_s": 0.0, "senses": ["body"], "steps": 1}
 				return {"ok": true, "reason": "recording (body)"}
+			"learn_record_discard":
+				learn = null  # (gd2) the draft goes (its words as before: the golden's)
+				return {"ok": true, "reason": "ok: " + id}
 			"learn_record_pause":
 				if learn == null:
 					return {"ok": false, "reason": "not recording"}
@@ -58,6 +66,18 @@ class FakeBackend:
 			"link_request":
 				return {"ok": false, "reason": "not linked yet: hexy-b2 near 4 s of 10", "linked": false}
 		return {"ok": true, "reason": "ok: " + id}
+
+	## (gd2) One example caught by an auto draft (practice.gd _auto_row); the third
+	## closes the catching (actions.gd _auto_learn_step's finish).
+	func catch_example(len_ms: int) -> void:
+		if learn == null or not bool(learn.get("auto", false)):
+			return
+		var ex: Array = learn["examples"]
+		ex.append({"n": ex.size() + 1, "len_ms": len_ms, "trace": [0.0, 0.2, 0.6, 0.9, 0.5, 0.1, 0.0]})
+		learn["steps"] = ex.size()
+		if ex.size() >= int(learn["needed"]):
+			learn["gate"] = "full"
+			learn["state"] = "finished"
 
 	func tick_fields(body: float) -> Dictionary:
 		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": null, "line": null, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}

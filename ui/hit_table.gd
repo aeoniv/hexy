@@ -112,7 +112,19 @@ static func collect(screen: Control, face_name: String) -> Array:
 				and int(cube.get("face_state")) == int(cube.call("face_of", st)):
 			var f: Control = cube.get("face")
 			out.append({"face": face_name, "handle": "face", "at": cube.position + Vector2(cube.get("centre"))})
-			_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
+			var card: Control = cube.get("sense_card")
+			if card != null and card.visible:
+				# (gd2) the sense card takes every tap of the scene: its handles, and a point
+				# outside its panel (sense_close: back to the honeycomb), never the cells under it
+				_face_hits(out, face_name, card.get("hits"), cube.position, card.position, card)
+				var pr: Rect2 = card.get("panel")
+				var below: float = (Vector2(cube.get("size")).y - pr.end.y) / 2.0
+				var above: float = pr.position.y / 2.0
+				if maxf(below, above) > 4.0:
+					var cy: float = pr.end.y + below if below >= above else above
+					out.append({"face": face_name, "handle": "sense_close", "at": cube.position + card.position + Vector2(pr.get_center().x, cy)})
+			else:
+				_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
 			if st == 7:
 				_reflect_hits(out, f, cube.position + Rect2(cube.get("content")).position)
 				_seats(out, cube)

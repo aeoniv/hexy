@@ -40,7 +40,7 @@ func bounds(face: Control, label: String) -> void:
 			fit = fit and not String(item.text).contains(" ")
 		fit = fit and item.type != "rect"
 	for h in face.hits:
-		taps = taps and Model.Teach.TAPS.has(h.action.do)
+		taps = taps and (Model.Teach.TAPS.has(h.action.do) or h.action.do == "sense")  # (gd2) a sense cell opens its card (learn.gd answers it)
 	check(fit, label + ": circle bound, no rectangles, one-word labels")
 	check(taps, label + ": all hits are owned tap ids")
 

@@ -1,5 +1,6 @@
 extends RefCounted
 const Comb = preload("res://scripts/integration/model/comb.gd")
+const Sense = preload("res://scripts/integration/model/sense.gd")
 ## 03 Teach: held and nearby skills, selection, and automatic matcher steps.
 ## Session metadata lives on the host model, never in the drawing.
 
@@ -93,6 +94,7 @@ static func view(m: Object) -> Dictionary:
 	var sig: Variant = chosen.get("lines")
 	out["comb"] = Comb.build(m, {"name": String(chosen.get("name", "")), "lines": sig if sig is Array and (sig as Array).size() == 6 else [],
 		"match": reading, "count": mini(3, done), "reward": bool(out["glow"])}, Comb.door_of(chosen.get("senses", [])))
+	Sense.dress(m, out["comb"])
 	tick(m, m._now_ms)
 	return out
 
@@ -123,6 +125,16 @@ static func guide(m: Object) -> Dictionary:
 			out.phase = "practising"
 			var reading: String = (" · match %.2f, reach %.2f" % [float(mt), MATCH_PASS]) if mt != null and is_finite(float(mt)) else ""
 			out.text = "Copy the movement Hexy shows · %s step %d of %d%s" % [name, k, n, reading]
+		return out
+	# (gd2) a sense card open: the line is the card's one sentence; its handles are on the card.
+	var card: Dictionary = Sense.view(m)
+	if not card.is_empty():
+		var rows: Array = card.get("skills", [])
+		out.phase = "card"
+		if rows.is_empty():
+			out.text = "%s has no skill yet · teach it one on Learn" % String(card.input).capitalize()
+		else:
+			out.text = "Tap do to practise %s" % String(rows[int(card.pick)].name)
 		return out
 	if cells.is_empty():
 		out.text = "Nothing to practise yet. Learn a movement first, or take one from a Hexy near."

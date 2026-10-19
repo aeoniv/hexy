@@ -172,6 +172,30 @@ func record(skill_id: String, steps: Array, channels: int, need: String) -> Dict
 	return {"ok": true, "reason": "taught", "columns": columns, "step_windows": counts}
 
 
+## (gd2) Skill.record for examples caught one by one (practice.gd auto capture): ONE
+## step, each example exactly one window of SAMPLES rows taught as its own YES (no
+## stride across two examples). {ok, reason, columns: [one export record], step_windows}.
+func record_examples(skill_id: String, examples: Array, channels: int, need: String) -> Dictionary:
+	if examples.is_empty():
+		return {"ok": false, "reason": "nothing recorded"}
+	var mb: Object = _engine(channels)
+	if mb == null:
+		return {"ok": false, "reason": String(available().reason)}
+	var taught: int = 0
+	for k in range(examples.size()):
+		var rows: Array = examples[k]
+		if rows.size() != SAMPLES:
+			return _undo(mb, skill_id, 1, "example %d is %d rows; the grid is %d" % [k + 1, rows.size(), SAMPLES])
+		var r: Dictionary = mb.teach(step_id(skill_id, 0), window_at(rows, 0, channels), "yes")
+		if bool(r.get("ok", false)):
+			taught += 1
+	if taught == 0:
+		return _undo(mb, skill_id, 1, "the examples formed no code: nothing moved enough for the brain to tell it from rest")
+	var rec: Dictionary = mb.export_skill(step_id(skill_id, 0))
+	rec["need"] = need
+	return {"ok": true, "reason": "taught", "columns": [rec], "step_windows": [taught]}
+
+
 ## Forget the first `upto` steps already taught: a refused record keeps nothing.
 func _undo(mb: Object, skill_id: String, upto: int, reason: String) -> Dictionary:
 	for k in range(upto):
