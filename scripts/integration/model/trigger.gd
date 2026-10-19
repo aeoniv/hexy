@@ -21,7 +21,14 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## and when the chip is not there now (not linked, no clock, no figure) its own why
 ## is said; hi is one line in the chat together (together_chat, opened first when
 ## none is open). "Hexy quiet" is not here: the build has no mute or quiet to call.
-## Proof: "hexy proof: skill_ask <name> action=<a>", "skill_fire <name> action=<a> via=yes|direct ok=<bool>".
+## (gd3 fix) check D2: a direct fire's line "Wave → rhythm" carries [undo] for UNDO_MS:
+## the window is taught as NOT the skill and one confirmation is taken back (under
+## CONFIRM_NEEDED it asks again), and an act together this phone started that is still
+## counting down is stopped by its own stop (act_stop). D6: an ask the chat could not
+## show is not counted (skill_answer {dropped}) and is logged. D7: an act offered to
+## this phone is "in an act" too. "hi" is said at most once per HI_EVERY_MS.
+## Proof: "hexy proof: skill_ask <name> action=<a>", "skill_fire <name> action=<a> via=yes|direct ok=<bool>",
+## "skill_ask_dropped <name>", "skill_undo <name> action=<a> stopped=<bool>".
 
 const HI: String = "hi"
 ## The order the card's chip cycles through (none after the last).
@@ -32,6 +39,9 @@ const ASK_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "start rhythm", Spine.DOOR_SHO
 ## The fire's words are the trigger's own key: "Wave → rhythm".
 const YES: String = "yes"
 const NO: String = "no"
+const UNDO: String = "undo"
+const UNDO_MS: int = 8000
+const HI_EVERY_MS: int = 60000
 const CONFIRM_NEEDED: int = 5
 const FIRE_COOLDOWN_MS: int = 5000
 const BUZZ_MS: int = 60
@@ -54,7 +64,8 @@ static func guard(m: Object) -> String:
 	var t: Dictionary = m._dict("learn")
 	if not t.is_empty() and String(t.get("state", "")) in ["recording", "paused"]:
 		return "catching a new skill"
-	if Connect.IN_ACT.has(String(Connect.together(m).get("phase", ""))):
+	var phase: String = String(Connect.together(m).get("phase", ""))
+	if Connect.IN_ACT.has(phase) or phase == "offered":
 		return "an act together is running"
 	return ""
 
@@ -62,6 +73,13 @@ static func guard(m: Object) -> String:
 ## Each tick: the recognitions not handled yet, in order. The first tick only takes
 ## the count (a recognition from before this screen is not replayed).
 static func step(m: Object, now_ms: int) -> void:
+	# an [undo] past its time goes
+	var undos: Dictionary = m.get_meta("trigger_undos", {})
+	for id in undos.keys():
+		if now_ms >= int((undos[id] as Dictionary).until_ms):
+			undos.erase(id)
+			_close_drop(m, String(id))
+	m.set_meta("trigger_undos", undos)
 	var seen: Array = m._list("skill_seen")
 	var last: int = int(m.get_meta("trigger_n", -1))
 	var top: int = last
@@ -98,6 +116,9 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 	var serial: int = int(m._drop_serial)
 	m._append_drop({"kind": "line", "text": "%s? → %s" % [String(e.get("name", "")), String(ASK_WORDS.get(then, then))], "buttons": [YES, NO]}, now_ms)
 	if int(m._drop_serial) == serial:
+		# not shown: not counted, no cooldown (check D6)
+		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
+		ProofScript.raw("skill_ask_dropped %s" % String(e.get("name", "")))
 		return
 	var id: String = "said:%d" % int(m._drop_serial)
 	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then}
@@ -105,13 +126,16 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 	ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
 
 
-## Whether `id` is an open ask's line.
+## Whether `id` is an open ask's line, or a direct fire's line with its [undo].
 static func owns(m: Object, id: String) -> bool:
-	return (m.get_meta("trigger_asks", {}) as Dictionary).has(id)
+	return (m.get_meta("trigger_asks", {}) as Dictionary).has(id) or (m.get_meta("trigger_undos", {}) as Dictionary).has(id)
 
 
 ## A chip of an ask touched: the answer taught (skill_answer); yes runs the trigger.
+## [undo] on a direct fire's line: undo().
 static func answer(m: Object, id: String, label: String, now_ms: int) -> Dictionary:
+	if (m.get_meta("trigger_undos", {}) as Dictionary).has(id):
+		return undo(m, id, label, now_ms)
 	var asks: Dictionary = m.get_meta("trigger_asks", {})
 	var a: Dictionary = asks.get(id, {})
 	if a.is_empty() or not (label in [YES, NO]):
@@ -142,7 +166,12 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 		var ring: Variant = m.ring
 		if ring != null and is_instance_valid(ring) and (ring as Object).has_method("buzz"):
 			(ring as Object).call("buzz", BUZZ_MS)
-		m.say("%s → %s" % [String(e.get("name", "")), then], now_ms)
+		var serial: int = int(m._drop_serial)
+		m._append_drop({"kind": "line", "text": "%s → %s" % [String(e.get("name", "")), then], "buttons": [UNDO]}, now_ms)
+		if int(m._drop_serial) != serial:
+			var undos: Dictionary = m.get_meta("trigger_undos", {})
+			undos["said:%d" % int(m._drop_serial)] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "until_ms": now_ms + UNDO_MS}
+			m.set_meta("trigger_undos", undos)
 	var ok: bool = run(m, then, now_ms)
 	ProofScript.raw("skill_fire %s action=%s via=%s ok=%s" % [String(e.get("name", "")), then, via, str(ok).to_lower()])
 	return ok
@@ -151,6 +180,11 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 ## One trigger by the road its chip takes; false (and its why said) when it cannot now.
 static func run(m: Object, then: String, now_ms: int) -> bool:
 	if then == HI:
+		var said_ms: int = int(m.get_meta("trigger_hi_ms", -HI_EVERY_MS - 1))
+		if now_ms - said_ms < HI_EVERY_MS:
+			m.log_line("hi: said %d s ago" % ((now_ms - said_ms) / 1000))
+			return false
+		m.set_meta("trigger_hi_ms", now_ms)
 		if not m.together_open():
 			var opened: Dictionary = m.act(Spine.ACT_TOGETHER_CHAT, {})
 			if not bool(opened.ok):
@@ -179,3 +213,25 @@ static func _close_drop(m: Object, id: String) -> void:
 		if d is Dictionary and String((d as Dictionary).get("id", "")) == id:
 			(d as Dictionary)["done"] = true
 	m.chat_changed.emit()
+
+
+## [undo] on "Wave → rhythm": the window taught as NOT the skill, one confirmation
+## back (skill_answer {undo}); the act together this phone started, still counting
+## down, stopped by its own stop.
+static func undo(m: Object, id: String, label: String, now_ms: int) -> Dictionary:
+	var undos: Dictionary = m.get_meta("trigger_undos", {})
+	var u: Dictionary = undos.get(id, {})
+	if u.is_empty() or label != UNDO:
+		return {}
+	undos.erase(id)
+	m.set_meta("trigger_undos", undos)
+	_close_drop(m, id)
+	var then: String = String(u.then)
+	var t: Dictionary = Connect.together(m)
+	var stopped: bool = false
+	if t.get("kind") is String and t.get("kind") == then and t.get("phase") in ["counting", "no_clock"] and Connect.together_handles(m).values().has("stop"):
+		stopped = bool(m.act(Spine.ACT_ACT_STOP, {}).get("ok", false))
+	var r: Dictionary = m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(u.ask), "yes": false, "undo": true})
+	ProofScript.raw("skill_undo %s action=%s stopped=%s" % [String(u.name), then, str(stopped).to_lower()])
+	m.say(("Undone · Hexy learns that was not %s" % String(u.name)) if bool(r.get("ok", false)) else String(r.get("reason", "")), now_ms)
+	return r

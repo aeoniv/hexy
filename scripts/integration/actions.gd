@@ -771,9 +771,13 @@ func _auto_learn_step() -> void:
 ## "Wave? -> start rhythm" [yes] [no] until CONFIRM_NEEDED yes, then fires directly
 ## (scripts/integration/model/trigger.gd: the triggers' roads are the screen's chips).
 ## One recognition per WATCH_COOLDOWN_MS: a gesture never fires twice.
+## (gd3 fix, check D1) A window closed by the cut's length cap (8 s of motion: a walk,
+## a long handling) is never a recognition. A direct fire also needs the fly's score
+## >= DIRECT_S (the practice pass line); under it, a confirmed skill is asked again.
 ## The trigger's state, on the record (skill_store, additive): {then, seen, yes, no, score}.
 const WATCH_COOLDOWN_MS: int = 5000
 const CONFIRM_NEEDED: int = 5
+const DIRECT_S: float = PracticeScript.SkillsScript.PASS_S
 const WATCH_ASKS_KEPT: int = 4
 const SEEN_KEPT: int = 8
 ## The triggers a skill can be bound to (the screen's trigger.gd ORDER, by key).
@@ -808,7 +812,8 @@ func _watch_off() -> String:
 		return "a skill is being practised"
 	var r: Object = ring()
 	if r != null and r.get("together") != null and r.together.session != null:
-		if String(r.together.session.phase(r.together.room_now())) in ["counting", "running", "no_clock"]:
+		# (gd3 fix, check D7) and an act offered to this phone, not yet joined
+		if String(r.together.session.phase(r.together.room_now())) in ["offered", "counting", "running", "no_clock"]:
 			return "an act together is running"
 	return ""
 
@@ -847,7 +852,7 @@ func _watch_step(now_ms: int) -> void:
 		return
 	for w: Dictionary in practice.watch(live.rows_between(now_ms - 4000, now_ms), targets):
 		var best: Dictionary = w.best
-		if best.is_empty() or String(best.verdict) != "recognized" or now_ms < _watch_quiet_until:
+		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or now_ms < _watch_quiet_until:
 			continue
 		_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
 		_recognised(best, w)
@@ -881,7 +886,8 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 	while _watch_asks.size() > WATCH_ASKS_KEPT:
 		_watch_asks.erase(_watch_asks.keys()[0])
 	_seen.append({"n": _seen_n, "ask": ask, "id": String(rec.id), "name": String(rec.name), "input": input_of(rec),
-		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes), "direct": int(t.yes) >= CONFIRM_NEEDED})
+		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes),
+		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S})
 	if _seen.size() > SEEN_KEPT:
 		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
 
@@ -922,6 +928,12 @@ func _skill_bind(args: Dictionary) -> Dictionary:
 ## saw is taught as one more example, yes (it was the skill) or no (it was not), by
 ## the fly's own teach (skills.teach_window), and its column kept on the record; a
 ## yes is one more confirmation.
+## (gd3 fix, check D2) {ask, yes: false, undo: true}: the person's undo of a direct
+## fire: taught as NO, and one confirmation taken back (under CONFIRM_NEEDED the skill
+## asks again). (check D6) {ask, dropped: true}: the screen could not show the ask:
+## the recognition is not counted and the cooldown is lifted. (check D3) The brain's
+## column changes only together with the record: a write that fails puts the record's
+## own column back into the brain and changes nothing.
 func _skill_answer(args: Dictionary) -> Dictionary:
 	var key: String = String(args.get("ask", ""))
 	var a: Dictionary = _watch_asks.get(key, {})
@@ -931,26 +943,39 @@ func _skill_answer(args: Dictionary) -> Dictionary:
 	var rec: Dictionary = skill_store.by_id(String(a.id))
 	if rec.is_empty():
 		return {"ok": false, "reason": "that skill is gone"}
+	var t: Dictionary = trigger_of(rec)
+	if args.get("dropped") == true:
+		t.seen = maxi(0, int(t.seen) - 1)
+		_watch_quiet_until = -1
+		skill_store.update(String(rec.id), {"trigger": t})
+		_rows_dirty = true
+		return {"ok": true, "reason": "not counted", "name": String(rec.name)}
 	var yes: bool = args.get("yes") == true
+	var undo: bool = args.get("undo") == true and not yes
 	var label: String = "yes" if yes else "no"
 	var taught: Dictionary = practice.skills.teach_window(String(rec.id), 0, a.window, int(a.channels), label)
-	var t: Dictionary = trigger_of(rec)
 	if yes:
 		t.yes = int(t.yes) + 1
 	else:
 		t.no = int(t.no) + 1
+		if undo:
+			t.yes = maxi(0, int(t.yes) - 1)
 	var fields: Dictionary = {"trigger": t}
 	var columns: Array = (rec.get("columns", []) as Array).duplicate(true)
+	var kept_columns: Array = columns.duplicate(true)
 	if bool(taught.ok) and not columns.is_empty():
 		var column: Dictionary = taught.column
 		if (columns[0] as Dictionary).has("need"):
 			column["need"] = (columns[0] as Dictionary).need
 		columns[0] = column
 		fields["columns"] = columns
-	var kept: bool = skill_store.update(String(rec.id), fields)
+	if not skill_store.update(String(rec.id), fields):
+		if bool(taught.ok):
+			practice.skills.restore(kept_columns, int(rec.get("channels", 0)))
+		return {"ok": false, "reason": "%s: the answer could not be written, nothing kept" % String(rec.name)}
 	_rows_dirty = true
-	ProofScript.raw("skill_answer %s %s" % [String(rec.name), label])
-	return {"ok": true, "reason": "%s: %s%s" % [String(rec.name), label, "" if kept else " (not written)"], "name": String(rec.name),
+	ProofScript.raw("skill_answer %s %s%s" % [String(rec.name), label, " undo" if undo else ""])
+	return {"ok": true, "reason": "%s: %s" % [String(rec.name), label], "name": String(rec.name),
 		"then": String(t.then), "confirmed": int(t.yes), "taught": bool(taught.ok)}
 
 

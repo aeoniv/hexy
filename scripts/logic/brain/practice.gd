@@ -198,7 +198,9 @@ static func new_gate() -> Dictionary:
 
 
 ## (gd3) THE CUT ITSELF, one row into gate `g` for `senses` (see "auto capture"):
-## the window it closed {len_ms, rows (on the grid), levels, to_t} or {}. A closed
+## the window it closed {len_ms, rows (on the grid), levels, to_t, capped} or {};
+## capped = closed by the MAX_SPAN_MS length cap, not by the stillness after it (a
+## walk or a long handling, not one gesture: the watcher never recognises it). A closed
 ## window leaves the gate waiting for the next onset; a full gate (the auto
 ## capture's third example) cuts nothing more.
 static func gate_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictionary:
@@ -231,9 +233,10 @@ static func gate_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictionar
 	var span: int = clampi(t - int(g["t0"]), MIN_SPAN_MS, MAX_SPAN_MS)
 	var cut: Array = ring.filter(func(e): return int((e["row"] as Dictionary).get("t_ms", 0)) >= t - span)
 	var rows: Array = cut.map(func(e): return e["row"])
+	var capped: bool = int(g["rest_ms"]) < REST_HOLD_MS
 	g["gate"] = GATE_WAITING
 	return {"len_ms": span, "rows": to_grid(ring.map(func(e): return e["row"]), rows),
-		"levels": cut.map(func(e): return float(e["level"])), "to_t": t}
+		"levels": cut.map(func(e): return float(e["level"])), "to_t": t, "capped": capped}
 
 
 ## (gd3) The rows of `rows` newer than the gate's last one, cut in order: the windows
@@ -750,7 +753,7 @@ func teach_state(now_ms: int) -> Variant:
 ## code of the window scored for each). The fly decides: its verdict "recognized"
 ## (FlySkillMemory recognize_at) is a recognition; no second model, no label of our own.
 ## A target is {id, name, channels, senses}. Each closed window gives
-## {len_ms, to_t, rows, senses, channels, window, best: {id, name, s, verdict} or {}}.
+## {len_ms, to_t, capped, rows, senses, channels, window, best: {id, name, s, verdict} or {}}.
 var _watch: Dictionary = {}
 
 
@@ -780,11 +783,12 @@ func watch(rows: Array, targets: Array) -> Array:
 			if values.is_empty():
 				continue
 			var best: Dictionary = {}
-			for sc: Dictionary in skills.match_many(group.map(func(t): return String((t as Dictionary).id)), 0, values, channels):
+			# a window closed by the length cap is not a gesture: not scored, never recognised
+			for sc: Dictionary in ([] if bool(w["capped"]) else skills.match_many(group.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
 				if bool(sc.ok) and (best.is_empty() or float(sc.s) > float(best.s)):
 					for t in group:
 						if String((t as Dictionary).id) == String(sc.id):
 							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
-			out.append({"len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "rows": w["rows"], "senses": senses.duplicate(),
+			out.append({"len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(),
 				"channels": channels, "window": values, "best": best})
 	return out
