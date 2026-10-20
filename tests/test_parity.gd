@@ -105,6 +105,9 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_sense_card.gd",
 	# (gd3) a saved skill triggers something: the watcher, ask then fire, the triggers' roads
 	"res://tests/integration/test_skill_trigger.gd",
+	# (gd4) every sense the phone has: the readers, state skills (enter / exit), Hexy quiet
+	"res://tests/integration/test_state_skill.gd",
+	"res://tests/senses/test_readers.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

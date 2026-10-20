@@ -250,11 +250,19 @@ func _test_guide() -> void:
 	check(fb.calls[-1][0] == "learn_record_discard" and m.sense_card_view().is_empty() and m.guide_view().phase == "idle",
 		"tap outside: the card closes, the catching is dropped, the line is idle again")
 	# A sense that cannot learn yet says so, plainly.
-	m.face_tap({"do": "sense", "sense": "light"}, 5700)
+	# (gd4) the camera cell is read as the pose (the body cell): it says why
+	m.face_tap({"do": "sense", "sense": "camera"}, 5700)
 	g = m.guide_view()
 	var nv: Dictionary = m.sense_card_view().new
-	check(g.phase == "cannot" and g.text == "Light cannot learn yet · tap motion or mic" and String(nv.text) == "this sense cannot learn yet" and fb.calls[-1][0] == "learn_record_discard",
-		"light: '%s' / '%s', nothing started" % [g.text, nv.text])
+	check(g.phase == "cannot" and g.text == "Camera: the camera is read as your pose: the body cell" and fb.calls[-1][0] == "learn_record_discard",
+		"camera: '%s' / '%s', nothing started" % [g.text, nv.text])
+	m.face_tap({"do": "sense_close"}, 5750)
+	# (gd4) the light cell learns once its reader reads; with no reader in the tick it says so
+	m.face_tap({"do": "sense", "sense": "light"}, 5760)
+	g = m.guide_view()
+	nv = m.sense_card_view().new
+	check(String(nv.text) == "no reader for light yet" and fb.calls[-1][0] == "learn_record_discard",
+		"light with no reader: '%s' / '%s', nothing started" % [g.text, nv.text])
 	m.face_tap({"do": "sense_close"}, 5800)
 	# A recording started the old way (from the chat) keeps its pause / finish chips.
 	fb.act("learn_record_start", {"senses": ["body"]})

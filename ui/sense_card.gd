@@ -242,6 +242,9 @@ func _skills(v: Dictionary, x0: float, y: float, iw: float) -> float:
 			sub = "seen %d× · %d/%d · %s" % [int(r.get("seen", 0)), mini(int(r.get("confirmed", 0)), CONFIRM_NEEDED), CONFIRM_NEEDED, who]
 		elif int(r.get("examples", 0)) > 0:
 			sub = "%d examples · %s" % [int(r.examples), who]
+		# (gd4) a state skill says so, and "now" while its state holds
+		if String(r.get("kind", "gesture")) == "state":
+			sub = ("state now · " if bool(r.get("held", false)) else "state · ") + sub
 		text(Rect2(x0, t2, iw * 0.58, float(sfs) * 1.4), sub, sfs, Kit.MUTED)
 		hit(Rect2(x0, y, iw * 0.58, rh), {"do": "sense_pick", "i": i})
 		if picked:

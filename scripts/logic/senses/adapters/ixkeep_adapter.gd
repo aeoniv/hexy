@@ -2,7 +2,7 @@ class_name IxKeepAdapter
 extends PluginAdapter
 
 const SINGLETON := "IxMnn"
-const REQUIRES := "ixmnn/10"
+const REQUIRES := "ixmnn/11"
 
 signal beat(count: int)
 

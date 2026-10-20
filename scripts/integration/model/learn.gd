@@ -210,7 +210,8 @@ static func guide(m: Object) -> Dictionary:
 	match String(nv.phase):
 		"cannot":
 			out.phase = "cannot"
-			out.text = "%s cannot learn yet · tap motion or mic" % input.capitalize()
+			# (gd4) the reason this cell cannot learn (the phone lacks it, or it is not a sense)
+			out.text = "%s: %s" % [input.capitalize(), String(nv.text)]
 		"allow":
 			out.phase = "allow"
 			out.text = "Hexy cannot feel %s yet · tap allow on the card" % input
@@ -220,12 +221,15 @@ static func guide(m: Object) -> Dictionary:
 		_:
 			if String(c.focus) != "new":
 				out.phase = "idle"
-				out.text = "Tap NEW SKILL to teach Hexy %s" % ("a movement" if input == "motion" else "a sound")
+				out.text = "Tap NEW SKILL to teach Hexy %s" % ("a movement" if input == "motion" else ("a sound" if input == "mic" else "a change of " + input))
 			else:
 				out.phase = "catching"
 				var sound: bool = String(Sense.LEARNS.get(input, "")) == Spine.SENSE_SOUND
+				var held: bool = Sense.HELD.has(input)
 				var left: int = int(nv.needed) - int(nv.caught)
-				if int(nv.caught) == 0:
+				if int(nv.caught) == 0 and held:
+					out.text = "%s · Hexy catches it by itself" % String(Sense.HINT.get(input, "change it")).capitalize()
+				elif int(nv.caught) == 0:
 					out.text = ("Make the sound once · Hexy catches it by itself" if sound else "Do the movement once · Hexy catches it by itself")
 				else:
 					out.text = "Good · do it once more" if left == 1 else "Good · do it %s more" % ("twice" if left == 2 else str(left) + " times")

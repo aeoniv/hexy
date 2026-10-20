@@ -1139,6 +1139,10 @@ func _chat_drops(chat: Dictionary, now_ms: int) -> void:
 		if not (s is Dictionary) or int((s as Dictionary).get("n", 0)) <= _chat_seen:
 			continue
 		_chat_seen = int(s["n"])
+		if String(s.get("kind", "")) == "thought" and Trigger.quiet_on(self):
+			# (gd4) Hexy is quiet: its own thoughts go to the log, not the chat
+			log_line("quiet · " + String(s["text"]))
+			continue
 		if String(s.get("kind", "")) == "thought":
 			_append_drop({"kind": "reading", "text": String(s["text"]), "buttons": [], "self": true}, now_ms)
 		else:
@@ -1270,8 +1274,8 @@ var _asked: String = ""
 
 func _say_ask(now_ms: int) -> void:
 	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
-	if ask == "" or ask == _asked:
-		return
+	if ask == "" or ask == _asked or Trigger.quiet_on(self):
+		return  # (gd4) quiet: the ask waits until Hexy is loud again
 	var greeted_with: bool = not _greeting.is_empty() and String(_greeting.get("text", "")).contains(ask)
 	_asked = ask
 	if not greeted_with:

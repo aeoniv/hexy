@@ -2,6 +2,7 @@ extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 const Trigger = preload("res://scripts/integration/model/trigger.gd")
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## (gd2, owner: "record what? learn and teach what? what about the other skills?")
 ## THE SENSE CARD'S READINGS, one builder for 03 Teach and 04 Learn (not a face, no
 ## TAPS: learn.gd answers the card's taps). A tap on a sense cell of the honeycomb
@@ -28,6 +29,22 @@ const Trigger = preload("res://scripts/integration/model/trigger.gd")
 
 ## The cells that can learn in this build, and the sense they record (learn.gd can_record).
 const LEARNS: Dictionary = {"motion": Spine.SENSE_BODY, "mic": Spine.SENSE_SOUND}
+## (gd4, owner: "everything") THE HELD SENSES' CELLS, each with the senses it records
+## (practice.gd LEVEL: a gesture or a state, the kind picked from the signal). The
+## light cell carries its natural partner, the proximity sensor ("covered" = near AND
+## dark: two senses, one skill); a partner the phone lacks is left out at the start
+## (practice keeps only the senses on the rows). The reader each cell's card reads.
+const HELD: Dictionary = {"light": ["light", "near"], "tilt": ["tilt"], "baro": ["baro"], "loc": ["loc"],
+	"peer": ["peer"], "body": ["pose"]}
+const READER: Dictionary = {"motion": "motion", "mic": "mic", "light": "light", "tilt": "tilt", "baro": "baro",
+	"loc": "loc", "peer": "peer", "body": "pose", "clock": "clock"}
+## What to do to show Hexy an example, per held cell.
+const HINT: Dictionary = {"light": "cover the top of the phone, or change the light", "tilt": "tilt the phone and hold it",
+	"baro": "go up or down a floor", "loc": "go somewhere and stay", "peer": "bring a Hexy near", "body": "hold a pose for the camera"}
+## Why a cell with no skill reader cannot learn.
+const CANNOT: Dictionary = {"camera": "the camera is read as your pose: the body cell",
+	"words": "words are typed, not sensed", "sight": "an add-on sense: its add-on learns",
+	"clock": "a time is set, not shown: a time skill comes later"}
 ## A skill without an input of its own shows on the cell of its first sense.
 const SENSE_INPUT: Dictionary = {Spine.SENSE_BODY: "motion", Spine.SENSE_SOUND: "mic", Spine.SENSE_SIGHT: "camera",
 	Spine.SENSE_PLACE: "loc", Spine.SENSE_PEOPLE: "peer", Spine.SENSE_PROMPT: "words"}
@@ -114,24 +131,63 @@ static func step(m: Object, now_ms: int) -> void:
 	if String(m._dict("learn").get("state", "")) == "finished":
 		m.set_meta("sense_catching", false)  # caught: it waits for its name, it is not dropped
 	var input: String = String(c.get("input", ""))
-	if String(c.get("section", "")) != "new" or not LEARNS.has(input) or m.saving != "":
+	if String(c.get("section", "")) != "new" or not learns(input) or m.saving != "":
 		return
 	if not m._dict("learn").is_empty() or String(m.get_meta("sense_start_why", "")) != "":
 		return
-	var sense: String = String(LEARNS[input])
-	if not _can_record(m, sense):
+	if not can_record_input(m, input):
 		return
+	var senses: Array = (HELD[input] as Array).duplicate() if HELD.has(input) else [String(LEARNS[input])]
 	m.set_meta("learn_saving", false)
 	m.set_meta("learn_proposed", false)
 	m.set_meta("learn_failed", false)
 	m.folded.erase(4)
 	m.learn_why = ""
-	var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_START, {"senses": [sense], "auto": true, "input": input})
+	var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_START, {"senses": senses, "auto": true, "input": input})
 	if bool(r.get("ok", false)):
 		m.set_meta("sense_catching", true)
 		m.log_line(String(r.get("reason", "")))
 	else:
 		m.set_meta("sense_start_why", String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "not built: learn_record_start")
+
+
+## (gd4) Whether `input`'s cell learns at all in this build (motion, mic, the held cells).
+static func learns(input: String) -> bool:
+	return LEARNS.has(input) or HELD.has(input)
+
+
+## The reader of `input`'s cell now ({} none): the tick's readers (actions.gd readers_view).
+static func reader(m: Object, input: String) -> Dictionary:
+	var r: Variant = m._dict("readers").get(String(READER.get(input, "")))
+	return r if r is Dictionary else {}
+
+
+## (gd4) Whether `input`'s cell can catch now: motion and mic by their grant (gd2); a
+## held cell by its reader present and reading (place: a coarse fix now; peer: the
+## mesh on; body: the camera on in Live).
+static func can_record_input(m: Object, input: String) -> bool:
+	if LEARNS.has(input):
+		return _can_record(m, String(LEARNS[input]))
+	if not HELD.has(input):
+		return false
+	var r: Dictionary = reader(m, input)
+	return bool(r.get("ok", false)) and bool(r.get("live", false))
+
+
+## Why a held cell cannot catch now ("" = it can).
+static func held_why(m: Object, input: String) -> String:
+	var r: Dictionary = reader(m, input)
+	if r.is_empty():
+		return "no reader for %s yet" % input
+	if not bool(r.get("ok", false)):
+		return String(r.get("why", ""))
+	if not bool(r.get("live", false)):
+		match input:
+			"loc": return "no coarse fix now (allow place, then wait for a fix)"
+			"peer": return "Hexys near are read once the mesh is on (Allow all)"
+			"body": return "your pose is read while the camera is on in Live"
+		return "no %s reading yet" % input
+	return ""
 
 
 ## learn.gd can_record, without loading learn.gd.
@@ -148,6 +204,15 @@ static func _can_record(m: Object, sense: String) -> bool:
 ## One sample per input per tick into the model's sense_traces: the level 0..1, 0
 ## for an input that only says it reports, null for no reading (a gap in the line).
 static func note_tick(m: Object) -> void:
+	# (gd4) each time Learn comes up, every reader says what it reads (the boot lines
+	# again, now with a reading): "hexy proof: reader <sense> ok=<bool> unit=<u> why=<..>"
+	var was: int = int(m.get_meta("sense_face_was", 0))
+	if int(m.state) == 4 and was != 4:
+		for n in m._dict("readers"):
+			var rd: Variant = m._dict("readers")[n]
+			if rd is Dictionary and String((rd as Dictionary).get("line", "")) != "":
+				ProofScript.raw(String(rd.line))
+	m.set_meta("sense_face_was", int(m.state))
 	var traces: Dictionary = m.sense_traces
 	for name in Comb.INPUTS:
 		var c: Dictionary = Comb.input_cell(m, name)
@@ -173,6 +238,10 @@ static func status(m: Object, input: String) -> String:
 	var c: Dictionary = Comb.input_cell(m, input)
 	if String(c.get("state", "")) == "none":
 		return STATUS_NONE
+	if HELD.has(input):
+		var r: Dictionary = reader(m, input)
+		if not r.is_empty():
+			return STATUS_NONE if not bool(r.get("ok", false)) else (STATUS_LIVE if bool(r.get("live", false)) else STATUS_OFF)
 	var sense: String = String(Comb.INPUT_SENSE.get(input, ""))
 	if sense in [Spine.SENSE_BODY, Spine.SENSE_SOUND, Spine.SENSE_SIGHT] and (m._dict("grants").get(sense) != true or m._dict("permissions").get(sense) == "denied"):
 		return STATUS_ALLOW
@@ -183,10 +252,20 @@ static func status(m: Object, input: String) -> String:
 static func value_text(m: Object, input: String) -> String:
 	var t: Dictionary = m.tick
 	var now: Dictionary = m._dict("sense_now")
+	# (gd4) the readers' own value in its unit (the light cell with its partner)
+	var rd: Dictionary = reader(m, input)
+	if input == "light" and String(rd.get("text", "")) != "":
+		var near: Variant = m._dict("readers").get("near")
+		var nt: String = String((near as Dictionary).get("text", "")) if near is Dictionary else ""
+		return String(rd.text) + (" · " + nt if nt != "" else "")
+	if input in ["tilt", "baro", "loc", "peer", "body", "clock"] and String(rd.get("text", "")) != "":
+		return String(rd.text)
 	match input:
 		"motion":
 			if now.get("accel_ms2") is float:
-				return "%.1f m/s²" % float(now["accel_ms2"])
+				var st: Variant = m._dict("readers").get("steps")
+				var stt: String = String((st as Dictionary).get("text", "")) if st is Dictionary else ""
+				return ("%.1f m/s²" % float(now["accel_ms2"])) + (" · " + stt if stt != "" else "")
 		"mic":
 			if now.get("sound") is float:
 				return "%d %%" % roundi(float(now["sound"]) * 100.0)
@@ -243,7 +322,8 @@ static func skills_of(m: Object, input: String) -> Array:
 			"done": n, "well": roundi(clampf(float(score), 0.0, 1.0) * float(WELL_SEGMENTS)) if score != null else 0,
 			"available": r.get("available", true) != false, "why": String(r.get("why", "")) if r.get("why") != null else "",
 			"then": String(r.get("then", "")), "then_words": String(Trigger.ASK_WORDS.get(String(r.get("then", "")), "")), "seen": int(r.get("seen", 0)), "confirmed": int(r.get("confirmed", 0)),
-			"score": score, "watch": String(r.get("watch", "")) if r.get("watch") != null else ""})
+			"score": score, "watch": String(r.get("watch", "")) if r.get("watch") != null else "",
+			"kind": String(r.get("kind", "gesture")), "held": r.get("held") == true})
 	return out
 
 
@@ -324,13 +404,22 @@ static func _near(m: Object) -> Array:
 ## NEW SKILL: {learns, phase, caught, needed, traces, text, name, level, moving}.
 ## phase  cannot · allow · refused · waiting · captured · saving · failed
 static func new_view(m: Object, input: String, st: String) -> Dictionary:
-	var out: Dictionary = {"learns": LEARNS.has(input), "phase": "cannot", "caught": 0, "needed": 3, "traces": [],
-		"text": "this sense cannot learn yet", "name": "", "level": null, "moving": false}
-	if not LEARNS.has(input):
+	var out: Dictionary = {"learns": learns(input), "phase": "cannot", "caught": 0, "needed": 3, "traces": [],
+		"text": String(CANNOT.get(input, "this sense cannot learn yet")), "name": "", "level": null, "moving": false, "kind": null}
+	if not learns(input):
 		return out
-	var sense: String = String(LEARNS[input])
-	var what: String = "the movement" if sense == Spine.SENSE_BODY else "the sound"
-	if st == STATUS_ALLOW or not _can_record(m, sense):
+	if HELD.has(input):
+		var why: String = held_why(m, input)
+		if why != "":
+			out.text = why
+			if st == STATUS_NONE:
+				out.learns = false  # the phone lacks it: the cell stays dashed with its reason
+			else:
+				out.phase = "refused"
+			return out
+	var sense: String = String(LEARNS.get(input, ""))
+	var what: String = "the movement" if sense == Spine.SENSE_BODY else ("the sound" if sense == Spine.SENSE_SOUND else String(HINT.get(input, "the change")))
+	if not HELD.has(input) and (st == STATUS_ALLOW or not _can_record(m, sense)):
 		out.phase = "allow"
 		out.text = "allow %s first" % ("motion" if sense == Spine.SENSE_BODY else "sound")
 		if m._dict("permissions").get(sense) == "denied":
@@ -359,6 +448,7 @@ static func new_view(m: Object, input: String, st: String) -> Dictionary:
 		return out
 	var ex: Array = d.get("examples", [])
 	out.caught = ex.size()
+	out.kind = d.get("kind")
 	out.needed = int(d.get("needed", 3))
 	out.traces = ex.map(func(e): return (e as Dictionary).get("trace", []))
 	out.level = float(d.get("level", 0.0))
@@ -374,16 +464,23 @@ static func new_view(m: Object, input: String, st: String) -> Dictionary:
 			out.text = "not saved: %s" % String(m.learn_why)
 		else:
 			out.phase = "captured"
-			out.text = "%s?" % out.name
+			out.text = ("%s? · %s" % [out.name, String(out.kind)]) if HELD.has(input) and out.kind != null else "%s?" % out.name
 		return out
 	out.phase = "waiting"
 	var left: int = out.needed - out.caught
 	if out.moving:
 		out.text = "catching"
+	elif bool(d.get("holding", false)):
+		out.text = "%s held · let it go" % (String(out.kind) if out.kind != null else "state")
 	elif out.caught == 0:
-		out.text = ("nothing moved yet: do %s" % what) if float(d.get("waiting_s", 0.0)) >= WAIT_SAY_S else "do %s once" % what
+		if HELD.has(input):
+			out.text = ("nothing changed yet: %s" % what) if float(d.get("waiting_s", 0.0)) >= WAIT_SAY_S else "%s, about 2 s" % what
+		else:
+			out.text = ("nothing moved yet: do %s" % what) if float(d.get("waiting_s", 0.0)) >= WAIT_SAY_S else "do %s once" % what
 	else:
 		out.text = "do it once more" if left == 1 else "do it %s more" % ("twice" if left == 2 else str(left) + " times")
+		if HELD.has(input) and out.kind != null:
+			out.text = "%s · %s" % [String(out.kind), out.text]
 	return out
 
 

@@ -67,6 +67,9 @@ const BODY_MIN_ROWS: int = 8
 
 var motion_provider: Callable = Callable()
 var sound_provider: Callable = Callable()
+## (gd4) The held senses' channels for each row (readers.gd row(now_ms) -> {light,
+## near, tilt, baro, steps, loc, pose, peer}), merged into the row; none: no such keys.
+var extra_provider: Callable = Callable()
 ## Whether this platform has motion sensors at all (the ring's own gate).
 var has_motion_sensors: bool = OS.has_feature("android") or OS.has_feature("ios")
 
@@ -303,6 +306,12 @@ func poll(now_ms: int) -> Dictionary:
 		"sound": float(s["value"]) if s.has("value") else null,
 		"heading": _heading_now(),
 	}
+	if extra_provider.is_valid():
+		var extra: Variant = extra_provider.call(now_ms)
+		if extra is Dictionary:
+			for k in (extra as Dictionary):
+				if not row.has(k):
+					row[k] = (extra as Dictionary)[k]
 	if _rows.size() < RING_CAP:
 		_rows.resize(RING_CAP)
 	_rows[_head] = row

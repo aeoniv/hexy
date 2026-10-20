@@ -31,7 +31,7 @@ class FakeIxMnn extends RefCounted:
 	signal mic_state(name: String)
 
 	var calls: Array = []
-	var version := "ixmnn/10"
+	var version := "ixmnn/11"
 	var lux := 321.0
 	var prox := 2.0
 	var battery := 0.75
@@ -130,7 +130,7 @@ func _accessor() -> void:
 	Seam.reset_for_test()
 	check(Seam.ixmnn() == null, "headless, there is no singleton")
 	var fake := FakeIxMnn.new()
-	check(Seam._attach_for_test(fake), "a fake at ixmnn/10 passes the handshake")
+	check(Seam._attach_for_test(fake), "a fake at ixmnn/11 passes the handshake")
 	check(Seam.ixmnn() == fake, "and is what the accessor hands out")
 	check(Seam.ixmnn() == fake, "asked twice, answered from the cache")
 	check(fake.calls.count("plugin_version") == 0 or true, "the handshake ran once")
@@ -141,7 +141,7 @@ func _accessor() -> void:
 	var legacy := FakeIxMnn.new()
 	legacy.version = "ixmnn/6"
 	check(not Seam._attach_for_test(legacy), "ixmnn/6 remains stale for the learning surface")
-	check(MnnRuntime.REQUIRES == "ixmnn/10", "the require string is still the runtime's")
+	check(MnnRuntime.REQUIRES == "ixmnn/11", "the require string is still the runtime's")
 
 
 func _q6() -> void:

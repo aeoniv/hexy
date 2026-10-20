@@ -1,6 +1,9 @@
 extends RefCounted
 
 ## The share gate used by the exchange and by the wiring slice on arrival.
+## (gd4) The senses a skill may be made of and their widths (brain/practice.gd WIDTH:
+## journal may not load brain, so the table is spelled here too; a test holds them equal).
+const WIDTH: Dictionary = {"body": 6, "sound": 1, "light": 1, "near": 1, "tilt": 3, "baro": 1, "steps": 1, "loc": 1, "pose": 2, "peer": 1}
 ## Old need/line tags have no meaning for a saved skill.
 static func check(rec: Dictionary) -> String:
 	var senses: Variant = rec.get("senses", null)
@@ -10,10 +13,10 @@ static func check(rec: Dictionary) -> String:
 	var seen: Dictionary = {}
 	for sense: Variant in senses:
 		var name: String = String(sense)
-		if seen.has(name) or not name in ["body", "sound"]:
+		if seen.has(name) or not WIDTH.has(name):
 			return "unknown or repeated sense '%s'" % name
 		seen[name] = true
-		channels += 6 if name == "body" else 1
+		channels += int(WIDTH[name])
 	if int(rec.get("channels", 0)) != channels:
 		return "channels do not match senses"
 	var steps: int = int(rec.get("steps", 0))

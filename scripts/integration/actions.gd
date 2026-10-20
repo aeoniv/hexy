@@ -140,6 +140,7 @@ const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const BodyLiveScript = preload("res://scripts/integration/body_live.gd")
+const ReadersScript = preload("res://scripts/logic/senses/readers.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = Spine.ACT_IDS
@@ -354,7 +355,11 @@ func close() -> void:
 		place.disarm()
 	if body != null:
 		body.close()
+	# (gd4) the readers' sources hold this object: let them go (no cycle left at exit)
+	readers.sources = {}
+	readers.present = {}
 	if is_instance_valid(live):
+		live.extra_provider = Callable()
 		live.close_mic()
 		if live.get_parent() != null:
 			live.queue_free()  # its parent may be busy (the app quitting)
@@ -744,6 +749,7 @@ func before_sample(now_ms: int) -> void:
 	# (wire-b)
 	_sound_step(now_ms)
 	# (wire-b end)
+	_wire_readers(now_ms)  # (gd4) every sense the phone has, onto the rows
 	_auto_learn_step()
 	_watch_step(now_ms)  # (gd3) the saved skills watched for, foreground only
 
@@ -782,7 +788,9 @@ const WATCH_ASKS_KEPT: int = 4
 const SEEN_KEPT: int = 8
 ## The triggers a skill can be bound to (the screen's trigger.gd ORDER, by key).
 const TRIGGER_HI: String = "hi"
-const TRIGGERS: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, TRIGGER_HI]
+## (gd4) "Hexy quiet" (quiet_set below): the build's own quiet, now built.
+const TRIGGER_QUIET: String = "quiet"
+const TRIGGERS: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, TRIGGER_HI, TRIGGER_QUIET]
 var _seen: Array = []
 var _seen_n: int = 0
 var _watch_asks: Dictionary = {}
@@ -840,7 +848,8 @@ func _watch_targets() -> Array:
 		var rec: Dictionary = value
 		if watch_refusal(rec) == "":
 			out.append({"id": String(rec.id), "name": String(rec.name), "channels": int(rec.get("channels", 0)),
-				"senses": (rec.get("senses", []) as Array).duplicate()})
+				"senses": (rec.get("senses", []) as Array).duplicate(), "kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)),
+				"state": rec.get("state"), "score": trigger_of(rec).score})
 	return out
 
 
@@ -849,12 +858,24 @@ func _watch_step(now_ms: int) -> void:
 	var targets: Array = _watch_targets() if watch_why == "" else []
 	if targets.is_empty():
 		practice.watch_reset()
+		_unwatch_states(watch_why if watch_why != "" else "nothing watched")
 		return
 	for w: Dictionary in practice.watch(live.rows_between(now_ms - 4000, now_ms), targets):
-		var best: Dictionary = w.best
-		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or now_ms < _watch_quiet_until:
+		if String(w.get("edge", "")) == "exit":
+			_state_exits(String(w.get("key", "")))
 			continue
-		_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
+		var best: Dictionary = w.best
+		var enter: bool = String(w.get("edge", "")) == "enter"
+		# (gd4 fix D1) the cooldown is the gestures' (one wave seen once); a state has its
+		# own edges (the gate fires one enter per hold), so an enter is never lost to it
+		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or (not enter and now_ms < _watch_quiet_until):
+			continue
+		if not enter:
+			_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
+		else:
+			# (gd4) a state skill recognised at its enter edge: it holds until the exit
+			_held[String(best.id)] = {"key": String(w.get("key", "")), "name": String(best.name)}
+			ProofScript.raw("state_enter %s%s" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else ""])
 		_recognised(best, w)
 
 
@@ -863,6 +884,9 @@ static func input_of(rec: Dictionary) -> String:
 	if String(rec.get("input", "")) != "":
 		return String(rec.input)
 	var senses: Array = rec.get("senses", []) as Array
+	for s in senses:
+		if ReadersScript.CELL.has(String(s)):
+			return String(ReadersScript.CELL[String(s)])
 	return "mic" if senses.has("sound") and not senses.has("body") else "motion"
 
 
@@ -887,7 +911,7 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 		_watch_asks.erase(_watch_asks.keys()[0])
 	_seen.append({"n": _seen_n, "ask": ask, "id": String(rec.id), "name": String(rec.name), "input": input_of(rec),
 		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes),
-		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S})
+		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S, "edge": String(w.get("edge", "window"))})
 	if _seen.size() > SEEN_KEPT:
 		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
 
@@ -981,6 +1005,205 @@ func _skill_answer(args: Dictionary) -> Dictionary:
 
 ## (gd2) The live senses' last row in their units, for a sense card's value:
 ## {accel_ms2: | |accel| - g | m/s2, gyro_rad_s, sound 0..1}, each null without a reading.
+# -- (gd4) every sense the phone has: the readers ---------------------------------
+## readers.gd reads each sense in its unit (the comb cells' cards) and writes the held
+## senses (light, proximity, tilt, pressure, cadence, place, pose, peers) onto every
+## live row, the rows Learn catches from and the watcher watches. Wired on the first
+## sample (the live node and the ring exist by then); each reader's line is said once,
+## the first time Hexy is on screen: "hexy proof: reader <sense> ok=<bool> unit=<u> why=<..>".
+var readers = ReadersScript.new()
+var _readers_wired: bool = false
+var _readers_said: bool = false
+var _fix_ll: Dictionary = {}
+var _first_ll: Dictionary = {}
+## Android sensor types (Sensor.TYPE_*) the readers look for in the phone's inventory.
+const TYPE_LIGHT: int = 5
+const TYPE_PRESSURE: int = 6
+const TYPE_PROXIMITY: int = 8
+
+
+func _mnn() -> Object:
+	var r: Object = ring()
+	if r == null or r.get("senses") == null:
+		return null
+	return r.senses.get("ixmnn")
+
+
+## "" when the phone lists sensor `type`, else `why` (no ixmnn plugin: its own why).
+func _has_type(type: int, why: String) -> String:
+	var a: Object = _mnn()
+	if a == null or a.node() == null:
+		return "no ixmnn plugin on this device (the sensor inventory is its)"
+	return "" if (a.sensor_types() as Array).has(type) else why
+
+
+func _motion_here() -> bool:
+	return is_instance_valid(live) and bool(live.has_motion_sensors)
+
+
+func _wire_readers(_now: int) -> void:
+	if not _readers_wired:
+		_readers_wired = true
+		readers.sources = {
+			"motion": func() -> Variant: return sense_now(_now_ms).get("accel_ms2"),
+			"mic": func() -> Variant: return _sound_pct(),
+			"light": func() -> Variant: return _mnn().lux() if _mnn() != null else null,
+			"near": func() -> Variant: return _mnn().proximity() if _mnn() != null else null,
+			"tilt": func() -> Variant: return MotionSeamScript.gravity() if _motion_here() else null,
+			"baro": func() -> Variant: return _mnn().pressure() if _mnn() != null else null,
+			"steps": func() -> Variant: return _cadence_now(),
+			"loc": func() -> Variant: return _loc_m(),
+			"pose": func() -> Variant: return body.reading() if body != null else null,
+			"peer": func() -> Variant: return _peers_near(),
+			"clock": func() -> Variant: return Clock.the().local_hour_f(),
+		}
+		readers.present = {
+			"motion": func() -> String: return "" if _motion_here() else "no motion sensors on this platform",
+			"mic": func() -> String: return "" if bool(ProjectSettings.get_setting("audio/driver/enable_input", false)) else "audio input is disabled in the project",
+			"light": func() -> String: return _has_type(TYPE_LIGHT, "no light sensor on this phone"),
+			"near": func() -> String: return _has_type(TYPE_PROXIMITY, "no proximity sensor on this phone"),
+			"tilt": func() -> String: return "" if _motion_here() else "no motion sensors on this platform",
+			"baro": func() -> String: return _has_type(TYPE_PRESSURE, "no barometer on this phone"),
+			"steps": func() -> String: return "" if _motion_here() else "no step detector and no accelerometer",
+			"loc": func() -> String: return "" if place_reader() else PLACE_ABSENT,
+			"pose": func() -> String: return "" if body != null and body.adapter != null and bool(body.adapter.present()) else BodyLiveScript.NO_READER,
+			"peer": func() -> String: return "" if ring() != null and bool(ring().mesh.has_link()) else PEOPLE_ABSENT,
+			"clock": func() -> String: return "",
+		}
+	if is_instance_valid(live) and "extra_provider" in live and not (live.extra_provider as Callable).is_valid():
+		live.extra_provider = readers.row
+	if not _readers_said and not MotionSeamScript.off_screen:
+		_readers_said = true
+		for line: String in readers.proof_lines():
+			ProofScript.raw(line)
+
+
+func _sound_pct() -> Variant:
+	var v: Variant = sense_now(_now_ms).get("sound")
+	return float(v) * 100.0 if v != null else null
+
+
+func _cadence_now() -> Variant:
+	var r: Object = ring()
+	if r == null or r.get("senses") == null:
+		return null
+	return (r.senses.steps_reading() as Dictionary).get("cadence")
+
+
+## Metres from this run's first coarse fix (kept in memory only), null without a fix now.
+func _loc_m() -> Variant:
+	if _fix_ll.is_empty() or _place_reading(_now_ms).has("absent"):
+		return null
+	var d: float = Geo.distance_m(_first_ll, _fix_ll)
+	return d if d >= 0.0 else null
+
+
+## Hexys linked directly near now (the mesh's own peers), null while the mesh is not on.
+func _peers_near() -> Variant:
+	var r: Object = ring()
+	if r == null or String(mesh_view().state) != "on":
+		return null
+	var n: int = 0
+	var peers: Variant = r.mesh.peers()
+	for p in (peers if peers is Array else []):
+		if p is Dictionary and bool((p as Dictionary).get("linked", false)) and (p as Dictionary).get("direct", true) != false:
+			n += 1
+	return n
+
+
+## The tick's readers: name -> {ok, live, unit, text, level, why, cell}.
+func readers_view() -> Dictionary:
+	return readers.view() if _readers_wired else {}
+
+
+# -- (gd4) state skills: held while their state holds -------------------------------
+## A state skill (practice.gd level gate, kind "state") is recognised at its ENTER
+## edge (the fly's verdict on the change into the plateau, the plateau fitting the one
+## it was learnt on): it fires once there, then HOLDS until the gate says its exit.
+## "hexy proof: state_enter <name>" / "state_exit <name>". A quiet a state skill turned
+## on ends with that state's exit ("quiet off via=exit").
+var _held: Dictionary = {}
+
+
+func held_states() -> Dictionary:
+	return _held.duplicate(true)
+
+
+func _state_exits(key: String) -> void:
+	for id in _held.keys():
+		var h: Dictionary = _held[id]
+		if String(h.key) != key:
+			continue
+		_held.erase(id)
+		_rows_dirty = true
+		ProofScript.raw("state_exit %s" % String(h.name))
+		if bool(quiet.on) and String(quiet.by) == String(id):
+			_quiet_to(false, "exit", "")
+
+
+## The watcher stopped (a draft, a practice, an act, off screen): the states it held
+## are no longer watched, said once each ("state_exit <name> why=<why>"). (gd4 fix D3)
+## A quiet one of them set ends with it ("quiet off via=unwatch"): back on screen the
+## watcher reads the state afresh, and a state still held enters again (via=resume).
+func _unwatch_states(why: String) -> void:
+	for id in _held.keys():
+		ProofScript.raw("state_exit %s why=%s" % [String((_held[id] as Dictionary).name), why])
+		_rows_dirty = true
+		if bool(quiet.on) and String(quiet.by) == String(id):
+			_quiet_to(false, "unwatch", "")
+	_held.clear()
+
+
+# -- (gd4) Hexy quiet ----------------------------------------------------------------
+## owner: "cover the phone -> Hexy goes quiet". QUIET mutes what Hexy sounds (the
+## Master bus: songs, the wing song, the count aloud), keeps Hexy's own chat lines (its
+## thoughts and its asks, screen_model) and the watcher's asks (model/trigger.gd) back;
+## a direct fire still runs, and what the person asks is still answered. It ends with
+## the exit edge of the state skill that set it, a second trigger of a skill bound to
+## quiet, or the [loud] chip on its line. act quiet_set {on, via, by}:
+##   on true   via "yes" | "direct" (a trigger); by = the skill's id. A state skill's
+##             quiet needs its state held now (a yes given after it ended is refused:
+##             nothing would end that quiet).
+##   on false  via "exit" | "loud" | "again".
+## "hexy proof: quiet on|off via=<via>"; the tick's quiet {on, by, via, name}.
+var quiet: Dictionary = {"on": false, "by": "", "via": "", "name": ""}
+const MASTER_BUS: String = "Master"
+
+
+func is_quiet() -> bool:
+	return bool(quiet.on)
+
+
+func quiet_view() -> Dictionary:
+	return quiet.duplicate()
+
+
+func _quiet_set(args: Dictionary) -> Dictionary:
+	var on: bool = args.get("on") == true
+	var via: String = String(args.get("via", "test" if on else "loud"))
+	var by: String = String(args.get("by", ""))
+	if on == bool(quiet.on):
+		return {"ok": true, "reason": "Hexy is already %s" % ("quiet" if on else "loud"), "quiet": on}
+	if on and by != "":
+		var rec: Dictionary = skill_store.by_id(by)
+		if rec.is_empty():
+			rec = skill_store.by_name(by)
+			by = String(rec.get("id", by))
+		if String(rec.get("kind", "")) == PracticeScript.KIND_STATE and not _held.has(by):
+			return {"ok": false, "reason": "%s has ended: Hexy stays loud" % String(rec.get("name", by))}
+	_quiet_to(on, via, by)
+	return {"ok": true, "reason": "Hexy is quiet" if on else "Hexy is loud again", "quiet": on}
+
+
+func _quiet_to(on: bool, via: String, by: String) -> void:
+	var rec: Dictionary = skill_store.by_id(by) if by != "" else {}
+	quiet = {"on": on, "by": by if on else "", "via": via, "name": String(rec.get("name", "")) if on else ""}
+	var bus: int = AudioServer.get_bus_index(MASTER_BUS)
+	if bus >= 0:
+		AudioServer.set_bus_mute(bus, on)
+	ProofScript.raw("quiet %s via=%s" % ["on" if on else "off", via])
+
+
 func sense_now(now_ms: int) -> Dictionary:
 	var out: Dictionary = {"accel_ms2": null, "gyro_rad_s": null, "sound": null}
 	if not is_instance_valid(live):
@@ -1232,6 +1455,10 @@ func _on_fix(lat: float, lon: float, acc_m: float, _sunrise_h: float, _t_ns: int
 			_visited[cell] = true
 			SafeWriteScript.write_json(places_path, {"cells": _visited.keys()})
 	_fix = {"at_ms": _now_ms, "acc_m": acc_m}
+	# (gd4) the loc reader: metres from this run's first fix, in memory only (no place is stored or sent)
+	_fix_ll = {"lat": lat, "lon": lon}
+	if _first_ll.is_empty():
+		_first_ll = _fix_ll.duplicate()
 
 
 func _load_visited() -> void:
@@ -1507,7 +1734,9 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", "")),
 		# (gd3) what it triggers, how often Hexy saw it, the yes so far, its last score, why Hexy cannot watch for it ("" = it can)
 		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score,
-		"watch": watch_refusal(rec)}
+		"watch": watch_refusal(rec),
+		# (gd4) gesture or state, and whether its state holds now
+		"kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)), "held": _held.has(String(rec.id))}
 	# (wire-a end)
 
 
@@ -1537,7 +1766,7 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 	var line: int = int(act.get("line", 0))
 	var feeds: bool = bool(act.get("feeds", true))
 	if feeds and not _valid_feed(act):
-		return {"ok": false, "reason": "this act cannot confirm that line"}
+		return {"ok": false, "reason": _feed_refusal(act)}
 	if feeds and (r.brain.character == null or r.brain.character.get_fullness(line - 1) == null):
 		return {"ok": false, "reason": "no cells for this line"}
 	var row: Dictionary = act.duplicate(true)
@@ -1568,6 +1797,19 @@ func commit(act: Dictionary, now_ms: int) -> Dictionary:
 	if not feeds:
 		return {"ok": true, "fed": false, "reason": "committed, nothing fed", "completion_id": cid}
 	return _apply(signed, now_ms)
+
+## (gd4, coin check) Why _valid_feed refused `act`, in words. The rhythm of the gd3
+## trigger proof (tr2 / tr4) said "this act cannot confirm that line": the Fold joined
+## 13 s after the beat began, so the roster AT THE START (session.roster_at(at)) held
+## one phone, under Spine.ROOM_MIN_MEMBERS -- the rule (a coin for an act shared from
+## its start), not the one-coin-a-day rule and not a counting fault; the words now say so.
+func _feed_refusal(act: Dictionary) -> String:
+	if int(act.get("line", 0)) == 6 and String(act.get("act", "")) == "together rhythm" and act.get("evidence") is Dictionary:
+		var roster: Variant = (act.evidence as Dictionary).get("roster")
+		if roster is Array and (roster as Array).size() < Spine.ROOM_MIN_MEMBERS:
+			return "the rhythm began with %d phone: a phone that joins after the beat starts shares no coin" % (roster as Array).size()
+	return "this act cannot confirm that line"
+
 
 func _valid_feed(act: Dictionary) -> bool:
 	if String(act.get("kind", "")) != "sensed" or String(act.get("source", "")).is_empty():
@@ -1813,10 +2055,10 @@ func _share_send(name: String, peer: String) -> Dictionary:
 static func _invalid_skill(rec: Dictionary) -> String:
 	var senses: Array = rec.get("senses", []) as Array if rec.get("senses") is Array else []
 	for x in senses:
-		if not (String(x) in ["body", "sound"]):
+		if not PracticeScript.ORDER.has(String(x)):
 			return "unknown sense '%s'" % str(x)
 	var channels: int = int(rec.get("channels", 0))
-	if not (channels in [1, 6, 7]) or channels != PracticeScript.channels_of(senses):
+	if channels < 1 or channels != PracticeScript.channels_of(senses):
 		return "channels %d do not match senses %s" % [channels, str(senses)]
 	var steps: int = int(rec.get("steps", 0))
 	if steps < 1 or steps > 16:
@@ -2556,6 +2798,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _skill_bind(args)
 		"skill_answer":
 			return _skill_answer(args)
+		"quiet_set":
+			return _quiet_set(args)
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
 				bool(args.get("auto", false)), String(args.get("input", "")))
@@ -2870,6 +3114,9 @@ func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 ## Run after pump: room events and company refer to the same mesh reading.
 func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	out["radar_facing"] = radar_facing()
+	# (gd4) every reader in its unit, and Hexy's quiet
+	out["readers"] = readers_view()
+	out["quiet"] = quiet_view()
 	# (ad2) The add-on share hears this ring's mesh; its lines and offers are the key `addon_share`.
 	var rr: Object = ring()
 	if rr != null and rr.get("addon_host") != null and rr.addon_host.share != null:
