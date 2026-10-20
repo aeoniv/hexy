@@ -57,6 +57,7 @@ func _initialize() -> void:
 	_test_quiet(ring)
 	_test_fix(ring)
 	_test_cq2(ring)
+	_test_cq3(ring)
 	_test_coin(ring)
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
@@ -263,7 +264,7 @@ func _learn(ring: Object) -> void:
 func _test_watch(ring: Object) -> void:
 	ProofScript.tail.clear()
 	_run(ring, 3.0, "covered")
-	check(_proof("state_enter ") == ["hexy proof: state_enter Covered"], "covered: 'state_enter Covered', once %s" % str(_proof("state_")))
+	check(_proof("state_enter ").size() == 1 and String(_proof("state_enter ")[0]).begins_with("hexy proof: state_enter Covered held_ms="), "covered: 'state_enter Covered', once, after its 2 s hold %s" % str(_proof("state_")))
 	check(_proof("skill_seen light Covered").size() == 1, "the skill is seen at its enter edge %s" % str(_proof("skill_seen")))
 	check(_proof("watch light,near lux=").size() >= 1 and _proof("watch light,near lux=").size() <= 2, "(st1 debug) the watcher's line every 2 s: lux, readings, gate %s" % str(_proof("watch light")))
 	check(_proof("watch_window light,near kind=state edge=enter cap=false fit=1 s=").size() == 1, "(st1 debug) each closed level window said with its fit and score %s" % str(_proof("watch_window")))
@@ -410,6 +411,49 @@ func _test_cq2(ring: Object) -> void:
 	ProofScript.tail.clear()
 	_run(ring, 4.0, "finger", m)
 	check(_proof("state_enter").is_empty() and not a.is_quiet(), "cq2: back while near alone reads bright: no via=resume %s" % str(_proof("watch_window")))
+	_run(ring, 3.0, "open", m)
+	_run(ring, 3.0, "open", m)
+
+
+## (cq3) A state fires by its band and a 2 s hold, whatever the fly scored (logged only);
+## a gesture keeps the fly's 0.7.
+func _test_cq3(ring: Object) -> void:
+	var a = ring.actions
+	var m = ScreenModel.new()
+	m.ring = ring
+	m.update(ring.tick(_t), _t)
+	_run(ring, 3.0, "open", m)
+	var rec: Dictionary = _rec("Covered")
+	check(int(rec.trigger.yes) >= 5, "Covered is confirmed (%d yes)" % int(rec.trigger.yes))
+	var key: String = "light,near"
+	var w: Dictionary = {"edge": "enter", "kind": "state", "key": key, "window": PackedFloat32Array(), "channels": 2, "resumed": false}
+	var best: Dictionary = {"id": String(rec.id), "name": "Covered", "s": 0.55, "verdict": "recognized", "fly": "recognized", "by": "band"}
+	ProofScript.tail.clear()
+	a._pending_states[key] = {"best": best, "w": w, "t_on": _t}
+	a._state_holds(_t + 1000)
+	check(_proof("state_enter").is_empty() and _proof("skill_seen").is_empty(), "cq3: a state in its band held 1 s: nothing fires yet")
+	a._state_holds(_t + 2000)
+	check(_proof("state_enter Covered held_ms=2000 fly=0.55").size() == 1, "cq3: held 2 s: 'state_enter Covered held_ms=2000 fly=0.55' %s" % str(_proof("state_")))
+	var seen: Array = a.skill_seen()
+	check(not seen.is_empty() and bool(seen[-1].direct), "cq3: fly 0.55, every channel in band, confirmed 5: direct (%s)" % str(seen[-1] if not seen.is_empty() else {}))
+	m.update(ring.tick(_t), _t)
+	check(_proof("skill_fire Covered action=quiet via=direct").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(),
+		"cq3: skill_fire via=direct and quiet on %s" % str(_proof("")))
+	a._quiet_to(false, "test", "")
+	a._held.clear()
+	# a state that ends before its 2 s fires nothing
+	ProofScript.tail.clear()
+	a._pending_states[key] = {"best": best, "w": w, "t_on": _t}
+	a._pending_states.erase(key)  # its exit edge came first (as _watch_step does)
+	a._state_holds(_t + 3000)
+	check(_proof("state_enter").is_empty(), "cq3: a state ended before 2 s: nothing")
+	# a gesture at 0.55 after 5 yes is still asked, never fired directly
+	a._recognised({"id": String(rec.id), "name": "Covered", "s": 0.55, "verdict": "recognized"}, {"edge": "window", "kind": "gesture", "window": PackedFloat32Array(), "channels": 2})
+	check(not bool(a.skill_seen()[-1].direct), "cq3: a gesture scored 0.55 after 5 yes: asked, not fired directly (it keeps s >= 0.7)")
+	# a real cover: the band decides, the fly is only logged
+	ProofScript.tail.clear()
+	_run(ring, 4.0, "covered", m)
+	check(_proof("state_enter Covered held_ms=").size() == 1 and _proof("quiet on via=direct").size() == 1, "cq3: a real cover fires after its 2 s hold %s" % str(_proof("state_enter")))
 	_run(ring, 3.0, "open", m)
 	_run(ring, 3.0, "open", m)
 

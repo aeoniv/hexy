@@ -399,7 +399,7 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 			g["gate"] = GATE_HOLDING
 			return {"edge": "enter", "kind": KIND_STATE, "len_ms": t - int(g["t0"]), "rows": rows,
 				"levels": head.map(func(e): return float(e["level"])), "to_t": t, "capped": false,
-				"plateau": plateau2.duplicate(), "base": base0b.duplicate(), "resumed": bool(g.get("resume", false))}
+				"plateau": plateau2.duplicate(), "base": base0b.duplicate(), "resumed": bool(g.get("resume", false)), "t_on": int(g.get("t_on", t))}
 	if t - int(g["t0"]) >= MAX_SPAN_MS:
 		var cut2: Array = _rows_since(ring, t - MAX_SPAN_MS)
 		g["gate"] = GATE_WAITING
@@ -1168,8 +1168,20 @@ func watch(rows: Array, targets: Array) -> Array:
 					for t in fit:
 						if String((t as Dictionary).id) == String(sc.id):
 							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
+			if kind == KIND_STATE and not fit.is_empty():
+				# (cq3) A STATE IS RECOGNISED BY ITS BAND, NOT THE FLY: every learnt channel
+				# inside its learnt band (plateau_fits) is the state; the fly's score on the
+				# still enter window is noisy (cq1 0.93 / 0.73, cq3 0.55 on the same cover),
+				# so it is kept for the log ("fly"), never the gate. The shell then asks the
+				# state to have held STATE_HOLD_MS before it fires.
+				if best.is_empty():
+					var t0: Dictionary = fit[0]
+					best = {"id": String(t0.id), "name": String(t0.get("name", "")), "s": float(t0.get("score", 0.0)) if t0.get("score") != null else 0.0, "verdict": "recognized"}
+				best["fly"] = String(best.get("verdict", ""))
+				best["verdict"] = "recognized"
+				best["by"] = "band"
 			(_watch[key] as Dictionary)["last_s"] = float(best.s) if not best.is_empty() else null
-			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "fit_n": fit.size(),
+			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "fit_n": fit.size(), "t_on": int(w.get("t_on", w["to_t"])),
 				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []), "resumed": bool(w.get("resumed", false)),
 				"channels": channels, "window": values, "best": best})
 	return out

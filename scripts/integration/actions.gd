@@ -868,10 +868,15 @@ func _watch_step(now_ms: int) -> void:
 				String(w.get("kind", "")), String(w.get("edge", "")), str(bool(w.get("capped", false))).to_lower(), int(w.get("fit_n", 0)),
 				("%.2f" % float(bw.s)) if not bw.is_empty() else "-", String(bw.get("verdict", "-")), _short_vec(w.get("plateau", []))])
 		if String(w.get("edge", "")) == "exit":
+			_pending_states.erase(String(w.get("key", "")))  # (cq3) ended before its 2 s: nothing fires
 			_state_exits(String(w.get("key", "")))
 			continue
 		var best: Dictionary = w.best
 		var enter: bool = String(w.get("edge", "")) == "enter"
+		if enter and not best.is_empty() and not bool(w.get("capped", false)):
+			# (cq3) a state fires once it has held STATE_HOLD_MS from its onset (below)
+			_pending_states[String(w.get("key", ""))] = {"best": best, "w": w, "t_on": int(w.get("t_on", now_ms))}
+			continue
 		# (gd4 fix D1) the cooldown is the gestures' (one wave seen once); a state has its
 		# own edges (the gate fires one enter per hold), so an enter is never lost to it
 		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or (not enter and now_ms < _watch_quiet_until):
@@ -883,7 +888,29 @@ func _watch_step(now_ms: int) -> void:
 			_held[String(best.id)] = {"key": String(w.get("key", "")), "name": String(best.name)}
 			ProofScript.raw("state_enter %s%s" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else ""])
 		_recognised(best, w)
+	_state_holds(now_ms)
 	_watch_say(now_ms)
+
+
+## (cq3) A STATE HELD STATE_HOLD_MS: a state skill whose every learnt channel sits in its
+## band (practice.gd plateau_fits, the gate; the fly's score only logged) fires once its
+## state has held 2 s from its onset, still held (no exit edge in between).
+const STATE_HOLD_MS: int = 2000
+var _pending_states: Dictionary = {}
+
+
+func _state_holds(now_ms: int) -> void:
+	for key in _pending_states.keys():
+		var p: Dictionary = _pending_states[key]
+		if now_ms - int(p.t_on) < STATE_HOLD_MS:
+			continue
+		_pending_states.erase(key)
+		var best: Dictionary = p.best
+		var w: Dictionary = p.w
+		_held[String(best.id)] = {"key": String(key), "name": String(best.name)}
+		ProofScript.raw("state_enter %s%s held_ms=%d fly=%.2f" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else "",
+			now_ms - int(p.t_on), float(best.get("s", 0.0))])
+		_recognised(best, w)
 
 
 ## (gd4 debug) Every WATCH_SAY_MS while the watcher watches a held sense set: what its
@@ -946,7 +973,8 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 		_watch_asks.erase(_watch_asks.keys()[0])
 	_seen.append({"n": _seen_n, "ask": ask, "id": String(rec.id), "name": String(rec.name), "input": input_of(rec),
 		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes),
-		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S, "edge": String(w.get("edge", "window"))})
+		# (cq3) a state fires directly by its band and its 2 s hold; a gesture by the fly's score
+		"direct": int(t.yes) >= CONFIRM_NEEDED and (String(best.get("by", "")) == "band" or float(best.s) >= DIRECT_S), "edge": String(w.get("edge", "window"))})
 	if _seen.size() > SEEN_KEPT:
 		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
 
@@ -1181,6 +1209,7 @@ func _state_exits(key: String) -> void:
 ## A quiet one of them set ends with it ("quiet off via=unwatch"): back on screen the
 ## watcher reads the state afresh, and a state still held enters again (via=resume).
 func _unwatch_states(why: String) -> void:
+	_pending_states.clear()
 	for id in _held.keys():
 		ProofScript.raw("state_exit %s why=%s" % [String((_held[id] as Dictionary).name), why])
 		_rows_dirty = true
