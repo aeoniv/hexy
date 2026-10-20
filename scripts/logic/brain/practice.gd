@@ -329,6 +329,7 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 	if v.is_empty():
 		return {}  # a row without the sense: nothing is cut on it
 	var x: Array = Array(v)
+	g["last_x"] = x  # (gd4 debug) the readings the gate saw last
 	var ring: Array = g["ring"]
 	ring.append({"row": row, "level": 0.0})
 	while not ring.is_empty() and t - int((ring[0]["row"] as Dictionary).get("t_ms", 0)) > KEEP_MS:
@@ -1058,6 +1059,19 @@ func watch_reset() -> void:
 	_watch = {}
 
 
+## (gd4 debug) The level gates watched now: key -> {gate, level, x (last readings),
+## base, s (the fly's last score on a closed window, null none)}.
+func watch_gates() -> Dictionary:
+	var out: Dictionary = {}
+	for key in _watch:
+		var g: Dictionary = _watch[key]
+		if not g.has("last_x") and not is_level(String(key).split(",")):
+			continue
+		out[key] = {"gate": String(g.get("gate", "")), "level": float(g.get("level", 0.0)), "x": (g.get("last_x", []) as Array).duplicate(),
+			"base": (g.get("base", []) as Array).duplicate(), "s": g.get("last_s")}
+	return out
+
+
 func watch(rows: Array, targets: Array) -> Array:
 	var by: Dictionary = {}
 	for t in targets:
@@ -1114,7 +1128,8 @@ func watch(rows: Array, targets: Array) -> Array:
 					for t in fit:
 						if String((t as Dictionary).id) == String(sc.id):
 							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
-			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]),
+			(_watch[key] as Dictionary)["last_s"] = float(best.s) if not best.is_empty() else null
+			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "fit_n": fit.size(),
 				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []), "resumed": bool(w.get("resumed", false)),
 				"channels": channels, "window": values, "best": best})
 	return out
