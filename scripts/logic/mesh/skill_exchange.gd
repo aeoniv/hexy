@@ -171,6 +171,7 @@ func _record(name: String) -> Dictionary:
 		return {}
 	var rec: Dictionary = StoreScript._without_tags(row)
 	rec.erase("available")
+	rec.erase("trigger")  # (gd3) what it triggers is this phone's own, never shared
 	# Provenance is the teacher carrying this copy, including a paid learner who teaches onward.
 	rec["from_peer"] = mesh.my_id()
 	return rec
@@ -324,6 +325,7 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
 	var rec: Dictionary = StoreScript._without_tags(parsed as Dictionary)
+	rec.erase("trigger")  # (gd3) a sender's own trigger is not taken in
 	if RecordGate.check(rec) != "" or String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name):
 		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return

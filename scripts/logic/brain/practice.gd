@@ -191,45 +191,97 @@ static func activity_of(row: Dictionary, senses: Array, last: float, sound_floor
 	return {"level": clampf(maxf(step, last * decay_per_row()), 0.0, 1.0), "floor": fl}
 
 
-## One row of an auto draft: the gate's next step. Returns the example this row
-## closed ({n, len_ms, rows, trace}) or {}.
-func _auto_row(row: Dictionary) -> Dictionary:
+## (gd3) A FRESH GATE: the cut's state for one sense set (the auto capture keeps the
+## same keys on its draft; the watcher and a gated practice hold their own).
+static func new_gate() -> Dictionary:
+	return {"gate": GATE_WAITING, "level": 0.0, "floor": NAN, "ring": [], "t0": -1, "rest_ms": 0, "last_t": -1}
+
+
+## (gd3) THE CUT ITSELF, one row into gate `g` for `senses` (see "auto capture"):
+## the window it closed {len_ms, rows (on the grid), levels, to_t, capped} or {};
+## capped = closed by the MAX_SPAN_MS length cap, not by the stillness after it (a
+## walk or a long handling, not one gesture: the watcher never recognises it). A closed
+## window leaves the gate waiting for the next onset; a full gate (the auto
+## capture's third example) cuts nothing more.
+static func gate_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictionary:
 	var t: int = int(row.get("t_ms", 0))
-	var a: Dictionary = activity_of(row, _draft["senses"] as Array, float(_draft["level"]), float(_draft["floor"]))
+	var a: Dictionary = activity_of(row, senses, float(g["level"]), float(g["floor"]))
 	var level: float = float(a["level"])
-	_draft["level"] = level
-	_draft["floor"] = a["floor"]
-	var ring: Array = _draft["ring"]
+	g["level"] = level
+	g["floor"] = a["floor"]
+	var ring: Array = g["ring"]
 	ring.append({"row": row, "level": level})
 	while not ring.is_empty() and t - int((ring[0]["row"] as Dictionary).get("t_ms", 0)) > KEEP_MS:
 		ring.pop_front()
-	var dt: int = t - int(_draft["last_t"]) if int(_draft["last_t"]) >= 0 else 0
-	_draft["last_t"] = t
-	var gate: String = String(_draft["gate"])
+	var dt: int = t - int(g["last_t"]) if int(g["last_t"]) >= 0 else 0
+	g["last_t"] = t
+	var gate: String = String(g["gate"])
 	if gate == GATE_FULL:
 		return {}
 	if gate == GATE_WAITING:
 		if level >= ONSET_LEVEL:
-			_draft["t0"] = maxi(0, t - PRE_ROLL_MS)
-			_draft["rest_ms"] = 0
-			_draft["gate"] = GATE_MOVING
+			g["t0"] = maxi(0, t - PRE_ROLL_MS)
+			g["rest_ms"] = 0
+			g["gate"] = GATE_MOVING
 		return {}
 	if level < REST_LEVEL:
-		_draft["rest_ms"] = int(_draft["rest_ms"]) + dt
+		g["rest_ms"] = int(g["rest_ms"]) + dt
 	else:
-		_draft["rest_ms"] = 0
-	if int(_draft["rest_ms"]) < REST_HOLD_MS and t - int(_draft["t0"]) < MAX_SPAN_MS:
+		g["rest_ms"] = 0
+	if int(g["rest_ms"]) < REST_HOLD_MS and t - int(g["t0"]) < MAX_SPAN_MS:
 		return {}
-	var span: int = clampi(t - int(_draft["t0"]), MIN_SPAN_MS, MAX_SPAN_MS)
+	var span: int = clampi(t - int(g["t0"]), MIN_SPAN_MS, MAX_SPAN_MS)
 	var cut: Array = ring.filter(func(e): return int((e["row"] as Dictionary).get("t_ms", 0)) >= t - span)
 	var rows: Array = cut.map(func(e): return e["row"])
-	var levels: Array = cut.map(func(e): return float(e["level"]))
-	var grid: Array = to_grid(ring.map(func(e): return e["row"]), rows)
-	var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": span, "rows": grid,
-		"trace": resample_levels(levels, TRACE_POINTS)}
+	var capped: bool = int(g["rest_ms"]) < REST_HOLD_MS
+	g["gate"] = GATE_WAITING
+	return {"len_ms": span, "rows": to_grid(ring.map(func(e): return e["row"]), rows),
+		"levels": cut.map(func(e): return float(e["level"])), "to_t": t, "capped": capped}
+
+
+## (gd3) The rows of `rows` newer than the gate's last one, cut in order: the windows
+## they closed. A gate that has seen no row yet starts at the newest row (what came
+## before it opened is not watched).
+static func gate_rows(g: Dictionary, rows: Array, senses: Array) -> Array:
+	var out: Array = []
+	if int(g["last_t"]) < 0:
+		if not rows.is_empty():
+			g["last_t"] = int((rows[rows.size() - 1] as Dictionary).get("t_ms", 0))
+		return out
+	for r in rows:
+		if int((r as Dictionary).get("t_ms", 0)) <= int(g["last_t"]):
+			continue
+		var w: Dictionary = gate_row(g, r as Dictionary, senses)
+		if not w.is_empty():
+			out.append(w)
+	return out
+
+
+## (gd3) A closed window as the skill's [C, T] window, or an empty array when a sense
+## is missing on one of its rows.
+static func window_values(rows: Array, senses: Array) -> PackedFloat32Array:
+	var vecs: Array = []
+	for r in rows:
+		var v: PackedFloat32Array = vector_of(r as Dictionary, senses)
+		if v.is_empty():
+			return PackedFloat32Array()
+		vecs.append(v)
+	if vecs.size() != SkillsScript.SAMPLES:
+		return PackedFloat32Array()
+	return SkillsScript.window_at(vecs, 0, channels_of(senses))
+
+
+## One row of an auto draft: the gate's next step (gate_row on the draft). Returns
+## the example this row closed ({n, len_ms, rows, trace}) or {}.
+func _auto_row(row: Dictionary) -> Dictionary:
+	var w: Dictionary = gate_row(_draft, row, _draft["senses"] as Array)
+	if w.is_empty():
+		return {}
+	var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": int(w["len_ms"]), "rows": w["rows"],
+		"trace": resample_levels(w["levels"] as Array, TRACE_POINTS)}
 	(_draft["examples"] as Array).append(ex)
 	_draft["gate"] = GATE_FULL if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED else GATE_WAITING
-	_draft["since_ms"] = t
+	_draft["since_ms"] = int(w["to_t"])
 	return ex
 
 
@@ -504,7 +556,17 @@ func teach_practice_start(rec: Dictionary, live_senses: Array, now_ms: int, wall
 		"senses": senses.duplicate(), "channels": channels, "steps": int(rec.steps), "step": 0,
 		"s": null, "scored_ms": -1, "hold_from": -1, "credited": [], "skipped": [], "why": "no window yet",
 		"wall_from": wall_ms, "from_ms": now_ms}
+	if gated(rec):
+		# (gd3, gd2 check D1) a skill caught as gestures is practised as gestures: the same cut
+		_teach["gated"] = new_gate()
+		_teach["why"] = "do the movement once"
 	return {"ok": true, "reason": "step 1 of %d: %s" % [int(rec.steps), String(rec.name)]}
+
+
+## (gd3) Whether a skill is practised and watched as caught gestures: one step taught
+## from examples cut by the gate (practice.gd auto capture).
+static func gated(rec: Dictionary) -> bool:
+	return int(rec.get("examples", 0)) > 0 and int(rec.get("steps", 0)) == 1
 
 
 ## The last T rows of `rows` as a window for the skill's senses, or a reason.
@@ -534,6 +596,9 @@ func window_of(rows: Array, senses: Array, now_ms: int) -> Dictionary:
 func teach_tick(rows: Array, now_ms: int) -> void:
 	if _teach.is_empty():
 		return
+	if _teach.has("gated"):
+		_gated_tick(rows)
+		return
 	var w: Dictionary = window_of(rows, _teach["senses"] as Array, now_ms)
 	if not w.has("window"):
 		_teach["s"] = null
@@ -560,6 +625,35 @@ func teach_tick(rows: Array, now_ms: int) -> void:
 			_teach["hold_from"] = int(w["to_t"])
 	else:
 		_teach["hold_from"] = -1
+
+
+## (gd3, gd2 check D1) A GATED PRACTICE: the live rows go through the cut Learn caught
+## the examples with (onset, pre-roll, stillness), so a short gesture is scored as ONE
+## window, the window it was learnt as -- not as sliding 2 s windows that a single
+## wave never fills. The fly scores the whole caught window; a window scoring >= the
+## pass line holds the step for the window's own length, the grid's SAMPLES rows
+## (2 s at 16 Hz: the hold a sliding practice asks of every window). Between gestures
+## the last window's score stands until the next one closes.
+func _gated_tick(rows: Array) -> void:
+	var senses: Array = _teach["senses"] as Array
+	for w in gate_rows(_teach["gated"] as Dictionary, rows, senses):
+		var values: PackedFloat32Array = window_values(w["rows"] as Array, senses)
+		if values.is_empty():
+			_teach["s"] = null
+			_teach["hold_from"] = -1
+			_teach["why"] = "a sense dropped out of the window"
+			continue
+		var m: Dictionary = skills.match_step(String(_teach["id"]), int(_teach["step"]), values, int(_teach["channels"]))
+		if not bool(m.ok):
+			_teach["s"] = null
+			_teach["hold_from"] = -1
+			_teach["why"] = String(m.reason)
+			continue
+		_teach["s"] = float(m.s)
+		_teach["scored_ms"] = int(w["to_t"])
+		_teach["why"] = ""
+		var window_ms: int = roundi(float(SkillsScript.SAMPLES) / SkillsScript.RATE_HZ * 1000.0)
+		_teach["hold_from"] = int(w["to_t"]) - window_ms if float(m.s) >= SkillsScript.PASS_S else -1
 
 
 func _held_s(now_ms: int) -> float:
@@ -649,3 +743,52 @@ func teach_state(now_ms: int) -> Variant:
 		return null
 	return {"skill": String(_teach["name"]), "step": int(_teach["step"]) + 1, "steps": int(_teach["steps"]),
 		"match": _teach["s"], "held_s": _held_s(now_ms), "why": String(_teach["why"]) if _teach["s"] == null else null}
+
+
+# -- (gd3) the watcher ----------------------------------------------------------
+## owner: "it needs to trigger something". WHILE THE APP IS OPEN (the shell decides
+## when: foreground, nothing caught or practised), the live rows go through the same
+## cut as Learn's capture, one gate per sense set, and each window it closes is
+## scored by the fly against the skills watched (Skill.match on step 0, the one KC
+## code of the window scored for each). The fly decides: its verdict "recognized"
+## (FlySkillMemory recognize_at) is a recognition; no second model, no label of our own.
+## A target is {id, name, channels, senses}. Each closed window gives
+## {len_ms, to_t, capped, rows, senses, channels, window, best: {id, name, s, verdict} or {}}.
+var _watch: Dictionary = {}
+
+
+func watch_reset() -> void:
+	_watch = {}
+
+
+func watch(rows: Array, targets: Array) -> Array:
+	var by: Dictionary = {}
+	for t in targets:
+		var key: String = ",".join(PackedStringArray((t as Dictionary).get("senses", [])))
+		if not by.has(key):
+			by[key] = []
+		(by[key] as Array).append(t)
+	for key in _watch.keys():
+		if not by.has(key):
+			_watch.erase(key)
+	var out: Array = []
+	for key in by:
+		var group: Array = by[key]
+		var senses: Array = (group[0] as Dictionary).get("senses", []) as Array
+		var channels: int = channels_of(senses)
+		if not _watch.has(key):
+			_watch[key] = new_gate()
+		for w in gate_rows(_watch[key] as Dictionary, rows, senses):
+			var values: PackedFloat32Array = window_values(w["rows"] as Array, senses)
+			if values.is_empty():
+				continue
+			var best: Dictionary = {}
+			# a window closed by the length cap is not a gesture: not scored, never recognised
+			for sc: Dictionary in ([] if bool(w["capped"]) else skills.match_many(group.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
+				if bool(sc.ok) and (best.is_empty() or float(sc.s) > float(best.s)):
+					for t in group:
+						if String((t as Dictionary).id) == String(sc.id):
+							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
+			out.append({"len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(),
+				"channels": channels, "window": values, "best": best})
+	return out

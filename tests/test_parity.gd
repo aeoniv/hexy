@@ -103,6 +103,8 @@ const OWN: PackedStringArray = [
 	# (gd2) Learn by auto capture (the original's motion-gated windows) and the sense card
 	"res://tests/integration/test_learn_auto.gd",
 	"res://tests/ui/test_sense_card.gd",
+	# (gd3) a saved skill triggers something: the watcher, ask then fire, the triggers' roads
+	"res://tests/integration/test_skill_trigger.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

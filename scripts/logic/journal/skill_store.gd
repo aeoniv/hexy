@@ -5,6 +5,9 @@ extends RefCounted
 ##   {id, name, senses: [...], channels, samples, steps,
 ##    step_seconds: [...], at_ms (wall clock), columns: [the brain's step
 ##    columns, FlySkillMemory.export_skill records]}
+## (gd3) and, additive, this phone's own `trigger` {then, seen, yes, no, score}: what
+## the skill triggers when the watcher sees it (actions.gd); a record without it
+## triggers nothing. It is never shared (skill_exchange drops it).
 ## Nothing is kept without the person's yes (states[n=4].unique): a row is
 ## written only by add(), which the shell calls on learn_record_save. add() reports
 ## a write that did not reach the disk and keeps nothing (design review C12:
@@ -50,6 +53,24 @@ func add(rec: Dictionary) -> Dictionary:
 		records.pop_back()
 		return {"ok": false, "reason": "the skill could not be written: unsaved"}
 	return {"ok": true, "reason": "saved"}
+
+
+## (gd3) Fields of one record changed in place (the watcher's trigger, an answered
+## window's column): kept only when the write reaches the disk, else the record
+## stays as it was. The name is not one of them (a skill is found by name). -> bool.
+func update(id: String, fields: Dictionary) -> bool:
+	if fields.has("name") or fields.has("id"):
+		return false
+	for i in range(records.size()):
+		if String((records[i] as Dictionary).get("id", "")) == id:
+			var was: Dictionary = (records[i] as Dictionary).duplicate(true)
+			for k in fields:
+				(records[i] as Dictionary)[k] = fields[k]
+			if SafeWriteScript.write_json(path, records):
+				return true
+			records[i] = was
+			return false
+	return false
 
 
 func remove(id: String) -> bool:

@@ -745,6 +745,7 @@ func before_sample(now_ms: int) -> void:
 	_sound_step(now_ms)
 	# (wire-b end)
 	_auto_learn_step()
+	_watch_step(now_ms)  # (gd3) the saved skills watched for, foreground only
 
 
 ## (gd2) The auto capture's examples, one proof line each; the third closes the
@@ -755,6 +756,227 @@ func _auto_learn_step() -> void:
 	var d: Dictionary = practice._draft
 	if bool(d.get("auto", false)) and String(d.get("state", "")) == "recording" and String(d.get("gate", "")) == PracticeScript.GATE_FULL:
 		act("learn_record_finish", {})
+
+
+# -- (gd3) the watcher: a saved skill seen, and what it triggers -----------------
+## owner: "it needs to trigger something". WHILE THE APP IS OPEN (on screen) and
+## nothing else reads the motion as a skill -- no draft catching or open (Learn's NEW
+## SKILL), no practice (Teach), no act together counting or running -- the saved
+## skills Hexy can watch for (practice.gd gated: one step caught as gestures; a body
+## skill, or a sound one while the microphone is open for something else: the watcher
+## never opens it, D34) are scored on each gesture the cut closes (practice.watch).
+## The fly's "recognized" is a recognition: the record's trigger counts it (`seen`)
+## and keeps the score; "hexy proof: skill_seen <sense> <name> score=<s> confirmed=<k>".
+## A skill bound to a trigger then goes to the screen (the tick's skill_seen): it asks
+## "Wave? -> start rhythm" [yes] [no] until CONFIRM_NEEDED yes, then fires directly
+## (scripts/integration/model/trigger.gd: the triggers' roads are the screen's chips).
+## One recognition per WATCH_COOLDOWN_MS: a gesture never fires twice.
+## (gd3 fix, check D1) A window closed by the cut's length cap (8 s of motion: a walk,
+## a long handling) is never a recognition. A direct fire also needs the fly's score
+## >= DIRECT_S (the practice pass line); under it, a confirmed skill is asked again.
+## The trigger's state, on the record (skill_store, additive): {then, seen, yes, no, score}.
+const WATCH_COOLDOWN_MS: int = 5000
+const CONFIRM_NEEDED: int = 5
+const DIRECT_S: float = PracticeScript.SkillsScript.PASS_S
+const WATCH_ASKS_KEPT: int = 4
+const SEEN_KEPT: int = 8
+## The triggers a skill can be bound to (the screen's trigger.gd ORDER, by key).
+const TRIGGER_HI: String = "hi"
+const TRIGGERS: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, TRIGGER_HI]
+var _seen: Array = []
+var _seen_n: int = 0
+var _watch_asks: Dictionary = {}
+var _watch_quiet_until: int = -1
+## Why the watcher is not watching now ("" = it watches), for the log and tests.
+var watch_why: String = ""
+
+
+## The record's trigger state, its fields filled (an old record has none: nothing bound).
+static func trigger_of(rec: Dictionary) -> Dictionary:
+	var t: Variant = rec.get("trigger")
+	var d: Dictionary = (t as Dictionary) if t is Dictionary else {}
+	var sc: Variant = d.get("score")
+	return {"then": String(d.get("then", "")), "seen": int(d.get("seen", 0)), "yes": int(d.get("yes", 0)),
+		"no": int(d.get("no", 0)), "score": float(sc) if (sc is float or sc is int) else null}
+
+
+## Why the watcher is not watching now ("" = it watches).
+func _watch_off() -> String:
+	if MotionSeamScript.off_screen:
+		return "off screen"
+	if not is_instance_valid(live):
+		return "no live senses"
+	if not practice._draft.is_empty():
+		return "a skill is being caught"
+	if not practice.teach_at().is_empty():
+		return "a skill is being practised"
+	var r: Object = ring()
+	if r != null and r.get("together") != null and r.together.session != null:
+		# (gd3 fix, check D7) and an act offered to this phone, not yet joined
+		if String(r.together.session.phase(r.together.room_now())) in ["offered", "counting", "running", "no_clock"]:
+			return "an act together is running"
+	return ""
+
+
+## Why Hexy cannot watch for `rec` ("" = it can).
+func watch_refusal(rec: Dictionary) -> String:
+	if not PracticeScript.gated(rec):
+		return "Hexy watches only for a skill caught on a sense card"
+	if String(_skill_why.get(String(rec.get("id", "")), "")) != "":
+		return String(_skill_why[String(rec.id)])
+	if skill_exchange != null and not bool(skill_exchange.row_state(rec).available):
+		return "payment is void"
+	var senses: Array = rec.get("senses", []) as Array
+	if senses.has("sound") and senses.has("body"):
+		return "Hexy watches for movement or sound, not both"
+	if senses.has("sound") and not (is_instance_valid(live) and live.mic_open()):
+		return "the microphone opens only during a sound skill or a shared act"
+	return ""
+
+
+func _watch_targets() -> Array:
+	var out: Array = []
+	for value: Variant in skill_store.records:
+		var rec: Dictionary = value
+		if watch_refusal(rec) == "":
+			out.append({"id": String(rec.id), "name": String(rec.name), "channels": int(rec.get("channels", 0)),
+				"senses": (rec.get("senses", []) as Array).duplicate()})
+	return out
+
+
+func _watch_step(now_ms: int) -> void:
+	watch_why = _watch_off()
+	var targets: Array = _watch_targets() if watch_why == "" else []
+	if targets.is_empty():
+		practice.watch_reset()
+		return
+	for w: Dictionary in practice.watch(live.rows_between(now_ms - 4000, now_ms), targets):
+		var best: Dictionary = w.best
+		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or now_ms < _watch_quiet_until:
+			continue
+		_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
+		_recognised(best, w)
+
+
+## The cell a record shows on (its own input, else its sense's).
+static func input_of(rec: Dictionary) -> String:
+	if String(rec.get("input", "")) != "":
+		return String(rec.input)
+	var senses: Array = rec.get("senses", []) as Array
+	return "mic" if senses.has("sound") and not senses.has("body") else "motion"
+
+
+## One recognition: counted and kept on the record; a bound skill goes to the screen.
+func _recognised(best: Dictionary, w: Dictionary) -> void:
+	var rec: Dictionary = skill_store.by_id(String(best.id))
+	if rec.is_empty():
+		return
+	var t: Dictionary = trigger_of(rec)
+	t.seen = int(t.seen) + 1
+	t.score = snappedf(float(best.s), 0.001)
+	if not skill_store.update(String(rec.id), {"trigger": t}):
+		print("hexy skills: %s seen, the count not written" % String(rec.name))
+	_rows_dirty = true
+	ProofScript.raw("skill_seen %s %s score=%.2f confirmed=%d" % [input_of(rec), String(rec.name), float(best.s), int(t.yes)])
+	if String(t.then) == "":
+		return
+	_seen_n += 1
+	var ask: String = "ask-%d" % _seen_n
+	_watch_asks[ask] = {"id": String(rec.id), "window": w.window, "channels": int(w.channels)}
+	while _watch_asks.size() > WATCH_ASKS_KEPT:
+		_watch_asks.erase(_watch_asks.keys()[0])
+	_seen.append({"n": _seen_n, "ask": ask, "id": String(rec.id), "name": String(rec.name), "input": input_of(rec),
+		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes),
+		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S})
+	if _seen.size() > SEEN_KEPT:
+		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
+
+
+## The tick's skill_seen: the last recognitions of bound skills, each {n, ask, id,
+## name, input, then, score, confirmed, direct}; the screen acts on each n once.
+func skill_seen() -> Array:
+	return _seen.duplicate(true)
+
+
+## skill_bind {name, then}: what the skill triggers ("" = nothing). A new trigger
+## starts its confirmations again: the yes were given to the old one.
+func _skill_bind(args: Dictionary) -> Dictionary:
+	var name: String = String(args.get("name", ""))
+	var rec: Dictionary = skill_store.by_name(name)
+	if rec.is_empty():
+		rec = skill_store.by_id(name)
+	if rec.is_empty():
+		return {"ok": false, "reason": "no skill named '%s'" % name}
+	var then: String = String(args.get("then", ""))
+	if then != "" and not TRIGGERS.has(then):
+		return {"ok": false, "reason": "no such trigger '%s'" % then}
+	var why: String = watch_refusal(rec)
+	if then != "" and why != "":
+		return {"ok": false, "reason": why}
+	var t: Dictionary = trigger_of(rec)
+	if String(t.then) != then:
+		t.yes = 0
+	t.then = then
+	if not skill_store.update(String(rec.id), {"trigger": t}):
+		return {"ok": false, "reason": "the trigger could not be written"}
+	_rows_dirty = true
+	ProofScript.raw("skill_bind %s %s action=%s" % [input_of(rec), String(rec.name), then if then != "" else "none"])
+	return {"ok": true, "reason": ("%s → %s" % [String(rec.name), then]) if then != "" else "%s triggers nothing" % String(rec.name), "then": then}
+
+
+## skill_answer {ask, yes}: the person's answer to "Wave? -> rhythm". The window Hexy
+## saw is taught as one more example, yes (it was the skill) or no (it was not), by
+## the fly's own teach (skills.teach_window), and its column kept on the record; a
+## yes is one more confirmation.
+## (gd3 fix, check D2) {ask, yes: false, undo: true}: the person's undo of a direct
+## fire: taught as NO, and one confirmation taken back (under CONFIRM_NEEDED the skill
+## asks again). (check D6) {ask, dropped: true}: the screen could not show the ask:
+## the recognition is not counted and the cooldown is lifted. (check D3) The brain's
+## column changes only together with the record: a write that fails puts the record's
+## own column back into the brain and changes nothing.
+func _skill_answer(args: Dictionary) -> Dictionary:
+	var key: String = String(args.get("ask", ""))
+	var a: Dictionary = _watch_asks.get(key, {})
+	if a.is_empty():
+		return {"ok": false, "reason": "that question is gone"}
+	_watch_asks.erase(key)
+	var rec: Dictionary = skill_store.by_id(String(a.id))
+	if rec.is_empty():
+		return {"ok": false, "reason": "that skill is gone"}
+	var t: Dictionary = trigger_of(rec)
+	if args.get("dropped") == true:
+		t.seen = maxi(0, int(t.seen) - 1)
+		_watch_quiet_until = -1
+		skill_store.update(String(rec.id), {"trigger": t})
+		_rows_dirty = true
+		return {"ok": true, "reason": "not counted", "name": String(rec.name)}
+	var yes: bool = args.get("yes") == true
+	var undo: bool = args.get("undo") == true and not yes
+	var label: String = "yes" if yes else "no"
+	var taught: Dictionary = practice.skills.teach_window(String(rec.id), 0, a.window, int(a.channels), label)
+	if yes:
+		t.yes = int(t.yes) + 1
+	else:
+		t.no = int(t.no) + 1
+		if undo:
+			t.yes = maxi(0, int(t.yes) - 1)
+	var fields: Dictionary = {"trigger": t}
+	var columns: Array = (rec.get("columns", []) as Array).duplicate(true)
+	var kept_columns: Array = columns.duplicate(true)
+	if bool(taught.ok) and not columns.is_empty():
+		var column: Dictionary = taught.column
+		if (columns[0] as Dictionary).has("need"):
+			column["need"] = (columns[0] as Dictionary).need
+		columns[0] = column
+		fields["columns"] = columns
+	if not skill_store.update(String(rec.id), fields):
+		if bool(taught.ok):
+			practice.skills.restore(kept_columns, int(rec.get("channels", 0)))
+		return {"ok": false, "reason": "%s: the answer could not be written, nothing kept" % String(rec.name)}
+	_rows_dirty = true
+	ProofScript.raw("skill_answer %s %s%s" % [String(rec.name), label, " undo" if undo else ""])
+	return {"ok": true, "reason": "%s: %s" % [String(rec.name), label], "name": String(rec.name),
+		"then": String(t.then), "confirmed": int(t.yes), "taught": bool(taught.ok)}
 
 
 ## (gd2) The live senses' last row in their units, for a sense card's value:
@@ -1276,12 +1498,16 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 	var why: String = String(_skill_why.get(String(rec.id), ""))
 	# (wire-a)
 	var paid: bool = skill_exchange == null or bool(skill_exchange.row_state(rec).available)
+	var trig: Dictionary = trigger_of(rec)
 	return {"id": String(rec.id), "name": String(rec.name), "need": null, "line": null,
 		"steps": int(rec.steps), "senses": (rec.get("senses", []) as Array).duplicate(),
 		"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
 		"why": why if why != "" else "payment is void" if not paid else null,
 		# (gd2) the sense card's readings: who it came from, the examples it was learnt from, its input
-		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", ""))}
+		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", "")),
+		# (gd3) what it triggers, how often Hexy saw it, the yes so far, its last score, why Hexy cannot watch for it ("" = it can)
+		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score,
+		"watch": watch_refusal(rec)}
 	# (wire-a end)
 
 
@@ -2326,6 +2552,10 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _allow_all()
 		"body_sense":
 			return _body_sense(args)
+		"skill_bind":
+			return _skill_bind(args)
+		"skill_answer":
+			return _skill_answer(args)
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
 				bool(args.get("auto", false)), String(args.get("input", "")))
