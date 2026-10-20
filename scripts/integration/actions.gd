@@ -861,6 +861,12 @@ func _watch_step(now_ms: int) -> void:
 		_unwatch_states(watch_why if watch_why != "" else "nothing watched")
 		return
 	for w: Dictionary in practice.watch(live.rows_between(now_ms - 4000, now_ms), targets):
+		if PracticeScript.is_level(w.get("senses", []) as Array):
+			# (gd4 debug, st1: the cover was never recognised) every level window the cut closed
+			var bw: Dictionary = w.get("best", {})
+			ProofScript.raw("watch_window %s kind=%s edge=%s cap=%s fit=%d s=%s v=%s plateau=%s" % [String(w.get("key", "")),
+				String(w.get("kind", "")), String(w.get("edge", "")), str(bool(w.get("capped", false))).to_lower(), int(w.get("fit_n", 0)),
+				("%.2f" % float(bw.s)) if not bw.is_empty() else "-", String(bw.get("verdict", "-")), _short_vec(w.get("plateau", []))])
 		if String(w.get("edge", "")) == "exit":
 			_state_exits(String(w.get("key", "")))
 			continue
@@ -877,6 +883,35 @@ func _watch_step(now_ms: int) -> void:
 			_held[String(best.id)] = {"key": String(w.get("key", "")), "name": String(best.name)}
 			ProofScript.raw("state_enter %s%s" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else ""])
 		_recognised(best, w)
+	_watch_say(now_ms)
+
+
+## (gd4 debug) Every WATCH_SAY_MS while the watcher watches a held sense set: what its
+## level gate reads. "hexy proof: watch <senses> lux=<lx> x=<channels> base=<channels>
+## gate=<waiting|moving|holding> d=<departure> held=<bool> score=<last s>".
+const WATCH_SAY_MS: int = 2000
+var _watch_said_ms: int = -1
+
+
+func _watch_say(now_ms: int) -> void:
+	if _watch_said_ms >= 0 and now_ms - _watch_said_ms < WATCH_SAY_MS and now_ms >= _watch_said_ms:
+		return
+	_watch_said_ms = now_ms
+	var gates: Dictionary = practice.watch_gates()
+	for key: String in gates:
+		var g: Dictionary = gates[key]
+		var held: bool = false
+		for id in _held:
+			held = held or String((_held[id] as Dictionary).key) == key
+		var lux: Variant = readers.raw("light") if key.contains("light") else null
+		ProofScript.raw("watch %s lux=%s x=%s base=%s gate=%s d=%.2f held=%s score=%s" % [key, ("%d" % roundi(float(lux))) if lux is float or lux is int else "-",
+			_short_vec(g.x), _short_vec(g.base), String(g.gate), float(g.level), str(held).to_lower(), ("%.2f" % float(g.s)) if g.s != null else "-"])
+
+
+static func _short_vec(v: Variant) -> String:
+	if not (v is Array) or (v as Array).is_empty():
+		return "-"
+	return "[" + ",".join(PackedStringArray((v as Array).map(func(f): return "%.2f" % float(f)))) + "]"
 
 
 ## The cell a record shows on (its own input, else its sense's).

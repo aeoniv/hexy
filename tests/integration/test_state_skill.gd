@@ -256,6 +256,8 @@ func _test_watch(ring: Object) -> void:
 	_run(ring, 3.0, "covered")
 	check(_proof("state_enter ") == ["hexy proof: state_enter Covered"], "covered: 'state_enter Covered', once %s" % str(_proof("state_")))
 	check(_proof("skill_seen light Covered").size() == 1, "the skill is seen at its enter edge %s" % str(_proof("skill_seen")))
+	check(_proof("watch light,near lux=").size() >= 1 and _proof("watch light,near lux=").size() <= 2, "(st1 debug) the watcher's line every 2 s: lux, readings, gate %s" % str(_proof("watch light")))
+	check(_proof("watch_window light,near kind=state edge=enter cap=false fit=1 s=").size() == 1, "(st1 debug) each closed level window said with its fit and score %s" % str(_proof("watch_window")))
 	var row: Dictionary = (ring.tick(_t).skills as Array).filter(func(s): return s.name == "Covered")[0]
 	check(bool(row.held) and String(row.kind) == "state", "its row: a state, held now")
 	_run(ring, 3.0, "covered")
