@@ -864,9 +864,10 @@ func _watch_step(now_ms: int) -> void:
 		if PracticeScript.is_level(w.get("senses", []) as Array):
 			# (gd4 debug, st1: the cover was never recognised) every level window the cut closed
 			var bw: Dictionary = w.get("best", {})
-			ProofScript.raw("watch_window %s kind=%s edge=%s cap=%s fit=%d s=%s v=%s plateau=%s" % [String(w.get("key", "")),
-				String(w.get("kind", "")), String(w.get("edge", "")), str(bool(w.get("capped", false))).to_lower(), int(w.get("fit_n", 0)),
-				("%.2f" % float(bw.s)) if not bw.is_empty() else "-", String(bw.get("verdict", "-")), _short_vec(w.get("plateau", []))])
+			ProofScript.raw("watch_window %s %s %s fit=%d s=%s v=%s x=%s live=%s%s" % [String(w.get("key", "")),
+				String(w.get("kind", "")), String(w.get("edge", "")), int(w.get("fit_n", 0)),
+				("%.2f" % float(bw.s)) if not bw.is_empty() else "-", String(bw.get("fly", bw.get("verdict", "-"))), _short_vec(w.get("plateau", [])),
+				_short_vec(w.get("live", [])) if bool(w.get("based", false)) else "none", " cap" if bool(w.get("capped", false)) else ""])
 		if String(w.get("edge", "")) == "exit":
 			_pending_states.erase(String(w.get("key", "")))  # (cq3) ended before its 2 s: nothing fires
 			_state_exits(String(w.get("key", "")))

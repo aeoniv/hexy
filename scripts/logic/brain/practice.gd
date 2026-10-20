@@ -336,11 +336,6 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 		ring.pop_front()
 	if not (g.get("base") is Array) or (g["base"] as Array).size() != x.size():
 		g["base"] = x.duplicate()
-		var seed: Variant = g.get("seed_base")
-		if seed is Array and (seed as Array).size() == x.size():
-			g["base"] = (seed as Array).duplicate()
-			g["seeded_t"] = t
-		g.erase("seed_base")
 	var gate: String = String(g["gate"])
 	if gate == GATE_FULL:
 		return {}
@@ -352,6 +347,7 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 		if departure(x, plateau) >= maxf(LEVEL_ONSET, 0.5 * departure(plateau, base0)):
 			g["gate"] = GATE_WAITING
 			g["base"] = x.duplicate()
+			g["hist"] = []  # (cq4) the room after a state is read afresh
 			return {"edge": "exit", "kind": KIND_STATE, "to_t": t, "senses": senses.duplicate()}
 		return {}
 	if gate == GATE_WAITING:
@@ -359,13 +355,23 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 		g["level"] = clampf(d, 0.0, 1.0)
 		ring[ring.size() - 1]["level"] = float(g["level"])
 		if d >= LEVEL_ONSET:
-			g["resume"] = int(g.get("seeded_t", -1)) == t
 			g["t_on"] = t
 			g["t0"] = maxi(0, t - LEVEL_PRE_MS)
 			g["base0"] = (g["base"] as Array).duplicate()
+			# (cq4) THE LIVE BASELINE: the per-channel median of the room read while no
+			# state held (LIVE_MS), never learnt data; with under LIVE_MIN_MS of it no
+			# transition was seen (a reading already there when the watch began): unbased
+			var hist: Array = (g.get("hist", []) as Array).filter(func(h): return int(h[0]) < t - 250)
+			g["live"] = median_of(hist.map(func(h): return h[1]))
+			g["based"] = not hist.is_empty() and int(hist[-1][0]) - int(hist[0][0]) >= LIVE_MIN_MS
 			g["rest_ms"] = 0
 			g["gate"] = GATE_MOVING
 			return {}
+		var hh: Array = g.get("hist", [])
+		hh.append([t, x.duplicate()])
+		while not hh.is_empty() and t - int(hh[0][0]) > LIVE_MS:
+			hh.pop_front()
+		g["hist"] = hh
 		var b: Array = g["base"]
 		for c in range(x.size()):
 			b[c] = float(b[c]) + (float(x[c]) - float(b[c])) / LEVEL_BASE_ROWS
@@ -399,7 +405,8 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 			g["gate"] = GATE_HOLDING
 			return {"edge": "enter", "kind": KIND_STATE, "len_ms": t - int(g["t0"]), "rows": rows,
 				"levels": head.map(func(e): return float(e["level"])), "to_t": t, "capped": false,
-				"plateau": plateau2.duplicate(), "base": base0b.duplicate(), "resumed": bool(g.get("resume", false)), "t_on": int(g.get("t_on", t))}
+				"plateau": plateau2.duplicate(), "base": base0b.duplicate(), "t_on": int(g.get("t_on", t)),
+				"live": (g.get("live", []) as Array).duplicate(), "based": bool(g.get("based", false))}
 	if t - int(g["t0"]) >= MAX_SPAN_MS:
 		var cut2: Array = _rows_since(ring, t - MAX_SPAN_MS)
 		g["gate"] = GATE_WAITING
@@ -441,6 +448,86 @@ static func steady_rows(rows: Array, senses: Array, band: float = STATE_BAND) ->
 ## Per channel: tolerance = max(STATE_TOL_MIN, 2 x the examples' spread), never past
 ## STATE_TOL_FRAC of the way back to the learnt baseline (when that is wider than the floor).
 const STATE_TOL_MIN: float = 0.12
+## (cq4) THE LIVE ROOM: the median of the last LIVE_MS of readings while no state held;
+## a change seen with under LIVE_MIN_MS of it is unbased (never a state).
+const LIVE_MS: int = 5000
+const LIVE_MIN_MS: int = 1500
+## A learnt channel that changed less than this is a channel the state does not move.
+const LEARNT_CHANGE_MIN: float = 0.1
+## The discrete senses: one already at its learnt plateau counts as in the state.
+const DISCRETE: PackedStringArray = ["near"]
+
+
+static func median_of(vs: Array) -> Array:
+	if vs.is_empty():
+		return []
+	var out: Array = []
+	for c in range((vs[0] as Array).size()):
+		var col: Array = vs.map(func(v): return float(v[c]))
+		col.sort()
+		out.append(float(col[col.size() / 2]))
+	return out
+
+
+## The sense of each channel of `senses` (light, near, tilt x3 ...).
+static func channel_senses(senses: Array) -> Array:
+	var out: Array = []
+	for s in ORDER:
+		if senses.has(s):
+			for i in range(int(WIDTH[s])):
+				out.append(s)
+	return out
+
+
+## The light channel back in lux (readers.gd: log10(10 + lux) / 4 - 0.25).
+static func lux_of(ch: float) -> float:
+	return maxf(0.0, pow(10.0, 4.0 * (ch + 0.25)) - 10.0)
+
+
+## (cq4, owner rule) A STATE IS THE LEARNT CHANGE FROM THE LIVE ROOM, in the local frame:
+## the plateau now `x` against the live baseline `live` (the room just before, median_of),
+## channel by channel against the learnt change (plateau - learnt base):
+##   a channel the state moves (|learnt change| >= LEARNT_CHANGE_MIN) must show the
+##   learnt sign and at least half the learnt magnitude -- the light in lux: down to
+##   half the live room's light or less (up: double it), so a cover reads the same in a
+##   1000 lx room and a 60 lx one; a discrete channel (near) already at its learnt
+##   plateau (inside its band) also counts, so a cover with the phone already near passes;
+##   a channel the state does not move must not have moved;
+##   and at least one channel must show the change.
+## No live baseline (unbased) is never a state: a reading already there when the watch
+## began, with no transition seen, can never enter.
+static func state_fits(x: Array, live: Array, based: bool, learnt: Variant, senses: Array) -> bool:
+	if not (learnt is Dictionary):
+		return based
+	var p: Variant = (learnt as Dictionary).get("plateau")
+	var b: Variant = (learnt as Dictionary).get("base")
+	if not based or not (p is Array) or not (b is Array) or (p as Array).size() != x.size() or (b as Array).size() != x.size() or live.size() != x.size():
+		return false
+	var names: Array = channel_senses(senses)
+	var band: Array = band_of(learnt as Dictionary)
+	var shown: int = 0
+	for c in range(x.size()):
+		var dl: float = float(p[c]) - float(b[c])
+		var dn: float = float(x[c]) - float(live[c])
+		var name: String = String(names[c]) if c < names.size() else ""
+		if absf(dl) < LEARNT_CHANGE_MIN:
+			if absf(dn) >= LEVEL_ONSET:
+				return false
+			continue
+		var moved: bool = false
+		if name == "light":
+			var now_lx: float = lux_of(float(x[c]))
+			var room_lx: float = lux_of(float(live[c]))
+			moved = (now_lx <= 0.5 * room_lx and room_lx - now_lx >= 5.0) if dl < 0.0 else (now_lx >= 2.0 * room_lx + 5.0)
+		else:
+			moved = signf(dn) == signf(dl) and absf(dn) >= 0.5 * absf(dl)
+		if moved:
+			shown += 1
+			continue
+		if DISCRETE.has(name) and absf(float(x[c]) - float(p[c])) <= float(band[c]):
+			continue
+		return false
+	return shown >= 1
 const STATE_TOL_FRAC: float = 0.5
 
 
@@ -1128,15 +1215,7 @@ func watch(rows: Array, targets: Array) -> Array:
 		var senses: Array = (group[0] as Dictionary).get("senses", []) as Array
 		var channels: int = channels_of(senses)
 		if not _watch.has(key):
-			_watch[key] = new_gate()
-			# (gd4 fix D3) a fresh watch starts from where a state skill of this sense set
-			# was learnt to start (its learnt baseline): a state already held now is read
-			# as entered (its enter marked resumed), not taken as the baseline
-			for t in group:
-				var st: Variant = (t as Dictionary).get("state")
-				if st is Dictionary and (st as Dictionary).get("base") is Array and ((st as Dictionary).base as Array).size() == channels:
-					(_watch[key] as Dictionary)["seed_base"] = ((st as Dictionary).base as Array).duplicate()
-					break
+			_watch[key] = new_gate()  # (cq4) never seeded: the live room is read afresh
 		for w in gate_rows(_watch[key] as Dictionary, rows, senses):
 			if String(w.get("edge", "")) == "exit":
 				# (gd4) a state ended on this sense set: the shell ends the states it held
@@ -1148,22 +1227,19 @@ func watch(rows: Array, targets: Array) -> Array:
 			var kind: String = String(w.get("kind", KIND_GESTURE))
 			# (gd4) a state's enter is scored only against state skills (whose learnt
 			# plateau it fits), a gesture only against gesture skills
-			var fit: Array = group.filter(func(t): return String((t as Dictionary).get("kind", KIND_GESTURE)) == kind 				and (kind != KIND_STATE or plateau_fits(w.get("plateau", []) as Array, (t as Dictionary).get("state"))))
+			var fit: Array = group.filter(func(t): return String((t as Dictionary).get("kind", KIND_GESTURE)) == kind 				and (kind != KIND_STATE or state_fits(w.get("plateau", []) as Array, w.get("live", []) as Array, bool(w.get("based", false)), (t as Dictionary).get("state"), senses)))
 			if kind == KIND_STATE and fit.is_empty():
 				# a plateau no state skill was learnt on (a dim room against a learnt
 				# bright baseline): not held, the baseline starts again from it
 				(_watch[key] as Dictionary)["gate"] = GATE_WAITING
 				(_watch[key] as Dictionary)["base"] = (w.get("plateau", []) as Array).duplicate()
+				# (cq4) that plateau was reached by a change seen and held steady: it is the
+				# live room now, read from its onset to its enter
+				(_watch[key] as Dictionary)["hist"] = [[int(w.get("t_on", w["to_t"])), (w.get("plateau", []) as Array).duplicate()],
+					[int(w["to_t"]), (w.get("plateau", []) as Array).duplicate()]]
 			var best: Dictionary = {}
-			if bool(w.get("resumed", false)):
-				# (gd4 fix D3) held since before the watch began: no change to score, the
-				# learnt plateau decides; the state skill's last score stands
-				for t in fit:
-					best = {"id": String((t as Dictionary).id), "name": String((t as Dictionary).get("name", "")),
-						"s": float((t as Dictionary).get("score", 0.0)) if (t as Dictionary).get("score") != null else 0.0, "verdict": "recognized"}
-					break
 			# a window closed by the length cap is not a gesture: not scored, never recognised
-			for sc: Dictionary in ([] if bool(w["capped"]) or fit.is_empty() or bool(w.get("resumed", false)) else skills.match_many(fit.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
+			for sc: Dictionary in ([] if bool(w["capped"]) or fit.is_empty() else skills.match_many(fit.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
 				if bool(sc.ok) and (best.is_empty() or float(sc.s) > float(best.s)):
 					for t in fit:
 						if String((t as Dictionary).id) == String(sc.id):
@@ -1182,6 +1258,6 @@ func watch(rows: Array, targets: Array) -> Array:
 				best["by"] = "band"
 			(_watch[key] as Dictionary)["last_s"] = float(best.s) if not best.is_empty() else null
 			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "fit_n": fit.size(), "t_on": int(w.get("t_on", w["to_t"])),
-				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []), "resumed": bool(w.get("resumed", false)),
+				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []), "live": w.get("live", []), "based": bool(w.get("based", false)),
 				"channels": channels, "window": values, "best": best})
 	return out

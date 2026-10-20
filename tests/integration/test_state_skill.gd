@@ -49,6 +49,7 @@ func _initialize() -> void:
 	_clean()
 	_rng.seed = 7
 	_test_level()
+	_test_cq4()
 	FlyConnectomeScript.override_pack_dir = TOY_PACK
 	var ring = _ring()
 	_test_readers(ring)
@@ -262,12 +263,13 @@ func _learn(ring: Object) -> void:
 
 
 func _test_watch(ring: Object) -> void:
+	_run(ring, 3.0, "open")  # the watcher reads the live room first (cq4: no state without it)
 	ProofScript.tail.clear()
 	_run(ring, 3.0, "covered")
 	check(_proof("state_enter ").size() == 1 and String(_proof("state_enter ")[0]).begins_with("hexy proof: state_enter Covered held_ms="), "covered: 'state_enter Covered', once, after its 2 s hold %s" % str(_proof("state_")))
 	check(_proof("skill_seen light Covered").size() == 1, "the skill is seen at its enter edge %s" % str(_proof("skill_seen")))
 	check(_proof("watch light,near lux=").size() >= 1 and _proof("watch light,near lux=").size() <= 2, "(st1 debug) the watcher's line every 2 s: lux, readings, gate %s" % str(_proof("watch light")))
-	check(_proof("watch_window light,near kind=state edge=enter cap=false fit=1 s=").size() == 1, "(st1 debug) each closed level window said with its fit and score %s" % str(_proof("watch_window")))
+	check(_proof("watch_window light,near state enter fit=1 s=").size() == 1 and String(_proof("watch_window light,near state enter")[0]).contains("live=[0.37,0.00]"), "(st1 debug) each closed level window said with its fit and score %s" % str(_proof("watch_window")))
 	var row: Dictionary = (ring.tick(_t).skills as Array).filter(func(s): return s.name == "Covered")[0]
 	check(bool(row.held) and String(row.kind) == "state", "its row: a state, held now")
 	_run(ring, 3.0, "covered")
@@ -373,8 +375,11 @@ func _test_fix(ring: Object) -> void:
 	ring.act("learn_record_discard", {})
 	ProofScript.tail.clear()
 	_run(ring, 3.5, "covered", m)
-	check(_proof("state_enter Covered via=resume").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(),
-		"D3: back, still covered: the state enters again (via=resume) and goes quiet %s" % str(_proof("")))
+	check(_proof("state_enter").is_empty() and not a.is_quiet(),
+		"cq4: back, still covered: no transition seen from a live room, no state (no resume) %s" % str(_proof("watch_window")))
+	_run(ring, 3.0, "open", m)
+	_run(ring, 3.5, "covered", m)
+	check(_proof("state_enter Covered").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(), "cq4: uncovered then covered: the state enters and goes quiet")
 	_run(ring, 2.5, "open", m)
 	check(_proof("state_exit Covered").size() == 1 and _proof("quiet off via=exit").size() == 1 and not a.is_quiet(), "D3: the uncover ends it")
 	# back on an open phone: nothing is entered
@@ -456,6 +461,63 @@ func _test_cq3(ring: Object) -> void:
 	check(_proof("state_enter Covered held_ms=").size() == 1 and _proof("quiet on via=direct").size() == 1, "cq3: a real cover fires after its 2 s hold %s" % str(_proof("state_enter")))
 	_run(ring, 3.0, "open", m)
 	_run(ring, 3.0, "open", m)
+
+
+## (cq4) THE STATE IS THE LEARNT CHANGE FROM THE LIVE ROOM (pure): the learnt cover is
+## light 300 -> 3 lx and near 0 -> 1 (the fixtures' Covered), checked in other rooms.
+func _ch(lux: float) -> float:
+	return log(10.0 + lux) / log(10.0) / 4.0 - 0.25
+
+
+func _feed(g: Dictionary, seconds: float, lux: float, near: float) -> Array:
+	var out: Array = []
+	for i in range(int(seconds * 16.0)):
+		_gt2 += 63
+		var w: Dictionary = PracticeScript.cut_row(g, {"t_ms": _gt2, "light": _ch(maxf(0.0, lux + _rng.randf_range(-1.0, 1.0))), "near": near}, ["light", "near"])
+		if not w.is_empty():
+			out.append(w)
+	return out
+
+
+var _gt2: int = 0
+
+
+func _enters(ws: Array, learnt: Dictionary) -> int:
+	var n: int = 0
+	for w in ws:
+		if String(w.get("edge", "")) == "enter" and PracticeScript.state_fits(w.plateau, w.live, bool(w.based), learnt, ["light", "near"]):
+			n += 1
+	return n
+
+
+func _test_cq4() -> void:
+	var learnt: Dictionary = {"plateau": [_ch(3.0), 1.0], "base": [_ch(300.0), 0.0], "spread": [0.02, 0.0]}
+	# cq4: at rest next to the PC from the start: near 1, 271 lx: never a state
+	var g: Dictionary = PracticeScript.new_gate()
+	var ws: Array = _feed(g, 20.0, 271.0, 1.0)
+	check(_enters(ws, learnt) == 0, "cq4: at rest with near 1 and 271 lx from the start: no state ever (%d windows)" % ws.size())
+	# then near stays 1 and the light drops 271 -> 40: the learnt change on light, near already at its plateau
+	ws = _feed(g, 3.0, 40.0, 1.0)
+	check(_enters(ws, learnt) == 1, "cq4: near stays 1, light 271 -> 40 lx: enters %s" % str(ws.map(func(w): return [w.edge, w.get("live")])))
+	# a cover in a bright 1000 lx room
+	g = PracticeScript.new_gate()
+	_feed(g, 3.0, 1000.0, 0.0)
+	check(_enters(_feed(g, 3.0, 5.0, 1.0), learnt) == 1, "cq4: a cover in a bright 1000 lx room enters")
+	# a cover in a dim 60 lx room, the light dropping to 10 lx
+	g = PracticeScript.new_gate()
+	_feed(g, 3.0, 60.0, 0.0)
+	check(_enters(_feed(g, 3.0, 10.0, 1.0), learnt) == 1, "cq4: a cover in a dim 60 lx room dropping to 10 lx enters")
+	# bright with near only (a finger): no
+	g = PracticeScript.new_gate()
+	_feed(g, 3.0, 1000.0, 0.0)
+	check(_enters(_feed(g, 3.0, 1000.0, 1.0), learnt) == 0, "cq4: bright 1000 lx with near only: no state")
+	# a reading present at the start (covered from the first row): no live room, no state
+	g = PracticeScript.new_gate()
+	ws = _feed(g, 6.0, 3.0, 1.0)
+	check(_enters(ws, learnt) == 0, "cq4: covered from the first row: no transition, no state")
+	# the pure rule
+	check(not PracticeScript.state_fits([0.36, 1.0], [0.36, 1.0], true, learnt, ["light", "near"]), "cq4: x [0.36, 1] in a live room [0.36, 1]: no change, no state")
+	check(not PracticeScript.state_fits([0.04, 1.0], [0.37, 0.0], false, learnt, ["light", "near"]), "cq4: unbased (no live room): never a state")
 
 
 func _test_coin(ring: Object) -> void:
