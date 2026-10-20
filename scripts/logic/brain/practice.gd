@@ -432,17 +432,47 @@ static func steady_rows(rows: Array, senses: Array, band: float = STATE_BAND) ->
 	return true
 
 
-## (gd4) Whether a state's plateau now is the one a state skill was learnt on: nearer
-## its learnt plateau than its learnt baseline (a dark pocket is not a covered sensor
-## in a bright room only if the learnt plateau says so). Nothing learnt: true.
+## (gd4, cq2 fix) WHETHER A PLATEAU IS THE STATE A SKILL WAS LEARNT ON: EVERY channel
+## inside its learnt band around the learnt plateau (band_of). cq2 on the A22: "Light 1"
+## (covered = dark AND near) entered on near alone in a bright room (x [0.50, 1.00]
+## against the learnt [0.16, 1.00]) because the old test asked only "nearer the plateau
+## than the baseline" on the largest channel. A single channel matching is never the
+## state. Nothing learnt to hold it to: true (the fly alone decides).
+## Per channel: tolerance = max(STATE_TOL_MIN, 2 x the examples' spread), never past
+## STATE_TOL_FRAC of the way back to the learnt baseline (when that is wider than the floor).
+const STATE_TOL_MIN: float = 0.12
+const STATE_TOL_FRAC: float = 0.5
+
+
 static func plateau_fits(plateau: Array, learnt: Variant) -> bool:
 	if not (learnt is Dictionary):
 		return true
 	var p: Variant = (learnt as Dictionary).get("plateau")
-	var b: Variant = (learnt as Dictionary).get("base")
-	if not (p is Array) or not (b is Array) or (p as Array).size() != plateau.size() or (b as Array).size() != plateau.size():
+	if not (p is Array) or (p as Array).size() != plateau.size() or plateau.is_empty():
 		return true
-	return departure(plateau, p as Array) < departure(plateau, b as Array)
+	var band: Array = band_of(learnt as Dictionary)
+	for c in range(plateau.size()):
+		if absf(float(plateau[c]) - float(p[c])) > float(band[c]):
+			return false
+	return true
+
+
+## The per-channel tolerance of a learnt state (its own "band", else from its plateau
+## and baseline with no spread: an older record).
+static func band_of(learnt: Dictionary) -> Array:
+	var p: Array = learnt.get("plateau", []) as Array
+	var b: Variant = learnt.get("base")
+	var spread: Variant = learnt.get("spread")
+	var out: Array = []
+	for c in range(p.size()):
+		var sp: float = float((spread as Array)[c]) if spread is Array and (spread as Array).size() == p.size() else 0.0
+		var tol: float = maxf(STATE_TOL_MIN, 2.0 * sp)
+		if b is Array and (b as Array).size() == p.size():
+			var gap: float = absf(float(p[c]) - float(b[c]))
+			if gap * STATE_TOL_FRAC > STATE_TOL_MIN:
+				tol = minf(tol, gap * STATE_TOL_FRAC)
+		out.append(tol)
+	return out
 
 
 ## (gd3) THE CUT ITSELF, one row into gate `g` for `senses` (see "auto capture"):
@@ -773,7 +803,17 @@ func _save_examples(name: String, id: String, wall_ms: int) -> Dictionary:
 		var p: Array = _mean_vectors(held.map(func(e): return e["plateau"]))
 		var b: Array = _mean_vectors(held.map(func(e): return e["base"]))
 		if p.size() == channels and b.size() == channels:
-			rec["state"] = {"plateau": p.map(func(x): return snappedf(float(x), 0.001)), "base": b.map(func(x): return snappedf(float(x), 0.001))}
+			# (cq2 fix) each channel's spread over the examples' plateaus: its band (band_of)
+			var spread: Array = []
+			for c in range(channels):
+				var lo: float = INF
+				var hi: float = -INF
+				for e in held:
+					lo = minf(lo, float(e["plateau"][c]))
+					hi = maxf(hi, float(e["plateau"][c]))
+				spread.append(snappedf(maxf(0.0, hi - lo), 0.001))
+			rec["state"] = {"plateau": p.map(func(x): return snappedf(float(x), 0.001)), "base": b.map(func(x): return snappedf(float(x), 0.001)),
+				"spread": spread}
 	return {"ok": true, "reason": "saved %s: %d examples (%s)" % [rec.name, examples.size(), ", ".join(PackedStringArray(senses))],
 		"record": rec, "draft_samples": samples}
 
