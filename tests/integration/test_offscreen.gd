@@ -15,7 +15,7 @@ class FakeKeep extends RefCounted:
 	var run := 0
 	var beats := 0
 	func plugin_version() -> String:
-		return "ixmnn/10"
+		return "ixmnn/11"
 	func keep_start() -> int:
 		if live:
 			return run

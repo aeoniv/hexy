@@ -290,7 +290,7 @@ func _test_bind(ring: Object) -> void:
 	check(rec.get("trigger") is Dictionary and String(rec.trigger.then) == "rhythm", "the binding is kept with the skill on disk (%s)" % str(rec.get("trigger")))
 	var row: Dictionary = (ring.tick(_t).skills as Array).filter(func(s): return s.name == "Wave")[0]
 	check(row.then == "rhythm" and row.watch == "" and int(row.seen) == 0 and int(row.confirmed) == 0, "the skill row carries then, seen, confirmed, watch (%s)" % str(row))
-	check(not ring.act("skill_bind", {"name": "Wave", "then": "quiet"}).ok, "no 'quiet' trigger: there is no mute to call")
+	check(ring.act("skill_bind", {"name": "Wave", "then": "nap"}).ok == false, "an unknown trigger is refused")
 	check(not ring.act("skill_bind", {"name": "Nobody", "then": "rhythm"}).ok, "an unknown skill is refused")
 	# a skill recorded the old way (steps, no examples) cannot be watched for
 	a.skill_store.add({"id": "skill-old", "name": "Sweep", "senses": ["body"], "channels": 6, "samples": 32, "steps": 2, "step_seconds": [3.0, 3.0], "at_ms": 0, "columns": []})
@@ -588,8 +588,9 @@ func _test_routing() -> void:
 				check(ids == ["cast"], "cast: the cast act (%s)" % str(fr.calls))
 			"hi":
 				check(ids == ["together_chat", "together_chat"] and fr.calls[0][1] == {} and fr.calls[1][1] == {"text": "hi"}, "hi: the chat together opened, then 'hi' in it (%s)" % str(fr.calls))
-	check(Trigger.next("") == "rhythm" and Trigger.next("rhythm") == "shot" and Trigger.next("hi") == "", "the chip cycles none → rhythm → shot → song → cast → hi → none")
-	check(not Trigger.ORDER.has("quiet"), "no 'Hexy quiet': the build has no mute to call")
+			"quiet":
+				check(ids == ["quiet_set"] and fr.calls[0][1].on == true, "(gd4) quiet: quiet_set {on} (%s)" % str(fr.calls))
+	check(Trigger.next("") == "rhythm" and Trigger.next("rhythm") == "shot" and Trigger.next("hi") == "quiet" and Trigger.next("quiet") == "", "the chip cycles none → rhythm → shot → song → cast → hi → quiet → none")
 	# not linked: the rhythm chip is not there, its why is said, nothing runs
 	var m2 = ScreenModel.new()
 	m2.ring = fr

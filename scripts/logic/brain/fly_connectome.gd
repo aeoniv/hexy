@@ -69,7 +69,7 @@ static var bundled_install_root: String = "user://models"
 ## step, which owns MnnRuntime, must keep the two equal (the frozen
 ## test_connectome_plugin_compatibility asserts exactly that and is deferred to
 ## it).
-const REQUIRED_PLUGIN_VERSION: String = "ixmnn/10"
+const REQUIRED_PLUGIN_VERSION: String = "ixmnn/11"
 
 ## The plugin's version answer, the way scripts/seam.gd's version_of() reads it
 ## (PORT CUT: inlined, seam.gd preloads the voice runtime). Never null: a node

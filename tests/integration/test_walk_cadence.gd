@@ -49,6 +49,16 @@ class FakeStepSensor:
 	func get_ambient_lux_sample() -> String:
 		return "{}"
 
+	## (gd4) the proximity, pressure and inventory doors the readers read: none here.
+	func get_proximity_sample() -> String:
+		return "{}"
+
+	func get_pressure_sample() -> String:
+		return "{}"
+
+	func get_sensor_inventory_json() -> String:
+		return "[]"
+
 	func get_battery_level_sample() -> String:
 		return "{}"
 

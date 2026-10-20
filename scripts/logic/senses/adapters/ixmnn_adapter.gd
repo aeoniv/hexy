@@ -19,7 +19,7 @@ extends RefCounted
 ## check, REQUIRES as the keep adapter), or the node a test hands in.
 
 const PluginAdapter = preload("res://scripts/logic/senses/adapters/plugin_adapter.gd")
-const REQUIRES := "ixmnn/10"
+const REQUIRES := "ixmnn/11"
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 const BATTERY_EVERY_MS: int = 60_000
@@ -65,7 +65,7 @@ func lux() -> Variant:
 		var s: Variant = MotionSeam.native_samples().get("lux")
 		var v: Variant = _num((s as Dictionary).get("value")) if s is Dictionary else null
 		return v if v != null and float(v) >= 0.0 else null
-	# node() hands the singleton only after the version preflight said ixmnn/10,
+	# node() hands the singleton only after the version preflight said ixmnn/11,
 	# which owns this door; never probed with has_method (false on a plugin).
 	var n: Object = node()
 	if n == null:
@@ -88,6 +88,65 @@ func step_events() -> Dictionary:
 	if n == null:
 		return {}
 	return _parse(n.call("step_events"))
+
+
+## (gd4) THE PROXIMITY SENSOR now: {cm, max_cm, near} or {} (no plugin, no sensor,
+## no event yet, off screen). IxMnn registers it beside the light sensor; most are
+## binary and read their max_range for far, less for near (ixmnn/11 adds max_range
+## to the sample; an older answer without it reads near under NEAR_CM).
+const NEAR_CM: float = 3.0
+func proximity() -> Dictionary:
+	if MotionSeam.off_screen or MotionSeam.replayed is Dictionary:
+		return {}
+	var n: Object = node()
+	if n == null:
+		return {}
+	var d: Dictionary = _parse(n.call("get_proximity_sample"))
+	if d.is_empty() or bool(d.get("startup_default", true)):
+		return {}
+	var cm: Variant = _num(d.get("value"))
+	if cm == null or float(cm) < 0.0:
+		return {}
+	var top: Variant = _num(d.get("max_range"))
+	var near: bool = float(cm) < float(top) if top != null and float(top) > 0.0 else float(cm) < NEAR_CM
+	return {"cm": float(cm), "max_cm": float(top) if top != null else null, "near": near}
+
+
+## (gd4) THE BAROMETER now, hPa, or null (no plugin, no pressure sensor, no event
+## yet, off screen). ixmnn/11 get_pressure_sample.
+func pressure() -> Variant:
+	if MotionSeam.off_screen or MotionSeam.replayed is Dictionary:
+		return null
+	var n: Object = node()
+	if n == null:
+		return null
+	var d: Dictionary = _parse(n.call("get_pressure_sample"))
+	if d.is_empty() or bool(d.get("startup_default", true)):
+		return null
+	var v: Variant = _num(d.get("value"))
+	return v if v != null and float(v) > 0.0 else null
+
+
+## (gd4) The Android sensor types this phone lists (IxMnn get_sensor_inventory_json,
+## read once: it registers nothing), or [] with no plugin.
+var _types: Array = []
+var _types_read: bool = false
+func sensor_types() -> Array:
+	if _types_read:
+		return _types.duplicate()
+	var n: Object = node()
+	if n == null:
+		return []
+	_types_read = true
+	var raw: Variant = n.call("get_sensor_inventory_json")
+	var v: Variant = JSON.parse_string(raw) if raw is String else raw
+	if v is Array:
+		for e in v:
+			if e is Dictionary and (e as Dictionary).get("type") != null:
+				var t: int = int((e as Dictionary)["type"])
+				if not _types.has(t):
+					_types.append(t)
+	return _types.duplicate()
 
 
 ## {pct, charging} as of the last poll (at most one each BATTERY_EVERY_MS of

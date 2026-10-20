@@ -32,7 +32,9 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
 
-const val PLUGIN_VERSION = "ixmnn/10"
+// (gd4) ixmnn/11: the barometer (get_pressure_sample) and the proximity
+// sensor's own range in its sample (max_range: a binary sensor reads near below it).
+const val PLUGIN_VERSION = "ixmnn/11"
 
 /**
  * MNN runtime host for MnnRuntime (scripts/brain/mnn_runtime.gd).
@@ -819,6 +821,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	private var sensorManager: SensorManager? = null
 	private var lightSensor: Sensor? = null
 	private var proximitySensor: Sensor? = null
+	private var pressureSensor: Sensor? = null
 	@Volatile private var ambientLux: Float = -1f
 	@Volatile private var proximityDistance: Float = -1f
 	// Sample-getter state (live-learning-contracts.md v3 S1.6/S1.4): each
@@ -832,6 +835,11 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@Volatile private var proximityTimestampNs: Long = -1L
 	@Volatile private var proximityAccuracy: Int = -1
 	@Volatile private var proximityReceived: Boolean = false
+	// (gd4) the barometer, hPa, the same sample shape as light and proximity.
+	@Volatile private var pressureHpa: Float = -1f
+	@Volatile private var pressureTimestampNs: Long = -1L
+	@Volatile private var pressureAccuracy: Int = -1
+	@Volatile private var pressureReceived: Boolean = false
 
 	private fun ensureSensors() {
 		if (sensorManager != null) return
@@ -844,7 +852,11 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		proximitySensor = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.also {
 			sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
 		}
-		Log.i(TAG, "Hardware sensors registered: light=" + (lightSensor != null) + ", prox=" + (proximitySensor != null))
+		// (gd4) a phone without a barometer has no default pressure sensor: none registered.
+		pressureSensor = sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.also {
+			sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+		}
+		Log.i(TAG, "Hardware sensors registered: light=" + (lightSensor != null) + ", prox=" + (proximitySensor != null) + ", pressure=" + (pressureSensor != null))
 	}
 
 	override fun onSensorChanged(event: SensorEvent) {
@@ -860,6 +872,11 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 				proximityTimestampNs = event.timestamp
 				proximityReceived = true
 			}
+			Sensor.TYPE_PRESSURE -> synchronized(this) {
+				pressureHpa = event.values[0]
+				pressureTimestampNs = event.timestamp
+				pressureReceived = true
+			}
 		}
 	}
 
@@ -867,6 +884,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		when (sensor.type) {
 			Sensor.TYPE_LIGHT -> ambientLuxAccuracy = accuracy
 			Sensor.TYPE_PROXIMITY -> proximityAccuracy = accuracy
+			Sensor.TYPE_PRESSURE -> pressureAccuracy = accuracy
 		}
 	}
 
@@ -1004,6 +1022,28 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		json.put("accuracy", if (received) accuracy else JSONObject.NULL)
 		json.put("android_sensor_type", Sensor.TYPE_PROXIMITY)
 		json.put("startup_default", !received)
+		// (gd4) the sensor's own range: most proximity sensors are binary and read
+		// max_range for far, less for near; -1 with no proximity sensor.
+		json.put("max_range", (proximitySensor?.maximumRange ?: -1f).toDouble())
+		return json.toString()
+	}
+
+	/** (gd4) The barometer: {value hPa, source_elapsed_ns, accuracy,
+	 * android_sensor_type, startup_default, present}; present false (and
+	 * startup_default true) on a phone with no pressure sensor. */
+	@UsedByGodot
+	fun get_pressure_sample(): String {
+		ensureSensors()
+		val (value, tsNs, accuracy, received) = synchronized(this) {
+			Quad(pressureHpa, pressureTimestampNs, pressureAccuracy, pressureReceived)
+		}
+		val json = JSONObject()
+		json.put("value", value.toDouble())
+		json.put("source_elapsed_ns", if (received) tsNs else JSONObject.NULL)
+		json.put("accuracy", if (received) accuracy else JSONObject.NULL)
+		json.put("android_sensor_type", Sensor.TYPE_PRESSURE)
+		json.put("startup_default", !received)
+		json.put("present", pressureSensor != null)
 		return json.toString()
 	}
 
@@ -1396,6 +1436,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		val sm = sensorManager ?: return
 		lightSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 		proximitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+		pressureSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 	}
 
 	private val keepRun = java.util.concurrent.atomic.AtomicInteger(0)

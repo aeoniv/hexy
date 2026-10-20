@@ -219,6 +219,14 @@ func hear(peer: String, msg: Dictionary) -> void:
 	ProofScript.raw("body_heard %s posture=%s mood=%s" % [ProofScript.peer8(peer), String(msg.posture), String(msg.mood)])
 
 
+## (gd4) The last reading while the sense is on ({} off or with nothing seen): the
+## pose reader's source (readers.gd: upright, face, posture).
+func reading() -> Dictionary:
+	if not on or _reading.is_empty():
+		return {}
+	return {"upright": _reading.get("upright"), "face": bool(_reading.get("face", false)), "posture": String(_reading.get("posture", ""))}
+
+
 ## The sense's telemetry for the sixteen: {} while off or with nothing read.
 func telemetry() -> Dictionary:
 	if not on:

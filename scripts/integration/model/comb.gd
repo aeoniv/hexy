@@ -20,7 +20,10 @@ const INPUTS: PackedStringArray = ["motion", "tilt", "light", "mic", "camera", "
 const INPUT_SENSE: Dictionary = {"motion": Spine.SENSE_BODY, "mic": Spine.SENSE_SOUND, "camera": Spine.SENSE_SIGHT, "loc": Spine.SENSE_PLACE, "peer": Spine.SENSE_PEOPLE, "words": Spine.SENSE_PROMPT,
 	"tilt": Spine.SENSE_BODY, "light": "", "clock": "", "baro": "", Spine.SENSE_SIGHT: Spine.SENSE_SIGHT, Spine.SENSE_BODY: Spine.SENSE_BODY}
 ## Inputs that say only that they report (no 0..1 reading): drawn on, never a match arc.
-const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body"]
+const PRESENCE_ONLY: PackedStringArray = ["tilt", "clock", "sight", "body", "baro"]
+## (gd4) The reader whose level draws a cell's live trace (actions.gd readers_view);
+## the barometer's cell is known only when the phone has one.
+const TRACE_READER: Dictionary = {"tilt": "tilt", "baro": "baro", "body": "pose"}
 ## A skill's sense -> the door a learnt skill opens.
 const SENSE_PORT: Dictionary = Spine.SENSE_PORT
 
@@ -52,10 +55,19 @@ static func input_cell(m: Object, name: String) -> Dictionary:
 			v = _sig(m, 4)
 		"words": v = _sig(m, 5)
 		"baro":
-			known = false
+			var rb: Variant = m._dict("readers").get("baro")
+			known = rb is Dictionary and bool((rb as Dictionary).get("ok", false))
+			v = 1.0 if known and bool((rb as Dictionary).get("live", false)) else null
 		"sight", "body":
 			v = 1.0 if _addon_on(m, name) else null
 			known = not _addons_of(m, name).is_empty()
+			if name == "body":
+				# (gd4) the front camera's pose reader (Live = BODY) stands on this cell too
+				var rp: Variant = m._dict("readers").get("pose")
+				if rp is Dictionary and bool((rp as Dictionary).get("ok", false)):
+					known = true
+					if bool((rp as Dictionary).get("live", false)):
+						v = 1.0
 	var perm: String = String(m._dict("permissions").get(INPUT_SENSE.get(name, ""), ""))
 	if perm == "no reader":
 		known = false
@@ -63,7 +75,12 @@ static func input_cell(m: Object, name: String) -> Dictionary:
 	# Presence is not a match: tilt, clock and the add-on cells report but carry no level.
 	if name in PRESENCE_ONLY:
 		v = null
-	return {"name": name, "state": state, "level": clampf(float(v), 0.0, 1.0) if v != null else null,
+	var level: Variant = clampf(float(v), 0.0, 1.0) if v != null else null
+	if TRACE_READER.has(name) and state == "on":
+		var rl: Variant = m._dict("readers").get(String(TRACE_READER[name]))
+		if rl is Dictionary and (rl as Dictionary).get("level") != null:
+			level = clampf(float((rl as Dictionary).level), 0.0, 1.0)
+	return {"name": name, "state": state, "level": level,
 		"match": clampf(float(v), 0.0, 1.0) if v != null else null, "count": 0, "reward": false, "sense": INPUT_SENSE.get(name, "")}
 
 

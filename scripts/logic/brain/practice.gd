@@ -75,32 +75,77 @@ static func need_line(need: String) -> int:
 	return line
 
 
+## (gd4, owner: "everything" the phone has) THE SENSES A SKILL CAN BE MADE OF, in
+## channel order, each with its width and the row key the live senses write it under
+## (live.gd rows; the readers' row, scripts/logic/senses/readers.gd, writes the level
+## senses already normalised: light = log10(10 + lux) / 4 - 0.25, near = 1 near / 0 far,
+## tilt = the unit gravity x 0.5 (3), baro = hPa, steps = steps a minute / 120,
+## loc = metres from where Hexy woke / 1000, pose = [upright, face seen] (2),
+## peer = Hexys near / 4). body and sound are the gesture senses of gd2.
+const ORDER: PackedStringArray = ["body", "sound", "light", "near", "tilt", "baro", "steps", "loc", "pose", "peer"]
+const WIDTH: Dictionary = {"body": 6, "sound": 1, "light": 1, "near": 1, "tilt": 3, "baro": 1, "steps": 1, "loc": 1, "pose": 2, "peer": 1}
+const ROW_KEY: Dictionary = {"body": "motion", "sound": "sound"}
+## The senses cut by the LEVEL gate (a held change: gesture or state), not the energy gate.
+const LEVEL: PackedStringArray = ["light", "near", "tilt", "baro", "steps", "loc", "pose", "peer"]
+## (gd4) The skill kinds (the original's contracts): a gesture is a change that comes
+## back, a state a held plateau (enter / exit edges), a completion a count reached
+## (not caught from examples: listed for later).
+const KIND_GESTURE: String = "gesture"
+const KIND_STATE: String = "state"
+
+
+static func row_key(sense: String) -> String:
+	return String(ROW_KEY.get(sense, sense))
+
+
+## A sense's value on a row as its channel values, or [] when the row has none.
+static func values_of(row: Dictionary, sense: String) -> Array:
+	var w: int = int(WIDTH.get(sense, 0))
+	var v: Variant = row.get(row_key(sense))
+	if w == 1 and (v is float or v is int) and is_finite(float(v)):
+		return [float(v)]
+	if v is Array and (v as Array).size() == w and w > 0:
+		return (v as Array).map(func(x): return float(x))
+	return []
+
+
 ## The senses this row carries, in channel order.
 static func row_senses(row: Dictionary) -> Array:
 	var out: Array = []
-	if row.get("motion") is Array and (row.get("motion") as Array).size() == 6:
-		out.append("body")
-	if row.get("sound") != null:
-		out.append("sound")
+	for s in ORDER:
+		if not values_of(row, s).is_empty():
+			out.append(s)
 	return out
 
 
 static func channels_of(senses: Array) -> int:
-	return (6 if senses.has("body") else 0) + (1 if senses.has("sound") else 0)
+	var n: int = 0
+	for s in senses:
+		n += int(WIDTH.get(String(s), 0))
+	return n
+
+
+## Whether every sense of `senses` is cut by the level gate (not body or sound).
+static func is_level(senses: Array) -> bool:
+	if senses.is_empty():
+		return false
+	for s in senses:
+		if not LEVEL.has(String(s)):
+			return false
+	return true
 
 
 ## The row as the skill's channel vector, or an empty array when a sense is missing.
 static func vector_of(row: Dictionary, senses: Array) -> PackedFloat32Array:
 	var v: PackedFloat32Array = PackedFloat32Array()
-	if senses.has("body"):
-		if not (row.get("motion") is Array) or (row.get("motion") as Array).size() != 6:
+	for s in ORDER:
+		if not senses.has(s):
+			continue
+		var x: Array = values_of(row, s)
+		if x.is_empty():
 			return PackedFloat32Array()
-		for x in row["motion"]:
-			v.append(float(x))
-	if senses.has("sound"):
-		if row.get("sound") == null:
-			return PackedFloat32Array()
-		v.append(float(row["sound"]))
+		for f in x:
+			v.append(float(f))
 	return v
 
 
@@ -112,11 +157,16 @@ func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms:
 	if need != "" and need_line(need) <= 0:
 		return {"ok": false, "reason": "no such need '%s' (body, food, breath, rest, focus, connection)" % need}
 	var senses: Array = []
-	for s in ["body", "sound"]:
+	for s in ORDER:
 		if live_senses.has(s) and (wanted.is_empty() or wanted.has(s)):
 			senses.append(s)
+	if wanted.is_empty():
+		# a recording with no sense named keeps the gesture senses (gd2's behaviour)
+		senses = senses.filter(func(x): return not LEVEL.has(String(x)))
 	if senses.is_empty():
 		return {"ok": false, "reason": "nothing to record: no sense is reading now (Allow all)"}
+	if not is_level(senses) and senses.any(func(x): return LEVEL.has(String(x))):
+		return {"ok": false, "reason": "a skill is made of movement or sound, or of the held senses, not both"}
 	var av: Dictionary = skills.available()
 	if not bool(av.ok):
 		return {"ok": false, "reason": String(av.reason)}
@@ -194,7 +244,198 @@ static func activity_of(row: Dictionary, senses: Array, last: float, sound_floor
 ## (gd3) A FRESH GATE: the cut's state for one sense set (the auto capture keeps the
 ## same keys on its draft; the watcher and a gated practice hold their own).
 static func new_gate() -> Dictionary:
-	return {"gate": GATE_WAITING, "level": 0.0, "floor": NAN, "ring": [], "t0": -1, "rest_ms": 0, "last_t": -1}
+	return {"gate": GATE_WAITING, "level": 0.0, "floor": NAN, "ring": [], "t0": -1, "rest_ms": 0, "last_t": -1,
+		"base": [], "t_on": -1, "plateau": [], "base0": []}
+
+
+## (gd4) One row into gate `g`: the level gate for the held senses, else the energy
+## gate (gate_row). The window it closed (with its kind and edge "window" / "enter"),
+## a state's exit edge {edge "exit"}, or {}.
+static func cut_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictionary:
+	if is_level(senses):
+		return level_row(g, row, senses)
+	var w: Dictionary = gate_row(g, row, senses)
+	if not w.is_empty():
+		w["kind"] = KIND_GESTURE
+		w["edge"] = "window"
+	return w
+
+
+# -- (gd4) the level gate: gesture or state ------------------------------------------
+## THE HELD SENSES (light, proximity, tilt, pressure, cadence, place, pose, peers) are
+## cut on their LEVEL, not on an activity: a slow baseline follows the readings while
+## nothing happens (LEVEL_BASE_ROWS rows, 2 s); a departure of LEVEL_ONSET from it on
+## any channel starts a change (its window reaching LEVEL_PRE_MS before). Then:
+##   back   the readings come back within LEVEL_REST of the baseline the change left,
+##          held REST_HOLD_MS: a GESTURE (a hand passed over the sensor), cut as the
+##          energy gate cuts one (span MIN_SPAN_MS..MAX_SPAN_MS on the grid);
+##   held   STATE_AFTER_MS after the onset the readings are still away from that
+##          baseline and steady (every channel within STATE_BAND, or a quarter of the
+##          departure when that is wider, over STATE_STEADY_MS):
+##          a STATE starts, its ENTER edge: the window is the SAMPLES rows from the
+##          onset's pre-roll (the change into the plateau: the shape the fly learns),
+##          with the plateau (the steady rows' mean) and the baseline it left;
+##   neither in MAX_SPAN_MS: capped (never a skill, never an example).
+## A state holds until the readings leave the plateau by half the way back to the
+## baseline (and at least LEVEL_ONSET): its EXIT edge; the baseline starts again
+## there. Departure = the largest channel difference (the readers write each channel
+## on a 0..1 scale; baro in hPa: 0.15 hPa is about 1.3 m of height).
+const LEVEL_ONSET: float = 0.15
+const LEVEL_REST: float = 0.07
+const LEVEL_PRE_MS: int = 500
+const LEVEL_BASE_ROWS: float = 32.0
+const STATE_AFTER_MS: int = 1500
+const STATE_STEADY_MS: int = 750
+const STATE_BAND: float = 0.06
+## A plateau far from its baseline may wobble more: the band is at least this share of
+## the departure (a covered light sensor steps between 0 and 8 lx).
+const STATE_BAND_FRAC: float = 0.25
+const GATE_HOLDING: String = "holding"
+
+
+static func departure(x: Array, b: Array) -> float:
+	var d: float = 0.0
+	for c in range(mini(x.size(), b.size())):
+		d = maxf(d, absf(float(x[c]) - float(b[c])))
+	return d
+
+
+## The mean channel vector of `rows` for `senses` ([] with none).
+static func mean_of(rows: Array, senses: Array) -> Array:
+	var acc: Array = []
+	var n: int = 0
+	for r in rows:
+		var v: PackedFloat32Array = vector_of(r as Dictionary, senses)
+		if v.is_empty():
+			continue
+		if acc.is_empty():
+			acc.resize(v.size())
+			acc.fill(0.0)
+		for c in range(v.size()):
+			acc[c] = float(acc[c]) + v[c]
+		n += 1
+	return acc.map(func(a): return float(a) / float(maxi(1, n)))
+
+
+static func _rows_since(ring: Array, t_from: int) -> Array:
+	return ring.filter(func(e): return int((e["row"] as Dictionary).get("t_ms", 0)) >= t_from)
+
+
+static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictionary:
+	var t: int = int(row.get("t_ms", 0))
+	var v: PackedFloat32Array = vector_of(row, senses)
+	var dt: int = t - int(g["last_t"]) if int(g["last_t"]) >= 0 else 0
+	g["last_t"] = t
+	if v.is_empty():
+		return {}  # a row without the sense: nothing is cut on it
+	var x: Array = Array(v)
+	var ring: Array = g["ring"]
+	ring.append({"row": row, "level": 0.0})
+	while not ring.is_empty() and t - int((ring[0]["row"] as Dictionary).get("t_ms", 0)) > KEEP_MS:
+		ring.pop_front()
+	if not (g.get("base") is Array) or (g["base"] as Array).size() != x.size():
+		g["base"] = x.duplicate()
+	var gate: String = String(g["gate"])
+	if gate == GATE_FULL:
+		return {}
+	if gate == GATE_HOLDING:
+		var plateau: Array = g.get("plateau", [])
+		var base0: Array = g.get("base0", [])
+		g["level"] = clampf(departure(x, base0), 0.0, 1.0)
+		ring[ring.size() - 1]["level"] = float(g["level"])
+		if departure(x, plateau) >= maxf(LEVEL_ONSET, 0.5 * departure(plateau, base0)):
+			g["gate"] = GATE_WAITING
+			g["base"] = x.duplicate()
+			return {"edge": "exit", "kind": KIND_STATE, "to_t": t, "senses": senses.duplicate()}
+		return {}
+	if gate == GATE_WAITING:
+		var d: float = departure(x, g["base"])
+		g["level"] = clampf(d, 0.0, 1.0)
+		ring[ring.size() - 1]["level"] = float(g["level"])
+		if d >= LEVEL_ONSET:
+			g["t_on"] = t
+			g["t0"] = maxi(0, t - LEVEL_PRE_MS)
+			g["base0"] = (g["base"] as Array).duplicate()
+			g["rest_ms"] = 0
+			g["gate"] = GATE_MOVING
+			return {}
+		var b: Array = g["base"]
+		for c in range(x.size()):
+			b[c] = float(b[c]) + (float(x[c]) - float(b[c])) / LEVEL_BASE_ROWS
+		return {}
+	# moving: back (a gesture), held (a state), or capped
+	var base0b: Array = g.get("base0", [])
+	var d0: float = departure(x, base0b)
+	g["level"] = clampf(d0, 0.0, 1.0)
+	ring[ring.size() - 1]["level"] = float(g["level"])
+	if d0 < LEVEL_REST:
+		g["rest_ms"] = int(g["rest_ms"]) + dt
+	else:
+		g["rest_ms"] = 0
+	if int(g["rest_ms"]) >= REST_HOLD_MS:
+		var span: int = clampi(t - int(g["t0"]), MIN_SPAN_MS, MAX_SPAN_MS)
+		var cut: Array = _rows_since(ring, t - span)
+		g["gate"] = GATE_WAITING
+		g["base"] = x.duplicate()
+		return {"edge": "window", "kind": KIND_GESTURE, "len_ms": span,
+			"rows": to_grid(ring.map(func(e): return e["row"]), cut.map(func(e): return e["row"])),
+			"levels": cut.map(func(e): return float(e["level"])), "to_t": t, "capped": false}
+	if t - int(g.get("t_on", t)) >= STATE_AFTER_MS and d0 >= LEVEL_ONSET:
+		var steady: Array = _rows_since(ring, t - STATE_STEADY_MS).map(func(e): return e["row"])
+		if steady_rows(steady, senses, maxf(STATE_BAND, STATE_BAND_FRAC * departure(mean_of(steady, senses), base0b))):
+			var head: Array = _rows_since(ring, int(g["t0"])).slice(0, SkillsScript.SAMPLES)
+			var rows: Array = head.map(func(e): return e["row"])
+			if rows.size() != SkillsScript.SAMPLES:
+				rows = resample_rows(rows, SkillsScript.SAMPLES)
+			var plateau2: Array = mean_of(steady, senses)
+			g["plateau"] = plateau2
+			g["gate"] = GATE_HOLDING
+			return {"edge": "enter", "kind": KIND_STATE, "len_ms": t - int(g["t0"]), "rows": rows,
+				"levels": head.map(func(e): return float(e["level"])), "to_t": t, "capped": false,
+				"plateau": plateau2.duplicate(), "base": base0b.duplicate()}
+	if t - int(g["t0"]) >= MAX_SPAN_MS:
+		var cut2: Array = _rows_since(ring, t - MAX_SPAN_MS)
+		g["gate"] = GATE_WAITING
+		g["base"] = x.duplicate()
+		return {"edge": "window", "kind": KIND_GESTURE, "len_ms": MAX_SPAN_MS,
+			"rows": to_grid(ring.map(func(e): return e["row"]), cut2.map(func(e): return e["row"])),
+			"levels": cut2.map(func(e): return float(e["level"])), "to_t": t, "capped": true}
+	return {}
+
+
+## Every channel of `rows` within `band` (and at least 4 rows).
+static func steady_rows(rows: Array, senses: Array, band: float = STATE_BAND) -> bool:
+	if rows.size() < 4:
+		return false
+	var lo: Array = []
+	var hi: Array = []
+	for r in rows:
+		var v: PackedFloat32Array = vector_of(r as Dictionary, senses)
+		if v.is_empty():
+			return false
+		if lo.is_empty():
+			lo = Array(v)
+			hi = Array(v)
+		for c in range(v.size()):
+			lo[c] = minf(float(lo[c]), v[c])
+			hi[c] = maxf(float(hi[c]), v[c])
+	for c in range(lo.size()):
+		if float(hi[c]) - float(lo[c]) > band:
+			return false
+	return true
+
+
+## (gd4) Whether a state's plateau now is the one a state skill was learnt on: nearer
+## its learnt plateau than its learnt baseline (a dark pocket is not a covered sensor
+## in a bright room only if the learnt plateau says so). Nothing learnt: true.
+static func plateau_fits(plateau: Array, learnt: Variant) -> bool:
+	if not (learnt is Dictionary):
+		return true
+	var p: Variant = (learnt as Dictionary).get("plateau")
+	var b: Variant = (learnt as Dictionary).get("base")
+	if not (p is Array) or not (b is Array) or (p as Array).size() != plateau.size() or (b as Array).size() != plateau.size():
+		return true
+	return departure(plateau, p as Array) < departure(plateau, b as Array)
 
 
 ## (gd3) THE CUT ITSELF, one row into gate `g` for `senses` (see "auto capture"):
@@ -251,7 +492,7 @@ static func gate_rows(g: Dictionary, rows: Array, senses: Array) -> Array:
 	for r in rows:
 		if int((r as Dictionary).get("t_ms", 0)) <= int(g["last_t"]):
 			continue
-		var w: Dictionary = gate_row(g, r as Dictionary, senses)
+		var w: Dictionary = cut_row(g, r as Dictionary, senses)
 		if not w.is_empty():
 			out.append(w)
 	return out
@@ -274,15 +515,34 @@ static func window_values(rows: Array, senses: Array) -> PackedFloat32Array:
 ## One row of an auto draft: the gate's next step (gate_row on the draft). Returns
 ## the example this row closed ({n, len_ms, rows, trace}) or {}.
 func _auto_row(row: Dictionary) -> Dictionary:
-	var w: Dictionary = gate_row(_draft, row, _draft["senses"] as Array)
-	if w.is_empty():
+	var senses: Array = _draft["senses"] as Array
+	var w: Dictionary = cut_row(_draft, row, senses)
+	# (gd4) a state's exit edge only ends its hold (the next example can start); on the
+	# held senses a capped change (8 s that neither came back nor settled) is no example
+	if w.is_empty() or not w.has("rows") or (bool(w.get("capped", false)) and is_level(senses)):
 		return {}
 	var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": int(w["len_ms"]), "rows": w["rows"],
-		"trace": resample_levels(w["levels"] as Array, TRACE_POINTS)}
+		"trace": resample_levels(w["levels"] as Array, TRACE_POINTS), "kind": String(w.get("kind", KIND_GESTURE))}
+	if w.has("plateau"):
+		ex["plateau"] = w["plateau"]
+		ex["base"] = w["base"]
 	(_draft["examples"] as Array).append(ex)
-	_draft["gate"] = GATE_FULL if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED else GATE_WAITING
+	if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED:
+		_draft["gate"] = GATE_FULL
+	elif String(_draft["gate"]) != GATE_HOLDING:
+		_draft["gate"] = GATE_WAITING
 	_draft["since_ms"] = int(w["to_t"])
 	return ex
+
+
+## (gd4) THE KIND NEW SKILL PICKED FROM THE SIGNAL: the kind most examples were cut as
+## (a short change that came back = gesture, a held plateau = state).
+static func kind_of(examples: Array) -> String:
+	var states: int = 0
+	for e in examples:
+		if String((e as Dictionary).get("kind", KIND_GESTURE)) == KIND_STATE:
+			states += 1
+	return KIND_STATE if states * 2 > examples.size() else KIND_GESTURE
 
 
 ## An example's rows on the skill window grid (see "auto capture"): `span` its rows,
@@ -308,17 +568,19 @@ static func resample_rows(rows: Array, n: int) -> Array:
 		var b: Dictionary = rows[mini(k + 1, rows.size() - 1)]
 		var near: Dictionary = a if f < 0.5 else b
 		var r: Dictionary = {"t_ms": int(lerpf(float(a.get("t_ms", 0)), float(b.get("t_ms", 0)), f))}
-		if a.get("motion") is Array and b.get("motion") is Array and (a["motion"] as Array).size() == 6 and (b["motion"] as Array).size() == 6:
-			var m: Array = []
-			for c in range(6):
-				m.append(lerpf(float(a["motion"][c]), float(b["motion"][c]), f))
-			r["motion"] = m
-		else:
-			r["motion"] = near.get("motion")
-		if a.get("sound") != null and b.get("sound") != null:
-			r["sound"] = lerpf(float(a["sound"]), float(b["sound"]), f)
-		else:
-			r["sound"] = near.get("sound")
+		for sense in ORDER:
+			var key: String = row_key(sense)
+			var va: Array = values_of(a, sense)
+			var vb: Array = values_of(b, sense)
+			if va.is_empty() or vb.is_empty():
+				r[key] = near.get(key)
+			elif a.get(key) is Array:
+				var m: Array = []
+				for c in range(va.size()):
+					m.append(lerpf(float(va[c]), float(vb[c]), f))
+				r[key] = m
+			else:
+				r[key] = lerpf(float(va[0]), float(vb[0]), f)
 		out.append(r)
 	return out
 
@@ -342,7 +604,8 @@ static func resample_levels(levels: Array, n: int) -> Array:
 func learn_examples() -> Array:
 	if _draft.is_empty() or not bool(_draft.get("auto", false)):
 		return []
-	return (_draft["examples"] as Array).map(func(e): return {"n": int(e["n"]), "len_ms": int(e["len_ms"]), "trace": (e["trace"] as Array).duplicate()})
+	return (_draft["examples"] as Array).map(func(e): return {"n": int(e["n"]), "len_ms": int(e["len_ms"]), "trace": (e["trace"] as Array).duplicate(),
+		"kind": String(e.get("kind", KIND_GESTURE))})
 
 
 ## One live row while recording; ignored otherwise.
@@ -495,8 +758,32 @@ func _save_examples(name: String, id: String, wall_ms: int) -> Dictionary:
 	}
 	if String(_draft.get("input", "")) != "":
 		rec["input"] = String(_draft["input"])
+	# (gd4) the kind picked from the signal; a state keeps where it was learnt (the
+	# plateaus' and baselines' means), the watcher's check that a state fits
+	rec["kind"] = kind_of(examples)
+	if rec.kind == KIND_STATE:
+		var held: Array = examples.filter(func(e): return e.has("plateau"))
+		var p: Array = _mean_vectors(held.map(func(e): return e["plateau"]))
+		var b: Array = _mean_vectors(held.map(func(e): return e["base"]))
+		if p.size() == channels and b.size() == channels:
+			rec["state"] = {"plateau": p.map(func(x): return snappedf(float(x), 0.001)), "base": b.map(func(x): return snappedf(float(x), 0.001))}
 	return {"ok": true, "reason": "saved %s: %d examples (%s)" % [rec.name, examples.size(), ", ".join(PackedStringArray(senses))],
 		"record": rec, "draft_samples": samples}
+
+
+static func _mean_vectors(vs: Array) -> Array:
+	var acc: Array = []
+	for v in vs:
+		if not (v is Array):
+			continue
+		if acc.is_empty():
+			acc.resize((v as Array).size())
+			acc.fill(0.0)
+		if (v as Array).size() != acc.size():
+			continue
+		for c in range(acc.size()):
+			acc[c] = float(acc[c]) + float(v[c])
+	return acc.map(func(a): return float(a) / float(maxi(1, vs.size())))
 
 
 ## The journal kept the record: the draft is done.
@@ -532,7 +819,9 @@ func learn_state(now_ms: int) -> Variant:
 		return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
 			"senses": (_draft["senses"] as Array).duplicate(), "steps": ex.size(), "auto": true,
 			"input": String(_draft.get("input", "")), "gate": String(_draft["gate"]), "level": float(_draft["level"]),
-			"examples": ex, "needed": EXAMPLES_NEEDED, "waiting_s": float(maxi(0, now_ms - int(_draft["since_ms"]))) / 1000.0}
+			"examples": ex, "needed": EXAMPLES_NEEDED, "waiting_s": float(maxi(0, now_ms - int(_draft["since_ms"]))) / 1000.0,
+			"kind": kind_of(_draft["examples"] as Array) if not (_draft["examples"] as Array).is_empty() else null,
+			"holding": String(_draft["gate"]) == GATE_HOLDING}
 	return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
 		"senses": (_draft["senses"] as Array).duplicate(), "steps": steps}
 
@@ -637,6 +926,8 @@ func teach_tick(rows: Array, now_ms: int) -> void:
 func _gated_tick(rows: Array) -> void:
 	var senses: Array = _teach["senses"] as Array
 	for w in gate_rows(_teach["gated"] as Dictionary, rows, senses):
+		if not w.has("rows") or bool(w.get("capped", false)):
+			continue  # (gd4) a state's exit, or a capped change: nothing to score
 		var values: PackedFloat32Array = window_values(w["rows"] as Array, senses)
 		if values.is_empty():
 			_teach["s"] = null
@@ -779,16 +1070,25 @@ func watch(rows: Array, targets: Array) -> Array:
 		if not _watch.has(key):
 			_watch[key] = new_gate()
 		for w in gate_rows(_watch[key] as Dictionary, rows, senses):
+			if String(w.get("edge", "")) == "exit":
+				# (gd4) a state ended on this sense set: the shell ends the states it held
+				out.append({"edge": "exit", "kind": KIND_STATE, "key": key, "to_t": int(w["to_t"]), "senses": senses.duplicate(), "best": {}})
+				continue
 			var values: PackedFloat32Array = window_values(w["rows"] as Array, senses)
 			if values.is_empty():
 				continue
+			var kind: String = String(w.get("kind", KIND_GESTURE))
+			# (gd4) a state's enter is scored only against state skills (whose learnt
+			# plateau it fits), a gesture only against gesture skills
+			var fit: Array = group.filter(func(t): return String((t as Dictionary).get("kind", KIND_GESTURE)) == kind 				and (kind != KIND_STATE or plateau_fits(w.get("plateau", []) as Array, (t as Dictionary).get("state"))))
 			var best: Dictionary = {}
 			# a window closed by the length cap is not a gesture: not scored, never recognised
-			for sc: Dictionary in ([] if bool(w["capped"]) else skills.match_many(group.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
+			for sc: Dictionary in ([] if bool(w["capped"]) or fit.is_empty() else skills.match_many(fit.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
 				if bool(sc.ok) and (best.is_empty() or float(sc.s) > float(best.s)):
-					for t in group:
+					for t in fit:
 						if String((t as Dictionary).id) == String(sc.id):
 							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
-			out.append({"len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]), "capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(),
+			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]),
+				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []),
 				"channels": channels, "window": values, "best": best})
 	return out

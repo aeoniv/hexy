@@ -1050,7 +1050,10 @@ func title_plan() -> Dictionary:
 	var y: float = centre.y - inner - Style.DISC_MARGIN * u / 2.0
 	if y < float(fs) * 0.7:
 		y = centre.y - inner + float(fs) * 1.2  # no room above the disc: just inside its top
-	return {"text": String(Spine.STATE_FACE_NAMES[f - 2]), "at": Vector2(centre.x, y), "size": fs}
+	# (gd4) Hexy quiet: one plain mark, the word beside the screen's name
+	var q: Variant = (model.get("tick") as Dictionary).get("quiet") if model.get("tick") is Dictionary else null
+	var quiet: bool = q is Dictionary and bool((q as Dictionary).get("on", false))
+	return {"text": String(Spine.STATE_FACE_NAMES[f - 2]) + (" · quiet" if quiet else ""), "at": Vector2(centre.x, y), "size": fs}
 
 
 ## (cl1) What the frame's rings layer draws: nothing, on every state.

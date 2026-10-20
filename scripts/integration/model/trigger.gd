@@ -20,7 +20,10 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## song are act_start of that kind, cast is the cast -- each run as the chip runs it,
 ## and when the chip is not there now (not linked, no clock, no figure) its own why
 ## is said; hi is one line in the chat together (together_chat, opened first when
-## none is open). "Hexy quiet" is not here: the build has no mute or quiet to call.
+## none is open). (gd4) "Hexy quiet" is built (actions.gd quiet_set): the trigger turns
+## it on (by the skill: a state skill's quiet ends with its state), a second trigger
+## turns it off; while quiet, Hexy's line "Hexy is quiet" carries [loud], the asks are
+## held back (not counted: skill_answer {dropped}), a direct fire still runs.
 ## (gd3 fix) check D2: a direct fire's line "Wave → rhythm" carries [undo] for UNDO_MS:
 ## the window is taught as NOT the skill and one confirmation is taken back (under
 ## CONFIRM_NEEDED it asks again), and an act together this phone started that is still
@@ -31,11 +34,15 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## "skill_ask_dropped <name>", "skill_undo <name> action=<a> stopped=<bool>".
 
 const HI: String = "hi"
+const QUIET: String = "quiet"
 ## The order the card's chip cycles through (none after the last).
-const ORDER: Array[String] = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, HI]
+const ORDER: Array[String] = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, HI, QUIET]
 ## The ask's words: "Wave? → start rhythm".
 const ASK_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "start rhythm", Spine.DOOR_SHOT: "shot", Spine.DOOR_SONG: "play song",
-	Spine.ACT_CAST: "cast oracle", HI: "say hi"}
+	Spine.ACT_CAST: "cast oracle", HI: "say hi", QUIET: "go quiet"}
+## (gd4) The quiet line and its chip.
+const QUIET_LINE: String = "Hexy is quiet"
+const LOUD: String = "loud"
 ## The fire's words are the trigger's own key: "Wave → rhythm".
 const YES: String = "yes"
 const NO: String = "no"
@@ -73,6 +80,7 @@ static func guard(m: Object) -> String:
 ## Each tick: the recognitions not handled yet, in order. The first tick only takes
 ## the count (a recognition from before this screen is not replayed).
 static func step(m: Object, now_ms: int) -> void:
+	_quiet_step(m, now_ms)
 	# an [undo] past its time goes
 	var undos: Dictionary = m.get_meta("trigger_undos", {})
 	for id in undos.keys():
@@ -100,6 +108,12 @@ static func _handle(m: Object, e: Dictionary, now_ms: int) -> void:
 	if why != "":
 		m.log_line("%s seen · not acted on: %s" % [String(e.get("name", "")), why])
 		return
+	if quiet_on(m) and not bool(e.get("direct", false)):
+		# (gd4) quiet: the ask is held back and not counted; a direct fire still runs
+		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
+		m.log_line("%s seen · not asked: Hexy is quiet" % String(e.get("name", "")))
+		ProofScript.raw("skill_ask_quiet %s" % String(e.get("name", "")))
+		return
 	if bool(e.get("direct", false)):
 		fire(m, e, "direct", now_ms)
 	else:
@@ -121,19 +135,26 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 		ProofScript.raw("skill_ask_dropped %s" % String(e.get("name", "")))
 		return
 	var id: String = "said:%d" % int(m._drop_serial)
-	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then}
+	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "id": String(e.get("id", ""))}
 	m.set_meta("trigger_asks", asks)
 	ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
 
 
 ## Whether `id` is an open ask's line, or a direct fire's line with its [undo].
 static func owns(m: Object, id: String) -> bool:
-	return (m.get_meta("trigger_asks", {}) as Dictionary).has(id) or (m.get_meta("trigger_undos", {}) as Dictionary).has(id)
+	return (m.get_meta("trigger_asks", {}) as Dictionary).has(id) or (m.get_meta("trigger_undos", {}) as Dictionary).has(id) \
+		or (id != "" and String(m.get_meta("trigger_quiet", "")) == id)
 
 
 ## A chip of an ask touched: the answer taught (skill_answer); yes runs the trigger.
 ## [undo] on a direct fire's line: undo().
 static func answer(m: Object, id: String, label: String, now_ms: int) -> Dictionary:
+	if id != "" and String(m.get_meta("trigger_quiet", "")) == id:
+		if label != LOUD:
+			return {}
+		var r0: Dictionary = m.act(Spine.ACT_QUIET_SET, {"on": false, "via": "loud"})
+		_quiet_closed(m)
+		return r0
 	if (m.get_meta("trigger_undos", {}) as Dictionary).has(id):
 		return undo(m, id, label, now_ms)
 	var asks: Dictionary = m.get_meta("trigger_asks", {})
@@ -172,13 +193,20 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 			var undos: Dictionary = m.get_meta("trigger_undos", {})
 			undos["said:%d" % int(m._drop_serial)] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "until_ms": now_ms + UNDO_MS}
 			m.set_meta("trigger_undos", undos)
-	var ok: bool = run(m, then, now_ms)
+	var ok: bool = run(m, then, now_ms, String(e.get("id", "")), via)
 	ProofScript.raw("skill_fire %s action=%s via=%s ok=%s" % [String(e.get("name", "")), then, via, str(ok).to_lower()])
 	return ok
 
 
 ## One trigger by the road its chip takes; false (and its why said) when it cannot now.
-static func run(m: Object, then: String, now_ms: int) -> bool:
+## (gd4) quiet: on by the skill `by` (via yes / direct), off when Hexy is quiet already.
+static func run(m: Object, then: String, now_ms: int, by: String = "", via: String = "") -> bool:
+	if then == QUIET:
+		var q: Dictionary = m.act(Spine.ACT_QUIET_SET, {"on": false, "via": "again"}) if quiet_on(m) \
+			else m.act(Spine.ACT_QUIET_SET, {"on": true, "via": via if via != "" else "yes", "by": by})
+		if not bool(q.get("ok", false)):
+			m.say(String(q.get("reason", "")), now_ms)
+		return bool(q.get("ok", false))
 	if then == HI:
 		var said_ms: int = int(m.get_meta("trigger_hi_ms", -HI_EVERY_MS - 1))
 		if now_ms - said_ms < HI_EVERY_MS:
@@ -205,6 +233,34 @@ static func run(m: Object, then: String, now_ms: int) -> bool:
 			return false
 	m.say("%s: not now" % then, now_ms)
 	return false
+
+
+## (gd4) Whether Hexy is quiet now (the tick's quiet, actions.gd quiet_view).
+static func quiet_on(m: Object) -> bool:
+	var q: Variant = m.tick.get("quiet")
+	return q is Dictionary and bool((q as Dictionary).get("on", false))
+
+
+## (gd4) Each tick: Hexy turned quiet -> one line "Hexy is quiet" with [loud] (kept as
+## the chat's newest line while it lasts); loud again -> its chip goes.
+static func _quiet_step(m: Object, now_ms: int) -> void:
+	var on: bool = quiet_on(m)
+	var was: bool = bool(m.get_meta("trigger_quiet_on", false))
+	m.set_meta("trigger_quiet_on", on)
+	if on and not was:
+		var serial: int = int(m._drop_serial)
+		m._append_drop({"kind": "line", "text": QUIET_LINE, "buttons": [LOUD]}, now_ms)
+		if int(m._drop_serial) != serial:
+			m.set_meta("trigger_quiet", "said:%d" % int(m._drop_serial))
+	elif was and not on:
+		_quiet_closed(m)
+
+
+static func _quiet_closed(m: Object) -> void:
+	var id: String = String(m.get_meta("trigger_quiet", ""))
+	if id != "":
+		_close_drop(m, id)
+	m.set_meta("trigger_quiet", "")
 
 
 ## An ask's line answered or replaced: its chips go.
