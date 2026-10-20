@@ -55,6 +55,7 @@ func _initialize() -> void:
 	_learn(ring)
 	_test_watch(ring)
 	_test_quiet(ring)
+	_test_fix(ring)
 	_test_coin(ring)
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
@@ -335,6 +336,46 @@ func _test_quiet(ring: Object) -> void:
 	check(_proof("skill_ask_quiet Covered").size() == 1 and _proof("skill_ask ").is_empty(), "quiet: the ask is held back")
 	a._quiet_to(false, "test", "")
 	check(int(_rec("Covered").trigger.seen) <= seen0, "and not counted")
+
+
+## (gd4 fix round) D1: a state enter inside the gestures' cooldown is not lost; D3: the
+## watcher stopping ends the quiet its held state set, and a state still held when the
+## watcher comes back enters again (via=resume).
+func _test_fix(ring: Object) -> void:
+	var a = ring.actions
+	var m = ScreenModel.new()
+	m.ring = ring
+	m.update(ring.tick(_t), _t)
+	_run(ring, 3.0, "open", m)
+	ProofScript.tail.clear()
+	a._watch_quiet_until = _t + 60_000  # a gesture was just seen
+	_run(ring, 3.0, "covered", m)
+	check(_proof("state_enter Covered").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(), "D1: an enter inside the cooldown still enters and fires %s" % str(_proof("")))
+	a._watch_quiet_until = -1
+	# the watcher stops while the state is held: a draft opens
+	ProofScript.tail.clear()
+	check(ring.act("learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}).ok, "a draft opens (the watcher stops)")
+	_run(ring, 1.0, "covered", m)
+	check(_proof("state_exit Covered why=").size() == 1 and _proof("quiet off via=unwatch").size() == 1 and not a.is_quiet() and not _master_muted(),
+		"D3: the watcher stopped: 'state_exit Covered why=..', 'quiet off via=unwatch' %s" % str(_proof("")))
+	ring.act("learn_record_discard", {})
+	ProofScript.tail.clear()
+	_run(ring, 3.5, "covered", m)
+	check(_proof("state_enter Covered via=resume").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(),
+		"D3: back, still covered: the state enters again (via=resume) and goes quiet %s" % str(_proof("")))
+	_run(ring, 2.5, "open", m)
+	check(_proof("state_exit Covered").size() == 1 and _proof("quiet off via=exit").size() == 1 and not a.is_quiet(), "D3: the uncover ends it")
+	# back on an open phone: nothing is entered
+	ring.act("learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"})
+	_run(ring, 1.0, "open", m)
+	ring.act("learn_record_discard", {})
+	ProofScript.tail.clear()
+	_run(ring, 3.0, "open", m)
+	check(_proof("state_enter").is_empty(), "D3: back on an open phone: no state entered")
+	_run(ring, 3.0, "covered", m)
+	check(_proof("state_enter Covered").size() == 1, "D3: and a cover after it enters as before %s" % str(_proof("state_")))
+	_run(ring, 2.5, "open", m)
+	_run(ring, 3.0, "open", m)
 
 
 func _test_coin(ring: Object) -> void:

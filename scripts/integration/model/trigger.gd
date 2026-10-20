@@ -180,7 +180,8 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 	var then: String = String(e.get("then", ""))
 	if via == "direct":
 		var last: int = int(m.get_meta("trigger_fired_ms", -FIRE_COOLDOWN_MS - 1))
-		if now_ms - last < FIRE_COOLDOWN_MS:
+		# (gd4 fix D1) a state's enter has its own edge: no fire cooldown for it
+		if now_ms - last < FIRE_COOLDOWN_MS and String(e.get("edge", "")) != "enter":
 			m.log_line("%s → %s: fired %d ms ago" % [String(e.get("name", "")), then, now_ms - last])
 			return false
 		m.set_meta("trigger_fired_ms", now_ms)

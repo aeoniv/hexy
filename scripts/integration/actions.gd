@@ -849,7 +849,7 @@ func _watch_targets() -> Array:
 		if watch_refusal(rec) == "":
 			out.append({"id": String(rec.id), "name": String(rec.name), "channels": int(rec.get("channels", 0)),
 				"senses": (rec.get("senses", []) as Array).duplicate(), "kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)),
-				"state": rec.get("state")})
+				"state": rec.get("state"), "score": trigger_of(rec).score})
 	return out
 
 
@@ -865,13 +865,17 @@ func _watch_step(now_ms: int) -> void:
 			_state_exits(String(w.get("key", "")))
 			continue
 		var best: Dictionary = w.best
-		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or now_ms < _watch_quiet_until:
+		var enter: bool = String(w.get("edge", "")) == "enter"
+		# (gd4 fix D1) the cooldown is the gestures' (one wave seen once); a state has its
+		# own edges (the gate fires one enter per hold), so an enter is never lost to it
+		if bool(w.get("capped", false)) or best.is_empty() or String(best.verdict) != "recognized" or (not enter and now_ms < _watch_quiet_until):
 			continue
-		_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
-		if String(w.get("edge", "")) == "enter":
+		if not enter:
+			_watch_quiet_until = now_ms + WATCH_COOLDOWN_MS
+		else:
 			# (gd4) a state skill recognised at its enter edge: it holds until the exit
 			_held[String(best.id)] = {"key": String(w.get("key", "")), "name": String(best.name)}
-			ProofScript.raw("state_enter %s" % String(best.name))
+			ProofScript.raw("state_enter %s%s" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else ""])
 		_recognised(best, w)
 
 
@@ -907,7 +911,7 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 		_watch_asks.erase(_watch_asks.keys()[0])
 	_seen.append({"n": _seen_n, "ask": ask, "id": String(rec.id), "name": String(rec.name), "input": input_of(rec),
 		"then": String(t.then), "score": float(best.s), "confirmed": int(t.yes),
-		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S})
+		"direct": int(t.yes) >= CONFIRM_NEEDED and float(best.s) >= DIRECT_S, "edge": String(w.get("edge", "window"))})
 	if _seen.size() > SEEN_KEPT:
 		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
 
@@ -1138,12 +1142,15 @@ func _state_exits(key: String) -> void:
 
 
 ## The watcher stopped (a draft, a practice, an act, off screen): the states it held
-## are no longer watched, said once each ("state_exit <name> why=<why>"). A quiet they
-## set stays until [loud] or a second trigger: nobody saw the state end.
+## are no longer watched, said once each ("state_exit <name> why=<why>"). (gd4 fix D3)
+## A quiet one of them set ends with it ("quiet off via=unwatch"): back on screen the
+## watcher reads the state afresh, and a state still held enters again (via=resume).
 func _unwatch_states(why: String) -> void:
 	for id in _held.keys():
 		ProofScript.raw("state_exit %s why=%s" % [String((_held[id] as Dictionary).name), why])
 		_rows_dirty = true
+		if bool(quiet.on) and String(quiet.by) == String(id):
+			_quiet_to(false, "unwatch", "")
 	_held.clear()
 
 

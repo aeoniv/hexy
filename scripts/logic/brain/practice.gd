@@ -335,6 +335,11 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 		ring.pop_front()
 	if not (g.get("base") is Array) or (g["base"] as Array).size() != x.size():
 		g["base"] = x.duplicate()
+		var seed: Variant = g.get("seed_base")
+		if seed is Array and (seed as Array).size() == x.size():
+			g["base"] = (seed as Array).duplicate()
+			g["seeded_t"] = t
+		g.erase("seed_base")
 	var gate: String = String(g["gate"])
 	if gate == GATE_FULL:
 		return {}
@@ -353,6 +358,7 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 		g["level"] = clampf(d, 0.0, 1.0)
 		ring[ring.size() - 1]["level"] = float(g["level"])
 		if d >= LEVEL_ONSET:
+			g["resume"] = int(g.get("seeded_t", -1)) == t
 			g["t_on"] = t
 			g["t0"] = maxi(0, t - LEVEL_PRE_MS)
 			g["base0"] = (g["base"] as Array).duplicate()
@@ -392,7 +398,7 @@ static func level_row(g: Dictionary, row: Dictionary, senses: Array) -> Dictiona
 			g["gate"] = GATE_HOLDING
 			return {"edge": "enter", "kind": KIND_STATE, "len_ms": t - int(g["t0"]), "rows": rows,
 				"levels": head.map(func(e): return float(e["level"])), "to_t": t, "capped": false,
-				"plateau": plateau2.duplicate(), "base": base0b.duplicate()}
+				"plateau": plateau2.duplicate(), "base": base0b.duplicate(), "resumed": bool(g.get("resume", false))}
 	if t - int(g["t0"]) >= MAX_SPAN_MS:
 		var cut2: Array = _rows_since(ring, t - MAX_SPAN_MS)
 		g["gate"] = GATE_WAITING
@@ -1069,6 +1075,14 @@ func watch(rows: Array, targets: Array) -> Array:
 		var channels: int = channels_of(senses)
 		if not _watch.has(key):
 			_watch[key] = new_gate()
+			# (gd4 fix D3) a fresh watch starts from where a state skill of this sense set
+			# was learnt to start (its learnt baseline): a state already held now is read
+			# as entered (its enter marked resumed), not taken as the baseline
+			for t in group:
+				var st: Variant = (t as Dictionary).get("state")
+				if st is Dictionary and (st as Dictionary).get("base") is Array and ((st as Dictionary).base as Array).size() == channels:
+					(_watch[key] as Dictionary)["seed_base"] = ((st as Dictionary).base as Array).duplicate()
+					break
 		for w in gate_rows(_watch[key] as Dictionary, rows, senses):
 			if String(w.get("edge", "")) == "exit":
 				# (gd4) a state ended on this sense set: the shell ends the states it held
@@ -1081,14 +1095,26 @@ func watch(rows: Array, targets: Array) -> Array:
 			# (gd4) a state's enter is scored only against state skills (whose learnt
 			# plateau it fits), a gesture only against gesture skills
 			var fit: Array = group.filter(func(t): return String((t as Dictionary).get("kind", KIND_GESTURE)) == kind 				and (kind != KIND_STATE or plateau_fits(w.get("plateau", []) as Array, (t as Dictionary).get("state"))))
+			if kind == KIND_STATE and fit.is_empty():
+				# a plateau no state skill was learnt on (a dim room against a learnt
+				# bright baseline): not held, the baseline starts again from it
+				(_watch[key] as Dictionary)["gate"] = GATE_WAITING
+				(_watch[key] as Dictionary)["base"] = (w.get("plateau", []) as Array).duplicate()
 			var best: Dictionary = {}
+			if bool(w.get("resumed", false)):
+				# (gd4 fix D3) held since before the watch began: no change to score, the
+				# learnt plateau decides; the state skill's last score stands
+				for t in fit:
+					best = {"id": String((t as Dictionary).id), "name": String((t as Dictionary).get("name", "")),
+						"s": float((t as Dictionary).get("score", 0.0)) if (t as Dictionary).get("score") != null else 0.0, "verdict": "recognized"}
+					break
 			# a window closed by the length cap is not a gesture: not scored, never recognised
-			for sc: Dictionary in ([] if bool(w["capped"]) or fit.is_empty() else skills.match_many(fit.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
+			for sc: Dictionary in ([] if bool(w["capped"]) or fit.is_empty() or bool(w.get("resumed", false)) else skills.match_many(fit.map(func(t): return String((t as Dictionary).id)), 0, values, channels)):
 				if bool(sc.ok) and (best.is_empty() or float(sc.s) > float(best.s)):
 					for t in fit:
 						if String((t as Dictionary).id) == String(sc.id):
 							best = {"id": String(sc.id), "name": String((t as Dictionary).get("name", "")), "s": float(sc.s), "verdict": String(sc.verdict)}
 			out.append({"edge": String(w.get("edge", "window")), "kind": kind, "key": key, "len_ms": int(w["len_ms"]), "to_t": int(w["to_t"]),
-				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []),
+				"capped": bool(w["capped"]), "rows": w["rows"], "senses": senses.duplicate(), "plateau": w.get("plateau", []), "resumed": bool(w.get("resumed", false)),
 				"channels": channels, "window": values, "best": best})
 	return out
