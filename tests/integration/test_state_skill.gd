@@ -56,6 +56,7 @@ func _initialize() -> void:
 	_test_watch(ring)
 	_test_quiet(ring)
 	_test_fix(ring)
+	_test_cq2(ring)
 	_test_coin(ring)
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
@@ -149,6 +150,12 @@ func _test_level() -> void:
 		"kind: the kind most examples were cut as")
 	check(PracticeScript.plateau_fits([0.15, 1.0], {"plateau": [0.16, 1.0], "base": [0.6, 0.0]}) and not PracticeScript.plateau_fits([0.6, 0.0], {"plateau": [0.16, 1.0], "base": [0.6, 0.0]}),
 		"plateau: covered fits the learnt cover, an open phone does not")
+	var learnt: Dictionary = {"plateau": [0.16, 1.0], "base": [0.5, 0.0], "spread": [0.03, 0.0]}
+	check(not PracticeScript.plateau_fits([0.50, 1.0], learnt), "cq2: near alone in a bright room (x [0.50, 1.00]) is not the learnt cover")
+	check(not PracticeScript.plateau_fits([0.14, 0.0], learnt), "dark alone (near 0) is not the learnt cover either: a single channel is never the state")
+	check(PracticeScript.plateau_fits([0.136, 1.0], learnt) and PracticeScript.plateau_fits([0.26, 1.0], learnt) and not PracticeScript.plateau_fits([0.30, 1.0], learnt),
+		"every channel inside its band: a 25 lx cover fits, the band stops before half way back (%s)" % str(PracticeScript.band_of(learnt)))
+	check(PracticeScript.band_of({"plateau": [0.16, 1.0], "base": [0.5, 0.0], "spread": [0.1, 0.0]})[0] <= 0.17 + 1e-6, "a wide spread widens the band, never past half way to the baseline")
 	check(PracticeScript.channels_of(["light", "near"]) == 2 and PracticeScript.channels_of(["tilt"]) == 3 and PracticeScript.channels_of(["pose"]) == 2 and PracticeScript.is_level(["light", "near"]) and not PracticeScript.is_level(["body"]),
 		"senses: widths and which are cut on their level")
 	var p = PracticeScript.new()
@@ -178,8 +185,10 @@ func _ring() -> Object:
 
 
 func _mode_to(mode: String) -> void:
-	_lux = 3.0 if mode == "covered" else 300.0
-	_near = mode == "covered"
+	# covered: dark and near; finger: a finger by the sensor in a bright room (cq2: near
+	# alone, 1000 lx); dim_cover: a cover where some light leaks (cq2's real cover, 25 lx)
+	_lux = {"covered": 3.0, "finger": 1000.0, "dim_cover": 25.0}.get(mode, 300.0)
+	_near = mode in ["covered", "finger", "dim_cover"]
 
 
 ## `seconds` of rows at 16 Hz, a ring tick each second (and the screen's update when given).
@@ -377,6 +386,31 @@ func _test_fix(ring: Object) -> void:
 	_run(ring, 3.0, "covered", m)
 	check(_proof("state_enter Covered").size() == 1, "D3: and a cover after it enters as before %s" % str(_proof("state_")))
 	_run(ring, 2.5, "open", m)
+	_run(ring, 3.0, "open", m)
+
+
+## (cq2 fix) near alone in a bright room is never the cover; a real cover after it is.
+func _test_cq2(ring: Object) -> void:
+	var a = ring.actions
+	var m = ScreenModel.new()
+	m.ring = ring
+	m.update(ring.tick(_t), _t)
+	_run(ring, 3.0, "open", m)
+	ProofScript.tail.clear()
+	_run(ring, 6.0, "finger", m)
+	check(_proof("state_enter").is_empty() and not a.is_quiet(), "cq2: a finger by the sensor in a bright room (near 1, 1000 lx): no state %s" % str(_proof("watch_window")))
+	_run(ring, 4.0, "dim_cover", m)
+	check(_proof("state_enter Covered").size() == 1 and a.is_quiet(), "cq2: then the real cover (25 lx, near): the state enters and goes quiet %s" % str(_proof("watch_window")))
+	_run(ring, 3.0, "open", m)
+	check(not a.is_quiet(), "and the uncover ends it")
+	# resume: the watcher comes back while near alone reads in a bright room
+	ring.act("learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"})
+	_run(ring, 1.0, "finger", m)
+	ring.act("learn_record_discard", {})
+	ProofScript.tail.clear()
+	_run(ring, 4.0, "finger", m)
+	check(_proof("state_enter").is_empty() and not a.is_quiet(), "cq2: back while near alone reads bright: no via=resume %s" % str(_proof("watch_window")))
+	_run(ring, 3.0, "open", m)
 	_run(ring, 3.0, "open", m)
 
 
