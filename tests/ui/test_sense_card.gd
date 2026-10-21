@@ -75,7 +75,9 @@ func _tick(fb: Object, skills: int) -> Dictionary:
 	for k in range(skills):
 		rows.append({"id": "s-%d" % k, "name": "wave %d" % k, "need": null, "line": null, "steps": 1, "senses": ["body"], "at_ms": 0,
 			"available": true, "why": null, "from_id": "fab-b2" if k == 1 else "", "examples": 3, "input": "motion",
-			"then": "rhythm" if k == 0 else "", "seen": 7 if k == 0 else 0, "confirmed": 3 if k == 0 else 0, "watch": "", "on": true})
+			"then": "rhythm" if k == 0 else "", "seen": 7 if k == 0 else 0, "confirmed": 3 if k == 0 else 0, "watch": "", "on": true,
+			# (gd6) the daily coach (actions.gd _coach_row)
+			"coach": {"words": "day 2/3", "run": 2, "best": 2, "habit": false, "today": false} if k == 0 else ({"words": "habit", "run": 3, "best": 3, "habit": true, "today": true} if k == 1 else null)})
 	tk["skills"] = rows
 	tk["teach_dots"] = [{"name": "wave 0", "done": 4}]
 	tk["habits"] = {"lines": {1: {"run": 2, "habit": false}}, "count": 0}
@@ -262,8 +264,9 @@ func _rules(ph: Array) -> void:
 	var s3: Control = got[2]
 	var c3: Control = s3.cube.sense_card
 	var w3: Array = _words(c3)
-	check(c3.visible and w3.has("1 WHEN") and w3.has("wave 0 · day 2/3") and c3.hits.any(func(h): return h.action.do == "rule_practise" and h.action.name == "wave 0"),
-		"%s: Teach opens the same card, practise and the streak line %s" % [tag, str(w3)])
+	check(c3.visible and w3.has("1 WHEN") and w3.has("day 2/3") and c3.hits.any(func(h): return h.action.do == "rule_practise" and h.action.name == "wave 0"),
+		"%s: Teach opens the same card, practise and the rule's coach line 'day 2/3' under it %s" % [tag, str(w3)])
+	check(not w3.has("wave 0 · day 2/3"), "%s: (gd6) no single streak line: each rule carries its own" % tag)
 	m3.face_tap({"do": "rule_practise", "name": "wave 0"}, 400)
 	check(m3.sense_card_view().is_empty() and (got[0] as Object).calls.any(func(c): return c[0] == "teach_practice_start"), "%s: practise starts Teach's practice, the card closes" % tag)
 	s3.free()

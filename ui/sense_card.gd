@@ -16,7 +16,8 @@ extends "res://ui/face.gd"
 ##   3 THEN    the six actions as chips, one picked (a handle each)
 ##   rule      "cover → go quiet": what saves once 3 tries and an action are in
 ##   rules     this sense's rules: "name → action", [on] / [off] (a handle), [forget]
-##             (Learn) or [practise] (Teach); the streak "day k/3" under them on Teach
+##             (Learn) or [practise] (Teach); (gd6) on Teach one line under each rule,
+##             its daily coach: "day k/3" or "habit" (gold)
 ##   [close]
 ## When the panel does not fit the scene, the tries keep only the last one and the
 ## rules list keeps the rows that fit (the newest first).
@@ -36,6 +37,8 @@ const BUTTON_GAP: float = 10.0
 const CHIP_H: float = 40.0
 const CHIP_GAP: float = 8.0
 const RULE_ROW: float = 48.0
+## (gd6) A rule's row on Teach: its coach line under the two.
+const RULE_ROW_COACH: float = 66.0
 const RADIUS: float = 12.0
 ## Opaque: the cells under it are not handles while it is open, so they are not seen either.
 const PANEL_FILL: Color = Style.GROUND
@@ -92,7 +95,7 @@ func _rule_h() -> float:
 func _rules_h(n: int, teach: bool) -> float:
 	if n == 0:
 		return 0.0
-	return (4.0 + LABEL_ROW + float(n) * RULE_ROW + (ROW if teach else 0.0) + 6.0) * u
+	return (4.0 + LABEL_ROW + float(n) * (RULE_ROW_COACH if teach else RULE_ROW) + 6.0) * u
 
 
 func _close_h() -> float:
@@ -351,13 +354,13 @@ func _rules(v: Dictionary, x0: float, y: float, iw: float, rows: Array, teach: b
 		text(Rect2(mr.position.x, mr.get_center().y - float(sfs0) * 0.7, mr.size.x, float(sfs0) * 1.4), "more %d" % (all.size() - rows.size()), sfs0, Kit.INK, true, 1, Kit.bold())
 		hit(mr, {"do": "rule_page"})
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	var rh: float = RULE_ROW * u
+	var rh: float = (RULE_ROW_COACH if teach else RULE_ROW) * u
 	var face: int = int(v.get("face", 4))
 	for r in rows:
 		var row: Dictionary = r
 		var name: String = String(row.get("name", ""))
 		var then_w: String = String(row.get("then_words", ""))
-		var cy: float = y + rh / 2.0
+		var cy: float = y + RULE_ROW * u / 2.0
 		var on: bool = bool(row.get("on", false))
 		var words: String = "%s → %s" % [name, then_w if then_w != "" else "nothing"]
 		var sub: String = "seen %d× · %d/5" % [int(row.get("seen", 0)), mini(int(row.get("confirmed", 0)), 5)]
@@ -369,7 +372,13 @@ func _rules(v: Dictionary, x0: float, y: float, iw: float, rows: Array, teach: b
 		var lw: float = iw - 2.0 * bw - 2.0 * BUTTON_GAP * u
 		text(Rect2(x0, cy - float(sfs) * 1.25, lw, float(sfs) * 1.4), words, sfs, Kit.INK if on else Kit.MUTED, false, 1, Kit.bold() if on else null)
 		text(Rect2(x0, cy + float(sfs) * 0.05, lw, float(sfs) * 1.4), sub, sfs, Kit.MUTED)
-		var tr: Rect2 = Rect2(x0 + lw + BUTTON_GAP * u, y + (rh - CHIP_H * u) / 2.0, bw, CHIP_H * u)
+		if teach:
+			# (gd6 B) the rule's daily coach, under it: "day k/3", or "habit" in gold
+			var cw: String = String(row.get("coach", ""))
+			if cw == "":
+				cw = "day 0/3"
+			text(Rect2(x0, cy + float(sfs) * 1.35, lw, float(sfs) * 1.4), cw, sfs, FOCUS if bool(row.get("habit", false)) else Kit.INK, false, 1, Kit.bold())
+		var tr: Rect2 = Rect2(x0 + lw + BUTTON_GAP * u, y + (RULE_ROW * u - CHIP_H * u) / 2.0, bw, CHIP_H * u)
 		if bool(row.get("can", true)):
 			box(tr, Color(FOCUS, 0.22) if on else Style.NONE, FOCUS if on else Style.DIM, (Style.STRUT if on else Style.LINE_W) * u, CHIP_H * u / 2.0)
 			text(Rect2(tr.position.x, tr.get_center().y - float(sfs) * 0.7, tr.size.x, float(sfs) * 1.4), "on" if on else "off", sfs, Kit.INK if on else Kit.MUTED, true, 1, Kit.bold() if on else null)
@@ -382,9 +391,6 @@ func _rules(v: Dictionary, x0: float, y: float, iw: float, rows: Array, teach: b
 		text(Rect2(fr.position.x, fr.get_center().y - float(sfs) * 0.7, fr.size.x, float(sfs) * 1.4), word, sfs, Kit.MUTED, true)
 		hit(fr, {"do": "rule_practise" if face == 3 else "rule_forget", "name": name})
 		y += rh
-	if teach:
-		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(v.get("teach", "")), sfs, Kit.INK)
-		y += ROW * u
 	return y + 6.0 * u
 
 

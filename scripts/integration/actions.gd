@@ -141,6 +141,9 @@ const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const BodyLiveScript = preload("res://scripts/integration/body_live.gd")
 const ReadersScript = preload("res://scripts/logic/senses/readers.gd")
+## (gd6) the together coin (two phones, the same skill) and the rules' daily coach
+const TogetherSkillScript = preload("res://scripts/integration/together_skill.gd")
+const CoachScript = preload("res://scripts/logic/journal/coach.gd")
 
 ## The ids of the seam, in the order the screen meets them.
 const IDS: PackedStringArray = Spine.ACT_IDS
@@ -325,6 +328,10 @@ func _init(p_ring: Object) -> void:
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
 	body = BodyLiveScript.new(p_ring.mesh)
+	# (gd6) the together coin: each recognition told to the Hexys linked directly
+	together_skill = TogetherSkillScript.new(p_ring.mesh)
+	together_skill.credit = _together_coin
+	together_skill.wall_ms = func() -> int: return int(wall_ms.call())
 	refresh_habits()
 
 
@@ -355,6 +362,8 @@ func close() -> void:
 		place.disarm()
 	if body != null:
 		body.close()
+	if together_skill != null:
+		together_skill.close()
 	# (gd4) the readers' sources hold this object: let them go (no cycle left at exit)
 	readers.sources = {}
 	readers.present = {}
@@ -754,6 +763,7 @@ func before_sample(now_ms: int) -> void:
 	_wire_readers(now_ms)  # (gd4) every sense the phone has, onto the rows
 	_auto_learn_step()
 	_watch_step(now_ms)  # (gd3) the saved skills watched for, foreground only
+	_coach_settle()  # (gd6) a rule's run ends when a day was missed
 
 
 ## (gd2) The auto capture's examples, one proof line each; the third closes the
@@ -980,6 +990,9 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 		print("hexy skills: %s seen, the count not written" % String(rec.name))
 	_rows_dirty = true
 	ProofScript.raw("skill_seen %s %s score=%.2f confirmed=%d" % [input_of(rec), String(rec.name), float(best.s), int(t.yes)])
+	# (gd6 A) told to the Hexys near: the same skill there within 2 s is a coin for both
+	if together_skill != null:
+		together_skill.seen(String(rec.name), input_of(rec), String(rec.get("kind", PracticeScript.KIND_GESTURE)))
 	if String(t.then) == "":
 		return
 	_seen_n += 1
@@ -993,6 +1006,9 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 		"direct": int(t.yes) >= CONFIRM_NEEDED and (String(best.get("by", "")) == "band" or float(best.s) >= DIRECT_S), "edge": String(w.get("edge", "window"))})
 	if _seen.size() > SEEN_KEPT:
 		_seen = _seen.slice(_seen.size() - SEEN_KEPT)
+	# (gd6 B) a direct fire: a recognition the person no longer has to confirm; the day counts
+	if bool((_seen[-1] as Dictionary).direct) and bool(t.on):
+		coach_day(String(rec.id), "direct")
 
 
 ## The tick's skill_seen: the last recognitions of bound skills, each {n, ask, id,
@@ -1128,6 +1144,8 @@ func _skill_answer(args: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "%s: the answer could not be written, nothing kept" % String(rec.name)}
 	_rows_dirty = true
 	ProofScript.raw("skill_answer %s %s%s" % [String(rec.name), label, " undo" if undo else ""])
+	if yes:
+		coach_day(String(rec.id), "yes")  # (gd6 B) a yes: the rule was done today
 	return {"ok": true, "reason": "%s: %s" % [String(rec.name), label], "name": String(rec.name),
 		"then": String(t.then), "confirmed": int(t.yes), "taught": bool(taught.ok)}
 
@@ -1841,6 +1859,8 @@ func _learned(r: Dictionary) -> Dictionary:
 	# (wire-a end)
 	practice_log.append({"skill_id": String(c.skill), "skill_name": String(c.name), "sensor_confirmed": int(c.steps),
 		"self_reported": false, "elapsed_ms": int(c.to_ms) - int(c.from_ms)})
+	# (gd6 B) a practice scored at or above the pass line (the completion's own gate): the day counts
+	coach_day(String(c.skill), "practise")
 	var out: Dictionary = r.duplicate()
 	out.erase("completion")
 	out["completed"] = committed
@@ -1866,7 +1886,9 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score, "on": bool(trig.on),
 		"watch": watch_refusal(rec),
 		# (gd4) gesture or state, and whether its state holds now
-		"kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)), "held": _held.has(String(rec.id))}
+		"kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)), "held": _held.has(String(rec.id)),
+		# (gd6 B) the daily coach: "day k/3" or "habit"
+		"coach": _coach_row(rec)}
 	# (wire-a end)
 
 
@@ -1966,6 +1988,8 @@ func _valid_feed(act: Dictionary) -> bool:
 				var result: Variant = proof.get("result")
 				return String(proof.get("act", "")) != "" and roster is Array and (roster as Array).size() >= Spine.ROOM_MIN_MEMBERS \
 					and result is Dictionary and not (result as Dictionary).is_empty()
+			if name == TOGETHER_ACT:
+				return _together_feed_valid(act)
 			return _company_feed_valid(act)
 		# (wire-a end)
 	return false # Social confirmations arrive in B6/B10/B11.
@@ -3106,7 +3130,7 @@ func _mint_feed(receipt: Dictionary) -> Dictionary:
 	var got: Dictionary = wallet.mint(receipt, day)
 	if bool(got.get("ok", false)):
 		_wallet_pending.erase(cid)
-		return {"minted": true, "why": "", "balance": wallet.balance(wallet.me)}
+		return {"minted": true, "why": "", "balance": wallet.balance(wallet.me), "id": String(got.get("id", ""))}
 	_wallet_pending[cid] = receipt.duplicate(true)
 	return {"minted": false, "why": String(got.get("reason", "the wallet refused the coin")), "balance": wallet.balance(wallet.me)}
 
@@ -3638,3 +3662,120 @@ func _together_chat_heard(id: String, msg: Dictionary) -> void:
 ## Whether a chat together runs (the screen sends typed lines to it).
 func together_chat_running() -> bool:
 	return _tc_peer != ""
+
+
+# -- (gd6 A) the together coin -------------------------------------------------------
+## together_skill.gd matches this phone's recognitions with a linked Hexy's (the same
+## skill, within 2 s); a match is one sensed act of line 6 (people) on the road a shared
+## rhythm takes: commit (the journal) -> _apply (the brain's feed) -> _mint_feed (the
+## wallet). The wallet's own law stands (tangle.gd mint, D50): one coin per line per local
+## day, so a line-6 coin already earned today (a rhythm, a gathering, an earlier together
+## skill) answers "already fed today (line 6)".
+const TOGETHER_ACT: String = "together skill"
+var together_skill = null
+
+
+func _together_coin(name: String, peer: String, evidence: Dictionary) -> Dictionary:
+	var mine: Dictionary = evidence.get("mine", {})
+	var theirs: Dictionary = evidence.get("theirs", {})
+	var act: Dictionary = {"kind": "sensed", "act": TOGETHER_ACT, "line": 6, "addon": "people", "source": "mesh",
+		"evidence": {"name": name, "peer": peer, "members": 2, "dt_ms": int(evidence.get("dt_ms", 0)),
+			"key": String(evidence.get("key", "")), "mine": String(mine.get("id", "")), "theirs": String(theirs.get("id", ""))},
+		"frame": _act_frame(_now_ms),
+		"completion_id": "together_skill:%s:%s:%s" % [ProofScript.peer8(peer), String(mine.get("id", "")), String(theirs.get("id", ""))]}
+	var done: Dictionary = commit(act, _now_ms)
+	var coin: Variant = done.get("coin")
+	if coin is Dictionary:
+		return coin
+	return {"minted": false, "why": String(done.get("reason", "nothing fed"))}
+
+
+func _together_feed_valid(act: Dictionary) -> bool:
+	if String(act.get("source", "")) != "mesh" or String(act.get("addon", "")) != "people" or not (act.get("evidence") is Dictionary):
+		return false
+	var ev: Dictionary = act.evidence
+	var r: Object = ring()
+	return int(ev.get("members", 0)) >= Spine.ROOM_MIN_MEMBERS and absi(int(ev.get("dt_ms", 99999))) <= TogetherSkillScript.WINDOW_MS \
+		and String(ev.get("name", "")) != "" and r != null and bool(r.mesh.is_linked(String(ev.get("peer", ""))))
+
+
+## The tick's together_notes: [{n, text}] ("together: wave · +1 coin").
+func together_notes() -> Array:
+	return together_skill.notes() if together_skill != null else []
+
+
+# -- (gd6 B) teach = coach the rules into habits -------------------------------------
+## A rule's day counts when it was recognised at least once that local day: a yes to
+## its ask, a direct fire, or a Teach practice at or above the pass line. CoachScript
+## keeps the streak; it is stored on the record (field "coach", skill_store.update) and
+## the local day is the one clock's (Clock.the().local_day(): the phone's date and zone,
+## a test's fake). Proof: "teach_day <name> day=<k> date=<yyyy-mm-dd> via=<yes|direct|practise>",
+## "teach_habit <name>", "teach_reset <name> best=<n>". Chat: "cover · day 2/3",
+## "cover is a habit now", "cover · a day missed, best 2".
+var _coach_notes: Array = []
+var _coach_n: int = 0
+var _coach_day_i: int = -1
+
+
+func coach_day(id: String, via: String) -> void:
+	var rec: Dictionary = skill_store.by_id(id)
+	if rec.is_empty():
+		return
+	var day: Dictionary = Clock.the().local_day()
+	var today: int = int(day.day)
+	var c: Dictionary = CoachScript.of(rec)
+	var got: Dictionary = CoachScript.count(c, today, String(day.date))
+	if not bool(got.counted):
+		return
+	if not skill_store.update(id, {"coach": CoachScript.field(got.coach)}):
+		print("hexy skills: %s's day not written" % String(rec.name))
+		return
+	_rows_dirty = true
+	var name: String = String(rec.name)
+	if bool(got.reset):
+		ProofScript.raw("teach_reset %s best=%d" % [name, int(got.best)])
+	ProofScript.raw("teach_day %s day=%d date=%s via=%s" % [name, int(got.run), String(day.date), via])
+	if bool(got.habit_new):
+		ProofScript.raw("teach_habit %s" % name)
+		_coach_note("%s is a habit now" % name)
+	elif not bool((got.coach as Dictionary).habit):
+		_coach_note("%s · day %d/%d" % [name, int(got.run), CoachScript.HABIT_DAYS])
+
+
+## Once a local day (and at the first tick): a run whose last day is before yesterday ends.
+func _coach_settle() -> void:
+	var today: int = Clock.the().local_day_index()
+	if today == _coach_day_i:
+		return
+	_coach_day_i = today
+	_rows_dirty = true
+	for value: Variant in skill_store.records:
+		var rec: Dictionary = value
+		var c: Dictionary = CoachScript.of(rec)
+		var s: Dictionary = CoachScript.settle(c, today)
+		if not bool(s.reset):
+			continue
+		if skill_store.update(String(rec.id), {"coach": CoachScript.field(s.coach)}):
+			_rows_dirty = true
+			ProofScript.raw("teach_reset %s best=%d" % [String(rec.name), int(c.best)])
+			_coach_note("%s · a day missed, best %d" % [String(rec.name), int(c.best)])
+
+
+func _coach_note(text: String) -> void:
+	_coach_n += 1
+	_coach_notes.append({"n": _coach_n, "text": text})
+	if _coach_notes.size() > 8:
+		_coach_notes = _coach_notes.slice(_coach_notes.size() - 8)
+
+
+## The tick's coach_notes: [{n, text}].
+func coach_notes() -> Array:
+	return _coach_notes.duplicate(true)
+
+
+## A skill row's coach: {words "day k/3" | "habit", run, best, habit}.
+func _coach_row(rec: Dictionary) -> Dictionary:
+	var today: int = Clock.the().local_day_index()
+	var s: Dictionary = CoachScript.settle(CoachScript.of(rec), today).coach
+	return {"words": CoachScript.words(CoachScript.of(rec), today), "run": int(s.run), "best": int(s.best), "habit": bool(s.habit),
+		"today": int(s.last_i) == today}
