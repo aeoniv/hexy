@@ -900,12 +900,71 @@ func pulse_song() -> String:
 	return song_state()
 
 
+# -- (gd5) solo: rhythm and song on this phone alone ----------------------------------------
+## owner on build 690: "rhythm doesn't work either" (no Hexy near: "rhythm: not linked yet").
+## With no Hexy near a rule's rhythm runs SOLO: the same beat the shared rhythm buzzes
+## (the period from this phone's step cadence, once a stride above 120 a minute, else
+## SOLO_PERIOD_MS), the same BUZZ_MS haptic, for RHYTHM_LEN_MS, on the local clock;
+## a song plays this phone's own song through the same player. A solo act is not a
+## session: a Hexy that comes near later is offered acts as before.
+## "hexy proof: rhythm_start members=1 via=solo period_ms=<p>" / "song_start members=1 via=solo".
+const SOLO_PERIOD_MS: int = 1000
+var _solo: Dictionary = {}
+
+
+func solo(kind: String) -> Dictionary:
+	var now: int = int(Clock.now_ms())
+	if kind == ActSessionScript.KIND_RHYTHM:
+		var period: int = SOLO_PERIOD_MS
+		var h: Object = host()
+		var spm: Variant = h.together_cadence() if h != null and h.has_method("together_cadence") else null
+		if (spm is int or spm is float) and is_finite(float(spm)) and float(spm) > 0.0:
+			period = int(roundf(60000.0 / float(spm)))
+			if period < BeatScript.MIN_PERIOD_MS:
+				period = int(roundf(120000.0 / float(spm)))
+			if not BeatScript.valid_period(period):
+				period = SOLO_PERIOD_MS
+		_solo = {"kind": kind, "period": period, "next": now, "until": now + RHYTHM_LEN_MS}
+		Proof.raw("rhythm_start members=1 via=solo period_ms=%d" % period)
+		return {"ok": true, "reason": "rhythm on this phone: %d ms a beat" % period}
+	if kind == ActSessionScript.KIND_SONG:
+		var seam: Dictionary = song_seam()
+		if not bool(seam.get("ready", false)):
+			return _refuse(String(seam.get("why", "no song on this phone")))
+		var held: Variant = _held.get(String(seam.track))
+		if not (held is Dictionary) or not _player().load_track(String(held.name), held.bytes) or not _player().play_from(0.0):
+			return _refuse("this phone cannot play " + String(seam.get("name", "its song")))
+		_solo = {"kind": kind, "until": now + int(seam.get("length_ms", 0))}
+		Proof.raw("song_start members=1 via=solo name=%s" % String(seam.name))
+		return {"ok": true, "reason": "playing %s on this phone" % String(seam.name)}
+	return _refuse("%s needs a Hexy near" % kind)
+
+
+## The solo rhythm's beat, on the local clock: true when it buzzed now.
+func _solo_beat(now: int) -> bool:
+	if String(_solo.get("kind", "")) != ActSessionScript.KIND_RHYTHM:
+		return false
+	if now >= int(_solo.until):
+		_solo = {}
+		Proof.raw("rhythm_end members=1 via=solo")
+		return false
+	if now < int(_solo.next):
+		return false
+	_solo["next"] = now + int(_solo.period)
+	return buzz.is_valid() and bool(buzz.call(BUZZ_MS))
+
+
+func solo_kind() -> String:
+	return String(_solo.get("kind", ""))
+
+
 # -- the tick ---------------------------------------------------------------------------
 
 ## Once per ring tick: the session's beat, the buzz, the end; -> the tick's key
 ## `together`: null while the holder is not built, else {phase, kind, by, count,
 ## go, roster, offer, results, why}, all from the session's own readers.
 func tick(now_ms: int) -> Variant:
+	_solo_beat(int(Clock.now_ms()))
 	if not holds_session():
 		return null
 	_local_ms = now_ms
@@ -993,6 +1052,8 @@ func _beat(now: Variant, cur: Dictionary) -> bool:
 ## The foreground frame checks the room instant between the shell's one-second
 ## ticks. It uses the same beat gate as tick, so a beat can buzz only once.
 func pulse_rhythm() -> bool:
+	if _solo_beat(int(Clock.now_ms())):
+		return true
 	if session == null:
 		return false
 	_air_tick()

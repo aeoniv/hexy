@@ -225,9 +225,9 @@ func _trace(vals: Array, r: Rect2, color: Color) -> void:
 		polyline(pts, color, Style.LINE_W * u)
 
 
-func _label(x0: float, y: float, iw: float, words: String) -> float:
+func _label(x0: float, y: float, iw: float, words: String, color: Color = Kit.MUTED) -> float:
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	text(Rect2(x0, y + (LABEL_ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.MUTED, false, 1, Kit.bold())
+	text(Rect2(x0, y + (LABEL_ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, color, false, 1, Kit.bold())
 	return y + LABEL_ROW * u
 
 
@@ -303,7 +303,8 @@ func _try_row(t: Dictionary, x0: float, y: float, iw: float) -> float:
 # --- 3 THEN ------------------------------------------------------------------------------------
 
 func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
-	y = _label(x0, y + 4.0 * u, iw, "3 THEN")
+	var next: bool = bool(v.get("then_next", false))
+	y = _label(x0, y + 4.0 * u, iw, "3 THEN · pick what it does" if next else "3 THEN", FOCUS if next else Kit.MUTED)
 	var acts: Array = v.get("actions", [])
 	var cols: int = maxi(1, acts.size())
 	var cw: float = (iw - float(cols - 1) * CHIP_GAP * u) / float(cols)
@@ -312,8 +313,9 @@ func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
 		var a: Dictionary = acts[i]
 		var r: Rect2 = Rect2(x0 + float(i % cols) * (cw + CHIP_GAP * u), y + float(i / cols) * (CHIP_H + CHIP_GAP) * u, cw, CHIP_H * u)
 		var picked: bool = bool(a.get("picked", false))
-		box(r, Color(FOCUS, 0.22) if picked else Style.NONE, FOCUS if picked else Style.DIM, (Style.STRUT if picked else Style.LINE_W) * u, CHIP_H * u / 2.0)
-		text(Rect2(r.position.x, r.get_center().y - float(sfs) * 0.7, r.size.x, float(sfs) * 1.4), String(a.get("label", "")), sfs, Kit.INK if picked else Kit.MUTED, true, 1, Kit.bold() if picked else null)
+		# (gd5) after the third try the chips are the next step: amber, bright
+		box(r, Color(FOCUS, 0.22) if picked else (Color(FOCUS, 0.08) if next else Style.NONE), FOCUS if picked or next else Style.DIM, (Style.STRUT if picked or next else Style.LINE_W) * u, CHIP_H * u / 2.0)
+		text(Rect2(r.position.x, r.get_center().y - float(sfs) * 0.7, r.size.x, float(sfs) * 1.4), String(a.get("label", "")), sfs, Kit.INK if picked or next else Kit.MUTED, true, 1, Kit.bold() if picked or next else null)
 		hit(r, {"do": "rule_then", "key": String(a.get("key", ""))})
 	return y + (CHIP_H + 4.0) * u
 

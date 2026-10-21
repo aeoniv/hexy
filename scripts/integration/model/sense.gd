@@ -243,14 +243,40 @@ static func naming(m: Object) -> bool:
 	return bool(m.get_meta("rule_naming", false)) and is_open(m)
 
 
+## (gd5, A22 build 690: the owner typed "quiet" into "Name this change", thinking it picked
+## the action) a tap on the WHEN pill only focuses the chat's entry: no bubble, no card.
+## The next line typed while the card is open is the name (typed()).
 static func name_start(m: Object) -> Dictionary:
 	var c: Dictionary = card(m)
 	if c.is_empty():
 		return {}
 	m.set_meta("rule_naming", true)
-	m.folded.erase(4)
-	m.card_field = when_name(m, String(c.input))
 	return {"focus_field": true}
+
+
+## (gd5) A line the person typed while the card is open: an action word while the tries
+## are in (quiet rhythm shot song cast hi, or "go quiet") picks THEN; else, while naming,
+## the WHEN name. true when the card took it (it is not sent to Hexy).
+static func typed(m: Object, text: String, now_ms: int) -> bool:
+	var c: Dictionary = card(m)
+	if c.is_empty():
+		return false
+	var word: String = text.strip_edges().to_lower().trim_prefix("go ").trim_prefix("start ").trim_prefix("play ").trim_prefix("say ")
+	if word == "sing":
+		word = Spine.DOOR_SONG
+	var d: Dictionary = draft_of(m, String(c.input))
+	var full: bool = not d.is_empty() and String(d.get("state", "")) == "finished" and bool(d.get("explicit", false))
+	if ACTIONS.has(word) and (full or not naming(m)):
+		m.set_meta("rule_naming", false)
+		c["then"] = word
+		m.set_meta("sense_card", c)
+		step(m, now_ms)
+		return true
+	if naming(m):
+		name_done(m, text)
+		step(m, now_ms)
+		return true
+	return false
 
 
 static func name_done(m: Object, text: String) -> void:
@@ -275,12 +301,15 @@ static func next_page(m: Object) -> void:
 
 
 ## (gd5) THEN: the action picked (a second tap on it unpicks it).
-static func pick_then(m: Object, key: String) -> void:
+static func pick_then(m: Object, key: String, now_ms: int = 0) -> void:
 	var c: Dictionary = card(m)
 	if c.is_empty() or not Trigger.ORDER.has(key):
 		return
 	c["then"] = "" if String(c.get("then", "")) == key else key
 	m.set_meta("sense_card", c)
+	# (gd5) an action that needs another phone, picked with none near: said once, on the tap
+	if String(c.then) != "" and Trigger.NEEDS_PEER.has(key) and not Trigger.peer_near(m):
+		m.say("%s needs a Hexy near: no Hexy near now" % key, now_ms)
 
 
 static func learns(input: String) -> bool:
@@ -695,7 +724,9 @@ static func view(m: Object) -> Dictionary:
 		"actions": actions, "then": then,
 		"rule": {"when": name, "then": then, "then_words": String(Trigger.ASK_WORDS.get(then, "")), "ready": ok_n >= needed and then != "",
 			"saving": m.saving != "" and not (m.get_meta("rule_pending", {}) as Dictionary).is_empty()},
-		"rules": rules, "page": int(c.get("page", 0)), "skills": rows, "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
+		"rules": rules, "page": int(c.get("page", 0)), "skills": rows,
+		# (gd5) the next step after the tries: THEN, marked on the card
+		"then_next": ok_n >= needed and then == "", "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
 		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else ""}
 
 

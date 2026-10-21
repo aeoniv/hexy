@@ -52,6 +52,19 @@ const HI_EVERY_MS: int = 60000
 const CONFIRM_NEEDED: int = 5
 const FIRE_COOLDOWN_MS: int = 5000
 const BUZZ_MS: int = 60
+## (gd5, A22 build 690: "rhythm: not linked yet", "rhythm doesn't work either") the actions
+## with a form on this phone alone: with no Hexy near they run solo (together.gd solo).
+const SOLO: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]
+## The actions that need another phone: with no Hexy near they are not asked nor fired.
+const NEEDS_PEER: PackedStringArray = [HI, Spine.DOOR_SHOT]
+
+
+## (gd5) A Hexy linked directly near now.
+static func peer_near(m: Object) -> bool:
+	for p in m._list("peers"):
+		if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
+			return true
+	return false
 
 
 ## The trigger after `then` in ORDER ("" = none; after none, the first).
@@ -107,6 +120,12 @@ static func _handle(m: Object, e: Dictionary, now_ms: int) -> void:
 	var why: String = guard(m)
 	if why != "":
 		m.log_line("%s seen · not acted on: %s" % [String(e.get("name", "")), why])
+		return
+	if NEEDS_PEER.has(String(e.get("then", ""))) and not peer_near(m):
+		# (gd5) an action that needs another phone, none near: not asked, not fired, not counted
+		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
+		m.log_line("%s seen · not asked: no Hexy near for %s" % [String(e.get("name", "")), String(e.get("then", ""))])
+		ProofScript.raw("skill_ask_alone %s action=%s" % [String(e.get("name", "")), String(e.get("then", ""))])
 		return
 	if quiet_on(m) and not bool(e.get("direct", false)):
 		# (gd4) quiet: the ask is held back and not counted; a direct fire still runs
@@ -168,11 +187,24 @@ static func answer(m: Object, id: String, label: String, now_ms: int) -> Diction
 	if not bool(r.get("ok", false)):
 		m.say(String(r.get("reason", "")), now_ms)
 		return r
-	if label == YES:
+	if label == YES and _state_ended(m, String(a.name)):
+		# (gd5, A22 build 690: a yes after the cover ended said "stays loud", ok=false) the yes
+		# counts (skill_answer yes above); nothing runs for a state that is over
+		ProofScript.raw("skill_confirm_late %s action=%s" % [String(a.name), String(a.then)])
+		m.say("ok, next %s → %s" % [String(a.name), String(ASK_WORDS.get(String(a.then), String(a.then)))], now_ms)
+	elif label == YES:
 		fire(m, a, "yes", now_ms)
 	else:
 		m.say("Not %s · Hexy learns from it" % String(a.name), now_ms)
 	return r
+
+
+## (gd5) A state skill whose state is over now (its row not held).
+static func _state_ended(m: Object, name: String) -> bool:
+	for r in m._list("skills"):
+		if r is Dictionary and String(r.get("name", "")) == name:
+			return String(r.get("kind", "")) == "state" and r.get("held") != true
+	return false
 
 
 ## The trigger runs; direct: the buzz and "Wave → rhythm" first.
@@ -202,6 +234,15 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 ## One trigger by the road its chip takes; false (and its why said) when it cannot now.
 ## (gd4) quiet: on by the skill `by` (via yes / direct), off when Hexy is quiet already.
 static func run(m: Object, then: String, now_ms: int, by: String = "", via: String = "") -> bool:
+	# (gd5) no Hexy near: rhythm and song run on this phone alone
+	if SOLO.has(then) and not peer_near(m):
+		var solo: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": then, "args": {"solo": true}})
+		if not bool(solo.get("ok", false)):
+			m.say(String(solo.get("reason", "")), now_ms)
+		return bool(solo.get("ok", false))
+	if NEEDS_PEER.has(then) and not peer_near(m):
+		m.say("%s: no Hexy near" % then, now_ms)
+		return false
 	if then == QUIET:
 		var q: Dictionary = m.act(Spine.ACT_QUIET_SET, {"on": false, "via": "again"}) if quiet_on(m) \
 			else m.act(Spine.ACT_QUIET_SET, {"on": true, "via": via if via != "" else "yes", "by": by})
