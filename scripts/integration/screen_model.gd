@@ -1510,6 +1510,16 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
 	if not open_asks.is_empty():
 		bubbles = bubbles.filter(func(b): return not open_asks.has(b)) + open_asks
+	if (state == 3 or state == 4) and Sense.is_open(self):
+		# (gd5, A22: the open card touched the chat's lines) while the sense card is open the
+		# room keeps only what belongs to it: the guide line, the naming card, a rule's ask.
+		# The other lines and their chips (permission, downloads) come back when it closes.
+		var kept: Array = []
+		for b: Dictionary in bubbles:
+			var bid: String = String(b.id)
+			if bid.begins_with("guide:") or bid.begins_with("card:4:name") or Trigger.owns(self, bid):
+				kept.append(b)
+		bubbles = kept
 	var learn_card: Dictionary = card_view() if state == 4 else {}
 	var learn_field_active: bool = state == 4 and bool(learn_card.get("visible", false)) \
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))

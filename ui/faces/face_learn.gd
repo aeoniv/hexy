@@ -114,8 +114,13 @@ func _sense_words(at: Vector2, s: float, name: String, value: String, lit: bool)
 	var w: float = s * 1.45
 	text(Rect2(at + Vector2(-w / 2.0, -s * 0.5 - float(fs) * 0.7), Vector2(w, float(fs) * 1.4)), name, fs, Kit.INK if lit else Kit.MUTED, true, 1)
 	if value != "":
-		w = s * 1.8  # the hexagon is wider at its middle
-		text(Rect2(at + Vector2(-w / 2.0, -s * 0.08 - float(fs) * 0.7), Vector2(w, float(fs) * 1.4)), value, fs, Kit.INK, true, 1, Kit.bold())
+		w = s * 1.6  # the hexagon is wider at its middle (1.9 s), a margin kept
+		# (gd5) the number fits its hexagon whole: the size steps down until it does (never cut)
+		var vfs: int = fs
+		var floor_fs: int = maxi(6, int(float(fs) * 0.6))
+		while vfs > floor_fs and Kit.width_of(value, vfs, Kit.bold()) > w:
+			vfs -= 1
+		text(Rect2(at + Vector2(-w / 2.0, -s * 0.08 - float(vfs) * 0.7), Vector2(w, float(vfs) * 1.4)), value, vfs, Kit.INK, true, 1, Kit.bold())
 
 
 var _rules_told: String = "-"

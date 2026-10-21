@@ -70,6 +70,35 @@ func _heads(f: Control) -> Array:
 	return f.items.filter(func(it): return it.type == "polyline" and it.color == f.RIM and (it.pts as PackedVector2Array).size() == 3)
 
 
+## (gd5, owner: "0 steps/…" was cut) every one of the 14 cells, each with a long reading:
+## its name and its number drawn whole, inside its hexagon's width at that height.
+func _fit_all(f: Control, m: Object, fb: Object, width: int) -> void:
+	var tk: Dictionary = _tick(fb, [])
+	var rd: Callable = func(t: String) -> Dictionary: return {"ok": true, "live": true, "text": t, "short": t, "level": 0.5}
+	tk["readers"] = {"light": rd.call("12000 lx"), "near": rd.call("10 cm"), "tilt": rd.call("178°"), "steps": rd.call("120/min"),
+		"baro": rd.call("1013.2 hPa"), "loc": rd.call("12500 m"), "pose": rd.call("100 %"), "peer": rd.call("12 near"), "clock": rd.call("23:59")}
+	tk["sense_now"] = {"accel_ms2": 19.6, "gyro_rad_s": 0.2, "sound": 1.0}
+	m.update(tk, 500)
+	f.show_view(m.face_view(4), 1.0 if f.u <= 0.0 else f.u)
+	var texts: Array = f.items.filter(func(it): return it.type == "text")
+	var cut: Array = texts.filter(func(it): return String(it.text).ends_with("…")).map(func(it): return String(it.text))
+	check(cut.is_empty() and texts.size() >= 23, "04 at %d: all 14 cells, name and number whole (%d texts, cut %s)" % [width, texts.size(), str(cut)])
+	var s: float = f.cell_side
+	var c0: Vector2 = f.size / 2.0
+	var out: Array = []
+	for c in HexGrid.cells(2, s):
+		if int(c.ring) == 0:
+			continue
+		var at: Vector2 = c0 + Vector2(c.at)
+		for it in texts:
+			var r: Rect2 = it.rect
+			if absf(r.get_center().x - at.x) < s * 0.5 and absf(r.get_center().y - at.y) < s * 0.8:
+				var half: float = s - absf(r.get_center().y - at.y) / sqrt(3.0)
+				if r.size.x > 2.0 * half + 1.0:
+					out.append(String(it.text))
+	check(out.is_empty(), "04 at %d: every word inside its hexagon's width %s" % [width, str(out)])
+
+
 func cycle(f: Control, unit: float, width: int) -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = Model.new()
@@ -85,6 +114,7 @@ func cycle(f: Control, unit: float, width: int) -> void:
 	check(not words.any(func(w): return DOORS.has(w)), "04 at %d: no door on Learn (only senses) %s" % [width, str(words)])
 	check(words.has("near") and words.has("steps") and words.has("motion") and words.has("camera") and words.has("1.8 m/s²") and not words.any(func(w): return String(w).ends_with("…")), "04 at %d: near and steps their own cells; motion shows its number %s" % [width, str(words)])
 	check(_arrows(f).is_empty() and _heads(f).is_empty(), "04 at %d: no rule on, no arrow" % width)
+	_fit_all(f, m, fb, width)
 	var cells: Array = f.hits.filter(func(h): return h.action.do == "sense")
 	var names: Dictionary = {}
 	for h in cells:

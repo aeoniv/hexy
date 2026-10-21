@@ -144,6 +144,13 @@ func _fit(ph: Array, skills: int) -> void:
 	var small: Array = _small(s, card, ph)
 	check(small.is_empty(), "%s: every card handle is a 48 dp touch %s" % [tag, str(small)])
 	check(card._told == "motion ready", "%s: 'hexy drawn: card motion ready' (%s)" % [tag, card._told])
+	# (gd5, A22: the card touched the chat's lines) while the card is open the room keeps only
+	# the guide line; nothing of the chat overlaps the panel
+	var room: Control = s.chat.room
+	var panel_g: Rect2 = Rect2(card.get_global_rect().position + pr.position, pr.size)
+	var hit_room: Array = room.bubbles().filter(func(b): return Rect2(room.get_global_rect().position + (b.rect as Rect2).position, (b.rect as Rect2).size).grow(4.0).intersects(panel_g))
+	check(room.bubbles().all(func(b): return String(b.id).begins_with("guide:")) and hit_room.is_empty(),
+		"%s: card open: only the guide line in the room, none over the panel %s" % [tag, str(room.bubbles().map(func(b): return b.id))])
 	# taps: on the panel the card's own handle; outside, the card closes
 	var try_hit: Array = card.hits.filter(func(h): return h.action.do == "rule_try")
 	check(cube.handle_key_at((try_hit[0].rect as Rect2).get_center()) == ["card", {"do": "rule_try"}], "%s: a press on Do it now is the card's handle" % tag)
