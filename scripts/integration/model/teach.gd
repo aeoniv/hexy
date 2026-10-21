@@ -134,7 +134,7 @@ static func guide(m: Object) -> Dictionary:
 		if rows.is_empty():
 			out.text = "%s has no skill yet · teach it one on Learn" % String(card.input).capitalize()
 		else:
-			out.text = "Tap do to practise %s" % String(rows[int(card.pick)].name)
+			out.text = "Tap practise to practise %s" % String(rows[int(card.pick)].name)
 		return out
 	if cells.is_empty():
 		out.text = "Nothing to practise yet. Learn a movement first, or take one from a Hexy near."

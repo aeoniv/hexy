@@ -227,7 +227,11 @@ func _test_card(ring: Object) -> void:
 	check(rows.size() == 1 and rows[0].name == "Motion 1" and rows[0].from == "" and int(rows[0].examples) == 3 and int(rows[0].well) == 0,
 		"SKILLS: the real saved skill, mine, seen 3, how well 0 (%s)" % str(rows))
 	check(v.status == "live" and String(v.value).ends_with("m/s²") and v.focus == "new", "the header: live, the value in m/s², Learn opens on NEW SKILL (%s, %s)" % [v.status, v.value])
-	check(ring.tick(_t).learn != null and ring.tick(_t).learn.auto == true, "the card on NEW SKILL started catching")
+	# (gd5) nothing starts by itself: Do it now starts the draft (explicit) and arms a try
+	check(ring.tick(_t).learn == null, "the card opens catching nothing (explicit control)")
+	m.face_tap({"do": "rule_try"}, _t + 5)
+	var lt: Variant = ring.tick(_t).learn
+	check(lt is Dictionary and lt.auto == true and lt.explicit == true and lt.armed == true, "Do it now: the draft starts and one try is armed (%s)" % str(lt))
 	m.face_tap({"do": "sense_close"}, _t + 10)
 	check(ring.tick(_t).learn == null and m.sense_card_view().is_empty(), "closing the card drops the catching")
 	# Teach: the same card, opened on TEACH; do = Teach's practice of that skill
@@ -238,9 +242,9 @@ func _test_card(ring: Object) -> void:
 	m.face_tap({"do": "sense", "sense": "motion"}, _t + 20)
 	v = m.sense_card_view()
 	check(v.focus == "teach" and ring.tick(_t).learn == null, "Teach opens the card on TEACH, catching nothing")
-	m.face_tap({"do": "sense_do", "i": 0}, _t + 30)
+	m.face_tap({"do": "rule_practise", "name": "Motion 1"}, _t + 30)
 	var p: Variant = ring.tick(_t).teach
-	check(p is Dictionary and p.skill == "Motion 1" and m.sense_card_view().is_empty(), "do: Teach practises that skill, the card closes")
+	check(p is Dictionary and p.skill == "Motion 1" and m.sense_card_view().is_empty(), "practise: Teach practises that skill, the card closes")
 	ring.act("teach_practice_skip")
 
 

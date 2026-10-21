@@ -65,10 +65,10 @@ func _test_absent() -> void:
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
 	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
-	check(cells.size() == 19 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
-		"absent 04 (sh1): the 19-cell honeycomb; absent sentence stays in model")
+	check(cells.size() == 15 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
+		"absent 04 (gd5): the senses' honeycomb, 1 + 6 + 8 cells (no door); absent sentence stays in model (%d)" % cells.size())
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("sense") == 13, "absent 04 (gd2): each of the twelve sense cells and the centre opens a sense card (where allow is) %d" % acts.count("sense"))
+	check(acts.count("sense") == 15, "absent 04 (gd5): each of the fourteen sense cells and the centre opens a sense card %d" % acts.count("sense"))
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -186,8 +186,8 @@ func _chat(m: Object, t: int) -> Dictionary:
 
 
 ## (gd2) No record button: the line is one sentence matching the sense card, with no
-## chip; a cell opens its card and NEW SKILL catches the examples by itself; three
-## caught, Hexy proposes a name, the name card is the line (Save / Discard).
+## chip. (gd5) Nothing is caught by itself: Do it now arms each try; the line says the
+## next physical action, why a try was not caught, and what is left (an action).
 func _test_guide() -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = ScreenModel.new()
@@ -196,73 +196,73 @@ func _test_guide() -> void:
 	_at(m, 4)
 	_feed(m, fb, 2000)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "idle" and g.text == "Tap a sense to teach Hexy something" and _labels(g).is_empty(),
+	check(g.phase == "idle" and g.text == "Tap a sense: show Hexy a change, pick what it does" and _labels(g).is_empty(),
 		"guide idle: '%s' %s" % [g.text, str(_labels(g))])
 	var c: Dictionary = _chat(m, 2000)
 	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).is_empty(),
 		"guide idle: Hexy's last bubble is the line, no chip")
 	check(not c.labels.has("learn"), "guide on 04: the chat's own 'learn' offer is not a second record chip %s" % str(c.labels))
 	m.face_tap({"do": "sense", "sense": "motion"}, 2010)
-	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}], "a tap on motion opens its card and NEW SKILL starts catching")
+	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "a tap on motion opens its card; nothing starts by itself")
+	g = m.guide_view()
+	check(g.phase == "ready" and g.text == "Press Do it now, then the movement" and _labels(g).is_empty(), "guide ready: '%s' %s" % [g.text, str(_labels(g))])
+	m.face_tap({"do": "rule_try"}, 2050)
+	check(fb.calls.slice(-2) == [["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion", "explicit": true}], ["learn_try", {}]], "Do it now: the draft (explicit) and one try %s" % str(fb.calls.slice(-2)))
 	_feed(m, fb, 2100)
 	g = m.guide_view()
-	check(g.phase == "catching" and g.text == "Do the movement once · Hexy catches it by itself" and _labels(g).is_empty(),
-		"guide catching: '%s' %s" % [g.text, str(_labels(g))])
-	fb.catch_example(1400)
+	check(g.phase == "armed" and g.text == "The movement now · 6 s", "guide armed: '%s'" % g.text)
+	fb.end_try(true, 0.1, 9.0, "m/s2")
 	_feed(m, fb, 3000)
-	check(m.guide_view().text == "Good · do it twice more", "guide after one example: '%s'" % m.guide_view().text)
-	fb.catch_example(1100)
-	_feed(m, fb, 4000)
-	check(m.guide_view().text == "Good · do it once more", "guide after two examples: '%s'" % m.guide_view().text)
-	_feed(m, fb, 4100)
-	check(fb.calls.filter(func(x): return x[0] == "learn_record_start").size() == 1, "catching starts once, not per tick")
-	fb.catch_example(1200)
+	check(m.guide_view().text == "Good · 1 of 3 · press Do it now again", "guide after one try: '%s'" % m.guide_view().text)
+	m.face_tap({"do": "rule_try"}, 3050)
+	fb.end_try(false, 0.1, 0.2, "m/s2", "no change seen")
+	_feed(m, fb, 3500)
+	check(m.guide_view().text == "Not caught: no change seen · press Do it now again", "guide after a try not caught: '%s'" % m.guide_view().text)
+	check(fb.calls.filter(func(x): return x[0] == "learn_record_start").size() == 1, "the draft starts once, not per try")
+	for k in range(2):
+		m.face_tap({"do": "rule_try"}, 4000 + k)
+		fb.end_try(true, 0.1, 9.0, "m/s2")
 	_feed(m, fb, 5000)
 	g = m.guide_view()
-	check(g.phase == "captured" and g.text == "Motion 1? · name it, or type another name" and _labels(g) == ["save", "discard"],
-		"guide captured: '%s' %s" % [g.text, str(_labels(g))])
+	check(g.phase == "full" and g.text == "3 tries in · pick what wave 2 does" and _labels(g).is_empty(), "guide full: '%s' %s" % [g.text, str(_labels(g))])
 	c = _chat(m, 5000)
-	var card: Array = c.bubbles.filter(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Save"))
-	check(c.guide.is_empty() and card.size() == 1 and String(card[0].text) == g.text and c.labels.count("save") == 1,
-		"guide captured: the name card is the line (its Save / Discard the chips), no second line")
+	check(not c.bubbles.any(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Save")), "no chat name card for the rule builder")
 	var calls: int = fb.calls.size()
 	m.chip_pressed("guide|nothing", 5050)
 	check(fb.calls.size() == calls and m.logged.has("nothing: not now"), "a chip not in the guide now does nothing (its 'not now' on the log road)")
-	m.face_tap({"do": "sense_name"}, 5100)
-	check(fb.calls[-1] == ["learn_record_save", {"name": "Motion 1"}] and String(m.chat_line(5100)["text"]) == "Hexy · I learned Motion 1.",
-		"name it -> learn_record_save; Hexy says 'I learned Motion 1.'")
-	_feed(m, fb, 5200)
-	check(fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}] and m.guide_view().phase == "catching",
-		"saved, the card still open on NEW SKILL: Hexy catches the next")
-	# A refused Save: the backend's reason on the line, save again or discard.
-	for k in range(3):
-		fb.catch_example(1000)
-	_feed(m, fb, 5300)
-	fb.refuse["learn_record_save"] = "no brain pack: ffbrain-flywire-v1 is not on this device"
-	m.face_tap({"do": "sense_name"}, 5400)
+	# A refused Save: the backend's reason on the line; the name kept as failed until renamed
+	fb.refuse["learn_record_save"] = "wave 2 is already a skill"
+	m.face_tap({"do": "rule_then", "key": "rhythm"}, 5100)
+	_feed(m, fb, 5150)
 	g = m.guide_view()
-	check(g.phase == "failed" and g.text == "Not saved: no brain pack: ffbrain-flywire-v1 is not on this device" and _labels(g) == ["save", "discard"],
-		"guide failed: '%s' %s" % [g.text, str(_labels(g))])
-	check(String(m.sense_card_view().new.phase) == "failed", "the card's NEW SKILL says it was not saved")
-	m.face_tap({"do": "sense_discard"}, 5500)
-	check(fb.calls[-2][0] == "learn_record_discard" and fb.calls[-1][0] == "learn_record_start", "discard drops the set; Hexy catches again")
+	check(g.phase == "failed" and g.text == "Not saved: wave 2 is already a skill · tap the name to rename it", "guide failed: '%s'" % g.text)
+	var saves: int = fb.calls.filter(func(x): return x[0] == "learn_record_save").size()
+	_feed(m, fb, 5200)
+	check(fb.calls.filter(func(x): return x[0] == "learn_record_save").size() == saves, "a refused name is not tried again each tick")
+	fb.refuse.erase("learn_record_save")
+	m.face_tap({"do": "rule_name"}, 5300)
+	m.card_field = "shake"
+	m.card_accept(5310)
+	check(fb.calls.filter(func(x): return x[0] in ["learn_record_save", "skill_bind"]).slice(-2) == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "rhythm"}]]
+		and String(m.chat_line(5310)["text"]) == "Hexy · I learned shake.", "renamed: saved and bound; Hexy says 'I learned shake.'")
 	m.face_tap({"do": "sense_close"}, 5600)
-	check(fb.calls[-1][0] == "learn_record_discard" and m.sense_card_view().is_empty() and m.guide_view().phase == "idle",
-		"tap outside: the card closes, the catching is dropped, the line is idle again")
+	check(m.sense_card_view().is_empty() and m.guide_view().phase == "idle", "tap outside: the card closes, the line is idle again")
 	# A sense that cannot learn yet says so, plainly.
 	# (gd4) the camera cell is read as the pose (the body cell): it says why
+	calls = fb.calls.size()
 	m.face_tap({"do": "sense", "sense": "camera"}, 5700)
 	g = m.guide_view()
-	var nv: Dictionary = m.sense_card_view().new
-	check(g.phase == "cannot" and g.text == "Camera: the camera is read as your pose: the body cell" and fb.calls[-1][0] == "learn_record_discard",
-		"camera: '%s' / '%s', nothing started" % [g.text, nv.text])
+	var sh: Dictionary = m.sense_card_view().show
+	check(g.phase == "cannot" and g.text == "Camera: the camera is read as your pose: the body cell" and fb.calls.size() == calls,
+		"camera: '%s' / '%s', nothing started" % [g.text, sh.text])
 	m.face_tap({"do": "sense_close"}, 5750)
 	# (gd4) the light cell learns once its reader reads; with no reader in the tick it says so
 	m.face_tap({"do": "sense", "sense": "light"}, 5760)
 	g = m.guide_view()
-	nv = m.sense_card_view().new
-	check(String(nv.text) == "no reader for light yet" and fb.calls[-1][0] == "learn_record_discard",
-		"light with no reader: '%s' / '%s', nothing started" % [g.text, nv.text])
+	sh = m.sense_card_view().show
+	m.face_tap({"do": "rule_try"}, 5770)
+	check(String(sh.text) == "no reader for light yet" and not fb.calls.slice(calls).any(func(x): return x[0] == "learn_record_start"),
+		"light with no reader: '%s' / '%s', nothing started" % [g.text, sh.text])
 	m.face_tap({"do": "sense_close"}, 5800)
 	# A recording started the old way (from the chat) keeps its pause / finish chips.
 	fb.act("learn_record_start", {"senses": ["body"]})
@@ -287,7 +287,7 @@ func _test_guide_allow() -> void:
 	m.face_tap({"do": "sense", "sense": "motion"}, 5)
 	var g: Dictionary = m.guide_view()
 	var v: Dictionary = m.sense_card_view()
-	check(g.phase == "allow" and g.text == "Hexy cannot feel motion yet · tap allow on the card" and _labels(g).is_empty() and v.status == "allow" and String(v.new.phase) == "allow",
+	check(g.phase == "allow" and g.text == "Hexy cannot feel motion yet · tap allow on the card" and _labels(g).is_empty() and v.status == "allow" and String(v.show.phase) == "allow",
 		"guide allow: '%s' %s, card %s" % [g.text, str(_labels(g)), str(v.get("status"))])
 	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "nothing is caught before motion is allowed")
 	m.face_tap({"do": "sense_allow"}, 10)
@@ -314,14 +314,13 @@ func _test_guide_screen() -> void:
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("learn sense_section_new") and handles.has("learn sense_section_skills") and not handles.has("learn sense_mic"),
+	check(handles.has("learn rule_try") and handles.has("learn rule_name") and handles.has("learn rule_then_quiet") and not handles.has("learn sense_mic"),
 		"screen card: the card's handles, the cells under it none %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
-	for k in range(3):
-		fb.catch_example(1000)
+	m.face_tap({"do": "rule_try"}, 1250)
 	_feed(m, fb, 1300)
 	s.call("refresh", 1300)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("learn sense_name") and handles.has("learn sense_discard"), "screen caught: name it and discard are handles %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
+	check(not handles.has("learn rule_try") and handles.has("learn rule_name"), "screen armed: no second Do it now while the try is open %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
 	var card: Control = s.cube.get("sense_card")
 	var pr: Rect2 = card.get("panel")
 	var size_ok: bool = pr.size.x <= s.size.x and pr.position.y >= 0.0 and pr.end.y <= s.cube.size.y

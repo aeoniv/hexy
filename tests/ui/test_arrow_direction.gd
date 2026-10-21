@@ -23,9 +23,16 @@ func _run() -> void:
 	for sz: Vector2 in [Vector2(412, 840), Vector2(360, 740), Vector2(1080, 2408), Vector2(904, 2316)]:
 		var L: Dictionary = Screen.layout_rects(sz, Rect2(), 1.0, false, false, 0.0)
 		discs.append([sz, Style.disc_radius((L.scene as Rect2).size, float(L.u)), float(L.u)])
-	for grants: Dictionary in [{}, {"body": true}]:
+	# (gd5) Learn draws an arrow only for a rule on: none on a plain model, three for these two rules
+	var rules: Array = [{"id": "s-1", "name": "wave", "steps": 1, "senses": ["body"], "examples": 3, "input": "motion", "then": "rhythm", "on": true, "watch": ""},
+		{"id": "s-2", "name": "cover", "steps": 1, "senses": ["light", "near"], "examples": 3, "input": "light", "then": "quiet", "on": true, "watch": ""}]
+	for grants: Dictionary in [{}, {"body": true}, {"body": true, "rules": true}]:
 		var m = Model.new()
-		m.update({"grants": grants}, 0)
+		var tk: Dictionary = {"grants": grants}
+		if grants.has("rules"):
+			tk["skills"] = rules
+		m.update(tk, 0)
+		var learn_n: int = 3 if grants.has("rules") else 0
 		for d: Array in discs:
 			for pair: Array in [[TeachFace, 3, true], [LearnFace, 4, false]]:
 				var f: Control = (pair[0] as Script).new()
@@ -44,7 +51,8 @@ func _run() -> void:
 					if (bool(pair[2]) and not toward) or (not bool(pair[2]) and not away):
 						bad += 1
 				var tag: String = "%s %s grants %s" % [str(d[0]), "Teach" if bool(pair[2]) else "Learn", str(grants.keys())]
-				check(shafts.size() == 24 and heads.size() == 24 and bad == 0, "%s: all %d arrows point %s (%d wrong)" % [tag, shafts.size(), "inward" if bool(pair[2]) else "outward", bad])
+				var want: int = 24 if bool(pair[2]) else learn_n
+				check(shafts.size() == want and heads.size() == want and bad == 0, "%s: all %d arrows point %s (%d wrong)" % [tag, shafts.size(), "inward" if bool(pair[2]) else "outward", bad])
 				f.free()
 	quit(1 if failed else 0)
 

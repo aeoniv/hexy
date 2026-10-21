@@ -1492,6 +1492,10 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	for o: Dictionary in _offers:
 		if asking:
 			break
+		# (gd5, owner on build 687: rhythm and shot are unrelated to Learn) on 04 the acts
+		# together and the cast are not offered: a rule's ask brings its own chips
+		if state == 4 and (String(o.key).begins_with(Spine.ACT_ACT_START + ":") or String(o.key) == Spine.ACT_CAST):
+			continue
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
@@ -1506,6 +1510,16 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
 	if not open_asks.is_empty():
 		bubbles = bubbles.filter(func(b): return not open_asks.has(b)) + open_asks
+	if (state == 3 or state == 4) and Sense.is_open(self):
+		# (gd5, A22: the open card touched the chat's lines) while the sense card is open the
+		# room keeps only what belongs to it: the guide line, the naming card, a rule's ask.
+		# The other lines and their chips (permission, downloads) come back when it closes.
+		var kept: Array = []
+		for b: Dictionary in bubbles:
+			var bid: String = String(b.id)
+			if bid.begins_with("guide:") or bid.begins_with("card:4:name") or Trigger.owns(self, bid):
+				kept.append(b)
+		bubbles = kept
 	var learn_card: Dictionary = card_view() if state == 4 else {}
 	var learn_field_active: bool = state == 4 and bool(learn_card.get("visible", false)) \
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
@@ -2069,6 +2083,9 @@ func card_dismiss(now_ms: int) -> void:
 		return
 	var ok: bool = true
 	if String(c["kind"]) == "name" and state == 4:
+		if Sense.naming(self):
+			Sense.name_done(self, "")  # (gd5) Keep: the name stays as it was
+			return
 		if saving != "":
 			return
 		if bool(_do_reason("learn_record_discard", {}, now_ms)["ok"]):
@@ -2115,6 +2132,11 @@ static func face_of_card(kind: String) -> int:
 ## ignored.
 func learn_record_save(now_ms: int) -> Dictionary:
 	_tapped()
+	if Sense.naming(self):
+		# (gd5) the rule card's WHEN name, typed in the chat's field: kept, nothing saved yet
+		Sense.name_done(self, card_field)
+		Sense.step(self, now_ms)
+		return {}
 	if saving != "":
 		return {}
 	var name: String = card_field.strip_edges()
@@ -2170,6 +2192,7 @@ func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 			log_line(reason)
 		set_meta("learn_learned", learned)
 		say("I learned %s." % learned, now_ms, true)
+		Sense.step(self, now_ms)  # (gd5) a rule saved from the card: bound now
 		return {"saved": true}
 	learn_why = reason if reason != "" else "not built: learn_record_save"
 	say(learn_why, now_ms, true)

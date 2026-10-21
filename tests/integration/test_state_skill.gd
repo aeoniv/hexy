@@ -251,8 +251,8 @@ func _learn(ring: Object) -> void:
 	m.update(ring.tick(_t), _t)
 	m.set_meta("sense_card", {"face": 4, "input": "light", "section": "new", "pick": 0})
 	m.state = 4
-	var nv: Dictionary = Sense.new_view(m, "light", Sense.status(m, "light"))
-	check(String(nv.get("kind", "")) == "state" and String(nv.text).contains("state"), "NEW SKILL shows the kind (%s)" % String(nv.text))
+	# (gd5) the card's WHEN names the change by the kind caught: a held light is a cover
+	check(Sense.when_name(m, "light") == "cover", "the card's WHEN follows the kind: cover (%s)" % Sense.when_name(m, "light"))
 	r = ring.act("learn_record_save", {"name": "Covered"})
 	check(r.ok, "Covered saved (%s)" % r.reason)
 	var rec: Dictionary = _rec("Covered")

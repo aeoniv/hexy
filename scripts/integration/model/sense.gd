@@ -7,20 +7,20 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## THE SENSE CARD'S READINGS, one builder for 03 Teach and 04 Learn (not a face, no
 ## TAPS: learn.gd answers the card's taps). A tap on a sense cell of the honeycomb
 ## opens that sense as a card over the comb; a tap outside it closes it:
-##   header   the sense's name, its status (live / off / no sensor / allow) and its
-##            live trace with the value in its unit
-##   SKILLS   the saved skills of this sense: name, how well known (gd3: the fly's last
-##            score when Hexy saw it, 0..5), "seen n×" (gd3: the times Hexy recognised
-##            it), the yes k/5 to its trigger, mine / from <peer>, and its "then": the
-##            trigger it is bound to (a chip that cycles them, trigger.gd); the picked
-##            one's button [do] (gd3: [share] is gone, no share act exists: the mesh
-##            advertises a skill at its save)
-##   NEW SKILL  Hexy catching examples by itself (practice.gd auto capture): the
-##            examples caught of EXAMPLES_NEEDED, their traces, then [name it] [discard]
-##   TEACH    the practice streak (the habits' reward line, which every practised
-##            skill feeds) and, while a skill of this sense is practised, its step
-## Learn opens the card on NEW SKILL, Teach on TEACH (the focus: when the card does not
-## fit, the other sections fold to their title line, a tap on one opens it).
+## (gd5, owner on build 687: "very difficult to grasp what it needs to do ... the controls
+## over simplified") THE CARD IS ONE WHEN -> THEN RULE BUILDER, top to bottom:
+##   header   the sense's name, its live number in its unit (big), status, trace
+##   1 WHEN   the change's name (Hexy's "cover", "wave"; a tap names it in the chat's
+##            field) and the tries accepted of 3 as dots
+##   2 SHOW IT  [Do it now]: one try armed for practice.gd TRY_MS; each try ends with
+##            its numbers "362 → 40 lx" and a check, or its why ("no change seen").
+##            Nothing is caught without the press.
+##   3 THEN   the actions (quiet rhythm shot song cast hi): one picked
+##   rule     "cover → go quiet": 3 tries + an action save it (learn_record_save under
+##            the WHEN name, then skill_bind): the rule is on
+##   rules    this sense's rules, each on / off (skill_toggle) and forget (skill_forget);
+##            on Teach, practise and the streak "day k/3" under them
+## Learn and Teach open the same card.
 ## The CELL is the card's summary (cell()): a live trace inside the hexagon, its six
 ## edges six skill slots (lit = a known skill, brightness = how well known; partly
 ## drawn = a skill being caught, a third per example; dark = free), dashed = no reader.
@@ -39,7 +39,7 @@ const HELD: Dictionary = {"light": ["light", "near"], "tilt": ["tilt"], "baro": 
 const READER: Dictionary = {"motion": "motion", "mic": "mic", "light": "light", "tilt": "tilt", "baro": "baro",
 	"loc": "loc", "peer": "peer", "body": "pose", "clock": "clock"}
 ## What to do to show Hexy an example, per held cell.
-const HINT: Dictionary = {"light": "cover the top of the phone, or change the light", "tilt": "tilt the phone and hold it",
+const HINT: Dictionary = {"light": "cover the top of the phone", "tilt": "tilt the phone and hold it",
 	"baro": "go up or down a floor", "loc": "go somewhere and stay", "peer": "bring a Hexy near", "body": "hold a pose for the camera"}
 ## Why a cell with no skill reader cannot learn.
 const CANNOT: Dictionary = {"camera": "the camera is read as your pose: the body cell",
@@ -65,7 +65,8 @@ const SECTIONS: PackedStringArray = ["skills", "new", "teach"]
 
 # --- the card's state (on the host model's meta) --------------------------------------------
 
-## {face, input, section, pick} or {} when no card is open.
+## {face, input, section, pick, when, then} or {} when no card is open. when = the rule's
+## name typed ("" = Hexy's proposal), then = the action picked ("" = none yet).
 static func card(m: Object) -> Dictionary:
 	var c: Variant = m.get_meta("sense_card", {})
 	return c if c is Dictionary else {}
@@ -75,21 +76,31 @@ static func is_open(m: Object) -> bool:
 	return not card(m).is_empty()
 
 
-## Opens `input`'s card on the face shown: Learn on NEW SKILL, Teach on TEACH.
+## (gd5) The card a cell opens: near is read on the light card (one skill of both), the
+## steps on the motion card (their reader's cell).
+const CARD_OF: Dictionary = {"near": "light", "steps": "motion"}
+
+
+## Opens `input`'s card on the face shown. (gd5) Nothing starts by itself: the person
+## presses Do it now.
 static func open(m: Object, input: String, now_ms: int) -> void:
+	input = String(CARD_OF.get(input, input))
 	if not Comb.INPUTS.has(input):
 		return
-	m.set_meta("sense_card", {"face": int(m.state), "input": input, "section": "new" if int(m.state) == 4 else "teach", "pick": 0})
+	m.set_meta("sense_card", {"face": int(m.state), "input": input, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
+		"when": "", "then": ""})
 	m.set_meta("sense_start_why", "")
 	m.set_meta("sense_last", input)
+	m.set_meta("rule_naming", false)
 	step(m, now_ms)
 
 
-## Closes the card: an auto draft still catching is dropped (a caught set waiting for
-## its name stays: the chat's name card keeps it).
+## Closes the card: a draft of the card (still catching, or caught and not saved) is
+## dropped; a save on its way keeps it.
 static func close(m: Object, _now_ms: int) -> void:
 	_stop_catching(m)
 	m.set_meta("sense_card", {})
+	m.set_meta("rule_naming", false)
 
 
 static func set_section(m: Object, section: String, now_ms: int) -> void:
@@ -98,18 +109,16 @@ static func set_section(m: Object, section: String, now_ms: int) -> void:
 		return
 	c["section"] = section
 	m.set_meta("sense_card", c)
-	m.set_meta("sense_start_why", "")
-	if section != "new":
-		_stop_catching(m)
 	step(m, now_ms)
 
 
-## Drops a draft still catching: as the tick shows it, or started since the last tick
-## ("sense_catching": the tick may not show it yet). A caught set waiting for its name stays.
+## Drops the card's draft: an auto draft catching, or an explicit one caught and not
+## saved. A save on its way keeps it.
 static func _stop_catching(m: Object) -> void:
 	var t: Dictionary = m._dict("learn")
-	var catching: bool = bool(t.get("auto", false)) and String(t.get("state", "")) == "recording"
-	if (catching or bool(m.get_meta("sense_catching", false))) and m.saving == "":
+	var st: String = String(t.get("state", ""))
+	var mine: bool = bool(t.get("auto", false)) and (st == "recording" or (st == "finished" and bool(t.get("explicit", false))))
+	if (mine or bool(m.get_meta("sense_catching", false))) and m.saving == "" and m.get_meta("rule_pending", {}).is_empty():
 		var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_DISCARD, {})
 		if bool(r.get("ok", false)):
 			m._draft_closed()
@@ -117,41 +126,163 @@ static func _stop_catching(m: Object) -> void:
 	m.set_meta("sense_catching", false)
 
 
-## Each tick and after a tap: a card left on another face closes; a card open on NEW
-## SKILL of a sense that learns, with no draft, starts catching (practice.gd auto
-## capture through learn_record_start {auto}); a refused start is kept as the card's
-## why and not retried until the card or its section changes.
+## Each tick and after a tap: a card left on another face closes; (gd5) a rule whose
+## three tries are in and whose THEN is picked is saved (learn_record_save under its
+## WHEN name) and, once saved, bound and on (skill_bind): "hexy proof: rule_save <name>
+## sense=<s> action=<a>".
 static func step(m: Object, now_ms: int) -> void:
 	var c: Dictionary = card(m)
+	_bind_pending(m, now_ms)
 	if c.is_empty():
 		return
 	if int(c.get("face", 0)) != int(m.state):
 		close(m, now_ms)
 		return
-	if String(m._dict("learn").get("state", "")) == "finished":
-		m.set_meta("sense_catching", false)  # caught: it waits for its name, it is not dropped
 	var input: String = String(c.get("input", ""))
-	if String(c.get("section", "")) != "new" or not learns(input) or m.saving != "":
+	var d: Dictionary = draft_of(m, input)
+	if d.is_empty() or String(d.get("state", "")) != "finished" or not bool(d.get("explicit", false)):
 		return
-	if not m._dict("learn").is_empty() or String(m.get_meta("sense_start_why", "")) != "":
+	if String(c.get("then", "")) == "" or m.saving != "" or not (m.get_meta("rule_pending", {}) as Dictionary).is_empty():
 		return
-	if not can_record_input(m, input):
+	var name: String = when_name(m, input)
+	if name == String(m.get_meta("rule_failed_name", "")):
+		return  # refused under this name: a new name (or a new action) tries again
+	m.card_field = name
+	m.set_meta("rule_pending", {"name": name, "then": String(c.then), "input": input})
+	m.set_meta("learn_proposed", true)
+	m.learn_record_save(now_ms)
+	_bind_pending(m, now_ms)
+
+
+## A save on its way: once it landed, its rule is bound; refused, the name is kept as
+## failed (the card says why) until the person names it anew.
+static func _bind_pending(m: Object, now_ms: int) -> void:
+	var p: Dictionary = m.get_meta("rule_pending", {})
+	if p.is_empty() or m.saving != "":
 		return
-	var senses: Array = (HELD[input] as Array).duplicate() if HELD.has(input) else [String(LEARNS[input])]
+	var name: String = String(p.name)
+	var saved: bool = String(m.get_meta("learn_learned", "")) == name or m._list("skills").any(func(r): return r is Dictionary and String(r.get("name", "")) == name)
+	m.set_meta("rule_pending", {})
+	if not saved:
+		m.set_meta("rule_failed_name", name)
+		return
+	m.set_meta("rule_failed_name", "")
+	var r: Dictionary = m.act(Spine.ACT_SKILL_BIND, {"name": name, "then": String(p.then)})
+	if not bool(r.get("ok", false)):
+		m.say(String(r.get("reason", "")), now_ms)
+	ProofScript.raw("rule_save %s sense=%s action=%s" % [name, String(p.input), String(p.then)])
+	var c: Dictionary = card(m)
+	if not c.is_empty():
+		c["when"] = ""
+		c["then"] = ""
+		m.set_meta("sense_card", c)
 	m.set_meta("learn_saving", false)
-	m.set_meta("learn_proposed", false)
-	m.set_meta("learn_failed", false)
-	m.folded.erase(4)
-	m.learn_why = ""
-	var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_START, {"senses": senses, "auto": true, "input": input})
-	if bool(r.get("ok", false)):
+
+
+## (gd5) DO IT NOW: one try armed (learn_try) on the card's draft, which the first press
+## starts (learn_record_start {auto, explicit}: nothing is caught without a press).
+static func try_now(m: Object, now_ms: int) -> Dictionary:
+	var c: Dictionary = card(m)
+	if c.is_empty() or m.saving != "":
+		return {}
+	var input: String = String(c.input)
+	if not learns(input) or not can_record_input(m, input):
+		return {}
+	var t: Dictionary = m._dict("learn")
+	var just: bool = now_ms - int(m.get_meta("sense_started_ms", -100000)) < START_FRESH_MS and bool(m.get_meta("sense_catching", false))
+	if t.is_empty() and not just:
+		var senses: Array = (HELD[input] as Array).duplicate() if HELD.has(input) else [String(LEARNS[input])]
+		m.set_meta("learn_saving", false)
+		m.set_meta("learn_proposed", false)
+		m.set_meta("learn_failed", false)
+		m.set_meta("rule_failed_name", "")
+		m.folded.erase(4)
+		m.learn_why = ""
+		var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_START, {"senses": senses, "auto": true, "input": input, "explicit": true})
+		if not bool(r.get("ok", false)):
+			m.set_meta("sense_start_why", String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "not built: learn_record_start")
+			return r
+		m.set_meta("sense_start_why", "")
 		m.set_meta("sense_catching", true)
-		m.log_line(String(r.get("reason", "")))
-	else:
-		m.set_meta("sense_start_why", String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "not built: learn_record_start")
+		m.set_meta("sense_started_ms", now_ms)
+	elif not t.is_empty() and draft_of(m, input).is_empty():
+		m.set_meta("sense_start_why", "a recording is open: finish it first")
+		return {}
+	var armed: Dictionary = m.act(Spine.ACT_LEARN_TRY, {})
+	if not bool(armed.get("ok", false)):
+		m.say(String(armed.get("reason", "")), now_ms)
+	return armed
 
 
-## (gd4) Whether `input`'s cell learns at all in this build (motion, mic, the held cells).
+## A draft started this long ago may not be on the tick yet (the ring ticks once a second).
+const START_FRESH_MS: int = 2000
+
+
+## The WHEN name: the one typed, else Hexy's for the sense and the kind caught
+## ("cover" for a held light, "wave" for a movement), the first not taken.
+const WHEN: Dictionary = {"light": ["cover", "flash"], "motion": ["wave", "wave"], "mic": ["clap", "clap"], "tilt": ["tilt", "tip"],
+	"baro": ["floor", "stairs"], "loc": ["arrive", "pass"], "peer": ["meet", "pass by"], "body": ["pose", "move"]}
+static func when_name(m: Object, input: String) -> String:
+	var typed: String = String(card(m).get("when", "")).strip_edges()
+	if typed != "":
+		return typed
+	var d: Dictionary = draft_of(m, input)
+	var pair: Array = WHEN.get(input, [input, input])
+	var base: String = String(pair[0]) if d.get("kind") != "gesture" or not HELD.has(input) else String(pair[1])
+	var names: Array = m._list("skills").map(func(s): return String(s.get("name", "")).to_lower() if s is Dictionary else "")
+	var name: String = base
+	var n: int = 2
+	while names.has(name.to_lower()):
+		name = "%s %d" % [base, n]
+		n += 1
+	return name
+
+
+## (gd5) Naming the rule: the chat's field takes the word (learn.gd card "name"), Name keeps it.
+static func naming(m: Object) -> bool:
+	return bool(m.get_meta("rule_naming", false)) and is_open(m)
+
+
+static func name_start(m: Object) -> Dictionary:
+	var c: Dictionary = card(m)
+	if c.is_empty():
+		return {}
+	m.set_meta("rule_naming", true)
+	m.folded.erase(4)
+	m.card_field = when_name(m, String(c.input))
+	return {"focus_field": true}
+
+
+static func name_done(m: Object, text: String) -> void:
+	var c: Dictionary = card(m)
+	m.set_meta("rule_naming", false)
+	if c.is_empty():
+		return
+	if text.strip_edges() != "":
+		c["when"] = text.strip_edges()
+		m.set_meta("rule_failed_name", "")
+	m.set_meta("sense_card", c)
+	m.card_field = ""
+
+
+## (gd5) The rules list's next rows (the card shows the ones that fit).
+static func next_page(m: Object) -> void:
+	var c: Dictionary = card(m)
+	if c.is_empty():
+		return
+	c["page"] = int(c.get("page", 0)) + 1
+	m.set_meta("sense_card", c)
+
+
+## (gd5) THEN: the action picked (a second tap on it unpicks it).
+static func pick_then(m: Object, key: String) -> void:
+	var c: Dictionary = card(m)
+	if c.is_empty() or not Trigger.ORDER.has(key):
+		return
+	c["then"] = "" if String(c.get("then", "")) == key else key
+	m.set_meta("sense_card", c)
+
+
 static func learns(input: String) -> bool:
 	return LEARNS.has(input) or HELD.has(input)
 
@@ -214,8 +345,8 @@ static func note_tick(m: Object) -> void:
 				ProofScript.raw(String(rd.line))
 	m.set_meta("sense_face_was", int(m.state))
 	var traces: Dictionary = m.sense_traces
-	for name in Comb.INPUTS:
-		var c: Dictionary = Comb.input_cell(m, name)
+	for name in learn_names():
+		var c: Dictionary = _learn_reading(m, String(name))
 		var v: Variant = c.get("level")
 		if v == null and String(c.get("state", "")) == "on":
 			v = 0.0
@@ -255,9 +386,7 @@ static func value_text(m: Object, input: String) -> String:
 	# (gd4) the readers' own value in its unit (the light cell with its partner)
 	var rd: Dictionary = reader(m, input)
 	if input == "light" and String(rd.get("text", "")) != "":
-		var near: Variant = m._dict("readers").get("near")
-		var nt: String = String((near as Dictionary).get("text", "")) if near is Dictionary else ""
-		return String(rd.text) + (" · " + nt if nt != "" else "")
+		return String(rd.text)  # (gd5) near is the header's second reading (value2)
 	if input in ["tilt", "baro", "loc", "peer", "body", "clock"] and String(rd.get("text", "")) != "":
 		return String(rd.text)
 	match input:
@@ -323,7 +452,7 @@ static func skills_of(m: Object, input: String) -> Array:
 			"available": r.get("available", true) != false, "why": String(r.get("why", "")) if r.get("why") != null else "",
 			"then": String(r.get("then", "")), "then_words": String(Trigger.ASK_WORDS.get(String(r.get("then", "")), "")), "seen": int(r.get("seen", 0)), "confirmed": int(r.get("confirmed", 0)),
 			"score": score, "watch": String(r.get("watch", "")) if r.get("watch") != null else "",
-			"kind": String(r.get("kind", "gesture")), "held": r.get("held") == true})
+			"kind": String(r.get("kind", "gesture")), "held": r.get("held") == true, "on": r.get("on", true) != false, "senses": (r.get("senses", []) as Array).duplicate()})
 	return out
 
 
@@ -374,9 +503,150 @@ static func dress(m: Object, comb: Dictionary) -> void:
 	comb["card"] = String(open.get("input", ""))
 
 
+
+
+# --- (gd5) the Learn comb: the senses only, each its number ---------------------------------
+## owner on build 687: "very difficult to grasp what it needs to do". On 04 the comb holds
+## only what Hexy reads: ring 1 the six read most (near its own cell, beside light),
+## ring 2 the others (the doors, which are not senses, are not on 04). Each cell: its
+## live number in its unit, its trace, its six edges six rule slots (lit = a rule on).
+const LEARN_RING1: PackedStringArray = ["motion", "light", "near", "mic", "tilt", "steps"]
+## Ring 2's twelve places hold eight senses (null = an empty place): a half turn maps
+## the filled places onto the filled places.
+const LEARN_RING2: Array = ["baro", "loc", null, "body", "peer", null, "clock", "camera", null, "sight", "words", null]
+## The cell a skill's sense stands on (the rule arrows).
+const SENSE_CELL: Dictionary = {"body": "motion", "sound": "mic", "light": "light", "near": "near", "tilt": "tilt", "baro": "baro",
+	"steps": "steps", "loc": "loc", "pose": "body", "peer": "peer"}
+## The cells whose reader is not a comb input of the other faces.
+const OWN_READER: Dictionary = {"near": "near", "steps": "steps"}
+
+
+## Every sense cell of the Learn comb.
+static func learn_names() -> Array:
+	var out: Array = []  # a fresh array: Array(<const>) is folded into one shared constant
+	out.append_array(LEARN_RING1)
+	for n in LEARN_RING2:
+		if n != null:
+			out.append(String(n))
+	return out
+
+
+## One cell's reading: {name, state on|off|none, level}.
+static func _learn_reading(m: Object, name: String) -> Dictionary:
+	var rn: String = String(OWN_READER.get(name, READER.get(name, "") if HELD.has(name) else ""))
+	var r: Variant = m._dict("readers").get(rn) if rn != "" else null
+	if not OWN_READER.has(name) and not (r is Dictionary):
+		return Comb.input_cell(m, name)  # the cells the readers do not stand for (motion, mic, camera ...)
+	if not (r is Dictionary) or not bool((r as Dictionary).get("ok", false)):
+		return {"name": name, "state": "none", "level": null}
+	var lv: Variant = (r as Dictionary).get("level")
+	return {"name": name, "state": "on" if bool((r as Dictionary).get("live", false)) else "off", "level": clampf(float(lv), 0.0, 1.0) if lv != null else null}
+
+
+## A cell's number in its unit ("" without one): the reader's short reading, the
+## motion's acceleration, the sound's level.
+static func cell_value(m: Object, name: String) -> String:
+	var now: Dictionary = m._dict("sense_now")
+	match name:
+		"motion":
+			return ("%.1f m/s²" % float(now["accel_ms2"])) if now.get("accel_ms2") is float else ""
+		"mic":
+			return ("%d %%" % roundi(float(now["sound"]) * 100.0)) if now.get("sound") is float else ""
+	var rn: String = String(OWN_READER.get(name, READER.get(name, "")))
+	var r: Variant = m._dict("readers").get(rn) if rn != "" else null
+	if r is Dictionary:
+		return String((r as Dictionary).get("short", (r as Dictionary).get("text", "")))
+	return ""
+
+
+## The rules of a cell: the skills of its card that read its sense.
+static func _cell_rules(m: Object, name: String) -> Array:
+	var card_input: String = String(CARD_OF.get(name, name))
+	var out: Array = []
+	for r in skills_of(m, card_input):
+		var raw: Dictionary = _skill_raw(m, String(r.name))
+		var cells: Array = rule_cells(raw)
+		if name == card_input or cells.has(name):
+			out.append(r)
+	return out
+
+
+static func _skill_raw(m: Object, name: String) -> Dictionary:
+	for r in m._list("skills"):
+		if r is Dictionary and String(r.get("name", "")) == name:
+			return r
+	return {}
+
+
+## The cells a skill reads (its senses' cells; its own input when none maps).
+static func rule_cells(rec: Dictionary) -> Array:
+	var out: Array = []
+	for s in rec.get("senses", []):
+		var c: String = String(SENSE_CELL.get(String(s), ""))
+		if c != "" and not out.has(c):
+			out.append(c)
+	if out.is_empty() and input_of(rec) != "":
+		out.append(input_of(rec))
+	return out
+
+
+## Whether a skill row is a rule on: bound to an action and switched on.
+static func rule_on(r: Dictionary) -> bool:
+	return String(r.get("then", "")) != "" and r.get("on", true) != false
+
+
+static func learn_cell(m: Object, name: String) -> Dictionary:
+	var c: Dictionary = _learn_reading(m, name)
+	var rows: Array = _cell_rules(m, name)
+	var slots: Array = []
+	var active: bool = false
+	for k in range(SLOTS):
+		if k < rows.size():
+			var on: bool = rule_on(rows[k])
+			active = active or on
+			slots.append({"kind": "known", "level": 1.0 if on else 0.3, "on": on})
+		else:
+			slots.append({"kind": "free", "level": 0.0})
+	var d: Dictionary = draft_of(m, String(CARD_OF.get(name, name)))
+	if not d.is_empty() and rows.size() < SLOTS and (name == String(CARD_OF.get(name, name)) or (d.get("senses", []) as Array).has(name)):
+		var ok_n: int = (d.get("tries", []) as Array).filter(func(t): return t is Dictionary and bool(t.get("ok", false))).size()
+		slots[rows.size()] = {"kind": "caught", "level": clampf(float(ok_n) / float(maxi(1, int(d.get("needed", 3)))), 0.0, 1.0)}
+	var st: String = String(c.get("state", "off"))
+	return {"name": name, "state": st, "level": c.get("level"), "value": cell_value(m, name) if st == "on" else "",
+		"trace": trace(m, name, 16), "slots": slots, "skills": rows.size(), "reader": st != "none", "active": active,
+		"card": String(CARD_OF.get(name, name)), "chosen": false}
+
+
+## THE LEARN COMB: {ring1 [6 cells], ring2 [12: a cell or {}], rules [[cell names] per rule on], card}.
+static func learn_comb(m: Object) -> Dictionary:
+	var r1: Array = []
+	for n in LEARN_RING1:
+		r1.append(learn_cell(m, n))
+	var r2: Array = []
+	for n in LEARN_RING2:
+		r2.append(learn_cell(m, String(n)) if n != null else {})
+	var rules: Array = []
+	for r in m._list("skills"):
+		if r is Dictionary and rule_on(r) and String(r.get("watch", "")) == "":
+			rules.append(rule_cells(r))
+	return {"ring1": r1, "ring2": r2, "rules": rules, "card": String(card(m).get("input", ""))}
+
+
 # --- the card ----------------------------------------------------------------------------------
 
-## The card's view ({} when none is open on the face shown).
+## (gd5) THE ACTIONS a rule can do, in the card's order (trigger.gd ORDER, quiet first).
+const ACTIONS: Array[String] = [Trigger.QUIET, Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, Trigger.HI]
+## A unit as the card writes it (practice.gd SHOWN_UNIT is ASCII for the proof lines).
+const UNIT_WORDS: Dictionary = {"m/s2": "m/s²", "pct": "%", "deg": "°", "lx": "lx", "hPa": "hPa", "steps/min": "steps/min",
+	"upright": "upright", "peers": "peers", "near": ""}
+
+
+## The card's view ({} when none is open on the face shown): one WHEN -> THEN rule
+## builder (gd5). {face, input, title, status, value, trace, when, tries_needed, dots,
+## show {phase, text, armed_s}, tries [{n, ok, words, why}], actions [{key, label,
+## picked}], then, rule {when, then_words, ready}, rules [{name, then_words, on, can,
+## why, kind, seen, confirmed, from}], skills (the rows, Teach's guide), pick, teach
+## ("" or "day k/3").
 static func view(m: Object) -> Dictionary:
 	var c: Dictionary = card(m)
 	if c.is_empty() or int(c.get("face", 0)) != int(m.state):
@@ -384,13 +654,49 @@ static func view(m: Object) -> Dictionary:
 	var input: String = String(c.get("input", ""))
 	var rows: Array = skills_of(m, input)
 	var pick: int = clampi(int(c.get("pick", 0)), 0, maxi(0, rows.size() - 1))
-	for i in range(rows.size()):
-		rows[i]["picked"] = i == pick
 	var st: String = status(m, input)
+	var d: Dictionary = draft_of(m, input)
+	var tries: Array = []
+	var ok_n: int = 0
+	for tr in d.get("tries", []):
+		if tr is Dictionary:
+			var t: Dictionary = tr
+			if bool(t.get("ok", false)):
+				ok_n += 1
+			tries.append({"n": int(t.get("n", 0)), "ok": bool(t.get("ok", false)), "why": String(t.get("why", "")),
+				"words": try_words(t)})
+	if ok_n == 0 and not d.is_empty() and d.get("tries") == null:
+		ok_n = (d.get("examples", []) as Array).size()  # a draft caught the old way: its examples
+	var needed: int = int(d.get("needed", 3)) if not d.is_empty() else 3
+	var dots: Array = []
+	for k in range(needed):
+		dots.append(k < ok_n)
+	var then: String = String(c.get("then", ""))
+	var actions: Array = []
+	for a in ACTIONS:
+		actions.append({"key": a, "label": a, "picked": a == then})
+	var name: String = when_name(m, input)
+	var rules: Array = []
+	for r in rows:
+		rules.append({"name": String(r.name), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "",
+			"can": String(r.watch) == "", "why": String(r.watch), "kind": String(r.kind), "held": bool(r.held),
+			"seen": int(r.seen), "confirmed": int(r.confirmed), "from": String(r.from)})
+	# the rules on first (the ones that do something now), then the others
+	rules = rules.filter(func(r): return bool(r.on)) + rules.filter(func(r): return not bool(r.on))
+	var teach: Dictionary = teach_view(m, input, rows, pick)
+	var streak: String = ""
+	if int(m.state) == 3 and not teach.is_empty():
+		streak = ("%s · " % String(teach.skill) if String(teach.skill) != "" else "") + (("habit · day %d" % int(teach.run)) if bool(teach.habit) else "day %d/%d" % [int(teach.run), int(teach.days)])
 	return {"face": int(c.get("face", 0)), "input": input, "title": input.to_upper(), "status": st,
-		"value": value_text(m, input), "trace": trace(m, input), "focus": String(c.get("section", "new")),
-		"skills": rows, "pick": pick, "slots": SLOTS, "near": _near(m),
-		"new": new_view(m, input, st), "teach": teach_view(m, input, rows, pick)}
+		"value": value_text(m, input), "value2": ("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else "",
+		"trace": trace(m, input), "focus": String(c.get("section", "new")),
+		"when": name, "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
+		"show": show_view(m, input, st, d, ok_n, needed), "tries": tries,
+		"actions": actions, "then": then,
+		"rule": {"when": name, "then": then, "then_words": String(Trigger.ASK_WORDS.get(then, "")), "ready": ok_n >= needed and then != "",
+			"saving": m.saving != "" and not (m.get_meta("rule_pending", {}) as Dictionary).is_empty()},
+		"rules": rules, "page": int(c.get("page", 0)), "skills": rows, "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
+		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else ""}
 
 
 static func _near(m: Object) -> Array:
@@ -401,86 +707,70 @@ static func _near(m: Object) -> Array:
 	return out
 
 
-## NEW SKILL: {learns, phase, caught, needed, traces, text, name, level, moving}.
-## phase  cannot · allow · refused · waiting · captured · saving · failed
-static func new_view(m: Object, input: String, st: String) -> Dictionary:
-	var out: Dictionary = {"learns": learns(input), "phase": "cannot", "caught": 0, "needed": 3, "traces": [],
-		"text": String(CANNOT.get(input, "this sense cannot learn yet")), "name": "", "level": null, "moving": false, "kind": null}
+## A try's numbers: "362 → 40 lx" (near: "far → near"); "" without a number.
+static func try_words(t: Dictionary) -> String:
+	var unit: String = String(t.get("unit", ""))
+	var b: Variant = t.get("before")
+	var a: Variant = t.get("after")
+	if unit == "near":
+		var w: Callable = func(x): return "near" if x != null and float(x) >= 0.5 else "far"
+		return "%s → %s" % [w.call(b), w.call(a)] if b != null and a != null else ""
+	if b == null and a == null:
+		return ""
+	return "%s → %s %s" % [_num(b), _num(a), String(UNIT_WORDS.get(unit, unit))]
+
+
+static func _num(v: Variant) -> String:
+	if not (v is float or v is int):
+		return "-"
+	return ("%d" % roundi(float(v))) if absf(float(v)) >= 20.0 else ("%.1f" % float(v))
+
+
+## SHOW IT: {phase, text, armed_s}.
+## phase  cannot · allow · refused · ready · armed · full · saving
+static func show_view(m: Object, input: String, st: String, d: Dictionary, ok_n: int, needed: int) -> Dictionary:
+	var out: Dictionary = {"phase": "cannot", "text": String(CANNOT.get(input, "this sense cannot learn yet")), "armed_s": 0.0}
 	if not learns(input):
 		return out
 	if HELD.has(input):
 		var why: String = held_why(m, input)
 		if why != "":
+			out.phase = "cannot" if st == STATUS_NONE else "refused"
 			out.text = why
-			if st == STATUS_NONE:
-				out.learns = false  # the phone lacks it: the cell stays dashed with its reason
-			else:
-				out.phase = "refused"
 			return out
-	var sense: String = String(LEARNS.get(input, ""))
-	var what: String = "the movement" if sense == Spine.SENSE_BODY else ("the sound" if sense == Spine.SENSE_SOUND else String(HINT.get(input, "the change")))
-	if not HELD.has(input) and (st == STATUS_ALLOW or not _can_record(m, sense)):
-		out.phase = "allow"
-		out.text = "allow %s first" % ("motion" if sense == Spine.SENSE_BODY else "sound")
-		if m._dict("permissions").get(sense) == "denied":
-			out.text += " (Android's settings: denied)"
+	else:
+		var sense: String = String(LEARNS.get(input, ""))
+		if st == STATUS_ALLOW or not _can_record(m, sense):
+			out.phase = "allow"
+			out.text = "allow %s first" % ("motion" if sense == Spine.SENSE_BODY else "sound")
+			if m._dict("permissions").get(sense) == "denied":
+				out.text += " (Android's settings: denied)"
+			return out
+	var what: String = "the movement" if input == "motion" else ("the sound" if input == "mic" else String(HINT.get(input, "the change")))
+	var why2: String = String(m.get_meta("sense_start_why", ""))
+	if d.is_empty() and why2 != "":
+		out.phase = "refused"
+		out.text = why2
 		return out
-	var t: Dictionary = m._dict("learn")
-	var d: Dictionary = draft_of(m, input)
-	if m.saving != "" and not d.is_empty():
+	if d.is_empty() and not m._dict("learn").is_empty():
+		out.phase = "refused"
+		out.text = "a recording is open: finish it first"
+		return out
+	if m.saving != "":
 		out.phase = "saving"
 		out.text = "saving %s" % String(m.saving)
-		out.name = String(m.saving)
-	if d.is_empty():
-		var why: String = String(m.get_meta("sense_start_why", ""))
-		if why != "":
-			out.phase = "refused"
-			out.text = why
-		elif not t.is_empty():
-			out.phase = "refused"
-			out.text = "a recording is open: finish it first"
-		else:
-			out.phase = "waiting"
-			out.text = "open NEW SKILL to catch %s" % what
-		var learned: String = String(m.get_meta("learn_learned", ""))
-		if learned != "" and m.get_meta("learn_saving", false):
-			out.text = "%s is saved" % learned
 		return out
-	var ex: Array = d.get("examples", [])
-	out.caught = ex.size()
-	out.kind = d.get("kind")
-	out.needed = int(d.get("needed", 3))
-	out.traces = ex.map(func(e): return (e as Dictionary).get("trace", []))
-	out.level = float(d.get("level", 0.0))
-	out.moving = String(d.get("gate", "")) == "moving"
-	if out.phase == "saving":
+	if ok_n >= needed:
+		out.phase = "full"
+		out.text = "%d tries in" % needed
 		return out
-	if String(d.get("state", "")) == "finished":
-		out.name = String(m.card_field).strip_edges()
-		if out.name == "":
-			out.name = proposed(m._list("skills"), input)
-		if m.learn_why != "":
-			out.phase = "failed"
-			out.text = "not saved: %s" % String(m.learn_why)
-		else:
-			out.phase = "captured"
-			out.text = ("%s? · %s" % [out.name, String(out.kind)]) if HELD.has(input) and out.kind != null else "%s?" % out.name
+	if bool(d.get("armed", false)):
+		out.phase = "armed"
+		out.armed_s = float(d.get("armed_s", 0.0))
+		out.text = "%s now" % what
 		return out
-	out.phase = "waiting"
-	var left: int = out.needed - out.caught
-	if out.moving:
-		out.text = "catching"
-	elif bool(d.get("holding", false)):
-		out.text = "%s held · let it go" % (String(out.kind) if out.kind != null else "state")
-	elif out.caught == 0:
-		if HELD.has(input):
-			out.text = ("nothing changed yet: %s" % what) if float(d.get("waiting_s", 0.0)) >= WAIT_SAY_S else "%s, about 2 s" % what
-		else:
-			out.text = ("nothing moved yet: do %s" % what) if float(d.get("waiting_s", 0.0)) >= WAIT_SAY_S else "do %s once" % what
-	else:
-		out.text = "do it once more" if left == 1 else "do it %s more" % ("twice" if left == 2 else str(left) + " times")
-		if HELD.has(input) and out.kind != null:
-			out.text = "%s · %s" % [String(out.kind), out.text]
+	out.phase = "ready"
+	out.text = "press, then %s" % what
 	return out
 
 
