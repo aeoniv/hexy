@@ -317,6 +317,8 @@ func tick(now_ms: int) -> Dictionary:
 		"sense_now": actions.sense_now(now_ms),
 		# (gd3) the bound skills Hexy recognised (the watcher): the screen asks or fires each once
 		"skill_seen": actions.skill_seen(),
+		# (gd6) the together coin's and the daily coach's words, [{n, text}] each
+		"together_notes": actions.together_notes(), "coach_notes": actions.coach_notes(),
 		"skills": skill_rows, "records": skill_rows.duplicate(true),
 		"packs": actions.packs(),
 		"peers": mesh.peers(), "events": mesh.events() if mesh.started else [],

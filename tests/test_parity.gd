@@ -110,6 +110,10 @@ const OWN: PackedStringArray = [
 	"res://tests/senses/test_readers.gd",
 	# (gd5) the rule card: Do it now tries, before -> after, THEN required, on / off, forget
 	"res://tests/integration/test_rule_card.gd",
+	# (gd6) the together coin and the rules' daily coach
+	"res://tests/integration/test_together_skill.gd",
+	"res://tests/integration/test_together_coin.gd",
+	"res://tests/integration/test_teach_habit.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

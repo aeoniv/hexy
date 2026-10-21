@@ -286,4 +286,6 @@ const RADIO: Dictionary = {
 	"want": "want",
 	## (lb1) Live's body summary to a linked near Hexy: two words, a confidence, the instant.
 	"body_read": "body_read",
+	## (gd6) one recognition told to a linked near Hexy: the together coin's match.
+	"together_seen": "together_seen",
 }

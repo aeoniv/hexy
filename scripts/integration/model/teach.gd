@@ -135,6 +135,10 @@ static func guide(m: Object) -> Dictionary:
 			out.text = "%s has no skill yet · teach it one on Learn" % String(card.input).capitalize()
 		else:
 			out.text = "Tap practise to practise %s" % String(rows[int(card.pick)].name)
+			# (gd6 B) Hexy coaches each rule into a habit: once a day, 3 days in a row
+			var undone: Array = rows.filter(func(r): return String(r.get("coach", "")) != "" and String(r.get("coach", "")) != "habit" and not bool(r.get("coach_today", false)))
+			if not undone.is_empty():
+				out.text = "Do %s once today, 3 days in a row makes it a habit · %s" % [String(undone[0].name), String(undone[0].coach)]
 		return out
 	if cells.is_empty():
 		out.text = "Nothing to practise yet. Learn a movement first, or take one from a Hexy near."

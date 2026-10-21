@@ -373,6 +373,12 @@ func _test_ask(ring: Object) -> void:
 		var fired: Array = _proof("skill_fire ")
 		check(fired.size() == 1 and String(fired[0]).begins_with("hexy proof: skill_fire Wave action=rhythm via=yes"), "wave %d: yes runs the trigger %s" % [k + 1, str(fired)])
 		check(_chip(m, "yes") == "", "wave %d: the answered ask's chips are gone" % [k + 1])
+		# (gd6 B) the first yes of the day counts the rule's day; the others that day do not
+		var days: Array = _proof("teach_day ")
+		if k == 0:
+			check(days.size() == 1 and String(days[0]).begins_with("hexy proof: teach_day Wave day=1 date=") and String(days[0]).ends_with("via=yes"), "wave 1: the yes counts day 1 %s" % str(days))
+		else:
+			check(days.is_empty(), "wave %d: the same day is counted once %s" % [k + 1, str(days)])
 	var rec: Dictionary = _rec("Wave")
 	check(int(rec.trigger.yes) == 5 and int((rec.columns as Array)[0].get("yes", 0)) == yes0 + 5, "on disk: 5 confirmations, the column's yes +5 (%s, yes %d)" % [str(rec.trigger), int((rec.columns as Array)[0].get("yes", 0))])
 	m.update(_phone_tick(ring), _t)
@@ -389,6 +395,7 @@ func _test_ask(ring: Object) -> void:
 	check(_buzzes.size() >= buzzed + 1 and _proof("rhythm_start members=1 via=solo").size() == 1, "a short buzz confirms, the rhythm runs solo (%s)" % str(_buzzes.slice(buzzed)))
 	check(_proof("skill_seen motion Wave").size() == 1 and String(_proof("skill_seen")[0]).ends_with("confirmed=5"), "skill_seen says confirmed=5")
 	check(_heard(m, "Wave → rhythm"), "Hexy says 'Wave → rhythm'")
+	check(_proof("teach_day ").is_empty(), "(gd6) the direct fire the same day counts no second day")
 	# the question is gone after its answer
 	check(answered != "" and not ring.act("skill_answer", {"ask": answered, "yes": true}).ok, "an answered question cannot be answered twice (%s)" % answered)
 

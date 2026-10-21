@@ -481,8 +481,22 @@ static func skills_of(m: Object, input: String) -> Array:
 			"available": r.get("available", true) != false, "why": String(r.get("why", "")) if r.get("why") != null else "",
 			"then": String(r.get("then", "")), "then_words": String(Trigger.ASK_WORDS.get(String(r.get("then", "")), "")), "seen": int(r.get("seen", 0)), "confirmed": int(r.get("confirmed", 0)),
 			"score": score, "watch": String(r.get("watch", "")) if r.get("watch") != null else "",
-			"kind": String(r.get("kind", "gesture")), "held": r.get("held") == true, "on": r.get("on", true) != false, "senses": (r.get("senses", []) as Array).duplicate()})
+			"kind": String(r.get("kind", "gesture")), "held": r.get("held") == true, "on": r.get("on", true) != false, "senses": (r.get("senses", []) as Array).duplicate(),
+			# (gd6 B) the daily coach: "day k/3" or "habit" (actions.gd _coach_row)
+			"coach": coach_words(r), "habit": coach_habit(r),
+			"coach_today": r.get("coach") is Dictionary and bool((r.get("coach") as Dictionary).get("today", false))})
 	return out
+
+
+## (gd6 B) A skill row's coach line: "day k/3" or "habit" ("" when the row has none).
+static func coach_words(r: Dictionary) -> String:
+	var c: Variant = r.get("coach")
+	return String((c as Dictionary).get("words", "")) if c is Dictionary else ""
+
+
+static func coach_habit(r: Dictionary) -> bool:
+	var c: Variant = r.get("coach")
+	return c is Dictionary and bool((c as Dictionary).get("habit", false))
 
 
 ## The draft caught on `input` now ({} none): the learn state of an auto draft of this input.
@@ -503,7 +517,7 @@ static func cell(m: Object, input: String) -> Dictionary:
 	var slots: Array = []
 	for k in range(SLOTS):
 		if k < rows.size():
-			slots.append({"kind": "known", "level": 0.35 + 0.65 * float(int(rows[k].well)) / float(WELL_SEGMENTS)})
+			slots.append({"kind": "known", "level": 0.35 + 0.65 * float(int(rows[k].well)) / float(WELL_SEGMENTS), "habit": bool(rows[k].habit)})
 		else:
 			slots.append({"kind": "free", "level": 0.0})
 	var d: Dictionary = draft_of(m, input)
@@ -633,7 +647,8 @@ static func learn_cell(m: Object, name: String) -> Dictionary:
 		if k < rows.size():
 			var on: bool = rule_on(rows[k])
 			active = active or on
-			slots.append({"kind": "known", "level": 1.0 if on else 0.3, "on": on})
+			# (gd6 B) a rule that became a habit: its edge solid and brighter
+			slots.append({"kind": "known", "level": 1.0 if on else 0.3, "on": on, "habit": bool(rows[k].get("habit", false))})
 		else:
 			slots.append({"kind": "free", "level": 0.0})
 	var d: Dictionary = draft_of(m, String(CARD_OF.get(name, name)))
@@ -709,13 +724,12 @@ static func view(m: Object) -> Dictionary:
 	for r in rows:
 		rules.append({"name": String(r.name), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "",
 			"can": String(r.watch) == "", "why": String(r.watch), "kind": String(r.kind), "held": bool(r.held),
-			"seen": int(r.seen), "confirmed": int(r.confirmed), "from": String(r.from)})
+			"seen": int(r.seen), "confirmed": int(r.confirmed), "from": String(r.from), "coach": String(r.coach), "habit": bool(r.habit)})
 	# the rules on first (the ones that do something now), then the others
 	rules = rules.filter(func(r): return bool(r.on)) + rules.filter(func(r): return not bool(r.on))
-	var teach: Dictionary = teach_view(m, input, rows, pick)
-	var streak: String = ""
-	if int(m.state) == 3 and not teach.is_empty():
-		streak = ("%s · " % String(teach.skill) if String(teach.skill) != "" else "") + (("habit · day %d" % int(teach.run)) if bool(teach.habit) else "day %d/%d" % [int(teach.run), int(teach.days)])
+	# (gd6 B) Teach coaches each rule into a habit: one line under each rule, "day k/3" or
+	# "habit" (the rule's own streak); the old single streak (line 1's habit) is gone
+	var streak: String = "coach" if int(m.state) == 3 else ""
 	return {"face": int(c.get("face", 0)), "input": input, "title": input.to_upper(), "status": st,
 		"value": value_text(m, input), "value2": ("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else "",
 		"trace": trace(m, input), "focus": String(c.get("section", "new")),

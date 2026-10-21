@@ -94,6 +94,9 @@ static func guard(m: Object) -> String:
 ## the count (a recognition from before this screen is not replayed).
 static func step(m: Object, now_ms: int) -> void:
 	_quiet_step(m, now_ms)
+	# (gd6) Hexy's words of the together coin and of the daily coach, each said once
+	_notes_step(m, "together_notes", now_ms)
+	_notes_step(m, "coach_notes", now_ms)
 	# an [undo] past its time goes
 	var undos: Dictionary = m.get_meta("trigger_undos", {})
 	for id in undos.keys():
@@ -137,6 +140,25 @@ static func _handle(m: Object, e: Dictionary, now_ms: int) -> void:
 		fire(m, e, "direct", now_ms)
 	else:
 		ask(m, e, now_ms)
+
+
+## (gd6) The tick's `key` notes [{n, text}] not said yet, said once each; the first tick
+## only takes the count (nothing from before this screen is replayed).
+static func _notes_step(m: Object, key: String, now_ms: int) -> void:
+	var notes: Array = m._list(key)
+	var meta: String = "notes_n_" + key
+	var top: int = -1
+	for e in notes:
+		if e is Dictionary:
+			top = maxi(top, int((e as Dictionary).get("n", 0)))
+	if not m.has_meta(meta):
+		m.set_meta(meta, maxi(0, top))
+		return
+	var last: int = int(m.get_meta(meta, 0))
+	for e in notes:
+		if e is Dictionary and int((e as Dictionary).get("n", 0)) > last:
+			m.say(String((e as Dictionary).get("text", "")), now_ms)
+	m.set_meta(meta, maxi(last, top))
 
 
 ## Hexy's ask: one line with [yes] [no]; an older ask still open closes (its chips go).
