@@ -198,9 +198,10 @@ func _tries(ph: Array) -> void:
 	check(String(m.guide_view(4).text) == "3 tries in · pick what wave does", "guide: pick what it does: '%s'" % m.guide_view(4).text)
 	# the name typed: the chat's field
 	var named: Dictionary = m.face_tap({"do": "rule_name"}, 950)
-	check(named.get("focus_field", false) and m.card_view().get("kind") == "name" and m.card_field == "wave", "WHEN's name: the chat's field opens with it")
-	m.card_field = "shake"
-	m.card_accept(960)
+	check(named.get("focus_field", false) and not bool(m.card_view().get("visible", false)), "WHEN's name: the chat's entry is focused, no name card (gd5)")
+	s.refresh(955)
+	check(_words(card).has("3 THEN · pick what it does"), "three tries in: THEN marked as the next step %s" % str(_words(card)))
+	m.send("shake", 960)
 	check(m.sense_card_view().when == "shake" and not Sense.naming(m), "Name keeps the typed name: shake")
 	m.face_tap({"do": "rule_then", "key": "quiet"}, 1000)
 	for frame in range(300):

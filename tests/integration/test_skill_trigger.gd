@@ -385,7 +385,8 @@ func _test_ask(ring: Object) -> void:
 	var direct: Array = _proof("skill_fire ")
 	check(_proof("skill_ask ").is_empty() and direct.size() == 1 and String(direct[0]).begins_with("hexy proof: skill_fire Wave action=rhythm via=direct"),
 		"after 5 yes the wave fires directly %s" % str(direct))
-	check(_buzzes.size() == buzzed + 1, "a short buzz confirms (%s)" % str(_buzzes))
+	# (gd5) then, no Hexy near, the rhythm runs solo: its own beat buzzes after the confirm
+	check(_buzzes.size() >= buzzed + 1 and _proof("rhythm_start members=1 via=solo").size() == 1, "a short buzz confirms, the rhythm runs solo (%s)" % str(_buzzes.slice(buzzed)))
 	check(_proof("skill_seen motion Wave").size() == 1 and String(_proof("skill_seen")[0]).ends_with("confirmed=5"), "skill_seen says confirmed=5")
 	check(_heard(m, "Wave → rhythm"), "Hexy says 'Wave → rhythm'")
 	# the question is gone after its answer
@@ -397,17 +398,18 @@ func _test_no(ring: Object) -> void:
 	var m = ScreenModel.new()
 	m.ring = ring
 	m.update(_phone_tick(ring), _t)
-	check(ring.act("skill_bind", {"name": "Wave", "then": "shot"}).ok and int(_rec("Wave").trigger.yes) == 0, "bound to shot: its yes start again")
+	# (gd5) song: asked with no Hexy near too (a shot needs one: not asked alone)
+	check(ring.act("skill_bind", {"name": "Wave", "then": "song"}).ok and int(_rec("Wave").trigger.yes) == 0, "bound to song: its yes start again")
 	var col0: Dictionary = (_rec("Wave").columns as Array)[0]
 	ProofScript.tail.clear()
 	_wave(ring, m)
 	var no_id: String = ""
 	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Wave? → shot":
+		if String(b.text) == "Wave? → play song":
 			for c: Dictionary in b.chips:
 				if String(c.label) == "no":
 					no_id = String(c.id)
-	check(no_id != "", "asked: 'Wave? → shot' [yes] [no]")
+	check(no_id != "", "asked: 'Wave? → play song' [yes] [no]")
 	m.chip_pressed(no_id, _t)
 	check(_proof("skill_answer ") == ["hexy proof: skill_answer Wave no"] and _proof("skill_fire ").is_empty(), "no: 'skill_answer Wave no', nothing fires %s" % str(_proof("skill_")))
 	var col: Dictionary = (_rec("Wave").columns as Array)[0]
@@ -591,13 +593,15 @@ func _test_routing() -> void:
 			"quiet":
 				check(ids == ["quiet_set"] and fr.calls[0][1].on == true, "(gd4) quiet: quiet_set {on} (%s)" % str(fr.calls))
 	check(Trigger.next("") == "rhythm" and Trigger.next("rhythm") == "shot" and Trigger.next("hi") == "quiet" and Trigger.next("quiet") == "", "the chip cycles none → rhythm → shot → song → cast → hi → quiet → none")
-	# not linked: the rhythm chip is not there, its why is said, nothing runs
+	# (gd5, A22 build 690) not linked: the rhythm runs on this phone alone (act_start solo)
 	var m2 = ScreenModel.new()
 	m2.ring = fr
 	m2.update(_route_tick(false), 0)
 	fr.calls = []
 	var ok: bool = Trigger.run(m2, "rhythm", 0)
-	check(not ok and fr.calls.is_empty() and _heard(m2, "rhythm: not linked yet"), "not linked: 'rhythm: not linked yet', nothing runs (%s)" % str(m2.logged.slice(-2)))
+	check(ok and fr.calls == [["act_start", {"kind": "rhythm", "args": {"solo": true}}]], "not linked: the rhythm runs solo (%s)" % str(fr.calls))
+	fr.calls = []
+	check(not Trigger.run(m2, "shot", 0) and fr.calls.is_empty() and _heard(m2, "shot: no Hexy near"), "not linked: a shot needs a Hexy near, nothing runs")
 	# a direct recognition: buzz, the line, act_start
 	fr.calls = []
 	tk = _route_tick(true)

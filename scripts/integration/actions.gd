@@ -555,6 +555,8 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 		"act_start":
 			var kind: String = String(args.get("kind", ""))
 			var act_args: Dictionary = args.get("args", {}) if args.get("args") is Dictionary else {}
+			if bool(act_args.get("solo", false)):
+				return r.together.solo(kind)  # (gd5) no Hexy near: on this phone alone
 			if kind == Spine.DOOR_SONG:
 				return r.together.pick_song(String(act_args.get("peer", "")))
 			return r.together.start(kind, act_args)

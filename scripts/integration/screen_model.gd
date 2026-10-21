@@ -1099,6 +1099,10 @@ func send(text: String, now_ms: int) -> bool:
 	_tapped()
 	if t == "":
 		return false
+	if (state == 3 or state == 4) and Sense.typed(self, t, now_ms):
+		# (gd5) the open sense card took the line: its THEN (an action word) or its WHEN name
+		typing = 0.0
+		return true
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	# (bg2) a typed line keeps the sheet at rest: the disc never vanishes.
 	if together:

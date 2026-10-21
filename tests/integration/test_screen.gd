@@ -560,18 +560,13 @@ func _test_face_drops() -> void:
 		s.call("refresh", 400)
 		check(_card_hit(s, "rule_name"), "04 the WHEN name reached through the card")
 		s.call("refresh", 405)
-		var name: Dictionary = _stream_kind(s, "name")
-		var field: LineEdit = s.chat.prompt
-		check(not name.is_empty() and s.chat.field_id == String(name.id) and field.text == "wave 2", "04 name drop: the chat's entry is its field, Hexy's name in it (wave 2: wave is taken)")
-		field.grab_focus()
-		m.say("a new line while naming", 410)
-		s.call("refresh", 410)
-		check(field.has_focus(), "04 name field keeps keyboard focus when the stream refreshes")
-		field.text = "My skill"
-		field.text_changed.emit(field.text)
-		check(m.card_field == "My skill", "04 stream field reaches the model")
-		check(_drop_button(s, name.get("id"), "Name") and String(m.sense_card_view().when) == "My skill", "04 Name keeps the typed name for the rule")
-		check(_stream_kind(s, "name").is_empty(), "04 the named drop leaves")
+		# (gd5, build 690) no "Name this change" bubble: the pill only focuses the entry
+		check(_stream_kind(s, "name").is_empty() and not m.chat_view(405).bubbles.any(func(b): return String(b.get("text", "")).contains("Name this change")),
+			"04 no naming bubble: the WHEN pill only focuses the chat's entry")
+		var prompts: int = fb.calls.filter(func(c): return c[0] == "prompt").size()
+		s.gesture("send", "My skill")
+		check(String(m.sense_card_view().when) == "My skill" and fb.calls.filter(func(c): return c[0] == "prompt").size() == prompts,
+			"04 the line typed is the rule's name, not sent to Hexy")
 		m.defer_save = true
 		check(_card_hit(s, "rule_then", {"key": "quiet"}) and m.saving == "My skill", "04 a THEN picked: the save reaches the existing worker seam")
 		for attempt in range(100):

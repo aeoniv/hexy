@@ -28,6 +28,7 @@ func _initialize() -> void:
 	_test_states()
 	_test_guide()
 	_test_guide_allow()
+	_test_typed_then()
 	_test_guide_screen()
 	await _test_worker()
 	quit(1 if failed else 0)
@@ -225,6 +226,7 @@ func _test_guide() -> void:
 	_feed(m, fb, 5000)
 	g = m.guide_view()
 	check(g.phase == "full" and g.text == "3 tries in · pick what wave 2 does" and _labels(g).is_empty(), "guide full: '%s' %s" % [g.text, str(_labels(g))])
+	check(bool(m.sense_card_view().then_next), "(gd5) three tries in, no THEN: the card marks THEN as the next step")
 	c = _chat(m, 5000)
 	check(not c.bubbles.any(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Save")), "no chat name card for the rule builder")
 	var calls: int = fb.calls.size()
@@ -241,8 +243,8 @@ func _test_guide() -> void:
 	check(fb.calls.filter(func(x): return x[0] == "learn_record_save").size() == saves, "a refused name is not tried again each tick")
 	fb.refuse.erase("learn_record_save")
 	m.face_tap({"do": "rule_name"}, 5300)
-	m.card_field = "shake"
-	m.card_accept(5310)
+	check(not bool(m.card_view().get("visible", false)), "(gd5) the WHEN pill raises no name card")
+	m.send("shake", 5310)
 	check(fb.calls.filter(func(x): return x[0] in ["learn_record_save", "skill_bind"]).slice(-2) == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "rhythm"}]]
 		and String(m.chat_line(5310)["text"]) == "Hexy · I learned shake.", "renamed: saved and bound; Hexy says 'I learned shake.'")
 	m.face_tap({"do": "sense_close"}, 5600)
@@ -273,6 +275,25 @@ func _test_guide() -> void:
 		"guide recording (the old way): '%s' %s" % [g.text, str(_labels(g))])
 	m.chip_pressed("guide|pause", 6300)
 	check(fb.calls[-1][0] == "learn_record_pause", "chip pause -> learn_record_pause")
+
+
+## (gd5, A22 build 690: the owner typed "quiet" when the tries were in) an action word typed
+## while the card is full is the THEN pick: saved and bound, not sent to Hexy, no name.
+func _test_typed_then() -> void:
+	var fb := Fakes.FakeBackend.new()
+	var m = ScreenModel.new()
+	m.ring = fb
+	_feed(m, fb, 0)
+	_at(m, 4)
+	m.face_tap({"do": "sense", "sense": "motion"}, 10)
+	for k in range(3):
+		m.face_tap({"do": "rule_try"}, 20 + k)
+		fb.end_try(true, 0.1, 9.0, "m/s2")
+		_feed(m, fb, 100 + k)
+	m.send("quiet", 200)
+	var saves: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind", "prompt"])
+	check(saves == [["learn_record_save", {"name": "wave 2"}], ["skill_bind", {"name": "wave 2", "then": "quiet"}]],
+		"typed 'quiet' with the tries in: THEN quiet, saved as wave 2 and bound, not sent to Hexy %s" % str(saves))
 
 
 func _test_guide_allow() -> void:

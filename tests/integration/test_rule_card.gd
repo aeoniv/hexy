@@ -17,6 +17,11 @@ extends SceneTree
 ##   toggle    off: not watched ("rule_toggle cover on=false"), on again watched
 ##   watch     the watch line carries the proximity's raw distance (near_cm=<v>)
 ##   forget    the record gone from the store ("rule_forget cover")
+##   late yes  (gd5, A22 build 690) a yes after the cover ended counts (confirmed + 1) and
+##             says "ok, next cover → go quiet" ("skill_confirm_late"), no "stays loud"
+##   solo      no Hexy near: a rule's rhythm runs on this phone alone ("rhythm_start
+##             members=1 via=solo"), its beat buzzing; hi is not asked ("skill_ask_alone"),
+##             a hi run says "no Hexy near"
 
 const Ring = preload("res://scripts/integration/ring.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
@@ -27,6 +32,7 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const Isolate = preload("res://tests/integration/support/isolate.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
 const TOY_PACK: String = "res://tests/golden/ffbrain-toy-pack"
 const RECEIPTS: String = "user://test_rc_receipts.json"
 
@@ -179,10 +185,56 @@ func _test_card(ring: Object, m: Object) -> void:
 	_run(ring, 4.0, "open", m)
 	var watch: Array = _proof("watch light,near ")
 	check(not watch.is_empty() and String(watch[0]).contains(" near_cm=5.0 "), "the watch line carries the raw proximity: near_cm=5.0 %s" % str(watch))
+	_test_late_yes(ring, m)
+	_test_solo(ring, m)
 	# forget
 	m.face_tap({"do": "sense", "sense": "light"}, _t)
 	m.face_tap({"do": "rule_forget", "name": "cover"}, _t)
 	check(_rec("cover").is_empty() and _proof("rule_forget cover").size() == 1 and ring.actions._watch_targets().is_empty(), "forget: gone from the store, not watched")
+
+
+func _ask_chip(m: Object, label: String) -> String:
+	for b: Dictionary in m.chat_view(_t).bubbles:
+		if String(b.text).begins_with("cover? → "):
+			for c: Dictionary in b.chips:
+				if String(c.label) == label:
+					return String(c.id)
+	return ""
+
+
+func _test_late_yes(ring: Object, m: Object) -> void:
+	_run(ring, 4.0, "open", m)
+	ProofScript.tail.clear()
+	_run(ring, 3.0, "covered", m)
+	var yes: String = _ask_chip(m, "yes")
+	check(yes != "", "covered: 'cover? → go quiet' asks [yes] [no] %s" % str(_proof("skill_")))
+	_run(ring, 2.5, "open", m)
+	check(_proof("state_exit cover").size() >= 1, "uncovered before the answer: the state is over")
+	var before: int = int((_rec("cover").get("trigger", {}) as Dictionary).get("yes", 0))
+	m.chip_pressed(yes, _t)
+	var after: int = int((_rec("cover").get("trigger", {}) as Dictionary).get("yes", 0))
+	var said: String = String(m.chat_line(_t)["text"])
+	check(after == before + 1 and _proof("skill_confirm_late cover action=quiet").size() == 1 and _proof("skill_fire cover").is_empty(),
+		"a late yes counts (%d -> %d), nothing fires %s" % [before, after, str(_proof("skill_"))])
+	check(said.ends_with("ok, next cover → go quiet") and not said.contains("stays loud"), "it says 'ok, next cover → go quiet' (%s)" % said)
+	_run(ring, 3.0, "open", m)
+
+
+func _test_solo(ring: Object, m: Object) -> void:
+	ProofScript.tail.clear()
+	var buzzed: Array = [0]
+	ring.together.buzz = func(_ms: int) -> bool:
+		buzzed[0] += 1
+		return true
+	check(Trigger.run(m, "rhythm", _t) and _proof("rhythm_start members=1 via=solo").size() == 1, "no Hexy near: rhythm runs solo %s" % str(_proof("rhythm")))
+	for i in range(30):
+		Clock.the().advance_ms(100)
+		ring.together.pulse_rhythm()
+	check(buzzed[0] >= 3 and ring.together.solo_kind() == "rhythm", "the solo beat buzzes (%d in 3 s)" % buzzed[0])
+	ProofScript.tail.clear()
+	Trigger._handle(m, {"n": 9999, "ask": "ask-hi", "name": "cover", "then": "hi", "direct": false}, _t)
+	check(_proof("skill_ask_alone cover action=hi").size() == 1 and _proof("skill_ask cover").is_empty(), "hi with no Hexy near: not asked")
+	check(not Trigger.run(m, "hi", _t) and String(m.chat_line(_t)["text"]).ends_with("hi: no Hexy near"), "a hi run alone says 'no Hexy near'")
 
 
 func _clean() -> void:

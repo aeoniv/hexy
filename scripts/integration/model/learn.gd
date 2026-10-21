@@ -201,10 +201,6 @@ static func guide(m: Object) -> Dictionary:
 		out.text = ("%s is saved · it is on" % learned) if out.phase == "saved" else "Tap a sense: show Hexy a change, pick what it does"
 		return out
 	var input: String = String(c.input)
-	if bool(c.naming):
-		out.phase = "naming"
-		out.text = "Name this change · type it, then Name"
-		return out
 	var sh: Dictionary = c.show
 	var rule: Dictionary = c.rule
 	out.phase = String(sh.phase)
@@ -255,9 +251,6 @@ static func clock(secs: float) -> String:
 ## A finished recording asks its name; a refused Save keeps the backend's
 ## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:
-	if Sense.naming(m):
-		# (gd5) the WHEN name typed in the chat's field; Name keeps it, Keep leaves it
-		return {"visible": true, "kind": "name", "text": "Name this change", "accept": "Name", "dismiss": "Keep", "field": true, "why": ""}
 	if bool(m._dict("learn").get("explicit", false)):
 		return {}  # (gd5) the rule builder saves by itself: no name card
 	if m._dict("learn").get("state") == "finished" and not m.folded.get(4, false):
@@ -355,7 +348,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 		"rule_name":
 			return Sense.name_start(m)
 		"rule_then":
-			Sense.pick_then(m, String(a.get("key", "")))
+			Sense.pick_then(m, String(a.get("key", "")), now_ms)
 			Sense.step(m, now_ms)
 		"rule_page":
 			Sense.next_page(m)
