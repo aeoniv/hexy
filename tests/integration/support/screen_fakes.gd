@@ -32,6 +32,10 @@ class FakeBackend:
 					# (gd2) practice.gd's auto draft, as learn_state shows it
 					learn = {"state": "recording", "need": null, "elapsed_s": 0.0, "senses": (args.get("senses", ["body"]) as Array).duplicate(), "steps": 0,
 						"auto": true, "input": String(args.get("input", "")), "gate": "waiting", "level": 0.0, "examples": [], "needed": 3, "waiting_s": 0.0}
+					if bool(args.get("explicit", false)):
+						# (gd5) the card's rule builder: tries armed by learn_try
+						learn.merge({"explicit": true, "armed": false, "armed_s": 0.0, "tries": []}, true)
+						return {"ok": true, "reason": "show %s: press Do it now, then do it" % String(args.get("input", ""))}
 					return {"ok": true, "reason": "catching %s: do it 3 times" % String(args.get("input", ""))}
 				learn = {"state": "recording", "need": String(args.get("need", "")), "elapsed_s": 0.0, "senses": ["body"], "steps": 1}
 				return {"ok": true, "reason": "recording (body)"}
@@ -58,6 +62,14 @@ class FakeBackend:
 					return {"ok": false, "reason": "a skill needs a name"}
 				learn = null
 				return {"ok": true, "reason": "saved %s: 1 steps (body)" % String(args.get("name", ""))}
+			"learn_try":
+				if learn == null or not bool(learn.get("explicit", false)):
+					return {"ok": false, "reason": "nothing is being shown: open a sense first"}
+				if bool(learn.armed):
+					return {"ok": false, "reason": "the try is open: do it now"}
+				learn["armed"] = true
+				learn["armed_s"] = 6.0
+				return {"ok": true, "reason": "do it now", "n": (learn["tries"] as Array).size() + 1}
 			"teach_practice_start":
 				teach = {"skill": String(args.get("skill", "")), "step": 1, "steps": 2, "match": null, "held_s": 0.0, "why": "not enough rows yet (3 of 16)"}
 				return {"ok": true, "reason": "step 1 of 2: %s" % String(args.get("skill", ""))}
@@ -78,6 +90,18 @@ class FakeBackend:
 		if ex.size() >= int(learn["needed"]):
 			learn["gate"] = "full"
 			learn["state"] = "finished"
+
+	## (gd5) The armed try ends (practice.gd _try_end): ok = one more example (the third
+	## closes the catching), else its why.
+	func end_try(ok: bool, before: float, after: float, unit: String, why: String = "") -> void:
+		if learn == null or not bool(learn.get("explicit", false)):
+			return
+		var tries: Array = learn["tries"]
+		tries.append({"n": tries.size() + 1, "ok": ok, "why": why, "before": before, "after": after, "unit": unit, "sense": "body", "input": String(learn.input)})
+		learn["armed"] = false
+		learn["armed_s"] = 0.0
+		if ok:
+			catch_example(1200)
 
 	func tick_fields(body: float) -> Dictionary:
 		var skill: Dictionary = {"id": "skill-1", "name": "wave", "need": null, "line": null, "steps": 2, "senses": ["body"], "at_ms": 0, "available": true, "why": null}

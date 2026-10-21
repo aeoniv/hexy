@@ -144,6 +144,25 @@ static func text_of(name: String, v: Variant) -> String:
 	return ""
 
 
+## (gd5) The number a comb cell shows (one reading in its unit, short): near in cm
+## (the raw distance, not near / far), the pose's upright; else text_of.
+static func short_of(name: String, v: Variant, text: String) -> String:
+	if v == null:
+		return ""
+	match name:
+		"near":
+			if v is Dictionary and ((v as Dictionary).get("cm") is float or (v as Dictionary).get("cm") is int):
+				return "%d cm" % roundi(float((v as Dictionary).cm))
+			return ""
+		"steps":
+			return "%d/min" % roundi(float(v)) if _num(v) else ""
+		"pose":
+			if v is Dictionary and (v as Dictionary).get("upright") != null:
+				return "%d %%" % roundi(clampf(float((v as Dictionary).upright), 0.0, 1.0) * 100.0)
+			return ""
+	return text
+
+
 ## The cell's level 0..1 (its live trace): the row channel's own scale.
 static func level_of(name: String, v: Variant) -> Variant:
 	var ch: Variant = channels_of(name, v)
@@ -185,7 +204,7 @@ func view() -> Dictionary:
 		var text: String = text_of(n, v)
 		if n == "motion" or n == "mic":
 			text = ""  # the live rows' own (sense.gd value_text)
-		out[n] = {"ok": absent == "", "live": v != null, "unit": String(UNIT[n]), "text": text,
+		out[n] = {"ok": absent == "", "live": v != null, "unit": String(UNIT[n]), "text": text, "short": short_of(n, v, text),
 			"level": level_of(n, v) if v != null else null, "why": absent if absent != "" else ("" if v != null else "no reading yet"),
 			"cell": String(CELL[n]), "line": line_of(n, absent, v != null)}
 	return out

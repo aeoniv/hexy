@@ -1,24 +1,26 @@
 extends SceneTree
-## OWN TEST (gd2): THE SENSE CARD (ui/sense_card.gd over scripts/integration/model/sense.gd)
+## OWN TEST (gd2, gd5): THE SENSE CARD (ui/sense_card.gd over scripts/integration/model/sense.gd)
 ## on the two phones the owner tests with, as the app lays them out (canvas_items
 ## stretch of 720 x 1280: the A22's 1080 x 2408 is 720 x 1605 units at 1.75 units per
 ## dp; the Fold 4's cover 904 x 2316 is 720 x 1844 at 2.09):
-##   fit       the panel inside the scene, the 16 dp gutters, every mark inside the
-##             panel; with six skills the sections that are not the focus fold to
-##             their title line; every handle a 48 dp touch
+##   fit       (gd5) the WHEN -> THEN rule builder: the panel inside the scene, the 16 dp
+##             gutters, every mark inside the panel, no word cut; WHEN's name, Do it now,
+##             the six THEN chips, close; with six rules the rows that fit; every handle
+##             a 48 dp touch; "hexy drawn: card motion ready"
 ##   taps      a tap on the panel is the card's handle, outside it closes the card;
 ##             a cell is no handle while the card is open
-##   proof     "hexy drawn: card motion new" (the drawn sense and focus)
+##   tries     (gd5) nothing starts by itself: Do it now starts the draft (explicit) and
+##             arms one try; each try "1.8 → 9.6 m/s²" and a check, or its why; the dots
+##   action    (gd5) three tries and no THEN: nothing saved; a THEN picked: saved under the
+##             WHEN name (learn_record_save) and bound (skill_bind)
+##   rules     (gd5) a rule's [on] / [off] (skill_toggle) and [forget] (skill_forget);
+##             "not watched" for a rule Hexy cannot watch for; Teach: [practise] and the
+##             streak "day 2/3" under the rules
 ##   title     the screen's name above the disc on every face, small and quiet
 ##   chat      (the owner's Teach shot) floating, a bubble is drawn whole or not at
 ##             all: the oldest goes while the lines are taller than the room
-##   then      (gd3) each skill row: "seen n× · k/5 · mine" and its THEN chip (a
-##             handle; "nothing" unbound, "start rhythm" bound), "not watched" for a
-##             skill Hexy cannot watch for; no [share] (no share act exists)
-##   words     (gd3) NEW SKILL's "do the movement once" drawn whole on its own line
-##   focus     (gd3, gd2 check D7) Teach with no streak to show: SKILLS is open
 ##   cell      (gd3) the cell's live trace bright and thick inside its hexagon, its
-##             peak reaching up the band; the match gauge only on a sense with a score
+##             peak reaching up the band; the match gauge on Teach's sense with a score
 
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Screen = preload("res://ui/screen.gd")
@@ -45,8 +47,8 @@ func _run() -> void:
 	for ph in PHONES:
 		for skills in [1, 6]:
 			await _fit(ph, skills)
-		await _then(ph)
-	await _words(PHONES[0])
+		await _rules(ph)
+	await _tries(PHONES[0])
 	await _cell(PHONES[0])
 	await _titles(PHONES[0])
 	_chat_whole()
@@ -72,7 +74,8 @@ func _tick(fb: Object, skills: int) -> Dictionary:
 	var rows: Array = []
 	for k in range(skills):
 		rows.append({"id": "s-%d" % k, "name": "wave %d" % k, "need": null, "line": null, "steps": 1, "senses": ["body"], "at_ms": 0,
-			"available": true, "why": null, "from_id": "fab-b2" if k == 1 else "", "examples": 3, "input": "motion"})
+			"available": true, "why": null, "from_id": "fab-b2" if k == 1 else "", "examples": 3, "input": "motion",
+			"then": "rhythm" if k == 0 else "", "seen": 7 if k == 0 else 0, "confirmed": 3 if k == 0 else 0, "watch": "", "on": true})
 	tk["skills"] = rows
 	tk["teach_dots"] = [{"name": "wave 0", "done": 4}]
 	tk["habits"] = {"lines": {1: {"run": 2, "habit": false}}, "count": 0}
@@ -80,53 +83,70 @@ func _tick(fb: Object, skills: int) -> Dictionary:
 	return tk
 
 
-func _fit(ph: Array, skills: int) -> void:
-	var tag: String = "%s, %d skill%s" % [String(ph[4]), skills, "" if skills == 1 else "s"]
+func _words(card: Control) -> Array:
+	return card.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
+
+
+func _small(s: Control, card: Control, ph: Array) -> Array:
+	var min_px: float = Kit.TOUCH_DP * float(ph[1]) - 0.5
+	var small: Array = []
+	for h in card.hits:
+		var r: Rect2 = s.handle_at(s.cube.position + (h.rect as Rect2).get_center())
+		if r.size.x < min_px or r.size.y < min_px:
+			small.append(String(h.action.do))
+	return small
+
+
+func _open(ph: Array, skills: int, face: int) -> Array:
 	var fb := Fakes.FakeBackend.new()
 	var m = Model.new()
 	m.ring = fb
 	m.update(_tick(fb, skills), 0)
 	m.turn_until_ms = 0
-	m.go(4, 0)
+	m.go(face, 0)
 	m.turn_until_ms = 0
 	var s: Control = _screen(m, ph)
 	await process_frame
 	m.face_tap({"do": "sense", "sense": "motion"}, 100)
-	for k in range(3):
-		fb.catch_example(1200)
 	m.update(_tick(fb, skills), 200)
 	s.refresh(200)
+	return [fb, m, s]
+
+
+func _fit(ph: Array, skills: int) -> void:
+	var tag: String = "%s, %d rule%s" % [String(ph[4]), skills, "" if skills == 1 else "s"]
+	var got: Array = await _open(ph, skills, 4)
+	var fb: Object = got[0]
+	var m: Object = got[1]
+	var s: Control = got[2]
 	var cube: Control = s.cube
 	var card: Control = cube.sense_card
 	var pr: Rect2 = card.panel
 	var u: float = s.u
 	check(card.visible and pr.has_area(), "%s: the card is open" % tag)
+	check(not fb.calls.any(func(c): return c[0] == "learn_record_start"), "%s: nothing starts by itself on open (explicit control)" % tag)
 	check(pr.position.x >= 16.0 * u - 0.5 and pr.end.x <= cube.size.x - 16.0 * u + 0.5 and pr.position.y >= 0.0 and pr.end.y <= cube.size.y + 0.5,
 		"%s: the panel inside the scene with its gutters %s in %s" % [tag, str(pr), str(cube.size)])
 	var out: Array = card.items.filter(func(it): return not pr.grow(1.0).encloses(it.rect))
 	check(out.is_empty(), "%s: every mark inside the panel (%d out)" % [tag, out.size()])
-	var titles: Array = card.items.filter(func(it): return it.type == "text" and String(it.text).begins_with("SKILLS"))
-	check(titles.size() == 1, "%s: the SKILLS title is drawn" % tag)
-	var focus_open: bool = card.hits.any(func(h): return h.action.do == "sense_name") and card.hits.any(func(h): return h.action.do == "sense_discard")
-	check(focus_open, "%s: the focus (NEW SKILL) is open: name it, discard" % tag)
-	var rows_drawn: int = card.hits.filter(func(h): return h.action.do == "sense_pick").size()
-	if skills == 6:
-		check(rows_drawn == 0 or rows_drawn == 6, "%s: SKILLS whole or folded to its title (%d rows)" % [tag, rows_drawn])
-	else:
-		check(rows_drawn == 1 and card.hits.any(func(h): return h.action.do == "sense_do") and card.hits.any(func(h): return h.action.do == "sense_then")
-			and not card.hits.any(func(h): return h.action.do == "sense_share"), "%s: the one skill, its do and its then chip, no share" % tag)
-	var min_px: float = Kit.TOUCH_DP * float(ph[1]) - 0.5
-	var small: Array = []
-	for h in card.hits:
-		var c: Vector2 = cube.position + (h.rect as Rect2).get_center()
-		var r: Rect2 = s.handle_at(c)
-		if r.size.x < min_px or r.size.y < min_px:
-			small.append(String(h.action.do))
+	var words: Array = _words(card)
+	check(words.has("MOTION") and words.has("1.8 m/s²") and words.has("1 WHEN") and words.has("wave") and words.has("2 SHOW IT") and words.has("3 THEN"),
+		"%s: header with the live number, WHEN with Hexy's name %s" % [tag, str(words)])
+	check(not words.any(func(w): return String(w).ends_with("…")), "%s: no word on the card cut short %s" % [tag, str(words.filter(func(w): return String(w).ends_with("…")))])
+	var does: Array = card.hits.map(func(h): return String(h.action.do))
+	check(does.has("rule_name") and does.has("rule_try") and does.has("sense_close") and does.count("rule_then") == 6,
+		"%s: the handles: the name, Do it now, six actions, close %s" % [tag, str(does)])
+	check(card.hits.filter(func(h): return h.action.do == "rule_then").map(func(h): return h.action.key) == ["quiet", "rhythm", "shot", "song", "cast", "hi"],
+		"%s: the actions in the card's order" % tag)
+	var rows_drawn: int = card.hits.filter(func(h): return h.action.do == "rule_toggle").size()
+	check(rows_drawn >= 1 and rows_drawn <= skills, "%s: the rules that fit (%d of %d)" % [tag, rows_drawn, skills])
+	check(not does.has("sense_section") and not does.has("sense_pick") and not does.has("sense_name"), "%s: no SKILLS / NEW SKILL sections" % tag)
+	var small: Array = _small(s, card, ph)
 	check(small.is_empty(), "%s: every card handle is a 48 dp touch %s" % [tag, str(small)])
-	check(card._told == "motion new", "%s: 'hexy drawn: card motion new'" % tag)
+	check(card._told == "motion ready", "%s: 'hexy drawn: card motion ready' (%s)" % [tag, card._told])
 	# taps: on the panel the card's own handle; outside, the card closes
-	var name_hit: Array = card.hits.filter(func(h): return h.action.do == "sense_name")
-	check(cube.handle_key_at((name_hit[0].rect as Rect2).get_center()) == ["card", {"do": "sense_name"}], "%s: a press on name it is the card's handle" % tag)
+	var try_hit: Array = card.hits.filter(func(h): return h.action.do == "rule_try")
+	check(cube.handle_key_at((try_hit[0].rect as Rect2).get_center()) == ["card", {"do": "rule_try"}], "%s: a press on Do it now is the card's handle" % tag)
 	var outside: Vector2 = Vector2(cube.size.x / 2.0, maxf(2.0, pr.position.y / 2.0)) if pr.position.y > 4.0 else Vector2(cube.size.x / 2.0, (pr.end.y + cube.size.y) / 2.0)
 	cube.tap(outside)
 	check(m.sense_card_view().is_empty(), "%s: a tap outside the panel closes the card" % tag)
@@ -135,20 +155,70 @@ func _fit(ph: Array, skills: int) -> void:
 	s.free()
 
 
-## (gd3) The SKILLS rows on Teach with no streak (D7): the then chips, seen n×, k/5.
-func _then(ph: Array) -> void:
+## (gd5) Do it now, the tries, the THEN required, the save and the bind.
+func _tries(ph: Array) -> void:
+	var got: Array = await _open(ph, 1, 4)
+	var fb: Object = got[0]
+	var m: Object = got[1]
+	var s: Control = got[2]
+	var card: Control = s.cube.sense_card
+	m.face_tap({"do": "rule_try"}, 300)
+	check(fb.calls.filter(func(c): return c[0] in ["learn_record_start", "learn_try"]) == [["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion", "explicit": true}], ["learn_try", {}]],
+		"Do it now: the draft starts (explicit) and one try is armed %s" % str(fb.calls))
+	m.update(_tick(fb, 1), 400)
+	s.refresh(400)
+	check(card._told == "motion armed" and _words(card).has("watching · 6 s") and not card.hits.any(func(h): return h.action.do == "rule_try"),
+		"armed: the seconds left, no second press (%s %s)" % [card._told, str(_words(card))])
+	fb.end_try(true, 0.1, 9.6, "m/s2")
+	m.update(_tick(fb, 1), 500)
+	s.refresh(500)
+	var v: Dictionary = m.sense_card_view()
+	check(v.dots == [true, false, false] and _words(card).has("0.1 → 9.6 m/s²"), "one try accepted: its numbers, one dot %s %s" % [str(v.dots), str(_words(card))])
+	check(card.items.any(func(it): return it.type == "polyline" and it.color == Style.AMBER and (it.pts as PackedVector2Array).size() == 3), "the accepted try wears its check")
+	m.face_tap({"do": "rule_try"}, 600)
+	fb.end_try(false, 0.1, 0.2, "m/s2", "no change seen")
+	m.update(_tick(fb, 1), 700)
+	s.refresh(700)
+	check(_words(card).has("no change seen") and m.sense_card_view().dots == [true, false, false], "a try not caught: its why, no dot %s" % str(_words(card)))
+	check(String(m.guide_view(4).text) == "Not caught: no change seen · press Do it now again", "the guide says why: '%s'" % m.guide_view(4).text)
+	for k in range(2):
+		m.face_tap({"do": "rule_try"}, 800 + k)
+		fb.end_try(true, 0.1, 8.0 + float(k), "m/s2")
+	m.update(_tick(fb, 1), 900)
+	s.refresh(900)
+	check(m.sense_card_view().dots == [true, true, true] and m.sense_card_view().show.phase == "full", "three tries in: the dots full")
+	check(not fb.calls.any(func(c): return c[0] == "learn_record_save"), "three tries and no THEN: nothing is saved (an action is required)")
+	check(String(m.guide_view(4).text) == "3 tries in · pick what wave does", "guide: pick what it does: '%s'" % m.guide_view(4).text)
+	# the name typed: the chat's field
+	var named: Dictionary = m.face_tap({"do": "rule_name"}, 950)
+	check(named.get("focus_field", false) and m.card_view().get("kind") == "name" and m.card_field == "wave", "WHEN's name: the chat's field opens with it")
+	m.card_field = "shake"
+	m.card_accept(960)
+	check(m.sense_card_view().when == "shake" and not Sense.naming(m), "Name keeps the typed name: shake")
+	m.face_tap({"do": "rule_then", "key": "quiet"}, 1000)
+	for frame in range(300):
+		if not m.saving_now() or m.poll_save(1001 + frame):
+			break
+		await process_frame
+	var saves: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind"])
+	check(saves == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "quiet"}]],
+		"a THEN picked: saved under the WHEN name and bound %s" % str(saves))
+	s.free()
+
+
+## (gd5) The rule rows: on / off, forget, not watched; Teach: practise and the streak.
+func _rules(ph: Array) -> void:
 	var tag: String = String(ph[4])
 	var fb := Fakes.FakeBackend.new()
 	var m = Model.new()
 	m.ring = fb
-	var tk: Dictionary = _tick(fb, 3)
-	tk["skills"][0].merge({"then": "rhythm", "seen": 7, "confirmed": 3, "score": 0.82, "watch": ""}, true)
-	tk["skills"][1].merge({"then": "", "seen": 0, "confirmed": 0, "score": null, "watch": ""}, true)
-	tk["skills"][2].merge({"examples": 0, "steps": 2, "watch": "Hexy watches only for a skill caught on a sense card"}, true)
-	tk.erase("habits")
+	var tk: Dictionary = _tick(fb, 2)
+	tk["skills"][1].merge({"then": "shot", "on": false}, true)
+	tk["skills"].append({"id": "s-x", "name": "steps", "steps": 2, "senses": ["body"], "available": true, "input": "motion", "examples": 0,
+		"then": "", "watch": "Hexy watches only for a skill caught on a sense card"})
 	m.update(tk, 0)
 	m.turn_until_ms = 0
-	m.go(3, 0)
+	m.go(4, 0)
 	m.turn_until_ms = 0
 	var s: Control = _screen(m, ph)
 	await process_frame
@@ -156,54 +226,43 @@ func _then(ph: Array) -> void:
 	m.update(tk, 200)
 	s.refresh(200)
 	var card: Control = s.cube.sense_card
-	var words: Array = card.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
-	check(card.hits.filter(func(h): return h.action.do == "sense_pick").size() == 3, "%s: Teach with no streak: SKILLS is the open section (D7)" % tag)
-	check(words.has("start rhythm") and words.has("nothing") and words.has("not watched") and words.has("→"), "%s: the then chips: start rhythm, nothing, not watched %s" % [tag, str(words)])
-	check(words.has("seen 7× · 3/5 · mine") and words.has("seen 0× · 0/5 · from fab-b2"), "%s: seen n× from recognitions, the yes k/5, mine / from %s" % [tag, str(words)])
-	var thens: Array = card.hits.filter(func(h): return h.action.do == "sense_then")
-	check(thens.size() == 2 and thens.map(func(h): return int(h.action.i)) == [0, 1], "%s: a then chip on each watched skill" % tag)
-	var min_px: float = Kit.TOUCH_DP * float(ph[1]) - 0.5
-	var small: Array = []
-	for h in card.hits:
-		var r: Rect2 = s.handle_at(s.cube.position + (h.rect as Rect2).get_center())
-		if r.size.x < min_px or r.size.y < min_px:
-			small.append(String(h.action.do))
-	check(small.is_empty() and s.cube.handle_key_at((thens[0].rect as Rect2).get_center()) == ["card", {"do": "sense_then", "i": 0}],
-		"%s: the then chip is a 48 dp handle of the card, every handle too %s" % [tag, str(small)])
-	var pr: Rect2 = card.panel
-	check(card.items.all(func(it): return pr.grow(1.0).encloses(it.rect)), "%s: every mark inside the panel" % tag)
-	# a tap binds the next trigger through skill_bind
+	var words: Array = _words(card)
+	var toggles: Array = card.hits.filter(func(h): return h.action.do == "rule_toggle")
+	var forgets: Array = card.hits.filter(func(h): return h.action.do == "rule_forget")
+	var all_three: bool = words.has("not watched")
+	check(words.has("wave 0 → start rhythm") and words.has("on") and toggles.size() >= 1, "%s: a rule on: 'wave 0 → start rhythm' [on] %s" % [tag, str(words)])
+	check(words.has("wave 1 → shot") and words.has("off"), "%s: a rule off [off] after the rules on" % tag)
+	if not all_three:
+		# not every row fits: "more" turns to the next ones
+		check(card.hits.any(func(h): return h.action.do == "rule_page"), "%s: rows that do not fit: a 'more' handle" % tag)
+		m.face_tap({"do": "rule_page"}, 250)
+		s.refresh(260)
+		words = _words(card)
+		all_three = words.has("not watched")
+		check(all_three, "%s: 'more' shows the next rows: the one not watched %s" % [tag, str(words)])
+	else:
+		check(toggles.size() == 2 and forgets.size() == 3, "%s: not watched has no switch; forget on each" % tag)
 	fb.calls = []
-	m.face_tap({"do": "sense_then", "i": 0}, 300)
-	m.face_tap({"do": "sense_then", "i": 1}, 310)
-	check(fb.calls.filter(func(cl): return cl[0] == "skill_bind").map(func(cl): return cl[1]) == [{"name": "wave 0", "then": "shot"}, {"name": "wave 1", "then": "rhythm"}],
-		"%s: a tap binds the next trigger: rhythm → shot, nothing → rhythm %s" % [tag, str(fb.calls)])
+	m.face_tap({"do": "rule_toggle", "name": "wave 0", "on": false}, 300)
+	m.face_tap({"do": "rule_forget", "name": "wave 1"}, 310)
+	check(fb.calls == [["skill_toggle", {"name": "wave 0", "on": false}], ["skill_forget", {"name": "wave 1"}]], "%s: on / off and forget through their acts %s" % [tag, str(fb.calls)])
+	check(_small(s, card, ph).is_empty(), "%s: every rule handle a 48 dp touch" % tag)
 	s.free()
-
-
-## (gd3) NEW SKILL's words: whole, on their own line (they were cut beside the dots).
-func _words(ph: Array) -> void:
-	var fb := Fakes.FakeBackend.new()
-	var m = Model.new()
-	m.ring = fb
-	m.update(_tick(fb, 1), 0)
-	m.turn_until_ms = 0
-	m.go(4, 0)
-	m.turn_until_ms = 0
-	var s: Control = _screen(m, ph)
-	await process_frame
-	m.face_tap({"do": "sense", "sense": "motion"}, 100)
-	m.update(_tick(fb, 1), 200)
-	s.refresh(200)
-	var card: Control = s.cube.sense_card
-	var words: Array = card.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
-	check(words.has("do the movement once"), "NEW SKILL's words drawn whole on their own line %s" % str(words))
-	check(not words.any(func(w): return String(w).ends_with("…")), "no word on the card cut short %s" % str(words.filter(func(w): return String(w).ends_with("…"))))
-	s.free()
+	# Teach: the same card, practise on each rule, the streak under them
+	var got: Array = await _open(ph, 1, 3)
+	var m3: Object = got[1]
+	var s3: Control = got[2]
+	var c3: Control = s3.cube.sense_card
+	var w3: Array = _words(c3)
+	check(c3.visible and w3.has("1 WHEN") and w3.has("wave 0 · day 2/3") and c3.hits.any(func(h): return h.action.do == "rule_practise" and h.action.name == "wave 0"),
+		"%s: Teach opens the same card, practise and the streak line %s" % [tag, str(w3)])
+	m3.face_tap({"do": "rule_practise", "name": "wave 0"}, 400)
+	check(m3.sense_card_view().is_empty() and (got[0] as Object).calls.any(func(c): return c[0] == "teach_practice_start"), "%s: practise starts Teach's practice, the card closes" % tag)
+	s3.free()
 
 
 ## (gd3) The cell: its live trace bright and thick, a small movement reaching up its
-## band; the match gauge on a sense whose skill has a score.
+## band; the match gauge on Teach's sense whose skill has a score; (gd5) on Learn the number.
 func _cell(ph: Array) -> void:
 	var fb := Fakes.FakeBackend.new()
 	var m = Model.new()
@@ -229,8 +288,14 @@ func _cell(ph: Array) -> void:
 		tall = tall or (float(ys.max()) - float(ys.min())) > 6.0 * s.u
 	check(not traces.is_empty() and traces.all(func(it): return float(it.width) >= Style.STRUT * s.u - 0.01), "the cell trace is bright and thick (%d traces)" % traces.size())
 	check(tall, "a small movement still reaches up the trace's band (scaled to its peak over the floor)")
-	var arcs: Array = comb.items.filter(func(it): return it.type == "arc")
-	check(arcs.size() >= 4, "the match gauge is back on the motion cell (its score), beside the centre's (%d arcs)" % arcs.size())
+	var words: Array = comb.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
+	check(words.has("1.8 m/s²"), "the motion cell shows its number on Learn %s" % str(words))
+	m.turn_until_ms = 0
+	m.go(3, t)
+	m.turn_until_ms = 0
+	s.refresh(t + 1)
+	var arcs: Array = s.cube.face.items.filter(func(it): return it.type == "arc")
+	check(arcs.size() >= 4, "Teach: the match gauge on the motion cell (its score), beside the centre's (%d arcs)" % arcs.size())
 	s.free()
 
 

@@ -151,7 +151,7 @@ static func vector_of(row: Dictionary, senses: Array) -> PackedFloat32Array:
 
 # -- learn ----------------------------------------------------------------------
 
-func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms: int, auto: bool = false, input: String = "") -> Dictionary:
+func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms: int, auto: bool = false, input: String = "", explicit: bool = false) -> Dictionary:
 	if not _draft.is_empty():
 		return {"ok": false, "reason": "a recording is already open: finish, save or discard it first"}
 	if need != "" and need_line(need) <= 0:
@@ -174,7 +174,10 @@ func learn_record_start(need: String, live_senses: Array, wanted: Array, now_ms:
 		"rows": [], "steps": [], "seg_from": 0, "elapsed_ms": 0, "seg_ms": now_ms}
 	if auto:
 		_draft.merge({"auto": true, "input": input, "gate": GATE_WAITING, "level": 0.0, "floor": NAN, "ring": [],
-			"examples": [], "t0": -1, "rest_ms": 0, "last_t": -1, "since_ms": now_ms})
+			"examples": [], "t0": -1, "rest_ms": 0, "last_t": -1, "since_ms": now_ms,
+			"explicit": explicit, "armed_from": -1, "armed_until": -1, "tries": [], "onset_t": -1, "shown_last": null})
+		if explicit:
+			return {"ok": true, "reason": "show %s: press Do it now, then do it" % (input if input != "" else "it")}
 		return {"ok": true, "reason": "catching %s: do it %d times" % [input if input != "" else ", ".join(PackedStringArray(senses)), EXAMPLES_NEEDED]}
 	return {"ok": true, "reason": "recording (%s)" % ", ".join(PackedStringArray(senses))}
 
@@ -640,6 +643,8 @@ static func window_values(rows: Array, senses: Array) -> PackedFloat32Array:
 ## the example this row closed ({n, len_ms, rows, trace}) or {}.
 func _auto_row(row: Dictionary) -> Dictionary:
 	var senses: Array = _draft["senses"] as Array
+	if bool(_draft.get("explicit", false)):
+		return _try_row(row, senses)
 	var w: Dictionary = cut_row(_draft, row, senses)
 	# (gd4) a state's exit edge only ends its hold (the next example can start); on the
 	# held senses a capped change (8 s that neither came back nor settled) is no example
@@ -657,6 +662,166 @@ func _auto_row(row: Dictionary) -> Dictionary:
 		_draft["gate"] = GATE_WAITING
 	_draft["since_ms"] = int(w["to_t"])
 	return ex
+
+
+## (gd5, owner: "the controls over simplified that makes worst to the user") THE TRY:
+## an explicit draft (the card's "Do it now") counts an example only when it is shown
+## inside a try. learn_try arms TRY_MS; the change must START inside it (its onset at
+## most TRY_PRE_MS before the press) and is then let to finish (a gesture comes back,
+## a state settles, at most MAX_SPAN_MS). Each try ends once, ok or with its why:
+##   ok        the change cut as an example (the gate's own gesture / state)
+##   "no change seen"                       nothing started in the window
+##   "it did not settle or come back"       capped (8 s neither back nor steady)
+##   "already changed before the press"     a state held from before the press
+##   "it was changing before the press"     an onset before the press, still moving
+## The gate runs on every row (its baseline and the live room keep up); a change cut
+## outside a try is no example. before = the sense's shown value on the last row before
+## the press, after = the state's plateau row, or for a gesture the row farthest from
+## before in the window (shown_of: lux, m/s2, %, deg ...).
+const TRY_MS: int = 6000
+const TRY_PRE_MS: int = 250
+## A try that sees no row for this long after its window ends is closed ("no reading").
+const TRY_STALE_MS: int = 3000
+var _tries_said: Array = []
+
+
+## Arms one try on the explicit draft. {ok, reason, n}.
+func learn_try(now_ms: int) -> Dictionary:
+	if _draft.is_empty() or not bool(_draft.get("auto", false)) or String(_draft["state"]) != "recording":
+		return {"ok": false, "reason": "nothing is being shown: open a sense first"}
+	if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED:
+		return {"ok": false, "reason": "%d tries are in: pick what it does" % EXAMPLES_NEEDED}
+	if int(_draft.get("armed_until", -1)) >= 0:
+		return {"ok": false, "reason": "the try is open: do it now"}
+	_draft["explicit"] = true
+	_draft["armed_from"] = now_ms
+	_draft["armed_until"] = now_ms + TRY_MS
+	_draft["try_before"] = _draft.get("shown_last")
+	_draft["try_far"] = null
+	_draft["onset_t"] = -1
+	return {"ok": true, "reason": "do it now", "n": (_draft["tries"] as Array).size() + 1}
+
+
+## The sense whose value a try shows: the draft's first (light before near, body ...).
+static func shown_sense(senses: Array) -> String:
+	for s in ORDER:
+		if senses.has(s):
+			return s
+	return ""
+
+
+const SHOWN_UNIT: Dictionary = {"body": "m/s2", "sound": "pct", "light": "lx", "near": "near", "tilt": "deg", "baro": "hPa",
+	"steps": "steps/min", "loc": "m", "pose": "upright", "peer": "peers"}
+
+
+## A row's value of `sense` in its unit (null when the row has none): light in lux, the
+## body's acceleration magnitude, the sound in %, tilt in degrees from upright ...
+static func shown_of(row: Dictionary, sense: String) -> Variant:
+	var x: Array = values_of(row, sense)
+	if x.is_empty():
+		return null
+	match sense:
+		"body":
+			# the card's own motion number (actions.gd sense_now): the acceleration beyond gravity
+			return absf(Vector3(float(x[0]), float(x[1]), float(x[2])).length() - GRAVITY)
+		"sound":
+			return float(x[0]) * 100.0
+		"light":
+			return lux_of(float(x[0]))
+		"tilt":
+			var g: Vector3 = Vector3(float(x[0]), float(x[1]), float(x[2]))
+			return rad_to_deg(g.angle_to(Vector3(0.0, -1.0, 0.0))) if g.length() > 0.0 else null
+		"steps":
+			return float(x[0]) * 120.0
+		"loc":
+			return float(x[0]) * 1000.0
+		"peer":
+			return float(x[0]) * 4.0
+	return float(x[0])
+
+
+func _try_row(row: Dictionary, senses: Array) -> Dictionary:
+	var t: int = int(row.get("t_ms", 0))
+	var sense: String = shown_sense(senses)
+	var shown: Variant = shown_of(row, sense)
+	var until: int = int(_draft.get("armed_until", -1))
+	var from: int = int(_draft.get("armed_from", -1))
+	var was: String = String(_draft["gate"])
+	var w: Dictionary = cut_row(_draft, row, senses)
+	var gate: String = String(_draft["gate"])
+	if until < 0 or t < from:
+		# no try open (or a row from before the press): the gate keeps up, nothing counts
+		if shown != null:
+			_draft["shown_last"] = shown
+			if until >= 0:
+				_draft["try_before"] = shown
+		return {}
+	if was == GATE_WAITING and (gate != GATE_WAITING or (not w.is_empty() and w.has("rows"))):
+		_draft["onset_t"] = t
+	var onset: int = int(_draft.get("onset_t", -1))
+	var mine: bool = onset >= from - TRY_PRE_MS and onset <= until
+	var before: Variant = _draft.get("try_before")
+	if before == null and shown != null and gate == GATE_WAITING:
+		before = shown  # no row before the press: the first one after it
+		_draft["try_before"] = shown
+	if mine and shown != null and before != null:
+		var far: Variant = _draft.get("try_far")
+		if far == null or absf(float(shown) - float(before)) > absf(float(far) - float(before)):
+			_draft["try_far"] = shown
+	if not w.is_empty() and w.has("rows") and mine:
+		if bool(w.get("capped", false)):
+			_try_end(false, "it did not settle or come back", before, _draft.get("try_far"), sense)
+			return {}
+		var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": int(w["len_ms"]), "rows": w["rows"],
+			"trace": resample_levels(w["levels"] as Array, TRACE_POINTS), "kind": String(w.get("kind", KIND_GESTURE))}
+		if w.has("plateau"):
+			ex["plateau"] = w["plateau"]
+			ex["base"] = w["base"]
+		(_draft["examples"] as Array).append(ex)
+		_draft["since_ms"] = int(w["to_t"])
+		var after: Variant = shown if String(ex.kind) == KIND_STATE else _draft.get("try_far")
+		_try_end(true, "", before, after, sense)
+		if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED:
+			_draft["gate"] = GATE_FULL
+		return ex
+	if t > until and not (mine and gate == GATE_MOVING):
+		var why: String = "no change seen"
+		if gate == GATE_HOLDING and not mine:
+			why = "already changed before the press"
+		elif gate == GATE_MOVING:
+			why = "it was changing before the press"
+		_try_end(false, why, before, _draft.get("try_far") if _draft.get("try_far") != null else shown, sense)
+	if shown != null and t > until:
+		_draft["shown_last"] = shown
+	return {}
+
+
+func _try_end(ok: bool, why: String, before: Variant, after: Variant, sense: String) -> void:
+	var tries: Array = _draft["tries"]
+	var tr: Dictionary = {"n": tries.size() + 1, "ok": ok, "why": why, "sense": sense, "unit": String(SHOWN_UNIT.get(sense, "")),
+		"before": float(before) if before != null else null, "after": float(after) if after != null else null,
+		"input": String(_draft.get("input", ""))}
+	tries.append(tr)
+	_tries_said.append(tr.duplicate())
+	_draft["armed_until"] = -1
+	_draft["armed_from"] = -1
+	_draft["onset_t"] = -1
+	_draft["try_far"] = null
+
+
+## A try whose window ended with no row after it (the sense stopped reading): closed.
+func try_stale(now_ms: int) -> void:
+	if _draft.is_empty() or int(_draft.get("armed_until", -1)) < 0:
+		return
+	if now_ms > int(_draft["armed_until"]) + TRY_STALE_MS:
+		_try_end(false, "no reading", _draft.get("try_before"), null, shown_sense(_draft["senses"] as Array))
+
+
+## The tries ended since the last call (the shell's proof lines).
+func take_tries() -> Array:
+	var out: Array = _tries_said
+	_tries_said = []
+	return out
 
 
 ## (gd4) THE KIND NEW SKILL PICKED FROM THE SIGNAL: the kind most examples were cut as
@@ -955,7 +1120,11 @@ func learn_state(now_ms: int) -> Variant:
 			"input": String(_draft.get("input", "")), "gate": String(_draft["gate"]), "level": float(_draft["level"]),
 			"examples": ex, "needed": EXAMPLES_NEEDED, "waiting_s": float(maxi(0, now_ms - int(_draft["since_ms"]))) / 1000.0,
 			"kind": kind_of(_draft["examples"] as Array) if not (_draft["examples"] as Array).is_empty() else null,
-			"holding": String(_draft["gate"]) == GATE_HOLDING}
+			"holding": String(_draft["gate"]) == GATE_HOLDING,
+			# (gd5) the card's tries: explicit, the one armed now (s left), each try's outcome
+			"explicit": bool(_draft.get("explicit", false)), "armed": int(_draft.get("armed_until", -1)) >= 0,
+			"armed_s": float(maxi(0, int(_draft.get("armed_until", -1)) - now_ms)) / 1000.0 if int(_draft.get("armed_until", -1)) >= 0 else 0.0,
+			"tries": (_draft.get("tries", []) as Array).duplicate(true)}
 	return {"state": String(_draft["state"]), "need": _draft["need"], "elapsed_s": float(elapsed) / 1000.0,
 		"senses": (_draft["senses"] as Array).duplicate(), "steps": steps}
 

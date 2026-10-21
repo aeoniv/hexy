@@ -3,37 +3,39 @@ extends "res://ui/face.gd"
 ## 03 Teach and 04 Learn, drawn over the scene (not through the cube: it is not a face
 ## and is not masked to the disc), its panel centred on the disc, the scene's width
 ## less a 16 dp gutter each side. The scene hands every tap to it while it is open;
-## a tap outside the panel closes it (cube_view tap). Every mark is a reading or a
-## handle, no pictogram:
-##   header     the sense's name, its status (live / off / no sensor / allow: a handle),
-##              the live trace and the value in its unit
-##   SKILLS k/6 one row per saved skill of this sense, two lines: its name and how well
-##              Hexy knows it (a bar of 5: the fly's last score when it saw it);
-##              "seen n×" (the times Hexy recognised it), the yes k/5 to its trigger,
-##              mine / from <peer>; on the right "→" and its THEN chip, the trigger
-##              it is bound to (a handle: a tap binds the next one, trigger.gd
-##              ORDER; "nothing" when none), or "not watched" for a skill Hexy
-##              cannot watch for. The row's left is a handle (it is picked); the
-##              picked one's button [do] (gd3: no [share]: no share act exists)
-##   NEW SKILL  the examples caught of the needed (filled / hollow dots), what to do,
-##              the caught examples drawn; [name it] [discard] once caught; [allow]
-##   TEACH      the practice streak: <skill> · day r/k -> habit, and the step in practice
-## A section title is a handle: it becomes the focus. The focus (Learn: NEW SKILL,
-## Teach: TEACH) is marked; when the panel does not fit the scene, only the focus is
-## open and the others show their title line.
-## Prints "hexy drawn: card <sense> <section>" when the sense or the focus drawn changes.
+## a tap outside the panel closes it (cube_view tap).
+## (gd5, owner on build 687: "very difficult to grasp what it needs to do, the interface
+## is very complicated, and the controls over simplified") ONE WHEN -> THEN RULE
+## BUILDER, top to bottom; every mark a reading or a handle, no pictogram:
+##   header    the sense's name and status (allow: a handle); its live number in its
+##             unit, big, beside its trace
+##   1 WHEN    the change's name (a handle: the chat's field names it) and the tries
+##             accepted of 3 as dots
+##   2 SHOW IT [Do it now] (a handle: one try armed); while armed the seconds left;
+##             each try: "362 → 40 lx" and a check, or its why
+##   3 THEN    the six actions as chips, one picked (a handle each)
+##   rule      "cover → go quiet": what saves once 3 tries and an action are in
+##   rules     this sense's rules: "name → action", [on] / [off] (a handle), [forget]
+##             (Learn) or [practise] (Teach); the streak "day k/3" under them on Teach
+##   [close]
+## When the panel does not fit the scene, the tries keep only the last one and the
+## rules list keeps the rows that fit (the newest first).
+## Prints "hexy drawn: card <sense> <phase>" when the sense or the SHOW IT phase drawn changes.
 
 const GUTTER: float = 16.0
 const PAD: float = 12.0
 const ROW: float = 28.0
-const TITLE_ROW: float = 34.0
+const LABEL_ROW: float = 20.0
+const VALUE_ROW: float = 36.0
+## The WHEN label's column, left of the name.
+const LABEL_W: float = 64.0
 const TRACE_H: float = 40.0
-const BUTTON_H: float = 40.0
+const BUTTON_H: float = 48.0
 const BUTTON_W: float = 88.0
 const BUTTON_GAP: float = 10.0
-## (gd3) a skill row: two lines, its then chip on the right.
-const SKILL_ROW: float = 48.0
-const CHIP_H: float = 36.0
+const CHIP_H: float = 40.0
+const CHIP_GAP: float = 8.0
+const RULE_ROW: float = 48.0
 const RADIUS: float = 12.0
 ## Opaque: the cells under it are not handles while it is open, so they are not seen either.
 const PANEL_FILL: Color = Style.GROUND
@@ -63,27 +65,63 @@ func on_panel(p: Vector2) -> bool:
 	return visible and panel.has_point(p)
 
 
+# --- the plan: how tall each part is -----------------------------------------------------------
+
+func _header_h() -> float:
+	return (PAD + CHIP_H + VALUE_ROW + 8.0) * u
+
+
+func _when_h() -> float:
+	return (8.0 + CHIP_H + 8.0) * u
+
+
+func _show_h(v: Dictionary, tries_n: int) -> float:
+	var sh: Dictionary = v.get("show", {})
+	var button: bool = String(sh.get("phase", "")) in ["ready", "armed", "allow"]
+	return (4.0 + LABEL_ROW + (BUTTON_H + 6.0 if button else 0.0) + ROW + float(tries_n) * ROW + 6.0) * u
+
+
+func _then_h() -> float:
+	return (4.0 + LABEL_ROW + CHIP_H + 4.0) * u
+
+
+func _rule_h() -> float:
+	return (ROW + 6.0) * u
+
+
+func _rules_h(n: int, teach: bool) -> float:
+	if n == 0:
+		return 0.0
+	return (4.0 + LABEL_ROW + float(n) * RULE_ROW + (ROW if teach else 0.0) + 6.0) * u
+
+
+func _close_h() -> float:
+	return PAD * u
+
+
 func build(v: Dictionary) -> void:
 	panel = Rect2()
 	if v.is_empty():
 		return
 	var w: float = maxf(0.0, size.x - 2.0 * GUTTER * u)
 	var max_h: float = maxf(0.0, size.y - GUTTER * u)
-	var focus: String = String(v.get("focus", "new"))
-	var sections: Array = ["skills", "new"]
-	if not (v.get("teach", {}) as Dictionary).is_empty():
-		sections.append("teach")
-	if not sections.has(focus):
-		# (gd3, gd2 check D7) Teach's focus without a streak to show: SKILLS is the open section
-		focus = "skills"
-	var header_h: float = (PAD + ROW + TRACE_H + PAD) * u
-	var full: float = header_h + PAD * u
-	for s in sections:
-		full += TITLE_ROW * u + _body_h(v, String(s))
-	var open_all: bool = full <= max_h
-	var h: float = header_h + PAD * u
-	for s in sections:
-		h += TITLE_ROW * u + (_body_h(v, String(s)) if open_all or String(s) == focus else 0.0)
+	var tries: Array = v.get("tries", [])
+	var rules: Array = v.get("rules", [])
+	var teach: bool = String(v.get("teach", "")) != ""
+	var learns: bool = String((v.get("show", {}) as Dictionary).get("phase", "cannot")) != "cannot"
+	var fixed: float = _header_h() + _close_h()
+	if learns:
+		fixed += _when_h() + _then_h() + _rule_h()
+	# the tries all (or only the last), the rules that fit
+	var tries_n: int = tries.size()
+	var rules_n: int = rules.size()
+	var h: float = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
+	if h > max_h and tries_n > 1:
+		tries_n = 1
+		h = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
+	while h > max_h and rules_n > 0:
+		rules_n -= 1
+		h = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
 	h = minf(h, max_h)
 	var top: float = clampf(size.y / 2.0 - h / 2.0, minf(top_min, maxf(0.0, size.y - h)), maxf(0.0, size.y - h))
 	panel = Rect2(GUTTER * u, top, w, h)
@@ -91,16 +129,32 @@ func build(v: Dictionary) -> void:
 	var x0: float = panel.position.x + PAD * u
 	var iw: float = w - 2.0 * PAD * u
 	var y: float = _header(v, x0, panel.position.y + PAD * u, iw)
-	for s in sections:
-		var open: bool = open_all or String(s) == focus
-		line(Vector2(panel.position.x, y), Vector2(panel.end.x, y), Color(Style.DIM, 0.6), Style.HAIR * u)
-		y = _title(v, String(s), x0, y, iw, String(s) == focus)
-		if open:
-			y = _body(v, String(s), x0, y, iw)
-	var told: String = "%s %s" % [String(v.get("input", "")), focus]
+	if learns:
+		y = _rule_line_sep(y)
+		y = _when(v, x0, y, iw)
+	y = _rule_line_sep(y)
+	y = _show(v, x0, y, iw, tries.slice(tries.size() - tries_n))
+	if learns:
+		y = _rule_line_sep(y)
+		y = _then(v, x0, y, iw)
+		y = _rule(v, x0, y, iw)
+	if rules_n > 0:
+		y = _rule_line_sep(y)
+		# the rows that fit, from the page the person turned to (rule_page: the next rows)
+		var start: int = (int(v.get("page", 0)) * rules_n) % maxi(1, rules.size())
+		var shown: Array = []
+		for k in range(rules_n):
+			shown.append(rules[(start + k) % rules.size()])
+		y = _rules(v, x0, y, iw, shown, teach, rules_n < rules.size())
+	var told: String = "%s %s" % [String(v.get("input", "")), String((v.get("show", {}) as Dictionary).get("phase", ""))]
 	if told != _told:
 		_told = told
 		print("hexy drawn: card %s" % told)
+
+
+func _rule_line_sep(y: float) -> float:
+	line(Vector2(panel.position.x, y), Vector2(panel.end.x, y), Color(Style.DIM, 0.6), Style.HAIR * u)
+	return y
 
 
 # --- the header --------------------------------------------------------------------------------
@@ -108,10 +162,19 @@ func build(v: Dictionary) -> void:
 func _header(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	var fs: int = Style.type_px(Style.BODY, u)
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	text(Rect2(x0, y + (ROW * u - float(fs) * 1.3) / 2.0, iw * 0.5, float(fs) * 1.4), String(v.get("title", "")), fs, Kit.INK, false, 1, Kit.bold())
+	var title: String = String(v.get("title", ""))
+	var tw: float = Kit.width_of(title, fs, Kit.bold()) + 4.0 * u
+	var ry: float = y + CHIP_H * u / 2.0
+	text(Rect2(x0, ry - float(fs) * 0.7, tw, float(fs) * 1.4), title, fs, Kit.INK, false, 1, Kit.bold())
+	# the close handle on the right of the title row
+	var cw: float = maxf(BUTTON_W * u, Kit.width_of("close", sfs) + 28.0 * u)
+	var cr: Rect2 = Rect2(x0 + iw - cw, y, cw, CHIP_H * u)
+	box(cr, Style.NONE, Style.DIM, Style.LINE_W * u, CHIP_H * u / 2.0)
+	text(Rect2(cr.position.x, cr.get_center().y - float(sfs) * 0.7, cr.size.x, float(sfs) * 1.4), "close", sfs, Kit.MUTED, true)
+	hit(cr, {"do": "sense_close"})
 	var st: String = String(v.get("status", ""))
 	var sw: float = Kit.width_of(st, sfs) + 18.0 * u
-	var sr: Rect2 = Rect2(x0 + iw - sw, y, sw, ROW * u)
+	var sr: Rect2 = Rect2(x0 + tw + 12.0 * u, y + (CHIP_H - ROW) * u / 2.0, sw, ROW * u)
 	var dot: Vector2 = Vector2(sr.position.x + 5.0 * u, sr.get_center().y)
 	match st:
 		"live":
@@ -125,17 +188,27 @@ func _header(v: Dictionary, x0: float, y: float, iw: float) -> float:
 		_:
 			circle(dot, 4.0 * u, Style.DIM, false, Style.LINE_W * u)
 	text(Rect2(sr.position.x + 14.0 * u, sr.get_center().y - float(sfs) * 0.7, sw - 14.0 * u, float(sfs) * 1.4), st, sfs, FOCUS if st == "allow" else Kit.MUTED if st != "live" else Kit.INK)
-	y += ROW * u
+	y += CHIP_H * u
+	# the live number, big, and the trace beside it
+	var big: int = Style.type_px(Style.BODY, u) * 2
 	var value: String = String(v.get("value", ""))
-	var vw: float = (Kit.width_of(value, fs) + 8.0 * u) if value != "" else 0.0
-	_trace(v.get("trace", []), Rect2(x0, y + 4.0 * u, iw - vw, TRACE_H * u - 8.0 * u), Kit.ACCENT)
+	var vw: float = minf(iw * 0.62, Kit.width_of(value, big, Kit.bold()) + 8.0 * u) if value != "" else 0.0
 	if value != "":
-		text(Rect2(x0 + iw - vw + 8.0 * u, y + (TRACE_H * u - float(fs) * 1.3) / 2.0, vw, float(fs) * 1.4), value, fs, Kit.INK)
-	return y + TRACE_H * u + PAD * u
+		text(Rect2(x0, y + (VALUE_ROW * u - float(big) * 1.3) / 2.0, vw, float(big) * 1.4), value, big, Kit.INK, false, 1, Kit.bold())
+	# a second reading (the light card's near), small, beside the number
+	var v2: String = String(v.get("value2", ""))
+	if v2 != "":
+		var w2: float = Kit.width_of(v2, sfs) + 12.0 * u
+		text(Rect2(x0 + vw + 4.0 * u, y + (VALUE_ROW * u - float(sfs) * 1.3) / 2.0, w2, float(sfs) * 1.4), v2, sfs, Kit.INK)
+		vw += w2
+	_trace(v.get("trace", []), Rect2(x0 + vw + 8.0 * u, y + 4.0 * u, maxf(0.0, iw - vw - 8.0 * u), VALUE_ROW * u - 8.0 * u), Kit.ACCENT)
+	return y + (VALUE_ROW + 8.0) * u
 
 
 ## A trace of levels 0..1 across `r` (a null is a gap); flat at the foot when quiet.
 func _trace(vals: Array, r: Rect2, color: Color) -> void:
+	if r.size.x <= 2.0:
+		return
 	line(Vector2(r.position.x, r.end.y), Vector2(r.end.x, r.end.y), Color(Style.DIM, 0.5), Style.HAIR * u)
 	var pts: PackedVector2Array = PackedVector2Array()
 	var n: int = vals.size()
@@ -152,185 +225,170 @@ func _trace(vals: Array, r: Rect2, color: Color) -> void:
 		polyline(pts, color, Style.LINE_W * u)
 
 
-# --- the sections ------------------------------------------------------------------------------
-
-func _title(v: Dictionary, s: String, x0: float, y: float, iw: float, focused: bool) -> float:
+func _label(x0: float, y: float, iw: float, words: String) -> float:
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	var words: String = ""
-	match s:
-		"skills":
-			words = "SKILLS  %d/%d" % [(v.get("skills", []) as Array).size(), int(v.get("slots", 6))]
-		"new":
-			words = "NEW SKILL"
-		"teach":
-			words = "TEACH  " + _teach_words(v.get("teach", {}))
-	var r: Rect2 = Rect2(x0, y, iw, TITLE_ROW * u)
-	if focused:
-		line(Vector2(x0 - PAD * u + 2.0 * u, y + 6.0 * u), Vector2(x0 - PAD * u + 2.0 * u, y + TITLE_ROW * u - 6.0 * u), FOCUS, Style.STRUT * u)
-	text(Rect2(x0, r.get_center().y - float(sfs) * 0.7, iw * (0.45 if s == "new" else 1.0), float(sfs) * 1.4), words, sfs, Kit.INK if focused else Kit.MUTED, false, 1, Kit.bold())
-	if s == "new":
-		_caught_dots(v.get("new", {}), Vector2(x0 + iw * 0.45, r.get_center().y), iw * 0.55)
-	hit(r, {"do": "sense_section", "name": s})
-	return y + TITLE_ROW * u
+	text(Rect2(x0, y + (LABEL_ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.MUTED, false, 1, Kit.bold())
+	return y + LABEL_ROW * u
 
 
-func _teach_words(t: Dictionary) -> String:
-	if t.is_empty():
-		return ""
-	var head: String = String(t.get("skill", ""))
-	var streak: String = ("habit · day %d" % int(t.run)) if bool(t.get("habit", false)) else "day %d/%d → habit" % [int(t.run), int(t.days)]
-	return streak if head == "" else "%s · %s" % [head, streak]
+# --- 1 WHEN ------------------------------------------------------------------------------------
 
-
-func _body_h(v: Dictionary, s: String) -> float:
-	match s:
-		"skills":
-			var n: int = (v.get("skills", []) as Array).size()
-			return ((float(n) * SKILL_ROW if n > 0 else ROW) + (BUTTON_H + 8.0 if n > 0 else 0.0) + 6.0) * u
-		"new":
-			var nv: Dictionary = v.get("new", {})
-			var buttons: bool = String(nv.get("phase", "")) in ["captured", "failed", "allow"]
-			# (gd3) waiting: its words on their own line over the activity bar (never cut beside the dots)
-			var bar: bool = String(nv.get("phase", "")) == "waiting" and nv.get("level") != null
-			return (ROW + (ROW if bar else 0.0) + (ROW if not (nv.get("traces", []) as Array).is_empty() else 0.0) + (BUTTON_H + 8.0 if buttons else 0.0) + 6.0) * u
-		"teach":
-			var t: Dictionary = v.get("teach", {})
-			return (ROW + 6.0) * u if int(t.get("steps", 0)) > 0 else 0.0
-	return 0.0
-
-
-func _body(v: Dictionary, s: String, x0: float, y: float, iw: float) -> float:
-	match s:
-		"skills":
-			return _skills(v, x0, y, iw)
-		"new":
-			return _new(v.get("new", {}), x0, y, iw)
-		"teach":
-			var t: Dictionary = v.get("teach", {})
-			if int(t.get("steps", 0)) > 0:
-				var sfs: int = Style.type_px(Style.SMALL, u)
-				var m: Variant = t.get("match")
-				var words: String = "practising step %d/%d%s" % [int(t.step), int(t.steps), (" · match %.2f" % float(m)) if m != null else ""]
-				text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK)
-				return y + (ROW + 6.0) * u
-	return y
-
-
-func _skills(v: Dictionary, x0: float, y: float, iw: float) -> float:
-	var rows: Array = v.get("skills", [])
+func _when(v: Dictionary, x0: float, y: float, iw: float) -> float:
+	y += 8.0 * u
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	if rows.is_empty():
-		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), "no skill of this sense yet", sfs, Kit.MUTED)
-		return y + (ROW + 6.0) * u
-	var rh: float = SKILL_ROW * u
-	for i in range(rows.size()):
-		var r: Dictionary = rows[i]
-		var picked: bool = bool(r.get("picked", false))
-		var t1: float = y + rh * 0.27 - float(sfs) * 0.7
-		var t2: float = y + rh * 0.73 - float(sfs) * 0.7
-		text(Rect2(x0, t1, iw * 0.3, float(sfs) * 1.4), String(r.get("name", "")), sfs, Kit.INK if picked else Kit.MUTED, false, 1, Kit.bold() if picked else null)
-		# how well Hexy knows it: 5 segments, filled by the fly's last score when it saw it
-		var seg: float = iw * 0.03
-		for k in range(5):
-			var sr: Rect2 = Rect2(x0 + iw * 0.31 + float(k) * seg * 1.3, y + rh * 0.27 - ROW * u * 0.2, seg, ROW * u * 0.4)
-			box(sr, Style.LINE if k < int(r.get("well", 0)) else Style.NONE, Style.DIM, Style.HAIR * u)
-		var from: String = String(r.get("from", ""))
-		var who: String = "mine" if from == "" else "from " + from
-		var watched: bool = String(r.get("watch", "")) == ""
-		var sub: String = who
-		if watched:
-			sub = "seen %d× · %d/%d · %s" % [int(r.get("seen", 0)), mini(int(r.get("confirmed", 0)), CONFIRM_NEEDED), CONFIRM_NEEDED, who]
-		elif int(r.get("examples", 0)) > 0:
-			sub = "%d examples · %s" % [int(r.examples), who]
-		# (gd4) a state skill says so, and "now" while its state holds
-		if String(r.get("kind", "gesture")) == "state":
-			sub = ("state now · " if bool(r.get("held", false)) else "state · ") + sub
-		text(Rect2(x0, t2, iw * 0.58, float(sfs) * 1.4), sub, sfs, Kit.MUTED)
-		hit(Rect2(x0, y, iw * 0.58, rh), {"do": "sense_pick", "i": i})
-		if picked:
-			line(Vector2(x0, y + rh - 2.0 * u), Vector2(x0 + iw * 0.3, y + rh - 2.0 * u), Style.LINE, Style.LINE_W * u)
-		# THEN: "→" and the trigger chip (a handle), or why Hexy does not watch for it
-		var cx: float = x0 + iw * 0.64
-		if watched:
-			text(Rect2(x0 + iw * 0.59, y + rh / 2.0 - float(sfs) * 0.7, iw * 0.05, float(sfs) * 1.4), "→", sfs, Kit.INK, true)
-			var cr: Rect2 = Rect2(cx, y + (rh - CHIP_H * u) / 2.0, x0 + iw - cx, CHIP_H * u)
-			var words: String = String(r.get("then_words", ""))
-			var bound: bool = words != ""
-			box(cr, Color(Style.AMBER, 0.14) if bound else Style.NONE, Style.AMBER if bound else Style.DIM, Style.LINE_W * u, CHIP_H * u / 2.0, 0.0 if bound else 3.0 * u, 3.0 * u)
-			text(Rect2(cr.position.x, cr.get_center().y - float(sfs) * 0.7, cr.size.x, float(sfs) * 1.4), words if bound else "nothing", sfs, Kit.INK if bound else Kit.MUTED, true, 1, Kit.bold() if bound else null)
-			hit(cr, {"do": "sense_then", "i": i})
-		else:
-			text(Rect2(cx, y + rh / 2.0 - float(sfs) * 0.7, x0 + iw - cx, float(sfs) * 1.4), "not watched", sfs, Kit.MUTED, true)
-		y += rh
-	var pick: int = int(v.get("pick", 0))
-	if pick >= 0 and pick < rows.size():
-		var row: Dictionary = rows[pick]
-		if bool(row.get("available", true)):
-			_button(Vector2(x0, y + 4.0 * u), "do", {"do": "sense_do", "i": pick})
-		else:
-			text(Rect2(x0, y + (BUTTON_H * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(row.get("why", "")), sfs, Kit.MUTED)
-		y += (BUTTON_H + 8.0) * u
-	return y + 6.0 * u
+	text(Rect2(x0, y + CHIP_H * u / 2.0 - float(sfs) * 0.7, LABEL_W * u, float(sfs) * 1.4), "1 WHEN", sfs, Kit.MUTED, false, 1, Kit.bold())
+	var fs: int = Style.type_px(Style.BODY, u)
+	var dots: Array = v.get("dots", [])
+	var dr: float = 6.0 * u
+	var dots_w: float = float(dots.size()) * dr * 3.4
+	var nx: float = x0 + LABEL_W * u
+	var nr: Rect2 = Rect2(nx, y, x0 + iw - nx - dots_w - 8.0 * u, CHIP_H * u)
+	var naming: bool = bool(v.get("naming", false))
+	box(nr, Color(Style.LINE, 0.08), FOCUS if naming else Style.DIM, Style.LINE_W * u, CHIP_H * u / 2.0)
+	text(Rect2(nr.position.x + 14.0 * u, nr.get_center().y - float(fs) * 0.7, nr.size.x - 28.0 * u, float(fs) * 1.4), String(v.get("when", "")), fs, Kit.INK, false, 1, Kit.bold())
+	if int(v.get("face", 4)) == 4:
+		hit(nr, {"do": "rule_name"})  # the chat's field names it (04's name card); on 03 a reading
+	for i in range(dots.size()):
+		var c: Vector2 = Vector2(x0 + iw - dots_w + dr + float(i) * dr * 3.4, y + CHIP_H * u / 2.0)
+		circle(c, dr, FOCUS if bool(dots[i]) else Style.DIM, bool(dots[i]), Style.LINE_W * u)
+	return y + (CHIP_H + 8.0) * u
 
 
-## (gd3) The yes a trigger asks before it fires directly (trigger.gd CONFIRM_NEEDED).
-const CONFIRM_NEEDED: int = 5
+# --- 2 SHOW IT ---------------------------------------------------------------------------------
 
-
-func _caught_dots(nv: Dictionary, at: Vector2, _w: float) -> void:
-	if not bool(nv.get("learns", false)) or String(nv.get("phase", "")) in ["allow", "cannot", "refused"]:
-		return
-	var n: int = int(nv.get("needed", 3))
-	var k: int = int(nv.get("caught", 0))
-	var r: float = 5.0 * u
-	for i in range(n):
-		var c: Vector2 = Vector2(at.x + r + float(i) * r * 3.2, at.y)
-		circle(c, r, Style.AMBER if i < k else Style.DIM, i < k, Style.LINE_W * u)
-		if i == k and bool(nv.get("moving", false)):
-			circle(c, r + 3.0 * u, Style.AMBER, false, Style.HAIR * u)
-	# (gd3) the dots alone here: the words are the body's first line, whole (they were cut beside the dots)
-
-
-func _new(nv: Dictionary, x0: float, y: float, iw: float) -> float:
+func _show(v: Dictionary, x0: float, y: float, iw: float, tries: Array) -> float:
+	var sh: Dictionary = v.get("show", {})
+	var phase: String = String(sh.get("phase", ""))
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	var phase: String = String(nv.get("phase", ""))
-	var words: String = String(nv.get("text", ""))
-	if phase == "waiting":
-		# (gd3) what to do, whole on its own line; under it the live activity the gate reads: a bar, the onset mark on it
-		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK)
-		var lv: Variant = nv.get("level")
-		if lv != null:
-			y += ROW * u
-			var br: Rect2 = Rect2(x0, y + ROW * u * 0.4, iw, ROW * u * 0.2)
-			box(br, Style.NONE, Style.DIM, Style.HAIR * u)
-			box(Rect2(br.position, Vector2(br.size.x * clampf(float(lv), 0.0, 1.0), br.size.y)), Style.LINE, Style.NONE)
-			line(Vector2(br.position.x + br.size.x * 0.12, br.position.y - 3.0 * u), Vector2(br.position.x + br.size.x * 0.12, br.end.y + 3.0 * u), Style.AMBER, Style.LINE_W * u)
-	else:
-		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), words, sfs, Kit.INK if phase in ["captured", "saving"] else Kit.MUTED)
+	y = _label(x0, y + 4.0 * u, iw, "2 SHOW IT")
+	match phase:
+		"ready":
+			_button(Rect2(x0, y, iw, BUTTON_H * u), "Do it now", {"do": "rule_try"}, true)
+			y += (BUTTON_H + 6.0) * u
+		"armed":
+			# armed: the seconds left; no handle (the try is open)
+			var br: Rect2 = Rect2(x0, y, iw, BUTTON_H * u)
+			box(br, Color(FOCUS, 0.14), FOCUS, Style.STRUT * u, BUTTON_H * u / 2.0)
+			var fs: int = Style.type_px(Style.BODY, u)
+			text(Rect2(br.position.x, br.get_center().y - float(fs) * 0.7, br.size.x, float(fs) * 1.4), "watching · %d s" % ceili(float(sh.get("armed_s", 0.0))), fs, Kit.INK, true, 1, Kit.bold())
+			y += (BUTTON_H + 6.0) * u
+		"allow":
+			_button(Rect2(x0, y, iw, BUTTON_H * u), "allow", {"do": "sense_allow"}, true)
+			y += (BUTTON_H + 6.0) * u
+	text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(sh.get("text", "")), sfs, Kit.INK if phase in ["ready", "armed"] else Kit.MUTED)
 	y += ROW * u
-	var traces: Array = nv.get("traces", [])
-	if not traces.is_empty():
-		var n: int = maxi(1, int(nv.get("needed", 3)))
-		var tw: float = (iw - float(n - 1) * 8.0 * u) / float(n)
-		for i in range(traces.size()):
-			_trace(traces[i], Rect2(x0 + float(i) * (tw + 8.0 * u), y + 3.0 * u, tw, ROW * u - 6.0 * u), Style.AMBER)
-		y += ROW * u
-	if phase in ["captured", "failed"]:
-		var bx: float = _button(Vector2(x0, y + 4.0 * u), "name it", {"do": "sense_name"})
-		_button(Vector2(bx, y + 4.0 * u), "discard", {"do": "sense_discard"})
-		y += (BUTTON_H + 8.0) * u
-	elif phase == "allow":
-		_button(Vector2(x0, y + 4.0 * u), "allow", {"do": "sense_allow"})
-		y += (BUTTON_H + 8.0) * u
+	for t in tries:
+		y = _try_row(t as Dictionary, x0, y, iw)
 	return y + 6.0 * u
 
 
-## A button (a rounded rect, its word) at `at`; returns the x after it.
-func _button(at: Vector2, word: String, action: Dictionary) -> float:
+## One try: its number, "362 → 40 lx", and a check (accepted) or its why.
+func _try_row(t: Dictionary, x0: float, y: float, iw: float) -> float:
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	var bw: float = maxf(BUTTON_W * u, Kit.width_of(word, sfs, Kit.bold()) + 28.0 * u)
-	var r: Rect2 = Rect2(at, Vector2(bw, BUTTON_H * u))
-	box(r, Color(Style.LINE, 0.12), Style.LINE, Style.LINE_W * u, BUTTON_H * u / 2.0)
-	text(Rect2(r.position.x, r.get_center().y - float(sfs) * 0.7, r.size.x, float(sfs) * 1.4), word, sfs, Kit.INK, true, 1, Kit.bold())
+	var ok: bool = bool(t.get("ok", false))
+	var cy: float = y + ROW * u / 2.0
+	text(Rect2(x0, cy - float(sfs) * 0.7, 24.0 * u, float(sfs) * 1.4), "%d" % int(t.get("n", 0)), sfs, Kit.MUTED)
+	var words: String = String(t.get("words", ""))
+	var ww: float = iw * 0.5
+	text(Rect2(x0 + 24.0 * u, cy - float(sfs) * 0.7, ww, float(sfs) * 1.4), words, sfs, Kit.INK if ok else Kit.MUTED, false, 1, Kit.bold() if ok else null)
+	var rx: float = x0 + 24.0 * u + ww + 8.0 * u
+	if ok:
+		var k: float = 6.0 * u
+		polyline(PackedVector2Array([Vector2(rx, cy), Vector2(rx + k * 0.8, cy + k * 0.8), Vector2(rx + k * 2.2, cy - k)]), FOCUS, Style.STRUT * u)
+	else:
+		text(Rect2(rx, cy - float(sfs) * 0.7, x0 + iw - rx, float(sfs) * 1.4), String(t.get("why", "")), sfs, Kit.MUTED)
+	return y + ROW * u
+
+
+# --- 3 THEN ------------------------------------------------------------------------------------
+
+func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
+	y = _label(x0, y + 4.0 * u, iw, "3 THEN")
+	var acts: Array = v.get("actions", [])
+	var cols: int = maxi(1, acts.size())
+	var cw: float = (iw - float(cols - 1) * CHIP_GAP * u) / float(cols)
+	var sfs: int = Style.type_px(Style.SMALL, u)
+	for i in range(acts.size()):
+		var a: Dictionary = acts[i]
+		var r: Rect2 = Rect2(x0 + float(i % cols) * (cw + CHIP_GAP * u), y + float(i / cols) * (CHIP_H + CHIP_GAP) * u, cw, CHIP_H * u)
+		var picked: bool = bool(a.get("picked", false))
+		box(r, Color(FOCUS, 0.22) if picked else Style.NONE, FOCUS if picked else Style.DIM, (Style.STRUT if picked else Style.LINE_W) * u, CHIP_H * u / 2.0)
+		text(Rect2(r.position.x, r.get_center().y - float(sfs) * 0.7, r.size.x, float(sfs) * 1.4), String(a.get("label", "")), sfs, Kit.INK if picked else Kit.MUTED, true, 1, Kit.bold() if picked else null)
+		hit(r, {"do": "rule_then", "key": String(a.get("key", ""))})
+	return y + (CHIP_H + 4.0) * u
+
+
+## The rule being made: "cover → go quiet" and what it waits for.
+func _rule(v: Dictionary, x0: float, y: float, iw: float) -> float:
+	var r: Dictionary = v.get("rule", {})
+	var sfs: int = Style.type_px(Style.SMALL, u)
+	var then_w: String = String(r.get("then_words", ""))
+	var words: String = "%s → %s" % [String(r.get("when", "")), then_w if then_w != "" else "nothing yet"]
+	var left: String = ""
+	if bool(r.get("saving", false)):
+		left = "saving"
+	elif String(v.get("saved_why", "")) != "":
+		left = "not saved: " + String(v.saved_why)
+	elif not bool(r.get("ready", false)):
+		left = "%d/%d tries%s" % [int(v.get("accepted", 0)), int(v.get("needed", 3)), "" if then_w != "" else " · pick one"]
+	text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw * 0.5, float(sfs) * 1.4), words, sfs, Kit.INK, false, 1, Kit.bold())
+	text(Rect2(x0 + iw * 0.5, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw * 0.5, float(sfs) * 1.4), left, sfs, Kit.MUTED)
+	return y + (ROW + 6.0) * u
+
+
+# --- the rules of this sense -------------------------------------------------------------------
+
+func _rules(v: Dictionary, x0: float, y: float, iw: float, rows: Array, teach: bool, more: bool) -> float:
+	var all: Array = v.get("rules", [])
+	var ly: float = y + 4.0 * u
+	y = _label(x0, ly, iw * 0.6, "RULES %d/%d" % [all.size(), int(v.get("slots", 6))])
+	if more:
+		# not all rows fit: "more" turns to the next ones
+		var sfs0: int = Style.type_px(Style.SMALL, u)
+		var mr: Rect2 = Rect2(x0 + iw - BUTTON_W * u, ly, BUTTON_W * u, LABEL_ROW * u)
+		text(Rect2(mr.position.x, mr.get_center().y - float(sfs0) * 0.7, mr.size.x, float(sfs0) * 1.4), "more %d" % (all.size() - rows.size()), sfs0, Kit.INK, true, 1, Kit.bold())
+		hit(mr, {"do": "rule_page"})
+	var sfs: int = Style.type_px(Style.SMALL, u)
+	var rh: float = RULE_ROW * u
+	var face: int = int(v.get("face", 4))
+	for r in rows:
+		var row: Dictionary = r
+		var name: String = String(row.get("name", ""))
+		var then_w: String = String(row.get("then_words", ""))
+		var cy: float = y + rh / 2.0
+		var on: bool = bool(row.get("on", false))
+		var words: String = "%s → %s" % [name, then_w if then_w != "" else "nothing"]
+		var sub: String = "seen %d× · %d/5" % [int(row.get("seen", 0)), mini(int(row.get("confirmed", 0)), 5)]
+		if String(row.get("from", "")) != "":
+			sub = "seen %d× · from %s" % [int(row.get("seen", 0)), String(row.from)]
+		if bool(row.get("held", false)):
+			sub = "now · " + sub
+		var bw: float = maxf(BUTTON_W * u * 0.8, Kit.width_of("practise", sfs) + 24.0 * u)
+		var lw: float = iw - 2.0 * bw - 2.0 * BUTTON_GAP * u
+		text(Rect2(x0, cy - float(sfs) * 1.25, lw, float(sfs) * 1.4), words, sfs, Kit.INK if on else Kit.MUTED, false, 1, Kit.bold() if on else null)
+		text(Rect2(x0, cy + float(sfs) * 0.05, lw, float(sfs) * 1.4), sub, sfs, Kit.MUTED)
+		var tr: Rect2 = Rect2(x0 + lw + BUTTON_GAP * u, y + (rh - CHIP_H * u) / 2.0, bw, CHIP_H * u)
+		if bool(row.get("can", true)):
+			box(tr, Color(FOCUS, 0.22) if on else Style.NONE, FOCUS if on else Style.DIM, (Style.STRUT if on else Style.LINE_W) * u, CHIP_H * u / 2.0)
+			text(Rect2(tr.position.x, tr.get_center().y - float(sfs) * 0.7, tr.size.x, float(sfs) * 1.4), "on" if on else "off", sfs, Kit.INK if on else Kit.MUTED, true, 1, Kit.bold() if on else null)
+			hit(tr, {"do": "rule_toggle", "name": name, "on": not on})
+		else:
+			text(Rect2(tr.position.x, tr.get_center().y - float(sfs) * 0.7, tr.size.x, float(sfs) * 1.4), "not watched", sfs, Kit.MUTED, true)
+		var fr: Rect2 = Rect2(tr.end.x + BUTTON_GAP * u, tr.position.y, bw, CHIP_H * u)
+		var word: String = "practise" if face == 3 else "forget"
+		box(fr, Style.NONE, Style.DIM, Style.LINE_W * u, CHIP_H * u / 2.0)
+		text(Rect2(fr.position.x, fr.get_center().y - float(sfs) * 0.7, fr.size.x, float(sfs) * 1.4), word, sfs, Kit.MUTED, true)
+		hit(fr, {"do": "rule_practise" if face == 3 else "rule_forget", "name": name})
+		y += rh
+	if teach:
+		text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(v.get("teach", "")), sfs, Kit.INK)
+		y += ROW * u
+	return y + 6.0 * u
+
+
+## A button (a rounded rect, its word) over `r`.
+func _button(r: Rect2, word: String, action: Dictionary, strong: bool) -> void:
+	var fs: int = Style.type_px(Style.BODY if strong else Style.SMALL, u)
+	box(r, Color(Style.LINE, 0.16 if strong else 0.08), Style.LINE, (Style.STRUT if strong else Style.LINE_W) * u, r.size.y / 2.0)
+	text(Rect2(r.position.x, r.get_center().y - float(fs) * 0.7, r.size.x, float(fs) * 1.4), word, fs, Kit.INK, true, 1, Kit.bold())
 	hit(r, action)
-	return r.end.x + BUTTON_GAP * u

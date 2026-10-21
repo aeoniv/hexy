@@ -468,6 +468,23 @@ func _face_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
 	return false
 
 
+## (gd5) A handle of the open sense card, pressed through the scene (the card owns its taps).
+func _card_hit(s: Control, id: String, extra: Dictionary = {}) -> bool:
+	var cube: Control = s.get("cube")
+	var card: Control = cube.get("sense_card")
+	for h in card.get("hits"):
+		if h.action.get("do") != id:
+			continue
+		var matches: bool = true
+		for key in extra:
+			matches = matches and h.action.get(key) == extra[key]
+		if not matches:
+			continue
+		cube.call("tap", (h.rect as Rect2).get_center())
+		return true
+	return false
+
+
 ## (ui1) The stream as the chat shows it: the model's stream_view.
 func _stream_kind(s: Control, kind: String) -> Dictionary:
 	for d in s.model.stream_view():
@@ -525,20 +542,27 @@ func _test_face_drops() -> void:
 		check(_stream_kind(s, "step").is_empty(), "03 completed step drop leaves")
 		_at(m, 4)
 		s.call("refresh", 200)
-		# (gd2) no record button: the motion cell opens its card and NEW SKILL catches by itself
-		check(_face_hit(s, "sense", {"sense": "motion"}) and fb.calls[-1] == ["learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}],
-			"04 the motion cell reached through its face hit; its card starts catching")
+		# (gd5) no record button and nothing caught by itself: the motion cell opens its card,
+		# Do it now (a card handle) starts the draft and arms one try
+		check(_face_hit(s, "sense", {"sense": "motion"}) and not fb.calls.any(func(c): return c[0] == "learn_record_start"),
+			"04 the motion cell reached through its face hit; nothing starts by itself")
+		s.call("refresh", 250)
+		check(_card_hit(s, "rule_try") and fb.calls.filter(func(c): return c[0] in ["learn_record_start", "learn_try"]).size() == 2,
+			"04 Do it now reached through the card: the draft starts (explicit), one try armed")
 		for k in range(3):
-			fb.catch_example(1200)
+			if k > 0:
+				m.face_tap({"do": "rule_try"}, 280 + k * 20)
+			fb.end_try(true, 0.1, 9.0, "m/s2")
 			_feed(m, fb, 300 + k * 20)
 		s.call("refresh", 360)
-		check(String(m.sense_card_view().get("new", {}).get("phase", "")) == "captured", "04 three examples caught: the card asks the name")
+		check(String(m.sense_card_view().get("show", {}).get("phase", "")) == "full", "04 three tries in: the card asks what it does")
 		_feed(m, fb, 400)
 		s.call("refresh", 400)
-		_visit_drop(s, "name")
+		check(_card_hit(s, "rule_name"), "04 the WHEN name reached through the card")
+		s.call("refresh", 405)
 		var name: Dictionary = _stream_kind(s, "name")
 		var field: LineEdit = s.chat.prompt
-		check(not name.is_empty() and s.chat.field_id == String(name.id) and field.text == "Motion 1", "04 name drop: the chat's entry is its field, its proposed name in it")
+		check(not name.is_empty() and s.chat.field_id == String(name.id) and field.text == "wave 2", "04 name drop: the chat's entry is its field, Hexy's name in it (wave 2: wave is taken)")
 		field.grab_focus()
 		m.say("a new line while naming", 410)
 		s.call("refresh", 410)
@@ -546,15 +570,16 @@ func _test_face_drops() -> void:
 		field.text = "My skill"
 		field.text_changed.emit(field.text)
 		check(m.card_field == "My skill", "04 stream field reaches the model")
-		_visit_drop(s, "name")
-		check(m.card_field == "My skill" and field.text == "My skill", "04 typed field survives leaving and returning")
+		check(_drop_button(s, name.get("id"), "Name") and String(m.sense_card_view().when) == "My skill", "04 Name keeps the typed name for the rule")
+		check(_stream_kind(s, "name").is_empty(), "04 the named drop leaves")
 		m.defer_save = true
-		check(_drop_button(s, name.get("id"), "Save") and m.saving == "My skill", "04 Save reaches the existing worker seam")
+		check(_card_hit(s, "rule_then", {"key": "quiet"}) and m.saving == "My skill", "04 a THEN picked: the save reaches the existing worker seam")
 		for attempt in range(100):
 			if m.saving == "" or m.poll_save(500):
 				break
 			await process_frame
 		s.call("refresh", 500)
+		check(fb.calls.any(func(c): return c == ["skill_bind", {"name": "My skill", "then": "quiet"}]), "04 saved: the rule is bound (My skill → quiet)")
 		check(_stream_kind(s, "name").is_empty(), "04 saved name drop leaves")
 		var tk: Dictionary = fb.tick_fields(0.7)
 		tk["X"] = 9  # (sh1) 06's pieces stand one changing line from my figure

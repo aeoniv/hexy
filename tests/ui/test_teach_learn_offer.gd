@@ -50,10 +50,10 @@ func _initialize() -> void:
 	root.add_child(t)
 	t.size = Vector2.ONE * 232.0
 	t.show_view(v4, 1.0)
+	# (gd5) 04 holds only the senses: no door, so no door handle (the mesh offers a skill at its save)
 	var offer: Array = t.hits.filter(func(h): return h.action.get("do") == "learn_offer")
-	check(offer.size() == 1 and offer[0].action.i == 3, "04 exactly the movement door is a handle to offer")
-	if not offer.is_empty():
-		m2.face_tap(offer[0].action, 20)
+	check(offer.is_empty(), "04 (gd5) no door on Learn: no offer handle on the comb")
+	m2.face_tap({"do": "learn_offer", "i": 3}, 20)
 	check(String(m2._last_said).find("wave: offered to") >= 0, "04 tap says the skill and who it is offered to: " + String(m2._last_said))
 	# No Hexy near: honest.
 	var h: Dictionary = f.duplicate(true)

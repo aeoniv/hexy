@@ -108,6 +108,8 @@ const OWN: PackedStringArray = [
 	# (gd4) every sense the phone has: the readers, state skills (enter / exit), Hexy quiet
 	"res://tests/integration/test_state_skill.gd",
 	"res://tests/senses/test_readers.gd",
+	# (gd5) the rule card: Do it now tries, before -> after, THEN required, on / off, forget
+	"res://tests/integration/test_rule_card.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

@@ -757,6 +757,11 @@ func before_sample(now_ms: int) -> void:
 ## (gd2) The auto capture's examples, one proof line each; the third closes the
 ## catching through the act (so a sound skill's microphone hold is released too).
 func _auto_learn_step() -> void:
+	# (gd5) the card's tries: "hexy proof: rule_try <sense> n=<k> before=<v> after=<v> unit=<u> ok=<bool> why=<..>"
+	practice.try_stale(_now_ms)
+	for tr: Dictionary in practice.take_tries():
+		ProofScript.raw("rule_try %s n=%d before=%s after=%s unit=%s ok=%s why=%s" % [String(tr.get("input", "")) if String(tr.get("input", "")) != "" else String(tr.sense),
+			int(tr.n), _num_s(tr.before), _num_s(tr.after), String(tr.unit), str(bool(tr.ok)).to_lower(), String(tr.why) if String(tr.why) != "" else "-"])
 	for c: Dictionary in practice.take_caught():
 		ProofScript.raw("learn_example %s n=%d len_ms=%d" % [String(c.get("input", "")) if String(c.get("input", "")) != "" else "-", int(c.n), int(c.len_ms)])
 	var d: Dictionary = practice._draft
@@ -782,6 +787,8 @@ func _auto_learn_step() -> void:
 ## >= DIRECT_S (the practice pass line); under it, a confirmed skill is asked again.
 ## The trigger's state, on the record (skill_store, additive): {then, seen, yes, no, score}.
 const WATCH_COOLDOWN_MS: int = 5000
+## (gd5) The rows an explicit draft is primed with at its start (the room before the first try).
+const PRIME_MS: int = 2500
 const CONFIRM_NEEDED: int = 5
 const DIRECT_S: float = PracticeScript.SkillsScript.PASS_S
 const WATCH_ASKS_KEPT: int = 4
@@ -805,7 +812,9 @@ static func trigger_of(rec: Dictionary) -> Dictionary:
 	var d: Dictionary = (t as Dictionary) if t is Dictionary else {}
 	var sc: Variant = d.get("score")
 	return {"then": String(d.get("then", "")), "seen": int(d.get("seen", 0)), "yes": int(d.get("yes", 0)),
-		"no": int(d.get("no", 0)), "score": float(sc) if (sc is float or sc is int) else null}
+		"no": int(d.get("no", 0)), "score": float(sc) if (sc is float or sc is int) else null,
+		# (gd5) the rule's switch: an old record is on
+		"on": d.get("on", true) != false}
 
 
 ## Why the watcher is not watching now ("" = it watches).
@@ -846,7 +855,7 @@ func _watch_targets() -> Array:
 	var out: Array = []
 	for value: Variant in skill_store.records:
 		var rec: Dictionary = value
-		if watch_refusal(rec) == "":
+		if watch_refusal(rec) == "" and bool(trigger_of(rec).on):
 			out.append({"id": String(rec.id), "name": String(rec.name), "channels": int(rec.get("channels", 0)),
 				"senses": (rec.get("senses", []) as Array).duplicate(), "kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)),
 				"state": rec.get("state"), "score": trigger_of(rec).score})
@@ -932,7 +941,11 @@ func _watch_say(now_ms: int) -> void:
 		for id in _held:
 			held = held or String((_held[id] as Dictionary).key) == key
 		var lux: Variant = readers.raw("light") if key.contains("light") else null
-		ProofScript.raw("watch %s lux=%s x=%s base=%s gate=%s d=%.2f held=%s score=%s" % [key, ("%d" % roundi(float(lux))) if lux is float or lux is int else "-",
+		# (gd5, A22: near read 1 for a whole run with nothing over it) the proximity's raw cm
+		var nr: Variant = readers.raw("near") if key.contains("near") else null
+		var ncm: Variant = (nr as Dictionary).get("cm") if nr is Dictionary else null
+		ProofScript.raw("watch %s lux=%s near_cm=%s x=%s base=%s gate=%s d=%.2f held=%s score=%s" % [key, ("%d" % roundi(float(lux))) if lux is float or lux is int else "-",
+			("%.1f" % float(ncm)) if ncm is float or ncm is int else "-",
 			_short_vec(g.x), _short_vec(g.base), String(g.gate), float(g.level), str(held).to_lower(), ("%.2f" % float(g.s)) if g.s != null else "-"])
 
 
@@ -1010,6 +1023,56 @@ func _skill_bind(args: Dictionary) -> Dictionary:
 	_rows_dirty = true
 	ProofScript.raw("skill_bind %s %s action=%s" % [input_of(rec), String(rec.name), then if then != "" else "none"])
 	return {"ok": true, "reason": ("%s → %s" % [String(rec.name), then]) if then != "" else "%s triggers nothing" % String(rec.name), "then": then}
+
+
+## (gd5) A number for a proof line ("-" without one).
+static func _num_s(v: Variant) -> String:
+	if not (v is float or v is int):
+		return "-"
+	return ("%d" % roundi(float(v))) if absf(float(v)) >= 20.0 else ("%.1f" % float(v))
+
+
+## (gd5) skill_toggle {name, on}: the rule on (watched) or off (not watched; its yes kept).
+## On needs a THEN: a rule that does nothing is not watched. "hexy proof: rule_toggle <name> on=<bool>".
+func _skill_toggle(args: Dictionary) -> Dictionary:
+	var name: String = String(args.get("name", ""))
+	var rec: Dictionary = skill_store.by_name(name)
+	if rec.is_empty():
+		return {"ok": false, "reason": "no skill named '%s'" % name}
+	var on: bool = bool(args.get("on", true))
+	var t: Dictionary = trigger_of(rec)
+	if on and String(t.then) == "":
+		return {"ok": false, "reason": "pick what %s does first" % String(rec.name)}
+	t.on = on
+	if not skill_store.update(String(rec.id), {"trigger": t}):
+		return {"ok": false, "reason": "the rule could not be written"}
+	if not on:
+		_held.erase(String(rec.id))
+		if bool(quiet.on) and String(quiet.by) == String(rec.id):
+			_quiet_to(false, "off", "")
+	_rows_dirty = true
+	ProofScript.raw("rule_toggle %s on=%s" % [String(rec.name), str(on).to_lower()])
+	return {"ok": true, "reason": "%s is %s" % [String(rec.name), "on" if on else "off"], "on": on}
+
+
+## (gd5) skill_forget {name}: the skill and its rule gone from the store and the brain.
+## "hexy proof: rule_forget <name>".
+func _skill_forget(args: Dictionary) -> Dictionary:
+	var name: String = String(args.get("name", ""))
+	var rec: Dictionary = skill_store.by_name(name)
+	if rec.is_empty():
+		return {"ok": false, "reason": "no skill named '%s'" % name}
+	var id: String = String(rec.id)
+	if not skill_store.remove(id):
+		return {"ok": false, "reason": "%s could not be forgotten (the store was not written)" % String(rec.name)}
+	practice.skills.forget(id, int(rec.get("steps", 0)), int(rec.get("channels", 0)))
+	_held.erase(id)
+	_skill_why.erase(id)
+	if bool(quiet.on) and String(quiet.by) == id:
+		_quiet_to(false, "forget", "")
+	_rows_dirty = true
+	ProofScript.raw("rule_forget %s" % String(rec.name))
+	return {"ok": true, "reason": "%s is forgotten" % String(rec.name)}
 
 
 ## skill_answer {ask, yes}: the person's answer to "Wave? -> rhythm". The window Hexy
@@ -1798,7 +1861,7 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 		# (gd2) the sense card's readings: who it came from, the examples it was learnt from, its input
 		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", "")),
 		# (gd3) what it triggers, how often Hexy saw it, the yes so far, its last score, why Hexy cannot watch for it ("" = it can)
-		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score,
+		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score, "on": bool(trig.on),
 		"watch": watch_refusal(rec),
 		# (gd4) gesture or state, and whether its state holds now
 		"kind": String(rec.get("kind", PracticeScript.KIND_GESTURE)), "held": _held.has(String(rec.id))}
@@ -2865,11 +2928,21 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _skill_answer(args)
 		"quiet_set":
 			return _quiet_set(args)
+		"learn_try":
+			return practice.learn_try(_now_ms)
+		"skill_toggle":
+			return _skill_toggle(args)
+		"skill_forget":
+			return _skill_forget(args)
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
-				bool(args.get("auto", false)), String(args.get("input", "")))
+				bool(args.get("auto", false)), String(args.get("input", "")), bool(args.get("explicit", false)))
 			if bool(started.get("ok", false)):
 				print("hexy proof: learn_record start 0")
+				if bool(args.get("explicit", false)) and is_instance_valid(live):
+					# (gd5) the room just before: the gate's baseline and the first try's "before"
+					for row in live.rows_between(_now_ms - PRIME_MS, _now_ms):
+						practice.learn_row(row)
 			return started
 		"learn_record_pause":
 			var paused: Dictionary = practice.learn_record_pause(_now_ms)

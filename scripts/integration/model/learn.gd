@@ -3,7 +3,6 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
-const Trigger = preload("res://scripts/integration/model/trigger.gd")
 ## 04 Learn: source choices, start/stop, capture, and the existing name card.
 ## Moved whole out of the screen model (wire-s): no state of its own, every
 ## function takes the host model `m`. The Save worker (learn_record_save, saving_now,
@@ -15,7 +14,9 @@ const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## (gd2) and the sense card's (sense.gd), on 03 and 04 alike: "sense" opens a cell's card, the others are its handles.
 const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Spine.ACT_LEARN_RECORD_RESUME, Spine.ACT_LEARN_RECORD_FINISH, Spine.ACT_LEARN_RECORD_DISCARD, "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer",
-	"sense", "sense_close", "sense_section", "sense_pick", "sense_do", "sense_then", "sense_name", "sense_discard", "sense_allow"]
+	"sense", "sense_close", "sense_section", "sense_allow",
+	# (gd5) the card's rule builder: Do it now, the WHEN name, the THEN action, a rule's switch, forget, practise
+	"rule_try", "rule_name", "rule_then", "rule_toggle", "rule_forget", "rule_practise", "rule_page"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -72,6 +73,8 @@ static func view(m: Object) -> Dictionary:
 			# (gd2) a caught draft belongs to its one cell, not to every cell of its sense
 			c["chosen"] = String(c["name"]) == String(t.get("input", ""))
 	Sense.dress(m, comb)
+	# (gd5) 04's own comb: the senses only, each its number; arrows only for the rules on
+	comb["learn"] = Sense.learn_comb(m)
 	return {"kind": "record", "comb": comb, "held": offered(m), "near": near_names(m),
 		 "absent": t.is_empty() and not m.human_here(), "state": st,
 		"phase": phase, "recording": st == "recording", "need": null,
@@ -88,15 +91,6 @@ static func view(m: Object) -> Dictionary:
 static func offer_line(m: Object, name: String) -> String:
 	var near: Array = near_names(m)
 	return "%s: %s" % [name, ("offered to " + ", ".join(near)) if not near.is_empty() else "no Hexy near"]
-
-
-## (gd2) The open card's skill row i ({} none).
-static func _card_skill(m: Object, i: int) -> Dictionary:
-	var c: Dictionary = Sense.card(m)
-	if c.is_empty():
-		return {}
-	var rows: Array = Sense.skills_of(m, String(c.get("input", "")))
-	return rows[i] if i >= 0 and i < rows.size() else {}
 
 
 ## The Hexys linked directly now: the ones that can take a skill from me.
@@ -189,11 +183,12 @@ static func guide(m: Object) -> Dictionary:
 	if phase == "saving":
 		out.text = "Saving %s · Hexy is learning it" % String(m.saving)
 		return out
-	if st == "finished" and phase == "failed":
+	var explicit: bool = bool(t.get("explicit", false))
+	if st == "finished" and phase == "failed" and not explicit:
 		out.text = "Not saved: %s" % String(m.learn_why)
 		out.chips = keep + discard
 		return out
-	if st == "finished":
+	if st == "finished" and not explicit:
 		out.phase = "captured"
 		var name: String = String(m.card_field).strip_edges()
 		out.text = ("%s? · name it, or type another name" % name) if auto else "%s: %d %s, %d s · type a name, then save" % [name if name != "" else "Unnamed", parts, "part" if parts == 1 else "parts", roundi(secs)]
@@ -203,36 +198,46 @@ static func guide(m: Object) -> Dictionary:
 	var learned: String = String(m.get_meta("learn_learned", ""))
 	if c.is_empty():
 		out.phase = "saved" if phase == "saved" and learned != "" else "idle"
-		out.text = ("%s is saved · practise it on Teach, or tap a sense to teach another" % learned) if out.phase == "saved" else "Tap a sense to teach Hexy something"
+		out.text = ("%s is saved · it is on" % learned) if out.phase == "saved" else "Tap a sense: show Hexy a change, pick what it does"
 		return out
 	var input: String = String(c.input)
-	var nv: Dictionary = c.new
-	match String(nv.phase):
+	if bool(c.naming):
+		out.phase = "naming"
+		out.text = "Name this change · type it, then Name"
+		return out
+	var sh: Dictionary = c.show
+	var rule: Dictionary = c.rule
+	out.phase = String(sh.phase)
+	match String(sh.phase):
 		"cannot":
-			out.phase = "cannot"
 			# (gd4) the reason this cell cannot learn (the phone lacks it, or it is not a sense)
-			out.text = "%s: %s" % [input.capitalize(), String(nv.text)]
+			out.text = "%s: %s" % [input.capitalize(), String(sh.text)]
 		"allow":
-			out.phase = "allow"
 			out.text = "Hexy cannot feel %s yet · tap allow on the card" % input
 		"refused":
-			out.phase = "refused"
-			out.text = "Cannot catch %s: %s" % [input, String(nv.text)]
-		_:
-			if String(c.focus) != "new":
-				out.phase = "idle"
-				out.text = "Tap NEW SKILL to teach Hexy %s" % ("a movement" if input == "motion" else ("a sound" if input == "mic" else "a change of " + input))
+			out.text = "Cannot catch %s: %s" % [input, String(sh.text)]
+		"saving":
+			out.text = "Saving %s · Hexy is learning it" % String(m.saving)
+		"armed":
+			var said: String = String(sh.text)
+			out.text = "%s%s · %d s" % [said.left(1).to_upper(), said.substr(1), ceili(float(sh.armed_s))]
+		"full":
+			if String(c.saved_why) != "":
+				out.phase = "failed"
+				out.text = "Not saved: %s · tap the name to rename it" % String(c.saved_why)
+			elif String(rule.then) == "":
+				out.text = "%d tries in · pick what %s does" % [int(c.needed), String(c.when)]
 			else:
-				out.phase = "catching"
-				var sound: bool = String(Sense.LEARNS.get(input, "")) == Spine.SENSE_SOUND
-				var held: bool = Sense.HELD.has(input)
-				var left: int = int(nv.needed) - int(nv.caught)
-				if int(nv.caught) == 0 and held:
-					out.text = "%s · Hexy catches it by itself" % String(Sense.HINT.get(input, "change it")).capitalize()
-				elif int(nv.caught) == 0:
-					out.text = ("Make the sound once · Hexy catches it by itself" if sound else "Do the movement once · Hexy catches it by itself")
-				else:
-					out.text = "Good · do it once more" if left == 1 else "Good · do it %s more" % ("twice" if left == 2 else str(left) + " times")
+				out.text = "%s → %s" % [String(c.when), String(rule.then_words)]
+		_:
+			var ok_n: int = int(c.accepted)
+			var last: Dictionary = (c.tries as Array)[-1] if not (c.tries as Array).is_empty() else {}
+			if not last.is_empty() and not bool(last.ok):
+				out.text = "Not caught: %s · press Do it now again" % String(last.why)
+			elif ok_n == 0:
+				out.text = "Press Do it now, then %s" % String(sh.text).trim_prefix("press, then ")
+			else:
+				out.text = "Good · %d of %d · press Do it now again" % [ok_n, int(c.needed)]
 	return out
 
 
@@ -250,6 +255,11 @@ static func clock(secs: float) -> String:
 ## A finished recording asks its name; a refused Save keeps the backend's
 ## reason on the card, next to Save. {} = none.
 static func card(m: Object) -> Dictionary:
+	if Sense.naming(m):
+		# (gd5) the WHEN name typed in the chat's field; Name keeps it, Keep leaves it
+		return {"visible": true, "kind": "name", "text": "Name this change", "accept": "Name", "dismiss": "Keep", "field": true, "why": ""}
+	if bool(m._dict("learn").get("explicit", false)):
+		return {}  # (gd5) the rule builder saves by itself: no name card
 	if m._dict("learn").get("state") == "finished" and not m.folded.get(4, false):
 		view(m)
 		var t: Dictionary = m._dict("learn")
@@ -339,42 +349,34 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			Sense.close(m, now_ms)
 		"sense_section":
 			Sense.set_section(m, String(a.get("name", "")), now_ms)
-		"sense_pick":
-			var c: Dictionary = Sense.card(m)
-			if not c.is_empty():
-				c["pick"] = int(a.get("i", 0))
-				m.set_meta("sense_card", c)
-		"sense_do":
-			# do = Teach's practice of that skill (teach.gd's own "skill" road), on Teach.
-			var row: Dictionary = _card_skill(m, int(a.get("i", 0)))
-			if row.is_empty():
+		# (gd5) the rule builder
+		"rule_try":
+			return Sense.try_now(m, now_ms)
+		"rule_name":
+			return Sense.name_start(m)
+		"rule_then":
+			Sense.pick_then(m, String(a.get("key", "")))
+			Sense.step(m, now_ms)
+		"rule_page":
+			Sense.next_page(m)
+		"rule_toggle":
+			var r4: Dictionary = m.act(Spine.ACT_SKILL_TOGGLE, {"name": String(a.get("name", "")), "on": bool(a.get("on", true))})
+			if not bool(r4.get("ok", false)):
+				m.say(String(r4.get("reason", "")), now_ms)
+			return r4
+		"rule_forget":
+			var r5: Dictionary = m.act(Spine.ACT_SKILL_FORGET, {"name": String(a.get("name", ""))})
+			m.say(String(r5.get("reason", "")), now_ms)
+			return r5
+		"rule_practise":
+			# practise = Teach's practice of that skill (teach.gd's own "skill" road), on Teach.
+			var name: String = String(a.get("name", ""))
+			if name == "":
 				return {}
 			Sense.close(m, now_ms)
-			Teach.tap(m, {"do": "skill", "row": {"name": String(row.name), "peer": "", "offer": false}}, Teach.view(m), now_ms)
+			Teach.tap(m, {"do": "skill", "row": {"name": name, "peer": "", "offer": false}}, Teach.view(m), now_ms)
 			if int(m.state) != 3:
 				m.go(3, now_ms)
-		"sense_then":
-			# (gd3) the skill's "then": the next trigger of Trigger.ORDER (none after the last), kept with the skill
-			var row2: Dictionary = _card_skill(m, int(a.get("i", 0)))
-			if row2.is_empty():
-				return {}
-			var c2: Dictionary = Sense.card(m)
-			c2["pick"] = int(a.get("i", 0))
-			m.set_meta("sense_card", c2)
-			var bound: Dictionary = m.act(Spine.ACT_SKILL_BIND, {"name": String(row2.name), "then": Trigger.next(String(row2.get("then", "")))})
-			if not bool(bound.ok):
-				m.say(String(bound.reason), now_ms)
-			return bound
-		"sense_name":
-			# the name the card shows: the field's, else Hexy's proposal (a caught set seen on Teach)
-			var t2: Dictionary = m._dict("learn")
-			if String(m.card_field).strip_edges() == "" and bool(t2.get("auto", false)):
-				m.card_field = Sense.proposed(m._list("skills"), String(t2.get("input", "")))
-			return tap(m, {"do": "learn_keep"}, v, now_ms)
-		"sense_discard":
-			var r3: Dictionary = tap(m, {"do": Spine.ACT_LEARN_RECORD_DISCARD}, v, now_ms)
-			Sense.step(m, now_ms)
-			return r3
 		"sense_allow":
 			m._do_reason("allow_all", {}, now_ms)
 		"trace":
