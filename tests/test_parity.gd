@@ -116,6 +116,8 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_teach_habit.gd",
 	# (gd6 fix) the gesture try: one excursion over the room, the tap ignored
 	"res://tests/integration/test_gesture_try.gd",
+	# (gd6 fix) a rhythm never fails for want of a cadence
+	"res://tests/integration/test_rhythm_always.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",

@@ -565,10 +565,18 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 			var kind: String = String(args.get("kind", ""))
 			var act_args: Dictionary = args.get("args", {}) if args.get("args") is Dictionary else {}
 			if bool(act_args.get("solo", false)):
-				return r.together.solo(kind)  # (gd5) no Hexy near: on this phone alone
+				return r.together.solo(kind, act_args)  # (gd5) no Hexy near: on this phone alone
 			if kind == Spine.DOOR_SONG:
 				return r.together.pick_song(String(act_args.get("peer", "")))
-			return r.together.start(kind, act_args)
+			var started: Dictionary = r.together.start(kind, act_args)
+			# (gd6 fix, build 696) a rhythm always runs: the shared offer refused (no room
+			# clock yet, no key, an act already open) -> it runs on this phone now
+			if kind == Spine.DOOR_RHYTHM and not bool(started.get("ok", false)) and r.together.solo_kind() == "":
+				var alone: Dictionary = r.together.solo(kind, act_args)
+				if bool(alone.get("ok", false)):
+					alone["reason"] = "%s · the shared offer: %s" % [String(alone.reason), String(started.get("reason", ""))]
+					return alone
+			return started
 		"act_join":
 			return r.together.join(String(args.get("by", "")))
 		"act_leave":
@@ -910,6 +918,7 @@ func _watch_step(now_ms: int) -> void:
 			_held[String(best.id)] = {"key": String(w.get("key", "")), "name": String(best.name)}
 			ProofScript.raw("state_enter %s%s" % [String(best.name), " via=resume" if bool(w.get("resumed", false)) else ""])
 		_recognised(best, w)
+	_motion_step(now_ms)
 	_state_holds(now_ms)
 	_watch_say(now_ms)
 
@@ -921,10 +930,40 @@ const STATE_HOLD_MS: int = 2000
 var _pending_states: Dictionary = {}
 
 
+## (gd6 fix, A22 21:16:27: a wave also asked "cover 2? -> go quiet", the hand and the
+## turning phone changing the light) A STATE IS NOT ENTERED WHILE THE PHONE MOVES: a
+## motion excursion (the body's activity at or over the gesture onset, practice.gd
+## activity_of) holds every pending state back until MOTION_QUIET_MS after it ended; the
+## 2 s hold counts from then. A state the movement made (the light back when it stops)
+## leaves by its exit edge and is never asked. "hexy proof: state_wait <name> why=movement".
+const MOTION_QUIET_MS: int = 1500
+var _motion_level: float = 0.0
+var _motion_last_t: int = -1
+var _motion_active_ms: int = -1000000
+
+
+func _motion_step(now_ms: int) -> void:
+	if not is_instance_valid(live):
+		return
+	for r in live.rows_between(now_ms - 4000, now_ms):
+		var t: int = int((r as Dictionary).get("t_ms", 0))
+		if t <= _motion_last_t:
+			continue
+		_motion_last_t = t
+		var a: Dictionary = PracticeScript.activity_of(r as Dictionary, ["body"], _motion_level, NAN)
+		_motion_level = float(a.level)
+		if _motion_level >= PracticeScript.ONSET_LEVEL:
+			_motion_active_ms = t
+
+
 func _state_holds(now_ms: int) -> void:
 	for key in _pending_states.keys():
 		var p: Dictionary = _pending_states[key]
-		if now_ms - int(p.t_on) < STATE_HOLD_MS:
+		var from: int = maxi(int(p.t_on), _motion_active_ms + MOTION_QUIET_MS)
+		if from > int(p.t_on) and not bool(p.get("waited", false)):
+			p["waited"] = true
+			ProofScript.raw("state_wait %s why=movement" % String((p.best as Dictionary).name))
+		if now_ms - from < STATE_HOLD_MS:
 			continue
 		_pending_states.erase(key)
 		var best: Dictionary = p.best

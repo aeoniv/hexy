@@ -803,22 +803,9 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 		a = {"track": sg["track"]}
 		len_ms = -1
 	if kind == ActSessionScript.KIND_RHYTHM:
-		var h: Object = host()
-		var spm: Variant = h.together_cadence() if h != null else null
-		if not ((spm is int or spm is float) and is_finite(float(spm)) and float(spm) > 0.0):
-			return _refuse(NO_CADENCE)
-		var period: int = int(roundf(60000.0 / float(spm)))
-		# (sf5) A WALK FASTER THAN ONE BEAT IN MIN_PERIOD_MS (120 a minute; walks
-		# run 100 to 125) BEATS ONCE A STRIDE: one beat each second step. A
-		# narrower period would break beat.gd's luck bound (at 500 ms one random
-		# step per beat is inside +-100 ms 40% of the time); at a stride every
-		# beat still has its step, so the rhythm is the same walk, judged as fairly.
-		if period < BeatScript.MIN_PERIOD_MS:
-			period = int(roundf(120000.0 / float(spm)))
-		if not BeatScript.valid_period(period):
-			return _refuse("a cadence of %d a minute is outside %d to %d" % [int(roundf(float(spm))),
-				60000 / BeatScript.MAX_PERIOD_MS, 120000 / BeatScript.MIN_PERIOD_MS])
-		a = {"period_ms": period}
+		# (gd6 fix, Fold build 696: "no step cadence on this phone", the rule's rhythm did
+		# nothing) a rhythm never fails for want of a cadence: the cadence only tunes it
+		a = {"period_ms": rhythm_period(args)}
 		len_ms = RHYTHM_LEN_MS
 	if kind == ActSessionScript.KIND_SHOT:
 		a = {}
@@ -912,18 +899,30 @@ const SOLO_PERIOD_MS: int = 1000
 var _solo: Dictionary = {}
 
 
-func solo(kind: String) -> Dictionary:
+## (gd6 fix) THE RHYTHM'S PERIOD, never a refusal: the caller's own period_ms when it
+## is a valid beat (a repeated gesture's period), else this phone's step cadence (sf5: a
+## walk faster than one beat in MIN_PERIOD_MS beats once a stride, every second step,
+## so beat.gd's luck bound holds), else SOLO_PERIOD_MS (1 s) when there is no cadence
+## or it is outside the beat's range.
+func rhythm_period(args: Dictionary = {}) -> int:
+	var given: Variant = args.get("period_ms")
+	if (given is int or given is float) and BeatScript.valid_period(int(given)):
+		return int(given)
+	var h: Object = host()
+	var spm: Variant = h.together_cadence() if h != null and h.has_method("together_cadence") else null
+	if (spm is int or spm is float) and is_finite(float(spm)) and float(spm) > 0.0:
+		var period: int = int(roundf(60000.0 / float(spm)))
+		if period < BeatScript.MIN_PERIOD_MS:
+			period = int(roundf(120000.0 / float(spm)))
+		if BeatScript.valid_period(period):
+			return period
+	return SOLO_PERIOD_MS
+
+
+func solo(kind: String, args: Dictionary = {}) -> Dictionary:
 	var now: int = int(Clock.now_ms())
 	if kind == ActSessionScript.KIND_RHYTHM:
-		var period: int = SOLO_PERIOD_MS
-		var h: Object = host()
-		var spm: Variant = h.together_cadence() if h != null and h.has_method("together_cadence") else null
-		if (spm is int or spm is float) and is_finite(float(spm)) and float(spm) > 0.0:
-			period = int(roundf(60000.0 / float(spm)))
-			if period < BeatScript.MIN_PERIOD_MS:
-				period = int(roundf(120000.0 / float(spm)))
-			if not BeatScript.valid_period(period):
-				period = SOLO_PERIOD_MS
+		var period: int = rhythm_period(args)
 		_solo = {"kind": kind, "period": period, "next": now, "until": now + RHYTHM_LEN_MS}
 		Proof.raw("rhythm_start members=1 via=solo period_ms=%d" % period)
 		return {"ok": true, "reason": "rhythm on this phone: %d ms a beat" % period}

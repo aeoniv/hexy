@@ -208,12 +208,13 @@ func _test_refusals() -> void:
 	check(phones[0].hold.own_shot() == {"ok": false}, "no room clock: this phone's own reading holds nothing (ShotGate.own_quality)")
 	phones[0].host.cadence = null
 	_step(90000)
-	r = phones[0].hold.start("rhythm")
-	check(not r.ok and r.reason == Together.NO_CADENCE, "no cadence: no tempo is made up")
+	# (gd6 fix, build 696) a rhythm never fails for want of a cadence: 1 s a beat
+	check(phones[0].hold.rhythm_period() == Together.SOLO_PERIOD_MS, "no cadence: the rhythm beats once a second")
 	phones[0].host.cadence = 20.0
-	r = phones[0].hold.start("rhythm")
-	check(not r.ok and r.reason.contains("outside 30 to 240"), "a cadence outside 30 to 240 a minute is refused (%s)" % r.reason)
+	check(phones[0].hold.rhythm_period() == Together.SOLO_PERIOD_MS, "a cadence outside 30 to 240 a minute: once a second too")
+	check(phones[0].hold.rhythm_period({"period_ms": 800}) == 800, "a given period (a repeated gesture's) is kept")
 	phones[0].host.cadence = 100.0
+	check(phones[0].hold.rhythm_period() == 600, "a cadence of 100 a minute: 600 ms")
 	check(air.log.is_empty(), "nothing was sent by a refusal")
 	# (ws2) the song's seam: a host with no songs door is "not built"; the key carries the said lines (none yet)
 	check(phones[0].hold.seams().song == {"ready": false, "why": "not built"}, "no songs door: the seam is not built, as the screen reads it")
