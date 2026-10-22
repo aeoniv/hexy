@@ -115,6 +115,8 @@ func _test_adapter() -> void:
 	check(a.proximity() == {"cm": 5.0, "max_cm": 5.0, "near": false}, "proximity: at its range, far")
 	f.prox = '{"value": 0.0, "startup_default": false, "max_range": 5.0}'
 	check(bool(a.proximity().near), "proximity: under its range, near")
+	f.prox = '{"value": 3.0, "startup_default": false, "max_range": 5.0}'
+	check(not bool(a.proximity().near), "(gd6) proximity: 3 of 5 cm, over half its range: far")
 	f.prox = '{"value": 1.0, "startup_default": false}'
 	check(bool(a.proximity().near), "proximity: an older answer without max_range, near under 3 cm")
 	check(a.pressure() == null, "pressure: no barometer (startup default)")

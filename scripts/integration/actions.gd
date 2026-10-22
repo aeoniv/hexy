@@ -882,9 +882,35 @@ func _watch_targets() -> Array:
 	return out
 
 
+## (gd6, phone tg2: no motion rule recognised, no line to tell why) THE WATCH SET, said
+## each time it changes: "hexy proof: watch_set <name>:<sense>,..." (or "none why=<..>"),
+## and each rule that is on but not watched: "hexy proof: watch_skip <name> why=<..>".
+var _watch_said: String = "-"
+
+
+func _watch_tell(targets: Array) -> void:
+	var parts: PackedStringArray = []
+	for tg: Dictionary in targets:
+		parts.append("%s:%s" % [String(tg.name).replace(" ", "_"), "+".join(PackedStringArray(tg.senses))])
+	var skips: PackedStringArray = []
+	for value: Variant in skill_store.records:
+		var rec: Dictionary = value
+		var why: String = watch_refusal(rec)
+		if bool(trigger_of(rec).on) and String(trigger_of(rec).then) != "" and why != "":
+			skips.append("%s why=%s" % [String(rec.name).replace(" ", "_"), why])
+	var said: String = (",".join(parts) if not parts.is_empty() else "none why=" + (watch_why if watch_why != "" else "no rule on")) + "|" + "|".join(skips)
+	if said == _watch_said:
+		return
+	_watch_said = said
+	ProofScript.raw("watch_set " + (",".join(parts) if not parts.is_empty() else "none why=" + (watch_why if watch_why != "" else "no rule on")))
+	for sk in skips:
+		ProofScript.raw("watch_skip " + sk)
+
+
 func _watch_step(now_ms: int) -> void:
 	watch_why = _watch_off()
 	var targets: Array = _watch_targets() if watch_why == "" else []
+	_watch_tell(targets)
 	if targets.is_empty():
 		practice.watch_reset()
 		_unwatch_states(watch_why if watch_why != "" else "nothing watched")

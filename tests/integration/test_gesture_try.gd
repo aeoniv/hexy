@@ -160,7 +160,9 @@ func _tries(ring: Object) -> void:
 	check(bool(saved.ok), "saved as Wave (%s)" % String(saved.reason))
 	var bound: Dictionary = ring.act("skill_bind", {"name": "Wave", "then": "rhythm"})
 	check(bool(bound.ok), "Wave → rhythm (%s)" % String(bound.reason))
+	ProofScript.tail.clear()
 	_run(ring, 3.0, "still")
+	check(ProofScript.tail.has("hexy proof: watch_set Wave:body"), "(tg2) the watch set is said: 'watch_set Wave:body' %s" % str(ProofScript.tail.filter(func(l): return String(l).contains("watch_"))))
 	# the watcher recognises later waves from these examples
 	var hits: int = 0
 	for k in range(3):
