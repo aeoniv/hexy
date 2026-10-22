@@ -762,6 +762,9 @@ static func try_words(t: Dictionary) -> String:
 		return "%s → %s" % [w.call(b), w.call(a)] if b != null and a != null else ""
 	if b == null and a == null:
 		return ""
+	# (gd6 fix) a gesture try: its peak and how long it lasted
+	if t.get("dur_ms") != null and a != null:
+		return "peak %s %s · %.1f s" % [_num(a), String(UNIT_WORDS.get(unit, unit)), float(t.dur_ms) / 1000.0]
 	return "%s → %s %s" % [_num(b), _num(a), String(UNIT_WORDS.get(unit, unit))]
 
 

@@ -699,7 +699,139 @@ func learn_try(now_ms: int) -> Dictionary:
 	_draft["try_before"] = _draft.get("shown_last")
 	_draft["try_far"] = null
 	_draft["onset_t"] = -1
+	_draft["gx"] = {}
 	return {"ok": true, "reason": "do it now", "n": (_draft["tries"] as Array).size() + 1}
+
+
+# -- (gd6 fix, Fold build 694: every wave rejected) THE GESTURE TRY ---------------------
+## On the gesture senses (motion, sound: not the level gate's held senses) a try is ONE
+## EXCURSION above the room, not a change that starts after the press and settles:
+##   ignore    the first TRY_IGNORE_MS after the press (the tap on the button shakes
+##             the phone); nothing is ever "changing before the press"
+##   baseline  the median of the shown value over the TRY_BASE_MS before the press,
+##             leaving out its last TRY_BASE_SKIP_MS (the finger reaching the glass);
+##             noise = 1.4826 x the median absolute deviation there
+##   excursion the value above the baseline by at least max(TRY_FLOOR[sense], 4 x noise)
+##             (motion: 1.5 m/s2 beyond gravity; sound: 10 %); it lasts from its first
+##             row over the line until it falls under half its peak and stays there
+##             TRY_RETURN_MS (the window then ends at once: no wait for the try's end);
+##             an excursion shorter than TRY_MIN_MS is a knock, not a gesture: forgotten;
+##             one that never comes back is still taken, trimmed to TRY_MAX_MS
+##   example   the rows from PRE_ROLL_MS before the excursion to the row that ends it, on
+##             the skill grid the watcher's own cut uses (to_grid over the kept rows), so
+##             a later wave cut by the watcher is the same shape
+##   words     before = the baseline, after = the peak value, plus peak and dur_ms
+##             (the card: "peak 14.5 m/s² · 0.9 s"); nothing over the line: "no movement seen"
+## The held senses (light cover, tilt, ...) keep the level gate's try (_try_row).
+const TRY_IGNORE_MS: int = 700
+const TRY_BASE_MS: int = 1500
+const TRY_BASE_SKIP_MS: int = 300
+const TRY_RETURN_MS: int = 800
+const TRY_MIN_MS: int = 200
+const TRY_MAX_MS: int = 3000
+const TRY_NOISE_K: float = 4.0
+const TRY_FLOOR: Dictionary = {"body": 1.5, "sound": 10.0}
+const NO_MOVEMENT: String = "no movement seen"
+
+
+static func _median(xs: Array) -> float:
+	if xs.is_empty():
+		return 0.0
+	var s: Array = xs.duplicate()
+	s.sort()
+	var n: int = s.size()
+	return float(s[n / 2]) if n % 2 == 1 else (float(s[n / 2 - 1]) + float(s[n / 2])) / 2.0
+
+
+## The room before the press: {base, noise, line} for `sense` from the kept rows.
+static func try_baseline(ring: Array, from: int, sense: String) -> Dictionary:
+	var xs: Array = []
+	for e in ring:
+		var r: Dictionary = e["row"]
+		var t: int = int(r.get("t_ms", 0))
+		if t >= from - TRY_BASE_MS and t <= from - TRY_BASE_SKIP_MS:
+			var v: Variant = shown_of(r, sense)
+			if v != null:
+				xs.append(float(v))
+	var base: float = _median(xs)
+	var dev: Array = xs.map(func(x): return absf(float(x) - base))
+	var noise: float = 1.4826 * _median(dev)
+	return {"base": base, "noise": noise, "line": maxf(float(TRY_FLOOR.get(sense, 1.5)), TRY_NOISE_K * noise), "rows": xs.size()}
+
+
+func _gesture_try_row(row: Dictionary, senses: Array) -> Dictionary:
+	var t: int = int(row.get("t_ms", 0))
+	var sense: String = shown_sense(senses)
+	var shown: Variant = shown_of(row, sense)
+	cut_row(_draft, row, senses)  # the gate keeps the rows (and its level) for the grid
+	var until: int = int(_draft.get("armed_until", -1))
+	var from: int = int(_draft.get("armed_from", -1))
+	if until < 0 or t < from:
+		if shown != null:
+			_draft["shown_last"] = shown
+		return {}
+	var gx: Dictionary = _draft.get("gx", {})
+	if gx.is_empty():
+		gx = try_baseline(_draft["ring"] as Array, from, sense)
+		gx.merge({"on_t": -1, "peak": 0.0, "peak_v": null, "below_t": -1}, true)
+		_draft["gx"] = gx
+	if t < from + TRY_IGNORE_MS or shown == null:
+		return {}
+	var e: float = float(shown) - float(gx.base)
+	var ended: bool = false
+	var end_t: int = t
+	if int(gx.on_t) < 0:
+		if e >= float(gx.line):
+			gx.on_t = t
+			gx.peak = e
+			gx.peak_v = shown
+			gx.below_t = -1
+	else:
+		if e > float(gx.peak):
+			gx.peak = e
+			gx.peak_v = shown
+		if e < float(gx.peak) / 2.0:
+			if int(gx.below_t) < 0:
+				gx.below_t = t
+			if t - int(gx.below_t) >= TRY_RETURN_MS:
+				if int(gx.below_t) - int(gx.on_t) < TRY_MIN_MS:
+					gx.on_t = -1  # a knock, not a gesture
+					gx.peak = 0.0
+					gx.below_t = -1
+				else:
+					ended = true
+		else:
+			gx.below_t = -1
+		if not ended and t - int(gx.on_t) >= TRY_MAX_MS:
+			ended = true  # it never came back: taken, trimmed
+			end_t = int(gx.on_t) + TRY_MAX_MS
+	if not ended and t > until:
+		if int(gx.on_t) >= 0 and t - int(gx.on_t) >= TRY_MIN_MS:
+			ended = true
+		else:
+			_try_end(false, NO_MOVEMENT, gx.base, null, sense)
+			_draft["gx"] = {}
+			return {}
+	if not ended:
+		return {}
+	var on_t: int = int(gx.on_t)
+	var dur: int = (int(gx.below_t) if int(gx.below_t) >= 0 else mini(t, end_t)) - on_t
+	var kept: Array = (_draft["ring"] as Array).filter(func(x): return int((x["row"] as Dictionary).get("t_ms", 0)) <= end_t)
+	var span: Array = kept.filter(func(x): return int((x["row"] as Dictionary).get("t_ms", 0)) >= on_t - PRE_ROLL_MS)
+	var ex: Dictionary = {"n": (_draft["examples"] as Array).size() + 1, "len_ms": clampi(end_t - (on_t - PRE_ROLL_MS), MIN_SPAN_MS, MAX_SPAN_MS),
+		"rows": to_grid(kept.map(func(x): return x["row"]), span.map(func(x): return x["row"])),
+		"trace": resample_levels(span.map(func(x): return float(x["level"])), TRACE_POINTS), "kind": KIND_GESTURE}
+	(_draft["examples"] as Array).append(ex)
+	_draft["since_ms"] = t
+	_try_end(true, "", gx.base, gx.peak_v, sense)
+	var last: Dictionary = (_draft["tries"] as Array)[-1]
+	last["peak"] = float(gx.peak_v)
+	last["dur_ms"] = maxi(0, dur)
+	(_tries_said[-1] as Dictionary)["peak"] = float(gx.peak_v)
+	(_tries_said[-1] as Dictionary)["dur_ms"] = maxi(0, dur)
+	_draft["gx"] = {}
+	_draft["gate"] = GATE_FULL if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED else GATE_WAITING
+	return ex
 
 
 ## The sense whose value a try shows: the draft's first (light before near, body ...).
@@ -741,6 +873,8 @@ static func shown_of(row: Dictionary, sense: String) -> Variant:
 
 
 func _try_row(row: Dictionary, senses: Array) -> Dictionary:
+	if not is_level(senses):
+		return _gesture_try_row(row, senses)
 	var t: int = int(row.get("t_ms", 0))
 	var sense: String = shown_sense(senses)
 	var shown: Variant = shown_of(row, sense)
