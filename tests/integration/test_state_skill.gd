@@ -55,6 +55,7 @@ func _initialize() -> void:
 	_test_readers(ring)
 	_learn(ring)
 	_test_watch(ring)
+	_test_moving(ring)
 	_test_quiet(ring)
 	_test_fix(ring)
 	_test_cq2(ring)
@@ -166,8 +167,14 @@ func _test_level() -> void:
 
 # -- the ring ------------------------------------------------------------------------
 
+var _moving: bool = false
+
+
 func _motion() -> Dictionary:
-	return {"accel": Vector3(_rng.randfn(0.0, 0.05), -9.8 + _rng.randfn(0.0, 0.05), _rng.randfn(0.0, 0.05)), "gyro": Vector3.ZERO}
+	var a: Vector3 = Vector3(_rng.randfn(0.0, 0.05), -9.8 + _rng.randfn(0.0, 0.05), _rng.randfn(0.0, 0.05))
+	if _moving:
+		a += Vector3(8.0 * sin(float(_t) / 1000.0 * TAU), 0.0, 0.0)  # (gd6) the phone waved
+	return {"accel": a, "gyro": Vector3.ZERO}
 
 
 func _ring() -> Object:
@@ -278,6 +285,31 @@ func _test_watch(ring: Object) -> void:
 	check(_proof("state_exit ") == ["hexy proof: state_exit Covered"], "uncovered: 'state_exit Covered' %s" % str(_proof("state_exit")))
 	check(not bool((ring.tick(_t).skills as Array).filter(func(s): return s.name == "Covered")[0].held), "its row: no longer held")
 	_run(ring, 4.0, "open")
+
+
+## (gd6 fix, A22 21:16:27: a wave also asked "cover 2? -> go quiet") the light changed by a
+## wave is no state: held back while the phone moves, gone by its exit when it stops;
+## a cover that stays after the movement enters MOTION_QUIET_MS + its 2 s hold later.
+func _test_moving(ring: Object) -> void:
+	ProofScript.tail.clear()
+	_moving = true
+	_run(ring, 2.5, "covered")
+	_moving = false
+	_run(ring, 0.4, "covered")
+	_run(ring, 3.0, "open")
+	check(_proof("state_enter ").is_empty() and _proof("skill_seen light").is_empty(), "a wave that darkens the sensor: no state entered, nothing asked %s" % str(_proof("state_")))
+	check(_proof("state_wait Covered why=movement").size() == 1, "the state held back: 'state_wait Covered why=movement' %s" % str(_proof("state_wait")))
+	_run(ring, 3.0, "open")
+	ProofScript.tail.clear()
+	_moving = true
+	_run(ring, 1.0, "covered")
+	_moving = false
+	_run(ring, 2.5, "covered")
+	check(_proof("state_enter ").is_empty(), "covered, the phone just stopped: not yet (1.5 s quiet + 2 s hold)")
+	_run(ring, 2.0, "covered")
+	check(_proof("state_enter ").size() == 1, "the cover that stays after the movement enters once %s" % str(_proof("state_")))
+	_run(ring, 3.0, "open")
+	_run(ring, 3.0, "open")
 
 
 func _ask_chip(m: Object, label: String) -> String:

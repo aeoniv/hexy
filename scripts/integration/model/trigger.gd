@@ -290,6 +290,13 @@ static func run(m: Object, then: String, now_ms: int, by: String = "", via: Stri
 	for c: Dictionary in m.chips_now():
 		if String(c.key) == key:
 			return bool(m._do(String(c.act), c.args, "", now_ms))
+	if then == Spine.DOOR_RHYTHM:
+		# (gd6 fix, build 696) a rhythm always runs: no chip now (no room clock yet) ->
+		# the start itself, which runs it on this phone when the shared offer cannot go
+		var r0: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": then})
+		if not bool(r0.get("ok", false)):
+			m.say(String(r0.get("reason", "")), now_ms)
+		return bool(r0.get("ok", false))
 	# The chip is not there now: the cell's own why (08's and 05's together cells).
 	for c: Dictionary in Out.together_cells(m):
 		if String(c.get("act", "")) == then and String(c.get("line", "")) != "":
