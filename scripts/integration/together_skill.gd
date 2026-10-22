@@ -26,7 +26,9 @@ const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 ##        "hexy proof: together_none <name> why=<why>" (matched, no coin: cooldown, the day's line-6 coin).
 ## The chat (both screens): "together: wave · +1 coin" (notes(), the tick's together_notes).
 
-const WINDOW_MS: int = 2000
+## (gd6, tg6: 1 of 8 joint waves paid) 3 s between the two ONSETS (each gesture's start,
+## not its recognition: the cut closes a wave 0.5 to 1.5 s after it, differently per phone)
+const WINDOW_MS: int = 3000
 ## (gd6, owner 2026-10-22) one shared gesture pays once: the same pair and skill within
 ## 10 s is the same moment (no other limit, no daily cap).
 const COOLDOWN_MS: int = 10000
@@ -93,15 +95,16 @@ func _note(text: String) -> void:
 
 
 ## THIS PHONE RECOGNISED a skill: kept, sent to every Hexy linked directly, matched.
-func seen(name: String, input: String, kind: String) -> Dictionary:
+## `onset_age_ms`: how long before now the change began (the window's onset).
+func seen(name: String, input: String, kind: String, onset_age_ms: int = 0) -> Dictionary:
 	_n += 1
 	if not wall_ms.is_valid():
 		return {}
 	var e: Dictionary = {"id": "%d-%d" % [int(wall_ms.call()) % 100000000, _n], "name": name.substr(0, NAME_MAX),
-		"input": input, "kind": kind, "wall_ms": int(wall_ms.call())}
+		"input": input, "kind": kind, "wall_ms": int(wall_ms.call()) - maxi(0, onset_age_ms)}
 	var room: Variant = room_ms.call() if room_ms.is_valid() else null
 	if room != null:
-		e["room_ms"] = int(room)
+		e["room_ms"] = int(room) - maxi(0, onset_age_ms)
 	_mine.append(e)
 	_prune()
 	_broadcast(e)
