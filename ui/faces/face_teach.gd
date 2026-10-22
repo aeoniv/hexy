@@ -35,6 +35,13 @@ func build(v: Dictionary) -> void:
 	_dots(v)
 
 
+## (gd6, owner yes) 03's comb is 04's: the senses with their live numbers, arrows only
+## for the rules on (inward), a habit's edge gold; the practise handle is on the card.
+func _closed(v: Dictionary, comb: Dictionary) -> void:
+	if not _closed_senses(v, comb):
+		super._closed(v, comb)
+
+
 func opened(v: Dictionary) -> bool:
 	return bool(v.get("practising", false))
 

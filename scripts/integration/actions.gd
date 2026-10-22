@@ -3748,11 +3748,27 @@ func _together_coin(name: String, peer: String, evidence: Dictionary) -> Diction
 			"key": String(evidence.get("key", "")), "mine": String(mine.get("id", "")), "theirs": String(theirs.get("id", ""))},
 		"frame": _act_frame(_now_ms),
 		"completion_id": "together_skill:%s:%s:%s" % [ProofScript.peer8(peer), String(mine.get("id", "")), String(theirs.get("id", ""))]}
-	var done: Dictionary = commit(act, _now_ms)
-	var coin: Variant = done.get("coin")
-	if coin is Dictionary:
-		return coin
-	return {"minted": false, "why": String(done.get("reason", "nothing fed"))}
+	# the journal and the brain's feed as any sensed act (line 6 feeds once a day); the
+	# coin is the together coin (owner 2026-10-22): every moment together pays both phones
+	# signed in the journal without a line coin; the brain's people line is fed directly
+	act["feeds"] = false
+	commit(act, _now_ms)
+	var rg: Object = ring()
+	if rg != null and rg.brain.character != null:
+		rg.brain.feed(6, TOGETHER_ACT, "mesh", _now_ms)
+	_ensure_wallet()
+	if wallet == null:
+		return {"minted": false, "why": "no wallet on this phone (no key)"}
+	var moment: String = "%s %s" % [name.replace(" ", "_").substr(0, 24), String(act.completion_id).substr(14, 40)]
+	var got: Dictionary = wallet.mint_together(peer, moment, Clock.the().local_day())
+	if bool(got.get("ok", false)):
+		return {"minted": true, "id": String(got.get("id", "")), "why": "", "balance": wallet.balance(wallet.me)}
+	return {"minted": false, "why": String(got.get("reason", "the wallet refused the coin"))}
+
+
+func _line_fed_today(line: int) -> bool:
+	_ensure_wallet()
+	return wallet != null and bool(wallet._minted(wallet.me, line, int(Clock.the().local_day().day)))
 
 
 func _together_feed_valid(act: Dictionary) -> bool:

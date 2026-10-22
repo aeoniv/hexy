@@ -50,85 +50,10 @@ func door_action(v: Dictionary, i: int) -> Dictionary:
 	return {"do": "trace"}
 
 
-## (gd5, owner on build 687: "19 overlapping cells with ~30 arrows mixing senses with
-## concepts ... no numbers") 04'S OWN COMB: only the senses Hexy reads (comb.learn,
-## sense.gd learn_comb), the doors are not on 04. Each cell: its name, its live number
-## in its unit (the cover's 362 lx -> 0 lx is seen), its trace, its six edges six rule
-## slots (lit = a rule on); dashed = no reader. Arrows only for the rules on: the centre
-## to each cell the rule reads. No arrow fan otherwise.
+## (gd5) 04's own comb: the senses only (pattern_comb.gd _closed_senses).
 func _closed(v: Dictionary, comb: Dictionary) -> void:
-	var lc: Dictionary = comb.get("learn", {})
-	if lc.is_empty():
+	if not _closed_senses(v, comb):
 		super._closed(v, comb)
-		return
-	var s: float = HexGrid.side_to_touch(comb_radius(), 2)
-	cell_side = s
-	var c0: Vector2 = size / 2.0
-	var at_of: Dictionary = {}
-	var cells: Array[Dictionary] = HexGrid.cells(2, s)
-	for c: Dictionary in cells:
-		var ring: int = int(c["ring"])
-		var row: Dictionary = {}
-		if ring == 1:
-			row = (lc.get("ring1", []) as Array)[int(c["i"])]
-		elif ring == 2:
-			row = (lc.get("ring2", []) as Array)[int(c["i"])]
-		if not row.is_empty():
-			at_of[String(row.name)] = c0 + Vector2(c["at"])
-	# the rules on: the centre -> each cell the rule reads (04 runs outward, every arrow
-	# away from the centre: a light + near rule is two arrows, one to each)
-	var told: PackedStringArray = PackedStringArray()
-	for rule in lc.get("rules", []):
-		var names: Array = (rule as Array).filter(func(n): return at_of.has(String(n)))
-		for k in range(names.size()):
-			_arrow(c0, at_of[String(names[k])])
-		told.append("+".join(PackedStringArray(names)))
-	_tell_rules(told)
-	_ladder(comb["pattern"])
-	for c: Dictionary in cells:
-		var at: Vector2 = c0 + Vector2(c["at"])
-		var ring: int = int(c["ring"])
-		var box_r: Rect2 = Rect2(at - Vector2(s, s) * 0.8, Vector2(s, s) * 1.6)
-		if ring == 0:
-			var pat: Dictionary = comb["pattern"]
-			_cell(at, s, true, GOLD, false)
-			Ico.add_to(self, at + Vector2(0, -s * 0.08), s * 0.42, _lines(pat))
-			_metrics(at, s, pat)
-			_hit(box_r, centre_action(v))
-			continue
-		var row: Dictionary = (lc.get("ring1", []) as Array)[int(c["i"])] if ring == 1 else (lc.get("ring2", []) as Array)[int(c["i"])]
-		if row.is_empty():
-			continue  # an empty place of ring 2: nothing is drawn there
-		var st: String = String(row.get("state", "off"))
-		var carded: bool = String(lc.get("card", "")) != "" and String(lc.get("card", "")) == String(row.get("card", ""))
-		var rim: Color = GOLD if carded or bool(row.get("active", false)) else (RIM if st == "on" else RIM_DIM)
-		_cell(at, s, st == "on", rim, st == "none")
-		_sense_words(at, s, String(row.name), String(row.get("value", "")), st == "on")
-		_summary(at, s, row)
-		_hit(box_r, {"do": "sense", "sense": String(row.name)})
-
-
-## The cell's name over its number: the name small, the number in its unit bold and bright.
-func _sense_words(at: Vector2, s: float, name: String, value: String, lit: bool) -> void:
-	var fs: int = Style.type_px(Style.SMALL, u)
-	var w: float = s * 1.45
-	text(Rect2(at + Vector2(-w / 2.0, -s * 0.5 - float(fs) * 0.7), Vector2(w, float(fs) * 1.4)), name, fs, Kit.INK if lit else Kit.MUTED, true, 1)
-	if value != "":
-		w = s * 1.6  # the hexagon is wider at its middle (1.9 s), a margin kept
-		# (gd5) the number fits its hexagon whole: the size steps down until it does (never cut)
-		var vfs: int = fs
-		var floor_fs: int = maxi(6, int(float(fs) * 0.6))
-		while vfs > floor_fs and Kit.width_of(value, vfs, Kit.bold()) > w:
-			vfs -= 1
-		text(Rect2(at + Vector2(-w / 2.0, -s * 0.08 - float(vfs) * 0.7), Vector2(w, float(vfs) * 1.4)), value, vfs, Kit.INK, true, 1, Kit.bold())
-
-
-var _rules_told: String = "-"
-func _tell_rules(told: PackedStringArray) -> void:
-	var t: String = ",".join(told)
-	if t != _rules_told:
-		_rules_told = t
-		print("hexy drawn: learn rules %s" % (t if t != "" else "none"))
 
 
 ## (gd2) A sense cell opens its card (sense.gd), every one of the twelve.

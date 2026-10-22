@@ -113,14 +113,14 @@ func _unit() -> void:
 	var ev: Dictionary = (credits.a as Array)[0][2]
 	check(int(ev.members) == 2 and int(ev.dt_ms) == -1500 and String((credits.a as Array)[0][1]) == wb.id, "the evidence: members 2, dt, the peer %s" % str(ev))
 
-	# the same pair, the same skill, 20 s later: matched, no second coin (cooldown)
-	_wall += 20000
+	# the same pair, the same skill, 5 s later (one shared gesture seen again): no second coin
+	_wall += 5000
 	ProofScript.tail.clear()
 	a.seen("wave", "motion", "gesture")
 	_wall += 500
 	b.seen("wave", "motion", "gesture")
 	air.flush()
-	check((credits.a as Array).size() == 1 and (credits.b as Array).size() == 1, "within 60 s: no second coin")
+	check((credits.a as Array).size() == 1 and (credits.b as Array).size() == 1, "within 10 s: the same moment, no second coin")
 	check(_proof("together_none wave why=cooldown").size() == 2, "the cooldown said on both %s" % str(_proof("together_none")))
 
 	# 2.5 s apart (after the cooldown): no match
