@@ -1057,7 +1057,7 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 	ProofScript.raw("skill_seen %s %s score=%.2f confirmed=%d" % [input_of(rec), String(rec.name), float(best.s), int(t.yes)])
 	# (gd6 A) told to the Hexys near: the same skill there within 2 s is a coin for both
 	if together_skill != null:
-		together_skill.seen(String(rec.name), input_of(rec), String(rec.get("kind", PracticeScript.KIND_GESTURE)))
+		together_skill.seen(String(rec.name), input_of(rec), String(rec.get("kind", PracticeScript.KIND_GESTURE)), _onset_age(w))
 	if String(t.then) == "":
 		return
 	_seen_n += 1
@@ -3778,6 +3778,16 @@ func _together_feed_valid(act: Dictionary) -> bool:
 	var r: Object = ring()
 	return int(ev.get("members", 0)) >= Spine.ROOM_MIN_MEMBERS and absi(int(ev.get("dt_ms", 99999))) <= TogetherSkillScript.WINDOW_MS \
 		and String(ev.get("name", "")) != "" and r != null and bool(r.mesh.is_linked(String(ev.get("peer", ""))))
+
+
+## (gd6, tg6) How long before now the recognised change began: a state's onset, else the
+## gesture window's start after its pre-roll.
+func _onset_age(w: Dictionary) -> int:
+	if w.get("t_on") is int or w.get("t_on") is float:
+		return maxi(0, _now_ms - int(w.t_on))
+	if (w.get("to_t") is int or w.get("to_t") is float) and (w.get("len_ms") is int or w.get("len_ms") is float):
+		return maxi(0, _now_ms - (int(w.to_t) - int(w.len_ms) + PracticeScript.PRE_ROLL_MS))
+	return 0
 
 
 ## The tick's together_notes: [{n, text}] ("together: wave · +1 coin").

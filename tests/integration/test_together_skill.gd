@@ -123,14 +123,14 @@ func _unit() -> void:
 	check((credits.a as Array).size() == 1 and (credits.b as Array).size() == 1, "within 10 s: the same moment, no second coin")
 	check(_proof("together_none wave why=cooldown").size() == 2, "the cooldown said on both %s" % str(_proof("together_none")))
 
-	# 2.5 s apart (after the cooldown): no match
+	# 3.5 s apart (after the cooldown): no match (the window is 3 s)
 	_wall += 61000
 	ProofScript.tail.clear()
 	a.seen("wave", "motion", "gesture")
-	_wall += 2500
+	_wall += 3500
 	b.seen("wave", "motion", "gesture")
 	air.flush()
-	check(_proof("together_seen").is_empty() and (credits.a as Array).size() == 1, "2.5 s apart: no match %s" % str(_proof("together_")))
+	check(_proof("together_seen").is_empty() and (credits.a as Array).size() == 1, "3.5 s apart: no match %s" % str(_proof("together_")))
 
 	# different skills: a wave on motion and a cover on light
 	_wall += 10000
@@ -158,16 +158,27 @@ func _unit() -> void:
 	_wall += 61000
 	ProofScript.tail.clear()
 	wa.room = 500000
-	wb.room = 503000
+	wb.room = 504000
 	a.seen("wave", "motion", "gesture")
 	_wall += 1000
 	b.seen("wave", "motion", "gesture")
 	air.flush()
-	check(_proof("together_seen").is_empty(), "on the room clock 3 s apart (wall 1 s): no match")
+	check(_proof("together_seen").is_empty(), "on the room clock 4 s apart (wall 1 s): no match")
 	check(TogetherSkill.dt_of({"wall_ms": 0, "room_ms": 10}, {"wall_ms": 900, "room_ms": 0}) == 10 and TogetherSkill.dt_of({"wall_ms": 0}, {"wall_ms": 900, "room_ms": 0}) == -900,
 		"dt on the room clock when both have it, else the wall")
 	wa.room = null
 	wb.room = null
+
+	# (tg6) the ONSETS are matched, not the recognitions: recognised 3.5 s apart, begun 2.5 s apart
+	_wall += 61000
+	ProofScript.tail.clear()
+	var before_a: int = (credits.a as Array).size()
+	a.seen("wave", "motion", "gesture", 1000)
+	_wall += 3500
+	b.seen("wave", "motion", "gesture", 2000)
+	air.flush()
+	check((credits.a as Array).size() == before_a + 1 and _proof("together_seen wave peer=bbbbbbbb dt_ms=-2500").size() == 1,
+		"recognised 3.5 s apart, begun 2.5 s apart: matched on the onsets %s" % str(_proof("together_")))
 
 	# a Hexy not linked is not heard
 	ProofScript.tail.clear()
