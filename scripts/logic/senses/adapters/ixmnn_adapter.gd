@@ -108,7 +108,8 @@ func proximity() -> Dictionary:
 	if cm == null or float(cm) < 0.0:
 		return {}
 	var top: Variant = _num(d.get("max_range"))
-	var near: bool = float(cm) < float(top) if top != null and float(top) > 0.0 else float(cm) < NEAR_CM
+	# (gd6, A22 stk33562: 0/5 cm with max_range 5) near is under half the sensor's range
+	var near: bool = float(cm) < float(top) * 0.5 if top != null and float(top) > 0.0 else float(cm) < NEAR_CM
 	return {"cm": float(cm), "max_cm": float(top) if top != null else null, "near": near}
 
 
