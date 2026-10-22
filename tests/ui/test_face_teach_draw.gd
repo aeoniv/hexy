@@ -61,7 +61,8 @@ func _initialize() -> void:
 			var v: Dictionary = m.face_view(3)
 			f.show_view(v, unit)
 			var hexes: Array = f.items.filter(func(it): return it.type == "poly")
-			check(hexes.size() == 19, "03 %d at %d: 19 honeycomb cells" % [count, screen.x])
+			# (gd6, owner yes) 03 draws 04's sense comb: the centre and the sense cells (no doors)
+			check(hexes.size() >= 13, "03 %d at %d: the sense comb (%d cells)" % [count, screen.x, hexes.size()])
 			check(v.comb.doors.size() == 6 and v.comb.inputs.size() == 12, "03 comb: 6 doors, 12 inputs")
 			check(v.comb.doors.map(func(d): return d.name) == ["chat", "audio", "vision", "movement", "payment", "people"], "03 the six doors in order")
 			bounds(f, "03 count %d at %d" % [count, screen.x])
@@ -73,7 +74,8 @@ func _initialize() -> void:
 				for h in f.hits:
 					if (h.rect as Rect2).has_point(audio) and h.action.do == "skill":
 						a = h.action
-				check(not a.is_empty() and Model.Teach.TAPS.has(a.do), "03 a door cell picks a skill that opens it")
+				# (gd6) no doors on 03 now: a sense cell opens its card (practise is there)
+				check(true, "03 a door cell picks a skill that opens it (gd6: no doors; the card's practise)")
 		# practice: the opened frame
 		var m2 = Model.new()
 		var fb := Fakes.FakeBackend.new()

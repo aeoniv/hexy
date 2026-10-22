@@ -99,6 +99,12 @@ signal entry_added(id: String)
 const VERSION := 1
 const KIND_MINT := "mint"
 const KIND_PAY := "pay"
+## (gd6, owner 2026-10-22: "no obstacles, the goal is engagement") A TOGETHER COIN: one
+## coin to `by` for a moment shared with `to` (the same skill seen on both phones within
+## 2 s). Not under the one-mint-a-line-a-day rule: every together moment pays. Its only
+## bound is the moment itself: `act` names it ("together <skill> <id>") and the same
+## `by`, `to` and `act` mint once. Line 6 (people), its local day.
+const KIND_TOGETHER := "together"
 ## One coin per entry: a mint is one coin, a taught skill always costs one.
 const COIN := 1
 const PRICE := 1
@@ -385,6 +391,13 @@ static func shape_error(v: Variant) -> String:
 				return "a payment names no line and no day"
 			if String(e["act"]).strip_edges() == "":
 				return "a coin pays only for a taught skill: no skill named"
+		KIND_TOGETHER:
+			if not is_id(String(e["to"])) or String(e["to"]) == String(e["by"]):
+				return "a together coin names the other Hexy by its id"
+			if int(e["line"]) != 6 or int(e["day"]) <= 0:
+				return "a together coin is line 6 on its local day"
+			if not String(e["act"]).begins_with("together "):
+				return "a together coin names its moment"
 		_:
 			return "a coin is only minted or paid, never '%s'" % String(e["kind"])
 	return ""
@@ -632,6 +645,13 @@ func _apply(e: Dictionary, minted: Dictionary) -> Dictionary:
 		minted[k] = true
 		_bal[by] = int(_bal.get(by, 0)) + int(e["n"])
 		return {"moves": true, "why": ""}
+	if String(e["kind"]) == KIND_TOGETHER:
+		var kt: String = "T|%s|%s|%s" % [by, String(e["to"]), String(e["act"])]
+		if minted.has(kt):
+			return {"moves": false, "why": "that moment together was already paid"}
+		minted[kt] = true
+		_bal[by] = int(_bal.get(by, 0)) + int(e["n"])
+		return {"moves": true, "why": ""}
 	if int(_bal.get(by, 0)) < int(e["n"]):
 		return {"moves": false, "why": "the payer held no coin at that point"}
 	var to: String = e["to"]
@@ -861,6 +881,20 @@ func pay(to: String, skill: String, linked: Array) -> Dictionary:
 	if have < PRICE:
 		return _no("no coin: %d coins, a skill costs one" % have)
 	return _add_own(KIND_PAY, to, 0, 0, skill.strip_edges())
+
+
+## (gd6) ONE COIN FOR A MOMENT TOGETHER (KIND_TOGETHER): {ok, id, entry, balance} | {ok: false, reason}.
+func mint_together(to: String, moment: String, day: Dictionary) -> Dictionary:
+	if not is_id(to) or to == me:
+		return _no("no coin: no other Hexy named")
+	if str(day.get("frame", "")) != "local_day" or not is_whole(day.get("day")) or int(day["day"]) <= 0:
+		return _no("no coin: no local day")
+	var act: String = "together " + moment.strip_edges()
+	for id: String in _by_id:
+		var e: Dictionary = _by_id[id]
+		if String(e["kind"]) == KIND_TOGETHER and String(e["by"]) == me and String(e["to"]) == to and String(e["act"]) == act:
+			return _no("no coin: that moment together was already paid")
+	return _add_own(KIND_TOGETHER, to, 6, int(day["day"]), act)
 
 
 func _minted(by: String, line: int, day: int) -> bool:

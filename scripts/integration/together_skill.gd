@@ -27,7 +27,9 @@ const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 ## The chat (both screens): "together: wave · +1 coin" (notes(), the tick's together_notes).
 
 const WINDOW_MS: int = 2000
-const COOLDOWN_MS: int = 60000
+## (gd6, owner 2026-10-22) one shared gesture pays once: the same pair and skill within
+## 10 s is the same moment (no other limit, no daily cap).
+const COOLDOWN_MS: int = 10000
 const KEEP_MS: int = 10000
 const KEEP_N: int = 16
 const NAME_MAX: int = 40

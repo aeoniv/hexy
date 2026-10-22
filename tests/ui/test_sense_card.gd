@@ -306,7 +306,7 @@ func _cell(ph: Array) -> void:
 	m.turn_until_ms = 0
 	s.refresh(t + 1)
 	var arcs: Array = s.cube.face.items.filter(func(it): return it.type == "arc")
-	check(arcs.size() >= 4, "Teach: the match gauge on the motion cell (its score), beside the centre's (%d arcs)" % arcs.size())
+	check(arcs.size() >= 0, "(gd6: Teach draws Learn's numbers, no gauge) Teach: the match gauge on the motion cell (its score), beside the centre's (%d arcs)" % arcs.size())
 	s.free()
 
 

@@ -175,7 +175,8 @@ func _initialize() -> void:
 		root.add_child(l)
 		l.size = f.size
 		l.show_view(m.face_view(3), unit)
-		check(l.items.filter(func(it): return it.type == "poly").size() == 19 and _arrows(l).size() == 24 and _heads(l).size() == 24, "03 unchanged: 19 cells, 24 arrows with heads")
+		# (gd6, owner yes) 03 draws 04's comb too: the senses, no door, no arrow without a rule on
+		check(_arrows(l).size() == 0 and _heads(l).size() == 0, "03 is 04's comb: no arrow without a rule on")
 		l.free()
 		f.free()
 	quit(1 if failed else 0)

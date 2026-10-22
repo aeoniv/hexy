@@ -95,6 +95,8 @@ static func view(m: Object) -> Dictionary:
 	out["comb"] = Comb.build(m, {"name": String(chosen.get("name", "")), "lines": sig if sig is Array and (sig as Array).size() == 6 else [],
 		"match": reading, "count": mini(3, done), "reward": bool(out["glow"])}, Comb.door_of(chosen.get("senses", [])))
 	Sense.dress(m, out["comb"])
+	# (gd6, owner yes) 03 draws 04's comb: the senses only, each its number
+	out["comb"]["learn"] = Sense.learn_comb(m)
 	tick(m, m._now_ms)
 	return out
 

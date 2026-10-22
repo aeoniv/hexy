@@ -51,7 +51,7 @@ func _run() -> void:
 					if (bool(pair[2]) and not toward) or (not bool(pair[2]) and not away):
 						bad += 1
 				var tag: String = "%s %s grants %s" % [str(d[0]), "Teach" if bool(pair[2]) else "Learn", str(grants.keys())]
-				var want: int = 24 if bool(pair[2]) else learn_n
+				var want: int = learn_n  # (gd6) Teach draws Learn's comb: arrows only for the rules on (inward)
 				check(shafts.size() == want and heads.size() == want and bad == 0, "%s: all %d arrows point %s (%d wrong)" % [tag, shafts.size(), "inward" if bool(pair[2]) else "outward", bad])
 				f.free()
 	quit(1 if failed else 0)

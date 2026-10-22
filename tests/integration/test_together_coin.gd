@@ -5,7 +5,8 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## watcher's own road), 1 s apart -> "together_seen", one coin minted on EACH phone
 ## ("together_coin wave coin=<id> members=2"), balance 1 each, the tick's
 ## together_notes "together: wave · +1 coin"; after the 60 s cooldown, the same day:
-## the wallet's own law (one line-6 coin a day) answers "already fed today (line 6)".
+## (owner 2026-10-22) every moment together pays again (no daily cap), its own kind of
+## entry ("together") that the other phone verifies; the same moment cannot pay twice.
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 
@@ -40,10 +41,22 @@ func run_case() -> void:
 	var notes: Array = a.tick(clock.ticks_ms()).get("together_notes", [])
 	check(notes.any(func(n): return String(n.text) == "together: wave · +1 coin"), "the tick carries 'together: wave · +1 coin' %s" % str(notes))
 	var kinds: Array = (a.actions.wallet_view().entries as Array).map(func(e): return String(e.kind))
-	check(kinds.has("mint"), "the coin is an entry of the share face's ledger (wallet_view) %s" % str(kinds))
-	clock.advance_ms(61000)
+	check(kinds.has("together"), "the coin is an entry of the share face's ledger (wallet_view) %s" % str(kinds))
+	# (owner 2026-10-22: no obstacles) every moment together pays, no daily cap
+	clock.advance_ms(11000)
 	ProofScript.tail.clear()
 	_both(a, b)
-	var none: Array = _proof("together_none wave why=")
-	check(none.size() == 2 and String(none[0]).contains("already fed today (line 6)"), "a second match the same day: no coin, the wallet says why %s" % str(_proof("together_")))
-	check(a.actions.wallet.balance(ida) == 1 and b.actions.wallet.balance(idb) == 1, "still one coin each")
+	check(_proof("together_coin wave").size() == 2, "a second moment the same day: a coin on each again %s" % str(_proof("together_")))
+	check(a.actions.wallet.balance(ida) == 2 and b.actions.wallet.balance(idb) == 2, "two coins each (%d, %d)" % [a.actions.wallet.balance(ida), b.actions.wallet.balance(idb)])
+	# each phone's web, read by the other: the together coins verify (their own kind)
+	var e_id: String = String(a.actions.wallet.order()[-1])
+	var e: Dictionary = a.actions.wallet.get_entry(e_id)
+	check(String(e.kind) == "together" and a.actions.wallet.shape_error(e) == "" and bool(a.actions.wallet.status(e_id).get("moves", false)), "the coin is a together entry that verifies and moves %s" % str(e.kind))
+	beat(4)
+	var held: Dictionary = b.actions.wallet.get_entry(e_id)
+	check(not held.is_empty(), "the other phone holds a's together coin (the linking exchange)")
+	if not held.is_empty():
+		check(bool(b.actions.wallet.status(e_id).get("moves", false)), "the other phone verifies a's together coin")
+	# the same moment twice is refused by the wallet itself
+	var again: Dictionary = a.actions.wallet.mint_together(idb, String(e.act).trim_prefix("together "), Clock.the().local_day())
+	check(not bool(again.ok), "the same moment cannot pay twice (%s)" % String(again.get("reason", "")))
