@@ -144,6 +144,9 @@ const RHYTHM_LEN_MS: int = 40000
 const REPORT_WAIT_MS: int = 30000
 const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
+## (gd6) The longest a song act holds the room.
+const SONG_MAX_MS: int = 60000
+var _song_said_play: String = ""
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
 const LAG_FILE: String = "user://chirp_cal.cfg"
 const SONG_KINDS: PackedStringArray = [Spine.RADIO.track_offer, Spine.RADIO.track_want, Spine.RADIO.track_chunk]
@@ -408,6 +411,8 @@ func song_seam() -> Dictionary:
 	if player == null and not (Engine.get_main_loop() is SceneTree):
 		return {"ready": false, "why": "no player on this phone"}
 	var own: Dictionary = _scan(String(h.together_songs_dir()))
+	if own.is_empty() and ensure_tune(String(h.together_songs_dir())):
+		own = _scan(String(h.together_songs_dir()))
 	if own.is_empty():
 		return {"ready": false, "why": "no song on this phone"}
 	if own.has("why"):
@@ -434,12 +439,15 @@ func pick_song(peer: String) -> Dictionary:
 			if FileAccess.file_exists(path):
 				var row: Dictionary = _song_picker.import_path(path, "proof_song." + ext)
 				if row.is_empty():
+					_tune_tried = true  # the harness's own file: its refusal stands (no tune)
 					_song_pick_failed(_song_picker.last_error)
+					_tune_tried = false
 					return {"ok": true, "reason": ""}
 				_song_picked(row)
 				return {"ok": true, "reason": ""}
 	if not _song_picker.pick_audio():
-		return _refuse(String(_why))
+		# (gd6, build 704: no song played) no picker on this phone: Hexy's own tune
+		return _play_tune(String(_why))
 	return {"ok": true, "reason": ""}
 
 
@@ -455,8 +463,83 @@ func _song_picked(row: Dictionary) -> void:
 
 func _song_pick_failed(reason: String) -> void:
 	_song_picker = null
+	if _pick_peer != "" and not _tune_tried:
+		_play_tune(reason)  # (gd6) nothing picked: the song still plays, Hexy's tune
+		return
 	_pick_peer = ""
 	_why = reason
+
+
+# -- (gd6, owner build 704: "song didn't work") THE SONG ALWAYS PLAYS -------------------------
+## With no song file on this phone (or none picked) the song is HEXY'S TUNE: a short melody
+## made here (an 8 kHz, 8-bit WAV: a few hexagram tones, 16 s, about 130 KB, quick to send),
+## written once into the songs folder (TUNE_NAME). It is said on the screen before the offer:
+## "no song on this phone: Hexy's tune". "hexy proof: song_tune <why>".
+const TUNE_NAME: String = "hexy_tune.wav"
+const TUNE_RATE: int = 8000
+var _tune_tried: bool = false
+
+
+## The tune's WAV bytes: eight phrases of four notes on a pentatonic scale.
+static func tune_wav() -> PackedByteArray:
+	var notes: Array = [0, 2, 4, 7, 9, 7, 4, 2, 0, 4, 7, 12, 9, 7, 4, 0]
+	var data := PackedByteArray()
+	var note_s: float = 0.5
+	for rep in range(2):
+		for n in notes:
+			var f: float = 330.0 * pow(2.0, float(n) / 12.0)
+			var count: int = int(note_s * TUNE_RATE)
+			for i in range(count):
+				var env: float = minf(1.0, float(i) / 200.0) * minf(1.0, float(count - i) / 800.0)
+				var v: float = 0.45 * env * (sin(TAU * f * float(i) / TUNE_RATE) + 0.3 * sin(TAU * 2.0 * f * float(i) / TUNE_RATE))
+				data.append(clampi(128 + int(v * 127.0), 0, 255))
+	var out := PackedByteArray()
+	out.append_array("RIFF".to_ascii_buffer())
+	out.append_array(_le(36 + data.size(), 4))
+	out.append_array("WAVEfmt ".to_ascii_buffer())
+	out.append_array(_le(16, 4) + _le(1, 2) + _le(1, 2) + _le(TUNE_RATE, 4) + _le(TUNE_RATE, 4) + _le(1, 2) + _le(8, 2))
+	out.append_array("data".to_ascii_buffer())
+	out.append_array(_le(data.size(), 4))
+	out.append_array(data)
+	return out
+
+
+static func _le(v: int, n: int) -> PackedByteArray:
+	var b := PackedByteArray()
+	for i in range(n):
+		b.append((v >> (8 * i)) & 0xFF)
+	return b
+
+
+## Hexy's tune in `dir` (written when absent). True when it is there.
+static func ensure_tune(dir: String) -> bool:
+	var path: String = dir.path_join(TUNE_NAME)
+	if FileAccess.file_exists(path):
+		return true
+	DirAccess.make_dir_recursive_absolute(dir)
+	var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+	if f == null:
+		return false
+	f.store_buffer(tune_wav())
+	f.close()
+	return FileAccess.file_exists(path)
+
+
+## The song with Hexy's tune, to the peer picked; said first on the screen.
+func _play_tune(why: String) -> Dictionary:
+	var peer: String = _pick_peer
+	_tune_tried = true
+	var h: Object = host()
+	if h == null or not ensure_tune(String(h.together_songs_dir())):
+		_tune_tried = false
+		_pick_peer = ""
+		return _refuse("no song on this phone, and Hexy's tune could not be written")
+	_say("tune:%d" % int(Clock.now_ms()), "no song on this phone: Hexy's tune")
+	Proof.raw("song_tune why=%s" % (why if why != "" else "no song picked"))
+	_pick_peer = peer
+	_song_picked({"name": TUNE_NAME})
+	_tune_tried = false
+	return {"ok": true, "reason": "no song on this phone: Hexy's tune"}
 
 
 func _player() -> Object:
@@ -801,7 +884,10 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 	if kind == ActSessionScript.KIND_SONG:
 		var sg: Dictionary = song_seam()
 		a = {"track": sg["track"]}
-		len_ms = -1
+		# (gd6, build 704: a song held the room for an hour) a song ends at its track's end (the
+		# deck's stop, the starter's act_stop) and holds the room SONG_MAX_MS at most (a pause
+		# keeps it within that)
+		len_ms = SONG_MAX_MS
 	if kind == ActSessionScript.KIND_RHYTHM:
 		# (gd6 fix, Fold build 696: "no step cadence on this phone", the rule's rhythm did
 		# nothing) a rhythm never fails for want of a cadence: the cadence only tunes it
@@ -817,8 +903,24 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 			return _refuse("the chosen Hexy is not in this room")
 		who = [session.my_id(), picked]
 	var own: Dictionary = own_shot() if kind == ActSessionScript.KIND_SHOT else {}
-	return _answer(session.start(kind, _clock(), who if who is Array else [], a, own,
-		ActSessionScript.MIN_LEAD_MS if kind == ActSessionScript.KIND_SONG else -1, len_ms))
+	var answer: Dictionary = session.start(kind, _clock(), who if who is Array else [], a, own,
+		ActSessionScript.MIN_LEAD_MS if kind == ActSessionScript.KIND_SONG else -1, len_ms)
+	if not bool(answer.get("ok", false)) and String(answer.get("reason", "")) == ActSessionScript.REASON_BUSY:
+		# (gd6, build 704: "an earlier act holds the room" blocked the shot after a song) the
+		# act that holds it is named; this phone's own is ended (its starter's stop) and the
+		# new one starts; another phone's says how long it still holds
+		var cur: Dictionary = session.current(room_now())
+		if not cur.is_empty() and String(cur.get("by", "")) == session.my_id():
+			var ended: Dictionary = session.stop(room_now())
+			_send(ended)
+			Proof.raw("act_end %s why=a new %s" % [String(cur.get("kind", "")), kind])
+			_say("ended:%s" % String(cur.get("act", "")), "%s ended: %s now" % [String(cur.get("kind", "")), kind])
+			answer = session.start(kind, _clock(), who if who is Array else [], a, own,
+				ActSessionScript.MIN_LEAD_MS if kind == ActSessionScript.KIND_SONG else -1, len_ms)
+		elif not cur.is_empty():
+			var left: int = maxi(0, int(cur.get("end_at", 0)) - int(roundf(float(room_now() if room_now() != null else 0))))
+			answer["reason"] = "the %s of the other Hexy holds the room for %d s more" % [String(cur.get("kind", "act")), left / 1000]
+	return _answer(answer)
 
 
 ## The one accept of an ally's offer: that Hexy becomes an ally (kept in the
@@ -1559,7 +1661,12 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		var pl: Object = _player()
 		if not pl.playing():
 			pl.set_pitch(float(st["rate"]))
-			if pl.play_from(float(st["position_ms"])):
+			var played: bool = pl.play_from(float(st["position_ms"]))
+			# (gd6, build 704: "no song") what played, said plainly: "song_play_file name=<..> ok=<bool>"
+			if _song_said_play != _song_key + ":" + str(deck.generation()):
+				_song_said_play = _song_key + ":" + str(deck.generation())
+				Proof.raw("song_play_file name=%s ok=%s" % [_picked_name if _picked_name != "" else "-", str(played).to_lower()])
+			if played:
 				_span["from"] = float(now)
 				_song_probe = {"peer": _rhythm_peer(cur), "key": _song_key + ":" + str(deck.generation()),
 					"at": int(roundf(deck.boundary_at())), "gen": deck.generation(),

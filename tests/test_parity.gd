@@ -118,6 +118,8 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_gesture_try.gd",
 	# (gd6 fix) a rhythm never fails for want of a cadence
 	"res://tests/integration/test_rhythm_always.gd",
+	# (gd6 fix) the song always plays (Hexy's tune), a song ends, the pose text guard
+	"res://tests/integration/test_song_tune.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",
