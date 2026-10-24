@@ -134,7 +134,11 @@ static func text_of(name: String, v: Variant) -> String:
 		"pose":
 			if v is Dictionary:
 				var d: Dictionary = v
-				return "%s · %s" % [String(d.get("posture", "upright %.1f" % float(d.get("upright", 0.0)))), "face" if bool(d.get("face", false)) else "no face"]
+				# (gd6, Fold build 704: float(null) every 1.2 s) the upright may be null
+				var up: Variant = d.get("upright")
+				var posture: Variant = d.get("posture")
+				var word: String = String(posture) if posture is String and String(posture) != "" else ("upright %.1f" % float(up) if _num(up) else "unseen")
+				return "%s · %s" % [word, "face" if bool(d.get("face", false)) else "no face"]
 		"peer":
 			return "%d near" % int(v) if _num(v) else ""
 		"clock":
