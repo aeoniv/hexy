@@ -66,14 +66,42 @@ func room_offsets(ids: Array) -> Array:
 		out.append(clock_for(String(id)))
 	return out
 
+## (gd6, build 706: room_clock ready=false epoch=none for minutes, song and shot
+## refused "the room's clock is not ready") an act never waits for the room's
+## clock: while it is not ready the room's time is the PHONE clock, the wall
+## (unix ms, which the phones' own network time keeps within tens of ms), so a
+## start instant sent by one phone means the same moment on the other with no
+## mapping. clock: "room" | "phone".
+const PHONE_ERR_MS := 40.0
+
+func _room_ready() -> bool:
+	return started and wmn != null and bool(wmn.room_time().get("ready", false))
+
+static func phone_bias() -> float:
+	return float(Clock.the().wall_ms()) - float(Clock.now_ms())
+
 func room_time() -> Dictionary:
-	return wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
+	var st: Dictionary = wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
+	if bool(st.get("ready", false)):
+		st["clock"] = "room"
+		return st
+	var out: Dictionary = st.duplicate()
+	out["ready"] = true
+	out["clock"] = "phone"
+	out["room_why"] = String(st.get("why", "off"))
+	out["instant_ms"] = float(Clock.now_ms()) + phone_bias()
+	out["error_bound_ms"] = PHONE_ERR_MS
+	return out
 
 func room_to_local(instant_ms: float) -> Variant:
-	return wmn.room_clock.to_local(instant_ms, Clock.now_ms()) if started and wmn != null else null
+	if _room_ready():
+		return wmn.room_clock.to_local(instant_ms, Clock.now_ms())
+	return instant_ms - phone_bias()
 
 func local_to_room(instant_ms: float) -> Variant:
-	return wmn.room_clock.to_room(instant_ms, Clock.now_ms()) if started and wmn != null else null
+	if _room_ready():
+		return wmn.room_clock.to_room(instant_ms, Clock.now_ms())
+	return instant_ms + phone_bias()
 
 ## (ck1) The pair round's own microphone stamps, and the air's state with a peer.
 func air_heard(peer: String, round_id: String, self_us: Array, other_us: Array, read_ms: float) -> bool:

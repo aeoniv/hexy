@@ -567,6 +567,13 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 			if bool(act_args.get("solo", false)):
 				return r.together.solo(kind, act_args)  # (gd5) no Hexy near: on this phone alone
 			if kind == Spine.DOOR_SONG:
+				var peer: String = String(act_args.get("peer", ""))
+				if peer == "" or r.get("mesh") == null or not r.mesh.is_linked(peer):
+					# (gd6, build 706) no Hexy to share with: the song plays here now
+					var alone_song: Dictionary = r.together.solo(kind, act_args)
+					if bool(alone_song.get("ok", false)):
+						ProofScript.raw("act_start kind=song clock=phone")
+					return alone_song
 				return r.together.pick_song(String(act_args.get("peer", "")))
 			var started: Dictionary = r.together.start(kind, act_args)
 			# (gd6 fix, build 696) a rhythm always runs: the shared offer refused (no room
