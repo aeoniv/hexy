@@ -149,6 +149,9 @@ func _initialize() -> void:
 		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), host)
 		var player := Player.new()
 		hold.player = player
+		# (gd6) this file proves the transfer road: the 2 s tune stand-in is held off
+		hold.fallback_ms = 600000
+		hold.cue_wait_ms = 600000
 		var own_lag: int = 100000000 if i == 0 else 250000000
 		hold.lag_ns = func() -> Variant: return own_lag
 		var ring := Ring.new()

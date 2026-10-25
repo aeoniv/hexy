@@ -370,8 +370,12 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)
 				why = "choose a linked Hexy" if not linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if (v.pay_skills as Array).is_empty() else ""
+			if act == Spine.DOOR_SHOT:
+				print("hexy proof: shot_tap peer=%s linked=%s why=%s" % [selected.substr(0, 8), str(linked), why if why != "" else "-"])
+				if why != "":
+					print("hexy proof: shot_fail why=%s" % why)
 			if why != "":
-				m.say(why, now_ms)
+				m.say(("shot · " + why) if act == Spine.DOOR_SHOT else why, now_ms)
 			elif act == Spine.DOOR_PAY:
 				_put(m, "pay_picker", true)
 				m.folded.erase(6)
