@@ -199,6 +199,14 @@ func poly(pts: PackedVector2Array, fill: Color, stroke: Color = Style.NONE, widt
 	items.append({"type": "poly", "rect": r.grow(width / 2.0), "pts": pts, "fill": fill, "stroke": stroke, "width": width, "dash": dash, "gap": gap})
 
 
+## A textured polygon (a shot's frame), drawn in _draw like every other item.
+func tex_poly(pts: PackedVector2Array, uv: PackedVector2Array, texture: Texture2D, tint: Color) -> void:
+	var r: Rect2 = Rect2(pts[0], Vector2.ZERO)
+	for p in pts:
+		r = r.expand(p)
+	items.append({"type": "tex_poly", "rect": r, "pts": pts, "uv": uv, "texture": texture, "color": tint})
+
+
 func hit(r: Rect2, action: Dictionary) -> void:
 	hits.append({"rect": r, "action": action})
 
@@ -253,6 +261,8 @@ func _draw() -> void:
 					Kit.dash_circle(self, it["c"], float(it["r"]), col, float(it["width"]), float(it["dash"]), float(it["gap"]))
 				else:
 					draw_arc(it["c"], float(it["r"]), 0.0, TAU, 64, col, float(it["width"]), true)
+			"tex_poly":
+				draw_polygon(it["pts"], PackedColorArray([col]), it["uv"], it["texture"])
 			"arc":
 				draw_arc(it["c"], float(it["r"]), float(it["a0"]), float(it["a1"]), 32, col, float(it["width"]), true)
 			"rect":

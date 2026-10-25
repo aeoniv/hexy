@@ -218,7 +218,7 @@ func _test_refusals() -> void:
 	check(air.log.is_empty(), "nothing was sent by a refusal")
 	# (ws2) the song's seam: a host with no songs door is "not built"; the key carries the said lines (none yet)
 	check(phones[0].hold.seams().song == {"ready": false, "why": "not built"}, "no songs door: the seam is not built, as the screen reads it")
-	check(_step(100000)[0].lines == [], "the key `together` carries an empty list of said lines while no song has run")
+	check((_step(100000)[0].lines as Array).filter(func(l: Variant) -> bool: return not str(l).contains("shot · ")).is_empty(), "the key `together` carries no song lines while no song has run (a refused shot says why)")
 
 
 func _test_first_act() -> void:
