@@ -70,6 +70,7 @@ var _epoch: String = ""
 var _bias: float = 0.0
 var _updated: int = -1
 var _members: Array = []
+var _epoch_why: String = ""
 ## (ck1) THE AIR, per direct neighbour. The pair round (air_round.gd) hands in
 ## this phone's own microphone stamps; the peer's arrive in its beacons. Both
 ## together are one ChirpClock air reading per round id.
@@ -235,7 +236,9 @@ func discipline(members: Array, now: int) -> void:
 	var elapsed: int = maxi(0, now - _updated) if _updated >= 0 else 0
 	_updated = now
 	if members.size() < Spine.ROOM_MIN_MEMBERS or not members.has(id):
+		_epoch_why = "members"
 		return
+	_epoch_why = ""
 	_air_discipline(members, now)
 	var readings: Dictionary = {}
 	for who in members:
@@ -243,6 +246,8 @@ func discipline(members: Array, now: int) -> void:
 			continue
 		var r := offset(who, now)
 		if r.is_empty() or not r.ready:
+			# (gd6, build 706) why no epoch: which peer's offset is missing or short
+			_epoch_why = "%s:%s" % [who.substr(0, 8), _offset_why(who, r)]
 			return
 		readings[who] = r
 	var epoch: String = _epoch
@@ -272,6 +277,16 @@ func discipline(members: Array, now: int) -> void:
 		var limit: float = float(elapsed) * SLEW_MS_PER_SECOND / 1000.0
 		_bias += clampf(target - _bias, -limit, limit)
 	_epoch = epoch
+
+
+## Why a peer's offset is not ready: never heard, heard but no echo of this
+## phone's stamps came back, or too few round trips.
+func _offset_why(who: String, r: Dictionary) -> String:
+	if not _heard.has(who):
+		return "not_heard"
+	if r.is_empty():
+		return "no_echo" if not _peers.has(who) else "stale"
+	return "samples=%d" % int(r.get("samples", 0))
 
 
 func advertisement() -> Dictionary:
@@ -328,7 +343,7 @@ func status(now: int) -> Dictionary:
 	return {"ready": ready, "epoch": _epoch, "error_bound_ms": error if ready else null,
 		"instant_ms": float(now) + _bias if ready else null, "members": _members.size(),
 		"why": why if why != "" else "none", "err_ms": error if error > 0.0 else null,
-		"gap_ms": gap, "source": _source(now)}
+		"gap_ms": gap, "source": _source(now), "epoch_why": _epoch_why if _epoch == "" else ""}
 
 
 ## A conversion snapshots today's affine mapping; callers should keep the

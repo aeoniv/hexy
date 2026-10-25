@@ -605,6 +605,10 @@ func _camera() -> Object:
 ## and the clock's reading of every other member of the gathering.
 func own_shot() -> Dictionary:
 	var ready: bool = room_now() != null
+	if ready and String(_clock().get("clock", "room")) == "phone":
+		# (gd6, build 706) on the phone clock there is no per-phone reading to ask:
+		# the shot goes ahead on the wall's instant
+		return {"ok": true, "jitter_ms": 0.0, "age_ms": 0.0}
 	var who: Variant = (mesh.gathering() as Dictionary).get("who", []) if mesh != null else []
 	var me: String = String(session.my_id()) if session != null else ""
 	var others: Array = []
@@ -920,6 +924,8 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 		elif not cur.is_empty():
 			var left: int = maxi(0, int(cur.get("end_at", 0)) - int(roundf(float(room_now() if room_now() != null else 0))))
 			answer["reason"] = "the %s of the other Hexy holds the room for %d s more" % [String(cur.get("kind", "act")), left / 1000]
+	if bool(answer.get("ok", false)):
+		Proof.raw("act_start kind=%s clock=%s" % [kind, String(_clock().get("clock", "room"))])
 	return _answer(answer)
 
 
