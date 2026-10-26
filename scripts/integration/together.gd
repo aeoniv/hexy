@@ -159,6 +159,15 @@ const FALLBACK_BYTES: int = 1048576
 var fallback_ms: int = 2000
 var cue_wait_ms: int = 3000
 var _song_fallback: bool = false
+var _cued: Array = []
+## The cue's lead: the window a small file has to arrive in (tests widen it).
+var song_lead_ms: int = SONG_LEAD_MS
+## The starter's track length from its cue: a guest's deck follows the room's song even
+## while its speaker plays Hexy's (shorter) tune.
+var _cue_len: Variant = null
+## (gd6, build 710: pause/resume heard every 1-2 s) one transport flip per TRANSPORT_GAP_MS
+const TRANSPORT_GAP_MS: int = 3000
+var _transport_at: int = -1000000000
 const SONG_PROBE_MS: int = 1000
 const SONG_PROBE_TIMEOUT_MS: int = 1500
 const SONG_PROBE_SAMPLES: int = 10
@@ -973,6 +982,11 @@ func stop() -> Dictionary:
 func song_transport(playing: bool) -> Dictionary:
 	if not holds_session() or deck == null or room_now() == null:
 		return _refuse("song not ready")
+	var t: int = int(roundf(float(room_now())))
+	Proof.raw("song_transport playing=%s since_ms=%d" % [str(playing).to_lower(), t - _transport_at])
+	if t - _transport_at < TRANSPORT_GAP_MS:
+		return {"ok": true, "reason": ""}
+	_transport_at = t
 	var now: Variant = room_now()
 	var cur: Dictionary = session.current(now)
 	if cur.is_empty() or String(cur.get("kind", "")) != Spine.DOOR_SONG or String(cur.get("by", "")) != session.my_id():
@@ -1561,12 +1575,11 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 			var lag: Variant = msg.get("lag_ns")
 			if peer == String(cur["by"]) and msg.get("track") == track and _whole_wire(msg.get("instant_ms")):
 				var at: int = int(msg["instant_ms"])
-				if _song_ready.has(session.my_id()) and _song_ready.has(peer) and at >= int(float(now)) + 1500:
+				if _song_at == null:
+					_cue_len = msg.get("length_ms") if _whole_wire(msg.get("length_ms")) or msg.get("length_ms") is float else null
 					_starter_lag = lag if SpeakerLagScript.valid(lag) else null
 					_song_at = at
 					_song_proof("song_start", peer, String(cur["act"]), "at=%d members=%d" % [at, roster.size()])
-				else:
-					_song_fail("start arrived before this phone was ready")
 		Spine.RADIO.song_ready:
 			if msg.get("track") == track and msg.get("act") == cur["act"] and msg.get("decoded") == true:
 				_song_ready[peer] = true
@@ -1653,7 +1666,8 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	var track: String = String((cur["args"] as Dictionary).get("track", ""))
 	var held: Variant = _held.get(track)
 	var starter_me: bool = String(cur["by"]) == String(session.my_id())
-	if not (held is Dictionary) and not starter_me and local_ms - _song_since > fallback_ms:
+	var cue_near: bool = _song_at != null and float(_song_at) - float(now) < 400.0
+	if not (held is Dictionary) and not starter_me and (cue_near or local_ms - _song_since > fallback_ms):
 		_song_use_tune(cur, track, "wait_ms=%d" % (local_ms - _song_since))
 		held = _held.get(track)
 	if not (held is Dictionary):
@@ -1664,18 +1678,23 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 				_song_fail("cannot decode selected song")
 				return
 			_song_ready[session.my_id()] = true
+		# (gd6, build 710; the earlier app's rave, ix64-hexy chirp_sync.gd rave(): ONE pushed
+		# instant, every phone plays what it holds at it) the starter cues at once, no ready
+		# handshake; the file is offered (small files only) and a guest without it at the cue
+		# plays Hexy's tune; a phone that joins later gets the same cue
+		if _song_at == null and session.roster(now).size() >= 2:
+			_song_at = int(float(now)) + song_lead_ms
+			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(_song_at), session.roster(now).size()])
 		_song_offer(session.roster(now), cur, held, local_ms)
-		var all_ready: bool = _song_ready.size() == session.roster(now).size()
-		if _song_at == null and (all_ready or local_ms - _song_since > cue_wait_ms) and session.roster(now).size() >= 2 \
-				and (_together_timing(cur, _song_key) or not all_ready):
-			_song_at = int(float(now)) + SONG_LEAD_MS
+		if _song_at != null:
 			var rows: Array = []
 			for peer: Variant in session.roster(now):
-				if String(peer) != session.my_id():
+				if String(peer) != session.my_id() and not _cued.has(String(peer)):
+					_cued.append(String(peer))
 					rows.append({"to": String(peer), "msg": {"m": Spine.RADIO.song_cue, "track": track,
 						"length_ms": held["length_ms"], "instant_ms": _song_at, "lag_ns": _own_lag()}})
-			_send({"send": rows})
-			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(_song_at), session.roster(now).size()])
+			if not rows.is_empty():
+				_send({"send": rows})
 	if _song_at == null:
 		return
 	if not _armed:
@@ -1695,7 +1714,11 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		var pl: Object = _player()
 		if not pl.playing():
 			pl.set_pitch(float(st["rate"]))
-			var played: bool = pl.play_from(float(st["position_ms"]))
+			var from_ms: float = float(st["position_ms"])
+			if _song_fallback:
+				# Hexy's tune repeats under the room's song: the same instant, its own sound
+				from_ms = fmod(from_ms, maxf(1.0, float((held as Dictionary)["length_ms"])))
+			var played: bool = pl.play_from(from_ms)
 			# (gd6, build 704: "no song") what played, said plainly: "song_play_file name=<..> ok=<bool>"
 			if _song_said_play != _song_key + ":" + str(deck.generation()):
 				_song_said_play = _song_key + ":" + str(deck.generation())
@@ -1726,6 +1749,8 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 	_song_at = null
 	_song_failed = false
 	_song_fallback = false
+	_cued = []
+	_cue_len = null
 	_song_since = local_ms
 	_song_offer_tick = 0
 	_song_transfer_ms = 0
@@ -1783,13 +1808,8 @@ func _song_offer(roster: Array, cur: Dictionary, held: Dictionary, local_ms: int
 	_offered_to = others
 	_song_since = local_ms
 	_song_offer_tick = int(Clock.the().ticks_ms())
-	if _song_at != null:
-		var late_rows: Array = []
-		for peer: Variant in others:
-			if not _song_ready.has(peer):
-				late_rows.append({"to": String(peer), "msg": {"m": Spine.RADIO.song_fail, "act": cur["act"],
-					"track": (cur["args"] as Dictionary).get("track", ""), "reason": "song already playing; join next song"}})
-		_send({"send": late_rows})
+	if (held["bytes"] as PackedByteArray).size() > FALLBACK_BYTES:
+		Proof.raw("song_offer skipped bytes=%d (guests play Hexy's tune)" % (held["bytes"] as PackedByteArray).size())
 		return
 	var r: Dictionary = pool.offer(String(held["name"]), held["bytes"], others, local_ms)
 	if not bool(r.get("ok", false)):
@@ -1810,6 +1830,8 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 	deck = DeckScript.new(String(session.my_id()), _own_lag())
 	var at: float = float(_song_at)
 	var len: float = float(held["length_ms"])
+	if _song_fallback and _cue_len != null:
+		len = float(_cue_len)
 	var starter: bool = String(cur["by"]) == String(session.my_id())
 	var r: Dictionary = deck.accept_cue(track, len, at, now, _own_lag() if starter else _starter_lag, null, starter)
 	if not bool(r["ok"]):
