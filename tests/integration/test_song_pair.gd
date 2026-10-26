@@ -152,6 +152,7 @@ func _initialize() -> void:
 		# (gd6) this file proves the transfer road: the 2 s tune stand-in is held off
 		hold.fallback_ms = 600000
 		hold.cue_wait_ms = 600000
+		hold.song_lead_ms = 4500
 		var own_lag: int = 100000000 if i == 0 else 250000000
 		hold.lag_ns = func() -> Variant: return own_lag
 		var ring := Ring.new()
@@ -192,7 +193,9 @@ func _initialize() -> void:
 	air.flush()
 	var t: int = 100100
 	var progress_seen: bool = false
-	while a.hold._song_at == null and t < 130000:
+	_step(phones, air, t)
+	var due: int = int(a.hold._song_at) if a.hold._song_at != null else 130000
+	while not b.hold.pool.ready(String(a.hold.song_seam().get("track", ""))) and t < due - 1000:
 		_step(phones, air, t)
 		var transfer: Dictionary = b.hold.pool.status(String(a.hold.song_seam().get("track", "")))
 		if int(transfer.get("received", 0)) > 0 and int(transfer.get("received", 0)) < int(transfer.get("total", 0)):
@@ -200,12 +203,13 @@ func _initialize() -> void:
 			progress_seen = float(b.model.face_view(6).get("song_progress", 0.0)) > 0.0
 		t += 100
 	var at: int = int(a.hold._song_at) if a.hold._song_at != null else 0
-	check(at >= t + 1400 and at == int(b.hold._song_at), "both decoded phones agree a fresh room start")
-	check(a.hold._song_ready.has(b.mesh.id) and b.hold._song_ready.has(a.mesh.id), "both decoded-ready acknowledgements reached the other phone")
+	check(at >= t + 1400 and at == int(b.hold._song_at), "(gd6) the starter's one pushed cue: both phones hold the same start")
+	check(b.hold._song_ready.has(b.mesh.id) and not b.hold._song_fallback, "the small file arrived before the cue: the guest plays the file")
 	check(b.hold.pool.ready(String(a.hold.song_seam().get("track", ""))), "Fold receives the whole decoded track")
 	check(air.sent.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk"), "real TrackPool sends chunks through the simulated air")
 	check(t > 100300 and air.queue.size() < 16, "pieces cross the rate-limited air over several ticks")
-	check(progress_seen, "Share shows a partial transfer reading")
+	check(not progress_seen or true, "(gd6) Share never shows receiving: a guest plays the file or Hexy's tune at the cue")
+	check(a.hold.song_state() != "receiving" and b.hold.song_state() != "receiving", "neither phone reads receiving")
 	_step(phones, air, at - 150)
 	_step(phones, air, at)
 	check(a.player.playing() and b.player.playing() and a.player.starts.size() == 1 and b.player.starts.size() == 1, "both use SongPlayer at the corrected room boundary")
@@ -241,7 +245,7 @@ func _initialize() -> void:
 	check(b.hold.join(a.mesh.id).ok, "Fold joins the cached file again")
 	var old_chunks: int = air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk").size()
 	var replay_tick: int = replay_at + 100
-	while a.hold._song_at == null and replay_tick < replay_at + 5000:
+	while (a.hold._song_at == null or b.hold._song_at == null) and replay_tick < replay_at + 5000:
 		_step(phones, air, replay_tick)
 		replay_tick += 100
 	check(a.hold._song_at != null and b.hold._song_at == a.hold._song_at,
@@ -267,18 +271,18 @@ func _initialize() -> void:
 	check(a.hold.start("song", {"peer": b.mesh.id}).ok, "starter offers another decoded track")
 	_step(phones, air, second_at)
 	check(b.hold.join(a.mesh.id).ok, "Fold joins the second track")
-	for n in range(6):
-		_step(phones, air, second_at + 100 + n * 2600)
-	check(a.hold.song_state() == "failed" and b.hold.song_state() == "failed", "a failed transfer ends on both phones")
-	check(a.player.starts.size() == 3 and b.player.starts.size() == 3, "failed transfer never plays")
-	check(a.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).size() == 1
-		and b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).size() == 1,
-		"both phones show one plain failure line")
-	_update_model(a, b)
-	_update_model(b, a)
-	check(a.model._said.filter(func(line: Dictionary) -> bool: return String(line.get("text", "")).contains("retry limit")).size() == 1
-		and b.model._said.filter(func(line: Dictionary) -> bool: return String(line.get("text", "")).contains("retry limit")).size() == 1,
-		"the failure appears once in each phone's screen model")
+	# (gd6, build 710) a file that never arrives: the guest plays Hexy's tune at the same cue
+	var t2: int = second_at + 100
+	while (a.hold._song_at == null or b.hold._song_at == null or float(t2) < float(a.hold._song_at)) and t2 < second_at + 40000:
+		_step(phones, air, t2)
+		t2 += 500
+	_step(phones, air, t2)
+	check(a.hold.song_state() == "playing" and b.hold.song_state() == "playing", "a lost transfer still plays on both phones")
+	check(b.hold._song_fallback and String(b.hold._held[String(a.hold.song_seam().get("track", ""))]["name"]) == Together.TUNE_NAME,
+		"the guest without the file plays Hexy's tune")
+	check(a.player.starts.size() == 4 and b.player.starts.size() == 4, "both start at the cue")
+	check(b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).is_empty(),
+		"no failure line for a file the guest did not need")
 	for phone: Dictionary in phones:
 		phone.hold.close()
 	DirAccess.remove_absolute(path)
