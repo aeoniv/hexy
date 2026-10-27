@@ -1444,17 +1444,16 @@ func _test_shot_gates() -> void:
 	var c: Dictionary = rm[2]
 	var d: Dictionary = rm[3]
 	var room: Array = rm[4]
-	# a starter with no allies and a bad clock: no road round the gate
+	# (build 722) best effort: no clock reading of its own refuses a shot, at the
+	# start or at a join; its precision is said with the result (together.gd)
 	var bad_start: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_BAD)
-	check(not bool(bad_start["ok"]) and String(bad_start["reason"]).contains("1.8") and String(bad_start["reason"]).begins_with("this phone has") and (bad_start["send"] as Array).is_empty() and (a["s"].current() as Dictionary).is_empty(),
-		"shot gate: a starter with no allies and a clock over 1 ms of jitter is refused, naming its own clock (%s)" % String(bad_start["reason"]))
-	var no_reading: Dictionary = a["s"].start("shot", _clock(100000), room, {})
-	var old_reading: Dictionary = a["s"].start("shot", _clock(100000), room, {}, {"ok": true, "jitter_ms": 0.2, "age_ms": 300001})
-	var not_ready: Dictionary = a["s"].start("shot", _clock(100000), room, {}, {"ok": false})
-	check(String(no_reading["reason"]).contains("no clock") and String(old_reading["reason"]).contains("minutes") and String(not_ready["reason"]).contains("no clock") and not bool(no_reading["ok"]) and not bool(old_reading["ok"]) and not bool(not_ready["ok"]),
-		"shot gate: and with no reading of its own, one over 5 minutes old, or one not ready, it starts nothing (nothing is filled in)")
-	check(bool(a["s"].start("shot", _clock(100000), room, {}, {"ok": true, "jitter_ms": 1.0, "age_ms": 300000})["ok"]) == true, "shot gate: exactly 1.0 ms of jitter and exactly 5 minutes old pass")
-	# a starter that passes its own gate; the allies in ONE direction only
+	check(bool(bad_start["ok"]) and bad_start["at"] == 104000 and not (bad_start["send"] as Array).is_empty(),
+		"shot gate: a starter with a clock over 1 ms of jitter starts anyway, best effort (%s)" % String(bad_start["reason"]))
+	var any_ok: bool = true
+	for own: Variant in [{}, {"ok": true, "jitter_ms": 0.2, "age_ms": 300001}, {"ok": false}, {"ok": true, "jitter_ms": 576.0, "age_ms": 1000}]:
+		var rr: Array = _shot_room(OWN_OK)
+		any_ok = any_ok and bool(rr[0]["s"].start("shot", _clock(100000), rr[4], {}, own)["ok"])
+	check(any_ok, "shot gate: with no reading of its own, one over 5 minutes old, one not ready or 576 ms wide, it starts anyway")
 	var rm2: Array = _shot_room(OWN_OK)
 	a = rm2[0]
 	b = rm2[1]
@@ -1462,32 +1461,22 @@ func _test_shot_gates() -> void:
 	d = rm2[3]
 	room = rm2[4]
 	var s: Dictionary = a["s"].start("shot", _clock(100000), room, {}, OWN_OK)
-	check(bool(s["ok"]) and s["at"] == 104000 and s["at"] == Gate.instant(100000), "shot gate: a starter whose own clock passes starts at the gate's own instant, 104000; it does not judge anyone else's clock")
+	check(bool(s["ok"]) and s["at"] == 104000 and s["at"] == Gate.instant(100000), "shot gate: the start is at the gate's own instant, 104000")
 	check(a["s"].allies().is_empty() and b["s"].allies() == [a["id"]] and c["s"].allies() == [a["id"]], "shot gate: A has no allies; B and C have A: the relation runs one way only")
 	var heard: Array = _deliver(a, s, 100050)
 	var rb: Dictionary = _answer(heard, b, "act_start")
 	var rc: Dictionary = _answer(heard, c, "act_start")
-	check(bool(rb["joined"]) and not bool(rc["joined"]) and String(rc["declined"]).contains("1.8") and rc["declined"].begins_with("this phone has") and c["s"].phase(100050) == "offered",
-		"shot gate: B, whose own clock passes, joins by itself; C, an ally whose own clock is over 1 ms of jitter, does not, and says why (%s)" % String(rc["declined"]))
+	check(bool(rb["joined"]) and bool(rc["joined"]), "shot gate: B and C, A's allies, join by themselves, C's wide clock too (best effort)")
 	check(not bool(_answer(heard, d, "act_start")["joined"]), "shot gate: D, not an ally, is only offered")
-	# by a tap
 	var bad_tap: Dictionary = d["s"].join_ally(a["id"], 101000, OWN_BAD)
-	check(bool(bad_tap["ok"]) and not bool(bad_tap["joined"]) and (bad_tap["send"] as Array).is_empty() and String(bad_tap["reason"]).contains("1.8") and d["s"].phase(101000) == "offered" and d["s"].allies() == [a["id"]],
-		"shot gate: D taps with a clock over 1 ms of jitter: refused there, with the reason, no join is sent, A is its ally for the next (%s)" % String(bad_tap["reason"]))
-	var no_own: Dictionary = d["s"].join_ally(a["id"], 101100)
-	var old_own: Dictionary = d["s"].join_ally(a["id"], 101200, {"ok": true, "jitter_ms": 0.2, "age_ms": 400000})
-	var unready_own: Dictionary = d["s"].join_ally(a["id"], 101300, {"ok": false, "jitter_ms": 0.2, "age_ms": 100})
-	check(not bool(no_own["joined"]) and String(no_own["reason"]).contains("no clock") and not bool(old_own["joined"]) and String(old_own["reason"]).contains("minutes") and not bool(unready_own["joined"]) and String(unready_own["reason"]).contains("no clock"),
-		"shot gate: with no reading of its own, a reading over 5 minutes old, or a clock not ready, D does not join")
-	var good_tap: Dictionary = d["s"].join_ally(a["id"], 101500, OWN_OK)
-	check(bool(good_tap["joined"]) and (good_tap["send"] as Array).size() == 3, "shot gate: with a good reading of its own D joins, and says so")
-	_deliver(d, good_tap, 101550)
-	# who takes the shot is exactly the phones that passed their own gate
-	var taking: Array = _sorted([a["id"], b["id"], d["id"]])
+	check(bool(bad_tap["ok"]) and bool(bad_tap["joined"]) and (bad_tap["send"] as Array).size() == 3 and d["s"].allies() == [a["id"]],
+		"shot gate: D taps with a clock over 1 ms of jitter and joins, and says so (%s)" % String(bad_tap["reason"]))
+	_deliver(d, bad_tap, 101050)
+	var taking: Array = _sorted([a["id"], b["id"], c["id"], d["id"]])
 	check(a["s"].roster_at(104000) == taking and b["s"].roster_at(104000) == taking and c["s"].roster_at(104000) == taking and d["s"].roster_at(104000) == taking,
-		"shot gate: on every phone the shot is taken by A, B and D, the three that passed their own gate; C, which failed it, is not in")
-	check(bool(a["s"].records(104000)) and bool(b["s"].records(104000)) and bool(d["s"].records(104000)) and not bool(c["s"].records(104000)) and not bool(c["s"].records(110000)),
-		"shot gate: A, B and D record at the instant; C records nothing, then or later")
+		"shot gate: on every phone the shot is taken by A, B, C and D")
+	check(bool(a["s"].records(104000)) and bool(b["s"].records(104000)) and bool(c["s"].records(104000)) and bool(d["s"].records(104000)),
+		"shot gate: A, B, C and D record at the instant")
 	var rec_ok: bool = true
 	for t: int in [100000, 103999]:
 		for p: Dictionary in [a, b, c, d]:
@@ -1500,9 +1489,9 @@ func _test_shot_gates() -> void:
 	var late_b: Object = Act.new(Keys.key(1), [a["id"]])
 	var rl: Dictionary = late_b.hear(String(a["id"]), _msg_to(s, b["id"]), 104000, OWN_OK)
 	check(bool(rl["ok"]) and not bool(rl["joined"]) and rl["declined"] == "the take has begun" and late_b.phase(104000) == "offered", "shot gate: a phone that hears the start at its instant holds it but does not join: the take has begun (the camera could not have bound)")
-	var late_tap: Dictionary = c["s"].join_ally(a["id"], 104500, OWN_OK)
-	check(bool(late_tap["ok"]) and not bool(late_tap["joined"]) and late_tap["reason"] == "the take has begun" and c["s"].allies() == [a["id"]] and not bool(c["s"].records(105000)),
-		"shot gate: C taps after the instant, with a good clock: A is its ally for the next, this take is not joined (%s)" % String(late_tap["reason"]))
+	var late_tap: Dictionary = late_b.join_ally(a["id"], 104500, OWN_OK)
+	check(bool(late_tap["ok"]) and not bool(late_tap["joined"]) and late_tap["reason"] == "the take has begun" and late_b.allies() == [a["id"]] and not bool(late_b.records(105000)),
+		"shot gate: a phone that taps after the instant: A is its ally for the next, this take is not joined (%s)" % String(late_tap["reason"]))
 	# own_quality: the reading a phone makes from room_clock.gd's answers
 	var good_readings: Array = [{"ready": true, "spread_ms": 0.3, "age_ms": 500}, {"ready": true, "spread_ms": 0.9, "age_ms": 1500}]
 	check(Gate.own_quality(true, good_readings) == {"ok": true, "jitter_ms": 0.9, "age_ms": 1500.0} and Gate.clock_problem(Gate.own_quality(true, good_readings)) == "",

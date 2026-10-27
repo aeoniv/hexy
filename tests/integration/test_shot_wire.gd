@@ -320,8 +320,7 @@ func _test_own_clock() -> void:
 	phones[0].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 3, "age_ms": 1000}
 	var own: Dictionary = phones[0].hold.own_shot()
 	check(own == {"ok": true, "jitter_ms": 3.0, "age_ms": 1000.0}, "own reading from the room clock's readings (%s)" % str(own))
-	var r: Dictionary = phones[0].hold.start("shot")
-	check(not r.ok and r.reason == "this phone has " + ShotGate.clock_problem(own), "the start refused with the gate's words (%s)" % r.reason)
+	check(Together.shot_err_ms(own) == 3 and Together.shot_err_ms({"ok": false}) == -1, "the precision the shot is taken with, whole ms (best effort, build 722)")
 	phones[0].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 0, "age_ms": 1000}
 	phones[0].mesh.reading = {"ready": false}
 	check(phones[0].hold.own_shot() == {"ok": false}, "a reading not ready: no clock")
@@ -342,10 +341,9 @@ func _test_take() -> void:
 	check(phones[0].door.pending.get("room_ms") == 103500 and phones[0].door.pending.get("local_ms") == 103500, "the shutter booked the lead (500 ms) ahead of the room instant")
 	check(tg[1].phase == "offered" and tg[2].phase == "offered", "b and c hold the offer")
 	check(phones[1].cap.calls == ["prepare_lens"] and phones[1].door.is_armed(), "b's camera is prepared on the offer, before any join (build 720)")
-	check(phones[2].cap.calls.is_empty(), "c, whose own clock fails the gate, prepares nothing")
+	check(phones[2].cap.calls == ["prepare_lens"], "c, on offer too, prepares its camera: best effort, no clock refuses it")
 	check(phones[1].hold.join(_id(0)).ok, "b joins (its own clock passes)")
-	var jc: Dictionary = phones[2].hold.join(_id(0))
-	check(String(phones[2].hold.session.current(100000).get("state", "")) != "joined", "c's own clock is too old: not in the shot (%s)" % jc.reason)
+	check(String(phones[2].hold.session.current(100000).get("state", "")) == "offered", "c does not tap: only offered")
 	_step(102500)
 	check(phones[1].door.pending.get("room_ms") == 103500 and phones[1].door.pending.get("local_ms") == 102800, "b books the same room instant on its own local clock")
 	_step(103400)
@@ -353,7 +351,7 @@ func _test_take() -> void:
 	_step(103500)
 	check(phones[0].cap.calls.count("record") == 1 and phones[1].cap.calls.count("record") == 1, "a and b open the shutter at the booked time, ahead of the instant")
 	check(phones[0].hold._stamps == [103500.0] and phones[1].hold._stamps == [103500.0], "the first frame's room instant from shutter_opened (%s)" % str(phones[1].hold._stamps))
-	check(phones[2].cap.calls.is_empty(), "c never opens its camera")
+	check(not phones[2].cap.calls.has("record"), "c never opens its shutter")
 	_step(105000)
 	check(phones[0].cap.rolling and phones[1].cap.rolling, "rolling while records()")
 	tg = _step(106500)
@@ -383,7 +381,7 @@ func _test_take() -> void:
 		check(ev == ShotGate.moment(104000, who, phones[i].hold.session.results(106000)) or (ev.instant_ms == 104000 and ev.who == who),
 			"[%s] the evidence is ShotGate.moment(instant, roster, results) (%s)" % [names[i], str(ev)])
 	check(phones[2].host.entries.is_empty(), "c wrote nothing")
-	check(phones[2].door.is_armed() == false and phones[2].cap.calls.is_empty(), "c's camera untouched")
+	check(phones[2].door.is_armed() == false and not phones[2].cap.calls.has("record") and phones[2].cap.calls.has("release"), "c's prepared camera let go, nothing recorded")
 
 
 ## A late first frame: the shutter booked at 103500; the stand-in camera's first
@@ -683,8 +681,9 @@ func _test_late_bind() -> void:
 		_step(at + 2500 + k * 100)
 	for i in [0, 1]:
 		var said: Array = _texts(_step(at + 6000)[i])
-		check(said.has("shot · 2 photos kept · 2 phones"), "[%s] the kept photos and the phones in the shot said (%s)" % [names[i], str(said)])
-		check(phones[i].hold.moment_frames().size() == 2, "[%s] both photos held for the screen" % names[i])
+		var n: int = (phones[i].hold._last_moment.roster as Array).size()
+		check(n >= 2 and said.has("shot · %d photos · %d phones · ±0 ms" % [n, n]), "[%s] the kept photos, the phones in the shot and the clock's precision said (%s)" % [names[i], str(said)])
+		check(phones[i].hold.moment_frames().size() == n, "[%s] every photo held for the screen" % names[i])
 	check(Proof.tail.any(func(l: String) -> bool: return l.contains("shot_take")), "shot_take logged")
 	phones[1].cap.slow_bind = false
 	# the adapter names its refusal

@@ -385,7 +385,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				if act == Spine.DOOR_SONG:
 					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
 				else:
-					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms)
+					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms, "shot · " if act == Spine.DOOR_SHOT else "")
 		"pay_skill":
 			var index: int = int(a.get("i", -1))
 			var skills: Array = view(m).get("pay_skills", [])
