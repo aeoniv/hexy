@@ -332,13 +332,8 @@ static func together_reason(m: Object, act: String, linked: bool) -> String:
 			return String((seam as Dictionary).get("why", NOT_BUILT)) if seam is Dictionary else NOT_BUILT
 	if not linked:
 		return "not linked yet"
-	var rt: Variant = m.tick.get("room_time")
-	if not (rt is Dictionary) or (rt as Dictionary).get("ready") != true:
-		return ActSession.REASON_CLOCK
-	# (ck1) the bound, not only ready: the same wall ActSession.start keeps.
-	var err: Variant = (rt as Dictionary).get("error_bound_ms")
-	if (err is int or err is float) and float(err) > ActSession.MAX_CLOCK_ERR_MS:
-		return ActSession.REASON_CLOCK_WIDE % int(ceilf(float(err)))
+	# (gd6, build 724: shot and rhythm drawn dim beside a linked peer) the clock never
+	# dims a door: a linked peer lights it, the act starts best effort
 	return ""
 
 

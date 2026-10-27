@@ -1121,10 +1121,7 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 	if now == null:
 		out["reason"] = REASON_CLOCK
 		return out
-	var err: Variant = _num((clock as Dictionary).get("error_bound_ms", null))
-	if err != null and float(err) > MAX_CLOCK_ERR_MS:
-		out["reason"] = REASON_CLOCK_WIDE % int(ceilf(float(err)))
-		return out
+	# (gd6, build 724) a wide clock's bound never refuses a start: best effort
 	_see(now)
 	_prune(float(now))
 	var room: Array = []
