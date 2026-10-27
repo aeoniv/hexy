@@ -61,17 +61,17 @@ func _q(jitter: Variant, age: Variant, ok: bool = true) -> Dictionary:
 
 
 func _test_constants() -> void:
-	check(Gate.ARM_LEAD_MS == 2000 and Gate.MAX_JITTER_MS == 1.0 and Gate.MAX_CLOCK_AGE_MS == 300000,
-		"constants: the arm is 2 s ahead, the jitter limit 1 ms, the age limit 5 minutes (cam_session.gd lines 151, 161, 179)")
+	check(Gate.ARM_LEAD_MS == 4000 and Gate.MAX_JITTER_MS == 1.0 and Gate.MAX_CLOCK_AGE_MS == 300000,
+		"constants: the arm is 4 s ahead (the camera binds, then the shutter leads: build 720), the jitter limit 1 ms, the age limit 5 minutes (cam_session.gd lines 161, 179)")
 
 
 func _test_arm_accepts() -> void:
 	var quality: Dictionary = {B: _q(0.4, 1200), C: _q(0.9, 3000)}
 	var r: Dictionary = Gate.arm(100000.4, [B, C], quality)
 	check(bool(r["ok"]) and r["reason"] == "" and (r["late"] as Array).is_empty() and (r["why"] as Dictionary).is_empty(), "arm: clocks inside the limits, the arm goes")
-	check(r["at"] == 102000, "arm: the take is two seconds after the tap, a whole number of ms (100000.4 -> 102000)")
+	check(r["at"] == 104000, "arm: the take is four seconds after the tap, a whole number of ms (100000.4 -> 104000)")
 	check(is_equal_approx(float(r["worst_ms"]), 0.9), "arm: the worst jitter of the clocks that held is stated (0.9)")
-	check(Gate.arm(100000.6, [B], {B: _q(0.1, 0)})["at"] == 102001, "arm: the instant rounds as a whole number (100000.6 -> 102001)")
+	check(Gate.arm(100000.6, [B], {B: _q(0.1, 0)})["at"] == 104001, "arm: the instant rounds as a whole number (100000.6 -> 104001)")
 	check(Gate.arm(100000, [C, B, B, C], quality)["ok"] == true, "arm: a phone named twice is checked once")
 
 
@@ -126,7 +126,7 @@ func _test_arm_then_accepted() -> void:
 	# the late phone measures again (its jitter comes under the limit), and the arm is taken
 	quality[C] = _q(0.7, 200)
 	var second: Dictionary = Gate.arm(100500, [B, C], quality)
-	check(not bool(first["ok"]) and bool(second["ok"]) and second["at"] == 102500 and (second["late"] as Array).is_empty(), "refused, then accepted: the same phones, the late one's clock mended: the arm goes, 2 s after this tap")
+	check(not bool(first["ok"]) and bool(second["ok"]) and second["at"] == 104500 and (second["late"] as Array).is_empty(), "refused, then accepted: the same phones, the late one's clock mended: the arm goes, 4 s after this tap")
 
 
 func _test_arm_no_input_changed() -> void:
@@ -140,7 +140,7 @@ func _test_arm_no_input_changed() -> void:
 
 ## The instant is the gate's own; a phone judges its own clock with the same words.
 func _test_instant_and_clock_problem() -> void:
-	check(Gate.instant(100000.4) == 102000 and Gate.instant(100000.6) == 102001 and Gate.instant(5) == 2005, "instant: the starter's instant rounded plus 2000 ms, a whole number")
+	check(Gate.instant(100000.4) == 104000 and Gate.instant(100000.6) == 104001 and Gate.instant(5) == 4005, "instant: the starter's instant rounded plus 4000 ms, a whole number")
 	check(Gate.instant(null) == null and Gate.instant(NAN) == null and Gate.instant("1") == null and Gate.instant(INF) == null, "instant: absent (null) when the time is not a number")
 	check(Gate.arm(100000.4, [B], {B: _q(0.1, 1)})["at"] == Gate.instant(100000.4), "instant: the arm's instant is that one")
 	check(Gate.clock_problem(_q(0.4, 1200)) == "" and Gate.clock_problem(_q(1.0, 300000)) == "", "clock problem: a clock inside the limits has none")

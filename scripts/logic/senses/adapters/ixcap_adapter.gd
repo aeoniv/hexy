@@ -49,6 +49,8 @@ const REASON_BUSY := "plugin_busy"
 const REASON_PREPARING := "camera_preparing"
 const REASON_NOT_ARMED := "camera_not_armed"
 const REASON_TIMEOUT := "camera_prepare_timeout"
+const REASON_BOOKED := "shutter_already_booked"
+const REASON_LATE := "shutter_instant_passed_%d_ms_ago"
 const PREPARE_TIMEOUT_MS := 5000
 
 ## A room instant further in the past than this is a shutter that was missed,
@@ -317,10 +319,17 @@ func shutter_at(room_ms: int) -> String:
 		if last_fault == "":
 			last_fault = REASON_NOT_ARMED
 		return ""
-	if not pending.is_empty() or why_unavailable() != "":
+	# (gd6, build 720: "" with no fault said nothing) every refusal names itself
+	if not pending.is_empty():
+		last_fault = REASON_BOOKED
+		return ""
+	var why := why_unavailable()
+	if why != "":
+		last_fault = why
 		return ""
 	var local_ms := local_of_room_ms(room_ms)
 	if local_now_ms() - local_ms > LATE_MS:
+		last_fault = REASON_LATE % (local_now_ms() - local_ms)
 		return ""
 	pending = {"sid": sid_for(room_ms), "room_ms": room_ms, "local_ms": local_ms}
 	return String(pending["sid"])
