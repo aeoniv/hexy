@@ -269,6 +269,8 @@ var _shot_instant: Variant = null
 ## was booked at (-1 before).
 var _shot_prep_key: String = ""
 var _shot_booked: int = -1
+## The clock's precision this phone took the shot with, whole ms (-1: unknown).
+var _shot_err_ms: int = -1
 ## The clips: where the moments are kept, the second pool, this act's own take
 ## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
 ## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms,
@@ -957,8 +959,9 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 	if kind == ActSessionScript.KIND_SHOT and not bool(r.get("ok", false)):
 		# (gd6, build 708: a shot tap left no line at all) every refusal is said and logged
 		var why: String = String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "the shot did not start"
+		# (build 722: the same fail line three times in the chat) logged here; said once,
+		# by the tap's own reason line
 		Proof.raw("shot_fail why=%s" % why)
-		_say("shot:refused:%d" % int(Clock.now_ms()), "shot · " + why)
 	return r
 
 
@@ -2020,6 +2023,8 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		_shot_booked = -1
 		_shot_instant = int(cur["at"])
 		_shot_connect()
+		_shot_err_ms = shot_err_ms(own_shot())
+		Proof.raw("shot_clock err_ms=%s best_effort" % (str(_shot_err_ms) if _shot_err_ms >= 0 else "unknown"))
 		Proof.raw("shot_arm at=%d lead_ms=%d starter=%s" % [int(cur["at"]), int(cur["at"]) - int(roundf(float(now))), str(String(cur["by"]) == String(session.my_id())).to_lower()])
 	elif _shot_closed_key == key:
 		return
@@ -2060,8 +2065,7 @@ static func shutter_instant(instant: int, now: float) -> int:
 ## Bind the camera for a shot on offer (or just started), once per act: the
 ## seconds before the instant are spent binding, not after it.
 func _shot_prepare(key: String) -> void:
-	# a phone whose own clock fails the gate cannot join: its camera stays shut
-	if _shot_instant != null or not bool(shot_seam().get("ready", false)) or ShotGateScript.clock_problem(own_shot()) != "":
+	if _shot_instant != null or not bool(shot_seam().get("ready", false)):
 		return
 	var cam: Object = _camera()
 	if _shot_prep_key != key:
@@ -2069,6 +2073,15 @@ func _shot_prepare(key: String) -> void:
 		Proof.raw("shot_prepare act=%s" % key.left(8))
 	if not cam.is_armed():
 		cam.arm()
+
+
+## The precision of a clock reading (own_shot()), whole ms, best effort: -1 when
+## the reading holds no number.
+static func shot_err_ms(own: Dictionary) -> int:
+	var j: Variant = own.get("jitter_ms", null)
+	if not bool(own.get("ok", false)) or not (j is int or j is float) or not is_finite(float(j)):
+		return -1
+	return int(roundf(float(j)))
 
 
 ## A shot that was offered here and never joined: the bound camera let go.
@@ -2179,7 +2192,8 @@ func _shot_kept_say() -> void:
 	var held: int = moment_frames().size()
 	var took: int = (_moment["roster"] as Array).size()
 	Proof.raw("shot_kept photos=%d phones=%d" % [held, took])
-	_say(String(_moment["key"]) + ":kept:%d" % held, "shot · %d photo%s kept · %d phones" % [held, "" if held == 1 else "s", took])
+	var err: String = " · ±%d ms" % _shot_err_ms if _shot_err_ms >= 0 else ""
+	_say(String(_moment["key"]) + ":kept:%d" % held, "shot · %d photo%s · %d phones%s" % [held, "" if held == 1 else "s", took, err])
 
 
 func _shot_peer() -> String:

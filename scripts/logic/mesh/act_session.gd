@@ -1153,10 +1153,9 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 		if lead_ms != -1:
 			out["reason"] = "a shot's instant is the gate's own: %d ms after the tap" % ShotGate.ARM_LEAD_MS
 			return out
-		var problem: String = ShotGate.clock_problem(own)
-		if problem != "":
-			out["reason"] = "this phone has " + problem
-			return out
+		# (gd6, build 722: both phones refused at the tap, "a clock only good to 339-576 ms")
+		# a shot is taken best effort: its own clock reading never refuses it; the
+		# precision goes into the result line (together.gd shot_clock)
 		at = int(ShotGate.instant(now))
 	else:
 		var lead: int = int(LEAD_MS[kind]) if lead_ms < 0 else lead_ms
@@ -1315,9 +1314,7 @@ func _join_refusal(kind: String, at: int, t: float, own: Variant) -> String:
 		return ""
 	if t >= float(at):
 		return "the take has begun"
-	var problem: String = ShotGate.clock_problem(own)
-	if problem != "":
-		return "this phone has " + problem
+	# (build 722) best effort: a clock's precision never refuses a join
 	return ""
 
 
