@@ -66,6 +66,12 @@ static func make_chunk(hash: String, index: int, bytes: PackedByteArray) -> Dict
 func ready(hash: String) -> bool:
 	return _held.has(hash)
 
+## A track this phone already holds outside the pool (the baked song): an offer of it
+## moves no bytes (ix64-hexy track_pool.gd hold()).
+func hold(hash: String, name: String) -> void:
+	if _valid_hash(hash):
+		_held[hash] = name
+
 ## Keep only the track in the current act after a new selection or completion.
 func evict_except(hash: String) -> void:
 	for h: String in _serving.keys():

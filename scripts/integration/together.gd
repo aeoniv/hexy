@@ -542,11 +542,66 @@ static func ensure_tune(dir: String) -> bool:
 	return FileAccess.file_exists(path)
 
 
-## The song with Hexy's tune, to the peer picked; said first on the screen.
+## (gd6; ix64-hexy rave_deck.gd TRACK_PATH + net_wiring.gd setup_tracks "the seed is what a
+## fresh phone means by the song") THE BAKED SONG: Eight Steps of Qi ships in every build, so
+## every phone already holds it by its hash and the offer moves no bytes. It is the song a
+## phone with none picked plays; Hexy's generated tune is only the last resort.
+const BAKED_PATH: String = "res://assets/audio/eight_steps_of_qi.mp3.bin"
+const BAKED_NAME: String = "eight_steps_of_qi.mp3"
+var _baked_row: Dictionary = {}
+
+
+## {hash, name, bytes} of the baked song ({} when the build has none); read once.
+func baked() -> Dictionary:
+	if _baked_row.is_empty():
+		_baked_row = read_baked()
+	return _baked_row
+
+
+static func read_baked() -> Dictionary:
+	if not FileAccess.file_exists(BAKED_PATH):
+		return {}
+	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(BAKED_PATH)
+	if bytes.is_empty():
+		return {}
+	return {"hash": TrackPoolScript.hash_bytes(bytes), "name": BAKED_NAME, "bytes": bytes}
+
+
+## The act's track is the baked song: held here already (no transfer), as the old pool's hold().
+func _hold_baked(track: String) -> void:
+	var b: Dictionary = baked()
+	if b.is_empty() or String(b["hash"]) != track or _held.get(track) is Dictionary:
+		return
+	var len: Variant = _player().length_ms(BAKED_NAME, b["bytes"])
+	if len == null:
+		return
+	_held[track] = {"name": BAKED_NAME, "bytes": b["bytes"], "length_ms": len}
+	pool.hold(track, BAKED_NAME)
+	Proof.raw("song_baked held=%s" % track.substr(0, 8))
+
+
+## The song to the peer picked when this phone has none: the baked song, written once into
+## the songs folder (so the picker and the scan see it); Hexy's tune if that fails.
 func _play_tune(why: String) -> Dictionary:
 	var peer: String = _pick_peer
 	_tune_tried = true
 	var h: Object = host()
+	var b: Dictionary = baked()
+	if h != null and not b.is_empty():
+		var dir: String = String(h.together_songs_dir())
+		var path: String = dir.path_join(BAKED_NAME)
+		DirAccess.make_dir_recursive_absolute(dir)
+		if not FileAccess.file_exists(path):
+			var f: FileAccess = FileAccess.open(path, FileAccess.WRITE)
+			if f != null:
+				f.store_buffer(b["bytes"])
+				f.close()
+		if FileAccess.file_exists(path):
+			Proof.raw("song_tune why=%s name=%s" % [why if why != "" else "no song picked", BAKED_NAME])
+			_pick_peer = peer
+			_song_picked({"name": BAKED_NAME})
+			_tune_tried = false
+			return {"ok": true, "reason": "no song on this phone: Eight Steps of Qi"}
 	if h == null or not ensure_tune(String(h.together_songs_dir())):
 		_tune_tried = false
 		_pick_peer = ""
@@ -1629,6 +1684,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				_song_offer_tick = int(Clock.the().ticks_ms())
 			var out: Dictionary = pool.on_event(peer, msg, roster, _local_ms)
 			if m == Spine.RADIO.track_offer and String(out.get("reason", "")) == "already held or receiving" and pool.ready(track):
+				_hold_baked(track)
 				var cached: Variant = _held.get(track)
 				if not (cached is Dictionary) or TrackPoolScript.hash_bytes(cached["bytes"]) != track or not _player().load_track(String(cached["name"]), cached["bytes"]):
 					_song_fail("cached song failed validation")
@@ -1698,6 +1754,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 			_song_fail("transfer timed out")
 			return
 	var track: String = String((cur["args"] as Dictionary).get("track", ""))
+	_hold_baked(track)
 	var held: Variant = _held.get(track)
 	var starter_me: bool = String(cur["by"]) == String(session.my_id())
 	var cue_near: bool = _song_at != null and float(_song_at) - float(now) < 400.0
@@ -1778,6 +1835,7 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
 	if key == _song_key:
 		return
+	_hold_baked(String((cur.get("args", {}) as Dictionary).get("track", "")))
 	_song_stop()
 	_song_key = key
 	_span = {"played_ms": 0.0}
