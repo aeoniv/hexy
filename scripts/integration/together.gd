@@ -1385,12 +1385,22 @@ func _together_timing(cur: Dictionary, key: String) -> bool:
 	if bound <= TIGHT_MS:
 		_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f" % [source, bound])
 		return true
-	if _air_waiting():
+	# (gd6, build 710: song_wait "the chirp clock is coming" forever, never played) an act
+	# never waits on the chirp longer than air_wait_max_ms: then it goes best effort
+	var t: int = int(Clock.now_ms())
+	if not _air_wait_since.has(key):
+		_air_wait_since[key] = t
+	if _air_waiting() and t - int(_air_wait_since[key]) < air_wait_max_ms:
 		_air_proof(kind + "_wait", _rhythm_peer(cur), key + ":wait", "err_ms=%.0f why=the chirp clock is coming" % bound)
 		return false
 	_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f best_effort" % [source, bound])
 	_say(key + ":best", "%s · best effort: the two phones agree within %d ms" % [kind, int(ceilf(bound))])
 	return true
+
+
+## Tests of the chirp-first path widen it.
+var air_wait_max_ms: int = 1500
+var _air_wait_since: Dictionary = {}
 
 
 func _air_proof(kind: String, peer: String, once: String, detail: String) -> void:
