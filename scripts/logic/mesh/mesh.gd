@@ -75,15 +75,32 @@ func room_offsets(ids: Array) -> Array:
 const PHONE_ERR_MS := 40.0
 
 func _room_ready() -> bool:
-	return started and wmn != null and bool(wmn.room_time().get("ready", false))
+	return started and wmn != null and bool(wmn.room_time().get("ready", false)) and wmn.room_clock.wall_offset != null
+
+## (gd6, build 714) both clocks on one base: the room's instant plus the epoch phone's
+## wall offset, so a phone on the room clock and one on the phone clock agree.
+func _wo() -> float:
+	return float(wmn.room_clock.wall_offset)
 
 static func phone_bias() -> float:
 	return float(Clock.the().wall_ms()) - float(Clock.now_ms())
 
+## The room clock itself, as Wmn reads it (no phone fallback, no wall base): what the
+## room clock's own tests read.
+func room_clock_time() -> Dictionary:
+	return wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
+
+func room_clock_to_local(instant_ms: float) -> Variant:
+	return wmn.room_clock.to_local(instant_ms, Clock.now_ms()) if started and wmn != null else null
+
+func room_clock_to_room(instant_ms: float) -> Variant:
+	return wmn.room_clock.to_room(instant_ms, Clock.now_ms()) if started and wmn != null else null
+
 func room_time() -> Dictionary:
 	var st: Dictionary = wmn.room_time() if started and wmn != null else {"ready": false, "instant_ms": null}
-	if bool(st.get("ready", false)):
+	if _room_ready():
 		st["clock"] = "room"
+		st["instant_ms"] = float(st["instant_ms"]) + _wo()
 		return st
 	var out: Dictionary = st.duplicate()
 	out["ready"] = true
@@ -95,12 +112,13 @@ func room_time() -> Dictionary:
 
 func room_to_local(instant_ms: float) -> Variant:
 	if _room_ready():
-		return wmn.room_clock.to_local(instant_ms, Clock.now_ms())
+		return wmn.room_clock.to_local(instant_ms - _wo(), Clock.now_ms())
 	return instant_ms - phone_bias()
 
 func local_to_room(instant_ms: float) -> Variant:
 	if _room_ready():
-		return wmn.room_clock.to_room(instant_ms, Clock.now_ms())
+		var r: Variant = wmn.room_clock.to_room(instant_ms, Clock.now_ms())
+		return float(r) + _wo() if r != null else null
 	return instant_ms + phone_bias()
 
 ## (ck1) The pair round's own microphone stamps, and the air's state with a peer.

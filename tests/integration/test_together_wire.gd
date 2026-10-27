@@ -258,7 +258,7 @@ func _test_first_act() -> void:
 	check(go_at[0] == at and go_at[1] == at and go_at[2] == null, "go at the same room instant on the joined phones, none on c (%s)" % str(go_at))
 	for i in [0, 1]:
 		var said: Array = phones[i].said
-		var nums: Array = said.filter(func(s: String) -> bool: return s in ["5", "4", "3", "2", "1", "go"])
+		var nums: Array = said.filter(func(s: String) -> bool: return s.ends_with(" in 5") or s.ends_with(" in 4") or s.ends_with(" in 3") or s.ends_with(" in 2") or s.ends_with(" in 1") or s == "go").map(func(s: String) -> String: return s.right(1) if s != "go" else s)
 		check(nums == ["5", "4", "3", "2", "1", "go"], "[%s] the countdown said once each, then go (%s)" % [names[i], str(nums)])
 	check(phones[2].said.filter(func(s: String) -> bool: return s.is_valid_int() or s == "go").is_empty(), "c says no countdown (no number, no go)")
 	check(phones[2].voiced.is_empty(), "c says no countdown aloud")

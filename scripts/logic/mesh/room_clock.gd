@@ -71,6 +71,10 @@ var _bias: float = 0.0
 var _updated: int = -1
 var _members: Array = []
 var _epoch_why: String = ""
+## (gd6, build 714: a countdown of 1793101267 s in the chat) the epoch phone's wall minus
+## the room's instant, set once by Wmn on the epoch phone and carried in every ad: room
+## instant + wall_offset is on the same (wall) base as a phone that has no room clock yet.
+var wall_offset: Variant = null
 ## (ck1) THE AIR, per direct neighbour. The pair round (air_round.gd) hands in
 ## this phone's own microphone stamps; the peer's arrive in its beacons. Both
 ## together are one ChirpClock air reading per round id.
@@ -112,6 +116,7 @@ func reset(who: String) -> void:
 	_bias = 0.0
 	_updated = -1
 	_members.clear()
+	wall_offset = null
 	_air_own.clear()
 	_air_peer.clear()
 	_air.clear()
@@ -271,12 +276,19 @@ func discipline(members: Array, now: int) -> void:
 		if not estimates.is_empty():
 			estimates.sort()
 			target = (estimates[(estimates.size() - 1) / 2] + estimates[estimates.size() / 2]) / 2.0
+	if _epoch != "" and epoch != _epoch:
+		wall_offset = null
 	if _epoch == "":
 		_bias = target
 	else:
 		var limit: float = float(elapsed) * SLEW_MS_PER_SECOND / 1000.0
 		_bias += clampf(target - _bias, -limit, limit)
 	_epoch = epoch
+	if _epoch != id:
+		for who in readings:
+			var ad2: Dictionary = _ad_of(who, readings[who])
+			if String(ad2.get("epoch", "")) == _epoch and (ad2.get("wt") is float or ad2.get("wt") is int):
+				wall_offset = float(ad2.wt)
 
 
 ## Why a peer's offset is not ready: never heard, heard but no echo of this
@@ -294,6 +306,8 @@ func advertisement() -> Dictionary:
 	if _epoch == "":
 		return {}
 	var ad: Dictionary = {"epoch": _epoch, "bias_ms": _bias}
+	if wall_offset != null:
+		ad["wt"] = float(wall_offset)
 	if not _aligned.is_empty():
 		ad["air"] = _aligned.duplicate()
 	return ad
