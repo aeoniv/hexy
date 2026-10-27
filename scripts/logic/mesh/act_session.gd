@@ -173,7 +173,7 @@ const M_REPORT: String = Spine.RADIO.act_report
 const SEND_ORDER: PackedStringArray = [Spine.RADIO.act_start, Spine.RADIO.act_join, Spine.RADIO.act_leave, Spine.RADIO.act_stop, Spine.RADIO.act_report]
 
 ## HOW FAR AHEAD THE START NAMES ITS INSTANT, per kind, in milliseconds. A shot:
-## the gate's two seconds (cam_session.gd line 151), exactly. A rhythm or a song:
+## the gate's own ARM_LEAD_MS (four seconds since build 720), exactly. A rhythm or a song:
 ## five seconds, chosen here (no source gives a countdown for them: the camera's
 ## is two seconds, the first prototype's pause 500 ms, session_reel.gd 131): long
 ## enough for a person to put the phone down or in a pocket and hear the count.

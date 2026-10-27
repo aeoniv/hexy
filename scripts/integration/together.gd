@@ -265,6 +265,10 @@ var _shot_sid: String = ""
 var _closing_shot: Dictionary = {}
 var _stamps: Array = []
 var _shot_instant: Variant = null
+## The act whose camera was prepared on its offer; the room instant the shutter
+## was booked at (-1 before).
+var _shot_prep_key: String = ""
+var _shot_booked: int = -1
 ## The clips: where the moments are kept, the second pool, this act's own take
 ## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
 ## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms,
@@ -1986,25 +1990,37 @@ static func _whole_wire(value: Variant) -> bool:
 
 # -- the shot: arm, the shutter, the stamps, the close (lane ws3) -----------------------
 
-## Once per ring tick: a joined phone's camera, only while its shot is counting or
-## running; closed and disarmed in every other case.
+## Once per ring tick: the camera of a phone a shot is offered to, or that is in
+## it. (gd6, build 720: the A22 armed only at shot_start, the camera bound ~2 s
+## later, the instant was gone and the shutter "could not be booked") the camera
+## is PREPARED as soon as the shot is offered or started here (cam_deck.gd: the
+## arm is where the camera binds, the lead is spent binding), and the shutter is
+## booked once it is ready; an instant already gone is re-booked at the next whole
+## second of the room's clock. Closed and disarmed in every other case.
 func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 	var phase: String = String(t["phase"])
-	var mine: bool = not cur.is_empty() and now != null and (phase == "counting" or phase == "running")
-	mine = mine and String(cur["kind"]) == ActSessionScript.KIND_SHOT and String(cur["state"]) == "joined"
+	var shot: bool = not cur.is_empty() and now != null and String(cur["kind"]) == ActSessionScript.KIND_SHOT
+	var mine: bool = shot and String(cur["state"]) == "joined" and (phase == "counting" or phase == "running")
+	if shot and not mine and String(cur["state"]) == "offered" and not bool(cur.get("cancelled", false)) and float(now) < float(int(cur["at"])):
+		_shot_prepare(ActSessionScript.key_of(String(cur["act"]), String(cur["by"])))
+		return
 	if not mine:
 		_shot_close(now)
+		_shot_unprepare()
 		return
 	var key: String = ActSessionScript.key_of(String(cur["act"]), String(cur["by"]))
 	if key != _shot_key:
 		_shot_close(now)
 		_shot_closed_key = ""
 		_shot_key = key
+		_shot_prep_key = ""
 		_stamps = []
 		_take = {}
 		_shot_sid = ""
+		_shot_booked = -1
 		_shot_instant = int(cur["at"])
 		_shot_connect()
+		Proof.raw("shot_arm at=%d lead_ms=%d starter=%s" % [int(cur["at"]), int(cur["at"]) - int(roundf(float(now))), str(String(cur["by"]) == String(session.my_id())).to_lower()])
 	elif _shot_closed_key == key:
 		return
 	if _shot_instant == null:
@@ -2016,11 +2032,52 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 			if why != IxCapAdapterScript.REASON_PREPARING:
 				_shot_fault(why)
 			return
-		_shot_sid = String(cam.shutter_at(int(_shot_instant) - SHUTTER_LEAD_MS))
+		var book: int = shutter_instant(int(_shot_instant), float(now))
+		if book != int(_shot_instant) - SHUTTER_LEAD_MS:
+			Proof.raw("shot_rebook at=%d book=%d why=the instant passed while the camera bound" % [int(_shot_instant), book])
+		_shot_sid = String(cam.shutter_at(book))
 		if _shot_sid == "":
-			_shot_fault(String(cam.last_fault) if String(cam.last_fault) != "" else "the shutter could not be booked")
+			var fault_why: String = String(cam.last_fault) if String(cam.last_fault) != "" else "the shutter could not be booked"
+			Proof.raw("shot_book_fail book=%d now=%d why=%s" % [book, int(roundf(float(now))), fault_why])
+			_shot_fault(fault_why)
 			return
+		_shot_booked = book
+		Proof.raw("shot_book sid=%s book=%d at=%d" % [_shot_sid, book, int(_shot_instant)])
 	cam.tick()
+
+
+## The room instant the shutter is booked at: SHUTTER_LEAD_MS before the shot's
+## instant, or, when that has already passed (the camera bound late), the next
+## whole second of the room's clock, so the take still runs and the frame nearest
+## the instant is kept.
+static func shutter_instant(instant: int, now: float) -> int:
+	var book: int = instant - SHUTTER_LEAD_MS
+	if float(book) > now:
+		return book
+	return (int(floorf(now / 1000.0)) + 1) * 1000
+
+
+## Bind the camera for a shot on offer (or just started), once per act: the
+## seconds before the instant are spent binding, not after it.
+func _shot_prepare(key: String) -> void:
+	# a phone whose own clock fails the gate cannot join: its camera stays shut
+	if _shot_instant != null or not bool(shot_seam().get("ready", false)) or ShotGateScript.clock_problem(own_shot()) != "":
+		return
+	var cam: Object = _camera()
+	if _shot_prep_key != key:
+		_shot_prep_key = key
+		Proof.raw("shot_prepare act=%s" % key.left(8))
+	if not cam.is_armed():
+		cam.arm()
+
+
+## A shot that was offered here and never joined: the bound camera let go.
+func _shot_unprepare() -> void:
+	if _shot_prep_key == "" or _shot_instant != null:
+		return
+	_shot_prep_key = ""
+	if camera != null and not bool(camera.is_rolling()):
+		camera.disarm()
 
 
 ## The shutter shut and the camera released: nothing left streaming. The room
@@ -2031,7 +2088,7 @@ func _shot_close(now: Variant) -> void:
 	var rolling: bool = bool(camera.is_rolling())
 	_shot_closed_key = _shot_key
 	if rolling:
-		_closing_shot = {"sid": _shot_sid, "key": _shot_key}
+		_closing_shot = {"sid": _shot_sid, "key": _shot_key, "book": _shot_booked}
 		camera.close_shutter()
 	else:
 		camera.disarm()
@@ -2070,13 +2127,15 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 		return
 	var sid: String = _shot_sid
 	var key: String = _shot_key
+	var book: int = _shot_booked
 	if _shot_instant == null:
 		sid = String(_closing_shot.get("sid", ""))
 		key = String(_closing_shot.get("key", ""))
+		book = int(_closing_shot.get("book", -1))
 	if key == "":
 		_shot_release_after_take()
 		return
-	_take = {"path": path, "sid": sid, "key": key, "t_first_ns": t_first_ns}
+	_take = {"path": path, "sid": sid, "key": key, "t_first_ns": t_first_ns, "book": book}
 	Proof.raw("shot_take bytes=%d ms=%d" % [_bytes, duration_ms])
 	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
@@ -2104,11 +2163,23 @@ func _on_frame_exported(sid: String, path: String, presentation_ms: int, ok: boo
 				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=%d bytes=%d" % [frame_room, error_ms, frame.size()])
 			else:
 				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=unknown bytes=%d" % [int(_moment["at"]), frame.size()])
+			_shot_kept_say()
 		else:
 			_say(key + ":frame-size", "shot · camera frame unavailable")
 	else:
 		_say(key + ":frame-missing", "shot · camera frame unavailable")
 	_shot_release_after_take()
+
+
+## (gd6, build 720) the kept photo said with how many phones took part: the
+## photos held of the moment (moment_frames(), drawn on Share) of its roster.
+func _shot_kept_say() -> void:
+	if _moment.is_empty():
+		return
+	var held: int = moment_frames().size()
+	var took: int = (_moment["roster"] as Array).size()
+	Proof.raw("shot_kept photos=%d phones=%d" % [held, took])
+	_say(String(_moment["key"]) + ":kept:%d" % held, "shot · %d photo%s kept · %d phones" % [held, "" if held == 1 else "s", took])
 
 
 func _shot_peer() -> String:
@@ -2180,7 +2251,11 @@ func _moment_add_own_take() -> void:
 		return
 	var frame_path: String = _moment_dir(at).path_join(me + ".jpg")
 	_moment["frame_pending"] = true
-	if not camera.export_frame(String(_take["sid"]), SHUTTER_LEAD_MS, ProjectSettings.globalize_path(frame_path)):
+	# the frame at the instant: SHUTTER_LEAD_MS into the take, or its first frame
+	# when the shutter was re-booked after the instant
+	var book: int = int(_take.get("book", -1))
+	var into_ms: int = SHUTTER_LEAD_MS if book < 0 else maxi(0, at - book)
+	if not camera.export_frame(String(_take["sid"]), into_ms, ProjectSettings.globalize_path(frame_path)):
 		_moment["frame_pending"] = false
 		_say(key + ":frame-missing", "shot · camera frame unavailable")
 		_shot_release_after_take()
@@ -2347,6 +2422,7 @@ func _clip_out(out: Dictionary, m: String, peer: String) -> void:
 		f.close()
 		if ext == "jpg":
 			_shot_proof("shot_frame", taker, key + ":" + taker + ":done", "bytes=%d done" % bytes.size())
+			_shot_kept_say()
 		else:
 			_say(key + ":clip:" + taker, "shot · clip " + taker.left(8))
 	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):

@@ -9,7 +9,7 @@ extends RefCounted
 ##              jitter, over 5 minutes old, none): each phone judges its own at
 ##              its own join, the starter at its start (act_session.gd), with
 ##              the reading own_quality() makes from room_clock.gd's answers.
-##   instant()  the take's instant: the starter's, plus two seconds.
+##   instant()  the take's instant: the starter's, plus ARM_LEAD_MS (four seconds).
 ##   arm()      the same gate asked of several phones at once, naming the late
 ##              one(s): the standalone refusal of the first prototype's rig. The
 ##              act session no longer asks it (the starter does not judge
@@ -40,9 +40,12 @@ extends RefCounted
 ## 712-716). Here a value the phone does not hold is absent, never a default, so
 ## a clock whose age is not known cannot be called under five minutes.
 
-## The arm names an instant this far ahead of the starter's tap (cam_session.gd
-## line 151, LEAD_MS).
-const ARM_LEAD_MS: int = 2000
+## The arm names an instant this far ahead of the starter's tap. The first
+## prototype's two seconds (cam_session.gd line 151, LEAD_MS) were spent binding
+## the camera (cam_deck.gd prepare at the arm); (gd6, build 720) on the A22 the bind
+## alone took about two seconds and the instant was gone before the shutter could
+## be booked, so the lead is four: the bind, then the shutter's own lead.
+const ARM_LEAD_MS: int = 4000
 ## A phone's clock is refused when its jitter is OVER this (cam_session.gd line
 ## 161, MAX_JITTER_MS), in milliseconds.
 const MAX_JITTER_MS: float = 1.0
