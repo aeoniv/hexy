@@ -253,9 +253,7 @@ static func _door_reason(m: Object, act: String, linked: bool) -> String:
 		return Connect.NOT_BUILT
 	if not linked:
 		return "not linked yet"
-	var room: Variant = m.tick.get("room_time")
-	if not (room is Dictionary) or (room as Dictionary).get("ready") != true:
-		return ActSession.REASON_CLOCK
+	# (build 724) the clock never dims a door
 	return ""
 
 

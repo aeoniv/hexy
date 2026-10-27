@@ -18,9 +18,8 @@ const Proof = preload("res://scripts/logic/floor/proof.gd")
 ##             end, this phone's result and one journal entry
 ## The room's time is mesh.room_time() (Wmn: room_clock.status(local_now));
 ## instant_ms null = not ready, and the session refuses with its own reason.
-## (ck1) THE CLOCK'S BOUND IS READ. A room clock whose stated error bound is
-## past ActSession.MAX_CLOCK_ERR_MS reads as not ready here (room_now null:
-## nothing starts, joins or buzzes on it). A rhythm buzzes, and a song is cued,
+## (ck1) THE CLOCK'S BOUND IS READ; (build 724) a bound past
+## ActSession.MAX_CLOCK_ERR_MS no longer stops an act: it runs best effort. A rhythm buzzes, and a song is cued,
 ## only while the bound is within TIGHT_MS, or, when no better clock is coming,
 ## best effort with the real bound said once in `lines`.
 ## THE CHIRP (owner 2026-10-17, "Yes, chirp"). Once both joins of a two-phone
@@ -384,8 +383,7 @@ func close() -> void:
 	session = null
 
 
-## The room's clock now: its instant in ms, null while it is not ready or its
-## stated bound is past ActSession.MAX_CLOCK_ERR_MS.
+## The room's clock now: its instant in ms, null while it is not ready.
 func room_now() -> Variant:
 	if mesh == null:
 		return null
@@ -413,12 +411,9 @@ func _clock() -> Dictionary:
 	var st: Variant = mesh.room_time()
 	if not st is Dictionary:
 		return {"ready": false, "instant_ms": null}
-	var d: Dictionary = st
-	var err: Variant = d.get("error_bound_ms")
-	if bool(d.get("ready", false)) and (err is int or err is float) and float(err) > ActSessionScript.MAX_CLOCK_ERR_MS:
-		return {"ready": false, "instant_ms": null, "error_bound_ms": err,
-			"why": ActSessionScript.REASON_CLOCK_WIDE % int(ceilf(float(err)))}
-	return d
+	# (gd6, build 724) a clock past MAX_CLOCK_ERR_MS is used best effort, not read
+	# as not ready: acts start on it and its bound is said with the result
+	return st
 
 
 # -- the two seams of the next slices ---------------------------------------------------

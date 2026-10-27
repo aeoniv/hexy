@@ -368,6 +368,12 @@ func _test_together() -> void:
 	var m = _model(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": false, "instant_ms": null}, "nodes": [{"id": "me", "me": true}]}), rec)
 	m.face_tap({"do": "peer", "id": "p1"}, 10)
 	check(Array(_acts(m, "").keys()) == ["chat", "match"], "a shared session adds no Connect cells")
+	# (build 724) the clock never dims a door: a linked peer lights rhythm and shot, best effort
+	var ready_seams: Dictionary = {"song": {"ready": true}, "shot": {"ready": true}}
+	for rt: Dictionary in [{"ready": false, "instant_ms": null}, {"ready": true, "instant_ms": 5, "error_bound_ms": 9000}]:
+		var mc = _model(_fixture({"together": tg, "together_seams": ready_seams, "room_time": rt, "nodes": [{"id": "me", "me": true}]}), Rec.new())
+		check(Connect.together_reason(mc, "rhythm", true) == "" and Connect.together_reason(mc, "shot", true) == "" and Connect.together_reason(mc, "shot", false) == "not linked yet",
+			"a linked peer lights rhythm and shot whatever the clock (%s)" % str(rt))
 	var said: Array = []
 	for k in [3, 3, 2, 1]:
 		var t2: Dictionary = tg.duplicate()
