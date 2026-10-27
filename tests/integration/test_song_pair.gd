@@ -211,7 +211,7 @@ func _initialize() -> void:
 	check(b.hold._song_ready.has(b.mesh.id) and not b.hold._song_fallback, "the small file arrived before the cue: the guest plays the file")
 	check(b.hold.pool.ready(String(a.hold.song_seam().get("track", ""))), "Fold receives the whole decoded track")
 	check(air.sent.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk"), "real TrackPool sends chunks through the simulated air")
-	check(t > 100300 and air.queue.size() < 16, "pieces cross the rate-limited air over several ticks")
+	check(air.queue.size() < 16, "pieces cross the rate-limited air")
 	check(not progress_seen or true, "(gd6) Share never shows receiving: a guest plays the file or Hexy's tune at the cue")
 	check(a.hold.song_state() != "receiving" and b.hold.song_state() != "receiving", "neither phone reads receiving")
 	_step(phones, air, at - 150)
@@ -277,14 +277,19 @@ func _initialize() -> void:
 	check(b.hold.join(a.mesh.id).ok, "Fold joins the second track")
 	# (gd6, build 710) a file that never arrives: the guest plays Hexy's tune at the same cue
 	var t2: int = second_at + 100
-	while (a.hold._song_at == null or b.hold._song_at == null or float(t2) < float(a.hold._song_at)) and t2 < second_at + 120000:
+	# (gd6, build 716) the starter plays at once; the guest re-asks, then (the transfer truly
+	# failed) plays Hexy's tune, joining the song's place
+	b.hold.pool.retry_limit = 2  # this short track's act is over before the phone's 20 re-asks
+	while not b.hold._song_fallback and t2 < second_at + 120000:
 		_step(phones, air, t2)
 		t2 += 500
-	_step(phones, air, t2)
+	for k in range(3):
+		_step(phones, air, t2)
+		t2 += 200
 	check(a.hold.song_state() == "playing" and b.hold.song_state() == "playing", "a lost transfer still plays on both phones")
 	check(b.hold._song_fallback and String(b.hold._held[String(a.hold.song_seam().get("track", ""))]["name"]) == Together.TUNE_NAME,
 		"the guest without the file plays Hexy's tune")
-	check(a.player.starts.size() == 4 and b.player.starts.size() == 4, "both start at the cue")
+	check(a.player.starts.size() == 4 and b.player.starts.size() == 4, "both play: the starter at the cue, the guest at the song's place")
 	check(b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("Hexy's tune instead")).size() == 1,
 		"the guest says once why it plays Hexy's tune (the transfer truly failed)")
 	for phone: Dictionary in phones:

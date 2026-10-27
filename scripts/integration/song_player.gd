@@ -81,13 +81,16 @@ func close() -> void:
 	_stream = null
 
 
+## (gd6, build 716: "Parent node is busy setting up children, add_child() failed" at the
+## song's first frame) the player is added DEFERRED; until it is in the tree this answers
+## false and the deck's next frame plays it.
 func _ensure() -> bool:
 	if _node != null and is_instance_valid(_node):
-		return true
+		return _node.is_inside_tree()
 	var tree: SceneTree = Engine.get_main_loop() as SceneTree
 	if tree == null or tree.root == null:
 		return false
 	_node = AudioStreamPlayer.new()
 	_node.bus = BUS
-	tree.root.add_child(_node)
-	return true
+	tree.root.add_child.call_deferred(_node)
+	return false

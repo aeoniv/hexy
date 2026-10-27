@@ -27,6 +27,11 @@ const MOVE_TTL := 1
 var window: int = WANT_WINDOW
 var retry_limit: int = RETRY_LIMIT
 var slide: bool = false
+## (gd6, build 716: 6.8 MB went 9 % in 24 s) a holder may send bigger pieces; the offer
+## names the size ("piece") so the receiver checks against it. Envelopes carry 32 KB.
+var chunk_bytes: int = CHUNK_BYTES
+const MAX_PIECE_BYTES := 16384
+const MAX_BIG_WIRE_BYTES := 30000
 const KIND_OFFER := Spine.RADIO.track_offer
 const KIND_WANT := Spine.RADIO.track_want
 const KIND_CHUNK := Spine.RADIO.track_chunk
@@ -35,16 +40,16 @@ var _serving: Dictionary = {}
 var _getting: Dictionary = {}
 var _held: Dictionary = {}
 
-static func chunk_count_for(size: int) -> int:
-	return 0 if size <= 0 else (size + CHUNK_BYTES - 1) / CHUNK_BYTES
+static func chunk_count_for(size: int, piece: int = CHUNK_BYTES) -> int:
+	return 0 if size <= 0 or piece <= 0 else (size + piece - 1) / piece
 
 static func wire_bytes_for(size: int) -> int:
 	return ((size + 2) / 3) * 4 + WIRE_OVERHEAD
 
-static func slice_of(bytes: PackedByteArray, index: int) -> PackedByteArray:
-	if index < 0 or index >= chunk_count_for(bytes.size()):
+static func slice_of(bytes: PackedByteArray, index: int, piece: int = CHUNK_BYTES) -> PackedByteArray:
+	if index < 0 or index >= chunk_count_for(bytes.size(), piece):
 		return PackedByteArray()
-	return bytes.slice(index * CHUNK_BYTES, mini((index + 1) * CHUNK_BYTES, bytes.size()))
+	return bytes.slice(index * piece, mini((index + 1) * piece, bytes.size()))
 
 static func hash_bytes(bytes: PackedByteArray) -> String:
 	var ctx := HashingContext.new()
@@ -52,9 +57,11 @@ static func hash_bytes(bytes: PackedByteArray) -> String:
 	ctx.update(bytes)
 	return ctx.finish().hex_encode()
 
-static func make_offer(hash: String, name: String, size: int) -> Dictionary:
-	return {"m": KIND_OFFER, "ttl": OFFER_TTL,
-		KIND_OFFER: {"hash": hash, "name": name, "size": size, "chunks": chunk_count_for(size)}}
+static func make_offer(hash: String, name: String, size: int, piece: int = CHUNK_BYTES) -> Dictionary:
+	var body: Dictionary = {"hash": hash, "name": name, "size": size, "chunks": chunk_count_for(size, piece)}
+	if piece != CHUNK_BYTES:
+		body["piece"] = piece
+	return {"m": KIND_OFFER, "ttl": OFFER_TTL, KIND_OFFER: body}
 
 static func make_want(hash: String, indices: Array) -> Dictionary:
 	return {"m": KIND_WANT, "ttl": MOVE_TTL, KIND_WANT: {"hash": hash, "chunks": indices.duplicate()}}
@@ -109,9 +116,9 @@ func offer(name: String, bytes: PackedByteArray, joined: Array, now_ms: int) -> 
 	for peer: Variant in joined:
 		if peer is String and peer != "" and not recipients.has(peer):
 			recipients.append(peer)
-			out.send.append({"to": peer, "msg": make_offer(h, name, bytes.size())})
+			out.send.append({"to": peer, "msg": make_offer(h, name, bytes.size(), chunk_bytes)})
 	# A fresh offer refreshes the cache and authorizes only its recipients.
-	_serving[h] = {"name": name, "bytes": bytes.duplicate(), "last_ms": now_ms, "offered": recipients}
+	_serving[h] = {"name": name, "bytes": bytes.duplicate(), "last_ms": now_ms, "offered": recipients, "piece": chunk_bytes}
 	_held[h] = name
 	out["hash"] = h
 	return out
@@ -169,13 +176,16 @@ func _on_offer(src: String, o: Dictionary, now: int) -> Dictionary:
 		return _result(false, "not a playable sound file")
 	if not _whole(o.get("size")) or o["size"] <= 0 or o["size"] > Songs.MAX_BYTES:
 		return _result(false, "invalid track size")
-	if not _whole(o.get("chunks")) or int(o.chunks) != chunk_count_for(int(o["size"])):
+	var piece: Variant = o.get("piece", CHUNK_BYTES)
+	if not _whole(piece) or int(piece) < 1 or int(piece) > MAX_PIECE_BYTES or int(piece) % 3 != 0:
+		return _result(false, "invalid piece size")
+	if not _whole(o.get("chunks")) or int(o.chunks) != chunk_count_for(int(o["size"]), int(piece)):
 		return _result(false, "invalid chunk count")
 	var h: String = o.hash
 	if ready(h) or _getting.has(h):
 		return _result(true, "already held or receiving")
 	var g := {"src": src, "name": o.name, "size": int(o["size"]), "count": int(o.chunks),
-		"chunks": {}, "asked": [], "due_ms": 0, "retries": 0}
+		"chunks": {}, "asked": [], "due_ms": 0, "retries": 0, "piece": int(piece)}
 	_getting[h] = g
 	var out := _result(true)
 	out.send.append(_next(h, g, now))
@@ -191,13 +201,14 @@ func _on_want(src: String, w: Dictionary, now: int) -> Dictionary:
 		return _result(false, "serving cache idle")
 	if not w.get("chunks") is Array or w.chunks.is_empty() or w.chunks.size() > maxi(window, 64):
 		return _result(false, "invalid want window")
+	var piece: int = int(s.get("piece", CHUNK_BYTES))
 	for i: Variant in w.chunks:
-		if not _whole(i) or i < 0 or i >= chunk_count_for(s.bytes.size()):
+		if not _whole(i) or i < 0 or i >= chunk_count_for(s.bytes.size(), piece):
 			return _result(false, "piece index out of range")
 	var out := _result(true)
 	for i: Variant in w.chunks:
-		var bytes := slice_of(s.bytes, int(i))
-		if wire_bytes_for(bytes.size()) > MAX_WIRE_BYTES:
+		var bytes := slice_of(s.bytes, int(i), piece)
+		if wire_bytes_for(bytes.size()) > (MAX_WIRE_BYTES if piece <= CHUNK_BYTES else MAX_BIG_WIRE_BYTES):
 			return _result(false, "piece exceeds wire budget")
 		out.send.append({"to": src, "msg": make_chunk(h, int(i), bytes)})
 	s.last_ms = now
@@ -213,9 +224,12 @@ func _on_chunk(src: String, c: Dictionary, now: int) -> Dictionary:
 	if not _whole(c.get("index")) or c.index < 0 or c.index >= g.count:
 		return _result(false, "piece index out of range")
 	var i := int(c.index)
+	if g.chunks.has(i):
+		return _result(true, "piece already held")  # a re-ask's late duplicate: harmless
 	if not (g.asked as Array).has(i):
 		return _result(false, "piece not requested")
-	var expected := mini(CHUNK_BYTES, int(g["size"]) - i * CHUNK_BYTES)
+	var pc: int = int(g.get("piece", CHUNK_BYTES))
+	var expected := mini(pc, int(g["size"]) - i * pc)
 	if not c.get("data") is String or c.data.length() != ((expected + 2) / 3) * 4:
 		return _result(false, "wrong piece length")
 	var bytes := Marshalls.base64_to_raw(c.data)

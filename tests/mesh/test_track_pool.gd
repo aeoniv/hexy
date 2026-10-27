@@ -163,7 +163,7 @@ func test_validation() -> void:
 	var first: Dictionary = queue[0].duplicate(true)
 	deliver(2)
 	var duplicate: Dictionary = phones.b.on_event("a", first.msg, members.b, 3)
-	check(not duplicate.ok and "not requested" in duplicate.reason and phones.b.status(h).received == 1, "duplicate is not a requested piece")
+	check(duplicate.ok and "already held" in duplicate.reason and duplicate.send.is_empty() and phones.b.status(h).received == 1, "(gd6) a duplicate piece is harmless: kept once, nothing sent")
 	drain(4)
 	check(phones.b.ready(h), "invalid pieces do not poison valid transfer")
 

@@ -156,7 +156,7 @@ const SONG_LEAD_MS: int = 2000
 ## on a big file: over FALLBACK_BYTES, or not held FALLBACK_MS after the offer, it plays
 ## Hexy's tune at the same start; the starter cues by CUE_WAIT_MS whoever is ready.
 const FALLBACK_BYTES: int = 1048576
-var fallback_ms: int = 2000
+var fallback_ms: int = 20000
 var cue_wait_ms: int = 3000
 var _song_fallback: bool = false
 var _cued: Array = []
@@ -733,7 +733,7 @@ func _send(answer: Dictionary, allow: Variant = null) -> void:
 				var indices: Dictionary = _song_chunks.get(sent_key, {})
 				indices[int(chunk.get("index", -1))] = true
 				_song_chunks[sent_key] = indices
-				var total: int = TrackPoolScript.chunk_count_for((_held[hash]["bytes"] as PackedByteArray).size()) if _held.has(hash) else 0
+				var total: int = TrackPoolScript.chunk_count_for((_held[hash]["bytes"] as PackedByteArray).size(), pool.chunk_bytes) if _held.has(hash) else 0
 				if total > 0:
 					_song_sent_progress = float(indices.size()) / float(total)
 				if total > 0 and indices.size() == total:
@@ -1055,9 +1055,10 @@ func song_transport(playing: bool) -> Dictionary:
 ## 32-piece window and keeps re-asking (20 x 2.5 s without one new piece) before it gives up.
 static func _song_pool() -> TrackPoolScript:
 	var p: TrackPoolScript = TrackPoolScript.new()
-	p.window = 32
+	p.window = 16
 	p.retry_limit = 20
 	p.slide = true
+	p.chunk_bytes = 15360  # 15 KB pieces (20 KB on the wire), 16 in flight: 6.8 MB is 443 pieces
 	return p
 
 
@@ -1718,7 +1719,12 @@ func _pool_out(out: Dictionary, m: String) -> void:
 		_send({"send": [{"to": String(current["by"]), "msg": {"m": Spine.RADIO.song_ready, "act": current["act"], "track": d["hash"], "decoded": true}}]})
 		_say("song:got:" + String(d["hash"]), "song · got " + String(d["name"]))
 	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
-		_song_fail(String(out.get("reason", "transfer failed")))
+		# (gd6, build 716: "song · piece not requested" in the chat) a stray piece is the
+		# pool's business, logged only; a bad file (sha256) is the one real failure
+		var why: String = String(out.get("reason", "transfer failed"))
+		Proof.raw("song_piece_refused why=%s" % why)
+		if why.begins_with("sha256"):
+			_song_fail(why)
 
 
 ## Once per ring tick: the pool's retries, the offer, the deck and the player.
@@ -1757,8 +1763,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	_hold_baked(track)
 	var held: Variant = _held.get(track)
 	var starter_me: bool = String(cur["by"]) == String(session.my_id())
-	var cue_near: bool = _song_at != null and float(_song_at) - float(now) < 400.0
-	if not (held is Dictionary) and not starter_me and (cue_near or local_ms - _song_since > fallback_ms) and pool.progress(track) < 0.0:
+	if not (held is Dictionary) and not starter_me and local_ms - _song_since > fallback_ms and pool.progress(track) < 0.0 and not pool.ready(track):
 		_song_use_tune(cur, track, "wait_ms=%d" % (local_ms - _song_since))
 		held = _held.get(track)
 	if not (held is Dictionary):
@@ -1773,8 +1778,9 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		# instant, every phone plays what it holds at it) the starter cues at once, no ready
 		# handshake; the file is offered (small files only) and a guest without it at the cue
 		# plays Hexy's tune; a phone that joins later gets the same cue
-		var all_ready: bool = _song_ready.size() >= session.roster(now).size()
-		if _song_at == null and session.roster(now).size() >= 2 and all_ready:
+		# (gd6, build 716) the starter plays at once; a guest joins at the song's position
+		# as soon as it holds the file (deck.join_song)
+		if _song_at == null and session.roster(now).size() >= 2:
 			_song_at = int(float(now)) + song_lead_ms
 			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(_song_at), session.roster(now).size()])
 		_song_offer(session.roster(now), cur, held, local_ms)
@@ -1924,7 +1930,13 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 	if _song_fallback and _cue_len != null:
 		len = float(_cue_len)
 	var starter: bool = String(cur["by"]) == String(session.my_id())
-	var r: Dictionary = deck.accept_cue(track, len, at, now, _own_lag() if starter else _starter_lag, null, starter)
+	var r: Dictionary
+	if not starter and now > at - 100.0:
+		# the file came after the start: join at the song's place now
+		r = deck.join_song(track, len, at, now)
+		Proof.raw("song_join_late pos_ms=%d" % int(now - at))
+	else:
+		r = deck.accept_cue(track, len, at, now, _own_lag() if starter else _starter_lag, null, starter)
 	if not bool(r["ok"]):
 		deck = null
 		_song_fail("song start missed")
