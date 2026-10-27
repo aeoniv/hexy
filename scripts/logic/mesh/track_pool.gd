@@ -21,6 +21,12 @@ const SERVE_IDLE_MS := 60000
 const MAX_TRACK_BYTES := 32 * 1024 * 1024
 const OFFER_TTL := 2
 const MOVE_TTL := 1
+## (gd6, build 714: a 6.8 MB song failed after 3 re-asks) a holder may widen the
+## window, slide it (re-ask as pieces land, never wait for a whole window) and
+## keep re-asking longer; the defaults are the source's.
+var window: int = WANT_WINDOW
+var retry_limit: int = RETRY_LIMIT
+var slide: bool = false
 const KIND_OFFER := Spine.RADIO.track_offer
 const KIND_WANT := Spine.RADIO.track_want
 const KIND_CHUNK := Spine.RADIO.track_chunk
@@ -131,8 +137,8 @@ func tick(now_ms: int, joined: Array) -> Dictionary:
 		if not joined.has(g.src):
 			reason = "offering phone left"
 		elif now_ms >= int(g.due_ms):
-			if int(g.retries) == RETRY_LIMIT:
-				reason = "retry limit exhausted after 3 re-asks"
+			if int(g.retries) >= retry_limit:
+				reason = "retry limit exhausted after %d re-asks" % retry_limit
 			else:
 				g.retries = int(g.retries) + 1
 				out.send.append(_want(h, g, g.asked, now_ms))
@@ -177,7 +183,7 @@ func _on_want(src: String, w: Dictionary, now: int) -> Dictionary:
 	if now - int(s.last_ms) > SERVE_IDLE_MS:
 		_serving.erase(h)
 		return _result(false, "serving cache idle")
-	if not w.get("chunks") is Array or w.chunks.is_empty() or w.chunks.size() > WANT_WINDOW:
+	if not w.get("chunks") is Array or w.chunks.is_empty() or w.chunks.size() > maxi(window, 64):
 		return _result(false, "invalid want window")
 	for i: Variant in w.chunks:
 		if not _whole(i) or i < 0 or i >= chunk_count_for(s.bytes.size()):
@@ -216,6 +222,19 @@ func _on_chunk(src: String, c: Dictionary, now: int) -> Dictionary:
 	var out := _result(true)
 	if g.asked.is_empty():
 		out.send.append(_next(h, g, now))
+	elif slide and (g.asked as Array).size() <= window / 2:
+		# keep the window full: ask the next pieces now, re-ask timers restart
+		var more: Array = []
+		for k in int(g.count):
+			if not g.chunks.has(k) and not (g.asked as Array).has(k):
+				more.append(k)
+			if more.size() + (g.asked as Array).size() >= window:
+				break
+		if not more.is_empty():
+			g.retries = 0
+			g.due_ms = now + RETRY_MS
+			(g.asked as Array).append_array(more)
+			out.send.append({"to": g.src, "msg": make_want(h, more)})
 	return out
 
 func _finish(h: String, g: Dictionary, now: int) -> Dictionary:
@@ -236,7 +255,7 @@ func _next(h: String, g: Dictionary, now: int) -> Dictionary:
 	for i in int(g.count):
 		if not g.chunks.has(i):
 			indices.append(i)
-		if indices.size() == WANT_WINDOW:
+		if indices.size() == window:
 			break
 	g.retries = 0
 	return _want(h, g, indices, now)
@@ -244,7 +263,15 @@ func _next(h: String, g: Dictionary, now: int) -> Dictionary:
 func _want(h: String, g: Dictionary, indices: Array, now: int) -> Dictionary:
 	g.asked = indices.duplicate()
 	g.due_ms = now + RETRY_MS
-	return {"to": g.src, "msg": make_want(h, indices)}
+	# a want carries at most `window` pieces (a re-ask of a slid window is cut to it)
+	return {"to": g.src, "msg": make_want(h, indices.slice(0, maxi(1, window)))}
+
+## How much of a transfer has arrived: 0..1, or -1 when none is in progress.
+func progress(h: String) -> float:
+	if not _getting.has(h):
+		return -1.0
+	var g: Dictionary = _getting[h]
+	return float((g.chunks as Dictionary).size()) / float(maxi(1, int(g.count)))
 
 static func _result(ok: bool, reason: String = "") -> Dictionary:
 	return {"ok": ok, "reason": reason, "send": []}

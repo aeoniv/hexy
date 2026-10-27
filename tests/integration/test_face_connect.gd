@@ -379,7 +379,7 @@ func _test_together() -> void:
 	for d in m.stream_view(50):
 		if String(d.get("kind", "")) == "line":
 			said.append(String(d.text))
-	check(said.slice(-5) == ["rhythm · " + Connect.said_name({"name": "hexy-p1"}, "p1", m), "3", "2", "1", "go"], "the countdown said once each, then go (%s)" % str(said))
+	check(said.slice(-5) == ["rhythm · " + Connect.said_name({"name": "hexy-p1"}, "p1", m), "rhythm in 3", "rhythm in 2", "rhythm in 1", "go"], "the countdown said once each, then go (%s)" % str(said))
 	var t4: Dictionary = tg.duplicate()
 	t4.merge({"phase": "offered", "kind": "rhythm", "by": "p1", "offer": {"by": "p1", "kind": "rhythm", "act": "ab", "at": 5}}, true)
 	m.update(_tick(_fixture({"together": t4, "together_seams": seams, "nodes": [{"id": "me", "me": true}]})), 70)

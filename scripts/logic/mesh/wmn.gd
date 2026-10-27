@@ -452,6 +452,8 @@ func room_clock_tick() -> void:
 	room_clock.prune(fabric.direct_ids(), now)
 	# Time uses the current clique, never the gathering's link-loss grace.
 	room_clock.discipline(Room.members(nodes, edges, fabric_id()), now)
+	if room_clock._epoch == fabric_id() and room_clock.wall_offset == null:
+		room_clock.wall_offset = float(Clock.the().wall_ms()) - (float(now) + room_clock._bias)
 	if OS.is_debug_build() and OS.get_name() == "Android" and not fabric.direct_ids().is_empty() \
 			and (_room_clock_proof_next < 0 or now >= _room_clock_proof_next):
 		_room_clock_proof_next = now + 2000

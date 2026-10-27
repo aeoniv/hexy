@@ -202,8 +202,12 @@ func _initialize() -> void:
 			_update_model(b, a)
 			progress_seen = float(b.model.face_view(6).get("song_progress", 0.0)) > 0.0
 		t += 100
+	# (gd6, build 714) the starter cues once the guest holds the song
+	while (a.hold._song_at == null or b.hold._song_at == null) and t < 140000:
+		_step(phones, air, t)
+		t += 100
 	var at: int = int(a.hold._song_at) if a.hold._song_at != null else 0
-	check(at >= t + 1400 and at == int(b.hold._song_at), "(gd6) the starter's one pushed cue: both phones hold the same start")
+	check(at >= t - 200 and at == int(b.hold._song_at), "(gd6) the starter cues when the guest holds the song: both phones hold the same start")
 	check(b.hold._song_ready.has(b.mesh.id) and not b.hold._song_fallback, "the small file arrived before the cue: the guest plays the file")
 	check(b.hold.pool.ready(String(a.hold.song_seam().get("track", ""))), "Fold receives the whole decoded track")
 	check(air.sent.any(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk"), "real TrackPool sends chunks through the simulated air")
@@ -273,7 +277,7 @@ func _initialize() -> void:
 	check(b.hold.join(a.mesh.id).ok, "Fold joins the second track")
 	# (gd6, build 710) a file that never arrives: the guest plays Hexy's tune at the same cue
 	var t2: int = second_at + 100
-	while (a.hold._song_at == null or b.hold._song_at == null or float(t2) < float(a.hold._song_at)) and t2 < second_at + 40000:
+	while (a.hold._song_at == null or b.hold._song_at == null or float(t2) < float(a.hold._song_at)) and t2 < second_at + 120000:
 		_step(phones, air, t2)
 		t2 += 500
 	_step(phones, air, t2)
@@ -281,8 +285,8 @@ func _initialize() -> void:
 	check(b.hold._song_fallback and String(b.hold._held[String(a.hold.song_seam().get("track", ""))]["name"]) == Together.TUNE_NAME,
 		"the guest without the file plays Hexy's tune")
 	check(a.player.starts.size() == 4 and b.player.starts.size() == 4, "both start at the cue")
-	check(b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("retry limit")).is_empty(),
-		"no failure line for a file the guest did not need")
+	check(b.hold._lines.filter(func(line: Dictionary) -> bool: return String(line.text).contains("Hexy's tune instead")).size() == 1,
+		"the guest says once why it plays Hexy's tune (the transfer truly failed)")
 	for phone: Dictionary in phones:
 		phone.hold.close()
 	DirAccess.remove_absolute(path)

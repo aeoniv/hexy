@@ -392,7 +392,10 @@ static func tick(m: Object, now_ms: int) -> bool:
 		if String(st.get("said_join", "")) != act_id:
 			_put(m, "said_join", act_id)
 			m.say("%s · %s" % [String(t.get("kind", "")), _name_of(m, String(t.get("by", "")))], now_ms)
-		m.say(str(t.get("count")), now_ms)
+		# (gd6, build 714: "1793101267" in the chat) never a bare number: a short countdown only
+		var n: int = int(t.get("count"))
+		if n >= 1 and n <= 10:
+			m.say("%s in %d" % [String(t.get("kind", "")), n], now_ms)
 	if bool(t.get("go", false)):
 		m.say("go", now_ms)
 	# The act's own lines (transfer failure, no lag, result): each id once, kept while the key holds it (the key's own cap drops old ones).

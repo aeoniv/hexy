@@ -85,9 +85,9 @@ func _two_phone_act(scratch: String) -> void:
 	for at in range(0, 30001, 100):
 		_tick(air, phones, at)
 	air.use_phone(0, 30000)
-	var a_clock: Dictionary = phones[0].room_time()
+	var a_clock: Dictionary = phones[0].room_clock_time()
 	air.use_phone(1, 30000)
-	var b_clock: Dictionary = phones[1].room_time()
+	var b_clock: Dictionary = phones[1].room_clock_time()
 	var bound: float = maxf(float(a_clock.get("error_bound_ms", 0.0)), float(b_clock.get("error_bound_ms", 0.0)))
 	var a_id: String = String(phones[0].my_id())
 	var b_id: String = String(phones[1].my_id())
@@ -174,14 +174,14 @@ func _slow_pair(wall_gap_ms: int) -> void:
 			var both: bool = true
 			for i in range(2):
 				air.use_phone(i, at)
-				both = both and bool(phones[i].room_time().ready)
+				both = both and bool(phones[i].room_clock_time().ready)
 			if both:
 				ready_at = at
 	var states: Array = []
 	var bounds: Array = []
 	for i in range(2):
 		air.use_phone(i, 20000)
-		states.append(phones[i].room_time())
+		states.append(phones[i].room_clock_time())
 		bounds.append(float(states[i].get("error_bound_ms", 0.0)))
 	var difference: float = absf(float(states[0].get("instant_ms", 0.0))
 		- float(states[1].get("instant_ms", 0.0)))
@@ -209,7 +209,7 @@ func _pair_return(air, phones: Array, holds: Array, departing: int, leave_at: in
 	for at in range(leave_at, leave_at + 8101, 100):
 		_tick(air, phones, at)
 	air.use_phone(survivor, leave_at + 8100)
-	var alone: Dictionary = phones[survivor].room_time()
+	var alone: Dictionary = phones[survivor].room_clock_time()
 	var gathering: Dictionary = phones[survivor].gathering()
 	check(not alone.ready and not gathering.gathered and gathering.count == 1
 		and phones[survivor].clock_for(phones[departing].my_id()).is_empty(),
@@ -229,7 +229,7 @@ func _pair_return(air, phones: Array, holds: Array, departing: int, leave_at: in
 	var bound: float = 0.0
 	for i in range(2):
 		air.use_phone(i, end_at)
-		var state: Dictionary = phones[i].room_time()
+		var state: Dictionary = phones[i].room_clock_time()
 		states.append(state)
 		var error_bound: Variant = state.get("error_bound_ms")
 		if error_bound is int or error_bound is float:
@@ -387,7 +387,7 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 	var instants: Array = []
 	for i in range(3):
 		air.use_phone(i, at)
-		var room: Dictionary = phones[i].room_time()
+		var room: Dictionary = phones[i].room_clock_time()
 		if at >= 60000:
 			var gathering: Dictionary = phones[i].gathering()
 			var events: Array = phones[i].take_gatherings()
@@ -401,7 +401,7 @@ func _measure(air, phones: Array, at: int, report: bool) -> Dictionary:
 		if room.ready:
 			instants.append(float(room.instant_ms))
 			var local: float = float(air.local_ms(i, at)) + 500.0
-			check(absf(float(phones[i].room_to_local(phones[i].local_to_room(local))) - local) < 0.001,
+			check(absf(float(phones[i].room_clock_to_local(phones[i].room_clock_to_room(local))) - local) < 0.001,
 				"room/local conversion round trips")
 	if at >= 60000:
 		check(instants.size() == 3 and instants.max() - instants.min() <= 12.0, "three phones agree on room instant within 12 ms")
@@ -417,10 +417,10 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 	var before: Array = []
 	for i in range(3):
 		air.use_phone(i, 600000)
-		if not phones[i].room_time().ready:
+		if not phones[i].room_clock_time().ready:
 			check(false, "ready room required before membership transition measurements")
 			return
-		before.append(phones[i].room_time().instant_ms)
+		before.append(phones[i].room_clock_time().instant_ms)
 	# A fourth id lower than the current root must adopt the established time.
 	var fourth = MeshScript.new()
 	air.use_phone(3, 600000)
@@ -440,14 +440,14 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 	var step: float = 0.0
 	for i in range(3):
 		air.use_phone(i, 620000)
-		var value: Variant = phones[i].room_time().instant_ms
+		var value: Variant = phones[i].room_clock_time().instant_ms
 		check(value != null, "existing phone regains room readiness after joining exchange")
 		if value != null:
 			step = maxf(step, absf(float(value) - float(before[i]) - (air.local_ms(i, 620000) - air.local_ms(i, 600000))))
 	check(step <= 20.001, "join correction obeys 1 ms/s slew, no epoch jump")
 	print("MEASURE join_bias_change_over_20s_ms=%.3f" % step)
 	air.use_phone(3, 620000)
-	var root: String = String(fourth.room_time().epoch)
+	var root: String = String(fourth.room_clock_time().epoch)
 	check(root == phones[0].my_id() and fourth.my_id() < root, "a lower-id arrival adopts the established room epoch")
 	var departing: int = -1
 	for i in range(phones.size()):
@@ -470,7 +470,7 @@ func _transitions(air, phones: Array, radios: Array) -> void:
 	for i in range(phones.size()):
 		if phones[i] != null:
 			air.use_phone(i, 636000)
-			var state: Dictionary = phones[i].room_time()
+			var state: Dictionary = phones[i].room_clock_time()
 			if state.ready:
 				instants.append(state.instant_ms)
 	check(instants.size() == 3 and instants.max() - instants.min() <= 12.0, "survivors retain one room time after anchor leaves")
@@ -541,7 +541,7 @@ func _jump_controls() -> void:
 		var c = mesh.wmn.room_clock
 		c.reset("a")
 		# Tick establishes the production clock observer via the public read.
-		mesh.room_time()
+		mesh.room_clock_time()
 		for i in range(4):
 			clock.advance_ms(2000)
 			var now: int = clock.ticks_ms()
@@ -551,11 +551,11 @@ func _jump_controls() -> void:
 					"room": {"epoch": "a", "bias_ms": 0.0}}, now + 20)
 			clock.advance_ms(20)
 			c.discipline(["a", "b", "c"], clock.ticks_ms())
-		check(mesh.room_time().ready, "jump control begins with a ready room")
+		check(mesh.room_clock_time().ready, "jump control begins with a ready room")
 		var old_stamp: int = clock.ticks_ms() - 20
 		# Elapsed time keeps a backwards jump monotonic: the gap detector,
 		# not just the backwards-tick guard, must catch it.
-		var bound_before: float = float(mesh.room_time().error_bound_ms)
+		var bound_before: float = float(mesh.room_clock_time().error_bound_ms)
 		var round_bound: float = float(c._peers["b"].reading(clock.ticks_ms()).error_bound_ms)
 		clock.advance_ms(1100)
 		var true_instant: float = float(clock.ticks_ms())
@@ -563,7 +563,7 @@ func _jump_controls() -> void:
 			clock.set_wall_ms(clock.wall_ms() + jump)
 		else:
 			clock._fake_ticks_us += jump * 1000
-		var unseen: Dictionary = mesh.room_time()
+		var unseen: Dictionary = mesh.room_clock_time()
 		if absi(jump) == 1 or absi(jump) == 3 or absi(jump) == 5 or absi(jump) == 50 or absi(jump) == 1000:
 			check(not unseen.ready or absf(float(unseen.instant_ms) - true_instant) <= float(unseen.error_bound_ms),
 				"%d ms jump never leaves a ready room outside its stated bound" % jump)
@@ -573,12 +573,12 @@ func _jump_controls() -> void:
 				"%d ms hidden jump reserves 2 ms above measured round error" % jump)
 			# The retained intersection prevents successive small jumps creeping away.
 			clock._fake_ticks_us += jump * 1000
-			var twice: Dictionary = mesh.room_time()
+			var twice: Dictionary = mesh.room_clock_time()
 			check(not twice.ready or absf(float(twice.instant_ms) - true_instant) <= float(twice.error_bound_ms),
 				"two %d ms jumps cannot leave an out-of-bound ready room" % jump)
-		check(mesh.local_to_room(float(clock.ticks_ms())) == null and mesh.room_to_local(18000.0) == null,
+		check(mesh.room_clock_to_room(float(clock.ticks_ms())) == null and mesh.room_clock_to_local(18000.0) == null,
 			"clock jump revokes conversions before a tick or delivery")
-		var state: Dictionary = mesh.room_time()
+		var state: Dictionary = mesh.room_clock_time()
 		check(not state.ready and state.instant_ms == null and c.offset("b", clock.ticks_ms()).is_empty(),
 			"%d ms jump clears pre-jump offsets and room instant immediately" % jump)
 		check(not c.receive("b", {"s": old_stamp + 11, "e": {"a": [old_stamp, old_stamp + 10]}}, clock.ticks_ms()),
@@ -596,7 +596,7 @@ func _jump_controls() -> void:
 					"room": {"epoch": "a", "bias_ms": 0.0}}, now + 20)
 			clock.advance_ms(20)
 			c.discipline(["a", "b", "c"], clock.ticks_ms())
-			check(mesh.room_time().ready == (i == 3), "only four fresh post-jump rounds rebuild readiness")
+			check(mesh.room_clock_time().ready == (i == 3), "only four fresh post-jump rounds rebuild readiness")
 		mesh.started = false
 		mesh.wmn._started = false
 		mesh.wmn.free()
