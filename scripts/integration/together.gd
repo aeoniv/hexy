@@ -960,6 +960,18 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 	return r
 
 
+## A start waiting for this phone's own stale act to end ({kind, args, after}).
+var _pending_start: Dictionary = {}
+
+
+func _pending_start_tick(now: Variant) -> void:
+	if _pending_start.is_empty() or now == null or float(now) <= float(int(_pending_start["after"])):
+		return
+	var p: Dictionary = _pending_start
+	_pending_start = {}
+	start(String(p["kind"]), p["args"])
+
+
 func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
@@ -1005,6 +1017,15 @@ func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 			_say("ended:%s" % String(cur.get("act", "")), "%s ended: %s now" % [String(cur.get("kind", "")), kind])
 			answer = session.start(kind, _clock(), who if who is Array else [], a, own,
 				ActSessionScript.MIN_LEAD_MS if kind == ActSessionScript.KIND_SONG else -1, len_ms)
+			if not bool(answer.get("ok", false)) and String(answer.get("reason", "")) == ActSessionScript.REASON_BUSY:
+				# (gd6, build 728: the first shot tap said "an earlier act holds the room") the
+				# stale act's stop names an instant STOP_LEAD_MS out, and a start made before it
+				# would overlap it and be lost on every phone: the new act starts on the first
+				# tick past that instant, by itself
+				var stop_at: int = int(ended.get("at", int(cur.get("end_at", 0))))
+				_pending_start = {"kind": kind, "args": args.duplicate(true), "after": stop_at}
+				Proof.raw("act_start_deferred kind=%s after=%d" % [kind, int(_pending_start["after"])])
+				return {"ok": true, "reason": ""}
 		elif not cur.is_empty():
 			var left: int = maxi(0, int(cur.get("end_at", 0)) - int(roundf(float(room_now() if room_now() != null else 0))))
 			answer["reason"] = "the %s of the other Hexy holds the room for %d s more" % [String(cur.get("kind", "act")), left / 1000]
@@ -1182,6 +1203,7 @@ func tick(now_ms: int) -> Variant:
 	_local_ms = now_ms
 	_air_tick()
 	var now: Variant = room_now()
+	_pending_start_tick(now)
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
 	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and String(t.get("phase", "")) in ["counting", "running"]:

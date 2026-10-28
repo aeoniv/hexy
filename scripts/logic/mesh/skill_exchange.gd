@@ -17,11 +17,13 @@ const STALE_MS := 120000
 const WHY_BRAIN := "That skill does not fit your brain."
 const WHY_NOT_READY := "That skill is not ready to be taught."
 const WHY_BAD := "The skill record did not check out."
-const WHY_HELD := "You already hold a skill with that name."
+const WHY_HELD := "You already hold this skill."
 const WHY_UNPAID := "The coin could not be paid."
 const WHY_SAVE := "This phone could not save the skill."
 
 signal ended(peer: String, name: String, outcome: String)
+## (gd6, build 728) the seller's side: a coin for `name` arrived from `peer`.
+signal sold(peer: String, name: String, payment: String)
 
 var mesh: Object
 var web: Object
@@ -130,9 +132,10 @@ func row_state(row: Dictionary) -> Dictionary:
 func request(peer: String, name: String) -> Dictionary:
 	if not mesh.is_linked(peer):
 		return {"ok": false, "reason": "not linked"}
-	var held: Dictionary = store.by_name(name)
-	if name.strip_edges() == "" or not held.is_empty():
-		return {"ok": false, "reason": "skill name already used" if not held.is_empty() else "no skill to learn"}
+	# (gd6, build 728: "skill name already used" failed a paid transfer) a name this
+	# phone already holds never refuses a skill: it is kept under a free name
+	if name.strip_edges() == "":
+		return {"ok": false, "reason": "no skill to learn"}
 	if web.balance(mesh.my_id()) < 1:
 		return {"ok": false, "reason": "no coin"}
 	_expire()
@@ -207,6 +210,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			var bytes: PackedByteArray = _record_bytes(name)
 			if bytes.is_empty() or bytes.size() > MAX_RECORD_BYTES:
 				print("hexy proof: pay_offer %s %s unavailable" % [peer.left(8), name])
+				print("hexy proof: pay_fail why=record unavailable")
 				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record unavailable"})
 				return
 			print("hexy proof: pay_offer %s %s heard" % [peer.left(8), name])
@@ -271,7 +275,11 @@ func hear(peer: String, msg: Dictionary) -> void:
 				_asks.erase(tx)
 				var why: String = WHY_NOT_READY if String(msg.get("why", "")) in ["record unavailable", "record changed or unavailable"] else "refused"
 				print("hexy proof: pay_refused %s %s why=%s" % [peer.left(8), name, String(msg.get("why", "")).left(60)])
+				print("hexy proof: pay_fail why=%s" % String(msg.get("why", "")).left(60))
 				ended.emit(peer, name, why)
+			elif not _asks.has(tx):
+				# the seller's side: the buyer refused the record (no coin moved)
+				print("hexy proof: pay_fail why=the buyer refused (%s)" % String(msg.get("why", "")).left(60))
 			_send(peer, {"m": Spine.RADIO.skill_refused_ack, "tx": tx})
 		Spine.RADIO.skill_refused_ack:
 			pass
@@ -291,7 +299,8 @@ func _finish(peer: String, tx: String, a: Dictionary) -> void:
 	if String(rec.get("from_peer", "")) != peer or String(rec.get("name", "")) != String(a.name) or RecordGate.check(rec) != "":
 		_refuse(peer, tx, String(a.name), WHY_BAD)
 		return
-	if not store.by_name(String(a.name)).is_empty():
+	if _holds_origin(rec) and _payment_for(peer, String(a.hash)) == "":
+		# the very skill already held (bought before): refused before any coin moves
 		_refuse(peer, tx, String(a.name), WHY_HELD)
 		return
 	if compatible.is_valid() and not bool(compatible.call(rec)):
@@ -341,16 +350,11 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		else:
 			_defer(peer, tx, a)
 		return
-	var held: Dictionary = store.by_name(String(a.name))
-	if not held.is_empty():
-		if payment != "" and String(held.get("payment_id", "")) == payment:
-			_asks.erase(tx)
-			_staged.erase(tx)
-			_save_staged()
-		elif payment == "":
-			_refuse(peer, tx, String(a.name), WHY_HELD)
-		else:
-			_defer(peer, tx, a)
+	# the same payment already kept (a retry after the record was saved): done
+	if payment != "" and _held_payment(payment):
+		_asks.erase(tx)
+		_staged.erase(tx)
+		_save_staged()
 		return
 	if payment == "":
 		var paid: Dictionary = web.pay(peer, String(a.hash), [peer])
@@ -364,6 +368,10 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		return
 	rec["id"] = "skill-in-" + payment
 	rec["payment_id"] = payment
+	var local_name: String = free_name(String(a.name))
+	if local_name != String(a.name):
+		print("hexy proof: pay_rename %s as=%s" % [String(a.name), local_name])
+	rec["name"] = local_name
 	rec["from_id"] = peer
 	rec["origin_id"] = original_id
 	rec["from"] = peer
@@ -389,8 +397,37 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 	_staged.erase(tx)
 	_save_staged()
 	refresh_names()
-	print("hexy proof: skill_held %s from=%s" % [String(a.name), peer.left(8)])
+	print("hexy proof: skill_held %s from=%s" % [local_name, peer.left(8)])
 	ended.emit(peer, String(a.name), "paid and received")
+
+
+## A name no skill on this phone holds: `name`, else "<name> 2", "<name> 3", ...
+func free_name(name: String) -> String:
+	if store.by_name(name).is_empty():
+		return name
+	var n: int = 2
+	while not store.by_name("%s %d" % [name, n]).is_empty():
+		n += 1
+	return "%s %d" % [name, n]
+
+
+## This phone already holds the skill `rec` is a copy of (its origin, not its name).
+func _holds_origin(rec: Dictionary) -> bool:
+	var origin: String = String(rec.get("origin_id", "")) if String(rec.get("origin_id", "")) != "" else String(rec.get("id", ""))
+	if origin == "":
+		return false
+	for value: Variant in store.records:
+		var row: Dictionary = value
+		if String(row.get("id", "")) == origin or String(row.get("origin_id", "")) == origin:
+			return true
+	return false
+
+
+func _held_payment(payment: String) -> bool:
+	for value: Variant in store.records:
+		if String((value as Dictionary).get("payment_id", "")) == payment:
+			return true
+	return false
 
 
 ## Called when a wallet run settles. A signed incoming payment is the seller's proof of completion.
@@ -409,6 +446,7 @@ func wallet_settled(peer: String) -> void:
 			continue
 		_paid_proved[payment] = true
 		print("hexy proof: pay_done %s %s balance=%d" % [peer.left(8), String(record.get("name", "")), web.balance(mesh.my_id())])
+		sold.emit(peer, String(record.get("name", "")), payment)
 
 func _refuse(peer: String, tx: String, name: String, why: String = "") -> void:
 	_asks.erase(tx)
@@ -416,6 +454,7 @@ func _refuse(peer: String, tx: String, name: String, why: String = "") -> void:
 		_save_staged()
 	_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record refused"})
 	print("hexy proof: pay_refused %s %s why=%s" % [peer.left(8), name, why if why != "" else "refused"])
+	print("hexy proof: pay_fail why=%s" % (why if why != "" else "refused"))
 	ended.emit(peer, name, why if why != "" else "refused")
 
 func _defer(peer: String, tx: String, a: Dictionary) -> void:

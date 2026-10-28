@@ -52,8 +52,8 @@ static func fail_words(reason: String) -> String:
 			return "That Hexy is no longer linked."
 		"transfer expired":
 			return "The skill did not arrive in time."
-		"skill name already used":
-			return "You already hold a skill with that name."
+		"You already hold this skill.":
+			return "You already hold this skill. No coin moved."
 		"too many transfers":
 			return "Too many transfers are open. Try again soon."
 	return reason
