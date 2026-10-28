@@ -1316,8 +1316,11 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		if res.is_empty():
 			_say(key + ":result", "shot · " + ShotGateScript.result_reason(kept))
 		else:
+			if key == _shot_key and not _stamps.is_empty():
+				res[ShotGateScript.FIRST_KEY] = maxi(0, int(roundf(float(_stamps[0]))))
 			_send(session.report(res, now))
-			_say(key + ":result", "shot · %.1f ms%s" % [float(res["spread_us"]) / 1000.0, "" if bool(res["covered"]) else " · not covered"])
+			# (build 726: "shot · 3271.0 ms · not covered" was a raw line in the chat) logged only
+			Proof.raw("shot_result spread_ms=%.1f covered=%s" % [float(res["spread_us"]) / 1000.0, str(bool(res["covered"])).to_lower()])
 		result = ShotGateScript.moment(at, session.roster_at(at, now), session.results(now))
 		_moment_open(key, at, session.roster_at(at, now))
 	if String(cur["kind"]) == ActSessionScript.KIND_RHYTHM:
@@ -1719,7 +1722,7 @@ func _pool_out(out: Dictionary, m: String) -> void:
 			"bytes=%d ms=%d done" % [(d["bytes"] as PackedByteArray).size(), _song_transfer_ms])
 		_song_ready[session.my_id()] = true
 		_send({"send": [{"to": String(current["by"]), "msg": {"m": Spine.RADIO.song_ready, "act": current["act"], "track": d["hash"], "decoded": true}}]})
-		_say("song:got:" + String(d["hash"]), "song · got " + String(d["name"]))
+		_say(_song_key + ":got:" + String(d["hash"]), "song · got " + String(d["name"]))
 	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
 		# (gd6, build 716: "song · piece not requested" in the chat) a stray piece is the
 		# pool's business, logged only; a bad file (sha256) is the one real failure
@@ -2019,6 +2022,9 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		_shot_instant = int(cur["at"])
 		_shot_connect()
 		_shot_err_ms = shot_err_ms(own_shot())
+		var bound: Variant = _clock().get("error_bound_ms")
+		if (bound is int or bound is float) and is_finite(float(bound)):
+			_shot_err_ms = maxi(_shot_err_ms, int(roundf(float(bound))))
 		Proof.raw("shot_clock err_ms=%s best_effort" % (str(_shot_err_ms) if _shot_err_ms >= 0 else "unknown"))
 		Proof.raw("shot_arm at=%d lead_ms=%d starter=%s" % [int(cur["at"]), int(cur["at"]) - int(roundf(float(now))), str(String(cur["by"]) == String(session.my_id())).to_lower()])
 	elif _shot_closed_key == key:
@@ -2145,7 +2151,7 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 		return
 	_take = {"path": path, "sid": sid, "key": key, "t_first_ns": t_first_ns, "book": book}
 	Proof.raw("shot_take bytes=%d ms=%d" % [_bytes, duration_ms])
-	var first: float = float(camera.room_of_local_ms(int(t_first_ns / 1000000)))
+	var first: float = float(camera.room_of_cap_ns(t_first_ns))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
 	if String(_moment.get("key", "")) == key:
 		_moment_add_own_take()
@@ -2165,8 +2171,7 @@ func _on_frame_exported(sid: String, path: String, presentation_ms: int, ok: boo
 		if not frame.is_empty() and frame.size() <= 48 * 1024:
 			_moment["frame"] = {"name": String(session.my_id()) + ".jpg", "bytes": frame}
 			if presentation_ms >= 0:
-				var local_first: int = int(int(_take.get("t_first_ns", 0)) / 1000000)
-				var frame_room: int = int(camera.room_of_local_ms(local_first + presentation_ms))
+				var frame_room: int = int(camera.room_of_cap_ns(int(_take.get("t_first_ns", 0)))) + presentation_ms
 				var error_ms: int = frame_room - int(_moment["at"])
 				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=%d bytes=%d" % [frame_room, error_ms, frame.size()])
 			else:
@@ -2181,14 +2186,36 @@ func _on_frame_exported(sid: String, path: String, presentation_ms: int, ok: boo
 
 ## (gd6, build 720) the kept photo said with how many phones took part: the
 ## photos held of the moment (moment_frames(), drawn on Share) of its roster.
-func _shot_kept_say() -> void:
+## (build 726: "1 photo · 1 phones" on one phone, "1 photo · 2 phones" on the other,
+## "±0 ms" for cameras 390 ms apart) said ONCE: when every phone's photo is held, or
+## when the moment is written with what came. The ± is how far apart the cameras'
+## first frames were (each phone's report carries its first_ms); with fewer than two
+## known, the clock's own bound.
+func _shot_kept_say(final: bool = false) -> void:
 	if _moment.is_empty():
 		return
 	var held: int = moment_frames().size()
 	var took: int = (_moment["roster"] as Array).size()
-	Proof.raw("shot_kept photos=%d phones=%d" % [held, took])
-	var err: String = " · ±%d ms" % _shot_err_ms if _shot_err_ms >= 0 else ""
-	_say(String(_moment["key"]) + ":kept:%d" % held, "shot · %d photo%s · %d phones%s" % [held, "" if held == 1 else "s", took, err])
+	if held < took and not final:
+		return
+	var gap: int = shot_gap_ms(session.results(room_now()), _moment["roster"])
+	var err: int = gap if gap >= 0 else _shot_err_ms
+	Proof.raw("shot_kept photos=%d phones=%d gap_ms=%d err_ms=%d" % [held, took, gap, _shot_err_ms])
+	var pm: String = " · ±%d ms" % err if err >= 0 else ""
+	_say(String(_moment["key"]) + ":kept", "shot · %d photo%s · %d phone%s%s" % [held, "" if held == 1 else "s", took, "" if took == 1 else "s", pm])
+
+
+## How far apart the first frames of the phones of `roster` were, ms, from their
+## results' first_ms; -1 with fewer than two.
+static func shot_gap_ms(results: Dictionary, roster: Array) -> int:
+	var firsts: Array = []
+	for id: Variant in roster:
+		var r: Variant = results.get(id, null)
+		if r is Dictionary and ((r as Dictionary).get(ShotGateScript.FIRST_KEY) is int or (r as Dictionary).get(ShotGateScript.FIRST_KEY) is float):
+			firsts.append(int((r as Dictionary)[ShotGateScript.FIRST_KEY]))
+	if firsts.size() < 2:
+		return -1
+	return int(firsts.max()) - int(firsts.min())
 
 
 func _shot_peer() -> String:
@@ -2277,6 +2304,7 @@ func _moment_add_own_take() -> void:
 func _clip_tick(local_ms: int) -> void:
 	if _moment.is_empty() or session == null:
 		return
+	_moment_roster_sync()
 	var roster: Array = _moment["roster"]
 	var moved: Dictionary = clips.tick(local_ms, roster)
 	_clip_send(moved)
@@ -2345,6 +2373,28 @@ func _is_clip_msg(_peer: String, msg: Dictionary, m: String) -> bool:
 		or (_moment["from"] as Dictionary).has(h))
 
 
+## (gd6, build 726: the Fold said "1 photo · 1 phones", the A22's join not yet heard
+## at the end) the moment's roster grows when a join made before the instant arrives
+## late, while the act is still held: the photos of every phone of the shot are kept.
+func _moment_roster_sync() -> void:
+	var now: Variant = room_now()
+	var cur: Dictionary = session.current(now)
+	if cur.is_empty() or ActSessionScript.key_of(String(cur["act"]), String(cur["by"])) != String(_moment["key"]):
+		return
+	var roster: Array = _moment["roster"]
+	var grew: bool = false
+	for id: Variant in session.roster_at(int(_moment["at"]), now):
+		if not roster.has(id):
+			roster.append(id)
+			grew = true
+	if grew:
+		roster.sort()
+		_moment["roster"] = roster
+		_moment["frame_offered_to"] = []
+		_last_moment["roster"] = roster.duplicate()
+		Proof.raw("shot_roster phones=%d late_join" % roster.size())
+
+
 ## The ids of the shot whose clips this phone holds in the moment's folder.
 func _clips_held() -> Array:
 	var out: Array = []
@@ -2373,6 +2423,7 @@ func _moment_write() -> void:
 	if bool(_moment["written"]):
 		return
 	_moment["written"] = true
+	_shot_kept_say(true)
 	var entry: Dictionary = _moment["entry"]
 	var held: Array = _clips_held()
 	if not entry.is_empty():
@@ -2385,6 +2436,7 @@ func _moment_write() -> void:
 func _clip_heard(peer: String, msg: Dictionary, m: String) -> void:
 	if _moment.is_empty():
 		return
+	_moment_roster_sync()
 	var roster: Array = _moment["roster"]
 	if not roster.has(peer) or not roster.has(session.my_id()):
 		return

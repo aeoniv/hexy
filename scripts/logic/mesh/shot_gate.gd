@@ -56,6 +56,8 @@ const SHORT_ID: int = 8
 
 ## What a phone says of its own take: the two keys, nothing else.
 const RESULT_KEYS: PackedStringArray = ["spread_us", "covered"]
+## The one optional key of a result: the first frame's room instant, whole ms.
+const FIRST_KEY: String = "first_ms"
 ## The largest spread a result may state, microseconds (an hour).
 const MAX_SPREAD_US: int = 3600000000
 
@@ -246,6 +248,14 @@ static func result_error(result: Variant) -> String:
 	if not result is Dictionary:
 		return "a result is a dictionary"
 	var r: Dictionary = result
+	# (gd6, build 726) one more key may ride along: FIRST_KEY, the room ms of the
+	# phone's first frame, so every phone can say how far apart the cameras started
+	if r.has(FIRST_KEY):
+		var f: Variant = r[FIRST_KEY]
+		if not (f is int or f is float) or not is_finite(float(f)) or float(f) != floorf(float(f)) or float(f) < 0.0:
+			return "%s is a whole number of ms from 0" % FIRST_KEY
+		r = r.duplicate()
+		r.erase(FIRST_KEY)
 	if r.size() != RESULT_KEYS.size():
 		return "a result holds the two keys %s and nothing else" % str(Array(RESULT_KEYS))
 	for k: String in RESULT_KEYS:

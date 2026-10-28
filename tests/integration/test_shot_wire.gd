@@ -365,11 +365,13 @@ func _test_take() -> void:
 	var want: Dictionary = ShotGate.result_of(ShotGate.nearest([103500.0, 106500.0], 104000))
 	check(want == {"spread_us": 500000, "covered": true}, "the result: the first frame 500 ms before the instant, covered")
 	var sent: Array = reports.map(func(row: Dictionary) -> Array: return [String(row.from), String(row.to), row.msg.result])
-	var want_rows: Array = [[_id(0), _id(1), want], [_id(0), _id(2), want], [_id(1), _id(0), want], [_id(1), _id(2), want]]
+	var with_first: Dictionary = want.duplicate()
+	with_first[ShotGate.FIRST_KEY] = 103500
+	var want_rows: Array = [[_id(0), _id(1), with_first], [_id(0), _id(2), with_first], [_id(1), _id(0), with_first], [_id(1), _id(2), with_first]]
 	check(sent == want_rows, "the reports sent are exactly a's and b's, to each other phone of the act, result_of(nearest(stamps, instant)) (%s)" % str(sent))
-	check(_texts(tg[0]).has("shot · 500.0 ms") and _texts(tg[1]).has("shot · 500.0 ms"), "one said line each (%s)" % str(_texts(tg[1])))
+	check(not _texts(tg[0]).any(func(t: String) -> bool: return t.contains("500.0 ms")) and Proof.tail.any(func(l: String) -> bool: return l.contains("shot_result spread_ms=500.0 covered=true")), "the raw spread is logged, not said (build 726) (%s)" % str(_texts(tg[1])))
 	_step(106600)
-	check(_texts(_step(106700)[0]).count("shot · 500.0 ms") == 1, "the result said once")
+	_step(106700)
 	for i in range(24):
 		_step(106800 + i * 100)
 	for i in [0, 1]:
@@ -406,7 +408,9 @@ func _late_result(late_ms: int, t0: int) -> Dictionary:
 func _test_late_frame() -> void:
 	var t0: int = 140000
 	var res: Dictionary = _late_result(150, t0)
-	check(res == ShotGate.result_of(ShotGate.nearest([float(t0 + ShotGate.ARM_LEAD_MS - 500 + 150), float(t0 + ShotGate.ARM_LEAD_MS + 2000)], t0 + ShotGate.ARM_LEAD_MS)), "frame 150 ms after the booked time: result from the stamps (%s)" % str(res))
+	var want_late: Dictionary = ShotGate.result_of(ShotGate.nearest([float(t0 + ShotGate.ARM_LEAD_MS - 500 + 150), float(t0 + ShotGate.ARM_LEAD_MS + 2000)], t0 + ShotGate.ARM_LEAD_MS))
+	want_late[ShotGate.FIRST_KEY] = t0 + ShotGate.ARM_LEAD_MS - 500 + 150
+	check(res == want_late, "frame 150 ms after the booked time: result from the stamps, its first frame carried (%s)" % str(res))
 	check(res.get("covered", false) == true and int(res.get("spread_us", -1)) == 350000, "150 ms after the booked time: covered, spread 350 ms (%s)" % str(res))
 	var res2: Dictionary = _late_result(700, t0 + 20000)
 	check(res2.get("covered", true) == false and int(res2.get("spread_us", -1)) == 200000, "700 ms after the booked time: not covered, spread 200 ms (%s)" % str(res2))
@@ -682,7 +686,9 @@ func _test_late_bind() -> void:
 	for i in [0, 1]:
 		var said: Array = _texts(_step(at + 6000)[i])
 		var n: int = (phones[i].hold._last_moment.roster as Array).size()
-		check(n >= 2 and said.has("shot · %d photos · %d phones · ±0 ms" % [n, n]), "[%s] the kept photos, the phones in the shot and the clock's precision said (%s)" % [names[i], str(said)])
+		var gap: int = Together.shot_gap_ms(phones[i].hold.session.results(at + 6000), phones[i].hold._last_moment.roster)
+		check(n == 2 and gap == 400 and said.count("shot · 2 photos · 2 phones · ±400 ms") == 1 and not said.any(func(t: String) -> bool: return t.contains("1 photo")),
+			"[%s] said once, all photos held, ± the gap between the cameras' first frames (a rolls at the 303600 step, b at 304000) (%s)" % [names[i], str(said)])
 		check(phones[i].hold.moment_frames().size() == n, "[%s] every photo held for the screen" % names[i])
 	check(Proof.tail.any(func(l: String) -> bool: return l.contains("shot_take")), "shot_take logged")
 	phones[1].cap.slow_bind = false

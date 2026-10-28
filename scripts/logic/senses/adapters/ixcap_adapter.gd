@@ -303,6 +303,37 @@ func room_of_local_ms(local_ms: int) -> int:
 	return local_ms + clock_offset_ms()
 
 
+## (gd6, build 726: the peer-facing shot_take said err_ms=27796264) THE CAMERA'S
+## STAMPS ARE ON System.nanoTime, NOT ON THIS CLOCK. The gap is measured once per
+## bind (cap_now_nanos against local_now_ms, cam_deck.gd _measure_cap_base);
+## a plugin that cannot say its clock (0) leaves the stamp as it is, and a stamp
+## that still lands more than PLAUSIBLE_MS from now is taken at its arrival.
+const PLAUSIBLE_MS := 60000
+var _cap_gap_ms: Variant = null
+var _first_ns: int = -1
+var _first_local_ms: int = 0
+
+
+func _measure_cap_gap() -> void:
+	var theirs: int = int(_call("cap_now_nanos", [], 0))
+	_cap_gap_ms = (theirs / 1_000_000 - local_now_ms()) if theirs > 0 else null
+
+
+## A camera stamp (ns on the plugin's clock) as this phone's local ms.
+func local_of_cap_ns(t_ns: int) -> int:
+	if t_ns == _first_ns and _first_ns >= 0:
+		return _first_local_ms
+	var ms: int = t_ns / 1_000_000 - (int(_cap_gap_ms) if _cap_gap_ms != null else 0)
+	if absi(ms - local_now_ms()) > PLAUSIBLE_MS:
+		return local_now_ms()
+	return ms
+
+
+## A camera stamp as the room's ms.
+func room_of_cap_ns(t_ns: int) -> int:
+	return room_of_local_ms(local_of_cap_ns(t_ns))
+
+
 ## The take's name, from the room instant, so every phone calls it the same.
 static func sid_for(room_ms: int) -> String:
 	return "take_%d" % room_ms
@@ -428,6 +459,7 @@ func _on_cap_ready() -> void:
 	_preparing = false
 	_armed = true
 	last_fault = ""
+	_measure_cap_gap()
 	_sig_once("cap_ready")
 
 
@@ -435,7 +467,12 @@ func _on_cap_ready() -> void:
 ## millisecond clock too, so two sidecars can be laid side by side.
 func _on_cap_started(path: String, t_first_ns: int) -> void:
 	_sig_once("cap_started")
-	shutter_opened.emit(path.get_file().get_basename(), t_first_ns, room_of_local_ms(int(t_first_ns / 1_000_000)))
+	_first_ns = -1
+	var local_ms: int = local_of_cap_ns(t_first_ns)
+	_first_ns = t_first_ns
+	_first_local_ms = local_ms
+	print(LOG_KEY, " cap_started local_ms=", local_ms, " room_ms=", room_of_local_ms(local_ms), " gap_ms=", _cap_gap_ms)
+	shutter_opened.emit(path.get_file().get_basename(), t_first_ns, room_of_local_ms(local_ms))
 
 
 func _on_cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int) -> void:
