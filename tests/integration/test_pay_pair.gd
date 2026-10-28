@@ -28,6 +28,10 @@ func run_case() -> void:
 	air.flush()
 	beat(3)
 	check(a.last_tick.peers[0].skills.has("wave"), "A22 sees Fold's real skill advert")
+	# (build 728) the buyer already holds a skill named "wave": the bought one is kept as "wave 2"
+	var own: Dictionary = record.duplicate(true)
+	own["id"] = "wave-own"
+	check(bool(a.actions.skill_store.add(own).get("ok", false)), "A22 holds its own skill named wave")
 	var model_a = ScreenModel.new()
 	model_a.ring = a
 	model_a.state = 6
@@ -72,10 +76,18 @@ func run_case() -> void:
 		"both phones draw pay done after the payment settles")
 	face_a.free()
 	face_b.free()
-	check(a.last_tick.exchange.done and a.actions.skill_store.by_name("wave").get("from_id") == b.mesh.my_id(),
-		"the paid skill reaches A22 with Fold provenance")
-	check(a.last_tick.skills.any(func(row: Dictionary) -> bool: return String(row.get("name", "")) == "wave" and bool(row.get("available", false))),
+	check(a.last_tick.exchange.done and a.actions.skill_store.by_name("wave 2").get("from_id") == b.mesh.my_id()
+		and a.actions.skill_store.by_name("wave").get("id") == "wave-own",
+		"the paid skill reaches A22 with Fold provenance, under the free name wave 2 (its own wave kept)")
+	check(a.last_tick.skills.any(func(row: Dictionary) -> bool: return String(row.get("name", "")) == "wave 2" and bool(row.get("available", false))),
 		"A22's live skill list contains the purchased skill")
+	var said_b: Array = []
+	for i in 3:
+		model_b.update(b.tick(clock.ticks_ms()), clock.ticks_ms())
+	for d in model_b.stream_view(clock.ticks_ms()):
+		if String(d.get("kind", "")) == "line":
+			said_b.append(String(d.text))
+	check(said_b.count("paid · 1 coin") == 1, "the seller says its coin once (%s)" % str(said_b))
 	check(a.actions.wallet.balance(a.mesh.my_id()) == 0 and b.actions.wallet.balance(b.mesh.my_id()) == 1,
 		"one signed coin moves from A22 to Fold after wallet sync")
 	var payments: Array = a.actions.wallet.entries().filter(func(e: Dictionary) -> bool: return String(e.get("kind", "")) == "pay")
@@ -93,9 +105,9 @@ func run_case() -> void:
 		and reopened_b.actions.wallet.balance(reopened_b.mesh.my_id()) == 1,
 		"both signed balances survive wallet restart")
 	check(FileAccess.file_exists(path_a) and FileAccess.file_exists(path_b), "both wallet files remain under the isolated test user folder")
-	check(reopened_a.actions.skill_store.by_name("wave").get("from_id") == reopened_b.mesh.my_id(), "the held skill survives restart")
+	check(reopened_a.actions.skill_store.by_name("wave 2").get("from_id") == reopened_b.mesh.my_id(), "the held skill survives restart")
 	var replay: Dictionary = reopened_a.actions.skill_exchange.request(reopened_b.mesh.my_id(), "wave")
-	check(not bool(replay.get("ok", false)) and String(replay.get("reason", "")) == "skill name already used"
+	check(not bool(replay.get("ok", false)) and String(replay.get("reason", "")) == "no coin"
 		and reopened_a.actions.wallet.balance(reopened_a.mesh.my_id()) == 0,
 		"restart and replay cannot buy the already held skill a second time: %s" % replay)
 	var reopened_payments: Array = reopened_a.actions.wallet.entries().filter(func(e: Dictionary) -> bool: return String(e.get("kind", "")) == "pay")

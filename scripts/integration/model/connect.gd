@@ -371,6 +371,16 @@ static func tick(m: Object, now_ms: int) -> bool:
 					m.say("%s's birth is missing. Hexy on their phone can ask for it." % said_name(peer_row(m, id), id, m), now_ms)
 			seen[id] = mark
 		m.set_meta("match_missing_said", seen)
+	# (gd6, build 728) the seller says its coin once per payment
+	var sold: Variant = m.tick.get("sold")
+	if sold is Array:
+		var said_sold: Dictionary = m.get_meta("sold_said", {})
+		for row: Variant in sold:
+			var pid: String = String((row as Dictionary).get("id", "")) if row is Dictionary else ""
+			if pid != "" and not said_sold.has(pid):
+				said_sold[pid] = true
+				m.say("paid · 1 coin", now_ms)
+		m.set_meta("sold_said", said_sold)
 	var said_addon: bool = addon_lines(m, now_ms)
 	var t: Dictionary = together(m)
 	var st: Dictionary = _state(m)

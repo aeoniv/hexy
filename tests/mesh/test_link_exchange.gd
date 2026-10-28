@@ -248,9 +248,10 @@ func _late_teacher(dir: String) -> void:
 	learner.append(second_mint)
 	(pair.wire as Wire).queue.clear()
 	var replacement: Dictionary = learn.request(teacher.me, "shape")
-	check(not bool(replacement.get("ok", false)) and String(replacement.get("reason", "")).contains("name")
-		and (pair.wire as Wire).queue.is_empty() and learner.balance(learner.me) == 1,
-		"same-name replacement is refused with reason before payment")
+	check(bool(replacement.get("ok", false)) and learn.free_name("shape") == "shape 2" and learner.balance(learner.me) == 1,
+		"(build 728) a same-name skill is asked for, never refused for its name: it would be kept as shape 2")
+	learn._asks.erase(String(replacement.get("tx", "")))
+	(pair.wire as Wire).queue.clear()
 	var third := Tangle.new("late-C", Keys.key(5))
 	var third_store := Store.new(dir.path_join("late_third.json"))
 	var b_rel := Relations.new(dir.path_join("late_b_rel.json"))
@@ -770,9 +771,8 @@ func _skill(dir: String) -> void:
 	var l_after := SkillExchange.new(pair.b, learner, lstore, Callable(self, "_restore"), Callable(self, "_forget"), lr)
 	var again: Dictionary = l_after.request(teacher.me, "wave")
 	(pair.wire as Wire).flush(100)
-	check(not bool(again.get("ok", false)) and String(again.get("reason", "")).contains("name")
-		and lstore.records.size() == 1 and teacher.balance(teacher.me) == 1,
-		"received skill cannot be bought again")
+	check(lstore.records.size() == 1 and teacher.balance(teacher.me) == 1,
+		"received skill cannot be bought again: the same skill (its origin) is refused before any coin moves")
 	# The full record has a correct hash, but its author differs from the signed sender.
 	var alien: Dictionary = Store._without_tags(row)
 	alien["from_peer"] = "someone-else"

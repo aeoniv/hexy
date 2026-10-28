@@ -3128,6 +3128,8 @@ func _close_exchanges() -> void:
 					sig.disconnect(callback)
 	if skill_exchange != null and skill_exchange.ended.is_connected(_exchange_ended):
 		skill_exchange.ended.disconnect(_exchange_ended)
+	if skill_exchange != null and skill_exchange.sold.is_connected(_exchange_sold):
+		skill_exchange.sold.disconnect(_exchange_sold)
 	wallet_exchange = null
 	skill_exchange = null
 
@@ -3218,6 +3220,7 @@ func _wire_exchanges() -> void:
 	skill_exchange = load(SkillExchangeScript_PATH).new(r.mesh, wallet, skill_store,
 		_restore_exchange, _forget_exchange, skill_relations, _exchange_compatible)
 	skill_exchange.ended.connect(_exchange_ended)
+	skill_exchange.sold.connect(_exchange_sold)
 	r.mesh.linked.connect(_history_linked)
 	r.mesh.history_heard.connect(_history_heard)
 
@@ -3415,6 +3418,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 		_mint_feed(receipt)
 	out["wallet"] = wallet_view()
 	out["exchange"] = exchange_view()
+	out["sold"] = _sold.duplicate(true)
 	if on:
 		_history_cards(out)
 
@@ -3498,6 +3502,15 @@ func _exchange_ended(peer: String, name: String, outcome: String) -> void:
 		_exchange.done = outcome != "staged, awaiting save"
 		_exchange.reason = null if outcome == "paid and received" else outcome
 	_rows_dirty = true
+
+## (gd6, build 728) the seller's coin, said once on its phone: the newest 8 sales.
+var _sold: Array = []
+func _exchange_sold(peer: String, name: String, payment: String) -> void:
+	_sold.append({"id": payment, "peer": peer, "name": name})
+	while _sold.size() > 8:
+		_sold.pop_front()
+	_rows_dirty = true
+
 
 func _wallet_settled(peer: String) -> void:
 	if skill_exchange != null:

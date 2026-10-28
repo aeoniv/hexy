@@ -262,6 +262,7 @@ func _initialize() -> void:
 	_test_late_frame()
 	_test_leave_and_fault()
 	_test_late_bind()
+	_test_stale_own_act()
 	# The old multi-shot clip cases exercised MP4 transfer, which shot no longer offers.
 	for ph: Dictionary in phones:
 		ph.hold.close()
@@ -697,6 +698,28 @@ func _test_late_bind() -> void:
 	late.bind_deps(func(_k: String) -> bool: return true, FakeClock.new(), func() -> int: return 50000)
 	late.arm()
 	check(late.shutter_at(40000) == "" and String(late.last_fault).begins_with("shutter_instant_passed"), "shutter_at refuses a passed instant with a reason (%s)" % late.last_fault)
+
+
+## (build 728: the first shot tap said "an earlier act holds the room") a stale act of
+## this phone's own ends by itself on a new tap, and the new act starts once it has.
+func _test_stale_own_act() -> void:
+	var t0: int = 400000
+	_step(t0)
+	var r: Dictionary = phones[0].hold.start("rhythm")
+	check(r.ok, "a starts a rhythm (%s)" % r.reason)
+	_step(t0 + 6000)
+	check(String(phones[0].hold.session.current(t0 + 6000).get("kind", "")) == "rhythm", "the rhythm runs")
+	var s: Dictionary = phones[0].hold.start("shot")
+	check(s.ok and s.reason == "", "the shot tap is taken, not refused (%s)" % s.reason)
+	for k in range(8):
+		_step(t0 + 6000 + 100 * (k + 1))
+	var cur: Dictionary = phones[0].hold.session.current(t0 + 6800)
+	check(String(cur.get("kind", "")) == "shot" and String(cur.get("by", "")) == _id(0) and not bool(phones[0].hold.session.lost(t0 + 6800).any(func(l: Dictionary) -> bool: return String(l.act) == String(cur.act))),
+		"the rhythm ended by itself and the shot started after it (%s)" % str(cur))
+	check(String(phones[1].hold.session.current(t0 + 6800).get("kind", "")) == "shot", "b reads the same shot")
+	phones[0].hold.stop()
+	for k in range(80):
+		_step(t0 + 7000 + k * 100)
 
 
 func check(ok: bool, label: String) -> void:
