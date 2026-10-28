@@ -393,27 +393,26 @@ static func tick(m: Object, now_ms: int) -> bool:
 			m.say("%s in %d" % [String(t.get("kind", "")), n], now_ms)
 	if bool(t.get("go", false)):
 		m.say("go", now_ms)
-	# The act's own lines (transfer failure, no lag, result): each id once, kept while the key holds it (the key's own cap drops old ones).
+	# The act's own lines (transfer failure, no lag, result): each id once. (gd6, build 726:
+	# every line said again ~10 s after a shot, when the act was forgotten and the key's
+	# by/kind went null) the ids carry their own act's key, so the memory is the ids
+	# themselves, never scoped by the act shown now; the newest 64 are kept.
 	var lines: Variant = t.get("lines")
 	if lines is Array:
-		var said: PackedStringArray = PackedStringArray()
-		for e: String in String(st.get("said_lines", "")).split("
-", false):
-			if e.begins_with(act_id + "|"):
-				said.append(e)  # only this act's ids are kept: the memory never grows past one act
-		if phase == "offered" or lines.is_empty():
-			said = PackedStringArray()  # an offer or an emptied key: a new act, said afresh
-		var kept: String = "
-".join(said)
-		if kept != String(st.get("said_lines", "")):
-			_put(m, "said_lines", kept)
+		var said: PackedStringArray = String(st.get("said_lines", "")).split("
+", false)
+		var grew: bool = false
 		for l: Variant in lines:
-			var key: String = act_id + "|" + String((l as Dictionary).get("id", "")) if l is Dictionary else ""
+			var key: String = String((l as Dictionary).get("id", "")) if l is Dictionary else ""
 			if key != "" and not said.has(key):
 				said.append(key)
-				_put(m, "said_lines", "
-".join(said))
+				grew = true
 				m.say(String((l as Dictionary).get("text", "")), now_ms)
+		if grew:
+			while said.size() > 64:
+				said.remove_at(0)
+			_put(m, "said_lines", "
+".join(said))
 	var results: Variant = t.get("results")
 	if phase == "ended" and results is Dictionary and not (results as Dictionary).is_empty() and String(st.get("said_result", "")) != act_id + str(results):
 		_put(m, "said_result", act_id + str(results))

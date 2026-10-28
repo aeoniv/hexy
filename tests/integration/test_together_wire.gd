@@ -447,13 +447,17 @@ func _test_rs1() -> void:
 	tk["together"]["lines"].append({"id": "l3", "text": "third line"})
 	m.update(tk, 40)
 	check((texts.call() as Array).count("third line") == 1 and (texts.call() as Array).count("first line") == 1, "rs1: a new line is said, the old not again")
-	# a second act with the same line id says it again
+	# (build 726: every line said twice ~10 s after a shot) the ids carry their own act's
+	# key, so an offer or a forgotten act never makes an old line new again
 	var tk3: Dictionary = tk.duplicate(true)
 	tk3["together"]["phase"] = "offered"
 	m.update(tk3, 50)
 	tk3["together"]["phase"] = "ended"
 	m.update(tk3, 60)
-	check((texts.call() as Array).count("first line") == 2, "rs1b: the same line id in a second act is said again")
+	tk3["together"]["kind"] = null
+	tk3["together"]["by"] = null
+	m.update(tk3, 70)
+	check((texts.call() as Array).count("first line") == 1, "rs1b: the same line id is said once, through an offer and a forgotten act")
 	# a join from 08's cell folds the chat's offer drop
 	var m2 = ScreenModel.new()
 	var r2 := FRing.new()
