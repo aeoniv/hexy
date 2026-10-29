@@ -136,10 +136,10 @@ func _fit(ph: Array, skills: int) -> void:
 		"%s: header with the live number, WHEN with Hexy's name %s" % [tag, str(words)])
 	check(not words.any(func(w): return String(w).ends_with("…")), "%s: no word on the card cut short %s" % [tag, str(words.filter(func(w): return String(w).ends_with("…")))])
 	var does: Array = card.hits.map(func(h): return String(h.action.do))
-	check(does.has("rule_name") and does.has("rule_try") and does.has("sense_close") and does.count("rule_then") == 6,
-		"%s: the handles: the name, Do it now, six actions, close %s" % [tag, str(does)])
-	check(card.hits.filter(func(h): return h.action.do == "rule_then").map(func(h): return h.action.key) == ["quiet", "rhythm", "shot", "song", "cast", "hi"],
-		"%s: the actions in the card's order" % tag)
+	check(does.has("rule_name") and does.has("rule_try") and does.has("sense_close") and does.count("rule_then") == 5,
+		"%s: the handles: the name, Do it now, the five shared acts, close %s" % [tag, str(does)])
+	check(card.hits.filter(func(h): return h.action.do == "rule_then").map(func(h): return h.action.key) == ["rhythm", "shot", "song", "hi", "pay"],
+		"%s: the actions in the card's order: shared acts only (owner GO 2026-10-29)" % tag)
 	var rows_drawn: int = card.hits.filter(func(h): return h.action.do == "rule_toggle").size()
 	check(rows_drawn >= 1 and rows_drawn <= skills, "%s: the rules that fit (%d of %d)" % [tag, rows_drawn, skills])
 	check(not does.has("sense_section") and not does.has("sense_pick") and not does.has("sense_name"), "%s: no SKILLS / NEW SKILL sections" % tag)
@@ -205,13 +205,13 @@ func _tries(ph: Array) -> void:
 	check(_words(card).has("3 THEN · pick what it does"), "three tries in: THEN marked as the next step %s" % str(_words(card)))
 	m.send("shake", 960)
 	check(m.sense_card_view().when == "shake" and not Sense.naming(m), "Name keeps the typed name: shake")
-	m.face_tap({"do": "rule_then", "key": "quiet"}, 1000)
+	m.face_tap({"do": "rule_then", "key": "rhythm"}, 1000)
 	for frame in range(300):
 		if not m.saving_now() or m.poll_save(1001 + frame):
 			break
 		await process_frame
 	var saves: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind"])
-	check(saves == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "quiet"}]],
+	check(saves == [["learn_record_save", {"name": "shake"}], ["skill_bind", {"name": "shake", "then": "rhythm"}]],
 		"a THEN picked: saved under the WHEN name and bound %s" % str(saves))
 	s.free()
 

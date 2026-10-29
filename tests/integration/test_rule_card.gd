@@ -155,14 +155,17 @@ func _test_card(ring: Object, m: Object) -> void:
 	check(v.dots == [true, true, true] and String(v.show.phase) == "full" and String(ring.tick(_t).learn.state) == "finished", "three tries in: the draft finished (%s)" % str(v.dots))
 	check(_proof("learn_save").is_empty() and _rec("cover").is_empty(), "no THEN yet: nothing saved (an action is required)")
 	check(String(v.when) == "cover", "WHEN: Hexy's name for a held light: cover (%s)" % String(v.when))
+	# (gd6, owner GO 2026-10-29) the card's THEN is a shared act only: quiet is not offered
 	m.face_tap({"do": "rule_then", "key": "quiet"}, _t)
+	check(_rec("cover").is_empty(), "THEN quiet: not a choice, nothing saved")
+	m.face_tap({"do": "rule_then", "key": "song"}, _t)
 	var rec: Dictionary = _rec("cover")
-	check(not rec.is_empty() and String((rec.get("trigger", {}) as Dictionary).get("then", "")) == "quiet" and rec.senses == ["light", "near"],
-		"THEN quiet: saved as cover, bound to quiet (%s)" % str(rec.get("trigger")))
-	check(_proof("rule_save cover sense=light action=quiet").size() == 1, "'rule_save cover sense=light action=quiet' %s" % str(_proof("rule_save")))
+	check(not rec.is_empty() and String((rec.get("trigger", {}) as Dictionary).get("then", "")) == "song" and rec.senses == ["light", "near"],
+		"THEN song: saved as cover, bound to song (%s)" % str(rec.get("trigger")))
+	check(_proof("rule_save cover sense=light action=song").size() == 1, "'rule_save cover sense=light action=song' %s" % str(_proof("rule_save")))
 	m.update(ring.tick(_t), _t)
 	v = m.sense_card_view()
-	check(v.rules.size() == 1 and String(v.rules[0].name) == "cover" and bool(v.rules[0].on) and String(v.rules[0].then_words) == "go quiet" and v.dots == [false, false, false],
+	check(v.rules.size() == 1 and String(v.rules[0].name) == "cover" and bool(v.rules[0].on) and String(v.rules[0].then_words) == "play song" and v.dots == [false, false, false],
 		"the rule listed on, the builder empty for the next (%s)" % str(v.rules))
 	# the Learn comb: senses only, each its number; near its own cell; the rule's arrows
 	var lc: Dictionary = m.face_view(4).comb.learn
@@ -185,8 +188,7 @@ func _test_card(ring: Object, m: Object) -> void:
 	_run(ring, 4.0, "open", m)
 	var watch: Array = _proof("watch light,near ")
 	check(not watch.is_empty() and String(watch[0]).contains(" near_cm=5.0 "), "the watch line carries the raw proximity: near_cm=5.0 %s" % str(watch))
-	_test_late_yes(ring, m)
-	_test_solo(ring, m)
+	_test_alone(ring, m)
 	# forget
 	m.face_tap({"do": "sense", "sense": "light"}, _t)
 	m.face_tap({"do": "rule_forget", "name": "cover"}, _t)
@@ -202,39 +204,19 @@ func _ask_chip(m: Object, label: String) -> String:
 	return ""
 
 
-func _test_late_yes(ring: Object, m: Object) -> void:
+## (gd6, owner GO 2026-10-29) no Hexy near: a rule is never asked and nothing runs alone.
+func _test_alone(ring: Object, m: Object) -> void:
 	_run(ring, 4.0, "open", m)
 	ProofScript.tail.clear()
 	_run(ring, 3.0, "covered", m)
-	var yes: String = _ask_chip(m, "yes")
-	check(yes != "", "covered: 'cover? → go quiet' asks [yes] [no] %s" % str(_proof("skill_")))
+	check(_ask_chip(m, "yes") == "" and _proof("skill_ask_alone cover action=song").size() >= 1, "covered with no Hexy near: not asked %s" % str(_proof("skill_")))
 	_run(ring, 2.5, "open", m)
-	check(_proof("state_exit cover").size() >= 1, "uncovered before the answer: the state is over")
-	var before: int = int((_rec("cover").get("trigger", {}) as Dictionary).get("yes", 0))
-	m.chip_pressed(yes, _t)
-	var after: int = int((_rec("cover").get("trigger", {}) as Dictionary).get("yes", 0))
-	var said: String = String(m.chat_line(_t)["text"])
-	check(after == before + 1 and _proof("skill_confirm_late cover action=quiet").size() == 1 and _proof("skill_fire cover").is_empty(),
-		"a late yes counts (%d -> %d), nothing fires %s" % [before, after, str(_proof("skill_"))])
-	check(said.ends_with("ok, next cover → go quiet") and not said.contains("stays loud"), "it says 'ok, next cover → go quiet' (%s)" % said)
-	_run(ring, 3.0, "open", m)
-
-
-func _test_solo(ring: Object, m: Object) -> void:
 	ProofScript.tail.clear()
-	var buzzed: Array = [0]
-	ring.together.buzz = func(_ms: int) -> bool:
-		buzzed[0] += 1
-		return true
-	check(Trigger.run(m, "rhythm", _t) and _proof("rhythm_start members=1 via=solo").size() == 1, "no Hexy near: rhythm runs solo %s" % str(_proof("rhythm")))
-	for i in range(30):
-		Clock.the().advance_ms(100)
-		ring.together.pulse_rhythm()
-	check(buzzed[0] >= 3 and ring.together.solo_kind() == "rhythm", "the solo beat buzzes (%d in 3 s)" % buzzed[0])
-	ProofScript.tail.clear()
+	check(not Trigger.run(m, "rhythm", _t) and _proof("rhythm_start").is_empty(), "no Hexy near: a rhythm does not run alone")
 	Trigger._handle(m, {"n": 9999, "ask": "ask-hi", "name": "cover", "then": "hi", "direct": false}, _t)
 	check(_proof("skill_ask_alone cover action=hi").size() == 1 and _proof("skill_ask cover").is_empty(), "hi with no Hexy near: not asked")
 	check(not Trigger.run(m, "hi", _t) and String(m.chat_line(_t)["text"]).ends_with("hi: no Hexy near"), "a hi run alone says 'no Hexy near'")
+	_run(ring, 3.0, "open", m)
 
 
 func _clean() -> void:

@@ -908,8 +908,9 @@ func _test_together() -> void:
 	check(_said(m0, 5200) == "Hexy · song: not built", "o8: the song's seam reason (%s)" % _said(m0, 5200))
 	# Linked, no room clock: the session's own reason.
 	var mc = _together({"together": {"phase": "idle"}, "together_seams": seams, "peers": ana})
-	check(String(_cell(mc, "together:Motion")["status"]) == "dim" and String(_cell(mc, "together:Motion")["line"]).ends_with(ActSessionScript.REASON_CLOCK),
-		"o8: no room clock: the rhythm dim with the session's reason")
+	# (gd6, build 724) the clock never dims a door: linked, the rhythm is lit, best effort
+	check(String(_cell(mc, "together:Motion")["status"]) != "dim",
+		"o8: no room clock: the rhythm still lit (acts start best effort)")
 	# Linked and the clock ready: the rhythm is lit and a touch starts it; the song stays dim.
 	var ms = _together({"together": {"phase": "idle"}, "together_seams": seams, "peers": ana, "room_time": clock})
 	check(_statuses(ms).slice(0, 3) == ["on", "dim", "dim"], "o8: the rhythm lit, song and shot dim (%s)" % str(_statuses(ms)))

@@ -12,7 +12,7 @@ extends SceneTree
 ##             again; the record a peer is sent carries no trigger; the proof line
 ##   watch     a wave: "skill_seen motion Wave score=.. confirmed=0", seen counted on
 ##             disk with the score; one recognition per cooldown (5 s)
-##   ask       the screen asks "Wave? → start rhythm" [yes] [no]; yes teaches the
+##   ask       the screen asks "Fold is near, start our rhythm?" [yes] [no]; yes teaches the
 ##             window as one more YES (the column's yes on disk grows), counts a
 ##             confirmation and runs the trigger; no teaches a NO; after 5 yes the
 ##             wave fires directly: a buzz, "Wave → rhythm", "skill_fire .. via=direct"
@@ -189,6 +189,9 @@ func _phone_tick(ring: Object) -> Dictionary:
 	var grants: Dictionary = (tk.get("grants", {}) as Dictionary).duplicate()
 	grants["body"] = true
 	tk["grants"] = grants
+	# (gd6, owner GO 2026-10-29) a skill asks only with a Hexy near: the Fold is near
+	if not (tk.get("peers") is Array) or (tk.peers as Array).is_empty():
+		tk["peers"] = [{"id": "fold-1", "name": "Fold", "linked": true, "direct": true}]
 	return tk
 
 
@@ -337,7 +340,7 @@ func _test_watch(ring: Object) -> void:
 
 func _yes_chip(m: Object) -> String:
 	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Wave? → start rhythm":
+		if String(b.text) == "Fold is near, start our rhythm?":
 			for c: Dictionary in b.chips:
 				if String(c.label) == "yes":
 					return String(c.id)
@@ -346,7 +349,7 @@ func _yes_chip(m: Object) -> String:
 
 func _chip(m: Object, label: String) -> String:
 	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Wave? → start rhythm":
+		if String(b.text) == "Fold is near, start our rhythm?":
 			for c: Dictionary in b.chips:
 				if String(c.label) == label:
 					return String(c.id)
@@ -365,7 +368,7 @@ func _test_ask(ring: Object) -> void:
 		ProofScript.tail.clear()
 		_wave(ring, m)
 		var id: String = _yes_chip(m)
-		check(id != "" and _chip(m, "no") != "", "wave %d: Hexy's line 'Wave? → start rhythm' with [yes] [no] (confirmed %d of 5)" % [k + 1, k])
+		check(id != "" and _chip(m, "no") != "", "wave %d: Hexy's line 'Fold is near, start our rhythm?' with [yes] [no] (confirmed %d of 5)" % [k + 1, k])
 		check(_proof("skill_ask ") == ["hexy proof: skill_ask Wave action=rhythm"], "wave %d: 'skill_ask Wave action=rhythm' %s" % [k + 1, str(_proof("skill_ask "))])
 		answered = String((ring.tick(_t).skill_seen as Array)[-1].ask)
 		m.chip_pressed(id, _t)
@@ -392,7 +395,7 @@ func _test_ask(ring: Object) -> void:
 	check(_proof("skill_ask ").is_empty() and direct.size() == 1 and String(direct[0]).begins_with("hexy proof: skill_fire Wave action=rhythm via=direct"),
 		"after 5 yes the wave fires directly %s" % str(direct))
 	# (gd5) then, no Hexy near, the rhythm runs solo: its own beat buzzes after the confirm
-	check(_buzzes.size() >= buzzed + 1 and _proof("rhythm_start members=1 via=solo").size() == 1, "a short buzz confirms, the rhythm runs solo (%s)" % str(_buzzes.slice(buzzed)))
+	check(_buzzes.size() >= buzzed + 1, "a short buzz confirms the fire (%s)" % str(_buzzes.slice(buzzed)))
 	check(_proof("skill_seen motion Wave").size() == 1 and String(_proof("skill_seen")[0]).ends_with("confirmed=5"), "skill_seen says confirmed=5")
 	check(_heard(m, "Wave → rhythm"), "Hexy says 'Wave → rhythm'")
 	check(_proof("teach_day ").is_empty(), "(gd6) the direct fire the same day counts no second day")
@@ -412,11 +415,11 @@ func _test_no(ring: Object) -> void:
 	_wave(ring, m)
 	var no_id: String = ""
 	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Wave? → play song":
+		if String(b.text) == "Fold is near, start our song?":
 			for c: Dictionary in b.chips:
 				if String(c.label) == "no":
 					no_id = String(c.id)
-	check(no_id != "", "asked: 'Wave? → play song' [yes] [no]")
+	check(no_id != "", "asked: 'Fold is near, start our song?' [yes] [no]")
 	m.chip_pressed(no_id, _t)
 	check(_proof("skill_answer ") == ["hexy proof: skill_answer Wave no"] and _proof("skill_fire ").is_empty(), "no: 'skill_answer Wave no', nothing fires %s" % str(_proof("skill_")))
 	var col: Dictionary = (_rec("Wave").columns as Array)[0]
@@ -577,6 +580,10 @@ func _test_teach(ring: Object) -> void:
 	check(done.ok and done.get("completed") is Dictionary, "the step is done: the practice completes (%s)" % String(done.reason))
 
 
+func ok_pay(m: Object) -> bool:
+	return int(m.state) == 6
+
+
 ## (tests only: a fake ring) Each trigger by the road its chat chip takes.
 func _test_routing() -> void:
 	var fr := FakeRing.new()
@@ -593,20 +600,19 @@ func _test_routing() -> void:
 		match then:
 			"rhythm", "shot", "song":
 				check(fr.calls.size() == 1 and fr.calls[0][0] == "act_start" and fr.calls[0][1] == {"kind": then}, "%s: act_start {kind: %s}, the chat chip's act (%s)" % [then, then, str(fr.calls)])
-			"cast":
-				check(ids == ["cast"], "cast: the cast act (%s)" % str(fr.calls))
+			"pay":
+				check(ok_pay(m), "pay: Share's pay door on the Hexy near")
 			"hi":
 				check(ids == ["together_chat", "together_chat"] and fr.calls[0][1] == {} and fr.calls[1][1] == {"text": "hi"}, "hi: the chat together opened, then 'hi' in it (%s)" % str(fr.calls))
-			"quiet":
-				check(ids == ["quiet_set"] and fr.calls[0][1].on == true, "(gd4) quiet: quiet_set {on} (%s)" % str(fr.calls))
-	check(Trigger.next("") == "rhythm" and Trigger.next("rhythm") == "shot" and Trigger.next("hi") == "quiet" and Trigger.next("quiet") == "", "the chip cycles none → rhythm → shot → song → cast → hi → quiet → none")
+	check(Trigger.next("") == "rhythm" and Trigger.next("rhythm") == "shot" and Trigger.next("hi") == "pay" and Trigger.next("pay") == "" and not Trigger.ORDER.has("quiet") and not Trigger.ORDER.has("cast"),
+		"(owner GO 2026-10-29) the chip cycles the shared acts only: none → rhythm → shot → song → hi → pay → none")
 	# (gd5, A22 build 690) not linked: the rhythm runs on this phone alone (act_start solo)
 	var m2 = ScreenModel.new()
 	m2.ring = fr
 	m2.update(_route_tick(false), 0)
 	fr.calls = []
 	var ok: bool = Trigger.run(m2, "rhythm", 0)
-	check(ok and fr.calls == [["act_start", {"kind": "rhythm", "args": {"solo": true}}]], "not linked: the rhythm runs solo (%s)" % str(fr.calls))
+	check(not ok and fr.calls.is_empty() and _heard(m2, "rhythm: no Hexy near"), "not linked: a rhythm is a shared act, nothing runs alone (%s)" % str(fr.calls))
 	fr.calls = []
 	check(not Trigger.run(m2, "shot", 0) and fr.calls.is_empty() and _heard(m2, "shot: no Hexy near"), "not linked: a shot needs a Hexy near, nothing runs")
 	# a direct recognition: buzz, the line, act_start
@@ -621,12 +627,12 @@ func _test_routing() -> void:
 	m.update(tk, 20_000)
 	var yes: String = ""
 	for b: Dictionary in m.chat_view(20_000).bubbles:
-		if String(b.text) == "Wave? → shot":
+		if String(b.text) == "Fold is near, start our shot?":
 			for c: Dictionary in b.chips:
 				if c.label == "yes":
 					yes = String(c.id)
-	check(yes != "", "asked: 'Wave? → shot' [yes] [no]")
-	check(String((m.chat_view(20_000).bubbles as Array)[-1].text) == "Wave? → shot", "the open question is the chat's newest line (the floating room keeps it whole)")
+	check(yes != "", "asked: 'Fold is near, start our shot?' [yes] [no]")
+	check(String((m.chat_view(20_000).bubbles as Array)[-1].text) == "Fold is near, start our shot?", "the open question is the chat's newest line (the floating room keeps it whole)")
 	m.chip_pressed(yes, 20_000)
 	check(fr.calls.size() == 2 and fr.calls[0] == ["skill_answer", {"ask": "ask-3", "yes": true}] and fr.calls[1] == ["act_start", {"kind": "shot"}],
 		"yes: skill_answer {ask, yes}, then the shot (%s)" % str(fr.calls))

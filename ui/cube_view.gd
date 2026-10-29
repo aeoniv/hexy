@@ -846,7 +846,7 @@ func tap(p: Vector2) -> void:
 			if not ca.is_empty():
 				_emit("face", ca)
 		else:
-			_emit("face", {"do": "sense_close"})
+			_emit("face", {"do": "sense_close", "outside": true})
 		return
 	var st: int = int(model.get("state"))
 	var s: int = seat_at(p)

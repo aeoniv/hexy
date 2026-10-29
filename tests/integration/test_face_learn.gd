@@ -290,10 +290,10 @@ func _test_typed_then() -> void:
 		m.face_tap({"do": "rule_try"}, 20 + k)
 		fb.end_try(true, 0.1, 9.0, "m/s2")
 		_feed(m, fb, 100 + k)
-	m.send("quiet", 200)
+	m.send("rhythm", 200)
 	var saves: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind", "prompt"])
-	check(saves == [["learn_record_save", {"name": "wave 2"}], ["skill_bind", {"name": "wave 2", "then": "quiet"}]],
-		"typed 'quiet' with the tries in: THEN quiet, saved as wave 2 and bound, not sent to Hexy %s" % str(saves))
+	check(saves == [["learn_record_save", {"name": "wave 2"}], ["skill_bind", {"name": "wave 2", "then": "rhythm"}]],
+		"typed 'rhythm' with the tries in: THEN rhythm, saved as wave 2 and bound, not sent to Hexy %s" % str(saves))
 
 
 func _test_guide_allow() -> void:
@@ -335,7 +335,7 @@ func _test_guide_screen() -> void:
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("learn rule_try") and handles.has("learn rule_name") and handles.has("learn rule_then_quiet") and not handles.has("learn sense_mic"),
+	check(handles.has("learn rule_try") and handles.has("learn rule_name") and handles.has("learn rule_then_rhythm") and not handles.has("learn sense_mic"),
 		"screen card: the card's handles, the cells under it none %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
 	m.face_tap({"do": "rule_try"}, 1250)
 	_feed(m, fb, 1300)

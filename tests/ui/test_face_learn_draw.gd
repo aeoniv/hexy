@@ -149,7 +149,7 @@ func cycle(f: Control, unit: float, width: int) -> void:
 	var lit: bool = f.items.any(func(it): return it.type == "line" and it.width == Style.STRUT * unit and it.color == Color(Style.BRIGHT, 1.0))
 	check(lit, "04 the rule's edge lit on the motion cell")
 	var cover: Dictionary = {"id": "s-2", "name": "cover", "steps": 1, "senses": ["light", "near"], "available": true, "examples": 3, "input": "light",
-		"then": "quiet", "on": true, "watch": ""}
+		"then": "song", "on": true, "watch": ""}
 	m.update(_tick(fb, [wave, cover]), 9200)
 	f.show_view(m.face_view(4), unit)
 	check(_arrows(f).size() == 3 and _heads(f).size() == 3, "04 a light rule: centre -> light, centre -> near (+ wave) = 3 (%d)" % _arrows(f).size())

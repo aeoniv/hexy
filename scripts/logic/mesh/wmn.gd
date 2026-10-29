@@ -742,6 +742,7 @@ func peers() -> Array:
 			# One of 8 wedges the way ITS phone points, or -1 unsaid.
 			"wedge": int(hello.get("wedge", -1)),
 			"skills": (hello.get("skills", []) as Array).duplicate(),
+			"social": (hello.get("social", []) as Array).duplicate(),
 			# radians: the Body's heading when one arrived, else the bio
 			# pulse's, else null when neither has ever been heard.
 			"heading_rad": bm.get("heading_rad", headings.get(who, null)),
@@ -1117,6 +1118,13 @@ func set_own_skills(names: Array) -> void:
 	_own_skills = _clean_skills(names)
 
 
+## (gd6, owner GO 2026-10-29) what this Hexy's social skills say of themselves to the
+## Hexys near ("then|hand|lat,lon", social_skill.gd advert): never their WHO.
+var _own_social: Array = []
+func set_own_social(adverts: Array) -> void:
+	_own_social = _clean_skills(adverts)
+
+
 func own_wedge() -> int:
 	return _own_wedge
 
@@ -1130,7 +1138,7 @@ func own_skills() -> Array:
 ## else goes on the wire with a figure; a birth figure has no key here.
 static func _hello_keys() -> PackedStringArray:
 	return PackedStringArray(["moving", "body", "body_moving", "throws", "when", "who",
-		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt", "hd", "ha"])
+		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt", "hd", "ha", "ss"])
 
 
 func _put_hello(payload: Dictionary) -> void:
@@ -1143,6 +1151,8 @@ func _put_hello(payload: Dictionary) -> void:
 		payload["ha"] = _own_facing.accuracy_level
 	if not _own_skills.is_empty():
 		payload["sk"] = _own_skills.duplicate()
+	if not _own_social.is_empty():
+		payload["ss"] = _own_social.duplicate()
 	if not _own_met.is_empty():
 		payload["mt"] = _own_met.duplicate()
 
@@ -1158,7 +1168,8 @@ static func hello_of(payload: Dictionary) -> Dictionary:
 				mt.append(String(i).left(8))
 	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge, "met": mt,
 		"facing": facing_of(payload.get("hd"), payload.get("ha")),
-		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else [])}
+		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else []),
+		"social": _clean_skills(payload.get("ss", []) if payload.get("ss") is Array else [])}
 
 
 static func _clean_skills(raw: Array) -> Array:
@@ -1198,6 +1209,7 @@ func hexys() -> Array:
 			"facing": _own_facing.duplicate() if me else (hello.get("facing", {}) if now - int(hello.get("figure_at_ms", -5001)) <= 5000 else {}),
 			"last_seen_ms": now if me else hello.get("figure_at_ms"),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
+			"social": (_own_social if me else (hello.get("social", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,
 			"met_me": (not me) and (hello.get("met", []) as Array).has(fabric.fabric_id.left(8)),
 			"via": String((g["via"] as Dictionary).get(id, "")),
