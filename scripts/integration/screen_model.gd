@@ -1020,8 +1020,10 @@ func say_reflect(text: String, now_ms: int) -> void:
 	say(text, now_ms, false, true)
 
 
-func say(text: String, now_ms: int, sticky: bool = false, reflect: bool = false) -> void:
-	var said: String = plain(text.trim_prefix("Hexy · "))
+func say(text: String, now_ms: int, sticky: bool = false, reflect: bool = false, names: bool = false) -> void:
+	# (gd6, build 738) `names`: the line names a Hexy the person picked ("hexy-65d8 → song · L1"):
+	# its minted name is the reading, kept
+	var said: String = text.strip_edges().trim_prefix("Hexy · ") if names else plain(text.trim_prefix("Hexy · "))
 	if said != "" and _bare_code(said):
 		logged.append(text)  # (lv1, g553) a bare code ("Q6") is never chat text
 		return
@@ -1282,10 +1284,10 @@ func _say_ask(now_ms: int) -> void:
 	var ask: String = String(_dict("ask").get("text", "")).strip_edges()
 	if ask == "" or ask == _asked or Trigger.quiet_on(self):
 		return  # (gd4) quiet: the ask waits until Hexy is loud again
-	var greeted_with: bool = not _greeting.is_empty() and String(_greeting.get("text", "")).contains(ask)
 	_asked = ask
-	if not greeted_with:
-		say(ask, now_ms)
+	# (gd6, build 738: "reward is lowest: practise a skill, or learn a new one" in the chat, no
+	# handle) the lowest line is drawn on its dial; its words go to the log only
+	log_line(ask)
 
 
 ## (ch2) Every act a person can call from the chat now, by the same condition

@@ -10,6 +10,10 @@ const SNAKE: String = r"\b[A-Za-z]+(?:_[A-Za-z0-9]+)+\b"
 const MARKUP: String = r"[\[\]{}<>|\\`*#@=~^]"
 const ABOUT_PROMPT: String = r"(?i)\b(the system|system prompt|the prompt|prompt|instructions?|clarification|as an ai|language model|end with one key|one short sentence|plain ascii|the given|parameters?|represented (?:by|as)|a reference to|(?:do not|don't|doesn't|cannot|can't) (?:have|feel|experience) (?:a |any )?(?:feelings?|emotions?)|i cannot feel|i can't feel|but i (?:don't|do not) have|you are hexy)\b"
 
+## (gd6, build 738: "I am feeling something... but I don't know exactly what it is.") a line
+## that says nothing it read is no line.
+const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feeling something|something,? but i)\b"
+
 ## (g547) Bare numbers where names belong: "a Hexy near: 0 and 0", a line that is only digits.
 const BARE_NUMBERS: String = r"(?i)\b\d+\s*(?:and|&|,|/)\s*\d+\b|^[\s\d.,:;-]+$|\bnear:\s*\d|\bname:\s*\d"
 
@@ -50,7 +54,7 @@ static func well_formed(text: String) -> bool:
 		if not (_letters.search(bare) != null and bare.length() >= 4) and not ONE_WORD_OK.has(bare.to_lower()):
 			return false
 	if _rx.is_empty():
-		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT, BARE_NUMBERS]:
+		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT, BARE_NUMBERS, VAGUE]:
 			_rx.append(RegEx.create_from_string(pat))
 	for rx: RegEx in _rx:
 		if rx.search(t) != null:

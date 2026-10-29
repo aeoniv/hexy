@@ -49,6 +49,9 @@ const LEAKS: Array = [
 	"Use the given value.",
 	"Two parameters changed.",
 	"I am feeling something...",
+	# (gd6, build 738) a line that says nothing it read
+	"I feel like I'm feeling something... maybe a little nervous or something... but I can't really tell exactly what.",
+	"I am feeling something... but I don't know exactly what it is.",
 	"I am feeling...",
 	"I am feeling something…",
 	"I am feeling",
@@ -57,7 +60,6 @@ const LEAKS: Array = [
 	"   ",
 ]
 const GOOD: Array = [
-	"I feel like I'm feeling something... maybe a little nervous or something... but I can't really tell exactly what.",
 	"The moon is up and I am calm.",
 	"I feel a little hungry. Maybe we can walk?",
 	"Quiet room, steady light.",

@@ -3587,9 +3587,24 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var shown: Array = who.get("names", []) if who.get("names") is Array else []
 	if name == "":
 		name = "%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", String(args.get("then", ""))]
-	if _social_by(name) >= 0:
-		return {"ok": false, "reason": "a skill named %s is already on" % name}
 	var now: int = _now_ms if _now_ms >= 0 else Clock.now_ms()
+	var held: int = _social_by(name)
+	if held >= 0:
+		# (gd6, build 738: "a skill named ... is already on" in the chat) a repeat save updates
+		# the skill quietly: its THEN, WHERE, WHEN, hand; its level and its yes stay
+		var s0: Dictionary = _social[held]
+		var made: Dictionary = SocialScript.make(name, who, String(args.get("then", "")), here,
+			_social_minute() if bool(args.get("when", false)) else -1, String(args.get("hand", "")), now, _social_day())
+		if made.has("why"):
+			return {"ok": false, "reason": String(made.why)}
+		for k: String in ["who", "then", "hand", "where", "when"]:
+			s0[k] = made[k]
+		_social[held] = s0
+		_social_write()
+		_social_asked[name] = true  # the WHO near now is not an arrival
+		ProofScript.raw("skill_update %s then=%s level=%d" % [name, String(s0.then), int(s0.level)])
+		_social_publish()
+		return {"ok": true, "reason": "", "name": name, "level": int(s0.level)}
 	var s: Dictionary = SocialScript.make(name, who, String(args.get("then", "")), here,
 		_social_minute() if bool(args.get("when", false)) else -1, String(args.get("hand", "")), now, _social_day())
 	if s.has("why"):
@@ -3598,6 +3613,9 @@ func _social_save(args: Dictionary) -> Dictionary:
 	if not _social_write():
 		_social.pop_back()
 		return {"ok": false, "reason": "this phone could not save the skill"}
+	# (gd6, build 738: asked 3 s after the save, the Fold already near) a WHO near at save
+	# time is no arrival: it asks once it has left and come back
+	_social_asked[name] = true
 	var ids: Array = (who.get("ids", []) as Array) if who.get("ids") is Array else []
 	ProofScript.raw("skill_save who=%s:%s where=%s when=%s then=%s level=1" % [String(who.get("kind", "")),
 		",".join(ids.map(func(i: Variant) -> String: return String(i).left(8))),
@@ -3609,7 +3627,7 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var hand_rec: Dictionary = skill_store.by_name(String(s.get("hand", ""))) if String(s.get("hand", "")) != "" else {}
 	if not hand_rec.is_empty():
 		skill_store.update(String(hand_rec.id), {"social_then": String(s.then)})
-	return {"ok": true, "reason": "", "name": name}
+	return {"ok": true, "reason": "", "name": name, "level": 1}
 
 
 ## (F) A bought record that carries a social THEN becomes a social skill here, its WHO any
