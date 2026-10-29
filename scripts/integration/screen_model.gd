@@ -744,7 +744,9 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		if c is Dictionary and bool((c as Dictionary).get("ok", false)):
 			var cd: Dictionary = c
 			# (bg2) a committed act is the journal's record, not a bubble: the log road.
-			log_line("%s → %s: %s" % [String(cd.get("act", "act")), String(cd.get("need", "")), String(cd.get("reason", ""))])
+			# (gd6, build 730: "act → : committed, nothing fed" read as a chat line) a proof
+			# line, not the chat's log road
+			print("hexy proof: sensed act=%s need=%s why=%s" % [String(cd.get("act", "-")), String(cd.get("need", "-")), String(cd.get("reason", ""))])
 	Frame.note_tick(self, now_ms)
 	# A face model with a static tick(m, now) goes on while another face is
 	# shown (03's practice): each is called once per tick, in state order.

@@ -38,6 +38,17 @@ func _observe_clock() -> void:
 	var before: int = clock.ticks_us()
 	var wall: int = clock.wall_ms()
 	var after: int = clock.ticks_us()
+	observe_read(before, wall, after)
+
+
+## (gd6, build 730: rhythm "the two phones agree within 3446 ms" while the measured gap
+## was 5-25 ms) a wall read the thread was preempted across (a bracket wider than
+## READ_SPAN_MAX_US) says nothing about the clock: it is dropped, so one stall can no
+## longer widen every bound after it for good (the width is a max since reset).
+const READ_SPAN_MAX_US := 5000
+func observe_read(before: int, wall: int, after: int) -> void:
+	if after - before > READ_SPAN_MAX_US:
+		return
 	var low: int = wall * 1000 - after
 	var high: int = (wall + 1) * 1000 - before
 	if _clock_seen and (before < _clock_ticks or low > _clock_gap_high or high < _clock_gap_low):

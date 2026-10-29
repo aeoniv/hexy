@@ -3,6 +3,7 @@ extends "res://tests/integration/test_wiring_wallet.gd"
 ## and cannot be replayed into a second coin or skill.
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const FaceShare = preload("res://ui/faces/face_share.gd")
+const SkillExchange = preload("res://scripts/logic/mesh/skill_exchange.gd")
 
 func run_case() -> void:
 	var spec: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://phone_proofs/pay.json"))
@@ -88,6 +89,20 @@ func run_case() -> void:
 		if String(d.get("kind", "")) == "line":
 			said_b.append(String(d.text))
 	check(said_b.count("paid · 1 coin") == 1, "the seller says its coin once (%s)" % str(said_b))
+	# (build 730: the buyer's ask ended in silence) buying the very skill it already holds:
+	# refused out loud before any coin moves, never a silent wait
+	var outcomes: Array = []
+	var grab := func(_p: String, _n: String, outcome: String) -> void: outcomes.append(outcome)
+	a.actions.skill_exchange.ended.connect(grab)
+	var again_bytes: PackedByteArray = b.actions.skill_exchange._record_bytes("wave")
+	a.actions.skill_exchange._finish(b.mesh.my_id(), "re".repeat(32), {"peer": b.mesh.my_id(), "name": "wave",
+		"bytes": again_bytes.size(), "hash": SkillExchange._hash(again_bytes), "parts": [again_bytes]})
+	air.flush()
+	beat(2)
+	a.actions.skill_exchange.ended.disconnect(grab)
+	check(outcomes == [SkillExchange.WHY_HELD] and a.actions.wallet.balance(a.mesh.my_id()) == 0
+		and a.actions.skill_store.by_name("wave 3").is_empty(),
+		"the same skill again: refused with its reason, said, no coin moves, nothing kept (%s)" % str(outcomes))
 	check(a.actions.wallet.balance(a.mesh.my_id()) == 0 and b.actions.wallet.balance(b.mesh.my_id()) == 1,
 		"one signed coin moves from A22 to Fold after wallet sync")
 	var payments: Array = a.actions.wallet.entries().filter(func(e: Dictionary) -> bool: return String(e.get("kind", "")) == "pay")

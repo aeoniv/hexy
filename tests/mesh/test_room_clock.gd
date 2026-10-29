@@ -622,6 +622,10 @@ func _observer_controls() -> void:
 		"fractional wall truncation and 2.5 ms read brackets preserve fresh rounds")
 	check(not reading.is_empty() and reading.error_bound_ms == 18.0,
 		"2.5 ms read span reserves 7 ms hidden change above the 11 ms round bound")
+	# (build 730) a wall read stalled 2.1 s across is dropped: the bound stays the measured one
+	c.observe_read(clock.ticks_us(), clock.wall_ms(), clock.ticks_us() + 2135000)
+	check(c.offset("b", clock.ticks_ms()).get("error_bound_ms") == 18.0,
+		"a stalled wall read (2.1 s bracket) does not widen the bound to ~4270 ms")
 	clock._fake_ticks_us += 10000
 	check(c.offset("b", clock.ticks_ms()).is_empty(),
 		"10 ms discontinuity beyond measured read jitter discards mapping")
