@@ -384,6 +384,8 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 	rec["from_id"] = peer
 	rec["origin_id"] = original_id
 	rec["from"] = peer
+	# (gd6, build 732) the seller's own name for it: the picker knows what is already held from it
+	rec["from_name"] = String(a.name)
 	var columns: Array = rec.columns
 	for i in columns.size():
 		var column: Dictionary = (columns[i] as Dictionary).duplicate(true)

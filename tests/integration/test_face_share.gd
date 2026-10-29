@@ -17,6 +17,7 @@ const ScreenScript = preload("res://ui/screen.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
 const FaceScript = preload("res://ui/faces/face_share.gd")
+const Sense = preload("res://scripts/integration/model/sense.gd")
 const SIZE: Vector2 = Vector2(400, 890)
 
 var failed: bool = false
@@ -44,7 +45,42 @@ func _initialize() -> void:
 	_test_sending()
 	_test_transfers()
 	_test_exchange()
+	_test_pay_new_only()
+	_test_learn_autosave()
 	quit(1 if failed else 0)
+
+
+## (build 732) the pay picker lists only what this phone does not hold from that Hexy.
+func _test_pay_new_only() -> void:
+	var held: Array = [{"name": "Motion 1 2", "from_id": "p1", "from_name": "Motion 1"}, {"name": "wave", "from_id": "p1"}, {"name": "tilt", "from_id": ""}]
+	var m = _model(_fixture({"peers": [_peer("p1", 0, 1, {"skills": ["Motion 1", "wave", "tilt"]})], "records": held}))
+	m.face_tap({"do": "to", "id": "p1", "name": "hexy-p1", "linked": true}, 10)
+	var v: Dictionary = m.face_view(6)
+	check(v.pay_skills == ["tilt"] and not bool(v.pay_nothing_new), "the picker hides Motion 1 and wave (bought from p1), keeps tilt (own skill of that name) (%s)" % str(v.pay_skills))
+	var m2 = _model(_fixture({"peers": [_peer("p1", 0, 1, {"skills": ["Motion 1", "wave"]})], "records": held}))
+	m2.face_tap({"do": "to", "id": "p1", "name": "hexy-p1", "linked": true}, 10)
+	var v2: Dictionary = m2.face_view(6)
+	var pay: Array = (v2.activity_doors as Array).filter(func(d: Dictionary) -> bool: return String(d.name) == "pay")
+	check(bool(v2.pay_nothing_new) and pay.size() == 1 and String(pay[0].why) == "nothing new to buy", "nothing new: the pay door is dim, saying why (%s)" % str(pay))
+
+
+## (build 732) three tries in and the card closed: the skill is saved, not dropped.
+func _test_learn_autosave() -> void:
+	var rec := Rec.new()
+	var m = _model(_fixture({"learn": {"state": "finished", "auto": true, "explicit": true, "input": "motion", "needed": 3,
+		"tries": [{"n": 1, "ok": true}, {"n": 2, "ok": true}, {"n": 3, "ok": true}]}}), rec)
+	m.set_meta("sense_card", {"face": 4, "input": "motion"})
+	Sense.close(m, 20)
+	var saves: Array = rec.calls.filter(func(c: Array) -> bool: return String(c[0]) == "learn_record_save")
+	check(saves.size() == 1 and String(saves[0][1].get("name", "")) != "", "closing with the tries in saves the skill under its name (%s)" % str(rec.calls))
+	var rec2 := Rec.new()
+	var m2 = _model(_fixture({"learn": {"state": "recording", "auto": true, "explicit": true, "input": "motion", "needed": 3,
+		"tries": [{"n": 1, "ok": true}, {"n": 2, "ok": false, "why": "too small"}]}}), rec2)
+	m2.set_meta("sense_card", {"face": 4, "input": "motion"})
+	m2.set_meta("sense_catching", true)
+	Sense.close(m2, 30)
+	check(rec2.calls.any(func(c: Array) -> bool: return String(c[0]) == "learn_record_discard") and _said(m2, 31).contains("Not saved: 1 of 3 tries caught"),
+		"closing before the tries are in says why nothing was saved (%s)" % _said(m2, 31))
 
 
 func _screen(m: Object, sz: Vector2) -> Control:
