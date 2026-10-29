@@ -35,11 +35,16 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 const HI: String = "hi"
 const QUIET: String = "quiet"
-## The order the card's chip cycles through (none after the last).
-const ORDER: Array[String] = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, Spine.ACT_CAST, HI, QUIET]
+## The order the card's chip cycles through (none after the last). (gd6, owner GO
+## 2026-10-29) shared acts only: quiet and the solo oracle are no THEN any more.
+const ORDER: Array[String] = [Spine.DOOR_RHYTHM, Spine.DOOR_SHOT, Spine.DOOR_SONG, HI, Spine.DOOR_PAY]
 ## The ask's words: "Wave? → start rhythm".
 const ASK_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "start rhythm", Spine.DOOR_SHOT: "shot", Spine.DOOR_SONG: "play song",
-	Spine.ACT_CAST: "cast oracle", HI: "say hi", QUIET: "go quiet"}
+	Spine.ACT_CAST: "cast oracle", HI: "say hi", QUIET: "go quiet", Spine.DOOR_PAY: "trade a skill"}
+## A rule kept from before whose THEN is not a shared act: kept, never fired.
+const NEEDS_SHARED: String = "needs a shared act"
+## The act's word in "<name> is near, start our <act>?".
+const OUR: Dictionary = {Spine.DOOR_PAY: "trade"}
 ## (gd4) The quiet line and its chip.
 const QUIET_LINE: String = "Hexy is quiet"
 const LOUD: String = "loud"
@@ -56,7 +61,17 @@ const BUZZ_MS: int = 60
 ## with a form on this phone alone: with no Hexy near they run solo (together.gd solo).
 const SOLO: PackedStringArray = [Spine.DOOR_RHYTHM, Spine.DOOR_SONG]
 ## The actions that need another phone: with no Hexy near they are not asked nor fired.
-const NEEDS_PEER: PackedStringArray = [HI, Spine.DOOR_SHOT]
+## (gd6, owner GO 2026-10-29) every THEN is a shared act: all of them.
+const NEEDS_PEER: PackedStringArray = [HI, Spine.DOOR_SHOT, Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_PAY]
+
+
+## The names of the Hexys linked directly near now.
+static func near_names(m: Object) -> Array:
+	var out: Array = []
+	for p in m._list("peers"):
+		if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
+			out.append(String(p.get("name", String(p.get("id", "")).left(8))))
+	return out
 
 
 ## (gd5) A Hexy linked directly near now.
@@ -104,6 +119,7 @@ static func step(m: Object, now_ms: int) -> void:
 			undos.erase(id)
 			_close_drop(m, String(id))
 	m.set_meta("trigger_undos", undos)
+	_social_step(m, now_ms)
 	var seen: Array = m._list("skill_seen")
 	var last: int = int(m.get_meta("trigger_n", -1))
 	var top: int = last
@@ -123,6 +139,11 @@ static func _handle(m: Object, e: Dictionary, now_ms: int) -> void:
 	var why: String = guard(m)
 	if why != "":
 		m.log_line("%s seen · not acted on: %s" % [String(e.get("name", "")), why])
+		return
+	if not ORDER.has(String(e.get("then", ""))):
+		# (gd6, owner GO 2026-10-29) kept from before with a solo THEN: never fired
+		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
+		ProofScript.raw("skill_needs_shared %s action=%s" % [String(e.get("name", "")), String(e.get("then", ""))])
 		return
 	if NEEDS_PEER.has(String(e.get("then", ""))) and not peer_near(m):
 		# (gd5) an action that needs another phone, none near: not asked, not fired, not counted
@@ -169,16 +190,19 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 		_close_drop(m, String(id))
 	asks = {}
 	var serial: int = int(m._drop_serial)
-	m._append_drop({"kind": "line", "text": "%s? → %s" % [String(e.get("name", "")), String(ASK_WORDS.get(then, then))], "buttons": [YES, NO]}, now_ms)
+	var names: Array = e.get("names", near_names(m)) if e.get("names") is Array else near_names(m)
+	m._append_drop({"kind": "line", "text": "%s is near, start our %s?" % [", ".join(names), String(OUR.get(then, then))], "buttons": [YES, NO]}, now_ms)
 	if int(m._drop_serial) == serial:
 		# not shown: not counted, no cooldown (check D6)
 		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
 		ProofScript.raw("skill_ask_dropped %s" % String(e.get("name", "")))
 		return
 	var id: String = "said:%d" % int(m._drop_serial)
-	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "id": String(e.get("id", ""))}
+	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "id": String(e.get("id", "")),
+		"social": bool(e.get("social", false)), "hi": bool(e.get("hi", false))}
 	m.set_meta("trigger_asks", asks)
-	ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
+	if not bool(e.get("social", false)):
+		ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
 
 
 ## Whether `id` is an open ask's line, or a direct fire's line with its [undo].
@@ -205,6 +229,14 @@ static func answer(m: Object, id: String, label: String, now_ms: int) -> Diction
 	asks.erase(id)
 	m.set_meta("trigger_asks", asks)
 	_close_drop(m, id)
+	if bool(a.get("hi", false)):
+		# a stranger's match: a yes is the hi act
+		return {"ok": run(m, HI, now_ms) if label == YES else true}
+	if bool(a.get("social", false)):
+		var rs: Dictionary = m.act(Spine.ACT_SOCIAL_ANSWER, {"name": String(a.name), "yes": label == YES})
+		if label == YES and bool(rs.get("ok", false)):
+			fire(m, a, "yes", now_ms)
+		return rs
 	var r: Dictionary = m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(a.ask), "yes": label == YES})
 	if not bool(r.get("ok", false)):
 		m.say(String(r.get("reason", "")), now_ms)
@@ -256,12 +288,7 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 ## One trigger by the road its chip takes; false (and its why said) when it cannot now.
 ## (gd4) quiet: on by the skill `by` (via yes / direct), off when Hexy is quiet already.
 static func run(m: Object, then: String, now_ms: int, by: String = "", via: String = "") -> bool:
-	# (gd5) no Hexy near: rhythm and song run on this phone alone
-	if SOLO.has(then) and not peer_near(m):
-		var solo: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": then, "args": {"solo": true}})
-		if not bool(solo.get("ok", false)):
-			m.say(String(solo.get("reason", "")), now_ms)
-		return bool(solo.get("ok", false))
+	# (gd6, owner GO 2026-10-29) a skill's THEN is a shared act: never on this phone alone
 	if NEEDS_PEER.has(then) and not peer_near(m):
 		m.say("%s: no Hexy near" % then, now_ms)
 		return false
@@ -286,6 +313,15 @@ static func run(m: Object, then: String, now_ms: int, by: String = "", via: Stri
 		if not bool(said.ok):
 			m.say(String(said.reason), now_ms)
 		return bool(said.ok)
+	if then == Spine.DOOR_PAY:
+		# pay: Share's pay door on the Hexy near (the picker of what it sells)
+		for p in m._list("peers"):
+			if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
+				m.go(6, now_ms)
+				m.face_tap({"do": "to", "id": String(p.get("id", "")), "name": String(p.get("name", "")), "linked": true}, now_ms)
+				m.face_tap({"do": "activity_door", "act": Spine.DOOR_PAY}, now_ms)
+				return true
+		return false
 	var key: String = Spine.ACT_CAST if then == Spine.ACT_CAST else "%s:%s" % [Spine.ACT_ACT_START, then]
 	for c: Dictionary in m.chips_now():
 		if String(c.key) == key:
@@ -304,6 +340,44 @@ static func run(m: Object, then: String, now_ms: int, by: String = "", via: Stri
 			return false
 	m.say("%s: not now" % then, now_ms)
 	return false
+
+
+## (gd6, owner GO 2026-10-29) the social skills' asks and the strangers' matches from the
+## tick, each said once (its n): "<names> is near, start our <act>?" / "<name> also <does
+## X>, say hi?", both [yes] [no]; never with no Hexy near.
+static func _social_step(m: Object, now_ms: int) -> void:
+	for key: String in ["social_asks", "social_matches"]:
+		var rows: Array = m._list(key)
+		var meta: String = "trigger_" + key
+		var top: int = -1
+		for e in rows:
+			if e is Dictionary:
+				top = maxi(top, int((e as Dictionary).get("n", 0)))
+		if not m.has_meta(meta):
+			m.set_meta(meta, maxi(0, top))
+			continue
+		var last: int = int(m.get_meta(meta, 0))
+		for e in rows:
+			if not (e is Dictionary) or int((e as Dictionary).get("n", 0)) <= last:
+				continue
+			var d: Dictionary = e
+			if not peer_near(m) or guard(m) != "":
+				continue
+			if key == "social_asks":
+				ask(m, {"name": String(d.name), "then": String(d.then), "names": d.get("names", []), "social": true}, now_ms)
+			else:
+				_ask_hi(m, d, now_ms)
+		m.set_meta(meta, maxi(last, top))
+
+
+static func _ask_hi(m: Object, d: Dictionary, now_ms: int) -> void:
+	var asks: Dictionary = m.get_meta("trigger_asks", {})
+	var serial: int = int(m._drop_serial)
+	m._append_drop({"kind": "line", "text": String(d.get("text", "")), "buttons": [YES, NO]}, now_ms)
+	if int(m._drop_serial) == serial:
+		return
+	asks["said:%d" % int(m._drop_serial)] = {"ask": "", "name": String(d.get("name", "")), "then": HI, "id": "", "hi": true}
+	m.set_meta("trigger_asks", asks)
 
 
 ## (gd4) Whether Hexy is quiet now (the tick's quiet, actions.gd quiet_view).

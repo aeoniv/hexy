@@ -326,62 +326,37 @@ func _master_muted() -> bool:
 
 
 func _test_quiet(ring: Object) -> void:
+	# (gd6, owner GO 2026-10-29) quiet is no THEN any more: a rule kept with it is kept on
+	# disk and never fired ("needs a shared act"); its recognitions still count its yes
 	var a = ring.actions
-	check(ring.act("skill_bind", {"name": "Covered", "then": "quiet"}).ok, "Covered -> quiet (the then-action list has quiet)")
+	check(ring.act("skill_bind", {"name": "Covered", "then": "quiet"}).ok, "Covered -> quiet: the old rule is kept (the record)")
 	var m = ScreenModel.new()
 	m.ring = ring
 	m.update(ring.tick(_t), _t)
 	for k in range(5):
 		ProofScript.tail.clear()
-		_run(ring, 3.0, "covered", m)
-		var yes: String = _ask_chip(m, "yes")
-		check(yes != "" and _proof("skill_ask Covered action=quiet").size() == 1, "cover %d: 'Covered? → go quiet' [yes] [no]" % (k + 1))
-		m.chip_pressed(yes, _t)
-		check(_proof("quiet on via=yes").size() == 1 and a.is_quiet() and _master_muted(), "cover %d: yes -> 'quiet on via=yes', the Master bus muted %s" % [k + 1, str(_proof("quiet"))])
+		_run(ring, 3.0, "covered")
+		var seen: Array = a.skill_seen()
+		check(not seen.is_empty() and ring.act("skill_answer", {"ask": String(seen[-1].ask), "yes": true}).ok, "cover %d: recognised, its yes counted by the backend" % (k + 1))
 		m.update(ring.tick(_t), _t)
-		if k == 0:
-			check(_ask_chip(m, "loud") != "", "the line 'Hexy is quiet' with [loud]")
-			check(m.chat_view(_t).bubbles[-1].text == Trigger.QUIET_LINE, "the quiet line is the chat's newest")
+		check(_ask_chip(m, "yes") == "" and not a.is_quiet() and not _master_muted(), "cover %d: never asked, never quiet: it needs a shared act" % (k + 1))
 		_run(ring, 2.5, "open", m)
-		check(_proof("quiet off via=exit").size() == 1 and not a.is_quiet() and not _master_muted(), "cover %d: uncovered -> 'quiet off via=exit', sound back %s" % [k + 1, str(_proof("quiet"))])
-		check(_ask_chip(m, "loud") == "", "cover %d: loud again, the [loud] chip is gone" % (k + 1))
 		_run(ring, 3.0, "open", m)
 	check(int(_rec("Covered").trigger.yes) == 5, "5 yes on disk")
-	# the sixth: quiet directly, the uncover ends it
 	ProofScript.tail.clear()
 	_run(ring, 3.0, "covered", m)
-	var direct: Array = _proof("skill_fire Covered action=quiet via=direct")
-	check(direct.size() == 1 and _proof("quiet on via=direct").size() == 1 and _proof("skill_ask ").is_empty(), "after 5 yes a cover goes quiet directly %s" % str(_proof("")))
+	check(_proof("skill_needs_shared Covered action=quiet").size() >= 1 and _proof("skill_fire ").is_empty() and not a.is_quiet(), "after 5 yes a cover still fires nothing: 'skill_needs_shared Covered action=quiet' %s" % str(_proof("skill")))
 	_run(ring, 2.5, "open", m)
-	check(_proof("quiet off via=exit").size() == 1 and not a.is_quiet(), "the uncover ends it")
 	_run(ring, 3.0, "open", m)
-	# [loud]
+	# the quiet mode itself is still Hexy's: [loud] on its line ends it
 	ProofScript.tail.clear()
-	_run(ring, 3.0, "covered", m)
+	a._quiet_to(true, "test", "")
 	m.update(ring.tick(_t), _t)
 	var loud: String = _ask_chip(m, "loud")
-	check(a.is_quiet() and loud != "", "quiet again, [loud] on its line")
+	check(a.is_quiet() and loud != "", "quiet (set by hand), [loud] on its line")
 	m.chip_pressed(loud, _t)
 	check(_proof("quiet off via=loud").size() == 1 and not a.is_quiet() and not _master_muted(), "[loud]: 'quiet off via=loud'")
-	_run(ring, 2.5, "open", m)
-	check(_proof("quiet off").size() == 1, "the exit after [loud] changes nothing")
-	_run(ring, 3.0, "open", m)
-	# a second trigger ends it
-	ProofScript.tail.clear()
-	a._quiet_to(true, "test", "")
-	m.update(ring.tick(_t), _t)
-	check(Trigger.run(m, "quiet", _t) and not a.is_quiet() and _proof("quiet off via=again").size() == 1, "a second trigger: 'quiet off via=again'")
-	# a yes given after the state ended is refused
-	check(not ring.act("quiet_set", {"on": true, "via": "yes", "by": String(_rec("Covered").id)}).ok and not a.is_quiet(), "a state's quiet after the state ended is refused")
-	# while quiet, an ask is held back and not counted
-	ProofScript.tail.clear()
-	a._quiet_to(true, "test", "")
-	m.update(ring.tick(_t), _t)
-	var seen0: int = int(_rec("Covered").trigger.seen)
-	Trigger._handle(m, {"n": 999, "ask": "ask-x", "name": "Covered", "then": "quiet", "direct": false}, _t)
-	check(_proof("skill_ask_quiet Covered").size() == 1 and _proof("skill_ask ").is_empty(), "quiet: the ask is held back")
-	a._quiet_to(false, "test", "")
-	check(int(_rec("Covered").trigger.seen) <= seen0, "and not counted")
+	check(not Trigger.ORDER.has("quiet"), "quiet is no THEN")
 
 
 ## (gd4 fix round) D1: a state enter inside the gestures' cooldown is not lost; D3: the
@@ -396,14 +371,14 @@ func _test_fix(ring: Object) -> void:
 	ProofScript.tail.clear()
 	a._watch_quiet_until = _t + 60_000  # a gesture was just seen
 	_run(ring, 3.0, "covered", m)
-	check(_proof("state_enter Covered").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(), "D1: an enter inside the cooldown still enters and fires %s" % str(_proof("")))
+	check(_proof("state_enter Covered").size() == 1 and not a.is_quiet(), "D1: an enter inside the cooldown still enters (its quiet THEN is not fired) %s" % str(_proof("")))
 	a._watch_quiet_until = -1
 	# the watcher stops while the state is held: a draft opens
 	ProofScript.tail.clear()
 	check(ring.act("learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"}).ok, "a draft opens (the watcher stops)")
 	_run(ring, 1.0, "covered", m)
-	check(_proof("state_exit Covered why=").size() == 1 and _proof("quiet off via=unwatch").size() == 1 and not a.is_quiet() and not _master_muted(),
-		"D3: the watcher stopped: 'state_exit Covered why=..', 'quiet off via=unwatch' %s" % str(_proof("")))
+	check(_proof("state_exit Covered why=").size() == 1 and not a.is_quiet() and not _master_muted(),
+		"D3: the watcher stopped: 'state_exit Covered why=..' %s" % str(_proof("")))
 	ring.act("learn_record_discard", {})
 	ProofScript.tail.clear()
 	_run(ring, 3.5, "covered", m)
@@ -411,9 +386,9 @@ func _test_fix(ring: Object) -> void:
 		"cq4: back, still covered: no transition seen from a live room, no state (no resume) %s" % str(_proof("watch_window")))
 	_run(ring, 3.0, "open", m)
 	_run(ring, 3.5, "covered", m)
-	check(_proof("state_enter Covered").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(), "cq4: uncovered then covered: the state enters and goes quiet")
+	check(_proof("state_enter Covered").size() == 1, "cq4: uncovered then covered: the state enters")
 	_run(ring, 2.5, "open", m)
-	check(_proof("state_exit Covered").size() == 1 and _proof("quiet off via=exit").size() == 1 and not a.is_quiet(), "D3: the uncover ends it")
+	check(_proof("state_exit Covered").size() == 1 and not a.is_quiet(), "D3: the uncover ends it")
 	# back on an open phone: nothing is entered
 	ring.act("learn_record_start", {"senses": ["body"], "auto": true, "input": "motion"})
 	_run(ring, 1.0, "open", m)
@@ -438,7 +413,7 @@ func _test_cq2(ring: Object) -> void:
 	_run(ring, 6.0, "finger", m)
 	check(_proof("state_enter").is_empty() and not a.is_quiet(), "cq2: a finger by the sensor in a bright room (near 1, 1000 lx): no state %s" % str(_proof("watch_window")))
 	_run(ring, 4.0, "dim_cover", m)
-	check(_proof("state_enter Covered").size() == 1 and a.is_quiet(), "cq2: then the real cover (25 lx, near): the state enters and goes quiet %s" % str(_proof("watch_window")))
+	check(_proof("state_enter Covered").size() == 1, "cq2: then the real cover (25 lx, near): the state enters %s" % str(_proof("watch_window")))
 	_run(ring, 3.0, "open", m)
 	check(not a.is_quiet(), "and the uncover ends it")
 	# resume: the watcher comes back while near alone reads in a bright room
@@ -474,8 +449,8 @@ func _test_cq3(ring: Object) -> void:
 	var seen: Array = a.skill_seen()
 	check(not seen.is_empty() and bool(seen[-1].direct), "cq3: fly 0.55, every channel in band, confirmed 5: direct (%s)" % str(seen[-1] if not seen.is_empty() else {}))
 	m.update(ring.tick(_t), _t)
-	check(_proof("skill_fire Covered action=quiet via=direct").size() == 1 and _proof("quiet on via=direct").size() == 1 and a.is_quiet(),
-		"cq3: skill_fire via=direct and quiet on %s" % str(_proof("")))
+	check(_proof("skill_needs_shared Covered action=quiet").size() == 1 and not a.is_quiet(),
+		"cq3: direct, but its quiet THEN needs a shared act: nothing fires %s" % str(_proof("")))
 	a._quiet_to(false, "test", "")
 	a._held.clear()
 	# a state that ends before its 2 s fires nothing
@@ -490,7 +465,7 @@ func _test_cq3(ring: Object) -> void:
 	# a real cover: the band decides, the fly is only logged
 	ProofScript.tail.clear()
 	_run(ring, 4.0, "covered", m)
-	check(_proof("state_enter Covered held_ms=").size() == 1 and _proof("quiet on via=direct").size() == 1, "cq3: a real cover fires after its 2 s hold %s" % str(_proof("state_enter")))
+	check(_proof("state_enter Covered held_ms=").size() == 1, "cq3: a real cover enters after its 2 s hold %s" % str(_proof("state_enter")))
 	_run(ring, 3.0, "open", m)
 	_run(ring, 3.0, "open", m)
 

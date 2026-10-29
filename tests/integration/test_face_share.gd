@@ -47,7 +47,22 @@ func _initialize() -> void:
 	_test_exchange()
 	_test_pay_new_only()
 	_test_learn_autosave()
+	_test_cover_touch()
 	quit(1 if failed else 0)
+
+
+## (owner GO 2026-10-29: "catching stopped: light" 3 s in) covering the phone's top touches
+## the screen outside the card: while a try is open that touch does not close the card.
+func _test_cover_touch() -> void:
+	var rec := Rec.new()
+	var m = _model(_fixture({"learn": {"state": "recording", "auto": true, "explicit": true, "input": "light", "armed": true, "armed_s": 4.0, "tries": []}}), rec)
+	_at(m, 4)
+	m.set_meta("sense_card", {"face": 4, "input": "light"})
+	m.set_meta("sense_catching", true)
+	m.face_tap({"do": "sense_close", "outside": true}, 50)
+	check(Sense.is_open(m) and not rec.calls.any(func(c: Array) -> bool: return String(c[0]) == "learn_record_discard"), "a touch outside the card while a try is open: the card stays, nothing discarded")
+	m.face_tap({"do": "sense_close"}, 60)
+	check(not Sense.is_open(m), "its close handle still closes it")
 
 
 ## (build 732) the pay picker lists only what this phone does not hold from that Hexy.

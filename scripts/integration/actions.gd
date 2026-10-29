@@ -128,6 +128,7 @@ const LiveScript = preload("res://scripts/logic/senses/live.gd")
 const HeldActsScript = preload("res://scripts/logic/senses/held_acts.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 const SkillStoreScript = preload("res://scripts/logic/journal/skill_store.gd")
+const SocialScript = preload("res://scripts/logic/journal/social_skill.gd")
 const PracticeLogScript = preload("res://scripts/logic/journal/practice_log.gd")
 const SensesScript = preload("res://scripts/logic/senses/senses.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
@@ -1065,6 +1066,7 @@ func _recognised(best: Dictionary, w: Dictionary) -> void:
 	# (gd6 A) told to the Hexys near: the same skill there within 2 s is a coin for both
 	if together_skill != null:
 		together_skill.seen(String(rec.name), input_of(rec), String(rec.get("kind", PracticeScript.KIND_GESTURE)), _onset_age(w))
+	_hand_seen[String(rec.name)] = _now_ms  # (gd6) a social skill's hand condition
 	if String(t.then) == "":
 		return
 	_seen_n += 1
@@ -3032,6 +3034,10 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _skill_toggle(args)
 		"skill_forget":
 			return _skill_forget(args)
+		"social_save":
+			return _social_save(args)
+		"social_answer":
+			return _social_answer(args)
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
 				bool(args.get("auto", false)), String(args.get("input", "")), bool(args.get("explicit", false)))
@@ -3419,6 +3425,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	out["wallet"] = wallet_view()
 	out["exchange"] = exchange_view()
 	out["sold"] = _sold.duplicate(true)
+	_social_step(out, on)
 	if on:
 		_history_cards(out)
 
@@ -3495,6 +3502,7 @@ func _exchange_act(id: String, args: Dictionary) -> Dictionary:
 
 func _exchange_ended(peer: String, name: String, outcome: String) -> void:
 	if outcome == "paid and received":
+		_social_from_bought(name)
 		_corner(CornersScript.skill_paid(corners, true))
 		ProofScript.say("pay_done", peer, "%s balance=%d" % [name, wallet.balance(wallet.me)])
 	if _exchange.get("peer") == peer and _exchange.get("name") == name:
@@ -3502,6 +3510,245 @@ func _exchange_ended(peer: String, name: String, outcome: String) -> void:
 		_exchange.done = outcome != "staged, awaiting save"
 		_exchange.reason = null if outcome == "paid and received" else outcome
 	_rows_dirty = true
+
+# -- (gd6, owner GO 2026-10-29) SOCIAL SKILLS: WHO + WHERE / WHEN + hand -> a shared act ------
+## social_skill.gd holds the rules; here the file, the moment (who is near, the fix, the
+## local minute and day) and the tick's keys: social (the rows), social_asks [{n, name,
+## then, peers, names}] (asked once per WHO's arrival), social_matches [{n, peer, name,
+## text}] (once per peer per day). Proof: skill_save, skill_ask, skill_yes / skill_no,
+## skill_level, skill_fade, skill_forget, stranger_match.
+const SOCIAL_HAND_MS: int = 10000
+var social_path: String = ""
+var _social: Array = []
+var _social_loaded: bool = false
+var _social_n: int = 0
+var _social_asks: Array = []
+var _social_asked: Dictionary = {}
+var _social_matches: Array = []
+var _social_matched: Dictionary = {}
+var _hand_seen: Dictionary = {}
+var _social_advert: Array = []
+
+
+func _social_file() -> String:
+	return social_path if social_path != "" else String(skill_store.path) + ".social.json"
+
+
+func _social_load() -> void:
+	if _social_loaded:
+		return
+	_social_loaded = true
+	var got: Dictionary = SafeWriteScript.read_json(_social_file())
+	if bool(got.get("ok", false)) and got.get("value") is Array:
+		_social = (got.value as Array).filter(func(s: Variant) -> bool: return s is Dictionary)
+
+
+func _social_write() -> bool:
+	return SafeWriteScript.write_json(_social_file(), _social)
+
+
+## The Hexys linked directly near now: [{id, name, social}].
+func _social_near() -> Array:
+	var r: Object = ring()
+	if r == null or String(mesh_view().state) != "on":
+		return []
+	var out: Array = []
+	var peers: Variant = r.mesh.peers()
+	for p in (peers if peers is Array else []):
+		if p is Dictionary and bool((p as Dictionary).get("linked", false)) and (p as Dictionary).get("direct", true) != false:
+			out.append(p)
+	return out
+
+
+func _social_minute() -> int:
+	return int(Clock.the().local_seconds_of_day() / 60)
+
+
+func _social_day() -> int:
+	return Clock.the().local_day_index()
+
+
+func _social_by(name: String) -> int:
+	for i in _social.size():
+		if String((_social[i] as Dictionary).get("name", "")) == name and int((_social[i] as Dictionary).get("level", 0)) > 0:
+			return i
+	return -1
+
+
+## social_save {name, who {kind, ids, names}, then, where (bool: here now), when (bool:
+## this minute now), hand (""|a hand skill's name)}.
+func _social_save(args: Dictionary) -> Dictionary:
+	_social_load()
+	var who: Dictionary = args.get("who", {}) if args.get("who") is Dictionary else {}
+	var here: Dictionary = _fix_ll.duplicate() if bool(args.get("where", false)) else {}
+	if bool(args.get("where", false)) and here.is_empty():
+		return {"ok": false, "reason": "no place yet: allow place, then save here"}
+	var name: String = String(args.get("name", "")).strip_edges()
+	var shown: Array = who.get("names", []) if who.get("names") is Array else []
+	if name == "":
+		name = "%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", String(args.get("then", ""))]
+	if _social_by(name) >= 0:
+		return {"ok": false, "reason": "a skill named %s is already on" % name}
+	var now: int = _now_ms if _now_ms >= 0 else Clock.now_ms()
+	var s: Dictionary = SocialScript.make(name, who, String(args.get("then", "")), here,
+		_social_minute() if bool(args.get("when", false)) else -1, String(args.get("hand", "")), now, _social_day())
+	if s.has("why"):
+		return {"ok": false, "reason": String(s.why)}
+	_social.append(s)
+	if not _social_write():
+		_social.pop_back()
+		return {"ok": false, "reason": "this phone could not save the skill"}
+	var ids: Array = (who.get("ids", []) as Array) if who.get("ids") is Array else []
+	ProofScript.raw("skill_save who=%s:%s where=%s when=%s then=%s level=1" % [String(who.get("kind", "")),
+		",".join(ids.map(func(i: Variant) -> String: return String(i).left(8))),
+		("%dm" % int(s.where.r_m)) if s.where is Dictionary else "-",
+		("%02d:%02d" % [int(s.when.min) / 60, int(s.when.min) % 60]) if s.when is Dictionary else "-", String(s.then)])
+	_social_publish()
+	# (F) a skill with a hand gesture is sold as that gesture's record, carrying its THEN;
+	# the buyer's WHO is "a Hexy near" until it picks its own
+	var hand_rec: Dictionary = skill_store.by_name(String(s.get("hand", ""))) if String(s.get("hand", "")) != "" else {}
+	if not hand_rec.is_empty():
+		skill_store.update(String(hand_rec.id), {"social_then": String(s.then)})
+	return {"ok": true, "reason": "", "name": name}
+
+
+## (F) A bought record that carries a social THEN becomes a social skill here, its WHO any
+## Hexy near (the buyer re-picks it on the card), at level 1 whatever the seller's.
+func _social_from_bought(name: String) -> void:
+	var rec: Dictionary = {}
+	for r: Variant in skill_store.records:
+		if String((r as Dictionary).get("from_name", "")) == name or String((r as Dictionary).get("name", "")) == name:
+			rec = r
+	var then: String = String(rec.get("social_then", ""))
+	if then == "" or SocialScript.then_why(then) != "":
+		return
+	_social_save({"name": String(rec.name), "who": {"kind": "any", "ids": [], "names": []}, "then": then, "hand": String(rec.name)})
+
+
+## social_answer {name, yes}: the level and the bounds move (social_skill.gd answer).
+func _social_answer(args: Dictionary) -> Dictionary:
+	_social_load()
+	var i: int = _social_by(String(args.get("name", "")))
+	if i < 0:
+		return {"ok": false, "reason": "no such skill"}
+	var yes: bool = bool(args.get("yes", false))
+	var r: Dictionary = SocialScript.answer(_social[i], yes, _fix_ll, _social_minute(), _now_ms, _social_day())
+	_social[i] = r.skill
+	_social_write()
+	var s: Dictionary = r.skill
+	ProofScript.raw("skill_%s %s level=%d r_m=%s win_min=%s" % ["yes" if yes else "no", String(s.name), int(s.level),
+		("%.0f" % float(s.where.r_m)) if s.where is Dictionary else "-", ("%.0f" % float(s.when.win_min)) if s.when is Dictionary else "-"])
+	if int(r.to) != int(r.from):
+		ProofScript.raw("skill_level %s L%d→L%d" % [String(s.name), int(r.from), int(r.to)])
+	return {"ok": true, "reason": "", "then": String(s.then), "level": int(s.level)}
+
+
+## Each tick: the fade, the asks (a WHO arrived), the strangers' matches, the adverts.
+func _social_step(out: Dictionary, on: bool) -> void:
+	_social_load()
+	var now: int = _now_ms
+	var changed: bool = false
+	for i in _social.size():
+		var s0: Dictionary = _social[i]
+		if int(s0.get("level", 0)) < 1:
+			continue
+		var f: Dictionary = SocialScript.fade(s0, now)
+		if int(f.to) != int(f.from):
+			_social[i] = f.skill
+			changed = true
+			ProofScript.raw("skill_fade %s L%d→L%d" % [String(s0.name), int(f.from), int(f.to)])
+			if int(f.to) == 0:
+				ProofScript.raw("skill_forget %s" % String(s0.name))
+	if changed:
+		_social_write()
+	_social_publish()
+	var near: Array = _social_near() if on else []
+	var ids: Array = near.map(func(p: Dictionary) -> String: return String(p.id))
+	var names: Dictionary = {}
+	for p: Dictionary in near:
+		names[String(p.id)] = String(p.get("name", String(p.id).left(8)))
+	var hands: Array = []
+	for h: String in _hand_seen:
+		if now - int(_hand_seen[h]) <= SOCIAL_HAND_MS:
+			hands.append(h)
+	for s: Dictionary in _social:
+		var key: String = String(s.get("name", ""))
+		var present: Array = SocialScript.who_near(s, ids)
+		if present.is_empty():
+			_social_asked.erase(key)  # gone: the next arrival asks again
+			continue
+		if _social_asked.has(key) or not SocialScript.should_ask(s, ids, _fix_ll, _social_minute(), hands):
+			continue
+		_social_asked[key] = true
+		_social_n += 1
+		var shown: Array = present.map(func(id: Variant) -> String: return String(names.get(String(id), String(id).left(8))))
+		_social_asks.append({"n": _social_n, "name": key, "then": String(s.then), "peers": present, "names": shown})
+		while _social_asks.size() > 8:
+			_social_asks.pop_front()
+		ProofScript.raw("skill_ask %s %s" % [", ".join(shown), String(s.then)])
+	# strangers: a near Hexy whose advert matches one of mine, once per peer per day
+	var day: int = _social_day()
+	for p: Dictionary in near:
+		var key2: String = "%s|%d" % [String(p.id), day]
+		if _social_matched.has(key2):
+			continue
+		var ads: Array = p.get("social", []) if p.get("social") is Array else []
+		for ad: Variant in ads:
+			var theirs: Dictionary = SocialScript.parse_advert(String(ad))
+			var hit: Dictionary = {}
+			for s: Dictionary in _social:
+				if SocialScript.matches(s, theirs):
+					hit = s
+					break
+			if not hit.is_empty():
+				_social_matched[key2] = true
+				_social_n += 1
+				var who_name: String = String(names.get(String(p.id), String(p.id).left(8)))
+				_social_matches.append({"n": _social_n, "peer": String(p.id), "name": String(hit.name),
+					"text": "%s also %s, say hi?" % [who_name, SocialScript.does(String(theirs.then))]})
+				while _social_matches.size() > 8:
+					_social_matches.pop_front()
+				ProofScript.raw("stranger_match %s %s" % [String(p.id).left(8), String(hit.name)])
+				break
+	out["social"] = social_rows()
+	out["social_asks"] = _social_asks.duplicate(true)
+	out["social_matches"] = _social_matches.duplicate(true)
+
+
+## The skills on the cells: {name, who, then, level, edge, cells, hand, r_m, win_min}; a
+## forgotten one (level 0) stays in the file and is left out here.
+func social_rows() -> Array:
+	_social_load()
+	var out: Array = []
+	for s: Dictionary in _social:
+		var lv: int = int(s.get("level", 0))
+		if lv < 1:
+			continue
+		var cells: Array = ["peer"]
+		if s.get("where") is Dictionary:
+			cells.append("loc")
+		if s.get("when") is Dictionary:
+			cells.append("clock")
+		out.append({"name": String(s.name), "who": (s.who as Dictionary).duplicate(true), "then": String(s.then), "level": lv,
+			"edge": SocialScript.edge_level(lv), "cells": cells, "hand": String(s.get("hand", "")),
+			"r_m": float(s.where.r_m) if s.get("where") is Dictionary else null,
+			"win_min": float(s.when.win_min) if s.get("when") is Dictionary else null})
+	return out
+
+
+## What the social skills say of themselves to the Hexys near (never their WHO).
+func _social_publish() -> void:
+	var ads: Array = []
+	for s: Dictionary in _social:
+		if int(s.get("level", 0)) > 0:
+			ads.append(SocialScript.advert(s))
+	if ads == _social_advert:
+		return
+	_social_advert = ads
+	var r: Object = ring()
+	if r != null and r.get("mesh") != null and r.mesh.has_method("set_social"):
+		r.mesh.set_social(ads)
+
 
 ## (gd6, build 728) the seller's coin, said once on its phone: the newest 8 sales.
 var _sold: Array = []

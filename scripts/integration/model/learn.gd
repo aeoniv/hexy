@@ -204,6 +204,10 @@ static func guide(m: Object) -> Dictionary:
 	var sh: Dictionary = c.show
 	var rule: Dictionary = c.rule
 	out.phase = String(sh.phase)
+	if String(sh.phase) == "social":
+		out.text = String(sh.text)
+		out.chips = Sense.social_chips(m)
+		return out
 	match String(sh.phase):
 		"cannot":
 			# (gd4) the reason this cell cannot learn (the phone lacks it, or it is not a sense)
@@ -339,7 +343,15 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 		"sense":
 			Sense.open(m, String(a.get("sense", "")), now_ms)
 		"sense_close":
+			if bool(a.get("outside", false)) and Sense.catching(m):
+				# (gd6, owner GO 2026-10-29: "catching stopped: light" 3 s in) covering the top of
+				# the phone touches the screen: a touch outside the card while a try is open
+				# does not close it (its close handle still does)
+				print("hexy proof: sense_close_ignored why=a try is open")
+				return {}
 			Sense.close(m, now_ms)
+		"social_who", "social_hand", "social_where", "social_when", "social_save":
+			return Sense.social_tap(m, a, now_ms)
 		"sense_section":
 			Sense.set_section(m, String(a.get("name", "")), now_ms)
 		# (gd5) the rule builder

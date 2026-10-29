@@ -189,6 +189,7 @@ var _tried: bool = false
 var _wedge: int = -1
 var _facing: Dictionary = {}
 var _skills: Array = []
+var _social: Array = []
 
 
 ## Join the mesh as `display_name`. `fabric_id` is the caller's install id; the
@@ -207,6 +208,7 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 	wmn.set_own_wedge(_wedge)
 	wmn.set_own_facing(_facing)
 	wmn.set_own_skills(_skills)
+	wmn.set_own_social(_social)
 	var err: int = int(wmn.start(display_name))
 	if err != OK:
 		_why = String(wmn.absent_why()) if String(wmn.absent_why()) != "" else "the mesh could not start (%d)" % err
@@ -292,6 +294,12 @@ func set_facing(reading: Dictionary) -> void:
 	_facing = reading.duplicate()
 	if wmn != null:
 		wmn.set_own_facing(_facing)
+
+
+func set_social(adverts: Array) -> void:
+	_social = adverts.duplicate()
+	if wmn != null:
+		wmn.set_own_social(adverts)
 
 
 func set_skills(names: Array) -> void:
@@ -413,6 +421,7 @@ func _refresh() -> void:
 		p.met_me = bool(row.get("met_me", false))
 		p.wedge = int(row.wedge)
 		p.skills = row.skills
+		p.social = row.get("social", [])
 		p.last_seen_ms = row.get("last_seen_ms")
 		p.facing = row.get("facing", {})
 		if not p.direct:
@@ -426,7 +435,7 @@ func _refresh() -> void:
 
 func _on_found(id: String, peer_name: String) -> void:
 	_peers[id] = {"name": peer_name, "ring": "here", "first_ms": _now_ms, "x": null, "linked": false,
-		"hops": 1, "direct": true, "via": "", "wedge": -1, "skills": []}
+		"hops": 1, "direct": true, "via": "", "wedge": -1, "skills": [], "social": []}
 
 
 func _on_lost(id: String) -> void:
@@ -497,6 +506,7 @@ func peers() -> Variant:
 			"bearing": null, "wedge": int(p.wedge), "hexagram": p.x, "d": d, "linked": bool(p.linked),
 			"last_seen_ms": p.get("last_seen_ms"), "facing": p.get("facing", {}),
 			"hops": int(p.hops), "direct": bool(p.direct), "via": String(p.via), "skills": (p.skills as Array).duplicate(),
+			"social": (p.get("social", []) as Array).duplicate(),
 			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
 	return out
