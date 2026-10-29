@@ -153,7 +153,10 @@ func retry(tx: String) -> void:
 	_expire()
 	if not _asks.has(tx):
 		return
-	var a: Dictionary = _asks[tx]
+	_resend(tx, _asks[tx])
+
+
+func _resend(tx: String, a: Dictionary) -> void:
 	if a.has("staged"):
 		_commit(String(a.peer), tx, a)
 	elif int(a.count) == 0:
@@ -214,6 +217,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 				_send(peer, {"m": Spine.RADIO.skill_refused, "tx": tx, "why": "record unavailable"})
 				return
 			print("hexy proof: pay_offer %s %s heard" % [peer.left(8), name])
+			print("hexy proof: pay_send %s %s bytes=%d" % [peer.left(8), name, bytes.size()])
 			_send(peer, {"m": Spine.RADIO.skill_meta, "tx": tx, "hash": _hash(bytes), "count": ceili(float(bytes.size()) / PIECE_BYTES), "bytes": bytes.size()})
 		Spine.RADIO.skill_meta:
 			if not _asks.has(tx):
@@ -232,6 +236,7 @@ func hear(peer: String, msg: Dictionary) -> void:
 			a.hash = hash
 			a.count = count
 			a.bytes = size
+			a.at = Clock.the().ticks_ms()
 			_send(peer, {"m": Spine.RADIO.skill_piece_ask, "tx": tx, "part": int(a.part), "hash": hash})
 		Spine.RADIO.skill_piece_ask:
 			var name: String = ""
@@ -249,8 +254,10 @@ func hear(peer: String, msg: Dictionary) -> void:
 			var part: int = int(msg.get("part", -1))
 			if part < 0 or part >= ceili(float(bytes.size()) / PIECE_BYTES):
 				return
-			_send(peer, {"m": Spine.RADIO.skill_piece, "tx": tx, "part": part, "hash": hash,
+			var sent_ok: bool = _send(peer, {"m": Spine.RADIO.skill_piece, "tx": tx, "part": part, "hash": hash,
 				"data": Marshalls.raw_to_base64(bytes.slice(part * PIECE_BYTES, (part + 1) * PIECE_BYTES))})
+			if part == ceili(float(bytes.size()) / PIECE_BYTES) - 1:
+				print("hexy proof: pay_sent %s %s parts=%d ok=%s" % [peer.left(8), name, part + 1, str(sent_ok).to_lower()])
 		Spine.RADIO.skill_piece:
 			if not _asks.has(tx):
 				return
@@ -355,6 +362,8 @@ func _commit(peer: String, tx: String, a: Dictionary) -> void:
 		_asks.erase(tx)
 		_staged.erase(tx)
 		_save_staged()
+		print("hexy proof: pay_done %s %s already held" % [peer.left(8), String(a.name)])
+		ended.emit(peer, String(a.name), "paid and received")
 		return
 	if payment == "":
 		var paid: Dictionary = web.pay(peer, String(a.hash), [peer])
@@ -528,17 +537,30 @@ func _room(peer: String, bytes: int) -> bool:
 		total += int(a.bytes)
 	return count < MAX_OPEN and peer_count < MAX_PEER_OPEN and peer_bytes <= MAX_PEER_BYTES and total <= MAX_OPEN_BYTES
 
+## (gd6, build 730: the buyer gave up ~3 s in, the seller said nothing) a transfer that
+## hears nothing asks again every RESEND_MS and fails, said on the log and to the
+## person, after ANSWER_MS with nothing moving (the transfers' own ~10 s).
+const RESEND_MS := 2500
+const ANSWER_MS := 10000
 func _expire() -> void:
 	var now: int = Clock.the().ticks_ms()
 	for tx: String in _asks.keys():
-		if not (_asks[tx] as Dictionary).has("staged") and now - int((_asks[tx] as Dictionary).at) > STALE_MS:
+		var a: Dictionary = _asks[tx]
+		if a.has("staged"):
+			continue
+		if now - int(a.at) > STALE_MS or now - int(a.at) > ANSWER_MS:
 			_asks.erase(tx)
+			print("hexy proof: pay_fail why=no answer from %s in %d s" % [String(a.peer).left(8), ANSWER_MS / 1000])
+			ended.emit(String(a.peer), String(a.name), "transfer expired")
+		elif now - int(a.get("sent_at", a.at)) > RESEND_MS:
+			a["sent_at"] = now
+			_resend(tx, a)
 
 func _payment_for(peer: String, hash: String) -> String:
 	var void_id: String = ""
 	for value: Variant in web.entries():
 		var e: Dictionary = value
-		if String(e.get("kind", "")) == "pay" and String(e.get("by", "")) == mesh.my_id() and String(e.get("to", "")) == peer and String(e.get("act", "")) == hash:
+		if String(e.get("kind", "")) == "pay" and String(e.get("by", "")) == mesh.my_id() and String(e.get("to", "")) == peer and String(e.get("act", "")) == hash and not _held_payment(String(e.id)):
 			if bool(web.status(String(e.id)).get("moves", false)):
 				return String(e.id)
 			if void_id == "":
