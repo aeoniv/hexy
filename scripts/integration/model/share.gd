@@ -257,6 +257,20 @@ static func _door_reason(m: Object, act: String, linked: bool) -> String:
 	return ""
 
 
+## Does this phone hold the skill `name` that Hexy `peer` advertises: a record bought from it
+## under that name (from_name; a record kept before from_name: its own name, or "<name> N").
+static func holds_from(records: Array, peer: String, name: String) -> bool:
+	for r: Variant in records:
+		if not (r is Dictionary) or String((r as Dictionary).get("from_id", "")) != peer or peer == "":
+			continue
+		var d: Dictionary = r
+		var fn: String = String(d.get("from_name", ""))
+		var own: String = String(d.get("name", ""))
+		if fn == name or (fn == "" and (own == name or (own.begins_with(name + " ") and own.trim_prefix(name + " ").is_valid_int()))):
+			return true
+	return false
+
+
 ## 06 share. Keys the older drawing read stay (kind, absent, line, button, jump, why, record, records,
 ## peers, to, events, incoming, mesh_on, mesh_why); the new drawing adds: wallet, coins, web, kinds, nodes,
 ## chosen, transfers, skill_exchange. Nothing in it is a default: a wallet that is not readable is null.
@@ -285,14 +299,19 @@ static func view(m: Object) -> Dictionary:
 		for peer: Dictionary in Connect.marks(m.tick.get("peers")):
 			if String(peer["id"]) == selected and peer.get("skills") is Array:
 				offered = (peer.skills as Array).duplicate()
+	# (gd6, build 732: every advertised skill was one the buyer held, nothing buyable) only what
+	# this phone does not hold from that Hexy: its own skills of the same name stay buyable
+	var advertised: int = offered.size()
+	offered = offered.filter(func(n: Variant) -> bool: return not holds_from(m._list("records"), selected, String(n)))
 	out["pay_picker"] = bool(_state(m).get("pay_picker", false)) and selected_linked and not offered.is_empty()
 	out["pay_skills"] = offered
+	out["pay_nothing_new"] = selected_linked and advertised > 0 and offered.is_empty()
 	var acts: Array = []
 	for key: String in Spine.DOOR_KEYS:
 		if String(Spine.DOORS[key]["face"]) == "share":
 			var why: String = _door_reason(m, key, selected_linked)
 			if key == Spine.DOOR_PAY:
-				why = "choose a linked Hexy" if not selected_linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
+				why = "choose a linked Hexy" if not selected_linked else "nothing new to buy" if bool(out["pay_nothing_new"]) else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
 			acts.append({"name": key, "why": why})
 	out["activity_doors"] = acts
 	out["rhythm_offer"] = Connect.together(m).get("offer")
@@ -367,7 +386,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var why: String = _door_reason(m, act, linked)
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)
-				why = "choose a linked Hexy" if not linked else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if (v.pay_skills as Array).is_empty() else ""
+				why = "choose a linked Hexy" if not linked else "nothing new to buy" if bool(v.get("pay_nothing_new", false)) else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if (v.pay_skills as Array).is_empty() else ""
 			# (gd6, build 710) one tap, one door, said: door_tap act=<door>
 			print("hexy proof: door_tap act=%s" % act)
 			if act == Spine.DOOR_SHOT:

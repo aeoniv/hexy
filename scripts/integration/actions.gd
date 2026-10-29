@@ -1953,7 +1953,7 @@ func _skill_row(rec: Dictionary) -> Dictionary:
 		"at_ms": int(rec.get("at_ms", 0)), "available": why == "" and paid,
 		"why": why if why != "" else "payment is void" if not paid else null,
 		# (gd2) the sense card's readings: who it came from, the examples it was learnt from, its input
-		"from_id": String(rec.get("from_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", "")),
+		"from_id": String(rec.get("from_id", "")), "from_name": String(rec.get("from_name", "")), "origin_id": String(rec.get("origin_id", "")), "examples": int(rec.get("examples", 0)), "input": String(rec.get("input", "")),
 		# (gd3) what it triggers, how often Hexy saw it, the yes so far, its last score, why Hexy cannot watch for it ("" = it can)
 		"then": String(trig.then), "seen": int(trig.seen), "confirmed": int(trig.yes), "score": trig.score, "on": bool(trig.on),
 		"watch": watch_refusal(rec),

@@ -2197,10 +2197,12 @@ func _save_done(r: Dictionary, name: String, now_ms: int) -> Dictionary:
 		if reason != "":
 			log_line(reason)
 		set_meta("learn_learned", learned)
+		print("hexy proof: learn_save name=%s" % learned)
 		say("I learned %s." % learned, now_ms, true)
 		Sense.step(self, now_ms)  # (gd5) a rule saved from the card: bound now
 		return {"saved": true}
 	learn_why = reason if reason != "" else "not built: learn_record_save"
+	print("hexy proof: learn_fail why=%s name=%s" % [learn_why, name])
 	say(learn_why, now_ms, true)
 	return {"focus_field": name == ""}
 

@@ -97,10 +97,10 @@ static func open(m: Object, input: String, now_ms: int) -> void:
 
 ## Closes the card: a draft of the card (still catching, or caught and not saved) is
 ## dropped; a save on its way keeps it.
-static func close(m: Object, _now_ms: int) -> void:
-	_stop_catching(m)
-	m.set_meta("sense_card", {})
+static func close(m: Object, now_ms: int) -> void:
 	m.set_meta("rule_naming", false)
+	_stop_catching(m, now_ms)
+	m.set_meta("sense_card", {})
 
 
 static func set_section(m: Object, section: String, now_ms: int) -> void:
@@ -114,11 +114,27 @@ static func set_section(m: Object, section: String, now_ms: int) -> void:
 
 ## Drops the card's draft: an auto draft catching, or an explicit one caught and not
 ## saved. A save on its way keeps it.
-static func _stop_catching(m: Object) -> void:
+static func _stop_catching(m: Object, now_ms: int = 0) -> void:
 	var t: Dictionary = m._dict("learn")
 	var st: String = String(t.get("state", ""))
 	var mine: bool = bool(t.get("auto", false)) and (st == "recording" or (st == "finished" and bool(t.get("explicit", false))))
+	if mine and st == "finished" and m.saving == "" and m.get_meta("rule_pending", {}).is_empty():
+		# (gd6, build 732: three tries caught, the card closed, nothing saved and nothing
+		# advertised) the tries are in: the skill is saved under its WHEN name, what it
+		# does can be picked later; never dropped
+		var input: String = String(t.get("input", ""))
+		m.card_field = when_name(m, input)
+		ProofScript.raw("learn_autosave input=%s name=%s why=closed with the tries in" % [input, String(m.card_field)])
+		m.learn_record_save(now_ms)
+		m.set_meta("sense_catching", false)
+		return
 	if (mine or bool(m.get_meta("sense_catching", false))) and m.saving == "" and m.get_meta("rule_pending", {}).is_empty():
+		var tries: Array = t.get("tries", []) if t.get("tries") is Array else []
+		if not tries.is_empty():
+			var ok_n: int = tries.filter(func(x: Variant) -> bool: return x is Dictionary and bool((x as Dictionary).get("ok", false))).size()
+			var why: String = "%d of %d tries caught" % [ok_n, int(t.get("needed", 3))]
+			ProofScript.raw("learn_fail why=%s input=%s" % [why, String(t.get("input", ""))])
+			m.say("Not saved: %s" % why, now_ms)
 		var r: Dictionary = m.act(Spine.ACT_LEARN_RECORD_DISCARD, {})
 		if bool(r.get("ok", false)):
 			m._draft_closed()
