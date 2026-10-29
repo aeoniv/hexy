@@ -6,13 +6,31 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Social = preload("res://scripts/logic/journal/social_skill.gd")
 const SenseCard = preload("res://ui/sense_card.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 func _drops(m: Object, text_has: String) -> Array:
 	return m._said.filter(func(d: Variant) -> bool: return d is Dictionary and String((d as Dictionary).get("text", "")).contains(text_has) and not bool((d as Dictionary).get("done", false)))
 
 
+func _said_line(m: Object, has: String) -> String:
+	for d: Variant in m._said:
+		if d is Dictionary and String((d as Dictionary).get("text", "")).contains(has):
+			return String((d as Dictionary).text)
+	return ""
+
+
 func run_case() -> void:
+	# the song door writes the baked song into the profile's songs folder: left as it was found
+	var songs_before: PackedStringArray = DirAccess.get_files_at("user://songs") if DirAccess.dir_exists_absolute("user://songs") else PackedStringArray()
+	_run_case()
+	if DirAccess.dir_exists_absolute("user://songs"):
+		for f: String in DirAccess.get_files_at("user://songs"):
+			if not songs_before.has(f):
+				DirAccess.remove_absolute("user://songs".path_join(f))
+
+
+func _run_case() -> void:
 	var a = new_ring(0, true)
 	var b = new_ring(1, true)
 	var ma = ScreenModel.new()
@@ -40,28 +58,69 @@ func run_case() -> void:
 	card.show_card(ma.sense_card_view(), 1.0)
 	var lit: Array = ma.sense_card_view().show.chips.filter(func(c: Dictionary) -> bool: return bool(c.lit))
 	check(lit.size() == 1 and String(lit[0].action.get("kind", "")) == "peer", "the picked WHO is lit")
-	var song_hits: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "rhythm")
+	var song_hits: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "song")
 	if not song_hits.is_empty():
 		ma.face_tap(card.hit_at((song_hits[0].rect as Rect2).get_center()), clock.ticks_ms())
-	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save who=peer:") and l.ends_with("then=rhythm level=1")), "WHO tapped, then rhythm tapped: skill_save at once %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_save"))))
-	check(String(ma.sense_card_view().rule.social_words).ends_with("→ rhythm · L1"), "the card's line: '<who> → rhythm · L1' (%s)" % str(ma.sense_card_view().rule))
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save who=peer:") and l.ends_with("then=song level=1")), "WHO tapped, then song tapped: skill_save at once %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_save"))))
+	check(String(ma.sense_card_view().rule.social_words).begins_with("hexy-") and String(ma.sense_card_view().rule.social_words).ends_with("→ song · L1"), "the card's line names the Hexy: 'hexy-.. → song · L1' (%s)" % str(ma.sense_card_view().rule))
+	check(_said_line(ma, "→ song · L1").begins_with("hexy-"), "the chat says it with the name, not 'a Hexy near' (%s)" % _said_line(ma, "→ song · L1"))
 	card.queue_free()
 	ma.face_tap({"do": "sense_close"}, clock.ticks_ms())
 	check(not bool(a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "quiet"}).get("ok", true)), "THEN quiet is refused: a shared act only")
+	# (build 738) saved with the Fold already near: no ask until it leaves and comes back
 	for i in 3:
-		ma.update(a.tick(clock.ticks_ms()), clock.ticks_ms())
-		mb.update(b.tick(clock.ticks_ms()), clock.ticks_ms())
-	var asks: Array = _drops(ma, "is near, start our rhythm?")
-	check(asks.size() == 1, "Fold is near: A22 asks once (%s)" % str(ma._said.map(func(d: Dictionary) -> String: return String(d.get("text", "")))))
+		beat(1)
+		ma.update(a.last_tick, clock.ticks_ms())
+		mb.update(b.last_tick, clock.ticks_ms())
+	check(_drops(ma, "start our song?").is_empty(), "saved with the Fold near: no ask")
+	var again: Dictionary = a.actions.act("social_save", {"who": {"kind": "peer", "ids": [b.mesh.my_id()], "names": [String(b.mesh.my_name()) if b.mesh.has_method("my_name") else "Fold"]}, "then": "song", "name": String(a.actions.social_rows()[0].name)})
+	check(bool(again.get("ok", false)) and a.actions.social_rows().size() == 1, "a repeat save updates the skill quietly (%s)" % str(again))
+	air.reach(a.mesh.link, b.mesh.link, false)
+	var gone: bool = false
+	for i in 40:
+		beat(1)
+		ma.update(a.last_tick, clock.ticks_ms())
+		if not Trigger.peer_near(ma):
+			gone = true
+			break
+	check(gone, "the Fold leaves")
+	air.reach(a.mesh.link, b.mesh.link, true)
+	for i in 40:
+		beat(1)
+		ma.update(a.last_tick, clock.ticks_ms())
+		mb.update(b.last_tick, clock.ticks_ms())
+		if not _drops(ma, "start our song?").is_empty():
+			break
+	for i in 3:
+		beat(1)
+		ma.update(a.last_tick, clock.ticks_ms())
+		mb.update(b.last_tick, clock.ticks_ms())
+	var asks: Array = _drops(ma, "is near, start our song?")
+	check(asks.size() == 1, "the Fold comes back: A22 asks once (%s)" % str(ma._said.map(func(d: Dictionary) -> String: return String(d.get("text", "")))))
 	check(_drops(mb, "start our").is_empty(), "the Fold, with no skill for A22, asks nothing")
 	var rows: Array = a.last_tick.get("social", [])
 	check(rows.size() == 1 and int(rows[0].level) == 1, "the skill is on the cells at level 1")
+	ProofScript.tail.clear()
 	if not asks.is_empty():
 		ma.drop_pressed(String(asks[0].id), "yes", clock.ticks_ms())
-	beat(2)
-	var ta: Dictionary = a.tick(clock.ticks_ms()).get("together", {})
-	var tb: Dictionary = b.tick(clock.ticks_ms()).get("together", {})
-	check(String(ta.get("kind", "")) == "rhythm" and String(tb.get("kind", "")) == "rhythm", "the yes starts the shared rhythm on both phones (%s / %s)" % [str(ta.get("kind")), str(tb.get("kind"))])
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_door song peer=")), "the yes taps Share's song door with the Fold picked %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_") or l.contains("song"))))
+	var baked: String = String(a.together.baked().get("hash", ""))
+	var joined: bool = false
+	for i in 12:
+		beat(1)
+		mb.update(b.last_tick, clock.ticks_ms())
+		var cb: Dictionary = b.together.session.current(b.together.room_now())
+		if not joined and String(cb.get("kind", "")) == "song" and String(cb.get("state", "")) == "offered":
+			joined = bool(b.together.join(a.mesh.my_id()).get("ok", false))
+	var now_a: Variant = a.together.room_now()
+	var now_b: Variant = b.together.room_now()
+	var ca: Dictionary = a.together.session.current(now_a)
+	var cb2: Dictionary = b.together.session.current(now_b)
+	check(baked != "" and String(ca.get("kind", "")) == "song" and String((ca.get("args", {}) as Dictionary).get("track", "")) == baked
+		and String((cb2.get("args", {}) as Dictionary).get("track", "")) == baked, "the yes starts the shared song: the baked Eight Steps of Qi on both (%s / %s)" % [str(ca.get("args")), str(cb2.get("args"))])
+	check(bool(a.together.session.plays(now_a)) and bool(b.together.session.plays(now_b)), "both phones play it (A22 %s, Fold %s)" % [a.together.session.phase(now_a), b.together.session.phase(now_b)])
+	check(not ma.chat_view(clock.ticks_ms()).bubbles.any(func(bb: Dictionary) -> bool: return String(bb.text).contains("hexy_tune")), "never Hexy's tune")
+	check(ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: act_start kind=song")).size() == 1, "one song start for one yes")
 	check(int(a.actions.social_rows()[0].level) == 1, "one yes: still level 1")
 	# a stranger's advert that matches: said once per peer per day
 	a.actions._fix_ll = {"lat": 38.7223, "lon": -9.1393}

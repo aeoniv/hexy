@@ -464,8 +464,12 @@ func pick_song(peer: String) -> Dictionary:
 				_song_picked(row)
 				return {"ok": true, "reason": ""}
 	if not _song_picker.pick_audio():
+		if _song_picker == null:
+			# (gd6, build 738) the picker's own failure signal already played the baked song:
+			# a second start would lose to the first on every phone
+			return {"ok": true, "reason": ""}
 		# (gd6, build 704: no song played) no picker on this phone: Hexy's own tune
-		return _play_tune(String(_why))
+		return _play_tune(String(_why) if _why != null else "")
 	return {"ok": true, "reason": ""}
 
 

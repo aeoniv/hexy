@@ -477,10 +477,10 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 				var c: Dictionary = card(m)
 				c["then"] = ""
 				m.set_meta("sense_card", c)
-				m.set_meta("social_saved", "%s → %s · L1" % [who_s, then])
-				m.say("%s → %s · L1" % [who_s, then], now_ms)
+				m.set_meta("social_saved", "%s → %s · L%d" % [who_s, then, int(r.get("level", 1))])
+				m.say("%s → %s · L%d" % [who_s, then, int(r.get("level", 1))], now_ms, false, false, true)
 			else:
-				m.say(String(r.get("reason", "")), now_ms)
+				m.log_line("social_save refused: " + String(r.get("reason", "")))
 			return r
 	_put_draft(m, d)
 	return {}

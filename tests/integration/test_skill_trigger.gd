@@ -478,7 +478,7 @@ func _test_routing() -> void:
 		var ids: Array = fr.calls.map(func(c): return c[0])
 		match then:
 			"rhythm", "shot", "song":
-				check(fr.calls.size() == 1 and fr.calls[0][0] == "act_start" and fr.calls[0][1] == {"kind": then}, "%s: act_start {kind: %s}, the chat chip's act (%s)" % [then, then, str(fr.calls)])
+				check(fr.calls.size() == 1 and fr.calls[0][0] == "act_start" and fr.calls[0][1] == {"kind": then, "args": {"peer": "fold-1"}}, "%s: Share's %s door with the Hexy near picked (%s)" % [then, then, str(fr.calls)])
 			"pay":
 				check(ok_pay(m), "pay: Share's pay door on the Hexy near")
 			"hi":
@@ -513,8 +513,8 @@ func _test_routing() -> void:
 	check(yes != "", "asked: 'Fold is near, start our shot?' [yes] [no]")
 	check(String((m.chat_view(20_000).bubbles as Array)[-1].text) == "Fold is near, start our shot?", "the open question is the chat's newest line (the floating room keeps it whole)")
 	m.chip_pressed(yes, 20_000)
-	check(fr.calls.size() == 2 and fr.calls[0] == ["social_answer", {"name": "Fold shot", "yes": true}] and fr.calls[1] == ["act_start", {"kind": "shot"}],
-		"yes: social_answer {name, yes}, then the shot (%s)" % str(fr.calls))
+	check(fr.calls.size() == 2 and fr.calls[0] == ["social_answer", {"name": "Fold shot", "yes": true}] and fr.calls[1] == ["act_start", {"kind": "shot", "args": {"peer": "fold-1"}}],
+		"yes: social_answer {name, yes}, then Share's shot door with the Fold picked (%s)" % str(fr.calls))
 	# no Hexy near: the social ask is not said
 	var m5 = ScreenModel.new()
 	m5.ring = fr
@@ -551,7 +551,7 @@ func _route_tick(linked: bool) -> Dictionary:
 	tk["together"] = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "buzz": false, "roster": [], "offer": null, "results": [], "why": ""}
 	tk["together_seams"] = {"song": {"ready": true}, "shot": {"ready": true}}
 	tk["room_time"] = {"ready": true, "error_bound_ms": 4.0}
-	tk["peers"] = [{"id": "fold-1", "name": "Fold", "linked": linked, "direct": true}]
+	tk["peers"] = [{"id": "fold-1", "name": "Fold", "linked": linked, "direct": true, "hops": 1, "band": "here", "via": "", "wedge": null, "skills": []}]
 	tk["X"] = 12
 	tk["cast_noise"] = true
 	tk["together_chat"] = {}

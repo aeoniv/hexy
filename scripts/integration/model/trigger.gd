@@ -2,6 +2,7 @@ extends RefCounted
 const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Out = preload("res://scripts/integration/model/out.gd")
+const Share = preload("res://scripts/integration/model/share.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## (gd3, owner: "what is the purpose, what can the user do with it?" -> "it needs to
 ## trigger something") WHAT A SAVED SKILL TRIGGERS, on the screen's side. Not a face,
@@ -207,7 +208,7 @@ static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 		return
 	var id: String = "said:%d" % int(m._drop_serial)
 	asks[id] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "id": String(e.get("id", "")),
-		"social": bool(e.get("social", false)), "hi": bool(e.get("hi", false))}
+		"social": bool(e.get("social", false)), "hi": bool(e.get("hi", false)), "peers": (e.get("peers", []) as Array).duplicate() if e.get("peers") is Array else []}
 	m.set_meta("trigger_asks", asks)
 	if not bool(e.get("social", false)):
 		ProofScript.raw("skill_ask %s action=%s" % [String(e.get("name", "")), then])
@@ -288,14 +289,15 @@ static func fire(m: Object, e: Dictionary, via: String, now_ms: int) -> bool:
 			var undos: Dictionary = m.get_meta("trigger_undos", {})
 			undos["said:%d" % int(m._drop_serial)] = {"ask": String(e.get("ask", "")), "name": String(e.get("name", "")), "then": then, "until_ms": now_ms + UNDO_MS}
 			m.set_meta("trigger_undos", undos)
-	var ok: bool = run(m, then, now_ms, String(e.get("id", "")), via)
+	var peers: Array = e.get("peers", []) if e.get("peers") is Array else []
+	var ok: bool = run(m, then, now_ms, String(e.get("id", "")), via, String(peers[0]) if not peers.is_empty() else "")
 	ProofScript.raw("skill_fire %s action=%s via=%s ok=%s" % [String(e.get("name", "")), then, via, str(ok).to_lower()])
 	return ok
 
 
 ## One trigger by the road its chip takes; false (and its why said) when it cannot now.
 ## (gd4) quiet: on by the skill `by` (via yes / direct), off when Hexy is quiet already.
-static func run(m: Object, then: String, now_ms: int, by: String = "", via: String = "") -> bool:
+static func run(m: Object, then: String, now_ms: int, by: String = "", via: String = "", peer: String = "") -> bool:
 	# (gd6, owner GO 2026-10-29) a skill's THEN is a shared act: never on this phone alone
 	if NEEDS_PEER.has(then) and not peer_near(m):
 		m.say("%s: no Hexy near" % then, now_ms)
@@ -321,15 +323,27 @@ static func run(m: Object, then: String, now_ms: int, by: String = "", via: Stri
 		if not bool(said.ok):
 			m.say(String(said.reason), now_ms)
 		return bool(said.ok)
-	if then == Spine.DOOR_PAY:
-		# pay: Share's pay door on the Hexy near (the picker of what it sells)
+	if then in [Spine.DOOR_PAY, Spine.DOOR_SONG, Spine.DOOR_SHOT, Spine.DOOR_RHYTHM]:
+		# (gd6, build 738: a song skill's yes played "hexy_tune.wav" here alone, nothing on the
+		# Fold) a skill's THEN is a tap on Share's own door with that Hexy picked: the same act
+		# as the door (the baked song for both phones, the shot, the rhythm, the pay picker)
+		var to: Dictionary = {}
 		for p in m._list("peers"):
-			if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false:
-				m.go(6, now_ms)
-				m.face_tap({"do": "to", "id": String(p.get("id", "")), "name": String(p.get("name", "")), "linked": true}, now_ms)
-				m.face_tap({"do": "activity_door", "act": Spine.DOOR_PAY}, now_ms)
-				return true
-		return false
+			if p is Dictionary and p.get("linked") == true and p.get("direct", true) != false and (peer == "" or String(p.get("id", "")) == peer):
+				to = p
+				break
+		if to.is_empty():
+			m.say("%s: no Hexy near" % then, now_ms)
+			return false
+		# that Hexy picked on Share, as a touch on its node does (no record pending)
+		Share._put(m, "pending", "")
+		Share._put(m, "peer", String(to.get("id", "")))
+		var before: int = int(m._drop_serial)
+		Share.tap(m, {"do": "activity_door", "act": then}, Share.view(m), now_ms)
+		ProofScript.raw("skill_door %s peer=%s" % [then, String(to.get("id", "")).left(8)])
+		if then == Spine.DOOR_PAY:
+			m.go(6, now_ms)
+		return int(m._drop_serial) == before or then == Spine.DOOR_PAY
 	var key: String = Spine.ACT_CAST if then == Spine.ACT_CAST else "%s:%s" % [Spine.ACT_ACT_START, then]
 	for c: Dictionary in m.chips_now():
 		if String(c.key) == key:
@@ -372,7 +386,7 @@ static func _social_step(m: Object, now_ms: int) -> void:
 			if not peer_near(m) or guard(m) != "":
 				continue
 			if key == "social_asks":
-				ask(m, {"name": String(d.name), "then": String(d.then), "names": d.get("names", []), "social": true}, now_ms)
+				ask(m, {"name": String(d.name), "then": String(d.then), "names": d.get("names", []), "peers": d.get("peers", []), "social": true}, now_ms)
 			else:
 				_ask_hi(m, d, now_ms)
 		m.set_meta(meta, maxi(last, top))
