@@ -43,6 +43,8 @@ const ASK_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "start rhythm", Spine.DOOR_SHO
 	Spine.ACT_CAST: "cast oracle", HI: "say hi", QUIET: "go quiet", Spine.DOOR_PAY: "trade a skill"}
 ## A rule kept from before whose THEN is not a shared act: kept, never fired.
 const NEEDS_SHARED: String = "needs a shared act"
+## (build 736) a hand skill with a THEN and no WHO: kept, never asked.
+const NEEDS_WHO: String = "needs a who"
 ## The act's word in "<name> is near, start our <act>?".
 const OUR: Dictionary = {Spine.DOOR_PAY: "trade"}
 ## (gd4) The quiet line and its chip.
@@ -139,6 +141,12 @@ static func _handle(m: Object, e: Dictionary, now_ms: int) -> void:
 	var why: String = guard(m)
 	if why != "":
 		m.log_line("%s seen · not acted on: %s" % [String(e.get("name", "")), why])
+		return
+	if not bool(e.get("social", false)):
+		# (gd6, build 736: Motion 1 -> rhythm asked "hexy-65d8 is near, start our rhythm?")
+		# a hand skill alone has no WHO: it needs one (a social skill's condition), never asks
+		m.act(Spine.ACT_SKILL_ANSWER, {"ask": String(e.get("ask", "")), "dropped": true})
+		ProofScript.raw("skill_needs_who %s action=%s" % [String(e.get("name", "")), String(e.get("then", ""))])
 		return
 	if not ORDER.has(String(e.get("then", ""))):
 		# (gd6, owner GO 2026-10-29) kept from before with a solo THEN: never fired

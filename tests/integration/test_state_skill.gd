@@ -345,7 +345,7 @@ func _test_quiet(ring: Object) -> void:
 	check(int(_rec("Covered").trigger.yes) == 5, "5 yes on disk")
 	ProofScript.tail.clear()
 	_run(ring, 3.0, "covered", m)
-	check(_proof("skill_needs_shared Covered action=quiet").size() >= 1 and _proof("skill_fire ").is_empty() and not a.is_quiet(), "after 5 yes a cover still fires nothing: 'skill_needs_shared Covered action=quiet' %s" % str(_proof("skill")))
+	check(_proof("skill_needs_who Covered action=quiet").size() >= 1 and _proof("skill_fire ").is_empty() and not a.is_quiet(), "after 5 yes a cover still fires nothing: 'skill_needs_shared Covered action=quiet' %s" % str(_proof("skill")))
 	_run(ring, 2.5, "open", m)
 	_run(ring, 3.0, "open", m)
 	# the quiet mode itself is still Hexy's: [loud] on its line ends it
@@ -449,8 +449,8 @@ func _test_cq3(ring: Object) -> void:
 	var seen: Array = a.skill_seen()
 	check(not seen.is_empty() and bool(seen[-1].direct), "cq3: fly 0.55, every channel in band, confirmed 5: direct (%s)" % str(seen[-1] if not seen.is_empty() else {}))
 	m.update(ring.tick(_t), _t)
-	check(_proof("skill_needs_shared Covered action=quiet").size() == 1 and not a.is_quiet(),
-		"cq3: direct, but its quiet THEN needs a shared act: nothing fires %s" % str(_proof("")))
+	check(_proof("skill_needs_who Covered action=quiet").size() == 1 and not a.is_quiet(),
+		"cq3: direct, but a hand skill alone needs a WHO: nothing fires %s" % str(_proof("")))
 	a._quiet_to(false, "test", "")
 	a._held.clear()
 	# a state that ends before its 2 s fires nothing

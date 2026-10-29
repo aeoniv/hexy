@@ -5,6 +5,8 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## matching advert is said once per day.
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Social = preload("res://scripts/logic/journal/social_skill.gd")
+const SenseCard = preload("res://ui/sense_card.gd")
+const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 func _drops(m: Object, text_has: String) -> Array:
 	return m._said.filter(func(d: Variant) -> bool: return d is Dictionary and String((d as Dictionary).get("text", "")).contains(text_has) and not bool((d as Dictionary).get("done", false)))
@@ -17,13 +19,35 @@ func run_case() -> void:
 	ma.ring = a
 	var mb = ScreenModel.new()
 	mb.ring = b
-	# alone first: a skill for b, b not linked yet -> no ask
-	beat(1)
-	ma.update(a.last_tick, clock.ticks_ms())
-	var saved: Dictionary = a.actions.act("social_save", {"who": {"kind": "peer", "ids": [b.mesh.my_id()], "names": ["Fold"]}, "then": "rhythm"})
-	check(bool(saved.get("ok", false)), "A22 saves WHO = Fold, THEN = rhythm (%s)" % str(saved))
-	check(not bool(a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "quiet"}).get("ok", true)), "THEN quiet is refused: a shared act only")
 	beat(4)
+	ma.update(a.tick(clock.ticks_ms()), clock.ticks_ms())
+	# (build 736) the peer card, as drawn: its WHO chips are the card's handles (real hit
+	# rects, hit_at as the cube taps them), and a WHO plus a THEN saves at once
+	ma.go(4, clock.ticks_ms())
+	ma.turn_until_ms = 0
+	ma.face_tap({"do": "sense", "sense": "peer"}, clock.ticks_ms())
+	var card = SenseCard.new()
+	root.add_child(card)
+	card.size = Vector2(400, 890)
+	card.show_card(ma.sense_card_view(), 1.0)
+	var who_hits: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "social_who" and String(h.action.get("kind", "")) == "peer")
+	check(who_hits.size() == 1, "the card draws one WHO chip for the Hexy near (%s)" % str(card.hits.map(func(h: Dictionary) -> String: return String(h.action.get("do", "")))))
+	check(not card.hits.any(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_try") and (ma.sense_card_view().dots as Array).is_empty(), "no tries and no dots on the peer card")
+	check(not ma.chat_view(clock.ticks_ms()).bubbles.any(func(b: Dictionary) -> bool: return (b.get("chips", []) as Array).any(func(c: Dictionary) -> bool: return String(c.label).begins_with("any Hexy"))), "no WHO chips in the chat")
+	ProofScript.tail.clear()
+	if not who_hits.is_empty():
+		ma.face_tap(card.hit_at((who_hits[0].rect as Rect2).get_center()), clock.ticks_ms())
+	card.show_card(ma.sense_card_view(), 1.0)
+	var lit: Array = ma.sense_card_view().show.chips.filter(func(c: Dictionary) -> bool: return bool(c.lit))
+	check(lit.size() == 1 and String(lit[0].action.get("kind", "")) == "peer", "the picked WHO is lit")
+	var song_hits: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "rhythm")
+	if not song_hits.is_empty():
+		ma.face_tap(card.hit_at((song_hits[0].rect as Rect2).get_center()), clock.ticks_ms())
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save who=peer:") and l.ends_with("then=rhythm level=1")), "WHO tapped, then rhythm tapped: skill_save at once %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_save"))))
+	check(String(ma.sense_card_view().rule.social_words).ends_with("→ rhythm · L1"), "the card's line: '<who> → rhythm · L1' (%s)" % str(ma.sense_card_view().rule))
+	card.queue_free()
+	ma.face_tap({"do": "sense_close"}, clock.ticks_ms())
+	check(not bool(a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "quiet"}).get("ok", true)), "THEN quiet is refused: a shared act only")
 	for i in 3:
 		ma.update(a.tick(clock.ticks_ms()), clock.ticks_ms())
 		mb.update(b.tick(clock.ticks_ms()), clock.ticks_ms())

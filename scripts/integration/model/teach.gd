@@ -174,7 +174,9 @@ static func guide(m: Object) -> Dictionary:
 		out.chips = learn
 		return out
 	out.phase = "ready"
-	out.text = "Practise %s: Hexy shows the movement, you copy it · tap practise" % cname
+	# (gd6, build 736: "Practise wave: Hexy shows the movement, you copy it" said again on every
+	# redraw on the Fold) a hint, not a reading: no line; the cell is the practise handle
+	out.text = ""
 	out.chips = [{"label": "practise", "taps": [{"do": "skill", "row": chosen}]}]
 	return out
 

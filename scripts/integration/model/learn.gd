@@ -16,7 +16,9 @@ const NO_RECORD_SENSE: String = "nothing to record — no add-on granted"
 const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Spine.ACT_LEARN_RECORD_RESUME, Spine.ACT_LEARN_RECORD_FINISH, Spine.ACT_LEARN_RECORD_DISCARD, "mark", "chip", "trace", "learn_keep", "learn_allow", "learn_offer",
 	"sense", "sense_close", "sense_section", "sense_allow",
 	# (gd5) the card's rule builder: Do it now, the WHEN name, the THEN action, a rule's switch, forget, practise
-	"rule_try", "rule_name", "rule_then", "rule_toggle", "rule_forget", "rule_practise", "rule_page"]
+	"rule_try", "rule_name", "rule_then", "rule_toggle", "rule_forget", "rule_practise", "rule_page",
+	# (gd6, build 736: the WHO chips logged "guide learn social" and did nothing: not routed) the social card
+	"social_who", "social_hand", "social_where", "social_when", "social_save"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -205,8 +207,8 @@ static func guide(m: Object) -> Dictionary:
 	var rule: Dictionary = c.rule
 	out.phase = String(sh.phase)
 	if String(sh.phase) == "social":
+		# (gd6, build 736) the card holds the handles; the chat only the reading
 		out.text = String(sh.text)
-		out.chips = Sense.social_chips(m)
 		return out
 	match String(sh.phase):
 		"cannot":
