@@ -81,7 +81,14 @@ func _when_h() -> float:
 func _show_h(v: Dictionary, tries_n: int) -> float:
 	var sh: Dictionary = v.get("show", {})
 	var button: bool = String(sh.get("phase", "")) in ["ready", "armed", "allow"]
-	return (4.0 + LABEL_ROW + (BUTTON_H + 6.0 if button else 0.0) + ROW + float(tries_n) * ROW + 6.0) * u
+	var chips: float = float(_chip_rows(sh.get("chips", []) as Array)) * (CHIP_H + CHIP_GAP)
+	return (4.0 + LABEL_ROW + (BUTTON_H + 6.0 if button else 0.0) + chips + ROW + float(tries_n) * ROW + 6.0) * u
+
+
+## (gd6, build 736) the social card's WHO / WHERE / WHEN chips: three to a row.
+const SOCIAL_COLS: int = 3
+func _chip_rows(chips: Array) -> int:
+	return ceili(float(chips.size()) / float(SOCIAL_COLS))
 
 
 func _then_h() -> float:
@@ -278,6 +285,20 @@ func _show(v: Dictionary, x0: float, y: float, iw: float, tries: Array) -> float
 		"allow":
 			_button(Rect2(x0, y, iw, BUTTON_H * u), "allow", {"do": "sense_allow"}, true)
 			y += (BUTTON_H + 6.0) * u
+		"social":
+			# (gd6, build 736: the WHO chips were in the chat, not on the card) each a handle
+			# here, the one picked lit
+			var chips: Array = sh.get("chips", [])
+			var cw: float = (iw - float(SOCIAL_COLS - 1) * CHIP_GAP * u) / float(SOCIAL_COLS)
+			var cfs: int = Style.type_px(Style.SMALL, u)
+			for i in range(chips.size()):
+				var ch: Dictionary = chips[i]
+				var r: Rect2 = Rect2(x0 + float(i % SOCIAL_COLS) * (cw + CHIP_GAP * u), y + float(i / SOCIAL_COLS) * (CHIP_H + CHIP_GAP) * u, cw, CHIP_H * u)
+				var lit: bool = bool(ch.get("lit", false))
+				box(r, Color(FOCUS, 0.22) if lit else Style.NONE, FOCUS if lit else Style.DIM, (Style.STRUT if lit else Style.LINE_W) * u, CHIP_H * u / 2.0)
+				text(Rect2(r.position.x, r.get_center().y - float(cfs) * 0.7, r.size.x, float(cfs) * 1.4), String(ch.get("label", "")), cfs, Kit.INK if lit else Kit.MUTED, true, 1, Kit.bold() if lit else null)
+				hit(r, ch.get("action", {}))
+			y += float(_chip_rows(chips)) * (CHIP_H + CHIP_GAP) * u
 	text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), String(sh.get("text", "")), sfs, Kit.INK if phase in ["ready", "armed"] else Kit.MUTED)
 	y += ROW * u
 	for t in tries:
@@ -330,7 +351,11 @@ func _rule(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	var then_w: String = String(r.get("then_words", ""))
 	var words: String = "%s → %s" % [String(r.get("when", "")), then_w if then_w != "" else "nothing yet"]
 	var left: String = ""
-	if bool(r.get("saving", false)):
+	if r.has("social_words"):
+		# (gd6, build 736) a social skill: "<who> → <act>" and its level, never tries
+		words = String(r.social_words)
+		left = String(r.get("social_left", ""))
+	elif bool(r.get("saving", false)):
 		left = "saving"
 	elif String(v.get("saved_why", "")) != "":
 		left = "not saved: " + String(v.saved_why)

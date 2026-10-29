@@ -184,11 +184,11 @@ func _test_guide() -> void:
 	_at(m, 3)
 	_feed(m, fb, 1000)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "ready" and g.text == "Practise wave: Hexy shows the movement, you copy it · tap practise" and _labels(g) == ["practise"],
-		"guide ready: '%s' %s" % [g.text, str(_labels(g))])
+	# (gd6, build 736) the ready hint was said again on every redraw: no line, the handle stays
+	check(g.phase == "ready" and g.text == "" and _labels(g) == ["practise"],
+		"guide ready: no hint line, its practise handle kept '%s' %s" % [g.text, str(_labels(g))])
 	var bubbles: Array = m.chat_view(1000).bubbles
-	check(String(bubbles[-1].id).begins_with("guide:3:ready") and bubbles[-1].guide == "teach line ready"
-		and (bubbles[-1].chips as Array).map(func(x): return x.id) == ["guide|practise"], "guide ready: Hexy's last bubble, chip guide|practise")
+	check(not bubbles.any(func(b): return String(b.id).begins_with("guide:3:ready")), "guide ready: no bubble repeated in the chat")
 	var labels: Array = []
 	for b in bubbles:
 		labels.append_array((b.chips as Array).map(func(x): return String(x.label)))

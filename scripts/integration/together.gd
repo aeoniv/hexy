@@ -1492,8 +1492,13 @@ func _together_timing(cur: Dictionary, key: String) -> bool:
 	if _air_waiting() and t - int(_air_wait_since[key]) < air_wait_max_ms:
 		_air_proof(kind + "_wait", _rhythm_peer(cur), key + ":wait", "err_ms=%.0f why=the chirp clock is coming" % bound)
 		return false
-	_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f best_effort" % [source, bound])
-	_say(key + ":best", "%s · best effort: the two phones agree within %d ms" % [kind, int(ceilf(bound))])
+	# (gd6, build 736: "agree within 3599 ms" with a 5-25 ms gap) the bound is the radio's
+	# round trip over two (beacons wait up to 2 s each way); the two room clocks are measured
+	# apart by gap_ms: that is the line, the bound stays in the proof
+	var gap: Variant = st.get("gap_ms")
+	var shown: float = float(gap) if (gap is int or gap is float) and is_finite(float(gap)) else bound
+	_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f gap_ms=%s best_effort" % [source, bound, ("%.1f" % float(gap)) if (gap is int or gap is float) else "-"])
+	_say(key + ":best", "%s · best effort: the two phones agree within %d ms" % [kind, int(ceilf(shown))])
 	return true
 
 

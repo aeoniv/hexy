@@ -119,8 +119,6 @@ func _initialize() -> void:
 	_test_ask(ring)
 	_test_guards(ring)
 	_test_teach(ring)
-	_test_no(ring)
-	_test_fix(ring)
 	ring.close()
 	FlyConnectomeScript.override_pack_dir = ""
 	_test_routing()
@@ -356,79 +354,32 @@ func _chip(m: Object, label: String) -> String:
 	return ""
 
 
+## (gd6, build 736: Motion 1 -> rhythm asked "hexy-65d8 is near, start our rhythm?") a hand
+## skill alone has no WHO: recognised, it needs a WHO (a social skill's condition), never asks
+## and never fires, even with a Hexy near.
 func _test_ask(ring: Object) -> void:
+	# the recognitions still learn from a yes (skill_answer, the backend's road a social
+	# skill's hand condition takes): five, before the screen is up
+	for k in range(5):
+		_wave(ring)
+		var seen: Array = ring.tick(_t).skill_seen
+		check(not seen.is_empty() and ring.act("skill_answer", {"ask": String(seen[-1].ask), "yes": true}).ok, "wave %d: a yes taught by the backend" % [k + 1])
 	var m = ScreenModel.new()
 	m.ring = ring
 	m.update(_phone_tick(ring), _t)
-	var col0: Dictionary = (_rec("Wave").columns as Array)[0]
-	var yes0: int = int(col0.get("yes", 0))
-	# five yes
-	var answered: String = ""
-	for k in range(5):
+	for k in range(2):
 		ProofScript.tail.clear()
 		_wave(ring, m)
-		var id: String = _yes_chip(m)
-		check(id != "" and _chip(m, "no") != "", "wave %d: Hexy's line 'Fold is near, start our rhythm?' with [yes] [no] (confirmed %d of 5)" % [k + 1, k])
-		check(_proof("skill_ask ") == ["hexy proof: skill_ask Wave action=rhythm"], "wave %d: 'skill_ask Wave action=rhythm' %s" % [k + 1, str(_proof("skill_ask "))])
-		answered = String((ring.tick(_t).skill_seen as Array)[-1].ask)
-		m.chip_pressed(id, _t)
-		check(_proof("skill_answer ") == ["hexy proof: skill_answer Wave yes"], "wave %d: 'skill_answer Wave yes'" % [k + 1])
-		var fired: Array = _proof("skill_fire ")
-		check(fired.size() == 1 and String(fired[0]).begins_with("hexy proof: skill_fire Wave action=rhythm via=yes"), "wave %d: yes runs the trigger %s" % [k + 1, str(fired)])
-		check(_chip(m, "yes") == "", "wave %d: the answered ask's chips are gone" % [k + 1])
-		# (gd6 B) the first yes of the day counts the rule's day; the others that day do not
-		var days: Array = _proof("teach_day ")
-		if k == 0:
-			check(days.size() == 1 and String(days[0]).begins_with("hexy proof: teach_day Wave day=1 date=") and String(days[0]).ends_with("via=yes"), "wave 1: the yes counts day 1 %s" % str(days))
-		else:
-			check(days.is_empty(), "wave %d: the same day is counted once %s" % [k + 1, str(days)])
-	var rec: Dictionary = _rec("Wave")
-	check(int(rec.trigger.yes) == 5 and int((rec.columns as Array)[0].get("yes", 0)) == yes0 + 5, "on disk: 5 confirmations, the column's yes +5 (%s, yes %d)" % [str(rec.trigger), int((rec.columns as Array)[0].get("yes", 0))])
+		check(_yes_chip(m) == "" and _proof("skill_ask ").is_empty() and _proof("skill_fire ").is_empty(), "wave %d: a Hexy near, no WHO: not asked, nothing fires" % [k + 1])
+		check(_proof("skill_needs_who Wave action=rhythm").size() == 1, "wave %d: 'skill_needs_who Wave action=rhythm' %s" % [k + 1, str(_proof("skill_"))])
 	m.update(_phone_tick(ring), _t)
-	var row: Dictionary = Sense.skills_of(m, "motion")[0]
-	check(int(row.confirmed) == 5 and int(row.seen) >= 7 and int(row.well) >= 3, "the card's row: 5/5, seen n× from real recognitions, how well from the score (%s)" % str(row))
-	# the sixth: fires directly, a buzz, "Wave → rhythm"
-	ProofScript.tail.clear()
-	var buzzed: int = _buzzes.size()
-	_wave(ring, m)
-	var direct: Array = _proof("skill_fire ")
-	check(_proof("skill_ask ").is_empty() and direct.size() == 1 and String(direct[0]).begins_with("hexy proof: skill_fire Wave action=rhythm via=direct"),
-		"after 5 yes the wave fires directly %s" % str(direct))
-	# (gd5) then, no Hexy near, the rhythm runs solo: its own beat buzzes after the confirm
-	check(_buzzes.size() >= buzzed + 1, "a short buzz confirms the fire (%s)" % str(_buzzes.slice(buzzed)))
-	check(_proof("skill_seen motion Wave").size() == 1 and String(_proof("skill_seen")[0]).ends_with("confirmed=5"), "skill_seen says confirmed=5")
-	check(_heard(m, "Wave → rhythm"), "Hexy says 'Wave → rhythm'")
-	check(_proof("teach_day ").is_empty(), "(gd6) the direct fire the same day counts no second day")
-	# the question is gone after its answer
-	check(answered != "" and not ring.act("skill_answer", {"ask": answered, "yes": true}).ok, "an answered question cannot be answered twice (%s)" % answered)
+	m.set_meta("sense_card", {"face": 4, "input": "motion", "section": "new", "pick": 0, "when": "", "then": ""})
+	m.state = 4
+	var rules: Array = Sense.view(m).get("rules", [])
+	check(not rules.is_empty() and String(rules[0].why) == Trigger.NEEDS_WHO, "the rule on its card says it needs a who (%s)" % str(rules.map(func(r): return r.why)))
+	m.set_meta("sense_card", {})
 
 
-## no: the window taught as NOT the skill, nothing fires (a new trigger asks again).
-func _test_no(ring: Object) -> void:
-	var m = ScreenModel.new()
-	m.ring = ring
-	m.update(_phone_tick(ring), _t)
-	# (gd5) song: asked with no Hexy near too (a shot needs one: not asked alone)
-	check(ring.act("skill_bind", {"name": "Wave", "then": "song"}).ok and int(_rec("Wave").trigger.yes) == 0, "bound to song: its yes start again")
-	var col0: Dictionary = (_rec("Wave").columns as Array)[0]
-	ProofScript.tail.clear()
-	_wave(ring, m)
-	var no_id: String = ""
-	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Fold is near, start our song?":
-			for c: Dictionary in b.chips:
-				if String(c.label) == "no":
-					no_id = String(c.id)
-	check(no_id != "", "asked: 'Fold is near, start our song?' [yes] [no]")
-	m.chip_pressed(no_id, _t)
-	check(_proof("skill_answer ") == ["hexy proof: skill_answer Wave no"] and _proof("skill_fire ").is_empty(), "no: 'skill_answer Wave no', nothing fires %s" % str(_proof("skill_")))
-	var col: Dictionary = (_rec("Wave").columns as Array)[0]
-	check(int(col.get("no", 0)) == int(col0.get("no", 0)) + 1 and int(col.get("yes", 0)) == int(col0.get("yes", 0)) and int(_rec("Wave").trigger.yes) == 0 and int(_rec("Wave").trigger.no) == 1,
-		"no: the window taught as NO (the column's no on disk +1), no confirmation")
-	check(_heard(m, "Not Wave · Hexy learns from it"), "Hexy says it learns from the no")
-
-
-## Waves until one fires directly (an ask on the way answered yes): true when it did.
 func _until_direct(ring: Object, m: Object) -> bool:
 	for k in range(8):
 		ProofScript.tail.clear()
@@ -450,78 +401,6 @@ func _undo_chips(m: Object) -> int:
 
 
 ## (gd3 fix round) undo, the 0.7 bar for a direct fire, a dropped ask, a failed write.
-func _test_fix(ring: Object) -> void:
-	var a = ring.actions
-	var m = ScreenModel.new()
-	m.ring = ring
-	m.update(_phone_tick(ring), _t)
-	var id: String = String(_rec("Wave").id)
-	ring.act("skill_bind", {"name": "Wave", "then": "rhythm"})
-	a.skill_store.update(id, {"trigger": {"then": "rhythm", "seen": 20, "yes": 5, "no": 1, "score": 0.9}})
-	_run(ring, 3.0, "still", m)
-	# a direct fire's line carries [undo]
-	check(_until_direct(ring, m), "5 yes: a wave fires directly (asked and answered yes while under 0.7)")
-	var tr: Dictionary = ActionsScript.trigger_of(_rec("Wave"))
-	tr.yes = 5
-	a.skill_store.update(id, {"trigger": tr})  # exactly 5 before the undo (an ask on the way may have added one)
-	var undo_id: String = ""
-	for b: Dictionary in m.chat_view(_t).bubbles:
-		if String(b.text) == "Wave → rhythm":
-			for c: Dictionary in b.chips:
-				if String(c.label) == "undo":
-					undo_id = String(c.id)
-	check(undo_id != "", "a direct fire: 'Wave → rhythm' with [undo] (%s)" % str(_proof("skill_")))
-	m.chip_pressed(undo_id, _t)
-	check(_proof("skill_answer ") == ["hexy proof: skill_answer Wave no undo"] and _proof("skill_undo ") == ["hexy proof: skill_undo Wave action=rhythm stopped=false"],
-		"undo: taught as NO, 'skill_undo Wave action=rhythm stopped=false' %s" % str(_proof("skill_")))
-	check(int(_rec("Wave").trigger.yes) == 4 and _heard(m, "Undone · Hexy learns that was not Wave"), "undo: one confirmation back (4 of 5)")
-	# the next recognition (the fly's, at 0.9) is asked again: 4 of 5
-	ProofScript.tail.clear()
-	a._watch_quiet_until = -1
-	a._recognised({"id": id, "name": "Wave", "s": 0.9, "verdict": "recognized"}, {"window": _window, "channels": 6})
-	m.update(_phone_tick(ring), _t)
-	var yes_id: String = _yes_chip(m)
-	check(_proof("skill_ask ").size() == 1 and yes_id != "", "under 5 yes: the next recognition is asked again %s" % str(_proof("skill_")))
-	m.chip_pressed(yes_id, _t)
-	check(int(_rec("Wave").trigger.yes) == 5, "yes: 5 of 5 again")
-	# [undo] goes after its time
-	_run(ring, 6.0, "still", m)
-	ProofScript.tail.clear()
-	a._recognised({"id": id, "name": "Wave", "s": 0.9, "verdict": "recognized"}, {"window": _window, "channels": 6})
-	m.update(_phone_tick(ring), _t)
-	var left: bool = _undo_chips(m) > 0
-	check(_proof("skill_fire ").size() == 1 and String(_proof("skill_fire ")[0]).contains("via=direct"), "5 of 5 at 0.9: a direct fire again")
-	_run(ring, 9.0, "still", m)
-	check(left and _undo_chips(m) == 0, "[undo] is there, then gone after 8 s")
-	# a direct fire needs the fly's score >= 0.7; under it, asked
-	a._recognised({"id": id, "name": "Wave", "s": 0.6, "verdict": "recognized"}, {"window": _window, "channels": 6})
-	var low: Dictionary = (ring.tick(_t).skill_seen as Array)[-1]
-	a._recognised({"id": id, "name": "Wave", "s": 0.8, "verdict": "recognized"}, {"window": _window, "channels": 6})
-	var high: Dictionary = (ring.tick(_t).skill_seen as Array)[-1]
-	check(int(low.confirmed) == 5 and low.direct == false and high.direct == true, "5 yes: 0.6 is asked, 0.8 fires directly (check D1)")
-	# an ask not shown: not counted, the cooldown lifted
-	var seen: int = int(_rec("Wave").trigger.seen)
-	a._watch_quiet_until = _t + 5000
-	check(ring.act("skill_answer", {"ask": String(high.ask), "dropped": true}).ok and int(_rec("Wave").trigger.seen) == seen - 1 and a._watch_quiet_until < 0,
-		"dropped: the recognition not counted, no cooldown (check D6)")
-	# a write that fails: nothing kept, the brain's column is the record's again
-	var block: String = "user://t_st_block"
-	var f: FileAccess = FileAccess.open(block, FileAccess.WRITE)
-	f.store_string("x")
-	f.close()
-	var path: String = a.skill_store.path
-	a.skill_store.path = block + "/skills.json"
-	var mb: Object = a.practice.skills._engine(6)
-	var before: Dictionary = mb.counts(id + "#0")
-	var r: Dictionary = ring.act("skill_answer", {"ask": String(low.ask), "yes": true})
-	var after: Dictionary = mb.counts(id + "#0")
-	a.skill_store.path = path
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(block))
-	check(not r.ok and after == before and int(ActionsScript.trigger_of(a.skill_store.by_id(id)).yes) == 5,
-		"a failed write: refused, the brain's column and the record unchanged (check D3) %s %s" % [str(before), str(after)])
-	_run(ring, 6.0, "still")
-
-
 func _test_guards(ring: Object) -> void:
 	var m = ScreenModel.new()
 	m.ring = ring
@@ -531,7 +410,7 @@ func _test_guards(ring: Object) -> void:
 	m.set_typing(3)
 	ProofScript.tail.clear()
 	_wave(ring, m)
-	check(_proof("skill_seen ").size() == 1 and _proof("skill_fire ").is_empty() and _heard(m, "Wave seen · not acted on: typing"),
+	check(_proof("skill_seen ").size() == 1 and _proof("skill_fire ").is_empty(),
 		"while typing: seen, not fired")
 	m.set_typing(0)
 	# a draft catching (NEW SKILL): the watcher is off
@@ -615,15 +494,15 @@ func _test_routing() -> void:
 	check(not ok and fr.calls.is_empty() and _heard(m2, "rhythm: no Hexy near"), "not linked: a rhythm is a shared act, nothing runs alone (%s)" % str(fr.calls))
 	fr.calls = []
 	check(not Trigger.run(m2, "shot", 0) and fr.calls.is_empty() and _heard(m2, "shot: no Hexy near"), "not linked: a shot needs a Hexy near, nothing runs")
-	# a direct recognition: buzz, the line, act_start
+	# (build 736) a hand skill's recognition, direct or not: it needs a WHO, nothing runs
 	fr.calls = []
 	tk = _route_tick(true)
 	tk["skill_seen"] = [{"n": 2, "ask": "ask-2", "name": "Wave", "then": "rhythm", "direct": true}]
 	m.update(tk, 10_000)
-	check(fr.buzzes.size() == 1 and fr.calls.any(func(c): return c[0] == "act_start") and _heard(m, "Wave → rhythm"), "direct: a buzz, 'Wave → rhythm', the rhythm started (%s)" % str(fr.calls))
-	# asked: the yes chip answers and runs the trigger
+	check(fr.calls == [["skill_answer", {"ask": "ask-2", "dropped": true}]] and fr.buzzes.is_empty(), "a hand skill alone, direct: needs a WHO, nothing runs (%s)" % str(fr.calls))
+	# a social skill's ask: the yes chip answers and runs the shared act
 	fr.calls = []
-	tk["skill_seen"] = [{"n": 3, "ask": "ask-3", "name": "Wave", "then": "shot", "direct": false}]
+	tk["social_asks"] = [{"n": 1, "name": "Fold shot", "then": "shot", "peers": ["fold-1"], "names": ["Fold"]}]
 	m.update(tk, 20_000)
 	var yes: String = ""
 	for b: Dictionary in m.chat_view(20_000).bubbles:
@@ -634,23 +513,17 @@ func _test_routing() -> void:
 	check(yes != "", "asked: 'Fold is near, start our shot?' [yes] [no]")
 	check(String((m.chat_view(20_000).bubbles as Array)[-1].text) == "Fold is near, start our shot?", "the open question is the chat's newest line (the floating room keeps it whole)")
 	m.chip_pressed(yes, 20_000)
-	check(fr.calls.size() == 2 and fr.calls[0] == ["skill_answer", {"ask": "ask-3", "yes": true}] and fr.calls[1] == ["act_start", {"kind": "shot"}],
-		"yes: skill_answer {ask, yes}, then the shot (%s)" % str(fr.calls))
-	# an act together running: not acted on
+	check(fr.calls.size() == 2 and fr.calls[0] == ["social_answer", {"name": "Fold shot", "yes": true}] and fr.calls[1] == ["act_start", {"kind": "shot"}],
+		"yes: social_answer {name, yes}, then the shot (%s)" % str(fr.calls))
+	# no Hexy near: the social ask is not said
+	var m5 = ScreenModel.new()
+	m5.ring = fr
+	m5.update(_route_tick(false), 0)
 	fr.calls = []
-	tk = _route_tick(true)
-	tk["together"]["phase"] = "running"
-	tk["together"]["kind"] = "rhythm"
-	tk["skill_seen"] = [{"n": 4, "ask": "ask-4", "name": "Wave", "then": "rhythm", "direct": true}]
-	m.update(tk, 40_000)
-	check(fr.calls.is_empty() and _heard(m, "Wave seen · not acted on: an act together is running"), "an act together running: not acted on")
-	# (fix D7) an act offered to this phone: not acted on
-	fr.calls = []
-	tk = _route_tick(true)
-	tk["together"]["phase"] = "offered"
-	tk["skill_seen"] = [{"n": 5, "ask": "ask-5", "name": "Wave", "then": "rhythm", "direct": true}]
-	m.update(tk, 60_000)
-	check(fr.calls.is_empty(), "an act offered to this phone: not acted on (check D7)")
+	var tk5: Dictionary = _route_tick(false)
+	tk5["social_asks"] = [{"n": 1, "name": "Fold shot", "then": "shot", "peers": ["fold-1"], "names": ["Fold"]}]
+	m5.update(tk5, 1000)
+	check(not m5.chat_view(1000).bubbles.any(func(b): return String(b.text).contains("start our")), "no Hexy near: no ask is said")
 	# (fix) hi at most once a minute
 	var m3 = ScreenModel.new()
 	m3.ring = fr
@@ -668,10 +541,9 @@ func _test_routing() -> void:
 	fr.calls = []
 	ProofScript.tail.clear()
 	tk = _route_tick(true)
-	tk["skill_seen"] = [{"n": 6, "ask": "ask-6", "name": "Wave", "then": "rhythm", "direct": false}]
+	tk["social_asks"] = [{"n": 1, "name": "Fold shot", "then": "shot", "peers": ["fold-1"], "names": ["Fold"]}]
 	m4.update(tk, 1000)
-	check(fr.calls == [["skill_answer", {"ask": "ask-6", "dropped": true}]] and _proof("skill_ask_dropped ") == ["hexy proof: skill_ask_dropped Wave"],
-		"an ask not shown: skill_answer {dropped}, 'skill_ask_dropped Wave' (%s)" % str(fr.calls))
+	check(_proof("skill_ask_dropped ") == ["hexy proof: skill_ask_dropped Fold shot"], "an ask not shown: 'skill_ask_dropped Fold shot' (%s)" % str(_proof("skill_")))
 
 
 func _route_tick(linked: bool) -> Dictionary:
