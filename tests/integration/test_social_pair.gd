@@ -10,6 +10,21 @@ const Trigger = preload("res://scripts/integration/model/trigger.gd")
 const SongStore = preload("res://scripts/logic/journal/song_store.gd")
 
 
+## The phone's speaker (a headless run has none): plays when asked.
+class Player:
+	extends "res://scripts/integration/song_player.gd"
+	var on: bool = false
+	func play_from(_ms: float) -> bool:
+		if _stream == null:
+			return false
+		on = true
+		return true
+	func playing() -> bool:
+		return on
+	func stop() -> void:
+		on = false
+
+
 ## A phone's music picker that opens and never answers.
 class SilentPicker:
 	extends Object
@@ -114,6 +129,8 @@ func _run_case() -> void:
 	# (build 740) as on the phones: a music picker that opens and never answers (behind Learn),
 	# and the person on Learn, not on Share
 	SongStore.native = SilentPicker.new()
+	a.together.player = Player.new()
+	b.together.player = Player.new()
 	check(int(ma.state) == 4, "the person is on Learn, Share is not open")
 	if not asks.is_empty():
 		ma.drop_pressed(String(asks[0].id), "yes", clock.ticks_ms())
@@ -136,12 +153,40 @@ func _run_case() -> void:
 	check(not ma.chat_view(clock.ticks_ms()).bubbles.any(func(bb: Dictionary) -> bool: return String(bb.text).contains("hexy_tune")), "never Hexy's tune")
 	check(ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: act_start kind=song")).size() == 1, "one song start for one yes")
 	SongStore.native = null
-	# (song_baked is the guest's line when it did not hold the song yet; the two rings here
-	# share one profile's songs folder, so the Fold already holds it)
 	var seq: Array = ["song_now", "act_start kind=song", "song_offer", "song_join", "song_start"]
 	var tail: Array = ProofScript.tail.duplicate()
 	check(seq.all(func(k: String) -> bool: return tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: " + k))),
 		"the door's own sequence: song_now -> act_start -> song_offer -> song_join -> song_start, both phones playing (%s)" % str(tail.filter(func(l: String) -> bool: return l.contains("song"))))
+	# (build 742: the song stopped at ~60 s, why=act_over) the act lasts as long as its track
+	var track_ms: float = float(a.together.song_seam().get("length_ms", 0.0))
+	var act_a: Dictionary = a.together.session.current(a.together.room_now())
+	check(track_ms > 200000.0 and int(act_a.get("end_at", 0)) - int(act_a.get("at", 0)) >= int(track_ms),
+		"the song act holds the room for its whole track (%d ms for a %d ms track)" % [int(act_a.get("end_at", 0)) - int(act_a.get("at", 0)), int(track_ms)])
+	# the songs' own clock, ticked alone (the rest of the rings is not under test here)
+	for k in range(8):
+		clock.advance_ms(10000)
+		for r: Object in rings: r.together.tick(clock.ticks_ms())
+		air.flush()
+	check(bool(a.together.session.plays(a.together.room_now())) and bool(b.together.session.plays(b.together.room_now())), "80 s in: both phones still play it")
+	check(not ProofScript.tail.any(func(l: String) -> bool: return l.contains("song_stop why=act_over")), "no act_over stop past 60 s")
+	# (build 742) the Fold's own song skill fires during the A22's song: it is in it already
+	ProofScript.tail.clear()
+	var fold_yes: Dictionary = b.together.song_now(a.mesh.my_id())
+	check(bool(fold_yes.get("ok", false)) and ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: song_now joined already"))
+		and not ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: act_start")), "a second song yes during the song starts nothing and says nothing")
+	ProofScript.tail.clear()
+	var at_song: int = int(act_a.get("at", 0))
+	var guard: int = 0
+	while float(a.together.room_now()) < float(at_song) + track_ms + 30000.0 and guard < 200:
+		guard += 1
+		clock.advance_ms(5000)
+		for r: Object in rings: r.together.tick(clock.ticks_ms())
+		air.flush()
+	var stops: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: song_stop why="))
+	check(stops.size() == 2 and stops.all(func(l: String) -> bool: return l.contains("why=track_end")), "at the track's end the song stops on both: why=track_end %s" % str(stops))
+	check(a.together.session.phase(a.together.room_now()) in ["ended", "idle"], "and the act is over (%s)" % a.together.session.phase(a.together.room_now()))
+	# (song_baked is the guest's line when it did not hold the song yet; the two rings here
+	# share one profile's songs folder, so the Fold already holds it)
 	check(int(a.actions.social_rows()[0].level) == 1, "one yes: still level 1")
 	# a stranger's advert that matches: said once per peer per day
 	a.actions._fix_ll = {"lat": 38.7223, "lon": -9.1393}

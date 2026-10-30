@@ -145,6 +145,10 @@ const SEAM_NOT_BUILT: Dictionary = {"ready": false, "why": "not built"}
 const NO_CADENCE: String = "no step cadence on this phone"
 ## (gd6) The longest a song act holds the room.
 const SONG_MAX_MS: int = 60000
+## (build 742) A song act holds the room this long past its track's length: the cue waits
+## for the guest to hold the song, so the track starts after the act's instant; the starter's
+## stop at the track's end (why=track_end) ends the act well before this ceiling.
+const SONG_END_PAD_MS: int = 120000
 var _song_said_play: String = ""
 ## The phone's stored speaker lag (chirp_cal.gd:20-22: file, section, key).
 const LAG_FILE: String = "user://chirp_cal.cfg"
@@ -486,6 +490,17 @@ func song_now(peer: String) -> Dictionary:
 		if _song_picker.has_method("close"):
 			_song_picker.close()
 		_song_picker = null
+	var cur: Dictionary = session.current(room_now())
+	if String(cur.get("kind", "")) == ActSessionScript.KIND_SONG and not bool(cur.get("cancelled", false)) and session.phase(room_now()) in ["counting", "running", "offered"]:
+		# (build 742: the Fold's own song skill fired during the A22's song) a song already on:
+		# this phone joins it (late, at its place), nothing starts and nothing is said
+		if String(cur.get("state", "")) == "joined":
+			Proof.raw("song_now joined already")
+			return {"ok": true, "reason": ""}
+		var joined: Dictionary = session.join_ally(String(cur.get("by", "")), room_now(), own_shot())
+		Proof.raw("song_now join %s ok=%s" % [String(cur.get("by", "")).left(8), str(bool(joined.get("ok", false))).to_lower()])
+		_send(joined)
+		return {"ok": bool(joined.get("ok", false)), "reason": ""}
 	Proof.raw("song_now peer=%s" % peer.left(8))
 	# the baked song: every phone holds it by its hash, nothing to send, both play at once
 	_pick_peer = peer
@@ -1011,7 +1026,11 @@ func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 		# (gd6, build 704: a song held the room for an hour) a song ends at its track's end (the
 		# deck's stop, the starter's act_stop) and holds the room SONG_MAX_MS at most (a pause
 		# keeps it within that)
-		len_ms = SONG_MAX_MS
+		# (gd6, build 742: Eight Steps of Qi stopped after ~60 s, "song_stop why=act_over") the
+		# act lasts as long as its track (the deck's own end stops it first: why=track_end), or
+		# until a stop or the other phone leaving; SONG_MAX_MS only when the length is unknown
+		var track_ms: Variant = sg.get("length_ms")
+		len_ms = mini(ActSessionScript.MAX_LEN_MS, int(ceilf(float(track_ms))) + SONG_END_PAD_MS) if (track_ms is int or track_ms is float) and float(track_ms) > 0.0 else SONG_MAX_MS
 	if kind == ActSessionScript.KIND_RHYTHM:
 		# (gd6 fix, Fold build 696: "no step cadence on this phone", the rule's rhythm did
 		# nothing) a rhythm never fails for want of a cadence: the cadence only tunes it
@@ -1801,7 +1820,23 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	var mine: bool = not cur.is_empty() and now != null and (phase == "counting" or phase == "running")
 	mine = mine and String(cur["kind"]) == ActSessionScript.KIND_SONG and String(cur["state"]) == "joined"
 	if not mine:
-		_song_stop()
+		# (build 742) why the song stopped: a stop tapped, the other phone gone, or the act over
+		if not cur.is_empty() and String(cur.get("kind", "")) == ActSessionScript.KIND_SONG and now != null \
+				and int(cur.get("end_at", 0)) < int(cur.get("at", 0)) + int(cur.get("len_ms", SONG_MAX_MS)) and phase == "ended":
+			_song_stop("stopped")
+		else:
+			_song_stop()
+		return
+	# (build 742) the other phone left: the song ends on both (the starter's stop)
+	if phase == "running" and not _song_peer_here(cur):
+		if _peer_gone_ms < 0:
+			_peer_gone_ms = local_ms
+	else:
+		_peer_gone_ms = -1
+	if phase == "running" and _peer_gone_ms >= 0 and local_ms - _peer_gone_ms >= PEER_GONE_MS:
+		if String(cur.get("by", "")) == session.my_id():
+			_send(session.stop(now))
+		_song_stop("peer_left")
 		return
 	_song_prepare(cur, local_ms)
 	if _song_failed:
@@ -1859,7 +1894,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 	deck.tick(float(now))
 	var st: Dictionary = deck.state(float(now))
 	if String(st["mode"]) == "stopped":
-		_stop_why = "end"
+		_stop_why = "track_end"
 		_song_hush(minf(float(now), deck.end_at()))
 		_end(now, cur)
 		if String(cur["by"]) == session.my_id() and not _song_end_stop_sent:
@@ -1998,8 +2033,23 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 		_song_fail("song start missed")
 
 
+## (build 742) A link that blinks is not a leave: gone this long, the song stops.
+const PEER_GONE_MS: int = 8000
+var _peer_gone_ms: int = -1
+
+
+## (build 742) Whether another phone of the song is still linked.
+func _song_peer_here(cur: Dictionary) -> bool:
+	for id: Variant in session.roster(room_now()):
+		if String(id) != String(session.my_id()) and bool(mesh.is_linked(String(id))):
+			return true
+	return false
+
+
 ## Silence the player (a pause, the end, a leave); the span stays for the result.
 func _song_hush(at: Variant = null) -> void:
+	# (build 742) the stop is said whenever a span was playing, the player's own state aside
+	var was: bool = _span.has("from") or (player != null and player.playing())
 	if not _song_probe.is_empty():
 		var samples: Array = _song_probe["samples"]
 		if samples.is_empty():
@@ -2013,14 +2063,15 @@ func _song_hush(at: Variant = null) -> void:
 		var to: float = float(at) if at != null else float(room_now()) if room_now() != null else float(_span["from"])
 		_span["played_ms"] = float(_span.get("played_ms", 0.0)) + maxf(0.0, to - float(_span["from"]))
 		_span.erase("from")
-	if player != null and player.playing():
+	if was:
 		Proof.raw("song_stop why=%s" % _stop_why)
+	if player != null and player.playing():
 		player.stop()
 	_stop_why = "hush"
 
 
-func _song_stop() -> void:
-	_stop_why = "act_over"
+func _song_stop(why: String = "act_over") -> void:
+	_stop_why = why
 	_song_hush()
 	_song_key = ""
 	_armed = false

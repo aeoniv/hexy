@@ -14,6 +14,9 @@ const ABOUT_PROMPT: String = r"(?i)\b(the system|system prompt|the prompt|prompt
 ## that says nothing it read is no line.
 const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feeling something|something,? but i|i feel like i'?m going to|a good time here)\b"
 
+## (gd6, build 742) the lowest line's own words are its dial's, never a voice line.
+const LOWEST: String = r"(?i)is lowest:|lines are absent|no line cells"
+
 ## (g547) Bare numbers where names belong: "a Hexy near: 0 and 0", a line that is only digits.
 const BARE_NUMBERS: String = r"(?i)\b\d+\s*(?:and|&|,|/)\s*\d+\b|^[\s\d.,:;-]+$|\bnear:\s*\d|\bname:\s*\d"
 
@@ -54,7 +57,7 @@ static func well_formed(text: String) -> bool:
 		if not (_letters.search(bare) != null and bare.length() >= 4) and not ONE_WORD_OK.has(bare.to_lower()):
 			return false
 	if _rx.is_empty():
-		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT, BARE_NUMBERS, VAGUE]:
+		for pat: String in [ROLE_TAG, SNAKE, MARKUP, ABOUT_PROMPT, BARE_NUMBERS, VAGUE, LOWEST]:
 			_rx.append(RegEx.create_from_string(pat))
 	for rx: RegEx in _rx:
 		if rx.search(t) != null:
