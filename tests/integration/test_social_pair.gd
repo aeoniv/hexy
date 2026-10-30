@@ -7,6 +7,16 @@ const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Social = preload("res://scripts/logic/journal/social_skill.gd")
 const SenseCard = preload("res://ui/sense_card.gd")
 const Trigger = preload("res://scripts/integration/model/trigger.gd")
+const SongStore = preload("res://scripts/logic/journal/song_store.gd")
+
+
+## A phone's music picker that opens and never answers.
+class SilentPicker:
+	extends Object
+	signal audio_picked(path: String, name: String, size_bytes: int)
+	signal audio_pick_failed(reason: String)
+	func pick_audio() -> void:
+		pass
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 
 func _drops(m: Object, text_has: String) -> Array:
@@ -101,6 +111,10 @@ func _run_case() -> void:
 	var rows: Array = a.last_tick.get("social", [])
 	check(rows.size() == 1 and int(rows[0].level) == 1, "the skill is on the cells at level 1")
 	ProofScript.tail.clear()
+	# (build 740) as on the phones: a music picker that opens and never answers (behind Learn),
+	# and the person on Learn, not on Share
+	SongStore.native = SilentPicker.new()
+	check(int(ma.state) == 4, "the person is on Learn, Share is not open")
 	if not asks.is_empty():
 		ma.drop_pressed(String(asks[0].id), "yes", clock.ticks_ms())
 	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_door song peer=")), "the yes taps Share's song door with the Fold picked %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_") or l.contains("song"))))
@@ -121,6 +135,13 @@ func _run_case() -> void:
 	check(bool(a.together.session.plays(now_a)) and bool(b.together.session.plays(now_b)), "both phones play it (A22 %s, Fold %s)" % [a.together.session.phase(now_a), b.together.session.phase(now_b)])
 	check(not ma.chat_view(clock.ticks_ms()).bubbles.any(func(bb: Dictionary) -> bool: return String(bb.text).contains("hexy_tune")), "never Hexy's tune")
 	check(ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: act_start kind=song")).size() == 1, "one song start for one yes")
+	SongStore.native = null
+	# (song_baked is the guest's line when it did not hold the song yet; the two rings here
+	# share one profile's songs folder, so the Fold already holds it)
+	var seq: Array = ["song_now", "act_start kind=song", "song_offer", "song_join", "song_start"]
+	var tail: Array = ProofScript.tail.duplicate()
+	check(seq.all(func(k: String) -> bool: return tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: " + k))),
+		"the door's own sequence: song_now -> act_start -> song_offer -> song_join -> song_start, both phones playing (%s)" % str(tail.filter(func(l: String) -> bool: return l.contains("song"))))
 	check(int(a.actions.social_rows()[0].level) == 1, "one yes: still level 1")
 	# a stranger's advert that matches: said once per peer per day
 	a.actions._fix_ll = {"lat": 38.7223, "lon": -9.1393}

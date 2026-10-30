@@ -339,8 +339,14 @@ static func run(m: Object, then: String, now_ms: int, by: String = "", via: Stri
 		Share._put(m, "pending", "")
 		Share._put(m, "peer", String(to.get("id", "")))
 		var before: int = int(m._drop_serial)
-		Share.tap(m, {"do": "activity_door", "act": then}, Share.view(m), now_ms)
 		ProofScript.raw("skill_door %s peer=%s" % [then, String(to.get("id", "")).left(8)])
+		if then == Spine.DOOR_SONG:
+			# (gd6, build 740) the door's song act without its picker: the song starts now
+			var sr: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": then, "args": {"peer": String(to.get("id", "")), "now": true}})
+			if not bool(sr.get("ok", false)):
+				m.say("song · " + String(sr.get("reason", "")), now_ms)
+			return bool(sr.get("ok", false))
+		Share.tap(m, {"do": "activity_door", "act": then}, Share.view(m), now_ms)
 		if then == Spine.DOOR_PAY:
 			m.go(6, now_ms)
 		return int(m._drop_serial) == before or then == Spine.DOOR_PAY

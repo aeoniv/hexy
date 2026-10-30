@@ -473,6 +473,26 @@ func pick_song(peer: String) -> Dictionary:
 	return {"ok": true, "reason": ""}
 
 
+## (gd6, build 740) THE SONG WITHOUT THE PICKER, for a skill's yes: the baked Eight Steps of
+## Qi (as the door played it on build 720 with no song picked), offered to
+## `peer` now on the same road as the door's (start -> song_offer -> song_baked ...). A
+## picker the door left open is closed first: it cannot hold the skill back.
+func song_now(peer: String) -> Dictionary:
+	if not holds_session() or peer == "" or not mesh.is_linked(peer):
+		return _refuse("choose a linked Hexy")
+	if room_now() == null:
+		return _refuse(ActSessionScript.REASON_CLOCK)
+	if _song_picker != null:
+		if _song_picker.has_method("close"):
+			_song_picker.close()
+		_song_picker = null
+	Proof.raw("song_now peer=%s" % peer.left(8))
+	# the baked song: every phone holds it by its hash, nothing to send, both play at once
+	_pick_peer = peer
+	_tune_tried = false
+	return _play_tune("a skill's song")
+
+
 func _song_picked(row: Dictionary) -> void:
 	_picked_name = String(row.get("name", ""))
 	_song_picker = null

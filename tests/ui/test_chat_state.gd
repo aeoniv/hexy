@@ -318,7 +318,7 @@ func _first_minute() -> void:
 				others.append(String(c.label))
 	check(others.is_empty(), "(qa1 d) while Hexy's question is open only its own chips show (%s)" % str(others))
 	check(String(cv.bubbles[0].side) == "hexy" and String(cv.bubbles[0].text).begins_with(Model.CHAT_GREETING)
-		and String(cv.bubbles[0].text).contains("Rest is lowest today"), "the first bubble greets and asks the lowest line's ask")
+		and not String(cv.bubbles[0].text).contains("Rest is lowest today"), "the first bubble greets; the lowest line's words go to the log (build 740)")
 	var allow: Array = []
 	for b in cv.bubbles:
 		for c in b.chips:

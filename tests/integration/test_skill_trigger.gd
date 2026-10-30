@@ -478,7 +478,7 @@ func _test_routing() -> void:
 		var ids: Array = fr.calls.map(func(c): return c[0])
 		match then:
 			"rhythm", "shot", "song":
-				check(fr.calls.size() == 1 and fr.calls[0][0] == "act_start" and fr.calls[0][1] == {"kind": then, "args": {"peer": "fold-1"}}, "%s: Share's %s door with the Hexy near picked (%s)" % [then, then, str(fr.calls)])
+				check(fr.calls.size() == 1 and fr.calls[0][0] == "act_start" and fr.calls[0][1] == ({"kind": then, "args": {"peer": "fold-1", "now": true}} if then == "song" else {"kind": then, "args": {"peer": "fold-1"}}), "%s: Share's %s door with the Hexy near picked (a song now, no picker) (%s)" % [then, then, str(fr.calls)])
 			"pay":
 				check(ok_pay(m), "pay: Share's pay door on the Hexy near")
 			"hi":
