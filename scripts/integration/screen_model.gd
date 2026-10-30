@@ -931,8 +931,9 @@ func unfed_note() -> String:
 ## 'Hexy · ' + states[].line (extras onState frameText).
 func frame_text() -> String:
 	if tick.get("ask") is Dictionary:
-		var ask_text: String = String(tick.ask.get("text", ""))
-		return "" if ask_text == "" or silent(ask_text) else "Hexy · " + ask_text
+		# (gd6, build 742: "reward is lowest: practise a skill, or learn a new one" still the chat
+		# line at start) the lowest line is drawn on its dial: no words for it in the chat
+		return ""
 	if state == 1 and not has_voice():
 		return ""  # (cl2) silence over refusal: no voice is said by nothing
 	return "Hexy · " + String(STATES[state - 1]["line"])
@@ -990,7 +991,7 @@ func _no_raw(text: String) -> String:
 ## or refused, and no machine text reaches the chat: a part with nothing real says nothing.
 ## What such a line would have said goes to the log.
 ## A handle (where to grant a permission, a pack to download on a tap) is not a refusal: it stays.
-const SILENT: PackedStringArray = ["absent", "not now", "cannot be sensed", "no line cells are loaded",
+const SILENT: PackedStringArray = ["absent", "not now", "cannot be sensed", "no line cells are loaded", " is lowest: ",
 	"no earlier figure", "history goes when a hexy links", "lines change", "lines differ"]
 static var _machine: RegEx = RegEx.create_from_string(r"(?i)figure \d+ (becomes|to) (figure )?\d+")
 
