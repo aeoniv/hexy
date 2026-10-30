@@ -12,7 +12,7 @@ const ABOUT_PROMPT: String = r"(?i)\b(the system|system prompt|the prompt|prompt
 
 ## (gd6, build 738: "I am feeling something... but I don't know exactly what it is.") a line
 ## that says nothing it read is no line.
-const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feeling something|something,? but i)\b"
+const VAGUE: String = r"(?i)\b(i (?:don't|do not) know (?:exactly )?what|feeling something|something,? but i|i feel like i'?m going to|a good time here)\b"
 
 ## (g547) Bare numbers where names belong: "a Hexy near: 0 and 0", a line that is only digits.
 const BARE_NUMBERS: String = r"(?i)\b\d+\s*(?:and|&|,|/)\s*\d+\b|^[\s\d.,:;-]+$|\bnear:\s*\d|\bname:\s*\d"

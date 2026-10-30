@@ -575,6 +575,10 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 					if bool(alone_song.get("ok", false)):
 						ProofScript.raw("act_start kind=song clock=phone")
 					return alone_song
+				if bool(act_args.get("now", false)):
+					# (gd6, build 740: a skill's yes tapped the song door, the phone's music picker
+					# opened behind Learn and nothing was offered) a skill's song starts now, no picker
+					return r.together.song_now(peer)
 				return r.together.pick_song(String(act_args.get("peer", "")))
 			var started: Dictionary = r.together.start(kind, act_args)
 			# (gd6 fix, build 696) a rhythm always runs: the shared offer refused (no room

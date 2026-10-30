@@ -1270,6 +1270,10 @@ func _wake(now_ms: int) -> void:
 	if birth_absent():
 		# (bd1) D97's one thing is the birth: the greeting asks its date.
 		ask = birth_ask.start()
+	# (gd6, build 740: "The six lines are absent: no line cells are loaded." in the greeting) the
+	# lowest line's words are the log's (_say_ask): the greeting asks the birth or the name
+	if not birth_absent():
+		ask = ""
 	_greeting = {"id": "hello", "side": "hexy", "text": CHAT_GREETING + " " + (ask if ask != "" else CHAT_ASK_NAME), "sub": [], "chips": []}
 	_first_minute = true  # (ui1) the band stays collapsed: the creature shows
 
