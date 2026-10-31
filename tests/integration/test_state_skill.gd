@@ -550,7 +550,7 @@ func _test_quiet_screen() -> void:
 	check(not m._said.any(func(d): return String((d as Dictionary).get("text", "")) == "Feed me?"), "quiet: Hexy's own ask is not said")
 	check(m._said.any(func(d): return String((d as Dictionary).get("text", "")) == Trigger.QUIET_LINE), "quiet: the one line 'Hexy is quiet'")
 	m.update({"quiet": {"on": false}, "chat": {"said": []}, "ask": {"text": "Feed me?"}}, 2000)
-	check(m._said.any(func(d): return String((d as Dictionary).get("text", "")).contains("Feed me")), "loud again: the ask is said")
+	check(not m._said.any(func(d): return String((d as Dictionary).get("text", "")).contains("Feed me")), "loud again: the lowest line's ask stays off the chat (build 738)")
 
 
 func _clean() -> void:
