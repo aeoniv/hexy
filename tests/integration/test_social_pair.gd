@@ -100,6 +100,12 @@ func _run_case() -> void:
 	check(_drops(ma, "start our song?").is_empty(), "saved with the Fold near: no ask")
 	var again: Dictionary = a.actions.act("social_save", {"who": {"kind": "peer", "ids": [b.mesh.my_id()], "names": [String(b.mesh.my_name()) if b.mesh.has_method("my_name") else "Fold"]}, "then": "song", "name": String(a.actions.social_rows()[0].name)})
 	check(bool(again.get("ok", false)) and a.actions.social_rows().size() == 1, "a repeat save updates the skill quietly (%s)" % str(again))
+	# (build 746: one arrival asked song, shot, shot, rhythm) two more skills for the Fold
+	check(bool(a.actions.act("social_save", {"name": "fold shot", "who": {"kind": "peer", "ids": [b.mesh.my_id()], "names": ["Fold"]}, "then": "shot"}).get("ok", false))
+		and bool(a.actions.act("social_save", {"name": "fold rhythm", "who": {"kind": "peer", "ids": [b.mesh.my_id()], "names": ["Fold"]}, "then": "rhythm"}).get("ok", false)), "two more skills for the Fold")
+	for sk: Dictionary in a.actions._social:
+		if String(sk.name) in ["fold shot", "fold rhythm"]:
+			sk["saved_ms"] = 0  # older than the song skill: the song is the one asked
 	air.reach(a.mesh.link, b.mesh.link, false)
 	var gone: bool = false
 	for i in 40:
@@ -120,11 +126,13 @@ func _run_case() -> void:
 		beat(1)
 		ma.update(a.last_tick, clock.ticks_ms())
 		mb.update(b.last_tick, clock.ticks_ms())
-	var asks: Array = _drops(ma, "is near, start our song?")
-	check(asks.size() == 1, "the Fold comes back: A22 asks once (%s)" % str(ma._said.map(func(d: Dictionary) -> String: return String(d.get("text", "")))))
+	var asks: Array = _drops(ma, "is near, start our")
+	check(asks.size() == 1, "the Fold comes back: ONE ask for its three skills (%s)" % str(ma._said.map(func(d: Dictionary) -> String: return String(d.get("text", "")))))
+	asks = _drops(ma, "is near, start our song?")
+	check(asks.size() == 1, "of one level the newest is asked: the song (%s)" % str(asks.map(func(d: Dictionary) -> String: return String(d.text))))
 	check(_drops(mb, "start our").is_empty(), "the Fold, with no skill for A22, asks nothing")
 	var rows: Array = a.last_tick.get("social", [])
-	check(rows.size() == 1 and int(rows[0].level) == 1, "the skill is on the cells at level 1")
+	check(rows.size() == 3 and rows.all(func(r: Dictionary) -> bool: return int(r.level) == 1), "the skills are on the cells at level 1")
 	ProofScript.tail.clear()
 	# (build 740) as on the phones: a music picker that opens and never answers (behind Learn),
 	# and the person on Learn, not on Share

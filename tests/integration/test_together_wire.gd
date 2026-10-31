@@ -273,7 +273,12 @@ func _test_first_act() -> void:
 		# one buzz per beat, on the first tick (a 250 grid) at or after the beat, none before 105000 or after the last tick 112000
 		var want_buzz: Array = []
 		for b: int in Beat.instants(period, at, at, 112000):
-			want_buzz.append([int(ceilf(float(b) / 250.0)) * 250, 60])
+			# (gd6, build 746) a buzz is never more than LATE_BUZZ_MS off its beat: on this 250 ms
+			# tick grid a beat whose tick comes later than that is skipped (the phone's frame
+			# pulse buzzes it on time)
+			var tick: int = int(ceilf(float(b) / 250.0)) * 250
+			if tick - b <= Together.LATE_BUZZ_MS:
+				want_buzz.append([tick, 60])
 		check(buzz == want_buzz, "[%s] exactly one buzz per beat, only while the act runs (%d of %d)" % [names[i], buzz.size(), want_buzz.size()])
 	check(phones[2].buzz.is_empty(), "c never buzzes")
 	# b's steps fall on the beat; a's phone has none.
@@ -285,7 +290,8 @@ func _test_first_act() -> void:
 		tg = _step(tt)
 	check(tg[0].phase == "ended" and tg[1].phase == "ended", "ended on both")
 	# the stop takes effect 500 ms on (STOP_LEAD_MS), at 112500: the beat at 112200 buzzes on the tick at 112400, the next (112800) never
-	check(phones[0].buzz.size() == n0 + 1 and phones[0].buzz.back() == [112400, 60], "exactly one buzz after the stop, the beat inside its lead, none after (%d, was %d)" % [phones[0].buzz.size(), n0])
+	# (build 746) the beat at 112200 inside the stop's lead would be 200 ms late on the 112400 tick: skipped
+	check(phones[0].buzz.size() == n0, "no buzz after the stop: the beat inside its lead comes too late on this tick, none after (%d, was %d)" % [phones[0].buzz.size(), n0])
 	var res: Dictionary = tg[0].results
 	check(res.size() == 2 and res.has(_id(0)) and res.has(_id(1)) and tg[1].results == res,
 		"the results of both, the same on both phones (%s)" % str(res))

@@ -453,9 +453,9 @@ func _denied_pair(dir: String) -> void:
 	for p: Dictionary in [w.a, w.b]:
 		var view: Dictionary = p.hold.tick(p.wire.local())
 		for l: Dictionary in view.get("lines", []):
-			if String(l.text).begins_with("rhythm · best effort: the two phones agree within"):
+			if String(l.text) == "rhythm · best effort: the two clocks are not matched yet":
 				said = true
-	check(said, "the real bound is said in the act's lines")
+	check(said, "(build 746) the act's line says plainly the clocks are not matched (the numbers stay in the proof)")
 	check((w.a.buzz as Array).size() > 0 and (w.b.buzz as Array).size() > 0, "both phones still buzz")
 
 
