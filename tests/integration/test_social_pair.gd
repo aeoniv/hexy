@@ -179,7 +179,7 @@ func _run_case() -> void:
 	var guard: int = 0
 	while float(a.together.room_now()) < float(at_song) + track_ms + 30000.0 and guard < 200:
 		guard += 1
-		clock.advance_ms(5000)
+		clock.advance_ms(20000)
 		for r: Object in rings: r.together.tick(clock.ticks_ms())
 		air.flush()
 	var stops: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: song_stop why="))

@@ -335,8 +335,8 @@ static func pick_then(m: Object, key: String, now_ms: int = 0) -> void:
 	m.set_meta("sense_card", c)
 	if SOCIAL_INPUTS.has(String(c.get("input", ""))) and String(c.then) != "":
 		# (gd6, build 736) the THEN tapped with a WHO picked: saved at once ("<who> → <act> · L1")
-		if not (social_draft(m).get("who", {}) as Dictionary).is_empty():
-			social_tap(m, {"do": "social_save"}, now_ms)
+		# (build 744) no WHO picked: any Hexy near
+		social_tap(m, {"do": "social_save"}, now_ms)
 		return
 	# (gd5) an action that needs another phone, picked with none near: said once, on the tap
 	if String(c.then) != "" and Trigger.NEEDS_PEER.has(key) and not Trigger.peer_near(m):
@@ -363,13 +363,24 @@ static func _put_draft(m: Object, d: Dictionary) -> void:
 	m.set_meta("social_draft", d)
 
 
-## A WHO as words: the names, "any Hexy".
-static func who_words(who: Variant) -> String:
-	if not (who is Dictionary) or (who as Dictionary).is_empty():
-		return ""
-	if String((who as Dictionary).get("kind", "")) == "any":
-		return "any Hexy"
-	return ", ".join((who as Dictionary).get("names", []))
+## (build 744) No WHO picked: any Hexy near.
+const ANY_WHO: Dictionary = {"kind": "any", "ids": [], "names": []}
+
+
+## A WHO as words: the names, "any Hexy"; with a place, "here" ("here" alone for any Hexy
+## here: whoever is near at this place), with a time "now".
+static func who_words(who: Variant, where: bool = false, when: bool = false) -> String:
+	var w: String = ""
+	if who is Dictionary and not (who as Dictionary).is_empty():
+		w = "any Hexy" if String((who as Dictionary).get("kind", "")) == "any" else ", ".join((who as Dictionary).get("names", []))
+	var at: PackedStringArray = PackedStringArray()
+	if where:
+		at.append("here")
+	if when:
+		at.append("now")
+	if not at.is_empty():
+		return (" ".join(at) if w == "any Hexy" or w == "" else w + " " + " ".join(at))
+	return w
 
 
 ## What the draft holds, as a reading: "who: Ana · here 50 m · 09:30 · then song".
@@ -423,7 +434,9 @@ static func social_chips(m: Object) -> Array:
 	var input: String = String(c.get("input", ""))
 	var d: Dictionary = social_draft(m)
 	var chips: Array = []
-	if input == "peer":
+	# (gd6, build 744: the loc card had no WHO, "save here" + shot saved nothing) every social
+	# card carries the WHO chips; none picked: any Hexy near
+	if SOCIAL_INPUTS.has(input):
 		var ids: Array = []
 		var names: Array = []
 		for p in m._list("peers"):
@@ -436,12 +449,12 @@ static func social_chips(m: Object) -> Array:
 			chips.append({"label": "group of %d" % ids.size(), "taps": [{"do": "social_who", "kind": "group", "ids": ids, "names": names}]})
 		chips.append({"label": "any Hexy", "taps": [{"do": "social_who", "kind": "any", "ids": [], "names": []}]})
 		var hand: String = ""
-		for r in m._list("skills"):
+		for r in (m._list("skills") if input == "peer" else []):
 			if r is Dictionary and String((r as Dictionary).get("kind", "gesture")) == "gesture" and LEARNS.has(input_of(r)) or (r is Dictionary and ["light", "near", "tilt"].has(input_of(r))):
 				hand = String((r as Dictionary).get("name", ""))
 		if hand != "":
 			chips.append({"label": ("without " if String(d.get("hand", "")) == hand else "with ") + hand, "taps": [{"do": "social_hand", "name": hand}]})
-	elif input == "loc":
+	if input == "loc":
 		chips.append({"label": "save here", "taps": [{"do": "social_where"}]})
 	elif input == "clock":
 		chips.append({"label": "save now", "taps": [{"do": "social_when"}]})
@@ -469,10 +482,12 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 			d["when"] = not bool(d.get("when", false))
 		"social_save":
 			var then: String = String(card(m).get("then", ""))
+			if (d.get("who", {}) as Dictionary).is_empty():
+				d["who"] = ANY_WHO.duplicate(true)
 			var r: Dictionary = m.act(Spine.ACT_SOCIAL_SAVE, {"who": d.get("who", {}), "then": then, "where": bool(d.get("where", false)),
 				"when": bool(d.get("when", false)), "hand": String(d.get("hand", ""))})
 			if bool(r.get("ok", false)):
-				var who_s: String = who_words(d.get("who", {}))
+				var who_s: String = who_words(d.get("who", {}), bool(d.get("where", false)), bool(d.get("when", false)))
 				_put_draft(m, {})
 				var c: Dictionary = card(m)
 				c["then"] = ""
@@ -480,7 +495,9 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 				m.set_meta("social_saved", "%s → %s · L%d" % [who_s, then, int(r.get("level", 1))])
 				m.say("%s → %s · L%d" % [who_s, then, int(r.get("level", 1))], now_ms, false, false, true)
 			else:
-				m.log_line("social_save refused: " + String(r.get("reason", "")))
+				# (build 744: a refused save said nothing) the why, short, as a reading
+				print("hexy proof: skill_save_fail why=%s" % String(r.get("reason", "")))
+				m.say(String(r.get("reason", "not saved")), now_ms)
 			return r
 	_put_draft(m, d)
 	return {}
@@ -932,14 +949,15 @@ static func _rule_view(m: Object, input: String, name: String, then: String, ok_
 	var r: Dictionary = {"when": name, "then": then, "then_words": String(Trigger.ASK_WORDS.get(then, "")), "ready": ok_n >= needed and then != "",
 		"saving": m.saving != "" and not (m.get_meta("rule_pending", {}) as Dictionary).is_empty()}
 	if SOCIAL_INPUTS.has(input):
-		var who: String = who_words(social_draft(m).get("who", {}))
+		var dd: Dictionary = social_draft(m)
+		var who: String = who_words(dd.get("who", ANY_WHO) if not (dd.get("who", {}) as Dictionary).is_empty() else ANY_WHO, bool(dd.get("where", false)), bool(dd.get("when", false)))
 		var saved: String = String(m.get_meta("social_saved", ""))
-		if who == "" and then == "" and saved != "":
+		if dd.is_empty() and then == "" and saved != "":
 			r["social_words"] = saved
 			r["social_left"] = ""
 		else:
 			r["social_words"] = "%s → %s" % [who if who != "" else "who?", then if then != "" else "act?"]
-			r["social_left"] = "pick who" if who == "" else ("pick a shared act" if then == "" else "")
+			r["social_left"] = "pick a shared act" if then == "" else ""
 	return r
 
 

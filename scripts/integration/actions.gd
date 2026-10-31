@@ -3586,11 +3586,14 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var who: Dictionary = args.get("who", {}) if args.get("who") is Dictionary else {}
 	var here: Dictionary = _fix_ll.duplicate() if bool(args.get("where", false)) else {}
 	if bool(args.get("where", false)) and here.is_empty():
-		return {"ok": false, "reason": "no place yet: allow place, then save here"}
+		ProofScript.raw("skill_save_fail why=no location yet")
+		return {"ok": false, "reason": "no location yet"}
 	var name: String = String(args.get("name", "")).strip_edges()
 	var shown: Array = who.get("names", []) if who.get("names") is Array else []
 	if name == "":
-		name = "%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", String(args.get("then", ""))]
+		var place: String = (" here %.4f,%.4f" % [float(here.lat), float(here.lon)]) if not here.is_empty() else ""
+		var hour: String = (" at %02d:%02d" % [_social_minute() / 60, _social_minute() % 60]) if bool(args.get("when", false)) else ""
+		name = "%s%s%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", place, hour, String(args.get("then", ""))]
 	var now: int = _now_ms if _now_ms >= 0 else Clock.now_ms()
 	var held: int = _social_by(name)
 	if held >= 0:
@@ -3612,6 +3615,7 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var s: Dictionary = SocialScript.make(name, who, String(args.get("then", "")), here,
 		_social_minute() if bool(args.get("when", false)) else -1, String(args.get("hand", "")), now, _social_day())
 	if s.has("why"):
+		ProofScript.raw("skill_save_fail why=%s" % String(s.why))
 		return {"ok": false, "reason": String(s.why)}
 	_social.append(s)
 	if not _social_write():
@@ -3623,7 +3627,7 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var ids: Array = (who.get("ids", []) as Array) if who.get("ids") is Array else []
 	ProofScript.raw("skill_save who=%s:%s where=%s when=%s then=%s level=1" % [String(who.get("kind", "")),
 		",".join(ids.map(func(i: Variant) -> String: return String(i).left(8))),
-		("%dm" % int(s.where.r_m)) if s.where is Dictionary else "-",
+		("%.5f,%.5f r=%d" % [float(s.where.lat), float(s.where.lon), int(s.where.r_m)]) if s.where is Dictionary else "-",
 		("%02d:%02d" % [int(s.when.min) / 60, int(s.when.min) % 60]) if s.when is Dictionary else "-", String(s.then)])
 	_social_publish()
 	# (F) a skill with a hand gesture is sold as that gesture's record, carrying its THEN;

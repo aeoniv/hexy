@@ -1291,8 +1291,9 @@ func _say_ask(now_ms: int) -> void:
 		return  # (gd4) quiet: the ask waits until Hexy is loud again
 	_asked = ask
 	# (gd6, build 738: "reward is lowest: practise a skill, or learn a new one" in the chat, no
-	# handle) the lowest line is drawn on its dial; its words go to the log only
-	log_line(ask)
+	# handle) the lowest line is drawn on its dial; (build 744: its "hexy chat log:" line still
+	# read as a chat line on the phones) its words are a proof line, never the chat's log road
+	print("hexy proof: lowest_line %s" % ask)
 
 
 ## (ch2) Every act a person can call from the chat now, by the same condition
