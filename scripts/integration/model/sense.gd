@@ -418,9 +418,9 @@ static func card_chips(m: Object) -> Array:
 			"social_hand":
 				lit = String(d.get("hand", "")) != ""
 			"social_where":
-				lit = bool(d.get("where", false))
+				lit = true  # (build 746) the loc card's place is always its condition
 			"social_when":
-				lit = bool(d.get("when", false))
+				lit = true
 		if String(a.get("do", "")) == "social_save":
 			continue  # (build 736) a WHO and a THEN save by themselves: no save handle
 		out.append({"label": String(ch.label), "action": a, "lit": lit})
@@ -484,14 +484,26 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 			var then: String = String(card(m).get("then", ""))
 			if (d.get("who", {}) as Dictionary).is_empty():
 				d["who"] = ANY_WHO.duplicate(true)
-			var r: Dictionary = m.act(Spine.ACT_SOCIAL_SAVE, {"who": d.get("who", {}), "then": then, "where": bool(d.get("where", false)),
-				"when": bool(d.get("when", false)), "hand": String(d.get("hand", ""))})
+			# (gd6, build 746: the clock card saved when=-, the loc card a copy with no place) the
+			# card's own sense is its condition: the loc card saves here, the clock card now
+			var input: String = String(card(m).get("input", ""))
+			if input == "loc":
+				d["where"] = true
+			elif input == "clock":
+				d["when"] = true
+			# one skill per open card: a second WHO or THEN updates the one it saved
+			var args: Dictionary = {"who": d.get("who", {}), "then": then, "where": bool(d.get("where", false)),
+				"when": bool(d.get("when", false)), "hand": String(d.get("hand", ""))}
+			if String(card(m).get("social_name", "")) != "":
+				args["name"] = String(card(m).social_name)
+			var r: Dictionary = m.act(Spine.ACT_SOCIAL_SAVE, args)
 			if bool(r.get("ok", false)):
 				var who_s: String = who_words(d.get("who", {}), bool(d.get("where", false)), bool(d.get("when", false)))
-				_put_draft(m, {})
+				# the draft stays (the card's WHO, place, time) so a next tap updates this skill
 				var c: Dictionary = card(m)
-				c["then"] = ""
+				c["social_name"] = String(r.get("name", ""))
 				m.set_meta("sense_card", c)
+				_put_draft(m, d)
 				m.set_meta("social_saved", "%s → %s · L%d" % [who_s, then, int(r.get("level", 1))])
 				m.say("%s → %s · L%d" % [who_s, then, int(r.get("level", 1))], now_ms, false, false, true)
 			else:
@@ -952,7 +964,7 @@ static func _rule_view(m: Object, input: String, name: String, then: String, ok_
 		var dd: Dictionary = social_draft(m)
 		var who: String = who_words(dd.get("who", ANY_WHO) if not (dd.get("who", {}) as Dictionary).is_empty() else ANY_WHO, bool(dd.get("where", false)), bool(dd.get("when", false)))
 		var saved: String = String(m.get_meta("social_saved", ""))
-		if dd.is_empty() and then == "" and saved != "":
+		if saved != "" and (String(card(m).get("social_name", "")) != "" or (dd.is_empty() and then == "")):
 			r["social_words"] = saved
 			r["social_left"] = ""
 		else:

@@ -1299,6 +1299,10 @@ func _song_progress(cur: Dictionary) -> float:
 
 
 ## One short buzz per beat of the rhythm, only while buzzes(room_now) holds.
+## (build 746) A buzz never fires later than this after its beat.
+const LATE_BUZZ_MS: int = 100
+
+
 func _beat(now: Variant, cur: Dictionary) -> bool:
 	var actual: Variant = room_now()
 	if now == null or actual == null or cur.is_empty() or not session.buzzes(actual):
@@ -1307,7 +1311,9 @@ func _beat(now: Variant, cur: Dictionary) -> bool:
 	var period: int = int((cur["args"] as Dictionary).get("period_ms", 0))
 	if key != _beat_key:
 		_beat_key = key
-		_next_beat = int(cur["at"])
+		# (gd6, build 746: the Fold joined late and buzzed 1985 ms off) a joiner past the act's
+		# instant starts on the next beat of the shared grid
+		_next_beat = int(cur["at"]) if float(actual) - float(int(cur["at"])) <= float(LATE_BUZZ_MS) else BeatScript.next_instant(period, int(cur["at"]), float(actual))
 		_beat_held = false
 	if not _together_timing(cur, key):
 		_beat_held = true
@@ -1317,6 +1323,12 @@ func _beat(now: Variant, cur: Dictionary) -> bool:
 		# clock stepped to the air) are gone: the next one is the next beat.
 		_beat_held = false
 		_next_beat = BeatScript.next_instant(period, int(cur["at"]), float(actual))
+	if _next_beat != null and float(actual) - float(_next_beat) > float(LATE_BUZZ_MS):
+		# a beat missed by more than LATE_BUZZ_MS (a slow tick): skipped, the next on the grid
+		_next_beat = BeatScript.next_instant(period, int(cur["at"]), float(actual))
+		if float(_next_beat) < float(actual):
+			_next_beat = int(_next_beat) + period
+		return false
 	if _next_beat != null and float(actual) >= float(_next_beat):
 		var did: bool = bool(buzz.call(BUZZ_MS))
 		if did:
@@ -1541,7 +1553,9 @@ func _together_timing(cur: Dictionary, key: String) -> bool:
 	var gap: Variant = st.get("gap_ms")
 	var shown: float = float(gap) if (gap is int or gap is float) and is_finite(float(gap)) else bound
 	_air_proof(kind + "_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%.1f gap_ms=%s best_effort" % [source, bound, ("%.1f" % float(gap)) if (gap is int or gap is float) else "-"])
-	_say(key + ":best", "%s · best effort: the two phones agree within %d ms" % [kind, int(ceilf(shown))])
+	# (build 746: "agree within 0 ms" on the Fold, "93 ms" on the A22) each phone measures its own
+	# side: the number stays in the proof, the line says plainly it is not matched
+	_say(key + ":best", "%s · best effort: the two clocks are not matched yet" % kind)
 	return true
 
 

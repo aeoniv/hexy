@@ -25,7 +25,7 @@ func _run() -> void:
 		discs.append([sz, Style.disc_radius((L.scene as Rect2).size, float(L.u)), float(L.u)])
 	# (gd5) Learn draws an arrow only for a rule on: none on a plain model, three for these two rules
 	var rules: Array = [{"id": "s-1", "name": "wave", "steps": 1, "senses": ["body"], "examples": 3, "input": "motion", "then": "rhythm", "on": true, "watch": ""},
-		{"id": "s-2", "name": "cover", "steps": 1, "senses": ["light", "near"], "examples": 3, "input": "light", "then": "quiet", "on": true, "watch": ""}]
+		{"id": "s-2", "name": "cover", "steps": 1, "senses": ["light", "near"], "examples": 3, "input": "light", "then": "song", "on": true, "watch": ""}]
 	for grants: Dictionary in [{}, {"body": true}, {"body": true, "rules": true}]:
 		var m = Model.new()
 		var tk: Dictionary = {"grants": grants}

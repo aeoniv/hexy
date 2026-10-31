@@ -157,8 +157,39 @@ func run_case() -> void:
 	check(saves.size() == 1 and String(saves[0]).contains("who=any:") and String(saves[0]).contains("where=38.72230,-9.13930 r=50") and String(saves[0]).ends_with("then=shot level=1"),
 		"save here + shot, no WHO picked: skill_save who=any where=lat,lon r=50 then=shot %s" % str(saves))
 	check(_texts(ma).has("here → shot · L1"), "the line: 'here → shot · L1' %s" % str(_texts(ma).slice(-3)))
+	# (build 746) a WHO tapped on the same open card updates that one skill, its place kept
+	ProofScript.tail.clear()
+	card.show_card(ma.sense_card_view(), 1.0)
+	var peer_hit: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "social_who" and String(h.action.get("kind", "")) == "peer")
+	ma.face_tap(card.hit_at((peer_hit[0].rect as Rect2).get_center()), clock.ticks_ms())
+	var rows: Array = a.actions.social_rows()
+	check(rows.size() == 1 and String(rows[0].who.kind) == "peer" and (rows[0].cells as Array).has("loc") and ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_update")),
+		"a second WHO on the open loc card updates the one skill, its place kept (%s)" % str(rows.map(func(r: Dictionary) -> String: return "%s %s" % [r.name, str(r.cells)])))
 	card.queue_free()
 	ma.face_tap({"do": "sense_close"}, clock.ticks_ms())
+	# (build 746: the clock card saved when=-) the clock card always saves its time
+	ma.face_tap({"do": "sense", "sense": "clock"}, clock.ticks_ms())
+	var ccard = SenseCard.new()
+	root.add_child(ccard)
+	ccard.size = Vector2(400, 890)
+	ccard.show_card(ma.sense_card_view(), 1.0)
+	ProofScript.tail.clear()
+	var cpeer: Array = ccard.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "social_who" and String(h.action.get("kind", "")) == "peer")
+	ma.face_tap(ccard.hit_at((cpeer[0].rect as Rect2).get_center()), clock.ticks_ms())
+	ccard.show_card(ma.sense_card_view(), 1.0)
+	var crhythm: Array = ccard.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "rhythm")
+	ma.face_tap(ccard.hit_at((crhythm[0].rect as Rect2).get_center()), clock.ticks_ms())
+	var csave: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save"))
+	check(csave.size() == 1 and String(csave[0]).contains("who=peer:") and not String(csave[0]).contains("when=-") and String(csave[0]).ends_with("then=rhythm level=1"),
+		"the clock card with a peer chip, then rhythm: saved with its time (when != -) %s" % str(csave))
+	ccard.queue_free()
+	ma.face_tap({"do": "sense_close"}, clock.ticks_ms())
+	# the migration: a bare copy of another skill's WHO + THEN is dropped on load
+	var rows_in: Array = [{"name": "any Hexy shot", "who": {"kind": "any", "ids": []}, "then": "shot", "where": null, "when": null, "level": 1},
+		{"name": "here shot", "who": {"kind": "any", "ids": []}, "then": "shot", "where": {"lat": 1.0, "lon": 1.0, "r_m": 50.0}, "when": null, "level": 1},
+		{"name": "Ana song", "who": {"kind": "peer", "ids": ["p1"]}, "then": "song", "where": null, "when": null, "level": 1}]
+	var kept: Array = a.actions.social_dedup(rows_in).map(func(r: Dictionary) -> String: return String(r.name))
+	check(kept == ["here shot", "Ana song"], "migration: the bare copy 'any Hexy shot' is dropped, the place skill and an unrelated one stay (%s)" % str(kept))
 	# no location: said, never silent
 	a.actions._fix_ll = {}
 	ProofScript.tail.clear()

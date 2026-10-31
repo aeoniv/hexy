@@ -224,8 +224,65 @@ func _initialize() -> void:
 		check(bool(reopened.together_journal(reopened.reports[0]).get("duplicate", false))
 			and reopened.wallet.balance(reopened.wallet.me) == 1,
 			"the same act id cannot mint after restart")
+	_late_join(dir, test_user)
 	Keys.release(dir)
 	quit(1 if bad else 0)
+
+
+## (gd6, build 746: the Fold joined late and buzzed 1985 ms off) a late joiner's first buzz is
+## the next beat of the shared grid, never more than LATE_BUZZ_MS off.
+func _late_join(dir: String, test_user: String) -> void:
+	var air := Air.new()
+	var phones: Array = []
+	for i in range(2):
+		var mesh := Wire.new()
+		mesh.key = Keys.key(i)
+		mesh.air = air
+		var host := Host.new(mesh.key, test_user.path_join("late%d" % i))
+		DirAccess.make_dir_recursive_absolute(ProjectSettings.globalize_path(test_user.path_join("late%d" % i)))
+		var hold = Together.new(mesh, dir.path_join("late%d.allies.json" % i), host)
+		var phone: Dictionary = {"mesh": mesh, "host": host, "hold": hold, "buzz": []}
+		hold.buzz = func(ms: int) -> bool:
+			phone.buzz.append([mesh.now, ms])
+			return true
+		hold.voice = func(_line: String) -> bool: return true
+		hold.tick(mesh.now)
+		mesh.id = hold.session.my_id()
+		mesh.clock.reset(mesh.id)
+		air.by_id[mesh.id] = mesh
+		phones.append(phone)
+	var a: Dictionary = phones[0]
+	var b: Dictionary = phones[1]
+	a.mesh.who = [a.mesh.id, b.mesh.id]
+	b.mesh.who = a.mesh.who.duplicate()
+	a.mesh.peers[b.mesh.id] = true
+	b.mesh.peers[a.mesh.id] = true
+	_pair_clocks(a.mesh, b.mesh, 76000)
+	var r2: Dictionary = a.hold.start("rhythm")
+	check(bool(r2.get("ok", false)), "late join: A22 starts a rhythm (%s)" % str(r2))
+	var cur: Dictionary = a.hold.session.current(a.hold.room_now())
+	var at_2: int = int(cur.get("at", 0))
+	var period: int = int((cur.get("args", {}) as Dictionary).get("period_ms", 1000))
+	_pair_clocks(a.mesh, b.mesh, 100000, 3)
+	_set_room_now(b.mesh, at_2 + 1985)
+	air.flush()
+	b.hold.tick(int(b.mesh.now))
+	b.hold.join(a.mesh.id)
+	air.flush()
+	b.hold.tick(int(b.mesh.now))
+	var b_buzz0: int = b.buzz.size()
+	b.hold.pulse_rhythm()
+	check(String(b.hold.session.current(b.hold.room_now()).get("state", "")) == "joined" and b.buzz.size() == b_buzz0,
+		"the Fold joins 1985 ms after the instant: no late buzz now")
+	var next_beat: int = at_2 + int(ceilf(1985.0 / float(period))) * period
+	var mark: int = Proof.tail.size()
+	_set_room_now(b.mesh, next_beat + 20)
+	b.hold.pulse_rhythm()
+	var late: Array = Proof.tail.slice(mark).filter(func(l: String) -> bool: return l.contains("rhythm_buzz"))
+	check(b.buzz.size() == b_buzz0 + 1 and not late.is_empty() and late.all(func(l: String) -> bool: return absi(int(String(l).get_slice("err_ms=", 1))) <= Together.LATE_BUZZ_MS),
+		"its first buzz is the next grid beat, at most %d ms off %s" % [Together.LATE_BUZZ_MS, str(late)])
+	for phone: Dictionary in phones:
+		phone.hold.close()
 
 
 func _pair_clocks(a: Wire, b: Wire, first: int, rounds: int = 12) -> void:

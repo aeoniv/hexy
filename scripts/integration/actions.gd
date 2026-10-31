@@ -3545,6 +3545,38 @@ func _social_load() -> void:
 	var got: Dictionary = SafeWriteScript.read_json(_social_file())
 	if bool(got.get("ok", false)) and got.get("value") is Array:
 		_social = (got.value as Array).filter(func(s: Variant) -> bool: return s is Dictionary)
+		var before: int = _social.size()
+		_social = social_dedup(_social)
+		if _social.size() != before:
+			ProofScript.raw("skill_migrate dropped=%d" % (before - _social.size()))
+			_social_write()
+
+
+## (gd6, build 746: "any Hexy shot" saved beside "hexy-65d8 here shot") a skill with no
+## WHERE and no WHEN that repeats another's WHO and THEN is the copy a place or time card
+## wrote without its condition: dropped (the one with the condition stays; of two bare ones
+## the first). Kept records of level 0 stay as they are.
+static func social_dedup(rows: Array) -> Array:
+	var out: Array = []
+	var key_of: Callable = func(s: Dictionary) -> String:
+		var w: Dictionary = s.get("who", {}) if s.get("who") is Dictionary else {}
+		var ids: Array = (w.get("ids", []) as Array).duplicate() if w.get("ids") is Array else []
+		ids.sort()
+		return "%s|%s|%s" % [String(w.get("kind", "")), ",".join(ids), String(s.get("then", ""))]
+	var bare: Callable = func(s: Dictionary) -> bool:
+		return not (s.get("where") is Dictionary) and not (s.get("when") is Dictionary)
+	for s: Dictionary in rows:
+		if int(s.get("level", 0)) < 1 or not bool(bare.call(s)):
+			out.append(s)
+			continue
+		var twin: bool = false
+		for o: Dictionary in rows:
+			if o != s and int(o.get("level", 0)) >= 1 and key_of.call(o) == key_of.call(s) and (not bool(bare.call(o)) or out.has(o)):
+				twin = true
+				break
+		if not twin:
+			out.append(s)
+	return out
 
 
 func _social_write() -> bool:
@@ -3697,6 +3729,10 @@ func _social_step(out: Dictionary, on: bool) -> void:
 	for h: String in _hand_seen:
 		if now - int(_hand_seen[h]) <= SOCIAL_HAND_MS:
 			hands.append(h)
+	# (gd6, build 746: one arrival asked song, shot, shot, rhythm at once) ONE ask per arrival:
+	# of the skills whose WHO arrived and whose WHERE / WHEN / hand hold now, the best (highest
+	# level, then the newest); the others of that arrival are not asked
+	var due: Array = []
 	for s: Dictionary in _social:
 		var key: String = String(s.get("name", ""))
 		var present: Array = SocialScript.who_near(s, ids)
@@ -3705,13 +3741,22 @@ func _social_step(out: Dictionary, on: bool) -> void:
 			continue
 		if _social_asked.has(key) or not SocialScript.should_ask(s, ids, _fix_ll, _social_minute(), hands):
 			continue
-		_social_asked[key] = true
+		due.append(s)
+	if not due.is_empty():
+		due.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+			if int(x.get("level", 0)) != int(y.get("level", 0)):
+				return int(x.get("level", 0)) > int(y.get("level", 0))
+			return int(x.get("saved_ms", 0)) > int(y.get("saved_ms", 0)))
+		for s: Dictionary in due:
+			_social_asked[String(s.get("name", ""))] = true
+		var best: Dictionary = due[0]
+		var present2: Array = SocialScript.who_near(best, ids)
 		_social_n += 1
-		var shown: Array = present.map(func(id: Variant) -> String: return String(names.get(String(id), String(id).left(8))))
-		_social_asks.append({"n": _social_n, "name": key, "then": String(s.then), "peers": present, "names": shown})
+		var shown: Array = present2.map(func(id: Variant) -> String: return String(names.get(String(id), String(id).left(8))))
+		_social_asks.append({"n": _social_n, "name": String(best.name), "then": String(best.then), "peers": present2, "names": shown})
 		while _social_asks.size() > 8:
 			_social_asks.pop_front()
-		ProofScript.raw("skill_ask %s %s" % [", ".join(shown), String(s.then)])
+		ProofScript.raw("skill_ask %s %s of=%d" % [", ".join(shown), String(best.then), due.size()])
 	# strangers: a near Hexy whose advert matches one of mine, once per peer per day
 	var day: int = _social_day()
 	for p: Dictionary in near:
