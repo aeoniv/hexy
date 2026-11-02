@@ -62,7 +62,9 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 	##       switches the Wi-Fi radio for a direct link between two phones;
 	##   ACCESS_NETWORK_STATE                    no dialog: play-services-nearby's
 	##       own manifest asks for it; declared here so it is named once.
-	##   ACCESS_FINE_LOCATION, maxSdkVersion 30   Android 10 and 11 only: Nearby
+	##   (gd6, build 750: ACCESS_FINE_LOCATION is declared once, uncapped, by ixloc; Android
+	##   10 and 11 Nearby rides on that same line) -- formerly ACCESS_FINE_LOCATION,
+	##   maxSdkVersion 30, Android 10 and 11 only: Nearby
 	##       rides on precise location there (the original's IxMesh.kt, D89);
 	##       for linking only, no place is read from it. The cap keeps it off
 	##       every phone on Android 12 or newer, where coarse place stays coarse
@@ -89,8 +91,6 @@ class IxMeshExportPlugin extends EditorExportPlugin:
 		<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 		<uses-permission android:name="android.permission.NEARBY_WIFI_DEVICES"
 			android:usesPermissionFlags="neverForLocation" />
-		<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"
-			android:maxSdkVersion="30" />
 		<uses-permission android:name="android.permission.BLUETOOTH"
 			android:maxSdkVersion="30" />
 		<uses-permission android:name="android.permission.BLUETOOTH_ADMIN"

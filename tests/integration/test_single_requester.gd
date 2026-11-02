@@ -62,6 +62,9 @@ static func _requests(f: String, text: String) -> PackedStringArray:
 			continue
 		if f == SHELL and code.contains("var os_request: Callable = Callable(OS, \"request_permissions\")"):
 			continue
+		# (gd6, build 750) its one-permission twin, called only from _allow_all (the loc card)
+		if f == SHELL and code.contains("var os_request_one: Callable = Callable(OS, \"request_permission\")"):
+			continue
 		out.append("%s:%d" % [f, i + 1])
 	return out
 

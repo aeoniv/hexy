@@ -221,6 +221,8 @@ var providers: Dictionary = {}
 var is_android: bool = OS.has_feature("android")
 var os_granted: Callable = Callable(OS, "get_granted_permissions")
 var os_request: Callable = Callable(OS, "request_permissions")
+## (gd6, build 750) one permission, by name (the loc card's precise place), from _allow_all only.
+var os_request_one: Callable = Callable(OS, "request_permission")
 ## The permissions the tap asked for in this process (the record on disk is
 ## Consents.asked(); this keeps the tap's word when the store cannot write).
 var _asked_here: PackedStringArray = PackedStringArray()
@@ -2935,7 +2937,18 @@ func body_telemetry() -> Dictionary:
 	return body.telemetry() if body != null else {}
 
 
-func _allow_all() -> Dictionary:
+func _allow_all(only: PackedStringArray = PackedStringArray()) -> Dictionary:
+	if not only.is_empty():
+		# (gd6, build 750) one permission the person's own tap asks for (the loc card's precise
+		# place): the same one requester, that permission alone
+		for p: String in only:
+			if os_request_one.is_valid():
+				os_request_one.call(p)
+		forget_grants()
+		var loop0: MainLoop = Engine.get_main_loop()
+		if loop0 != null and not loop0.on_request_permissions_result.is_connected(_on_answer):
+			loop0.on_request_permissions_result.connect(_on_answer)
+		return {"ok": true, "reason": ""}
 	var r: Object = ring()
 	var missing: PackedStringArray = PackedStringArray()
 	for sense in DECLARED:
@@ -3042,6 +3055,8 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			return _social_save(args)
 		"social_answer":
 			return _social_answer(args)
+		"place_precise":
+			return _place_precise(bool(args.get("on", false)))
 		"learn_record_start":
 			var started: Dictionary = practice.learn_record_start(String(args.get("need", "")), live_senses(), args.get("senses", []) as Array, _now_ms,
 				bool(args.get("auto", false)), String(args.get("input", "")), bool(args.get("explicit", false)))
@@ -3596,6 +3611,31 @@ func _social_near() -> Array:
 	return out
 
 
+## (gd6, build 750: coarse fixes 2 km apart for two phones side by side) a place circle is
+## never smaller than the fix that made it: max(50 m, its accuracy).
+func _place_r_m() -> float:
+	var acc: Variant = _fix.get("acc_m")
+	return maxf(SocialScript.WHERE_R_M, float(acc) if (acc is int or acc is float) and is_finite(float(acc)) else 0.0)
+
+
+## (build 750) PRECISE PLACE, for the loc card only: opening it asks Android once for precise
+## location (the owner answers the OS dialog) and holds the plugin in its high-accuracy mode
+## while the card is open; closing it goes back to the coarse, duty-cycled mode.
+## place_precise {on} -> {ok, precise (the grant), acc_m (the last fix's accuracy, or null)}.
+const FINE_PERMISSION: String = "android.permission.ACCESS_FINE_LOCATION"
+var _fine_asked: bool = false
+func _place_precise(on: bool) -> Dictionary:
+	var granted: bool = _perm_granted(FINE_PERMISSION) or not is_android
+	if on and is_android and not granted and not _fine_asked:
+		_fine_asked = true
+		print("hexy proof: place_precise ask")
+		_allow_all(PackedStringArray([FINE_PERMISSION]))  # the one requester asks it
+	if place != null and place.has_method("set_high"):
+		place.set_high(on)
+	ProofScript.raw("place_precise on=%s granted=%s" % [str(on).to_lower(), str(granted).to_lower()])
+	return {"ok": true, "reason": "", "precise": granted, "acc_m": _fix.get("acc_m")}
+
+
 func _social_minute() -> int:
 	return int(Clock.the().local_seconds_of_day() / 60)
 
@@ -3622,10 +3662,13 @@ func _social_save(args: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "no location yet"}
 	var name: String = String(args.get("name", "")).strip_edges()
 	var shown: Array = who.get("names", []) if who.get("names") is Array else []
+	var place: String = (" here %.4f,%.4f" % [float(here.lat), float(here.lon)]) if not here.is_empty() else ""
+	var hour: String = (" at %02d:%02d" % [_social_minute() / 60, _social_minute() % 60]) if bool(args.get("when", false)) else ""
+	# (gd6, build 750: "at 12:43 hi" fired action=rhythm) the name is derived from WHO, the
+	# place, the time and THEN, again whenever they change
+	var derived: String = "%s%s%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", place, hour, String(args.get("then", ""))]
 	if name == "":
-		var place: String = (" here %.4f,%.4f" % [float(here.lat), float(here.lon)]) if not here.is_empty() else ""
-		var hour: String = (" at %02d:%02d" % [_social_minute() / 60, _social_minute() % 60]) if bool(args.get("when", false)) else ""
-		name = "%s%s%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", place, hour, String(args.get("then", ""))]
+		name = derived
 	var now: int = _now_ms if _now_ms >= 0 else Clock.now_ms()
 	var held: int = _social_by(name)
 	if held >= 0:
@@ -3638,6 +3681,13 @@ func _social_save(args: Dictionary) -> Dictionary:
 			return {"ok": false, "reason": String(made.why)}
 		for k: String in ["who", "then", "hand", "where", "when"]:
 			s0[k] = made[k]
+		if s0.get("where") is Dictionary:
+			s0.where.r_m = _place_r_m()
+		if derived != name and _social_by(derived) < 0:
+			_social_asked.erase(name)
+			ProofScript.raw("skill_rename %s -> %s" % [name, derived])
+			name = derived
+			s0["name"] = name
 		_social[held] = s0
 		_social_write()
 		_social_asked[name] = true  # the WHO near now is not an arrival
@@ -3649,6 +3699,8 @@ func _social_save(args: Dictionary) -> Dictionary:
 	if s.has("why"):
 		ProofScript.raw("skill_save_fail why=%s" % String(s.why))
 		return {"ok": false, "reason": String(s.why)}
+	if s.get("where") is Dictionary:
+		s.where.r_m = _place_r_m()
 	_social.append(s)
 	if not _social_write():
 		_social.pop_back()

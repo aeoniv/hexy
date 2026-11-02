@@ -186,8 +186,16 @@ func run_case() -> void:
 	var crhythm: Array = ccard.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "rhythm")
 	ma.face_tap(ccard.hit_at((crhythm[0].rect as Rect2).get_center()), clock.ticks_ms())
 	var csave: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save"))
-	check(csave.size() == 1 and String(csave[0]).contains("who=peer:") and not String(csave[0]).contains("when=-") and String(csave[0]).ends_with("then=rhythm level=1"),
+	check(csave.size() == 1 and String(csave[0]).contains("who=peer:") and not String(csave[0]).contains("when=-") and String(csave[0]).contains("where=-") and String(csave[0]).ends_with("then=rhythm level=1"),
 		"the clock card with a peer chip, then rhythm: saved with its time (when != -) %s" % str(csave))
+	# (build 750: "at 12:43 hi" fired action=rhythm) a new THEN on the open card renames the skill
+	ProofScript.tail.clear()
+	ccard.show_card(ma.sense_card_view(), 1.0)
+	var chi: Array = ccard.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "hi")
+	ma.face_tap(ccard.hit_at((chi[0].rect as Rect2).get_center()), clock.ticks_ms())
+	var timed: Array = a.actions.social_rows().filter(func(r: Dictionary) -> bool: return (r.cells as Array).has("clock"))
+	check(timed.size() == 1 and String(timed[0].then) == "hi" and String(timed[0].name).ends_with(" hi") and ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_rename")),
+		"the name follows THEN: one clock skill, now '... hi' (%s)" % str(timed.map(func(r: Dictionary) -> String: return String(r.name))))
 	ccard.queue_free()
 	ma.face_tap({"do": "sense_close"}, clock.ticks_ms())
 	# the migration: a bare copy of another skill's WHO + THEN is dropped on load
@@ -233,6 +241,33 @@ func run_case() -> void:
 			joined = bool(b.together.join(a.mesh.my_id()).get("ok", false))
 	var takes: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: shot_take bytes="))
 	check(joined and takes.size() >= 2, "the shot: a take on both phones %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("shot_"))))
+	# (build 750) STRANGERS AT ONE PLACE: each phone a loc -> shot skill, 10 m apart, fixes good
+	# to 15 m: each hears the other's advert match its own, says it once, and a yes says hi
+	a.actions._social = []
+	b.actions._social = []
+	a.actions._fix_ll = HERE.duplicate()
+	b.actions._fix_ll = {"lat": HERE.lat + 0.00009, "lon": HERE.lon}
+	a.actions._fix["acc_m"] = 15.0
+	b.actions._fix["acc_m"] = 15.0
+	a.actions._social_matched = {}
+	b.actions._social_matched = {}
+	check(bool(a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false))
+		and bool(b.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false)), "both phones save loc -> shot, 10 m apart")
+	ProofScript.tail.clear()
+	_pump(6, models)
+	var matched: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: stranger_match"))
+	check(matched.size() == 2, "stranger_match on each phone %s" % str(matched))
+	var la: Array = _drops(ma, "also takes a shot, say hi?")
+	var lb: Array = _drops(mb, "also takes a shot, say hi?")
+	check(la.size() == 1 and lb.size() == 1, "both phones show '... also takes a shot, say hi?' once (%s / %s)" % [str(la.map(func(d): return d.text)), str(lb.map(func(d): return d.text))])
+	ProofScript.tail.clear()
+	if not la.is_empty():
+		ma.drop_pressed(String(la[0].id), "yes", clock.ticks_ms())
+	if not lb.is_empty():
+		mb.drop_pressed(String(lb[0].id), "yes", clock.ticks_ms())
+	_pump(2, models)
+	var his: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: chat_send") and l.ends_with(" hi"))
+	check(his.size() >= 2, "a yes on each phone says hi on both %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("chat_"))))
 	# (build 748: an L3 song with no condition won over clock -> rhythm inside its window) the
 	# skill whose own condition holds now is asked first
 	var minute: int = int(Clock.the().local_seconds_of_day() / 60)

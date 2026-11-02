@@ -47,15 +47,15 @@ class IxLocExportPlugin extends EditorExportPlugin:
 			"https://repo1.maven.org/maven2",
 		])
 
-	## THE ONE PLACE ACCESS_COARSE_LOCATION IS DECLARED, uncapped, and the only
-	## location permission Hexy declares (build-order step B3, D33): place is
-	## used to tell a place never visited, which a coarse fix tells. FINE and
-	## background location are never declared (the original declared FINE here;
-	## tests/android/test_android_manifest.gd refuses both). The permission is
-	## asked only by the shell's Allow all, in its one request for every
-	## declared permission; IxLoc.kt only checks the grant.
+	## THE ONE PLACE ACCESS_COARSE_LOCATION AND ACCESS_FINE_LOCATION ARE DECLARED, both
+	## uncapped (build-order step B3, D33; gd6 build 750: a place skill's 50 m circle needs a
+	## precise fix: coarse snapped two phones side by side 2 km apart). COARSE is asked by
+	## the shell's Allow all; FINE only when the person opens the loc card, once (the original
+	## D:/GitHub/hexy declares FINE here the same way). Background location is never declared.
+	## (ixmesh no longer declares its own capped FINE line: one line, uncapped, here.)
 	func _get_android_manifest_element_contents(_platform: EditorExportPlatform,
 			_debug: bool) -> String:
 		return """
 		<uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+		<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 		"""

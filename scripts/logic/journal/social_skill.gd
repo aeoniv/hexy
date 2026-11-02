@@ -290,7 +290,7 @@ static func edge_level(level: int) -> float:
 ## places, "" without a WHERE); never its WHO.
 static func advert(s: Dictionary) -> String:
 	var w: Variant = s.get("where")
-	var ll: String = ("%.4f,%.4f" % [float(w.lat), float(w.lon)]) if w is Dictionary else ""
+	var ll: String = ("%.5f,%.5f,%d" % [float(w.lat), float(w.lon), int(ceilf(float(w.get("r_m", WHERE_R_M))))]) if w is Dictionary else ""
 	return "%s|%s|%s" % [String(s.get("then", "")), String(s.get("hand", "")), ll]
 
 
@@ -300,8 +300,9 @@ static func parse_advert(a: String) -> Dictionary:
 		return {}
 	var out: Dictionary = {"then": p[0], "hand": p[1], "where": null}
 	var ll: PackedStringArray = p[2].split(",")
-	if ll.size() == 2 and ll[0].is_valid_float() and ll[1].is_valid_float():
-		out["where"] = {"lat": float(ll[0]), "lon": float(ll[1])}
+	if ll.size() >= 2 and ll[0].is_valid_float() and ll[1].is_valid_float():
+		out["where"] = {"lat": float(ll[0]), "lon": float(ll[1]),
+			"r_m": maxf(WHERE_R_M, float(ll[2])) if ll.size() >= 3 and ll[2].is_valid_float() else WHERE_R_M}
 	return out
 
 
@@ -314,8 +315,9 @@ static func matches(mine: Dictionary, theirs: Dictionary) -> bool:
 		return true
 	var w: Variant = mine.get("where")
 	if w is Dictionary and theirs.get("where") is Dictionary:
+		# (build 750) two circles overlap when d <= r1 + r2, each r = max(50 m, its fix's accuracy)
 		var d: float = _distance_m(w, theirs.where)
-		return d >= 0.0 and d <= float(w.r_m) + WHERE_R_M
+		return d >= 0.0 and d <= maxf(WHERE_R_M, float(w.r_m)) + float((theirs.where as Dictionary).get("r_m", WHERE_R_M))
 	return false
 
 
