@@ -89,6 +89,11 @@ static func open(m: Object, input: String, now_ms: int) -> void:
 		return
 	m.set_meta("sense_card", {"face": int(m.state), "input": input, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
 		"when": "", "then": ""})
+	# (build 750: the clock card's skill carried the loc card's place) a card's draft is its own
+	m.set_meta("social_draft", {})
+	if input == "loc":
+		# (gd6, build 750) the loc card is where precise place is asked, once, and held
+		m.set_meta("place_precise", m.act(Spine.ACT_PLACE_PRECISE, {"on": true}))
 	m.set_meta("sense_start_why", "")
 	m.set_meta("sense_last", input)
 	m.set_meta("rule_naming", false)
@@ -108,6 +113,8 @@ static func catching(m: Object) -> bool:
 
 
 static func close(m: Object, now_ms: int) -> void:
+	if String(card(m).get("input", "")) == "loc":
+		m.act(Spine.ACT_PLACE_PRECISE, {"on": false})
 	m.set_meta("rule_naming", false)
 	_stop_catching(m, now_ms)
 	m.set_meta("sense_card", {})
@@ -414,7 +421,12 @@ static func social_view(m: Object, input: String) -> Dictionary:
 		out.reading = "%02d:%02d ±15 min" % [int(lt.hour), int(lt.minute)]
 	elif input == "loc":
 		out.label = "WHERE"
-		out.reading = "here · 50 m"  # a save with no fix yet says "no location yet"
+		# a save with no fix yet says "no location yet"; (build 750) without the precise grant the
+		# circle is the fix's own accuracy, said in one plain line
+		var pp: Dictionary = m.get_meta("place_precise", {}) if m.get_meta("place_precise", {}) is Dictionary else {}
+		var acc: Variant = pp.get("acc_m")
+		var r: int = int(maxf(50.0, float(acc) if (acc is int or acc is float) else 0.0))
+		out.reading = "here · %d m" % r if bool(pp.get("precise", true)) else "here · %d m · precise place not allowed" % r
 	return out
 
 
@@ -515,7 +527,7 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 				var who_s: String = who_words(d.get("who", {}), bool(d.get("where", false)), bool(d.get("when", false)))
 				# the draft stays (the card's WHO, place, time) so a next tap updates this skill
 				var c: Dictionary = card(m)
-				c["social_name"] = String(r.get("name", ""))
+				c["social_name"] = String(r.get("name", ""))  # (build 750) renamed with its THEN
 				m.set_meta("sense_card", c)
 				_put_draft(m, d)
 				m.set_meta("social_saved", "%s → %s · L%d" % [who_s, then, int(r.get("level", 1))])

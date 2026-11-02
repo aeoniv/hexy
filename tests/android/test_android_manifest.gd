@@ -33,8 +33,8 @@ extends SceneTree
 ## The enabled set is not fixed here: the rules follow project.godot, and the
 ## checker is shown on fixtures for every set of plugins B3 and B6 may turn on.
 ##
-## (B3) Coarse place ships (ixloc on): ACCESS_COARSE_LOCATION only, never FINE
-## and never background location. And nothing rides in unnamed: every
+## (B3) Coarse place ships (ixloc on): ACCESS_COARSE_LOCATION, and (gd6, build 750)
+## ACCESS_FINE_LOCATION once, uncapped, asked only on the loc card; never background location. And nothing rides in unnamed: every
 ## component and meta-data line of the merged manifest is named in ENTRIES,
 ## with who brings it and why it may stay; play-services-location (ixloc)
 ## brings two of its own (GoogleApiActivity and the Play services version),
@@ -123,9 +123,11 @@ const READERS: Dictionary = {
 		"declared_in": "addons/ixbody/export_plugin.gd",
 		"reader": "the front camera's face, posture and hands, the back camera's look and finder (ixbody IxBody.kt, IxFinder.kt; IxBodyAdapter); (pv3) silent takes via IxCapAdapter / IxCap.prepare_lens and record"},
 	# (b6w, D89) Android 10 and 11 only: each capped at API 30 ("max_sdk").
-	"android.permission.ACCESS_FINE_LOCATION": {"dialog": true, "plugin": "ixmesh",
-		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
-		"reader": "the mesh (D35) on Android 10 and 11: Nearby rides on precise location there (D89); for linking only, no place read from it"},
+	# (gd6, build 750) precise place for the loc card's circle, asked when it opens; the mesh on
+	# Android 10 and 11 rides on the same line (D89)
+	"android.permission.ACCESS_FINE_LOCATION": {"dialog": true, "plugin": "ixloc",
+		"declared_in": "addons/ixloc/export_plugin.gd",
+		"reader": "a place skill's circle (the loc card asks it once, IxLocAdapter.set_high while open); Nearby on Android 10 and 11 (D89)"},
 	"android.permission.BLUETOOTH": {"dialog": false, "plugin": "ixmesh",
 		"declared_in": "addons/ixmesh/export_plugin.gd", "max_sdk": "30",
 		"reader": "the mesh (D35) on Android 10 and 11: the Bluetooth radio Nearby uses there"},
@@ -386,12 +388,10 @@ func _checker_catches_what_it_should(on: PackedStringArray) -> void:
 			"(B6) play-services-nearby's exposure-notification service, had it ridden in, is refused")
 		var noflag := _fixture(on, "<uses-permission android:name=\"android.permission.BLUETOOTH_SCAN\" />", "BLUETOOTH_SCAN")
 		check(_has(_merged_problems(noflag, on), "neverForLocation"), "(B6) BLUETOOTH_SCAN without neverForLocation is refused")
-		var fine := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" />", "ACCESS_FINE_LOCATION")
-		check(_has(_merged_problems(fine, on), "ACCESS_FINE_LOCATION lacks maxSdkVersion=30"),
-			"(b6w) FINE location without its cap (it would reach every phone on Android 12 or newer) is refused")
-		var fine31 := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" android:maxSdkVersion=\"31\" />", "ACCESS_FINE_LOCATION")
-		check(_has(_merged_problems(fine31, on), "ACCESS_FINE_LOCATION"),
-			"(b6w) FINE location capped anywhere but at 30 (Android 11) is refused")
+		if on.has("ixloc"):
+			var fine30 := _fixture(on, "<uses-permission android:name=\"android.permission.ACCESS_FINE_LOCATION\" android:maxSdkVersion=\"30\" />", "ACCESS_FINE_LOCATION")
+			check(_has(_merged_problems(fine30, on), "ACCESS_FINE_LOCATION carries maxSdkVersion"),
+				"(build 750) FINE location capped (it would keep precise place from every newer phone) is refused")
 		var bt := _fixture(on, "<uses-permission android:name=\"android.permission.BLUETOOTH\" />", "BLUETOOTH")
 		check(_has(_merged_problems(bt, on), "BLUETOOTH lacks maxSdkVersion=30"),
 			"(b6w) the legacy BLUETOOTH without its cap is refused")
@@ -711,9 +711,9 @@ func _merged_half(on: PackedStringArray) -> void:
 	check(problems.is_empty(), "the APK's packaged manifest has exactly the shipped readers' permissions, one activity in one task, only the connectedDevice keep service and the turned-on plugins' meta-data (%d problems)" % problems.size())
 	var perms := AndroidXml.permissions(AndroidXml.elements(text))
 	if on.has("ixloc"):
-		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and _fine_capped(perms)
+		check(perms.has(AP + "ACCESS_COARSE_LOCATION") and _fine_once(perms)
 			and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
-			"(B3) the APK holds coarse location: FINE only capped at Android 11 (the mesh's), no background location")
+			"(B3, build 750) the APK holds coarse location and FINE once, uncapped (the loc card's precise place), no background location")
 	# (pv2) no datatransport upload entry in the APK, whichever plugins are on.
 	var back: PackedStringArray = PackedStringArray()
 	for e in AndroidXml.elements(text):
@@ -734,8 +734,8 @@ func _merged_half(on: PackedStringArray) -> void:
 			if list.size() == 1 and (READERS[p] as Dictionary).has("flags"):
 				flagged = flagged and String((list[0] as Dictionary).get("android:usesPermissionFlags", "")).contains("neverForLocation")
 		check(flagged, "(B6) the APK holds the Nearby devices group once each, neverForLocation on BLUETOOTH_SCAN and NEARBY_WIFI_DEVICES")
-		check(perms.has(AP + "ACCESS_FINE_LOCATION") and _fine_capped(perms) and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
-			"(b6w) FINE once, capped at maxSdkVersion 30 (Android 10 and 11 link too), and no background location")
+		check((not on.has("ixloc") or (perms.has(AP + "ACCESS_FINE_LOCATION") and _fine_once(perms))) and not perms.has(AP + "ACCESS_BACKGROUND_LOCATION"),
+			"(b6w, build 750) FINE once, uncapped, ixloc's (Android 10 and 11 link on it too), and no background location")
 	var names: Array = perms.keys()
 	names.sort()
 	print("  permissions in the APK's manifest: %s" % str(names))
@@ -746,10 +746,10 @@ func _merged_half(on: PackedStringArray) -> void:
 			"the APK's manifest versionName is the stamped %s" % want_version)
 
 
-## (b6w) FINE location is absent, or there once with its cap at 30.
-static func _fine_capped(perms: Dictionary) -> bool:
+## (build 750) FINE location there once, with no cap.
+static func _fine_once(perms: Dictionary) -> bool:
 	var list: Array = perms.get(AP + "ACCESS_FINE_LOCATION", [])
-	return list.is_empty() or (list.size() == 1 and String((list[0] as Dictionary).get("android:maxSdkVersion", "")) == "30")
+	return list.size() == 1 and not (list[0] as Dictionary).has("android:maxSdkVersion")
 
 
 # (pv3) Original camera take, and the original lens export stub only.

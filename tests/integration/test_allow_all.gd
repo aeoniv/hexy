@@ -157,8 +157,8 @@ func _declared_is_the_manifest() -> void:
 	declared.sort()
 	check(on.has("ixloc") and Array(dialog) == declared,
 		"the one request covers exactly the manifest's dialog permissions for %s: %s" % [str(on), str(declared)])
-	check(ActionsScript.DECLARED.get("mesh_fine") == FINE and (Manifest.READERS[FINE] as Dictionary).get("max_sdk") == "30",
-		"FINE location only as the mesh's, capped at Android 11 in the manifest")
+	check(ActionsScript.DECLARED.get("mesh_fine") == FINE and (Manifest.READERS[FINE] as Dictionary).get("max_sdk", "") == "",
+		"(build 750) FINE location declared once, uncapped (the loc card's precise place; the mesh on Android 10 and 11)")
 	# The camera is asked exactly when an enabled plugin declares it (ixbody),
 	# by the rule test_android_manifest.gd reads the manifest with: one row in
 	# DECLARED (the sense is sight), its word on the card.

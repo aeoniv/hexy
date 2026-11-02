@@ -223,6 +223,11 @@ func arm(high: bool = false) -> bool:
 	return true
 
 
+## (gd6, build 750) The loc card open: GPS-grade fixes; closed: the duty-cycled coarse mode.
+func set_high(on: bool) -> void:
+	_call("set_mode", [on])
+
+
 func disarm() -> void:
 	if not _armed:
 		return
