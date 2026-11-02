@@ -85,6 +85,41 @@ func _show_h(v: Dictionary, tries_n: int) -> float:
 	return (4.0 + LABEL_ROW + (BUTTON_H + 6.0 if button else 0.0) + chips + ROW + float(tries_n) * ROW + 6.0) * u
 
 
+## (build 748) The social rows' height: the reading row (loc, clock), the WHO label and chips.
+func _social_h(v: Dictionary) -> float:
+	var s: Dictionary = v.get("social", {})
+	var reading: float = (8.0 + CHIP_H + 8.0) if String(s.get("reading", "")) != "" else 0.0
+	return (reading + 4.0 + LABEL_ROW + float(_chip_rows(s.get("chips", []) as Array)) * (CHIP_H + CHIP_GAP) + 6.0) * u
+
+
+## (build 748) WHEN / WHERE: the card's own sense as a reading ("10:04 ±15 min", "here ·
+## 50 m"), no handle; WHO: one chip per Hexy near, the group, any Hexy (the picked one lit).
+func _social(v: Dictionary, x0: float, y: float, iw: float) -> float:
+	var s: Dictionary = v.get("social", {})
+	var sfs: int = Style.type_px(Style.SMALL, u)
+	var fs: int = Style.type_px(Style.BODY, u)
+	var reading: String = String(s.get("reading", ""))
+	if reading != "":
+		y = _rule_line_sep(y)
+		y += 8.0 * u
+		text(Rect2(x0, y + CHIP_H * u / 2.0 - float(sfs) * 0.7, LABEL_W * u, float(sfs) * 1.4), String(s.get("label", "")), sfs, Kit.MUTED, false, 1, Kit.bold())
+		text(Rect2(x0 + LABEL_W * u, y + CHIP_H * u / 2.0 - float(fs) * 0.7, iw - LABEL_W * u, float(fs) * 1.4), reading, fs, Kit.INK, false, 1, Kit.bold())
+		y += (CHIP_H + 8.0) * u
+	y = _rule_line_sep(y)
+	y = _label(x0, y + 4.0 * u, iw, "WHO")
+	var chips: Array = s.get("chips", [])
+	var cw: float = (iw - float(SOCIAL_COLS - 1) * CHIP_GAP * u) / float(SOCIAL_COLS)
+	for i in range(chips.size()):
+		var ch: Dictionary = chips[i]
+		var r: Rect2 = Rect2(x0 + float(i % SOCIAL_COLS) * (cw + CHIP_GAP * u), y + float(i / SOCIAL_COLS) * (CHIP_H + CHIP_GAP) * u, cw, CHIP_H * u)
+		var lit: bool = bool(ch.get("lit", false))
+		box(r, Color(FOCUS, 0.22) if lit else Style.NONE, FOCUS if lit else Style.DIM, (Style.STRUT if lit else Style.LINE_W) * u, CHIP_H * u / 2.0)
+		text(Rect2(r.position.x, r.get_center().y - float(sfs) * 0.7, r.size.x, float(sfs) * 1.4), String(ch.get("label", "")), sfs, Kit.INK if lit else Kit.MUTED, true, 1, Kit.bold() if lit else null)
+		hit(r, ch.get("action", {}))
+	y += float(_chip_rows(chips)) * (CHIP_H + CHIP_GAP) * u
+	return y + 6.0 * u
+
+
 ## (gd6, build 736) the social card's WHO / WHERE / WHEN chips: three to a row.
 const SOCIAL_COLS: int = 3
 func _chip_rows(chips: Array) -> int:
@@ -120,18 +155,24 @@ func build(v: Dictionary) -> void:
 	var teach: bool = String(v.get("teach", "")) != ""
 	var learns: bool = String((v.get("show", {}) as Dictionary).get("phase", "cannot")) != "cannot"
 	var fixed: float = _header_h() + _close_h()
-	if learns:
+	# (gd6, build 748: "save now" beside the Hexy chips "looks badly designed") the social card
+	# reads as one sentence, three rows: WHEN / WHERE (a reading), WHO (chips), THEN (chips)
+	var social: bool = v.get("social") is Dictionary
+	if social:
+		fixed += _social_h(v) + _then_h() + _rule_h()
+	elif learns:
 		fixed += _when_h() + _then_h() + _rule_h()
 	# the tries all (or only the last), the rules that fit
 	var tries_n: int = tries.size()
 	var rules_n: int = rules.size()
-	var h: float = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
+	var show_h: Callable = func(n: int) -> float: return 0.0 if social else _show_h(v, n)
+	var h: float = fixed + show_h.call(tries_n) + _rules_h(rules_n, teach)
 	if h > max_h and tries_n > 1:
 		tries_n = 1
-		h = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
+		h = fixed + show_h.call(tries_n) + _rules_h(rules_n, teach)
 	while h > max_h and rules_n > 0:
 		rules_n -= 1
-		h = fixed + _show_h(v, tries_n) + _rules_h(rules_n, teach)
+		h = fixed + show_h.call(tries_n) + _rules_h(rules_n, teach)
 	h = minf(h, max_h)
 	var top: float = clampf(size.y / 2.0 - h / 2.0, minf(top_min, maxf(0.0, size.y - h)), maxf(0.0, size.y - h))
 	panel = Rect2(GUTTER * u, top, w, h)
@@ -139,12 +180,15 @@ func build(v: Dictionary) -> void:
 	var x0: float = panel.position.x + PAD * u
 	var iw: float = w - 2.0 * PAD * u
 	var y: float = _header(v, x0, panel.position.y + PAD * u, iw)
-	if learns:
+	if social:
+		y = _social(v, x0, y, iw)
+	else:
+		if learns:
+			y = _rule_line_sep(y)
+			y = _when(v, x0, y, iw)
 		y = _rule_line_sep(y)
-		y = _when(v, x0, y, iw)
-	y = _rule_line_sep(y)
-	y = _show(v, x0, y, iw, tries.slice(tries.size() - tries_n))
-	if learns:
+		y = _show(v, x0, y, iw, tries.slice(tries.size() - tries_n))
+	if learns or social:
 		y = _rule_line_sep(y)
 		y = _then(v, x0, y, iw)
 		y = _rule(v, x0, y, iw)
@@ -328,7 +372,8 @@ func _try_row(t: Dictionary, x0: float, y: float, iw: float) -> float:
 
 func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	var next: bool = bool(v.get("then_next", false))
-	y = _label(x0, y + 4.0 * u, iw, "3 THEN · pick what it does" if next else "3 THEN", FOCUS if next else Kit.MUTED)
+	var then_w: String = "THEN" if v.get("social") is Dictionary else "3 THEN"
+	y = _label(x0, y + 4.0 * u, iw, then_w + " · pick what it does" if next else then_w, FOCUS if next else Kit.MUTED)
 	var acts: Array = v.get("actions", [])
 	var cols: int = maxi(1, acts.size())
 	var cw: float = (iw - float(cols - 1) * CHIP_GAP * u) / float(cols)

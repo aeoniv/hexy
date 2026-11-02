@@ -404,6 +404,20 @@ static func social_reading(m: Object) -> String:
 	return " · ".join(parts)
 
 
+## (build 748) The social card's rows: {label ("WHEN" | "WHERE" | ""), reading ("10:04 ±15
+## min", "here · 50 m", "" on the peer card), chips (WHO)}.
+static func social_view(m: Object, input: String) -> Dictionary:
+	var out: Dictionary = {"label": "", "reading": "", "chips": card_chips(m)}
+	if input == "clock":
+		var lt: Dictionary = Clock.the().local_time()
+		out.label = "WHEN"
+		out.reading = "%02d:%02d ±15 min" % [int(lt.hour), int(lt.minute)]
+	elif input == "loc":
+		out.label = "WHERE"
+		out.reading = "here · 50 m"  # a save with no fix yet says "no location yet"
+	return out
+
+
 ## The card's chips: [{label, action, lit}] (the WHO picked, the place or the time set, lit).
 static func card_chips(m: Object) -> Array:
 	var d: Dictionary = social_draft(m)
@@ -421,8 +435,8 @@ static func card_chips(m: Object) -> Array:
 				lit = true  # (build 746) the loc card's place is always its condition
 			"social_when":
 				lit = true
-		if String(a.get("do", "")) == "social_save":
-			continue  # (build 736) a WHO and a THEN save by themselves: no save handle
+		if String(a.get("do", "")) in ["social_save", "social_where", "social_when"]:
+			continue  # (build 736 / 748) a WHO and a THEN save by themselves; the place and the time are the card's own
 		out.append({"label": String(ch.label), "action": a, "lit": lit})
 	return out
 
@@ -952,6 +966,7 @@ static func view(m: Object) -> Dictionary:
 		"actions": actions, "then": then,
 		"rule": _rule_view(m, input, name, then, ok_n, needed),
 		"rules": rules, "page": int(c.get("page", 0)), "skills": rows,
+		"social": social_view(m, input) if SOCIAL_INPUTS.has(input) else null,
 		# (gd5) the next step after the tries: THEN, marked on the card
 		"then_next": ok_n >= needed and then == "", "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
 		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else ""}
