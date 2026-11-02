@@ -3562,6 +3562,16 @@ func _social_load() -> void:
 		_social = (got.value as Array).filter(func(s: Variant) -> bool: return s is Dictionary)
 		var before: int = _social.size()
 		_social = social_dedup(_social)
+		# (build 752) stamps made on the engine's ticks (before wall time): from now
+		var wall: int = _social_now()
+		for s: Dictionary in _social:
+			for k: String in ["saved_ms", "last_yes_ms", "fade_ms"]:
+				if int(s.get(k, 0)) < 1000000000000:
+					s[k] = wall
+		if OS.is_debug_build():
+			for s: Dictionary in _social:
+				print("hexy proof: skill_age %s days_since_yes=%d level=%d" % [String(s.get("name", "")),
+					int((wall - int(s.get("last_yes_ms", wall))) / SocialScript.DAY_MS), int(s.get("level", 0))])
 		if _social.size() != before:
 			ProofScript.raw("skill_migrate dropped=%d" % (before - _social.size()))
 			_social_write()
@@ -3636,6 +3646,34 @@ func _place_precise(on: bool) -> Dictionary:
 	return {"ok": true, "reason": "", "precise": granted, "acc_m": _fix.get("acc_m")}
 
 
+## (gd6, build 752) A social skill's times are wall ms: its 7-day fade outlives a restart
+## (the engine's ticks start again at 0 on every launch).
+func _social_now() -> int:
+	return Clock.the().wall_ms()
+
+
+## (build 752) A Hexy I already know: a WHO of one of my skills, an ally (an act joined), or
+## in the roster of an act in my journal (the receipts). Only a Hexy new to me is a stranger.
+func _known_peer(id: String) -> bool:
+	for s: Dictionary in _social:
+		var w: Variant = s.get("who")
+		if w is Dictionary and (w as Dictionary).get("ids") is Array and ((w as Dictionary).ids as Array).has(id):
+			return true
+	var r: Object = ring()
+	if r != null and r.get("together") != null and r.together.session != null and (r.together.session.allies() as Array).has(id):
+		return true
+	if r != null and r.get("receipts") != null:
+		for row: Variant in r.receipts.records:
+			if not (row is Dictionary):
+				continue
+			var ev: Variant = (row as Dictionary).get("evidence")
+			if String((row as Dictionary).get("peer", "")) == id:
+				return true
+			if ev is Dictionary and (String((ev as Dictionary).get("by", "")) == id or ((ev as Dictionary).get("roster") is Array and ((ev as Dictionary).roster as Array).has(id))):
+				return true
+	return false
+
+
 func _social_minute() -> int:
 	return int(Clock.the().local_seconds_of_day() / 60)
 
@@ -3669,7 +3707,7 @@ func _social_save(args: Dictionary) -> Dictionary:
 	var derived: String = "%s%s%s %s" % [", ".join(shown) if not shown.is_empty() else "any Hexy", place, hour, String(args.get("then", ""))]
 	if name == "":
 		name = derived
-	var now: int = _now_ms if _now_ms >= 0 else Clock.now_ms()
+	var now: int = _social_now()
 	var held: int = _social_by(name)
 	if held >= 0:
 		# (gd6, build 738: "a skill named ... is already on" in the chat) a repeat save updates
@@ -3742,7 +3780,7 @@ func _social_answer(args: Dictionary) -> Dictionary:
 	if i < 0:
 		return {"ok": false, "reason": "no such skill"}
 	var yes: bool = bool(args.get("yes", false))
-	var r: Dictionary = SocialScript.answer(_social[i], yes, _fix_ll, _social_minute(), _now_ms, _social_day())
+	var r: Dictionary = SocialScript.answer(_social[i], yes, _fix_ll, _social_minute(), _social_now(), _social_day())
 	_social[i] = r.skill
 	_social_write()
 	var s: Dictionary = r.skill
@@ -3756,7 +3794,7 @@ func _social_answer(args: Dictionary) -> Dictionary:
 ## Each tick: the fade, the asks (a WHO arrived), the strangers' matches, the adverts.
 func _social_step(out: Dictionary, on: bool) -> void:
 	_social_load()
-	var now: int = _now_ms
+	var now: int = _social_now()
 	var changed: bool = false
 	for i in _social.size():
 		var s0: Dictionary = _social[i]
@@ -3779,8 +3817,36 @@ func _social_step(out: Dictionary, on: bool) -> void:
 		names[String(p.id)] = String(p.get("name", String(p.id).left(8)))
 	var hands: Array = []
 	for h: String in _hand_seen:
-		if now - int(_hand_seen[h]) <= SOCIAL_HAND_MS:
+		if _now_ms - int(_hand_seen[h]) <= SOCIAL_HAND_MS:
 			hands.append(h)
+	var spoken: Array = []  # the strangers said this tick: their arrival has its line
+	# strangers: a near Hexy whose advert matches one of mine, once per peer per day; (build 752:
+	# the stranger line and the skill ask on one arrival of a Hexy already known) only a Hexy
+	# new to me (_known_peer) is a stranger
+	var day: int = _social_day()
+	for p: Dictionary in near:
+		var key2: String = "%s|%d" % [String(p.id), day]
+		if _social_matched.has(key2) or _known_peer(String(p.id)):
+			continue
+		var ads: Array = p.get("social", []) if p.get("social") is Array else []
+		for ad: Variant in ads:
+			var theirs: Dictionary = SocialScript.parse_advert(String(ad))
+			var hit: Dictionary = {}
+			for s: Dictionary in _social:
+				if SocialScript.matches(s, theirs):
+					hit = s
+					break
+			if not hit.is_empty():
+				_social_matched[key2] = true
+				_social_n += 1
+				var who_name: String = String(names.get(String(p.id), String(p.id).left(8)))
+				_social_matches.append({"n": _social_n, "peer": String(p.id), "name": String(hit.name),
+					"text": "%s also %s, say hi?" % [who_name, SocialScript.does(String(theirs.then))]})
+				while _social_matches.size() > 8:
+					_social_matches.pop_front()
+				ProofScript.raw("stranger_match %s %s" % [String(p.id).left(8), String(hit.name)])
+				spoken.append(String(p.id))
+				break
 	# (gd6, build 746: one arrival asked song, shot, shot, rhythm at once) ONE ask per arrival:
 	# of the skills whose WHO arrived and whose WHERE / WHEN / hand hold now, the best (highest
 	# level, then the newest); the others of that arrival are not asked
@@ -3792,6 +3858,9 @@ func _social_step(out: Dictionary, on: bool) -> void:
 			_social_asked.erase(key)  # gone: the next arrival asks again
 			continue
 		if _social_asked.has(key) or not SocialScript.should_ask(s, ids, _fix_ll, _social_minute(), hands):
+			continue
+		if present.all(func(id: Variant) -> bool: return spoken.has(String(id))):
+			_social_asked[key] = true  # a stranger's line spoke for this arrival: one line
 			continue
 		due.append(s)
 	if not due.is_empty():
@@ -3816,30 +3885,6 @@ func _social_step(out: Dictionary, on: bool) -> void:
 		while _social_asks.size() > 8:
 			_social_asks.pop_front()
 		ProofScript.raw("skill_ask %s %s of=%d" % [", ".join(shown), String(best.then), due.size()])
-	# strangers: a near Hexy whose advert matches one of mine, once per peer per day
-	var day: int = _social_day()
-	for p: Dictionary in near:
-		var key2: String = "%s|%d" % [String(p.id), day]
-		if _social_matched.has(key2):
-			continue
-		var ads: Array = p.get("social", []) if p.get("social") is Array else []
-		for ad: Variant in ads:
-			var theirs: Dictionary = SocialScript.parse_advert(String(ad))
-			var hit: Dictionary = {}
-			for s: Dictionary in _social:
-				if SocialScript.matches(s, theirs):
-					hit = s
-					break
-			if not hit.is_empty():
-				_social_matched[key2] = true
-				_social_n += 1
-				var who_name: String = String(names.get(String(p.id), String(p.id).left(8)))
-				_social_matches.append({"n": _social_n, "peer": String(p.id), "name": String(hit.name),
-					"text": "%s also %s, say hi?" % [who_name, SocialScript.does(String(theirs.then))]})
-				while _social_matches.size() > 8:
-					_social_matches.pop_front()
-				ProofScript.raw("stranger_match %s %s" % [String(p.id).left(8), String(hit.name)])
-				break
 	out["social"] = social_rows()
 	out["social_asks"] = _social_asks.duplicate(true)
 	out["social_matches"] = _social_matches.duplicate(true)

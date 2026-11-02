@@ -241,8 +241,8 @@ func run_case() -> void:
 			joined = bool(b.together.join(a.mesh.my_id()).get("ok", false))
 	var takes: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: shot_take bytes="))
 	check(joined and takes.size() >= 2, "the shot: a take on both phones %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("shot_"))))
-	# (build 750) STRANGERS AT ONE PLACE: each phone a loc -> shot skill, 10 m apart, fixes good
-	# to 15 m: each hears the other's advert match its own, says it once, and a yes says hi
+	# (build 752) the Fold is known now (a shot taken together is in A22's receipts): two place
+	# skills at one place give no stranger line, only a skill's own ask on an arrival
 	a.actions._social = []
 	b.actions._social = []
 	a.actions._fix_ll = HERE.duplicate()
@@ -251,29 +251,75 @@ func run_case() -> void:
 	b.actions._fix["acc_m"] = 15.0
 	a.actions._social_matched = {}
 	b.actions._social_matched = {}
-	check(bool(a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false))
-		and bool(b.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false)), "both phones save loc -> shot, 10 m apart")
+	a.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true})
+	b.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true})
 	ProofScript.tail.clear()
 	_pump(6, models)
+	check(not ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: stranger_match")) and _drops(ma, "say hi?").is_empty(),
+		"a known Hexy at my place: no stranger line")
+	# STRANGERS AT ONE PLACE: two phones new to each other, each a loc -> shot skill 10 m apart,
+	# fixes good to 15 m: each hears the other's advert match its own, says it once, a yes says hi
+	var c = new_ring(2, true)
+	var d = new_ring(3, true)
+	var mc = ScreenModel.new()
+	mc.ring = c
+	var md = ScreenModel.new()
+	md.ring = d
+	air.reach(a.mesh.link, c.mesh.link, false)
+	air.reach(a.mesh.link, d.mesh.link, false)
+	air.reach(b.mesh.link, c.mesh.link, false)
+	air.reach(b.mesh.link, d.mesh.link, false)
+	air.reach(c.mesh.link, d.mesh.link, true)
+	var models2: Array = [[mc, c], [md, d]]
+	_pump(5, models2)
+	c.actions._fix_ll = HERE.duplicate()
+	d.actions._fix_ll = {"lat": HERE.lat + 0.00009, "lon": HERE.lon}
+	c.actions._fix["acc_m"] = 15.0
+	d.actions._fix["acc_m"] = 15.0
+	check(bool(c.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false))
+		and bool(d.actions.act("social_save", {"who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false)), "two phones new to each other save loc -> shot, 10 m apart")
+	ProofScript.tail.clear()
+	_pump(6, models2)
 	var matched: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: stranger_match"))
 	check(matched.size() == 2, "stranger_match on each phone %s" % str(matched))
-	var la: Array = _drops(ma, "also takes a shot, say hi?")
-	var lb: Array = _drops(mb, "also takes a shot, say hi?")
-	check(la.size() == 1 and lb.size() == 1, "both phones show '... also takes a shot, say hi?' once (%s / %s)" % [str(la.map(func(d): return d.text)), str(lb.map(func(d): return d.text))])
+	var la: Array = _drops(mc, "also takes a shot, say hi?")
+	var lb: Array = _drops(md, "also takes a shot, say hi?")
+	check(la.size() == 1 and lb.size() == 1, "both phones show '... also takes a shot, say hi?' once (%s / %s)" % [str(la.map(func(x): return x.text)), str(lb.map(func(x): return x.text))])
+	check(_drops(mc, "start our").is_empty() and _drops(md, "start our").is_empty(), "one line per arrival: no skill ask beside the stranger line")
 	ProofScript.tail.clear()
 	if not la.is_empty():
-		ma.drop_pressed(String(la[0].id), "yes", clock.ticks_ms())
+		mc.drop_pressed(String(la[0].id), "yes", clock.ticks_ms())
 	if not lb.is_empty():
-		mb.drop_pressed(String(lb[0].id), "yes", clock.ticks_ms())
-	_pump(2, models)
+		md.drop_pressed(String(lb[0].id), "yes", clock.ticks_ms())
+	_pump(2, models2)
 	var his: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: chat_send") and l.ends_with(" hi"))
 	check(his.size() >= 2, "a yes on each phone says hi on both %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("chat_"))))
+	# (build 752) THE FADE on the wall clock: 7 days with no yes drops a level, at 0 the skill is
+	# forgotten; a yes starts the count again
+	var wall: int = Clock.the().wall_ms()
+	var day: int = 86400000
+	a.actions._social = [{"name": "old shot", "who": {"kind": "any", "ids": [], "names": []}, "then": "shot", "hand": "", "where": null, "when": null,
+		"level": 2, "yes": [], "yes_n": 3, "no_n": 0, "days": [], "saved_ms": wall - 8 * day, "last_yes_ms": wall - 7 * day - 1000, "fade_ms": wall - 7 * day - 1000}]
+	ProofScript.tail.clear()
+	a.actions._social_step({}, false)
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_fade old shot L2→L1")) and int(a.actions._social[0].level) == 1, "7 days with no yes: skill_fade L2 -> L1")
+	clock.advance_ms(7 * day)
+	ProofScript.tail.clear()
+	a.actions._social_step({}, false)
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_forget old shot")) and a.actions.social_rows().is_empty(), "7 more days: skill_forget, gone from the cells")
+	a.actions._social[0]["level"] = 1
+	a.actions._social[0]["fade_ms"] = Clock.the().wall_ms() - 6 * day
+	a.actions._social_answer({"name": "old shot", "yes": true})
+	clock.advance_ms(6 * day)
+	ProofScript.tail.clear()
+	a.actions._social_step({}, false)
+	check(int(a.actions._social[0].level) >= 1 and not ProofScript.tail.any(func(l: String) -> bool: return l.contains("skill_fade")), "a yes starts the count again: 6 days after it, no fade")
 	# (build 748: an L3 song with no condition won over clock -> rhythm inside its window) the
 	# skill whose own condition holds now is asked first
 	var minute: int = int(Clock.the().local_seconds_of_day() / 60)
 	a.actions._social = [
-		{"name": "song L3", "who": {"kind": "any", "ids": [], "names": []}, "then": "song", "hand": "", "where": null, "when": null, "level": 3, "yes": [], "yes_n": 9, "no_n": 0, "days": [], "saved_ms": clock.ticks_ms(), "last_yes_ms": clock.ticks_ms(), "fade_ms": clock.ticks_ms()},
-		{"name": "now rhythm", "who": {"kind": "any", "ids": [], "names": []}, "then": "rhythm", "hand": "", "where": null, "when": {"min": float(minute), "win_min": 15.0}, "level": 1, "yes": [], "yes_n": 0, "no_n": 0, "days": [], "saved_ms": 0, "last_yes_ms": clock.ticks_ms(), "fade_ms": clock.ticks_ms()}]
+		{"name": "song L3", "who": {"kind": "any", "ids": [], "names": []}, "then": "song", "hand": "", "where": null, "when": null, "level": 3, "yes": [], "yes_n": 9, "no_n": 0, "days": [], "saved_ms": Clock.the().wall_ms(), "last_yes_ms": Clock.the().wall_ms(), "fade_ms": Clock.the().wall_ms()},
+		{"name": "now rhythm", "who": {"kind": "any", "ids": [], "names": []}, "then": "rhythm", "hand": "", "where": null, "when": {"min": float(minute), "win_min": 15.0}, "level": 1, "yes": [], "yes_n": 0, "no_n": 0, "days": [], "saved_ms": 0, "last_yes_ms": Clock.the().wall_ms(), "fade_ms": Clock.the().wall_ms()}]
 	a.actions._social_asked = {}
 	var before: int = a.actions._social_asks.size()
 	a.actions._social_step({}, true)

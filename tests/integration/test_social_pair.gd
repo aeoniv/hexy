@@ -203,9 +203,9 @@ func _run_case() -> void:
 	check(bool(b.actions.act("social_save", {"name": "spot", "who": {"kind": "any", "ids": []}, "then": "shot", "where": true}).get("ok", false)), "the Fold saves a shot skill 2 m away")
 	for i in 6:
 		beat(1)
+	# (build 752) the Fold is known here (a WHO of A22's skills, a song played together): it is
+	# no stranger, so no "also takes a shot, say hi?" line
 	var matches: Array = a.last_tick.get("social_matches", [])
-	check(matches.size() == 1 and String(matches[0].text).contains("also takes a shot, say hi?"), "A22 hears the Fold also takes a shot here, once (%s)" % str(matches))
-	beat(4)
-	check((a.last_tick.get("social_matches", []) as Array).size() == 1, "said once per peer per day")
+	check(matches.is_empty(), "a known Hexy is no stranger: no 'say hi?' line (%s)" % str(matches))
 	var mine: Dictionary = Social.make("crew", {"kind": "any", "ids": []}, "song", {"lat": 1.0, "lon": 1.0}, -1, "", clock.ticks_ms(), 0)
 	check(Social.matches(mine, Social.parse_advert("song||1.0002,1.0")), "a near Hexy's song at my place matches mine")
