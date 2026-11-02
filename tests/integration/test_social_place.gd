@@ -146,11 +146,17 @@ func run_case() -> void:
 	card.size = Vector2(400, 890)
 	card.show_card(ma.sense_card_view(), 1.0)
 	var does: Array = card.hits.map(func(h: Dictionary) -> String: return String(h.action.get("do", "")) + ":" + String(h.action.get("kind", h.action.get("key", ""))))
-	check(does.has("social_who:any") and does.has("social_who:peer") and does.has("social_where:"), "the loc card draws the WHO chips and save here %s" % str(does))
+	# (build 748) one sentence, three rows: WHERE (a reading), WHO (chips), THEN (chips)
+	var words: Array = card.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
+	var y_of: Callable = func(word: String) -> float:
+		for it in card.items:
+			if it.type == "text" and String(it.text) == word:
+				return (it.rect as Rect2).position.y
+		return -1.0
+	check(does.has("social_who:any") and does.has("social_who:peer") and not does.has("social_where:") and not words.has("save here"), "the loc card: WHO chips, no save-here button %s" % str(does))
+	check(words.has("here · 50 m") and float(y_of.call("WHERE")) >= 0.0 and float(y_of.call("WHERE")) < float(y_of.call("WHO")) and float(y_of.call("WHO")) < float(y_of.call("THEN")),
+		"rows top to bottom: WHERE 'here · 50 m', WHO, THEN (%s)" % str([y_of.call("WHERE"), y_of.call("WHO"), y_of.call("THEN")]))
 	ProofScript.tail.clear()
-	var where_hit: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "social_where")
-	ma.face_tap(card.hit_at((where_hit[0].rect as Rect2).get_center()), clock.ticks_ms())
-	card.show_card(ma.sense_card_view(), 1.0)
 	var shot_hit: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "shot")
 	ma.face_tap(card.hit_at((shot_hit[0].rect as Rect2).get_center()), clock.ticks_ms())
 	var saves: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save"))
@@ -199,6 +205,8 @@ func run_case() -> void:
 	# saved with the Fold near: not yet; the Fold leaves and comes back inside the circle
 	_pump(3, models)
 	check(_drops(ma, "start our shot?").is_empty(), "saved with the Fold near: no ask")
+	# the clock card's rhythm (newer, its own condition held too) would win this arrival: put by
+	a.actions._social = a.actions._social.filter(func(sk: Dictionary) -> bool: return not (sk.get("when") is Dictionary))
 	air.reach(a.mesh.link, b.mesh.link, false)
 	for i in 40:
 		_pump(1, models)
@@ -225,3 +233,14 @@ func run_case() -> void:
 			joined = bool(b.together.join(a.mesh.my_id()).get("ok", false))
 	var takes: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: shot_take bytes="))
 	check(joined and takes.size() >= 2, "the shot: a take on both phones %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("shot_"))))
+	# (build 748: an L3 song with no condition won over clock -> rhythm inside its window) the
+	# skill whose own condition holds now is asked first
+	var minute: int = int(Clock.the().local_seconds_of_day() / 60)
+	a.actions._social = [
+		{"name": "song L3", "who": {"kind": "any", "ids": [], "names": []}, "then": "song", "hand": "", "where": null, "when": null, "level": 3, "yes": [], "yes_n": 9, "no_n": 0, "days": [], "saved_ms": clock.ticks_ms(), "last_yes_ms": clock.ticks_ms(), "fade_ms": clock.ticks_ms()},
+		{"name": "now rhythm", "who": {"kind": "any", "ids": [], "names": []}, "then": "rhythm", "hand": "", "where": null, "when": {"min": float(minute), "win_min": 15.0}, "level": 1, "yes": [], "yes_n": 0, "no_n": 0, "days": [], "saved_ms": 0, "last_yes_ms": clock.ticks_ms(), "fade_ms": clock.ticks_ms()}]
+	a.actions._social_asked = {}
+	var before: int = a.actions._social_asks.size()
+	a.actions._social_step({}, true)
+	var new_asks: Array = a.actions._social_asks.slice(before)
+	check(new_asks.size() == 1 and String(new_asks[0].then) == "rhythm", "an L3 song with no condition and clock -> rhythm inside its window: one ask, for rhythm (%s)" % str(new_asks.map(func(x: Dictionary) -> String: return String(x.then))))

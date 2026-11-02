@@ -3743,7 +3743,14 @@ func _social_step(out: Dictionary, on: bool) -> void:
 			continue
 		due.append(s)
 	if not due.is_empty():
+		# (gd6, build 748: an L3 song with no condition always won over clock -> rhythm inside its
+		# window) the skill whose own conditions hold now comes first: how many (where, when)
+		# hold, then the level, then the newest; a skill with none counts 0 and comes last
+		var met: Callable = func(s: Dictionary) -> int:
+			return (1 if s.get("where") is Dictionary else 0) + (1 if s.get("when") is Dictionary else 0)
 		due.sort_custom(func(x: Dictionary, y: Dictionary) -> bool:
+			if int(met.call(x)) != int(met.call(y)):
+				return int(met.call(x)) > int(met.call(y))
 			if int(x.get("level", 0)) != int(y.get("level", 0)):
 				return int(x.get("level", 0)) > int(y.get("level", 0))
 			return int(x.get("saved_ms", 0)) > int(y.get("saved_ms", 0)))
