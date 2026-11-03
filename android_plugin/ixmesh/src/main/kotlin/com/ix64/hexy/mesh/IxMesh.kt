@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/6"
+const val PLUGIN_VERSION = "ixmesh/7"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -129,6 +129,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		private const val PAUSE_GRACE_MS = 60_000L
 		/** (cu1) The keep inbox's bound, in payloads. */
 		private const val INBOX_CAP = 2_000
+		/** (ixmesh/7) The radio heartbeat's period and its payload. */
+		private const val ALIVE_MS = 2_000L
+		private const val ALIVE_TEXT = "{\"alive\":1}"
 		/**
 		 * BLUETOOTH ONLY: the one switch for the router check on the phones
 		 * (build-order B6, "Open: router"). Nearby's public options have no way
@@ -156,6 +159,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		SignalInfo("peer_found", String::class.java, String::class.java),
 		SignalInfo("peer_lost", String::class.java),
 		SignalInfo("event_received", String::class.java, String::class.java),
+		// (ixmesh/7) a linked endpoint's own radio heartbeat: it is there
+		SignalInfo("peer_alive", String::class.java),
 		// The mesh's state and why: "on", "waiting", "off", "absent" (B6).
 		SignalInfo("mesh_state", String::class.java, String::class.java),
 		// The raw bandwidth class, unmapped: a fact about the link's speed for
@@ -279,11 +284,32 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		startNearby()
 	}
 
+	/**
+	 * (ixmesh/7, gd6 build 754: a Hexy lying beside the A22 went dim, then gone, heard about once
+	 * a minute) THE RADIO'S OWN HEARTBEAT. The engine's figure heartbeat stops whenever the app
+	 * is paused (the Fold folded, the screen off: Godot's loop stops), so the other phone saw a
+	 * linked Hexy fall silent. Every ALIVE_MS, while the radios are up, each connected endpoint
+	 * gets a tiny unsigned "alive" payload from here, whatever the engine does; the other side
+	 * hands it to its engine as peer_alive(endpoint), which only refreshes the presence of a
+	 * Hexy its fabric already proved on that link (nothing else is read from it).
+	 */
+	private val aliveExec = java.util.concurrent.Executors.newSingleThreadScheduledExecutor()
+	@Volatile private var aliveTask: java.util.concurrent.ScheduledFuture<*>? = null
+	private fun armAlive() {
+		if (aliveTask != null) return
+		aliveTask = aliveExec.scheduleAtFixedRate({
+			if (!running) return@scheduleAtFixedRate
+			val payload = Payload.fromBytes(ALIVE_TEXT.toByteArray(Charsets.UTF_8))
+			for (endpointId in peers.keys) client?.sendPayload(endpointId, payload)
+		}, ALIVE_MS, ALIVE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+	}
+
 	private fun startNearby() {
 		val activity = activity ?: return
 		pendingStart = false
 		if (running) return
 		running = true
+		armAlive()
 		Log.i(TAG, "permissions granted; starting advertising + discovery as $myName")
 		val generation = ++startGeneration
 		advertisingUp = false
@@ -487,6 +513,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		stop()
 		client = null
 		rxIdle.shutdownNow()
+		aliveExec.shutdownNow()
 	}
 
 	@UsedByGodot
@@ -807,6 +834,10 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 			// receiving end's own clock is the number that matters.
 			if (text.startsWith("{\"probe\":\"")) {
 				noteProbeChunk(endpointId, bytes.size.toLong())
+				return
+			}
+			if (text == ALIVE_TEXT) {
+				if (!paused) safeEmit("peer_alive", endpointId)
 				return
 			}
 			if (keepRadios && paused) {

@@ -33,13 +33,15 @@ signal event_received(id: String, data: Dictionary)
 signal state_changed(state: String, why: String)
 signal bandwidth_changed(id: String, quality: String)
 signal probe_done(id: String, dir: String, bytes: float, seconds: float)
+## (ixmesh/7) the radio's own heartbeat of a linked endpoint, every 2 s, the engine paused or not.
+signal peer_alive(id: String)
 
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST, compared with the link's own
 ## plugin_version() before anything is connected (scripts/logic/voice/seam.gd
 ## explains why a mismatch is refused aloud rather than half spoken).
-const REQUIRES := "ixmesh/6"
+const REQUIRES := "ixmesh/7"
 const SIGNALS: PackedStringArray = ["peer_found", "peer_lost", "event_received",
-	"mesh_state", "bandwidth_changed", "probe_done"]
+	"mesh_state", "bandwidth_changed", "probe_done", "peer_alive"]
 
 ## The handshaken IxMesh singleton the shell hands in, or null (desktop,
 ## headless, every test that does not hand one).
@@ -90,6 +92,7 @@ func start(endpoint_name: String) -> Error:
 		"mesh_state": func(s: String, w: String) -> void: _say(s, w),
 		"bandwidth_changed": func(id: String, q: String) -> void: bandwidth_changed.emit(id, q),
 		"probe_done": func(id: String, d: String, b: float, s: float) -> void: probe_done.emit(id, d, b, s),
+		"peer_alive": func(id: String) -> void: peer_alive.emit(id),
 	}
 	for s: String in SIGNALS:
 		_link.connect(s, _calls[s])

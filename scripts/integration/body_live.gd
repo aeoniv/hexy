@@ -113,6 +113,15 @@ func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 	return {"ok": true, "reason": "", "on": true}
 
 
+## (build 754) A plugin fault in a person's words.
+static func plain_fault(fault: String) -> String:
+	if fault.contains("model missing or unloadable"):
+		return "the body model could not load (is the phone's storage full?)"
+	if fault.contains("camera unavailable"):
+		return "the camera is busy or unavailable"
+	return fault.left(80)
+
+
 ## The first shut gate in a person's words, "" when the camera can open now.
 func _refusal(camera_why: String) -> String:
 	match String(adapter.why_unavailable()):
@@ -145,6 +154,14 @@ func poll(now_ms: int, off_screen: bool) -> void:
 		on = false
 		why = "the camera is denied: open Settings"
 		ProofScript.raw("body_refused why=%s" % why)
+		return
+	if fault != "":
+		# (gd6, build 754: the Fold's pose model failed to build, body went off without a word)
+		# the plugin's own why, in one line, and the body handle starts it again
+		adapter.disarm()
+		on = false
+		why = "body is off: %s · tap body to try again" % plain_fault(fault)
+		ProofScript.raw("body_fault why=%s" % fault)
 		return
 	var world: PackedFloat32Array = adapter.pose_world()
 	var scores: PackedFloat32Array = adapter.face_scores()

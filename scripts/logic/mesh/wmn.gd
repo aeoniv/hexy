@@ -286,6 +286,7 @@ func start(who: String) -> Error:
 		fabric.add_transport(link)
 		fabric.fabric_event.connect(_on_fabric_event)
 		fabric.peer_lost.connect(_on_transport_lost)
+		fabric.peer_alive_src.connect(_on_peer_alive)
 		fabric.linked.connect(func(id: String) -> void: linked.emit(id))
 		fabric.state_changed.connect(func(_s: String, w: String) -> void: _absent_why = w)
 	fabric.use_key(k)
@@ -597,6 +598,17 @@ func ingest(src: String, body: Dictionary) -> void:
 				ledger.witness(id, String(payload.get("who", src)), "")
 		_:
 			pass
+
+
+## (ixmesh/7, gd6 build 754) A linked Hexy's radio heartbeat: it is there, its engine paused
+## or not. The presence it already holds (the room row, the advert's age) is refreshed; no
+## figure, no body, nothing else is taken from it.
+func _on_peer_alive(src: String) -> void:
+	if room.peers.has(src):
+		(room.peers[src] as Dictionary)["seen"] = now_ms()
+	if _peer_hello.has(src):
+		(_peer_hello[src] as Dictionary)["figure_at_ms"] = Clock.now_ms()
+		_publish_room()
 
 
 func _take_figure(src: String, bits: int, payload: Dictionary) -> void:
