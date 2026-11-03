@@ -140,7 +140,8 @@ internal class IxPose(
 			holistic = HolisticLandmarker.createFromOptions(ctx,
 				HolisticLandmarker.HolisticLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
-						.setModelAssetPath(HOLISTIC_MODEL).build())
+						// (gd6, build 754) from the APK itself, never the purgeable asset cache
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, HOLISTIC_MODEL)).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					// BLENDSHAPES ARE OFF, AND THIS IS THE WHOLE CAMERA FIX.
 					//
@@ -202,7 +203,7 @@ internal class IxPose(
 		} catch (t: Throwable) {
 			Log.e(TAG, "pose graphs failed to build", t)
 			shutdown()
-			onFault("pose model missing or unloadable")
+			onFault("pose model missing or unloadable: ${ModelAsset.why(t)}")
 			false
 		}
 	}

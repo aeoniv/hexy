@@ -83,6 +83,8 @@ signal started
 signal bandwidth_changed(id: String, quality: String)
 signal probe_done(id: String, dir: String, bytes: float, seconds: float)
 signal swarm_heading_received(peer_id: String, heading_rad: float, oa: float)
+## (ixmesh/7) a Hexy proven on a link is there: its radio heartbeat arrived.
+signal peer_alive_src(id: String)
 
 var peer_headings: Dictionary = {}
 var peer_respirations: Dictionary = {}
@@ -157,6 +159,7 @@ func add_transport(link: Object = null) -> MeshPeer:
 	p.state_changed.connect(func(s: String, w: String) -> void: state_changed.emit(s, w))
 	p.bandwidth_changed.connect(func(id: String, q: String) -> void: bandwidth_changed.emit(id, q))
 	p.probe_done.connect(func(id: String, d: String, b: float, s: float) -> void: probe_done.emit(id, d, b, s))
+	p.peer_alive.connect(_on_transport_alive)
 	_transports.append(p)
 	return p
 
@@ -487,6 +490,17 @@ func _on_transport_event(peer_id: String, data: Dictionary, via: MeshPeer = null
 		# redundant copy free.
 		_send(Envelope.relayed(data))
 	tick()
+
+
+## (ixmesh/7) The radio heartbeat of a link: it refreshes only a Hexy this fabric already proved
+## on that link (its hello), never names one.
+func _on_transport_alive(peer_id: String) -> void:
+	var src: String = String(_peer_src.get(peer_id, ""))
+	if src == "":
+		return
+	if _heard.has(src):
+		(_heard[src] as Dictionary)["ms"] = Clock.now_ms()
+	peer_alive_src.emit(src)
 
 
 func _drop(src: String, why: String) -> void:

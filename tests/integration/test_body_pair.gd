@@ -288,6 +288,21 @@ func _run() -> void:
 	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "after the denial one tap on the ring starts the camera again")
 	lm.face_tap({"do": "body_sense"}, t)
 	check(not bool(a.actions.body.on), "and the next tap turns it off")
+	# (gd6, build 754: the Fold's pose model did not build, body went off without a word) a model
+	# fault stops the sense, the chat says why in one line, and a tap tries again
+	lm.face_tap({"do": "body_sense"}, t)
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	cam_a.body_fault.emit("pose model missing or unloadable: IOException: no space left on device")
+	clock.advance_ms(1000)
+	t += 1000
+	a.tick(t)
+	lm.update(a.last_tick, t)
+	var line: String = String(lm.chat_line(t).text)
+	check(not bool(a.actions.body.on) and line.contains("body is off") and line.contains("could not load") and line.contains("tap body to try again"),
+		"a model fault: body off, said plainly with a retry (%s)" % line)
+	lm.face_tap({"do": "body_sense"}, t)
+	check(bool(a.actions.body.on), "the retry tap starts it again")
 	lm.ring = null
 
 	a.close()

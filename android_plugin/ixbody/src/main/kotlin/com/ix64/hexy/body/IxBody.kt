@@ -39,7 +39,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/4"
+const val PLUGIN_VERSION = "ixbody/5"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four
@@ -831,7 +831,8 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 			val made = FaceLandmarker.createFromOptions(ctx,
 				FaceLandmarker.FaceLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
-						.setModelAssetPath(MODEL)
+						// (gd6, build 754) from the APK itself, never the purgeable asset cache
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, MODEL))
 						.build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					// One face. This sense answers "is my person here", not
@@ -874,7 +875,7 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 			true
 		} catch (t: Throwable) {
 			Log.e(TAG, "landmarker build failed", t)
-			safeEmit("body_fault", "model missing or unloadable")
+			safeEmit("body_fault", "model missing or unloadable: ${ModelAsset.why(t)}")
 			false
 		}
 	}

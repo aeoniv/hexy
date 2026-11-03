@@ -25,7 +25,7 @@ extends RefCounted
 ## link says "waiting" and starts by itself on the next resume() that finds it
 ## true, as the plugin does on the grant's result. Unset: nothing is withheld.
 
-const REQUIRES := "ixmesh/6"
+const REQUIRES := "ixmesh/7"
 
 var auto: bool = true
 var _links: Array = []
@@ -110,6 +110,13 @@ func _relink() -> void:
 		(l[0] as Link).peer_lost.emit((l[1] as Link).endpoint)
 
 
+## (ixmesh/7) The radio heartbeat of `from`, as the plugin sends it every 2 s whatever its
+## engine does: each linked phone hears peer_alive(from's endpoint).
+func alive(from: Link) -> void:
+	for ep in from.peers:
+		(from.peers[ep] as Link).peer_alive.emit(from.endpoint)
+
+
 func _send(from: Link, json: String) -> void:
 	for ep in from.peers:
 		_queue.append([from.peers[ep], from.endpoint, json])
@@ -171,6 +178,7 @@ class Link:
 	signal mesh_state(state: String, why: String)
 	signal bandwidth_changed(endpoint: String, quality: String)
 	signal probe_done(endpoint: String, dir: String, bytes: float, seconds: float)
+	signal peer_alive(endpoint: String)
 
 	var air = null
 	var endpoint: String = ""
