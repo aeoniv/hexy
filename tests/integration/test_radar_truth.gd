@@ -138,10 +138,14 @@ func _run() -> void:
 	_refresh_views()
 	var third_id: String = third.my_id()
 	var unseen: Array = phones[1].mesh.peers().filter(func(p): return p.id == third_id)
-	check(unseen.size() == 1 and unseen[0].last_seen_ms == null
-		and phones[1].mesh.wmn.fabric.heard_ms().has(third_id), "signed traffic without a FIGURE has no advert timestamp")
-	check(_mark(1, third_id).is_empty() and not faces[1].hits.any(func(h): return h.action.get("id") == third_id),
-		"peer with no FIGURE draws no ageless dim blip or touch target")
+	# (gd6, build 756) a Hexy proven on a link is drawn at once, before any FIGURE: its age is
+	# when it was last heard (its hello, its signed traffic, its radio), never ageless.
+	var heard_at: Variant = phones[1].mesh.wmn.fabric.heard_ms().get(third_id)
+	check(unseen.size() == 1 and unseen[0].last_seen_ms is int and unseen[0].last_seen_ms == heard_at,
+		"signed traffic without a FIGURE is seen when it was last heard (%s, %s)" % [str(unseen[0].last_seen_ms if unseen.size() == 1 else "?"), str(heard_at)])
+	var early: Dictionary = _mark(1, third_id)
+	check(not early.is_empty() and early.get("age_ms") is int and int(early.age_ms) >= 0,
+		"peer with no FIGURE yet draws a blip with a real age %s" % str(early))
 	var saved_clock = phones[1].mesh.wmn.clock
 	phones[1].mesh.wmn.clock = ChirpClock.new()
 	phones[1].mesh.wmn.clock.note(Clock.now_ms() + 60000, Clock.now_ms())

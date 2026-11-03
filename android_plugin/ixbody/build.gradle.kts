@@ -22,6 +22,11 @@ dependencies {
 	// 0.10.25 not checked). The API ixbody calls is the same; four option
 	// setters take boolean instead of Boolean, which the Kotlin compiles as is.
 	implementation("com.google.mediapipe:tasks-vision:0.10.26")
+	// (gd6, build 756) ONE PROTOBUF: the javalite tasks-core 0.10.26 declares,
+	// pinned, and the full runtime kept out. 0.10.26's Holistic was compiled
+	// against full-protobuf signatures and is not used (see IxPose);
+	// tools/android/check_protobuf.py fails the export if that ever recurs.
+	implementation("com.google.protobuf:protobuf-javalite") { version { strictly("4.26.1") } }
 
 	val cameraX = "1.4.1"
 	implementation("androidx.camera:camera-core:$cameraX")
@@ -31,9 +36,11 @@ dependencies {
 	implementation("androidx.core:core-ktx:1.15.0")
 }
 
+configurations.all { exclude(group = "com.google.protobuf", module = "protobuf-java") }
+
 /**
  * THE MODELS THAT RIDE INSIDE THE APK, fetched at build time into the aar's
- * assets. Two: the face model and the holistic pose model.
+ * assets. Three: the face model, the pose model and the hand model.
  *
  * Not committed: 3.7 MB of binary that git would carry forever, from a
  * content-addressed URL that never changes. Same arrangement ixmirror uses in
@@ -46,8 +53,10 @@ dependencies {
  * bootstrap download standing between a person and their own camera would be a
  * worse trade than 3.7 MB of APK.
  *
- * `holistic_landmarker.task` (14 MB) is a body, a face mesh and both hands in
- * ONE graph — the pose lane. It and the face model are the only two left.
+ * `pose_landmarker_full.task` (9 MB) and `hand_landmarker.task` (7.5 MB) are
+ * the pose lane: a body, and two hands sided by the body's wrists.
+ * DROPPED 2026-11-03 (build 756): `holistic_landmarker.task` — 0.10.26's
+ * Holistic options call a protobuf method javalite does not have.
  *
  * DROPPED 2026-09-23: `efficientdet_lite0.tflite` (now fetched at runtime by
  * GDScript into external files), `gesture_recognizer.task` and
@@ -56,8 +65,10 @@ dependencies {
 val models = mapOf(
 	"face_landmarker.task" to
 		"https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task",
-	"holistic_landmarker.task" to
-		"https://storage.googleapis.com/mediapipe-models/holistic_landmarker/holistic_landmarker/float16/latest/holistic_landmarker.task")
+	"pose_landmarker_full.task" to
+		"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
+	"hand_landmarker.task" to
+		"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task")
 
 val fetchModel by tasks.registering {
 	val assets = file("src/main/assets")
@@ -65,6 +76,8 @@ val fetchModel by tasks.registering {
 	outputs.files(models.keys.map { File(assets, it) })
 	doLast {
 		assets.mkdirs()
+		// A dropped model left in a checkout would still ride in the APK.
+		File(assets, "holistic_landmarker.task").delete()
 		models.forEach { (name, url) ->
 			val dest = File(assets, name)
 			if (dest.exists() && dest.length() > 0) return@forEach

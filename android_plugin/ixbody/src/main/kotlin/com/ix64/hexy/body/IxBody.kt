@@ -39,7 +39,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/5"
+const val PLUGIN_VERSION = "ixbody/6"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four

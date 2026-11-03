@@ -158,6 +158,9 @@ var _chat_sent_ms: Dictionary = {}   # peer -> the ring's ms of the last line se
 var _chat_heard_ms: Dictionary = {}  # peer -> the ring's ms of the last line heard
 ## The end of one pump(), on the ring's clock: the wallet exchange's retry rides on it.
 signal pumped(now_ms: int)
+## (gd6, build 756) A link came up, was proven or went: the screen redraws now,
+## not at its next one-second tick.
+signal found_changed
 
 const FIG_PERIOD_MS: int = 2000
 const RESEND_MS: int = 5000
@@ -214,6 +217,9 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 		_why = String(wmn.absent_why()) if String(wmn.absent_why()) != "" else "the mesh could not start (%d)" % err
 		return {"ok": false, "reason": _why}
 	wmn.fabric.fabric_event.connect(_on_fabric_event)
+	wmn.fabric.peer_found.connect(func(_i: String, _n: String) -> void: found_changed.emit())
+	wmn.fabric.peer_lost.connect(func(_i: String) -> void: found_changed.emit())
+	wmn.fabric.linked.connect(func(_i: String) -> void: found_changed.emit())
 	wmn.linked.connect(func(id: String) -> void: linked.emit(id))
 	wmn.history_heard.connect(func(id: String, items: Array) -> void: history_heard.emit(id, items))
 	wmn.wallet_heard.connect(func(id: String, msg: Dictionary) -> void: wallet_heard.emit(id, msg))
@@ -509,6 +515,17 @@ func peers() -> Variant:
 			"social": (p.get("social", []) as Array).duplicate(),
 			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
+	return out
+
+
+## (gd6, build 756) The links up now: [{id ("link:" + the transport's id), hexy
+## (the Hexy proven behind it, "" until its hello), found_ms}]; null until started.
+func found() -> Variant:
+	if not started or wmn == null or wmn.fabric == null:
+		return null
+	var out: Array = []
+	for f: Dictionary in wmn.fabric.found_links():
+		out.append({"id": "link:" + String(f.tid), "hexy": String(f.src), "found_ms": int(f.found_ms)})
 	return out
 
 

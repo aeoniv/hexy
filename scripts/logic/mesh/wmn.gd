@@ -1219,7 +1219,8 @@ func hexys() -> Array:
 			"figure": _own_figure() if me else (int(room.peers[id]["bits"]) if room.has(id) else -1),
 			"wedge": _own_wedge if me else int(hello.get("wedge", -1)),
 			"facing": _own_facing.duplicate() if me else (hello.get("facing", {}) if now - int(hello.get("figure_at_ms", -5001)) <= 5000 else {}),
-			"last_seen_ms": now if me else hello.get("figure_at_ms"),
+			# (gd6, build 756) no figure yet: when it was last heard (its hello, its radio)
+			"last_seen_ms": now if me else (hello.get("figure_at_ms") if hello.get("figure_at_ms") is int else heard.get(id)),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
 			"social": (_own_social if me else (hello.get("social", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,

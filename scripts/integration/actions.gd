@@ -3409,6 +3409,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	var r: Object = ring()
 	var on: bool = String(mesh_view().state) == "on"
 	out["peers"] = r.mesh.peers() if on else null
+	out["found"] = r.mesh.found() if on and r.mesh.has_method("found") else null
 	if out.peers is Array:
 		for peer: Dictionary in out.peers:
 			peer.linked = bool(peer.linked) and bool(peer.direct)
@@ -4002,7 +4003,9 @@ static func _near_rows(tick: Dictionary) -> Array:
 	var out: Array = []
 	if tick.get("peers") is Array:
 		for p: Variant in tick.peers:
-			if p is Dictionary and bool((p as Dictionary).get("linked", false)) and bool((p as Dictionary).get("direct", false)):
+			# (gd6, build 756) proven on a direct link is near: the 10 s of
+			# mesh.link_after_s is the connection act's wait, not the meeting's.
+			if p is Dictionary and bool((p as Dictionary).get("direct", false)):
 				out.append(p)
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
 		if int(a.get("hops", 1)) != int(b.get("hops", 1)):

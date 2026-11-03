@@ -17,7 +17,10 @@
 #   7. the B2 tests run against the APK itself (HEXY_APK), absence a FAIL:
 #      tests/android/test_android_manifest.gd, tests/android/test_apk_pack.gd,
 #      tests/voice/test_plugin_seam_traps.gd, tests/android/test_manifest_patch.gd,
-#      (pv2) tests/android/test_native_alignment.gd (every .so on 16 KB pages).
+#      (pv2) tests/android/test_native_alignment.gd (every .so on 16 KB pages),
+#      (gd6, build 756) tools/android/check_protobuf.py: the dex holds one
+#      protobuf-javalite and every call the app can reach into it resolves
+#      (0.10.26 Holistic's Any$Builder.build()->Any did not: NoSuchMethodError).
 #      build/android/last_apk.txt names the APK, so the gate reads it too.
 #
 #   bash tools/android/export_apk.sh [--release] [OUT_DIR]
@@ -258,6 +261,13 @@ for t in tests/android/test_android_manifest.gd tests/android/test_apk_pack.gd t
 		echo "export_apk: FAIL $t" >&2
 	fi
 done
+if "$PY" "$ROOT/tools/android/check_protobuf.py" "$APK" > "$ROOT/build/android/check_protobuf.log" 2>&1; then
+	echo "export_apk: PASS tools/android/check_protobuf.py"
+else
+	FAILS=$((FAILS + 1))
+	grep -E "FAIL|cannot" "$ROOT/build/android/check_protobuf.log" >&2 || true
+	echo "export_apk: FAIL tools/android/check_protobuf.py" >&2
+fi
 [ $FAILS -eq 0 ] || exit 1
 if [ "$RELEASE" = "1" ]; then
 	echo "export_apk: done $AAB $NAME $CODE"

@@ -160,6 +160,22 @@ static func radar_marks(m: Object) -> Array[Dictionary]:
 			row.linked = false
 			row.facing = {}
 		rows.append(row)
+	# (gd6, build 756) A link up but not yet proven: a dim, hollow mark, no
+	# name, no handle. Proven, the Hexy takes the place its link had.
+	var found: Variant = m.tick.get("found")
+	if found is Array:
+		for f: Variant in found:
+			if not (f is Dictionary):
+				continue
+			var lid: String = String(f.get("id", ""))
+			var hexy: String = String(f.get("hexy", ""))
+			if hexy != "":
+				if slots.has(lid) and not slots.has(hexy):
+					slots[hexy] = (slots[lid] as Dictionary).duplicate()
+				continue
+			if lid != "":
+				rows.append({"id": lid, "name": "", "hops": 1, "wedge": -1, "band": Presence.BAND_NEAR,
+					"last_seen_ms": m._now_ms, "direct": false, "linked": false, "pending": true})
 	var shown: Array[Dictionary] = marks(rows)
 	for mk in shown:
 		var id: String = String(mk.id)
