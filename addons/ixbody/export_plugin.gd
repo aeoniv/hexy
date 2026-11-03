@@ -40,6 +40,9 @@ class IxBodyExportPlugin extends EditorExportPlugin:
 			_debug: bool) -> PackedStringArray:
 		return PackedStringArray([
 			"com.google.mediapipe:tasks-vision:0.10.26",
+			# (gd6, build 756) one protobuf, the javalite tasks-core declares;
+			# tools/android/check_protobuf.py checks the APK holds only it.
+			"com.google.protobuf:protobuf-javalite:4.26.1",
 			"androidx.camera:camera-core:1.4.1",
 			"androidx.camera:camera-camera2:1.4.1",
 			"androidx.camera:camera-lifecycle:1.4.1",

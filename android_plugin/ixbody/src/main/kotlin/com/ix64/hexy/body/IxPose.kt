@@ -6,8 +6,11 @@ import com.google.mediapipe.framework.image.MPImage
 import com.google.mediapipe.tasks.components.containers.Landmark
 import com.google.mediapipe.tasks.core.BaseOptions
 import com.google.mediapipe.tasks.vision.core.RunningMode
-import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticLandmarker
-import com.google.mediapipe.tasks.vision.holisticlandmarker.HolisticLandmarkerResult
+import com.google.mediapipe.tasks.components.containers.NormalizedLandmark
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarker
+import com.google.mediapipe.tasks.vision.handlandmarker.HandLandmarkerResult
+import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarker
+import com.google.mediapipe.tasks.vision.poselandmarker.PoseLandmarkerResult
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executor
 
@@ -38,9 +41,9 @@ import java.util.concurrent.Executor
  * be right.
  *
  * OFF BY DEFAULT, and off means the graphs were never built: [enable] is what
- * loads 22 MB of model, and until GDScript calls it every method here is a
- * return. That is the honest shape for something this expensive — the Holistic
- * graph is a body, a face mesh and both hands on every frame, and nothing in
+ * loads 17 MB of model, and until GDScript calls it every method here is a
+ * return. That is the honest shape for something this expensive — the pose and
+ * hand graphs run on every frame, and nothing in
  * this build reads a landmark yet.
  *
  * NO MEANING IS MADE HERE. Every "what does this pose mean" question is a
@@ -66,8 +69,25 @@ internal class IxPose(
 	companion object {
 		const val TAG = "IxPose"
 
-		/** Bundled in the AAR's assets by the `fetchModel` Gradle task. */
-		const val HOLISTIC_MODEL = "holistic_landmarker.task"
+		/**
+		 * Bundled in the AAR's assets by the `fetchModel` Gradle task.
+		 *
+		 * (gd6, build 756) TWO GRAPHS, NOT HOLISTIC. tasks-vision 0.10.26's
+		 * `HolisticLandmarkerOptions.convertToAnyProto` calls
+		 * `Any$Builder.build()Lcom/google/protobuf/Any;`, a full-protobuf
+		 * signature, while the artifact ships against protobuf-javalite 4.26.1,
+		 * whose `Any$Builder` has only the erased
+		 * `build()Lcom/google/protobuf/GeneratedMessageLite;`. So Holistic died
+		 * with NoSuchMethodError at create() on every phone. 0.10.14 compiled it
+		 * right, but its native library is 4 KB aligned and Play needs 16 KB.
+		 * The Pose and Hand landmarkers of 0.10.26 carry no such call
+		 * (tools/android/check_protobuf.py scans the APK for it).
+		 */
+		const val POSE_MODEL = "pose_landmarker_full.task"
+		const val HAND_MODEL = "hand_landmarker.task"
+		/** Pose landmark indices of the two wrists, the anchors a hand is sided by. */
+		const val L_WRIST = 15
+		const val R_WRIST = 16
 		/** Sampling rate for the dropped-frame warning. */
 		const val DROP_LOG_EVERY = 300L
 	}
@@ -80,7 +100,15 @@ internal class IxPose(
 	 * [analysisExecutor] so a frame already in flight finishes against an open
 	 * task. See the note on that parameter for both stacks.
 	 */
-	@Volatile private var holistic: HolisticLandmarker? = null
+	@Volatile private var pose: PoseLandmarker? = null
+	@Volatile private var hands: HandLandmarker? = null
+
+	/**
+	 * The last pose's two wrists in image space (lx, ly, rx, ry), or null. A
+	 * hand from the hand graph takes the side of the nearer wrist: the body
+	 * says which hand is which, so the mirror question never arises.
+	 */
+	@Volatile private var wrists: FloatArray? = null
 
 	/** ON only once GDScript asks. See the class note: off means never built. */
 	@Volatile private var enabled = false
@@ -128,7 +156,7 @@ internal class IxPose(
 		}
 		if (!build()) return false
 		enabled = true
-		Log.i(TAG, "pose lane on — holistic")
+		Log.i(TAG, "pose lane on — pose + hands")
 		return true
 	}
 
@@ -137,67 +165,28 @@ internal class IxPose(
 
 	private fun build(): Boolean {
 		return try {
-			holistic = HolisticLandmarker.createFromOptions(ctx,
-				HolisticLandmarker.HolisticLandmarkerOptions.builder()
+			pose = PoseLandmarker.createFromOptions(ctx,
+				PoseLandmarker.PoseLandmarkerOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
 						// (gd6, build 754) from the APK itself, never the purgeable asset cache
-						.setModelAssetBuffer(ModelAsset.buffer(ctx, HOLISTIC_MODEL)).build())
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, POSE_MODEL)).build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
-					// BLENDSHAPES ARE OFF, AND THIS IS THE WHOLE CAMERA FIX.
-					//
-					// Every OPTIONAL Holistic output is read out of its packet
-					// UNGUARDED, while the landmark streams have been guarded
-					// upstream since Jan 2024. Asking for blendshapes puts one
-					// `PacketGetter.getProto` on the frame's critical path that
-					// throws the moment no FACE was found — inside MediaPipe's own
-					// converter, before any result listener — so the ENTIRE frame
-					// dies with it: pose, hands and all.
-					//
-					// ixmirror's device trace (2026-08-11, SM-F936B):
-					//   MediaPipeException: internal: Packet is empty.
-					//     PacketGetter.getProto(PacketGetter.java:133)
-					//     HolisticLandmarker$1.convertToTaskResult(...:204)
-					// At full-body framing a head is a few dozen pixels, so the
-					// face is missing on most frames, so MOST FRAMES DIED —
-					// 12900 dropped against 0 poses written while the camera sat
-					// healthy at 29 fps. No version bump fixes it: v1.0.0 still
-					// reads it unguarded and this module pins 0.10.14.
-					//
-					// It costs nothing here, and that is not luck: hexy's
-					// expression lane is FaceLandmarker (see IxBody), whose
-					// blendshapes are its PRIMARY output and whose faceless frame
-					// is an empty Optional rather than an empty packet read as a
-					// full one. The expression is bought from the model built to
-					// produce it, and Holistic is asked for landmarks only.
-					.setOutputFaceBlendshapes(false)
-					// THE PERSON MASK IS OFF, and it was not a choice either.
-					//
-					// The other unguarded optional output, and worse than the
-					// first: an empty blendshape packet threw a Java exception an
-					// error listener could count, while this one goes through
-					// `PacketGetter.nativeGetImageWidth`, which is a native CHECK.
-					// A native CHECK does not throw. It aborts.
-					//
-					//   F libc: Fatal signal 6 (SIGABRT) in tid 13814
-					//   Abort message: 'packet.h:761] Packet::Get() failed:
-					//   Expected a Packet of type: mediapipe::ImageFrame, but
-					//   received an empty Packet.'
-					//     PacketGetter.nativeGetImageWidth
-					//     HolisticLandmarker.getSegmentationMask
-					// The PROCESS died, one empty room after the camera opened —
-					// and it had been one empty room away for as long as the mask
-					// was requested; the blendshape throw sat earlier in the same
-					// method and kept reaching it.
-					//
-					// So the rule is flat and has no exceptions: ASK HOLISTIC FOR
-					// LANDMARKS AND NOTHING ELSE. With both optional outputs
-					// declined there is no unguarded read left on the frame's path
-					// at all — a missing face costs the face, a missing hand costs
-					// the hand, and a missing person costs a frame that had nobody
-					// in it.
-					.setOutputPoseSegmentationMasks(false)
-					.setResultListener { r, _ -> onResult(r) }
-					.setErrorListener(::onGraphError)
+					.setNumPoses(1)
+					// THE PERSON MASK IS OFF. Under Holistic an empty mask packet
+					// was a native CHECK (SIGABRT in nativeGetImageWidth, ixmirror
+					// 2026-08-11); landmarks and nothing else stays the rule.
+					.setOutputSegmentationMasks(false)
+					.setResultListener { r, _ -> onPoseResult(r) }
+					.setErrorListener { e -> onGraphError("pose", e) }
+					.build())
+			hands = HandLandmarker.createFromOptions(ctx,
+				HandLandmarker.HandLandmarkerOptions.builder()
+					.setBaseOptions(BaseOptions.builder()
+						.setModelAssetBuffer(ModelAsset.buffer(ctx, HAND_MODEL)).build())
+					.setRunningMode(RunningMode.LIVE_STREAM)
+					.setNumHands(2)
+					.setResultListener { r, _ -> onHandResult(r) }
+					.setErrorListener { e -> onGraphError("hand", e) }
 					.build())
 			true
 		} catch (t: Throwable) {
@@ -227,7 +216,8 @@ internal class IxPose(
 		if (!enabled) return
 		try {
 			stamps[ts] = atNs
-			holistic?.detectAsync(image, ts)
+			pose?.detectAsync(image, ts)
+			hands?.detectAsync(image, ts)
 		} catch (t: Throwable) {
 			// A send into a task somebody closed underneath us is not worth a
 			// sentence; the null-then-close-on-this-thread order already said so.
@@ -237,23 +227,64 @@ internal class IxPose(
 
 	/** Closes both graphs. Safe from any thread; see [analysisExecutor]. */
 	fun shutdown() {
-		val h = holistic; holistic = null
+		val p = pose; pose = null
+		val h = hands; hands = null
+		wrists = null
 		// A lane that stopped has no frames in flight to stamp. Anything left
 		// here belongs to a graph nobody is going to hear from again.
 		stamps.clear()
-		if (h == null) return
+		if (p == null && h == null) return
 		analysisExecutor.execute {
-			try { h?.close() } catch (t: Throwable) { Log.w(TAG, "holistic close", t) }
+			try { p?.close() } catch (t: Throwable) { Log.w(TAG, "pose close", t) }
+			try { h?.close() } catch (t: Throwable) { Log.w(TAG, "hand close", t) }
 		}
 	}
 
 	// ----------------------------------------------------------------- Results
 
-	private fun onResult(result: HolisticLandmarkerResult) {
+	private fun onPoseResult(result: PoseLandmarkerResult) {
 		if (!enabled) return
 		emitPose(result)
-		emitHand("left", result.leftHandWorldLandmarks())
-		emitHand("right", result.rightHandWorldLandmarks())
+	}
+
+	/**
+	 * Each found hand takes a side: the pose wrist it is nearer to (two hands
+	 * take the pairing with the smaller total distance); with no pose yet, the
+	 * model's own handedness label. A side with no hand is a miss.
+	 */
+	private fun onHandResult(result: HandLandmarkerResult) {
+		if (!enabled) return
+		val img = result.landmarks()
+		val world = result.worldLandmarks()
+		val n = minOf(img.size, world.size, 2)
+		val sides = arrayOfNulls<String>(n)
+		val w = wrists
+		if (w != null && n > 0) {
+			fun d(h: Int, side: Int): Float {
+				val p = img[h].firstOrNull() ?: return Float.MAX_VALUE
+				val dx = p.x() - w[side * 2]
+				val dy = p.y() - w[side * 2 + 1]
+				return dx * dx + dy * dy
+			}
+			if (n == 1) sides[0] = if (d(0, 0) <= d(0, 1)) "left" else "right"
+			else if (d(0, 0) + d(1, 1) <= d(0, 1) + d(1, 0)) { sides[0] = "left"; sides[1] = "right" }
+			else { sides[0] = "right"; sides[1] = "left" }
+		} else {
+			val hd = result.handedness()
+			for (i in 0 until n) sides[i] = hd.getOrNull(i)?.firstOrNull()?.categoryName()?.lowercase()
+		}
+		var sawL = false
+		var sawR = false
+		for (i in 0 until n) {
+			when (sides[i]) {
+				"left" -> { if (sawL) continue; sawL = true }
+				"right" -> { if (sawR) continue; sawR = true }
+				else -> continue
+			}
+			emitHand(sides[i]!!, world[i])
+		}
+		if (!sawL) handMisses++
+		if (!sawR) handMisses++
 	}
 
 	/**
@@ -278,7 +309,7 @@ internal class IxPose(
 	 * `nanoTime()` read here instead, which would be the instant the GRAPH
 	 * finished wearing the name of the instant the SHUTTER opened.
 	 */
-	private fun stampOf(result: HolisticLandmarkerResult): Long {
+	private fun stampOf(result: PoseLandmarkerResult): Long {
 		val ms = result.timestampMs()
 		val at = stamps.remove(ms) ?: 0L
 		// Everything older belonged to a frame the graph dropped; results come
@@ -312,14 +343,16 @@ internal class IxPose(
 	 * numbers cross exactly as the model reported them, and whatever decides what
 	 * a low visibility is worth will decide it where it can be read.
 	 */
-	private fun emitPose(result: HolisticLandmarkerResult) {
+	private fun emitPose(result: PoseLandmarkerResult) {
 		// TAKEN BEFORE THE EARLY RETURN, so an empty room's frame takes its own
 		// entry out of [stamps] with it rather than leaving one behind for the
 		// prune to sweep. A room with nobody in it is most of them.
 		val atNs = stampOf(result)
-		val world = result.poseWorldLandmarks()
+		val world = result.worldLandmarks().firstOrNull() ?: emptyList()
 		if (world.isEmpty()) return
-		val image = result.poseLandmarks()
+		val image: List<NormalizedLandmark> = result.landmarks().firstOrNull() ?: emptyList()
+		wrists = if (image.size > R_WRIST) floatArrayOf(
+			image[L_WRIST].x(), image[L_WRIST].y(), image[R_WRIST].x(), image[R_WRIST].y()) else null
 		poseFrames++
 		val out = FloatArray(world.size * 4)
 		for (i in world.indices) {
@@ -356,7 +389,7 @@ internal class IxPose(
 	 * `0/n` over a session is a framing problem worth being able to name.
 	 */
 	private fun emitHand(side: String, lms: List<Landmark>) {
-		if (lms.isEmpty()) { handMisses++; return }
+		if (lms.isEmpty()) return
 		val wrist = lms.firstOrNull() ?: return
 		handFrames++
 		val out = FloatArray(lms.size * 3)
@@ -368,15 +401,15 @@ internal class IxPose(
 		onHand(side, out)
 	}
 
-	private fun onGraphError(e: RuntimeException) {
+	private fun onGraphError(lane: String, e: RuntimeException) {
 		val n = ++dropped
 		// COUNTED AND SAID, not merely logged. A graph faulting on every frame
 		// and an empty room produce the same silence on the other side of this
 		// boundary, and silence is only allowed to mean one thing — the rule
 		// IxBody's face lane already learned the same way.
 		if (n == 1L || n % DROP_LOG_EVERY == 0L) {
-			Log.w(TAG, "holistic: $n frames dropped — this should be 0", e)
-			onFault("pose graph: ${e.message ?: e.javaClass.simpleName}")
+			Log.w(TAG, "$lane: $n frames dropped — this should be 0", e)
+			onFault("$lane graph: ${e.message ?: e.javaClass.simpleName}")
 		}
 	}
 }

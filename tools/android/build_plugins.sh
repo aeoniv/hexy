@@ -68,11 +68,11 @@ if [ ! -f "$PLUG/libs/godot-lib.template_release.aar" ]; then
 	echo "build_plugins: extracted godot-lib from $TEMPLATES"
 fi
 
-# (pv1) ixbody's two MediaPipe models ride inside its AAR's assets (17 MB,
+# (pv1) ixbody's three MediaPipe models (gd6: pose + hand, no holistic) ride inside its AAR's assets (17 MB,
 # never in git). Copied from the named source when it has them; otherwise the
 # module's own fetchModel task fetches them, as the original's build did.
 BODY_SRC="${HEXY_BODY_MODELS_SRC:-D:/GitHub/hexy/android_plugin/ixbody/src/main/assets}"
-for model in face_landmarker.task holistic_landmarker.task; do
+for model in face_landmarker.task pose_landmarker_full.task hand_landmarker.task; do
 	if [ ! -s "$PLUG/ixbody/src/main/assets/$model" ] && [ -s "$BODY_SRC/$model" ]; then
 		mkdir -p "$PLUG/ixbody/src/main/assets"
 		cp "$BODY_SRC/$model" "$PLUG/ixbody/src/main/assets/$model"
