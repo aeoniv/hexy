@@ -352,6 +352,9 @@ func _build_model() -> void:
 	model.settings["k"] = ring.actions.habit_days
 	model.close_requested.connect(_on_close_requested)
 	ring.actions.chat_changed.connect(_chat_changed)
+	# (gd6, build 756) a link up, proven or gone redraws now (the blip within a frame)
+	if ring.mesh != null and ring.mesh.has_signal("found_changed"):
+		ring.mesh.found_changed.connect(func() -> void: call_deferred("step"))
 	boot_mark("model", t0)
 
 

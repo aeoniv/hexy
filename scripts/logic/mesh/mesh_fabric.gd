@@ -133,6 +133,11 @@ var _peer_names := {}
 ## heard, direct or relayed.
 var _heard := {}
 var _drops := 0
+## (gd6, build 756) transport peer id -> Clock.now_ms() its link came up, kept
+## while it is up: the radar draws it dim at once, before any hello proves who.
+var _found_ms := {}
+## Hexy id -> Clock.now_ms() its link was last proven or its radio said alive.
+var _bound_ms := {}
 
 
 ## The install's key. Sets the id this fabric speaks under. Before start().
@@ -351,6 +356,8 @@ func direct_ids() -> Array:
 func _on_transport_peer_found(id: String, _beacon_name: String, via: MeshPeer = null) -> void:
 	if not _peer_names.has(id):
 		_peer_names[id] = peer_name_of(id)
+	if not _found_ms.has(id):
+		_found_ms[id] = Clock.now_ms()
 	peer_found.emit(id, String(_peer_names[id]))
 	_say_hello(via)
 
@@ -363,6 +370,9 @@ func peer_name_of(transport_id: String) -> String:
 func _learn_peer_src(peer_id: String, src_id: String) -> void:
 	var was_direct: bool = direct_ids().has(src_id)
 	_peer_src[peer_id] = src_id
+	_bound_ms[src_id] = Clock.now_ms()
+	if _found_ms.has(peer_id):
+		print("hexy proof: mesh_identified %s after_link_ms=%d" % [src_id.left(8), Clock.now_ms() - int(_found_ms[peer_id])])
 	var named := peer_name_of(peer_id)
 	if String(_peer_names.get(peer_id, "")) != named:
 		_peer_names[peer_id] = named
@@ -376,6 +386,9 @@ func _on_transport_peer_lost(id: String) -> void:
 	var fid: String = String(_peer_src.get(id, ""))
 	_peer_src.erase(id)
 	_peer_names.erase(id)
+	_found_ms.erase(id)
+	if fid != "" and not _peer_src.values().has(fid):
+		_bound_ms.erase(fid)
 	if fid != "" and not _peer_src.values().has(fid):
 		# Its last direct link is gone. It stays a Hexy heard through others
 		# while they relay it, and ages out after STALE_PEER_MSEC otherwise.
@@ -500,6 +513,7 @@ func _on_transport_alive(peer_id: String) -> void:
 		return
 	if _heard.has(src):
 		(_heard[src] as Dictionary)["ms"] = Clock.now_ms()
+	_bound_ms[src] = Clock.now_ms()
 	peer_alive_src.emit(src)
 
 
@@ -534,6 +548,20 @@ func heard_ms() -> Dictionary:
 	var out := {}
 	for src in _heard:
 		out[src] = int((_heard[src] as Dictionary)["ms"])
+	# (gd6, build 756) a proven link is heard when it was proven or said alive.
+	for src in _bound_ms:
+		out[src] = maxi(int(out.get(src, 0)), int(_bound_ms[src]))
+	return out
+
+
+## (gd6, build 756) Every link up now, proven or not, sorted by transport id:
+## [{tid, src ("" until its hello proves the Hexy behind it), found_ms}].
+func found_links() -> Array:
+	var out: Array = []
+	var ids: Array = _found_ms.keys()
+	ids.sort()
+	for tid in ids:
+		out.append({"tid": String(tid), "src": String(_peer_src.get(tid, "")), "found_ms": int(_found_ms[tid])})
 	return out
 
 
@@ -548,6 +576,15 @@ func graph() -> Dictionary:
 	var says := {fabric_id: direct_ids()}
 	for src in _heard:
 		says[src] = (_heard[src] as Dictionary)["nb"]
+	# (gd6, build 756) A hello that named this link's token is that Hexy's
+	# signed word that it holds the link: it says me from that moment, not
+	# from its next message (up to a heartbeat later, and never while it has
+	# nothing to cast).
+	for src in direct_ids():
+		var nb: Array = (says.get(src, []) as Array).duplicate()
+		if not nb.has(fabric_id):
+			nb.append(fabric_id)
+		says[src] = nb
 	var adj := {}
 	for a in says:
 		for b in (says[a] as Array):

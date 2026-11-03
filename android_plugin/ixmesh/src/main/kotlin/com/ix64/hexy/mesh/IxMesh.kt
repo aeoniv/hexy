@@ -94,6 +94,16 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private val tokens = ConcurrentHashMap<String, String>()
 	/** Which start the success and failure callbacks belong to. */
 	@Volatile private var startGeneration = 0
+	/**
+	 * (gd6, build 756) When this start asked Nearby to discover, and when each
+	 * endpoint was found, on [android.os.SystemClock.elapsedRealtime]: the
+	 * radio's own wait is logged plainly (`mesh_discovery_ms`, `mesh_connect_ms`)
+	 * rather than read as the app being slow. The options already match the
+	 * original (P2P_CLUSTER, low power off, both started together, no restart
+	 * loop), so what is left of that wait is the OS's.
+	 */
+	@Volatile private var discoverySinceMs = 0L
+	private val foundAtMs = java.util.concurrent.ConcurrentHashMap<String, Long>()
 	@Volatile private var advertisingUp = false
 	@Volatile private var discoveryUp = false
 	private var pendingStart = false
@@ -315,6 +325,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		advertisingUp = false
 		discoveryUp = false
 		client = Nearby.getConnectionsClient(activity)
+		discoverySinceMs = android.os.SystemClock.elapsedRealtime()
+		foundAtMs.clear()
 		client?.startAdvertising(
 			myName, serviceId, connectionCallback,
 			AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(BLUETOOTH_ONLY).build()
@@ -734,6 +746,9 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private val discoveryCallback = object : EndpointDiscoveryCallback() {
 		override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
 			Log.i(TAG, "endpoint found: ${info.endpointName} ($endpointId)")
+			val nowMs = android.os.SystemClock.elapsedRealtime()
+			foundAtMs[endpointId] = nowMs
+			Log.i(TAG, "mesh_discovery_ms=${nowMs - discoverySinceMs} endpoint=$endpointId")
 			// A force-killed previous process can leave ghost endpoints behind; a
 			// phone must never mesh with its own advertised name.
 			if (info.endpointName == myName) {
@@ -770,6 +785,8 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
 			if (result.status.isSuccess) {
 				peers[endpointId] = names[endpointId] ?: "?"
+				val found = foundAtMs[endpointId]
+				Log.i(TAG, "mesh_connect_ms=${if (found != null) android.os.SystemClock.elapsedRealtime() - found else -1} endpoint=$endpointId")
 				safeEmit("peer_found", endpointId, peers[endpointId] ?: "")
 				// A baseline with a timestamp on it: whatever the link is at the
 				// moment it comes up, before any bulk traffic asks it to be more.
