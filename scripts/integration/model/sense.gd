@@ -971,7 +971,8 @@ static func view(m: Object) -> Dictionary:
 	# "habit" (the rule's own streak); the old single streak (line 1's habit) is gone
 	var streak: String = "coach" if int(m.state) == 3 else ""
 	return {"face": int(c.get("face", 0)), "input": input, "title": input.to_upper(), "status": st,
-		"value": value_text(m, input), "value2": ("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else "",
+		# (gd6, build 759) near silent on this phone: one plain line, the light is the cover
+		"value": value_text(m, input), "value2": "cover is read from light here" if input == "light" and m.tick.get("near_silent") == true else (("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else ""),
 		"trace": trace(m, input), "focus": String(c.get("section", "new")),
 		"when": name, "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
 		"show": show_view(m, input, st, d, ok_n, needed), "tries": tries,

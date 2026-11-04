@@ -19,7 +19,7 @@ extends RefCounted
 ## check, REQUIRES as the keep adapter), or the node a test hands in.
 
 const PluginAdapter = preload("res://scripts/logic/senses/adapters/plugin_adapter.gd")
-const REQUIRES := "ixmnn/11"
+const REQUIRES := "ixmnn/12"
 const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 const BATTERY_EVERY_MS: int = 60_000
@@ -65,7 +65,7 @@ func lux() -> Variant:
 		var s: Variant = MotionSeam.native_samples().get("lux")
 		var v: Variant = _num((s as Dictionary).get("value")) if s is Dictionary else null
 		return v if v != null and float(v) >= 0.0 else null
-	# node() hands the singleton only after the version preflight said ixmnn/11,
+	# node() hands the singleton only after the version preflight said ixmnn/12,
 	# which owns this door; never probed with has_method (false on a plugin).
 	var n: Object = node()
 	if n == null:
@@ -110,7 +110,13 @@ func proximity() -> Dictionary:
 	var top: Variant = _num(d.get("max_range"))
 	# (gd6, A22 stk33562: 0/5 cm with max_range 5) near is under half the sensor's range
 	var near: bool = float(cm) < float(top) * 0.5 if top != null and float(top) > 0.0 else float(cm) < NEAR_CM
-	return {"cm": float(cm), "max_cm": float(top) if top != null else null, "near": near}
+	var out: Dictionary = {"cm": float(cm), "max_cm": float(top) if top != null else null, "near": near}
+	# (gd6, build 759, ixmnn/12) the sensor's event count and last event time, when said:
+	# what tells a sensor that moved from one that only holds its old value
+	for k: String in ["events", "source_elapsed_ns"]:
+		if d.get(k) != null:
+			out["events" if k == "events" else "at_ns"] = d.get(k)
+	return out
 
 
 ## (gd4) THE BAROMETER now, hPa, or null (no plugin, no pressure sensor, no event
