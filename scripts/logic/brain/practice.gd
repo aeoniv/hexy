@@ -700,6 +700,14 @@ func learn_try(now_ms: int) -> Dictionary:
 	_draft["try_far"] = null
 	_draft["onset_t"] = -1
 	_draft["gx"] = {}
+	# (build 763: try 1 counted an uncover 64 -> 265, try 2 refused a real cover 265 -> 5)
+	# a held sense's gate starts from the room at the press: a gate left holding a state
+	# (or a baseline drifted to a covered phone) read the uncover as the change and the
+	# next cover as that state's exit
+	if is_level(_draft.get("senses", []) as Array) and String(_draft.get("gate", "")) != GATE_FULL:
+		_draft["gate"] = GATE_WAITING
+		if _draft.get("last_x") is Array:
+			_draft["base"] = (_draft["last_x"] as Array).duplicate()
 	return {"ok": true, "reason": "do it now", "n": (_draft["tries"] as Array).size() + 1}
 
 
@@ -952,11 +960,9 @@ static func real_change(sense: String, before: Variant, after: Variant) -> bool:
 	var b: float = float(before)
 	var a: float = float(after)
 	if sense == "light":
-		if absf(a - b) < MIN_LUX_STEP:
-			return false
-		var lo: float = minf(a, b)
-		var hi: float = maxf(a, b)
-		return lo <= 0.0 or hi / lo >= 2.0
+		# (build 763) a cover is a DROP from the room before the press: under half of it
+		# and at least MIN_LUX_STEP lx lower (an uncover, 64 -> 265, is no cover)
+		return b - a >= MIN_LUX_STEP and a <= 0.5 * b
 	return absf(a - b) >= float(MIN_STEP.get(sense, 0.0))
 
 

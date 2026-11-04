@@ -136,10 +136,11 @@ const CARD_OF: Dictionary = {"near": "light", "steps": "motion"}
 ## Opens `input`'s card on the face shown. (gd5) Nothing starts by itself: the person
 ## presses Do it now.
 static func open(m: Object, input: String, now_ms: int) -> void:
+	var cell: String = input  # (build 763) the card is titled after the cell tapped
 	input = String(CARD_OF.get(input, input))
 	if not Comb.INPUTS.has(input):
 		return
-	m.set_meta("sense_card", {"face": int(m.state), "input": input, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
+	m.set_meta("sense_card", {"face": int(m.state), "input": input, "cell": cell, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
 		"when": "", "then": ""})
 	# (build 750: the clock card's skill carried the loc card's place) a card's draft is its own
 	m.set_meta("social_draft", {})
@@ -307,6 +308,16 @@ const START_FRESH_MS: int = 2000
 ## ("cover" for a held light, "wave" for a movement), the first not taken.
 const WHEN: Dictionary = {"light": ["cover", "flash"], "motion": ["wave", "wave"], "mic": ["clap", "clap"], "tilt": ["tilt", "tip"],
 	"baro": ["floor", "stairs"], "loc": ["arrive", "pass"], "peer": ["meet", "pass by"], "body": ["pose", "move"]}
+## (build 763: the owner saw "cover 4") A name Hexy made ("cover", "cover 3") is shown as
+## its condition word alone; a name the person typed is shown as typed.
+static func shown_name(input: String, name: String) -> String:
+	for base in WHEN.get(input, [input, input]):
+		var b: String = String(base)
+		if name == b or (name.begins_with(b + " ") and name.substr(b.length() + 1).is_valid_int()):
+			return b
+	return name
+
+
 static func when_name(m: Object, input: String) -> String:
 	var typed: String = String(card(m).get("when", "")).strip_edges()
 	if typed != "":
@@ -1016,7 +1027,7 @@ static func view(m: Object) -> Dictionary:
 	for r in rows:
 		var shared: bool = String(r.then) == "" or Trigger.ORDER.has(String(r.then))
 		var no_who: bool = String(r.then) != "" and shared
-		rules.append({"name": String(r.name), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "" and shared,
+		rules.append({"name": String(r.name), "label": shown_name(input, String(r.name)), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "" and shared,
 			"can": String(r.watch) == "" and shared, "why": String(r.watch) if String(r.watch) != "" else (Trigger.NEEDS_SHARED if not shared else (Trigger.NEEDS_WHO if no_who else "")), "kind": String(r.kind), "held": bool(r.held),
 			"seen": int(r.seen), "confirmed": int(r.confirmed), "from": String(r.from), "coach": String(r.coach), "habit": bool(r.habit)})
 	# the rules on first (the ones that do something now), then the others
@@ -1024,11 +1035,21 @@ static func view(m: Object) -> Dictionary:
 	# (gd6 B) Teach coaches each rule into a habit: one line under each rule, "day k/3" or
 	# "habit" (the rule's own streak); the old single streak (line 1's habit) is gone
 	var streak: String = "coach" if int(m.state) == 3 else ""
-	return {"face": int(c.get("face", 0)), "input": input, "title": input.to_upper(), "status": st,
+	# (build 763: near tapped, the card said LIGHT) titled after the cell tapped, its reading
+	# first; the card's own sense's reading second
+	var cell: String = String(c.get("cell", input))
+	var v_main: String = value_text(m, input)
+	var v_two: String = ("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else ""
+	if cell != input and cell_value(m, cell) != "":
+		v_main = cell_value(m, cell)
+		v_two = value_text(m, input)
+	if input == "light" and m.tick.get("near_silent") == true:
+		v_two = "cover is read from light here"
+	return {"face": int(c.get("face", 0)), "input": input, "cell": cell, "title": cell.to_upper(), "status": st,
 		# (gd6, build 759) near silent on this phone: one plain line, the light is the cover
-		"value": value_text(m, input), "value2": "cover is read from light here" if input == "light" and m.tick.get("near_silent") == true else (("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else ""),
+		"value": v_main, "value2": v_two,
 		"trace": trace(m, input), "focus": String(c.get("section", "new")),
-		"when": name, "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
+		"when": shown_name(input, name), "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
 		"show": show_view(m, input, st, d, ok_n, needed), "tries": tries,
 		"actions": actions, "then": then,
 		"rule": _rule_view(m, input, name, then, ok_n, needed, then_raw, tries),

@@ -206,7 +206,7 @@ func build(v: Dictionary) -> void:
 		for k in range(rules_n):
 			shown.append(rules[(start + k) % rules.size()])
 		y = _rules(v, x0, y, iw, shown, teach, rules_n < rules.size())
-	var told: String = "%s %s rows=%s then=%s" % [String(v.get("input", "")), String((v.get("show", {}) as Dictionary).get("phase", "")),
+	var told: String = "%s %s rows=%s then=%s" % [String(v.get("cell", v.get("input", ""))), String((v.get("show", {}) as Dictionary).get("phase", "")),
 		",".join(PackedStringArray(v.get("rows", []) as Array)), String(v.get("then", ""))]
 	if told != _told:
 		_told = told
@@ -451,7 +451,7 @@ func _rules(v: Dictionary, x0: float, y: float, iw: float, rows: Array, teach: b
 		var then_w: String = String(row.get("then_words", ""))
 		var cy: float = y + RULE_ROW * u / 2.0
 		var on: bool = bool(row.get("on", false))
-		var words: String = "%s → %s" % [name, then_w if then_w != "" else "nothing"]
+		var words: String = "%s → %s" % [String(row.get("label", name)), then_w if then_w != "" else "nothing"]
 		var sub: String = "seen %d× · %d/5" % [int(row.get("seen", 0)), mini(int(row.get("confirmed", 0)), 5)]
 		if String(row.get("from", "")) != "":
 			sub = "seen %d× · from %s" % [int(row.get("seen", 0)), String(row.from)]

@@ -83,4 +83,19 @@ func _initialize() -> void:
 	check(not tries.is_empty() and String(tries[0].why) == "no change seen" and not (v3.dots as Array).has(true),
 		"a no-change try: 'no change seen' on its row, its dot empty %s %s" % [str(tries), str(v3.get("dots"))])
 	check(String((v3.rule as Dictionary).get("last_why", "")) == "no change seen, try again", "the card's line under the skill says it too")
+	# (build 763) the title follows the cell tapped: near opens the light card titled NEAR
+	Sense.close(m, 520)
+	Sense.open(m, "near", 521)
+	var vn: Dictionary = Sense.view(m)
+	check(String(vn.title) == "NEAR" and String(vn.input) == "light" and String(vn.cell) == "near", "near tapped: titled NEAR, the light card's skill (%s / %s)" % [String(vn.title), String(vn.input)])
+	Sense.close(m, 522)
+	Sense.open(m, "light", 523)
+	check(String(Sense.view(m).title) == "LIGHT", "light tapped: titled LIGHT")
+	# (build 763) the names Hexy made are never shown with their number
+	check(Sense.shown_name("light", "cover 4") == "cover" and Sense.shown_name("light", "cover") == "cover" and Sense.shown_name("light", "my cover") == "my cover"
+		and Sense.shown_name("motion", "wave 2") == "wave", "auto names shown as their word: cover 4 -> cover; a typed name kept")
+	# (build 763: n=1 before=64 after=265 ok=true, n=2 before=265 after=5 refused) the cover's direction
+	check(Practice.real_change("light", 265.0, 5.0), "265 -> 5 lx: a cover, counts")
+	check(not Practice.real_change("light", 64.0, 265.0), "64 -> 265 lx: an uncover, refused for cover")
+	check(not Practice.real_change("light", 1533.0, 1539.0), "1533 -> 1539 lx: refused")
 	quit(1 if failed else 0)

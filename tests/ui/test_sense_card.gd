@@ -257,17 +257,17 @@ func _rules(ph: Array) -> void:
 	var words: Array = _words(card)
 	var toggles: Array = card.hits.filter(func(h): return h.action.do == "rule_toggle")
 	var forgets: Array = card.hits.filter(func(h): return h.action.do == "rule_forget")
-	check(words.has("wave 0 → start rhythm") and words.has("on") and toggles.size() >= 1, "%s: a rule on: 'wave 0 → start rhythm' [on] %s" % [tag, str(words)])
+	check(words.has("wave → start rhythm") and words.has("on") and toggles.size() >= 1, "%s: a rule on: 'wave 0 → start rhythm' [on] %s" % [tag, str(words)])
 	# (build 761) the rows that fit; "more" turns to the next ones until all three were shown
 	var seen: Array = words.duplicate()
 	for k in range(3):
-		if seen.has("wave 1 → shot") and seen.has("not watched"):
+		if seen.has("wave → shot") and seen.has("not watched"):
 			break
 		check(card.hits.any(func(h): return h.action.do == "rule_page"), "%s: rows that do not fit: a 'more' handle" % tag)
 		m.face_tap({"do": "rule_page"}, 250 + k)
 		s.refresh(260 + k)
 		seen += _words(card)
-	check(seen.has("wave 1 → shot") and seen.has("off"), "%s: a rule off [off] after the rules on" % tag)
+	check(seen.has("wave → shot") and seen.has("off"), "%s: a rule off [off] after the rules on" % tag)
 	check(seen.has("not watched"), "%s: 'more' shows the next rows: the one not watched" % tag)
 	fb.calls = []
 	m.face_tap({"do": "rule_toggle", "name": "wave 0", "on": false}, 300)
