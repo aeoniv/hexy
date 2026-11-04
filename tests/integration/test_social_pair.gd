@@ -86,7 +86,7 @@ func _run_case() -> void:
 	var song_hits: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "song")
 	if not song_hits.is_empty():
 		ma.face_tap(card.hit_at((song_hits[0].rect as Rect2).get_center()), clock.ticks_ms())
-	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save who=peer:") and l.ends_with("then=song level=1")), "WHO tapped, then song tapped: skill_save at once %s" % str(ProofScript.tail.filter(func(l: String) -> bool: return l.contains("skill_save"))))
+	check(ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save who=peer:") and l.ends_with("then=hi level=1")) and ProofScript.tail.any(func(l: String) -> bool: return l.begins_with("hexy proof: skill_update ") and l.ends_with("then=song level=1")), "WHO tapped (saved with the default hi), then song tapped: the same skill updated to song %s" % str(ProofScript.tail))
 	check(String(ma.sense_card_view().rule.social_words).begins_with("hexy-") and String(ma.sense_card_view().rule.social_words).ends_with("→ song · L1"), "the card's line names the Hexy: 'hexy-.. → song · L1' (%s)" % str(ma.sense_card_view().rule))
 	check(_said_line(ma, "→ song · L1").begins_with("hexy-"), "the chat says it with the name, not 'a Hexy near' (%s)" % _said_line(ma, "→ song · L1"))
 	card.queue_free()

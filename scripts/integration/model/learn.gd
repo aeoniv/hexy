@@ -227,8 +227,6 @@ static func guide(m: Object) -> Dictionary:
 			if String(c.saved_why) != "":
 				out.phase = "failed"
 				out.text = "Not saved: %s · tap the name to rename it" % String(c.saved_why)
-			elif String(rule.then) == "":
-				out.text = "%d tries in · pick what %s does" % [int(c.needed), String(c.when)]
 			else:
 				out.text = "%s → %s" % [String(c.when), String(rule.then_words)]
 		_:

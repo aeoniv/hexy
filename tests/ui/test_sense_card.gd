@@ -132,7 +132,8 @@ func _fit(ph: Array, skills: int) -> void:
 	var out: Array = card.items.filter(func(it): return not pr.grow(1.0).encloses(it.rect))
 	check(out.is_empty(), "%s: every mark inside the panel (%d out)" % [tag, out.size()])
 	var words: Array = _words(card)
-	check(words.has("MOTION") and words.has("1.8 m/s²") and words.has("1 WHEN") and words.has("wave") and words.has("2 SHOW IT") and words.has("3 THEN"),
+	check(words.has("MOTION") and words.has("1.8 m/s²") and words.has("WHEN") and words.has("wave") and words.has("THEN") and words.has("TRIES · 0/3")
+		and words.find("WHEN") < words.find("THEN") and words.find("THEN") < words.find("TRIES · 0/3") and words.has("When you move the phone, Hexy says hi."),
 		"%s: header with the live number, WHEN with Hexy's name %s" % [tag, str(words)])
 	check(not words.any(func(w): return String(w).ends_with("…")), "%s: no word on the card cut short %s" % [tag, str(words.filter(func(w): return String(w).ends_with("…")))])
 	var does: Array = card.hits.map(func(h): return String(h.action.do))
@@ -145,7 +146,8 @@ func _fit(ph: Array, skills: int) -> void:
 	check(not does.has("sense_section") and not does.has("sense_pick") and not does.has("sense_name"), "%s: no SKILLS / NEW SKILL sections" % tag)
 	var small: Array = _small(s, card, ph)
 	check(small.is_empty(), "%s: every card handle is a 48 dp touch %s" % [tag, str(small)])
-	check(card._told == "motion ready", "%s: 'hexy drawn: card motion ready' (%s)" % [tag, card._told])
+	check(card._told == "motion ready rows=when,then,tries then=hi" and card._line_told == "When you move the phone, Hexy says hi.",
+		"%s: 'hexy drawn: card motion ready rows=when,then,tries then=hi' and its card_line (%s / %s)" % [tag, card._told, card._line_told])
 	# (gd5, A22: the card touched the chat's lines) while the card is open the room keeps only
 	# the guide line; nothing of the chat overlaps the panel
 	var room: Control = s.chat.room
@@ -176,7 +178,7 @@ func _tries(ph: Array) -> void:
 		"Do it now: the draft starts (explicit) and one try is armed %s" % str(fb.calls))
 	m.update(_tick(fb, 1), 400)
 	s.refresh(400)
-	check(card._told == "motion armed" and _words(card).has("watching · 6 s") and not card.hits.any(func(h): return h.action.do == "rule_try"),
+	check(card._told.begins_with("motion armed") and _words(card).has("watching · 6 s") and not card.hits.any(func(h): return h.action.do == "rule_try"),
 		"armed: the seconds left, no second press (%s %s)" % [card._told, str(_words(card))])
 	fb.end_try(true, 0.1, 9.6, "m/s2")
 	m.update(_tick(fb, 1), 500)
@@ -195,17 +197,33 @@ func _tries(ph: Array) -> void:
 		fb.end_try(true, 0.1, 8.0 + float(k), "m/s2")
 	m.update(_tick(fb, 1), 900)
 	s.refresh(900)
-	check(m.sense_card_view().dots == [true, true, true] and m.sense_card_view().show.phase == "full", "three tries in: the dots full")
-	check(not fb.calls.any(func(c): return c[0] == "learn_record_save"), "three tries and no THEN: nothing is saved (an action is required)")
-	check(String(m.guide_view(4).text) == "3 tries in · pick what wave does", "guide: pick what it does: '%s'" % m.guide_view(4).text)
-	# the name typed: the chat's field
+	# (build 761) THEN was picked from the start (hi): three tries in, the skill saves with it
+	check(m.sense_card_view().dots == [true, true, true], "three tries in: the dots full")
+	for frame in range(300):
+		if not m.saving_now() or m.poll_save(901 + frame):
+			break
+		await process_frame
+	var saves0: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind"])
+	check(saves0 == [["learn_record_save", {"name": "wave"}], ["skill_bind", {"name": "wave", "then": "hi"}]],
+		"three tries, THEN never tapped: the default (hi) saves, never 'triggers nothing' %s" % str(saves0))
+	s.free()
+	# a second card: named and THEN picked before the tries
+	got = await _open(ph, 1, 4)
+	fb = got[0]
+	m = got[1]
+	s = got[2]
+	card = s.cube.sense_card
 	var named: Dictionary = m.face_tap({"do": "rule_name"}, 950)
 	check(named.get("focus_field", false) and not bool(m.card_view().get("visible", false)), "WHEN's name: the chat's entry is focused, no name card (gd5)")
-	s.refresh(955)
-	check(_words(card).has("3 THEN · pick what it does"), "three tries in: THEN marked as the next step %s" % str(_words(card)))
 	m.send("shake", 960)
 	check(m.sense_card_view().when == "shake" and not Sense.naming(m), "Name keeps the typed name: shake")
-	m.face_tap({"do": "rule_then", "key": "rhythm"}, 1000)
+	m.face_tap({"do": "rule_then", "key": "rhythm"}, 970)
+	check(String(m.sense_card_view().line) == "When you move the phone, Hexy starts a rhythm.", "the line follows the pick: '%s'" % String(m.sense_card_view().line))
+	for k in range(3):
+		m.face_tap({"do": "rule_try"}, 980 + k)
+		fb.end_try(true, 0.1, 8.0 + float(k), "m/s2")
+	m.update(_tick(fb, 1), 990)
+	s.refresh(990)
 	for frame in range(300):
 		if not m.saving_now() or m.poll_save(1001 + frame):
 			break
@@ -239,19 +257,18 @@ func _rules(ph: Array) -> void:
 	var words: Array = _words(card)
 	var toggles: Array = card.hits.filter(func(h): return h.action.do == "rule_toggle")
 	var forgets: Array = card.hits.filter(func(h): return h.action.do == "rule_forget")
-	var all_three: bool = words.has("not watched")
 	check(words.has("wave 0 → start rhythm") and words.has("on") and toggles.size() >= 1, "%s: a rule on: 'wave 0 → start rhythm' [on] %s" % [tag, str(words)])
-	check(words.has("wave 1 → shot") and words.has("off"), "%s: a rule off [off] after the rules on" % tag)
-	if not all_three:
-		# not every row fits: "more" turns to the next ones
+	# (build 761) the rows that fit; "more" turns to the next ones until all three were shown
+	var seen: Array = words.duplicate()
+	for k in range(3):
+		if seen.has("wave 1 → shot") and seen.has("not watched"):
+			break
 		check(card.hits.any(func(h): return h.action.do == "rule_page"), "%s: rows that do not fit: a 'more' handle" % tag)
-		m.face_tap({"do": "rule_page"}, 250)
-		s.refresh(260)
-		words = _words(card)
-		all_three = words.has("not watched")
-		check(all_three, "%s: 'more' shows the next rows: the one not watched %s" % [tag, str(words)])
-	else:
-		check(toggles.size() == 2 and forgets.size() == 3, "%s: not watched has no switch; forget on each" % tag)
+		m.face_tap({"do": "rule_page"}, 250 + k)
+		s.refresh(260 + k)
+		seen += _words(card)
+	check(seen.has("wave 1 → shot") and seen.has("off"), "%s: a rule off [off] after the rules on" % tag)
+	check(seen.has("not watched"), "%s: 'more' shows the next rows: the one not watched" % tag)
 	fb.calls = []
 	m.face_tap({"do": "rule_toggle", "name": "wave 0", "on": false}, 300)
 	m.face_tap({"do": "rule_forget", "name": "wave 1"}, 310)
@@ -264,7 +281,7 @@ func _rules(ph: Array) -> void:
 	var s3: Control = got[2]
 	var c3: Control = s3.cube.sense_card
 	var w3: Array = _words(c3)
-	check(c3.visible and w3.has("1 WHEN") and w3.has("day 2/3") and c3.hits.any(func(h): return h.action.do == "rule_practise" and h.action.name == "wave 0"),
+	check(c3.visible and w3.has("WHEN") and w3.has("day 2/3") and c3.hits.any(func(h): return h.action.do == "rule_practise" and h.action.name == "wave 0"),
 		"%s: Teach opens the same card, practise and the rule's coach line 'day 2/3' under it %s" % [tag, str(w3)])
 	check(not w3.has("wave 0 · day 2/3"), "%s: (gd6) no single streak line: each rule carries its own" % tag)
 	m3.face_tap({"do": "rule_practise", "name": "wave 0"}, 400)

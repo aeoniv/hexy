@@ -914,6 +914,11 @@ func _try_row(row: Dictionary, senses: Array) -> Dictionary:
 		(_draft["examples"] as Array).append(ex)
 		_draft["since_ms"] = int(w["to_t"])
 		var after: Variant = shown if String(ex.kind) == KIND_STATE else _draft.get("try_far")
+		# (gd6, build 761: light 1533 -> 1539 counted) the gate moved, the reading did not:
+		# refused, its dot stays empty ("hexy proof: rule_try ... ok=false why=no_change")
+		if not real_change(sense, before, after):
+			_try_end(false, NO_CHANGE, before, after, sense)
+			return {}
 		_try_end(true, "", before, after, sense)
 		if (_draft["examples"] as Array).size() >= EXAMPLES_NEEDED:
 			_draft["gate"] = GATE_FULL
@@ -928,6 +933,31 @@ func _try_row(row: Dictionary, senses: Array) -> Dictionary:
 	if shown != null and t > until:
 		_draft["shown_last"] = shown
 	return {}
+
+
+## (gd6, build 761) A try's why when its numbers did not move enough to be the change.
+const NO_CHANGE: String = "no_change"
+## The least change a try must show, per sense, in the card's unit: light by ratio (a
+## cover: under half, or a flash: over double, and at least MIN_LUX_STEP lx), the others
+## by an absolute step.
+const MIN_LUX_STEP: float = 10.0
+const MIN_STEP: Dictionary = {"body": 1.0, "sound": 10.0, "tilt": 15.0, "baro": 0.25, "steps": 20.0,
+	"loc": 10.0, "near": 0.5, "pose": 0.2, "peer": 1.0}
+
+
+## Whether before -> after is a real change of `sense` (a number missing: not judged, true).
+static func real_change(sense: String, before: Variant, after: Variant) -> bool:
+	if not (before is float or before is int) or not (after is float or after is int):
+		return true
+	var b: float = float(before)
+	var a: float = float(after)
+	if sense == "light":
+		if absf(a - b) < MIN_LUX_STEP:
+			return false
+		var lo: float = minf(a, b)
+		var hi: float = maxf(a, b)
+		return lo <= 0.0 or hi / lo >= 2.0
+	return absf(a - b) >= float(MIN_STEP.get(sense, 0.0))
 
 
 func _try_end(ok: bool, why: String, before: Variant, after: Variant, sense: String) -> void:

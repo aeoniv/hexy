@@ -185,8 +185,13 @@ func run_case() -> void:
 	ccard.show_card(ma.sense_card_view(), 1.0)
 	var crhythm: Array = ccard.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "rhythm")
 	ma.face_tap(ccard.hit_at((crhythm[0].rect as Rect2).get_center()), clock.ticks_ms())
-	var csave: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save"))
-	check(csave.size() == 1 and String(csave[0]).contains("who=peer:") and not String(csave[0]).contains("when=-") and String(csave[0]).contains("where=-") and String(csave[0]).ends_with("then=rhythm level=1"),
+	var csave: Array = ProofScript.tail.filter(func(l: String) -> bool: return l.begins_with("hexy proof: skill_save") or l.begins_with("hexy proof: skill_update"))
+	# (build 761) the WHO tap saves at once with the clock's default THEN (song) and its time;
+	# rhythm then updates the same skill
+	var first: String = String(csave[0]) if not csave.is_empty() else ""
+	var last: String = String(csave[csave.size() - 1]) if not csave.is_empty() else ""
+	check(first.begins_with("hexy proof: skill_save") and first.contains("who=peer:") and not first.contains("when=-") and first.contains("where=-")
+		and last.ends_with("then=rhythm level=1"),
 		"the clock card with a peer chip, then rhythm: saved with its time (when != -) %s" % str(csave))
 	# (build 750: "at 12:43 hi" fired action=rhythm) a new THEN on the open card renames the skill
 	ProofScript.tail.clear()

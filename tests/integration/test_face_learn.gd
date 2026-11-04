@@ -220,21 +220,21 @@ func _test_guide() -> void:
 	_feed(m, fb, 3500)
 	check(m.guide_view().text == "Not caught: no change seen · press Do it now again", "guide after a try not caught: '%s'" % m.guide_view().text)
 	check(fb.calls.filter(func(x): return x[0] == "learn_record_start").size() == 1, "the draft starts once, not per try")
+	# (build 761) THEN is picked from the start: the card shows hi, a tap picks rhythm; the
+	# third try saves with it (here refused, so the name is kept as failed until renamed)
+	check(String(m.sense_card_view().then) == "hi" and not bool(m.sense_card_view().then_next), "THEN starts picked (hi): no 'pick what it does' step")
+	fb.refuse["learn_record_save"] = "wave 2 is already a skill"
+	m.face_tap({"do": "rule_then", "key": "rhythm"}, 3900)
 	for k in range(2):
 		m.face_tap({"do": "rule_try"}, 4000 + k)
 		fb.end_try(true, 0.1, 9.0, "m/s2")
 	_feed(m, fb, 5000)
-	g = m.guide_view()
-	check(g.phase == "full" and g.text == "3 tries in · pick what wave 2 does" and _labels(g).is_empty(), "guide full: '%s' %s" % [g.text, str(_labels(g))])
-	check(bool(m.sense_card_view().then_next), "(gd5) three tries in, no THEN: the card marks THEN as the next step")
 	c = _chat(m, 5000)
 	check(not c.bubbles.any(func(b): return (b.chips as Array).any(func(x): return String(x.label) == "Save")), "no chat name card for the rule builder")
 	var calls: int = fb.calls.size()
 	m.chip_pressed("guide|nothing", 5050)
 	check(fb.calls.size() == calls and m.logged.has("nothing: not now"), "a chip not in the guide now does nothing (its 'not now' on the log road)")
 	# A refused Save: the backend's reason on the line; the name kept as failed until renamed
-	fb.refuse["learn_record_save"] = "wave 2 is already a skill"
-	m.face_tap({"do": "rule_then", "key": "rhythm"}, 5100)
 	_feed(m, fb, 5150)
 	g = m.guide_view()
 	check(g.phase == "failed" and g.text == "Not saved: wave 2 is already a skill · tap the name to rename it", "guide failed: '%s'" % g.text)
@@ -286,14 +286,16 @@ func _test_typed_then() -> void:
 	_feed(m, fb, 0)
 	_at(m, 4)
 	m.face_tap({"do": "sense", "sense": "motion"}, 10)
+	# (build 761) THEN is always picked (hi by default): "rhythm" typed before the last try
 	for k in range(3):
+		if k == 2:
+			m.send("rhythm", 150)
 		m.face_tap({"do": "rule_try"}, 20 + k)
 		fb.end_try(true, 0.1, 9.0, "m/s2")
 		_feed(m, fb, 100 + k)
-	m.send("rhythm", 200)
 	var saves: Array = fb.calls.filter(func(c): return c[0] in ["learn_record_save", "skill_bind", "prompt"])
 	check(saves == [["learn_record_save", {"name": "wave 2"}], ["skill_bind", {"name": "wave 2", "then": "rhythm"}]],
-		"typed 'rhythm' with the tries in: THEN rhythm, saved as wave 2 and bound, not sent to Hexy %s" % str(saves))
+		"typed 'rhythm' while catching: THEN rhythm, saved as wave 2 and bound, not sent to Hexy %s" % str(saves))
 
 
 func _test_guide_allow() -> void:

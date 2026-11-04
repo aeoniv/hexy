@@ -50,6 +50,7 @@ var panel: Rect2 = Rect2()
 ## The panel's top stays under this (the screen's name over the disc) while it fits.
 var top_min: float = 0.0
 var _told: String = ""
+var _line_told: String = ""
 
 
 func _init() -> void:
@@ -131,7 +132,7 @@ func _then_h() -> float:
 
 
 func _rule_h() -> float:
-	return (ROW + 6.0) * u
+	return (2.0 * ROW + 6.0) * u
 
 
 func _rules_h(n: int, teach: bool) -> float:
@@ -180,17 +181,22 @@ func build(v: Dictionary) -> void:
 	var x0: float = panel.position.x + PAD * u
 	var iw: float = w - 2.0 * PAD * u
 	var y: float = _header(v, x0, panel.position.y + PAD * u, iw)
+	# (build 761) the rows in one order on every card: WHEN, THEN, the sense's own rows,
+	# TRIES; the line under them says the whole skill in words
 	if social:
 		y = _social(v, x0, y, iw)
+		y = _rule_line_sep(y)
+		y = _then(v, x0, y, iw)
 	else:
 		if learns:
 			y = _rule_line_sep(y)
 			y = _when(v, x0, y, iw)
+			y = _rule_line_sep(y)
+			y = _then(v, x0, y, iw)
 		y = _rule_line_sep(y)
 		y = _show(v, x0, y, iw, tries.slice(tries.size() - tries_n))
 	if learns or social:
 		y = _rule_line_sep(y)
-		y = _then(v, x0, y, iw)
 		y = _rule(v, x0, y, iw)
 	if rules_n > 0:
 		y = _rule_line_sep(y)
@@ -200,10 +206,14 @@ func build(v: Dictionary) -> void:
 		for k in range(rules_n):
 			shown.append(rules[(start + k) % rules.size()])
 		y = _rules(v, x0, y, iw, shown, teach, rules_n < rules.size())
-	var told: String = "%s %s" % [String(v.get("input", "")), String((v.get("show", {}) as Dictionary).get("phase", ""))]
+	var told: String = "%s %s rows=%s then=%s" % [String(v.get("input", "")), String((v.get("show", {}) as Dictionary).get("phase", "")),
+		",".join(PackedStringArray(v.get("rows", []) as Array)), String(v.get("then", ""))]
 	if told != _told:
 		_told = told
 		print("hexy drawn: card %s" % told)
+	if String(v.get("line", "")) != _line_told:
+		_line_told = String(v.get("line", ""))
+		print("hexy drawn: card_line %s" % _line_told)
 
 
 func _rule_line_sep(y: float) -> float:
@@ -290,7 +300,7 @@ func _label(x0: float, y: float, iw: float, words: String, color: Color = Kit.MU
 func _when(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	y += 8.0 * u
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	text(Rect2(x0, y + CHIP_H * u / 2.0 - float(sfs) * 0.7, LABEL_W * u, float(sfs) * 1.4), "1 WHEN", sfs, Kit.MUTED, false, 1, Kit.bold())
+	text(Rect2(x0, y + CHIP_H * u / 2.0 - float(sfs) * 0.7, LABEL_W * u, float(sfs) * 1.4), "WHEN", sfs, Kit.MUTED, false, 1, Kit.bold())
 	var fs: int = Style.type_px(Style.BODY, u)
 	var dots: Array = v.get("dots", [])
 	var dr: float = 6.0 * u
@@ -314,7 +324,8 @@ func _show(v: Dictionary, x0: float, y: float, iw: float, tries: Array) -> float
 	var sh: Dictionary = v.get("show", {})
 	var phase: String = String(sh.get("phase", ""))
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	y = _label(x0, y + 4.0 * u, iw, "2 SHOW IT")
+	var waits: String = _waits(v)
+	y = _label(x0, y + 4.0 * u, iw, "TRIES" if waits == "" else "TRIES · " + waits)
 	match phase:
 		"ready":
 			_button(Rect2(x0, y, iw, BUTTON_H * u), "Do it now", {"do": "rule_try"}, true)
@@ -372,7 +383,7 @@ func _try_row(t: Dictionary, x0: float, y: float, iw: float) -> float:
 
 func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	var next: bool = bool(v.get("then_next", false))
-	var then_w: String = "THEN" if v.get("social") is Dictionary else "3 THEN"
+	var then_w: String = "THEN"
 	y = _label(x0, y + 4.0 * u, iw, then_w + " · pick what it does" if next else then_w, FOCUS if next else Kit.MUTED)
 	var acts: Array = v.get("actions", [])
 	var cols: int = maxi(1, acts.size())
@@ -389,26 +400,34 @@ func _then(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	return y + (CHIP_H + 4.0) * u
 
 
-## The rule being made: "cover → go quiet" and what it waits for.
+## (build 761) The rule being made, whole, in words ("When you cover the top of the phone,
+## Hexy says hi."), on up to two lines, never cut. What it waits for is on the TRIES label.
 func _rule(v: Dictionary, x0: float, y: float, iw: float) -> float:
-	var r: Dictionary = v.get("rule", {})
 	var sfs: int = Style.type_px(Style.SMALL, u)
-	var then_w: String = String(r.get("then_words", ""))
-	var words: String = "%s → %s" % [String(r.get("when", "")), then_w if then_w != "" else "nothing yet"]
-	var left: String = ""
+	if v.get("social") is Dictionary:
+		# a social rule has no TRIES row: what it saved (or how to save it) under the line
+		text(Rect2(x0, y + 4.0 * u, iw, ROW * u), String(v.get("line", "")), sfs, Kit.INK, false, 1, Kit.bold())
+		text(Rect2(x0, y + ROW * u + (ROW * u - float(sfs) * 1.3) / 2.0, iw, float(sfs) * 1.4), _waits(v), sfs, Kit.MUTED)
+	else:
+		text(Rect2(x0, y + 4.0 * u, iw, 2.0 * ROW * u), String(v.get("line", "")), sfs, Kit.INK, false, 2, Kit.bold())
+	return y + (2.0 * ROW + 6.0) * u
+
+
+## What the rule waits for: "1/3", "no change seen, try again", "saving", "not saved: ..";
+## a social rule: what it saved or how to save it.
+func _waits(v: Dictionary) -> String:
+	var r: Dictionary = v.get("rule", {})
 	if r.has("social_words"):
-		# (gd6, build 736) a social skill: "<who> → <act>" and its level, never tries
-		words = String(r.social_words)
-		left = String(r.get("social_left", ""))
-	elif bool(r.get("saving", false)):
-		left = "saving"
-	elif String(v.get("saved_why", "")) != "":
-		left = "not saved: " + String(v.saved_why)
-	elif not bool(r.get("ready", false)):
-		left = "%d/%d tries%s" % [int(v.get("accepted", 0)), int(v.get("needed", 3)), "" if then_w != "" else " · pick one"]
-	text(Rect2(x0, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw * 0.5, float(sfs) * 1.4), words, sfs, Kit.INK, false, 1, Kit.bold())
-	text(Rect2(x0 + iw * 0.5, y + (ROW * u - float(sfs) * 1.3) / 2.0, iw * 0.5, float(sfs) * 1.4), left, sfs, Kit.MUTED)
-	return y + (ROW + 6.0) * u
+		return String(r.get("social_left", "")) if String(r.get("social_left", "")) != "" else String(r.social_words)
+	if bool(r.get("saving", false)):
+		return "saving"
+	if String(v.get("saved_why", "")) != "":
+		return "not saved: " + String(v.saved_why)
+	if String(r.get("last_why", "")) != "":
+		return String(r.last_why)
+	if not bool(r.get("ready", false)):
+		return "%d/%d" % [int(v.get("accepted", 0)), int(v.get("needed", 3))]
+	return ""
 
 
 # --- the rules of this sense -------------------------------------------------------------------

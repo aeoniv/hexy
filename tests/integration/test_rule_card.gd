@@ -146,22 +146,24 @@ func _test_card(ring: Object, m: Object) -> void:
 	_run(ring, 2.5, "covered", m)
 	_run(ring, 2.5, "open", m)
 	check(_proof("rule_try light").size() == 2 and m.sense_card_view().dots == [true, false, false], "a cover with no try open: nothing counted")
+	# (build 761) THEN starts picked (hi); (gd6, owner GO 2026-10-29) the card's THEN is a
+	# shared act only: quiet is not offered and changes nothing; song is picked before the
+	# last tries, and the third try saves with it
+	check(String(m.sense_card_view().then) == "hi" and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy says hi.",
+		"THEN starts picked: hi, and the line says the skill (%s)" % String(m.sense_card_view().line))
+	m.face_tap({"do": "rule_then", "key": "quiet"}, _t)
+	check(String(m.sense_card_view().then) == "hi" and _rec("cover").is_empty(), "THEN quiet: not a choice, nothing saved")
+	m.face_tap({"do": "rule_then", "key": "song"}, _t)
+	check(_rec("cover").is_empty() and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy plays a song.", "THEN song picked: nothing saved before the tries are in")
+	check(String(m.sense_card_view().when) == "cover", "WHEN: Hexy's name for a held light: cover (%s)" % String(m.sense_card_view().when))
 	for k in range(2):
 		m.face_tap({"do": "rule_try"}, _t)
 		_run(ring, 0.5, "open", m)
 		_run(ring, 2.5, "covered", m)
 		_run(ring, 3.0, "open", m)
-	v = m.sense_card_view()
-	check(v.dots == [true, true, true] and String(v.show.phase) == "full" and String(ring.tick(_t).learn.state) == "finished", "three tries in: the draft finished (%s)" % str(v.dots))
-	check(_proof("learn_save").is_empty() and _rec("cover").is_empty(), "no THEN yet: nothing saved (an action is required)")
-	check(String(v.when) == "cover", "WHEN: Hexy's name for a held light: cover (%s)" % String(v.when))
-	# (gd6, owner GO 2026-10-29) the card's THEN is a shared act only: quiet is not offered
-	m.face_tap({"do": "rule_then", "key": "quiet"}, _t)
-	check(_rec("cover").is_empty(), "THEN quiet: not a choice, nothing saved")
-	m.face_tap({"do": "rule_then", "key": "song"}, _t)
 	var rec: Dictionary = _rec("cover")
 	check(not rec.is_empty() and String((rec.get("trigger", {}) as Dictionary).get("then", "")) == "song" and rec.senses == ["light", "near"],
-		"THEN song: saved as cover, bound to song (%s)" % str(rec.get("trigger")))
+		"three tries in: saved as cover, bound to song (%s)" % str(rec.get("trigger")))
 	check(_proof("rule_save cover sense=light action=song").size() == 1, "'rule_save cover sense=light action=song' %s" % str(_proof("rule_save")))
 	m.update(ring.tick(_t), _t)
 	v = m.sense_card_view()
