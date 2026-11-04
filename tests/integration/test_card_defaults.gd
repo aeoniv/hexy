@@ -1,0 +1,86 @@
+extends SceneTree
+## (gd6, build 761: the owner "everything has to be selected, with a standard (print what
+## is doing) the card has to be clear and well divided and defined") EVERY LEARN CARD
+## STARTS PICKED AND SAYS ITS SKILL:
+##   rows      one order on every card: WHEN, THEN, then the sense's own rows, TRIES
+##             (social: WHEN/WHERE, WHO, THEN); a card that cannot learn says why
+##   default   THEN is picked on open for every sense (never ""); a tap changes it and a
+##             second tap on the same chip keeps it (no unpicked state)
+##   line      the whole skill in words from the picks now, live with each pick:
+##             "When you cover the top of the phone, Hexy says hi."
+##   save      three tries and no THEN tapped: the default saves (never "triggers nothing")
+##   no change (practice.gd) a try whose numbers did not move is refused: no_change, its
+##             dot empty, the card says "no change seen, try again"
+
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+const Sense = preload("res://scripts/integration/model/sense.gd")
+const Practice = preload("res://scripts/logic/brain/practice.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
+
+var failed: bool = false
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
+
+
+func _initialize() -> void:
+	var m = ScreenModel.new()
+	var fb := Fakes.FakeBackend.new()
+	m.ring = fb
+	var tk: Dictionary = fb.tick_fields(0.7)
+	m.update(tk, 0)
+	m.turn_until_ms = 0
+	m.go(4, 0)
+	m.turn_until_ms = 0
+	# every card the Learn comb opens
+	for input: String in ["light", "motion", "mic", "tilt", "baro", "body", "peer", "loc", "clock", "camera", "words", "sight"]:
+		Sense.open(m, input, 100)
+		var v: Dictionary = Sense.view(m)
+		var rows: Array = v.get("rows", [])
+		var line: String = String(v.get("line", ""))
+		if Sense.SOCIAL_INPUTS.has(input):
+			check(rows.slice(rows.size() - 2) == ["who", "then"] and Trigger.ORDER.has(String(v.then)),
+				"%s: rows %s, THEN picked (%s)" % [input, str(rows), String(v.get("then", ""))])
+		elif Sense.learns(input):
+			check(rows == ["when", "then", "tries"], "%s: rows when, then, tries %s" % [input, str(rows)])
+			check(String(v.then) == String(Sense.DEFAULT_THEN[input]) and (v.actions as Array).filter(func(a): return bool(a.picked)).size() == 1,
+				"%s: THEN starts picked (%s), one chip lit" % [input, String(v.then)])
+		else:
+			check(rows == ["why"], "%s: a card that cannot learn says why %s" % [input, str(rows)])
+		check(line.begins_with("When ") or not Sense.learns(input) and not Sense.SOCIAL_INPUTS.has(input), "%s: the line '%s'" % [input, line])
+		check(line != "" and line.ends_with("."), "%s: the line is a whole sentence" % input)
+		Sense.close(m, 101)
+	# the light card: the line, and live with a pick
+	Sense.open(m, "light", 200)
+	var v2: Dictionary = Sense.view(m)
+	check(String(v2.line) == "When you cover the top of the phone, Hexy says hi.", "light: '%s'" % String(v2.line))
+	Sense.pick_then(m, "song", 201)
+	check(String(Sense.view(m).line) == "When you cover the top of the phone, Hexy plays a song.", "a pick changes the line at once: '%s'" % String(Sense.view(m).line))
+	Sense.pick_then(m, "song", 202)
+	check(String(Sense.view(m).then) == "song", "a second tap on the picked THEN keeps it (no unpicked state)")
+	# three tries in and no THEN ever tapped: the default saves, never "triggers nothing"
+	Sense.close(m, 300)
+	Sense.open(m, "tilt", 301)
+	check(Sense.then_of(m, "tilt") == Trigger.HI, "tilt: no tap, THEN is the default %s" % Sense.then_of(m, "tilt"))
+	# the refused try (practice)
+	check(not Practice.real_change("light", 1533.0, 1539.0), "light 1533 -> 1539 is no change")
+	check(Practice.real_change("light", 1548.0, 66.0) and Practice.real_change("light", 1532.0, 1.0), "light 1548 -> 66 and 1532 -> 1 are covers")
+	check(not Practice.real_change("light", 3.0, 1.0), "light 3 -> 1 lx (under 10 lx apart) is no change")
+	check(not Practice.real_change("tilt", 5.0, 9.0) and Practice.real_change("tilt", 5.0, 60.0), "tilt needs 15 degrees")
+	check(Practice.real_change("light", null, 5.0), "a missing number is not judged")
+	# the card shows a refused try's why in words and leaves its dot empty
+	tk.learn = {"state": "recording", "auto": true, "input": "light", "senses": ["light", "near"], "explicit": true, "needed": 3, "examples": [],
+		"tries": [{"n": 1, "ok": false, "why": Practice.NO_CHANGE, "before": 1533.0, "after": 1539.0, "unit": "lx", "sense": "light", "input": "light"}]}
+	Sense.close(m, 399)
+	Sense.open(m, "light", 400)
+	m.update(tk, 401)
+	var v3: Dictionary = Sense.view(m)
+	var tries: Array = v3.get("tries", [])
+	check(not tries.is_empty() and String(tries[0].why) == "no change seen" and not (v3.dots as Array).has(true),
+		"a no-change try: 'no change seen' on its row, its dot empty %s %s" % [str(tries), str(v3.get("dots"))])
+	check(String((v3.rule as Dictionary).get("last_why", "")) == "no change seen, try again", "the card's line under the skill says it too")
+	quit(1 if failed else 0)

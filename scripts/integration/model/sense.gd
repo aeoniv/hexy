@@ -41,6 +41,58 @@ const READER: Dictionary = {"motion": "motion", "mic": "mic", "light": "light", 
 ## What to do to show Hexy an example, per held cell.
 const HINT: Dictionary = {"light": "cover the top of the phone", "tilt": "tilt the phone and hold it",
 	"baro": "go up or down a floor", "loc": "go somewhere and stay", "peer": "bring a Hexy near", "body": "hold a pose for the camera"}
+## (gd6, build 761: "everything has to be selected, with a standard (print what is doing)")
+## Every row of the card starts picked. THEN's default per sense (a tap changes it, never
+## to nothing): no card can save a skill that triggers nothing.
+const DEFAULT_THEN: Dictionary = {"light": Trigger.HI, "motion": Trigger.HI, "mic": Spine.DOOR_RHYTHM,
+	"tilt": Trigger.HI, "baro": Trigger.HI, "body": Spine.DOOR_SHOT, "steps": Spine.DOOR_RHYTHM,
+	"peer": Trigger.HI, "loc": Trigger.HI, "clock": Spine.DOOR_SONG}
+## WHEN in plain words: what Hexy watches for on each card ("When you <words>, ...").
+const WHEN_WORDS: Dictionary = {"light": "cover the top of the phone", "motion": "move the phone",
+	"mic": "make the sound", "tilt": "tilt the phone and hold it", "baro": "go up or down a floor",
+	"body": "hold the pose"}
+## THEN in plain words ("..., Hexy <words>.").
+const THEN_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "starts a rhythm", Spine.DOOR_SHOT: "takes a group shot",
+	Spine.DOOR_SONG: "plays a song", Trigger.HI: "says hi", Spine.DOOR_PAY: "offers a trade"}
+## A try's why in plain words on the card.
+const WHY_WORDS: Dictionary = {"no_change": "no change seen, try again", "no change seen": "no change seen, try again"}
+
+
+## THEN as picked on the card, else the sense's default: never "".
+static func then_of(m: Object, input: String) -> String:
+	var t: String = String(card(m).get("then", ""))
+	return t if Trigger.ORDER.has(t) else String(DEFAULT_THEN.get(input, Trigger.HI))
+
+
+## The card's rows, top to bottom (the log's rows=): when, then, the sense's own rows, tries.
+static func card_rows(input: String) -> Array:
+	if SOCIAL_INPUTS.has(input):
+		return (["when"] if input == "clock" else (["where"] if input == "loc" else [])) + ["who", "then"]
+	if not learns(input):
+		return ["why"]
+	return ["when", "then", "tries"]
+
+
+## The whole skill in plain words from the picks now: "When you cover the top of the phone,
+## Hexy says hi to the Hexy near." A card that cannot learn says why instead.
+static func card_line(m: Object, input: String) -> String:
+	var does: String = String(THEN_WORDS.get(then_of(m, input), then_of(m, input)))
+	if SOCIAL_INPUTS.has(input):
+		var d: Dictionary = social_draft(m)
+		var who: Dictionary = d.get("who", {}) if d.get("who") is Dictionary and not (d.get("who", {}) as Dictionary).is_empty() else ANY_WHO
+		var who_s: String = who_words(who)
+		var sv: Dictionary = social_view(m, input)
+		match input:
+			"loc":
+				return "When %s is near you %s, Hexy %s." % [who_s, String(sv.reading), does]
+			"clock":
+				return "When %s is near at %s, Hexy %s." % [who_s, String(sv.reading), does]
+		return "When %s comes near, Hexy %s." % [who_s, does]
+	if not learns(input):
+		return String(CANNOT.get(input, "this sense cannot learn yet")).left(1).to_upper() + String(CANNOT.get(input, "this sense cannot learn yet")).substr(1) + "."
+	return "When you %s, Hexy %s." % [String(WHEN_WORDS.get(input, HINT.get(input, "show the change"))), does]
+
+
 ## Why a cell with no skill reader cannot learn.
 const CANNOT: Dictionary = {"camera": "the camera is read as your pose: the body cell",
 	"words": "words are typed, not sensed", "sight": "an add-on sense: its add-on learns",
@@ -175,13 +227,13 @@ static func step(m: Object, now_ms: int) -> void:
 	var d: Dictionary = draft_of(m, input)
 	if d.is_empty() or String(d.get("state", "")) != "finished" or not bool(d.get("explicit", false)):
 		return
-	if String(c.get("then", "")) == "" or m.saving != "" or not (m.get_meta("rule_pending", {}) as Dictionary).is_empty():
+	if m.saving != "" or not (m.get_meta("rule_pending", {}) as Dictionary).is_empty():
 		return
 	var name: String = when_name(m, input)
 	if name == String(m.get_meta("rule_failed_name", "")):
 		return  # refused under this name: a new name (or a new action) tries again
 	m.card_field = name
-	m.set_meta("rule_pending", {"name": name, "then": String(c.then), "input": input})
+	m.set_meta("rule_pending", {"name": name, "then": then_of(m, input), "input": input})
 	m.set_meta("learn_proposed", true)
 	m.learn_record_save(now_ms)
 	_bind_pending(m, now_ms)
@@ -338,7 +390,7 @@ static func pick_then(m: Object, key: String, now_ms: int = 0) -> void:
 	var c: Dictionary = card(m)
 	if c.is_empty() or not Trigger.ORDER.has(key):
 		return
-	c["then"] = "" if String(c.get("then", "")) == key else key
+	c["then"] = key  # (build 761) a tap picks; there is no unpicked THEN
 	m.set_meta("sense_card", c)
 	if SOCIAL_INPUTS.has(String(c.get("input", ""))) and String(c.then) != "":
 		# (gd6, build 736) the THEN tapped with a WHO picked: saved at once ("<who> → <act> · L1")
@@ -372,6 +424,7 @@ static func _put_draft(m: Object, d: Dictionary) -> void:
 
 ## (build 744) No WHO picked: any Hexy near.
 const ANY_WHO: Dictionary = {"kind": "any", "ids": [], "names": []}
+const ANY_WHO_WORDS: String = "any Hexy"
 
 
 ## A WHO as words: the names, "any Hexy"; with a place, "here" ("here" alone for any Hexy
@@ -406,8 +459,7 @@ static func social_reading(m: Object) -> String:
 		parts.append("%02d:%02d ±15" % [int(lt.hour), int(lt.minute)])
 	if String(d.get("hand", "")) != "":
 		parts.append("with " + String(d.hand))
-	var then: String = String(card(m).get("then", ""))
-	parts.append(("then " + then) if then != "" else "then: pick a shared act")
+	parts.append("then " + then_of(m, String(card(m).get("input", ""))))
 	return " · ".join(parts)
 
 
@@ -497,7 +549,7 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 			d["who"] = {"kind": String(a.get("kind", "")), "ids": (a.get("ids", []) as Array).duplicate(), "names": (a.get("names", []) as Array).duplicate()}
 			_put_draft(m, d)
 			# (build 736) a WHO and a THEN picked: saved at once
-			if Trigger.ORDER.has(String(card(m).get("then", ""))):
+			if Trigger.ORDER.has(then_of(m, String(card(m).get("input", "")))):
 				return social_tap(m, {"do": "social_save"}, now_ms)
 			return {}
 		"social_hand":
@@ -507,7 +559,7 @@ static func social_tap(m: Object, a: Dictionary, now_ms: int) -> Dictionary:
 		"social_when":
 			d["when"] = not bool(d.get("when", false))
 		"social_save":
-			var then: String = String(card(m).get("then", ""))
+			var then: String = then_of(m, String(card(m).get("input", "")))
 			if (d.get("who", {}) as Dictionary).is_empty():
 				d["who"] = ANY_WHO.duplicate(true)
 			# (gd6, build 746: the clock card saved when=-, the loc card a copy with no place) the
@@ -943,7 +995,8 @@ static func view(m: Object) -> Dictionary:
 			var t: Dictionary = tr
 			if bool(t.get("ok", false)):
 				ok_n += 1
-			tries.append({"n": int(t.get("n", 0)), "ok": bool(t.get("ok", false)), "why": String(t.get("why", "")),
+			tries.append({"n": int(t.get("n", 0)), "ok": bool(t.get("ok", false)), "why": "no change seen" if String(t.get("why", "")) == "no_change" else String(t.get("why", "")),
+				"why_long": String(WHY_WORDS.get(String(t.get("why", "")), String(t.get("why", "")))),
 				"words": try_words(t)})
 	if ok_n == 0 and not d.is_empty() and d.get("tries") == null:
 		ok_n = (d.get("examples", []) as Array).size()  # a draft caught the old way: its examples
@@ -953,7 +1006,8 @@ static func view(m: Object) -> Dictionary:
 		dots.append(k < ok_n)
 	if SOCIAL_INPUTS.has(input):
 		dots = []  # (build 736) who, where and when are picked, never tried
-	var then: String = String(c.get("then", ""))
+	var then_raw: String = String(c.get("then", ""))
+	var then: String = then_of(m, input)
 	var actions: Array = []
 	for a in ACTIONS:
 		actions.append({"key": a, "label": a, "picked": a == then})
@@ -977,27 +1031,31 @@ static func view(m: Object) -> Dictionary:
 		"when": name, "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
 		"show": show_view(m, input, st, d, ok_n, needed), "tries": tries,
 		"actions": actions, "then": then,
-		"rule": _rule_view(m, input, name, then, ok_n, needed),
+		"rule": _rule_view(m, input, name, then, ok_n, needed, then_raw, tries),
+		"rows": card_rows(input), "line": card_line(m, input),
 		"rules": rules, "page": int(c.get("page", 0)), "skills": rows,
 		"social": social_view(m, input) if SOCIAL_INPUTS.has(input) else null,
 		# (gd5) the next step after the tries: THEN, marked on the card
-		"then_next": ok_n >= needed and then == "", "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
+		"then_next": false, "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
 		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else ""}
 
 
-static func _rule_view(m: Object, input: String, name: String, then: String, ok_n: int, needed: int) -> Dictionary:
+static func _rule_view(m: Object, input: String, name: String, then: String, ok_n: int, needed: int, then_raw: String = "", tries: Array = []) -> Dictionary:
 	var r: Dictionary = {"when": name, "then": then, "then_words": String(Trigger.ASK_WORDS.get(then, "")), "ready": ok_n >= needed and then != "",
 		"saving": m.saving != "" and not (m.get_meta("rule_pending", {}) as Dictionary).is_empty()}
+	# (build 761) the last try refused: its why, plainly ("no change seen, try again")
+	if not tries.is_empty() and not bool((tries[tries.size() - 1] as Dictionary).get("ok", false)) and ok_n < needed:
+		r["last_why"] = String((tries[tries.size() - 1] as Dictionary).get("why_long", (tries[tries.size() - 1] as Dictionary).get("why", "")))
 	if SOCIAL_INPUTS.has(input):
 		var dd: Dictionary = social_draft(m)
 		var who: String = who_words(dd.get("who", ANY_WHO) if not (dd.get("who", {}) as Dictionary).is_empty() else ANY_WHO, bool(dd.get("where", false)), bool(dd.get("when", false)))
 		var saved: String = String(m.get_meta("social_saved", ""))
-		if saved != "" and (String(card(m).get("social_name", "")) != "" or (dd.is_empty() and then == "")):
+		if saved != "" and (String(card(m).get("social_name", "")) != "" or (dd.is_empty() and then_raw == "")):
 			r["social_words"] = saved
 			r["social_left"] = ""
 		else:
-			r["social_words"] = "%s → %s" % [who if who != "" else "who?", then if then != "" else "act?"]
-			r["social_left"] = "pick a shared act" if then == "" else ""
+			r["social_words"] = "%s → %s" % [who if who != "" else ANY_WHO_WORDS, then]
+			r["social_left"] = "tap THEN or WHO to save"
 	return r
 
 
