@@ -140,6 +140,10 @@ const CornersScript = preload("res://scripts/logic/journal/corners.gd")
 const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const ReplyRateScript = preload("res://scripts/logic/voice/reply_rate.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+const NearSilentScript = preload("res://scripts/logic/senses/near_silent.gd")
+## (gd6, build 759) the proximity that gives no event while the light says covered
+var near_quiet = NearSilentScript.new()
+const NEAR_SILENT_SAID: String = "near gives no events on this phone: cover is read from light"
 const BodyLiveScript = preload("res://scripts/integration/body_live.gd")
 const ReadersScript = preload("res://scripts/logic/senses/readers.gd")
 ## (gd6) the together coin (two phones, the same skill) and the rules' daily coach
@@ -1275,7 +1279,7 @@ func _wire_readers(_now: int) -> void:
 			"motion": func() -> Variant: return sense_now(_now_ms).get("accel_ms2"),
 			"mic": func() -> Variant: return _sound_pct(),
 			"light": func() -> Variant: return _mnn().lux() if _mnn() != null else null,
-			"near": func() -> Variant: return _mnn().proximity() if _mnn() != null else null,
+			"near": func() -> Variant: return _near_now(),
 			"tilt": func() -> Variant: return MotionSeamScript.gravity() if _motion_here() else null,
 			"baro": func() -> Variant: return _mnn().pressure() if _mnn() != null else null,
 			"steps": func() -> Variant: return _cadence_now(),
@@ -1288,7 +1292,7 @@ func _wire_readers(_now: int) -> void:
 			"motion": func() -> String: return "" if _motion_here() else "no motion sensors on this platform",
 			"mic": func() -> String: return "" if bool(ProjectSettings.get_setting("audio/driver/enable_input", false)) else "audio input is disabled in the project",
 			"light": func() -> String: return _has_type(TYPE_LIGHT, "no light sensor on this phone"),
-			"near": func() -> String: return _has_type(TYPE_PROXIMITY, "no proximity sensor on this phone"),
+			"near": func() -> String: return NEAR_SILENT_SAID if near_quiet.silent else _has_type(TYPE_PROXIMITY, "no proximity sensor on this phone"),
 			"tilt": func() -> String: return "" if _motion_here() else "no motion sensors on this platform",
 			"baro": func() -> String: return _has_type(TYPE_PRESSURE, "no barometer on this phone"),
 			"steps": func() -> String: return "" if _motion_here() else "no step detector and no accelerometer",
@@ -1303,6 +1307,21 @@ func _wire_readers(_now: int) -> void:
 		_readers_said = true
 		for line: String in readers.proof_lines():
 			ProofScript.raw(line)
+
+
+## (gd6, build 759) The proximity now, fed with the light to the silent check: a sensor
+## found silent reads nothing (never its stale cm), and says so once.
+func _near_now() -> Variant:
+	return near_from(_mnn())
+
+
+func near_from(mnn: Object) -> Variant:
+	var v: Variant = near_quiet.read(_now_ms, mnn)
+	if near_quiet.said == "silent":
+		ProofScript.raw("near_silent why=%s" % NearSilentScript.WHY)
+	elif near_quiet.said == "heard":
+		ProofScript.raw("near_silent off why=an event came")
+	return v
 
 
 func _sound_pct() -> Variant:
@@ -3418,6 +3437,7 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 	out["room_time"] = r.mesh.room_time() if on else null
 	out["gathering"] = r.mesh.gathering() if on else null
 	out["seats"] = r.senses.seats()
+	out["near_silent"] = near_quiet.silent
 	out["radar"] = state.get("radar")
 	if on:
 		_gathering_pending.append_array(r.mesh.take_gatherings())

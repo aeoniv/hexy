@@ -45,6 +45,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_social_pair.gd",
 	"res://tests/integration/test_radar_bright.gd",
 	"res://tests/integration/test_radar_fast.gd",
+	"res://tests/senses/test_near_silent.gd",
 	"res://tests/integration/test_social_place.gd",
 	"res://tests/journal/test_social_skill.gd",
 	"res://tests/mesh/test_phone_clock.gd",

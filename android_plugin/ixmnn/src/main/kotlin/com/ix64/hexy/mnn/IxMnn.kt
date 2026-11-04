@@ -34,7 +34,10 @@ import java.util.concurrent.atomic.AtomicReference
 
 // (gd4) ixmnn/11: the barometer (get_pressure_sample) and the proximity
 // sensor's own range in its sample (max_range: a binary sensor reads near below it).
-const val PLUGIN_VERSION = "ixmnn/11"
+// (gd6, build 759) ixmnn/12: the wake-up proximity sensor when the phone has one,
+// registered again on every resume, and its name, wake flag and event count in the
+// sample (the A22's stk33562 delivered no event at all to anyone for two days).
+const val PLUGIN_VERSION = "ixmnn/12"
 
 /**
  * MNN runtime host for MnnRuntime (scripts/brain/mnn_runtime.gd).
@@ -835,6 +838,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 	@Volatile private var proximityTimestampNs: Long = -1L
 	@Volatile private var proximityAccuracy: Int = -1
 	@Volatile private var proximityReceived: Boolean = false
+	@Volatile private var proximityEvents: Long = 0L
 	// (gd4) the barometer, hPa, the same sample shape as light and proximity.
 	@Volatile private var pressureHpa: Float = -1f
 	@Volatile private var pressureTimestampNs: Long = -1L
@@ -849,8 +853,13 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		lightSensor = sm.getDefaultSensor(Sensor.TYPE_LIGHT)?.also {
 			sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
 		}
-		proximitySensor = sm.getDefaultSensor(Sensor.TYPE_PROXIMITY)?.also {
+		// (gd6, build 759) the wake-up variant first: on Samsung the non-wake-up
+		// proximity is shared with PocketProximityManager, which registers and
+		// drops it every few hours; the wake-up one is delivered on its own.
+		proximitySensor = (sm.getDefaultSensor(Sensor.TYPE_PROXIMITY, true)
+			?: sm.getDefaultSensor(Sensor.TYPE_PROXIMITY))?.also {
 			sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+			Log.i(TAG, "near_sensor name=${it.name} wake=${it.isWakeUpSensor} max=${it.maximumRange}")
 		}
 		// (gd4) a phone without a barometer has no default pressure sensor: none registered.
 		pressureSensor = sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.also {
@@ -871,6 +880,7 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 				proximityDistance = event.values[0]
 				proximityTimestampNs = event.timestamp
 				proximityReceived = true
+				proximityEvents++
 			}
 			Sensor.TYPE_PRESSURE -> synchronized(this) {
 				pressureHpa = event.values[0]
@@ -1025,6 +1035,10 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		// (gd4) the sensor's own range: most proximity sensors are binary and read
 		// max_range for far, less for near; -1 with no proximity sensor.
 		json.put("max_range", (proximitySensor?.maximumRange ?: -1f).toDouble())
+		// (gd6, build 759) which sensor, and how many events it has delivered since start
+		json.put("sensor_name", proximitySensor?.name ?: "")
+		json.put("wake", proximitySensor?.isWakeUpSensor ?: false)
+		json.put("events", proximityEvents)
 		return json.toString()
 	}
 
@@ -1435,7 +1449,13 @@ class IxMnn(godot: Godot) : GodotPlugin(godot), SensorEventListener {
 		micGate.resume()
 		val sm = sensorManager ?: return
 		lightSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
-		proximitySensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
+		// (gd6, build 759) dropped and taken again: a registration the pocket
+		// manager reset is fresh after every resume.
+		proximitySensor?.let {
+			sm.unregisterListener(this, it)
+			sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI)
+			Log.i(TAG, "near_sensor name=${it.name} wake=${it.isWakeUpSensor} max=${it.maximumRange} resume")
+		}
 		pressureSensor?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_UI) }
 	}
 
