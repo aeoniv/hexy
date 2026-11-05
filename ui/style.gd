@@ -22,6 +22,8 @@ const TINT := Color(1, 1, 1, 1)
 const HAIR: float = 0.5
 const LINE_W: float = 1.0
 const STRUT: float = 2.0
+## (gd6 B) a habit's edge on the sense comb: a strut and most of another (3.6 dp).
+const HABIT_W: float = 3.6
 
 const DISC_MARGIN: float = 16.0
 

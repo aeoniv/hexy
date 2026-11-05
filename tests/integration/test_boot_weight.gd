@@ -23,7 +23,9 @@ const LATE: PackedStringArray = [
 	# (fx1, g544) the first frame draws the screen only: the ring, the model and what they wire load in the boot stages
 	"res://scripts/integration/ring.gd", "res://scripts/integration/screen_model.gd", "res://scripts/integration/hand_ins.gd",
 	"res://scripts/logic/brain/fly_connectome.gd", "res://scripts/logic/mesh/mesh_peer.gd", "res://scripts/logic/senses/adapters/ixkeep_adapter.gd",
-	"res://scripts/logic/senses/motion_seam.gd", "res://scripts/logic/brain/character.gd", "res://scripts/integration/actions.gd"]
+	"res://scripts/logic/senses/motion_seam.gd", "res://scripts/logic/brain/character.gd", "res://scripts/integration/actions.gd",
+	# (gd6) the sense card is made on the first card shown, never on the first frame
+	"res://ui/sense_card.gd"]
 ## The screen now reads the one constants-only Spine (about 11 KB). Allow that
 ## vocabulary once; keep the existing exclusions for every late implementation.
 ## This is still a fixed ceiling, not an allowance that grows with Spine.

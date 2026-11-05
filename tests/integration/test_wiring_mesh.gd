@@ -45,7 +45,10 @@ func _initialize() -> void:
 	Scratch.remove(dir)
 	quit(1 if failures else 0)
 
-func new_ring(index: int, cells: bool = false) -> Object:
+## cells: a character (the creature's brain) on the ring, with the FlyWire pack, or with
+## `pack` (the toy pack: the same character code on a small brain, for a test that does not
+## read the fly's numbers and must stay inside the runner's time).
+func new_ring(index: int, cells: bool = false, pack: String = "res://packs/ffbrain-flywire-v2") -> Object:
 	Actions.skills_path = dir.path_join("skills%d.json" % index)
 	Actions.practice_path = dir.path_join("practice%d.json" % index)
 	Identity.config_path = dir.path_join("identity%d.cfg" % index)
@@ -56,7 +59,7 @@ func new_ring(index: int, cells: bool = false) -> Object:
 	r.config.autosave = false
 	r.config.set_value("mesh.link_after_s", 0)
 	if cells:
-		Connectome.override_pack_dir = "res://packs/ffbrain-flywire-v2"
+		Connectome.override_pack_dir = pack
 		r.brain.character = CharacterScript.new()
 		Connectome.override_pack_dir = "res://tests/golden/ffbrain-toy-pack"
 	rings.append(r)

@@ -669,7 +669,13 @@ func _scan(dir: String) -> Dictionary:
 		_own = {}
 		_own_sig = ""
 		return {}
+	# (gd6) Hexy's tune is written into the same folder as the last resort: a song of the
+	# phone's own comes first (the tune sorted ahead of "t.mp3" and took its place)
 	var row: Dictionary = tracks[0]
+	for candidate: Dictionary in tracks:
+		if String(candidate["name"]) != TUNE_NAME:
+			row = candidate
+			break
 	for candidate: Dictionary in tracks:
 		if String(candidate["name"]) == _picked_name:
 			row = candidate

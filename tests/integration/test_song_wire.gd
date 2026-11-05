@@ -95,7 +95,8 @@ class Player:
 	var on: bool = false
 
 	func length_ms(name: String, _bytes: PackedByteArray) -> Variant:
-		return 40000.0 if name.get_extension() == "mp3" else null
+		# (gd6) Hexy's tune is a WAV every phone can play (16 s)
+		return 40000.0 if name.get_extension() == "mp3" else (16000.0 if name.get_extension() == "wav" else null)
 
 	func load_track(name: String, _bytes: PackedByteArray) -> bool:
 		loaded.append(name)
@@ -200,14 +201,15 @@ func _texts(tg: Dictionary) -> Array:
 
 func _test_seam() -> void:
 	var s: Dictionary = phones[0].hold.song_seam()
-	check(not s.ready and s.why == "no song on this phone", "no file: the seam says why (%s)" % str(s))
+	# (gd6, 195e705: the song always plays) no song of its own: Hexy's tune is written and held
+	check(s.ready and s.name == "hexy_tune.wav" and s.length_ms == 16000.0, "no file: Hexy's tune is held (%s)" % str(s))
 	_put(0, "t.mp3", bytes1)
 	s = phones[0].hold.song_seam()
 	check(s.ready and s.track == hash1 and s.name == "t.mp3" and s.length_ms == 40000.0, "a file: ready with its sha256 and length (%s)" % str(s))
 	_put(2, "bad.xyz", bytes1)
-	check(not phones[2].hold.song_seam().ready, "a file the pool does not play is no song")
-	var r: Dictionary = phones[1].hold.start("song")
-	check(not r.ok and r.reason == "no song on this phone", "a phone with no song cannot start one")
+	var s2: Dictionary = phones[2].hold.song_seam()
+	check(String(s2.get("name", "")) != "bad.xyz" and String(s2.get("name", "")) == "hexy_tune.wav", "a file the pool does not play is no song: Hexy's tune instead (%s)" % str(s2))
+	check(String(phones[1].hold.song_seam().get("name", "")) == "hexy_tune.wav", "a phone with no song holds Hexy's tune to start with")
 	_step(99000)
 	check(phones[0].hold.pool.status(hash1).ready == false, "nothing is held by the pool before a start")
 
@@ -217,8 +219,9 @@ func _test_first_song() -> void:
 	check(phones[0].hold.start("song").ok, "the starter offers its held track")
 	var tg: Array = _step(100000)
 	var cur: Dictionary = phones[0].hold.session.current(100000)
-	check(cur.kind == "song" and cur.args == {"track": hash1} and not cur.has("len_ms"),
-		"the offer carries the track without an early playback deadline")
+	# (gd6, build 742) the act lasts its track: its length is never shorter than the track's
+	check(cur.kind == "song" and cur.args == {"track": hash1} and int(cur.get("len_ms", 0)) >= 40000,
+		"the offer carries the track, its length no shorter than the track %s" % str(cur))
 	check(tg[1].phase == "offered" and tg[2].phase == "offered", "both receivers see the offer")
 	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "both receivers join")
 	_step(100100)
@@ -261,12 +264,9 @@ func _test_late_join() -> void:
 	var late: Dictionary = phones[2].hold.join(_id(0))
 	_step(at + 200)
 	var offers_after: int = air.log.filter(func(row: Dictionary) -> bool: return row.to == _id(2) and row.msg.m == "track_offer").size()
-	check(offers_after == offers_before, "mid-song join receives no file transfer")
-	check(not late.ok and String(late.reason) != "" or
-		phones[2].hold._lines.any(func(row: Dictionary) -> bool: return String(row.text).contains("join next song")),
-		"mid-song join receives a plain refusal")
-	phones[0].hold.stop()
-	_step(at + 300)
+	# (gd6, build 742: "song_now during a song already on: joins it") a phone that joins
+	# mid-song is in it: it is offered the track to play from the deck's position
+	check(late.ok and offers_after == offers_before + 1, "mid-song join is taken and offered the track (%s, %d -> %d)" % [str(late), offers_before, offers_after])
 
 
 func _test_second_song() -> void:
@@ -286,6 +286,9 @@ func _test_second_song() -> void:
 	_step(200000)
 	check(phones[0].hold.start("song").ok, "starter offers a second track")
 	_step(200000)
+	# (gd6, 195e705) the first song is still holding the room: the starter ends it (act_end
+	# why=a new song) and its new act starts half a second later; the receivers join that
+	_step(200600)
 	check(phones[1].hold.join(_id(0)).ok and phones[2].hold.join(_id(0)).ok, "both receivers join the second track")
 	var tg: Array = []
 	for i in range(6):
