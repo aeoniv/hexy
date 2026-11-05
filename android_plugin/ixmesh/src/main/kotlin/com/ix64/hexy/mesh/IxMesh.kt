@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/7"
+const val PLUGIN_VERSION = "ixmesh/8"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -55,6 +55,11 @@ const val PLUGIN_VERSION = "ixmesh/7"
  *  - no distance word: peer_proximity is gone (D2). bandwidth_changed stays,
  *    a fact about the link's speed for the step that sends songs.
  *  - mesh_state(state, why): "on", "waiting", "off" or "absent", and why.
+ *
+ * ixmesh/8 (gd6, build 768): phone-to-phone media only, never WIFI_LAN ([Media],
+ * [phoneOnly]); every disconnect restarts the radios and relinks the known Hexy
+ * (the relink section, "mesh_relink_ms="); the medium of a link is logged
+ * ("mesh_medium endpoint=X medium=..."). The seam to GDScript is unchanged.
  */
 class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
@@ -142,18 +147,169 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		/** (ixmesh/7) The radio heartbeat's period and its payload. */
 		private const val ALIVE_MS = 2_000L
 		private const val ALIVE_TEXT = "{\"alive\":1}"
-		/**
-		 * BLUETOOTH ONLY: the one switch for the router check on the phones
-		 * (build-order B6, "Open: router"). Nearby's public options have no way
-		 * to leave out the Wi-Fi LAN medium (a link through an access point both
-		 * phones joined); its low-power mode keeps advertising, discovery and
-		 * every connection on Bluetooth Low Energy and never upgrades a link to
-		 * Wi-Fi. OFF: false is Nearby's own default, so nothing changes. If the
-		 * phones show a link through a router, this one line goes true (and the
-		 * Wi-Fi radio between phones, which songs need, goes with it).
-		 */
-		private const val BLUETOOTH_ONLY = false
+		/** (ixmesh/8) How often the relink watch looks, while a known Hexy is missing. */
+		private const val RELINK_TICK_MS = 1_000L
+		/** (ixmesh/8) The first re-restart of the radios while a known Hexy is still missing; doubles up to RELINK_RESTART_MAX_MS. */
+		private const val RELINK_RESTART_MS = 6_000L
+		private const val RELINK_RESTART_MAX_MS = 30_000L
+		/** (ixmesh/8) A known Hexy found but not asked for by the lower name within this: this side asks too. */
+		private const val ASK_ANYWAY_MS = 3_000L
+		/** (ixmesh/8) A known Hexy missing this long is not chased any more (a new sighting still links). */
+		private const val RELINK_GIVE_UP_MS = 600_000L
 	}
+
+	/**
+	 * PHONE TO PHONE ONLY (ixmesh/8, build 768). Nearby upgraded the A22/Fold link to WIFI_LAN, a
+	 * link through the home router both phones had joined; when that channel broke, Nearby retried
+	 * WIFI_LAN three times (15 s) and dropped the Hexy. Hexy is a P2P mesh: the router is never a
+	 * medium. Allowed: BLE and Bluetooth to find and to link, Wi-Fi hotspot and Wi-Fi Direct (a
+	 * Wi-Fi radio between the two phones) to upgrade. Never: WIFI_LAN, Wi-Fi Aware, NFC, WebRTC.
+	 *
+	 * WHAT play-services-nearby 19.3.0 OFFERS. Its public builders have setStrategy, setLowPower,
+	 * setConnectionType (BALANCED / DISRUPTIVE / NON_DISRUPTIVE) and setDisruptiveUpgrade; no public
+	 * medium list (javap of the 19.3.0 classes.jar). The medium lists are there, unexported: each
+	 * builder holds its options object, and build() turns that object's medium arrays into the
+	 * enable flags the Nearby service reads (advertising, discovery, connection and upgrade lists),
+	 * in Nearby's own medium numbers (Media below, read from the switch in ConnectionOptions).
+	 * [phoneOnly] puts the allowed lists in before build() and reads build()'s own toString() after
+	 * it: options that do not say "enableWifiLan: false" are never handed to Nearby. If the lists
+	 * cannot be set (another library version, minified names), the options fall back to
+	 * setLowPower(true): BLE only, never upgraded, so WIFI_LAN cannot be chosen either way.
+	 * consumer-rules.pro keeps the names in a minified app.
+	 */
+	private object Media {
+		const val BLUETOOTH = 2
+		const val WIFI_HOTSPOT = 3
+		const val BLE = 4
+		const val WIFI_LAN = 5
+		const val WIFI_AWARE = 6
+		const val NFC = 7
+		const val WIFI_DIRECT = 8
+		const val WEB_RTC = 9
+		/** To find and to link: the two Bluetooth radios. */
+		val LINK = intArrayOf(BLE, BLUETOOTH)
+		/** To upgrade a link: a Wi-Fi radio between the two phones, never an access point. */
+		val UPGRADE = intArrayOf(WIFI_HOTSPOT, WIFI_DIRECT)
+		/** Never handed to Nearby. */
+		val NEVER = intArrayOf(WIFI_LAN, WIFI_AWARE, NFC, WEB_RTC)
+		fun name(m: Int): String = when (m) {
+			BLUETOOTH -> "BLUETOOTH"
+			WIFI_HOTSPOT -> "WIFI_HOTSPOT"
+			BLE -> "BLE"
+			WIFI_LAN -> "WIFI_LAN"
+			WIFI_AWARE -> "WIFI_AWARE"
+			NFC -> "NFC"
+			WIFI_DIRECT -> "WIFI_DIRECT"
+			WEB_RTC -> "WEB_RTC"
+			else -> "MEDIUM_$m"
+		}
+		val ALLOWED: String = (LINK + UPGRADE).joinToString(",") { name(it) }
+		val NEVER_NAMES: String = NEVER.joinToString(",") { name(it) }
+	}
+
+	/** The options object a builder holds, found by its type (whatever the field is called). */
+	private fun innerOf(builder: Any, type: Class<*>): Any? {
+		for (f in builder.javaClass.declaredFields) {
+			if (f.type == type) {
+				f.isAccessible = true
+				return f.get(builder)
+			}
+		}
+		return null
+	}
+
+	/** One unexported field of a 19.3.0 options object. */
+	private fun poke(target: Any, field: String, value: Any) {
+		val f = target.javaClass.getDeclaredField(field)
+		f.isAccessible = true
+		f.set(target, value)
+	}
+
+	/**
+	 * THE CHECK: options Nearby may have. Their own toString() names every medium flag; it must say
+	 * WIFI_LAN off, and Wi-Fi Aware and NFC off where it names them. Any other answer is a no.
+	 */
+	private fun routerFree(options: Any): Boolean {
+		val text = options.toString()
+		if (!text.contains("enableWifiLan: false")) return false
+		if (text.contains("enableWifiAware: true") || text.contains("enableNfc: true")) return false
+		return true
+	}
+
+	/**
+	 * PHONE MEDIA ONLY, for one of the three options: [builder] is the public builder with its
+	 * public setters already called, [lists] the unexported medium arrays to set on the options it
+	 * holds (field name to medium list, 19.3.0 names). Answers the options when [routerFree] holds,
+	 * else [lowPower] (BLE only, no upgrade), poked and checked the same way; null when neither
+	 * holds: Nearby is then not asked at all.
+	 */
+	private fun <B : Any, O : Any> phoneOnly(
+		what: String, builder: B, type: Class<O>, lists: Map<String, IntArray>, lanFlag: String,
+		build: (B) -> O, lowPower: () -> O
+	): O? {
+		try {
+			val inner = innerOf(builder, type)
+			if (inner != null) {
+				for ((field, media) in lists) poke(inner, field, media)
+				val options = build(builder)
+				if (routerFree(options)) {
+					Log.i(TAG, "mesh_media $what allowed=${Media.ALLOWED} never=${Media.NEVER_NAMES}")
+					return options
+				}
+				Log.w(TAG, "mesh_media $what: the medium lists did not take ($options); low power")
+			} else {
+				Log.w(TAG, "mesh_media $what: no options object in the builder; low power")
+			}
+		} catch (t: Throwable) {
+			Log.w(TAG, "mesh_media $what: the medium lists cannot be set; low power", t)
+		}
+		val fallback = lowPower()
+		try {
+			poke(fallback, lanFlag, false)
+		} catch (t: Throwable) {
+			Log.w(TAG, "mesh_media $what: the WIFI_LAN flag cannot be set on the low power options", t)
+		}
+		val text = fallback.toString()
+		if (routerFree(fallback) || text.contains("lowPower: true")) {
+			Log.i(TAG, "mesh_media $what allowed=BLE (low power, no upgrade) never=${Media.NEVER_NAMES}")
+			return fallback
+		}
+		Log.e(TAG, "mesh_media $what: no options without WIFI_LAN; Nearby is not asked")
+		return null
+	}
+
+	/** Advertising: found over BLE and Bluetooth; a link it accepts upgrades only to hotspot or Wi-Fi Direct. */
+	private fun advertisingOptions(): AdvertisingOptions? = phoneOnly(
+		"advertising",
+		AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(false)
+			.setConnectionType(ConnectionType.DISRUPTIVE).setDisruptiveUpgrade(true),
+		AdvertisingOptions::class.java,
+		mapOf("zzx" to Media.LINK, "zzy" to Media.UPGRADE), "zzi",
+		{ it.build() },
+		{ AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(true).build() }
+	)
+
+	/** Discovery: BLE and Bluetooth only. */
+	private fun discoveryOptions(): DiscoveryOptions? = phoneOnly(
+		"discovery",
+		DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(false),
+		DiscoveryOptions::class.java,
+		mapOf("zzo" to Media.LINK), "zzg",
+		{ it.build() },
+		{ DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(true).build() }
+	)
+
+	/** A connection this phone asks for: linked over BLE or Bluetooth, upgraded only to hotspot or Wi-Fi Direct. */
+	private fun connectionOptions(): ConnectionOptions? = phoneOnly(
+		"connection",
+		ConnectionOptions.Builder().setLowPower(false)
+			.setConnectionType(ConnectionType.DISRUPTIVE).setDisruptiveUpgrade(true),
+		ConnectionOptions::class.java,
+		mapOf("zzp" to Media.LINK, "zzo" to Media.UPGRADE), "zzd",
+		{ it.build() },
+		{ ConnectionOptions.Builder().setLowPower(true).build() }
+	)
+
 
 	override fun getPluginName() = "IxMesh"
 
@@ -215,8 +371,12 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		safeEmit("bandwidth_changed", endpointId, name)
 	}
 
+	/** The last state said (a relink restart does not say "on" again). */
+	@Volatile private var lastState = ""
+
 	/** The mesh's state, said once per change. */
 	private fun emitState(state: String, why: String) {
+		lastState = state
 		Log.i(TAG, "mesh_state $state $why")
 		safeEmit("mesh_state", state, why)
 	}
@@ -325,35 +485,59 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		advertisingUp = false
 		discoveryUp = false
 		client = Nearby.getConnectionsClient(activity)
-		discoverySinceMs = android.os.SystemClock.elapsedRealtime()
-		foundAtMs.clear()
-		client?.startAdvertising(
-			myName, serviceId, connectionCallback,
-			AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(BLUETOOTH_ONLY).build()
-		)?.addOnSuccessListener { started(generation, advertising = true) }
-			?.addOnFailureListener { failed(generation, "advertising", it) }
-		client?.startDiscovery(
-			serviceId, discoveryCallback,
-			DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(BLUETOOTH_ONLY).build()
-		)?.addOnSuccessListener { started(generation, advertising = false) }
-			?.addOnFailureListener { failed(generation, "discovery", it) }
+		beginRadios(generation, restart = false)
 	}
 
-	/** "on" only once BOTH advertising and discovery have started. */
+	/**
+	 * Advertising and discovery, each with its phone-only options (the WIFI_LAN check is in
+	 * [phoneOnly]: options that fail it are never handed to Nearby, and that half says why).
+	 */
+	private fun beginRadios(generation: Int, restart: Boolean) {
+		discoverySinceMs = android.os.SystemClock.elapsedRealtime()
+		foundAtMs.clear()
+		foundNames.clear()
+		val adv = advertisingOptions()
+		val disc = discoveryOptions()
+		if (adv == null || disc == null) {
+			failed(generation, if (adv == null) "advertising" else "discovery",
+				IllegalStateException("no options without WIFI_LAN"), restart)
+			return
+		}
+		client?.startAdvertising(myName, serviceId, connectionCallback, adv)
+			?.addOnSuccessListener { started(generation, advertising = true) }
+			?.addOnFailureListener { failed(generation, "advertising", it, restart) }
+		client?.startDiscovery(serviceId, discoveryCallback, disc)
+			?.addOnSuccessListener { started(generation, advertising = false) }
+			?.addOnFailureListener { failed(generation, "discovery", it, restart) }
+	}
+
+	/** "on" only once BOTH advertising and discovery have started; said once, not again on a relink restart. */
 	@Synchronized
 	private fun started(generation: Int, advertising: Boolean) {
 		if (generation != startGeneration || !running) return
 		if (advertising) advertisingUp = true else discoveryUp = true
-		if (advertisingUp && discoveryUp) emitState("on", "")
+		if (advertisingUp && discoveryUp && lastState != "on") emitState("on", "")
 	}
 
 	/**
 	 * A start Nearby refused, said aloud. Both halves are put down (the one that
 	 * did start must not run on alone) and the next resume tries again.
+	 * (ixmesh/8) A relink restart that is refused leaves the links that are up alone: the
+	 * watch tries again ([relinkWatch]). "Already advertising / discovering" is a start.
 	 */
 	@Synchronized
-	private fun failed(generation: Int, what: String, e: Exception) {
+	private fun failed(generation: Int, what: String, e: Exception, restart: Boolean = false) {
 		if (generation != startGeneration || !running) return
+		val code = (e as? com.google.android.gms.common.api.ApiException)?.statusCode
+		if (code == ConnectionsStatusCodes.STATUS_ALREADY_ADVERTISING || code == ConnectionsStatusCodes.STATUS_ALREADY_DISCOVERING) {
+			started(generation, advertising = what == "advertising")
+			return
+		}
+		if (restart) {
+			Log.w(TAG, "relink restart: $what failed; the watch tries again", e)
+			armRelinkWatch()
+			return
+		}
 		Log.w(TAG, "start $what failed", e)
 		startGeneration++
 		teardownNearby()
@@ -471,6 +655,11 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 		peers.clear()
 		tokens.clear()
+		foundNames.clear()
+		asking.clear()
+		lostAtMs.clear()
+		relinkArmed = false
+		mainHandler.removeCallbacks(relinkWatch)
 		advertisingUp = false
 		discoveryUp = false
 		bandwidth.clear()
@@ -743,10 +932,115 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 	}
 
+	// ---------------------------------------------------------------- the relink
+	//
+	// (ixmesh/8, build 768: the link dropped and 50 s later there was still none) AFTER ANY
+	// DISCONNECT the radios restart at once: Nearby does not report an endpoint it already
+	// reported, so a Hexy that dropped is found again only by a new discovery (and seen only
+	// through a new advertising). The Hexy that dropped is a KNOWN PEER, by its endpoint name
+	// (the endpoint id changes on every link): found again, it is asked for at once, by the lower
+	// name as always, and by this side too when the lower name has not asked within
+	// ASK_ANYWAY_MS. A watch looks every RELINK_TICK_MS while a known Hexy is missing and restarts
+	// the radios again (RELINK_RESTART_MS, doubling to RELINK_RESTART_MAX_MS) while no request is
+	// in flight. The link back is said once: "mesh_relink_ms=<ms> endpoint=<id> name=<name>".
+
+	/** Endpoint name -> elapsedRealtime of the drop, for every known Hexy not linked again yet. */
+	private val lostAtMs = ConcurrentHashMap<String, Long>()
+	/** Endpoint id -> endpoint name, for every endpoint this discovery found. */
+	private val foundNames = ConcurrentHashMap<String, String>()
+	/** Endpoint ids with a request or a handshake in flight. */
+	private val asking = ConcurrentHashMap.newKeySet<String>()
+	private val mainHandler = android.os.Handler(android.os.Looper.getMainLooper())
+	@Volatile private var relinkArmed = false
+	@Volatile private var lastRestartMs = 0L
+	@Volatile private var restartGapMs = RELINK_RESTART_MS
+
+	private fun now(): Long = android.os.SystemClock.elapsedRealtime()
+
+	/** Advertising and discovery again, on the main thread, the links that are up left alone. */
+	private fun restartRadios(why: String) {
+		val c = client ?: return
+		if (!running) return
+		lastRestartMs = now()
+		Log.i(TAG, "mesh_restart why=$why known=${lostAtMs.keys.joinToString(",")}")
+		try {
+			c.stopAdvertising()
+			c.stopDiscovery()
+		} catch (t: Throwable) {
+			Log.w(TAG, "relink: stopping the radios", t)
+		}
+		advertisingUp = false
+		discoveryUp = false
+		val generation = synchronized(this) { ++startGeneration }
+		beginRadios(generation, restart = true)
+		armRelinkWatch()
+	}
+
+	private fun armRelinkWatch() {
+		if (relinkArmed) return
+		relinkArmed = true
+		mainHandler.postDelayed(relinkWatch, RELINK_TICK_MS)
+	}
+
+	private val relinkWatch: Runnable = object : Runnable {
+		override fun run() {
+			relinkArmed = false
+			if (!running || lostAtMs.isEmpty()) {
+				restartGapMs = RELINK_RESTART_MS
+				return
+			}
+			val t = now()
+			for ((name, at) in lostAtMs.entries.toList()) {
+				if (t - at > RELINK_GIVE_UP_MS) {
+					lostAtMs.remove(name)
+					Log.i(TAG, "mesh_relink gave_up name=$name after_ms=${t - at}")
+				}
+			}
+			if (lostAtMs.isEmpty()) return
+			// A known Hexy found and not asked for by the lower name: this side asks.
+			for ((endpointId, name) in foundNames.entries.toList()) {
+				val found = foundAtMs[endpointId] ?: continue
+				if (lostAtMs.containsKey(name) && !peers.containsKey(endpointId) && !asking.contains(endpointId)
+					&& t - found >= ASK_ANYWAY_MS) ask(endpointId, name, "known peer, not asked")
+			}
+			if (asking.isEmpty() && t - lastRestartMs >= restartGapMs) {
+				restartGapMs = minOf(restartGapMs * 2, RELINK_RESTART_MAX_MS)
+				restartRadios("relink")
+				return
+			}
+			armRelinkWatch()
+		}
+	}
+
+	/** Ask Nearby for a connection to [endpointId] with the phone-only connection options. */
+	private fun ask(endpointId: String, name: String, why: String) {
+		val c = client ?: return
+		val options = connectionOptions() ?: return
+		asking.add(endpointId)
+		Log.i(TAG, "mesh_ask endpoint=$endpointId name=$name why=$why")
+		c.requestConnection(myName, endpointId, connectionCallback, options)
+			.addOnFailureListener {
+				asking.remove(endpointId)
+				val code = (it as? com.google.android.gms.common.api.ApiException)?.statusCode
+				if (code == ConnectionsStatusCodes.STATUS_ALREADY_CONNECTED_TO_ENDPOINT) return@addOnFailureListener
+				Log.w(TAG, "requestConnection failed endpoint=$endpointId", it)
+				if (lostAtMs.containsKey(name)) armRelinkWatch()
+			}
+	}
+
+	/** The medium a link rides, as far as 19.3.0 says it (see [onBandwidthChanged]). */
+	private fun logMedium(endpointId: String, quality: String) {
+		val medium = when (quality) {
+			"HIGH", "MEDIUM" -> "WIFI_HOTSPOT_OR_WIFI_DIRECT"
+			else -> "BLUETOOTH_OR_BLE"
+		}
+		Log.i(TAG, "mesh_medium endpoint=$endpointId medium=$medium quality=$quality allowed=${Media.ALLOWED}")
+	}
+
 	private val discoveryCallback = object : EndpointDiscoveryCallback() {
 		override fun onEndpointFound(endpointId: String, info: DiscoveredEndpointInfo) {
 			Log.i(TAG, "endpoint found: ${info.endpointName} ($endpointId)")
-			val nowMs = android.os.SystemClock.elapsedRealtime()
+			val nowMs = now()
 			foundAtMs[endpointId] = nowMs
 			Log.i(TAG, "mesh_discovery_ms=${nowMs - discoverySinceMs} endpoint=$endpointId")
 			// A force-killed previous process can leave ghost endpoints behind; a
@@ -755,15 +1049,20 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				Log.i(TAG, "ignoring self endpoint: ${info.endpointName} ($endpointId)")
 				return
 			}
+			foundNames[endpointId] = info.endpointName
+			if (peers.containsKey(endpointId) || asking.contains(endpointId)) return
 			// Lexicographic tiebreak so exactly one side requests the connection.
-			// The phone whose name sorts lower asks; both accept.
+			// The phone whose name sorts lower asks; both accept. (ixmesh/8) A known Hexy
+			// the lower name does not ask for within ASK_ANYWAY_MS is asked for by the watch.
 			if (myName < info.endpointName)
-				client?.requestConnection(myName, endpointId, connectionCallback,
-					ConnectionOptions.Builder().setLowPower(BLUETOOTH_ONLY).build())
-					?.addOnFailureListener { Log.w(TAG, "requestConnection failed", it) }
+				ask(endpointId, info.endpointName, if (lostAtMs.containsKey(info.endpointName)) "known peer" else "found")
+			else if (lostAtMs.containsKey(info.endpointName))
+				armRelinkWatch()
 		}
 
-		override fun onEndpointLost(endpointId: String) {}
+		override fun onEndpointLost(endpointId: String) {
+			foundNames.remove(endpointId)
+		}
 	}
 
 	private val connectionCallback = object : ConnectionLifecycleCallback() {
@@ -776,6 +1075,7 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				return
 			}
 			names[endpointId] = info.endpointName
+			asking.add(endpointId)
 			val raw = info.rawAuthenticationToken
 			tokens[endpointId] = if (raw != null && raw.isNotEmpty())
 				raw.joinToString("") { "%02x".format(it) } else (info.authenticationToken ?: "")
@@ -783,32 +1083,58 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 
 		override fun onConnectionResult(endpointId: String, result: ConnectionResolution) {
+			asking.remove(endpointId)
 			if (result.status.isSuccess) {
-				peers[endpointId] = names[endpointId] ?: "?"
+				val name = names[endpointId] ?: "?"
+				peers[endpointId] = name
 				val found = foundAtMs[endpointId]
-				Log.i(TAG, "mesh_connect_ms=${if (found != null) android.os.SystemClock.elapsedRealtime() - found else -1} endpoint=$endpointId")
-				safeEmit("peer_found", endpointId, peers[endpointId] ?: "")
+				Log.i(TAG, "mesh_connect_ms=${if (found != null) now() - found else -1} endpoint=$endpointId")
+				val lost = lostAtMs.remove(name)
+				if (lost != null) {
+					Log.i(TAG, "mesh_relink_ms=${now() - lost} endpoint=$endpointId name=$name")
+					if (lostAtMs.isEmpty()) restartGapMs = RELINK_RESTART_MS
+				}
+				// Every link starts on Bluetooth or BLE (the only media to find and link).
+				logMedium(endpointId, "UNKNOWN")
+				safeEmit("peer_found", endpointId, name)
 				// A baseline with a timestamp on it: whatever the link is at the
 				// moment it comes up, before any bulk traffic asks it to be more.
 				emitBandwidth(endpointId, "UNKNOWN")
+			} else {
+				val name = names[endpointId]
+				Log.w(TAG, "connection to $endpointId refused: ${result.status.statusCode}")
+				if (name != null && lostAtMs.containsKey(name)) armRelinkWatch()
 			}
 		}
 
 		/**
 		 * The one link fact Nearby offers: its speed class, passed on as that
-		 * and never read as a distance (D2).
+		 * and never read as a distance (D2). (ixmesh/8) 19.3.0 takes the medium in and does not
+		 * pass it on (BandwidthInfo keeps the quality only), so the medium is logged as what the
+		 * quality means with WIFI_LAN excluded: LOW on Bluetooth or BLE, MEDIUM and HIGH on the
+		 * Wi-Fi radio between the phones (hotspot or Wi-Fi Direct).
 		 */
 		override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
 			Log.i(TAG, "bandwidth $endpointId quality=${info.quality} " +
 				"(${qualityName(info.quality)})")
+			logMedium(endpointId, qualityName(info.quality))
 			emitBandwidth(endpointId, qualityName(info.quality))
 		}
 
 		override fun onDisconnected(endpointId: String) {
-			peers.remove(endpointId)
+			val name = peers.remove(endpointId) ?: names[endpointId]
 			bandwidth.remove(endpointId)
 			tokens.remove(endpointId)
+			asking.remove(endpointId)
+			foundNames.remove(endpointId)
 			safeEmit("peer_lost", endpointId)
+			// (ixmesh/8) the Hexy that left is a known peer: the radios restart now.
+			if (running && name != null && name != "?") {
+				lostAtMs[name] = now()
+				Log.i(TAG, "mesh_lost endpoint=$endpointId name=$name; relinking")
+				restartGapMs = RELINK_RESTART_MS
+				restartRadios("disconnect")
+			}
 		}
 	}
 

@@ -175,6 +175,12 @@ const WIRE_KIND: String = Spine.RADIO.k6
 var wmn: Node = null
 var started: bool = false
 var link_after_ms: int = 10000
+## (ixmesh/8, build 768: a dropped link waited out link_after_ms again, on both phones) A Hexy
+## that was linked and left is linked again at once when it is heard directly again within
+## RELINK_KEEP_MS: it was met already. The link back is said once:
+## "hexy proof: mesh_relink_ms=<ms since it left> peer=<id8>".
+const RELINK_KEEP_MS: int = 600000
+var _left_ms: Dictionary = {}     # id -> the ring's ms when a linked Hexy left
 ## A test's stand-in link (tests/mesh/support/air.gd) and key; the product
 ## leaves both null: the plugin the shell handed in, the install's key.
 var link: Object = null
@@ -393,12 +399,22 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 	for id in _peers:
 		var p: Dictionary = _peers[id]
 		# (cl2) Symmetric: a Hexy that says it has met me, and that I hear directly, is met at once.
-		if not bool(p.linked) and bool(p.direct) and (bool(p.get("met_me", false)) or now_ms - int(p.first_ms) >= link_after_ms):
+		var back: bool = _left_ms.has(id) and now_ms - int(_left_ms[id]) <= RELINK_KEEP_MS
+		if not bool(p.linked) and bool(p.direct) and (back or bool(p.get("met_me", false)) or now_ms - int(p.first_ms) >= link_after_ms):
 			p.linked = true
+			if _left_ms.has(id):
+				print("hexy proof: mesh_relink_ms=%d peer=%s" % [now_ms - int(_left_ms[id]), String(id).left(8)])
+				_left_ms.erase(id)
 			links.append({"id": String(id), "name": String(p.name), "ring": String(p.ring)})
 	var met_ids: Array = []
 	for id in _peers:
 		if bool((_peers[id] as Dictionary).linked):
+			met_ids.append(String(id))
+	# A Hexy that left lately is still one I met: told so, its phone links me back at once too.
+	for id in _left_ms.keys():
+		if now_ms - int(_left_ms[id]) > RELINK_KEEP_MS:
+			_left_ms.erase(id)
+		elif not met_ids.has(String(id)):
 			met_ids.append(String(id))
 	wmn.set_own_met(met_ids)
 	pumped.emit(now_ms)
@@ -445,6 +461,8 @@ func _on_found(id: String, peer_name: String) -> void:
 
 
 func _on_lost(id: String) -> void:
+	if _peers.has(id) and bool((_peers[id] as Dictionary).get("linked", false)):
+		_left_ms[id] = _now_ms
 	_peers.erase(id)
 
 

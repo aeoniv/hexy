@@ -145,9 +145,27 @@ static func nodes(peers: Variant) -> Array[Dictionary]:
 	return out
 
 
+## (gd6, build 768) The one line while a picked song waits for a Hexy to link (together.gd SONG_READY).
+const SONG_READY: String = "song ready, it plays when a Hexy links"
+
+
+## The song picked that waits for the next Hexy to link ("" when none): the tick's song_pending.
+static func song_pending(m: Object) -> String:
+	var p: Variant = Connect.together(m).get("song_pending")
+	return String(p) if p is String else ""
+
+
 ## Why a kind cannot go to a Hexy by hand, "" when it can: not held, or no path (a coin pays only for a
-## skill; the history goes when a Hexy links).
+## skill; the history goes when a Hexy links). (build 768) While a picked song waits for a link, the
+## song's "no song held" and every "no Hexy linked directly" are the one line SONG_READY.
 static func kind_reason(m: Object, kind: String, has_node: bool) -> String:
+	var why: String = _kind_reason(m, kind, has_node)
+	if song_pending(m) != "" and (kind == Spine.RADIO.song or why == "no Hexy linked directly"):
+		return SONG_READY
+	return why
+
+
+static func _kind_reason(m: Object, kind: String, has_node: bool) -> String:
 	var n: Variant = held(m, kind)
 	if not (n is int) or int(n) <= 0:
 		return "no %s held" % kind
@@ -251,8 +269,8 @@ static func _door_reason(m: Object, act: String, linked: bool) -> String:
 		return Connect.together_reason(m, act, linked)
 	if Connect.together(m).is_empty():
 		return Connect.NOT_BUILT
-	if not linked:
-		return "not linked yet"
+	# (gd6, build 768) with no Hexy linked the door still opens the picker: the song picked waits
+	# for the next Hexy that links (SONG_READY)
 	# (build 724) the clock never dims a door
 	return ""
 
@@ -400,7 +418,13 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m.folded.erase(6)
 			else:
 				if act == Spine.DOOR_SONG:
-					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
+					if not linked:
+						# (gd6, build 768) no Hexy linked: pick now, it plays when a Hexy links
+						if song_pending(m) != "":
+							m.say(SONG_READY, now_ms)
+						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": "", "pending": true}})
+					else:
+						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
 				else:
 					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms, "shot · " if act == Spine.DOOR_SHOT else "")
 		"pay_skill":
