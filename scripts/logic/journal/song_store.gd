@@ -181,7 +181,17 @@ func import_path(path: String, name: String) -> Dictionary:
 		return {}
 	var target: String = directory.path_join(name)
 	var suffix: int = 2
+	# (gd6, build 774: "Over_the_Horizon (3) (2).mp3") the same song picked again is the file
+	# already here, not a numbered copy: an identical file of that name is reused as it is
+	var same: Dictionary = _same_file(target, bytes)
+	if not same.is_empty():
+		same["duration"] = stream.get_length()
+		return same
 	while FileAccess.file_exists(target):
+		same = _same_file(target, bytes)
+		if not same.is_empty():
+			same["duration"] = stream.get_length()
+			return same
 		target = directory.path_join("%s (%d).%s" % [name.get_basename(), suffix, name.get_extension()])
 		suffix += 1
 	var saved := FileAccess.open(target, FileAccess.WRITE)
@@ -193,6 +203,18 @@ func import_path(path: String, name: String) -> Dictionary:
 	var row: Dictionary = _metadata(target.get_file())
 	row["duration"] = stream.get_length()
 	return row
+
+
+## The row of `target` when it holds exactly `bytes`, else {}.
+func _same_file(target: String, bytes: PackedByteArray) -> Dictionary:
+	if not FileAccess.file_exists(target):
+		return {}
+	var f := FileAccess.open(target, FileAccess.READ)
+	if f == null:
+		return {}
+	var same: bool = f.get_length() == bytes.size() and f.get_buffer(f.get_length()) == bytes
+	f.close()
+	return _metadata(target.get_file()) if same else {}
 
 
 func _failed(reason: String) -> void:

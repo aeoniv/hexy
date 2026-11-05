@@ -155,6 +155,14 @@ static func song_pending(m: Object) -> String:
 	return String(p) if p is String else ""
 
 
+## The first Hexy linked directly now ("" when none).
+static func _first_linked(m: Object) -> String:
+	for p: Dictionary in nodes(m.tick.get("peers")):
+		if bool(p["linked"]):
+			return String(p["id"])
+	return ""
+
+
 ## Why a kind cannot go to a Hexy by hand, "" when it can: not held, or no path (a coin pays only for a
 ## skill; the history goes when a Hexy links). (build 768) While a picked song waits for a link, the
 ## song's "no song held" and every "no Hexy linked directly" are the one line SONG_READY.
@@ -418,13 +426,16 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m.folded.erase(6)
 			else:
 				if act == Spine.DOOR_SONG:
-					if not linked:
+					# (gd6, build 774) a Hexy linked: the normal song flow with it (the one selected,
+					# else the first linked); the waiting song is only for no Hexy linked at all
+					var to: String = selected if linked else _first_linked(m)
+					if to == "":
 						# (gd6, build 768) no Hexy linked: pick now, it plays when a Hexy links
 						if song_pending(m) != "":
 							m.say(SONG_READY, now_ms)
 						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": "", "pending": true}})
 					else:
-						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
+						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": to}})
 				else:
 					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms, "shot · " if act == Spine.DOOR_SHOT else "")
 		"pay_skill":

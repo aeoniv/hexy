@@ -132,6 +132,7 @@ const OWN: PackedStringArray = [
 	"res://tests/mesh/test_plain_options.gd",
 	"res://tests/mesh/test_relink.gd",
 	"res://tests/integration/test_song_pending.gd",
+	"res://tests/integration/test_song_linked.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",
