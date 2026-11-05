@@ -56,8 +56,10 @@ func run_case() -> void:
 
 
 func _run_case() -> void:
-	var a = new_ring(0, true)
-	var b = new_ring(1, true)
+	# the toy pack: the same character on a small brain (nothing here reads the fly's numbers;
+	# the FlyWire brain's 1 s steps made this file run past the runner's 120 s)
+	var a = new_ring(0, true, "res://tests/golden/ffbrain-toy-pack")
+	var b = new_ring(1, true, "res://tests/golden/ffbrain-toy-pack")
 	var ma = ScreenModel.new()
 	ma.ring = a
 	var mb = ScreenModel.new()

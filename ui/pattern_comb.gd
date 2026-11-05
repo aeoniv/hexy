@@ -250,7 +250,7 @@ func _summary(at: Vector2, s: float, row: Dictionary) -> void:
 			"known":
 				if bool(sl.get("habit", false)):
 					# (gd6 B) a habit: the edge solid gold, wider
-					line(a, b, GOLD, Style.STRUT * 1.8 * u)
+					line(a, b, GOLD, Style.HABIT_W * u)
 				else:
 					line(a, b, Color(Style.BRIGHT, clampf(float(sl.get("level", 0.35)), 0.2, 1.0)), Style.STRUT * u)
 			"caught":

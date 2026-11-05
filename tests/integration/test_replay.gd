@@ -77,6 +77,8 @@ class StubRing extends RefCounted:
 	var together: Variant = null
 	var actions := Acts.new()
 	var brain := StubBrain.new()
+	## the real Ring always has senses; the stub has none wired (the proof lines skip)
+	var senses: Variant = null
 	var ticks: Array = []
 	var seen: Array = []
 	func clock_ms() -> int:

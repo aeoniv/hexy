@@ -113,8 +113,10 @@ func _pump(n: int, models: Array) -> void:
 
 
 func run_case() -> void:
-	var a = new_ring(0, true)
-	var b = new_ring(1, true)
+	# the toy pack for the two that only meet (the runner's 120 s); the strangers below keep
+	# the FlyWire brain: their adverts ride the heartbeat, which carries the Body it publishes
+	var a = new_ring(0, true, "res://tests/golden/ffbrain-toy-pack")
+	var b = new_ring(1, true, "res://tests/golden/ffbrain-toy-pack")
 	var ma = ScreenModel.new()
 	ma.ring = a
 	var mb = ScreenModel.new()

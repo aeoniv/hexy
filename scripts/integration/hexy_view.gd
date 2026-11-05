@@ -690,6 +690,8 @@ func step() -> void:
 ## appears or moves 5 steps a minute or more, at most once in 2 s. steps=n:
 ## the steps read in the last 60 s.
 func _proof_cadence(now: int) -> void:
+	if ring == null or ring.senses == null:
+		return  # (as _proof_feed) no senses wired: no cadence to say
 	var c: Variant = ring.senses.steps_reading().get("cadence")
 	if c == null:
 		_proof_spm = -1.0

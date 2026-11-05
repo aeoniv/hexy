@@ -73,7 +73,8 @@ const FACE_SCRIPTS: Dictionary = {
 }
 const CoreFace = preload("res://ui/faces/face_hexy.gd")
 ## (gd2) The sense card over the scene on 03 / 04 (scripts/integration/model/sense.gd).
-const SenseCard = preload("res://ui/sense_card.gd")
+## (gd6) loaded and made on the first card shown, never on the first frame (test_boot_weight)
+const SENSE_CARD_PATH: String = "res://ui/sense_card.gd"
 const Cube3D = preload("res://ui/cube3d.gd")
 
 ## interface.css .stage perspective.
@@ -192,9 +193,6 @@ func _init() -> void:
 	core_face.name = "Core"
 	core_face.visible = false
 	add_child(core_face)
-	sense_card = SenseCard.new()
-	sense_card.name = "SenseCard"
-	add_child(sense_card)
 	set_process(false)
 
 
@@ -271,14 +269,20 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 
 ## (gd2) The sense card as the model has it now: on 03 / 04 at rest, never in 08.
 func _show_card() -> void:
-	sense_card.position = Vector2.ZERO
-	sense_card.size = size
-	var tp: Dictionary = title_plan()
-	sense_card.set("top_min", Vector2(tp["at"]).y + float(tp["size"]) if not tp.is_empty() else 0.0)
 	var st: int = int(model.get("state"))
 	var v: Dictionary = {}
 	if (st == 3 or st == 4) and not bool(model.get("config_mode")) and model.has_method("sense_card_view"):
 		v = model.call("sense_card_view")
+	if sense_card == null:
+		if v.is_empty():
+			return
+		sense_card = (load(SENSE_CARD_PATH) as GDScript).new()
+		sense_card.name = "SenseCard"
+		add_child(sense_card)
+	sense_card.position = Vector2.ZERO
+	sense_card.size = size
+	var tp: Dictionary = title_plan()
+	sense_card.set("top_min", Vector2(tp["at"]).y + float(tp["size"]) if not tp.is_empty() else 0.0)
 	sense_card.call("show_card", v, u)
 
 
