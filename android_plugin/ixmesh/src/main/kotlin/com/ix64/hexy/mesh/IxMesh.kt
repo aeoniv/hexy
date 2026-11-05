@@ -28,7 +28,7 @@ import java.util.concurrent.ConcurrentHashMap
  * `./gradlew exportAllAars` copies this string into addons/ixmesh/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixmesh/8"
+const val PLUGIN_VERSION = "ixmesh/9"
 
 /**
  * Mesh backend for MeshPeer (scripts/logic/mesh/mesh_peer.gd) over Google
@@ -56,10 +56,11 @@ const val PLUGIN_VERSION = "ixmesh/8"
  *    a fact about the link's speed for the step that sends songs.
  *  - mesh_state(state, why): "on", "waiting", "off" or "absent", and why.
  *
- * ixmesh/8 (gd6, build 768): phone-to-phone media only, never WIFI_LAN ([Media],
- * [phoneOnly]); every disconnect restarts the radios and relinks the known Hexy
- * (the relink section, "mesh_relink_ms="); the medium of a link is logged
- * ("mesh_medium endpoint=X medium=..."). The seam to GDScript is unchanged.
+ * ixmesh/8 (gd6, build 768): every disconnect restarts the radios and relinks the
+ * known Hexy (the relink section, "mesh_relink_ms=").
+ * ixmesh/9 (gd6, build 770): the plain options of the original (ix64-hexy):
+ * setStrategy(P2P_CLUSTER) only (ixmesh/8's hidden medium lists were refused by
+ * Play services). The seam is unchanged.
  */
 class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	private val failedSignals = ConcurrentHashMap.newKeySet<String>()
@@ -159,157 +160,16 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 	}
 
 	/**
-	 * PHONE TO PHONE ONLY (ixmesh/8, build 768). Nearby upgraded the A22/Fold link to WIFI_LAN, a
-	 * link through the home router both phones had joined; when that channel broke, Nearby retried
-	 * WIFI_LAN three times (15 s) and dropped the Hexy. Hexy is a P2P mesh: the router is never a
-	 * medium. Allowed: BLE and Bluetooth to find and to link, Wi-Fi hotspot and Wi-Fi Direct (a
-	 * Wi-Fi radio between the two phones) to upgrade. Never: WIFI_LAN, Wi-Fi Aware, NFC, WebRTC.
-	 *
-	 * WHAT play-services-nearby 19.3.0 OFFERS. Its public builders have setStrategy, setLowPower,
-	 * setConnectionType (BALANCED / DISRUPTIVE / NON_DISRUPTIVE) and setDisruptiveUpgrade; no public
-	 * medium list (javap of the 19.3.0 classes.jar). The medium lists are there, unexported: each
-	 * builder holds its options object, and build() turns that object's medium arrays into the
-	 * enable flags the Nearby service reads (advertising, discovery, connection and upgrade lists),
-	 * in Nearby's own medium numbers (Media below, read from the switch in ConnectionOptions).
-	 * [phoneOnly] puts the allowed lists in before build() and reads build()'s own toString() after
-	 * it: options that do not say "enableWifiLan: false" are never handed to Nearby. If the lists
-	 * cannot be set (another library version, minified names), the options fall back to
-	 * setLowPower(true): BLE only, never upgraded, so WIFI_LAN cannot be chosen either way.
-	 * consumer-rules.pro keeps the names in a minified app.
+	 * THE OPTIONS (ixmesh/9, owner 2026-11-05: Hexy runs offline, the phones are tested with
+	 * Wi-Fi off): the plain options of the original (ix64-hexy), setStrategy(P2P_CLUSTER) only,
+	 * for advertising and discovery; a connection with Nearby's default options. ixmesh/8 set
+	 * Nearby's unexported medium lists, and Play services refused them on both phones (build 770).
 	 */
-	private object Media {
-		const val BLUETOOTH = 2
-		const val WIFI_HOTSPOT = 3
-		const val BLE = 4
-		const val WIFI_LAN = 5
-		const val WIFI_AWARE = 6
-		const val NFC = 7
-		const val WIFI_DIRECT = 8
-		const val WEB_RTC = 9
-		/** To find and to link: the two Bluetooth radios. */
-		val LINK = intArrayOf(BLE, BLUETOOTH)
-		/** To upgrade a link: a Wi-Fi radio between the two phones, never an access point. */
-		val UPGRADE = intArrayOf(WIFI_HOTSPOT, WIFI_DIRECT)
-		/** Never handed to Nearby. */
-		val NEVER = intArrayOf(WIFI_LAN, WIFI_AWARE, NFC, WEB_RTC)
-		fun name(m: Int): String = when (m) {
-			BLUETOOTH -> "BLUETOOTH"
-			WIFI_HOTSPOT -> "WIFI_HOTSPOT"
-			BLE -> "BLE"
-			WIFI_LAN -> "WIFI_LAN"
-			WIFI_AWARE -> "WIFI_AWARE"
-			NFC -> "NFC"
-			WIFI_DIRECT -> "WIFI_DIRECT"
-			WEB_RTC -> "WEB_RTC"
-			else -> "MEDIUM_$m"
-		}
-		val ALLOWED: String = (LINK + UPGRADE).joinToString(",") { name(it) }
-		val NEVER_NAMES: String = NEVER.joinToString(",") { name(it) }
-	}
+	private fun advertisingOptions(): AdvertisingOptions = AdvertisingOptions.Builder().setStrategy(strategy).build()
 
-	/** The options object a builder holds, found by its type (whatever the field is called). */
-	private fun innerOf(builder: Any, type: Class<*>): Any? {
-		for (f in builder.javaClass.declaredFields) {
-			if (f.type == type) {
-				f.isAccessible = true
-				return f.get(builder)
-			}
-		}
-		return null
-	}
+	private fun discoveryOptions(): DiscoveryOptions = DiscoveryOptions.Builder().setStrategy(strategy).build()
 
-	/** One unexported field of a 19.3.0 options object. */
-	private fun poke(target: Any, field: String, value: Any) {
-		val f = target.javaClass.getDeclaredField(field)
-		f.isAccessible = true
-		f.set(target, value)
-	}
-
-	/**
-	 * THE CHECK: options Nearby may have. Their own toString() names every medium flag; it must say
-	 * WIFI_LAN off, and Wi-Fi Aware and NFC off where it names them. Any other answer is a no.
-	 */
-	private fun routerFree(options: Any): Boolean {
-		val text = options.toString()
-		if (!text.contains("enableWifiLan: false")) return false
-		if (text.contains("enableWifiAware: true") || text.contains("enableNfc: true")) return false
-		return true
-	}
-
-	/**
-	 * PHONE MEDIA ONLY, for one of the three options: [builder] is the public builder with its
-	 * public setters already called, [lists] the unexported medium arrays to set on the options it
-	 * holds (field name to medium list, 19.3.0 names). Answers the options when [routerFree] holds,
-	 * else [lowPower] (BLE only, no upgrade), poked and checked the same way; null when neither
-	 * holds: Nearby is then not asked at all.
-	 */
-	private fun <B : Any, O : Any> phoneOnly(
-		what: String, builder: B, type: Class<O>, lists: Map<String, IntArray>, lanFlag: String,
-		build: (B) -> O, lowPower: () -> O
-	): O? {
-		try {
-			val inner = innerOf(builder, type)
-			if (inner != null) {
-				for ((field, media) in lists) poke(inner, field, media)
-				val options = build(builder)
-				if (routerFree(options)) {
-					Log.i(TAG, "mesh_media $what allowed=${Media.ALLOWED} never=${Media.NEVER_NAMES}")
-					return options
-				}
-				Log.w(TAG, "mesh_media $what: the medium lists did not take ($options); low power")
-			} else {
-				Log.w(TAG, "mesh_media $what: no options object in the builder; low power")
-			}
-		} catch (t: Throwable) {
-			Log.w(TAG, "mesh_media $what: the medium lists cannot be set; low power", t)
-		}
-		val fallback = lowPower()
-		try {
-			poke(fallback, lanFlag, false)
-		} catch (t: Throwable) {
-			Log.w(TAG, "mesh_media $what: the WIFI_LAN flag cannot be set on the low power options", t)
-		}
-		val text = fallback.toString()
-		if (routerFree(fallback) || text.contains("lowPower: true")) {
-			Log.i(TAG, "mesh_media $what allowed=BLE (low power, no upgrade) never=${Media.NEVER_NAMES}")
-			return fallback
-		}
-		Log.e(TAG, "mesh_media $what: no options without WIFI_LAN; Nearby is not asked")
-		return null
-	}
-
-	/** Advertising: found over BLE and Bluetooth; a link it accepts upgrades only to hotspot or Wi-Fi Direct. */
-	private fun advertisingOptions(): AdvertisingOptions? = phoneOnly(
-		"advertising",
-		AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(false)
-			.setConnectionType(ConnectionType.DISRUPTIVE).setDisruptiveUpgrade(true),
-		AdvertisingOptions::class.java,
-		mapOf("zzx" to Media.LINK, "zzy" to Media.UPGRADE), "zzi",
-		{ it.build() },
-		{ AdvertisingOptions.Builder().setStrategy(strategy).setLowPower(true).build() }
-	)
-
-	/** Discovery: BLE and Bluetooth only. */
-	private fun discoveryOptions(): DiscoveryOptions? = phoneOnly(
-		"discovery",
-		DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(false),
-		DiscoveryOptions::class.java,
-		mapOf("zzo" to Media.LINK), "zzg",
-		{ it.build() },
-		{ DiscoveryOptions.Builder().setStrategy(strategy).setLowPower(true).build() }
-	)
-
-	/** A connection this phone asks for: linked over BLE or Bluetooth, upgraded only to hotspot or Wi-Fi Direct. */
-	private fun connectionOptions(): ConnectionOptions? = phoneOnly(
-		"connection",
-		ConnectionOptions.Builder().setLowPower(false)
-			.setConnectionType(ConnectionType.DISRUPTIVE).setDisruptiveUpgrade(true),
-		ConnectionOptions::class.java,
-		mapOf("zzp" to Media.LINK, "zzo" to Media.UPGRADE), "zzd",
-		{ it.build() },
-		{ ConnectionOptions.Builder().setLowPower(true).build() }
-	)
-
+	private fun connectionOptions(): ConnectionOptions = ConnectionOptions.Builder().build()
 
 	override fun getPluginName() = "IxMesh"
 
@@ -488,21 +348,14 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		beginRadios(generation, restart = false)
 	}
 
-	/**
-	 * Advertising and discovery, each with its phone-only options (the WIFI_LAN check is in
-	 * [phoneOnly]: options that fail it are never handed to Nearby, and that half says why).
-	 */
+	/** Advertising and discovery, with the options [advertisingOptions] and [discoveryOptions] give now. */
 	private fun beginRadios(generation: Int, restart: Boolean) {
 		discoverySinceMs = android.os.SystemClock.elapsedRealtime()
 		foundAtMs.clear()
 		foundNames.clear()
 		val adv = advertisingOptions()
 		val disc = discoveryOptions()
-		if (adv == null || disc == null) {
-			failed(generation, if (adv == null) "advertising" else "discovery",
-				IllegalStateException("no options without WIFI_LAN"), restart)
-			return
-		}
+		Log.i(TAG, "mesh_media plain")
 		client?.startAdvertising(myName, serviceId, connectionCallback, adv)
 			?.addOnSuccessListener { started(generation, advertising = true) }
 			?.addOnFailureListener { failed(generation, "advertising", it, restart) }
@@ -1012,10 +865,10 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 		}
 	}
 
-	/** Ask Nearby for a connection to [endpointId] with the phone-only connection options. */
+	/** Ask Nearby for a connection to [endpointId]. */
 	private fun ask(endpointId: String, name: String, why: String) {
 		val c = client ?: return
-		val options = connectionOptions() ?: return
+		val options = connectionOptions()
 		asking.add(endpointId)
 		Log.i(TAG, "mesh_ask endpoint=$endpointId name=$name why=$why")
 		c.requestConnection(myName, endpointId, connectionCallback, options)
@@ -1026,15 +879,6 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 				Log.w(TAG, "requestConnection failed endpoint=$endpointId", it)
 				if (lostAtMs.containsKey(name)) armRelinkWatch()
 			}
-	}
-
-	/** The medium a link rides, as far as 19.3.0 says it (see [onBandwidthChanged]). */
-	private fun logMedium(endpointId: String, quality: String) {
-		val medium = when (quality) {
-			"HIGH", "MEDIUM" -> "WIFI_HOTSPOT_OR_WIFI_DIRECT"
-			else -> "BLUETOOTH_OR_BLE"
-		}
-		Log.i(TAG, "mesh_medium endpoint=$endpointId medium=$medium quality=$quality allowed=${Media.ALLOWED}")
 	}
 
 	private val discoveryCallback = object : EndpointDiscoveryCallback() {
@@ -1094,8 +938,6 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 					Log.i(TAG, "mesh_relink_ms=${now() - lost} endpoint=$endpointId name=$name")
 					if (lostAtMs.isEmpty()) restartGapMs = RELINK_RESTART_MS
 				}
-				// Every link starts on Bluetooth or BLE (the only media to find and link).
-				logMedium(endpointId, "UNKNOWN")
 				safeEmit("peer_found", endpointId, name)
 				// A baseline with a timestamp on it: whatever the link is at the
 				// moment it comes up, before any bulk traffic asks it to be more.
@@ -1109,15 +951,11 @@ class IxMesh(godot: Godot) : GodotPlugin(godot) {
 
 		/**
 		 * The one link fact Nearby offers: its speed class, passed on as that
-		 * and never read as a distance (D2). (ixmesh/8) 19.3.0 takes the medium in and does not
-		 * pass it on (BandwidthInfo keeps the quality only), so the medium is logged as what the
-		 * quality means with WIFI_LAN excluded: LOW on Bluetooth or BLE, MEDIUM and HIGH on the
-		 * Wi-Fi radio between the phones (hotspot or Wi-Fi Direct).
+		 * and never read as a distance (D2).
 		 */
 		override fun onBandwidthChanged(endpointId: String, info: BandwidthInfo) {
 			Log.i(TAG, "bandwidth $endpointId quality=${info.quality} " +
 				"(${qualityName(info.quality)})")
-			logMedium(endpointId, qualityName(info.quality))
 			emitBandwidth(endpointId, qualityName(info.quality))
 		}
 

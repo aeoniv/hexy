@@ -36,8 +36,8 @@ func _initialize() -> void:
 		"keeping cancels an armed teardown; a release while away arms the grace")
 	check(kt.contains("PAUSE_GRACE_MS = 60_000L"), "the grace is unchanged when the service does not run")
 	var version: String = FileAccess.get_file_as_string("res://addons/ixmesh/bin/VERSION").strip_edges()
-	check(kt.contains("const val PLUGIN_VERSION = \"ixmesh/8\"") and version == "ixmesh/8" and MeshPeer.REQUIRES == "ixmesh/8",
-		"ixmesh/8 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
+	check(kt.contains("const val PLUGIN_VERSION = \"ixmesh/9\"") and version == "ixmesh/9" and MeshPeer.REQUIRES == "ixmesh/9",
+		"ixmesh/9 in the Kotlin, the add-on stamp and MeshPeer (%s)" % version)
 	check(not kt.contains("com.ix64.hexy.mnn") and not kt.contains("HexyKeepService"), "the mesh plugin names no class of ixmnn")
 	var d := DirAccess.open(MNN_DIR)
 	var mnn_names_mesh: bool = false

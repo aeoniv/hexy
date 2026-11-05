@@ -6,8 +6,6 @@ plugins {
 
 android {
 	namespace = "com.ix64.hexy.mesh"
-	// (ixmesh/8) keeps the Nearby option fields the phone-only medium lists are set on
-	defaultConfig { consumerProguardFiles("consumer-rules.pro") }
 }
 
 dependencies {
