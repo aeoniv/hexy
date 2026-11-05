@@ -551,15 +551,8 @@ func _test_face_drops() -> void:
 			"04 Do it now reached through the card: the draft starts (explicit), one try armed")
 		# (build 761) every row starts picked: the name and the THEN are set before the tries,
 		# and the third try saves the skill with them
-		check(_card_hit(s, "rule_name"), "04 the WHEN name reached through the card")
-		s.call("refresh", 262)
-		# (gd5, build 690) no "Name this change" bubble: the pill only focuses the entry
-		check(_stream_kind(s, "name").is_empty() and not m.chat_view(262).bubbles.any(func(b): return String(b.get("text", "")).contains("Name this change")),
-			"04 no naming bubble: the WHEN pill only focuses the chat's entry")
-		var prompts: int = fb.calls.filter(func(c): return c[0] == "prompt").size()
-		s.gesture("send", "My skill")
-		check(String(m.sense_card_view().when) == "My skill" and fb.calls.filter(func(c): return c[0] == "prompt").size() == prompts,
-			"04 the line typed is the rule's name, not sent to Hexy")
+		# (build 763) no name on the card: the skill takes Hexy's word for the sense
+		check(not _card_hit(s, "rule_name"), "04 no name handle on the card")
 		check(_card_hit(s, "rule_then", {"key": "rhythm"}) and String(m.sense_card_view().then) == "rhythm", "04 a THEN picked through the card: rhythm")
 		m.defer_save = true
 		for k in range(3):
@@ -568,13 +561,13 @@ func _test_face_drops() -> void:
 			fb.end_try(true, 0.1, 9.0, "m/s2")
 			_feed(m, fb, 300 + k * 20)
 		s.call("refresh", 360)
-		check(m.saving == "My skill", "04 three tries in: the save reaches the existing worker seam (%s)" % m.saving)
+		check(m.saving == "wave 2", "04 three tries in: the save reaches the existing worker seam (%s)" % m.saving)
 		for attempt in range(100):
 			if m.saving == "" or m.poll_save(500):
 				break
 			await process_frame
 		s.call("refresh", 500)
-		check(fb.calls.any(func(c): return c == ["skill_bind", {"name": "My skill", "then": "rhythm"}]), "04 saved: the rule is bound (My skill → rhythm)")
+		check(fb.calls.any(func(c): return c == ["skill_bind", {"name": "wave 2", "then": "rhythm"}]), "04 saved: the rule is bound (wave 2 → rhythm)")
 		check(_stream_kind(s, "name").is_empty(), "04 saved name drop leaves")
 		var tk: Dictionary = fb.tick_fields(0.7)
 		tk["X"] = 9  # (sh1) 06's pieces stand one changing line from my figure

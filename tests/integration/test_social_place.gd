@@ -154,8 +154,9 @@ func run_case() -> void:
 				return (it.rect as Rect2).position.y
 		return -1.0
 	check(does.has("social_who:any") and does.has("social_who:peer") and not does.has("social_where:") and not words.has("save here"), "the loc card: WHO chips, no save-here button %s" % str(does))
-	check(words.has("here · 50 m") and float(y_of.call("WHERE")) >= 0.0 and float(y_of.call("WHERE")) < float(y_of.call("WHO")) and float(y_of.call("WHO")) < float(y_of.call("THEN")),
-		"rows top to bottom: WHERE 'here · 50 m', WHO, THEN (%s)" % str([y_of.call("WHERE"), y_of.call("WHO"), y_of.call("THEN")]))
+	# (build 763, the owner's layout) 1 When I am here · 50 m / 2 with any Hexy / 3 Hexy <act>
+	check(words.has("am here · 50 m") and float(y_of.call("When I")) >= 0.0 and float(y_of.call("When I")) < float(y_of.call("2")) and float(y_of.call("2")) < float(y_of.call("Hexy")),
+		"steps top to bottom: 1 When I am here · 50 m, 2 with whom, 3 Hexy (%s)" % str([y_of.call("When I"), y_of.call("2"), y_of.call("Hexy")]))
 	ProofScript.tail.clear()
 	var shot_hit: Array = card.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rule_then" and String(h.action.get("key", "")) == "shot")
 	ma.face_tap(card.hit_at((shot_hit[0].rect as Rect2).get_center()), clock.ticks_ms())

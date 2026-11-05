@@ -149,12 +149,12 @@ func _test_card(ring: Object, m: Object) -> void:
 	# (build 761) THEN starts picked (hi); (gd6, owner GO 2026-10-29) the card's THEN is a
 	# shared act only: quiet is not offered and changes nothing; song is picked before the
 	# last tries, and the third try saves with it
-	check(String(m.sense_card_view().then) == "hi" and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy says hi.",
+	check(String(m.sense_card_view().then) == "hi" and String(m.sense_card_view().line) == "When I cover the top, Hexy says hi.",
 		"THEN starts picked: hi, and the line says the skill (%s)" % String(m.sense_card_view().line))
 	m.face_tap({"do": "rule_then", "key": "quiet"}, _t)
 	check(String(m.sense_card_view().then) == "hi" and _rec("cover").is_empty(), "THEN quiet: not a choice, nothing saved")
 	m.face_tap({"do": "rule_then", "key": "song"}, _t)
-	check(_rec("cover").is_empty() and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy plays a song.", "THEN song picked: nothing saved before the tries are in")
+	check(_rec("cover").is_empty() and String(m.sense_card_view().line) == "When I cover the top, Hexy plays a song.", "THEN song picked: nothing saved before the tries are in")
 	check(String(m.sense_card_view().when) == "cover", "WHEN: Hexy's name for a held light: cover (%s)" % String(m.sense_card_view().when))
 	for k in range(2):
 		m.face_tap({"do": "rule_try"}, _t)
@@ -191,10 +191,35 @@ func _test_card(ring: Object, m: Object) -> void:
 	var watch: Array = _proof("watch light,near ")
 	check(not watch.is_empty() and String(watch[0]).contains(" near_cm=5.0 "), "the watch line carries the raw proximity: near_cm=5.0 %s" % str(watch))
 	_test_alone(ring, m)
+	# (build 763: the owner had cover, cover 3 and cover 4, all cover -> hi) duplicates merge:
+	# same sense, condition and THEN are one skill, the best known kept, the counts summed
+	var base: Dictionary = _rec("cover")
+	var store: Object = ring.actions.skill_store
+	var t0: Dictionary = ActionsScript.trigger_of(base)
+	for k in [3, 4]:
+		var dup: Dictionary = base.duplicate(true)
+		dup["id"] = "dup-%d" % k
+		dup["name"] = "cover %d" % k
+		dup["trigger"] = {"then": String(t0.then), "seen": k, "yes": 1, "no": 0, "on": true}
+		store.add(dup)
+	var other: Dictionary = base.duplicate(true)
+	other["id"] = "dup-hi"
+	other["name"] = "cover hi"
+	other["trigger"] = {"then": "hi", "seen": 1, "yes": 0, "no": 0, "on": true}
+	store.add(other)
+	ProofScript.tail.clear()
+	var merged: int = ring.actions.merge_duplicates()
+	var covers: Array = store.records.filter(func(r): return ActionsScript.input_of(r) == "light" and String(ActionsScript.trigger_of(r).then) == String(t0.then))
+	var kept: Dictionary = covers[0] if covers.size() == 1 else {}
+	check(merged == 2 and covers.size() == 1 and int(ActionsScript.trigger_of(kept).seen) == int(t0.seen) + 7 and int(ActionsScript.trigger_of(kept).yes) == int(t0.yes) + 2,
+		"duplicates merge: one cover -> %s kept, seen and yes summed (%d merged, %s)" % [String(t0.then), merged, str(ActionsScript.trigger_of(kept))])
+	check(not _rec("cover hi").is_empty() and _proof("skill_merge").size() == 2, "a skill with another THEN is its own; 'skill_merge' said per merge %s" % str(_proof("skill_merge")))
+	ring.actions.skill_store.remove("dup-hi")
+	var kept_name: String = String(kept.get("name", "cover"))
 	# forget
 	m.face_tap({"do": "sense", "sense": "light"}, _t)
-	m.face_tap({"do": "rule_forget", "name": "cover"}, _t)
-	check(_rec("cover").is_empty() and _proof("rule_forget cover").size() == 1 and ring.actions._watch_targets().is_empty(), "forget: gone from the store, not watched")
+	m.face_tap({"do": "rule_forget", "name": kept_name}, _t)
+	check(_rec(kept_name).is_empty() and _proof("rule_forget " + kept_name).size() == 1 and ring.actions._watch_targets().is_empty(), "forget: gone from the store, not watched")
 
 
 func _ask_chip(m: Object, label: String) -> String:

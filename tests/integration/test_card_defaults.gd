@@ -7,7 +7,7 @@ extends SceneTree
 ##   default   THEN is picked on open for every sense (never ""); a tap changes it and a
 ##             second tap on the same chip keeps it (no unpicked state)
 ##   line      the whole skill in words from the picks now, live with each pick:
-##             "When you cover the top of the phone, Hexy says hi."
+##             "When I cover the top, Hexy says hi."
 ##   save      three tries and no THEN tapped: the default saves (never "triggers nothing")
 ##   no change (practice.gd) a try whose numbers did not move is refused: no_change, its
 ##             dot empty, the card says "no change seen, try again"
@@ -17,6 +17,7 @@ const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const Practice = preload("res://scripts/logic/brain/practice.gd")
 const Trigger = preload("res://scripts/integration/model/trigger.gd")
+const SenseCard = preload("res://ui/sense_card.gd")
 
 var failed: bool = false
 
@@ -57,9 +58,9 @@ func _initialize() -> void:
 	# the light card: the line, and live with a pick
 	Sense.open(m, "light", 200)
 	var v2: Dictionary = Sense.view(m)
-	check(String(v2.line) == "When you cover the top of the phone, Hexy says hi.", "light: '%s'" % String(v2.line))
+	check(String(v2.line) == "When I cover the top, Hexy says hi.", "light: '%s'" % String(v2.line))
 	Sense.pick_then(m, "song", 201)
-	check(String(Sense.view(m).line) == "When you cover the top of the phone, Hexy plays a song.", "a pick changes the line at once: '%s'" % String(Sense.view(m).line))
+	check(String(Sense.view(m).line) == "When I cover the top, Hexy plays a song.", "a pick changes the line at once: '%s'" % String(Sense.view(m).line))
 	Sense.pick_then(m, "song", 202)
 	check(String(Sense.view(m).then) == "song", "a second tap on the picked THEN keeps it (no unpicked state)")
 	# three tries in and no THEN ever tapped: the default saves, never "triggers nothing"
@@ -83,4 +84,40 @@ func _initialize() -> void:
 	check(not tries.is_empty() and String(tries[0].why) == "no change seen" and not (v3.dots as Array).has(true),
 		"a no-change try: 'no change seen' on its row, its dot empty %s %s" % [str(tries), str(v3.get("dots"))])
 	check(String((v3.rule as Dictionary).get("last_why", "")) == "no change seen, try again", "the card's line under the skill says it too")
+	# (build 763, the owner's layout) three numbered steps in plain words; only the frame
+	# and Do it now are boxed; no WHEN / THEN / TRIES labels, no skill names
+	Sense.close(m, 510)
+	Sense.open(m, "motion", 511)
+	var vm: Dictionary = Sense.view(m)
+	var card = SenseCard.new()
+	root.add_child(card)
+	card.size = Vector2(400, 890)
+	card.show_card(vm, 1.0)
+	var words: Array = card.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
+	var boxes: Array = card.items.filter(func(it): return it.type == "rect")
+	check(vm.steps == ["1", "2", "3"] and words.has("When I") and words.has("move the phone") and words.has("Hexy") and words.has("says hi") and words.has("Show me 3 times"),
+		"motion: 1 When I move the phone / 2 Hexy says hi / 3 Show me 3 times %s" % str(words))
+	check(not words.any(func(w): return w in ["WHEN", "THEN", "TRIES"] or String(w).begins_with("TRIES") or String(w).begins_with("RULES") or String(w).begins_with("wave")),
+		"no labels, no paging, no skill name %s" % str(words))
+	check(boxes.size() == 2 and words.has("Do it now"), "only the card's frame and Do it now are boxed (%d boxes)" % boxes.size())
+	check(words.has("When I move the phone, Hexy says hi.") and words.has("does nothing yet."),
+		"the sentence, and one line per saved skill (the fake's wave: nothing yet) %s" % str(words))
+	check(card._told == "motion steps=1,2,3 then=hi phase=ready" and card._line_told == "When I move the phone, Hexy says hi.",
+		"'hexy drawn: card motion steps=1,2,3 then=hi ...' and its card_line (%s)" % card._told)
+	card.queue_free()
+	# (build 763) the title follows the cell tapped: near opens the light card titled NEAR
+	Sense.close(m, 520)
+	Sense.open(m, "near", 521)
+	var vn: Dictionary = Sense.view(m)
+	check(String(vn.title) == "NEAR" and String(vn.input) == "light" and String(vn.cell) == "near", "near tapped: titled NEAR, the light card's skill (%s / %s)" % [String(vn.title), String(vn.input)])
+	Sense.close(m, 522)
+	Sense.open(m, "light", 523)
+	check(String(Sense.view(m).title) == "LIGHT", "light tapped: titled LIGHT")
+	# (build 763) the names Hexy made are never shown with their number
+	check(Sense.shown_name("light", "cover 4") == "cover" and Sense.shown_name("light", "cover") == "cover" and Sense.shown_name("light", "my cover") == "my cover"
+		and Sense.shown_name("motion", "wave 2") == "wave", "auto names shown as their word: cover 4 -> cover; a typed name kept")
+	# (build 763: n=1 before=64 after=265 ok=true, n=2 before=265 after=5 refused) the cover's direction
+	check(Practice.real_change("light", 265.0, 5.0), "265 -> 5 lx: a cover, counts")
+	check(not Practice.real_change("light", 64.0, 265.0), "64 -> 265 lx: an uncover, refused for cover")
+	check(not Practice.real_change("light", 1533.0, 1539.0), "1533 -> 1539 lx: refused")
 	quit(1 if failed else 0)

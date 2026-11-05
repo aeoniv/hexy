@@ -48,8 +48,9 @@ const DEFAULT_THEN: Dictionary = {"light": Trigger.HI, "motion": Trigger.HI, "mi
 	"tilt": Trigger.HI, "baro": Trigger.HI, "body": Spine.DOOR_SHOT, "steps": Spine.DOOR_RHYTHM,
 	"peer": Trigger.HI, "loc": Trigger.HI, "clock": Spine.DOOR_SONG}
 ## WHEN in plain words: what Hexy watches for on each card ("When you <words>, ...").
-const WHEN_WORDS: Dictionary = {"light": "cover the top of the phone", "motion": "move the phone",
-	"mic": "make the sound", "tilt": "tilt the phone and hold it", "baro": "go up or down a floor",
+## (build 763, the owner's layout) "1 When I <words>": first person, short.
+const WHEN_WORDS: Dictionary = {"light": "cover the top", "motion": "move the phone",
+	"mic": "make the sound", "tilt": "tilt and hold", "baro": "go up or down a floor",
 	"body": "hold the pose"}
 ## THEN in plain words ("..., Hexy <words>.").
 const THEN_WORDS: Dictionary = {Spine.DOOR_RHYTHM: "starts a rhythm", Spine.DOOR_SHOT: "takes a group shot",
@@ -62,6 +63,32 @@ const WHY_WORDS: Dictionary = {"no_change": "no change seen, try again", "no cha
 static func then_of(m: Object, input: String) -> String:
 	var t: String = String(card(m).get("then", ""))
 	return t if Trigger.ORDER.has(t) else String(DEFAULT_THEN.get(input, Trigger.HI))
+
+
+## (build 763) The card's numbered steps: 1 the condition, 2 Hexy's act (social: with
+## whom, then the act), 3 show me 3 times; a card that cannot learn: its why.
+static func steps_of(input: String) -> Array:
+	if SOCIAL_INPUTS.has(input):
+		return ["1", "2", "3"]
+	if not learns(input):
+		return ["why"]
+	return ["1", "2", "3"]
+
+
+## The saved skills of the card's sense, one per distinct condition and act: [{line, name,
+## on, can, coach, habit}] (the name is the handle's, never shown).
+static func saved_of(rows: Array, input: String) -> Array:
+	var out: Array = []
+	var seen: Dictionary = {}
+	for r in rows:
+		var key: String = "%s|%s" % [String(r.get("kind", "")), String(r.get("then", ""))]
+		if seen.has(key):
+			continue
+		seen[key] = true
+		var shared: bool = Trigger.ORDER.has(String(r.then))
+		out.append({"line": skill_line(input, String(r.then)), "name": String(r.name), "on": bool(r.get("on", true)) and shared,
+			"can": String(r.get("watch", "")) == "" and shared, "coach": String(r.get("coach", "")), "habit": bool(r.get("habit", false))})
+	return out
 
 
 ## The card's rows, top to bottom (the log's rows=): when, then, the sense's own rows, tries.
@@ -78,19 +105,47 @@ static func card_rows(input: String) -> Array:
 static func card_line(m: Object, input: String) -> String:
 	var does: String = String(THEN_WORDS.get(then_of(m, input), then_of(m, input)))
 	if SOCIAL_INPUTS.has(input):
-		var d: Dictionary = social_draft(m)
-		var who: Dictionary = d.get("who", {}) if d.get("who") is Dictionary and not (d.get("who", {}) as Dictionary).is_empty() else ANY_WHO
-		var who_s: String = who_words(who)
-		var sv: Dictionary = social_view(m, input)
-		match input:
-			"loc":
-				return "When %s is near you %s, Hexy %s." % [who_s, String(sv.reading), does]
-			"clock":
-				return "When %s is near at %s, Hexy %s." % [who_s, String(sv.reading), does]
-		return "When %s comes near, Hexy %s." % [who_s, does]
+		return "When I %s %s, Hexy %s." % [social_when_words(m, input), social_who_words(m, input), does]
 	if not learns(input):
 		return String(CANNOT.get(input, "this sense cannot learn yet")).left(1).to_upper() + String(CANNOT.get(input, "this sense cannot learn yet")).substr(1) + "."
-	return "When you %s, Hexy %s." % [String(WHEN_WORDS.get(input, HINT.get(input, "show the change"))), does]
+	return "When I %s, Hexy %s." % [condition_of(input), does]
+
+
+## The condition in words: "cover the top".
+static func condition_of(input: String) -> String:
+	return String(WHEN_WORDS.get(input, HINT.get(input, "show the change")))
+
+
+## A saved skill's sentence: "When I cover the top, Hexy says hi."
+static func skill_line(input: String, then: String) -> String:
+	if not Trigger.ORDER.has(then):
+		return "When I %s, Hexy does nothing yet." % condition_of(input)
+	return "When I %s, Hexy %s." % [condition_of(input), String(THEN_WORDS.get(then, then))]
+
+
+## A social card's step 1: "am here", "am out at 10:04", "meet".
+static func social_when_words(m: Object, input: String, long: bool = false) -> String:
+	if long and input in ["loc", "clock"]:
+		# the step's words carry the circle or the window: "am here · 50 m", "am at 10:04 ±15 min"
+		var reading: String = String(social_view(m, input).get("reading", ""))
+		return ("am " + reading) if input == "loc" else ("am at " + reading)
+	match input:
+		"loc":
+			return "am here"
+		"clock":
+			var lt: Dictionary = Clock.the().local_time()
+			return "am at %02d:%02d" % [int(lt.hour), int(lt.minute)]
+	return "meet"
+
+
+## A social card's step 2: "with any Hexy", "with Ana".
+static func social_who_words(m: Object, input: String = "") -> String:
+	var d: Dictionary = social_draft(m)
+	var who: Dictionary = d.get("who", {}) if d.get("who") is Dictionary and not (d.get("who", {}) as Dictionary).is_empty() else ANY_WHO
+	var w: String = who_words(who)
+	if w == "":
+		w = "any Hexy"
+	return w if input == "peer" else "with " + w
 
 
 ## Why a cell with no skill reader cannot learn.
@@ -136,10 +191,11 @@ const CARD_OF: Dictionary = {"near": "light", "steps": "motion"}
 ## Opens `input`'s card on the face shown. (gd5) Nothing starts by itself: the person
 ## presses Do it now.
 static func open(m: Object, input: String, now_ms: int) -> void:
+	var cell: String = input  # (build 763) the card is titled after the cell tapped
 	input = String(CARD_OF.get(input, input))
 	if not Comb.INPUTS.has(input):
 		return
-	m.set_meta("sense_card", {"face": int(m.state), "input": input, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
+	m.set_meta("sense_card", {"face": int(m.state), "input": input, "cell": cell, "section": "new" if int(m.state) == 4 else "teach", "pick": 0,
 		"when": "", "then": ""})
 	# (build 750: the clock card's skill carried the loc card's place) a card's draft is its own
 	m.set_meta("social_draft", {})
@@ -307,6 +363,16 @@ const START_FRESH_MS: int = 2000
 ## ("cover" for a held light, "wave" for a movement), the first not taken.
 const WHEN: Dictionary = {"light": ["cover", "flash"], "motion": ["wave", "wave"], "mic": ["clap", "clap"], "tilt": ["tilt", "tip"],
 	"baro": ["floor", "stairs"], "loc": ["arrive", "pass"], "peer": ["meet", "pass by"], "body": ["pose", "move"]}
+## (build 763: the owner saw "cover 4") A name Hexy made ("cover", "cover 3") is shown as
+## its condition word alone; a name the person typed is shown as typed.
+static func shown_name(input: String, name: String) -> String:
+	for base in WHEN.get(input, [input, input]):
+		var b: String = String(base)
+		if name == b or (name.begins_with(b + " ") and name.substr(b.length() + 1).is_valid_int()):
+			return b
+	return name
+
+
 static func when_name(m: Object, input: String) -> String:
 	var typed: String = String(card(m).get("when", "")).strip_edges()
 	if typed != "":
@@ -1016,7 +1082,7 @@ static func view(m: Object) -> Dictionary:
 	for r in rows:
 		var shared: bool = String(r.then) == "" or Trigger.ORDER.has(String(r.then))
 		var no_who: bool = String(r.then) != "" and shared
-		rules.append({"name": String(r.name), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "" and shared,
+		rules.append({"name": String(r.name), "label": shown_name(input, String(r.name)), "then": String(r.then), "then_words": String(r.then_words), "on": bool(r.get("on", true)) and String(r.then) != "" and shared,
 			"can": String(r.watch) == "" and shared, "why": String(r.watch) if String(r.watch) != "" else (Trigger.NEEDS_SHARED if not shared else (Trigger.NEEDS_WHO if no_who else "")), "kind": String(r.kind), "held": bool(r.held),
 			"seen": int(r.seen), "confirmed": int(r.confirmed), "from": String(r.from), "coach": String(r.coach), "habit": bool(r.habit)})
 	# the rules on first (the ones that do something now), then the others
@@ -1024,15 +1090,29 @@ static func view(m: Object) -> Dictionary:
 	# (gd6 B) Teach coaches each rule into a habit: one line under each rule, "day k/3" or
 	# "habit" (the rule's own streak); the old single streak (line 1's habit) is gone
 	var streak: String = "coach" if int(m.state) == 3 else ""
-	return {"face": int(c.get("face", 0)), "input": input, "title": input.to_upper(), "status": st,
+	# (build 763: near tapped, the card said LIGHT) titled after the cell tapped, its reading
+	# first; the card's own sense's reading second
+	var cell: String = String(c.get("cell", input))
+	var v_main: String = value_text(m, input)
+	var v_two: String = ("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else ""
+	if cell != input and cell_value(m, cell) != "":
+		v_main = cell_value(m, cell)
+		v_two = value_text(m, input)
+	if input == "light" and m.tick.get("near_silent") == true:
+		v_two = "cover is read from light here"
+	return {"face": int(c.get("face", 0)), "input": input, "cell": cell, "title": cell.to_upper(), "status": st,
 		# (gd6, build 759) near silent on this phone: one plain line, the light is the cover
-		"value": value_text(m, input), "value2": "cover is read from light here" if input == "light" and m.tick.get("near_silent") == true else (("near " + cell_value(m, "near")) if input == "light" and cell_value(m, "near") != "" else ""),
+		"value": v_main, "value2": v_two,
 		"trace": trace(m, input), "focus": String(c.get("section", "new")),
-		"when": name, "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
+		"when": shown_name(input, name), "naming": naming(m), "needed": needed, "dots": dots, "accepted": ok_n,
 		"show": show_view(m, input, st, d, ok_n, needed), "tries": tries,
 		"actions": actions, "then": then,
 		"rule": _rule_view(m, input, name, then, ok_n, needed, then_raw, tries),
 		"rows": card_rows(input), "line": card_line(m, input),
+		# (build 763, the owner's layout) the numbered steps, their words, the saved skills
+		"steps": steps_of(input), "condition": condition_of(input) if not SOCIAL_INPUTS.has(input) else social_when_words(m, input, true),
+		"who": social_who_words(m, input) if SOCIAL_INPUTS.has(input) else "", "does": String(THEN_WORDS.get(then, then)),
+		"saved": saved_of(rows, input),
 		"rules": rules, "page": int(c.get("page", 0)), "skills": rows,
 		"social": social_view(m, input) if SOCIAL_INPUTS.has(input) else null,
 		# (gd5) the next step after the tries: THEN, marked on the card

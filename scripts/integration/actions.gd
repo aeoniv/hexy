@@ -327,6 +327,7 @@ func _init(p_ring: Object) -> void:
 	skill_store = SkillStoreScript.new(skills_path)
 	skill_store.load_records()
 	practice_log = PracticeLogScript.new(practice_path)
+	merge_duplicates(true)
 	for rec in skill_store.records:
 		var r: Dictionary = practice.skills.restore((rec as Dictionary).get("columns", []) as Array, int((rec as Dictionary).get("channels", 0)))
 		_skill_why[String((rec as Dictionary).id)] = "" if bool(r.ok) else String(r.reason)
@@ -1124,6 +1125,7 @@ func _skill_bind(args: Dictionary) -> Dictionary:
 		return {"ok": false, "reason": "the trigger could not be written"}
 	_rows_dirty = true
 	ProofScript.raw("skill_bind %s %s action=%s" % [input_of(rec), String(rec.name), then if then != "" else "none"])
+	merge_duplicates()
 	return {"ok": true, "reason": ("%s → %s" % [String(rec.name), then]) if then != "" else "%s triggers nothing" % String(rec.name), "then": then}
 
 
@@ -1159,6 +1161,62 @@ func _skill_toggle(args: Dictionary) -> Dictionary:
 
 ## (gd5) skill_forget {name}: the skill and its rule gone from the store and the brain.
 ## "hexy proof: rule_forget <name>".
+## (build 763: the owner had cover, cover 3 and cover 4, all cover -> hi) ONE SKILL PER
+## SENSE, CONDITION AND THEN: records of the same input, the same kind (state or
+## gesture) and the same THEN are one skill. The one kept is the best known (most
+## yeses, then most seen, then the newest); the others' seen / yes / no are added to it
+## and they are removed. Run on load and after every bind (a "teach again" saves the
+## tries as a new record, which merges here). -> the number of records merged away.
+## "hexy proof: skill_merge <kept> <- <gone> then=<x> seen=<n> yes=<n>".
+func merge_duplicates(loading: bool = false) -> int:
+	var groups: Dictionary = {}
+	for rec in skill_store.records:
+		var r: Dictionary = rec
+		var t: Dictionary = trigger_of(r)
+		if String(t.then) == "":
+			continue
+		var key: String = "%s|%s|%s" % [input_of(r), String(r.get("kind", "")), String(t.then)]
+		if not groups.has(key):
+			groups[key] = []
+		(groups[key] as Array).append(r)
+	var gone_n: int = 0
+	for key in groups:
+		var g: Array = groups[key]
+		if g.size() < 2:
+			continue
+		g.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			var ta: Dictionary = trigger_of(a)
+			var tb: Dictionary = trigger_of(b)
+			if int(ta.yes) != int(tb.yes):
+				return int(ta.yes) > int(tb.yes)
+			if int(ta.seen) != int(tb.seen):
+				return int(ta.seen) > int(tb.seen)
+			return int(a.get("at_ms", 0)) > int(b.get("at_ms", 0)))
+		var keep: Dictionary = g[0]
+		var kt: Dictionary = (keep.get("trigger", {}) as Dictionary).duplicate(true) if keep.get("trigger") is Dictionary else {}
+		var on: bool = bool(trigger_of(keep).on)
+		for i in range(1, g.size()):
+			var o: Dictionary = g[i]
+			var ot: Dictionary = trigger_of(o)
+			for k in ["seen", "yes", "no"]:
+				kt[k] = int(kt.get(k, 0)) + int(ot[k])
+			on = on or bool(ot.on)
+			var oid: String = String(o.id)
+			if not skill_store.remove(oid):
+				continue
+			if not loading:
+				practice.skills.forget(oid, int(o.get("steps", 0)), int(o.get("channels", 0)))
+			_held.erase(oid)
+			_skill_why.erase(oid)
+			gone_n += 1
+			ProofScript.raw("skill_merge %s <- %s then=%s seen=%d yes=%d" % [String(keep.name), String(o.name), String(kt.get("then", "")), int(kt.get("seen", 0)), int(kt.get("yes", 0))])
+		kt["on"] = on
+		skill_store.update(String(keep.id), {"trigger": kt})
+	if gone_n > 0:
+		_rows_dirty = true
+	return gone_n
+
+
 func _skill_forget(args: Dictionary) -> Dictionary:
 	var name: String = String(args.get("name", ""))
 	var rec: Dictionary = skill_store.by_name(name)
