@@ -519,9 +519,13 @@ func _song_picked(row: Dictionary) -> void:
 	_song_picker = null
 	var peer: String = _pick_peer
 	_pick_peer = ""
-	if _pick_pending or peer == "" or mesh == null or not bool(mesh.is_linked(peer)):
-		# (build 768) picked with no link, or the link dropped while the picker was open
-		_pick_pending = false
+	_pick_pending = false
+	# (gd6, build 774: the song waited although a Hexy was linked) a Hexy linked now takes the
+	# normal song flow: the one picked for, else the first linked
+	if peer == "" or mesh == null or not bool(mesh.is_linked(peer)):
+		peer = _pending_peer()
+	if peer == "":
+		# (build 768) picked with no Hexy linked, or the link dropped while the picker was open
 		_hold_song(_picked_name)
 		return
 	var answer: Dictionary = start(Spine.DOOR_SONG, {"peer": peer})
@@ -1875,6 +1879,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				_song_since = _local_ms
 				_song_offer_tick = int(Clock.the().ticks_ms())
 			var out: Dictionary = pool.on_event(peer, msg, roster, _local_ms)
+			_track_rx_proof(peer, m, body, track)
 			if m == Spine.RADIO.track_offer and String(out.get("reason", "")) == "already held or receiving" and pool.ready(track):
 				_hold_baked(track)
 				var cached: Variant = _held.get(track)
@@ -1884,6 +1889,34 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 				_song_ready[session.my_id()] = true
 				_send({"send": [{"to": peer, "msg": {"m": Spine.RADIO.song_ready, "act": cur["act"], "track": track, "decoded": true}}]})
 			_pool_out(out, m)
+
+
+## (gd6, build 774: the Fold logged no file line at all) the joiner's receipt of the track, said
+## plainly: the offer ("song_track_rx offer bytes=<size>"), then each tenth of the pieces and the
+## last ("song_track_rx bytes=<received>/<size> pieces=<n>/<count>").
+var _rx_said: Dictionary = {}
+
+
+func _track_rx_proof(peer: String, m: String, body: Variant, track: String) -> void:
+	if m == Spine.RADIO.track_offer and body is Dictionary:
+		_rx_said[track] = {"size": int((body as Dictionary).get("size", 0)), "tenth": -1}
+		Proof.raw("song_track_rx offer bytes=%d from=%s" % [int((body as Dictionary).get("size", 0)), peer.left(8)])
+		return
+	if m != Spine.RADIO.track_chunk or not _rx_said.has(track):
+		return
+	var st: Dictionary = pool.status(track)
+	var size: int = int((_rx_said[track] as Dictionary)["size"])
+	var count: int = int(st.get("total", 0))
+	var got: int = int(st.get("received", 0))
+	if bool(st.get("ready", false)):
+		count = TrackPoolScript.chunk_count_for(size, int(pool.chunk_bytes))
+		got = count
+	var tenth: int = (got * 10) / maxi(1, count) if count > 0 else 10
+	if tenth == int((_rx_said[track] as Dictionary)["tenth"]):
+		return
+	(_rx_said[track] as Dictionary)["tenth"] = tenth
+	var bytes: int = size if tenth >= 10 else mini(size, got * int(pool.chunk_bytes))
+	Proof.raw("song_track_rx bytes=%d/%d pieces=%d/%d" % [bytes, size, got, count])
 
 
 ## What the pool answered: its rows sent, a finished track held, a bad piece said.
@@ -2029,8 +2062,10 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 				from_ms = fmod(from_ms, maxf(1.0, float((held as Dictionary)["length_ms"])))
 			var played: bool = pl.play_from(from_ms)
 			# (gd6, build 704: "no song") what played, said plainly: "song_play_file name=<..> ok=<bool>"
-			if _song_said_play != _song_key + ":" + str(deck.generation()):
-				_song_said_play = _song_key + ":" + str(deck.generation())
+			# (gd6, build 774: "ok=false" was the only line, the player's first frame being added
+			# to the tree) said again once it plays: ok=false (waiting a frame), then ok=true
+			if _song_said_play != _song_key + ":" + str(deck.generation()) + ":" + str(played):
+				_song_said_play = _song_key + ":" + str(deck.generation()) + ":" + str(played)
 				var said: String = String((held as Dictionary).get("name", ""))
 				Proof.raw("song_play_file name=%s ok=%s" % [said if said != "" else "-", str(played).to_lower()])
 			if played:
