@@ -149,12 +149,12 @@ func _test_card(ring: Object, m: Object) -> void:
 	# (build 761) THEN starts picked (hi); (gd6, owner GO 2026-10-29) the card's THEN is a
 	# shared act only: quiet is not offered and changes nothing; song is picked before the
 	# last tries, and the third try saves with it
-	check(String(m.sense_card_view().then) == "hi" and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy says hi.",
+	check(String(m.sense_card_view().then) == "hi" and String(m.sense_card_view().line) == "When I cover the top, Hexy says hi.",
 		"THEN starts picked: hi, and the line says the skill (%s)" % String(m.sense_card_view().line))
 	m.face_tap({"do": "rule_then", "key": "quiet"}, _t)
 	check(String(m.sense_card_view().then) == "hi" and _rec("cover").is_empty(), "THEN quiet: not a choice, nothing saved")
 	m.face_tap({"do": "rule_then", "key": "song"}, _t)
-	check(_rec("cover").is_empty() and String(m.sense_card_view().line) == "When you cover the top of the phone, Hexy plays a song.", "THEN song picked: nothing saved before the tries are in")
+	check(_rec("cover").is_empty() and String(m.sense_card_view().line) == "When I cover the top, Hexy plays a song.", "THEN song picked: nothing saved before the tries are in")
 	check(String(m.sense_card_view().when) == "cover", "WHEN: Hexy's name for a held light: cover (%s)" % String(m.sense_card_view().when))
 	for k in range(2):
 		m.face_tap({"do": "rule_try"}, _t)

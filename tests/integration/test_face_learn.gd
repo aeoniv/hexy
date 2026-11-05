@@ -337,13 +337,13 @@ func _test_guide_screen() -> void:
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(handles.has("learn rule_try") and handles.has("learn rule_name") and handles.has("learn rule_then_rhythm") and not handles.has("learn sense_mic"),
+	check(handles.has("learn rule_try") and not handles.has("learn rule_name") and handles.has("learn rule_then_rhythm") and not handles.has("learn sense_mic"),
 		"screen card: the card's handles, the cells under it none %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
 	m.face_tap({"do": "rule_try"}, 1250)
 	_feed(m, fb, 1300)
 	s.call("refresh", 1300)
 	handles = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	check(not handles.has("learn rule_try") and handles.has("learn rule_name"), "screen armed: no second Do it now while the try is open %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
+	check(not handles.has("learn rule_try") and handles.has("learn rule_then_rhythm"), "screen armed: no second Do it now while the try is open %s" % str(handles.filter(func(h): return h.begins_with("learn"))))
 	var card: Control = s.cube.get("sense_card")
 	var pr: Rect2 = card.get("panel")
 	var size_ok: bool = pr.size.x <= s.size.x and pr.position.y >= 0.0 and pr.end.y <= s.cube.size.y
