@@ -128,6 +128,10 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_rhythm_always.gd",
 	# (gd6 fix) the song always plays (Hexy's tune), a song ends, the pose text guard
 	"res://tests/integration/test_song_tune.gd",
+	# (gd6, build 768) phone-to-phone media only, relink after a disconnect, a song waits for a link
+	"res://tests/mesh/test_phone_media.gd",
+	"res://tests/mesh/test_relink.gd",
+	"res://tests/integration/test_song_pending.gd",
 	"res://tests/integration/test_leave_settings.gd",
 	"res://tests/integration/test_mesh_actions.gd",
 	"res://tests/integration/test_download_packs.gd",
