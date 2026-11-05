@@ -452,6 +452,12 @@ func pick_song(peer: String) -> Dictionary:
 	if _song_picker != null:
 		return _refuse("audio picker already open")
 	_pick_peer = peer
+	_pick_pending = false
+	return _open_picker()
+
+
+## The phone's picker (or, in a debug build, user://proof_song.<ext>); the pick lands in _song_picked.
+func _open_picker() -> Dictionary:
 	_song_picker = SongStoreScript.new(String(host().together_songs_dir()))
 	_song_picker.track_arrived.connect(_song_picked)
 	_song_picker.audio_pick_failed.connect(_song_pick_failed)
@@ -513,13 +519,101 @@ func _song_picked(row: Dictionary) -> void:
 	_song_picker = null
 	var peer: String = _pick_peer
 	_pick_peer = ""
+	if _pick_pending or peer == "" or mesh == null or not bool(mesh.is_linked(peer)):
+		# (build 768) picked with no link, or the link dropped while the picker was open
+		_pick_pending = false
+		_hold_song(_picked_name)
+		return
 	var answer: Dictionary = start(Spine.DOOR_SONG, {"peer": peer})
 	if not bool(answer.get("ok", false)):
+		if not bool(mesh.is_linked(peer)):
+			_hold_song(_picked_name)
+			return
 		_song_pick_failed(String(answer.get("reason", "cannot start song")))
+	else:
+		pending_song = ""
+
+
+# -- (gd6, build 768) A SONG PICKED WITH NO LINK WAITS ---------------------------------------
+## The owner: "when a song is picked with no link, keep it pending and send it when the next
+## Hexy links". Build 768: the A22/Fold link dropped while the picker was open; the picked song
+## was refused ("the chosen Hexy is not in this room") and Share then said "no Hexy linked
+## directly" and "no song held". Now the picked song is held here (`pending_song`, the file's
+## name in the songs folder), one line is said (SONG_READY), and the first tick with a Hexy
+## linked directly and the room's clock ready starts the song with it, on the same road as the
+## door's (start -> song_offer -> the pieces). A new pick replaces it. Proof lines:
+##   hexy proof: song_pending name=<file>
+##   hexy proof: song_pending_sent peer=<id8> name=<file>
+const SONG_READY: String = "song ready, it plays when a Hexy links"
+var pending_song: String = ""
+var _pick_pending: bool = false
+var _pending_try_ms: int = -1000000000
+
+
+func _hold_song(name: String) -> void:
+	if name == "":
+		return
+	pending_song = name
+	_pending_try_ms = -1000000000
+	_say("song_ready:%s:%d" % [name, int(Clock.now_ms())], SONG_READY)
+	Proof.raw("song_pending name=%s" % name)
+
+
+## Share's song door with no Hexy linked: the phone's picker opens now, and the song picked waits
+## for the next Hexy that links (SONG_READY).
+func pick_song_pending() -> Dictionary:
+	if host() == null or not host().has_method("together_songs_dir"):
+		return _refuse(String(SEAM_NOT_BUILT["why"]))
+	if _song_picker != null:
+		return _refuse("audio picker already open")
+	_pick_peer = ""
+	_pick_pending = true
+	return _open_picker()
+
+
+## The first Hexy linked directly now that is in the room ("" when none).
+func _pending_peer() -> String:
+	if mesh == null or not mesh.has_method("gathering"):
+		return ""
+	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
+	if not (who is Array):
+		return ""
+	var mine: String = session.my_id() if session != null else ""
+	for id: Variant in who:
+		if String(id) != mine and bool(mesh.is_linked(String(id))):
+			return String(id)
+	return ""
+
+
+## Every tick: a waiting song goes to the first Hexy linked (tried at most once per AGAIN_MS).
+func _pending_song_tick(now: Variant) -> void:
+	if pending_song == "" or now == null or _song_picker != null:
+		return
+	var local: int = int(Clock.now_ms())
+	if local - _pending_try_ms < AGAIN_MS:
+		return
+	var peer: String = _pending_peer()
+	if peer == "":
+		return
+	_pending_try_ms = local
+	var name: String = pending_song
+	_picked_name = name
+	var answer: Dictionary = start(Spine.DOOR_SONG, {"peer": peer})
+	if bool(answer.get("ok", false)):
+		pending_song = ""
+		Proof.raw("song_pending_sent peer=%s name=%s" % [peer.left(8), name])
+	else:
+		Proof.raw("song_pending_wait peer=%s why=%s" % [peer.left(8), String(answer.get("reason", ""))])
 
 
 func _song_pick_failed(reason: String) -> void:
 	_song_picker = null
+	if _pick_pending:
+		# nothing picked with no link: nothing waits, the reason is kept
+		_pick_pending = false
+		_pick_peer = ""
+		_why = reason
+		return
 	if _pick_peer != "" and not _tune_tried:
 		_play_tune(reason)  # (gd6) nothing picked: the song still plays, Hexy's tune
 		return
@@ -1253,6 +1347,7 @@ func tick(now_ms: int) -> Variant:
 	_air_tick()
 	var now: Variant = room_now()
 	_pending_start_tick(now)
+	_pending_song_tick(now)
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
 	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and String(t.get("phase", "")) in ["counting", "running"]:
@@ -1286,6 +1381,7 @@ func tick(now_ms: int) -> Variant:
 		"count": session.countdown(now), "go": bool(t["go"]), "buzz": buzzed, "roster": session.roster(now),
 		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true),
 		"song_state": song_state(), "song_progress": _song_progress(cur),
+		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
 
 
