@@ -102,13 +102,22 @@ func playback_due(now_ms: float) -> Dictionary:
 
 ## Stage 3: mid-song arrival has no cue-lateness cap. Source rave_deck seek
 ## arithmetic:110-124; session_reel position_at and state synchronization.
+## (gd6, build 776: the late joiner said at=0) the start stays the room's: the boundary is the
+## song's start, and the pair's speaker correction (Loop_starter - Loop_self) moves this
+## phone's start as accept_cue moves a cued one, so the joiner seeks to
+## room_now - start - correction (rave_deck.gd seek_seconds, chirp_sync.gd pair_shift_ms).
 func join_song(track: String, length_ms: float, instant_ms: float, now_ms: float,
-		drift_ppm: Variant = null) -> Dictionary:
+		drift_ppm: Variant = null, starter_lag_ns: Variant = null) -> Dictionary:
 	if track == "" or not _finite(length_ms) or length_ms <= 0 or not _finite(instant_ms) or not _finite(now_ms):
 		return _answer("refuse", "invalid song state")
+	var correction: Dictionary = _lag.correction_for(starter_lag_ns)
+	_starter_lag = starter_lag_ns if Lag.valid(starter_lag_ns) else null
 	_track = track
 	_length = length_ms
-	_at = instant_ms
+	_at = instant_ms + (float(correction.ns) / 1000000.0 if correction.corrected else 0.0)
+	_boundary = instant_ms + (float(_starter_lag) / 1000000.0 if _starter_lag != null else 0.0)
+	_boundary_pos = 0.0
+	_end_at = _at + length_ms
 	_pos = 0.0
 	_mode = "playing"
 	_bend = pitch_bend(drift_ppm)
@@ -116,8 +125,8 @@ func join_song(track: String, length_ms: float, instant_ms: float, now_ms: float
 	_flip.clear()
 	_generation = 0
 	_author = ""
-	if now_ms < instant_ms:
-		_armed = {"due_ms": instant_ms}
+	if now_ms < _at:
+		_armed = {"due_ms": _at, "at_ms": instant_ms}
 		_mode = "armed"
 		return playback_due(now_ms)
 	return _placement(now_ms)

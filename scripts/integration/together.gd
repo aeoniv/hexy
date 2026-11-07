@@ -1708,7 +1708,8 @@ func _air_tick() -> void:
 	var local: int = _local_us() / 1000
 	var cur: Dictionary = session.current(now)
 	if now != null and not cur.is_empty() and String(cur.get("state", "")) == "joined" \
-			and String(cur.get("kind", "")) in [ActSessionScript.KIND_RHYTHM]:
+			and (String(cur.get("kind", "")) == ActSessionScript.KIND_RHYTHM
+				or (String(cur.get("kind", "")) == ActSessionScript.KIND_SONG and _song_needs_air())):
 		var roster: Array = session.roster(now)
 		if roster.size() == 2 and roster.has(session.my_id()):
 			var peer: String = _rhythm_peer(cur)
@@ -1733,6 +1734,7 @@ func _air_tick() -> void:
 			var reading: Dictionary = st.get("reading", {})
 			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.round):
 				_air["state"] = "done"
+				_drift_point(String(_air.peer), float(reading.offset_ms))
 				Proof.raw("chirp_sync peer=%s offset_ms=%.2f err_ms=%.2f heard=%d" % [Proof.peer8(String(_air.peer)),
 					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
 			elif local > int(_air["until_ms"]):
@@ -1782,6 +1784,7 @@ func _on_air_round(answer: Dictionary) -> void:
 			int(_n(answer, "window_ms")), int(_n(answer, "ask_ms")), int(_n(answer, "play_ms")), int(_n(answer, "emit_ms")),
 			int(_n(answer, "first_read_ms")), int(_n(answer, "head")), int(_n(answer, "frames")), int(_n(answer, "underruns")),
 			String(answer.get("track", "none")), int(_n(answer, "self_at_ms")), int(_n(answer, "other_at_ms"))])
+	_take_loop_lag(answer)
 	var st: Dictionary = AirRoundScript.stamps(answer, int((_air.pin as Dictionary).gap_ns))
 	if not bool(st["ok"]):
 		_air_fail(String(st["why"]))
@@ -1791,6 +1794,136 @@ func _on_air_round(answer: Dictionary) -> void:
 		return
 	_air["state"] = "sent"
 	_air["until_ms"] = _local_us() / 1000 + AirRoundScript.PEER_MS
+
+
+# -- (gd6, build 776: "no synchronization") THE SONG'S CLOCK, PORTED FROM ix64-hexy ---------
+## ix64-hexy (scripts/net/chirp_sync.gd rave(), on_event KIND_RAVE; scripts/voice/rave_deck.gd):
+## the rave is cued on a clock the two phones MEASURED IN THE AIR (the chirp round), never on
+## the radio's; a measurement and the music never overlap (the round first, "the rave can
+## wait"); the follower converts the instant, adds the pair's speaker correction
+## (Loop_sender - Loop_self, pair_shift_ms), seeks as far in as it is late (seek_seconds) and
+## bends its pitch by the measured drift (pitch_scale, ChirpClock.pitch_for_ppm). Here the room
+## clock is that clock once a pair round lands (room_clock.gd air_heard), so a song with no
+## tight clock runs the round before its cue; the starter waits for it at most SONG_AIR_WAIT_MS,
+## then cues best effort. The own loop (commanded -> heard, chirp_sync.gd _cal_window) comes
+## from the round's own train and is kept in chirp_cal.cfg (chirp_cal.gd).
+##   hexy proof: song_wait err_ms=<f> why=the chirp clock is coming
+##   hexy proof: song_clock source=<air|radio> err_ms=<f>
+##   hexy proof: speaker_lag ms=<f> from=pair_round
+##   hexy proof: song_rate ppm=<f> rate=<f>   |   song_rate none why=<...>
+const SONG_AIR_WAIT_MS: int = 30000
+var _song_air_since: Dictionary = {}
+
+
+## A song needs the pair round when the room clock states a bound wider than TIGHT_MS.
+func _song_needs_air() -> bool:
+	var err: Variant = _clock().get("error_bound_ms")
+	return (err is int or err is float) and float(err) > TIGHT_MS
+
+
+## The starter's cue waits while this act's pair round runs (at most SONG_AIR_WAIT_MS).
+func _song_clock_wait(cur: Dictionary, local_ms: int) -> bool:
+	var key: String = String(cur.get("act", ""))
+	var st: Dictionary = _clock()
+	var err: Variant = st.get("error_bound_ms")
+	var bound: String = ("%.1f" % float(err)) if (err is int or err is float) else "-"
+	if _air_waiting() and String((_air.get("plan", {}) as Dictionary).get("round", "")).begins_with(key.substr(0, 16)):
+		if not _song_air_since.has(key):
+			_song_air_since[key] = local_ms
+		if local_ms - int(_song_air_since[key]) < SONG_AIR_WAIT_MS:
+			_air_proof("song_wait", _rhythm_peer(cur), key + ":wait", "err_ms=%s why=the chirp clock is coming" % bound)
+			return true
+	_air_proof("song_clock", _rhythm_peer(cur), key + ":clock", "source=%s err_ms=%s" % [String(st.get("source", "radio")), bound])
+	return false
+
+
+## The own loop from a pair round's own train: commanded (ask) -> heard (self), in ms of the
+## window, as chirp_sync.gd _cal_window's loopback_latency; kept when inside SpeakerLag's range.
+func _take_loop_lag(answer: Dictionary) -> void:
+	var ask: Variant = answer.get("ask_ms")
+	var heard: Variant = answer.get("self_at_ms")
+	var own: Variant = answer.get("self_ns")
+	if not (ask is float or ask is int) or not (heard is float or heard is int) or float(ask) < 0.0:
+		return
+	if not (own is Array) or (own as Array).is_empty():
+		return
+	var lag_ns: int = int(roundf((float(heard) - float(ask)) * 1000000.0))
+	if lag_ns <= 0 or not SpeakerLagScript.valid(lag_ns):
+		Proof.raw("speaker_lag refused ms=%.1f why=outside 0..500 ms" % (float(lag_ns) / 1000000.0))
+		return
+	_lag = lag_ns
+	_lag_read = true
+	var cfg := ConfigFile.new()
+	if FileAccess.file_exists(LAG_FILE):
+		cfg.load(LAG_FILE)
+	cfg.set_value("chirp", "self_lag_ns", lag_ns)
+	cfg.save(LAG_FILE)
+	Proof.raw("speaker_lag ms=%.1f from=pair_round" % (float(lag_ns) / 1000000.0))
+
+
+## (chirp_clock.gd track_offset / rate_ppm) one point per landed round with a peer:
+## {offset_ms (the peer's clock minus ours), at_ms}; the newest RATE_HISTORY.
+const RATE_HISTORY: int = 8
+const RATE_MIN_SPAN_S: float = 60.0
+const RATE_MAX_PPM: float = 200.0
+var _rate_points: Dictionary = {}
+
+
+func _drift_point(peer: String, offset_ms: float) -> void:
+	if not is_finite(offset_ms):
+		return
+	var h: Array = _rate_points.get(peer, [])
+	h.append({"offset_ms": offset_ms, "at_ms": float(Clock.now_ms())})
+	while h.size() > RATE_HISTORY:
+		h.pop_front()
+	_rate_points[peer] = h
+
+
+## The peer's drift against this phone in ppm (positive: the peer's clock gains), by
+## ordinary least squares over the points (chirp_clock.gd rate_ppm); null while there is
+## no rate: fewer than two points, a span under RATE_MIN_SPAN_S, or past RATE_MAX_PPM.
+func _drift_ppm(peer: String) -> Variant:
+	var r: Dictionary = drift_of(_rate_points.get(peer, []))
+	return r["ppm"] if bool(r["ok"]) else null
+
+
+static func drift_of(h: Array) -> Dictionary:
+	var n: int = h.size()
+	if n < 2:
+		return {"ok": false, "ppm": 0.0, "why": "only %d clock reading%s - a slope needs 2" % [n, "" if n == 1 else "s"]}
+	var t0: float = float((h[0] as Dictionary)["at_ms"])
+	var span_s: float = (float((h[n - 1] as Dictionary)["at_ms"]) - t0) / 1000.0
+	if span_s < RATE_MIN_SPAN_S:
+		return {"ok": false, "ppm": 0.0, "why": "only %.0f s between readings, %.0f needed" % [span_s, RATE_MIN_SPAN_S]}
+	var sx: float = 0.0
+	var sy: float = 0.0
+	for p: Dictionary in h:
+		sx += (float(p["at_ms"]) - t0) / 1000.0
+		sy += float(p["offset_ms"])
+	var mx: float = sx / n
+	var my: float = sy / n
+	var sxx: float = 0.0
+	var sxy: float = 0.0
+	for p: Dictionary in h:
+		var dx: float = (float(p["at_ms"]) - t0) / 1000.0 - mx
+		sxx += dx * dx
+		sxy += dx * (float(p["offset_ms"]) - my)
+	if sxx <= 0.0:
+		return {"ok": false, "ppm": 0.0, "why": "the readings share one instant"}
+	# ms per s is 1000 ppm
+	var ppm: float = sxy / sxx * 1000.0
+	if absf(ppm) > RATE_MAX_PPM:
+		return {"ok": false, "ppm": ppm, "why": "%+.0f ppm is not a crystal" % ppm}
+	return {"ok": true, "ppm": ppm, "why": ""}
+
+
+func _song_rate_proof(by: String, starter: bool, ppm: Variant) -> void:
+	if starter:
+		Proof.raw("song_rate ppm=0.0 rate=1.000000 why=the starter is the reference")
+	elif ppm == null:
+		Proof.raw("song_rate none why=%s" % String(drift_of(_rate_points.get(by, [])).get("why", "")))
+	else:
+		Proof.raw("song_rate ppm=%.1f rate=%.6f" % [float(ppm), 1.0 + float(ppm) * 1e-6])
 
 
 func _air_fail(why: String) -> void:
@@ -2020,7 +2153,7 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		# plays Hexy's tune; a phone that joins later gets the same cue
 		# (gd6, build 716) the starter plays at once; a guest joins at the song's position
 		# as soon as it holds the file (deck.join_song)
-		if _song_at == null and session.roster(now).size() >= 2:
+		if _song_at == null and session.roster(now).size() >= 2 and not _song_clock_wait(cur, local_ms):
 			_song_at = int(float(now)) + song_lead_ms
 			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(_song_at), session.roster(now).size()])
 		_song_offer(session.roster(now), cur, held, local_ms)
@@ -2173,12 +2306,16 @@ func _song_arm(cur: Dictionary, track: String, held: Dictionary, now: float) -> 
 		len = float(_cue_len)
 	var starter: bool = String(cur["by"]) == String(session.my_id())
 	var r: Dictionary
+	var ppm: Variant = null if starter else _drift_ppm(String(cur["by"]))
 	if not starter and now > at - 100.0:
-		# the file came after the start: join at the song's place now
-		r = deck.join_song(track, len, at, now)
-		Proof.raw("song_join_late pos_ms=%d" % int(now - at))
+		# the file came after the start: join at the song's place now, on the room clock
+		# (rave_deck.gd seek_seconds: as far in as it is late), the pair's speaker
+		# correction applied (chirp_sync.gd pair_shift_ms: Loop_sender - Loop_self)
+		r = deck.join_song(track, len, at, now, ppm, _starter_lag)
+		Proof.raw("song_join_late at=%d pos_ms=%d" % [int(at), int(float(deck.position(now)))])
 	else:
-		r = deck.accept_cue(track, len, at, now, _own_lag() if starter else _starter_lag, null, starter)
+		r = deck.accept_cue(track, len, at, now, _own_lag() if starter else _starter_lag, ppm, starter)
+	_song_rate_proof(String(cur["by"]), starter, ppm)
 	if not bool(r["ok"]):
 		deck = null
 		_song_fail("song start missed")
