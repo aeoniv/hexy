@@ -56,8 +56,13 @@ func heard_position_ms(started_us: int) -> Variant:
 		return null
 	var latency: float = AudioServer.get_output_latency()
 	var since_mix: float = AudioServer.get_time_since_last_mix()
-	if not is_finite(latency) or latency <= 0.0 or not is_finite(since_mix) or since_mix < 0.0:
+	if not is_finite(since_mix) or since_mix < 0.0:
 		return null
+	# (gd6, build 776: err_ms=unknown on both phones) a driver that states no output latency
+	# is read as 0: the number is then the engine's own position error, not the speaker's
+	# (the speaker's part is the measured loop, SpeakerLag)
+	if not is_finite(latency) or latency < 0.0:
+		latency = 0.0
 	## The last mix clock must have reset after play_from returned.
 	if float(Clock.the().ticks_us() - started_us) <= since_mix * 1000000.0:
 		return null
