@@ -210,10 +210,10 @@ func _sheet() -> void:
 	check(sheet.lbl_title.text.contains("51-CELL"), "title updated for 51-cell dragon mode")
 	check(sheet.lbl_status.text.contains("ELASTIC LIGAMENTS"), "status describes elastic ligaments in dragon")
 
-	# Test all 7 dragon growth station buttons
-	var expected_sheet_cells = [1, 4, 9, 10, 11, 14, 16]
-	check(sheet.char_growth_buttons.size() == 7, "7 dragon growth phase buttons exist")
-	for g_idx in range(7):
+	# Test all 6 dragon growth station buttons
+	var expected_sheet_cells = [1, 4, 9, 10, 11, 16]
+	check(sheet.char_growth_buttons.size() == 6, "6 dragon growth phase buttons exist")
+	for g_idx in range(6):
 		sheet.char_growth_buttons[g_idx].pressed.emit()
 		check(sheet.character_inst.dragon_phase == g_idx, "growth button %d set dragon_phase" % g_idx)
 		check(sheet.character_inst.cells_visible() == expected_sheet_cells[g_idx], "growth button %d shows %d cells" % [g_idx, expected_sheet_cells[g_idx]])
@@ -585,9 +585,9 @@ func _character() -> void:
 		return
 	print("  Verified dragon ligament joints: ", char_inst._ligament_joints.size())
 
-	# Test 7 growth phases for Dragon
-	var dragon_growth_expected = [1, 4, 9, 10, 11, 14, 16]
-	for g in range(7):
+	# Test 6 growth phases for Dragon
+	var dragon_growth_expected = [1, 4, 9, 10, 11, 16]
+	for g in range(6):
 		char_inst.set_growth(g)
 		char_inst._apply_growth()
 		var vis = char_inst.cells_visible()

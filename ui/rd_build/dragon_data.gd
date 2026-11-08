@@ -6,21 +6,21 @@ extends RefCounted
 
 const GROWTH_TO_CLUSTER: Dictionary = {
 	0: 0, # EGG (1 cell)
-	1: 1, # HATCHLING (4 cells)
+	1: 1, # HATCH (4 cells)
 	2: 2, # PUP (9 cells)
-	3: 4, # COMPANION (11 cells)
-	4: 5, # ELDER (16 cells)
+	3: 3, # JUV (10 cells)
+	4: 4, # COMP (11 cells)
+	5: 5, # ELDER (16 cells)
 }
 
-## 7-Phase Dragon Growth progression (Egg -> Hatch -> Pup -> Juv -> Comp -> Drake -> Elder)
+## 6-Phase Dragon Growth progression (Egg -> Hatch -> Pup -> Juv -> Comp -> Elder)
 const PHASE_TO_CLUSTER: Dictionary = {
 	0: 0, # Phase 0: EGG (1 cell)
 	1: 1, # Phase 1: HATCH (4 cells)
 	2: 2, # Phase 2: PUP (9 cells)
 	3: 3, # Phase 3: JUV (10 cells)
 	4: 4, # Phase 4: COMP (11 cells)
-	5: 5, # Phase 5: DRAKE (14 cells - Cluster 5 without lower legs)
-	6: 5, # Phase 6: ELDER (16 cells - full Cluster 5)
+	5: 5, # Phase 5: ELDER (16 cells)
 }
 
 const PHASE_CELL_COUNTS: Dictionary = {
@@ -29,16 +29,13 @@ const PHASE_CELL_COUNTS: Dictionary = {
 	2: 9,
 	3: 10,
 	4: 11,
-	5: 14,
-	6: 16,
+	5: 16,
 }
 
-const PHASE_EXCLUDED_CELLS: Dictionary = {
-	5: ["c5_Body_01_3_7", "c5_Body_01_3_8"],
-}
+const PHASE_EXCLUDED_CELLS: Dictionary = {}
 
 const PHASE_WORDS: Array[String] = [
-	"EGG", "HATCH", "PUP", "JUV", "COMP", "DRAKE", "ELDER"
+	"EGG", "HATCH", "PUP", "JUV", "COMP", "ELDER"
 ]
 
 const CLUSTER_CELL_COUNTS: Dictionary = {
