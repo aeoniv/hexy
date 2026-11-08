@@ -13,6 +13,7 @@ const Creature = preload("res://scripts/creature/creature.gd")
 const Character = preload("res://scripts/creature/hexy_character_3d.gd")
 const Drive = preload("res://scripts/creature/drive.gd")
 const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 ## (cl1, owner 2026-10-08 "why did you draw stupid lines instead the original tensegrity
 ## geometries?") THE CREATURE ON THE FACES: the retired app's CreatureBall3D carried whole
 ## (scripts/creature/creature_ball_original.gd), mounted as D:/GitHub/hexy glass/app.gd
@@ -115,11 +116,31 @@ func _init() -> void:
 	creature.process_mode = Node.PROCESS_MODE_DISABLED
 	rd_root.name = "RdRoot"
 	add_child(rd_root)
+	RdBody.global_accel_provider = func() -> Vector3:
+		var a: Variant = MotionSeam.accelerometer()
+		return a if a is Vector3 else Vector3.ZERO
+	RdBody.global_gyro_provider = func() -> Vector3:
+		var g: Variant = MotionSeam.gyroscope()
+		return g if g is Vector3 else Vector3.ZERO
+	RdBody.global_gravity_provider = func() -> Vector3:
+		var g: Variant = MotionSeam.gravity()
+		return g if g is Vector3 else Vector3.ZERO
+
 	rd.name = "RdBody"
 	rd.scale = Vector3(2.0, 2.0, 2.0)
 	rd.position = Vector3(0.0, 0.08, 0.0)
 	rd.set("stage_gate", false)
-	rd.set("accel_provider", func() -> Vector3: return _rd_gravity)
+	rd.set("accel_provider", func() -> Vector3:
+		var a: Variant = MotionSeam.accelerometer()
+		if a is Vector3 and (a as Vector3).length_squared() > 0.01:
+			return a
+		return _rd_gravity)
+	rd.set("gyro_provider", RdBody.global_gyro_provider)
+	rd.set("gravity_provider", func() -> Vector3:
+		var g: Variant = MotionSeam.gravity()
+		if g is Vector3 and (g as Vector3).length_squared() > 0.01:
+			return g
+		return _rd_gravity)
 	rd.set("crystal_shell_visible", true)
 	rd.set("light_gate", true)
 	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.
