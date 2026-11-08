@@ -1047,16 +1047,16 @@ func _build_dragon_ground_shadow() -> void:
 		ground_shadow_mesh_inst = null
 
 	var disc_mesh := CylinderMesh.new()
-	disc_mesh.top_radius = 0.25
-	disc_mesh.bottom_radius = 0.25
+	disc_mesh.top_radius = 0.30
+	disc_mesh.bottom_radius = 0.30
 	disc_mesh.height = 0.002
-	disc_mesh.radial_segments = 32
+	disc_mesh.radial_segments = 48
 	disc_mesh.rings = 1
 
 	var shadow_mat := StandardMaterial3D.new()
 	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	shadow_mat.albedo_color = Color(0.04, 0.07, 0.12, 0.45)
+	shadow_mat.albedo_color = Color(0.04, 0.07, 0.12, 0.55)
 
 	ground_shadow_mesh_inst = MeshInstance3D.new()
 	ground_shadow_mesh_inst.name = "DragonGroundShadow"
@@ -1636,6 +1636,13 @@ func _process(delta: float) -> void:
 		_update_dragon_head_look_at(delta)
 		_update_dragon_tensegrity_pulse(delta)
 		_update_intercell_ligaments(delta)
+
+		if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst) and is_inside_tree():
+			# Ensure ground contact shadow remains strictly horizontal in world space
+			var sc: Vector3 = ground_shadow_mesh_inst.global_transform.basis.get_scale()
+			var cur_gpos: Vector3 = ground_shadow_mesh_inst.global_position
+			ground_shadow_mesh_inst.global_basis = Basis.from_scale(sc)
+			ground_shadow_mesh_inst.global_position = cur_gpos
 
 func _update_idle_gait(delta: float) -> void:
 	# 1. Breathing pulse across tensegrity facet interfaces (face-to-face expansion)

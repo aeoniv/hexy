@@ -1312,16 +1312,21 @@ func set_mode(m: int) -> void:
 			rot_euler = Vector2(0.22, -0.12)
 			rot_vel = Vector2.ZERO
 			if camera_3d != null:
-				camera_3d.position.z = 4.6 if joint_count == 3 else 3.6
+				camera_3d.rotation = Vector3.ZERO
+				camera_3d.position = Vector3(0.0, 0.0, 4.6 if joint_count == 3 else 3.6)
 		elif current_mode == Mode.CLUSTER:
 			if camera_3d != null:
-				camera_3d.position.z = 3.2
+				camera_3d.rotation = Vector3.ZERO
+				camera_3d.position = Vector3(0.0, 0.0, 3.2)
 			_update_progress_display()
 		elif current_mode == Mode.CHARACTER:
 			rot_euler = Vector2(0.0, 0.0)
 			rot_vel = Vector2.ZERO
 			if camera_3d != null:
-				camera_3d.position.z = 2.4
+				var base_pitch: float = deg_to_rad(15.0)
+				var cam_dist: float = 2.4
+				camera_3d.position = Vector3(0.0, cam_dist * sin(base_pitch) + 0.02, cam_dist * cos(base_pitch))
+				camera_3d.rotation = Vector3(-base_pitch, 0.0, 0.0)
 			_update_status_labels()
 
 
@@ -1893,7 +1898,20 @@ func _process(delta: float) -> void:
 
 	rot_euler.x = fmod(rot_euler.x, TAU)
 	if scaffold_root:
-		scaffold_root.transform.basis = Basis.from_euler(Vector3(rot_euler.y, rot_euler.x, 0.0))
+		if current_mode == Mode.CHARACTER:
+			# In character mode, the ground plane must remain strictly horizontal (normal +Y).
+			# Dragging horizontally applies turntable yaw around the Y-axis.
+			scaffold_root.transform.basis = Basis.from_euler(Vector3(0.0, rot_euler.x, 0.0))
+
+			# Dragging vertically smoothly adjusts camera elevation looking down at Hexy
+			if camera_3d != null:
+				var base_pitch: float = deg_to_rad(15.0)
+				var cam_pitch: float = clampf(base_pitch + rot_euler.y * 0.45, deg_to_rad(4.0), deg_to_rad(42.0))
+				var cam_dist: float = 2.4
+				camera_3d.position = Vector3(0.0, cam_dist * sin(cam_pitch) + 0.02, cam_dist * cos(cam_pitch))
+				camera_3d.rotation = Vector3(-cam_pitch, 0.0, 0.0)
+		else:
+			scaffold_root.transform.basis = Basis.from_euler(Vector3(rot_euler.y, rot_euler.x, 0.0))
 
 	if current_mode == Mode.JOINT_CHAIN:
 		_update_joint_chain_kinematics()
