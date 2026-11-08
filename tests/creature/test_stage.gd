@@ -62,15 +62,15 @@ func run() -> void:
 				for v: Vector3 in shell.mesh.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
 					fits = fits and stage.field.has_point(stage.camera.unproject_position(shell.to_global(v)))
 		check(fits,"phase %d fits its field through the actual perspective camera" % phase)
-	# -- hm1: home's body is the RD humanoid --------------------------------
+	# -- hm1: home's body is the RD dragon --------------------------------
 	const Character = preload("res://scripts/creature/hexy_character_3d.gd")
 	const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
-	check(not stage.creature.visible and stage.rd.is_inside_tree() and stage.rd.shell_mesh_instances.size() == 11,
-		"hm1: the RD humanoid's 11 cells are home's body; the cr1 creature is kept, hidden")
+	check(not stage.creature.visible and stage.rd.is_inside_tree() and stage.rd.shell_mesh_instances.size() == 51,
+		"hm1: the RD dragon's 51 cells are home's body; the cr1 creature is kept, hidden")
 	stage.set_growth(0)
-	check(stage.rd.cells_drawn() == 11 and stage.rd.cells_lit() == 1, "hm1: phase 1 draws all 11 cells, one lit (the growth gates light, not presence)")
-	stage.set_growth(4)
-	check(stage.rd.cells_drawn() == 11 and stage.rd.cells_lit() == 11, "hm1: phase 5 lights all 11")
+	check(stage.rd.cells_drawn() == 51 and stage.rd.cells_lit() == 1, "hm1: phase 0 draws all 51 dragon cells, 1 lit (the growth gates light, not presence)")
+	stage.set_growth(5)
+	check(stage.rd.cells_drawn() == 51 and stage.rd.cells_lit() == 16, "hm1: phase 5 lights 16 dragon cells (ELDER)")
 	var poses: Array = []
 	for st in [Character.State.SLEEP, Character.State.WALK, Character.State.ALERT, Character.State.IDLE, Character.State.SQUAT]:
 		stage.drive({"state": st})
