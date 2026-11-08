@@ -221,6 +221,7 @@ var eye_iris_node: MeshInstance3D = null
 var ligament_mesh_inst: MeshInstance3D = null
 var ligament_immediate_mesh: ImmediateMesh = null
 var _ligament_joints: Array[Dictionary] = []
+var ground_shadow_mesh_inst: MeshInstance3D = null
 
 # Materials
 var crystal_material: ShaderMaterial
@@ -247,6 +248,21 @@ const REST_OFFSETS: Dictionary = {
 	"foot_left":      Vector3(-0.0386, -0.0637, -0.0223),  # relative to thigh_left
 	"thigh_right":    Vector3( 0.0391, -0.0634, -0.0223),  # relative to pelvis
 	"foot_right":     Vector3( 0.0391, -0.0634, -0.0223),  # relative to thigh_right
+}
+
+# Neutral biomorphic stance for Hexy Dragon: arched tail, forward proud spine, grounded paws
+const DRAGON_REST_POSE: Dictionary = {
+	"spine": Vector3(-0.14, 0.0, 0.0),
+	"chest": Vector3(-0.10, 0.0, 0.0),
+	"neck": Vector3(0.22, 0.0, 0.0),
+	"head": Vector3(0.06, 0.0, 0.0),
+	"leg_l_1": Vector3(-0.14, 0.0, 0.0),
+	"leg_l_2": Vector3(-0.12, 0.0, 0.0),
+	"leg_r_1": Vector3(-0.14, 0.0, 0.0),
+	"leg_r_2": Vector3(-0.12, 0.0, 0.0),
+	"tail_1": Vector3(0.96, 0.0, 0.0),
+	"tail_2": Vector3(0.78, 0.0, 0.0),
+	"tail_3": Vector3(0.61, 0.0, 0.0),
 }
 
 # Foot ground rest positions (in pelvis local space)
@@ -304,6 +320,8 @@ func reset_to_neutral() -> void:
 	_state_time = 0.0
 	_gait_phase = 0.0
 	if character_model == CharacterModel.DRAGON:
+		rotation = Vector3.ZERO
+		position = Vector3(0.0, 0.08, 0.0)
 		_reset_dragon_limbs_neutral()
 
 func _ready() -> void:
@@ -322,6 +340,9 @@ func _clear_character_nodes() -> void:
 		ligament_mesh_inst = null
 		ligament_immediate_mesh = null
 	_ligament_joints.clear()
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.queue_free()
+		ground_shadow_mesh_inst = null
 	if eye_anchor_node and is_instance_valid(eye_anchor_node):
 		eye_anchor_node.queue_free()
 		eye_anchor_node = null
@@ -379,6 +400,8 @@ func _rebuild_character() -> void:
 		_build_dragon_internal_tensegrity_cores()
 		_build_dragon_intercell_ligaments()
 		_build_dragon_eye_aperture()
+		_build_dragon_ground_shadow()
+		_reset_dragon_limbs_neutral()
 	_apply_growth()
 	if ligament_mesh_inst:
 		ligament_mesh_inst.visible = intercell_ligaments_visible
@@ -1013,6 +1036,31 @@ func _build_dragon_eye_aperture() -> void:
 	eye_pupil_node.visible = false
 	eye_anchor_node.add_child(eye_pupil_node)
 
+func _build_dragon_ground_shadow() -> void:
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.queue_free()
+		ground_shadow_mesh_inst = null
+
+	var disc_mesh := CylinderMesh.new()
+	disc_mesh.top_radius = 0.22
+	disc_mesh.bottom_radius = 0.22
+	disc_mesh.height = 0.002
+	disc_mesh.radial_segments = 32
+	disc_mesh.rings = 1
+
+	var shadow_mat := StandardMaterial3D.new()
+	shadow_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	shadow_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	shadow_mat.albedo_color = Color(0.04, 0.07, 0.12, 0.45)
+
+	ground_shadow_mesh_inst = MeshInstance3D.new()
+	ground_shadow_mesh_inst.name = "DragonGroundShadow"
+	ground_shadow_mesh_inst.mesh = disc_mesh
+	ground_shadow_mesh_inst.material_override = shadow_mat
+	ground_shadow_mesh_inst.position = Vector3(0.0, -0.268, 0.0)
+	ground_shadow_mesh_inst.visible = crystal_shell_visible
+	add_child(ground_shadow_mesh_inst)
+
 var _dragon_look_yaw: float = 0.0
 var _dragon_look_pitch: float = 0.0
 
@@ -1034,7 +1082,9 @@ func _reset_dragon_limbs_neutral() -> void:
 	_tail_vel_3 = 0.0
 	_flight_weight = 0.0
 	for c_name in dragon_cell_nodes.keys():
-		_apply_dragon_face_joint(c_name, 0.0, 0.0, 0.0, 0.0, 1.0, Vector3.ZERO)
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		var r_rot: Vector3 = DRAGON_REST_POSE.get(role, Vector3.ZERO)
+		_apply_dragon_face_joint(c_name, r_rot.x, r_rot.y, r_rot.z, 0.0, 1.0, Vector3.ZERO)
 		var j = tensegrity_joints.get(c_name)
 		if j is RdBuildJoint3D:
 			j.reset_to_neutral()
@@ -1051,8 +1101,9 @@ func _update_harmonic_wobble(delta: float) -> void:
 	_wobble_tvel += f_trans * delta
 	_wobble_trans += _wobble_tvel * delta
 
-	rotation = _wobble_rot
-	position = _wobble_trans
+	if character_model != CharacterModel.DRAGON:
+		rotation = _wobble_rot
+		position = _wobble_trans
 
 func _apply_dragon_face_joint(
 	c_name: String,
@@ -1071,7 +1122,8 @@ func _apply_dragon_face_joint(
 	var parent_name: String = String(tree_info.get("parent", ""))
 
 	# Biomorphic angular limits preventing mesh self-inversion
-	pitch_rad = clampf(pitch_rad, deg_to_rad(-48.0), deg_to_rad(48.0))
+	var max_pitch := deg_to_rad(72.0) if c_name.begins_with("tail_") else deg_to_rad(48.0)
+	pitch_rad = clampf(pitch_rad, -max_pitch, max_pitch)
 	yaw_rad = clampf(yaw_rad, deg_to_rad(-55.0), deg_to_rad(55.0))
 	roll_rad = clampf(roll_rad, deg_to_rad(-50.0), deg_to_rad(50.0))
 	ext = clampf(ext, -0.3, 0.45)
@@ -1132,20 +1184,20 @@ func _update_dragon_idle_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(tilt_r * 0.012 + lin_r * 0.006 + _inertial_lag_trans.x * 0.5, -b_sin * 0.003 - lin_y * 0.010 + _inertial_lag_trans.y * 0.5, tilt_p * 0.010 + lin_p * 0.006 + _inertial_lag_trans.z * 0.5)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.04 + tilt_p * 0.25 + lin_p * 0.15 + _inertial_lag_rot.x * 0.3, tilt_r * 0.10 + gyro_y * 0.08 + _inertial_lag_rot.y * 0.3, tilt_r * 0.20 + lin_r * 0.12 + _inertial_lag_rot.z * 0.3, -b_sin * 0.12 - lin_y * 0.25, 1.0 - b_sin * 0.1 + absf(lin_y) * 0.4, root_sway)
+				var root_sway := Vector3(tilt_r * 0.008 + lin_r * 0.004 + _inertial_lag_trans.x * 0.4, -b_sin * 0.003 - lin_y * 0.015 + _inertial_lag_trans.y * 0.4, tilt_p * 0.006 + lin_p * 0.004 + _inertial_lag_trans.z * 0.4)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.02 + tilt_p * 0.12 + lin_p * 0.08 + _inertial_lag_rot.x * 0.2, tilt_r * 0.06 + gyro_y * 0.06 + _inertial_lag_rot.y * 0.2, tilt_r * 0.12 + lin_r * 0.08 + _inertial_lag_rot.z * 0.2, -b_sin * 0.08 - lin_y * 0.20, 1.0 - b_sin * 0.1 + absf(lin_y) * 0.3, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, b_sin * 0.06 + tilt_p * 0.35 + lin_p * 0.20 - gyro_p * 0.15 + _inertial_lag_rot.x * 0.4, b_cos * 0.04 + gyro_y * 0.15 + _inertial_lag_rot.y * 0.4, b_sin * 0.03 + tilt_r * 0.25 + gyro_r * 0.10 + _inertial_lag_rot.z * 0.4, b_sin * 0.20 - lin_y * 0.20, 1.0 + b_sin * 0.15 + _motion_energy * 0.25)
+				_apply_dragon_face_joint(c_name, -0.14 + b_sin * 0.04 + tilt_p * 0.15 + lin_p * 0.10 - gyro_p * 0.08 + _inertial_lag_rot.x * 0.3, b_cos * 0.03 + gyro_y * 0.10 + _inertial_lag_rot.y * 0.3, b_sin * 0.02 + tilt_r * 0.12 + gyro_r * 0.06 + _inertial_lag_rot.z * 0.3, b_sin * 0.15 - lin_y * 0.15, 1.0 + b_sin * 0.12 + _motion_energy * 0.2)
 			"chest":
-				_apply_dragon_face_joint(c_name, b_sin * 0.08 + tilt_p * 0.45 + lin_p * 0.25 - gyro_p * 0.20 + _inertial_lag_rot.x * 0.5, gyro_y * 0.20 + _inertial_lag_rot.y * 0.5, -b_cos * 0.03 - tilt_r * 0.15 + _inertial_lag_rot.z * 0.4, b_sin * 0.28 - lin_y * 0.15, 1.0 + b_sin * 0.20 + _motion_energy * 0.30)
+				_apply_dragon_face_joint(c_name, -0.10 + b_sin * 0.05 + tilt_p * 0.15 + lin_p * 0.12 - gyro_p * 0.10 + _inertial_lag_rot.x * 0.3, gyro_y * 0.12 + _inertial_lag_rot.y * 0.3, -b_cos * 0.02 - tilt_r * 0.10 + _inertial_lag_rot.z * 0.3, b_sin * 0.20 - lin_y * 0.12, 1.0 + b_sin * 0.15 + _motion_energy * 0.25)
 			"neck":
-				var n_pitch := -b_sin * 0.08 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.5
-				var n_yaw := sin(breath_phase * 0.5) * 0.06 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.5
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, b_cos * 0.15 - lin_y * 0.10, 1.0 + b_cos * 0.12)
+				var n_pitch := 0.22 - b_sin * 0.04 - tilt_p * 0.20 - gyro_p * 0.15 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.3
+				var n_yaw := sin(breath_phase * 0.5) * 0.05 + gyro_y * 0.18 - tilt_r * 0.10 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.10 + _inertial_lag_rot.z * 0.2, b_cos * 0.10 - lin_y * 0.08, 1.0 + b_cos * 0.10)
 			"head":
-				var h_pitch := b_sin * 0.05 + tilt_p * 0.50 - gyro_p * 0.30 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.6
-				var h_yaw := sin(breath_phase * 0.3) * 0.10 + gyro_y * 0.35 - tilt_r * 0.20 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.6
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.20 + _inertial_lag_rot.z * 0.3, b_sin * 0.12, 1.0 + b_sin * 0.10)
+				var h_pitch := 0.06 + b_sin * 0.03 - tilt_p * 0.20 - gyro_p * 0.18 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.4
+				var h_yaw := sin(breath_phase * 0.3) * 0.08 + gyro_y * 0.22 - tilt_r * 0.12 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.4
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.12 + _inertial_lag_rot.z * 0.2, b_sin * 0.08, 1.0 + b_sin * 0.08)
 			"wing_l_1":
 				var reach_p := -deg_to_rad(20.0) * reach_weight_left
 				var reach_y := -deg_to_rad(28.0) * reach_weight_left
@@ -1183,22 +1235,26 @@ func _update_dragon_idle_gait(delta: float) -> void:
 				var flap_r := flap * sin(_anim_time * (9.0 + absf(lin_y) * 10.0)) + (sin(_anim_time * 6.0) * 0.25 * _flight_weight)
 				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p - tilt_p * 0.20, b_sin * 0.18 + reach_y + bank_r, -b_sin * 0.20 + reach_r + bank_r * 1.3 + flight_span_r, b_sin * 0.30 + reach_e + flap_r * 0.3 + _flight_weight * 0.18, 1.0 + absf(b_sin) * 0.25 + flap * 0.6 + _flight_weight * 0.35)
 			"leg_l_1":
-				_apply_dragon_face_joint(c_name, -b_sin * 0.05 + tilt_p * 0.20, 0.0, -b_sin * 0.04 - tilt_r * 0.15, -absf(b_sin) * 0.08 - lin_y * 0.20 - tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
+				_apply_dragon_face_joint(c_name, -0.14 - b_sin * 0.03 + tilt_p * 0.10, 0.0, -tilt_r * 0.10, -absf(b_sin) * 0.04 - lin_y * 0.15 - tilt_r * 0.18, 1.0 + absf(b_sin) * 0.08)
 			"leg_l_2":
-				_apply_dragon_face_joint(c_name, b_sin * 0.05 - tilt_p * 0.15, 0.0, b_sin * 0.04 + tilt_r * 0.10, -absf(b_sin) * 0.08 - lin_y * 0.20 - tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
+				_apply_dragon_face_joint(c_name, -0.12 + b_sin * 0.03 - tilt_p * 0.08, 0.0, tilt_r * 0.08, -absf(b_sin) * 0.04 - lin_y * 0.15 - tilt_r * 0.18, 1.0 + absf(b_sin) * 0.08)
 			"leg_r_1":
-				_apply_dragon_face_joint(c_name, -b_sin * 0.05 + tilt_p * 0.20, 0.0, b_sin * 0.04 + tilt_r * 0.15, -absf(b_sin) * 0.08 - lin_y * 0.20 + tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
+				_apply_dragon_face_joint(c_name, -0.14 - b_sin * 0.03 + tilt_p * 0.10, 0.0, tilt_r * 0.10, -absf(b_sin) * 0.04 - lin_y * 0.15 + tilt_r * 0.18, 1.0 + absf(b_sin) * 0.08)
 			"leg_r_2":
-				_apply_dragon_face_joint(c_name, b_sin * 0.05 - tilt_p * 0.15, 0.0, -b_sin * 0.04 - tilt_r * 0.10, -absf(b_sin) * 0.08 - lin_y * 0.20 + tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
+				_apply_dragon_face_joint(c_name, -0.12 + b_sin * 0.03 - tilt_p * 0.08, 0.0, -tilt_r * 0.08, -absf(b_sin) * 0.04 - lin_y * 0.15 + tilt_r * 0.18, 1.0 + absf(b_sin) * 0.08)
 			"tail_1":
 				var t1 := sin(breath_phase * 0.75 - 0.4)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 0.4) * 0.06 - tilt_p * 0.25, t1 * 0.16 + _tail_lag_1, 0.0, 0.05, 1.0 + absf(t1) * 0.15)
+				_apply_dragon_face_joint(c_name, 0.96 + cos(breath_phase * 0.75 - 0.4) * 0.04 + tilt_p * 0.15, t1 * 0.14 + _tail_lag_1, 0.0, 0.04, 1.0 + absf(t1) * 0.12)
 			"tail_2":
 				var t2 := sin(breath_phase * 0.75 - 1.1)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.1) * 0.08 - tilt_p * 0.40, t2 * 0.26 + _tail_lag_2, 0.0, 0.08, 1.0 + absf(t2) * 0.20)
+				_apply_dragon_face_joint(c_name, 0.78 + cos(breath_phase * 0.75 - 1.1) * 0.06 + tilt_p * 0.20, t2 * 0.22 + _tail_lag_2, 0.0, 0.06, 1.0 + absf(t2) * 0.15)
 			"tail_3":
 				var t3 := sin(breath_phase * 0.75 - 1.8)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.8) * 0.12 - tilt_p * 0.55, t3 * 0.36 + _tail_lag_3, 0.0, 0.10, 1.0 + absf(t3) * 0.25)
+				_apply_dragon_face_joint(c_name, 0.61 + cos(breath_phase * 0.75 - 1.8) * 0.08 + tilt_p * 0.25, t3 * 0.30 + _tail_lag_3, 0.0, 0.08, 1.0 + absf(t3) * 0.18)
+
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		var shadow_scale := 1.0 + b_sin * 0.03 - lin_y * 0.10
+		ground_shadow_mesh_inst.scale = Vector3(shadow_scale, 1.0, shadow_scale)
 
 func _update_dragon_walk_gait(delta: float) -> void:
 	if sensors_active():
@@ -1239,22 +1295,22 @@ func _update_dragon_walk_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(p_sin * 0.010 + tilt_r * 0.008 + _inertial_lag_trans.x * 0.5, absf(p_sin) * 0.006 - 0.003 - lin_y * 0.008 + _inertial_lag_trans.y * 0.5, -p_cos * 0.005 + tilt_p * 0.008 + _inertial_lag_trans.z * 0.5)
-				_apply_dragon_face_joint(c_name, absf(p_sin) * 0.06 + tilt_p * 0.25 + _inertial_lag_rot.x * 0.3, p_sin * 0.15 + gyro_y * 0.10 + _inertial_lag_rot.y * 0.3, p_sin * 0.10 + tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, absf(p_sin) * 0.15 - lin_y * 0.20, 1.15 + absf(p_sin) * 0.25 + _motion_energy * 0.3, root_sway)
+				var root_sway := Vector3(p_sin * 0.008 + tilt_r * 0.006 + _inertial_lag_trans.x * 0.4, absf(p_sin) * 0.004 - 0.002 - lin_y * 0.012 + _inertial_lag_trans.y * 0.4, -p_cos * 0.004 + tilt_p * 0.006 + _inertial_lag_trans.z * 0.4)
+				_apply_dragon_face_joint(c_name, absf(p_sin) * 0.04 + tilt_p * 0.15 + _inertial_lag_rot.x * 0.2, p_sin * 0.12 + gyro_y * 0.08 + _inertial_lag_rot.y * 0.2, p_sin * 0.08 + tilt_r * 0.12 + _inertial_lag_rot.z * 0.2, absf(p_sin) * 0.10 - lin_y * 0.15, 1.15 + absf(p_sin) * 0.20 + _motion_energy * 0.25, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, p_cos * 0.08 + tilt_p * 0.30 - gyro_p * 0.12 + _inertial_lag_rot.x * 0.4, -p_sin * 0.22 + gyro_y * 0.15 + _inertial_lag_rot.y * 0.4, -p_sin * 0.12 + tilt_r * 0.20 + _inertial_lag_rot.z * 0.4, p_cos * 0.18 - lin_y * 0.15, 1.18 + absf(p_cos) * 0.25 + _motion_energy * 0.3)
+				_apply_dragon_face_joint(c_name, -0.14 + p_cos * 0.05 + tilt_p * 0.15 - gyro_p * 0.08 + _inertial_lag_rot.x * 0.3, -p_sin * 0.18 + gyro_y * 0.12 + _inertial_lag_rot.y * 0.3, -p_sin * 0.08 + tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, p_cos * 0.14 - lin_y * 0.12, 1.18 + absf(p_cos) * 0.20 + _motion_energy * 0.25)
 			"chest":
 				var ch_s := sin(phi - 0.6)
-				_apply_dragon_face_joint(c_name, -cos(phi - 0.6) * 0.06 + tilt_p * 0.35 - gyro_p * 0.15 + _inertial_lag_rot.x * 0.5, ch_s * 0.18 + gyro_y * 0.18 + _inertial_lag_rot.y * 0.5, ch_s * 0.10 - tilt_r * 0.15 + _inertial_lag_rot.z * 0.4, -cos(phi - 0.6) * 0.16 - lin_y * 0.12, 1.20 + absf(ch_s) * 0.25 + _motion_energy * 0.35)
+				_apply_dragon_face_joint(c_name, -0.10 - cos(phi - 0.6) * 0.04 + tilt_p * 0.15 - gyro_p * 0.10 + _inertial_lag_rot.x * 0.3, ch_s * 0.14 + gyro_y * 0.14 + _inertial_lag_rot.y * 0.3, ch_s * 0.08 - tilt_r * 0.12 + _inertial_lag_rot.z * 0.3, -cos(phi - 0.6) * 0.12 - lin_y * 0.10, 1.20 + absf(ch_s) * 0.20 + _motion_energy * 0.30)
 			"neck":
 				var nk_s := sin(phi - 1.0)
-				var n_pitch := sin(phi * 2.0) * 0.07 + tilt_p * 0.30 - gyro_p * 0.20 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.5
-				var n_yaw := -nk_s * 0.14 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.5
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.12 + _inertial_lag_rot.z * 0.3, nk_s * 0.14, 1.15 + absf(nk_s) * 0.20)
+				var n_pitch := 0.22 + sin(phi * 2.0) * 0.05 - tilt_p * 0.18 - gyro_p * 0.15 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.3
+				var n_yaw := -nk_s * 0.12 + gyro_y * 0.20 - tilt_r * 0.12 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.10 + _inertial_lag_rot.z * 0.2, nk_s * 0.10, 1.15 + absf(nk_s) * 0.18)
 			"head":
-				var h_pitch := cos(phi * 2.0) * 0.06 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.6
-				var h_yaw := -sin(phi - 1.4) * 0.08 + gyro_y * 0.30 - tilt_r * 0.20 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.6
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, p_cos * 0.12, 1.12 + absf(p_sin) * 0.18)
+				var h_pitch := 0.06 + cos(phi * 2.0) * 0.04 - tilt_p * 0.18 - gyro_p * 0.18 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.4
+				var h_yaw := -sin(phi - 1.4) * 0.06 + gyro_y * 0.24 - tilt_r * 0.15 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.4
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.12 + _inertial_lag_rot.z * 0.2, p_cos * 0.10, 1.12 + absf(p_sin) * 0.15)
 			"wing_l_1":
 				var wl1 := sin(phi)
 				var reach_p := -deg_to_rad(20.0) * reach_weight_left
@@ -1288,24 +1344,28 @@ func _update_dragon_walk_gait(delta: float) -> void:
 				var flight_span_r := -deg_to_rad(22.0) * _flight_weight
 				_apply_dragon_face_joint(c_name, -wr2 * 0.20 + reach_p - tilt_p * 0.18, wr2 * 0.16 + reach_y + bank_r, -wr2 * 0.18 + reach_r + bank_r + flight_span_r, absf(wr2) * 0.28 + _flight_weight * 0.15, 1.25 + absf(wr2) * 0.35 + flap * 0.5 + _flight_weight * 0.30)
 			"leg_l_1":
-				_apply_dragon_face_joint(c_name, p_sin * 0.30 + tilt_p * 0.15, 0.0, -absf(p_sin) * 0.08 - tilt_r * 0.15, maxf(0.0, p_sin) * 0.15 - lin_y * 0.20 - tilt_r * 0.10, 1.25 + absf(p_sin) * 0.30)
+				_apply_dragon_face_joint(c_name, -0.14 + p_sin * 0.24 + tilt_p * 0.10, 0.0, -absf(p_sin) * 0.06 - tilt_r * 0.12, maxf(0.0, p_sin) * 0.12 - lin_y * 0.15 - tilt_r * 0.10, 1.25 + absf(p_sin) * 0.25)
 			"leg_l_2":
-				_apply_dragon_face_joint(c_name, -p_sin * 0.26 - tilt_p * 0.10, 0.0, absf(p_sin) * 0.08 + tilt_r * 0.10, maxf(0.0, -p_sin) * 0.15 - lin_y * 0.20 - tilt_r * 0.10, 1.28 + absf(p_sin) * 0.35)
+				_apply_dragon_face_joint(c_name, -0.12 - p_sin * 0.20 - tilt_p * 0.08, 0.0, absf(p_sin) * 0.06 + tilt_r * 0.08, maxf(0.0, -p_sin) * 0.12 - lin_y * 0.15 - tilt_r * 0.10, 1.28 + absf(p_sin) * 0.28)
 			"leg_r_1":
 				var r_sin := -p_sin
-				_apply_dragon_face_joint(c_name, r_sin * 0.30 + tilt_p * 0.15, 0.0, absf(r_sin) * 0.08 + tilt_r * 0.15, maxf(0.0, r_sin) * 0.15 - lin_y * 0.20 + tilt_r * 0.10, 1.25 + absf(r_sin) * 0.30)
+				_apply_dragon_face_joint(c_name, -0.14 + r_sin * 0.24 + tilt_p * 0.10, 0.0, absf(r_sin) * 0.06 + tilt_r * 0.12, maxf(0.0, r_sin) * 0.12 - lin_y * 0.15 + tilt_r * 0.10, 1.25 + absf(r_sin) * 0.25)
 			"leg_r_2":
 				var r_sin := -p_sin
-				_apply_dragon_face_joint(c_name, -r_sin * 0.26 - tilt_p * 0.10, 0.0, -absf(r_sin) * 0.08 - tilt_r * 0.10, maxf(0.0, -r_sin) * 0.15 - lin_y * 0.20 + tilt_r * 0.10, 1.28 + absf(r_sin) * 0.35)
+				_apply_dragon_face_joint(c_name, -0.12 - r_sin * 0.20 - tilt_p * 0.08, 0.0, -absf(r_sin) * 0.06 - tilt_r * 0.08, maxf(0.0, -r_sin) * 0.12 - lin_y * 0.15 + tilt_r * 0.10, 1.28 + absf(r_sin) * 0.28)
 			"tail_1":
 				var tw1 := -sin(phi - 0.6)
-				_apply_dragon_face_joint(c_name, cos(phi - 0.6) * 0.08 - tilt_p * 0.25, tw1 * 0.26 + _tail_lag_1, 0.0, 0.06, 1.18 + absf(tw1) * 0.25)
+				_apply_dragon_face_joint(c_name, 0.96 + cos(phi - 0.6) * 0.06 + tilt_p * 0.15, tw1 * 0.22 + _tail_lag_1, 0.0, 0.05, 1.18 + absf(tw1) * 0.20)
 			"tail_2":
 				var tw2 := -sin(phi - 1.3)
-				_apply_dragon_face_joint(c_name, cos(phi - 1.3) * 0.10 - tilt_p * 0.40, tw2 * 0.36 + _tail_lag_2, 0.0, 0.08, 1.22 + absf(tw2) * 0.30)
+				_apply_dragon_face_joint(c_name, 0.78 + cos(phi - 1.3) * 0.08 + tilt_p * 0.20, tw2 * 0.32 + _tail_lag_2, 0.0, 0.06, 1.22 + absf(tw2) * 0.25)
 			"tail_3":
 				var tw3 := -sin(phi - 2.0)
-				_apply_dragon_face_joint(c_name, cos(phi - 2.0) * 0.14 - tilt_p * 0.55, tw3 * 0.46 + _tail_lag_3, 0.0, 0.10, 1.25 + absf(tw3) * 0.35)
+				_apply_dragon_face_joint(c_name, 0.61 + cos(phi - 2.0) * 0.10 + tilt_p * 0.25, tw3 * 0.42 + _tail_lag_3, 0.0, 0.08, 1.25 + absf(tw3) * 0.30)
+
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		var shadow_scale := 1.0 + absf(p_sin) * 0.04 - lin_y * 0.10
+		ground_shadow_mesh_inst.scale = Vector3(shadow_scale, 1.0, shadow_scale)
 
 func _update_dragon_squat_gait(delta: float) -> void:
 	var act_cluster: int = _active_dragon_cluster()
@@ -1317,20 +1377,20 @@ func _update_dragon_squat_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(0.0, -0.024 + pulse * 0.02, -0.008)
-				_apply_dragon_face_joint(c_name, 0.14, 0.0, 0.0, -0.18, 1.35, root_sway)
+				var root_sway := Vector3(0.0, -0.025 + pulse * 0.015, -0.005)
+				_apply_dragon_face_joint(c_name, 0.04, 0.0, 0.0, -0.16, 1.35, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, 0.18, 0.0, 0.0, -0.16, 1.40)
+				_apply_dragon_face_joint(c_name, 0.08, 0.0, 0.0, -0.14, 1.40)
 			"chest":
-				_apply_dragon_face_joint(c_name, 0.14, 0.0, 0.0, -0.14, 1.38)
+				_apply_dragon_face_joint(c_name, 0.06, 0.0, 0.0, -0.12, 1.38)
 			"neck":
-				var n_pitch := -0.22 + _dragon_look_pitch * 0.3
+				var n_pitch := 0.10 + _dragon_look_pitch * 0.3
 				var n_yaw := _dragon_look_yaw * 0.3
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.12, 1.30)
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.08, 1.30)
 			"head":
-				var h_pitch := -0.08 + _dragon_look_pitch * 0.7
+				var h_pitch := 0.02 + _dragon_look_pitch * 0.7
 				var h_yaw := _dragon_look_yaw * 0.7
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.08, 1.25)
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.06, 1.25)
 			"wing_l_1":
 				_apply_dragon_face_joint(c_name, 0.18, -0.16, -0.20, -0.15, 1.35)
 			"wing_l_2":
@@ -1340,15 +1400,18 @@ func _update_dragon_squat_gait(delta: float) -> void:
 			"wing_r_2":
 				_apply_dragon_face_joint(c_name, 0.14, 0.12, 0.24, -0.20, 1.40)
 			"leg_l_1", "leg_r_1":
-				_apply_dragon_face_joint(c_name, 0.38, 0.0, -0.12, -0.22, 1.45)
+				_apply_dragon_face_joint(c_name, 0.24, 0.0, 0.0, -0.20, 1.45)
 			"leg_l_2", "leg_r_2":
-				_apply_dragon_face_joint(c_name, -0.40, 0.0, 0.12, -0.24, 1.50)
+				_apply_dragon_face_joint(c_name, -0.28, 0.0, 0.0, -0.22, 1.50)
 			"tail_1":
-				_apply_dragon_face_joint(c_name, -0.14, 0.0, 0.0, -0.10, 1.30)
+				_apply_dragon_face_joint(c_name, 1.05, 0.0, 0.0, -0.05, 1.30)
 			"tail_2":
-				_apply_dragon_face_joint(c_name, -0.16, sin(_anim_time * 3.5) * 0.10, 0.0, -0.12, 1.30)
+				_apply_dragon_face_joint(c_name, 0.90, sin(_anim_time * 3.5) * 0.10, 0.0, -0.05, 1.30)
 			"tail_3":
-				_apply_dragon_face_joint(c_name, -0.18, sin(_anim_time * 3.5 - 0.7) * 0.18, 0.0, -0.14, 1.30)
+				_apply_dragon_face_joint(c_name, 0.75, sin(_anim_time * 3.5 - 0.7) * 0.18, 0.0, -0.05, 1.30)
+
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.scale = Vector3(1.12, 1.0, 1.12)
 
 func _update_dragon_alert_gait(delta: float) -> void:
 	var act_cluster: int = _active_dragon_cluster()
@@ -1360,20 +1423,20 @@ func _update_dragon_alert_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(0.0, 0.015 + pulse * 0.02, 0.0)
-				_apply_dragon_face_joint(c_name, -0.15 + pulse * 0.04, 0.0, 0.0, 0.20 + pulse * 0.1, 1.45, root_sway)
+				var root_sway := Vector3(0.0, 0.012 + pulse * 0.015, 0.0)
+				_apply_dragon_face_joint(c_name, -0.10 + pulse * 0.03, 0.0, 0.0, 0.15 + pulse * 0.08, 1.45, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, -0.20 + pulse * 0.04, 0.0, 0.0, 0.25 + pulse * 0.10, 1.55)
+				_apply_dragon_face_joint(c_name, -0.18 + pulse * 0.03, 0.0, 0.0, 0.20 + pulse * 0.08, 1.55)
 			"chest":
-				_apply_dragon_face_joint(c_name, -0.22 + pulse * 0.05, 0.0, 0.0, 0.30 + pulse * 0.12, 1.65)
+				_apply_dragon_face_joint(c_name, -0.16 + pulse * 0.04, 0.0, 0.0, 0.22 + pulse * 0.10, 1.65)
 			"neck":
-				var n_pitch := 0.28 + pulse * 0.06 + _dragon_look_pitch * 0.3
+				var n_pitch := 0.32 + pulse * 0.05 + _dragon_look_pitch * 0.3
 				var n_yaw := _dragon_look_yaw * 0.3
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.22 + pulse * 0.08, 1.60)
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.18 + pulse * 0.06, 1.60)
 			"head":
-				var h_pitch := 0.20 + _dragon_look_pitch * 0.7
+				var h_pitch := 0.12 + _dragon_look_pitch * 0.7
 				var h_yaw := sin(_anim_time * 2.5) * 0.12 + _dragon_look_yaw * 0.7
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.18 + pulse * 0.06, 1.55)
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.15 + pulse * 0.05, 1.55)
 			"wing_l_1":
 				_apply_dragon_face_joint(c_name, -0.22, -0.32, 0.42 + pulse * 0.08, 0.30, 1.65)
 			"wing_l_2":
@@ -1383,15 +1446,18 @@ func _update_dragon_alert_gait(delta: float) -> void:
 			"wing_r_2":
 				_apply_dragon_face_joint(c_name, -0.15, 0.24, -0.48 - pulse * 0.10, 0.35, 1.75)
 			"leg_l_1", "leg_r_1":
-				_apply_dragon_face_joint(c_name, 0.12, 0.0, 0.0, 0.15, 1.50)
+				_apply_dragon_face_joint(c_name, -0.08, 0.0, 0.0, 0.12, 1.50)
 			"leg_l_2", "leg_r_2":
-				_apply_dragon_face_joint(c_name, -0.10, 0.0, 0.0, 0.15, 1.50)
+				_apply_dragon_face_joint(c_name, -0.06, 0.0, 0.0, 0.12, 1.50)
 			"tail_1":
-				_apply_dragon_face_joint(c_name, 0.22, sin(_anim_time * 4.5) * 0.14, 0.0, 0.20, 1.50)
+				_apply_dragon_face_joint(c_name, 1.02, sin(_anim_time * 4.5) * 0.14, 0.0, 0.12, 1.50)
 			"tail_2":
-				_apply_dragon_face_joint(c_name, 0.28, sin(_anim_time * 4.5 - 0.7) * 0.22, 0.0, 0.25, 1.55)
+				_apply_dragon_face_joint(c_name, 0.85, sin(_anim_time * 4.5 - 0.7) * 0.22, 0.0, 0.15, 1.55)
 			"tail_3":
-				_apply_dragon_face_joint(c_name, 0.34, sin(_anim_time * 4.5 - 1.4) * 0.32, 0.0, 0.30, 1.60)
+				_apply_dragon_face_joint(c_name, 0.70, sin(_anim_time * 4.5 - 1.4) * 0.32, 0.0, 0.18, 1.60)
+
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.scale = Vector3(0.95, 1.0, 0.95)
 
 func _update_dragon_sleep_gait(delta: float) -> void:
 	var act_cluster: int = _active_dragon_cluster()
@@ -1403,16 +1469,16 @@ func _update_dragon_sleep_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(0.0, -0.026 + slow_b * 0.003, 0.0)
-				_apply_dragon_face_joint(c_name, 0.08, 0.0, 0.0, -0.15 + slow_b * 0.06, 0.65, root_sway)
+				var root_sway := Vector3(0.0, -0.020 + slow_b * 0.003, 0.0)
+				_apply_dragon_face_joint(c_name, 0.04, 0.0, 0.0, -0.12 + slow_b * 0.04, 0.65, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, 0.12, 0.18, 0.0, -0.12 + slow_b * 0.08, 0.65)
+				_apply_dragon_face_joint(c_name, 0.08, 0.14, 0.0, -0.10 + slow_b * 0.05, 0.65)
 			"chest":
-				_apply_dragon_face_joint(c_name, 0.10, 0.20, 0.0, -0.10 + slow_b * 0.08, 0.65)
+				_apply_dragon_face_joint(c_name, 0.06, 0.16, 0.0, -0.08 + slow_b * 0.05, 0.65)
 			"neck":
-				_apply_dragon_face_joint(c_name, 0.30, 0.28, 0.0, -0.08, 0.60)
+				_apply_dragon_face_joint(c_name, 0.18, 0.22, 0.0, -0.06, 0.60)
 			"head":
-				_apply_dragon_face_joint(c_name, 0.22, 0.18, 0.0, -0.06, 0.60)
+				_apply_dragon_face_joint(c_name, 0.10, 0.14, 0.0, -0.04, 0.60)
 			"wing_l_1":
 				_apply_dragon_face_joint(c_name, 0.22, 0.10, -0.38, -0.18, 0.60)
 			"wing_l_2":
@@ -1422,15 +1488,18 @@ func _update_dragon_sleep_gait(delta: float) -> void:
 			"wing_r_2":
 				_apply_dragon_face_joint(c_name, 0.18, -0.08, 0.32, -0.22, 0.60)
 			"leg_l_1", "leg_r_1":
-				_apply_dragon_face_joint(c_name, 0.30, 0.0, 0.0, -0.18, 0.60)
+				_apply_dragon_face_joint(c_name, 0.18, 0.0, 0.0, -0.16, 0.60)
 			"leg_l_2", "leg_r_2":
-				_apply_dragon_face_joint(c_name, -0.32, 0.0, 0.0, -0.20, 0.60)
+				_apply_dragon_face_joint(c_name, -0.20, 0.0, 0.0, -0.18, 0.60)
 			"tail_1":
-				_apply_dragon_face_joint(c_name, 0.08, 0.28, 0.0, -0.10, 0.60)
+				_apply_dragon_face_joint(c_name, 0.88, 0.24, 0.0, -0.08, 0.60)
 			"tail_2":
-				_apply_dragon_face_joint(c_name, 0.10, 0.38, 0.0, -0.12, 0.60)
+				_apply_dragon_face_joint(c_name, 0.72, 0.32, 0.0, -0.10, 0.60)
 			"tail_3":
-				_apply_dragon_face_joint(c_name, 0.12, 0.45, 0.0, -0.14, 0.60)
+				_apply_dragon_face_joint(c_name, 0.58, 0.40, 0.0, -0.12, 0.60)
+
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.scale = Vector3(1.08, 1.0, 1.08)
 
 func _update_dragon_reach_ik(delta: float) -> void:
 	var target_weight_l := 0.0
@@ -1859,6 +1928,8 @@ func _apply_tension_to_joints() -> void:
 			joint.cord_tension = tensegrity_tension
 
 func _update_shell_visibility() -> void:
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.visible = crystal_shell_visible
 	for part_name in shell_mesh_instances.keys():
 		var mi = shell_mesh_instances[part_name]
 		if mi is MeshInstance3D:
@@ -1973,6 +2044,8 @@ func _apply_growth() -> void:
 		_sync_dragon_active_cluster_nodes()
 	_update_shell_visibility()
 	_update_tensegrity_visibility()
+	if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst):
+		ground_shadow_mesh_inst.visible = crystal_shell_visible
 	if ligament_immediate_mesh:
 		ligament_immediate_mesh.clear_surfaces()
 
@@ -2488,10 +2561,17 @@ func _update_accel_lean(delta: float) -> void:
 	var a: Vector3 = (_smooth_gravity if _smooth_gravity.length_squared() > 0.1 else accel()) / GRAVITY_MSS
 	var follow: float = clampf(ACCEL_FOLLOW * delta, 0.0, 1.0)
 	_lean = _lean.lerp(Vector2(clampf(a.x, -1.0, 1.0), clampf(a.z, -1.0, 1.0)), follow)
-	rotation.z = -_lean.x * ACCEL_LEAN + _wobble_rot.z + _inertial_lag_rot.z
-	rotation.x = _lean.y * ACCEL_LEAN + _wobble_rot.x + _inertial_lag_rot.x
-	rotation.y = _wobble_rot.y + _inertial_lag_rot.y
-	position = Vector3(0.0, 0.08, 0.0) + _wobble_trans + _inertial_lag_trans
+	if character_model == CharacterModel.DRAGON:
+		# Hexy Dragon is grounded on its paws on the ground plane with contact shadow.
+		# Root stays stable and upright in world space; all lean, bumps, gyro, and
+		# inertial dynamics are expressed through internal suspension (legs, spine, neck, tail).
+		rotation = Vector3.ZERO
+		position = Vector3(0.0, 0.08, 0.0)
+	else:
+		rotation.z = -_lean.x * ACCEL_LEAN + _wobble_rot.z + _inertial_lag_rot.z
+		rotation.x = _lean.y * ACCEL_LEAN + _wobble_rot.x + _inertial_lag_rot.x
+		rotation.y = _wobble_rot.y + _inertial_lag_rot.y
+		position = Vector3(0.0, 0.08, 0.0) + _wobble_trans + _inertial_lag_trans
 	var mag_gaze_x: float = sin(_compass_heading) * 0.15 if _has_mag else 0.0
 	look_target = Vector3(_lean.x * 0.6 - _smooth_gyro.y * 0.12 + _vor_yaw * 1.5 + mag_gaze_x, 0.2 + _lean.y * 0.3 - _smooth_gyro.x * 0.08 + _vor_pitch * 1.2, 1.5)
 
@@ -2519,6 +2599,7 @@ func _update_hesitation(delta: float) -> void:
 	if hesitation <= 0.0005:
 		hesitation = 0.0
 		return
-	rotation.x -= hesitation * HESITATE_LEAN
+	if character_model != CharacterModel.DRAGON:
+		rotation.x -= hesitation * HESITATE_LEAN
 	look_target.y += hesitation * 0.15
 	hesitation *= exp(-HESITATE_DECAY * delta)
