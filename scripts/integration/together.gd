@@ -1225,11 +1225,27 @@ func song_transport(playing: bool) -> Dictionary:
 ## 32-piece window and keeps re-asking (20 x 2.5 s without one new piece) before it gives up.
 static func _song_pool() -> TrackPoolScript:
 	var p: TrackPoolScript = TrackPoolScript.new()
-	p.window = 16
+	# (gd6, build 778: 15 KB/s fell to 6 KB/s and on) 16 pieces of 15 KB slid in flight are
+	# 240 KB, more than Nearby's Bluetooth carries in one RETRY_MS (2.5 s): every window was
+	# re-asked while its pieces were still coming, the holder sent each again, and the queue of
+	# duplicates grew. Now ix64-hexy's own numbers (track_pool.gd:104-121): CHUNK_BYTES 768,
+	# WANT_WINDOW 8 ("6 KB in flight, which a room's radio carries without a burst"),
+	# RETRY_MS 2500, the window asked again only when it has emptied (_on_chunk); a window
+	# drains well inside RETRY_MS, so nothing crosses twice. (build 716 measured 768 B pieces
+	# at about 25 KB/s over Nearby.) retry_limit stays 20 (build 714: 3 gave up a 6.8 MB song).
+	p.window = TrackPoolScript.WANT_WINDOW
 	p.retry_limit = 20
-	p.slide = true
-	p.chunk_bytes = 15360  # 15 KB pieces (20 KB on the wire), 16 in flight: 6.8 MB is 443 pieces
+	p.slide = false
+	p.chunk_bytes = TrackPoolScript.CHUNK_BYTES
 	return p
+
+
+## Every phone of the song holds it (its song_ready came, this phone's own included).
+func _song_all_hold(now: Variant) -> bool:
+	for id: Variant in session.roster(now):
+		if not _song_ready.has(String(id)):
+			return false
+	return true
 
 
 func song_state() -> String:
@@ -1247,8 +1263,8 @@ func song_state() -> String:
 		var got: float = pool.progress(track)
 		if String(cur.get("by", "")) != session.my_id() and got >= 0.0:
 			return "getting song %d%%" % int(floorf(got * 100.0))
-		if String(cur.get("by", "")) == session.my_id() and _song_ready.size() < session.roster(now).size():
-			return "sending song"
+		if String(cur.get("by", "")) == session.my_id() and not _song_all_hold(now):
+			return "sending song %d%%" % int(floorf(_song_sent_progress * 100.0))
 		return "countdown"
 	var mode: String = String(deck.state(float(now))["mode"]) if now != null else ""
 	return "countdown" if mode == "armed" else mode
@@ -2032,7 +2048,7 @@ var _rx_said: Dictionary = {}
 
 func _track_rx_proof(peer: String, m: String, body: Variant, track: String) -> void:
 	if m == Spine.RADIO.track_offer and body is Dictionary:
-		_rx_said[track] = {"size": int((body as Dictionary).get("size", 0)), "tenth": -1}
+		_rx_said[track] = {"size": int((body as Dictionary).get("size", 0)), "tenth": -1, "since": int(Clock.the().ticks_ms())}
 		Proof.raw("song_track_rx offer bytes=%d from=%s" % [int((body as Dictionary).get("size", 0)), peer.left(8)])
 		return
 	if m != Spine.RADIO.track_chunk or not _rx_said.has(track):
@@ -2049,7 +2065,8 @@ func _track_rx_proof(peer: String, m: String, body: Variant, track: String) -> v
 		return
 	(_rx_said[track] as Dictionary)["tenth"] = tenth
 	var bytes: int = size if tenth >= 10 else mini(size, got * int(pool.chunk_bytes))
-	Proof.raw("song_track_rx bytes=%d/%d pieces=%d/%d" % [bytes, size, got, count])
+	var secs: float = maxf(0.001, float(int(Clock.the().ticks_ms()) - int((_rx_said[track] as Dictionary)["since"])) / 1000.0)
+	Proof.raw("song_track_rx bytes=%d/%d pieces=%d/%d s=%.1f kbps=%.1f" % [bytes, size, got, count, secs, float(bytes) / 1024.0 / secs])
 
 
 ## What the pool answered: its rows sent, a finished track held, a bad piece said.
@@ -2153,7 +2170,10 @@ func _song_tick(local_ms: int, now: Variant, cur: Dictionary, t: Dictionary) -> 
 		# plays Hexy's tune; a phone that joins later gets the same cue
 		# (gd6, build 716) the starter plays at once; a guest joins at the song's position
 		# as soon as it holds the file (deck.join_song)
-		if _song_at == null and session.roster(now).size() >= 2 and not _song_clock_wait(cur, local_ms):
+		# (gd6, build 778: "A22 is playing alone": the cue passed while the Fold was at 33/107)
+		# the cue waits until every joined phone holds the song (its song_ready: the file
+		# decoded, or Hexy's tune when its transfer truly failed); both stay silent until then
+		if _song_at == null and session.roster(now).size() >= 2 and _song_all_hold(now) and not _song_clock_wait(cur, local_ms):
 			_song_at = int(float(now)) + song_lead_ms
 			_song_proof("song_start", _rhythm_peer(cur), String(cur["act"]), "at=%d members=%d" % [int(_song_at), session.roster(now).size()])
 		_song_offer(session.roster(now), cur, held, local_ms)

@@ -283,7 +283,9 @@ func _initialize() -> void:
 	while not b.hold._song_fallback and t2 < second_at + 120000:
 		_step(phones, air, t2)
 		t2 += 500
-	for k in range(3):
+	# (gd6, build 778) the starter cues once the guest holds its stand-in: both start then
+	var t3_end: int = t2 + 10000
+	while not (a.hold.song_state() == "playing" and b.hold.song_state() == "playing") and t2 < t3_end:
 		_step(phones, air, t2)
 		t2 += 200
 	check(a.hold.song_state() == "playing" and b.hold.song_state() == "playing", "a lost transfer still plays on both phones")

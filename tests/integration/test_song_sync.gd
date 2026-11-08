@@ -76,6 +76,9 @@ func _late_join() -> void:
 	air.flush(64)
 	_step(phones, air, 100000)
 	check(bool(b.hold.join(a.mesh.id).ok), "the other phone joins")
+	# (build 778) the cue now waits for every phone's song_ready; a late join is the phone
+	# whose ready the starter already holds (a stand-in) while its file still comes: given here
+	a.hold._song_ready[b.mesh.id] = true
 	# the pieces cross slowly (4 a step): the cue (300 ms lead) comes before the file
 	var t: int = 100100
 	while (b.hold.deck == null or a.hold.deck == null) and t < 160000:
