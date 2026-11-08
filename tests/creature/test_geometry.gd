@@ -33,12 +33,19 @@ func _initialize() -> void:
 	var edge_set: Dictionary = {}
 	var degree: Array[int] = []
 	degree.resize(12)
-	var length: float = ends(members[0])[0].distance_to(ends(members[0])[1])
-	var equal: bool = true
+	# The vector equilibrium (Ball.rest_vertices, radius 1): 24 cords are its edges, all as long
+	# as its radius; 6 struts are the diagonals of its 6 square faces, sqrt(2) times a cord; each
+	# tip holds 4 cords and 1 strut (degree 5), every tip in exactly one strut.
+	var cord_len: float = ends(ball.cords[0])[0].distance_to(ends(ball.cords[0])[1])
+	var length: float = ends(ball.struts[0])[0].distance_to(ends(ball.struts[0])[1])
+	var equal: bool = is_equal_approx(cord_len, Ball.SCALE) and is_equal_approx(length, Ball.SCALE * sqrt(2.0))
 	var attached: bool = true
+	var cord_degree: Array[int] = []
+	cord_degree.resize(12)
 	for member in members:
 		var ab: Array[Vector3] = ends(member)
-		equal = equal and is_equal_approx(ab[0].distance_to(ab[1]), length)
+		var is_strut: bool = ball.struts.has(member)
+		equal = equal and is_equal_approx(ab[0].distance_to(ab[1]), length if is_strut else cord_len)
 		var ids: Array[int] = []
 		for endpoint in ab:
 			var found: int = -1
@@ -48,10 +55,14 @@ func _initialize() -> void:
 			attached = attached and found >= 0
 			if found >= 0:
 				degree[found] += 1
+				if not is_strut:
+					cord_degree[found] += 1
 				ids.append(found)
 		ids.sort()
 		edge_set[str(ids)] = true
-	check(attached and equal and edge_set.size() == 30 and degree.all(func(n: int) -> bool: return n == 5), "built brain: all 30 unique equal rest edges join tips of degree 5")
+	check(attached and equal and edge_set.size() == 30 and degree.all(func(n: int) -> bool: return n == 5)
+		and cord_degree.all(func(n: int) -> bool: return n == 4),
+		"built brain (vector equilibrium): 30 unique rest edges, 24 equal cords (4 at each tip) and 6 equal square-face diagonal struts (sqrt 2 x a cord, 1 at each tip)")
 	var centre := Vector3.ZERO
 	for point in actual_tips:
 		centre += point
@@ -65,11 +76,11 @@ func _initialize() -> void:
 		ball.set_lines(values)
 		var isolated: bool = true
 		for i in range(6):
-			isolated = isolated and (ball.struts[i].transform.is_equal_approx(before[i]) if i != line else is_equal_approx(ball.struts[i].basis.y.length(), length * 1.15))
+			isolated = isolated and (ball.struts[i].transform.is_equal_approx(before[i]) if i != line else is_equal_approx(ball.struts[i].basis.y.length(), length + Ball.EXTENSION * Ball.SCALE))
 		values[line] = false
 		ball.set_lines(values)
-		isolated = isolated and is_equal_approx(ball.struts[line].basis.y.length(), length * 0.85)
-		check(isolated, "line %d alone controls strut %d, +/-15 percent" % [line+1,line+1])
+		isolated = isolated and is_equal_approx(ball.struts[line].basis.y.length(), length - Ball.EXTENSION * Ball.SCALE)
+		check(isolated, "line %d alone controls strut %d, +/- EXTENSION (%.2f of a radius)" % [line+1, line+1, Ball.EXTENSION])
 		ball.set_lines([])
 		var mat: StandardMaterial3D = ball.struts[line].material_override
 		var mark: Node3D = ball.absent_marks[line]

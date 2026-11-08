@@ -177,12 +177,14 @@ func _test_core() -> void:
 	check(tips.size() == 12 and brain.struts.size() == 6 and brain.cords.size() == 24, "built tensegrity: 12 tips, 6 struts, 24 cords")
 	var degree: Array[int] = []
 	degree.resize(tips.size())
+	# the vector equilibrium: struts are square-face diagonals (sqrt 2 x a cord), cords all equal
 	var length: float = brain.struts[0].basis.y.length()
-	var equal: bool = true
+	var cord_len: float = brain.cords[0].basis.y.length()
+	var equal: bool = is_equal_approx(length, cord_len * sqrt(2.0))
 	var attached: bool = true
 	for member: MeshInstance3D in members:
 		var rod_length: float = member.basis.y.length()
-		equal = equal and is_equal_approx(rod_length, length)
+		equal = equal and is_equal_approx(rod_length, length if brain.struts.has(member) else cord_len)
 		for sign_y: float in [-0.5, 0.5]:
 			var endpoint: Vector3 = member.transform * Vector3(0, sign_y, 0)
 			var found: int = -1
@@ -192,7 +194,7 @@ func _test_core() -> void:
 			attached = attached and found >= 0
 			if found >= 0:
 				degree[found] += 1
-	check(equal and attached and degree.all(func(d: int) -> bool: return d == 5), "built tensegrity: equal members and five attached edges per tip")
+	check(equal and attached and degree.all(func(d: int) -> bool: return d == 5), "built tensegrity (vector equilibrium): equal struts, equal cords (strut = sqrt 2 x cord), five attached edges per tip")
 	brain.free()
 
 

@@ -1,5 +1,7 @@
 class_name RdBuildCharacter3D
 extends Node3D
+## (fx112) by path: a class_name resolves only once the editor cache knows the file.
+const DragonData = preload("res://ui/rd_build/dragon_data.gd")
 
 ## HEXY CHARACTER 3D
 ##
@@ -219,7 +221,7 @@ var _dragon_cell_cluster: Dictionary = {}
 var dragon_phase: int = 5
 
 func _active_dragon_cluster() -> int:
-	return int(HexyDragonData.PHASE_TO_CLUSTER.get(dragon_phase, 5))
+	return int(DragonData.PHASE_TO_CLUSTER.get(dragon_phase, 5))
 
 # Harmonic spring impulse wobble on whole creature body
 var _wobble_rot: Vector3 = Vector3.ZERO
@@ -673,20 +675,20 @@ func _build_dragon_hierarchy() -> void:
 	_dragon_rest_bone_positions.clear()
 
 	var cell_by_name: Dictionary = {}
-	for cell in HexyDragonData.CELLS:
+	for cell in DragonData.CELLS:
 		var c_name: String = cell["name"]
 		cell_by_name[c_name] = cell
 		_dragon_cell_cluster[c_name] = int(cell["cluster_idx"])
-		var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
+		var tree_info: Dictionary = DragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
 		_dragon_cell_roles[c_name] = String(tree_info.get("role", "pelvis"))
 		var cn := Node3D.new()
 		cn.name = "CellNode_" + c_name
 		dragon_cell_nodes[c_name] = cn
 
-	for cell in HexyDragonData.CELLS:
+	for cell in DragonData.CELLS:
 		var c_name: String = cell["name"]
 		var cn: Node3D = dragon_cell_nodes[c_name]
-		var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
+		var tree_info: Dictionary = DragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
 		var p_name: String = String(tree_info.get("parent", ""))
 		if p_name != "" and dragon_cell_nodes.has(p_name):
 			var p_node: Node3D = dragon_cell_nodes[p_name]
@@ -773,13 +775,13 @@ func _sync_dragon_active_cluster_nodes() -> void:
 			node_head.add_child(eye_anchor_node)
 
 func _build_dragon_crystal_shells() -> void:
-	for cell in HexyDragonData.CELLS:
+	for cell in DragonData.CELLS:
 		var c_name: String = cell["name"]
 		var cell_node: Node3D = dragon_cell_nodes.get(c_name)
 		if not cell_node:
 			continue
 
-		var mesh: ArrayMesh = HexyDragonData.create_cell_mesh(cell)
+		var mesh: ArrayMesh = DragonData.create_cell_mesh(cell)
 		var mi := MeshInstance3D.new()
 		mi.name = "ShellMesh_" + c_name
 		mi.mesh = mesh
@@ -801,7 +803,7 @@ func _build_dragon_internal_tensegrity_cores() -> void:
 	var RdTensegrityJointClass = load("res://ui/rd_build/rd_build_joint_3d.gd")
 	if not RdTensegrityJointClass:
 		return
-	for cell in HexyDragonData.CELLS:
+	for cell in DragonData.CELLS:
 		var c_name: String = cell["name"]
 		var cell_node: Node3D = dragon_cell_nodes.get(c_name)
 		if not cell_node:
@@ -820,14 +822,14 @@ func _build_dragon_intercell_ligaments() -> void:
 
 	var cell_by_name: Dictionary = {}
 	var mesh_faces_cache: Dictionary = {}
-	for cell in HexyDragonData.CELLS:
+	for cell in DragonData.CELLS:
 		var c_name: String = cell["name"]
 		cell_by_name[c_name] = cell
 		var mi: MeshInstance3D = shell_mesh_instances.get(c_name)
 		if mi and mi.mesh:
 			mesh_faces_cache[c_name] = _extract_mesh_faces(mi.mesh)
 
-	for lig in HexyDragonData.LIGAMENTS:
+	for lig in DragonData.LIGAMENTS:
 		var p_a: String = lig["part_a"]
 		var p_b: String = lig["part_b"]
 		var node_a: Node3D = dragon_cell_nodes.get(p_a)
@@ -992,7 +994,7 @@ func _apply_dragon_face_joint(
 	if not cn:
 		return
 
-	var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {})
+	var tree_info: Dictionary = DragonData.CELL_TREE.get(c_name, {})
 	var parent_name: String = String(tree_info.get("parent", ""))
 
 	# Biomorphic angular limits preventing mesh self-inversion
@@ -1749,12 +1751,12 @@ static func _part_of(cell_name: String) -> String:
 func is_cell_grown(cell_name: String) -> bool:
 	if character_model == CharacterModel.DRAGON:
 		var act_cluster: int = _active_dragon_cluster()
-		var excluded: Array = HexyDragonData.PHASE_EXCLUDED_CELLS.get(dragon_phase, [])
+		var excluded: Array = DragonData.PHASE_EXCLUDED_CELLS.get(dragon_phase, [])
 		if excluded.has(cell_name):
 			return false
 		if _dragon_cell_cluster.has(cell_name):
 			return int(_dragon_cell_cluster[cell_name]) == act_cluster
-		for c in HexyDragonData.CELLS:
+		for c in DragonData.CELLS:
 			if c["name"] == cell_name:
 				return c["cluster_idx"] == act_cluster
 		return false
@@ -1774,7 +1776,7 @@ func set_growth(g: int) -> void:
 
 func cells_visible() -> int:
 	if character_model == CharacterModel.DRAGON:
-		return int(HexyDragonData.PHASE_CELL_COUNTS.get(dragon_phase, 16))
+		return int(DragonData.PHASE_CELL_COUNTS.get(dragon_phase, 16))
 	return CELLS_BY_GROWTH[growth].size()
 
 ## Inter-cell ligaments whose both cells are grown (0/2/4/6/10 of 10).

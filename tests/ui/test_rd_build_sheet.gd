@@ -1,4 +1,6 @@
 extends SceneTree
+## (fx112) by path: a class_name resolves only once the editor cache knows the file.
+const DragonData = preload("res://ui/rd_build/dragon_data.gd")
 ## (rd2) THE RD BUILD PAGE (ui/rd_build_sheet.gd), the retired RD editor sheet ported whole,
 ## with its two creature scripts (scripts/creature/rd_build_character_3d.gd,
 ## rd_build_joint_3d.gd); the retired tests/test_rd_editor_sheet.gd,
@@ -609,7 +611,7 @@ func _character() -> void:
 					failed = true
 					return
 
-				var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {})
+				var tree_info: Dictionary = DragonData.CELL_TREE.get(c_name, {})
 				var p_name: String = String(tree_info.get("parent", ""))
 				if p_name != "" and char_inst.dragon_cell_nodes.has(p_name):
 					var face_in_p: Vector3 = tree_info.get("face_in_p", Vector3.ZERO)
