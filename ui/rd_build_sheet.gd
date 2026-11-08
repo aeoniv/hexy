@@ -1216,10 +1216,8 @@ func _update_growth_station_buttons(active_g: int) -> void:
 func _on_char_toggle_model() -> void:
 	if not character_inst:
 		return
-	if character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
-		character_inst.character_model = RdBuildCharacter3D.CharacterModel.HUMANOID
-	else:
-		character_inst.character_model = RdBuildCharacter3D.CharacterModel.DRAGON
+	character_inst.character_model = RdBuildCharacter3D.CharacterModel.DRAGON
+	character_inst.apply_impulse(0.8)
 	_update_char_model_button()
 	_update_status_labels()
 
@@ -1227,12 +1225,8 @@ func _on_char_toggle_model() -> void:
 func _update_char_model_button() -> void:
 	if not btn_char_model or not character_inst:
 		return
-	if character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
-		btn_char_model.text = "[ 🐾 HEXY DRAGON ]"
-		btn_char_model.add_theme_color_override("font_color", Style.BRIGHT)
-	else:
-		btn_char_model.text = "[ 🧍 HUMANOID HEXY ]"
-		btn_char_model.add_theme_color_override("font_color", Style.LINE)
+	btn_char_model.text = "[ 🐾 HEXY DRAGON ]"
+	btn_char_model.add_theme_color_override("font_color", Style.BRIGHT)
 
 
 func _on_quick_growth_pressed(g_idx: int) -> void:
@@ -1379,24 +1373,15 @@ func _update_status_labels() -> void:
 			else:
 				hint_lbl.text = "[L1] <─ [JOINT] ─> [L2]" if show_limbs else "[JOINT]"
 	elif current_mode == Mode.CHARACTER:
-		if character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
-			lbl_title.text = "51-CELL HEXY DRAGON TENSEGRITY"
-			lbl_title.add_theme_color_override("font_color", Style.LINE)
-			var n_cells: int = character_inst.cells_visible()
-			var n_ligs: int = character_inst.ligaments_visible()
-			lbl_status.text = "%d / 51 CELLS • PHASE %d / 6 (%s) • %d ELASTIC LIGAMENTS" % [n_cells, character_inst.dragon_phase + 1, GROWTH_WORDS[clampi(character_inst.dragon_phase, 0, 5)], n_ligs]
-			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
-			if hint_lbl != null:
-				hint_lbl.text = "Hexy Dragon • Touch stage to aim gaze & reach • 6 Growth Phases"
-		else:
-			lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
-			lbl_title.add_theme_color_override("font_color", Style.LINE)
-			var n_cells: int = character_inst.cells_visible() if character_inst else 11
-			var n_ligs: int = character_inst.ligaments_visible() if character_inst else 10
-			lbl_status.text = "%d / 11 CELLS • SCREEN-TOUCH ARM IK • %d / 10 ELASTIC LIGAMENTS" % [n_cells, n_ligs]
-			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
-			if hint_lbl != null:
-				hint_lbl.text = "Touch stage to guide arms & gaze • Real-time tensegrity gait"
+		lbl_title.text = "51-CELL HEXY DRAGON TENSEGRITY"
+		lbl_title.add_theme_color_override("font_color", Style.LINE)
+		var n_cells: int = character_inst.cells_visible() if character_inst else 16
+		var n_ligs: int = character_inst.ligaments_visible() if character_inst else 22
+		var d_phase: int = character_inst.dragon_phase if character_inst else 5
+		lbl_status.text = "%d / 51 CELLS • PHASE %d / 6 (%s) • %d ELASTIC LIGAMENTS" % [n_cells, d_phase + 1, GROWTH_WORDS[clampi(d_phase, 0, 5)], n_ligs]
+		lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
+		if hint_lbl != null:
+			hint_lbl.text = "Hexy Dragon • Touch stage to aim gaze & reach • 6 Growth Phases"
 
 
 func set_connection_config(cfg: int) -> void:

@@ -19,7 +19,7 @@ enum CharacterModel {
 	DRAGON
 }
 
-@export var character_model: CharacterModel = CharacterModel.HUMANOID:
+@export var character_model: CharacterModel = CharacterModel.DRAGON:
 	set(v):
 		character_model = v
 		if is_node_ready() or is_inside_tree() or not shell_mesh_instances.is_empty():

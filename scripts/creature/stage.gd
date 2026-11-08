@@ -129,6 +129,7 @@ func _init() -> void:
 	rd.name = "RdBody"
 	rd.scale = Vector3(2.0, 2.0, 2.0)
 	rd.position = Vector3(0.0, 0.08, 0.0)
+	rd.set("character_model", RdBody.CharacterModel.DRAGON)
 	rd.set("stage_gate", false)
 	rd.set("accel_provider", func() -> Vector3:
 		var a: Variant = MotionSeam.accelerometer()
