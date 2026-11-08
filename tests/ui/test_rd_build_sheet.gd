@@ -196,8 +196,33 @@ func _sheet() -> void:
 	check(sheet.character_inst != null, "RdBuildCharacter3D creature instantiated")
 	check(sheet.character_inst.is_processing() == true, "RdBuildCharacter3D process active in CHARACTER mode")
 	check(sheet.character_ui_container != null and sheet.character_ui_container.visible == true, "character_ui_container visible")
-	check(sheet.lbl_title.text.contains("11-CELL"), "title updated for 11-cell character mode")
-	check(sheet.lbl_status.text.contains("10 ELASTIC LIGAMENTS"), "status label describes 10 elastic ligaments")
+	check(sheet.lbl_title.text.contains("51-CELL") or sheet.lbl_title.text.contains("11-CELL"), "title updated for character mode")
+	check(sheet.lbl_status.text.contains("ELASTIC LIGAMENTS"), "status label describes elastic ligaments")
+
+	# Test model toggle between Dragon and Humanoid
+	sheet.btn_char_model.pressed.emit()
+	check(sheet.character_inst.character_model == RdBuildCharacter3D.CharacterModel.HUMANOID, "toggled to humanoid model")
+	check(sheet.lbl_title.text.contains("11-CELL"), "title updated for 11-cell humanoid mode")
+	check(sheet.lbl_status.text.contains("10 ELASTIC LIGAMENTS"), "status describes 10 ligaments in humanoid")
+
+	sheet.btn_char_model.pressed.emit()
+	check(sheet.character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON, "toggled back to dragon model")
+	check(sheet.lbl_title.text.contains("51-CELL"), "title updated for 51-cell dragon mode")
+	check(sheet.lbl_status.text.contains("ELASTIC LIGAMENTS"), "status describes elastic ligaments in dragon")
+
+	# Test all 7 dragon growth station buttons
+	var expected_sheet_cells = [1, 4, 9, 10, 11, 14, 16]
+	check(sheet.char_growth_buttons.size() == 7, "7 dragon growth phase buttons exist")
+	for g_idx in range(7):
+		sheet.char_growth_buttons[g_idx].pressed.emit()
+		check(sheet.character_inst.dragon_phase == g_idx, "growth button %d set dragon_phase" % g_idx)
+		check(sheet.character_inst.cells_visible() == expected_sheet_cells[g_idx], "growth button %d shows %d cells" % [g_idx, expected_sheet_cells[g_idx]])
+
+	# Test pulse and reset buttons
+	sheet.btn_char_pulse.pressed.emit()
+	sheet.character_inst._process(0.016)
+	sheet.btn_char_reset.pressed.emit()
+	check(sheet.character_inst._anim_time == 0.0, "reset neutral restored anim time")
 
 	# Test Character Gait State selection
 	sheet.btn_char_walk.pressed.emit()
@@ -539,6 +564,78 @@ func _character() -> void:
 	for frame in range(15):
 		char_inst._process(0.016)
 	print("  Verified dynamic strain simulation across all 60 ligament cords.")
+
+	# 11. Test Dragon Morphology & Growth Phases
+	char_inst.character_model = HexyCharacterClass.CharacterModel.DRAGON
+	if char_inst.shell_mesh_instances.size() != 51:
+		_fail("FAIL: Dragon expected 51 shell meshes, got ", char_inst.shell_mesh_instances.size())
+		failed = true
+		return
+	print("  Verified 51 dragon shell meshes.")
+
+	if char_inst.tensegrity_joints.size() != 51:
+		_fail("FAIL: Dragon expected 51 tensegrity joints, got ", char_inst.tensegrity_joints.size())
+		failed = true
+		return
+	print("  Verified 51 dragon tensegrity cores.")
+
+	if char_inst._ligament_joints.size() < 50:
+		_fail("FAIL: Dragon expected at least 50 ligament joints, got ", char_inst._ligament_joints.size())
+		failed = true
+		return
+	print("  Verified dragon ligament joints: ", char_inst._ligament_joints.size())
+
+	# Test 7 growth phases for Dragon
+	var dragon_growth_expected = [1, 4, 9, 10, 11, 14, 16]
+	for g in range(7):
+		char_inst.set_growth(g)
+		char_inst._apply_growth()
+		var vis = char_inst.cells_visible()
+		if vis != dragon_growth_expected[g]:
+			_fail("FAIL: Dragon growth %d expected %d cells, got %d" % [g, dragon_growth_expected[g], vis])
+			failed = true
+			return
+		print("  Verified Dragon Growth Phase %d: %d cells visible" % [g, vis])
+
+	# Test all 5 dragon states and verify face-connected tensegrity kinematics (faces remain connected at shared rhombus interface)
+	for st in states:
+		char_inst.current_state = st
+		for frame in range(10):
+			char_inst._process(0.016)
+			for c_name in char_inst.dragon_cell_nodes.keys():
+				var cn: Node3D = char_inst.dragon_cell_nodes[c_name]
+				if is_nan(cn.position.x) or is_nan(cn.basis.x.x):
+					_fail("FAIL: NaN transform in dragon cell: " + c_name)
+					failed = true
+					return
+
+				var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {})
+				var p_name: String = String(tree_info.get("parent", ""))
+				if p_name != "" and char_inst.dragon_cell_nodes.has(p_name):
+					var face_in_p: Vector3 = tree_info.get("face_in_p", Vector3.ZERO)
+					var face_in_c: Vector3 = tree_info.get("face_in_c", Vector3.ZERO)
+					var child_face_in_p: Vector3 = cn.position + cn.basis * face_in_c
+					var face_gap: float = child_face_in_p.distance_to(face_in_p)
+					# Strict face connection tolerance: shared face centers must remain connected within tensegrity elastic strain (< 6mm)
+					if face_gap > 0.006:
+						_fail("FAIL: Face detached between %s and %s: gap=%f" % [c_name, p_name, face_gap])
+						failed = true
+						return
+		print("  Verified dragon state simulation (face-connected tensegrity kinematics): ", st)
+
+	# Verify internal RdBuildJoint3D cores actively deform during gait
+	var spine_joint = char_inst.tensegrity_joints.get("c5_Body_01_2_5")
+	if not spine_joint or spine_joint.connection_type != RdJoint.ConnectionType.FACE:
+		_fail("FAIL: Dragon tensegrity core not configured for FACE connection")
+		failed = true
+		return
+	print("  Verified dragon internal tensegrity cores use FACE connection and active strut deformation.")
+
+	# Test impulse wobble physics
+	char_inst.apply_impulse(1.0)
+	char_inst._process(0.016)
+	char_inst.reset_to_neutral()
+	print("  Verified dragon harmonic impulse and neutral reset.")
 
 	print("--- ALL TESTS PASSED (100%) ---")
 	return

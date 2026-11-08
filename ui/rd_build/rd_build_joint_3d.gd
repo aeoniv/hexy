@@ -45,6 +45,46 @@ const RD_CORDS: Array = [
 	[5, 10], [5, 11], [5, 12], [5, 13]
 ]
 
+# ==============================================================================
+# VECTOR EQUILIBRIUM (CUBOCTAHEDRON) TENSEGRITY CORE
+# Inscribed Fuller Jitterbug Tensegrity inside each Rhombic Dodecahedron:
+# - 12 Vertices at the 12 face centres of the Rhombic Dodecahedron
+# - 6 Compression Struts across the 6 Square faces (the 6 lines of the Hexagram)
+# - 24 Tension Cords forming 8 Equilateral Triangles + 6 Squares around a 100% Hollow Void Core
+# ==============================================================================
+const VE_VERTS: Array[Vector3] = [
+	Vector3( 0.5,  0.5,  0.0), # 0: (+X, +Y)
+	Vector3( 0.5, -0.5,  0.0), # 1: (+X, -Y)
+	Vector3(-0.5,  0.5,  0.0), # 2: (-X, +Y)
+	Vector3(-0.5, -0.5,  0.0), # 3: (-X, -Y)
+	Vector3( 0.5,  0.0,  0.5), # 4: (+X, +Z)
+	Vector3( 0.5,  0.0, -0.5), # 5: (+X, -Z)
+	Vector3(-0.5,  0.0,  0.5), # 6: (-X, +Z)
+	Vector3(-0.5,  0.0, -0.5), # 7: (-X, -Z)
+	Vector3( 0.0,  0.5,  0.5), # 8: (+Y, +Z)
+	Vector3( 0.0,  0.5, -0.5), # 9: (+Y, -Z)
+	Vector3( 0.0, -0.5,  0.5), # 10: (-Y, +Z)
+	Vector3( 0.0, -0.5, -0.5)  # 11: (-Y, -Z)
+]
+
+const VE_STRUTS: Array = [
+	[4, 6],  # Line 0: +Z square diagonal
+	[5, 7],  # Line 1: -Z square diagonal
+	[0, 1],  # Line 2: +X square diagonal
+	[2, 3],  # Line 3: -X square diagonal
+	[8, 9],  # Line 4: +Y square diagonal
+	[10, 11] # Line 5: -Y square diagonal
+]
+
+const VE_CORDS: Array = [
+	[0, 4], [0, 5], [0, 8], [0, 9],
+	[1, 4], [1, 5], [1, 10], [1, 11],
+	[2, 6], [2, 7], [2, 8], [2, 9],
+	[3, 6], [3, 7], [3, 10], [3, 11],
+	[4, 8], [4, 10], [5, 9], [5, 11],
+	[6, 8], [6, 10], [7, 9], [7, 11]
+]
+
 # Parametric controls
 enum ConnectionType {
 	VERTEX = 0,
@@ -93,6 +133,15 @@ var cord_mesh_inst: MeshInstance3D = null
 var cord_immediate_mesh: ImmediateMesh = null
 var face_frame_mesh_inst: MeshInstance3D = null
 var face_frame_immediate_mesh: ImmediateMesh = null
+
+# Vector Equilibrium (Cuboctahedron) Tensegrity Core Node references
+var ve_root: Node3D = null
+var ve_hub_nodes: Array[MeshInstance3D] = []
+var ve_strut_nodes: Array[MeshInstance3D] = []
+var ve_cord_mesh_inst: MeshInstance3D = null
+var ve_cord_immediate_mesh: ImmediateMesh = null
+var ve_void_sphere: MeshInstance3D = null
+var current_ve_tips: Array[Vector3] = []
 
 # Internal state
 var current_tips: Array[Vector3] = []
@@ -229,6 +278,93 @@ func _build_nodes() -> void:
 		face_frame_mesh_inst.material_override = frame_mat
 		add_child(face_frame_mesh_inst)
 
+	# 5. Vector Equilibrium (Cuboctahedron) Tensegrity Core (Inscribed Jitterbug Core inside the RD)
+	if ve_root == null:
+		ve_root = Node3D.new()
+		ve_root.name = "VectorEquilibriumCore"
+		add_child(ve_root)
+
+		# 12 VE Hub Spheres (at the 12 face centres of the RD)
+		var hub_mat := StandardMaterial3D.new()
+		hub_mat.roughness = 0.2
+		hub_mat.metallic = 0.8
+		hub_mat.emission_enabled = true
+		hub_mat.albedo_color = Color(0.2, 0.95, 1.0)
+		hub_mat.emission = Color(0.15, 0.6, 1.0) * 1.8
+
+		for i in range(12):
+			var mi := MeshInstance3D.new()
+			mi.name = "VE_Hub_%d" % i
+			var sp := SphereMesh.new()
+			sp.radius = 0.022
+			sp.height = 0.044
+			sp.radial_segments = 12
+			sp.rings = 6
+			mi.mesh = sp
+			mi.material_override = hub_mat
+			ve_root.add_child(mi)
+			ve_hub_nodes.append(mi)
+
+		# 6 VE Struts (6 Hexagram lines across the 6 square faces)
+		for s in range(6):
+			var mi := MeshInstance3D.new()
+			mi.name = "VE_Strut_%d" % s
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.014
+			cyl.bottom_radius = 0.014
+			cyl.height = 1.0
+			cyl.radial_segments = 12
+			mi.mesh = cyl
+
+			var mat := StandardMaterial3D.new()
+			mat.roughness = 0.25
+			mat.metallic = 0.85
+			mat.emission_enabled = true
+			if s % 2 == 0:
+				mat.albedo_color = Color(0.96, 0.76, 0.22)
+				mat.emission = Color(0.85, 0.58, 0.12) * 1.6
+			else:
+				mat.albedo_color = Color(0.25, 0.85, 1.0)
+				mat.emission = Color(0.15, 0.55, 0.9) * 1.6
+			mi.material_override = mat
+			ve_root.add_child(mi)
+			ve_strut_nodes.append(mi)
+
+		# 24 VE Cords ImmediateMesh (8 Triangles + 6 Squares)
+		ve_cord_mesh_inst = MeshInstance3D.new()
+		ve_cord_mesh_inst.name = "VE_Cords"
+		ve_cord_immediate_mesh = ImmediateMesh.new()
+		ve_cord_mesh_inst.mesh = ve_cord_immediate_mesh
+
+		var ve_c_mat := StandardMaterial3D.new()
+		ve_c_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		ve_c_mat.vertex_color_use_as_albedo = true
+		ve_c_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		ve_c_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		ve_cord_mesh_inst.material_override = ve_c_mat
+		ve_root.add_child(ve_cord_mesh_inst)
+
+		# 100% Hollow Void Core Sphere
+		ve_void_sphere = MeshInstance3D.new()
+		ve_void_sphere.name = "VE_VoidCore"
+		var void_sp := SphereMesh.new()
+		void_sp.radius = 0.032
+		void_sp.height = 0.064
+		void_sp.radial_segments = 16
+		void_sp.rings = 8
+		ve_void_sphere.mesh = void_sp
+
+		var void_mat := StandardMaterial3D.new()
+		void_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		void_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		void_mat.albedo_color = Color(0.1, 0.8, 1.0, 0.35)
+		void_mat.emission_enabled = true
+		void_mat.emission = Color(0.1, 0.65, 0.95) * 1.2
+		ve_void_sphere.material_override = void_mat
+		ve_root.add_child(ve_void_sphere)
+
+		current_ve_tips.resize(12)
+
 
 func _process(delta: float) -> void:
 	_anim_time += delta
@@ -362,6 +498,66 @@ func _update_joint(_delta: float) -> void:
 
 	# Update Face Connection Frames if in FACE mode
 	_draw_face_frames()
+
+	# Update Inscribed Vector Equilibrium (Cuboctahedron) Tensegrity Core
+	_update_ve_core(half_basis)
+
+
+func _update_ve_core(half_basis: Basis) -> void:
+	if ve_root == null or current_ve_tips.size() < 12:
+		return
+
+	var r_ve: float = joint_scale * 0.95
+	var jitter_pulse: float = 1.0 + (strut_x_len - 1.0) * 0.15
+	var r_actual: float = r_ve * jitter_pulse
+
+	# 1. Update 12 VE Hubs (sitting at the 12 face centres of the RD cell)
+	for i in range(12):
+		var raw: Vector3 = VE_VERTS[i]
+		# Scaled directly to the 12 face centres
+		var hub_pos: Vector3 = half_basis * (raw * (r_actual * 2.0))
+		current_ve_tips[i] = hub_pos
+		if i < ve_hub_nodes.size():
+			ve_hub_nodes[i].position = hub_pos
+
+	# 2. Update 6 VE Compression Struts (The 6 Lines of the Hexagram)
+	for s in range(6):
+		if s >= ve_strut_nodes.size():
+			break
+		var idx1: int = VE_STRUTS[s][0]
+		var idx2: int = VE_STRUTS[s][1]
+		var p1: Vector3 = current_ve_tips[idx1]
+		var p2: Vector3 = current_ve_tips[idx2]
+		var mid: Vector3 = (p1 + p2) * 0.5
+		var strut_len: float = p1.distance_to(p2)
+		var dir: Vector3 = (p2 - p1).normalized()
+
+		var node: MeshInstance3D = ve_strut_nodes[s]
+		node.position = mid
+		if absf(dir.y) < 0.999:
+			node.basis = Basis().looking_at(dir.cross(Vector3.UP).normalized(), dir)
+		else:
+			node.basis = Basis().looking_at(Vector3.RIGHT, dir)
+		node.scale = Vector3(1.0, maxf(strut_len, 0.005), 1.0)
+
+	# 3. Draw 24 VE Tension Cords (8 Equilateral Triangles + 6 Squares)
+	if ve_cord_immediate_mesh != null:
+		ve_cord_immediate_mesh.clear_surfaces()
+		ve_cord_immediate_mesh.surface_begin(Mesh.PRIMITIVE_LINES)
+		var c_col := Color(0.2, 0.95, 1.0, clampf(0.70 * cord_tension, 0.2, 1.0))
+		for cord in VE_CORDS:
+			var p1: Vector3 = current_ve_tips[cord[0]]
+			var p2: Vector3 = current_ve_tips[cord[1]]
+			ve_cord_immediate_mesh.surface_set_color(c_col)
+			ve_cord_immediate_mesh.surface_add_vertex(p1)
+			ve_cord_immediate_mesh.surface_set_color(c_col)
+			ve_cord_immediate_mesh.surface_add_vertex(p2)
+		ve_cord_immediate_mesh.surface_end()
+
+	# 4. 100% Hollow Void Core (breathing / pulsing core at center)
+	if ve_void_sphere != null:
+		var pulse: float = 1.0 + sin(_anim_time * 3.5) * 0.08
+		ve_void_sphere.scale = Vector3.ONE * (pulse * joint_scale * 1.5)
 
 
 func _draw_cords() -> void:

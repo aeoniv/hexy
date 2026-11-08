@@ -91,11 +91,13 @@ func _initialize() -> void:
 	# -- structure counts and rest lengths --------------------------------
 	var ball = Ball.new()
 	check(ball.tips.size() == 12 and ball.struts.size() == 6 and ball.cords.size() == 24,
-		"icosahedron: 12 vertices, 6 struts, 24 tendons")
+		"vector equilibrium: 12 vertices, 6 struts, 24 tendons")
 	var rest_equal: bool = true
-	for rod: MeshInstance3D in ball.struts + ball.cords:
+	for rod: MeshInstance3D in ball.cords:
 		rest_equal = rest_equal and is_equal_approx(length(rod), Ball.SCALE)
-	check(rest_equal, "icosahedron rest: all 30 members one length, 0.44")
+	for rod: MeshInstance3D in ball.struts:
+		rest_equal = rest_equal and is_equal_approx(length(rod), Ball.SCALE * sqrt(2.0))
+	check(rest_equal, "vector equilibrium rest: 24 cords 0.44, 6 struts 0.44 x sqrt(2)")
 	var ball_rest_r: float = max_radius(ball.points)
 	var joint = Joint.new()
 	var jl: bool = true

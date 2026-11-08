@@ -3,14 +3,27 @@ extends Node3D
 
 ## HEXY CHARACTER 3D
 ##
-## A functional, living biped character formed by 11 interconnected Rhombic Dodecahedra.
+## A functional, living biped character formed by 11 interconnected Rhombic Dodecahedra,
+## with full support for the 51-cell Hexy Dragon across all biological growth phases.
 ## Features:
 ## - 11 discrete RD crystal bioskin shells (Head 2x scale, 10 modular body/limb cells 1x scale)
+## - 51-cell Rhombic Dodecahedron Hexy Dragon morphology with 5 growth phases
 ## - Internal active tensegrity cores (RdBuildJoint3D) inside each cell
-## - Two-bone procedural leg IK & bipedal walking gait
-## - Articulated spine breathing and thoracic torsion
+## - Two-bone procedural leg IK & bipedal walking gait / Quadrupedal dragon prowl
+## - Articulated spine breathing, serpentine undulation, and thoracic torsion
 ## - Dynamic look-at targeting with expressive pupil reticle
 ## - Crystalline PBR glassmorphism shader with reactive emissive glow
+
+enum CharacterModel {
+	HUMANOID,
+	DRAGON
+}
+
+@export var character_model: CharacterModel = CharacterModel.HUMANOID:
+	set(v):
+		character_model = v
+		if is_node_ready() or is_inside_tree() or not shell_mesh_instances.is_empty():
+			_rebuild_character()
 
 ## N13 section 10 -- TWO STAGES, DECIDED BY ONE FACT: is there an
 ## accelerometer? Accel needs no Android permission and no prompt, so on a
@@ -55,8 +68,8 @@ var accel_provider: Callable = Callable()
 ## The one escape hatch, for a surface whose whole job is to LOOK at the
 ## character (the playground sheet, a render test): with the gate off the
 ## stage is pinned to CREATURE and accel, when there is any, still drives it.
-@export var stage_gate: bool = true
-var stage: Stage = Stage.EGG
+@export var stage_gate: bool = false
+var stage: Stage = Stage.CREATURE
 var _lean := Vector2.ZERO
 
 ## N12 section 4 -- WAKE -> HESITATE. A cast that carries `wake: true` is read
@@ -99,6 +112,8 @@ const CELLS_BY_GROWTH: Dictionary = {
 @export var growth: Growth = Growth.ELDER:
 	set(v):
 		growth = v
+		if character_model == CharacterModel.DRAGON:
+			dragon_phase = int(v)
 		_apply_growth()
 
 @export var walk_speed: float = 2.4
@@ -191,18 +206,118 @@ const REST_OFFSETS: Dictionary = {
 var _foot_left_rest: Vector3
 var _foot_right_rest: Vector3
 
+# Additional skeletal references for Dragon morphology
+var node_spine: Node3D = null
+var node_neck: Node3D = null
+var node_tail: Node3D = null
+var dragon_bones: Dictionary = {}
+var _dragon_rest_bone_positions: Dictionary = {}
+var dragon_cell_nodes: Dictionary = {}
+var _dragon_cell_rest_offsets: Dictionary = {}
+var _dragon_cell_roles: Dictionary = {}
+var _dragon_cell_cluster: Dictionary = {}
+var dragon_phase: int = 6
+
+func _active_dragon_cluster() -> int:
+	return int(HexyDragonData.PHASE_TO_CLUSTER.get(dragon_phase, 5))
+
+# Harmonic spring impulse wobble on whole creature body
+var _wobble_rot: Vector3 = Vector3.ZERO
+var _wobble_vel: Vector3 = Vector3.ZERO
+var _wobble_trans: Vector3 = Vector3.ZERO
+var _wobble_tvel: Vector3 = Vector3.ZERO
+const CHAR_SPRING_K: float = 160.0
+const CHAR_DAMPING_C: float = 12.0
+
+func apply_impulse(strength: float = 1.0) -> void:
+	var dir := Vector3(randf_range(-1.0, 1.0), randf_range(-0.5, 1.0), randf_range(-1.0, 1.0)).normalized()
+	_wobble_vel += dir * strength * 4.5
+	_wobble_tvel += Vector3(dir.x * 0.02, dir.y * 0.04, dir.z * 0.02) * strength
+
+func reset_to_neutral() -> void:
+	_wobble_rot = Vector3.ZERO
+	_wobble_vel = Vector3.ZERO
+	_wobble_trans = Vector3.ZERO
+	_wobble_tvel = Vector3.ZERO
+	_anim_time = 0.0
+	_state_time = 0.0
+	_gait_phase = 0.0
+	if character_model == CharacterModel.DRAGON:
+		_reset_dragon_limbs_neutral()
+
 func _ready() -> void:
 	_init_materials()
-	_build_skeletal_hierarchy()
-	_build_crystal_shells()
-	model_state = "present" if shell_mesh_instances.size() == 11 else "absent"
-	_build_internal_tensegrity_cores()
-	_build_intercell_ligaments()
-	_build_eye_aperture()
+	_rebuild_character()
 
-	_foot_left_rest = REST_OFFSETS["thigh_left"] + REST_OFFSETS["foot_left"]
-	_foot_right_rest = REST_OFFSETS["thigh_right"] + REST_OFFSETS["foot_right"]
+func _clear_character_nodes() -> void:
+	for mi in shell_mesh_instances.values():
+		if mi is Node: mi.queue_free()
+	shell_mesh_instances.clear()
+	for j in tensegrity_joints.values():
+		if j is Node: j.queue_free()
+	tensegrity_joints.clear()
+	if ligament_mesh_inst and is_instance_valid(ligament_mesh_inst):
+		ligament_mesh_inst.queue_free()
+		ligament_mesh_inst = null
+		ligament_immediate_mesh = null
+	_ligament_joints.clear()
+	if eye_anchor_node and is_instance_valid(eye_anchor_node):
+		eye_anchor_node.queue_free()
+		eye_anchor_node = null
+		eye_pupil_node = null
+		eye_iris_node = null
+	for cn in dragon_cell_nodes.values():
+		if cn is Node and is_instance_valid(cn) and cn.get_parent() == self:
+			cn.queue_free()
+	dragon_cell_nodes.clear()
+	_dragon_cell_rest_offsets.clear()
+	_dragon_cell_roles.clear()
+	_dragon_cell_cluster.clear()
+	for b in [node_pelvis, node_chest, node_head, node_shoulder_left, node_arm_left,
+			  node_shoulder_right, node_arm_right, node_thigh_left, node_foot_left,
+			  node_thigh_right, node_foot_right, node_spine, node_neck, node_tail,
+			  node_wing_left, node_wing_right, node_leg_left, node_leg_right]:
+		if b and is_instance_valid(b) and b.get_parent() == self:
+			b.queue_free()
+	node_pelvis = null
+	node_chest = null
+	node_head = null
+	node_shoulder_left = null
+	node_arm_left = null
+	node_shoulder_right = null
+	node_arm_right = null
+	node_thigh_left = null
+	node_foot_left = null
+	node_thigh_right = null
+	node_foot_right = null
+	node_spine = null
+	node_neck = null
+	node_tail = null
+	node_wing_left = null
+	node_wing_right = null
+	node_leg_left = null
+	node_leg_right = null
+	dragon_bones.clear()
+	_dragon_rest_bone_positions.clear()
 
+func _rebuild_character() -> void:
+	_clear_character_nodes()
+	if character_model == CharacterModel.HUMANOID:
+		_build_skeletal_hierarchy()
+		_build_crystal_shells()
+		model_state = "present" if shell_mesh_instances.size() == 11 else "absent"
+		_build_internal_tensegrity_cores()
+		_build_intercell_ligaments()
+		_build_eye_aperture()
+		_foot_left_rest = REST_OFFSETS["thigh_left"] + REST_OFFSETS["foot_left"]
+		_foot_right_rest = REST_OFFSETS["thigh_right"] + REST_OFFSETS["foot_right"]
+	else:
+		_build_dragon_hierarchy()
+		_build_dragon_crystal_shells()
+		model_state = "present" if shell_mesh_instances.size() == 51 else "absent"
+		_build_dragon_internal_tensegrity_cores()
+		_build_dragon_intercell_ligaments()
+		_build_dragon_eye_aperture()
 	_apply_growth()
 	if ligament_mesh_inst:
 		ligament_mesh_inst.visible = intercell_ligaments_visible
@@ -211,7 +326,6 @@ func _ready() -> void:
 		for child in get_children():
 			if child is Node3D:
 				child.hide()
-		# (rd2) the retired creature_ball_3d.gd fallback is cut: the 11 parts ship with the port.
 		var label := Label3D.new()
 		label.text = "model unavailable"
 		label.position.y = 0.3
@@ -526,6 +640,705 @@ func _build_eye_aperture() -> void:
 	eye_pupil_node.visible = false
 	eye_anchor_node.add_child(eye_pupil_node)
 
+
+# --------------------------------------------------------------------------
+# HEXY DRAGON: MORPHOLOGY, SKELETAL RIG & DUAL-TENSEGRITY DYNAMICS
+# --------------------------------------------------------------------------
+
+var node_wing_left: Node3D = null
+var node_wing_right: Node3D = null
+var node_leg_left: Node3D = null
+var node_leg_right: Node3D = null
+
+func _dragon_rest_bone_global_pos(bone_name: String) -> Vector3:
+	match bone_name:
+		"Head": return Vector3(0.0, 0.2333, 0.0275)
+		"Neck": return Vector3(0.0, 0.1556, 0.0275)
+		"Chest": return Vector3(0.0, 0.0778, 0.0275)
+		"Spine": return Vector3(0.0, 0.0, 0.0275)
+		"Pelvis": return Vector3(0.0, -0.0778, 0.0275)
+		"Tail": return Vector3(0.0, -0.1556, 0.0275)
+		"WingLeft": return Vector3(-0.0778, 0.0778, 0.0275)
+		"WingRight": return Vector3(0.0778, 0.0778, 0.0275)
+		"LegLeft": return Vector3(-0.0389, -0.1167, -0.0275)
+		"LegRight": return Vector3(0.0389, -0.1167, -0.0275)
+	return Vector3.ZERO
+
+func _build_dragon_hierarchy() -> void:
+	dragon_cell_nodes.clear()
+	_dragon_cell_rest_offsets.clear()
+	_dragon_cell_roles.clear()
+	_dragon_cell_cluster.clear()
+	dragon_bones.clear()
+	_dragon_rest_bone_positions.clear()
+
+	var cell_by_name: Dictionary = {}
+	for cell in HexyDragonData.CELLS:
+		var c_name: String = cell["name"]
+		cell_by_name[c_name] = cell
+		_dragon_cell_cluster[c_name] = int(cell["cluster_idx"])
+		var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
+		_dragon_cell_roles[c_name] = String(tree_info.get("role", "pelvis"))
+		var cn := Node3D.new()
+		cn.name = "CellNode_" + c_name
+		dragon_cell_nodes[c_name] = cn
+
+	for cell in HexyDragonData.CELLS:
+		var c_name: String = cell["name"]
+		var cn: Node3D = dragon_cell_nodes[c_name]
+		var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {"parent": "", "role": "pelvis"})
+		var p_name: String = String(tree_info.get("parent", ""))
+		if p_name != "" and dragon_cell_nodes.has(p_name):
+			var p_node: Node3D = dragon_cell_nodes[p_name]
+			var p_cell: Dictionary = cell_by_name[p_name]
+			var rel_offset: Vector3 = (cell["centroid"] as Vector3) - (p_cell["centroid"] as Vector3)
+			cn.position = rel_offset
+			_dragon_cell_rest_offsets[c_name] = rel_offset
+			p_node.add_child(cn)
+		else:
+			var root_offset: Vector3 = cell["centroid"]
+			cn.position = root_offset
+			_dragon_cell_rest_offsets[c_name] = root_offset
+			add_child(cn)
+
+	_sync_dragon_active_cluster_nodes()
+
+func _sync_dragon_active_cluster_nodes() -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	node_pelvis = null
+	node_spine = null
+	node_chest = null
+	node_neck = null
+	node_head = null
+	node_tail = null
+	node_wing_left = null
+	node_wing_right = null
+	node_leg_left = null
+	node_leg_right = null
+	dragon_bones.clear()
+	_dragon_rest_bone_positions.clear()
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var cn: Node3D = dragon_cell_nodes[c_name]
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				node_pelvis = cn
+				dragon_bones["Pelvis"] = cn
+			"spine":
+				node_spine = cn
+				dragon_bones["Spine"] = cn
+			"chest":
+				node_chest = cn
+				dragon_bones["Chest"] = cn
+			"neck":
+				node_neck = cn
+				dragon_bones["Neck"] = cn
+			"head":
+				node_head = cn
+				dragon_bones["Head"] = cn
+			"tail_1":
+				node_tail = cn
+				dragon_bones["Tail"] = cn
+			"wing_l_1":
+				node_wing_left = cn
+				dragon_bones["WingLeft"] = cn
+			"wing_r_1":
+				node_wing_right = cn
+				dragon_bones["WingRight"] = cn
+			"leg_l_1":
+				node_leg_left = cn
+				dragon_bones["LegLeft"] = cn
+			"leg_r_1":
+				node_leg_right = cn
+				dragon_bones["LegRight"] = cn
+
+	if not node_pelvis and node_head:
+		node_pelvis = node_head
+		dragon_bones["Pelvis"] = node_head
+	if not node_chest:
+		node_chest = node_spine if node_spine else node_pelvis
+		if node_chest:
+			dragon_bones["Chest"] = node_chest
+
+	for b_name in dragon_bones.keys():
+		_dragon_rest_bone_positions[b_name] = dragon_bones[b_name].position
+
+	if eye_anchor_node and is_instance_valid(eye_anchor_node) and node_head and is_instance_valid(node_head):
+		if eye_anchor_node.get_parent() != node_head:
+			if eye_anchor_node.get_parent():
+				eye_anchor_node.get_parent().remove_child(eye_anchor_node)
+			node_head.add_child(eye_anchor_node)
+
+func _build_dragon_crystal_shells() -> void:
+	for cell in HexyDragonData.CELLS:
+		var c_name: String = cell["name"]
+		var cell_node: Node3D = dragon_cell_nodes.get(c_name)
+		if not cell_node:
+			continue
+
+		var mesh: ArrayMesh = HexyDragonData.create_cell_mesh(cell)
+		var mi := MeshInstance3D.new()
+		mi.name = "ShellMesh_" + c_name
+		mi.mesh = mesh
+		mi.material_override = crystal_material
+
+		var wire_mesh = _create_wireframe_mesh_from_array_mesh(mesh)
+		if wire_mesh:
+			var wire_inst := MeshInstance3D.new()
+			wire_inst.name = "WireEdges"
+			wire_inst.mesh = wire_mesh
+			wire_inst.material_override = wire_material
+			mi.add_child(wire_inst)
+
+		mi.position = Vector3.ZERO
+		cell_node.add_child(mi)
+		shell_mesh_instances[c_name] = mi
+
+func _build_dragon_internal_tensegrity_cores() -> void:
+	var RdTensegrityJointClass = load("res://ui/rd_build/rd_build_joint_3d.gd")
+	if not RdTensegrityJointClass:
+		return
+	for cell in HexyDragonData.CELLS:
+		var c_name: String = cell["name"]
+		var cell_node: Node3D = dragon_cell_nodes.get(c_name)
+		if not cell_node:
+			continue
+		var joint: RdBuildJoint3D = RdTensegrityJointClass.new()
+		joint.name = "TensegrityCore_" + c_name
+		joint.connection_type = RdBuildJoint3D.ConnectionType.FACE
+		joint.joint_scale = 0.08 if cell["is_large"] else 0.04
+		joint.cord_tension = tensegrity_tension
+		joint.visible = internal_tensegrity_visible
+		cell_node.add_child(joint)
+		tensegrity_joints[c_name] = joint
+
+func _build_dragon_intercell_ligaments() -> void:
+	_ligament_joints.clear()
+
+	var cell_by_name: Dictionary = {}
+	var mesh_faces_cache: Dictionary = {}
+	for cell in HexyDragonData.CELLS:
+		var c_name: String = cell["name"]
+		cell_by_name[c_name] = cell
+		var mi: MeshInstance3D = shell_mesh_instances.get(c_name)
+		if mi and mi.mesh:
+			mesh_faces_cache[c_name] = _extract_mesh_faces(mi.mesh)
+
+	for lig in HexyDragonData.LIGAMENTS:
+		var p_a: String = lig["part_a"]
+		var p_b: String = lig["part_b"]
+		var node_a: Node3D = dragon_cell_nodes.get(p_a)
+		var node_b: Node3D = dragon_cell_nodes.get(p_b)
+		if not node_a or not node_b:
+			continue
+		if not cell_by_name.has(p_a) or not cell_by_name.has(p_b):
+			continue
+		if not mesh_faces_cache.has(p_a) or not mesh_faces_cache.has(p_b):
+			continue
+
+		var cent_a: Vector3 = cell_by_name[p_a]["centroid"]
+		var cent_b: Vector3 = cell_by_name[p_b]["centroid"]
+		var offset: Vector3 = cent_b - cent_a
+		var dir_to_b: Vector3 = offset.normalized()
+		if dir_to_b.is_zero_approx():
+			dir_to_b = Vector3.UP
+		var dir_to_a: Vector3 = -dir_to_b
+
+		var best_face_a: Dictionary = {}
+		var best_dot_a: float = -999.0
+		for f in mesh_faces_cache[p_a]:
+			var d: float = (f["center"] as Vector3).normalized().dot(dir_to_b)
+			if d > best_dot_a:
+				best_dot_a = d
+				best_face_a = f
+
+		var best_face_b: Dictionary = {}
+		var best_dot_b: float = -999.0
+		for f in mesh_faces_cache[p_b]:
+			var d: float = (f["center"] as Vector3).normalized().dot(dir_to_a)
+			if d > best_dot_b:
+				best_dot_b = d
+				best_face_b = f
+
+		var pts_a_raw: Array = best_face_a.get("pts", [])
+		var pts_b_raw: Array = best_face_b.get("pts", [])
+		if pts_a_raw.size() < 4 or pts_b_raw.size() < 4:
+			continue
+
+		var pts_a: Array[Vector3] = [pts_a_raw[0], pts_a_raw[1], pts_a_raw[2], pts_a_raw[3]]
+		var pts_b: Array[Vector3] = []
+		var rest_cap: Array[float] = []
+		var used_b: Array[int] = []
+
+		for pa in pts_a:
+			var best_d: float = 999.0
+			var best_idx: int = 0
+			for j in range(4):
+				if used_b.has(j):
+					continue
+				var pb: Vector3 = pts_b_raw[j]
+				var d: float = pa.distance_to(pb + offset)
+				if d < best_d:
+					best_d = d
+					best_idx = j
+			used_b.append(best_idx)
+			var chosen_pb: Vector3 = pts_b_raw[best_idx]
+			pts_b.append(chosen_pb)
+			rest_cap.append(maxf(pa.distance_to(chosen_pb + offset), 0.012))
+
+		var rest_cruc: Array[float] = [
+			maxf(pts_a[0].distance_to(pts_b[2] + offset), 0.015),
+			maxf(pts_a[1].distance_to(pts_b[3] + offset), 0.015)
+		]
+
+		_ligament_joints.append({
+			"cluster_idx": lig["cluster_idx"],
+			"part_a": p_a,
+			"part_b": p_b,
+			"node_a": node_a,
+			"node_b": node_b,
+			"pts_a": pts_a,
+			"pts_b": pts_b,
+			"rest_capsule": rest_cap,
+			"rest_cruciate": rest_cruc,
+			"rest_dist": lig["dist"],
+			"strain": 0.0
+		})
+
+	if not ligament_mesh_inst:
+		ligament_immediate_mesh = ImmediateMesh.new()
+		ligament_mesh_inst = MeshInstance3D.new()
+		ligament_mesh_inst.name = "IntercellLigaments"
+		ligament_mesh_inst.mesh = ligament_immediate_mesh
+		ligament_mesh_inst.material_override = ligament_material
+		add_child(ligament_mesh_inst)
+	ligament_mesh_inst.visible = intercell_ligaments_visible
+
+func _build_dragon_eye_aperture() -> void:
+	eye_anchor_node = Node3D.new()
+	eye_anchor_node.name = "EyeAnchor"
+	eye_anchor_node.position = Vector3(0.0, 0.02, 0.055)
+	eye_anchor_node.visible = false
+	if node_head:
+		node_head.add_child(eye_anchor_node)
+
+	var iris_mesh := TorusMesh.new()
+	iris_mesh.inner_radius = 0.012
+	iris_mesh.outer_radius = 0.022
+	iris_mesh.rings = 24
+	iris_mesh.ring_segments = 12
+
+	eye_iris_node = MeshInstance3D.new()
+	eye_iris_node.name = "EyeIris"
+	eye_iris_node.mesh = iris_mesh
+	eye_iris_node.material_override = iris_material
+	eye_iris_node.rotation_degrees = Vector3(90, 0, 0)
+	eye_iris_node.visible = false
+	eye_anchor_node.add_child(eye_iris_node)
+
+	var pupil_mesh := SphereMesh.new()
+	pupil_mesh.radius = 0.010
+	pupil_mesh.height = 0.020
+	pupil_mesh.radial_segments = 16
+	pupil_mesh.rings = 8
+
+	eye_pupil_node = MeshInstance3D.new()
+	eye_pupil_node.name = "EyePupil"
+	eye_pupil_node.mesh = pupil_mesh
+	eye_pupil_node.material_override = eye_material
+	eye_pupil_node.visible = false
+	eye_anchor_node.add_child(eye_pupil_node)
+
+var _dragon_look_yaw: float = 0.0
+var _dragon_look_pitch: float = 0.0
+
+func _reset_dragon_limbs_neutral() -> void:
+	_dragon_look_yaw = 0.0
+	_dragon_look_pitch = 0.0
+	for c_name in dragon_cell_nodes.keys():
+		_apply_dragon_face_joint(c_name, 0.0, 0.0, 0.0, 0.0, 1.0, Vector3.ZERO)
+		var j = tensegrity_joints.get(c_name)
+		if j is RdBuildJoint3D:
+			j.reset_to_neutral()
+			j.cord_tension = tensegrity_tension
+
+func _update_harmonic_wobble(delta: float) -> void:
+	var k := CHAR_SPRING_K
+	var c := CHAR_DAMPING_C
+	var f_rot := -k * _wobble_rot - c * _wobble_vel
+	_wobble_vel += f_rot * delta
+	_wobble_rot += _wobble_vel * delta
+
+	var f_trans := -k * _wobble_trans - c * _wobble_tvel
+	_wobble_tvel += f_trans * delta
+	_wobble_trans += _wobble_tvel * delta
+
+	rotation = _wobble_rot
+	position = _wobble_trans
+
+func _apply_dragon_face_joint(
+	c_name: String,
+	pitch_rad: float = 0.0,
+	yaw_rad: float = 0.0,
+	roll_rad: float = 0.0,
+	ext: float = 0.0,
+	tension_mult: float = 1.0,
+	root_offset: Vector3 = Vector3.ZERO
+) -> void:
+	var cn: Node3D = dragon_cell_nodes.get(c_name)
+	if not cn:
+		return
+
+	var tree_info: Dictionary = HexyDragonData.CELL_TREE.get(c_name, {})
+	var parent_name: String = String(tree_info.get("parent", ""))
+
+	# Biomorphic angular limits preventing mesh self-inversion
+	pitch_rad = clampf(pitch_rad, deg_to_rad(-48.0), deg_to_rad(48.0))
+	yaw_rad = clampf(yaw_rad, deg_to_rad(-55.0), deg_to_rad(55.0))
+	roll_rad = clampf(roll_rad, deg_to_rad(-50.0), deg_to_rad(50.0))
+	ext = clampf(ext, -0.3, 0.45)
+
+	var rot_basis := Basis.from_euler(Vector3(pitch_rad, yaw_rad, roll_rad))
+	cn.basis = rot_basis
+
+	if parent_name == "":
+		var rest_root: Vector3 = _dragon_cell_rest_offsets.get(c_name, Vector3.ZERO)
+		cn.position = rest_root + root_offset
+	else:
+		var face_in_p: Vector3 = tree_info.get("face_in_p", Vector3.ZERO)
+		var face_in_c: Vector3 = tree_info.get("face_in_c", Vector3.ZERO)
+		var face_norm: Vector3 = face_in_p.normalized() if face_in_p.length() > 0.001 else Vector3.UP
+		var elastic_separation: float = ext * 0.0035
+		cn.position = face_in_p + face_norm * elastic_separation - rot_basis * face_in_c
+
+	# Internal active tensegrity core (RdBuildJoint3D inside each cell)
+	var joint = tensegrity_joints.get(c_name)
+	if joint is RdBuildJoint3D:
+		joint.strut_x_len = clampf(1.0 + ext * 0.8, 0.55, 1.85)
+		joint.strut_y_pitch = pitch_rad
+		joint.strut_z_yaw = yaw_rad
+		joint.torsion_roll = roll_rad
+		joint.cord_tension = clampf(tensegrity_tension * tension_mult, 0.2, 2.5)
+
+func _update_dragon_idle_gait(delta: float) -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	var breath_phase := _anim_time * breathing_rate * 2.0 * PI
+	var b_sin := sin(breath_phase)
+	var b_cos := cos(breath_phase)
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				var root_sway := Vector3(0.0, -b_sin * 0.003, 0.0)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.04, 0.0, 0.0, -b_sin * 0.12, 1.0 - b_sin * 0.1, root_sway)
+			"spine":
+				_apply_dragon_face_joint(c_name, b_sin * 0.06, b_cos * 0.04, b_sin * 0.03, b_sin * 0.20, 1.0 + b_sin * 0.15)
+			"chest":
+				_apply_dragon_face_joint(c_name, b_sin * 0.08, 0.0, -b_cos * 0.03, b_sin * 0.28, 1.0 + b_sin * 0.20)
+			"neck":
+				var n_pitch := -b_sin * 0.08 + _dragon_look_pitch * 0.3
+				var n_yaw := sin(breath_phase * 0.5) * 0.06 + _dragon_look_yaw * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, b_cos * 0.15, 1.0 + b_cos * 0.12)
+			"head":
+				var h_pitch := b_sin * 0.05 + _dragon_look_pitch * 0.7
+				var h_yaw := sin(breath_phase * 0.3) * 0.10 + _dragon_look_yaw * 0.7
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, b_sin * 0.12, 1.0 + b_sin * 0.10)
+			"wing_l_1":
+				var reach_p := -deg_to_rad(20.0) * reach_weight_left
+				var reach_y := -deg_to_rad(28.0) * reach_weight_left
+				var reach_r := deg_to_rad(24.0) * reach_weight_left
+				var reach_e := 0.30 * reach_weight_left
+				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p, -b_sin * 0.14 + reach_y, b_sin * 0.16 + reach_r, b_sin * 0.25 + reach_e, 1.0 + absf(b_sin) * 0.20)
+			"wing_l_2":
+				var reach_p := -deg_to_rad(15.0) * reach_weight_left
+				var reach_y := -deg_to_rad(20.0) * reach_weight_left
+				var reach_r := deg_to_rad(30.0) * reach_weight_left
+				var reach_e := 0.35 * reach_weight_left
+				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p, -b_sin * 0.18 + reach_y, b_sin * 0.20 + reach_r, b_sin * 0.30 + reach_e, 1.0 + absf(b_sin) * 0.25)
+			"wing_r_1":
+				var reach_p := -deg_to_rad(20.0) * reach_weight_right
+				var reach_y := deg_to_rad(28.0) * reach_weight_right
+				var reach_r := -deg_to_rad(24.0) * reach_weight_right
+				var reach_e := 0.30 * reach_weight_right
+				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p, b_sin * 0.14 + reach_y, -b_sin * 0.16 + reach_r, b_sin * 0.25 + reach_e, 1.0 + absf(b_sin) * 0.20)
+			"wing_r_2":
+				var reach_p := -deg_to_rad(15.0) * reach_weight_right
+				var reach_y := deg_to_rad(20.0) * reach_weight_right
+				var reach_r := -deg_to_rad(30.0) * reach_weight_right
+				var reach_e := 0.35 * reach_weight_right
+				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p, b_sin * 0.18 + reach_y, -b_sin * 0.20 + reach_r, b_sin * 0.30 + reach_e, 1.0 + absf(b_sin) * 0.25)
+			"leg_l_1":
+				_apply_dragon_face_joint(c_name, -b_sin * 0.05, 0.0, -b_sin * 0.04, -absf(b_sin) * 0.08, 1.0 + absf(b_sin) * 0.10)
+			"leg_l_2":
+				_apply_dragon_face_joint(c_name, b_sin * 0.05, 0.0, b_sin * 0.04, -absf(b_sin) * 0.08, 1.0 + absf(b_sin) * 0.10)
+			"leg_r_1":
+				_apply_dragon_face_joint(c_name, -b_sin * 0.05, 0.0, b_sin * 0.04, -absf(b_sin) * 0.08, 1.0 + absf(b_sin) * 0.10)
+			"leg_r_2":
+				_apply_dragon_face_joint(c_name, b_sin * 0.05, 0.0, -b_sin * 0.04, -absf(b_sin) * 0.08, 1.0 + absf(b_sin) * 0.10)
+			"tail_1":
+				var t1 := sin(breath_phase * 0.75 - 0.4)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 0.4) * 0.06, t1 * 0.16, 0.0, 0.05, 1.0 + absf(t1) * 0.15)
+			"tail_2":
+				var t2 := sin(breath_phase * 0.75 - 1.1)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.1) * 0.08, t2 * 0.26, 0.0, 0.08, 1.0 + absf(t2) * 0.20)
+			"tail_3":
+				var t3 := sin(breath_phase * 0.75 - 1.8)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.8) * 0.12, t3 * 0.36, 0.0, 0.10, 1.0 + absf(t3) * 0.25)
+
+func _update_dragon_walk_gait(delta: float) -> void:
+	_gait_phase = fmod(_gait_phase + delta * walk_speed * 2.2, 2.0 * PI)
+	var phi := _gait_phase
+	var p_sin := sin(phi)
+	var p_cos := cos(phi)
+	var act_cluster: int = _active_dragon_cluster()
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				var root_sway := Vector3(p_sin * 0.010, absf(p_sin) * 0.006 - 0.003, -p_cos * 0.005)
+				_apply_dragon_face_joint(c_name, absf(p_sin) * 0.06, p_sin * 0.15, p_sin * 0.10, absf(p_sin) * 0.15, 1.15 + absf(p_sin) * 0.25, root_sway)
+			"spine":
+				_apply_dragon_face_joint(c_name, p_cos * 0.08, -p_sin * 0.22, -p_sin * 0.12, p_cos * 0.18, 1.18 + absf(p_cos) * 0.25)
+			"chest":
+				var ch_s := sin(phi - 0.6)
+				_apply_dragon_face_joint(c_name, -cos(phi - 0.6) * 0.06, ch_s * 0.18, ch_s * 0.10, -cos(phi - 0.6) * 0.16, 1.20 + absf(ch_s) * 0.25)
+			"neck":
+				var nk_s := sin(phi - 1.0)
+				var n_pitch := sin(phi * 2.0) * 0.07 + _dragon_look_pitch * 0.3
+				var n_yaw := -nk_s * 0.14 + _dragon_look_yaw * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, nk_s * 0.14, 1.15 + absf(nk_s) * 0.20)
+			"head":
+				var h_pitch := cos(phi * 2.0) * 0.06 + _dragon_look_pitch * 0.7
+				var h_yaw := -sin(phi - 1.4) * 0.08 + _dragon_look_yaw * 0.7
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, p_cos * 0.12, 1.12 + absf(p_sin) * 0.18)
+			"wing_l_1":
+				var wl1 := sin(phi)
+				var reach_p := -deg_to_rad(20.0) * reach_weight_left
+				var reach_y := -deg_to_rad(28.0) * reach_weight_left
+				var reach_r := deg_to_rad(24.0) * reach_weight_left
+				_apply_dragon_face_joint(c_name, -wl1 * 0.16 + reach_p, -p_cos * 0.14 + reach_y, wl1 * 0.15 + reach_r, absf(wl1) * 0.22, 1.20 + absf(wl1) * 0.30)
+			"wing_l_2":
+				var wl2 := sin(phi - 0.6)
+				var reach_p := -deg_to_rad(15.0) * reach_weight_left
+				var reach_y := -deg_to_rad(20.0) * reach_weight_left
+				var reach_r := deg_to_rad(30.0) * reach_weight_left
+				_apply_dragon_face_joint(c_name, -wl2 * 0.20 + reach_p, -wl2 * 0.16 + reach_y, wl2 * 0.18 + reach_r, absf(wl2) * 0.28, 1.25 + absf(wl2) * 0.35)
+			"wing_r_1":
+				var wr1 := -sin(phi)
+				var reach_p := -deg_to_rad(20.0) * reach_weight_right
+				var reach_y := deg_to_rad(28.0) * reach_weight_right
+				var reach_r := -deg_to_rad(24.0) * reach_weight_right
+				_apply_dragon_face_joint(c_name, -wr1 * 0.16 + reach_p, p_cos * 0.14 + reach_y, -wr1 * 0.15 + reach_r, absf(wr1) * 0.22, 1.20 + absf(wr1) * 0.30)
+			"wing_r_2":
+				var wr2 := -sin(phi - 0.6)
+				var reach_p := -deg_to_rad(15.0) * reach_weight_right
+				var reach_y := deg_to_rad(20.0) * reach_weight_right
+				var reach_r := -deg_to_rad(30.0) * reach_weight_right
+				_apply_dragon_face_joint(c_name, -wr2 * 0.20 + reach_p, wr2 * 0.16 + reach_y, -wr2 * 0.18 + reach_r, absf(wr2) * 0.28, 1.25 + absf(wr2) * 0.35)
+			"leg_l_1":
+				_apply_dragon_face_joint(c_name, p_sin * 0.30, 0.0, -absf(p_sin) * 0.08, maxf(0.0, p_sin) * 0.15, 1.25 + absf(p_sin) * 0.30)
+			"leg_l_2":
+				_apply_dragon_face_joint(c_name, -p_sin * 0.26, 0.0, absf(p_sin) * 0.08, maxf(0.0, -p_sin) * 0.15, 1.28 + absf(p_sin) * 0.35)
+			"leg_r_1":
+				var r_sin := -p_sin
+				_apply_dragon_face_joint(c_name, r_sin * 0.30, 0.0, absf(r_sin) * 0.08, maxf(0.0, r_sin) * 0.15, 1.25 + absf(r_sin) * 0.30)
+			"leg_r_2":
+				var r_sin := -p_sin
+				_apply_dragon_face_joint(c_name, -r_sin * 0.26, 0.0, -absf(r_sin) * 0.08, maxf(0.0, -r_sin) * 0.15, 1.28 + absf(r_sin) * 0.35)
+			"tail_1":
+				var tw1 := -sin(phi - 0.6)
+				_apply_dragon_face_joint(c_name, cos(phi - 0.6) * 0.08, tw1 * 0.26, 0.0, 0.06, 1.18 + absf(tw1) * 0.25)
+			"tail_2":
+				var tw2 := -sin(phi - 1.3)
+				_apply_dragon_face_joint(c_name, cos(phi - 1.3) * 0.10, tw2 * 0.36, 0.0, 0.08, 1.22 + absf(tw2) * 0.30)
+			"tail_3":
+				var tw3 := -sin(phi - 2.0)
+				_apply_dragon_face_joint(c_name, cos(phi - 2.0) * 0.14, tw3 * 0.46, 0.0, 0.10, 1.25 + absf(tw3) * 0.35)
+
+func _update_dragon_squat_gait(delta: float) -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	var pulse := sin(_anim_time * 2.2) * 0.05
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				var root_sway := Vector3(0.0, -0.024 + pulse * 0.02, -0.008)
+				_apply_dragon_face_joint(c_name, 0.14, 0.0, 0.0, -0.18, 1.35, root_sway)
+			"spine":
+				_apply_dragon_face_joint(c_name, 0.18, 0.0, 0.0, -0.16, 1.40)
+			"chest":
+				_apply_dragon_face_joint(c_name, 0.14, 0.0, 0.0, -0.14, 1.38)
+			"neck":
+				var n_pitch := -0.22 + _dragon_look_pitch * 0.3
+				var n_yaw := _dragon_look_yaw * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.12, 1.30)
+			"head":
+				var h_pitch := -0.08 + _dragon_look_pitch * 0.7
+				var h_yaw := _dragon_look_yaw * 0.7
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.08, 1.25)
+			"wing_l_1":
+				_apply_dragon_face_joint(c_name, 0.18, -0.16, -0.20, -0.15, 1.35)
+			"wing_l_2":
+				_apply_dragon_face_joint(c_name, 0.14, -0.12, -0.24, -0.20, 1.40)
+			"wing_r_1":
+				_apply_dragon_face_joint(c_name, 0.18, 0.16, 0.20, -0.15, 1.35)
+			"wing_r_2":
+				_apply_dragon_face_joint(c_name, 0.14, 0.12, 0.24, -0.20, 1.40)
+			"leg_l_1", "leg_r_1":
+				_apply_dragon_face_joint(c_name, 0.38, 0.0, -0.12, -0.22, 1.45)
+			"leg_l_2", "leg_r_2":
+				_apply_dragon_face_joint(c_name, -0.40, 0.0, 0.12, -0.24, 1.50)
+			"tail_1":
+				_apply_dragon_face_joint(c_name, -0.14, 0.0, 0.0, -0.10, 1.30)
+			"tail_2":
+				_apply_dragon_face_joint(c_name, -0.16, sin(_anim_time * 3.5) * 0.10, 0.0, -0.12, 1.30)
+			"tail_3":
+				_apply_dragon_face_joint(c_name, -0.18, sin(_anim_time * 3.5 - 0.7) * 0.18, 0.0, -0.14, 1.30)
+
+func _update_dragon_alert_gait(delta: float) -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	var pulse := sin(_anim_time * 4.5) * 0.08
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				var root_sway := Vector3(0.0, 0.015 + pulse * 0.02, 0.0)
+				_apply_dragon_face_joint(c_name, -0.15 + pulse * 0.04, 0.0, 0.0, 0.20 + pulse * 0.1, 1.45, root_sway)
+			"spine":
+				_apply_dragon_face_joint(c_name, -0.20 + pulse * 0.04, 0.0, 0.0, 0.25 + pulse * 0.10, 1.55)
+			"chest":
+				_apply_dragon_face_joint(c_name, -0.22 + pulse * 0.05, 0.0, 0.0, 0.30 + pulse * 0.12, 1.65)
+			"neck":
+				var n_pitch := 0.28 + pulse * 0.06 + _dragon_look_pitch * 0.3
+				var n_yaw := _dragon_look_yaw * 0.3
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, 0.0, 0.22 + pulse * 0.08, 1.60)
+			"head":
+				var h_pitch := 0.20 + _dragon_look_pitch * 0.7
+				var h_yaw := sin(_anim_time * 2.5) * 0.12 + _dragon_look_yaw * 0.7
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, 0.0, 0.18 + pulse * 0.06, 1.55)
+			"wing_l_1":
+				_apply_dragon_face_joint(c_name, -0.22, -0.32, 0.42 + pulse * 0.08, 0.30, 1.65)
+			"wing_l_2":
+				_apply_dragon_face_joint(c_name, -0.15, -0.24, 0.48 + pulse * 0.10, 0.35, 1.75)
+			"wing_r_1":
+				_apply_dragon_face_joint(c_name, -0.22, 0.32, -0.42 - pulse * 0.08, 0.30, 1.65)
+			"wing_r_2":
+				_apply_dragon_face_joint(c_name, -0.15, 0.24, -0.48 - pulse * 0.10, 0.35, 1.75)
+			"leg_l_1", "leg_r_1":
+				_apply_dragon_face_joint(c_name, 0.12, 0.0, 0.0, 0.15, 1.50)
+			"leg_l_2", "leg_r_2":
+				_apply_dragon_face_joint(c_name, -0.10, 0.0, 0.0, 0.15, 1.50)
+			"tail_1":
+				_apply_dragon_face_joint(c_name, 0.22, sin(_anim_time * 4.5) * 0.14, 0.0, 0.20, 1.50)
+			"tail_2":
+				_apply_dragon_face_joint(c_name, 0.28, sin(_anim_time * 4.5 - 0.7) * 0.22, 0.0, 0.25, 1.55)
+			"tail_3":
+				_apply_dragon_face_joint(c_name, 0.34, sin(_anim_time * 4.5 - 1.4) * 0.32, 0.0, 0.30, 1.60)
+
+func _update_dragon_sleep_gait(delta: float) -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	var slow_b := sin(_anim_time * breathing_rate * 0.45 * 2.0 * PI)
+
+	for c_name in dragon_cell_nodes.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var role: String = _dragon_cell_roles.get(c_name, "")
+		match role:
+			"pelvis":
+				var root_sway := Vector3(0.0, -0.026 + slow_b * 0.003, 0.0)
+				_apply_dragon_face_joint(c_name, 0.08, 0.0, 0.0, -0.15 + slow_b * 0.06, 0.65, root_sway)
+			"spine":
+				_apply_dragon_face_joint(c_name, 0.12, 0.18, 0.0, -0.12 + slow_b * 0.08, 0.65)
+			"chest":
+				_apply_dragon_face_joint(c_name, 0.10, 0.20, 0.0, -0.10 + slow_b * 0.08, 0.65)
+			"neck":
+				_apply_dragon_face_joint(c_name, 0.30, 0.28, 0.0, -0.08, 0.60)
+			"head":
+				_apply_dragon_face_joint(c_name, 0.22, 0.18, 0.0, -0.06, 0.60)
+			"wing_l_1":
+				_apply_dragon_face_joint(c_name, 0.22, 0.10, -0.38, -0.18, 0.60)
+			"wing_l_2":
+				_apply_dragon_face_joint(c_name, 0.18, 0.08, -0.32, -0.22, 0.60)
+			"wing_r_1":
+				_apply_dragon_face_joint(c_name, 0.22, -0.10, 0.38, -0.18, 0.60)
+			"wing_r_2":
+				_apply_dragon_face_joint(c_name, 0.18, -0.08, 0.32, -0.22, 0.60)
+			"leg_l_1", "leg_r_1":
+				_apply_dragon_face_joint(c_name, 0.30, 0.0, 0.0, -0.18, 0.60)
+			"leg_l_2", "leg_r_2":
+				_apply_dragon_face_joint(c_name, -0.32, 0.0, 0.0, -0.20, 0.60)
+			"tail_1":
+				_apply_dragon_face_joint(c_name, 0.08, 0.28, 0.0, -0.10, 0.60)
+			"tail_2":
+				_apply_dragon_face_joint(c_name, 0.10, 0.38, 0.0, -0.12, 0.60)
+			"tail_3":
+				_apply_dragon_face_joint(c_name, 0.12, 0.45, 0.0, -0.14, 0.60)
+
+func _update_dragon_reach_ik(delta: float) -> void:
+	var target_weight_l := 0.0
+	var target_weight_r := 0.0
+
+	if is_reaching and current_state != State.SLEEP:
+		var ref_node: Node3D = node_chest if node_chest else (node_pelvis if node_pelvis else self)
+		var ref_inv: Transform3D = ref_node.global_transform.affine_inverse() if is_inside_tree() else Transform3D.IDENTITY
+		var target_local: Vector3 = ref_inv * reach_target if is_inside_tree() else reach_target
+		if target_local.x < -0.015:
+			target_weight_l = 1.0
+			target_weight_r = 0.2
+		elif target_local.x > 0.015:
+			target_weight_r = 1.0
+			target_weight_l = 0.2
+		else:
+			target_weight_l = 1.0
+			target_weight_r = 1.0
+
+	reach_weight_left = lerpf(reach_weight_left, target_weight_l, delta * 7.0)
+	reach_weight_right = lerpf(reach_weight_right, target_weight_r, delta * 7.0)
+
+func _update_dragon_head_look_at(delta: float) -> void:
+	if not node_head or current_state == State.SLEEP:
+		_dragon_look_yaw = lerpf(_dragon_look_yaw, 0.0, delta * 4.0)
+		_dragon_look_pitch = lerpf(_dragon_look_pitch, 0.0, delta * 4.0)
+		return
+	var head_global_pos: Vector3 = node_head.global_position if is_inside_tree() else node_head.position
+	var to_target := (look_target - head_global_pos).normalized()
+	var target_yaw := clampf(atan2(to_target.x, to_target.z), deg_to_rad(-45.0), deg_to_rad(45.0))
+	var target_pitch := clampf(-asin(clampf(to_target.y, -1.0, 1.0)), deg_to_rad(-30.0), deg_to_rad(30.0))
+	_dragon_look_yaw = lerp_angle(_dragon_look_yaw, target_yaw, delta * 5.0)
+	_dragon_look_pitch = lerp_angle(_dragon_look_pitch, target_pitch, delta * 5.0)
+
+	if eye_pupil_node:
+		var target_pupil_scale = 1.0
+		match current_state:
+			State.ALERT: target_pupil_scale = 1.35
+			State.IDLE:  target_pupil_scale = 1.0 + sin(_anim_time * 2.5) * 0.1
+			State.SQUAT: target_pupil_scale = 0.85
+		eye_pupil_node.scale = Vector3.ONE * lerpf(eye_pupil_node.scale.x, target_pupil_scale, delta * 6.0)
+
+func _update_dragon_tensegrity_pulse(delta: float) -> void:
+	var act_cluster: int = _active_dragon_cluster()
+	for c_name in tensegrity_joints.keys():
+		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
+			continue
+		var joint = tensegrity_joints[c_name]
+		if joint is RdBuildJoint3D:
+			joint._update_joint(delta)
+
 func _process(delta: float) -> void:
 	if model_state == "absent":
 		_lean = Vector2.ZERO
@@ -535,32 +1348,52 @@ func _process(delta: float) -> void:
 	## The stage is re-read every frame because an accelerometer that starts
 	## answering mid-run should hatch the creature there and then, without a
 	## restart and without anyone being asked for anything.
-	refresh_stage()
-	if stage == Stage.EGG:
-		return
+	if stage_gate:
+		refresh_stage()
+		if stage == Stage.EGG:
+			return
 	## Held breath: the animation clock slows while the hesitation is strong.
 	var clock: float = delta * (1.0 - clampf(hesitation, 0.0, 1.0) * (1.0 - HESITATE_PAUSE))
 	_anim_time += clock
 	_state_time += clock
+	_update_harmonic_wobble(delta)
 	_update_accel_lean(delta)
 	_update_hesitation(delta)
 
-	match current_state:
-		State.IDLE:
-			_update_idle_gait(delta)
-		State.WALK:
-			_update_walk_gait(delta)
-		State.SQUAT:
-			_update_squat_gait(delta)
-		State.ALERT:
-			_update_alert_gait(delta)
-		State.SLEEP:
-			_update_sleep_gait(delta)
+	if character_model == CharacterModel.HUMANOID:
+		match current_state:
+			State.IDLE:
+				_update_idle_gait(delta)
+			State.WALK:
+				_update_walk_gait(delta)
+			State.SQUAT:
+				_update_squat_gait(delta)
+			State.ALERT:
+				_update_alert_gait(delta)
+			State.SLEEP:
+				_update_sleep_gait(delta)
 
-	_update_arm_ik(delta)
-	_update_head_look_at(delta)
-	_update_tensegrity_pulse(delta)
-	_update_intercell_ligaments(delta)
+		_update_arm_ik(delta)
+		_update_head_look_at(delta)
+		_update_tensegrity_pulse(delta)
+		_update_intercell_ligaments(delta)
+	else:
+		match current_state:
+			State.IDLE:
+				_update_dragon_idle_gait(delta)
+			State.WALK:
+				_update_dragon_walk_gait(delta)
+			State.SQUAT:
+				_update_dragon_squat_gait(delta)
+			State.ALERT:
+				_update_dragon_alert_gait(delta)
+			State.SLEEP:
+				_update_dragon_sleep_gait(delta)
+
+		_update_dragon_reach_ik(delta)
+		_update_dragon_head_look_at(delta)
+		_update_dragon_tensegrity_pulse(delta)
+		_update_intercell_ligaments(delta)
 
 func _update_idle_gait(delta: float) -> void:
 	# 1. Breathing pulse across tensegrity facet interfaces (face-to-face expansion)
@@ -859,6 +1692,7 @@ func _update_shell_visibility() -> void:
 						(edge as GeometryInstance3D).transparency = fade
 			else:
 				mi.visible = crystal_shell_visible and is_cell_grown(part_name)
+				(mi as MeshInstance3D).transparency = 0.52 if internal_tensegrity_visible else 0.0
 
 
 # --- (hm1) entry points for home (scripts/creature/stage.gd); the sheet never sets them ---
@@ -899,6 +1733,7 @@ func _update_tensegrity_visibility() -> void:
 		var joint = tensegrity_joints[part_name]
 		if joint is Node3D:
 			joint.visible = internal_tensegrity_visible and is_cell_grown(part_name)
+	_update_shell_visibility()
 
 
 # --------------------------------------------------------------------------
@@ -912,6 +1747,17 @@ static func _part_of(cell_name: String) -> String:
 ## Is this cell part of the body at the current growth? Accepts either the
 ## glb name ("hexy_head") or the part key ("head").
 func is_cell_grown(cell_name: String) -> bool:
+	if character_model == CharacterModel.DRAGON:
+		var act_cluster: int = _active_dragon_cluster()
+		var excluded: Array = HexyDragonData.PHASE_EXCLUDED_CELLS.get(dragon_phase, [])
+		if excluded.has(cell_name):
+			return false
+		if _dragon_cell_cluster.has(cell_name):
+			return int(_dragon_cell_cluster[cell_name]) == act_cluster
+		for c in HexyDragonData.CELLS:
+			if c["name"] == cell_name:
+				return c["cluster_idx"] == act_cluster
+		return false
 	var part: String = _part_of(cell_name)
 	for c in CELLS_BY_GROWTH[growth]:
 		if _part_of(c) == part:
@@ -919,9 +1765,16 @@ func is_cell_grown(cell_name: String) -> bool:
 	return false
 
 func set_growth(g: int) -> void:
-	growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth
+	if character_model == CharacterModel.DRAGON:
+		growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth
+		dragon_phase = clampi(g, 0, 6)
+		_apply_growth()
+	else:
+		growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth
 
 func cells_visible() -> int:
+	if character_model == CharacterModel.DRAGON:
+		return int(HexyDragonData.PHASE_CELL_COUNTS.get(dragon_phase, 16))
 	return CELLS_BY_GROWTH[growth].size()
 
 ## Inter-cell ligaments whose both cells are grown (0/2/4/6/10 of 10).
@@ -936,6 +1789,8 @@ func ligaments_visible() -> int:
 ## tensegrity cores and the inter-cell ligaments touching a hidden cell all
 ## follow. Skeleton nodes stay so IK keeps its chain.
 func _apply_growth() -> void:
+	if character_model == CharacterModel.DRAGON and not dragon_cell_nodes.is_empty():
+		_sync_dragon_active_cluster_nodes()
 	_update_shell_visibility()
 	_update_tensegrity_visibility()
 	if ligament_immediate_mesh:
