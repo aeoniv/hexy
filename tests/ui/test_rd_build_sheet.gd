@@ -257,8 +257,13 @@ func _sheet() -> void:
 	sheet._on_stage_input(mouse_event)
 	check(sheet.character_inst.is_reaching == false, "screen release deactivates character reaching")
 
-	# Process tick in character mode
+	# Process tick in character mode with simulated user drag
+	sheet.rot_euler = Vector2(0.65, 0.35)
 	sheet._process(0.016)
+	var scaf_euler = sheet.scaffold_root.transform.basis.get_euler()
+	check(is_equal_approx(scaf_euler.x, 0.0), "scaffold root pitch is locked to zero in character mode (floor never tilts)")
+	check(is_equal_approx(scaf_euler.z, 0.0), "scaffold root roll is locked to zero in character mode (floor never rolls)")
+	check(sheet.camera_3d.rotation.x < 0.0, "camera is pitched downward to view grounded character from elevated perspective")
 
 	var closed_fired: Array = [false]
 	sheet.closed.connect(func(): closed_fired[0] = true)
