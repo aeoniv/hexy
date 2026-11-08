@@ -458,6 +458,7 @@ func pick_song(peer: String) -> Dictionary:
 
 ## The phone's picker (or, in a debug build, user://proof_song.<ext>); the pick lands in _song_picked.
 func _open_picker() -> Dictionary:
+	_song_step_fail = ""
 	_song_picker = SongStoreScript.new(String(host().together_songs_dir()))
 	_song_picker.track_arrived.connect(_song_picked)
 	_song_picker.audio_pick_failed.connect(_song_pick_failed)
@@ -1039,11 +1040,16 @@ func _refuse(reason: String) -> Dictionary:
 # -- hearing, repair -------------------------------------------------------------------
 
 func _heard(peer: String, msg: Dictionary) -> void:
-	if session == null or not bool(mesh.is_linked(peer)):
-		return
 	var m: String = String(msg.get("m", ""))
+	var songish: bool = m.begins_with("song_") or m.begins_with("track_") or (m.begins_with("act_") and (String(msg.get("kind", "")) == Spine.DOOR_SONG or String(session.current(room_now()).get("kind", "") if session != null else "") == Spine.DOOR_SONG))
+	if session == null or not _peer_here(peer):
+		if songish:
+			_song_rx_log(peer, m, false, "no session" if session == null else "not a Hexy heard directly")
+		return
 	if m.begins_with("act_"):
 		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
+		if songish:
+			_song_rx_log(peer, m, bool(answer.get("ok", false)), String(answer.get("reason", "")))
 		_send(answer)
 		if bool(answer.get("ok", false)) and m == Spine.RADIO.act_report:
 			var reported: Dictionary = session.current(room_now())
@@ -1118,6 +1124,8 @@ func _pending_start_tick(now: Variant) -> void:
 func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
+	if kind == ActSessionScript.KIND_SONG:
+		_song_step_fail = ""
 	if kind == ActSessionScript.KIND_SONG or kind == ActSessionScript.KIND_SHOT:
 		var seam: Dictionary = song_seam() if kind == ActSessionScript.KIND_SONG else shot_seam()
 		if not bool(seam.get("ready", false)):
@@ -1389,6 +1397,7 @@ func tick(now_ms: int) -> Variant:
 	var now: Variant = room_now()
 	_pending_start_tick(now)
 	_pending_song_tick(now)
+	_song_no_answer_tick(now)
 	var t: Dictionary = session.tick(now)
 	var cur: Dictionary = session.current(now)
 	if String(cur.get("kind", "")) == Spine.DOOR_RHYTHM and String(t.get("phase", "")) in ["counting", "running"]:
@@ -1405,9 +1414,11 @@ func tick(now_ms: int) -> Variant:
 	# The count aloud, at the instant the session's beat names it: each whole
 	# second once, then "go" once (the same beat the chat line is said on).
 	# Not while the pair round's microphones listen: the count is drawn anyway.
-	if t.get("count") is int and not _air_listening():
+	# (build 782) a song nobody joined counts nothing down: its card says "asking ..."
+	var alone_song: bool = String(cur.get("kind", "")) == Spine.DOOR_SONG and session.roster(now).size() < 2
+	if t.get("count") is int and not _air_listening() and not alone_song:
 		voice.call(str(t["count"]))
-	if bool(t.get("go", false)) and not _air_listening():
+	if bool(t.get("go", false)) and not _air_listening() and not alone_song:
 		voice.call("go")
 	if bool(t.get("ended", false)) and String(t.get("phase", "")) == "ended":
 		_end(now, cur)
@@ -1419,9 +1430,9 @@ func tick(now_ms: int) -> Variant:
 	if not cur.is_empty() and String(cur.get("state", "")) == "offered":
 		offer = {"by": cur["by"], "kind": cur["kind"], "act": cur["act"], "at": cur["at"]}
 	return {"phase": String(t["phase"]), "kind": cur.get("kind"), "by": cur.get("by"),
-		"count": session.countdown(now), "go": bool(t["go"]), "buzz": buzzed, "roster": session.roster(now),
+		"count": null if alone_song else session.countdown(now), "go": bool(t["go"]) and not alone_song, "buzz": buzzed, "roster": session.roster(now),
 		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true),
-		"song_state": song_state(), "song_progress": _song_progress(cur),
+		"song_state": song_state(), "song_step": song_step(), "song_progress": _song_progress(cur),
 		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
 
@@ -1529,7 +1540,8 @@ func _end(now: Variant, cur: Dictionary) -> void:
 	if String(cur["kind"]) == ActSessionScript.KIND_SONG:
 		result = _song_result(String((cur["args"] as Dictionary).get("track", "")))
 		var secs: int = int(roundf(float(result["played_ms"]) / 1000.0))
-		_say(key + ":result", "song · %s" % ("%d s" % secs if secs > 0 else "not played"))
+		if secs > 0 or _song_step_fail == "":
+			_say(key + ":result", "song · %s" % ("%d s" % secs if secs > 0 else "not played: %s" % (String(_why) if _why != null and String(_why) != "" else _stop_why)))
 	if String(cur["kind"]) == ActSessionScript.KIND_SHOT:
 		var kept: Dictionary = ShotGateScript.nearest(_stamps if key == _shot_key else [], at)
 		var res: Dictionary = ShotGateScript.result_of(kept)
@@ -1967,6 +1979,117 @@ func _song_rate_proof(by: String, starter: bool, ppm: Variant) -> void:
 		Proof.raw("song_rate none why=%s" % String(drift_of(_rate_points.get(by, [])).get("why", "")))
 	else:
 		Proof.raw("song_rate ppm=%.1f rate=%.6f" % [float(ppm), 1.0 + float(ppm) * 1e-6])
+
+
+# -- (gd6, build 782: "didn't work and there's no visual feedback of what is going on") -------
+## THE SONG'S STEP, IN PLAIN WORDS, ON BOTH PHONES, from the pick to the end: the card always
+## says where the song is. Never a silent countdown, never only "not played".
+##   choosing a song | asking hexy-65d8... | hexy-b998 offers a song | hexy-65d8 joined |
+##   sending song 40% | getting song 40% | matching clocks... | song in 3 s | playing | paused |
+##   <the failure, in plain words>   e.g. "hexy-65d8 did not answer, tap to retry"
+## A song act whose start arrives with no other phone joined is ended there (nothing counts
+## down alone): "<hexy> did not answer, tap to retry"; the tap starts it again with the same
+## file and the same Hexy (retry_song).
+var _song_step_fail: String = ""
+var _retry_peer: String = ""
+
+
+static func hexy_name(id: String) -> String:
+	return "hexy-%s" % id.left(4) if id != "" else "the other Hexy"
+
+
+func song_step() -> String:
+	if _song_picker != null:
+		return "choosing a song"
+	if _song_step_fail != "":
+		return _song_step_fail
+	if session == null:
+		return ""
+	var now: Variant = room_now()
+	var cur: Dictionary = session.current(now)
+	if cur.is_empty() or String(cur.get("kind", "")) != Spine.DOOR_SONG or bool(cur.get("cancelled", false)):
+		return SONG_READY if pending_song != "" else ""
+	var phase: String = session.phase(now)
+	if phase == "ended":
+		return ""
+	var peer: String = _rhythm_peer(cur)
+	var name: String = hexy_name(peer)
+	var starter: bool = String(cur.get("by", "")) == session.my_id()
+	if String(cur.get("state", "")) == "offered":
+		return "%s offers a song" % name
+	var roster: Array = session.roster(now)
+	if starter and roster.size() < 2:
+		return "asking %s..." % name
+	if _song_failed:
+		return "song · " + _stop_why.trim_prefix("fail: ")
+	if _song_at == null or deck == null:
+		var track: String = String((cur.get("args", {}) as Dictionary).get("track", ""))
+		if not starter and not _song_ready.has(session.my_id()):
+			var got: float = pool.progress(track)
+			return "getting song %d%%" % int(floorf(maxf(0.0, got) * 100.0)) if got >= 0.0 else "joined %s, waiting for the song" % name
+		if starter and not _song_all_hold(now):
+			return "sending song %d%%" % int(floorf(_song_sent_progress * 100.0))
+		if _air_waiting():
+			return "matching clocks..."
+		if _song_at != null and now != null:
+			return "song in %d s" % maxi(0, int(ceilf((float(_song_at) - float(now)) / 1000.0)))
+		return "%s joined" % name if starter else "waiting for the start"
+	var st: String = song_state()
+	if st == "countdown" and now != null:
+		return "song in %d s" % maxi(0, int(ceilf((float(_song_at) - float(now)) / 1000.0)))
+	return st
+
+
+## A join may cross a slow link after the act's start instant: it is waited for this long more.
+const SONG_ANSWER_GRACE_MS: int = 5000
+
+
+## The starter's act reached its start (and the grace) with nobody joined: ended, said, retryable.
+func _song_no_answer_tick(now: Variant) -> void:
+	if session == null or now == null:
+		return
+	var cur: Dictionary = session.current(now)
+	if cur.is_empty() or String(cur.get("kind", "")) != Spine.DOOR_SONG or String(cur.get("by", "")) != session.my_id():
+		return
+	if bool(cur.get("cancelled", false)) or session.roster(now).size() >= 2 or float(now) < float(cur.get("at", 0)) + SONG_ANSWER_GRACE_MS:
+		return
+	var peer: String = _rhythm_peer(cur)
+	_retry_peer = peer
+	_song_step_fail = "%s did not answer, tap to retry" % hexy_name(peer)
+	_why = _song_step_fail
+	Proof.raw("song_fail why=no answer peer=%s" % peer.left(8))
+	_send(session.stop(now))
+
+
+## The retry tap: the same file, the same Hexy, the normal song flow.
+func retry_song() -> Dictionary:
+	var peer: String = _retry_peer
+	_song_step_fail = ""
+	_why = null
+	if peer == "" or mesh == null or not bool(mesh.is_linked(peer)):
+		peer = _pending_peer()
+	if peer == "":
+		_hold_song(_picked_name)
+		return {"ok": true, "reason": SONG_READY}
+	Proof.raw("song_retry peer=%s" % peer.left(8))
+	return start(Spine.DOOR_SONG, {"peer": peer})
+
+
+## (build 782: the Fold logged nothing at all) every song message heard, kept or dropped, and why.
+func _song_rx_log(peer: String, m: String, ok: bool, why: String) -> void:
+	if m == Spine.RADIO.track_chunk and ok:
+		return
+	Proof.raw("song_rx kind=%s from=%s %s" % [m, peer.left(8), "ok" if ok else "drop why=" + why])
+
+
+## A phone this one hears directly (the wallet road proves it): linked, or direct and not yet
+## past link_after_ms (build 782: the Fold dropped the A22's offer while its own link waited).
+func _peer_here(peer: String) -> bool:
+	if mesh == null:
+		return false
+	if bool(mesh.is_linked(peer)):
+		return true
+	return mesh.has_method("is_direct") and bool(mesh.is_direct(peer))
 
 
 func _air_fail(why: String) -> void:
