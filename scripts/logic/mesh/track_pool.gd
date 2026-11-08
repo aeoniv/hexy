@@ -27,6 +27,8 @@ const MOVE_TTL := 1
 var window: int = WANT_WINDOW
 var retry_limit: int = RETRY_LIMIT
 var slide: bool = false
+## (gd6, build 780) the song's pool runs RETRY_MS from the last piece received, not the ask.
+var timer_from_last: bool = false
 ## (gd6, build 716: 6.8 MB went 9 % in 24 s) a holder may send bigger pieces; the offer
 ## names the size ("piece") so the receiver checks against it. Envelopes carry 32 KB.
 var chunk_bytes: int = CHUNK_BYTES
@@ -237,6 +239,10 @@ func _on_chunk(src: String, c: Dictionary, now: int) -> Dictionary:
 		return _result(false, "wrong piece length or base64")
 	g.chunks[i] = bytes
 	g.asked.erase(i)
+	if timer_from_last:
+		# (gd6, build 780) a window still being answered is not unanswered: the re-ask timer
+		# counts from the last piece that came, so a slow piece is never asked for twice
+		g.due_ms = now + RETRY_MS
 	if g.chunks.size() == int(g.count):
 		return _finish(h, g, now)
 	var out := _result(true)

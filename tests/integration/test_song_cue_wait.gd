@@ -4,7 +4,7 @@ extends SceneTree
 ##   wait     the starter does not cue until the joiner holds the whole track; until then
 ##            neither phone plays, the starter's card says "sending song NN%", the joiner's
 ##            "getting song NN%"
-##   window   at most WANT_WINDOW pieces are asked at once, a window is asked again only when
+##   window   at most the pool window (16) is asked at once, a window is asked again only when
 ##            it has emptied (ix64-hexy track_pool.gd:112-121, _on_chunk), so no piece crosses
 ##            twice on a link that delivers
 ##   play     then both play the same song from the same room start
@@ -81,7 +81,7 @@ func _initialize() -> void:
 	check(not early_cue, "the starter did not cue before the joiner held it")
 	check(not early_play, "neither phone played before then")
 	check(said_sending and said_getting, "the cards said 'sending song' and 'getting song' meanwhile")
-	check(widest <= TrackPoolScript.WANT_WINDOW, "at most %d pieces were asked at once (%d)" % [TrackPoolScript.WANT_WINDOW, widest])
+	check(widest <= int(a.hold.pool.window), "at most %d pieces were asked at once (%d)" % [int(a.hold.pool.window), widest])
 	var sent: int = air.sent.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk").size()
 	check(sent == count, "no piece crossed twice (%d sent for %d pieces)" % [sent, count])
 	var end_t: int = t + 20000

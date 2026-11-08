@@ -1225,19 +1225,40 @@ func song_transport(playing: bool) -> Dictionary:
 ## 32-piece window and keeps re-asking (20 x 2.5 s without one new piece) before it gives up.
 static func _song_pool() -> TrackPoolScript:
 	var p: TrackPoolScript = TrackPoolScript.new()
-	# (gd6, build 778: 15 KB/s fell to 6 KB/s and on) 16 pieces of 15 KB slid in flight are
-	# 240 KB, more than Nearby's Bluetooth carries in one RETRY_MS (2.5 s): every window was
-	# re-asked while its pieces were still coming, the holder sent each again, and the queue of
-	# duplicates grew. Now ix64-hexy's own numbers (track_pool.gd:104-121): CHUNK_BYTES 768,
-	# WANT_WINDOW 8 ("6 KB in flight, which a room's radio carries without a burst"),
-	# RETRY_MS 2500, the window asked again only when it has emptied (_on_chunk); a window
-	# drains well inside RETRY_MS, so nothing crosses twice. (build 716 measured 768 B pieces
-	# at about 25 KB/s over Nearby.) retry_limit stays 20 (build 714: 3 gave up a 6.8 MB song).
-	p.window = TrackPoolScript.WANT_WINDOW
+	# (gd6, build 780) build 776's pieces and window (15 KB, 16 in flight: 853,916 bytes in
+	# 1.72 s on the two phones); build 780's 768 B x 8 carried 6 KB a round trip (10 then 6 KB/s).
+	# Build 778 slowed because windows were re-asked while their pieces still came: now ix64-hexy's
+	# rule (track_pool.gd _on_chunk: the next window only once the current one has emptied; tick:
+	# re-ask only the pieces still missing), with the re-ask timer from the last piece received.
+	p.window = 16
 	p.retry_limit = 20
 	p.slide = false
-	p.chunk_bytes = TrackPoolScript.CHUNK_BYTES
+	p.timer_from_last = true
+	p.chunk_bytes = 15360
 	return p
+
+
+## (build 780) The joiner's song_ready carries the room instant it held the song ("t"); it is
+## the one fact both phones of the pair plan the song's chirp round from.
+var _song_held_t: Dictionary = {}
+
+
+func _ready_msg(act: Variant, track: Variant) -> Dictionary:
+	var now: Variant = room_now()
+	var msg: Dictionary = {"m": Spine.RADIO.song_ready, "act": act, "track": track, "decoded": true}
+	if now != null:
+		msg["t"] = int(roundf(float(now)))
+		_song_held_t[session.my_id()] = int(msg["t"])
+	return msg
+
+
+## {me: T, peer: T}, T the instant the joiner held the song; null until it did.
+func _song_held_facts(cur: Dictionary, peer: String) -> Variant:
+	var joiner: String = peer if String(cur.get("by", "")) == session.my_id() else session.my_id()
+	if not _song_held_t.has(joiner):
+		return null
+	var t: int = int(_song_held_t[joiner])
+	return {session.my_id(): t, peer: t}
 
 
 ## Every phone of the song holds it (its song_ready came, this phone's own included).
@@ -1729,7 +1750,13 @@ func _air_tick() -> void:
 		var roster: Array = session.roster(now)
 		if roster.size() == 2 and roster.has(session.my_id()):
 			var peer: String = _rhythm_peer(cur)
-			var p: Dictionary = AirRoundScript.plan(String(cur["act"]), session.joined_at(now), session.my_id(), peer)
+			# (gd6, build 780: the chirp ran under the transfer and failed on both phones) a song's
+			# round is planned from the instant the joiner held the song (its song_ready "t", the
+			# same number on both phones): transfer, then chirp, then cue; none before it
+			var facts: Variant = session.joined_at(now)
+			if String(cur.get("kind", "")) == ActSessionScript.KIND_SONG:
+				facts = _song_held_facts(cur, peer)
+			var p: Dictionary = {} if facts == null else AirRoundScript.plan(String(cur["act"]), facts, session.my_id(), peer)
 			if not p.is_empty() and String(p["round"]) != String(_air.get("round", "")):
 				_air = {"round": p["round"], "plan": p, "peer": peer, "state": "planned", "why": ""}
 				# A phone that cannot listen says so now, not at the instant.
@@ -2009,6 +2036,8 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 		Spine.RADIO.song_ready:
 			if msg.get("track") == track and msg.get("act") == cur["act"] and msg.get("decoded") == true:
 				_song_ready[peer] = true
+				if _whole_wire(msg.get("t")):
+					_song_held_t[peer] = int(msg["t"])
 		Spine.RADIO.song_fail:
 			if msg.get("track") == track and msg.get("act") == cur["act"]:
 				_song_fail(String(msg.get("reason", "transfer failed")), false)
@@ -2036,7 +2065,7 @@ func _song_heard(peer: String, msg: Dictionary, m: String) -> void:
 					_song_fail("cached song failed validation")
 					return
 				_song_ready[session.my_id()] = true
-				_send({"send": [{"to": peer, "msg": {"m": Spine.RADIO.song_ready, "act": cur["act"], "track": track, "decoded": true}}]})
+				_send({"send": [{"to": peer, "msg": _ready_msg(cur["act"], track)}]})
 			_pool_out(out, m)
 
 
@@ -2090,7 +2119,7 @@ func _pool_out(out: Dictionary, m: String) -> void:
 		_song_proof("song_track", String(current.get("by", "")), String(current.get("act", "")) + ":" + String(d["hash"]) + ":done",
 			"bytes=%d ms=%d done" % [(d["bytes"] as PackedByteArray).size(), _song_transfer_ms])
 		_song_ready[session.my_id()] = true
-		_send({"send": [{"to": String(current["by"]), "msg": {"m": Spine.RADIO.song_ready, "act": current["act"], "track": d["hash"], "decoded": true}}]})
+		_send({"send": [{"to": String(current["by"]), "msg": _ready_msg(current["act"], d["hash"])}]})
 		_say(_song_key + ":got:" + String(d["hash"]), "song · got " + String(d["name"]))
 	elif m == Spine.RADIO.track_chunk and not bool(out.get("ok", false)):
 		# (gd6, build 716: "song · piece not requested" in the chat) a stray piece is the
@@ -2239,6 +2268,7 @@ func _song_prepare(cur: Dictionary, local_ms: int) -> void:
 	_hold_baked(String((cur.get("args", {}) as Dictionary).get("track", "")))
 	_song_stop()
 	_song_key = key
+	_song_held_t.clear()
 	_span = {"played_ms": 0.0}
 	_offered_to = []
 	_starter_lag = null
@@ -2275,7 +2305,7 @@ func _song_use_tune(cur: Dictionary, track: String, why: String) -> void:
 	_held[track] = {"name": TUNE_NAME, "bytes": bytes, "length_ms": len}
 	_song_ready[session.my_id()] = true
 	Proof.raw("song_fallback name=%s why=%s" % [TUNE_NAME, why])
-	_send({"send": [{"to": String(cur["by"]), "msg": {"m": Spine.RADIO.song_ready, "act": cur["act"], "track": track, "decoded": true}}]})
+	_send({"send": [{"to": String(cur["by"]), "msg": _ready_msg(cur["act"], track)}]})
 
 
 func _song_fail(reason: String, send_peer: bool = true) -> void:
