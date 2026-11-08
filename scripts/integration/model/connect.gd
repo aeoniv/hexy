@@ -573,7 +573,7 @@ static func view(m: Object) -> Dictionary:
 	# its field) and each blip at its bearing when one exists, else on its ring by hops.
 	out["radar_geo"] = radar_geometry(shown)
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
-	# blip draws it as the icosahedron glyph; the shell's centre is the pair.
+	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
 	var figs: Dictionary = peer_figures(m)
 	for mk in shown:
 		mk["figure"] = figs.get(String(mk["id"]))

@@ -1,7 +1,7 @@
 extends RefCounted
 ## (lv1) THE RETIRED 64-TICK DIAL'S MARKS, one place (D:/GitHub/hexy scripts/glass/hud3.gd and
 ## scripts/body_dial_2d.gd, read only): the rim, 64 ticks (every 8th long and bright), the
-## figure at the hub as the icosahedron (six lines the brain in miniature, the moving line the
+## figure at the hub as the vector equilibrium (six lines the brain in miniature, the moving line the
 ## amber strut) and the six readings as a faint band on the rim. ui/dials_band.gd (the gear's
 ## band) and ui/faces/face_live.gd (Live's three dials inside the disc) both read it, so the
 ## dial is mounted twice and drawn once. Godot's angles: 0 at 3 o'clock, clockwise.

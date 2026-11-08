@@ -1,7 +1,7 @@
 extends SceneTree
 ## OWN TEST (bg1): THE BREATH AT REST (scripts/creature/creature.gd swell).
 ##   rest     a constant drive settles liveliness to 0; the body still breathes
-##   size     at 01's hatchling (head, chest and pelvis cells, the icosahedron
+##   size     at 01's hatchling (head, chest and pelvis cells, the vector equilibrium
 ##            brain inside the head) on the A22 (720 x 1600 px, 6.4 in), the
 ##            head's top moves at least 1 mm on screen over a breath, measured
 ##            through the stage's own camera
@@ -50,7 +50,7 @@ func run() -> void:
 		if stage.creature.body.is_cell_grown(part):  # (vs1) lit; all 11 are drawn
 			shown += 1
 	check(shown == 3 and stage.creature.body.brain.tips.size() == 12,
-		"01 at phase 1 (hatchling): three rhombic cells lit, the 12-tip icosahedron brain inside the head (%d cells)" % shown)
+		"01 at phase 1 (hatchling): three rhombic cells lit, the 12-tip vector equilibrium brain inside the head (%d cells)" % shown)
 	# (hm1) Home shows the RD humanoid: its head breathes at rest (IDLE).
 	var head: Node3D = stage.rd.node_head
 	var rest: Vector2 = stage.camera.unproject_position(head.global_position)

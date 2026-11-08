@@ -1,5 +1,5 @@
 extends SceneTree
-## (sh1) The one honeycomb (ui/hex_grid.gd), the Gray wedge order and the icosahedron glyph.
+## (sh1) The one honeycomb (ui/hex_grid.gd), the Gray wedge order and the vector equilibrium glyph.
 const HexGrid = preload("res://ui/hex_grid.gd")
 const Geo = preload("res://ui/frame_geometry.gd")
 const Wedge = preload("res://scripts/logic/q6/wedge_trigram.gd")
@@ -48,7 +48,7 @@ func _initialize() -> void:
 		one = one and (x != 0 and (x & (x - 1)) == 0)
 	check(one, "one wedge step = one changing line, around the ring")
 	check(Wedge.TRIGRAM[0] == 0, "wedge 0 = Kun")
-	# icosahedron glyph
+	# vector equilibrium glyph
 	var g: Dictionary = Ico.parts(Vector2.ZERO, 10.0)
 	check(g["tips"].size() == 12 and g["struts"].size() == 6 and g["cords"].size() == 24, "glyph: 12 tips, 6 struts, 24 cords")
 	check(Ico.lines_of(0b000101, 1) == [1, 2, 1, 0, 0, 0], "glyph lines from bits, the moving one = 2")

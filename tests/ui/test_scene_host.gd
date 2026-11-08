@@ -16,7 +16,7 @@ extends SceneTree
 ##              the incoming is upright; four quarters one way come back
 ##   creature   the stage's square is the one inscribed in the creature circle
 ##              (every projected tip inside radius `creature`); a tip of the
-##              icosahedron projects inside it [29]
+##              vector equilibrium projects inside it [29]
 ##   touch      a seat says its part, a link its between, outside the disc goes
 ##              to 01, inside the disc raises the card, a link on 01 nothing [26]
 ##   moving     (cb1) a side swipe turns the six faces' ring; IN from the top, OUT from the bottom;

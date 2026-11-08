@@ -8,12 +8,13 @@ var touch_press_pos: Vector2 = Vector2.ZERO
 var touch_press_time: int = 0
 
 ## Tensegrity Cybernetics Visualizer:
-## 1. Icosahedron: Exact canonical 6-strut 24-cord tensegrity from commit 3215119
+## 1. Vector Equilibrium: Exact canonical 6-strut 24-cord tensegrity (Cuboctahedron Jitterbug)
 ## 2. Rhombic Dodecahedron: 3 coordinate struts, 8 trigram hubs, 24 cords, 12 diamond facets
 ## 3. Rhombic Triacontahedron: 30 golden rhombus translucent facets, 32 vertices, 60 sexagenary cords
 
 enum GeometryMode {
-	ICOSAHEDRON = 0,
+	VECTOR_EQUILIBRIUM = 0,
+	ICOSAHEDRON = 0, # Legacy alias for backwards compatibility
 	RHOMBIC_DODECAHEDRON = 1,
 	RHOMBIC_TRIACONTAHEDRON = 2
 }
@@ -83,23 +84,25 @@ const PHI: float = 1.61803398875 # Golden Ratio
 # Scaled so all geometries fit within the screen without touching UI
 const SCALE: float = 0.44
 
-# --- 1. EXACT CANONICAL TENSEGRITY ICOSAHEDRON (Commit 3215119) ---
+# --- 1. EXACT CANONICAL TENSEGRITY VECTOR EQUILIBRIUM (CUBOCTAHEDRON) ---
+# 6 Struts across the 6 square faces (Diagonal Jitterbug Chords, representing the 6 Hexagram Lines)
 const STRUT_PAIRS: Array = [
-	[0, 1],   # Strut 0: Line 1 (bottom)
-	[2, 3],   # Strut 1: Line 2
-	[4, 5],   # Strut 2: Line 3
-	[6, 7],   # Strut 3: Line 4
-	[8, 9],   # Strut 4: Line 5
-	[10, 11]  # Strut 5: Line 6 (top)
+	[4, 6],  # Line 0: +Z square diagonal (from (+A, 0, A) to (-A, 0, A))
+	[5, 7],  # Line 1: -Z square diagonal (from (+A, 0, -A) to (-A, 0, -A))
+	[0, 1],  # Line 2: +X square diagonal (from (+A, A, 0) to (+A, -A, 0))
+	[2, 3],  # Line 3: -X square diagonal (from (-A, A, 0) to (-A, -A, 0))
+	[8, 9],  # Line 4: +Y square diagonal (from (0, A, A) to (0, A, -A))
+	[10, 11] # Line 5: -Y square diagonal (from (0, -A, A) to (0, -A, -A))
 ]
 
+# 24 Tension Cords of the Vector Equilibrium (all equal length R = 1.0 at rest)
 const CORDS_24: Array = [
-	[0, 5], [0, 7], [0, 10], [0, 11],
-	[1, 5], [1, 7], [1, 8], [1, 9],
-	[2, 4], [2, 6], [2, 10], [2, 11],
-	[3, 4], [3, 6], [3, 8], [3, 9],
-	[4, 9], [4, 11], [5, 9], [5, 11],
-	[6, 8], [6, 10], [7, 8], [7, 10]
+	[0, 4], [0, 5], [0, 8], [0, 9],
+	[1, 4], [1, 5], [1, 10], [1, 11],
+	[2, 6], [2, 7], [2, 8], [2, 9],
+	[3, 6], [3, 7], [3, 10], [3, 11],
+	[4, 8], [4, 10], [5, 9], [5, 11],
+	[6, 8], [6, 10], [7, 9], [7, 11]
 ]
 
 # --- 2. RHOMBIC DODECAHEDRON (14 vertices, 3 coordinate struts, 8 trigram hubs, 24 cords) ---
@@ -272,8 +275,8 @@ func cycle_geometry_mode() -> int:
 
 func get_current_geometry_name() -> String:
 	match geometry_mode:
-		GeometryMode.ICOSAHEDRON:
-			return "Icosahedron"
+		GeometryMode.VECTOR_EQUILIBRIUM:
+			return "Vector Equilibrium"
 		GeometryMode.RHOMBIC_DODECAHEDRON:
 			return "Rhombic Dodeca"
 		GeometryMode.RHOMBIC_TRIACONTAHEDRON:
@@ -417,7 +420,7 @@ func _rebuild_node_pool() -> void:
 				sp.height = 0.036
 				mat.albedo_color = Color(0.2, 0.9, 1.0)
 		else:
-			# EXACT 3215119 Icosahedron
+			# Vector Equilibrium (Cuboctahedron)
 			sp.radius = 0.034
 			sp.height = 0.068
 			mat.albedo_color = Color(0.2, 0.9, 1.0)
@@ -431,22 +434,30 @@ func _rebuild_node_pool() -> void:
 			cyl.top_radius = 0.026
 			cyl.bottom_radius = 0.026
 		else:
-			# EXACT 3215119 Icosahedron
+			# Vector Equilibrium (Cuboctahedron)
 			cyl.top_radius = 0.024
 			cyl.bottom_radius = 0.024
 
 func _compute_base_vertices(bits: int, ext: float, fold: float, anim_time: float = 0.0) -> Array[Vector3]:
 	var tips: Array[Vector3] = []
 	
-	if geometry_mode == GeometryMode.ICOSAHEDRON:
-		# EXACT 3215119 CANONICAL FORMULA
+	if geometry_mode == GeometryMode.VECTOR_EQUILIBRIUM or geometry_mode == GeometryMode.ICOSAHEDRON:
+		# VECTOR EQUILIBRIUM (CUBOCTAHEDRON) 12 VERTICES AT RADIUS R = 1.0
+		# All 12 vertices point directly at the 12 face centres of the Rhombic Dodecahedron
+		const A: float = 0.7071067811865475 # 1.0 / sqrt(2.0)
 		var raw: Array[Vector3] = [
-			Vector3(-0.5,  PHI * 0.5, 0.0), Vector3( 0.5,  PHI * 0.5, 0.0), # Strut 0
-			Vector3(-0.5, -PHI * 0.5, 0.0), Vector3( 0.5, -PHI * 0.5, 0.0), # Strut 1
-			Vector3(0.0, -0.5,  PHI * 0.5), Vector3(0.0,  0.5,  PHI * 0.5), # Strut 2
-			Vector3(0.0, -0.5, -PHI * 0.5), Vector3(0.0,  0.5, -PHI * 0.5), # Strut 3
-			Vector3( PHI * 0.5, 0.0, -0.5), Vector3( PHI * 0.5, 0.0,  0.5), # Strut 4
-			Vector3(-PHI * 0.5, 0.0, -0.5), Vector3(-PHI * 0.5, 0.0,  0.5)  # Strut 5
+			Vector3( A,  A, 0.0), # 0: (+X, +Y)
+			Vector3( A, -A, 0.0), # 1: (+X, -Y)
+			Vector3(-A,  A, 0.0), # 2: (-X, +Y)
+			Vector3(-A, -A, 0.0), # 3: (-X, -Y)
+			Vector3( A, 0.0,  A), # 4: (+X, +Z)
+			Vector3( A, 0.0, -A), # 5: (+X, -Z)
+			Vector3(-A, 0.0,  A), # 6: (-X, +Z)
+			Vector3(-A, 0.0, -A), # 7: (-X, -Z)
+			Vector3(0.0,  A,  A), # 8: (+Y, +Z)
+			Vector3(0.0,  A, -A), # 9: (+Y, -Z)
+			Vector3(0.0, -A,  A), # 10: (-Y, +Z)
+			Vector3(0.0, -A, -A)  # 11: (-Y, -Z)
 		]
 		tips.resize(12)
 		for s in range(6):

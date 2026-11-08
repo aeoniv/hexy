@@ -226,7 +226,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	Radar.facing_tick(self, p, mk.get("facing"), light)
 	if bool(mk.get("wish", false)):
 		_wish_hex(p + (_ctr() - p).normalized() * px(13.0), true)
-	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
+	# (sh1) its figure as the vector equilibrium glyph beside the mark (six lines outside Reflect)
 	if mk.get("figure") is int:
 		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
 	if bool(mk.get("touchable", true)):
@@ -298,7 +298,7 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	var pair: Variant = shell.get("pair")
 	if pair is Dictionary and (pair as Dictionary).get("me") is int and (pair as Dictionary).get("them") is int:
-		# (sh1) the pair: one icosahedron, struts coloured by pair state (amber me, cyan them)
+		# (sh1) the pair: one vector equilibrium, struts coloured by pair state (amber me, cyan them)
 		Ico.add_to(self, _ctr(), px(14.0), Ico.lines_of(int(pair["me"])), Ico.pair_colors(int(pair["me"]), int(pair["them"])))
 	else:
 		circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
@@ -334,6 +334,29 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 			"rim": poly(op.pts, Style.NONE, op.color, op.width, op.dash, op.gap)
 
 
+## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one vector equilibrium,
+## struts by pair state) and the six doors suggested around it on the 7-cell
+## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
+func _meeting(mt: Dictionary) -> void:
+	# (cl2, A22 build 522: the doors and their words over the egg) the six doors sit on a ring
+	# OUTSIDE the creature's disc (0.35): cell centres at 0.55 of the disc's radius, side 0.17,
+	# never over it; no words on them and no pair cast at the centre (the chat says the meeting).
+	var c: Vector2 = _ctr()
+	var R: float = side() / 2.0
+	var sd: float = R * DOOR_SIDE
+	var doors: Array = mt.get("doors", [])
+	for i in range(6):
+		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
+		var at: Vector2 = c + Vector2(cos(a), sin(a)) * R * DOOR_RING
+		var d: Dictionary = doors[i] if i < doors.size() else {}
+		var lit: bool = bool(d.get("lit", false))
+		poly(HexGrid.hexagon(at, sd), Color(Kit.ACCENT, 0.18) if lit else Style.NONE, Kit.ACCENT if lit else Color(STROKE, 0.45), px(Style.LINE_W if lit else Style.HAIR))
+		hit(Rect2(at - Vector2.ONE * sd * 0.9, Vector2.ONE * sd * 1.8), {"do": "meet_door", "door": String(d.get("name", "")), "id": String(mt["id"])})
+
+
+## (cl2) The meeting's door ring and door side, as fractions of the disc's radius.
+const DOOR_RING: float = 0.55
+const DOOR_SIDE: float = 0.17
 ## (cl2) The original radar's three rings, at their fractions of its field (the disc x field).
 func _orig_rings(v: Dictionary, dashed: bool) -> void:
 	var geo: Dictionary = v.get("radar_geo", {})

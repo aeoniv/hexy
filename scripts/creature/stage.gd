@@ -16,7 +16,7 @@ const RdBody = preload("res://ui/rd_build/rd_build_character_3d.gd")
 ## (cl1, owner 2026-10-08 "why did you draw stupid lines instead the original tensegrity
 ## geometries?") THE CREATURE ON THE FACES: the retired app's CreatureBall3D carried whole
 ## (scripts/creature/creature_ball_original.gd), mounted as D:/GitHub/hexy glass/app.gd
-## mounted it: ICOSAHEDRON after day one, RHOMBIC_DODECAHEDRON on day one (growth EGG or no
+## mounted it: VECTOR_EQUILIBRIUM after day one, RHOMBIC_DODECAHEDRON on day one (growth EGG or no
 ## phase), hexagram_bits = the brain's figure (the tick's X, a line not fed is unknown:
 ## its strut grey through set_strut_fresh), moving_line = the judgement's k - 1. It turns on
 ## its own (the original's rot_velocity and heading) and a tap pushes it (apply_touch_impulse).
@@ -24,7 +24,7 @@ const Ball = preload("res://scripts/creature/creature_ball_original.gd")
 ## (cl1) The ball's world radius the camera frames: its farthest tip (rest + EXTENSION).
 const BALL_R: float = 0.5
 ## (lv1) The share of the disc's radius the ball's farthest tip reaches at rest: measured 0.99 (egg)
-## and 0.96 (icosahedron) unframed, over the 0.95 ceiling; framed to 0.69 the farthest tip stays at 0.72 or less at every rotation, clear of the dials (0.75 to 0.97).
+## and 0.96 (vector equilibrium) unframed, over the 0.95 ceiling; framed to 0.69 the farthest tip stays at 0.72 or less at every rotation, clear of the dials (0.75 to 0.97).
 const BALL_FILL: float = 0.69
 var ball: Node3D = Ball.new()
 ## (cl1) The disc (stage px) the ball fills; empty: the humanoid's framing.
@@ -137,7 +137,7 @@ func _init() -> void:
 func set_growth(phase: int) -> void:
 	growth_phase = phase
 	# (cl1) the egg (day one, growth EGG = 0, or no phase yet) is the rhombic dodecahedron.
-	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON if phase <= Character.Growth.EGG else Ball.GeometryMode.ICOSAHEDRON)
+	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON if phase <= Character.Growth.EGG else Ball.GeometryMode.VECTOR_EQUILIBRIUM)
 	creature.body.set_growth(phase)
 	rd.call("set_growth", phase)
 	frame()
@@ -285,14 +285,14 @@ func _frame_ball() -> void:
 
 ## (cl1) A tap at p (box px): the original's push away from the finger when it lands on the
 ## ball's disc, and the strut under it ({"do": "source", "i": line} when the strut stands
-## for one line, the icosahedron's six) or {}.
+## for one line, the vector equilibrium's six) or {}.
 func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 	var point: Vector2 = p * Vector2(size) / box
 	if not ball_disc.has_point(point):
 		return {}
 	var v: Vector2 = (point - ball_disc.get_center()) / maxf(1.0, ball_disc.size.x * 0.5)
 	ball.apply_touch_impulse(Vector3(v.x, -v.y, 0.6), 1.3)
-	if not is_inside_tree() or int(ball.get("geometry_mode")) != Ball.GeometryMode.ICOSAHEDRON:
+	if not is_inside_tree() or int(ball.get("geometry_mode")) != Ball.GeometryMode.VECTOR_EQUILIBRIUM:
 		return {}
 	var struts: Array = ball.get("strut_nodes")
 	for i in range(struts.size()):

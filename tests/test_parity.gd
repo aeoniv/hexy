@@ -216,7 +216,7 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_frame_geometry.gd",
 	"res://tests/ui/test_hex_handle.gd",
 	"res://tests/ui/test_frame_rings.gd",
-	"res://tests/ui/test_hex_grid.gd",  # (sh1) the one honeycomb, the Gray wedges, the icosahedron glyph
+	"res://tests/ui/test_hex_grid.gd",  # (sh1) the one honeycomb, the Gray wedges, the vector equilibrium glyph
 	"res://tests/ui/test_gestures.gd",
 	"res://tests/integration/test_wiring_mesh.gd",
 	"res://tests/integration/test_wiring_wallet.gd",
