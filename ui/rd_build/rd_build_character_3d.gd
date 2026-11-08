@@ -66,21 +66,51 @@ const ACCEL_EPSILON := 0.05
 static var global_accel_provider: Callable = Callable()
 static var global_gyro_provider: Callable = Callable()
 static var global_gravity_provider: Callable = Callable()
+static var global_mag_provider: Callable = Callable()
 
 var accel_provider: Callable = Callable()
 var gyro_provider: Callable = Callable()
 var gravity_provider: Callable = Callable()
+var mag_provider: Callable = Callable()
 
 ## Filtered sensor signals driving the biomorphic animation
 var _smooth_accel := Vector3.ZERO
 var _smooth_gyro := Vector3.ZERO
 var _smooth_gravity := Vector3(0.0, -GRAVITY_MSS, 0.0)
+var _smooth_mag := Vector3.ZERO
 var _dyn_accel := Vector3.ZERO
 var _motion_energy: float = 0.0
 var _jerk: float = 0.0
 var _last_accel_sample := Vector3.ZERO
 var _stillness_time: float = 0.0
 var _has_sensors: bool = false
+var _has_mag: bool = false
+var _compass_heading: float = 0.0
+
+## Second-order dynamic spring-damper inertia (tensegrity mass momentum)
+var _inertial_lag_trans := Vector3.ZERO
+var _inertial_lag_tvel := Vector3.ZERO
+var _inertial_lag_rot := Vector3.ZERO
+var _inertial_lag_rvel := Vector3.ZERO
+const INERTIA_K: float = 46.0
+const INERTIA_C: float = 9.2
+
+## Vestibulo-Ocular Reflex (VOR) & Expressive Gaze Stabilization
+var _vor_yaw: float = 0.0
+var _vor_pitch: float = 0.0
+var _vor_roll: float = 0.0
+var _kinetic_pupil_scale: float = 1.0
+
+## Dynamic aerodynamic gliding & flight banking
+var _flight_weight: float = 0.0
+
+## 3-Segment Centrifugal Whip Tail dynamics
+var _tail_lag_1: float = 0.0
+var _tail_lag_2: float = 0.0
+var _tail_lag_3: float = 0.0
+var _tail_vel_1: float = 0.0
+var _tail_vel_2: float = 0.0
+var _tail_vel_3: float = 0.0
 
 ## The one escape hatch, for a surface whose whole job is to LOOK at the
 ## character (the playground sheet, a render test): with the gate off the
@@ -256,6 +286,20 @@ func reset_to_neutral() -> void:
 	_wobble_vel = Vector3.ZERO
 	_wobble_trans = Vector3.ZERO
 	_wobble_tvel = Vector3.ZERO
+	_inertial_lag_trans = Vector3.ZERO
+	_inertial_lag_tvel = Vector3.ZERO
+	_inertial_lag_rot = Vector3.ZERO
+	_inertial_lag_rvel = Vector3.ZERO
+	_vor_yaw = 0.0
+	_vor_pitch = 0.0
+	_vor_roll = 0.0
+	_tail_lag_1 = 0.0
+	_tail_lag_2 = 0.0
+	_tail_lag_3 = 0.0
+	_tail_vel_1 = 0.0
+	_tail_vel_2 = 0.0
+	_tail_vel_3 = 0.0
+	_flight_weight = 0.0
 	_anim_time = 0.0
 	_state_time = 0.0
 	_gait_phase = 0.0
@@ -975,6 +1019,20 @@ var _dragon_look_pitch: float = 0.0
 func _reset_dragon_limbs_neutral() -> void:
 	_dragon_look_yaw = 0.0
 	_dragon_look_pitch = 0.0
+	_inertial_lag_trans = Vector3.ZERO
+	_inertial_lag_tvel = Vector3.ZERO
+	_inertial_lag_rot = Vector3.ZERO
+	_inertial_lag_rvel = Vector3.ZERO
+	_vor_yaw = 0.0
+	_vor_pitch = 0.0
+	_vor_roll = 0.0
+	_tail_lag_1 = 0.0
+	_tail_lag_2 = 0.0
+	_tail_lag_3 = 0.0
+	_tail_vel_1 = 0.0
+	_tail_vel_2 = 0.0
+	_tail_vel_3 = 0.0
+	_flight_weight = 0.0
 	for c_name in dragon_cell_nodes.keys():
 		_apply_dragon_face_joint(c_name, 0.0, 0.0, 0.0, 0.0, 1.0, Vector3.ZERO)
 		var j = tensegrity_joints.get(c_name)
@@ -1074,52 +1132,56 @@ func _update_dragon_idle_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(tilt_r * 0.012 + lin_r * 0.006, -b_sin * 0.003 - lin_y * 0.010, tilt_p * 0.010 + lin_p * 0.006)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.04 + tilt_p * 0.25 + lin_p * 0.15, tilt_r * 0.10 + gyro_y * 0.08, tilt_r * 0.20 + lin_r * 0.12, -b_sin * 0.12 - lin_y * 0.25, 1.0 - b_sin * 0.1 + absf(lin_y) * 0.4, root_sway)
+				var root_sway := Vector3(tilt_r * 0.012 + lin_r * 0.006 + _inertial_lag_trans.x * 0.5, -b_sin * 0.003 - lin_y * 0.010 + _inertial_lag_trans.y * 0.5, tilt_p * 0.010 + lin_p * 0.006 + _inertial_lag_trans.z * 0.5)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.04 + tilt_p * 0.25 + lin_p * 0.15 + _inertial_lag_rot.x * 0.3, tilt_r * 0.10 + gyro_y * 0.08 + _inertial_lag_rot.y * 0.3, tilt_r * 0.20 + lin_r * 0.12 + _inertial_lag_rot.z * 0.3, -b_sin * 0.12 - lin_y * 0.25, 1.0 - b_sin * 0.1 + absf(lin_y) * 0.4, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, b_sin * 0.06 + tilt_p * 0.35 + lin_p * 0.20 - gyro_p * 0.15, b_cos * 0.04 + gyro_y * 0.15, b_sin * 0.03 + tilt_r * 0.25 + gyro_r * 0.10, b_sin * 0.20 - lin_y * 0.20, 1.0 + b_sin * 0.15 + _motion_energy * 0.25)
+				_apply_dragon_face_joint(c_name, b_sin * 0.06 + tilt_p * 0.35 + lin_p * 0.20 - gyro_p * 0.15 + _inertial_lag_rot.x * 0.4, b_cos * 0.04 + gyro_y * 0.15 + _inertial_lag_rot.y * 0.4, b_sin * 0.03 + tilt_r * 0.25 + gyro_r * 0.10 + _inertial_lag_rot.z * 0.4, b_sin * 0.20 - lin_y * 0.20, 1.0 + b_sin * 0.15 + _motion_energy * 0.25)
 			"chest":
-				_apply_dragon_face_joint(c_name, b_sin * 0.08 + tilt_p * 0.45 + lin_p * 0.25 - gyro_p * 0.20, gyro_y * 0.20, -b_cos * 0.03 - tilt_r * 0.15, b_sin * 0.28 - lin_y * 0.15, 1.0 + b_sin * 0.20 + _motion_energy * 0.30)
+				_apply_dragon_face_joint(c_name, b_sin * 0.08 + tilt_p * 0.45 + lin_p * 0.25 - gyro_p * 0.20 + _inertial_lag_rot.x * 0.5, gyro_y * 0.20 + _inertial_lag_rot.y * 0.5, -b_cos * 0.03 - tilt_r * 0.15 + _inertial_lag_rot.z * 0.4, b_sin * 0.28 - lin_y * 0.15, 1.0 + b_sin * 0.20 + _motion_energy * 0.30)
 			"neck":
-				var n_pitch := -b_sin * 0.08 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.3
-				var n_yaw := sin(breath_phase * 0.5) * 0.06 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.15, b_cos * 0.15 - lin_y * 0.10, 1.0 + b_cos * 0.12)
+				var n_pitch := -b_sin * 0.08 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.5
+				var n_yaw := sin(breath_phase * 0.5) * 0.06 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.5
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, b_cos * 0.15 - lin_y * 0.10, 1.0 + b_cos * 0.12)
 			"head":
-				var h_pitch := b_sin * 0.05 + tilt_p * 0.50 - gyro_p * 0.30 + _dragon_look_pitch * 0.7
-				var h_yaw := sin(breath_phase * 0.3) * 0.10 + gyro_y * 0.35 - tilt_r * 0.20 + _dragon_look_yaw * 0.7
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.20, b_sin * 0.12, 1.0 + b_sin * 0.10)
+				var h_pitch := b_sin * 0.05 + tilt_p * 0.50 - gyro_p * 0.30 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.6
+				var h_yaw := sin(breath_phase * 0.3) * 0.10 + gyro_y * 0.35 - tilt_r * 0.20 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.6
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.20 + _inertial_lag_rot.z * 0.3, b_sin * 0.12, 1.0 + b_sin * 0.10)
 			"wing_l_1":
 				var reach_p := -deg_to_rad(20.0) * reach_weight_left
 				var reach_y := -deg_to_rad(28.0) * reach_weight_left
 				var reach_r := deg_to_rad(24.0) * reach_weight_left
 				var reach_e := 0.30 * reach_weight_left
-				var bank_l := tilt_r * 0.35 + gyro_r * 0.25
-				var flap_l := flap * sin(_anim_time * 9.0)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p - tilt_p * 0.15, -b_sin * 0.14 + reach_y + bank_l, b_sin * 0.16 + reach_r + bank_l * 1.2, b_sin * 0.25 + reach_e + flap_l * 0.2, 1.0 + absf(b_sin) * 0.20 + flap * 0.5)
+				var bank_l := (tilt_r * 0.35 + gyro_r * 0.25) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := deg_to_rad(18.0) * _flight_weight
+				var flap_l := flap * sin(_anim_time * (9.0 + absf(lin_y) * 10.0)) + (sin(_anim_time * 6.0) * 0.22 * _flight_weight)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p - tilt_p * 0.15, -b_sin * 0.14 + reach_y + bank_l, b_sin * 0.16 + reach_r + bank_l * 1.2 + flight_span_r, b_sin * 0.25 + reach_e + flap_l * 0.2 + _flight_weight * 0.15, 1.0 + absf(b_sin) * 0.20 + flap * 0.5 + _flight_weight * 0.3)
 			"wing_l_2":
 				var reach_p := -deg_to_rad(15.0) * reach_weight_left
 				var reach_y := -deg_to_rad(20.0) * reach_weight_left
 				var reach_r := deg_to_rad(30.0) * reach_weight_left
 				var reach_e := 0.35 * reach_weight_left
-				var bank_l := tilt_r * 0.40 + gyro_r * 0.30
-				var flap_l := flap * sin(_anim_time * 9.0)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p - tilt_p * 0.20, -b_sin * 0.18 + reach_y + bank_l, b_sin * 0.20 + reach_r + bank_l * 1.3, b_sin * 0.30 + reach_e + flap_l * 0.3, 1.0 + absf(b_sin) * 0.25 + flap * 0.6)
+				var bank_l := (tilt_r * 0.40 + gyro_r * 0.30) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := deg_to_rad(22.0) * _flight_weight
+				var flap_l := flap * sin(_anim_time * (9.0 + absf(lin_y) * 10.0)) + (sin(_anim_time * 6.0) * 0.25 * _flight_weight)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p - tilt_p * 0.20, -b_sin * 0.18 + reach_y + bank_l, b_sin * 0.20 + reach_r + bank_l * 1.3 + flight_span_r, b_sin * 0.30 + reach_e + flap_l * 0.3 + _flight_weight * 0.18, 1.0 + absf(b_sin) * 0.25 + flap * 0.6 + _flight_weight * 0.35)
 			"wing_r_1":
 				var reach_p := -deg_to_rad(20.0) * reach_weight_right
 				var reach_y := deg_to_rad(28.0) * reach_weight_right
 				var reach_r := -deg_to_rad(24.0) * reach_weight_right
 				var reach_e := 0.30 * reach_weight_right
-				var bank_r := -tilt_r * 0.35 - gyro_r * 0.25
-				var flap_r := flap * sin(_anim_time * 9.0)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p - tilt_p * 0.15, b_sin * 0.14 + reach_y + bank_r, -b_sin * 0.16 + reach_r + bank_r * 1.2, b_sin * 0.25 + reach_e + flap_r * 0.2, 1.0 + absf(b_sin) * 0.20 + flap * 0.5)
+				var bank_r := (-tilt_r * 0.35 - gyro_r * 0.25) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := -deg_to_rad(18.0) * _flight_weight
+				var flap_r := flap * sin(_anim_time * (9.0 + absf(lin_y) * 10.0)) + (sin(_anim_time * 6.0) * 0.22 * _flight_weight)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.12 + reach_p - tilt_p * 0.15, b_sin * 0.14 + reach_y + bank_r, -b_sin * 0.16 + reach_r + bank_r * 1.2 + flight_span_r, b_sin * 0.25 + reach_e + flap_r * 0.2 + _flight_weight * 0.15, 1.0 + absf(b_sin) * 0.20 + flap * 0.5 + _flight_weight * 0.3)
 			"wing_r_2":
 				var reach_p := -deg_to_rad(15.0) * reach_weight_right
 				var reach_y := deg_to_rad(20.0) * reach_weight_right
 				var reach_r := -deg_to_rad(30.0) * reach_weight_right
 				var reach_e := 0.35 * reach_weight_right
-				var bank_r := -tilt_r * 0.40 - gyro_r * 0.30
-				var flap_r := flap * sin(_anim_time * 9.0)
-				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p - tilt_p * 0.20, b_sin * 0.18 + reach_y + bank_r, -b_sin * 0.20 + reach_r + bank_r * 1.3, b_sin * 0.30 + reach_e + flap_r * 0.3, 1.0 + absf(b_sin) * 0.25 + flap * 0.6)
+				var bank_r := (-tilt_r * 0.40 - gyro_r * 0.30) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := -deg_to_rad(22.0) * _flight_weight
+				var flap_r := flap * sin(_anim_time * (9.0 + absf(lin_y) * 10.0)) + (sin(_anim_time * 6.0) * 0.25 * _flight_weight)
+				_apply_dragon_face_joint(c_name, -b_sin * 0.16 + reach_p - tilt_p * 0.20, b_sin * 0.18 + reach_y + bank_r, -b_sin * 0.20 + reach_r + bank_r * 1.3 + flight_span_r, b_sin * 0.30 + reach_e + flap_r * 0.3 + _flight_weight * 0.18, 1.0 + absf(b_sin) * 0.25 + flap * 0.6 + _flight_weight * 0.35)
 			"leg_l_1":
 				_apply_dragon_face_joint(c_name, -b_sin * 0.05 + tilt_p * 0.20, 0.0, -b_sin * 0.04 - tilt_r * 0.15, -absf(b_sin) * 0.08 - lin_y * 0.20 - tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
 			"leg_l_2":
@@ -1130,13 +1192,13 @@ func _update_dragon_idle_gait(delta: float) -> void:
 				_apply_dragon_face_joint(c_name, b_sin * 0.05 - tilt_p * 0.15, 0.0, -b_sin * 0.04 - tilt_r * 0.10, -absf(b_sin) * 0.08 - lin_y * 0.20 + tilt_r * 0.10, 1.0 + absf(b_sin) * 0.10)
 			"tail_1":
 				var t1 := sin(breath_phase * 0.75 - 0.4)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 0.4) * 0.06 - tilt_p * 0.25, t1 * 0.16 - gyro_y * 0.22 - tilt_r * 0.15, 0.0, 0.05, 1.0 + absf(t1) * 0.15)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 0.4) * 0.06 - tilt_p * 0.25, t1 * 0.16 + _tail_lag_1, 0.0, 0.05, 1.0 + absf(t1) * 0.15)
 			"tail_2":
 				var t2 := sin(breath_phase * 0.75 - 1.1)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.1) * 0.08 - tilt_p * 0.40, t2 * 0.26 - gyro_y * 0.38 - tilt_r * 0.25, 0.0, 0.08, 1.0 + absf(t2) * 0.20)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.1) * 0.08 - tilt_p * 0.40, t2 * 0.26 + _tail_lag_2, 0.0, 0.08, 1.0 + absf(t2) * 0.20)
 			"tail_3":
 				var t3 := sin(breath_phase * 0.75 - 1.8)
-				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.8) * 0.12 - tilt_p * 0.55, t3 * 0.36 - gyro_y * 0.55 - tilt_r * 0.35, 0.0, 0.10, 1.0 + absf(t3) * 0.25)
+				_apply_dragon_face_joint(c_name, cos(breath_phase * 0.75 - 1.8) * 0.12 - tilt_p * 0.55, t3 * 0.36 + _tail_lag_3, 0.0, 0.10, 1.0 + absf(t3) * 0.25)
 
 func _update_dragon_walk_gait(delta: float) -> void:
 	if sensors_active():
@@ -1177,50 +1239,54 @@ func _update_dragon_walk_gait(delta: float) -> void:
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
 			"pelvis":
-				var root_sway := Vector3(p_sin * 0.010 + tilt_r * 0.008, absf(p_sin) * 0.006 - 0.003 - lin_y * 0.008, -p_cos * 0.005 + tilt_p * 0.008)
-				_apply_dragon_face_joint(c_name, absf(p_sin) * 0.06 + tilt_p * 0.25, p_sin * 0.15 + gyro_y * 0.10, p_sin * 0.10 + tilt_r * 0.15, absf(p_sin) * 0.15 - lin_y * 0.20, 1.15 + absf(p_sin) * 0.25 + _motion_energy * 0.3, root_sway)
+				var root_sway := Vector3(p_sin * 0.010 + tilt_r * 0.008 + _inertial_lag_trans.x * 0.5, absf(p_sin) * 0.006 - 0.003 - lin_y * 0.008 + _inertial_lag_trans.y * 0.5, -p_cos * 0.005 + tilt_p * 0.008 + _inertial_lag_trans.z * 0.5)
+				_apply_dragon_face_joint(c_name, absf(p_sin) * 0.06 + tilt_p * 0.25 + _inertial_lag_rot.x * 0.3, p_sin * 0.15 + gyro_y * 0.10 + _inertial_lag_rot.y * 0.3, p_sin * 0.10 + tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, absf(p_sin) * 0.15 - lin_y * 0.20, 1.15 + absf(p_sin) * 0.25 + _motion_energy * 0.3, root_sway)
 			"spine":
-				_apply_dragon_face_joint(c_name, p_cos * 0.08 + tilt_p * 0.30 - gyro_p * 0.12, -p_sin * 0.22 + gyro_y * 0.15, -p_sin * 0.12 + tilt_r * 0.20, p_cos * 0.18 - lin_y * 0.15, 1.18 + absf(p_cos) * 0.25 + _motion_energy * 0.3)
+				_apply_dragon_face_joint(c_name, p_cos * 0.08 + tilt_p * 0.30 - gyro_p * 0.12 + _inertial_lag_rot.x * 0.4, -p_sin * 0.22 + gyro_y * 0.15 + _inertial_lag_rot.y * 0.4, -p_sin * 0.12 + tilt_r * 0.20 + _inertial_lag_rot.z * 0.4, p_cos * 0.18 - lin_y * 0.15, 1.18 + absf(p_cos) * 0.25 + _motion_energy * 0.3)
 			"chest":
 				var ch_s := sin(phi - 0.6)
-				_apply_dragon_face_joint(c_name, -cos(phi - 0.6) * 0.06 + tilt_p * 0.35 - gyro_p * 0.15, ch_s * 0.18 + gyro_y * 0.18, ch_s * 0.10 - tilt_r * 0.15, -cos(phi - 0.6) * 0.16 - lin_y * 0.12, 1.20 + absf(ch_s) * 0.25 + _motion_energy * 0.35)
+				_apply_dragon_face_joint(c_name, -cos(phi - 0.6) * 0.06 + tilt_p * 0.35 - gyro_p * 0.15 + _inertial_lag_rot.x * 0.5, ch_s * 0.18 + gyro_y * 0.18 + _inertial_lag_rot.y * 0.5, ch_s * 0.10 - tilt_r * 0.15 + _inertial_lag_rot.z * 0.4, -cos(phi - 0.6) * 0.16 - lin_y * 0.12, 1.20 + absf(ch_s) * 0.25 + _motion_energy * 0.35)
 			"neck":
 				var nk_s := sin(phi - 1.0)
-				var n_pitch := sin(phi * 2.0) * 0.07 + tilt_p * 0.30 - gyro_p * 0.20 + _dragon_look_pitch * 0.3
-				var n_yaw := -nk_s * 0.14 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3
-				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.12, nk_s * 0.14, 1.15 + absf(nk_s) * 0.20)
+				var n_pitch := sin(phi * 2.0) * 0.07 + tilt_p * 0.30 - gyro_p * 0.20 + _dragon_look_pitch * 0.3 + _inertial_lag_rot.x * 0.5
+				var n_yaw := -nk_s * 0.14 + gyro_y * 0.25 - tilt_r * 0.15 + _dragon_look_yaw * 0.3 + _inertial_lag_rot.y * 0.5
+				_apply_dragon_face_joint(c_name, n_pitch, n_yaw, -tilt_r * 0.12 + _inertial_lag_rot.z * 0.3, nk_s * 0.14, 1.15 + absf(nk_s) * 0.20)
 			"head":
-				var h_pitch := cos(phi * 2.0) * 0.06 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.7
-				var h_yaw := -sin(phi - 1.4) * 0.08 + gyro_y * 0.30 - tilt_r * 0.20 + _dragon_look_yaw * 0.7
-				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.15, p_cos * 0.12, 1.12 + absf(p_sin) * 0.18)
+				var h_pitch := cos(phi * 2.0) * 0.06 + tilt_p * 0.40 - gyro_p * 0.25 + _dragon_look_pitch * 0.7 + _inertial_lag_rot.x * 0.6
+				var h_yaw := -sin(phi - 1.4) * 0.08 + gyro_y * 0.30 - tilt_r * 0.20 + _dragon_look_yaw * 0.7 + _inertial_lag_rot.y * 0.6
+				_apply_dragon_face_joint(c_name, h_pitch, h_yaw, -tilt_r * 0.15 + _inertial_lag_rot.z * 0.3, p_cos * 0.12, 1.12 + absf(p_sin) * 0.18)
 			"wing_l_1":
 				var wl1 := sin(phi)
 				var reach_p := -deg_to_rad(20.0) * reach_weight_left
 				var reach_y := -deg_to_rad(28.0) * reach_weight_left
 				var reach_r := deg_to_rad(24.0) * reach_weight_left
-				var bank_l := tilt_r * 0.30 + gyro_r * 0.20
-				_apply_dragon_face_joint(c_name, -wl1 * 0.16 + reach_p - tilt_p * 0.15, -p_cos * 0.14 + reach_y + bank_l, wl1 * 0.15 + reach_r + bank_l, absf(wl1) * 0.22, 1.20 + absf(wl1) * 0.30 + flap * 0.4)
+				var bank_l := (tilt_r * 0.30 + gyro_r * 0.20) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := deg_to_rad(18.0) * _flight_weight
+				_apply_dragon_face_joint(c_name, -wl1 * 0.16 + reach_p - tilt_p * 0.15, -p_cos * 0.14 + reach_y + bank_l, wl1 * 0.15 + reach_r + bank_l + flight_span_r, absf(wl1) * 0.22 + _flight_weight * 0.12, 1.20 + absf(wl1) * 0.30 + flap * 0.4 + _flight_weight * 0.25)
 			"wing_l_2":
 				var wl2 := sin(phi - 0.6)
 				var reach_p := -deg_to_rad(15.0) * reach_weight_left
 				var reach_y := -deg_to_rad(20.0) * reach_weight_left
 				var reach_r := deg_to_rad(30.0) * reach_weight_left
-				var bank_l := tilt_r * 0.35 + gyro_r * 0.25
-				_apply_dragon_face_joint(c_name, -wl2 * 0.20 + reach_p - tilt_p * 0.18, -wl2 * 0.16 + reach_y + bank_l, wl2 * 0.18 + reach_r + bank_l, absf(wl2) * 0.28, 1.25 + absf(wl2) * 0.35 + flap * 0.5)
+				var bank_l := (tilt_r * 0.35 + gyro_r * 0.25) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := deg_to_rad(22.0) * _flight_weight
+				_apply_dragon_face_joint(c_name, -wl2 * 0.20 + reach_p - tilt_p * 0.18, -wl2 * 0.16 + reach_y + bank_l, wl2 * 0.18 + reach_r + bank_l + flight_span_r, absf(wl2) * 0.28 + _flight_weight * 0.15, 1.25 + absf(wl2) * 0.35 + flap * 0.5 + _flight_weight * 0.30)
 			"wing_r_1":
 				var wr1 := -sin(phi)
 				var reach_p := -deg_to_rad(20.0) * reach_weight_right
 				var reach_y := deg_to_rad(28.0) * reach_weight_right
 				var reach_r := -deg_to_rad(24.0) * reach_weight_right
-				var bank_r := -tilt_r * 0.30 - gyro_r * 0.20
-				_apply_dragon_face_joint(c_name, -wr1 * 0.16 + reach_p - tilt_p * 0.15, p_cos * 0.14 + reach_y + bank_r, -wr1 * 0.15 + reach_r + bank_r, absf(wr1) * 0.22, 1.20 + absf(wr1) * 0.30 + flap * 0.4)
+				var bank_r := (-tilt_r * 0.30 - gyro_r * 0.20) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := -deg_to_rad(18.0) * _flight_weight
+				_apply_dragon_face_joint(c_name, -wr1 * 0.16 + reach_p - tilt_p * 0.15, p_cos * 0.14 + reach_y + bank_r, -wr1 * 0.15 + reach_r + bank_r + flight_span_r, absf(wr1) * 0.22 + _flight_weight * 0.12, 1.20 + absf(wr1) * 0.30 + flap * 0.4 + _flight_weight * 0.25)
 			"wing_r_2":
 				var wr2 := -sin(phi - 0.6)
 				var reach_p := -deg_to_rad(15.0) * reach_weight_right
 				var reach_y := deg_to_rad(20.0) * reach_weight_right
 				var reach_r := -deg_to_rad(30.0) * reach_weight_right
-				var bank_r := -tilt_r * 0.35 - gyro_r * 0.25
-				_apply_dragon_face_joint(c_name, -wr2 * 0.20 + reach_p - tilt_p * 0.18, wr2 * 0.16 + reach_y + bank_r, -wr2 * 0.18 + reach_r + bank_r, absf(wr2) * 0.28, 1.25 + absf(wr2) * 0.35 + flap * 0.5)
+				var bank_r := (-tilt_r * 0.35 - gyro_r * 0.25) * (1.0 + _flight_weight * 0.8)
+				var flight_span_r := -deg_to_rad(22.0) * _flight_weight
+				_apply_dragon_face_joint(c_name, -wr2 * 0.20 + reach_p - tilt_p * 0.18, wr2 * 0.16 + reach_y + bank_r, -wr2 * 0.18 + reach_r + bank_r + flight_span_r, absf(wr2) * 0.28 + _flight_weight * 0.15, 1.25 + absf(wr2) * 0.35 + flap * 0.5 + _flight_weight * 0.30)
 			"leg_l_1":
 				_apply_dragon_face_joint(c_name, p_sin * 0.30 + tilt_p * 0.15, 0.0, -absf(p_sin) * 0.08 - tilt_r * 0.15, maxf(0.0, p_sin) * 0.15 - lin_y * 0.20 - tilt_r * 0.10, 1.25 + absf(p_sin) * 0.30)
 			"leg_l_2":
@@ -1233,13 +1299,13 @@ func _update_dragon_walk_gait(delta: float) -> void:
 				_apply_dragon_face_joint(c_name, -r_sin * 0.26 - tilt_p * 0.10, 0.0, -absf(r_sin) * 0.08 - tilt_r * 0.10, maxf(0.0, -r_sin) * 0.15 - lin_y * 0.20 + tilt_r * 0.10, 1.28 + absf(r_sin) * 0.35)
 			"tail_1":
 				var tw1 := -sin(phi - 0.6)
-				_apply_dragon_face_joint(c_name, cos(phi - 0.6) * 0.08 - tilt_p * 0.25, tw1 * 0.26 - gyro_y * 0.22 - tilt_r * 0.15, 0.0, 0.06, 1.18 + absf(tw1) * 0.25)
+				_apply_dragon_face_joint(c_name, cos(phi - 0.6) * 0.08 - tilt_p * 0.25, tw1 * 0.26 + _tail_lag_1, 0.0, 0.06, 1.18 + absf(tw1) * 0.25)
 			"tail_2":
 				var tw2 := -sin(phi - 1.3)
-				_apply_dragon_face_joint(c_name, cos(phi - 1.3) * 0.10 - tilt_p * 0.40, tw2 * 0.36 - gyro_y * 0.38 - tilt_r * 0.25, 0.0, 0.08, 1.22 + absf(tw2) * 0.30)
+				_apply_dragon_face_joint(c_name, cos(phi - 1.3) * 0.10 - tilt_p * 0.40, tw2 * 0.36 + _tail_lag_2, 0.0, 0.08, 1.22 + absf(tw2) * 0.30)
 			"tail_3":
 				var tw3 := -sin(phi - 2.0)
-				_apply_dragon_face_joint(c_name, cos(phi - 2.0) * 0.14 - tilt_p * 0.55, tw3 * 0.46 - gyro_y * 0.55 - tilt_r * 0.35, 0.0, 0.10, 1.25 + absf(tw3) * 0.35)
+				_apply_dragon_face_joint(c_name, cos(phi - 2.0) * 0.14 - tilt_p * 0.55, tw3 * 0.46 + _tail_lag_3, 0.0, 0.10, 1.25 + absf(tw3) * 0.35)
 
 func _update_dragon_squat_gait(delta: float) -> void:
 	var act_cluster: int = _active_dragon_cluster()
@@ -1391,29 +1457,51 @@ func _update_dragon_head_look_at(delta: float) -> void:
 	if not node_head or current_state == State.SLEEP:
 		_dragon_look_yaw = lerpf(_dragon_look_yaw, 0.0, delta * 4.0)
 		_dragon_look_pitch = lerpf(_dragon_look_pitch, 0.0, delta * 4.0)
+		if eye_pupil_node:
+			_kinetic_pupil_scale = lerpf(_kinetic_pupil_scale, 0.65, delta * 4.0)
+			eye_pupil_node.scale = Vector3.ONE * _kinetic_pupil_scale
 		return
 	var head_global_pos: Vector3 = node_head.global_position if is_inside_tree() else node_head.position
 	var to_target := (look_target - head_global_pos).normalized()
-	var target_yaw := clampf(atan2(to_target.x, to_target.z), deg_to_rad(-45.0), deg_to_rad(45.0))
-	var target_pitch := clampf(-asin(clampf(to_target.y, -1.0, 1.0)), deg_to_rad(-30.0), deg_to_rad(30.0))
-	_dragon_look_yaw = lerp_angle(_dragon_look_yaw, target_yaw, delta * 5.0)
-	_dragon_look_pitch = lerp_angle(_dragon_look_pitch, target_pitch, delta * 5.0)
+	var target_yaw := clampf(atan2(to_target.x, to_target.z) + _vor_yaw, deg_to_rad(-50.0), deg_to_rad(50.0))
+	var target_pitch := clampf(-asin(clampf(to_target.y, -1.0, 1.0)) + _vor_pitch, deg_to_rad(-35.0), deg_to_rad(35.0))
+	_dragon_look_yaw = lerp_angle(_dragon_look_yaw, target_yaw, delta * 6.0)
+	_dragon_look_pitch = lerp_angle(_dragon_look_pitch, target_pitch, delta * 6.0)
 
 	if eye_pupil_node:
-		var target_pupil_scale = 1.0
+		var target_pupil_scale: float = 1.0
 		match current_state:
-			State.ALERT: target_pupil_scale = 1.35
-			State.IDLE:  target_pupil_scale = 1.0 + sin(_anim_time * 2.5) * 0.1
+			State.ALERT: target_pupil_scale = 1.40
+			State.IDLE:  target_pupil_scale = 1.0 + sin(_anim_time * 2.5) * 0.08
 			State.SQUAT: target_pupil_scale = 0.85
-		eye_pupil_node.scale = Vector3.ONE * lerpf(eye_pupil_node.scale.x, target_pupil_scale, delta * 6.0)
+			State.WALK:  target_pupil_scale = 1.15
+		var dynamic_dilation: float = clampf(_dyn_accel.length() * 0.04 + _jerk * 0.004, 0.0, 0.35)
+		target_pupil_scale += dynamic_dilation
+		_kinetic_pupil_scale = lerpf(_kinetic_pupil_scale, target_pupil_scale, delta * 8.0)
+		eye_pupil_node.scale = Vector3.ONE * _kinetic_pupil_scale
 
 func _update_dragon_tensegrity_pulse(delta: float) -> void:
 	var act_cluster: int = _active_dragon_cluster()
+	var g_load: Vector3 = _smooth_gravity / GRAVITY_MSS
+	var dyn_load: Vector3 = _dyn_accel / GRAVITY_MSS
+	var stress_factor: float = clampf(_dyn_accel.length() * 0.15 + _smooth_gyro.length() * 0.10 + (_jerk / 30.0) * 0.25, 0.0, 1.2)
+	var breath_pulse: float = (sin(_anim_time * breathing_rate * 2.0 * PI) * 0.5 + 0.5) * 0.25
+
 	for c_name in tensegrity_joints.keys():
 		if _dragon_cell_cluster.get(c_name, -1) != act_cluster:
 			continue
 		var joint = tensegrity_joints[c_name]
 		if joint is RdBuildJoint3D:
+			var base_strut_x: float = 1.0 + dyn_load.z * 0.15 + breath_pulse * 0.1
+			var base_pitch: float = -g_load.z * 0.18 + dyn_load.y * 0.12
+			var base_yaw: float = dyn_load.x * 0.15 - _smooth_gyro.y * 0.08
+			var base_roll: float = g_load.x * 0.12
+
+			joint.strut_x_len = clampf(base_strut_x, 0.65, 1.65)
+			joint.strut_y_pitch = clampf(base_pitch, -PI * 0.25, PI * 0.25)
+			joint.strut_z_yaw = clampf(base_yaw, -PI * 0.25, PI * 0.25)
+			joint.torsion_roll = clampf(base_roll, -PI * 0.25, PI * 0.25)
+			joint.cord_tension = clampf(tensegrity_tension * (1.0 + breath_pulse + stress_factor), 0.2, 2.5)
 			joint._update_joint(delta)
 
 func _process(delta: float) -> void:
@@ -2215,29 +2303,78 @@ func gravity() -> Vector3:
 	return Vector3.ZERO
 
 
+func mag() -> Vector3:
+	if mag_provider.is_valid():
+		var reading: Variant = mag_provider.call()
+		if reading is Vector3:
+			return reading
+	if global_mag_provider.is_valid():
+		var reading: Variant = global_mag_provider.call()
+		if reading is Vector3:
+			return reading
+	return Vector3.ZERO
+
+
 func sensors_active() -> bool:
 	return _has_sensors
+
+
+func mag_available() -> bool:
+	return _has_mag
+
+
+func compass_heading() -> float:
+	return _compass_heading
 
 
 func _update_sensor_telemetry(delta: float) -> void:
 	var raw_a: Vector3 = accel()
 	var raw_w: Vector3 = gyro()
 	var raw_g: Vector3 = gravity()
+	var raw_m: Vector3 = mag()
 
 	_has_sensors = raw_a.length_squared() > (ACCEL_EPSILON * ACCEL_EPSILON) or raw_w.length_squared() > 0.0001 or raw_g.length_squared() > 0.01
+	_has_mag = raw_m.length_squared() > 0.25
 
 	if raw_g.length_squared() < 0.01 and raw_a.length_squared() > 0.01:
 		raw_g = _smooth_gravity.lerp(raw_a, clampf(delta * 2.0, 0.0, 1.0))
 	elif raw_g.length_squared() < 0.01:
 		raw_g = Vector3(0.0, -GRAVITY_MSS, 0.0)
 
+	# Adaptive deadband suppressing table resting jitter
+	const DEADBAND_A: float = 0.040
+	const DEADBAND_W: float = 0.025
+	var a_diff: float = (raw_a - _last_accel_sample).length()
+	var is_still: bool = raw_w.length() < DEADBAND_W and a_diff < DEADBAND_A and absf(raw_a.length() - GRAVITY_MSS) < 0.35
+
 	var filter_follow: float = clampf(14.0 * delta, 0.0, 1.0)
+	if is_still:
+		filter_follow = clampf(3.5 * delta, 0.0, 1.0)
+
 	_smooth_accel = _smooth_accel.lerp(raw_a, filter_follow)
 	_smooth_gyro = _smooth_gyro.lerp(raw_w, filter_follow)
 	_smooth_gravity = _smooth_gravity.lerp(raw_g, filter_follow)
 
+	if _has_mag:
+		_smooth_mag = _smooth_mag.lerp(raw_m, clampf(delta * 6.0, 0.0, 1.0))
+		# Tilt-compensated compass heading:
+		var d_vec := _smooth_gravity.normalized()
+		var m_vec := _smooth_mag
+		var east := d_vec.cross(m_vec)
+		if east.length_squared() > 0.0001:
+			east = east.normalized()
+			var north := east.cross(d_vec).normalized()
+			var dev_forward := Vector3(0.0, 1.0, 0.0)
+			var h_x: float = dev_forward.dot(east)
+			var h_y: float = dev_forward.dot(north)
+			var target_heading: float = atan2(h_x, h_y)
+			_compass_heading = lerp_angle(_compass_heading, target_heading, clampf(delta * 5.0, 0.0, 1.0))
+
 	# Dynamic acceleration: linear motion without static gravity
 	_dyn_accel = _smooth_accel - _smooth_gravity
+	if is_still and _dyn_accel.length() < 0.08:
+		_dyn_accel = Vector3.ZERO
+		_smooth_gyro = _smooth_gyro.lerp(Vector3.ZERO, clampf(delta * 5.0, 0.0, 1.0))
 
 	# Jerk detection (m/s^3) for sudden impacts / startle
 	var dt_safe: float = maxf(delta, 0.001)
@@ -2256,6 +2393,48 @@ func _update_sensor_telemetry(delta: float) -> void:
 		_stillness_time += delta
 	else:
 		_stillness_time = 0.0
+
+	# 2nd-order dynamic spring-damper inertia (mass momentum)
+	var f_itrans := -INERTIA_K * _inertial_lag_trans - INERTIA_C * _inertial_lag_tvel - _dyn_accel * 0.003
+	_inertial_lag_tvel += f_itrans * delta
+	_inertial_lag_trans += _inertial_lag_tvel * delta
+	_inertial_lag_trans.x = clampf(_inertial_lag_trans.x, -0.04, 0.04)
+	_inertial_lag_trans.y = clampf(_inertial_lag_trans.y, -0.04, 0.04)
+	_inertial_lag_trans.z = clampf(_inertial_lag_trans.z, -0.04, 0.04)
+
+	var f_irot := -INERTIA_K * _inertial_lag_rot - INERTIA_C * _inertial_lag_rvel - _smooth_gyro * 0.08
+	_inertial_lag_rvel += f_irot * delta
+	_inertial_lag_rot += _inertial_lag_rvel * delta
+	_inertial_lag_rot.x = clampf(_inertial_lag_rot.x, -0.35, 0.35)
+	_inertial_lag_rot.y = clampf(_inertial_lag_rot.y, -0.45, 0.45)
+	_inertial_lag_rot.z = clampf(_inertial_lag_rot.z, -0.35, 0.35)
+
+	# Vestibulo-Ocular Reflex (VOR) counter-rotation
+	_vor_yaw = lerpf(_vor_yaw, -_smooth_gyro.y * 0.18, clampf(delta * 14.0, 0.0, 1.0))
+	_vor_pitch = lerpf(_vor_pitch, -_smooth_gyro.x * 0.16, clampf(delta * 14.0, 0.0, 1.0))
+	_vor_roll = lerpf(_vor_roll, -_smooth_gyro.z * 0.12, clampf(delta * 14.0, 0.0, 1.0))
+
+	# Flight attitude detection
+	var g_norm := _smooth_gravity / GRAVITY_MSS
+	var tilt_p := clampf(-g_norm.z, -1.0, 1.0)
+	var is_flight: bool = (tilt_p > 0.45) or (_dyn_accel.length() > 2.5 and absf(g_norm.y) < 0.7)
+	var target_flight: float = 1.0 if is_flight else 0.0
+	_flight_weight = lerpf(_flight_weight, target_flight, clampf(delta * 3.5, 0.0, 1.0))
+
+	# 3-Segment Centrifugal Whip Tail dynamics
+	var target_tail_1 := -_smooth_gyro.y * 0.15 - g_norm.x * 0.10
+	var target_tail_2 := -_smooth_gyro.y * 0.32 - g_norm.x * 0.18 - signf(_smooth_gyro.y) * minf(_smooth_gyro.y * _smooth_gyro.y * 0.06, 0.20)
+	var target_tail_3 := -_smooth_gyro.y * 0.52 - g_norm.x * 0.25 - signf(_smooth_gyro.y) * minf(_smooth_gyro.y * _smooth_gyro.y * 0.12, 0.38)
+
+	var f_tail_1 := -38.0 * (_tail_lag_1 - target_tail_1) - 7.5 * _tail_vel_1
+	var f_tail_2 := -24.0 * (_tail_lag_2 - target_tail_2) - 5.0 * _tail_vel_2
+	var f_tail_3 := -14.0 * (_tail_lag_3 - target_tail_3) - 3.2 * _tail_vel_3
+	_tail_vel_1 += f_tail_1 * delta
+	_tail_vel_2 += f_tail_2 * delta
+	_tail_vel_3 += f_tail_3 * delta
+	_tail_lag_1 += _tail_vel_1 * delta
+	_tail_lag_2 += _tail_vel_2 * delta
+	_tail_lag_3 += _tail_vel_3 * delta
 
 	# Sensor-driven reflexes:
 	if _has_sensors:
@@ -2309,11 +2488,12 @@ func _update_accel_lean(delta: float) -> void:
 	var a: Vector3 = (_smooth_gravity if _smooth_gravity.length_squared() > 0.1 else accel()) / GRAVITY_MSS
 	var follow: float = clampf(ACCEL_FOLLOW * delta, 0.0, 1.0)
 	_lean = _lean.lerp(Vector2(clampf(a.x, -1.0, 1.0), clampf(a.z, -1.0, 1.0)), follow)
-	rotation.z = -_lean.x * ACCEL_LEAN + _wobble_rot.z
-	rotation.x = _lean.y * ACCEL_LEAN + _wobble_rot.x
-	rotation.y = _wobble_rot.y
-	position = Vector3(0.0, 0.08, 0.0) + _wobble_trans
-	look_target = Vector3(_lean.x * 0.6 - _smooth_gyro.y * 0.12, 0.2 + _lean.y * 0.3 - _smooth_gyro.x * 0.08, 1.5)
+	rotation.z = -_lean.x * ACCEL_LEAN + _wobble_rot.z + _inertial_lag_rot.z
+	rotation.x = _lean.y * ACCEL_LEAN + _wobble_rot.x + _inertial_lag_rot.x
+	rotation.y = _wobble_rot.y + _inertial_lag_rot.y
+	position = Vector3(0.0, 0.08, 0.0) + _wobble_trans + _inertial_lag_trans
+	var mag_gaze_x: float = sin(_compass_heading) * 0.15 if _has_mag else 0.0
+	look_target = Vector3(_lean.x * 0.6 - _smooth_gyro.y * 0.12 + _vor_yaw * 1.5 + mag_gaze_x, 0.2 + _lean.y * 0.3 - _smooth_gyro.x * 0.08 + _vor_pitch * 1.2, 1.5)
 
 
 # --------------------------------------------------------------------------
