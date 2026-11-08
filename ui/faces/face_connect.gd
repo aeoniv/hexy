@@ -218,7 +218,7 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
 	Radar.mark(self, p, light, bool(mk["hollow"]))
-	# (sh1) its figure as the icosahedron glyph beside the mark (six lines outside Reflect)
+	# (sh1) its figure as the vector equilibrium glyph beside the mark (six lines outside Reflect)
 	if mk.get("figure") is int:
 		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
 	hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
@@ -258,7 +258,7 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	var pair: Variant = shell.get("pair")
 	if pair is Dictionary and (pair as Dictionary).get("me") is int and (pair as Dictionary).get("them") is int:
-		# (sh1) the pair: one icosahedron, struts coloured by pair state (amber me, cyan them)
+		# (sh1) the pair: one vector equilibrium, struts coloured by pair state (amber me, cyan them)
 		Ico.add_to(self, _ctr(), px(14.0), Ico.lines_of(int(pair["me"])), Ico.pair_colors(int(pair["me"]), int(pair["them"])))
 	else:
 		circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
@@ -293,7 +293,7 @@ func _wish_hex(at: Vector2, standing: bool) -> void:
 			"rim": poly(op.pts, Style.NONE, op.color, op.width, op.dash, op.gap)
 
 
-## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one icosahedron,
+## (sh1) Two Hexys meet, no tap: the pair cast at the centre (one vector equilibrium,
 ## struts by pair state) and the six doors suggested around it on the 7-cell
 ## honeycomb (ui/hex_grid.gd), lit = open here; a door opens the acts with them.
 func _meeting(mt: Dictionary) -> void:

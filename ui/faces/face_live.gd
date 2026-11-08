@@ -1,7 +1,7 @@
 extends "res://ui/face.gd"
 ## (cl1) 02 LIVE: the creature fills the disc, the ORIGINAL tensegrity (the cube's 3D
 ## stage, scripts/creature/creature_ball_original.gd), not a 2D glyph. (sh1, retired) the
-## tensegrity icosahedron (ui/ico_glyph.gd), its 6 struts the 6 lines of the
+## tensegrity vector equilibrium (ui/ico_glyph.gd), its 6 struts the 6 lines of the
 ## brain's figure (tick X; yang long gold, yin short blue), the moving line
 ## (the judgement's k) the yellow strut, its 12 tips and 24 cords; the heading
 ## as a gold needle. On day one (growth phase 1, EGG, or no phase yet) the
@@ -147,7 +147,7 @@ func _draw() -> void:
 
 
 ## (cl1) The brain is the original tensegrity, drawn over the whole disc by the cube's
-## stage (icosahedron, or on day one the rhombic dodecahedron egg); a strut's touch opens
+## stage (vector equilibrium, or on day one the rhombic dodecahedron egg); a strut's touch opens
 ## its line's source (the stage answers it). The face keeps only the growth stations,
 ## five marks on the rim's upper arc, the reached ones filled.
 func _brain(v: Dictionary) -> void:

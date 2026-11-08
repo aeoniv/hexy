@@ -7,7 +7,7 @@ extends SceneTree
 ##             dial mark names its source
 ##   disc      no item of the face, dials included, reaches past the disc
 ##   creature  the original ball's farthest tip is 0.75 to 0.95 of the disc's radius, in its
-##             egg and its icosahedron
+##             egg and its vector equilibrium
 ##   push      a tap on the creature pushes it (the original's impulse) and a drag turns the cube
 ##   style     the style audit passes on every file Live draws through
 

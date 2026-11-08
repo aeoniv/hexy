@@ -1,6 +1,6 @@
 extends RefCounted
 const Style = preload("res://ui/style.gd")
-## SIX LINES OUTSIDE REFLECT = THE ICOSAHEDRON GLYPH (sh1, v8 wireframe): the
+## SIX LINES OUTSIDE REFLECT = THE VECTOR EQUILIBRIUM GLYPH (sh1, v8 wireframe): the
 ## brain in miniature, projected: 12 tips, 6 struts (the 6 lines, bottom to
 ## top), 24 cords. Yang = a long gold strut, yin = a short blue one, the
 ## changing line = yellow, an unread line = grey. Hexagram lines are drawn only
@@ -12,31 +12,54 @@ const GREY: Color = Color(Style.DIM, 0.5)
 const CORD: Color = Color(Style.LINE, 0.55)
 
 
-static func _p(c: Vector2, r: float, deg: float) -> Vector2:
-	var a: float = deg_to_rad(deg - 90.0)
-	return c + Vector2(cos(a), sin(a)) * r
-
-
 ## {tips: 12 points, struts: 6 [a, b], cords: [[a, b] ...]} about `c`, radius `r`.
+## Vector Equilibrium (Cuboctahedron) Tensegrity projection:
+## 12 tips (6 outer hexagon vertices at radius r, 6 inner vertices at radius r * 0.577),
+## 6 struts of equal length across the square face diagonals (representing the 6 Hexagram Lines),
+## 24 cords connecting neighboring vertices (forming the 8 equilateral triangles + 6 squares).
 static func parts(c: Vector2, r: float) -> Dictionary:
-	var top: Array[Vector2] = []
-	var bot: Array[Vector2] = []
-	for i in range(5):
-		top.append(_p(c, r * 0.95, i * 72.0 + 10.0))
-		bot.append(_p(c, r * 0.95, i * 72.0 + 46.0))
-	var n: Vector2 = c + Vector2(0, -r * 0.42)
-	var s: Vector2 = c + Vector2(0, r * 0.42)
-	var cords: Array = []
-	for i in range(5):
-		var j: int = (i + 1) % 5
-		cords.append_array([[top[i], top[j]], [bot[i], bot[j]], [top[i], bot[i]], [top[j], bot[i]]])
-	cords.append_array([[n, top[0]], [n, top[2]], [s, bot[1]], [s, bot[3]]])
-	var struts: Array = [[top[0], bot[2]], [top[1], bot[3]], [top[2], bot[4]], [top[3], bot[0]], [top[4], bot[1]], [n, s]]
+	var raw_pts: Array[Vector2] = [
+		Vector2( 0.500, -0.866), # 0
+		Vector2( 0.500,  0.289), # 1
+		Vector2(-0.500, -0.289), # 2
+		Vector2(-0.500,  0.866), # 3
+		Vector2( 1.000,  0.000), # 4
+		Vector2( 0.000, -0.577), # 5
+		Vector2( 0.000,  0.577), # 6
+		Vector2(-1.000,  0.000), # 7
+		Vector2( 0.500, -0.289), # 8
+		Vector2(-0.500, -0.866), # 9
+		Vector2( 0.500,  0.866), # 10
+		Vector2(-0.500,  0.289)  # 11
+	]
 	var tips: Array[Vector2] = []
-	tips.append_array(top)
-	tips.append_array(bot)
-	tips.append(n)
-	tips.append(s)
+	for p: Vector2 in raw_pts:
+		tips.append(c + p * r)
+
+	var strut_pairs: Array = [
+		[10, 11], # Line 0: bottom (midpoint Y = +0.577 * r)
+		[2, 3],   # Line 1: lower (midpoint Y = +0.289 * r)
+		[4, 6],   # Line 2: lower-mid (midpoint Y = +0.289 * r)
+		[0, 1],   # Line 3: upper-mid (midpoint Y = -0.289 * r)
+		[5, 7],   # Line 4: upper (midpoint Y = -0.289 * r)
+		[8, 9]    # Line 5: top (midpoint Y = -0.577 * r)
+	]
+	var struts: Array = []
+	for pair: Array in strut_pairs:
+		struts.append([tips[pair[0]], tips[pair[1]]])
+
+	var cord_indices: Array = [
+		[0, 4], [0, 5], [0, 8], [0, 9],
+		[1, 4], [1, 5], [1, 10], [1, 11],
+		[2, 6], [2, 7], [2, 8], [2, 9],
+		[3, 6], [3, 7], [3, 10], [3, 11],
+		[4, 8], [4, 10], [5, 9], [5, 11],
+		[6, 8], [6, 10], [7, 9], [7, 11]
+	]
+	var cords: Array = []
+	for pair: Array in cord_indices:
+		cords.append([tips[pair[0]], tips[pair[1]]])
+
 	return {"tips": tips, "struts": struts, "cords": cords}
 
 

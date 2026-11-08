@@ -390,7 +390,7 @@ static func is_face_state(st: int) -> bool:
 
 ## (cut1, owner 2026-10-07 "the radar replaces the rings on the default
 ## screen") 01 the resting face IS Connect: it shows 05's radar, the creature
-## at its centre as the brain's icosahedron glyph; Live is one swipe right.
+## at its centre as the brain's vector equilibrium glyph; Live is one swipe right.
 static func face_of(st: int) -> int:
 	return 5 if st == 1 else st
 

@@ -3,7 +3,7 @@ const Style = preload("res://ui/style.gd")
 ## (sh1, owner D125 "original circular dials") Each dial is the retired 64-tick
 ## dial (D:/GitHub/hexy scripts/glass/hud3.gd, body_dial_2d.gd, read only): its
 ## rim, 64 ticks on its edge (every 8th long and gold), the 8 stations as ticks,
-## and its figure at the hub as the icosahedron glyph (six lines outside Reflect
+## and its figure at the hub as the vector equilibrium glyph (six lines outside Reflect
 ## are the brain in miniature; the moving line the yellow strut). The port's
 ## hm1 six-ring band is replaced by this. The readings band stays.
 ## THE DIALS (s6 screen; face-f; dl1 the readings; hm1 two dials as rings):

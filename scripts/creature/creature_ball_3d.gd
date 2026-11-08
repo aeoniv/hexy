@@ -191,7 +191,7 @@ func step(delta: float) -> void:
 
 
 ## The tips, struts and cords at `anim_time` (orig _compute_base_vertices
-## ICOSAHEDRON branch 438-465 and _update_geometry 556-733).
+## VECTOR EQUILIBRIUM branch 438-465 and _update_geometry 556-733).
 func update_geometry() -> void:
 	var t: float = anim_time
 	var oa: float = float(octopamine) if octopamine != null else 0.0

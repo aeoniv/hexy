@@ -3,7 +3,7 @@ extends "res://ui/face.gd"
 ## v8 wireframe parts N1-N6 / T1-T6, NO1-NO6 / TO1-TO6). The 19 flat-top cells
 ## of ui/hex_grid.gd, ring 2's corners touching the disc:
 ##   centre   the pattern: the skill in hand (03) or the draft (04); its six-line
-##            signature as the icosahedron glyph (ui/ico_glyph.gd), grey while
+##            signature as the vector equilibrium glyph (ui/ico_glyph.gd), grey while
 ##            no signature is held
 ##   ring 1   the six doors chat audio vision movement payment people (lit = an
 ##            add-on behind it is on; the bound door = the pattern's, gold)

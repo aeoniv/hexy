@@ -152,7 +152,7 @@ func _lines() -> void:
 
 
 ## (sh1) The retired 64-tick dial: rim, 64 ticks (every 8th gold), the figure at the hub as the
-## icosahedron glyph (yang long gold, yin short blue, the moving line the yellow strut).
+## vector equilibrium glyph (yang long gold, yin short blue, the moving line the yellow strut).
 func _rings() -> void:
 	var m = _model(_figures(), 0)
 	var dv: Array = m.dials_view()

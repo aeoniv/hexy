@@ -12,8 +12,8 @@ extends SceneTree
 ##   meeting   a Hexy near gives the six doors at 0.55 of the disc's radius, and they are on the
 ##             face's hits too (the Fold showed none: it had not met, test_meeting_symmetric)
 ##   creature  Live fills the disc with the original ball, in BOTH its modes (the rhombic
-##             dodecahedron on day one, the icosahedron after: the Fold had taught a skill, so it
-##             draws the icosahedron, which has no facets by the original's design): the farthest
+##             dodecahedron on day one, the vector equilibrium after: the Fold had taught a skill, so it
+##             draws the vector equilibrium, which has no facets by the original's design): the farthest
 ##             tip is 0.75 to 1.0 of the disc's radius; Connect 0.35 of it
 
 const Screen = preload("res://ui/screen.gd")
@@ -116,8 +116,8 @@ func _creature(name: String, sz: Vector2) -> void:
 		var cube = screen.cube
 		var R: float = float(cube.inner)
 		check(is_equal_approx(float(cube.creature_radius(2)), R), "%s growth %d: Live gives the creature the whole disc (%.1f)" % [name, growth, R])
-		var mode_ok: bool = int(stage.ball.geometry_mode) == (Ball.GeometryMode.RHOMBIC_DODECAHEDRON if growth == 0 else Ball.GeometryMode.ICOSAHEDRON)
-		check(mode_ok, "%s growth %d: the original's %s" % [name, growth, "egg" if growth == 0 else "icosahedron"])
+		var mode_ok: bool = int(stage.ball.geometry_mode) == (Ball.GeometryMode.RHOMBIC_DODECAHEDRON if growth == 0 else Ball.GeometryMode.VECTOR_EQUILIBRIUM)
+		check(mode_ok, "%s growth %d: the original's %s" % [name, growth, "egg" if growth == 0 else "vector equilibrium"])
 		var mid: Vector2 = stage.ball_disc.get_center()
 		var far: float = 0.0
 		for t: MeshInstance3D in stage.ball.tip_nodes:

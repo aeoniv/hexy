@@ -1,7 +1,7 @@
 extends Node3D
 ## THE BODY: the original HexyCharacter3D (D:/GitHub/hexy/scripts/creature/
 ## hexy_character_3d.gd) on the port's cells: eleven rhombic glass cells, each
-## with its tensegrity joint inside (the head holds the icosahedron brain), the
+## with its tensegrity joint inside (the head holds the vector equilibrium brain), the
 ## ten links, and the original's motion carried whole:
 ##   gaits        IDLE breath, WALK stride, SQUAT, ALERT, SLEEP: per-cell
 ##                offsets carried down the original's chain (orig 571-733)

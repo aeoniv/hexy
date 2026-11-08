@@ -1,7 +1,7 @@
 extends SceneTree
 ## (cl1) THE ORIGINAL ON THE FACES: the retired app's CreatureBall3D
 ## (scripts/creature/creature_ball_original.gd) mounted in the stage as glass/app.gd did:
-## RHOMBIC_DODECAHEDRON on day one (growth EGG or no phase), ICOSAHEDRON after; the
+## RHOMBIC_DODECAHEDRON on day one (growth EGG or no phase), VECTOR_EQUILIBRIUM after; the
 ## brain's figure its hexagram_bits (an unfed line's strut unknown through the fresh
 ## mask), the judgement's k - 1 its moving line; shown at 0.35 of the disc on Connect
 ## and 01, filling it on Live, the stage dark elsewhere; a tap on it pushes it and on
@@ -32,7 +32,7 @@ func run() -> void:
 	stage.set_growth(0)
 	check(int(ball.geometry_mode) == Ball.GeometryMode.RHOMBIC_DODECAHEDRON, "day one (EGG): rhombic dodecahedron")
 	stage.set_growth(2)
-	check(int(ball.geometry_mode) == Ball.GeometryMode.ICOSAHEDRON and ball.strut_nodes.size() == 6, "after day one: the icosahedron, six struts")
+	check(int(ball.geometry_mode) == Ball.GeometryMode.VECTOR_EQUILIBRIUM and ball.strut_nodes.size() == 6, "after day one: the vector equilibrium, six struts")
 	stage.drive({"lines": [true, false, true, true, null, false], "moving": 2})
 	check(int(ball.hexagram_bits) == 0b001101 and int(ball.strut_fresh_mask) == 0b101111 and int(ball.moving_line) == 2,
 		"the figure's fed lines are its bits, line 5 unfed is unknown, the moving line is k - 1")
