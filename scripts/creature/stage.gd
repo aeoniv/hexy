@@ -125,6 +125,9 @@ func _init() -> void:
 	RdBody.global_gravity_provider = func() -> Vector3:
 		var g: Variant = MotionSeam.gravity()
 		return g if g is Vector3 else Vector3.ZERO
+	RdBody.global_mag_provider = func() -> Vector3:
+		var m: Variant = MotionSeam.magnetometer()
+		return m if m is Vector3 else Vector3.ZERO
 
 	rd.name = "RdBody"
 	rd.scale = Vector3(2.0, 2.0, 2.0)
@@ -142,6 +145,7 @@ func _init() -> void:
 		if g is Vector3 and (g as Vector3).length_squared() > 0.01:
 			return g
 		return _rd_gravity)
+	rd.set("mag_provider", RdBody.global_mag_provider)
 	rd.set("crystal_shell_visible", true)
 	rd.set("light_gate", true)
 	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.

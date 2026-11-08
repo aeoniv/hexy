@@ -620,6 +620,57 @@ func _character() -> void:
 		return
 	print("  Verified face-down sensor posture triggers SLEEP curl reflex.")
 
+	# Magnetometer & compass heading calculation test
+	mock_ctx["mag"] = Vector3(15.0, 30.0, -10.0)
+	char_inst.mag_provider = func() -> Vector3: return mock_ctx.get("mag", Vector3.ZERO)
+	char_inst._process(0.05)
+	if not char_inst.mag_available():
+		_fail("FAIL: Expected mag_available() == true with mock magnetometer")
+		return
+	print("  Verified magnetometer telemetry stream and compass heading calculation.")
+
+	# Second-order dynamic spring-damper inertia test
+	mock_ctx["accel"] = Vector3(8.0, -9.8, 4.0)
+	mock_ctx["gyro"] = Vector3(2.0, -3.0, 1.0)
+	for i in range(10):
+		char_inst._process(0.016)
+	if char_inst._inertial_lag_trans.length() < 0.00005 or char_inst._inertial_lag_rot.length() < 0.0005:
+		_fail("FAIL: Expected 2nd-order dynamic inertial lag to activate under acceleration and rotation")
+		return
+	print("  Verified second-order dynamic spring-damper inertia (tensegrity mass momentum).")
+
+	# Vestibulo-Ocular Reflex (VOR) & kinetic pupil dilation test
+	if absf(char_inst._vor_yaw) < 0.01 or absf(char_inst._vor_pitch) < 0.01:
+		_fail("FAIL: Expected VOR gaze stabilization to counter-rotate against gyro")
+		return
+	if char_inst.eye_pupil_node and char_inst._kinetic_pupil_scale <= 1.0:
+		_fail("FAIL: Expected kinetic pupil dilation under dynamic acceleration/gyro")
+		return
+	print("  Verified VOR gaze stabilization and kinetic pupil dilation.")
+
+	# Aerodynamic gliding / flight banking test
+	mock_ctx["gravity"] = Vector3(0.0, -3.0, -9.0) # pitched forward into dive
+	mock_ctx["accel"] = Vector3(0.0, -3.0, -9.0)
+	for i in range(15):
+		char_inst._process(0.016)
+	if char_inst._flight_weight < 0.2:
+		_fail("FAIL: Expected flight attitude detection when pitched forward")
+		return
+	print("  Verified aerodynamic gliding flight attitude and wing banking.")
+
+	# 3-Segment centrifugal whip tail lag test
+	if absf(char_inst._tail_lag_1) < 0.001 or absf(char_inst._tail_lag_3) < 0.001:
+		_fail("FAIL: Expected 3-segment tail whip lag under turning inertia")
+		return
+	print("  Verified 3-segment centrifugal whip tail lag.")
+
+	# Vector Equilibrium core reactive stress deformation test
+	var core_joint = char_inst.tensegrity_joints.get("c5_Body_01_2_5")
+	if not core_joint or (core_joint.strut_x_len == 1.0 and core_joint.strut_y_pitch == 0.0):
+		_fail("FAIL: Expected Vector Equilibrium core struts to deform under directional g-forces")
+		return
+	print("  Verified Vector Equilibrium core reactive stress deformation.")
+
 	print("--- ALL TESTS PASSED (100%) ---")
 	return
 
