@@ -1,14 +1,14 @@
 extends Node3D
-## THE BRAIN: the original CreatureBall3D's icosahedron mode, carried whole
-## (D:/GitHub/hexy/scripts/creature_ball_3d.gd; no third shape, K7). 12 tips,
-## 6 struts (strut i = line i), 24 cords; the original's mechanics, each fed by
-## the port (scripts/creature/drive.gd says from which tick value):
+## THE BRAIN: Vector Equilibrium (Cuboctahedron) tensegrity mode (Buckminster
+## Fuller's Jitterbug Tensegrity). 12 tips (pointing at the 12 face centres of
+## the Rhombic Dodecahedron), 6 struts (strut i = line i across the 6 square
+## faces), 24 cords (8 equilateral triangles + 6 squares); 100% hollow void core:
 ##   strut length   +/- EXTENSION per line on/off (orig 458-465); absent: rest
 ##                  length, the strut hidden behind a short X (port honesty)
 ##   breath         ext + sin(t * f) * a, f and a from octopamine (orig 559-562);
 ##                  no octopamine: no breath
 ##   fold           sin(t * 1.5) * 0.02 + curl * 0.25, the strut turned about
-##                  its centre's normal by fold * PI / 4 (orig 463, 563)
+##                  its centre's normal by fold * PI / 4 (Jitterbug transformation)
 ##   startle curl   ext * (1 - curl * 0.45) (orig 562)
 ##   touch          a damped spring (k 42, c 6.8) on the offset and a decaying
 ##                  jiggle (orig 69-71, 568-575, 823-830)
@@ -21,16 +21,30 @@ extends Node3D
 ## One physics step costs 12 + 30 transform writes and 30 colour writes, and
 ## runs only while something moves (a known octopamine, a touch, a moving line).
 const Members = preload("res://scripts/creature/members.gd")
-const PHI: float = 1.618033988749895
 const SCALE: float = 0.44
 const EXTENSION: float = 0.15
 ## Orig 824-825: the touch spring.
 const SPRING_K: float = 42.0
 const SPRING_C: float = 6.8
-const STRUT_PAIRS: Array = [[0, 1], [2, 3], [4, 5], [6, 7], [8, 9], [10, 11]]
-const CORDS: Array = [[0, 5], [0, 7], [0, 10], [0, 11], [1, 5], [1, 7], [1, 8], [1, 9],
-	[2, 4], [2, 6], [2, 10], [2, 11], [3, 4], [3, 6], [3, 8], [3, 9],
-	[4, 9], [4, 11], [5, 9], [5, 11], [6, 8], [6, 10], [7, 8], [7, 10]]
+## Vector Equilibrium (Cuboctahedron) Tensegrity:
+## 6 Struts across the 6 square faces (Diagonal Jitterbug Chords, representing the 6 Hexagram Lines)
+const STRUT_PAIRS: Array = [
+	[4, 6],  # Line 0: +Z square diagonal (from (+A, 0, A) to (-A, 0, A))
+	[5, 7],  # Line 1: -Z square diagonal (from (+A, 0, -A) to (-A, 0, -A))
+	[0, 1],  # Line 2: +X square diagonal (from (+A, A, 0) to (+A, -A, 0))
+	[2, 3],  # Line 3: -X square diagonal (from (-A, A, 0) to (-A, -A, 0))
+	[8, 9],  # Line 4: +Y square diagonal (from (0, A, A) to (0, A, -A))
+	[10, 11] # Line 5: -Y square diagonal (from (0, -A, A) to (0, -A, -A))
+]
+## 24 Tension Cords of the Vector Equilibrium (all equal length R = 1.0 at rest)
+const CORDS: Array = [
+	[0, 4], [0, 5], [0, 8], [0, 9],
+	[1, 4], [1, 5], [1, 10], [1, 11],
+	[2, 6], [2, 7], [2, 8], [2, 9],
+	[3, 6], [3, 7], [3, 10], [3, 11],
+	[4, 8], [4, 10], [5, 9], [5, 11],
+	[6, 8], [6, 10], [7, 9], [7, 11]
+]
 ## Orig colours (651-716).
 const GOLD := Color(0.96, 0.74, 0.22)
 const GOLD_GLOW := Color(0.85, 0.58, 0.12)
@@ -70,13 +84,24 @@ var steps_done: int = 0
 var points: Array[Vector3] = []
 
 
+## 12 Vertices of the Vector Equilibrium (Cuboctahedron) at radius R = 1.0
+## All 12 vertices point directly at the 12 face centres of the Rhombic Dodecahedron.
 static func rest_vertices() -> Array[Vector3]:
-	return [Vector3(-0.5, PHI * 0.5, 0), Vector3(0.5, PHI * 0.5, 0),
-		Vector3(-0.5, -PHI * 0.5, 0), Vector3(0.5, -PHI * 0.5, 0),
-		Vector3(0, -0.5, PHI * 0.5), Vector3(0, 0.5, PHI * 0.5),
-		Vector3(0, -0.5, -PHI * 0.5), Vector3(0, 0.5, -PHI * 0.5),
-		Vector3(PHI * 0.5, 0, -0.5), Vector3(PHI * 0.5, 0, 0.5),
-		Vector3(-PHI * 0.5, 0, -0.5), Vector3(-PHI * 0.5, 0, 0.5)]
+	const A: float = 0.7071067811865475 # 1.0 / sqrt(2.0)
+	return [
+		Vector3( A,  A, 0.0), # 0: (+X, +Y)
+		Vector3( A, -A, 0.0), # 1: (+X, -Y)
+		Vector3(-A,  A, 0.0), # 2: (-X, +Y)
+		Vector3(-A, -A, 0.0), # 3: (-X, -Y)
+		Vector3( A, 0.0,  A), # 4: (+X, +Z)
+		Vector3( A, 0.0, -A), # 5: (+X, -Z)
+		Vector3(-A, 0.0,  A), # 6: (-X, +Z)
+		Vector3(-A, 0.0, -A), # 7: (-X, -Z)
+		Vector3(0.0,  A,  A), # 8: (+Y, +Z)
+		Vector3(0.0,  A, -A), # 9: (+Y, -Z)
+		Vector3(0.0, -A,  A), # 10: (-Y, +Z)
+		Vector3(0.0, -A, -A)  # 11: (-Y, -Z)
+	]
 
 
 func _init() -> void:

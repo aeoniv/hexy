@@ -138,6 +138,10 @@ var btn_mode_character: Button = null
 var character_group: Node3D = null
 var character_inst: RdBuildCharacter3D = null
 var character_ui_container: PanelContainer = null
+var btn_char_model: Button = null
+var btn_char_pulse: Button = null
+var btn_char_reset: Button = null
+var char_growth_buttons: Array[Button] = []
 var btn_char_idle: Button = null
 var btn_char_walk: Button = null
 var btn_char_squat: Button = null
@@ -150,10 +154,11 @@ var btn_char_eye: Button = null
 var slider_char_tension: HSlider = null
 var lbl_char_tension: Label = null
 var slider_char_speed: HSlider = null
-## (sh1) the growth preview over the five stations
+## (sh1) the growth preview over the stations
 var slider_char_growth: HSlider = null
 var lbl_char_growth: Label = null
-const GROWTH_WORDS: Array[String] = ["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"]
+const GROWTH_WORDS: Array[String] = ["EGG", "HATCH", "PUP", "JUV", "COMP", "DRAKE", "ELDER"]
+const HUMANOID_GROWTH_WORDS: Array[String] = ["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"]
 var lbl_char_speed: Label = null
 
 # Connection Configuration for Joint Chain
@@ -328,6 +333,11 @@ func _build_character_group_3d() -> void:
 
 	character_inst = HEXY_CHARACTER_3D.new()
 	character_inst.name = "RdBuildCharacter3D"
+	character_inst.character_model = RdBuildCharacter3D.CharacterModel.DRAGON
+	character_inst.internal_tensegrity_visible = true
+	character_inst.intercell_ligaments_visible = true
+	character_inst.set_growth(6)
+	character_inst.stage_gate = false
 	character_inst.scale = Vector3(2.0, 2.0, 2.0)
 	character_inst.position = Vector3(0.0, 0.08, 0.0)
 	character_inst.set_process(false)
@@ -674,7 +684,7 @@ func _build_ui() -> void:
 
 	btn_mode_character = Button.new()
 	btn_mode_character.name = "BtnModeCharacter"
-	btn_mode_character.text = "[ 🐾 HUMANOID HEXY ]"
+	btn_mode_character.text = "[ 🐾 HEXY DRAGON ]"
 	btn_mode_character.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	btn_mode_character.flat = true
 	btn_mode_character.add_theme_font_size_override("font_size", Style.SMALL)
@@ -924,7 +934,7 @@ func _build_character_ui() -> PanelContainer:
 	var cont := PanelContainer.new()
 	cont.name = "CharacterUIContainer"
 	cont.add_theme_stylebox_override("panel", _skin())
-	cont.custom_minimum_size = Vector2(0.0, 185.0)
+	cont.custom_minimum_size = Vector2(0.0, 215.0)
 	cont.mouse_filter = Control.MOUSE_FILTER_STOP
 	cont.visible = false
 
@@ -939,7 +949,46 @@ func _build_character_ui() -> PanelContainer:
 	vb.add_theme_constant_override("separation", 5)
 	m.add_child(vb)
 
-	# 1. State Buttons Row
+	# 1. Model & Actions Row
+	var model_row := HBoxContainer.new()
+	model_row.add_theme_constant_override("separation", 8)
+	vb.add_child(model_row)
+
+	btn_char_model = Button.new()
+	btn_char_model.name = "BtnCharModel"
+	btn_char_model.text = "[ 🐾 HEXY DRAGON ]" if (character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON) else "[ 🧍 HUMANOID HEXY ]"
+	btn_char_model.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	btn_char_model.flat = true
+	btn_char_model.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_model.add_theme_color_override("font_color", Style.BRIGHT)
+	btn_char_model.pressed.connect(_on_char_toggle_model)
+	model_row.add_child(btn_char_model)
+
+	btn_char_pulse = Button.new()
+	btn_char_pulse.name = "BtnCharPulse"
+	btn_char_pulse.text = "⚡ PULSE"
+	btn_char_pulse.flat = true
+	btn_char_pulse.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_pulse.add_theme_color_override("font_color", Style.LINE)
+	btn_char_pulse.pressed.connect(func():
+		if character_inst:
+			character_inst.apply_impulse(1.0)
+	)
+	model_row.add_child(btn_char_pulse)
+
+	btn_char_reset = Button.new()
+	btn_char_reset.name = "BtnCharReset"
+	btn_char_reset.text = "↺ RESET"
+	btn_char_reset.flat = true
+	btn_char_reset.add_theme_font_size_override("font_size", Style.SMALL)
+	btn_char_reset.add_theme_color_override("font_color", Style.LINE)
+	btn_char_reset.pressed.connect(func():
+		if character_inst:
+			character_inst.reset_to_neutral()
+	)
+	model_row.add_child(btn_char_reset)
+
+	# 2. State Buttons Row
 	var states_row := HBoxContainer.new()
 	states_row.add_theme_constant_override("separation", 6)
 	vb.add_child(states_row)
@@ -961,7 +1010,29 @@ func _build_character_ui() -> PanelContainer:
 
 	_update_char_state_buttons(RdBuildCharacter3D.State.IDLE)
 
-	# 2. Sliders Row (Tension & Speed)
+	# 3. Growth Station Buttons Row
+	var growth_station_row := HBoxContainer.new()
+	growth_station_row.add_theme_constant_override("separation", 6)
+	vb.add_child(growth_station_row)
+
+	var lbl_g_title := Label.new()
+	lbl_g_title.text = "Phase:"
+	lbl_g_title.add_theme_font_size_override("font_size", Style.SMALL)
+	lbl_g_title.add_theme_color_override("font_color", Style.BRIGHT)
+	growth_station_row.add_child(lbl_g_title)
+
+	char_growth_buttons.clear()
+	for g_idx in range(GROWTH_WORDS.size()):
+		var btn_g := Button.new()
+		btn_g.text = GROWTH_WORDS[g_idx]
+		btn_g.flat = true
+		btn_g.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn_g.add_theme_font_size_override("font_size", Style.SMALL)
+		btn_g.pressed.connect(_on_quick_growth_pressed.bind(g_idx))
+		growth_station_row.add_child(btn_g)
+		char_growth_buttons.append(btn_g)
+
+	# 4. Sliders Row (Tension, Speed, Growth)
 	var sliders_row := HBoxContainer.new()
 	sliders_row.add_theme_constant_override("separation", 12)
 	vb.add_child(sliders_row)
@@ -1016,30 +1087,27 @@ func _build_character_ui() -> PanelContainer:
 	speed_box.add_child(lbl_char_speed)
 	sliders_row.add_child(speed_box)
 
-	# (sh1) The growth slider over the five stations EGG HATCHLING PUP COMPANION ELDER: a drag
-	# sets the humanoid's growth (RdBuildCharacter3D.growth, its real setter) as a PREVIEW on
-	# this page only; the phase the app lives by is growth_gates' and is not written from here.
 	var growth_box := HBoxContainer.new()
 	growth_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider_char_growth = HSlider.new()
 	slider_char_growth.min_value = 0
-	slider_char_growth.max_value = 4
+	slider_char_growth.max_value = 6
 	slider_char_growth.step = 1
-	slider_char_growth.tick_count = 5
+	slider_char_growth.tick_count = 7
 	slider_char_growth.ticks_on_borders = true
-	slider_char_growth.value = int(character_inst.growth) if character_inst else 4
+	slider_char_growth.value = int(character_inst.dragon_phase) if (character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON) else (int(character_inst.growth) if character_inst else 6)
 	slider_char_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider_char_growth.value_changed.connect(_on_char_growth_changed)
 	growth_box.add_child(slider_char_growth)
 	lbl_char_growth = Label.new()
-	lbl_char_growth.text = GROWTH_WORDS[int(slider_char_growth.value)]
+	lbl_char_growth.text = GROWTH_WORDS[clampi(int(slider_char_growth.value), 0, GROWTH_WORDS.size() - 1)]
 	lbl_char_growth.custom_minimum_size = Vector2(70, 0)
 	lbl_char_growth.add_theme_font_size_override("font_size", Style.SMALL)
 	lbl_char_growth.add_theme_color_override("font_color", Style.LINE)
 	growth_box.add_child(lbl_char_growth)
 	sliders_row.add_child(growth_box)
 
-	# 3. Layer Toggles Row
+	# 5. Layer Toggles Row
 	var toggles_row := HBoxContainer.new()
 	toggles_row.alignment = BoxContainer.ALIGNMENT_CENTER
 	toggles_row.add_theme_constant_override("separation", 6)
@@ -1054,7 +1122,7 @@ func _build_character_ui() -> PanelContainer:
 	toggles_row.add_child(btn_char_shell)
 
 	btn_char_core = Button.new()
-	btn_char_core.text = "⚡ CORE: OFF"
+	btn_char_core.text = "⚡ CORE: " + ("ON" if (character_inst and character_inst.internal_tensegrity_visible) else "OFF")
 	btn_char_core.flat = true
 	btn_char_core.add_theme_font_size_override("font_size", Style.SMALL)
 	btn_char_core.add_theme_color_override("font_color", Style.BRIGHT)
@@ -1062,7 +1130,7 @@ func _build_character_ui() -> PanelContainer:
 	toggles_row.add_child(btn_char_core)
 
 	btn_char_ligaments = Button.new()
-	btn_char_ligaments.text = "🔗 LIGAMENTS: OFF"
+	btn_char_ligaments.text = "🔗 LIGAMENTS: " + ("ON" if (character_inst and character_inst.intercell_ligaments_visible) else "OFF")
 	btn_char_ligaments.flat = true
 	btn_char_ligaments.add_theme_font_size_override("font_size", Style.SMALL)
 	btn_char_ligaments.add_theme_color_override("font_color", Style.LINE)
@@ -1077,14 +1145,15 @@ func _build_character_ui() -> PanelContainer:
 	btn_char_eye.pressed.connect(_on_char_toggle_eye)
 	toggles_row.add_child(btn_char_eye)
 
-	# 4. Touch hint
+	# 6. Touch hint
 	var hint := Label.new()
-	hint.text = "Touch & Drag to aim Screen-Touch Arm IK & Head Look-At"
+	hint.text = "Touch & Drag to aim Screen-Touch IK & Head Look-At • Harmonic Spring Tensegrity"
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	hint.add_theme_font_size_override("font_size", Style.SMALL)
 	hint.add_theme_color_override("font_color", Color(Style.LINE, 0.8))
 	vb.add_child(hint)
 
+	_update_growth_station_buttons(int(slider_char_growth.value))
 	return cont
 
 
@@ -1126,11 +1195,50 @@ func _on_char_tension_changed(val: float) -> void:
 
 
 func _on_char_growth_changed(val: float) -> void:
-	var g: int = clampi(int(val), 0, 4)
+	var is_dragon: bool = character_inst != null and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON
+	var max_g: int = 6 if is_dragon else 4
+	var g: int = clampi(int(val), 0, max_g)
 	if lbl_char_growth:
-		lbl_char_growth.text = GROWTH_WORDS[g]
+		lbl_char_growth.text = GROWTH_WORDS[g] if is_dragon else HUMANOID_GROWTH_WORDS[clampi(g, 0, 4)]
 	if character_inst:
-		character_inst.growth = g as RdBuildCharacter3D.Growth
+		character_inst.set_growth(g)
+	_update_growth_station_buttons(g)
+	_update_status_labels()
+
+
+func _update_growth_station_buttons(active_g: int) -> void:
+	for i in range(char_growth_buttons.size()):
+		var b = char_growth_buttons[i]
+		if b:
+			b.add_theme_color_override("font_color", Style.BRIGHT if i == active_g else Style.LINE)
+
+
+func _on_char_toggle_model() -> void:
+	if not character_inst:
+		return
+	if character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
+		character_inst.character_model = RdBuildCharacter3D.CharacterModel.HUMANOID
+	else:
+		character_inst.character_model = RdBuildCharacter3D.CharacterModel.DRAGON
+	_update_char_model_button()
+	_update_status_labels()
+
+
+func _update_char_model_button() -> void:
+	if not btn_char_model or not character_inst:
+		return
+	if character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
+		btn_char_model.text = "[ 🐾 HEXY DRAGON ]"
+		btn_char_model.add_theme_color_override("font_color", Style.BRIGHT)
+	else:
+		btn_char_model.text = "[ 🧍 HUMANOID HEXY ]"
+		btn_char_model.add_theme_color_override("font_color", Style.LINE)
+
+
+func _on_quick_growth_pressed(g_idx: int) -> void:
+	if slider_char_growth:
+		slider_char_growth.value = g_idx
+	_on_char_growth_changed(float(g_idx))
 
 
 func _on_char_speed_changed(val: float) -> void:
@@ -1271,12 +1379,24 @@ func _update_status_labels() -> void:
 			else:
 				hint_lbl.text = "[L1] <─ [JOINT] ─> [L2]" if show_limbs else "[JOINT]"
 	elif current_mode == Mode.CHARACTER:
-		lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
-		lbl_title.add_theme_color_override("font_color", Style.LINE)
-		lbl_status.text = "11 CELLS • SCREEN-TOUCH ARM IK • 10 ELASTIC LIGAMENTS"
-		lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
-		if hint_lbl != null:
-			hint_lbl.text = "Touch stage to guide arms & gaze • Real-time tensegrity gait"
+		if character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON:
+			lbl_title.text = "51-CELL HEXY DRAGON TENSEGRITY"
+			lbl_title.add_theme_color_override("font_color", Style.LINE)
+			var n_cells: int = character_inst.cells_visible()
+			var n_ligs: int = character_inst.ligaments_visible()
+			lbl_status.text = "%d / 51 CELLS • PHASE %d / 7 (%s) • %d ELASTIC LIGAMENTS" % [n_cells, character_inst.dragon_phase + 1, GROWTH_WORDS[clampi(character_inst.dragon_phase, 0, 6)], n_ligs]
+			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
+			if hint_lbl != null:
+				hint_lbl.text = "Hexy Dragon • Touch stage to aim gaze & reach • 7 Growth Phases"
+		else:
+			lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
+			lbl_title.add_theme_color_override("font_color", Style.LINE)
+			var n_cells: int = character_inst.cells_visible() if character_inst else 11
+			var n_ligs: int = character_inst.ligaments_visible() if character_inst else 10
+			lbl_status.text = "%d / 11 CELLS • SCREEN-TOUCH ARM IK • %d / 10 ELASTIC LIGAMENTS" % [n_cells, n_ligs]
+			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
+			if hint_lbl != null:
+				hint_lbl.text = "Touch stage to guide arms & gaze • Real-time tensegrity gait"
 
 
 func set_connection_config(cfg: int) -> void:
