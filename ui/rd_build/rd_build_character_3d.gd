@@ -216,7 +216,7 @@ var dragon_cell_nodes: Dictionary = {}
 var _dragon_cell_rest_offsets: Dictionary = {}
 var _dragon_cell_roles: Dictionary = {}
 var _dragon_cell_cluster: Dictionary = {}
-var dragon_phase: int = 6
+var dragon_phase: int = 5
 
 func _active_dragon_cluster() -> int:
 	return int(HexyDragonData.PHASE_TO_CLUSTER.get(dragon_phase, 5))
@@ -1767,7 +1767,7 @@ func is_cell_grown(cell_name: String) -> bool:
 func set_growth(g: int) -> void:
 	if character_model == CharacterModel.DRAGON:
 		growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth
-		dragon_phase = clampi(g, 0, 6)
+		dragon_phase = clampi(g, 0, 5)
 		_apply_growth()
 	else:
 		growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth

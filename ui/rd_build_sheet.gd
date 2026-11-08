@@ -157,7 +157,7 @@ var slider_char_speed: HSlider = null
 ## (sh1) the growth preview over the stations
 var slider_char_growth: HSlider = null
 var lbl_char_growth: Label = null
-const GROWTH_WORDS: Array[String] = ["EGG", "HATCH", "PUP", "JUV", "COMP", "DRAKE", "ELDER"]
+const GROWTH_WORDS: Array[String] = ["EGG", "HATCH", "PUP", "JUV", "COMP", "ELDER"]
 const HUMANOID_GROWTH_WORDS: Array[String] = ["EGG", "HATCHLING", "PUP", "COMPANION", "ELDER"]
 var lbl_char_speed: Label = null
 
@@ -1091,11 +1091,11 @@ func _build_character_ui() -> PanelContainer:
 	growth_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider_char_growth = HSlider.new()
 	slider_char_growth.min_value = 0
-	slider_char_growth.max_value = 6
+	slider_char_growth.max_value = 5
 	slider_char_growth.step = 1
-	slider_char_growth.tick_count = 7
+	slider_char_growth.tick_count = 6
 	slider_char_growth.ticks_on_borders = true
-	slider_char_growth.value = int(character_inst.dragon_phase) if (character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON) else (int(character_inst.growth) if character_inst else 6)
+	slider_char_growth.value = int(character_inst.dragon_phase) if (character_inst and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON) else (int(character_inst.growth) if character_inst else 5)
 	slider_char_growth.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	slider_char_growth.value_changed.connect(_on_char_growth_changed)
 	growth_box.add_child(slider_char_growth)
@@ -1196,7 +1196,7 @@ func _on_char_tension_changed(val: float) -> void:
 
 func _on_char_growth_changed(val: float) -> void:
 	var is_dragon: bool = character_inst != null and character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON
-	var max_g: int = 6 if is_dragon else 4
+	var max_g: int = 5 if is_dragon else 4
 	var g: int = clampi(int(val), 0, max_g)
 	if lbl_char_growth:
 		lbl_char_growth.text = GROWTH_WORDS[g] if is_dragon else HUMANOID_GROWTH_WORDS[clampi(g, 0, 4)]
@@ -1384,10 +1384,10 @@ func _update_status_labels() -> void:
 			lbl_title.add_theme_color_override("font_color", Style.LINE)
 			var n_cells: int = character_inst.cells_visible()
 			var n_ligs: int = character_inst.ligaments_visible()
-			lbl_status.text = "%d / 51 CELLS • PHASE %d / 7 (%s) • %d ELASTIC LIGAMENTS" % [n_cells, character_inst.dragon_phase + 1, GROWTH_WORDS[clampi(character_inst.dragon_phase, 0, 6)], n_ligs]
+			lbl_status.text = "%d / 51 CELLS • PHASE %d / 6 (%s) • %d ELASTIC LIGAMENTS" % [n_cells, character_inst.dragon_phase + 1, GROWTH_WORDS[clampi(character_inst.dragon_phase, 0, 5)], n_ligs]
 			lbl_status.add_theme_color_override("font_color", Style.BRIGHT)
 			if hint_lbl != null:
-				hint_lbl.text = "Hexy Dragon • Touch stage to aim gaze & reach • 7 Growth Phases"
+				hint_lbl.text = "Hexy Dragon • Touch stage to aim gaze & reach • 6 Growth Phases"
 		else:
 			lbl_title.text = "11-CELL RHOMBIC TENSEGRITY CREATURE"
 			lbl_title.add_theme_color_override("font_color", Style.LINE)
