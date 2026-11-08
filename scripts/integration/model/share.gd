@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry"]
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -348,6 +348,10 @@ static func view(m: Object) -> Dictionary:
 	out["song_progress"] = float(Connect.together(m).get("song_progress", 0.0))
 	var song_by: Variant = Connect.together(m).get("by")
 	out["song_starter"] = song_by is String and String(song_by) == Connect.my_id(m)
+	# (gd6, build 782) the song's step in plain words, from the pick to the end (together.gd song_step)
+	var step: Variant = Connect.together(m).get("song_step")
+	out["song_step"] = String(step) if step is String else ""
+	out["song_retry"] = String(out["song_step"]).ends_with("tap to retry")
 	var song_why: Variant = Connect.together(m).get("why")
 	out["song_notice"] = String(song_why) if song_why != null else ""
 	var shot: Dictionary = Connect.together(m)
@@ -454,6 +458,8 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			m._do_reason(Spine.ACT_SONG_PAUSE, {}, now_ms)
 		"song_resume":
 			m._do_reason(Spine.ACT_SONG_RESUME, {}, now_ms)
+		"song_retry":
+			m._do_reason(Spine.ACT_ACT_START, {"kind": Spine.DOOR_SONG, "args": {"peer": "", "retry": true}}, now_ms)
 		"pick":
 			# A kind hexagon: choose what to share. Touching the skill again picks the next saved skill.
 			var k: String = String(a.get("kind", ""))

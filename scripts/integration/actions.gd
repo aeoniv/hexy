@@ -576,6 +576,9 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 				return r.together.solo(kind, act_args)  # (gd5) no Hexy near: on this phone alone
 			if kind == Spine.DOOR_SONG:
 				var peer: String = String(act_args.get("peer", ""))
+				if bool(act_args.get("retry", false)):
+					# (gd6, build 782) "<hexy> did not answer, tap to retry": the same file, the same Hexy
+					return r.together.retry_song()
 				if bool(act_args.get("pending", false)) and (peer == "" or r.get("mesh") == null or not r.mesh.is_linked(peer)):
 					# (gd6, build 768) Share's song door with no Hexy linked: the picked song waits
 					# for the next Hexy that links ("song ready, it plays when a Hexy links")

@@ -46,6 +46,7 @@ var _pay_drawn: String = ""
 var _pay_seen: Dictionary = {}
 var _pay_ready: bool = false
 var _song_drawn: String = ""
+var _step_drawn: String = ""
 var _shot_drawn: String = ""
 var _shot_textures: Dictionary = {}
 
@@ -120,7 +121,8 @@ func build(v: Dictionary) -> void:
 	_rhythm_drawn = mark
 	var song: String = String(v.get("song_state", ""))
 	if song != "":
-		label(c + Vector2(0.0, side() * 0.30), song, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		if String(v.get("song_step", "")) == "":
+			label(c + Vector2(0.0, side() * 0.30), song, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
 		if song == "receiving":
 			var progress: float = clampf(float(v.get("song_progress", 0.0)), 0.0, 1.0)
 			var radius: float = side() * 0.15
@@ -132,8 +134,20 @@ func build(v: Dictionary) -> void:
 		if song != _song_drawn:
 			print("hexy drawn: song " + song)
 	_song_drawn = song
+	# (gd6, build 782: "no visual feedback of what is going on") the song's step, in plain
+	# words; a failure that can be retried is the retry handle
+	var step: String = String(v.get("song_step", ""))
 	var song_notice: String = String(v.get("song_notice", ""))
-	if song_notice != "":
+	if step != "":
+		var sat: Vector2 = c + Vector2(0.0, side() * 0.24)
+		label(sat, step, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		if not modal and bool(v.get("song_retry", false)):
+			var hw: float = side() * 0.30
+			hit(Rect2(sat - Vector2(hw, side() * 0.04), Vector2(hw * 2.0, side() * 0.08)), {"do": "song_retry"})
+		if step != _step_drawn:
+			print("hexy drawn: song_step " + step)
+	_step_drawn = step
+	if song_notice != "" and song_notice != step:
 		label(c + Vector2(0.0, side() * 0.30), song_notice, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
 	_draw_moment(v.get("shot_frames", []))
 	# The six kinds, each with its count above it.

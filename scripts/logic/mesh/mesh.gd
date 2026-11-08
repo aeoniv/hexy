@@ -566,6 +566,11 @@ func is_linked(peer: String) -> bool:
 	return _peers.has(peer) and bool((_peers[peer] as Dictionary).linked)
 
 
+## (gd6, build 782) A Hexy heard directly now, linked or still within link_after_ms.
+func is_direct(peer: String) -> bool:
+	return _peers.has(peer) and bool((_peers[peer] as Dictionary).get("direct", false))
+
+
 ## Offer `record` (named `item`) to a linked peer. {ok, reason, event?}.
 func send_offer(peer: String, item: String, record: Dictionary) -> Dictionary:
 	if not started:
