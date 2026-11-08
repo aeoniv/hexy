@@ -637,6 +637,72 @@ func _character() -> void:
 	char_inst.reset_to_neutral()
 	print("  Verified dragon harmonic impulse and neutral reset.")
 
+	# Test sensor-driven dragon animation
+	var mock_ctx := {
+		"accel": Vector3(0.0, -9.80665, 0.0),
+		"gyro": Vector3.ZERO,
+		"gravity": Vector3(0.0, -9.80665, 0.0)
+	}
+	char_inst.accel_provider = func() -> Vector3: return mock_ctx["accel"]
+	char_inst.gyro_provider = func() -> Vector3: return mock_ctx["gyro"]
+	char_inst.gravity_provider = func() -> Vector3: return mock_ctx["gravity"]
+
+	char_inst._process(0.016)
+	if not char_inst.sensors_active():
+		_fail("FAIL: Expected sensors_active() == true with valid mock sensors")
+		return
+	print("  Verified sensors_active() detects live sensor streams.")
+
+	# Sensor tilt and angular velocity modulation test
+	mock_ctx["accel"] = Vector3(4.5, -8.5, -2.0)
+	mock_ctx["gyro"] = Vector3(0.0, 2.5, 0.0)
+	char_inst._process(0.016)
+
+	var tail_node: Node3D = null
+	for c_name in char_inst.dragon_cell_nodes.keys():
+		if char_inst._dragon_cell_roles.get(c_name) == "tail_1" and char_inst.is_cell_grown(c_name):
+			tail_node = char_inst.dragon_cell_nodes[c_name]
+			break
+
+	if not tail_node or tail_node.basis.get_euler().length() < 0.001:
+		_fail("FAIL: Sensor tilt/gyro did not articulate dragon tail")
+		return
+	print("  Verified sensor tilt and gyro angular velocity dynamically articulate dragon tail.")
+
+	# Sensor motion energy gait advancement test
+	char_inst.current_state = HexyCharacterClass.State.WALK
+	char_inst.hesitation = 0.0
+	var gait_phase_before: float = char_inst._gait_phase
+	mock_ctx["accel"] = Vector3(5.0, -5.0, 3.0)
+	mock_ctx["gyro"] = Vector3(1.0, 1.5, -1.0)
+	char_inst._process(0.05)
+	if is_equal_approx(char_inst._gait_phase, gait_phase_before):
+		_fail("FAIL: Sensor motion energy did not advance gait phase")
+		return
+	print("  Verified sensor motion energy dynamically advances walking gait phase.")
+
+	# Sensor shock/jerk reflex test (sudden jolt -> ALERT)
+	char_inst.current_state = HexyCharacterClass.State.IDLE
+	mock_ctx["accel"] = Vector3(0.0, -40.0, 0.0) # sudden shock
+	char_inst._process(0.016)
+	if char_inst.current_state != HexyCharacterClass.State.ALERT or char_inst.hesitation < 0.5:
+		_fail("FAIL: High-g jerk did not trigger ALERT startle reflex")
+		return
+	print("  Verified high-g jerk triggers instant ALERT startle reflex and hesitation.")
+
+	# Sensor face-down sleep reflex test (gravity.z > 7.5 -> SLEEP)
+	mock_ctx["gravity"] = Vector3(0.0, 0.0, 9.8)
+	mock_ctx["accel"] = Vector3(0.0, 0.0, 9.8)
+	mock_ctx["gyro"] = Vector3.ZERO
+	char_inst._smooth_gravity = mock_ctx["gravity"]
+	char_inst._smooth_accel = mock_ctx["accel"]
+	char_inst._last_accel_sample = mock_ctx["accel"]
+	char_inst._process(0.05)
+	if char_inst.current_state != HexyCharacterClass.State.SLEEP:
+		_fail("FAIL: Face-down gravity did not trigger SLEEP reflex")
+		return
+	print("  Verified face-down sensor posture triggers SLEEP curl reflex.")
+
 	print("--- ALL TESTS PASSED (100%) ---")
 	return
 
