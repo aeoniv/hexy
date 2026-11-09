@@ -3185,6 +3185,12 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 		# (ws) acts together: one tap each, a thin call into the holder (together.gd).
 		"act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume":
 			return _together_act(id, args)
+		"range_retry":
+			var rr: Object = ring()
+			if rr == null or rr.get("together") == null:
+				return {"ok": false, "reason": "the ring is gone"}
+			rr.together.retry_range(String(args.get("peer", "")))
+			return {"ok": true, "reason": ""}
 		"share_send":
 			return _share_send(String(args.get("record", "")), String(args.get("peer", "")))
 		"share_keep":

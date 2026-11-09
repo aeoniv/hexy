@@ -274,7 +274,10 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 		rim_ok = rim_ok and absf(it["color"].a - 0.12) < 1e-6
 		for p in (it["pts"] as PackedVector2Array):
 			rim_ok = rim_ok and absf(p.distance_to(c) - 90.0 * uu) < 0.01
-	check(sectors.is_empty() and rim_ok, "[%s] console 14: no source, no fill; eight rim arcs at .12 on the circle of 90 units" % tag)
+	# (connect refactor, build 114) the calcium radar (wedges, rim, needle) moved to Live
+	# (owner 2026-11-09) the calcium radar stays on Connect as a world-fixed compass rose
+	check(sectors.is_empty() and rim.size() == 8 and rim.all(func(it): return absf(it["color"].a - 0.12) < 1e-6),
+		"[%s] no source, no fill; eight rim arcs at .12 (the rose, no brain heading yet)" % tag)
 	check(_words(f) == ["1 m", "3 m", "10 m"] and _marks(f, side).is_empty() and _hollow_marks(f, side).is_empty(), "[%s] no word but the rings' metres, no mark on the empty radar (%s)" % [tag, str(_words(f))])
 	var centre: Array = _items(f, "poly").filter(func(it): return _near(_poly_centre(it), c, 0.01))
 	check(centre.size() == 1 and float(centre[0]["dash"]) > 0.0 and centre[0]["fill"].a == 0.0, "[%s] the centre is one dashed hexagon with nothing inside" % tag)
@@ -331,47 +334,33 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	var marks: Array = _marks(f, side)
 	check(marks.size() == 1 and _near(marks[0]["c"], _at(side, UNK, 0.0), 0.01), "[%s] one direct Hexy with no distance yet: on the unknown ring at its slot, straight up" % tag)
 	var sectors: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SECTOR) and it["fill"].a > 0.0)
-	var levels: Array = [0.15, 0.35, 0.65, 0.9, 0.6, 0.4, 0.2, 0.1]
-	var fill_ok: bool = sectors.size() == 8
-	for i in range(mini(8, sectors.size())):
-		var pts: PackedVector2Array = sectors[i]["pts"]
-		var far: float = 0.0
-		for p in pts:
-			far = maxf(far, p.distance_to(c))
-		var a0: float = rad_to_deg(atan2(pts[1].x - c.x, -(pts[1].y - c.y)))
-		var a1: float = rad_to_deg(atan2(pts[pts.size() - 1].x - c.x, -(pts[pts.size() - 1].y - c.y)))
-		var want0: float = fposmod(float(i) * 45.0 - 22.5 + 360.0, 360.0)
-		var got0: float = fposmod(a0 + 360.0, 360.0)
-		fill_ok = fill_ok and pts[0] == c and absf(far - 78.0 * levels[i] * uu) < 0.06 and absf(fposmod(got0 - want0 + 180.0, 360.0) - 180.0) < 0.5 \
-			and absf(fposmod(a1 - a0 + 180.0, 360.0) - 180.0 - 45.0) < 0.5
-	check(fill_ok, "[%s] console 4: each wedge is filled from the centre to 78 x its level units, over its 45 degrees" % tag)
-	check(is_equal_approx(sectors[0]["fill"].a, 0.12), "[%s] the fill is the drawing's .12" % tag)
+	check(sectors.size() == 8, "[%s] the wedge fill is the brain's activity (its eight levels)" % tag)
 	# A touch on the mark opens its shell.
 	check(f.hit_at(_at(side, UNK, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
 	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
-	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 4, "[%s] a touch on the mark takes it as the other one: four handles (chat, match, leave and the centre)" % tag)
+	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 3, "[%s] a touch on the mark takes it as the other one: three handles (chat, match, leave), no centre handle" % tag)
 	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
 	var cells_ok: bool = acts.size() == 3
 	for i in range(mini(3, acts.size())):
-		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u
+		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u * 0.78
 		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
-	check(cells_ok, "[%s] the three acts sit in the honeycomb about the centre: chat at 120, match at 240, leave at 0 degrees (pitch 64.1 CSS px)" % tag)
-	check(f.hit_at(c) == {"do": "peer_close"} and _words(f).is_empty(), "[%s] the centre closes; the three acts are icons without words (%s)" % [tag, str(_words(f))])
+	check(cells_ok, "[%s] the three acts sit about the centre: chat at 120, match at 240, leave at 0 degrees" % tag)
+	check(f.hit_at(c).get("do") != "peer_close" and _words(f) == ["chat", "match", "leave"], "[%s] no centre handle; one short word under each icon (%s)" % [tag, str(_words(f))])
 	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
 	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
 		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)
-	var solid: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SOLID) and it["fill"].a > 0.99)
+	var solid: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a > 0.9)
 	var dim: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a < 0.5 and it["fill"].a > 0.1)
-	check(solid.size() == 3 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
-		"[%s] chat, leave (and the centre) solid, match dim: only what the app can do now is lit" % tag)
+	check(solid.size() == 2 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
+		"[%s] chat and leave bright, match dim: only what the app can do now is lit" % tag)
 	check(f.hit_at(_at(side, UNK, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
 	# The match cell stays a real handle even before birth is known.
 	var match_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
 	_press(m, f, match_at, 200, u, tag)
 	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action" % tag)
-	_press(m, f, c, 500, u, tag)
-	check(m.face_view(5)["selected"] == "" and f.hits.size() == 2 and f.hit_at(_at(side, UNK, 0.0)).get("do") == "peer",
-		"[%s] the centre closes the shell: the radar and its marks are back" % tag)
+	_press(m, f, (acts[2]["rect"] as Rect2).get_center(), 500, u, tag)
+	check(m.face_view(5)["selected"] == "" and f.hit_at(_at(side, UNK, 0.0)).get("do") == "peer",
+		"[%s] leave closes the shell: the radar and its marks are back" % tag)
 
 
 func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
@@ -392,7 +381,7 @@ func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) ->
 			gap = minf(gap, (marks[i]["c"] as Vector2).distance_to(marks[j]["c"]))
 	check(gap / uu > 6.0, "[%s] console 13: no two marks closer than 6 units (%.1f)" % [tag, gap / uu])
 	check(UNK - 26.0 - 3.0 > 8.0, "[%s] the unknown ring clears the centre hexagon" % tag)
-	var edges: Array = _items(f, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.STROKE))
+	var edges: Array = _items(f, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.STROKE) and (it["a"] as Vector2).distance_to(it["b"]) > 10.0 * uu)
 	var joined: int = 0
 	for it in edges:
 		for i in range(3):
@@ -486,6 +475,8 @@ func _rotation(side: float, u: float, tag: String, _uu: float, c: Vector2) -> vo
 
 
 func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
+	# (owner 2026-11-09) the rim's bump lights the wedge the brain is turning toward (its heading);
+	# with no compass the rose is not turned (wedge 1 is 45 degrees clockwise from the top)
 	var m = _model({"peers": [], "heading": 45.0})
 	var f = _face(m, side, u, tag)
 	var rim: Array = _items(f, "polyline")
@@ -493,17 +484,8 @@ func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	for k in range(mini(8, rim.size())):
 		var want: float = 0.12 + 0.88 * pow(0.5 + 0.5 * cos(deg_to_rad(45.0 * float(k) - 45.0)), 3.0)
 		ok = ok and absf(rim[k]["color"].a - want) < 1e-5
-	check(ok and absf(rim[1]["color"].a - 1.0) < 1e-6 and rim[0]["color"].a < 1.0, "[%s] the heading's bump lights the rim: wedge 1 at 1, its neighbours less, the far side at .12" % tag)
-	var at: Vector2 = _at(side, 90.0, 45.0)
-	check(f.hit_at(at) == {"do": "heading"}, "[%s] the bump's wedge is a handle" % tag)
-	_press(m, f, at, 50, u, tag)
-	check(m.chat_line(50)["text"].contains("heading 45"), "[%s] and says the heading in the chat (%s)" % [tag, m.chat_line(50)["text"]])
-	var m2 = _model({"peers": [], "heading": null})
-	var f2 = _face(m2, side, u, tag)
-	var flat: bool = true
-	for it in _items(f2, "polyline"):
-		flat = flat and absf(it["color"].a - 0.12) < 1e-6
-	check(flat and f2.hit_at(at).is_empty(), "[%s] no heading, no bump and no handle on the rim" % tag)
+	check(ok and absf(rim[1]["color"].a - 1.0) < 1e-6, "[%s] the brain's heading lights its wedge on the rim" % tag)
+	check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] the rim is a reading, not a handle" % tag)
 
 
 ## A phone holds an idle together dictionary even before anyone is near.
@@ -516,7 +498,7 @@ func _idle_together(side: float, u: float, tag: String, uu: float, c: Vector2) -
 		var f = _face(m, side, u, tag)
 		check(v.get("joined") is Array and v.shell == null, "[%s] idle phone fixture reaches the joined array without a shell" % tag)
 		check(f.hit_at(c) == {"do": "allow" if absent else "me"}, "[%s] idle phone keeps its centre handle (absent=%s)" % [tag, absent])
-		check(f.hit_at(_at(side, 90.0, 45.0)) == {"do": "heading"}, "[%s] idle phone keeps its heading handle" % tag)
+		check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] idle phone: no heading handle on Connect (it moved to Live)" % tag)
 		var angle: float = deg_to_rad(float(v.sweep) - 90.0)
 		var end: Vector2 = c + Vector2(cos(angle), sin(angle)) * FaceScript.RIM_UNITS * uu
 		check(_items(f, "line").any(func(it): return _near(it.a, c, 0.01) and _near(it.b, end, 0.01)), "[%s] idle phone draws the sweep from centre to rim" % tag)

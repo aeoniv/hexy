@@ -362,7 +362,7 @@ func _doors(v: Dictionary, modal: bool) -> void:
 			print("hexy drawn: share_act " + said)
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6),
-				{"do": "act_stop" if running else "activity_door", "act": String(d["name"])})
+				{"do": "share_stop" if running else "activity_door", "act": String(d["name"])})
 
 
 ## Two real stills from one shot, once this phone holds both JPEGs.

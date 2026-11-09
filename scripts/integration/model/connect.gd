@@ -62,7 +62,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -327,7 +327,19 @@ static func compass_angle(peer_deg: Variant, my_deg: Variant) -> Variant:
 	return fposmod(float(peer_deg) - float(my_deg), 360.0)
 
 
-static func metric(shown: Array, ranges: Dictionary, my_deg: Variant) -> Dictionary:
+## The blip's label: "<x> m" after a landed round, "measuring..." while it runs, "too noisy,
+## retry" after a failed one (a handle), "" before any.
+static func range_label(known: bool, d: Variant, state: String) -> String:
+	if known:
+		return ("%.1f m" % float(d)) if float(d) < 10.0 else "%d m" % int(roundf(float(d)))
+	if state == "measuring":
+		return "measuring..."
+	if state == "failed":
+		return "too noisy, retry"
+	return ""
+
+
+static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}) -> Dictionary:
 	var rings: Array = []
 	for r: float in METRIC_RINGS_M:
 		rings.append({"m": r, "frac": metric_frac(r)})
@@ -341,7 +353,9 @@ static func metric(shown: Array, ranges: Dictionary, my_deg: Variant) -> Diction
 		marks_out[id] = {"frac": metric_frac(float((r as Dictionary)["m"])) if known else UNKNOWN_FRAC,
 			"angle": float(ang) if ang != null else float(mk.get("angle", 0.0)),
 			"distance_m": float((r as Dictionary)["m"]) if known else null,
-			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": ang != null}
+			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": ang != null,
+			"label": range_label(known, (r as Dictionary).get("m") if known else null, String(states.get(id, ""))),
+			"retry": not known and String(states.get(id, "")) == "failed"}
 	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
 
 
@@ -617,9 +631,12 @@ static func view(m: Object) -> Dictionary:
 	# (connect refactor, owner 2026-11-09) the blips on a metric scale from the chirp distance,
 	# at the other phone's compass against mine; the needle is the brain's heading.
 	var rng: Variant = together(m).get("ranges")
-	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading)
+	var rstate: Variant = together(m).get("range_state")
+	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {})
 	var brain: Variant = m.tick.get("heading")
 	out["brain_deg"] = fposmod(float(brain), 360.0) if (brain is float or brain is int) and is_finite(float(brain)) else null
+	# the rim's bump lights the wedge the brain is turning toward (its heading, world-fixed)
+	out["bump"] = bump(out["brain_deg"])
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
 	var figs: Dictionary = peer_figures(m)
@@ -808,6 +825,8 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			m.say(said_name(p, pid, m), now_ms)
 		"peer_close":
 			_close(m, now_ms)
+		"range_retry":
+			m.act(Spine.ACT_RANGE_RETRY, {"peer": String(a.get("id", ""))})
 		"peer_act":
 			var sel: String = selected(m)
 			if sel == "":

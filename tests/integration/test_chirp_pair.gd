@@ -272,6 +272,9 @@ func _phones(dir: String, k0: int, k1: int, tag: String) -> Dictionary:
 		w.skew = skews[i]
 		var host := Host.new()
 		var hold = Together.new(w, dir.path_join("%s%d.allies.json" % [tag, i]), host)
+		# (connect refactor) this file counts the acts' own rounds: the meeting's round is off here
+		# (tests/ui/test_connect_refactor.gd holds it)
+		hold.meet_enabled = false
 		hold.air_wait_max_ms = 600000  # (gd6) this file proves the chirp-first path
 		var phone: Dictionary = {"wire": w, "host": host, "hold": hold, "buzz": [], "said": []}
 		hold.buzz = func(_ms: int) -> bool:

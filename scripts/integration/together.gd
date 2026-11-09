@@ -1046,7 +1046,7 @@ func _heard(peer: String, msg: Dictionary) -> void:
 		if songish:
 			_song_rx_log(peer, m, false, "no session" if session == null else "not a Hexy heard directly")
 		return
-	if m == MEET_KIND:
+	if m == MEET_KIND or m == MEET_AGAIN:
 		_meet_heard(peer, msg)
 		return
 	if m.begins_with("act_"):
@@ -1083,7 +1083,6 @@ func _heard(peer: String, msg: Dictionary) -> void:
 
 
 func _linked(_peer: String) -> void:
-	_meet_linked(_peer)
 	_offered_to = []
 	if not _moment.is_empty():
 		_moment["offered_to"] = []
@@ -1416,6 +1415,7 @@ func tick(now_ms: int) -> Variant:
 	if not holds_session():
 		return null
 	_local_ms = now_ms
+	_meet_poll(now_ms)
 	_air_tick()
 	var now: Variant = room_now()
 	_pending_start_tick(now)
@@ -1458,7 +1458,7 @@ func tick(now_ms: int) -> Variant:
 		"song_state": song_state(), "song_step": song_step(), "song_progress": _song_progress(cur),
 		# (share refactor) the act's own instants on the room clock and the song's place in its track
 		"at": cur.get("at"), "end_at": cur.get("end_at"), "room_now": now,
-		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "song_sent": _song_sent_progress, "t0": cur.get("t"),
+		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "range_state": range_state.duplicate(), "song_sent": _song_sent_progress, "t0": cur.get("t"),
 		"period_ms": (cur.get("args", {}) as Dictionary).get("period_ms") if cur.get("args") is Dictionary else null,
 		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
@@ -2129,9 +2129,20 @@ func _peer_here(peer: String) -> bool:
 ## (its room instant) and both phones plan the same pair round from that one fact (air_round.gd
 ## plan, LEAD_MS after t): about a second of chirps, once per Hexy per session.
 var ranges: Dictionary = {}
+## peer -> "measuring" | "failed" | "ok": what the blip's label says (connect refactor, build 114).
+var range_state: Dictionary = {}
 var _met_chirp: Dictionary = {}
 var _meet: Dictionary = {}
+## peer -> {tries, next_ms}: a failed meeting round is asked again, MEET_TRIES at most, MEET_GAP_MS apart.
+var _meet_retry: Dictionary = {}
+var _meet_round_peer: String = ""
 const MEET_KIND: String = "meet_chirp"
+const MEET_AGAIN: String = "meet_again"
+const MEET_TRIES: int = 3
+const MEET_GAP_MS: int = 5000
+## A link this old before its meeting round: an act started at once keeps the air.
+const MEET_DELAY_MS: int = 4000
+var _meet_seen: Dictionary = {}
 
 
 func _range_point(peer: String, reading: Dictionary) -> void:
@@ -2140,32 +2151,98 @@ func _range_point(peer: String, reading: Dictionary) -> void:
 	if not (m is float or m is int) or not is_finite(float(m)):
 		return
 	ranges[peer] = {"m": float(m), "err_m": float(e) if (e is float or e is int) else null, "at_ms": int(Clock.now_ms())}
+	range_state[peer] = "ok"
+	_meet_retry.erase(peer)
+	if _meet_round_peer == peer:
+		_meet_round_peer = ""
 	Proof.raw("peer_range %s m=%.2f err_m=%s" % [peer.left(8), float(m), ("%.2f" % float(e)) if (e is float or e is int) else "-"])
+
+
+## (build 114: no meet_chirp on either phone) the meeting is asked from the tick for every Hexy
+## heard directly, not only on the mesh's linked signal (it fired before the session existed).
+## A test of the acts' own rounds may turn the meeting's round off.
+var meet_enabled: bool = true
+
+
+func _meet_poll(now_ms: int) -> void:
+	if session == null or mesh == null or not meet_enabled:
+		return
+	# an act together (its own round) comes first: the meeting waits while one is current
+	var busy: bool = not session.current(room_now()).is_empty()
+	var who: Variant = (mesh.gathering() as Dictionary).get("who", []) if mesh.has_method("gathering") else []
+	if who is Array:
+		for id: Variant in who:
+			var peer: String = String(id)
+			if peer == session.my_id() or _met_chirp.has(peer) or not _direct(peer):
+				continue
+			if not _meet_seen.has(peer):
+				_meet_seen[peer] = now_ms
+			if not busy and now_ms - int(_meet_seen[peer]) >= MEET_DELAY_MS:
+				_meet_linked(peer)
+	if busy:
+		return
+	for peer: String in _meet_retry.keys():
+		var r: Dictionary = _meet_retry[peer]
+		if now_ms >= int(r["next_ms"]) and not _air_waiting() and _meet.is_empty():
+			r["next_ms"] = now_ms + MEET_GAP_MS * 100
+			if String(session.my_id()) < peer:
+				_meet_send(peer, "retry %d" % int(r["tries"]))
+			else:
+				_send({"send": [{"to": peer, "msg": {"m": MEET_AGAIN}}]})
+				Proof.raw("meet_chirp again peer=%s try=%d" % [peer.left(8), int(r["tries"])])
+
+
+func _direct(peer: String) -> bool:
+	if bool(mesh.is_linked(peer)):
+		return true
+	return mesh.has_method("is_direct") and bool(mesh.is_direct(peer))
 
 
 ## A Hexy linked directly for the first time this session: the smaller id asks for the round.
 func _meet_linked(peer: String) -> void:
-	if session == null or _met_chirp.has(peer) or String(session.my_id()) > peer:
+	if session == null or _met_chirp.has(peer):
 		return
+	_met_chirp[peer] = true
+	if String(session.my_id()) > peer:
+		Proof.raw("meet_chirp skip peer=%s why=the smaller id asks" % peer.left(8))
+		range_state[peer] = "measuring"
+		return
+	_meet_send(peer, "linked")
+
+
+func _meet_send(peer: String, why: String) -> void:
 	var now: Variant = room_now()
 	if now == null:
+		Proof.raw("meet_chirp skip peer=%s why=no room clock" % peer.left(8))
+		_met_chirp.erase(peer)
 		return
 	var t: int = int(roundf(float(now)))
-	_met_chirp[peer] = true
 	_meet = {"peer": peer, "t": t}
+	range_state[peer] = "measuring"
 	_send({"send": [{"to": peer, "msg": {"m": MEET_KIND, "t": t}}]})
+	Proof.raw("meet_chirp send peer=%s t=%d why=%s" % [peer.left(8), t, why])
 
 
 func _meet_heard(peer: String, msg: Dictionary) -> void:
-	if not _whole_wire(msg.get("t")):
+	if String(msg.get("m", "")) == MEET_AGAIN:
+		Proof.raw("meet_chirp recv again peer=%s" % peer.left(8))
+		if String(session.my_id()) < peer:
+			_meet_send(peer, "asked again")
 		return
+	if not _whole_wire(msg.get("t")):
+		Proof.raw("meet_chirp skip peer=%s why=no instant" % peer.left(8))
+		return
+	Proof.raw("meet_chirp recv peer=%s t=%d" % [peer.left(8), int(msg["t"])])
 	_met_chirp[peer] = true
+	range_state[peer] = "measuring"
 	_meet = {"peer": peer, "t": int(msg["t"])}
 
 
 ## The meeting's round, when no act's round is planned or running.
 func _meet_plan() -> void:
-	if _meet.is_empty() or session == null or _air_waiting():
+	if _meet.is_empty() or session == null:
+		return
+	if _air_waiting() or not session.current(room_now()).is_empty():
 		return
 	var peer: String = String(_meet["peer"])
 	var t: int = int(_meet["t"])
@@ -2174,11 +2251,37 @@ func _meet_plan() -> void:
 	var p: Dictionary = AirRoundScript.plan("meet" + pair.left(11), {me: t, peer: t}, me, peer)
 	_meet = {}
 	if p.is_empty() or String(p["round"]) == String(_air.get("round", "")):
+		Proof.raw("meet_chirp skip peer=%s why=no plan" % peer.left(8))
 		return
 	_air = {"round": p["round"], "plan": p, "peer": peer, "state": "planned", "why": ""}
+	_meet_round_peer = peer
+	Proof.raw("meet_chirp plan peer=%s round=%s at=%d emit_ms=%d" % [peer.left(8), String(p["round"]), int(p["at"]), int(p["emit_ms"])])
 	var gate: String = String(_air_door().why_unavailable())
 	if gate != "":
 		_air_fail(String(AIR_GATES.get(gate, gate)))
+
+
+## A meeting round that failed: the blip says so; asked again MEET_TRIES times, MEET_GAP_MS apart.
+func _meet_failed() -> void:
+	var peer: String = _meet_round_peer
+	if peer == "" or not String(_air.get("round", "")).begins_with("meet"):
+		return
+	_meet_round_peer = ""
+	range_state[peer] = "failed"
+	var r: Dictionary = _meet_retry.get(peer, {"tries": 0, "next_ms": 0})
+	r["tries"] = int(r["tries"]) + 1
+	if int(r["tries"]) > MEET_TRIES:
+		_meet_retry.erase(peer)
+		Proof.raw("meet_chirp skip peer=%s why=%d tries failed" % [peer.left(8), MEET_TRIES])
+		return
+	r["next_ms"] = _local_ms + MEET_GAP_MS
+	_meet_retry[peer] = r
+
+
+## The blip label's tap on "too noisy, retry": the meeting again at once.
+func retry_range(peer: String) -> void:
+	_meet_retry[peer] = {"tries": 0, "next_ms": 0}
+	range_state[peer] = "measuring"
 
 
 func _air_fail(why: String) -> void:
@@ -2186,6 +2289,7 @@ func _air_fail(why: String) -> void:
 	_air["why"] = why
 	var road: String = String(_air.get("source", "")) if not _air.is_empty() else ""
 	Proof.raw("chirp_sync failed " + ("source=%s " % road if road != "" else "") + "why=" + why)
+	_meet_failed()
 
 
 # -- the song: hearing, the offer, the play, the result (lane ws2) -----------------------

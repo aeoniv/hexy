@@ -90,6 +90,11 @@ func _init() -> void:
 	# (hm1) the retired RD page's glow (ui/rd_build_sheet.gd).
 	env.glow_intensity = 0.85
 	env.glow_bloom = 0.28
+	# (connect refactor, build 114: the creature dark and flat on Connect) a soft ambient so the
+	# side away from the key light is never black, the same on every face
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.56, 0.7, 0.85)
+	env.ambient_light_energy = 0.55
 	world.environment = env
 	add_child(world)
 	key.name = "Key"
