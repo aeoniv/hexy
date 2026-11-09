@@ -1210,7 +1210,26 @@ func leave() -> Dictionary:
 
 
 func stop() -> Dictionary:
-	return _answer(session.stop(room_now())) if holds_session() else _refuse("this phone holds no key")
+	if not holds_session():
+		return _refuse("this phone holds no key")
+	var out: Dictionary = session.stop(room_now())
+	if not bool(out.get("ok", false)):
+		# (share refactor) Stop before the count (offered, or not yet counting): leave it, said to the room
+		var left: Dictionary = session.leave(room_now())
+		if bool(left.get("ok", false)):
+			return _answer(left)
+	return _answer(out)
+
+
+## The song's place in its track, 0..1; null while no deck plays it.
+func _song_play_frac(now: Variant) -> Variant:
+	if deck == null or now == null:
+		return null
+	var pos: Variant = deck.position(float(now))
+	var length: float = float(deck._length)
+	if not (pos is float or pos is int) or length <= 0.0:
+		return null
+	return clampf(float(pos) / length, 0.0, 1.0)
 
 
 func song_transport(playing: bool) -> Dictionary:
@@ -1433,6 +1452,10 @@ func tick(now_ms: int) -> Variant:
 		"count": null if alone_song else session.countdown(now), "go": bool(t["go"]) and not alone_song, "buzz": buzzed, "roster": session.roster(now),
 		"offer": offer, "results": session.results(now), "why": _why, "lines": _lines.duplicate(true),
 		"song_state": song_state(), "song_step": song_step(), "song_progress": _song_progress(cur),
+		# (share refactor) the act's own instants on the room clock and the song's place in its track
+		"at": cur.get("at"), "end_at": cur.get("end_at"), "room_now": now,
+		"song_play": _song_play_frac(now), "song_sent": _song_sent_progress, "t0": cur.get("t"),
+		"period_ms": (cur.get("args", {}) as Dictionary).get("period_ms") if cur.get("args") is Dictionary else null,
 		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
 

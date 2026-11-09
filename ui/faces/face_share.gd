@@ -47,6 +47,9 @@ var _pay_seen: Dictionary = {}
 var _pay_ready: bool = false
 var _song_drawn: String = ""
 var _step_drawn: String = ""
+var _dots_drawn: Array = []
+var _dots_now: Array = []
+var _acts_drawn: Dictionary = {}
 var _shot_drawn: String = ""
 var _shot_textures: Dictionary = {}
 
@@ -93,7 +96,8 @@ func build(v: Dictionary) -> void:
 	var xchg: Variant = v.get("skill_exchange")
 	var pay_picker: bool = bool(v.get("pay_picker", false))
 	var modal: bool = pay_picker or (xchg is Dictionary and (bool((xchg as Dictionary).get("confirm", false)) or bool((xchg as Dictionary).get("failed", false))))
-	_board(v)
+	# (share refactor, owner 2026-11-09: "other phones as named dots") no rings and no unnamed dot
+	# on Share: the board (_board) is not drawn here; Connect keeps its radar
 	# The recipients, and a line to each that has a transfer.
 	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
 	var npos: Dictionary = {}
@@ -105,10 +109,21 @@ func build(v: Dictionary) -> void:
 			_transfer_line(npos[String(t["to"])], String(t["state"]))
 	for i in range(nodes.size()):
 		var np: Vector2 = npos[String(nodes[i]["id"])]
-		circle(np, 4.0 * uu, MARK, true)
+		# a named dot: filled when it is the Hexy chosen for the acts, hollow otherwise
+		var nid: String = String(nodes[i]["id"])
+		var chosen: bool = nid == String(v.get("selected_peer", ""))
+		circle(np, 5.0 * uu, Kit.GOLD if chosen else MARK, chosen, px(1.4))
+		var nname: String = "hexy-%s" % nid.left(4)
+		label(np + Vector2(0.0, 12.0 * uu), nname, Style.type_px(Style.SMALL, u), Kit.INK if chosen else Kit.MUTED, true)
+		var drawn_dot: String = "%s:%s" % [nname, "chosen" if chosen else "near"]
+		if not _dots_drawn.has(drawn_dot):
+			print("hexy drawn: share_dot %s %s" % [nname, "chosen" if chosen else "near"])
+		_dots_now.append(drawn_dot)
 		if not modal:
 			hit(Rect2(np - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0),
 				{"do": "to", "id": String(nodes[i]["id"]), "name": String(nodes[i]["name"]), "linked": bool(nodes[i]["linked"])})
+	_dots_drawn = _dots_now.duplicate()
+	_dots_now.clear()
 	# The balance: one hexagon per coin, or the empty cell.
 	_doors(v, modal)
 	var count: Variant = v.get("rhythm_count")
@@ -304,6 +319,7 @@ func _doors(v: Dictionary, modal: bool) -> void:
 		hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "join_offer"})
 		return
 	var doors: Array = v.get("activity_doors", []) if v.get("activity_doors") is Array else []
+	var acts: Array = v.get("acts", []) if v.get("acts") is Array else []
 	for cell: Dictionary in HexGrid.cells(1, s):
 		var at: Vector2 = c + Vector2(cell["at"])
 		var pts: PackedVector2Array = HexGrid.hexagon(at, s)
@@ -321,12 +337,32 @@ func _doors(v: Dictionary, modal: bool) -> void:
 			poly(pts, Style.NONE, Color(STROKE, 0.4), px(0.7))
 			continue
 		var d: Dictionary = doors[i]
-		var ready: bool = String(d.get("why", "")) == ""
+		var row: Dictionary = acts[i] if i < acts.size() else {}
+		var running: bool = bool(row.get("running", false))
+		var ready: bool = String(d.get("why", "")) == "" or running
 		poly(pts, Color(Kit.ACCENT, 0.16) if ready else Style.NONE, Kit.ACCENT if ready else Color(STROKE, 0.6), px(1.0 if ready else 0.7))
 		var fs: int = Style.type_px(Style.SMALL, u)
-		label(at + Vector2(0, fs * 0.35), String(d["name"]), fs, Kit.INK if ready else Kit.MUTED, true)
+		# (share refactor, owner: "Start / Stop", "Progress bar") the act, its one button, its bar
+		label(at + Vector2(0, -fs * 0.55), String(d["name"]), fs, Kit.INK if ready else Kit.MUTED, true)
+		var button: String = "stop" if running else "start"
+		label(at + Vector2(0, fs * 0.55), button, fs, Kit.GOLD if ready else Kit.MUTED, true, Kit.bold())
+		var words: String = String(row.get("words", ""))
+		var frac: Variant = row.get("frac")
+		var bw: float = s * 1.2
+		var by: float = at.y + s * 0.55
+		if words != "" or frac is float:
+			line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(STROKE, 0.5), px(3.0))
+			if frac is float:
+				line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(3.0))
+			if words != "":
+				label(Vector2(at.x, by - fs * 0.15), words, maxi(8, int(fs * 0.8)), Kit.INK, true)
+		var said: String = "%s %s %s %s" % [String(d["name"]), button, words, ("%.2f" % float(frac)) if frac is float else "-"]
+		if String(_acts_drawn.get(String(d["name"]), "")) != said:
+			_acts_drawn[String(d["name"])] = said
+			print("hexy drawn: share_act " + said)
 		if not modal:
-			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "activity_door", "act": String(d["name"])})
+			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6),
+				{"do": "act_stop" if running else "activity_door", "act": String(d["name"])})
 
 
 ## Two real stills from one shot, once this phone holds both JPEGs.

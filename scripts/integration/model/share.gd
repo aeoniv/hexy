@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "act_stop"]
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -153,6 +153,91 @@ const SONG_READY: String = "song ready, it plays when a Hexy links"
 static func song_pending(m: Object) -> String:
 	var p: Variant = Connect.together(m).get("song_pending")
 	return String(p) if p is String else ""
+
+
+## (share refactor, owner 2026-11-09) THE HEXY CHOSEN FOR THE ACTS, one rule for all four doors:
+## the one touched while it is linked, else the first linked; "" when none is linked.
+static func chosen_peer(m: Object) -> String:
+	var sel: String = String(_state(m).get("peer", ""))
+	for p: Dictionary in nodes(m.tick.get("peers")):
+		if String(p["id"]) == sel and bool(p["linked"]):
+			return sel
+	return _first_linked(m)
+
+
+## Whether act `act` runs on this phone now (its Start reads Stop).
+static func act_running(m: Object, act: String) -> bool:
+	if act == Spine.DOOR_PAY:
+		var x: Dictionary = exchange_reading(m)
+		return not x.is_empty() and not bool(x.get("failed", false)) and String(x.get("state", "")) == "pending"
+	var t: Dictionary = Connect.together(m)
+	return _s(t.get("kind")) == act and _s(t.get("phase")) in ["counting", "running"]
+
+
+## An act's bar: {words, frac (0..1, or null when nothing is measured)}, from the tick's own values.
+##   song    the song's step; the play position in its track, else the transfer (received or sent)
+##   rhythm  the countdown, then "beat N of M" from the act's instants and its period
+##   shot    the countdown (from the start's stamp to its instant), then its phase
+##   pay     the exchange's step (sending ... done) by its index in STEPS
+static func act_bar(m: Object, act: String) -> Dictionary:
+	var t: Dictionary = Connect.together(m)
+	if act == Spine.DOOR_PAY:
+		var x: Dictionary = exchange_reading(m)
+		if x.is_empty():
+			return {"words": "", "frac": null}
+		if bool(x.get("failed", false)):
+			return {"words": fail_words(str(x.get("reason", "")) if x.get("reason") != null else ""), "frac": null}
+		var idx: int = int(x.get("index", -1))
+		var done: bool = String(x.get("state", "")) == "arrived"
+		return {"words": "done" if done else ("sending" if String(x.get("step", "")) != "confirm" else "confirm to pay"),
+			"frac": 1.0 if done else float(idx + 1) / float(STEPS.size())}
+	if _s(t.get("kind")) != act:
+		return {"words": "", "frac": null}
+	var now: Variant = t.get("room_now")
+	var at: Variant = t.get("at")
+	var end_at: Variant = t.get("end_at")
+	var t0: Variant = t.get("t0")
+	var count: Variant = t.get("count")
+	match act:
+		Spine.DOOR_SONG:
+			var play: Variant = t.get("song_play")
+			var words: String = String(t.get("song_step", "")) if t.get("song_step") is String else ""
+			if _num(play):
+				return {"words": words, "frac": float(play)}
+			var got: Variant = t.get("song_progress")
+			if _num(got) and float(got) > 0.0:
+				return {"words": words, "frac": float(got)}
+			var sent: Variant = t.get("song_sent")
+			return {"words": words, "frac": float(sent) if _num(sent) and float(sent) > 0.0 else null}
+		Spine.DOOR_RHYTHM:
+			if count is int:
+				return {"words": "rhythm in %d" % int(count), "frac": _between(t0, at, now)}
+			var period: Variant = t.get("period_ms")
+			if _num(now) and _num(at) and _num(end_at) and _num(period) and float(period) > 0.0:
+				var n: int = int(floorf((float(now) - float(at)) / float(period))) + 1
+				var total: int = maxi(1, int(floorf((float(end_at) - float(at)) / float(period))))
+				return {"words": "beat %d of %d" % [clampi(n, 0, total), total], "frac": clampf(float(n) / float(total), 0.0, 1.0)}
+			return {"words": "rhythm", "frac": _between(at, end_at, now)}
+		Spine.DOOR_SHOT:
+			if count is int:
+				return {"words": "shot in %d" % int(count), "frac": _between(t0, at, now)}
+			return {"words": _s(t.get("shot_state", t.get("phase"))), "frac": _between(at, end_at, now)}
+	return {"words": "", "frac": null}
+
+
+static func _s(x: Variant) -> String:
+	return x if x is String else ""
+
+
+static func _num(x: Variant) -> bool:
+	return x is int or x is float
+
+
+## Where `now` lies between two instants, 0..1; null when any is not a number.
+static func _between(a: Variant, b: Variant, now: Variant) -> Variant:
+	if not (_num(a) and _num(b) and _num(now)) or float(b) <= float(a):
+		return null
+	return clampf((float(now) - float(a)) / (float(b) - float(a)), 0.0, 1.0)
 
 
 ## The first Hexy linked directly now ("" when none).
@@ -277,8 +362,9 @@ static func _door_reason(m: Object, act: String, linked: bool) -> String:
 		return Connect.together_reason(m, act, linked)
 	if Connect.together(m).is_empty():
 		return Connect.NOT_BUILT
-	# (gd6, build 768) with no Hexy linked the door still opens the picker: the song picked waits
-	# for the next Hexy that links (SONG_READY)
+	# (share refactor, owner 2026-11-09) one rule for the four doors: lit when a linked Hexy is chosen
+	if not linked:
+		return "not linked yet"
 	# (build 724) the clock never dims a door
 	return ""
 
@@ -317,9 +403,9 @@ static func view(m: Object) -> Dictionary:
 		"wallet": w, "coins": coins(w["balance"]) if w != null else null, "web": (w["entries"] if w != null else []),
 		"kinds": kinds(m, not recipients.is_empty()), "nodes": recipients, "chosen": String(_state(m).get("kind", "")),
 		"transfers": transfers(m), "skill_exchange": x if not x.is_empty() else null}
-	var selected: String = String(_state(m).get("peer", ""))
-	var selected_linked: bool = recipients.any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
-	out["selected_peer"] = selected if selected_linked else ""
+	var selected: String = chosen_peer(m)
+	var selected_linked: bool = selected != ""
+	out["selected_peer"] = selected
 	var offered: Array = []
 	if selected_linked:
 		for peer: Dictionary in Connect.marks(m.tick.get("peers")):
@@ -340,6 +426,13 @@ static func view(m: Object) -> Dictionary:
 				why = "choose a linked Hexy" if not selected_linked else "nothing new to buy" if bool(out["pay_nothing_new"]) else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
 			acts.append({"name": key, "why": why})
 	out["activity_doors"] = acts
+	# (share refactor) each act: one button (start, stop while it runs) and its progress bar
+	var rows: Array = []
+	for d: Dictionary in acts:
+		var bar: Dictionary = act_bar(m, String(d["name"]))
+		rows.append({"name": String(d["name"]), "why": String(d["why"]), "running": act_running(m, String(d["name"])),
+			"words": String(bar["words"]), "frac": bar["frac"]})
+	out["acts"] = rows
 	out["rhythm_offer"] = Connect.together(m).get("offer")
 	var rhythm: bool = Connect.together(m).get("kind") == Spine.DOOR_RHYTHM
 	out["rhythm_count"] = Connect.together(m).get("count") if rhythm else null
@@ -409,10 +502,21 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"act_stop":
+			# (share refactor) Stop: the act ends on both phones (the act's stop, said to the room)
+			var sact: String = String(a.get("act", ""))
+			print("hexy proof: share_stop act=%s" % sact)
+			if sact == Spine.DOOR_PAY:
+				m._do_reason("skill_refuse", {}, now_ms)
+			else:
+				m._do_reason(Spine.ACT_ACT_STOP, {"kind": sact}, now_ms)
 		"activity_door":
 			var act: String = String(a.get("act", ""))
-			var selected: String = String(_state(m).get("peer", ""))
-			var linked: bool = nodes(m.tick.get("peers")).any(func(p: Dictionary) -> bool: return String(p["id"]) == selected and bool(p["linked"]))
+			# (share refactor) one rule for the four doors: the Hexy touched, else the first linked
+			var selected: String = chosen_peer(m)
+			var linked: bool = selected != ""
+			if act_running(m, act):
+				return tap(m, {"do": "act_stop", "act": act}, _v, now_ms)
 			var why: String = _door_reason(m, act, linked)
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)
@@ -430,16 +534,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				m.folded.erase(6)
 			else:
 				if act == Spine.DOOR_SONG:
-					# (gd6, build 774) a Hexy linked: the normal song flow with it (the one selected,
-					# else the first linked); the waiting song is only for no Hexy linked at all
-					var to: String = selected if linked else _first_linked(m)
-					if to == "":
-						# (gd6, build 768) no Hexy linked: pick now, it plays when a Hexy links
-						if song_pending(m) != "":
-							m.say(SONG_READY, now_ms)
-						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": "", "pending": true}})
-					else:
-						m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": to}})
+					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
 				else:
 					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms, "shot · " if act == Spine.DOOR_SHOT else "")
 		"pay_skill":

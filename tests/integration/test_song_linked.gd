@@ -84,7 +84,8 @@ func _initialize() -> void:
 		phone.mesh.peers[other.mesh.id] = true
 		_update_model(phone, other)
 	# the door with the Fold linked and not selected: the normal flow, with the Fold
-	check(String(a.model.face_view(6).get("selected_peer", "")) == "", "no Hexy is selected")
+	# (share refactor) no Hexy touched: the first linked is chosen for the acts
+	check(String(a.model.face_view(6).get("selected_peer", "")) == String(b.mesh.id), "no Hexy touched: the linked one is chosen")
 	a.model.face_tap({"do": "activity_door", "act": "song"}, 100000)
 	var cur: Dictionary = a.hold.session.current(100000)
 	check(String(cur.get("kind", "")) == "song", "the song starts at once with the linked Hexy")
