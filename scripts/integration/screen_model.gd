@@ -1306,7 +1306,9 @@ func chips_now() -> Array:
 	for c: Dictionary in Out.together_cells(self):
 		match String(c.get("handle", "")):
 			"start":
-				out.append({"key": "act_start:" + String(c.act), "act": "act_start", "args": {"kind": String(c.act)}, "label": String(c.act)})
+				# (connect refactor) rhythm, song and shot start on Share, never from Connect's chat
+				if state != 5:
+					out.append({"key": "act_start:" + String(c.act), "act": "act_start", "args": {"kind": String(c.act)}, "label": String(c.act)})
 			"leave":
 				out.append({"key": "act_leave", "act": "act_leave", "args": {}, "label": "leave"})
 			"stop":

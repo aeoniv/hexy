@@ -24,8 +24,11 @@ const Frame = preload("res://ui/frame_geometry.gd")
 const Kit = preload("res://ui/kit.gd")
 ## The two discs of the frame, and a larger square (the host before the frame lane): side, u.
 const SIZES: Array = [[232.0, 1.0], [180.0, 0.874], [300.0, 1.0]]
-const ACT_ANGLES: Array = [120.0, 240.0]
-const ACT_WORDS: Array = ["chat", "match"]
+const ACT_ANGLES: Array = [120.0, 240.0, 0.0]
+const ACT_WORDS: Array = ["chat", "match", "leave"]
+## (connect refactor, owner 2026-11-09) a Hexy with no chirp distance yet sits on the dashed
+## unknown ring at its slot angle (Connect.UNKNOWN_FRAC of the disc's 100-unit radius)
+const UNK: float = Connect.UNKNOWN_FRAC * 100.0
 
 var failed: bool = false
 var audited: int = 0
@@ -255,8 +258,11 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	m.turn_until_ms = 0
 	var f = _face(m, side, u, tag)
 	var radii: Array = _hops(f)
-	check(radii.size() == 3 and absf(radii[0] - 27.0 * uu) < 0.01 and absf(radii[1] - 50.4 * uu) < 0.01 and absf(radii[2] - 73.8 * uu) < 0.01,
-		"[%s] (cl2) the original radar's three rings, touch / room / far at 0.30 / 0.56 / 0.82 of its 90-unit field: 27, 50.4, 73.8 units (%s)" % [tag, str(radii)])
+	var want_r: Array = [Connect.metric_frac(1.0) * 100.0 * uu, Connect.metric_frac(3.0) * 100.0 * uu, Connect.metric_frac(10.0) * 100.0 * uu, UNK * uu]
+	var rings_ok: bool = radii.size() == 4
+	for i in range(mini(4, radii.size())):
+		rings_ok = rings_ok and absf(radii[i] - want_r[i]) < 0.01
+	check(rings_ok, "[%s] (connect refactor) the metric rings 1 m, 3 m, 10 m and the unknown ring (%s)" % [tag, str(radii)])
 	var dashed: bool = true
 	for it in _items(f, "circle"):
 		dashed = dashed and float(it["dash"]) > 0.0
@@ -269,7 +275,7 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 		for p in (it["pts"] as PackedVector2Array):
 			rim_ok = rim_ok and absf(p.distance_to(c) - 90.0 * uu) < 0.01
 	check(sectors.is_empty() and rim_ok, "[%s] console 14: no source, no fill; eight rim arcs at .12 on the circle of 90 units" % tag)
-	check(_words(f).is_empty() and _marks(f, side).is_empty() and _hollow_marks(f, side).is_empty(), "[%s] no word, no mark on the empty radar" % tag)
+	check(_words(f) == ["1 m", "3 m", "10 m"] and _marks(f, side).is_empty() and _hollow_marks(f, side).is_empty(), "[%s] no word but the rings' metres, no mark on the empty radar (%s)" % [tag, str(_words(f))])
 	var centre: Array = _items(f, "poly").filter(func(it): return _near(_poly_centre(it), c, 0.01))
 	check(centre.size() == 1 and float(centre[0]["dash"]) > 0.0 and centre[0]["fill"].a == 0.0, "[%s] the centre is one dashed hexagon with nothing inside" % tag)
 	check(f.hits.size() == 1 and f.hit_at(c) == {"do": "me"} and f.hit_at(_at(side, 50.0, 0.0)).is_empty(), "[%s] console 14: one handle, the centre, and no touch target beside it" % tag)
@@ -296,7 +302,8 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	_audit(f2, tag)
 	var solid: bool = true
 	for it in _items(f2, "circle"):
-		solid = solid and float(it["dash"]) == 0.0
+		# (connect refactor) the unknown ring stays dashed: it is the place of the Hexys not measured
+		solid = solid and (float(it["dash"]) == 0.0 or absf(float(it["r"]) - UNK * f.size.x / 200.0) < 0.01)
 	check(solid and f2.hit_at(c) == {"do": "me"}, "[%s] granted: the circles are solid and the centre is no longer the permission handle" % tag)
 
 
@@ -304,9 +311,10 @@ func _permission(side: float, u: float, tag: String, _uu: float, c: Vector2) -> 
 	var m = _model({"peers": []})
 	var f = _face(m, side, u, tag)
 	var circles: Array = _items(f, "circle")
-	var solid: bool = circles.size() == 3
+	var solid: bool = circles.size() == 4
 	for it in circles:
-		solid = solid and float(it["dash"]) == 0.0
+		# (connect refactor) the unknown ring stays dashed: it is the place of the Hexys not measured
+		solid = solid and (float(it["dash"]) == 0.0 or absf(float(it["r"]) - UNK * f.size.x / 200.0) < 0.01)
 	var centre: Array = _items(f, "poly").filter(func(it): return _near(_poly_centre(it), c, 0.01))
 	check(solid and centre.is_empty() and f.hit_at(c) == {"do": "me"},
 		"[%s] the mesh on and nobody near: solid circles, the centre is the creature's (cl1: no hexagon drawn), a touch on it is the mesh's own" % tag)
@@ -321,7 +329,7 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	var m = _model(_level_fixture(side), rec)
 	var f = _face(m, side, u, tag)
 	var marks: Array = _marks(f, side)
-	check(marks.size() == 1 and _near(marks[0]["c"], _at(side, 50.4, 0.0), 0.01), "[%s] (ds1) one direct Hexy at its wedge 0 on ROOM (1 hop): 50.4 units straight up (cl2: the original room ring)" % tag)
+	check(marks.size() == 1 and _near(marks[0]["c"], _at(side, UNK, 0.0), 0.01), "[%s] one direct Hexy with no distance yet: on the unknown ring at its slot, straight up" % tag)
 	var sectors: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SECTOR) and it["fill"].a > 0.0)
 	var levels: Array = [0.15, 0.35, 0.65, 0.9, 0.6, 0.4, 0.2, 0.1]
 	var fill_ok: bool = sectors.size() == 8
@@ -339,30 +347,30 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	check(fill_ok, "[%s] console 4: each wedge is filled from the centre to 78 x its level units, over its 45 degrees" % tag)
 	check(is_equal_approx(sectors[0]["fill"].a, 0.12), "[%s] the fill is the drawing's .12" % tag)
 	# A touch on the mark opens its shell.
-	check(f.hit_at(_at(side, 50.4, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
-	_press(m, f, _at(side, 50.4, 0.0), 100, u, tag)
-	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 3, "[%s] a touch on the mark takes it as the other one: three handles (chat, match and the centre)" % tag)
+	check(f.hit_at(_at(side, UNK, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
+	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
+	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 4, "[%s] a touch on the mark takes it as the other one: four handles (chat, match, leave and the centre)" % tag)
 	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
-	var cells_ok: bool = acts.size() == 2
-	for i in range(mini(2, acts.size())):
+	var cells_ok: bool = acts.size() == 3
+	for i in range(mini(3, acts.size())):
 		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u
 		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
-	check(cells_ok, "[%s] the two acts sit in the honeycomb about the centre, chat at 120 degrees and clockwise (pitch 64.1 CSS px)" % tag)
-	check(f.hit_at(c) == {"do": "peer_close"} and _words(f) == ["chat"], "[%s] the centre closes; match is a mark without a word" % tag)
+	check(cells_ok, "[%s] the three acts sit in the honeycomb about the centre: chat at 120, match at 240, leave at 0 degrees (pitch 64.1 CSS px)" % tag)
+	check(f.hit_at(c) == {"do": "peer_close"} and _words(f).is_empty(), "[%s] the centre closes; the three acts are icons without words (%s)" % [tag, str(_words(f))])
 	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
 	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
 		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)
 	var solid: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], FaceScript.SOLID) and it["fill"].a > 0.99)
 	var dim: Array = _items(f, "poly").filter(func(it): return _same_rgb(it["fill"], Kit.HEX_SOLID) and it["fill"].a < 0.5 and it["fill"].a > 0.1)
-	check(solid.size() == 2 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
-		"[%s] chat (and the centre) solid, match dim: only what the app can do now is lit" % tag)
-	check(f.hit_at(_at(side, 50.4, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
+	check(solid.size() == 3 and dim.size() == 1 and _near(_poly_centre(solid[0]), (acts[0]["rect"] as Rect2).get_center(), 0.05),
+		"[%s] chat, leave (and the centre) solid, match dim: only what the app can do now is lit" % tag)
+	check(f.hit_at(_at(side, UNK, 0.0)).get("do") != "peer", "[%s] while a shell is open the marks beneath cannot be touched" % tag)
 	# The match cell stays a real handle even before birth is known.
 	var match_at: Vector2 = (acts[1]["rect"] as Rect2).get_center()
 	_press(m, f, match_at, 200, u, tag)
 	check(rec.calls == [["match_tap", {"peer": "A"}]], "[%s] match calls the match action" % tag)
 	_press(m, f, c, 500, u, tag)
-	check(m.face_view(5)["selected"] == "" and f.hits.size() == 2 and _words(f).is_empty() and f.hit_at(_at(side, 50.4, 0.0)).get("do") == "peer",
+	check(m.face_view(5)["selected"] == "" and f.hits.size() == 2 and f.hit_at(_at(side, UNK, 0.0)).get("do") == "peer",
 		"[%s] the centre closes the shell: the radar and its marks are back" % tag)
 
 
@@ -372,18 +380,18 @@ func _three_linked(side: float, u: float, tag: String, uu: float, c: Vector2) ->
 	var m = _model(extra)
 	var f = _face(m, side, u, tag)
 	var marks: Array = _marks(f, side)
-	var want: Array = [_at(side, 50.4, 0.0), _at(side, 50.4, 135.0), _at(side, 50.4, 270.0)]
+	var want: Array = [_at(side, UNK, 0.0), _at(side, UNK, 135.0), _at(side, UNK, 270.0)]
 	var ok: bool = marks.size() == 3
 	for i in range(mini(3, marks.size())):
 		ok = ok and _near(marks[i]["c"], want[i], 0.01)
-	check(ok and _near(want[1], c + Vector2(35.643, 35.643) * uu, 0.1) and _near(want[2], c + Vector2(-50.4, 0.0) * uu, 0.01),
-		"[%s] (ds1) three Hexys at 1 hop on wedges 0, 3, 6 sit on ROOM at (0,-50.4), (35.6, 35.6), (-50.4, 0) units (cl2: the original room ring)" % tag)
+	check(ok and _near(want[2], c + Vector2(-UNK, 0.0) * uu, 0.01),
+		"[%s] three Hexys with no distance on wedges 0, 3, 6 sit on the unknown ring at their slots" % tag)
 	var gap: float = INF
 	for i in range(3):
 		for j in range(i + 1, 3):
 			gap = minf(gap, (marks[i]["c"] as Vector2).distance_to(marks[j]["c"]))
 	check(gap / uu > 6.0, "[%s] console 13: no two marks closer than 6 units (%.1f)" % [tag, gap / uu])
-	check(50.4 - 26.0 - 3.0 > 8.0 and 54.0 * uu > 23.0 * u, "[%s] console 13: hop 1 (ROOM) clears the centre hexagon (57 - 26 - 3 > 8 units; its mark's edge beyond the hexagon's half height)" % tag)
+	check(UNK - 26.0 - 3.0 > 8.0, "[%s] the unknown ring clears the centre hexagon" % tag)
 	var edges: Array = _items(f, "line").filter(func(it): return _same_rgb(it["color"], FaceScript.STROKE))
 	var joined: int = 0
 	for it in edges:
@@ -414,7 +422,7 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	var f = _face(m, side, u, tag)
 	var marks: Array = _marks(f, side)
 	check(marks.size() == 3, "[%s] console 3: expired adverts and a peer at 4 hops are not drawn (%d marks)" % [tag, marks.size()])
-	check(_near(marks[1]["c"], _at(side, 73.8, 90.0), 0.01) and absf(marks[1]["c"].distance_to(c) - 73.8 * uu) < 0.01, "[%s] (ds1) a Hexy 2 hops away at wedge 2 sits on FAR, the original far ring, 73.8 units" % tag)
+	check(_near(marks[1]["c"], _at(side, UNK, 90.0), 0.01), "[%s] a relayed Hexy (2 hops) with no distance: on the unknown ring at its wedge; hops only make it soft" % tag)
 	check(absf(marks[0]["color"].a - 1.0) < 1e-6 and absf(marks[2]["color"].a - 0.55) < 1e-6,
 		"[%s] fresh advert is full light, six seconds old is .55, expired is absent" % tag)
 	# The relayed one is soft: halos about its mark, an arc over its wedge, a line to the Hexy it is heard through.
@@ -427,7 +435,7 @@ func _relayed_and_bands(side: float, u: float, tag: String, uu: float, c: Vector
 	if arc_ok:
 		var pts: PackedVector2Array = arcs[0]["pts"]
 		for p in pts:
-			arc_ok = arc_ok and absf(p.distance_to(c) - 73.8 * uu) < 0.01
+			arc_ok = arc_ok and absf(p.distance_to(c) - UNK * uu) < 0.01
 		var span: float = rad_to_deg(atan2(pts[pts.size() - 1].x - c.x, -(pts[pts.size() - 1].y - c.y)) - atan2(pts[0].x - c.x, -(pts[0].y - c.y)))
 		arc_ok = arc_ok and absf(absf(span) - 45.0) < 0.5 and absf(arcs[0]["color"].a - 0.35) < 1e-6
 	check(arc_ok, "[%s] an arc of 45 degrees over its wedge on its own circle" % tag)
@@ -441,20 +449,22 @@ func _hollow_and_fan(side: float, u: float, tag: String, uu: float, c: Vector2) 
 	var hollow: Array = _hollow_marks(f, side)
 	var filled: Array = _marks(f, side)
 	check(hollow.size() == 2 and filled.size() == 1, "[%s] a Hexy that sent no wedge is a hollow mark (2 hollow, 1 filled)" % tag)
-	check(_near(hollow[0]["c"], _at(side, 50.4, 22.5), 0.01) and _near(hollow[1]["c"], _at(side, 50.4, 202.5), 0.01),
-		"[%s] hollow marks sit on their hop circle, spread from 22.5 degrees, claiming no wedge" % tag)
+	check(_near(hollow[0]["c"], _at(side, UNK, 22.5), 0.01) and _near(hollow[1]["c"], _at(side, UNK, 202.5), 0.01),
+		"[%s] hollow marks sit on the unknown ring, spread from 22.5 degrees, claiming no wedge" % tag)
 	check(f.hit_at(hollow[0]["c"]).get("id") == "A", "[%s] and are touched like the others" % tag)
 	# Four on one wedge and hop fan along the circle, never stacked.
 	var m2 = _model({"peers": [_peer("a", 0, 1), _peer("b", 0, 1), _peer("c", 0, 1), _peer("d", 0, 1)]})
 	var f2 = _face(m2, side, u, tag)
 	var marks: Array = _marks(f2, side)
-	var want: Array = [Vector2(-13.042, -48.685), Vector2(-4.395, -50.205), Vector2(4.395, -50.205), Vector2(13.042, -48.685)]
+	var want: Array = []
+	for deg: float in [-15.0, -5.0, 5.0, 15.0]:
+		want.append(Vector2(sin(deg_to_rad(deg)), -cos(deg_to_rad(deg))) * UNK)
 	var ok: bool = marks.size() == 4
 	var ids: Array = []
 	for i in range(mini(4, marks.size())):
-		ok = ok and _near(marks[i]["c"], c + want[i] * uu, 0.15) and absf((marks[i]["c"] as Vector2).distance_to(c) - 50.4 * uu) < 0.01
+		ok = ok and _near(marks[i]["c"], c + want[i] * uu, 0.3) and absf((marks[i]["c"] as Vector2).distance_to(c) - UNK * uu) < 0.01
 		ids.append(String(f2.hit_at(marks[i]["c"]).get("id")))
-	check(ok, "[%s] (ds1) four Hexys on wedge 0, hop 1 fan on the original room ring (50.4 units)" % tag)
+	check(ok, "[%s] four Hexys on wedge 0 fan along the unknown ring" % tag)
 	check(ids == ["a", "b", "c", "d"], "[%s] each of the fanned marks is touched for itself" % tag)
 
 
@@ -523,6 +533,6 @@ func _together(side: float, u: float, tag: String, _uu: float, _c: Vector2) -> v
 	var m = _model({"peers": [_peer("A", 0, 1)],
 		"together": {"phase": "running", "kind": "rhythm", "by": "me", "roster": ["me", "A"]}})
 	var f = _face(m, side, u, tag)
-	_press(m, f, _at(side, 50.4, 0.0), 100, u, tag)
+	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
 	var acts: Array = f.hits.filter(func(h): return h.action.get("do") == "peer_act")
-	check(acts.map(func(h): return h.action.act) == ["chat", "match"], "[%s] session leaves only chat and match" % tag)
+	check(acts.map(func(h): return h.action.act) == ["chat", "match", "leave"], "[%s] session leaves only chat, match and leave" % tag)

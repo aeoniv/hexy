@@ -59,26 +59,69 @@ const G: float = 9.81
 
 
 ## (mc1) The tick's lean bearing (degrees) or null: the Hexy asked about or chatted with.
+## (connect refactor, owner 2026-11-09) else the closest Hexy near with a measured distance and a
+## compass: toward where its phone points against mine (near_lean); nobody near: null.
 static func lean_bearing(tick: Dictionary) -> Variant:
 	var tc: Variant = tick.get("together_chat")
 	if not tc is Dictionary:
-		return null
+		var near: Dictionary = near_lean(tick)
+		return near.get("bearing") if not near.is_empty() else null
 	var b: Variant = (tc as Dictionary).get("bearing")
 	if not (b is float or b is int) or not is_finite(float(b)):
 		return null
 	if (tc as Dictionary).get("since_ms") == null and (tc as Dictionary).get("asking") != true:
-		return null
+		var near2: Dictionary = near_lean(tick)
+		return near2.get("bearing") if not near2.is_empty() else null
 	return float(b)
+
+
+## The closest Hexy near with a chirp distance (together.ranges) and a compass on both phones:
+## {id, bearing (its compass minus mine, degrees), m, scale (1 at 0.5 m or closer, 0.2 at 10 m)}.
+static var _lean_said: String = ""
+static func near_lean(tick: Dictionary) -> Dictionary:
+	var tg: Variant = tick.get("together")
+	var ranges: Variant = (tg as Dictionary).get("ranges") if tg is Dictionary else null
+	var mine: Variant = (tick.get("radar_facing", {}) as Dictionary).get("deg") if tick.get("radar_facing") is Dictionary else null
+	if not (ranges is Dictionary) or not (mine is float or mine is int) or not (tick.get("peers") is Array):
+		return {}
+	var best: Dictionary = {}
+	for p: Variant in tick.get("peers"):
+		if not (p is Dictionary) or (p as Dictionary).get("direct") != true:
+			continue
+		var id: String = String((p as Dictionary).get("id", ""))
+		var r: Variant = (ranges as Dictionary).get(id)
+		var f: Variant = (p as Dictionary).get("facing")
+		var deg: Variant = (f as Dictionary).get("deg") if f is Dictionary else null
+		if not (r is Dictionary) or not (deg is float or deg is int):
+			continue
+		var m: float = float((r as Dictionary).get("m", INF))
+		if best.is_empty() or m < float(best["m"]):
+			best = {"id": id, "bearing": fposmod(float(deg) - float(mine), 360.0), "m": m,
+				"scale": clampf(0.5 / maxf(0.5, m), 0.2, 1.0)}
+	if not best.is_empty():
+		var said: String = "%d %s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)]
+		if said != _lean_said:
+			_lean_said = said
+			print("hexy drawn: creature_lean %d to=%s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)])
+	return best
 
 
 ## (mc1) The tilt and the bearing lean added, bounded: the gravity the body
 ## reads. Null only when neither is held. Across x (right) and z (toward the top).
-static func leaned(grav: Variant, bearing: Variant) -> Variant:
+static func _lean_scale(tick: Dictionary) -> float:
+	var tc: Variant = tick.get("together_chat")
+	if tc is Dictionary and ((tc as Dictionary).get("since_ms") != null or (tc as Dictionary).get("asking") == true):
+		return 1.0
+	var near: Dictionary = near_lean(tick)
+	return float(near.get("scale", 1.0))
+
+
+static func leaned(grav: Variant, bearing: Variant, scale: float = 1.0) -> Variant:
 	if bearing == null:
 		return grav if grav is Vector3 else null
 	var g: Vector3 = grav if grav is Vector3 else Vector3.ZERO
 	var r: float = deg_to_rad(float(bearing))
-	var flat: Vector2 = Vector2(g.x, g.z) + Vector2(sin(r), -cos(r)) * BEARING_LEAN * G
+	var flat: Vector2 = Vector2(g.x, g.z) + Vector2(sin(r), -cos(r)) * BEARING_LEAN * G * scale
 	flat = flat.limit_length(G)
 	return Vector3(flat.x, g.y, flat.y)
 
@@ -116,6 +159,10 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 	var k: Variant = tick.get("k")
 	var moving: int = int(k) - 1 if (k is int or k is float) and int(k) >= 1 and int(k) <= 6 else -1
 	var heading: Variant = tick.get("heading")
+	# (connect refactor) a Hexy near: the creature turns toward its blip; nobody near: its brain
+	var near: Dictionary = near_lean(tick)
+	if not near.is_empty():
+		heading = float(near["bearing"])
 	var grav: Variant = tick.get("gravity")
 	var steps: Dictionary = tick.get("steps", {}) if tick.get("steps") is Dictionary else {}
 	var cadence: Variant = steps.get("cadence")
@@ -133,7 +180,7 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 		"calm": calm,
 		"curl": curl,
 		"heading": deg_to_rad(float(heading)) if (heading is float or heading is int) else null,
-		"gravity": leaned(grav, lean_bearing(tick)),
+		"gravity": leaned(grav, lean_bearing(tick), _lean_scale(tick)),
 		"lean_bearing": lean_bearing(tick),
 		"dwell": dwell,
 		"thinking": bool(chat.get("answering", false)),

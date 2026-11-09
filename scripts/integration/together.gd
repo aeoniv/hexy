@@ -1046,6 +1046,9 @@ func _heard(peer: String, msg: Dictionary) -> void:
 		if songish:
 			_song_rx_log(peer, m, false, "no session" if session == null else "not a Hexy heard directly")
 		return
+	if m == MEET_KIND:
+		_meet_heard(peer, msg)
+		return
 	if m.begins_with("act_"):
 		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
 		if songish:
@@ -1080,6 +1083,7 @@ func _heard(peer: String, msg: Dictionary) -> void:
 
 
 func _linked(_peer: String) -> void:
+	_meet_linked(_peer)
 	_offered_to = []
 	if not _moment.is_empty():
 		_moment["offered_to"] = []
@@ -1454,7 +1458,7 @@ func tick(now_ms: int) -> Variant:
 		"song_state": song_state(), "song_step": song_step(), "song_progress": _song_progress(cur),
 		# (share refactor) the act's own instants on the room clock and the song's place in its track
 		"at": cur.get("at"), "end_at": cur.get("end_at"), "room_now": now,
-		"song_play": _song_play_frac(now), "song_sent": _song_sent_progress, "t0": cur.get("t"),
+		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "song_sent": _song_sent_progress, "t0": cur.get("t"),
 		"period_ms": (cur.get("args", {}) as Dictionary).get("period_ms") if cur.get("args") is Dictionary else null,
 		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
@@ -1798,6 +1802,7 @@ func _air_tick() -> void:
 				var gate: String = String(_air_door().why_unavailable())
 				if gate != "":
 					_air_fail(String(AIR_GATES.get(gate, gate)))
+	_meet_plan()
 	if _air.is_empty():
 		return
 	match String(_air["state"]):
@@ -1813,6 +1818,7 @@ func _air_tick() -> void:
 			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.round):
 				_air["state"] = "done"
 				_drift_point(String(_air.peer), float(reading.offset_ms))
+				_range_point(String(_air.peer), reading)
 				Proof.raw("chirp_sync peer=%s offset_ms=%.2f err_ms=%.2f heard=%d" % [Proof.peer8(String(_air.peer)),
 					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
 			elif local > int(_air["until_ms"]):
@@ -2113,6 +2119,66 @@ func _peer_here(peer: String) -> bool:
 	if bool(mesh.is_linked(peer)):
 		return true
 	return mesh.has_method("is_direct") and bool(mesh.is_direct(peer))
+
+
+# -- (connect refactor, owner 2026-11-09) DISTANCE FROM THE CHIRP ----------------------------
+## Each landed pair round (a song's, a rhythm's or the meeting's) gives the distance to that Hexy
+## (chirp_clock.gd range_m: two-way time of flight x 343 m/s). Kept per peer with its time:
+##   hexy proof: peer_range <id8> m=<x> err_m=<y>
+## THE MEETING'S ROUND: when a Hexy first links directly, the smaller id sends {m: meet_chirp, t}
+## (its room instant) and both phones plan the same pair round from that one fact (air_round.gd
+## plan, LEAD_MS after t): about a second of chirps, once per Hexy per session.
+var ranges: Dictionary = {}
+var _met_chirp: Dictionary = {}
+var _meet: Dictionary = {}
+const MEET_KIND: String = "meet_chirp"
+
+
+func _range_point(peer: String, reading: Dictionary) -> void:
+	var m: Variant = reading.get("range_m")
+	var e: Variant = reading.get("range_err_m")
+	if not (m is float or m is int) or not is_finite(float(m)):
+		return
+	ranges[peer] = {"m": float(m), "err_m": float(e) if (e is float or e is int) else null, "at_ms": int(Clock.now_ms())}
+	Proof.raw("peer_range %s m=%.2f err_m=%s" % [peer.left(8), float(m), ("%.2f" % float(e)) if (e is float or e is int) else "-"])
+
+
+## A Hexy linked directly for the first time this session: the smaller id asks for the round.
+func _meet_linked(peer: String) -> void:
+	if session == null or _met_chirp.has(peer) or String(session.my_id()) > peer:
+		return
+	var now: Variant = room_now()
+	if now == null:
+		return
+	var t: int = int(roundf(float(now)))
+	_met_chirp[peer] = true
+	_meet = {"peer": peer, "t": t}
+	_send({"send": [{"to": peer, "msg": {"m": MEET_KIND, "t": t}}]})
+
+
+func _meet_heard(peer: String, msg: Dictionary) -> void:
+	if not _whole_wire(msg.get("t")):
+		return
+	_met_chirp[peer] = true
+	_meet = {"peer": peer, "t": int(msg["t"])}
+
+
+## The meeting's round, when no act's round is planned or running.
+func _meet_plan() -> void:
+	if _meet.is_empty() or session == null or _air_waiting():
+		return
+	var peer: String = String(_meet["peer"])
+	var t: int = int(_meet["t"])
+	var me: String = session.my_id()
+	var pair: String = me + peer if me < peer else peer + me
+	var p: Dictionary = AirRoundScript.plan("meet" + pair.left(11), {me: t, peer: t}, me, peer)
+	_meet = {}
+	if p.is_empty() or String(p["round"]) == String(_air.get("round", "")):
+		return
+	_air = {"round": p["round"], "plan": p, "peer": peer, "state": "planned", "why": ""}
+	var gate: String = String(_air_door().why_unavailable())
+	if gate != "":
+		_air_fail(String(AIR_GATES.get(gate, gate)))
 
 
 func _air_fail(why: String) -> void:

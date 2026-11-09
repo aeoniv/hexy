@@ -325,6 +325,16 @@ const AIR_FRESH_MS := 900000
 ## Any |t2 - t1| larger than this is two clocks on different bases, not air.
 const AIR_MAX_OFFSET_MS := 86400000.0
 
+## (connect refactor) TWO-WAY ACOUSTIC RANGE from the same four stamps (BeepBeep): with each
+## phone's own train heard by its own microphone, the flight is
+##   d / c = ((t4 - t1) - (t3 - t2)) / 2
+## (my interval between my train and the peer's at my microphone, minus the peer's interval
+## between my train and its own at its microphone): both clock offsets cancel, and each
+## speaker's output lag enters both arrivals of its own train and cancels, so no saved lag is
+## subtracted. What remains is each phone's own speaker-to-microphone path (AIR_BODY_M each).
+const SPEED_OF_SOUND: float = 343.0
+const AIR_BODY_M: float = 0.15
+var _air_range_m: Array[float] = []
 var _air_ms: Array[float] = []
 var _air_at: int = -1
 var _air_motion_ms: float = 0.0
@@ -344,6 +354,7 @@ func air_round(my_self: Array, my_other: Array, peer_self: Array, peer_other: Ar
 			if not ((v is int or v is float) and is_finite(float(v))):
 				return false
 	var ests: Array[float] = []
+	var ranges: Array[float] = []
 	for i in AIR_SAMPLES:
 		var t1: float = float(my_self[i])
 		var t2: float = float(peer_other[i])
@@ -353,6 +364,7 @@ func air_round(my_self: Array, my_other: Array, peer_self: Array, peer_other: Ar
 		if absf(est) > AIR_MAX_OFFSET_MS:
 			return false
 		ests.append(est)
+		ranges.append(range_m(t1, t2, t3, t4))
 	var span: float = (float(my_self[AIR_SAMPLES - 1]) - float(my_self[0])) / 1000.0
 	if span <= 0.0:
 		return false
@@ -364,6 +376,7 @@ func air_round(my_self: Array, my_other: Array, peer_self: Array, peer_other: Ar
 	_air_motion_ms = (dm + dp) / 2.0 / span * sep / 2.0
 	_air_read_ms = maxf(0.0, read_ms)
 	_air_ms = ests
+	_air_range_m = ranges
 	_air_at = at_ms
 	return true
 
@@ -384,9 +397,24 @@ func air_reading(local_ms: int) -> Dictionary:
 	var age: int = local_ms - _air_at
 	var bound: float = 2.0 * AIR_STAMP_MS + AIR_BODY_MS + spread + _air_motion_ms + _air_read_ms \
 		+ AIR_DRIFT_PPM * float(age) / 1000000.0
-	return {"offset_ms": mid, "error_bound_ms": bound, "spread_ms": spread,
+	var rs: Array[float] = _air_range_m.duplicate()
+	rs.sort()
+	var range_mid: Variant = null
+	var range_err: Variant = null
+	if not rs.is_empty():
+		range_mid = maxf(0.0, rs[rs.size() / 2] if rs.size() % 2 == 1 else (rs[rs.size() / 2 - 1] + rs[rs.size() / 2]) / 2.0)
+		var rspread: float = 0.0
+		for v in rs:
+			rspread = maxf(rspread, absf(v - float(range_mid)))
+		range_err = SPEED_OF_SOUND * (2.0 * AIR_STAMP_MS + _air_motion_ms) / 2000.0 + rspread + AIR_BODY_M
+	return {"offset_ms": mid, "error_bound_ms": bound, "spread_ms": spread, "range_m": range_mid, "range_err_m": range_err,
 		"motion_ms": _air_motion_ms, "age_ms": age, "samples": _air_ms.size(),
 		"ready": true, "source": "air"}
+
+
+## The distance in metres from one sample's four stamps (microseconds), see SPEED_OF_SOUND.
+static func range_m(t1: float, t2: float, t3: float, t4: float) -> float:
+	return SPEED_OF_SOUND * ((t4 - t1) - (t3 - t2)) / 2.0 / 1000000.0
 
 
 static func _mean(xs: Array) -> float:
