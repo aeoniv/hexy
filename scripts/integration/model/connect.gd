@@ -49,7 +49,7 @@ const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
 const FAN_MAX: float = 16.0
 const FAN_SPAN: float = 40.0
 ## The two acts of the drawing, in the order of the honeycomb cells around the centre.
-const ACTS: PackedStringArray = [Spine.DOOR_CHAT, Spine.DOOR_MATCH]
+const ACTS: PackedStringArray = [Spine.DOOR_CHAT, Spine.DOOR_MATCH, "leave"]
 const META: String = "face_l3_05"
 ## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
 ## the starter's stop on the next one.
@@ -305,6 +305,46 @@ static func peer_row(m: Object, id: String) -> Dictionary:
 
 ## The two acts a touched Hexy offers: {act, lit, reason}.
 ## Connect owns only chat and match; the link is automatic.
+## (connect refactor) THE METRIC RADAR. Rings at 1 m, 3 m and 10 m (the only numbers drawn),
+## the radius a log of the distance (METRIC_FIELD of the disc's radius at 10 m); a Hexy with no
+## chirp distance yet sits on the dashed ring UNKNOWN_FRAC. Its angle is where its phone points
+## against mine (its compass minus mine); with no compass on either phone it keeps its slot angle
+## and its nose is hollow. {rings: [{m, frac}], unknown_frac, marks: {id: {frac, angle,
+## distance_m, err_m, known, nose}}}.
+const METRIC_RINGS_M: Array[float] = [1.0, 3.0, 10.0]
+const METRIC_MAX_M: float = 10.0
+const METRIC_FIELD: float = 0.70
+const UNKNOWN_FRAC: float = 0.80
+
+
+static func metric_frac(d: float) -> float:
+	return minf(UNKNOWN_FRAC - 0.04, log(1.0 + maxf(0.0, d)) / log(1.0 + METRIC_MAX_M) * METRIC_FIELD)
+
+
+static func compass_angle(peer_deg: Variant, my_deg: Variant) -> Variant:
+	if not (peer_deg is float or peer_deg is int) or not (my_deg is float or my_deg is int):
+		return null
+	return fposmod(float(peer_deg) - float(my_deg), 360.0)
+
+
+static func metric(shown: Array, ranges: Dictionary, my_deg: Variant) -> Dictionary:
+	var rings: Array = []
+	for r: float in METRIC_RINGS_M:
+		rings.append({"m": r, "frac": metric_frac(r)})
+	var marks_out: Dictionary = {}
+	for mk: Dictionary in shown:
+		var id: String = String(mk["id"])
+		var r: Variant = ranges.get(id)
+		var known: bool = r is Dictionary and ((r as Dictionary).get("m") is float or (r as Dictionary).get("m") is int)
+		var f: Variant = mk.get("facing")
+		var ang: Variant = compass_angle((f as Dictionary).get("deg") if f is Dictionary else null, my_deg)
+		marks_out[id] = {"frac": metric_frac(float((r as Dictionary)["m"])) if known else UNKNOWN_FRAC,
+			"angle": float(ang) if ang != null else float(mk.get("angle", 0.0)),
+			"distance_m": float((r as Dictionary)["m"]) if known else null,
+			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": ang != null}
+	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
+
+
 static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for act in ACTS:
@@ -313,6 +353,8 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 			why = "not linked directly"
 		elif p.get("linked") != true:
 			why = "not linked yet"
+		elif act == "leave":
+			why = ""
 		elif act == Spine.DOOR_MATCH and m.tick.get("birth") == null:
 			why = "Your birth is missing."
 		out.append({"act": act, "lit": why == "", "reason": why})
@@ -572,6 +614,12 @@ static func view(m: Object) -> Dictionary:
 	# (cl2) the original radar's geometry: its three rings (touch / room / far as fractions of
 	# its field) and each blip at its bearing when one exists, else on its ring by hops.
 	out["radar_geo"] = radar_geometry(shown)
+	# (connect refactor, owner 2026-11-09) the blips on a metric scale from the chirp distance,
+	# at the other phone's compass against mine; the needle is the brain's heading.
+	var rng: Variant = together(m).get("ranges")
+	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading)
+	var brain: Variant = m.tick.get("heading")
+	out["brain_deg"] = fposmod(float(brain), 360.0) if (brain is float or brain is int) and is_finite(float(brain)) else null
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
 	var figs: Dictionary = peer_figures(m)
@@ -770,6 +818,11 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				if String(c["act"]) == String(a.get("act", "")):
 					cell = c
 			if cell.is_empty():
+				return {}
+			if String(cell["act"]) == "leave":
+				# (connect refactor) leave: the chat together ends on both phones, the card closes
+				m.act(Spine.ACT_CHAT_LEAVE, {"peer": sel})
+				_close(m, now_ms)
 				return {}
 			if String(cell["act"]) == Spine.DOOR_MATCH:
 				var reply: Dictionary = m.act(Spine.ACT_MATCH_TAP, {"peer": sel})

@@ -115,7 +115,8 @@ func _test_absent() -> void:
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("face")
 	var words: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text")
-	check(words.is_empty(), "absent 05 draws no word and no sentence (%d text items)" % words.size())
+	# (connect refactor) the metric rings' metres are the only numbers; no word, no sentence
+	check(words.map(func(it): return String(it.text)) == ["1 m", "3 m", "10 m"], "absent 05 draws no word and no sentence but the rings' metres (%d text items)" % words.size())
 	var v: Dictionary = m.face_view(5)
 	check(v["dashed"] and (v["marks"] as Array).is_empty() and v["sectors"] == null and v["bump"] == null and v["shell"] == null and v["room"] == null,
 		"absent 05: the hop circles dashed, no mark, no fill, no bump, no shell, no room")
@@ -298,13 +299,13 @@ func _test_shell_reasons() -> void:
 	check(m.face_view(5)["shell"] == null, "no shell before a blip tap")
 	m.face_tap({"do": "peer", "id": "p1"}, 10)
 	var a: Dictionary = _acts(m, "p1")
-	check(Array(a.keys()) == ["chat", "match"], "Connect card has only chat and match")
+	check(Array(a.keys()) == ["chat", "match", "leave"], "Connect card has only chat, match and leave")
 	check(a.chat.lit and not a.match.lit and a.match.reason == "Your birth is missing.", "chat is ready; match names the missing local birth")
 	m.update(_tick(_fixture({"birth": {"figure": 0}, "match": {"p1": {"mine": true, "theirs": false, "result": null}}})), 20)
 	check(_acts(m, "p1").match.lit and m.face_view(5).shell.match.mine, "birth lights match; own wish is shown")
 	m.face_tap({"do": "peer", "id": "p2"}, 30)
 	var r: Dictionary = _acts(m, "p2")
-	check(r.size() == 2 and r.values().all(func(c): return not c.lit and c.reason == "not linked directly"), "relayed peer has two dim cells")
+	check(r.size() == 3 and r.values().all(func(c): return not c.lit and c.reason == "not linked directly"), "relayed peer has three dim cells")
 	m.update(_tick(_fixture({"peers": [_peer("p1", 0, 1)]})), 40)
 	check(m.face_view(5).shell == null, "departed peer closes the card")
 
@@ -367,7 +368,7 @@ func _test_together() -> void:
 	var tg: Dictionary = {"phase": "idle", "kind": null, "by": null, "count": null, "go": false, "roster": [], "offer": null, "results": {}, "why": null}
 	var m = _model(_fixture({"together": tg, "together_seams": seams, "room_time": {"ready": false, "instant_ms": null}, "nodes": [{"id": "me", "me": true}]}), rec)
 	m.face_tap({"do": "peer", "id": "p1"}, 10)
-	check(Array(_acts(m, "").keys()) == ["chat", "match"], "a shared session adds no Connect cells")
+	check(Array(_acts(m, "").keys()) == ["chat", "match", "leave"], "a shared session adds no Connect cells")
 	# (build 724) the clock never dims a door: a linked peer lights rhythm and shot, best effort
 	var ready_seams: Dictionary = {"song": {"ready": true}, "shot": {"ready": true}}
 	for rt: Dictionary in [{"ready": false, "instant_ms": null}, {"ready": true, "instant_ms": 5, "error_bound_ms": 9000}]:

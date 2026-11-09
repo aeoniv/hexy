@@ -49,6 +49,25 @@ const HIT_UNITS: float = Radar.HIT_UNITS
 var _drawn_heading: Variant = null
 var _drawn_blips: Dictionary = {}
 var _needle: Variant = null
+var _blip_said: Dictionary = {}
+var _icons_said: Dictionary = {}
+
+
+static func _metres(d: float) -> String:
+	return ("%.1f" % d) if d < 10.0 else str(int(roundf(d)))
+
+
+## (connect refactor) The metric rings: 1 m, 3 m, 10 m (the only numbers), and the dashed ring
+## of the Hexys with no distance yet.
+func _metric_rings(mt: Dictionary, dashed: bool, labelled: bool = true) -> void:
+	var r0: float = side() / 2.0
+	var hc: Dictionary = _hair(STROKE, 0.6, 0.35)
+	for ring: Dictionary in mt.get("rings", []):
+		var r: float = r0 * float(ring["frac"])
+		circle(_ctr(), r, hc["color"], false, hc["width"], px(3.0) if dashed else 0.0, px(3.0) if dashed else 0.0)
+		if labelled:
+			label(_ctr() + Vector2(px(3.0), -r - px(1.0)), "%d m" % int(ring["m"]), Style.type_px(Style.TINY, u), Color(STROKE, 0.7), false)
+	circle(_ctr(), r0 * float(mt.get("unknown_frac", 0.92)), Color(STROKE, 0.3), false, hc["width"], px(2.0), px(4.0))
 
 
 ## (cut1 fix, build 505) The radar is the resting face: a drag on it is always the
@@ -144,7 +163,10 @@ func build(v: Dictionary) -> void:
 	var dashed: bool = bool(v.get("dashed", false))
 	# (cl2) the rings are the original radar's (scripts/integration/radar/fly_calcium_radar_original.gd:
 	# touch / room / far at 0.30 / 0.56 / 0.82 of its field), handed in by the model.
-	_orig_rings(v, dashed)
+	if v.get("metric") is Dictionary:
+		_metric_rings(v["metric"], dashed, not (shell is Dictionary))
+	else:
+		_orig_rings(v, dashed)
 	# The rim: eight arcs, one per wedge; the heading's bump lights them.
 	var bump: Variant = v.get("bump")
 	for k in range(8):
@@ -160,9 +182,18 @@ func build(v: Dictionary) -> void:
 		_shell(v, shell)
 		return
 	var facing: Dictionary = v.get("facing", {})
-	if facing.get("deg") is float or facing.get("deg") is int:
-		_needle = float(facing.deg)
+	# (connect refactor) the needle is Hexy's brain heading, labelled "brain" on the rim; my
+	# compass is a separate short tick
+	var brain: Variant = v.get("brain_deg")
+	if brain is float or brain is int:
+		_needle = float(brain)
 		Radar.needle(self, float(_needle))
+		var ba: float = deg_to_rad(float(brain) - 90.0)
+		label(c + Vector2(cos(ba), sin(ba)) * (RIM_UNITS - 9.0) * uu, "brain", Style.type_px(Style.TINY, u), Color(STROKE, 0.8), true)
+	if facing.get("deg") is float or facing.get("deg") is int:
+		var ca: float = deg_to_rad(float(facing.deg) - 90.0)
+		var cd: Vector2 = Vector2(cos(ca), sin(ca))
+		line(c + cd * (RIM_UNITS - 6.0) * uu, c + cd * (RIM_UNITS + 2.0) * uu, Kit.GOLD, px(Style.STRUT))
 	# The marks of the Hexys near, then what joins them.
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
@@ -223,7 +254,27 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		circle(p, (MARK_UNITS + 1.5) * uu, Color(MARK, 0.14 * light), true)
 		circle(p, (MARK_UNITS + 0.75) * uu, Color(MARK, 0.22 * light), true)
 	Radar.mark(self, p, light, bool(mk["hollow"]))
-	Radar.facing_tick(self, p, mk.get("facing"), light)
+	var met: Variant = null
+	if view.get("metric") is Dictionary:
+		met = ((view["metric"] as Dictionary).get("marks", {}) as Dictionary).get(String(mk["id"]))
+	if met is Dictionary:
+		# (connect refactor) a small nose toward where its phone points; hollow without a compass
+		var na: float = deg_to_rad(float(met["angle"]) - 90.0)
+		var nd: Vector2 = Vector2(cos(na), sin(na))
+		var tip: Vector2 = p + nd * (MARK_UNITS + 5.0) * uu
+		var side_v: Vector2 = Vector2(-nd.y, nd.x) * 2.2 * uu
+		var base: Vector2 = p + nd * (MARK_UNITS + 1.0) * uu
+		poly(PackedVector2Array([tip, base + side_v, base - side_v]), Color(MARK, light) if bool(met["nose"]) else Style.NONE, Color(MARK, light), px(1.0))
+		var dm: Variant = met.get("distance_m")
+		var dtext: String = _metres(float(dm)) if (dm is float or dm is int) else "unknown"
+		if dm is float or dm is int:
+			label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), dtext + " m", Style.type_px(Style.TINY, u), Color(MARK, light), false)
+		var said: String = "%s m=%s angle=%d" % [String(mk["id"]).left(8), dtext, int(roundf(float(met["angle"])))]
+		if String(_blip_said.get(String(mk["id"]), "")) != said:
+			_blip_said[String(mk["id"])] = said
+			print("hexy drawn: connect_blip " + said)
+	else:
+		Radar.facing_tick(self, p, mk.get("facing"), light)
 	if bool(mk.get("wish", false)):
 		_wish_hex(p + (_ctr() - p).normalized() * px(13.0), true)
 	# (sh1) its figure as the vector equilibrium glyph beside the mark (six lines outside Reflect)
@@ -288,13 +339,26 @@ func _room(at: Dictionary, who: Variant) -> void:
 func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	backdrop()
 	var acts: Array = shell.get("acts", [])
+	# (connect refactor) three icons drawn as geometry: chat (a speech bubble), compatibility
+	# (two overlapping circles and its score), leave (an arrow out of a door)
+	var cells: Array = [1, 3, 5]
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
-		var at: Vector2 = shell_cell(1 if i == 0 else 3)
-		var word: String = "" if String(cell["act"]) == ConnectSpine.DOOR_MATCH else String(cell["act"])
-		hex_handle(at, "solid" if bool(cell["lit"]) else "dim", word, {"do": "peer_act", "act": String(cell["act"])})
-		if String(cell["act"]) == ConnectSpine.DOOR_MATCH:
-			_match_marks(at, shell.get("match"))
+		var at: Vector2 = shell_cell(cells[i] if i < cells.size() else 1)
+		var lit: bool = bool(cell["lit"])
+		hex_handle(at, "solid" if lit else "dim", "", {"do": "peer_act", "act": String(cell["act"])})
+		var col: Color = MARK if lit else Color(MARK, 0.4)
+		match String(cell["act"]):
+			ConnectSpine.DOOR_CHAT:
+				_icon_chat(at, col)
+			ConnectSpine.DOOR_MATCH:
+				_icon_match(at, col, shell.get("match"))
+			"leave":
+				_icon_leave(at, col)
+		var isaid: String = "%s %s" % [String(cell["act"]), "lit" if lit else "dim"]
+		if String(_icons_said.get(String(cell["act"]), "")) != isaid:
+			_icons_said[String(cell["act"])] = isaid
+			print("hexy drawn: connect_icon " + isaid)
 	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	var pair: Variant = shell.get("pair")
 	if pair is Dictionary and (pair as Dictionary).get("me") is int and (pair as Dictionary).get("them") is int:
@@ -302,6 +366,30 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 		Ico.add_to(self, _ctr(), px(14.0), Ico.lines_of(int(pair["me"])), Ico.pair_colors(int(pair["me"]), int(pair["them"])))
 	else:
 		circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
+
+func _icon_chat(at: Vector2, col: Color) -> void:
+	var w: float = px(16.0)
+	var h: float = px(11.0)
+	var r := Rect2(at - Vector2(w / 2.0, h / 2.0 + px(2.0)), Vector2(w, h))
+	box(r, Style.NONE, col, px(1.4), px(3.0))
+	poly(PackedVector2Array([r.position + Vector2(px(4.0), h), r.position + Vector2(px(9.0), h), r.position + Vector2(px(3.0), h + px(5.0))]), col)
+
+
+## Two overlapping circles and the match's score: the share of the six figure lines the two
+## agree on (the match result's sun_figure_distance); no result, no number.
+func _icon_match(at: Vector2, col: Color, value: Variant) -> void:
+	circle(at + Vector2(-px(4.0), -px(3.0)), px(6.0), col, false, px(1.4))
+	circle(at + Vector2(px(4.0), -px(3.0)), px(6.0), col, false, px(1.4))
+	if value is Dictionary and (value as Dictionary).get("result") is Dictionary:
+		var d: int = clampi(int(((value as Dictionary)["result"] as Dictionary).get("sun_figure_distance", 6)), 0, 6)
+		label(at + Vector2(0.0, px(12.0)), "%d%%" % int(roundf(100.0 * float(6 - d) / 6.0)), Style.type_px(Style.TINY, u), col, true)
+
+
+func _icon_leave(at: Vector2, col: Color) -> void:
+	box(Rect2(at - Vector2(px(8.0), px(8.0)), Vector2(px(9.0), px(16.0))), Style.NONE, col, px(1.4))
+	line(at + Vector2(-px(2.0), 0.0), at + Vector2(px(9.0), 0.0), col, px(1.4))
+	poly(PackedVector2Array([at + Vector2(px(11.0), 0.0), at + Vector2(px(6.0), -px(4.0)), at + Vector2(px(6.0), px(4.0))]), col)
+
 
 ## Edges read the Sun figure distance; the two small kit hexagons read wishes.
 func _match_marks(at: Vector2, value: Variant) -> void:
@@ -373,6 +461,12 @@ func _orig_rings(v: Dictionary, dashed: bool) -> void:
 ## (cl2) Where a Hexy near sits: the original radar's place (its bearing when one exists,
 ## else its ring by hops at the fan angle), in this face's px.
 func blip_at(v: Dictionary, mk: Dictionary) -> Vector2:
+	if v.get("metric") is Dictionary:
+		var mt: Variant = ((v["metric"] as Dictionary).get("marks", {}) as Dictionary).get(String(mk["id"]))
+		if mt is Dictionary:
+			var mr: float = side() / 2.0 * float(mt["frac"])
+			var ma: float = deg_to_rad(float(mt["angle"]) - 90.0)
+			return _ctr() + Vector2(cos(ma), sin(ma)) * mr
 	var geo: Dictionary = v.get("radar_geo", {})
 	var g: Variant = (geo.get("marks", {}) as Dictionary).get(String(mk["id"]))
 	if not (g is Dictionary):
