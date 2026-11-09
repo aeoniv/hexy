@@ -256,7 +256,7 @@ func _initialize() -> void:
 	check(said.size() == 1 and String(said[0]).begins_with("hexy_liar · refused: it writes outside Sense and Act"), "refusal 4, a manifest from a Hexy near: one line (%s)" % str(said))
 
 	# -- the send check -------------------------------------------------------------------
-	var piece: Dictionary = AddonShareScript.wire(TrackPool.make_chunk(String(offer.hash), 0, liar.slice(0, 768)))
+	var piece: Dictionary = AddonShareScript.wire(PiecePool.make_chunk(String(offer.hash), 0, liar.slice(0, 768)))
 	check(a.share.refusal_of(piece, "phone_b") == "", "a piece to a linked Hexy passes the send check")
 	check(a.share.refusal_of(piece, "phone_z") != "", "a piece to a phone not linked is refused")
 	check(CleanScript.allowance("addon", ["phone_b"]).get("kind") == "addon" and CleanScript.refusal({"image": "x"}, "phone_b", CleanScript.allowance("addon", ["phone_b"])) != "",

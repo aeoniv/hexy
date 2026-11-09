@@ -282,7 +282,7 @@ func _controls() -> void:
 	check(not c.receive("b", {"s": 36020000, "e": {"a": [10000, 36010010]}}, 20000)
 		and c.offset("b", 20000).is_empty(), "an echo older than six seconds cannot resurrect an offset")
 	check(c.to_room(12000.0, 12000) == null, "room conversion absent before a ready room")
-	var noisy := ChirpClock.new()
+	var noisy := WireClock.new()
 	for i in range(40):
 		noisy.round_trip(i * 2000, i * 2000 + 20 + (40 if i % 2 else 0), i * 2000 + 90, i * 2000 + 100)
 	check(noisy.sample_count() == 32 and noisy.reading(78100).ready

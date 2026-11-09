@@ -86,7 +86,8 @@ func _initialize() -> void:
 	# the door with the Fold linked and not selected: the normal flow, with the Fold
 	# (share refactor) no Hexy touched: the first linked is chosen for the acts
 	check(String(a.model.face_view(6).get("selected_peer", "")) == String(b.mesh.id), "no Hexy touched: the linked one is chosen")
-	a.model.face_tap({"do": "activity_door", "act": "song"}, 100000)
+	# (port batch 2) Share's song cell opens the original lanes now; the retired port song is started as its door did
+	a.model.act("act_start", {"kind": "song", "args": {"peer": String(a.model.face_view(6).get("selected_peer", ""))}})
 	var cur: Dictionary = a.hold.session.current(100000)
 	check(String(cur.get("kind", "")) == "song", "the song starts at once with the linked Hexy")
 	check(a.hold.pending_song == "", "nothing waits: a Hexy is linked")

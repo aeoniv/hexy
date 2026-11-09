@@ -565,6 +565,8 @@ func replay_frame() -> void:
 func _process(_delta: float) -> void:
 	if boot_stage != "" and boot_stage != "done":
 		_boot_step()
+	_attach_live_deck()
+	_attach_net_shell()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -594,6 +596,38 @@ func _process(_delta: float) -> void:
 				(together_view as Dictionary)["song_state"] = after
 				if int(model.state) == 6:
 					screen.call("refresh", ring.clock_ms())
+
+
+## (port batch 1) R5 - the one generator of the live wire (ix64-hexy scripts/voice/live_deck.gd),
+## attached as its net_wiring.setup_live does, once the mesh has opened its live stream.
+const LIVE_DECK_PATH: String = "res://scripts/integration/live_deck.gd"
+var live_deck: Node = null
+func _attach_live_deck() -> void:
+	if live_deck != null or ring == null or ring.mesh == null or ring.mesh.get("live_stream") == null:
+		return
+	live_deck = (load(LIVE_DECK_PATH) as GDScript).new()
+	live_deck.name = "LiveDeck"
+	live_deck.now_ns = func(): return Clock.the().ticks_ns()
+	add_child(live_deck)
+	live_deck.attach(ring.mesh.live_stream)
+	live_deck.noted.connect(func(line: String): print("live: ", line))
+
+
+## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree
+## as main.gd's members do (their decks are Nodes that run on _process); a line one of them
+## speaks (main.gd _speak) is said on the screen.
+var net_shell: Node = null
+func _attach_net_shell() -> void:
+	if ring == null or ring.mesh == null or ring.mesh.get("net_shell") == null:
+		return
+	if net_shell == ring.mesh.net_shell:
+		return
+	net_shell = ring.mesh.net_shell
+	if not net_shell.is_inside_tree():
+		add_child(net_shell)
+	net_shell.spoke.connect(func(line: String):
+		if model != null:
+			model.say(line, ring.clock_ms()))
 
 
 ## (cu1) A payload the mesh kept off screen, handed over as it would have

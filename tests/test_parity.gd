@@ -33,6 +33,23 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/port/test_net_shell_wiring.gd",  # (port batch 2) own test of the port shell and the P2P cam road
+	"res://tests/port/test_cam_haul_smoke.gd",  # (port batch 2) ix64-hexy tests/cam_haul_smoke.gd, not the frozen source
+	"res://tests/port/test_chirp_smoke.gd",  # (port batch 2) ix64-hexy tests/chirp_smoke.gd, not the frozen source
+	"res://tests/port/test_chirp_sync_smoke.gd",  # (port batch 2) ix64-hexy tests/chirp_sync_smoke.gd, not the frozen source
+	"res://tests/port/test_find_smoke.gd",  # (port batch 2) ix64-hexy tests/find_smoke.gd, not the frozen source
+	"res://tests/port/test_hexcam_smoke.gd",  # (port batch 2) ix64-hexy tests/hexcam_smoke.gd, not the frozen source
+	"res://tests/port/test_room_anchor_smoke.gd",  # (port batch 2) ix64-hexy tests/room_anchor_smoke.gd, not the frozen source
+	"res://tests/port/test_room_file_smoke.gd",  # (port batch 2) ix64-hexy tests/room_file_smoke.gd, not the frozen source
+	"res://tests/port/test_session_reel_smoke.gd",  # (port batch 2) ix64-hexy tests/session_reel_smoke.gd, not the frozen source
+	"res://tests/port/test_track_pool_smoke.gd",  # (port batch 2) ix64-hexy tests/track_pool_smoke.gd, not the frozen source
+	"res://tests/port/test_vision_smoke.gd",  # (port batch 2) ix64-hexy tests/vision_smoke.gd, not the frozen source
+	"res://tests/port/test_window_smoke.gd",  # (port batch 2) ix64-hexy tests/window_smoke.gd, not the frozen source
+	"res://tests/port/test_radar_smoke.gd",  # (port batch 1) ix64-hexy tests/radar_smoke.gd, not the frozen source
+	"res://tests/port/test_ask_sheet_smoke.gd",  # (port batch 1) ix64-hexy tests/ask_sheet_smoke.gd, not the frozen source
+	"res://tests/port/test_live_stream_smoke.gd",  # (port batch 1) ix64-hexy tests/live_stream_smoke.gd, not the frozen source
+	"res://tests/port/test_ear_smoke.gd",  # (port batch 1) ix64-hexy tests/ear_smoke.gd, not the frozen source
+	"res://tests/port/test_clock_graph_smoke.gd",  # (port batch 1) ix64-hexy tests/chirp_sync_smoke.gd (ClockGraph sections), not the frozen source
 	"res://tests/integration/test_reflect_pair.gd",
 	"res://tests/integration/test_reflect_forecast.gd",
 	"res://tests/integration/test_radar_truth.gd",

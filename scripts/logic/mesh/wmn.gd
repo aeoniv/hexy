@@ -159,7 +159,7 @@ const CHIRP_MIN_GAP_MS := 1000
 const BIO_PERIOD_MS := 500
 
 var fabric: MeshFabric = null
-var clock := ChirpClock.new()
+var clock := WireClock.new()
 var ledger := Ledger.new()
 var room := Room.new()
 var presence := Presence.new()

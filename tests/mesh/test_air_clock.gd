@@ -13,7 +13,7 @@ extends SceneTree
 ##   HexyMsg                beacons with air stamps pass the wire check;
 ##                          malformed ones do not
 
-const Chirp := preload("res://scripts/logic/mesh/chirp_clock.gd")
+const Chirp := preload("res://scripts/logic/mesh/wire_clock.gd")
 const AirRound := preload("res://scripts/logic/mesh/air_round.gd")
 const ActSession := preload("res://scripts/logic/mesh/act_session.gd")
 const RoomClock := preload("res://scripts/logic/mesh/room_clock.gd")

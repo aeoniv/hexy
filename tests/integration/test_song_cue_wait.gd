@@ -12,7 +12,7 @@ extends SceneTree
 const Together = preload("res://scripts/integration/together.gd")
 const Pair = preload("res://tests/integration/test_song_pair.gd")
 const Keys = preload("res://tests/mesh/support/keys.gd")
-const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
+const TrackPoolScript = preload("res://scripts/logic/mesh/piece_pool.gd")
 
 var failed: bool = false
 

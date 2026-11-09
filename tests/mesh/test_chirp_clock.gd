@@ -7,7 +7,7 @@ extends SceneTree
 ## and `offset_at_ms` carries the offset along the slope. The device gate —
 ## two phones, real chirps — stays open; this is the arithmetic it will use.
 
-const ClockScript := preload("res://scripts/logic/mesh/chirp_clock.gd")
+const ClockScript := preload("res://scripts/logic/mesh/wire_clock.gd")
 
 var _failures := 0
 
@@ -34,7 +34,7 @@ func _check(ok: bool, what: String) -> void:
 
 
 ## `n` readings every `step_ms`, remote = local + base + ppm-slope + jitter.
-static func _feed(c: ChirpClock, n: int, step_ms: int, base_ms: int, ppm: float,
+static func _feed(c: WireClock, n: int, step_ms: int, base_ms: int, ppm: float,
 		jitter: Array = []) -> void:
 	for i in range(n):
 		var local := 1_000_000 + i * step_ms

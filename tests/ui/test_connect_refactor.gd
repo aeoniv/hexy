@@ -11,7 +11,7 @@ extends SceneTree
 ##   chips    no rhythm / song / shot start chips in Connect's chat
 ##   icons    a touched blip offers three handles: chat, match, leave (leave = chat_leave)
 
-const ChirpClock = preload("res://scripts/logic/mesh/chirp_clock.gd")
+const ChirpClock = preload("res://scripts/logic/mesh/wire_clock.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Drive = preload("res://scripts/creature/drive.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
@@ -71,7 +71,7 @@ func _round(d_m: float) -> Array:
 func _range() -> void:
 	var r: Array = _round(2.0)
 	check(absf(ChirpClock.range_m(r[0][0], r[3][0], r[2][0], r[1][0]) - 2.0) < 1e-6, "range_m: 2 m from the four stamps, offsets and lags cancelled")
-	var c = ChirpClock.new()
+	var c = WireClock.new()
 	check(c.air_round(r[0], r[1], r[2], r[3], 0.2, 1000), "the pair round is taken")
 	var rd: Dictionary = c.air_reading(1500)
 	check(absf(float(rd.get("range_m", -1.0)) - 2.0) < 1e-6 and float(rd.get("range_err_m", 0.0)) > 0.0,

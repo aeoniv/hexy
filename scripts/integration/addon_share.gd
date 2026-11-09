@@ -31,7 +31,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## THE CLOCK. The mesh's pumped(now_ms) (the ring's clock) is the share's time:
 ## re-asks, re-offers once per AGAIN_MS and on a new link. No other time is read.
 
-const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
+const TrackPoolScript = preload("res://scripts/logic/mesh/piece_pool.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 const AddonAgreeScript = preload("res://scripts/logic/mesh/addon_agree.gd")
 
@@ -50,7 +50,7 @@ const ID_CHARS: String = "abcdefghijklmnopqrstuvwxyz0123456789_"
 ## give() is TrackPool's offer with the source in the offer; an offer heard is
 ## kept, never asked for by itself; request() asks for one.
 class AddonPool:
-	extends "res://scripts/logic/mesh/track_pool.gd"
+	extends "res://scripts/logic/mesh/piece_pool.gd"
 
 	## hash -> {src, name, size, chunks, source}
 	var _offers: Dictionary = {}

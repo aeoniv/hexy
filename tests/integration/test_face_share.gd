@@ -185,9 +185,9 @@ func _test_absent() -> void:
 	var words: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
 	words.sort()
 	# (share refactor, owner 2026-11-09 "Start / Stop") each door names its act and its one button
-	var kinds: Array = ["pay", "rhythm", "song", "shot", "start", "start", "start", "start"]
+	var kinds: Array = ["pay", "rhythm", "song", "shot", "look", "live", "start", "start", "start", "start", "start", "start"]  # (port batch 2) + look, live
 	kinds.sort()
-	check(words == kinds, "absent 06 draws Share's four activity doors, each with its start, and nothing else (%s)" % str(words))
+	check(words == kinds, "absent 06 draws Share's six cells, each with its start, and nothing else (%s)" % str(words))
 	var v: Dictionary = m.face_view(6)
 	var st: Dictionary = _kind_states(m)
 	check(v["wallet"] == null and v["coins"] == null and (v["web"] as Array).is_empty() and (v["nodes"] as Array).is_empty() and (v["transfers"] as Array).is_empty()

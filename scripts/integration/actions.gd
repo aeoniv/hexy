@@ -3505,6 +3505,18 @@ func wire_tick(out: Dictionary, state: Dictionary, now_ms: int) -> void:
 			peer.linked = bool(peer.linked) and bool(peer.direct)
 			if int(peer.wedge) < 0:
 				peer.wedge = null
+	# (port batch 2) this phone's fix (the place door's last fix, given only while the
+	# location grant holds) goes to the mesh's geo lane, and the tick carries it for the
+	# radar; without a fix both stay empty: nothing is sent and nothing is invented.
+	var own_fix: Dictionary = {}
+	if place != null and place.last_fix is Dictionary and not (place.last_fix as Dictionary).is_empty():
+		var lf: Dictionary = place.last_fix
+		own_fix = {"lat": float(lf["lat"]), "lon": float(lf["lon"]), "acc": float(lf.get("acc", 0.0))}
+	if r.mesh.get("local_geo") != null:
+		r.mesh.local_geo = own_fix
+	out["geo"] = own_fix if not own_fix.is_empty() else null
+	# (port batch 2) the original lanes, read for Share (net_shell.view()).
+	out["net"] = r.mesh.net_shell.view() if on and r.mesh.get("net_shell") != null else null
 	out["room_time"] = r.mesh.room_time() if on else null
 	out["gathering"] = r.mesh.gathering() if on else null
 	out["seats"] = r.senses.seats()

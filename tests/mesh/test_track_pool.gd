@@ -1,5 +1,5 @@
 extends SceneTree
-const Pool := preload("res://scripts/logic/mesh/track_pool.gd")
+const Pool := preload("res://scripts/logic/mesh/piece_pool.gd")
 var checks := 0
 var failures := 0
 var phones: Dictionary = {}

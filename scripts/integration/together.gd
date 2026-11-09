@@ -107,7 +107,7 @@ const BeatScript = preload("res://scripts/logic/mesh/beat.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 const SafeWriteScript = preload("res://scripts/logic/journal/safe_write.gd")
 const IxVoiceAdapterScript = preload("res://scripts/logic/senses/adapters/ixvoice_adapter.gd")
-const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
+const TrackPoolScript = preload("res://scripts/logic/mesh/piece_pool.gd")
 const DeckScript = preload("res://scripts/logic/mesh/deck.gd")
 const SpeakerLagScript = preload("res://scripts/logic/mesh/speaker_lag.gd")
 const SongStoreScript = preload("res://scripts/logic/journal/song_store.gd")
@@ -288,7 +288,7 @@ var _last_moment: Dictionary = {}
 ## The song's pool taking the camera's clip files: offer and the hearing of an
 ## offer are TrackPool's own, with the clip's kind in place of a sound's.
 class ClipPool:
-	extends "res://scripts/logic/mesh/track_pool.gd"
+	extends "res://scripts/logic/mesh/piece_pool.gd"
 
 	func offer(name: String, bytes: PackedByteArray, joined: Array, now_ms: int) -> Dictionary:
 		if bytes.is_empty() or bytes.size() > MAX_TRACK_BYTES:

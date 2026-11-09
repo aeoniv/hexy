@@ -1,7 +1,7 @@
 extends RefCounted
 ## B11. One offset per direct neighbour, on the one Clock's local base.
 ## No radio, wall clock or timer here: Wmn supplies signed deliveries and ticks.
-const Chirp := preload("res://scripts/logic/mesh/chirp_clock.gd")
+const Chirp := preload("res://scripts/logic/mesh/wire_clock.gd")
 const Spine := preload("res://scripts/logic/floor/spine.gd")
 const PERIOD_MS := 2000
 const FRESH_MS := Chirp.ROUND_FRESH_MS
