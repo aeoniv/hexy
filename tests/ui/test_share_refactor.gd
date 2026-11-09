@@ -17,9 +17,24 @@ const Kit = preload("res://ui/kit.gd")
 var failed: bool = false
 
 
+## (port batch 2) the original lanes' shell, as Share reaches it (ring.mesh.net_shell).
+class FakeShell:
+	extends RefCounted
+	var pressed: Array = []
+
+	func press(handle: String) -> void:
+		pressed.append(handle)
+
+
+class FakeMesh:
+	extends RefCounted
+	var net_shell: FakeShell = FakeShell.new()
+
+
 class Rec:
 	extends RefCounted
 	var calls: Array = []
+	var mesh: FakeMesh = FakeMesh.new()
 
 	func act(id: String, args: Dictionary) -> Dictionary:
 		calls.append([id, args])
@@ -45,7 +60,12 @@ func _model(together: Variant, rec: Object) -> Object:
 	tk.merge({"peers": [_peer("b998aa"), _peer("65d8bb")], "records": [{"name": "wave"}], "events": [],
 		"wallet": {"balance": 3, "entries": [], "holds": {"skills": 1, "coins": 3, "history_hours": 0}}, "exchange": null,
 		"X": 5, "together": together,
-		"together_seams": {"song": {"ready": true}, "shot": {"ready": true}}}, true)
+		"together_seams": {"song": {"ready": true}, "shot": {"ready": true}},
+		# (port batch 2) the original lanes' readings (net_shell.view())
+		"net": {"song": {"current": "eight_steps_of_qi.mp3", "peer": "b998aa", "deck_busy": false, "offset_ms": 12.5},
+			"shot": {"state": "joined", "armed": false, "recording": false, "haul": {}},
+			"look": {"available": false, "looking": false, "consented": true, "note": ""},
+			"live": {"sending": false}, "takes": [{"path": "user://hexcam/t1.mp4", "name": "t1", "t": 1}]}}, true)
 	m.update(tk, 0)
 	m.state = 6
 	m.turn_steps = []
@@ -63,6 +83,9 @@ func _initialize() -> void:
 	for d: Dictionary in v.activity_doors:
 		doors[String(d.name)] = String(d.why)
 	check(doors.get("rhythm") == "" and doors.get("song") == "" and doors.get("shot") == "", "the doors light with the chosen Hexy %s" % str(doors))
+	# (port batch 2) the honeycomb's six cells: pay, rhythm, song, shot, look, live
+	check(doors.keys() == ["pay", "rhythm", "song", "shot", "look", "live"] and doors.get("look") == "" and doors.get("live") == "",
+		"six cells: pay, rhythm, song, shot, look, live %s" % str(doors.keys()))
 	# the face: named dots, chosen filled
 	var face = FaceScript.new()
 	face.size = Vector2(400, 400)
@@ -87,10 +110,25 @@ func _initialize() -> void:
 	# a tap chooses the other
 	m.face_tap({"do": "to", "id": "65d8bb", "name": "hexy-65d8bb", "linked": true}, 10)
 	check(String(m.face_view(6).selected_peer) == "65d8bb", "a tap on a dot chooses it")
-	# start: the song door starts with the chosen Hexy
+	# (port batch 2) the song cell opens the original bar's song controls; a handle presses the
+	# original seam (share / sync / beat / calibrate) through the shell, never the port's act
 	m.face_tap({"do": "activity_door", "act": "song"}, 20)
-	var started: Array = rec.calls.filter(func(c: Array) -> bool: return String(c[0]) == "act_start")
-	check(not started.is_empty() and String((started[-1][1] as Dictionary).args.peer) == "65d8bb", "start: the act starts with the chosen Hexy %s" % str(started))
+	var vs: Dictionary = m.face_view(6)
+	var hs: Array = (vs.net_handles as Array).map(func(h: Array) -> String: return String(h[0]))
+	check(String(vs.net_ring) == "song" and hs == ["song_share", "song_sync", "song_beat", "song_calibrate", "song_pause", "song_resume"],
+		"song: the cell opens share, sync, beat, calibrate, pause, resume %s" % str(hs))
+	check(rec.calls.filter(func(c: Array) -> bool: return String(c[0]) == "act_start").is_empty(), "song: the port's act_start is not called")
+	for h: String in ["song_share", "song_sync", "song_beat"]:
+		m.face_tap({"do": "net_press", "handle": h}, 21)
+	check(rec.mesh.net_shell.pressed == ["song_share", "song_sync", "song_beat"], "song: each handle presses its original seam %s" % str(rec.mesh.net_shell.pressed))
+	m.face_tap({"do": "activity_door", "act": "shot"}, 22)
+	var hs2: Array = (m.face_view(6).net_handles as Array).map(func(h: Array) -> String: return String(h[0]))
+	check(hs2 == ["shot_join", "shot_arm", "shot_cut", "gallery"], "shot: the cell opens join, arm, cut, gallery %s" % str(hs2))
+	m.face_tap({"do": "gallery"}, 23)
+	check(bool(m.face_view(6).gallery_open) and (m.face_view(6).gallery as Array).size() == 1, "shot: the gallery opens with the takes on this phone")
+	m.face_tap({"do": "activity_door", "act": "look"}, 24)
+	m.face_tap({"do": "activity_door", "act": "live"}, 25)
+	check(rec.mesh.net_shell.pressed.slice(-2) == ["look", "live"], "look and live: one tap each, to the original seam %s" % str(rec.mesh.net_shell.pressed))
 	# running rhythm: stop, and the bar reads beat N of M
 	var running: Dictionary = {"phase": "running", "kind": "rhythm", "by": "me", "count": null, "lines": [],
 		"at": 100000, "end_at": 140000, "room_now": 110500, "period_ms": 1000, "t0": 97000}
@@ -109,19 +147,21 @@ func _initialize() -> void:
 	var a3: Dictionary = {}
 	for a: Dictionary in _model(shot, Rec.new()).face_view(6).acts:
 		a3[String(a.name)] = a
-	check(String(a3.shot.words) == "shot in 2" and absf(float(a3.shot.frac) - 0.7) < 1e-6, "shot: the countdown from its stamp to its instant (%s)" % str(a3.shot))
+	# (port batch 2) the shot cell reads the original rig (cam_session.state), not the retired port shot
+	check(String(a3.shot.words) == "joined" and a3.shot.frac == null, "shot: the bar reads the rig's own state (%s)" % str(a3.shot))
 	var song: Dictionary = {"phase": "counting", "kind": "song", "by": "me", "count": 5, "lines": [], "song_step": "sending song 40%",
 		"song_sent": 0.4, "song_progress": 0.0, "song_play": null}
 	var a4: Dictionary = {}
 	for a: Dictionary in _model(song, Rec.new()).face_view(6).acts:
 		a4[String(a.name)] = a
-	check(String(a4.song.words) == "sending song 40%" and absf(float(a4.song.frac) - 0.4) < 1e-6, "song: the transfer (%s)" % str(a4.song))
+	# (port batch 2) the song cell reads the original chirp clock's offset to the aimed peer
+	check(String(a4.song.words) == "clock +12.5 ms" and a4.song.frac == null, "song: the bar reads the chirp clock (%s)" % str(a4.song))
 	song["song_play"] = 0.25
 	song["song_step"] = "playing"
 	song["phase"] = "running"
 	var a5: Dictionary = {}
 	for a: Dictionary in _model(song, Rec.new()).face_view(6).acts:
 		a5[String(a.name)] = a
-	check(String(a5.song.words) == "playing" and absf(float(a5.song.frac) - 0.25) < 1e-6 and bool(a5.song.running), "song: then the play position, and stop (%s)" % str(a5.song))
+	check(not bool(a5.song.running), "song: running only while the rave deck is busy (%s)" % str(a5.song))
 	face.free()
 	quit(1 if failed else 0)

@@ -52,6 +52,8 @@ var _dots_now: Array = []
 var _acts_drawn: Dictionary = {}
 var _shot_drawn: String = ""
 var _shot_textures: Dictionary = {}
+var _handles_drawn: String = ""
+var _gallery_drawn: String = ""
 
 
 ## Where kind `i` of six sits: on the ring `KIND_INSET` px inside the circle, clockwise from the top.
@@ -363,6 +365,60 @@ func _doors(v: Dictionary, modal: bool) -> void:
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6),
 				{"do": "share_stop" if running else "activity_door", "act": String(d["name"])})
+		if String(d["name"]) == String(v.get("net_ring", "")):
+			_handles(v, at, modal)
+	if bool(v.get("gallery_open", false)):
+		_gallery(v.get("gallery", []), modal)
+
+
+## (port batch 2) The handles a song or shot cell opens: the original bar's own controls for
+## that lane (share / sync / beat / calibrate / pause / resume; join / arm / cut / gallery),
+## small hexagons on an arc just outside the honeycomb, centred on the cell's own bearing.
+func _handles(v: Dictionary, cell_at: Vector2, modal: bool) -> void:
+	var c: Vector2 = _ctr()
+	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
+	var hs: Array = v.get("net_handles", []) if v.get("net_handles") is Array else []
+	var base: float = (cell_at - c).angle()
+	var rad: float = s * 3.35
+	var step: float = deg_to_rad(21.0)
+	var fs: int = Style.type_px(Style.SMALL, u)
+	var drawn: Array[String] = []
+	for k in range(hs.size()):
+		var h: Array = hs[k]
+		var a: float = base + (float(k) - float(hs.size() - 1) / 2.0) * step
+		var at: Vector2 = c + Vector2(cos(a), sin(a)) * rad
+		var hsz: float = s * 0.52
+		poly(HexGrid.hexagon(at, hsz), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.0))
+		label(at + Vector2(0, fs * 0.35), String(h[1]), maxi(8, int(fs * 0.8)), Kit.INK, true)
+		drawn.append(String(h[1]))
+		if not modal:
+			var act: Dictionary = {"do": "gallery"} if String(h[0]) == "gallery" else {"do": "net_press", "handle": String(h[0])}
+			hit(Rect2(at - Vector2.ONE * hsz, Vector2.ONE * hsz * 2.0), act)
+	var said: String = ",".join(drawn)
+	if said != _handles_drawn:
+		_handles_drawn = said
+		print("hexy drawn: share_handles " + said)
+
+
+## (port batch 2) The takes on this phone (cam_deck's take folder; each was also exported to
+## Movies/Hexy by the deck) as a hexagonal gallery: one cell per take, newest at the centre.
+func _gallery(value: Variant, _modal: bool) -> void:
+	var takes: Array = value if value is Array else []
+	var c: Vector2 = _ctr() + Vector2(0.0, side() * 0.30)
+	var s: float = side() * 0.045
+	var fs: int = maxi(8, int(Style.type_px(Style.SMALL, u) * 0.7))
+	var cells: Array[Dictionary] = HexGrid.cells(2, s)
+	if takes.is_empty():
+		poly(HexGrid.hexagon(c, s), Style.NONE, Color(STROKE, 0.6), px(1.0), px(4.0), px(3.0))
+	for k in range(mini(takes.size(), cells.size())):
+		var at: Vector2 = c + Vector2(cells[k]["at"])
+		poly(HexGrid.hexagon(at, s), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.0))
+		var nm: String = String((takes[k] as Dictionary).get("name", ""))
+		label(at + Vector2(0, fs * 0.35), nm.right(4), fs, Kit.INK, true)
+	var said: String = "gallery %d" % takes.size()
+	if said != _gallery_drawn:
+		_gallery_drawn = said
+		print("hexy drawn: share_" + said)
 
 
 ## Two real stills from one shot, once this phone holds both JPEGs.

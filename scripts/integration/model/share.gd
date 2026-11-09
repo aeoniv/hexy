@@ -35,7 +35,17 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "gallery"]
+## (port batch 2) The two cells the owner added to the honeycomb: LOOK (one tap, the original
+## world_sense look) and LIVE (the original live wire's start / stop, on_live_set).
+const CELL_LOOK: String = "look"
+const CELL_LIVE: String = "live"
+## (port batch 2) The handles a cell opens: the original bar's own controls for that lane
+## (bar_modes.gd WIRING: SONG, SYNC, BEAT, CALIBRATE; JOIN, AIM, CUT), and the gallery of takes.
+const RING_HANDLES: Dictionary = {
+	"song": [["song_share", "share"], ["song_sync", "sync"], ["song_beat", "beat"], ["song_calibrate", "calibrate"], ["song_pause", "pause"], ["song_resume", "resume"]],
+	"shot": [["shot_join", "join"], ["shot_arm", "arm"], ["shot_cut", "cut"], ["gallery", "gallery"]],
+}
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -167,6 +177,18 @@ static func chosen_peer(m: Object) -> String:
 
 ## Whether act `act` runs on this phone now (its Start reads Stop).
 static func act_running(m: Object, act: String) -> bool:
+	# (port batch 2) song, shot, look and live are the original lanes (tick "net").
+	var nv: Dictionary = net_view(m)
+	match act:
+		Spine.DOOR_SONG:
+			return bool((nv.get("song", {}) as Dictionary).get("deck_busy", false))
+		Spine.DOOR_SHOT:
+			var shs: Dictionary = nv.get("shot", {})
+			return bool(shs.get("armed", false)) or bool(shs.get("recording", false))
+		CELL_LOOK:
+			return bool((nv.get("look", {}) as Dictionary).get("looking", false))
+		CELL_LIVE:
+			return bool((nv.get("live", {}) as Dictionary).get("sending", false))
 	if act == Spine.DOOR_PAY:
 		var x: Dictionary = exchange_reading(m)
 		return not x.is_empty() and not bool(x.get("failed", false)) and String(x.get("state", "")) == "pending"
@@ -180,6 +202,21 @@ static func act_running(m: Object, act: String) -> bool:
 ##   shot    the countdown (from the start's stamp to its instant), then its phase
 ##   pay     the exchange's step (sending ... done) by its index in STEPS
 static func act_bar(m: Object, act: String) -> Dictionary:
+	# (port batch 2) the original lanes' own readings, no invented progress.
+	var nv: Dictionary = net_view(m)
+	match act:
+		Spine.DOOR_SONG:
+			var sg: Dictionary = nv.get("song", {})
+			var off: Variant = sg.get("offset_ms")
+			return {"words": ("clock %+.1f ms" % float(off)) if (off is float and is_finite(float(off))) else String(sg.get("current", "")), "frac": null}
+		Spine.DOOR_SHOT:
+			var sh: Dictionary = nv.get("shot", {})
+			var h: Dictionary = sh.get("haul", {}) if sh.get("haul") is Dictionary else {}
+			return {"words": String(sh.get("state", "")) if sh.get("state") is String else "", "frac": float(h["fraction"]) if h.get("fraction") is float else null}
+		CELL_LOOK:
+			return {"words": String((nv.get("look", {}) as Dictionary).get("note", "")), "frac": null}
+		CELL_LIVE:
+			return {"words": "live" if act_running(m, CELL_LIVE) else "", "frac": null}
 	var t: Dictionary = Connect.together(m)
 	if act == Spine.DOOR_PAY:
 		var x: Dictionary = exchange_reading(m)
@@ -223,6 +260,20 @@ static func act_bar(m: Object, act: String) -> Dictionary:
 				return {"words": "shot in %d" % int(count), "frac": _between(t0, at, now)}
 			return {"words": _s(t.get("shot_state", t.get("phase"))), "frac": _between(at, end_at, now)}
 	return {"words": "", "frac": null}
+
+
+## (port batch 2) What the original lanes read now (actions wire_tick "net"), {} while the mesh is off.
+static func net_view(m: Object) -> Dictionary:
+	var v: Variant = m.tick.get("net") if m.get("tick") is Dictionary else null
+	return v if v is Dictionary else {}
+
+
+## (port batch 2) The lanes' shell (scripts/integration/net_shell.gd), or null.
+static func net_shell(m: Object) -> Object:
+	var r: Variant = m.get("ring")
+	if r == null or not is_instance_valid(r) or r.get("mesh") == null:
+		return null
+	return r.mesh.get("net_shell")
 
 
 static func _s(x: Variant) -> String:
@@ -425,7 +476,20 @@ static func view(m: Object) -> Dictionary:
 			if key == Spine.DOOR_PAY:
 				why = "choose a linked Hexy" if not selected_linked else "nothing new to buy" if bool(out["pay_nothing_new"]) else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
 			acts.append({"name": key, "why": why})
+	# (port batch 2) the honeycomb's six: pay, rhythm, song, shot, look, live. Song and shot are
+	# the original lanes now (they need the mesh on, not a picked Hexy: the original's rave and
+	# rig are broadcasts to the room); look and live need nothing but this phone.
+	var nv: Dictionary = net_view(m)
+	for d: Dictionary in acts:
+		if String(d["name"]) in [Spine.DOOR_SONG, Spine.DOOR_SHOT]:
+			d["why"] = "" if not nv.is_empty() else "the mesh is off"
+	acts.append({"name": CELL_LOOK, "why": "" if not nv.is_empty() else "the mesh is off"})
+	acts.append({"name": CELL_LIVE, "why": "" if not nv.is_empty() else "the mesh is off"})
 	out["activity_doors"] = acts
+	out["net_ring"] = String(_state(m).get("ring", ""))
+	out["net_handles"] = (RING_HANDLES.get(out["net_ring"], []) as Array).duplicate(true)
+	out["gallery"] = (nv.get("takes", []) as Array).duplicate(true) if bool(_state(m).get("gallery", false)) and nv.get("takes") is Array else []
+	out["gallery_open"] = bool(_state(m).get("gallery", false))
 	# (share refactor) each act: one button (start, stop while it runs) and its progress bar
 	var rows: Array = []
 	for d: Dictionary in acts:
@@ -505,13 +569,38 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"share_stop":
 			# (share refactor) Stop: the act ends on both phones (the act's stop, said to the room)
 			var sact: String = String(a.get("act", ""))
+			# (port batch 2) the original lanes stop their own way: the rig's CUT, the live toggle,
+			# and song / shot running open their handles.
+			if sact in [Spine.DOOR_SONG, Spine.DOOR_SHOT, CELL_LOOK, CELL_LIVE]:
+				return tap(m, {"do": "activity_door", "act": sact}, _v, now_ms)
 			print("hexy proof: share_stop act=%s" % sact)
 			if sact == Spine.DOOR_PAY:
 				m._do_reason("skill_refuse", {}, now_ms)
 			else:
 				m._do_reason(Spine.ACT_ACT_STOP, {"kind": sact}, now_ms)
+		"net_press":
+			# (port batch 2) one of the original bar's controls, pressed (net_shell.press).
+			var sh: Object = net_shell(m)
+			if sh == null:
+				m.say("the mesh is off", now_ms)
+			else:
+				print("hexy proof: net_press handle=%s" % String(a.get("handle", "")))
+				sh.press(String(a.get("handle", "")))
+		"gallery":
+			_put(m, "gallery", not bool(_state(m).get("gallery", false)))
 		"activity_door":
 			var act: String = String(a.get("act", ""))
+			# (port batch 2) song and shot open their handles; look and live are one tap.
+			if act in [Spine.DOOR_SONG, Spine.DOOR_SHOT, CELL_LOOK, CELL_LIVE]:
+				print("hexy proof: door_tap act=%s" % act)
+				if net_shell(m) == null:
+					m.say("the mesh is off", now_ms)
+				elif act in [Spine.DOOR_SONG, Spine.DOOR_SHOT]:
+					_put(m, "ring", "" if String(_state(m).get("ring", "")) == act else act)
+					_put(m, "gallery", false)
+				else:
+					net_shell(m).press(act)
+				return {}
 			# (share refactor) one rule for the four doors: the Hexy touched, else the first linked
 			var selected: String = chosen_peer(m)
 			var linked: bool = selected != ""

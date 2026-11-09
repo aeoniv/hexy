@@ -1,0 +1,310 @@
+extends Node
+## (port batch 2) THE SHELL ix64-hexy's scripts/shell/net_wiring.gd is bound to.
+##
+## In the original, net_wiring's `m` is main.gd: the members it reads and writes
+## (`m.chirp_sense`, `m.chirp_sync`, `m.rave_deck`, `m.track_store`, `m.track_pool`,
+## `m.session_reel`, `m.cam_session`, `m.cam_deck`, `m.cam_prefs`, `m.presence`,
+## `m.ear`, `m.broker`, `m.mesh`) and the three handlers (`_speak`, `_refuse`,
+## `_refresh_workshop`). This file is that `m` for the port and nothing else: it
+## declares the members exactly as main.gd does, runs net_wiring's setup_* calls in
+## main.gd's order, steps the lanes as main.gd's `_process` does and routes the
+## lanes' kinds as main.gd's `_on_fabric_event` does. No lane is re-implemented.
+##
+## THE PORT'S ROADS. `m.mesh` is the port's P2P mesh (Nearby only, never a router):
+## `emit_event` goes to its fabric's `emit_event`, `fabric_id` is its own id.
+## `m.presence.visitors` is the port's linked peers (Mesh.peers()). `m.ear` answers
+## `speaking()` from the port's voice door. The live lane stays in Mesh (batch 1),
+## so `setup_live` is not called here; `m.live_stream` points at Mesh's.
+
+## TranscriptScript.WHO_FAULT in net_wiring reads this (the port has no transcript).
+const WHO_FAULT := "fault"
+const NetWiringScript = preload("res://scripts/integration/net_wiring.gd")
+const ChirpSenseScript = preload("res://scripts/integration/chirp_sense.gd")
+const ChirpSyncScript = preload("res://scripts/logic/mesh/chirp_sync.gd")
+const RaveDeckScript = preload("res://scripts/integration/rave_deck.gd")
+const TrackPoolScript = preload("res://scripts/logic/mesh/track_pool.gd")
+const SessionReelScript = preload("res://scripts/logic/mesh/session_reel.gd")
+const CamSessionScript = preload("res://scripts/logic/mesh/cam_session.gd")
+const LiveStreamScript = preload("res://scripts/logic/mesh/live_stream.gd")
+const CamDeckScript = preload("res://scripts/integration/cam_deck.gd")
+const CamPrefsScript = preload("res://scripts/logic/mesh/cam_prefs.gd")
+const CamRoadScript = preload("res://scripts/integration/cam_road.gd")
+const BrokerScript = preload("res://scripts/logic/mesh/broker.gd")
+const WorldSenseScript = preload("res://scripts/logic/brain/world_sense.gd")
+const ConsentsScript = preload("res://scripts/logic/senses/consents.gd")
+
+## One whole sentence for a person (main.gd `_speak`); the port's screen says it.
+signal spoke(line: String)
+
+
+## `m.mesh`: the port's P2P mesh, as the two things net_wiring reads of it.
+class MeshRoad:
+	extends RefCounted
+	var port_mesh: Object = null
+	var fabric_id: String = ""
+
+	func emit_event(kind: String, body: Dictionary, ttl: int = 2) -> Dictionary:
+		if port_mesh == null or port_mesh.get("wmn") == null or port_mesh.wmn.fabric == null:
+			return {}
+		return port_mesh.wmn.fabric.emit_event(kind, body, ttl)
+
+
+## `m.presence`: `visitors` keyed by fabric id, the linked Hexys near.
+class PresenceRoad:
+	extends RefCounted
+	var visitors: Dictionary = {}
+
+
+## `m.ear`: whether this phone's own mouth is talking (ChirpSync.mouth_busy).
+class EarRoad:
+	extends RefCounted
+	var speaking_now: Callable = Callable()
+
+	func speaking() -> bool:
+		return bool(speaking_now.call()) if speaking_now.is_valid() else false
+
+
+var mesh: MeshRoad = MeshRoad.new()
+var presence: PresenceRoad = PresenceRoad.new()
+var ear: EarRoad = EarRoad.new()
+var broker: Object = BrokerScript.new()
+var transcript: Object = null
+var _talk_target: String = ""
+
+var chirp_sense: RefCounted = ChirpSenseScript.new()
+var chirp_sync: RefCounted = null
+var chirp_cal: RefCounted = null
+var rave_deck: Node = RaveDeckScript.new()
+var track_store: RefCounted = null
+var track_pool: RefCounted = null
+var live_stream: RefCounted = null
+var live_deck: Node = null
+var session_reel: RefCounted = null
+var cam_session: RefCounted = null
+var cam_deck: Node = CamDeckScript.new()
+var cam_prefs: RefCounted = CamPrefsScript.new()
+## The LOOK lane (ix64-hexy scripts/brain/world_sense.gd), one tap.
+var world: Node = WorldSenseScript.new()
+## The cam take's road between phones over the P2P mesh (cam_deck's pull road).
+var cam_road: RefCounted = CamRoadScript.new()
+var net := NetWiringScript.new()
+var _last_line: String = ""
+
+
+func _init(port_mesh: Object = null) -> void:
+	name = "NetShell"
+	mesh.port_mesh = port_mesh
+	refresh_ids()
+	if port_mesh != null and port_mesh.get("live_stream") != null:
+		live_stream = port_mesh.live_stream
+	net.name = "NetWiring"
+	add_child(net)
+	net.bind(self)
+	# main.gd's order: chirp, tracks, (live: Mesh's own), session, hexcam.
+	net.setup_chirp()
+	net.setup_tracks()
+	net.setup_session()
+	cam_deck.road = cam_road
+	cam_road.wants_send = func(kind: String, body: Dictionary, ttl: int): mesh.emit_event(kind, body, ttl)
+	cam_road.my_id = func() -> String: return mesh.fabric_id
+	net.setup_hexcam()
+	# main.gd: the mesh's own arrival and loss, as it wires them.
+	if port_mesh != null and port_mesh.get("wmn") != null and port_mesh.wmn != null and port_mesh.wmn.fabric != null:
+		var fabric: Object = port_mesh.wmn.fabric
+		# R3 — a new phone has none of our clock map, so it goes out once on arrival.
+		fabric.peer_found.connect(func(id, _nm): chirp_sync.peer_seen(str(id)))
+		fabric.peer_lost.connect(func(id):
+			print("mesh: lost ", id)
+			chirp_sync.forget_peer(str(id))  # R3 — its graph edges go with its clock
+			if cam_session != null:
+				cam_session.forget_peer(str(id)))
+	world.name = "WorldSense"
+	add_child(world)
+	# main.gd: the camera's one door, and the vision consent read once at boot.
+	world.broker = broker
+	world.set_consent(ConsentsScript.resolve(ConsentsScript.VISION,
+		WorldSenseScript.default_consent()))
+	world.answered.connect(func(_q: String, text: String): _speak(text))
+	world.faulted.connect(func(why: String): _speak(why))
+	# (original main.gd) the live wire reads the chirp-measured offsets, as setup_live wires it.
+	if live_stream != null:
+		live_stream.offset_ms_for = func(src: String) -> float:
+			return chirp_sync.rave_offset_ms(src, chirp_sense.now_nanos()) if chirp_sync != null else 0.0
+
+
+func refresh_ids() -> void:
+	var pm: Object = mesh.port_mesh
+	if pm != null and pm.get("wmn") != null and pm.wmn != null:
+		mesh.fabric_id = String(pm.wmn.fabric_id())
+
+
+## main.gd `_speak`: one whole sentence; the port's screen says the newest.
+func _speak(text: String) -> void:
+	_last_line = text
+	print("net: ", text)
+	spoke.emit(text)
+
+
+func _refuse(why: String, fallback: String = "") -> void:
+	_speak(why if why != "" else fallback)
+
+
+## The port's screen redraws every frame; there is no workshop panel to refresh.
+func _refresh_workshop(_force := false) -> void:
+	pass
+
+
+func last_line() -> String:
+	return _last_line
+
+
+## main.gd `_process`, the five lanes' part: same clocks, same order.
+func tick(peers: Variant) -> void:
+	refresh_ids()
+	presence.visitors.clear()
+	if peers is Array:
+		for p: Variant in peers:
+			if p is Dictionary and bool((p as Dictionary).get("linked", false)):
+				presence.visitors[String(p["id"])] = {"name": String(p.get("name", ""))}
+	if chirp_sync != null:
+		chirp_sync.fabric_id = mesh.fabric_id
+		chirp_sync.tick(chirp_sense.now_nanos())
+	if track_pool != null:
+		track_pool.fabric_id = mesh.fabric_id
+		track_pool.tick(Time.get_ticks_msec())
+	if session_reel != null:
+		session_reel.fabric_id = mesh.fabric_id
+		session_reel.tick(chirp_sense.now_nanos())
+	if cam_session != null:
+		cam_session.fabric_id = mesh.fabric_id
+		cam_session.tick(chirp_sense.now_nanos())
+	cam_road.tick(Time.get_ticks_msec())
+	world.tick(Time.get_ticks_msec())
+
+
+## main.gd `_on_fabric_event`, the lanes' part. True when a lane took the kind.
+func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> bool:
+	if kind == ChirpSyncScript.KIND_ANNOUNCE \
+			or kind == ChirpSyncScript.KIND_READY \
+			or kind == ChirpSyncScript.KIND_ARRIVAL \
+			or kind == ChirpSyncScript.KIND_RAVE \
+			or kind == ChirpSyncScript.KIND_CLOCK \
+			or kind == ChirpSyncScript.KIND_GRAPH:
+		var line := String(chirp_sync.on_event(src, kind, body))
+		if line != "":
+			print("chirp: ", line)
+		return true
+	if kind == TrackPoolScript.KIND_OFFER or kind == TrackPoolScript.KIND_WANT \
+			or kind == TrackPoolScript.KIND_CHUNK:
+		if track_pool != null:
+			var tline := String(track_pool.on_event(src, kind, body))
+			if tline != "":
+				print("track: ", tline)
+		return true
+	if kind == LiveStreamScript.KIND_START or kind == LiveStreamScript.KIND_FRAME \
+			or kind == LiveStreamScript.KIND_STOP:
+		if live_stream != null:
+			var lline := String(live_stream.on_event(src, kind, body))
+			if lline != "":
+				print("live: ", lline)
+		return true
+	if kind == CamSessionScript.KIND_JOIN or kind == CamSessionScript.KIND_SYNC \
+			or kind == CamSessionScript.KIND_ARM or kind == CamSessionScript.KIND_START \
+			or kind == CamSessionScript.KIND_STOP or kind == CamSessionScript.KIND_DONE:
+		if cam_session != null:
+			var cline := String(cam_session.on_event(src, kind, body))
+			if cline != "":
+				print("cam: ", cline)
+			if kind == CamSessionScript.KIND_DONE \
+					and cam_session.generation_src() == mesh.fabric_id \
+					and cam_session.upload_url() == "" \
+					and int(cam_session.reports().size()) > cam_session.peer_ids().size():
+				cam_deck.collect()
+		return true
+	if kind == SessionReelScript.KIND_CMD or kind == SessionReelScript.KIND_ASK \
+			or kind == SessionReelScript.KIND_STATE:
+		if session_reel != null:
+			var sline := String(session_reel.on_event(src, kind, body))
+			if sline != "":
+				print("session: ", sline)
+		return true
+	if kind == CamRoadScript.KIND_PULL or kind == CamRoadScript.KIND_PIECE:
+		cam_road.on_event(src, kind, body)
+		return true
+	return false
+
+
+## What Share draws of the lanes: readings only.
+func view() -> Dictionary:
+	var rig: Dictionary = net.cam_snapshot() if cam_session != null else {}
+	return {
+		"song": {"current": String(track_pool.current_name()) if track_pool != null else "",
+			"peer": net.clock_peer(), "deck_busy": bool(rave_deck.busy()),
+			"offset_ms": chirp_sync.rave_offset_ms(net.clock_peer(), chirp_sense.now_nanos()) if chirp_sync != null and net.clock_peer() != "" else NAN,
+			"chirp": chirp_sense.backend_name(), "reel": session_reel.state() if session_reel != null else {}},
+		"shot": rig,
+		"look": {"available": bool(world.available()), "looking": bool(world.looking()), "consented": bool(world.consented()),
+			"note": String(world.note())},
+		"live": {"sending": live_stream != null and bool(live_stream.sending())},
+		"takes": takes(),
+		"said": _last_line,
+	}
+
+
+# ── the Share cells (owner-approved honeycomb) ───────────────────────────────
+## Each handle calls the seam the original's bar called for it (bar_modes.gd WIRING):
+## SONG m.net.on_share_track_asked, SYNC m.net.on_sync_clock_asked, BEAT
+## m.net.on_rave_asked, CALIBRATE m.net.on_calibrate_asked, JOIN m.cam_session.join,
+## AIM m.cam_session.arm, CUT (bar_wiring ACT_CUT) m.cam_session.stop, SAY (one look)
+## world.look, TONE m.net.on_live_set. Nothing here decides anything else.
+func press(handle: String) -> void:
+	match handle:
+		"song_share":
+			net.on_share_track_asked()
+		"song_sync":
+			net.on_sync_clock_asked()
+		"song_beat":
+			net.on_rave_asked()
+		"song_calibrate":
+			net.on_calibrate_asked()
+		"song_pause":
+			if session_reel != null:
+				session_reel.pause()
+		"song_resume":
+			if session_reel != null:
+				session_reel.resume()
+		"shot_join":
+			if cam_session != null:
+				cam_session.join()
+		"shot_arm":
+			if cam_session != null:
+				cam_session.arm(net._cam_url)
+		"shot_cut":
+			if cam_session != null:
+				cam_session.stop()
+		"look":
+			world.look()
+		"live":
+			if mesh.port_mesh != null and mesh.port_mesh.has_method("on_live_set"):
+				var why: String = String(mesh.port_mesh.on_live_set(live_stream == null or not live_stream.sending()))
+				if why != "":
+					_refuse("", why)
+
+
+## The takes on this phone, newest first: what the gallery opened from the shot cell
+## shows. cam_deck exports each take to Movies/Hexy through MediaStore (IxCap
+## export_take); its own copies stay in its take folder, which is what can be listed.
+func takes() -> Array:
+	var out: Array = []
+	for dir_path: String in [cam_deck.take_folder(), CamDeckScript.FALLBACK_DIR]:
+		var d := DirAccess.open(dir_path)
+		if d == null:
+			continue
+		for f: String in d.get_files():
+			if f.get_extension().to_lower() == "mp4":
+				var p := dir_path.path_join(f)
+				if not out.any(func(t: Dictionary) -> bool: return String(t["path"]) == p):
+					out.append({"path": p, "name": f.get_basename(),
+						"t": FileAccess.get_modified_time(p)})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["t"]) > int(b["t"]))
+	return out

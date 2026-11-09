@@ -43,7 +43,7 @@ extends RefCounted
 ## apart, ears on one straight line. A silent zero would be a position, and a
 ## position nobody measured is worse than no position at all.
 
-const ChirpClockScript = preload("res://scripts/logic/mesh/chirp_clock_original.gd")
+const ChirpClockScript = preload("res://scripts/logic/mesh/chirp_clock.gd")
 const BrokerScript = preload("res://scripts/logic/mesh/broker.gd")
 
 # ── the snippet, and what it costs the mesh ──────────────────────────────────

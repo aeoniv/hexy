@@ -175,7 +175,8 @@ func _initialize() -> void:
 		_update_model(phone, other)
 	a.model.face_tap({"do": "to", "id": b.mesh.id, "name": "Fold"}, 100000)
 	check(String(a.model.face_view(6).get("selected_peer", "")) == b.mesh.id, "Share picks the linked Fold")
-	a.model.face_tap({"do": "activity_door", "act": "song"}, 100000)
+	# (port batch 2) Share's song cell opens the original lanes now; the retired port song is started as its door did
+	a.model.act("act_start", {"kind": "song", "args": {"peer": String(a.model.face_view(6).get("selected_peer", ""))}})
 	check(a.hold.session.current(100000).is_empty() and air.sent.is_empty() and String(a.hold._why).contains("cannot play"),
 		"an unplayable phone file is refused before any message is sent")
 	_update_model(a, b)
@@ -183,7 +184,8 @@ func _initialize() -> void:
 	check(notice.contains("cannot play") and a.model._said.filter(func(row: Dictionary) -> bool: return String(row.get("text", "")).contains("cannot play")).is_empty(),
 		"the unplayable file has one visible refusal route")
 	DirAccess.remove_absolute(invalid_path)
-	a.model.face_tap({"do": "activity_door", "act": "song"}, 100000)
+	# (port batch 2) Share's song cell opens the original lanes now; the retired port song is started as its door did
+	a.model.act("act_start", {"kind": "song", "args": {"peer": String(a.model.face_view(6).get("selected_peer", ""))}})
 	check(String(a.hold.session.current(100000).get("kind", "")) == "song", "Share imports the debug proof WAV and starts the song")
 	air.flush()
 	b.hold.tick(100000)

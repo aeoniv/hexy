@@ -3,7 +3,7 @@ extends SceneTree
 ## answers the native signals; the pool transfers the listed file whole.
 
 const Songs = preload("res://scripts/logic/journal/song_store.gd")
-const Pool = preload("res://scripts/logic/mesh/track_pool.gd")
+const Pool = preload("res://scripts/logic/mesh/piece_pool.gd")
 const Player = preload("res://scripts/integration/song_player.gd")
 const Scratch = preload("res://tests/support/scratch.gd")
 

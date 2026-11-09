@@ -28,7 +28,7 @@ extends SceneTree
 ## Prints === ALL PASS === or fails.
 
 const Ear = preload("res://scripts/logic/mesh/ear_array.gd")
-const Clock = preload("res://scripts/logic/mesh/chirp_clock_original.gd")
+const Clock = preload("res://scripts/logic/mesh/chirp_clock.gd")
 
 ## THE ROOM. Three ears at the corners of a 3 m right angle, and a bang at
 ## (4, 3) — off the array, at about 5 m, which is the geometry a phone on a

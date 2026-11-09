@@ -176,6 +176,26 @@ const WIRE_KIND: String = Spine.RADIO.k6
 ## live lane do it; it reaches the phones near through this mesh's fabric (emit_event), P2P only.
 const LiveStreamScript = preload("res://scripts/logic/mesh/live_stream.gd")
 var live_stream: RefCounted = null
+## (port batch 2) THE ROOM'S SHARED AIR: ix64-hexy's net_wiring lanes (chirp clock,
+## track pool, rave deck, session reel, hexcam rig) bound to their shell
+## (scripts/integration/net_shell.gd), built at start like the live lane and stepped
+## each pump. Loaded at start, not with this script: off the first frame's path.
+const NET_SHELL_PATH: String = "res://scripts/integration/net_shell.gd"
+var net_shell: Node = null
+## (port batch 2, owner yes 2026-11-09: GPS to nearby Hexys over the P2P link only)
+## THE GEO LANE of ix64-hexy scripts/social/presence.gd: `announce` puts this phone's
+## fix in a "presence" event capped at one hop (GEO_TTL, its privacy law; relays
+## strip `geo` anyway, EventEnvelope.PRIVATE_BODY_KEYS) every broadcast_interval;
+## `_note` keeps a peer's fix only when Geo.is_fix holds. No fix (no permission):
+## nothing is sent, nothing is invented.
+const GeoScript = preload("res://scripts/logic/senses/geo_original.gd")
+const KIND_PRESENCE := "presence"
+const GEO_TTL := 1
+const GEO_EVERY_MS := 2000
+## This phone's fix {lat, lon, acc}; set from the place door's last fix (actions).
+var local_geo: Dictionary = {}
+var _peer_geo: Dictionary = {}
+var _geo_sent_ms: int = -1000000
 var _live_tone_phase := 0.0
 var _live_last_ms: int = -1
 
@@ -231,6 +251,7 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 		return {"ok": false, "reason": _why}
 	wmn.fabric.fabric_event.connect(_on_fabric_event)
 	setup_live()
+	net_shell = (load(NET_SHELL_PATH) as GDScript).new(self)
 	wmn.fabric.peer_found.connect(func(_i: String, _n: String) -> void: found_changed.emit())
 	wmn.fabric.peer_lost.connect(func(_i: String) -> void: found_changed.emit())
 	wmn.fabric.linked.connect(func(_i: String) -> void: found_changed.emit())
@@ -244,6 +265,12 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 
 
 func stop() -> void:
+	if net_shell != null and is_instance_valid(net_shell):
+		if net_shell.is_inside_tree():
+			net_shell.queue_free()
+		else:
+			net_shell.free()
+	net_shell = null
 	if wmn != null and is_instance_valid(wmn):
 		wmn.stop()
 		wmn.free()
@@ -398,6 +425,11 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		if live_stream.sending():
 			push_live_audio(0.0 if _live_last_ms < 0 else float(now_ms - _live_last_ms) / 1000.0)
 	_live_last_ms = now_ms
+	if net_shell != null:
+		net_shell.tick(peers())
+	if now_ms - _geo_sent_ms >= GEO_EVERY_MS:
+		_geo_sent_ms = now_ms
+		announce_geo()
 	for tid in _transfers:
 		var t: Dictionary = _transfers[tid]
 		if String(t.state) != "pending":
@@ -484,6 +516,11 @@ func _on_lost(id: String) -> void:
 
 
 func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> void:
+	if kind == KIND_PRESENCE:
+		_note_geo(src, body)
+		return
+	if net_shell != null and bool(net_shell._on_fabric_event(src, kind, body, _prov)):
+		return
 	# R5 - THE LIVE LANE. A frame that misses its instant is silence; the
 	# protocol decides that, this only hands the datagram over.
 	if kind == LiveStreamScript.KIND_START or kind == LiveStreamScript.KIND_FRAME 			or kind == LiveStreamScript.KIND_STOP:
@@ -586,6 +623,36 @@ func on_live_set(on: bool) -> String:
 	return ""
 
 
+## (port batch 2) presence.gd `announce`, its geo part: the fix, one hop, only when there is one.
+func announce_geo() -> void:
+	if not started or wmn == null or wmn.fabric == null:
+		return
+	if not GeoScript.is_fix(local_geo):
+		return
+	var body := {"id": String(wmn.fabric_id())}
+	body["geo"] = {
+		"lat": float(local_geo["lat"]),
+		"lon": float(local_geo["lon"]),
+		"acc": float(local_geo.get("acc", 0.0)),
+	}
+	wmn.fabric.emit_event(KIND_PRESENCE, body, GEO_TTL)
+
+
+## (port batch 2) presence.gd `_note`, its geo part: kept when Geo.is_fix holds, else dropped.
+func _note_geo(src: String, body: Dictionary) -> void:
+	if src == "" or src == String(wmn.fabric_id()) or String(body.get("id", "")) == String(wmn.fabric_id()):
+		return
+	var raw: Variant = body.get("geo", null)
+	if GeoScript.is_fix(raw):
+		_peer_geo[src] = {
+			"lat": float(raw["lat"]),
+			"lon": float(raw["lon"]),
+			"acc": float(raw.get("acc", 0.0)),
+		}
+	else:
+		_peer_geo.erase(src)
+
+
 ## contracts Mesh.peers(): null until started; [] = nobody linked.
 func peers() -> Variant:
 	if not started:
@@ -602,7 +669,8 @@ func peers() -> Variant:
 			"last_seen_ms": p.get("last_seen_ms"), "facing": p.get("facing", {}),
 			"hops": int(p.hops), "direct": bool(p.direct), "via": String(p.via), "skills": (p.skills as Array).duplicate(),
 			"social": (p.get("social", []) as Array).duplicate(),
-			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0})
+			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0,
+			"geo": (_peer_geo[String(id)] as Dictionary).duplicate() if _peer_geo.has(String(id)) else null})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))
 	return out
 

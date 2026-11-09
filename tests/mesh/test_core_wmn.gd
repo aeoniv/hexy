@@ -125,7 +125,7 @@ func _same_payload(got: Variant, want: Dictionary) -> bool:
 # --- 2. the room clock ------------------------------------------------------
 
 func _test_chirp_clock() -> void:
-	var c := ChirpClock.new()
+	var c := WireClock.new()
 	const OFFSET := 12345
 	# A four-timestamp exchange with a slightly lopsided flight each way.
 	for i in range(9):
@@ -144,12 +144,12 @@ func _test_chirp_clock() -> void:
 	_check(absi(c.offset_ms() - OFFSET) <= 2,
 		"two wild samples do not move the median (got %d)" % c.offset_ms())
 	_check(c.sample_count() == 11, "every sample is kept up to the cap")
-	var one_way := ChirpClock.new()
+	var one_way := WireClock.new()
 	one_way.note(5000 + 700, 700)
 	one_way.note(5000 + 800, 800)
 	one_way.note(5000 + 900, 900)
 	_check(one_way.offset_ms() == 5000, "a one-way beacon still estimates an offset")
-	var near := ChirpClock.new()
+	var near := WireClock.new()
 	near.note(100, 100, 100, 100)
 	_check(near.now_ms() - Time.get_ticks_msec() == near.offset_ms(),
 		"now_ms is the local tick plus the offset")

@@ -147,7 +147,7 @@ func _run() -> void:
 	check(not early.is_empty() and early.get("age_ms") is int and int(early.age_ms) >= 0,
 		"peer with no FIGURE yet draws a blip with a real age %s" % str(early))
 	var saved_clock = phones[1].mesh.wmn.clock
-	phones[1].mesh.wmn.clock = ChirpClock.new()
+	phones[1].mesh.wmn.clock = WireClock.new()
 	phones[1].mesh.wmn.clock.note(Clock.now_ms() + 60000, Clock.now_ms())
 	third.wmn.broadcast({"bits": 7, "moving": 0}, {"bits": 7, "moving": 0})
 	air.flush()
