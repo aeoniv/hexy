@@ -1320,12 +1320,13 @@ func set_mode(m: int) -> void:
 				camera_3d.position = Vector3(0.0, 0.0, 3.2)
 			_update_progress_display()
 		elif current_mode == Mode.CHARACTER:
-			rot_euler = Vector2(0.0, 0.0)
+			rot_euler = Vector2(deg_to_rad(20.0), 0.0)
 			rot_vel = Vector2.ZERO
 			if camera_3d != null:
-				var base_pitch: float = deg_to_rad(15.0)
-				var cam_dist: float = 2.4
-				camera_3d.position = Vector3(0.0, cam_dist * sin(base_pitch) + 0.02, cam_dist * cos(base_pitch))
+				var base_pitch: float = deg_to_rad(8.0)
+				var cam_dist: float = 3.0
+				var target_y: float = -0.05
+				camera_3d.position = Vector3(0.0, target_y + cam_dist * sin(base_pitch), cam_dist * cos(base_pitch))
 				camera_3d.rotation = Vector3(-base_pitch, 0.0, 0.0)
 			_update_status_labels()
 
@@ -1854,7 +1855,6 @@ func _handle_character_stage_input(event: InputEvent) -> void:
 		rot_euler.x += delta.x * 0.006
 		rot_euler.y = clampf(rot_euler.y + delta.y * 0.006, -PI * 0.35, PI * 0.35)
 		rot_vel = Vector2(delta.x * 0.0003, delta.y * 0.00015)
-		_handle_character_reach(pos, true)
 
 
 func _handle_character_reach(screen_pos: Vector2, active: bool) -> void:
@@ -1905,10 +1905,11 @@ func _process(delta: float) -> void:
 
 			# Dragging vertically smoothly adjusts camera elevation looking down at Hexy
 			if camera_3d != null:
-				var base_pitch: float = deg_to_rad(15.0)
-				var cam_pitch: float = clampf(base_pitch + rot_euler.y * 0.45, deg_to_rad(4.0), deg_to_rad(42.0))
-				var cam_dist: float = 2.4
-				camera_3d.position = Vector3(0.0, cam_dist * sin(cam_pitch) + 0.02, cam_dist * cos(cam_pitch))
+				var base_pitch: float = deg_to_rad(8.0)
+				var cam_pitch: float = clampf(base_pitch + rot_euler.y * 0.35, deg_to_rad(2.0), deg_to_rad(28.0))
+				var cam_dist: float = 3.0
+				var target_y: float = -0.05
+				camera_3d.position = Vector3(0.0, target_y + cam_dist * sin(cam_pitch), cam_dist * cos(cam_pitch))
 				camera_3d.rotation = Vector3(-cam_pitch, 0.0, 0.0)
 		else:
 			scaffold_root.transform.basis = Basis.from_euler(Vector3(rot_euler.y, rot_euler.x, 0.0))
