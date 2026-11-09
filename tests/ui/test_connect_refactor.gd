@@ -17,6 +17,7 @@ const Drive = preload("res://scripts/creature/drive.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const FaceScript = preload("res://ui/faces/face_connect.gd")
+const Radar = preload("res://ui/radar_draw.gd")
 
 var failed: bool = false
 
@@ -37,6 +38,9 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
+	_meet()
+	_labels_and_radar()
+	_offers()
 	_range()
 	_metric_and_compass()
 	_lean()
@@ -135,7 +139,127 @@ func _chips_and_icons() -> void:
 	var acts: Array = face.hits.map(func(h): return String(h.action.get("act", ""))).filter(func(a): return a != "")
 	check(acts.has("chat") and acts.has("match") and acts.has("leave"), "three icon handles hit %s" % str(acts))
 	var words: Array = face.items.filter(func(it): return String(it.get("type", "")) == "text").map(func(it): return String(it.text))
-	check(not words.has("chat") and not words.has("leave"), "the icons are geometry, not words %s" % str(words))
+	check(words == ["chat", "match", "leave"], "three icons drawn as geometry, one short word under each %s" % str(words))
+	check(not face.hits.any(func(h): return String(h.action.get("do", "")) == "peer_close"), "no centre handle on the card")
 	m.face_tap({"do": "peer_act", "act": "leave"}, 20)
 	check(rec.calls.any(func(c: Array) -> bool: return String(c[0]) == "chat_leave"), "leave ends the chat together %s" % str(rec.calls))
 	face.free()
+
+
+const Together = preload("res://scripts/integration/together.gd")
+const Pair = preload("res://tests/integration/test_song_pair.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const Live = preload("res://scripts/integration/model/live.gd")
+const Trigger = preload("res://scripts/integration/model/trigger.gd")
+
+
+class DirectWire:
+	extends "res://tests/integration/test_song_pair.gd".Wire
+
+	func is_direct(peer: String) -> bool:
+		return peers.has(peer)
+
+
+## (build 114: no meet_chirp on either phone) the meeting's round is planned on both phones from
+## the tick, its failure is asked again up to 3 times 5 s apart, the blip says what happens.
+func _meet() -> void:
+	var air = Pair.Air.new()
+	var dir: String = Keys.isolate("connect_meet")
+	var phones: Array = []
+	for i in range(2):
+		var mesh := DirectWire.new()
+		mesh.key = Keys.key(i + 2)
+		mesh.air = air
+		mesh.now = 100000
+		var host = Pair.Host.new()
+		host.dir = dir.path_join("songs_%d" % i)
+		var hold = Together.new(mesh, dir.path_join("p%d.json" % i), host)
+		hold.tick(mesh.now)
+		mesh.id = hold.session.my_id()
+		air.by_id[mesh.id] = mesh
+		phones.append({"mesh": mesh, "hold": hold})
+	var a: Dictionary = phones[0]
+	var b: Dictionary = phones[1]
+	for ph: Dictionary in phones:
+		var other: Dictionary = b if ph == a else a
+		ph.mesh.who = [a.mesh.id, b.mesh.id]
+		ph.mesh.peers[other.mesh.id] = true
+	var small: Dictionary = a if String(a.mesh.id) < String(b.mesh.id) else b
+	var big: Dictionary = b if small == a else a
+	var rounds: Array = [[], []]
+	for t in range(100000, 140000, 250):
+		for ph: Dictionary in phones:
+			ph.mesh.now = t
+			ph.hold.tick(t)
+		air.flush(64)
+		for k in range(2):
+			var r: String = String((phones[k].hold._air as Dictionary).get("round", ""))
+			if r != "" and not rounds[k].has(r):
+				rounds[k].append(r)
+	check(not rounds[0].is_empty() and rounds[0] == rounds[1], "both phones plan the same meeting rounds %s" % str(rounds))
+	check(String(rounds[0][0]).begins_with("meet") if not rounds[0].is_empty() else false, "the round is the meeting's")
+	check(rounds[0].size() == 1 + Together.MEET_TRIES, "a failed round is asked again %d times (%d rounds)" % [Together.MEET_TRIES, rounds[0].size()])
+	check(String(small.hold.range_state.get(String(big.mesh.id), "")) == "failed" and String(big.hold.range_state.get(String(small.mesh.id), "")) == "failed",
+		"after the last try both blips read failed")
+	small.hold.retry_range(String(big.mesh.id))
+	check(String(small.hold.range_state.get(String(big.mesh.id), "")) == "measuring", "the retry tap measures again")
+
+
+func _labels_and_radar() -> void:
+	check(Connect.range_label(true, 2.34, "ok") == "2.3 m" and Connect.range_label(false, null, "measuring") == "measuring..."
+		and Connect.range_label(false, null, "failed") == "too noisy, retry" and Connect.range_label(false, null, "") == "",
+		"the blip's label: <x> m only after a landed round, measuring..., too noisy, retry")
+	var mt: Dictionary = Connect.metric([{"id": "aa", "angle": 0.0, "facing": {}}], {}, null, {"aa": "failed"})
+	check(bool(mt.marks.aa.retry), "a failed round's label is a retry handle")
+	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	tk.merge({"radar": [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8], "heading": 30.0, "radar_facing": {"deg": 45.0, "accuracy_level": 3}}, true)
+	m.update(tk, 0)
+	var lv: Dictionary = m.face_view(2)
+	# (owner 2026-11-09) the calcium radar is drawn nowhere for now (its code kept, Radar.calcium);
+	# its place comes with the Live / brain refactor: no new radar on Live
+	check(not lv.has("radar") and load("res://ui/radar_draw.gd").get_script_method_list().any(func(md): return String(md.name) == "calcium"),
+		"no calcium radar on Live; its drawer is kept (radar_draw.gd calcium)")
+	m.state = 5
+	var cv: Dictionary = m.face_view(5)
+	var face = FaceScript.new()
+	face.size = Vector2(400, 400)
+	face.u = 1.0
+	face.view = cv
+	face.build(cv)
+	# (owner 2026-11-09) the rose stays on Connect, fixed to north: my compass 45 turns wedge 0
+	# to -45 on screen; the needle (brain 30) is drawn at 30 - 45 = -15, a short line and a tip dot
+	var rim: Array = face.items.filter(func(it): return String(it.get("type", "")) == "polyline")
+	var first: Vector2 = (rim[0].pts as PackedVector2Array)[0] if not rim.is_empty() else Vector2.ZERO
+	var c: Vector2 = face.size / 2.0
+	var start_deg: float = rad_to_deg(atan2(first.x - c.x, -(first.y - c.y)))
+	check(rim.size() == 8 and absf(wrapf(start_deg - (-45.0 - 22.5), -180.0, 180.0)) < 4.0,
+		"the wedges are fixed to north, turned by my compass (wedge 0 starts at %.1f)" % start_deg)
+	var dots: Array = face.items.filter(func(it): return String(it.get("type", "")) == "circle" and bool(it.get("filled", false)) and absf(rad_to_deg(atan2((it.c as Vector2).x - c.x, -((it.c as Vector2).y - c.y))) - (-15.0)) < 1.0)
+	check(not dots.is_empty(), "the needle points at the brain's heading against my compass, a dot at its tip")
+	face.free()
+	# the goal: the brain's central complex steered toward a fed goal converges in a few seconds
+	var CC = load("res://scripts/logic/brain/fly_central_complex.gd")
+	var cc = CC.new()
+	cc.current_heading = 0.0
+	cc.set_target_heading(deg_to_rad(120.0))
+	var t: float = 0.0
+	while t < 5.0 and absf(rad_to_deg(cc.steering_error())) > 5.0:
+		cc.steer_toward_target(0.1)
+		t += 0.1
+	check(absf(rad_to_deg(cc.steering_error())) <= 5.0 and t <= 5.0, "a fed goal turns the brain's heading to it within a few seconds (%.1f s)" % t)
+
+
+func _offers() -> void:
+	var m = ScreenModel.new()
+	var tk: Dictionary = Fakes.nothing()
+	m.update(tk, 0)
+	m._first_minute = false
+	m.state = 5
+	m._append_drop({"kind": "line", "text": "hexy-65d8 is near, start our rhythm?", "buttons": ["yes", "no"]}, 10)
+	var id: String = "said:%d" % int(m._drop_serial)
+	m.set_meta("trigger_asks", {id: {"then": "rhythm", "ask": "a", "name": "n", "id": "x"}})
+	var on5: Array = (m.chat_view(20).bubbles as Array).map(func(b): return String(b.id))
+	m.state = 6
+	var on6: Array = (m.chat_view(20).bubbles as Array).map(func(b): return String(b.id))
+	check(Trigger.ask_is_act(m, id) and not on5.has(id) and on6.has(id), "the act's ask is not shown on Connect, it is on Share (%s / %s)" % [str(on5), str(on6)])

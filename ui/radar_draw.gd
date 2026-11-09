@@ -130,3 +130,52 @@ static func blips(glance: Array, centre: Vector2, rim: float, u: float) -> Array
 			"c": centre + Vector2(sin(a), -cos(a)) * rim, "r": BLIP_PX[clampi(int(g["hops"]), 1, 3) - 1] * u,
 			"blur": float(g["blur"]), "light": float(g["light"])})
 	return out
+
+
+## (connect refactor, owner 2026-11-09) THE CALCIUM RADAR AS A COMPASS ROSE ON CONNECT. The eight
+## wedges are fixed to the world: wedge 0 is north, clockwise, the rose turned by my phone's compass
+## (`my_deg`) so each wedge stays on its true direction; a tiny N on the rim, nothing else written.
+## The wedge fill is the brain's activity (its eight levels); the rim's bump lights the wedge the
+## brain is turning toward (its heading); the needle is Hexy's attention (the brain's heading, which
+## a Hexy near pulls as its goal): short and thin with a dot at its tip. `v`: sectors, bump,
+## brain_deg. Returns the needle's screen degrees or null.
+static func calcium(f: Control, v: Dictionary, my_deg: Variant = null) -> Variant:
+	var uu: float = unit(f)
+	var c: Vector2 = f.size / 2.0
+	var rot: float = -float(my_deg) if (my_deg is float or my_deg is int) else 0.0
+	var sec: Variant = v.get("sectors")
+	if sec is Array and (sec as Array).size() == 8:
+		for i in range(8):
+			var lv: Variant = (sec as Array)[i]
+			if (lv is float or lv is int) and is_finite(float(lv)) and float(lv) > 0.0:
+				var pts: PackedVector2Array = PackedVector2Array([c])
+				for p in Frame.arc_points(SECTOR_UNITS * uu * minf(1.0, float(lv)), float(i) * 45.0 - 22.5 + rot, float(i) * 45.0 + 22.5 + rot):
+					pts.append(c + p)
+				f.call("poly", pts, Color(SECTOR, 0.12))
+	var bump: Variant = v.get("bump")
+	for k in range(8):
+		var a: float = 0.12
+		if bump is Array and (bump as Array).size() == 8:
+			a = 0.12 + 0.88 * clampf(float(bump[k]), 0.0, 1.0)
+		var arc_pts: PackedVector2Array = PackedVector2Array()
+		for p in Frame.cell_arc(RIM_UNITS * uu, k, 8, rot, 1.0, 6.0):
+			arc_pts.append(c + p)
+		if arc_pts.size() >= 2:
+			f.call("polyline", arc_pts, Color(STROKE, a), Style.STRUT * uu)
+	var na: float = deg_to_rad(rot - 90.0)
+	# the N: three strokes just inside the rim at north (a mark, not a word)
+	var np: Vector2 = c + Vector2(cos(na), sin(na)) * (RIM_UNITS - 8.0) * uu
+	var h: float = 2.5 * uu
+	var nc: Color = Color(STROKE, 0.85)
+	f.call("line", np + Vector2(-h, h), np + Vector2(-h, -h), nc, maxf(1.0, 0.8 * uu))
+	f.call("line", np + Vector2(-h, -h), np + Vector2(h, h), nc, maxf(1.0, 0.8 * uu))
+	f.call("line", np + Vector2(h, h), np + Vector2(h, -h), nc, maxf(1.0, 0.8 * uu))
+	var brain: Variant = v.get("brain_deg")
+	if brain is float or brain is int:
+		var deg: float = fposmod(float(brain) + rot, 360.0)
+		var d: Vector2 = Vector2(sin(deg_to_rad(deg)), -cos(deg_to_rad(deg)))
+		var stroke: Dictionary = hair(f, MARK, Style.LINE_W)
+		f.call("line", c + d * 30.0 * uu, c + d * 62.0 * uu, stroke.color, stroke.width)
+		f.call("circle", c + d * 62.0 * uu, 2.6 * uu, MARK, true)
+		return deg
+	return null

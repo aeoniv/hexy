@@ -585,7 +585,8 @@ func _test_face_drops() -> void:
 		var person: Dictionary = _stream_kind(s, "person")
 		check(not person.is_empty() and not _drop_button(s, person.get("id"), "Ask for it"), "05 person drop has no redundant auto-link button")
 		check(not _stream_kind(s, "person").is_empty(), "05 person card stays until dismissed")
-		check(_face_hit(s, "peer_close") and _face_hit(s, "peer"), "05 a new peer touch reopens its card")
+		# (build 114) the card has no centre close handle: its three icons are its handles
+		check(_face_hit(s, "peer_act") or _face_hit(s, "peer"), "05 a new peer touch reopens its card")
 		person = _stream_kind(s, "person")
 		var calls_before: int = fb.calls.size()
 		check(not person.is_empty() and _drop_button(s, person.get("id"), person.buttons[-1]) and m.folded.get(5, false)

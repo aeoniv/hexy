@@ -159,6 +159,7 @@ const ACTS: Dictionary = {
 	"addon_install_accept": "live",
 	"together_chat": "connect",
 	"chat_leave": "connect",
+	"range_retry": "connect",
 	"body_sense": "live",
 	"skill_bind": "learn",
 	"skill_answer": "learn",
@@ -170,7 +171,7 @@ const ACTS: Dictionary = {
 	"social_answer": "learn",
 	"place_precise": "learn",
 }
-const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave", "body_sense", "skill_bind", "skill_answer", "quiet_set", "learn_try", "skill_toggle", "skill_forget", "social_save", "social_answer", "place_precise"]
+const ACT_IDS: PackedStringArray = ["skill_request", "skill_confirm", "skill_refuse", "skill_retry", "allow_all", "learn_record_start", "learn_record_pause", "learn_record_resume", "learn_record_finish", "learn_record_save", "learn_record_discard", "teach_practice_start", "teach_practice_done", "teach_practice_skip", "match_tap", "share_send", "share_keep", "share_refuse", "download", "setting_set", "prompt", "map_close", "open_settings", "cast", "birth_set", "act_start", "act_join", "act_leave", "act_stop", "song_pause", "song_resume", "addon_install_file", "addon_request", "addon_install_accept", "together_chat", "chat_leave", "range_retry", "body_sense", "skill_bind", "skill_answer", "quiet_set", "learn_try", "skill_toggle", "skill_forget", "social_save", "social_answer", "place_precise"]
 const ACT_SKILL_REQUEST: String = "skill_request"
 const ACT_SKILL_CONFIRM: String = "skill_confirm"
 const ACT_SKILL_REFUSE: String = "skill_refuse"
@@ -207,6 +208,8 @@ const ACT_ADDON_REQUEST: String = "addon_request"
 const ACT_ADDON_INSTALL_ACCEPT: String = "addon_install_accept"
 const ACT_TOGETHER_CHAT: String = "together_chat"
 const ACT_CHAT_LEAVE: String = "chat_leave"
+## (connect refactor, build 114) the meeting's distance asked again ("too noisy, retry").
+const ACT_RANGE_RETRY: String = "range_retry"
 ## (lb1) Live: the front-camera body sense, on or off (one handle).
 const ACT_BODY_SENSE: String = "body_sense"
 ## (gd3) what a saved skill triggers when Hexy sees it, and the person's yes / no to "Wave? -> rhythm".

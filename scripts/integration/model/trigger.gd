@@ -191,6 +191,12 @@ static func _notes_step(m: Object, key: String, now_ms: int) -> void:
 	m.set_meta(meta, maxi(last, top))
 
 
+## (connect refactor) Whether the ask `id` proposes an act together (rhythm, song, shot, pay).
+static func ask_is_act(m: Object, id: String) -> bool:
+	var row: Variant = (m.get_meta("trigger_asks", {}) as Dictionary).get(id)
+	return row is Dictionary and String((row as Dictionary).get("then", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT, Spine.DOOR_PAY]
+
+
 ## Hexy's ask: one line with [yes] [no]; an older ask still open closes (its chips go).
 static func ask(m: Object, e: Dictionary, now_ms: int) -> void:
 	var then: String = String(e.get("then", ""))

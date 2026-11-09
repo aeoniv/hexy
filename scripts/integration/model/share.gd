@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "act_stop"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop"]
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -502,7 +502,7 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
-		"act_stop":
+		"share_stop":
 			# (share refactor) Stop: the act ends on both phones (the act's stop, said to the room)
 			var sact: String = String(a.get("act", ""))
 			print("hexy proof: share_stop act=%s" % sact)
@@ -516,7 +516,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var selected: String = chosen_peer(m)
 			var linked: bool = selected != ""
 			if act_running(m, act):
-				return tap(m, {"do": "act_stop", "act": act}, _v, now_ms)
+				return tap(m, {"do": "share_stop", "act": act}, _v, now_ms)
 			var why: String = _door_reason(m, act, linked)
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)

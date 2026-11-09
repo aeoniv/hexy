@@ -114,6 +114,7 @@ extends RefCounted
 ##                                                          sight and place have no
 ##                                                          source, so H stays absent)
 
+const DriveScript = preload("res://scripts/creature/drive.gd")
 const Senses = preload("res://scripts/logic/senses/senses.gd")
 const Brain = preload("res://scripts/logic/brain/brain.gd")
 const Q6 = preload("res://scripts/logic/q6/q6.gd")
@@ -348,6 +349,7 @@ func tick(now_ms: int) -> Dictionary:
 	# (hx1) The linked Hexys' received histories: count and latest figure each.
 	last_tick["peer_histories"] = actions.peer_histories_view()
 	last_tick["together"] = together.tick(now_ms)
+	_brain_goal(last_tick)
 	last_tick["together_seams"] = together.seams()
 	# (mc1) The meeting and the chat together with a Hexy near (actions.gd).
 	last_tick["together_chat"] = actions.together_chat_tick(last_tick, now_ms)
@@ -467,3 +469,30 @@ static func voice_status(runtime: Object) -> Dictionary:
 	if not runtime.available():
 		return {"available": false, "card": null, "line": Mnn.NO_VOICE, "why": runtime.why_unavailable()}
 	return {"available": true, "card": null, "line": null, "why": "Cards.word not built"}
+
+
+## (connect refactor, owner 2026-11-09) THE BRAIN'S GOAL: the closest linked Hexy with a chirp
+## distance and a compass (drive.gd near_lean) is fed to the fly brain's central complex as its
+## steering goal (fly_central_complex.gd set_target_heading, allocentric: that Hexy's world
+## direction = my compass + its blip angle); nobody near: the goal is cleared and the brain wanders.
+var _goal_said: String = ""
+
+
+func _brain_goal(tick: Dictionary) -> void:
+	var cc: Variant = brain.character.central_complex if brain != null and brain.get("character") != null else null
+	if cc == null or not cc.has_method("set_target_heading"):
+		return
+	var near: Dictionary = DriveScript.near_lean(tick)
+	var mine: Variant = (tick.get("radar_facing", {}) as Dictionary).get("deg") if tick.get("radar_facing") is Dictionary else null
+	if near.is_empty() or not (mine is float or mine is int):
+		if bool(cc.get("has_target")):
+			cc.clear_target()
+			_goal_said = ""
+			print("hexy proof: brain_goal none")
+		return
+	var goal: float = fposmod(float(mine) + float(near["bearing"]), 360.0)
+	cc.set_target_heading(deg_to_rad(goal))
+	var said: String = "%d %s" % [int(roundf(goal)), String(near["id"]).left(8)]
+	if said != _goal_said:
+		_goal_said = said
+		print("hexy proof: brain_goal %d to=%s" % [int(roundf(goal)), String(near["id"]).left(8)])

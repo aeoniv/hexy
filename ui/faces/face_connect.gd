@@ -49,6 +49,7 @@ const HIT_UNITS: float = Radar.HIT_UNITS
 var _drawn_heading: Variant = null
 var _drawn_blips: Dictionary = {}
 var _needle: Variant = null
+var _needle_said: String = ""
 var _blip_said: Dictionary = {}
 var _icons_said: Dictionary = {}
 
@@ -149,16 +150,17 @@ func build(v: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var uu: float = _uu()
 	var shell: Variant = v.get("shell")
-	# The brain's eight levels fill the wedges from the centre out.
-	var sec: Variant = v.get("sectors")
-	if sec is Array and (sec as Array).size() == 8:
-		for i in range(8):
-			var lv: Variant = (sec as Array)[i]
-			if (lv is float or lv is int) and is_finite(float(lv)) and float(lv) > 0.0:
-				var pts: PackedVector2Array = PackedVector2Array([c])
-				for p in Frame.arc_points(SECTOR_UNITS * uu * minf(1.0, float(lv)), float(i) * 45.0 - 22.5, float(i) * 45.0 + 22.5):
-					pts.append(c + p)
-				poly(pts, Color(SECTOR, 0.12))
+	# (connect refactor, owner 2026-11-09) the calcium radar as a compass rose fixed to the world,
+	# the needle = Hexy's attention (Radar.calcium)
+	var fdeg: Variant = (v.get("facing", {}) as Dictionary).get("deg")
+	var nd: Variant = Radar.calcium(self, {"sectors": v.get("sectors"), "bump": v.get("bump"), "brain_deg": v.get("brain_deg")}, fdeg)
+	if nd != null:
+		_needle = nd
+		var wedge: int = int(roundf(fposmod(float(v.get("brain_deg")), 360.0) / 45.0)) % 8
+		var said: String = "%d %d" % [int(roundf(float(nd))), wedge]
+		if said != _needle_said:
+			_needle_said = said
+			print("hexy drawn: brain_needle %d wedge=%d" % [int(roundf(float(nd))), wedge])
 	# The three hop circles: dashed while the mesh holds no list.
 	var dashed: bool = bool(v.get("dashed", false))
 	# (cl2) the rings are the original radar's (scripts/integration/radar/fly_calcium_radar_original.gd:
@@ -167,29 +169,11 @@ func build(v: Dictionary) -> void:
 		_metric_rings(v["metric"], dashed, not (shell is Dictionary))
 	else:
 		_orig_rings(v, dashed)
-	# The rim: eight arcs, one per wedge; the heading's bump lights them.
-	var bump: Variant = v.get("bump")
-	for k in range(8):
-		var a: float = 0.12
-		if bump is Array and (bump as Array).size() == 8:
-			a = 0.12 + 0.88 * clampf(float(bump[k]), 0.0, 1.0)
-		var arc_pts: PackedVector2Array = PackedVector2Array()
-		for p in Frame.cell_arc(RIM_UNITS * uu, k, 8, 0.0, 1.0, 6.0):
-			arc_pts.append(c + p)
-		if arc_pts.size() >= 2:
-			polyline(arc_pts, Color(STROKE, a), Style.STRUT * uu)
 	if shell is Dictionary:
 		_shell(v, shell)
 		return
 	var facing: Dictionary = v.get("facing", {})
-	# (connect refactor) the needle is Hexy's brain heading, labelled "brain" on the rim; my
-	# compass is a separate short tick
-	var brain: Variant = v.get("brain_deg")
-	if brain is float or brain is int:
-		_needle = float(brain)
-		Radar.needle(self, float(_needle))
-		var ba: float = deg_to_rad(float(brain) - 90.0)
-		label(c + Vector2(cos(ba), sin(ba)) * (RIM_UNITS - 9.0) * uu, "brain", Style.type_px(Style.TINY, u), Color(STROKE, 0.8), true)
+	# (connect refactor) my compass: a short gold tick on the rim
 	if facing.get("deg") is float or facing.get("deg") is int:
 		var ca: float = deg_to_rad(float(facing.deg) - 90.0)
 		var cd: Vector2 = Vector2(cos(ca), sin(ca))
@@ -229,10 +213,6 @@ func build(v: Dictionary) -> void:
 	else:
 		var sd: float = px(Hex.CELL.y / 2.0)
 		hit(Rect2(c - Vector2(sd, sd), Vector2(sd, sd) * 2.0), act)
-	var hw: Variant = v.get("heading_wedge")
-	if bump is Array and hw is int and int(hw) >= 0:
-		var rp: Vector2 = c + Frame.place_cell(RIM_UNITS * uu, float(hw), 8)
-		hit(Rect2(rp - Vector2(HIT_UNITS, HIT_UNITS) * uu, Vector2(HIT_UNITS, HIT_UNITS) * uu * 2.0), {"do": "heading"})
 
 
 ## One Hexy near: its via line, the arc over its wedge when it is heard through another, its mark.
@@ -267,9 +247,14 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		poly(PackedVector2Array([tip, base + side_v, base - side_v]), Color(MARK, light) if bool(met["nose"]) else Style.NONE, Color(MARK, light), px(1.0))
 		var dm: Variant = met.get("distance_m")
 		var dtext: String = _metres(float(dm)) if (dm is float or dm is int) else "unknown"
-		if dm is float or dm is int:
-			label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), dtext + " m", Style.type_px(Style.TINY, u), Color(MARK, light), false)
-		var said: String = "%s m=%s angle=%d" % [String(mk["id"]).left(8), dtext, int(roundf(float(met["angle"])))]
+		# (build 114) the label: "<x> m" after a landed round, "measuring..." while it runs,
+		# "too noisy, retry" after a failed one (a handle that asks the round again)
+		var said_label: String = String(met.get("label", ""))
+		if said_label != "":
+			var lr: Rect2 = label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), said_label, Style.type_px(Style.TINY, u), Color(MARK, light), false)
+			if bool(met.get("retry", false)) and bool(mk.get("touchable", true)):
+				hit(lr, {"do": "range_retry", "id": String(mk["id"])})
+		var said: String = "%s m=%s angle=%d label=%s" % [String(mk["id"]).left(8), dtext, int(roundf(float(met["angle"]))), said_label]
 		if String(_blip_said.get(String(mk["id"]), "")) != said:
 			_blip_said[String(mk["id"])] = said
 			print("hexy drawn: connect_blip " + said)
@@ -344,22 +329,28 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 	var cells: Array = [1, 3, 5]
 	for i in range(acts.size()):
 		var cell: Dictionary = acts[i]
-		var at: Vector2 = shell_cell(cells[i] if i < cells.size() else 1)
+		var at: Vector2 = _ctr() + (shell_cell(cells[i] if i < cells.size() else 1) - _ctr()) * 0.78
 		var lit: bool = bool(cell["lit"])
-		hex_handle(at, "solid" if lit else "dim", "", {"do": "peer_act", "act": String(cell["act"])})
-		var col: Color = MARK if lit else Color(MARK, 0.4)
+		# (build 114) big bright icons: a filled cell, the kit's bright stroke, a word under each
+		var cr: float = px(Hex.CELL.y) * 0.6
+		poly(HexGrid.hexagon(at, cr), Color(Kit.HEX_SOLID, 0.95 if lit else 0.35), Kit.INK if lit else Color(Kit.INK, 0.45), px(2.0))
+		hit(Rect2(at - Vector2(cr, cr), Vector2(cr, cr) * 2.0), {"do": "peer_act", "act": String(cell["act"])})
+		var col: Color = Kit.INK if lit else Color(Kit.INK, 0.45)
+		var word: String = String(cell["act"])
 		match String(cell["act"]):
 			ConnectSpine.DOOR_CHAT:
 				_icon_chat(at, col)
 			ConnectSpine.DOOR_MATCH:
 				_icon_match(at, col, shell.get("match"))
+				var sc: Variant = match_score(shell.get("match"))
+				word = "match %d%%" % int(sc) if sc != null else "match"
 			"leave":
 				_icon_leave(at, col)
+		label(at + Vector2(0.0, cr + px(10.0)), word, Style.type_px(Style.SMALL, u), Kit.INK if lit else Color(Kit.INK, 0.5), true, Kit.bold())
 		var isaid: String = "%s %s" % [String(cell["act"]), "lit" if lit else "dim"]
 		if String(_icons_said.get(String(cell["act"]), "")) != isaid:
 			_icons_said[String(cell["act"])] = isaid
 			print("hexy drawn: connect_icon " + isaid)
-	hex_handle(_ctr(), "solid", "", {"do": "peer_close"})
 	var pair: Variant = shell.get("pair")
 	if pair is Dictionary and (pair as Dictionary).get("me") is int and (pair as Dictionary).get("them") is int:
 		# (sh1) the pair: one vector equilibrium, struts coloured by pair state (amber me, cyan them)
@@ -368,27 +359,32 @@ func _shell(_v: Dictionary, shell: Dictionary) -> void:
 		circle(_ctr() + Vector2(px(10.0), 0.0), px(3.0), MARK, true)
 
 func _icon_chat(at: Vector2, col: Color) -> void:
-	var w: float = px(16.0)
-	var h: float = px(11.0)
-	var r := Rect2(at - Vector2(w / 2.0, h / 2.0 + px(2.0)), Vector2(w, h))
-	box(r, Style.NONE, col, px(1.4), px(3.0))
-	poly(PackedVector2Array([r.position + Vector2(px(4.0), h), r.position + Vector2(px(9.0), h), r.position + Vector2(px(3.0), h + px(5.0))]), col)
+	var w: float = px(32.0)
+	var h: float = px(22.0)
+	var r := Rect2(at - Vector2(w / 2.0, h / 2.0 + px(4.0)), Vector2(w, h))
+	box(r, Style.NONE, col, px(2.6), px(6.0))
+	poly(PackedVector2Array([r.position + Vector2(px(8.0), h), r.position + Vector2(px(18.0), h), r.position + Vector2(px(6.0), h + px(10.0))]), col)
+
+
+## The match's score: the share of the six figure lines the two agree on, null without a result.
+static func match_score(value: Variant) -> Variant:
+	if value is Dictionary and (value as Dictionary).get("result") is Dictionary:
+		var d: int = clampi(int(((value as Dictionary)["result"] as Dictionary).get("sun_figure_distance", 6)), 0, 6)
+		return int(roundf(100.0 * float(6 - d) / 6.0))
+	return null
 
 
 ## Two overlapping circles and the match's score: the share of the six figure lines the two
 ## agree on (the match result's sun_figure_distance); no result, no number.
-func _icon_match(at: Vector2, col: Color, value: Variant) -> void:
-	circle(at + Vector2(-px(4.0), -px(3.0)), px(6.0), col, false, px(1.4))
-	circle(at + Vector2(px(4.0), -px(3.0)), px(6.0), col, false, px(1.4))
-	if value is Dictionary and (value as Dictionary).get("result") is Dictionary:
-		var d: int = clampi(int(((value as Dictionary)["result"] as Dictionary).get("sun_figure_distance", 6)), 0, 6)
-		label(at + Vector2(0.0, px(12.0)), "%d%%" % int(roundf(100.0 * float(6 - d) / 6.0)), Style.type_px(Style.TINY, u), col, true)
+func _icon_match(at: Vector2, col: Color, _value: Variant) -> void:
+	circle(at + Vector2(-px(8.0), 0.0), px(12.0), col, false, px(2.6))
+	circle(at + Vector2(px(8.0), 0.0), px(12.0), col, false, px(2.6))
 
 
 func _icon_leave(at: Vector2, col: Color) -> void:
-	box(Rect2(at - Vector2(px(8.0), px(8.0)), Vector2(px(9.0), px(16.0))), Style.NONE, col, px(1.4))
-	line(at + Vector2(-px(2.0), 0.0), at + Vector2(px(9.0), 0.0), col, px(1.4))
-	poly(PackedVector2Array([at + Vector2(px(11.0), 0.0), at + Vector2(px(6.0), -px(4.0)), at + Vector2(px(6.0), px(4.0))]), col)
+	box(Rect2(at - Vector2(px(16.0), px(16.0)), Vector2(px(18.0), px(32.0))), Style.NONE, col, px(2.6))
+	line(at + Vector2(-px(4.0), 0.0), at + Vector2(px(18.0), 0.0), col, px(2.6))
+	poly(PackedVector2Array([at + Vector2(px(22.0), 0.0), at + Vector2(px(12.0), -px(8.0)), at + Vector2(px(12.0), px(8.0))]), col)
 
 
 ## Edges read the Sun figure distance; the two small kit hexagons read wishes.

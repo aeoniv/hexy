@@ -1512,6 +1512,9 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		# together and the cast are not offered: a rule's ask brings its own chips
 		if state == 4 and (String(o.key).begins_with(Spine.ACT_ACT_START + ":") or String(o.key) == Spine.ACT_CAST):
 			continue
+		# (connect refactor, build 114) the acts together are offered on Share, never on Connect
+		if state == 5 and String(o.key).begins_with(Spine.ACT_ACT_START + ":"):
+			continue
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
@@ -1523,6 +1526,9 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		_guide_bubble(bubbles)
 	# (gd3) Hexy's open question "Wave? → start rhythm" is the newest line: the floating
 	# room keeps it whole with its [yes] [no] (an older line or the guide gives way).
+	if state == 5:
+		# (connect refactor, build 114) "<hexy> is near, start our rhythm?": an act's ask waits for Share
+		bubbles = bubbles.filter(func(b): return not (Trigger.owns(self, String(b.id)) and Trigger.ask_is_act(self, String(b.id))))
 	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
 	if not open_asks.is_empty():
 		bubbles = bubbles.filter(func(b): return not open_asks.has(b)) + open_asks
