@@ -5,9 +5,12 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## timer of its own (the 20 s MEETING_MS ended it by itself with the Fold beside the A22).
 ## A touch on it closes it until the Hexy leaves the window and comes back.
 const MEETING_MS: int = 20000  # kept for the closed mark (-MEETING_MS); no longer a timer
-## (cl2) The retired radar, carried whole: its geometry places the rings and the blips.
-## (fx1) loaded where it is first used, not with this script: it is off the first frame's path
-const OrigRadar_PATH: String = "res://scripts/integration/radar/fly_calcium_radar_original.gd"
+## (port batch 1) The original radar (ix64-hexy scripts/social/radar.gd), carried whole: its
+## plot_all places the rings and the blips (radar_geometry). (fx1) loaded where it is first
+## used, not with this script: it is off the first frame's path.
+const OrigRadar_PATH: String = "res://scripts/integration/radar/radar.gd"
+## The dial radius the original's pixel floors are read against (its own tests' phone-ish R).
+const RADAR_R_PX: float = 400.0
 ## 05 CONNECT, the radar of the Hexys near: the view (the hop circles, the
 ## eight wedges, the marks, the links, the room, the shell of one touched
 ## Hexy), the taps and the person card. Static: every function takes the host
@@ -112,7 +115,8 @@ static func marks(peers: Variant) -> Array[Dictionary]:
 			"facing": pd.get("facing", {}), "last_seen_ms": pd.get("last_seen_ms"),
 			"direct": pd.get("direct") == true, "linked": pd.get("linked") == true, "via": String(pd.get("via", "")),
 			"band": String(pd.get("band")), "light": light, "angle": 0.0, "hollow": wedge < 0, "skills": skills,
-			"bearing": pd.get("bearing") if (pd.get("bearing") is float or pd.get("bearing") is int) else null})
+			"bearing": pd.get("bearing") if (pd.get("bearing") is float or pd.get("bearing") is int) else null,
+			"geo": pd.get("geo") if pd.get("geo") is Dictionary else null})
 	var total: Dictionary = {}
 	for mk in shown:
 		var key: String = "%d:%d" % [mk["hops"], mk["wedge"]]
@@ -627,7 +631,7 @@ static func view(m: Object) -> Dictionary:
 		out["joined"] = joined(m, shown)
 	# (cl2) the original radar's geometry: its three rings (touch / room / far as fractions of
 	# its field) and each blip at its bearing when one exists, else on its ring by hops.
-	out["radar_geo"] = radar_geometry(shown)
+	out["radar_geo"] = radar_geometry(shown, m.tick.get("geo") if m.tick.get("geo") is Dictionary else {}, float(heading) if heading != null else 0.0)
 	# (connect refactor, owner 2026-11-09) the blips on a metric scale from the chirp distance,
 	# at the other phone's compass against mine; the needle is the brain's heading.
 	var rng: Variant = together(m).get("ranges")
@@ -704,37 +708,35 @@ static func meeting_words(peer: String, me: Variant, them: Variant) -> String:
 	return "%s: you are %s, they are %s" % [who, a, b]
 
 
-## (cl2) The original radar's geometry for the marks: {rings: [touch, room, far] fractions of
-## the field, field: the field's share of the disc, marks: id -> {frac, angle (degrees clockwise
-## from the top), by: "bearing" | "ring"}}. A bearing (degrees, the nav door's) places a blip
-## by the original's peer_plots; without one it sits on its ring at the fan angle of marks().
-static func radar_geometry(shown: Array[Dictionary]) -> Dictionary:
-	var r: Control = load(OrigRadar_PATH).new()
-	var cls: Dictionary = {}
-	var brg: Dictionary = {}
-	var seen: Dictionary = {}
+## (port batch 1) The original radar's geometry for the marks, from ix64-hexy's own radar
+## (scripts/integration/radar/radar.gd, carried whole from scripts/social/radar.gd): its
+## Radar.plot_all seats every Hexy near exactly as the original dial did -- a peer whose fix and
+## ours are placeable at its real bearing (heads-up: bearing - my heading) and log distance, else
+## on its proximity class's "direction unknown" ring (touch / room / far), seats spread evenly.
+## Returns {rings: the 10 m / 100 m / 1 km rings as fractions of the dial, field: the dial's share
+## of the disc, marks: id -> {frac, angle (degrees clockwise from the top), by: "bearing" | "ring"}}.
+## `mine_fix` and each mark's "geo" are the original's {lat, lon, acc}; absent, a Hexy sits on its ring.
+static func radar_geometry(shown: Array[Dictionary], mine_fix: Dictionary = {}, heading: float = 0.0) -> Dictionary:
+	var OrigRadar: GDScript = load(OrigRadar_PATH)
+	var all: Dictionary = {}
+	var prox: Dictionary = {}
 	for mk in shown:
 		var id: String = String(mk["id"])
-		cls[id] = load(OrigRadar_PATH).CLS_ROOM if int(mk.get("slot_hops", mk["hops"])) <= 1 else load(OrigRadar_PATH).CLS_FAR
-		seen[id] = Clock.ms_or_ticks(-1)
-		if mk.get("bearing") is float or mk.get("bearing") is int:
-			brg[id] = deg_to_rad(float(mk["bearing"]) - 90.0)
-	r.set_peer_proximity(cls)
-	r.set_peer_bearings(brg)
-	r.set_peer_seen(seen)
-	var plots: Dictionary = r.peer_plots()
+		var f: Variant = mk.get("facing")
+		all[id] = {"name": String(mk.get("name", "")), "geo": mk.get("geo"),
+			"head": (f as Dictionary).get("deg") if f is Dictionary else null}
+		prox[id] = OrigRadar.CLS_ROOM if int(mk.get("slot_hops", mk["hops"])) <= 1 else OrigRadar.CLS_FAR
+	var plots: Dictionary = OrigRadar.plot_all(mine_fix, all, prox, RADAR_R_PX, heading)
 	var rings: Array = []
-	for c in load(OrigRadar_PATH).RING_ORDER:
-		rings.append(load(OrigRadar_PATH).ring_frac(c))
+	for d in OrigRadar.RING_M:
+		rings.append(OrigRadar.log_radius(float(d), RADAR_R_PX) / RADAR_R_PX)
 	var marks_out: Dictionary = {}
-	for mk in shown:
-		var id: String = String(mk["id"])
-		var p: Dictionary = plots.get(id, {})
-		if bool(p.get("bearing", false)):
-			marks_out[id] = {"frac": float(p["frac"]), "angle": fposmod(rad_to_deg(float(p["screen"])) + 90.0, 360.0), "by": "bearing"}
-		else:
-			marks_out[id] = {"frac": load(OrigRadar_PATH).ring_frac(String(cls[id])), "angle": float(mk["angle"]), "by": "ring"}
-	r.free()
+	for id in plots:
+		var p: Dictionary = plots[id]
+		var off: Vector2 = p.get("offset", Vector2.ZERO)
+		marks_out[id] = {"frac": float(p["radius"]) / RADAR_R_PX,
+			"angle": fposmod(rad_to_deg(atan2(off.x, -off.y)), 360.0),
+			"by": "bearing" if bool(p["placed"]) and not bool(p["ring"]) else "ring"}
 	return {"rings": rings, "field": 0.9, "marks": marks_out}
 
 

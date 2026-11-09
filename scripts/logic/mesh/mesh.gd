@@ -171,6 +171,13 @@ const MAX_OPEN_OFFERS: int = 8
 const MAX_OPEN_BYTES: int = 262144
 const MAX_EVENTS: int = 32
 const WIRE_KIND: String = Spine.RADIO.k6
+## (port batch 1) R5, THE LIVE WIRE (ix64-hexy scripts/net/live_stream.gd), wired as its
+## scripts/shell/net_wiring.gd setup_live / push_live_audio / on_live_set and scripts/main.gd's
+## live lane do it; it reaches the phones near through this mesh's fabric (emit_event), P2P only.
+const LiveStreamScript = preload("res://scripts/logic/mesh/live_stream.gd")
+var live_stream: RefCounted = null
+var _live_tone_phase := 0.0
+var _live_last_ms: int = -1
 
 var wmn: Node = null
 var started: bool = false
@@ -223,6 +230,7 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 		_why = String(wmn.absent_why()) if String(wmn.absent_why()) != "" else "the mesh could not start (%d)" % err
 		return {"ok": false, "reason": _why}
 	wmn.fabric.fabric_event.connect(_on_fabric_event)
+	setup_live()
 	wmn.fabric.peer_found.connect(func(_i: String, _n: String) -> void: found_changed.emit())
 	wmn.fabric.peer_lost.connect(func(_i: String) -> void: found_changed.emit())
 	wmn.fabric.linked.connect(func(_i: String) -> void: found_changed.emit())
@@ -381,6 +389,15 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		wmn.broadcast({"bits": _sent_x, "moving": 0}, {"bits": _sent_x, "moving": 0, "source": "brain"})
 	wmn.fabric.tick()
 	wmn._process(0.0)
+	# R5 - THE PLAY HEAD. This can only hand booked frames (or silence) to the
+	# deck; nothing here starts a stream. A phone that is itself streaming also
+	# feeds the wire here.
+	if live_stream != null:
+		live_stream.fabric_id = String(wmn.fabric_id())
+		live_stream.drain(Clock.the().ticks_ns())
+		if live_stream.sending():
+			push_live_audio(0.0 if _live_last_ms < 0 else float(now_ms - _live_last_ms) / 1000.0)
+	_live_last_ms = now_ms
 	for tid in _transfers:
 		var t: Dictionary = _transfers[tid]
 		if String(t.state) != "pending":
@@ -467,6 +484,14 @@ func _on_lost(id: String) -> void:
 
 
 func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> void:
+	# R5 - THE LIVE LANE. A frame that misses its instant is silence; the
+	# protocol decides that, this only hands the datagram over.
+	if kind == LiveStreamScript.KIND_START or kind == LiveStreamScript.KIND_FRAME 			or kind == LiveStreamScript.KIND_STOP:
+		if live_stream != null:
+			var lline := String(live_stream.on_event(src, kind, body))
+			if lline != "":
+				print("live: ", lline)
+		return
 	if kind != WIRE_KIND:
 		return
 	_on_event(src, body)
@@ -514,6 +539,52 @@ func _send_to(peer: String, payload: Dictionary) -> void:
 
 
 # -- the facade --------------------------------------------------------------------
+
+## R5 - THE LIVE WIRE. Same bargain as the chirp lane and the track pool: the
+## protocol is pure and opens nothing, `live_deck` is the one place the
+## generator lives, and both wires reach the mesh through `fabric.emit_event`.
+func setup_live() -> void:
+	live_stream = LiveStreamScript.new(func(): return Clock.the().ticks_ns())
+	live_stream.fabric_id = String(wmn.fabric_id())
+	live_stream.offset_ms_for = func(src: String) -> float:
+		return float(clock_for(src).get("offset_ms", 0.0))
+	live_stream.wants_send.connect(func(kind: String, body: Dictionary, ttl: int):
+		if wmn != null and wmn.fabric != null:
+			wmn.fabric.emit_event(kind, body, ttl))
+	live_stream.said.connect(func(line: String):
+		print("live: ", line))
+	live_stream.noted.connect(func(line: String):
+		print("live: ", line))
+
+
+## R5 - WHAT GOES OUT WHILE THIS PHONE IS LIVE. No microphone tap is wired yet,
+## so the source is a small generated tone - honest and small, the same shape
+## the pre-R4 rave fell back to when it had no file. `push` chops it into
+## frames itself; this only ever hands over whatever one frame's worth
+## of wall time is.
+func push_live_audio(delta: float) -> void:
+	var n := int(round(delta * float(LiveStreamScript.RATE_HZ)))
+	if n <= 0 or live_stream == null:
+		return
+	var pcm := PackedByteArray()
+	pcm.resize(n * 2)
+	for i in n:
+		pcm.encode_s16(i * 2, int(sin(_live_tone_phase) * 8000.0))
+		_live_tone_phase += TAU * 440.0 / float(LiveStreamScript.RATE_HZ)
+	live_stream.push(pcm)
+
+
+## THE TOGGLE. `on` is the request, not a report - a second press while already
+## streaming (or already stopped) is refused OUT LOUD by [LiveStream] itself.
+func on_live_set(on: bool) -> String:
+	if live_stream == null:
+		return "I have no live wire to open"
+	if on:
+		live_stream.start()
+	else:
+		live_stream.stop()
+	return ""
+
 
 ## contracts Mesh.peers(): null until started; [] = nobody linked.
 func peers() -> Variant:

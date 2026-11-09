@@ -33,6 +33,11 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/port/test_radar_smoke.gd",  # (port batch 1) ix64-hexy tests/radar_smoke.gd, not the frozen source
+	"res://tests/port/test_ask_sheet_smoke.gd",  # (port batch 1) ix64-hexy tests/ask_sheet_smoke.gd, not the frozen source
+	"res://tests/port/test_live_stream_smoke.gd",  # (port batch 1) ix64-hexy tests/live_stream_smoke.gd, not the frozen source
+	"res://tests/port/test_ear_smoke.gd",  # (port batch 1) ix64-hexy tests/ear_smoke.gd, not the frozen source
+	"res://tests/port/test_clock_graph_smoke.gd",  # (port batch 1) ix64-hexy tests/chirp_sync_smoke.gd (ClockGraph sections), not the frozen source
 	"res://tests/integration/test_reflect_pair.gd",
 	"res://tests/integration/test_reflect_forecast.gd",
 	"res://tests/integration/test_radar_truth.gd",

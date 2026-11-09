@@ -10,7 +10,8 @@ extends SceneTree
 ##   5  the meeting writes no line of its own; no Reflect reading follows the person to Connect
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
-const OrigRadar = preload("res://scripts/integration/radar/fly_calcium_radar_original.gd")
+const OrigRadar = preload("res://scripts/integration/radar/radar.gd")
+const CalciumRadar = preload("res://scripts/integration/radar/fly_calcium_radar_original.gd")
 const Face = preload("res://ui/faces/face_connect.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Presence = preload("res://scripts/logic/mesh/presence.gd")
@@ -70,14 +71,22 @@ func _initialize() -> void:
 		m3.face_tap({"do": "meet_door", "door": door, "id": "fold"}, 2000)
 	check(fb.calls.is_empty() and m3.state == 1, "retired meeting doors do nothing")
 	# 4: placement and glyph.
-	var shown: Array[Dictionary] = Connect.marks([peer("here", {"bearing": 90.0}), peer("here", {"id": "a22", "hops": 2})])
-	var geo: Dictionary = Connect.radar_geometry(shown)
+	# (port batch 1) the geometry is ix64-hexy's own radar (scripts/social/radar.gd plot_all): a
+	# peer whose fix and ours are placeable sits at its real bearing; without fixes it waits on
+	# its proximity class's "direction unknown" ring (hops 1 room, else far).
+	var mine_fix: Dictionary = {"lat": 52.5200, "lon": 13.4050, "acc": 12.0}
+	var shown: Array[Dictionary] = Connect.marks([peer("here", {"geo": {"lat": 52.5200, "lon": 13.4198, "acc": 12.0}}), peer("here", {"id": "a22", "hops": 2})])
+	var geo: Dictionary = Connect.radar_geometry(shown, mine_fix, 0.0)
 	var gb: Dictionary = geo["marks"]["fold"]
 	var gr: Dictionary = geo["marks"]["a22"]
-	check(gb["by"] == "bearing" and is_equal_approx(float(gb["angle"]), 90.0) and is_equal_approx(float(gb["frac"]), OrigRadar.ring_frac("room")),
-		"a bearing of 90 places the blip at 90 on the room ring (%s)" % str(gb))
-	check(gr["by"] == "ring" and is_equal_approx(float(gr["frac"]), OrigRadar.ring_frac("far")), "no bearing, two hops: on the far ring")
-	check(geo["rings"] == [OrigRadar.ring_frac("touch"), OrigRadar.ring_frac("room"), OrigRadar.ring_frac("far")], "the rings are the original's")
+	check(gb["by"] == "bearing" and absf(float(gb["angle"]) - 90.0) < 1.0,
+		"a peer 1 km east is placed at its bearing, 90 (%s)" % str(gb))
+	check(gr["by"] == "ring" and is_equal_approx(float(gr["frac"]), maxf(OrigRadar.unknown_radius(OrigRadar.CLS_FAR, Connect.RADAR_R_PX), OrigRadar.min_peer_radius()) / Connect.RADAR_R_PX),
+		"no fix, two hops: on the far ring")
+	var want_rings: Array = []
+	for d in OrigRadar.RING_M:
+		want_rings.append(OrigRadar.log_radius(d, Connect.RADAR_R_PX) / Connect.RADAR_R_PX)
+	check(geo["rings"] == want_rings, "the rings are the original's (10 m / 100 m / 1 km)")
 	var m4 = Model.new()
 	_tick(m4, [peer("here", {"linked": false, "bearing": 90.0})], 1000, {"peer_histories": {"count": 1, "peers": [{"hexy": "fold", "t": 1, "figure": 5}]}})
 	var f = Face.new()
@@ -86,7 +95,7 @@ func _initialize() -> void:
 	f.show_view(m4.face_view(5), 1.0)
 	var R: float = 180.0
 	var p: Vector2 = f.blip_at(m4.face_view(5), m4.face_view(5)["marks"][0])
-	var exp: Vector2 = Vector2(180, 180) + Vector2(1, 0) * R * 0.9 * OrigRadar.ring_frac("room")
+	var exp: Vector2 = Vector2(180, 180) + Vector2(1, 0) * R * 0.9 * CalciumRadar.ring_frac("room")
 	check(p.distance_to(exp) < 0.5, "the blip is drawn at its bearing (%s vs %s)" % [p, exp])
 	var g: Vector2 = p + Vector2((Face.MARK_UNITS + 7.0) * 360.0 / 200.0, 0.0)
 	var dots: Array = f.items.filter(func(it): return it.type == "circle" and it.c.distance_to(g) < 9.0 and it.c.distance_to(g) > 5.0)
