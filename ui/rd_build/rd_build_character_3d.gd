@@ -1062,7 +1062,7 @@ func _build_dragon_ground_shadow() -> void:
 	ground_shadow_mesh_inst.name = "DragonGroundShadow"
 	ground_shadow_mesh_inst.mesh = disc_mesh
 	ground_shadow_mesh_inst.material_override = shadow_mat
-	ground_shadow_mesh_inst.position = Vector3(0.0, -0.155, -0.06)
+	ground_shadow_mesh_inst.position = Vector3(0.0, -0.366, 0.0)
 	ground_shadow_mesh_inst.visible = crystal_shell_visible
 	add_child(ground_shadow_mesh_inst)
 
