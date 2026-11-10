@@ -398,6 +398,21 @@ func room_now() -> Variant:
 
 
 ## The last paired moment's real JPEGs, in the shot's roster order.
+## (one tap per feature) The last shot's moment for the take swap (net_shell.haul_moment):
+## {key, me, roster, own: path of this phone's take in the moment's folder}; {} while none.
+func shot_moment() -> Dictionary:
+	if _last_moment.is_empty() or session == null:
+		return {}
+	var dir: String = _moment_dir(int(_last_moment["at"]))
+	var me: String = String(session.my_id())
+	var own: String = ""
+	for ext: String in CLIP_EXTS:
+		if FileAccess.file_exists(dir.path_join(me + "." + ext)):
+			own = dir.path_join(me + "." + ext)
+			break
+	return {"key": str(int(_last_moment["at"])), "me": me, "roster": (_last_moment["roster"] as Array).duplicate(), "own": own}
+
+
 func moment_frames() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	if _last_moment.is_empty() or session == null:

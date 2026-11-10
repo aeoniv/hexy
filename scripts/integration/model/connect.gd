@@ -343,7 +343,10 @@ static func range_label(known: bool, d: Variant, state: String) -> String:
 	return ""
 
 
-static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}) -> Dictionary:
+## `geo_angles`: id -> degrees (heads-up) from the original radar's real bearing, given only when
+## both phones hold a GPS fix (radar_geometry "by": "bearing"); it wins the blip's angle. Without
+## it the native placement (the peer's compass against mine, else the fan angle) holds.
+static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}, geo_angles: Dictionary = {}) -> Dictionary:
 	var rings: Array = []
 	for r: float in METRIC_RINGS_M:
 		rings.append({"m": r, "frac": metric_frac(r)})
@@ -354,12 +357,15 @@ static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Di
 		var known: bool = r is Dictionary and ((r as Dictionary).get("m") is float or (r as Dictionary).get("m") is int)
 		var f: Variant = mk.get("facing")
 		var ang: Variant = compass_angle((f as Dictionary).get("deg") if f is Dictionary else null, my_deg)
+		var by_geo: bool = geo_angles.get(id) is float
+		if by_geo:
+			ang = float(geo_angles[id])
 		marks_out[id] = {"frac": metric_frac(float((r as Dictionary)["m"])) if known else UNKNOWN_FRAC,
 			"angle": float(ang) if ang != null else float(mk.get("angle", 0.0)),
 			"distance_m": float((r as Dictionary)["m"]) if known else null,
 			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": ang != null,
 			"label": range_label(known, (r as Dictionary).get("m") if known else null, String(states.get(id, ""))),
-			"retry": not known and String(states.get(id, "")) == "failed"}
+			"retry": not known and String(states.get(id, "")) == "failed", "by": "geo" if by_geo else "native"}
 	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
 
 
@@ -636,7 +642,17 @@ static func view(m: Object) -> Dictionary:
 	# at the other phone's compass against mine; the needle is the brain's heading.
 	var rng: Variant = together(m).get("ranges")
 	var rstate: Variant = together(m).get("range_state")
-	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {})
+	# (one tap per feature, owner 2026-11-10) distance is the native chirp's (rings 1 / 3 / 10 m);
+	# the original's geo bearing turns a blip only when both phones hold a GPS fix.
+	var geo_angles: Dictionary = {}
+	var my_fix: Variant = m.tick.get("geo")
+	if my_fix is Dictionary and not (my_fix as Dictionary).is_empty():
+		var gm: Dictionary = (out["radar_geo"] as Dictionary).get("marks", {})
+		for mk in shown:
+			var gg: Variant = gm.get(String(mk["id"]))
+			if mk.get("geo") is Dictionary and gg is Dictionary and String((gg as Dictionary).get("by", "")) == "bearing":
+				geo_angles[String(mk["id"])] = float((gg as Dictionary)["angle"])
+	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {}, geo_angles)
 	var brain: Variant = m.tick.get("heading")
 	out["brain_deg"] = fposmod(float(brain), 360.0) if (brain is float or brain is int) and is_finite(float(brain)) else null
 	# the rim's bump lights the wedge the brain is turning toward (its heading, world-fixed)

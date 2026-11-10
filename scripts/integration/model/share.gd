@@ -40,12 +40,10 @@ const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confir
 ## world_sense look) and LIVE (the original live wire's start / stop, on_live_set).
 const CELL_LOOK: String = "look"
 const CELL_LIVE: String = "live"
-## (port batch 2) The handles a cell opens: the original bar's own controls for that lane
-## (bar_modes.gd WIRING: SONG, SYNC, BEAT, CALIBRATE; JOIN, AIM, CUT), and the gallery of takes.
-const RING_HANDLES: Dictionary = {
-	"song": [["song_share", "share"], ["song_sync", "sync"], ["song_beat", "beat"], ["song_calibrate", "calibrate"], ["song_pause", "pause"], ["song_resume", "resume"]],
-	"shot": [["shot_join", "join"], ["shot_arm", "arm"], ["shot_cut", "cut"], ["gallery", "gallery"]],
-}
+## (one tap per feature, owner 2026-11-10) Song and shot are the port's own one-tap paths
+## (together.gd); the original bar's handles (song share/sync/beat/calibrate/pause/resume,
+## shot join/arm/cut) are off the screen. net_press stays a tap id for the seams only.
+const RING_HANDLES: Dictionary = {}
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -177,14 +175,9 @@ static func chosen_peer(m: Object) -> String:
 
 ## Whether act `act` runs on this phone now (its Start reads Stop).
 static func act_running(m: Object, act: String) -> bool:
-	# (port batch 2) song, shot, look and live are the original lanes (tick "net").
+	# (one tap per feature) look and live are the original lanes (tick "net"); song and shot native.
 	var nv: Dictionary = net_view(m)
 	match act:
-		Spine.DOOR_SONG:
-			return bool((nv.get("song", {}) as Dictionary).get("deck_busy", false))
-		Spine.DOOR_SHOT:
-			var shs: Dictionary = nv.get("shot", {})
-			return bool(shs.get("armed", false)) or bool(shs.get("recording", false))
 		CELL_LOOK:
 			return bool((nv.get("look", {}) as Dictionary).get("looking", false))
 		CELL_LIVE:
@@ -202,17 +195,9 @@ static func act_running(m: Object, act: String) -> bool:
 ##   shot    the countdown (from the start's stamp to its instant), then its phase
 ##   pay     the exchange's step (sending ... done) by its index in STEPS
 static func act_bar(m: Object, act: String) -> Dictionary:
-	# (port batch 2) the original lanes' own readings, no invented progress.
+	# (one tap per feature) look and live read the original lanes; song and shot their native acts.
 	var nv: Dictionary = net_view(m)
 	match act:
-		Spine.DOOR_SONG:
-			var sg: Dictionary = nv.get("song", {})
-			var off: Variant = sg.get("offset_ms")
-			return {"words": ("clock %+.1f ms" % float(off)) if (off is float and is_finite(float(off))) else String(sg.get("current", "")), "frac": null}
-		Spine.DOOR_SHOT:
-			var sh: Dictionary = nv.get("shot", {})
-			var h: Dictionary = sh.get("haul", {}) if sh.get("haul") is Dictionary else {}
-			return {"words": String(sh.get("state", "")) if sh.get("state") is String else "", "frac": float(h["fraction"]) if h.get("fraction") is float else null}
 		CELL_LOOK:
 			return {"words": String((nv.get("look", {}) as Dictionary).get("note", "")), "frac": null}
 		CELL_LIVE:
@@ -413,9 +398,8 @@ static func _door_reason(m: Object, act: String, linked: bool) -> String:
 		return Connect.together_reason(m, act, linked)
 	if Connect.together(m).is_empty():
 		return Connect.NOT_BUILT
-	# (share refactor, owner 2026-11-09) one rule for the four doors: lit when a linked Hexy is chosen
-	if not linked:
-		return "not linked yet"
+	# (one tap per feature, owner 2026-11-10) the song cell is lit with or without a link:
+	# tap -> pick a track -> it waits for a Hexy (song_pending) or plays together on the chirp clock.
 	# (build 724) the clock never dims a door
 	return ""
 
@@ -477,17 +461,15 @@ static func view(m: Object) -> Dictionary:
 				why = "choose a linked Hexy" if not selected_linked else "nothing new to buy" if bool(out["pay_nothing_new"]) else "no coin" if held(m, "coin") is int and int(held(m, "coin")) < 1 else "wallet absent" if wallet(m) == null else "no advertised skill" if offered.is_empty() else ""
 			acts.append({"name": key, "why": why})
 	# (port batch 2) the honeycomb's six: pay, rhythm, song, shot, look, live. Song and shot are
-	# the original lanes now (they need the mesh on, not a picked Hexy: the original's rave and
-	# rig are broadcasts to the room); look and live need nothing but this phone.
+	# the port's native one-tap acts (one tap per feature, owner 2026-11-10); look and live are
+	# the original lanes and need nothing but this phone and the mesh.
 	var nv: Dictionary = net_view(m)
-	for d: Dictionary in acts:
-		if String(d["name"]) in [Spine.DOOR_SONG, Spine.DOOR_SHOT]:
-			d["why"] = "" if not nv.is_empty() else "the mesh is off"
 	acts.append({"name": CELL_LOOK, "why": "" if not nv.is_empty() else "the mesh is off"})
 	acts.append({"name": CELL_LIVE, "why": "" if not nv.is_empty() else "the mesh is off"})
 	out["activity_doors"] = acts
-	out["net_ring"] = String(_state(m).get("ring", ""))
-	out["net_handles"] = (RING_HANDLES.get(out["net_ring"], []) as Array).duplicate(true)
+	# (one tap per feature) no handles on the screen; the gallery opens from the shot's result.
+	out["net_ring"] = ""
+	out["net_handles"] = []
 	out["gallery"] = (nv.get("takes", []) as Array).duplicate(true) if bool(_state(m).get("gallery", false)) and nv.get("takes") is Array else []
 	out["gallery_open"] = bool(_state(m).get("gallery", false))
 	# (share refactor) each act: one button (start, stop while it runs) and its progress bar
@@ -569,9 +551,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"share_stop":
 			# (share refactor) Stop: the act ends on both phones (the act's stop, said to the room)
 			var sact: String = String(a.get("act", ""))
-			# (port batch 2) the original lanes stop their own way: the rig's CUT, the live toggle,
-			# and song / shot running open their handles.
-			if sact in [Spine.DOOR_SONG, Spine.DOOR_SHOT, CELL_LOOK, CELL_LIVE]:
+			# (port batch 2) look and live stop their own way (the live toggle); song and shot
+			# stop as the native acts do (act_stop to the room).
+			if sact in [CELL_LOOK, CELL_LIVE]:
 				return tap(m, {"do": "activity_door", "act": sact}, _v, now_ms)
 			print("hexy proof: share_stop act=%s" % sact)
 			if sact == Spine.DOOR_PAY:
@@ -590,17 +572,17 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			_put(m, "gallery", not bool(_state(m).get("gallery", false)))
 		"activity_door":
 			var act: String = String(a.get("act", ""))
-			# (port batch 2) song and shot open their handles; look and live are one tap.
-			if act in [Spine.DOOR_SONG, Spine.DOOR_SHOT, CELL_LOOK, CELL_LIVE]:
+			# (one tap per feature) look and live are one tap on the original lanes; song and
+			# shot take the native path below (one tap, result, one stop).
+			if act in [CELL_LOOK, CELL_LIVE]:
 				print("hexy proof: door_tap act=%s" % act)
 				if net_shell(m) == null:
 					m.say("the mesh is off", now_ms)
-				elif act in [Spine.DOOR_SONG, Spine.DOOR_SHOT]:
-					_put(m, "ring", "" if String(_state(m).get("ring", "")) == act else act)
-					_put(m, "gallery", false)
 				else:
 					net_shell(m).press(act)
 				return {}
+			if act == Spine.DOOR_SHOT:
+				_put(m, "gallery", false)
 			# (share refactor) one rule for the four doors: the Hexy touched, else the first linked
 			var selected: String = chosen_peer(m)
 			var linked: bool = selected != ""

@@ -33,6 +33,9 @@ var serve_path: Callable = Callable()
 
 ## into_path -> {host, sid, device, ext, n, size, got: {i: bytes}, asked, next, last_ms, done: Callable}
 var _fetching: Dictionary = {}
+## (one tap per feature) "sid|ext" -> local path: a native shot's own take, served on the same
+## road (net_shell.haul_moment), looked up before serve_path.
+var extra_serve: Dictionary = {}
 ## path -> bytes, while serving
 var _cache: Dictionary = {}
 var _now_ms: int = 0
@@ -81,7 +84,9 @@ func _serve_piece(src: String, body: Dictionary) -> void:
 	var sid := String(body.get("sid", ""))
 	var device := String(body.get("device", ""))
 	var ext := String(body.get("ext", ""))
-	var path: String = String(serve_path.call(sid, device, ext)) if serve_path.is_valid() else ""
+	var path: String = String(extra_serve.get(sid + "|" + ext, ""))
+	if path == "":
+		path = String(serve_path.call(sid, device, ext)) if serve_path.is_valid() else ""
 	if path == "" or not FileAccess.file_exists(path):
 		_send(KIND_PIECE, {"to": src, "sid": sid, "device": device, "ext": ext, "i": -1, "n": 0, "size": 0, "b": ""})
 		return
