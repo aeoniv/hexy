@@ -182,6 +182,9 @@ var live_stream: RefCounted = null
 ## each pump. Loaded at start, not with this script: off the first frame's path.
 const NET_SHELL_PATH: String = "res://scripts/integration/net_shell.gd"
 var net_shell: Node = null
+## (h2h) THE ONE DEVICE LOCK (camera, mic, speaker): the add-on host's broker, set by the ring
+## before start; net_shell's lanes take and free through it. Null (a test): net_shell makes one.
+var lock: Object = null
 ## (port batch 2, owner yes 2026-11-09: GPS to nearby Hexys over the P2P link only)
 ## THE GEO LANE of ix64-hexy scripts/social/presence.gd: `announce` puts this phone's
 ## fix in a "presence" event capped at one hop (GEO_TTL, its privacy law; relays
@@ -249,6 +252,10 @@ func start(display_name: String, _fabric_id: String = "") -> Dictionary:
 	if err != OK:
 		_why = String(wmn.absent_why()) if String(wmn.absent_why()) != "" else "the mesh could not start (%d)" % err
 		return {"ok": false, "reason": _why}
+	# (h2h) ONE ROUTER: every fabric event comes here once; Wmn's own listener is taken off and
+	# its kinds are handed to it from _on_fabric_event (route table: route_of).
+	if wmn.fabric.fabric_event.is_connected(wmn._on_fabric_event):
+		wmn.fabric.fabric_event.disconnect(wmn._on_fabric_event)
 	wmn.fabric.fabric_event.connect(_on_fabric_event)
 	setup_live()
 	net_shell = (load(NET_SHELL_PATH) as GDScript).new(self)
@@ -515,23 +522,48 @@ func _on_lost(id: String) -> void:
 	_peers.erase(id)
 
 
-func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> void:
+## (h2h) THE ONE ROUTER of mesh events: each kind has exactly one handler —
+##   presence -> geo (this file), the original lanes' kinds (chirp clock, tracks, live, hexcam,
+##   session reel, cam road) -> net_shell, the Hexy wire (figures, skills, histories, wallet =
+##   the native song/shot acts, chat) -> wmn, the offer wire -> mesh. Said once per kind:
+##   "hexy proof: route <kind> -> <handler>".
+const ROUTE_GEO := "geo"
+const ROUTE_NET := "net_shell"
+const ROUTE_WMN := "wmn"
+const ROUTE_MESH := "mesh"
+const NetShellKinds = preload("res://scripts/integration/net_shell_kinds.gd")
+var _routed: Dictionary = {}
+
+
+static func route_of(kind: String) -> String:
 	if kind == KIND_PRESENCE:
-		_note_geo(src, body)
-		return
-	if net_shell != null and bool(net_shell._on_fabric_event(src, kind, body, _prov)):
-		return
-	# R5 - THE LIVE LANE. A frame that misses its instant is silence; the
-	# protocol decides that, this only hands the datagram over.
-	if kind == LiveStreamScript.KIND_START or kind == LiveStreamScript.KIND_FRAME 			or kind == LiveStreamScript.KIND_STOP:
-		if live_stream != null:
-			var lline := String(live_stream.on_event(src, kind, body))
-			if lline != "":
-				print("live: ", lline)
-		return
-	if kind != WIRE_KIND:
-		return
-	_on_event(src, body)
+		return ROUTE_GEO
+	if NetShellKinds.ALL.has(kind):
+		return ROUTE_NET
+	if kind == WIRE_KIND:
+		return ROUTE_MESH
+	if kind in [WmnScript.WIRE_KIND, WmnScript.WIRE_KIND_SKILL, WmnScript.WIRE_KIND_HISTORY,
+			WmnScript.WIRE_KIND_WALLET, WmnScript.WIRE_KIND_CHAT]:
+		return ROUTE_WMN
+	return ""
+
+
+func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> void:
+	var route: String = route_of(kind)
+	if route != "" and not _routed.has(kind):
+		_routed[kind] = true
+		print("hexy proof: route %s -> %s" % [kind, route])
+	match route:
+		ROUTE_GEO:
+			_note_geo(src, body)
+		ROUTE_NET:
+			if net_shell != null:
+				net_shell._on_fabric_event(src, kind, body, _prov)
+		ROUTE_WMN:
+			if wmn != null:
+				wmn._on_fabric_event(src, kind, body, _prov)
+		ROUTE_MESH:
+			_on_event(src, body)
 
 
 func _on_event(src: String, data: Dictionary) -> void:

@@ -237,9 +237,10 @@ func _initialize() -> void:
 		check(phone.cap.order.find("stop") < phone.cap.order.find("finalize") and phone.cap.order.find("finalize") < phone.cap.order.find("export") and phone.cap.order.find("export") < phone.cap.order.find("frame") and phone.cap.order.find("frame") < phone.cap.order.find("release"), "camera stops, finalizes, exports and releases in order")
 		phone.hold.close()
 	check(a.hold._shot_proofs.size() >= 5 and b.hold._shot_proofs.size() >= 5, "shot offer, join, start, take and frame proofs are emitted")
-	var frame_offer: Dictionary = air.sent.filter(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "jpg").front() if not air.sent.filter(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "jpg").is_empty() else {}
-	check(frame_offer.get("size", 0) >= 40 * 1024 and frame_offer.get("size", 0) <= 48 * 1024, "a representative 320 px JPEG stays within the 48 KB frame budget")
-	check(not air.sent.any(func(row: Dictionary) -> bool: return row.kind == "track_offer" and String(row.name).get_extension().to_lower() == "mp4"), "the mesh offers JPEG frames only; MP4 stays local")
+	var own_jpg: String = a.hold.moments_dir.path_join(str(at)).path_join(String(a.mesh.id) + ".jpg")
+	var jpg_size: int = FileAccess.get_file_as_bytes(own_jpg).size()
+	check(jpg_size >= 40 * 1024 and jpg_size <= 48 * 1024, "a representative 320 px JPEG stays within the 48 KB frame budget (%d)" % jpg_size)
+	check(not air.sent.any(func(row: Dictionary) -> bool: return row.kind == "track_offer"), "no take is offered on the native piece road (CamHaul is the one take road)")
 	check(a.cap.frames.size() == 1 and b.cap.frames.size() == 1, "rate-limited frame delivery completes within eight seconds")
 	quit(1 if failed else 0)
 
@@ -253,6 +254,25 @@ func _pump(phones: Array, air: Air, now: int) -> void:
 			phone.hold.tick(now)
 			phone.cap.tick()
 		air.flush()
+		_haul(phones)
+
+
+## (h2h) THE ONE TAKE ROAD, as net_shell.haul_moment runs it: CamHaul pulls the other phone's
+## take of the moment (mp4 and jpg) into this phone's moment folder; here a file copy.
+func _haul(phones: Array) -> void:
+	for phone: Dictionary in phones:
+		var mo: Dictionary = phone.hold.shot_moment()
+		if mo.is_empty():
+			continue
+		for other: Dictionary in phones:
+			var oid: String = String(other.mesh.id)
+			if other == phone or not (mo.roster as Array).has(oid):
+				continue
+			for ext: String in ["mp4", "jpg"]:
+				var src: String = other.hold.moments_dir.path_join(String(mo.key)).path_join(oid + "." + ext)
+				var dst: String = String(mo.dir).path_join(oid + "." + ext)
+				if FileAccess.file_exists(src) and not FileAccess.file_exists(dst):
+					DirAccess.copy_absolute(src, dst)
 
 func _update_model(phone: Dictionary, other: Dictionary) -> void:
 	var tick: Dictionary = Fakes.nothing()

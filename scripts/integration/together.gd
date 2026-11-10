@@ -410,7 +410,7 @@ func shot_moment() -> Dictionary:
 		if FileAccess.file_exists(dir.path_join(me + "." + ext)):
 			own = dir.path_join(me + "." + ext)
 			break
-	return {"key": str(int(_last_moment["at"])), "me": me, "roster": (_last_moment["roster"] as Array).duplicate(), "own": own}
+	return {"key": str(int(_last_moment["at"])), "me": me, "roster": (_last_moment["roster"] as Array).duplicate(), "own": own, "dir": dir}
 
 
 func moment_frames() -> Array[Dictionary]:
@@ -934,6 +934,7 @@ func _song_play_print(err: String) -> void:
 		_song_proofs[once] = true
 		print(song_play_line(String(_song_probe["peer"]), int(_song_probe["at"]),
 			int(_song_probe["gen"]), int(_song_probe["pos_ms"]), err))
+		print("hexy proof: h2h song engine=native start_err_ms=%s" % err)
 	_song_probe.clear()
 
 
@@ -1836,6 +1837,7 @@ func _air_tick() -> void:
 				_range_point(String(_air.peer), reading)
 				Proof.raw("chirp_sync peer=%s offset_ms=%.2f err_ms=%.2f heard=%d" % [Proof.peer8(String(_air.peer)),
 					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
+				print("hexy proof: h2h clock engine=native peer=%s err_ms=%.2f" % [Proof.peer8(String(_air.peer)), float(reading.error_bound_ms)])
 			elif local > int(_air["until_ms"]):
 				_air_fail("the other phone's chirp stamps never came back")
 
@@ -2945,6 +2947,7 @@ func _on_frame_exported(sid: String, path: String, presentation_ms: int, ok: boo
 				var frame_room: int = int(camera.room_of_cap_ns(int(_take.get("t_first_ns", 0)))) + presentation_ms
 				var error_ms: int = frame_room - int(_moment["at"])
 				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=%d bytes=%d" % [frame_room, error_ms, frame.size()])
+				print("hexy proof: h2h shot engine=native spread_ms=%d" % error_ms)
 			else:
 				_shot_proof("shot_take", _shot_peer(), key, "at=%d err_ms=unknown bytes=%d" % [int(_moment["at"]), frame.size()])
 			_shot_kept_say()
@@ -3089,22 +3092,24 @@ func _clip_tick(local_ms: int) -> void:
 	var me: String = String(session.my_id())
 	var others: Array = roster.filter(func(id: Variant) -> bool: return String(id) != me)
 	others.sort()
-	var frame: Dictionary = _moment["frame"]
-	if not frame.is_empty() and not others.is_empty() and others != _moment["frame_offered_to"]:
-		_moment["frame_offered_to"] = others
-		var fr: Dictionary = clips.offer(String(frame["name"]), frame["bytes"], others, local_ms)
-		if bool(fr.get("ok", false)):
-			_moment["frame_hash"] = String(fr.get("hash", ""))
-			_moment["frame_chunks"] = TrackPoolScript.chunk_count_for((frame["bytes"] as PackedByteArray).size())
-			_moment["seen_ms"] = local_ms
-			_clip_send(fr)
-		else:
-			_say(String(_moment["key"]) + ":frame-offer", "shot · " + String(fr.get("reason", "")))
+	# (h2h) ONE TAKE ROAD: the other phones' takes come by the original CamHaul (net_shell
+	# haul_moment) straight into this moment's folder; the native still offer is gone. A still
+	# that landed there is said once, as the native road said it.
 	var held: Array = _clips_held()
+	for id: Variant in held:
+		var jpg: String = _moment_dir(int(_moment["at"])).path_join(String(id) + ".jpg")
+		if String(id) != me and FileAccess.file_exists(jpg):
+			var once: String = "shot_frame:" + String(id) + ":" + String(_moment["key"]) + ":" + String(id) + ":done"
+			if not _shot_proofs.has(once):
+				_shot_proof("shot_frame", String(id), String(_moment["key"]) + ":" + String(id) + ":done",
+					"bytes=%d done" % FileAccess.get_file_as_bytes(jpg).size())
+				_shot_kept_say()
 	var open: int = 0
 	var receiving: bool = false
 	for id: Variant in others:
-		if not held.has(String(id)) and not (_moment["lost"] as Dictionary).has(String(id)):
+		# (h2h) a phone of the shot is in once its still is here (CamHaul brings the clip and the still)
+		var still_in: bool = FileAccess.file_exists(_moment_dir(int(_moment["at"])).path_join(String(id) + ".jpg"))
+		if not still_in and not (_moment["lost"] as Dictionary).has(String(id)):
 			open += 1
 	for h: Variant in (_moment["from"] as Dictionary):
 		receiving = receiving or bool(clips.status(String(h))["receiving"])

@@ -286,7 +286,28 @@ func _step(t: int) -> Array:
 	for ph: Dictionary in phones:
 		ph.cap.tick()
 	air.flush()
+	_haul()
 	return out
+
+
+## (h2h) THE ONE TAKE ROAD, as net_shell.haul_moment runs it: CamHaul pulls each other phone's
+## take of the moment (mp4 and jpg) over the mesh's cam road into this phone's moment folder.
+## Here the road is a file copy between the phones' folders (the transport is test_net_shell_wiring's).
+func _haul() -> void:
+	for ph: Dictionary in phones:
+		var mo: Dictionary = ph.hold.shot_moment()
+		if mo.is_empty():
+			continue
+		for other: Dictionary in phones:
+			var oid: String = String(other.mesh.id)
+			if other == ph or not (mo.roster as Array).has(oid):
+				continue
+			var src_dir: String = other.hold.moments_dir.path_join(String(mo.key))
+			for ext: String in ["mp4", "jpg"]:
+				var src: String = src_dir.path_join(oid + "." + ext)
+				var dst: String = String(mo.dir).path_join(oid + "." + ext)
+				if FileAccess.file_exists(src) and not FileAccess.file_exists(dst):
+					DirAccess.copy_absolute(src, dst)
 
 
 func _texts(tg: Dictionary) -> Array:
@@ -456,9 +477,9 @@ func _test_clips() -> void:
 		var folder: String = phones[i].hold.moments_dir.path_join("104000")
 		var local_mp4: PackedByteArray = FileAccess.get_file_as_bytes(folder.path_join(_id(i) + ".mp4"))
 		var local_src: PackedByteArray = FileAccess.get_file_as_bytes(phones[i].cap.takes["take_103500"])
-		check(local_src.size() == 4096 and local_mp4 == local_src and not FileAccess.file_exists(folder.path_join(_id(1 - i) + ".mp4")),
-			"[%s] the MP4 stays on its own phone" % names[i])
-		check(Array(DirAccess.get_files_at(folder)).size() == 3, "[%s] the two JPEG frames and local MP4 are held" % names[i])
+		check(local_src.size() == 4096 and local_mp4 == local_src and FileAccess.file_exists(folder.path_join(_id(1 - i) + ".mp4")),
+			"[%s] the own MP4 is kept; the other's comes by the one take road (CamHaul)" % names[i])
+		check(Array(DirAccess.get_files_at(folder)).size() == 4, "[%s] the two JPEG frames and the two MP4s are held" % names[i])
 		check(FileAccess.file_exists(folder.path_join(_id(0) + ".jpg")) and FileAccess.file_exists(folder.path_join(_id(1) + ".jpg")),
 			"[%s] both moment thumbnails are held" % names[i])
 		var e: Dictionary = phones[i].host.entries[0]
@@ -469,19 +490,8 @@ func _test_clips() -> void:
 		check(phones[i].hold._shot_proofs.keys().any(func(k: Variant) -> bool: return String(k).begins_with("shot_frame:" + other)), "[%s] the JPEG arrival is proved once" % names[i])
 	check(phones[0].cap.calls.count("export_frame") == 1 and phones[1].cap.calls.count("export_frame") == 1, "each phone exports one real-frame thumbnail")
 	check(not DirAccess.dir_exists_absolute(phones[2].hold.moments_dir.path_join("104000")), "c, not in the shot, holds nothing")
-	var pieces: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_"))
-	var offers: Array = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_offer")
-	check(offers.size() == 2 and offers.all(func(row: Dictionary) -> bool: return who.has(String(row.from)) and who.has(String(row.to)) and row.from != row.to and String(row.msg.track_offer.name).get_extension().to_lower() == "jpg" and int(row.msg.track_offer.size) <= 48 * 1024), "each phone offers only its bounded JPEG frame to the other")
-	check(pieces.all(func(row: Dictionary) -> bool: return who.has(String(row.to)) and Clean.refusal(row.msg, String(row.to), Clean.allowance("shot", who)) == ""), "every piece goes to a phone of the shot under the shot's allowance")
-	var chunk: Dictionary = pieces.filter(func(row: Dictionary) -> bool: return row.msg.m == "track_chunk")[0]
-	check(Clean.refusal(chunk.msg, String(chunk.to)) != "", "a JPEG chunk is refused without its shot allowance")
-	var sent_before: int = air.log.size()
-	var hc = phones[2].hold
-	hc._clip_send({"send": [{"to": String(chunk.to), "msg": chunk.msg}]})
-	check(air.log.size() == sent_before and String(hc._why).begins_with("not clean"), "no piece passes the holder's clip road without a moment's allowance (%s)" % str(hc._why))
-	phones[0].hold._send({"send": [{"to": String(chunk.to), "msg": chunk.msg}]}, {})
-	check(air.log.size() == sent_before and String(phones[0].hold._why).begins_with("not clean"), "no piece passes the holder's send road under no allowance")
-	check(air.log.all(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_") or Clean.refusal(row.msg, String(row.to)) == ""), "every other message clean with no allowance")
+	# (h2h) one take road: nothing of the take goes on the native piece road any more
+	check(not air.log.any(func(row: Dictionary) -> bool: return String(row.msg.m).begins_with("track_")), "no take is offered on the native piece road (CamHaul is the one take road)")
 	var hold = phones[0].hold
 	check(hold._allowance() == Clean.allowance("shot", who) and hold._allowance() != Clean.allowance("song", who) and hold._allowance().get("kind") == "shot", "the one allowance names the shot, not the song, while the shot is current (%s)" % str(hold._allowance()))
 
