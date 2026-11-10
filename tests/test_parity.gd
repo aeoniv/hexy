@@ -35,6 +35,7 @@ const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "
 const OWN: PackedStringArray = [
 	"res://tests/port/test_net_shell_wiring.gd",  # (port batch 2) own test of the port shell and the P2P cam road
 	"res://tests/integration/test_engine_switch.gd",  # (h2h) own test of the engine switch, one take road, one lock, one router
+	"res://tests/integration/test_native_quiet.gd",  # (h2h fix) own test: native engines keep the original lanes off the mesh and the lock
 	"res://tests/port/test_cam_haul_smoke.gd",  # (port batch 2) ix64-hexy tests/cam_haul_smoke.gd, not the frozen source
 	"res://tests/port/test_chirp_smoke.gd",  # (port batch 2) ix64-hexy tests/chirp_smoke.gd, not the frozen source
 	"res://tests/port/test_chirp_sync_smoke.gd",  # (port batch 2) ix64-hexy tests/chirp_sync_smoke.gd, not the frozen source

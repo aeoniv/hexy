@@ -293,6 +293,16 @@ func _want(h: String, g: Dictionary, indices: Array, now: int) -> Dictionary:
 	return {"to": g.src, "msg": make_want(h, indices.slice(0, maxi(1, window)))}
 
 ## How much of a transfer has arrived: 0..1, or -1 when none is in progress.
+## (h2h) True while bytes move: a piece still wanted here, or one served within MOVING_MS.
+const MOVING_MS := 5000
+func moving(now_ms: int) -> bool:
+	if not _getting.is_empty():
+		return true
+	for h: String in _serving:
+		if now_ms - int((_serving[h] as Dictionary).last_ms) <= MOVING_MS:
+			return true
+	return false
+
 func progress(h: String) -> float:
 	if not _getting.has(h):
 		return -1.0

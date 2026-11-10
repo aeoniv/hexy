@@ -225,6 +225,10 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	actions.voice_wire(qwen, mnn)
 	qwen.bind(store, mnn)
 	together = TogetherScript.new(mesh, receipts_path + ".allies.json", actions)
+	# (h2h fix) while a native song moves, the mesh's other talkers (geo, the original lanes) wait.
+	if mesh != null and mesh.get("hush") != null:
+		var tg: Object = together
+		mesh.hush = func() -> bool: return tg != null and tg.has_method("song_moving") and bool(tg.song_moving())
 
 
 ## THE SEAM (s7): one action a person took. See scripts/integration/actions.gd.

@@ -1284,6 +1284,12 @@ static func _song_pool() -> TrackPoolScript:
 	return p
 
 
+## (h2h) A song's bytes are on the road (asked here or served from here): the other lanes keep
+## off the mesh until they land (Mesh.hush, NetShell.tick).
+func song_moving() -> bool:
+	return pool != null and pool.moving(int(Clock.the().ticks_ms()))
+
+
 ## (build 780) The joiner's song_ready carries the room instant it held the song ("t"); it is
 ## the one fact both phones of the pair plan the song's chirp round from.
 var _song_held_t: Dictionary = {}
