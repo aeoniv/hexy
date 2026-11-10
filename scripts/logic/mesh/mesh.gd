@@ -194,7 +194,11 @@ var lock: Object = null
 const GeoScript = preload("res://scripts/logic/senses/geo_original.gd")
 const KIND_PRESENCE := "presence"
 const GEO_TTL := 1
-const GEO_EVERY_MS := 2000
+## (h2h fix, phone round 1: a song moved at 9 KB/s) one tiny fix every 10 s, none while a song moves.
+const GEO_EVERY_MS := 10000
+## (h2h fix) true while a native transfer is on the road (ring: together.song_moving): geo and the
+## original lanes (net_shell) send nothing then.
+var hush: Callable = Callable()
 ## This phone's fix {lat, lon, acc}; set from the place door's last fix (actions).
 var local_geo: Dictionary = {}
 var _peer_geo: Dictionary = {}
@@ -432,9 +436,11 @@ func pump(now_ms: int, own_x: Variant) -> Array:
 		if live_stream.sending():
 			push_live_audio(0.0 if _live_last_ms < 0 else float(now_ms - _live_last_ms) / 1000.0)
 	_live_last_ms = now_ms
+	var hushed: bool = hush.is_valid() and bool(hush.call())
 	if net_shell != null:
+		net_shell.hushed = hushed
 		net_shell.tick(peers())
-	if now_ms - _geo_sent_ms >= GEO_EVERY_MS:
+	if not hushed and now_ms - _geo_sent_ms >= GEO_EVERY_MS:
 		_geo_sent_ms = now_ms
 		announce_geo()
 	for tid in _transfers:

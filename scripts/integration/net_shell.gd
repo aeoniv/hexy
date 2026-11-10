@@ -42,10 +42,19 @@ class MeshRoad:
 	extends RefCounted
 	var port_mesh: Object = null
 	var fabric_id: String = ""
+	## (h2h fix) kind -> "" when it may go out, else why not (NetShell._send_gate).
+	var gate: Callable = Callable()
+	## (h2h fix) what the lanes put on the mesh and what the gate held back (tests read them).
+	var sent: int = 0
+	var held: int = 0
 
 	func emit_event(kind: String, body: Dictionary, ttl: int = 2) -> Dictionary:
+		if gate.is_valid() and String(gate.call(kind)) != "":
+			held += 1
+			return {}
 		if port_mesh == null or port_mesh.get("wmn") == null or port_mesh.wmn.fabric == null:
 			return {}
+		sent += 1
 		return port_mesh.wmn.fabric.emit_event(kind, body, ttl)
 
 
@@ -101,6 +110,7 @@ func _init(port_mesh: Object = null) -> void:
 	mesh.port_mesh = port_mesh
 	broker = port_mesh.lock if port_mesh != null and port_mesh.get("lock") != null else BrokerScript.new()
 	engine = EngineSwitchScript.the()
+	mesh.gate = _send_gate
 	refresh_ids()
 	if port_mesh != null and port_mesh.get("live_stream") != null:
 		live_stream = port_mesh.live_stream
@@ -120,7 +130,9 @@ func _init(port_mesh: Object = null) -> void:
 	if port_mesh != null and port_mesh.get("wmn") != null and port_mesh.wmn != null and port_mesh.wmn.fabric != null:
 		var fabric: Object = port_mesh.wmn.fabric
 		# R3 — a new phone has none of our clock map, so it goes out once on arrival.
-		fabric.peer_found.connect(func(id, _nm): chirp_sync.peer_seen(str(id)))
+		fabric.peer_found.connect(func(id, _nm):
+			if _lane_on("clock"):
+				chirp_sync.peer_seen(str(id)))
 		fabric.peer_lost.connect(func(id):
 			print("mesh: lost ", id)
 			chirp_sync.forget_peer(str(id))  # R3 — its graph edges go with its clock
@@ -166,6 +178,51 @@ func last_line() -> String:
 	return _last_line
 
 
+## (h2h fix) true while a native song's bytes are on the road (Mesh.hush): every lane waits.
+var hushed: bool = false
+var _gate_said: Dictionary = {}
+
+
+## (h2h fix) which engine a mesh kind belongs to: clock | song | shot | live | road | "".
+static func lane_of(kind: String) -> String:
+	if kind in ["chirp", "ready", "arrival", "rave", "clock", "graph"]:
+		return "clock"
+	if kind.begins_with("track_") or kind.begins_with("session_"):
+		return "song"
+	if kind in ["cam_join", "cam_sync", "cam_arm", "cam_start", "cam_stop", "cam_done"]:
+		return "shot"
+	if kind.begins_with("live_"):
+		return "live"
+	if kind == CamRoadScript.KIND_PULL or kind == CamRoadScript.KIND_PIECE:
+		return "road"
+	return ""
+
+
+## A lane runs only on its original engine (clock=original, song=original, shot=hexcam), and
+## (with `quiet`) not while a native song moves.
+func _lane_on(lane: String, quiet: bool = true) -> bool:
+	if quiet and hushed:
+		return false
+	match lane:
+		"clock", "song", "shot":
+			return _engine_of(lane) != "native"
+	return true
+
+
+## MeshRoad's gate: "" when the kind may go out.
+func _send_gate(kind: String) -> String:
+	var lane: String = lane_of(kind)
+	var why: String = ""
+	if hushed:
+		why = "a song is moving"
+	elif lane in ["clock", "song", "shot"] and not _lane_on(lane, false):
+		why = "engine %s=native" % lane
+	if why != "" and not _gate_said.has(kind + why):
+		_gate_said[kind + why] = true
+		print("hexy proof: net_shell hold kind=%s why=%s" % [kind, why])
+	return why
+
+
 ## main.gd `_process`, the five lanes' part: same clocks, same order.
 func tick(peers: Variant) -> void:
 	refresh_ids()
@@ -174,25 +231,33 @@ func tick(peers: Variant) -> void:
 		for p: Variant in peers:
 			if p is Dictionary and bool((p as Dictionary).get("linked", false)):
 				presence.visitors[String(p["id"])] = {"name": String(p.get("name", ""))}
-	if chirp_sync != null:
+	# (h2h fix, phone round 1) a lane whose engine is native is not stepped: no rounds, no re-asks,
+	# no device takes; while a native song moves (hushed) nothing of these lanes steps at all.
+	if chirp_sync != null and _lane_on("clock"):
 		chirp_sync.fabric_id = mesh.fabric_id
 		chirp_sync.tick(chirp_sense.now_nanos())
-	if track_pool != null:
+	if track_pool != null and _lane_on("song"):
 		track_pool.fabric_id = mesh.fabric_id
 		track_pool.tick(Time.get_ticks_msec())
-	if session_reel != null:
+	if session_reel != null and _lane_on("song"):
 		session_reel.fabric_id = mesh.fabric_id
 		session_reel.tick(chirp_sense.now_nanos())
-	if cam_session != null:
+	if cam_session != null and _lane_on("shot"):
 		cam_session.fabric_id = mesh.fabric_id
 		cam_session.tick(chirp_sense.now_nanos())
-	cam_road.tick(Time.get_ticks_msec())
+	if not hushed:
+		cam_road.tick(Time.get_ticks_msec())
 	world.tick(Time.get_ticks_msec())
 	_chain_tick(Time.get_ticks_msec())
 
 
 ## main.gd `_on_fabric_event`, the lanes' part. True when a lane took the kind.
 func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> bool:
+	# (h2h fix) a lane whose engine is native hears nothing: a peer's clock share would arm a
+	# chirp_sync leg back (the mic and speaker taken under the native round).
+	var lane: String = lane_of(kind)
+	if lane != "" and lane != "road" and lane != "live" and not _lane_on(lane, false):
+		return true
 	if kind == ChirpSyncScript.KIND_ANNOUNCE \
 			or kind == ChirpSyncScript.KIND_READY \
 			or kind == ChirpSyncScript.KIND_ARRIVAL \
