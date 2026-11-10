@@ -291,6 +291,71 @@ func press(handle: String) -> void:
 					_refuse("", why)
 
 
+## (one tap per feature, owner 2026-11-10) THE TAKE SWAP AFTER A NATIVE SHOT. The shot is the
+## port's one tap (together.gd); once this phone's take is in the moment's folder, it is served on
+## cam_deck's pull road over the mesh (cam_road, P2P, never a router) under the moment's key, and
+## the ORIGINAL CamHaul pulls every other phone's take of that moment (pull road, its retries and
+## fatal rule) into the gallery folder. Once per moment key; the gallery lists both takes.
+const CamHaulScript = preload("res://scripts/logic/mesh/cam_haul.gd")
+const SWAP_EXTS: Array[String] = ["mp4", "jpg"]
+var swap_haul: RefCounted = null
+var _swapped_key: String = ""
+var _own_takes: Array[String] = []
+## into_path -> true while CamHaul's fetch is on the road
+var _swap_fetch: Dictionary = {}
+
+
+func haul_moment(mo: Dictionary) -> void:
+	var key: String = String(mo.get("key", ""))
+	var own: String = String(mo.get("own", ""))
+	if key == "" or own == "" or key == _swapped_key:
+		return
+	_swapped_key = key
+	var base: String = own.get_basename()
+	for ext: String in SWAP_EXTS:
+		if FileAccess.file_exists(base + "." + ext):
+			cam_road.extra_serve[key + "|" + ext] = base + "." + ext
+	if not _own_takes.has(own):
+		_own_takes.append(own)
+	var me: String = String(mo.get("me", ""))
+	var files: Array = []
+	for id: Variant in mo.get("roster", []):
+		var peer: String = String(id)
+		if peer == "" or peer == me or peer == mesh.fabric_id:
+			continue
+		for ext: String in SWAP_EXTS:
+			files.append({"path": "%s/%s.%s" % [CamDeckScript.FALLBACK_DIR, CamHaulScript.stem(key, peer), ext],
+				"ext": ext, "device": peer, "host": peer})
+	if files.is_empty():
+		return
+	DirAccess.make_dir_recursive_absolute(CamDeckScript.FALLBACK_DIR)
+	swap_haul = CamHaulScript.new()
+	swap_haul.said.connect(func(l: String): print("hexy proof: take_swap " + l))
+	swap_haul.wants_fetch.connect(_on_swap_fetch)
+	print("hexy proof: take_swap key=%s files=%d" % [key, files.size()])
+	swap_haul.begin(key, "", files)
+
+
+## CamHaul's wants_fetch on the pull road: the url's host is the peer's fabric id, its path
+## /take/<sid>/<device>.<ext>; the bytes come over cam_road (the mesh), never a socket.
+func _on_swap_fetch(url: String, into_path: String) -> void:
+	var rest := url.trim_prefix("http://")
+	var host := rest.substr(0, rest.find(":"))
+	var path := rest.substr(rest.find("/"))
+	var parts := path.trim_prefix("/take/").split("/")
+	if host == "" or parts.size() != 2 or parts[1].rfind(".") <= 0:
+		swap_haul.on_result(into_path, false, true)
+		return
+	var file: String = parts[1]
+	var haul: RefCounted = swap_haul
+	_swap_fetch[into_path] = true
+	cam_road.fetch(host, parts[0], file.substr(0, file.rfind(".")), file.get_extension(), into_path,
+		func(ok: bool, fatal: bool):
+			_swap_fetch.erase(into_path)
+			if haul != null:
+				haul.on_result(into_path, ok, fatal))
+
+
 ## The takes on this phone, newest first: what the gallery opened from the shot cell
 ## shows. cam_deck exports each take to Movies/Hexy through MediaStore (IxCap
 ## export_take); its own copies stay in its take folder, which is what can be listed.
@@ -301,10 +366,13 @@ func takes() -> Array:
 		if d == null:
 			continue
 		for f: String in d.get_files():
-			if f.get_extension().to_lower() == "mp4":
+			if f.get_extension().to_lower() in ["mp4", "jpg"]:
 				var p := dir_path.path_join(f)
 				if not out.any(func(t: Dictionary) -> bool: return String(t["path"]) == p):
 					out.append({"path": p, "name": f.get_basename(),
 						"t": FileAccess.get_modified_time(p)})
+	for p: String in _own_takes:
+		if FileAccess.file_exists(p) and not out.any(func(t: Dictionary) -> bool: return String(t["path"]) == p):
+			out.append({"path": p, "name": p.get_file().get_basename(), "t": FileAccess.get_modified_time(p)})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["t"]) > int(b["t"]))
 	return out

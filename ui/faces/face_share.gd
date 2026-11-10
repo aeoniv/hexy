@@ -166,7 +166,10 @@ func build(v: Dictionary) -> void:
 	_step_drawn = step
 	if song_notice != "" and song_notice != step:
 		label(c + Vector2(0.0, side() * 0.30), song_notice, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
-	_draw_moment(v.get("shot_frames", []))
+	# (one tap per feature) the shot's result; touching it opens the gallery of takes (the
+	# original cam_haul swap brings the other phone's take); touching the gallery closes it.
+	if not bool(v.get("gallery_open", false)):
+		_draw_moment(v.get("shot_frames", []), modal)
 	# The six kinds, each with its count above it.
 	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
 	for i in range(kinds.size()):
@@ -415,6 +418,9 @@ func _gallery(value: Variant, _modal: bool) -> void:
 		poly(HexGrid.hexagon(at, s), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.0))
 		var nm: String = String((takes[k] as Dictionary).get("name", ""))
 		label(at + Vector2(0, fs * 0.35), nm.right(4), fs, Kit.INK, true)
+	if not _modal:
+		var reach: float = s * 5.0
+		hit(Rect2(c - Vector2.ONE * reach, Vector2.ONE * reach * 2.0), {"do": "gallery"})
 	var said: String = "gallery %d" % takes.size()
 	if said != _gallery_drawn:
 		_gallery_drawn = said
@@ -422,7 +428,7 @@ func _gallery(value: Variant, _modal: bool) -> void:
 
 
 ## Two real stills from one shot, once this phone holds both JPEGs.
-func _draw_moment(value: Variant) -> void:
+func _draw_moment(value: Variant, modal: bool = true) -> void:
 	var frames: Array = value if value is Array else []
 	var textures: Array[Texture2D] = []
 	var signature: Array[String] = []
@@ -454,6 +460,8 @@ func _draw_moment(value: Variant) -> void:
 			uv.append((point - (at - Vector2.ONE * radius)) / (radius * 2.0))
 		tex_poly(pts, uv, textures[i], Style.TINT)  # (gd6, build 708) recorded, drawn in _draw
 		poly(pts, Style.NONE, Kit.GOLD, px(1.0))
+	if not modal:
+		hit(Rect2(c - Vector2(radius * 2.4, radius), Vector2(radius * 4.8, radius * 2.0)), {"do": "gallery"})
 	var now: String = "|".join(signature)
 	if now != _shot_drawn:
 		print("hexy drawn: shot hexagons 2")

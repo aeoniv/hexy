@@ -349,6 +349,9 @@ func tick(now_ms: int) -> Dictionary:
 	# (hx1) The linked Hexys' received histories: count and latest figure each.
 	last_tick["peer_histories"] = actions.peer_histories_view()
 	last_tick["together"] = together.tick(now_ms)
+	# (one tap per feature) after a native shot, the original cam_haul swaps the takes (net_shell).
+	if mesh != null and mesh.get("net_shell") != null and together.has_method("shot_moment"):
+		mesh.net_shell.haul_moment(together.shot_moment())
 	_brain_goal(last_tick)
 	last_tick["together_seams"] = together.seams()
 	# (mc1) The meeting and the chat together with a Hexy near (actions.gd).
