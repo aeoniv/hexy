@@ -564,6 +564,27 @@ func _addon_act(id: String, args: Dictionary) -> Dictionary:
 
 # -- (ws) acts together: the taps and what the holder asks of the host ----------
 
+## (h2h) HEAD-TO-HEAD: the one tap of song / shot / clock goes to the ORIGINAL engine when
+## user://engine.cfg selects it (song=original, shot=hexcam, clock=original): net_shell.tap.
+## null = the native engine takes the tap (the default).
+const EngineSwitchScript = preload("res://scripts/integration/engine_switch.gd")
+static func original_tap(r: Object, kind: String, peer: String) -> Variant:
+	var sw: RefCounted = EngineSwitchScript.the()
+	var feature: String = ""
+	if kind == Spine.DOOR_SONG and sw.song == "original":
+		feature = "song"
+	elif kind == Spine.DOOR_SHOT and sw.shot == "hexcam":
+		feature = "shot"
+	elif kind == "clock" and sw.clock == "original":
+		feature = "clock"
+	if feature == "":
+		return null
+	var sh: Object = r.mesh.get("net_shell") if r != null and r.get("mesh") != null else null
+	if sh == null:
+		return {"ok": false, "reason": "the mesh is off"}
+	return sh.tap(feature, peer)
+
+
 func _together_act(id: String, args: Dictionary) -> Dictionary:
 	var r: Object = ring()
 	if r == null or r.get("together") == null:
@@ -574,6 +595,10 @@ func _together_act(id: String, args: Dictionary) -> Dictionary:
 			var act_args: Dictionary = args.get("args", {}) if args.get("args") is Dictionary else {}
 			if bool(act_args.get("solo", false)):
 				return r.together.solo(kind, act_args)  # (gd5) no Hexy near: on this phone alone
+			# (h2h) the same one tap drives the engine user://engine.cfg names
+			var h2h: Variant = original_tap(r, kind, String(act_args.get("peer", "")))
+			if h2h is Dictionary:
+				return h2h
 			if kind == Spine.DOOR_SONG:
 				var peer: String = String(act_args.get("peer", ""))
 				if bool(act_args.get("retry", false)):
@@ -3189,6 +3214,9 @@ func act(id: String, args: Dictionary = {}) -> Dictionary:
 			var rr: Object = ring()
 			if rr == null or rr.get("together") == null:
 				return {"ok": false, "reason": "the ring is gone"}
+			var h2h_clock: Variant = original_tap(rr, "clock", String(args.get("peer", "")))
+			if h2h_clock is Dictionary:
+				return h2h_clock
 			rr.together.retry_range(String(args.get("peer", "")))
 			return {"ok": true, "reason": ""}
 		"share_send":

@@ -210,6 +210,11 @@ func _init(receipts_path: String = ReceiptsScript.DEFAULT_PATH, p_clock: Clock =
 	ActionsScript._adopt(senses)
 	# (wire-b)
 	addon_host = AddonHostScript.new()
+	# (h2h) ONE LOCK for camera and mic: the add-on host's broker owns it; the original lanes
+	# (net_shell) ask this same object, handed to the mesh before it starts them.
+	mesh.lock = addon_host.broker
+	# (h2h) the engine switch, read once at boot (user://engine.cfg; defaults native)
+	(load("res://scripts/integration/engine_switch.gd") as GDScript).the()
 	pack_fetch = PacksScript.new()
 	tick_time = TickTimeScript.new(clock, history, receipts_path + ".birth.json")
 	actions.ensure_match()

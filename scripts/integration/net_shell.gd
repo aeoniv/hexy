@@ -67,7 +67,12 @@ class EarRoad:
 var mesh: MeshRoad = MeshRoad.new()
 var presence: PresenceRoad = PresenceRoad.new()
 var ear: EarRoad = EarRoad.new()
-var broker: Object = BrokerScript.new()
+## (h2h) THE ONE DEVICE LOCK: the port's add-on broker (Mesh.lock, owned by addon_host);
+## this shell only asks it. A shell with no port mesh (a test) makes its own.
+var broker: Object = null
+const EngineSwitchScript = preload("res://scripts/integration/engine_switch.gd")
+## (h2h) which engine the one-tap cells drive (user://engine.cfg, read once at boot).
+var engine: RefCounted = null
 var transcript: Object = null
 var _talk_target: String = ""
 
@@ -94,6 +99,8 @@ var _last_line: String = ""
 func _init(port_mesh: Object = null) -> void:
 	name = "NetShell"
 	mesh.port_mesh = port_mesh
+	broker = port_mesh.lock if port_mesh != null and port_mesh.get("lock") != null else BrokerScript.new()
+	engine = EngineSwitchScript.the()
 	refresh_ids()
 	if port_mesh != null and port_mesh.get("live_stream") != null:
 		live_stream = port_mesh.live_stream
@@ -108,6 +115,7 @@ func _init(port_mesh: Object = null) -> void:
 	cam_road.wants_send = func(kind: String, body: Dictionary, ttl: int): mesh.emit_event(kind, body, ttl)
 	cam_road.my_id = func() -> String: return mesh.fabric_id
 	net.setup_hexcam()
+	_wire_h2h()
 	# main.gd: the mesh's own arrival and loss, as it wires them.
 	if port_mesh != null and port_mesh.get("wmn") != null and port_mesh.wmn != null and port_mesh.wmn.fabric != null:
 		var fabric: Object = port_mesh.wmn.fabric
@@ -180,6 +188,7 @@ func tick(peers: Variant) -> void:
 		cam_session.tick(chirp_sense.now_nanos())
 	cam_road.tick(Time.get_ticks_msec())
 	world.tick(Time.get_ticks_msec())
+	_chain_tick(Time.get_ticks_msec())
 
 
 ## main.gd `_on_fabric_event`, the lanes' part. True when a lane took the kind.
@@ -215,7 +224,7 @@ func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String
 			var cline := String(cam_session.on_event(src, kind, body))
 			if cline != "":
 				print("cam: ", cline)
-			if kind == CamSessionScript.KIND_DONE \
+			if kind == CamSessionScript.KIND_DONE and String(engine.shot) != "hexcam" \
 					and cam_session.generation_src() == mesh.fabric_id \
 					and cam_session.upload_url() == "" \
 					and int(cam_session.reports().size()) > cam_session.peer_ids().size():
@@ -308,27 +317,35 @@ var _swap_fetch: Dictionary = {}
 func haul_moment(mo: Dictionary) -> void:
 	var key: String = String(mo.get("key", ""))
 	var own: String = String(mo.get("own", ""))
-	if key == "" or own == "" or key == _swapped_key:
+	if key == "" or own == "":
 		return
-	_swapped_key = key
+	# (h2h) served again each call: the still is exported after the clip, so it joins later.
 	var base: String = own.get_basename()
 	for ext: String in SWAP_EXTS:
 		if FileAccess.file_exists(base + "." + ext):
 			cam_road.extra_serve[key + "|" + ext] = base + "." + ext
+	if key == _swapped_key:
+		return
+	_swapped_key = key
 	if not _own_takes.has(own):
 		_own_takes.append(own)
 	var me: String = String(mo.get("me", ""))
+	# (h2h) THE ONE TAKE ROAD: CamHaul writes each other phone's take straight into the moment's
+	# folder (<dir>/<peer>.<ext>), where the shot's journal entry and the result read it; the
+	# native still offer is gone. No folder given: the gallery's fallback folder.
+	var dir: String = String(mo.get("dir", ""))
 	var files: Array = []
 	for id: Variant in mo.get("roster", []):
 		var peer: String = String(id)
 		if peer == "" or peer == me or peer == mesh.fabric_id:
 			continue
 		for ext: String in SWAP_EXTS:
-			files.append({"path": "%s/%s.%s" % [CamDeckScript.FALLBACK_DIR, CamHaulScript.stem(key, peer), ext],
-				"ext": ext, "device": peer, "host": peer})
+			var into: String = dir.path_join(peer + "." + ext) if dir != "" \
+				else "%s/%s.%s" % [CamDeckScript.FALLBACK_DIR, CamHaulScript.stem(key, peer), ext]
+			files.append({"path": into, "ext": ext, "device": peer, "host": peer})
 	if files.is_empty():
 		return
-	DirAccess.make_dir_recursive_absolute(CamDeckScript.FALLBACK_DIR)
+	DirAccess.make_dir_recursive_absolute(dir if dir != "" else CamDeckScript.FALLBACK_DIR)
 	swap_haul = CamHaulScript.new()
 	swap_haul.said.connect(func(l: String): print("hexy proof: take_swap " + l))
 	swap_haul.wants_fetch.connect(_on_swap_fetch)
@@ -352,6 +369,8 @@ func _on_swap_fetch(url: String, into_path: String) -> void:
 	cam_road.fetch(host, parts[0], file.substr(0, file.rfind(".")), file.get_extension(), into_path,
 		func(ok: bool, fatal: bool):
 			_swap_fetch.erase(into_path)
+			if ok and not _own_takes.has(into_path):
+				_own_takes.append(into_path)
 			if haul != null:
 				haul.on_result(into_path, ok, fatal))
 
@@ -376,3 +395,137 @@ func takes() -> Array:
 			out.append({"path": p, "name": p.get_file().get_basename(), "t": FileAccess.get_modified_time(p)})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a["t"]) > int(b["t"]))
 	return out
+
+
+# ── (h2h) THE HEAD-TO-HEAD ENGINES, driven by the same one-tap cells ─────────────────────
+## The one tap of a feature on its ORIGINAL engine (EngineSwitch): "song" (share -> sync ->
+## play, chained as net_wiring's handlers chain them; a tap while it plays stops it), "shot"
+## (hexcam: tap = join + arm once the clock gate opens, tap again = cut; takes stay on each
+## phone, the sync manifest is in each sidecar), "clock" (one chirp_sync round with `peer`).
+## Answers {ok, reason}; every sentence is also spoken (spoke).
+const CHAIN_WAIT_MS := 30000
+var _chain: String = ""        # "" | song_sync | song_play | shot_arm
+var _chain_since: int = 0
+var _chain_sync_asked: bool = false
+var _h2h_said: Dictionary = {}
+
+
+func tap(feature: String, peer: String = "") -> Dictionary:
+	if peer != "":
+		_talk_target = peer
+	print("hexy proof: h2h tap %s engine=%s" % [feature, _engine_of(feature)])
+	match feature:
+		"clock":
+			if net.clock_peer() == "":
+				_refuse("", "no Hexy near to time")
+				return {"ok": false, "reason": "no Hexy near to time"}
+			net.on_sync_clock_asked()
+			return {"ok": true, "reason": ""}
+		"song":
+			if running("song"):
+				_chain = ""
+				rave_deck.stop()
+				_speak("the song stopped")
+				return {"ok": true, "reason": "stopped"}
+			if net.clock_peer() == "":
+				_refuse("", "no Hexy near to play with")
+				return {"ok": false, "reason": "no Hexy near to play with"}
+			net.on_share_track_asked()
+			_chain_go("song_sync")
+			net.on_sync_clock_asked()
+			return {"ok": true, "reason": ""}
+		"shot":
+			if cam_session == null:
+				return {"ok": false, "reason": "no rig"}
+			var st: String = String(cam_session.state_name())
+			if st == CamSessionScript.S_ARMED or st == CamSessionScript.S_RECORDING:
+				_chain = ""
+				cam_session.stop()
+				return {"ok": true, "reason": "stopped"}
+			cam_session.join()
+			_chain_go("shot_arm")
+			_chain_sync_asked = false
+			_chain_tick(Time.get_ticks_msec())
+			return {"ok": true, "reason": ""}
+	return {"ok": false, "reason": "no such feature"}
+
+
+## True while this feature's original engine is running (so the cell's second tap stops it).
+func running(feature: String) -> bool:
+	match feature:
+		"song":
+			return bool(rave_deck.busy()) or _chain.begins_with("song")
+		"shot":
+			if cam_session == null:
+				return false
+			var st: String = String(cam_session.state_name())
+			return _chain == "shot_arm" or st == CamSessionScript.S_ARMED or st == CamSessionScript.S_RECORDING
+	return false
+
+
+func _engine_of(feature: String) -> String:
+	return String(engine.get(feature)) if engine != null and engine.get(feature) != null else "native"
+
+
+func _chain_go(step: String) -> void:
+	_chain = step
+	_chain_since = Time.get_ticks_msec()
+
+
+## The chain's next step, once a frame: no extra buttons between share, sync and play, or
+## between join and arm.
+func _chain_tick(now_ms: int) -> void:
+	if _chain == "":
+		return
+	if now_ms - _chain_since > CHAIN_WAIT_MS:
+		var why: String = ""
+		if _chain == "shot_arm" and cam_session != null:
+			why = String(cam_session.sync_report().get("why", ""))
+		_chain = ""
+		_refuse("", ("cannot record yet - " + why) if why != "" else "the round did not finish in time")
+		return
+	match _chain:
+		"song_play":
+			# the track is on the other phone (or no longer moving) -> one rave, the room's instant
+			if track_pool == null or int(track_pool.serving_count()) == 0:
+				_chain = ""
+				net.on_rave_asked()
+		"shot_arm":
+			var st: String = String(cam_session.state_name())
+			if st == CamSessionScript.S_ARMED or st == CamSessionScript.S_RECORDING:
+				_chain = ""
+				return
+			if cam_session.peer_ids().is_empty():
+				return
+			if bool(cam_session.sync_report().get("ready", false)):
+				_chain = ""
+				cam_session.arm(net._cam_url)
+			elif not _chain_sync_asked and chirp_sync != null and not bool(chirp_sync.running()):
+				_chain_sync_asked = true
+				_talk_target = String(cam_session.peer_ids()[0])
+				net.on_sync_clock_asked()
+
+
+## The comparable measurement lines (the same names the native engines print):
+##   hexy proof: h2h clock engine=original peer=<id8> err_ms=<jitter of the round>
+##   hexy proof: h2h song engine=original start_err_ms=<deck start vs the shared instant>
+##   hexy proof: h2h shot engine=hexcam spread_ms=<first frame vs the shared start>
+func _wire_h2h() -> void:
+	if String(engine.shot) != "hexcam":
+		cam_session.auto_join = false  # the native shot: no rig traffic in the background
+	chirp_sync.round_done.connect(func(peer: String, _off: float, jitter: float, good: int, _d: int, _r: int):
+		if good > 0:
+			print("hexy proof: h2h clock engine=original peer=%s err_ms=%.2f" % [peer.left(8), jitter])
+		if _chain == "song_sync":
+			_chain_go("song_play"))
+	rave_deck.started.connect(func(late_ms: int):
+		print("hexy proof: h2h song engine=original start_err_ms=%d" % late_ms))
+	cam_session.state_changed.connect(func(_from: String, to: String):
+		if to != CamSessionScript.S_DONE:
+			return
+		var mine: Variant = cam_session.reports().get(mesh.fabric_id)
+		var sid: String = String(cam_session.take_id())
+		if mine is Dictionary and not _h2h_said.has(sid) and int(cam_session.start_shared_ns()) != 0:
+			_h2h_said[sid] = true
+			print("hexy proof: h2h shot engine=hexcam spread_ms=%.1f" % (
+				float(int((mine as Dictionary).get("t_first", 0)) - int(cam_session.start_shared_ns())) / 1e6)))
