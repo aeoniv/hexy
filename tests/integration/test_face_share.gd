@@ -48,6 +48,7 @@ func _initialize() -> void:
 	_test_pay_new_only()
 	_test_learn_autosave()
 	_test_cover_touch()
+	_test_cells_hit()
 	quit(1 if failed else 0)
 
 
@@ -407,3 +408,29 @@ func check(ok: bool, label: String) -> void:
 	print(("PASS: " if ok else "FAIL: ") + label)
 	if not ok:
 		failed = true
+
+
+## (gd6, build 787: the shot tap landed on pick_shot) no kind handle on Share; each act
+## cell's centre hits that cell's own door, and tapping it says door_tap.
+func _test_cells_hit() -> void:
+	var m = _model({"X": 21, "wallet": _wallet(3, _chain(3))})
+	var s: Control = _screen(m, SIZE)
+	_at(m, 6)
+	s.call("refresh", 2000)
+	var f: Control = (s.get("cube") as Control).get("face")
+	var hits: Array = f.get("hits")
+	var picks: Array = hits.filter(func(h): return String((h["action"] as Dictionary).get("do", "")) == "pick")
+	check(picks.is_empty(), "Share draws no pick_* handle (%d)" % picks.size())
+	var seen: Array = []
+	for h in hits:
+		var a: Dictionary = h["action"]
+		if String(a.get("do", "")) != "activity_door":
+			continue
+		var at: Vector2 = (h["rect"] as Rect2).get_center()
+		var got: Dictionary = f.call("hit_at", at)
+		check(String(got.get("do", "")) == "activity_door" and String(got.get("act", "")) == String(a["act"]),
+			"the %s cell's centre hits its own door (%s)" % [String(a["act"]), str(got)])
+		seen.append(String(a["act"]))
+	seen.sort()
+	var want: Array = ["live", "look", "pay", "rhythm", "shot", "song"]
+	check(seen == want, "six act cells, each with its hit (%s)" % str(seen))
