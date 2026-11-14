@@ -238,8 +238,9 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	check(ticks.is_empty(), "[%s] no board ring and no ticks on Share (%d)" % [tag, ticks.size()])
 	var placed: bool = true
 	for i in range(6):
-		placed = placed and f.hit_at(f.kind_at(i)) == {"do": "pick", "kind": KINDS[i]}
-	check(placed and f.hits.size() == 12, "[%s] (port batch 2) six kinds and six Share cells are handles" % tag)
+		placed = placed and f.hit_at(f.kind_at(i)).get("do", "") != "pick"
+	# (gd6, build 787, owner: the kind circles go) only the six Share cells are handles
+	check(placed and f.hits.size() == 6, "[%s] no kind handle; the six Share cells are the handles" % tag)
 	var m0 = _model({"X": null, "wallet": _wallet(0)})
 	var f0 = _face(m0, side, u, tag)
 	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
@@ -297,22 +298,19 @@ func _kinds(side: float, u: float, tag: String) -> void:
 	var m = _model(extra, rec)
 	var f = _face(m, side, u, tag)
 	var want: Array = ["solid", "outline", "outline", "dim", "dim", "dim"]
-	var got: Array = []
-	for i in range(6):
-		got.append(_kind_state(f, _kind_at(side, u, i), u))
+	var got: Array = (m.face_view(6)["kinds"] as Array).map(func(k): return String(k["state"]))
+	# (gd6, build 787) the kinds stay model data; the face draws no circle and no handle for them
+	check(f.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] the kinds are not drawn as handles" % tag)
 	check(got == want, "[%s] console 8: a skill held with a Hexy linked directly is solid; a coin and the hours held but not by hand outlined; a figure, a song, a shot dim (%s)" % [tag, str(got)])
 	# Choosing a kind, by touching it.
 	_tick(m, extra, 20)
 	_redraw(m, f, u, tag)
-	var glow: Array = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW) and is_equal_approx(it["color"].a, 0.5) and not it["filled"])
-	check(glow.is_empty(), "[%s] no kind is chosen: no glow" % tag)
-	_press(m, f, _kind_at(side, u, 0), 30, u, tag)
-	glow = _items(f, "circle").filter(func(it): return _same_rgb(it["color"], Kit.HEX_GLOW) and is_equal_approx(it["color"].a, 0.5) and not it["filled"])
-	check(m.face_view(6)["chosen"] == "skill" and glow.size() == 1 and _near(glow[0]["c"], _kind_at(side, u, 0), 0.05)
-		and m.chat_line(30)["text"] == "Hexy · choose a linked Hexy for a", "[%s] touching the skill chooses it: it glows and the chat says to choose a Hexy" % tag)
-	_press(m, f, _kind_at(side, u, 1), 40, u, tag)
+	m.face_tap({"do": "pick", "kind": "skill"}, 30)
+	check(m.face_view(6)["chosen"] == "skill"
+		and m.chat_line(30)["text"] == "Hexy · choose a linked Hexy for a", "[%s] the model's skill pick chooses it and the chat says to choose a Hexy" % tag)
+	m.face_tap({"do": "pick", "kind": "coin"}, 40)
 	check(m.chat_line(40)["text"] == "Hexy · a coin pays only for a skill" and m.face_view(6)["chosen"] == "", "[%s] the coin cannot go by hand: the chat says why and nothing is chosen" % tag)
-	_press(m, f, _kind_at(side, u, 3), 50, u, tag)
+	m.face_tap({"do": "pick", "kind": "figure"}, 50)
 	check(m.chat_line(50)["text"] == "Hexy · no figure held", "[%s] a kind not held says so" % tag)
 
 
@@ -325,7 +323,7 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	# (share refactor) a named dot, filled while it is the Hexy chosen (here the only one, chosen by itself)
 	var nodes: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and absf(float(it["r"]) - 5.0 * uu) < 0.01)
 	check(nodes.size() == 1 and _near(nodes[0]["c"], f.node_at(0, 1), 0.01), "[%s] one Hexy linked directly is one node" % tag)
-	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 13, "[%s] (port batch 2: six cells) the node is a handle for its Hexy" % tag)
+	check(f.hit_at(nodes[0]["c"]) == {"do": "to", "id": "p1", "name": "hexy-p1", "linked": true} and f.hits.size() == 7, "[%s] (port batch 2: six cells) the node is a handle for its Hexy" % tag)
 	var m3 = _model({"peers": [_peer("p1", 0, 1), _peer("p2", 1, 1), _peer("p3", 2, 1), _peer("p4", 3, 2)], "wallet": _wallet(0)})
 	var f3 = _face(m3, side, u, tag)
 	var three: Array = _items(f3, "circle").filter(func(it): return absf(float(it["r"]) - 5.0 * uu) < 0.01)
@@ -335,7 +333,7 @@ func _nodes_and_sending(side: float, u: float, tag: String) -> void:
 	check(ok, "[%s] three Hexys linked directly are three nodes; one heard through another has none" % tag)
 	_f_now = f
 	# A kind, then its node twice: the person's path through the face.
-	_press(m, f, _kind_at(side, u, 0), 100, u, tag)
+	m.face_tap({"do": "pick", "kind": "skill"}, 100)
 	check(m.face_view(6)["chosen"] == "skill" and rec.calls.is_empty(), "[%s] console 9: the skill is chosen; nothing is sent" % tag)
 	_press(m, f, nodes[0]["c"], 200, u, tag)
 	check(rec.calls.is_empty() and m.chat_line(200)["text"] == "Hexy · send wave to hexy-p1; touch their node again to confirm", "[%s] console 9: the first touch of the node says what goes where and sends nothing" % tag)
@@ -439,7 +437,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 6 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") == 6
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 0 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") == 6
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()

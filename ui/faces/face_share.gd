@@ -170,21 +170,8 @@ func build(v: Dictionary) -> void:
 	# original cam_haul swap brings the other phone's take); touching the gallery closes it.
 	if not bool(v.get("gallery_open", false)):
 		_draw_moment(v.get("shot_frames", []), modal)
-	# The six kinds, each with its count above it.
-	var kinds: Array = v.get("kinds", []) if v.get("kinds") is Array else []
-	for i in range(kinds.size()):
-		var k: Dictionary = kinds[i]
-		var at: Vector2 = kind_at(i)
-		if not at.is_finite():
-			continue
-		var pr: float = side() * 0.035
-		if String(v.get("chosen", "")) == String(k["kind"]):
-			circle(at, pr * 1.5, Color(Kit.HEX_GLOW, 0.5), false, px(2.0))
-		var st: String = String(k["state"])
-		# (sh1) my pieces amber (a Hexy near's would be cyan: the board holds only mine yet)
-		circle(at, pr, Style.LINE, st == "solid", px(1.2), px(3.0) if st == "dim" else 0.0, px(2.0))
-		if not modal:
-			hit(Rect2(at - Vector2.ONE * pr, Vector2.ONE * pr * 2.0), {"do": "pick", "kind": String(k["kind"])})
+	# (gd6, build 787) the six kind circles are gone (owner order): their ring holds the nearby
+	# Hexys; their pick handles stole the act cells' taps (logcat: pick_shot over door_shot).
 	# The hexagons on their way.
 	for t in transfers:
 		if npos.has(String(t["to"])) and String(t["dir"]) != "xchg":
