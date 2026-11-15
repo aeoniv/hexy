@@ -46,6 +46,11 @@ extends RefCounted
 ## alone took about two seconds and the instant was gone before the shutter could
 ## be booked, so the lead is four: the bind, then the shutter's own lead.
 const ARM_LEAD_MS: int = 4000
+## (gd6, batch122 phone test: a 9 s hold gave 4.9 s clips) a HELD shot's instant is
+## this far after the press: the cameras are warm from the offer, and the room clock
+## was made good by a chirp round before the press (together.gd _shot_pre_round), so
+## the lead is the shortest that still reaches the other phone and books its shutter.
+const HOLD_LEAD_MS: int = 1000
 ## A phone's clock is refused when its jitter is OVER this (cam_session.gd line
 ## 161, MAX_JITTER_MS), in milliseconds.
 const MAX_JITTER_MS: float = 1.0
@@ -112,10 +117,10 @@ static func arm(now_ms: Variant, joined: Array, quality: Dictionary) -> Dictiona
 ## THE INSTANT OF A TAKE, the gate's own: the starter's instant (rounded to a
 ## whole millisecond) plus ARM_LEAD_MS. No caller names another; null when `now_ms`
 ## is not a number. A shot's start carries this and nothing else (act_session.gd).
-static func instant(now_ms: Variant) -> Variant:
+static func instant(now_ms: Variant, hold: bool = false) -> Variant:
 	if not (now_ms is int or now_ms is float) or not is_finite(float(now_ms)):
 		return null
-	return int(roundf(float(now_ms))) + ARM_LEAD_MS
+	return int(roundf(float(now_ms))) + (HOLD_LEAD_MS if hold else ARM_LEAD_MS)
 
 
 ## What is wrong with one phone's clock, as a sentence naming the phone; "" when
