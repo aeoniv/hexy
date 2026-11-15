@@ -36,6 +36,7 @@ func _initialize() -> void:
 	_road_both_ways()
 	_pair("tap")
 	_pair("hold")
+	_clock_first()
 	quit(1 if failed else 0)
 
 
@@ -272,3 +273,110 @@ func _update_model(phone: Dictionary, other: Dictionary) -> void:
 		"room_time": phone.mesh.room_time(), 
 		"together": phone.hold.tick(int(phone.mesh.now)), "together_seams": phone.hold.seams()}, true)
 	phone.model.update(tick, int(phone.mesh.now))
+
+
+## (gd6, batch122 phone test) a fake voice door: chirps when asked, counts every call.
+class FakeDoor:
+	signal round_done(answer: Dictionary)
+	var calls: Array = []
+	func why_unavailable() -> String:
+		return ""
+	func chirp_now_ns() -> int:
+		calls.append("now")
+		return 1
+	func chirp_pair_round(_w: int, _e: int, _up: bool) -> bool:
+		calls.append("round")
+		return true
+
+
+func _two(tag: String) -> Array:
+	var air = Pair.Air.new()
+	var dir: String = Keys.isolate("shot_button_clock_" + tag)
+	var phones: Array = []
+	for i in range(2):
+		var mesh = Pair.Wire.new()
+		mesh.key = Keys.key(i)
+		mesh.air = air
+		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), Pair.Host.new())
+		var cap = Pair.FakeCap.new()
+		cap.dir = dir.path_join("p%d" % i)
+		cap.tag = "a" if i == 0 else "b"
+		DirAccess.make_dir_recursive_absolute(cap.dir)
+		cap.now = func() -> int: return mesh.now
+		var camera = IxCap.new(cap)
+		camera.bind_deps(func(_kind: String) -> bool: return true, Pair.FakeClock.new(), func() -> int: return mesh.now)
+		hold.camera = camera
+		hold.moments_dir = dir.path_join("moments_%d" % i)
+		hold.meet_enabled = false
+		var door = FakeDoor.new()
+		hold.air_door = door
+		hold.tick(mesh.now)
+		mesh.id = hold.session.my_id()
+		air.by_id[mesh.id] = mesh
+		phones.append({"mesh": mesh, "hold": hold, "camera": camera, "cap": cap, "door": door})
+	phones[0].mesh.who = [phones[0].mesh.id, phones[1].mesh.id]
+	phones[1].mesh.who = phones[0].mesh.who.duplicate()
+	phones[0].mesh.peers[phones[1].mesh.id] = true
+	phones[1].mesh.peers[phones[0].mesh.id] = true
+	return [air, phones]
+
+
+func _fresh(phones: Array) -> void:
+	for p: Dictionary in phones:
+		for o: Dictionary in phones:
+			if o != p:
+				p.hold._chirp_fresh[String(o.mesh.id)] = {"at_ms": int(p.mesh.now), "err_ms": 3.0}
+
+
+func _clock_first() -> void:
+	# a stale clock: the tap runs one chirp round first, the act waits for it
+	var r: Array = _two("stale")
+	var air = r[0]
+	var phones: Array = r[1]
+	var a: Dictionary = phones[0]
+	var b: Dictionary = phones[1]
+	check(not a.hold.shot_clock_fresh(String(b.mesh.id)), "no chirp reading yet: the shot clock is stale")
+	a.hold.start("shot", {"peer": b.mesh.id})
+	check(a.hold.session.current(100000).is_empty() and a.hold._pending_start.has("air_until"), "stale clock: the shot waits for a chirp round before it arms")
+	check(air.queue.any(func(q: Dictionary) -> bool: return String((q.msg as Dictionary).get("m", "")) == Together.MEET_KIND), "stale clock: the round is asked of the other phone")
+	# the A22's muted phone: the round fails for volume, the cell says it in plain words
+	a.mesh.now = 100100
+	a.hold.tick(100100)
+	check(a.hold._air_waiting(), "the round is planned before the shot")
+	a.hold._air_fail("the media volume is 0 of 15: turn it up to half or more")
+	# the round over (failed): the shot still goes, best effort
+	a.mesh.now = 100200
+	var lines: Array = (a.hold.tick(100200) as Dictionary).get("lines", [])
+	check(lines.any(func(l: Dictionary) -> bool: return String(l.text) == Together.SHOT_VOLUME_LINE), "volume 0: the shot cell says \"turn the volume up\"")
+	check(String(a.hold.session.current(100200).get("kind", "")) == "shot", "after the round the shot arms (best effort on a failed round)")
+	# a round that came back good: the clock is fresh and the next shot starts at once
+	r = _two("fresh")
+	air = r[0]
+	phones = r[1]
+	a = phones[0]
+	b = phones[1]
+	_fresh(phones)
+	a.hold.start("shot", {"peer": b.mesh.id, "hold": true})
+	var cur: Dictionary = a.hold.session.current(100000)
+	check(Together.hold_act(cur), "fresh clock: the held shot starts at the press, no round")
+	check(int(cur.get("at", 0)) - 100000 <= 1200, "fresh clock: the hold's lead is %d ms (<= 1.2 s)" % (int(cur.get("at", 0)) - 100000))
+	air.flush()
+	b.hold.join(String(a.mesh.id))
+	air.flush()
+	check(String(b.hold.session.current(100000).get("state", "")) == "joined", "the other phone accepts a 1 s hold lead")
+	# the warm-up and the shutter take no microphone: the voice door is never called
+	for now in [100000, 100300, 100600, int(cur.at), int(cur.at) + 1500]:
+		for p: Dictionary in phones:
+			p.mesh.now = now
+		air.now_ms = now
+		for k in range(3):
+			air.flush()
+			for p: Dictionary in phones:
+				p.hold.tick(now)
+				p.cap.tick()
+	check(a.cap.rolling and b.cap.rolling, "fresh clock: both record ~1 s after the press")
+	check(a.door.calls.is_empty() and b.door.calls.is_empty(), "the camera warm-up and record never touch the microphone")
+	var kt: String = FileAccess.get_file_as_string("res://android_plugin/ixcap/src/main/kotlin/com/ix64/hexy/cap/IxCap.kt")
+	check(kt == "" or not kt.contains(".withAudioEnabled()"), "IxCap records video only (no audio track holds the mic)")
+	for p: Dictionary in phones:
+		p.hold.close()

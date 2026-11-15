@@ -193,6 +193,15 @@ const CLIP_EXTS: PackedStringArray = ["mp4", "jpg"]
 ## this long at most; a release before HOLD_MIN_MS past the instant stops it then.
 const HOLD_MAX_MS: int = 120000
 const HOLD_MIN_MS: int = 1000
+## (gd6, batch122 phone test: shot_clock err_ms=1182/1674, the chirp never ran) a shot
+## wants the chirp clock: a pair reading worse than SHOT_TIGHT_MS, older than
+## SHOT_FRESH_MS, or none, and one chirp round runs BEFORE the act starts (the song's
+## order: transfer, chirp, cue). The start waits SHOT_AIR_WAIT_MS at most for it.
+const SHOT_TIGHT_MS: float = 20.0
+const SHOT_FRESH_MS: int = 600000
+const SHOT_AIR_WAIT_MS: int = 24000
+## The one line a chirp lost to a muted phone says on the shot cell.
+const SHOT_VOLUME_LINE: String = "shot · turn the volume up"
 ## IxCap records 1080p30 (IxCap.kt WIDTH/HEIGHT/FPS): the sidecar's numbers.
 const CAP_FPS: int = 30
 const CAP_W: int = 1920
@@ -1174,8 +1183,59 @@ func _pending_start_tick(now: Variant) -> void:
 	if _pending_start.is_empty() or now == null or float(now) <= float(int(_pending_start["after"])):
 		return
 	var p: Dictionary = _pending_start
+	if p.has("air_until"):
+		if (_air_waiting() or not _meet.is_empty()) and _local_ms < int(p["air_until"]):
+			return
+		var ok: bool = String(_air.get("state", "")) == "done"
+		Proof.raw("shot_chirp_first done=%s why=%s" % [str(ok).to_lower(), "the clock is good" if ok else (String(_air.get("why", "")) if String(_air.get("why", "")) != "" else "no answer in time")])
+		_shot_pre_done = true
 	_pending_start = {}
 	start(String(p["kind"]), p["args"])
+	_shot_pre_done = false
+
+
+## peer -> {at_ms (local), err_ms}: the last chirp_sync reading with that Hexy.
+var _chirp_fresh: Dictionary = {}
+## Set while the deferred start of a shot runs after its chirp round (no second round).
+var _shot_pre_done: bool = false
+
+
+## True when the chirp clock with `peer` is good enough for a shot: a reading within
+## SHOT_TIGHT_MS, made in the last SHOT_FRESH_MS.
+func shot_clock_fresh(peer: String) -> bool:
+	var r: Variant = _chirp_fresh.get(peer)
+	if not r is Dictionary:
+		return false
+	return float((r as Dictionary)["err_ms"]) <= SHOT_TIGHT_MS and _local_ms - int((r as Dictionary)["at_ms"]) <= SHOT_FRESH_MS
+
+
+## (gd6, batch122) Before a shot on a stale clock: one chirp round with its peer first,
+## the start deferred until it ends (done or failed; best effort either way). True when
+## the start was deferred. A phone that cannot chirp, or a fresh clock, starts at once.
+func _shot_pre_round(args: Dictionary) -> bool:
+	if _shot_pre_done or mesh == null or session == null:
+		return false
+	var peer: String = String(args.get("peer", ""))
+	if peer == "":
+		var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
+		for v: Variant in (who if who is Array else []):
+			if String(v) != String(session.my_id()):
+				peer = String(v)
+				break
+	if peer == "" or shot_clock_fresh(peer):
+		return false
+	var r: Variant = _chirp_fresh.get(peer)
+	var said: String = ("err_ms=%.1f age_s=%d" % [float(r["err_ms"]), (_local_ms - int(r["at_ms"])) / 1000]) if r is Dictionary else "err_ms=none"
+	var gate: String = String(_air_door().why_unavailable())
+	if gate != "":
+		Proof.raw("shot_chirp_first skip peer=%s %s why=%s" % [peer.left(8), said, String(AIR_GATES.get(gate, gate))])
+		return false
+	if not _air_waiting() and _meet.is_empty():
+		_meet_send(peer, "shot clock stale")
+	_pending_start = {"kind": ActSessionScript.KIND_SHOT, "args": args.duplicate(true), "after": 0,
+		"air_until": _local_ms + SHOT_AIR_WAIT_MS}
+	Proof.raw("shot_chirp_first peer=%s %s" % [peer.left(8), said])
+	return true
 
 
 func _start(kind: String, args: Dictionary = {}) -> Dictionary:
@@ -1205,6 +1265,8 @@ func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 		# nothing) a rhythm never fails for want of a cadence: the cadence only tunes it
 		a = {"period_ms": rhythm_period(args)}
 		len_ms = RHYTHM_LEN_MS
+	if kind == ActSessionScript.KIND_SHOT and _shot_pre_round(args):
+		return {"ok": true, "reason": ""}
 	if kind == ActSessionScript.KIND_SHOT:
 		var hold: bool = bool(args.get("hold", false))
 		a = {"hold": true} if hold else {}
@@ -1272,6 +1334,11 @@ func stop() -> Dictionary:
 		return _refuse("this phone holds no key")
 	# (owner 2026-11-14) the release of a held shot: the stop goes to every phone of it at
 	# one shared instant; released before the clip has HOLD_MIN_MS, the stop waits for it
+	if not _pending_start.is_empty() and _pending_start.has("air_until") and bool((_pending_start["args"] as Dictionary).get("hold", false)):
+		# released while the clock's round still ran: the held shot is not started
+		_pending_start = {}
+		Proof.raw("shot_hold_release why=released during the chirp round")
+		return {"ok": true, "reason": ""}
 	var cur_h: Dictionary = session.current(room_now())
 	if hold_act(cur_h) and room_now() != null:
 		var stop_after: int = hold_stop_after(int(cur_h["at"]), float(room_now()))
@@ -1893,6 +1960,7 @@ func _air_tick() -> void:
 			if bool(st.get("aligned", false)) and String(reading.get("round", "")) == String(_air.round):
 				_air["state"] = "done"
 				_drift_point(String(_air.peer), float(reading.offset_ms))
+				_chirp_fresh[String(_air.peer)] = {"at_ms": _local_ms, "err_ms": float(reading.error_bound_ms)}
 				_range_point(String(_air.peer), reading)
 				Proof.raw("chirp_sync peer=%s offset_ms=%.2f err_ms=%.2f heard=%d" % [Proof.peer8(String(_air.peer)),
 					float(reading.offset_ms), float(reading.error_bound_ms), int(reading.samples)])
@@ -2365,6 +2433,11 @@ func _air_fail(why: String) -> void:
 	_air["why"] = why
 	var road: String = String(_air.get("source", "")) if not _air.is_empty() else ""
 	Proof.raw("chirp_sync failed " + ("source=%s " % road if road != "" else "") + "why=" + why)
+	if why.contains("media volume") and (_pending_start.has("air_until") or _shot_instant != null):
+		# (gd6, batch122: A22 "the media volume is 0 of 15") the owner's volume is not
+		# touched: the shot cell says so in plain words and the shot goes best effort
+		_say("shot:volume", SHOT_VOLUME_LINE)
+		Proof.raw("shot_volume_line")
 	_meet_failed()
 
 

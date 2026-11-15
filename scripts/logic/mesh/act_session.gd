@@ -464,7 +464,8 @@ static func _shape_ok(m: Dictionary) -> bool:
 				return false
 			var lead: int = int(m["at"]) - int(m["t"])
 			if String(m["kind"]) == KIND_SHOT:
-				if lead != ShotGate.ARM_LEAD_MS:
+				var held: bool = m["args"] is Dictionary and bool((m["args"] as Dictionary).get("hold", false))
+				if lead != (ShotGate.HOLD_LEAD_MS if held else ShotGate.ARM_LEAD_MS):
 					return false
 			elif lead < MIN_LEAD_MS or lead > MAX_LEAD_MS:
 				return false
@@ -1154,7 +1155,7 @@ func start(kind: String, clock: Variant, members: Array, args: Dictionary = {}, 
 		# (gd6, build 722: both phones refused at the tap, "a clock only good to 339-576 ms")
 		# a shot is taken best effort: its own clock reading never refuses it; the
 		# precision goes into the result line (together.gd shot_clock)
-		at = int(ShotGate.instant(now))
+		at = int(ShotGate.instant(now, bool(args.get("hold", false))))
 	else:
 		var lead: int = int(LEAD_MS[kind]) if lead_ms < 0 else lead_ms
 		if lead < MIN_LEAD_MS or lead > MAX_LEAD_MS:
