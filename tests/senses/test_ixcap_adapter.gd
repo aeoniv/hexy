@@ -277,7 +277,7 @@ func _test_port_contract() -> void:
 	_check(not src.contains("godot.requestPermission") and not src.contains("onMainRequestPermissionsResult"), "native neither requests permission nor opens on its answer")
 	_check(not src.contains("Manifest.permission.RECORD_AUDIO") and not src.contains(".withAudioEnabled("), "silent video needs CAMERA only")
 	_check(src.contains("File(act.filesDir, DIR)") and src.contains('DIR = "hexcam"'), "take lives in private files/hexcam")
-	_check(not src.contains("MediaStore") and src.contains("shared export is unavailable"), "shared export explicitly refuses")
+	_check(src.contains("MediaStore") and src.contains("IS_PENDING") and src.contains("/Hexy"), "(gd6) a kept take is copied into the gallery (Movies/Hexy, Pictures/Hexy)")
 	_fresh()
 	_adapter.arm()
 	_fake.cap_ready.emit()

@@ -361,6 +361,9 @@ func tick(now_ms: int) -> Dictionary:
 	# (one tap per feature) after a native shot, the original cam_haul swaps the takes (net_shell).
 	if mesh != null and mesh.get("net_shell") != null and together.has_method("shot_moment"):
 		mesh.net_shell.haul_moment(together.shot_moment())
+	# (gd6) the moment's photos and clips into the gallery (MediaStore), once each.
+	if together.has_method("shot_export_tick"):
+		together.shot_export_tick()
 	_brain_goal(last_tick)
 	last_tick["together_seams"] = together.seams()
 	# (mc1) The meeting and the chat together with a Hexy near (actions.gd).

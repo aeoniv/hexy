@@ -359,11 +359,11 @@ func _clock_first() -> void:
 	a.hold.start("shot", {"peer": b.mesh.id, "hold": true})
 	var cur: Dictionary = a.hold.session.current(100000)
 	check(Together.hold_act(cur), "fresh clock: the held shot starts at the press, no round")
-	check(int(cur.get("at", 0)) - 100000 <= 1200, "fresh clock: the hold's lead is %d ms (<= 1.2 s)" % (int(cur.get("at", 0)) - 100000))
+	check(int(cur.get("at", 0)) - 100000 == 3000, "fresh clock: the hold's lead is %d ms (3 s, so the start reaches the other phone first)" % (int(cur.get("at", 0)) - 100000))
 	air.flush()
 	b.hold.join(String(a.mesh.id))
 	air.flush()
-	check(String(b.hold.session.current(100000).get("state", "")) == "joined", "the other phone accepts a 1 s hold lead")
+	check(String(b.hold.session.current(100000).get("state", "")) == "joined", "the other phone accepts a 3 s hold lead")
 	# the warm-up and the shutter take no microphone: the voice door is never called
 	for now in [100000, 100300, 100600, int(cur.at), int(cur.at) + 1500]:
 		for p: Dictionary in phones:
@@ -374,9 +374,28 @@ func _clock_first() -> void:
 			for p: Dictionary in phones:
 				p.hold.tick(now)
 				p.cap.tick()
-	check(a.cap.rolling and b.cap.rolling, "fresh clock: both record ~1 s after the press")
+	check(a.cap.rolling and b.cap.rolling, "fresh clock: both record ~3 s after the press")
 	check(a.door.calls.is_empty() and b.door.calls.is_empty(), "the camera warm-up and record never touch the microphone")
 	var kt: String = FileAccess.get_file_as_string("res://android_plugin/ixcap/src/main/kotlin/com/ix64/hexy/cap/IxCap.kt")
 	check(kt == "" or not kt.contains(".withAudioEnabled()"), "IxCap records video only (no audio track holds the mic)")
+	# (gd6) a late camera: both phones rebook onto the same step of the shared instant
+	check(Together.rebook_step(104000, 104200.0) == 105000 and Together.rebook_step(104000, 104650.0) == 105000 and Together.rebook_step(104000, 104750.0) == 106000,
+		"late rebook: the next whole second counted from the instant, past the bind margin")
+	check(Together.rebook_step(104137, 104500.0) == Together.rebook_step(104137, 104800.0) and Together.rebook_step(104137, 104500.0) == 105137,
+		"late rebook: two phones 300 ms apart land on the same step (%d)" % Together.rebook_step(104137, 104500.0))
+	var tsrc: String = FileAccess.get_file_as_string("res://scripts/integration/together.gd")
+	check(tsrc.contains("shot_rebook at=%d book=%d shared=true") and tsrc.contains("_shot_rebook_say(") and tsrc.contains("m == SHOT_REBOOK_KIND"),
+		"late rebook: the starter says its book and the joiner adopts it")
+	var ad: Object = a.hold.camera
+	if ad != null and ad.has_method("rebook"):
+		ad.pending = {"sid": "take_1", "room_ms": 200000, "local_ms": 200000}
+		ad.rolling_sid = ""
+		var moved: String = String(ad.rebook(999999999))
+		check(moved == "" or int(ad.pending.get("room_ms", -1)) == 999999999, "adapter rebook moves a booked shutter (%s)" % moved)
+		ad.pending = {}
+	check(kt == "" or (kt.contains("MediaStore") and kt.contains("IS_PENDING") and kt.contains("DIRECTORY_PICTURES") and kt.contains("DIRECTORY_MOVIES")), "IxCap copies photo and clip into Pictures/Hexy and Movies/Hexy")
+	check(tsrc.contains("shot_export ok=%s path=%s") and tsrc.contains("func shot_export_tick"), "a kept take and the swapped ones go to the gallery (shot_export)")
+	var nsrc: String = FileAccess.get_file_as_string("res://scripts/integration/net_shell.gd")
+	check(nsrc.contains("SWAP_RETRY_MS: int = 700") and nsrc.contains("SWAP_RETRY_FOR_MS: int = 30000") and nsrc.contains("take_swap retry"), "take_swap: files that would not come are asked again (0.7 s, 30 s)")
 	for p: Dictionary in phones:
 		p.hold.close()

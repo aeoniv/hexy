@@ -83,6 +83,8 @@ signal shutter_opened(sid: String, t_first_ns: int, room_ms: int)
 signal take_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
 signal frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 signal fault(why: String)
+## (gd6) one gallery copy (IxCap.export_take): ok and "<relative path>/<name>", or not ok and why.
+signal export_done(ok: bool, where: String)
 
 ## (pv3) Handshaken plugin pointer from the shell; construction opens nothing.
 static var native: Object = null
@@ -366,6 +368,19 @@ func shutter_at(room_ms: int) -> String:
 	return String(pending["sid"])
 
 
+## (gd6) MOVE a booked, not yet open shutter to another room instant (the starter's
+## shared rebook). "" when nothing is booked, it already rolls, or the new one is refused.
+func rebook(room_ms: int) -> String:
+	if pending.is_empty() or rolling_sid != "":
+		return ""
+	var was: Dictionary = pending
+	pending = {}
+	var sid := shutter_at(room_ms)
+	if sid == "":
+		pending = was
+	return sid
+
+
 ## Open the shutter NOW on the room's clock: the same as booking the current
 ## room instant, for the phone that leads.
 func shutter_now() -> String:
@@ -486,6 +501,12 @@ func _on_cap_done(path: String, bytes: int, duration_ms: int, t_first_ns: int) -
 
 func _on_cap_exported(take: String, where: String) -> void:
 	_sig_once("cap_exported", take + " -> " + where)
+	export_done.emit(true, where)
+
+
+## (gd6) A gallery copy that failed is not a camera fault: the take is whole either way.
+static func is_export_fault(why: String) -> bool:
+	return why.begins_with("could not save") or why.find("save into the gallery") >= 0
 
 
 func _on_cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool) -> void:
@@ -493,6 +514,9 @@ func _on_cap_frame_exported(sid: String, path: String, presentation_ms: int, ok:
 
 
 func _on_cap_fault(why: String) -> void:
+	if is_export_fault(why):
+		export_done.emit(false, why)
+		return
 	if _preparing:
 		_fail_preparation(why)
 		return
