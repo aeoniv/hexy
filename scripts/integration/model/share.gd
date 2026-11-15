@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "gallery"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "gallery", "shot_hold"]
 ## (port batch 2) The two cells the owner added to the honeycomb: LOOK (one tap, the original
 ## world_sense look) and LIVE (the original live wire's start / stop, on_live_set).
 const CELL_LOOK: String = "look"
@@ -608,6 +608,21 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					m.act(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}})
 				else:
 					m._do_reason(Spine.ACT_ACT_START, {"kind": act, "args": {"peer": selected}}, now_ms, "shot · " if act == Spine.DOOR_SHOT else "")
+		"shot_hold":
+			# (owner 2026-11-14) ONE SHOT BUTTON: pressed and held = a video on every linked
+			# phone from a shared instant; released = the stop to all at a shared instant
+			if String(a.get("phase", "")) == "end":
+				print("hexy proof: shot_hold phase=end")
+				m._do_reason(Spine.ACT_ACT_STOP, {"kind": Spine.DOOR_SHOT}, now_ms)
+				return {}
+			_put(m, "gallery", false)
+			var hpeer: String = chosen_peer(m)
+			var hwhy: String = _door_reason(m, Spine.DOOR_SHOT, hpeer != "")
+			print("hexy proof: shot_hold phase=start peer=%s why=%s" % [hpeer.substr(0, 8), hwhy if hwhy != "" else "-"])
+			if hwhy != "":
+				m.say("shot · " + hwhy, now_ms)
+			elif not act_running(m, Spine.DOOR_SHOT):
+				m._do_reason(Spine.ACT_ACT_START, {"kind": Spine.DOOR_SHOT, "args": {"peer": hpeer, "hold": true}}, now_ms, "shot · ")
 		"pay_skill":
 			var index: int = int(a.get("i", -1))
 			var skills: Array = view(m).get("pay_skills", [])

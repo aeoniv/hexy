@@ -360,19 +360,19 @@ func _test_take() -> void:
 	check(cur.kind == "shot" and int(cur.at) == ShotGate.instant(100000) and int(cur.len_ms) == Together.SHOT_LEN_MS,
 		"the instant is the gate's (start + 4 s), the take lasts %d ms" % Together.SHOT_LEN_MS)
 	check(phones[0].cap.calls == ["prepare_lens"] and phones[0].door.is_armed(), "the starter arms at its first tick in the act")
-	check(phones[0].door.pending.get("room_ms") == 103500 and phones[0].door.pending.get("local_ms") == 103500, "the shutter booked the lead (500 ms) ahead of the room instant")
+	# (owner 2026-11-14) a photo's shutter opens as soon as the camera is warm, 100 ms out
+	check(phones[0].door.pending.get("room_ms") == 100100 and phones[0].door.pending.get("local_ms") == 100100, "the warm shutter booked 100 ms out, long before the instant (%s)" % str(phones[0].door.pending))
 	check(tg[1].phase == "offered" and tg[2].phase == "offered", "b and c hold the offer")
 	check(phones[1].cap.calls == ["prepare_lens"] and phones[1].door.is_armed(), "b's camera is prepared on the offer, before any join (build 720)")
 	check(phones[2].cap.calls == ["prepare_lens"], "c, on offer too, prepares its camera: best effort, no clock refuses it")
 	check(phones[1].hold.join(_id(0)).ok, "b joins (its own clock passes)")
 	check(String(phones[2].hold.session.current(100000).get("state", "")) == "offered", "c does not tap: only offered")
-	_step(102500)
-	check(phones[1].door.pending.get("room_ms") == 103500 and phones[1].door.pending.get("local_ms") == 102800, "b books the same room instant on its own local clock")
-	_step(103400)
+	_step(100050)
+	check(phones[1].door.pending.get("room_ms") == 100150 and int(phones[1].door.pending.get("local_ms")) == 100150 - int(offsets[1]), "b books its warm shutter in room time, on its own local clock (%s)" % str(phones[1].door.pending))
 	check(not phones[0].cap.calls.has("record") and not phones[1].cap.calls.has("record"), "no shutter before the booked time")
-	_step(103500)
+	_step(100200)
 	check(phones[0].cap.calls.count("record") == 1 and phones[1].cap.calls.count("record") == 1, "a and b open the shutter at the booked time, ahead of the instant")
-	check(phones[0].hold._stamps == [103500.0] and phones[1].hold._stamps == [103500.0], "the first frame's room instant from shutter_opened (%s)" % str(phones[1].hold._stamps))
+	check(phones[0].hold._stamps.size() == 1 and float(phones[0].hold._stamps[0]) < 103500.0 and phones[1].hold._stamps.size() == 1 and float(phones[1].hold._stamps[0]) < 103500.0, "the first frame's room instant from shutter_opened, well before the instant (%s)" % str(phones[1].hold._stamps))
 	check(not phones[2].cap.calls.has("record"), "c never opens its shutter")
 	_step(105000)
 	check(phones[0].cap.rolling and phones[1].cap.rolling, "rolling while records()")
@@ -381,17 +381,16 @@ func _test_take() -> void:
 		var c: Array = phones[i].cap.calls
 		check(c.has("stop_record") and c.has("export_frame") and not phones[i].cap.rolling and not phones[i].door.is_armed(),
 			"[%s] stop and async finalize start frame export (%s)" % [names[i], str(c)])
-	check(phones[1].hold._stamps == [103500.0, 106500.0], "the take's stamps pinned to the room clock: first frame and last (%s)" % str(phones[1].hold._stamps))
+	check(phones[1].hold._stamps.size() == 3 and float(phones[1].hold._stamps[2]) == 106500.0 and absf(float(phones[1].hold._stamps[1]) - 104000.0) <= 17.0, "the take's stamps: first frame, the frame nearest the instant, last (%s)" % str(phones[1].hold._stamps))
 	var reports: Array = air.log.filter(func(row: Dictionary) -> bool: return String(row.msg.m) == "act_report")
 	check(not reports.is_empty() and reports.all(func(row: Dictionary) -> bool: return Clean.refusal(row.msg, String(row.to)) == ""), "the reports left clean")
-	var want: Dictionary = ShotGate.result_of(ShotGate.nearest([103500.0, 106500.0], 104000))
-	check(want == {"spread_us": 500000, "covered": true}, "the result: the first frame 500 ms before the instant, covered")
-	var sent: Array = reports.map(func(row: Dictionary) -> Array: return [String(row.from), String(row.to), row.msg.result])
-	var with_first: Dictionary = want.duplicate()
-	with_first[ShotGate.FIRST_KEY] = 103500
-	var want_rows: Array = [[_id(0), _id(1), with_first], [_id(0), _id(2), with_first], [_id(1), _id(0), with_first], [_id(1), _id(2), with_first]]
-	check(sent == want_rows, "the reports sent are exactly a's and b's, to each other phone of the act, result_of(nearest(stamps, instant)) (%s)" % str(sent))
-	check(not _texts(tg[0]).any(func(t: String) -> bool: return t.contains("500.0 ms")) and Proof.tail.any(func(l: String) -> bool: return l.contains("shot_result spread_ms=500.0 covered=true")), "the raw spread is logged, not said (build 726) (%s)" % str(_texts(tg[1])))
+	var sent: Array = reports.map(func(row: Dictionary) -> Array: return [String(row.from), String(row.to)])
+	var want_rows: Array = [[_id(0), _id(1)], [_id(0), _id(2)], [_id(1), _id(0)], [_id(1), _id(2)]]
+	check(sent == want_rows, "the reports sent are exactly a's and b's, to each other phone of the act (%s)" % str(sent))
+	check(reports.all(func(row: Dictionary) -> bool: return bool(row.msg.result.covered) and int(row.msg.result.spread_us) <= 17000 and absi(int(row.msg.result[ShotGate.FIRST_KEY]) - 104000) <= 17),
+		"each result: the photo nearest the instant, within half a frame, covered (%s)" % str(reports.map(func(row: Dictionary) -> Dictionary: return row.msg.result)))
+	check(not _texts(tg[0]).any(func(t: String) -> bool: return t.contains(" ms ·")) and Proof.tail.any(func(l: String) -> bool: return l.contains("shot_result spread_ms=") and l.contains("covered=true")), "the raw spread is logged, not said (build 726) (%s)" % str(_texts(tg[1])))
+	check(Proof.tail.any(func(l: String) -> bool: return l.contains("shot_photo spread_ms=") and l.contains("covered=true")), "the photo is logged: shot_photo spread_ms covered")
 	_step(106600)
 	_step(106700)
 	for i in range(24):
@@ -430,10 +429,9 @@ func _late_result(late_ms: int, t0: int) -> Dictionary:
 func _test_late_frame() -> void:
 	var t0: int = 140000
 	var res: Dictionary = _late_result(150, t0)
-	var want_late: Dictionary = ShotGate.result_of(ShotGate.nearest([float(t0 + ShotGate.ARM_LEAD_MS - 500 + 150), float(t0 + ShotGate.ARM_LEAD_MS + 2000)], t0 + ShotGate.ARM_LEAD_MS))
-	want_late[ShotGate.FIRST_KEY] = t0 + ShotGate.ARM_LEAD_MS - 500 + 150
-	check(res == want_late, "frame 150 ms after the booked time: result from the stamps, its first frame carried (%s)" % str(res))
-	check(res.get("covered", false) == true and int(res.get("spread_us", -1)) == 350000, "150 ms after the booked time: covered, spread 350 ms (%s)" % str(res))
+	# (owner 2026-11-14) the result is the photo: the recorded frame nearest the instant
+	var inst: int = t0 + ShotGate.ARM_LEAD_MS
+	check(bool(res.get("covered", false)) and int(res.get("spread_us", -1)) <= 17000 and absi(int(res.get(ShotGate.FIRST_KEY, 0)) - inst) <= 17, "a late first frame: the result is the frame nearest the instant, carried (%s)" % str(res))
 	var res2: Dictionary = _late_result(700, t0 + 20000)
 	check(res2.get("covered", true) == false and int(res2.get("spread_us", -1)) == 200000, "700 ms after the booked time: not covered, spread 200 ms (%s)" % str(res2))
 
@@ -476,10 +474,11 @@ func _test_clips() -> void:
 	for i in [0, 1]:
 		var folder: String = phones[i].hold.moments_dir.path_join("104000")
 		var local_mp4: PackedByteArray = FileAccess.get_file_as_bytes(folder.path_join(_id(i) + ".mp4"))
-		var local_src: PackedByteArray = FileAccess.get_file_as_bytes(phones[i].cap.takes["take_103500"])
+		var local_src: PackedByteArray = FileAccess.get_file_as_bytes(phones[i].cap.takes[(phones[i].cap.takes.keys() as Array).filter(func(k: Variant) -> bool: return int(String(k).trim_prefix("take_")) < 104000).front()])
 		check(local_src.size() == 4096 and local_mp4 == local_src and FileAccess.file_exists(folder.path_join(_id(1 - i) + ".mp4")),
 			"[%s] the own MP4 is kept; the other's comes by the one take road (CamHaul)" % names[i])
-		check(Array(DirAccess.get_files_at(folder)).size() == 4, "[%s] the two JPEG frames and the two MP4s are held" % names[i])
+		check(Array(DirAccess.get_files_at(folder)).filter(func(f: String) -> bool: return f.get_extension() in ["mp4", "jpg"]).size() == 4, "[%s] the two JPEG frames and the two MP4s are held" % names[i])
+		check(FileAccess.file_exists(folder.path_join(_id(i) + ".json")), "[%s] the own clip's sidecar is beside it (owner 2026-11-14)" % names[i])
 		check(FileAccess.file_exists(folder.path_join(_id(0) + ".jpg")) and FileAccess.file_exists(folder.path_join(_id(1) + ".jpg")),
 			"[%s] both moment thumbnails are held" % names[i])
 		var e: Dictionary = phones[i].host.entries[0]
@@ -688,8 +687,7 @@ func _test_late_bind() -> void:
 	check(phones[1].door.pending.is_empty() and phones[0].cap.calls.count("record") == 1, "a's shutter opened at the lead; b, still binding, has nothing booked")
 	phones[1].cap.cap_ready.emit()
 	_step(at - 380)
-	check(int(door.pending.get("room_ms", -1)) == at, "b's instant passed while it bound: re-booked at the next whole second (%s)" % str(door.pending))
-	check(Proof.tail.any(func(l: String) -> bool: return l.contains("shot_rebook")), "the re-booking is logged with its reason")
+	check(int(door.pending.get("room_ms", -1)) == at - 280, "b, bound late but before the instant, books its warm shutter at once (%s)" % str(door.pending))
 	check(not _texts(_step(at)[1]).any(func(t: String) -> bool: return t.contains("could not be booked")), "no failure said")
 	check(phones[1].cap.calls.count("record") == 1, "b's shutter opens")
 	for k in range(30):
@@ -698,8 +696,8 @@ func _test_late_bind() -> void:
 		var said: Array = _texts(_step(at + 6000)[i])
 		var n: int = (phones[i].hold._last_moment.roster as Array).size()
 		var gap: int = Together.shot_gap_ms(phones[i].hold.session.results(at + 6000), phones[i].hold._last_moment.roster)
-		check(n == 2 and gap == 400 and said.count("shot · 2 photos · 2 phones · ±400 ms") == 1 and not said.any(func(t: String) -> bool: return t.contains("1 photo")),
-			"[%s] said once, all photos held, ± the gap between the cameras' first frames (a rolls at the 303600 step, b at 304000) (%s)" % [names[i], str(said)])
+		check(n == 2 and gap >= 0 and gap <= 34 and said.count("shot · 2 photos · 2 phones · ±%d ms" % gap) == 1 and not said.any(func(t: String) -> bool: return t.contains("1 photo")),
+			"[%s] said once, all photos held, ± the gap between the two photos (at most a frame) (%s)" % [names[i], str(said)])
 		check(phones[i].hold.moment_frames().size() == n, "[%s] every photo held for the screen" % names[i])
 	check(Proof.tail.any(func(l: String) -> bool: return l.contains("shot_take")), "shot_take logged")
 	phones[1].cap.slow_bind = false

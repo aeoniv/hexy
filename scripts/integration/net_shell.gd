@@ -371,7 +371,8 @@ func press(handle: String) -> void:
 ## the ORIGINAL CamHaul pulls every other phone's take of that moment (pull road, its retries and
 ## fatal rule) into the gallery folder. Once per moment key; the gallery lists both takes.
 const CamHaulScript = preload("res://scripts/logic/mesh/cam_haul.gd")
-const SWAP_EXTS: Array[String] = ["mp4", "jpg"]
+## (owner 2026-11-14) the clip, its photo and its sidecar (tools/hexcam_take.py reads it)
+const SWAP_EXTS: Array[String] = ["mp4", "jpg", "json"]
 var swap_haul: RefCounted = null
 var _swapped_key: String = ""
 var _own_takes: Array[String] = []
@@ -389,6 +390,9 @@ func haul_moment(mo: Dictionary) -> void:
 	for ext: String in SWAP_EXTS:
 		if FileAccess.file_exists(base + "." + ext):
 			cam_road.extra_serve[key + "|" + ext] = base + "." + ext
+			# (owner 2026-11-14) the gallery shows this phone's own photo and clip too
+			if ext != "json" and not _own_takes.has(base + "." + ext):
+				_own_takes.append(base + "." + ext)
 	if key == _swapped_key:
 		return
 	_swapped_key = key
@@ -434,7 +438,7 @@ func _on_swap_fetch(url: String, into_path: String) -> void:
 	cam_road.fetch(host, parts[0], file.substr(0, file.rfind(".")), file.get_extension(), into_path,
 		func(ok: bool, fatal: bool):
 			_swap_fetch.erase(into_path)
-			if ok and not _own_takes.has(into_path):
+			if ok and into_path.get_extension() != "json" and not _own_takes.has(into_path):
 				_own_takes.append(into_path)
 			if haul != null:
 				haul.on_result(into_path, ok, fatal))

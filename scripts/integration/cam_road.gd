@@ -23,6 +23,17 @@ const WINDOW := 4
 ## No piece for this long and the fetch is failed (CamHaul retries it, RETRIES).
 const STALL_MS := 6000
 const TTL := 1
+## (owner 2026-11-14, Fold build: "take_swap 0 files went and 2 would not") THE FASTER PHONE
+## ASKED BEFORE THE SLOWER ONE HAD ITS TAKE. Each phone begins its haul as soon as its OWN take
+## is in the moment's folder; the Fold's was in ~2 s before the A22's (the A22's camera opened
+## 1.9 s late), so the A22 had nothing under that key yet and answered "no such file" (i = -1),
+## which CamHaul counts as fatal and never retries: both files lost on the Fold, while the A22,
+## asking later, got the Fold's. A source that does not hold a file YET answers i = NOT_YET;
+## the collector asks again every NOT_YET_RETRY_MS, for NOT_YET_MS at most (then a plain,
+## retryable failure). Only an old source's i = -1 stays fatal.
+const NOT_YET := -2
+const NOT_YET_RETRY_MS := 700
+const NOT_YET_MS := 30000
 
 ## func(kind, body, ttl): the port mesh's emit_event.
 var wants_send: Callable = Callable()
@@ -56,7 +67,7 @@ func fetch(host: String, sid: String, device: String, ext: String, into_path: St
 		done.call(false, true)
 		return
 	_fetching[into_path] = {"host": host, "sid": sid, "device": device, "ext": ext, "n": -1, "size": -1,
-		"got": {}, "asked": {}, "next": 0, "last_ms": _now_ms, "done": done}
+		"got": {}, "asked": {}, "next": 0, "last_ms": _now_ms, "done": done, "since_ms": _now_ms, "wait_until": -1}
 	_ask(into_path)
 
 
@@ -88,7 +99,7 @@ func _serve_piece(src: String, body: Dictionary) -> void:
 	if path == "":
 		path = String(serve_path.call(sid, device, ext)) if serve_path.is_valid() else ""
 	if path == "" or not FileAccess.file_exists(path):
-		_send(KIND_PIECE, {"to": src, "sid": sid, "device": device, "ext": ext, "i": -1, "n": 0, "size": 0, "b": ""})
+		_send(KIND_PIECE, {"to": src, "sid": sid, "device": device, "ext": ext, "i": NOT_YET, "n": 0, "size": 0, "b": ""})
 		return
 	if not _cache.has(path):
 		_cache[path] = FileAccess.get_file_as_bytes(path)
@@ -109,6 +120,15 @@ func _take_piece(src: String, body: Dictionary) -> void:
 				or String(f["device"]) != String(body.get("device", "")) or String(f["ext"]) != String(body.get("ext", "")):
 			continue
 		var i := int(body.get("i", -1))
+		if i == NOT_YET:
+			if _now_ms - int(f["since_ms"]) >= NOT_YET_MS:
+				_end(into_path, false, false)
+			else:
+				f["asked"] = {}
+				f["next"] = 0
+				f["last_ms"] = _now_ms
+				f["wait_until"] = _now_ms + NOT_YET_RETRY_MS
+			return
 		if i < 0:
 			_end(into_path, false, true)  # the source has no such file: fatal, as a 404
 			return
@@ -145,7 +165,12 @@ func _end(into_path: String, ok: bool, fatal: bool) -> void:
 func tick(now_ms: int) -> void:
 	_now_ms = now_ms
 	for into_path: String in _fetching.keys():
-		if now_ms - int((_fetching[into_path] as Dictionary)["last_ms"]) > STALL_MS:
+		var f: Dictionary = _fetching[into_path]
+		if int(f.get("wait_until", -1)) >= 0 and now_ms >= int(f["wait_until"]):
+			f["wait_until"] = -1
+			f["last_ms"] = now_ms
+			_ask(into_path)
+		elif int(f.get("wait_until", -1)) < 0 and now_ms - int(f["last_ms"]) > STALL_MS:
 			_end(into_path, false, false)
 
 
