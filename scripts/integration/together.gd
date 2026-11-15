@@ -114,6 +114,7 @@ const SongStoreScript = preload("res://scripts/logic/journal/song_store.gd")
 const SongPlayerScript = preload("res://scripts/integration/song_player.gd")
 const ShotGateScript = preload("res://scripts/logic/mesh/shot_gate.gd")
 const IxCapAdapterScript = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
+const CamHaulScript = preload("res://scripts/logic/mesh/cam_haul.gd")
 const AirRoundScript = preload("res://scripts/logic/mesh/air_round.gd")
 
 ## How often the pump repeats this phone's messages (the match's own retry).
@@ -187,6 +188,15 @@ const SHUTTER_LEAD_MS: int = 500
 const SHOT_LEN_MS: int = SHUTTER_LEAD_MS + 2000
 ## The camera's take files (ixcap writes mp4).
 const CLIP_EXTS: PackedStringArray = ["mp4", "jpg"]
+## (owner 2026-11-14) ONE SHOT BUTTON: a tap is a photo, a press held is a video.
+## A held shot (args {hold: true}) records from its instant until the release's stop,
+## this long at most; a release before HOLD_MIN_MS past the instant stops it then.
+const HOLD_MAX_MS: int = 120000
+const HOLD_MIN_MS: int = 1000
+## IxCap records 1080p30 (IxCap.kt WIDTH/HEIGHT/FPS): the sidecar's numbers.
+const CAP_FPS: int = 30
+const CAP_W: int = 1920
+const CAP_H: int = 1080
 const FRAME_EXTS: PackedStringArray = ["jpg"]
 ## How long after the end a moment waits for a clip no phone is sending.
 const CLIP_WAIT_MS: int = TrackPoolScript.RETRY_MS * (TrackPoolScript.RETRY_LIMIT + 1)
@@ -274,6 +284,10 @@ var _shot_prep_key: String = ""
 var _shot_booked: int = -1
 ## The clock's precision this phone took the shot with, whole ms (-1: unknown).
 var _shot_err_ms: int = -1
+## (owner 2026-11-14) the shot armed here: held (a video), its instant, started here.
+var _shot_hold: bool = false
+var _shot_at: int = -1
+var _shot_starter: bool = false
 ## The clips: where the moments are kept, the second pool, this act's own take
 ## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
 ## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms,
@@ -1132,6 +1146,30 @@ func start(kind: String, args: Dictionary = {}) -> Dictionary:
 var _pending_start: Dictionary = {}
 
 
+## A held shot's release that waits for HOLD_MIN_MS of clip: the room instant it goes at.
+var _pending_stop_at: int = -1
+
+
+## True for a held shot (a video): its args hold {hold: true}.
+static func hold_act(cur: Dictionary) -> bool:
+	return not cur.is_empty() and String(cur.get("kind", "")) == ActSessionScript.KIND_SHOT \
+		and cur.get("args") is Dictionary and bool((cur["args"] as Dictionary).get("hold", false))
+
+
+## The room instant a release at `now` must wait for (0: stop now): a clip of at least
+## HOLD_MIN_MS from the instant `at`.
+static func hold_stop_after(at: int, now: float) -> int:
+	return at + HOLD_MIN_MS if now < float(at + HOLD_MIN_MS) else 0
+
+
+func _pending_stop_tick(now: Variant) -> void:
+	if _pending_stop_at < 0 or now == null or float(now) < float(_pending_stop_at):
+		return
+	_pending_stop_at = -1
+	if hold_act(session.current(now)):
+		stop()
+
+
 func _pending_start_tick(now: Variant) -> void:
 	if _pending_start.is_empty() or now == null or float(now) <= float(int(_pending_start["after"])):
 		return
@@ -1168,8 +1206,9 @@ func _start(kind: String, args: Dictionary = {}) -> Dictionary:
 		a = {"period_ms": rhythm_period(args)}
 		len_ms = RHYTHM_LEN_MS
 	if kind == ActSessionScript.KIND_SHOT:
-		a = {}
-		len_ms = SHOT_LEN_MS
+		var hold: bool = bool(args.get("hold", false))
+		a = {"hold": true} if hold else {}
+		len_ms = HOLD_MAX_MS if hold else SHOT_LEN_MS
 	var who: Variant = (mesh.gathering() as Dictionary).get("who", [])
 	var picked: String = String(args.get("peer", ""))
 	if picked != "":
@@ -1231,7 +1270,18 @@ func leave() -> Dictionary:
 func stop() -> Dictionary:
 	if not holds_session():
 		return _refuse("this phone holds no key")
+	# (owner 2026-11-14) the release of a held shot: the stop goes to every phone of it at
+	# one shared instant; released before the clip has HOLD_MIN_MS, the stop waits for it
+	var cur_h: Dictionary = session.current(room_now())
+	if hold_act(cur_h) and room_now() != null:
+		var stop_after: int = hold_stop_after(int(cur_h["at"]), float(room_now()))
+		if stop_after > 0:
+			_pending_stop_at = stop_after
+			Proof.raw("shot_hold_release deferred_to=%d" % stop_after)
+			return {"ok": true, "reason": ""}
 	var out: Dictionary = session.stop(room_now())
+	if hold_act(cur_h) and bool(out.get("ok", false)):
+		Proof.raw("shot_hold_stop at=%d" % int(out.get("at", -1)))
 	if not bool(out.get("ok", false)):
 		# (share refactor) Stop before the count (offered, or not yet counting): leave it, said to the room
 		var left: Dictionary = session.leave(room_now())
@@ -1441,6 +1491,7 @@ func tick(now_ms: int) -> Variant:
 	_air_tick()
 	var now: Variant = room_now()
 	_pending_start_tick(now)
+	_pending_stop_tick(now)
 	_pending_song_tick(now)
 	_song_no_answer_tick(now)
 	var t: Dictionary = session.tick(now)
@@ -1592,13 +1643,15 @@ func _end(now: Variant, cur: Dictionary) -> void:
 		if secs > 0 or _song_step_fail == "":
 			_say(key + ":result", "song · %s" % ("%d s" % secs if secs > 0 else "not played: %s" % (String(_why) if _why != null and String(_why) != "" else _stop_why)))
 	if String(cur["kind"]) == ActSessionScript.KIND_SHOT:
-		var kept: Dictionary = ShotGateScript.nearest(_stamps if key == _shot_key else [], at)
+		var kept: Dictionary = ShotGateScript.nearest(with_frames(_stamps, at, hold_act(cur)) if key == _shot_key else [], at)
 		var res: Dictionary = ShotGateScript.result_of(kept)
 		if res.is_empty():
 			_say(key + ":result", "shot · " + ShotGateScript.result_reason(kept))
 		else:
 			if key == _shot_key and not _stamps.is_empty():
-				res[ShotGateScript.FIRST_KEY] = maxi(0, int(roundf(float(_stamps[0]))))
+				# (owner 2026-11-14) the frame kept (the photo nearest the instant), so the gap
+				# between phones is how far apart their photos are, not their first frames
+				res[ShotGateScript.FIRST_KEY] = maxi(0, int(roundf(float(kept.get("at_ms", _stamps[0])))))
 			_send(session.report(res, now))
 			# (build 726: "shot · 3271.0 ms · not covered" was a raw line in the chat) logged only
 			Proof.raw("shot_result spread_ms=%.1f covered=%s" % [float(res["spread_us"]) / 1000.0, str(bool(res["covered"])).to_lower()])
@@ -2799,6 +2852,9 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		_shot_sid = ""
 		_shot_booked = -1
 		_shot_instant = int(cur["at"])
+		_shot_at = int(cur["at"])
+		_shot_hold = hold_act(cur)
+		_shot_starter = String(cur["by"]) == String(session.my_id())
 		_shot_connect()
 		_shot_err_ms = shot_err_ms(own_shot())
 		var bound: Variant = _clock().get("error_bound_ms")
@@ -2817,8 +2873,11 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 			if why != IxCapAdapterScript.REASON_PREPARING:
 				_shot_fault(why)
 			return
-		var book: int = shutter_instant(int(_shot_instant), float(now))
-		if book != int(_shot_instant) - SHUTTER_LEAD_MS:
+		# (owner 2026-11-14) a tap's photo: the shutter opens as soon as the camera is warm
+		# (frames run from before the instant, the photo is the one nearest it); a held
+		# video: at the shared instant itself
+		var book: int = shutter_instant(int(_shot_instant), float(now), 0) if _shot_hold else warm_instant(int(_shot_instant), float(now))
+		if float(now) >= float(int(_shot_instant)):
 			Proof.raw("shot_rebook at=%d book=%d why=the instant passed while the camera bound" % [int(_shot_instant), book])
 		_shot_sid = String(cam.shutter_at(book))
 		if _shot_sid == "":
@@ -2835,11 +2894,62 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 ## instant, or, when that has already passed (the camera bound late), the next
 ## whole second of the room's clock, so the take still runs and the frame nearest
 ## the instant is kept.
-static func shutter_instant(instant: int, now: float) -> int:
-	var book: int = instant - SHUTTER_LEAD_MS
+static func shutter_instant(instant: int, now: float, lead_ms: int = SHUTTER_LEAD_MS) -> int:
+	var book: int = instant - lead_ms
 	if float(book) > now:
 		return book
 	return (int(floorf(now / 1000.0)) + 1) * 1000
+
+
+## (owner 2026-11-14) A photo's shutter: the warm camera records from now (100 ms out
+## on the room's clock, so the booking is never in the past); an instant already gone
+## books the next whole second (shutter_instant).
+static func warm_instant(instant: int, now: float) -> int:
+	if now >= float(instant):
+		return shutter_instant(instant, now)
+	return int(ceilf(now)) + 100
+
+
+## THE PHOTO: of the frames a take recorded (the first at `first_ms` on the room's
+## clock, `fps` a second, for `duration_ms`), the one nearest the instant `at`.
+## -> {into_ms (ms into the take, the frame's own), frame_ms (its room instant),
+##     spread_ms (|frame - instant|), covered (the instant inside the take), index}.
+static func photo_pick(first_ms: int, duration_ms: int, fps: int, at: int) -> Dictionary:
+	var step: float = 1000.0 / float(maxi(1, fps))
+	var n: int = maxi(1, int(floorf(float(maxi(0, duration_ms)) / step)) + 1)
+	var k: int = clampi(int(roundf(float(at - first_ms) / step)), 0, n - 1)
+	var into: int = int(roundf(float(k) * step))
+	var frame: int = first_ms + into
+	return {"into_ms": into, "frame_ms": frame, "spread_ms": absi(frame - at), "index": k,
+		"covered": at >= first_ms and at <= first_ms + maxi(0, duration_ms)}
+
+
+## A photo's stamps with its frames between: the first and last stamp of a take (the
+## shutter's open and close, room ms) plus the recorded frame nearest `at` (photo_pick at
+## CAP_FPS); a video's or a lone stamp as it is.
+static func with_frames(stamps: Array, at: int, hold: bool) -> Array:
+	if hold or stamps.size() < 2:
+		return stamps
+	var first: int = int(roundf(float(stamps[0])))
+	var last: int = int(roundf(float(stamps[stamps.size() - 1])))
+	var pick: Dictionary = photo_pick(first, maxi(0, last - first), CAP_FPS, at)
+	return [float(first), float(int(pick["frame_ms"])), float(last)]
+
+
+## THE SIDECAR of one clip, in the first prototype's v3 shape (cam_haul.gd sidecar(),
+## read by tools/hexcam_take.py and hexcam_trim.py): every phone of one moment names the
+## same take (take_<instant>) and the same anchor (the instant, ns on the room's clock),
+## so the tools trim each clip by its own first frame. start_ms / stop_ms / phone / kind
+## are the plain room-clock words beside it (the tools ignore keys they do not read).
+static func clip_sidecar(me: String, at: int, first_ms: int, duration_ms: int, bytes: int, offset_ms: float, hold: bool, initiator: bool) -> Dictionary:
+	var d: Dictionary = CamHaulScript.sidecar(me, 0, CAP_FPS, first_ms * 1000000, offset_ms, 0.0,
+		CAP_W, CAP_H, IxCapAdapterScript.LENS_MAIN, "take_%d" % at, duration_ms, bytes,
+		at * 1000000, {}, {}, {}, {}, "rig", initiator)
+	d["start_ms"] = first_ms
+	d["stop_ms"] = first_ms + maxi(0, duration_ms)
+	d["phone"] = me
+	d["kind"] = "video" if hold else "photo"
+	return d
 
 
 ## Bind the camera for a shot on offer (or just started), once per act: the
@@ -2932,6 +3042,19 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 	Proof.raw("shot_take bytes=%d ms=%d" % [_bytes, duration_ms])
 	var first: float = float(camera.room_of_cap_ns(t_first_ns))
 	_stamps = [first, first + float(maxi(0, duration_ms))]
+	# (owner 2026-11-14) the frames between (30 a second): the one nearest the instant is
+	# a stamp too, so the result's spread is the photo's, not the take's first frame's
+	if not _shot_hold and _shot_at >= 0:
+		var pick: Dictionary = photo_pick(int(roundf(first)), duration_ms, CAP_FPS, _shot_at)
+		_stamps = [first, float(int(pick["frame_ms"])), first + float(maxi(0, duration_ms))]
+	_take["first_ms"] = int(roundf(first))
+	_take["duration_ms"] = duration_ms
+	_take["bytes"] = _bytes
+	_take["hold"] = _shot_hold
+	_take["at"] = _shot_at
+	_take["starter"] = _shot_starter
+	if _shot_hold:
+		Proof.raw("shot_video start=%d stop=%d ms=%d spread_ms=%d" % [int(first), int(first) + duration_ms, duration_ms, int(first) - _shot_at])
 	if String(_moment.get("key", "")) == key:
 		_moment_add_own_take()
 
@@ -3050,27 +3173,29 @@ func _moment_add_own_take() -> void:
 	if not CLIP_EXTS.has(ext):
 		_shot_release_after_take()
 		return
-	var f: FileAccess = FileAccess.open(path, FileAccess.READ) if FileAccess.file_exists(path) else null
-	var size: int = f.get_length() if f != null else 0
-	if f != null:
-		f.close()
-	if size > TrackPoolScript.MAX_TRACK_BYTES:
-		_say(key + ":clip-size", "shot · clip over %d MB, kept on this phone" % (TrackPoolScript.MAX_TRACK_BYTES / 1048576))
-	var bytes: PackedByteArray = FileAccess.get_file_as_bytes(path) if size > 0 and size <= TrackPoolScript.MAX_TRACK_BYTES else PackedByteArray()
-	if not bytes.is_empty():
-		var local_path: String = _moment_dir(at).path_join(me + "." + ext)
-		var local_file := FileAccess.open(local_path, FileAccess.WRITE)
-		if local_file != null:
-			local_file.store_buffer(bytes)
-			local_file.close()
+	# (owner 2026-11-14) the clip travels on the CamHaul road (cam_road, pieces), not the
+	# mesh offer: copied whole into the moment's folder whatever its size, with its sidecar
+	var local_path: String = _moment_dir(at).path_join(me + "." + ext)
+	if FileAccess.file_exists(path) and not FileAccess.file_exists(local_path):
+		DirAccess.copy_absolute(path, local_path)
+	if FileAccess.file_exists(local_path) and _take.has("first_ms"):
+		var side: Dictionary = clip_sidecar(me, at, int(_take["first_ms"]), int(_take["duration_ms"]),
+			int(_take["bytes"]), float(camera.clock_offset_ms()), bool(_take.get("hold", false)), bool(_take.get("starter", false)))
+		SafeWriteScript.write_json(_moment_dir(at).path_join(me + ".json"), side)
 	if not (_moment["frame"] as Dictionary).is_empty() or bool(_moment.get("frame_pending", false)):
 		return
 	var frame_path: String = _moment_dir(at).path_join(me + ".jpg")
 	_moment["frame_pending"] = true
-	# the frame at the instant: SHUTTER_LEAD_MS into the take, or its first frame
-	# when the shutter was re-booked after the instant
-	var book: int = int(_take.get("book", -1))
-	var into_ms: int = SHUTTER_LEAD_MS if book < 0 else maxi(0, at - book)
+	# (owner 2026-11-14) the photo: of the take's frames (the camera warm before the
+	# instant), the one nearest the shared instant, from the first frame's own stamp
+	var into_ms: int = 0
+	if _take.has("first_ms"):
+		var pick: Dictionary = photo_pick(int(_take["first_ms"]), int(_take["duration_ms"]), CAP_FPS, at)
+		into_ms = int(pick["into_ms"])
+		Proof.raw("shot_photo spread_ms=%d covered=%s" % [int(pick["spread_ms"]), str(bool(pick["covered"])).to_lower()])
+	else:
+		var book: int = int(_take.get("book", -1))
+		into_ms = SHUTTER_LEAD_MS if book < 0 else maxi(0, at - book)
 	if not camera.export_frame(String(_take["sid"]), into_ms, ProjectSettings.globalize_path(frame_path)):
 		_moment["frame_pending"] = false
 		_say(key + ":frame-missing", "shot · camera frame unavailable")

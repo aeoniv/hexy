@@ -1,0 +1,274 @@
+extends SceneTree
+## (owner 2026-11-14) ONE SHOT BUTTON on Share, native engine:
+##   tap  -> both phones' cameras warm and record before the shared instant; the photo is
+##           the recorded frame nearest it (photo_pick), said as shot_photo.
+##   hold -> a video act {hold: true}: the record starts at the shared instant, the release
+##           sends the stop to every phone at one shared instant; each clip keeps a sidecar
+##           in tools/hexcam_take.py's v3 shape.
+##   cam_road both ways: a phone asked before its take exists answers "not yet", and the
+##           asker gets it once it is there (the Fold's "0 files went and 2 would not").
+##   the gesture: a press held HOLD_MS is a hold, shorter a tap.
+
+const Pair = preload("res://tests/integration/test_shot_pair.gd")
+const Together = preload("res://scripts/integration/together.gd")
+const ScreenModel = preload("res://scripts/integration/screen_model.gd")
+const IxCap = preload("res://scripts/logic/senses/adapters/ixcap_adapter.gd")
+const Keys = preload("res://tests/mesh/support/keys.gd")
+const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
+const CamRoad = preload("res://scripts/integration/cam_road.gd")
+const CamHaul = preload("res://scripts/logic/mesh/cam_haul.gd")
+const CubeView = preload("res://ui/cube_view.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+
+var failed: bool = false
+
+
+func check(ok: bool, what: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + what)
+	if not ok:
+		failed = true
+
+
+func _initialize() -> void:
+	_photo_pick()
+	_args()
+	_gesture()
+	_road_both_ways()
+	_pair("tap")
+	_pair("hold")
+	quit(1 if failed else 0)
+
+
+func _photo_pick() -> void:
+	# a camera warm 3 s before the instant: the frame nearest it, within half a frame
+	var p: Dictionary = Together.photo_pick(101000, 6000, 30, 104000)
+	check(bool(p.covered) and int(p.spread_ms) <= 17 and int(p.into_ms) == int(p.frame_ms) - 101000, "tap -> the photo is the warmed frame nearest the instant (%d ms)" % int(p.spread_ms))
+	check(absi(int(p.into_ms) - 3000) <= 17, "the photo sits 3 s into the warm take")
+	# the A22's late start (1867 ms): the first frame, honestly not covered
+	var late: Dictionary = Together.photo_pick(105867, 3000, 30, 104000)
+	check(not bool(late.covered) and int(late.into_ms) == 0 and int(late.spread_ms) == 1867, "a take that began after the instant keeps its first frame, not covered")
+	check(Together.warm_instant(104000, 100000.4) == 100101, "a photo's shutter opens as soon as the camera is warm, not at the instant")
+	check(Together.warm_instant(104000, 104200.0) == 105000, "an instant gone still books the next whole second")
+	check(Together.shutter_instant(104000, 100000.0, 0) == 104000, "a video's shutter opens at the shared instant itself")
+
+
+func _args() -> void:
+	check(ActSession._args_error(ActSession.KIND_SHOT, {}) == "", "a tap's shot carries no args")
+	check(ActSession._args_error(ActSession.KIND_SHOT, {"hold": true}) == "", "a held shot carries {hold: true}")
+	check(ActSession._args_error(ActSession.KIND_SHOT, {"hold": 1}) != "" and ActSession._args_error(ActSession.KIND_SHOT, {"x": true}) != "", "nothing else rides a shot")
+	check(Together.hold_act({"kind": "shot", "args": {"hold": true}}) and not Together.hold_act({"kind": "shot", "args": {}}), "a held shot is told from a tap")
+	check(Together.hold_stop_after(104000, 104200.0) == 105000 and Together.hold_stop_after(104000, 106000.0) == 0, "a release before a second of clip waits for it")
+
+
+func _gesture() -> void:
+	check(CubeView.press_kind(349) == "tap" and CubeView.press_kind(350) == "hold", "hold threshold 350 ms")
+	check(CubeView.is_shot_cell({"do": "activity_door", "act": "shot"}) and not CubeView.is_shot_cell({"do": "activity_door", "act": "song"}), "only the shot cell holds")
+	var cv = CubeView.new()
+	var said: Array = []
+	cv.on_gesture = func(kind: String, arg: Variant) -> void: said.append([kind, arg])
+	cv._hold_from_ms = 1000
+	cv.hold_step(1200)
+	check(said.is_empty(), "200 ms down is not a hold yet")
+	cv.hold_step(1360)
+	check(said.size() == 1 and String(said[0][1].do) == "shot_hold" and String(said[0][1].phase) == "start", "held 350 ms: the hold starts")
+	cv.hold_release()
+	check(said.size() == 2 and String(said[1][1].phase) == "end" and cv._swallow_tap, "the release ends the hold and is not a tap")
+	cv._swallow_tap = false
+	cv._hold_from_ms = 2000
+	cv.hold_release()
+	check(said.size() == 2 and not cv._swallow_tap, "a short press releases as a tap")
+	cv.free()
+
+
+## Two cam_roads on one bus: each asks the other for a take the other writes only later.
+func _road_both_ways() -> void:
+	var dir: String = Keys.isolate("shot_button_road")
+	var roads: Dictionary = {}
+	var bus: Array = []
+	for id: String in ["fold", "a22"]:
+		var r = CamRoad.new()
+		var me: String = id
+		r.my_id = func() -> String: return me
+		r.wants_send = func(kind: String, body: Dictionary, _ttl: int) -> void: bus.append([me, kind, body.duplicate(true)])
+		roads[id] = r
+	var src: Dictionary = {"fold": dir.path_join("fold_own.mp4"), "a22": dir.path_join("a22_own.mp4")}
+	var results: Dictionary = {}
+	for pair: Array in [["fold", "a22"], ["a22", "fold"]]:
+		var me: String = pair[0]
+		var peer: String = pair[1]
+		var haul = CamHaul.new()
+		var into: String = dir.path_join(me + "_got_" + peer + ".mp4")
+		var road = roads[me]
+		haul.wants_fetch.connect(func(_url: String, into_path: String) -> void:
+			road.fetch(peer, "104000", peer, "mp4", into_path, func(ok: bool, fatal: bool) -> void: haul.on_result(into_path, ok, fatal)))
+		haul.haul_done.connect(func(sent: int, bad: int) -> void: results[me] = [sent, bad])
+		haul.begin("104000", "", [{"path": into, "ext": "mp4", "device": peer, "host": peer}])
+		results[me + "_haul"] = haul
+	# the fold's own take is there at once; the a22's only after 2.5 s
+	_write(src["fold"], 30000, 7)
+	roads["fold"].extra_serve["104000|mp4"] = src["fold"]
+	for t in range(0, 8000, 100):
+		if t == 2500:
+			_write(src["a22"], 25000, 3)
+			roads["a22"].extra_serve["104000|mp4"] = src["a22"]
+		for r in roads.values():
+			r.tick(t)
+		for i in range(50):
+			if bus.is_empty():
+				break
+			var row: Array = bus.pop_front()
+			for id: String in roads:
+				if id != String(row[0]):
+					roads[id].on_event(String(row[0]), String(row[1]), row[2])
+	check(results.get("fold", []) == [1, 0], "the Fold, asking first, gets the A22's take once it exists (was 0 went, 1 would not)")
+	check(results.get("a22", []) == [1, 0], "the A22 gets the Fold's take")
+	check(FileAccess.get_file_as_bytes(dir.path_join("fold_got_a22.mp4")) == FileAccess.get_file_as_bytes(src["a22"]), "the bytes arrive whole, A22 -> Fold")
+	check(FileAccess.get_file_as_bytes(dir.path_join("a22_got_fold.mp4")) == FileAccess.get_file_as_bytes(src["fold"]), "the bytes arrive whole, Fold -> A22")
+
+
+func _write(path: String, n: int, seed: int) -> void:
+	var b := PackedByteArray()
+	b.resize(n)
+	for i in n:
+		b[i] = (i * seed) % 251
+	var f := FileAccess.open(path, FileAccess.WRITE)
+	f.store_buffer(b)
+	f.close()
+
+
+func _pair(mode: String) -> void:
+	var air = Pair.Air.new()
+	var dir: String = Keys.isolate("shot_button_" + mode)
+	var phones: Array = []
+	for i in range(2):
+		var mesh = Pair.Wire.new()
+		mesh.key = Keys.key(i)
+		mesh.air = air
+		var host = Pair.Host.new()
+		var hold = Together.new(mesh, dir.path_join("p%d.allies.json" % i), host)
+		var cap = Pair.FakeCap.new()
+		cap.dir = dir.path_join("p%d" % i)
+		cap.tag = "a" if i == 0 else "b"
+		DirAccess.make_dir_recursive_absolute(cap.dir)
+		cap.now = func() -> int: return mesh.now
+		var camera = IxCap.new(cap)
+		camera.bind_deps(func(_kind: String) -> bool: return true, Pair.FakeClock.new(), func() -> int: return mesh.now)
+		hold.camera = camera
+		hold.moments_dir = dir.path_join("moments_%d" % i)
+		hold.voice = func(_line: String) -> bool: return true
+		hold.buzz = func(_ms: int) -> bool: return true
+		var ring = Pair.Ring.new()
+		ring.together = hold
+		var model = ScreenModel.new()
+		model.ring = ring
+		model.state = 6
+		hold.tick(mesh.now)
+		mesh.id = hold.session.my_id()
+		air.by_id[mesh.id] = mesh
+		phones.append({"mesh": mesh, "host": host, "hold": hold, "camera": camera, "cap": cap, "model": model})
+	var a: Dictionary = phones[0]
+	var b: Dictionary = phones[1]
+	a.mesh.who = [a.mesh.id, b.mesh.id]
+	b.mesh.who = a.mesh.who.duplicate()
+	a.mesh.peers[b.mesh.id] = true
+	b.mesh.peers[a.mesh.id] = true
+	_update_model(a, b)
+	_update_model(b, a)
+	a.model.face_tap({"do": "to", "id": b.mesh.id, "name": "Fold"}, 100000)
+	if mode == "tap":
+		a.model.face_tap({"do": "activity_door", "act": "shot"}, 100000)
+	else:
+		a.model.face_tap({"do": "shot_hold", "phase": "start"}, 100000)
+	var cur: Dictionary = a.hold.session.current(100000)
+	check(String(cur.get("kind", "")) == "shot" and Together.hold_act(cur) == (mode == "hold"), "%s: Share starts the %s act" % [mode, "video" if mode == "hold" else "photo"])
+	air.flush()
+	_update_model(b, a)
+	b.model.face_tap({"do": "join_offer"}, 100000)
+	air.flush()
+	var at: int = int(cur.at)
+	if mode == "tap":
+		for now in [100000, 100200, 100400, at, at + Together.SHOT_LEN_MS]:
+			_pump(phones, air, int(now))
+		for phone: Dictionary in phones:
+			check(int(phone.cap.first_ns / 1000000) < at - Together.SHUTTER_LEAD_MS, "tap: the camera records from well before the instant (%d ms before)" % (at - int(phone.cap.first_ns / 1000000)))
+		for i in range(40):
+			_pump(phones, air, at + Together.SHOT_LEN_MS + i * 100)
+		for phone: Dictionary in phones:
+			check(phone.cap.frames.size() == 1, "tap: one photo exported on each phone")
+			var mdir: String = phone.hold.moments_dir.path_join(str(at))
+			check(FileAccess.file_exists(mdir.path_join(String(phone.mesh.id) + ".json")), "tap: the clip's sidecar is beside it")
+			phone.hold.close()
+		return
+	# hold: nothing rolls before the instant; both roll at it
+	_pump(phones, air, 100200)
+	check(not a.cap.rolling and not b.cap.rolling, "hold: the record waits for the shared instant")
+	_pump(phones, air, at)
+	check(a.cap.rolling and b.cap.rolling, "hold: both phones record from the shared instant")
+	check(absi(int(a.cap.first_ns / 1000000) - at) <= 0 and absi(int(b.cap.first_ns / 1000000) - at) <= 0, "hold: both first frames at the instant")
+	_pump(phones, air, at + 2000)
+	var sent_before: int = air.sent.size()
+	a.model.face_tap({"do": "shot_hold", "phase": "end"}, at + 2000)
+	var stops: Array = air.sent.slice(sent_before).filter(func(r: Dictionary) -> bool: return String(r.kind) == ActSession.M_STOP)
+	check(stops.size() >= 1 and String(stops[0].to) == String(b.mesh.id), "hold: the release sends the stop to the other phone")
+	var stop_at: int = at + 2000 + ActSession.STOP_LEAD_MS
+	_pump(phones, air, stop_at - 100)
+	check(a.cap.rolling and b.cap.rolling, "hold: both still record until the shared stop instant")
+	_pump(phones, air, stop_at + 100)
+	check(not a.cap.rolling and not b.cap.rolling, "hold: both stop at the shared stop instant")
+	for i in range(40):
+		_pump(phones, air, stop_at + 200 + i * 100)
+	var takes: Array = []
+	for phone: Dictionary in phones:
+		var mdir: String = phone.hold.moments_dir.path_join(str(at))
+		var me: String = String(phone.mesh.id)
+		check(FileAccess.file_exists(mdir.path_join(me + ".mp4")), "hold: the clip is in the moment's folder")
+		var side: Variant = JSON.parse_string(FileAccess.get_file_as_string(mdir.path_join(me + ".json")))
+		var ok: bool = side is Dictionary
+		for k in ["v", "first_frame_shared_ts", "t_start_shared_ts", "fps", "device_id", "cam_index", "duration_ms", "bytes", "take_id", "resolution", "lens", "start_ms", "stop_ms", "phone"]:
+			ok = ok and (side as Dictionary).has(k)
+		check(ok, "hold: the sidecar carries every key hexcam_take.py and hexcam_trim.py read")
+		if ok:
+			var d: Dictionary = side
+			check(int(d.v) == 3 and int(d.fps) == 30 and String(d.resolution) == "1920x1080" and String(d.device_id) == me and String(d.phone) == me, "hold: v3, 30 fps, 1080p, this phone's id")
+			check(int(d.t_start_shared_ts) == at * 1000000 and int(d.first_frame_shared_ts) == int(d.start_ms) * 1000000 and int(d.stop_ms) == int(d.start_ms) + int(d.duration_ms), "hold: start_ms on the room clock, the anchor the shared instant (ns)")
+			takes.append(String(d.take_id))
+		phone.hold.close()
+	check(takes.size() == 2 and takes[0] == takes[1] and takes[0] == "take_%d" % at, "hold: both phones name one take, so the tools align the clips")
+func _pump(phones: Array, air, now: int) -> void:
+	air.now_ms = now
+	for phone: Dictionary in phones:
+		phone.mesh.now = now
+	for cycle in range(5):
+		air.flush()
+		for phone: Dictionary in phones:
+			phone.hold.tick(now)
+			phone.cap.tick()
+		air.flush()
+		_haul(phones)
+
+
+## (h2h) THE ONE TAKE ROAD, as net_shell.haul_moment runs it: CamHaul pulls the other phone's
+## take of the moment (mp4 and jpg) into this phone's moment folder; here a file copy.
+func _haul(phones: Array) -> void:
+	for phone: Dictionary in phones:
+		var mo: Dictionary = phone.hold.shot_moment()
+		if mo.is_empty():
+			continue
+		for other: Dictionary in phones:
+			var oid: String = String(other.mesh.id)
+			if other == phone or not (mo.roster as Array).has(oid):
+				continue
+			for ext: String in ["mp4", "jpg"]:
+				var src: String = other.hold.moments_dir.path_join(String(mo.key)).path_join(oid + "." + ext)
+				var dst: String = String(mo.dir).path_join(oid + "." + ext)
+				if FileAccess.file_exists(src) and not FileAccess.file_exists(dst):
+					DirAccess.copy_absolute(src, dst)
+
+func _update_model(phone: Dictionary, other: Dictionary) -> void:
+	var tick: Dictionary = Fakes.nothing()
+	tick.merge({"mesh": {"state": "on", "why": null, "allow": false},
+		"peers": [{"id": other.mesh.id, "name": "Fold", "band": "here", "wedge": null, "hops": 1,
+			"direct": true, "linked": true, "via": "", "skills": []}],
+		"room_time": phone.mesh.room_time(), 
+		"together": phone.hold.tick(int(phone.mesh.now)), "together_seams": phone.hold.seams()}, true)
+	phone.model.update(tick, int(phone.mesh.now))

@@ -528,8 +528,9 @@ static func _args_error(kind: String, args: Variant) -> String:
 			if a.size() != 1 or not a.has("track") or not a["track"] is String or not Tangle.is_id(String(a["track"])):
 				return "a song carries {track} (64 lower-case hex characters) and nothing else"
 		KIND_SHOT:
-			if not a.is_empty():
-				return "a shot carries no args"
+			# (owner 2026-11-14) a held shot is a video: {hold: true}; a tap a photo: none
+			if not a.is_empty() and not (a.size() == 1 and a.get("hold") is bool and bool(a["hold"])):
+				return "a shot carries no args, or {hold: true}"
 	return ""
 
 

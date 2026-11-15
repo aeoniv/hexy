@@ -618,6 +618,8 @@ func _drag(r: Dictionary, _now: int) -> void:
 	var phase: String = String(r.get("phase", ""))
 	if phase == "start":
 		_press = {"mode": _mode_at(r), "origin": r["origin"]}
+		if not _holding:
+			_hold_from_ms = -1
 	var mode: String = String(_press.get("mode", "turn"))
 	# The face had the start already (it took the drag by answering it).
 	if mode == "pan" and phase != "start":
@@ -756,7 +758,8 @@ func _process(_dt: float) -> void:
 	cube_step(now)
 	cube3d.render_target_update_mode = SubViewport.UPDATE_ALWAYS if cube_moving() else SubViewport.UPDATE_DISABLED
 	animate(now)
-	if _spring.is_empty() and _follow.is_empty() and not cube_moving():
+	hold_step(now)
+	if _spring.is_empty() and _follow.is_empty() and not cube_moving() and _hold_from_ms < 0:
 		set_process(false)
 
 
@@ -800,6 +803,43 @@ func _local(r: Dictionary) -> Dictionary:
 	return out
 
 
+## (owner 2026-11-14) ONE SHOT BUTTON: a press on Share's shot cell held HOLD_MS is a
+## hold (a video while held, its release the stop); shorter, a tap (a photo) as before.
+const HOLD_MS: int = 350
+var _hold_from_ms: int = -1
+var _holding: bool = false
+var _swallow_tap: bool = false
+
+
+## "hold" for a press kept down HOLD_MS or longer, else "tap".
+static func press_kind(held_ms: int) -> String:
+	return "hold" if held_ms >= HOLD_MS else "tap"
+
+
+## The Share shot cell's action.
+static func is_shot_cell(a: Variant) -> bool:
+	return a is Dictionary and String((a as Dictionary).get("do", "")) == "activity_door" and String((a as Dictionary).get("act", "")) == "shot"
+
+
+## Called every frame while the shot cell is pressed (and by a test): the hold starts
+## once the press has lasted HOLD_MS without moving.
+func hold_step(now: int) -> void:
+	if _hold_from_ms < 0 or _holding:
+		return
+	if press_kind(now - _hold_from_ms) == "hold":
+		_holding = true
+		_emit("face", {"do": "shot_hold", "phase": "start"})
+
+
+## The press let go: a running hold ends, and its release is not a tap.
+func hold_release() -> void:
+	if _holding:
+		_emit("face", {"do": "shot_hold", "phase": "end"})
+		_swallow_tap = true
+	_holding = false
+	_hold_from_ms = -1
+
+
 ## (ly1) The handle a press landed on: a tap released off it cancels.
 var press_rect: Rect2 = Rect2()
 var _press_key: Variant = null
@@ -831,6 +871,16 @@ func _note_press(event: InputEvent) -> void:
 		var at: Vector2 = (event as InputEventMouse).position if down else (event as InputEventScreenTouch).position
 		press_rect = handle_rect_at(at)
 		_press_key = handle_key_at(at)
+		_swallow_tap = false
+		_holding = false
+		var on_shot: bool = _press_key is Array and (_press_key as Array).size() == 2 and String((_press_key as Array)[0]) == "face" and is_shot_cell((_press_key as Array)[1])
+		_hold_from_ms = Clock.now_ms() if on_shot else -1
+		if on_shot:
+			set_process(true)
+		return
+	var up: bool = (event is InputEventMouseButton and not (event as InputEventMouseButton).pressed and (event as InputEventMouseButton).button_index == MOUSE_BUTTON_LEFT) or (event is InputEventScreenTouch and not (event as InputEventScreenTouch).pressed and (event as InputEventScreenTouch).index == 0)
+	if up:
+		hold_release()
 
 
 ## A tap (see the header).
@@ -841,6 +891,9 @@ func tap(p: Vector2) -> void:
 	# A direct call (no press seen) taps as before.
 	var known: bool = _press_known
 	_press_known = false
+	if _swallow_tap:
+		_swallow_tap = false
+		return
 	if known and handle_key_at(p) != _press_key:
 		return
 	# (gd2) the sense card open: its panel's handles, or outside it, back to the honeycomb.
