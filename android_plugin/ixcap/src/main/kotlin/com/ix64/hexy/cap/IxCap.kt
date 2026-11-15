@@ -1,12 +1,15 @@
 package com.ix64.hexy.cap
 
 import android.Manifest
+import android.content.ContentValues
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaMetadataRetriever
 import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Build
+import android.os.Environment
+import android.provider.MediaStore
 import android.util.Log
 import androidx.camera.camera2.interop.Camera2CameraControl
 import androidx.camera.camera2.interop.Camera2CameraInfo
@@ -185,7 +188,7 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 		SignalInfo("cap_started", String::class.java, Long::class.javaObjectType),
 		SignalInfo("cap_done", String::class.java, Long::class.javaObjectType,
 			Long::class.javaObjectType, Long::class.javaObjectType),
-		// Original export signal retained for API compatibility; pv3 refuses shared export.
+		// (gd6) export_take copies a file into the gallery (MediaStore) and says where.
 		SignalInfo("cap_exported", String::class.java, String::class.java),
 		SignalInfo("cap_frame_exported", String::class.java, String::class.java,
 			Long::class.javaObjectType, Boolean::class.javaObjectType),
@@ -546,10 +549,63 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 			"\"af\":$afState,\"exposure_ns\":$exposureNs,\"iso\":$iso," +
 			"\"frame_ns\":$frameNs}"
 
-	/** (pv3) Keep the original API, but never copy a take to shared storage. */
+	/**
+	 * (gd6) COPY ONE FINISHED FILE INTO THE GALLERY through MediaStore (API 29+,
+	 * no storage permission for media this app writes itself): mp4 -> Movies/Hexy,
+	 * jpg -> Pictures/Hexy, anything else (the json sidecar) -> Download/Hexy.
+	 * IS_PENDING hides the row until every byte is there. Emits
+	 * cap_exported(name, "<relative path>/<name>") or cap_fault(why).
+	 */
 	@UsedByGodot
 	fun export_take(takeId: String, path: String) {
-		fault("take stays in app-private storage; shared export is unavailable")
+		val act = activity ?: return
+		if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
+			fault("this phone's Android is too old to save into the gallery without a storage permission")
+			return
+		}
+		val src = File(path)
+		if (!src.isFile || src.length() == 0L) {
+			Log.i(TAG, "nothing at ${src.name} to save - not this phone's file")
+			return
+		}
+		Thread({
+			try {
+				val ext = src.extension.lowercase()
+				val (collection, where, mime) = when (ext) {
+					"mp4" -> Triple(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+						"${Environment.DIRECTORY_MOVIES}/Hexy", "video/mp4")
+					"jpg", "jpeg" -> Triple(MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+						"${Environment.DIRECTORY_PICTURES}/Hexy", "image/jpeg")
+					else -> Triple(MediaStore.Downloads.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY),
+						"${Environment.DIRECTORY_DOWNLOADS}/Hexy", "application/json")
+				}
+				val name = "${takeId}_${src.name}"
+				val values = ContentValues().apply {
+					put(MediaStore.MediaColumns.DISPLAY_NAME, name)
+					put(MediaStore.MediaColumns.MIME_TYPE, mime)
+					put(MediaStore.MediaColumns.RELATIVE_PATH, where)
+					put(MediaStore.MediaColumns.IS_PENDING, 1)
+				}
+				val resolver = act.contentResolver
+				val uri = resolver.insert(collection, values) ?: throw java.io.IOException("MediaStore would not take it")
+				try {
+					resolver.openOutputStream(uri).use { out ->
+						if (out == null) throw java.io.IOException("no way to write it")
+						src.inputStream().use { it.copyTo(out) }
+					}
+					values.clear()
+					values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+					resolver.update(uri, values, null, null)
+				} catch (e: Exception) {
+					resolver.delete(uri, null, null)
+					throw e
+				}
+				Log.i(TAG, "exported $name to $where")
+				act.runOnUiThread { safeEmit("cap_exported", name, "$where/$name") }
+			} catch (e: Exception) {
+				act.runOnUiThread { fault("could not save ${src.name} to the gallery: " + (e.message ?: e.javaClass.simpleName)) }
+			}
+		}, "ixcap-export").start()
 	}
 
 	/** Write one scaled JPEG from the recorded frame nearest the requested time. */

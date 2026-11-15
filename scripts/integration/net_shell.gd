@@ -247,6 +247,7 @@ func tick(peers: Variant) -> void:
 		cam_session.tick(chirp_sense.now_nanos())
 	if not hushed:
 		cam_road.tick(Time.get_ticks_msec())
+	_swap_retry_tick(Time.get_ticks_msec())
 	world.tick(Time.get_ticks_msec())
 	_chain_tick(Time.get_ticks_msec())
 
@@ -378,6 +379,14 @@ var _swapped_key: String = ""
 var _own_takes: Array[String] = []
 ## into_path -> true while CamHaul's fetch is on the road
 var _swap_fetch: Dictionary = {}
+## (gd6, phone test: the Fold, the starter, said "take_swap 0 files went and 3 would not")
+## a haul that ends with files missing is begun again for those files, every
+## SWAP_RETRY_MS, until SWAP_RETRY_FOR_MS after the first haul of the key.
+const SWAP_RETRY_MS: int = 700
+const SWAP_RETRY_FOR_MS: int = 30000
+var _swap_files: Array = []
+var _swap_t0_ms: int = -1
+var _swap_again_ms: int = -1
 
 
 func haul_moment(mo: Dictionary) -> void:
@@ -415,11 +424,43 @@ func haul_moment(mo: Dictionary) -> void:
 	if files.is_empty():
 		return
 	DirAccess.make_dir_recursive_absolute(dir if dir != "" else CamDeckScript.FALLBACK_DIR)
+	_swap_files = files
+	_swap_t0_ms = Time.get_ticks_msec()
+	_swap_again_ms = -1
+	_swap_begin(key, files)
+
+
+func _swap_begin(key: String, files: Array) -> void:
 	swap_haul = CamHaulScript.new()
 	swap_haul.said.connect(func(l: String): print("hexy proof: take_swap " + l))
 	swap_haul.wants_fetch.connect(_on_swap_fetch)
+	swap_haul.haul_done.connect(func(_sent: int, failed: int): _swap_done(key, failed))
 	print("hexy proof: take_swap key=%s files=%d" % [key, files.size()])
 	swap_haul.begin(key, "", files)
+
+
+## (gd6) Files that would not come are asked again, the joiner's not-yet patience on both sides.
+func _swap_done(key: String, failed: int) -> void:
+	if failed <= 0 or key != _swapped_key:
+		return
+	if Time.get_ticks_msec() - _swap_t0_ms >= SWAP_RETRY_FOR_MS:
+		print("hexy proof: take_swap gave_up key=%s missing=%d" % [key, failed])
+		return
+	_swap_again_ms = Time.get_ticks_msec() + SWAP_RETRY_MS
+
+
+func _swap_retry_tick(now_ms: int) -> void:
+	if _swap_again_ms < 0 or now_ms < _swap_again_ms or _swapped_key == "":
+		return
+	_swap_again_ms = -1
+	var missing: Array = []
+	for f: Variant in _swap_files:
+		if not FileAccess.file_exists(String((f as Dictionary)["path"])):
+			missing.append(f)
+	if missing.is_empty():
+		return
+	print("hexy proof: take_swap retry key=%s files=%d" % [_swapped_key, missing.size()])
+	_swap_begin(_swapped_key, missing)
 
 
 ## CamHaul's wants_fetch on the pull road: the url's host is the peer's fabric id, its path

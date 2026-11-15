@@ -297,6 +297,12 @@ var _shot_err_ms: int = -1
 var _shot_hold: bool = false
 var _shot_at: int = -1
 var _shot_starter: bool = false
+## (gd6, phone test: each phone rebooked a late instant to its OWN next second, 1.5-4.4 s
+## apart) the starter's rebook, heard: instant -> the book every phone of the shot adopts.
+var _shot_peer_book: Dictionary = {}
+## (gd6) the moment files already handed to the gallery (path -> true); the next scan.
+var _gallery_done: Dictionary = {}
+var _gallery_next_ms: int = 0
 ## The clips: where the moments are kept, the second pool, this act's own take
 ## ({path, sid, key}) and the moment being gathered ({key, at, roster, own,
 ## offered_to, from: {sha256: taker}, lost: {taker: true}, entry, ended_ms,
@@ -1087,6 +1093,9 @@ func _heard(peer: String, msg: Dictionary) -> void:
 		return
 	if m == MEET_KIND or m == MEET_AGAIN:
 		_meet_heard(peer, msg)
+		return
+	if m == SHOT_REBOOK_KIND:
+		_shot_rebook_heard(peer, msg)
 		return
 	if m.begins_with("act_"):
 		var answer: Dictionary = session.hear(peer, msg, room_now(), own_shot())
@@ -2281,6 +2290,10 @@ var _meet: Dictionary = {}
 var _meet_retry: Dictionary = {}
 var _meet_round_peer: String = ""
 const MEET_KIND: String = "meet_chirp"
+## (gd6) the starter's rebook of a late shot: {m, at (the instant), book}.
+const SHOT_REBOOK_KIND: String = "shot_rebook"
+const REBOOK_STEP_MS: int = 1000
+const BIND_MARGIN_MS: int = 300
 const MEET_AGAIN: String = "meet_again"
 const MEET_TRIES: int = 3
 const MEET_GAP_MS: int = 5000
@@ -2951,7 +2964,17 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		# video: at the shared instant itself
 		var book: int = shutter_instant(int(_shot_instant), float(now), 0) if _shot_hold else warm_instant(int(_shot_instant), float(now))
 		if float(now) >= float(int(_shot_instant)):
-			Proof.raw("shot_rebook at=%d book=%d why=the instant passed while the camera bound" % [int(_shot_instant), book])
+			# (gd6) one book for the whole shot: the starter's, when heard and still ahead;
+			# else the same step rule every phone runs (shutter_instant), and the starter says it
+			var heard: Variant = _shot_peer_book.get(int(_shot_instant))
+			var src: String = "own"
+			if not _shot_starter and heard is int and float(int(heard)) > float(now):
+				book = int(heard)
+				src = "starter"
+			elif _shot_starter:
+				src = "starter"
+				_shot_rebook_say(int(_shot_instant), book, now)
+			Proof.raw("shot_rebook at=%d book=%d shared=true from=%s why=the instant passed while the camera bound" % [int(_shot_instant), book, src])
 		_shot_sid = String(cam.shutter_at(book))
 		if _shot_sid == "":
 			var fault_why: String = String(cam.last_fault) if String(cam.last_fault) != "" else "the shutter could not be booked"
@@ -2964,14 +2987,55 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 
 
 ## The room instant the shutter is booked at: SHUTTER_LEAD_MS before the shot's
-## instant, or, when that has already passed (the camera bound late), the next
-## whole second of the room's clock, so the take still runs and the frame nearest
-## the instant is kept.
+## instant, or, when that has already passed (the camera bound late), the first
+## whole REBOOK_STEP_MS step counted FROM THE INSTANT that lies more than
+## BIND_MARGIN_MS ahead of now (gd6): the same arithmetic on the same shared
+## instant, so two phones a few hundred ms apart land on the same step (and the
+## starter's rebook, shot_rebook, settles the rest).
 static func shutter_instant(instant: int, now: float, lead_ms: int = SHUTTER_LEAD_MS) -> int:
 	var book: int = instant - lead_ms
 	if float(book) > now:
 		return book
-	return (int(floorf(now / 1000.0)) + 1) * 1000
+	return rebook_step(instant, now)
+
+
+## (gd6) instant + k * REBOOK_STEP_MS, the smallest k >= 0 strictly after now + BIND_MARGIN_MS.
+static func rebook_step(instant: int, now: float) -> int:
+	var k: int = maxi(0, int(floorf((now + float(BIND_MARGIN_MS) - float(instant)) / float(REBOOK_STEP_MS))) + 1)
+	return instant + k * REBOOK_STEP_MS
+
+
+## (gd6) The starter's rebook, said to every other phone of the shot.
+func _shot_rebook_say(instant: int, book: int, now: Variant) -> void:
+	var rows: Array = []
+	for id: Variant in session.roster_at(instant, now):
+		if String(id) != String(session.my_id()):
+			rows.append({"to": String(id), "msg": {"m": SHOT_REBOOK_KIND, "at": instant, "book": book}})
+	_send({"send": rows})
+
+
+## (gd6) The starter's rebook, heard: kept for the booking, and a shutter already booked
+## elsewhere (not yet open) moved onto it.
+func _shot_rebook_heard(peer: String, msg: Dictionary) -> void:
+	var at: Variant = msg.get("at")
+	var book: Variant = msg.get("book")
+	if not (at is int or at is float) or not (book is int or book is float):
+		return
+	var now: Variant = room_now()
+	var cur: Dictionary = session.current(now)
+	if cur.is_empty() or String(cur.get("by", "")) != peer or int(cur.get("at", -1)) != int(at):
+		return
+	_shot_peer_book[int(at)] = int(book)
+	Proof.raw("shot_rebook_heard at=%d book=%d" % [int(at), int(book)])
+	if _shot_instant == null or int(_shot_instant) != int(at) or _shot_sid == "" or _shot_booked == int(book) or camera == null:
+		return
+	if bool(camera.is_rolling()) or now == null or float(int(book)) <= float(now):
+		return
+	var sid: String = String(camera.rebook(int(book)))
+	if sid != "":
+		_shot_sid = sid
+		_shot_booked = int(book)
+		Proof.raw("shot_rebook at=%d book=%d shared=true from=starter why=adopted the starter's book" % [int(at), int(book)])
 
 
 ## (owner 2026-11-14) A photo's shutter: the warm camera records from now (100 ms out
@@ -3205,6 +3269,39 @@ func _shot_release_after_take() -> void:
 	if camera != null:
 		camera.release_after_take()
 		_shot_disconnect()
+
+
+## (gd6) THE GALLERY: every photo and clip of the last moment (this phone's own and the
+## ones the take swap brought in), handed once each to IxCap.export_take (MediaStore,
+## Movies/Hexy and Pictures/Hexy); the answer is logged as shot_export. Scanned once a second.
+func shot_export_tick() -> void:
+	if _last_moment.is_empty() or _local_ms < _gallery_next_ms:
+		return
+	_gallery_next_ms = _local_ms + 1000
+	var dir: String = _moment_dir(int(_last_moment["at"]))
+	var d := DirAccess.open(dir)
+	if d == null:
+		return
+	for f: String in d.get_files():
+		var ext: String = f.get_extension().to_lower()
+		if ext != "mp4" and ext != "jpg":
+			continue
+		var p: String = dir.path_join(f)
+		if _gallery_done.has(p) or FileAccess.get_size(p) <= 0:
+			continue
+		_gallery_done[p] = true
+		var cam: Object = _camera()
+		if not cam.export_done.is_connected(_on_export_done):
+			cam.export_done.connect(_on_export_done)
+		if not bool(cam.present()):
+			Proof.raw("shot_export ok=false path=%s why=no gallery off a phone" % p)
+			continue
+		Proof.raw("shot_export_ask path=%s" % p)
+		cam.export_take(str(int(_last_moment["at"])), ProjectSettings.globalize_path(p))
+
+
+func _on_export_done(ok: bool, where: String) -> void:
+	Proof.raw("shot_export ok=%s path=%s" % [str(ok).to_lower(), where])
 
 
 ## A camera fault: said once, the camera closed (the act goes on without a take).

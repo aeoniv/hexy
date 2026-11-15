@@ -50,7 +50,9 @@ const ARM_LEAD_MS: int = 4000
 ## this far after the press: the cameras are warm from the offer, and the room clock
 ## was made good by a chirp round before the press (together.gd _shot_pre_round), so
 ## the lead is the shortest that still reaches the other phone and books its shutter.
-const HOLD_LEAD_MS: int = 1000
+## (gd6, phone test: the A22 heard the start 1.2 s after the arm, its lead -169 ms)
+## three seconds, so the start reaches the other phone and both shutters book ahead.
+const HOLD_LEAD_MS: int = 3000
 ## A phone's clock is refused when its jitter is OVER this (cam_session.gd line
 ## 161, MAX_JITTER_MS), in milliseconds.
 const MAX_JITTER_MS: float = 1.0
