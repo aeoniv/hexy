@@ -145,6 +145,8 @@ const NearSilentScript = preload("res://scripts/logic/senses/near_silent.gd")
 var near_quiet = NearSilentScript.new()
 const NEAR_SILENT_SAID: String = "near gives no events on this phone: cover is read from light"
 const BodyLiveScript = preload("res://scripts/integration/body_live.gd")
+## (port batch 3) ix64-hexy scripts/brain/ambient_sense.gd, verbatim: how the phone was carried.
+const AmbientSenseScript = preload("res://scripts/logic/brain/ambient_sense.gd")
 const ReadersScript = preload("res://scripts/logic/senses/readers.gd")
 ## (gd6) the together coin (two phones, the same skill) and the rules' daily coach
 const TogetherSkillScript = preload("res://scripts/integration/together_skill.gd")
@@ -241,6 +243,16 @@ var place: Object = null
 static var place_override: Object = null
 ## (lb1) Live's body sense: the front camera's posture and mood (body_live.gd).
 var body: Object = null
+## (port batch 3) AMBIENT EVIDENCE, as ix64-hexy's creature organ runs it (creature_organ.gd
+## bind / _creature_tick): one sample a second off the accelerometer (no plugin, no
+## permission) and whether the app is on screen; each closed ten-minute window's evidence
+## goes through the one feed door, here the brain's (brain.feed -> character.stimulate),
+## whose cells' levels are the Hexy dial. Proof: hexy proof: live_ambient ...
+var ambient: RefCounted = AmbientSenseScript.new()
+var _ambient_ms: int = -1
+var _ambient_proof_ms: int = -1
+const AMBIENT_EVERY_MS: int = 1000
+const AMBIENT_PROOF_MS: int = 60_000
 static var places_path: String = "user://places.json"
 var _fix: Dictionary = {}
 var _visited: Dictionary = {}
@@ -336,6 +348,7 @@ func _init(p_ring: Object) -> void:
 	place.bind_deps(func(_k: String) -> bool: return Consents.resolve(Consents.PLACE, true))
 	place.fixed.connect(_on_fix)
 	body = BodyLiveScript.new(p_ring.mesh)
+	ambient.evidence.connect(_on_ambient)
 	# (gd6) the together coin: each recognition told to the Hexys linked directly
 	together_skill = TogetherSkillScript.new(p_ring.mesh)
 	together_skill.credit = _together_coin
@@ -799,6 +812,7 @@ func before_sample(now_ms: int) -> void:
 	_follow_mesh()
 	if body != null:
 		body.poll(now_ms, MotionSeamScript.off_screen)
+	_ambient_sample(now_ms)
 	if not is_instance_valid(live):
 		return
 	var mic: bool = _granted("sound") and mic_held()
@@ -3034,6 +3048,30 @@ func _body_sense(args: Dictionary) -> Dictionary:
 		var why: String = _not_granted_why("sight")
 		camera_why = {UNKNOWN: "the camera is not allowed yet: Allow all is on 01", ASKING: "the camera waits for Android's dialog"}.get(why, "the camera is " + DENIED)
 	return body.switch(want, _now_ms, camera_why)
+
+
+## (port batch 3) creature_organ._creature_tick's one line, once a second on the ring's beat:
+## ambient.sample(accelerometer magnitude, on screen, wall-clock ms).
+func _ambient_sample(now_ms: int) -> void:
+	if _ambient_ms >= 0 and now_ms - _ambient_ms < AMBIENT_EVERY_MS:
+		return
+	_ambient_ms = now_ms
+	var a: Variant = MotionSeamScript.accelerometer()
+	var mag: float = (a as Vector3).length() if a is Vector3 else 0.0
+	var wall: int = Clock.wall_now_ms()
+	ambient.sample(mag, not MotionSeamScript.off_screen, wall)
+	if _ambient_proof_ms < 0 or now_ms - _ambient_proof_ms >= AMBIENT_PROOF_MS:
+		_ambient_proof_ms = now_ms
+		ProofScript.raw("live_ambient samples=%d moving=%d night_still=%d screen_off=%d accel=%.2f" % [
+			int(ambient.get("_samples")), int(ambient.get("_moving")), int(ambient.get("_night_still")),
+			int(ambient.get("_screen_off")), mag])
+
+
+## (port batch 3) creature_organ.bind: ambient.evidence -> feed(line, strength, source).
+func _on_ambient(line: int, strength: float, source: String) -> void:
+	var r: Object = ring()
+	var fed: Dictionary = r.brain.feed(line, "ambient", source, _now_ms) if r != null and r.get("brain") != null else {"ok": false, "reason": "no brain"}
+	ProofScript.raw("live_ambient evidence line=%d strength=%.3f fed=%s %s" % [line, strength, str(bool(fed.get("ok", false))), String(fed.get("reason", ""))])
 
 
 ## Live's body reading for the tick (body_live.gd view).
