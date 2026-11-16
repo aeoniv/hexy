@@ -192,6 +192,9 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 		SignalInfo("cap_exported", String::class.java, String::class.java),
 		SignalInfo("cap_frame_exported", String::class.java, String::class.java,
 			Long::class.javaObjectType, Boolean::class.javaObjectType),
+		// (gd6) trim_take: the cut copy, its first and last kept sample (ms into the source).
+		SignalInfo("cap_trimmed", String::class.java, String::class.java,
+			Long::class.javaObjectType, Long::class.javaObjectType, Boolean::class.javaObjectType),
 		SignalInfo("cap_fault", String::class.java),
 		SignalInfo("audio_picked", String::class.java, String::class.java, Long::class.javaObjectType),
 		SignalInfo("audio_pick_failed", String::class.java))
@@ -683,6 +686,92 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 				runOnGodot { safeEmit("cap_frame_exported", takeId, path, presentationMs, ok) }
 			}
 		}, "IxCap-frame-export").start()
+		return true
+	}
+
+	/**
+	 * (gd6) CUT A TAKE to [startMs, stopMs] (ms into the source) without re-encoding:
+	 * MediaExtractor -> MediaMuxer from the sync sample nearest startMs (a cut can only
+	 * begin on a keyframe; CameraX does not expose the GOP) to the last sample before
+	 * stopMs. Written to `<out>.tmp` then renamed, so a reader never sees half a file.
+	 * Emits cap_trimmed(takeId, out, cutStartMs, cutStopMs, ok); cutStartMs is the kept
+	 * first sample's time in the source (the caller logs |cut - wanted|).
+	 */
+	@UsedByGodot
+	fun trim_take(takeId: String, src: String, startMs: Long, stopMs: Long, out: String): Boolean {
+		val source = File(src)
+		if (!source.isFile || source.length() <= 0L || out.isBlank() || stopMs <= startMs) {
+			safeEmit("cap_trimmed", takeId, out, -1L, -1L, false)
+			return false
+		}
+		Thread({
+			var cutStart = -1L
+			var cutStop = -1L
+			var ok = false
+			val target = File(out)
+			val temp = File(target.parentFile, target.name + ".tmp")
+			var muxer: android.media.MediaMuxer? = null
+			val extractor = MediaExtractor()
+			try {
+				target.parentFile?.mkdirs()
+				extractor.setDataSource(source.absolutePath)
+				var video = -1
+				for (i in 0 until extractor.trackCount) {
+					if (extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { video = i; break }
+				}
+				if (video < 0) throw IllegalStateException("no video track")
+				val format = extractor.getTrackFormat(video)
+				extractor.selectTrack(video)
+				// the sync samples: the one nearest the wanted start
+				val wantUs = startMs * 1000L
+				val syncs = ArrayList<Long>()
+				while (extractor.sampleTime >= 0L) {
+					if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) syncs.add(extractor.sampleTime)
+					if (!extractor.advance()) break
+				}
+				if (syncs.isEmpty()) throw IllegalStateException("no keyframe")
+				val fromUs = syncs.minByOrNull { kotlin.math.abs(it - wantUs) }!!
+				val stopUs = stopMs * 1000L
+				extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+				muxer = android.media.MediaMuxer(temp.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+				if (format.containsKey(MediaFormat.KEY_ROTATION)) muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
+				val track = muxer.addTrack(format)
+				muxer.start()
+				val cap = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 4 * 1024 * 1024
+				val buf = java.nio.ByteBuffer.allocate(maxOf(cap, 1024 * 1024))
+				val info = android.media.MediaCodec.BufferInfo()
+				var firstUs = -1L
+				var lastUs = -1L
+				while (true) {
+					val t = extractor.sampleTime
+					if (t < 0L || (t >= stopUs && firstUs >= 0L)) break
+					val n = extractor.readSampleData(buf, 0)
+					if (n < 0) break
+					if (firstUs < 0L) firstUs = t
+					info.offset = 0
+					info.size = n
+					info.presentationTimeUs = t - firstUs
+					info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
+					muxer.writeSampleData(track, buf, info)
+					lastUs = t
+					if (!extractor.advance()) break
+				}
+				muxer.stop()
+				if (firstUs >= 0L && temp.length() > 0L) {
+					if (target.exists()) target.delete()
+					ok = temp.renameTo(target)
+					cutStart = firstUs / 1000L
+					cutStop = lastUs / 1000L
+				}
+			} catch (e: Exception) {
+				Log.w(TAG, "could not trim $takeId: ${e.message}")
+			} finally {
+				try { muxer?.release() } catch (_: Exception) {}
+				extractor.release()
+				if (temp.exists()) temp.delete()
+				runOnGodot { safeEmit("cap_trimmed", takeId, out, cutStart, cutStop, ok) }
+			}
+		}, "IxCap-trim").start()
 		return true
 	}
 

@@ -88,7 +88,10 @@ class FakeCap:
 	signal cap_exported(take: String, where: String)
 	signal cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 	signal cap_fault(why: String)
+	signal cap_trimmed(sid: String, path: String, cut_start_ms: int, cut_stop_ms: int, ok: bool)
 	var rolling: bool = false
+	var pending_trim: Dictionary = {}
+	var trims: Array = []
 	var permission: bool = true
 	var path: String = ""
 	var first_ns: int = 0
@@ -130,6 +133,13 @@ class FakeCap:
 			pending_finish = false
 			order.append("finalize")
 			cap_done.emit(path, 2048, 3000, first_ns)
+		elif not pending_trim.is_empty():
+			# a frame-accurate stand-in: the copy begins at the asked start
+			var t: Dictionary = pending_trim
+			pending_trim = {}
+			DirAccess.copy_absolute(String(t.src), String(t.out))
+			trims.append(t)
+			cap_trimmed.emit(String(t.sid), String(t.out), int(t.start), int(t.stop), true)
 		elif not pending_export.is_empty():
 			var request: Dictionary = pending_export
 			pending_export = {}
@@ -145,6 +155,9 @@ class FakeCap:
 			cap_frame_exported.emit(String(request.sid), target, int(request.at_ms), FileAccess.file_exists(target))
 	func take_dir() -> String: return dir
 	func export_take(_sid: String, _target: String) -> void: pass
+	func trim_take(sid: String, src: String, start_ms: int, stop_ms: int, out: String) -> bool:
+		pending_trim = {"sid": sid, "src": src, "start": start_ms, "stop": stop_ms, "out": out}
+		return true
 	func export_frame(sid: String, at_ms: int, target: String) -> bool:
 		if not FileAccess.file_exists(dir.path_join(sid + ".mp4")) or at_ms < 0:
 			return false

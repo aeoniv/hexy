@@ -75,9 +75,10 @@ const METHODS := {
 	"cap_lock_state": 0,
 	"export_take": 2,
 	"export_frame": 3,
+	"trim_take": 5,
 }
 
-const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_frame_exported", "cap_fault"]
+const SIGNALS := ["cap_ready", "cap_started", "cap_done", "cap_exported", "cap_frame_exported", "cap_trimmed", "cap_fault"]
 
 signal shutter_opened(sid: String, t_first_ns: int, room_ms: int)
 signal take_done(path: String, bytes: int, duration_ms: int, t_first_ns: int)
@@ -85,6 +86,9 @@ signal frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 signal fault(why: String)
 ## (gd6) one gallery copy (IxCap.export_take): ok and "<relative path>/<name>", or not ok and why.
 signal export_done(ok: bool, where: String)
+## (gd6) one cut copy (IxCap.trim_take): the copy's path, its first and last kept sample
+## (ms into the source; the first is a keyframe), ok.
+signal trimmed(sid: String, path: String, cut_start_ms: int, cut_stop_ms: int, ok: bool)
 
 ## (pv3) Handshaken plugin pointer from the shell; construction opens nothing.
 static var native: Object = null
@@ -433,6 +437,14 @@ func export_frame(sid: String, at_ms: int, path: String) -> bool:
 	return bool(_call("export_frame", [sid, at_ms, path], false))
 
 
+## (gd6) Cut the take at `src` to [start_ms, stop_ms] (ms into it) into `out`, on the
+## phone; the answer comes as `trimmed`. False when no plugin can cut.
+func trim_take(sid: String, src: String, start_ms: int, stop_ms: int, out: String) -> bool:
+	if sid == "" or src == "" or out == "" or stop_ms <= start_ms:
+		return false
+	return bool(_call("trim_take", [sid, src, start_ms, stop_ms, out], false))
+
+
 # ── wiring ───────────────────────────────────────────────────────────────────
 
 func _connect_signals() -> void:
@@ -511,6 +523,10 @@ static func is_export_fault(why: String) -> bool:
 
 func _on_cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool) -> void:
 	frame_exported.emit(sid, path, presentation_ms, ok)
+
+
+func _on_cap_trimmed(sid: String, path: String, cut_start_ms: int, cut_stop_ms: int, ok: bool) -> void:
+	trimmed.emit(sid, path, cut_start_ms, cut_stop_ms, ok)
 
 
 func _on_cap_fault(why: String) -> void:
