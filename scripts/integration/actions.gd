@@ -2444,6 +2444,11 @@ func _prompt(text: String) -> Dictionary:
 	if t == "":
 		return {"ok": false, "reason": "nothing to send: the prompt is empty"}
 	_prompt_ms = _now_ms
+	# (port batch 7) THE JUNCTION (ix64-hexy sense_wiring._on_look_asked L349-360): with the
+	# loop on, a line for this phone goes to the mind with hands; a refusal (off, busy, no
+	# mind wired = no model loaded) falls through to the path below unchanged.
+	if agent_ask.is_valid() and not _voice_awaiting and bool(agent_ask.call(t)):
+		return {"ok": true, "reason": "asked", "kept": null}
 	# (ch1) The model live and free: Qwen is asked (front.gd composer_send).
 	# Busy: refused as the original refuses, the line kept (the person's own
 	# drop is already in the stream). No model: Hexy's hexagram speech.
@@ -2700,6 +2705,31 @@ func _voice_typed_done(text: String, ask_n: int) -> void:
 
 ## Whether the runtime finished the current ask (a cancel never does).
 var _voice_done_seen: bool = false
+
+
+## (port batch 7) THE AGENT'S DOOR (scripts/integration/agent_chat.gd). `agent_ask`
+## (text) -> bool is AgentLoop.ask behind the chat; invalid: no agent mounted.
+var agent_ask: Callable = Callable()
+
+
+## While the loop runs the chat shows Hexy answering and the thought beat holds off,
+## exactly as for a typed Qwen ask.
+func agent_answering(on: bool) -> void:
+	_voice_awaiting = on
+	if on:
+		_voice_ask_ms = _now_ms
+		_voice_asks += 1
+
+
+## The loop's answer as a chat line by Hexy. It already passed the original's own scrub
+## (AgentLoop law 6, plain_answer), so the port's line guard is not asked again.
+func agent_answer(text: String) -> void:
+	if text.strip_edges() == "":
+		return
+	_voice_n += 1
+	_voice_said.append({"n": _voice_n, "kind": "answer", "text": text})
+	if _voice_said.size() > VOICE_SAID_MAX:
+		_voice_said = _voice_said.slice(_voice_said.size() - VOICE_SAID_MAX)
 
 
 ## A thought (Qwen on its own beat): shown only when it is a sentence.

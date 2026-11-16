@@ -179,7 +179,7 @@ func inside_snapshot() -> Dictionary:
 			ConsentsScript.VOICE: ConsentsScript.resolve(ConsentsScript.VOICE, false),
 			ConsentsScript.VISION: _world() != null and bool(_world().consented()),
 			ConsentsScript.BODY: ConsentsScript.resolve(ConsentsScript.BODY, true),
-			ConsentsScript.AGENT: ConsentsScript.resolve(ConsentsScript.AGENT, false),
+			ConsentsScript.AGENT: ConsentsScript.resolve(ConsentsScript.AGENT, true),  # main.gd L560: the agent defaults ON
 		},
 		"clock": {"offset_ms": _room_offset_ms(), "synced": _clock_synced()},
 		"mesh": {"count": _peer_names().size(), "names": _peer_names()},

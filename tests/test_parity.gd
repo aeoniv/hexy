@@ -33,6 +33,9 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/port/test_agent_loop_smoke.gd",  # (port batch 7) ix64-hexy tests/agent_loop_smoke.gd, not the frozen source
+	"res://tests/port/test_fsm_smoke.gd",  # (port batch 7) ix64-hexy tests/fsm_smoke.gd, not the frozen source
+	"res://tests/port/test_agent_chat.gd",  # (port batch 7) own test of the agent behind the chat
 	"res://tests/port/test_inside_dashboard_smoke.gd",  # (port batch 6) ix64-hexy tests/inside_dashboard_smoke.gd, not the frozen source
 	"res://tests/port/test_learn_inside.gd",  # (port batch 6) own test of the Learn inside dashboard wiring
 	"res://tests/port/test_hexagram_smoke.gd",  # (port batch 5) ix64-hexy tests/hexagram_smoke.gd, not the frozen source
