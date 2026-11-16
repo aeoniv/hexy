@@ -123,7 +123,7 @@ func _run() -> void:
 	g.inside.get("_switches")["consent.vision"].emit_signal("pressed")
 	check(shell.world.on and Consents.resolve(Consents.VISION, false), "a vision tap reaches WorldSense and is remembered")
 	g.inside.get("_switches")["consent.agent"].emit_signal("pressed")
-	check(Consents.resolve(Consents.AGENT, false), "an agent tap is remembered")
+	check(not Consents.resolve(Consents.AGENT, true), "an agent tap is remembered (the agent defaults ON, main.gd L560: a tap turns it off)")
 
 	# 1b. back, and another face
 	g.inside.find_child("Back", true, false).emit_signal("pressed")

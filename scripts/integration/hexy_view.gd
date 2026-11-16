@@ -571,6 +571,7 @@ func _process(_delta: float) -> void:
 	_attach_teach_find()
 	_attach_reflect_oracle()
 	_attach_learn_inside()
+	_attach_agent_chat()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -686,6 +687,23 @@ func _attach_learn_inside() -> void:
 	learn_inside.shell_of = func() -> Object: return net_shell
 	learn_inside.oracle_of = func() -> Object: return reflect_oracle
 	add_child(learn_inside)
+
+
+## (port batch 7) The agent behind the chat on every page (scripts/integration/agent_chat.gd): the
+## original's agent loop, tools, notes and turn machine (mind_wiring setup_agent / setup_turn),
+## the ask sheet, over the port's Mnn lane, WorldSense, P2P chat lane and wallet.
+const AGENT_CHAT_PATH: String = "res://scripts/integration/agent_chat.gd"
+var agent_chat: Node = null
+func _attach_agent_chat() -> void:
+	if ring == null or ring.get("actions") == null or net_shell == null or net_shell.get("world") == null 			or (boot_stage != "" and boot_stage != "done"):
+		return
+	if agent_chat == null:
+		agent_chat = (load(AGENT_CHAT_PATH) as GDScript).new()
+		agent_chat.name = "AgentChat"
+		agent_chat.model_of = func() -> Object: return model
+		agent_chat.ring_of = func() -> Object: return ring
+		add_child(agent_chat)
+	agent_chat.bind(ring, net_shell.world)
 
 
 ## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree
