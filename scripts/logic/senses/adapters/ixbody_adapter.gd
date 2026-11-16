@@ -496,6 +496,20 @@ func is_armed() -> bool:
 	return _armed
 
 
+## (port batch 3) LISTEN WITHOUT OPENING. Live's camera is now opened by the original
+## seams (scripts/logic/body/body_sense.gd hold_open, pose_sense.gd set_on, as ix64-hexy's
+## main.gd _borrow_the_eye does); this adapter only hears the same singleton's signals so
+## its cache and [last_fault] stay filled. Makes no plugin call and takes no broker claim.
+func listen() -> void:
+	_connect_signals()
+
+
+## (port batch 3) Stop hearing; the cache forgotten. No plugin call.
+func unlisten() -> void:
+	_disconnect_signals()
+	_forget()
+
+
 ## True while the aar says the front lens is actually bound. Not the same as
 ## [is_armed]: a window can be asked for and not yet open.
 func is_running() -> bool:

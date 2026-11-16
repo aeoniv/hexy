@@ -567,6 +567,7 @@ func _process(_delta: float) -> void:
 		_boot_step()
 	_attach_live_deck()
 	_attach_net_shell()
+	_attach_live_glass()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -611,6 +612,24 @@ func _attach_live_deck() -> void:
 	add_child(live_deck)
 	live_deck.attach(ring.mesh.live_stream)
 	live_deck.noted.connect(func(line: String): print("live: ", line))
+
+
+## (port batch 3) 02 Live's body on the glass and driving Hexy (scripts/integration/live_glass.gd):
+## the original's picture surface and skeleton overlay, fed by the original body and pose seams
+## that ring.actions.body (body_live.gd) opens; bound again when the ring's BodyLive changes.
+const LIVE_GLASS_PATH: String = "res://scripts/integration/live_glass.gd"
+var live_glass: Node = null
+func _attach_live_glass() -> void:
+	if ring == null or ring.get("actions") == null or (boot_stage != "" and boot_stage != "done"):
+		return
+	if live_glass == null:
+		live_glass = (load(LIVE_GLASS_PATH) as GDScript).new()
+		live_glass.name = "LiveGlass"
+		live_glass.model_of = func() -> Object: return model
+		live_glass.screen_of = func() -> Object: return screen
+		live_glass.stage_of = func() -> Object: return creature_stage
+		add_child(live_glass)
+	live_glass.bind(ring.actions.get("body"))
 
 
 ## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree

@@ -32,6 +32,17 @@ const BodyRead = preload("res://scripts/logic/senses/body_read.gd")
 const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
 const CleanScript = preload("res://scripts/logic/mesh/clean.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+## (port batch 3) THE ORIGINAL SEAMS OWN THE CAMERA NOW. ix64-hexy's body_sense.gd (the face
+## window, its hold and its picture gate) and pose_sense.gd (the body lane), copied verbatim to
+## scripts/logic/body/; this file opens them in the original's own order (ix64-hexy main.gd
+## _borrow_the_eye / _give_the_eye_back, copied below as _borrow / _give_back) and reads its
+## words from them: posture from pose_sense.pose() (world), mood and its confidence from
+## body_sense.expression() / confidence() (the original's expression_of, which body_read.mood
+## copies). The port adapter stays the gate (why_unavailable) and the fault ear (listen()).
+const BodySenseScript = preload("res://scripts/logic/body/body_sense.gd")
+const PoseSenseScript = preload("res://scripts/logic/body/pose_sense.gd")
+## The hold's name on the broker claim (ix64-hexy main.gd BODY_HOLD).
+const HOLD: String = "body_deck"
 
 ## The reasons, in a person's words.
 const NO_READER: String = "no front camera reader on this device"
@@ -59,10 +70,17 @@ var _sent: Dictionary = {}
 ## peer -> {posture, mood, conf, at_ms, heard_ms}.
 var _heard: Dictionary = {}
 var _now_ms: int = 0
+## (port batch 3) The original seams (see the preloads), and the stand-in plugin a test hands in.
+var body_sense: Node = BodySenseScript.new()
+var pose_sense: Node = PoseSenseScript.new()
+var _plugin: Object = null
+## ix64-hexy main.gd _lit_pose: the pose lane was switched on by this screen.
+var _lit_pose: bool = false
 
 
 func _init(p_mesh: Object, plugin: Object = null) -> void:
 	mesh = p_mesh
+	_plugin = plugin
 	adapter = IxBodyAdapterScript.new(plugin)
 	adapter.bind_deps(null, func(_k: String) -> bool: return Consents.resolve(Consents.VISION, true))
 	if mesh != null and mesh.has_signal("wallet_heard") and mesh.has_signal("linked"):
@@ -74,9 +92,14 @@ func _init(p_mesh: Object, plugin: Object = null) -> void:
 
 ## Let go of the camera and the mesh. Idempotent.
 func close() -> void:
+	if on:
+		_give_back()
 	if adapter != null and bool(adapter.is_armed()):
 		adapter.disarm()
 	on = false
+	for n: Node in [body_sense, pose_sense]:
+		if is_instance_valid(n) and not n.is_inside_tree():
+			n.free()
 	if mesh != null:
 		if mesh.wallet_heard.is_connected(hear):
 			mesh.wallet_heard.disconnect(hear)
@@ -89,8 +112,8 @@ func close() -> void:
 func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 	_now_ms = now_ms
 	if not want:
-		if adapter != null and bool(adapter.is_armed()):
-			adapter.disarm()
+		if on:
+			_give_back()
 		on = false
 		why = ""
 		_reading = {}
@@ -102,15 +125,57 @@ func switch(want: bool, now_ms: int, camera_why: String) -> Dictionary:
 		ProofScript.raw("body_refused why=%s" % shut)
 		return {"ok": false, "reason": shut, "on": false}
 	adapter.last_fault = ""  # a fault of an earlier switch is not this one's
-	if not bool(adapter.arm()):
+	var refused: String = _borrow()
+	if refused != "":
 		var fault: String = String(adapter.last_fault)
-		var said: String = fault if fault != "" else NOT_OPENED
+		var said: String = fault if fault != "" else refused
 		ProofScript.raw("body_refused why=%s" % said)
 		return {"ok": false, "reason": said, "on": false}
 	on = true
 	why = ""
 	ProofScript.raw("body_on src=front")
 	return {"ok": true, "reason": "", "on": true}
+
+
+## (port batch 3) THE ORIGINAL SEAMS FIND THE PLUGIN: the port's singleton
+## (IxBodyAdapter.native, through their BodyAdapter door), or the stand-in a test handed in.
+func _attach() -> void:
+	var keep: Object = IxBodyAdapterScript.native
+	if _plugin != null:
+		IxBodyAdapterScript.native = _plugin
+	body_sense.attach()
+	pose_sense.attach()
+	IxBodyAdapterScript.native = keep
+
+
+## ix64-hexy main.gd _borrow_the_eye, the body screen's half: consent, then the camera
+## window held open, then the picture gate, then the pose lane. "" when the eye is borrowed,
+## else why not (the original's refusal words).
+func _borrow() -> String:
+	_attach()
+	if not body_sense.consented():
+		return "the camera is off - turn it on and I will show the body"
+	if not body_sense.hold_open(HOLD):
+		var w: String = String(body_sense.why_not_open())
+		return "%s - %s" % [w if w != "" else "the front camera is not mine to hold", "I cannot show the body"]
+	body_sense.set_face_preview(true)
+	_lit_pose = not pose_sense.on()
+	if _lit_pose and not pose_sense.set_on(true):
+		_lit_pose = false
+		_give_back()
+		return "the pose models would not load - there will be no skeleton"
+	adapter.listen()
+	return ""
+
+
+## ix64-hexy main.gd _give_the_eye_back: put back, not turned off.
+func _give_back() -> void:
+	if _lit_pose:
+		pose_sense.set_on(false)
+	_lit_pose = false
+	body_sense.set_face_preview(false)
+	body_sense.release_open(HOLD)
+	adapter.unlisten()
 
 
 ## (build 754) A plugin fault in a person's words.
@@ -150,7 +215,7 @@ func poll(now_ms: int, off_screen: bool) -> void:
 	var fault: String = String(adapter.last_fault)
 	if fault.contains("denied"):
 		# The person answered Android's dialog no: a state, said once, never retried.
-		adapter.disarm()
+		_give_back()
 		on = false
 		why = "the camera is denied: open Settings"
 		ProofScript.raw("body_refused why=%s" % why)
@@ -158,26 +223,27 @@ func poll(now_ms: int, off_screen: bool) -> void:
 	if fault != "":
 		# (gd6, build 754: the Fold's pose model failed to build, body went off without a word)
 		# the plugin's own why, in one line, and the body handle starts it again
-		adapter.disarm()
+		_give_back()
 		on = false
 		why = "body is off: %s · tap body to try again" % plain_fault(fault)
 		ProofScript.raw("body_fault why=%s" % fault)
 		return
-	var world: PackedFloat32Array = adapter.pose_world()
-	var scores: PackedFloat32Array = adapter.face_scores()
+	# (port batch 3) the readings from the original seams: the held body (world) and the
+	# face's state and expression word.
+	var world: PackedFloat32Array = pose_sense.pose()
 	var pose: Dictionary = BodyRead.posture(world)
-	var face: bool = scores.size() == 4
+	var face: bool = String(body_sense.state()) == BodySenseScript.STATE_WATCHING
 	if pose.is_empty() and not face:
 		_reading = {}
 		why = "no face in view"
 		return
 	why = ""
-	var mood: String = BodyRead.mood(scores[1], scores[2], scores[3]) if face else BodyRead.UNSEEN
+	var mood: String = String(body_sense.expression()) if face else BodyRead.UNSEEN
 	var confs: Array[float] = []
 	if not pose.is_empty():
 		confs.append(float(pose.conf))
 	if face:
-		confs.append(scores[0])
+		confs.append(float(body_sense.confidence()))
 	var conf: float = confs.min()
 	_reading = {"posture": String(pose.word) if not pose.is_empty() else BodyRead.UNSEEN, "mood": mood,
 		"conf": conf, "upright": float(pose.upright) if not pose.is_empty() else null, "face": face,

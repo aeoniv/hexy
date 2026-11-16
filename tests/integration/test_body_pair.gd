@@ -7,6 +7,9 @@ extends SceneTree
 ## SenseGaze), and a signed summary (two words, conf, at_ms; never an image or a
 ## point) crosses simulated air to the linked Hexy, whose Live face draws it
 ## beside its own. Both directions; a camera not granted is refused in words.
+## (port batch 3) The camera is opened by the original seams in ix64-hexy's own order
+## (body_sense.hold_open: start, face_hold; set_face_preview; pose_sense.set_on: pose_set), so
+## "the tap starts the camera" reads the last four calls instead of `calls[-1] == "start"`.
 const Ring = preload("res://scripts/integration/ring.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Screen = preload("res://ui/screen.gd")
@@ -234,7 +237,7 @@ func _run() -> void:
 	lm.go(2, t)
 	lm.turn_until_ms = 0
 	lm.face_tap({"do": "body_sense"}, t)
-	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "the ring's tap on Live turns A on again")
+	check(bool(a.actions.body.on) and cam_a.calls.slice(-4) == ["start", "face_hold", "face_preview_set", "pose_set"], "the ring's tap on Live turns A on again")
 	cam_a.pose_seen.emit(0, upright, PackedFloat32Array())
 	cam_a.face_seen.emit(0.9, 0.72, 0.1, 0.05)
 	a.tick(t)
@@ -273,7 +276,7 @@ func _run() -> void:
 	check(not bool(a.actions.body.on) and cam_a.calls[-1] == "stop", "a paused app releases the camera, and it stays off on return")
 	lm.update(a.last_tick, t)
 	lm.face_tap({"do": "body_sense"}, t)
-	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "after the pause one tap on the ring starts the camera again")
+	check(bool(a.actions.body.on) and cam_a.calls.slice(-4) == ["start", "face_hold", "face_preview_set", "pose_set"], "after the pause one tap on the ring starts the camera again")
 	# Android's dialog answered no while on: the sense stops, says why, and one tap tries again.
 	a.tick(t)
 	lm.update(a.last_tick, t)
@@ -285,7 +288,7 @@ func _run() -> void:
 	check(not bool(a.actions.body.on) and cam_a.calls[-1] == "stop" and String(lm.chat_line(t).text).contains("denied"),
 		"a denial stops the camera and the chat says so")
 	lm.face_tap({"do": "body_sense"}, t)
-	check(bool(a.actions.body.on) and cam_a.calls[-1] == "start", "after the denial one tap on the ring starts the camera again")
+	check(bool(a.actions.body.on) and cam_a.calls.slice(-4) == ["start", "face_hold", "face_preview_set", "pose_set"], "after the denial one tap on the ring starts the camera again")
 	lm.face_tap({"do": "body_sense"}, t)
 	check(not bool(a.actions.body.on), "and the next tap turns it off")
 	# (gd6, build 754: the Fold's pose model did not build, body went off without a word) a model

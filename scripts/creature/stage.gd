@@ -273,9 +273,41 @@ func _drive_ball(d: Dictionary) -> void:
 	var hd: Variant = d.get("heading")
 	var oa: Variant = d.get("octopamine")
 	var da: Variant = d.get("dopamine")
-	ball.set_fly_brain_state(deg_to_rad(float(hd)) if (hd is float or hd is int) else float(ball.get("target_heading_yaw")),
+	if hd is float or hd is int:
+		_yaw_base = deg_to_rad(float(hd))
+	elif is_nan(_yaw_base):
+		_yaw_base = float(ball.get("target_heading_yaw"))
+	ball.set_fly_brain_state(_yaw_base + _look.x * GLANCE_YAW,
 		float(oa) if (oa is float or oa is int) else 0.0, float(da) if (da is float or da is int) else 0.0, 0.0, float(d.get("curl", 0.0)))
 	ball.set_thinking(bool(d.get("thinking", false)))
+
+
+## (port batch 3) THE BODY DRIVES HEXY, the original's two answers (ix64-hexy
+## scripts/shell/sense_wiring.gd _on_body_state / _on_body_expression, on hexy.gd's glance
+## and cheer), carried onto the ball Live shows:
+##   glance(to)    hexy.gd glance: `_look = (at - position).limit_length(200) / 200`, a unit
+##                 offset toward what it looks at; on the ball the look turns its heading by
+##                 look.x x GLANCE_YAW (the ball eases to it, its own 2.2/s lerp). Zero: home.
+##   cheer()       hexy.gd cheer, the hop a smile is answered with: the ball's own touch
+##                 impulse, upward.
+const GLANCE_YAW: float = 0.8
+var _look: Vector2 = Vector2.ZERO
+var _yaw_base: float = NAN
+
+
+func glance(to: Vector2) -> void:
+	_look = to.limit_length(1.0)
+	if is_nan(_yaw_base):
+		_yaw_base = float(ball.get("target_heading_yaw"))
+	ball.set("target_heading_yaw", _yaw_base + _look.x * GLANCE_YAW)
+
+
+func looking() -> Vector2:
+	return _look
+
+
+func cheer() -> void:
+	ball.apply_touch_impulse(Vector3.UP, 1.0)
 
 
 static func signature(d: Dictionary) -> Array:
