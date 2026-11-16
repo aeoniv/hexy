@@ -22,18 +22,18 @@ extends SceneTree
 ##      its own,
 ##   6. THE REFUSALS, IN WORDS — no hips, no T-pose, gone quiet, wrong peer, no
 ##      clock road,
-##   7. THE PACKET — a real bundle decoded back to bone, position and quaternion
-##      by a reader written from `ix64-havata`'s parser, not from ours.
+##   7. (not carried: vmc_out.gd is deleted from the port, owner 2026-11-16)
 ## Prints === ALL PASS === or fails.
 
 const Imu = preload("res://scripts/logic/body/imu_stream.gd")
 const Suit = preload("res://scripts/logic/body/suit_solver.gd")
-const Vmc = preload("res://scripts/logic/body/vmc_out.gd")
 
 ## A round nanosecond to start every bench on, so a printed stamp is readable.
 const T0 := 1_700_000_000_000_000
 
 var _fails := 0
+## (owner 2026-11-16, "we don't need vmc") vmc_out.gd is deleted from the port, and section 7
+## (the VMC packet, 15 checks) with it; 56 checks still run, the floor stays 46.
 const MIN_CHECKS := 46
 var _checks := 0
 
@@ -54,7 +54,6 @@ func _initialize() -> void:
 	_the_solver()
 	_the_clock()
 	_the_refusals()
-	_the_packet()
 
 	print("\nchecks: ", _checks, " (floor ", MIN_CHECKS, ")")
 	if _checks < MIN_CHECKS:
@@ -417,179 +416,3 @@ func _the_refusals() -> void:
 		"NO CLOCK ROAD: \"%s\"" % String(e["why"]))
 	_check(not suit.assign("l_ear", "peerC"),
 		"and a limb that is not on the wire's table cannot be strapped at all")
-
-
-# ── 7. the packet ────────────────────────────────────────────────────────────
-
-## A READER WRITTEN FROM THE CONSUMER'S PARSER, NOT FROM OURS. This mirrors
-## `ix64-havata/scripts/producers/vmc_producer.gd`'s `_read_string`, `_read_int`
-## and `_read_float` — big-endian, four-byte-aligned — so what it decodes is
-## what that file will decode. An encoder checked against its own decoder would
-## agree with itself about anything.
-func _decode(data: PackedByteArray) -> Array:
-	var out: Array = []
-	_decode_element(data, 0, data.size(), out)
-	return out
-
-
-func _decode_element(data: PackedByteArray, from: int, to: int, out: Array) -> void:
-	var head := _read_string(data, from, to)
-	if head.is_empty():
-		return
-	var name: String = head[0]
-	var pos: int = head[1]
-	if name == "#bundle":
-		pos += 8
-		while pos + 4 <= to:
-			var size := _read_int(data, pos)
-			pos += 4
-			if size <= 0 or pos + size > to:
-				return
-			_decode_element(data, pos, pos + size, out)
-			pos += size
-		return
-	var tag_read := _read_string(data, pos, to)
-	if tag_read.is_empty():
-		return
-	var tags: String = tag_read[0]
-	pos = tag_read[1]
-	var args: Array = []
-	for i in range(1, tags.length()):
-		match tags[i]:
-			"f":
-				args.append(_read_float(data, pos))
-				pos += 4
-			"i":
-				args.append(_read_int(data, pos))
-				pos += 4
-			"s":
-				var s := _read_string(data, pos, to)
-				if s.is_empty():
-					return
-				args.append(s[0])
-				pos = s[1]
-			_:
-				return
-	out.append([name, args, tags])
-
-
-func _read_string(data: PackedByteArray, from: int, to: int) -> Array:
-	var i := from
-	while i < to and data[i] != 0:
-		i += 1
-	if i >= to:
-		return []
-	var s := data.slice(from, i).get_string_from_utf8()
-	var next := from + (((i - from) >> 2) + 1) * 4
-	if next > to:
-		return []
-	return [s, next]
-
-
-func _read_int(data: PackedByteArray, at: int) -> int:
-	return (data[at] << 24) | (data[at + 1] << 16) | (data[at + 2] << 8) | data[at + 3]
-
-
-func _read_float(data: PackedByteArray, at: int) -> float:
-	var be := PackedByteArray([data[at + 3], data[at + 2], data[at + 1], data[at]])
-	return be.decode_float(0)
-
-
-func _the_packet() -> void:
-	print("\n-- the bundle, decoded by the consumer's own arithmetic --")
-
-	# THE PADDING RULE, ON ITS OWN, because it is the one that fails silently.
-	var pad := PackedByteArray()
-	Vmc.put_string(pad, "Hips")
-	_check(pad.size() == 8,
-		"a FOUR-character string is EIGHT bytes - the terminator may not be "
-		+ "optimised away, and a receiver that reads type tags out of a bone "
-		+ "name drops the whole packet without a word")
-	pad = PackedByteArray()
-	Vmc.put_string(pad, "#bundle")
-	_check(pad.size() == 8, "and a seven-character one is eight too")
-
-	var be := PackedByteArray()
-	Vmc.put_i32(be, 1)
-	_check(be == PackedByteArray([0, 0, 0, 1]),
-		"an int32 goes out BIG-ENDIAN, which is the opposite of everything else "
-		+ "in this build")
-
-	# A whole solved body, encoded and read back.
-	var suit := Suit.new()
-	_wear(suit, "hips")
-	_wear(suit, "l_upper_arm")
-	suit.feed_local("hips", Quaternion.IDENTITY, T0)
-	var up := Quaternion(Vector3(0, 0, 1), deg_to_rad(90.0))
-	suit.feed_local("l_upper_arm", up, T0)
-	var solved := suit.solve(T0)
-	var order := Vmc.order_from(Suit.BONES)
-	var packet := Vmc.frame(solved["bones"], order)
-
-	_check(packet.size() <= Vmc.MAX_PACKET,
-		("a whole %d-bone body is %d bytes - ONE datagram, unfragmented, because "
-		+ "a fragmented VMC frame is a frame the receiver drops whole")
-		% [order.size(), packet.size()])
-
-	var msgs := _decode(packet)
-	_check(msgs.size() == order.size(),
-		"the consumer's parser finds all %d bone messages in the bundle"
-		% order.size())
-	var addrs_ok := true
-	var tags_ok := true
-	for m: Array in msgs:
-		if String(m[0]) != Vmc.ADDR_BONE:
-			addrs_ok = false
-		if String(m[2]) != ",sfffffff":
-			tags_ok = false
-	_check(addrs_ok, "every one of them is /VMC/Ext/Bone/Pos")
-	_check(tags_ok,
-		"with the type tags ,sfffffff - a string and seven floats, which is the "
-		+ "shape vmc_producer._dispatch demands before it will pass an entry on")
-
-	# ORDER IS TOPOLOGICAL ON THE WIRE, because the addon walks relative poses
-	# into absolute ones and a child ahead of its parent composes against a stale
-	# frame.
-	var first: Array = msgs[0]
-	_check(String((first[1] as Array)[0]) == "Hips",
-		"and the HIPS COME FIRST - parents before children, so the receiver's "
-		+ "relative-to-absolute walk never meets a child it has no parent for")
-
-	# THE NUMBERS THEMSELVES, off the elbow, decoded from big-endian float32.
-	var elbow: Array = []
-	for m: Array in msgs:
-		if String((m[1] as Array)[0]) == "LeftLowerArm":
-			elbow = m[1] as Array
-	_check(not elbow.is_empty(), "the left forearm is in the packet")
-	var p := Vector3(float(elbow[1]), float(elbow[2]), float(elbow[3]))
-	_check(p.distance_to(Vector3(0.15, 1.53, 0.0)) < 1e-5,
-		("ITS POSITION DECODES BACK TO THE SOLVED ELBOW (%.3f, %.3f, %.3f) - the "
-		+ "arm this suite raised in section 4 is the arm on the wire")
-		% [p.x, p.y, p.z])
-	var q := Quaternion(float(elbow[4]), float(elbow[5]), float(elbow[6]),
-		float(elbow[7]))
-	_check(_angle_deg(q, Quaternion.IDENTITY) < 0.01,
-		"and its rotation decodes to identity with W LAST, which is VMC's "
-		+ "argument order and not a Godot constructor's")
-
-	var shoulder: Array = []
-	for m: Array in msgs:
-		if String((m[1] as Array)[0]) == "LeftUpperArm":
-			shoulder = m[1] as Array
-	var sq := Quaternion(float(shoulder[4]), float(shoulder[5]),
-		float(shoulder[6]), float(shoulder[7]))
-	_check(_angle_deg(sq, up) < 0.01,
-		"the shoulder carries the 90 degrees that raised the arm, unmangled by "
-		+ "the byte order")
-
-	# The aliveness ping, and the two refusals of the socket half.
-	var ok := _decode(Vmc.ok_message())
-	_check(ok.size() == 1 and String((ok[0] as Array)[0]) == Vmc.ADDR_OK,
-		"/VMC/Ext/OK encodes as its own message, for a sender that is between "
-		+ "takes and still there")
-	var out := Vmc.new()
-	_check(not out.send(packet),
-		"a sender with no socket open sends nothing rather than pretending")
-	_check(Vmc.frame({}, order).is_empty(),
-		"and an empty body is an empty packet - never a bundle with no bones in "
-		+ "it for the receiver to time out on")

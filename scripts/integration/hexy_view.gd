@@ -568,6 +568,7 @@ func _process(_delta: float) -> void:
 	_attach_live_deck()
 	_attach_net_shell()
 	_attach_live_glass()
+	_attach_teach_find()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -630,6 +631,27 @@ func _attach_live_glass() -> void:
 		live_glass.stage_of = func() -> Object: return creature_stage
 		add_child(live_glass)
 	live_glass.bind(ring.actions.get("body"))
+
+
+## (port batch 4) 03 Teach's find (scripts/integration/teach_find.gd): the original's see
+## screen (chips), back-camera picture, find pulse and guidance over net_shell's WorldSense
+## (the LOOK lane's seam, batch 2); bound again when the shell's seam changes.
+const TEACH_FIND_PATH: String = "res://scripts/integration/teach_find.gd"
+var teach_find: Node = null
+func _attach_teach_find() -> void:
+	if net_shell == null or net_shell.get("world") == null or (boot_stage != "" and boot_stage != "done"):
+		return
+	if teach_find == null:
+		teach_find = (load(TEACH_FIND_PATH) as GDScript).new()
+		teach_find.name = "TeachFind"
+		teach_find.model_of = func() -> Object: return model
+		teach_find.screen_of = func() -> Object: return screen
+		teach_find.stage_of = func() -> Object: return creature_stage
+		teach_find.say = func(line: String) -> void:
+			if model != null and ring != null:
+				model.say(line, ring.clock_ms())
+		add_child(teach_find)
+	teach_find.bind(net_shell.world)
 
 
 ## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree

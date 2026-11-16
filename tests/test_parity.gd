@@ -33,6 +33,10 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/port/test_find_pulse_smoke.gd",  # (port batch 4) ix64-hexy tests/find_pulse_smoke.gd, not the frozen source
+	"res://tests/port/test_see_screen_smoke.gd",  # (port batch 4) ix64-hexy tests/screen_smoke.gd, not the frozen source
+	"res://tests/port/test_lens_smoke.gd",  # (port batch 4) ix64-hexy tests/lens_smoke.gd, not the frozen source
+	"res://tests/port/test_teach_find.gd",  # (port batch 4) own test of the Teach find wiring
 	"res://tests/port/test_net_shell_wiring.gd",  # (port batch 2) own test of the port shell and the P2P cam road
 	"res://tests/integration/test_engine_switch.gd",  # (h2h) own test of the engine switch, one take road, one lock, one router
 	"res://tests/integration/test_native_quiet.gd",  # (h2h fix) own test: native engines keep the original lanes off the mesh and the lock

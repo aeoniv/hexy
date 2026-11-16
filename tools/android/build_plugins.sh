@@ -79,6 +79,14 @@ for model in face_landmarker.task pose_landmarker_full.task hand_landmarker.task
 		echo "build_plugins: copied ixbody's $model from $BODY_SRC"
 	fi
 done
+# (port batch 4) the detector rides in ixbody's AAR again, as in the first prototype
+# (D:/GitHub/ix64-hexy android_plugin/ixbody/src/main/assets, read only); else fetchModel fetches it.
+FINDER_SRC="${HEXY_FINDER_MODEL_SRC:-D:/GitHub/ix64-hexy/android_plugin/ixbody/src/main/assets}"
+if [ ! -s "$PLUG/ixbody/src/main/assets/efficientdet_lite0.tflite" ] && [ -s "$FINDER_SRC/efficientdet_lite0.tflite" ]; then
+	mkdir -p "$PLUG/ixbody/src/main/assets"
+	cp "$FINDER_SRC/efficientdet_lite0.tflite" "$PLUG/ixbody/src/main/assets/efficientdet_lite0.tflite"
+	echo "build_plugins: copied ixbody's efficientdet_lite0.tflite from $FINDER_SRC"
+fi
 
 # The SDK path, machine-local.
 printf 'sdk.dir=%s\n' "$(printf '%s' "$ANDROID_HOME" | sed 's/:/\\:/')" > "$PLUG/local.properties"
