@@ -33,6 +33,12 @@ const TECHS: PackedStringArray = ["senses", "brain", "q6", "voice", "mesh", "jou
 const KEYS: PackedStringArray = ["frozen", "tech", "status", "here", "reason", "split_of"]
 ## Tests that belong to this repo, not to the frozen source.
 const OWN: PackedStringArray = [
+	"res://tests/port/test_hexagram_smoke.gd",  # (port batch 5) ix64-hexy tests/hexagram_smoke.gd, not the frozen source
+	"res://tests/port/test_cast_smoke.gd",  # (port batch 5) ix64-hexy tests/cast_smoke.gd, not the frozen source
+	"res://tests/port/test_mandala_smoke.gd",  # (port batch 5) ix64-hexy tests/mandala_smoke.gd, not the frozen source
+	"res://tests/port/test_mandala_words_smoke.gd",  # (port batch 5) ix64-hexy tests/mandala_words_smoke.gd, not the frozen source
+	"res://tests/port/test_oracle_surface_smoke.gd",  # (port batch 5) ix64-hexy tests/oracle_surface_smoke.gd, not the frozen source
+	"res://tests/port/test_reflect_oracle.gd",  # (port batch 5) own test of the Reflect oracle wiring
 	"res://tests/port/test_find_pulse_smoke.gd",  # (port batch 4) ix64-hexy tests/find_pulse_smoke.gd, not the frozen source
 	"res://tests/port/test_see_screen_smoke.gd",  # (port batch 4) ix64-hexy tests/screen_smoke.gd, not the frozen source
 	"res://tests/port/test_lens_smoke.gd",  # (port batch 4) ix64-hexy tests/lens_smoke.gd, not the frozen source

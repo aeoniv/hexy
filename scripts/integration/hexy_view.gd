@@ -569,6 +569,7 @@ func _process(_delta: float) -> void:
 	_attach_net_shell()
 	_attach_live_glass()
 	_attach_teach_find()
+	_attach_reflect_oracle()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -652,6 +653,21 @@ func _attach_teach_find() -> void:
 				model.say(line, ring.clock_ms())
 		add_child(teach_find)
 	teach_find.bind(net_shell.world)
+
+
+## (port batch 5) 07 Reflect's oracle (scripts/integration/reflect_oracle.gd): the original's
+## oracle glass (now / mandala / becomes), its six-tap coin cast and its reading cards, up
+## while Reflect is the face in front.
+const REFLECT_ORACLE_PATH: String = "res://scripts/integration/reflect_oracle.gd"
+var reflect_oracle: Node = null
+func _attach_reflect_oracle() -> void:
+	if reflect_oracle != null or screen == null or (boot_stage != "" and boot_stage != "done"):
+		return
+	reflect_oracle = (load(REFLECT_ORACLE_PATH) as GDScript).new()
+	reflect_oracle.name = "ReflectOracle"
+	reflect_oracle.model_of = func() -> Object: return model
+	reflect_oracle.screen_of = func() -> Object: return screen
+	add_child(reflect_oracle)
 
 
 ## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree

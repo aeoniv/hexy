@@ -8,6 +8,10 @@ const Graph = preload("res://scripts/logic/q6/graph.gd")
 const Distances = preload("res://scripts/logic/q6/dials.gd")
 const DyadScript = preload("res://scripts/logic/q6/dyad.gd")
 const CastScript = preload("res://scripts/logic/q6/cast.gd")
+## (port batch 5) the original engine: ix64-hexy hexagram.gd (King Wen) and reading_words.gd (names).
+const HexagramScript = preload("res://scripts/logic/q6/hexagram.gd")
+const WordsScript = preload("res://scripts/logic/voice/reading_words.gd")
+const ProofFloor = preload("res://scripts/logic/floor/proof.gd")
 
 ## extras.ts SECTIONS (07).
 const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
@@ -141,6 +145,7 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 					var fed: Variant = fed_lines(m.tick)
 					print("hexy proof: pair_dial %s mine=%d theirs=%d differ=%d lines=%s fed=%s" % [d.id.substr(0, 8), d.a, d.b, d.count, lines,
 						"none" if fed == null else "%d/6" % int(fed)])
+					ProofFloor.raw(pair_proof(d))
 					m.say_reflect("%d lines differ: %s. My figure %d; theirs %d.%s" % [d.count, lines, d.a, d.b,
 						" None of my lines has been fed since launch, so my figure is the resting one." if fed == 0 else ""], now_ms)
 			if not shown:
@@ -462,3 +467,14 @@ static func line_list(lines: Array) -> String:
 	for i in lines:
 		out.append(str(int(i) + 1))
 	return ",".join(out) if not out.is_empty() else "none"
+
+
+## (port batch 5) The pair's reading from the original engine: my figure is the cast, the lines
+## that differ are its changing lines, theirs is the figure they lead to (ix64-hexy
+## hexagram.gd numbers, reading_words.gd names).
+static func pair_proof(d: Dictionary) -> String:
+	var mine: int = HexagramScript.number(int(d.a))
+	var theirs: int = HexagramScript.number(int(d.b))
+	return "oracle_pair %s mine=%d %s · %s changing=%s result=%d %s · %s" % [String(d.id).substr(0, 8),
+		mine, WordsScript.pinyin_of(mine), WordsScript.name_of(mine), line_list(d.lines),
+		theirs, WordsScript.pinyin_of(theirs), WordsScript.name_of(theirs)]
