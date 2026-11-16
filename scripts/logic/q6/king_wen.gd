@@ -16,6 +16,7 @@ extends RefCounted
 
 const Huohoutu := preload("res://scripts/logic/q6/huohoutu_data.gd")
 const WedgeTrigram := preload("res://scripts/logic/q6/wedge_trigram.gd")
+const HexagramScript := preload("res://scripts/logic/q6/hexagram.gd")
 
 const TRIGRAM_NAMES: Array[String] = [
 	"Earth Kun", "Thunder Zhen", "Water Kan", "Lake Dui",
@@ -55,8 +56,12 @@ static func entry(bits: int) -> Dictionary:
 	return Huohoutu.get_by_bits(_mirror(bits & 63))
 
 
+## (port batch 5) THE NUMBER IS THE ORIGINAL'S: ix64-hexy scripts/creature/hexagram.gd,
+## copied verbatim to hexagram.gd beside this file (the King Wen grid by trigrams). This is
+## the thin glue that keeps every caller of KingWen.number on it; the huohoutu table still
+## names the figures, and tests/port/test_hexagram_smoke.gd holds the two equal on all 64.
 static func number(bits: int) -> int:
-	return int(entry(bits).get("id", 1))
+	return HexagramScript.number(bits & 63)
 
 
 static func bits_of(num: int) -> int:
