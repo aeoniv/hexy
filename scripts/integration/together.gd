@@ -204,6 +204,10 @@ const SHOT_AIR_WAIT_MS: int = 24000
 const SHOT_VOLUME_LINE: String = "shot · turn the volume up"
 ## IxCap records 1080p30 (IxCap.kt WIDTH/HEIGHT/FPS): the sidecar's numbers.
 const CAP_FPS: int = 30
+## (gd6, build 834: recorders started 1805 / 865 ms after the shared instant) a held
+## video's recorder starts this long BEFORE the instant (the camera warm), and the clip
+## is cut on the phone to begin at the instant and end at the shared stop.
+const PREROLL_MS: int = 2000
 const CAP_W: int = 1920
 const CAP_H: int = 1080
 const FRAME_EXTS: PackedStringArray = ["jpg"]
@@ -297,6 +301,8 @@ var _shot_err_ms: int = -1
 var _shot_hold: bool = false
 var _shot_at: int = -1
 var _shot_starter: bool = false
+## The shared stop instant of the running shot (its end_at), room ms; -1 unknown.
+var _shot_stop_at: int = -1
 ## (gd6, phone test: each phone rebooked a late instant to its OWN next second, 1.5-4.4 s
 ## apart) the starter's rebook, heard: instant -> the book every phone of the shot adopts.
 var _shot_peer_book: Dictionary = {}
@@ -1199,7 +1205,12 @@ func _pending_start_tick(now: Variant) -> void:
 		Proof.raw("shot_chirp_first done=%s why=%s" % [str(ok).to_lower(), "the clock is good" if ok else (String(_air.get("why", "")) if String(_air.get("why", "")) != "" else "no answer in time")])
 		_shot_pre_done = true
 	_pending_start = {}
-	start(String(p["kind"]), p["args"])
+	var pargs: Dictionary = (p["args"] as Dictionary).duplicate(true)
+	var queued: bool = bool(pargs.get("queued_tap", false))
+	pargs.erase("queued_tap")
+	var r: Dictionary = start(String(p["kind"]), pargs)
+	if queued:
+		Proof.raw("shot_tap_fired ok=%s" % str(bool(r.get("ok", false))).to_lower())
 	_shot_pre_done = false
 
 
@@ -1239,8 +1250,17 @@ func _shot_pre_round(args: Dictionary) -> bool:
 	if gate != "":
 		Proof.raw("shot_chirp_first skip peer=%s %s why=%s" % [peer.left(8), said, String(AIR_GATES.get(gate, gate))])
 		return false
+	var running: bool = not _pending_start.is_empty() and _pending_start.has("air_until")
 	if not _air_waiting() and _meet.is_empty():
 		_meet_send(peer, "shot clock stale")
+	if running:
+		# (gd6) a tap while the round runs: queued onto it, the round not restarted
+		var qargs: Dictionary = args.duplicate(true)
+		if not bool(qargs.get("hold", false)):
+			qargs["queued_tap"] = true
+			Proof.raw("shot_tap_queued why=tapped during the chirp round")
+		_pending_start["args"] = qargs
+		return true
 	_pending_start = {"kind": ActSessionScript.KIND_SHOT, "args": args.duplicate(true), "after": 0,
 		"air_until": _local_ms + SHOT_AIR_WAIT_MS}
 	Proof.raw("shot_chirp_first peer=%s %s" % [peer.left(8), said])
@@ -1344,9 +1364,13 @@ func stop() -> Dictionary:
 	# (owner 2026-11-14) the release of a held shot: the stop goes to every phone of it at
 	# one shared instant; released before the clip has HOLD_MIN_MS, the stop waits for it
 	if not _pending_start.is_empty() and _pending_start.has("air_until") and bool((_pending_start["args"] as Dictionary).get("hold", false)):
-		# released while the clock's round still ran: the held shot is not started
-		_pending_start = {}
-		Proof.raw("shot_hold_release why=released during the chirp round")
+		# (gd6, build 834: the tap was dropped) released while the clock's round still ran: a
+		# tap, queued; the photo fires when the round ends (good or best effort)
+		var targs: Dictionary = (_pending_start["args"] as Dictionary).duplicate(true)
+		targs.erase("hold")
+		targs["queued_tap"] = true
+		_pending_start["args"] = targs
+		Proof.raw("shot_tap_queued why=released during the chirp round")
 		return {"ok": true, "reason": ""}
 	var cur_h: Dictionary = session.current(room_now())
 	if hold_act(cur_h) and room_now() != null:
@@ -2950,6 +2974,7 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		Proof.raw("shot_arm at=%d lead_ms=%d starter=%s" % [int(cur["at"]), int(cur["at"]) - int(roundf(float(now))), str(String(cur["by"]) == String(session.my_id())).to_lower()])
 	elif _shot_closed_key == key:
 		return
+	_shot_stop_at = int(cur.get("end_at", -1))
 	if _shot_instant == null:
 		return
 	var cam: Object = _camera()
@@ -2962,7 +2987,7 @@ func _shot_tick(now: Variant, cur: Dictionary, t: Dictionary) -> void:
 		# (owner 2026-11-14) a tap's photo: the shutter opens as soon as the camera is warm
 		# (frames run from before the instant, the photo is the one nearest it); a held
 		# video: at the shared instant itself
-		var book: int = shutter_instant(int(_shot_instant), float(now), 0) if _shot_hold else warm_instant(int(_shot_instant), float(now))
+		var book: int = preroll_instant(int(_shot_instant), float(now)) if _shot_hold else warm_instant(int(_shot_instant), float(now))
 		if float(now) >= float(int(_shot_instant)):
 			# (gd6) one book for the whole shot: the starter's, when heard and still ahead;
 			# else the same step rule every phone runs (shutter_instant), and the starter says it
@@ -3045,6 +3070,29 @@ static func warm_instant(instant: int, now: float) -> int:
 	if now >= float(instant):
 		return shutter_instant(instant, now)
 	return int(ceilf(now)) + 100
+
+
+## (gd6) A held video's shutter: PREROLL_MS before the instant, or as soon as the warm
+## camera can (100 ms out) when that is gone but the instant is not; an instant already
+## gone books the shared step (shutter_instant).
+static func preroll_instant(instant: int, now: float) -> int:
+	if now >= float(instant):
+		return shutter_instant(instant, now, 0)
+	return maxi(instant - PREROLL_MS, int(ceilf(now)) + 100)
+
+
+## (gd6) THE CUT of a held clip (first frame at `first_ms` on the room clock, `duration_ms`
+## long): ms into it of the shared start (the instant, or the shared rebook when later) and
+## the shared stop (`stop_at`; the clip's end when unknown). -> {start_off_ms, stop_off_ms,
+## start_ms (the shared start, room ms), covered (the clip began by it)}.
+static func trim_plan(first_ms: int, duration_ms: int, at: int, booked: int, stop_at: int) -> Dictionary:
+	var start: int = maxi(at, booked)
+	var dur: int = maxi(0, duration_ms)
+	var a: int = clampi(start - first_ms, 0, dur)
+	var b: int = dur if stop_at < 0 else clampi(stop_at - first_ms, a, dur)
+	if b <= a:
+		b = dur
+	return {"start_off_ms": a, "stop_off_ms": b, "start_ms": start, "covered": first_ms <= start}
 
 
 ## THE PHOTO: of the frames a take recorded (the first at `first_ms` on the room's
@@ -3190,6 +3238,7 @@ func _on_take(path: String, _bytes: int, duration_ms: int, t_first_ns: int) -> v
 	_take["hold"] = _shot_hold
 	_take["at"] = _shot_at
 	_take["starter"] = _shot_starter
+	_take["stop_at"] = _shot_stop_at
 	if _shot_hold:
 		Proof.raw("shot_video start=%d stop=%d ms=%d spread_ms=%d" % [int(first), int(first) + duration_ms, duration_ms, int(first) - _shot_at])
 	if String(_moment.get("key", "")) == key:
@@ -3346,12 +3395,22 @@ func _moment_add_own_take() -> void:
 	# (owner 2026-11-14) the clip travels on the CamHaul road (cam_road, pieces), not the
 	# mesh offer: copied whole into the moment's folder whatever its size, with its sidecar
 	var local_path: String = _moment_dir(at).path_join(me + "." + ext)
-	if FileAccess.file_exists(path) and not FileAccess.file_exists(local_path):
-		DirAccess.copy_absolute(path, local_path)
-	if FileAccess.file_exists(local_path) and _take.has("first_ms"):
-		var side: Dictionary = clip_sidecar(me, at, int(_take["first_ms"]), int(_take["duration_ms"]),
-			int(_take["bytes"]), float(camera.clock_offset_ms()), bool(_take.get("hold", false)), bool(_take.get("starter", false)))
-		SafeWriteScript.write_json(_moment_dir(at).path_join(me + ".json"), side)
+	# (gd6, build 834) a held clip is CUT on the phone to the shared start and stop (the
+	# recorder ran from PREROLL_MS before): the moment and the gallery get the cut copy
+	if bool(_take.get("hold", false)) and _take.has("first_ms") and not FileAccess.file_exists(local_path) and not _take.has("trim"):
+		var plan: Dictionary = trim_plan(int(_take["first_ms"]), int(_take["duration_ms"]), at, int(_take.get("book", -1)), int(_take.get("stop_at", -1)))
+		_take["trim"] = plan
+		if not camera.trimmed.is_connected(_on_trimmed):
+			camera.trimmed.connect(_on_trimmed)
+		_take["cutting"] = bool(camera.trim_take(String(_take["sid"]), ProjectSettings.globalize_path(path),
+			int(plan["start_off_ms"]), int(plan["stop_off_ms"]), ProjectSettings.globalize_path(local_path)))
+		if not bool(_take["cutting"]):
+			Proof.raw("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=unknown why=no cut on this phone, the sidecar holds the trim" % [int(plan["start_off_ms"]), int(plan["stop_off_ms"])])
+	if not bool(_take.get("cutting", false)):
+		if FileAccess.file_exists(path) and not FileAccess.file_exists(local_path):
+			DirAccess.copy_absolute(path, local_path)
+		if FileAccess.file_exists(local_path) and _take.has("first_ms"):
+			_write_own_sidecar(me, at, int(_take["first_ms"]), int(_take["duration_ms"]), int(_take["bytes"]), _take.get("trim", {}))
 	if not (_moment["frame"] as Dictionary).is_empty() or bool(_moment.get("frame_pending", false)):
 		return
 	var frame_path: String = _moment_dir(at).path_join(me + ".jpg")
@@ -3371,6 +3430,45 @@ func _moment_add_own_take() -> void:
 		_say(key + ":frame-missing", "shot · camera frame unavailable")
 		_shot_release_after_take()
 		return
+
+
+## The own clip's sidecar; `trim` (trim_plan) adds trim_start_ms / trim_stop_ms: the
+## shared start and stop as ms into this clip (the residual, for a clip already cut).
+func _write_own_sidecar(me: String, at: int, first_ms: int, duration_ms: int, bytes: int, trim: Dictionary) -> void:
+	var side: Dictionary = clip_sidecar(me, at, first_ms, duration_ms, bytes, float(camera.clock_offset_ms()),
+		bool(_take.get("hold", false)), bool(_take.get("starter", false)))
+	if not trim.is_empty():
+		side["trim_start_ms"] = int(trim["start_off_ms"])
+		side["trim_stop_ms"] = int(trim["stop_off_ms"])
+		side["shared_start_ms"] = int(trim["start_ms"])
+	SafeWriteScript.write_json(_moment_dir(at).path_join(me + ".json"), side)
+
+
+## The cut copy came back (IxCap.trim_take): its sidecar written from the kept first
+## sample, the cut's error against the shared start logged; a failed cut keeps the whole
+## clip with the trim in its sidecar.
+func _on_trimmed(sid: String, out: String, cut_start_ms: int, cut_stop_ms: int, ok: bool) -> void:
+	if sid != String(_take.get("sid", "")) or not _take.has("trim") or not bool(_take.get("cutting", false)):
+		return
+	_take["cutting"] = false
+	var plan: Dictionary = _take["trim"]
+	var at: int = int(_take.get("at", -1))
+	var me: String = String(session.my_id())
+	var first: int = int(_take["first_ms"])
+	if ok and cut_start_ms >= 0:
+		var err: int = absi(cut_start_ms - int(plan["start_off_ms"]))
+		Proof.raw("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=%d cut_start_ms=%d cut_stop_ms=%d" % [int(plan["start_off_ms"]), int(plan["stop_off_ms"]), err, cut_start_ms, cut_stop_ms])
+		var dur: int = maxi(0, cut_stop_ms - cut_start_ms)
+		# the cut copy's own first frame; its residual to the shared start stays in the sidecar
+		var rest: Dictionary = {"start_off_ms": maxi(0, int(plan["start_off_ms"]) - cut_start_ms),
+			"stop_off_ms": clampi(int(plan["stop_off_ms"]) - cut_start_ms, 0, dur), "start_ms": int(plan["start_ms"])}
+		_write_own_sidecar(me, at, first + cut_start_ms, dur, FileAccess.get_size(out) if FileAccess.file_exists(out) else 0, rest)
+		return
+	Proof.raw("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=unknown why=the cut failed, the whole clip kept" % [int(plan["start_off_ms"]), int(plan["stop_off_ms"])])
+	var local_path: String = _moment_dir(at).path_join(me + "." + String(_take["path"]).get_extension().to_lower())
+	if FileAccess.file_exists(String(_take["path"])) and not FileAccess.file_exists(local_path):
+		DirAccess.copy_absolute(String(_take["path"]), local_path)
+	_write_own_sidecar(me, at, first, int(_take["duration_ms"]), int(_take["bytes"]), plan)
 
 
 ## Once per tick while a moment gathers: the pool's re-asks, the own clip offered

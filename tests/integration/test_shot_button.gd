@@ -37,6 +37,7 @@ func _initialize() -> void:
 	_pair("tap")
 	_pair("hold")
 	_clock_first()
+	_trim_and_queue()
 	quit(1 if failed else 0)
 
 
@@ -200,12 +201,13 @@ func _pair(mode: String) -> void:
 			check(FileAccess.file_exists(mdir.path_join(String(phone.mesh.id) + ".json")), "tap: the clip's sidecar is beside it")
 			phone.hold.close()
 		return
-	# hold: nothing rolls before the instant; both roll at it
+	# hold: the recorder pre-rolls PREROLL_MS before the instant (camera warm), the clip is cut to it
 	_pump(phones, air, 100200)
-	check(not a.cap.rolling and not b.cap.rolling, "hold: the record waits for the shared instant")
+	check(not a.cap.rolling and not b.cap.rolling, "hold: nothing records before the pre-roll")
+	_pump(phones, air, at - Together.PREROLL_MS)
 	_pump(phones, air, at)
-	check(a.cap.rolling and b.cap.rolling, "hold: both phones record from the shared instant")
-	check(absi(int(a.cap.first_ns / 1000000) - at) <= 0 and absi(int(b.cap.first_ns / 1000000) - at) <= 0, "hold: both first frames at the instant")
+	check(a.cap.rolling and b.cap.rolling, "hold: both phones record through the shared instant")
+	check(int(a.cap.first_ns / 1000000) == at - Together.PREROLL_MS and int(b.cap.first_ns / 1000000) == at - Together.PREROLL_MS, "hold: both recorders start %d ms before the instant" % Together.PREROLL_MS)
 	_pump(phones, air, at + 2000)
 	var sent_before: int = air.sent.size()
 	a.model.face_tap({"do": "shot_hold", "phase": "end"}, at + 2000)
@@ -232,6 +234,8 @@ func _pair(mode: String) -> void:
 			var d: Dictionary = side
 			check(int(d.v) == 3 and int(d.fps) == 30 and String(d.resolution) == "1920x1080" and String(d.device_id) == me and String(d.phone) == me, "hold: v3, 30 fps, 1080p, this phone's id")
 			check(int(d.t_start_shared_ts) == at * 1000000 and int(d.first_frame_shared_ts) == int(d.start_ms) * 1000000 and int(d.stop_ms) == int(d.start_ms) + int(d.duration_ms), "hold: start_ms on the room clock, the anchor the shared instant (ns)")
+			check(int(d.start_ms) == at and int(d.get("trim_start_ms", -1)) == 0 and d.has("trim_stop_ms"), "hold: the kept clip is the cut copy, beginning at the shared instant (start_ms=%d)" % int(d.start_ms))
+			check(phone.cap.trims.size() == 1 and int(phone.cap.trims[0].start) == Together.PREROLL_MS, "hold: the phone cut %d ms of pre-roll off" % (int(phone.cap.trims[0].start) if phone.cap.trims.size() == 1 else -1))
 			takes.append(String(d.take_id))
 		phone.hold.close()
 	check(takes.size() == 2 and takes[0] == takes[1] and takes[0] == "take_%d" % at, "hold: both phones name one take, so the tools align the clips")
@@ -319,6 +323,52 @@ func _two(tag: String) -> Array:
 	phones[0].mesh.peers[phones[1].mesh.id] = true
 	phones[1].mesh.peers[phones[0].mesh.id] = true
 	return [air, phones]
+
+
+func _trim_and_queue() -> void:
+	# pre-roll: 2 s before the instant, or as soon as the warm camera can
+	check(Together.preroll_instant(104000, 100000.0) == 102000, "hold: the recorder is booked 2 s before the instant")
+	check(Together.preroll_instant(104000, 103000.0) == 103100, "hold: a late bind still books before the instant")
+	check(Together.preroll_instant(104000, 104200.0) == 105000, "hold: an instant gone books the shared step")
+	# the cut: the A22 started 1805 ms early of a 2 s pre-roll -> its cut begins 1805 ms in
+	var p: Dictionary = Together.trim_plan(102195, 9000, 104000, 102000, 108000)
+	check(int(p.start_off_ms) == 1805 and int(p.stop_off_ms) == 5805 and bool(p.covered), "trim: start %d / stop %d ms into the clip" % [int(p.start_off_ms), int(p.stop_off_ms)])
+	var late: Dictionary = Together.trim_plan(104865, 3000, 104000, 102000, -1)
+	check(int(late.start_off_ms) == 0 and int(late.stop_off_ms) == 3000 and not bool(late.covered), "trim: a clip that began after the instant is kept whole, not covered")
+	var kt: String = FileAccess.get_file_as_string("res://android_plugin/ixcap/src/main/kotlin/com/ix64/hexy/cap/IxCap.kt")
+	check(kt == "" or (kt.contains("fun trim_take(") and kt.contains("MediaMuxer") and kt.contains("\"cap_trimmed\"")), "IxCap cuts a take on the phone (trim_take, cap_trimmed)")
+	check(IxCap.METHODS.has("trim_take") and IxCap.SIGNALS.has("cap_trimmed"), "the adapter knows trim_take / cap_trimmed")
+	# a tap released during the chirp round: queued, fired when the round ends
+	var r: Array = _two("queue")
+	var a: Dictionary = r[1][0]
+	var b: Dictionary = r[1][1]
+	a.hold.start("shot", {"peer": b.mesh.id, "hold": true})
+	check(a.hold._pending_start.has("air_until"), "queue: the press waits for the chirp round")
+	a.hold.stop()
+	check(not a.hold._pending_start.is_empty() and bool(a.hold._pending_start.args.get("queued_tap", false)) and not bool(a.hold._pending_start.args.get("hold", false)), "queue: a release during the round is a queued tap, not dropped")
+	a.mesh.now = 100100
+	a.hold.tick(100100)
+	a.hold._air_fail("no answer")
+	a.mesh.now = 100200
+	a.hold.tick(100200)
+	var cur: Dictionary = a.hold.session.current(100200)
+	check(String(cur.get("kind", "")) == "shot" and not Together.hold_act(cur), "queue: the photo fires when the round ends")
+	a.hold.close()
+	# a hold that starts during a round stays a hold
+	r = _two("queue_hold")
+	a = r[1][0]
+	b = r[1][1]
+	a.hold.start("shot", {"peer": b.mesh.id})
+	a.hold.start("shot", {"peer": b.mesh.id, "hold": true})
+	a.mesh.now = 100100
+	a.hold.tick(100100)
+	a.hold._air_fail("no answer")
+	a.mesh.now = 100200
+	a.hold.tick(100200)
+	check(Together.hold_act(a.hold.session.current(100200)), "queue: a hold pressed during the round stays a hold")
+	a.hold.close()
+	var tsrc: String = FileAccess.get_file_as_string("res://scripts/integration/together.gd")
+	check(tsrc.contains("shot_tap_queued") and tsrc.contains("shot_tap_fired") and tsrc.contains("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=%d"), "the logs: shot_tap_queued, shot_tap_fired, shot_trim")
 
 
 func _fresh(phones: Array) -> void:

@@ -18,6 +18,7 @@ class FakeCap extends RefCounted:
 	signal cap_exported(take: String, where: String)
 	signal cap_frame_exported(sid: String, path: String, presentation_ms: int, ok: bool)
 	signal cap_fault(why: String)
+	signal cap_trimmed(sid: String, path: String, cut_start_ms: int, cut_stop_ms: int, ok: bool)
 
 	var version := "ixcap/7"
 	var calls: Array = []
@@ -55,6 +56,9 @@ class FakeCap extends RefCounted:
 		return "/takes"
 	func export_take(_t: String, _p: String) -> void:
 		calls.append("export_take")
+	func trim_take(_t: String, _s: String, _a: int, _b: int, _o: String) -> bool:
+		calls.append("trim_take")
+		return true
 	func export_frame(_t: String, _at: int, _p: String) -> bool:
 		calls.append("export_frame")
 		return true
@@ -235,6 +239,7 @@ func _test_allow_list() -> void:
 	_adapter.take_dir()
 	_adapter.export_take("take_1", "/out")
 	_adapter.export_take("", "/out")
+	_check(_adapter.trim_take("take_1", "/in.mp4", 2000, 5000, "/out.mp4") and not _adapter.trim_take("take_1", "/in.mp4", 5000, 2000, "/out.mp4"), "trim_take reaches the plugin; an empty span never does")
 	_adapter.disarm()
 	var before := _fake.calls.size()
 	_adapter._call("prepare_video", [], null)
@@ -255,7 +260,7 @@ func _test_port_contract() -> void:
 	var declared: Array = AdapterScript.METHODS.keys()
 	real.sort()
 	declared.sort()
-	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 16, "native ixcap/7 surface found")
+	_check(info["version"] == AdapterScript.REQUIRES and real.size() == 17, "native ixcap/7 surface found (trim_take included)")
 	_check(info["version"] == load("res://scripts/logic/journal/song_store.gd").REQUIRES and real.has("pick_audio"),
 		"song store requires the native version that exposes the picker")
 	real.erase("pick_audio")
