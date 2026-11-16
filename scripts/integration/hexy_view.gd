@@ -570,6 +570,7 @@ func _process(_delta: float) -> void:
 	_attach_live_glass()
 	_attach_teach_find()
 	_attach_reflect_oracle()
+	_attach_learn_inside()
 	if driver.replaying():
 		replay_frame()
 	elif ring != null and ring.senses != null:
@@ -668,6 +669,23 @@ func _attach_reflect_oracle() -> void:
 	reflect_oracle.model_of = func() -> Object: return model
 	reflect_oracle.screen_of = func() -> Object: return screen
 	add_child(reflect_oracle)
+
+
+## (port batch 6) 04 Learn's inside (scripts/integration/learn_inside.gd): the original's inside
+## dashboard (what Hexy knows: needs, senses, consents, this phone, add-ons), opened when Learn
+## comes to the front, fed from the port's own state.
+const LEARN_INSIDE_PATH: String = "res://scripts/integration/learn_inside.gd"
+var learn_inside: Node = null
+func _attach_learn_inside() -> void:
+	if learn_inside != null or screen == null or (boot_stage != "" and boot_stage != "done"):
+		return
+	learn_inside = (load(LEARN_INSIDE_PATH) as GDScript).new()
+	learn_inside.name = "LearnInside"
+	learn_inside.model_of = func() -> Object: return model
+	learn_inside.ring_of = func() -> Object: return ring
+	learn_inside.shell_of = func() -> Object: return net_shell
+	learn_inside.oracle_of = func() -> Object: return reflect_oracle
+	add_child(learn_inside)
 
 
 ## (port batch 2) The original's net lanes (scripts/integration/net_shell.gd) live in the tree
