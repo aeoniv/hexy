@@ -58,9 +58,12 @@ configurations.all { exclude(group = "com.google.protobuf", module = "protobuf-j
  * DROPPED 2026-11-03 (build 756): `holistic_landmarker.task` — 0.10.26's
  * Holistic options call a protobuf method javalite does not have.
  *
- * DROPPED 2026-09-23: `efficientdet_lite0.tflite` (now fetched at runtime by
- * GDScript into external files), `gesture_recognizer.task` and
+ * DROPPED 2026-09-23: `gesture_recognizer.task` and
  * `pose_landmarker_heavy.task` — a frozen verdict is never a vote.
+ * (port batch 4) `efficientdet_lite0.tflite` rides in the AAR again, the
+ * original's way (ix64-hexy android_plugin/ixbody/build.gradle.kts): FIND works
+ * offline from the first launch; a downloaded detector under external files
+ * still wins (IxFinder.modelBuffer).
  */
 val models = mapOf(
 	"face_landmarker.task" to
@@ -68,7 +71,9 @@ val models = mapOf(
 	"pose_landmarker_full.task" to
 		"https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_full/float16/latest/pose_landmarker_full.task",
 	"hand_landmarker.task" to
-		"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task")
+		"https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/latest/hand_landmarker.task",
+	"efficientdet_lite0.tflite" to
+		"https://storage.googleapis.com/mediapipe-models/object_detector/efficientdet_lite0/int8/1/efficientdet_lite0.tflite")
 
 val fetchModel by tasks.registering {
 	val assets = file("src/main/assets")

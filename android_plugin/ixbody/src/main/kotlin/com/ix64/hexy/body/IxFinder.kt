@@ -92,6 +92,14 @@ internal class IxFinder(
 		val MODELS = listOf("efficientdet_lite2.tflite", "efficientdet_lite0.tflite")
 
 		/**
+		 * (port batch 4) The original's road (ix64-hexy IxFinder.kt): "Bundled
+		 * in the AAR's assets by the `fetchModel` Gradle task." Used when no
+		 * file of [MODELS] was downloaded, so a find works offline from the
+		 * first launch.
+		 */
+		const val MODEL = "efficientdet_lite0.tflite"
+
+		/**
 		 * The score floor the GRAPH is given. Deliberately lower than the seam's
 		 * own [MIN_SCORE equivalent] in `finder.gd`: this one only decides what
 		 * is worth sending across the boundary at all, and the tracker above
@@ -371,7 +379,7 @@ internal class IxFinder(
 	fun start(label: String, shot: Boolean = false): Boolean {
 		val act = godot.getActivity() ?: return false
 		if (label.isBlank() && !shot) return false
-		if (modelFile(act)?.isFile != true) {
+		if (modelFile(act)?.isFile != true && !bundled(act)) {
 			Log.w(TAG, "model missing: ${modelFile(act)}")
 			onFault("model_missing")
 			return false
@@ -589,6 +597,14 @@ internal class IxFinder(
 		return MODELS.map { File(dir, it) }.firstOrNull { it.isFile }
 	}
 
+	/** (port batch 4) Whether the original's bundled [MODEL] is in the APK's assets. */
+	private fun bundled(ctx: Context): Boolean =
+		try { ctx.assets.open(MODEL).use { true } } catch (_: java.io.IOException) { false }
+
+	/** A downloaded file of [MODELS] first; else the original's bundled [MODEL]. */
+	private fun modelBuffer(ctx: Context): java.nio.ByteBuffer =
+		if (modelFile(ctx) != null) mapModel(ctx) else ModelAsset.buffer(ctx, MODEL)
+
 	/** Direct, memory-mapped buffer of [modelFile]; throws if absent. */
 	private fun mapModel(ctx: Context): MappedByteBuffer {
 		val f = modelFile(ctx) ?: throw java.io.FileNotFoundException(MODELS.joinToString())
@@ -606,7 +622,7 @@ internal class IxFinder(
 			val built = ObjectDetector.createFromOptions(ctx,
 				ObjectDetector.ObjectDetectorOptions.builder()
 					.setBaseOptions(BaseOptions.builder()
-						.setModelAssetBuffer(mapModel(ctx))
+						.setModelAssetBuffer(modelBuffer(ctx))
 						.build())
 					.setRunningMode(RunningMode.LIVE_STREAM)
 					.setScoreThreshold(MIN_SCORE)
