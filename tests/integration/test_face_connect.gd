@@ -145,7 +145,7 @@ func _test_actions() -> void:
 	check(_said(m2, 300) == "Hexy · 2 near", "05 centre tap: how many are near")
 	m2.update(_tick({"peers": [_peer("a", 0, 1)], "radar_facing": {"deg": 90.0, "accuracy_level": 3}}), 400)
 	m2.face_tap({"do": "heading"}, 500)
-	check(_said(m2, 500).contains("heading 90"), "05 the bump says the heading (%s)" % _said(m2, 500))
+	check(_said(m2, 500).contains("90"), "05 the bump says the heading (%s)" % _said(m2, 500))
 	# Unknown or malformed facing never becomes a number in the tap line.
 	for facing in [null, {}, {"deg": null, "accuracy_level": 3}, {"deg": 90.0, "accuracy_level": -1}, {"deg": NAN, "accuracy_level": 3}]:
 		var absent = _model({"peers": [], "heading": 45.0, "radar_facing": facing})

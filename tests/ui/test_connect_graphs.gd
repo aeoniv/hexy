@@ -1,14 +1,13 @@
 extends SceneTree
 ## OWN TEST (gd6 connect, owner 2026-11-17: Connect = GRAPHS). Headless:
-##   triangle  you / friend / hour as Hamming distances on Q6 from synthetic figures; a missing
-##             figure leaves its node hollow and its edges null (dashed), no number invented
+##   compat    (owner 2026-11-17: the triangle is rejected) seven rows from the match, no triangle
 ##   goal      set only when a source exists: GPS (both fixes far enough apart), else the ear
 ##             array; none with neither, and none from a peer's compass
 ##   ear       a bearing from synthetic chirp arrival times (three ears place the source; two
 ##             ears only at endfire; one ear refuses)
 ##   dials     no dials drawn on Connect (face view and the face's items); the band holds none
 ##   chips     Connect offers only the chips of a link (no learn, cast, settings)
-##   proof     the connect_ proof lines carry heading, bump, goal, peers and the triangle
+##   proof     the connect_ proof lines carry heading, bump, goal, peers and the compatibility rows
 
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Goal = preload("res://scripts/logic/mesh/goal_bearing.gd")
@@ -29,35 +28,10 @@ func check(ok: bool, label: String) -> void:
 
 
 func _initialize() -> void:
-	_triangle()
 	_ear()
 	_goal()
 	_view_and_face()
 	quit(1 if failed else 0)
-
-
-func _triangle() -> void:
-	# you 0b000111, friend 0b000000, hour 0b111111: 3, 6 and 3 lines apart
-	var t: Dictionary = Connect.triangle_of(7, 0, 63)
-	check(t.you_friend == 3 and t.you_hour == 3 and t.friend_hour == 6, "triangle from synthetic figures: 3 / 3 / 6 lines apart")
-	var same: Dictionary = Connect.triangle_of(21, 21, 42)
-	check(same.you_friend == 0 and same.you_hour == 6 and same.friend_hour == 6, "one figure is 0 apart; its complement 6")
-	var miss: Dictionary = Connect.triangle_of(7, null, 63)
-	check(miss.friend == null and miss.you_friend == null and miss.friend_hour == null and miss.you_hour == 3,
-		"no friend figure: its node hollow (null), its edges null, the you-hour edge still read")
-	var agreed: Dictionary = Connect.triangle_of(7, null, null, 2)
-	check(agreed.you_friend == 2 and agreed.hour == null and agreed.you_hour == null,
-		"the match's agreed distance is the you-friend edge without the friend's figure; no hour, no hour edges")
-	var bad: Dictionary = Connect.triangle_of(64, -1, "x", 9)
-	check(bad.you == null and bad.friend == null and bad.hour == null and bad.you_friend == null, "out-of-range values are no figures and no number")
-	# the triangle inequality holds on Q6 for every edge drawn
-	var ok: bool = true
-	for a in [0, 7, 21, 42, 63]:
-		for b in [1, 5, 33]:
-			for c in [0, 12, 63]:
-				var tt: Dictionary = Connect.triangle_of(a, b, c)
-				ok = ok and int(tt.you_friend) <= int(tt.you_hour) + int(tt.friend_hour)
-	check(ok, "the three edges are a metric triangle (Hamming geodesics on Q6)")
 
 
 func _arrivals(ears: Dictionary, src: Vector2) -> Dictionary:
@@ -146,27 +120,28 @@ func _view_and_face() -> void:
 	check(not v.has("dials") and v.get("sweep") == null and not v.has("needle"), "Connect's view holds no dials and no sweep")
 	check(v.bump_cell == 2 and absf(float(v.bump[2]) - 1.0) < 1e-6, "the rim's bump is the brain's compass cells: brightest cell 2")
 	check(v.goal.deg == 180.0 and v.goal.src == "gps", "the goal is the ring's measured one")
-	check(v.triangle.you_friend == 2 and v.triangle.you_hour == 3 and v.triangle.friend_hour == null and v.triangle.friend == null,
-		"triangle: you-friend from the match (2), you-hour 3, friend-hour unknown")
+	check(not v.has("triangle") and v.compat.friend == "bbbbbbbbbb" and (v.compat.rows as Array).size() == 7
+		and (v.compat.rows as Array).all(func(r): return r.tone == ""),
+		"no triangle; a match result without rows (an older phone) leaves the seven rows hollow")
 	# 7 ^ 6 = 1: the lowest changing line is line 0, teach_movement (a reading: no one-tap start)
 	check(v.together_rule.line == 0 and v.together_rule.activity == "teach_movement" and v.together_rule.start == "",
 		"do together: the lowest changing line of a XOR b (line 1, a reading)")
 	var lines: PackedStringArray = Connect.proof_lines(v)
 	check(lines.size() == 3 and lines[0] == "connect_radar heading=90 bump=2 goal=180 goal_src=gps steer=-0.70"
-		and lines[1] == "connect_peers peers=bbbbbbbb:3.0:?" and lines[2] == "connect_triangle you-friend=2 you-hour=3 friend-hour=? together=teach_movement",
+		and lines[1] == "connect_peers peers=bbbbbbbb:3.0:?" and lines[2] == "connect_compat rows=sun_birth:?,earth_birth:?,moon_birth:?,sun_design:?,earth_design:?,moon_design:?,profile:? friend=bbbbbbbb together=teach_movement",
 		"proof lines: %s" % " | ".join(lines))
 	var face = FaceScript.new()
 	face.size = Vector2(400, 400)
 	face.show_view(v, 1.0)
 	var texts: Array = face.items.filter(func(it): return String(it.type) == "text").map(func(it): return String(it.text))
 	check(texts.all(func(t): return t.is_valid_int() or t.ends_with(" m")), "only numbers on Connect: %s" % str(texts))
-	check(face.items.filter(func(it): return String(it.type) == "line" and absf(float(it.get("dash", 0.0))) > 0.0).size() == 1,
-		"one dashed edge (friend-hour): the friend's figure is not shared, the match's number is")
+	check(face.items.filter(func(it): return String(it.type) == "line" and absf(float(it.get("dash", 0.0))) > 0.0).is_empty(),
+		"no triangle edge on the radar: it is alone in its circle")
 	var gold: Array = face.items.filter(func(it): return String(it.type) == "poly" and it.fill == Kit.GOLD)
 	var c: Vector2 = face.size / 2.0
 	check(gold.size() == 1 and (gold[0].pts as PackedVector2Array)[0].x > c.x + 100.0,
 		"the goal on the rim: south (180) with my compass east (90) sits on the screen's right")
-	check(face.hits.all(func(h): return String(h.action.get("do", "")) != "together_rule"), "a reading-only activity is no handle")
+	check(face.hits.all(func(h): return String(h.action.get("do", "")) != "together_rule"), "do together is not on the radar (it is under it)")
 	face.free()
 	# the short rhythm starts by its one tap
 	var m2 = _model({"mesh": {"state": "on"}, "peers": [friend.merged({"hexagram": 3}, true)], "nodes": [{"id": "aaaaaaaaaa", "me": true}], "X": 7})
@@ -175,7 +150,7 @@ func _view_and_face() -> void:
 	var f2 = FaceScript.new()
 	f2.size = Vector2(400, 400)
 	f2.show_view(v2, 1.0)
-	check(f2.hits.any(func(h): return String(h.action.get("do", "")) == "together_rule"), "the startable activity is one handle")
+	check(f2.hits.all(func(h): return String(h.action.get("do", "")) != "together_rule"), "the startable activity is not on the radar either")
 	check(v2.goal.deg == null and v2.goal.src == "none", "no goal in the tick: none, nothing pretends")
 	check(f2.items.filter(func(it): return String(it.type) == "poly" and it.fill == Kit.GOLD).is_empty(), "no goal: no arrow")
 	f2.free()

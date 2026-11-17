@@ -282,14 +282,14 @@ func _test_local_offset_and_refusals() -> void:
 func _test_absent_said() -> void:
 	var fig: Dictionary = BF.of_utc(584040600)
 	var absent: Dictionary = fig.get("absent", {})
-	check(",".join(PackedStringArray(absent.get("bodies", []))) == "Moon,Mercury,Venus,Mars,Jupiter,Saturn,Uranus,Neptune,Pluto,North Node,South Node"
+	check(",".join(PackedStringArray(absent.get("bodies", []))) == "Mercury,Venus,Mars,Jupiter,Saturn,Uranus,Neptune,Pluto,North Node,South Node"
 			and String(absent.get("bodies_reason", "")).find("D73") != -1,
 		"the eleven other bodies of ix64-core's chart are named absent, with the reason")
 	var sun: Dictionary = fig["personality"]["sun"]
 	check(not sun.has("color") and not sun.has("tone") and not sun.has("base")
 			and String(absent.get("color_tone_base", "")).find("0.0052") != -1,
 		"colour, tone and base are not given, and the result says why")
-	check(not fig["personality"].has("moon") and not fig["design"].has("moon"), "no Moon is filled in")
+	check(fig["personality"]["moon"] is Dictionary and fig["design"]["moon"] is Dictionary, "the Moon is filled in at birth and design (q6/moon.gd, gd6)")
 
 
 ## Same instant, same figure: two instances, many calls.

@@ -83,7 +83,44 @@ const SUPPLIED: Dictionary = {
 	"Earth_Birth": ["personality", "earth"],
 	"Sun_Design": ["design", "sun"],
 	"Earth_Design": ["design", "earth"],
+	# (gd6 connect, owner 2026-11-17: compatibility "requires sun and moon") q6/moon.gd
+	"Moon_Birth": ["personality", "moon"],
+	"Moon_Design": ["design", "moon"],
 }
+
+## (gd6 connect) The six rows Connect draws, in order, then the profile: Sun, Earth, Moon at birth,
+## then at the design moment. Each row's relation is one of LINES_COMPATIBILITY's names (or the
+## profile's), "" when a figure lacks that body.
+const ROWS: Array = ["Sun_Birth", "Earth_Birth", "Moon_Birth", "Sun_Design", "Earth_Design", "Moon_Design"]
+const ROW_ASPECT: Dictionary = {
+	"Sun_Birth": "Personality Life's Work", "Earth_Birth": "Personality Evolution", "Moon_Birth": "Personality Drive",
+	"Sun_Design": "Design Radiance", "Earth_Design": "Design Purpose", "Moon_Design": "Design Attraction",
+}
+## The tone a relation is drawn in (Claude's reading of the table, gd6): the same line or three
+## apart (the trigrams' corresponding lines, Romantic) agree; one or two apart move together;
+## four or five apart (Orbital, Karmic) pull. Profiles: harmony and resonance agree, dissonance pulls.
+const TONE: Dictionary = {
+	"Companionship": "harmonic", "Romantic": "harmonic", "Passionate": "neutral", "Adventurous": "neutral",
+	"Orbital": "challenging", "Karmic": "challenging", "neutral": "neutral",
+	"harmony": "harmonic", "resonance": "harmonic", "dissonance": "challenging",
+}
+
+
+## The tone of a relation name: "harmonic" / "neutral" / "challenging", "" when unknown.
+static func tone(relation: String) -> String:
+	return String(TONE.get(relation, ""))
+
+
+## The seven relations of a compare() answer: the six rows' line relations, then the profile's;
+## "" for a row whose body a figure lacks.
+static func rows_of(answer: Dictionary) -> Array:
+	var out: Array = []
+	var lines: Dictionary = answer.get("lines_compatibility", {})
+	for key: String in ROWS:
+		var row: Variant = lines.get(ROW_ASPECT[key])
+		out.append(String((row as Dictionary).get("compatibility", "")) if row is Dictionary else "")
+	out.append(String(answer.get("profile_compatibility", "")) if tone(String(answer.get("profile_compatibility", ""))) != "" else "")
+	return out
 
 const ABSENT_BODY_REASON: String = "needs %s, which the phone does not compute: ix64-core reads it from an ephemeris (swisseph); it joins along the way (D73)"
 const ABSENT_CHANNELS: String = "needs the gates of all 13 bodies on both sides (humandesign_app.py calculate_channel_compatibility, lines 3214-3252); a birth figure holds the Sun and the Earth only"
@@ -160,8 +197,13 @@ static func compare(figure1: Dictionary, figure2: Dictionary) -> Dictionary:
 			lines[aspect] = {"absent": ABSENT_BODY_REASON % body_of(key)}
 			continue
 		var where: Array = SUPPLIED[key]
-		var a1: Dictionary = figure1[where[0]][where[1]]
-		var a2: Dictionary = figure2[where[0]][where[1]]
+		var b1: Variant = (figure1[where[0]] as Dictionary).get(where[1])
+		var b2: Variant = (figure2[where[0]] as Dictionary).get(where[1])
+		if not (b1 is Dictionary and b2 is Dictionary):
+			lines[aspect] = {"absent": "a figure holds no %s" % body_of(key)}
+			continue
+		var a1: Dictionary = b1
+		var a2: Dictionary = b2
 		lines[aspect] = {
 			"compatibility": line_relation(int(a1["line"]), int(a2["line"])),
 			"profile1_hexagram": int(a1["king_wen"]),
@@ -181,4 +223,5 @@ static func compare(figure1: Dictionary, figure2: Dictionary) -> Dictionary:
 		out[block[0]] = {"absent": block[1]}
 	out["sun_figure_distance"] = Q6Graph.distance(int(sun1["bits"]), int(sun2["bits"]))
 	out["sun_line_distance"] = absi(int(sun1["line"]) - int(sun2["line"]))
+	out["rows"] = rows_of(out)
 	return out
