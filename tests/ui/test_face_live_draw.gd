@@ -109,7 +109,7 @@ func _run(d: float, u: float) -> void:
 	# (cl1) the brain is the original 3D tensegrity over the disc: the face draws no strut,
 	# shell, ring or needle (no line at all), only the five growth stations.
 	check(f.items.filter(func(it): return it.type in ["line", "poly", "polyline"]).is_empty(), "(cl1) no 2D brain: no strut, shell edge or needle drawn %.0f" % d)
-	check(f.items.filter(func(it): return it.type == "circle" and not it.has("body")).size() == 5 and f.items.filter(func(it): return it.type == "circle" and it.filled).is_empty(), "(cl1) fresh: the five growth stations, none reached %.0f" % d)
+	check(f.items.is_empty(), "(gd6 live cleanup) the skeleton owns Live: no growth station, dial or ring drawn %.0f" % d)
 	# (lb1) Live = BODY: one dashed ring at 8 o'clock, the body sense's handle, while it is off; no near Hexy's ring.
 	var rings: Array = f.items.filter(func(it): return it.has("body"))
 	check(rings.is_empty() and f.hits.filter(func(h): return h.action.do == "body_sense").is_empty(), "(gd6) no small own body ring and no handle %.0f" % d)
@@ -128,15 +128,15 @@ func _run(d: float, u: float) -> void:
 	var own: Array = f.items.filter(func(it): return it.get("body") == "own")
 	var peer_ring: Array = f.items.filter(func(it): return it.get("body") == "peer")
 	var words: Array = f.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
-	check(own.is_empty() and peer_ring.size() == 1, "(gd6) reading: no own ring, the near Hexy's ring stays %.0f" % d)
-	check(f.items.filter(func(it): return it.type == "line").size() == 5, "(gd6) only the heard posture's five lines %.0f" % d)
-	check(not words.has("upright") and words.has("tilted") and words.has("neutral"), "(gd6) no own words, the peer's stay %s" % str(words))
-	check(f.get("_drawn_body") == "" and String(f.get("_drawn_peer")) == "peer abcdef01 posture=tilted mood=neutral", "(gd6) only the peer logged as drawn %.0f" % d)
+	check(own.is_empty() and peer_ring.is_empty(), "(gd6 live cleanup) reading: no own ring and no near Hexy's ring over the skeleton %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "line").is_empty(), "(gd6 live cleanup) no posture lines %.0f" % d)
+	check(words.is_empty(), "(gd6 live cleanup) no words on Live %s" % str(words))
+	check(f.get("_drawn_body") == "" and String(f.get("_drawn_peer")) == "", "(gd6 live cleanup) no body logged as drawn %.0f" % d)
 	f.free()
 
 	m = _model({"X": 63, "k": 3, "growth": {"phase": 3}})
 	f = _face(m, d, u)
-	check(f.items.filter(func(it): return it.type == "circle" and it.filled).size() == 3, "(cl1) phase 3: three growth stations reached (the struts are the stage's, tests/creature/test_stage.gd) %.0f" % d)
+	check(f.items.filter(func(it): return it.type == "circle").is_empty(), "(gd6 live cleanup) phase 3: no growth station over the skeleton (the struts are the stage's) %.0f" % d)
 	check(f.items.filter(func(it): return it.type == "poly").is_empty(), "past the egg (phase 3): no shell %.0f" % d)
 	f.free()
 

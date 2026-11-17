@@ -200,10 +200,10 @@ func _run() -> void:
 		screen.call("animate", t)
 		screen.call("refresh", t)
 		var face: Control = screen.cube.face
-		# (gd6, owner) no own ring on Live: only B's heard body is drawn on the face
-		check(String(face.get("_drawn_body")) == ""
-			and String(face.get("_drawn_peer")) == "peer %s posture=slumped mood=neutral" % b_id.left(8),
-			"%s: A's Live face draws its own body and B's (hexy drawn: live body)" % str(phone))
+		# (gd6 live cleanup, owner) the skeleton owns Live: no own ring and no ring of B's heard
+		# body over it (B's summary stays in the tick, checked above)
+		check(String(face.get("_drawn_body")) == "" and String(face.get("_drawn_peer")) == "",
+			"(gd6 live cleanup) %s: A's Live face draws no body ring over the skeleton" % str(phone))
 		var handles: Array = HitTable.collect(screen, "live").map(func(e): return String(e.handle))
 		check(not handles.has("body_sense"), "(gd6) %s: no body_sense handle: the sense follows Live; the handle prints as hexy hit: live body_sense" % str(phone))
 		screen.free()

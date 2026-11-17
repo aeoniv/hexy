@@ -109,7 +109,7 @@ func _creature(name: String, sz: Vector2) -> void:
 		await process_frame
 		var cube = screen.cube
 		var R: float = float(cube.inner)
-		check(is_equal_approx(float(cube.creature_radius(2)), R), "%s growth %d: Live gives the creature the whole disc (%.1f)" % [name, growth, R])
+		check(is_equal_approx(float(cube.creature_radius(2)), cube.CREATURE_LIVE * R), "%s growth %d: (gd6 live cleanup) on Live the creature is chest-sized, riding the skeleton (%.1f of %.1f)" % [name, growth, float(cube.creature_radius(2)), R])
 		var mode_ok: bool = int(stage.ball.geometry_mode) == (Ball.GeometryMode.RHOMBIC_DODECAHEDRON if growth == 0 else Ball.GeometryMode.VECTOR_EQUILIBRIUM)
 		check(mode_ok, "%s growth %d: the original's %s" % [name, growth, "egg" if growth == 0 else "vector equilibrium"])
 		var mid: Vector2 = stage.ball_disc.get_center()

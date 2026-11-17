@@ -358,8 +358,8 @@ func _run() -> void:
 		check(live_handles.filter(func(h): return h.begins_with("body_")).is_empty(),
 			"(gd6) Live %s keeps no body handle while reading (the near Hexy's ring is a reading, no handle)" % str(phone))
 		var lf: Control = s.cube.face
-		check(String(lf.get("_drawn_body")) == "" and String(lf.get("_drawn_peer")).ends_with("posture=slumped mood=neutral"),
-			"Live %s draws both bodies" % str(phone))
+		check(String(lf.get("_drawn_body")) == "" and String(lf.get("_drawn_peer")) == "",
+			"(gd6 live cleanup) Live %s draws no body ring over the skeleton" % str(phone))
 		_centres("Live reading %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())
