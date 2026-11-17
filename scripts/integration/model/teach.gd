@@ -15,7 +15,7 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 const MATCH_PASS: float = 0.7
 const MATCH_HOLD_S: float = 2.0
 ## "teach_pick" is one dot of the practice log: that held skill becomes the one in hand.
-const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow", "teach_pick", "teach_cell", "teach_close"]
+const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow", "teach_pick", "teach_cell", "teach_close", "teach_skill_run"]
 ## Dots drawn at most (the practice log's row at the foot of the disc).
 const MAX_DOTS: int = 11
 ## The card kinds whose accept / dismiss this face answers.
@@ -146,6 +146,12 @@ static func grid(m: Object) -> Array:
 	cells.append({"kind": "look", "id": "look", "lens": w != null and bool(w.call("lens_open")),
 		"text": String(ev.get("text", "")), "jpeg": jpeg if jpeg is PackedByteArray else PackedByteArray(),
 		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else ""})
+	# (owner, build 142: "where is the vision skills there?") ring 1 around the look cell: Hexy's
+	# vision skills, padded with empty skill slots so finds and takes stay outer rings
+	var sk: Array = vision_skills(m)
+	cells.append_array(sk)
+	while cells.size() < 7:
+		cells.append({"kind": "slot", "id": "slot%d" % cells.size(), "level": 0.0})
 	var best: Dictionary = {}
 	if w != null and w.has_method("last_boxes"):
 		for b: Variant in w.call("last_boxes"):
@@ -170,14 +176,119 @@ static func grid(m: Object) -> Array:
 	for a: Variant in anchors(m):
 		if a is Dictionary:
 			cells.append({"kind": "anchor", "id": String((a as Dictionary).get("id", "")), "label": String((a as Dictionary).get("label", ""))})
-	var counts: Dictionary = {"look": 0, "find": 0, "gallery": 0, "anchor": 0}
+	var counts: Dictionary = {"look": 0, "skill": 0, "slot": 0, "find": 0, "gallery": 0, "anchor": 0}
 	for c: Dictionary in cells:
 		counts[c.kind] = int(counts[c.kind]) + 1
-	var said: String = "cells=%d look=%d find=%d gallery=%d anchors=%d" % [cells.size(), counts.look, counts.find, counts.gallery, counts.anchor]
+	var said: String = "cells=%d look=%d skills=%d find=%d gallery=%d anchors=%d" % [cells.size(), counts.look, counts.skill, counts.find, counts.gallery, counts.anchor]
 	if said != String(m.get_meta("teach_grid_said", "")):
 		m.set_meta("teach_grid_said", said)
 		print("hexy proof: teach_grid " + said)
 	return cells
+
+
+## Hexy's vision skills, each real in the port: what it does, its level 0..1 (the cell's arc) and
+## the chips that run it. Held skills that use sight or the body join as cells of their own.
+const VISION: Array = [
+	{"id": "find", "word": "Find", "says": "Find: I know 80 things by sight and guide you to one by sound and buzz."},
+	{"id": "body", "word": "Body", "says": "Body: the front camera reads your pose; on Live your body is my remote."},
+	{"id": "light", "word": "Light", "says": "Light: the light sensor sees cover, flash and dark; a rule can answer it."},
+	{"id": "room", "word": "Room", "says": "Room: AR anchors in the room. Pending: no ARCore on this build."},
+]
+
+
+static func _uses(m: Object, id: String) -> float:
+	var u: Dictionary = m.get_meta("teach_uses", {})
+	return clampf(float(u.get(id, 0)) / 10.0, 0.0, 1.0)
+
+
+static func vision_skills(m: Object) -> Array:
+	var out: Array = []
+	var w: Object = world(m)
+	for d: Dictionary in VISION:
+		var lvl: float = _uses(m, String(d.id))
+		if String(d.id) == "find" and w != null:
+			lvl = maxf(lvl, clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0))
+		if String(d.id) == "room":
+			lvl = 0.0
+		out.append({"kind": "skill", "id": String(d.id), "label": String(d.word), "level": lvl, "says": String(d.says),
+			"ready": String(d.id) != "room"})
+	var dots: Dictionary = {}
+	for raw in m._list("teach_dots"):
+		if raw is Dictionary:
+			dots[String((raw as Dictionary).get("name", ""))] = raw
+	for raw in m._list("skills"):
+		if not raw is Dictionary:
+			continue
+		var senses: Array = (raw as Dictionary).get("senses", [])
+		var sense: String = ""
+		for x in senses:
+			if String(x).to_lower() in ["sight", "body", "light"]:
+				sense = String(x).to_lower()
+		if sense == "":
+			continue
+		var nm: String = String((raw as Dictionary).get("name", ""))
+		var dot: Dictionary = dots.get(nm, {})
+		var days: float = float(dot.get("days", -1.0))
+		out.append({"kind": "skill", "id": "held:" + nm, "label": nm, "level": 0.0 if days < 0.0 else clampf(1.0 - days / FADE_DAYS, 0.1, 1.0),
+			"says": "%s: a skill you taught me with %s. Practise it to keep it." % [nm, sense], "ready": true, "sense": sense, "row": raw})
+	return out
+
+
+const FADE_DAYS: float = 7.0
+
+
+## The chips a skill offers: try runs it now, teach it opens its sense card on 03.
+static func skill_chips(id: String) -> Array:
+	if id.begins_with("held:"):
+		return [{"label": "practise", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]},
+			{"label": "teach it", "taps": [{"do": "teach_skill_run", "id": id, "how": "teach"}]}]
+	match id:
+		"find", "body", "light":
+			return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]},
+				{"label": "teach it", "taps": [{"do": "teach_skill_run", "id": id, "how": "teach"}]}]
+	return []
+
+
+## A skill's chip: run it for real.
+static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
+	print("hexy proof: teach_skill id=%s how=%s" % [id.replace(" ", "_"), how])
+	m.set_meta("teach_skill_open", "")
+	var u: Dictionary = m.get_meta("teach_uses", {})
+	u[id] = int(u.get(id, 0)) + 1
+	m.set_meta("teach_uses", u)
+	var w: Object = world(m)
+	if id.begins_with("held:"):
+		var cell: Dictionary = {}
+		for c: Variant in vision_skills(m):
+			if String((c as Dictionary).id) == id:
+				cell = c
+		if how == "try":
+			tap(m, {"do": "skill", "row": cell.get("row", {})}, view(m), now_ms)
+		else:
+			Sense.open(m, "body" if String(cell.get("sense", "")) == "sight" else String(cell.get("sense", "body")), now_ms)
+		return
+	match id:
+		"find":
+			if how == "try":
+				var target: String = "person"
+				for c: Variant in grid(m):
+					if String((c as Dictionary).kind) == "find":
+						target = String((c as Dictionary).id)
+						break
+				var ok: bool = w != null and bool(w.call("find", target))
+				m.say(("Finding %s: turn the phone slowly." % target) if ok else ("Find: " + (String(w.call("note")) if w != null else "the camera is off")), now_ms)
+			else:
+				m.say("Teach find: tap a thing on the grid and I learn to look for it.", now_ms)
+				if w != null:
+					w.call("look")
+		"body":
+			if how == "try":
+				m.say("Body: stand in front of the camera.", now_ms)
+				m.go(2, now_ms)
+			else:
+				Sense.open(m, "body", now_ms)
+		"light":
+			Sense.open(m, "light", now_ms)
 
 
 ## One click on a cell: Hexy says what it is in the chat (Connect's one-click explain).
@@ -207,6 +318,12 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 			if bool(cell.get("clip", false)) and OS.has_feature("android"):
 				OS.shell_open(ProjectSettings.globalize_path(String(cell.get("path", ""))))
 			m.say("%s %s." % ["Clip" if bool(cell.get("clip", false)) else "Photo", id], now_ms)
+		"skill":
+			m.set_meta("teach_skill_open", id)
+			if skill_chips(id).is_empty():
+				m.say(String(cell.get("says", id)), now_ms)
+		"slot":
+			m.say("An empty vision skill slot: teach me one with the camera on 04.", now_ms)
 		"anchor":
 			m.say("Anchor %s in the room." % (String(cell.get("label", "")) if String(cell.get("label", "")) != "" else id), now_ms)
 
@@ -222,6 +339,15 @@ static func guide(m: Object) -> Dictionary:
 	var chosen: Dictionary = v.get("chosen", {})
 	var practice: Dictionary = m._dict("teach")
 	var out: Dictionary = {"face": "teach", "phase": "empty", "text": "", "chips": []}
+	# (build 142) a vision skill clicked: its explanation and its one-tap chips, in the chat
+	var open_skill: String = String(m.get_meta("teach_skill_open", ""))
+	if open_skill != "" and not skill_chips(open_skill).is_empty():
+		for c: Variant in vision_skills(m):
+			if String((c as Dictionary).id) == open_skill:
+				out.phase = "skill_" + open_skill.replace(" ", "_")
+				out.text = String((c as Dictionary).says)
+				out.chips = skill_chips(open_skill)
+				return out
 	var learn: Array = [{"label": "learn", "taps": [{"do": "teach_empty"}]}]
 	if not practice.is_empty():
 		var name: String = String(practice.get("skill", ""))
@@ -364,6 +490,8 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			tap_cell(m, a, v, now_ms)
 		"teach_close":
 			m.set_meta("teach_open", "")
+		"teach_skill_run":
+			run_skill(m, String(a.get("id", "")), String(a.get("how", "try")), now_ms)
 		"skill":
 			var row: Dictionary = a.get("row", {})
 			# Re-read availability; a stale hit must not bypass a revoked grant.
