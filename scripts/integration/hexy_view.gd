@@ -632,6 +632,8 @@ func _attach_live_glass() -> void:
 		live_glass.model_of = func() -> Object: return model
 		live_glass.screen_of = func() -> Object: return screen
 		live_glass.stage_of = func() -> Object: return creature_stage
+		live_glass.ring_of = func() -> Object: return ring
+		live_glass.shell_of = func() -> Object: return net_shell
 		add_child(live_glass)
 	live_glass.bind(ring.actions.get("body"))
 

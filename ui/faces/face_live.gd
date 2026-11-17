@@ -219,24 +219,9 @@ func body_centre(index: int) -> Vector2:
 func _body(v: Dictionary) -> void:
 	var b: Dictionary = v.get("body", {}) if v.get("body") is Dictionary else {}
 	var rr: float = BODY_R * side() / 2.0
-	var c: Vector2 = body_centre(0)
-	var on: bool = bool(b.get("on", false))
-	if on:
-		circle(c, rr, Style.LINE, false, Style.LINE_W * u)
-	else:
-		circle(c, rr, Style.DIM, false, Style.LINE_W * u, 4.0 * u, 3.0 * u)
-	items[-1]["body"] = "own"
-	var reading: bool = on and b.get("lines") is Array and b.has("posture")
-	if reading:
-		_figure(c, rr, b["lines"], Style.LINE)
-		_words(c, rr, String(b["posture"]), String(b.get("mood", "")))
-		var key: String = "posture=%s mood=%s" % [String(b["posture"]), String(b.get("mood", ""))]
-		if key != _drawn_body:
-			_drawn_body = key
-			print("hexy drawn: live body " + key)
-	else:
-		_drawn_body = ""
-	hit(Rect2(c - Vector2(rr, rr), Vector2(rr, rr) * 2.0), {"do": "body_sense"})
+	# (gd6, owner: "this small circle is flaw") no own ring at 8 o'clock: the body sense is
+	# on while Live is in front and its skeleton is drawn large behind Hexy (live_glass.gd).
+	_drawn_body = ""
 	var peer: Dictionary = b.get("peer", {}) if b.get("peer") is Dictionary else {}
 	if peer.is_empty() or not peer.has("posture"):
 		_drawn_peer = ""

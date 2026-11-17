@@ -344,7 +344,7 @@ func _run() -> void:
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("body_sense"), "Live %s publishes the body sense handle while it is off" % str(phone))
+		check(not _handles().has("body_sense"), "(gd6) Live %s has no body sense handle: the sense follows Live" % str(phone))
 		_centres("Live off %s" % str(phone))
 	live_tick["body"] = {"on": true, "why": "", "posture": "upright", "mood": "smile", "conf": 0.9,
 		"lines": BodyRead.lines(BodyRead.figure(BodyFixtures.pose(0.0, 0.0, 0.0))),
@@ -355,10 +355,10 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var live_handles: Array = _handles()
-		check(live_handles.has("body_sense") and live_handles.filter(func(h): return h.begins_with("body_")).size() == 1,
-			"Live %s keeps one body handle while reading (the near Hexy's ring is a reading, no handle)" % str(phone))
+		check(live_handles.filter(func(h): return h.begins_with("body_")).is_empty(),
+			"(gd6) Live %s keeps no body handle while reading (the near Hexy's ring is a reading, no handle)" % str(phone))
 		var lf: Control = s.cube.face
-		check(String(lf.get("_drawn_body")) == "posture=upright mood=smile" and String(lf.get("_drawn_peer")).ends_with("posture=slumped mood=neutral"),
+		check(String(lf.get("_drawn_body")) == "" and String(lf.get("_drawn_peer")).ends_with("posture=slumped mood=neutral"),
 			"Live %s draws both bodies" % str(phone))
 		_centres("Live reading %s" % str(phone))
 	s.size = Vector2(412, 840)

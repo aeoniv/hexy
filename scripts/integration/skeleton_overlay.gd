@@ -20,6 +20,10 @@ extends "res://scripts/integration/body_deck.gd"
 ## pressed — which is how a skeleton ends up eating the control bar's touches.
 ## Nothing here is pressable, so nothing here takes a press.
 
+## (gd6) false on Live's remote: lines and joints only, no words (owner: no status text).
+var hud: bool = true
+
+
 func _init() -> void:
 	name = "SkeletonOverlay"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -31,6 +35,6 @@ func _init() -> void:
 func _draw() -> void:
 	if _pose.size() == POSE_FLOATS:
 		_draw_body(fresh())
-	if _font != null:
+	if hud and _font != null:
 		draw_string(_font, Vector2(12, 24), hud_line(),
 			HORIZONTAL_ALIGNMENT_LEFT, -1, 16, INK)

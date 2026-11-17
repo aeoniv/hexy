@@ -200,11 +200,12 @@ func _run() -> void:
 		screen.call("animate", t)
 		screen.call("refresh", t)
 		var face: Control = screen.cube.face
-		check(String(face.get("_drawn_body")) == "posture=upright mood=smile"
+		# (gd6, owner) no own ring on Live: only B's heard body is drawn on the face
+		check(String(face.get("_drawn_body")) == ""
 			and String(face.get("_drawn_peer")) == "peer %s posture=slumped mood=neutral" % b_id.left(8),
 			"%s: A's Live face draws its own body and B's (hexy drawn: live body)" % str(phone))
 		var handles: Array = HitTable.collect(screen, "live").map(func(e): return String(e.handle))
-		check(handles.has("body_sense"), "%s: the handle prints as hexy hit: live body_sense" % str(phone))
+		check(not handles.has("body_sense"), "(gd6) %s: no body_sense handle: the sense follows Live; the handle prints as hexy hit: live body_sense" % str(phone))
 		screen.free()
 		model.ring = null
 
