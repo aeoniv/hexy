@@ -502,6 +502,11 @@ static func tick(m: Object, now_ms: int) -> bool:
 		if not asked and not peer_line and quiet and now_ms - int(m.get_meta("connect_birth_reask_ms", -BURIED_MS)) >= BURIED_MS:
 			m.set_meta("connect_birth_reask_ms", now_ms)
 			ask_birth(m, now_ms, "buried")
+	# (build 138) the other phone's side of Do together: the offer heard, the phase
+	var tg: Dictionary = together(m)
+	var off: Variant = tg.get("offer")
+	_together_proof("seen phase=%s offer=%s" % [String(tg.get("phase", "none")),
+		("%s:%s" % [String((off as Dictionary).get("act", "")), String((off as Dictionary).get("by", "")).left(8)]) if off is Dictionary else "none"])
 	if m._match_birth_offer and now_ms >= m._match_birth_until_ms:
 		m._match_birth_offer = false
 		if not m.birth_ask.active():
@@ -840,10 +845,14 @@ static func moon_pair(m: Object) -> Dictionary:
 				tm = (p as Dictionary)["moon"]
 	if tm is Array and (tm as Array).size() == 2:
 		theirs = {"bits": KingWenName.bits_of(int(tm[0])), "king_wen": int(tm[0]), "line": int(tm[1])}
-	var rel: String = String(((cp["rows"] as Array)[2] as Dictionary)["rel"])
-	if rel == "" and mine is Dictionary and theirs is Dictionary:
+	# (gd6, owner 2026-11-17) the DESIGN Moons; their kind is one of the six line relations
+	# (match.gd LINES_COMPATIBILITY: Companionship .. Karmic = 0 .. 5 lines apart)
+	var rel: String = ""
+	var kind: int = -1
+	if mine is Dictionary and theirs is Dictionary:
 		rel = BirthMatchRule.line_relation(int(mine["line"]), int(theirs["line"]))
-	return {"mine": mine, "theirs": theirs, "rel": rel, "tone": BirthMatchRule.tone(rel), "friend": String(cp["friend"])}
+		kind = absi(int(mine["line"]) - int(theirs["line"]))
+	return {"mine": mine, "theirs": theirs, "rel": rel, "kind": kind, "tone": BirthMatchRule.tone(rel), "friend": String(cp["friend"])}
 
 
 static func compat(m: Object) -> Dictionary:
@@ -884,7 +893,10 @@ static func explain(m: Object, mark: String, value: String, said: String, now_ms
 ## Hexys' figures both phones hold (my X, the friend's advertised figure), so both phones read the
 ## same. {line 0..5, activity (its id), start: the one-tap act when the port has one ("rhythm" for
 ## the short rhythm, act_start), else "", peer}; {} with no friend, a figure missing or one figure.
-const ACTIVITY_START: Dictionary = {"short_rhythm": "rhythm"}
+## (owner, build 138: "Do together isn't working") every line's activity starts one act together
+## the port has (Spine.TOGETHER), so the handle always starts something on both phones.
+const ACTIVITY_START: Dictionary = {"teach_movement": "rhythm", "joint_observation": "shot", "short_rhythm": "rhythm",
+	"gentle_cue": "rhythm", "call_response": "song", "skill_exchange": "song"}
 
 
 static func together_rule(m: Object) -> Dictionary:
@@ -893,12 +905,26 @@ static func together_rule(m: Object) -> Dictionary:
 	var theirs: Variant = fr.get("hexagram")
 	var me: String = my_id(m)
 	if fr.is_empty() or not (mine is int) or not (theirs is int) or me == "":
+		_together_proof("rule none why=%s" % ("no_friend" if fr.is_empty() else ("no_my_figure" if not (mine is int) else ("no_their_figure" if not (theirs is int) else "no_id"))))
 		return {}
 	var snap: Dictionary = PairRelation.relate(me, int(mine), String(fr["id"]), int(theirs))
-	if int(snap.get("line", -1)) < 0 or String(snap.get("activity_id", "")) == "":
-		return {}
-	var act: String = String(snap["activity_id"])
-	return {"line": int(snap["line"]), "activity": act, "start": String(ACTIVITY_START.get(act, "")), "peer": String(fr["id"])}
+	var line: int = int(snap.get("line", -1))
+	var act: String = String(snap.get("activity_id", ""))
+	if line < 0 or act == "":
+		# (phone 138: both Hexys at figure 0, the same figure has no changing line) the pair's
+		# design Moons then pick the line: their kind 0..5 (match.gd's six line relations), else 0
+		var kind: int = int(moon_pair(m).get("kind", -1))
+		line = kind if kind >= 0 else 0
+		act = String(PairRelation.LINE_ACTIVITIES[line]["id"])
+		_together_proof("rule fallback why=%s line=%d" % [String(snap.get("status", "")), line])
+	return {"line": line, "activity": act, "start": String(ACTIVITY_START.get(act, "")), "peer": String(fr["id"])}
+
+
+static var _together_said: String = ""
+static func _together_proof(what: String) -> void:
+	if what != _together_said:
+		_together_said = what
+		print("hexy proof: connect_together_" + what)
 
 
 ## (gd6 connect) The proof lines of Connect (face_connect.gd prints them once a second).
@@ -1083,9 +1109,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					if not ask_birth(m, now_ms, "moon"):
 						explain(m, "moon_link", "none", "Moons: tap match to compare.", now_ms)
 				else:
-					explain(m, "moon_link", String(mp["rel"]), "Moons: %s, %s." % [String(mp["rel"]), String(mp["tone"])], now_ms)
+					explain(m, "moon_link", String(mp["rel"]), "Design Moons: %s (%s), %d lines apart." % [String(mp["rel"]), String(mp["tone"]), int(mp.get("kind", 0))], now_ms)
 			elif mo is Dictionary:
-				explain(m, "moon_" + which, "%d.%d" % [int(mo["king_wen"]), int(mo["line"])], "%s Moon: gate %d, line %d." % ["Your" if which == "mine" else "Friend's", int(mo["king_wen"]), int(mo["line"])], now_ms)
+				explain(m, "moon_" + which, "%d.%d" % [int(mo["king_wen"]), int(mo["line"])], "%s design Moon: gate %d, line %d." % ["Your" if which == "mine" else "Friend's", int(mo["king_wen"]), int(mo["line"])], now_ms)
 			elif which == "mine":
 				ask_birth(m, now_ms, "moon")
 			else:
@@ -1150,13 +1176,16 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"together_rule":
 			# (gd6 connect) the pair's activity: its one-tap start when the port has one, else a reading
 			var tr: Dictionary = together_rule(m)
+			print("hexy proof: connect_together_tap rule=%s start=%s" % [String(tr.get("activity", "none")), String(tr.get("start", ""))])
 			if tr.is_empty():
-				explain(m, "together", "none", "Do together: needs a friend's figure.", now_ms)
+				explain(m, "together", "none", "Do together: tap a Hexy near first.", now_ms)
 				return {}
 			var act_name: String = String(tr["activity"]).replace("_", " ")
-			explain(m, "together", String(tr["activity"]), ("Do together: %s, starting." if String(tr["start"]) != "" else "Do together: %s.") % act_name, now_ms)
-			if String(tr["start"]) != "":
-				m._do(Spine.ACT_ACT_START, {"kind": String(tr["start"])}, "", now_ms)
+			explain(m, "together", String(tr["activity"]), "Do together: %s, starting %s." % [act_name, String(tr["start"])], now_ms)
+			var reply: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": String(tr["start"]), "args": {"peer": String(tr["peer"])}})
+			print("hexy proof: connect_together_start kind=%s ok=%s why=%s" % [String(tr["start"]), str(bool(reply.get("ok", false))), String(reply.get("reason", "")).replace(" ", "_")])
+			if not bool(reply.get("ok", false)) and String(reply.get("reason", "")) != "":
+				m.say(String(reply["reason"]), now_ms)
 		"peer_act":
 			var sel: String = selected(m)
 			if sel == "":

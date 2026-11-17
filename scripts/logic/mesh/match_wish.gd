@@ -534,8 +534,9 @@ func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
 		mine_need if _me < peer else theirs_need, theirs_need if _me < peer else mine_need)
 	# What was received and what was sent are dropped here, kept or not.
 	_close(peer)
-	if answer is Dictionary and theirs_need.get("personality") is Dictionary and (theirs_need["personality"] as Dictionary).get("moon") is Dictionary:
-		var tmn: Dictionary = (theirs_need["personality"] as Dictionary)["moon"]
+	# (gd6, owner 2026-11-17 "use design moon") the friend's DESIGN Moon is the one compared
+	if answer is Dictionary and theirs_need.get("design") is Dictionary and (theirs_need["design"] as Dictionary).get("moon") is Dictionary:
+		var tmn: Dictionary = (theirs_need["design"] as Dictionary)["moon"]
 		(answer as Dictionary)["their_moon"] = [int(tmn["king_wen"]), int(tmn["line"])]
 	var kept: Dictionary = _kept_of(answer)
 	print("hexy proof: connect_match result peer=%s ok=%s" % [peer.left(8), str(not kept.is_empty())])

@@ -122,9 +122,9 @@ func _view_and_face() -> void:
 	check(v.goal.deg == 180.0 and v.goal.src == "gps", "the goal is the ring's measured one")
 	check(not v.has("triangle") and v.moon.friend == "bbbbbbbbbb" and v.moon.tone == "" and v.moon.theirs == null,
 		"no triangle; a match result without the Moon (an older phone) leaves the Moons hollow")
-	# 7 ^ 6 = 1: the lowest changing line is line 0, teach_movement (a reading: no one-tap start)
-	check(v.together_rule.line == 0 and v.together_rule.activity == "teach_movement" and v.together_rule.start == "",
-		"do together: the lowest changing line of a XOR b (line 1, a reading)")
+	# 7 ^ 6 = 1: the lowest changing line is line 0, teach_movement; (build 138) every activity starts an act together: rhythm
+	check(v.together_rule.line == 0 and v.together_rule.activity == "teach_movement" and v.together_rule.start == "rhythm",
+		"do together: the lowest changing line of a XOR b (line 1, starts rhythm)")
 	var lines: PackedStringArray = Connect.proof_lines(v)
 	check(lines.size() == 3 and lines[0] == "connect_radar heading=90 bump=2 goal=180 goal_src=gps steer=-0.70"
 		and lines[1] == "connect_peers peers=bbbbbbbb:3.0:?" and lines[2] == "connect_compat cross=p_sun:?,p_earth:?,d_sun:?,d_earth:? moon=?/? rel=? tone=? friend=bbbbbbbb together=teach_movement",

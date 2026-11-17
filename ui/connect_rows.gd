@@ -69,26 +69,61 @@ const FLOOR: float = 0.82
 func floor_y() -> float:
 	if is_inside_tree():
 		var vh: float = get_viewport_rect().size.y
-		return (get_global_transform().affine_inverse() * Vector2(0.0, vh * FLOOR)).y
+		var gy: float = vh * FLOOR
+		var ct: Variant = chat_top()
+		if ct != null:
+			gy = minf(gy, float(ct))
+		return (get_global_transform().affine_inverse() * Vector2(0.0, gy)).y
 	return size.y * FLOOR
+
+
+## (owner, build 138: "the chat component is covering the cross") the top of the floating chat's
+## drawn lines and chips, in global px, read at runtime from the screen's chat room; null when
+## there is none (or the history is raised: then the chat covers the face by design).
+var _chat_top_said: int = -1
+func chat_top() -> Variant:
+	var n: Node = get_parent()
+	while n != null and not ("chat" in n and n.get("chat") is Control):
+		n = n.get_parent()
+	if n == null:
+		return null
+	var band: Control = n.get("chat")
+	var room: Variant = band.get("room")
+	if not (room is Control) or not bool((room as Control).get("collapsed")) or not band.is_visible_in_tree():
+		return null
+	var top: float = INF
+	for b: Dictionary in (room as Control).call("bubbles"):
+		if float(b.get("alpha", 1.0)) > 0.05:
+			top = minf(top, ((room as Control).get_global_transform() * (b.rect as Rect2).position).y)
+	for c: Dictionary in (room as Control).call("chips"):
+		if c.get("rect") is Rect2:
+			top = minf(top, ((room as Control).get_global_transform() * (c.rect as Rect2).position).y)
+	if top == INF:
+		top = (band.get_global_transform() * (band.call("prompt_rect") as Rect2).position).y
+	if int(top) != _chat_top_said:
+		_chat_top_said = int(top)
+		print("hexy proof: connect_cross chat_top=%d" % int(top))
+	return top - px(GAP)
 
 
 ## The gates' width: the whole lower area (extent = 2 (hub + stack)), at most a quarter of the width.
 func cross_w() -> float:
 	var room: float = floor_y() - (_c().y + _r()) - px(GAP) * 2.0
-	var w: float = room / (2.0 * (HUB + 6.0 * LH + 5.0 * LG))
+	# (owner, build 138: "turn the hexagrams 90 degrees to look like a clock") each gate's lines run
+	# along its ray like a clock hand: its extent along the ray is w, across it the stack
+	var w: float = room / (2.0 * (HUB + 1.0))
 	return clampf(w, px(16.0), size.x * 0.25)
 
 
 func cross_c() -> Vector2:
 	var w: float = cross_w()
-	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + w * HUB + stack(w))
+	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + w * HUB + w)
 
 
 ## Where the gate in direction dir sits (its figure's centre).
 func gate_at(dir: Vector2) -> Vector2:
 	var w: float = cross_w()
-	return cross_c() + dir * (w * HUB + stack(w) / 2.0)
+	return cross_c() + dir * (w * HUB + w / 2.0)
 
 
 ## The moons' centre line, above the disc.
@@ -104,8 +139,10 @@ func build(v: Dictionary) -> void:
 	for g: Array in GATES:
 		var dir: Vector2 = g[1]
 		var at: Vector2 = gate_at(dir)
-		_figure(at, cr.get(g[0]), Style.BRIGHT, cw, -dir)
-		hit(_box(at, cw, dir), {"do": "gate", "k": String(g[0])})
+		# line 1 on the clockwise side of the hand: the six lines read round the clock face
+		var inward: Vector2 = Vector2(-dir.y, dir.x)
+		_figure(at, cr.get(g[0]), Style.BRIGHT, cw, inward)
+		hit(_box(at, cw, inward), {"do": "gate", "k": String(g[0])})
 		said.append("%s=%s" % [g[0], "y" if cr.get(g[0]) is Dictionary else "?"])
 	var date: String = String(cr.get("date", ""))
 	var fs: int = clampi(int(cw * HUB * 0.55), Style.type_px(Style.SMALL, u), Style.type_px(Style.BODY * 2, u))
@@ -129,8 +166,15 @@ func build(v: Dictionary) -> void:
 		line(l0, l1, Color(Style.DIM, 0.8), px(2.0), px(3.0), px(3.0))
 	else:
 		line(l0, l1, TONE_COLOR[tone], px(4.0))
-	hit(Rect2((l0 + l1) / 2.0 - Vector2(px(12.0), px(12.0)), Vector2(px(24.0), px(24.0))), {"do": "moon", "k": "link"})
-	said.append("moon=%s" % (tone if tone != "" else "?"))
+	# (owner, build 138: "look at the 6 kinds of relationship") six dots on the bar, Companionship
+	# (0 lines apart) .. Karmic (5 apart), the pair's kind lit in its tone
+	var kind: int = int(mp.get("kind", -1))
+	for i in range(6):
+		var dp: Vector2 = l0.lerp(l1, (float(i) + 0.5) / 6.0)
+		var lit: bool = i == kind
+		poly(HexGrid.hexagon(dp, px(6.5 if lit else 3.5)), (TONE_COLOR[tone] if tone != "" else Style.DIM) if lit else Color(Style.DIM, 0.6))
+	hit(Rect2(Vector2(l0.x, y - px(14.0)), Vector2(maxf(px(24.0), l1.x - l0.x), px(28.0))), {"do": "moon", "k": "link"})
+	said.append("moon=%s kind=%d" % [tone if tone != "" else "?", kind])
 	# do together: one handle, right of the friend's Moon
 	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
 	var r: float = px(13.0)

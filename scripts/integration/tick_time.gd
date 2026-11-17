@@ -539,7 +539,7 @@ func _birth_view() -> Variant:
 	# (gd6, owner 2026-11-17) the cross of incarnation and the Moon, each {bits, king_wen, line}
 	var cross: Dictionary = {}
 	for k: Array in [["p_sun", "personality", "sun"], ["p_earth", "personality", "earth"], ["d_sun", "design", "sun"],
-			["d_earth", "design", "earth"], ["moon", "personality", "moon"]]:
+			["d_earth", "design", "earth"], ["moon", "design", "moon"], ["p_moon", "personality", "moon"]]:
 		var side: Variant = _birth.get(k[1])
 		var a: Variant = (side as Dictionary).get(k[2]) if side is Dictionary else null
 		if a is Dictionary and (a as Dictionary).has("king_wen"):
