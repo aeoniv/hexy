@@ -81,7 +81,7 @@ func _initialize() -> void:
 	rv.disc_r = 184.0
 	rv.show_view(v, 1.0)
 	var does: Array = rv.hits.map(func(h): return String(h.action.get("do", "")))
-	check(does.count("gate") == 4 and does.count("moon") == 3 and does.count("together_rule") == 1 and not does.has("compat_row"),
+	check(does.count("gate") == 4 and does.count("moon") == 3 and does.count("together_rule") == 0 and not does.has("compat_row"),
 		"four gates, two Moons and their mark, one handle; no compat rows (%s)" % str(does))
 	var gates: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "gate")
 	check(gates.all(func(h): return (h.rect as Rect2).get_center().distance_to(Vector2(200, 300)) > 184.0), "every gate sits outside the circle")
@@ -101,6 +101,10 @@ func _initialize() -> void:
 	check(moons.all(func(h): return (h.rect as Rect2).end.y < 116.0), "the Moons are at the top, above the radar")
 	check(moons.filter(func(h): return String(h.action.k) != "link").all(func(h): return (h.rect as Rect2).size.x >= 60.0), "the Moons are big")
 	check(rv.items.any(func(it): return String(it.type) == "line" and it.color == Color("#f59e0b") and float(it.get("dash", 0.0)) == 0.0), "the Moons' mark is amber: Karmic is challenging")
+	check(rv.items.any(func(it): return String(it.type) == "circle" and absf(float(it.r) - rv.cross_w() * rv.RING) < 0.5 and (it.c as Vector2).distance_to(rv.cross_c()) < 0.5),
+		"the cross is a clock: a ring through the four gates")
+	var gd: Array = [rv.gate_at(Vector2(0, -1)), rv.gate_at(Vector2(1, 0)), rv.gate_at(Vector2(0, 1)), rv.gate_at(Vector2(-1, 0))]
+	check(gd.all(func(g): return absf(g.distance_to(rv.cross_c()) - rv.cross_w() * rv.RING) < 0.5), "the gates sit on the ring at 12, 3, 6, 9")
 	rv.free()
 	# the radar: no triangle, the rim and the ring numbers and the goal are one-click marks
 	var face = FaceScript.new()
@@ -117,8 +121,6 @@ func _initialize() -> void:
 	print("said: ", said)
 	check(said[0].contains("Design Moons: Karmic (challenging), 5 lines apart") and said[1].contains("3 m ring: 1 Hexy") and said[2].contains("90")
 		and said[3].contains("45") and said[4].contains("Personality Sun: gate 11, line 2"), "each click says its line in the chat")
-	Connect.tap(m, {"do": "together_rule"}, v, 6000)
-	check(String(m.get("_line")).contains("short rhythm"), "the handle says the activity and starts it")
 	# no figure: hollow gates and Moons still drawn; no act row under the radar, no overlap
 	var rv2 = RowsScript.new()
 	rv2.size = Vector2(400, 700)
@@ -126,7 +128,7 @@ func _initialize() -> void:
 	rv2.disc_r = 184.0
 	rv2.show_view({"shell": {"acts": [{"act": "chat", "lit": true}, {"act": "match", "lit": false}, {"act": "leave", "lit": true}]}}, 1.0)
 	var d2: Array = rv2.hits.map(func(h): return String(h.action.get("do", "")))
-	check(d2.count("gate") == 4 and d2.count("moon") == 3 and d2.count("together_rule") == 1 and d2.count("peer_act") == 0, "no figure: hollow marks and the handle, no act row (%s)" % str(d2))
+	check(d2.count("gate") == 4 and d2.count("moon") == 3 and d2.count("together_rule") == 0 and d2.count("peer_act") == 0, "no figure: hollow marks, no handle, no act row (%s)" % str(d2))
 	var rects: Array = rv2.hits.map(func(h): return h.rect)
 	var overlap: bool = false
 	for i in range(rects.size()):
@@ -148,7 +150,15 @@ func _initialize() -> void:
 		for c: Dictionary in bb.get("chips", []):
 			if String(c.id).begins_with("peer|"):
 				chips.append(String(c.label))
-	check(chips == ["chat", "match", "leave"], "the peer's chips in the chat (%s)" % str(chips))
+	check(chips == ["chat", "match", "together", "leave"], "the peer's chips in the chat (%s)" % str(chips))
+	m.chip_pressed("peer|together", 6150)
+	var tchips: Array = []
+	for bb: Dictionary in m.chat_view().get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			if String(c.id).begins_with("together|"):
+				tchips.append(String(c.label))
+	check(tchips.size() == 3 and tchips[0] == "rhythm" and tchips.has("song") and tchips.has("shot"), "together: Hexy asks, the choices as chips, the suggested first (%s)" % str(tchips))
+	check(m.tick.get("together") is Dictionary, "nothing started before the person picks")
 	m.chip_pressed("peer|leave", 6200)
 	check(Connect.selected(m) == "", "the leave chip closes the touched Hexy in one tap")
 	# the friend's Moon heard in its hello renders before any match

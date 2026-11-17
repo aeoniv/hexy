@@ -58,7 +58,10 @@ const LIGHT: Dictionary = {"here": 1.0, "near": 0.55, "away": 0.22}
 const FAN_MAX: float = 16.0
 const FAN_SPAN: float = 40.0
 ## The two acts of the drawing, in the order of the honeycomb cells around the centre.
-const ACTS: PackedStringArray = [Spine.DOOR_CHAT, Spine.DOOR_MATCH, "leave"]
+const ACTS: PackedStringArray = [Spine.DOOR_CHAT, Spine.DOOR_MATCH, "together", "leave"]
+## (owner, build 139: "better user choose") the question the "together" chip asks; its chips are
+## the acts together (Spine.TOGETHER), the pair's suggested one first.
+const TOGETHER_ASK: String = "Do what together with %s?"
 const META: String = "face_l3_05"
 ## The three acts together, in the shell's order; a running act's leave sits on its kind's cell and
 ## the starter's stop on the next one.
@@ -417,7 +420,7 @@ static func acts_of(m: Object, p: Dictionary) -> Array[Dictionary]:
 			why = "not linked directly"
 		elif p.get("linked") != true:
 			why = "not linked yet"
-		elif act == "leave":
+		elif act == "leave" or act == "together":
 			why = ""
 		elif act == Spine.DOOR_MATCH and m.tick.get("birth") == null:
 			why = "Your birth is missing."
@@ -927,6 +930,36 @@ static func _together_proof(what: String) -> void:
 		print("hexy proof: connect_together_" + what)
 
 
+## The acts together, the pair's suggestion first (together_rule's start, from the relation).
+static func together_choices(m: Object) -> Array:
+	var first: String = String(together_rule(m).get("start", ""))
+	var out: Array = []
+	if TOGETHER.has(first):
+		out.append(first)
+	for k: String in TOGETHER:
+		if not out.has(k):
+			out.append(k)
+	return out
+
+
+## Hexy asks in the chat what to do together; the chips (screen_model._together_chips) answer.
+static func ask_together(m: Object, peer: String, now_ms: int) -> void:
+	var line_said: String = TOGETHER_ASK % said_name(peer_row(m, peer), peer, m)
+	m.set_meta("connect_together_line", line_said)
+	m.set_meta("connect_together_peer", peer)
+	m.say(line_said, now_ms)
+	print("hexy proof: connect_together_ask peer=%s choices=%s" % [peer.left(8), ",".join(together_choices(m))])
+
+
+## A choice tapped: the act together starts with that Hexy invited (the other phone joins with one tap).
+static func start_together(m: Object, kind: String, now_ms: int) -> void:
+	var peer: String = String(m.get_meta("connect_together_peer", ""))
+	m.set_meta("connect_together_line", "")
+	var reply: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": kind, "args": {"peer": peer}})
+	print("hexy proof: connect_together_start kind=%s peer=%s ok=%s why=%s" % [kind, peer.left(8), str(bool(reply.get("ok", false))), String(reply.get("reason", "")).replace(" ", "_")])
+	m.say(("%s: invited." % kind) if bool(reply.get("ok", false)) else String(reply.get("reason", "%s: not now" % kind)), now_ms)
+
+
 ## (gd6 connect) The proof lines of Connect (face_connect.gd prints them once a second).
 static func proof_lines(v: Dictionary) -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
@@ -1196,6 +1229,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				if String(c["act"]) == String(a.get("act", "")):
 					cell = c
 			if cell.is_empty():
+				return {}
+			if String(cell["act"]) == "together":
+				ask_together(m, sel, now_ms)
 				return {}
 			if String(cell["act"]) == "leave":
 				# (connect refactor) leave: the chat together ends on both phones, the card closes

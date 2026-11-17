@@ -1525,6 +1525,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
 	_birth_chip(bubbles)
 	_peer_chips(bubbles)
+	_together_chips(bubbles)
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
@@ -1635,6 +1636,10 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 			act(Spine.ACT_CHAT_LEAVE, {})
 			say(birth_ask.start(), now_ms)
 			open_chat(now_ms)
+		return {}
+	if parts.size() == 2 and parts[0] == TOGETHER_CHIP:
+		print("hexy proof: connect_together_chip kind=%s" % parts[1])
+		Connect.start_together(self, parts[1], now_ms)
 		return {}
 	if parts.size() == 2 and parts[0] == PEER_CHIP:
 		print("hexy proof: connect_peer_chip act=%s" % parts[1])
@@ -1756,6 +1761,22 @@ func birth_answer(text: String, now_ms: int) -> void:
 ## (gd6, owner 2026-11-17) A neighbour touched on the radar: Hexy's line about it carries one chip
 ## per act (chat, match, leave), one tap each; one the app cannot do now says why when tapped.
 const PEER_CHIP: String = "peer"
+
+
+const TOGETHER_CHIP: String = "together"
+
+
+## The "Do what together?" line's chips: one per act together, the suggested one first.
+func _together_chips(bubbles: Array) -> void:
+	var said: String = String(get_meta("connect_together_line", ""))
+	if said == "":
+		return
+	for k in range(bubbles.size() - 1, -1, -1):
+		var b: Dictionary = bubbles[k]
+		if String(b.side) == "hexy" and String(b.get("text", "")) == said:
+			for kind: String in Connect.together_choices(self):
+				(b.chips as Array).append({"id": "%s|%s" % [TOGETHER_CHIP, kind], "label": kind, "live": true})
+			return
 
 
 func _peer_chips(bubbles: Array) -> void:
