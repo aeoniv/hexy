@@ -15,7 +15,7 @@ const NO_RECORDS: String = "nothing taught yet — show me something"
 const MATCH_PASS: float = 0.7
 const MATCH_HOLD_S: float = 2.0
 ## "teach_pick" is one dot of the practice log: that held skill becomes the one in hand.
-const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow", "teach_pick"]
+const TAPS: PackedStringArray = ["skill", "teach_practice_done", "teach_practice_skip", "dot", "match", "teach_centre", "teach_empty", "teach_allow", "teach_pick", "teach_cell", "teach_close"]
 ## Dots drawn at most (the practice log's row at the foot of the disc).
 const MAX_DOTS: int = 11
 ## The card kinds whose accept / dismiss this face answers.
@@ -97,8 +97,118 @@ static func view(m: Object) -> Dictionary:
 	Sense.dress(m, out["comb"])
 	# (gd6, owner yes) 03 draws 04's comb: the senses only, each its number
 	out["comb"]["learn"] = Sense.learn_comb(m)
+	# (gd6, owner-approved redesign) ALL vision on ONE hexagonal grid: look, find, gallery, anchors.
+	out["grid"] = grid(m)
+	out["open_take"] = String(m.get_meta("teach_open", ""))
 	tick(m, m._now_ms)
 	return out
+
+
+# ── (gd6) THE VISION GRID ────────────────────────────────────────────────────
+
+## Find cells at most (the best-scored labels of the last detector frame).
+const MAX_FIND: int = 12
+## Gallery cells at most (newest first).
+const MAX_GALLERY: int = 24
+## A detection below this score is not a cell (finder.gd MIN_SCORE).
+const FIND_MIN: float = 0.4
+
+
+## The LOOK lane's WorldSense (net_shell.world), or null.
+static func world(m: Object) -> Object:
+	var r: Variant = m.get("ring")
+	if r == null or not is_instance_valid(r) or r.get("mesh") == null:
+		return null
+	var sh: Variant = r.mesh.get("net_shell")
+	if sh == null or not is_instance_valid(sh):
+		return null
+	var w: Variant = sh.get("world")
+	return w if w is Object and is_instance_valid(w) else null
+
+
+## The AR anchors' seam: any object set as the model's meta "anchor_feed" with anchors() ->
+## [{id, label}]. No ARCore in the build (com.google.ar:core is not in the offline Gradle
+## cache), so nothing feeds it yet and no anchor cell is drawn.
+static func anchors(m: Object) -> Array:
+	var feed: Variant = m.get_meta("anchor_feed") if m.has_meta("anchor_feed") else null
+	if feed is Object and is_instance_valid(feed) and (feed as Object).has_method("anchors"):
+		var a: Variant = (feed as Object).call("anchors")
+		return a if a is Array else []
+	return []
+
+
+## Every cell of the grid, in order: look first (the centre), then finds, gallery, anchors.
+static func grid(m: Object) -> Array:
+	var cells: Array = []
+	var w: Object = world(m)
+	var ev: Dictionary = w.call("last_event") if w != null else {}
+	var jpeg: Variant = m.get_meta("teach_look_jpeg", PackedByteArray())
+	cells.append({"kind": "look", "id": "look", "lens": w != null and bool(w.call("lens_open")),
+		"text": String(ev.get("text", "")), "jpeg": jpeg if jpeg is PackedByteArray else PackedByteArray(),
+		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else ""})
+	var best: Dictionary = {}
+	if w != null and w.has_method("last_boxes"):
+		for b: Variant in w.call("last_boxes"):
+			if not b is Dictionary:
+				continue
+			var lb: String = String((b as Dictionary).get("label", ""))
+			var sc: float = float((b as Dictionary).get("score", 0.0))
+			if lb != "" and sc >= FIND_MIN and sc > float(best.get(lb, -1.0)):
+				best[lb] = sc
+	var labels: Array = best.keys()
+	labels.sort_custom(func(a: Variant, b: Variant) -> bool: return float(best[a]) > float(best[b]))
+	for lb: Variant in labels.slice(0, MAX_FIND):
+		cells.append({"kind": "find", "id": String(lb), "label": String(lb), "conf": float(best[lb])})
+	var nv: Variant = m.tick.get("net") if m.get("tick") is Dictionary else null
+	var takes: Array = (nv as Dictionary).get("takes", []) if nv is Dictionary and (nv as Dictionary).get("takes") is Array else []
+	for t: Variant in takes.slice(0, MAX_GALLERY):
+		if not t is Dictionary:
+			continue
+		var path: String = String((t as Dictionary).get("path", ""))
+		cells.append({"kind": "gallery", "id": String((t as Dictionary).get("name", path.get_file())), "path": path,
+			"clip": path.get_extension().to_lower() == "mp4"})
+	for a: Variant in anchors(m):
+		if a is Dictionary:
+			cells.append({"kind": "anchor", "id": String((a as Dictionary).get("id", "")), "label": String((a as Dictionary).get("label", ""))})
+	var counts: Dictionary = {"look": 0, "find": 0, "gallery": 0, "anchor": 0}
+	for c: Dictionary in cells:
+		counts[c.kind] = int(counts[c.kind]) + 1
+	var said: String = "cells=%d look=%d find=%d gallery=%d anchors=%d" % [cells.size(), counts.look, counts.find, counts.gallery, counts.anchor]
+	if said != String(m.get_meta("teach_grid_said", "")):
+		m.set_meta("teach_grid_said", said)
+		print("hexy proof: teach_grid " + said)
+	return cells
+
+
+## One click on a cell: Hexy says what it is in the chat (Connect's one-click explain).
+static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> void:
+	var kind: String = String(a.get("kind", ""))
+	var id: String = String(a.get("id", ""))
+	print("hexy proof: teach_tap kind=%s id=%s" % [kind, id.replace(" ", "_")])
+	var cell: Dictionary = {}
+	for c: Variant in (v.get("grid") if v.get("grid") is Array else grid(m)):
+		if c is Dictionary and String((c as Dictionary).kind) == kind and String((c as Dictionary).id) == id:
+			cell = c
+	var w: Object = world(m)
+	match kind:
+		"look":
+			var seen: String = String(cell.get("text", ""))
+			m.say(("I see: %s" % seen) if seen != "" else "Looking…", now_ms)
+			if w != null:
+				w.call("look")
+		"find":
+			var conf: int = int(roundf(float(cell.get("conf", 0.0)) * 100.0))
+			m.say("%s, %d%% sure. Turn the phone: I guide you to it." % [id, conf], now_ms)
+			if w != null:
+				w.call("find", id)
+		"gallery":
+			m.set_meta("teach_open", String(cell.get("path", "")))
+			# a clip plays in the phone's own player (Godot has no mp4 decoder)
+			if bool(cell.get("clip", false)) and OS.has_feature("android"):
+				OS.shell_open(ProjectSettings.globalize_path(String(cell.get("path", ""))))
+			m.say("%s %s." % ["Clip" if bool(cell.get("clip", false)) else "Photo", id], now_ms)
+		"anchor":
+			m.say("Anchor %s in the room." % (String(cell.get("label", "")) if String(cell.get("label", "")) != "" else id), now_ms)
 
 
 ## (gd1) THE GUIDE, as 04's (learn.gd guide): one plain line that says what Hexy
@@ -250,6 +360,10 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"teach_cell":
+			tap_cell(m, a, v, now_ms)
+		"teach_close":
+			m.set_meta("teach_open", "")
 		"skill":
 			var row: Dictionary = a.get("row", {})
 			# Re-read availability; a stale hit must not bypass a revoked grant.

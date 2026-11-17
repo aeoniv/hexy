@@ -1,182 +1,171 @@
-extends "res://ui/pattern_comb.gd"
-## 03 Teach (sh1): the pattern honeycomb of ui/pattern_comb.gd with its arrows
-## inward (inputs -> pattern -> door). The centre is the skill in hand; a tap on
-## it practises it (opened frame: stations pick inputs / record / practise /
-## match >= 0.7 held 2 s / door bound / done). A door cell picks the next held
-## skill that opens that door; with none it says the match rule.
-## (t9) Two more readings. The recorded movement: while a step is practised the centre
-## shows the stored step's prototype window, one thin line per channel (gold), and the
-## person's own last two seconds on the same lanes (ink): the movement to copy. The
-## practice log: a row of dots at the foot, one per saved skill, drawn fainter the
-## longer since it was practised (hollow = never); a gold core = a Hexy recognised it in
-## practice; a gold ring = the skill in hand. A dot is a handle: it picks that skill.
+extends "res://ui/face.gd"
+## 03 TEACH (gd6, owner-approved redesign): ALL vision on ONE hexagonal grid, a data
+## visualisation. No menus, no rectangles: geometry only, every mark a reading or a handle.
+##   look     the centre cell: the newest camera frame, its outline gold while the lens is open
+##   find     one cell per detected thing: its word, and an arc filled to its confidence
+##   gallery  one cell per photo / clip taken (the shot store; Share no longer shows them):
+##            a photo drawn in its cell, a clip a dashed outline (its poster when one exists)
+##   anchor   AR room anchors, only when a feed has them (no ARCore yet: none)
+## Gestures: a swipe pans (when the grid is larger than the disc), a pinch zooms
+## (ui/teach_grid.gd ZOOMS), one click on a cell is that cell's tap (teach_cell): Hexy says it
+## in the chat; a gallery cell opens the take full in the disc, one click closes it.
+
+const TeachGrid = preload("res://ui/teach_grid.gd")
+
+## A cell's side, as a fraction of the disc radius at zoom 1 (two rings fit the disc).
+const CELL_FRAC: float = 0.17
+
+var zoom: float = 1.0
+var offset: Vector2 = Vector2.ZERO
+var _tex: Dictionary = {}
+var _look_key: int = 0
+var _look_tex: Texture2D = null
 
 
-## The practice log's row: on an arc at the foot of the disc, clear of the comb (COMB_FILL).
-const DOT_RADIUS: float = 0.915
-const DOT_STEP_DEG: float = 10.0
-## A dot fades to this alpha after FADE_DAYS without practice.
-const FADE_DAYS: float = 7.0
-const FADE_MIN: float = 0.25
-
-## Each dot / lesson reading is logged when first drawn (the phone harness reads "hexy drawn:").
-var _dots_told: Dictionary = {}
-var _demo_told: String = ""
-var _progress_told: String = ""
+func hit_at(p: Vector2) -> Dictionary:
+	if p.distance_to(size / 2.0) > side() / 2.0:
+		return {}
+	return super.hit_at(p)
 
 
-func _init() -> void:
-	super()
-	inward = true
+## Drags are the grid's pan (or the cube's turn when there is nothing to pan).
+func swipe_mode(_p: Vector2) -> String:
+	return ""
+
+
+func _cells() -> Array:
+	return view.get("grid", []) if view.get("grid") is Array else []
+
+
+func _side() -> float:
+	return side() / 2.0 * CELL_FRAC
+
+
+func pan(r: Dictionary) -> bool:
+	var origin: Vector2 = r.get("origin", Vector2.ZERO)
+	if origin.distance_to(size / 2.0) > side() / 2.0 or String(view.get("open_take", "")) != "":
+		return false
+	if TeachGrid.pan_limit(_cells().size(), _side(), zoom, side() / 2.0) <= 0.0:
+		return false
+	if String(r.get("phase", "")) != "cancel":
+		offset = TeachGrid.clamp_pan(offset + Vector2(r.get("step", Vector2.ZERO)), _cells().size(), _side(), zoom, side() / 2.0)
+		show_view(view, u)
+	return true
+
+
+## A pinch on the face: one zoom step ("out" bigger, "in" smaller). True: the face took it.
+func zoom_step(dir: String) -> bool:
+	var z: float = TeachGrid.step_zoom(zoom, dir)
+	if z == zoom:
+		return true
+	zoom = z
+	offset = TeachGrid.clamp_pan(offset, _cells().size(), _side(), zoom, side() / 2.0)
+	print("hexy proof: teach_zoom zoom=%.2f" % zoom)
+	show_view(view, u)
+	return true
 
 
 func build(v: Dictionary) -> void:
-	super.build(v)
-	_dots(v)
-
-
-## (gd6, owner yes) 03's comb is 04's: the senses with their live numbers, arrows only
-## for the rules on (inward), a habit's edge gold; the practise handle is on the card.
-func _closed(v: Dictionary, comb: Dictionary) -> void:
-	if not _closed_senses(v, comb):
-		super._closed(v, comb)
-
-
-func opened(v: Dictionary) -> bool:
-	return bool(v.get("practising", false))
-
-
-func centre_action(v: Dictionary) -> Dictionary:
-	var chosen: Dictionary = v.get("chosen", {})
-	if chosen.get("allow", false):
-		return {"do": "teach_allow"}
-	if (v.get("cells", []) as Array).is_empty():
-		return {"do": "teach_empty"}
-	if opened(v) or chosen.is_empty() or chosen.get("offer", false):
-		return {"do": "teach_centre"}
-	return {"do": "skill", "row": chosen}
-
-
-func door_action(v: Dictionary, i: int) -> Dictionary:
-	var door: String = PORTS[i]
-	var cells: Array = v.get("cells", [])
-	var chosen: Dictionary = v.get("chosen", {})
-	var start: int = cells.find(chosen)
-	for k in range(1, cells.size() + 1):
-		var row: Dictionary = cells[(start + k) % cells.size()]
-		if not row.get("offer", false) and door_of(row.get("senses", [])) == door:
-			return {"do": "skill", "row": row}
-	return {"do": "match"}
-
-
-## (gd2) A sense cell opens its card (sense.gd) on TEACH.
-func input_action(v: Dictionary, i: int) -> Dictionary:
-	return {"do": "sense", "sense": String(v["comb"]["inputs"][i].get("name", ""))}
-
-
-func station_action(_v: Dictionary, i: int) -> Dictionary:
-	return {"do": "dot", "i": i}
-
-
-func station(v: Dictionary) -> int:
-	if (v.get("chosen", {}) as Dictionary).is_empty():
-		return 0
-	var n: int = 2 if int(v.get("steps", 0)) > 0 else 1
-	if bool(v.get("practising", false)):
-		n = 3
-	var m: Variant = v.get("match")
-	if m != null and float(m) >= 0.7:
-		n = 4
-	if bool(v.get("glow", false)):
-		n = 5
-	if int(v.get("steps", 0)) > 0 and int(v.get("done", 0)) >= int(v.get("steps", 0)):
-		n = 6
-	return n
-
-
-## (t9) The centre of the opened frame: the recorded movement and the person's own on the same lanes.
-## With no stored prototype (an older record) the six-line signature stays: nothing is made up.
-func _centre_mark(v: Dictionary, c0: Vector2, R: float, row: Dictionary) -> void:
-	_progress(v, c0, R)
-	var demo: Array = v.get("demo", [])
-	if demo.is_empty():
-		super._centre_mark(v, c0, R, row)
+	var open: String = String(v.get("open_take", ""))
+	if open != "":
+		_open_take(open)
 		return
-	var live: Array = v.get("live", [])
-	var w: float = R * 0.36
-	var h: float = R * 0.34
-	var n: int = demo.size()
-	var slots: int = (demo[0] as Array).size()
-	for k in range(n):
-		var y: float = c0.y - h / 2.0 + (float(k) + 0.5) * h / float(n)
-		var amp: float = h / float(n) * 0.45
-		_lane(demo[k] as Array, Vector2(c0.x - w / 2.0, y), w, amp, 0, slots, Color(GOLD, 0.7))
-		if k < live.size():
-			_lane(live[k] as Array, Vector2(c0.x - w / 2.0, y), w, amp, maxi(0, slots - (live[k] as Array).size()), slots, Kit.INK)
-	var told: String = "%s|%d" % [String(v.get("name", "")), int(v.get("step", 0))]
-	if told != _demo_told:
-		_demo_told = told
-		print("hexy drawn: teach demo %s" % String(v.get("name", "")))
-
-
-## (gd1) The practice's progress on the centre: the hold at the pass as a ring
-## filling over MATCH_HOLD_S (gold once held), and "step k/n" at the circle's foot.
-func _progress(v: Dictionary, c0: Vector2, R: float) -> void:
-	var steps: int = int(v.get("steps", 0))
-	if steps <= 0:
-		return
-	var r: float = R * 0.26 + 5.0 * u
-	var top: float = -PI / 2.0
-	var m: Variant = v.get("match")
-	var held: float = float(v.get("held_s", 0.0)) if m != null and float(m) >= MATCH_PASS else 0.0
-	arc(c0, r, 0.0, TAU, TRACK, Style.LINE_W * u)
-	var f: float = clampf(held / 2.0, 0.0, 1.0)
-	if f > 0.0:
-		arc(c0, r, top, top + TAU * f, GOLD, Style.STRUT * u)
-	var fs: int = Style.type_px(Style.SMALL, u)
-	var k: int = clampi(int(v.get("step", 1)), 1, steps)
-	text(Rect2(c0 + Vector2(-R * 0.2, R * 0.13), Vector2(R * 0.4, float(fs) * 1.4)), "%d/%d" % [k, steps], fs, Kit.INK, true, 1)
-	var told: String = "%s|%d|%s" % [String(v.get("name", "")), k, "held" if f >= 1.0 else "hold"]
-	if told != _progress_told:
-		_progress_told = told
-		print("hexy drawn: teach progress %d/%d %s" % [k, steps, "held" if f >= 1.0 else "holding" if f > 0.0 else "copying"])
-
-
-## One lane: `vals` (0.5 = the lane's mid) at sample slots `from`.. of `slots` across `w` from `left`.
-func _lane(vals: Array, left: Vector2, w: float, amp: float, from: int, slots: int, color: Color) -> void:
-	if vals.size() < 2:
-		return
-	var pts: PackedVector2Array = PackedVector2Array()
-	for i in range(vals.size()):
-		var x: float = left.x + w * float(from + i) / float(maxi(1, slots - 1))
-		var d: float = clampf((float(vals[i]) - 0.5) * 2.0, -1.25, 1.25)
-		pts.append(Vector2(x, left.y - d * amp))
-	polyline(pts, color, Style.LINE_W * u)
-
-
-## (t9) The practice log, a row of dots on an arc at the foot of the disc.
-func _dots(v: Dictionary) -> void:
-	var dots: Array = v.get("dots", [])
-	if dots.is_empty():
-		return
-	var c0: Vector2 = size / 2.0
+	var cells: Array = _cells()
+	var s: float = _side() * zoom
+	var c0: Vector2 = size / 2.0 + offset
 	var rd: float = side() / 2.0
-	var pr: float = rd * 0.032
-	var step: float = deg_to_rad(minf(DOT_STEP_DEG, 100.0 / float(maxi(1, dots.size() - 1))))
-	for i in range(dots.size()):
-		var d: Dictionary = dots[i]
-		var at: Vector2 = c0 + Vector2.from_angle(PI / 2.0 + (float(i) - float(dots.size() - 1) / 2.0) * step) * rd * DOT_RADIUS
-		var days: float = float(d.get("days", -1.0))
-		var alpha: float = FADE_MIN if days < 0.0 else clampf(1.0 - days / FADE_DAYS, FADE_MIN, 1.0)
-		var ok: bool = d.get("available") != false
-		circle(at, pr, Color(Style.LINE, alpha), days >= 0.0 and days < 1.0 and ok, Style.LINE_W * u, 0.0 if days >= 0.0 and ok else 2.0 * u, 2.0 * u)
-		if bool(d.get("chosen", false)):
-			circle(at, pr * 1.7, GOLD, false, Style.LINE_W * u)
-		var taught: int = int(d.get("taught", 0))
-		if taught > 0:
-			circle(at, pr * 0.5, GOLD, true)
-		hit(Rect2(at - Vector2.ONE * rd * 0.075, Vector2.ONE * rd * 0.15), {"do": "teach_pick", "i": i})
-		var key: String = "%s|%d" % [String(d.get("name", "")), taught]
-		if not _dots_told.has(key):
-			_dots_told[key] = true
-			print("hexy drawn: teach %s %s" % ["dot" if taught > 0 else "held", String(d.get("name", ""))])
+	var lay: Array[Dictionary] = TeachGrid.layout(cells.size(), s)
+	for i in range(cells.size()):
+		var cell: Dictionary = cells[i]
+		var at: Vector2 = c0 + Vector2(lay[i]["at"])
+		if at.distance_to(size / 2.0) > rd + s:
+			continue
+		match String(cell.get("kind", "")):
+			"look":
+				_look(cell, at, s)
+			"find":
+				_find(cell, at, s)
+			"gallery":
+				_take(cell, at, s)
+			"anchor":
+				poly(_hex(at, s * 0.92), Style.NONE, Color(Style.LINE, 0.7), px(1.0), px(2.0), px(3.0))
+		if at.distance_to(size / 2.0) <= rd:
+			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6),
+				{"do": "teach_cell", "kind": String(cell.get("kind", "")), "id": String(cell.get("id", ""))})
+
+
+func _hex(at: Vector2, s: float) -> PackedVector2Array:
+	var pts := PackedVector2Array()
+	for k in range(6):
+		pts.append(at + Vector2.from_angle(deg_to_rad(60.0 * k)) * s)
+	return pts
+
+
+func _uv(pts: PackedVector2Array, at: Vector2, s: float) -> PackedVector2Array:
+	var uv := PackedVector2Array()
+	for p: Vector2 in pts:
+		uv.append((p - (at - Vector2.ONE * s)) / (s * 2.0))
+	return uv
+
+
+func _look(cell: Dictionary, at: Vector2, s: float) -> void:
+	var pts: PackedVector2Array = _hex(at, s * 0.94)
+	var jpeg: PackedByteArray = cell.get("jpeg", PackedByteArray())
+	if not jpeg.is_empty():
+		var key: int = hash(jpeg)
+		if key != _look_key:
+			_look_key = key
+			var img := Image.new()
+			_look_tex = ImageTexture.create_from_image(img) if img.load_jpg_from_buffer(jpeg) == OK else null
+		if _look_tex != null:
+			tex_poly(pts, _uv(pts, at, s * 0.94), _look_tex, Style.TINT)
+	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
+	poly(pts, Color(Kit.ACCENT, 0.10) if _look_tex == null else Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
+
+
+func _find(cell: Dictionary, at: Vector2, s: float) -> void:
+	var conf: float = clampf(float(cell.get("conf", 0.0)), 0.0, 1.0)
+	poly(_hex(at, s * 0.94), Color(Kit.ACCENT, 0.08 + 0.22 * conf), Color(Style.LINE, 0.8), px(1.0))
+	var top: float = -PI / 2.0
+	arc(at, s * 0.62, top, top + TAU * conf, Kit.GOLD, px(2.0))
+	label(at + Vector2(0.0, Style.type_px(Style.SMALL, u) * 0.35), String(cell.get("label", "")),
+		maxi(8, int(Style.type_px(Style.SMALL, u) * 0.8 * minf(zoom, 1.5))), Kit.INK, true)
+
+
+func _take(cell: Dictionary, at: Vector2, s: float) -> void:
+	var pts: PackedVector2Array = _hex(at, s * 0.94)
+	var t: Texture2D = _texture(String(cell.get("path", "")))
+	if t != null:
+		tex_poly(pts, _uv(pts, at, s * 0.94), t, Style.TINT)
+	if bool(cell.get("clip", false)):
+		poly(pts, Style.NONE, Kit.GOLD, px(1.0), px(4.0), px(3.0))
+	else:
+		poly(pts, Color(Kit.ACCENT, 0.12) if t == null else Style.NONE, Kit.GOLD, px(1.0))
+
+
+## A photo's image, or a clip's poster (the same name as .jpg), cached; null when none.
+func _texture(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if _tex.has(path):
+		return _tex[path]
+	var src: String = path if path.get_extension().to_lower() == "jpg" else path.get_basename() + ".jpg"
+	var tex: Texture2D = null
+	if FileAccess.file_exists(src):
+		var img: Image = Image.load_from_file(src)
+		if img != null:
+			tex = ImageTexture.create_from_image(img)
+	_tex[path] = tex
+	return tex
+
+
+## The take opened full: one big hexagon over the disc; one click anywhere closes it.
+func _open_take(path: String) -> void:
+	var c: Vector2 = size / 2.0
+	var s: float = side() / 2.0 * 0.92
+	var pts: PackedVector2Array = _hex(c, s)
+	var t: Texture2D = _texture(path)
+	if t != null:
+		tex_poly(pts, _uv(pts, c, s), t, Style.TINT)
+	poly(pts, Style.NONE, Kit.GOLD, px(2.0), px(4.0) if path.get_extension().to_lower() == "mp4" else 0.0, px(3.0))
+	hit(Rect2(c - Vector2.ONE * s, Vector2.ONE * s * 2.0), {"do": "teach_close"})

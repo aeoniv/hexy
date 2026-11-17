@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "gallery", "shot_hold"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "shot_hold"]
 ## (port batch 2) The two cells the owner added to the honeycomb: LOOK (one tap, the original
 ## world_sense look) and LIVE (the original live wire's start / stop, on_live_set).
 const CELL_LOOK: String = "look"
@@ -467,11 +467,10 @@ static func view(m: Object) -> Dictionary:
 	acts.append({"name": CELL_LOOK, "why": "" if not nv.is_empty() else "the mesh is off"})
 	acts.append({"name": CELL_LIVE, "why": "" if not nv.is_empty() else "the mesh is off"})
 	out["activity_doors"] = acts
-	# (one tap per feature) no handles on the screen; the gallery opens from the shot's result.
+	# (one tap per feature) no handles on the screen. (gd6 teach grid) no gallery on Share: the
+	# takes are cells of Teach's vision grid.
 	out["net_ring"] = ""
 	out["net_handles"] = []
-	out["gallery"] = (nv.get("takes", []) as Array).duplicate(true) if bool(_state(m).get("gallery", false)) and nv.get("takes") is Array else []
-	out["gallery_open"] = bool(_state(m).get("gallery", false))
 	# (share refactor) each act: one button (start, stop while it runs) and its progress bar
 	var rows: Array = []
 	for d: Dictionary in acts:
@@ -568,8 +567,6 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			else:
 				print("hexy proof: net_press handle=%s" % String(a.get("handle", "")))
 				sh.press(String(a.get("handle", "")))
-		"gallery":
-			_put(m, "gallery", not bool(_state(m).get("gallery", false)))
 		"activity_door":
 			var act: String = String(a.get("act", ""))
 			# (one tap per feature) look and live are one tap on the original lanes; song and
@@ -581,8 +578,6 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				else:
 					net_shell(m).press(act)
 				return {}
-			if act == Spine.DOOR_SHOT:
-				_put(m, "gallery", false)
 			# (share refactor) one rule for the four doors: the Hexy touched, else the first linked
 			var selected: String = chosen_peer(m)
 			var linked: bool = selected != ""
@@ -615,7 +610,6 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				print("hexy proof: shot_hold phase=end")
 				m._do_reason(Spine.ACT_ACT_STOP, {"kind": Spine.DOOR_SHOT}, now_ms)
 				return {}
-			_put(m, "gallery", false)
 			var hpeer: String = chosen_peer(m)
 			var hwhy: String = _door_reason(m, Spine.DOOR_SHOT, hpeer != "")
 			print("hexy proof: shot_hold phase=start peer=%s why=%s" % [hpeer.substr(0, 8), hwhy if hwhy != "" else "-"])

@@ -394,6 +394,8 @@ var _frame_boxes: Array = []
 var _preview := false
 ## The last frame's whole inventory, for the panel. Words and counts only.
 var _seen_groups: Array = []
+## (gd6 teach grid) the last detector frame's boxes, label + score: Teach's find cells.
+var _last_boxes: Array = []
 ## The frame the plugin last reported, in pixels. TWO INTS, and they exist so a
 ## box centre can be placed on a screen whose aspect is not the lens's.
 var _frame_w := 0
@@ -606,6 +608,11 @@ func fault() -> String:
 ## is words and counts — there is no picture behind it to leak.
 func seen_groups() -> Array:
 	return _seen_groups.duplicate(true)
+
+
+## (gd6 teach grid) the last frame's boxes ([Finder.make_box] dictionaries).
+func last_boxes() -> Array:
+	return _last_boxes.duplicate(true)
 
 
 ## The lens frame the plugin last reported, in pixels. (0, 0) off Android.
@@ -910,6 +917,7 @@ func set_mock_battery(percent: int) -> void:
 func feed_boxes(boxes: Array, now_ms: int = -1) -> void:
 	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
 	_seen_groups = Finder.inventory_groups(boxes)
+	_last_boxes = boxes.duplicate(true)
 	if _look_pending != "":
 		_stop_detector()
 		_deliver_look(Finder.inventory_line(boxes))
