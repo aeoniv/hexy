@@ -1690,6 +1690,8 @@ func match_result(result: Dictionary, now_ms: int) -> void:
 ## A match needs this phone's birth. Offer the existing chat ask with one chip.
 func offer_match_birth(now_ms: int) -> void:
 	if birth_ask.active():
+		# (gd6) the ask is open: it keeps its step (the answers given stay); only the proof
+		print("hexy proof: connect_birth_ask why=offer_while_open step=%s" % birth_ask.step)
 		return
 	_match_birth_offer = true
 	_match_birth_until_ms = now_ms + Connect.MatchWish.LAPSE_MS
@@ -1708,7 +1710,19 @@ func birth_answer(text: String, now_ms: int) -> void:
 	_tapped()
 	_append_drop({"kind": "me", "text": text, "buttons": []}, now_ms)
 	pass  # (ui1) the band stays as the person left it
-	var r: Dictionary = birth_ask.take(text, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+	# (gd6, owner 2026-11-17) one line holds it all: "1985-03-14 07:30 Lisbon", "14/03/1985 7:30 Sao Paulo"
+	var said: String = text
+	var parts: PackedStringArray = text.strip_edges().split(" ", false)
+	if birth_ask.step == "date" and parts.size() >= 3 and parts[1].contains(":"):
+		var r0: Dictionary = birth_ask.take(parts[0], OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+		if birth_ask.step == "hour" and (r0["args"] as Dictionary).is_empty():
+			birth_ask.take(parts[1], OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+			said = " ".join(parts.slice(2))
+		else:
+			print("hexy proof: connect_birth_reject why=date_unread text=%s" % parts[0])
+	var r: Dictionary = birth_ask.take(said, OS.get_locale(), Clock.the().zone_minutes(), Clock.the().local_date())
+	if (r["args"] as Dictionary).is_empty():
+		print("hexy proof: connect_birth_reject why=step_%s" % birth_ask.step)
 	if not birth_ask.active() and (r["args"] as Dictionary).is_empty():
 		_match_birth_peer = ""
 	var args: Dictionary = r["args"]
@@ -1717,6 +1731,7 @@ func birth_answer(text: String, now_ms: int) -> void:
 			say(String(r["say"]), now_ms)
 		return
 	var done: Dictionary = act("birth_set", args)
+	print("hexy proof: %s" % ("connect_birth_saved date=%s" % String(args.get("date", "")) if bool(done["ok"]) else "connect_birth_reject why=%s" % String(done.get("reason", "")).replace(" ", "_")))
 	if bool(done["ok"]):
 		_match_birth_offer = false
 		if String(r["how"]) == "city":

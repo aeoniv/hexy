@@ -310,6 +310,8 @@ func _show_rows() -> void:
 	connect_rows.position = Vector2.ZERO
 	connect_rows.size = size
 	connect_rows.set("band_top", centre.y + inner)
+	connect_rows.set("disc_c", centre)
+	connect_rows.set("disc_r", inner)
 	connect_rows.visible = not v.is_empty()
 	connect_rows.call("show_view", v, u)
 
