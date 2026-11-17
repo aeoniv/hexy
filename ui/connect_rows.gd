@@ -24,6 +24,8 @@ const LG: float = 0.09
 ## The cross hub (centre to each gate's line 1), in units of w: room for the date.
 const HUB: float = 0.62
 const GAP: float = 10.0
+## The clock's ring radius, in units of a gate's width.
+const RING: float = 1.25
 ## The cross: each gate's direction from the cross centre.
 const GATES: Array = [["p_sun", Vector2(0, -1)], ["p_earth", Vector2(0, 1)], ["d_sun", Vector2(-1, 0)], ["d_earth", Vector2(1, 0)]]
 
@@ -38,6 +40,9 @@ var _said: String = ""
 func _init() -> void:
 	super()
 	visible = false
+	# (phone 139 screenshot: the cross cut off at the cube field's bottom) face.gd clips to its rect;
+	# this layer draws outside the field (above and below the disc), so it never clips
+	clip_contents = false
 
 
 func _c() -> Vector2:
@@ -111,19 +116,21 @@ func cross_w() -> float:
 	var room: float = floor_y() - (_c().y + _r()) - px(GAP) * 2.0
 	# (owner, build 138: "turn the hexagrams 90 degrees to look like a clock") each gate's lines run
 	# along its ray like a clock hand: its extent along the ray is w, across it the stack
-	var w: float = room / (2.0 * (HUB + 1.0))
-	return clampf(w, px(16.0), size.x * 0.25)
+	# (owner, build 139: "circular like a clock") a ring of radius RING w; each gate on it, its
+	# lines radial: extent = 2 (RING + 1/2) w
+	var w: float = room / (2.0 * (RING + 0.5))
+	return clampf(w, px(16.0), size.x * 0.2)
 
 
 func cross_c() -> Vector2:
 	var w: float = cross_w()
-	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + w * HUB + w)
+	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + w * (RING + 0.5))
 
 
 ## Where the gate in direction dir sits (its figure's centre).
 func gate_at(dir: Vector2) -> Vector2:
 	var w: float = cross_w()
-	return cross_c() + dir * (w * HUB + w / 2.0)
+	return cross_c() + dir * (w * RING)
 
 
 ## The moons' centre line, above the disc.
@@ -136,6 +143,14 @@ func build(v: Dictionary) -> void:
 	# THE CROSS OF INCARNATION, below the radar
 	var cr: Dictionary = v.get("cross", {}) if v.get("cross") is Dictionary else {}
 	var cw: float = cross_w()
+	# the clock face: its ring through the four gates, a tick at each hour between them
+	var cc0: Vector2 = cross_c()
+	circle(cc0, cw * RING, Color(Style.LINE, 0.35), false, px(1.5))
+	for hr in range(12):
+		if hr % 3 != 0:
+			var ha: float = TAU * float(hr) / 12.0
+			var hd: Vector2 = Vector2(sin(ha), -cos(ha))
+			line(cc0 + hd * cw * (RING - 0.12), cc0 + hd * cw * (RING + 0.12), Color(Style.LINE, 0.5), px(1.5))
 	for g: Array in GATES:
 		var dir: Vector2 = g[1]
 		var at: Vector2 = gate_at(dir)
@@ -145,7 +160,7 @@ func build(v: Dictionary) -> void:
 		hit(_box(at, cw, inward), {"do": "gate", "k": String(g[0])})
 		said.append("%s=%s" % [g[0], "y" if cr.get(g[0]) is Dictionary else "?"])
 	var date: String = String(cr.get("date", ""))
-	var fs: int = clampi(int(cw * HUB * 0.55), Style.type_px(Style.SMALL, u), Style.type_px(Style.BODY * 2, u))
+	var fs: int = clampi(int(cw * 0.32), Style.type_px(Style.SMALL, u), Style.type_px(Style.BODY * 2, u))
 	label(cross_c() + Vector2(0.0, float(fs) * 0.35), date if date != "" else "?", fs, Style.BRIGHT if date != "" else Style.DIM, true)
 	said.append("date=%s w=%d" % [date if date != "" else "?", int(cw)])
 	# THE MOONS, above the radar: mine left, the friend's right
@@ -175,18 +190,8 @@ func build(v: Dictionary) -> void:
 		poly(HexGrid.hexagon(dp, px(6.5 if lit else 3.5)), (TONE_COLOR[tone] if tone != "" else Style.DIM) if lit else Color(Style.DIM, 0.6))
 	hit(Rect2(Vector2(l0.x, y - px(14.0)), Vector2(maxf(px(24.0), l1.x - l0.x), px(28.0))), {"do": "moon", "k": "link"})
 	said.append("moon=%s kind=%d" % [tone if tone != "" else "?", kind])
-	# do together: one handle, right of the friend's Moon
+	# (owner, build 139) no Do together handle here: it is the "together" chip on a touched Hexy
 	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
-	var r: float = px(13.0)
-	var hp: Vector2 = Vector2(minf(b.x + mw / 2.0 + r + px(10.0), size.x - r - 2.0), y)
-	if tr.is_empty():
-		poly(HexGrid.hexagon(hp, r), Style.NONE, Color(Style.AMBER, 0.5), px(1.0), px(3.0), px(2.0))
-	else:
-		var live: bool = String(tr.get("start", "")) != ""
-		poly(HexGrid.hexagon(hp, r), Style.NONE, Color(Style.AMBER, 1.0 if live else 0.6), px(1.6 if live else 1.0))
-		var la: float = deg_to_rad(-90.0 + 60.0 * float(int(tr.get("line", 0))))
-		poly(HexGrid.hexagon(hp + Vector2(cos(la), sin(la)) * r * 0.55, r * 0.25), Color(Style.AMBER, 1.0 if live else 0.6))
-	hit(Rect2(hp - Vector2(r, r), Vector2(r, r) * 2.0), {"do": "together_rule"})
 	var line_said: String = " ".join(said) + " together=" + String(tr.get("activity", "none"))
 	if line_said != _said:
 		_said = line_said
