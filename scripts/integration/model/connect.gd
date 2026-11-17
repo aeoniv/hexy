@@ -931,14 +931,17 @@ static func _together_proof(what: String) -> void:
 
 
 ## The acts together, the pair's suggestion first (together_rule's start, from the relation).
+## (owner, build 140: "together has to show the 6 options") the six activities of the six lines
+## (q6/relation.gd LINE_ACTIVITIES), the pair's suggestion first: [{id, label, start}].
 static func together_choices(m: Object) -> Array:
-	var first: String = String(together_rule(m).get("start", ""))
+	var first: String = String(together_rule(m).get("activity", ""))
 	var out: Array = []
-	if TOGETHER.has(first):
-		out.append(first)
-	for k: String in TOGETHER:
-		if not out.has(k):
-			out.append(k)
+	for a: Dictionary in PairRelation.LINE_ACTIVITIES:
+		var row: Dictionary = {"id": String(a["id"]), "label": String(a["id"]).replace("_", " "), "start": String(ACTIVITY_START.get(String(a["id"]), "rhythm"))}
+		if row.id == first:
+			out.push_front(row)
+		else:
+			out.append(row)
 	return out
 
 
@@ -948,16 +951,17 @@ static func ask_together(m: Object, peer: String, now_ms: int) -> void:
 	m.set_meta("connect_together_line", line_said)
 	m.set_meta("connect_together_peer", peer)
 	m.say(line_said, now_ms)
-	print("hexy proof: connect_together_ask peer=%s choices=%s" % [peer.left(8), ",".join(together_choices(m))])
+	print("hexy proof: connect_together_ask peer=%s choices=%s" % [peer.left(8), ",".join(together_choices(m).map(func(r): return String(r.id)))])
 
 
 ## A choice tapped: the act together starts with that Hexy invited (the other phone joins with one tap).
-static func start_together(m: Object, kind: String, now_ms: int) -> void:
+static func start_together(m: Object, activity: String, now_ms: int) -> void:
 	var peer: String = String(m.get_meta("connect_together_peer", ""))
+	var kind: String = String(ACTIVITY_START.get(activity, activity))
 	m.set_meta("connect_together_line", "")
 	var reply: Dictionary = m.act(Spine.ACT_ACT_START, {"kind": kind, "args": {"peer": peer}})
-	print("hexy proof: connect_together_start kind=%s peer=%s ok=%s why=%s" % [kind, peer.left(8), str(bool(reply.get("ok", false))), String(reply.get("reason", "")).replace(" ", "_")])
-	m.say(("%s: invited." % kind) if bool(reply.get("ok", false)) else String(reply.get("reason", "%s: not now" % kind)), now_ms)
+	print("hexy proof: connect_together_start activity=%s kind=%s peer=%s ok=%s why=%s" % [activity, kind, peer.left(8), str(bool(reply.get("ok", false))), String(reply.get("reason", "")).replace(" ", "_")])
+	m.say(("%s: invited." % activity.replace("_", " ")) if bool(reply.get("ok", false)) else String(reply.get("reason", "%s: not now" % kind)), now_ms)
 
 
 ## (gd6 connect) The proof lines of Connect (face_connect.gd prints them once a second).
@@ -1142,7 +1146,7 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 					if not ask_birth(m, now_ms, "moon"):
 						explain(m, "moon_link", "none", "Moons: tap match to compare.", now_ms)
 				else:
-					explain(m, "moon_link", String(mp["rel"]), "Design Moons: %s (%s), %d lines apart." % [String(mp["rel"]), String(mp["tone"]), int(mp.get("kind", 0))], now_ms)
+					explain(m, "moon_link", String(mp["rel"]), "Design Moons: your line %d, friend's line %d: %s (%s)." % [int(mp["mine"]["line"]), int(mp["theirs"]["line"]), String(mp["rel"]), String(mp["tone"])], now_ms)
 			elif mo is Dictionary:
 				explain(m, "moon_" + which, "%d.%d" % [int(mo["king_wen"]), int(mo["line"])], "%s design Moon: gate %d, line %d." % ["Your" if which == "mine" else "Friend's", int(mo["king_wen"]), int(mo["line"])], now_ms)
 			elif which == "mine":

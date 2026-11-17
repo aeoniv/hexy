@@ -250,7 +250,8 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		# "too noisy, retry" after a failed one (a handle that asks the round again)
 		var said_label: String = String(met.get("label", ""))
 		if said_label != "":
-			label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), said_label, Style.type_px(Style.TINY, u), Color(MARK, light), false)
+			pass  # (owner, build 140: "a (?) on the hexy icon ... nonsense") the range label ("?" = no
+			# distance measured yet) is no longer drawn: one clean mark; the distance is said on the tap
 			# (owner 2026-11-17 "two separated icons") the label is no handle of its own: one mark,
 			# its one tap (connect.gd "peer") also asks the range again when it failed
 		var said: String = "%s m=%s angle=%d label=%s" % [String(mk["id"]).left(8), dtext, int(roundf(float(met["angle"]))), said_label]

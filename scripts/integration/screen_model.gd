@@ -1774,8 +1774,8 @@ func _together_chips(bubbles: Array) -> void:
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
 		if String(b.side) == "hexy" and String(b.get("text", "")) == said:
-			for kind: String in Connect.together_choices(self):
-				(b.chips as Array).append({"id": "%s|%s" % [TOGETHER_CHIP, kind], "label": kind, "live": true})
+			for row: Dictionary in Connect.together_choices(self):
+				(b.chips as Array).append({"id": "%s|%s" % [TOGETHER_CHIP, String(row.id)], "label": String(row.label), "live": true})
 			return
 
 
