@@ -125,6 +125,10 @@ static func collect(screen: Control, face_name: String) -> Array:
 					out.append({"face": face_name, "handle": "sense_close", "at": cube.position + card.position + Vector2(pr.get_center().x, cy)})
 			else:
 				_face_hits(out, face_name, f.get("hits"), cube.position, Rect2(cube.get("content")).position, f)
+				# (gd6) Connect's rows and the touched Hexy's acts, under the disc
+				var rows: Control = cube.get("connect_rows")
+				if rows != null and rows.visible:
+					_face_hits(out, face_name, rows.get("hits"), cube.position, rows.position, rows)
 			if st == 7:
 				_reflect_hits(out, f, cube.position + Rect2(cube.get("content")).position)
 				_seats(out, cube)

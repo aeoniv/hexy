@@ -60,7 +60,18 @@ func _run() -> void:
 		return
 	var a = Backend.new(dir.path_join("a.json"))
 	var b = Backend.new(dir.path_join("b.json"))
+	# (gd6 flow, owner 2026-11-17) opening Connect with no birth: Hexy asks in the chat at once
+	var o = Model.new()
+	o.ring = a
+	o.update({"birth": null, "peers": []}, 0)
+	o.go(5, 0)
+	o.update({"birth": null, "peers": []}, 1)
+	check(o.birth_ask.active() and o.birth_ask.step == "date", "opening Connect without a birth: Hexy asks for it in the chat")
+	o.update({"birth": null, "peers": []}, 2)
+	check(o.birth_ask.step == "date", "asked once, not again on the next tick")
+	# the match path below runs after that first ask was answered elsewhere
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)
 	m.ring = a
 	var tk: Dictionary = {"birth": null, "X": 3, "cast_noise": true,
 		"peers": [{"id": "peer", "name": "other", "direct": true, "linked": true}]}
@@ -98,6 +109,7 @@ func _run() -> void:
 	check(a.calls[-1] == ["match_tap", {"peer": "peer"}] and m._match_birth_peer == "", "keeping birth resumes the requested match once")
 	check(m.chat_line(120014).text.contains(Connect.MATCH_ASKED), "successful resumed match uses plain words")
 	var n = Model.new()
+	n.set_meta("connect_birth_asked", true)
 	n.ring = b
 	n.update({"birth": null}, 0)
 	n.offer_match_birth(1)
@@ -178,8 +190,11 @@ func _phone_entry(dir: String, phone: Vector2) -> void:
 	await process_frame
 	_tap(viewport, s, "blip_peer")
 	_tap(viewport, s, "card_match")
-	_tap(viewport, s, "chip_ask_birth")
-	check(m.birth_ask.step == "date" and m.chat_open, "printed peer, match and birth chips start the local ask")
+	# (gd6 flow) Connect already asked in the chat on opening; Hexy's line opens the chat
+	if not m.chat_open:
+		m.open_chat(Clock.now_ms())
+		await process_frame
+	check(m.birth_ask.step == "date" and m.chat_open, "on Connect Hexy asks the birth in the chat (no chip)")
 	var at: Vector2 = _centre(s, "chat_field")
 	_pointer(viewport, at, true)
 	await process_frame
