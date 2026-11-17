@@ -169,12 +169,11 @@ func build(v: Dictionary) -> void:
 	# (cl2) the rings are the original radar's (scripts/integration/radar/fly_calcium_radar_original.gd:
 	# touch / room / far at 0.30 / 0.56 / 0.82 of its field), handed in by the model.
 	if v.get("metric") is Dictionary:
-		_metric_rings(v["metric"], dashed, not (shell is Dictionary))
+		_metric_rings(v["metric"], dashed, true)
 	else:
 		_orig_rings(v, dashed)
-	if shell is Dictionary:
-		_shell(v, shell)
-		return
+	# (gd6 fix, owner 2026-11-17) a touched Hexy's acts (chat, match, leave) are a row UNDER the
+	# radar (ui/connect_rows.gd): nothing is drawn over the dot, the radar stays as it is
 	# (gd6 connect) the GOAL: the friend's measured direction on the rim, only with my compass to
 	# turn it onto the screen; none measured, nothing drawn (no fake arrow)
 	_goal_mark(v.get("goal"), fdeg)
