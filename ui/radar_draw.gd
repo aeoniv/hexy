@@ -135,10 +135,9 @@ static func blips(glance: Array, centre: Vector2, rim: float, u: float) -> Array
 ## (connect refactor, owner 2026-11-09) THE CALCIUM RADAR AS A COMPASS ROSE ON CONNECT. The eight
 ## wedges are fixed to the world: wedge 0 is north, clockwise, the rose turned by my phone's compass
 ## (`my_deg`) so each wedge stays on its true direction; a tiny N on the rim, nothing else written.
-## The wedge fill is the brain's activity (its eight levels); the rim's bump lights the wedge the
-## brain is turning toward (its heading); the needle is Hexy's attention (the brain's heading, which
-## a Hexy near pulls as its goal): short and thin with a dot at its tip. `v`: sectors, bump,
-## brain_deg. Returns the needle's screen degrees or null.
+## The wedge fill is the brain's activity (its eight compass cells, fly_central_complex.gd); the
+## rim's bump is those same cells, scaled so the brightest reads 1 (connect.gd cells_bump): the
+## lit arc IS the brain's heading. (gd6 connect) no needle. `v`: sectors, bump. Returns null.
 static func calcium(f: Control, v: Dictionary, my_deg: Variant = null) -> Variant:
 	var uu: float = unit(f)
 	var c: Vector2 = f.size / 2.0
@@ -162,20 +161,16 @@ static func calcium(f: Control, v: Dictionary, my_deg: Variant = null) -> Varian
 			arc_pts.append(c + p)
 		if arc_pts.size() >= 2:
 			f.call("polyline", arc_pts, Color(STROKE, a), Style.STRUT * uu)
-	var na: float = deg_to_rad(rot - 90.0)
-	# the N: three strokes just inside the rim at north (a mark, not a word)
-	var np: Vector2 = c + Vector2(cos(na), sin(na)) * (RIM_UNITS - 8.0) * uu
-	var h: float = 2.5 * uu
-	var nc: Color = Color(STROKE, 0.85)
-	f.call("line", np + Vector2(-h, h), np + Vector2(-h, -h), nc, maxf(1.0, 0.8 * uu))
-	f.call("line", np + Vector2(-h, -h), np + Vector2(h, h), nc, maxf(1.0, 0.8 * uu))
-	f.call("line", np + Vector2(h, h), np + Vector2(h, -h), nc, maxf(1.0, 0.8 * uu))
-	var brain: Variant = v.get("brain_deg")
-	if brain is float or brain is int:
-		var deg: float = fposmod(float(brain) + rot, 360.0)
-		var d: Vector2 = Vector2(sin(deg_to_rad(deg)), -cos(deg_to_rad(deg)))
-		var stroke: Dictionary = hair(f, MARK, Style.LINE_W)
-		f.call("line", c + d * 30.0 * uu, c + d * 62.0 * uu, stroke.color, stroke.width)
-		f.call("circle", c + d * 62.0 * uu, 2.6 * uu, MARK, true)
-		return deg
+	# the N: three strokes just inside the rim at north (a mark, not a word); (gd6 connect) only
+	# with my compass: without one the top is not north and the N would claim it
+	if my_deg is float or my_deg is int:
+		var na: float = deg_to_rad(rot - 90.0)
+		var np: Vector2 = c + Vector2(cos(na), sin(na)) * (RIM_UNITS - 8.0) * uu
+		var h: float = 2.5 * uu
+		var nc: Color = Color(STROKE, 0.85)
+		f.call("line", np + Vector2(-h, h), np + Vector2(-h, -h), nc, maxf(1.0, 0.8 * uu))
+		f.call("line", np + Vector2(-h, -h), np + Vector2(h, h), nc, maxf(1.0, 0.8 * uu))
+		f.call("line", np + Vector2(h, h), np + Vector2(h, -h), nc, maxf(1.0, 0.8 * uu))
+	# (gd6 connect, owner 2026-11-17) no needle: every mark a reading. The brain's heading IS
+	# the rim's lit bump (its compass cells); a white bar beside it read nothing more.
 	return null

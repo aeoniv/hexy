@@ -33,6 +33,11 @@ const RADAR_R_PX: float = 400.0
 ## A value the tick does not hold stays null here and is drawn absent.
 
 const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
+## (gd6 connect, owner 2026-11-17) the GRAPHS of Connect: the goal's real direction, the Q6
+## distances of the triangle and the pair's activity rule.
+const GoalBearing = preload("res://scripts/logic/mesh/goal_bearing.gd")
+const PairRelation = preload("res://scripts/logic/q6/relation.gd")
+const Q6Graph = preload("res://scripts/logic/q6/graph.gd")
 const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 const MatchWish = preload("res://scripts/logic/mesh/match_wish.gd")
 const MATCH_ASKED: String = "Match asked."
@@ -65,7 +70,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry", "together_rule"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -245,6 +250,34 @@ static func bump(heading: Variant) -> Variant:
 	return raw.map(func(v: float) -> float: return v / peak)
 
 
+## (gd6 connect, owner 2026-11-17) THE RIM'S BUMP IS THE BRAIN'S COMPASS CELLS: the eight
+## activities of the central complex (tick radar = cx_activity) scaled so the brightest reads 1.
+## Null with no cells (no source, no bump). The cells follow the magnetometer heading in the brain
+## (fly_brain.gd feed: heading_deg pulls the ring attractor).
+static func cells_bump(cells: Variant) -> Variant:
+	var sec: Variant = sectors(cells)
+	if sec == null:
+		return null
+	var peak: float = 0.0
+	for x: Variant in sec:
+		if x != null:
+			peak = maxf(peak, float(x))
+	if peak <= 0.0:
+		return null
+	return (sec as Array).map(func(x: Variant) -> float: return float(x) / peak if x != null else 0.0)
+
+
+## The cell the bump sits on (its brightest), or -1 with none.
+static func bump_cell(b: Variant) -> int:
+	if not (b is Array) or (b as Array).size() != RADAR_WEDGES:
+		return -1
+	var best: int = 0
+	for k in range(RADAR_WEDGES):
+		if float(b[k]) > float(b[best]):
+			best = k
+	return best
+
+
 ## The wedge a heading falls in (the brain's own rounding), or -1 with none.
 static func heading_wedge(heading: Variant) -> int:
 	if not (heading is float or heading is int) or not is_finite(float(heading)):
@@ -336,17 +369,18 @@ static func compass_angle(peer_deg: Variant, my_deg: Variant) -> Variant:
 static func range_label(known: bool, d: Variant, state: String) -> String:
 	if known:
 		return ("%.1f m" % float(d)) if float(d) < 10.0 else "%d m" % int(roundf(float(d)))
-	if state == "measuring":
-		return "measuring..."
+	# (gd6 connect) a number or nothing: a failed round is one "?", the handle that asks again
 	if state == "failed":
-		return "too noisy, retry"
+		return "?"
 	return ""
 
 
-## `geo_angles`: id -> degrees (heads-up) from the original radar's real bearing, given only when
-## both phones hold a GPS fix (radar_geometry "by": "bearing"); it wins the blip's angle. Without
-## it the native placement (the peer's compass against mine, else the fan angle) holds.
-static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}, geo_angles: Dictionary = {}) -> Dictionary:
+## (gd6 connect, owner 2026-11-17) `bearings`: id -> {deg (true bearing from this phone, degrees
+## from north), src (gps | ear)}, only when measured (goal_bearing.gd). A measured bearing places
+## the blip (turned by my compass when I have one: the rose is heads-up); without one the blip keeps
+## its layout slot, which claims no direction ("by": "slot"). The peer's own compass is only its
+## nose (where its phone points against mine), never its place.
+static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Dictionary = {}, bearings: Dictionary = {}) -> Dictionary:
 	var rings: Array = []
 	for r: float in METRIC_RINGS_M:
 		rings.append({"m": r, "frac": metric_frac(r)})
@@ -356,16 +390,21 @@ static func metric(shown: Array, ranges: Dictionary, my_deg: Variant, states: Di
 		var r: Variant = ranges.get(id)
 		var known: bool = r is Dictionary and ((r as Dictionary).get("m") is float or (r as Dictionary).get("m") is int)
 		var f: Variant = mk.get("facing")
-		var ang: Variant = compass_angle((f as Dictionary).get("deg") if f is Dictionary else null, my_deg)
-		var by_geo: bool = geo_angles.get(id) is float
-		if by_geo:
-			ang = float(geo_angles[id])
+		var nose: Variant = compass_angle((f as Dictionary).get("deg") if f is Dictionary else null, my_deg)
+		var b: Variant = bearings.get(id)
+		var measured: bool = b is Dictionary and ((b as Dictionary).get("deg") is float or (b as Dictionary).get("deg") is int)
+		var ang: float = float(mk.get("angle", 0.0))
+		if measured and (my_deg is float or my_deg is int):
+			# a bearing needs my compass to land on the heads-up rose; without it the slot holds
+			ang = fposmod(float((b as Dictionary)["deg"]) - (float(my_deg) if (my_deg is float or my_deg is int) else 0.0), 360.0)
 		marks_out[id] = {"frac": metric_frac(float((r as Dictionary)["m"])) if known else UNKNOWN_FRAC,
-			"angle": float(ang) if ang != null else float(mk.get("angle", 0.0)),
+			"angle": ang, "bearing": float((b as Dictionary)["deg"]) if measured else null,
 			"distance_m": float((r as Dictionary)["m"]) if known else null,
-			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": ang != null,
+			"err_m": (r as Dictionary).get("err_m") if known else null, "known": known, "nose": nose != null,
+			"nose_deg": nose,
 			"label": range_label(known, (r as Dictionary).get("m") if known else null, String(states.get(id, ""))),
-			"retry": not known and String(states.get(id, "")) == "failed", "by": "geo" if by_geo else "native"}
+			"retry": not known and String(states.get(id, "")) == "failed",
+			"by": String((b as Dictionary).get("src", "")) if measured else "slot"}
 	return {"rings": rings, "unknown_frac": UNKNOWN_FRAC, "marks": marks_out}
 
 
@@ -644,19 +683,28 @@ static func view(m: Object) -> Dictionary:
 	var rstate: Variant = together(m).get("range_state")
 	# (one tap per feature, owner 2026-11-10) distance is the native chirp's (rings 1 / 3 / 10 m);
 	# the original's geo bearing turns a blip only when both phones hold a GPS fix.
-	var geo_angles: Dictionary = {}
-	var my_fix: Variant = m.tick.get("geo")
-	if my_fix is Dictionary and not (my_fix as Dictionary).is_empty():
-		var gm: Dictionary = (out["radar_geo"] as Dictionary).get("marks", {})
-		for mk in shown:
-			var gg: Variant = gm.get(String(mk["id"]))
-			if mk.get("geo") is Dictionary and gg is Dictionary and String((gg as Dictionary).get("by", "")) == "bearing":
-				geo_angles[String(mk["id"])] = float((gg as Dictionary)["angle"])
-	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {}, geo_angles)
+	# (gd6 connect, owner 2026-11-17) a blip turns to its REAL bearing only when one was measured
+	# (GPS on both phones far enough apart, or the meeting chirp's ears: goal_bearing.gd)
+	var bearings: Dictionary = {}
+	for mk in shown:
+		var pb: Dictionary = GoalBearing.peer_bearing(m.tick, peer_row(m, String(mk["id"])))
+		if not pb.is_empty():
+			bearings[String(mk["id"])] = pb
+	out["metric"] = metric(shown, rng if rng is Dictionary else {}, heading, rstate if rstate is Dictionary else {}, bearings)
 	var brain: Variant = m.tick.get("heading")
 	out["brain_deg"] = fposmod(float(brain), 360.0) if (brain is float or brain is int) and is_finite(float(brain)) else null
-	# the rim's bump lights the wedge the brain is turning toward (its heading, world-fixed)
-	out["bump"] = bump(out["brain_deg"])
+	# the rim's bump IS the brain's compass cells (world-fixed), lit where they are active
+	out["bump"] = cells_bump(m.tick.get("radar"))
+	out["bump_cell"] = bump_cell(out["bump"])
+	# the goal the ring fed the brain (ring.gd _brain_goal): the friend's measured direction, or none
+	var gl: Variant = m.tick.get("goal")
+	var goal_deg: Variant = (gl as Dictionary).get("deg") if gl is Dictionary else null
+	out["goal"] = {"deg": float(goal_deg) if (goal_deg is float or goal_deg is int) else null,
+		"src": String((gl as Dictionary).get("src", "none")) if gl is Dictionary and goal_deg != null else "none",
+		"id": String((gl as Dictionary).get("id", "")) if gl is Dictionary else "",
+		"steer": (gl as Dictionary).get("steer") if gl is Dictionary and goal_deg != null else null}
+	out["triangle"] = triangle(m)
+	out["together_rule"] = together_rule(m)
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
 	var figs: Dictionary = peer_figures(m)
@@ -705,6 +753,101 @@ static func view(m: Object) -> Dictionary:
 			if LineGuardScript.well_formed(pair):
 				m.say(pair, m._now_ms)
 		m.set_meta("meeting_logged", now_id)
+	return out
+
+
+## (gd6 connect, owner 2026-11-17) THE TRIANGLE (replaces the three dials on Connect): three
+## nodes, you (your birth Sun figure), the linked friend (their birth figure) and the hour
+## (q6/hour_figure.gd through tick_time's dial_figures.world); each edge the Hamming distance on
+## Q6 (lines apart, 0..6). The you-friend edge is the match's compatibility: the two birth Sun
+## figures' distance (q6/match.gd sun_figure_distance), from the figures when both are held, else
+## from the match result the two phones agreed (match_wish.gd: the friend's figure itself is never
+## kept, only that number). A node with no figure is null (drawn hollow); an edge with a node
+## missing and no agreed number is null (drawn dashed): no number is invented.
+static func triangle_of(you: Variant, friend: Variant, hour: Variant, matched: Variant = null) -> Dictionary:
+	var y: Variant = int(you) if you is int and int(you) >= 0 and int(you) <= 63 else null
+	var f: Variant = int(friend) if friend is int and int(friend) >= 0 and int(friend) <= 63 else null
+	var h: Variant = int(hour) if hour is int and int(hour) >= 0 and int(hour) <= 63 else null
+	var yf: Variant = null
+	if y != null and f != null:
+		yf = Q6Graph.distance(int(y), int(f))
+	elif matched is int and int(matched) >= 0 and int(matched) <= 6:
+		yf = int(matched)
+	return {"you": y, "friend": f, "hour": h,
+		"you_friend": yf,
+		"you_hour": Q6Graph.distance(int(y), int(h)) if y != null and h != null else null,
+		"friend_hour": Q6Graph.distance(int(f), int(h)) if f != null and h != null else null}
+
+
+## The triangle of this tick: the friend is the goal's (the nearest linked Hexy, goal_bearing.gd).
+static func triangle(m: Object) -> Dictionary:
+	var df: Variant = m.tick.get("dial_figures")
+	var you: Variant = (df as Dictionary).get("me") if df is Dictionary else null
+	var hour: Variant = (df as Dictionary).get("world") if df is Dictionary else null
+	var fr: Dictionary = GoalBearing.friend(m.tick)
+	var fid: String = String(fr.get("id", ""))
+	var matched: Variant = null
+	if fid != "":
+		var row: Variant = m._dict("match").get(fid)
+		var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
+		if res is Dictionary and ((res as Dictionary).get("sun_figure_distance") is int or (res as Dictionary).get("sun_figure_distance") is float):
+			matched = int((res as Dictionary)["sun_figure_distance"])
+	var out: Dictionary = triangle_of(you, null, hour, matched)
+	out["friend_id"] = fid
+	return out
+
+
+## (gd6 connect, owner 2026-11-17) DO TOGETHER: the pair's ONE activity rule (q6/relation.gd
+## PairRelation.relate over the dyad's 12-bit pair: the lowest changing line of a XOR b) on the two
+## Hexys' figures both phones hold (my X, the friend's advertised figure), so both phones read the
+## same. {line 0..5, activity (its id), start: the one-tap act when the port has one ("rhythm" for
+## the short rhythm, act_start), else "", peer}; {} with no friend, a figure missing or one figure.
+const ACTIVITY_START: Dictionary = {"short_rhythm": "rhythm"}
+
+
+static func together_rule(m: Object) -> Dictionary:
+	var fr: Dictionary = GoalBearing.friend(m.tick)
+	var mine: Variant = m.tick.get("X")
+	var theirs: Variant = fr.get("hexagram")
+	var me: String = my_id(m)
+	if fr.is_empty() or not (mine is int) or not (theirs is int) or me == "":
+		return {}
+	var snap: Dictionary = PairRelation.relate(me, int(mine), String(fr["id"]), int(theirs))
+	if int(snap.get("line", -1)) < 0 or String(snap.get("activity_id", "")) == "":
+		return {}
+	var act: String = String(snap["activity_id"])
+	return {"line": int(snap["line"]), "activity": act, "start": String(ACTIVITY_START.get(act, "")), "peer": String(fr["id"])}
+
+
+## (gd6 connect) The proof lines of Connect (face_connect.gd prints them once a second).
+static func proof_lines(v: Dictionary) -> PackedStringArray:
+	var out: PackedStringArray = PackedStringArray()
+	var fdeg: Variant = (v.get("facing", {}) as Dictionary).get("deg")
+	var g: Dictionary = v.get("goal", {}) if v.get("goal") is Dictionary else {}
+	var gd: Variant = g.get("deg")
+	var st: Variant = g.get("steer")
+	var cell: int = int(v.get("bump_cell", -1))
+	out.append("connect_radar heading=%s bump=%s goal=%s goal_src=%s steer=%s" % [
+		str(int(roundf(float(fdeg)))) if fdeg != null else "none",
+		str(cell) if cell >= 0 else "none",
+		str(int(roundf(float(gd)))) if gd != null else "none", String(g.get("src", "none")),
+		("%.2f" % float(st)) if (st is float or st is int) else "none"])
+	var peers: PackedStringArray = PackedStringArray()
+	var met: Dictionary = (v.get("metric", {}) as Dictionary).get("marks", {}) if v.get("metric") is Dictionary else {}
+	for mk: Variant in v.get("marks", []):
+		var id: String = String((mk as Dictionary).get("id", ""))
+		var row: Dictionary = met.get(id, {})
+		var dm: Variant = row.get("distance_m")
+		var br: Variant = row.get("bearing")
+		peers.append("%s:%s:%s" % [id.left(8), ("%.1f" % float(dm)) if dm != null else "?", str(int(roundf(float(br)))) if br != null else "?"])
+	out.append("connect_peers peers=%s" % (",".join(peers) if not peers.is_empty() else "none"))
+	var t: Dictionary = v.get("triangle", {}) if v.get("triangle") is Dictionary else {}
+	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
+	out.append("connect_triangle you-friend=%s you-hour=%s friend-hour=%s together=%s" % [
+		str(t.get("you_friend")) if t.get("you_friend") != null else "?",
+		str(t.get("you_hour")) if t.get("you_hour") != null else "?",
+		str(t.get("friend_hour")) if t.get("friend_hour") != null else "?",
+		String(tr.get("activity", "none")) if not tr.is_empty() else "none"])
 	return out
 
 
@@ -845,6 +988,11 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			_close(m, now_ms)
 		"range_retry":
 			m.act(Spine.ACT_RANGE_RETRY, {"peer": String(a.get("id", ""))})
+		"together_rule":
+			# (gd6 connect) the pair's activity: its one-tap start when the port has one, else a reading
+			var tr: Dictionary = together_rule(m)
+			if not tr.is_empty() and String(tr["start"]) != "":
+				m._do(Spine.ACT_ACT_START, {"kind": String(tr["start"])}, "", now_ms)
 		"peer_act":
 			var sel: String = selected(m)
 			if sel == "":

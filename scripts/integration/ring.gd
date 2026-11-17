@@ -486,28 +486,35 @@ static func voice_status(runtime: Object) -> Dictionary:
 	return {"available": true, "card": null, "line": null, "why": "Cards.word not built"}
 
 
-## (connect refactor, owner 2026-11-09) THE BRAIN'S GOAL: the closest linked Hexy with a chirp
-## distance and a compass (drive.gd near_lean) is fed to the fly brain's central complex as its
-## steering goal (fly_central_complex.gd set_target_heading, allocentric: that Hexy's world
-## direction = my compass + its blip angle); nobody near: the goal is cleared and the brain wanders.
+## (gd6 connect, owner 2026-11-17) THE BRAIN'S GOAL: the linked friend's REAL direction
+## (scripts/logic/mesh/goal_bearing.gd: GPS when both phones hold a fix far enough apart, else
+## the meeting chirp's ears) is fed to the fly brain's central complex as its steering goal
+## (fly_central_complex.gd set_target_heading, allocentric degrees from north). No measurable
+## direction: the goal is cleared and nothing pretends. The tick carries what was set and the
+## brain's own steering output: tick.goal {id, deg, src, m, steer, err_deg}.
+const GoalBearingScript = preload("res://scripts/logic/mesh/goal_bearing.gd")
 var _goal_said: String = ""
 
 
 func _brain_goal(tick: Dictionary) -> void:
+	var g: Dictionary = GoalBearingScript.goal(tick)
+	g["steer"] = null
+	g["err_deg"] = null
+	tick["goal"] = g
 	var cc: Variant = brain.character.central_complex if brain != null and brain.get("character") != null else null
 	if cc == null or not cc.has_method("set_target_heading"):
 		return
-	var near: Dictionary = DriveScript.near_lean(tick)
-	var mine: Variant = (tick.get("radar_facing", {}) as Dictionary).get("deg") if tick.get("radar_facing") is Dictionary else null
-	if near.is_empty() or not (mine is float or mine is int):
+	if g.get("deg") == null:
 		if bool(cc.get("has_target")):
 			cc.clear_target()
-			_goal_said = ""
-			print("hexy proof: brain_goal none")
+		if _goal_said != "none":
+			_goal_said = "none"
+			print("hexy proof: brain_goal none src=none")
 		return
-	var goal: float = fposmod(float(mine) + float(near["bearing"]), 360.0)
-	cc.set_target_heading(deg_to_rad(goal))
-	var said: String = "%d %s" % [int(roundf(goal)), String(near["id"]).left(8)]
+	cc.set_target_heading(deg_to_rad(float(g["deg"])))
+	g["steer"] = float((cc.compute_steering_vector() as Vector2).y)
+	g["err_deg"] = rad_to_deg(float(cc.steering_error()))
+	var said: String = "%d %s %s" % [int(roundf(float(g["deg"]))), String(g["src"]), String(g["id"]).left(8)]
 	if said != _goal_said:
 		_goal_said = said
-		print("hexy proof: brain_goal %d to=%s" % [int(roundf(goal)), String(near["id"]).left(8)])
+		print("hexy proof: brain_goal %d src=%s to=%s" % [int(roundf(float(g["deg"]))), String(g["src"]), String(g["id"]).left(8)])

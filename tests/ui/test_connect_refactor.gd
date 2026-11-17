@@ -5,9 +5,10 @@ extends SceneTree
 ##            d = 343 m/s x ((t4 - t1) - (t3 - t2)) / 2; both clock offsets and both speaker
 ##            lags cancel; a synthetic 2 m pair round gives 2 m, and the air reading carries it
 ##   metric   the blip's radius on the 1 m / 3 m / 10 m scale; no distance: the unknown ring
-##   compass  the blip's angle = its compass minus mine; none: its slot, the nose hollow
-##   lean     a Hexy near with a distance and a compass: the creature turns and leans toward it,
-##            more when closer; nobody near: no lean
+##   compass  (gd6 connect) the blip's angle = its MEASURED bearing against my compass; none: its
+##            slot; its compass minus mine is only its nose
+##   lean     (gd6 connect) a measured goal: the creature turns and leans by the brain's steering,
+##            more when closer; no goal: no lean
 ##   chips    no rhythm / song / shot start chips in Connect's chat
 ##   icons    a touched blip offers three handles: chat, match, leave (leave = chat_leave)
 
@@ -88,8 +89,14 @@ func _metric_and_compass() -> void:
 	var mt: Dictionary = Connect.metric(shown, {"aa": {"m": 2.5, "err_m": 0.3}}, 40.0)
 	var a: Dictionary = mt.marks.aa
 	var b: Dictionary = mt.marks.bb
-	check(bool(a.known) and float(a.distance_m) == 2.5 and absf(float(a.frac) - Connect.metric_frac(2.5)) < 1e-6 and float(a.angle) == 60.0 and bool(a.nose),
-		"a ranged Hexy with a compass: at 2.5 m, angle 60, a filled nose")
+	check(bool(a.known) and float(a.distance_m) == 2.5 and absf(float(a.frac) - Connect.metric_frac(2.5)) < 1e-6 and float(a.angle) == 45.0
+		and bool(a.nose) and float(a.nose_deg) == 60.0 and a.bearing == null and a.by == "slot",
+		"a ranged Hexy with a compass but no measured bearing: at 2.5 m on its slot (45), its nose at 60")
+	var mb: Dictionary = Connect.metric(shown, {}, 40.0, {}, {"aa": {"deg": 130.0, "src": "gps"}})
+	check(float(mb.marks.aa.angle) == 90.0 and float(mb.marks.aa.bearing) == 130.0 and mb.marks.aa.by == "gps",
+		"a measured bearing (130) against my compass (40) places the blip at 90")
+	var mn: Dictionary = Connect.metric(shown, {}, null, {}, {"aa": {"deg": 130.0, "src": "gps"}})
+	check(float(mn.marks.aa.angle) == 45.0, "without my compass a bearing cannot land on the rose: the slot holds")
 	check(not bool(b.known) and float(b.frac) == Connect.UNKNOWN_FRAC and float(b.angle) == 135.0 and not bool(b.nose),
 		"no distance and no compass: on the unknown ring at its slot, the nose hollow")
 	check((mt.rings as Array).map(func(r): return int(r.m)) == [1, 3, 10], "the rings are 1 m, 3 m, 10 m")
@@ -98,12 +105,14 @@ func _metric_and_compass() -> void:
 func _lean() -> void:
 	var tick: Dictionary = {"radar_facing": {"deg": 40.0, "accuracy_level": 3},
 		"peers": [{"id": "aa", "direct": true, "facing": {"deg": 100.0}}, {"id": "bb", "direct": true, "facing": {"deg": 300.0}}],
-		"together": {"ranges": {"aa": {"m": 4.0}, "bb": {"m": 1.0}}}, "heading": 200.0}
+		"goal": {"id": "bb", "deg": 300.0, "src": "gps", "m": 1.0, "steer": -0.8, "err_deg": 260.0}, "heading": 200.0}
 	var d: Dictionary = Drive.of(tick, 0)
-	check(d.lean_bearing == 260.0 and absf(rad_to_deg(float(d.heading)) - 260.0) < 1e-3, "the creature turns and leans toward the closest Hexy (bb, 260)")
+	check(d.lean_bearing == 260.0 and absf(rad_to_deg(float(d.heading)) - 260.0) < 1e-3, "the creature turns and leans by the brain's steering toward the goal (260)")
 	var far: Dictionary = tick.duplicate(true)
-	far["together"]["ranges"]["bb"]["m"] = 9.0
-	far["together"]["ranges"]["aa"]["m"] = 8.0
+	far["goal"]["m"] = 9.0
+	var nogoal: Dictionary = tick.duplicate(true)
+	nogoal["goal"] = {"id": "bb", "deg": null, "src": "none"}
+	check(Drive.of(nogoal, 0).lean_bearing == null, "a peer's compass is no direction: with no measured goal, no lean")
 	var g_near: Vector3 = Drive.of(tick, 0).gravity
 	var g_far: Vector3 = Drive.of(far, 0).gravity
 	check(Vector2(g_near.x, g_near.z).length() > Vector2(g_far.x, g_far.z).length(), "closer leans more")
@@ -206,9 +215,9 @@ func _meet() -> void:
 
 
 func _labels_and_radar() -> void:
-	check(Connect.range_label(true, 2.34, "ok") == "2.3 m" and Connect.range_label(false, null, "measuring") == "measuring..."
-		and Connect.range_label(false, null, "failed") == "too noisy, retry" and Connect.range_label(false, null, "") == "",
-		"the blip's label: <x> m only after a landed round, measuring..., too noisy, retry")
+	check(Connect.range_label(true, 2.34, "ok") == "2.3 m" and Connect.range_label(false, null, "measuring") == ""
+		and Connect.range_label(false, null, "failed") == "?" and Connect.range_label(false, null, "") == "",
+		"the blip's label: <x> m only after a landed round; a failed one is one ? (no sentence)")
 	var mt: Dictionary = Connect.metric([{"id": "aa", "angle": 0.0, "facing": {}}], {}, null, {"aa": "failed"})
 	check(bool(mt.marks.aa.retry), "a failed round's label is a retry handle")
 	var m = ScreenModel.new()
@@ -228,7 +237,7 @@ func _labels_and_radar() -> void:
 	face.view = cv
 	face.build(cv)
 	# (owner 2026-11-09) the rose stays on Connect, fixed to north: my compass 45 turns wedge 0
-	# to -45 on screen; the needle (brain 30) is drawn at 30 - 45 = -15, a short line and a tip dot
+	# to -45 on screen; (gd6 connect) no needle: the brain's heading is the rim's lit bump
 	var rim: Array = face.items.filter(func(it): return String(it.get("type", "")) == "polyline")
 	var first: Vector2 = (rim[0].pts as PackedVector2Array)[0] if not rim.is_empty() else Vector2.ZERO
 	var c: Vector2 = face.size / 2.0
@@ -236,7 +245,9 @@ func _labels_and_radar() -> void:
 	check(rim.size() == 8 and absf(wrapf(start_deg - (-45.0 - 22.5), -180.0, 180.0)) < 4.0,
 		"the wedges are fixed to north, turned by my compass (wedge 0 starts at %.1f)" % start_deg)
 	var dots: Array = face.items.filter(func(it): return String(it.get("type", "")) == "circle" and bool(it.get("filled", false)) and absf(rad_to_deg(atan2((it.c as Vector2).x - c.x, -((it.c as Vector2).y - c.y))) - (-15.0)) < 1.0)
-	check(not dots.is_empty(), "the needle points at the brain's heading against my compass, a dot at its tip")
+	check(dots.is_empty(), "no needle: no white bar and no tip dot for the brain's heading")
+	var lit: Array = rim.map(func(it): return float(it.color.a))
+	check(rim.size() == 8 and lit.find(lit.max()) == 7, "the rim's brightest arc is the brain's most active compass cell (7)")
 	face.free()
 	# the goal: the brain's central complex steered toward a fed goal converges in a few seconds
 	var CC = load("res://scripts/logic/brain/fly_central_complex.gd")
