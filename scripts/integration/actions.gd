@@ -3548,7 +3548,7 @@ func _wire_mesh_tick(_state: Dictionary, now_ms: int) -> void:
 	# (gd6) my birth Moon rides the hello so the friend's Connect draws both Moons
 	if r.mesh.has_method("set_moon"):
 		var bf: Variant = r.tick_time.birth_figure() if r.get("tick_time") != null else null
-		var mo: Variant = ((bf as Dictionary).get("personality", {}) as Dictionary).get("moon") if bf is Dictionary else null
+		var mo: Variant = ((bf as Dictionary).get("design", {}) as Dictionary).get("moon") if bf is Dictionary else null
 		r.mesh.set_moon([int(mo["king_wen"]), int(mo["line"])] if mo is Dictionary else [])
 	r.mesh.set_wedge(load(WedgeScript_PATH).wedge_of_heading(deg_to_rad(float(facing.deg))) if facing.has("deg") else -1)
 	if skill_exchange != null and bool(r.mesh.started) and (now_ms - _exchange_retry_ms >= 5000 or _exchange_retry_ms < 0):
