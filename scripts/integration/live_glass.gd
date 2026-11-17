@@ -38,6 +38,13 @@ extends Node
 ##   hexy proof: remote_action name=<a> ok=<bool> why=<reason|->
 ##   hexy proof: remote_skeleton frames=<n> joints=<visible>/33 rect=<w>x<h>
 ##   hexy proof: remote_sense on=<bool> ok=<bool> why=<reason|->
+## (gd6 live cleanup) Hexy RIDES THE CHEST: the creature's on-screen centre (cube_view
+## creature_offset) follows the chest point -- the shoulders' midpoint, CHEST_DOWN of the way
+## toward the hips' midpoint (or of a shoulder width down with no hips) -- on the mirrored glass,
+## smoothed (FOLLOW_RATE per second); with no fresh body it returns to the disc's centre. No dial
+## is drawn on Live (face_live.gd); the birth gates sit above the disc (cube_view.birth_plan).
+##   hexy proof: live_layout hexy_at=<x,y> chest=<x,y|none> dials_drawn=<bool> birth=<kw.line/kw.line|none>
+##             (once a second while Live is in front)
 
 const OverlayScript = preload("res://scripts/integration/skeleton_overlay.gd")
 const BodySenseScript = preload("res://scripts/logic/body/body_sense.gd")
@@ -50,6 +57,14 @@ const NOSE: int = 0
 const PROOF_MS: int = 1000
 const LOOK_MS: int = 500
 const LOOK_STEP: float = 0.1
+const L_SHOULDER: int = 11
+const R_SHOULDER: int = 12
+const L_HIP: int = 23
+const R_HIP: int = 24
+## How far below the shoulders the chest sits: a quarter of the way to the hips.
+const CHEST_DOWN: float = 0.25
+## The follow's rate (1/s): about 90% of the way in a quarter second.
+const FOLLOW_RATE: float = 9.0
 
 var overlay: Control = null
 ## The BodyLive bound (ring.actions.body); re-bound when it changes.
@@ -71,6 +86,12 @@ var _proof_ms: int = -1
 var _look_ms: int = -1
 var _said_look: Vector2 = Vector2.INF
 var _nose: Variant = null
+## (gd6) The chest in normalized image space (null: no body), when it came, and Hexy's centre
+## now in the cube's px (Vector2.INF until the first step).
+var _chest: Variant = null
+var _chest_ms: int = -1
+var _hexy_at: Vector2 = Vector2.INF
+var _layout_ms: int = -1
 
 
 func _ready() -> void:
@@ -183,10 +204,11 @@ func _sense(live: bool) -> void:
 		ProofScript.raw("remote_sense on=false ok=%s why=-" % str(bool(r2.get("ok", false))).to_lower())
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
 	if overlay == null:
 		return
 	_sense(live_now())
+	step(delta)
 	var up: bool = shown()
 	var r: Rect2 = glass_rect() if up else Rect2()
 	if up and r.size.x > 0.0:
@@ -210,6 +232,8 @@ func _on_pose(_at_ns: int, _world: PackedFloat32Array, norm: PackedFloat32Array)
 	if norm.size() != PoseSenseScript.POSE_FLOATS:
 		return
 	_nose = Vector2(norm[NOSE * 4], norm[NOSE * 4 + 1]) if norm[NOSE * 4 + 3] >= OverlayScript.VIS_FLOOR else null
+	_chest = chest_norm(norm)
+	_chest_ms = Time.get_ticks_msec()
 	if overlay != null:
 		overlay.set_pose(norm)
 	remote.feed_pose(norm)
@@ -316,3 +340,99 @@ func run_action(action: String) -> Dictionary:
 					stopped.append(feat)
 			return {"ok": true, "reason": ("stopped " + ",".join(stopped)) if not stopped.is_empty() else "nothing running"}
 	return {"ok": false, "reason": "no such action"}
+
+
+# ── Hexy on the chest (gd6 live cleanup) ───────────────────────────────────────
+
+## The chest of a normalized body (33 x [x, y, z, vis]): the shoulders' midpoint, CHEST_DOWN of
+## the way to the hips' midpoint (both hips seen), else CHEST_DOWN of a shoulder width down.
+## null when either shoulder is unseen or the array is not a body.
+static func chest_norm(norm: PackedFloat32Array) -> Variant:
+	if norm.size() != PoseSenseScript.POSE_FLOATS:
+		return null
+	var seen := func(j: int) -> bool: return norm[j * 4 + 3] >= OverlayScript.VIS_FLOOR
+	var at := func(j: int) -> Vector2: return Vector2(norm[j * 4], norm[j * 4 + 1])
+	if not (seen.call(L_SHOULDER) and seen.call(R_SHOULDER)):
+		return null
+	var ms: Vector2 = (at.call(L_SHOULDER) + at.call(R_SHOULDER)) / 2.0
+	if seen.call(L_HIP) and seen.call(R_HIP):
+		var mh: Vector2 = (at.call(L_HIP) + at.call(R_HIP)) / 2.0
+		return ms + (mh - ms) * CHEST_DOWN
+	return ms + Vector2(0.0, (at.call(L_SHOULDER) as Vector2).distance_to(at.call(R_SHOULDER)) * CHEST_DOWN)
+
+
+## The chest on the glass in the cube's px (mirrored, fitted to Live's square as the skeleton
+## is drawn), or Vector2.INF with no fresh body or no cube.
+func chest_point() -> Vector2:
+	if _chest == null or _chest_ms < 0 or Time.get_ticks_msec() - _chest_ms > OverlayScript.STALE_MS:
+		return Vector2.INF
+	var r: Rect2 = glass_rect()
+	if r.size.x <= 0.0:
+		return Vector2.INF
+	var c: Vector2 = _chest
+	return r.position + OverlayScript.at_norm(c.x, c.y, r.size, true)
+
+
+## The body left: the chest is forgotten (Hexy goes home).
+func forget_pose() -> void:
+	_chest = null
+	_chest_ms = -1
+
+
+## Hexy's centre now, in the cube's px (the disc's centre before the first step).
+func hexy_at() -> Vector2:
+	var cube: Control = _cube()
+	var home: Vector2 = cube.get("centre") if cube != null else Vector2.ZERO
+	return home if _hexy_at == Vector2.INF else _hexy_at
+
+
+## One frame of the follow: toward the chest while Live is in front and a body is fresh, else
+## toward the disc's centre; handed to the cube as creature_offset.
+func step(delta: float) -> void:
+	var cube: Control = _cube()
+	if cube == null:
+		return
+	var home: Vector2 = cube.get("centre")
+	if _hexy_at == Vector2.INF:
+		_hexy_at = home
+	var target: Vector2 = chest_point() if live_now() else Vector2.INF
+	if target == Vector2.INF:
+		target = home
+	var before: Vector2 = _hexy_at
+	_hexy_at = _hexy_at.lerp(target, 1.0 - exp(-FOLLOW_RATE * maxf(delta, 0.0)))
+	if _hexy_at.distance_to(target) < 0.25:
+		_hexy_at = target
+	var off: Vector2 = _hexy_at - home
+	if (cube.get("creature_offset") as Vector2) != off:
+		cube.set("creature_offset", off)
+		var cl: Variant = cube.get("creature_layer")
+		if cl is CanvasItem and before != _hexy_at:
+			(cl as CanvasItem).queue_redraw()
+	if live_now():
+		_proof_layout(false)
+
+
+## hexy proof: live_layout ..., at most once a second (forced: now).
+func _proof_layout(force: bool) -> void:
+	var now: int = Time.get_ticks_msec()
+	if not force and _layout_ms >= 0 and now - _layout_ms < PROOF_MS:
+		return
+	_layout_ms = now
+	var cube: Control = _cube()
+	var at: Vector2 = hexy_at()
+	var ch: Vector2 = chest_point()
+	var drawn: bool = cube != null and cube.has_method("live_dials_drawn") and bool(cube.call("live_dials_drawn"))
+	ProofScript.raw("live_layout hexy_at=%d,%d chest=%s dials_drawn=%s birth=%s" % [int(round(at.x)), int(round(at.y)),
+		"none" if ch == Vector2.INF else "%d,%d" % [int(round(ch.x)), int(round(ch.y))], str(drawn).to_lower(), _birth_word()])
+
+
+## The birth gates as King Wen numbers and lines: "41.3/30.5" ("41.3/-" with no design), "none".
+func _birth_word() -> String:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var tk: Variant = m.get("tick") if m != null else null
+	var b: Variant = (tk as Dictionary).get("birth") if tk is Dictionary else null
+	if not (b is Dictionary) or not ((b as Dictionary).get("king_wen") is int or (b as Dictionary).get("king_wen") is float):
+		return "none"
+	var d: Variant = (b as Dictionary).get("design")
+	var ds: String = "%d.%d" % [int(d["king_wen"]), int(d.get("line", 0))] if d is Dictionary and d.get("king_wen") != null else "-"
+	return "%d.%d/%s" % [int(b["king_wen"]), int((b as Dictionary).get("line", 0)), ds]

@@ -126,8 +126,12 @@ var creature_layer: Control = null
 ## (gd2) The sense card: over everything of the scene while open; it takes every tap
 ## (outside its panel a tap closes it).
 var sense_card: Control = null
-## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35, Live the whole.
+## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35.
 const CREATURE_CONNECT: float = 0.35
+## (gd6 live cleanup) On Live the skeleton owns the disc and Hexy rides its chest: the same
+## size as on Connect (one Hexy), moved by creature_offset (live_glass.gd sets it each frame).
+const CREATURE_LIVE: float = 0.35
+var creature_offset: Vector2 = Vector2.ZERO
 ## (cb1) The last face (02..07) that was open: where IN goes.
 var last_face: int = FIRST_FACE
 ## (cr1) The side face (SIDE_FACES) last in front: where Live up / Reflect down return.
@@ -492,8 +496,9 @@ func face_action_at(p: Vector2) -> Dictionary:
 	if not in_face(p):
 		return {}
 	# (cl1) on the creature: the original's push, and on Live its strut opens its line.
-	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(centre) <= creature_radius(st):
-		var hit: Dictionary = creature_stage.call("ball_tap", p, size)
+	var off: Vector2 = creature_offset if face_of(st) == 2 else Vector2.ZERO
+	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(centre + off) <= creature_radius(st):
+		var hit: Dictionary = creature_stage.call("ball_tap", p - off, size)
 		if face_of(st) == 2 and not hit.is_empty():
 			return hit
 	if face != null and st >= 1 and st <= 7:
@@ -1016,13 +1021,13 @@ static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
 # --- drawing ------------------------------------------------------------------------------
 
 ## (cl1) The creature's radius (px) on state `st` at rest: Connect (and 01) CREATURE_CONNECT
-## of the disc at the radar's centre, Live the whole disc, else 0.
+## of the disc at the radar's centre, (gd6) Live CREATURE_LIVE on the skeleton's chest, else 0.
 func creature_radius(st: int) -> float:
 	match face_of(st):
 		5:
 			return inner * CREATURE_CONNECT
 		2:
-			return inner
+			return inner * CREATURE_LIVE
 	return 0.0
 
 
@@ -1054,9 +1059,11 @@ func _draw_creature() -> void:
 	var tex: Texture2D = creature_stage.get_texture()
 	var pts: PackedVector2Array = PackedVector2Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
+	# (gd6) the stage renders the ball at the centre; on Live it is drawn at the chest
+	var off: Vector2 = creature_offset if face_of(int(model.get("state"))) == 2 else Vector2.ZERO
 	for i in range(DISC_ANGLES):
 		var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
-		pts.append(p)
+		pts.append(p + off)
 		uvs.append(p / size)
 	creature_layer.draw_polygon(pts, PackedColorArray([Color(Style.TINT, float(cn["a"]))]), uvs, tex)
 
@@ -1113,6 +1120,62 @@ func title_plan() -> Dictionary:
 	return {"text": String(Spine.STATE_FACE_NAMES[f - 2]) + (" · quiet" if quiet else ""), "at": Vector2(centre.x, y), "size": fs}
 
 
+## (gd6 live cleanup) THE BIRTH GATES ON LIVE: the personality and the design Sun's hexagrams
+## (tick.birth: figure / design.figure, scripts/logic/q6/birth_figure.gd) as two six-line
+## figures in the band above the disc, left and right of the screen's name: outside Live's
+## square, where the skeleton is drawn. Lines bottom-up (bit i = line i + 1, yang one bar, yin
+## two), the activated line (birth.line / design.line) BRIGHT, the rest LINE. No words. [] when
+## the birth is not entered, its design not computed (that figure only), or no room above the disc.
+## Each: {king_wen, line, bars: [{a, b, color, w}]} in this control's px.
+const BIRTH_W: float = 16.0
+const BIRTH_PITCH: float = 3.0
+func birth_plan() -> Array:
+	var out: Array = []
+	if model == null or bool(model.get("config_mode")) or inner <= 0.0 or face_of(int(model.get("state"))) != 2:
+		return out
+	var tk: Variant = model.get("tick")
+	var b: Variant = (tk as Dictionary).get("birth") if tk is Dictionary else null
+	if not (b is Dictionary):
+		return out
+	var figs: Array = [b]
+	if (b as Dictionary).get("design") is Dictionary:
+		figs.append((b as Dictionary)["design"])
+	var top: float = centre.y - inner
+	var pitch: float = BIRTH_PITCH * u
+	var h: float = 5.0 * pitch
+	var bottom: float = top - 2.0 * u
+	if bottom - h < 0.0:
+		return out
+	var w: float = BIRTH_W * u
+	for k in range(figs.size()):
+		var f: Dictionary = figs[k]
+		if not (f.get("figure") is int or f.get("figure") is float):
+			continue
+		var bits: int = int(f["figure"])
+		var lit: int = int(f.get("line", 0)) if (f.get("line") is int or f.get("line") is float) else 0
+		var cx: float = centre.x + (-1.0 if k == 0 else 1.0) * inner * 0.55
+		var bars: Array = []
+		for i in range(6):
+			var y: float = bottom - float(i) * pitch
+			var col: Color = Style.BRIGHT if i + 1 == lit else Style.LINE
+			var lw: float = Style.LINE_W * u
+			if (bits >> i) & 1 == 1:
+				bars.append({"a": Vector2(cx - w / 2.0, y), "b": Vector2(cx + w / 2.0, y), "color": col, "w": lw})
+			else:
+				bars.append({"a": Vector2(cx - w / 2.0, y), "b": Vector2(cx - w / 8.0, y), "color": col, "w": lw})
+				bars.append({"a": Vector2(cx + w / 8.0, y), "b": Vector2(cx + w / 2.0, y), "color": col, "w": lw})
+		out.append({"king_wen": int(f.get("king_wen", 0)), "line": lit, "bars": bars})
+	return out
+
+
+## (gd6) Whether the Live face drew or hit-tests a dial now (the live_layout proof).
+func live_dials_drawn() -> bool:
+	var hh: Dictionary = _hosts.get(2, {})
+	if hh.is_empty() or not is_instance_valid(hh["face"]) or not (hh["face"] as Control).has_method("dials_drawn"):
+		return false
+	return bool((hh["face"] as Control).call("dials_drawn"))
+
+
 ## (cl1) What the frame's rings layer draws: nothing, on every state.
 func rings_plan() -> Array:
 	return []
@@ -1134,6 +1197,9 @@ func _draw_face_ring() -> void:
 		Kit.text_centre(face_ring_layer, Vector2(tp["at"]), String(tp["text"]), int(tp["size"]), Kit.MUTED, Kit.sans())
 	for m: Dictionary in rim_marks():
 		face_ring_layer.draw_circle(centre + Vector2(m["c"]), float(m["r"]), m["color"])
+	for fig: Dictionary in birth_plan():
+		for bar: Dictionary in fig["bars"]:
+			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
 	for op: Dictionary in face_ring_plan():
 		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
 		match String(op["op"]):

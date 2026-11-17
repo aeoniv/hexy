@@ -46,10 +46,23 @@ func build(v: Dictionary) -> void:
 	if int(v.get("open_source", -1)) >= 0:
 		_honeycomb(v, int(v["open_source"]))
 	else:
+		# (gd6 live cleanup, owner: "hexy and dial overlapping with skeleton") the skeleton owns
+		# Live's disc (live_glass.gd): no dial, no growth station, no near Hexy's ring, no word.
+		# _brain / _dials / _body stay for the faces that reuse them (Connect's triangle).
 		offset = Vector2.ZERO
-		_brain(v)
-		_dials(v)
-		_body(v)
+		_drawn_body = ""
+		_drawn_peer = ""
+
+
+## (gd6) Whether any dial mark or dial touch is on this face now (the live_layout proof).
+func dials_drawn() -> bool:
+	for it: Dictionary in items:
+		if it.has("dial"):
+			return true
+	for h: Dictionary in hits:
+		if String((h["action"] as Dictionary).get("do", "")) == "dial":
+			return true
+	return false
 
 func _put(h: RefCounted, action: Dictionary) -> void:
 	for p: Vector2 in h.points():

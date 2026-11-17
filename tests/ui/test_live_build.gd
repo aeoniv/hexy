@@ -1,10 +1,8 @@
 extends SceneTree
 ## (lv1, build 3) LIVE, the top face, at the three real screens: the A22 1080x2408, the Fold 4 folded
 ## 904x2316 and unfolded 1812x2176, each as the app lays it out (base 720 wide) and raw. Checks
-##   dials     human, world, hexy are bound to a live source (tick.X, tick.hour.bits,
-##             tick.periods.lived): change the tick and the dial's figure changes; take the
-##             reading away and the dial is gone (never drawn empty, no mock data); every
-##             dial mark names its source
+##   dials     (gd6 live cleanup) the model still binds human, world, hexy to a live source
+##             (tick.X, tick.hour.bits, tick.periods.lived), but Live draws and hit-tests none
 ##   disc      no item of the face, dials included, reaches past the disc
 ##   creature  the original ball's farthest tip is 0.75 to 0.95 of the disc's radius, in its
 ##             egg and its vector equilibrium
@@ -79,46 +77,23 @@ func _run() -> void:
 
 
 func _dials(tag: String, R: float, u: float) -> void:
-	# nothing held: no dial, no mock
+	# (gd6 live cleanup, owner: "hexy and dial overlapping with skeleton") the model still reads
+	# the three dials from their live sources (Connect reuses them), but Live draws and hit-tests none.
 	var m: Object = _model(Fakes.nothing())
 	var f: Control = _face(m, R, u)
 	check(m.face_view(2)["dials"].is_empty() and f.items.filter(func(it: Dictionary) -> bool: return it.has("dial")).is_empty(), "%s: with no reading no dial is drawn" % tag)
 	f.free()
-	# all three held
 	m = _model(_tick(45, 12, 7))
 	f = _face(m, R, u)
 	var names: Array = m.face_view(2)["dials"].map(func(d: Dictionary) -> String: return d["name"])
 	check(names == ["human", "world", "hexy"], "%s: human, world and hexy each read a source (%s)" % [tag, str(names)])
-	var untagged: int = f.items.filter(func(it: Dictionary) -> bool: return it.has("dial") and String(it.get("source", "")) == "").size()
-	var drawn: int = f.items.filter(func(it: Dictionary) -> bool: return it.has("dial")).size()
-	check(untagged == 0 and drawn >= 3 * 70, "%s: every dial mark names its tick source (%d marks)" % [tag, drawn])
 	var srcs: Array = m.face_view(2)["dials"].map(func(d: Dictionary) -> String: return d["source"])
 	check(srcs == ["tick.X", "tick.hour.bits", "tick.periods.lived"], "%s: sources %s" % [tag, str(srcs)])
+	check(f.items.filter(func(it: Dictionary) -> bool: return it.has("dial")).is_empty() and not f.dials_drawn(), "%s: (gd6) all three held, Live draws no dial" % tag)
+	check(f.hits.filter(func(h: Dictionary) -> bool: return h.action.get("do", "") == "dial").is_empty(), "%s: (gd6) no dial touch on Live" % tag)
 	var out: Array = Bounds.outside(f)
-	check(out.is_empty(), "%s: Live with three dials draws inside the disc %s" % [tag, str(out.slice(0, 3))])
-	var centres_ok: bool = true
-	for i in range(3):
-		centres_ok = centres_ok and (f.dial_centre(i).distance_to(f.size / 2.0) + Live.DIAL_R * R + 2.0 * u) <= R
-	check(centres_ok, "%s: each dial's rim lies inside the disc" % tag)
-	var dial_hits: Array = f.hits.filter(func(h: Dictionary) -> bool: return h.action.get("do", "") == "dial")
-	check(dial_hits.size() == 3 and f.hit_at(f.dial_centre(2)).get("do", "") == "dial", "%s: a touch on a dial is the dial's (its sentence in the chat)" % tag)
-	m.face_tap({"do": "dial", "i": 2}, 2000)
-	check(int(m.dial_shown_now(2000)) == 2, "%s: the tap opens the hexy dial through the model" % tag)
-	var before: Array = _bits(f, "human")
+	check(out.is_empty(), "%s: Live draws inside the disc %s" % [tag, str(out.slice(0, 3))])
 	f.free()
-	# the tick changes: the dial follows
-	m = _model(_tick(18, 12, 7))
-	f = _face(m, R, u)
-	check(_bits(f, "human") != before, "%s: the human dial follows tick.X (45 -> 18)" % tag)
-	f.free()
-	# one source taken away: that dial goes, the others stay
-	for case: Array in [[null, 12, 7, "human"], [45, null, 7, "world"], [45, 12, null, "hexy"]]:
-		m = _model(_tick(case[0], case[1], case[2]))
-		f = _face(m, R, u)
-		var left: Array = m.face_view(2)["dials"].map(func(d: Dictionary) -> String: return d["name"])
-		check(left.size() == 2 and not left.has(case[3]), "%s: without %s's source its dial is hidden (%s)" % [tag, case[3], str(left)])
-		check(f.items.filter(func(it: Dictionary) -> bool: return it.get("dial", "") == case[3]).is_empty(), "%s: nothing of the %s dial is drawn" % [tag, case[3]])
-		f.free()
 
 
 func _creature(name: String, sz: Vector2) -> void:
@@ -142,25 +117,16 @@ func _creature(name: String, sz: Vector2) -> void:
 		var frac: float = far / (stage.ball_disc.size.x / 2.0)
 		print("BALL %s %dx%d growth %d: farthest tip %.3f of the disc" % [name, int(sz.x), int(sz.y), growth, frac])
 		check(frac >= 0.58 and frac <= 0.74, "%s %dx%d growth %d: the creature fills %.3f of the disc (0.58 to 0.74)" % [name, int(sz.x), int(sz.y), growth, frac])
-		# at many rotations no tip reaches 0.72 of the disc, nor any dial circle
+		# at many rotations no tip reaches 0.72 of the disc
 		var Rpx: float = stage.ball_disc.size.x / 2.0
 		var worst: float = 0.0
-		var clash: int = 0
-		var dial_c: Array = []
-		for i in range(3):
-			var a: float = deg_to_rad(Live.DIAL_DEG[i])
-			dial_c.append(mid + Vector2(cos(a), sin(a)) * Live.DIAL_AT * Rpx)
 		for yaw in range(0, 360, 20):
 			for pitch in range(-80, 81, 40):
 				stage.ball.rotation = Vector3(deg_to_rad(pitch), deg_to_rad(yaw), 0.0)
 				for t: MeshInstance3D in stage.ball.tip_nodes:
-					var q: Vector2 = stage.camera.unproject_position(t.global_position)
-					worst = maxf(worst, q.distance_to(mid) / Rpx)
-					for c: Vector2 in dial_c:
-						if q.distance_to(c) <= Live.DIAL_R * Rpx:
-							clash += 1
+					worst = maxf(worst, stage.camera.unproject_position(t.global_position).distance_to(mid) / Rpx)
 		print("ROT %s %dx%d growth %d: farthest tip %.3f" % [name, int(sz.x), int(sz.y), growth, worst])
-		check(worst <= 0.72 and clash == 0, "%s %dx%d growth %d: at every rotation the creature (%.3f) stays clear of the dials" % [name, int(sz.x), int(sz.y), growth, worst])
+		check(worst <= 0.72, "%s %dx%d growth %d: at every rotation the creature (%.3f) stays in its disc" % [name, int(sz.x), int(sz.y), growth, worst])
 		stage.ball.rotation = Vector3.ZERO
 		# a tap on it pushes it
 		var v0: Vector3 = stage.ball.impulse_vel
