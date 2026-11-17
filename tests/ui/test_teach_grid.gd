@@ -76,12 +76,27 @@ func _run() -> void:
 	var g: Array = v.grid
 	check(String(g[0].kind) == "look" and g.filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").size() == 1, "the grid: look at the centre, the take a gallery cell")
 	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 10)
-	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=2 look=1 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
+	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=8 look=1 skills=4 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
 	m.face_tap({"do": "teach_cell", "kind": "gallery", "id": "a.jpg"}, 20)
 	check(String(m.face_view(3).open_take) == "user://none/a.jpg", "a gallery click opens the take")
 	m.face_tap({"do": "teach_close"}, 30)
 	check(String(m.face_view(3).open_take) == "", "one click closes it")
 	check(not m.face_view(6).has("gallery"), "Share shows no gallery")
+	# (build 142) vision skills: ring 1 around look, each with a level; a click offers try / teach it
+	var ring1: Array = (m.face_view(3).grid as Array).slice(1, 7)
+	check(ring1.all(func(c: Dictionary) -> bool: return String(c.kind) in ["skill", "slot"]) and ring1.filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill").size() == 4,
+		"ring 1 holds the vision skills %s" % str(ring1.map(func(c: Dictionary) -> String: return String(c.id))))
+	check(ring1.all(func(c: Dictionary) -> bool: return c.has("level")), "every skill cell has a level (its arc)")
+	var gl: Array = (m.face_view(3).grid as Array)
+	check(String(gl[7].kind) == "gallery", "the take sits outside the skill ring")
+	m.go(3, 40)
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "body"}, 50)
+	var gd: Dictionary = m.guide_view()
+	check(String(gd.get("phase", "")) == "skill_body" and (gd.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["try", "teach it"],
+		"a skill click: the chat explains it with try / teach it %s" % str(gd))
+	m.guide_pressed("teach it", 60)
+	check(String(m.get_meta("teach_skill_open", "")) == "" and int((m.get_meta("teach_uses", {}) as Dictionary).get("body", 0)) == 1, "teach it ran the body skill")
+	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "body")[0].level > 0.0, "the body skill's arc grew")
 	quit(1 if failed else 0)
 
 

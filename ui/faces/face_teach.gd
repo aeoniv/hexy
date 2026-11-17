@@ -2,6 +2,8 @@ extends "res://ui/face.gd"
 ## 03 TEACH (gd6, owner-approved redesign): ALL vision on ONE hexagonal grid, a data
 ## visualisation. No menus, no rectangles: geometry only, every mark a reading or a handle.
 ##   look     the centre cell: the newest camera frame, its outline gold while the lens is open
+##   skill    ring 1 around look: Hexy's vision skills (find, body, light, room + held skills
+##            that use sight / body / light), the arc = level; empty skill slots dashed
 ##   find     one cell per detected thing: its word, and an arc filled to its confidence
 ##   gallery  one cell per photo / clip taken (the shot store; Share no longer shows them):
 ##            a photo drawn in its cell, a clip a dashed outline (its poster when one exists)
@@ -83,6 +85,10 @@ func build(v: Dictionary) -> void:
 		match String(cell.get("kind", "")):
 			"look":
 				_look(cell, at, s)
+			"skill":
+				_skill(cell, at, s)
+			"slot":
+				poly(_hex(at, s * 0.92), Style.NONE, Color(Style.LINE, 0.35), px(1.0), px(2.0), px(4.0))
 			"find":
 				_find(cell, at, s)
 			"gallery":
@@ -121,6 +127,21 @@ func _look(cell: Dictionary, at: Vector2, s: float) -> void:
 			tex_poly(pts, _uv(pts, at, s * 0.94), _look_tex, Style.TINT)
 	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
 	poly(pts, Color(Kit.ACCENT, 0.10) if _look_tex == null else Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
+
+
+## (build 142) A vision skill: the ring around the look cell. Its word, and a gold arc filled to
+## its level; a skill not ready (Room: no ARCore) is dashed.
+func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
+	var ready: bool = bool(cell.get("ready", true))
+	var lvl: float = clampf(float(cell.get("level", 0.0)), 0.0, 1.0)
+	poly(_hex(at, s * 0.94), Color(Kit.ACCENT, 0.18) if ready else Style.NONE, Kit.GOLD if ready else Color(Style.LINE, 0.6),
+		px(1.5), 0.0 if ready else px(3.0), px(3.0))
+	var r: float = s * 0.72
+	arc(at, r, 0.0, TAU, Color(Style.LINE, 0.25), px(1.0))
+	if lvl > 0.0:
+		arc(at, r, -PI / 2.0, -PI / 2.0 + TAU * lvl, Kit.GOLD, px(2.5))
+	label(at + Vector2(0.0, Style.type_px(Style.SMALL, u) * 0.35), String(cell.get("label", "")),
+		maxi(8, int(Style.type_px(Style.SMALL, u) * 0.85 * minf(zoom, 1.5))), Kit.INK, true)
 
 
 func _find(cell: Dictionary, at: Vector2, s: float) -> void:
