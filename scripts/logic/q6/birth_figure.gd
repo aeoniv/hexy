@@ -38,6 +38,7 @@ extends RefCounted
 ## from the BOTTOM, yang = 1), converted from HuohoutuData through KingWen.
 
 const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
+const Moon := preload("res://scripts/logic/q6/moon.gd")
 const Huohoutu := preload("res://scripts/logic/q6/huohoutu_data.gd")
 
 ## The frame every instant is in.
@@ -64,7 +65,7 @@ const MAX_UTC_OFFSET_MIN: int = 840
 
 ## What the phone does not compute, and why (returned with every figure).
 const ABSENT_BODIES: Array[String] = [
-	"Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus",
+	"Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus",
 	"Neptune", "Pluto", "North Node", "South Node",
 ]
 const ABSENT_BODIES_REASON: String = "not computed on the phone: ix64-core reads them from an ephemeris (swisseph); they join along the way (D73)"
@@ -230,6 +231,8 @@ static func of_utc(unix_s: int) -> Dictionary:
 		"personality": {
 			"sun": p_sun,
 			"earth": activation(sun + 180.0, anchor),
+			# (gd6 connect) the Moon at birth (q6/moon.gd, Meeus ch. 47)
+			"moon": activation(Moon.longitude(jd), anchor),
 		},
 		"design": {
 			"solar_arc": DESIGN_SOLAR_ARC_DEGREES,
@@ -238,6 +241,7 @@ static func of_utc(unix_s: int) -> Dictionary:
 			"days_before_birth": jd - design_jd,
 			"sun": d_sun,
 			"earth": activation(design_sun + 180.0, anchor),
+			"moon": activation(Moon.longitude(design_jd), anchor),
 		},
 		"profile": "%d/%d" % [int(p_sun["line"]), int(d_sun["line"])],
 		"absent": {

@@ -247,16 +247,16 @@ func _test_absent_and_refused() -> void:
 			order_ok = false
 		i += 1
 		var v: Dictionary = lines.get(String(e[1]), {})
-		var ours: bool = OURS.has(String(e[0]))
+		var ours: bool = OURS.has(String(e[0])) or String(e[0]).begins_with("Moon_")
 		if ours and (v.has("absent") or not v.has("compatibility")):
 			absent_ok = false
 		if not ours and (not v.has("absent") or v.has("compatibility") or String(v["absent"]).find(BM.body_of(String(e[0]))) == -1):
 			absent_ok = false
 	check(order_ok, "lines_compatibility holds the 26 aspects in ix64-core's order")
-	check(absent_ok, "4 aspects are read (Sun and Earth, both sides); the 22 others are absent, each naming its body")
-	check(String(lines["Personality Drive"]["absent"]).find("Moon") != -1
+	check(absent_ok, "6 aspects are read (Sun, Earth and Moon, both sides); the 20 others are absent, each naming its body")
+	check(lines["Personality Drive"].has("compatibility")
 			and String(lines["Design Destiny Path"]["absent"]).find("North Node") != -1,
-		"e.g. Personality Drive needs the Moon, Design Destiny Path the North Node")
+		"e.g. Personality Drive is the Moon's (read), Design Destiny Path needs the North Node")
 	# Every other block of ix64-core's result (main(), lines 4263-4283) is absent with a reason.
 	var blocks: Array[String] = ["channel_compatibility", "attributes_compatibility", "variables_compatibility",
 		"activated_body_profile1", "activated_body_profile2", "activated_lines_book_profile1",

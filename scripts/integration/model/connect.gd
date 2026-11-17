@@ -34,12 +34,13 @@ const RADAR_R_PX: float = 400.0
 
 const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
 ## (gd6 connect, owner 2026-11-17) the GRAPHS of Connect: the goal's real direction, the Q6
-## distances of the triangle and the pair's activity rule.
+## compatibility rows (Sun, Earth, Moon at birth and design, the profile) and the pair's activity rule.
 const GoalBearing = preload("res://scripts/logic/mesh/goal_bearing.gd")
 const PairRelation = preload("res://scripts/logic/q6/relation.gd")
 const Q6Graph = preload("res://scripts/logic/q6/graph.gd")
 const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
 const MatchWish = preload("res://scripts/logic/mesh/match_wish.gd")
+const BirthMatchRule = preload("res://scripts/logic/q6/match.gd")
 const MATCH_ASKED: String = "Match asked."
 
 const RADAR_WEDGES: int = 8
@@ -70,7 +71,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry", "together_rule"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry", "together_rule", "goal", "compat_row", "metric_ring"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -703,7 +704,7 @@ static func view(m: Object) -> Dictionary:
 		"src": String((gl as Dictionary).get("src", "none")) if gl is Dictionary and goal_deg != null else "none",
 		"id": String((gl as Dictionary).get("id", "")) if gl is Dictionary else "",
 		"steer": (gl as Dictionary).get("steer") if gl is Dictionary and goal_deg != null else null}
-	out["triangle"] = triangle(m)
+	out["compat"] = compat(m)
 	out["together_rule"] = together_rule(m)
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
@@ -756,45 +757,46 @@ static func view(m: Object) -> Dictionary:
 	return out
 
 
-## (gd6 connect, owner 2026-11-17) THE TRIANGLE (replaces the three dials on Connect): three
-## nodes, you (your birth Sun figure), the linked friend (their birth figure) and the hour
-## (q6/hour_figure.gd through tick_time's dial_figures.world); each edge the Hamming distance on
-## Q6 (lines apart, 0..6). The you-friend edge is the match's compatibility: the two birth Sun
-## figures' distance (q6/match.gd sun_figure_distance), from the figures when both are held, else
-## from the match result the two phones agreed (match_wish.gd: the friend's figure itself is never
-## kept, only that number). A node with no figure is null (drawn hollow); an edge with a node
-## missing and no agreed number is null (drawn dashed): no number is invented.
-static func triangle_of(you: Variant, friend: Variant, hour: Variant, matched: Variant = null) -> Dictionary:
-	var y: Variant = int(you) if you is int and int(you) >= 0 and int(you) <= 63 else null
-	var f: Variant = int(friend) if friend is int and int(friend) >= 0 and int(friend) <= 63 else null
-	var h: Variant = int(hour) if hour is int and int(hour) >= 0 and int(hour) <= 63 else null
-	var yf: Variant = null
-	if y != null and f != null:
-		yf = Q6Graph.distance(int(y), int(f))
-	elif matched is int and int(matched) >= 0 and int(matched) <= 6:
-		yf = int(matched)
-	return {"you": y, "friend": f, "hour": h,
-		"you_friend": yf,
-		"you_hour": Q6Graph.distance(int(y), int(h)) if y != null and h != null else null,
-		"friend_hour": Q6Graph.distance(int(f), int(h)) if f != null and h != null else null}
+## (gd6 connect, owner 2026-11-17: "keep the radar free"; compatibility "requires sun and moon")
+## THE COMPATIBILITY ROWS, drawn under the radar: Sun, Earth, Moon at birth, then at the design
+## moment, then the profile; each the relation of my line and the friend's through match.gd's
+## lines_compatibility (the profile's through profile_compatibility), as the two phones agreed it
+## over the P2P match (match_wish.gd keeps the seven names, never the friend's figure). The friend
+## is the goal's (the nearest linked Hexy), else the one Hexy a match was kept with.
+## {"friend": id or "", "rows": [{"key", "rel" (a name or ""), "tone" (harmonic / neutral /
+## challenging; "" = hollow)}] x 7}.
+const COMPAT_KEYS: PackedStringArray = ["sun_birth", "earth_birth", "moon_birth", "sun_design", "earth_design", "moon_design", "profile"]
+const COMPAT_SAID: Dictionary = {"sun_birth": "Sun at birth", "earth_birth": "Earth at birth", "moon_birth": "Moon at birth",
+	"sun_design": "Sun at design", "earth_design": "Earth at design", "moon_design": "Moon at design", "profile": "Profile"}
 
 
-## The triangle of this tick: the friend is the goal's (the nearest linked Hexy, goal_bearing.gd).
-static func triangle(m: Object) -> Dictionary:
-	var df: Variant = m.tick.get("dial_figures")
-	var you: Variant = (df as Dictionary).get("me") if df is Dictionary else null
-	var hour: Variant = (df as Dictionary).get("world") if df is Dictionary else null
-	var fr: Dictionary = GoalBearing.friend(m.tick)
-	var fid: String = String(fr.get("id", ""))
-	var matched: Variant = null
-	if fid != "":
-		var row: Variant = m._dict("match").get(fid)
-		var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
-		if res is Dictionary and ((res as Dictionary).get("sun_figure_distance") is int or (res as Dictionary).get("sun_figure_distance") is float):
-			matched = int((res as Dictionary)["sun_figure_distance"])
-	var out: Dictionary = triangle_of(you, null, hour, matched)
-	out["friend_id"] = fid
+static func compat_of(rel: Variant) -> Array:
+	var out: Array = []
+	var whole: bool = rel is Array and (rel as Array).size() == COMPAT_KEYS.size()
+	for k in range(COMPAT_KEYS.size()):
+		var name: String = String((rel as Array)[k]) if whole else ""
+		out.append({"key": COMPAT_KEYS[k], "rel": name, "tone": BirthMatchRule.tone(name)})
 	return out
+
+
+static func compat(m: Object) -> Dictionary:
+	var fid: String = String(GoalBearing.friend(m.tick).get("id", ""))
+	var matches: Dictionary = m._dict("match")
+	if fid == "" or not matches.has(fid):
+		for id: String in matches:
+			if matches[id] is Dictionary and (matches[id] as Dictionary).get("result") is Dictionary:
+				fid = id
+				break
+	var row: Variant = matches.get(fid)
+	var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
+	return {"friend": fid, "rows": compat_of((res as Dictionary).get("rows") if res is Dictionary else null)}
+
+
+## (gd6 connect, owner: "one click, no long press anywhere"; "Hexy says it in the chat") One mark
+## explained: one short line in the chat, and the proof `connect_explain mark=<id> value=<v>`.
+static func explain(m: Object, mark: String, value: String, said: String, now_ms: int) -> void:
+	m.say(said, now_ms)
+	print("hexy proof: connect_explain mark=%s value=%s" % [mark, value.replace(" ", "_")])
 
 
 ## (gd6 connect, owner 2026-11-17) DO TOGETHER: the pair's ONE activity rule (q6/relation.gd
@@ -841,12 +843,14 @@ static func proof_lines(v: Dictionary) -> PackedStringArray:
 		var br: Variant = row.get("bearing")
 		peers.append("%s:%s:%s" % [id.left(8), ("%.1f" % float(dm)) if dm != null else "?", str(int(roundf(float(br)))) if br != null else "?"])
 	out.append("connect_peers peers=%s" % (",".join(peers) if not peers.is_empty() else "none"))
-	var t: Dictionary = v.get("triangle", {}) if v.get("triangle") is Dictionary else {}
+	var cp: Dictionary = v.get("compat", {}) if v.get("compat") is Dictionary else {}
 	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
-	out.append("connect_triangle you-friend=%s you-hour=%s friend-hour=%s together=%s" % [
-		str(t.get("you_friend")) if t.get("you_friend") != null else "?",
-		str(t.get("you_hour")) if t.get("you_hour") != null else "?",
-		str(t.get("friend_hour")) if t.get("friend_hour") != null else "?",
+	var rows: PackedStringArray = PackedStringArray()
+	for r: Variant in cp.get("rows", []):
+		var t: String = String((r as Dictionary).get("tone", ""))
+		rows.append("%s:%s" % [String((r as Dictionary).get("key", "")), t if t != "" else "?"])
+	out.append("connect_compat rows=%s friend=%s together=%s" % [",".join(rows) if not rows.is_empty() else "none",
+		String(cp.get("friend", "")).left(8) if String(cp.get("friend", "")) != "" else "none",
 		String(tr.get("activity", "none")) if not tr.is_empty() else "none"])
 	return out
 
@@ -955,7 +959,35 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			return {}
 		"heading":
 			var facing: Dictionary = facing_of(m.tick.get("radar_facing"))
-			m.say("heading %s°" % str(facing.deg) if facing.has("deg") else "heading absent", now_ms)
+			var hd: String = str(int(roundf(float(facing.deg)))) if facing.has("deg") else "none"
+			explain(m, "heading_ring", hd, ("Heading ring: you face %s°." % hd) if facing.has("deg") else "Heading ring: no compass yet.", now_ms)
+		"metric_ring":
+			var rm: int = int(a.get("m", 0))
+			var inside: int = 0
+			var rg: Variant = together(m).get("ranges")
+			if rg is Dictionary:
+				for id: Variant in rg:
+					var rr: Variant = (rg as Dictionary)[id]
+					if rr is Dictionary and ((rr as Dictionary).get("m") is float or (rr as Dictionary).get("m") is int) and float(rr["m"]) <= float(rm):
+						inside += 1
+			explain(m, "ring_%dm" % rm, str(inside), "%d m ring: %d Hexy inside." % [rm, inside], now_ms)
+		"goal":
+			var gl: Variant = m.tick.get("goal")
+			var gd: Variant = (gl as Dictionary).get("deg") if gl is Dictionary else null
+			if gd is float or gd is int:
+				var gm: Variant = (gl as Dictionary).get("m")
+				explain(m, "goal", str(int(roundf(float(gd)))), "Goal: your friend at %d°%s, by %s." % [int(roundf(float(gd))),
+					(", %.1f m" % float(gm)) if (gm is float or gm is int) else "", String((gl as Dictionary).get("src", "?"))], now_ms)
+		"compat_row":
+			var k: int = int(a.get("k", -1))
+			if k < 0 or k >= COMPAT_KEYS.size():
+				return {}
+			var crow: Dictionary = (compat(m)["rows"] as Array)[k]
+			var csaid: String = String(COMPAT_SAID[COMPAT_KEYS[k]])
+			if String(crow["rel"]) == "":
+				explain(m, "row_" + COMPAT_KEYS[k], "none", "%s: no match yet." % csaid, now_ms)
+			else:
+				explain(m, "row_" + COMPAT_KEYS[k], String(crow["rel"]), "%s: %s, %s." % [csaid, String(crow["rel"]), String(crow["tone"])], now_ms)
 		"me":
 			# The closed centre: nothing is touched; it says what the mesh holds.
 			_close(m, now_ms)
@@ -983,7 +1015,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			_put(m, "pending", "")
 			m.peer = pid
 			m.folded.erase(5)
-			m.say(said_name(p, pid, m), now_ms)
+			var pr: Variant = together(m).get("ranges")
+			var prm: Variant = ((pr as Dictionary).get(pid) as Dictionary).get("m") if pr is Dictionary and (pr as Dictionary).get(pid) is Dictionary else null
+			var dist: String = ("%.1f m" % float(prm)) if (prm is float or prm is int) else "distance unknown"
+			explain(m, "friend_dot", dist, "%s, %s." % [said_name(p, pid, m), dist], now_ms)
 		"peer_close":
 			_close(m, now_ms)
 		"range_retry":
@@ -991,7 +1026,12 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"together_rule":
 			# (gd6 connect) the pair's activity: its one-tap start when the port has one, else a reading
 			var tr: Dictionary = together_rule(m)
-			if not tr.is_empty() and String(tr["start"]) != "":
+			if tr.is_empty():
+				explain(m, "together", "none", "Do together: needs a friend's figure.", now_ms)
+				return {}
+			var act_name: String = String(tr["activity"]).replace("_", " ")
+			explain(m, "together", String(tr["activity"]), ("Do together: %s, starting." if String(tr["start"]) != "" else "Do together: %s.") % act_name, now_ms)
+			if String(tr["start"]) != "":
 				m._do(Spine.ACT_ACT_START, {"kind": String(tr["start"])}, "", now_ms)
 		"peer_act":
 			var sel: String = selected(m)

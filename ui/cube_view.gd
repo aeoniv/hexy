@@ -75,6 +75,8 @@ const CoreFace = preload("res://ui/faces/face_hexy.gd")
 ## (gd2) The sense card over the scene on 03 / 04 (scripts/integration/model/sense.gd).
 ## (gd6) loaded and made on the first card shown, never on the first frame (test_boot_weight)
 const SENSE_CARD_PATH: String = "res://ui/sense_card.gd"
+## (gd6 connect) the compatibility rows under Connect's disc (the radar stays alone in it)
+const CONNECT_ROWS_PATH: String = "res://ui/connect_rows.gd"
 const Cube3D = preload("res://ui/cube3d.gd")
 
 ## interface.css .stage perspective.
@@ -126,6 +128,7 @@ var creature_layer: Control = null
 ## (gd2) The sense card: over everything of the scene while open; it takes every tap
 ## (outside its panel a tap closes it).
 var sense_card: Control = null
+var connect_rows: Control = null
 ## (cl1) The creature's share of the disc's radius: Connect (and 01) 0.35.
 const CREATURE_CONNECT: float = 0.35
 ## (gd6 live cleanup) On Live the skeleton owns the disc and Hexy rides its chest: the same
@@ -267,6 +270,7 @@ func show_model(p_model: Object, unit: float, now: int) -> void:
 	core_face.call("show_view", core_view, u)
 	core_face.visible = false  # (cut1) home is the radar (05): the old core face is not drawn
 	_show_card()
+	_show_rows()
 	_sync_creature()
 	animate(now)
 
@@ -288,6 +292,34 @@ func _show_card() -> void:
 	var tp: Dictionary = title_plan()
 	sense_card.set("top_min", Vector2(tp["at"]).y + float(tp["size"]) if not tp.is_empty() else 0.0)
 	sense_card.call("show_card", v, u)
+
+
+## (gd6 connect) The compatibility rows: on 05 at rest (no person card open), under the disc.
+func _show_rows() -> void:
+	var st: int = int(model.get("state"))
+	var v: Dictionary = {}
+	if face_of(st) == 5 and st == 5 and not cube_moving():
+		v = model.call("face_view", 5)
+		if v.get("shell") is Dictionary:
+			v = {}
+	if connect_rows == null:
+		if v.is_empty():
+			return
+		connect_rows = (load(CONNECT_ROWS_PATH) as GDScript).new()
+		connect_rows.name = "ConnectRows"
+		add_child(connect_rows)
+	connect_rows.position = Vector2.ZERO
+	connect_rows.size = size
+	connect_rows.set("band_top", centre.y + inner)
+	connect_rows.visible = not v.is_empty()
+	connect_rows.call("show_view", v, u)
+
+
+## (gd6 connect) The rows' action under p ({} none or hidden).
+func rows_action_at(p: Vector2) -> Dictionary:
+	if connect_rows == null or not connect_rows.visible or in_face(p):
+		return {}
+	return connect_rows.call("hit_at", p)
 
 
 ## (gd2) The sense card is open (it owns the scene's taps).
@@ -404,6 +436,8 @@ func seat_at(p: Vector2) -> int:
 func handle_rect_at(p: Vector2) -> Rect2:
 	if card_open():
 		return sense_card.call("hit_rect_at", p) if sense_card.call("on_panel", p) else Rect2()
+	if not rows_action_at(p).is_empty():
+		return connect_rows.call("hit_rect_at", p)
 	var s: int = seat_at(p)
 	if s >= 0:
 		var on_face: bool = model != null and is_face_state(int(model.get("state")))
@@ -863,6 +897,9 @@ func handle_key_at(p: Vector2) -> Variant:
 	var l: int = link_at(p)
 	if l >= 0:
 		return ["link", l]
+	var ra: Dictionary = rows_action_at(p)
+	if not ra.is_empty():
+		return ["face", ra]
 	var a: Dictionary = face_action_at(p)
 	return null if a.is_empty() else ["face", a]
 
@@ -918,6 +955,10 @@ func tap(p: Vector2) -> void:
 	var l: int = link_at(p)
 	if l >= 0:
 		_emit("link", l)
+		return
+	var ra: Dictionary = rows_action_at(p)
+	if not ra.is_empty():
+		_emit("face", ra)
 		return
 	if in_face(p):
 		var a: Dictionary = face_action_at(p)

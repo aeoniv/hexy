@@ -67,7 +67,9 @@ func _metric_rings(mt: Dictionary, dashed: bool, labelled: bool = true) -> void:
 		var r: float = r0 * float(ring["frac"])
 		circle(_ctr(), r, hc["color"], false, hc["width"], px(3.0) if dashed else 0.0, px(3.0) if dashed else 0.0)
 		if labelled:
-			label(_ctr() + Vector2(px(3.0), -r - px(1.0)), "%d m" % int(ring["m"]), Style.type_px(Style.TINY, u), Color(STROKE, 0.7), false)
+			var lr: Rect2 = label(_ctr() + Vector2(px(3.0), -r - px(1.0)), "%d m" % int(ring["m"]), Style.type_px(Style.TINY, u), Color(STROKE, 0.7), false)
+			# (gd6) one click on a ring's number: Hexy says what the ring holds
+			hit(lr, {"do": "metric_ring", "m": int(ring["m"])})
 	circle(_ctr(), r0 * float(mt.get("unknown_frac", 0.92)), Color(STROKE, 0.3), false, hc["width"], px(2.0), px(4.0))
 
 
@@ -176,8 +178,9 @@ func build(v: Dictionary) -> void:
 	# (gd6 connect) the GOAL: the friend's measured direction on the rim, only with my compass to
 	# turn it onto the screen; none measured, nothing drawn (no fake arrow)
 	_goal_mark(v.get("goal"), fdeg)
-	# (gd6 connect) the triangle you / friend / hour on Q6 (it replaces the three dials here)
-	_triangle(v.get("triangle"), v.get("together_rule"))
+	# (gd6 connect, owner 2026-11-17) the radar stays free: the heading ring (its rim) is one click;
+	# the compatibility rows and "do together" sit under it (ui/connect_rows.gd, outside the disc)
+	hit_ring(c, RIM_UNITS * uu, px(12.0), {"do": "heading"})
 	# The marks of the Hexys near, then what joins them.
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
@@ -483,7 +486,7 @@ func six_dots(at: Vector2, r: float, figure: int) -> void:
 ## (gd6 connect, owner 2026-11-17) THE PROOF, once a second while Connect is drawn:
 ##   hexy proof: connect_radar heading=<deg> bump=<cell> goal=<deg|none> goal_src=<gps|ear|none> steer=<v>
 ##   hexy proof: connect_peers peers=<id:dist_m:bearing|?>,...
-##   hexy proof: connect_triangle you-friend=<n|?> you-hour=<n|?> friend-hour=<n|?> together=<activity|none>
+##   hexy proof: connect_compat rows=<key:harmonic|neutral|challenging|?>,... friend=<id|none> together=<activity|none>
 const ConnectModel = preload("res://scripts/integration/model/connect.gd")
 const PROOF_MS: int = 1000
 var _proof_at: int = -PROOF_MS
@@ -511,74 +514,4 @@ func _goal_mark(goal: Variant, my_deg: Variant) -> void:
 	var tip: Vector2 = _ctr() + d * (RIM_UNITS + 6.0) * uu
 	var base: Vector2 = _ctr() + d * (RIM_UNITS - 3.0) * uu
 	poly(PackedVector2Array([tip, base + n * 3.5 * uu, base - n * 3.5 * uu]), Kit.GOLD)
-
-
-## (gd6 connect) The triangle's place: its centre below the creature, on the disc's lower half;
-## node k (0 you, 1 friend, 2 hour) at TRI_R of the disc's radius from it.
-const TRI_CENTRE: float = 0.60
-const TRI_R: float = 0.17
-
-
-func tri_node(k: int) -> Vector2:
-	var R: float = side() / 2.0
-	var at: Vector2 = _ctr() + Vector2(0.0, TRI_CENTRE * R)
-	var deg: float = [150.0, 30.0, -90.0][k]
-	return at + Vector2(cos(deg_to_rad(deg)), sin(deg_to_rad(deg))) * TRI_R * R
-
-
-## The width of an edge of `d` lines apart: the closer the pair, the heavier (0 -> 3 px, 6 -> 0.6 px).
-func edge_width(d: int) -> float:
-	return px(0.6) + px(2.4) * float(6 - clampi(d, 0, 6)) / 6.0
-
-
-## Three nodes (each figure as six small hexagons, yang filled; one dashed hexagon when missing),
-## three edges (the Hamming distance as weight and its number at the edge's middle; dashed with no
-## number when unknown), and the pair's activity at the centre (its line lit; a handle only when it
-## can start). The triangle's one colour is AMBER (the pair's, ico_glyph.gd), apart from the radar's.
-const TRI: Color = Style.AMBER
-
-
-func _tri_node(at: Vector2, r: float, figure: Variant) -> void:
-	if not (figure is int):
-		poly(HexGrid.hexagon(at, r), Style.NONE, Color(TRI, 0.6), px(1.0), px(2.0), px(2.0))
-		return
-	for i in range(6):
-		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
-		var p: Vector2 = at + Vector2(cos(a), sin(a)) * r
-		var yang: bool = ((int(figure) >> i) & 1) == 1
-		poly(HexGrid.hexagon(p, r * 0.32), Color(TRI, 0.9) if yang else Style.NONE, Color(TRI, 0.9), px(1.0))
-
-
-func _triangle(t: Variant, rule: Variant) -> void:
-	if not (t is Dictionary):
-		return
-	var td: Dictionary = t
-	var R: float = side() / 2.0
-	var nodes: Array = [td.get("you"), td.get("friend"), td.get("hour")]
-	var pts: Array = [tri_node(0), tri_node(1), tri_node(2)]
-	var edges: Array = [[0, 1, td.get("you_friend")], [0, 2, td.get("you_hour")], [1, 2, td.get("friend_hour")]]
-	var centre: Vector2 = (pts[0] + pts[1] + pts[2]) / 3.0
-	for e: Array in edges:
-		var a: Vector2 = pts[e[0]]
-		var b: Vector2 = pts[e[1]]
-		var dir: Vector2 = (b - a).normalized()
-		var gap: float = R * 0.06
-		if e[2] is int:
-			line(a + dir * gap, b - dir * gap, Color(TRI, 0.85), edge_width(int(e[2])))
-			var mid: Vector2 = (a + b) / 2.0
-			var out: Vector2 = (mid - centre).normalized()
-			var fs: int = Style.type_px(Style.TINY, u)
-			label(mid + out * px(9.0) + Vector2(0.0, float(fs) * 0.35), str(int(e[2])), fs, Color(TRI, 0.9), true)
-		else:
-			line(a + dir * gap, b - dir * gap, Color(TRI, 0.5), px(1.0), px(3.0), px(3.0))
-	for k in range(3):
-		_tri_node(pts[k], R * 0.045, nodes[k])
-	if rule is Dictionary and not (rule as Dictionary).is_empty():
-		var rd: Dictionary = rule
-		var hr: float = R * 0.05
-		var live: bool = String(rd.get("start", "")) != ""
-		poly(HexGrid.hexagon(centre, hr), Style.NONE, Color(TRI, 1.0 if live else 0.5), px(1.0 if not live else 1.6))
-		var la: float = deg_to_rad(-90.0 + 60.0 * float(int(rd["line"])))
-		poly(HexGrid.hexagon(centre + Vector2(cos(la), sin(la)) * hr * 0.55, hr * 0.25), Color(TRI, 1.0 if live else 0.6))
-		if live:
-			hit(Rect2(centre - Vector2(hr, hr), Vector2(hr, hr) * 2.0), {"do": "together_rule", "act": String(rd.get("activity", ""))})
+	hit(Rect2((tip + base) / 2.0 - Vector2(4.5, 4.5) * uu, Vector2(9.0, 9.0) * uu), {"do": "goal"})

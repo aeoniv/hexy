@@ -98,6 +98,17 @@ const NEED: Array = [
 	["design", "sun", ["king_wen", "line"]],
 	["design", "earth", ["king_wen", "line"]],
 ]
+## (gd6 connect) The Moon at birth and at the design moment (q6/moon.gd): sent when the phone
+## holds it, left out by a figure that lacks it (an older build), so both still match.
+const MOON_NEED: Array = [
+	["personality", "moon", ["king_wen", "line"]],
+	["design", "moon", ["king_wen", "line"]],
+]
+## (gd6 connect) The seven relations kept beside the two numbers (q6/match.gd rows_of): each a
+## name of the rule's tables, or "" for a body one figure lacks.
+const ROW_NAMES: PackedStringArray = ["", "Companionship", "Passionate", "Adventurous", "Romantic", "Orbital",
+	"Karmic", "neutral", "harmony", "resonance", "dissonance"]
+const ROW_COUNT: int = 7
 const LOW: Dictionary = {"king_wen": 1, "line": 1, "bits": 0}
 const HIGH: Dictionary = {"king_wen": 64, "line": 6, "bits": 63}
 
@@ -186,6 +197,23 @@ static func need_of(figure: Variant) -> Dictionary:
 		if not out.has(side):
 			out[side] = {}
 		(out[side] as Dictionary)[body] = kept
+	var moons: Dictionary = {}
+	for entry: Array in MOON_NEED:
+		var mb: Variant = ((f.get(entry[0], {}) as Dictionary) if f.get(entry[0]) is Dictionary else {}).get(entry[1])
+		if not mb is Dictionary:
+			continue
+		var mk: Dictionary = {}
+		for field: String in entry[2]:
+			var mv: Variant = (mb as Dictionary).get(field, null)
+			if not Tangle.is_whole(mv) or int(mv) < int(LOW[field]) or int(mv) > int(HIGH[field]):
+				mk = {}
+				break
+			mk[field] = int(mv)
+		if not mk.is_empty():
+			moons[entry[0]] = mk
+	if moons.size() == MOON_NEED.size():
+		for side: String in moons:
+			(out[side] as Dictionary)["moon"] = moons[side]
 	var birth_line: int = int(((out["personality"] as Dictionary)["sun"] as Dictionary)["line"])
 	var design_line: int = int(((out["design"] as Dictionary)["sun"] as Dictionary)["line"])
 	var profile: String = "%d/%d" % [birth_line, design_line]
@@ -340,7 +368,16 @@ static func _need_spelling(need: Dictionary) -> String:
 		var body: Dictionary = (need[entry[0]] as Dictionary)[entry[1]]
 		for field: String in entry[2]:
 			values.append(str(int(body[field])))
-	return _field(String(need["profile"])) + ":" + ",".join(values)
+	var spelt: String = _field(String(need["profile"])) + ":" + ",".join(values)
+	# (gd6) the Moon only when sent: a figure without it spells as before
+	if ((need["personality"] as Dictionary).get("moon")) is Dictionary:
+		var mv: PackedStringArray = PackedStringArray()
+		for entry: Array in MOON_NEED:
+			var mb: Dictionary = (need[entry[0]] as Dictionary)[entry[1]]
+			for field: String in entry[2]:
+				mv.append(str(int(mb[field])))
+		spelt += ";moon:" + ",".join(mv)
+	return spelt
 
 
 ## What a figure message is signed over: the signer, the one it is for, the
@@ -524,7 +561,17 @@ static func _kept_of(answer: Variant) -> Dictionary:
 		return {}
 	if int(figure) < 0 or int(figure) > MAX_FIGURE_DISTANCE or int(line) < 0 or int(line) > MAX_LINE_DISTANCE:
 		return {}
-	return {"sun_figure_distance": int(figure), "sun_line_distance": int(line)}
+	var kept: Dictionary = {"sun_figure_distance": int(figure), "sun_line_distance": int(line)}
+	# (gd6 connect) the seven relations, when the answer holds them whole
+	var rows: Variant = a.get("rows", null)
+	if rows is Array and (rows as Array).size() == ROW_COUNT:
+		var ok: bool = true
+		for r: Variant in rows:
+			if not r is String or not ROW_NAMES.has(String(r)):
+				ok = false
+		if ok:
+			kept["rows"] = (rows as Array).duplicate()
+	return kept
 
 
 ## This phone's figure for the pair of wishes now live, when it has not gone
@@ -647,10 +694,10 @@ func load_state(saved: Variant) -> bool:
 	var taken: Dictionary = {}
 	for peer: Variant in (s["results"] as Dictionary):
 		var row: Variant = (s["results"] as Dictionary)[peer]
-		if not peer is String or not Tangle.is_id(String(peer)) or not row is Dictionary or (row as Dictionary).size() != RESULT_KEYS.size():
+		if not peer is String or not Tangle.is_id(String(peer)) or not row is Dictionary or (row as Dictionary).size() < RESULT_KEYS.size():
 			return false
 		var kept: Dictionary = _kept_of(row)
-		if kept.size() != RESULT_KEYS.size():
+		if kept.size() != (row as Dictionary).size():
 			return false
 		taken[String(peer)] = kept
 	_results = taken
