@@ -1524,6 +1524,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
 	_birth_chip(bubbles)
+	_peer_chips(bubbles)
 	# (f5) A gone boot offer must not leave an empty row after new speech.
 	# Its old fade stamp made the newest sent or heard line disappear at once.
 	bubbles = bubbles.filter(func(b): return String(b.text) != "" or not b.sub.is_empty() or not b.chips.is_empty())
@@ -1634,6 +1635,10 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 			act(Spine.ACT_CHAT_LEAVE, {})
 			say(birth_ask.start(), now_ms)
 			open_chat(now_ms)
+		return {}
+	if parts.size() == 2 and parts[0] == PEER_CHIP:
+		print("hexy proof: connect_peer_chip act=%s" % parts[1])
+		Connect.tap(self, {"do": "peer_act", "act": parts[1]}, {}, now_ms)
 		return {}
 	if id == BIRTH_LATER_CHIP:
 		if birth_ask.active():
@@ -1746,6 +1751,28 @@ func birth_answer(text: String, now_ms: int) -> void:
 			_do(Spine.ACT_MATCH_TAP, {"peer": peer_id}, Connect.MATCH_ASKED, now_ms)
 	else:
 		say(birth_ask.refused(String(done["reason"])), now_ms)
+
+
+## (gd6, owner 2026-11-17) A neighbour touched on the radar: Hexy's line about it carries one chip
+## per act (chat, match, leave), one tap each; one the app cannot do now says why when tapped.
+const PEER_CHIP: String = "peer"
+
+
+func _peer_chips(bubbles: Array) -> void:
+	var sel: String = Connect.selected(self)
+	var said: String = String(get_meta("connect_peer_line", ""))
+	if sel == "" or said == "":
+		return
+	var p: Dictionary = Connect.peer_row(self, sel)
+	if p.is_empty():
+		return
+	for k in range(bubbles.size() - 1, -1, -1):
+		var b: Dictionary = bubbles[k]
+		if String(b.side) != "hexy" or String(b.get("text", "")) != said:
+			continue
+		for c: Dictionary in Connect.acts_of(self, p):
+			(b.chips as Array).append({"id": "%s|%s" % [PEER_CHIP, String(c["act"])], "label": String(c["act"]), "live": true})
+		return
 
 
 ## The "later" chip on the newest line Hexy said (not a card) while the birth is asked;

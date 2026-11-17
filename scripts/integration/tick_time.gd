@@ -105,6 +105,8 @@ const HORIZON: String = "tomorrow"
 ## How far back a cast reads the motion rows' noise, ms.
 const NOISE_MS: int = 1000
 const BIRTH_KIND: String = "hexy.birth"
+## The only source a kept birth loads from: the person's own line in the chat.
+const BIRTH_BY_CHAT: String = "chat"
 
 ## Where the history and the birth live (TEST SEAM: set before the ring is
 ## built for standalone tests; rings hand in their scoped history and birth path).
@@ -435,7 +437,10 @@ func birth_set(args: Dictionary, tz_rules: Callable = Callable()) -> Dictionary:
 	if fig.has("refused"):
 		return {"ok": false, "reason": "the birth's %s is out of range" % String(fig["refused"])}
 	fig = _exact_birth(fig, place)
-	var doc: Dictionary = {"kind": BIRTH_KIND, "v": 1, "given": fig["given"]}
+	# (gd6, owner 2026-11-17 "app didn't ask user birth date") the act's one road is the person's
+	# line in the chat (screen_model.birth_answer); its file is marked so. _load_birth drops a file
+	# without the mark (an older build's, a seeded one): no birth unless the person typed it.
+	var doc: Dictionary = {"kind": BIRTH_KIND, "v": 1, "given": fig["given"], "by": BIRTH_BY_CHAT}
 	if not place.is_empty():
 		doc["place"] = place
 	if not _match_state.is_empty():
@@ -458,6 +463,9 @@ func _load_birth() -> void:
 	var given: Variant = doc.get("given")
 	_birth_place = {}
 	if String(doc.get("kind", "")) != BIRTH_KIND or not (given is Dictionary):
+		return
+	if String(doc.get("by", "")) != BIRTH_BY_CHAT:
+		print("hexy proof: connect_birth_dropped by=%s" % String(doc.get("by", "none")))
 		return
 	var date: Array = _date_of((given as Dictionary).get("date"))
 	var hm: Array = _time_of((given as Dictionary).get("time"))

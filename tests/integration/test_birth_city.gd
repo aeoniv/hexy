@@ -196,7 +196,7 @@ func _tick_time() -> void:
 	var place: Dictionary = (ok["birth"] as Dictionary).get("place", {})
 	check(place == {"label": "Porto, Portugal", "tz": "Europe/Lisbon", "offset_s": 3600}, "city label, zone and offset are kept (%s)" % str(place))
 	var kept: Dictionary = SafeWriteScript.read_json(BIRTH_FILE)
-	check(bool(kept.ok) and (kept.value as Dictionary).get("place") is Dictionary and (kept.value as Dictionary).keys().size() == 4,
+	check(bool(kept.ok) and (kept.value as Dictionary).get("place") is Dictionary and (kept.value as Dictionary).keys().size() == 5 and String((kept.value as Dictionary).get("by", "")) == "chat",
 		"kept on this phone, in the birth file only (%s)" % str(kept.get("value")))
 	var again = TickTime.new(clock, null, BIRTH_FILE)
 	var back: Variant = again.tick(null, 12).get("birth")
