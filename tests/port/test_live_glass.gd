@@ -9,7 +9,6 @@ const BodyLive = preload("res://scripts/integration/body_live.gd")
 const LiveGlass = preload("res://scripts/integration/live_glass.gd")
 const BodySense = preload("res://scripts/logic/body/body_sense.gd")
 const PoseSense = preload("res://scripts/logic/body/pose_sense.gd")
-const Picture = preload("res://scripts/integration/picture_surface.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const IxBodyAdapterScript = preload("res://scripts/logic/senses/adapters/ixbody_adapter.gd")
 const StageScript = preload("res://scripts/creature/stage.gd")
@@ -149,8 +148,8 @@ func _run() -> void:
 	var img := Image.create(8, 6, false, Image.FORMAT_RGB8)
 	img.fill(Color(0.2, 0.4, 0.6))
 	cam.face_frame.emit(img.save_jpg_to_buffer(), 8, 6)
-	check(glass.picture.frames_from(Picture.FACE) == 1 and glass.picture.mirrored(),
-		"the front camera's picture is on the glass, mirrored")
+	check(glass.get("picture") == null and not _said("hexy proof: live_skeleton frames=1 joints=33/33 fps=0 picture=1"),
+		"(gd6, owner: skeleton only) no camera picture is mounted on Live")
 
 	# The readings Live's ring draws come from the original seams.
 	bl.poll(2000, false)
@@ -167,8 +166,6 @@ func _run() -> void:
 	check(cam.calls == ["pose_set", "face_preview_set", "face_hold", "stop"],
 		"off gives the eye back in the original's order: %s" % str(cam.calls))
 	check(not bl.body_sense.held_open() and not bl.pose_sense.on() and not glass.shown(), "nothing is held and the glass is down")
-	cam.face_frame.emit(img.save_jpg_to_buffer(), 8, 6)
-	check(glass.picture.frames_from(Picture.FACE) == 1, "a frame after the switch is off is not drawn")
 
 	# Another face: Live not in front, the glass stays down.
 	bl.switch(true, 4000, "")
