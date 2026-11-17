@@ -120,15 +120,14 @@ func _view_and_face() -> void:
 	check(not v.has("dials") and v.get("sweep") == null and not v.has("needle"), "Connect's view holds no dials and no sweep")
 	check(v.bump_cell == 2 and absf(float(v.bump[2]) - 1.0) < 1e-6, "the rim's bump is the brain's compass cells: brightest cell 2")
 	check(v.goal.deg == 180.0 and v.goal.src == "gps", "the goal is the ring's measured one")
-	check(not v.has("triangle") and v.compat.friend == "bbbbbbbbbb" and (v.compat.rows as Array).size() == 7
-		and (v.compat.rows as Array).all(func(r): return r.tone == ""),
-		"no triangle; a match result without rows (an older phone) leaves the seven rows hollow")
+	check(not v.has("triangle") and v.moon.friend == "bbbbbbbbbb" and v.moon.tone == "" and v.moon.theirs == null,
+		"no triangle; a match result without the Moon (an older phone) leaves the Moons hollow")
 	# 7 ^ 6 = 1: the lowest changing line is line 0, teach_movement (a reading: no one-tap start)
 	check(v.together_rule.line == 0 and v.together_rule.activity == "teach_movement" and v.together_rule.start == "",
 		"do together: the lowest changing line of a XOR b (line 1, a reading)")
 	var lines: PackedStringArray = Connect.proof_lines(v)
 	check(lines.size() == 3 and lines[0] == "connect_radar heading=90 bump=2 goal=180 goal_src=gps steer=-0.70"
-		and lines[1] == "connect_peers peers=bbbbbbbb:3.0:?" and lines[2] == "connect_compat rows=sun_birth:?,earth_birth:?,moon_birth:?,sun_design:?,earth_design:?,moon_design:?,profile:? friend=bbbbbbbb together=teach_movement",
+		and lines[1] == "connect_peers peers=bbbbbbbb:3.0:?" and lines[2] == "connect_compat cross=p_sun:?,p_earth:?,d_sun:?,d_earth:? moon=?/? rel=? tone=? friend=bbbbbbbb together=teach_movement",
 		"proof lines: %s" % " | ".join(lines))
 	var face = FaceScript.new()
 	face.size = Vector2(400, 400)

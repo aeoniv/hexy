@@ -486,6 +486,8 @@ signal match_proof(line: String)
 var _match_missing_logged: Dictionary = {}
 
 func _match_proof(act: String, peer: String, detail: String) -> void:
+	# (gd6) one plain proof per step: sent / heard / result / wait
+	print("hexy proof: connect_match %s peer=%s %s" % [act, peer.left(8), detail])
 	match_proof.emit(ProofScript.say(act, peer, detail))
 
 func _match_missing_proof(peer: String, missing: String) -> void:
@@ -512,6 +514,7 @@ func _match_tap(peer: String) -> Dictionary:
 	if not _direct_linked(peer):
 		return {"ok": false, "reason": "not linked directly"}
 	var answer: Dictionary = r.match_wish.tap(peer, Clock.the().ticks_ms())
+	print("hexy proof: connect_match tap peer=%s ok=%s why=%s" % [peer.left(8), str(answer.ok), String(answer.reason).replace(" ", "_")])
 	if not bool(answer.ok):
 		if String(answer.reason) == MatchWishScript.REASON_NO_FIGURE:
 			_match_missing_proof(peer, "mine")

@@ -491,6 +491,7 @@ func birth_missing(peer: String, now_ms: int) -> bool:
 
 
 func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
+	print("hexy proof: connect_match heard figure from=%s" % peer.left(8))
 	var sg: Variant = msg.get("sg", "")
 	if not sg is String or String(sg) == "":
 		return _reply(false, "unsigned", [], {})
@@ -533,7 +534,11 @@ func _hear_figure(peer: String, msg: Dictionary) -> Dictionary:
 		mine_need if _me < peer else theirs_need, theirs_need if _me < peer else mine_need)
 	# What was received and what was sent are dropped here, kept or not.
 	_close(peer)
+	if answer is Dictionary and theirs_need.get("personality") is Dictionary and (theirs_need["personality"] as Dictionary).get("moon") is Dictionary:
+		var tmn: Dictionary = (theirs_need["personality"] as Dictionary)["moon"]
+		(answer as Dictionary)["their_moon"] = [int(tmn["king_wen"]), int(tmn["line"])]
 	var kept: Dictionary = _kept_of(answer)
+	print("hexy proof: connect_match result peer=%s ok=%s" % [peer.left(8), str(not kept.is_empty())])
 	if kept.is_empty():
 		return _reply(false, "the rule gave no answer", send, {})
 	_results[peer] = kept.duplicate()
@@ -571,6 +576,11 @@ static func _kept_of(answer: Variant) -> Dictionary:
 				ok = false
 		if ok:
 			kept["rows"] = (rows as Array).duplicate()
+	# (gd6, owner 2026-11-17: compatibility = the Moon) the other's birth Moon [king wen, line]
+	var tm: Variant = a.get("their_moon", null)
+	if tm is Array and (tm as Array).size() == 2 and Tangle.is_whole(tm[0]) and Tangle.is_whole(tm[1]) \
+			and int(tm[0]) >= 1 and int(tm[0]) <= 64 and int(tm[1]) >= 1 and int(tm[1]) <= 6:
+		kept["their_moon"] = [int(tm[0]), int(tm[1])]
 	return kept
 
 

@@ -7,8 +7,8 @@ extends SceneTree
 ##   rule      match.gd reads Sun, Earth, Moon x (birth, design) and gives seven relations
 ##   wire      match_wish sends the Moon when held, keeps the seven names; an older figure without
 ##             the Moon still matches (Moon rows empty, hollow)
-##   view      the seven rows, their tones and the connect_compat proof line
-##   rows      ui/connect_rows.gd: seven cells and the one handle, each a one-click hit
+##   view      (owner redo) the cross of incarnation (4 gates) and the two Moons, proof line
+##   rows      ui/connect_rows.gd: four gates outside the circle, two Moons + their mark, the handle
 ##   explain   a click on a row, a ring, the heading ring, the goal, the handle: one chat line
 
 const Moon = preload("res://scripts/logic/q6/moon.gd")
@@ -63,7 +63,9 @@ func _initialize() -> void:
 		"peers": [{"id": "bbbbbbbbbb", "name": "", "band": "here", "hops": 1, "wedge": -1, "direct": true, "linked": true, "last_seen_ms": 5000, "hexagram": 3, "geo": null, "facing": {}}],
 		"X": 7, "radar_facing": {"deg": 90.0, "accuracy_level": 3},
 		"match": {"bbbbbbbbbb": {"result": {"sun_figure_distance": 2, "sun_line_distance": 1,
-			"rows": ["Companionship", "Adventurous", "Karmic", "Romantic", "Passionate", "", "dissonance"]}}},
+			"rows": ["Companionship", "Adventurous", "Karmic", "Romantic", "Passionate", "", "dissonance"], "their_moon": [1, 6]}}},
+		"birth": {"cross": {"p_sun": {"bits": 7, "king_wen": 11, "line": 2}, "p_earth": {"bits": 56, "king_wen": 12, "line": 2},
+			"d_sun": {"bits": 3, "king_wen": 19, "line": 5}, "d_earth": {"bits": 60, "king_wen": 33, "line": 5}, "moon": {"bits": 0, "king_wen": 2, "line": 1}}},
 		"goal": {"id": "bbbbbbbbbb", "deg": 45.0, "src": "gps", "m": 3.0, "steer": 0.1},
 		"together": {"phase": "idle", "roster": [], "ranges": {"bbbbbbbbbb": {"m": 2.5, "err_m": 0.2}}}}, true)
 	var m = ScreenModel.new()
@@ -71,18 +73,25 @@ func _initialize() -> void:
 	m.state = 5
 	var v: Dictionary = m.face_view(5)
 	var lines: PackedStringArray = Connect.proof_lines(v)
-	var want: String = "connect_compat rows=sun_birth:harmonic,earth_birth:neutral,moon_birth:challenging,sun_design:harmonic,earth_design:neutral,moon_design:?,profile:challenging friend=bbbbbbbb together=short_rhythm"
+	var want: String = "connect_compat cross=p_sun:11.2,p_earth:12.2,d_sun:19.5,d_earth:33.5 moon=2.1/1.6 rel=Karmic tone=challenging friend=bbbbbbbb together=short_rhythm"
 	check(lines.size() == 3 and lines[2] == want, "proof: %s" % lines[2] if lines.size() > 2 else "no proof")
-	# the rows overlay: 7 cells + the handle, each a hit; the moon_design cell hollow
 	var rv = RowsScript.new()
 	rv.size = Vector2(400, 700)
-	rv.band_top = 420.0
+	rv.disc_c = Vector2(200, 300)
+	rv.disc_r = 184.0
 	rv.show_view(v, 1.0)
 	var does: Array = rv.hits.map(func(h): return String(h.action.get("do", "")))
-	check(does.count("compat_row") == 7 and does.count("together_rule") == 1, "seven row cells and one handle, each one click")
-	check(rv.items.all(func(it): return not it.has("pts") or (it.pts as PackedVector2Array).size() == 0 or (it.pts as PackedVector2Array)[0].y > 420.0),
-		"every row is under the disc")
-	check(rv.items.filter(func(it): return String(it.type) == "text").is_empty(), "no words in the rows")
+	check(does.count("gate") == 4 and does.count("moon") == 3 and does.count("together_rule") == 1 and not does.has("compat_row"),
+		"four gates, two Moons and their mark, one handle; no compat rows (%s)" % str(does))
+	var gates: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "gate")
+	check(gates.all(func(h): return (h.rect as Rect2).get_center().distance_to(Vector2(200, 300)) > 184.0), "every gate sits outside the circle")
+	var tops: Dictionary = {}
+	for h in gates:
+		tops[String(h.action.k)] = (h.rect as Rect2).get_center()
+	check(tops.p_sun.y < 116.0 and tops.p_earth.x > 384.0 and tops.d_sun.x < 16.0 and tops.d_earth.y > 484.0, "Sun top, Earth right, design Sun left, design Earth bottom")
+	var moons: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "moon")
+	check(moons.all(func(h): return (h.rect as Rect2).get_center().y > 484.0), "the Moons are at the bottom, beside the bottom gate")
+	check(rv.items.any(func(it): return String(it.type) == "line" and it.color == Color("#f59e0b") and float(it.get("dash", 0.0)) == 0.0), "the Moons' mark is amber: Karmic is challenging")
 	rv.free()
 	# the radar: no triangle, the rim and the ring numbers and the goal are one-click marks
 	var face = FaceScript.new()
@@ -93,25 +102,28 @@ func _initialize() -> void:
 	face.free()
 	# explain: one click, one chat line (and the proof)
 	var said: Array = []
-	for act: Dictionary in [{"do": "compat_row", "k": 2}, {"do": "metric_ring", "m": 3}, {"do": "heading"}, {"do": "goal"}, {"do": "compat_row", "k": 5}]:
+	for act: Dictionary in [{"do": "moon", "k": "link"}, {"do": "metric_ring", "m": 3}, {"do": "heading"}, {"do": "goal"}, {"do": "gate", "k": "p_sun"}]:
 		Connect.tap(m, act, v, 6000)
 		said.append(String(m.get("_line")))
 	print("said: ", said)
-	check(said[0].contains("Moon at birth: Karmic, challenging") and said[1].contains("3 m ring: 1 Hexy") and said[2].contains("90")
-		and said[3].contains("45") and said[4].contains("Moon at design: no match yet"), "each click says its line in the chat")
+	check(said[0].contains("Moons: Karmic, challenging") and said[1].contains("3 m ring: 1 Hexy") and said[2].contains("90")
+		and said[3].contains("45") and said[4].contains("Personality Sun: gate 11, line 2"), "each click says its line in the chat")
 	Connect.tap(m, {"do": "together_rule"}, v, 6000)
 	check(String(m.get("_line")).contains("short rhythm"), "the handle says the activity and starts it")
-	# (gd6 fix) no figure: seven hollow rows and the handle still drawn; acts under the radar
+	# no figure: hollow gates and Moons still drawn; the acts on the bottom row, no overlap
 	var rv2 = RowsScript.new()
 	rv2.size = Vector2(400, 700)
-	rv2.band_top = 420.0
+	rv2.disc_c = Vector2(200, 300)
+	rv2.disc_r = 184.0
 	rv2.show_view({"shell": {"acts": [{"act": "chat", "lit": true}, {"act": "match", "lit": false}, {"act": "leave", "lit": true}]}}, 1.0)
 	var d2: Array = rv2.hits.map(func(h): return String(h.action.get("do", "")))
-	check(d2.count("compat_row") == 7 and d2.count("together_rule") == 1 and d2.count("peer_act") == 3, "no figure: hollow rows, the handle and the three acts under the radar (%s)" % str(d2))
-	var ar: Array = rv2.hits.filter(func(h): return String(h.action.get("do", "")) == "peer_act").map(func(h): return h.rect)
-	var cr: Array = rv2.hits.filter(func(h): return String(h.action.get("do", "")) == "compat_row").map(func(h): return h.rect)
-	check(ar.all(func(a): return cr.all(func(c): return not (a as Rect2).intersects(c as Rect2))) and ar.all(func(a): return (a as Rect2).position.y >= 420.0),
-		"the acts row overlaps no compat row and sits under the disc")
+	check(d2.count("gate") == 4 and d2.count("moon") == 3 and d2.count("together_rule") == 1 and d2.count("peer_act") == 3, "no figure: hollow marks, the handle and the acts (%s)" % str(d2))
+	var rects: Array = rv2.hits.map(func(h): return h.rect)
+	var overlap: bool = false
+	for i in range(rects.size()):
+		for j in range(i + 1, rects.size()):
+			overlap = overlap or (rects[i] as Rect2).intersects(rects[j] as Rect2)
+	check(not overlap, "no two marks overlap")
 	rv2.free()
 	var face2 = FaceScript.new()
 	face2.size = Vector2(400, 400)
@@ -126,6 +138,19 @@ func _initialize() -> void:
 	var m2 = ScreenModel.new()
 	m2.update(tk2, 5000)
 	m2.state = 5
-	Connect.tap(m2, {"do": "compat_row", "k": 0}, {}, 6000)
-	check(m2.birth_ask.active(), "a hollow row with my birth missing: Hexy asks for it (%s)" % String(m2.get("_line")))
+	Connect.tap(m2, {"do": "moon", "k": "mine"}, {}, 6000)
+	check(m2.birth_ask.active(), "my missing Moon clicked: Hexy asks the birth (%s)" % String(m2.get("_line")))
+	# an ask already open (the first-run hello) is said again, not swallowed
+	var m3 = ScreenModel.new()
+	m3.update(tk2, 5000)
+	m3.birth_ask.start()
+	m3.state = 5
+	m3.set("_line", "")
+	check(Connect.ask_birth(m3, 6000, "connect_open") and String(m3.get("_line")).contains("1985-03-14"), "an open ask is said again on Connect")
+	# one line holds date, hour and city
+	m3.birth_answer("1985-03-14 07:30 Lisbon", 7000)
+	check(m3.birth_ask.step != "date" and m3.birth_ask.step != "hour", "one line '1985-03-14 07:30 Lisbon' passes date and hour (step %s)" % m3.birth_ask.step)
+	m3.birth_ask.start()
+	m3.birth_answer("14/03/1985 7:30 Sao Paulo", 7100)
+	check(m3.birth_ask.step != "date" and m3.birth_ask.step != "hour", "one line '14/03/1985 7:30 Sao Paulo' passes date and hour (step %s)" % m3.birth_ask.step)
 	quit(1 if failed else 0)

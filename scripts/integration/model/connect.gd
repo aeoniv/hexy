@@ -71,7 +71,7 @@ const IN_ACT: PackedStringArray = ["counting", "running", "no_clock"]
 ## lists it). "ring" is not listed: with a "ring" key it is routed here (the
 ## hop circles are no handle any more); without one it is 03's (face_of_tap).
 ## "allow" (the permission hexagon) is the model's own shared id.
-const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry", "together_rule", "goal", "compat_row", "metric_ring"]
+const TAPS: PackedStringArray = ["heading", "me", "peer", "peer_act", "peer_close", "range_retry", "together_rule", "goal", "compat_row", "metric_ring", "gate", "moon"]
 ## The card kinds whose accept / dismiss this face answers.
 const CARDS: PackedStringArray = ["person"]
 
@@ -476,8 +476,8 @@ static func tick(m: Object, now_ms: int) -> bool:
 	# (gd6 fix, owner: birth entry = "Hexy asks in the chat") on Connect with my birth missing,
 	# Hexy asks once for date, time and city (screen_model birth_ask: q6/birth_entry.gd, the city path)
 	if (int(m.state) == 5 or int(m.state) == 1) and not bool(m.get_meta("connect_birth_asked", false)):
-		if ask_birth(m, now_ms):
-			m.set_meta("connect_birth_asked", true)
+		m.set_meta("connect_birth_asked", true)
+		ask_birth(m, now_ms, "connect_open")
 	if m._match_birth_offer and now_ms >= m._match_birth_until_ms:
 		m._match_birth_offer = false
 		if not m.birth_ask.active():
@@ -709,7 +709,8 @@ static func view(m: Object) -> Dictionary:
 		"src": String((gl as Dictionary).get("src", "none")) if gl is Dictionary and goal_deg != null else "none",
 		"id": String((gl as Dictionary).get("id", "")) if gl is Dictionary else "",
 		"steer": (gl as Dictionary).get("steer") if gl is Dictionary and goal_deg != null else null}
-	out["compat"] = compat(m)
+	out["cross"] = cross(m)
+	out["moon"] = moon_pair(m)
 	out["together_rule"] = together_rule(m)
 	# (sh1) Each Hexy near carries its latest figure (hx1 peer histories): the
 	# blip draws it as the vector equilibrium glyph; the shell's centre is the pair.
@@ -784,6 +785,33 @@ static func compat_of(rel: Variant) -> Array:
 	return out
 
 
+## (gd6, owner 2026-11-17) THE CROSS OF INCARNATION: my four gates, personality Sun (top),
+## personality Earth (bottom... see connect_rows.gd for the places), design Sun, design Earth, each
+## {bits, king_wen, line}; {} without a birth.
+static func cross(m: Object) -> Dictionary:
+	var b: Variant = m.tick.get("birth")
+	var c: Variant = (b as Dictionary).get("cross") if b is Dictionary else null
+	return (c as Dictionary).duplicate() if c is Dictionary else {}
+
+
+## (gd6, owner: compatibility uses the MOON ONLY) my Moon and the friend's (from the match),
+## their relation through match.gd's lines table and its tone. {"mine", "theirs" ({bits, line} or
+## null), "rel", "tone" ("" = hollow), "friend"}.
+static func moon_pair(m: Object) -> Dictionary:
+	var cp: Dictionary = compat(m)
+	var mine: Variant = cross(m).get("moon")
+	var theirs: Variant = null
+	var row: Variant = m._dict("match").get(String(cp["friend"]))
+	var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
+	var tm: Variant = (res as Dictionary).get("their_moon") if res is Dictionary else null
+	if tm is Array and (tm as Array).size() == 2:
+		theirs = {"bits": KingWenName.bits_of(int(tm[0])), "king_wen": int(tm[0]), "line": int(tm[1])}
+	var rel: String = String(((cp["rows"] as Array)[2] as Dictionary)["rel"])
+	if rel == "" and mine is Dictionary and theirs is Dictionary:
+		rel = BirthMatchRule.line_relation(int(mine["line"]), int(theirs["line"]))
+	return {"mine": mine, "theirs": theirs, "rel": rel, "tone": BirthMatchRule.tone(rel), "friend": String(cp["friend"])}
+
+
 static func compat(m: Object) -> Dictionary:
 	var fid: String = String(GoalBearing.friend(m.tick).get("id", ""))
 	var matches: Dictionary = m._dict("match")
@@ -798,11 +826,15 @@ static func compat(m: Object) -> Dictionary:
 
 
 ## (gd6 fix) Hexy asks for my birth in the chat when it is missing (true when it asked now).
-static func ask_birth(m: Object, now_ms: int) -> bool:
-	if not m.birth_absent() or m.birth_ask.active():
+## Root cause (phone, 07c8308): the first-run hello had already started birth_ask, so this
+## returned silently and nothing was said. Now an open ask is said again; every branch prints.
+static func ask_birth(m: Object, now_ms: int, why: String = "row") -> bool:
+	if m.tick.get("birth") != null:
+		print("hexy proof: connect_birth_ask why=saved")
 		return false
-	m.say(m.birth_ask.start(), now_ms)
-	print("hexy proof: connect_explain mark=birth_ask value=missing")
+	var again: bool = m.birth_ask.active()
+	print("hexy proof: connect_birth_ask why=%s%s" % [why, ("_reask step=" + String(m.birth_ask.step)) if again else ""])
+	m.say(("Still need your birth. " if again else "") + m.birth_ask.start() + " One line works: 1985-03-14 07:30 Lisbon.", now_ms)
 	return true
 
 
@@ -857,14 +889,21 @@ static func proof_lines(v: Dictionary) -> PackedStringArray:
 		var br: Variant = row.get("bearing")
 		peers.append("%s:%s:%s" % [id.left(8), ("%.1f" % float(dm)) if dm != null else "?", str(int(roundf(float(br)))) if br != null else "?"])
 	out.append("connect_peers peers=%s" % (",".join(peers) if not peers.is_empty() else "none"))
-	var cp: Dictionary = v.get("compat", {}) if v.get("compat") is Dictionary else {}
+	var mp: Dictionary = v.get("moon", {}) if v.get("moon") is Dictionary else {}
+	var cr: Dictionary = v.get("cross", {}) if v.get("cross") is Dictionary else {}
 	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
-	var rows: PackedStringArray = PackedStringArray()
-	for r: Variant in cp.get("rows", []):
-		var t: String = String((r as Dictionary).get("tone", ""))
-		rows.append("%s:%s" % [String((r as Dictionary).get("key", "")), t if t != "" else "?"])
-	out.append("connect_compat rows=%s friend=%s together=%s" % [",".join(rows) if not rows.is_empty() else "none",
-		String(cp.get("friend", "")).left(8) if String(cp.get("friend", "")) != "" else "none",
+	var gates: PackedStringArray = PackedStringArray()
+	for k: String in ["p_sun", "p_earth", "d_sun", "d_earth"]:
+		var gv: Variant = cr.get(k)
+		gates.append("%s:%s" % [k, ("%d.%d" % [int(gv["king_wen"]), int(gv["line"])]) if gv is Dictionary else "?"])
+	var mm: Variant = mp.get("mine")
+	var mt: Variant = mp.get("theirs")
+	out.append("connect_compat cross=%s moon=%s/%s rel=%s tone=%s friend=%s together=%s" % [",".join(gates),
+		("%d.%d" % [int(mm["king_wen"]), int(mm["line"])]) if mm is Dictionary else "?",
+		("%d.%d" % [int(mt["king_wen"]), int(mt["line"])]) if mt is Dictionary else "?",
+		String(mp.get("rel", "")) if String(mp.get("rel", "")) != "" else "?",
+		String(mp.get("tone", "")) if String(mp.get("tone", "")) != "" else "?",
+		String(mp.get("friend", "")).left(8) if String(mp.get("friend", "")) != "" else "none",
 		String(tr.get("activity", "none")) if not tr.is_empty() else "none"])
 	return out
 
@@ -992,6 +1031,31 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 				var gm: Variant = (gl as Dictionary).get("m")
 				explain(m, "goal", str(int(roundf(float(gd)))), "Goal: your friend at %d°%s, by %s." % [int(roundf(float(gd))),
 					(", %.1f m" % float(gm)) if (gm is float or gm is int) else "", String((gl as Dictionary).get("src", "?"))], now_ms)
+		"gate":
+			var gk: String = String(a.get("k", ""))
+			var gg: Variant = cross(m).get(gk)
+			var gsaid: String = String({"p_sun": "Personality Sun", "p_earth": "Personality Earth", "d_sun": "Design Sun", "d_earth": "Design Earth"}.get(gk, gk))
+			if gg is Dictionary:
+				explain(m, "gate_" + gk, "%d.%d" % [int(gg["king_wen"]), int(gg["line"])], "%s: gate %d, line %d (%s)." % [gsaid, int(gg["king_wen"]), int(gg["line"]),
+					KingWenName.name(int(gg["bits"])).replace("_", " ") if int(gg["bits"]) >= 0 else "?"], now_ms)
+			else:
+				ask_birth(m, now_ms, "gate")
+		"moon":
+			var mp: Dictionary = moon_pair(m)
+			var which: String = String(a.get("k", "link"))
+			var mo: Variant = mp.get(which) if which != "link" else null
+			if which == "link":
+				if String(mp["rel"]) == "":
+					if not ask_birth(m, now_ms, "moon"):
+						explain(m, "moon_link", "none", "Moons: tap match to compare.", now_ms)
+				else:
+					explain(m, "moon_link", String(mp["rel"]), "Moons: %s, %s." % [String(mp["rel"]), String(mp["tone"])], now_ms)
+			elif mo is Dictionary:
+				explain(m, "moon_" + which, "%d.%d" % [int(mo["king_wen"]), int(mo["line"])], "%s Moon: gate %d, line %d." % ["Your" if which == "mine" else "Friend's", int(mo["king_wen"]), int(mo["line"])], now_ms)
+			elif which == "mine":
+				ask_birth(m, now_ms, "moon")
+			else:
+				explain(m, "moon_theirs", "none", "Friend's Moon: tap match to receive it.", now_ms)
 		"compat_row":
 			var k: int = int(a.get("k", -1))
 			if k < 0 or k >= COMPAT_KEYS.size():
@@ -1067,7 +1131,9 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			if String(cell["act"]) == Spine.DOOR_MATCH:
 				var reply: Dictionary = m.act(Spine.ACT_MATCH_TAP, {"peer": sel})
 				if String(reply.get("reason", "")) == MatchWish.REASON_NO_FIGURE:
+					# (gd6) the offer; with an ask already open it is said again (screen_model)
 					m._match_birth_peer = sel
+					print("hexy proof: connect_birth_ask why=match_tap")
 					m.offer_match_birth(now_ms)
 				elif bool(reply.get("ok", false)):
 					m.say(MATCH_ASKED, now_ms)

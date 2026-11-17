@@ -528,6 +528,15 @@ func _birth_view() -> Variant:
 		"given": (_birth["given"] as Dictionary).duplicate()}
 	if not _birth_place.is_empty():
 		view["place"] = _birth_place.duplicate()
+	# (gd6, owner 2026-11-17) the cross of incarnation and the Moon, each {bits, king_wen, line}
+	var cross: Dictionary = {}
+	for k: Array in [["p_sun", "personality", "sun"], ["p_earth", "personality", "earth"], ["d_sun", "design", "sun"],
+			["d_earth", "design", "earth"], ["moon", "personality", "moon"]]:
+		var side: Variant = _birth.get(k[1])
+		var a: Variant = (side as Dictionary).get(k[2]) if side is Dictionary else null
+		if a is Dictionary and (a as Dictionary).has("king_wen"):
+			cross[k[0]] = {"bits": int(a["bits"]) if (a as Dictionary).has("bits") else -1, "king_wen": int(a["king_wen"]), "line": int(a["line"])}
+	view["cross"] = cross
 	return view
 
 

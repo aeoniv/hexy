@@ -108,6 +108,7 @@ func _said(m: Object, t: int) -> String:
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening is tested in test_connect_compat
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
 	_at(m, 5)
