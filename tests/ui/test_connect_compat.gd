@@ -82,29 +82,29 @@ func _initialize() -> void:
 	rv.show_view(v, 1.0)
 	var does: Array = rv.hits.map(func(h): return String(h.action.get("do", "")))
 	check(does.count("gate") == 4 and does.count("moon") == 3 and does.count("together_rule") == 0 and not does.has("compat_row"),
-		"four gates, two Moons and their mark, one handle; no compat rows (%s)" % str(does))
+		"four gate quarters, two Moon halves and the centre; no handle, no compat rows (%s)" % str(does))
+	# (owner, build 140) the CROSS clock: 24 radial line marks on a ring below the radar
+	var cc: Vector2 = rv.cross_c()
+	var cr: float = rv.cross_r()
+	check(cc.y - cr > 484.0 and cc.y + cr <= 900.0 * 0.82 and cr >= 60.0, "the cross clock: below the radar, above the chat, big (r=%d)" % int(cr))
+	var radial: Array = rv.items.filter(func(it): return String(it.type) == "line" and absf((it.a as Vector2).distance_to(cc) - cr * (1.0 - rv.MARK)) < 0.5)
+	check(radial.size() == 24, "24 line marks start on the cross ring (%d)" % radial.size())
+	check(radial.all(func(it): return absf(((it.b as Vector2) - (it.a as Vector2)).normalized().dot(((it.a as Vector2) - cc).normalized()) - 1.0) < 1e-3), "every mark is radial")
 	var gates: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "gate")
-	check(gates.all(func(h): return (h.rect as Rect2).get_center().distance_to(Vector2(200, 300)) > 184.0), "every gate sits outside the circle")
 	var tops: Dictionary = {}
 	for h in gates:
 		tops[String(h.action.k)] = (h.rect as Rect2).get_center()
-	check(gates.all(func(h): return (h.rect as Rect2).position.y > 484.0 and (h.rect as Rect2).end.y <= 900.0 * 0.82), "the cross is below the radar, above the chat")
-	check(tops.p_sun.y < tops.p_earth.y and is_equal_approx(tops.p_sun.x, tops.p_earth.x) and tops.d_sun.x < tops.d_earth.x
-		and is_equal_approx(tops.d_sun.y, tops.d_earth.y) and is_equal_approx(tops.d_sun.y, (tops.p_sun.y + tops.p_earth.y) / 2.0), "a cross: Sun top, Earth bottom, design Sun left, design Earth right")
-	check(gates.all(func(h): return minf((h.rect as Rect2).size.x, (h.rect as Rect2).size.y) >= 60.0), "the gates are big: they fill the lower area")
-	var cc: Vector2 = rv.cross_c()
-	var bars: Array = rv.items.filter(func(it): return String(it.type) == "line" and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.a) and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.b))
-	check(not bars.is_empty() and bars.all(func(it): return is_equal_approx(float(it.a.y), float(it.b.y))), "clock hands: the right gate's lines run along its ray (horizontal)")
+	check(tops.p_sun.y < cc.y and tops.p_earth.y > cc.y and tops.d_earth.x > cc.x and tops.d_sun.x < cc.x, "quarters: p Sun 12, d Earth 3, p Earth 6, d Sun 9")
 	var dl: Array = rv.items.filter(func(it): return String(it.type) == "text" and String(it.get("text", "")) == "1985-03-14")
-	check(dl.size() == 1 and absf((dl[0].rect as Rect2).get_center().x - cc.x) < 1.0 and absf((dl[0].rect as Rect2).get_center().y - cc.y) < 12.0, "the birth date centred in the cross")
-	var moons: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "moon")
-	check(moons.all(func(h): return (h.rect as Rect2).end.y < 116.0), "the Moons are at the top, above the radar")
-	check(moons.filter(func(h): return String(h.action.k) != "link").all(func(h): return (h.rect as Rect2).size.x >= 60.0), "the Moons are big")
-	check(rv.items.any(func(it): return String(it.type) == "line" and it.color == Color("#f59e0b") and float(it.get("dash", 0.0)) == 0.0), "the Moons' mark is amber: Karmic is challenging")
-	check(rv.items.any(func(it): return String(it.type) == "circle" and absf(float(it.r) - rv.cross_w() * rv.RING) < 0.5 and (it.c as Vector2).distance_to(rv.cross_c()) < 0.5),
-		"the cross is a clock: a ring through the four gates")
-	var gd: Array = [rv.gate_at(Vector2(0, -1)), rv.gate_at(Vector2(1, 0)), rv.gate_at(Vector2(0, 1)), rv.gate_at(Vector2(-1, 0))]
-	check(gd.all(func(g): return absf(g.distance_to(rv.cross_c()) - rv.cross_w() * rv.RING) < 0.5), "the gates sit on the ring at 12, 3, 6, 9")
+	check(dl.size() == 1 and absf((dl[0].rect as Rect2).get_center().x - cc.x) < 1.0 and absf((dl[0].rect as Rect2).get_center().y - cc.y) < 12.0, "the birth date centred in the cross clock")
+	# the MOONS clock: 12 marks above the radar, the two matched lines in the tone, the kind in the centre
+	var mc: Vector2 = rv.moon_c()
+	var mr: float = rv.moon_r()
+	check(mc.y + mr < 116.0 and mr >= 30.0, "the Moons clock is at the top, above the radar")
+	var mlines: Array = rv.items.filter(func(it): return String(it.type) == "line" and absf((it.a as Vector2).distance_to(mc) - mr * (1.0 - rv.MARK)) < 0.5)
+	check(mlines.size() == 12, "12 line marks start on the Moons ring (%d)" % mlines.size())
+	check(mlines.filter(func(it): return it.color == Color("#f59e0b")).size() >= 2, "the two matched lines are amber: Karmic is challenging")
+	check(rv.items.any(func(it): return String(it.type) == "text" and String(it.text) == "Karmic" and (it.rect as Rect2).get_center().distance_to(mc) < 12.0), "the relation's name in the Moons' centre")
 	rv.free()
 	# the radar: no triangle, the rim and the ring numbers and the goal are one-click marks
 	var face = FaceScript.new()
@@ -119,7 +119,7 @@ func _initialize() -> void:
 		Connect.tap(m, act, v, 6000)
 		said.append(String(m.get("_line")))
 	print("said: ", said)
-	check(said[0].contains("Design Moons: Karmic (challenging), 5 lines apart") and said[1].contains("3 m ring: 1 Hexy") and said[2].contains("90")
+	check(said[0].contains("your line 1, friend's line 6: Karmic (challenging)") and said[1].contains("3 m ring: 1 Hexy") and said[2].contains("90")
 		and said[3].contains("45") and said[4].contains("Personality Sun: gate 11, line 2"), "each click says its line in the chat")
 	# no figure: hollow gates and Moons still drawn; no act row under the radar, no overlap
 	var rv2 = RowsScript.new()
@@ -157,7 +157,7 @@ func _initialize() -> void:
 		for c: Dictionary in bb.get("chips", []):
 			if String(c.id).begins_with("together|"):
 				tchips.append(String(c.label))
-	check(tchips.size() == 3 and tchips[0] == "rhythm" and tchips.has("song") and tchips.has("shot"), "together: Hexy asks, the choices as chips, the suggested first (%s)" % str(tchips))
+	check(tchips.size() == 6 and tchips[0] == "short rhythm" and tchips.has("call response"), "together: Hexy asks, the choices as chips, the suggested first (%s)" % str(tchips))
 	check(m.tick.get("together") is Dictionary, "nothing started before the person picks")
 	m.chip_pressed("peer|leave", 6200)
 	check(Connect.selected(m) == "", "the leave chip closes the touched Hexy in one tap")
