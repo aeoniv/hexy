@@ -76,7 +76,7 @@ func _initialize() -> void:
 	var want: String = "connect_compat cross=p_sun:11.2,p_earth:12.2,d_sun:19.5,d_earth:33.5 moon=2.1/1.6 rel=Karmic tone=challenging friend=bbbbbbbb together=short_rhythm"
 	check(lines.size() == 3 and lines[2] == want, "proof: %s" % lines[2] if lines.size() > 2 else "no proof")
 	var rv = RowsScript.new()
-	rv.size = Vector2(400, 700)
+	rv.size = Vector2(400, 900)
 	rv.disc_c = Vector2(200, 300)
 	rv.disc_r = 184.0
 	rv.show_view(v, 1.0)
@@ -88,14 +88,15 @@ func _initialize() -> void:
 	var tops: Dictionary = {}
 	for h in gates:
 		tops[String(h.action.k)] = (h.rect as Rect2).get_center()
-	check(gates.all(func(h): return (h.rect as Rect2).position.y > 484.0 and (h.rect as Rect2).end.y <= 700.0), "the cross is below the radar, on screen")
+	check(gates.all(func(h): return (h.rect as Rect2).position.y > 484.0 and (h.rect as Rect2).end.y <= 900.0 * 0.82), "the cross is below the radar, above the chat")
 	check(tops.p_sun.y < tops.p_earth.y and is_equal_approx(tops.p_sun.x, tops.p_earth.x) and tops.d_sun.x < tops.d_earth.x
 		and is_equal_approx(tops.d_sun.y, tops.d_earth.y) and is_equal_approx(tops.d_sun.y, (tops.p_sun.y + tops.p_earth.y) / 2.0), "a cross: Sun top, Earth bottom, design Sun left, design Earth right")
-	check(gates.all(func(h): return minf((h.rect as Rect2).size.x, (h.rect as Rect2).size.y) >= 40.0), "the gates are big")
+	check(gates.all(func(h): return minf((h.rect as Rect2).size.x, (h.rect as Rect2).size.y) >= 60.0), "the gates are big: they fill the lower area")
 	var cc: Vector2 = rv.cross_c()
 	var bars: Array = rv.items.filter(func(it): return String(it.type) == "line" and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.a) and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.b))
 	check(not bars.is_empty() and bars.all(func(it): return is_equal_approx(float(it.a.x), float(it.b.x))), "the right gate is turned: its lines run vertical, across the ray")
-	check(rv.items.any(func(it): return String(it.type) == "text" and String(it.get("text", "")) == "1985-03-14"), "the birth date in the cross centre")
+	var dl: Array = rv.items.filter(func(it): return String(it.type) == "text" and String(it.get("text", "")) == "1985-03-14")
+	check(dl.size() == 1 and absf((dl[0].rect as Rect2).get_center().x - cc.x) < 1.0 and absf((dl[0].rect as Rect2).get_center().y - cc.y) < 12.0, "the birth date centred in the cross")
 	var moons: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "moon")
 	check(moons.all(func(h): return (h.rect as Rect2).end.y < 116.0), "the Moons are at the top, above the radar")
 	check(moons.filter(func(h): return String(h.action.k) != "link").all(func(h): return (h.rect as Rect2).size.x >= 60.0), "the Moons are big")

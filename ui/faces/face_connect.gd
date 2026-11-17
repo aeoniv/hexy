@@ -250,9 +250,9 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		# "too noisy, retry" after a failed one (a handle that asks the round again)
 		var said_label: String = String(met.get("label", ""))
 		if said_label != "":
-			var lr: Rect2 = label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), said_label, Style.type_px(Style.TINY, u), Color(MARK, light), false)
-			if bool(met.get("retry", false)) and bool(mk.get("touchable", true)):
-				hit(lr, {"do": "range_retry", "id": String(mk["id"])})
+			label(p + Vector2((MARK_UNITS + 4.0) * uu, -(MARK_UNITS + 2.0) * uu), said_label, Style.type_px(Style.TINY, u), Color(MARK, light), false)
+			# (owner 2026-11-17 "two separated icons") the label is no handle of its own: one mark,
+			# its one tap (connect.gd "peer") also asks the range again when it failed
 		var said: String = "%s m=%s angle=%d label=%s" % [String(mk["id"]).left(8), dtext, int(roundf(float(met["angle"]))), said_label]
 		if String(_blip_said.get(String(mk["id"]), "")) != said:
 			_blip_said[String(mk["id"])] = said
@@ -261,9 +261,8 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 		Radar.facing_tick(self, p, mk.get("facing"), light)
 	if bool(mk.get("wish", false)):
 		_wish_hex(p + (_ctr() - p).normalized() * px(13.0), true)
-	# (sh1) its figure as the vector equilibrium glyph beside the mark (six lines outside Reflect)
-	if mk.get("figure") is int:
-		six_dots(p + Vector2((MARK_UNITS + 7.0) * uu, 0.0), 4.0 * uu, int(mk["figure"]))
+	# (owner 2026-11-17 "why two separated icons for the other Hexy") ONE mark: the figure glyph
+	# beside it is gone (its figure is said on the tap)
 	if bool(mk.get("touchable", true)):
 		hit(Radar.hit_rect(self, p), {"do": "peer", "id": String(mk["id"]), "name": String(mk["name"])})
 

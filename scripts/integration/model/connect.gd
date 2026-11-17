@@ -472,12 +472,36 @@ static func joined(m: Object, shown: Array[Dictionary]) -> Array:
 
 ## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
 ## the results are said lines in the stream, each once per act.
+const BURIED_MS: int = 20000
+## The buried ask waits until the chat is quiet (no new line for QUIET_MS): a countdown is never cut.
+const QUIET_MS: int = 8000
+
+
 static func tick(m: Object, now_ms: int) -> bool:
 	# (gd6 fix, owner: birth entry = "Hexy asks in the chat") on Connect with my birth missing,
 	# Hexy asks once for date, time and city (screen_model birth_ask: q6/birth_entry.gd, the city path)
 	if (int(m.state) == 5 or int(m.state) == 1) and not bool(m.get_meta("connect_birth_asked", false)):
 		m.set_meta("connect_birth_asked", true)
 		ask_birth(m, now_ms, "connect_open")
+	# (gd6, phone 137) the chat shows only Hexy's newest line: another line ("I feel...") buried the
+	# ask, so the person never saw it. While the birth is asked on Connect, a buried ask is said again
+	# (at most every BURIED_MS), never over the touched Hexy's line with its chips.
+	elif (int(m.state) == 5 or int(m.state) == 1) and m.birth_ask.active() and m.tick.get("birth") == null:
+		var newest: String = ""
+		for k in range((m._said as Array).size() - 1, -1, -1):
+			var d: Dictionary = m._said[k]
+			if String(d.get("kind", "")) != "me" and not bool(d.get("them", false)):
+				newest = String(d.get("text", ""))
+				break
+		var asked: bool = newest.contains("born") or newest.contains("hour") or newest.contains("city") or newest.ends_with("?")
+		var peer_line: bool = newest != "" and newest == String(m.get_meta("connect_peer_line", ""))
+		if newest != String(m.get_meta("connect_newest_text", "")):
+			m.set_meta("connect_newest_text", newest)
+			m.set_meta("connect_newest_ms", now_ms)
+		var quiet: bool = now_ms - int(m.get_meta("connect_newest_ms", now_ms)) >= QUIET_MS
+		if not asked and not peer_line and quiet and now_ms - int(m.get_meta("connect_birth_reask_ms", -BURIED_MS)) >= BURIED_MS:
+			m.set_meta("connect_birth_reask_ms", now_ms)
+			ask_birth(m, now_ms, "buried")
 	if m._match_birth_offer and now_ms >= m._match_birth_until_ms:
 		m._match_birth_offer = false
 		if not m.birth_ask.active():
@@ -1108,6 +1132,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var prm: Variant = ((pr as Dictionary).get(pid) as Dictionary).get("m") if pr is Dictionary and (pr as Dictionary).get(pid) is Dictionary else null
 			var dist: String = ("%.1f m" % float(prm)) if (prm is float or prm is int) else "distance unknown"
 			# (gd6, owner 2026-11-17) no act row under the radar: Hexy's line carries chat/match/leave chips
+			var mrow: Variant = ((_v.get("metric", {}) as Dictionary).get("marks", {}) as Dictionary).get(pid) if _v.get("metric") is Dictionary else null
+			if mrow is Dictionary and bool((mrow as Dictionary).get("retry", false)):
+				print("hexy proof: connect_peer_tap retry_range peer=%s" % pid.left(8))
+				m.act(Spine.ACT_RANGE_RETRY, {"peer": pid})
 			var line_said: String = "%s, %s." % [said_name(p, pid, m), dist]
 			m.set_meta("connect_peer_line", line_said)
 			explain(m, "friend_dot", dist, line_said, now_ms)
