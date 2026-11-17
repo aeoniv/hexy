@@ -62,8 +62,9 @@ func _test_absent() -> void:
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
 	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
-	check(cells.size() >= 13 and m.face_view(3).line == ScreenModel.NO_RECORDS
-		and f.hit_at(f.size / 2.0).get("do") == "teach_empty", "absent 03 (sh1): the 19-cell honeycomb, the centre goes to Learn; words remain in model")
+	# (gd6 teach grid) 03 is the vision grid: the centre is the look cell
+	check(cells.size() >= 1 and m.face_view(3).line == ScreenModel.NO_RECORDS
+		and String(f.hit_at(f.size / 2.0).get("kind", "")) == "look", "absent 03 (gd6): the vision grid, the centre is the look cell; words remain in model")
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)

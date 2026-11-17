@@ -8,7 +8,7 @@ extends "res://tests/integration/test_wiring_mesh.gd"
 ## from Proof.tail (what a phone would have printed).
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
-const FaceTeach = preload("res://ui/faces/face_teach.gd")
+const FaceTeach = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb still draws the practice
 
 var _mode: String = "none"
 ## The chat line right after the centre was touched (the line the person reads).

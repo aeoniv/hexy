@@ -2,7 +2,7 @@ extends SceneTree
 ## (sh1) 03 Teach: the pattern honeycomb (ui/pattern_comb.gd), arrows inward.
 const Model = preload("res://scripts/integration/screen_model.gd")
 const HexGrid = preload("res://ui/hex_grid.gd")
-const Face = preload("res://ui/faces/face_teach.gd")
+const Face = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb, kept for Learn
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 var failed: bool = false
 

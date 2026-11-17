@@ -534,7 +534,9 @@ func _test_face_drops() -> void:
 		_at(m, 3)
 		var s: Control = _screen(m, sz)
 		await process_frame
-		check(_face_hit(s, "skill"), "03 skill reached through the host hit at %s" % sz)
+		# (gd6 teach grid) 03's face is the vision grid; practice starts through the model's skill tap
+		check(_face_hit(s, "teach_cell", {"kind": "look"}), "03 look cell reached through the host hit at %s" % sz)
+		m.face_tap({"do": "skill", "row": m.face_view(3).chosen}, 50)
 		_feed(m, fb, 100)
 		s.call("refresh", 100)
 		_visit_drop(s, "step")

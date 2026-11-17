@@ -320,8 +320,8 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var teach_handles: Array = _handles()
-		check(teach_handles.has("skill") and teach_handles.has("teach_pick_0") and teach_handles.has("teach_pick_1"),
-			"Teach %s publishes the centre and one handle per practice dot" % str(phone))
+		check(teach_handles.any(func(h: String) -> bool: return h.begins_with("teach_cell")),
+			"Teach %s publishes the vision grid's cells %s" % [str(phone), str(teach_handles)])
 		_centres("Teach %s" % str(phone))
 	teach_tick["teach"] = {"skill": "wave", "step": 1, "steps": 1, "match": 0.4, "held_s": 0.0, "why": null}
 	teach_tick["teach_view"] = {"skill": "wave", "step": 1, "demo": [[0.5, 0.6, 0.7, 0.6]], "live": [[0.5, 0.5]]}
@@ -330,8 +330,8 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var practice_handles: Array = _handles()
-		check(practice_handles.has("teach_centre") and practice_handles.has("teach_pick_0"),
-			"Teach %s keeps the centre and the dots while a step is practised" % str(phone))
+		check(practice_handles.any(func(h: String) -> bool: return h.begins_with("teach_cell")),
+			"Teach %s keeps the grid while a step is practised %s" % [str(phone), str(practice_handles)])
 		_centres("Teach practising %s" % str(phone))
 	s.size = Vector2(412, 840)
 	s.refresh(Clock.now_ms())

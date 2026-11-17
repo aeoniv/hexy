@@ -1,0 +1,91 @@
+extends SceneTree
+## (gd6, owner-approved Teach redesign) THE VISION GRID: hex axial coordinates, no two cells
+## overlapping, pan and zoom held in bounds; the face lays one click target per cell, and a
+## click on a cell is said in the chat (teach_tap) or opens the take full.
+const TeachGrid = preload("res://ui/teach_grid.gd")
+const Face = preload("res://ui/faces/face_teach.gd")
+const Model = preload("res://scripts/integration/screen_model.gd")
+var failed: bool = false
+
+
+func _initialize() -> void:
+	call_deferred("_run")
+
+
+func _run() -> void:
+	# axial: ring spiral, 1 + 6 + 12 cells in rings 0..2, each coordinate once
+	var seen: Dictionary = {}
+	var rings: Array[int] = [0, 0, 0]
+	for k in range(19):
+		var qr: Vector2i = TeachGrid.axial(k)
+		seen[qr] = true
+		rings[TeachGrid.ring(qr)] += 1
+	check(TeachGrid.axial(0) == Vector2i.ZERO, "cell 0 is the centre")
+	check(seen.size() == 19 and rings == [1, 6, 12], "19 distinct axial cells, rings %s" % str(rings))
+	# no overlaps: centres at least one pitch (s sqrt 3) apart; neighbours exactly one pitch
+	var s: float = 10.0
+	var lay: Array[Dictionary] = TeachGrid.layout(37, s)
+	var close: int = 0
+	var touching: int = 0
+	for a in range(lay.size()):
+		for b in range(a + 1, lay.size()):
+			var d: float = Vector2(lay[a]["at"]).distance_to(Vector2(lay[b]["at"]))
+			if d < s * sqrt(3.0) - 0.01:
+				close += 1
+			if absf(d - s * sqrt(3.0)) < 0.01:
+				touching += 1
+	check(close == 0, "no two cells overlap (%d too close)" % close)
+	check(touching == 90, "edge-to-edge honeycomb (%d shared edges)" % touching)
+	check(Vector2(lay[1]["at"]).length() > 0.0 and absf(Vector2(lay[1]["at"]).length() - s * sqrt(3.0)) < 0.01, "ring 1 one pitch from the centre")
+	# pan bounds: a small grid at zoom 1 does not pan; zoomed it pans, never past its extent
+	check(TeachGrid.pan_limit(7, s, 1.0, 100.0) == 0.0, "7 cells fit the disc: no pan")
+	var lim: float = TeachGrid.pan_limit(37, s, 2.25, 100.0)
+	check(lim > 0.0 and absf(lim - (TeachGrid.extent(37, s) * 2.25 - 100.0)) < 0.01, "zoomed: pan reach = extent x zoom - radius (%.1f)" % lim)
+	check(TeachGrid.clamp_pan(Vector2(1000, 0), 37, s, 2.25, 100.0).length() <= lim + 0.01, "a far pan is held at the reach")
+	check(TeachGrid.clamp_pan(Vector2(5, 5), 7, s, 1.0, 100.0) == Vector2.ZERO, "nothing to pan: offset held at zero")
+	# zoom bounds
+	check(TeachGrid.step_zoom(1.0, "in") == 1.0 and TeachGrid.step_zoom(2.25, "out") == 2.25, "zoom held to its steps")
+	check(TeachGrid.step_zoom(1.0, "out") == 1.5, "a pinch out zooms one step")
+
+	# the face: one click target per cell, each a teach_cell of its kind; no rectangles drawn
+	var cells: Array = [{"kind": "look", "id": "look", "lens": true, "text": "a cup", "jpeg": PackedByteArray()},
+		{"kind": "find", "id": "cup", "label": "cup", "conf": 0.82},
+		{"kind": "find", "id": "chair", "label": "chair", "conf": 0.55},
+		{"kind": "gallery", "id": "a.jpg", "path": "user://none/a.jpg", "clip": false},
+		{"kind": "gallery", "id": "b.mp4", "path": "user://none/b.mp4", "clip": true}]
+	var f = Face.new()
+	f.size = Vector2(232, 232)
+	f.show_view({"grid": cells, "open_take": ""}, 1.0)
+	var kinds: Array = f.hits.map(func(h: Dictionary) -> String: return String(h.action.get("kind", "")))
+	check(f.hits.size() == 5 and kinds.count("find") == 2 and kinds.count("gallery") == 2 and kinds.has("look"), "one click target per cell %s" % str(kinds))
+	check(f.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "box").is_empty(), "no rectangles drawn")
+	check(not f.pan({"origin": Vector2(116, 116), "step": Vector2(30, 0), "phase": "move"}), "5 cells fit: a drag turns the cube")
+	f.zoom_step("out")
+	f.zoom_step("out")
+	check(f.zoom == 2.25, "two pinches out: zoom 2.25")
+	check(f.pan({"origin": Vector2(116, 116), "step": Vector2(5000, 0), "phase": "move"}), "zoomed: the drag pans the grid")
+	check(f.offset.length() <= TeachGrid.pan_limit(5, 116.0 * Face.CELL_FRAC, 2.25, 116.0) + 0.01, "the pan held at its reach (%.1f)" % f.offset.length())
+	f.show_view({"grid": cells, "open_take": "user://none/a.jpg"}, 1.0)
+	check(f.hits.size() == 1 and String(f.hits[0].action.do) == "teach_close", "an open take: one click closes it")
+	f.free()
+
+	# the model: a click is said in the chat; a gallery click opens the take; Share has no gallery
+	var m = Model.new()
+	m.update({"net": {"takes": [{"name": "a.jpg", "path": "user://none/a.jpg"}]}}, 0)
+	var v: Dictionary = m.face_view(3)
+	var g: Array = v.grid
+	check(String(g[0].kind) == "look" and g.filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").size() == 1, "the grid: look at the centre, the take a gallery cell")
+	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 10)
+	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=2 look=1 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
+	m.face_tap({"do": "teach_cell", "kind": "gallery", "id": "a.jpg"}, 20)
+	check(String(m.face_view(3).open_take) == "user://none/a.jpg", "a gallery click opens the take")
+	m.face_tap({"do": "teach_close"}, 30)
+	check(String(m.face_view(3).open_take) == "", "one click closes it")
+	check(not m.face_view(6).has("gallery"), "Share shows no gallery")
+	quit(1 if failed else 0)
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true

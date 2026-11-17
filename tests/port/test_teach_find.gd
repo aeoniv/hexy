@@ -64,7 +64,7 @@ func _run() -> void:
 	await process_frame
 
 	# Teach in front: the original's VISION tray, the grid open while nothing is armed.
-	check(tf.see.visible, "Teach in front raises the see screen")
+	check(not tf.see.visible, "(gd6 teach grid) the chip menu is retired: the see screen stays down")
 	check(tf.see.inventory_open(), "...with the chip grid open (nothing is being found)")
 	check(tf.see.status_line() == tf.see.STATUS_IDLE, "...and the idle line: %s" % tf.see.status_line())
 	check(not tf.find_pulse.active(), "no pulse before a find")

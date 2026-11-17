@@ -3,7 +3,7 @@ extends SceneTree
 ## Learn says which Hexys are near for a held skill, from the real peers list.
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
-const TeachFace = preload("res://ui/faces/face_teach.gd")
+const TeachFace = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb
 const LearnFace = preload("res://ui/faces/face_learn.gd")
 var failed: bool = false
 

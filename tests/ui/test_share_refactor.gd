@@ -119,8 +119,10 @@ func _initialize() -> void:
 	check(rec.mesh.net_shell.pressed.is_empty(), "song: the original seams are not pressed %s" % str(rec.mesh.net_shell.pressed))
 	m.face_tap({"do": "activity_door", "act": "shot"}, 22)
 	check((m.face_view(6).net_handles as Array).is_empty(), "shot: no join / arm / cut on the screen")
-	m.face_tap({"do": "gallery"}, 23)
-	check(bool(m.face_view(6).gallery_open) and (m.face_view(6).gallery as Array).size() == 1, "shot: the result opens the gallery with the takes on this phone")
+	# (gd6 teach grid) no gallery on Share: the takes are cells of Teach's vision grid
+	check(not m.face_view(6).has("gallery") and not m.face_view(6).has("gallery_open"), "shot: Share shows no gallery")
+	var tg: Array = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery")
+	check(tg.size() == 1, "shot: the take is a gallery cell on Teach's grid (%d)" % tg.size())
 	m.face_tap({"do": "activity_door", "act": "look"}, 24)
 	m.face_tap({"do": "activity_door", "act": "live"}, 25)
 	check(rec.mesh.net_shell.pressed.slice(-2) == ["look", "live"], "look and live: one tap each, to the original seam %s" % str(rec.mesh.net_shell.pressed))

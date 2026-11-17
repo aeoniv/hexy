@@ -182,7 +182,10 @@ func _process(_delta: float) -> void:
 			see.set_inventory(not world.find_armed())
 		elif world != null and world.find_armed():
 			world.disarm("left teach")
-	see.visible = up
+	# (gd6, owner-approved Teach redesign) the chip menu and the glass picture are retired:
+	# all vision is the one hex grid on the face (ui/faces/face_teach.gd). The see screen stays
+	# built (its find signals are the original's) but is never shown.
+	see.visible = false
 	var armed: bool = world != null and world.find_armed()
 	# bar_wiring: the status line and its clock, counting up.
 	var secs := 0
@@ -193,7 +196,7 @@ func _process(_delta: float) -> void:
 	var r: Rect2 = glass_rect() if up and armed else Rect2()
 	if r.size.x > 0.0:
 		preview.fit(r)
-		preview.visible = true
+		preview.visible = false
 	else:
 		preview.visible = false
 		if preview.source() != "":
@@ -333,6 +336,10 @@ func _on_find_unknown(word: String, line: String) -> void:
 
 func _on_previewed(jpeg: PackedByteArray) -> void:
 	preview.show_jpeg(PictureSurfaceScript.BACK, jpeg)
+	# (gd6 teach grid) the look cell draws the newest frame.
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	if m != null:
+		m.set_meta("teach_look_jpeg", jpeg)
 
 
 ## THE PREVIEW FOLLOWS THE CAMERA AND NOTHING ELSE.

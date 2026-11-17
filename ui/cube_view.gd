@@ -627,7 +627,8 @@ func _feed(event: InputEvent) -> void:
 		return
 	_note_press(event)
 	var st: int = int(model.get("state"))
-	gestures.set("pinch_allowed", PackedStringArray(["out"] if st == 1 else (["in"] if st == 8 else [])))
+	# (gd6 teach grid) on 03 a pinch either way zooms the face's grid.
+	gestures.set("pinch_allowed", PackedStringArray(["out"] if st == 1 else (["in"] if st == 8 else (["in", "out"] if st == 3 else []))))
 	# In 08 the panel covers the scene: only a pinch is the scene's there.
 	var config: bool = bool(model.get("config_mode"))
 	for r: Dictionary in gestures.call("feed", event):
@@ -646,6 +647,10 @@ func _result(r: Dictionary) -> void:
 			_swipe(r, now)
 		"pinch":
 			_follow = {}
+			if face != null and face.has_method("zoom_step") and int(model.get("state")) == 3 and not card_open():
+				if bool(face.call("zoom_step", String(r["dir"]))):
+					_redraw_face()
+					return
 			_emit("pinch", String(r["dir"]))
 		"wheel":
 			if now >= _wheel_until and not bool(model.call("turning", now)):
