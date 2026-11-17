@@ -473,6 +473,11 @@ static func joined(m: Object, shown: Array[Dictionary]) -> Array:
 ## Every tick, whatever face is shown: the countdown's numbers, the go, an act joined by itself and
 ## the results are said lines in the stream, each once per act.
 static func tick(m: Object, now_ms: int) -> bool:
+	# (gd6 fix, owner: birth entry = "Hexy asks in the chat") on Connect with my birth missing,
+	# Hexy asks once for date, time and city (screen_model birth_ask: q6/birth_entry.gd, the city path)
+	if (int(m.state) == 5 or int(m.state) == 1) and not bool(m.get_meta("connect_birth_asked", false)):
+		if ask_birth(m, now_ms):
+			m.set_meta("connect_birth_asked", true)
 	if m._match_birth_offer and now_ms >= m._match_birth_until_ms:
 		m._match_birth_offer = false
 		if not m.birth_ask.active():
@@ -792,6 +797,15 @@ static func compat(m: Object) -> Dictionary:
 	return {"friend": fid, "rows": compat_of((res as Dictionary).get("rows") if res is Dictionary else null)}
 
 
+## (gd6 fix) Hexy asks for my birth in the chat when it is missing (true when it asked now).
+static func ask_birth(m: Object, now_ms: int) -> bool:
+	if not m.birth_absent() or m.birth_ask.active():
+		return false
+	m.say(m.birth_ask.start(), now_ms)
+	print("hexy proof: connect_explain mark=birth_ask value=missing")
+	return true
+
+
 ## (gd6 connect, owner: "one click, no long press anywhere"; "Hexy says it in the chat") One mark
 ## explained: one short line in the chat, and the proof `connect_explain mark=<id> value=<v>`.
 static func explain(m: Object, mark: String, value: String, said: String, now_ms: int) -> void:
@@ -985,7 +999,8 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var crow: Dictionary = (compat(m)["rows"] as Array)[k]
 			var csaid: String = String(COMPAT_SAID[COMPAT_KEYS[k]])
 			if String(crow["rel"]) == "":
-				explain(m, "row_" + COMPAT_KEYS[k], "none", "%s: no match yet." % csaid, now_ms)
+				if not ask_birth(m, now_ms):
+					explain(m, "row_" + COMPAT_KEYS[k], "none", "%s: no match yet." % csaid, now_ms)
 			else:
 				explain(m, "row_" + COMPAT_KEYS[k], String(crow["rel"]), "%s: %s, %s." % [csaid, String(crow["rel"]), String(crow["tone"])], now_ms)
 		"me":

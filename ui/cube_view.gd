@@ -298,10 +298,9 @@ func _show_card() -> void:
 func _show_rows() -> void:
 	var st: int = int(model.get("state"))
 	var v: Dictionary = {}
-	if face_of(st) == 5 and st == 5 and not cube_moving():
+	# (gd6 fix) always under Connect's disc (01 rests on it too): hollow rows, never hidden
+	if face_of(st) == 5 and not card_open():
 		v = model.call("face_view", 5)
-		if v.get("shell") is Dictionary:
-			v = {}
 	if connect_rows == null:
 		if v.is_empty():
 			return

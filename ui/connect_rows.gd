@@ -22,7 +22,11 @@ const TONE_COLOR: Dictionary = {"harmonic": HARMONIC, "neutral": NEUTRAL, "chall
 const CELL: float = 13.0
 const STEP: float = 30.0
 const GROUP_GAP: float = 12.0
-const TOP_GAP: float = 10.0
+const TOP_GAP: float = 52.0
+## (gd6 fix) the touched Hexy's acts: a row of big cells right under the disc, above the rows
+const ACT_R: float = 19.0
+const ACT_STEP: float = 96.0
+const ACT_TOP: float = 6.0
 
 ## Where the band starts (this control's px): the disc's bottom.
 var band_top: float = 0.0
@@ -52,10 +56,12 @@ func cell_points() -> Array:
 
 
 func build(v: Dictionary) -> void:
+	_acts(v.get("shell"))
 	var cp: Dictionary = v.get("compat", {}) if v.get("compat") is Dictionary else {}
-	var rows: Array = cp.get("rows", []) if cp.get("rows") is Array else []
-	if rows.size() != 7:
-		return
+	var rows: Array = cp.get("rows", []) if cp.get("rows") is Array and (cp.get("rows") as Array).size() == 7 else []
+	if rows.is_empty():
+		for k in range(7):
+			rows.append({"key": "", "rel": "", "tone": ""})
 	var pts: Array = cell_points()
 	var r: float = px(CELL)
 	var tones: PackedStringArray = PackedStringArray()
@@ -90,6 +96,23 @@ func build(v: Dictionary) -> void:
 	if said != _said:
 		_said = said
 		print("hexy drawn: connect_rows " + said)
+
+
+## The touched Hexy's acts, one big cell each with its word, lit when the app can do it now.
+func _acts(shell: Variant) -> void:
+	if not (shell is Dictionary):
+		return
+	var acts: Array = (shell as Dictionary).get("acts", [])
+	var n: int = acts.size()
+	var r: float = px(ACT_R)
+	for i in range(n):
+		var cell: Dictionary = acts[i]
+		var at: Vector2 = Vector2(size.x / 2.0 + px(ACT_STEP) * (float(i) - float(n - 1) / 2.0), band_top + px(ACT_TOP) + r)
+		var lit: bool = bool(cell.get("lit", false))
+		poly(HexGrid.hexagon(at, r), Color(Style.LINE, 0.85 if lit else 0.25), Style.BRIGHT if lit else Color(Style.BRIGHT, 0.4), px(2.0))
+		var fs: int = Style.type_px(Style.SMALL, u)
+		label(at + Vector2(0.0, float(fs) * 0.35), String(cell.get("act", "")), fs, Style.GROUND if lit else Color(Style.BRIGHT, 0.6), true)
+		hit(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), {"do": "peer_act", "act": String(cell.get("act", ""))})
 
 
 ## The body's mark inside a cell: Sun a dot, Earth a ring, Moon a half disc, profile two dots.

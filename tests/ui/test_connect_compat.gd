@@ -101,4 +101,31 @@ func _initialize() -> void:
 		and said[3].contains("45") and said[4].contains("Moon at design: no match yet"), "each click says its line in the chat")
 	Connect.tap(m, {"do": "together_rule"}, v, 6000)
 	check(String(m.get("_line")).contains("short rhythm"), "the handle says the activity and starts it")
+	# (gd6 fix) no figure: seven hollow rows and the handle still drawn; acts under the radar
+	var rv2 = RowsScript.new()
+	rv2.size = Vector2(400, 700)
+	rv2.band_top = 420.0
+	rv2.show_view({"shell": {"acts": [{"act": "chat", "lit": true}, {"act": "match", "lit": false}, {"act": "leave", "lit": true}]}}, 1.0)
+	var d2: Array = rv2.hits.map(func(h): return String(h.action.get("do", "")))
+	check(d2.count("compat_row") == 7 and d2.count("together_rule") == 1 and d2.count("peer_act") == 3, "no figure: hollow rows, the handle and the three acts under the radar (%s)" % str(d2))
+	var ar: Array = rv2.hits.filter(func(h): return String(h.action.get("do", "")) == "peer_act").map(func(h): return h.rect)
+	var cr: Array = rv2.hits.filter(func(h): return String(h.action.get("do", "")) == "compat_row").map(func(h): return h.rect)
+	check(ar.all(func(a): return cr.all(func(c): return not (a as Rect2).intersects(c as Rect2))) and ar.all(func(a): return (a as Rect2).position.y >= 420.0),
+		"the acts row overlaps no compat row and sits under the disc")
+	rv2.free()
+	var face2 = FaceScript.new()
+	face2.size = Vector2(400, 400)
+	var vs: Dictionary = v.duplicate()
+	vs["shell"] = {"id": "bbbbbbbbbb", "acts": [{"act": "chat", "lit": true}]}
+	face2.show_view(vs, 1.0)
+	check(face2.hits.all(func(h): return String(h.action.get("do", "")) != "peer_act"), "nothing is drawn over the dot")
+	face2.free()
+	# birth missing: Hexy asks in the chat (once on Connect, and on a hollow row)
+	var tk2: Dictionary = Fakes.nothing()
+	tk2["birth"] = null
+	var m2 = ScreenModel.new()
+	m2.update(tk2, 5000)
+	m2.state = 5
+	Connect.tap(m2, {"do": "compat_row", "k": 0}, {}, 6000)
+	check(m2.birth_ask.active(), "a hollow row with my birth missing: Hexy asks for it (%s)" % String(m2.get("_line")))
 	quit(1 if failed else 0)
