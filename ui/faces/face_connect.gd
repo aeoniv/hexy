@@ -150,17 +150,18 @@ func build(v: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var uu: float = _uu()
 	var shell: Variant = v.get("shell")
-	# (connect refactor, owner 2026-11-09) the calcium radar as a compass rose fixed to the world,
-	# the needle = Hexy's attention (Radar.calcium)
+	# (gd6 connect, owner 2026-11-17) THE FLY BRAIN'S REAL HEADING RING: the calcium radar as a
+	# compass rose fixed to the world, turned by my magnetometer; its wedges and its rim's lit bump
+	# are the central complex's compass cells. No needle, no sweep: every mark a reading.
 	var fdeg: Variant = (v.get("facing", {}) as Dictionary).get("deg")
-	var nd: Variant = Radar.calcium(self, {"sectors": v.get("sectors"), "bump": v.get("bump"), "brain_deg": v.get("brain_deg")}, fdeg)
-	if nd != null:
-		_needle = nd
-		var wedge: int = int(roundf(fposmod(float(v.get("brain_deg")), 360.0) / 45.0)) % 8
-		var said: String = "%d %d" % [int(roundf(float(nd))), wedge]
-		if said != _needle_said:
-			_needle_said = said
-			print("hexy drawn: brain_needle %d wedge=%d" % [int(roundf(float(nd))), wedge])
+	Radar.calcium(self, {"sectors": v.get("sectors"), "bump": v.get("bump")}, fdeg)
+	# `_needle` keeps the heading the rose is turned by (my compass), for the proof; nothing drawn
+	_needle = float(fdeg) if (fdeg is float or fdeg is int) else null
+	var cell: int = int(v.get("bump_cell", -1))
+	var said: String = "%s %d" % [str(_needle), cell]
+	if said != _needle_said:
+		_needle_said = said
+		print("hexy drawn: brain_bump cell=%d heading=%s" % [cell, str(int(roundf(float(_needle)))) if _needle != null else "none"])
 	# The three hop circles: dashed while the mesh holds no list.
 	var dashed: bool = bool(v.get("dashed", false))
 	# (cl2) the rings are the original radar's (scripts/integration/radar/fly_calcium_radar_original.gd:
@@ -172,12 +173,11 @@ func build(v: Dictionary) -> void:
 	if shell is Dictionary:
 		_shell(v, shell)
 		return
-	var facing: Dictionary = v.get("facing", {})
-	# (connect refactor) my compass: a short gold tick on the rim
-	if facing.get("deg") is float or facing.get("deg") is int:
-		var ca: float = deg_to_rad(float(facing.deg) - 90.0)
-		var cd: Vector2 = Vector2(cos(ca), sin(ca))
-		line(c + cd * (RIM_UNITS - 6.0) * uu, c + cd * (RIM_UNITS + 2.0) * uu, Kit.GOLD, px(Style.STRUT))
+	# (gd6 connect) the GOAL: the friend's measured direction on the rim, only with my compass to
+	# turn it onto the screen; none measured, nothing drawn (no fake arrow)
+	_goal_mark(v.get("goal"), fdeg)
+	# (gd6 connect) the triangle you / friend / hour on Q6 (it replaces the three dials here)
+	_triangle(v.get("triangle"), v.get("together_rule"))
 	# The marks of the Hexys near, then what joins them.
 	var marks: Array = v.get("marks", []) if v.get("marks") is Array else []
 	var at: Dictionary = {}
@@ -197,12 +197,6 @@ func build(v: Dictionary) -> void:
 		for id in v["joined"]:
 			if at.has(String(id)):
 				_wish_hex(at[String(id)] + Vector2(0.0, -(MARK_UNITS + 5.0) * uu), true)
-	# (cut1) no Hexy near: the sweep, one hair from the centre to the rim at the model clock's angle.
-	var sw: Variant = v.get("sweep")
-	if (sw is float or sw is int) and is_finite(float(sw)):
-		var a: float = deg_to_rad(float(sw) - 90.0)
-		var sh: Dictionary = _hair(STROKE, 0.8, 0.5)
-		line(c, c + Vector2(cos(a), sin(a)) * RIM_UNITS * uu, sh["color"], sh["width"])
 	# The centre: one outlined hexagon; dashed while the mesh is absent, then it is the way to Allow all.
 	# (cl1) the creature is the original tensegrity drawn over the centre by the cube (its 3D
 	# stage, 0.35 of the disc): no glyph here. The centre keeps its touch; only the absent
@@ -238,13 +232,16 @@ func _mark(mk: Dictionary, at: Dictionary) -> void:
 	if view.get("metric") is Dictionary:
 		met = ((view["metric"] as Dictionary).get("marks", {}) as Dictionary).get(String(mk["id"]))
 	if met is Dictionary:
-		# (connect refactor) a small nose toward where its phone points; hollow without a compass
-		var na: float = deg_to_rad(float(met["angle"]) - 90.0)
+		# (connect refactor) a small nose toward where its phone points (its compass against mine);
+		# none without a compass on both phones
+		var nose_deg: Variant = met.get("nose_deg")
+		var na: float = deg_to_rad((float(nose_deg) if nose_deg != null else float(met["angle"])) - 90.0)
 		var nd: Vector2 = Vector2(cos(na), sin(na))
 		var tip: Vector2 = p + nd * (MARK_UNITS + 5.0) * uu
 		var side_v: Vector2 = Vector2(-nd.y, nd.x) * 2.2 * uu
 		var base: Vector2 = p + nd * (MARK_UNITS + 1.0) * uu
-		poly(PackedVector2Array([tip, base + side_v, base - side_v]), Color(MARK, light) if bool(met["nose"]) else Style.NONE, Color(MARK, light), px(1.0))
+		if bool(met["nose"]):
+			poly(PackedVector2Array([tip, base + side_v, base - side_v]), Color(MARK, light), Color(MARK, light), px(1.0))
 		var dm: Variant = met.get("distance_m")
 		var dtext: String = _metres(float(dm)) if (dm is float or dm is int) else "unknown"
 		# (build 114) the label: "<x> m" after a landed round, "measuring..." while it runs,
@@ -275,6 +272,7 @@ func _draw() -> void:
 	super._draw()
 	if not OS.is_debug_build():
 		return
+	_proof(int(view.get("now_ms", 0)))
 	if _needle == null:
 		_drawn_heading = null
 	elif _drawn_heading == null or absf(wrapf(float(_needle) - float(_drawn_heading), -180.0, 180.0)) >= 10.0:
@@ -480,3 +478,107 @@ func six_dots(at: Vector2, r: float, figure: int) -> void:
 		var p: Vector2 = at + Vector2(cos(a), sin(a)) * r
 		var yang: bool = ((figure >> i) & 1) == 1
 		circle(p, r * 0.32, Color(MARK, 0.9), yang, Style.HAIR * u)
+
+
+## (gd6 connect, owner 2026-11-17) THE PROOF, once a second while Connect is drawn:
+##   hexy proof: connect_radar heading=<deg> bump=<cell> goal=<deg|none> goal_src=<gps|ear|none> steer=<v>
+##   hexy proof: connect_peers peers=<id:dist_m:bearing|?>,...
+##   hexy proof: connect_triangle you-friend=<n|?> you-hour=<n|?> friend-hour=<n|?> together=<activity|none>
+const ConnectModel = preload("res://scripts/integration/model/connect.gd")
+const PROOF_MS: int = 1000
+var _proof_at: int = -PROOF_MS
+
+
+func _proof(now_ms: int) -> void:
+	if now_ms - _proof_at < PROOF_MS and now_ms >= _proof_at:
+		return
+	_proof_at = now_ms
+	for l: String in ConnectModel.proof_lines(view):
+		print("hexy proof: " + l)
+
+
+## (gd6 connect) The goal on the rim: a small filled wedge pointing out at the friend's measured
+## direction (true bearing less my compass: the rose is heads-up). Nothing without a goal or a compass.
+func _goal_mark(goal: Variant, my_deg: Variant) -> void:
+	if not (goal is Dictionary) or not ((goal as Dictionary).get("deg") is float or (goal as Dictionary).get("deg") is int):
+		return
+	if not (my_deg is float or my_deg is int):
+		return
+	var uu: float = _uu()
+	var a: float = deg_to_rad(float(goal["deg"]) - float(my_deg) - 90.0)
+	var d: Vector2 = Vector2(cos(a), sin(a))
+	var n: Vector2 = Vector2(-d.y, d.x)
+	var tip: Vector2 = _ctr() + d * (RIM_UNITS + 6.0) * uu
+	var base: Vector2 = _ctr() + d * (RIM_UNITS - 3.0) * uu
+	poly(PackedVector2Array([tip, base + n * 3.5 * uu, base - n * 3.5 * uu]), Kit.GOLD)
+
+
+## (gd6 connect) The triangle's place: its centre below the creature, on the disc's lower half;
+## node k (0 you, 1 friend, 2 hour) at TRI_R of the disc's radius from it.
+const TRI_CENTRE: float = 0.60
+const TRI_R: float = 0.17
+
+
+func tri_node(k: int) -> Vector2:
+	var R: float = side() / 2.0
+	var at: Vector2 = _ctr() + Vector2(0.0, TRI_CENTRE * R)
+	var deg: float = [150.0, 30.0, -90.0][k]
+	return at + Vector2(cos(deg_to_rad(deg)), sin(deg_to_rad(deg))) * TRI_R * R
+
+
+## The width of an edge of `d` lines apart: the closer the pair, the heavier (0 -> 3 px, 6 -> 0.6 px).
+func edge_width(d: int) -> float:
+	return px(0.6) + px(2.4) * float(6 - clampi(d, 0, 6)) / 6.0
+
+
+## Three nodes (each figure as six small hexagons, yang filled; one dashed hexagon when missing),
+## three edges (the Hamming distance as weight and its number at the edge's middle; dashed with no
+## number when unknown), and the pair's activity at the centre (its line lit; a handle only when it
+## can start). The triangle's one colour is AMBER (the pair's, ico_glyph.gd), apart from the radar's.
+const TRI: Color = Style.AMBER
+
+
+func _tri_node(at: Vector2, r: float, figure: Variant) -> void:
+	if not (figure is int):
+		poly(HexGrid.hexagon(at, r), Style.NONE, Color(TRI, 0.6), px(1.0), px(2.0), px(2.0))
+		return
+	for i in range(6):
+		var a: float = deg_to_rad(-90.0 + 60.0 * float(i))
+		var p: Vector2 = at + Vector2(cos(a), sin(a)) * r
+		var yang: bool = ((int(figure) >> i) & 1) == 1
+		poly(HexGrid.hexagon(p, r * 0.32), Color(TRI, 0.9) if yang else Style.NONE, Color(TRI, 0.9), px(1.0))
+
+
+func _triangle(t: Variant, rule: Variant) -> void:
+	if not (t is Dictionary):
+		return
+	var td: Dictionary = t
+	var R: float = side() / 2.0
+	var nodes: Array = [td.get("you"), td.get("friend"), td.get("hour")]
+	var pts: Array = [tri_node(0), tri_node(1), tri_node(2)]
+	var edges: Array = [[0, 1, td.get("you_friend")], [0, 2, td.get("you_hour")], [1, 2, td.get("friend_hour")]]
+	var centre: Vector2 = (pts[0] + pts[1] + pts[2]) / 3.0
+	for e: Array in edges:
+		var a: Vector2 = pts[e[0]]
+		var b: Vector2 = pts[e[1]]
+		var dir: Vector2 = (b - a).normalized()
+		var gap: float = R * 0.06
+		if e[2] is int:
+			line(a + dir * gap, b - dir * gap, Color(TRI, 0.85), edge_width(int(e[2])))
+			var mid: Vector2 = (a + b) / 2.0
+			var out: Vector2 = (mid - centre).normalized()
+			var fs: int = Style.type_px(Style.TINY, u)
+			label(mid + out * px(9.0) + Vector2(0.0, float(fs) * 0.35), str(int(e[2])), fs, Color(TRI, 0.9), true)
+		else:
+			line(a + dir * gap, b - dir * gap, Color(TRI, 0.5), px(1.0), px(3.0), px(3.0))
+	for k in range(3):
+		_tri_node(pts[k], R * 0.045, nodes[k])
+	if rule is Dictionary and not (rule as Dictionary).is_empty():
+		var rd: Dictionary = rule
+		var hr: float = R * 0.05
+		var live: bool = String(rd.get("start", "")) != ""
+		poly(HexGrid.hexagon(centre, hr), Style.NONE, Color(TRI, 1.0 if live else 0.5), px(1.0 if not live else 1.6))
+		var la: float = deg_to_rad(-90.0 + 60.0 * float(int(rd["line"])))
+		poly(HexGrid.hexagon(centre + Vector2(cos(la), sin(la)) * hr * 0.55, hr * 0.25), Color(TRI, 1.0 if live else 0.6))
+		if live:
+			hit(Rect2(centre - Vector2(hr, hr), Vector2(hr, hr) * 2.0), {"do": "together_rule", "act": String(rd.get("activity", ""))})

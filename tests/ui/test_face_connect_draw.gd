@@ -475,16 +475,17 @@ func _rotation(side: float, u: float, tag: String, _uu: float, c: Vector2) -> vo
 
 
 func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
-	# (owner 2026-11-09) the rim's bump lights the wedge the brain is turning toward (its heading);
-	# with no compass the rose is not turned (wedge 1 is 45 degrees clockwise from the top)
-	var m = _model({"peers": [], "heading": 45.0})
+	# (gd6 connect, owner 2026-11-17) the rim's bump IS the brain's compass cells (tick radar =
+	# cx_activity), the brightest at 1: here cell 1 (the rose turned by my compass, 45)
+	var cells: Array = [0.1, 0.9, 0.2, 0.05, 0.05, 0.05, 0.05, 0.1]
+	var m = _model({"peers": [], "heading": 45.0, "radar": cells})
 	var f = _face(m, side, u, tag)
 	var rim: Array = _items(f, "polyline")
 	var ok: bool = rim.size() == 8
 	for k in range(mini(8, rim.size())):
-		var want: float = 0.12 + 0.88 * pow(0.5 + 0.5 * cos(deg_to_rad(45.0 * float(k) - 45.0)), 3.0)
+		var want: float = 0.12 + 0.88 * float(cells[k]) / 0.9
 		ok = ok and absf(rim[k]["color"].a - want) < 1e-5
-	check(ok and absf(rim[1]["color"].a - 1.0) < 1e-6, "[%s] the brain's heading lights its wedge on the rim" % tag)
+	check(ok and absf(rim[1]["color"].a - 1.0) < 1e-6, "[%s] the brain's compass cells light the rim; the bump on cell 1" % tag)
 	check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] the rim is a reading, not a handle" % tag)
 
 
@@ -499,9 +500,8 @@ func _idle_together(side: float, u: float, tag: String, uu: float, c: Vector2) -
 		check(v.get("joined") is Array and v.shell == null, "[%s] idle phone fixture reaches the joined array without a shell" % tag)
 		check(f.hit_at(c) == {"do": "allow" if absent else "me"}, "[%s] idle phone keeps its centre handle (absent=%s)" % [tag, absent])
 		check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] idle phone: no heading handle on Connect (it moved to Live)" % tag)
-		var angle: float = deg_to_rad(float(v.sweep) - 90.0)
-		var end: Vector2 = c + Vector2(cos(angle), sin(angle)) * FaceScript.RIM_UNITS * uu
-		check(_items(f, "line").any(func(it): return _near(it.a, c, 0.01) and _near(it.b, end, 0.01)), "[%s] idle phone draws the sweep from centre to rim" % tag)
+		# (gd6 connect) no sweep: a hair turning on the model's clock read nothing
+		check(v.sweep == null and not _items(f, "line").any(func(it): return _near(it.a, c, 0.01)), "[%s] idle phone draws no sweep" % tag)
 
 
 func check(ok: bool, label: String) -> void:

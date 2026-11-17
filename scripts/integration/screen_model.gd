@@ -1515,6 +1515,11 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		# (connect refactor, build 114) the acts together are offered on Share, never on Connect
 		if state == 5 and String(o.key).begins_with(Spine.ACT_ACT_START + ":"):
 			continue
+		# (gd6 connect, owner: "move the things that does not fit here") Connect is GRAPHS: only
+		# the chips of a link with a Hexy near (the chat together, an act's leave / stop) are offered
+		# there; learn, teach, cast, downloads, settings, installs and 08's close wait for their faces.
+		if (state == 1 or state == 5) and not CONNECT_CHIPS.has(String(o.key)):
+			continue
 		for b: Dictionary in bubbles:
 			if String(b.id) == String(o.anchor) and o.get("gone") != true:  # (cl2) a gone offer is hidden, not dimmed
 				(b.chips as Array).append({"id": "act|" + String(o.key), "label": String(o.label), "live": true})
@@ -1526,7 +1531,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		_guide_bubble(bubbles)
 	# (gd3) Hexy's open question "Wave? → start rhythm" is the newest line: the floating
 	# room keeps it whole with its [yes] [no] (an older line or the guide gives way).
-	if state == 5:
+	if state == 1 or state == 5:
 		# (connect refactor, build 114) "<hexy> is near, start our rhythm?": an act's ask waits for Share
 		bubbles = bubbles.filter(func(b): return not (Trigger.owns(self, String(b.id)) and Trigger.ask_is_act(self, String(b.id))))
 	var open_asks: Array = bubbles.filter(func(b): return Trigger.owns(self, String(b.id)) and not (b.chips as Array).is_empty())
@@ -1547,6 +1552,10 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 		and String(learn_card.get("kind", "")) == "name" and bool(learn_card.get("field", false))
 	return {"open": chat_open, "typing": answering(), "bubbles": bubbles,
 		"asking_birth": birth_ask.active(), "learn_field_active": learn_field_active}
+
+
+## (gd6 connect) The chips Connect offers (chat_view): the links with a Hexy near only.
+const CONNECT_CHIPS: PackedStringArray = ["together_chat", "act_leave", "act_stop", "chat_leave"]
 
 
 ## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.
@@ -2476,9 +2485,9 @@ func face_view(n: int = 0) -> Dictionary:
 		# (cut1) the creature at the radar's centre: the brain's figure and moving line (02's own reading).
 		var b: Variant = MODELS[2].view(self).get("brain")
 		v["me"] = {"figure": (b as Dictionary).get("figure"), "moving": int((b as Dictionary).get("moving", -1))} if b is Dictionary else {}
-		# (cut1) with no Hexy near the radar sweeps: one turn every SWEEP_MS of the model's clock.
-		var none: bool = not (v.get("marks") is Array) or (v["marks"] as Array).is_empty()
-		v["sweep"] = float(posmod(_now_ms, SWEEP_MS)) / float(SWEEP_MS) * 360.0 if none and v.get("meeting") == null else null
+		# (gd6 connect, owner 2026-11-17) no sweep: a hair turning on the model's clock read nothing
+		# (every mark a reading); with no Hexy near the radar is still.
+		v["sweep"] = null
 	return v
 
 

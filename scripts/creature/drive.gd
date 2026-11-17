@@ -59,8 +59,8 @@ const G: float = 9.81
 
 
 ## (mc1) The tick's lean bearing (degrees) or null: the Hexy asked about or chatted with.
-## (connect refactor, owner 2026-11-09) else the closest Hexy near with a measured distance and a
-## compass: toward where its phone points against mine (near_lean); nobody near: null.
+## (gd6 connect) else the brain's steering toward the friend's measured direction (near_lean);
+## no measured direction: null.
 static func lean_bearing(tick: Dictionary) -> Variant:
 	var tc: Variant = tick.get("together_chat")
 	if not tc is Dictionary:
@@ -75,34 +75,27 @@ static func lean_bearing(tick: Dictionary) -> Variant:
 	return float(b)
 
 
-## The closest Hexy near with a chirp distance (together.ranges) and a compass on both phones:
-## {id, bearing (its compass minus mine, degrees), m, scale (1 at 0.5 m or closer, 0.2 at 10 m)}.
+## (gd6 connect, owner 2026-11-17) The friend Hexy walks toward: the brain's steering output
+## toward the goal the ring set (tick.goal, scripts/logic/mesh/goal_bearing.gd: the friend's REAL
+## direction from GPS or the meeting chirp's ears). {id, bearing (the steering error, degrees
+## clockwise from the top: where the goal lies against the brain's heading), m, scale (1 at 0.5 m
+## or closer, 0.2 at 10 m or with no metres)}; {} with no measured goal: nothing pretends.
 static var _lean_said: String = ""
 static func near_lean(tick: Dictionary) -> Dictionary:
-	var tg: Variant = tick.get("together")
-	var ranges: Variant = (tg as Dictionary).get("ranges") if tg is Dictionary else null
-	var mine: Variant = (tick.get("radar_facing", {}) as Dictionary).get("deg") if tick.get("radar_facing") is Dictionary else null
-	if not (ranges is Dictionary) or not (mine is float or mine is int) or not (tick.get("peers") is Array):
+	var g: Variant = tick.get("goal")
+	if not (g is Dictionary) or (g as Dictionary).get("deg") == null:
 		return {}
-	var best: Dictionary = {}
-	for p: Variant in tick.get("peers"):
-		if not (p is Dictionary) or (p as Dictionary).get("direct") != true:
-			continue
-		var id: String = String((p as Dictionary).get("id", ""))
-		var r: Variant = (ranges as Dictionary).get(id)
-		var f: Variant = (p as Dictionary).get("facing")
-		var deg: Variant = (f as Dictionary).get("deg") if f is Dictionary else null
-		if not (r is Dictionary) or not (deg is float or deg is int):
-			continue
-		var m: float = float((r as Dictionary).get("m", INF))
-		if best.is_empty() or m < float(best["m"]):
-			best = {"id": id, "bearing": fposmod(float(deg) - float(mine), 360.0), "m": m,
-				"scale": clampf(0.5 / maxf(0.5, m), 0.2, 1.0)}
-	if not best.is_empty():
-		var said: String = "%d %s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)]
-		if said != _lean_said:
-			_lean_said = said
-			print("hexy drawn: creature_lean %d to=%s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)])
+	var err: Variant = (g as Dictionary).get("err_deg")
+	if not (err is float or err is int) or not is_finite(float(err)):
+		return {}
+	var m: Variant = (g as Dictionary).get("m")
+	var best: Dictionary = {"id": String((g as Dictionary).get("id", "")), "bearing": fposmod(float(err), 360.0),
+		"m": float(m) if (m is float or m is int) else null,
+		"scale": clampf(0.5 / maxf(0.5, float(m)), 0.2, 1.0) if (m is float or m is int) else 0.2}
+	var said: String = "%d %s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)]
+	if said != _lean_said:
+		_lean_said = said
+		print("hexy drawn: creature_lean %d to=%s" % [int(roundf(float(best["bearing"]))), String(best["id"]).left(8)])
 	return best
 
 
@@ -159,7 +152,7 @@ static func of(tick: Dictionary, now_ms: int) -> Dictionary:
 	var k: Variant = tick.get("k")
 	var moving: int = int(k) - 1 if (k is int or k is float) and int(k) >= 1 and int(k) <= 6 else -1
 	var heading: Variant = tick.get("heading")
-	# (connect refactor) a Hexy near: the creature turns toward its blip; nobody near: its brain
+	# (gd6 connect) a measured goal: the creature turns by the brain's steering; else its brain heading
 	var near: Dictionary = near_lean(tick)
 	if not near.is_empty():
 		heading = float(near["bearing"])

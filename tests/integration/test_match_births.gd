@@ -69,9 +69,11 @@ func _run() -> void:
 	m.turn_until_ms = 0
 	m.face_tap({"do": "peer", "id": "peer"}, 1)
 	m.face_tap({"do": "peer_act", "act": "match"}, 2)
-	check(_chips(m, 2).has(Model.BIRTH_ASK_CHIP) and _chips(m, 2).has("act|cast"), "ignoring ask birth leaves the cast chip available")
+	# (gd6 connect) the cast is Reflect's: still available, never offered on Connect's chat
+	check(_chips(m, 2).has(Model.BIRTH_ASK_CHIP) and m.chips_now().any(func(c): return String(c.key) == "cast") and not _chips(m, 2).has("act|cast"),
+		"ignoring ask birth leaves the cast chip available (offered off Connect)")
 	m.update(tk, 60002)
-	check(not _chips(m, 60002).has(Model.BIRTH_ASK_CHIP) and _chips(m, 60002).has("act|cast"), "expired birth offer leaves other chips available")
+	check(not _chips(m, 60002).has(Model.BIRTH_ASK_CHIP) and m.chips_now().any(func(c): return String(c.key) == "cast"), "expired birth offer leaves other chips available")
 	m.offer_match_birth(60003)
 	m.face_tap({"do": "peer_close"}, 60004)
 	check(not _chips(m, 60004).has(Model.BIRTH_ASK_CHIP), "closing the person card clears its birth offer")

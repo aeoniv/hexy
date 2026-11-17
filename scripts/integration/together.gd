@@ -1631,7 +1631,7 @@ func tick(now_ms: int) -> Variant:
 		"song_state": song_state(), "song_step": song_step(), "song_progress": _song_progress(cur),
 		# (share refactor) the act's own instants on the room clock and the song's place in its track
 		"at": cur.get("at"), "end_at": cur.get("end_at"), "room_now": now,
-		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "range_state": range_state.duplicate(), "song_sent": _song_sent_progress, "t0": cur.get("t"),
+		"song_play": _song_play_frac(now), "ranges": ranges.duplicate(true), "ears": ears.duplicate(true), "range_state": range_state.duplicate(), "song_sent": _song_sent_progress, "t0": cur.get("t"),
 		"period_ms": (cur.get("args", {}) as Dictionary).get("period_ms") if cur.get("args") is Dictionary else null,
 		"song_pending": pending_song if pending_song != "" else null,
 		"shot_frames": moment_frames()}
@@ -2050,6 +2050,7 @@ func _on_air_round(answer: Dictionary) -> void:
 	if not bool(st["ok"]):
 		_air_fail(String(st["why"]))
 		return
+	_ear_point(String(_air.peer), String(_air.round), st.other_us)
 	if not bool(mesh.air_heard(String(_air.peer), String(_air.round), st.self_us, st.other_us, float((_air.pin as Dictionary).read_ms))):
 		_air_fail("the other phone is no longer linked")
 		return
@@ -2324,6 +2325,24 @@ const MEET_GAP_MS: int = 5000
 ## A link this old before its meeting round: an act started at once keeps the air.
 const MEET_DELAY_MS: int = 4000
 var _meet_seen: Dictionary = {}
+
+
+## (gd6 connect, owner 2026-11-17) THE EAR OF THE MEETING CHIRP: where the other Hexy's chirp
+## reached this phone's microphone in the meeting's round (its first stamp, on this phone's
+## clock), kept as one ear of the ear array (scripts/logic/mesh/ear_array.gd) for that peer:
+## {self, ears {id: Vector2 metres}, arrivals {id: s}, sigmas {id: s}}. Only this phone's own ear
+## has a known place (the origin); an ear placed elsewhere adds its arrival and place here, and
+## goal_bearing.gd turns two or more into a bearing. One ear alone is refused: no direction.
+var ears: Dictionary = {}
+
+
+func _ear_point(peer: String, round_id: String, other_us: Variant) -> void:
+	if not round_id.begins_with("meet") or not (other_us is Array) or (other_us as Array).is_empty() or session == null:
+		return
+	var me: String = String(session.my_id())
+	ears[peer] = {"self": me, "ears": {me: Vector2.ZERO}, "arrivals": {me: float((other_us as Array)[0]) / 1000000.0},
+		"sigmas": {me: 0.0}}
+	Proof.raw("ear_point peer=%s ears=1" % peer.left(8))
 
 
 func _range_point(peer: String, reading: Dictionary) -> void:
