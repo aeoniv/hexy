@@ -59,11 +59,25 @@ func moon_w() -> float:
 	return clampf(room / (6.0 * LH + 5.0 * LG), px(20.0), minf(px(72.0), size.x * 0.22))
 
 
-## The gates' width: as big as the room below the disc allows (extent = 2 (hub + stack)).
+## (owner 2026-11-17 "bigger") The lower area the cross fills: from the disc to above the chat.
+const FLOOR: float = 0.82
+
+
+## (phone 137: the cross came out tiny) this control is the cube's field, not the screen: the
+## floor is FLOOR of the SCREEN's height, in this control's px; the control's own height off-tree.
+## Prints "hexy proof: connect_cross w=<px> room=<px>" when it changes.
+func floor_y() -> float:
+	if is_inside_tree():
+		var vh: float = get_viewport_rect().size.y
+		return (get_global_transform().affine_inverse() * Vector2(0.0, vh * FLOOR)).y
+	return size.y * FLOOR
+
+
+## The gates' width: the whole lower area (extent = 2 (hub + stack)), at most a quarter of the width.
 func cross_w() -> float:
-	var room: float = size.y - (_c().y + _r()) - px(GAP) * 2.0
+	var room: float = floor_y() - (_c().y + _r()) - px(GAP) * 2.0
 	var w: float = room / (2.0 * (HUB + 6.0 * LH + 5.0 * LG))
-	return clampf(w, px(16.0), minf(px(60.0), size.x * 0.16))
+	return clampf(w, px(16.0), size.x * 0.25)
 
 
 func cross_c() -> Vector2:
@@ -94,9 +108,9 @@ func build(v: Dictionary) -> void:
 		hit(_box(at, cw, dir), {"do": "gate", "k": String(g[0])})
 		said.append("%s=%s" % [g[0], "y" if cr.get(g[0]) is Dictionary else "?"])
 	var date: String = String(cr.get("date", ""))
-	var fs: int = Style.type_px(Style.SMALL, u)
+	var fs: int = clampi(int(cw * HUB * 0.55), Style.type_px(Style.SMALL, u), Style.type_px(Style.BODY * 2, u))
 	label(cross_c() + Vector2(0.0, float(fs) * 0.35), date if date != "" else "?", fs, Style.BRIGHT if date != "" else Style.DIM, true)
-	said.append("date=%s" % (date if date != "" else "?"))
+	said.append("date=%s w=%d" % [date if date != "" else "?", int(cw)])
 	# THE MOONS, above the radar: mine left, the friend's right
 	var mw: float = moon_w()
 	var cx: float = size.x / 2.0

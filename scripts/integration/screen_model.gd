@@ -1761,10 +1761,12 @@ const PEER_CHIP: String = "peer"
 func _peer_chips(bubbles: Array) -> void:
 	var sel: String = Connect.selected(self)
 	var said: String = String(get_meta("connect_peer_line", ""))
-	if sel == "" or said == "":
-		return
-	var p: Dictionary = Connect.peer_row(self, sel)
-	if p.is_empty():
+	var why: String = "no_sel" if sel == "" else ("no_line" if said == "" else "")
+	var p: Dictionary = Connect.peer_row(self, sel) if why == "" else {}
+	if why == "" and p.is_empty():
+		why = "peer_gone"
+	if why != "":
+		_peer_chips_proof("none why=" + why)
 		return
 	for k in range(bubbles.size() - 1, -1, -1):
 		var b: Dictionary = bubbles[k]
@@ -1772,7 +1774,16 @@ func _peer_chips(bubbles: Array) -> void:
 			continue
 		for c: Dictionary in Connect.acts_of(self, p):
 			(b.chips as Array).append({"id": "%s|%s" % [PEER_CHIP, String(c["act"])], "label": String(c["act"]), "live": true})
+		_peer_chips_proof("shown peer=" + sel.left(8))
 		return
+	_peer_chips_proof("none why=line_not_in_chat")
+
+
+## One proof line each time the peer chips' outcome changes (where it stops, on the phone log).
+func _peer_chips_proof(what: String) -> void:
+	if String(get_meta("peer_chips_said", "")) != what:
+		set_meta("peer_chips_said", what)
+		print("hexy proof: connect_peer_chips_view " + what)
 
 
 ## The "later" chip on the newest line Hexy said (not a card) while the birth is asked;
