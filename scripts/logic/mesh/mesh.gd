@@ -360,6 +360,11 @@ func set_social(adverts: Array) -> void:
 		wmn.set_own_social(adverts)
 
 
+func set_moon(moon: Array) -> void:
+	if wmn != null and wmn.has_method("set_own_moon"):
+		wmn.set_own_moon(moon)
+
+
 func set_skills(names: Array) -> void:
 	_skills = names.duplicate()
 	if wmn != null:
@@ -506,6 +511,7 @@ func _refresh() -> void:
 		p.wedge = int(row.wedge)
 		p.skills = row.skills
 		p.social = row.get("social", [])
+		p.moon = row.get("moon", [])
 		p.last_seen_ms = row.get("last_seen_ms")
 		p.facing = row.get("facing", {})
 		if not p.direct:
@@ -707,6 +713,7 @@ func peers() -> Variant:
 			"last_seen_ms": p.get("last_seen_ms"), "facing": p.get("facing", {}),
 			"hops": int(p.hops), "direct": bool(p.direct), "via": String(p.via), "skills": (p.skills as Array).duplicate(),
 			"social": (p.get("social", []) as Array).duplicate(),
+			"moon": (p.get("moon", []) as Array).duplicate(),
 			"near_s": float(_now_ms - int(p.first_ms)) / 1000.0,
 			"geo": (_peer_geo[String(id)] as Dictionary).duplicate() if _peer_geo.has(String(id)) else null})
 	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return String(a.id) < String(b.id))

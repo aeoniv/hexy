@@ -127,6 +127,13 @@ func _run() -> void:
 	print("MATCH PROOF EXPECTED: sun=%d lines=%d" % [result.sun_figure_distance, result.sun_line_distance])
 	check(result.sun_figure_distance == EXPECTED_SUN and result.sun_line_distance == EXPECTED_LINES,
 		"real birth figures match expected sun and line distances")
+	# (gd6, owner 2026-11-17 "app didn't ask user birth date") only a birth the person typed survives
+	check(TickTime.new(null, null, dir.path_join("b.json")).birth_figure() is Dictionary, "a birth typed in the chat is kept across a restart")
+	var stray: String = dir.path_join("stray.json")
+	var f := FileAccess.open(stray, FileAccess.WRITE)
+	f.store_string(JSON.stringify({"kind": "hexy.birth", "v": 1, "given": {"date": "1990-01-01", "time": "12:00", "utc_offset_minutes": 0}}))
+	f.close()
+	check(TickTime.new(null, null, stray).birth_figure() == null, "a birth file the chat did not write (older build, seeded) is dropped on load: Hexy asks")
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		await _phone_entry(dir, phone)
 	Scratch.remove(dir)
@@ -189,7 +196,7 @@ func _phone_entry(dir: String, phone: Vector2) -> void:
 	s.chat.room.bubble_drawn.connect(func(line: String): drawn.append(line))
 	await process_frame
 	_tap(viewport, s, "blip_peer")
-	_tap(viewport, s, "card_match")
+	_tap(viewport, s, "chip_match")  # (gd6) the act row is gone: Hexy's line carries the chips
 	# (gd6 flow) Connect already asked in the chat on opening; Hexy's line opens the chat
 	if not m.chat_open:
 		m.open_chat(Clock.now_ms())

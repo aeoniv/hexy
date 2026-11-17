@@ -238,7 +238,7 @@ func _birth(clock: Clock) -> void:
 	check(int(b.design.unix) < 584_040_600 and float(b.design.days_before) > 85.0 and float(b.design.days_before) < 95.0,
 		"the design moment: some 88 degrees of the Sun before birth (%s)" % str(b.design))
 	var kept: Dictionary = SafeWriteScript.read_json(BIRTH)
-	check(bool(kept.ok) and (kept.value as Dictionary).keys().size() == 3 and kept.value.given.date == "1988-07-04",
+	check(bool(kept.ok) and (kept.value as Dictionary).keys().size() == 4 and String(kept.value.get("by", "")) == "chat" and kept.value.given.date == "1988-07-04",
 		"kept on the phone: only what was given (%s)" % str(kept.get("value")))
 	var out: Dictionary = tt.tick(_levels(0), 63)
 	var me: int = int(b.figure)

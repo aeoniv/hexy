@@ -1137,6 +1137,21 @@ func set_own_social(adverts: Array) -> void:
 	_own_social = _clean_skills(adverts)
 
 
+## (gd6, owner 2026-11-17) the Moon at birth, [king_wen, line], carried by the hello so the
+## friend's Moon renders on Connect before any match; [] while no birth is held.
+var _own_moon: Array = []
+func set_own_moon(moon: Array) -> void:
+	_own_moon = moon_of(moon)
+
+
+static func moon_of(v: Variant) -> Array:
+	if not (v is Array) or (v as Array).size() != 2:
+		return []
+	var kw: int = int((v as Array)[0])
+	var ln: int = int((v as Array)[1])
+	return [kw, ln] if kw >= 1 and kw <= 64 and ln >= 1 and ln <= 6 else []
+
+
 func own_wedge() -> int:
 	return _own_wedge
 
@@ -1150,7 +1165,7 @@ func own_skills() -> Array:
 ## else goes on the wire with a figure; a birth figure has no key here.
 static func _hello_keys() -> PackedStringArray:
 	return PackedStringArray(["moving", "body", "body_moving", "throws", "when", "who",
-		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt", "hd", "ha", "ss"])
+		"source", "sig", "earth", "earth_moving", "bw", CAPS_KEY, WIRE_IDLE_KEY, "w", "sk", "mt", "hd", "ha", "ss", "mo"])
 
 
 func _put_hello(payload: Dictionary) -> void:
@@ -1167,6 +1182,8 @@ func _put_hello(payload: Dictionary) -> void:
 		payload["ss"] = _own_social.duplicate()
 	if not _own_met.is_empty():
 		payload["mt"] = _own_met.duplicate()
+	if not _own_moon.is_empty():
+		payload["mo"] = _own_moon.duplicate()
 
 
 ## What a figure's payload says about its Hexy: {"name", "wedge", "skills"}.
@@ -1181,7 +1198,8 @@ static func hello_of(payload: Dictionary) -> Dictionary:
 	return {"name": String(payload.get("who", "")).left(64), "wedge": wedge, "met": mt,
 		"facing": facing_of(payload.get("hd"), payload.get("ha")),
 		"skills": _clean_skills(payload.get("sk", []) if payload.get("sk") is Array else []),
-		"social": _clean_skills(payload.get("ss", []) if payload.get("ss") is Array else [])}
+		"social": _clean_skills(payload.get("ss", []) if payload.get("ss") is Array else []),
+		"moon": moon_of(payload.get("mo"))}
 
 
 static func _clean_skills(raw: Array) -> Array:
@@ -1223,6 +1241,7 @@ func hexys() -> Array:
 			"last_seen_ms": now if me else (hello.get("figure_at_ms") if hello.get("figure_at_ms") is int else heard.get(id)),
 			"skills": (_own_skills if me else (hello.get("skills", []) as Array)).duplicate(),
 			"social": (_own_social if me else (hello.get("social", []) as Array)).duplicate(),
+			"moon": (_own_moon if me else (hello.get("moon", []) as Array)).duplicate(),
 			"hops": hops, "direct": hops == 1,
 			"met_me": (not me) and (hello.get("met", []) as Array).has(fabric.fabric_id.left(8)),
 			"via": String((g["via"] as Dictionary).get(id, "")),

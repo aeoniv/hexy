@@ -791,7 +791,12 @@ static func compat_of(rel: Variant) -> Array:
 static func cross(m: Object) -> Dictionary:
 	var b: Variant = m.tick.get("birth")
 	var c: Variant = (b as Dictionary).get("cross") if b is Dictionary else null
-	return (c as Dictionary).duplicate() if c is Dictionary else {}
+	if not (c is Dictionary):
+		return {}
+	var out: Dictionary = (c as Dictionary).duplicate()
+	var gv: Variant = (b as Dictionary).get("given")
+	out["date"] = String((gv as Dictionary).get("date", "")) if gv is Dictionary else ""
+	return out
 
 
 ## (gd6, owner: compatibility uses the MOON ONLY) my Moon and the friend's (from the match),
@@ -804,6 +809,11 @@ static func moon_pair(m: Object) -> Dictionary:
 	var row: Variant = m._dict("match").get(String(cp["friend"]))
 	var res: Variant = (row as Dictionary).get("result") if row is Dictionary else null
 	var tm: Variant = (res as Dictionary).get("their_moon") if res is Dictionary else null
+	if not (tm is Array and (tm as Array).size() == 2):
+		# (gd6) before any match: the friend's Moon heard in its mesh hello ("mo")
+		for p: Variant in (m.tick.get("peers") if m.tick.get("peers") is Array else []):
+			if p is Dictionary and String((p as Dictionary).get("id", "")) == String(cp["friend"]) and (p as Dictionary).get("moon") is Array:
+				tm = (p as Dictionary)["moon"]
 	if tm is Array and (tm as Array).size() == 2:
 		theirs = {"bits": KingWenName.bits_of(int(tm[0])), "king_wen": int(tm[0]), "line": int(tm[1])}
 	var rel: String = String(((cp["rows"] as Array)[2] as Dictionary)["rel"])
@@ -1097,7 +1107,14 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var pr: Variant = together(m).get("ranges")
 			var prm: Variant = ((pr as Dictionary).get(pid) as Dictionary).get("m") if pr is Dictionary and (pr as Dictionary).get(pid) is Dictionary else null
 			var dist: String = ("%.1f m" % float(prm)) if (prm is float or prm is int) else "distance unknown"
-			explain(m, "friend_dot", dist, "%s, %s." % [said_name(p, pid, m), dist], now_ms)
+			# (gd6, owner 2026-11-17) no act row under the radar: Hexy's line carries chat/match/leave chips
+			var line_said: String = "%s, %s." % [said_name(p, pid, m), dist]
+			m.set_meta("connect_peer_line", line_said)
+			explain(m, "friend_dot", dist, line_said, now_ms)
+			var lits: PackedStringArray = PackedStringArray()
+			for c in acts_of(m, p):
+				lits.append("%s:%s" % [String(c["act"]), "1" if bool(c["lit"]) else "0"])
+			print("hexy proof: connect_peer_chips peer=%s acts=%s" % [pid.left(8), ",".join(lits)])
 		"peer_close":
 			_close(m, now_ms)
 		"range_retry":

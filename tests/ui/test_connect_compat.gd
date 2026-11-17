@@ -65,7 +65,7 @@ func _initialize() -> void:
 		"match": {"bbbbbbbbbb": {"result": {"sun_figure_distance": 2, "sun_line_distance": 1,
 			"rows": ["Companionship", "Adventurous", "Karmic", "Romantic", "Passionate", "", "dissonance"], "their_moon": [1, 6]}}},
 		"birth": {"cross": {"p_sun": {"bits": 7, "king_wen": 11, "line": 2}, "p_earth": {"bits": 56, "king_wen": 12, "line": 2},
-			"d_sun": {"bits": 3, "king_wen": 19, "line": 5}, "d_earth": {"bits": 60, "king_wen": 33, "line": 5}, "moon": {"bits": 0, "king_wen": 2, "line": 1}}},
+			"d_sun": {"bits": 3, "king_wen": 19, "line": 5}, "d_earth": {"bits": 60, "king_wen": 33, "line": 5}, "moon": {"bits": 0, "king_wen": 2, "line": 1}}, "given": {"date": "1985-03-14"}},
 		"goal": {"id": "bbbbbbbbbb", "deg": 45.0, "src": "gps", "m": 3.0, "steer": 0.1},
 		"together": {"phase": "idle", "roster": [], "ranges": {"bbbbbbbbbb": {"m": 2.5, "err_m": 0.2}}}}, true)
 	var m = ScreenModel.new()
@@ -88,9 +88,17 @@ func _initialize() -> void:
 	var tops: Dictionary = {}
 	for h in gates:
 		tops[String(h.action.k)] = (h.rect as Rect2).get_center()
-	check(tops.p_sun.y < 116.0 and tops.p_earth.x > 384.0 and tops.d_sun.x < 16.0 and tops.d_earth.y > 484.0, "Sun top, Earth right, design Sun left, design Earth bottom")
+	check(gates.all(func(h): return (h.rect as Rect2).position.y > 484.0 and (h.rect as Rect2).end.y <= 700.0), "the cross is below the radar, on screen")
+	check(tops.p_sun.y < tops.p_earth.y and is_equal_approx(tops.p_sun.x, tops.p_earth.x) and tops.d_sun.x < tops.d_earth.x
+		and is_equal_approx(tops.d_sun.y, tops.d_earth.y) and is_equal_approx(tops.d_sun.y, (tops.p_sun.y + tops.p_earth.y) / 2.0), "a cross: Sun top, Earth bottom, design Sun left, design Earth right")
+	check(gates.all(func(h): return minf((h.rect as Rect2).size.x, (h.rect as Rect2).size.y) >= 40.0), "the gates are big")
+	var cc: Vector2 = rv.cross_c()
+	var bars: Array = rv.items.filter(func(it): return String(it.type) == "line" and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.a) and Rect2(rv.gate_at(Vector2(1, 0)) - Vector2(40, 40), Vector2(80, 80)).has_point(it.b))
+	check(not bars.is_empty() and bars.all(func(it): return is_equal_approx(float(it.a.x), float(it.b.x))), "the right gate is turned: its lines run vertical, across the ray")
+	check(rv.items.any(func(it): return String(it.type) == "text" and String(it.get("text", "")) == "1985-03-14"), "the birth date in the cross centre")
 	var moons: Array = rv.hits.filter(func(h): return String(h.action.get("do", "")) == "moon")
-	check(moons.all(func(h): return (h.rect as Rect2).get_center().y > 484.0), "the Moons are at the bottom, beside the bottom gate")
+	check(moons.all(func(h): return (h.rect as Rect2).end.y < 116.0), "the Moons are at the top, above the radar")
+	check(moons.filter(func(h): return String(h.action.k) != "link").all(func(h): return (h.rect as Rect2).size.x >= 60.0), "the Moons are big")
 	check(rv.items.any(func(it): return String(it.type) == "line" and it.color == Color("#f59e0b") and float(it.get("dash", 0.0)) == 0.0), "the Moons' mark is amber: Karmic is challenging")
 	rv.free()
 	# the radar: no triangle, the rim and the ring numbers and the goal are one-click marks
@@ -110,14 +118,14 @@ func _initialize() -> void:
 		and said[3].contains("45") and said[4].contains("Personality Sun: gate 11, line 2"), "each click says its line in the chat")
 	Connect.tap(m, {"do": "together_rule"}, v, 6000)
 	check(String(m.get("_line")).contains("short rhythm"), "the handle says the activity and starts it")
-	# no figure: hollow gates and Moons still drawn; the acts on the bottom row, no overlap
+	# no figure: hollow gates and Moons still drawn; no act row under the radar, no overlap
 	var rv2 = RowsScript.new()
 	rv2.size = Vector2(400, 700)
 	rv2.disc_c = Vector2(200, 300)
 	rv2.disc_r = 184.0
 	rv2.show_view({"shell": {"acts": [{"act": "chat", "lit": true}, {"act": "match", "lit": false}, {"act": "leave", "lit": true}]}}, 1.0)
 	var d2: Array = rv2.hits.map(func(h): return String(h.action.get("do", "")))
-	check(d2.count("gate") == 4 and d2.count("moon") == 3 and d2.count("together_rule") == 1 and d2.count("peer_act") == 3, "no figure: hollow marks, the handle and the acts (%s)" % str(d2))
+	check(d2.count("gate") == 4 and d2.count("moon") == 3 and d2.count("together_rule") == 1 and d2.count("peer_act") == 0, "no figure: hollow marks and the handle, no act row (%s)" % str(d2))
 	var rects: Array = rv2.hits.map(func(h): return h.rect)
 	var overlap: bool = false
 	for i in range(rects.size()):
@@ -132,6 +140,25 @@ func _initialize() -> void:
 	face2.show_view(vs, 1.0)
 	check(face2.hits.all(func(h): return String(h.action.get("do", "")) != "peer_act"), "nothing is drawn over the dot")
 	face2.free()
+	# a neighbour tapped on the radar: Hexy's line carries chat / match / leave chips, one tap each
+	Connect.tap(m, {"do": "peer", "id": "bbbbbbbbbb"}, v, 6100)
+	var chips: Array = []
+	for bb: Dictionary in m.chat_view().get("bubbles", []):
+		for c: Dictionary in bb.get("chips", []):
+			if String(c.id).begins_with("peer|"):
+				chips.append(String(c.label))
+	check(chips == ["chat", "match", "leave"], "the peer's chips in the chat (%s)" % str(chips))
+	m.chip_pressed("peer|leave", 6200)
+	check(Connect.selected(m) == "", "the leave chip closes the touched Hexy in one tap")
+	# the friend's Moon heard in its hello renders before any match
+	var tk4: Dictionary = tk.duplicate(true)
+	tk4["match"] = {}
+	(tk4["peers"][0] as Dictionary)["moon"] = [5, 3]
+	var m4 = ScreenModel.new()
+	m4.update(tk4, 5000)
+	m4.state = 5
+	var mp4: Dictionary = Connect.moon_pair(m4)
+	check(mp4.theirs is Dictionary and int(mp4.theirs.king_wen) == 5 and int(mp4.theirs.line) == 3, "the friend's Moon from its hello (%s)" % str(mp4.theirs))
 	# birth missing: Hexy asks in the chat (once on Connect, and on a hollow row)
 	var tk2: Dictionary = Fakes.nothing()
 	tk2["birth"] = null

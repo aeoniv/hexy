@@ -1,31 +1,31 @@
 extends "res://ui/face.gd"
 ## (gd6 connect, owner 2026-11-17) WHAT SITS AROUND THE RADAR, drawn by the scene (not on the
 ## cube: the radar stays alone in its circle):
-##   the CROSS OF INCARNATION  my four gates just outside the circle: personality Sun at the top,
-##                             personality Earth on the right, design Sun on the left, design Earth
-##                             at the bottom; each its hexagram (six lines from the bottom, yang
-##                             whole, yin broken), the active line bright, the others dim
-##   the MOONS (compatibility uses the Moon only)  under the circle, my Moon and the friend's, the
-##                             mark between them coloured by their relation in match.gd's lines
-##                             table: harmonic cyan, neutral dim blue, challenging amber; hollow
-##                             (dashed) while a figure is missing
-##   DO TOGETHER               the one handle beside the moons
-##   the ACTS                  a touched Hexy's chat, match, leave: big cells on the same row
-## Every mark is one click (connect.gd: "gate", "moon", "together_rule", "peer_act"): Hexy says it.
+##   the MOONS (compatibility uses the Moon only)  BIG, above the circle: my Moon and the friend's,
+##                             the bar between them coloured by their relation in match.gd's lines
+##                             table: harmonic cyan, neutral dim blue, challenging amber; dashed
+##                             while a figure is missing
+##   DO TOGETHER               the one handle right of the moons
+##   the CROSS OF INCARNATION  BIG, below the circle: personality Sun top, personality Earth bottom,
+##                             design Sun left, design Earth right (Sun and Earth opposite); each
+##                             hexagram turned so its line 1 is nearest the cross centre (its lines
+##                             perpendicular to the ray); the birth date written in the centre;
+##                             the active line bright, the others dim
+## No act row: a touched Hexy's chat / match / leave are chips on Hexy's line in the chat.
+## Every mark is one click (connect.gd: "gate", "moon", "together_rule"): Hexy says it.
 ## Prints "hexy drawn: connect_rows <...>" when what it shows changes.
 
 const HexGrid = preload("res://ui/hex_grid.gd")
 
 const TONE_COLOR: Dictionary = {"harmonic": Style.LINE, "neutral": Style.DIM, "challenging": Style.AMBER}
-## A hexagram: W wide, six lines LH thick, LG apart (CSS px).
-const W: float = 14.0
-const LH: float = 2.0
-const LG: float = 2.0
-const GATE_GAP: float = 4.0
-const ROW_GAP: float = 32.0
-const ACT_R: float = 17.0
-## The gates' places: key -> direction from the centre.
-const GATES: Array = [["p_sun", Vector2(0, -1)], ["p_earth", Vector2(1, 0)], ["d_sun", Vector2(-1, 0)], ["d_earth", Vector2(0, 1)]]
+## A hexagram's proportions in units of its width w: six lines LH thick, LG apart.
+const LH: float = 0.11
+const LG: float = 0.09
+## The cross hub (centre to each gate's line 1), in units of w: room for the date.
+const HUB: float = 0.62
+const GAP: float = 10.0
+## The cross: each gate's direction from the cross centre.
+const GATES: Array = [["p_sun", Vector2(0, -1)], ["p_earth", Vector2(0, 1)], ["d_sun", Vector2(-1, 0)], ["d_earth", Vector2(1, 0)]]
 
 ## The radar's disc in this control's px (cube_view sets them).
 var disc_c: Vector2 = Vector2.ZERO
@@ -40,58 +40,87 @@ func _init() -> void:
 	visible = false
 
 
-func _h() -> float:
-	return px(6.0 * LH + 5.0 * LG)
+func _c() -> Vector2:
+	return disc_c if disc_r > 0.0 else Vector2(size.x / 2.0, band_top - size.x / 2.0)
 
 
-## Where gate k sits (its figure's centre).
+func _r() -> float:
+	return disc_r if disc_r > 0.0 else size.x / 2.0
+
+
+## A hexagram's stack height for width w.
+static func stack(w: float) -> float:
+	return w * (6.0 * LH + 5.0 * LG)
+
+
+## The moons' width: as big as the room above the disc allows.
+func moon_w() -> float:
+	var room: float = _c().y - _r() - px(GAP) * 2.0
+	return clampf(room / (6.0 * LH + 5.0 * LG), px(20.0), minf(px(72.0), size.x * 0.22))
+
+
+## The gates' width: as big as the room below the disc allows (extent = 2 (hub + stack)).
+func cross_w() -> float:
+	var room: float = size.y - (_c().y + _r()) - px(GAP) * 2.0
+	var w: float = room / (2.0 * (HUB + 6.0 * LH + 5.0 * LG))
+	return clampf(w, px(16.0), minf(px(60.0), size.x * 0.16))
+
+
+func cross_c() -> Vector2:
+	var w: float = cross_w()
+	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + w * HUB + stack(w))
+
+
+## Where the gate in direction dir sits (its figure's centre).
 func gate_at(dir: Vector2) -> Vector2:
-	var c: Vector2 = disc_c if disc_r > 0.0 else Vector2(size.x / 2.0, band_top - size.x / 2.0)
-	var r: float = disc_r if disc_r > 0.0 else size.x / 2.0
-	var half: Vector2 = Vector2(px(W), _h()) / 2.0
-	var at: Vector2 = c + dir * (r + px(GATE_GAP) + (half.x if dir.y == 0.0 else half.y))
-	at.x = clampf(at.x, half.x + 1.0, size.x - half.x - 1.0)
-	return at
+	var w: float = cross_w()
+	return cross_c() + dir * (w * HUB + stack(w) / 2.0)
 
 
-## The bottom row's centre line.
+## The moons' centre line, above the disc.
 func row_y() -> float:
-	var bottom: float = (disc_c.y + disc_r) if disc_r > 0.0 else band_top
-	# (gd6) on the bottom gate's line, so the chat floating below never covers it
-	return bottom + px(GATE_GAP) + _h() / 2.0
+	return _c().y - _r() - px(GAP) - stack(moon_w()) / 2.0
 
 
 func build(v: Dictionary) -> void:
 	var said: PackedStringArray = PackedStringArray()
+	# THE CROSS OF INCARNATION, below the radar
 	var cr: Dictionary = v.get("cross", {}) if v.get("cross") is Dictionary else {}
+	var cw: float = cross_w()
 	for g: Array in GATES:
-		var at: Vector2 = gate_at(g[1])
-		_figure(at, cr.get(g[0]), Style.BRIGHT)
-		hit(_box(at), {"do": "gate", "k": String(g[0])})
+		var dir: Vector2 = g[1]
+		var at: Vector2 = gate_at(dir)
+		_figure(at, cr.get(g[0]), Style.BRIGHT, cw, -dir)
+		hit(_box(at, cw, dir), {"do": "gate", "k": String(g[0])})
 		said.append("%s=%s" % [g[0], "y" if cr.get(g[0]) is Dictionary else "?"])
+	var date: String = String(cr.get("date", ""))
+	var fs: int = Style.type_px(Style.SMALL, u)
+	label(cross_c() + Vector2(0.0, float(fs) * 0.35), date if date != "" else "?", fs, Style.BRIGHT if date != "" else Style.DIM, true)
+	said.append("date=%s" % (date if date != "" else "?"))
+	# THE MOONS, above the radar: mine left, the friend's right
+	var mw: float = moon_w()
 	var cx: float = size.x / 2.0
 	var y: float = row_y()
 	var mp: Dictionary = v.get("moon", {}) if v.get("moon") is Dictionary else {}
 	var tone: String = String(mp.get("tone", ""))
-	var a: Vector2 = Vector2(cx - px(140.0), y)
-	var b: Vector2 = Vector2(cx - px(80.0), y)
-	_figure(a, mp.get("mine"), Style.BRIGHT)
-	_figure(b, mp.get("theirs"), Style.BRIGHT)
-	hit(_box(a), {"do": "moon", "k": "mine"})
-	hit(_box(b), {"do": "moon", "k": "theirs"})
-	# the joining mark: a bar between the two moons in the relation's colour, dashed when unknown
-	var l0: Vector2 = a + Vector2(px(W) / 2.0 + px(4.0), 0.0)
-	var l1: Vector2 = b - Vector2(px(W) / 2.0 + px(4.0), 0.0)
+	var a: Vector2 = Vector2(cx - mw * 1.1, y)
+	var b: Vector2 = Vector2(cx + mw * 1.1, y)
+	_figure(a, mp.get("mine"), Style.BRIGHT, mw, Vector2.DOWN)
+	_figure(b, mp.get("theirs"), Style.BRIGHT, mw, Vector2.DOWN)
+	hit(_box(a, mw, Vector2.UP), {"do": "moon", "k": "mine"})
+	hit(_box(b, mw, Vector2.UP), {"do": "moon", "k": "theirs"})
+	var l0: Vector2 = a + Vector2(mw / 2.0 + px(6.0), 0.0)
+	var l1: Vector2 = b - Vector2(mw / 2.0 + px(6.0), 0.0)
 	if tone == "":
 		line(l0, l1, Color(Style.DIM, 0.8), px(2.0), px(3.0), px(3.0))
 	else:
 		line(l0, l1, TONE_COLOR[tone], px(4.0))
 	hit(Rect2((l0 + l1) / 2.0 - Vector2(px(12.0), px(12.0)), Vector2(px(24.0), px(24.0))), {"do": "moon", "k": "link"})
 	said.append("moon=%s" % (tone if tone != "" else "?"))
-	# do together: one handle
+	# do together: one handle, right of the friend's Moon
 	var tr: Dictionary = v.get("together_rule", {}) if v.get("together_rule") is Dictionary else {}
-	var hp: Vector2 = Vector2(cx - px(36.0), y)
 	var r: float = px(13.0)
+	var hp: Vector2 = Vector2(minf(b.x + mw / 2.0 + r + px(10.0), size.x - r - 2.0), y)
 	if tr.is_empty():
 		poly(HexGrid.hexagon(hp, r), Style.NONE, Color(Style.AMBER, 0.5), px(1.0), px(3.0), px(2.0))
 	else:
@@ -100,52 +129,39 @@ func build(v: Dictionary) -> void:
 		var la: float = deg_to_rad(-90.0 + 60.0 * float(int(tr.get("line", 0))))
 		poly(HexGrid.hexagon(hp + Vector2(cos(la), sin(la)) * r * 0.55, r * 0.25), Color(Style.AMBER, 1.0 if live else 0.6))
 	hit(Rect2(hp - Vector2(r, r), Vector2(r, r) * 2.0), {"do": "together_rule"})
-	_acts(v.get("shell"), cx, y)
 	var line_said: String = " ".join(said) + " together=" + String(tr.get("activity", "none"))
 	if line_said != _said:
 		_said = line_said
 		print("hexy drawn: connect_rows " + line_said)
 
 
-func _box(at: Vector2) -> Rect2:
-	var half: Vector2 = Vector2(px(W), _h()) / 2.0
+## A figure's box: w across its lines, its stack along dir (vertical for an up/down figure).
+func _box(at: Vector2, w: float, dir: Vector2) -> Rect2:
+	var half: Vector2 = (Vector2(w, stack(w)) if is_zero_approx(dir.x) else Vector2(stack(w), w)) / 2.0
 	return Rect2(at - half, half * 2.0)
 
 
-## A hexagram {bits, line} at `at`: line 1 at the bottom, yang whole, yin broken; the active line
-## in `bright`, the others dim. No figure: a dashed box.
-func _figure(at: Vector2, g: Variant, bright: Color) -> void:
-	var w: float = px(W)
+## A hexagram {bits, line} centred at `at`, width w; `inward` points from the figure toward its
+## line 1 (DOWN = upright; toward the cross centre for a gate). Yang whole, yin broken; the active
+## line in `bright`, the others dim. No figure: a dashed box.
+func _figure(at: Vector2, g: Variant, bright: Color, w: float, inward: Vector2) -> void:
 	if not (g is Dictionary) or int((g as Dictionary).get("bits", -1)) < 0:
-		var bx: Rect2 = _box(at)
+		var bx: Rect2 = _box(at, w, inward)
 		poly(PackedVector2Array([bx.position, Vector2(bx.end.x, bx.position.y), bx.end, Vector2(bx.position.x, bx.end.y)]),
 			Style.NONE, Color(Style.DIM, 0.8), px(1.0), px(2.0), px(2.0))
 		return
 	var bits: int = int(g["bits"])
 	var active: int = int(g.get("line", 0))
-	var top: float = at.y - _h() / 2.0
+	var lh: float = w * LH
+	var step: float = w * (LH + LG)
+	var across: Vector2 = Vector2(-inward.y, inward.x)
+	var first: Vector2 = at + inward * (stack(w) / 2.0 - lh / 2.0)
 	for i in range(6):
-		var y: float = top + _h() - px(LH) / 2.0 - float(i) * px(LH + LG)
+		var mid: Vector2 = first - inward * step * float(i)
 		var col: Color = bright if i + 1 == active else Color(Style.LINE, 0.55)
-		var x0: float = at.x - w / 2.0
+		var p0: Vector2 = mid - across * w / 2.0
 		if ((bits >> i) & 1) == 1:
-			line(Vector2(x0, y), Vector2(x0 + w, y), col, px(LH))
+			line(p0, p0 + across * w, col, lh)
 		else:
-			line(Vector2(x0, y), Vector2(x0 + w * 0.4, y), col, px(LH))
-			line(Vector2(x0 + w * 0.6, y), Vector2(x0 + w, y), col, px(LH))
-
-
-## The touched Hexy's acts, one big cell each with its word, lit when the app can do it now.
-func _acts(shell: Variant, cx: float, y: float) -> void:
-	if not (shell is Dictionary):
-		return
-	var acts: Array = (shell as Dictionary).get("acts", [])
-	var r: float = px(ACT_R)
-	for i in range(acts.size()):
-		var cell: Dictionary = acts[i]
-		var at: Vector2 = Vector2(cx + px(42.0 + 56.0 * float(i)), y)
-		var lit: bool = bool(cell.get("lit", false))
-		poly(HexGrid.hexagon(at, r), Color(Style.LINE, 0.85 if lit else 0.25), Style.BRIGHT if lit else Color(Style.BRIGHT, 0.4), px(2.0))
-		var fs: int = Style.type_px(Style.SMALL, u)
-		label(at + Vector2(0.0, float(fs) * 0.35), String(cell.get("act", "")), fs, Style.GROUND if lit else Color(Style.BRIGHT, 0.6), true)
-		hit(Rect2(at - Vector2(r, r), Vector2(r, r) * 2.0), {"do": "peer_act", "act": String(cell.get("act", ""))})
+			line(p0, p0 + across * w * 0.4, col, lh)
+			line(p0 + across * w * 0.6, p0 + across * w, col, lh)
