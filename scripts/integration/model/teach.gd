@@ -163,13 +163,16 @@ static func grid(m: Object) -> Array:
 		"text": String(ev.get("text", "")), "jpeg": jpeg if jpeg is PackedByteArray else PackedByteArray(),
 		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else "",
 		"boxes": w.call("last_boxes") if w != null and w.has_method("last_boxes") else [],
-		"health": "off" if w == null else String(w.call("test_state"))})
+		"health": "off" if w == null else String(w.call("test_state")),
+		"cam": bool(m.get_meta("teach_cam", false)), "running": String(m.get_meta("teach_active", ""))})
 	# (owner, build 142: "where is the vision skills there?") ring 1 around the look cell: Hexy's
 	# vision skills, padded with empty skill slots so finds and takes stay outer rings
 	var sk: Array = vision_skills(m)
 	cells.append_array(sk)
-	while cells.size() < 7:
-		cells.append({"kind": "slot", "id": "slot%d" % cells.size(), "level": 0.0})
+	# (build 149, owner: "organize the 6 icons around the center") exactly six tools in ring 1;
+	# the outer rings hold only the ACTIVE tool's things (Find: the detections, Photos: the
+	# takes, Room: the pins), nothing otherwise.
+	var active: String = String(m.get_meta("teach_active", ""))
 	var best: Dictionary = {}
 	if w != null and w.has_method("last_boxes"):
 		for b: Variant in w.call("last_boxes"):
@@ -181,20 +184,28 @@ static func grid(m: Object) -> Array:
 				best[lb] = sc
 	var labels: Array = best.keys()
 	labels.sort_custom(func(a: Variant, b: Variant) -> bool: return float(best[a]) > float(best[b]))
+	if active != "find":
+		labels = []
 	for lb: Variant in labels.slice(0, MAX_FIND):
 		cells.append({"kind": "find", "id": String(lb), "label": String(lb), "conf": float(best[lb])})
 	var nv: Variant = m.tick.get("net") if m.get("tick") is Dictionary else null
 	var takes: Array = (nv as Dictionary).get("takes", []) if nv is Dictionary and (nv as Dictionary).get("takes") is Array else []
+	if active != "gallery":
+		takes = []
 	for t: Variant in takes.slice(0, MAX_GALLERY):
 		if not t is Dictionary:
 			continue
 		var path: String = String((t as Dictionary).get("path", ""))
 		cells.append({"kind": "gallery", "id": String((t as Dictionary).get("name", path.get_file())), "path": path,
 			"clip": path.get_extension().to_lower() == "mp4"})
-	for a: Variant in anchors(m):
+	# (build 149) the active tool's one-tap controls, on the screen: Room's pin and find
+	if active == "room" and room_supported(m):
+		cells.append({"kind": "control", "id": "room_pin", "label": "pin"})
+		cells.append({"kind": "control", "id": "room_find", "label": "find"})
+	for a: Variant in (anchors(m) if active == "room" else []):
 		if a is Dictionary:
 			cells.append({"kind": "anchor", "id": String((a as Dictionary).get("id", "")), "label": String((a as Dictionary).get("label", ""))})
-	var counts: Dictionary = {"look": 0, "skill": 0, "slot": 0, "find": 0, "gallery": 0, "anchor": 0}
+	var counts: Dictionary = {"look": 0, "skill": 0, "slot": 0, "control": 0, "find": 0, "gallery": 0, "anchor": 0}
 	for c: Dictionary in cells:
 		counts[c.kind] = int(counts[c.kind]) + 1
 	var said: String = "cells=%d look=%d skills=%d find=%d gallery=%d anchors=%d" % [cells.size(), counts.look, counts.skill, counts.find, counts.gallery, counts.anchor]
@@ -220,6 +231,7 @@ const VISION: Array = [
 	{"id": "motion", "word": "Motion", "says": "Motion: my fly eye feels which way the world slides past."},
 	{"id": "loom", "word": "Loom", "says": "Loom: something rushing at the camera makes me flinch, like a fly."},
 	{"id": "room", "word": "Room", "says": "Room: pin spots in this room; I find them again."},
+	{"id": "gallery", "word": "Photos", "says": "Photos: your shots and clips; tap one to open it."},
 ]
 ## (build 144) the lens's horizontal field (teach_find CAMERA_FOV_DEG): box centre -> bearing.
 const FOV_DEG: float = 70.0
@@ -294,7 +306,8 @@ static func room_supported(m: Object) -> bool:
 
 ## The pipes Teach wants for `active` (build 148): exactly one of detector / eye / ar, or none.
 static func pipes_for(active: String) -> Dictionary:
-	return {"detector": active in ["find", "person"], "eye": active in ["motion", "loom"], "ar": active == "room"}
+	return {"detector": active in ["find", "person"], "eye": active in ["motion", "loom"], "ar": active == "room",
+		"camera": active in ["find", "person", "motion", "loom"]}
 
 
 ## The ARCore room (scripts/logic/lens/ar_room.gd, IxAr): one per model, also the anchor feed.
@@ -356,6 +369,21 @@ static func skill_chips(m: Object, id: String) -> Array:
 			return [{"label": "install", "taps": [{"do": "teach_skill_run", "id": "room", "how": "install"}]}]
 		return []
 	return []
+
+
+## (build 149) THE RADIO SWITCH: the one tool that runs. The old one is stopped first (its
+## readings, its overlay, its highlight: all keyed to this one value; its pipe by teach_find's
+## controller on the next frame), then the new one starts. `teach_switch from=.. to=..`.
+static func switch_to(m: Object, to: String) -> void:
+	var was: String = String(m.get_meta("teach_active", ""))
+	if was == to:
+		return
+	m.set_meta("teach_active", "")
+	m.set_meta("teach_eye", {})
+	m.set_meta("teach_active", to)
+	if to != "" and bool(pipes_for(to).camera):
+		m.set_meta("teach_cam", true)
+	print("hexy proof: teach_switch from=%s to=%s" % [was if was != "" else "none", to if to != "" else "none"])
 
 
 ## A skill's chip: run it for real.
@@ -434,17 +462,26 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 	var w: Object = world(m)
 	match kind:
 		"look":
-			var seen: String = String(cell.get("text", ""))
-			m.say(("I see: %s" % seen) if seen != "" else "Looking…", now_ms)
-			# (build 145) the camera's health is the centre's rim: the first look is the self-test
-			if w != null and String(m.get_meta("teach_active", "")) == "" and not (String(w.call("test_state")) in ["pass", "fail"]):
-				w.call("camera_only", false)
-				w.call("look_test")
+			# (build 149) while a tool runs the centre is its STOP: one tap ends it all
+			var running: String = String(m.get_meta("teach_active", ""))
+			if running != "":
+				switch_to(m, "")
+				m.set_meta("teach_cam", false)
+				m.say("Stopped.", now_ms)
+				return
+			# (build 149, owner: "camera has to start deactivated") the centre is the camera's
+			# switch: off by default; turning it off also ends any camera tool
+			var cam: bool = not bool(m.get_meta("teach_cam", false))
+			m.set_meta("teach_cam", cam)
+			if not cam and String(m.get_meta("teach_active", "")) in ["find", "person", "motion", "loom"]:
+				m.set_meta("teach_active", "")
+			print("hexy proof: teach_cam on=%s" % str(cam))
+			m.say("Camera on: pick a tool around it." if cam else "Camera off.", now_ms)
 		"find":
 			var conf: int = int(roundf(float(cell.get("conf", 0.0)) * 100.0))
 			m.say("%s, %d%% sure. Turn the phone: I guide you to it." % [id, conf], now_ms)
 			m.set_meta("teach_find_target", id)
-			m.set_meta("teach_active", "find")
+			switch_to(m, "find")
 		"gallery":
 			m.set_meta("teach_open", String(cell.get("path", "")))
 			# a clip plays in the phone's own player (Godot has no mp4 decoder)
@@ -454,7 +491,7 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 		"skill":
 			m.set_meta("teach_skill_open", id)
 			var was: String = String(m.get_meta("teach_active", ""))
-			m.set_meta("teach_active", "" if was == id else id)
+			switch_to(m, "" if was == id else id)
 			print("hexy proof: teach_active skill=%s" % (String(m.get_meta("teach_active", "")) if String(m.get_meta("teach_active", "")) != "" else "none"))
 			var told: Dictionary = m.get_meta("teach_told", {})
 			if id == "room" and not bool(cell.get("ready", false)):
@@ -463,6 +500,8 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 				m.say(String(cell.get("says", id)), now_ms)
 			told[id] = true
 			m.set_meta("teach_told", told)
+		"control":
+			run_skill(m, "room", "try" if id == "room_pin" else "find", now_ms)
 		"slot":
 			m.say("An empty vision skill slot: teach me one with the camera on 04.", now_ms)
 		"anchor":

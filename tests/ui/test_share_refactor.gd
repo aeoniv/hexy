@@ -121,6 +121,7 @@ func _initialize() -> void:
 	check((m.face_view(6).net_handles as Array).is_empty(), "shot: no join / arm / cut on the screen")
 	# (gd6 teach grid) no gallery on Share: the takes are cells of Teach's vision grid
 	check(not m.face_view(6).has("gallery") and not m.face_view(6).has("gallery_open"), "shot: Share shows no gallery")
+	m.set_meta("teach_active", "gallery")  # (build 149) the takes show while Photos is the active tool
 	var tg: Array = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery")
 	check(tg.size() == 1, "shot: the take is a gallery cell on Teach's grid (%d)" % tg.size())
 	m.face_tap({"do": "activity_door", "act": "look"}, 24)

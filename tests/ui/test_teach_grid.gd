@@ -94,35 +94,50 @@ func _run() -> void:
 	check(f.hits.size() == 1 and String(f.hits[0].action.do) == "teach_close", "an open take: one click closes it")
 	f.free()
 
-	# the model: a click is said in the chat; a gallery click opens the take; Share has no gallery
+	# (build 149) the default: the camera OFF, exactly six tools around it, nothing else
 	var m = Model.new()
 	m.update({"net": {"takes": [{"name": "a.jpg", "path": "user://none/a.jpg"}]}}, 0)
-	var v: Dictionary = m.face_view(3)
-	var g: Array = v.grid
-	check(String(g[0].kind) == "look" and g.filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").size() == 1, "the grid: look at the centre, the take a gallery cell")
+	m.go(3, 5)
+	var g: Array = m.face_view(3).grid
+	check(String(g[0].kind) == "look" and not bool(g[0].cam) and g.size() == 7, "default: the camera off at the centre, 7 cells (%d)" % g.size())
+	var ring1: Array = g.slice(1, 7)
+	check(ring1.map(func(c: Dictionary) -> String: return String(c.id)) == ["find", "person", "motion", "loom", "room", "gallery"],
+		"six tools evenly around the centre %s" % str(ring1.map(func(c: Dictionary) -> String: return String(c.id))))
+	var lay6: Array = TeachGrid.layout(7, 10.0)
+	var angs: Array = []
+	for k in range(1, 7):
+		angs.append(int(roundf(rad_to_deg(Vector2(lay6[k]["at"]).angle()) + 360.0)) % 360)
+	angs.sort()
+	var even: bool = true
+	for k in range(6):
+		even = even and ((int(angs[(k + 1) % 6]) - int(angs[k]) + 360) % 360) == 60
+	check(even, "the six sit 60 degrees apart %s" % str(angs))
+	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=7 look=1 skills=6 find=0 gallery=0"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
+	check(not g.any(func(c: Dictionary) -> bool: return String(c.id) in ["body", "light", "wave", "cover", "check"]), "no non-camera skills on Teach")
+	# the centre switches the camera; Photos shows the takes, one opens full
 	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 10)
-	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=8 look=1 skills=5 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
+	check(bool(m.face_view(3).grid[0].cam), "one tap on the centre: the camera on")
+	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 12)
+	check(not bool(m.face_view(3).grid[0].cam), "again: off")
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "gallery"}, 15)
+	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").size() == 1, "Photos: the take appears around the tools")
 	m.face_tap({"do": "teach_cell", "kind": "gallery", "id": "a.jpg"}, 20)
 	check(String(m.face_view(3).open_take) == "user://none/a.jpg", "a gallery click opens the take")
 	m.face_tap({"do": "teach_close"}, 30)
 	check(String(m.face_view(3).open_take) == "", "one click closes it")
 	check(not m.face_view(6).has("gallery"), "Share shows no gallery")
-	# (build 142) vision skills: ring 1 around look, each with a level; a click offers try / teach it
-	var ring1: Array = (m.face_view(3).grid as Array).slice(1, 7)
-	check(ring1.all(func(c: Dictionary) -> bool: return String(c.kind) in ["skill", "slot"]) and ring1.filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill").size() == 5 and ring1.map(func(c: Dictionary) -> String: return String(c.id)).slice(0, 5) == ["find", "person", "motion", "loom", "room"],
-		"ring 1 holds the vision skills %s" % str(ring1.map(func(c: Dictionary) -> String: return String(c.id))))
-	check(ring1.all(func(c: Dictionary) -> bool: return c.has("level")), "every skill cell has a level (its arc)")
-	var gl: Array = (m.face_view(3).grid as Array)
-	check(String(gl[7].kind) == "gallery", "the take sits outside the skill ring")
-	m.go(3, 40)
-	check(not (m.face_view(3).grid as Array).any(func(c: Dictionary) -> bool: return String(c.id) in ["body", "light", "wave", "cover", "check"]), "no non-camera skills on Teach")
-	# (build 148) a click SELECTS the skill (its one pipe runs); a second click deselects it
+	# THE RADIO SWITCH (build 149): A then B leaves only B; the centre is then a stop
 	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "person"}, 50)
-	check(String(m.face_view(3).active) == "person", "a click selects Person")
-	var live: Array = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill" and (c.has("box") or c.has("frames") or c.has("pins")))
-	check(live.all(func(c: Dictionary) -> bool: return String(c.id) == "person"), "only the active cell carries live readings")
-	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "person"}, 55)
-	check(String(m.face_view(3).active) == "", "a second click deselects it")
+	check(String(m.face_view(3).active) == "person" and bool(m.face_view(3).grid[0].cam), "Person on (the camera with it)")
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "motion"}, 52)
+	var v2: Dictionary = m.face_view(3)
+	check(String(v2.active) == "motion" and (v2.grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").is_empty(),
+		"Person -> Motion: only Motion runs (Photos' takes gone too)")
+	var live: Array = (v2.grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill" and (c.has("box") or c.has("frames") or c.has("pins")))
+	check(live.all(func(c: Dictionary) -> bool: return String(c.id) == "motion"), "only the active cell carries live readings")
+	check(String(v2.grid[0].running) == "motion", "the centre is the stop while a tool runs")
+	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 55)
+	check(String(m.face_view(3).active) == "" and not bool(m.face_view(3).grid[0].cam), "the stop ends it all, camera off")
 	# ROOM (ARCore, IxAr through ar_room.gd): unsupported here -> dashed
 	var rm: Dictionary = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
 	check(not bool(rm.ready), "room unsupported off a phone: dashed")
@@ -137,7 +152,9 @@ func _run() -> void:
 	var rg: Dictionary = m.guide_view()
 	check(String(rg.text).contains("pin spots in this room") and (rg.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["pin", "find"],
 		"room: what it is for, with try / find %s" % str(rg))
-	m.guide_pressed("pin", 80)
+	var ctl: Array = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "control")
+	check(ctl.map(func(c: Dictionary) -> String: return String(c.id)) == ["room_pin", "room_find"], "Room shows its controls on the screen: pin, find")
+	m.face_tap({"do": "teach_cell", "kind": "control", "id": "room_pin"}, 80)
 	check(mk.calls.has("start:room") and mk.list.size() == 1, "try starts AR and pins one anchor %s" % str(mk.calls))
 	rm = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
 	check(bool(rm.ready) and int(rm.anchors) == 1 and absf(float(rm.distance) - 1.1) < 0.01 and rm.has("bearing"), "room cell: 1 pin, nearest 1.1 m with a bearing %s" % str(rm))
@@ -176,7 +193,32 @@ func _run() -> void:
 	var organ: String = fb.route_sense({"kind": "sense", "organ": "compound_eye", "value": 0.5, "meta": {"thumbnail": cells16, "thumb_w": 16, "source": "camera"}})
 	check(organ == "compound_eye", "the camera frame routes into the fly brain's compound eye (%s)" % organ)
 	_test_pipes()
+	_test_face_taps()
 	quit(1 if failed else 0)
+
+
+## (build 149) the tap path used on the phone: the face's hit_at -> model.face_tap.
+func _test_face_taps() -> void:
+	var m = Model.new()
+	m.update({}, 0)
+	m.go(3, 5)
+	var f = Face.new()
+	f.size = Vector2(232, 232)
+	for step: String in ["find", "loom"]:
+		f.show_view(m.face_view(3), 1.0)
+		var at: Vector2 = Vector2.ZERO
+		for h: Dictionary in f.hits:
+			if String(h.action.get("id", "")) == step:
+				at = (h.rect as Rect2).get_center()
+		m.face_tap(f.hit_at(at), 10)
+	f.show_view(m.face_view(3), 1.0)
+	check(String(m.face_view(3).active) == "loom", "tapping Find then Loom on the face: only Loom")
+	var hot: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "poly" and it.get("fill") == Color(Kit.GOLD, 0.45))
+	check(hot.size() == 1, "one highlighted cell (%d)" % hot.size())
+	var stop: Dictionary = f.hit_at(f.size / 2.0)
+	m.face_tap(stop, 20)
+	check(String(m.face_view(3).active) == "", "the centre stop, tapped on the face, ends it")
+	f.free()
 
 
 ## (build 148) STRICTLY ONE PIPE: the controller (teach_find._pipes) over a mock camera seam.
@@ -204,6 +246,7 @@ class MockWorld:
 		return cam
 	func camera_only_on() -> bool: return cam
 	func looking() -> bool: return false
+	func lens_open() -> bool: return cam or armed
 	func set_detect_every(ms: int) -> void: every = ms
 
 
@@ -225,7 +268,10 @@ func _test_pipes() -> void:
 	tf.world = w
 	tf.model_of = func() -> Object: return mm
 	tf._pipes(true, 1000)
-	check(w.cam and not w.armed, "nothing chosen: the camera alone, no detection")
+	check(not w.cam and not w.armed, "default: the camera OFF, nothing runs")
+	mm.set_meta("teach_cam", true)
+	tf._pipes(true, 1050)
+	check(w.cam and not w.armed, "the centre switch on: the camera alone, no detection")
 	mm.set_meta("teach_active", "person")
 	tf._pipes(true, 1100)
 	check(w.armed and w.target == "person" and not w.cam and w.every == 333, "Person: the detector alone at <= 3 fps")

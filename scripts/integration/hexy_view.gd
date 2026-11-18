@@ -644,7 +644,9 @@ func _attach_live_glass() -> void:
 const TEACH_FIND_PATH: String = "res://scripts/integration/teach_find.gd"
 var teach_find: Node = null
 func _attach_teach_find() -> void:
-	if net_shell == null or net_shell.get("world") == null or (boot_stage != "" and boot_stage != "done"):
+	# (build 149: no teach_pipes on the A22) attached after boot even without the mesh's shell;
+	# the camera seam is bound once the shell has one.
+	if boot_stage != "" and boot_stage != "done":
 		return
 	if teach_find == null:
 		teach_find = (load(TEACH_FIND_PATH) as GDScript).new()
@@ -652,11 +654,13 @@ func _attach_teach_find() -> void:
 		teach_find.model_of = func() -> Object: return model
 		teach_find.screen_of = func() -> Object: return screen
 		teach_find.stage_of = func() -> Object: return creature_stage
+		teach_find.ring_of = func() -> Object: return ring
 		teach_find.say = func(line: String) -> void:
 			if model != null and ring != null:
 				model.say(line, ring.clock_ms())
 		add_child(teach_find)
-	teach_find.bind(net_shell.world)
+	if net_shell != null and net_shell.get("world") != null:
+		teach_find.bind(net_shell.world)
 
 
 ## (port batch 5) 07 Reflect's oracle (scripts/integration/reflect_oracle.gd): the original's
