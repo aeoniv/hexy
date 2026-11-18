@@ -49,6 +49,7 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 ## (build 145) the fly's eye on the camera: lamina -> medulla (Reichardt EMDs, T4/T5) ->
 ## lobula (LPLC2 looming), ported verbatim from hexy scripts/brain/fly_optic_lobe.gd.
 const FlyOpticLobeScript = preload("res://scripts/logic/brain/fly_optic_lobe.gd")
+const TeachModel = preload("res://scripts/integration/model/teach.gd")
 const EYE_W: int = 16
 const EYE_H: int = 12
 
@@ -368,6 +369,28 @@ func eye_step(jpeg: PackedByteArray, now_ms: int) -> Dictionary:
 	_eye_ms = now_ms
 	optic.step(clampf(dt, 0.01, 2.0), {"v": cells, "w": EYE_W})
 	_eye_frames += 1
+	# (build 147, owner: "feed the brain") the same frame into the creature's fly brain: a
+	# compound_eye sense with the 16 x 12 grid as meta.thumbnail (fly_brain.gd route_sense)
+	var fed: bool = false
+	var steer: float = 0.0
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var fb: Object = TeachModel.fly_brain(m) if m != null else null
+	if fb != null and fb.has_method("route_sense"):
+		var mean: float = 0.0
+		for v: float in cells:
+			mean += v
+		mean /= float(maxi(1, cells.size()))
+		fb.call("route_sense", {"kind": "sense", "organ": "compound_eye", "value": mean,
+			"meta": {"thumbnail": Array(cells), "thumb_w": EYE_W, "source": "camera"}})
+		fed = true
+		var st_b: Dictionary = fb.call("state") if fb.has_method("state") else {}
+		steer = float(st_b.get("optic_drift_rad", 0.0))
+	# Hexy turns with the world's slide (and flinches on the escape, below)
+	var stg: Object = stage_of.call() if stage_of.is_valid() else null
+	if stg != null and stg.has_method("glance") and optic.startle_drive <= 0.0:
+		stg.call("glance", Vector2(clampf(optic.vx * 3.0, -1.0, 1.0), clampf(optic.vy * 3.0, -1.0, 1.0)))
+	if _eye_frames % 15 == 1:
+		ProofScript.raw("teach_brain fed=%s steer=%.3f frames=%d" % [str(fed), steer, _eye_frames])
 	var out: Dictionary = {"vx": optic.vx, "vy": optic.vy, "looming": optic.looming, "startle": optic.startle_drive,
 		"frames": _eye_frames}
 	if _eye_frames % 15 == 1 or optic.startle_drive > 0.0:

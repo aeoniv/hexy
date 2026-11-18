@@ -22,6 +22,8 @@ var offset: Vector2 = Vector2.ZERO
 var _tex: Dictionary = {}
 var _look_key: int = 0
 var _look_tex: Texture2D = null
+var _camera_told: String = ""
+var _active_told: String = "-"
 
 
 func hit_at(p: Vector2) -> Dictionary:
@@ -77,6 +79,9 @@ func build(v: Dictionary) -> void:
 	var c0: Vector2 = size / 2.0 + offset
 	var rd: float = side() / 2.0
 	var lay: Array[Dictionary] = TeachGrid.layout(cells.size(), s)
+	if not cells.is_empty():
+		_camera(cells[0])
+		_overlay(cells, String(v.get("active", "")))
 	for i in range(cells.size()):
 		var cell: Dictionary = cells[i]
 		var at: Vector2 = c0 + Vector2(lay[i]["at"])
@@ -114,8 +119,9 @@ func _uv(pts: PackedVector2Array, at: Vector2, s: float) -> PackedVector2Array:
 	return uv
 
 
-func _look(cell: Dictionary, at: Vector2, s: float) -> void:
-	var pts: PackedVector2Array = _hex(at, s * 0.94)
+## (build 147) THE CAMERA IS THE FACE: the newest frame fills the whole disc behind the grid
+## (owner: "double the camera, it's too small"); the centre cell is Look's handle on it.
+func _camera(cell: Dictionary) -> void:
 	var jpeg: PackedByteArray = cell.get("jpeg", PackedByteArray())
 	if not jpeg.is_empty():
 		var key: int = hash(jpeg)
@@ -123,89 +129,164 @@ func _look(cell: Dictionary, at: Vector2, s: float) -> void:
 			_look_key = key
 			var img := Image.new()
 			_look_tex = ImageTexture.create_from_image(img) if img.load_jpg_from_buffer(jpeg) == OK else null
-		if _look_tex != null:
-			tex_poly(pts, _uv(pts, at, s * 0.94), _look_tex, Style.TINT)
-	# (build 144) the detected boxes over the frame, in the cell's square
+	var r: Rect2 = pic_rect()
 	if _look_tex != null:
-		var half: float = s * 0.94 * 0.8
-		for b: Variant in cell.get("boxes", []):
-			if b is Dictionary and float((b as Dictionary).get("score", 0.0)) >= 0.4:
-				var bd: Dictionary = b
-				var p0: Vector2 = at + Vector2(float(bd.x) * 2.0 - 1.0, float(bd.y) * 2.0 - 1.0) * half
-				var p1: Vector2 = at + Vector2((float(bd.x) + float(bd.w)) * 2.0 - 1.0, (float(bd.y) + float(bd.h)) * 2.0 - 1.0) * half
-				polyline(PackedVector2Array([p0, Vector2(p1.x, p0.y), p1, Vector2(p0.x, p1.y), p0]), Kit.GOLD, px(1.5))
-	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
-	# (build 145) camera health: a green rim when the self-test passed, red when it failed or off
+		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
+		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _look_tex, Color(1, 1, 1, 0.85))
+	var told: String = "%s %d" % [str(r), 1 if _look_tex != null else 0]
+	if told != _camera_told:
+		_camera_told = told
+		print("hexy drawn: teach_camera rect=%s picture=%s" % [str(r), str(_look_tex != null)])
+
+
+## The picture's square in face px (the disc's bounding square).
+func pic_rect() -> Rect2:
+	var sd: float = side()
+	return Rect2(size / 2.0 - Vector2.ONE * sd / 2.0, Vector2.ONE * sd)
+
+
+func _pic(n: Vector2) -> Vector2:
+	var r: Rect2 = pic_rect()
+	return r.position + n * r.size
+
+
+## THE ACTIVE SKILL'S OVERLAY, on the picture (one at a time).
+func _overlay(cells: Array, active: String) -> void:
+	var look: Dictionary = cells[0] if not cells.is_empty() else {}
+	var sk: Dictionary = {}
+	for c: Variant in cells:
+		if c is Dictionary and String((c as Dictionary).get("kind", "")) == "skill" and String((c as Dictionary).id) == active:
+			sk = c
+	var c0: Vector2 = size / 2.0
+	var R: float = side() / 2.0
+	match active:
+		"":
+			# nothing chosen: the detector's boxes, thin corners
+			for b: Variant in look.get("boxes", []):
+				if b is Dictionary and float((b as Dictionary).get("score", 0.0)) >= 0.4:
+					_box_marks(b, Color(Kit.GOLD, 0.6), px(1.0))
+		"find":
+			var bx: Dictionary = sk.get("box", {})
+			if not bx.is_empty():
+				_box_marks(bx, Kit.GOLD, px(3.0))
+				var tgt: Vector2 = _pic(Vector2(float(bx.x) + float(bx.w) / 2.0, float(bx.y) + float(bx.h) / 2.0))
+				_arrow(c0, tgt, Kit.GOLD, px(3.0), R * 0.08)
+				label(tgt + Vector2(0, -R * 0.06), String(sk.get("target", "")), Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		"person":
+			var pb: Dictionary = sk.get("box", {})
+			if not pb.is_empty():
+				var top: Vector2 = _pic(Vector2(float(pb.x) + float(pb.w) / 2.0, float(pb.y)))
+				var hgt: float = float(pb.h) * pic_rect().size.y
+				var wid: float = float(pb.w) * pic_rect().size.x
+				circle(top + Vector2(0, hgt * 0.1), hgt * 0.09, Kit.GOLD, false, px(3.0))
+				var body := PackedVector2Array([top + Vector2(-wid * 0.35, hgt * 0.25), top + Vector2(wid * 0.35, hgt * 0.25),
+					top + Vector2(wid * 0.25, hgt * 0.98), top + Vector2(-wid * 0.25, hgt * 0.98), top + Vector2(-wid * 0.35, hgt * 0.25)])
+				polyline(body, Kit.GOLD, px(3.0))
+				label(top + Vector2(0, hgt + R * 0.08), "near" if float(pb.h) > 0.6 else ("mid" if float(pb.h) > 0.3 else "far"),
+					Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+		"motion":
+			var f: Vector2 = Vector2(float(sk.get("vx", 0.0)), float(sk.get("vy", 0.0)))
+			for gy in range(3):
+				for gx in range(4):
+					var at: Vector2 = _pic(Vector2((float(gx) + 0.5) / 4.0, (float(gy) + 0.5) / 3.0))
+					if f.length() > 0.02:
+						_arrow(at, at + f.normalized() * R * (0.06 + 0.18 * clampf(f.length() * 3.0, 0.0, 1.0)), Kit.GOLD, px(2.5), R * 0.04)
+					else:
+						circle(at, R * 0.012, Color(Kit.GOLD, 0.6), true)
+		"loom":
+			var lm: float = clampf(float(sk.get("looming", 0.0)), 0.0, 1.0)
+			var hot: bool = float(sk.get("startle", 0.0)) > 0.0
+			if hot:
+				circle(c0, R * 0.95, Color(FAIL_C, 0.25), true)
+			for k in range(3):
+				circle(c0, R * (0.1 + 0.8 * lm) * (1.0 - 0.25 * float(k)), FAIL_C if hot else Kit.GOLD, false, px(3.0 - float(k)))
+		"room":
+			for p: Variant in sk.get("pins", []):
+				if not p is Dictionary:
+					continue
+				var bdeg: float = float((p as Dictionary).get("bearing", 0.0))
+				var dist: float = float((p as Dictionary).get("distance", 1.0))
+				var foot: Vector2 = _pic(Vector2(0.5 + clampf(bdeg / 70.0, -0.5, 0.5), clampf(1.0 - 0.35 / maxf(dist, 0.3), 0.55, 0.95)))
+				line(foot, foot + Vector2(0, -R * 0.12), Kit.GOLD, px(2.5))
+				circle(foot + Vector2(0, -R * 0.14), R * 0.03, Kit.GOLD, true)
+				label(foot + Vector2(0, R * 0.06), "%.1f m" % dist, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
+	if active != _active_told:
+		_active_told = active
+		print("hexy drawn: teach_overlay %s" % (active if active != "" else "boxes"))
+
+
+## A detection box's four corners only (not a rectangle): eight short strokes.
+func _box_marks(b: Dictionary, col: Color, w: float) -> void:
+	var p0: Vector2 = _pic(Vector2(float(b.get("x", 0.0)), float(b.get("y", 0.0))))
+	var p1: Vector2 = _pic(Vector2(float(b.get("x", 0.0)) + float(b.get("w", 0.0)), float(b.get("y", 0.0)) + float(b.get("h", 0.0))))
+	var k: float = minf(p1.x - p0.x, p1.y - p0.y) * 0.25
+	for c: Array in [[p0, 1.0, 1.0], [Vector2(p1.x, p0.y), -1.0, 1.0], [p1, -1.0, -1.0], [Vector2(p0.x, p1.y), 1.0, -1.0]]:
+		var q: Vector2 = c[0]
+		polyline(PackedVector2Array([q + Vector2(k * float(c[1]), 0), q, q + Vector2(0, k * float(c[2]))]), col, w)
+
+
+func _arrow(a: Vector2, b: Vector2, col: Color, w: float, head: float) -> void:
+	var d: Vector2 = (b - a).normalized()
+	if d == Vector2.ZERO:
+		return
+	line(a, b, col, w)
+	polyline(PackedVector2Array([b - d.rotated(0.5) * head, b, b - d.rotated(-0.5) * head]), col, w)
+
+
+func _look(cell: Dictionary, at: Vector2, s: float) -> void:
+	var pts: PackedVector2Array = _hex(at, s * 0.94)
 	var health: String = String(cell.get("health", ""))
 	if health == "pass" or health == "fail" or health == "off":
-		poly(_hex(at, s * 1.0), Style.NONE, PASS_C if health == "pass" else FAIL_C, px(2.0))
-	poly(pts, Color(Kit.ACCENT, 0.10) if _look_tex == null else Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
+		poly(_hex(at, s * 1.0), Style.NONE, PASS_C if health == "pass" else FAIL_C, px(2.5))
+	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
+	poly(pts, Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
+	# Look's glyph: an eye (lens circle and pupil)
+	circle(at, s * 0.32, Kit.INK, false, px(1.5))
+	circle(at, s * 0.12, Kit.INK, true)
 
 
-## (build 142/144) A vision skill in the ring: its level arc, its word, and its RESULT drawn in
-## the cell: Find = an arrow on the bearing to the thing + its word; Person = a person mark lit
-## when seen, its bearing, a ring as big as it is near; Check = a green ring (pass) or a red
-## cross (fail) with fps. While it works a gold arc turns. Room (pending) is dashed.
 const PASS_C: Color = Color("#22c55e")
 const FAIL_C: Color = Color("#ef4444")
 
 
+## (build 147) A vision skill cell: a distinct glyph per skill, its level arc, gold-filled while
+## it is the active one (its overlay is on the picture). Room unsupported is dashed.
 func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
 	var ready: bool = bool(cell.get("ready", true))
+	var on: bool = String(view.get("active", "")) == String(cell.get("id", ""))
 	var lvl: float = clampf(float(cell.get("level", 0.0)), 0.0, 1.0)
-	poly(_hex(at, s * 0.94), Color(Kit.ACCENT, 0.18) if ready else Style.NONE, Kit.GOLD if ready else Color(Style.LINE, 0.6),
-		px(1.5), 0.0 if ready else px(3.0), px(3.0))
-	var r: float = s * 0.78
-	arc(at, r, 0.0, TAU, Color(Style.LINE, 0.25), px(1.0))
+	poly(_hex(at, s * 0.94), Color(Kit.GOLD, 0.45) if on else Color(0, 0, 0, 0.55),
+		Kit.GOLD if ready else Color(Style.LINE, 0.6), px(3.0 if on else 1.5), 0.0 if ready else px(3.0), px(3.0))
 	if lvl > 0.0:
-		arc(at, r, -PI / 2.0, -PI / 2.0 + TAU * lvl, Kit.GOLD, px(2.0))
+		arc(at, s * 0.8, -PI / 2.0, -PI / 2.0 + TAU * lvl, Kit.GOLD, px(2.0))
 	if bool(cell.get("working", false)):
 		var a0: float = float(Time.get_ticks_msec() % 1200) / 1200.0 * TAU
-		arc(at, s * 0.62, a0, a0 + PI * 0.6, Kit.GOLD, px(3.0))
-	var fs: int = maxi(8, int(Style.type_px(Style.SMALL, u) * 0.8 * minf(zoom, 1.5)))
-	var word: String = String(cell.get("label", ""))
+		arc(at, s * 0.66, a0, a0 + PI * 0.6, Kit.GOLD, px(3.0))
+	var g: float = s * 0.36
+	var ink: Color = Kit.INK
+	var wd: float = px(2.0)
 	match String(cell.get("id", "")):
 		"find":
-			if cell.has("target"):
-				word = String(cell.target)
-				_bearing(at, s, cell.get("bearing"))
+			circle(at, g * 0.7, ink, false, wd)
+			line(at + Vector2(-g, 0), at + Vector2(g, 0), ink, wd)
+			line(at + Vector2(0, -g), at + Vector2(0, g), ink, wd)
 		"person":
-			var lit: bool = bool(cell.get("lit", false))
-			var col: Color = Kit.GOLD if lit else Color(Style.LINE, 0.5)
-			circle(at + Vector2(0, -s * 0.22), s * 0.11, col, lit, px(1.5))
-			line(at + Vector2(0, -s * 0.10), at + Vector2(0, s * 0.12), col, px(1.5))
-			line(at + Vector2(-s * 0.14, s * 0.0), at + Vector2(s * 0.14, s * 0.0), col, px(1.5))
-			if lit:
-				_bearing(at, s, cell.get("bearing"))
-				circle(at, s * (0.3 + 0.4 * clampf(float(cell.get("near", 0.0)), 0.0, 1.0)), Color(Kit.GOLD, 0.6), false, px(1.0))
-			word = ""
-		"room":
-			if bool(cell.get("ready", false)):
-				var n: int = int(cell.get("anchors", 0))
-				for k in range(mini(n, 6)):
-					circle(at + Vector2.from_angle(TAU * float(k) / 6.0 - PI / 2.0) * s * 0.42, s * 0.06, Kit.GOLD, true)
-				if cell.has("distance"):
-					_bearing(at, s, cell.get("bearing"))
-					word = "%d · %.1f m" % [n, float(cell.distance)]
-				else:
-					word = "%d" % n if n > 0 else word
+			circle(at + Vector2(0, -g * 0.6), g * 0.3, ink, false, wd)
+			polyline(PackedVector2Array([at + Vector2(-g * 0.55, g * 0.9), at + Vector2(-g * 0.4, -g * 0.15),
+				at + Vector2(g * 0.4, -g * 0.15), at + Vector2(g * 0.55, g * 0.9)]), ink, wd)
 		"motion":
-			# T4/T5: the optic flow as an arrow, its length the flow's strength
-			var f: Vector2 = Vector2(float(cell.get("vx", 0.0)), float(cell.get("vy", 0.0)))
-			if int(cell.get("frames", 0)) > 0 and f.length() > 0.02:
-				var tip: Vector2 = at + f.normalized() * s * (0.15 + 0.4 * clampf(f.length() * 3.0, 0.0, 1.0))
-				line(at, tip, Kit.GOLD, px(2.5))
-				var d: Vector2 = f.normalized()
-				polyline(PackedVector2Array([tip - d.rotated(0.5) * s * 0.15, tip, tip - d.rotated(-0.5) * s * 0.15]), Kit.GOLD, px(2.5))
-			else:
-				circle(at, s * 0.06, Color(Style.LINE, 0.6), true)
+			for k in range(3):
+				var y: float = (float(k) - 1.0) * g * 0.6
+				_arrow(at + Vector2(-g, y), at + Vector2(g, y), ink, wd, g * 0.35)
 		"loom":
-			# LPLC2: a ring as big as the looming; red while the escape (startle) drives
-			var lm: float = clampf(float(cell.get("looming", 0.0)), 0.0, 1.0)
-			var hot: bool = float(cell.get("startle", 0.0)) > 0.0
-			circle(at, s * (0.08 + 0.5 * lm), FAIL_C if hot else Kit.GOLD, hot, px(2.0))
-	if word != "":
-		label(at + Vector2(0.0, s * 0.55), word, fs, Kit.INK, true)
+			for k in range(3):
+				circle(at, g * (0.3 + 0.35 * float(k)), ink, false, wd)
+		"room":
+			circle(at + Vector2(0, -g * 0.35), g * 0.4, ink, false, wd)
+			line(at + Vector2(0, g * 0.05), at + Vector2(0, g), ink, wd)
+			line(at + Vector2(-g * 0.6, g), at + Vector2(g * 0.6, g), ink, wd)
+	label(at + Vector2(0.0, s * 0.78), String(cell.get("label", "")), maxi(8, int(Style.type_px(Style.SMALL, u) * 0.75)), Kit.INK, true)
+
 
 
 ## An arrow from the cell's centre on the bearing (deg, 0 = straight ahead = up; null = none).

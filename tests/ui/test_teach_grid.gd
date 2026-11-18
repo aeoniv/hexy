@@ -4,6 +4,7 @@ extends SceneTree
 ## click on a cell is said in the chat (teach_tap) or opens the take full.
 const TeachGrid = preload("res://ui/teach_grid.gd")
 const Face = preload("res://ui/faces/face_teach.gd")
+const Kit = preload("res://ui/kit.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
 const MockAr = preload("res://tests/logic/lens/mock_ar.gd")
 const ArRoom = preload("res://scripts/logic/lens/ar_room.gd")
@@ -69,20 +70,25 @@ func _run() -> void:
 	check(f.offset.length() <= TeachGrid.pan_limit(5, 116.0 * Face.CELL_FRAC, 2.25, 116.0) + 0.01, "the pan held at its reach (%.1f)" % f.offset.length())
 	# (build 144) each skill shows its result in its cell
 	var sk: Array = [{"kind": "look", "id": "look"},
-		{"kind": "skill", "id": "find", "label": "Find", "target": "cup", "bearing": 20.0, "level": 0.2},
+		{"kind": "skill", "id": "find", "label": "Find", "target": "cup", "bearing": 20.0, "level": 0.2, "box": {"x": 0.6, "y": 0.3, "w": 0.2, "h": 0.2}},
 		{"kind": "skill", "id": "person", "label": "Person", "lit": true, "bearing": -10.0, "near": 0.5},
 		{"kind": "skill", "id": "motion", "label": "Motion", "vx": 0.4, "vy": 0.0, "frames": 3},
 		{"kind": "skill", "id": "loom", "label": "Loom", "looming": 0.6, "startle": 0.3, "frames": 3}]
 	sk[0]["health"] = "pass"
 	var f2 = Face.new()
 	f2.size = Vector2(232, 232)
-	f2.show_view({"grid": sk, "open_take": ""}, 1.0)
+	f2.show_view({"grid": sk, "open_take": "", "active": "loom"}, 1.0)
 	var texts: Array = f2.items.filter(func(it: Dictionary) -> bool: return it.has("text")).map(func(it: Dictionary) -> String: return String(it.text))
-	check(texts.has("cup"), "find shows its word %s" % str(texts))
+	check(texts.has("Find") and texts.has("Loom"), "each skill cell carries its own word %s" % str(texts))
 	var greens: int = f2.items.filter(func(it: Dictionary) -> bool: return it.get("stroke", it.get("color")) == Face.PASS_C).size()
 	var reds: int = f2.items.filter(func(it: Dictionary) -> bool: return it.get("stroke", it.get("color")) == Face.FAIL_C).size()
 	check(greens == 1, "the centre's rim is green when the camera passed its self-test")
-	check(reds == 1, "loom: the ring turns red while the escape drives")
+	check(reds >= 3, "loom active: its rings on the picture turn red while the escape drives (%d)" % reds)
+	f2.show_view({"grid": sk, "open_take": "", "active": "find"}, 1.0)
+	check(texts.has("cup") or f2.items.any(func(it: Dictionary) -> bool: return String(it.get("text", "")) == "cup"), "find active: the target's word on the picture")
+	f2.show_view({"grid": sk, "open_take": "", "active": "motion"}, 1.0)
+	var arrows: int = f2.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "line" and it.get("color") == Kit.GOLD).size()
+	check(arrows >= 12, "motion active: a field of flow arrows over the picture (%d)" % arrows)
 	f2.free()
 	f.show_view({"grid": cells, "open_take": "user://none/a.jpg"}, 1.0)
 	check(f.hits.size() == 1 and String(f.hits[0].action.do) == "teach_close", "an open take: one click closes it")
@@ -159,6 +165,14 @@ func _run() -> void:
 		vx_sum += float(e.get("vx", 0.0))
 	check(vx_sum > 0.0, "a scene sliding right reads rightward flow in the fly optic lobe (sum vx %.3f)" % vx_sum)
 	tf.free()
+	# (build 147) the same frame reaches the fly brain's eye
+	var FB = load("res://scripts/logic/brain/fly_brain.gd")
+	var fb = FB.new()
+	var cells16: Array = []
+	for k in range(16 * 12):
+		cells16.append(float(k % 16) / 16.0)
+	var organ: String = fb.route_sense({"kind": "sense", "organ": "compound_eye", "value": 0.5, "meta": {"thumbnail": cells16, "thumb_w": 16, "source": "camera"}})
+	check(organ == "compound_eye", "the camera frame routes into the fly brain's compound eye (%s)" % organ)
 	quit(1 if failed else 0)
 
 
