@@ -104,6 +104,12 @@ var _angle: Variant = null
 var _guide: String = ""
 var _found: bool = false
 var optic := FlyOpticLobeScript.new()
+## (build 148) the pipes Teach runs: exactly one, or the camera alone.
+const DETECT_EVERY_MS: int = 333
+var _pipes_ms: int = -1
+var _cam_frames: int = 0
+var _cam_frames_at: int = 0
+var _active_was: String = "-"
 var _eye_ms: int = -1
 var _eye_frames: int = 0
 
@@ -212,10 +218,66 @@ func _process(_delta: float) -> void:
 			preview.clear()
 	preview.want(up and armed)
 	preview.tick(now)
+	_pipes(up, now)
 	# main.gd _process: one frame of the eyes-free loop.
 	_tick_find_pulse(Time.get_ticks_msec())
 	if armed:
 		_proof_rate(now)
+
+
+## (build 148) STRICTLY ONE PIPE. Teach in front, nothing chosen: the camera alone (preview,
+## no detection). Find / Person: the detector (<= 3 fps). Motion / Loom: the camera + the fly
+## eye + the brain feed. Room: ARCore (its pin chip starts it). Leaving Teach stops all of it.
+func _pipes(up: bool, now: int) -> void:
+	if world == null:
+		return
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var active: String = String(m.get_meta("teach_active", "")) if m != null and up else ""
+	var want: Dictionary = TeachModel.pipes_for(active)
+	if active != _active_was:
+		_active_was = active
+		if m != null:
+			m.set_meta("teach_eye", {})
+		optic.reset()
+		_eye_frames = 0
+	var armed: bool = world.find_armed()
+	if not up:
+		if armed:
+			world.disarm("left teach")
+		world.call("camera_only", false)
+	elif bool(want.detector):
+		var t: String = "person" if active == "person" else String(m.get_meta("teach_find_target", "person"))
+		if not armed or String(world.find_target()) != t:
+			world.call("camera_only", false)
+			if armed:
+				world.disarm("retarget")
+			world.call("set_detect_every", DETECT_EVERY_MS)
+			var ok: bool = bool(world.find(t))
+			ProofScript.raw("find_target target=%s class=%s armed=%s note=%s" % [t, String(world.call("find_class")) if world.has_method("find_class") else t,
+				str(ok), String(world.call("note")) if world.has_method("note") else ""])
+	else:
+		if armed:
+			world.disarm("one pipe")
+		if not bool(world.call("camera_only_on")) and not world.looking():
+			world.call("camera_only", true)
+	var ar_on: bool = false
+	if m != null and m.has_meta("ar_room"):
+		var r: Object = m.get_meta("ar_room")
+		if not bool(want.ar) and bool(r.call("running")):
+			r.call("stop")
+		ar_on = bool(r.call("running"))
+	if _pipes_ms < 0 or now - _pipes_ms >= 1000:
+		var dt: float = maxf(0.001, float(now - _pipes_ms) / 1000.0) if _pipes_ms >= 0 else 1.0
+		_pipes_ms = now
+		if up or _was_up_proof:
+			var fps: float = float(_cam_frames - _cam_frames_at) / dt
+			ProofScript.raw("teach_pipes active=%s detector=%s eye=%s ar=%s cam_fps=%.1f" % [active if active != "" else "none",
+				"on" if world.find_armed() else "off", "on" if bool(want.eye) else "off", "on" if ar_on else "off", fps])
+		_was_up_proof = up
+		_cam_frames_at = _cam_frames
+
+
+var _was_up_proof: bool = false
 
 
 # ── main.gd, verbatim (paths and members only) ───────────────────────────────
@@ -344,14 +406,16 @@ func _on_find_unknown(word: String, line: String) -> void:
 
 
 func _on_previewed(jpeg: PackedByteArray) -> void:
-	preview.show_jpeg(PictureSurfaceScript.BACK, jpeg)
-	# (gd6 teach grid) the look cell draws the newest frame.
+	_cam_frames += 1
+	# (gd6 teach grid) the camera picture is the newest frame; only the active eye skill
+	# spends it on the fly eye and the brain (build 148)
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	if m != null:
 		m.set_meta("teach_look_jpeg", jpeg)
-		var eye: Dictionary = eye_step(jpeg, Time.get_ticks_msec())
-		if not eye.is_empty():
-			m.set_meta("teach_eye", eye)
+		if bool(TeachModel.pipes_for(String(m.get_meta("teach_active", ""))).eye):
+			var eye: Dictionary = eye_step(jpeg, Time.get_ticks_msec())
+			if not eye.is_empty():
+				m.set_meta("teach_eye", eye)
 
 
 ## (build 145) One camera frame into the fly's optic lobe: a 16 x 12 luminance grid, the

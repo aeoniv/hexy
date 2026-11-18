@@ -116,27 +116,28 @@ func _run() -> void:
 	check(String(gl[7].kind) == "gallery", "the take sits outside the skill ring")
 	m.go(3, 40)
 	check(not (m.face_view(3).grid as Array).any(func(c: Dictionary) -> bool: return String(c.id) in ["body", "light", "wave", "cover", "check"]), "no non-camera skills on Teach")
+	# (build 148) a click SELECTS the skill (its one pipe runs); a second click deselects it
 	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "person"}, 50)
-	var gd: Dictionary = m.guide_view()
-	check(String(gd.get("phase", "")) == "skill_person" and (gd.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["try"],
-		"a skill click: the chat explains it with try %s" % str(gd))
-	m.guide_pressed("try", 60)
-	check(String(m.get_meta("teach_skill_open", "")) == "" and int((m.get_meta("teach_uses", {}) as Dictionary).get("person", 0)) == 1, "try ran the person skill")
-	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "person")[0].level > 0.0, "the person skill's arc grew")
-	# ROOM (ARCore, IxAr through ar_room.gd): unsupported here -> dashed, the reason said
+	check(String(m.face_view(3).active) == "person", "a click selects Person")
+	var live: Array = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill" and (c.has("box") or c.has("frames") or c.has("pins")))
+	check(live.all(func(c: Dictionary) -> bool: return String(c.id) == "person"), "only the active cell carries live readings")
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "person"}, 55)
+	check(String(m.face_view(3).active) == "", "a second click deselects it")
+	# ROOM (ARCore, IxAr through ar_room.gd): unsupported here -> dashed
 	var rm: Dictionary = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
-	check(not bool(rm.ready) and String(rm.reason) != "", "room unsupported off a phone: dashed, reason %s" % String(rm.reason))
+	check(not bool(rm.ready), "room unsupported off a phone: dashed")
 	# supported (mock plugin): try pins the centre, the cell counts pins with the nearest's distance,
 	# each pin is an outer-ring anchor cell; find says the nearest
 	var mk = MockAr.new()
 	var room = ArRoom.new(mk)
 	m.set_meta("ar_room", room)
 	m.set_meta("anchor_feed", room)
+	m.remove_meta("teach_room_ok")
 	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 70)
 	var rg: Dictionary = m.guide_view()
-	check(String(rg.text).contains("pin spots in this room") and (rg.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["try", "find"],
+	check(String(rg.text).contains("pin spots in this room") and (rg.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["pin", "find"],
 		"room: what it is for, with try / find %s" % str(rg))
-	m.guide_pressed("try", 80)
+	m.guide_pressed("pin", 80)
 	check(mk.calls.has("start:room") and mk.list.size() == 1, "try starts AR and pins one anchor %s" % str(mk.calls))
 	rm = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
 	check(bool(rm.ready) and int(rm.anchors) == 1 and absf(float(rm.distance) - 1.1) < 0.01 and rm.has("bearing"), "room cell: 1 pin, nearest 1.1 m with a bearing %s" % str(rm))
@@ -147,6 +148,7 @@ func _run() -> void:
 	mk2.why = "arcore not installed"
 	var room2 = ArRoom.new(mk2)
 	m.set_meta("ar_room", room2)
+	m.remove_meta("teach_room_ok")
 	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 100)
 	check((m.guide_view().chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["install"], "ARCore not installed: the install chip")
 	mk.free()
@@ -173,7 +175,71 @@ func _run() -> void:
 		cells16.append(float(k % 16) / 16.0)
 	var organ: String = fb.route_sense({"kind": "sense", "organ": "compound_eye", "value": 0.5, "meta": {"thumbnail": cells16, "thumb_w": 16, "source": "camera"}})
 	check(organ == "compound_eye", "the camera frame routes into the fly brain's compound eye (%s)" % organ)
+	_test_pipes()
 	quit(1 if failed else 0)
+
+
+## (build 148) STRICTLY ONE PIPE: the controller (teach_find._pipes) over a mock camera seam.
+class MockWorld:
+	extends Node
+	var armed: bool = false
+	var target: String = ""
+	var cam: bool = false
+	var every: int = 0
+	func find_armed() -> bool: return armed
+	func find_target() -> String: return target
+	func find(t: String) -> bool:
+		if cam:
+			return false
+		armed = true
+		target = t
+		return true
+	func disarm(_why: String = "") -> void:
+		armed = false
+		target = ""
+	func camera_only(on: bool) -> bool:
+		if on and armed:
+			return false
+		cam = on
+		return cam
+	func camera_only_on() -> bool: return cam
+	func looking() -> bool: return false
+	func set_detect_every(ms: int) -> void: every = ms
+
+
+class MockModel:
+	extends RefCounted
+	var state: int = 3
+
+
+func _test_pipes() -> void:
+	var TM = load("res://scripts/integration/model/teach.gd")
+	for a: String in ["", "find", "person", "motion", "loom", "room"]:
+		var pp: Dictionary = TM.pipes_for(a)
+		var n: int = [pp.detector, pp.eye, pp.ar].filter(func(x: bool) -> bool: return x).size()
+		check(n == (0 if a == "" else 1), "pipes for '%s': %d on %s" % [a, n, str(pp)])
+	var TF = load("res://scripts/integration/teach_find.gd")
+	var tf = TF.new()
+	var w := MockWorld.new()
+	var mm := MockModel.new()
+	tf.world = w
+	tf.model_of = func() -> Object: return mm
+	tf._pipes(true, 1000)
+	check(w.cam and not w.armed, "nothing chosen: the camera alone, no detection")
+	mm.set_meta("teach_active", "person")
+	tf._pipes(true, 1100)
+	check(w.armed and w.target == "person" and not w.cam and w.every == 333, "Person: the detector alone at <= 3 fps")
+	mm.set_meta("teach_active", "motion")
+	tf._pipes(true, 1200)
+	check(not w.armed and w.cam, "Motion: the detector stops, the camera feeds the fly eye")
+	mm.set_meta("teach_active", "find")
+	mm.set_meta("teach_find_target", "cup")
+	tf._pipes(true, 1300)
+	check(w.armed and w.target == "cup" and not w.cam, "Find: the detector on the chosen thing")
+	tf._pipes(false, 1400)
+	check(not w.armed and not w.cam, "leaving Teach stops everything, the camera too")
+	w.free()
+	tf.free()
 
 
 func check(ok: bool, label: String) -> void:

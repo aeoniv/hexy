@@ -1054,6 +1054,54 @@ func preview_on() -> bool:
 	return _preview
 
 
+## (teach pipes) THE CAMERA ALONE: the back lens streams preview frames with NO detection
+## (the plugin's detect_every(-1)), held as the find lane holds it, so a find or a look must
+## turn it off first. Returns whether it is on.
+var _cam_only: bool = false
+
+
+func camera_only(on: bool) -> bool:
+	if on == _cam_only:
+		return _cam_only
+	if on:
+		if _find_armed or _look_pending != "" or not _consented:
+			return false
+		if not _take(BrokerScript.BACK_LENS, BrokerScript.HOLDER_FIND):
+			return false
+		_cam_only = true
+		set_detect_every(-1)
+		if _detector != null:
+			_detector.call("find_start", "person")
+		_open_lens()
+		print("vision: camera only - on")
+	else:
+		_cam_only = false
+		_stop_detector()
+		_close_lens()
+		set_detect_every(0)
+		print("vision: camera only - off")
+	return _cam_only
+
+
+func camera_only_on() -> bool:
+	return _cam_only
+
+
+## The detector's rate (plugin detect_every): 0 = every frame, > 0 = one per that many ms,
+## < 0 = none. A rig without the plugin keeps the number (detect_every_ms) and nothing else.
+var _detect_every_ms: int = 0
+
+
+func set_detect_every(ms: int) -> void:
+	_detect_every_ms = ms
+	if _detector != null and _detector.has_method("detect_every"):
+		_detector.call("detect_every", ms)
+
+
+func detect_every_ms() -> int:
+	return _detect_every_ms
+
+
 ## The plugin's frame, passed straight through. It is not held, not counted into
 ## any event and not looked at: this seam's business is words and numbers, and
 ## the one thing it does with a picture is hand it to the thing that draws it.
