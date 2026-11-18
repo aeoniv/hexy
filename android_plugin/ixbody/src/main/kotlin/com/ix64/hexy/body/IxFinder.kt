@@ -179,6 +179,8 @@ internal class IxFinder(
 		 * drift apart. These three names stay as this lane's own dial.
 		 */
 		const val PREVIEW_EVERY_MS = Preview.EVERY_MS
+		/** (build 150) the picture alone: one frame per ~33 ms, the camera's own rate. */
+		const val PICTURE_ONLY_EVERY_MS = 33L
 		const val TAP_LONG_SIDE = 640
 		const val PREVIEW_EDGE = Preview.EDGE
 		const val PREVIEW_QUALITY = Preview.QUALITY
@@ -322,6 +324,9 @@ internal class IxFinder(
 	 *  < 0 = no detection at all (the camera only feeds the preview). */
 	@Volatile private var detectEveryMs = 0L
 	private var lastDetectMs = 0L
+	/** (build 150) the preview's own clock: the camera's rate (~30 fps) when only the picture
+	 *  runs, the old 10 fps beside a detector. */
+	@Volatile private var previewEveryMs = PREVIEW_EVERY_MS
 	private var lastTapMs = 0L
 	private var lastPreviewMs = 0L
 
@@ -361,6 +366,7 @@ internal class IxFinder(
 	fun setDetectEvery(ms: Int) {
 		detectEveryMs = ms.toLong()
 		lastDetectMs = 0L
+		previewEveryMs = if (ms < 0) PICTURE_ONLY_EVERY_MS else PREVIEW_EVERY_MS
 	}
 
 	/** N11 step 2b move 4: hand RGB8 frames to the ixmnn wide finder. 0 = off. */
@@ -684,7 +690,7 @@ internal class IxFinder(
 			val now = SystemClock.uptimeMillis()
 			// (teach pipes) with detection throttled or off, a frame is only taken as often as
 			// the preview needs one (<= 10 fps)
-			val step = if (detectEveryMs != 0L) max(ANALYZE_EVERY_MS, PREVIEW_EVERY_MS) else ANALYZE_EVERY_MS
+			val step = if (detectEveryMs < 0L) PICTURE_ONLY_EVERY_MS else if (detectEveryMs > 0L) max(ANALYZE_EVERY_MS, previewEveryMs) else ANALYZE_EVERY_MS
 			if (now - lastAnalyzeMs < step) return
 			lastAnalyzeMs = now
 			val bitmap = proxy.toBitmap()
@@ -692,7 +698,7 @@ internal class IxFinder(
 			// it is taken BEFORE the graph is asked so that a slow inference
 			// cannot make the picture lag the room. It is throttled on its own
 			// clock, so the two rates are independent.
-			if (preview && now - lastPreviewMs >= PREVIEW_EVERY_MS) {
+			if (preview && now - lastPreviewMs >= previewEveryMs) {
 				lastPreviewMs = now
 				sendPreview(bitmap)
 			}
