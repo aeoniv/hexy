@@ -2,8 +2,8 @@ extends "res://ui/face.gd"
 ## 03 TEACH (gd6, owner-approved redesign): ALL vision on ONE hexagonal grid, a data
 ## visualisation. No menus, no rectangles: geometry only, every mark a reading or a handle.
 ##   look     the centre cell: the newest camera frame, its outline gold while the lens is open
-##   skill    ring 1 around look: Hexy's vision skills (find, body, light, room + held skills
-##            that use sight / body / light), the arc = level; empty skill slots dashed
+##   skill    ring 1 around look: Hexy's camera vision skills (look, find, person, check, room)
+##            the arc = level; Room dashed (pending); empty skill slots faint dashed
 ##   find     one cell per detected thing: its word, and an arc filled to its confidence
 ##   gallery  one cell per photo / clip taken (the shot store; Share no longer shows them):
 ##            a photo drawn in its cell, a clip a dashed outline (its poster when one exists)
