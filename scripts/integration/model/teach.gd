@@ -186,12 +186,19 @@ static func grid(m: Object) -> Array:
 	return cells
 
 
-## Hexy's vision skills, each real in the port: what it does, its level 0..1 (the cell's arc) and
-## the chips that run it. Held skills that use sight or the body join as cells of their own.
+## (owner, build 143) Hexy's CAMERA VISION skills only, each one that really runs in the port
+## (ported from ix64-hexy): no light sensor, no pose, no taught non-camera skills.
+##   look    scene line from one frame       scripts/logic/brain/world_sense.gd look()
+##   find    80-class detector + guidance    scripts/logic/brain/finder.gd, world_sense.gd find(),
+##                                           find_pulse.gd, IxFinder.kt (efficientdet_lite0)
+##   person  the detector's "person" class   world_sense.gd find("person")
+##   check   the camera self-check           world_sense.gd look_test()
+##   room    AR anchors (pending, dashed)    scripts/logic/lens/find_tenant.gd, lens_sense.gd: no ARCore
 const VISION: Array = [
-	{"id": "find", "word": "Find", "says": "Find: I know 80 things by sight and guide you to one by sound and buzz."},
-	{"id": "body", "word": "Body", "says": "Body: the front camera reads your pose; on Live your body is my remote."},
-	{"id": "light", "word": "Light", "says": "Light: the light sensor sees cover, flash and dark; a rule can answer it."},
+	{"id": "look", "word": "Look", "says": "Look: one camera frame, and I say what I see in it."},
+	{"id": "find", "word": "Find", "says": "Find: I know 80 things by sight and guide you to one by voice and buzz."},
+	{"id": "person", "word": "Person", "says": "Person: I find a person in view and guide you to them."},
+	{"id": "check", "word": "Check", "says": "Check: a camera self-test, one frame through the detector."},
 	{"id": "room", "word": "Room", "says": "Room: AR anchors in the room. Pending: no ARCore on this build."},
 ]
 
@@ -205,47 +212,26 @@ static func vision_skills(m: Object) -> Array:
 	var out: Array = []
 	var w: Object = world(m)
 	for d: Dictionary in VISION:
-		var lvl: float = _uses(m, String(d.id))
-		if String(d.id) == "find" and w != null:
-			lvl = maxf(lvl, clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0))
-		if String(d.id) == "room":
+		var id: String = String(d.id)
+		var lvl: float = _uses(m, id)
+		if w != null:
+			match id:
+				"look":
+					lvl = maxf(lvl, clampf(float(w.call("looks_answered")) / 10.0, 0.0, 1.0))
+				"find":
+					lvl = maxf(lvl, clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0))
+				"check":
+					lvl = 1.0 if String(w.call("test_state")) == "pass" else lvl
+		if id == "room":
 			lvl = 0.0
-		out.append({"kind": "skill", "id": String(d.id), "label": String(d.word), "level": lvl, "says": String(d.says),
-			"ready": String(d.id) != "room"})
-	var dots: Dictionary = {}
-	for raw in m._list("teach_dots"):
-		if raw is Dictionary:
-			dots[String((raw as Dictionary).get("name", ""))] = raw
-	for raw in m._list("skills"):
-		if not raw is Dictionary:
-			continue
-		var senses: Array = (raw as Dictionary).get("senses", [])
-		var sense: String = ""
-		for x in senses:
-			if String(x).to_lower() in ["sight", "body", "light"]:
-				sense = String(x).to_lower()
-		if sense == "":
-			continue
-		var nm: String = String((raw as Dictionary).get("name", ""))
-		var dot: Dictionary = dots.get(nm, {})
-		var days: float = float(dot.get("days", -1.0))
-		out.append({"kind": "skill", "id": "held:" + nm, "label": nm, "level": 0.0 if days < 0.0 else clampf(1.0 - days / FADE_DAYS, 0.1, 1.0),
-			"says": "%s: a skill you taught me with %s. Practise it to keep it." % [nm, sense], "ready": true, "sense": sense, "row": raw})
+		out.append({"kind": "skill", "id": id, "label": String(d.word), "level": lvl, "says": String(d.says), "ready": id != "room"})
 	return out
 
 
-const FADE_DAYS: float = 7.0
-
-
-## The chips a skill offers: try runs it now, teach it opens its sense card on 03.
+## The chips a skill offers: each runs it now on the camera.
 static func skill_chips(id: String) -> Array:
-	if id.begins_with("held:"):
-		return [{"label": "practise", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]},
-			{"label": "teach it", "taps": [{"do": "teach_skill_run", "id": id, "how": "teach"}]}]
-	match id:
-		"find", "body", "light":
-			return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]},
-				{"label": "teach it", "taps": [{"do": "teach_skill_run", "id": id, "how": "teach"}]}]
+	if id in ["look", "find", "person", "check"]:
+		return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]}]
 	return []
 
 
@@ -257,38 +243,31 @@ static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
 	u[id] = int(u.get(id, 0)) + 1
 	m.set_meta("teach_uses", u)
 	var w: Object = world(m)
-	if id.begins_with("held:"):
-		var cell: Dictionary = {}
-		for c: Variant in vision_skills(m):
-			if String((c as Dictionary).id) == id:
-				cell = c
-		if how == "try":
-			tap(m, {"do": "skill", "row": cell.get("row", {})}, view(m), now_ms)
-		else:
-			Sense.open(m, "body" if String(cell.get("sense", "")) == "sight" else String(cell.get("sense", "body")), now_ms)
+	if w == null:
+		m.say("%s: the camera is off" % id.capitalize(), now_ms)
 		return
+	var ok: bool = false
 	match id:
-		"find":
-			if how == "try":
-				var target: String = "person"
+		"look":
+			ok = bool(w.call("look"))
+			if ok:
+				m.say("Looking…", now_ms)
+		"find", "person":
+			var target: String = "person"
+			if id == "find":
 				for c: Variant in grid(m):
 					if String((c as Dictionary).kind) == "find":
 						target = String((c as Dictionary).id)
 						break
-				var ok: bool = w != null and bool(w.call("find", target))
-				m.say(("Finding %s: turn the phone slowly." % target) if ok else ("Find: " + (String(w.call("note")) if w != null else "the camera is off")), now_ms)
-			else:
-				m.say("Teach find: tap a thing on the grid and I learn to look for it.", now_ms)
-				if w != null:
-					w.call("look")
-		"body":
-			if how == "try":
-				m.say("Body: stand in front of the camera.", now_ms)
-				m.go(2, now_ms)
-			else:
-				Sense.open(m, "body", now_ms)
-		"light":
-			Sense.open(m, "light", now_ms)
+			ok = bool(w.call("find", target))
+			if ok:
+				m.say("Finding %s: turn the phone slowly." % target, now_ms)
+		"check":
+			ok = bool(w.call("look_test"))
+			if ok:
+				m.say("Camera check running…", now_ms)
+	if not ok:
+		m.say("%s: %s" % [id.capitalize(), String(w.call("note"))], now_ms)
 
 
 ## One click on a cell: Hexy says what it is in the chat (Connect's one-click explain).
