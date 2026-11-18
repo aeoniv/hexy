@@ -113,6 +113,8 @@ var _pipes_ms: int = -1
 var _cam_frames: int = 0
 var _cam_frames_at: int = 0
 var _active_was: String = "-"
+var _cam_drawn: int = 0
+var _cam_drawn_at: int = 0
 var _eye_ms: int = -1
 var _eye_frames: int = 0
 
@@ -283,9 +285,12 @@ func _pipes(up: bool, now: int) -> void:
 		_pipes_ms = now
 		if up or _was_up_proof:
 			var fps: float = float(_cam_frames - _cam_frames_at) / dt
+			var drawn_fps: float = float(_cam_drawn - _cam_drawn_at) / dt
+			_cam_drawn_at = _cam_drawn
 			ProofScript.raw("teach_pipes active=%s camera=%s detector=%s eye=%s ar=%s body=%s cam_fps=%.1f" % [active if active != "" else "none",
 				"on" if bool(world.call("lens_open")) else "off", "on" if world.find_armed() else "off", "on" if bool(want.eye) else "off",
 				"on" if ar_on else "off", "paused" if _body_paused else ("on" if _body_on() else "off"), fps])
+			ProofScript.raw("teach_cam_fps in=%.1f drawn=%.1f" % [fps, drawn_fps])
 		_was_up_proof = up
 		_cam_frames_at = _cam_frames
 
@@ -444,6 +449,15 @@ func _on_find_unknown(word: String, line: String) -> void:
 
 func _on_previewed(jpeg: PackedByteArray) -> void:
 	_cam_frames += 1
+	# (build 150) straight to Teach's face: one texture updated in place, only the face redrawn
+	if _was_shown:
+		var sc: Object = screen_of.call() if screen_of.is_valid() else null
+		var cube: Variant = sc.get("cube") if sc != null else null
+		var fc: Variant = cube.get("face") if cube is Object else null
+		if fc is Object and (fc as Object).has_method("camera_frame") and bool(fc.call("camera_frame", jpeg)):
+			_cam_drawn += 1
+			if (cube as Object).has_method("_redraw_face"):
+				cube.call("_redraw_face")
 	# (gd6 teach grid) the camera picture is the newest frame; only the active eye skill
 	# spends it on the fly eye and the brain (build 148)
 	var m: Object = model_of.call() if model_of.is_valid() else null

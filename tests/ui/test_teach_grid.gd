@@ -194,7 +194,32 @@ func _run() -> void:
 	check(organ == "compound_eye", "the camera frame routes into the fly brain's compound eye (%s)" % organ)
 	_test_pipes()
 	_test_face_taps()
+	_test_camera_frames()
 	quit(1 if failed else 0)
+
+
+## (build 150) the camera straight to the face: one texture, updated in place; Room accepts any ixar/N
+func _test_camera_frames() -> void:
+	var f = Face.new()
+	f.size = Vector2(232, 232)
+	f.show_view({"grid": [{"kind": "look", "id": "look", "cam": true}], "open_take": ""}, 1.0)
+	var img := Image.create(64, 48, false, Image.FORMAT_RGB8)
+	img.fill(Color(0.3, 0.5, 0.7))
+	var jpg: PackedByteArray = img.save_jpg_to_buffer(0.8)
+	check(f.camera_frame(jpg), "a frame is taken")
+	var t1: Variant = f._cam_tex
+	check(f.items.any(func(it: Dictionary) -> bool: return it.get("texture") == t1), "the picture draws from the face's one texture")
+	f._cam_ms = -1000
+	f.camera_frame(jpg)
+	check(f._cam_tex == t1, "the next frame updates the same texture (no new one per frame)")
+	f._cam_ms = Time.get_ticks_msec()
+	check(not f.camera_frame(jpg), "a frame right behind the last is skipped")
+	f.free()
+	var mk = MockAr.new()
+	mk.ver = "ixar/2"
+	var room = ArRoom.new(mk)
+	check(room.is_supported(), "Room: a newer ixar/N is not a mismatch (%s)" % room.reason())
+	mk.free()
 
 
 ## (build 149) the tap path used on the phone: the face's hit_at -> model.face_tap.

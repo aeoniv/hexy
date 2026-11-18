@@ -20,20 +20,27 @@ var _plugin: Object = null
 var _reason := ""
 var _anchors: Array = []
 var _running := false
+var _native := false
 
 
 ## [plugin] injects a mock (tests); null looks up the Android singleton.
 func _init(plugin: Object = null) -> void:
 	if plugin == null and Engine.has_singleton(SINGLETON):
 		plugin = Engine.get_singleton(SINGLETON)
+		_native = true
 	if plugin == null:
 		_reason = "no ar plugin on this platform"
 		return
-	if not plugin.has_method("version") or str(plugin.call("version")) != NEEDS:
-		_reason = "ar plugin version mismatch (needs %s)" % NEEDS
+	# (build 150, Fold: "ar plugin version mismatch" with IxAr up and ARCore installed) a JNI
+	# singleton answers has_method false: the native plugin is called directly (as
+	# ixcap_adapter does), and any "ixar/<n>" is this plugin.
+	var ver: String = str(plugin.call("version")) if _native or plugin.has_method("version") else ""
+	if not ver.begins_with("ixar/") or int(ver.trim_prefix("ixar/")) < 1:
+		_reason = "ar plugin version mismatch (needs %s, has %s)" % [NEEDS, ver if ver != "" else "none"]
 		return
+	print("hexy proof: ar_plugin version=%s" % ver)
 	_plugin = plugin
-	if plugin.has_signal("anchors_changed"):
+	if _native or plugin.has_signal("anchors_changed"):
 		plugin.connect("anchors_changed", _on_anchors_changed)
 
 
@@ -72,7 +79,7 @@ func place_anchor() -> String:
 
 ## (teach room) ask Google Play to install ARCore: "" when installed, else what happened.
 func request_install() -> String:
-	if _plugin == null or not _plugin.has_method("request_install"):
+	if _plugin == null or (not _native and not _plugin.has_method("request_install")):
 		return _reason if _reason != "" else "no ar plugin on this platform"
 	return str(_plugin.call("request_install"))
 

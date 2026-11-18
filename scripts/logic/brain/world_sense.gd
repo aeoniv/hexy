@@ -1094,7 +1094,8 @@ var _detect_every_ms: int = 0
 
 func set_detect_every(ms: int) -> void:
 	_detect_every_ms = ms
-	if _detector != null and _detector.has_method("detect_every"):
+	# a JNI singleton answers has_method false: call it (an older plugin logs the miss)
+	if _detector != null and (_detector.get_class() == "JNISingleton" or _detector.has_method("detect_every")):
 		_detector.call("detect_every", ms)
 
 

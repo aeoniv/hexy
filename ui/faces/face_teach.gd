@@ -131,24 +131,40 @@ func _uv(pts: PackedVector2Array, at: Vector2, s: float) -> PackedVector2Array:
 ## (build 147) THE CAMERA IS THE FACE: the newest frame fills the whole disc behind the grid
 ## (owner: "double the camera, it's too small"); the centre cell is Look's handle on it.
 func _camera(cell: Dictionary) -> void:
-	var jpeg: PackedByteArray = cell.get("jpeg", PackedByteArray())
-	if not jpeg.is_empty():
-		var key: int = hash(jpeg)
-		if key != _look_key:
-			_look_key = key
-			var img := Image.new()
-			_look_tex = ImageTexture.create_from_image(img) if img.load_jpg_from_buffer(jpeg) == OK else null
 	var r: Rect2 = pic_rect()
-	if not bool(cell.get("cam", false)):
-		_look_tex = null
-		_look_key = 0
-	if _look_tex != null:
+	var on: bool = bool(cell.get("cam", false))
+	if on and _cam_tex != null:
 		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
-		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _look_tex, Color(1, 1, 1, 0.85))
-	var told: String = "%s %d" % [str(r), 1 if _look_tex != null else 0]
+		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _cam_tex, Color(1, 1, 1, 0.85))
+	var told: String = "%s %d" % [str(r), 1 if on and _cam_tex != null else 0]
 	if told != _camera_told:
 		_camera_told = told
-		print("hexy drawn: teach_camera rect=%s picture=%s" % [str(r), str(_look_tex != null)])
+		print("hexy drawn: teach_camera rect=%s picture=%s" % [str(r), str(on and _cam_tex != null)])
+
+
+## (build 150, owner: "camera is very slow") ONE CAMERA FRAME, straight to the face: decoded
+## into the one ImageTexture (update() in place, no new texture per frame); the caller redraws
+## only the face. A frame arriving while the last one was decoded < MIN_FRAME_MS ago is skipped.
+const MIN_FRAME_MS: int = 25
+var _cam_tex: ImageTexture = null
+var _cam_img := Image.new()
+var _cam_ms: int = -1000
+
+
+func camera_frame(jpeg: PackedByteArray) -> bool:
+	var now: int = Time.get_ticks_msec()
+	if now - _cam_ms < MIN_FRAME_MS:
+		return false
+	if _cam_img.load_jpg_from_buffer(jpeg) != OK:
+		return false
+	_cam_ms = now
+	if _cam_tex == null or _cam_tex.get_size() != Vector2(_cam_img.get_size()):
+		_cam_tex = ImageTexture.create_from_image(_cam_img)
+		show_view(view, u)  # the picture's item now has a texture to draw
+	else:
+		_cam_tex.update(_cam_img)
+		queue_redraw()
+	return true
 
 
 ## The picture's square in face px (the disc's bounding square).
