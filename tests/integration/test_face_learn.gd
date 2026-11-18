@@ -65,11 +65,10 @@ func _test_absent() -> void:
 	_at(m, n)
 	s.call("refresh", 2000)
 	var f: Control = s.get("cube").get("face")
-	var cells: Array = f.get("items").filter(func(it): return it.type == "poly")
-	check(cells.size() == 15 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
-		"absent 04 (gd5): the senses' honeycomb, 1 + 6 + 8 cells (no door); absent sentence stays in model (%d)" % cells.size())
+	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") 04 = six slots + Hexy
 	var acts: Array = f.get("hits").map(func(h): return h.action.do)
-	check(acts.count("sense") == 15, "absent 04 (gd5): each of the fourteen sense cells and the centre opens a sense card %d" % acts.count("sense"))
+	check(acts.count("learn_slot") == 6 and acts.count("learn_stop") == 1 and m.face_view(4).line == ScreenModel.NO_RECORD_SENSE,
+		"absent 04 (gd6): six skill slots and the centre; absent sentence stays in model (%s)" % str(acts))
 	var card: Dictionary = m.card_view()
 	check(not card["visible"] and (s.get("model").call("stream_view") as Array).is_empty(),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
@@ -330,9 +329,10 @@ func _test_guide_screen() -> void:
 	var s: Control = _screen(m, SIZE)
 	s.call("refresh", 1000)
 	var handles: Array = HitTable.collect(s, "learn").map(func(e): return "%s %s" % [e.face, e.handle])
-	var cells: Array = handles.filter(func(h): return h.begins_with("learn sense_"))
-	check(handles.has("learn sense_motion") and handles.has("learn sense_mic") and not handles.has("learn rec") and not handles.has("learn chip_body"),
-		"screen idle: the sense cells are handles, no record %s" % str(cells))
+	# (gd6, owner: six skill slots only) the six slots are the handles; the card road stays (sense tap)
+	var cells: Array = handles.filter(func(h): return h.begins_with("learn learn_slot"))
+	check(cells.size() == 6 and not handles.has("learn rec") and not handles.has("learn chip_body"),
+		"screen idle: the six skill slots are handles, no record %s" % str(cells))
 	m.face_tap({"do": "sense", "sense": "motion"}, 1100)
 	_feed(m, fb, 1200)
 	s.call("refresh", 1200)

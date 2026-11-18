@@ -548,8 +548,11 @@ func _test_face_drops() -> void:
 		s.call("refresh", 200)
 		# (gd5) no record button and nothing caught by itself: the motion cell opens its card,
 		# Do it now (a card handle) starts the draft and arms one try
-		check(_face_hit(s, "sense", {"sense": "motion"}) and not fb.calls.any(func(c): return c[0] == "learn_record_start"),
-			"04 the motion cell reached through its face hit; nothing starts by itself")
+		# (gd6, owner: six skill slots only) the slot is the face hit; the card road stays a model tap
+		check(_face_hit(s, "learn_slot", {"id": "motion"}) and not fb.calls.any(func(c): return c[0] == "learn_record_start"),
+			"04 the motion slot reached through its face hit; nothing starts by itself")
+		m.set_meta("learn_slot_open", "")
+		m.face_tap({"do": "sense", "sense": "motion"}, 220)
 		s.call("refresh", 250)
 		check(_card_hit(s, "rule_try") and fb.calls.filter(func(c): return c[0] in ["learn_record_start", "learn_try"]).size() == 2,
 			"04 Do it now reached through the card: the draft starts (explicit), one try armed")

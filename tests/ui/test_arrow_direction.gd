@@ -8,7 +8,7 @@ extends SceneTree
 ## moves away from it; on a plain model and with a grant, at the A22's and the Fold's disc.
 const Model = preload("res://scripts/integration/screen_model.gd")
 const TeachFace = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb, kept for Learn
-const LearnFace = preload("res://ui/faces/face_learn.gd")
+const LearnFace = preload("res://ui/faces/face_learn_comb.gd")  # (gd6) the retired Learn comb, kept
 const Style = preload("res://ui/style.gd")
 const Screen = preload("res://ui/screen.gd")
 var failed: bool = false

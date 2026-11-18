@@ -245,6 +245,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_face_live.gd",
 	"res://tests/integration/test_face_teach.gd",
 	"res://tests/integration/test_face_learn.gd",
+	"res://tests/integration/test_learn_slots.gd",  # (gd6) Learn: six skill slots, one pipe, stop
 	"res://tests/integration/test_face_connect.gd",
 	"res://tests/integration/test_face_share.gd",
 	"res://tests/integration/test_face_reflect.gd",

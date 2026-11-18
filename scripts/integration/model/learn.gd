@@ -3,6 +3,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 const Comb = preload("res://scripts/integration/model/comb.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
+const LearnSlots = preload("res://scripts/integration/model/learn_slots.gd")
 ## 04 Learn: source choices, start/stop, capture, and the existing name card.
 ## Moved whole out of the screen model (wire-s): no state of its own, every
 ## function takes the host model `m`. The Save worker (learn_record_save, saving_now,
@@ -18,7 +19,9 @@ const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Sp
 	# (gd5) the card's rule builder: Do it now, the WHEN name, the THEN action, a rule's switch, forget, practise
 	"rule_try", "rule_name", "rule_then", "rule_toggle", "rule_forget", "rule_practise", "rule_page",
 	# (gd6, build 736: the WHO chips logged "guide learn social" and did nothing: not routed) the social card
-	"social_who", "social_hand", "social_where", "social_when", "social_save"]
+	"social_who", "social_hand", "social_where", "social_when", "social_save",
+	# (gd6, owner-approved redesign) the six skill slots (learn_slots.gd)
+	"learn_slot", "learn_run", "learn_stop"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -86,7 +89,8 @@ static func view(m: Object) -> Dictionary:
 		"needs_label": null, "hint": _record_hint(m, st, senses),
 		"allow": m._dict("grants").get("sound") != true,
 		"pulse": int(m._now_ms / 1000) % 6, "auto": bool(t.get("auto", false)),
-		"card_input": String(m.get_meta("sense_last", "motion"))}
+		"card_input": String(m.get_meta("sense_last", "motion")),
+		"slots": LearnSlots.slots(m), "active": LearnSlots.active(m)}
 
 
 ## (gd2) What sharing a saved skill says (the mesh already advertises it at its save).
@@ -161,6 +165,9 @@ static func _record_hint(m: Object, st: String, senses: Array) -> String:
 ## phase  idle · allow · cannot · refused · catching · captured · saving · saved ·
 ##        failed · recording · paused (the old way)
 static func guide(m: Object) -> Dictionary:
+	var g: Dictionary = LearnSlots.guide(m)
+	if not g.is_empty():
+		return g
 	var v: Dictionary = view(m)
 	var t: Dictionary = m._dict("learn")
 	var st: String = String(v.get("state", ""))
@@ -269,6 +276,15 @@ static func card(m: Object) -> Dictionary:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"learn_slot":
+			LearnSlots.tap_slot(m, String(a.get("id", "")))
+		"learn_stop":
+			LearnSlots.stop(m, now_ms)
+		"learn_run":
+			var r: Dictionary = LearnSlots.run(m, String(a.get("id", "")), String(a.get("how", "")), now_ms)
+			if r.has("practise"):
+				return tap(m, {"do": "rule_practise", "name": String(r.practise)}, v, now_ms)
+			return r
 		"need":
 			pass
 		"rec":
