@@ -90,6 +90,9 @@ var _find_since_ms: int = -1
 
 ## Callables the view hands in: the model, the screen, the creature stage (each may be null).
 var model_of: Callable = Callable()
+## (build 149) the ring (body sense switch), handed in by the view; may be invalid.
+var ring_of: Callable = Callable()
+var _body_paused: bool = false
 var screen_of: Callable = Callable()
 var stage_of: Callable = Callable()
 ## The screen's line (main.gd _speak / mind.speak_more): model.say on the port.
@@ -229,9 +232,14 @@ func _process(_delta: float) -> void:
 ## no detection). Find / Person: the detector (<= 3 fps). Motion / Loom: the camera + the fly
 ## eye + the brain feed. Room: ARCore (its pin chip starts it). Leaving Teach stops all of it.
 func _pipes(up: bool, now: int) -> void:
-	if world == null:
-		return
 	var m: Object = model_of.call() if model_of.is_valid() else null
+	_pause_others(up)
+	if world == null:
+		if up and (_pipes_ms < 0 or now - _pipes_ms >= 1000):
+			_pipes_ms = now
+			ProofScript.raw("teach_pipes active=%s camera=off detector=off eye=off ar=off body=%s cam_fps=0.0 world=none" % [
+				String(m.get_meta("teach_active", "none")) if m != null else "none", "paused" if _body_paused else "off"])
+		return
 	var active: String = String(m.get_meta("teach_active", "")) if m != null and up else ""
 	var want: Dictionary = TeachModel.pipes_for(active)
 	if active != _active_was:
@@ -258,8 +266,12 @@ func _pipes(up: bool, now: int) -> void:
 	else:
 		if armed:
 			world.disarm("one pipe")
-		if not bool(world.call("camera_only_on")) and not world.looking():
+		# (build 149) the camera alone only while the centre's switch is on
+		var cam_want: bool = m != null and bool(m.get_meta("teach_cam", false))
+		if cam_want and not bool(world.call("camera_only_on")) and not world.looking():
 			world.call("camera_only", true)
+		elif not cam_want and bool(world.call("camera_only_on")):
+			world.call("camera_only", false)
 	var ar_on: bool = false
 	if m != null and m.has_meta("ar_room"):
 		var r: Object = m.get_meta("ar_room")
@@ -271,13 +283,38 @@ func _pipes(up: bool, now: int) -> void:
 		_pipes_ms = now
 		if up or _was_up_proof:
 			var fps: float = float(_cam_frames - _cam_frames_at) / dt
-			ProofScript.raw("teach_pipes active=%s detector=%s eye=%s ar=%s cam_fps=%.1f" % [active if active != "" else "none",
-				"on" if world.find_armed() else "off", "on" if bool(want.eye) else "off", "on" if ar_on else "off", fps])
+			ProofScript.raw("teach_pipes active=%s camera=%s detector=%s eye=%s ar=%s body=%s cam_fps=%.1f" % [active if active != "" else "none",
+				"on" if bool(world.call("lens_open")) else "off", "on" if world.find_armed() else "off", "on" if bool(want.eye) else "off",
+				"on" if ar_on else "off", "paused" if _body_paused else ("on" if _body_on() else "off"), fps])
 		_was_up_proof = up
 		_cam_frames_at = _cam_frames
 
 
 var _was_up_proof: bool = false
+
+
+## (build 149) the body sense (front camera pose, Live's) is paused while Teach shows and given
+## back when Teach is left, if it was on.
+func _body_on() -> bool:
+	var r: Object = ring_of.call() if ring_of.is_valid() else null
+	if r == null or r.get("actions") == null:
+		return false
+	var b: Variant = r.actions.get("body")
+	return b != null and is_instance_valid(b) and bool(b.get("on"))
+
+
+func _pause_others(up: bool) -> void:
+	var r: Object = ring_of.call() if ring_of.is_valid() else null
+	if r == null or not r.has_method("act"):
+		return
+	if up and _body_on():
+		r.call("act", "body_sense", {"on": false})
+		_body_paused = true
+		ProofScript.raw("teach_pause body=off")
+	elif not up and _body_paused:
+		_body_paused = false
+		r.call("act", "body_sense", {"on": true})
+		ProofScript.raw("teach_pause body=restored")
 
 
 # ── main.gd, verbatim (paths and members only) ───────────────────────────────

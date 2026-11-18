@@ -98,6 +98,15 @@ func build(v: Dictionary) -> void:
 				_find(cell, at, s)
 			"gallery":
 				_take(cell, at, s)
+			"control":
+				# the active tool's one-tap action: gold, with its own mark and word
+				poly(_hex(at, s * 0.9), Color(Kit.GOLD, 0.55), Kit.GOLD, px(2.0))
+				if String(cell.get("id", "")) == "room_pin":
+					line(at + Vector2(-s * 0.3, 0), at + Vector2(s * 0.3, 0), Kit.INK, px(3.0))
+					line(at + Vector2(0, -s * 0.3), at + Vector2(0, s * 0.3), Kit.INK, px(3.0))
+				else:
+					_arrow(at + Vector2(-s * 0.3, s * 0.2), at + Vector2(s * 0.3, -s * 0.2), Kit.INK, px(3.0), s * 0.18)
+				label(at + Vector2(0.0, s * 0.72), String(cell.get("label", "")), maxi(8, int(Style.type_px(Style.SMALL, u) * 0.75)), Kit.INK, true)
 			"anchor":
 				poly(_hex(at, s * 0.92), Style.NONE, Color(Style.LINE, 0.7), px(1.0), px(2.0), px(3.0))
 		if at.distance_to(size / 2.0) <= rd:
@@ -130,6 +139,9 @@ func _camera(cell: Dictionary) -> void:
 			var img := Image.new()
 			_look_tex = ImageTexture.create_from_image(img) if img.load_jpg_from_buffer(jpeg) == OK else null
 	var r: Rect2 = pic_rect()
+	if not bool(cell.get("cam", false)):
+		_look_tex = null
+		_look_key = 0
 	if _look_tex != null:
 		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
 		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _look_tex, Color(1, 1, 1, 0.85))
@@ -240,9 +252,18 @@ func _look(cell: Dictionary, at: Vector2, s: float) -> void:
 		poly(_hex(at, s * 1.0), Style.NONE, PASS_C if health == "pass" else FAIL_C, px(2.5))
 	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
 	poly(pts, Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
-	# Look's glyph: an eye (lens circle and pupil)
-	circle(at, s * 0.32, Kit.INK, false, px(1.5))
-	circle(at, s * 0.12, Kit.INK, true)
+	# (build 149) while a tool runs the centre is its STOP: a red square, one tap ends it
+	if String(cell.get("running", "")) != "":
+		poly(pts, Color(FAIL_C, 0.35), FAIL_C, px(2.5))
+		var q: float = s * 0.26
+		poly(PackedVector2Array([at + Vector2(-q, -q), at + Vector2(q, -q), at + Vector2(q, q), at + Vector2(-q, q)]), FAIL_C, FAIL_C, px(1.0))
+	# the camera's switch: an eye, open (pupil filled, gold) when on, shut (a line) when off
+	elif bool(cell.get("cam", false)):
+		circle(at, s * 0.34, Kit.GOLD, false, px(2.5))
+		circle(at, s * 0.14, Kit.GOLD, true)
+	else:
+		circle(at, s * 0.34, Color(Style.LINE, 0.8), false, px(1.5))
+		line(at + Vector2(-s * 0.34, 0), at + Vector2(s * 0.34, 0), Color(Style.LINE, 0.8), px(1.5))
 
 
 const PASS_C: Color = Color("#22c55e")
@@ -281,6 +302,12 @@ func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
 		"loom":
 			for k in range(3):
 				circle(at, g * (0.3 + 0.35 * float(k)), ink, false, wd)
+		"gallery":
+			# a picture: a frame-hexagon with a mountain and a sun
+			poly(_hex(at, g * 1.05), Style.NONE, ink, wd)
+			polyline(PackedVector2Array([at + Vector2(-g * 0.8, g * 0.5), at + Vector2(-g * 0.2, -g * 0.2),
+				at + Vector2(g * 0.2, g * 0.2), at + Vector2(g * 0.5, -g * 0.05), at + Vector2(g * 0.85, g * 0.45)]), ink, wd)
+			circle(at + Vector2(g * 0.35, -g * 0.5), g * 0.15, ink, true)
 		"room":
 			circle(at + Vector2(0, -g * 0.35), g * 0.4, ink, false, wd)
 			line(at + Vector2(0, g * 0.05), at + Vector2(0, g), ink, wd)
