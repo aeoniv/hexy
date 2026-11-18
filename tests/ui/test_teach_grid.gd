@@ -5,6 +5,8 @@ extends SceneTree
 const TeachGrid = preload("res://ui/teach_grid.gd")
 const Face = preload("res://ui/faces/face_teach.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
+const MockAr = preload("res://tests/logic/lens/mock_ar.gd")
+const ArRoom = preload("res://scripts/logic/lens/ar_room.gd")
 var failed: bool = false
 
 
@@ -65,6 +67,21 @@ func _run() -> void:
 	check(f.zoom == 2.25, "two pinches out: zoom 2.25")
 	check(f.pan({"origin": Vector2(116, 116), "step": Vector2(5000, 0), "phase": "move"}), "zoomed: the drag pans the grid")
 	check(f.offset.length() <= TeachGrid.pan_limit(5, 116.0 * Face.CELL_FRAC, 2.25, 116.0) + 0.01, "the pan held at its reach (%.1f)" % f.offset.length())
+	# (build 144) each skill shows its result in its cell
+	var sk: Array = [{"kind": "look", "id": "look"},
+		{"kind": "skill", "id": "find", "label": "Find", "target": "cup", "bearing": 20.0, "level": 0.2},
+		{"kind": "skill", "id": "person", "label": "Person", "lit": true, "bearing": -10.0, "near": 0.5},
+		{"kind": "skill", "id": "check", "label": "Check", "result": "pass", "fps": 12.0, "level": 1.0},
+		{"kind": "skill", "id": "check", "label": "Check", "result": "fail", "fps": 3.0}]
+	var f2 = Face.new()
+	f2.size = Vector2(232, 232)
+	f2.show_view({"grid": sk, "open_take": ""}, 1.0)
+	var texts: Array = f2.items.filter(func(it: Dictionary) -> bool: return it.has("text")).map(func(it: Dictionary) -> String: return String(it.text))
+	check(texts.has("cup") and texts.has("12 fps") and texts.has("3 fps"), "find shows its word, check its fps %s" % str(texts))
+	var greens: int = f2.items.filter(func(it: Dictionary) -> bool: return it.get("color") == Face.PASS_C).size()
+	var reds: int = f2.items.filter(func(it: Dictionary) -> bool: return it.get("color") == Face.FAIL_C).size()
+	check(greens == 1 and reds == 2, "check: a green ring on pass, a red cross on fail (%d, %d)" % [greens, reds])
+	f2.free()
 	f.show_view({"grid": cells, "open_take": "user://none/a.jpg"}, 1.0)
 	check(f.hits.size() == 1 and String(f.hits[0].action.do) == "teach_close", "an open take: one click closes it")
 	f.free()
@@ -76,7 +93,7 @@ func _run() -> void:
 	var g: Array = v.grid
 	check(String(g[0].kind) == "look" and g.filter(func(c: Dictionary) -> bool: return String(c.kind) == "gallery").size() == 1, "the grid: look at the centre, the take a gallery cell")
 	m.face_tap({"do": "teach_cell", "kind": "look", "id": "look"}, 10)
-	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=8 look=1 skills=5 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
+	check(String(m.get_meta("teach_grid_said", "")).begins_with("cells=8 look=1 skills=4 find=0 gallery=1"), "teach_grid proof %s" % String(m.get_meta("teach_grid_said", "")))
 	m.face_tap({"do": "teach_cell", "kind": "gallery", "id": "a.jpg"}, 20)
 	check(String(m.face_view(3).open_take) == "user://none/a.jpg", "a gallery click opens the take")
 	m.face_tap({"do": "teach_close"}, 30)
@@ -84,7 +101,7 @@ func _run() -> void:
 	check(not m.face_view(6).has("gallery"), "Share shows no gallery")
 	# (build 142) vision skills: ring 1 around look, each with a level; a click offers try / teach it
 	var ring1: Array = (m.face_view(3).grid as Array).slice(1, 7)
-	check(ring1.all(func(c: Dictionary) -> bool: return String(c.kind) in ["skill", "slot"]) and ring1.filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill").size() == 5 and ring1.map(func(c: Dictionary) -> String: return String(c.id)).slice(0, 5) == ["look", "find", "person", "check", "room"],
+	check(ring1.all(func(c: Dictionary) -> bool: return String(c.kind) in ["skill", "slot"]) and ring1.filter(func(c: Dictionary) -> bool: return String(c.kind) == "skill").size() == 4 and ring1.map(func(c: Dictionary) -> String: return String(c.id)).slice(0, 4) == ["find", "person", "check", "room"],
 		"ring 1 holds the vision skills %s" % str(ring1.map(func(c: Dictionary) -> String: return String(c.id))))
 	check(ring1.all(func(c: Dictionary) -> bool: return c.has("level")), "every skill cell has a level (its arc)")
 	var gl: Array = (m.face_view(3).grid as Array)
@@ -98,6 +115,34 @@ func _run() -> void:
 	m.guide_pressed("try", 60)
 	check(String(m.get_meta("teach_skill_open", "")) == "" and int((m.get_meta("teach_uses", {}) as Dictionary).get("person", 0)) == 1, "try ran the person skill")
 	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "person")[0].level > 0.0, "the person skill's arc grew")
+	# ROOM (ARCore, IxAr through ar_room.gd): unsupported here -> dashed, the reason said
+	var rm: Dictionary = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
+	check(not bool(rm.ready) and String(rm.reason) != "", "room unsupported off a phone: dashed, reason %s" % String(rm.reason))
+	# supported (mock plugin): try pins the centre, the cell counts pins with the nearest's distance,
+	# each pin is an outer-ring anchor cell; find says the nearest
+	var mk = MockAr.new()
+	var room = ArRoom.new(mk)
+	m.set_meta("ar_room", room)
+	m.set_meta("anchor_feed", room)
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 70)
+	var rg: Dictionary = m.guide_view()
+	check(String(rg.text).contains("pin spots in this room") and (rg.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["try", "find"],
+		"room: what it is for, with try / find %s" % str(rg))
+	m.guide_pressed("try", 80)
+	check(mk.calls.has("start:room") and mk.list.size() == 1, "try starts AR and pins one anchor %s" % str(mk.calls))
+	rm = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
+	check(bool(rm.ready) and int(rm.anchors) == 1 and absf(float(rm.distance) - 1.1) < 0.01 and rm.has("bearing"), "room cell: 1 pin, nearest 1.1 m with a bearing %s" % str(rm))
+	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "anchor").size() == 1, "the pin is an anchor cell on the outer ring")
+	check(String(m.get_meta("teach_room_said", "")).begins_with("state=running anchors=1"), "teach_room proof %s" % String(m.get_meta("teach_room_said", "")))
+	m.face_tap({"do": "teach_skill_run", "id": "room", "how": "find"}, 90)
+	var mk2 = MockAr.new()
+	mk2.why = "arcore not installed"
+	var room2 = ArRoom.new(mk2)
+	m.set_meta("ar_room", room2)
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 100)
+	check((m.guide_view().chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["install"], "ARCore not installed: the install chip")
+	mk.free()
+	mk2.free()
 	quit(1 if failed else 0)
 
 
