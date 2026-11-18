@@ -101,6 +101,8 @@ static func view(m: Object) -> Dictionary:
 	# (gd6, owner-approved redesign) ALL vision on ONE hexagonal grid: look, find, gallery, anchors.
 	out["grid"] = grid(m)
 	out["open_take"] = String(m.get_meta("teach_open", ""))
+	# (build 147) the one active skill: its overlay is drawn on the camera picture
+	out["active"] = String(m.get_meta("teach_active", ""))
 	tick(m, m._now_ms)
 	return out
 
@@ -125,6 +127,19 @@ static func world(m: Object) -> Object:
 		return null
 	var w: Variant = sh.get("world")
 	return w if w is Object and is_instance_valid(w) else null
+
+
+## (build 147) The creature's fly brain (ring.brain.character.fly_brain), or null: Teach feeds
+## its eye with the camera's 16 x 12 frame.
+static func fly_brain(m: Object) -> Object:
+	var r: Variant = m.get("ring")
+	if r == null or not is_instance_valid(r) or r.get("brain") == null:
+		return null
+	var ch: Variant = r.brain.get("character")
+	if ch == null:
+		return null
+	var fb: Variant = ch.get("fly_brain")
+	return fb if fb is Object else null
 
 
 ## The AR anchors' seam: any object set as the model's meta "anchor_feed" with anchors() ->
@@ -239,12 +254,14 @@ static func vision_skills(m: Object) -> Array:
 					c.working = bearing == null
 					c.target = target
 					c.bearing = bearing
+					c.box = box
 			"person":
 				if armed and target == "person":
 					c.working = bearing == null
 					c.lit = bearing != null
 					c.bearing = bearing
 					c.near = size
+					c.box = box
 			"motion", "loom":
 				var eye: Dictionary = m.get_meta("teach_eye", {})
 				c.frames = int(eye.get("frames", 0))
@@ -293,6 +310,12 @@ static func _room_cell(m: Object, c: Dictionary) -> void:
 	c.reason = String(r.call("reason"))
 	c.running = bool(r.call("running"))
 	c.level = clampf(float(list.size()) / 6.0, 0.0, 1.0)
+	var pins: Array = []
+	for a: Variant in list:
+		if a is Dictionary:
+			pins.append({"distance": float((a as Dictionary).get("distance", -1.0)),
+				"bearing": rad_to_deg(atan2(float((a as Dictionary).get("x", 0.0)), -float((a as Dictionary).get("z", 0.0))))})
+	c.pins = pins
 	var near: Dictionary = nearest_anchor(list)
 	if not near.is_empty():
 		c.distance = near.distance
@@ -415,6 +438,9 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 			m.say("%s %s." % ["Clip" if bool(cell.get("clip", false)) else "Photo", id], now_ms)
 		"skill":
 			m.set_meta("teach_skill_open", id)
+			var was: String = String(m.get_meta("teach_active", ""))
+			m.set_meta("teach_active", "" if was == id else id)
+			print("hexy proof: teach_active skill=%s" % (String(m.get_meta("teach_active", "")) if String(m.get_meta("teach_active", "")) != "" else "none"))
 			if id == "room" and not bool(cell.get("ready", false)):
 				m.say("Room: %s." % String(cell.get("reason", "AR is not available")), now_ms)
 			elif skill_chips(m, id).is_empty():
