@@ -8,7 +8,7 @@ extends SceneTree
 ## none otherwise. 03 Teach keeps its 19 cells and 24 arrows.
 const Model = preload("res://scripts/integration/screen_model.gd")
 const HexGrid = preload("res://ui/hex_grid.gd")
-const Face = preload("res://ui/faces/face_learn.gd")
+const Face = preload("res://ui/faces/face_learn_comb.gd")  # (gd6) the retired Learn comb, kept
 const TeachFace = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb, kept for Learn
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")

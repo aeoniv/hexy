@@ -4,7 +4,7 @@ extends SceneTree
 const Model = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const TeachFace = preload("res://ui/faces/face_teach_comb.gd")  # (gd6) the retired comb
-const LearnFace = preload("res://ui/faces/face_learn.gd")
+const LearnFace = preload("res://ui/faces/face_learn_comb.gd")  # (gd6) the retired Learn comb, kept
 var failed: bool = false
 
 

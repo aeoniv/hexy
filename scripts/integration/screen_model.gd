@@ -100,6 +100,7 @@ const MODELS: Array = [null, Hexy, Live, Teach, Learn, Connect, Share, Reflect, 
 const Frame = preload("res://scripts/integration/model/frame.gd")
 ## (gd2) The sense card's readings, 03 and 04 (not a face: learn.gd answers its taps).
 const Sense = preload("res://scripts/integration/model/sense.gd")
+const LearnSlots = preload("res://scripts/integration/model/learn_slots.gd")
 const Trigger = preload("res://scripts/integration/model/trigger.gd")
 
 signal close_requested
@@ -738,6 +739,7 @@ func update(p_tick: Dictionary, now_ms: int) -> void:
 		learn_why = ""
 	Sense.note_tick(self)  # (gd2) the cells' live traces
 	Sense.step(self, now_ms)  # (gd2) the sense card: closed off its face, catching on NEW SKILL
+	LearnSlots.step(self, now_ms)  # (gd6) one Learn slot at a time; off Learn, none
 	Trigger.step(self, now_ms)  # (gd3) a bound skill Hexy saw: ask, or fire its trigger
 	# A sensed act committed on this tick: the chat line says so (its reason).
 	for c in _list("sensed"):
@@ -1562,6 +1564,8 @@ const CONNECT_CHIPS: PackedStringArray = ["together_chat", "act_leave", "act_sto
 
 ## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.
 func sense_card_view() -> Dictionary:
+	if bool(Sense.card(self).get("hidden", false)):
+		return {}  # (gd6 Learn slots) a slot's pipe runs on the card, never its rectangle
 	return Sense.view(self)
 
 

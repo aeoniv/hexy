@@ -284,7 +284,9 @@ func _run() -> void:
 		s.size = phone
 		s.refresh(Clock.now_ms())
 		var learn_handles: Array = _handles()
-		check(learn_handles.has("learn_record_pause") and learn_handles.has("learn_record_finish"),
+		# (gd6, owner: six skill slots only) a recording's pause / finish are the guide's chips
+		var lc: Array = (m.guide_view().chips as Array).map(func(c): return String(c.label))
+		check(lc.has("pause") and lc.has("finish") and learn_handles.has("learn_stop"),
 			"Learn %s publishes pause and stop handles" % str(phone))
 		_centres("Learn %s" % str(phone))
 	learn_tick.learn.state = "paused"
@@ -292,7 +294,8 @@ func _run() -> void:
 	for phone in [Vector2(1080, 2408), Vector2(1812, 2176)]:
 		s.size = phone
 		s.refresh(Clock.now_ms())
-		check(_handles().has("learn_record_resume") and _handles().has("learn_record_finish"),
+		var rc: Array = (m.guide_view().chips as Array).map(func(c): return String(c.label))
+		check(rc.has("resume") and rc.has("finish") and _handles().has("learn_stop"),
 			"Learn %s publishes resume and stop handles" % str(phone))
 	learn_tick.learn.state = "finished"
 	m.card_field = "Recorded skill"

@@ -570,7 +570,7 @@ func _process(_delta: float) -> void:
 	_attach_live_glass()
 	_attach_teach_find()
 	_attach_reflect_oracle()
-	_attach_learn_inside()
+	_attach_learn_pipes()
 	_attach_agent_chat()
 	if driver.replaying():
 		replay_frame()
@@ -678,21 +678,19 @@ func _attach_reflect_oracle() -> void:
 	add_child(reflect_oracle)
 
 
-## (port batch 6) 04 Learn's inside (scripts/integration/learn_inside.gd): the original's inside
-## dashboard (what Hexy knows: needs, senses, consents, this phone, add-ons), opened when Learn
-## comes to the front, fed from the port's own state.
-const LEARN_INSIDE_PATH: String = "res://scripts/integration/learn_inside.gd"
-var learn_inside: Node = null
-func _attach_learn_inside() -> void:
-	if learn_inside != null or screen == null or (boot_stage != "" and boot_stage != "done"):
+## (gd6, owner-approved Learn redesign: "remove the rectangle inside dashboard; six skill slots
+## only") 04 Learn is six skill slots on the face (ui/faces/face_learn.gd); the inside dashboard
+## (learn_inside.gd) is no longer mounted. Its one-pipe controller is created at startup.
+const LEARN_PIPES_PATH: String = "res://scripts/integration/learn_pipes.gd"
+var learn_pipes: Node = null
+func _attach_learn_pipes() -> void:
+	if learn_pipes != null or (boot_stage != "" and boot_stage != "done"):
 		return
-	learn_inside = (load(LEARN_INSIDE_PATH) as GDScript).new()
-	learn_inside.name = "LearnInside"
-	learn_inside.model_of = func() -> Object: return model
-	learn_inside.ring_of = func() -> Object: return ring
-	learn_inside.shell_of = func() -> Object: return net_shell
-	learn_inside.oracle_of = func() -> Object: return reflect_oracle
-	add_child(learn_inside)
+	learn_pipes = (load(LEARN_PIPES_PATH) as GDScript).new()
+	learn_pipes.name = "LearnPipes"
+	learn_pipes.model_of = func() -> Object: return model
+	learn_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Time.get_ticks_msec()
+	add_child(learn_pipes)
 
 
 ## (port batch 7) The agent behind the chat on every page (scripts/integration/agent_chat.gd): the

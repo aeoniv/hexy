@@ -8,7 +8,7 @@ extends SceneTree
 ##      oracle) and a value with no source is left out, so the panel draws it as missing;
 ##   3. inside_section proof lines: each section's source and real vs empty counts;
 ##   4. a consent tap is remembered in consents.json (and vision reaches WorldSense);
-##   5. the wiring, by grep: hexy_view mounts learn_inside.gd.
+##   5. the wiring, by grep: (gd6) hexy_view no longer mounts learn_inside.gd (owner).
 const LearnInside = preload("res://scripts/integration/learn_inside.gd")
 const Inside = preload("res://scripts/integration/inside_dashboard.gd")
 const Consents = preload("res://scripts/logic/senses/consents.gd")
@@ -141,8 +141,9 @@ func _run() -> void:
 
 	# 5. the wiring
 	var view := FileAccess.get_file_as_string("res://scripts/integration/hexy_view.gd")
-	check(view.contains("res://scripts/integration/learn_inside.gd") and view.contains("_attach_learn_inside()"),
-		"hexy_view mounts the Learn inside dashboard")
+	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") no longer mounted
+	check(not view.contains("_attach_learn_inside()") and view.contains("_attach_learn_pipes()"),
+		"hexy_view no longer mounts the Learn inside dashboard (six skill slots instead)")
 	g.queue_free()
 	Consents.clear()
 	Consents.use_path("")

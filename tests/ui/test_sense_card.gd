@@ -165,7 +165,8 @@ func _fit(ph: Array, skills: int) -> void:
 	cube.tap(outside)
 	check(m.sense_card_view().is_empty(), "%s: a tap outside the panel closes the card" % tag)
 	s.refresh(300)
-	check(not card.visible and cube.face.hits.any(func(h): return h.action.do == "sense"), "%s: back to the honeycomb, its cells handles again" % tag)
+	check(not card.visible and (int(m.state) != 4 or cube.face.hits.any(func(h): return h.action.do == "learn_slot")) and (int(m.state) != 3 or not cube.face.hits.is_empty()),
+		"%s: back to the face, its handles again" % tag)
 	s.free()
 
 
@@ -310,10 +311,10 @@ func _cell(ph: Array) -> void:
 	for it in traces:
 		var ys: Array = Array(it.pts).map(func(p): return float(p.y))
 		tall = tall or (float(ys.max()) - float(ys.min())) > 6.0 * s.u
-	check(not traces.is_empty() and traces.all(func(it): return float(it.width) >= Style.STRUT * s.u - 0.01), "the cell trace is bright and thick (%d traces)" % traces.size())
-	check(tall, "a small movement still reaches up the trace's band (scaled to its peak over the floor)")
-	var words: Array = comb.items.filter(func(it): return it.type == "text").map(func(it): return String(it.text))
-	check(words.has("1.8 m/s²"), "the motion cell shows its number on Learn %s" % str(words))
+	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") Learn draws six
+	# slots, no traces or numbers; the readings stay in the model (sense.gd learn_cell)
+	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").size() == 6 and not comb.items.any(func(it): return it.type == "text"),
+		"Learn: six skill slots, geometry only")
 	m.turn_until_ms = 0
 	m.go(3, t)
 	m.turn_until_ms = 0
