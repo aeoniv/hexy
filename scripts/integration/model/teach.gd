@@ -145,7 +145,8 @@ static func grid(m: Object) -> Array:
 	var jpeg: Variant = m.get_meta("teach_look_jpeg", PackedByteArray())
 	cells.append({"kind": "look", "id": "look", "lens": w != null and bool(w.call("lens_open")),
 		"text": String(ev.get("text", "")), "jpeg": jpeg if jpeg is PackedByteArray else PackedByteArray(),
-		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else ""})
+		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else "",
+		"boxes": w.call("last_boxes") if w != null and w.has_method("last_boxes") else []})
 	# (owner, build 142: "where is the vision skills there?") ring 1 around the look cell: Hexy's
 	# vision skills, padded with empty skill slots so finds and takes stay outer rings
 	var sk: Array = vision_skills(m)
@@ -195,12 +196,13 @@ static func grid(m: Object) -> Array:
 ##   check   the camera self-check           world_sense.gd look_test()
 ##   room    AR anchors (pending, dashed)    scripts/logic/lens/find_tenant.gd, lens_sense.gd: no ARCore
 const VISION: Array = [
-	{"id": "look", "word": "Look", "says": "Look: one camera frame, and I say what I see in it."},
-	{"id": "find", "word": "Find", "says": "Find: I know 80 things by sight and guide you to one by voice and buzz."},
-	{"id": "person", "word": "Person", "says": "Person: I find a person in view and guide you to them."},
-	{"id": "check", "word": "Check", "says": "Check: a camera self-test, one frame through the detector."},
-	{"id": "room", "word": "Room", "says": "Room: AR anchors in the room. Pending: no ARCore on this build."},
+	{"id": "find", "word": "Find", "says": "Find: pick a thing, I guide you to it with buzzes."},
+	{"id": "person", "word": "Person", "says": "Person: I point you to the nearest person in view."},
+	{"id": "check", "word": "Check", "says": "Check: tests that my camera sees, so finding works."},
+	{"id": "room", "word": "Room", "says": "Room: marks left in the room. Waits for ARCore."},
 ]
+## (build 144) the lens's horizontal field (teach_find CAMERA_FOV_DEG): box centre -> bearing.
+const FOV_DEG: float = 70.0
 
 
 static func _uses(m: Object, id: String) -> float:
@@ -208,29 +210,54 @@ static func _uses(m: Object, id: String) -> float:
 	return clampf(float(u.get(id, 0)) / 10.0, 0.0, 1.0)
 
 
+## Each skill shows its own result in its cell (build 144): find = bearing + word, person = lit +
+## bearing + near/far, check = pass / fail + fps; "working" while it runs.
 static func vision_skills(m: Object) -> Array:
 	var out: Array = []
 	var w: Object = world(m)
+	var armed: bool = w != null and bool(w.call("find_armed"))
+	var target: String = String(w.call("find_target")) if w != null else ""
+	var box: Dictionary = w.call("find_box") if w != null and armed else {}
+	var bearing: Variant = null
+	var size: float = 0.0
+	if not box.is_empty():
+		bearing = (float(box.get("x", 0.0)) + float(box.get("w", 0.0)) * 0.5 - 0.5) * FOV_DEG
+		size = float(box.get("h", 0.0))
 	for d: Dictionary in VISION:
 		var id: String = String(d.id)
-		var lvl: float = _uses(m, id)
-		if w != null:
-			match id:
-				"look":
-					lvl = maxf(lvl, clampf(float(w.call("looks_answered")) / 10.0, 0.0, 1.0))
-				"find":
-					lvl = maxf(lvl, clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0))
-				"check":
-					lvl = 1.0 if String(w.call("test_state")) == "pass" else lvl
-		if id == "room":
-			lvl = 0.0
-		out.append({"kind": "skill", "id": id, "label": String(d.word), "level": lvl, "says": String(d.says), "ready": id != "room"})
+		var c: Dictionary = {"kind": "skill", "id": id, "label": String(d.word), "level": _uses(m, id), "says": String(d.says),
+			"ready": id != "room", "working": false}
+		match id:
+			"find":
+				c.level = maxf(float(c.level), clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0)) if w != null else c.level
+				if armed and target != "person":
+					c.working = bearing == null
+					c.target = target
+					c.bearing = bearing
+			"person":
+				if armed and target == "person":
+					c.working = bearing == null
+					c.lit = bearing != null
+					c.bearing = bearing
+					c.near = size
+			"check":
+				var t: String = String(w.call("test_state")) if w != null else ""
+				c.working = t == "running"
+				if t in ["pass", "fail"]:
+					c.result = t
+					c.level = 1.0 if t == "pass" else float(c.level)
+					var t0: int = int(m.get_meta("teach_check_ms", -1))
+					if t0 >= 0 and int(m.get_meta("teach_check_took", -1)) < 0:
+						m.set_meta("teach_check_took", maxi(1, Time.get_ticks_msec() - t0))
+					var took: int = int(m.get_meta("teach_check_took", -1))
+					c.fps = 1000.0 / float(took) if took > 0 else 0.0
+		out.append(c)
 	return out
 
 
 ## The chips a skill offers: each runs it now on the camera.
 static func skill_chips(id: String) -> Array:
-	if id in ["look", "find", "person", "check"]:
+	if id in ["find", "person", "check"]:
 		return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]}]
 	return []
 
@@ -263,6 +290,8 @@ static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
 			if ok:
 				m.say("Finding %s: turn the phone slowly." % target, now_ms)
 		"check":
+			m.set_meta("teach_check_ms", Time.get_ticks_msec())
+			m.set_meta("teach_check_took", -1)
 			ok = bool(w.call("look_test"))
 			if ok:
 				m.say("Camera check running…", now_ms)
