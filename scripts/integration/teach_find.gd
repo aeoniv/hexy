@@ -46,6 +46,11 @@ const FindPulseScript = preload("res://scripts/logic/brain/find_pulse.gd")
 const FindTenantScript = preload("res://scripts/logic/lens/find_tenant.gd")
 const PulseSenseScript = preload("res://scripts/logic/voice/pulse_sense.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
+## (build 145) the fly's eye on the camera: lamina -> medulla (Reichardt EMDs, T4/T5) ->
+## lobula (LPLC2 looming), ported verbatim from hexy scripts/brain/fly_optic_lobe.gd.
+const FlyOpticLobeScript = preload("res://scripts/logic/brain/fly_optic_lobe.gd")
+const EYE_W: int = 16
+const EYE_H: int = 12
 
 const TEACH_STATE: int = 3
 ## The original bar's CanvasLayer (layer 15): the see screen sat on m._bar_layer.
@@ -97,6 +102,9 @@ var _hits_at: int = 0
 var _angle: Variant = null
 var _guide: String = ""
 var _found: bool = false
+var optic := FlyOpticLobeScript.new()
+var _eye_ms: int = -1
+var _eye_frames: int = 0
 
 
 func _ready() -> void:
@@ -340,6 +348,35 @@ func _on_previewed(jpeg: PackedByteArray) -> void:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	if m != null:
 		m.set_meta("teach_look_jpeg", jpeg)
+		var eye: Dictionary = eye_step(jpeg, Time.get_ticks_msec())
+		if not eye.is_empty():
+			m.set_meta("teach_eye", eye)
+
+
+## (build 145) One camera frame into the fly's optic lobe: a 16 x 12 luminance grid, the
+## lobe's step, and its readings {vx, vy, looming, startle, frames}.
+func eye_step(jpeg: PackedByteArray, now_ms: int) -> Dictionary:
+	var img := Image.new()
+	if img.load_jpg_from_buffer(jpeg) != OK:
+		return {}
+	img.resize(EYE_W, EYE_H, Image.INTERPOLATE_BILINEAR)
+	var cells := PackedFloat32Array()
+	for y in range(EYE_H):
+		for x in range(EYE_W):
+			cells.append(img.get_pixel(x, y).get_luminance())
+	var dt: float = float(now_ms - _eye_ms) / 1000.0 if _eye_ms >= 0 else 0.1
+	_eye_ms = now_ms
+	optic.step(clampf(dt, 0.01, 2.0), {"v": cells, "w": EYE_W})
+	_eye_frames += 1
+	var out: Dictionary = {"vx": optic.vx, "vy": optic.vy, "looming": optic.looming, "startle": optic.startle_drive,
+		"frames": _eye_frames}
+	if _eye_frames % 15 == 1 or optic.startle_drive > 0.0:
+		ProofScript.raw("teach_eye vx=%.2f vy=%.2f loom=%.2f startle=%.2f frames=%d" % [optic.vx, optic.vy, optic.looming, optic.startle_drive, _eye_frames])
+	if optic.startle_drive > 0.0:
+		var st: Object = stage_of.call() if stage_of.is_valid() else null
+		if st != null and st.has_method("glance"):
+			st.call("glance", Vector2(0.0, -1.0))
+	return out
 
 
 ## THE PREVIEW FOLLOWS THE CAMERA AND NOTHING ELSE.

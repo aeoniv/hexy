@@ -2,7 +2,7 @@ extends "res://ui/face.gd"
 ## 03 TEACH (gd6, owner-approved redesign): ALL vision on ONE hexagonal grid, a data
 ## visualisation. No menus, no rectangles: geometry only, every mark a reading or a handle.
 ##   look     the centre cell: the newest camera frame, its outline gold while the lens is open
-##   skill    ring 1 around look: Hexy's camera vision skills (find, person, check, room = ARCore pins: dots = pins, arrow + m to the nearest); the centre is Look
+##   skill    ring 1 around look: Hexy's camera vision skills (find, person, motion = fly optic flow arrow, loom = fly LPLC2 ring, room = ARCore pins); the centre is Look, its rim the camera's health
 ##            the arc = level; Room dashed (pending); empty skill slots faint dashed
 ##   find     one cell per detected thing: its word, and an arc filled to its confidence
 ##   gallery  one cell per photo / clip taken (the shot store; Share no longer shows them):
@@ -135,6 +135,10 @@ func _look(cell: Dictionary, at: Vector2, s: float) -> void:
 				var p1: Vector2 = at + Vector2((float(bd.x) + float(bd.w)) * 2.0 - 1.0, (float(bd.y) + float(bd.h)) * 2.0 - 1.0) * half
 				polyline(PackedVector2Array([p0, Vector2(p1.x, p0.y), p1, Vector2(p0.x, p1.y), p0]), Kit.GOLD, px(1.5))
 	var lit: bool = bool(cell.get("lens", false)) or bool(cell.get("armed", false))
+	# (build 145) camera health: a green rim when the self-test passed, red when it failed or off
+	var health: String = String(cell.get("health", ""))
+	if health == "pass" or health == "fail" or health == "off":
+		poly(_hex(at, s * 1.0), Style.NONE, PASS_C if health == "pass" else FAIL_C, px(2.0))
 	poly(pts, Color(Kit.ACCENT, 0.10) if _look_tex == null else Style.NONE, Kit.GOLD if lit else Color(Style.LINE, 0.8), px(2.0 if lit else 1.0))
 
 
@@ -185,15 +189,21 @@ func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
 					word = "%d · %.1f m" % [n, float(cell.distance)]
 				else:
 					word = "%d" % n if n > 0 else word
-		"check":
-			var res: String = String(cell.get("result", ""))
-			if res == "pass":
-				circle(at, s * 0.4, PASS_C, false, px(3.0))
-			elif res == "fail":
-				line(at + Vector2(-1, -1) * s * 0.3, at + Vector2(1, 1) * s * 0.3, FAIL_C, px(3.0))
-				line(at + Vector2(1, -1) * s * 0.3, at + Vector2(-1, 1) * s * 0.3, FAIL_C, px(3.0))
-			if res != "":
-				word = "%.0f fps" % float(cell.get("fps", 0.0))
+		"motion":
+			# T4/T5: the optic flow as an arrow, its length the flow's strength
+			var f: Vector2 = Vector2(float(cell.get("vx", 0.0)), float(cell.get("vy", 0.0)))
+			if int(cell.get("frames", 0)) > 0 and f.length() > 0.02:
+				var tip: Vector2 = at + f.normalized() * s * (0.15 + 0.4 * clampf(f.length() * 3.0, 0.0, 1.0))
+				line(at, tip, Kit.GOLD, px(2.5))
+				var d: Vector2 = f.normalized()
+				polyline(PackedVector2Array([tip - d.rotated(0.5) * s * 0.15, tip, tip - d.rotated(-0.5) * s * 0.15]), Kit.GOLD, px(2.5))
+			else:
+				circle(at, s * 0.06, Color(Style.LINE, 0.6), true)
+		"loom":
+			# LPLC2: a ring as big as the looming; red while the escape (startle) drives
+			var lm: float = clampf(float(cell.get("looming", 0.0)), 0.0, 1.0)
+			var hot: bool = float(cell.get("startle", 0.0)) > 0.0
+			circle(at, s * (0.08 + 0.5 * lm), FAIL_C if hot else Kit.GOLD, hot, px(2.0))
 	if word != "":
 		label(at + Vector2(0.0, s * 0.55), word, fs, Kit.INK, true)
 
