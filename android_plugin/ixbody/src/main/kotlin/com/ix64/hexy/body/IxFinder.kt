@@ -318,6 +318,10 @@ internal class IxFinder(
 	/** Is anybody looking at the preview. Off until the screen asks. */
 	@Volatile private var preview = false
 	@Volatile private var tapEveryMs = 0
+	/** (teach pipes) 0 = every analysed frame, > 0 = at most one detection per that many ms,
+	 *  < 0 = no detection at all (the camera only feeds the preview). */
+	@Volatile private var detectEveryMs = 0L
+	private var lastDetectMs = 0L
 	private var lastTapMs = 0L
 	private var lastPreviewMs = 0L
 
@@ -352,6 +356,12 @@ internal class IxFinder(
 	}
 
 	fun previewing(): Boolean = preview
+
+	/** (teach pipes) see [detectEveryMs]. */
+	fun setDetectEvery(ms: Int) {
+		detectEveryMs = ms.toLong()
+		lastDetectMs = 0L
+	}
 
 	/** N11 step 2b move 4: hand RGB8 frames to the ixmnn wide finder. 0 = off. */
 	fun setFrameTap(everyMs: Int) {
@@ -672,7 +682,10 @@ internal class IxFinder(
 		try {
 			if (!running) return
 			val now = SystemClock.uptimeMillis()
-			if (now - lastAnalyzeMs < ANALYZE_EVERY_MS) return
+			// (teach pipes) with detection throttled or off, a frame is only taken as often as
+			// the preview needs one (<= 10 fps)
+			val step = if (detectEveryMs != 0L) max(ANALYZE_EVERY_MS, PREVIEW_EVERY_MS) else ANALYZE_EVERY_MS
+			if (now - lastAnalyzeMs < step) return
 			lastAnalyzeMs = now
 			val bitmap = proxy.toBitmap()
 			// THE PREVIEW RIDES THE FRAME THE DETECTOR IS ALREADY HOLDING, and
@@ -689,6 +702,9 @@ internal class IxFinder(
 				lastTapMs = now
 				sendRgb(bitmap)
 			}
+			val de = detectEveryMs
+			if (de < 0L || (de > 0L && now - lastDetectMs < de)) return
+			lastDetectMs = now
 			val image = BitmapImageBuilder(bitmap).build()
 			frameW = image.width
 			frameH = image.height

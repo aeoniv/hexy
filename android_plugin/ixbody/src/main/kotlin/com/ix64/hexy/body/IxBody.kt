@@ -544,6 +544,12 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 	@UsedByGodot
 	fun preview_on(): Boolean = finder?.previewing() ?: false
 
+	/** (teach pipes) detection rate: 0 = every frame, > 0 = one per ms, < 0 = preview only. */
+	@UsedByGodot
+	fun detect_every(ms: Int) {
+		ensureFinder().setDetectEvery(ms)
+	}
+
 	/**
 	 * SHOW THE PERSON, or stop showing them — the FRONT lens, and the second
 	 * half of `face_frame`'s gate. Forwards pixels that already exist; it can

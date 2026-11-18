@@ -243,20 +243,27 @@ static func vision_skills(m: Object) -> Array:
 	if not box.is_empty():
 		bearing = (float(box.get("x", 0.0)) + float(box.get("w", 0.0)) * 0.5 - 0.5) * FOV_DEG
 		size = float(box.get("h", 0.0))
+	# (build 148, owner: "all features activated simultaneously, very heavy") ONE skill is live:
+	# only the active cell carries readings; the others are static glyphs.
+	var active: String = String(m.get_meta("teach_active", ""))
 	for d: Dictionary in VISION:
 		var id: String = String(d.id)
 		var c: Dictionary = {"kind": "skill", "id": id, "label": String(d.word), "level": _uses(m, id), "says": String(d.says),
 			"ready": id != "room", "working": false}
+		if id == "room":
+			c.ready = room_supported(m)
+		if id != active:
+			out.append(c)
+			continue
 		match id:
 			"find":
-				c.level = maxf(float(c.level), clampf(float(w.call("find_hits")) / 50.0, 0.0, 1.0)) if w != null else c.level
-				if armed and target != "person":
+				if armed:
 					c.working = bearing == null
 					c.target = target
 					c.bearing = bearing
 					c.box = box
 			"person":
-				if armed and target == "person":
+				if armed:
 					c.working = bearing == null
 					c.lit = bearing != null
 					c.bearing = bearing
@@ -265,7 +272,7 @@ static func vision_skills(m: Object) -> Array:
 			"motion", "loom":
 				var eye: Dictionary = m.get_meta("teach_eye", {})
 				c.frames = int(eye.get("frames", 0))
-				c.working = armed and c.frames == 0
+				c.working = c.frames == 0
 				if id == "motion":
 					c.vx = float(eye.get("vx", 0.0))
 					c.vy = float(eye.get("vy", 0.0))
@@ -276,6 +283,18 @@ static func vision_skills(m: Object) -> Array:
 			_room_cell(m, c)
 		out.append(c)
 	return out
+
+
+## Whether ARCore can run here, asked once (a JNI call) and remembered.
+static func room_supported(m: Object) -> bool:
+	if not m.has_meta("teach_room_ok"):
+		m.set_meta("teach_room_ok", bool(ar_room(m).call("is_supported")))
+	return bool(m.get_meta("teach_room_ok"))
+
+
+## The pipes Teach wants for `active` (build 148): exactly one of detector / eye / ar, or none.
+static func pipes_for(active: String) -> Dictionary:
+	return {"detector": active in ["find", "person"], "eye": active in ["motion", "loom"], "ar": active == "room"}
 
 
 ## The ARCore room (scripts/logic/lens/ar_room.gd, IxAr): one per model, also the anchor feed.
@@ -303,7 +322,7 @@ static func nearest_anchor(list: Array) -> Dictionary:
 
 static func _room_cell(m: Object, c: Dictionary) -> void:
 	var r: Object = ar_room(m)
-	var ok: bool = bool(r.call("is_supported"))
+	var ok: bool = room_supported(m)
 	var list: Array = r.call("anchors") if ok else []
 	c.ready = ok
 	c.anchors = list.size()
@@ -330,14 +349,12 @@ static func _room_cell(m: Object, c: Dictionary) -> void:
 static func skill_chips(m: Object, id: String) -> Array:
 	if id == "room":
 		var r: Object = ar_room(m)
-		if bool(r.call("is_supported")):
-			return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": "room", "how": "try"}]},
+		if room_supported(m):
+			return [{"label": "pin", "taps": [{"do": "teach_skill_run", "id": "room", "how": "try"}]},
 				{"label": "find", "taps": [{"do": "teach_skill_run", "id": "room", "how": "find"}]}]
 		if String(r.call("reason")).to_lower().contains("not installed"):
 			return [{"label": "install", "taps": [{"do": "teach_skill_run", "id": "room", "how": "install"}]}]
 		return []
-	if id in ["find", "person", "motion", "loom"]:
-		return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]}]
 	return []
 
 
@@ -420,16 +437,14 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 			var seen: String = String(cell.get("text", ""))
 			m.say(("I see: %s" % seen) if seen != "" else "Looking…", now_ms)
 			# (build 145) the camera's health is the centre's rim: the first look is the self-test
-			if w != null:
-				if String(w.call("test_state")) in ["pass", "fail"]:
-					w.call("look")
-				else:
-					w.call("look_test")
+			if w != null and String(m.get_meta("teach_active", "")) == "" and not (String(w.call("test_state")) in ["pass", "fail"]):
+				w.call("camera_only", false)
+				w.call("look_test")
 		"find":
 			var conf: int = int(roundf(float(cell.get("conf", 0.0)) * 100.0))
 			m.say("%s, %d%% sure. Turn the phone: I guide you to it." % [id, conf], now_ms)
-			if w != null:
-				w.call("find", id)
+			m.set_meta("teach_find_target", id)
+			m.set_meta("teach_active", "find")
 		"gallery":
 			m.set_meta("teach_open", String(cell.get("path", "")))
 			# a clip plays in the phone's own player (Godot has no mp4 decoder)
@@ -441,10 +456,13 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 			var was: String = String(m.get_meta("teach_active", ""))
 			m.set_meta("teach_active", "" if was == id else id)
 			print("hexy proof: teach_active skill=%s" % (String(m.get_meta("teach_active", "")) if String(m.get_meta("teach_active", "")) != "" else "none"))
+			var told: Dictionary = m.get_meta("teach_told", {})
 			if id == "room" and not bool(cell.get("ready", false)):
-				m.say("Room: %s." % String(cell.get("reason", "AR is not available")), now_ms)
-			elif skill_chips(m, id).is_empty():
+				m.say("Room: %s." % String(ar_room(m).call("reason")), now_ms)
+			elif skill_chips(m, id).is_empty() and String(m.get_meta("teach_active", "")) == id and not told.has(id):
 				m.say(String(cell.get("says", id)), now_ms)
+			told[id] = true
+			m.set_meta("teach_told", told)
 		"slot":
 			m.say("An empty vision skill slot: teach me one with the camera on 04.", now_ms)
 		"anchor":

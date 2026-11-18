@@ -69,11 +69,12 @@ func _run() -> void:
 	check(tf.see.status_line() == tf.see.STATUS_IDLE, "...and the idle line: %s" % tf.see.status_line())
 	check(not tf.find_pulse.active(), "no pulse before a find")
 
-	# A chip arms the find: the camera looks.
-	tf.see.chip("bottle").pressed.emit()
+	# (build 148) Teach's Find skill, active on a chosen thing, arms the find: the camera looks.
+	model.set_meta("teach_find_target", "bottle")
+	model.set_meta("teach_active", "find")
 	await process_frame
-	check(world.find_armed() and world.find_class() == "bottle", "a chip arms world_sense.find on its class")
-	check(not tf.see.inventory_open(), "...and folds the grid")
+	await process_frame
+	check(world.find_armed() and world.find_class() == "bottle", "the active Find skill arms world_sense.find on its class")
 	check(tf.find_pulse.active(), "the find starts the pulse grammar (find_changed)")
 	check(tf.see.status_line().find("finding bottle") != -1, "the status line says what is looked for: %s" % tf.see.status_line())
 	check(tf.see.stop_showing(), "...with its stop")
@@ -103,15 +104,15 @@ func _run() -> void:
 	check(stage.cheers == 1, "...and Hexy hops")
 	check(_proof("find_found target=bottle") != "", "proof: find_found (%s)" % _proof("find_found"))
 
-	# The stop on the status line disarms; the grid opens again.
-	tf.see._stop.pressed.emit()
+	# (build 148) Deselecting the skill disarms the find (one pipe at a time).
+	model.set_meta("teach_active", "")
 	await process_frame
-	check(not world.find_armed(), "the status line's stop disarms the find")
-	check(tf.see.inventory_open(), "...and the grid is open again")
+	check(not world.find_armed(), "deselecting Find disarms the find")
 	check(_proof("find_stop target=bottle why=disarmed") != "", "proof: find_stop (%s)" % _proof("find_stop"))
 
 	# Leaving Teach takes the camera with it.
-	tf.see.chip("cup").pressed.emit()
+	model.set_meta("teach_find_target", "cup")
+	model.set_meta("teach_active", "find")
 	await process_frame
 	check(world.find_armed(), "a second find")
 	model.state = 2
@@ -121,6 +122,7 @@ func _run() -> void:
 	check(_proof("find_stop target=cup why=left teach") != "", "proof: find_stop left teach")
 
 	# An unknown word is answered honestly, with no camera.
+	model.set_meta("teach_active", "")
 	model.state = 3
 	await process_frame
 	said.clear()
