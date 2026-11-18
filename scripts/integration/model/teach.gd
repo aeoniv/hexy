@@ -147,7 +147,8 @@ static func grid(m: Object) -> Array:
 	cells.append({"kind": "look", "id": "look", "lens": w != null and bool(w.call("lens_open")),
 		"text": String(ev.get("text", "")), "jpeg": jpeg if jpeg is PackedByteArray else PackedByteArray(),
 		"armed": w != null and bool(w.call("find_armed")), "target": String(w.call("find_target")) if w != null else "",
-		"boxes": w.call("last_boxes") if w != null and w.has_method("last_boxes") else []})
+		"boxes": w.call("last_boxes") if w != null and w.has_method("last_boxes") else [],
+		"health": "off" if w == null else String(w.call("test_state"))})
 	# (owner, build 142: "where is the vision skills there?") ring 1 around the look cell: Hexy's
 	# vision skills, padded with empty skill slots so finds and takes stay outer rings
 	var sk: Array = vision_skills(m)
@@ -194,12 +195,15 @@ static func grid(m: Object) -> Array:
 ##   find    80-class detector + guidance    scripts/logic/brain/finder.gd, world_sense.gd find(),
 ##                                           find_pulse.gd, IxFinder.kt (efficientdet_lite0)
 ##   person  the detector's "person" class   world_sense.gd find("person")
-##   check   the camera self-check           world_sense.gd look_test()
+##   motion  fly optic flow (T4/T5 EMDs)     scripts/logic/brain/fly_optic_lobe.gd (verbatim from hexy), fed
+##                                           by camera preview frames in teach_find.gd eye_step()
+##   loom    fly looming (LPLC2)             fly_optic_lobe.gd looming / startle_drive
 ##   room    AR anchors (pending, dashed)    scripts/logic/lens/find_tenant.gd, lens_sense.gd: no ARCore
 const VISION: Array = [
 	{"id": "find", "word": "Find", "says": "Find: pick a thing, I guide you to it with buzzes."},
 	{"id": "person", "word": "Person", "says": "Person: I point you to the nearest person in view."},
-	{"id": "check", "word": "Check", "says": "Check: tests that my camera sees, so finding works."},
+	{"id": "motion", "word": "Motion", "says": "Motion: my fly eye feels which way the world slides past."},
+	{"id": "loom", "word": "Loom", "says": "Loom: something rushing at the camera makes me flinch, like a fly."},
 	{"id": "room", "word": "Room", "says": "Room: pin spots in this room; I find them again."},
 ]
 ## (build 144) the lens's horizontal field (teach_find CAMERA_FOV_DEG): box centre -> bearing.
@@ -241,17 +245,16 @@ static func vision_skills(m: Object) -> Array:
 					c.lit = bearing != null
 					c.bearing = bearing
 					c.near = size
-			"check":
-				var t: String = String(w.call("test_state")) if w != null else ""
-				c.working = t == "running"
-				if t in ["pass", "fail"]:
-					c.result = t
-					c.level = 1.0 if t == "pass" else float(c.level)
-					var t0: int = int(m.get_meta("teach_check_ms", -1))
-					if t0 >= 0 and int(m.get_meta("teach_check_took", -1)) < 0:
-						m.set_meta("teach_check_took", maxi(1, Time.get_ticks_msec() - t0))
-					var took: int = int(m.get_meta("teach_check_took", -1))
-					c.fps = 1000.0 / float(took) if took > 0 else 0.0
+			"motion", "loom":
+				var eye: Dictionary = m.get_meta("teach_eye", {})
+				c.frames = int(eye.get("frames", 0))
+				c.working = armed and c.frames == 0
+				if id == "motion":
+					c.vx = float(eye.get("vx", 0.0))
+					c.vy = float(eye.get("vy", 0.0))
+				else:
+					c.looming = float(eye.get("looming", 0.0))
+					c.startle = float(eye.get("startle", 0.0))
 		if id == "room":
 			_room_cell(m, c)
 		out.append(c)
@@ -310,7 +313,7 @@ static func skill_chips(m: Object, id: String) -> Array:
 		if String(r.call("reason")).to_lower().contains("not installed"):
 			return [{"label": "install", "taps": [{"do": "teach_skill_run", "id": "room", "how": "install"}]}]
 		return []
-	if id in ["find", "person", "check"]:
+	if id in ["find", "person", "motion", "loom"]:
 		return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]}]
 	return []
 
@@ -345,12 +348,12 @@ static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
 			ok = bool(w.call("find", target))
 			if ok:
 				m.say("Finding %s: turn the phone slowly." % target, now_ms)
-		"check":
-			m.set_meta("teach_check_ms", Time.get_ticks_msec())
-			m.set_meta("teach_check_took", -1)
-			ok = bool(w.call("look_test"))
+		"motion", "loom":
+			# the fly eye needs the camera streaming: the detector's stream (a find on "person")
+			# keeps the lens open and its preview frames feed the optic lobe (teach_find.eye_step)
+			ok = bool(w.call("find_armed")) or bool(w.call("find", "person"))
 			if ok:
-				m.say("Camera check running…", now_ms)
+				m.say("Eye open: move the phone, or bring something at it.", now_ms)
 	if not ok:
 		m.say("%s: %s" % [id.capitalize(), String(w.call("note"))], now_ms)
 
@@ -393,8 +396,12 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 		"look":
 			var seen: String = String(cell.get("text", ""))
 			m.say(("I see: %s" % seen) if seen != "" else "Looking…", now_ms)
+			# (build 145) the camera's health is the centre's rim: the first look is the self-test
 			if w != null:
-				w.call("look")
+				if String(w.call("test_state")) in ["pass", "fail"]:
+					w.call("look")
+				else:
+					w.call("look_test")
 		"find":
 			var conf: int = int(roundf(float(cell.get("conf", 0.0)) * 100.0))
 			m.say("%s, %d%% sure. Turn the phone: I guide you to it." % [id, conf], now_ms)
