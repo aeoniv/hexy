@@ -70,6 +70,17 @@ func place_anchor() -> String:
 	return str(_plugin.call("place_anchor"))
 
 
+## (teach room) ask Google Play to install ARCore: "" when installed, else what happened.
+func request_install() -> String:
+	if _plugin == null or not _plugin.has_method("request_install"):
+		return _reason if _reason != "" else "no ar plugin on this platform"
+	return str(_plugin.call("request_install"))
+
+
+func running() -> bool:
+	return _running
+
+
 func anchors() -> Array:
 	if _plugin != null:
 		_anchors = _parse(str(_plugin.call("anchors")))

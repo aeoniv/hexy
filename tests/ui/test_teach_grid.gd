@@ -5,6 +5,8 @@ extends SceneTree
 const TeachGrid = preload("res://ui/teach_grid.gd")
 const Face = preload("res://ui/faces/face_teach.gd")
 const Model = preload("res://scripts/integration/screen_model.gd")
+const MockAr = preload("res://tests/logic/lens/mock_ar.gd")
+const ArRoom = preload("res://scripts/logic/lens/ar_room.gd")
 var failed: bool = false
 
 
@@ -113,6 +115,34 @@ func _run() -> void:
 	m.guide_pressed("try", 60)
 	check(String(m.get_meta("teach_skill_open", "")) == "" and int((m.get_meta("teach_uses", {}) as Dictionary).get("person", 0)) == 1, "try ran the person skill")
 	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "person")[0].level > 0.0, "the person skill's arc grew")
+	# ROOM (ARCore, IxAr through ar_room.gd): unsupported here -> dashed, the reason said
+	var rm: Dictionary = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
+	check(not bool(rm.ready) and String(rm.reason) != "", "room unsupported off a phone: dashed, reason %s" % String(rm.reason))
+	# supported (mock plugin): try pins the centre, the cell counts pins with the nearest's distance,
+	# each pin is an outer-ring anchor cell; find says the nearest
+	var mk = MockAr.new()
+	var room = ArRoom.new(mk)
+	m.set_meta("ar_room", room)
+	m.set_meta("anchor_feed", room)
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 70)
+	var rg: Dictionary = m.guide_view()
+	check(String(rg.text).contains("pin spots in this room") and (rg.chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["try", "find"],
+		"room: what it is for, with try / find %s" % str(rg))
+	m.guide_pressed("try", 80)
+	check(mk.calls.has("start:room") and mk.list.size() == 1, "try starts AR and pins one anchor %s" % str(mk.calls))
+	rm = (m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.id) == "room")[0]
+	check(bool(rm.ready) and int(rm.anchors) == 1 and absf(float(rm.distance) - 1.1) < 0.01 and rm.has("bearing"), "room cell: 1 pin, nearest 1.1 m with a bearing %s" % str(rm))
+	check((m.face_view(3).grid as Array).filter(func(c: Dictionary) -> bool: return String(c.kind) == "anchor").size() == 1, "the pin is an anchor cell on the outer ring")
+	check(String(m.get_meta("teach_room_said", "")).begins_with("state=running anchors=1"), "teach_room proof %s" % String(m.get_meta("teach_room_said", "")))
+	m.face_tap({"do": "teach_skill_run", "id": "room", "how": "find"}, 90)
+	var mk2 = MockAr.new()
+	mk2.why = "arcore not installed"
+	var room2 = ArRoom.new(mk2)
+	m.set_meta("ar_room", room2)
+	m.face_tap({"do": "teach_cell", "kind": "skill", "id": "room"}, 100)
+	check((m.guide_view().chips as Array).map(func(c: Dictionary) -> String: return String(c.label)) == ["install"], "ARCore not installed: the install chip")
+	mk.free()
+	mk2.free()
 	quit(1 if failed else 0)
 
 

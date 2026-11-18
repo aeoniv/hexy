@@ -1,6 +1,7 @@
 extends RefCounted
 const Comb = preload("res://scripts/integration/model/comb.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
+const ArRoomScript = preload("res://scripts/logic/lens/ar_room.gd")
 ## 03 Teach: held and nearby skills, selection, and automatic matcher steps.
 ## Session metadata lives on the host model, never in the drawing.
 
@@ -199,7 +200,7 @@ const VISION: Array = [
 	{"id": "find", "word": "Find", "says": "Find: pick a thing, I guide you to it with buzzes."},
 	{"id": "person", "word": "Person", "says": "Person: I point you to the nearest person in view."},
 	{"id": "check", "word": "Check", "says": "Check: tests that my camera sees, so finding works."},
-	{"id": "room", "word": "Room", "says": "Room: marks left in the room. Waits for ARCore."},
+	{"id": "room", "word": "Room", "says": "Room: pin spots in this room; I find them again."},
 ]
 ## (build 144) the lens's horizontal field (teach_find CAMERA_FOV_DEG): box centre -> bearing.
 const FOV_DEG: float = 70.0
@@ -251,12 +252,64 @@ static func vision_skills(m: Object) -> Array:
 						m.set_meta("teach_check_took", maxi(1, Time.get_ticks_msec() - t0))
 					var took: int = int(m.get_meta("teach_check_took", -1))
 					c.fps = 1000.0 / float(took) if took > 0 else 0.0
+		if id == "room":
+			_room_cell(m, c)
 		out.append(c)
 	return out
 
 
+## The ARCore room (scripts/logic/lens/ar_room.gd, IxAr): one per model, also the anchor feed.
+static func ar_room(m: Object) -> Object:
+	if not m.has_meta("ar_room"):
+		var r: Object = ArRoomScript.new()
+		m.set_meta("ar_room", r)
+		m.set_meta("anchor_feed", r)
+	return m.get_meta("ar_room")
+
+
+## Nearest anchor {distance, bearing deg} or {}. Bearing from the anchor's x / z (camera at the
+## origin, -z ahead): approximate when the session's frame is not the camera's.
+static func nearest_anchor(list: Array) -> Dictionary:
+	var best: Dictionary = {}
+	for a: Variant in list:
+		if not a is Dictionary:
+			continue
+		var d: float = float((a as Dictionary).get("distance", -1.0))
+		if d >= 0.0 and (best.is_empty() or d < float(best.distance)):
+			best = {"id": String(a.get("id", "")), "distance": d,
+				"bearing": rad_to_deg(atan2(float(a.get("x", 0.0)), -float(a.get("z", 0.0))))}
+	return best
+
+
+static func _room_cell(m: Object, c: Dictionary) -> void:
+	var r: Object = ar_room(m)
+	var ok: bool = bool(r.call("is_supported"))
+	var list: Array = r.call("anchors") if ok else []
+	c.ready = ok
+	c.anchors = list.size()
+	c.reason = String(r.call("reason"))
+	c.running = bool(r.call("running"))
+	c.level = clampf(float(list.size()) / 6.0, 0.0, 1.0)
+	var near: Dictionary = nearest_anchor(list)
+	if not near.is_empty():
+		c.distance = near.distance
+		c.bearing = near.bearing
+	var said: String = "state=%s anchors=%d" % ["running" if c.running else "ready" if ok else "unsupported", list.size()]
+	if said != String(m.get_meta("teach_room_said", "")):
+		m.set_meta("teach_room_said", said)
+		print("hexy proof: teach_room %s reason=%s" % [said, String(c.reason).replace(" ", "_") if String(c.reason) != "" else "-"])
+
+
 ## The chips a skill offers: each runs it now on the camera.
-static func skill_chips(id: String) -> Array:
+static func skill_chips(m: Object, id: String) -> Array:
+	if id == "room":
+		var r: Object = ar_room(m)
+		if bool(r.call("is_supported")):
+			return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": "room", "how": "try"}]},
+				{"label": "find", "taps": [{"do": "teach_skill_run", "id": "room", "how": "find"}]}]
+		if String(r.call("reason")).to_lower().contains("not installed"):
+			return [{"label": "install", "taps": [{"do": "teach_skill_run", "id": "room", "how": "install"}]}]
+		return []
 	if id in ["find", "person", "check"]:
 		return [{"label": "try", "taps": [{"do": "teach_skill_run", "id": id, "how": "try"}]}]
 	return []
@@ -269,6 +322,9 @@ static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
 	var u: Dictionary = m.get_meta("teach_uses", {})
 	u[id] = int(u.get(id, 0)) + 1
 	m.set_meta("teach_uses", u)
+	if id == "room":
+		_run_room(m, how, now_ms)
+		return
 	var w: Object = world(m)
 	if w == null:
 		m.say("%s: the camera is off" % id.capitalize(), now_ms)
@@ -297,6 +353,30 @@ static func run_skill(m: Object, id: String, how: String, now_ms: int) -> void:
 				m.say("Camera check running…", now_ms)
 	if not ok:
 		m.say("%s: %s" % [id.capitalize(), String(w.call("note"))], now_ms)
+
+
+static func _run_room(m: Object, how: String, now_ms: int) -> void:
+	var r: Object = ar_room(m)
+	match how:
+		"install":
+			var got: String = String(r.call("request_install"))
+			m.say("ARCore installed." if got == "" else "ARCore: %s." % got, now_ms)
+		"try":
+			if not bool(r.call("running")) and not bool(r.call("start", "room")):
+				m.say("Room: %s." % String(r.call("reason")), now_ms)
+				return
+			var pin: String = String(r.call("place_anchor"))
+			m.say(("Pinned this spot (%d in this room)." % (r.call("anchors") as Array).size()) if pin != "" else "Room: %s. Point at a floor or table." % String(r.call("reason")), now_ms)
+		"find":
+			var near: Dictionary = nearest_anchor(r.call("anchors"))
+			if near.is_empty():
+				m.say("No pins yet: tap try to pin a spot.", now_ms)
+			else:
+				var b: float = float(near.bearing)
+				m.say("Nearest pin %.1f m, %s." % [float(near.distance), "ahead" if absf(b) < 15.0 else ("%d° right" % int(b)) if b > 0.0 else ("%d° left" % int(-b))], now_ms)
+	var said: String = "state=%s anchors=%d" % ["running" if bool(r.call("running")) else "stopped", (r.call("anchors") as Array).size()]
+	m.set_meta("teach_room_said", said)
+	print("hexy proof: teach_room %s how=%s" % [said, how])
 
 
 ## One click on a cell: Hexy says what it is in the chat (Connect's one-click explain).
@@ -328,7 +408,9 @@ static func tap_cell(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> vo
 			m.say("%s %s." % ["Clip" if bool(cell.get("clip", false)) else "Photo", id], now_ms)
 		"skill":
 			m.set_meta("teach_skill_open", id)
-			if skill_chips(id).is_empty():
+			if id == "room" and not bool(cell.get("ready", false)):
+				m.say("Room: %s." % String(cell.get("reason", "AR is not available")), now_ms)
+			elif skill_chips(m, id).is_empty():
 				m.say(String(cell.get("says", id)), now_ms)
 		"slot":
 			m.say("An empty vision skill slot: teach me one with the camera on 04.", now_ms)
@@ -349,12 +431,12 @@ static func guide(m: Object) -> Dictionary:
 	var out: Dictionary = {"face": "teach", "phase": "empty", "text": "", "chips": []}
 	# (build 142) a vision skill clicked: its explanation and its one-tap chips, in the chat
 	var open_skill: String = String(m.get_meta("teach_skill_open", ""))
-	if open_skill != "" and not skill_chips(open_skill).is_empty():
+	if open_skill != "" and not skill_chips(m, open_skill).is_empty():
 		for c: Variant in vision_skills(m):
 			if String((c as Dictionary).id) == open_skill:
 				out.phase = "skill_" + open_skill.replace(" ", "_")
-				out.text = String((c as Dictionary).says)
-				out.chips = skill_chips(open_skill)
+				out.text = String((c as Dictionary).says) if bool((c as Dictionary).get("ready", true)) else "Room: %s." % String((c as Dictionary).get("reason", ""))
+				out.chips = skill_chips(m, open_skill)
 				return out
 	var learn: Array = [{"label": "learn", "taps": [{"do": "teach_empty"}]}]
 	if not practice.is_empty():

@@ -2,7 +2,7 @@ extends "res://ui/face.gd"
 ## 03 TEACH (gd6, owner-approved redesign): ALL vision on ONE hexagonal grid, a data
 ## visualisation. No menus, no rectangles: geometry only, every mark a reading or a handle.
 ##   look     the centre cell: the newest camera frame, its outline gold while the lens is open
-##   skill    ring 1 around look: Hexy's camera vision skills (find, person, check, room); the centre is Look
+##   skill    ring 1 around look: Hexy's camera vision skills (find, person, check, room = ARCore pins: dots = pins, arrow + m to the nearest); the centre is Look
 ##            the arc = level; Room dashed (pending); empty skill slots faint dashed
 ##   find     one cell per detected thing: its word, and an arc filled to its confidence
 ##   gallery  one cell per photo / clip taken (the shot store; Share no longer shows them):
@@ -175,6 +175,16 @@ func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
 				_bearing(at, s, cell.get("bearing"))
 				circle(at, s * (0.3 + 0.4 * clampf(float(cell.get("near", 0.0)), 0.0, 1.0)), Color(Kit.GOLD, 0.6), false, px(1.0))
 			word = ""
+		"room":
+			if bool(cell.get("ready", false)):
+				var n: int = int(cell.get("anchors", 0))
+				for k in range(mini(n, 6)):
+					circle(at + Vector2.from_angle(TAU * float(k) / 6.0 - PI / 2.0) * s * 0.42, s * 0.06, Kit.GOLD, true)
+				if cell.has("distance"):
+					_bearing(at, s, cell.get("bearing"))
+					word = "%d · %.1f m" % [n, float(cell.distance)]
+				else:
+					word = "%d" % n if n > 0 else word
 		"check":
 			var res: String = String(cell.get("result", ""))
 			if res == "pass":
