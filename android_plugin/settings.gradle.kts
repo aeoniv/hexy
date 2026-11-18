@@ -24,3 +24,4 @@ include(":ixvoice")
 include(":ixbody")
 
 include(":ixcap")
+include(":ixar")

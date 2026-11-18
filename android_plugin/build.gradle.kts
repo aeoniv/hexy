@@ -36,6 +36,6 @@ subprojects {
 
 tasks.register("exportAllAars") {
 	group = "hexy"
-	description = "Stage every plugin AAR (ixmnn, ixmesh, ixloc, ixvoice, ixbody, ixcap) into addons/<name>/bin/."
+	description = "Stage every plugin AAR (ixmnn, ixmesh, ixloc, ixvoice, ixbody, ixcap, ixar) into addons/<name>/bin/."
 	dependsOn(subprojects.map { "${it.path}:exportAars" })
 }
