@@ -21,7 +21,7 @@ const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Sp
 	# (gd6, build 736: the WHO chips logged "guide learn social" and did nothing: not routed) the social card
 	"social_who", "social_hand", "social_where", "social_when", "social_save",
 	# (gd6, owner-approved redesign) the six skill slots (learn_slots.gd)
-	"learn_slot", "learn_run", "learn_stop"]
+	"learn_slot", "learn_run", "learn_stop", "learn_card"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -90,7 +90,29 @@ static func view(m: Object) -> Dictionary:
 		"allow": m._dict("grants").get("sound") != true,
 		"pulse": int(m._now_ms / 1000) % 6, "auto": bool(t.get("auto", false)),
 		"card_input": String(m.get_meta("sense_last", "motion")),
-		"slots": LearnSlots.slots(m), "active": LearnSlots.active(m)}
+		"slots": LearnSlots.slots(m), "active": LearnSlots.active(m), "focus": LearnSlots.focus(m),
+		"extra": _extra(m), "centre": _centre_action(st, phase, bool(t.get("auto", false)))}
+
+
+## (build 151, restored) the old honeycomb's other sense cells: each opens its card.
+static func _extra(m: Object) -> Array:
+	var out: Array = []
+	for n in LearnSlots.EXTRA:
+		var c: Dictionary = Sense.learn_cell(m, n)
+		out.append({"id": n, "reader": bool(c.get("reader", false)), "active": bool(c.get("active", false))})
+	return out
+
+
+## (build 151, restored) the centre's old roads: a caught set keeps (save), a draft recorded the
+## old way pauses / resumes, a failed one is discarded; otherwise the centre is the stop.
+static func _centre_action(st: String, phase: String, auto: bool) -> Dictionary:
+	if phase == "captured":
+		return {"do": "learn_keep"}
+	if phase == "failed" and st == "finished":
+		return {"do": "learn_record_discard"}
+	if phase == "recording" and not auto:
+		return {"do": "learn_record_pause"} if st == "recording" else {"do": "learn_record_resume"}
+	return {"do": "learn_stop"}
 
 
 ## (gd2) What sharing a saved skill says (the mesh already advertises it at its save).
@@ -277,9 +299,11 @@ static func card(m: Object) -> Dictionary:
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
 		"learn_slot":
-			LearnSlots.tap_slot(m, String(a.get("id", "")))
+			LearnSlots.tap_slot(m, String(a.get("id", "")), now_ms)
 		"learn_stop":
 			LearnSlots.stop(m, now_ms)
+		"learn_card":
+			LearnSlots.fold(m, false)
 		"learn_run":
 			var r: Dictionary = LearnSlots.run(m, String(a.get("id", "")), String(a.get("how", "")), now_ms)
 			if r.has("practise"):
@@ -366,12 +390,16 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 				print("hexy proof: sense_close_ignored why=a try is open")
 				return {}
 			Sense.close(m, now_ms)
+			# (build 151) the card closed: its slot's pipe and focus too
+			LearnSlots.switch_to(m, "", now_ms, false)
+			m.set_meta("learn_slot_open", "")
 		"social_who", "social_hand", "social_where", "social_when", "social_save":
 			return Sense.social_tap(m, a, now_ms)
 		"sense_section":
 			Sense.set_section(m, String(a.get("name", "")), now_ms)
 		# (gd5) the rule builder
 		"rule_try":
+			LearnSlots.before_try(m, now_ms)
 			return Sense.try_now(m, now_ms)
 		"rule_name":
 			return Sense.name_start(m)

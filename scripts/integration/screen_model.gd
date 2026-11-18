@@ -1565,7 +1565,7 @@ const CONNECT_CHIPS: PackedStringArray = ["together_chat", "act_leave", "act_sto
 ## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.
 func sense_card_view() -> Dictionary:
 	if bool(Sense.card(self).get("hidden", false)):
-		return {}  # (gd6 Learn slots) a slot's pipe runs on the card, never its rectangle
+		return {}  # (build 151) a slot's card stays folded under its focus until its card handle
 	return Sense.view(self)
 
 
