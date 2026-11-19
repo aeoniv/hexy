@@ -141,14 +141,15 @@ func _test(ring: Object, m: Object) -> void:
 	var r0: float = _face.slot_at(0).distance_to(c0)
 	for k in range(6):
 		var d: Vector2 = _face.slot_at(k) - c0
-		angles_ok = angles_ok and absf(d.length() - r0) < 0.01 and absf(wrapf(rad_to_deg(d.angle()) - (-90.0 + 60.0 * k), -180.0, 180.0)) < 0.01
+		var d0: Vector2 = _face.slot_at(0) - c0
+		angles_ok = angles_ok and absf(d.length() - r0) < 0.01 and absf(fposmod(rad_to_deg(d.angle() - d0.angle()) + 0.5, 60.0) - 0.5) < 0.01
 	var acts: Array = _face.hits.map(func(h): return h.action)
 	check(angles_ok and acts.filter(func(a): return a.do == "learn_slot").size() == 6 and acts.filter(func(a): return a.do == "learn_stop").size() == 1
-		and acts.filter(func(a): return a.do == "sense").size() == 8,
-		"six slots 60 deg apart around the centre, one click each, the centre one, the eight other sense cells kept (%d hits)" % acts.size())
+		and acts.size() == 7,
+		"Teach's structure: six cells 60 deg apart around the centre, one click each, nothing else (%d hits)" % acts.size())
 	check(slots.map(func(s): return String(s.id)) == ["motion", "light", "mic", "tilt", "baro", "loc"] and slots.all(func(s): return s.state == "empty"),
 		"the six senses, all empty at first")
-	check(not _face.items.any(func(it): return it.type == "rect" or it.type == "text"), "geometry only: no rectangles, no text menus on the face")
+	check(not _face.items.any(func(it): return it.type == "rect"), "no rectangles on the face")
 	# idle
 	_run(ring, 1.2, "open", m)
 	var pipes: Array = _proof("learn_pipes")
@@ -157,14 +158,14 @@ func _test(ring: Object, m: Object) -> void:
 	# click
 	var a: Dictionary = _click(m, "light")
 	var g: Dictionary = m.guide_view()
-	check(a.get("id") == "light" and String(g.text) == "Cover the top of the phone and I answer it. Tap do it now." and (g.chips as Array).map(func(c): return c.label) == ["do it now", "rules"],
-		"one click on light: one sentence, do it now and rules (%s)" % str(g))
+	check(a.get("id") == "light" and String(g.text) == "Cover the top of the phone and I answer it. Tap teach." and (g.chips as Array).map(func(c): return c.label) == ["teach", "rules", "more"],
+		"one click on light: one sentence, teach / rules / more (%s)" % str(g))
 	_face.show_view(m.face_view(4), 1.0)
-	check(String(m.face_view(4).focus.id) == "light" and String(m.face_view(4).focus.target) != "" and _face.hits.any(func(h): return h.action.do == "learn_card"),
-		"the focus on the face: the light reading, its target, the card handle (%s)" % str(m.face_view(4).focus))
+	check(String(m.face_view(4).focus.id) == "light" and String(m.face_view(4).focus.target) != "" and _face.hit_at(_face.size / 2.0).get("how", "") == "teach",
+		"selected: the light reading and its target in the centre area; the centre is teach (%s)" % str(m.face_view(4).focus))
 	check(_proof("learn_slot id=light state=empty").size() == 1, "learn_slot id=light state=empty")
 	# teach
-	m.guide_pressed("do it now", _t)
+	m.guide_pressed("teach", _t)
 	var st: Variant = ring.tick(_t).learn
 	check(st is Dictionary and bool(st.armed) and String(st.input) == "light", "teach runs for real: one try armed on light")
 	_run(ring, 0.1, "open", m)
@@ -177,7 +178,7 @@ func _test(ring: Object, m: Object) -> void:
 	check(String(_proof("learn_pipes")[-1]) == "hexy proof: learn_pipes active=light sensors=light,near", "learn_pipes active=light sensors=light,near")
 	# switch
 	_click(m, "baro")
-	m.guide_pressed("do it now", _t)
+	m.guide_pressed("teach", _t)
 	check(_proof("learn_switch from=light to=none").size() == 1 and String(m.face_view(4).active) == "baro"
 		and (m.face_view(4).slots as Array).filter(func(s): return s.state == "teaching").size() == 1,
 		"teaching baro stops light first: one active %s" % str(_proof("learn_switch")))
@@ -186,7 +187,7 @@ func _test(ring: Object, m: Object) -> void:
 	check(String(m.face_view(4).active) == "" and _proof("learn_switch from=baro to=none").size() == 1, "the centre stops it")
 	# leave
 	_click(m, "light")
-	m.guide_pressed("do it now", _t)
+	m.guide_pressed("teach", _t)
 	_at(m, 5)
 	_run(ring, 1.2, "open", m)
 	check(String(m.get_meta("learn_active", "")) == "" and _proof("learn_switch from=light to=none").size() >= 1, "leaving Learn stops it")
@@ -194,7 +195,7 @@ func _test(ring: Object, m: Object) -> void:
 	# rounds
 	_at(m, 4)
 	_click(m, "light")
-	m.guide_pressed("do it now", _t)
+	m.guide_pressed("teach", _t)
 	_said.clear()
 	for k in range(3):
 		for w in range(20):
@@ -212,12 +213,20 @@ func _test(ring: Object, m: Object) -> void:
 	check(String(light.state) == "learned" and float(light.level) > 0.0 and String(m.face_view(4).active) == "",
 		"three rounds: light learned, its level arc, nothing runs (%s)" % str(light))
 	var g2: Dictionary = m.guide_view()
-	check((g2.chips as Array).map(func(c): return c.label) == ["do it now", "practise", "forget", "rules"], "learned: do it now / practise / forget / rules chips %s" % str(g2.chips))
+	check((g2.chips as Array).map(func(c): return c.label) == ["teach", "rules", "practise", "forget", "more"], "learned: teach / rules / practise / forget / more chips %s" % str(g2.chips))
 	m.guide_pressed("rules", _t)
 	var card: Dictionary = m.sense_card_view()
-	check(String(card.get("input", "")) == "light" and (card.rules as Array).size() == 1, "rules opens the light card again: its rule listed (on / off, forget, practise)")
+	check(String(card.get("input", "")) == "light" and (card.rules as Array).size() == 1 and bool(card.full), "rules opens the light card again: its rule listed (on / off, forget, practise)")
 	m.face_tap({"do": "sense_close"}, _t)
 	_click(m, "light")
 	m.guide_pressed("forget", _t)
 	_run(ring, 1.2, "open", m)
 	check(String(_slot(m, "light").state) == "empty", "forget runs: the slot empty again")
+	# more: the next six senses on the same six cells, back again
+	m.face_tap({"do": "sense_close"}, _t)
+	check(String(m.guide_view().text).begins_with("Tap a sense") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["more"], "nothing selected: 'Tap a sense', the more chip")
+	m.guide_pressed("more", _t)
+	check((m.face_view(4).slots as Array).map(func(x): return String(x.id)) == ["near", "steps", "peer", "clock", "camera", "words"]
+		and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"], "more: the next six senses, a back chip")
+	m.guide_pressed("back", _t)
+	check(String(m.face_view(4).slots[0].id) == "motion", "back: the first six")

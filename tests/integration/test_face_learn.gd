@@ -196,11 +196,11 @@ func _test_guide() -> void:
 	_at(m, 4)
 	_feed(m, fb, 2000)
 	var g: Dictionary = m.guide_view()
-	check(g.phase == "idle" and g.text == "Tap a sense: show Hexy a change, pick what it does" and _labels(g).is_empty(),
+	check(g.phase == "idle" and g.text == "Tap a sense: show Hexy a change, pick what it does" and _labels(g) == ["more"],
 		"guide idle: '%s' %s" % [g.text, str(_labels(g))])
 	var c: Dictionary = _chat(m, 2000)
-	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).is_empty(),
-		"guide idle: Hexy's last bubble is the line, no chip")
+	check(not c.guide.is_empty() and c.guide.guide == "learn line idle" and (c.guide.chips as Array).size() == 1,
+		"guide idle: Hexy's last bubble is the line, its one chip: more (build 152 navigation)")
 	check(not c.labels.has("learn"), "guide on 04: the chat's own 'learn' offer is not a second record chip %s" % str(c.labels))
 	m.face_tap({"do": "sense", "sense": "motion"}, 2010)
 	check(not fb.calls.any(func(x): return x[0] == "learn_record_start"), "a tap on motion opens its card; nothing starts by itself")

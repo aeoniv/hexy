@@ -3,6 +3,7 @@ const Spine = preload("res://scripts/logic/floor/spine.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
+const SenseGlyphWords = preload("res://ui/sense_glyph.gd")
 ## (gd6) 04 LEARN = SIX SKILL SLOTS around Hexy (60 deg apart), one per sense the phone can
 ## teach Hexy; the eight other sense cells of the old honeycomb sit on the outer ring and still
 ## open their cards. (build 151, owner: "impossible to teach anything, not enough information
@@ -15,7 +16,9 @@ const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 ## stop while one runs; leaving Learn stops it.
 ## Proof: learn_switch · learn_slot · learn_step · learn_run · learn_pipes (learn_pipes.gd).
 
-const IDS: PackedStringArray = ["motion", "light", "mic", "tilt", "baro", "loc"]
+## (build 152) two pages of six on the same six cells; the chat's "more" chip turns the page.
+const PAGES: Array = [["motion", "light", "mic", "tilt", "baro", "loc"], ["near", "steps", "peer", "clock", "camera", "words"]]
+const IDS: PackedStringArray = ["motion", "light", "mic", "tilt", "baro", "loc", "near", "steps", "peer", "clock", "camera", "words"]
 ## The other sense cells the old honeycomb had (each still opens its card).
 const EXTRA: PackedStringArray = ["near", "steps", "body", "peer", "clock", "camera", "sight", "words"]
 const SAYS: Dictionary = {
@@ -25,9 +28,15 @@ const SAYS: Dictionary = {
 	"tilt": "Tilt the phone and hold it, and I answer it.",
 	"baro": "Go up or down a floor and I answer it.",
 	"loc": "Go somewhere and stay, and I answer there.",
+	"near": "Cover the phone's top sensor and I answer it.",
+	"steps": "Walk and I answer your pace.",
+	"peer": "When we meet a Hexy, I do what you pick.",
+	"clock": "At the time you pick, I do what you pick.",
+	"camera": "The camera is read on Teach and Live, not here.",
+	"words": "Words are read from the chat, not here.",
 }
 ## What the person does now, per slot.
-const DO_NOW: Dictionary = {"motion": "move the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
+const DO_NOW: Dictionary = {"near": "cover the top of the phone", "steps": "walk", "motion": "move the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
 	"tilt": "tilt the phone and hold it", "baro": "go up or down a floor", "loc": "go somewhere and stay"}
 ## The sense a try is judged on and its unit (practice.gd MIN_STEP).
 const JUDGED: Dictionary = {"motion": ["body", "m/s²"], "light": ["light", "lx"], "mic": ["sound", "%"], "tilt": ["tilt", "°"],
@@ -35,6 +44,20 @@ const JUDGED: Dictionary = {"motion": ["body", "m/s²"], "light": ["light", "lx"
 const ROUNDS: int = 3
 ## After a try ends the next round arms by itself after this pause.
 const NEXT_MS: int = 2500
+
+
+static func card_of(id: String) -> String:
+	return String(Sense.CARD_OF.get(id, id))
+
+
+static func page(m: Object) -> int:
+	return int(m.get_meta("learn_page", 0))
+
+
+static func turn_page(m: Object) -> void:
+	m.set_meta("learn_page", (page(m) + 1) % PAGES.size())
+	m.set_meta("learn_slot_open", "")
+	ProofScript.raw("learn_page %d ids=%s" % [page(m), ",".join(PackedStringArray(PAGES[page(m)]))])
 
 
 static func active(m: Object) -> String:
@@ -56,25 +79,26 @@ static func _tries(m: Object, id: String) -> Array:
 
 
 static func slot(m: Object, id: String) -> Dictionary:
-	var rows: Array = Sense.skills_of(m, id)
-	var caught: int = _tries(m, id).filter(func(t): return t is Dictionary and bool(t.get("ok", false))).size()
+	var cid: String = card_of(id)
+	var rows: Array = Sense.skills_of(m, cid)
+	var caught: int = _tries(m, cid).filter(func(t): return t is Dictionary and bool(t.get("ok", false))).size()
 	var best: float = 0.0
 	for r in rows:
 		best = maxf(best, 0.35 + 0.65 * float(int(r.well)) / float(Sense.WELL_SEGMENTS))
 	var st: String = "empty"
-	if active(m) == id:
+	if active(m) == cid and active(m) != "":
 		st = "teaching"
 	elif not rows.is_empty():
 		st = "learned"
 	return {"id": id, "state": st, "round": mini(ROUNDS, caught + 1) if st == "teaching" else 0, "caught": mini(ROUNDS, caught),
-		"level": best if not rows.is_empty() else 0.0, "skills": rows.size(), "ready": Sense.can_record_input(m, id),
+		"level": best if not rows.is_empty() else 0.0, "skills": rows.size(), "ready": Sense.can_record_input(m, cid) or Sense.SOCIAL_INPUTS.has(cid),
 		"open": String(m.get_meta("learn_slot_open", "")) == id}
 
 
 static func slots(m: Object) -> Array:
 	var out: Array = []
-	for id in IDS:
-		out.append(slot(m, id))
+	for id in PAGES[page(m)]:
+		out.append(slot(m, String(id)))
 	return out
 
 
@@ -130,10 +154,10 @@ static func step(m: Object, now_ms: int) -> void:
 static func tap_slot(m: Object, id: String, now_ms: int = 0) -> void:
 	if not IDS.has(id):
 		return
-	if active(m) != "" and active(m) != id:
+	if active(m) != "" and active(m) != card_of(id):
 		switch_to(m, "", now_ms)
 	m.set_meta("learn_slot_open", id)
-	if String(Sense.card(m).get("input", "")) != id:
+	if String(Sense.card(m).get("cell", "")) != id:
 		Sense.open(m, id, now_ms)
 		fold(m, true)
 	ProofScript.raw("learn_slot id=%s state=%s" % [id, String(slot(m, id).state)])
@@ -145,6 +169,7 @@ static func fold(m: Object, folded: bool) -> void:
 	if c.is_empty():
 		return
 	c["hidden"] = folded
+	c["full"] = not folded  # (build 152) on Learn the card is a full-face view with a back hex
 	m.set_meta("sense_card", c)
 	ProofScript.raw("learn_card %s input=%s" % ["folded" if folded else "open", String(c.get("input", ""))])
 
@@ -159,7 +184,8 @@ static func stop(m: Object, now_ms: int) -> void:
 static func before_try(m: Object, now_ms: int) -> void:
 	var input: String = String(Sense.card(m).get("input", ""))
 	if int(m.state) == 4 and IDS.has(input):
-		m.set_meta("learn_slot_open", input)
+		if card_of(String(m.get_meta("learn_slot_open", ""))) != input:
+			m.set_meta("learn_slot_open", String(Sense.card(m).get("cell", input)))
 		switch_to(m, input, now_ms)
 
 
@@ -169,16 +195,28 @@ static func run(m: Object, id: String, how: String, now_ms: int) -> Dictionary:
 		return {}
 	ProofScript.raw("learn_run id=%s how=%s" % [id, how])
 	match how:
+		"rules":
+			var cid0: String = card_of(id)
+			if String(Sense.card(m).get("input", "")) != cid0:
+				Sense.open(m, id, now_ms)
+			m.set_meta("learn_slot_open", id)
+			fold(m, false)
+			return {}
 		"teach":
-			if not Sense.can_record_input(m, id):
-				var why: String = Sense.held_why(m, id) if Sense.HELD.has(id) else "allow it first (allow on the card)"
+			if Sense.SOCIAL_INPUTS.has(card_of(id)):
+				return run(m, id, "rules", now_ms)  # who / where / when are picked on the card
+			if not Sense.learns(card_of(id)):
+				m.say(String(SAYS.get(id, "This one cannot learn yet.")), now_ms)
+				return {}
+			if not Sense.can_record_input(m, card_of(id)):
+				var why: String = Sense.held_why(m, card_of(id)) if Sense.HELD.has(card_of(id)) else "allow it first (rules, then allow)"
 				m.say("%s: %s" % [id.capitalize(), why if why != "" else "this phone cannot read it"], now_ms)
 				return {}
-			if String(Sense.card(m).get("input", "")) != id:
+			if String(Sense.card(m).get("input", "")) != card_of(id):
 				Sense.open(m, id, now_ms)
 				fold(m, true)
 			m.set_meta("learn_slot_open", id)
-			switch_to(m, id, now_ms)
+			switch_to(m, card_of(id), now_ms)
 			m.set_meta("learn_auto_arm", true)
 			var r: Dictionary = Sense.try_now(m, now_ms)
 			if not bool(r.get("ok", false)):
@@ -189,17 +227,17 @@ static func run(m: Object, id: String, how: String, now_ms: int) -> Dictionary:
 			ProofScript.raw("learn_slot id=%s state=teaching round=%d" % [id, int(slot(m, id).round)])
 			return r
 		"practise":
-			var rows: Array = Sense.skills_of(m, id)
+			var rows: Array = Sense.skills_of(m, card_of(id))
 			if rows.is_empty():
 				m.say("Nothing learned on %s yet: teach me first." % id, now_ms)
 				return {}
 			switch_to(m, "", now_ms)
 			return {"practise": String(rows[0].name)}
 		"forget":
-			if active(m) == id:
+			if active(m) == card_of(id):
 				switch_to(m, "", now_ms)
 			var n: int = 0
-			for r in Sense.skills_of(m, id):
+			for r in Sense.skills_of(m, card_of(id)):
 				if bool(m.act(Spine.ACT_SKILL_FORGET, {"name": String(r.name)}).get("ok", false)):
 					n += 1
 			m.say("Forgot %d %s skill%s." % [n, id, "" if n == 1 else "s"], now_ms)
@@ -216,15 +254,17 @@ static func target_words(id: String) -> String:
 	return ("change ≥ %s %s" % [str(stp), String(j[1])]) if stp != null else ""
 
 
-## THE FOCUS of the open slot: {id, value, trace, target, phase ready|armed|caught|missed|
-## full|saving|allow|cannot|refused, left_s, marks [ok|miss], caught, rounds, why, text}.
+## THE FOCUS of the selected slot, drawn in the centre area: {id, card, value, trace, target,
+## phase ready|armed|caught|missed|full|saving|allow|cannot|refused|social, left_s, marks,
+## caught, rounds, why, text, running}.
 static func focus(m: Object) -> Dictionary:
 	var id: String = String(m.get_meta("learn_slot_open", ""))
 	if not IDS.has(id) or int(m.state) != 4:
 		return {}
-	var c: Dictionary = Sense.view(m) if String(Sense.card(m).get("input", "")) == id else {}
+	var cid: String = card_of(id)
+	var c: Dictionary = Sense.view(m) if String(Sense.card(m).get("input", "")) == cid else {}
 	var sh: Dictionary = c.get("show", {}) if c.get("show") is Dictionary else {}
-	var tries: Array = _tries(m, id)
+	var tries: Array = _tries(m, cid)
 	var marks: Array = []
 	var ok_n: int = 0
 	for t in tries:
@@ -232,30 +272,38 @@ static func focus(m: Object) -> Dictionary:
 			ok_n += 1 if bool(t.get("ok", false)) else 0
 			marks.append("ok" if bool(t.get("ok", false)) else "miss")
 	var phase: String = String(sh.get("phase", "ready"))
-	if phase == "ready" and not tries.is_empty() and active(m) == id:
+	if phase == "ready" and not tries.is_empty() and active(m) == cid:
 		phase = "caught" if bool((tries[-1] as Dictionary).get("ok", false)) else "missed"
 	var why: String = String((tries[-1] as Dictionary).get("why", "")) if not tries.is_empty() else ""
 	var val: String = Sense.cell_value(m, id)
-	return {"id": id, "value": val if val != "" else String(c.get("value", "")), "trace": Sense.trace(m, id, 32),
-		"target": target_words(id), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "marks": marks.slice(maxi(0, marks.size() - 6)),
+	return {"id": id, "card": cid, "value": val if val != "" else String(c.get("value", "")), "trace": Sense.trace(m, cid, 32),
+		"target": target_words(cid), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "marks": marks.slice(maxi(0, marks.size() - 6)),
 		"caught": mini(ok_n, ROUNDS), "rounds": ROUNDS, "why": "no change seen" if why == "no_change" else why,
-		"text": String(sh.get("text", "")), "running": active(m) == id}
+		"text": String(sh.get("text", "")), "running": active(m) == cid and active(m) != ""}
 
 
-## THE STEP LINE while a slot is open: one short sentence of what to do now, the chips valid now.
+## THE CHAT LINE on Learn (while the card is not open full): one short sentence of what to do
+## now and the chips valid now. Nothing selected: "Tap a sense", the "more" chip.
 static func guide(m: Object) -> Dictionary:
-	var id: String = String(m.get_meta("learn_slot_open", ""))
-	if id == "" or not IDS.has(id) or int(m.state) != 4:
+	if int(m.state) != 4:
 		return {}
-	# the card open (unfolded) or a recording of the old way: the card's own guide (learn.gd)
 	var c: Dictionary = Sense.card(m)
 	if (not c.is_empty() and not bool(c.get("hidden", false))) or (not m._dict("learn").is_empty() and not bool(m._dict("learn").get("auto", false))):
+		return {}  # the card open full, or a recording of the old way: the card's own guide (learn.gd)
+	var more: Dictionary = {"label": "more" if page(m) == 0 else "back", "taps": [{"do": "learn_page"}]}
+	var id: String = String(m.get_meta("learn_slot_open", ""))
+	if id == "" or not IDS.has(id):
+		var learned: String = String(m.get_meta("learn_learned", ""))
+		if c.is_empty() and m.saving == "" and learned != "" and m.get_meta("learn_saving", false):
+			return {"face": "learn", "phase": "saved", "text": "%s is saved · it is on" % learned, "chips": [more]}
+		if c.is_empty() and m.saving == "":
+			return {"face": "learn", "phase": "idle", "text": "Tap a sense: show Hexy a change, pick what it does" if page(m) == 0 else "Six more senses: tap one, or back", "chips": [more]}
 		return {}
 	var s: Dictionary = slot(m, id)
 	var f: Dictionary = focus(m)
 	var doing: String = String(DO_NOW.get(id, "show me"))
 	var left: int = ROUNDS - int(f.get("caught", 0))
-	var text: String = String(SAYS[id]) + " Tap do it now."
+	var text: String = String(SAYS.get(id, "")) + (" Tap teach." if Sense.learns(card_of(id)) or Sense.SOCIAL_INPUTS.has(card_of(id)) else "")
 	match String(f.get("phase", "ready")):
 		"armed":
 			text = "%s%s now · %d s" % [doing.left(1).to_upper(), doing.substr(1), ceili(float(f.left_s))]
@@ -266,15 +314,16 @@ static func guide(m: Object) -> Dictionary:
 		"full", "saving":
 			text = "Learned it. Saving."
 		"allow", "cannot", "refused":
-			text = "%s: %s" % [id.capitalize(), String(f.text)]
+			text = "%s: %s" % [SenseGlyphWords.word(id).capitalize(), String(f.text)]
 		_:
 			if String(s.state) == "learned":
-				text = "%s I know %d. Teach another, practise, or forget." % [String(SAYS[id]), int(s.skills)]
-	var chips: Array = [{"label": "do it now", "taps": [{"do": "learn_run", "id": id, "how": "teach"}]}]
+				text = "%s I know %d. Teach another, practise, or forget." % [String(SAYS.get(id, "")), int(s.skills)]
+	var chips: Array = [{"label": "teach", "taps": [{"do": "learn_run", "id": id, "how": "teach"}]},
+		{"label": "rules", "taps": [{"do": "learn_run", "id": id, "how": "rules"}]}]
 	if int(s.skills) > 0:
 		chips.append({"label": "practise", "taps": [{"do": "learn_run", "id": id, "how": "practise"}]})
 		chips.append({"label": "forget", "taps": [{"do": "learn_run", "id": id, "how": "forget"}]})
-	chips.append({"label": "rules", "taps": [{"do": "learn_card"}]})
 	if active(m) != "":
 		chips.append({"label": "stop", "taps": [{"do": "learn_stop"}]})
+	chips.append(more)
 	return {"face": "learn", "phase": "slot_" + String(f.get("phase", s.state)), "text": text, "chips": chips}
