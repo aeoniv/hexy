@@ -1094,8 +1094,13 @@ var _detect_every_ms: int = 0
 
 func set_detect_every(ms: int) -> void:
 	_detect_every_ms = ms
-	# a JNI singleton answers has_method false: call it (an older plugin logs the miss)
-	if _detector != null and (_detector.get_class() == "JNISingleton" or _detector.has_method("detect_every")):
+	# a JNI singleton answers has_method false: it is called directly (an older plugin logs
+	# the miss); a script double that does not carry the setter is skipped by its script
+	if _detector == null:
+		return
+	if _detector.get_class() == "JNISingleton" or _detector.get_script() == null:
+		_detector.call("detect_every", ms)
+	elif (_detector.get_script() as Script).get_script_method_list().any(func(m: Dictionary) -> bool: return m["name"] == "detect_every"):
 		_detector.call("detect_every", ms)
 
 

@@ -190,6 +190,15 @@ const ENTRIES: Dictionary = {
 		"why": "CameraX (camera-core): disabled, not exported; holds the default camera config provider"},
 	"androidx.camera.core.impl.MetadataHolderService.DEFAULT_CONFIG_PROVIDER": {"by": "ixbody|ixcap",
 		"why": "CameraX: names Camera2Config's provider for that holder"},
+	# (ixar) ARCore (optional), Room on Teach: addons/ixar, scripts/logic/lens/ar_room.gd.
+	# The InstallActivity is the plugin's own install flow (not exported, singleTop, no
+	# taskAffinity): the one-activity rule below stays strict for every other activity.
+	"com.google.ar.core": {"by": "ixar",
+		"why": "ARCore optional meta-data (Room on Teach; ar_room.gd): the app runs without ARCore"},
+	"com.google.ar.core.min_apk_version": {"by": "ixar",
+		"why": "ARCore: the least ARCore APK the plugin accepts (Room on Teach; ar_room.gd)"},
+	"com.google.ar.core.InstallActivity": {"by": "ixar",
+		"why": "ARCore's own install/update flow, started only by ixar's request_install (ar_room.gd); not exported"},
 	# (pv2) datatransport's four entries left: they are in UPLOAD_ABSENT below.
 }
 const ENTRY_KINDS: PackedStringArray = ["activity", "activity-alias", "service", "receiver", "provider", "meta-data"]
