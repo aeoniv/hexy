@@ -238,7 +238,7 @@ func _test_face_taps() -> void:
 		m.face_tap(f.hit_at(at), 10)
 	f.show_view(m.face_view(3), 1.0)
 	check(String(m.face_view(3).active) == "loom", "tapping Find then Loom on the face: only Loom")
-	var hot: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "poly" and it.get("fill") == Color(Kit.GOLD, 0.45))
+	var hot: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it.get("type", "")) == "poly" and it.get("stroke") == Kit.GOLD and float(it.get("width", 0.0)) == f.px(1.6))
 	check(hot.size() == 1, "one highlighted cell (%d)" % hot.size())
 	var stop: Dictionary = f.hit_at(f.size / 2.0)
 	m.face_tap(stop, 20)

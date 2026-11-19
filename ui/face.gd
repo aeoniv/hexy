@@ -231,6 +231,39 @@ func button_at(br: Rect2, label_text: String, action: Dictionary) -> void:
 	hit(br, action)
 
 
+## Share's native act cell (ui/faces/face_share.gd _doors): a flat-top hexagon of side s, ready =
+## cyan wash + 1 px cyan rim, not ready = bare 0.7 px rim; its word (INK, MUTED when dim); an
+## optional action word in bold GOLD; an optional 3 px progress bar; picked = an inner GOLD rim.
+func act_cell(at: Vector2, s: float, ready: bool, picked: bool, word: String, button: String = "", frac: Variant = null, dashed: bool = false) -> void:
+	var pts: PackedVector2Array = Frame6.hexagon_points(at, s, true)
+	poly(pts, Color(Kit.ACCENT, 0.16) if ready else Style.NONE, Kit.ACCENT if ready else Color(Style.LINE, 0.6),
+		px(1.0 if ready else 0.7), px(3.0) if dashed else 0.0, px(3.0) if dashed else 0.0)
+	var fs: int = Style.type_px(Style.SMALL, u)
+	var two: bool = word != "" and button != ""
+	if word != "":
+		label(at + Vector2(0, -fs * 0.55 if two else fs * 0.35), word, fs, Kit.INK if ready else Kit.MUTED, true)
+	if button != "":
+		label(at + Vector2(0, fs * 0.55 if two else fs * 0.35), button, fs, Kit.GOLD if ready else Kit.MUTED, true, Kit.bold())
+	if frac is float:
+		var bw: float = s * 1.2
+		var by: float = at.y + s * 0.55
+		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(Style.LINE, 0.5), px(3.0))
+		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(3.0))
+	if picked:
+		poly(Frame6.hexagon_points(at, s * 0.92, true), Style.NONE, Kit.GOLD, px(1.6))
+
+
+## Share's peer dot: radius 5 units, GOLD filled when chosen, else a hollow MARK ring.
+func peer_dot(at: Vector2, chosen: bool) -> void:
+	var r: float = 5.0 * side() / 200.0
+	if chosen:
+		circle(at, r, Kit.GOLD, true)
+	else:
+		circle(at, r, Style.BRIGHT, false, px(1.4))
+
+const Frame6 = preload("res://ui/frame_geometry.gd")
+
+
 # --- drawing -------------------------------------------------------------------------
 
 func _draw() -> void:
