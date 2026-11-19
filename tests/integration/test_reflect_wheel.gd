@@ -84,7 +84,18 @@ func _face() -> void:
 	check(acts.count("rf_gate") == 64 and acts.count("rf_hour") == 12 and acts.has("rf_line") and acts.count("rf_need") == 6,
 		"the face draws 64 gates, 12 hours, six needs and the middle cell")
 	var texts: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
-	check(texts.has("sun") and texts.has("moon") and texts.has("cast"), "words, no icons: sun, moon, cast")
+	check(texts.has("10") and texts.has("later") and texts.has("you") and texts.has("hour") and texts.has("hexy"), "words, no icons: gate numbers, later, the three dials")
+	var gold: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text" and it["text"] == "10" and it["color"] == preload("res://ui/kit.gd").GOLD)
+	check(gold.size() == 1, "the Sun's gate is the gold number")
+	check(m.chips_now().map(func(c): return String(c.label)) == ["cast"], "Reflect's chips are Reflect's: %s" % str(m.chips_now().map(func(c): return String(c.label))))
+	# no two gate numbers overlap
+	var boxes: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text" and String(it["text"]).is_valid_int() and int(it["text"]) >= 1 and int(it["text"]) <= 64).map(func(it): return (it["rect"] as Rect2).grow(-1.0))
+	var clash: String = ""
+	for i in range(boxes.size()):
+		for j in range(i + 1, boxes.size()):
+			if (boxes[i] as Rect2).intersects(boxes[j]):
+				clash += "%s/%s " % [str(boxes[i]), str(boxes[j])]
+	check(clash == "", "no two numbers on the face overlap " + clash)
 	# tap through the face's own hits
 	t = _tap(s, cube, f, "rf_gate", 10, t)
 	check(m.chat_line(t).text.contains("Gate 10") and m.chat_line(t).text.contains("Sun"), "a gate tap explains it: " + m.chat_line(t).text)

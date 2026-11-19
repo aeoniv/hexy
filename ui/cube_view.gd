@@ -1247,8 +1247,13 @@ func _draw_face_ring() -> void:
 	for fig: Dictionary in birth_plan():
 		for bar: Dictionary in fig["bars"]:
 			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
+	# (gd6 Reflect redesign, build 156) on Reflect the ring of 8 stays behind the wheel: no
+	# links across it, the ring and its dots faint
+	var reflect: bool = int(model.get("state")) == 7
 	for op: Dictionary in face_ring_plan():
-		var c: Color = Color(Kit.EDGE, float(op["alpha"]))
+		var c: Color = Color(Kit.EDGE, float(op["alpha"]) * (0.3 if reflect else 1.0))
+		if reflect and String(op["op"]) == "line":
+			continue
 		match String(op["op"]):
 			"circle":
 				face_ring_layer.draw_arc(centre + Vector2(op["c"]), float(op["r"]), 0.0, TAU, 96, c, float(op["width"]), true)
