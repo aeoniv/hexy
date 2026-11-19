@@ -77,8 +77,8 @@ func _reflect(tag: String, R: float, u: float) -> void:
 	f.show_view(m.face_view(7), u)
 	var small: Array = f.items.filter(func(it: Dictionary) -> bool: return String(it["type"]) == "poly" and (it["pts"] as PackedVector2Array).size() == 6)
 	var doors: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "meet_door")
-	var cast: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rf_cast")
-	check(doors.is_empty() and small.size() == 1 and cast.size() == 1, "%s: Reflect's one hexagon is its cast handle, no Connect door (%d hexagons, %d doors)" % [tag, small.size(), doors.size()])
+	var cast: Array = f.hits.filter(func(h: Dictionary) -> bool: return String(h.action.get("do", "")) == "rf_line")
+	check(doors.is_empty() and small.size() >= 1 and cast.size() == 1, "%s: Reflect's middle cell casts, no Connect door (%d hexagons, %d doors)" % [tag, small.size(), doors.size()])
 	f.free()
 
 

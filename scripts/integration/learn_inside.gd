@@ -400,16 +400,16 @@ func _caster() -> String:
 
 func _cast_now() -> Dictionary:
 	var o: Object = _oracle()
-	var surface: Object = o.get("surface") if o != null else null
-	if surface == null or surface.get("cast") == null:
+	var c: Object = o.get("cast") if o != null else null
+	if c == null:
 		return {}
-	var rec: Dictionary = surface.cast.last()
+	var rec: Dictionary = c.last()
 	if rec.is_empty():
 		return {}
 	return {
 		"number": CastScript.number_of(rec),
 		"when": int(rec.get("when", 0)),
-		"signer": surface.cast.last_receipt().substr(0, 8),
+		"signer": c.last_receipt().substr(0, 8),
 	}
 
 

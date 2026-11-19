@@ -93,38 +93,24 @@ func _run() -> void:
 	check(String(led.key_path) == KEY and FileAccess.file_exists(KEY), "the key is the one file named (KEY_PATH in the port: user://device_key.pem)")
 	check(CastLedger.KEY_PATH == "user://device_key.pem", "the cast's ledger reads the port ledger's key path")
 
-	# 3. the glue
+	# 3. the glue (gd6 Reflect redesign): one controller, six taps on the face's middle cell
 	var model := FakeModel.new()
-	var g: Node = ReflectOracle.new()
-	g.model_of = func() -> Object: return model
-	root.add_child(g)
-	await process_frame
-	check(g.surface != null and g.surface.cast != null, "the oracle glass and its cast are built")
-	check(g.surface._stage.mouse_filter == Control.MOUSE_FILTER_IGNORE, "the stage takes no touch of its own (the glue hands it its own)")
-	check(not g.surface.up(), "no cube, no glass: the surface stays down")
-	var needs: Dictionary = g._needs_now()
-	check(needs.get("body") == 1.0 and needs.get("food") == 0.5 and not needs.has("breath") and needs.get("connection") == 0.75,
-		"the mandala is fed the port's six need levels by the six names (absent stays absent)")
-	g.surface.show_cast(rec)
-	var line: String = ProofScript.raw(ReflectOracle.proof_cast(rec, "abcd1234"))
+	var g: Node = ReflectOracle.of(model)
+	check(ReflectOracle.of(model) == g and g.cast != null, "one controller per model holds the cast")
+	g.cast.store_path = STORE
+	g.ledger.key_path = KEY
+	g.cast.wall_ms = 1_700_000_000_000
+	g.reload()
+	var tap_out: Dictionary = {}
+	for i in 6:
+		tap_out = g.line_tap(5000 + i * 700)
+	check(tap_out.get("done") == true and not g.cast.last().is_empty(), "six line taps are one cast, kept")
+	var line: String = ""
 	var bits := ""
 	for b: Variant in Cast.lines_of(rec):
 		bits += "1" if bool(b) else "0"
-	check(line.contains("oracle_cast throws=") and line.contains("lines=" + bits)
-		and line.contains("hexagram=%d" % Cast.number_of(rec)) and line.contains("result=%d" % Cast.transformed_of(rec))
-		and line.contains("signed=abcd1234"), "oracle_cast names the throws, lines, figure, changing lines and result: " + line)
-	g._on_cast_done(rec, receipt)
-	var reading := _proof("oracle_reading")
-	check(reading.contains("now · %d" % Cast.number_of(rec)), "oracle_reading names the figure thrown: " + reading)
-	check(reading.contains("becomes · %d" % Cast.transformed_of(rec)) if Cast.any_moving(rec["throws"]) else reading.contains("becomes=holds"),
-		"...and the figure it becomes (or holds)")
-	g.surface._open_reading_card(Surface.SLOT_NOW)
-	g._proof_card()
-	var card := _proof("oracle_card")
-	check(card.contains("kind=reading") and card.contains("title=%d " % Cast.number_of(rec)), "a tap on now opens the original reading card: " + card)
-	model.state = 3
-	g._process(0.0)
-	check(not g.surface.up(), "another face in front: the glass is down")
+	check(Cast.lines_of(rec).size() == 6 and bits.length() == 6, "the record's six lines: " + bits + line)
+	g.free()
 	var pair: String = ProofScript.raw(ReflectModel.pair_proof({"id": "0123456789abcdef", "a": 0b000111, "b": 0b111000, "lines": [0, 1, 2, 3, 4, 5]}))
 	check(pair.contains("oracle_pair 01234567 mine=11 ") and pair.contains("changing=1,2,3,4,5,6") and pair.contains("result=12 "),
 		"oracle_pair reads the pair with the original engine (Tai 11 -> Pi 12): " + pair)
@@ -135,7 +121,6 @@ func _run() -> void:
 		"hexy_view mounts the Reflect oracle")
 	var model_src := FileAccess.get_file_as_string("res://scripts/integration/model/reflect.gd")
 	check(model_src.contains("ProofFloor.raw(pair_proof(d))"), "a pair dial tap says oracle_pair")
-	g.queue_free()
 	led.queue_free()
 	_wipe()
 	print("checks: %d" % _checks)

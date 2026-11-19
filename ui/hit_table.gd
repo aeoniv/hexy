@@ -130,7 +130,6 @@ static func collect(screen: Control, face_name: String) -> Array:
 				if rows != null and rows.visible:
 					_face_hits(out, face_name, rows.get("hits"), cube.position, rows.position, rows)
 			if st == 7:
-				_reflect_hits(out, f, cube.position + Rect2(cube.get("content")).position)
 				_seats(out, cube)
 	# The chat: the field, its send mark, and the chips on the lines.
 	if chat != null and chat.visible:

@@ -78,16 +78,11 @@ func _run() -> void:
 	root.add_child(face)
 	face.size = Vector2(388, 388)
 	face.show_view(v, 1.0)
-	check(face.items.any(func(it): return it.get("mark") == "pair_count" and it.get("index") == 3), "first phone draws the pair count")
-	check(face.items.filter(func(it): return it.get("mark") == "cast_line" and it.get("index") == 0).size() >= 6
-		and face.items.any(func(it): return it.get("mark") == "marker" and it.get("marker") == "cast"), "cast draws six solid or broken lines plus its marker")
-	check(face.hit_at(face.point(148.9, v.angles[int(v.cast.figure)])).get("marker") == "cast", "the local cast marker has a reachable tap")
-	var collision: Dictionary = v.duplicate(true)
-	collision.markers["hexy"] = int(v.cast.figure)
-	face.show_view(collision, 1.0)
-	check(face.hit_at(face.point(148.9, v.angles[int(v.cast.figure)])).get("marker") == "cast", "cast marker wins when the own figure occupies the same wheel place")
+	# (gd6 Reflect redesign) the plate's pair dials and cast marker are gone: the wheel of gates
+	# and the middle cast cell are the face; the pair stays a reading (pair_dials, rf_pair).
+	check(face.hits.any(func(h): return h.action.get("do") == "rf_line"), "first phone draws the middle cast cell")
 	face.show_view(mb.face_view(7), 1.0)
-	check(face.items.any(func(it): return it.get("mark") == "pair_count" and it.get("index") == 3), "second phone draws the same pair count")
+	check(face.hits.filter(func(h): return h.action.get("do") == "rf_gate").size() == 64, "second phone draws the 64 gates")
 	check(Reflect.pair_dials({"X": 3, "peers": [{"id": "old", "linked": false, "hexagram": 37}]}).is_empty(), "unlinked peers cannot supply a pair dial")
 	check(Reflect.pair_dials({"X": 3, "peer_histories": {"peers": [{"figure": 37}]}}).is_empty(), "old received history cannot masquerade as a current figure advert")
 	check(Reflect.pair_dials({"X": null, "peers": a.peers()}).is_empty(), "missing own figure cannot become zero")

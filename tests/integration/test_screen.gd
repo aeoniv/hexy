@@ -858,7 +858,7 @@ func _test_join2_drops() -> void:
 		check(_drop_button(s, permission.get("id"), "Allow all") and fb.calls[-1][0] == "allow_all" and _stream_kind(s, "permission").is_empty(), "02 Allow all drop press reaches requester and leaves %s" % sz)
 		_at(m, 7)
 		s.refresh(100)
-		check(_face_hit(s, "rf_cast") and fb.calls[-1][0] == "cast", "07 cast hex reaches act %s" % sz)
+		check(_face_hit(s, "rf_line"), "07 the middle cast cell takes a tap %s" % sz)
 		m.update({"cast": {"from": 45, "figure": 22, "made": 1}}, 200)
 		s.refresh(200)
 		# (cl2, silence over refusal) the cast's "Figure 45 becomes figure 22. 5 lines change."

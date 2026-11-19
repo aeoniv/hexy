@@ -72,7 +72,7 @@ func _test_absent() -> void:
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("core_face") if n == 1 else cube.get("face")
 	var texts: String = " ".join(PackedStringArray((f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))))
-	check(texts.is_empty(), "absent 07: no sentences on the plate")
+	check(not (f.get("items") as Array).any(func(it): return it["type"] == "text" and String(it["text"]).contains(" ")), "absent 07: no sentences on the plate (words and numbers only)")
 	check(not (s.get("model").call("stream_view") as Array).any(func(d): return String(d.id).begins_with("card:")),
 		"absent %02d: no model, no card -- the row stays reserved" % n)
 	var line: String = m.chat_line(2000)["text"]
