@@ -76,9 +76,29 @@ func board_point(n: int, f: float) -> Vector2:
 	return _ctr() + Vector2(cos(a), sin(a)) * side() / 2.0 * f
 
 
-## Where recipient node `i` of `n` sits: 88 units out, from 30 degrees.
+## (gd6, owner-approved Share redesign) THE ONE CIRCLE of the near Hexys: radius PEER_FRAC of
+## the disc, outside the honeycomb's second ring (where the shot hexagons sit).
+const PEER_FRAC: float = 0.74
+
+
+## Where a near Hexy sits: on the one circle at its angle (degrees clockwise from the top,
+## share.gd peer_angles: its REAL bearing, else the radar's own slot; never random).
+func peer_at(deg: float) -> Vector2:
+	var a: float = deg_to_rad(deg)
+	return _ctr() + Vector2(sin(a), -cos(a)) * side() / 2.0 * PEER_FRAC
+
+
+## Where recipient node `i` of `n` sits when the view holds no angle for it: its even slot.
 func node_at(i: int, n: int) -> Vector2:
-	return _ctr() + Frame.place_cell(side() / 2.0 * 0.62, i, n, 30.0)
+	return peer_at(fposmod(30.0 + 360.0 * float(i) / float(maxi(1, n)), 360.0))
+
+
+## Node `id`'s place: its angle from the view, else its even slot.
+func _node_pos(v: Dictionary, id: String, i: int, n: int) -> Vector2:
+	var pa: Variant = v.get("peer_angles")
+	if pa is Dictionary and (pa as Dictionary).get(id) is Dictionary:
+		return peer_at(float(((pa as Dictionary)[id] as Dictionary).get("angle", 0.0)))
+	return node_at(i, n)
 
 
 ## A hexagon of w x h CSS px about `at`, filled, or hollow (its rim only).
@@ -103,7 +123,7 @@ func build(v: Dictionary) -> void:
 	var nodes: Array = v.get("nodes", []) if v.get("nodes") is Array else []
 	var npos: Dictionary = {}
 	for i in range(nodes.size()):
-		npos[String(nodes[i]["id"])] = node_at(i, nodes.size())
+		npos[String(nodes[i]["id"])] = _node_pos(v, String(nodes[i]["id"]), i, nodes.size())
 	var transfers: Array = v.get("transfers", []) if v.get("transfers") is Array else []
 	for t in transfers:
 		if npos.has(String(t["to"])):
@@ -250,6 +270,7 @@ func _exchange_shell(npos: Dictionary, x: Dictionary, transfers: Array) -> void:
 ## The advertised names come from the selected linked peer's mesh advert.
 func _pay_picker(v: Dictionary) -> void:
 	backdrop()
+	hex_handle(_ctr() + Vector2(-0.30, -0.38) * side(), "outline", "back", {"do": "share_back"})  # one level deep, a visible back
 	var skills: Array = v.get("pay_skills", []) if v.get("pay_skills") is Array else []
 	var c: Vector2 = _ctr()
 	var shown: int = skills.size()
@@ -349,9 +370,14 @@ func _doors(v: Dictionary, modal: bool) -> void:
 		if String(_acts_drawn.get(String(d["name"]), "")) != said:
 			_acts_drawn[String(d["name"])] = said
 			print("hexy drawn: share_act " + said)
+		# (gd6 Share redesign) one click: a running act stops; the selected act starts; any
+		# other selects (its purpose and chips in the chat). The selected cell has a gold rim.
+		var picked: bool = String(d["name"]) == String(v.get("share_open", ""))
+		if picked:
+			poly(HexGrid.hexagon(at, s * 0.92), Style.NONE, Kit.GOLD, px(1.6))
 		if not modal:
 			hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6),
-				{"do": "share_stop" if running else "activity_door", "act": String(d["name"])})
+				{"do": "share_stop" if running else ("activity_door" if picked else "share_cell"), "act": String(d["name"])})
 		if String(d["name"]) == String(v.get("net_ring", "")):
 			_handles(v, at, modal)
 
@@ -410,10 +436,9 @@ func _draw_moment(value: Variant, modal: bool = true) -> void:
 	if textures.size() != 2:
 		_shot_drawn = ""
 		return
-	var c: Vector2 = _ctr() + Vector2(0.0, side() * 0.34)
-	var radius: float = side() * 0.12
+	var radius: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1) * 0.62
 	for i in range(2):
-		var at: Vector2 = c + Vector2(-1.25 if i == 0 else 1.25, 0.0) * radius
+		var at: Vector2 = shot_cell(i)
 		var pts: PackedVector2Array = HexGrid.hexagon(at, radius)
 		var uv := PackedVector2Array()
 		for point: Vector2 in pts:
@@ -424,3 +449,15 @@ func _draw_moment(value: Variant, modal: bool = true) -> void:
 	if now != _shot_drawn:
 		print("hexy drawn: shot hexagons 2")
 	_shot_drawn = now
+
+
+## (gd6 Share redesign) Where shot still `i` sits: on the doors' own honeycomb, its second ring,
+## the cells lowest on the screen first (then left to right) -- a grid cell, never a free place.
+func shot_cell(i: int) -> Vector2:
+	var s: float = HexGrid.side_to_touch(side() / 2.0 * 0.5, 1)
+	var ring2: Array = []
+	for cell: Dictionary in HexGrid.cells(2, s):
+		if int(cell["ring"]) == 2:
+			ring2.append(Vector2(cell["at"]))
+	ring2.sort_custom(func(a: Vector2, b: Vector2) -> bool: return a.y > b.y + 0.01 or (absf(a.y - b.y) <= 0.01 and a.x < b.x))
+	return _ctr() + Vector2(ring2[i % ring2.size()])

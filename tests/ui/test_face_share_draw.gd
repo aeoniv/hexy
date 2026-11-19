@@ -245,7 +245,7 @@ func _fresh(side: float, u: float, tag: String) -> void:
 	var f0 = _face(m0, side, u, tag)
 	check(f0.hits.filter(func(h): return h.action.do == "pick").is_empty(), "[%s] no figure: the pieces have no square and are not drawn" % tag)
 	_f_now = f
-	var door_hit: Array = f.hits.filter(func(h): return h.action == {"do": "activity_door", "act": "rhythm"})
+	var door_hit: Array = f.hits.filter(func(h): return h.action == {"do": "share_cell", "act": "rhythm"})  # (gd6 Share redesign) tap = select
 	check(door_hit.size() == 1, "[%s] rhythm has one Share door handle" % tag)
 	_f_now = f
 	check(_items(f, "rect").is_empty(), "[%s] no rectangles" % tag)
@@ -408,7 +408,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 	var base: Dictionary = {"records": [], "wallet": _wallet(3), "peers": [_peer("p1", 0, 1)], "events": []}
 	var m = _model(base, rec)
 	var f = _face(m, side, u, tag)
-	var node_at: Vector2 = f.node_at(0, 1)
+	var node_at: Vector2 = f._node_pos(f.view, "p1", 0, 1)  # (gd6 Share redesign) its angle on the one circle
 	var steps: Array = [["confirm", false, null, 0.9], ["receive", false, null, 0.75], ["staged", false, null, 0.6], ["restore", false, null, 0.45], ["done", true, null, 0.3], ["failed", true, "link lost", 0.5]]
 	var walked: bool = true
 	var last: float = INF
@@ -437,7 +437,7 @@ func _exchange(side: float, u: float, tag: String) -> void:
 				walked = walked and ids == ["exch_retry"] and words.has("retry") and not words.has("confirm")
 		else:
 			var ids2: Array = f.hits.map(func(h): return String(h["action"]["do"]))
-			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 0 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") == 6
+			walked = walked and not ids2.has("exch_confirm") and not ids2.has("exch_retry") and ids2.count("pick") == 0 and ids2.count("to") == 1 and ids2.count("activity_door") + ids2.count("share_stop") + ids2.count("share_cell") == 6
 	check(walked, "[%s] the exchange's hexagon walks from its node to the centre by step (confirm .9, receive .75, staged .6, restore .45, done .3; failed stops at .5); a shell with handles only while it waits for me or failed" % tag)
 	# The handles are touched like any other: through the face.
 	var e1: Dictionary = base.duplicate()

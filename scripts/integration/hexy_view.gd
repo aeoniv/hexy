@@ -571,6 +571,7 @@ func _process(_delta: float) -> void:
 	_attach_teach_find()
 	_attach_reflect_oracle()
 	_attach_learn_pipes()
+	_attach_share_pipes()
 	_attach_agent_chat()
 	if driver.replaying():
 		replay_frame()
@@ -681,6 +682,18 @@ func _attach_reflect_oracle() -> void:
 ## (gd6, owner-approved Learn redesign: "remove the rectangle inside dashboard; six skill slots
 ## only") 04 Learn is six skill slots on the face (ui/faces/face_learn.gd); the inside dashboard
 ## (learn_inside.gd) is no longer mounted. Its one-pipe controller is created at startup.
+const SHARE_PIPES_PATH: String = "res://scripts/integration/share_pipes.gd"
+var share_pipes: Node = null
+func _attach_share_pipes() -> void:
+	if share_pipes != null or (boot_stage != "" and boot_stage != "done"):
+		return
+	share_pipes = (load(SHARE_PIPES_PATH) as GDScript).new()
+	share_pipes.name = "SharePipes"
+	share_pipes.model_of = func() -> Object: return model
+	share_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Time.get_ticks_msec()
+	add_child(share_pipes)
+
+
 const LEARN_PIPES_PATH: String = "res://scripts/integration/learn_pipes.gd"
 var learn_pipes: Node = null
 func _attach_learn_pipes() -> void:
