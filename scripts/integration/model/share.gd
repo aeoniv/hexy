@@ -35,7 +35,7 @@ const STEP_T: Array[float] = [0.9, 0.75, 0.6, 0.45, 0.3]
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
 ## pick: a kind hexagon.  to: a recipient node.  state / incoming: a hexagon on its way.
 ## exch_*: the handles of an exchange that waits for me, or failed.
-const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "shot_hold"]
+const TAPS: PackedStringArray = ["pick", "to", "state", "incoming", "exch_confirm", "exch_refuse", "exch_retry", "activity_door", "join_offer", "pay_skill", "song_pause", "song_resume", "song_retry", "share_stop", "net_press", "shot_hold", "share_cell", "share_back"]
 ## (port batch 2) The two cells the owner added to the honeycomb: LOOK (one tap, the original
 ## world_sense look) and LIVE (the original live wire's start / stop, on_live_set).
 const CELL_LOOK: String = "look"
@@ -44,6 +44,20 @@ const CELL_LIVE: String = "live"
 ## (together.gd); the original bar's handles (song share/sync/beat/calibrate/pause/resume,
 ## shot join/arm/cut) are off the screen. net_press stays a tap id for the seams only.
 const RING_HANDLES: Dictionary = {}
+## (gd6, owner-approved Share redesign) one act at a time: the act a cell tap selected
+## (meta share_open) says its purpose in the chat with chips that run it; strictly one act runs;
+## leaving Share stops it (share_pipes.gd). The near Hexys sit on one circle at their REAL angle.
+const ACTS: PackedStringArray = ["pay", "rhythm", "song", "shot", "look", "live"]
+const PURPOSE: Dictionary = {
+	"pay": "Pay one coin for a skill the chosen Hexy offers.",
+	"rhythm": "Buzz together on one beat with the Hexys near.",
+	"song": "Pick a song and play it together on both phones.",
+	"shot": "Take one picture together at the same instant.",
+	"look": "Look at what the other phone's camera sees.",
+	"live": "Send this phone's camera live to the Hexys near.",
+}
+## A measured bearing is snapped to this many degrees so the dot never jitters.
+const ANGLE_SNAP: float = 15.0
 ## What Share says when a paid skill waits for the touch that pays.
 const CONFIRM_SAID: String = "This skill costs one coin. Touch confirm to pay."
 
@@ -498,6 +512,9 @@ static func view(m: Object) -> Dictionary:
 	# The board: my figure and where its moving lines take it (the tick's judgement).
 	out["figure"] = int(m.tick["X"]) if m.tick.get("X") is int else null
 	out["becoming"] = int(m.tick["becoming"]) if m.tick.get("becoming") is int else null
+	out["share_open"] = String(m.get_meta("share_open", ""))
+	out["active"] = active(m)
+	out["peer_angles"] = peer_angles(m)
 	return out
 
 
@@ -547,6 +564,14 @@ static func dismiss(m: Object, c: Dictionary, now_ms: int) -> bool:
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictionary:
 	match String(a.get("do", "")):
+		"share_cell":
+			var cid: String = String(a.get("act", ""))
+			if ACTS.has(cid):
+				m.set_meta("share_open", cid)
+				print("hexy proof: share_select act=%s" % cid)
+		"share_back":
+			_put(m, "pay_picker", false)
+			m.set_meta("share_open", "")
 		"share_stop":
 			# (share refactor) Stop: the act ends on both phones (the act's stop, said to the room)
 			var sact: String = String(a.get("act", ""))
@@ -572,6 +597,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			# (one tap per feature) look and live are one tap on the original lanes; song and
 			# shot take the native path below (one tap, result, one stop).
 			if act in [CELL_LOOK, CELL_LIVE]:
+				var was: String = active(m)
+				if was != "" and was != act:
+					tap(m, {"do": "share_stop", "act": was}, _v, now_ms)
+					print("hexy proof: share_switch from=%s to=%s" % [was, act])
 				print("hexy proof: door_tap act=%s" % act)
 				if net_shell(m) == null:
 					m.say("the mesh is off", now_ms)
@@ -583,6 +612,10 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 			var linked: bool = selected != ""
 			if act_running(m, act):
 				return tap(m, {"do": "share_stop", "act": act}, _v, now_ms)
+			var other: String = active(m)
+			if other != "" and other != act:
+				tap(m, {"do": "share_stop", "act": other}, _v, now_ms)
+				print("hexy proof: share_switch from=%s to=%s" % [other, act])
 			var why: String = _door_reason(m, act, linked)
 			if act == Spine.DOOR_PAY:
 				var v: Dictionary = view(m)
@@ -700,3 +733,74 @@ static func tap(m: Object, a: Dictionary, _v: Dictionary, now_ms: int) -> Dictio
 		"exch_retry":
 			m._do_reason("skill_retry", {}, now_ms)
 	return {}
+
+
+# --- one act at a time (gd6, owner-approved Share redesign) -------------------------------
+
+## The act running now ("" none): the first of ACTS whose act runs on this phone.
+static func active(m: Object) -> String:
+	for a: String in ACTS:
+		if act_running(m, a):
+			return a
+	return ""
+
+
+## Stop whatever runs (leaving Share). True when something was stopped.
+static func stop_all(m: Object, now_ms: int) -> bool:
+	var a: String = active(m)
+	if a == "":
+		return false
+	tap(m, {"do": "share_stop", "act": a}, {}, now_ms)
+	print("hexy proof: share_switch from=%s to=none" % a)
+	return true
+
+
+## Where each Hexy linked directly sits on Share's one circle: id -> {angle (degrees clockwise
+## from the top, heads-up), by (gps | ear | slot)}. A measured bearing (goal_bearing.gd) minus my
+## compass, snapped to ANGLE_SNAP; without one the radar's own layout slot (Connect.marks, from
+## the mesh order, never random).
+static func peer_angles(m: Object) -> Dictionary:
+	var out: Dictionary = {}
+	var heading: Variant = Connect.facing_of(m.tick.get("radar_facing")).get("deg")
+	var direct: Array = Connect.marks(m.tick.get("peers")).filter(func(mk: Dictionary) -> bool: return bool(mk["direct"]))
+	for i in range(direct.size()):
+		var mk: Dictionary = direct[i]
+		var id: String = String(mk["id"])
+		var pb: Dictionary = Connect.GoalBearing.peer_bearing(m.tick, Connect.peer_row(m, id))
+		if not pb.is_empty():
+			var raw: float = float(pb["deg"]) - (float(heading) if (heading is float or heading is int) else 0.0)
+			out[id] = {"angle": fposmod(roundf(raw / ANGLE_SNAP) * ANGLE_SNAP, 360.0), "by": String(pb["src"])}
+		else:
+			# no measured bearing: its even slot in the mesh's order (claims no direction)
+			out[id] = {"angle": fposmod(30.0 + 360.0 * float(i) / float(direct.size()), 360.0), "by": "slot"}
+	return out
+
+
+## THE CHAT LINE on Share: the selected act's purpose and the chips valid now.
+static func guide(m: Object) -> Dictionary:
+	if int(m.state) != 6:
+		return {}
+	var offer: Variant = Connect.together(m).get("offer")
+	var run: String = active(m)
+	var id: String = String(m.get_meta("share_open", ""))
+	var chips: Array = []
+	if offer is Dictionary and String((offer as Dictionary).get("kind", "")) in [Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT]:
+		chips.append({"label": "join", "taps": [{"do": "join_offer"}]})
+	if run != "":
+		chips.append({"label": "stop", "taps": [{"do": "share_stop", "act": run}]})
+	if id == "" or not ACTS.has(id):
+		var t0: String = ("%s is running." % run.capitalize()) if run != "" else "Tap an act to share it with the Hexys near."
+		return {"face": "share", "phase": "run_" + run if run != "" else "idle", "text": t0, "chips": chips}
+	var why: String = ""
+	for d: Dictionary in view(m).get("activity_doors", []):
+		if String(d["name"]) == id:
+			why = String(d["why"])
+	var text: String = String(PURPOSE.get(id, id))
+	if run == id:
+		text = "%s is running. Stop ends it on both phones." % id.capitalize()
+	elif why != "":
+		text += " Not now: " + why + "."
+	if run != id:
+		chips.push_front({"label": "start", "taps": [{"do": "activity_door", "act": id}]})
+	chips.append({"label": "back", "taps": [{"do": "share_back"}]})
+	return {"face": "share", "phase": "%s_%s" % [id, "running" if run == id else "ready"], "text": text, "chips": chips}

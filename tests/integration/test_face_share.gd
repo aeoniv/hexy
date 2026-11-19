@@ -424,11 +424,11 @@ func _test_cells_hit() -> void:
 	var seen: Array = []
 	for h in hits:
 		var a: Dictionary = h["action"]
-		if String(a.get("do", "")) != "activity_door":
+		if String(a.get("do", "")) != "share_cell":  # (gd6 Share redesign) tap = select
 			continue
 		var at: Vector2 = (h["rect"] as Rect2).get_center()
 		var got: Dictionary = f.call("hit_at", at)
-		check(String(got.get("do", "")) == "activity_door" and String(got.get("act", "")) == String(a["act"]),
+		check(String(got.get("do", "")) == "share_cell" and String(got.get("act", "")) == String(a["act"]),
 			"the %s cell's centre hits its own door (%s)" % [String(a["act"]), str(got)])
 		seen.append(String(a["act"]))
 	seen.sort()

@@ -1581,6 +1581,8 @@ func guide_view(n: int = -1) -> Dictionary:
 		return Teach.guide(self)
 	if k == 4:
 		return Learn.guide(self)
+	if k == 6:
+		return Share.guide(self)
 	return {}
 
 
