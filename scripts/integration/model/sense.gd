@@ -1117,7 +1117,9 @@ static func view(m: Object) -> Dictionary:
 		"social": social_view(m, input) if SOCIAL_INPUTS.has(input) else null,
 		# (gd5) the next step after the tries: THEN, marked on the card
 		"then_next": false, "pick": pick, "slots": SLOTS, "near": _near(m), "teach": streak,
-		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else ""}
+		"saved_why": String(m.learn_why) if not d.is_empty() and String(d.get("state", "")) == "finished" else "",
+		# (build 152) on Learn the card opens as a full-face view with a back hex top-left
+		"full": bool(c.get("full", false))}
 
 
 static func _rule_view(m: Object, input: String, name: String, then: String, ok_n: int, needed: int, then_raw: String = "", tries: Array = []) -> Dictionary:

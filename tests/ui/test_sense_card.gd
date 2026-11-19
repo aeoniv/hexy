@@ -313,7 +313,7 @@ func _cell(ph: Array) -> void:
 		tall = tall or (float(ys.max()) - float(ys.min())) > 6.0 * s.u
 	# (gd6, owner: "remove the rectangle inside dashboard; six skill slots only") Learn draws six
 	# slots, no traces or numbers; the readings stay in the model (sense.gd learn_cell)
-	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").size() == 6 and not comb.items.any(func(it): return it.type == "text"),
+	check(comb.hits.filter(func(h): return h.action.do == "learn_slot").size() == 6 and not comb.items.any(func(it): return it.type == "rect"),
 		"Learn: six skill slots, geometry only")
 	m.turn_until_ms = 0
 	m.go(3, t)

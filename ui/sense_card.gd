@@ -38,6 +38,7 @@ const RADIUS: float = 12.0
 ## Opaque: the cells under it are not handles while it is open, so they are not seen either.
 const PANEL_FILL: Color = Style.GROUND
 const RIM: Color = Color(Style.LINE, 0.85)
+const SenseGlyph = preload("res://ui/sense_glyph.gd")
 const FOCUS: Color = Style.AMBER
 
 ## The panel drawn now (this control's px); empty when none.
@@ -106,6 +107,11 @@ func build(v: Dictionary) -> void:
 		saved_n -= 1
 	var h: float = minf(_height(v, saved_n), max_h)
 	var top: float = clampf(size.y / 2.0 - h / 2.0, minf(top_min, maxf(0.0, size.y - h)), maxf(0.0, size.y - h))
+	if bool(v.get("full", false)):
+		# (build 152) Learn's rules: the card is the whole face, one level deep, back top-left
+		top = minf(top_min, maxf(0.0, size.y - h))
+		h = maxf(h, size.y * 0.62 - top)
+		h = minf(h, size.y - top - GUTTER * u)
 	panel = Rect2(GUTTER * u, top, w, h)
 	box(panel, PANEL_FILL, RIM, Style.LINE_W * u, RADIUS * u)
 	var x0: float = panel.position.x + PAD * u
@@ -148,6 +154,20 @@ func _title(v: Dictionary, x0: float, y: float, iw: float) -> float:
 	if String(v.get("value", "")) != "":
 		head += " · " + String(v.value)
 	var cw: float = maxf(Kit.TOUCH_DP * u, Kit.width_of("close", sfs) + 16.0 * u)
+	if bool(v.get("full", false)):
+		# the back hex (top-left), the sense's glyph, then its name and reading
+		var bc: Vector2 = Vector2(x0 + cw / 2.0, cy)
+		var hr: float = ROW * u * 0.42
+		var pts := PackedVector2Array()
+		for k in range(6):
+			pts.append(bc + Vector2.from_angle(deg_to_rad(60.0 * k)) * hr)
+		poly(pts, Color(Kit.GOLD, 0.2), Kit.GOLD, 2.0 * u)
+		polyline(PackedVector2Array([bc + Vector2(hr * 0.25, -hr * 0.45), bc + Vector2(-hr * 0.25, 0), bc + Vector2(hr * 0.25, hr * 0.45)]), Kit.INK, 2.5 * u)
+		hit(Rect2(x0, y, cw, ROW * u), {"do": "sense_close"})
+		SenseGlyph.draw(self, String(v.get("cell", v.get("input", ""))), Vector2(x0 + cw + ROW * u * 0.4, cy), ROW * u * 0.22, Kit.INK, 2.0 * u)
+		var hx: float = x0 + cw + ROW * u * 0.8
+		text(Rect2(hx, cy - float(fs) * 0.7, maxf(0.0, iw - (hx - x0)), float(fs) * 1.4), head, fs, Kit.INK, false, 1, Kit.bold())
+		return y + ROW * u
 	var hw: float = minf(Kit.width_of(head, fs, Kit.bold()) + 4.0 * u, iw - cw)
 	text(Rect2(x0, cy - float(fs) * 0.7, hw, float(fs) * 1.4), head, fs, Kit.INK, false, 1, Kit.bold())
 	var two: String = String(v.get("value2", ""))
