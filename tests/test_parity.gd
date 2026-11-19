@@ -249,6 +249,7 @@ const OWN: PackedStringArray = [
 	"res://tests/integration/test_face_connect.gd",
 	"res://tests/integration/test_face_share.gd",
 	"res://tests/integration/test_face_reflect.gd",
+	"res://tests/integration/test_reflect_wheel.gd",
 	"res://tests/integration/test_face_out.gd",
 	# (wire-s) the tests the other wiring lanes of this wave create (a path in OWN need not exist yet): the kit in ui/ and the wiring in the shell
 	"res://tests/ui/test_frame_geometry.gd",

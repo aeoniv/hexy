@@ -672,7 +672,8 @@ var reflect_oracle: Node = null
 func _attach_reflect_oracle() -> void:
 	if reflect_oracle != null or screen == null or (boot_stage != "" and boot_stage != "done"):
 		return
-	reflect_oracle = (load(REFLECT_ORACLE_PATH) as GDScript).new()
+	# (gd6 Reflect redesign) the model's one controller, the one its taps already reach
+	reflect_oracle = (load(REFLECT_ORACLE_PATH) as GDScript).call("of", model)
 	reflect_oracle.name = "ReflectOracle"
 	reflect_oracle.model_of = func() -> Object: return model
 	reflect_oracle.screen_of = func() -> Object: return screen

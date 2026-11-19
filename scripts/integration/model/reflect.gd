@@ -12,6 +12,11 @@ const CastScript = preload("res://scripts/logic/q6/cast.gd")
 const HexagramScript = preload("res://scripts/logic/q6/hexagram.gd")
 const WordsScript = preload("res://scripts/logic/voice/reading_words.gd")
 const ProofFloor = preload("res://scripts/logic/floor/proof.gd")
+## (gd6 Reflect redesign) the controller, the rave wheel's order and the mandala's six words.
+const CtlScript = preload("res://scripts/integration/reflect_oracle.gd")
+const Huohoutu = preload("res://scripts/logic/q6/huohoutu_data.gd")
+const MandalaWords = preload("res://scripts/integration/mandala_words.gd")
+const Hour = preload("res://scripts/logic/q6/hour_figure.gd")
 
 ## extras.ts SECTIONS (07).
 const SECTIONS: PackedStringArray = ["pair", "becoming", "neighbours", "symmetries", "board", "time"]
@@ -20,7 +25,8 @@ const TRI: Dictionary = {"111": "☰", "110": "☱", "101": "☲", "100": "☳",
 const TRI_NAME: Dictionary = {"111": "Qian", "110": "Dui", "101": "Li", "100": "Zhen", "011": "Xun", "010": "Kan", "001": "Gen", "000": "Kun"}
 
 ## The tap ids this face answers (the model sends each id to the one file that lists it).
-const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt", "rf_read", "rf_cast", "rf_dial", "rf_pair", "rf_today"]
+const TAPS: PackedStringArray = ["goto", "scroll", "hline", "tri", "kw", "nbr", "receipt", "rf_read", "rf_cast", "rf_dial", "rf_pair", "rf_today",
+	"rf_gate", "rf_hour", "rf_line", "rf_hex", "rf_need", "rf_back", "rf_fore", "rf_tend", "rf_grow"]
 ## The existing seventh state's card kind.
 const CARDS: PackedStringArray = ["why"]
 
@@ -49,7 +55,95 @@ static func view(m: Object) -> Dictionary:
 		"section": clampi(m.section, 0, drawn.size() - 1), "unfed_note": m.unfed_note(), "history": history,
 		"journal": "journal empty" if history.is_empty() else "%d receipts" % int(m.tick.get("receipts_count", history.size()))}
 	out.merge(plate(m, x, h))
+	out["rw"] = wheel_view(m)
 	return out
+
+
+## (gd6 Reflect redesign) what the new face draws: the wheel, the hours, the cast (future /
+## building / past), forecast, tendency, growth and the mandala's six needs.
+static func wheel_view(m: Object) -> Dictionary:
+	var out: Dictionary = CtlScript.of(m).snapshot()
+	out["gates"] = Huohoutu.HEAD_SEQUENCE
+	var hours: Array = []
+	for k in range(12):
+		hours.append(int(Hour.reading_of_seconds(posmod(k * 7200 - 3600, 86400)).king_wen))
+	out["hour_numbers"] = hours
+	var f: Variant = bits(dict(m.tick.get("forecast_today")).get("figure"))
+	out["forecast"] = null if f == null else KingWenScript.number(int(f))
+	var g: Dictionary = dict(m.tick.get("growth"))
+	out["growth"] = g.get("phase")
+	var needs: Variant = m.tick.get("needs")
+	var levels: Array = []
+	for i in range(6):
+		var lv: Variant = (needs as Array)[i] if needs is Array and (needs as Array).size() == 6 else null
+		levels.append(float(lv) if lv is float or lv is int else null)
+	out["needs"] = levels
+	out["need_names"] = MandalaWords.need_names()
+	out["focus"] = m.get_meta("reflect_focus") if m.has_meta("reflect_focus") else ""
+	return out
+
+
+## One short line for one touch of the new face; prints the reflect_tap proof.
+static func wheel_tap(m: Object, a: Dictionary, now_ms: int) -> void:
+	var d: String = String(a.get("do", ""))
+	var kind: String = d.trim_prefix("rf_")
+	var id: String = str(a.get("id", a.get("i", "")))
+	print("hexy proof: reflect_tap kind=%s id=%s" % [kind, id])
+	var rw: Dictionary = CtlScript.of(m).snapshot()
+	var w: Dictionary = rw.wheel
+	var said: String = ""
+	match d:
+		"rf_gate":
+			var g: int = int(a.get("id", 0))
+			var who: PackedStringArray = []
+			if int(w.sun.gate) == g:
+				who.append("the Sun is here (line %d)" % int(w.sun.line))
+			if int(w.moon.gate) == g:
+				who.append("the Moon is here (line %d)" % int(w.moon.line))
+			said = "Gate %d, %s%s." % [g, KingWenScript.name(KingWenScript.bits_of(g)), (": " + " and ".join(who)) if not who.is_empty() else ""]
+		"rf_hour":
+			var k: int = clampi(int(a.get("i", 0)), 0, 11)
+			var r: Dictionary = Hour.reading_of_seconds(posmod(k * 7200 - 3600, 86400))
+			var start: int = posmod(k * 2 - 1, 24)
+			said = "%02d to %02d h: figure %d, %s%s." % [start, (start + 2) % 24, int(r.king_wen), r.name, ", the hour now" if k == int(w.hour) else ""]
+		"rf_line":
+			var t: Dictionary = CtlScript.of(m).line_tap(now_ms)
+			var now: Dictionary = CtlScript.of(m).snapshot().now
+			if t.done and not now.is_empty():
+				said = "Cast %d, %s%s." % [int(now.number), now.name, "" if int(now.becomes) == int(now.number) else "; it becomes %d, %s" % [int(now.becomes), now.becomes_name]]
+			else:
+				said = "Line %d of 6." % int(t.lines)
+		"rf_hex":
+			var which: String = String(a.get("id", ""))
+			var r: Dictionary = rw.past if which == "past" else rw.now
+			if r.is_empty():
+				said = "No cast yet: tap the middle six times."
+			elif which == "future":
+				said = "Becomes %d, %s." % [int(r.becomes), r.becomes_name]
+			else:
+				said = "%s %d, %s." % ["Before:" if which == "past" else "Now:", int(r.number), r.name]
+			if not r.is_empty():
+				m.set_meta("reflect_focus", which)
+		"rf_back":
+			if m.has_meta("reflect_focus"):
+				m.remove_meta("reflect_focus")
+		"rf_need":
+			var i: int = clampi(int(a.get("i", 0)), 0, 5)
+			var names: Array = MandalaWords.need_names()
+			var row: Dictionary = MandalaWords.row_named(String(names[i]))
+			var lv: Variant = wheel_view(m).needs[i]
+			said = "%s: %s%s." % [names[i], String(row.get("what", "")), "" if lv == null else ", now %d%%" % int(round(clampf(float(lv), 0, 1) * 100))]
+		"rf_fore":
+			var f: Variant = bits(dict(m.tick.get("forecast_today")).get("figure"))
+			said = "Later today: no recorded hours yet." if f == null else "Later today: %d, %s." % [KingWenScript.number(int(f)), KingWenScript.name(int(f))]
+		"rf_tend":
+			var now2: Dictionary = rw.now
+			said = "No tendency yet: cast again." if rw.tendency == null else "After %d you most often cast %d." % [int(now2.number), int(rw.tendency)]
+		"rf_grow":
+			var gr: Dictionary = dict(m.tick.get("growth"))
+			said = "Growth: not read yet." if gr.is_empty() else "Growth phase %d of 5." % int(gr.get("phase", 1))
+	if said != "":
+		m.say_reflect(said, now_ms)
 
 
 ## The journal's receipts, newest first (read through the ring), at most 6.
@@ -121,6 +215,9 @@ static func dismiss(_m: Object, _c: Dictionary, _now_ms: int) -> bool:
 
 ## One tap of this face's ids; `v` is the view of the current state.
 static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Dictionary:
+	if String(a.get("do", "")) in ["rf_gate", "rf_hour", "rf_line", "rf_hex", "rf_need", "rf_back", "rf_fore", "rf_tend", "rf_grow"]:
+		wheel_tap(m, a, now_ms)
+		return {}
 	match String(a.get("do", "")):
 		"rf_read":
 			m.say_reflect(reading(v, a), now_ms)
