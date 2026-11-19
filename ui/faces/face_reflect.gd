@@ -14,12 +14,17 @@
 ## The ui loads no logic: every number comes in the view's `rw`.
 
 const WEDGE_TRIGRAM: Array[int] = [0, 1, 3, 2, 6, 7, 5, 4]
-const GATE_R: float = 0.90
-const HOUR_R: float = 0.62
-const HOUR_S: float = 0.10
-const NEED_R: float = 0.49
-const SIDE_R: float = 0.33
-const SIDE_S: float = 0.10
+## Radii as fractions of the disc's radius (build 156: the wheel fills the disc; the gate
+## numbers alternate between two radii so neighbours never touch).
+const GATE_OUT: float = 0.93
+const GATE_IN: float = 0.85
+const GATE_RIM: float = 0.81
+const BODY_R: float = 0.785
+const HOUR_R: float = 0.69
+const HOUR_S: float = 0.072
+const NEED_R: float = 0.59
+const SIDE_R: float = 0.40
+const SIDE_S: float = 0.095
 const MID_S: float = 0.15
 const HEX_DY: float = 0.30
 const ARC_SWEEP: float = 44.0
@@ -40,7 +45,7 @@ func swipe_mode(_p: Vector2) -> String:
 
 
 ## The plate's radius: inside the cube's ring of 8 parts (its seats keep their own taps).
-const PLATE: float = 0.86
+const PLATE: float = 1.0
 func _r() -> float:
 	return side() / 2.0 * PLATE
 
@@ -90,8 +95,8 @@ func build(v: Dictionary) -> void:
 func _gates(rw: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var r: float = _r()
-	circle(c, r * (GATE_R - 0.06), HAIR, false, px(0.6))
-	circle(c, r * (GATE_R + 0.06), HAIR, false, px(0.6))
+	circle(c, r * GATE_RIM, HAIR, false, px(0.6))
+	circle(c, r * 0.985, HAIR, false, px(0.6))
 	var w: Dictionary = rw.get("wheel", {})
 	var sun: Dictionary = w.get("sun", {})
 	var moon: Dictionary = w.get("moon", {})
@@ -100,21 +105,23 @@ func _gates(rw: Dictionary) -> void:
 	var fo: Font = Kit.bold()
 	for i in range(gates.size()):
 		var g: int = int(gates[i])
-		var p: Vector2 = at_deg(GATE_R, (i + 0.5) * 5.625)
+		var deg: float = (i + 0.5) * 5.625
+		var p: Vector2 = at_deg(GATE_OUT if i % 2 == 0 else GATE_IN, deg)
+		# a hair tick at each gate's start, across the band
+		line(at_deg(GATE_RIM, i * 5.625), at_deg(GATE_RIM + 0.03, i * 5.625), HAIR, px(0.6))
 		var col: Color = Kit.GOLD if g == int(sun.get("gate", 0)) else (Style.BRIGHT if g == int(moon.get("gate", 0)) else Kit.MUTED)
 		label(p + Vector2(0, (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), str(g), fs, col, true, fo if col != Kit.MUTED else null)
-		var hw: float = maxf(r * 0.05, px(8.0))
+		var hw: float = r * 0.045
 		hit(Rect2(p - Vector2(hw, hw), Vector2(hw, hw) * 2.0), {"do": "rf_gate", "id": g})
-	for body: Array in [[sun, "sun", true], [moon, "moon", false]]:
+	for body: Array in [[sun, true], [moon, false]]:
 		var b: Dictionary = body[0]
 		if b.is_empty():
 			continue
-		var dp: Vector2 = at_deg(GATE_R - 0.10, float(b.deg))
-		if body[2]:
-			circle(dp, px(4.0), Kit.GOLD, true)
+		var dp: Vector2 = at_deg(BODY_R, float(b.deg))
+		if body[1]:
+			circle(dp, px(3.5), Kit.GOLD, true)
 		else:
-			circle(dp, px(4.0), Style.BRIGHT, false, px(1.4))
-		label(at_deg(GATE_R - 0.17, float(b.deg)) + Vector2(0, fs * 0.35), String(body[1]), fs, Kit.GOLD if body[2] else Style.BRIGHT, true)
+			circle(dp, px(3.5), Style.BRIGHT, false, px(1.4))
 
 
 func _hours(rw: Dictionary) -> void:
@@ -137,7 +144,7 @@ func _mandala(rw: Dictionary) -> void:
 		if lv != null and float(lv) > 0.0:
 			arc(c, r, a0, a0 + deg_to_rad(ARC_SWEEP * clampf(float(lv), 0.0, 1.0)), Style.LINE, px(3.0))
 		var hp: Vector2 = at_deg(NEED_R, i * 60.0)
-		var hw: float = _r() * 0.07
+		var hw: float = _r() * 0.05
 		hit(Rect2(hp - Vector2(hw, hw), Vector2(hw, hw) * 2.0), {"do": "rf_need", "i": i})
 
 
@@ -148,34 +155,44 @@ func _cast(rw: Dictionary) -> void:
 	var now: Dictionary = rw.get("now", {})
 	var past: Dictionary = rw.get("past", {})
 	var s: float = r * MID_S
-	act_cell(c, s, true, drawn > 0, "cast" if drawn == 0 and now.is_empty() else "")
-	if drawn > 0:
-		hexagram(c, r * 0.20, rw.get("building", []), rw.get("building_moving", []))
-	elif not now.is_empty():
-		hexagram(c, r * 0.20, now.lines, now.moving)
+	act_cell(c, s, true, drawn > 0, "")
+	# the middle: the lines tapped so far (hair slots for the rest), else the last cast
+	if drawn > 0 or now.is_empty():
+		hexagram(c, r * 0.20, rw.get("building", []), rw.get("building_moving", []), 2.4)
+	else:
+		hexagram(c, r * 0.20, now.lines, now.moving, 2.4)
 	hit(Rect2(c - Vector2(s, s), Vector2(s, s) * 2.0), {"do": "rf_line"})
 	var top: Vector2 = c + Vector2(0, -r * HEX_DY)
 	var bottom: Vector2 = c + Vector2(0, r * HEX_DY)
-	var hw: Vector2 = Vector2(r * 0.12, r * 0.09)
-	if not now.is_empty():
-		hexagram(top, r * 0.16, now.becomes_lines, [], 1.2)
-		hit(Rect2(top - hw, hw * 2.0), {"do": "rf_hex", "id": "future"})
-	if not past.is_empty():
-		hexagram(bottom, r * 0.16, past.lines, past.moving, 1.2)
-		hit(Rect2(bottom - hw, hw * 2.0), {"do": "rf_hex", "id": "past"})
+	var hw: Vector2 = Vector2(r * 0.10, r * 0.08)
+	hexagram(top, r * 0.16, [] if now.is_empty() else now.becomes_lines, [], 2.0)
+	hexagram(bottom, r * 0.16, [] if past.is_empty() else past.lines, [] if past.is_empty() else past.moving, 2.0)
+	hit(Rect2(top - hw, hw * 2.0), {"do": "rf_hex", "id": "future"})
+	hit(Rect2(bottom - hw, hw * 2.0), {"do": "rf_hex", "id": "past"})
 
 
+## Six cells round the middle: later, habit, grow, and the three pair dials (you, hour, hexy:
+## the figures each pair differs by). Each holds one word; its number under it.
 func _around(rw: Dictionary) -> void:
-	var s: float = _r() * SIDE_S
+	var dials: Array = view.get("reflect_dials", []) if view.get("reflect_dials") is Array else []
 	var cells: Array = [
-		[60.0, "later", rw.get("forecast"), "rf_fore"],
-		[120.0, "habit", rw.get("tendency"), "rf_tend"],
-		[270.0, "grow", rw.get("growth"), "rf_grow"]]
+		[30.0, "later", rw.get("forecast"), {"do": "rf_fore"}],
+		[90.0, "habit", rw.get("tendency"), {"do": "rf_tend"}],
+		[150.0, "grow", rw.get("growth"), {"do": "rf_grow"}]]
+	var names: Array = ["you", "hour", "hexy"]
+	for k in range(3):
+		var d: Dictionary = dials[k] if k < dials.size() and dials[k] is Dictionary else {}
+		cells.append([210.0 + 60.0 * k, names[k], null if d.is_empty() or bool(d.get("absent", true)) else d.get("count"), {"do": "rf_dial", "i": k}])
+	var fs: int = Style.type_px(Style.SMALL, u)
+	var s: float = _r() * SIDE_S
+	for cell: Array in cells:
+		s = maxf(s, Kit.width_of(String(cell[1]), fs, Kit.bold()) / 1.5)
 	for cell: Array in cells:
 		var p: Vector2 = at_deg(SIDE_R, float(cell[0]))
 		var val: Variant = cell[2]
-		act_cell(p, s, val != null, false, String(cell[1]), "" if val == null else str(int(val)))
-		hit(Rect2(p - Vector2(s, s), Vector2(s, s) * 2.0), {"do": String(cell[3])})
+		act_cell(p, s, val != null, view.get("dial") != null and cell[3].get("do") == "rf_dial" and int(view.get("dial")) == int(cell[3].get("i", -1)),
+			String(cell[1]), "" if val == null else str(int(val)))
+		hit(Rect2(p - Vector2(s, s * 0.87), Vector2(s, s * 0.87) * 2.0), cell[3])
 
 
 ## One hexagram alone, big, its number and name, and the back cell.

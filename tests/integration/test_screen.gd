@@ -378,7 +378,8 @@ func _test_gestures() -> void:
 	var seat_at: Vector2 = ctr + Vector2(0, -FrameGeometry.face_ring_radius(inner / float(s.get("u"))) * float(s.get("u")))
 	cube.call("press", seat_at, 3000)
 	cube.call("release", seat_at, 3050)
-	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])),
+	# (gd6 Reflect redesign) the wheel of gates fills the disc: its own gate answers there
+	check(String(m.chat_line(3050)["text"]).begins_with("Hexy · " + String(ScreenModel.NODES["111"]["name"])) or String(m.chat_line(3050)["text"]).contains("Gate "),
 		"a tap on the top seat (Heaven, the senses) says its part's line (%s)" % m.chat_line(3050)["text"])
 	# Between the face's disc and the needs ring, half way between two seats: on nothing.
 	# (cl1) the margin outside the one disc (16 dp), half way between two seats: on nothing.

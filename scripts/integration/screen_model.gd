@@ -1304,6 +1304,13 @@ func _say_ask(now_ms: int) -> void:
 ## are the stream's own drops, whose buttons become their bubble's chips.
 func chips_now() -> Array:
 	var out: Array = []
+	# (gd6 Reflect redesign, build 156) Reflect's chips are Reflect's: one line of the cast, and
+	# back while one hexagram is open
+	if state == 7 and not together_open():
+		out.append({"key": "cast", "act": "rf_line", "args": {}, "label": "cast"})
+		if has_meta("reflect_focus"):
+			out.append({"key": "rf_back", "act": "rf_back", "args": {}, "label": "back"})
+		return out
 	# The acts together (08's and 05's cells): start, leave, stop.
 	for c: Dictionary in Out.together_cells(self):
 		match String(c.get("handle", "")):
@@ -1666,6 +1673,9 @@ func chip_pressed(id: String, now_ms: int) -> Dictionary:
 			if o.get("gone") != true:
 				for c: Dictionary in chips_now():
 					if String(c.key) == parts[1]:
+						if String(c.act).begins_with("rf_"):
+							face_tap({"do": String(c.act)}, now_ms)
+							return {}
 						_do(String(c.act), c.args, "", now_ms)
 						return {}
 				o["gone"] = true
