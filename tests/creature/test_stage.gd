@@ -68,9 +68,9 @@ func run() -> void:
 	check(not stage.creature.visible and stage.rd.is_inside_tree() and stage.rd.shell_mesh_instances.size() == 51,
 		"hm1: the RD dragon's 51 cells are home's body; the cr1 creature is kept, hidden")
 	stage.set_growth(0)
-	check(stage.rd.cells_drawn() == 51 and stage.rd.cells_lit() == 1, "hm1: phase 0 draws all 51 dragon cells, 1 lit (the growth gates light, not presence)")
+	check(stage.rd.cells_drawn() == 1, "(owner build 166) phase 0 draws only the egg body, 1 cell (%d)" % stage.rd.cells_drawn())
 	stage.set_growth(5)
-	check(stage.rd.cells_drawn() == 51 and stage.rd.cells_lit() == 16, "hm1: phase 5 lights 16 dragon cells (ELDER)")
+	check(stage.rd.cells_drawn() == 16, "(owner build 166) phase 5 draws only the elder body, 16 cells (%d)" % stage.rd.cells_drawn())
 	var poses: Array = []
 	for st in [Character.State.SLEEP, Character.State.WALK, Character.State.ALERT, Character.State.IDLE, Character.State.SQUAT]:
 		stage.drive({"state": st})
