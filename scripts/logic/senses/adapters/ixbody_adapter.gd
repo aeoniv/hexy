@@ -30,7 +30,7 @@ extends PluginAdapter
 ##            is_running, look_start, find_start, find_stop, find_running,
 ##            preview_set, preview_on, face_preview_set, face_preview_on,
 ##            face_hold, face_held, pose_set, pose_on, gesture_every,
-##            pose_stats, process_video, video_running
+##            pose_stats, process_video, video_running, frame_tap, torch_set, torch_on
 ##   signals  face_seen(conf, smile, surprise, blink), face_gone,
 ##            face_frame(jpeg, w, h), preview_frame(jpeg),
 ##            pose_seen(at_ns, world, norm), hand_seen(side, lms),
@@ -113,7 +113,7 @@ const SINGLETON := "IxBody"
 ## The version string `scripts/core/senses.gd` was written against. Same
 ## constant, one source: a seam that disagreed with the organ would be two
 ## contracts for one aar.
-const REQUIRES := "ixbody/6"
+const REQUIRES := "ixbody/7"
 const TAG := "hexy_senses.body"
 const REAL := "mediapipe"
 const MOCK := "none"
@@ -208,6 +208,9 @@ const METHODS := {
 	"video_running": 0,
 	# (pv1) the finder's frame feed, in ixbody/4's Kotlin and missing here.
 	"frame_tap": 1,
+	# (ixbody/7) the back flash as a lamp (IxTorch.kt): "" set, else the reason.
+	"torch_set": 1,
+	"torch_on": 0,
 }
 
 ## The named calls this seam actually makes. Kept as consts because the plan
@@ -378,6 +381,18 @@ func _call(method: String, args: Array = [], fallback: Variant = null) -> Varian
 		return fallback
 	var out: Variant = got.callv(method, args)
 	return fallback if out == null else out
+
+
+## (ixbody/7) The torch on/off: "" when set, else why not ("no flash", "camera in use",
+## "no plugin" off Android). Called bare through [_call], never has_method.
+func torch_set(on: bool) -> String:
+	if plugin() == null:
+		return "no plugin"
+	return String(_call("torch_set", [on], "no torch door"))
+
+
+func torch_on() -> bool:
+	return bool(_call("torch_on", [], false))
 
 
 func has_permission() -> bool:

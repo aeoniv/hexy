@@ -103,7 +103,7 @@ func _initialize() -> void:
 	check(Remote.classify_hand(hand([1, 0, 0, 1], "in")).is_empty(), "a half hand: no shape")
 
 	# the hold, the once, the cooldown: each of the six through the same clock
-	var cases: Array = [["both_up", "photo", "far"], ["one_up", "song", "far"], ["crossed", "rest", "far"],
+	var cases: Array = [["both_up", "photo", "far"], ["one_up", "torch", "far"], ["crossed", "rest", "far"],
 		["open_palm", "sound", "near"], ["fist", "vibrate", "near"], ["thumbs_up", "song", "near"]]
 	for c: Array in cases:
 		var r = Remote.new()
