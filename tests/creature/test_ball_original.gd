@@ -38,9 +38,10 @@ func run() -> void:
 		"the figure's fed lines are its bits, line 5 unfed is unknown, the moving line is k - 1")
 	var cube = screen.cube
 	var R: float = float(cube.inner)
-	check(is_equal_approx(cube.creature_radius(1), 0.35 * R) and is_equal_approx(cube.creature_radius(5), 0.35 * R)
-		and is_equal_approx(cube.creature_radius(2), R) and cube.creature_radius(3) == 0.0 and cube.creature_radius(7) == 0.0,
-		"at the radar's centre at 0.35 of the disc on 01 / Connect, the whole disc on Live, nowhere else")
+	var hr: float = cube.hexy_r()
+	check(hr > 0.0 and is_equal_approx(cube.creature_radius(1), hr) and is_equal_approx(cube.creature_radius(5), hr)
+		and is_equal_approx(cube.creature_radius(2), 0.35 * R) and is_equal_approx(cube.creature_radius(3), hr) and is_equal_approx(cube.creature_radius(7), hr),
+		"(gd7) Hexy on top above the cube on every face, on the skeleton's chest at 0.35 of the disc on Live")
 	model.go(2, 0)
 	model.turn_until_ms = 0
 	screen.refresh(1000)
@@ -59,7 +60,7 @@ func run() -> void:
 	model.go(3, 2000)
 	model.turn_until_ms = 0
 	screen.refresh(3000)
-	check(stage.render_target_update_mode == SubViewport.UPDATE_DISABLED, "Learn: the stage is dark")
+	check(stage.render_target_update_mode == SubViewport.UPDATE_ALWAYS, "(gd7) Learn: Hexy renders on top")
 	check(screen.creature_rect() == Rect2(), "no orbit: no square takes a drag")
 	screen.free()
 	quit(1 if failed else 0)

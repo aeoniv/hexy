@@ -9,7 +9,8 @@
 ##   mandala   six need arcs between the hours and the middle (mandala.gd's six, its sweep)
 ##   cast      the middle cell: one tap = one line (oracle_cast.gd); above it the result
 ##             (the future: what the last cast becomes), below it the previous cast (the past)
-##   around    later (forecast), habit (tendency), grow (growth phase): three act cells
+##   (gd7, owner 2026-11-19) no cells around the middle: the forecast, tendency, growth and
+##             pair-dial modules stay in the logic for the other faces and Hexy
 ## A hexagram tapped opens it alone, big, with a visible back (one level deep).
 ## The ui loads no logic: every number comes in the view's `rw`.
 
@@ -23,8 +24,6 @@ const BODY_R: float = 0.785
 const HOUR_R: float = 0.69
 const HOUR_S: float = 0.072
 const NEED_R: float = 0.59
-const SIDE_R: float = 0.40
-const SIDE_S: float = 0.095
 const MID_S: float = 0.15
 const HEX_DY: float = 0.30
 const ARC_SWEEP: float = 44.0
@@ -89,7 +88,6 @@ func build(v: Dictionary) -> void:
 	_hours(rw)
 	_mandala(rw)
 	_cast(rw)
-	_around(rw)
 
 
 func _gates(rw: Dictionary) -> void:
@@ -169,30 +167,6 @@ func _cast(rw: Dictionary) -> void:
 	hexagram(bottom, r * 0.16, [] if past.is_empty() else past.lines, [] if past.is_empty() else past.moving, 2.0)
 	hit(Rect2(top - hw, hw * 2.0), {"do": "rf_hex", "id": "future"})
 	hit(Rect2(bottom - hw, hw * 2.0), {"do": "rf_hex", "id": "past"})
-
-
-## Six cells round the middle: later, habit, grow, and the three pair dials (you, hour, hexy:
-## the figures each pair differs by). Each holds one word; its number under it.
-func _around(rw: Dictionary) -> void:
-	var dials: Array = view.get("reflect_dials", []) if view.get("reflect_dials") is Array else []
-	var cells: Array = [
-		[30.0, "later", rw.get("forecast"), {"do": "rf_fore"}],
-		[90.0, "habit", rw.get("tendency"), {"do": "rf_tend"}],
-		[150.0, "grow", rw.get("growth"), {"do": "rf_grow"}]]
-	var names: Array = ["you", "hour", "hexy"]
-	for k in range(3):
-		var d: Dictionary = dials[k] if k < dials.size() and dials[k] is Dictionary else {}
-		cells.append([210.0 + 60.0 * k, names[k], null if d.is_empty() or bool(d.get("absent", true)) else d.get("count"), {"do": "rf_dial", "i": k}])
-	var fs: int = Style.type_px(Style.SMALL, u)
-	var s: float = _r() * SIDE_S
-	for cell: Array in cells:
-		s = maxf(s, Kit.width_of(String(cell[1]), fs, Kit.bold()) / 1.5)
-	for cell: Array in cells:
-		var p: Vector2 = at_deg(SIDE_R, float(cell[0]))
-		var val: Variant = cell[2]
-		act_cell(p, s, val != null, view.get("dial") != null and cell[3].get("do") == "rf_dial" and int(view.get("dial")) == int(cell[3].get("i", -1)),
-			String(cell[1]), "" if val == null else str(int(val)))
-		hit(Rect2(p - Vector2(s, s * 0.87), Vector2(s, s * 0.87) * 2.0), cell[3])
 
 
 ## One hexagram alone, big, its number and name, and the back cell.

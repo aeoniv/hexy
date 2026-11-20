@@ -84,7 +84,9 @@ func _face() -> void:
 	check(acts.count("rf_gate") == 64 and acts.count("rf_hour") == 12 and acts.has("rf_line") and acts.count("rf_need") == 6,
 		"the face draws 64 gates, 12 hours, six needs and the middle cell")
 	var texts: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
-	check(texts.has("10") and texts.has("later") and texts.has("you") and texts.has("hour") and texts.has("hexy"), "words, no icons: gate numbers, later, the three dials")
+	check(texts.has("10") and not texts.has("later") and not texts.has("habit") and not texts.has("grow") and not texts.has("you") and not texts.has("hour") and not texts.has("hexy"),
+		"(gd7) gate numbers; no cells around the middle (later, habit, grow, you, hour, hexy)")
+	check(not acts.has("rf_fore") and not acts.has("rf_tend") and not acts.has("rf_grow") and not acts.has("rf_dial"), "(gd7) no around-cell handles")
 	var gold: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text" and it["text"] == "10" and it["color"] == preload("res://ui/kit.gd").GOLD)
 	check(gold.size() == 1, "the Sun's gate is the gold number")
 	check(m.chips_now().map(func(c): return String(c.label)) == ["cast"], "Reflect's chips are Reflect's: %s" % str(m.chips_now().map(func(c): return String(c.label))))
