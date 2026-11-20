@@ -45,9 +45,29 @@ const PITCH_MAX: float = PI * 0.35
 ## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
 var rd_root := Node3D.new()
 var rd: Node3D = RdBody.new()
-## (owner build 166) The pivot that stands the dragon on its legs (see _init).
+## (mascot, owner GO) Hexy the mascot: state poses, gaze, blink, tap and drag
+## (scripts/creature/mascot.gd), laid on this node and on two eyes on the head cell.
+const MascotScript = preload("res://scripts/creature/mascot.gd")
+var mascot = MascotScript.new()
+var rd_mascot := Node3D.new()
+var _eyes: Array[MeshInstance3D] = []
+var _pupils: Array[MeshInstance3D] = []
+var _eye_head: Node3D = null
+var _eye_rest: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _eye_r: float = 0.02
+var _mascot_t: float = 0.0
+var _mascot_logged_t: float = -100.0
+var _touched_ms: int = 0
+var _drag_px: Vector2 = Vector2.ZERO
+var _drag_idle: float = 0.0
+var _glow_set: float = -1.0
+var _breath_base: float = -1.0
+## The pivot that stands the dragon on its legs (see _init).
 var rd_upright := Node3D.new()
-const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, PI * 0.5, 0.0)
+## (owner build 167) Facing the viewer: the head turned toward the camera (azimuth DRAGON_YAW),
+## DRAGON_FACE_OFF beside it so the body and tail still show behind.
+const DRAGON_FACE_OFF: float = deg_to_rad(30.0)
+const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, 0.45 + DRAGON_FACE_OFF + PI, 0.0)
 ## The contact shadow in the model's frame: under the feet (model -z), not under its tail (-y).
 const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var _rd_gravity: Vector3 = Vector3.ZERO
@@ -171,7 +191,10 @@ func _init() -> void:
 	rd_upright.name = "RdUpright"
 	if DRAGON_HOME:
 		rd_upright.rotation = DRAGON_UPRIGHT
-	rd_root.add_child(rd_upright)
+	# (mascot) the pose layer between the orbit and the upright pivot
+	rd_mascot.name = "RdMascot"
+	rd_root.add_child(rd_mascot)
+	rd_mascot.add_child(rd_upright)
 	rd_upright.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
@@ -285,6 +308,8 @@ var active_now: bool = false
 
 ## The orbit eases toward orbit_to (home is 0); at rest nothing runs but the cost line.
 func _process(delta: float) -> void:
+	if DRAGON_HOME and active_now:
+		_mascot_frame(delta)
 	if COST_LOG and active_now:
 		_cost_t += delta
 		if _cost_t >= COST_S:
@@ -383,8 +408,116 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 	if DRAGON_HOME:
 		# (owner build 165) the original dragon, framed as port/skeleton frames it
 		_frame_dragon_if_moved()
+		if active:
+			set_process(true)
 	else:
 		_frame_ball()
+
+
+# -- (mascot) ------------------------------------------------------------------
+
+## One tick's state: hexy_view hands in {turn, chat_open, find, find_bearing,
+## peers, night}. The idle clock is the last touch.
+func mascot_tick(i: Dictionary) -> void:
+	var fr: Dictionary = MascotScript.friend_of(i.get("peers"))
+	i["friend"] = fr.near
+	i["idle_s"] = float(Time.get_ticks_msec() - _touched_ms) / 1000.0 if _touched_ms > 0 else MascotScript.REST_S
+	var s: String = MascotScript.select(i)
+	var bearing: float = float(fr.bearing) if s == "friend" else float(i.get("find_bearing", 0.6)) if s == "finding" else 0.0
+	if mascot.set_state(s, bearing):
+		if _breath_base < 0.0:
+			_breath_base = float(rd.get("breathing_rate"))
+		rd.set("breathing_rate", _breath_base * (0.55 if s == "resting" else 1.0))
+		print("hexy proof: " + mascot.proof(_mascot_t))
+
+
+func _mascot_frame(delta: float) -> void:
+	_mascot_t += delta
+	if mascot.dragging():
+		_drag_idle += delta
+		if _drag_idle > 0.25:
+			mascot.release()
+			_drag_px = Vector2.ZERO
+	mascot.step(delta)
+	var sw: float = sin(_mascot_t * 0.9) * mascot.sway
+	rd_mascot.rotation = Vector3(-mascot.pitch, mascot.yaw + sw, mascot.tilt)
+	rd_mascot.position.y = mascot.bounce * 0.05
+	_eyes_frame()
+	var g: float = snappedf(mascot.glow, 0.02)
+	if g != _glow_set:
+		_glow_set = g
+		var mat: Variant = rd.get("crystal_material")
+		if mat is ShaderMaterial:
+			(mat as ShaderMaterial).set_shader_parameter("rim", 0.35 + 0.4 * g)
+	if _mascot_t - _mascot_logged_t > 30.0:
+		_mascot_logged_t = _mascot_t
+		print("hexy proof: " + mascot.proof(_mascot_t))
+
+
+## Two dark inset eyes with a highlight on the head cell (the phase's own head):
+## built once, moved to the new head when the phase changes.
+func _eyes_frame() -> void:
+	var head: Variant = rd.get("node_head")
+	if not (head is Node3D) or not is_instance_valid(head):
+		return
+	if head != _eye_head:
+		_eyes_on(head as Node3D)
+	var lid: float = MascotScript.lid(_mascot_t) * mascot.lid_cap
+	for k in range(_eyes.size()):
+		var e: MeshInstance3D = _eyes[k]
+		e.scale = Vector3(mascot.eye_scale, mascot.eye_scale, maxf(0.08, lid) * mascot.eye_scale)
+		var p: MeshInstance3D = _pupils[k]
+		p.visible = lid > 0.3
+		p.position = _eye_rest[k] + Vector3(mascot.gaze.x * _eye_r * 0.35, _eye_r * 0.6, (0.35 + mascot.gaze.y * 0.3 + mascot.eyes_up * 0.3) * _eye_r)
+
+
+func _eyes_on(head: Node3D) -> void:
+	_eye_head = head
+	var box: AABB = AABB(Vector3(-0.04, -0.04, -0.04), Vector3(0.08, 0.08, 0.08))
+	for c: Node in head.get_children():
+		if c is MeshInstance3D and String(c.name).begins_with("ShellMesh_") and (c as MeshInstance3D).mesh != null:
+			box = (c as MeshInstance3D).mesh.get_aabb()
+			break
+	var h: Vector3 = box.size * 0.5
+	var cen: Vector3 = box.get_center()
+	_eye_r = maxf(h.x, h.y) * 0.2
+	if _eyes.is_empty():
+		var dark := StandardMaterial3D.new()
+		dark.albedo_color = Color(0.03, 0.05, 0.09)
+		dark.roughness = 0.2
+		var shine := StandardMaterial3D.new()
+		shine.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		shine.albedo_color = Color(0.9, 0.97, 1.0)
+		for k in range(2):
+			var e := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radial_segments = 12
+			sm.rings = 6
+			e.mesh = sm
+			e.material_override = dark
+			var p := MeshInstance3D.new()
+			var pm := SphereMesh.new()
+			pm.radial_segments = 8
+			pm.rings = 4
+			p.mesh = pm
+			p.material_override = shine
+			_eyes.append(e)
+			_pupils.append(p)
+	for k in range(2):
+		var e: MeshInstance3D = _eyes[k]
+		var p: MeshInstance3D = _pupils[k]
+		if e.get_parent() != null:
+			e.get_parent().remove_child(e)
+			p.get_parent().remove_child(p)
+		(e.mesh as SphereMesh).radius = _eye_r
+		(e.mesh as SphereMesh).height = _eye_r * 2.0
+		(p.mesh as SphereMesh).radius = _eye_r * 0.32
+		(p.mesh as SphereMesh).height = _eye_r * 0.64
+		# the snout end (model +y), a little up (model +z), apart in x
+		_eye_rest[k] = cen + Vector3((-1.0 if k == 0 else 1.0) * h.x * 0.42, h.y * 0.72, h.z * 0.3)
+		e.position = _eye_rest[k]
+		head.add_child(e)
+		head.add_child(p)
 
 
 ## (owner build 166) THE DRAGON'S VIEW: only the camera moves. An elevated 3/4
@@ -454,6 +587,13 @@ func _frame_ball() -> void:
 ## for one line, the vector equilibrium's six) or {}.
 func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 	var point: Vector2 = p * Vector2(size) / box
+	if DRAGON_HOME and ball_disc.has_point(point):
+		# (mascot) look at you and bounce; the original push stays (the body's own impulse)
+		mascot.tap()
+		rd.call("apply_impulse", 1.0)
+		_touched_ms = Time.get_ticks_msec()
+		print("hexy proof: " + mascot.proof(_mascot_t))
+		return {}
 	if not ball_disc.has_point(point):
 		return {}
 	var v: Vector2 = (point - ball_disc.get_center()) / maxf(1.0, ball_disc.size.x * 0.5)
@@ -504,6 +644,13 @@ func rd_bounds() -> AABB:
 
 ## (hm1) A drag on the body orbits it (the retired page's drag): px moved.
 func orbit(delta: Vector2) -> void:
+	if DRAGON_HOME:
+		# (mascot) a drag turns Hexy toward the finger, clamped; release eases back
+		_drag_px += delta
+		_drag_idle = 0.0
+		mascot.drag(_drag_px, maxf(ball_disc.size.x, 1.0))
+		_touched_ms = Time.get_ticks_msec()
+		return
 	rd_root.rotation.y += delta.x * ORBIT_PER_PX
 	rd_root.rotation.x = clampf(rd_root.rotation.x + delta.y * ORBIT_PER_PX, -PITCH_MAX, PITCH_MAX)
 

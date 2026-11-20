@@ -823,6 +823,15 @@ func step() -> void:
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
+		# (mascot) the states Hexy shows: the agent's turn, the chat, Teach's find, a friend near, the night
+		var turn_state: String = "idle"
+		if agent_chat != null and agent_chat.get("turn") != null:
+			turn_state = String(agent_chat.turn.call("state"))
+		var hour: int = Clock.the().local_seconds_of_day() / 3600
+		creature_stage.mascot_tick({"turn": turn_state,
+			"chat_open": screen != null and bool(screen.call("chat_open")),
+			"find": model != null and String(model.get_meta("teach_active", "")) == "find",
+			"peers": last.get("peers"), "night": hour >= 22 or hour < 6})
 		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
 		creature_stage.drive(CreatureDrive.of(last, now))
 	if screen != null and screen.get("model") != null:
