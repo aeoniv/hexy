@@ -124,6 +124,8 @@ func _init() -> void:
 	creature.visible = false
 	creature.process_mode = Node.PROCESS_MODE_DISABLED
 	rd_root.name = "RdRoot"
+	if DRAGON_HOME:
+		rd_root.rotation = DRAGON_VIEW
 	add_child(rd_root)
 	RdBody.global_accel_provider = func() -> Vector3:
 		var a: Variant = MotionSeam.accelerometer()
@@ -248,6 +250,7 @@ var active_now: bool = false
 
 ## The orbit eases toward orbit_to (home is 0); at rest nothing runs but the cost line.
 func _process(delta: float) -> void:
+	_dragon_camera_step(delta)
 	if COST_LOG and active_now:
 		_cost_t += delta
 		if _cost_t >= COST_S:
@@ -344,6 +347,53 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 		rd_root.visible = false
 	active_now = active
 	_frame_ball()
+	if DRAGON_HOME:
+		# the world-flat contact shadow reads edge-on as a bar through the tail in this view
+		var sh: Variant = rd.get("ground_shadow_mesh_inst")
+		if sh is Node3D and is_instance_valid(sh):
+			(sh as Node3D).visible = false
+		_frame_dragon(_dragon_framed_phase < 0)
+		set_process(true)
+
+
+## (owner build 163) THE DRAGON'S FRAMING: the camera frames the CURRENT phase's
+## drawn cells (their box through the 3/4 view), the body DRAGON_FILL of the
+## disc; a phase change eases the camera there (DRAGON_ZOOM_RATE a second).
+const DRAGON_FILL: float = 0.85
+const DRAGON_ZOOM_RATE: float = 3.0
+## The 3/4 view: looked at a little from above and from the side.
+const DRAGON_VIEW: Vector3 = Vector3(1.15, 0.45, -PI * 0.5)
+var _dragon_cam_to: Vector3 = Vector3.ZERO
+var _dragon_framed_phase: int = -1
+
+
+func _frame_dragon(instant: bool) -> void:
+	if not ball_disc.has_area():
+		return
+	var bounds: AABB = rd_bounds(true)
+	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
+	var want: float = DRAGON_FILL * minf(ball_disc.size.x, ball_disc.size.y)
+	var per_pixel: float = maxf(bounds.size.x, bounds.size.y) / maxf(1.0, want)
+	var z: float = per_pixel * size.y / (2.0 * tangent)
+	var world_per_px: float = 2.0 * tangent * z / size.y
+	var mid: Vector2 = ball_disc.get_center()
+	var c: Vector3 = bounds.get_center()
+	_dragon_cam_to = Vector3(c.x + (size.x * 0.5 - mid.x) * world_per_px, c.y + (mid.y - size.y * 0.5) * world_per_px, c.z + z)
+	_dragon_framed_phase = int(rd.get("dragon_phase"))
+	if instant:
+		camera.position = _dragon_cam_to
+
+
+func _dragon_camera_step(delta: float) -> void:
+	if not DRAGON_HOME or not rd_root.visible or _dragon_framed_phase < 0:
+		return
+	if int(rd.get("dragon_phase")) != _dragon_framed_phase:
+		_frame_dragon(false)
+		var sh: Variant = rd.get("ground_shadow_mesh_inst")
+		if sh is Node3D and is_instance_valid(sh):
+			(sh as Node3D).visible = false
+	if camera.position.distance_to(_dragon_cam_to) > 0.0005:
+		camera.position = camera.position.lerp(_dragon_cam_to, minf(1.0, delta * DRAGON_ZOOM_RATE))
 
 
 ## (cl1) The camera puts the ball's BALL_R at the disc's radius, centred on the disc.
@@ -393,11 +443,13 @@ func show_in(box: Vector2, target: Rect2, active: bool, pixel_scale: float = 1.0
 ## (hm1) The humanoid's bounds in the stage's space: its shells' boxes through
 ## their transforms up to the stage (works before the stage is in a tree);
 ## before its shells are built, a standing body of 1.2 x 1.9 x 0.6.
-func rd_bounds() -> AABB:
+func rd_bounds(drawn_only: bool = false) -> AABB:
 	var out: AABB = AABB()
 	var any: bool = false
 	for mi in (rd.get("shell_mesh_instances") as Dictionary).values():
 		if not (mi is MeshInstance3D) or (mi as MeshInstance3D).mesh == null:
+			continue
+		if drawn_only and not (mi as MeshInstance3D).visible:
 			continue
 		var x: Transform3D = Transform3D.IDENTITY
 		var n: Node = mi

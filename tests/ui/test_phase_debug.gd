@@ -27,17 +27,17 @@ func _initialize() -> void:
 	var c = stage.rd
 	check(c.character_model == Char.CharacterModel.DRAGON and stage.rd_root.visible and not stage.ball.visible, "home shows the dragon, not the ball")
 	stage.set_growth(1)
-	check(c.dragon_phase == 1 and c.cells_drawn() == 5, "real phase 1 draws egg+hatch, 5 cells (%d of %d shells, model_state %s, cells %d)" % [c.cells_drawn(), c.shell_mesh_instances.size(), c.model_state, c.dragon_cell_nodes.size()])
+	check(c.dragon_phase == 1 and c.cells_drawn() == 4, "real phase 1 draws the hatchling, 4 cells (%d of %d shells, model_state %s, cells %d)" % [c.cells_drawn(), c.shell_mesh_instances.size(), c.model_state, c.dragon_cell_nodes.size()])
 	c.set_phase_override(5)
-	check(c.dragon_phase == 5 and c.cells_drawn() == 51 and c.moment_stretch == 1.0, "override elder draws all 51 cells, stretches (%d)" % c.cells_drawn())
+	check(c.dragon_phase == 5 and c.cells_drawn() == 16 and c.moment_stretch == 1.0, "override elder draws its 16 cells, stretches (%d)" % c.cells_drawn())
 	stage.set_growth(2)
 	check(c.dragon_phase == 5, "override holds over the real phase")
 	var counts: Array = []
 	for p in range(6):
 		c.set_phase_override(p)
 		counts.append(c.cells_drawn())
-	check(counts == [1, 5, 14, 24, 35, 51], "six stops draw cumulative cells %s" % str(counts))
+	check(counts == [1, 4, 9, 10, 11, 16], "six stops draw each phase body %s" % str(counts))
 	c.set_phase_override(-1)
-	check(c.dragon_phase == 2 and c.cells_drawn() == 14, "auto returns to the real rhythm phase")
+	check(c.dragon_phase == 2 and c.cells_drawn() == 9, "auto returns to the real rhythm phase")
 	stage.queue_free()
 	quit(1 if failures else 0)

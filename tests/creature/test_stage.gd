@@ -70,7 +70,7 @@ func run() -> void:
 	stage.set_growth(0)
 	check(stage.rd.cells_drawn() == 1, "(owner build 159) phase 0 (egg) draws its one dragon cell only (%d)" % stage.rd.cells_drawn())
 	stage.set_growth(5)
-	check(stage.rd.cells_drawn() == 51, "(owner build 159) phase 5 (elder) draws all 51 cells, cumulative (%d)" % stage.rd.cells_drawn())
+	check(stage.rd.cells_drawn() == 16, "(owner build 163) phase 5 draws the elder body, 16 cells (%d)" % stage.rd.cells_drawn())
 	var poses: Array = []
 	for st in [Character.State.SLEEP, Character.State.WALK, Character.State.ALERT, Character.State.IDLE, Character.State.SQUAT]:
 		stage.drive({"state": st})

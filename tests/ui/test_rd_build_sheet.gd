@@ -209,7 +209,7 @@ func _sheet() -> void:
 	check(sheet.character_inst.character_model == RdBuildCharacter3D.CharacterModel.DRAGON, "dragon model preserved on button press")
 
 	# Test all 6 dragon growth station buttons
-	var expected_sheet_cells = [1, 5, 14, 24, 35, 51]
+	var expected_sheet_cells = [1, 4, 9, 10, 11, 16]
 	check(sheet.char_growth_buttons.size() == 6, "6 dragon growth phase buttons exist")
 	for g_idx in range(6):
 		sheet.char_growth_buttons[g_idx].pressed.emit()
@@ -508,7 +508,7 @@ func _character() -> void:
 	print("  Verified dragon ligament joints: ", char_inst._ligament_joints.size())
 
 	# Test 6 growth phases for Dragon
-	var dragon_growth_expected = [1, 5, 14, 24, 35, 51]
+	var dragon_growth_expected = [1, 4, 9, 10, 11, 16]
 	for g in range(6):
 		char_inst.set_growth(g)
 		char_inst._apply_growth()

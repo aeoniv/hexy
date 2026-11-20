@@ -415,6 +415,10 @@ func _rebuild_character() -> void:
 		_foot_left_rest = REST_OFFSETS["thigh_left"] + REST_OFFSETS["foot_left"]
 		_foot_right_rest = REST_OFFSETS["thigh_right"] + REST_OFFSETS["foot_right"]
 	else:
+		# (owner build 163) native cyan edges and a brighter core against the dark ground
+		wire_material.albedo_color = Color("#38bdf8")
+		crystal_material.set_shader_parameter("base_color", Color(0.80, 0.90, 1.0, 1.0))
+		crystal_material.set_shader_parameter("rim", 0.6)
 		_build_dragon_hierarchy()
 		_build_dragon_crystal_shells()
 		model_state = "present" if shell_mesh_instances.size() == 51 else "absent"
@@ -1022,13 +1026,46 @@ func _build_dragon_intercell_ligaments() -> void:
 		add_child(ligament_mesh_inst)
 	ligament_mesh_inst.visible = intercell_ligaments_visible
 
+## (owner build 163) Two eyes on the head cell's snout end, bright Style.LINE
+## rings with dark pupils, so the head reads at a glance.
+const DRAGON_EYES: Array[Vector3] = [Vector3(-0.04, 0.06, -0.06), Vector3(0.04, 0.06, -0.06)]
+
 func _build_dragon_eye_aperture() -> void:
 	eye_anchor_node = Node3D.new()
 	eye_anchor_node.name = "EyeAnchor"
-	eye_anchor_node.position = Vector3(0.0, 0.02, 0.055)
-	eye_anchor_node.visible = false
+	eye_anchor_node.position = Vector3.ZERO
+	eye_anchor_node.visible = true
 	if node_head:
 		node_head.add_child(eye_anchor_node)
+	var eye_mat := StandardMaterial3D.new()
+	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	eye_mat.albedo_color = Color(0.02, 0.05, 0.10)
+	var pupil_mat := StandardMaterial3D.new()
+	pupil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	pupil_mat.albedo_color = Color("#d7f3ff")
+	for e: Vector3 in DRAGON_EYES:
+		var ball := SphereMesh.new()
+		ball.radius = 0.022
+		ball.height = 0.044
+		ball.radial_segments = 12
+		ball.rings = 6
+		var eye := MeshInstance3D.new()
+		eye.name = "DragonEye"
+		eye.mesh = ball
+		eye.material_override = eye_mat
+		eye.position = e
+		eye_anchor_node.add_child(eye)
+		var dot := SphereMesh.new()
+		dot.radius = 0.008
+		dot.height = 0.016
+		dot.radial_segments = 8
+		dot.rings = 4
+		var pupil := MeshInstance3D.new()
+		pupil.name = "DragonPupil"
+		pupil.mesh = dot
+		pupil.material_override = pupil_mat
+		pupil.position = e + Vector3(0.0, 0.016, -0.008)
+		eye_anchor_node.add_child(pupil)
 
 	var iris_mesh := TorusMesh.new()
 	iris_mesh.inner_radius = 0.012
@@ -1200,7 +1237,7 @@ func _update_dragon_idle_gait(delta: float) -> void:
 		flap = clampf(_dyn_accel.length() * 0.25 + absf(gyro_r) * 0.2, 0.0, 0.8)
 
 	for c_name in dragon_cell_nodes.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
@@ -1311,7 +1348,7 @@ func _update_dragon_walk_gait(delta: float) -> void:
 		flap = clampf(_dyn_accel.length() * 0.25 + absf(gyro_r) * 0.2, 0.0, 0.8)
 
 	for c_name in dragon_cell_nodes.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
@@ -1393,7 +1430,7 @@ func _update_dragon_squat_gait(delta: float) -> void:
 	var pulse := sin(_anim_time * 2.2) * 0.05
 
 	for c_name in dragon_cell_nodes.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
@@ -1439,7 +1476,7 @@ func _update_dragon_alert_gait(delta: float) -> void:
 	var pulse := sin(_anim_time * 4.5) * 0.08
 
 	for c_name in dragon_cell_nodes.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
@@ -1485,7 +1522,7 @@ func _update_dragon_sleep_gait(delta: float) -> void:
 	var slow_b := sin(_anim_time * breathing_rate * 0.45 * 2.0 * PI)
 
 	for c_name in dragon_cell_nodes.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var role: String = _dragon_cell_roles.get(c_name, "")
 		match role:
@@ -1578,7 +1615,7 @@ func _update_dragon_tensegrity_pulse(delta: float) -> void:
 	var breath_pulse: float = (sin(_anim_time * breathing_rate * 2.0 * PI) * 0.5 + 0.5) * 0.25
 
 	for c_name in tensegrity_joints.keys():
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act_cluster:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act_cluster):
 			continue
 		var joint = tensegrity_joints[c_name]
 		if joint is RdBuildJoint3D:
@@ -2044,10 +2081,10 @@ func is_cell_grown(cell_name: String) -> bool:
 		if excluded.has(cell_name):
 			return false
 		if _dragon_cell_cluster.has(cell_name):
-			return int(_dragon_cell_cluster[cell_name]) <= act_cluster
+			return _cluster_drawn(int(_dragon_cell_cluster[cell_name]), act_cluster)
 		for c in DragonData.CELLS:
 			if c["name"] == cell_name:
-				return c["cluster_idx"] <= act_cluster
+				return _cluster_drawn(int(c["cluster_idx"]), act_cluster)
 		return false
 	var part: String = _part_of(cell_name)
 	for c in CELLS_BY_GROWTH[growth]:
@@ -2077,10 +2114,18 @@ func set_phase_override(p: int) -> void:
 
 ## (owner build 159) The dragon grows CUMULATIVELY: phase p draws every cell of
 ## the clusters 0..p (egg 1, hatch 5, pup 14, juv 24, comp 35, elder all 51).
+## (owner build 163) The six clusters are six whole bodies nested in one
+## another (each phase's dragon at its own size); drawn together they read as
+## cubes inside cubes. CUMULATIVE false draws the phase's own body only.
+const CUMULATIVE: bool = false
+
+static func _cluster_drawn(cluster: int, act: int) -> bool:
+	return cluster <= act if CUMULATIVE else cluster == act
+
 static func dragon_cells_grown(p: int) -> int:
 	var n: int = 0
 	for c: Dictionary in DragonData.CELLS:
-		if int(c["cluster_idx"]) <= clampi(p, 0, 5):
+		if _cluster_drawn(int(c["cluster_idx"]), clampi(p, 0, 5)):
 			n += 1
 	return n
 
@@ -2734,7 +2779,7 @@ func _mood_apply(p: Dictionary) -> void:
 	var act: int = _active_dragon_cluster()
 	var beat: float = sin(_anim_time * TAU * _beat_bpm / 60.0) * 0.06 if _beat_left > 0.0 else 0.0
 	for c_name: Variant in dragon_cell_nodes:
-		if int(_dragon_cell_cluster.get(c_name, 99)) > act:
+		if not _cluster_drawn(int(_dragon_cell_cluster.get(c_name, 99)), act):
 			continue
 		var role: String = String(_dragon_cell_roles.get(c_name, ""))
 		var off := Vector3.ZERO
