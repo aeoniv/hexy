@@ -79,11 +79,12 @@ func run() -> void:
 		"hm1: the pose map rest SLEEP, seeking WALK, alert ALERT, else IDLE (%s)" % str(poses))
 	stage.drive({"gravity": Vector3(3.0, -9.0, 0.0)})
 	check(stage.rd.accel() == Vector3(3.0, -9.0, 0.0), "hm1: the drive's gravity (tilt plus the bearing lean) leans the humanoid")
-	var y0: float = stage.rd_root.rotation.y
+	# (mascot) a drag turns Hexy toward the finger, clamped (mascot.gd); release eases back
+	stage.ball_disc = Rect2(0, 0, 400, 400)
 	stage.orbit(Vector2(100, 0))
-	check(is_equal_approx(stage.rd_root.rotation.y - y0, 0.6), "hm1: a drag of 100 px orbits it 0.6 rad (the retired page's 0.006 a px)")
-	stage.orbit(Vector2(0, 10000))
-	check(is_equal_approx(stage.rd_root.rotation.x, PI * 0.35), "hm1: the orbit's pitch is bounded")
+	check(stage.mascot.dragging() and stage.mascot._drag.x > 0.0, "mascot: a drag turns Hexy toward the finger")
+	stage.orbit(Vector2(100000, 10000))
+	check(is_equal_approx(stage.mascot._drag.x, stage.MascotScript.DRAG_YAW) and is_equal_approx(stage.mascot._drag.y, stage.MascotScript.DRAG_PITCH), "mascot: the drag is clamped")
 	stage.rd_root.rotation = Vector3.ZERO
 	model.state=3
 	screen.refresh(1000)
