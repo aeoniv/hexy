@@ -2055,7 +2055,30 @@ func is_cell_grown(cell_name: String) -> bool:
 			return true
 	return false
 
+## (debug) A phase held over the real rhythm phase: -1 none (auto).
+var phase_override: int = -1
+var _real_phase: int = -1
+
+## (debug) Holds the dragon at phase `p` (0..5; only its cells drawn) with a
+## stretch, or -1 to return to the real rhythm phase.
+func set_phase_override(p: int) -> void:
+	phase_override = clampi(p, -1, 5)
+	if character_model != CharacterModel.DRAGON:
+		return
+	if phase_override >= 0:
+		growth = phase_override as Growth
+		dragon_phase = phase_override
+		_apply_growth()
+		phase_up()
+	elif _real_phase >= 0:
+		growth = _real_phase as Growth
+		dragon_phase = _real_phase
+		_apply_growth()
+
 func set_growth(g: int) -> void:
+	_real_phase = clampi(g, 0, 5)
+	if phase_override >= 0:
+		return
 	if character_model == CharacterModel.DRAGON:
 		if _mood_on and clampi(g, 0, 5) > dragon_phase:
 			phase_up()
