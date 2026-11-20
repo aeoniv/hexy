@@ -99,7 +99,8 @@ func _gates(rw: Dictionary) -> void:
 	var sun: Dictionary = w.get("sun", {})
 	var moon: Dictionary = w.get("moon", {})
 	var gates: Array = rw.get("gates", [])
-	var fs: int = Style.type_px(Style.SMALL, u)
+	# (build 160) the cube sits smaller under a large Hexy: the numbers shrink with the wheel so neighbours never touch
+	var fs: int = mini(Style.type_px(Style.SMALL, u), maxi(8, int(r * 0.08)))
 	var fo: Font = Kit.bold()
 	for i in range(gates.size()):
 		var g: int = int(gates[i])

@@ -51,6 +51,8 @@ func _phone(ph: Array) -> void:
 		var cube: Rect2 = pr.cube
 		var hexy: Rect2 = pr.hexy
 		var chat: Rect2 = pr.chat
+		if st == 1:
+			print("RECTS %dx%d cube=%s hexy=%s chat=%s" % [int(sz.x), int(sz.y), str(cube), str(hexy), str(chat)])
 		var tag: String = "%dx%d state %d" % [int(sz.x), int(sz.y), st]
 		check(cube.has_area() and hexy.has_area(), tag + ": the cube and Hexy drawn")
 		check(cube.end.y <= chat.position.y + 0.5, tag + ": the cube above the chat (%d <= %d)" % [int(cube.end.y), int(chat.position.y)])
@@ -62,7 +64,11 @@ func _phone(ph: Array) -> void:
 			check(hexy.end.y <= cube.position.y + 0.5, tag + ": Hexy above the cube (%d <= %d)" % [int(hexy.end.y), int(cube.position.y)])
 			check(hexy.position.y >= float(ph[2]) - 0.5, tag + ": Hexy under the safe top")
 			check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
-			check(cube.size.x >= sz.x * 0.6, tag + ": the cube at least 0.6 of the width (%d)" % int(cube.size.x))
+			check(cube.size.x >= sz.x * 0.40, tag + ": the cube at least 0.40 of the width (%d)" % int(cube.size.x))
+			check(hexy.size.x >= sz.x * (0.30 if st == 7 else 0.62), tag + ": (build 160) Hexy large: at least 0.62 of the width (%d)" % int(hexy.size.x))
+			if st != 7:
+				check(hexy.size.x >= cube.size.x, tag + ": Hexy larger than the cube")
+			check(chat.position.y - cube.end.y <= 0.12 * sz.y, tag + ": the cube just above the chat (gap %d)" % int(chat.position.y - cube.end.y))
 	s.queue_free()
 	await process_frame
 
