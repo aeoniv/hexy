@@ -30,7 +30,8 @@ func run_case() -> void:
 		check(hour == 0 or FileAccess.get_file_as_string(path + ".bak") == previous,
 			"hour %d: only one replacement at the hour boundary" % hour)
 		var held: Array = h.levels_at(20500, hour)
-		check(held == Array(out.levels), "hour %d: records this hour's first levels" % hour)
+		# (rhythm, 293e6c7) the hour's row is the six levels of the person's real rhythm, not the brain's cell levels
+		check(held == Array(r.rhythm.levels()), "hour %d: records this hour's first levels" % hour)
 		check(r.actions.commit({"kind": "sensed", "line": 3, "act": "walk", "source": "motion", "addon": "body",
 			"frame": out.frame, "completion_id": "history-hour-%d" % hour}, clock.ticks_ms()).ok,
 			"hour %d: a real feed changes levels inside the hour" % hour)

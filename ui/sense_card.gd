@@ -162,7 +162,7 @@ func _title(v: Dictionary, x0: float, y: float, iw: float) -> float:
 		for k in range(6):
 			pts.append(bc + Vector2.from_angle(deg_to_rad(60.0 * k)) * hr)
 		poly(pts, Color(Kit.GOLD, 0.2), Kit.GOLD, 2.0 * u)
-		polyline(PackedVector2Array([bc + Vector2(hr * 0.25, -hr * 0.45), bc + Vector2(-hr * 0.25, 0), bc + Vector2(hr * 0.25, hr * 0.45)]), Kit.INK, 2.5 * u)
+		polyline(PackedVector2Array([bc + Vector2(hr * 0.25, -hr * 0.45), bc + Vector2(-hr * 0.25, 0), bc + Vector2(hr * 0.25, hr * 0.45)]), Kit.INK, Style.W_MID * u)
 		hit(Rect2(x0, y, cw, ROW * u), {"do": "sense_close"})
 		SenseGlyph.draw(self, String(v.get("cell", v.get("input", ""))), Vector2(x0 + cw + ROW * u * 0.4, cy), ROW * u * 0.22, Kit.INK, 2.0 * u)
 		var hx: float = x0 + cw + ROW * u * 0.8

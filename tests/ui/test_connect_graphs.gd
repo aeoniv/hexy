@@ -10,7 +10,7 @@ extends SceneTree
 ##   proof     the connect_ proof lines carry heading, bump, goal, peers and the compatibility rows
 
 const Connect = preload("res://scripts/integration/model/connect.gd")
-const Goal = preload("res://scripts/logic/mesh/goal_bearing.gd")
+const Goal = preload("res://scripts/integration/goal_bearing.gd")
 const ScreenModel = preload("res://scripts/integration/screen_model.gd")
 const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
 const FaceScript = preload("res://ui/faces/face_connect.gd")

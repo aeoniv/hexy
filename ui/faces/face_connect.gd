@@ -377,13 +377,13 @@ static func match_score(value: Variant) -> Variant:
 ## Two overlapping circles and the match's score: the share of the six figure lines the two
 ## agree on (the match result's sun_figure_distance); no result, no number.
 func _icon_match(at: Vector2, col: Color, _value: Variant) -> void:
-	circle(at + Vector2(-px(8.0), 0.0), px(12.0), col, false, px(2.6))
-	circle(at + Vector2(px(8.0), 0.0), px(12.0), col, false, px(2.6))
+	circle(at + Vector2(-px(8.0), 0.0), px(12.0), col, false, px(Style.W_BAR))
+	circle(at + Vector2(px(8.0), 0.0), px(12.0), col, false, px(Style.W_BAR))
 
 
 func _icon_leave(at: Vector2, col: Color) -> void:
-	box(Rect2(at - Vector2(px(16.0), px(16.0)), Vector2(px(18.0), px(32.0))), Style.NONE, col, px(2.6))
-	line(at + Vector2(-px(4.0), 0.0), at + Vector2(px(18.0), 0.0), col, px(2.6))
+	box(Rect2(at - Vector2(px(16.0), px(16.0)), Vector2(px(18.0), px(32.0))), Style.NONE, col, px(Style.W_BAR))
+	line(at + Vector2(-px(4.0), 0.0), at + Vector2(px(18.0), 0.0), col, px(Style.W_BAR))
 	poly(PackedVector2Array([at + Vector2(px(22.0), 0.0), at + Vector2(px(12.0), -px(8.0)), at + Vector2(px(12.0), px(8.0))]), col)
 
 
@@ -486,7 +486,7 @@ func six_dots(at: Vector2, r: float, figure: int) -> void:
 ##   hexy proof: connect_radar heading=<deg> bump=<cell> goal=<deg|none> goal_src=<gps|ear|none> steer=<v>
 ##   hexy proof: connect_peers peers=<id:dist_m:bearing|?>,...
 ##   hexy proof: connect_compat rows=<key:harmonic|neutral|challenging|?>,... friend=<id|none> together=<activity|none>
-const ConnectModel = preload("res://scripts/integration/model/connect.gd")
+const ScreenModelProof = preload("res://scripts/integration/screen_model.gd")
 const PROOF_MS: int = 1000
 var _proof_at: int = -PROOF_MS
 
@@ -495,7 +495,7 @@ func _proof(now_ms: int) -> void:
 	if now_ms - _proof_at < PROOF_MS and now_ms >= _proof_at:
 		return
 	_proof_at = now_ms
-	for l: String in ConnectModel.proof_lines(view):
+	for l: String in ScreenModelProof.connect_proof_lines(view):
 		print("hexy proof: " + l)
 
 

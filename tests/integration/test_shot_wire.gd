@@ -339,6 +339,8 @@ func _test_seam() -> void:
 
 func _test_own_clock() -> void:
 	_step(95000)
+	# (ck4) a linked pair's meeting chirp talks on its own as time steps; what this checks is the reading, so the air starts empty after it
+	air.log = []
 	phones[0].mesh.reading = {"ready": true, "offset_ms": 0, "spread_ms": 3, "age_ms": 1000}
 	var own: Dictionary = phones[0].hold.own_shot()
 	check(own == {"ok": true, "jitter_ms": 3.0, "age_ms": 1000.0}, "own reading from the room clock's readings (%s)" % str(own))

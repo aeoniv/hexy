@@ -418,7 +418,7 @@ func last_receipt() -> String:
 
 ## A FINGER WENT DOWN ON THE CREATURE. `now_ms` is a monotonic millisecond
 ## count — the caller's, never one taken here, so a test winds it by hand and the
-## phone passes `Time.get_ticks_msec()`.
+## phone passes `Clock.now_ms()`.
 ##
 ## A second down with no up between them is the same finger arriving twice (the
 ## mouse Godot emulates from touch); the state machine absorbs it rather than a
@@ -472,7 +472,7 @@ func release(_now_ms: int) -> void:
 func synced_ms() -> int:
 	if wall_ms >= 0:
 		return wall_ms
-	return int(round(Time.get_unix_time_from_system() * 1000.0 + clock_offset_ms))
+	return int(round(float(Clock.wall_now_ms()) + clock_offset_ms))
 
 
 ## ONCE A FRAME, from the same place the surface is fitted. Two comparisons, and

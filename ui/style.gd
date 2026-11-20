@@ -31,6 +31,29 @@ const SMALL: int = 12
 const BODY: int = 14
 const TINY: int = 10
 
+## (gd6) the strokes the faces draw besides the three weights: fine 0.6, light 1.6, mid 2.5, a
+## bar's 2.6 and heavy 3.0 dp (times u).
+const W_FINE: float = 0.6
+const W_LIGHT: float = 1.6
+const W_MID: float = 2.5
+const W_BAR: float = 2.6
+const W_HEAVY: float = 3.0
+
+## (gd6) a check's pass and fail marks (the Teach health dot, the practice ring).
+const PASS := Color("#22c55e")
+const FAIL := Color("#ef4444")
+
+## (gd6) the ask sheet's own greens: its panel, edge, text, dim text, and its buttons at rest / pressed.
+const ASK_BG := Color(0.06, 0.09, 0.11, 1.0)
+const ASK_EDGE := Color(0.30, 0.52, 0.48, 0.55)
+const ASK_TEXT := Color(0.86, 0.93, 0.90)
+const ASK_DIM := Color(0.62, 0.70, 0.68)
+const ASK_BTN := Color(0.10, 0.15, 0.17, 0.95)
+const ASK_BTN_DOWN := Color(0.14, 0.22, 0.24, 0.98)
+## its field type 18 and button type 17 px (a sheet over the whole screen: not scaled by u).
+const ASK_FIELD_PX: int = 18
+const ASK_BTN_PX: int = 17
+
 
 ## One of the three stops at opacity `a`.
 static func a(c: Color, alpha: float) -> Color:
@@ -45,3 +68,8 @@ static func disc_radius(field: Vector2, u: float) -> float:
 ## A type size in px.
 static func type_px(size_dp: int, u: float) -> int:
 	return maxi(1, int(round(float(size_dp) * u)))
+
+
+## A face label's smaller size: four fifths of `fs`, never under 8 px.
+static func fine_px(fs: float) -> int:
+	return maxi(8, int(fs * 0.8))

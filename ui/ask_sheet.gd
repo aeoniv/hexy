@@ -1,4 +1,5 @@
 extends CanvasLayer
+const Style = preload("res://ui/style.gd")
 ## THE ASK SHEET — the two places a person meets Phase 4.
 ##
 ## One node, two panels, because they are two halves of the same exchange and a
@@ -50,10 +51,10 @@ signal found(target: String)
 ## two are the same kind of thing: a surface that takes the screen while it
 ## asks. So they are the same alpha, and the difference in the field shot goes
 ## away.
-const BG := Color(0.06, 0.09, 0.11, 1.0)
-const EDGE := Color(0.30, 0.52, 0.48, 0.55)
-const TEXT := Color(0.86, 0.93, 0.90)
-const DIM := Color(0.62, 0.70, 0.68)
+const BG := Style.ASK_BG
+const EDGE := Style.ASK_EDGE
+const TEXT := Style.ASK_TEXT
+const DIM := Style.ASK_DIM
 const PAD := 14.0
 ## Where this sheet sits in the stack of CanvasLayers. Above the transcript and
 ## the control bar (bar_wiring.gd, 15), below the workshop (workshop.gd, 20).
@@ -409,8 +410,8 @@ func _build_ask() -> void:
 	_ask_field = LineEdit.new()
 	_ask_field.placeholder_text = "one line"
 	_ask_field.add_theme_color_override("font_color", TEXT)
-	_ask_field.add_theme_color_override("font_placeholder_color", DIM * Color(1, 1, 1, 0.6))
-	_ask_field.add_theme_font_size_override("font_size", 18)
+	_ask_field.add_theme_color_override("font_placeholder_color", DIM * Color(Style.TINT, 0.6))
+	_ask_field.add_theme_font_size_override("font_size", Style.ASK_FIELD_PX)
 	_ask_field.max_length = 240  # a mesh question is a line, not an essay
 	_ask_field.text_submitted.connect(func(_t): _send())
 	box.add_child(_ask_field)
@@ -572,8 +573,8 @@ func _build_look() -> void:
 	box.add_child(_label("look", TEXT, 18))
 	_look_field = LineEdit.new()
 	_look_field.add_theme_color_override("font_color", TEXT)
-	_look_field.add_theme_color_override("font_placeholder_color", DIM * Color(1, 1, 1, 0.6))
-	_look_field.add_theme_font_size_override("font_size", 18)
+	_look_field.add_theme_color_override("font_placeholder_color", DIM * Color(Style.TINT, 0.6))
+	_look_field.add_theme_font_size_override("font_size", Style.ASK_FIELD_PX)
 	_look_field.max_length = 240
 	_look_field.text_submitted.connect(func(_t): _do_look())
 	box.add_child(_look_field)
@@ -631,8 +632,8 @@ func _build_find() -> void:
 	box.add_child(_label("find", TEXT, 18))
 	_find_field = LineEdit.new()
 	_find_field.add_theme_color_override("font_color", TEXT)
-	_find_field.add_theme_color_override("font_placeholder_color", DIM * Color(1, 1, 1, 0.6))
-	_find_field.add_theme_font_size_override("font_size", 18)
+	_find_field.add_theme_color_override("font_placeholder_color", DIM * Color(Style.TINT, 0.6))
+	_find_field.add_theme_font_size_override("font_size", Style.ASK_FIELD_PX)
 	_find_field.max_length = 60
 	_find_field.text_submitted.connect(func(_t): _do_find())
 	box.add_child(_find_field)
@@ -689,15 +690,15 @@ func _button(text: String) -> Button:
 	b.text = text
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_hover_color", TEXT)
-	b.add_theme_font_size_override("font_size", 17)
+	b.add_theme_font_size_override("font_size", Style.ASK_BTN_PX)
 	var flat := StyleBoxFlat.new()
-	flat.bg_color = Color(0.10, 0.15, 0.17, 0.95)
+	flat.bg_color = Style.ASK_BTN
 	flat.border_color = EDGE
 	flat.set_border_width_all(1)
 	flat.set_content_margin_all(10.0)
 	b.add_theme_stylebox_override("normal", flat)
 	var down := flat.duplicate()
-	down.bg_color = Color(0.14, 0.22, 0.24, 0.98)
+	down.bg_color = Style.ASK_BTN_DOWN
 	b.add_theme_stylebox_override("pressed", down)
 	b.add_theme_stylebox_override("hover", down)
 	return b

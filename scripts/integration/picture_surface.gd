@@ -407,7 +407,7 @@ func _took(who: String, now_ms: int) -> void:
 	_view.visible = true
 	_frames += 1
 	_counts[who] = int(_counts.get(who, 0)) + 1
-	_last_ms = now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	_last_ms = now_ms if now_ms >= 0 else Clock.now_ms()
 	if _who != who:
 		_who = who
 		source_changed.emit(_who)
@@ -470,7 +470,7 @@ func mirrored() -> bool:
 func stale(now_ms: int = -1) -> bool:
 	if _who == "" or _last_ms < 0:
 		return true
-	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var now := now_ms if now_ms >= 0 else Clock.now_ms()
 	return now - _last_ms > STALE_MS
 
 

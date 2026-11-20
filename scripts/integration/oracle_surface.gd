@@ -629,7 +629,7 @@ func _stage_input(event: InputEvent) -> void:
 	if phase == 1:
 		_down_at = target
 		if target == T_HEXY:
-			cast.press(Time.get_ticks_msec())
+			cast.press(Clock.now_ms())
 		return
 	var was := _down_at
 	_down_at = ""
@@ -642,7 +642,7 @@ func _stage_input(event: InputEvent) -> void:
 		return
 	match target:
 		T_HEXY:
-			cast.release(Time.get_ticks_msec())
+			cast.release(Clock.now_ms())
 		T_NEED:
 			_open_need_card(index)
 		T_DRIVER:

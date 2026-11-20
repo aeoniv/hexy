@@ -153,7 +153,7 @@ signal wallet_heard(id: String, msg: Dictionary)
 ## or that comes less than CHAT_GAP_MS after the last one on that link, is
 ## dropped: one log line, nothing heard, nothing sent.
 signal chat_heard(id: String, msg: Dictionary)
-## (gd6) A body-remote command from a Hexy linked directly (scripts/logic/body/remote_cmd.gd):
+## (gd6) A body-remote command from a Hexy linked directly (scripts/logic/mesh/remote_cmd.gd):
 ## shape-checked here, peer/seq/rate-checked by the listener. Never reaches chat_heard.
 signal remote_heard(id: String, msg: Dictionary)
 ## (gd6) The name this phone joined as (the body remote's "from").

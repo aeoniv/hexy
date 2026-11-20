@@ -51,6 +51,7 @@ extends Node
 ##   hexy proof: inside_closed
 
 const InsideScript = preload("res://scripts/integration/inside_dashboard.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const OracleSurfaceScript = preload("res://scripts/integration/oracle_surface.gd")
 const CastScript = preload("res://scripts/integration/oracle_cast.gd")
 const IdentityScript = preload("res://scripts/logic/mesh/identity.gd")
@@ -225,7 +226,7 @@ func _senses_now() -> Dictionary:
 
 
 func _moving_now() -> bool:
-	var mag := Input.get_accelerometer().length()
+	var mag := _accel().length()
 	if mag <= 0.0:
 		return false
 	return absf(mag - AmbientScript.GRAVITY_MS2) >= AmbientScript.WALK_DEV_MS2
@@ -255,7 +256,7 @@ func _motion_plugin() -> bool:
 
 
 func _motion_line() -> String:
-	var mag := Input.get_accelerometer().length()
+	var mag := _accel().length()
 	if mag <= 0.0:
 		return "no reading · screen %s" % _screen_word()
 	var dev := absf(mag - AmbientScript.GRAVITY_MS2)
@@ -503,3 +504,9 @@ func _chirp_sync() -> Object:
 
 func _oracle() -> Object:
 	return oracle_of.call() if oracle_of.is_valid() else null
+
+
+## The accelerometer through the one motion seam; the zero vector when absent.
+func _accel() -> Vector3:
+	var a: Variant = MotionSeam.accelerometer()
+	return a if a is Vector3 else Vector3.ZERO

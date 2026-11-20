@@ -238,7 +238,7 @@ func tick(peers: Variant) -> void:
 		chirp_sync.tick(chirp_sense.now_nanos())
 	if track_pool != null and _lane_on("song"):
 		track_pool.fabric_id = mesh.fabric_id
-		track_pool.tick(Time.get_ticks_msec())
+		track_pool.tick(Clock.now_ms())
 	if session_reel != null and _lane_on("song"):
 		session_reel.fabric_id = mesh.fabric_id
 		session_reel.tick(chirp_sense.now_nanos())
@@ -246,10 +246,10 @@ func tick(peers: Variant) -> void:
 		cam_session.fabric_id = mesh.fabric_id
 		cam_session.tick(chirp_sense.now_nanos())
 	if not hushed:
-		cam_road.tick(Time.get_ticks_msec())
-	_swap_retry_tick(Time.get_ticks_msec())
-	world.tick(Time.get_ticks_msec())
-	_chain_tick(Time.get_ticks_msec())
+		cam_road.tick(Clock.now_ms())
+	_swap_retry_tick(Clock.now_ms())
+	world.tick(Clock.now_ms())
+	_chain_tick(Clock.now_ms())
 
 
 ## main.gd `_on_fabric_event`, the lanes' part. True when a lane took the kind.
@@ -425,7 +425,7 @@ func haul_moment(mo: Dictionary) -> void:
 		return
 	DirAccess.make_dir_recursive_absolute(dir if dir != "" else CamDeckScript.FALLBACK_DIR)
 	_swap_files = files
-	_swap_t0_ms = Time.get_ticks_msec()
+	_swap_t0_ms = Clock.now_ms()
 	_swap_again_ms = -1
 	_swap_begin(key, files)
 
@@ -443,10 +443,10 @@ func _swap_begin(key: String, files: Array) -> void:
 func _swap_done(key: String, failed: int) -> void:
 	if failed <= 0 or key != _swapped_key:
 		return
-	if Time.get_ticks_msec() - _swap_t0_ms >= SWAP_RETRY_FOR_MS:
+	if Clock.now_ms() - _swap_t0_ms >= SWAP_RETRY_FOR_MS:
 		print("hexy proof: take_swap gave_up key=%s missing=%d" % [key, failed])
 		return
-	_swap_again_ms = Time.get_ticks_msec() + SWAP_RETRY_MS
+	_swap_again_ms = Clock.now_ms() + SWAP_RETRY_MS
 
 
 func _swap_retry_tick(now_ms: int) -> void:
@@ -555,7 +555,7 @@ func tap(feature: String, peer: String = "") -> Dictionary:
 			cam_session.join()
 			_chain_go("shot_arm")
 			_chain_sync_asked = false
-			_chain_tick(Time.get_ticks_msec())
+			_chain_tick(Clock.now_ms())
 			return {"ok": true, "reason": ""}
 	return {"ok": false, "reason": "no such feature"}
 
@@ -579,7 +579,7 @@ func _engine_of(feature: String) -> String:
 
 func _chain_go(step: String) -> void:
 	_chain = step
-	_chain_since = Time.get_ticks_msec()
+	_chain_since = Clock.now_ms()
 
 
 ## The chain's next step, once a frame: no extra buttons between share, sync and play, or

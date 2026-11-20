@@ -31,6 +31,7 @@ const CHART_KEYS: Array[String] = [
 const FIGURE_KEYS: Array[String] = [
 	"m", "v", "to", "wish", "answers", "fig", "sg", "profile", "personality", "design", "sun", "earth",
 	"king_wen", "line", "bits",
+	"moon",  # (gd6 connect) the Moon at birth and at design is part of the need
 ]
 ## The keys of a figure that must not be in a stored state at any depth.
 const FIGURE_ONLY_KEYS: Array[String] = [
@@ -903,7 +904,8 @@ func _test_rule_gates(figs: Array) -> void:
 	var stored: Dictionary = a3["mw"].result_of(b3["id"])
 	var names: Array = stored.keys()
 	names.sort()
-	check(names == ["sun_figure_distance", "sun_line_distance"], "rule gates: of everything the rule answers, only the two numbers are kept %s" % str(names))
+	# (gd6 connect, owner 2026-11-17) beside the two numbers: the seven relation rows and the friend's design Moon.
+	check(names.has("sun_figure_distance") and names.has("sun_line_distance") and names.all(func(k): return ["sun_figure_distance", "sun_line_distance", "rows", "their_moon"].has(k)), "rule gates: of everything the rule answers, only the two numbers, the seven rows and the friend's Moon are kept %s" % str(names))
 	var whole: Dictionary = BM.compare(figs[0], figs[1])
 	var held: Array = _keys_of(a3["mw"].state())
 	check(not _has_any(held, ["profile1", "profile2", "profile_compatibility", "lines_compatibility", "profile1_hexagram", "profile1_line", "compatibility"]) and whole.has("lines_compatibility"),
@@ -938,7 +940,7 @@ func _test_state_round_trip(figs: Array) -> void:
 			accepted += 1
 	check(accepted == 0, "state: a state that is not exactly the results (an id that is not a Hexy, a missing, extra or out-of-range number, a field more) is refused (%d taken)" % accepted)
 	check(untouched.state() == {"v": 1, "results": {}}, "state: and a refused state changes nothing")
-	check(a["mw"].state().keys().size() == 2 and (a["mw"].state()["results"][id_b] as Dictionary).size() == 2, "state: it gives out two parts, the version and the results, each result two numbers")
+	check(a["mw"].state().keys().size() == 2 and (a["mw"].state()["results"][id_b] as Dictionary).has("sun_figure_distance") and (a["mw"].state()["results"][id_b] as Dictionary).has("sun_line_distance"), "state: it gives out two parts, the version and the results, each result the two numbers (and the rows and Moon)")
 
 
 func _test_tap_edges(figs: Array) -> void:

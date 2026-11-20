@@ -247,8 +247,8 @@ func act_cell(at: Vector2, s: float, ready: bool, picked: bool, word: String, bu
 	if frac is float:
 		var bw: float = s * 1.2
 		var by: float = at.y + s * 0.55
-		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(Style.LINE, 0.5), px(3.0))
-		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(3.0))
+		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(Style.LINE, 0.5), px(Style.W_HEAVY))
+		line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(Style.W_HEAVY))
 	if picked:
 		poly(Frame6.hexagon_points(at, s * 0.92, true), Style.NONE, Kit.GOLD, px(1.6))
 

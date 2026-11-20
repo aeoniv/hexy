@@ -86,7 +86,7 @@ const KIND_ADDON := Spine.RADIO.addon
 ## other key, no number, no list. Longer than MAX_TEXT (256) is let through up
 ## to 280 because a line of 280 is still a line, never a picture or a sound.
 const KIND_CHAT := Spine.RADIO.chat
-const RemoteCmdScript = preload("res://scripts/logic/body/remote_cmd.gd")
+const RemoteCmdScript = preload("res://scripts/logic/mesh/remote_cmd.gd")
 const CHAT_MAX_CHARS := 280
 const CHAT_OPS: PackedStringArray = ["open", "leave"]
 
@@ -195,7 +195,7 @@ static func chat_refusal(value: Variant) -> String:
 		return "a chat message is a dictionary"
 	var d: Dictionary = value
 	# (gd6) the body remote's command rides the same direct link; its exact shape is
-	# scripts/logic/body/remote_cmd.gd (op, action on the allow-list, from, seq).
+	# scripts/logic/mesh/remote_cmd.gd (op, action on the allow-list, from, seq).
 	if d.get("op") is String and String(d["op"]) == RemoteCmdScript.OP:
 		return RemoteCmdScript.shape_refusal(d)
 	if d.size() != 1:

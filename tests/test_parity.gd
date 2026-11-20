@@ -442,6 +442,38 @@ const OWN: PackedStringArray = [
 	# (mc1) the meeting and the chat together
 	"res://tests/mesh/test_mesh_chat.gd",
 	"res://tests/creature/test_bearing_lean.gd",
+	"res://tests/brain/test_fly_memory.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/creature/test_lung.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/creature/test_lung_wire.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/creature/test_mascot.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_body_remote.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_body_remote_mesh.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_gesture_learn.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_gesture_reward.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_learn_body.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_live_layout.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_match_births.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/integration/test_remote_gestures.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/logic/lens/test_ar_room.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_ambient_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_body_deck_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_body_sense_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_kp_live_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_live_glass.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_mocap_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_picture_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_pose_sense_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/port/test_pulse_smoke.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/rhythm/test_dragon_mood.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/rhythm/test_rhythm_lines.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/rhythm/test_rhythm_nudge.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/rhythm/test_rhythm_phase.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_connect_compat.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_connect_graphs.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_hexy_on_top.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_phase_debug.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_share_ring.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/ui/test_teach_grid.gd",  # (gd6) own test of this repo, not the frozen source
 ]
 
 var failed: bool = false

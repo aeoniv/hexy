@@ -554,7 +554,7 @@ func _stamp(now_ms: int) -> int:
 		return now_ms
 	if _now_ms > 0:
 		return _now_ms
-	return Time.get_ticks_msec()
+	return Clock.now_ms()
 
 
 func _go(to: String, ev: String, now_ms: int) -> void:

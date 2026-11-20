@@ -194,7 +194,7 @@ func _process(_delta: float) -> void:
 	if see == null:
 		return
 	var up: bool = shown()
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if up != _was_shown:
 		_was_shown = up
 		if up:
@@ -225,7 +225,7 @@ func _process(_delta: float) -> void:
 	preview.tick(now)
 	_pipes(up, now)
 	# main.gd _process: one frame of the eyes-free loop.
-	_tick_find_pulse(Time.get_ticks_msec())
+	_tick_find_pulse(Clock.now_ms())
 	if armed:
 		_proof_rate(now)
 
@@ -409,16 +409,16 @@ func _on_find_changed(armed: bool, t: String) -> void:
 	# PHASE 14 — THE SAME SEARCH, FELT.
 	_find_pulse_refused = false
 	if armed:
-		_find_since_ms = Time.get_ticks_msec()
+		_find_since_ms = Clock.now_ms()
 		_proof_ms = _find_since_ms
 		_frames_at = 0
 		_hits_at = 0
 		_found = false
 		_guide = ""
 		_angle = null
-		find_pulse.start(Time.get_ticks_msec())
+		find_pulse.start(Clock.now_ms())
 	else:
-		find_pulse.stop(Time.get_ticks_msec())
+		find_pulse.stop(Clock.now_ms())
 		_find_since_ms = -1
 		_glance(Vector2.ZERO)
 		ProofScript.raw("find_stop target=%s why=%s" % [t, "left teach" if not shown() else "disarmed"])
@@ -464,7 +464,7 @@ func _on_previewed(jpeg: PackedByteArray) -> void:
 	if m != null:
 		m.set_meta("teach_look_jpeg", jpeg)
 		if bool(TeachModel.pipes_for(String(m.get_meta("teach_active", ""))).eye):
-			var eye: Dictionary = eye_step(jpeg, Time.get_ticks_msec())
+			var eye: Dictionary = eye_step(jpeg, Clock.now_ms())
 			if not eye.is_empty():
 				m.set_meta("teach_eye", eye)
 

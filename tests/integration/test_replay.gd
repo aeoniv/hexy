@@ -73,6 +73,8 @@ class StubBrain extends RefCounted:
 
 ## The ring's two doors the view uses: its clock and its tick.
 class StubRing extends RefCounted:
+	## the real Ring has a mesh door (hexy_view reads it); the stub has none wired
+	var mesh: Variant = null
 	var now: int = 0
 	var together: Variant = null
 	var actions := Acts.new()

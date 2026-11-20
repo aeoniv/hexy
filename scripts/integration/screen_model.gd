@@ -1088,6 +1088,11 @@ func _tapped() -> void:
 		_line = ""
 
 
+## (gd6 connect) The proof lines of Connect for the face to print (the ui loads this file only).
+static func connect_proof_lines(v: Dictionary) -> PackedStringArray:
+	return Connect.proof_lines(v)
+
+
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
 	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
@@ -1567,7 +1572,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 
 
 ## (gd6 connect) The chips Connect offers (chat_view): the links with a Hexy near only.
-const CONNECT_CHIPS: PackedStringArray = ["together_chat", "act_leave", "act_stop", "chat_leave"]
+const CONNECT_CHIPS: PackedStringArray = [Spine.ACT_TOGETHER_CHAT, Spine.ACT_ACT_LEAVE, Spine.ACT_ACT_STOP, Spine.ACT_CHAT_LEAVE]
 
 
 ## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.

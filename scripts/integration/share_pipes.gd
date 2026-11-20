@@ -18,7 +18,7 @@ func _process(_delta: float) -> void:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	if m == null:
 		return
-	tick(m, int(clock_ms.call()) if clock_ms.is_valid() else Time.get_ticks_msec())
+	tick(m, int(clock_ms.call()) if clock_ms.is_valid() else Clock.now_ms())
 
 
 ## One frame: off Share stop the act; the proof once a second.

@@ -47,12 +47,12 @@ const RING_HANDLES: Dictionary = {}
 ## (gd6, owner-approved Share redesign) one act at a time: the act a cell tap selected
 ## (meta share_open) says its purpose in the chat with chips that run it; strictly one act runs;
 ## leaving Share stops it (share_pipes.gd). The near Hexys sit on one circle at their REAL angle.
-const ACTS: PackedStringArray = ["pay", "rhythm", "song", "shot", "look", "live"]
+const ACTS: PackedStringArray = [Spine.DOOR_PAY, Spine.DOOR_RHYTHM, Spine.DOOR_SONG, Spine.DOOR_SHOT, "look", "live"]
 const PURPOSE: Dictionary = {
-	"pay": "Pay one coin for a skill the chosen Hexy offers.",
-	"rhythm": "Buzz together on one beat with the Hexys near.",
-	"song": "Pick a song and play it together on both phones.",
-	"shot": "Take one picture together at the same instant.",
+	Spine.DOOR_PAY: "Pay one coin for a skill the chosen Hexy offers.",
+	Spine.DOOR_RHYTHM: "Buzz together on one beat with the Hexys near.",
+	Spine.DOOR_SONG: "Pick a song and play it together on both phones.",
+	Spine.DOOR_SHOT: "Take one picture together at the same instant.",
 	"look": "Look at what the other phone's camera sees.",
 	"live": "Send this phone's camera live to the Hexys near.",
 }

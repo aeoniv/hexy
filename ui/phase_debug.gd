@@ -68,13 +68,13 @@ func _draw() -> void:
 	var pad: float = _pad()
 	var w: float = size.x - 2.0 * pad
 	var y: float = size.y * 0.42
-	draw_line(Vector2(pad, y), Vector2(pad + w, y), STYLE.LINE, 1.0, true)
+	draw_line(Vector2(pad, y), Vector2(pad + w, y), STYLE.LINE, STYLE.LINE_W, true)
 	var font: Font = get_theme_default_font()
 	var fs: int = maxi(int(size.y * 0.32), 8)
 	var cur: int = STOPS - 1 if phase == AUTO else phase
 	for i in range(STOPS):
 		var x: float = pad + w * float(i) / float(STOPS - 1)
-		draw_line(Vector2(x, y - 3.0), Vector2(x, y + 3.0), STYLE.LINE, 1.0, true)
+		draw_line(Vector2(x, y - 3.0), Vector2(x, y + 3.0), STYLE.LINE, STYLE.LINE_W, true)
 		var tw: float = font.get_string_size(WORDS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
 		draw_string(font, Vector2(x - tw * 0.5, size.y - 1.0), WORDS[i], HORIZONTAL_ALIGNMENT_LEFT, -1, fs,
 			STYLE.BRIGHT if i == cur else STYLE.LINE)

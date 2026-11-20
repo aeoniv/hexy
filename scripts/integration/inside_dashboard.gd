@@ -634,7 +634,7 @@ static func cast_line(row: Dictionary) -> String:
 	var when := int(row.get("when", 0))
 	var stamp := "unknown when"
 	if when > 0:
-		stamp = Time.get_datetime_string_from_unix_time(when, true)
+		stamp = Clock.utc_stamp_of(when)
 	var signer := String(row.get("signer", ""))
 	return "%d · %s · %s" % [int(row["number"]), stamp,
 		signer if signer != "" else "unsigned"]

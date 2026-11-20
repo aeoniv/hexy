@@ -64,7 +64,7 @@ func hexagram(at: Vector2, w: float, lines: Array, moving: Array = [], width: fl
 		var a: Vector2 = Vector2(at.x - w / 2.0, y)
 		var b: Vector2 = Vector2(at.x + w / 2.0, y)
 		if j >= lines.size():
-			line(a, b, HAIR, px(0.6), px(3.0), px(3.0))
+			line(a, b, HAIR, px(Style.W_FINE), px(3.0), px(3.0))
 			continue
 		var col: Color = Kit.GOLD if j < moving.size() and bool(moving[j]) else Style.BRIGHT
 		if bool(lines[j]):
@@ -93,8 +93,8 @@ func build(v: Dictionary) -> void:
 func _gates(rw: Dictionary) -> void:
 	var c: Vector2 = _ctr()
 	var r: float = _r()
-	circle(c, r * GATE_RIM, HAIR, false, px(0.6))
-	circle(c, r * 0.985, HAIR, false, px(0.6))
+	circle(c, r * GATE_RIM, HAIR, false, px(Style.W_FINE))
+	circle(c, r * 0.985, HAIR, false, px(Style.W_FINE))
 	var w: Dictionary = rw.get("wheel", {})
 	var sun: Dictionary = w.get("sun", {})
 	var moon: Dictionary = w.get("moon", {})
@@ -107,7 +107,7 @@ func _gates(rw: Dictionary) -> void:
 		var deg: float = (i + 0.5) * 5.625
 		var p: Vector2 = at_deg(GATE_OUT if i % 2 == 0 else GATE_IN, deg)
 		# a hair tick at each gate's start, across the band
-		line(at_deg(GATE_RIM, i * 5.625), at_deg(GATE_RIM + 0.03, i * 5.625), HAIR, px(0.6))
+		line(at_deg(GATE_RIM, i * 5.625), at_deg(GATE_RIM + 0.03, i * 5.625), HAIR, px(Style.W_FINE))
 		var col: Color = Kit.GOLD if g == int(sun.get("gate", 0)) else (Style.BRIGHT if g == int(moon.get("gate", 0)) else Kit.MUTED)
 		label(p + Vector2(0, (fo.get_ascent(fs) - fo.get_descent(fs)) / 2.0), str(g), fs, col, true, fo if col != Kit.MUTED else null)
 		var hw: float = r * 0.045
@@ -138,10 +138,10 @@ func _mandala(rw: Dictionary) -> void:
 	var needs: Array = rw.get("needs", [])
 	for i in range(6):
 		var a0: float = deg_to_rad(i * 60.0 - ARC_SWEEP / 2.0 - 90.0)
-		arc(c, r, a0, a0 + deg_to_rad(ARC_SWEEP), HAIR, px(0.6))
+		arc(c, r, a0, a0 + deg_to_rad(ARC_SWEEP), HAIR, px(Style.W_FINE))
 		var lv: Variant = needs[i] if i < needs.size() else null
 		if lv != null and float(lv) > 0.0:
-			arc(c, r, a0, a0 + deg_to_rad(ARC_SWEEP * clampf(float(lv), 0.0, 1.0)), Style.LINE, px(3.0))
+			arc(c, r, a0, a0 + deg_to_rad(ARC_SWEEP * clampf(float(lv), 0.0, 1.0)), Style.LINE, px(Style.W_HEAVY))
 		var hp: Vector2 = at_deg(NEED_R, i * 60.0)
 		var hw: float = _r() * 0.05
 		hit(Rect2(hp - Vector2(hw, hw), Vector2(hw, hw) * 2.0), {"do": "rf_need", "i": i})

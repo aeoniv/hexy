@@ -108,7 +108,8 @@ func _test_home() -> void:
 	var m = _model()
 	var v: Dictionary = m.face_view(5)
 	check(v.has("me") and v.has("sweep"), "(cut1) the radar's view carries the creature (me) and the sweep")
-	check(v.get("sweep") is float, "(cut1) with no Hexy near the radar sweeps (%s)" % str(v.get("sweep")))
+	# (gd6 connect, owner 2026-11-17) no sweep: a hair turning on the model's clock read nothing, so the empty radar draws none
+	check(v.get("sweep") == null, "(cut1) with no Hexy near the radar draws no sweep (%s)" % str(v.get("sweep")))
 
 
 func check(ok: bool, what: String) -> void:

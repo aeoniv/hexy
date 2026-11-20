@@ -3,7 +3,7 @@ extends SceneTree
 ##   torch adapter mock (live_glass.toggle_torch), the remote_cmd allow-list, rate limit,
 ##   seq and peer check, the Clean chat gate for the command, and the glass's send/recv.
 
-const Cmd = preload("res://scripts/logic/body/remote_cmd.gd")
+const Cmd = preload("res://scripts/logic/mesh/remote_cmd.gd")
 const Clean = preload("res://scripts/logic/mesh/clean.gd")
 const LiveGlass = preload("res://scripts/integration/live_glass.gd")
 const Remote = preload("res://scripts/logic/body/body_remote.gd")

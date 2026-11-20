@@ -58,7 +58,7 @@ const VoiceAdapterScript = preload("res://scripts/logic/senses/adapters/voice_ad
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixvoice/2"
+const NEEDS := "ixvoice/3"
 
 ## Mirrored from Chirp.kt so a test and a panel can read them with no APK.
 const RATE := 48000
@@ -141,7 +141,7 @@ func available() -> bool:
 ##
 ## The offsets were folded out of WINDOW timestamps, which are `System.nanoTime()`
 ## in Chirp.kt: CLOCK_MONOTONIC, counting from BOOT. The rave's `t_start` and the
-## receiver's `now` were `Time.get_ticks_usec() * 1000`: the same CLOCK_MONOTONIC
+## receiver's `now` were `Clock.now_us() * 1000`: the same CLOCK_MONOTONIC
 ## minus the instant the ENGINE started. Two bases, one subtraction, and the
 ## residual is each phone's own uptime-at-launch — 42 hours on the A22, 7.7
 ## minutes on the Fold, and the difference between those two is exactly the
@@ -166,7 +166,7 @@ func now_nanos() -> int:
 	if not _based:
 		_based = true
 		_base_ns = _measure_base()
-	return Time.get_ticks_usec() * 1000 + _base_ns
+	return Clock.now_us() * 1000 + _base_ns
 
 
 ## THE CONSTANT, MEASURED. Zero means "no plugin, or a plugin too old to answer",
@@ -181,7 +181,7 @@ func now_nanos() -> int:
 func _measure_base() -> int:
 	if _android == null:
 		return 0
-	var ticks := Time.get_ticks_usec() * 1000
+	var ticks := Clock.now_us() * 1000
 	var nanos := int(_android.call("chirp_now_nanos"))
 	if nanos < ticks:
 		_refuse("the plugin will not say what clock it stamps on"

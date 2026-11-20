@@ -297,7 +297,7 @@ static func focus(m: Object) -> Dictionary:
 	var why: String = String((tries[-1] as Dictionary).get("why", "")) if not tries.is_empty() else ""
 	var val: String = Sense.cell_value(m, id)
 	return {"id": id, "card": cid, "value": val if val != "" else String(c.get("value", "")), "trace": Sense.trace(m, cid, 32),
-		"target": target_words(cid), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "marks": marks.slice(maxi(0, marks.size() - 6)),
+		"target": target_words(cid), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "span_s": float(PracticeScript.TRY_MS) / 1000.0, "marks": marks.slice(maxi(0, marks.size() - 6)),
 		"caught": mini(ok_n, ROUNDS), "rounds": ROUNDS, "why": "no change seen" if why == "no_change" else why,
 		"text": String(sh.get("text", "")), "running": active(m) == cid and active(m) != ""}
 

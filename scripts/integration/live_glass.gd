@@ -40,7 +40,7 @@ extends Node
 ##   hexy proof: remote_sense on=<bool> ok=<bool> why=<reason|->
 ## (gd6 torch + friend) one arm up toggles the back flash (IxBody.torch_set); the chip
 ## "remote: me / friend" (shown on Live while a peer is linked) sends sound/vibrate/torch/photo
-## to the nearest linked phone over the direct link (scripts/logic/body/remote_cmd.gd):
+## to the nearest linked phone over the direct link (scripts/logic/mesh/remote_cmd.gd):
 ##   hexy proof: remote_torch on=<bool> ok=<bool> why=<reason|->
 ##   hexy proof: remote_send action=<a> to=<id|-> ok=<bool> why=<reason|->
 ##   hexy proof: remote_recv action=<a> from=<id> ok=<bool> why=<reason|->
@@ -57,7 +57,7 @@ const BodySenseScript = preload("res://scripts/logic/body/body_sense.gd")
 const PoseSenseScript = preload("res://scripts/logic/body/pose_sense.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RemoteScript = preload("res://scripts/logic/body/body_remote.gd")
-const RemoteCmdScript = preload("res://scripts/logic/body/remote_cmd.gd")
+const RemoteCmdScript = preload("res://scripts/logic/mesh/remote_cmd.gd")
 const TeachModelScript = preload("res://scripts/integration/model/teach.gd")
 const GestureSkillScript = preload("res://scripts/integration/gesture_skill.gd")
 const LEARN_STATE: int = 4
@@ -242,7 +242,7 @@ func _process(delta: float) -> void:
 	_listen_remote()
 	_chip(up, r)
 	if up:
-		var fired: Dictionary = remote.tick(Time.get_ticks_msec())
+		var fired: Dictionary = remote.tick(Clock.now_ms())
 		if not fired.is_empty():
 			_fire(fired)
 
@@ -255,15 +255,15 @@ func _on_pose(_at_ns: int, _world: PackedFloat32Array, norm: PackedFloat32Array)
 		return
 	_nose = Vector2(norm[NOSE * 4], norm[NOSE * 4 + 1]) if norm[NOSE * 4 + 3] >= OverlayScript.VIS_FLOOR else null
 	_chest = chest_norm(norm)
-	_chest_ms = Time.get_ticks_msec()
+	_chest_ms = Clock.now_ms()
 	if overlay != null:
 		overlay.set_pose(norm)
-	remote.feed_pose(norm, Time.get_ticks_msec())
+	remote.feed_pose(norm, Clock.now_ms())
 	var gsk: RefCounted = _gestures()
 	if gsk != null:
-		gsk.feed_pose(norm, Time.get_ticks_msec())
+		gsk.feed_pose(norm, Clock.now_ms())
 	_skeletons += 1
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if _proof_ms < 0 or now - _proof_ms >= PROOF_MS:
 		_proof_ms = now
 		ProofScript.raw("live_skeleton frames=%d joints=%d/33 fps=%d picture=0" % [_skeletons,
@@ -308,7 +308,7 @@ func _glance(force: bool, state: String = "") -> void:
 	var to: Vector2 = look_now()
 	if st != null and st.has_method("glance"):
 		st.call("glance", to)
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if force or (_said_look == Vector2.INF) or (to.distance_to(_said_look) >= LOOK_STEP and (now - _look_ms) >= LOOK_MS):
 		_said_look = to
 		_look_ms = now
@@ -321,10 +321,10 @@ func _glance(force: bool, state: String = "") -> void:
 # ── the remote (gd6) ───────────────────────────────────────────────────────────
 
 func _on_hand(_side: String, lms: PackedFloat32Array) -> void:
-	remote.feed_hand(lms, Time.get_ticks_msec())
+	remote.feed_hand(lms, Clock.now_ms())
 	var gsk: RefCounted = _gestures()
 	if gsk != null:
-		gsk.feed_hand(lms, Time.get_ticks_msec())
+		gsk.feed_hand(lms, Clock.now_ms())
 
 
 # ── (gd6 gesture_learn) the person's own gestures ─────────────────────────────
@@ -348,7 +348,7 @@ func _gesture_step() -> void:
 	var gsk: RefCounted = _gestures()
 	if gsk == null:
 		return
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if gsk.learning():
 		if int(m.get("state")) != LEARN_STATE:
 			gsk.cancel()
@@ -378,8 +378,6 @@ func fire_own(m: Object, f: Dictionary, now: int) -> void:
 	var r: Dictionary = run_action(action)
 	ProofScript.raw("remote_action name=%s ok=%s why=%s" % [action, str(bool(r.get("ok", false))).to_lower(),
 		String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-"])
-
-
 
 
 ## A gesture taken: said, answered by Hexy (cheer: the hop), and the phone's action run.
@@ -438,7 +436,7 @@ func hexy_action(action: String) -> Dictionary:
 	var m: Object = model_of.call() if model_of.is_valid() else null
 	if m == null:
 		return {"ok": false, "reason": "no model"}
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	match action:
 		"cast":
 			var r: Dictionary = m.call("act", "cast")
@@ -487,7 +485,7 @@ func send_remote(action: String) -> Dictionary:
 	if to == "":
 		why = "no linked peer"
 	else:
-		var made: Dictionary = cmd.make(action, _my_name(mesh), Time.get_ticks_msec())
+		var made: Dictionary = cmd.make(action, _my_name(mesh), Clock.now_ms())
 		why = String(made.get("why", ""))
 		if why == "":
 			why = String(mesh.call("send_remote", to, made["msg"])) if mesh.has_method("send_remote") else "no remote door"
@@ -517,13 +515,13 @@ func on_remote_heard(id: String, msg: Dictionary) -> Dictionary:
 	var mesh: Object = _mesh()
 	var linked: bool = mesh != null and mesh.has_method("is_linked") and bool(mesh.call("is_linked", id))
 	var action: String = String(msg.get("action", "-"))
-	var why: String = cmd.accept(id, msg, linked, Time.get_ticks_msec())
+	var why: String = cmd.accept(id, msg, linked, Clock.now_ms())
 	var r: Dictionary = {}
 	if why == "":
 		r = run_action(action)
 		var m: Object = model_of.call() if model_of.is_valid() else null
 		if m != null and m.has_method("say"):
-			m.call("say", "%s's gesture: %s" % [String(msg.get("from", "a friend")), action], Time.get_ticks_msec())
+			m.call("say", "%s's gesture: %s" % [String(msg.get("from", "a friend")), action], Clock.now_ms())
 	ProofScript.raw("remote_recv action=%s from=%s ok=%s why=%s" % [action, id, str(why == "" and bool(r.get("ok", false))).to_lower(),
 		why if why != "" else (String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-")])
 	return {"ok": why == "", "reason": why, "ran": r}
@@ -576,7 +574,7 @@ static func chest_norm(norm: PackedFloat32Array) -> Variant:
 ## The chest on the glass in the cube's px (mirrored, fitted to Live's square as the skeleton
 ## is drawn), or Vector2.INF with no fresh body or no cube.
 func chest_point() -> Vector2:
-	if _chest == null or _chest_ms < 0 or Time.get_ticks_msec() - _chest_ms > OverlayScript.STALE_MS:
+	if _chest == null or _chest_ms < 0 or Clock.now_ms() - _chest_ms > OverlayScript.STALE_MS:
 		return Vector2.INF
 	var r: Rect2 = glass_rect()
 	if r.size.x <= 0.0:
@@ -626,7 +624,7 @@ func step(delta: float) -> void:
 
 ## hexy proof: live_layout ..., at most once a second (forced: now).
 func _proof_layout(force: bool) -> void:
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if not force and _layout_ms >= 0 and now - _layout_ms < PROOF_MS:
 		return
 	_layout_ms = now

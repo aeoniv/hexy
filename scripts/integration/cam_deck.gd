@@ -30,6 +30,7 @@ extends Node
 ## than a mime of one.
 
 const CamHaulScript = preload("res://scripts/logic/mesh/cam_haul.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 ## THE RECORDING CONTRACT'S OWN WORDS, taken from where the contract lives
 ## rather than restated here. `DEF_LENS` is the only field of it this file has
 ## an opinion about, and an opinion spelled as a second literal would be a
@@ -61,7 +62,7 @@ const CapAdapterScript = preload("res://scripts/logic/senses/adapters/cap_adapte
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixcap/2"
+const NEEDS := "ixcap/7"
 
 ## Where takes go when there is no plugin to ask. `user://` is the only writable
 ## root a desktop build is guaranteed.
@@ -537,7 +538,7 @@ func _believable_first_ns(t_first_ns: int, duration_ms: int) -> int:
 ## slow to start is still a phone that can tell you which way is down. See
 ## `CamHaul.pick_gravity`.
 func _read_gravity() -> void:
-	var g: Vector3 = Input.get_gravity()
+	var g: Vector3 = _vec(MotionSeam.gravity())
 	var a: Vector3 = _accel_mean()
 	_gravity = CamHaulScript.pick_gravity([g.x, g.y, g.z], [a.x, a.y, a.z])
 
@@ -552,7 +553,7 @@ func _read_gravity() -> void:
 func _accel_mean() -> Vector3:
 	var mean: Array = CamHaulScript.mean_vec(_accel_samples)
 	if mean.size() != 3:
-		var a: Vector3 = Input.get_accelerometer()
+		var a: Vector3 = _vec(MotionSeam.accelerometer())
 		return a
 	return Vector3(float(mean[0]), float(mean[1]), float(mean[2]))
 
@@ -565,7 +566,7 @@ func _sample_accel() -> void:
 		return
 	if _accel_samples.size() >= ACCEL_SAMPLES:
 		_accel_samples.pop_front()
-	var a: Vector3 = Input.get_accelerometer()
+	var a: Vector3 = _vec(MotionSeam.accelerometer())
 	_accel_samples.append([a.x, a.y, a.z])
 
 
@@ -1055,3 +1056,8 @@ func _say(line: String) -> void:
 func _refuse(why: String) -> bool:
 	_fault = why
 	return Refusal.refuse(faulted, why)
+
+
+## A motion-seam reading as a vector: the zero vector when absent.
+func _vec(v: Variant) -> Vector3:
+	return v if v is Vector3 else Vector3.ZERO

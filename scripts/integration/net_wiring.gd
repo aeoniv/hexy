@@ -60,7 +60,7 @@ func setup_chirp() -> void:
 	# 152,434,355.8 ms apart at 0.3 ms jitter off ten real sweeps, and then the
 	# rave cue landed 151,971,710 ms in the past and was refused as a broken clock.
 	# The offsets were folded out of WINDOW stamps (System.nanoTime, since BOOT);
-	# `Time.get_ticks_usec()` counts from ENGINE START, so the rave's `t_start` and
+	# `Clock.now_us()` counts from ENGINE START, so the rave's `t_start` and
 	# the receiver's `now` were on a second clock and each phone's uptime-at-launch
 	# leaked into the schedule. `chirp_sense.now_nanos()` is the ONE base the whole
 	# lane reads, and everything that schedules against a chirp-measured offset
@@ -169,7 +169,7 @@ func setup_chirp() -> void:
 ## `user://`, and nothing here reads a disk for a track until a thumb asks.
 func setup_tracks() -> void:
 	m.track_store = TrackStoreScript.new()
-	m.track_pool = TrackPoolScript.new(func(): return Time.get_ticks_msec())
+	m.track_pool = TrackPoolScript.new(func(): return Clock.now_ms())
 	m.track_pool.store = m.track_store
 	m.track_pool.fabric_id = m.mesh.fabric_id
 	# WHAT THIS PHONE ALREADY HAS, told once, so an offer that lands before any

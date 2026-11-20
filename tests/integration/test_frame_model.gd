@@ -194,7 +194,7 @@ func _test_moved() -> void:
 	var t2: Dictionary = t.duplicate(true)
 	t2["time_ms"] = 2000
 	m.update(t2, 2000)
-	check((m.frame_view(2000)["seats"] as Array).all(func(s): return float(s["pulse"]) < 0.0) and m.busy_until() < 2000,
+	check((m.frame_view(2000)["seats"] as Array).all(func(s): return float(s["pulse"]) < 0.0) and Frame.busy_until(m) < 2000,
 		"moved: an idle tick (nothing new) pulses nothing, so nothing animates [30]")
 	var t3: Dictionary = t2.duplicate(true)
 	t3["peers"] = [{"id": "p", "name": "b2", "ring": "near"}]
@@ -209,8 +209,9 @@ func _test_moved() -> void:
 	check(absf(float(v4["needs"][2]["flash"]) - 0.5) < 1e-6 and absf(float(v4["seats"][1]["pulse"]) - 500.0 / 900.0) < 1e-6,
 		"moved: half a second on the flash is at 0.5, the pulse at 500 / 900")
 	var v5: Dictionary = m.frame_view(4100)
-	check(float(v5["needs"][2]["flash"]) == 0.0 and float(v5["seats"][1]["pulse"]) < 0.0 and m.busy_until() == 4000,
-		"moved: both are over after their time; the model is busy until then, no longer")
+	check(float(v5["needs"][2]["flash"]) == 0.0 and float(v5["seats"][1]["pulse"]) < 0.0 and Frame.busy_until(m) == 4000
+		and m.busy_until() == maxi(4000, 1000 + ScreenModel.LINE_MS),
+		"moved: both are over after their time; the frame is busy until then, no longer (the birth question's chat line, said at 1000, holds the model to its own 4 s)")
 
 
 func _test_touch() -> void:

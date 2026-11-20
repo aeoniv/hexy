@@ -15,7 +15,7 @@ extends "res://ui/face.gd"
 
 const HexGrid = preload("res://ui/hex_grid.gd")
 const SenseGlyph = preload("res://ui/sense_glyph.gd")
-const LearnSlots = preload("res://scripts/integration/model/learn_slots.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 var _focus_told: String = ""
 
 
@@ -65,7 +65,7 @@ func _centre(v: Dictionary, f: Dictionary, at: Vector2, s: float) -> void:
 		word = "stop"
 	elif String(act.do) == "learn_keep":
 		word = "keep"
-	elif String(act.do) in ["learn_record_pause", "learn_record_resume", "learn_record_discard"]:
+	elif String(act.do) in [Spine.ACT_LEARN_RECORD_PAUSE, Spine.ACT_LEARN_RECORD_RESUME, Spine.ACT_LEARN_RECORD_DISCARD]:
 		word = String(act.do).trim_prefix("learn_record_")
 	elif not f.is_empty():
 		word = "teach"
@@ -82,10 +82,10 @@ func _cell(sl: Dictionary, at: Vector2, s: float) -> void:
 	var lvl: float = clampf(float(sl.get("level", 0.0)), 0.0, 1.0)
 	act_cell(at, s, ready, on, SenseGlyph.word(id), "", null, not ready)
 	if lvl > 0.0:
-		arc(at, s * 0.8, -PI / 2.0, -PI / 2.0 + TAU * lvl, Color(Kit.GOLD, 0.6), px(1.0))
+		arc(at, s * 0.8, -PI / 2.0, -PI / 2.0 + TAU * lvl, Color(Kit.GOLD, 0.6), px(Style.LINE_W))
 	if String(sl.get("state", "")) == "teaching":
-		var a0: float = float(Time.get_ticks_msec() % 1200) / 1200.0 * TAU
-		arc(at, s * 0.66, a0, a0 + PI * 0.6, Kit.GOLD, px(1.0))
+		var a0: float = float(Clock.now_ms() % 1200) / 1200.0 * TAU
+		arc(at, s * 0.66, a0, a0 + PI * 0.6, Kit.GOLD, px(Style.LINE_W))
 
 
 ## THE OVERLAY of the selected sense, in the centre area (outside the ring of cells).
@@ -98,8 +98,8 @@ func _overlay(f: Dictionary, c0: Vector2, R: float, s: float) -> void:
 	label(c0 + Vector2(0, -R * 0.6), String(f.get("target", "")), small, Color(Kit.INK, 0.75), true)
 	# the countdown: a ring around the centre cell that empties while the try is open
 	if phase == "armed":
-		var frac: float = clampf(float(f.get("left_s", 0.0)) / (float(LearnSlots.PracticeScript.TRY_MS) / 1000.0), 0.0, 1.0)
-		arc(c0, s * 1.12, -PI / 2.0, -PI / 2.0 + TAU * frac, Kit.GOLD, px(3.0))
+		var frac: float = clampf(float(f.get("left_s", 0.0)) / maxf(0.001, float(f.get("span_s", 6.0))), 0.0, 1.0)
+		arc(c0, s * 1.12, -PI / 2.0, -PI / 2.0 + TAU * frac, Kit.GOLD, px(Style.W_HEAVY))
 	# the step mark and the round dots, under the ring
 	var mk: Vector2 = c0 + Vector2(0, R * 0.52)
 	match phase:
@@ -123,7 +123,7 @@ func _overlay(f: Dictionary, c0: Vector2, R: float, s: float) -> void:
 		if tr[i] != null:
 			pts.append(Vector2(c0.x - w / 2.0 + w * float(i) / float(maxi(1, tr.size() - 1)), base - hgt * clampf(float(tr[i]), 0.0, 1.0)))
 	if pts.size() >= 2:
-		polyline(pts, Color(Style.LINE, 0.6), px(1.0))
+		polyline(pts, Color(Style.LINE, 0.6), px(Style.LINE_W))
 	var told: String = "%s %s %d" % [String(f.get("id", "")), phase, caught]
 	if told != _focus_told:
 		_focus_told = told

@@ -104,6 +104,7 @@ func _screen(m, phone: Vector2 = Vector2(412, 840)):
 
 func _open_and_back() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	var backend = Fakes.FakeBackend.new()
 	m.ring = backend
 	var s = _screen(m)
@@ -194,6 +195,7 @@ func _open_and_back() -> void:
 ## its send handle lights with text, and a typed line still goes to send().
 func _ui1_collapsed() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	var backend = Fakes.FakeBackend.new()
 	m.ring = backend
 	var s = _screen(m, Vector2(412, 915))
@@ -261,6 +263,7 @@ func _ui1_collapsed() -> void:
 ## (ui1) The old debug lines: each a plain bubble or the log; no raw id.
 func _ui1_plain() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	m.ring = Fakes.FakeBackend.new()
 	m.update(Fakes.nothing(), 1000)
 	var cases: Array = [
@@ -366,8 +369,12 @@ func _first_minute() -> void:
 
 func _chips() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	var backend = Fakes.FakeBackend.new()
 	m.ring = backend
+	# (gd6 connect) Connect offers only its links' chips; the acts, learn, teach and settings chips are offered off Connect
+	m.go(6, 0)
+	m.turn_until_ms = 0
 	var s = _screen(m)
 	await process_frame
 	var tk: Dictionary = Fakes.nothing()
@@ -674,6 +681,7 @@ func check(ok: bool, label: String) -> void:
 ## not asked; while it runs, only leave among the chips.
 func _together_bubbles() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	var backend = Fakes.FakeBackend.new()
 	m.ring = backend
 	var tk: Dictionary = Fakes.nothing()
@@ -718,6 +726,7 @@ func _together_bubbles() -> void:
 ## (f5) A received line reaches the floating drawer without a gesture.
 func _heard_floating() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	m.ring = Fakes.FakeBackend.new()
 	var s = _screen(m)
 	var drawn: Array[String] = []
@@ -841,6 +850,7 @@ func _idle_model_draws() -> void:
 			for raised in [false, true]:
 				for keyboard in [false, true]:
 					var m = Model.new()
+					m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 					m.ring = Fakes.FakeBackend.new()
 					var tk: Dictionary = Fakes.nothing()
 					tk["together_chat"] = {"peer": "River", "since_ms": 100, "asking": false, "lines": []}
@@ -997,6 +1007,7 @@ func _bg2_rest() -> void:
 		var L: Dictionary = Screen.layout_rects(sz, Rect2(0, 40, sz.x, sz.y - 80), 1.75, false, false, 0.0)
 		check(not (L.ring as Dictionary).is_empty() and (L.scene as Rect2).size.y >= sz.x * 0.9, "%s: the disc's scene at rest (%s)" % [sz, L.scene])
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own tests (below, test_connect_compat)
 	m.update(Fakes.nothing(), 0)
 	m.send("hello", 10)
 	check(not bool(m.chat_open), "a typed line keeps the sheet at rest")

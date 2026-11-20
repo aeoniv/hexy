@@ -57,6 +57,7 @@ func _feed(m: Object, fb: Object, t: int) -> void:
 
 func _test_absent() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own test (test_connect_compat)
 	m.update(Fakes.nothing(), 1000)
 	var s: Control = _screen(m, SIZE)
 	var n: int = 1
