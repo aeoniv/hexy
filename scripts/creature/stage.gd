@@ -52,6 +52,11 @@ const MascotScript = preload("res://scripts/creature/mascot.gd")
 ## dragon stood; the RD dragon stays built, hidden and still (lung_home false brings it back).
 static var lung_home: bool = true
 const LungBodyScript = preload("res://scripts/creature/lung_body.gd")
+const LungWireScript = preload("res://scripts/creature/lung_wire.gd")
+## (lung_wire) the eight eased wires (lung_wire.gd): dip, stretch, act sway, bond, energy,
+## lean, mood per line, chase. Fed by wire_tick(tick), stepped each frame.
+var wire = LungWireScript.new()
+var _wire_chase: bool = false
 ## The rig faces +z; turned so its head looks toward the camera, 30 degrees beside it.
 const LUNG_FACE: float = 0.45 + deg_to_rad(30.0)
 var lung: Node3D = null
@@ -205,6 +210,7 @@ func _init() -> void:
 	if DRAGON_HOME and lung_home:
 		lung = LungBodyScript.new()
 		lung.rotation.y = LUNG_FACE
+		lung.set("wire", wire)
 		rd_mascot.add_child(lung)
 		rd_upright.visible = false
 	rd_upright.add_child(rd)
@@ -232,6 +238,8 @@ func set_phase_override(p: int) -> void:
 
 
 func set_growth(phase: int) -> void:
+	if lung != null and growth_phase >= 0 and phase > growth_phase:
+		wire.phase_up()
 	growth_phase = phase
 	if phase_override >= 0:
 		phase = phase_override
@@ -434,6 +442,11 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 
 # -- (mascot) ------------------------------------------------------------------
 
+## (lung_wire) One tick's data for the wires (hexy_view hands the ring's tick).
+func wire_tick(tick: Dictionary) -> void:
+	wire.tick(LungWireScript.read(tick))
+
+
 ## One tick's state: hexy_view hands in {turn, chat_open, find, find_bearing,
 ## peers, night}. The idle clock is the last touch.
 func mascot_tick(i: Dictionary) -> void:
@@ -446,7 +459,9 @@ func mascot_tick(i: Dictionary) -> void:
 		var hx: Variant = i.get("hex")
 		if hx is int or hx is float:
 			lung.call("set_bits", int(hx))
-		lung.call("play_state", s)
+		# (lung_wire 8) a friend goal with a bearing: chase the pearl toward it (idle/resting/friend only)
+		_wire_chase = wire.chase != null and s in ["idle", "resting", "friend"]
+		lung.call("play_state", "finding" if _wire_chase else s)
 	if mascot.set_state(s, bearing):
 		if _breath_base < 0.0:
 			_breath_base = float(rd.get("breathing_rate"))
@@ -468,7 +483,13 @@ func _mascot_frame(delta: float) -> void:
 	if lung != null:
 		var lid: float = MascotScript.lid(_mascot_t)
 		var wide: float = clampf((mascot.eye_scale - 1.0) / 0.35, 0.0, 1.0)
-		lung.call("face_keys", lid, 1.0 - mascot.lid_cap, wide, wide)
+		wire.step(delta)
+		lung.set("friend_glow", mascot.glow)
+		var half: float = maxf(1.0 - mascot.lid_cap, 0.6 * wire.dip)
+		lung.call("face_keys", lid, half, wide, maxf(wide, wire.stretch))
+		var wl: String = wire.proof_due()
+		if wl != "":
+			print("hexy proof: " + wl)
 	else:
 		_eyes_frame()
 	var g: float = snappedf(mascot.glow, 0.02)
