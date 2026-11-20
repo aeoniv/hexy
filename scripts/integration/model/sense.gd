@@ -185,7 +185,8 @@ static func is_open(m: Object) -> bool:
 
 ## (gd5) The card a cell opens: near is read on the light card (one skill of both), the
 ## steps on the motion card (their reader's cell).
-const CARD_OF: Dictionary = {"near": "light", "steps": "motion"}
+## (gd6, owner: "why tilt if this is motion???") tilt is the motion sense too.
+const CARD_OF: Dictionary = {"near": "light", "steps": "motion", "tilt": "motion"}
 
 
 ## Opens `input`'s card on the face shown. (gd5) Nothing starts by itself: the person
@@ -786,7 +787,8 @@ static func value_text(m: Object, input: String) -> String:
 ## The input a skill row shows on: its own (a skill caught on a cell), else its first sense's cell.
 static func input_of(row: Dictionary) -> String:
 	if String(row.get("input", "")) != "":
-		return String(row["input"])
+		# (gd6) saved tilt skills live on the one motion sense now
+		return "motion" if String(row["input"]) == "tilt" else String(row["input"])
 	for s in row.get("senses", []):
 		var i: String = String(SENSE_INPUT.get(String(s).to_lower(), ""))
 		if i != "":

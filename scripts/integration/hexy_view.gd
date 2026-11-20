@@ -828,6 +828,7 @@ func step() -> void:
 		if agent_chat != null and agent_chat.get("turn") != null:
 			turn_state = String(agent_chat.turn.call("state"))
 		var hour: int = Clock.the().local_seconds_of_day() / 3600
+		creature_stage.wire_tick(last)
 		creature_stage.mascot_tick({"turn": turn_state,
 			"chat_open": screen != null and bool(screen.call("chat_open")),
 			"find": model != null and String(model.get_meta("teach_active", "")) == "find",

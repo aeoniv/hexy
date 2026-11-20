@@ -147,7 +147,7 @@ func _test(ring: Object, m: Object) -> void:
 	check(angles_ok and acts.filter(func(a): return a.do == "learn_slot").size() == 6 and acts.filter(func(a): return a.do == "learn_stop").size() == 1
 		and acts.size() == 7,
 		"Teach's structure: six cells 60 deg apart around the centre, one click each, nothing else (%d hits)" % acts.size())
-	check(slots.map(func(s): return String(s.id)) == ["motion", "light", "mic", "tilt", "baro", "loc"] and slots.all(func(s): return s.state == "empty"),
+	check(slots.map(func(s): return String(s.id)) == ["motion", "light", "mic", "body", "baro", "loc"] and slots.all(func(s): return s.id == "body" or s.state == "empty"),
 		"the six senses, all empty at first")
 	check(not _face.items.any(func(it): return it.type == "rect"), "no rectangles on the face")
 	# idle
@@ -226,7 +226,7 @@ func _test(ring: Object, m: Object) -> void:
 	m.face_tap({"do": "sense_close"}, _t)
 	check(String(m.guide_view().text).begins_with("Tap a sense") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["more"], "nothing selected: 'Tap a sense', the more chip")
 	m.guide_pressed("more", _t)
-	check((m.face_view(4).slots as Array).map(func(x): return String(x.id)) == ["near", "steps", "peer", "clock", "camera", "words"]
-		and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"], "more: the next six senses, a back chip")
+	check((m.face_view(4).slots as Array).map(func(x): return String(x.id)) == ["near", "peer", "clock", "camera", "words"]
+		and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"], "more: the next senses, a back chip")
 	m.guide_pressed("back", _t)
 	check(String(m.face_view(4).slots[0].id) == "motion", "back: the first six")

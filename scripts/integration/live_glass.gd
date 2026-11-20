@@ -58,6 +58,7 @@ const PoseSenseScript = preload("res://scripts/logic/body/pose_sense.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RemoteScript = preload("res://scripts/logic/body/body_remote.gd")
 const RemoteCmdScript = preload("res://scripts/logic/body/remote_cmd.gd")
+const TeachModelScript = preload("res://scripts/integration/model/teach.gd")
 
 const LIVE_STATE: int = 2
 const NOSE: int = 0
@@ -253,7 +254,7 @@ func _on_pose(_at_ns: int, _world: PackedFloat32Array, norm: PackedFloat32Array)
 	_chest_ms = Time.get_ticks_msec()
 	if overlay != null:
 		overlay.set_pose(norm)
-	remote.feed_pose(norm)
+	remote.feed_pose(norm, Time.get_ticks_msec())
 	_skeletons += 1
 	var now: int = Time.get_ticks_msec()
 	if _proof_ms < 0 or now - _proof_ms >= PROOF_MS:
@@ -323,7 +324,7 @@ func _fire(f: Dictionary) -> void:
 	if st != null and st.has_method("cheer"):
 		st.call("cheer")
 	var action: String = String(f["action"])
-	if target == "friend" and RemoteCmdScript.ALLOW.has(action):
+	if (target == "friend" or String(f.get("target", "")) == "friend") and RemoteCmdScript.ALLOW.has(action):
 		send_remote(action)
 		return
 	var r: Dictionary = run_action(action)
@@ -352,6 +353,8 @@ func run_action(action: String) -> Dictionary:
 			return shell.call("tap", "song" if action == "song" else "shot")
 		"torch":
 			return toggle_torch()
+		"cast", "find":
+			return hexy_action(action)
 		"rest":
 			if shell == null or not shell.has_method("running"):
 				return {"ok": true, "reason": "nothing running"}
@@ -361,6 +364,28 @@ func run_action(action: String) -> Dictionary:
 					shell.call("tap", feat)
 					stopped.append(feat)
 			return {"ok": true, "reason": ("stopped " + ",".join(stopped)) if not stopped.is_empty() else "nothing running"}
+	return {"ok": false, "reason": "no such action"}
+
+
+## (gd6) Hexy's own acts from a gesture: cast = Reflect's cast (the ring's "cast" act, said
+## like Reflect's chip); find = Teach's Find tool (the face turned to 03, the find pipe switched on).
+func hexy_action(action: String) -> Dictionary:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	if m == null:
+		return {"ok": false, "reason": "no model"}
+	var now: int = Time.get_ticks_msec()
+	match action:
+		"cast":
+			var r: Dictionary = m.call("act", "cast")
+			if r.get("ok") == true and r.get("cast") is Dictionary:
+				m.tick["cast"] = (r.cast as Dictionary).duplicate(true)
+				m.call("say", "Cast figure %d." % int(r.cast.get("figure", 0)), now)
+			return {"ok": r.get("ok") == true, "reason": String(r.get("reason", ""))}
+		"find":
+			m.call("go", 3, now)
+			TeachModelScript.switch_to(m, "find")
+			m.call("say", "Find: pick a thing, I guide you to it.", now)
+			return {"ok": true, "reason": ""}
 	return {"ok": false, "reason": "no such action"}
 
 

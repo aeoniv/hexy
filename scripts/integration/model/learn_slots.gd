@@ -4,6 +4,7 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const Sense = preload("res://scripts/integration/model/sense.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 const SenseGlyphWords = preload("res://ui/sense_glyph.gd")
+const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
 ## (gd6) 04 LEARN = SIX SKILL SLOTS around Hexy (60 deg apart), one per sense the phone can
 ## teach Hexy; the eight other sense cells of the old honeycomb sit on the outer ring and still
 ## open their cards. (build 151, owner: "impossible to teach anything, not enough information
@@ -17,29 +18,32 @@ const SenseGlyphWords = preload("res://ui/sense_glyph.gd")
 ## Proof: learn_switch · learn_slot · learn_step · learn_run · learn_pipes (learn_pipes.gd).
 
 ## (build 152) two pages of six on the same six cells; the chat's "more" chip turns the page.
-const PAGES: Array = [["motion", "light", "mic", "tilt", "baro", "loc"], ["near", "steps", "peer", "clock", "camera", "words"]]
-const IDS: PackedStringArray = ["motion", "light", "mic", "tilt", "baro", "loc", "near", "steps", "peer", "clock", "camera", "words"]
+## (gd6, owner: "why tilt if this is motion???") ONE MOTION SENSE: moving, shaking and tilting are
+## the one accelerometer / gyro (sense.gd CARD_OF tilt -> motion, input_of moves saved tilt skills
+## onto motion); steps' card was already motion's (CARD_OF), so its own slot went too. The freed
+## slot is BODY: the gesture remote's map (remote_map.gd), not a sense card.
+const PAGES: Array = [["motion", "light", "mic", "body", "baro", "loc"], ["near", "peer", "clock", "camera", "words"]]
+const IDS: PackedStringArray = ["motion", "light", "mic", "body", "baro", "loc", "near", "peer", "clock", "camera", "words"]
+const BODY: String = "body"
 ## The other sense cells the old honeycomb had (each still opens its card).
 const EXTRA: PackedStringArray = ["near", "steps", "body", "peer", "clock", "camera", "sight", "words"]
 const SAYS: Dictionary = {
-	"motion": "Show me a move of the phone and I answer it.",
+	"motion": "Move, shake or tilt the phone and I answer it.",
 	"light": "Cover the top of the phone and I answer it.",
 	"mic": "Make a sound and I start a rhythm.",
-	"tilt": "Tilt the phone and hold it, and I answer it.",
 	"baro": "Go up or down a floor and I answer it.",
 	"loc": "Go somewhere and stay, and I answer there.",
 	"near": "Cover the phone's top sensor and I answer it.",
-	"steps": "Walk and I answer your pace.",
 	"peer": "When we meet a Hexy, I do what you pick.",
 	"clock": "At the time you pick, I do what you pick.",
 	"camera": "The camera is read on Teach and Live, not here.",
 	"words": "Words are read from the chat, not here.",
 }
 ## What the person does now, per slot.
-const DO_NOW: Dictionary = {"near": "cover the top of the phone", "steps": "walk", "motion": "move the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
-	"tilt": "tilt the phone and hold it", "baro": "go up or down a floor", "loc": "go somewhere and stay"}
+const DO_NOW: Dictionary = {"near": "cover the top of the phone", "steps": "walk", "motion": "move, shake or tilt the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
+	"baro": "go up or down a floor", "loc": "go somewhere and stay"}
 ## The sense a try is judged on and its unit (practice.gd MIN_STEP).
-const JUDGED: Dictionary = {"motion": ["body", "m/s²"], "light": ["light", "lx"], "mic": ["sound", "%"], "tilt": ["tilt", "°"],
+const JUDGED: Dictionary = {"motion": ["body", "m/s²"], "light": ["light", "lx"], "mic": ["sound", "%"],
 	"baro": ["baro", "hPa"], "loc": ["loc", "m"]}
 const ROUNDS: int = 3
 ## After a try ends the next round arms by itself after this pause.
@@ -79,6 +83,13 @@ static func _tries(m: Object, id: String) -> Array:
 
 
 static func slot(m: Object, id: String) -> Dictionary:
+	if id == BODY:
+		var on_n: int = 0
+		var mp: Dictionary = RemoteMap.current()
+		for g: String in RemoteMap.ids():
+			on_n += 1 if bool((mp[g] as Dictionary).get("on", false)) else 0
+		return {"id": id, "state": "learned" if on_n > 0 else "empty", "round": 0, "caught": 0, "level": float(on_n) / float(RemoteMap.ids().size()),
+			"skills": on_n, "ready": true, "open": String(m.get_meta("learn_slot_open", "")) == id}
 	var cid: String = card_of(id)
 	var rows: Array = Sense.skills_of(m, cid)
 	var caught: int = _tries(m, cid).filter(func(t): return t is Dictionary and bool(t.get("ok", false))).size()
@@ -156,6 +167,14 @@ static func tap_slot(m: Object, id: String, now_ms: int = 0) -> void:
 		return
 	if active(m) != "" and active(m) != card_of(id):
 		switch_to(m, "", now_ms)
+	if id == BODY:
+		# (gd6) the gesture remote's map: no sense card, the gestures on the face
+		if not Sense.card(m).is_empty():
+			m.set_meta("sense_card", {})
+		m.set_meta("learn_slot_open", id)
+		m.set_meta("learn_gesture", "")
+		ProofScript.raw("learn_slot id=body state=%s" % String(slot(m, id).state))
+		return
 	m.set_meta("learn_slot_open", id)
 	if String(Sense.card(m).get("cell", "")) != id:
 		Sense.open(m, id, now_ms)
@@ -191,7 +210,7 @@ static func before_try(m: Object, now_ms: int) -> void:
 
 ## A chip / the focus: teach (do it now) / practise / forget, for real.
 static func run(m: Object, id: String, how: String, now_ms: int) -> Dictionary:
-	if not IDS.has(id):
+	if not IDS.has(id) or id == BODY:
 		return {}
 	ProofScript.raw("learn_run id=%s how=%s" % [id, how])
 	match how:
@@ -259,7 +278,7 @@ static func target_words(id: String) -> String:
 ## caught, rounds, why, text, running}.
 static func focus(m: Object) -> Dictionary:
 	var id: String = String(m.get_meta("learn_slot_open", ""))
-	if not IDS.has(id) or int(m.state) != 4:
+	if not IDS.has(id) or id == BODY or int(m.state) != 4:
 		return {}
 	var cid: String = card_of(id)
 	var c: Dictionary = Sense.view(m) if String(Sense.card(m).get("input", "")) == cid else {}
@@ -299,6 +318,8 @@ static func guide(m: Object) -> Dictionary:
 		if c.is_empty() and m.saving == "":
 			return {"face": "learn", "phase": "idle", "text": "Tap a sense: show Hexy a change, pick what it does" if page(m) == 0 else "Six more senses: tap one, or back", "chips": [more]}
 		return {}
+	if id == BODY:
+		return body_guide(m)
 	var s: Dictionary = slot(m, id)
 	var f: Dictionary = focus(m)
 	var doing: String = String(DO_NOW.get(id, "show me"))
@@ -327,3 +348,53 @@ static func guide(m: Object) -> Dictionary:
 		chips.append({"label": "stop", "taps": [{"do": "learn_stop"}]})
 	chips.append(more)
 	return {"face": "learn", "phase": "slot_" + String(f.get("phase", s.state)), "text": text, "chips": chips}
+
+
+# ── (gd6) BODY: the gesture remote's map ──────────────────────────────────────
+
+## The gestures drawn on the face while Body is open: {gestures [{id, word, on, action, target}], pick}.
+static func remote_view(m: Object) -> Dictionary:
+	if int(m.state) != 4 or String(m.get_meta("learn_slot_open", "")) != BODY:
+		return {}
+	var mp: Dictionary = RemoteMap.current()
+	var out: Array = []
+	for g: String in RemoteMap.ids():
+		var e: Dictionary = mp[g]
+		out.append({"id": g, "word": String(RemoteMap.WORDS[g]), "on": bool(e.on), "action": String(e.action), "target": String(e.target)})
+	return {"gestures": out, "pick": String(m.get_meta("learn_gesture", ""))}
+
+
+## A tap on the Body view: a gesture picked, a setting changed (Hexy says it in one line), or back.
+static func remote_tap(m: Object, a: Dictionary, now_ms: int) -> void:
+	var g: String = String(a.get("id", ""))
+	match String(a.get("set", "")):
+		"":
+			if RemoteMap.ids().has(g):
+				m.set_meta("learn_gesture", g)
+				ProofScript.raw("learn_gesture id=%s" % g)
+		"back":
+			if String(m.get_meta("learn_gesture", "")) != "":
+				m.set_meta("learn_gesture", "")
+			else:
+				m.set_meta("learn_slot_open", "")
+		_:
+			var r: Dictionary = RemoteMap.change(g, String(a.set), a.get("v"))
+			m.say(String(r.line), now_ms)
+			ProofScript.raw("learn_remote id=%s set=%s v=%s ok=%s" % [g, String(a.set), str(a.get("v")), str(bool(r.ok)).to_lower()])
+
+
+static func body_guide(m: Object) -> Dictionary:
+	var back: Dictionary = {"label": "back", "taps": [{"do": "learn_remote", "set": "back"}]}
+	var g: String = String(m.get_meta("learn_gesture", ""))
+	if g == "":
+		return {"face": "learn", "phase": "body", "text": "Tap a gesture: pick what it does", "chips": [back]}
+	var e: Dictionary = RemoteMap.current()[g]
+	var chips: Array = []
+	for act: String in RemoteMap.actions_for(String(e.target)):
+		chips.append({"label": act, "taps": [{"do": "learn_remote", "id": g, "set": "action", "v": act}]})
+	chips.append({"label": "turn off" if bool(e.on) else "turn on", "taps": [{"do": "learn_remote", "id": g, "set": "on", "v": not bool(e.on)}]})
+	var fr: bool = String(e.target) == RemoteMap.FRIEND
+	chips.append({"label": "this phone" if fr else "friend's phone",
+		"taps": [{"do": "learn_remote", "id": g, "set": "target", "v": RemoteMap.ME if fr else RemoteMap.FRIEND}]})
+	chips.append(back)
+	return {"face": "learn", "phase": "body_gesture", "text": RemoteMap.line_of(g, e), "chips": chips}

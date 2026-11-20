@@ -18,6 +18,20 @@ var clip: String = ""
 var _base_clip: String = "float_idle"
 var _parts: Dictionary = {}
 var _keys: Dictionary = {}
+## (lung_wire) the eased wires (lung_wire.gd instance) laid on each frame, after the
+## AnimationPlayer (process_priority): bones additively, model pose, speed, emission.
+var wire = null
+var friend_glow: float = 0.0
+var gaze_x: float = 0.0
+var height: float = 1.0
+var skel: Skeleton3D = null
+var _bone: Dictionary = {}
+var _bone_base: Dictionary = {}
+var _bone_set: Dictionary = {}
+var _glow_mats: Array[StandardMaterial3D] = []
+var _glow_base: Array[float] = []
+var _glow_last: float = -1.0
+const WIRE_BONES: Array[String] = ["head", "tail1", "tail2", "eye.L", "eye.R", "whisker.L1", "whisker.L2", "whisker.L3", "whisker.R1", "whisker.R2", "whisker.R3"]
 
 
 func _init() -> void:
@@ -38,6 +52,29 @@ func _init() -> void:
 		break
 	if anim != null:
 		anim.animation_finished.connect(_on_finished)
+	for k: Node in model.find_children("*", "Skeleton3D", true, false):
+		skel = k
+		break
+	if skel != null:
+		for b: String in WIRE_BONES:
+			var i: int = skel.find_bone(b)
+			if i >= 0:
+				_bone[b] = i
+	var box: AABB = AABB()
+	var first: bool = true
+	for n: MeshInstance3D in _parts.values():
+		var bb: AABB = n.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+		if n.mesh == null:
+			continue
+		for si in range(n.mesh.get_surface_count()):
+			var m: Material = n.get_active_material(si)
+			if m is StandardMaterial3D and (m as StandardMaterial3D).emission_enabled and not _glow_mats.has(m):
+				_glow_mats.append(m)
+				_glow_base.append((m as StandardMaterial3D).emission_energy_multiplier)
+	height = maxf(box.get_longest_axis_size(), 0.001)
+	process_priority = 100
 	apply()
 
 
@@ -111,3 +148,45 @@ func face_keys(lid: float, half: float, wide: float, happy: float) -> void:
 		face.set_blend_shape_value(int(_keys["Wide"]), clampf(wide, 0.0, 1.0))
 	if _keys.has("Happy"):
 		face.set_blend_shape_value(int(_keys["Happy"]), clampf(happy, 0.0, 1.0))
+
+
+## Each frame, after the clip: the wires on the model (no allocation).
+func _process(_delta: float) -> void:
+	if wire == null or model == null:
+		return
+	var w = wire
+	if anim != null:
+		anim.speed_scale = w.speed
+	var s: float = w.stretch
+	model.scale = Vector3(1.0 - 0.04 * s, 1.0 - 0.04 * s, 1.0 + 0.12 * s)
+	model.position = Vector3(0.0, w.float_y * height, w.nudge * 0.06 * height - w.dip * 0.03 * height)
+	model.rotation = Vector3(w.lean_x, w.sway + w.chase_yaw, 0.0)
+	var g: Vector2 = w.gaze_now()
+	_bone_add("head", Vector3(w.head, g.x * 0.25, 0.0))
+	_bone_add("eye.L", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
+	_bone_add("eye.R", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
+	_bone_add("tail1", Vector3(w.tail, 0.0, 0.0))
+	_bone_add("tail2", Vector3(w.tail * 0.6, 0.0, 0.0))
+	for b: String in ["whisker.L1", "whisker.L2", "whisker.L3"]:
+		_bone_add(b, Vector3(0.0, w.whisker, 0.0))
+	for b: String in ["whisker.R1", "whisker.R2", "whisker.R3"]:
+		_bone_add(b, Vector3(0.0, -w.whisker, 0.0))
+	var e: float = snappedf(0.5 + w.glow_now() + 0.4 * friend_glow, 0.02)
+	if e != _glow_last:
+		_glow_last = e
+		for i in range(_glow_mats.size()):
+			_glow_mats[i].emission_energy_multiplier = _glow_base[i] * e
+
+
+## A rotation laid over the bone's clip pose; a bone the clip does not rewrite keeps
+## its own base (never accumulates).
+func _bone_add(b: String, euler: Vector3) -> void:
+	if skel == null or not _bone.has(b):
+		return
+	var i: int = int(_bone[b])
+	var cur: Quaternion = skel.get_bone_pose_rotation(i)
+	if not (_bone_set.has(b) and cur.is_equal_approx(_bone_set[b])):
+		_bone_base[b] = cur
+	var q: Quaternion = (_bone_base[b] as Quaternion) * Quaternion.from_euler(euler)
+	_bone_set[b] = q
+	skel.set_bone_pose_rotation(i, q)

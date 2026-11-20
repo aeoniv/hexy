@@ -12,7 +12,19 @@ extends RefCounted
 ##   fist       -> vibrate                one_up    -> torch (on / off)
 ##   thumbs_up  -> song (play / stop)     crossed   -> rest (stop all)
 ##
+## (gd6, owner) MORE SHAPES and THE USER'S MAP: hand peace / point_up / ok / call_me /
+## thumbs_down; arms t_pose / hands_on_head / arm_left / arm_right (the person's own left,
+## mirror-free); motion wave (a raised wrist swinging side to side past its elbow, >= WAVE_SWINGS
+## swings inside WAVE_MS). What each one does, on or off, here or on a friend's phone, is the
+## user's map (remote_map.gd, set on Learn's Body slot); STARTER is its default.
+##
 ## Pure: no node, no clock of its own; a test feeds frames and times.
+
+const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
+const WAVE_MS: int = 1200
+const WAVE_SWINGS: int = 2
+## A swing counts once the wrist is this far (shoulder widths) past its elbow.
+const WAVE_AMP: float = 0.15
 
 const HOLD_MS: int = 600
 const COOLDOWN_MS: int = 1500
@@ -47,6 +59,10 @@ const THUMB: Array[int] = [1, 2, 3, 4]
 const FINGERS: Array = [[5, 6, 8], [9, 10, 12], [13, 14, 16], [17, 18, 20]]  # mcp, pip, tip
 
 var _pose_shape: Dictionary = {}
+var _wave_track: Array = []  # [ms, side] of each swing turn
+var _wave_ms: int = -1
+## null = the user's saved map (RemoteMap.current()); a test may set its own.
+var map: Variant = null
 var _hand_shape: Dictionary = {}
 var _hand_ms: int = -1
 var _cand: String = ""
@@ -86,8 +102,25 @@ static func classify_pose(n: PackedFloat32Array) -> Dictionary:
 	var r_up: bool = rw.y < nose_y - 0.1 * sw
 	var l_low: bool = lw.y > sh_y + 0.3 * sw
 	var r_low: bool = rw.y > sh_y + 0.3 * sw
+	var nose: Vector2 = _p(n, NOSE)
+	var le: Vector2 = _p(n, L_EL)
+	var re: Vector2 = _p(n, R_EL)
+	var el_seen: bool = minf(_v(n, L_EL), _v(n, R_EL)) >= VIS_FLOOR
+	# hands on head: both wrists by the head (close to the nose, not far above it), elbows out wide
+	if el_seen and lw.y < sh_y - 0.3 * sw and rw.y < sh_y - 0.3 * sw and lw.y > nose_y - 0.8 * sw and rw.y > nose_y - 0.8 * sw 			and absf(lw.x - nose.x) < 0.9 * sw and absf(rw.x - nose.x) < 0.9 * sw 			and absf(le.x - nose.x) > absf(lw.x - nose.x) + 0.1 * sw and absf(re.x - nose.x) > absf(rw.x - nose.x) + 0.1 * sw:
+		return {"name": "hands_on_head", "conf": conf}
 	if l_up and r_up:
 		return {"name": "both_up", "conf": conf}
+	# an arm held out sideways at shoulder height (outward = away from the body's midline)
+	var mid0: float = (ls.x + rs.x) / 2.0
+	var l_out: bool = absf(lw.y - ls.y) < 0.35 * sw and (lw.x - ls.x) * signf(ls.x - mid0) > 0.8 * sw
+	var r_out: bool = absf(rw.y - rs.y) < 0.35 * sw and (rw.x - rs.x) * signf(rs.x - mid0) > 0.8 * sw
+	if l_out and r_out:
+		return {"name": "t_pose", "conf": conf}
+	if l_out and r_low:
+		return {"name": "arm_left", "conf": conf}
+	if r_out and l_low:
+		return {"name": "arm_right", "conf": conf}
 	if (l_up and r_low) or (r_up and l_low):
 		return {"name": "one_up", "conf": conf}
 	# crossed: each wrist past the body's midline toward the other shoulder, at chest height
@@ -116,34 +149,86 @@ static func classify_hand(h: PackedFloat32Array) -> Dictionary:
 	var ext: int = 0
 	var fold: int = 0
 	var margin: float = 0.0
+	var st: Array = []  # per finger: 1 out, -1 folded, 0 between
 	for f: Array in FINGERS:
 		var tip: float = w.distance_to(_h(h, int(f[2])))
 		var pip: float = w.distance_to(_h(h, int(f[1])))
 		var r: float = (tip - pip) / palm
 		if r > 0.25:
 			ext += 1
+			st.append(1)
 		elif r < 0.0:
 			fold += 1
+			st.append(-1)
+		else:
+			st.append(0)
 		margin += minf(absf(r), 0.5) / 0.5
 	var conf: float = clampf(margin / 4.0, 0.0, 1.0)
 	var t_tip: Vector2 = _h(h, THUMB[3])
 	var t_mcp: Vector2 = _h(h, THUMB[1])
 	var thumb_out: bool = t_tip.distance_to(_h(h, 5)) > 0.6 * palm
 	var thumb_up: bool = thumb_out and t_tip.y < t_mcp.y - 0.5 * palm and t_tip.y < _h(h, 5).y - 0.3 * palm
+	var thumb_down: bool = thumb_out and t_tip.y > t_mcp.y + 0.5 * palm and t_tip.y > _h(h, 5).y + 0.3 * palm
+	# ok / pinch: the thumb tip on the index tip, the other three out
+	if t_tip.distance_to(_h(h, 8)) < 0.35 * palm and st[1] == 1 and st[2] == 1 and st[3] == 1:
+		return {"name": "ok", "conf": conf}
 	if ext == 4:
 		return {"name": "open_palm", "conf": conf}
 	if fold == 4:
 		if thumb_up:
 			return {"name": "thumbs_up", "conf": conf}
+		if thumb_down:
+			return {"name": "thumbs_down", "conf": conf}
 		if not thumb_out:
 			return {"name": "fist", "conf": conf}
+		return {}
+	if st == [1, 1, -1, -1] and not thumb_out:
+		return {"name": "peace", "conf": conf}
+	if st == [1, -1, -1, -1] and not thumb_out and _h(h, 8).y < w.y - palm:
+		return {"name": "point_up", "conf": conf}
+	if st == [-1, -1, -1, 1] and thumb_out:
+		return {"name": "call_me", "conf": conf}
 	return {}
 
 
 # ── the hold ───────────────────────────────────────────────────────────────────
 
-func feed_pose(norm: PackedFloat32Array) -> void:
+func feed_pose(norm: PackedFloat32Array, now_ms: int = -1) -> void:
 	_pose_shape = classify_pose(norm)
+	if now_ms >= 0:
+		var side: int = wave_side(norm)
+		if side != 0 and (_wave_track.is_empty() or int(_wave_track[-1][1]) != side):
+			_wave_track.append([now_ms, side])
+		while not _wave_track.is_empty() and now_ms - int(_wave_track[0][0]) > WAVE_MS:
+			_wave_track.pop_front()
+		# swings = side changes inside the window
+		if _wave_track.size() - 1 >= WAVE_SWINGS:
+			_wave_ms = now_ms
+
+
+## The side (-1 / +1) a raised wrist sits of its elbow, past WAVE_AMP; 0 when no wrist is raised
+## (above its elbow and its shoulder) or it is near the middle.
+static func wave_side(n: PackedFloat32Array) -> int:
+	if n.size() != 33 * 4:
+		return 0
+	var sw: float = _p(n, L_SH).distance_to(_p(n, R_SH))
+	if sw < 0.04:
+		return 0
+	for pair: Array in [[L_WR, L_EL, L_SH], [R_WR, R_EL, R_SH]]:
+		var wr: Vector2 = _p(n, int(pair[0]))
+		var el: Vector2 = _p(n, int(pair[1]))
+		if _v(n, int(pair[0])) < VIS_FLOOR or _v(n, int(pair[1])) < VIS_FLOOR:
+			continue
+		if wr.y < el.y and wr.y < _p(n, int(pair[2])).y:
+			var dx: float = (wr.x - el.x) / sw
+			if absf(dx) >= WAVE_AMP:
+				return 1 if dx > 0.0 else -1
+	return 0
+
+
+## True while a wave was seen inside the last WAVE_MS.
+func waving(now_ms: int) -> bool:
+	return _wave_ms >= 0 and now_ms - _wave_ms <= WAVE_MS / 2
 
 
 func feed_hand(lms: PackedFloat32Array, now_ms: int) -> void:
@@ -153,6 +238,8 @@ func feed_hand(lms: PackedFloat32Array, now_ms: int) -> void:
 
 ## The shape held now ({} none): the arms win over a hand (a far body is the deliberate one).
 func current(now_ms: int) -> Dictionary:
+	if waving(now_ms):
+		return {"name": "wave", "conf": 1.0}
 	if not _pose_shape.is_empty():
 		return _pose_shape
 	if _hand_ms >= 0 and now_ms - _hand_ms <= HAND_FRESH_MS:
@@ -173,8 +260,12 @@ func tick(now_ms: int) -> Dictionary:
 		return {}
 	if now_ms - _cand_ms < HOLD_MS or now_ms - _last_fire_ms < COOLDOWN_MS:
 		return {}
+	var m: Dictionary = map if map is Dictionary else RemoteMap.current()
+	var e: Dictionary = m.get(name, {}) if m.get(name) is Dictionary else {}
+	if e.is_empty() or not bool(e.get("on", false)):
+		return {}
 	_fired_name = name
 	_last_fire_ms = now_ms
 	fires += 1
-	var row: Array = STARTER[name]
-	return {"name": name, "conf": float(s.get("conf", 0.0)), "range": String(row[1]), "action": String(row[0])}
+	return {"name": name, "conf": float(s.get("conf", 0.0)), "range": RemoteMap.range_of(name), "action": String(e.action),
+		"target": String(e.get("target", RemoteMap.ME))}

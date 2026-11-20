@@ -41,6 +41,10 @@ func build(v: Dictionary) -> void:
 	var c0: Vector2 = size / 2.0
 	var slots: Array = v.get("slots", []) if v.get("slots") is Array else []
 	var f: Dictionary = v.get("focus", {}) if v.get("focus") is Dictionary else {}
+	var rv: Dictionary = v.get("remote", {}) if v.get("remote") is Dictionary else {}
+	if not rv.is_empty():
+		_remote(rv, c0)
+		return
 	if not f.is_empty():
 		_overlay(f, c0, side() / 2.0, s)
 	_centre(v, f, c0, s)
@@ -124,3 +128,28 @@ func _overlay(f: Dictionary, c0: Vector2, R: float, s: float) -> void:
 	if told != _focus_told:
 		_focus_told = told
 		print("hexy drawn: learn_focus id=%s phase=%s caught=%d" % [String(f.get("id", "")), phase, caught])
+
+
+## (gd6) BODY open: the gestures on rings 1 and 2 of the one honeycomb (16 of 18 cells), each a
+## native act cell (its word; its action in gold when on; dashed when off; gold rim when picked);
+## the centre is back.
+func _gside() -> float:
+	return HexGrid.side_to_touch(side() / 2.0 * 0.82, 2)
+
+
+func gesture_at(i: int) -> Vector2:
+	return size / 2.0 + HexGrid.point(i + 1, _gside())
+
+
+func _remote(rv: Dictionary, c0: Vector2) -> void:
+	var s: float = _gside()
+	act_cell(c0, s, true, false, "", "back")
+	hit(Rect2(c0 - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "learn_remote", "set": "back"})
+	var gs: Array = rv.get("gestures", []) if rv.get("gestures") is Array else []
+	for i in range(mini(18, gs.size())):
+		var g: Dictionary = gs[i]
+		var at: Vector2 = gesture_at(i)
+		var on: bool = bool(g.get("on", false))
+		act_cell(at, s, on, String(g.get("id", "")) == String(rv.get("pick", "")), String(g.get("word", "")),
+			String(g.get("action", "")) if on else "", null, not on)
+		hit(Rect2(at - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "learn_remote", "id": String(g.get("id", ""))})
