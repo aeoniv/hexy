@@ -294,7 +294,9 @@ static func layout_rects(sz: Vector2, safe_area: Rect2, dp_units: float, big: bo
 	var field_top: float = top + dh
 	var safe_bottom: float = sa.end.y
 	var field_h: float = maxf(0.0, safe_bottom - field_top)
-	var rest_h: float = maxf(field_h / 3.0, minf(CHAT_MIN * uu, field_h))
+	# (build 162, owner: "use the maximum screen size, then divide the screen by two") the chat
+	# rests at its least height (two lines and the entry); the scene above it is Hexy's half and the cube's half
+	var rest_h: float = minf(CHAT_MIN * uu, field_h)
 	var chat_top: float = maxf(field_top, bottom - rest_h)
 	if talking:
 		chat_top = field_top

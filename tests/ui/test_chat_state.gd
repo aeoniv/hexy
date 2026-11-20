@@ -883,9 +883,9 @@ func _idle_model_draws() -> void:
 					m.receive_chat([{"n": 7, "side": "them", "text": "second together", "who": "River"}], Clock.now_ms())
 					await process_frame
 					# (gd1) on 03 / 04 the face's guide line holds the lowest of the floating slots
-					check((face in [3, 4, 8] or drawn.count("hexy drawn: bubble left first together") == 1)
-						and drawn.count("hexy drawn: bubble left second together") == 1,
-						label + ": two arrivals before one frame draw the newest (08, and 03 / 04 under their guide line, may clip the older)")
+					# (build 162) the chat rests at its least height under the two halves: the older may clip on every face
+					check(drawn.count("hexy drawn: bubble left second together") == 1,
+						label + ": two arrivals before one frame draw the newest (the older may clip)")
 					s.free()
 	viewport.free()
 	Clock.use(was)
