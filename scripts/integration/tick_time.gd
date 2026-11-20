@@ -51,8 +51,9 @@ extends RefCounted
 ##                   checks: DialDistances.checks
 ##
 ## THE HISTORY (LinesHistory, scripts/logic/journal/lines_history.gd): one row
-## an hour, recorded at the first tick of each local hour with the brain's six
-## levels then; a tick with no levels (no brain) records nothing and the hour
+## an hour, recorded at the first tick of each local hour with the six levels the
+## ring hands in (since the rhythm plan: RhythmLines, the person's six real senses
+## over the hour just lived, scripts/logic/rhythm/rhythm_lines.gd); a tick with no levels (no brain) records nothing and the hour
 ## stays a hole. Each record settles the forecasts made for that hour.
 ## Tomorrow's forecast of a period is kept once (the first one made for its
 ## hour), so it is scored once.

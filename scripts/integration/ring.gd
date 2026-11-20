@@ -139,6 +139,17 @@ const TickTimeScript = preload("res://scripts/integration/tick_time.gd")
 const MatchWishScript = preload("res://scripts/logic/mesh/match_wish.gd")
 const HabitsScript = preload("res://scripts/logic/journal/habits.gd")
 const GrowthGatesScript = preload("res://scripts/logic/q6/growth_gates.gd")
+const RhythmLinesScript = preload("res://scripts/logic/rhythm/rhythm_lines.gd")
+const RhythmNudgeScript = preload("res://scripts/logic/rhythm/rhythm_nudge.gd")
+## (rhythm) The six lines of the person's real rhythm (rhythm_lines.gd): fed
+## every tick, the hour's levels feed the hourly history (replacing the brain's
+## cell levels there), the DTW nudge and the growth by rhythm.
+var rhythm = RhythmLinesScript.new()
+var _rhythm_steady: Dictionary = {}
+var _rhythm_nudge: Dictionary = {}
+var _rhythm_phase_logged: int = -1
+## (rhythm) A dip forecast from the person's own history (RhythmNudge.nudge).
+signal rhythm_dip(nudge: Dictionary)
 ## (ws) The acts together: one holder (scripts/integration/together.gd), built
 ## with the mesh's parts, ticked once per tick into the key `together`.
 const TogetherScript = preload("res://scripts/integration/together.gd")
@@ -350,7 +361,9 @@ func tick(now_ms: int) -> Dictionary:
 	var fly: Dictionary = brain.character.get_fly_state() if brain.character != null else {}
 	last_tick["curl"] = float(fly["curl"]) if fly.get("curl") is float else null
 	# Record the hour before constructing the wallet's history count.
-	last_tick.merge(tick_time.tick(state.levels, judgement.X), true)
+	_rhythm_feed(now_ms, machine)
+	last_tick.merge(tick_time.tick(rhythm.levels(), judgement.X), true)
+	_rhythm_after()
 	last_tick["match"] = actions.match_view(now_ms)
 	last_tick["habits"] = actions.habits_view()
 	# (wire-a)
@@ -373,7 +386,7 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["reply_rate"] = growth_evidence.get("reply_rate")
 	last_tick["tendency_days"] = growth_evidence.get("tendency_days")
 	last_tick["surprise_falling_weeks"] = growth_evidence.get("surprise_falling_weeks")
-	last_tick["growth"] = GrowthGatesScript.evaluate(growth_evidence)
+	last_tick["growth"] = GrowthGatesScript.with_rhythm(growth_evidence, int(_rhythm_steady.get("phase", 0)), int(_rhythm_steady.get("steady_days", 0)))
 	# (wire-a end)
 	# (wire-b)
 	last_tick["addons"] = addon_host.entries(last_tick["permissions"])
@@ -383,6 +396,54 @@ func tick(now_ms: int) -> Dictionary:
 	# (ch1) The chat: the model's state, answering, Hexy's lines (actions.gd).
 	last_tick["chat"] = actions.voice_tick(now_ms)
 	return last_tick
+
+
+## (rhythm) One tick's real readings into the six lines; a closed hour logs
+## its proof and reads the history again (nudge, steadiness).
+func _rhythm_feed(now_ms: int, machine: Dictionary) -> void:
+	var cad: Variant = (last_tick.get("steps", {}) as Dictionary).get("cadence") if last_tick.get("steps") is Dictionary else null
+	var pl: Variant = last_tick.get("place")
+	var pe: Variant = mesh.peers() if mesh != null else null
+	var sleep_sense: Object = senses.human[0] if senses != null and not senses.human.is_empty() else null
+	var r: Dictionary = {
+		"moving": cad != null if last_tick.get("steps") is Dictionary else null,
+		"lux": machine.get("lux"),
+		"sound": (last_tick.get("sense_now", {}) as Dictionary).get("sound") if last_tick.get("sense_now") is Dictionary else null,
+		"away": bool((pl as Dictionary).get("new")) if pl is Dictionary else null,
+		"people": (pe as Array).size() if pe is Array else null,
+		"sleep": sleep_sense.score() if sleep_sense != null and sleep_sense.present() else null,
+	}
+	var closed: Dictionary = rhythm.feed(clock.local_day_index(), clock.local_seconds_of_day() / 3600, r)
+	if not closed.is_empty():
+		var l: String = RhythmLinesScript.proof(closed)
+		var miss: PackedStringArray = rhythm.missing()
+		print("hexy proof: %s missing=%s" % [l, ",".join(miss) if not miss.is_empty() else "none"])
+		_rhythm_steady = {}
+		_rhythm_nudge = {"pending": true}
+
+
+func _rhythm_after() -> void:
+	var mine: Array = tick_time.history.mine() if tick_time != null and tick_time.history != null else []
+	if _rhythm_steady.is_empty():
+		_rhythm_steady = RhythmNudgeScript.steadiness(mine)
+		var p: int = int(_rhythm_steady.phase)
+		if p != _rhythm_phase_logged:
+			print("hexy proof: rhythm_phase %d steady_days=%d broke=%s" % [p, int(_rhythm_steady.steady_days), str(_rhythm_steady.broke)])
+			_rhythm_phase_logged = p
+	if bool(_rhythm_nudge.get("pending", false)):
+		_rhythm_nudge = RhythmNudgeScript.nudge(mine)
+		if not _rhythm_nudge.is_empty():
+			print("hexy proof: rhythm_nudge dip=%s line=%d rise=%.2f end=%d" % [str(_rhythm_nudge.dip), int(_rhythm_nudge.line) + 1, float(_rhythm_nudge.rise), int(_rhythm_nudge.end)])
+			if bool(_rhythm_nudge.dip):
+				rhythm_dip.emit(_rhythm_nudge.duplicate())
+				if String(_rhythm_nudge.text) != "" and actions != null:
+					actions._coach_note(String(_rhythm_nudge.text))
+	var rd: Dictionary = RhythmLinesScript.reading_of(rhythm.levels())
+	rd["missing"] = rhythm.missing()
+	rd["closed"] = rhythm.has_closed()
+	rd["nudge"] = _rhythm_nudge.duplicate() if not _rhythm_nudge.has("pending") else {}
+	rd["steady"] = _rhythm_steady.duplicate()
+	last_tick["rhythm"] = rd
 
 
 ## The ring's nodes: the mesh's while it runs, else my own node alone.

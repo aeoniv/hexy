@@ -288,6 +288,20 @@ var _dragon_cell_roles: Dictionary = {}
 var _dragon_cell_cluster: Dictionary = {}
 var dragon_phase: int = 5
 
+## (rhythm) THE MOOD LAYER over the reflex layer: six rhythm lines eased over
+## minutes (scripts/logic/rhythm/dragon_mood.gd), plus the moments.
+const DragonMoodScript := preload("res://scripts/logic/rhythm/dragon_mood.gd")
+var mood: Dictionary = DragonMoodScript.neutral()
+var _mood_target: Dictionary = DragonMoodScript.neutral()
+var _mood_on: bool = false
+var _mood_logged_t: float = -1000.0
+var _mood_glow_set: float = -1.0
+var _mood_prev: Dictionary = {}
+var moment_turn: float = 0.0
+var moment_stretch: float = 0.0
+var _beat_bpm: float = 0.0
+var _beat_left: float = 0.0
+
 func _active_dragon_cluster() -> int:
 	return int(DragonData.PHASE_TO_CLUSTER.get(dragon_phase, 5))
 
@@ -1585,6 +1599,9 @@ func _process(delta: float) -> void:
 		_lean = Vector2.ZERO
 		rotation = Vector3.ZERO
 		return
+	## (rhythm) Animate only while drawn: a hidden creature costs nothing.
+	if not is_visible_in_tree():
+		return
 	## EGG: no skills, nothing taught, nothing said -- and nothing moving.
 	## The stage is re-read every frame because an accelerometer that starts
 	## answering mid-run should hatch the creature there and then, without a
@@ -1598,11 +1615,16 @@ func _process(delta: float) -> void:
 
 	## Held breath: the animation clock slows while the hesitation is strong.
 	var clock: float = delta * (1.0 - clampf(hesitation, 0.0, 1.0) * (1.0 - HESITATE_PAUSE))
+	var mood_pose: Dictionary = _mood_step(delta) if character_model == CharacterModel.DRAGON else {}
+	if not mood_pose.is_empty():
+		clock *= float(mood_pose.clock)
 	_anim_time += clock
 	_state_time += clock
 	_update_harmonic_wobble(delta)
 	_update_accel_lean(delta)
 	_update_hesitation(delta)
+	if not mood_pose.is_empty():
+		look_target.x += sin(_anim_time * 0.23) * 0.25 * float(mood_pose.wander) + moment_turn * 0.6
 
 	if character_model == CharacterModel.HUMANOID:
 		match current_state:
@@ -1634,10 +1656,14 @@ func _process(delta: float) -> void:
 			State.SLEEP:
 				_update_dragon_sleep_gait(delta)
 
+		if not mood_pose.is_empty() and current_state == State.WALK:
+			_gait_phase += clock * walk_speed * PI * 2.0 * (float(mood_pose.gait) - 1.0)
 		_update_dragon_reach_ik(delta)
 		_update_dragon_head_look_at(delta)
 		_update_dragon_tensegrity_pulse(delta)
 		_update_intercell_ligaments(delta)
+		if not mood_pose.is_empty():
+			_mood_apply(mood_pose)
 
 		if ground_shadow_mesh_inst and is_instance_valid(ground_shadow_mesh_inst) and is_inside_tree():
 			# Ensure ground contact shadow remains strictly horizontal in world space
@@ -2031,6 +2057,8 @@ func is_cell_grown(cell_name: String) -> bool:
 
 func set_growth(g: int) -> void:
 	if character_model == CharacterModel.DRAGON:
+		if _mood_on and clampi(g, 0, 5) > dragon_phase:
+			phase_up()
 		growth = clampi(g, Growth.EGG, Growth.ELDER) as Growth
 		dragon_phase = clampi(g, 0, 5)
 		_apply_growth()
@@ -2593,6 +2621,109 @@ func _update_accel_lean(delta: float) -> void:
 # --------------------------------------------------------------------------
 # N12 section 4 -- wake -> hesitate
 # --------------------------------------------------------------------------
+
+# -- (rhythm) the mood layer and the moments ------------------------------------
+
+## The six rhythm levels (the tick's rhythm.levels): the slow target.
+func set_mood(levels: Variant) -> void:
+	_mood_target = DragonMoodScript.targets(levels)
+	if not _mood_on:
+		_mood_on = true
+		mood = _mood_target.duplicate()
+		print("hexy proof: " + DragonMoodScript.proof(mood))
+
+
+## A ring tick: its rhythm levels set the mood target; its moments (a friend
+## in tune near, a forecast dip, a shared act going) play once each.
+var _dip_end: int = -1
+var _friend_was: bool = false
+
+func rhythm_tick(tick: Variant) -> void:
+	if not (tick is Dictionary):
+		return
+	var r: Variant = (tick as Dictionary).get("rhythm")
+	if r is Dictionary:
+		set_mood((r as Dictionary).get("levels"))
+	var m: Dictionary = DragonMoodScript.moments(tick)
+	var near: bool = float(m.friend) > 0.0
+	if near and not _friend_was:
+		friend_near(1.0)
+		print("hexy proof: dragon_mood moment=friend")
+	_friend_was = near
+	if int(m.dip) >= 0 and int(m.dip) != _dip_end:
+		_dip_end = int(m.dip)
+		hesitate(0.8)
+		print("hexy proof: dragon_mood moment=dip end=%d" % _dip_end)
+	if float(m.bpm) > 0.0:
+		shared_act(float(m.bpm), 2.0)
+
+
+## A friend in tune came near: turn toward them and glow.
+func friend_near(strength: float = 1.0) -> void:
+	moment_turn = maxf(moment_turn, clampf(strength, 0.0, 1.0))
+
+
+## The growth phase rose: a stretch.
+func phase_up() -> void:
+	moment_stretch = 1.0
+	print("hexy proof: dragon_mood moment=stretch phase=%d" % dragon_phase)
+
+
+## A shared act: move in time at `bpm` for `seconds`.
+func shared_act(bpm: float, seconds: float = 8.0) -> void:
+	if bpm > 0.0 and is_finite(bpm):
+		_beat_bpm = clampf(bpm, 30.0, 200.0)
+		_beat_left = maxf(seconds, 0.0)
+
+
+## One frame of the slow layer: eases the mood, takes the last frame's offsets
+## off the cells (the gait then lays its own pose), decays the moments.
+func _mood_step(delta: float) -> Dictionary:
+	if not _mood_on:
+		return {}
+	mood = DragonMoodScript.step(mood, _mood_target, delta)
+	if _anim_time - _mood_logged_t > 600.0:
+		_mood_logged_t = _anim_time
+		print("hexy proof: " + DragonMoodScript.proof(mood))
+	for c_name: Variant in _mood_prev:
+		var cn: Node3D = dragon_cell_nodes.get(c_name)
+		if cn != null:
+			cn.basis = cn.basis * Basis.from_euler(_mood_prev[c_name]).inverse()
+	_mood_prev.clear()
+	moment_turn *= exp(-0.5 * delta)
+	moment_stretch *= exp(-0.8 * delta)
+	_beat_left = maxf(_beat_left - delta, 0.0)
+	var p: Dictionary = DragonMoodScript.pose(mood)
+	return p
+
+
+## Lays the mood's offsets on the active cells after the gait, and the glow.
+func _mood_apply(p: Dictionary) -> void:
+	var act: int = _active_dragon_cluster()
+	var beat: float = sin(_anim_time * TAU * _beat_bpm / 60.0) * 0.06 if _beat_left > 0.0 else 0.0
+	for c_name: Variant in dragon_cell_nodes:
+		if int(_dragon_cell_cluster.get(c_name, -1)) != act:
+			continue
+		var role: String = String(_dragon_cell_roles.get(c_name, ""))
+		var off := Vector3.ZERO
+		if role == "head" or role == "neck":
+			off.x = float(p.head) - moment_stretch * 0.18
+		elif role.begins_with("tail_"):
+			off.x = float(p.tail)
+		elif role == "spine":
+			off.x = -moment_stretch * 0.08
+		elif role == "pelvis":
+			off.z = beat
+		if off == Vector3.ZERO:
+			continue
+		var cn: Node3D = dragon_cell_nodes[c_name]
+		cn.basis = cn.basis * Basis.from_euler(off)
+		_mood_prev[c_name] = off
+	var glow: float = clampf(float(p.glow) + moment_turn * 0.3, 0.0, 1.0)
+	if crystal_material != null and absf(glow - _mood_glow_set) > 0.01:
+		_mood_glow_set = glow
+		crystal_material.set_shader_parameter("rim", glow)
+
 
 ## A brief pause and lean-back. Re-triggering while already hesitating keeps
 ## the stronger of the two; the state decays exponentially in `_process`.
