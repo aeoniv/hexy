@@ -46,6 +46,11 @@ const ORBIT_PER_PX: float = 0.006
 const PITCH_MAX: float = PI * 0.35
 ## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
 var rd_root := Node3D.new()
+## (owner on 367e2f7) Holds the dragon on its legs (see _init); the orbit turns rd_root.
+var rd_upright := Node3D.new()
+const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, PI * 0.5, 0.0)
+## The contact shadow in the model's frame: under the feet (model -z), not under its -y (the tail).
+const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var rd: Node3D = RdBody.new()
 var _rd_gravity: Vector3 = Vector3.ZERO
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
@@ -124,8 +129,6 @@ func _init() -> void:
 	creature.visible = false
 	creature.process_mode = Node.PROCESS_MODE_DISABLED
 	rd_root.name = "RdRoot"
-	if DRAGON_HOME:
-		rd_root.rotation = DRAGON_VIEW
 	add_child(rd_root)
 	RdBody.global_accel_provider = func() -> Vector3:
 		var a: Variant = MotionSeam.accelerometer()
@@ -161,7 +164,16 @@ func _init() -> void:
 	rd.set("light_gate", true)
 	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.
 	rd.set("breathing_amplitude", 0.044)
-	rd_root.add_child(rd)
+	# (owner on 367e2f7) THE DRAGON'S OWN REFERENCE, read from dragon_data's tree: the
+	# spine runs along the model's y (head +y, tail -y) and both leg chains leave the
+	# pelvis toward -z (leg_*_2 at z -0.0825, the feet). So the model's +z is UP
+	# (away from the feet) and its +y is FORWARD: a quarter turn about x stands it on
+	# its legs, the tail behind, level; a quarter turn about y shows its side.
+	rd_upright.name = "RdUpright"
+	if DRAGON_HOME:
+		rd_upright.rotation = DRAGON_UPRIGHT
+	rd_root.add_child(rd_upright)
+	rd_upright.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
 	camera.fov = 44.0
@@ -346,42 +358,73 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 		rd.process_mode = Node.PROCESS_MODE_DISABLED
 		rd_root.visible = false
 	active_now = active
-	_frame_ball()
 	if DRAGON_HOME:
-		# the world-flat contact shadow reads edge-on as a bar through the tail in this view
+		# the framing is redone only when the disc or the box changes (or the first time)
+		var key: Array = [ball_disc, size]
 		var sh: Variant = rd.get("ground_shadow_mesh_inst")
 		if sh is Node3D and is_instance_valid(sh):
-			(sh as Node3D).visible = false
-		_frame_dragon(_dragon_framed_phase < 0)
+			(sh as Node3D).position = DRAGON_SHADOW_AT
+		if not _legible:
+			_legible = true
+			rd.call("legible_home")
+		if key != _dragon_disc_key:
+			_frame_dragon(_dragon_framed_phase < 0)
+			_dragon_disc_key = key
 		set_process(true)
+	else:
+		_frame_ball()
 
 
-## (owner build 163) THE DRAGON'S FRAMING: the camera frames the CURRENT phase's
-## drawn cells (their box through the 3/4 view), the body DRAGON_FILL of the
-## disc; a phase change eases the camera there (DRAGON_ZOOM_RATE a second).
+## (owner builds 163-164) THE DRAGON'S FRAMING. The body keeps its own
+## authored pose, upright on the floor; only the CAMERA moves: an elevated 3/4
+## orbit (DRAGON_YAW around, DRAGON_PITCH down) looking at the phase body.
+## The framing is computed ONCE per phase from the body's rest box (the phase
+## change, never each frame: breathing and mood never move the camera), its
+## largest half-extent DRAGON_FILL of the disc; a phase change eases the camera
+## there (DRAGON_ZOOM_RATE a second) and then it stands still.
 const DRAGON_FILL: float = 0.85
 const DRAGON_ZOOM_RATE: float = 3.0
-## The 3/4 view: looked at a little from above and from the side.
-const DRAGON_VIEW: Vector3 = Vector3(1.15, 0.45, -PI * 0.5)
-var _dragon_cam_to: Vector3 = Vector3.ZERO
+const DRAGON_YAW: float = 0.45
+const DRAGON_PITCH: float = 0.22
+var _dragon_cam_to: Transform3D = Transform3D.IDENTITY
+var _dragon_h_to: Vector2 = Vector2.ZERO
 var _dragon_framed_phase: int = -1
+var _dragon_settled: bool = false
+var _dragon_disc_key: Array = []
+var _legible: bool = false
 
 
 func _frame_dragon(instant: bool) -> void:
 	if not ball_disc.has_area():
 		return
 	var bounds: AABB = rd_bounds(true)
-	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
-	var want: float = DRAGON_FILL * minf(ball_disc.size.x, ball_disc.size.y)
-	var per_pixel: float = maxf(bounds.size.x, bounds.size.y) / maxf(1.0, want)
-	var z: float = per_pixel * size.y / (2.0 * tangent)
-	var world_per_px: float = 2.0 * tangent * z / size.y
-	var mid: Vector2 = ball_disc.get_center()
 	var c: Vector3 = bounds.get_center()
-	_dragon_cam_to = Vector3(c.x + (size.x * 0.5 - mid.x) * world_per_px, c.y + (mid.y - size.y * 0.5) * world_per_px, c.z + z)
+	var radius: float = maxf(maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z)) * 0.5, 0.01)
+	var half: float = deg_to_rad(camera.fov) * 0.5
+	var want_px: float = DRAGON_FILL * minf(ball_disc.size.x, ball_disc.size.y) * 0.5
+	# the sphere's radius spans want_px of the viewport's height
+	var dist: float = radius * size.y / (2.0 * tan(half) * want_px)
+	var dir := Vector3(sin(DRAGON_YAW) * cos(DRAGON_PITCH), sin(DRAGON_PITCH), cos(DRAGON_YAW) * cos(DRAGON_PITCH))
+	var eye: Vector3 = c + dir * dist
+	_dragon_cam_to = Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
+	var wpp: float = 2.0 * tan(half) * dist / size.y
+	var mid: Vector2 = ball_disc.get_center()
+	_dragon_h_to = Vector2((size.x * 0.5 - mid.x) * wpp, (mid.y - size.y * 0.5) * wpp)
 	_dragon_framed_phase = int(rd.get("dragon_phase"))
+	_dragon_settled = false
 	if instant:
-		camera.position = _dragon_cam_to
+		_dragon_place(1.0)
+
+
+func _dragon_place(a: float) -> void:
+	camera.transform = camera.transform.interpolate_with(_dragon_cam_to, a)
+	camera.h_offset = lerpf(camera.h_offset, _dragon_h_to.x, a)
+	camera.v_offset = lerpf(camera.v_offset, _dragon_h_to.y, a)
+	if camera.transform.origin.distance_to(_dragon_cam_to.origin) < 0.0005:
+		camera.transform = _dragon_cam_to
+		camera.h_offset = _dragon_h_to.x
+		camera.v_offset = _dragon_h_to.y
+		_dragon_settled = true
 
 
 func _dragon_camera_step(delta: float) -> void:
@@ -389,11 +432,8 @@ func _dragon_camera_step(delta: float) -> void:
 		return
 	if int(rd.get("dragon_phase")) != _dragon_framed_phase:
 		_frame_dragon(false)
-		var sh: Variant = rd.get("ground_shadow_mesh_inst")
-		if sh is Node3D and is_instance_valid(sh):
-			(sh as Node3D).visible = false
-	if camera.position.distance_to(_dragon_cam_to) > 0.0005:
-		camera.position = camera.position.lerp(_dragon_cam_to, minf(1.0, delta * DRAGON_ZOOM_RATE))
+	if not _dragon_settled:
+		_dragon_place(minf(1.0, delta * DRAGON_ZOOM_RATE))
 
 
 ## (cl1) The camera puts the ball's BALL_R at the disc's radius, centred on the disc.
@@ -470,6 +510,11 @@ func orbit(delta: Vector2) -> void:
 
 
 func frame() -> void:
+	# the dragon's orbit camera leaves a turn and offsets: this framing looks straight down -z
+	camera.basis = Basis.IDENTITY
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	_dragon_disc_key = []
 	var bounds: AABB = rd_bounds()
 	var mid: Vector3 = bounds.get_center()
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)

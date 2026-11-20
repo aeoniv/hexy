@@ -415,10 +415,6 @@ func _rebuild_character() -> void:
 		_foot_left_rest = REST_OFFSETS["thigh_left"] + REST_OFFSETS["foot_left"]
 		_foot_right_rest = REST_OFFSETS["thigh_right"] + REST_OFFSETS["foot_right"]
 	else:
-		# (owner build 163) native cyan edges and a brighter core against the dark ground
-		wire_material.albedo_color = Color("#38bdf8")
-		crystal_material.set_shader_parameter("base_color", Color(0.80, 0.90, 1.0, 1.0))
-		crystal_material.set_shader_parameter("rim", 0.6)
 		_build_dragon_hierarchy()
 		_build_dragon_crystal_shells()
 		model_state = "present" if shell_mesh_instances.size() == 51 else "absent"
@@ -455,6 +451,9 @@ uniform float roughness : hint_range(0.0, 1.0) = 0.28;
 uniform float metallic : hint_range(0.0, 1.0) = 0.10;
 uniform float clearcoat : hint_range(0.0, 1.0) = 0.5;
 uniform float rim : hint_range(0.0, 1.0) = 0.35;
+// (legible home) a per-cell inner glow, brightest where the cell faces the eye (its core)
+instance uniform float glow = 0.0;
+uniform vec4 glow_color : source_color = vec4(0.45, 0.80, 1.0, 1.0);
 
 varying vec3 local_pos;
 
@@ -473,6 +472,8 @@ void fragment() {
 	SPECULAR = 0.5;
 	RIM = rim;
 	CLEARCOAT = clearcoat;
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	EMISSION = glow_color.rgb * glow * (0.25 + 0.75 * facing * facing * facing);
 }
 """
 	crystal_material = ShaderMaterial.new()
@@ -900,6 +901,8 @@ func _build_dragon_crystal_shells() -> void:
 			wire_inst.name = "WireEdges"
 			wire_inst.mesh = wire_mesh
 			wire_inst.material_override = wire_material
+			# (build 164 glitch) the edges sit just outside the faces: no z-fighting on mobile GPUs
+			wire_inst.scale = Vector3.ONE * 1.006
 			mi.add_child(wire_inst)
 
 		mi.position = Vector3.ZERO
@@ -1026,46 +1029,13 @@ func _build_dragon_intercell_ligaments() -> void:
 		add_child(ligament_mesh_inst)
 	ligament_mesh_inst.visible = intercell_ligaments_visible
 
-## (owner build 163) Two eyes on the head cell's snout end, bright Style.LINE
-## rings with dark pupils, so the head reads at a glance.
-const DRAGON_EYES: Array[Vector3] = [Vector3(-0.04, 0.06, -0.06), Vector3(0.04, 0.06, -0.06)]
-
 func _build_dragon_eye_aperture() -> void:
 	eye_anchor_node = Node3D.new()
 	eye_anchor_node.name = "EyeAnchor"
-	eye_anchor_node.position = Vector3.ZERO
-	eye_anchor_node.visible = true
+	eye_anchor_node.position = Vector3(0.0, 0.02, 0.055)
+	eye_anchor_node.visible = false
 	if node_head:
 		node_head.add_child(eye_anchor_node)
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eye_mat.albedo_color = Color(0.02, 0.05, 0.10)
-	var pupil_mat := StandardMaterial3D.new()
-	pupil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pupil_mat.albedo_color = Color("#d7f3ff")
-	for e: Vector3 in DRAGON_EYES:
-		var ball := SphereMesh.new()
-		ball.radius = 0.022
-		ball.height = 0.044
-		ball.radial_segments = 12
-		ball.rings = 6
-		var eye := MeshInstance3D.new()
-		eye.name = "DragonEye"
-		eye.mesh = ball
-		eye.material_override = eye_mat
-		eye.position = e
-		eye_anchor_node.add_child(eye)
-		var dot := SphereMesh.new()
-		dot.radius = 0.008
-		dot.height = 0.016
-		dot.radial_segments = 8
-		dot.rings = 4
-		var pupil := MeshInstance3D.new()
-		pupil.name = "DragonPupil"
-		pupil.mesh = dot
-		pupil.material_override = pupil_mat
-		pupil.position = e + Vector3(0.0, 0.016, -0.008)
-		eye_anchor_node.add_child(pupil)
 
 	var iris_mesh := TorusMesh.new()
 	iris_mesh.inner_radius = 0.012
@@ -2800,6 +2770,31 @@ func _mood_apply(p: Dictionary) -> void:
 	if crystal_material != null and absf(glow - _mood_glow_set) > 0.01:
 		_mood_glow_set = glow
 		crystal_material.set_shader_parameter("rim", glow)
+
+
+# -- (owner, RD legibility) home's read of the dragon, RD geometry only ------------
+
+## Per role: the shell's scale (a uniform gap between neighbours, the head the
+## largest, the tail shrinking to its tip) and its inner glow (brightest at the
+## head, fading along the tail). Set once per shell: nothing per frame.
+const LEGIBLE: Dictionary = {
+	"head": [0.95, 1.0], "neck": [0.88, 0.8], "chest": [0.88, 0.65], "spine": [0.88, 0.55],
+	"pelvis": [0.88, 0.45], "leg_l_1": [0.84, 0.4], "leg_r_1": [0.84, 0.4], "leg_l_2": [0.78, 0.32],
+	"leg_r_2": [0.78, 0.32], "wing_l_1": [0.84, 0.4], "wing_r_1": [0.84, 0.4], "wing_l_2": [0.78, 0.3],
+	"wing_r_2": [0.78, 0.3], "tail_1": [0.80, 0.3], "tail_2": [0.70, 0.2], "tail_3": [0.60, 0.12],
+}
+const LEGIBLE_GLOW: float = 1.6
+
+func legible_home() -> void:
+	if character_model != CharacterModel.DRAGON:
+		return
+	for c_name: Variant in shell_mesh_instances:
+		var mi: Variant = shell_mesh_instances[c_name]
+		if not (mi is MeshInstance3D):
+			continue
+		var r: Array = LEGIBLE.get(String(_dragon_cell_roles.get(c_name, "")), [0.88, 0.4])
+		(mi as MeshInstance3D).scale = Vector3.ONE * float(r[0])
+		(mi as MeshInstance3D).set_instance_shader_parameter("glow", float(r[1]) * LEGIBLE_GLOW)
 
 
 ## A brief pause and lean-back. Re-triggering while already hesitating keeps
