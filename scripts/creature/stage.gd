@@ -48,6 +48,13 @@ var rd: Node3D = RdBody.new()
 ## (mascot, owner GO) Hexy the mascot: state poses, gaze, blink, tap and drag
 ## (scripts/creature/mascot.gd), laid on this node and on two eyes on the head cell.
 const MascotScript = preload("res://scripts/creature/mascot.gd")
+## (owner-approved rig) Hexy the lóng (assets/creature/hexy_lung.glb) stands where the RD
+## dragon stood; the RD dragon stays built, hidden and still (LUNG_HOME false brings it back).
+const LUNG_HOME: bool = true
+const LungBodyScript = preload("res://scripts/creature/lung_body.gd")
+## The rig faces +z; turned so its head looks toward the camera, 30 degrees beside it.
+const LUNG_FACE: float = 0.45 + deg_to_rad(30.0)
+var lung: Node3D = null
 var mascot = MascotScript.new()
 var rd_mascot := Node3D.new()
 var _eyes: Array[MeshInstance3D] = []
@@ -195,6 +202,11 @@ func _init() -> void:
 	rd_mascot.name = "RdMascot"
 	rd_root.add_child(rd_mascot)
 	rd_mascot.add_child(rd_upright)
+	if DRAGON_HOME and LUNG_HOME:
+		lung = LungBodyScript.new()
+		lung.rotation.y = LUNG_FACE
+		rd_mascot.add_child(lung)
+		rd_upright.visible = false
 	rd_upright.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
@@ -214,6 +226,8 @@ func set_phase_override(p: int) -> void:
 		rd.call("set_growth", phase_override)
 	elif growth_phase >= 0:
 		rd.call("set_growth", growth_phase)
+	if lung != null:
+		lung.call("set_phase", phase_override if phase_override >= 0 else maxi(growth_phase, 0))
 	_frame_dragon_if_moved()
 
 
@@ -225,6 +239,8 @@ func set_growth(phase: int) -> void:
 	ball.set_geometry_mode(Ball.GeometryMode.RHOMBIC_DODECAHEDRON if phase <= Character.Growth.EGG else Ball.GeometryMode.VECTOR_EQUILIBRIUM)
 	creature.body.set_growth(phase)
 	rd.call("set_growth", phase)
+	if lung != null:
+		lung.call("set_phase", phase)
 	if DRAGON_HOME and rd_root.visible:
 		_frame_dragon_if_moved()
 	else:
@@ -232,7 +248,7 @@ func set_growth(phase: int) -> void:
 
 
 func _frame_dragon_if_moved() -> void:
-	var key: Array = [ball_disc, size, int(rd.get("dragon_phase"))]
+	var key: Array = [ball_disc, size, int(rd.get("dragon_phase")), int(lung.get("phase")) if lung != null else -1]
 	if key != _dragon_key:
 		_dragon_key = key
 		_frame_original()
@@ -399,7 +415,9 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 		ball.visible = false
 		ball.process_mode = Node.PROCESS_MODE_DISABLED
 		rd_root.visible = true
-		rd.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+		rd.process_mode = Node.PROCESS_MODE_INHERIT if active and lung == null else Node.PROCESS_MODE_DISABLED
+		if lung != null:
+			lung.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 	else:
 		ball.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
 		rd.process_mode = Node.PROCESS_MODE_DISABLED
@@ -424,6 +442,11 @@ func mascot_tick(i: Dictionary) -> void:
 	i["idle_s"] = float(Time.get_ticks_msec() - _touched_ms) / 1000.0 if _touched_ms > 0 else MascotScript.REST_S
 	var s: String = MascotScript.select(i)
 	var bearing: float = float(fr.bearing) if s == "friend" else float(i.get("find_bearing", 0.6)) if s == "finding" else 0.0
+	if lung != null:
+		var hx: Variant = i.get("hex")
+		if hx is int or hx is float:
+			lung.call("set_bits", int(hx))
+		lung.call("play_state", s)
 	if mascot.set_state(s, bearing):
 		if _breath_base < 0.0:
 			_breath_base = float(rd.get("breathing_rate"))
@@ -442,7 +465,12 @@ func _mascot_frame(delta: float) -> void:
 	var sw: float = sin(_mascot_t * 0.9) * mascot.sway
 	rd_mascot.rotation = Vector3(-mascot.pitch, mascot.yaw + sw, mascot.tilt)
 	rd_mascot.position.y = mascot.bounce * 0.05
-	_eyes_frame()
+	if lung != null:
+		var lid: float = MascotScript.lid(_mascot_t)
+		var wide: float = clampf((mascot.eye_scale - 1.0) / 0.35, 0.0, 1.0)
+		lung.call("face_keys", lid, 1.0 - mascot.lid_cap, wide, wide)
+	else:
+		_eyes_frame()
 	var g: float = snappedf(mascot.glow, 0.02)
 	if g != _glow_set:
 		_glow_set = g
@@ -555,7 +583,8 @@ func _frame_original() -> void:
 func _drawn_bounds() -> AABB:
 	var out: AABB = AABB()
 	var any: bool = false
-	for mi in (rd.get("shell_mesh_instances") as Dictionary).values():
+	var meshes: Array = (lung.get("_parts") as Dictionary).values() if lung != null else (rd.get("shell_mesh_instances") as Dictionary).values()
+	for mi in meshes:
 		if not (mi is MeshInstance3D) or (mi as MeshInstance3D).mesh == null or not (mi as MeshInstance3D).visible:
 			continue
 		var x: Transform3D = Transform3D.IDENTITY
@@ -590,6 +619,8 @@ func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 	if DRAGON_HOME and ball_disc.has_point(point):
 		# (mascot) look at you and bounce; the original push stays (the body's own impulse)
 		mascot.tap()
+		if lung != null:
+			lung.call("play_once", "happy")
 		rd.call("apply_impulse", 1.0)
 		_touched_ms = Time.get_ticks_msec()
 		print("hexy proof: " + mascot.proof(_mascot_t))

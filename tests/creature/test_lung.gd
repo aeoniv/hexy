@@ -1,0 +1,64 @@
+extends SceneTree
+const L := preload("res://scripts/creature/lung.gd")
+const Body := preload("res://scripts/creature/lung_body.gd")
+const StageScript := preload("res://scripts/creature/stage.gd")
+var failures: int = 0
+
+func check(ok: bool, label: String) -> void:
+	print("PASS: " if ok else "FAIL: ", label)
+	if not ok: failures += 1
+
+func _initialize() -> void:
+	call_deferred("run")
+
+func run() -> void:
+	# state -> clip
+	check(L.clip_for("idle", 0) == "float_idle" and L.clip_for("resting") == "coil_rest", "idle floats, resting coils")
+	check(L.clip_for("idle", 0b111110) == "rise_active", "a high rhythm (5+ yang) rises")
+	check(L.clip_for("finding") == "chase_pearl" and L.clip_for("listening") == "listen" and L.clip_for("thinking") == "think", "finding, listening, thinking clips")
+	check(L.clip_for("friend") == "float_idle", "friend loops idle after its one-shot")
+	# growth
+	check(L.parts(0) == PackedStringArray(["pearl", "pearl_halo"]), "phase 0: the pearl alone")
+	check(L.parts(1).has("head") and L.parts(1).has("seg6") and not L.parts(1).has("seg5"), "phase 1: head, face, seg6")
+	check(L.parts(5).size() == 2 + 3 + 1 + 1 + 1 + 10, "phase 5: everything")
+	# lines
+	var v: PackedStringArray = L.visible_nodes(5, 0b000001)
+	check(v.has("seg1_yang") and v.has("seg2_yin") and v.has("seg6_yin") and not v.has("seg1_yin"), "line 1 yang (tail end), the rest yin")
+	var v2: PackedStringArray = L.visible_nodes(1, 0b100000)
+	check(v2.has("seg6_yang") and not v2.has("seg5_yin") and not v2.has("seg5_yang"), "line 6 shows by the head; unborn segments hidden")
+	# the rig itself
+	var b = Body.new()
+	root.add_child(b)
+	check(b.model != null and b.anim != null and b.face != null, "the glb loads with its AnimationPlayer and face")
+	b.set_phase(5)
+	b.set_bits(0)
+	var shown: PackedStringArray = b.shown()
+	check(shown.has("seg3_yin") and not shown.has("seg3_yang"), "all yin: _yin shown, _yang hidden")
+	b.set_bits(63)
+	shown = b.shown()
+	check(shown.has("seg3_yang") and not shown.has("seg3_yin"), "all yang: _yang shown")
+	b.set_phase(0)
+	check(b.shown() == PackedStringArray(["pearl", "pearl_halo"]), "phase 0 shows only the pearl")
+	b.play_state("thinking")
+	check(b.clip == "think" and b.anim.current_animation == "think", "thinking plays think")
+	b.play_once("happy")
+	check(b.clip == "happy", "a tap plays happy")
+	b.play_state("listening")
+	check(b.clip == "happy", "a one-shot finishes before the state's clip")
+	b._on_finished(&"happy")
+	check(b.clip == "listen", "then the state's clip")
+	b.face_keys(0.0, 0.0, 0.0, 0.0)
+	check(b.face.get_blend_shape_value(int(b._keys["Blink"])) == 1.0, "the blink drives the face's Blink key")
+	b.queue_free()
+	# the stage shows the long
+	var st = StageScript.new()
+	root.add_child(st)
+	await process_frame
+	st.show_ball(Vector2(718, 718), Rect2(0, 0, 718, 718), true)
+	check(st.lung != null and st.lung.visible and not st.rd_upright.visible, "home shows the long, not the RD dragon")
+	st.set_phase_override(2)
+	check(st.lung.phase == 2, "the debug slider drives the long's growth")
+	st.mascot_tick({"hex": 0b000011, "turn": "thinking"})
+	check(st.lung.bits == 3 and st.lung.clip == "think", "the tick's rhythm hexagram and state reach the long")
+	st.queue_free()
+	quit(1 if failures else 0)

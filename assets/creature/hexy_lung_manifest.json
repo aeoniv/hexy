@@ -1,0 +1,128 @@
+{
+ "lines": "seg1 = line 1 (tail end) ... seg6 = line 6 (next to head); show segN_yang for 1, segN_yin for 0",
+ "growth": {
+  "0": [
+   "pearl",
+   "pearl_halo"
+  ],
+  "1": [
+   "+head",
+   "+face",
+   "+seg6"
+  ],
+  "2": [
+   "+seg5"
+  ],
+  "3": [
+   "+seg4"
+  ],
+  "4": [
+   "+seg3"
+  ],
+  "5": [
+   "+seg2",
+   "+seg1",
+   "+tail",
+   "+tail_wisp",
+   "+horns",
+   "+whiskers",
+   "+clawFL",
+   "+clawFR",
+   "+clawBL",
+   "+clawBR"
+  ]
+ },
+ "nodes": [
+  "clawBL",
+  "clawBR",
+  "clawFL",
+  "clawFR",
+  "face",
+  "head",
+  "horns",
+  "pearl",
+  "pearl_halo",
+  "seg1_yang",
+  "seg1_yin",
+  "seg2_yang",
+  "seg2_yin",
+  "seg3_yang",
+  "seg3_yin",
+  "seg4_yang",
+  "seg4_yin",
+  "seg5_yang",
+  "seg5_yin",
+  "seg6_yang",
+  "seg6_yin",
+  "tail",
+  "tail_wisp",
+  "whiskers"
+ ],
+ "bones": [
+  "root",
+  "pearl",
+  "seg6",
+  "seg5",
+  "seg4",
+  "seg3",
+  "seg2",
+  "seg1",
+  "tail1",
+  "tail2",
+  "head",
+  "eye.L",
+  "eye.R",
+  "whisker.L1",
+  "whisker.L2",
+  "whisker.L3",
+  "whisker.R1",
+  "whisker.R2",
+  "whisker.R3"
+ ],
+ "clips": {
+  "float_idle": 60,
+  "coil_rest": 120,
+  "rise_active": 40,
+  "chase_pearl": 60,
+  "listen": 60,
+  "think": 90,
+  "happy": 40,
+  "friend_turn": 50,
+  "blink": 8
+ },
+ "shape_keys": [
+  "Blink",
+  "Half",
+  "Wide",
+  "Happy",
+  "Smile",
+  "Open"
+ ],
+ "tris_total": 3496,
+ "tris_per_node": {
+  "seg1_yang": 116,
+  "seg1_yin": 232,
+  "seg2_yang": 116,
+  "seg2_yin": 232,
+  "seg3_yang": 116,
+  "seg3_yin": 232,
+  "seg4_yang": 116,
+  "seg4_yin": 232,
+  "seg5_yang": 116,
+  "seg5_yin": 232,
+  "seg6_yang": 116,
+  "seg6_yin": 232,
+  "head": 116,
+  "horns": 184,
+  "tail": 116,
+  "tail_wisp": 92,
+  "clawFL": 104,
+  "clawFR": 104,
+  "clawBL": 104,
+  "clawBR": 104,
+  "pearl": 196,
+  "pearl_halo": 80,
+  "whiskers": 108,
+  "face": 100
+ }
+}

@@ -831,7 +831,8 @@ func step() -> void:
 		creature_stage.mascot_tick({"turn": turn_state,
 			"chat_open": screen != null and bool(screen.call("chat_open")),
 			"find": model != null and String(model.get_meta("teach_active", "")) == "find",
-			"peers": last.get("peers"), "night": hour >= 22 or hour < 6})
+			"peers": last.get("peers"), "night": hour >= 22 or hour < 6,
+			"hex": (last.get("rhythm") as Dictionary).get("hex") if last.get("rhythm") is Dictionary else null})
 		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
 		creature_stage.drive(CreatureDrive.of(last, now))
 	if screen != null and screen.get("model") != null:
