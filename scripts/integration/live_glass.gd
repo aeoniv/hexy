@@ -59,8 +59,11 @@ const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RemoteScript = preload("res://scripts/logic/body/body_remote.gd")
 const RemoteCmdScript = preload("res://scripts/logic/body/remote_cmd.gd")
 const TeachModelScript = preload("res://scripts/integration/model/teach.gd")
+const GestureSkillScript = preload("res://scripts/integration/gesture_skill.gd")
+const LEARN_STATE: int = 4
 
 const LIVE_STATE: int = 2
+const RemoteMapCustoms = preload("res://scripts/logic/body/remote_map.gd")
 const NOSE: int = 0
 const PROOF_MS: int = 1000
 const LOOK_MS: int = 500
@@ -223,8 +226,9 @@ func _sense(live: bool) -> void:
 func _process(delta: float) -> void:
 	if overlay == null:
 		return
-	_sense(live_now())
+	_sense(live_now() or _gesture_learning())
 	step(delta)
+	_gesture_step()
 	var up: bool = shown()
 	var r: Rect2 = glass_rect() if up else Rect2()
 	if up and r.size.x > 0.0:
@@ -255,6 +259,9 @@ func _on_pose(_at_ns: int, _world: PackedFloat32Array, norm: PackedFloat32Array)
 	if overlay != null:
 		overlay.set_pose(norm)
 	remote.feed_pose(norm, Time.get_ticks_msec())
+	var gsk: RefCounted = _gestures()
+	if gsk != null:
+		gsk.feed_pose(norm, Time.get_ticks_msec())
 	_skeletons += 1
 	var now: int = Time.get_ticks_msec()
 	if _proof_ms < 0 or now - _proof_ms >= PROOF_MS:
@@ -315,6 +322,64 @@ func _glance(force: bool, state: String = "") -> void:
 
 func _on_hand(_side: String, lms: PackedFloat32Array) -> void:
 	remote.feed_hand(lms, Time.get_ticks_msec())
+	var gsk: RefCounted = _gestures()
+	if gsk != null:
+		gsk.feed_hand(lms, Time.get_ticks_msec())
+
+
+# ── (gd6 gesture_learn) the person's own gestures ─────────────────────────────
+
+func _gestures() -> RefCounted:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	return GestureSkillScript.of(m) if m != null else null
+
+
+## A new gesture's rounds run on Learn (the body sense is lit for them); leaving Learn stops them.
+func _gesture_learning() -> bool:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var gsk: RefCounted = _gestures()
+	return m != null and gsk != null and gsk.learning() and int(m.get("state")) == LEARN_STATE
+
+
+## Each frame: rows sampled while learning or while Live watches own gestures (none saved:
+## nothing runs); the rounds moved on; the watch scored at <= 8 Hz and a fire run.
+func _gesture_step() -> void:
+	var m: Object = model_of.call() if model_of.is_valid() else null
+	var gsk: RefCounted = _gestures()
+	if gsk == null:
+		return
+	var now: int = Time.get_ticks_msec()
+	if gsk.learning():
+		if int(m.get("state")) != LEARN_STATE:
+			gsk.cancel()
+			return
+		gsk.sample(now)
+		gsk.learn_tick(now)
+		return
+	if not shown() or RemoteMapCustoms.customs().is_empty():
+		return
+	gsk.sample(now)
+	var f: Dictionary = gsk.watch_tick(now)
+	if not f.is_empty():
+		fire_own(m, f, now)
+
+
+## An own gesture seen: Hexy says it (yes / no chips on Live's line), hops, and the action runs.
+func fire_own(m: Object, f: Dictionary, now: int) -> void:
+	var st: Object = stage_of.call() if stage_of.is_valid() else null
+	if st != null and st.has_method("cheer"):
+		st.call("cheer")
+	m.call("say", "I saw your %s, %s." % [String(f.name), String(f.action)], now)
+	m.set_meta("gesture_ask", {"name": String(f.name), "ms": now})
+	var action: String = String(f.action)
+	if (target == "friend" or String(f.get("target", "")) == "friend") and RemoteCmdScript.ALLOW.has(action):
+		send_remote(action)
+		return
+	var r: Dictionary = run_action(action)
+	ProofScript.raw("remote_action name=%s ok=%s why=%s" % [action, str(bool(r.get("ok", false))).to_lower(),
+		String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-"])
+
+
 
 
 ## A gesture taken: said, answered by Hexy (cheer: the hop), and the phone's action run.

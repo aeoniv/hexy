@@ -95,7 +95,7 @@ func _test(m: Object) -> void:
 	var a: Dictionary = _tap_at(m, _face.slot_at(3))
 	check(String(a.get("do", "")) == "learn_slot" and String(a.get("id", "")) == "body", "the Body slot tapped (%s)" % str(a))
 	var rv: Dictionary = m.face_view(4).get("remote", {})
-	check((rv.get("gestures", []) as Array).size() == 16 and m.sense_card_view().is_empty(), "Body: 16 gestures, no sense card")
+	check((rv.get("gestures", []) as Array).size() == 17 and String((rv.gestures as Array)[-1].id) == "new" and m.sense_card_view().is_empty(), "Body: 16 gestures + the new cell, no sense card")
 	check(String(m.guide_view().text).begins_with("Tap a gesture") and (m.guide_view().chips as Array).map(func(c): return c.label) == ["back"],
 		"Body: 'Tap a gesture', a back chip")
 	_face.show_view(m.face_view(4), 1.0)

@@ -133,8 +133,12 @@ func _overlay(f: Dictionary, c0: Vector2, R: float, s: float) -> void:
 ## (gd6) BODY open: the gestures on rings 1 and 2 of the one honeycomb (16 of 18 cells), each a
 ## native act cell (its word; its action in gold when on; dashed when off; gold rim when picked);
 ## the centre is back.
+## (gd6 gesture_learn) the person's own gestures and "+ new" may pass 18 cells: ring 3 then.
+var _grings: int = 2
+
+
 func _gside() -> float:
-	return HexGrid.side_to_touch(side() / 2.0 * 0.82, 2)
+	return HexGrid.side_to_touch(side() / 2.0 * 0.82, _grings)
 
 
 func gesture_at(i: int) -> Vector2:
@@ -142,11 +146,18 @@ func gesture_at(i: int) -> Vector2:
 
 
 func _remote(rv: Dictionary, c0: Vector2) -> void:
+	var gs: Array = rv.get("gestures", []) if rv.get("gestures") is Array else []
+	_grings = 2 if gs.size() <= 18 else 3
 	var s: float = _gside()
 	act_cell(c0, s, true, false, "", "back")
 	hit(Rect2(c0 - Vector2.ONE * s * 0.8, Vector2.ONE * s * 1.6), {"do": "learn_remote", "set": "back"})
-	var gs: Array = rv.get("gestures", []) if rv.get("gestures") is Array else []
-	for i in range(mini(18, gs.size())):
+	# (gd6 gesture_learn) a new gesture's rounds: the round dots under the centre, gold = caught
+	var lv: Dictionary = rv.get("learn", {}) if rv.get("learn") is Dictionary else {}
+	if String(lv.get("phase", "idle")) in ["armed", "now", "caught", "missed", "name", "action"]:
+		var rounds: int = int(lv.get("rounds", 3))
+		for k in range(rounds):
+			peer_dot(c0 + Vector2((float(k) - float(rounds - 1) / 2.0) * s * 0.5, s * 0.55), k < int(lv.get("caught", 0)))
+	for i in range(mini(36, gs.size())):
 		var g: Dictionary = gs[i]
 		var at: Vector2 = gesture_at(i)
 		var on: bool = bool(g.get("on", false))

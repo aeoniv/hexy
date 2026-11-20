@@ -89,6 +89,7 @@ const CardPromptScript_PATH: String = "res://scripts/logic/voice/card_prompt.gd"
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
 const Live = preload("res://scripts/integration/model/live.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
+const GestureLive = preload("res://scripts/integration/model/gesture_live.gd")
 const Learn = preload("res://scripts/integration/model/learn.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
@@ -1584,6 +1585,8 @@ const GUIDE_CHIP: String = "guide"
 
 func guide_view(n: int = -1) -> Dictionary:
 	var k: int = state if n < 0 else n
+	if k == 2:
+		return GestureLive.guide(self)
 	if k == 3:
 		return Teach.guide(self)
 	if k == 4:
@@ -2710,6 +2713,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			tap_dial(int(a["i"]), now_ms)
 		"say":
 			say(String(a["text"]), now_ms)
+		"gesture_answer":
+			return GestureLive.answer(self, a.get("v") == true, now_ms)
 		_:
 			var face: int = face_of_tap(id, a)
 			if face > 0:

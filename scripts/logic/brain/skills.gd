@@ -46,6 +46,9 @@ const PASS_HOLD_S: float = 2.0
 var _mb: Dictionary = {}
 var _pack_dir: String = ""
 var _why: String = ""
+## (gd6 gesture_learn) channel count -> {c: floor}: a caller whose rows are not the phone's
+## body / sound rows (the gesture channels) sets its own floors before the first use.
+var floors_by_channels: Dictionary = {}
 
 
 ## {ok, reason}: whether a pack is on this device to make KC codes with.
@@ -70,7 +73,7 @@ func _engine(channels: int) -> Object:
 		_why = "the brain pack would not load: %s" % String(mb.load_error)
 		return null
 	mb.configure(channels, SAMPLES, SEED)
-	mb.set_sd_floors(sd_floors(channels))
+	mb.set_sd_floors(floors_by_channels[channels] if floors_by_channels.has(channels) else sd_floors(channels))
 	_mb[channels] = mb
 	return mb
 
