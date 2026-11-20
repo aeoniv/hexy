@@ -224,21 +224,24 @@ static func masked(st: int) -> bool:
 
 ## (gd7, owner go 2026-11-19) HEXY ON TOP, THE CUBE BELOW: the scene splits into Hexy's band
 ## (the top, never under the disc) and the cube's field (the rest, the disc centred in it).
-## (build 160, owner "hexy is too small, move the cube even lower"; 2026-11-19 "keep the
-## reflect cube size as standard for all the pages") the cube's field is a band at the bottom,
-## just above the chat: CUBE_W of the width across (plus the disc's margin), never more than
-## CUBE_MAX of the scene's height, the same on every page; Hexy's band takes everything above.
-const CUBE_W: float = 0.80
-const CUBE_MAX: float = 0.55
+## (build 162, owner: "they have to use the maximum screen size, then divide the screen by two:
+## half for Hexy, half for the cube") the scene (the dials to the chat's resting zone) splits in
+## two equal halves: Hexy's band on top, the cube's field below (its disc as large as the half
+## allows, up to the full width). The same on every page.
 var hexy_band: Rect2 = Rect2()
 
 
-static func cube_field_h(sz: Vector2, uu: float) -> float:
-	return minf(CUBE_W * sz.x + 2.0 * Style.DISC_MARGIN * uu, CUBE_MAX * sz.y)
+static func hexy_band_h(sz: Vector2, _uu: float = 1.0) -> float:
+	return maxf(0.0, sz.y / 2.0)
 
 
-static func hexy_band_h(sz: Vector2, uu: float = 1.0) -> float:
-	return maxf(0.0, sz.y - cube_field_h(sz, uu))
+## (owner "move the Sun and Moon from Connect to top") on Connect the two clocks take a strip at
+## the top of Hexy's half, side by side; Hexy fills the rest of its half under them.
+const CLOCK_STRIP: float = 0.30
+func clock_strip_h() -> float:
+	if model == null or face_of(int(model.get("state"))) != 5 or card_open():
+		return 0.0
+	return minf(hexy_band.size.y * CLOCK_STRIP, size.x * 0.25)
 
 
 func layout_scene() -> void:
@@ -333,7 +336,7 @@ func _show_rows() -> void:
 	connect_rows.size = size
 	connect_rows.set("band_top", centre.y + inner)
 	connect_rows.set("hexy_bottom", hexy_band.end.y)
-	connect_rows.set("hexy_box", hexy_rect())
+	connect_rows.set("strip", Rect2(0.0, 0.0, size.x, clock_strip_h()))
 	connect_rows.set("disc_c", centre)
 	connect_rows.set("disc_r", inner)
 	connect_rows.visible = not v.is_empty()
@@ -1109,8 +1112,7 @@ func creature_radius(st: int) -> float:
 
 ## (gd7) Hexy's radius in its band: the band less the screen's name under it, at most 0.3 of the width.
 func hexy_r() -> float:
-	var fs: float = float(Style.type_px(Style.SMALL, u))
-	return maxf(0.0, minf((hexy_band.size.y - fs * 1.8) / 2.0, size.x * 0.46))
+	return maxf(0.0, minf((hexy_band.size.y - clock_strip_h() - fs_room()) / 2.0, size.x * 0.46))
 
 
 ## (gd7) Where the stage renders Hexy on state `st`: Live the disc's centre (drawn at the chest
@@ -1118,7 +1120,8 @@ func hexy_r() -> float:
 func creature_centre(st: int) -> Vector2:
 	if face_of(st) == 2:
 		return centre
-	return Vector2(size.x / 2.0, hexy_r() + (hexy_band.size.y - fs_room() - 2.0 * hexy_r()) / 2.0)
+	var top: float = clock_strip_h()
+	return Vector2(size.x / 2.0, top + hexy_r() + (hexy_band.size.y - top - fs_room() - 2.0 * hexy_r()) / 2.0)
 
 
 func fs_room() -> float:

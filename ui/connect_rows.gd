@@ -51,16 +51,14 @@ func ceil_y() -> float:
 
 
 ## The Moons clock: radius and centre, filling the room above the disc.
-## (owner 2026-11-19 "for connect you can move the sun and moon to top") Hexy's drawn disc
-## (this control's px): with room beside it the Moons clock sits left of Hexy and the cross
-## right, on Hexy's centre line; the radar stays alone in the cube.
-var hexy_box: Rect2 = Rect2()
+## (owner build 162 "move the Sun and Moon from Connect to top") the strip at the top of Hexy's
+## half (this control's px): the Moons clock in its left half, the Sun/Earth cross in its right.
+var strip: Rect2 = Rect2()
 func _top_r() -> float:
-	if not hexy_box.has_area():
+	if not strip.has_area():
 		return 0.0
-	var side: float = minf(hexy_box.position.x, size.x - hexy_box.end.x)
-	var r: float = minf(side / 2.0 - px(GAP), hexy_box.size.y / 2.0)
-	return r if r >= px(24.0) else 0.0
+	var r: float = minf(strip.size.x / 4.0, strip.size.y / 2.0) - px(GAP)
+	return r if r >= px(18.0) else 0.0
 
 
 func moon_r() -> float:
@@ -72,7 +70,7 @@ func moon_r() -> float:
 
 func moon_c() -> Vector2:
 	if _top_r() > 0.0:
-		return Vector2(hexy_box.position.x / 2.0, hexy_box.get_center().y)
+		return Vector2(strip.position.x + strip.size.x / 4.0, strip.get_center().y)
 	return Vector2(size.x / 2.0, _c().y - _r() - px(GAP) - moon_r())
 
 
@@ -133,7 +131,7 @@ func cross_r() -> float:
 
 func cross_c() -> Vector2:
 	if _top_r() > 0.0:
-		return Vector2((hexy_box.end.x + size.x) / 2.0, hexy_box.get_center().y)
+		return Vector2(strip.position.x + strip.size.x * 0.75, strip.get_center().y)
 	return Vector2(size.x / 2.0, _c().y + _r() + px(GAP) + cross_r())
 
 

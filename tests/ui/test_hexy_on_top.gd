@@ -64,9 +64,11 @@ func _phone(ph: Array) -> void:
 			check(hexy.end.y <= cube.position.y + 0.5, tag + ": Hexy above the cube (%d <= %d)" % [int(hexy.end.y), int(cube.position.y)])
 			check(hexy.position.y >= float(ph[2]) - 0.5, tag + ": Hexy under the safe top")
 			check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
-			check(cube.size.x >= sz.x * 0.40, tag + ": the cube at least 0.40 of the width (%d)" % int(cube.size.x))
-			check(hexy.size.x >= sz.x * 0.45, tag + ": Hexy at least 0.45 of the width (%d)" % int(hexy.size.x))
-			check(absf(cube.size.x - float(s.layout_proof().cube.size.x)) < 1.0 and cube.size.x >= sz.x * 0.55, tag + ": the cube at Reflect's standard size on every page (%d)" % int(cube.size.x))
+			var scene: Rect2 = Rect2(s.cube.position, s.cube.size)
+			check(cube.size.y >= scene.size.y / 2.0 - 2.0 * 24.0 * float(ph[1]) and cube.position.y >= scene.get_center().y - 0.5, tag + ": (build 162) the cube fills the lower half (%d of %d)" % [int(cube.size.y), int(scene.size.y / 2.0)])
+			check(hexy.end.y <= scene.get_center().y + 0.5, tag + ": Hexy in the upper half")
+			check(hexy.size.x >= sz.x * (0.38 if st == 1 or st == 5 else 0.55), tag + ": Hexy fills its half (%d)" % int(hexy.size.x))
+			check(cube.size.x >= sz.x * 0.62, tag + ": the cube large (%d)" % int(cube.size.x))
 			if st == 5 or st == 1:
 				var rows: Control = s.cube.get("connect_rows")
 				check(rows != null and rows.visible, tag + ": Connect's clocks drawn")
@@ -80,11 +82,11 @@ func _phone(ph: Array) -> void:
 					var hr: float = hexy.size.x / 2.0
 					print("CLOCKS %dx%d moon=%s r%d cross=%s r%d" % [int(sz.x), int(sz.y), str(mc), int(mr), str(cc), int(cr)])
 					check(mc.y + mr <= cube.position.y and cc.y + cr <= cube.position.y, tag + ": both clocks on top, above the cube")
-					check(mc.distance_to(hc) >= mr + hr and cc.distance_to(hc) >= cr + hr, tag + ": the clocks beside Hexy, not over it")
+					check(mc.y + mr <= hexy.position.y + 0.5 and cc.y + cr <= hexy.position.y + 0.5, tag + ": the clocks at the top, above Hexy")
 					check(mc.distance_to(cc) >= mr + cr, tag + ": the two clocks apart")
 					check(mc.x - mr >= 0.0 and cc.x + cr <= sz.x, tag + ": the clocks inside the width")
 					check(mr >= 24.0 * float(ph[1]) * 0.9, tag + ": the clocks readable (r %d)" % int(mr))
-			check(chat.position.y - cube.end.y <= 0.12 * sz.y, tag + ": the cube just above the chat (gap %d)" % int(chat.position.y - cube.end.y))
+
 	s.queue_free()
 	await process_frame
 
