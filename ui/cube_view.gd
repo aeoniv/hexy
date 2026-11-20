@@ -224,34 +224,28 @@ static func masked(st: int) -> bool:
 
 ## (gd7, owner go 2026-11-19) HEXY ON TOP, THE CUBE BELOW: the scene splits into Hexy's band
 ## (the top, never under the disc) and the cube's field (the rest, the disc centred in it).
-## (build 160, owner "hexy is too small, move the cube even lower") the cube's field is a
-## band at the bottom, just above the chat: CUBE_W of the width across (plus the disc's margin),
-## never more than CUBE_MAX of the scene's height; Hexy's band takes everything above it.
-const CUBE_W: float = 0.56
-const CUBE_MAX: float = 0.40
+## (build 160, owner "hexy is too small, move the cube even lower"; 2026-11-19 "keep the
+## reflect cube size as standard for all the pages") the cube's field is a band at the bottom,
+## just above the chat: CUBE_W of the width across (plus the disc's margin), never more than
+## CUBE_MAX of the scene's height, the same on every page; Hexy's band takes everything above.
+const CUBE_W: float = 0.80
+const CUBE_MAX: float = 0.55
 var hexy_band: Rect2 = Rect2()
 
 
-## Reflect's 64 gate numbers need the wider wheel: there the cube keeps CUBE_W_REFLECT.
-const CUBE_W_REFLECT: float = 0.80
-const CUBE_MAX_REFLECT: float = 0.55
-
-
-static func cube_field_h(sz: Vector2, uu: float, st: int = 1) -> float:
-	if st == 7:
-		return minf(CUBE_W_REFLECT * sz.x + 2.0 * Style.DISC_MARGIN * uu, CUBE_MAX_REFLECT * sz.y)
+static func cube_field_h(sz: Vector2, uu: float) -> float:
 	return minf(CUBE_W * sz.x + 2.0 * Style.DISC_MARGIN * uu, CUBE_MAX * sz.y)
 
 
-static func hexy_band_h(sz: Vector2, uu: float = 1.0, st: int = 1) -> float:
-	return maxf(0.0, sz.y - cube_field_h(sz, uu, st))
+static func hexy_band_h(sz: Vector2, uu: float = 1.0) -> float:
+	return maxf(0.0, sz.y - cube_field_h(sz, uu))
 
 
 func layout_scene() -> void:
 	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
-	var hb: float = hexy_band_h(size, u, int(model.get("state")) if model != null else 1)
+	var hb: float = hexy_band_h(size, u)
 	hexy_band = Rect2(0.0, 0.0, size.x, hb)
 	var field: Vector2 = Vector2(size.x, maxf(0.0, size.y - hb))
 	centre = Vector2(size.x / 2.0, hb + field.y / 2.0)
@@ -339,6 +333,7 @@ func _show_rows() -> void:
 	connect_rows.size = size
 	connect_rows.set("band_top", centre.y + inner)
 	connect_rows.set("hexy_bottom", hexy_band.end.y)
+	connect_rows.set("hexy_box", hexy_rect())
 	connect_rows.set("disc_c", centre)
 	connect_rows.set("disc_r", inner)
 	connect_rows.visible = not v.is_empty()

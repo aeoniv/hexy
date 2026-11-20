@@ -65,9 +65,25 @@ func _phone(ph: Array) -> void:
 			check(hexy.position.y >= float(ph[2]) - 0.5, tag + ": Hexy under the safe top")
 			check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
 			check(cube.size.x >= sz.x * 0.40, tag + ": the cube at least 0.40 of the width (%d)" % int(cube.size.x))
-			check(hexy.size.x >= sz.x * (0.30 if st == 7 else 0.62), tag + ": (build 160) Hexy large: at least 0.62 of the width (%d)" % int(hexy.size.x))
-			if st != 7:
-				check(hexy.size.x >= cube.size.x, tag + ": Hexy larger than the cube")
+			check(hexy.size.x >= sz.x * 0.45, tag + ": Hexy at least 0.45 of the width (%d)" % int(hexy.size.x))
+			check(absf(cube.size.x - float(s.layout_proof().cube.size.x)) < 1.0 and cube.size.x >= sz.x * 0.55, tag + ": the cube at Reflect's standard size on every page (%d)" % int(cube.size.x))
+			if st == 5 or st == 1:
+				var rows: Control = s.cube.get("connect_rows")
+				check(rows != null and rows.visible, tag + ": Connect's clocks drawn")
+				if rows != null:
+					var o: Vector2 = s.cube.position + rows.position
+					var mc: Vector2 = o + rows.moon_c()
+					var cc: Vector2 = o + rows.cross_c()
+					var mr: float = rows.moon_r()
+					var cr: float = rows.cross_r()
+					var hc: Vector2 = hexy.get_center()
+					var hr: float = hexy.size.x / 2.0
+					print("CLOCKS %dx%d moon=%s r%d cross=%s r%d" % [int(sz.x), int(sz.y), str(mc), int(mr), str(cc), int(cr)])
+					check(mc.y + mr <= cube.position.y and cc.y + cr <= cube.position.y, tag + ": both clocks on top, above the cube")
+					check(mc.distance_to(hc) >= mr + hr and cc.distance_to(hc) >= cr + hr, tag + ": the clocks beside Hexy, not over it")
+					check(mc.distance_to(cc) >= mr + cr, tag + ": the two clocks apart")
+					check(mc.x - mr >= 0.0 and cc.x + cr <= sz.x, tag + ": the clocks inside the width")
+					check(mr >= 24.0 * float(ph[1]) * 0.9, tag + ": the clocks readable (r %d)" % int(mr))
 			check(chat.position.y - cube.end.y <= 0.12 * sz.y, tag + ": the cube just above the chat (gap %d)" % int(chat.position.y - cube.end.y))
 	s.queue_free()
 	await process_frame
