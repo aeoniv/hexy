@@ -24,6 +24,10 @@ const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 const Ball = preload("res://scripts/creature/creature_ball_original.gd")
 ## (cl1) The ball's world radius the camera frames: its farthest tip (rest + EXTENSION).
 const BALL_R: float = 0.5
+## (owner build 159) The dragon stands in the ball's disc on every face; its
+## framing radius (elder: centroids reach 0.31, x2 scale, plus a cell).
+const DRAGON_HOME: bool = true
+const DRAGON_R: float = 0.85
 ## (lv1) The share of the disc's radius the ball's farthest tip reaches at rest: measured 0.99 (egg)
 ## and 0.96 (vector equilibrium) unframed, over the 0.95 ceiling; framed to 0.69 the farthest tip stays at 0.72 or less at every rotation, clear of the dials (0.75 to 0.97).
 const BALL_FILL: float = 0.69
@@ -327,9 +331,17 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 	ball_disc = Rect2(disc.position * pixel_scale, disc.size * pixel_scale)
 	transparent_bg = true
 	render_target_update_mode = SubViewport.UPDATE_ALWAYS if active else SubViewport.UPDATE_DISABLED
-	ball.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
-	rd.process_mode = Node.PROCESS_MODE_DISABLED
-	rd_root.visible = false
+	# (owner build 159) Hexy everywhere is the 51-cell dragon (rd, CharacterModel.DRAGON):
+	# it takes the ball's disc; the ball stays built but hidden and still.
+	if DRAGON_HOME:
+		ball.visible = false
+		ball.process_mode = Node.PROCESS_MODE_DISABLED
+		rd_root.visible = true
+		rd.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+	else:
+		ball.process_mode = Node.PROCESS_MODE_INHERIT if active else Node.PROCESS_MODE_DISABLED
+		rd.process_mode = Node.PROCESS_MODE_DISABLED
+		rd_root.visible = false
 	active_now = active
 	_frame_ball()
 
@@ -340,7 +352,7 @@ func _frame_ball() -> void:
 		return
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)
 	var radius_px: float = ball_disc.size.x / 2.0 * BALL_FILL
-	var z: float = BALL_R * size.y / (2.0 * tangent * radius_px)
+	var z: float = (DRAGON_R if DRAGON_HOME else BALL_R) * size.y / (2.0 * tangent * radius_px)
 	var world_per_px: float = 2.0 * tangent * z / size.y
 	var mid: Vector2 = ball_disc.get_center()
 	camera.position = Vector3((size.x * 0.5 - mid.x) * world_per_px, (mid.y - size.y * 0.5) * world_per_px, z)
