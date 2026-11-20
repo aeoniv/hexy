@@ -39,9 +39,9 @@ static func evaluate(stats: Dictionary) -> Dictionary:
 ## steadier rhythm and falls when it breaks. `rhythm_phase` 0..5 is
 ## RhythmNudge.steadiness's phase; the result's phase is 1 + it (1 = EGG,
 ## 6 = ELDER; the dragon draws phase - 1, dragon_data's 0..5) and its cells the
-## dragon's cells grown so far (clusters 0..phase-1, cumulative). The gates stay reported as evidence.
+## dragon's own body of that phase (one cluster; CUMULATIVE off, build 163). The gates stay reported as evidence.
 ## Laboratory evidence (mock) still holds the egg.
-const RHYTHM_CELLS: Array[int] = [1, 5, 14, 24, 35, 51]
+const RHYTHM_CELLS: Array[int] = [1, 4, 9, 10, 11, 16]
 
 static func with_rhythm(stats: Dictionary, rhythm_phase: int, steady_days: int = 0) -> Dictionary:
 	var out: Dictionary = evaluate(stats)
