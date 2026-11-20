@@ -9,7 +9,7 @@ extends RefCounted
 ##
 ##   near (phone in hand: the hand)       far (~1.5 m, phone propped: the arms)
 ##   open_palm  -> sound (chirp)          both_up   -> photo (shot)
-##   fist       -> vibrate                one_up    -> song (play / stop)
+##   fist       -> vibrate                one_up    -> torch (on / off)
 ##   thumbs_up  -> song (play / stop)     crossed   -> rest (stop all)
 ##
 ## Pure: no node, no clock of its own; a test feeds frames and times.
@@ -29,7 +29,7 @@ const STARTER: Dictionary = {
 	"fist": ["vibrate", NEAR],
 	"thumbs_up": ["song", NEAR],
 	"both_up": ["photo", FAR],
-	"one_up": ["song", FAR],
+	"one_up": ["torch", FAR],
 	"crossed": ["rest", FAR],
 }
 

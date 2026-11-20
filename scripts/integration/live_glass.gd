@@ -38,6 +38,12 @@ extends Node
 ##   hexy proof: remote_action name=<a> ok=<bool> why=<reason|->
 ##   hexy proof: remote_skeleton frames=<n> joints=<visible>/33 rect=<w>x<h>
 ##   hexy proof: remote_sense on=<bool> ok=<bool> why=<reason|->
+## (gd6 torch + friend) one arm up toggles the back flash (IxBody.torch_set); the chip
+## "remote: me / friend" (shown on Live while a peer is linked) sends sound/vibrate/torch/photo
+## to the nearest linked phone over the direct link (scripts/logic/body/remote_cmd.gd):
+##   hexy proof: remote_torch on=<bool> ok=<bool> why=<reason|->
+##   hexy proof: remote_send action=<a> to=<id|-> ok=<bool> why=<reason|->
+##   hexy proof: remote_recv action=<a> from=<id> ok=<bool> why=<reason|->
 ## (gd6 live cleanup) Hexy RIDES THE CHEST: the creature's on-screen centre (cube_view
 ## creature_offset) follows the chest point -- the shoulders' midpoint, CHEST_DOWN of the way
 ## toward the hips' midpoint (or of a shoulder width down with no hips) -- on the mirrored glass,
@@ -51,6 +57,7 @@ const BodySenseScript = preload("res://scripts/logic/body/body_sense.gd")
 const PoseSenseScript = preload("res://scripts/logic/body/pose_sense.gd")
 const ProofScript = preload("res://scripts/logic/floor/proof.gd")
 const RemoteScript = preload("res://scripts/logic/body/body_remote.gd")
+const RemoteCmdScript = preload("res://scripts/logic/body/remote_cmd.gd")
 
 const LIVE_STATE: int = 2
 const NOSE: int = 0
@@ -77,6 +84,14 @@ var stage_of: Callable = Callable()
 var ring_of: Callable = Callable()
 var shell_of: Callable = Callable()
 var remote: RefCounted = RemoteScript.new()
+## (gd6) where a gesture lands: "me" (this phone) or "friend" (the nearest linked phone).
+var target: String = "me"
+var cmd: RefCounted = RemoteCmdScript.new()
+## The torch door: an object with torch_set(on) -> String ("" ok); null -> the body adapter.
+var torch_of: Callable = Callable()
+var torch_lit: bool = false
+var chip: Button = null
+var _heard_on: Object = null
 ## Live's body sense: switched on by this screen (so switched off by it when Live leaves).
 var _lit: bool = false
 var _was_live: bool = false
@@ -219,6 +234,8 @@ func _process(delta: float) -> void:
 		overlay.queue_redraw()
 	else:
 		overlay.visible = false
+	_listen_remote()
+	_chip(up, r)
 	if up:
 		var fired: Dictionary = remote.tick(Time.get_ticks_msec())
 		if not fired.is_empty():
@@ -305,13 +322,16 @@ func _fire(f: Dictionary) -> void:
 	var st: Object = stage_of.call() if stage_of.is_valid() else null
 	if st != null and st.has_method("cheer"):
 		st.call("cheer")
-	var r: Dictionary = run_action(String(f["action"]))
+	var action: String = String(f["action"])
+	if target == "friend" and RemoteCmdScript.ALLOW.has(action):
+		send_remote(action)
+		return
+	var r: Dictionary = run_action(action)
 	ProofScript.raw("remote_action name=%s ok=%s why=%s" % [String(f["action"]), str(bool(r.get("ok", false))).to_lower(),
 		String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-"])
 
 
-## The phone's own actuators the port already has. No torch: the port has no torch door
-## (no plugin call, no permission) and none is added here.
+## The phone's own actuators: buzz, chirp, song, shot, and (ixbody/7) the torch.
 func run_action(action: String) -> Dictionary:
 	var ring: Object = ring_of.call() if ring_of.is_valid() else null
 	var shell: Object = shell_of.call() if shell_of.is_valid() else null
@@ -330,6 +350,8 @@ func run_action(action: String) -> Dictionary:
 			if shell == null or not shell.has_method("tap"):
 				return {"ok": false, "reason": "the mesh is off"}
 			return shell.call("tap", "song" if action == "song" else "shot")
+		"torch":
+			return toggle_torch()
 		"rest":
 			if shell == null or not shell.has_method("running"):
 				return {"ok": true, "reason": "nothing running"}
@@ -340,6 +362,106 @@ func run_action(action: String) -> Dictionary:
 					stopped.append(feat)
 			return {"ok": true, "reason": ("stopped " + ",".join(stopped)) if not stopped.is_empty() else "nothing running"}
 	return {"ok": false, "reason": "no such action"}
+
+
+func _torch_door() -> Object:
+	if torch_of.is_valid():
+		return torch_of.call()
+	return body_live.get("adapter") if body_live != null else null
+
+
+## The back flash flipped: {ok, reason, on}. Fails soft (no flash, camera in use).
+func toggle_torch() -> Dictionary:
+	var door: Object = _torch_door()
+	var want: bool = not torch_lit
+	var why: String = "no torch door" if door == null else String(door.call("torch_set", want))
+	if why == "":
+		torch_lit = want
+	ProofScript.raw("remote_torch on=%s ok=%s why=%s" % [str(want).to_lower(), str(why == "").to_lower(), why if why != "" else "-"])
+	return {"ok": why == "", "reason": why, "on": torch_lit}
+
+
+# ── the remote across the mesh (gd6) ──────────────────────────────────────────
+
+func _mesh() -> Object:
+	var ring: Object = ring_of.call() if ring_of.is_valid() else null
+	var m: Variant = ring.get("mesh") if ring != null else null
+	return m as Object if m is Object else null
+
+
+## The action sent to the nearest linked phone: {ok, reason, to}.
+func send_remote(action: String) -> Dictionary:
+	var mesh: Object = _mesh()
+	var to: String = RemoteCmdScript.nearest_linked(mesh.call("peers") if mesh != null and mesh.has_method("peers") else null)
+	var why: String = ""
+	if to == "":
+		why = "no linked peer"
+	else:
+		var made: Dictionary = cmd.make(action, _my_name(mesh), Time.get_ticks_msec())
+		why = String(made.get("why", ""))
+		if why == "":
+			why = String(mesh.call("send_remote", to, made["msg"])) if mesh.has_method("send_remote") else "no remote door"
+	ProofScript.raw("remote_send action=%s to=%s ok=%s why=%s" % [action, to if to != "" else "-", str(why == "").to_lower(), why if why != "" else "-"])
+	return {"ok": why == "", "reason": why, "to": to}
+
+
+func _my_name(mesh: Object) -> String:
+	var n: Variant = mesh.get("joined_name") if mesh != null else null
+	if n is String and String(n) != "":
+		return String(n)
+	return String(mesh.call("my_id")).left(RemoteCmdScript.FROM_MAX) if mesh != null and mesh.has_method("my_id") else "a friend"
+
+
+## Connect Mesh.remote_heard once per mesh (always on, Live or not: the friend's phone may
+## sit on any face).
+func _listen_remote() -> void:
+	var mesh: Object = _mesh()
+	if mesh == _heard_on or mesh == null or not mesh.has_signal("remote_heard"):
+		return
+	_heard_on = mesh
+	mesh.connect("remote_heard", on_remote_heard)
+
+
+## A friend's command: checked (allow-list, linked, seq, rate), run, and said by Hexy.
+func on_remote_heard(id: String, msg: Dictionary) -> Dictionary:
+	var mesh: Object = _mesh()
+	var linked: bool = mesh != null and mesh.has_method("is_linked") and bool(mesh.call("is_linked", id))
+	var action: String = String(msg.get("action", "-"))
+	var why: String = cmd.accept(id, msg, linked, Time.get_ticks_msec())
+	var r: Dictionary = {}
+	if why == "":
+		r = run_action(action)
+		var m: Object = model_of.call() if model_of.is_valid() else null
+		if m != null and m.has_method("say"):
+			m.call("say", "%s's gesture: %s" % [String(msg.get("from", "a friend")), action], Time.get_ticks_msec())
+	ProofScript.raw("remote_recv action=%s from=%s ok=%s why=%s" % [action, id, str(why == "" and bool(r.get("ok", false))).to_lower(),
+		why if why != "" else (String(r.get("reason", "")) if String(r.get("reason", "")) != "" else "-")])
+	return {"ok": why == "", "reason": why, "ran": r}
+
+
+## The "remote: me / friend" chip, on Live's disc while a peer is linked.
+func _chip(up: bool, r: Rect2) -> void:
+	var cube: Control = _cube()
+	var mesh: Object = _mesh()
+	var peer: bool = up and mesh != null and mesh.has_method("peers") and RemoteCmdScript.nearest_linked(mesh.call("peers")) != ""
+	if not peer:
+		if target != "me":
+			target = "me"
+		if chip != null:
+			chip.visible = false
+		return
+	if chip == null:
+		chip = Button.new()
+		chip.name = "RemoteTarget"
+		chip.focus_mode = Control.FOCUS_NONE
+		chip.pressed.connect(func() -> void: target = "friend" if target == "me" else "me")
+	if chip.get_parent() != cube:
+		if chip.get_parent() != null:
+			chip.get_parent().remove_child(chip)
+		cube.add_child(chip)
+	chip.text = "remote: " + target
+	chip.position = r.position + Vector2(r.size.x - chip.size.x, 0.0)
+	chip.visible = true
 
 
 # ── Hexy on the chest (gd6 live cleanup) ───────────────────────────────────────

@@ -51,7 +51,9 @@ func run() -> void:
 	check(b.face.get_blend_shape_value(int(b._keys["Blink"])) == 1.0, "the blink drives the face's Blink key")
 	b.queue_free()
 	# the stage shows the long
+	StageScript.lung_home = true
 	var st = StageScript.new()
+
 	root.add_child(st)
 	await process_frame
 	st.show_ball(Vector2(718, 718), Rect2(0, 0, 718, 718), true)

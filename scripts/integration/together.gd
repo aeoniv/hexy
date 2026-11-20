@@ -3114,6 +3114,25 @@ static func trim_plan(first_ms: int, duration_ms: int, at: int, booked: int, sto
 	return {"start_off_ms": a, "stop_off_ms": b, "start_ms": start, "covered": first_ms <= start}
 
 
+## (gd6, shot sync) THE ACHIEVED START of a cut clip: the plan (trim_plan) against the cut's
+## kept first frame (cut_start_ms into the source, from IxCap.trim_take, -1 when no cut).
+## start_err_ms is signed (+ = the clip starts after the shared start), on the room clock;
+## trim = "frame" when within one frame period (the frame-accurate cut), "keyframe" when
+## further (the remux fallback), "none" when uncut; ok = |err| <= SHOT_SYNC_TOL_MS.
+static func sync_report(plan: Dictionary, cut_start_ms: int, fps: int) -> Dictionary:
+	var want: int = int(plan.get("start_off_ms", 0))
+	if cut_start_ms < 0:
+		return {"start_err_ms": -want, "trim": "none", "ok": false}
+	var err: int = cut_start_ms - want
+	var frame_ms: int = int(ceilf(1000.0 / float(maxi(1, fps))))
+	var mode: String = "frame" if err >= 0 and err <= frame_ms else "keyframe"
+	return {"start_err_ms": err, "trim": mode, "ok": bool(plan.get("covered", false)) and absi(err) <= SHOT_SYNC_TOL_MS}
+
+
+## (gd6) The two clips of one shot must start within this of the shared instant.
+const SHOT_SYNC_TOL_MS: int = 100
+
+
 ## THE PHOTO: of the frames a take recorded (the first at `first_ms` on the room's
 ## clock, `fps` a second, for `duration_ms`), the one nearest the instant `at`.
 ## -> {into_ms (ms into the take, the frame's own), frame_ms (its room instant),
@@ -3460,6 +3479,9 @@ func _write_own_sidecar(me: String, at: int, first_ms: int, duration_ms: int, by
 		side["trim_start_ms"] = int(trim["start_off_ms"])
 		side["trim_stop_ms"] = int(trim["stop_off_ms"])
 		side["shared_start_ms"] = int(trim["start_ms"])
+	if _take.has("sync"):
+		side["start_err_ms"] = int((_take["sync"] as Dictionary)["start_err_ms"])
+		side["trim_mode"] = String((_take["sync"] as Dictionary)["trim"])
 	SafeWriteScript.write_json(_moment_dir(at).path_join(me + ".json"), side)
 
 
@@ -3477,6 +3499,9 @@ func _on_trimmed(sid: String, out: String, cut_start_ms: int, cut_stop_ms: int, 
 	if ok and cut_start_ms >= 0:
 		var err: int = absi(cut_start_ms - int(plan["start_off_ms"]))
 		Proof.raw("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=%d cut_start_ms=%d cut_stop_ms=%d" % [int(plan["start_off_ms"]), int(plan["stop_off_ms"]), err, cut_start_ms, cut_stop_ms])
+		var rep: Dictionary = sync_report(plan, cut_start_ms, CAP_FPS)
+		Proof.raw("shot_sync take=take_%d start_err_ms=%d trim=%s ok=%s" % [at, int(rep["start_err_ms"]), String(rep["trim"]), str(bool(rep["ok"])).to_lower()])
+		_take["sync"] = rep
 		var dur: int = maxi(0, cut_stop_ms - cut_start_ms)
 		# the cut copy's own first frame; its residual to the shared start stays in the sidecar
 		var rest: Dictionary = {"start_off_ms": maxi(0, int(plan["start_off_ms"]) - cut_start_ms),
@@ -3484,6 +3509,8 @@ func _on_trimmed(sid: String, out: String, cut_start_ms: int, cut_stop_ms: int, 
 		_write_own_sidecar(me, at, first + cut_start_ms, dur, FileAccess.get_size(out) if FileAccess.file_exists(out) else 0, rest)
 		return
 	Proof.raw("shot_trim start_off_ms=%d stop_off_ms=%d err_ms=unknown why=the cut failed, the whole clip kept" % [int(plan["start_off_ms"]), int(plan["stop_off_ms"])])
+	_take["sync"] = sync_report(plan, -1, CAP_FPS)
+	Proof.raw("shot_sync take=take_%d start_err_ms=%d trim=none ok=false" % [at, -int(plan["start_off_ms"])])
 	var local_path: String = _moment_dir(at).path_join(me + "." + String(_take["path"]).get_extension().to_lower())
 	if FileAccess.file_exists(String(_take["path"])) and not FileAccess.file_exists(local_path):
 		DirAccess.copy_absolute(String(_take["path"]), local_path)

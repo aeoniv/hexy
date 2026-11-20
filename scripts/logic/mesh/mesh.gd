@@ -153,6 +153,11 @@ signal wallet_heard(id: String, msg: Dictionary)
 ## or that comes less than CHAT_GAP_MS after the last one on that link, is
 ## dropped: one log line, nothing heard, nothing sent.
 signal chat_heard(id: String, msg: Dictionary)
+## (gd6) A body-remote command from a Hexy linked directly (scripts/logic/body/remote_cmd.gd):
+## shape-checked here, peer/seq/rate-checked by the listener. Never reaches chat_heard.
+signal remote_heard(id: String, msg: Dictionary)
+## (gd6) The name this phone joined as (the body remote's "from").
+var joined_name: String = ""
 const CHAT_GAP_MS: int = 1000
 var _chat_sent_ms: Dictionary = {}   # peer -> the ring's ms of the last line sent
 var _chat_heard_ms: Dictionary = {}  # peer -> the ring's ms of the last line heard
@@ -239,6 +244,7 @@ var _social: Array = []
 ## id the mesh speaks under is the key's (Ledger.hexy_id), which every message
 ## proves. {ok, reason}.
 func start(display_name: String, _fabric_id: String = "") -> Dictionary:
+	joined_name = display_name
 	if started:
 		return {"ok": true, "reason": "already started"}
 	_tried = true
@@ -407,8 +413,24 @@ func send_chat(to: String, msg: Dictionary) -> String:
 	return ""
 
 
+## (gd6) One body-remote command to one Hexy linked directly: "" when sent, else why not.
+## Rate and seq live in RemoteCmd; this only checks the shape and the link.
+func send_remote(to: String, msg: Dictionary) -> String:
+	if wmn == null or not started:
+		return "the mesh is not running"
+	if not is_linked(to):
+		return "not linked"
+	var why: String = CleanScript.refusal(msg, to, CleanScript.allowance(CleanScript.KIND_CHAT, [to]))
+	if why != "":
+		return why
+	return "" if bool(wmn.send_chat(to, msg)) else "not linked"
+
+
 func _chat_take(id: String, msg: Dictionary) -> void:
 	var why: String = CleanScript.refusal(msg, my_id(), CleanScript.allowance(CleanScript.KIND_CHAT, [my_id()]))
+	if why == "" and String(msg.get("op", "")) == CleanScript.RemoteCmdScript.OP:
+		remote_heard.emit(id, msg)
+		return
 	if why == "" and msg.has("text") and _chat_heard_ms.has(id) and _now_ms - int(_chat_heard_ms[id]) < CHAT_GAP_MS:
 		why = "more than one line a second"
 	if why != "":

@@ -39,7 +39,7 @@ import kotlin.math.max
  * `./gradlew exportAllAars` copies this string into addons/ixbody/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixbody/6"
+const val PLUGIN_VERSION = "ixbody/7"
 
 /**
  * BODY SENSE, first slice — the front camera, seen as four words and four
@@ -391,6 +391,19 @@ class IxBody(godot: Godot) : GodotPlugin(godot) {
 
 	@UsedByGodot
 	fun available(): Boolean = activity != null
+
+	// (ixbody/7) THE TORCH, see [IxTorch]: "" when set, else the reason.
+	private var torch: IxTorch? = null
+
+	@UsedByGodot
+	fun torch_set(on: Boolean): String {
+		val act = activity ?: return "no activity"
+		val t = torch ?: IxTorch(act.applicationContext).also { torch = it }
+		return t.set(on)
+	}
+
+	@UsedByGodot
+	fun torch_on(): Boolean = torch?.isOn() ?: false
 
 	@UsedByGodot
 	fun has_camera_permission(): Boolean {

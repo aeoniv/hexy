@@ -49,8 +49,8 @@ var rd: Node3D = RdBody.new()
 ## (scripts/creature/mascot.gd), laid on this node and on two eyes on the head cell.
 const MascotScript = preload("res://scripts/creature/mascot.gd")
 ## (owner-approved rig) Hexy the lóng (assets/creature/hexy_lung.glb) stands where the RD
-## dragon stood; the RD dragon stays built, hidden and still (LUNG_HOME false brings it back).
-const LUNG_HOME: bool = true
+## dragon stood; the RD dragon stays built, hidden and still (lung_home false brings it back).
+static var lung_home: bool = true
 const LungBodyScript = preload("res://scripts/creature/lung_body.gd")
 ## The rig faces +z; turned so its head looks toward the camera, 30 degrees beside it.
 const LUNG_FACE: float = 0.45 + deg_to_rad(30.0)
@@ -202,7 +202,7 @@ func _init() -> void:
 	rd_mascot.name = "RdMascot"
 	rd_root.add_child(rd_mascot)
 	rd_mascot.add_child(rd_upright)
-	if DRAGON_HOME and LUNG_HOME:
+	if DRAGON_HOME and lung_home:
 		lung = LungBodyScript.new()
 		lung.rotation.y = LUNG_FACE
 		rd_mascot.add_child(lung)

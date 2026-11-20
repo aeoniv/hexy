@@ -690,12 +690,21 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 	}
 
 	/**
-	 * (gd6) CUT A TAKE to [startMs, stopMs] (ms into the source) without re-encoding:
-	 * MediaExtractor -> MediaMuxer from the sync sample nearest startMs (a cut can only
-	 * begin on a keyframe; CameraX does not expose the GOP) to the last sample before
-	 * stopMs. Written to `<out>.tmp` then renamed, so a reader never sees half a file.
-	 * Emits cap_trimmed(takeId, out, cutStartMs, cutStopMs, ok); cutStartMs is the kept
-	 * first sample's time in the source (the caller logs |cut - wanted|).
+	 * (gd6, shot sync) CUT A TAKE to [startMs, stopMs] (ms into the source), FRAME-ACCURATE.
+	 *
+	 * Why a re-encode and not a short GOP: CameraX's Recorder exposes no I-frame interval
+	 * (QualitySelector only), and splicing a re-encoded head GOP onto remuxed source
+	 * samples needs the new encoder's SPS/PPS to equal the camera encoder's, which no
+	 * device promises (MediaMuxer takes one csd per track). So the video of the cut window
+	 * is decoded from the keyframe before startMs straight onto the encoder's input Surface
+	 * (no YUV copies, no colour-format guessing) and every frame before startMs is dropped
+	 * undrawn: the cut begins on the first frame at or after startMs, within one frame
+	 * period (33 ms at 30 fps). Shot clips are seconds long, so the hardware codec does it
+	 * in about real time. Audio is remuxed (every AAC frame is a sync sample) from the same
+	 * instant. If the codec path fails the old keyframe remux runs instead, and the caller
+	 * still sees the true kept first sample, so its error log stays honest.
+	 * Written to `<out>.tmp` then renamed. Emits cap_trimmed(takeId, out, cutStartMs,
+	 * cutStopMs, ok); cutStartMs is the kept first frame's time in the source.
 	 */
 	@UsedByGodot
 	fun trim_take(takeId: String, src: String, startMs: Long, stopMs: Long, out: String): Boolean {
@@ -705,74 +714,236 @@ class IxCap(godot: Godot) : GodotPlugin(godot) {
 			return false
 		}
 		Thread({
-			var cutStart = -1L
-			var cutStop = -1L
-			var ok = false
 			val target = File(out)
 			val temp = File(target.parentFile, target.name + ".tmp")
-			var muxer: android.media.MediaMuxer? = null
-			val extractor = MediaExtractor()
+			var cut = longArrayOf(-1L, -1L)
+			var ok = false
 			try {
 				target.parentFile?.mkdirs()
-				extractor.setDataSource(source.absolutePath)
-				var video = -1
-				for (i in 0 until extractor.trackCount) {
-					if (extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith("video/") == true) { video = i; break }
+				cut = try {
+					transcodeCut(source, temp, startMs * 1000L, stopMs * 1000L)
+				} catch (e: Exception) {
+					Log.w(TAG, "frame cut of $takeId failed (${e.message}); keyframe cut instead")
+					if (temp.exists()) temp.delete()
+					remuxCut(source, temp, startMs * 1000L, stopMs * 1000L)
 				}
-				if (video < 0) throw IllegalStateException("no video track")
-				val format = extractor.getTrackFormat(video)
-				extractor.selectTrack(video)
-				// the sync samples: the one nearest the wanted start
-				val wantUs = startMs * 1000L
-				val syncs = ArrayList<Long>()
-				while (extractor.sampleTime >= 0L) {
-					if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) syncs.add(extractor.sampleTime)
-					if (!extractor.advance()) break
-				}
-				if (syncs.isEmpty()) throw IllegalStateException("no keyframe")
-				val fromUs = syncs.minByOrNull { kotlin.math.abs(it - wantUs) }!!
-				val stopUs = stopMs * 1000L
-				extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
-				muxer = android.media.MediaMuxer(temp.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
-				if (format.containsKey(MediaFormat.KEY_ROTATION)) muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
-				val track = muxer.addTrack(format)
-				muxer.start()
-				val cap = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 4 * 1024 * 1024
-				val buf = java.nio.ByteBuffer.allocate(maxOf(cap, 1024 * 1024))
-				val info = android.media.MediaCodec.BufferInfo()
-				var firstUs = -1L
-				var lastUs = -1L
-				while (true) {
-					val t = extractor.sampleTime
-					if (t < 0L || (t >= stopUs && firstUs >= 0L)) break
-					val n = extractor.readSampleData(buf, 0)
-					if (n < 0) break
-					if (firstUs < 0L) firstUs = t
-					info.offset = 0
-					info.size = n
-					info.presentationTimeUs = t - firstUs
-					info.flags = if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0
-					muxer.writeSampleData(track, buf, info)
-					lastUs = t
-					if (!extractor.advance()) break
-				}
-				muxer.stop()
-				if (firstUs >= 0L && temp.length() > 0L) {
+				if (cut[0] >= 0L && temp.length() > 0L) {
 					if (target.exists()) target.delete()
 					ok = temp.renameTo(target)
-					cutStart = firstUs / 1000L
-					cutStop = lastUs / 1000L
 				}
 			} catch (e: Exception) {
 				Log.w(TAG, "could not trim $takeId: ${e.message}")
 			} finally {
-				try { muxer?.release() } catch (_: Exception) {}
-				extractor.release()
 				if (temp.exists()) temp.delete()
-				runOnGodot { safeEmit("cap_trimmed", takeId, out, cutStart, cutStop, ok) }
+				val a = if (ok) cut[0] / 1000L else -1L
+				val b = if (ok) cut[1] / 1000L else -1L
+				runOnGodot { safeEmit("cap_trimmed", takeId, out, a, b, ok) }
 			}
 		}, "IxCap-trim").start()
 		return true
+	}
+
+	private fun findTrack(ex: MediaExtractor, prefix: String): Int {
+		for (i in 0 until ex.trackCount) {
+			if (ex.getTrackFormat(i).getString(MediaFormat.KEY_MIME)?.startsWith(prefix) == true) return i
+		}
+		return -1
+	}
+
+	/** Audio of [fromUs, stopUs) remuxed into `track`, stamped against `zeroUs`. */
+	private fun copyAudio(src: File, muxer: android.media.MediaMuxer, track: Int, fromUs: Long, stopUs: Long, zeroUs: Long) {
+		val ex = MediaExtractor()
+		try {
+			ex.setDataSource(src.absolutePath)
+			val a = findTrack(ex, "audio/")
+			if (a < 0) return
+			ex.selectTrack(a)
+			ex.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+			val buf = java.nio.ByteBuffer.allocate(256 * 1024)
+			val info = android.media.MediaCodec.BufferInfo()
+			while (true) {
+				val t = ex.sampleTime
+				if (t < 0L || t >= stopUs) break
+				val n = ex.readSampleData(buf, 0)
+				if (n < 0) break
+				if (t >= fromUs) {
+					info.set(0, n, t - zeroUs, android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME)
+					muxer.writeSampleData(track, buf, info)
+				}
+				if (!ex.advance()) break
+			}
+		} finally {
+			ex.release()
+		}
+	}
+
+	/**
+	 * The frame-accurate cut: decode from the sync sample at/before fromUs onto the
+	 * encoder's Surface, render only frames in [fromUs, stopUs). -> [firstUs, lastUs] of
+	 * the kept frames in the source's time.
+	 */
+	private fun transcodeCut(src: File, dst: File, fromUs: Long, stopUs: Long): LongArray {
+		val ex = MediaExtractor()
+		var decoder: android.media.MediaCodec? = null
+		var encoder: android.media.MediaCodec? = null
+		var surface: android.view.Surface? = null
+		var muxer: android.media.MediaMuxer? = null
+		var firstUs = -1L
+		var lastUs = -1L
+		try {
+			ex.setDataSource(src.absolutePath)
+			val v = findTrack(ex, "video/")
+			if (v < 0) throw IllegalStateException("no video track")
+			val inFmt = ex.getTrackFormat(v)
+			val mime = inFmt.getString(MediaFormat.KEY_MIME)!!
+			val w = inFmt.getInteger(MediaFormat.KEY_WIDTH)
+			val h = inFmt.getInteger(MediaFormat.KEY_HEIGHT)
+			val fps = if (inFmt.containsKey(MediaFormat.KEY_FRAME_RATE)) inFmt.getInteger(MediaFormat.KEY_FRAME_RATE) else 30
+			val bitrate = if (inFmt.containsKey(MediaFormat.KEY_BIT_RATE)) inFmt.getInteger(MediaFormat.KEY_BIT_RATE) else 16_000_000
+			val outFmt = MediaFormat.createVideoFormat(mime, w, h)
+			outFmt.setInteger(MediaFormat.KEY_COLOR_FORMAT, android.media.MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
+			outFmt.setInteger(MediaFormat.KEY_BIT_RATE, bitrate)
+			outFmt.setInteger(MediaFormat.KEY_FRAME_RATE, fps)
+			outFmt.setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+			encoder = android.media.MediaCodec.createEncoderByType(mime)
+			encoder.configure(outFmt, null, null, android.media.MediaCodec.CONFIGURE_FLAG_ENCODE)
+			surface = encoder.createInputSurface()
+			encoder.start()
+			decoder = android.media.MediaCodec.createDecoderByType(mime)
+			decoder.configure(inFmt, surface, null, 0)
+			decoder.start()
+			ex.selectTrack(v)
+			ex.seekTo(fromUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+
+			muxer = android.media.MediaMuxer(dst.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+			if (inFmt.containsKey(MediaFormat.KEY_ROTATION)) muxer.setOrientationHint(inFmt.getInteger(MediaFormat.KEY_ROTATION))
+			// the audio track is added before start; the video's once the encoder says its format
+			var audioFmt: MediaFormat? = null
+			val audioEx = MediaExtractor()
+			try {
+				audioEx.setDataSource(src.absolutePath)
+				val a = findTrack(audioEx, "audio/")
+				if (a >= 0) audioFmt = audioEx.getTrackFormat(a)
+			} finally {
+				audioEx.release()
+			}
+			var audioTrack = -1
+			var videoTrack = -1
+			val info = android.media.MediaCodec.BufferInfo()
+			var inDone = false
+			var decDone = false
+			var encDone = false
+			val deadline = System.nanoTime() + 120_000_000_000L
+			while (!encDone) {
+				if (System.nanoTime() > deadline) throw IllegalStateException("cut took too long")
+				if (!inDone) {
+					val i = decoder.dequeueInputBuffer(10_000L)
+					if (i >= 0) {
+						val t = ex.sampleTime
+						if (t < 0L || t >= stopUs) {
+							decoder.queueInputBuffer(i, 0, 0, 0L, android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM)
+							inDone = true
+						} else {
+							val n = ex.readSampleData(decoder.getInputBuffer(i)!!, 0)
+							decoder.queueInputBuffer(i, 0, maxOf(0, n), t, 0)
+							ex.advance()
+						}
+					}
+				}
+				if (!decDone) {
+					val o = decoder.dequeueOutputBuffer(info, 10_000L)
+					if (o >= 0) {
+						val t = info.presentationTimeUs
+						val keep = info.size > 0 && t >= fromUs && t < stopUs
+						if (keep) {
+							if (firstUs < 0L) firstUs = t
+							lastUs = maxOf(lastUs, t)
+							// the frame's time travels through the Surface to the encoder
+							decoder.releaseOutputBuffer(o, (t - firstUs) * 1000L)
+						} else {
+							decoder.releaseOutputBuffer(o, false)
+						}
+						if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) {
+							decDone = true
+							encoder.signalEndOfInputStream()
+						}
+					}
+				}
+				val e = encoder.dequeueOutputBuffer(info, 10_000L)
+				if (e == android.media.MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+					videoTrack = muxer.addTrack(encoder.outputFormat)
+					audioFmt?.let { audioTrack = muxer.addTrack(it) }
+					muxer.start()
+				} else if (e >= 0) {
+					val data = encoder.getOutputBuffer(e)!!
+					val cfg = (info.flags and android.media.MediaCodec.BUFFER_FLAG_CODEC_CONFIG) != 0
+					if (!cfg && info.size > 0 && videoTrack >= 0) {
+						muxer.writeSampleData(videoTrack, data, info)
+					}
+					if ((info.flags and android.media.MediaCodec.BUFFER_FLAG_END_OF_STREAM) != 0) encDone = true
+					encoder.releaseOutputBuffer(e, false)
+				}
+			}
+			if (videoTrack < 0 || firstUs < 0L) throw IllegalStateException("no frame in the cut")
+			if (audioTrack >= 0) copyAudio(src, muxer, audioTrack, firstUs, lastUs + 1L, firstUs)
+			muxer.stop()
+			return longArrayOf(firstUs, lastUs)
+		} finally {
+			try { decoder?.stop() } catch (_: Exception) {}
+			try { decoder?.release() } catch (_: Exception) {}
+			try { encoder?.stop() } catch (_: Exception) {}
+			try { encoder?.release() } catch (_: Exception) {}
+			try { surface?.release() } catch (_: Exception) {}
+			try { muxer?.release() } catch (_: Exception) {}
+			ex.release()
+		}
+	}
+
+	/** The fallback: keyframe-only remux from the sync sample nearest wantUs. */
+	private fun remuxCut(src: File, dst: File, wantUs: Long, stopUs: Long): LongArray {
+		var muxer: android.media.MediaMuxer? = null
+		val extractor = MediaExtractor()
+		try {
+			extractor.setDataSource(src.absolutePath)
+			val video = findTrack(extractor, "video/")
+			if (video < 0) throw IllegalStateException("no video track")
+			val format = extractor.getTrackFormat(video)
+			extractor.selectTrack(video)
+			val syncs = ArrayList<Long>()
+			while (extractor.sampleTime >= 0L) {
+				if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) syncs.add(extractor.sampleTime)
+				if (!extractor.advance()) break
+			}
+			if (syncs.isEmpty()) throw IllegalStateException("no keyframe")
+			val fromUs = syncs.minByOrNull { kotlin.math.abs(it - wantUs) }!!
+			extractor.seekTo(fromUs, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+			muxer = android.media.MediaMuxer(dst.absolutePath, android.media.MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+			if (format.containsKey(MediaFormat.KEY_ROTATION)) muxer.setOrientationHint(format.getInteger(MediaFormat.KEY_ROTATION))
+			val track = muxer.addTrack(format)
+			muxer.start()
+			val cap = if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE) else 4 * 1024 * 1024
+			val buf = java.nio.ByteBuffer.allocate(maxOf(cap, 1024 * 1024))
+			val info = android.media.MediaCodec.BufferInfo()
+			var firstUs = -1L
+			var lastUs = -1L
+			while (true) {
+				val t = extractor.sampleTime
+				if (t < 0L || (t >= stopUs && firstUs >= 0L)) break
+				val n = extractor.readSampleData(buf, 0)
+				if (n < 0) break
+				if (firstUs < 0L) firstUs = t
+				info.set(0, n, t - firstUs,
+					if ((extractor.sampleFlags and MediaExtractor.SAMPLE_FLAG_SYNC) != 0) android.media.MediaCodec.BUFFER_FLAG_KEY_FRAME else 0)
+				muxer.writeSampleData(track, buf, info)
+				lastUs = t
+				if (!extractor.advance()) break
+			}
+			muxer.stop()
+			return longArrayOf(firstUs, lastUs)
+		} finally {
+			try { muxer?.release() } catch (_: Exception) {}
+			extractor.release()
+		}
 	}
 
 	/** Back to the thread Godot's signals must be emitted on. */
