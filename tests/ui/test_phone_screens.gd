@@ -122,7 +122,8 @@ func _creature(name: String, sz: Vector2) -> void:
 		model.go(5, 0)
 		screen.refresh(2000)
 		await process_frame
-		check(is_equal_approx(float(cube.creature_radius(5)), 0.35 * R), "%s: on Connect it is 0.35 of the disc" % name)
+		var hx: Rect2 = cube.hexy_rect()
+		check(hx.has_area() and hx.end.y <= cube.centre.y - R + 0.5, "%s: (gd7) on Connect Hexy sits above the cube's disc" % name)
 		screen.queue_free()
 		stage.queue_free()
 		await process_frame

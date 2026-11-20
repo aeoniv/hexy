@@ -213,6 +213,28 @@ func layout() -> void:
 	chat.call("layout", u)
 	_press.position = Vector2.ZERO
 	_press.size = size
+	cube.call("layout_scene")
+	var pr: Dictionary = layout_proof()
+	var said: String = "cube=%s hexy=%s chat=%s" % [_rs(pr.cube), _rs(pr.hexy), _rs(pr.chat)]
+	if said != _layout_said:
+		_layout_said = said
+		print("hexy drawn: layout " + said)
+
+
+## (gd7, owner go 2026-11-19) The screen's three rects in its own px: the cube's disc (bottom),
+## Hexy's drawn disc (top; on Live it rides the skeleton's chest), the chat's resting zone.
+var _layout_said: String = ""
+func layout_proof() -> Dictionary:
+	var c: Vector2 = cube.position + Vector2(cube.get("centre"))
+	var r: float = float(cube.get("inner"))
+	var hr: Rect2 = cube.call("hexy_rect")
+	return {"cube": Rect2(c - Vector2(r, r), Vector2(r, r) * 2.0),
+		"hexy": Rect2(hr.position + cube.position, hr.size) if hr.has_area() else Rect2(),
+		"chat": Rect2(chat.position, chat.size)}
+
+
+static func _rs(r: Rect2) -> String:
+	return "%d,%d,%dx%d" % [int(r.position.x), int(r.position.y), int(r.size.x), int(r.size.y)]
 
 
 ## (ly1) THE ONE LAYOUT: every rect of the screen from its size `sz`, the safe

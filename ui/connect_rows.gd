@@ -42,10 +42,12 @@ func _r() -> float:
 
 
 ## The top the Moons clock may reach: under the screen's top bar.
+## (gd7) Hexy's band on top (this control's px): the Moons clock stays under it.
+var hexy_bottom: float = 0.0
 func ceil_y() -> float:
 	if is_inside_tree():
-		return (get_global_transform().affine_inverse() * Vector2(0.0, px(64.0))).y
-	return 0.0
+		return maxf(hexy_bottom, (get_global_transform().affine_inverse() * Vector2(0.0, px(64.0))).y)
+	return hexy_bottom
 
 
 ## The Moons clock: radius and centre, filling the room above the disc.

@@ -222,12 +222,28 @@ static func masked(st: int) -> bool:
 	return st >= 1 and st <= 7
 
 
+## (gd7, owner go 2026-11-19) HEXY ON TOP, THE CUBE BELOW: the scene splits into Hexy's band
+## (the top, never under the disc) and the cube's field (the rest, the disc centred in it).
+## The band is what the field leaves over a square (h - w), held between HEXY_MIN and
+## HEXY_MAX of the scene's height.
+const HEXY_MIN: float = 0.20
+const HEXY_MAX: float = 0.34
+var hexy_band: Rect2 = Rect2()
+
+
+static func hexy_band_h(sz: Vector2) -> float:
+	return clampf(sz.y - sz.x, HEXY_MIN * sz.y, HEXY_MAX * sz.y)
+
+
 func layout_scene() -> void:
 	for l: Control in [rings_layer, content_layer, creature_layer, face_ring_layer]:
 		l.position = Vector2.ZERO
 		l.size = size
-	centre = size / 2.0
-	inner = Style.disc_radius(size, u)
+	var hb: float = hexy_band_h(size)
+	hexy_band = Rect2(0.0, 0.0, size.x, hb)
+	var field: Vector2 = Vector2(size.x, maxf(0.0, size.y - hb))
+	centre = Vector2(size.x / 2.0, hb + field.y / 2.0)
+	inner = Style.disc_radius(field, u)
 	content = face_square(int(model.get("state")) if model != null else 1)
 
 
@@ -310,6 +326,7 @@ func _show_rows() -> void:
 	connect_rows.position = Vector2.ZERO
 	connect_rows.size = size
 	connect_rows.set("band_top", centre.y + inner)
+	connect_rows.set("hexy_bottom", hexy_band.end.y)
 	connect_rows.set("disc_c", centre)
 	connect_rows.set("disc_r", inner)
 	connect_rows.visible = not v.is_empty()
@@ -532,7 +549,7 @@ func face_action_at(p: Vector2) -> Dictionary:
 		return {}
 	# (cl1) on the creature: the original's push, and on Live its strut opens its line.
 	var off: Vector2 = creature_offset if face_of(st) == 2 else Vector2.ZERO
-	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(centre + off) <= creature_radius(st):
+	if creature_stage != null and creature_stage.has_method("ball_tap") and p.distance_to(creature_centre(st) + off) <= creature_radius(st):
 		var hit: Dictionary = creature_stage.call("ball_tap", p - off, size)
 		if face_of(st) == 2 and not hit.is_empty():
 			return hit
@@ -966,6 +983,11 @@ func tap(p: Vector2) -> void:
 	if not ra.is_empty():
 		_emit("face", ra)
 		return
+	# (gd7) Hexy in its band on top: the original's push.
+	if face_of(st) != 2 and hexy_rect().has_point(p) and p.distance_to(hexy_rect().get_center()) <= hexy_rect().size.x / 2.0:
+		if creature_stage != null and creature_stage.has_method("ball_tap"):
+			creature_stage.call("ball_tap", p, size)
+		return
 	if in_face(p):
 		var a: Dictionary = face_action_at(p)
 		if not a.is_empty():
@@ -1069,13 +1091,31 @@ static func _uvs(pts: PackedVector2Array, side: float) -> PackedVector2Array:
 
 ## (cl1) The creature's radius (px) on state `st` at rest: Connect (and 01) CREATURE_CONNECT
 ## of the disc at the radar's centre, (gd6) Live CREATURE_LIVE on the skeleton's chest, else 0.
+## (gd7) Every other face: Hexy in its band on top, above the cube.
 func creature_radius(st: int) -> float:
-	match face_of(st):
-		5:
-			return inner * CREATURE_CONNECT
-		2:
-			return inner * CREATURE_LIVE
-	return 0.0
+	if face_of(st) == 2:
+		return inner * CREATURE_LIVE
+	if st < 1 or st > 7:
+		return 0.0
+	return hexy_r()
+
+
+## (gd7) Hexy's radius in its band: the band less the screen's name under it, at most 0.3 of the width.
+func hexy_r() -> float:
+	var fs: float = float(Style.type_px(Style.SMALL, u))
+	return maxf(0.0, minf((hexy_band.size.y - fs * 1.8) / 2.0, size.x * 0.3))
+
+
+## (gd7) Where the stage renders Hexy on state `st`: Live the disc's centre (drawn at the chest
+## by creature_offset), every other face the middle of the band on top.
+func creature_centre(st: int) -> Vector2:
+	if face_of(st) == 2:
+		return centre
+	return Vector2(size.x / 2.0, hexy_r() + (hexy_band.size.y - fs_room() - 2.0 * hexy_r()) / 2.0)
+
+
+func fs_room() -> float:
+	return float(Style.type_px(Style.SMALL, u)) * 1.8
 
 
 ## (cl1) The creature now: its radius and opacity, faded with the turn (out: 1 - frac,
@@ -1089,10 +1129,13 @@ func creature_now() -> Dictionary:
 		var ro: float = creature_radius(int(tv.get("out", 0)))
 		var ri: float = creature_radius(int(tv.get("inc", 0)))
 		var f: float = float(tv["frac"])
+		# (gd7) between two faces with Hexy on top it stays put, fully drawn
+		if face_of(int(tv.get("out", 0))) != 2 and face_of(int(tv.get("inc", 0))) != 2 and ro > 0.0 and ri > 0.0:
+			return {"r": creature_radius(st), "a": 1.0}
 		return {"r": ri if f >= 0.5 else ro, "a": absf(1.0 - 2.0 * f) if (f >= 0.5 and ri > 0.0) or (f < 0.5 and ro > 0.0) else 0.0}
 	var r: float = creature_radius(st)
 	var a: float = 1.0 if r > 0.0 else 0.0
-	if cube_moving():
+	if cube_moving() and face_of(st) == 2:
 		a *= clampf(1.0 - absf(float(cube3d.get("turn_angle"))) / (PI / 4.0), 0.0, 1.0)
 	return {"r": r, "a": a}
 
@@ -1107,9 +1150,11 @@ func _draw_creature() -> void:
 	var pts: PackedVector2Array = PackedVector2Array()
 	var uvs: PackedVector2Array = PackedVector2Array()
 	# (gd6) the stage renders the ball at the centre; on Live it is drawn at the chest
-	var off: Vector2 = creature_offset if face_of(int(model.get("state"))) == 2 else Vector2.ZERO
+	var st: int = int(model.get("state"))
+	var off: Vector2 = creature_offset if face_of(st) == 2 else Vector2.ZERO
+	var cc: Vector2 = creature_centre(st)
 	for i in range(DISC_ANGLES):
-		var p: Vector2 = centre + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
+		var p: Vector2 = cc + Vector2.from_angle(TAU * float(i) / DISC_ANGLES) * float(cn["r"])
 		pts.append(p + off)
 		uvs.append(p / size)
 	creature_layer.draw_polygon(pts, PackedColorArray([Color(Style.TINT, float(cn["a"]))]), uvs, tex)
@@ -1310,8 +1355,19 @@ func set_creature_stage(stage: SubViewport) -> void:
 
 ## The creature's square: the one inscribed in the circle of radius `creature`.
 func creature_square() -> Rect2:
-	var side: float = sqrt(2.0) * px("creature")
-	return Rect2(centre - Vector2(side, side) / 2.0, Vector2(side, side))
+	var st: int = int(model.get("state")) if model != null else 1
+	var side: float = sqrt(2.0) * creature_radius(st)
+	return Rect2(creature_centre(st) - Vector2(side, side) / 2.0, Vector2(side, side))
+
+
+## (gd7) Hexy's drawn disc now (this control's px): {} when not drawn.
+func hexy_rect() -> Rect2:
+	var st: int = int(model.get("state")) if model != null else 1
+	var r: float = creature_radius(st)
+	if r <= 0.0:
+		return Rect2()
+	var off: Vector2 = creature_offset if face_of(st) == 2 else Vector2.ZERO
+	return Rect2(creature_centre(st) + off - Vector2(r, r), Vector2(r, r) * 2.0)
 
 
 func _sync_creature() -> void:
@@ -1324,4 +1380,4 @@ func _sync_creature() -> void:
 		creature_stage.call("show_in", size, creature_square(), false, canvas_scale())
 		return
 	var rr: float = maxf(r, 1.0)
-	creature_stage.call("show_ball", size, Rect2(centre - Vector2(rr, rr), Vector2(rr, rr) * 2.0), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
+	creature_stage.call("show_ball", size, Rect2(creature_centre(st) - Vector2(rr, rr), Vector2(rr, rr) * 2.0), r > 0.0 and not bool(model.get("config_mode")), canvas_scale())
