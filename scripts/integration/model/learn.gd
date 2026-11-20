@@ -21,7 +21,7 @@ const TAPS: PackedStringArray = ["need", "rec", Spine.ACT_LEARN_RECORD_PAUSE, Sp
 	# (gd6, build 736: the WHO chips logged "guide learn social" and did nothing: not routed) the social card
 	"social_who", "social_hand", "social_where", "social_when", "social_save",
 	# (gd6, owner-approved redesign) the six skill slots (learn_slots.gd)
-	"learn_slot", "learn_run", "learn_stop", "learn_card", "learn_page"]
+	"learn_slot", "learn_run", "learn_stop", "learn_card", "learn_page", "learn_remote"]
 ## The card kinds whose accept / dismiss this face answers (none: Save and Discard
 ## run the model's Save worker).
 const CARDS: PackedStringArray = []
@@ -90,7 +90,7 @@ static func view(m: Object) -> Dictionary:
 		"allow": m._dict("grants").get("sound") != true,
 		"pulse": int(m._now_ms / 1000) % 6, "auto": bool(t.get("auto", false)),
 		"card_input": String(m.get_meta("sense_last", "motion")),
-		"slots": LearnSlots.slots(m), "active": LearnSlots.active(m), "focus": LearnSlots.focus(m),
+		"slots": LearnSlots.slots(m), "active": LearnSlots.active(m), "focus": LearnSlots.focus(m), "remote": LearnSlots.remote_view(m),
 		"page": LearnSlots.page(m), "centre": _centre_action(st, phase, bool(t.get("auto", false)))}
 
 
@@ -297,6 +297,8 @@ static func tap(m: Object, a: Dictionary, v: Dictionary, now_ms: int) -> Diction
 			LearnSlots.fold(m, false)
 		"learn_page":
 			LearnSlots.turn_page(m)
+		"learn_remote":
+			LearnSlots.remote_tap(m, a, now_ms)
 		"learn_run":
 			var r: Dictionary = LearnSlots.run(m, String(a.get("id", "")), String(a.get("how", "")), now_ms)
 			if r.has("practise"):

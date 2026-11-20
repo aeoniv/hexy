@@ -89,6 +89,9 @@ static func hand(ext: Array, thumb: String) -> PackedFloat32Array:
 
 
 func _initialize() -> void:
+	# the default map only (never the user's saved one)
+	Remote.RemoteMap.path = "user://test_body_remote_none.json"
+	Remote.RemoteMap.reset_cache()
 	# the classifiers
 	check(Remote.classify_pose(neutral()).is_empty(), "neutral pose: no shape")
 	check(String(Remote.classify_pose(both_up()).get("name", "")) == "both_up", "both arms up")
