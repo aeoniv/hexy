@@ -25,7 +25,7 @@ func run() -> void:
 	await process_frame
 	stage.show_ball(Vector2(BOX, BOX), Rect2(0, 0, BOX, BOX), true)
 	for p in range(6):
-		stage.rd.set_phase_override(p)
+		stage.set_phase_override(p)
 		for i in range(150):
 			await process_frame
 		var img: Image = stage.get_texture().get_image()
@@ -34,5 +34,5 @@ func run() -> void:
 		bg.fill(GROUND)
 		bg.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i.ZERO)
 		var path: String = "%s/phase_%d_%s.png" % [out_dir, p, WORDS[p]]
-		print("dragon_phase_shots: ", path, " cells=", stage.rd.cells_drawn(), " ok=", bg.save_png(path) == OK)
+		print("dragon_phase_shots: ", path, " lit=", stage.rd.cells_lit(), " ok=", bg.save_png(path) == OK)
 	quit(0)

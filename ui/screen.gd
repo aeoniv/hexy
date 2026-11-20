@@ -126,9 +126,8 @@ var phase_debug: Control = null
 
 func _phase_debug_picked(p: int) -> void:
 	var st: Variant = cube.get("creature_stage")
-	var rd: Variant = st.get("rd") if st is Object and is_instance_valid(st) else null
-	if rd is RdBuildCharacter3D:
-		(rd as RdBuildCharacter3D).set_phase_override(p)
+	if st is Object and is_instance_valid(st):
+		(st as Object).call("set_phase_override", p)
 
 
 func _init() -> void:
