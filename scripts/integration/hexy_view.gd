@@ -823,9 +823,6 @@ func step() -> void:
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
-		# (rhythm) the dragon's slow mood and its moments, from this tick
-		if creature_stage.rd is RdBuildCharacter3D:
-			(creature_stage.rd as RdBuildCharacter3D).rhythm_tick(last)
 		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
 		creature_stage.drive(CreatureDrive.of(last, now))
 	if screen != null and screen.get("model") != null:
