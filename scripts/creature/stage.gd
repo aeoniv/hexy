@@ -46,6 +46,11 @@ const ORBIT_PER_PX: float = 0.006
 const PITCH_MAX: float = PI * 0.35
 ## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
 var rd_root := Node3D.new()
+## (owner on 367e2f7) Holds the dragon on its legs (see _init); the orbit turns rd_root.
+var rd_upright := Node3D.new()
+const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, PI * 0.5, 0.0)
+## The contact shadow in the model's frame: under the feet (model -z), not under its -y (the tail).
+const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var rd: Node3D = RdBody.new()
 var _rd_gravity: Vector3 = Vector3.ZERO
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
@@ -159,7 +164,16 @@ func _init() -> void:
 	rd.set("light_gate", true)
 	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.
 	rd.set("breathing_amplitude", 0.044)
-	rd_root.add_child(rd)
+	# (owner on 367e2f7) THE DRAGON'S OWN REFERENCE, read from dragon_data's tree: the
+	# spine runs along the model's y (head +y, tail -y) and both leg chains leave the
+	# pelvis toward -z (leg_*_2 at z -0.0825, the feet). So the model's +z is UP
+	# (away from the feet) and its +y is FORWARD: a quarter turn about x stands it on
+	# its legs, the tail behind, level; a quarter turn about y shows its side.
+	rd_upright.name = "RdUpright"
+	if DRAGON_HOME:
+		rd_upright.rotation = DRAGON_UPRIGHT
+	rd_root.add_child(rd_upright)
+	rd_upright.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
 	camera.fov = 44.0
@@ -347,6 +361,9 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 	if DRAGON_HOME:
 		# the framing is redone only when the disc or the box changes (or the first time)
 		var key: Array = [ball_disc, size]
+		var sh: Variant = rd.get("ground_shadow_mesh_inst")
+		if sh is Node3D and is_instance_valid(sh):
+			(sh as Node3D).position = DRAGON_SHADOW_AT
 		if key != _dragon_disc_key:
 			_frame_dragon(_dragon_framed_phase < 0)
 			_dragon_disc_key = key
