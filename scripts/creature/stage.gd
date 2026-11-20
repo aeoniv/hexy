@@ -45,6 +45,11 @@ const PITCH_MAX: float = PI * 0.35
 ## (hm1) The body home shows, its orbit pivot, and the gravity it leans by.
 var rd_root := Node3D.new()
 var rd: Node3D = RdBody.new()
+## (owner build 166) The pivot that stands the dragon on its legs (see _init).
+var rd_upright := Node3D.new()
+const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, PI * 0.5, 0.0)
+## The contact shadow in the model's frame: under the feet (model -z), not under its tail (-y).
+const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var _rd_gravity: Vector3 = Vector3.ZERO
 ## Tip0 through Tip11, in construction order, carry corners 1 through 12.
 const TIP_CORNER: Array[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
@@ -154,10 +159,20 @@ func _init() -> void:
 		return _rd_gravity)
 	rd.set("mag_provider", RdBody.global_mag_provider)
 	rd.set("crystal_shell_visible", true)
-	rd.set("light_gate", true)
+	# (owner build 166) the six growth groups are six whole bodies nested in one another:
+	# without the light gate the original draws only the phase's own group (one body).
+	rd.set("light_gate", not DRAGON_HOME)
 	# (hm1) the breath seen at rest on the A22 (bg1: >= 1 mm), twice the page's 0.022.
 	rd.set("breathing_amplitude", 0.044)
-	rd_root.add_child(rd)
+	# (owner build 166) the dragon's own reference from dragon_data's tree: the spine runs
+	# along the model's y (head +y, tail -y) and both leg chains leave the pelvis toward -z
+	# (the feet at z -0.0825). So model +z (away from the feet) is UP and +y is FORWARD:
+	# a pivot above the untouched dragon stands it on its legs, the tail behind, level.
+	rd_upright.name = "RdUpright"
+	if DRAGON_HOME:
+		rd_upright.rotation = DRAGON_UPRIGHT
+	rd_root.add_child(rd_upright)
+	rd_upright.add_child(rd)
 	# K3: camera is a sibling, never underneath the breathing creature.
 	camera.name = "Eye"
 	camera.fov = 44.0
@@ -372,26 +387,54 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 		_frame_ball()
 
 
-## (owner build 165) port/skeleton's own view of the dragon (ui/rd_build_sheet.gd,
-## 4587502): the body at rest in its authored pose, the camera straight on and
-## pitched ORIGINAL_PITCH down, at the distance stage.frame() gives for the disc.
-const ORIGINAL_PITCH: float = deg_to_rad(15.0)
+## (owner build 166) THE DRAGON'S VIEW: only the camera moves. An elevated 3/4
+## side view (DRAGON_YAW around, DRAGON_PITCH down) looking at the phase's drawn
+## body, its largest half-extent DRAGON_FILL of the disc. Framed once per phase
+## (and per disc size), never per frame.
+const DRAGON_FILL: float = 0.85
+const DRAGON_YAW: float = 0.45
+const DRAGON_PITCH: float = 0.22
 var _dragon_key: Array = []
 
 
 func _frame_original() -> void:
 	if not ball_disc.has_area():
 		return
-	field = ball_disc
-	camera.basis = Basis.IDENTITY
-	camera.h_offset = 0.0
-	camera.v_offset = 0.0
-	frame()
-	var mid: Vector3 = rd_bounds().get_center()
-	var off: Vector3 = camera.position - mid
-	var dist: float = off.z
-	camera.position = mid + Vector3(off.x, off.y + dist * sin(ORIGINAL_PITCH), dist * cos(ORIGINAL_PITCH))
-	camera.rotation = Vector3(-ORIGINAL_PITCH, 0.0, 0.0)
+	var sh: Variant = rd.get("ground_shadow_mesh_inst")
+	if sh is Node3D and is_instance_valid(sh):
+		(sh as Node3D).position = DRAGON_SHADOW_AT
+	var bounds: AABB = _drawn_bounds()
+	var c: Vector3 = bounds.get_center()
+	var radius: float = maxf(maxf(bounds.size.x, maxf(bounds.size.y, bounds.size.z)) * 0.5, 0.01)
+	var half: float = deg_to_rad(camera.fov) * 0.5
+	var want_px: float = DRAGON_FILL * minf(ball_disc.size.x, ball_disc.size.y) * 0.5
+	var dist: float = radius * size.y / (2.0 * tan(half) * want_px)
+	var dir := Vector3(sin(DRAGON_YAW) * cos(DRAGON_PITCH), sin(DRAGON_PITCH), cos(DRAGON_YAW) * cos(DRAGON_PITCH))
+	var eye: Vector3 = c + dir * dist
+	camera.transform = Transform3D(Basis.looking_at(c - eye, Vector3.UP), eye)
+	var wpp: float = 2.0 * tan(half) * dist / size.y
+	var mid: Vector2 = ball_disc.get_center()
+	camera.h_offset = (size.x * 0.5 - mid.x) * wpp
+	camera.v_offset = (mid.y - size.y * 0.5) * wpp
+
+
+## The drawn shells' box in the stage's space (the phase's own body).
+func _drawn_bounds() -> AABB:
+	var out: AABB = AABB()
+	var any: bool = false
+	for mi in (rd.get("shell_mesh_instances") as Dictionary).values():
+		if not (mi is MeshInstance3D) or (mi as MeshInstance3D).mesh == null or not (mi as MeshInstance3D).visible:
+			continue
+		var x: Transform3D = Transform3D.IDENTITY
+		var n: Node = mi
+		while n != null and n != self:
+			if n is Node3D:
+				x = (n as Node3D).transform * x
+			n = n.get_parent()
+		var box: AABB = x * (mi as MeshInstance3D).mesh.get_aabb()
+		out = box if not any else out.merge(box)
+		any = true
+	return out if any else rd_bounds()
 
 
 ## (cl1) The camera puts the ball's BALL_R at the disc's radius, centred on the disc.
@@ -467,6 +510,9 @@ func orbit(delta: Vector2) -> void:
 
 func frame() -> void:
 	camera.basis = Basis.IDENTITY
+	camera.h_offset = 0.0
+	camera.v_offset = 0.0
+	_dragon_key = []
 	var bounds: AABB = rd_bounds()
 	var mid: Vector3 = bounds.get_center()
 	var tangent: float = tan(deg_to_rad(camera.fov) * 0.5)

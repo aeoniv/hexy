@@ -27,17 +27,17 @@ func _initialize() -> void:
 	var c = stage.rd
 	check(c.character_model == Char.CharacterModel.DRAGON and stage.rd_root.visible and not stage.ball.visible, "home shows the dragon, not the ball")
 	stage.set_growth(1)
-	check(c.dragon_phase == 1 and c.cells_lit() == 4, "real phase 1 lights the hatchling, 4 cells (%d)" % c.cells_lit())
+	check(c.dragon_phase == 1 and c.cells_drawn() == 4, "real phase 1 lights the hatchling, 4 cells (%d)" % c.cells_drawn())
 	stage.set_phase_override(5)
-	check(c.dragon_phase == 5 and c.cells_lit() == 16, "override elder lights its 16 cells through the original set_growth (%d)" % c.cells_lit())
+	check(c.dragon_phase == 5 and c.cells_drawn() == 16, "override elder lights its 16 cells through the original set_growth (%d)" % c.cells_drawn())
 	stage.set_growth(2)
 	check(c.dragon_phase == 5, "override holds over the real phase")
 	var counts: Array = []
 	for p in range(6):
 		stage.set_phase_override(p)
-		counts.append(c.cells_lit())
+		counts.append(c.cells_drawn())
 	check(counts == [1, 4, 9, 10, 11, 16], "six stops light each phase body %s" % str(counts))
 	stage.set_phase_override(-1)
-	check(c.dragon_phase == 2 and c.cells_lit() == 9, "auto returns to the real rhythm phase")
+	check(c.dragon_phase == 2 and c.cells_drawn() == 9, "auto returns to the real rhythm phase")
 	stage.queue_free()
 	quit(1 if failures else 0)
