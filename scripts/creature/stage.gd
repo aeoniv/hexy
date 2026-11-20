@@ -50,7 +50,7 @@ var rd: Node3D = RdBody.new()
 const MascotScript = preload("res://scripts/creature/mascot.gd")
 ## (owner-approved rig) Hexy the lóng (assets/creature/hexy_lung.glb) stands where the RD
 ## dragon stood; the RD dragon stays built, hidden and still (lung_home false brings it back).
-static var lung_home: bool = false
+static var lung_home: bool = true
 const LungBodyScript = preload("res://scripts/creature/lung_body.gd")
 ## The rig faces +z; turned so its head looks toward the camera, 30 degrees beside it.
 const LUNG_FACE: float = 0.45 + deg_to_rad(30.0)
