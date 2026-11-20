@@ -415,10 +415,6 @@ func _rebuild_character() -> void:
 		_foot_left_rest = REST_OFFSETS["thigh_left"] + REST_OFFSETS["foot_left"]
 		_foot_right_rest = REST_OFFSETS["thigh_right"] + REST_OFFSETS["foot_right"]
 	else:
-		# (owner build 163) native cyan edges and a brighter core against the dark ground
-		wire_material.albedo_color = Color("#38bdf8")
-		crystal_material.set_shader_parameter("base_color", Color(0.80, 0.90, 1.0, 1.0))
-		crystal_material.set_shader_parameter("rim", 0.6)
 		_build_dragon_hierarchy()
 		_build_dragon_crystal_shells()
 		model_state = "present" if shell_mesh_instances.size() == 51 else "absent"
@@ -900,6 +896,8 @@ func _build_dragon_crystal_shells() -> void:
 			wire_inst.name = "WireEdges"
 			wire_inst.mesh = wire_mesh
 			wire_inst.material_override = wire_material
+			# (build 164 glitch) the edges sit just outside the faces: no z-fighting on mobile GPUs
+			wire_inst.scale = Vector3.ONE * 1.006
 			mi.add_child(wire_inst)
 
 		mi.position = Vector3.ZERO
@@ -1026,46 +1024,13 @@ func _build_dragon_intercell_ligaments() -> void:
 		add_child(ligament_mesh_inst)
 	ligament_mesh_inst.visible = intercell_ligaments_visible
 
-## (owner build 163) Two eyes on the head cell's snout end, bright Style.LINE
-## rings with dark pupils, so the head reads at a glance.
-const DRAGON_EYES: Array[Vector3] = [Vector3(-0.04, 0.06, -0.06), Vector3(0.04, 0.06, -0.06)]
-
 func _build_dragon_eye_aperture() -> void:
 	eye_anchor_node = Node3D.new()
 	eye_anchor_node.name = "EyeAnchor"
-	eye_anchor_node.position = Vector3.ZERO
-	eye_anchor_node.visible = true
+	eye_anchor_node.position = Vector3(0.0, 0.02, 0.055)
+	eye_anchor_node.visible = false
 	if node_head:
 		node_head.add_child(eye_anchor_node)
-	var eye_mat := StandardMaterial3D.new()
-	eye_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	eye_mat.albedo_color = Color(0.02, 0.05, 0.10)
-	var pupil_mat := StandardMaterial3D.new()
-	pupil_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	pupil_mat.albedo_color = Color("#d7f3ff")
-	for e: Vector3 in DRAGON_EYES:
-		var ball := SphereMesh.new()
-		ball.radius = 0.022
-		ball.height = 0.044
-		ball.radial_segments = 12
-		ball.rings = 6
-		var eye := MeshInstance3D.new()
-		eye.name = "DragonEye"
-		eye.mesh = ball
-		eye.material_override = eye_mat
-		eye.position = e
-		eye_anchor_node.add_child(eye)
-		var dot := SphereMesh.new()
-		dot.radius = 0.008
-		dot.height = 0.016
-		dot.radial_segments = 8
-		dot.rings = 4
-		var pupil := MeshInstance3D.new()
-		pupil.name = "DragonPupil"
-		pupil.mesh = dot
-		pupil.material_override = pupil_mat
-		pupil.position = e + Vector3(0.0, 0.016, -0.008)
-		eye_anchor_node.add_child(pupil)
 
 	var iris_mesh := TorusMesh.new()
 	iris_mesh.inner_radius = 0.012
