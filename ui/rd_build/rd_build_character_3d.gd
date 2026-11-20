@@ -451,6 +451,9 @@ uniform float roughness : hint_range(0.0, 1.0) = 0.28;
 uniform float metallic : hint_range(0.0, 1.0) = 0.10;
 uniform float clearcoat : hint_range(0.0, 1.0) = 0.5;
 uniform float rim : hint_range(0.0, 1.0) = 0.35;
+// (legible home) a per-cell inner glow, brightest where the cell faces the eye (its core)
+instance uniform float glow = 0.0;
+uniform vec4 glow_color : source_color = vec4(0.45, 0.80, 1.0, 1.0);
 
 varying vec3 local_pos;
 
@@ -469,6 +472,8 @@ void fragment() {
 	SPECULAR = 0.5;
 	RIM = rim;
 	CLEARCOAT = clearcoat;
+	float facing = clamp(dot(NORMAL, VIEW), 0.0, 1.0);
+	EMISSION = glow_color.rgb * glow * (0.25 + 0.75 * facing * facing * facing);
 }
 """
 	crystal_material = ShaderMaterial.new()
@@ -2765,6 +2770,31 @@ func _mood_apply(p: Dictionary) -> void:
 	if crystal_material != null and absf(glow - _mood_glow_set) > 0.01:
 		_mood_glow_set = glow
 		crystal_material.set_shader_parameter("rim", glow)
+
+
+# -- (owner, RD legibility) home's read of the dragon, RD geometry only ------------
+
+## Per role: the shell's scale (a uniform gap between neighbours, the head the
+## largest, the tail shrinking to its tip) and its inner glow (brightest at the
+## head, fading along the tail). Set once per shell: nothing per frame.
+const LEGIBLE: Dictionary = {
+	"head": [0.95, 1.0], "neck": [0.88, 0.8], "chest": [0.88, 0.65], "spine": [0.88, 0.55],
+	"pelvis": [0.88, 0.45], "leg_l_1": [0.84, 0.4], "leg_r_1": [0.84, 0.4], "leg_l_2": [0.78, 0.32],
+	"leg_r_2": [0.78, 0.32], "wing_l_1": [0.84, 0.4], "wing_r_1": [0.84, 0.4], "wing_l_2": [0.78, 0.3],
+	"wing_r_2": [0.78, 0.3], "tail_1": [0.80, 0.3], "tail_2": [0.70, 0.2], "tail_3": [0.60, 0.12],
+}
+const LEGIBLE_GLOW: float = 1.6
+
+func legible_home() -> void:
+	if character_model != CharacterModel.DRAGON:
+		return
+	for c_name: Variant in shell_mesh_instances:
+		var mi: Variant = shell_mesh_instances[c_name]
+		if not (mi is MeshInstance3D):
+			continue
+		var r: Array = LEGIBLE.get(String(_dragon_cell_roles.get(c_name, "")), [0.88, 0.4])
+		(mi as MeshInstance3D).scale = Vector3.ONE * float(r[0])
+		(mi as MeshInstance3D).set_instance_shader_parameter("glow", float(r[1]) * LEGIBLE_GLOW)
 
 
 ## A brief pause and lean-back. Re-triggering while already hesitating keeps

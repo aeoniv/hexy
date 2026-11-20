@@ -364,6 +364,9 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 		var sh: Variant = rd.get("ground_shadow_mesh_inst")
 		if sh is Node3D and is_instance_valid(sh):
 			(sh as Node3D).position = DRAGON_SHADOW_AT
+		if not _legible:
+			_legible = true
+			rd.call("legible_home")
 		if key != _dragon_disc_key:
 			_frame_dragon(_dragon_framed_phase < 0)
 			_dragon_disc_key = key
@@ -381,13 +384,14 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 ## there (DRAGON_ZOOM_RATE a second) and then it stands still.
 const DRAGON_FILL: float = 0.85
 const DRAGON_ZOOM_RATE: float = 3.0
-const DRAGON_YAW: float = 0.62
-const DRAGON_PITCH: float = 0.38
+const DRAGON_YAW: float = 0.45
+const DRAGON_PITCH: float = 0.22
 var _dragon_cam_to: Transform3D = Transform3D.IDENTITY
 var _dragon_h_to: Vector2 = Vector2.ZERO
 var _dragon_framed_phase: int = -1
 var _dragon_settled: bool = false
 var _dragon_disc_key: Array = []
+var _legible: bool = false
 
 
 func _frame_dragon(instant: bool) -> void:
