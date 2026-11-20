@@ -47,7 +47,10 @@ var rd_root := Node3D.new()
 var rd: Node3D = RdBody.new()
 ## (owner build 166) The pivot that stands the dragon on its legs (see _init).
 var rd_upright := Node3D.new()
-const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, PI * 0.5, 0.0)
+## (owner build 167) Facing the viewer: the head turned toward the camera (azimuth DRAGON_YAW),
+## DRAGON_FACE_OFF beside it so the body and tail still show behind.
+const DRAGON_FACE_OFF: float = deg_to_rad(30.0)
+const DRAGON_UPRIGHT: Vector3 = Vector3(-PI * 0.5, 0.45 + DRAGON_FACE_OFF + PI, 0.0)
 ## The contact shadow in the model's frame: under the feet (model -z), not under its tail (-y).
 const DRAGON_SHADOW_AT: Vector3 = Vector3(0.0, -0.08, -0.13)
 var _rd_gravity: Vector3 = Vector3.ZERO
