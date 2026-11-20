@@ -101,7 +101,7 @@ const BodyAdapterScript = preload("res://scripts/logic/senses/adapters/body_adap
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/2"
+const NEEDS := "ixbody/7"
 ## PHASE 12. The one door onto the hardware; see the broker section at the
 ## foot of this file.
 const BrokerScript = preload("res://scripts/logic/mesh/broker.gd")
@@ -466,7 +466,7 @@ func toggle_consent() -> void:
 # ── the clock ────────────────────────────────────────────────────────────────
 
 func _process(_delta: float) -> void:
-	tick(Time.get_ticks_msec())
+	tick(Clock.now_ms())
 
 
 ## Drives the duty cycle. Public and clock-injected so a test can run twenty
@@ -550,7 +550,7 @@ func _close_window() -> void:
 	if _state != STATE_AWAY:
 		_hits += 1
 	_last_event = make_event(_state, _expr, _conf,
-		Time.get_unix_time_from_system(), WINDOW_MS, backend_name())
+		float(Clock.wall_now_ms()) / 1000.0, WINDOW_MS, backend_name())
 	print("body: window %d -> %s %s conf=%.2f" % [_windows, _state, _expr, _conf])
 	window_changed.emit(false)
 
@@ -653,7 +653,7 @@ func hold_open(reason: String, now_ms: int = -1) -> bool:
 			broker_mode, BrokerScript.CLAIM_CONTINUOUS, reason)):
 		return false
 	if now_ms < 0:
-		now_ms = Time.get_ticks_msec()
+		now_ms = Clock.now_ms()
 	if not _window_open:
 		_open_window(now_ms)
 		if not _window_open:
@@ -681,7 +681,7 @@ func release_open(reason: String, now_ms: int = -1) -> void:
 	_tell_hold()
 	print("body: released - ", reason)
 	if now_ms < 0:
-		now_ms = Time.get_ticks_msec()
+		now_ms = Clock.now_ms()
 	if _window_open:
 		_close_window()
 		# The held window WAS a window; the next one is due a period after it

@@ -80,7 +80,7 @@ func remember(text: String, when: String = "", at: float = -1.0) -> Dictionary:
 	if t.is_empty():
 		return {}
 	var n := make_note(t, clean(when, MAX_WHEN),
-		at if at >= 0.0 else Time.get_unix_time_from_system())
+		at if at >= 0.0 else float(Clock.wall_now_ms()) / 1000.0)
 	_notes.append(n)
 	while _notes.size() > CAP:
 		_notes.pop_front()

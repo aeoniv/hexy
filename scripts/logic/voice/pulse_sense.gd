@@ -40,7 +40,7 @@ const VoiceAdapterScript = preload("res://scripts/logic/senses/adapters/voice_ad
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixvoice/2"
+const NEEDS := "ixvoice/3"
 
 ## Six lines, and the bit for line 1 is bit 0 — the BOTTOM line, felt first.
 const LINES := 6

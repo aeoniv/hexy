@@ -92,6 +92,16 @@ static func load_map(p: String = "") -> Dictionary:
 	for id: String in ids():
 		if (parsed as Dictionary).has(id):
 			out[id] = _clean(parsed[id], out[id])
+	if (parsed as Dictionary).get(CUSTOM) is Dictionary:
+		var cs: Dictionary = {}
+		for cid in (parsed[CUSTOM] as Dictionary):
+			var e: Variant = parsed[CUSTOM][cid]
+			if e is Dictionary and String((e as Dictionary).get("name", "")) != "":
+				var c: Dictionary = _clean(e, {"action": "sound", "on": true, "target": ME})
+				c["name"] = String(e.name)
+				c["columns"] = (e as Dictionary).get("columns", []) if (e as Dictionary).get("columns") is Array else []
+				cs[String(cid)] = c
+		out[CUSTOM] = cs
 	return out
 
 
@@ -118,16 +128,73 @@ static func reset_cache() -> void:
 	_cache = {}
 
 
+# ── (gd6 gesture_learn) THE USER'S OWN GESTURES ───────────────────────────────
+## Saved in the same file under CUSTOM: id -> {name, action, on, target, columns}, columns the
+## fly-brain step columns (skills.gd record_examples / teach_window export records).
+const CUSTOM: String = "_custom"
+const CUSTOM_PREFIX: String = "my_"
+
+
+static func customs() -> Dictionary:
+	return current().get(CUSTOM, {}) if current().get(CUSTOM) is Dictionary else {}
+
+
+static func is_custom(id: String) -> bool:
+	return customs().has(id)
+
+
+## The words for any gesture, built-in or the user's own.
+static func word(id: String) -> String:
+	if WORDS.has(id):
+		return String(WORDS[id])
+	return String((customs().get(id, {}) as Dictionary).get("name", id))
+
+
+## A new own gesture saved (on, this phone). {ok, id, line}.
+static func add_custom(name: String, action: String, columns: Array, target: String = ME) -> Dictionary:
+	var map: Dictionary = current().duplicate(true)
+	var cs: Dictionary = map.get(CUSTOM, {}) if map.get(CUSTOM) is Dictionary else {}
+	var n: int = 1
+	while cs.has("%s%d" % [CUSTOM_PREFIX, n]):
+		n += 1
+	var id: String = "%s%d" % [CUSTOM_PREFIX, n]
+	var e: Dictionary = _clean({"action": action, "on": true, "target": target}, {"action": "sound", "on": true, "target": ME})
+	e["name"] = name
+	e["columns"] = columns
+	cs[id] = e
+	map[CUSTOM] = cs
+	save_map(map)
+	return {"ok": true, "id": id, "line": line_of(id, e)}
+
+
+## The learned columns of an own gesture replaced (after a reward). false: no such gesture.
+static func set_columns(id: String, columns: Array) -> bool:
+	var map: Dictionary = current().duplicate(true)
+	if not (map.get(CUSTOM) is Dictionary and (map[CUSTOM] as Dictionary).has(id)):
+		return false
+	map[CUSTOM][id]["columns"] = columns
+	return save_map(map)
+
+
+static func remove_custom(id: String) -> bool:
+	var map: Dictionary = current().duplicate(true)
+	if not (map.get(CUSTOM) is Dictionary and (map[CUSTOM] as Dictionary).has(id)):
+		return false
+	(map[CUSTOM] as Dictionary).erase(id)
+	return save_map(map)
+
+
 ## One change: {ok, line} with Hexy's one-line confirmation. what = action | on | target.
 static func change(id: String, what: String, value: Variant) -> Dictionary:
-	if not ids().has(id):
+	var own: bool = is_custom(id)
+	if not ids().has(id) and not own:
 		return {"ok": false, "line": "No such gesture."}
 	var map: Dictionary = current().duplicate(true)
-	var e: Dictionary = map[id]
+	var e: Dictionary = map[CUSTOM][id] if own else map[id]
 	match what:
 		"action":
 			if not actions_for(String(e.target)).has(String(value)):
-				return {"ok": false, "line": "%s cannot do %s on a friend's phone." % [String(WORDS[id]).capitalize(), String(value)]}
+				return {"ok": false, "line": "%s cannot do %s on a friend's phone." % [word(id).capitalize(), String(value)]}
 			e["action"] = String(value)
 			e["on"] = true
 		"on":
@@ -138,12 +205,15 @@ static func change(id: String, what: String, value: Variant) -> Dictionary:
 				e["action"] = String(actions_for(String(e.target))[0])
 		_:
 			return {"ok": false, "line": "Not a setting."}
-	map[id] = e
+	if own:
+		map[CUSTOM][id] = e
+	else:
+		map[id] = e
 	save_map(map)
 	return {"ok": true, "line": line_of(id, e)}
 
 
 static func line_of(id: String, e: Dictionary) -> String:
 	if not bool(e.get("on", false)):
-		return "%s is off." % String(WORDS.get(id, id)).capitalize()
-	return "%s: %s on %s." % [String(WORDS.get(id, id)).capitalize(), String(e.action), "a friend's phone" if String(e.target) == FRIEND else "this phone"]
+		return "%s is off." % word(id).capitalize()
+	return "%s: %s on %s." % [word(id).capitalize(), String(e.action), "a friend's phone" if String(e.target) == FRIEND else "this phone"]

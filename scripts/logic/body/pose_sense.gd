@@ -98,7 +98,7 @@ const BodyAdapterScript = preload("res://scripts/logic/senses/adapters/body_adap
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/2"
+const NEEDS := "ixbody/7"
 
 ## How many numbers a body is: 33 landmarks of (x, y, z, visibility).
 const POSE_POINTS := 33
@@ -352,7 +352,7 @@ func gesture(side: String) -> String:
 func _fresh(at_ms: int, now_ms: int) -> bool:
 	if not _on or at_ms < 0:
 		return false
-	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var now := now_ms if now_ms >= 0 else Clock.now_ms()
 	return now - at_ms < STALE_MS
 
 
@@ -451,7 +451,7 @@ func _on_pose_seen(at_ns: int, landmarks: PackedFloat32Array,
 	# floored so the accessor's "0 means unstamped" holds for anything the
 	# plugin could hand over, rather than for the values it happens to send.
 	_pose_at_ns = maxi(0, at_ns)
-	_pose_at = Time.get_ticks_msec()
+	_pose_at = Clock.now_ms()
 	_poses += 1
 	pose_changed.emit(_pose_at_ns, _pose.duplicate(), _pose_norm.duplicate())
 
@@ -462,7 +462,7 @@ func _on_hand_seen(side: String, landmarks: PackedFloat32Array) -> void:
 	if not SIDES.has(side) or landmarks.size() != HAND_FLOATS:
 		return
 	_hands[side] = landmarks.duplicate()
-	_hands_at[side] = Time.get_ticks_msec()
+	_hands_at[side] = Clock.now_ms()
 	_hand_readings += 1
 	hand_changed.emit(side, landmarks.duplicate())
 

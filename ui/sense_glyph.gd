@@ -1,4 +1,6 @@
 extends RefCounted
+const Style = preload("res://ui/style.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 ## (gd6, build 152, owner: "recover the standard icons, the design has to be coherent") ONE GLYPH
 ## PER SENSE for the whole app: the Learn cells and the sense card's title draw the same mark
 ## through this one file. Line marks only (a face's line / circle / arc / poly), ink given.
@@ -10,9 +12,9 @@ extends RefCounted
 ##   camera  a lens in a body                       words   three text lines
 ##   body    a head over shoulders                  sight   an eye
 
-const WORDS: Dictionary = {"motion": "motion", "light": "light", "mic": "sound", "tilt": "tilt", "baro": "floors",
-	"loc": "place", "near": "near", "steps": "steps", "peer": "Hexys", "clock": "time", "camera": "camera",
-	"words": "words", "body": "body", "sight": "sight"}
+const WORDS: Dictionary = {"motion": "motion", "light": "light", "mic": Spine.SENSE_SOUND, "tilt": "tilt", "baro": "floors",
+	"loc": Spine.SENSE_PLACE, "near": "near", "steps": "steps", "peer": "Hexys", "clock": "time", "camera": "camera",
+	"words": "words", Spine.SENSE_BODY: Spine.SENSE_BODY, Spine.SENSE_SIGHT: Spine.SENSE_SIGHT}
 
 
 static func word(id: String) -> String:
@@ -23,7 +25,7 @@ static func draw(f: Object, id: String, at: Vector2, g: float, ink: Color, wd: f
 	match id:
 		"motion":
 			f.poly(PackedVector2Array([at + Vector2(-g * 0.35, -g * 0.7), at + Vector2(g * 0.35, -g * 0.7),
-				at + Vector2(g * 0.35, g * 0.7), at + Vector2(-g * 0.35, g * 0.7)]), Color(0, 0, 0, 0), ink, wd)
+				at + Vector2(g * 0.35, g * 0.7), at + Vector2(-g * 0.35, g * 0.7)]), Style.NONE, ink, wd)
 			f.arc(at, g * 0.85, -PI * 0.2, PI * 0.2, ink, wd)
 			f.arc(at, g * 0.85, PI * 0.8, PI * 1.2, ink, wd)
 		"light":
@@ -66,7 +68,7 @@ static func draw(f: Object, id: String, at: Vector2, g: float, ink: Color, wd: f
 			f.line(at, at + Vector2(g * 0.4, 0), ink, wd)
 		"camera":
 			f.poly(PackedVector2Array([at + Vector2(-g * 0.9, -g * 0.5), at + Vector2(g * 0.9, -g * 0.5),
-				at + Vector2(g * 0.9, g * 0.6), at + Vector2(-g * 0.9, g * 0.6)]), Color(0, 0, 0, 0), ink, wd)
+				at + Vector2(g * 0.9, g * 0.6), at + Vector2(-g * 0.9, g * 0.6)]), Style.NONE, ink, wd)
 			f.circle(at + Vector2(0, g * 0.05), g * 0.32, ink, false, wd)
 		"words":
 			for k in range(3):

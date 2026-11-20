@@ -203,6 +203,12 @@ func local_date_of(stamp_wall_ms: int) -> String:
 	return Time.get_date_string_from_unix_time(local_s)
 
 
+## A kept receipt's unix seconds as "YYYY-MM-DD HH:MM:SS" in UTC: a receipt names the
+## instant it was signed, not a zone.
+static func utc_stamp_of(unix_s: int) -> String:
+	return Time.get_datetime_string_from_unix_time(unix_s, true)
+
+
 func local_date() -> String:
 	return local_date_of(wall_ms())
 

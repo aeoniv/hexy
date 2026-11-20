@@ -32,10 +32,9 @@ const TENDENCY_PATH: String = "user://oracle/cast_tendency.json"
 var model_of: Callable = Callable()
 var screen_of: Callable = Callable()
 ## Clock seams: unix seconds now, local seconds of the day now (tests wind them).
-var unix_now: Callable = func() -> float: return Time.get_unix_time_from_system()
+var unix_now: Callable = func() -> float: return float(Clock.wall_now_ms()) / 1000.0
 var local_sod: Callable = func() -> int:
-	var d: Dictionary = Time.get_datetime_dict_from_system()
-	return int(d.hour) * 3600 + int(d.minute) * 60 + int(d.second)
+	return Clock.the().local_seconds_of_day()
 
 var ledger: Node = null
 var cast = null
@@ -89,7 +88,7 @@ func reload() -> void:
 
 
 func _process(_delta: float) -> void:
-	cast.tick(Time.get_ticks_msec())
+	cast.tick(Clock.now_ms())
 	wheel()
 
 

@@ -126,7 +126,7 @@ func _camera(cell: Dictionary) -> void:
 	var on: bool = bool(cell.get("cam", false))
 	if on and _cam_tex != null:
 		var pts := PackedVector2Array([r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)])
-		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _cam_tex, Color(1, 1, 1, 0.85))
+		tex_poly(pts, PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _cam_tex, Color(Style.TINT, 0.85))
 	var told: String = "%s %d" % [str(r), 1 if on and _cam_tex != null else 0]
 	if told != _camera_told:
 		_camera_told = told
@@ -143,7 +143,7 @@ var _cam_ms: int = -1000
 
 
 func camera_frame(jpeg: PackedByteArray) -> bool:
-	var now: int = Time.get_ticks_msec()
+	var now: int = Clock.now_ms()
 	if now - _cam_ms < MIN_FRAME_MS:
 		return false
 	if _cam_img.load_jpg_from_buffer(jpeg) != OK:
@@ -183,11 +183,11 @@ func _overlay(cells: Array, active: String) -> void:
 			# nothing chosen: the detector's boxes, thin corners
 			for b: Variant in look.get("boxes", []):
 				if b is Dictionary and float((b as Dictionary).get("score", 0.0)) >= 0.4:
-					_box_marks(b, Color(Kit.GOLD, 0.6), px(1.0))
+					_box_marks(b, Color(Kit.GOLD, 0.6), px(Style.LINE_W))
 		"find":
 			var bx: Dictionary = sk.get("box", {})
 			if not bx.is_empty():
-				_box_marks(bx, Kit.GOLD, px(1.6))
+				_box_marks(bx, Kit.GOLD, px(Style.W_LIGHT))
 				var tgt: Vector2 = _pic(Vector2(float(bx.x) + float(bx.w) / 2.0, float(bx.y) + float(bx.h) / 2.0))
 				_arrow(c0, tgt, Kit.GOLD, px(1.0), R * 0.06)
 				label(tgt + Vector2(0, -R * 0.06), String(sk.get("target", "")), Style.type_px(Style.SMALL, u), Kit.GOLD, true)
@@ -197,10 +197,10 @@ func _overlay(cells: Array, active: String) -> void:
 				var top: Vector2 = _pic(Vector2(float(pb.x) + float(pb.w) / 2.0, float(pb.y)))
 				var hgt: float = float(pb.h) * pic_rect().size.y
 				var wid: float = float(pb.w) * pic_rect().size.x
-				circle(top + Vector2(0, hgt * 0.1), hgt * 0.09, Kit.GOLD, false, px(1.6))
+				circle(top + Vector2(0, hgt * 0.1), hgt * 0.09, Kit.GOLD, false, px(Style.W_LIGHT))
 				var body := PackedVector2Array([top + Vector2(-wid * 0.35, hgt * 0.25), top + Vector2(wid * 0.35, hgt * 0.25),
 					top + Vector2(wid * 0.25, hgt * 0.98), top + Vector2(-wid * 0.25, hgt * 0.98), top + Vector2(-wid * 0.35, hgt * 0.25)])
-				polyline(body, Kit.GOLD, px(1.6))
+				polyline(body, Kit.GOLD, px(Style.W_LIGHT))
 				label(top + Vector2(0, hgt + R * 0.08), "near" if float(pb.h) > 0.6 else ("mid" if float(pb.h) > 0.3 else "far"),
 					Style.type_px(Style.SMALL, u), Kit.GOLD, true)
 		"motion":
@@ -226,7 +226,7 @@ func _overlay(cells: Array, active: String) -> void:
 				var bdeg: float = float((p as Dictionary).get("bearing", 0.0))
 				var dist: float = float((p as Dictionary).get("distance", 1.0))
 				var foot: Vector2 = _pic(Vector2(0.5 + clampf(bdeg / 70.0, -0.5, 0.5), clampf(1.0 - 0.35 / maxf(dist, 0.3), 0.55, 0.95)))
-				line(foot, foot + Vector2(0, -R * 0.12), Color(Style.LINE, 0.6), px(1.0))
+				line(foot, foot + Vector2(0, -R * 0.12), Color(Style.LINE, 0.6), px(Style.LINE_W))
 				peer_dot(foot + Vector2(0, -R * 0.14), true)
 				label(foot + Vector2(0, R * 0.06), "%.1f m" % dist, Style.type_px(Style.SMALL, u), Kit.GOLD, true)
 	if active != _active_told:
@@ -263,8 +263,8 @@ func _look(cell: Dictionary, at: Vector2, s: float) -> void:
 	act_cell(at, s, running or bool(cell.get("cam", false)), lit, "look", "stop" if running else "")
 
 
-const PASS_C: Color = Color("#22c55e")
-const FAIL_C: Color = Color("#ef4444")
+const PASS_C: Color = Style.PASS
+const FAIL_C: Color = Style.FAIL
 
 
 ## (build 147) A vision skill cell: Share's native act cell, its word only; the level arc a
@@ -275,10 +275,10 @@ func _skill(cell: Dictionary, at: Vector2, s: float) -> void:
 	var lvl: float = clampf(float(cell.get("level", 0.0)), 0.0, 1.0)
 	act_cell(at, s, ready, on, String(cell.get("label", "")), "", null, not ready)
 	if lvl > 0.0:
-		arc(at, s * 0.8, -PI / 2.0, -PI / 2.0 + TAU * lvl, Color(Kit.GOLD, 0.6), px(1.0))
+		arc(at, s * 0.8, -PI / 2.0, -PI / 2.0 + TAU * lvl, Color(Kit.GOLD, 0.6), px(Style.LINE_W))
 	if bool(cell.get("working", false)):
-		var a0: float = float(Time.get_ticks_msec() % 1200) / 1200.0 * TAU
-		arc(at, s * 0.66, a0, a0 + PI * 0.6, Kit.GOLD, px(1.0))
+		var a0: float = float(Clock.now_ms() % 1200) / 1200.0 * TAU
+		arc(at, s * 0.66, a0, a0 + PI * 0.6, Kit.GOLD, px(Style.LINE_W))
 
 
 ## An arrow from the cell's centre on the bearing (deg, 0 = straight ahead = up; null = none).
@@ -287,8 +287,8 @@ func _bearing(at: Vector2, s: float, deg: Variant) -> void:
 		return
 	var dir: Vector2 = Vector2.from_angle(deg_to_rad(float(deg)) - PI / 2.0)
 	var tip: Vector2 = at + dir * s * 0.5
-	line(at, tip, Kit.GOLD, px(2.5))
-	polyline(PackedVector2Array([tip - dir.rotated(0.5) * s * 0.18, tip, tip - dir.rotated(-0.5) * s * 0.18]), Kit.GOLD, px(2.5))
+	line(at, tip, Kit.GOLD, px(Style.W_MID))
+	polyline(PackedVector2Array([tip - dir.rotated(0.5) * s * 0.18, tip, tip - dir.rotated(-0.5) * s * 0.18]), Kit.GOLD, px(Style.W_MID))
 
 
 func _find(cell: Dictionary, at: Vector2, s: float) -> void:

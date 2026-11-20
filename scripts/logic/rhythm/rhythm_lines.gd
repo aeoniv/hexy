@@ -26,8 +26,9 @@ extends RefCounted
 
 const ForecastScript := preload("res://scripts/logic/q6/oracle_forecast.gd")
 const KingWenScript := preload("res://scripts/logic/q6/king_wen.gd")
+const Spine = preload("res://scripts/logic/floor/spine.gd")
 
-const KEYS: Array[String] = ["body", "light", "sound", "place", "people", "rest"]
+const KEYS: Array[String] = [Spine.SENSE_BODY, "light", Spine.SENSE_SOUND, Spine.SENSE_PLACE, Spine.SENSE_PEOPLE, "rest"]
 const MOVE_GAIN: float = 4.0
 const NIGHT_START: int = 22
 const NIGHT_END: int = 6

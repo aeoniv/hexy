@@ -372,7 +372,9 @@ func _recall(args: Dictionary) -> Dictionary:
 ## over, and computing one inside a tool adapter would be the new organ this
 ## phase promised not to build. See the BUILT note.
 func _time() -> Dictionary:
-	var t := Time.get_datetime_dict_from_system()
+	var c: Clock = Clock.the()
+	var t: Dictionary = c.local_date_dict()
+	var lt: Dictionary = c.local_time()
 	return result(OK, "%04d-%02d-%02d %02d:%02d local" % [
 		int(t["year"]), int(t["month"]), int(t["day"]),
-		int(t["hour"]), int(t["minute"])])
+		int(lt["hour"]), int(lt["minute"])])

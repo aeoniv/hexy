@@ -39,7 +39,7 @@ func _initialize() -> void:
 	var bad: Array = []
 	for path in files:
 		bad.append_array(audit(FileAccess.get_file_as_string(path), path))
-	for b in bad.slice(0, 40):
+	for b in bad.slice(0, 120):
 		print("  ", b)
 	check(bad.is_empty(), "no Color literal, numeric width or font size literal outside style.gd (%d found)" % bad.size())
 	# The audit itself catches each kind.

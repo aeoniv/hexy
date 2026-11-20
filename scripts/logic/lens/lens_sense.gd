@@ -606,7 +606,7 @@ func _refuse(why: String) -> bool:
 func _fresh(now_ms: int = -1) -> bool:
 	if _pose_at < 0:
 		return false
-	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var now := now_ms if now_ms >= 0 else Clock.now_ms()
 	return now - _pose_at < STALE_MS
 
 
@@ -692,7 +692,7 @@ func place(name_v: String, at: Vector3) -> String:
 		"id": id,
 		"name": name_v,
 		"at": at,
-		"placed_ms": Time.get_ticks_msec(),
+		"placed_ms": Clock.now_ms(),
 	})
 	if _backend != null:
 		_backend.call("lens_anchor", id, at.x, at.y, at.z)
@@ -798,7 +798,7 @@ func _on_lens_pose(px: float, py: float, pz: float,
 	if not running():
 		return
 	_pose = xform_of(px, py, pz, qx, qy, qz, qw)
-	_pose_at = Time.get_ticks_msec()
+	_pose_at = Clock.now_ms()
 	_poses += 1
 	if _state != S_TRACKING:
 		_go(S_TRACKING)

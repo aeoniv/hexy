@@ -211,6 +211,8 @@ const METHODS := {
 	# (ixbody/7) the back flash as a lamp (IxTorch.kt): "" set, else the reason.
 	"torch_set": 1,
 	"torch_on": 0,
+	# (teach pipes) detection rate: 0 every frame, > 0 one per ms, < 0 preview only.
+	"detect_every": 1,
 }
 
 ## The named calls this seam actually makes. Kept as consts because the plan

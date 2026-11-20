@@ -35,7 +35,7 @@ const RADAR_R_PX: float = 400.0
 const WedgeTrigram = preload("res://scripts/logic/q6/wedge_trigram.gd")
 ## (gd6 connect, owner 2026-11-17) the GRAPHS of Connect: the goal's real direction, the Q6
 ## compatibility rows (Sun, Earth, Moon at birth and design, the profile) and the pair's activity rule.
-const GoalBearing = preload("res://scripts/logic/mesh/goal_bearing.gd")
+const GoalBearing = preload("res://scripts/integration/goal_bearing.gd")
 const PairRelation = preload("res://scripts/logic/q6/relation.gd")
 const Q6Graph = preload("res://scripts/logic/q6/graph.gd")
 const ActSession = preload("res://scripts/logic/mesh/act_session.gd")
@@ -898,8 +898,8 @@ static func explain(m: Object, mark: String, value: String, said: String, now_ms
 ## the short rhythm, act_start), else "", peer}; {} with no friend, a figure missing or one figure.
 ## (owner, build 138: "Do together isn't working") every line's activity starts one act together
 ## the port has (Spine.TOGETHER), so the handle always starts something on both phones.
-const ACTIVITY_START: Dictionary = {"teach_movement": "rhythm", "joint_observation": "shot", "short_rhythm": "rhythm",
-	"gentle_cue": "rhythm", "call_response": "song", "skill_exchange": "song"}
+const ACTIVITY_START: Dictionary = {"teach_movement": Spine.DOOR_RHYTHM, "joint_observation": Spine.DOOR_SHOT, "short_rhythm": Spine.DOOR_RHYTHM,
+	"gentle_cue": Spine.DOOR_RHYTHM, "call_response": Spine.DOOR_SONG, "skill_exchange": Spine.DOOR_SONG}
 
 
 static func together_rule(m: Object) -> Dictionary:

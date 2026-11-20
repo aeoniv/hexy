@@ -310,6 +310,10 @@ func _after(h, n: int) -> Array:
 ## screen model (connect.gd says the line, chips_now offers the act).
 func _chat_chip(h, id: String) -> void:
 	var m = ScreenModel.new()
+	# (gd6 connect) Connect offers only its links' chips; an install waits for another face
+	m.go(3, 0)
+	m.turn_until_ms = 0
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own test (test_connect_compat)
 	var tk: Dictionary = Fakes.nothing()
 	tk["addon_share"] = h.share.view()
 	m.update(tk, 1000)

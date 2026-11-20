@@ -61,7 +61,7 @@ signal heading_stale_changed(stale: bool)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixloc/1"
+const NEEDS := "ixloc/4"
 const SINGLETON := "IxLoc"
 ## THE ONE DOOR TO IxLoc. Refactor R5: has_singleton, get_singleton and the
 ## version handshake live in `scripts/adapters/loc_adapter.gd`.
@@ -153,7 +153,7 @@ var _magnetic := 0.0
 var _declination := 0.0
 var _has_declination := false
 var _heading_accuracy := ACC_UNKNOWN
-## When the last heading sample landed, on Time.get_ticks_msec()'s clock, and
+## When the last heading sample landed, on Clock.now_ms()'s clock, and
 ## whether one ever has. See tick_heading().
 var _heading_at_ms := 0
 var _heading_seen := false
@@ -328,7 +328,7 @@ func high_accuracy() -> bool:
 ## Injection point for the tests and the desktop rig, mirroring set_fix. The
 ## value is a MAGNETIC azimuth, the same thing the sensor hands over.
 ## Sentinel for `at_ms` below: "stamp it with the clock". It is not -1, because
-## a caller ageing a sample writes `Time.get_ticks_msec() - 5000`, and in the
+## a caller ageing a sample writes `Clock.now_ms() - 5000`, and in the
 ## first five seconds of a run that arithmetic is legitimately negative — a
 ## sentinel any real argument can collide with silently stamps the sample as
 ## *now*, which is the exact opposite of what was asked. Cost an afternoon.
@@ -451,7 +451,7 @@ func tick_heading(now_ms: int) -> void:
 
 
 func _process(_delta: float) -> void:
-	tick_heading(Time.get_ticks_msec())
+	tick_heading(Clock.now_ms())
 
 
 ## True when the heading is old enough that nothing should be rotated by it.
@@ -469,7 +469,7 @@ func has_live_heading() -> bool:
 
 func _set_heading(deg: float, at_ms: int = AT_MS_NOW) -> void:
 	_magnetic = fposmod(deg, 360.0)
-	_heading_at_ms = Time.get_ticks_msec() if at_ms == AT_MS_NOW else at_ms
+	_heading_at_ms = Clock.now_ms() if at_ms == AT_MS_NOW else at_ms
 	_heading_seen = true
 	if _heading_stale:
 		_heading_stale = false

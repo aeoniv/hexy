@@ -192,6 +192,7 @@ class Ring:
 
 func _model(extra: Dictionary = {}) -> Object:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask on opening has its own test (test_connect_compat)
 	var tk: Dictionary = Fakes.nothing()
 	tk.merge(extra, true)
 	m.update(tk, 0)

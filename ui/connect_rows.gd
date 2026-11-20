@@ -199,7 +199,7 @@ func _line_mark(c: Vector2, r: float, deg: float, g: Variant, i: int, bright: Co
 	var p1: Vector2 = c + d * r
 	var w: float = clampf(r * 0.07, px(2.0), px(9.0))
 	if not (g is Dictionary) or int((g as Dictionary).get("bits", -1)) < 0:
-		line(p0, p1, Color(Style.DIM, 0.6), px(1.0), px(2.0), px(2.0))
+		line(p0, p1, Color(Style.DIM, 0.6), px(Style.LINE_W), px(2.0), px(2.0))
 		return
 	var col: Color = bright if i + 1 == int(g.get("line", 0)) else Color(Style.LINE, 0.55)
 	if ((int(g["bits"]) >> i) & 1) == 1:

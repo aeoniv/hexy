@@ -89,6 +89,7 @@ const CardPromptScript_PATH: String = "res://scripts/logic/voice/card_prompt.gd"
 const Hexy = preload("res://scripts/integration/model/hexy.gd")
 const Live = preload("res://scripts/integration/model/live.gd")
 const Teach = preload("res://scripts/integration/model/teach.gd")
+const GestureLive = preload("res://scripts/integration/model/gesture_live.gd")
 const Learn = preload("res://scripts/integration/model/learn.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
 const Share = preload("res://scripts/integration/model/share.gd")
@@ -1087,6 +1088,11 @@ func _tapped() -> void:
 		_line = ""
 
 
+## (gd6 connect) The proof lines of Connect for the face to print (the ui loads this file only).
+static func connect_proof_lines(v: Dictionary) -> PackedStringArray:
+	return Connect.proof_lines(v)
+
+
 ## Until when something moves (a turn, a timed line, a flash, a fade).
 func busy_until() -> int:
 	return maxi(maxi(maxi(turn_until_ms, mode_ms + 450), maxi(maxi(_line_until_ms, _line_full_until_ms), flash_until_ms)),
@@ -1566,7 +1572,7 @@ func chat_view(now_ms: int = -1) -> Dictionary:
 
 
 ## (gd6 connect) The chips Connect offers (chat_view): the links with a Hexy near only.
-const CONNECT_CHIPS: PackedStringArray = ["together_chat", "act_leave", "act_stop", "chat_leave"]
+const CONNECT_CHIPS: PackedStringArray = [Spine.ACT_TOGETHER_CHAT, Spine.ACT_ACT_LEAVE, Spine.ACT_ACT_STOP, Spine.ACT_CHAT_LEAVE]
 
 
 ## (gd2) The sense card open on the face shown ({} none): sense.gd view, drawn by ui/sense_card.gd.
@@ -1584,6 +1590,8 @@ const GUIDE_CHIP: String = "guide"
 
 func guide_view(n: int = -1) -> Dictionary:
 	var k: int = state if n < 0 else n
+	if k == 2:
+		return GestureLive.guide(self)
 	if k == 3:
 		return Teach.guide(self)
 	if k == 4:
@@ -2710,6 +2718,8 @@ func face_tap(a: Dictionary, now_ms: int) -> Dictionary:
 			tap_dial(int(a["i"]), now_ms)
 		"say":
 			say(String(a["text"]), now_ms)
+		"gesture_answer":
+			return GestureLive.answer(self, a.get("v") == true, now_ms)
 		_:
 			var face: int = face_of_tap(id, a)
 			if face > 0:

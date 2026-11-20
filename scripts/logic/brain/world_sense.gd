@@ -118,7 +118,7 @@ signal find_unknown(word: String, line: String)
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixbody/2"
+const NEEDS := "ixbody/7"
 const DETECTOR := "IxBody"
 ## THE ONE DOOR TO IxBody, the same one body_sense.gd and pose_sense.gd open.
 ## Refactor R5.
@@ -548,7 +548,7 @@ func look(question: String = DEFAULT_QUESTION, now_ms: int = -1) -> bool:
 	var q := clean_question(question)
 	_looks += 1
 	_look_pending = q
-	_look_start_ms = now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	_look_start_ms = now_ms if now_ms >= 0 else Clock.now_ms()
 	_note = NOTE_LOOKING
 	# PHASE 12 — ONE DOOR ONTO THE CAMERA, and it is the broker's now. The
 	# refusal above ("a find holds it") is still here because it is a nicer
@@ -753,7 +753,7 @@ func find(target: String, now_ms: int = -1) -> bool:
 		print("vision: find refused - unknown word \"", t, "\"")
 		find_unknown.emit(t, line)
 		return false
-	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var now := now_ms if now_ms >= 0 else Clock.now_ms()
 	# PHASE 12 M2b — TAPPING THE SAME CHIP TWICE IS A NO-OP, AND IT KILLED A
 	# PHONE. On the Fold a second tap on `mouse` ten seconds after the first
 	# produced `find disarmed - rearmed` then `find armed - mouse`, and the
@@ -915,7 +915,7 @@ func set_mock_battery(percent: int) -> void:
 ## but a frame in flight when a find arms would otherwise land in the wrong lane,
 ## and stating the order is cheaper than proving it cannot happen.
 func feed_boxes(boxes: Array, now_ms: int = -1) -> void:
-	var now := now_ms if now_ms >= 0 else Time.get_ticks_msec()
+	var now := now_ms if now_ms >= 0 else Clock.now_ms()
 	_seen_groups = Finder.inventory_groups(boxes)
 	_last_boxes = boxes.duplicate(true)
 	if _look_pending != "":
@@ -982,7 +982,7 @@ func _deliver_look(text: String) -> void:
 		clean = Finder.NOTHING_LINE
 	_answers += 1
 	_note = NOTE_NONE
-	_last_event = make_event(q, clean, Time.get_unix_time_from_system(),
+	_last_event = make_event(q, clean, float(Clock.wall_now_ms()) / 1000.0,
 		backend_name())
 	print("vision: look %d -> %s" % [_looks, clean.substr(0, 60)])
 	answered.emit(q, clean)
@@ -1034,7 +1034,7 @@ func _on_find_lens(open: bool) -> void:
 	# seam's own flag is only its intent. When they disagree the hardware wins,
 	# in the direction of "closed".
 	if open:
-		_open_lens(Time.get_ticks_msec())
+		_open_lens(Clock.now_ms())
 	else:
 		_close_lens()
 

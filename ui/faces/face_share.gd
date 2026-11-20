@@ -361,11 +361,11 @@ func _doors(v: Dictionary, modal: bool) -> void:
 		var bw: float = s * 1.2
 		var by: float = at.y + s * 0.55
 		if words != "" or frac is float:
-			line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(STROKE, 0.5), px(3.0))
+			line(Vector2(at.x - bw / 2.0, by), Vector2(at.x + bw / 2.0, by), Color(STROKE, 0.5), px(Style.W_HEAVY))
 			if frac is float:
-				line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(3.0))
+				line(Vector2(at.x - bw / 2.0, by), Vector2(at.x - bw / 2.0 + bw * clampf(float(frac), 0.0, 1.0), by), Kit.GOLD, px(Style.W_HEAVY))
 			if words != "":
-				label(Vector2(at.x, by - fs * 0.15), words, maxi(8, int(fs * 0.8)), Kit.INK, true)
+				label(Vector2(at.x, by - fs * 0.15), words, Style.fine_px(fs), Kit.INK, true)
 		var said: String = "%s %s %s %s" % [String(d["name"]), button, words, ("%.2f" % float(frac)) if frac is float else "-"]
 		if String(_acts_drawn.get(String(d["name"]), "")) != said:
 			_acts_drawn[String(d["name"])] = said
@@ -400,7 +400,7 @@ func _handles(v: Dictionary, cell_at: Vector2, modal: bool) -> void:
 		var at: Vector2 = c + Vector2(cos(a), sin(a)) * rad
 		var hsz: float = s * 0.52
 		poly(HexGrid.hexagon(at, hsz), Color(Kit.ACCENT, 0.16), Kit.GOLD, px(1.0))
-		label(at + Vector2(0, fs * 0.35), String(h[1]), maxi(8, int(fs * 0.8)), Kit.INK, true)
+		label(at + Vector2(0, fs * 0.35), String(h[1]), Style.fine_px(fs), Kit.INK, true)
 		drawn.append(String(h[1]))
 		if not modal:
 			var act: Dictionary = {"do": "net_press", "handle": String(h[0])}

@@ -216,7 +216,7 @@ class Store extends RefCounted:
 			"yaw_deg": float(got.get("yaw_deg", 0.0)),
 			"at": [xf.origin.x, xf.origin.y, xf.origin.z],
 			"lever_m": float(got.get("lever_m", 0.0)),
-			"when": int(Time.get_unix_time_from_system()),
+			"when": Clock.wall_now_s(),
 		}
 		return save_book()
 

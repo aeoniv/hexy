@@ -182,4 +182,4 @@ func _is_night(now_ms: int) -> bool:
 func _local_hour(_now_ms: int) -> int:
 	if hour_source.is_valid():
 		return int(hour_source.call())
-	return int(Time.get_datetime_dict_from_system()["hour"])
+	return int(Clock.the().local_time()["hour"])

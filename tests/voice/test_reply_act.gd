@@ -107,7 +107,11 @@ func _with_model() -> void:
 	var stand := StandIn.new()
 	ring.mnn.use_stand_in(stand)
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask at open has its own test (test_connect_compat)
 	m.ring = ring
+	# (gd6 connect) Connect offers only its links' chips; the acts of the other faces are offered off Connect
+	m.go(3, 0)
+	m.turn_until_ms = 0
 	var t0: int = 70_000_000
 	var out: Dictionary = ring.tick(t0)
 	m.update(out, t0)
@@ -158,8 +162,12 @@ func _with_model() -> void:
 
 func _without_model() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask at open has its own test (test_connect_compat)
 	var backend = Fakes.FakeBackend.new()
 	m.ring = backend
+	# (gd6 connect) Connect offers only its links' chips, and on 03 / 04 the face's own guide holds the acts: Share offers them
+	m.go(6, 0)
+	m.turn_until_ms = 0
 	var s = Screen.new()
 	root.add_child(s)
 	s.set_anchors_preset(Control.PRESET_TOP_LEFT)
@@ -204,6 +212,7 @@ func _without_model() -> void:
 
 func _conditions() -> void:
 	var m = ScreenModel.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth ask at open has its own test (test_connect_compat)
 	m.ring = Fakes.FakeBackend.new()
 	var tk: Dictionary = Fakes.nothing()
 	m.update(tk, 1000)

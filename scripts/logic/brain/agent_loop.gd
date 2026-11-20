@@ -150,7 +150,7 @@ const PERSONA := "This is an ongoing conversation. You already know this person;
 ## instructions about facts: "Today's date is 2026-09-07" is something a 0.8B
 ## model can copy, where "you have access to the current date" is something it
 ## has to reason about and will get wrong. The date comes from
-## `Time.get_date_string_from_system()` — the phone's own clock, no network,
+## `Clock.the().local_date()` — the phone's own clock, no network,
 ## the same source the `time` tool reads — and the language from the UI locale,
 ## which is the one place in this app that already knows what the person reads.
 ##
@@ -358,7 +358,7 @@ static func card() -> String:
 ## TODAY, off the phone's own clock. Overridable so tests/agent_loop_smoke.gd
 ## can pin a date and assert the string rather than assert against `now`.
 static func today() -> String:
-	return Time.get_date_string_from_system()
+	return Clock.the().local_date()
 
 
 ## WHAT THE PERSON READS. `TranslationServer.get_locale()` is what the UI is

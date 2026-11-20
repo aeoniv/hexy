@@ -203,22 +203,26 @@ func _initialize() -> void:
 	check(bool(b.act("match_tap", {"peer": ma.my_id()}).ok), "other side taps")
 	var ra: Variant = a.tick(a.clock_ms()).match[mb.my_id()].result
 	var rb: Variant = b.tick(b.clock_ms()).match[ma.my_id()].result
-	check(ra is Dictionary and rb is Dictionary and ra == rb and ra.has("sun_figure_distance") and ra.has("sun_line_distance"), "both keep equal two-number result")
+	# (gd6 connect) each phone also keeps the friend's design Moon (their_moon) and the seven relation rows, so the two
+	# results differ in their_moon; the two numbers are what both must agree on.
+	check(ra is Dictionary and rb is Dictionary and _numbers(ra) == _numbers(rb) and ra.has("sun_figure_distance") and ra.has("sun_line_distance"), "both keep equal two-number result")
 	check(completions.size() == 1, "the completed match emits one result event")
 	var detail: String = "sun=%d lines=%d" % [int(ra.sun_figure_distance), int(ra.sun_line_distance)]
 	check(detail == "sun=3 lines=0", "the two real rings compute the phone proof's exact numbers")
 	check(proof_a.has(Proof.line("match_result", mb.my_id(), detail)) and proof_b.has(Proof.line("match_result", ma.my_id(), detail)), "both actual result proof lines contain identical numbers")
 	var ca: Dictionary = _card(model_a, a, mb.my_id())
 	var cb: Dictionary = _card(model_b, b, ma.my_id())
-	check(ca.acts.map(func(c): return c.act) == ["chat", "match"] and cb.acts == ca.acts, "both cards contain only chat and match")
-	check(ca.match.result == ra and cb.match.result == ra, "both cards carry identical result numbers")
+	check(ca.acts.map(func(c): return c.act) == ["chat", "match", "leave"] and cb.acts == ca.acts, "both cards contain only chat, match and leave (the shell's three icons)")
+	check(ca.match.result == ra and cb.match.result == rb and _numbers(ca.match.result) == _numbers(cb.match.result), "both cards carry identical result numbers")
 	var words_a: Array = _result_words(model_a)
 	var words_b: Array = _result_words(model_b)
 	check(words_a.size() == 1 and words_b.size() == 1 and words_a[0].text == words_b[0].text, "each phone says exactly one matching chat result")
 	var face = Face.new()
 	face.size = Vector2(232, 232)
 	face.show_view(model_a.face_view(5), 1.0)
-	check(face.items.any(func(it): return it.type == "text" and it.text == "%d / %d" % [int(ra.sun_figure_distance), int(ra.sun_line_distance)]), "match cell draws the two computed numbers")
+	# (gd6 connect) the match icon says the share of the six figure lines the two agree on (face_connect.match_score)
+	var share: int = int(roundf(100.0 * float(6 - clampi(int(ra.sun_figure_distance), 0, 6)) / 6.0))
+	check(face.items.any(func(it): return it.type == "text" and it.text == "match %d%%" % share), "match cell draws the computed number as a share (match %d%%)" % share)
 	face.free()
 	check(bool(a.act("match_tap", {"peer": mb.my_id()}).ok) and bool(b.act("match_tap", {"peer": ma.my_id()}).ok),
 		"a new pair of taps can match again")
@@ -230,7 +234,7 @@ func _initialize() -> void:
 	for i in range(40):
 		ma.deliver()
 		mb.deliver()
-	check(completions.size() == 3 and a.match_wish.result_of(mb.my_id()) == b.match_wish.result_of(ma.my_id()), "queued mesh also completes with identical results")
+	check(completions.size() == 3 and _numbers(a.match_wish.result_of(mb.my_id())) == _numbers(b.match_wish.result_of(ma.my_id())), "queued mesh also completes with identical results")
 	ma.queued = false
 	mb.queued = false
 	check(not JSON.stringify(a.match_wish.state()).contains("personality"), "stored match holds no other figure")
@@ -253,3 +257,10 @@ func _initialize() -> void:
 	Ledger.key_path = old_key
 	Scratch.remove(dir)
 	quit(1 if failures else 0)
+
+
+## The two numbers of a kept result (the rest differs per phone: the friend's Moon).
+func _numbers(r: Variant) -> Dictionary:
+	if not (r is Dictionary):
+		return {}
+	return {"sun_figure_distance": (r as Dictionary).get("sun_figure_distance"), "sun_line_distance": (r as Dictionary).get("sun_line_distance")}

@@ -548,12 +548,12 @@ static func voice_status(runtime: Object) -> Dictionary:
 
 
 ## (gd6 connect, owner 2026-11-17) THE BRAIN'S GOAL: the linked friend's REAL direction
-## (scripts/logic/mesh/goal_bearing.gd: GPS when both phones hold a fix far enough apart, else
+## (scripts/integration/goal_bearing.gd: GPS when both phones hold a fix far enough apart, else
 ## the meeting chirp's ears) is fed to the fly brain's central complex as its steering goal
 ## (fly_central_complex.gd set_target_heading, allocentric degrees from north). No measurable
 ## direction: the goal is cleared and nothing pretends. The tick carries what was set and the
 ## brain's own steering output: tick.goal {id, deg, src, m, steer, err_deg}.
-const GoalBearingScript = preload("res://scripts/logic/mesh/goal_bearing.gd")
+const GoalBearingScript = preload("res://scripts/integration/goal_bearing.gd")
 var _goal_said: String = ""
 
 

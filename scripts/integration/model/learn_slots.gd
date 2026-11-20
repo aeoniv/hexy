@@ -5,6 +5,7 @@ const Sense = preload("res://scripts/integration/model/sense.gd")
 const PracticeScript = preload("res://scripts/logic/brain/practice.gd")
 const SenseGlyphWords = preload("res://ui/sense_glyph.gd")
 const RemoteMap = preload("res://scripts/logic/body/remote_map.gd")
+const GestureSkill = preload("res://scripts/integration/gesture_skill.gd")
 ## (gd6) 04 LEARN = SIX SKILL SLOTS around Hexy (60 deg apart), one per sense the phone can
 ## teach Hexy; the eight other sense cells of the old honeycomb sit on the outer ring and still
 ## open their cards. (build 151, owner: "impossible to teach anything, not enough information
@@ -296,7 +297,7 @@ static func focus(m: Object) -> Dictionary:
 	var why: String = String((tries[-1] as Dictionary).get("why", "")) if not tries.is_empty() else ""
 	var val: String = Sense.cell_value(m, id)
 	return {"id": id, "card": cid, "value": val if val != "" else String(c.get("value", "")), "trace": Sense.trace(m, cid, 32),
-		"target": target_words(cid), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "marks": marks.slice(maxi(0, marks.size() - 6)),
+		"target": target_words(cid), "phase": phase, "left_s": float(sh.get("armed_s", 0.0)), "span_s": float(PracticeScript.TRY_MS) / 1000.0, "marks": marks.slice(maxi(0, marks.size() - 6)),
 		"caught": mini(ok_n, ROUNDS), "rounds": ROUNDS, "why": "no change seen" if why == "no_change" else why,
 		"text": String(sh.get("text", "")), "running": active(m) == cid and active(m) != ""}
 
@@ -361,34 +362,102 @@ static func remote_view(m: Object) -> Dictionary:
 	for g: String in RemoteMap.ids():
 		var e: Dictionary = mp[g]
 		out.append({"id": g, "word": String(RemoteMap.WORDS[g]), "on": bool(e.on), "action": String(e.action), "target": String(e.target)})
-	return {"gestures": out, "pick": String(m.get_meta("learn_gesture", ""))}
+	# (gd6 gesture_learn) the person's own gestures, then the "+ new" cell
+	var cs: Dictionary = RemoteMap.customs()
+	for g: String in cs:
+		var e2: Dictionary = cs[g]
+		out.append({"id": g, "word": String(e2.name), "on": bool(e2.on), "action": String(e2.action), "target": String(e2.target), "own": true})
+	out.append({"id": NEW_GESTURE, "word": "+ new", "on": true, "action": "", "target": RemoteMap.ME})
+	var gs: RefCounted = GestureSkill.of(m)
+	return {"gestures": out, "pick": String(m.get_meta("learn_gesture", "")),
+		"learn": {"phase": String(gs.phase), "marks": (gs.marks as Array).slice(maxi(0, gs.marks.size() - 6)), "caught": (gs.examples as Array).size(), "rounds": GestureSkill.ROUNDS}}
+
+
+## (gd6 gesture_learn) the "+ new" cell's id and the name / action chips' taps.
+const NEW_GESTURE: String = "new"
 
 
 ## A tap on the Body view: a gesture picked, a setting changed (Hexy says it in one line), or back.
 static func remote_tap(m: Object, a: Dictionary, now_ms: int) -> void:
 	var g: String = String(a.get("id", ""))
+	var gs: RefCounted = GestureSkill.of(m)
 	match String(a.get("set", "")):
 		"":
-			if RemoteMap.ids().has(g):
+			if g == NEW_GESTURE:
+				m.set_meta("learn_gesture", "")
+				var r: Dictionary = gs.begin(now_ms)
+				m.say("Show your gesture now: three times, I count you in." if bool(r.ok) else "I cannot learn a gesture: %s" % String(r.reason), now_ms)
+				ProofScript.raw("learn_gesture id=new ok=%s" % str(bool(r.ok)).to_lower())
+			elif RemoteMap.ids().has(g) or RemoteMap.is_custom(g):
 				m.set_meta("learn_gesture", g)
 				ProofScript.raw("learn_gesture id=%s" % g)
 		"back":
-			if String(m.get_meta("learn_gesture", "")) != "":
+			if gs.learning():
+				gs.cancel()
+				m.say("Stopped.", now_ms)
+			elif String(m.get_meta("learn_gesture", "")) != "":
 				m.set_meta("learn_gesture", "")
 			else:
 				m.set_meta("learn_slot_open", "")
+		"gname":
+			gs.set_name(String(a.get("v", "")))
+		"gaction":
+			var r2: Dictionary = gs.save(String(a.get("v", "")))
+			m.say(String(r2.line), now_ms)
+			if bool(r2.ok):
+				m.set_meta("learn_gesture", String(r2.id))
+		"forget":
+			var said: String = RemoteMap.word(g)
+			if RemoteMap.remove_custom(g):
+				gs.skills.forget(GestureSkill.skill_of(g), 1, GestureSkill.C)
+				gs._restored.erase(g)
+				m.set_meta("learn_gesture", "")
+				m.say("Forgot %s." % said, now_ms)
 		_:
 			var r: Dictionary = RemoteMap.change(g, String(a.set), a.get("v"))
 			m.say(String(r.line), now_ms)
 			ProofScript.raw("learn_remote id=%s set=%s v=%s ok=%s" % [g, String(a.set), str(a.get("v")), str(bool(r.ok)).to_lower()])
 
 
+## (gd6 gesture_learn) the rounds of a new gesture in the chat: the step, the dots, the chips.
+static func gesture_guide(m: Object, back: Dictionary) -> Dictionary:
+	var gs: RefCounted = GestureSkill.of(m)
+	var now: int = int(m._now_ms)
+	var dots: String = ""
+	for i in range(GestureSkill.ROUNDS):
+		dots += "●" if i < (gs.examples as Array).size() else "○"
+	var text: String = ""
+	var chips: Array = []
+	match String(gs.phase):
+		"armed":
+			text = "Show your gesture now · %d s %s" % [ceili(gs.left_s(now)), dots]
+		"now":
+			text = "Now · %d s %s" % [ceili(gs.left_s(now)), dots]
+		"caught":
+			text = "Got it %s" % dots
+		"missed":
+			text = "Missed: %s. Again in a moment %s" % [String(gs.why), dots]
+		"name":
+			text = "Learned it. Name it:"
+			for n: String in GestureSkill.NAME_CHIPS:
+				chips.append({"label": n, "taps": [{"do": "learn_remote", "set": "gname", "v": n}]})
+		"action":
+			text = "What does %s do?" % String(gs.pending_name)
+			for act: String in RemoteMap.ACTIONS_ME:
+				chips.append({"label": act, "taps": [{"do": "learn_remote", "set": "gaction", "v": act}]})
+	chips.append(back)
+	return {"face": "learn", "phase": "gesture_" + String(gs.phase), "text": text, "chips": chips}
+
+
 static func body_guide(m: Object) -> Dictionary:
 	var back: Dictionary = {"label": "back", "taps": [{"do": "learn_remote", "set": "back"}]}
+	if GestureSkill.of(m).learning():
+		return gesture_guide(m, back)
 	var g: String = String(m.get_meta("learn_gesture", ""))
 	if g == "":
-		return {"face": "learn", "phase": "body", "text": "Tap a gesture: pick what it does", "chips": [back]}
-	var e: Dictionary = RemoteMap.current()[g]
+		return {"face": "learn", "phase": "body", "text": "Tap a gesture: pick what it does, or + new to teach your own", "chips": [back]}
+	var own: bool = RemoteMap.is_custom(g)
+	var e: Dictionary = RemoteMap.customs()[g] if own else RemoteMap.current()[g]
 	var chips: Array = []
 	for act: String in RemoteMap.actions_for(String(e.target)):
 		chips.append({"label": act, "taps": [{"do": "learn_remote", "id": g, "set": "action", "v": act}]})
@@ -396,5 +465,7 @@ static func body_guide(m: Object) -> Dictionary:
 	var fr: bool = String(e.target) == RemoteMap.FRIEND
 	chips.append({"label": "this phone" if fr else "friend's phone",
 		"taps": [{"do": "learn_remote", "id": g, "set": "target", "v": RemoteMap.ME if fr else RemoteMap.FRIEND}]})
+	if own:
+		chips.append({"label": "forget", "taps": [{"do": "learn_remote", "id": g, "set": "forget"}]})
 	chips.append(back)
 	return {"face": "learn", "phase": "body_gesture", "text": RemoteMap.line_of(g, e), "chips": chips}

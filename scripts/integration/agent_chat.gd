@@ -218,7 +218,8 @@ func bind(p_ring: Object, p_world: Node) -> void:
 				if (pair[0] as Signal).is_connected(pair[1]):
 					(pair[0] as Signal).disconnect(pair[1])
 		_world = p_world
-		agent.tools.ctx["world"] = p_world
+		if agent != null:  # (a view not in the tree has not run _ready: no agent yet)
+			agent.tools.ctx["world"] = p_world
 		if p_world != null:
 			p_world.answered.connect(_on_look_answered)
 			p_world.faulted.connect(_on_world_faulted)
@@ -226,7 +227,7 @@ func bind(p_ring: Object, p_world: Node) -> void:
 
 
 func _process(_delta: float) -> void:
-	var now := Time.get_ticks_msec()
+	var now := Clock.now_ms()
 	turn.tick(now)
 	_follow_model()
 	_follow_near()
@@ -347,7 +348,7 @@ func _on_agent_said(text: String) -> void:
 	if sheet.look_open():
 		sheet.show_look_answer(text)
 	if _turn_t0 >= 0:
-		ProofScript.raw("agent_turn_ms ms=%d page=%s" % [Time.get_ticks_msec() - _turn_t0, _page])
+		ProofScript.raw("agent_turn_ms ms=%d page=%s" % [Clock.now_ms() - _turn_t0, _page])
 		_turn_t0 = -1
 
 
@@ -355,7 +356,7 @@ func _on_agent_running(on: bool) -> void:
 	if _actions != null:
 		_actions.agent_answering(on)
 	if on:
-		_turn_t0 = Time.get_ticks_msec()
+		_turn_t0 = Clock.now_ms()
 		ProofScript.raw("agent_turn_start page=%s source=%s lane=%s chars=%d" % [_page, _src, agent.lane(), agent.last_ask().length()])
 
 

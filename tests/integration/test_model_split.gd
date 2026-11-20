@@ -516,12 +516,13 @@ func _test_files() -> void:
 	# The frame's model (frame.gd) lives beside the eight face files: it is not a face and has no TAPS.
 	var extra: PackedStringArray = PackedStringArray()
 	for f in gd:
-		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd":
+		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd" and f != "learn_slots.gd":
 			extra.append(f)
 	# (sh1) and comb.gd, the pattern honeycomb's readings shared by 03 and 04 (not a face, no TAPS);
 	# (gd2) and sense.gd, the sense card's readings shared by 03 and 04 (no TAPS: learn.gd answers its taps);
 	# (gd3) and trigger.gd, what a saved skill triggers when Hexy sees it (no TAPS: learn.gd and the chat answer)
-	check(gd.size() == FACES.size() + 4 and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd and trigger.gd (%s)" % str(gd))
+	# (gd6) and learn_slots.gd, the Learn slots (sense cards, gesture remote map) that learn.gd answers (no TAPS)
+	check(gd.size() == FACES.size() + 5 and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and gd.has("learn_slots.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd, trigger.gd and learn_slots.gd (%s)" % str(gd))
 	var loads: Array = []
 	var shapes: Array = []
 	var model_re: RegEx = RegEx.new()

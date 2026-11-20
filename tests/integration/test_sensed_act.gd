@@ -9,6 +9,8 @@ const Scratch = preload("res://tests/support/scratch.gd")
 var failed: bool = false
 class Place extends RefCounted:
 	var armed: bool = false
+	## the real door keeps its last fix (actions.wire_tick reads it); the stand-in has none
+	var last_fix: Variant = null
 	func present() -> bool: return true
 	func is_armed() -> bool: return armed
 	func arm(_fine: bool) -> bool: armed = true; return true

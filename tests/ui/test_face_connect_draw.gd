@@ -281,8 +281,11 @@ func _empty(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 	check(_words(f) == ["1 m", "3 m", "10 m"] and _marks(f, side).is_empty() and _hollow_marks(f, side).is_empty(), "[%s] no word but the rings' metres, no mark on the empty radar (%s)" % [tag, str(_words(f))])
 	var centre: Array = _items(f, "poly").filter(func(it): return _near(_poly_centre(it), c, 0.01))
 	check(centre.size() == 1 and float(centre[0]["dash"]) > 0.0 and centre[0]["fill"].a == 0.0, "[%s] the centre is one dashed hexagon with nothing inside" % tag)
-	check(f.hits.size() == 1 and f.hit_at(c) == {"do": "me"} and f.hit_at(_at(side, 50.0, 0.0)).is_empty(), "[%s] console 14: one handle, the centre, and no touch target beside it" % tag)
-	var cell: Rect2 = f.hits[0]["rect"]
+	# (gd6 connect, owner 2026-11-17) the real heading ring is the rim: one handle of its own beside the centre
+	var me_hits: Array = f.hits.filter(func(h): return h["action"].get("do") == "me")
+	check(f.hits.size() == 2 and me_hits.size() == 1 and f.hits.any(func(h): return h["action"] == {"do": "heading"}) and f.hit_at(c) == {"do": "me"} and f.hit_at(_at(side, 50.0, 0.0)).is_empty(),
+		"[%s] console 14: two handles, the centre and the heading ring, and no touch target beside them" % tag)
+	var cell: Rect2 = me_hits[0]["rect"]
 	check(absf(cell.size.x - 46.0 * u) < 0.01 and absf(cell.size.y - 23.0 * sqrt(3.0) * u) < 0.01 and _near(cell.get_center(), c, 0.01), "[%s] (sh1) the centre is a regular flat-top hexagon of side 23 CSS px about the centre" % tag)
 	# The mesh absent for a permission: the centre is the way to Allow all, and a touch asks it.
 	var fb := Fakes.FakeBackend.new()
@@ -338,14 +341,16 @@ func _one_hexy(side: float, u: float, tag: String, uu: float, c: Vector2) -> voi
 	# A touch on the mark opens its shell.
 	check(f.hit_at(_at(side, UNK, 0.0)) == {"do": "peer", "id": "A", "name": "hexy-A"}, "[%s] the mark is a handle: it names the Hexy" % tag)
 	_press(m, f, _at(side, UNK, 0.0), 100, u, tag)
-	check(m.face_view(5)["selected"] == "A" and f.hits.size() == 3, "[%s] a touch on the mark takes it as the other one: three handles (chat, match, leave), no centre handle" % tag)
 	var acts: Array = f.hits.filter(func(h): return h["action"].get("do") == "peer_act")
+	# (gd6 connect) the heading ring stays under the shell as its reading's one handle
+	check(m.face_view(5)["selected"] == "A" and acts.size() == 3 and f.hits.all(func(h): return h["action"].get("do") in ["peer_act", "heading"]),
+		"[%s] a touch on the mark takes it as the other one: three handles (chat, match, leave), no centre handle" % tag)
 	var cells_ok: bool = acts.size() == 3
 	for i in range(mini(3, acts.size())):
 		var want: Vector2 = c + Vector2(sin(deg_to_rad(ACT_ANGLES[i])), -cos(deg_to_rad(ACT_ANGLES[i]))) * 20.0 * sqrt(3.0) * 1.85 * u * 0.78
 		cells_ok = cells_ok and acts[i]["action"]["act"] == ACT_WORDS[i] and _near((acts[i]["rect"] as Rect2).get_center(), want, 0.05)
 	check(cells_ok, "[%s] the three acts sit about the centre: chat at 120, match at 240, leave at 0 degrees" % tag)
-	check(f.hit_at(c).get("do") != "peer_close" and _words(f) == ["chat", "match", "leave"], "[%s] no centre handle; one short word under each icon (%s)" % [tag, str(_words(f))])
+	check(f.hit_at(c).get("do") != "peer_close" and _words(f).all(func(w): return String(w).ends_with(" m")), "[%s] no centre handle; the three icons are geometry with no word (only the rings' metres are text) (%s)" % [tag, str(_words(f))])
 	var back: Array = _items(f, "circle").filter(func(it): return bool(it["filled"]) and _same_rgb(it["color"], Kit.WELL) and (it["c"] as Vector2).distance_to(c) < 0.01)
 	check(back.size() == 3 and absf(back[0]["r"] - side * 0.5) < 0.01 and absf(back[1]["r"] - side * 0.4735) < 0.01 and absf(back[2]["r"] - side * 0.4384) < 0.01
 		and back[2]["color"].a == 1.0 and back[0]["color"].a < back[1]["color"].a, "[%s] the dark disc over the radar: opaque to .438 of the side, clear at the circle" % tag)
@@ -486,7 +491,8 @@ func _bump(side: float, u: float, tag: String, uu: float, c: Vector2) -> void:
 		var want: float = 0.12 + 0.88 * float(cells[k]) / 0.9
 		ok = ok and absf(rim[k]["color"].a - want) < 1e-5
 	check(ok and absf(rim[1]["color"].a - 1.0) < 1e-6, "[%s] the brain's compass cells light the rim; the bump on cell 1" % tag)
-	check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] the rim is a reading, not a handle" % tag)
+	# (gd6 connect, owner 2026-11-17) the rim is the real heading ring: a reading with one handle that says it
+	check(f.hit_at(_at(side, 90.0, 45.0)) == {"do": "heading"}, "[%s] the rim is a reading with one handle, the heading ring" % tag)
 
 
 ## A phone holds an idle together dictionary even before anyone is near.
@@ -499,7 +505,8 @@ func _idle_together(side: float, u: float, tag: String, uu: float, c: Vector2) -
 		var f = _face(m, side, u, tag)
 		check(v.get("joined") is Array and v.shell == null, "[%s] idle phone fixture reaches the joined array without a shell" % tag)
 		check(f.hit_at(c) == {"do": "allow" if absent else "me"}, "[%s] idle phone keeps its centre handle (absent=%s)" % [tag, absent])
-		check(f.hit_at(_at(side, 90.0, 45.0)).is_empty(), "[%s] idle phone: no heading handle on Connect (it moved to Live)" % tag)
+		# (gd6 connect, owner 2026-11-17) the heading ring is on Connect again, as a reading with one handle
+		check(f.hit_at(_at(side, 90.0, 45.0)) == {"do": "heading"}, "[%s] idle phone: the heading ring is the rim's one handle" % tag)
 		# (gd6 connect) no sweep: a hair turning on the model's clock read nothing
 		check(v.sweep == null and not _items(f, "line").any(func(it): return _near(it.a, c, 0.01)), "[%s] idle phone draws no sweep" % tag)
 

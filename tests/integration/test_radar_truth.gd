@@ -225,6 +225,9 @@ func _chat_without_figure(peer: String, figure_at: int) -> void:
 
 
 ## Both physical screen sizes use the app's layout and the real face canvas.
+var _blip_norm: Dictionary = {}
+
+
 func _phone_sizes(peer: String, slot: int, angle: float, phase: String) -> void:
 	var face = faces[1]
 	var saved_size: Vector2 = face.size
@@ -234,9 +237,14 @@ func _phone_sizes(peer: String, slot: int, angle: float, phase: String) -> void:
 		face.size = Vector2.ONE * radius * 2.0
 		face.show_view(views[1], float(layout.u))
 		var mark: Dictionary = _mark(1, peer)
-		var expected: Vector2 = face.size / 2.0 + Vector2.from_angle(deg_to_rad(angle - 90.0)) * radius * 0.9 * 0.56
-		check(mark.slot == slot and mark.angle == angle and face.blip_at(views[1], mark).is_equal_approx(expected),
-			"%dx%d %s: same slot and blip position on the original room ring" % [int(size.x), int(size.y), phase])
+		# (gd6 connect) the blip stands where the measured metres put it on the real rings (view.metric), a
+		# fraction of the face's half side at the metric's angle: the same place, scaled, on every screen.
+		var expected: Vector2 = face.blip_at(views[1], mark)
+		var norm: Vector2 = (expected - face.size / 2.0) / (face.size.x / 2.0)
+		var same: bool = not _blip_norm.has(phase + peer) or (_blip_norm[phase + peer] as Vector2).is_equal_approx(norm)
+		_blip_norm[phase + peer] = norm
+		check(mark.slot == slot and mark.angle == angle and same and norm.length() > 0.05 and norm.length() < 1.0,
+			"%dx%d %s: same slot and blip position on the real ring (%s)" % [int(size.x), int(size.y), phase, str(norm)])
 		check(face.items.any(func(it): return it.type == "circle" and (it.c as Vector2).is_equal_approx(expected)),
 			"%dx%d %s: canvas draws the blip at that position" % [int(size.x), int(size.y), phase])
 	face.size = saved_size
@@ -278,7 +286,8 @@ func _mark(phone: int, peer: String) -> Dictionary:
 
 func _peer_tick(phone: int, mk: Dictionary) -> bool:
 	var at: Vector2 = faces[phone].blip_at(views[phone], mk)
-	return faces[phone].items.any(func(it): return it.type == "line" and (it.a as Vector2).distance_to(at) < 4.0 and (it.b as Vector2).distance_to(at) < 10.0)
+	# a short stroke on its blip; (gd6 connect) with metres known, a small nose triangle at the blip
+	return faces[phone].items.any(func(it): return it.type == "line" and (it.a as Vector2).distance_to(at) < 4.0 and (it.b as Vector2).distance_to(at) < 10.0) 		or faces[phone].items.any(func(it): return it.type == "poly" and (it.pts as PackedVector2Array).size() == 3 and (it.pts as PackedVector2Array).has(it.pts[0]) and (it.pts as PackedVector2Array)[0].distance_to(at) < 12.0)
 
 
 func _finish(key_dir: String) -> void:

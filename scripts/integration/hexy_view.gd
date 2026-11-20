@@ -691,7 +691,7 @@ func _attach_share_pipes() -> void:
 	share_pipes = (load(SHARE_PIPES_PATH) as GDScript).new()
 	share_pipes.name = "SharePipes"
 	share_pipes.model_of = func() -> Object: return model
-	share_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Time.get_ticks_msec()
+	share_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Clock.now_ms()
 	add_child(share_pipes)
 
 
@@ -703,7 +703,7 @@ func _attach_learn_pipes() -> void:
 	learn_pipes = (load(LEARN_PIPES_PATH) as GDScript).new()
 	learn_pipes.name = "LearnPipes"
 	learn_pipes.model_of = func() -> Object: return model
-	learn_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Time.get_ticks_msec()
+	learn_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Clock.now_ms()
 	add_child(learn_pipes)
 
 

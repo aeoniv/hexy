@@ -10,6 +10,7 @@ var failed: bool = false
 
 func _initialize() -> void:
 	var m = Model.new()
+	m.set_meta("connect_birth_asked", true)  # (gd6) the birth question is asked once at open: its own tests (test_connect_compat); this one is about readings
 	var lines: Dictionary = {}
 	for i in range(200):
 		var t: int = 1000 * (i + 1)
