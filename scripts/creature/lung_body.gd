@@ -1137,6 +1137,9 @@ func _apply_moving_tint() -> void:
 func shown() -> PackedStringArray:
 	var out: PackedStringArray = PackedStringArray()
 	for n: String in _parts:
+		# (b179) the pearl leads the lóng: not one of its seven parts
+		if n == "pearl":
+			continue
 		if (_parts[n] as Node3D).visible:
 			out.append(n)
 	out.sort()
@@ -1172,7 +1175,7 @@ func _play(c: String) -> void:
 	clip = c
 	if c == "surge":
 		_surge_left = 0.9
-		head_speed = scene_size.x * 0.7
+		startle(0.6)
 
 
 func _on_finished(c: StringName) -> void:
@@ -1327,24 +1330,88 @@ func _trail_push(p: Vector2) -> void:
 ## glide with surges, never leaving the plane (the body stays on screen).
 func steer(dt: float) -> void:
 	_t += dt
+	# the brain's latest command, eased at frame rate (a spring toward each beat's reading)
+	var k: float = 1.0 - exp(-dt * 2.5)
+	bias_now = lerpf(bias_now, drive_bias, k)
+	arousal_now = lerpf(arousal_now, drive_arousal, k)
+	gain_now = lerpf(gain_now, drive_gain, k)
 	var to: Vector2 = target - head_p
 	var dist: float = to.length()
 	var turn: float = 0.0
+	var rate: float = TURN_RATE * gain_now
 	if dist > 0.001:
 		var diff: float = wrapf(to.angle() - head_ang, -PI, PI)
-		turn = clampf(diff, -TURN_RATE * dt, TURN_RATE * dt)
-	turn += 0.55 * sin(_t * 1.9) * dt
+		turn = clampf(diff, -rate * dt, rate * dt)
+	# the central complex's bump, left or right of its centre, bends the head's path
+	turn += BIAS_TURN * bias_now * dt
+	# a startle: the head flinches away (once per startle) and the body surges
+	if _flinch_left > 0.0:
+		var f: float = minf(_flinch_left, dt)
+		_flinch_left -= f
+		turn += _flinch_dir * FLINCH_RATE * f
 	head_ang = wrapf(head_ang + turn, -PI, PI)
 	_turn_now = lerpf(_turn_now, turn / maxf(dt, 0.001), 1.0 - exp(-dt * 6.0))
 	var w: float = scene_size.x
-	var surge: float = pow(maxf(0.0, sin(_t * 0.8)), 3.0)
-	var want: float = clampf(dist * 1.1, w * 0.12, w * 0.5) * (0.85 + 0.5 * surge)
+	var want: float = clampf(dist * 1.1, w * 0.12, w * 0.5) * (0.75 + 0.8 * arousal_now)
 	head_speed = lerpf(head_speed, want, 1.0 - exp(-dt * 2.0))
 	head_p += Vector2.from_angle(head_ang) * head_speed * dt
 	var m: Vector2 = scene_size * 0.5 - Vector2.ONE * spacing * 0.8
 	head_p = head_p.clamp(-m, m)
 	if head_p.distance_to(_trail[_trail_head]) > spacing * 0.12:
 		_trail_push(head_p)
+
+
+## (b180, owner: "use the fly brain to drive the animation") THE BRAIN DRIVES THE HEAD. Each
+## ring beat hands the fly brain's own outputs (ring.gd fly_drive): the central complex's
+## 8-sector bump and its coherence, the giant fibre's startle and the optic lobe's looming.
+## The bump's left-right asymmetry bends the head's path, the coherence sets how firmly it
+## turns, arousal (startle, looming, coherence) its speed; a new startle is a flinch and a
+## surge. steer() eases toward these at frame rate; nothing here simulates a brain again.
+const BIAS_TURN: float = 1.1
+const FLINCH_RATE: float = 6.0
+var drive_bias: float = 0.0
+var drive_arousal: float = 0.3
+var drive_gain: float = 1.0
+var bias_now: float = 0.0
+var arousal_now: float = 0.3
+var gain_now: float = 1.0
+var _flinch_left: float = 0.0
+var _flinch_dir: float = 1.0
+var _was_startled: bool = false
+
+
+func set_drive(d: Variant) -> void:
+	if not (d is Dictionary):
+		return
+	var cx: Variant = (d as Dictionary).get("cx")
+	if cx is Array and (cx as Array).size() == 8:
+		var sx: float = 0.0
+		var tot: float = 0.0
+		for i in range(8):
+			var a: float = maxf(float(cx[i]), 0.0) if (cx[i] is float or cx[i] is int) else 0.0
+			sx += a * sin(TAU * float(i) / 8.0)
+			tot += a
+		drive_bias = clampf(sx / tot, -1.0, 1.0) if tot > 1e-6 else 0.0
+	var coh: float = _num(d.get("coherence"), 0.5)
+	var st: float = _num(d.get("startle"), 0.0)
+	var loom: float = _num(d.get("looming"), 0.0)
+	drive_gain = 0.6 + 0.8 * clampf(coh, 0.0, 1.0)
+	drive_arousal = clampf(0.2 + 0.3 * coh + st + 0.5 * loom, 0.0, 1.5)
+	var startled: bool = bool(d.get("is_startled", false)) or st > 0.5
+	if startled and not _was_startled:
+		startle(st)
+	_was_startled = startled
+
+
+## A startle: the head flinches away from its heading and the body surges.
+func startle(intensity: float = 1.0) -> void:
+	_flinch_dir = -signf(bias_now) if absf(bias_now) > 0.05 else (1.0 if randf() < 0.5 else -1.0)
+	_flinch_left = 0.12 + 0.12 * clampf(intensity, 0.0, 1.0)
+	head_speed = scene_size.x * (0.6 + 0.4 * clampf(intensity, 0.0, 1.0))
+
+
+static func _num(v: Variant, dflt: float) -> float:
+	return float(v) if (v is float or v is int) and is_finite(float(v)) else dflt
 
 
 ## Places the seven parts on the trail (no allocation).

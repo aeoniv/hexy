@@ -390,6 +390,11 @@ func tick(now_ms: int) -> Dictionary:
 	last_tick["gravity"] = telemetry.get("gravity")
 	var fly: Dictionary = brain.character.get_fly_state() if brain.character != null else {}
 	last_tick["curl"] = float(fly["curl"]) if fly.get("curl") is float else null
+	# (b180, owner: the brain drives Hexy) the fly brain's own outputs for the lóng's head:
+	# the central complex's bump (8 sectors) and coherence, the giant fibre's startle, looming
+	last_tick["fly_drive"] = {"cx": fly.get("cx_activity"), "coherence": fly.get("coherence"),
+		"startle": fly.get("startle"), "is_startled": fly.get("is_startled"), "curl": fly.get("curl"),
+		"looming": fly.get("looming"), "heading": fly.get("heading_rad")}
 	# Record the hour before constructing the wallet's history count.
 	_rhythm_feed(now_ms, machine)
 	last_tick.merge(tick_time.tick(rhythm.levels(), judgement.X), true)
