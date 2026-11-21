@@ -20,6 +20,9 @@ const QuestScript := preload("res://scripts/logic/q6/quest.gd")
 const ExploreScript := preload("res://scripts/logic/q6/explore.gd")
 const MovesScript := preload("res://scripts/logic/journal/moves.gd")
 const GoalBearing := preload("res://scripts/integration/goal_bearing.gd")
+const FormsScript := preload("res://scripts/logic/q6/forms.gd")
+const HavataSign := preload("res://scripts/logic/body/havata_sign.gd")
+const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 
 const META: String = "hexy_game"
 const DONE: String = "Done"
@@ -40,6 +43,18 @@ var accel_of: Callable = func() -> Vector3: return Input.get_accelerometer()
 var now_of: Callable = func() -> int: return Clock.now_ms()
 var has_motion: Callable = func() -> bool: return OS.has_feature("android") or OS.has_feature("ios")
 var moves = MovesScript.new()
+## (step 3) the saved forms, beside the journal (a test points both at its scratch folder)
+var forms = FormsScript.FormStore.new()
+## (step 3) the held skeleton now: 33 x (x, y, z, vis) or empty (the pose camera off / stale)
+var pose_of: Callable = Callable()
+## (step 3) the learned poses with a Havata sign: {name lowercased: sign}
+var learned_of: Callable = Callable()
+## A test's stand-in for the camera's sign (-1 none).
+var sign_of: Callable = Callable()
+var _held_sign: int = -1
+var _held_s: float = 0.0
+## The last cast: its figure and the next one (a form walks toward the next).
+var last_cast: Dictionary = {}
 
 var session = null
 var quest: Dictionary = {}
@@ -65,6 +80,12 @@ func bind(m: Object) -> void:
 	if m != null:
 		m.set_meta(META, self)
 		model_of = func() -> Object: return m
+
+
+## Point the journal and the forms at one folder (a test's scratch folder).
+func set_journal_dir(dir: String) -> void:
+	moves = MovesScript.new(dir.path_join("moves.jsonl"))
+	forms = FormsScript.FormStore.new(dir.path_join("forms.json"))
 
 
 func _model() -> Object:
@@ -139,6 +160,9 @@ func typed(text: String) -> bool:
 	var low: String = t.to_lower()
 	if low == "explore":
 		start_cast("explore")
+		return true
+	if low == "form" or low == "forms" or low.begins_with("form ") or low.begins_with("my form "):
+		_form_typed(t, low)
 		return true
 	if low in ["quest", "next step", "what next", "what next?"]:
 		quest_now()
@@ -222,6 +246,7 @@ func _finish() -> void:
 	var ro: Object = m.get_meta("reflect_ctl") if m != null and m.has_meta("reflect_ctl") else null
 	if ro != null and is_instance_valid(ro) and ro.has_method("take_cast"):
 		ro.call("take_cast", session.throws.duplicate())
+	last_cast = {"bits": int(r.bits), "relating": int(r.relating), "moving": int(r.moving), "question": String(session.question)}
 	if explore_next:
 		start_explore(int(r.bits), int(r.moving))
 	else:
@@ -254,7 +279,7 @@ func give_quest(bits: int) -> void:
 
 
 func _quest_done(tapped: bool) -> Dictionary:
-	var ok: bool = QuestScript.checked(quest, _sense_view())
+	var ok: bool = FormsScript.done(quest) if String(quest.get("check", "")) == "pose" else QuestScript.checked(quest, _sense_view())
 	if ok or not bool(has_motion.call()):
 		return _quest_end("done", ok)
 	if tapped:
@@ -265,7 +290,8 @@ func _quest_done(tapped: bool) -> Dictionary:
 func _quest_end(result: String, sensed: bool) -> Dictionary:
 	print("hexy proof: game_quest_end result=%s sensed=%s lens=%s" % [result, str(sensed), String(quest.get("lens", ""))])
 	moves.add({"kind": "quest", "at": Clock.wall_now_ms(), "lens": String(quest.get("lens", "")), "text": String(quest.get("text", "")),
-		"result": result, "sensed": sensed, "hex": int(quest.get("hex", 0))})
+		"result": result, "sensed": sensed, "hex": int(quest.get("hex", 0)), "to": int(quest.get("to", quest.get("hex", 0))),
+		"poses": quest.get("poses", [])})
 	_close(quest_drop)
 	if result == "done":
 		say("Done, and I felt it." if sensed else "Done.")
@@ -333,7 +359,9 @@ func _process(_delta: float) -> void:
 	if not quest.is_empty() or not explore.is_empty():
 		_walk_step(now)
 		_sense["peer_near"] = not GoalBearing.friend(_tick()).is_empty()
-	if not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
+	if not quest.is_empty() and String(quest.get("check", "")) == "pose":
+		_pose_step(dt)
+	elif not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
 		_quest_end("done", true)
 	if not explore.is_empty():
 		_explore_step()
@@ -412,3 +440,122 @@ func _on_dip(_nudge: Dictionary) -> void:
 	if casting() or _offer_drop != "":
 		return
 	_offer_drop = say("A dip in your rhythm is ahead. Cast for a next step?", [CAST_CHIP, LATER])
+
+
+# --- (step 3) body forms ---------------------------------------------------------------------
+
+## Your hexagram now: the rhythm's, else the last cast's; -1 none.
+func hex_now() -> int:
+	var rh: Variant = _tick().get("rhythm")
+	if rh is Dictionary and (rh as Dictionary).get("hex") != null:
+		return int((rh as Dictionary).hex) & 63
+	return int(last_cast.get("bits", -1))
+
+
+## The learned poses with a sign, {name: sign} (RemoteMap's own poses on the phone).
+func learned_poses() -> Dictionary:
+	if learned_of.is_valid():
+		return learned_of.call()
+	var out: Dictionary = {}
+	var rm: GDScript = load("res://scripts/logic/body/remote_map.gd")
+	var cs: Dictionary = rm.call("customs")
+	for id in cs:
+		var e: Dictionary = cs[id]
+		if String(e.get("kind", "")) == "pose" and e.get("sign") != null:
+			out[String(e.get("name", id)).to_lower()] = int(e.sign)
+	return out
+
+
+func _form_typed(t: String, low: String) -> void:
+	if low == "forms":
+		var all: Dictionary = forms.all()
+		say("Your forms: " + (", ".join(PackedStringArray(all.keys())) if not all.is_empty() else "none yet."), [],
+			["Save one: my form NAME: pose, pose, pose (your learned poses)."])
+		return
+	if low.begins_with("my form "):
+		var rest: String = t.substr(8)
+		var ix: int = rest.find(":")
+		if ix < 1:
+			say("Write it like this: my form morning: tree, arms up, warrior.")
+			return
+		var fname: String = rest.left(ix).strip_edges()
+		var r: Dictionary = FormsScript.from_names(Array(rest.substr(ix + 1).split(",")), learned_poses())
+		if not bool(r.ok):
+			say(String(r.why))
+			return
+		forms.save(fname, r.poses)
+		print("hexy proof: game_form_saved name=%s poses=%d" % [fname.replace(" ", "_"), (r.poses as Array).size()])
+		say("Saved your form %s: %d poses. Type: form %s" % [fname, (r.poses as Array).size(), fname.to_lower()])
+		return
+	if low.begins_with("form "):
+		var key: String = low.substr(5).strip_edges()
+		var all2: Dictionary = forms.all()
+		if not all2.has(key):
+			say("No form named %s. Type forms to see yours." % key)
+			return
+		var ps: Array = all2[key]
+		_give(FormsScript.quest_of(ps, int(ps[0]), int(ps[-1]), key))
+		return
+	var from: int = hex_now()
+	if from < 0:
+		say("Shake for a cast first: a form walks from your hexagram now.")
+		start_cast("question")
+		return
+	_give(FormsScript.quest(from, form_target(from)))
+
+
+## Where a form walks: the cast's next hexagram; with no moving line, the whole body turned.
+func form_target(from: int) -> int:
+	if not last_cast.is_empty() and int(last_cast.get("moving", 0)) != 0:
+		return int(last_cast.relating)
+	return from ^ 63
+
+
+## Give a quest made elsewhere (a form): the same bubble and journal as give_quest.
+func _give(q: Dictionary) -> void:
+	if not quest.is_empty():
+		_quest_end("skip", false)
+	quest = q
+	_quest_ms = now_of.call()
+	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
+	_held_sign = -1
+	_held_s = 0.0
+	print("hexy proof: game_quest lens=%s check=%s poses=%d" % [String(quest.lens), String(quest.check), (quest.get("poses", []) as Array).size()])
+	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], ["The camera checks each pose: open Live so it sees you."] if String(quest.check) == "pose" else [])
+
+
+## The sign the camera reads now, -1 none.
+func sign_now() -> int:
+	if sign_of.is_valid():
+		return int(sign_of.call())
+	var n: PackedFloat32Array = PackedFloat32Array()
+	if pose_of.is_valid():
+		n = pose_of.call()
+	else:
+		var m: Object = _model()
+		if m != null and m.has_meta("gesture_skill"):
+			var gs: Object = m.get_meta("gesture_skill")
+			if gs != null and Clock.now_ms() - int(gs.get("_pose_ms")) <= 500:
+				n = gs.get("_pose")
+	if n.size() != 33 * 4:
+		return -1
+	var r: Dictionary = HavataSign.lines(n)
+	return int(r.mask) if int(r.seen) >= 3 else -1
+
+
+func _pose_step(dt: float) -> void:
+	var s: int = sign_now()
+	if s == _held_sign:
+		_held_s += dt
+	else:
+		_held_sign = s
+		_held_s = 0.0
+	var at: int = int(quest.get("at", 0))
+	FormsScript.step(quest, _held_sign, _held_s)
+	if int(quest.at) != at:
+		print("hexy proof: game_form_pose n=%d sign=%d" % [int(quest.at), _held_sign])
+		_held_s = 0.0
+		if FormsScript.done(quest):
+			_quest_end("done", true)
+		else:
+			say(FormsScript.next_cue(quest))
