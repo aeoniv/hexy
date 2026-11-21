@@ -563,12 +563,30 @@ func replay_frame() -> void:
 
 
 var _hitch_said_ms: int = -1
+## (b180) the brain's queued steps run here, BRAIN_BUDGET_US a frame (scripts/logic/brain/character.gd).
+const BRAIN_BUDGET_US: int = 6000
+var _pump_said_ms: int = -1
+
+
+func _pump_brain() -> void:
+	var ch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
+	if ch == null:
+		return
+	if not bool(ch.get("defer_brain")):
+		ch.set("defer_brain", true)
+	var left: int = int(ch.call("pump", BRAIN_BUDGET_US))
+	var now: int = Time.get_ticks_msec()
+	if now - _pump_said_ms > 5000:
+		_pump_said_ms = now
+		print("hexy brain pump: waiting=%d done=%d worst=%d us fps=%d" % [left, int(ch.get("pumped")), int(ch.get("pump_worst_us")), Engine.get_frames_per_second()])
+		ch.set("pump_worst_us", 0)
 func _process(_delta: float) -> void:
 	# (b176) a frame past 100 ms is said once per 5 s (logcat: hexy hitch).
 	if _delta > 0.1 and boot_stage == "done" and Time.get_ticks_msec() - _hitch_said_ms > 5000:
 		_hitch_said_ms = Time.get_ticks_msec()
 		print("hexy hitch: frame %d ms" % int(_delta * 1000.0))
 	_spread_frame()
+	_pump_brain()
 	if boot_stage != "" and boot_stage != "done":
 		_boot_step()
 	_attach_live_deck()

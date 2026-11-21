@@ -502,6 +502,9 @@ func head_px() -> Vector2:
 ## (lung_wire) One tick's data for the wires (hexy_view hands the ring's tick).
 func wire_tick(tick: Dictionary) -> void:
 	wire.tick(LungWireScript.read(tick))
+	# (b180) the fly brain's outputs steer the lóng's head
+	if lung != null:
+		lung.call("set_drive", tick.get("fly_drive"))
 
 
 ## One tick's state: hexy_view hands in {turn, chat_open, find, find_bearing,

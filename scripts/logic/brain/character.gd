@@ -274,6 +274,19 @@ func route_sense(msg: Dictionary) -> String:
 ## instants themselves, not this step) moves the whole gap.
 const MAX_STEP_SEC: float = 1.0
 
+## (b180, A22: the brain stepped once per motion row inside the ring tick, 0.7-1.3 s a beat)
+## THE BRAIN'S QUEUE: every step, every routed sense and the beat's closing work are queued in
+## their order and run by pump() within a per-frame budget. Nothing is dropped or merged:
+## the same steps, with the same dt, in the same order; only the wall time they run at
+## moves off the ring tick. defer_brain false (tests, the desktop) runs the queue at once.
+var defer_brain: bool = false
+var _queue: Array = []
+var _queue_head: int = 0
+## Total queued work done and the longest single item (us), for the cost line.
+var pumped: int = 0
+var pump_worst_us: int = 0
+
+
 func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	# B1: the time handed to the brain is the time that passed on the one
 	# clock since the last beat -- none on the first beat, when nothing has
@@ -286,23 +299,61 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	if fly_brain != null:
 		if halteres.is_empty() or dt_sec > 0.0 or prev_ms < 0:
 			for f in halteres:
-				route_sense(f as Dictionary)
-			fly_brain.bus_tick(dt)
-			_brain_steps += 1
+				_queue.append([0, f])
+			_queue.append([1, dt])
 		else:
 			var at: int = maxi(prev_ms, now_ms - int(MAX_STEP_SEC * 1000.0))
 			for f in halteres:
 				var t: int = clampi(int((f as Dictionary).get("t_ms", now_ms)), at, now_ms)
 				if t > at:
-					fly_brain.bus_tick(float(t - at) / 1000.0)
-					_brain_steps += 1
+					_queue.append([1, float(t - at) / 1000.0])
 					at = t
-				route_sense(f as Dictionary)
-			fly_brain.bus_tick(float(now_ms - at) / 1000.0)
-			_brain_steps += 1
+				_queue.append([0, f])
+			_queue.append([1, float(now_ms - at) / 1000.0])
+	_queue.append([2, [now_ms, dt]])
+	if not defer_brain:
+		pump(-1)
+
+
+## Runs queued brain work in order until `budget_us` is spent (-1: all of it).
+## Returns how many items are still waiting.
+func pump(budget_us: int) -> int:
+	var t0: int = Time.get_ticks_usec()
+	while _queue_head < _queue.size():
+		var it: Array = _queue[_queue_head]
+		_queue_head += 1
+		var a: int = Time.get_ticks_usec()
+		match int(it[0]):
+			0:
+				route_sense(it[1] as Dictionary)
+			1:
+				fly_brain.bus_tick(float(it[1]))
+				_brain_steps += 1
+			2:
+				_close_beat(int(it[1][0]), float(it[1][1]))
+		var b: int = Time.get_ticks_usec()
+		pumped += 1
+		pump_worst_us = maxi(pump_worst_us, b - a)
+		if budget_us >= 0 and b - t0 >= budget_us:
+			break
+	if _queue_head >= _queue.size():
+		_queue.clear()
+		_queue_head = 0
+	elif _queue_head > 256:
+		_queue = _queue.slice(_queue_head)
+		_queue_head = 0
+	return _queue.size() - _queue_head
+
+
+func brain_waiting() -> int:
+	return _queue.size() - _queue_head
+
+
+## The beat's closing work, after its brain steps (was the tail of bus_tick).
+func _close_beat(now_ms: int, dt: float) -> void:
 	if fly_stage != null:
 		var company: Variant = get_fullness(5)
-		fly_stage.step(maxi(now_ms, _last_tick_ms), float(company) if company != null else NAN)
+		fly_stage.step(now_ms, float(company) if company != null else NAN)
 	_sync_open_state()
 	if dt > 0.0 and fly_brain != null and fly_brain.get("line_input") != null:
 		fly_brain.line_input.clear()
