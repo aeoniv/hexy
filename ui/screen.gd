@@ -120,16 +120,6 @@ var _chat_dirty: bool = false
 var _layout_fingers: Dictionary = {}
 
 
-## (debug) The phase slider (ui/phase_debug.gd); null in a release build.
-const PhaseDebugScript = preload("res://ui/phase_debug.gd")
-var phase_debug: Control = null
-
-func _phase_debug_picked(p: int) -> void:
-	var st: Variant = cube.get("creature_stage")
-	if st is Object and is_instance_valid(st):
-		(st as Object).call("set_phase_override", p)
-
-
 func _init() -> void:
 	name = "Screen"
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -154,10 +144,6 @@ func _init() -> void:
 		c.set("on_gesture", gesture)
 	if OS.is_debug_build():
 		chat.room.hits_changed.connect(_chat_hits_changed, CONNECT_DEFERRED)
-		# (debug, build 158) the six phases on a thin slider under Hexy's top band
-		phase_debug = PhaseDebugScript.new()
-		phase_debug.picked.connect(_phase_debug_picked)
-		add_child(phase_debug)
 	var g: Gradient = Gradient.new()
 	g.offsets = PackedFloat32Array([0.0, 0.7, 1.0])
 	g.colors = PackedColorArray([Kit.BG_IN, Kit.BG_OUT, Kit.BG_OUT])
@@ -229,12 +215,6 @@ func layout() -> void:
 	_press.size = size
 	cube.call("layout_scene")
 	var pr: Dictionary = layout_proof()
-	if phase_debug != null:
-		# (b173) small, at the scene's bottom edge (the chat stays at the bottom)
-		var pw: float = minf(column.size.x, size.x - 32.0) * 0.5
-		var ph: float = maxf(16.0, 1.4 * u)
-		phase_debug.size = Vector2(pw, ph)
-		phase_debug.position = Vector2((size.x - pw) * 0.5, sr.end.y - ph - 2.0)
 	var said: String = "cube=%s hexy=%s chat=%s" % [_rs(pr.cube), _rs(pr.hexy), _rs(pr.chat)]
 	if said != _layout_said:
 		_layout_said = said

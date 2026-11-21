@@ -471,9 +471,10 @@ const OWN: PackedStringArray = [
 	"res://tests/ui/test_connect_compat.gd",  # (gd6) own test of this repo, not the frozen source
 	"res://tests/ui/test_connect_graphs.gd",  # (gd6) own test of this repo, not the frozen source
 	"res://tests/ui/test_hexy_on_top.gd",  # (gd6) own test of this repo, not the frozen source
-	"res://tests/ui/test_phase_debug.gd",  # (gd6) own test of this repo, not the frozen source
 	"res://tests/ui/test_share_ring.gd",  # (gd6) own test of this repo, not the frozen source
 	"res://tests/ui/test_teach_grid.gd",  # (gd6) own test of this repo, not the frozen source
+	"res://tests/creature/test_lung_rd.gd",  # (b173) own test of this repo, not the frozen source
+	"res://tests/ui/test_yinyang_layout.gd",  # (b173) own test of this repo, not the frozen source
 ]
 
 var failed: bool = false

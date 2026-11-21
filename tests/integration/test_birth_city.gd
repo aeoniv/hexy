@@ -191,6 +191,12 @@ func _tick_time() -> void:
 	var seeded: Dictionary = tt.birth_set({"date": "2000-03-21", "hour": "12:00", "place": "+00:00"})
 	check(not bool(seeded["ok"]) and String(seeded["reason"]) == TickTime.NOT_TYPED and not FileAccess.file_exists(BIRTH_FILE)
 		and tt.tick(null, 12).get("birth") == null, "a birth_set not from the chat answer: refused, nothing kept, no birth shown (%s)" % str(seeded))
+	# (b174: the A22 kept a v1 "chat" file with 2000-03-21 from 2026-11-17) an old stamp is dropped on load
+	var old := FileAccess.open(BIRTH_FILE, FileAccess.WRITE)
+	old.store_string(JSON.stringify({"kind": "hexy.birth", "v": 1, "by": "chat", "given": {"date": "2000-03-21", "time": "15:00", "utc_offset_minutes": 0}}))
+	old.close()
+	check(TickTime.new(clock, null, BIRTH_FILE).tick(null, 12).get("birth") == null, "an old v1 birth file (2000-03-21): dropped, no date shown")
+	DirAccess.remove_absolute(BIRTH_FILE)
 	var none: Dictionary = tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
 	check(not bool(none["ok"]) and String(none["reason"]) == BirthPlace.NO_RULES and not FileAccess.file_exists(BIRTH_FILE),
 		"birth_set by zone with no rules: refused, nothing kept (%s)" % str(none))

@@ -175,8 +175,10 @@ func build(v: Dictionary) -> void:
 		said.append("%s=%s" % [g[0], ("%d.%d" % [int(gv["king_wen"]), int(gv["line"])]) if gv is Dictionary else "?"])
 	var date: String = String(cr.get("date", ""))
 	var fs: int = clampi(int(rr * 0.16), Style.type_px(Style.SMALL, u), Style.type_px(Style.BODY * 2, u))
-	label(cc + Vector2(0.0, float(fs) * 0.35), date if date != "" else "?", fs, Style.BRIGHT if date != "" else Style.DIM, true)
-	said.append("date=%s r=%d" % [date if date != "" else "?", int(rr)])
+	# (b174) no birth typed in the chat: no date (Hexy asks in the chat), never a "?"
+	if date != "":
+		label(cc + Vector2(0.0, float(fs) * 0.35), date, fs, Style.BRIGHT, true)
+	said.append("date=%s r=%d" % [date if date != "" else "none", int(rr)])
 	# THE MOONS CLOCK, above the radar: 12 positions, 30 deg apart
 	var mp: Dictionary = v.get("moon", {}) if v.get("moon") is Dictionary else {}
 	var tone: String = String(mp.get("tone", ""))
@@ -193,11 +195,17 @@ func build(v: Dictionary) -> void:
 	hit(Rect2(mc.x + ch, mc.y - mr, mr - ch, mr * 2.0), {"do": "moon", "k": "theirs"})
 	var rel: String = String(mp.get("rel", ""))
 	var mfs: int = clampi(int(mr * 0.2), Style.type_px(Style.TINY, u), Style.type_px(Style.BODY, u))
-	var lr: Rect2 = label(mc + Vector2(0.0, float(mfs) * 0.35), rel if rel != "" else "?", mfs, hl if rel != "" else Style.DIM, true)
+	# (b174, owner: "the Moon circle shows ?") the real reading or nothing: the relation with the
+	# friend, else my own design Moon (King Wen.line), else no label
+	var mm: Variant = mp.get("mine")
+	var reading: String = rel if rel != "" else (("%d.%d" % [int(mm["king_wen"]), int(mm["line"])]) if mm is Dictionary and (mm as Dictionary).has("king_wen") else "")
+	var lr: Rect2 = Rect2()
+	if reading != "":
+		lr = label(mc + Vector2(0.0, float(mfs) * 0.35), reading, mfs, hl, true)
 	hit(Rect2(mc - Vector2(ch, ch), Vector2(ch, ch) * 2.0), {"do": "moon", "k": "link"})
 	if lr.size.x > ch * 2.0:
 		pass  # a long name overflows the centre's touch; its middle stays inside it
-	said.append("moon=%s rel=%s kind=%d" % [tone if tone != "" else "?", rel if rel != "" else "?", int(mp.get("kind", -1))])
+	said.append("moon=%s rel=%s kind=%d" % [tone if tone != "" else "none", rel if rel != "" else "none", int(mp.get("kind", -1))])
 	var line_said: String = " ".join(said)
 	if line_said != _said:
 		_said = line_said
