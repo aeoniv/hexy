@@ -133,6 +133,9 @@ func _slot(m: Object, id: String) -> Dictionary:
 
 func _test(ring: Object, m: Object) -> void:
 	ProofScript.tail.clear()
+	# (gd6, build 172) tilt folded into motion: no Learn line asks to tilt the phone
+	var LS = load("res://scripts/integration/model/learn_slots.gd")
+	check(not str(LS.SAYS).to_lower().contains("tilt") and not str(LS.DO_NOW).to_lower().contains("tilt"), "Learn motion's words never say tilt (%s)" % String(LS.SAYS["motion"]))
 	# ring
 	_face.show_view(m.face_view(4), 1.0)
 	var slots: Array = m.face_view(4).slots

@@ -360,6 +360,9 @@ func _drive_ball(d: Dictionary) -> void:
 				bits |= 1 << i
 	ball.set_strut_fresh(fresh)
 	ball.set_hexagram(bits, int(d.get("moving", -1)))
+	if lung != null:
+		lung.call("set_fresh", fresh if fresh > 0 else 63)
+		lung.call("set_moving", int(d.get("moving", -1)))
 	var hd: Variant = d.get("heading")
 	var oa: Variant = d.get("octopamine")
 	var da: Variant = d.get("dopamine")
@@ -452,13 +455,16 @@ func wire_tick(tick: Dictionary) -> void:
 func mascot_tick(i: Dictionary) -> void:
 	var fr: Dictionary = MascotScript.friend_of(i.get("peers"))
 	i["friend"] = fr.near
-	i["idle_s"] = float(Time.get_ticks_msec() - _touched_ms) / 1000.0 if _touched_ms > 0 else MascotScript.REST_S
+	i["idle_s"] = float(Clock.now_ms() - _touched_ms) / 1000.0 if _touched_ms > 0 else MascotScript.REST_S
 	var s: String = MascotScript.select(i)
 	var bearing: float = float(fr.bearing) if s == "friend" else float(i.get("find_bearing", 0.6)) if s == "finding" else 0.0
 	if lung != null:
 		var hx: Variant = i.get("hex")
 		if hx is int or hx is float:
 			lung.call("set_bits", int(hx))
+		var mv: Variant = i.get("moving")
+		if mv is int or mv is float:
+			lung.call("set_moving", int(mv))
 		# (lung_wire 8) a friend goal with a bearing: chase the pearl toward it (idle/resting/friend only)
 		_wire_chase = wire.chase != null and s in ["idle", "resting", "friend"]
 		lung.call("play_state", "finding" if _wire_chase else s)
@@ -602,6 +608,14 @@ func _frame_original() -> void:
 
 ## The drawn shells' box in the stage's space (the phase's own body).
 func _drawn_bounds() -> AABB:
+	if lung != null and lung.has_method("drawn_bounds"):
+		var x: Transform3D = Transform3D.IDENTITY
+		var n: Node = lung
+		while n != null and n != self:
+			if n is Node3D:
+				x = (n as Node3D).transform * x
+			n = n.get_parent()
+		return x * (lung.call("drawn_bounds") as AABB)
 	var out: AABB = AABB()
 	var any: bool = false
 	var meshes: Array = (lung.get("_parts") as Dictionary).values() if lung != null else (rd.get("shell_mesh_instances") as Dictionary).values()
@@ -643,7 +657,7 @@ func ball_tap(p: Vector2, box: Vector2) -> Dictionary:
 		if lung != null:
 			lung.call("play_once", "happy")
 		rd.call("apply_impulse", 1.0)
-		_touched_ms = Time.get_ticks_msec()
+		_touched_ms = Clock.now_ms()
 		print("hexy proof: " + mascot.proof(_mascot_t))
 		return {}
 	if not ball_disc.has_point(point):
@@ -701,7 +715,7 @@ func orbit(delta: Vector2) -> void:
 		_drag_px += delta
 		_drag_idle = 0.0
 		mascot.drag(_drag_px, maxf(ball_disc.size.x, 1.0))
-		_touched_ms = Time.get_ticks_msec()
+		_touched_ms = Clock.now_ms()
 		return
 	rd_root.rotation.y += delta.x * ORBIT_PER_PX
 	rd_root.rotation.x = clampf(rd_root.rotation.x + delta.y * ORBIT_PER_PX, -PITCH_MAX, PITCH_MAX)

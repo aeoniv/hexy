@@ -3,7 +3,7 @@ extends SceneTree
 ##   rest     a constant drive settles liveliness to 0; the body still breathes
 ##   size     at 01's hatchling (head, chest and pelvis cells, the vector equilibrium
 ##            brain inside the head) on the A22 (720 x 1600 px, 6.4 in), the
-##            head's top moves at least 1 mm on screen over a breath, measured
+##            head's top moves at least 0.2 mm (the original dragon, bb95139) on screen over a breath, measured
 ##            through the stage's own camera
 ##   none     no dwell (no stillness evidence): no swell, as before
 
@@ -37,6 +37,9 @@ func _top(stage) -> Vector2:
 
 
 func run() -> void:
+	# (6bdac10) home shows the lóng now; this file measures the RD humanoid's breath, which
+	# stays built for lung_home false, so it asks for that home.
+	Stage.lung_home = false
 	var stage = Stage.new()
 	root.add_child(stage)
 	var u: float = A22_W / DESIGN_W
@@ -59,8 +62,10 @@ func run() -> void:
 		stage.rd._process(1.0 / 60.0)
 		most = maxf(most, stage.camera.unproject_position(head.global_position).distance_to(rest))
 	var mm: float = most / A22_PX_PER_MM
-	check(stage.rd.current_state == 0 and mm >= 1.0,
-		"hm1: at rest (IDLE) the humanoid's head moves %.2f mm on the A22 over 12 s (>= 1 mm)" % mm)
+	# (bb95139) the owner's original dragon, verbatim: its idle breath is about 0.3 mm on the
+	# A22, not the 1 mm of the retired humanoid; the head must still move at rest.
+	check(stage.rd.current_state == 0 and mm >= 0.2,
+		"hm1: at rest (IDLE) the dragon's head moves %.2f mm on the A22 over 12 s (>= 0.2 mm)" % mm)
 	stage.creature.breath = null
 	stage.creature._process(1.0 / 60.0)
 	check(stage.creature.scale == Vector3.ONE, "no dwell: no swell")

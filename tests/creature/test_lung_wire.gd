@@ -38,6 +38,12 @@ func run() -> void:
 	check(hi.speed > lo.speed and hi.float > lo.float, "energy: speed and float height")
 	var bright: Dictionary = W.blend({"glow": 1.0}, 0.0, 0.5, 0.0)
 	check(bright.glow > lo.glow, "mood line 2: glow")
+	var tp_front: Vector3 = W.torus_point(0.0, 0.92, 0.46, 0.30, 0.0)
+	var tp_back: Vector3 = W.torus_point(PI, 0.92, 0.46, 0.30, 0.0)
+	var tp_yang: Vector3 = W.torus_point(PI * 0.5, 0.92, 0.46, 0.30, 0.0)
+	var tp_yin: Vector3 = W.torus_point(-PI * 0.5, 0.92, 0.46, 0.30, 0.0)
+	check(tp_front.z > 0.2 and tp_back.z < -0.1 and tp_yang.x > 0.3 and tp_yang.y < -0.3 and tp_yin.x < -0.3 and tp_yin.y > 0.3,
+		"(1,2) Yin-Yang Torus weaves through Yang & Yin vortices in 2D while separating front/back S-crossings in 3D depth")
 	# the eased instance
 	var w = W.new()
 	w.tick(W.read({"rhythm": {"nudge": {"dip": true, "end": 3}}}))
@@ -61,6 +67,12 @@ func run() -> void:
 	_run(w, 3.0)
 	check(absf(w.chase_yaw - 0.8) < 0.02, "turns toward the friend, eased")
 	check(w.proof().begins_with("lung_wire dip=1 stretch=1 act_tempo=0") and w.proof_due() != "" and w.proof_due() == "", "proof on change only")
+	# 60 Hz IMU whip wave & VOR gaze counter-stabilization mechanics
+	w.set_imu(Vector3(4.5, -8.0, 2.0), Vector3(0.5, -1.2, 0.3))
+	_run(w, 0.5)
+	check(absf(w.imu_roll) > 0.05 and w.imu_surge > 0.05 and w.imu_whip(6).length() > w.imu_whip(1).length() and is_equal_approx(w.vor_offset().x, -w.imu_roll * 0.65),
+		"mechanics: 60 Hz IMU drives phase-delayed whip wave along spine and VOR gaze counter-stabilization")
+	w.set_imu(null)
 	# the stage with the long
 	StageScript.lung_home = true
 	var st = StageScript.new()

@@ -29,7 +29,7 @@ const BODY: String = "body"
 ## The other sense cells the old honeycomb had (each still opens its card).
 const EXTRA: PackedStringArray = ["near", "steps", "body", "peer", "clock", "camera", "sight", "words"]
 const SAYS: Dictionary = {
-	"motion": "Move, shake or tilt the phone and I answer it.",
+	"motion": "Move or shake the phone and I answer it.",
 	"light": "Cover the top of the phone and I answer it.",
 	"mic": "Make a sound and I start a rhythm.",
 	"baro": "Go up or down a floor and I answer it.",
@@ -41,7 +41,7 @@ const SAYS: Dictionary = {
 	"words": "Words are read from the chat, not here.",
 }
 ## What the person does now, per slot.
-const DO_NOW: Dictionary = {"near": "cover the top of the phone", "steps": "walk", "motion": "move, shake or tilt the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
+const DO_NOW: Dictionary = {"near": "cover the top of the phone", "steps": "walk", "motion": "move or shake the phone", "light": "cover the top of the phone", "mic": "clap or make the sound",
 	"baro": "go up or down a floor", "loc": "go somewhere and stay"}
 ## The sense a try is judged on and its unit (practice.gd MIN_STEP).
 const JUDGED: Dictionary = {"motion": ["body", "m/s²"], "light": ["light", "lx"], "mic": ["sound", "%"],

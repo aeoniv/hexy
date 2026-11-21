@@ -32,6 +32,7 @@ extends RefCounted
 
 const DragonMood = preload("res://scripts/logic/rhythm/dragon_mood.gd")
 const Connect = preload("res://scripts/integration/model/connect.gd")
+const MotionSeam = preload("res://scripts/logic/senses/motion_seam.gd")
 
 const EASE_S: float = 0.6
 const DIP_S: float = 2.0
@@ -43,6 +44,8 @@ const SWAY_RAD: float = 0.08
 const CHASE_MAX: float = 1.2
 const NUDGE_EVERY_S: float = 7.0
 const LOG_S: float = 30.0
+const TORUS_OMEGA: float = 0.85
+const IMU_TILT_MAX: float = 0.38
 
 
 # -- the pure maps ----------------------------------------------------------------
@@ -127,6 +130,19 @@ static func blend(mood_in: Dictionary, rest: float, en: float, ln: float) -> Dic
 	}
 
 
+## (1,2) Yin-Yang Torus trajectory point in screen-aligned torus coordinates (u, v, w):
+## s in [-PI, PI] maps monotonically along the Taijitu S-meridian axis while weaving through
+## the Yin (+v, left) and Yang (-v, right) vortices in 2D and orbiting the 3D torus tube in w.
+static func torus_point(s: float, r_maj: float = 0.92, h_pol: float = 0.46, r_z: float = 0.30, beta: float = 0.0, flow: float = 0.0) -> Vector3:
+	var u_norm: float = clampf(s / PI, -1.25, 1.25)
+	var a0: float = r_maj * u_norm + 0.10 * r_maj * sin(s)
+	var b0: float = -h_pol * sin(s * 0.88) + 0.12 * h_pol * sin(2.0 * s - flow)
+	var w0: float = r_z * cos(s * 0.85 - 0.65 - flow * 0.6)
+	var cb: float = cos(beta)
+	var sb: float = sin(beta)
+	return Vector3(a0 * cb - b0 * sb, a0 * sb + b0 * cb, w0)
+
+
 # -- the eased instance -----------------------------------------------------------
 
 var mood: Dictionary = DragonMood.neutral()
@@ -157,6 +173,15 @@ var chase_yaw: float = 0.0
 var stretch: float = 0.0
 var dip: float = 0.0
 var nudge: float = 0.0
+var torus_phase: float = 0.0
+var imu_pitch: float = 0.0
+var imu_roll: float = 0.0
+var imu_yaw_rate: float = 0.0
+var imu_pitch_rate: float = 0.0
+var imu_surge: float = 0.0
+var _imu_override: bool = false
+var _imu_g_in: Vector3 = Vector3.ZERO
+var _imu_w_in: Vector3 = Vector3.ZERO
 var _logged: String = ""
 var _log_t: float = -1000.0
 var _dip_count: int = 0
@@ -190,6 +215,31 @@ func stretching() -> bool:
 	return _stretch_left > 0.0
 
 
+## Direct 60 Hz IMU injection (for sensor tests or external seams); pass null to resume MotionSeam polling.
+func set_imu(grav: Variant, gyro: Variant = null) -> void:
+	if grav is Vector3:
+		_imu_override = true
+		_imu_g_in = grav as Vector3
+		_imu_w_in = gyro as Vector3 if gyro is Vector3 else Vector3.ZERO
+	else:
+		_imu_override = false
+
+
+## Phase-delayed IMU whip offset (x = roll whip, y = pitch whip) for spine node k (0=head .. 8=tail2).
+func imu_whip(k: int) -> Vector2:
+	var lag: float = float(k) * 0.42
+	var wave: float = sin(torus_phase * 2.5 - lag) * imu_surge * 0.14
+	var gain: float = 0.45 + 0.12 * float(k)
+	var wx: float = imu_roll * gain - imu_yaw_rate * float(k) * 0.025 + wave
+	var wy: float = imu_pitch * gain - imu_pitch_rate * float(k) * 0.025 + cos(torus_phase * 2.5 - lag) * imu_surge * 0.10
+	return Vector2(wx, wy)
+
+
+## Vestibulo-Ocular Reflex (VOR) counter-rotation to keep head/eyes stabilized on the user during phone tilt.
+func vor_offset() -> Vector2:
+	return Vector2(-imu_roll * 0.65, -imu_pitch * 0.65)
+
+
 func step(dt_in: float) -> void:
 	var dt: float = clampf(dt_in, 0.0, 0.05)
 	_t += dt
@@ -220,6 +270,26 @@ func step(dt_in: float) -> void:
 		_nudge_t = 0.0
 		nudge = 1.0
 	nudge = maxf(nudge - dt * 1.5, 0.0)
+	# 60 Hz IMU sensor coupling into the 3D Yin-Yang Torus inclination and flow velocity
+	var g_raw: Variant = _imu_g_in if _imu_override else MotionSeam.gravity()
+	if not (g_raw is Vector3) or (g_raw as Vector3).length_squared() < 0.05:
+		g_raw = MotionSeam.accelerometer()
+	var target_pitch: float = 0.0
+	var target_roll: float = 0.0
+	if g_raw is Vector3 and (g_raw as Vector3).length_squared() >= 0.05:
+		var gn: Vector3 = (g_raw as Vector3).normalized()
+		target_roll = clampf(gn.x * 0.45, -IMU_TILT_MAX, IMU_TILT_MAX)
+		target_pitch = clampf((gn.z + 0.55) * 0.45, -IMU_TILT_MAX, IMU_TILT_MAX)
+	var w_raw: Variant = _imu_w_in if _imu_override else MotionSeam.gyroscope()
+	var w_vec: Vector3 = w_raw as Vector3 if w_raw is Vector3 else Vector3.ZERO
+	var target_surge: float = clampf(w_vec.length() * 0.18, 0.0, 1.2)
+	var imu_a: float = 1.0 - exp(-dt * 10.0)
+	imu_pitch += (target_pitch - imu_pitch) * imu_a
+	imu_roll += (target_roll - imu_roll) * imu_a
+	imu_yaw_rate += (clampf(w_vec.y, -4.0, 4.0) - imu_yaw_rate) * imu_a
+	imu_pitch_rate += (clampf(w_vec.x, -4.0, 4.0) - imu_pitch_rate) * imu_a
+	imu_surge += (target_surge - imu_surge) * imu_a
+	torus_phase = wrapf(torus_phase + dt * (TORUS_OMEGA * speed + imu_surge), 0.0, TAU)
 
 
 ## Glow with its flicker at time t (calm = steady).

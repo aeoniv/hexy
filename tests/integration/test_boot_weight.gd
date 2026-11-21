@@ -29,7 +29,8 @@ const LATE: PackedStringArray = [
 ## The screen now reads the one constants-only Spine (about 11 KB). Allow that
 ## vocabulary once; keep the existing exclusions for every late implementation.
 ## This is still a fixed ceiling, not an allowance that grows with Spine.
-const BUDGET: int = 345_000
+## (gd6) 380 KB: the gd6 Connect radar, cube view and live seams grew the first frame by about 40 KB of real drawing.
+const BUDGET: int = 380_000
 var failed: bool = false
 
 

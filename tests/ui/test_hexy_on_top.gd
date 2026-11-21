@@ -58,34 +58,27 @@ func _phone(ph: Array) -> void:
 		check(cube.end.y <= chat.position.y + 0.5, tag + ": the cube above the chat (%d <= %d)" % [int(cube.end.y), int(chat.position.y)])
 		check(not hexy.intersects(chat), tag + ": Hexy never over the chat")
 		check(cube.position.x >= -0.5 and cube.end.x <= sz.x + 0.5, tag + ": the cube inside the width")
-		if st == 2:
-			check(cube.encloses(hexy.grow(-1.0)) or cube.intersects(hexy), tag + ": Live: Hexy on the skeleton's chest")
-		else:
-			check(hexy.end.y <= cube.position.y + 0.5, tag + ": Hexy above the cube (%d <= %d)" % [int(hexy.end.y), int(cube.position.y)])
-			check(hexy.position.y >= float(ph[2]) - 0.5, tag + ": Hexy under the safe top")
-			check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
-			var scene: Rect2 = Rect2(s.cube.position, s.cube.size)
-			check(cube.size.y >= scene.size.y / 2.0 - 2.0 * 24.0 * float(ph[1]) and cube.position.y >= scene.get_center().y - 0.5, tag + ": (build 162) the cube fills the lower half (%d of %d)" % [int(cube.size.y), int(scene.size.y / 2.0)])
-			check(hexy.end.y <= scene.get_center().y + 0.5, tag + ": Hexy in the upper half")
-			check(hexy.size.x >= sz.x * (0.38 if st == 1 or st == 5 else 0.55), tag + ": Hexy fills its half (%d)" % int(hexy.size.x))
-			check(cube.size.x >= sz.x * 0.62, tag + ": the cube large (%d)" % int(cube.size.x))
-			if st == 5 or st == 1:
-				var rows: Control = s.cube.get("connect_rows")
-				check(rows != null and rows.visible, tag + ": Connect's clocks drawn")
-				if rows != null:
-					var o: Vector2 = s.cube.position + rows.position
-					var mc: Vector2 = o + rows.moon_c()
-					var cc: Vector2 = o + rows.cross_c()
-					var mr: float = rows.moon_r()
-					var cr: float = rows.cross_r()
-					var hc: Vector2 = hexy.get_center()
-					var hr: float = hexy.size.x / 2.0
-					print("CLOCKS %dx%d moon=%s r%d cross=%s r%d" % [int(sz.x), int(sz.y), str(mc), int(mr), str(cc), int(cr)])
-					check(mc.y + mr <= cube.position.y and cc.y + cr <= cube.position.y, tag + ": both clocks on top, above the cube")
-					check(mc.y + mr <= hexy.position.y + 0.5 and cc.y + cr <= hexy.position.y + 0.5, tag + ": the clocks at the top, above Hexy")
-					check(mc.distance_to(cc) >= mr + cr, tag + ": the two clocks apart")
-					check(mc.x - mr >= 0.0 and cc.x + cr <= sz.x, tag + ": the clocks inside the width")
-					check(mr >= 24.0 * float(ph[1]) * 0.9, tag + ": the clocks readable (r %d)" % int(mr))
+		# (b173, owner go 2026-11-20) the yin-yang layout: the cube centred at its largest,
+		# Hexy on the S path, Connect's Moon clock above the cube and its cross below
+		var scene: Rect2 = Rect2(s.cube.position, s.cube.size)
+		check(cube.get_center().distance_to(scene.get_center()) < 1.0, tag + ": the cube centred in the scene")
+		check(cube.size.x >= minf(scene.size.x, scene.size.y) - 2.0 * 24.0 * float(ph[1]), tag + ": the cube as large as the width allows (%d)" % int(cube.size.x))
+		var want: Vector2 = s.cube.position + s.cube.creature_centre(st)
+		check(hexy.get_center().distance_to(want) < 1.0, tag + ": Hexy on its S path")
+		check(hexy.size.x >= 48.0 * float(ph[1]), tag + ": Hexy at least 48 dp across (%d)" % int(hexy.size.x))
+		if st == 5 or st == 1:
+			var rows: Control = s.cube.get("connect_rows")
+			check(rows != null and rows.visible, tag + ": Connect's clocks drawn")
+			if rows != null:
+				var o: Vector2 = s.cube.position + rows.position
+				var mc: Vector2 = o + rows.moon_c()
+				var cc: Vector2 = o + rows.cross_c()
+				var mr: float = rows.moon_r()
+				var cr: float = rows.cross_r()
+				print("CLOCKS %dx%d moon=%s r%d cross=%s r%d" % [int(sz.x), int(sz.y), str(mc), int(mr), str(cc), int(cr)])
+				check(mc.y + mr <= cube.position.y + 0.5, tag + ": the Moon clock in the Moon's circle, above the cube")
+				check(cc.y - cr >= cube.end.y - 0.5, tag + ": the cross clock in the Sun's circle, below the cube")
+				check(mc.x - mr >= 0.0 and cc.x + cr <= sz.x, tag + ": the clocks inside the width")
 
 	s.queue_free()
 	await process_frame

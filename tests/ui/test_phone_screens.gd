@@ -109,7 +109,7 @@ func _creature(name: String, sz: Vector2) -> void:
 		await process_frame
 		var cube = screen.cube
 		var R: float = float(cube.inner)
-		check(is_equal_approx(float(cube.creature_radius(2)), cube.CREATURE_LIVE * R), "%s growth %d: (gd6 live cleanup) on Live the creature is chest-sized, riding the skeleton (%.1f of %.1f)" % [name, growth, float(cube.creature_radius(2)), R])
+		check(is_equal_approx(float(cube.creature_radius(2)), cube.hexy_r()) and R > 0.0, "%s growth %d: (gd6 build 172) on Live Hexy is in its band on top like every page (%.1f of %.1f)" % [name, growth, float(cube.creature_radius(2)), R])
 		var mode_ok: bool = int(stage.ball.geometry_mode) == (Ball.GeometryMode.RHOMBIC_DODECAHEDRON if growth == 0 else Ball.GeometryMode.VECTOR_EQUILIBRIUM)
 		check(mode_ok, "%s growth %d: the original's %s" % [name, growth, "egg" if growth == 0 else "vector equilibrium"])
 		var mid: Vector2 = stage.ball_disc.get_center()
@@ -127,7 +127,7 @@ func _creature(name: String, sz: Vector2) -> void:
 		screen.refresh(2000)
 		await process_frame
 		var hx: Rect2 = cube.hexy_rect()
-		check(hx.has_area() and hx.end.y <= cube.centre.y - R + 0.5, "%s: (gd7) on Connect Hexy sits above the cube's disc" % name)
+		check(hx.has_area() and hx.get_center().distance_to(cube.creature_centre(5)) < 0.5, "%s: (b173) on Connect Hexy rides its S path" % name)
 		screen.queue_free()
 		stage.queue_free()
 		await process_frame

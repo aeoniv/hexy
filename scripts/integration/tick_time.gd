@@ -108,6 +108,7 @@ const NOISE_MS: int = 1000
 const BIRTH_KIND: String = "hexy.birth"
 ## The only source a kept birth loads from: the person's own line in the chat.
 const BIRTH_BY_CHAT: String = "chat"
+const NOT_TYPED: String = "a birth is kept only from your answer in the chat"
 
 ## Where the history and the birth live (TEST SEAM: set before the ring is
 ## built for standalone tests; rings hand in their scoped history and birth path).
@@ -414,6 +415,11 @@ static func noise_of(rows: Array) -> PackedByteArray:
 ## provider: the phone's time-zone rules); with none the act is refused, it never
 ## guesses an offset. Date, hour, city, zone and offset are kept on the phone only.
 func birth_set(args: Dictionary, tz_rules: Callable = Callable()) -> Dictionary:
+	# (gd6, phone build 172: Connect showed 2000-03-21, a birth nobody typed) the act keeps a birth
+	# only when it carries the person's chat answer (screen_model.birth_answer sets by=chat);
+	# any other caller (a seam, a script, a seed) is refused and Hexy keeps asking.
+	if String(args.get("by", "")) != BIRTH_BY_CHAT:
+		return {"ok": false, "reason": NOT_TYPED}
 	var date: Array = _date_of(args.get("date"))
 	if date.is_empty():
 		return {"ok": false, "reason": "a birth date is YYYY-MM-DD"}

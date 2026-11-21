@@ -451,6 +451,10 @@ func _diff(path: String, a: Variant, b: Variant, out: Array) -> void:
 		for i in range(a.size()):
 			_diff("%s[%d]" % [path, i], a[i], b[i], out)
 	elif (a is float or a is int) and (b is float or b is int):
+		# (gd6) Reflect's wheel reads the wall clock (the Sun and Moon now): its degrees move
+		# between the write and the run, so only its presence is the golden's.
+		if path.contains("/rw/wheel/") and path.ends_with("/deg"):
+			return
 		if absf(float(a) - float(b)) > 1e-9 * maxf(1.0, maxf(absf(float(a)), absf(float(b)))):
 			out.append("%s %s -> %s" % [path, str(a), str(b)])
 	elif typeof(a) != typeof(b) or a != b:
@@ -516,13 +520,14 @@ func _test_files() -> void:
 	# The frame's model (frame.gd) lives beside the eight face files: it is not a face and has no TAPS.
 	var extra: PackedStringArray = PackedStringArray()
 	for f in gd:
-		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd" and f != "learn_slots.gd":
+		if not FACES.has(f.get_basename()) and f != "frame.gd" and f != "comb.gd" and f != "sense.gd" and f != "trigger.gd" and f != "learn_slots.gd" and f != "gesture_live.gd":
 			extra.append(f)
 	# (sh1) and comb.gd, the pattern honeycomb's readings shared by 03 and 04 (not a face, no TAPS);
 	# (gd2) and sense.gd, the sense card's readings shared by 03 and 04 (no TAPS: learn.gd answers its taps);
 	# (gd3) and trigger.gd, what a saved skill triggers when Hexy sees it (no TAPS: learn.gd and the chat answer)
 	# (gd6) and learn_slots.gd, the Learn slots (sense cards, gesture remote map) that learn.gd answers (no TAPS)
-	check(gd.size() == FACES.size() + 5 and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and gd.has("learn_slots.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd, trigger.gd and learn_slots.gd (%s)" % str(gd))
+	# (gd6 gesture_learn) and gesture_live.gd, Live's line after an own gesture fired (no TAPS: live.gd answers)
+	check(gd.size() == FACES.size() + 6 and gd.has("gesture_live.gd") and gd.has("frame.gd") and gd.has("comb.gd") and gd.has("sense.gd") and gd.has("trigger.gd") and gd.has("learn_slots.gd") and extra.is_empty(), "scripts/integration/model/ holds the eight face files, the frame's, comb.gd, sense.gd, trigger.gd, learn_slots.gd and gesture_live.gd (%s)" % str(gd))
 	var loads: Array = []
 	var shapes: Array = []
 	var model_re: RegEx = RegEx.new()

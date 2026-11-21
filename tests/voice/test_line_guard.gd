@@ -53,6 +53,9 @@ const LEAKS: Array = [
 	"I feel like I'm feeling something... maybe a little nervous or something... but I can't really tell exactly what.",
 	"I am feeling something... but I don't know exactly what it is.",
 	"I am feeling...",
+	# (gd6, build 172) said on every page
+	"I feel something... maybe I should state it directly.",
+	"I feel something, maybe I should say it.",
 	"I am feeling something…",
 	"I am feeling",
 	"I am",

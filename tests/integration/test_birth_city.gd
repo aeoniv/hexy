@@ -187,10 +187,14 @@ func _tick_time() -> void:
 	var clock: Clock = Clock.fake(0, 1_790_000_000_000, -180)
 	var rules := Rules.new()
 	var tt = TickTime.new(clock, null, BIRTH_FILE)
-	var none: Dictionary = tt.birth_set({"date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
+	# (gd6, phone build 172: Connect showed 2000-03-21) no birth but the person's typed answer
+	var seeded: Dictionary = tt.birth_set({"date": "2000-03-21", "hour": "12:00", "place": "+00:00"})
+	check(not bool(seeded["ok"]) and String(seeded["reason"]) == TickTime.NOT_TYPED and not FileAccess.file_exists(BIRTH_FILE)
+		and tt.tick(null, 12).get("birth") == null, "a birth_set not from the chat answer: refused, nothing kept, no birth shown (%s)" % str(seeded))
+	var none: Dictionary = tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"})
 	check(not bool(none["ok"]) and String(none["reason"]) == BirthPlace.NO_RULES and not FileAccess.file_exists(BIRTH_FILE),
 		"birth_set by zone with no rules: refused, nothing kept (%s)" % str(none))
-	var ok: Dictionary = tt.birth_set({"date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"}, Callable(rules, "offset"))
+	var ok: Dictionary = tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"}, Callable(rules, "offset"))
 	check(bool(ok["ok"]) and int(ok["offset_minutes"]) == 60 and (ok["birth"]["given"] as Dictionary) == {"date": "1990-07-01", "time": "14:30", "utc_offset_minutes": 60},
 		"birth_set by zone: the offset of that day (+60) is what the figure is cast with (%s)" % str(ok.get("birth")))
 	var place: Dictionary = (ok["birth"] as Dictionary).get("place", {})
@@ -202,13 +206,13 @@ func _tick_time() -> void:
 	var back: Variant = again.tick(null, 12).get("birth")
 	check(back is Dictionary and (back as Dictionary).get("place") == place and int((back as Dictionary)["figure"]) == int(ok["birth"]["figure"]),
 		"after a restart the same figure and the same city come back")
-	var by_offset: Dictionary = tt.birth_set({"date": "1990-07-01", "hour": "14:30", "place": "+01:00"})
+	var by_offset: Dictionary = tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30", "place": "+01:00"})
 	check(bool(by_offset["ok"]) and not (by_offset["birth"] as Dictionary).has("place") and int((by_offset["birth"] as Dictionary)["figure"]) == int(ok["birth"]["figure"]),
 		"the same birth by a typed offset: the same figure, and no city kept")
-	var east: Dictionary = tt.birth_set({"date": "1990-07-01", "hour": "14:30", "tz": "Asia/Tokyo", "city": "Tokyo, Japan"}, Callable(rules, "offset"))
+	var east: Dictionary = tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Asia/Tokyo", "city": "Tokyo, Japan"}, Callable(rules, "offset"))
 	check(bool(east["ok"]) and int(east["offset_minutes"]) == 540, "Tokyo is +09:00")
-	check(not bool(tt.birth_set({"date": "1990-07-01", "hour": "14:30"})["ok"]), "no place at all: refused")
-	var historical: Dictionary = tt.birth_set({"date": "1900-01-01", "hour": "12:00", "tz": "Europe/Lisbon", "city": "Lisbon, Portugal"},
+	check(not bool(tt.birth_set({"by": "chat", "date": "1990-07-01", "hour": "14:30"})["ok"]), "no place at all: refused")
+	var historical: Dictionary = tt.birth_set({"by": "chat", "date": "1900-01-01", "hour": "12:00", "tz": "Europe/Lisbon", "city": "Lisbon, Portugal"},
 		func(_a, _b, _c, _d, _e, _f): return -2205)
 	var exact_unix: int = TickTime.BirthFigureScript.unix_of_local(1900, 1, 1, 12, 0, 0) + 2205
 	check(bool(historical["ok"]) and int(tt.birth_figure()["birth_unix"]) == exact_unix,
@@ -342,7 +346,7 @@ func _ask_in_the_chat() -> void:
 	var made: Array = _model(Callable(rules, "offset"))
 	var m = made[0]
 	var b = made[1]
-	check(m.birth_ask.active() and _last_hexy(m, 1100) == BirthAsk.ASK_DATE, "a tap on the human dial, birth absent: Hexy asks the date")
+	check(m.birth_ask.active() and _last_hexy(m, 1100).begins_with(BirthAsk.ASK_DATE), "a tap on the human dial, birth absent: Hexy asks the date (the one-line example after it)")
 	m.send("1990-07-01", 1200)
 	check(_last_hexy(m, 1200) == BirthAsk.ASK_HOUR, "then the hour")
 	m.send("14:30", 1300)
@@ -358,7 +362,7 @@ func _ask_in_the_chat() -> void:
 	check(_last_hexy(m, 1600) == "Porto, Portugal?", "a country narrows the city search")
 	m.chip_pressed("birth|yes", 1700)
 	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
-	check(sets.size() == 1 and sets[0][1] == {"date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"},
+	check(sets.size() == 1 and sets[0][1] == {"by": "chat", "date": "1990-07-01", "hour": "14:30", "tz": "Europe/Lisbon", "city": "Porto, Portugal"},
 		"yes: birth_set once with the zone and the city (%s)" % str(sets))
 	check(_last_hexy(m, 1700) == "Kept on this phone: 1990-07-01, 14:30, Porto, Portugal, UTC+01:00." and not m.birth_ask.active(),
 		"the line said back has the city and the offset of that day (%s)" % _last_hexy(m, 1700))
@@ -389,6 +393,6 @@ func _ask_without_rules() -> void:
 		"a host with no time-zone rules says so and asks the offset, the date and hour stand (%s)" % _last_hexy(m, 1500))
 	m.send("+01:00", 1600)
 	var sets: Array = b.calls.filter(func(c): return c[0] == "birth_set")
-	check(sets.size() == 2 and sets[1][1] == {"date": "1990-07-01", "hour": "14:30", "place": 60} and _last_hexy(m, 1600).begins_with("Kept on this phone: 1990-07-01, 14:30, UTC+01:00"),
+	check(sets.size() == 2 and sets[1][1] == {"by": "chat", "date": "1990-07-01", "hour": "14:30", "place": 60} and _last_hexy(m, 1600).begins_with("Kept on this phone: 1990-07-01, 14:30, UTC+01:00"),
 		"the offset typed keeps the same birth (%s)" % _last_hexy(m, 1600))
 	_forget()

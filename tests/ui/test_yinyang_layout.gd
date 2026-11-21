@@ -1,0 +1,104 @@
+extends SceneTree
+## (b173, owner go 2026-11-20) THE YIN-YANG LAYOUT: the cube centred at its largest, the Moon's
+## circle above (yin), the Sun/Earth's below (yang), Hexy on a figure-eight S through the cube's
+## centre; rest in the yin loop, active in the yang loop; Hexy never takes the cube's taps.
+
+const Screen = preload("res://ui/screen.gd")
+const Model = preload("res://scripts/integration/screen_model.gd")
+const CubeView = preload("res://ui/cube_view.gd")
+const Style = preload("res://ui/style.gd")
+const Fakes = preload("res://tests/integration/support/screen_fakes.gd")
+
+var failed: bool = false
+
+
+func check(ok: bool, label: String) -> void:
+	print(("PASS: " if ok else "FAIL: ") + label)
+	if not ok:
+		failed = true
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var screen = Screen.new()
+	root.add_child(screen)
+	screen.size = Vector2(412, 840)
+	var model = Model.new()
+	screen.bind(model)
+	var tk: Dictionary = Fakes.nothing()
+	model.update(tk, 1000)
+	model.go(3, 1000)
+	model.turn_until_ms = 0
+	screen.refresh(1000)
+	await process_frame
+	var cube: Control = screen.cube
+
+	# the cube: centred, as large as the width allows
+	check(Vector2(cube.centre).distance_to(cube.size / 2.0) < 0.5, "the cube's disc sits at the scene's centre (%s in %s)" % [str(cube.centre), str(cube.size)])
+	check(is_equal_approx(float(cube.inner), Style.disc_radius(cube.size, float(cube.u))), "the disc is as large as the scene allows (%.1f)" % float(cube.inner))
+	check(float(cube.inner) * 2.0 >= minf(cube.size.x, cube.size.y) - 2.0 * Style.DISC_MARGIN * float(cube.u) - 0.5, "max size: only the margin left")
+	check(not Rect2(cube.hexy_band).has_area(), "no half/half split: no Hexy band")
+
+	# moon above, sun below
+	var mc: Dictionary = cube.moon_circle()
+	var sc: Dictionary = cube.sun_circle()
+	check(float(mc.r) > 0.0 and Vector2(mc.c).y + float(mc.r) <= cube.centre.y - cube.inner + 0.5, "the Moon's circle above the cube, clear of it")
+	check(float(sc.r) > 0.0 and Vector2(sc.c).y - float(sc.r) >= cube.centre.y + cube.inner - 0.5, "the Sun/Earth's circle below the cube, clear of it")
+
+	# the figure-eight: crosses at the cube's centre, one loop round each circle
+	check(cube.path_point(0.0).distance_to(cube.centre) < 0.5 and cube.path_point(PI).distance_to(cube.centre) < 0.5, "the S crosses at the cube's centre")
+	var top: Vector2 = cube.path_point(PI / 2.0)
+	var bot: Vector2 = cube.path_point(3.0 * PI / 2.0)
+	check(top.y < Vector2(mc.c).y and bot.y > Vector2(sc.c).y and top.y >= 0.0 and bot.y <= cube.size.y, "the yin tip past the Moon's centre, the yang tip past the Sun's, both inside the scene")
+	var loop_top: Array = []
+	var loop_bot: Array = []
+	for i in range(64):
+		var t: float = PI * float(i) / 63.0
+		loop_top.append(cube.path_point(t))
+		loop_bot.append(cube.path_point(PI + t))
+	check(Geometry2D.is_point_in_polygon(Vector2(mc.c), PackedVector2Array(loop_top)), "the upper loop rings the Moon")
+	check(Geometry2D.is_point_in_polygon(Vector2(sc.c), PackedVector2Array(loop_bot)), "the lower loop rings the Sun")
+	var minx: float = INF
+	var maxx: float = -INF
+	for p: Vector2 in loop_top:
+		minx = minf(minx, p.x)
+		maxx = maxf(maxx, p.x)
+	check(minx < Vector2(mc.c).x - float(mc.r) and maxx > Vector2(mc.c).x + float(mc.r), "the loop is wider than the Moon")
+
+	# rest in the yin loop, active in the yang loop, the yang count in between
+	for n in range(7):
+		var y: float = CubeView.eight_point(CubeView.eight_t(n, "resting"), Vector2.ZERO, 1.0, 1.0).y
+		check(y < 0.0, "resting with %d yang: in the yin (Moon) loop" % n)
+		var ya: float = CubeView.eight_point(CubeView.eight_t(n, "finding"), Vector2.ZERO, 1.0, 1.0).y
+		check(ya > 0.0, "finding with %d yang: in the yang (Sun) loop" % n)
+	check(is_equal_approx(CubeView.eight_t(0, "idle"), PI / 2.0) and is_equal_approx(CubeView.eight_t(6, "idle"), 1.5 * PI) and is_equal_approx(CubeView.eight_t(3, "idle"), PI),
+		"idle: pure yin at the Moon's tip, pure yang at the Sun's, three yang at the cube's centre")
+	tk = Fakes.nothing()
+	tk["rhythm"] = {"hex": 0b111111}
+	model.update(tk, 2000)
+	screen.refresh(2000)
+	check(cube.yang_count() == 6 and Rect2(cube.hexy_rect()).get_center().y > cube.centre.y + cube.inner, "six yang lines: Hexy in the Sun's loop, below the cube (%s)" % str(cube.hexy_rect()))
+	tk["rhythm"] = {"hex": 0}
+	model.update(tk, 3000)
+	screen.refresh(3000)
+	check(Rect2(cube.hexy_rect()).get_center().y < cube.centre.y - cube.inner, "no yang line: Hexy in the Moon's loop, above the cube")
+
+	# no tap capture: Hexy at the cube's centre, a tap there is the face's
+	tk["rhythm"] = {"hex": 0b000111}
+	model.update(tk, 4000)
+	screen.refresh(4000)
+	var hc: Vector2 = Rect2(cube.hexy_rect()).get_center()
+	check(hc.distance_to(cube.centre) < 1.0, "three yang: Hexy crosses the cube's centre")
+	var src: String = (load("res://ui/cube_view.gd") as GDScript).source_code
+	var fa: String = src.substr(src.find("func face_action_at"), 600)
+	check(not fa.contains("ball_tap"), "the face's action never asks Hexy (no tap capture inside the disc)")
+	check(src.contains("if not in_face(p) and hexy_rect().has_point(p)"), "Hexy's push only outside the cube's disc")
+
+	# the sky: two circles drawn (not on Connect: its clocks take them)
+	check(cube.sky_plan().size() == 2, "the Moon and the Sun/Earth circles drawn")
+	screen.queue_free()
+	await process_frame
+	quit(1 if failed else 0)
