@@ -368,6 +368,7 @@ static func remote_view(m: Object) -> Dictionary:
 		var e2: Dictionary = cs[g]
 		out.append({"id": g, "word": String(e2.name), "on": bool(e2.on), "action": String(e2.action), "target": String(e2.target), "own": true})
 	out.append({"id": NEW_GESTURE, "word": "+ new", "on": true, "action": "", "target": RemoteMap.ME})
+	out.append({"id": NEW_POSE, "word": "+ pose", "on": true, "action": "", "target": RemoteMap.ME})
 	var gs: RefCounted = GestureSkill.of(m)
 	return {"gestures": out, "pick": String(m.get_meta("learn_gesture", "")),
 		"learn": {"phase": String(gs.phase), "marks": (gs.marks as Array).slice(maxi(0, gs.marks.size() - 6)), "caught": (gs.examples as Array).size(), "rounds": GestureSkill.ROUNDS}}
@@ -375,6 +376,8 @@ static func remote_view(m: Object) -> Dictionary:
 
 ## (gd6 gesture_learn) the "+ new" cell's id and the name / action chips' taps.
 const NEW_GESTURE: String = "new"
+## (b176) the "+ pose" cell: a custom body pose (the whole skeleton held), same three rounds
+const NEW_POSE: String = "new_pose"
 
 
 ## A tap on the Body view: a gesture picked, a setting changed (Hexy says it in one line), or back.
@@ -388,6 +391,11 @@ static func remote_tap(m: Object, a: Dictionary, now_ms: int) -> void:
 				var r: Dictionary = gs.begin(now_ms)
 				m.say("Show your gesture now: three times, I count you in." if bool(r.ok) else "I cannot learn a gesture: %s" % String(r.reason), now_ms)
 				ProofScript.raw("learn_gesture id=new ok=%s" % str(bool(r.ok)).to_lower())
+			elif g == NEW_POSE:
+				m.set_meta("learn_gesture", "")
+				var rp: Dictionary = gs.begin(now_ms, "pose")
+				m.say("Hold your pose: three times, I count you in. Step back so I see your body." if bool(rp.ok) else "I cannot learn a pose: %s" % String(rp.reason), now_ms)
+				ProofScript.raw("learn_gesture id=new_pose ok=%s" % str(bool(rp.ok)).to_lower())
 			elif RemoteMap.ids().has(g) or RemoteMap.is_custom(g):
 				m.set_meta("learn_gesture", g)
 				ProofScript.raw("learn_gesture id=%s" % g)
@@ -430,7 +438,7 @@ static func gesture_guide(m: Object, back: Dictionary) -> Dictionary:
 	var chips: Array = []
 	match String(gs.phase):
 		"armed":
-			text = "Show your gesture now · %d s %s" % [ceili(gs.left_s(now)), dots]
+			text = ("Hold your pose now · %d s %s" if String(gs.mode) == "pose" else "Show your gesture now · %d s %s") % [ceili(gs.left_s(now)), dots]
 		"now":
 			text = "Now · %d s %s" % [ceili(gs.left_s(now)), dots]
 		"caught":
@@ -439,7 +447,7 @@ static func gesture_guide(m: Object, back: Dictionary) -> Dictionary:
 			text = "Missed: %s. Again in a moment %s" % [String(gs.why), dots]
 		"name":
 			text = "Learned it. Name it:"
-			for n: String in GestureSkill.NAME_CHIPS:
+			for n: String in (GestureSkill.POSE_NAME_CHIPS if String(gs.mode) == "pose" else GestureSkill.NAME_CHIPS):
 				chips.append({"label": n, "taps": [{"do": "learn_remote", "set": "gname", "v": n}]})
 		"action":
 			text = "What does %s do?" % String(gs.pending_name)

@@ -96,3 +96,59 @@ static func row(pose: PackedFloat32Array, hand: PackedFloat32Array, prev: Packed
 				continue
 			out[STATIC_C + i] = (s[i] - prev[i]) / dt_s
 	return out
+
+
+## (b176, owner: "Learn body must learn custom body poses") THE BODY POSE CHANNELS: the whole
+## skeleton held still, not the hand. Origin the hips' midpoint (else the shoulders'), unit the
+## torso (shoulders' midpoint to hips' midpoint; else the shoulder width), so the pose reads the
+## same wherever the person stands and however far:
+##    0..3   left / right wrist x, y        4..7   left / right elbow x, y
+##    8..11  left / right knee x, y         12 13  left / right ankle y
+## then (as row) 14..17 the wrists' velocity, which a held pose keeps near zero.
+const L_HIP: int = 23
+const R_HIP: int = 24
+const L_KN: int = 25
+const R_KN: int = 26
+const L_AN: int = 27
+const R_AN: int = 28
+
+
+static func pose_still(pose: PackedFloat32Array) -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(STATIC_C)
+	if pose.size() != 33 * 4 or not (_seen(pose, L_SH) and _seen(pose, R_SH)):
+		return out
+	var sm: Vector2 = (_p(pose, L_SH) + _p(pose, R_SH)) / 2.0
+	var o: Vector2 = sm
+	var unit: float = _p(pose, L_SH).distance_to(_p(pose, R_SH))
+	if _seen(pose, L_HIP) and _seen(pose, R_HIP):
+		o = (_p(pose, L_HIP) + _p(pose, R_HIP)) / 2.0
+		unit = maxf(unit, sm.distance_to(o))
+	if unit < 0.02:
+		return out
+	var k: int = 0
+	for j: int in [L_WR, R_WR, L_EL, R_EL, L_KN, R_KN]:
+		if _seen(pose, j):
+			var q: Vector2 = (_p(pose, j) - o) / unit
+			out[k] = q.x
+			out[k + 1] = q.y
+		k += 2
+	for j: int in [L_AN, R_AN]:
+		if _seen(pose, j):
+			out[k] = (_p(pose, j).y - o.y) / unit
+		k += 1
+	return out
+
+
+static func pose_row(pose: PackedFloat32Array, prev: PackedFloat32Array, dt_s: float) -> PackedFloat32Array:
+	var s: PackedFloat32Array = pose_still(pose)
+	var out := PackedFloat32Array()
+	out.resize(C)
+	for i in range(STATIC_C):
+		out[i] = s[i]
+	if prev.size() == C and dt_s > 0.0:
+		for i in range(4):
+			if (s[i] == 0.0) != (prev[i] == 0.0):
+				continue
+			out[STATIC_C + i] = (s[i] - prev[i]) / dt_s
+	return out

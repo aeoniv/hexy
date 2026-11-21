@@ -151,7 +151,7 @@ static func word(id: String) -> String:
 
 
 ## A new own gesture saved (on, this phone). {ok, id, line}.
-static func add_custom(name: String, action: String, columns: Array, target: String = ME) -> Dictionary:
+static func add_custom(name: String, action: String, columns: Array, target: String = ME, kind: String = "gesture") -> Dictionary:
 	var map: Dictionary = current().duplicate(true)
 	var cs: Dictionary = map.get(CUSTOM, {}) if map.get(CUSTOM) is Dictionary else {}
 	var n: int = 1
@@ -161,6 +161,7 @@ static func add_custom(name: String, action: String, columns: Array, target: Str
 	var e: Dictionary = _clean({"action": action, "on": true, "target": target}, {"action": "sound", "on": true, "target": ME})
 	e["name"] = name
 	e["columns"] = columns
+	e["kind"] = kind  # (b176) "gesture" (moving) or "pose" (the body held)
 	cs[id] = e
 	map[CUSTOM] = cs
 	save_map(map)
