@@ -3,9 +3,9 @@ extends SceneTree
 const StageScript := preload("res://scripts/creature/stage.gd")
 const BOX: int = 718
 const GROUND := Color(0.035, 0.06, 0.10)
-const STATES: Array = [["idle", {"hex": 0b101101}], ["active", {"hex": 63}], ["listening", {"chat_open": true, "hex": 0b101101}],
-	["thinking", {"turn": "thinking", "hex": 0b101101}], ["finding", {"find": true, "hex": 0b101101}],
-	["friend", {"peers": [{"d": 0, "wedge": 5}], "hex": 0b101101}], ["resting", {"night": true, "hex": 0}]]
+const STATES: Array = [["idle", {"hex": 0b101101, "moving": 3}], ["active", {"hex": 63, "moving": 5}], ["listening", {"chat_open": true, "hex": 0b101101, "moving": -1}],
+	["thinking", {"turn": "thinking", "hex": 0b101101, "moving": 3}], ["finding", {"find": true, "hex": 0b101101, "moving": -1}],
+	["friend", {"peers": [{"d": 0, "wedge": 5}], "hex": 0b101101, "moving": -1}], ["resting", {"night": true, "hex": 0, "moving": -1}]]
 
 func _initialize() -> void:
 	call_deferred("run")
