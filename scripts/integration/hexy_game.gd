@@ -26,6 +26,10 @@ const KingWen := preload("res://scripts/logic/q6/king_wen.gd")
 const MeridianScript := preload("res://scripts/logic/q6/meridian.gd")
 const ProgressScript := preload("res://scripts/logic/q6/progress.gd")
 const RelationScript := preload("res://scripts/logic/q6/relation.gd")
+const GameIntent := preload("res://scripts/logic/q6/game_intent.gd")
+const OnlineScript := preload("res://scripts/integration/online_llm.gd")
+## (b184 b) Qwen's answers count only inside this window (the A22's 6-10 s).
+const WORD_WAIT_MS: int = 10000
 ## (step 8) the bond's two wire kinds, over Mesh.send_wallet (a direct P2P link only)
 const BOND_M: String = "game_bond"
 const BOND_DONE_M: String = "game_bond_done"
@@ -72,6 +76,10 @@ var bond_heard: Dictionary = {}
 var _bond_sent: Dictionary = {}
 var _mesh_bound: Object = null
 var mesh_of: Callable = Callable()
+## (b184 b, d) the offline Qwen (Mnn) and the optional online model
+var mnn_of: Callable = Callable()
+var online: Node = null
+var _word_serial: int = 0
 
 var session = null
 var quest: Dictionary = {}
@@ -104,9 +112,34 @@ func set_journal_dir(dir: String) -> void:
 	moves = MovesScript.new(dir.path_join("moves.jsonl"))
 	forms = FormsScript.FormStore.new(dir.path_join("forms.json"))
 	goal_path = dir.path_join("goal.json")
+	_set_online(OnlineScript.new(dir.path_join("gemini.bin")))
 	_xp_cache = -1
 	goal = -1
 	_load_goal()
+
+
+func _set_online(o: Node) -> void:
+	if online != null and is_instance_valid(online):
+		online.queue_free() if online.is_inside_tree() else online.free()
+	online = o
+	if is_inside_tree():
+		add_child(online)
+
+
+func _ready() -> void:
+	if online == null:
+		_set_online(OnlineScript.new())
+	elif not online.is_inside_tree():
+		add_child(online)
+
+
+func _exit_tree() -> void:
+	pass
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and online != null and is_instance_valid(online) and not online.is_inside_tree():
+		online.free()
 
 
 func _model() -> Object:
@@ -179,6 +212,9 @@ func chip(id: String, label: String) -> Dictionary:
 func typed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	var low: String = t.to_lower()
+	if low == "gemini" or low.begins_with("gemini "):
+		_gemini_typed(t)
+		return true
 	if low in ["path", "journal", "my path"]:
 		journal_now()
 		return true
@@ -207,7 +243,128 @@ func typed(text: String) -> bool:
 	if low in ["cast", "toss", "cast the coins"] or (t.ends_with("?") and t.length() >= 4):
 		start_cast("question", "" if low in ["cast", "toss", "cast the coins"] else t)
 		return true
+	# (b184 b) the keywords, on a short line; then the offline Qwen as the fallback
+	if low.split(" ", false).size() <= 5:
+		var it: String = GameIntent.parse(t)
+		if it != "" and run_intent(it):
+			print("hexy proof: game_intent %s by=keyword" % it)
+			return true
+	if GameIntent.fallback_ok(t) and _mnn_free():
+		_classify(t)
+		return true
 	return false
+
+
+## Run one intent; false when it does not apply now (done/skip with no quest).
+func run_intent(it: String) -> bool:
+	match it:
+		"cast": start_cast("question")
+		"quest": quest_now()
+		"explore": start_cast("explore")
+		"goal": _goal_typed("")
+		"path": journal_now()
+		"meridian": meridian_now()
+		"today": say(ProgressScript.today_line(moves.rows(), Clock.wall_now_ms()))
+		"done", "skip":
+			if quest.is_empty():
+				return false
+			chip(quest_drop, DONE if it == "done" else SKIP)
+		_: return false
+	return true
+
+
+# --- (b184 b) Qwen: the fallback parser and the friendly wording ----------------------------------
+
+func _mnn() -> Object:
+	if mnn_of.is_valid():
+		return mnn_of.call()
+	var r: Object = _ring()
+	return r.get("mnn") if r != null else null
+
+
+func _mnn_free() -> bool:
+	var mn: Object = _mnn()
+	return mn != null and mn.has_method("generate") and bool(mn.call("live")) and not bool(mn.call("busy"))
+
+
+func _classify(t: String) -> void:
+	var asked: int = int(now_of.call())
+	var sig: Signal = _mnn().call("generate", GameIntent.classify_prompt(t), 6)
+	sig.connect(func(reply: String) -> void:
+		var it: String = GameIntent.from_reply(reply) if int(now_of.call()) - asked <= WORD_WAIT_MS else ""
+		print("hexy proof: game_intent %s by=qwen" % (it if it != "" else "none"))
+		if it == "" or not run_intent(it):
+			_to_chat(t), CONNECT_ONE_SHOT)
+
+
+## Not the game's after all: the line goes to Hexy's chat as it would have.
+func _to_chat(t: String) -> void:
+	var m: Object = _model()
+	if m == null or not m.has_method("act"):
+		return
+	var now: int = int(now_of.call())
+	var r: Dictionary = m.call("act", "prompt", {"text": t})
+	if not bool(r.get("ok", false)):
+		m.call("say", String(r.get("reason", "")), now)
+	if r.get("said") is Dictionary and m.has_method("_chat_drops"):
+		m.call("_chat_drops", {"said": [r["said"]]}, now)
+
+
+## The grounded fact said at once; a friendlier line follows from Gemini (when on) or Qwen.
+func word(fact: String) -> void:
+	_word_serial += 1
+	var serial: int = _word_serial
+	var asked: int = int(now_of.call())
+	var prompt: String = GameIntent.word_prompt(fact)
+	var by_qwen: Callable = func() -> void:
+		if not _mnn_free():
+			return
+		var sig: Signal = _mnn().call("generate", prompt, 48)
+		sig.connect(func(reply: String) -> void: _worded(reply, fact, serial, asked, false), CONNECT_ONE_SHOT)
+	if online != null and online.call("live"):
+		online.call("ask", prompt, func(ok: bool, text: String) -> void:
+			if ok and _worded(text, fact, serial, asked, true):
+				return
+			by_qwen.call())
+		return
+	by_qwen.call()
+
+
+func _worded(reply: String, fact: String, serial: int, asked: int, is_online: bool) -> bool:
+	if serial != _word_serial or int(now_of.call()) - asked > WORD_WAIT_MS:
+		return false
+	var line: String = GameIntent.grounded(reply, fact)
+	if line == "":
+		return false
+	print("hexy proof: game_worded by=%s" % ("gemini" if is_online else "qwen"))
+	say(line, [], ["online model: Gemini"] if is_online else [])
+	return true
+
+
+# --- (b184 d) the online model's settings -------------------------------------------------------------
+
+func _gemini_typed(t: String) -> void:
+	var low: String = t.to_lower()
+	if online == null:
+		return
+	if low.begins_with("gemini key "):
+		var ok: bool = bool(online.call("set_key", t.substr(11)))
+		say("Key kept on this phone only. Gemini is on; Qwen stays the offline fallback." if ok else "That does not look like a Gemini API key.")
+		return
+	if low == "gemini on":
+		online.call("set_on", true)
+		say("Gemini is on." if online.call("live") else "Paste your key first: gemini key YOUR_KEY")
+		return
+	if low == "gemini off":
+		online.call("set_on", false)
+		say("Gemini is off. Only the offline Qwen words my lines.")
+		return
+	if low == "gemini forget":
+		online.call("forget")
+		say("Key removed from this phone.")
+		return
+	say("Gemini is %s." % ("on" if online.call("live") else "off"), [],
+		["gemini key YOUR_KEY: your own key, kept on this phone", "gemini on / gemini off / gemini forget"])
 
 
 # --- the cast --------------------------------------------------------------------------
@@ -276,6 +433,7 @@ func _finish() -> void:
 	var lines: Array[String] = CastScript.result_lines(r)
 	var explore_next: bool = session.source == "explore"
 	_result_drop = say(lines[0], [] if explore_next else [EXPLORE_CHIP], lines.slice(1))
+	word(" ".join(PackedStringArray(lines.slice(0, mini(3, lines.size())))))
 	moves.add({"kind": "cast", "at": Clock.wall_now_ms(), "source": String(session.source), "question": String(session.question),
 		"throws": session.throws.duplicate(), "number": int(r.number), "relating_number": int(r.relating_number),
 		"moving": (r.moving_lines as Array).duplicate()})
@@ -324,6 +482,7 @@ func give_quest(bits: int) -> void:
 	if goal >= 0:
 		sub.append(goal_text(bits))
 	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP], sub)
+	word(String(quest.text))
 
 
 ## (step 4) Local seconds of the day (a test hands its own).

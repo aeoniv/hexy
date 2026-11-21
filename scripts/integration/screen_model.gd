@@ -1120,6 +1120,13 @@ func send(text: String, now_ms: int) -> bool:
 	_tapped()
 	if t == "":
 		return false
+	# (b184 d) a pasted Gemini key never enters the chat stream: no echo, no record
+	if t.to_lower().begins_with("gemini key "):
+		var gk: Object = get_meta("hexy_game") if has_meta("hexy_game") else null
+		if gk != null and is_instance_valid(gk):
+			gk.call("typed", t)
+		typing = 0.0
+		return true
 	_append_drop({"kind": "me", "text": t, "buttons": []}, now_ms)
 	# (bg2) a typed line keeps the sheet at rest: the disc never vanishes.
 	# (game) a question typed to Hexy ("...?", "cast", "explore", "quest") is the game's
