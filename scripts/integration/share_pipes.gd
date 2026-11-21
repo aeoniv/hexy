@@ -21,9 +21,36 @@ func _process(_delta: float) -> void:
 	tick(m, int(clock_ms.call()) if clock_ms.is_valid() else Clock.now_ms())
 
 
+## (b176) While Share looks, the near Hexy's newest picture goes onto Share's face.
+var screen_of: Callable = Callable()
+var shell_of: Callable = Callable()
+var _peek_seq: String = ""
+
+
+func _peek_show(_m: Object, up: bool, now: int) -> void:
+	var sh: Object = shell_of.call() if shell_of.is_valid() else null
+	var pk: Variant = sh.get("peek") if sh != null else null
+	if not up or not (pk is Object) or not bool((pk as Object).get("watching")):
+		return
+	var f: Dictionary = (pk as Object).call("newest", now)
+	if f.is_empty():
+		return
+	var key: String = "%s:%d" % [String(f.src), int(f.seq)]
+	if key == _peek_seq:
+		return
+	var sc: Object = screen_of.call() if screen_of.is_valid() else null
+	var cube: Variant = sc.get("cube") if sc != null else null
+	var fc: Variant = cube.get("face") if cube is Object else null
+	if fc is Object and (fc as Object).has_method("peek_frame") and bool(fc.call("peek_frame", f.jpg)):
+		_peek_seq = key
+		if (cube as Object).has_method("_redraw_face"):
+			cube.call("_redraw_face")
+
+
 ## One frame: off Share stop the act; the proof once a second.
 func tick(m: Object, now: int) -> void:
 	var up: bool = int(m.get("state")) == 6
+	_peek_show(m, up, now)
 	if not up and _was_up:
 		Share.stop_all(m, now)
 		m.set_meta("share_open", "")

@@ -30,7 +30,7 @@ import java.io.File
 import java.util.UUID
 
 /** Bump with any change to the GDScript seam; ArRoom.NEEDS must match. */
-const val PLUGIN_VERSION = "ixar/1"
+const val PLUGIN_VERSION = "ixar/2"
 
 /**
  * ROOM ANCHORS — an ARCore session on the back camera, no rendering.
@@ -132,6 +132,10 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 				cfg.focusMode = Config.FocusMode.AUTO
 				s.configure(cfg)
 				s.setCameraTextureName(camTex)
+				// (b176) the display geometry before the first hit-test, not after it
+				val w0 = act.window?.decorView?.width ?: 1
+				val h0 = act.window?.decorView?.height ?: 1
+				s.setDisplayGeometry(0, maxOf(1, w0), maxOf(1, h0))
 				s.resume()
 				session = s
 				restore()
@@ -172,11 +176,12 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 					val tr = r.trackable
 					tr is Plane && tr.isPoseInPolygon(r.hitPose) && tr.trackingState == TrackingState.TRACKING
 				}
-				if (hit == null) {
-					emit("ar_state", "no_plane", "no plane at centre")
-					return@post
+				// (b176) no plane yet (a session just started has none): the pin is placed in
+				// space, a metre ahead of the camera, so a pin always pins; said as "air"
+				anchors[id] = if (hit != null) hit.createAnchor() else {
+					emit("ar_state", "pinned_air", "no plane at centre: pinned 1 m ahead")
+					s.createAnchor(frame.camera.pose.compose(Pose.makeTranslation(0f, 0f, -1f)))
 				}
-				anchors[id] = hit.createAnchor()
 				save()
 				publish(force = true)
 			} catch (t: Throwable) {
@@ -210,6 +215,7 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 				if (s != null) {
 					val frame = s.update()
 					camPose = frame.camera.pose
+					record(frame)
 					planes = s.getAllTrackables(Plane::class.java)
 						.count { it.trackingState == TrackingState.TRACKING && it.subsumedBy == null }
 					publish(force = false)
@@ -218,6 +224,56 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 				Log.w(tag, "tick", t)
 			}
 			handler?.postDelayed(this, 100)
+		}
+	}
+
+	// (b176) THE ROOM, RECORDED FOR A SPLAT LATER. There is no on-phone 3DGS: each second the
+	// tracked camera pose and ARCore's feature points (confidence >= 0.3) are kept, and written
+	// on stop as ar_rooms/<room>.ply (x y z confidence) and <room>_poses.json ([t, tx ty tz,
+	// qx qy qz qw] per second): the seed points and camera poses a Gaussian-splat trainer starts from.
+	private val cloud = ArrayList<FloatArray>()
+	private val poses = JSONArray()
+	private var lastRecMs = 0L
+	private val maxPoints = 60000
+
+	private fun record(frame: com.google.ar.core.Frame) {
+		val now = System.currentTimeMillis()
+		if (now - lastRecMs < 1000 || frame.camera.trackingState != TrackingState.TRACKING) return
+		lastRecMs = now
+		val p = frame.camera.pose
+		val t = FloatArray(3); val q = FloatArray(4)
+		p.getTranslation(t, 0); p.getRotationQuaternion(q, 0)
+		poses.put(JSONArray(listOf(now.toDouble(), t[0].toDouble(), t[1].toDouble(), t[2].toDouble(),
+			q[0].toDouble(), q[1].toDouble(), q[2].toDouble(), q[3].toDouble())))
+		try {
+			frame.acquirePointCloud().use { pc ->
+				val b = pc.points
+				while (b.remaining() >= 4 && cloud.size < maxPoints) {
+					val x = b.get(); val y = b.get(); val z = b.get(); val c = b.get()
+					if (c >= 0.3f) cloud.add(floatArrayOf(x, y, z, c))
+				}
+			}
+		} catch (_: Throwable) {}
+	}
+
+	@UsedByGodot fun recorded(): String =
+		JSONObject().put("points", cloud.size).put("poses", poses.length()).toString()
+
+	private fun saveRecording() {
+		if (poses.length() == 0) return
+		try {
+			val dir = File(activity?.filesDir ?: return, "ar_rooms").also { it.mkdirs() }
+			val sb = StringBuilder()
+			val nl = "\n"
+			sb.append("ply").append(nl).append("format ascii 1.0").append(nl).append("element vertex ").append(cloud.size).append(nl)
+			for (f in listOf("x", "y", "z", "confidence")) sb.append("property float ").append(f).append(nl)
+			sb.append("end_header").append(nl)
+			for (v in cloud) sb.append(v[0]).append(' ').append(v[1]).append(' ').append(v[2]).append(' ').append(v[3]).append(nl)
+			File(dir, "$room.ply").writeText(sb.toString())
+			File(dir, "${room}_poses.json").writeText(JSONObject().put("v", 1).put("poses", poses).toString())
+			Log.i(tag, "room recorded points=${cloud.size} poses=${poses.length()}")
+		} catch (t: Throwable) {
+			Log.w(tag, "saveRecording", t)
 		}
 	}
 
@@ -232,8 +288,14 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 				Math.sqrt((dx * dx + dy * dy + dz * dz).toDouble())
 			}
 			val state = a.trackingState.name.lowercase()
-			arr.put(JSONObject().put("id", id).put("x", p.tx().toDouble()).put("y", p.ty().toDouble())
-				.put("z", p.tz().toDouble()).put("distance", d).put("tracking", state))
+			val o = JSONObject().put("id", id).put("x", p.tx().toDouble()).put("y", p.ty().toDouble())
+				.put("z", p.tz().toDouble()).put("distance", d).put("tracking", state)
+			// (b176) where the pin is from the camera now (camera frame: -z ahead, +x right)
+			if (cam != null) {
+				val rel = cam.inverse().transformPoint(floatArrayOf(p.tx(), p.ty(), p.tz()))
+				o.put("rx", rel[0].toDouble()).put("ry", rel[1].toDouble()).put("rz", rel[2].toDouble())
+			}
+			arr.put(o)
 			fp.append(id).append(state).append(';')
 		}
 		lastJson = arr.toString()
@@ -308,6 +370,9 @@ class IxAr(godot: Godot) : GodotPlugin(godot) {
 	}
 
 	private fun teardown() {
+		saveRecording()
+		cloud.clear()
+		for (i in poses.length() - 1 downTo 0) poses.remove(i)
 		try { anchors.values.forEach { it.detach() } } catch (_: Throwable) {}
 		anchors.clear()
 		try { session?.pause(); session?.close() } catch (_: Throwable) {}

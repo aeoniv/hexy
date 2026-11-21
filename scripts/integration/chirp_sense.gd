@@ -58,7 +58,7 @@ const VoiceAdapterScript = preload("res://scripts/logic/senses/adapters/voice_ad
 ## THE AAR THIS SCRIPT WAS WRITTEN AGAINST. Compared with the plugin's own
 ## `plugin_version()` at attach; see `scripts/seam.gd` for why a mismatch is
 ## worth a loud line and a degrade rather than a shrug.
-const NEEDS := "ixvoice/3"
+const NEEDS := "ixvoice/4"
 
 ## Mirrored from Chirp.kt so a test and a panel can read them with no APK.
 const RATE := 48000

@@ -84,7 +84,8 @@ func build(v: Dictionary) -> void:
 	if focus != "":
 		_focus(rw, focus)
 		return
-	_gates(rw)
+	# (b176, owner) the 64-gate wheel is gone: the Moon and Sun circles above and below the
+	# cube already carry the gates (ui/sky_rings.gd); their glyphs label them (cube_view.gd)
 	_hours(rw)
 	_mandala(rw)
 	_cast(rw)

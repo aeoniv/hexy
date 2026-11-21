@@ -63,6 +63,19 @@ var _hand: PackedFloat32Array = PackedFloat32Array()
 var _hand_ms: int = -1000000
 var _next_row_ms: float = -1.0
 var rows: Array = []  # the last T rows (PackedFloat32Array C each)
+## (b176) the same ring in the body-pose channels (Features.pose_row): a pose is the skeleton held
+var prows: Array = []
+## (b176) what the rounds learn: "gesture" (moving, arms and hand) or "pose" (the body held still)
+var mode: String = "gesture"
+## (b176) Havata's sign of the held pose (scripts/logic/body/havata_sign.gd: the six joint lines,
+## its 64 sign poses), -1 until a round caught one; saved with the pose so both twins name it alike.
+const HavataSign = preload("res://scripts/logic/body/havata_sign.gd")
+var pose_sign: int = -1
+var _cap_pose: Array = []
+const POSE_NAME_CHIPS: PackedStringArray = ["stand tall", "arms up", "tree", "warrior"]
+## A held pose: the joints move less than this (torso units) and the wrists slower than POSE_SPEED.
+const POSE_RANGE: float = 0.35
+const POSE_SPEED: float = 0.8
 var _restored: Dictionary = {}  # id -> true once its columns are in the engine
 
 # learn
@@ -137,8 +150,15 @@ func sample(now_ms: int) -> int:
 		rows.append(r)
 		if rows.size() > T:
 			rows.pop_front()
+		var pprev: PackedFloat32Array = prows[-1] if not prows.is_empty() else PackedFloat32Array()
+		var pr: PackedFloat32Array = Features.pose_row(pose, pprev, ROW_MS / 1000.0)
+		prows.append(pr)
+		if prows.size() > T:
+			prows.pop_front()
 		if phase == "now":
-			_cap.append(r)
+			_cap.append(pr if mode == "pose" else r)
+			if mode == "pose" and not pose.is_empty():
+				_cap_pose.append(pose)
 		_next_row_ms += ROW_MS
 		added += 1
 		if added > T:  # a long gap: start the grid again from now
@@ -182,13 +202,76 @@ static func judge(ex: Array) -> Dictionary:
 	return {"ok": true, "why": ""}
 
 
+## (b176) Whether a pose example is one: the skeleton seen (at least four channels) in most
+## rows, and HELD: no joint wandered past POSE_RANGE, the wrists slower than 2 POSE_SPEED.
+static func judge_pose(ex: Array) -> Dictionary:
+	var seen: int = 0
+	var lo := PackedFloat32Array()
+	var hi := PackedFloat32Array()
+	lo.resize(Features.STATIC_C)
+	hi.resize(Features.STATIC_C)
+	lo.fill(INF)
+	hi.fill(-INF)
+	var speed: float = 0.0
+	for r: PackedFloat32Array in ex:
+		var n: int = 0
+		for c in range(Features.STATIC_C):
+			if r[c] != 0.0:
+				n += 1
+				lo[c] = minf(lo[c], r[c])
+				hi[c] = maxf(hi[c], r[c])
+		seen += 1 if n >= 4 else 0
+		for c in range(Features.STATIC_C, C):
+			speed = maxf(speed, absf(r[c]))
+	if float(seen) < SEEN_FRAC * float(ex.size()):
+		return {"ok": false, "why": "I could not see your body"}
+	var span: float = 0.0
+	for c in range(Features.STATIC_C):
+		if hi[c] >= lo[c]:
+			span = maxf(span, hi[c] - lo[c])
+	if span > POSE_RANGE or speed > POSE_SPEED * 2.0:
+		return {"ok": false, "why": "hold the pose still"}
+	return {"ok": true, "why": ""}
+
+
+## (b176) A HELD POSE AS THE MEMORY SEES IT. The fly-brain memory codes how each channel moves
+## in a window, and a held pose does not move: the pose (the mean of the window's seen rows) is
+## shown to it as one fixed sweep, rows k = pose * sin(pi (k + 0.5) / T), so each channel's swing
+## is its value and the code is the pose's. Learn and watch build it the same way.
+static func pose_sweep(rs: Array) -> Array:
+	var mean := PackedFloat32Array()
+	mean.resize(C)
+	var n: int = 0
+	for r: PackedFloat32Array in rs:
+		var any: bool = false
+		for c in range(Features.STATIC_C):
+			any = any or r[c] != 0.0
+		if not any:
+			continue
+		n += 1
+		for c in range(Features.STATIC_C):
+			mean[c] += r[c]
+	var out: Array = []
+	for k in range(T):
+		var row := PackedFloat32Array()
+		row.resize(C)
+		var e: float = sin(PI * (float(k) + 0.5) / float(T))
+		for c in range(Features.STATIC_C):
+			row[c] = (mean[c] / float(n)) * e if n > 0 else 0.0
+		out.append(row)
+	return out
+
+
 # ── learn ──────────────────────────────────────────────────────────────────────
 
 func learning() -> bool:
 	return phase in ["armed", "now", "caught", "missed", "name", "action"]
 
 
-func begin(now_ms: int) -> Dictionary:
+func begin(now_ms: int, p_mode: String = "gesture") -> Dictionary:
+	mode = "pose" if p_mode == "pose" else "gesture"
+	pose_sign = -1
+	_cap_pose = []
 	var av: Dictionary = skills.available()
 	if not bool(av.ok):
 		phase = "failed"
@@ -239,18 +322,23 @@ func learn_tick(now_ms: int) -> String:
 			if _cap.size() >= T:
 				var ex: Array = _cap.slice(0, T)
 				_cap = []
-				var j: Dictionary = judge(ex)
+				var j: Dictionary = judge_pose(ex) if mode == "pose" else judge(ex)
 				marks.append("ok" if bool(j.ok) else "miss")
 				why = String(j.why)
 				ProofScript.raw("gesture_learn name=- round=%d ok=%s" % [marks.size(), str(bool(j.ok)).to_lower()])
 				_phase_ms = now_ms
 				if bool(j.ok):
-					examples.append(ex)
+					examples.append(pose_sweep(ex) if mode == "pose" else ex)
+					if mode == "pose":
+						var sg: int = HavataSign.sign_of(_cap_pose)
+						if sg >= 0:
+							pose_sign = sg
 					phase = "caught"
 					if examples.size() >= ROUNDS:
 						_record()
 				else:
 					phase = "missed"
+				_cap_pose = []
 		"caught", "missed":
 			if now_ms - _phase_ms >= NEXT_MS:
 				_arm(now_ms)
@@ -284,7 +372,7 @@ func set_name(name: String) -> void:
 func save(action: String) -> Dictionary:
 	if phase != "action":
 		return {"ok": false, "line": "Nothing to save."}
-	var r: Dictionary = RemoteMap.add_custom(pending_name, action, [])
+	var r: Dictionary = RemoteMap.add_custom(pending_name, action, [], RemoteMap.ME, mode, pose_sign if mode == "pose" else -1)
 	var id: String = String(r.id)
 	# the columns carry the skill id the engine knows it by: the map id's
 	var sid: String = skill_of(id)
@@ -301,7 +389,7 @@ func save(action: String) -> Dictionary:
 	_restored[id] = true
 	_tmp_id = ""
 	phase = "saved"
-	ProofScript.raw("gesture_learn name=%s round=%d ok=true" % [pending_name.replace(" ", "_"), marks.size()])
+	ProofScript.raw("gesture_learn name=%s round=%d ok=true kind=%s" % [pending_name.replace(" ", "_"), marks.size(), mode])
 	return {"ok": true, "id": id, "line": "Saved %s: %s." % [pending_name, action]}
 
 
@@ -336,9 +424,23 @@ func watch_tick(now_ms: int) -> Dictionary:
 		return {}
 	_last_score_ms = now_ms
 	var win: PackedFloat32Array = window_of(rows)
-	var sids: Array = ids.map(func(i): return skill_of(String(i)))
+	# (b176) own poses are scored on the pose window, own gestures on the gesture window
+	var cs0: Dictionary = RemoteMap.customs()
+	var g_ids: Array = ids.filter(func(i): return String((cs0[i] as Dictionary).get("kind", "gesture")) != "pose")
+	var p_ids: Array = ids.filter(func(i): return String((cs0[i] as Dictionary).get("kind", "gesture")) == "pose")
+	ids = g_ids + p_ids
 	var t0: int = Clock.now_ms()
-	var scored: Array = skills.match_many(sids, 0, win, C)
+	var scored: Array = []
+	if not g_ids.is_empty():
+		scored.append_array(skills.match_many(g_ids.map(func(i): return skill_of(String(i))), 0, win, C))
+	# a pose is scored only while it is held (judge_pose), on its sweep
+	var pwin: PackedFloat32Array = window_of(pose_sweep(prows)) if prows.size() >= T and bool(judge_pose(prows).ok) else PackedFloat32Array()
+	if not p_ids.is_empty():
+		if pwin.is_empty():
+			for _i in p_ids:
+				scored.append({"ok": false, "s": 0.0})
+		else:
+			scored.append_array(skills.match_many(p_ids.map(func(i): return skill_of(String(i))), 0, pwin, C))
 	# A22: a score never takes more than a quarter of the frame time it is given
 	_cost_ms = Clock.now_ms() - t0
 	var due: Dictionary = {}
@@ -364,7 +466,7 @@ func watch_tick(now_ms: int) -> Dictionary:
 			fires += 1
 			due = {"id": id, "name": String(e.name), "action": String(e.action), "target": String(e.get("target", RemoteMap.ME)), "s": s}
 			last_fire = due.duplicate()
-			last_fire["window"] = win
+			last_fire["window"] = pwin if p_ids.has(id) else win
 			ProofScript.raw("gesture_match name=%s s=%.2f fired=true" % [_word(id), s])
 	return due
 

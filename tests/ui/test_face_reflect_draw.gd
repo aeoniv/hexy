@@ -62,8 +62,8 @@ func _case(phone: Vector2, key: String) -> void:
 	f.size = Vector2(side, side)
 	f.show_view(m.face_view(7), side / 388.0)
 	var acts: Array = f.hits.map(func(h): return String(h.action.get("do", "")))
-	check(acts.count("rf_gate") == 64 and acts.count("rf_hour") == 12 and acts.count("rf_line") == 1,
-		"%s %s: 64 gates, 12 hours, one middle cell" % [key, str(phone)])
+	check(acts.count("rf_gate") == 0 and acts.count("rf_hour") == 12 and acts.count("rf_line") == 1,
+		"%s %s: (b176) no gate wheel (the Sun and Moon carry it), 12 hours, one middle cell" % [key, str(phone)])
 	var inside: bool = f.hits.all(func(h): return (h.rect as Rect2).get_center().distance_to(f.size / 2.0) <= side / 2.0)
 	check(inside, "%s %s: every target sits on the disc" % [key, str(phone)])
 	var words: bool = f.items.filter(func(it): return it["type"] == "text").all(func(it): return not String(it["text"]).contains(" "))

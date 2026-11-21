@@ -58,6 +58,10 @@ func _initialize() -> void:
 	check(m.state == 1 and not cube.cube_moving() and is_zero_approx(float(cube.cube3d.turn_angle)), "a short drag springs back to Connect")
 	var marks: Array = cube.rim_marks()
 	check(marks.size() == 6 and marks.filter(func(k): return k.color == Style.BRIGHT).size() == 1, "six rim marks, one bright")
+	var top: float = cube.centre.y + Vector2(marks[0].c).y
+	check(top < cube.centre.y - cube.inner and top < 120.0 * cube.u, "(b176) the page tiles sit in a row at the top (y %.0f)" % top)
+	var m3: Dictionary = marks[2]
+	check(cube.tile_at(cube.centre + Vector2(m3.c)) == int(m3.face), "(b176) a tap on a tile names its page")
 	s.free()
 	quit(1 if failed else 0)
 

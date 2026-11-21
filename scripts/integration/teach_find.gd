@@ -259,10 +259,12 @@ func _pipes(up: bool, now: int) -> void:
 		optic.reset()
 		_eye_frames = 0
 	var armed: bool = world.find_armed()
+	# (b176) Share's share keeps the camera open off Teach (its pictures go to the Hexys near)
+	var sharing: bool = _peek_sharing()
 	if not up:
 		if armed:
 			world.disarm("left teach")
-		world.call("camera_only", false)
+		world.call("camera_only", sharing)
 	elif bool(want.detector):
 		var t: String = "person" if active == "person" else String(m.get_meta("teach_find_target", "person"))
 		if not armed or String(world.find_target()) != t:
@@ -280,7 +282,7 @@ func _pipes(up: bool, now: int) -> void:
 		var cam_want: bool = m != null and bool(m.get_meta("teach_cam", false))
 		if cam_want and not bool(world.call("camera_only_on")) and not world.looking():
 			world.call("camera_only", true)
-		elif not cam_want and bool(world.call("camera_only_on")):
+		elif not cam_want and not sharing and bool(world.call("camera_only_on")):
 			world.call("camera_only", false)
 	var ar_on: bool = false
 	if m != null and m.has_meta("ar_room"):
@@ -453,6 +455,14 @@ func _on_guided(_target: String, phrase: String) -> void:
 func _on_find_unknown(word: String, line: String) -> void:
 	print("vision: find refused - \"", word, "\" is not one of the eighty")
 	_speak(line)
+
+
+func _peek_sharing() -> bool:
+	var r: Object = ring_of.call() if ring_of.is_valid() else null
+	var mesh: Variant = r.get("mesh") if r != null else null
+	var sh: Variant = (mesh as Object).get("net_shell") if mesh is Object else null
+	var pk: Variant = (sh as Object).get("peek") if sh is Object else null
+	return pk is Object and bool((pk as Object).get("sending"))
 
 
 func _on_previewed(jpeg: PackedByteArray) -> void:

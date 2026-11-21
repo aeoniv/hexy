@@ -109,9 +109,34 @@ func _small(at: Vector2, size_px: Vector2, color: Color, hollow: bool = false) -
 		poly(Hex.shape(at, px(size_px.x), px(size_px.y)), color)
 
 
+## (b176) LOOK: a near Hexy's camera picture, drawn in the disc while Share looks.
+var _peek_img: Image = Image.new()
+var _peek_tex: ImageTexture = null
+
+
+func peek_frame(jpeg: PackedByteArray) -> bool:
+	if _peek_img.load_jpg_from_buffer(jpeg) != OK:
+		return false
+	if _peek_tex == null or _peek_tex.get_size() != Vector2(_peek_img.get_size()):
+		_peek_tex = ImageTexture.create_from_image(_peek_img)
+		show_view(view, u)
+	else:
+		_peek_tex.update(_peek_img)
+		queue_redraw()
+	return true
+
+
 func build(v: Dictionary) -> void:
 	if side() < 1.0:
 		return
+	if bool(v.get("look_on", false)) and _peek_tex != null:
+		var ps: Vector2 = _peek_tex.get_size()
+		var half: float = side() * 0.36
+		var k: float = half * 2.0 / maxf(ps.x, ps.y)
+		var hs: Vector2 = ps * k / 2.0
+		var cc: Vector2 = size / 2.0
+		tex_poly(PackedVector2Array([cc - hs, cc + Vector2(hs.x, -hs.y), cc + hs, cc + Vector2(-hs.x, hs.y)]),
+			PackedVector2Array([Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 1)]), _peek_tex, Color.WHITE)
 	var c: Vector2 = _ctr()
 	var uu: float = _uu()
 	var xchg: Variant = v.get("skill_exchange")

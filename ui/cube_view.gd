@@ -443,6 +443,8 @@ func _build(st: int) -> Control:
 		add_child(vp)
 		var f: Control = (load(String(FACE_SCRIPTS[st])) as Script).new() as Control
 		f.name = "Face%02d" % st
+		if "cube_turn" in f:
+			f.set("cube_turn", st % 2)  # (b176) the small cubes turn with the main cube, face by face
 		vp.add_child(f)
 		h = {"vp": vp, "face": f, "stamp": -1}
 		_hosts[st] = h
@@ -1054,6 +1056,12 @@ func tap(p: Vector2) -> void:
 			_emit("face", {"do": "sense_close", "outside": true})
 		return
 	var st: int = int(model.get("state"))
+	var tf: int = tile_at(p)
+	if tf >= 0:
+		if tf != face_of(st):
+			cube3d.call("rest_on", tf)
+			_emit("cube", tf)
+		return
 	var s: int = seat_at(p)
 	if s >= 0:
 		_emit("seat", s)
@@ -1322,16 +1330,68 @@ func _draw_rings() -> void:
 ## (cl1) The cube's six faces as six marks on the disc's rim, in the ring's order along the
 ## lower arc (Live first), the current face BRIGHT, the others DIM; none in 08.
 const MARK_STEP_DEG: float = 6.0
+## (b176, owner "move the tiles to the top") THE PAGE ROW: the six page marks in one row at
+## the top of the screen (no longer on the disc's bottom rim), the face in front BRIGHT; a tap
+## on one turns the cube to that page. "c" stays relative to the disc's centre.
+const TILE_GAP: float = 26.0
+func tiles_y() -> float:
+	return maxf(SYSTEM_EDGE_DP, Style.DISC_MARGIN * 0.5) * u + Style.STRUT * u * 2.0
+
+
 func rim_marks() -> Array:
 	var out: Array = []
 	if model == null or bool(model.get("config_mode")) or inner <= 0.0:
 		return out
 	var cur: int = face_of(int(model.get("state")))
-	var r: float = Style.STRUT * u
-	for i in range(FACE_RING.size()):
-		var deg: float = 90.0 + (float(FACE_RING.size() - 1) / 2.0 - float(i)) * MARK_STEP_DEG
-		out.append({"c": Vector2.from_angle(deg_to_rad(deg)) * (inner - r - Style.LINE_W * u), "r": r,
+	var r: float = Style.STRUT * u * 1.3
+	var n: int = FACE_RING.size()
+	for i in range(n):
+		var x: float = size.x / 2.0 + (float(i) - float(n - 1) / 2.0) * TILE_GAP * u
+		out.append({"c": Vector2(x, tiles_y()) - centre, "r": r,
 			"face": FACE_RING[i], "color": Style.BRIGHT if FACE_RING[i] == cur else Style.DIM})
+	return out
+
+
+## The page tile under p (its face), or -1.
+func tile_at(p: Vector2) -> int:
+	for m: Dictionary in rim_marks():
+		if (centre + Vector2(m["c"])).distance_to(p) <= TILE_GAP * u / 2.0:
+			return int(m["face"])
+	return -1
+
+
+## (b176, owner) THE SUN AND THE MOON LABELLED on Reflect: a small sun mark (a disc ring and
+## eight rays) beside the Sun's circle and a crescent beside the Moon's, geometry only, in the
+## rings' native line. [{kind sun|moon, c, r, w, color, pts (moon: the crescent's outline)}].
+func body_glyphs() -> Array:
+	if model == null or int(model.get("state")) != 7 or bool(model.get("config_mode")):
+		return []
+	var out: Array = []
+	var gr: float = 6.0 * u
+	var w: float = Style.LINE_W * u
+	for b: Array in [["sun", sun_circle(), Kit.GOLD], ["moon", moon_circle(), Style.BRIGHT]]:
+		var cr: Dictionary = b[1]
+		if float(cr.r) <= 0.0:
+			continue
+		var c: Vector2 = Vector2(cr.c) + Vector2(float(cr.r) + gr * 3.0, -float(cr.r) * 0.7)
+		var g: Dictionary = {"kind": b[0], "c": c, "r": gr, "w": w, "color": b[2]}
+		if b[0] == "moon":
+			# the crescent: the outer arc of the disc and the inner arc of a disc shifted right
+			var pts: PackedVector2Array = PackedVector2Array()
+			for k in range(17):
+				pts.append(c + Vector2.from_angle(deg_to_rad(90.0 + 180.0 * float(k) / 16.0)) * gr * 1.6)
+			var off: Vector2 = Vector2(gr * 0.9, 0.0)
+			var rr: float = gr * 1.6 * 0.86
+			var top: Vector2 = pts[pts.size() - 1]
+			var bot: Vector2 = pts[0]
+			for k in range(17):
+				var t: float = float(k) / 16.0
+				var a: float = lerp_angle((top - c - off).angle(), (bot - c - off).angle(), t)
+				var q: Vector2 = c + off + Vector2.from_angle(a) * rr
+				pts.append(q)
+			pts.append(pts[0])
+			g["pts"] = pts
+		out.append(g)
 	return out
 
 
@@ -1550,6 +1610,14 @@ func _draw_face_ring() -> void:
 	for fig: Dictionary in birth_plan():
 		for bar: Dictionary in fig["bars"]:
 			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
+	for g: Dictionary in body_glyphs():
+		if String(g.kind) == "sun":
+			face_ring_layer.draw_arc(g.c, float(g.r), 0.0, TAU, 24, g.color, float(g.w), true)
+			for k in range(8):
+				var d: Vector2 = Vector2.from_angle(TAU * float(k) / 8.0)
+				face_ring_layer.draw_line(Vector2(g.c) + d * float(g.r) * 1.45, Vector2(g.c) + d * float(g.r) * 1.95, g.color, float(g.w), true)
+		else:
+			face_ring_layer.draw_polyline(g.pts, g.color, float(g.w), true)
 	# (gd6 Reflect redesign, build 156) on Reflect the ring of 8 stays behind the wheel: no
 	# links across it, the ring and its dots faint
 	var reflect: bool = int(model.get("state")) == 7

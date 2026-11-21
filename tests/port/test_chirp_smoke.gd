@@ -104,7 +104,7 @@ func _reference_parity() -> void:
 		_check(absf(ref[i] - want) < ChirpClockScript.REF_TOLERANCE,
 			"probe s(%d) matches the contract (%.9f)" % [i, want])
 
-	# STRUCTURAL, not lucky: 75 whole cycles by the midpoint.
+	# STRUCTURAL, not lucky: 462.5 cycles (whole half cycles) by the midpoint.
 	_check(absf(ref[ChirpClockScript.REF_MID_INDEX]) < 1e-6,
 		"s(1200) is exactly zero — the phase polynomial is identical")
 	# A Hann window is zero at both ends, which is why the FIRST sample is not
@@ -115,7 +115,7 @@ func _reference_parity() -> void:
 	# The numbers in the Kotlin doc are the numbers in the GDScript constants.
 	var kt := _kt()
 	_check(kt.find("449.8125") != -1, "the energy checksum is written in Chirp.kt")
-	for probe: String in ["0.500327386", "0.500092536", "0.499017844"]:
+	for probe: String in ["0.353784887", "-0.608715809", "0.352858901"]:
 		_check(kt.find(probe) != -1, "...and so is probe %s" % probe)
 
 	# PCM16 round-trip, since that is the shape the microphone delivers.

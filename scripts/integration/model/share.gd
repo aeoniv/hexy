@@ -464,6 +464,7 @@ static func view(m: Object) -> Dictionary:
 	# this phone does not hold from that Hexy: its own skills of the same name stay buyable
 	var advertised: int = offered.size()
 	offered = offered.filter(func(n: Variant) -> bool: return not holds_from(m._list("records"), selected, String(n)))
+	out["look_on"] = act_running(m, CELL_LOOK)  # (b176) the near Hexy's picture drawn in the disc
 	out["pay_picker"] = bool(_state(m).get("pay_picker", false)) and selected_linked and not offered.is_empty()
 	out["pay_skills"] = offered
 	out["pay_nothing_new"] = selected_linked and advertised > 0 and offered.is_empty()

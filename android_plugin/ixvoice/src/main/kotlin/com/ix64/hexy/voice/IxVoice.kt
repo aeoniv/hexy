@@ -33,7 +33,7 @@ import java.util.Locale
  * `./gradlew exportAllAars` copies this string into addons/ixvoice/bin/VERSION,
  * which IS tracked — so what was staged is readable in a diff.
  */
-const val PLUGIN_VERSION = "ixvoice/3"
+const val PLUGIN_VERSION = "ixvoice/4"
 
 /**
  * VOICE, Phase 7 — the ear and the mouth, and nothing between them but words.

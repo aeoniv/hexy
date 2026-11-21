@@ -382,7 +382,7 @@ func _first_tick() -> void:
 	var timer := Timer.new()
 	timer.wait_time = 1.0
 	timer.autostart = true
-	timer.timeout.connect(step)
+	timer.timeout.connect(step_spread)
 	add_child(timer)
 	keep = _load(KEEP_PATH).new()
 	if keep.open():
@@ -562,7 +562,13 @@ func replay_frame() -> void:
 		_back_on_screen()
 
 
+var _hitch_said_ms: int = -1
 func _process(_delta: float) -> void:
+	# (b176) a frame past 100 ms is said once per 5 s (logcat: hexy hitch).
+	if _delta > 0.1 and boot_stage == "done" and Time.get_ticks_msec() - _hitch_said_ms > 5000:
+		_hitch_said_ms = Time.get_ticks_msec()
+		print("hexy hitch: frame %d ms" % int(_delta * 1000.0))
+	_spread_frame()
 	if boot_stage != "" and boot_stage != "done":
 		_boot_step()
 	_attach_live_deck()
@@ -692,6 +698,8 @@ func _attach_share_pipes() -> void:
 	share_pipes.name = "SharePipes"
 	share_pipes.model_of = func() -> Object: return model
 	share_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Clock.now_ms()
+	share_pipes.screen_of = func() -> Object: return screen
+	share_pipes.shell_of = func() -> Object: return net_shell
 	add_child(share_pipes)
 
 
@@ -736,6 +744,9 @@ func _attach_net_shell() -> void:
 	net_shell = ring.mesh.net_shell
 	if not net_shell.is_inside_tree():
 		add_child(net_shell)
+	# (b176) Share's share: the newest camera picture (teach_find keeps it on the model)
+	net_shell.set("peek_source", func() -> PackedByteArray:
+		return model.get_meta("teach_look_jpeg", PackedByteArray()) if model != null else PackedByteArray())
 	net_shell.spoke.connect(func(line: String):
 		if model != null:
 			model.say(line, ring.clock_ms()))
@@ -811,15 +822,76 @@ func step() -> void:
 	var now: int = ring.clock_ms()
 	if not driver.admit_loop(now):
 		return
+	_step_ring(now)
+	_step_model(now)
+	_step_creature(now)
+	_step_screen(now)
+
+
+## (b176 freeze) THE TICK SPREAD OVER FRAMES. The one-second tick ran the ring, the model,
+## the creature and the screen in one frame: a periodic main-thread stall that froze Hexy
+## about every second. The Timer now runs one stage per frame (ring, model, creature,
+## screen); step() above keeps the whole tick at once for the tests and the catch-up.
+var _spread: int = -1
+var _spread_now: int = 0
+const SPREAD_STAGES: int = 4
+## The longest stage of the last spread tick (us) and its name: the hitch line reads it.
+var spread_worst: Array = [0, ""]
+
+
+func step_spread() -> void:
+	if ring == null or _spread >= 0:
+		return
+	if model != null:
+		model.settings["k"] = ring.actions.habit_days
+	if model != null and model.saving_now():
+		return
+	var now: int = ring.clock_ms()
+	if not driver.admit_loop(now):
+		return
+	_spread_now = now
+	_spread = 0
+	spread_worst = [0, ""]
+	_spread_frame()
+
+
+## One stage of the spread tick; called from _process each frame until done.
+func _spread_frame() -> void:
+	if _spread < 0:
+		return
+	var t0: int = Time.get_ticks_usec()
+	var nm: String = ["ring", "model", "creature", "screen"][_spread]
+	match _spread:
+		0: _step_ring(_spread_now)
+		1: _step_model(_spread_now)
+		2: _step_creature(_spread_now)
+		3: _step_screen(_spread_now)
+	var us: int = Time.get_ticks_usec() - t0
+	if us > int(spread_worst[0]):
+		spread_worst = [us, nm]
+	_spread += 1
+	if _spread >= SPREAD_STAGES:
+		_spread = -1
+		if int(spread_worst[0]) > 50_000:
+			print("hexy hitch: tick stage %s %d ms" % [spread_worst[1], int(spread_worst[0]) / 1000])
+
+
+func _step_ring(now: int) -> void:
 	last = ring.tick(now)
 	if not _off_sensed.is_empty():
 		last = last.duplicate()
 		last["sensed"] = _off_sensed + (last.get("sensed", []) as Array)
 		_off_sensed = []
+
+
+func _step_model(now: int) -> void:
 	model.update(last, now)
 	var line: String = driver.notice(notice_state(last))
 	if line != "":
 		model.say(line, now)
+
+
+func _step_creature(now: int) -> void:
 	if creature_stage != null:
 		creature_stage.set_growth(int((last.get("growth", {}) as Dictionary).get("phase", 1)) - 1)
 		creature_stage.set_corners(last.get("corners", []) as Array)
@@ -836,6 +908,9 @@ func step() -> void:
 			"hex": (last.get("rhythm") as Dictionary).get("hex") if last.get("rhythm") is Dictionary else null})
 		# (cr1) The original's tensegrity, driven by this tick (drive.gd's map).
 		creature_stage.drive(CreatureDrive.of(last, now))
+
+
+func _step_screen(now: int) -> void:
 	if screen != null and screen.get("model") != null:
 		screen.call("refresh", now)
 	print(render(last).replace("\n", " | "))

@@ -77,7 +77,7 @@ internal class Chirp(
 	 *
 	 *   rate      48000 Hz, mono
 	 *   length    50 ms = 2400 samples
-	 *   sweep     LINEAR, 2000 Hz -> 6000 Hz over the whole 50 ms
+	 *   sweep     LINEAR, 18000 Hz -> 20000 Hz (b176: near-ultrasonic, above music) over the whole 50 ms
 	 *   phase     phi(n) = 2*PI*(F0*t + 0.5*K*t*t),  t = n/RATE,
 	 *             K = (F1 - F0)/DURATION_S
 	 *   window    Hann, w(n) = 0.5*(1 - cos(2*PI*n/(N-1)))
@@ -96,13 +96,13 @@ internal class Chirp(
 	 * asserted in `tests/chirp_smoke.gd`:
 	 *
 	 *   sum of s(n)^2 over all 2400 samples   449.8125
-	 *   s(600)                                 0.500327386
+	 *   s(600)                                 0.353784887
 	 *   s(1200)                                EXACTLY 0
-	 *   s(1201)                                0.500092536
-	 *   s(1800)                                0.499017844
+	 *   s(1201)                                -0.608715809
+	 *   s(1800)                                0.352858901
 	 *
 	 * s(1200) is zero structurally, not by luck: by the midpoint the sweep has
-	 * run exactly 75 whole cycles (2000*0.025 + 0.5*80000*0.025^2 = 50 + 25).
+	 * run exactly 462.5 cycles (18000*0.025 + 0.5*40000*0.025^2 = 450 + 12.5), a whole number of half cycles.
 	 * It is the cheapest proof that the phase polynomial — the part easiest to
 	 * get subtly wrong when it is written twice in two languages — matches. If
 	 * these numbers ever disagree, the phone is transmitting one waveform and
@@ -112,8 +112,8 @@ internal class Chirp(
 		private const val TAG = "IxChirp"
 
 		const val RATE = 48000
-		const val F0 = 2000.0
-		const val F1 = 6000.0
+		const val F0 = 18000.0
+		const val F1 = 20000.0
 		const val DURATION_MS = 50
 		/** 2400. The reference length, in samples. */
 		const val REF_SAMPLES = RATE * DURATION_MS / 1000
