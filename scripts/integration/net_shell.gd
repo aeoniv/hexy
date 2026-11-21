@@ -180,6 +180,11 @@ func last_line() -> String:
 
 ## (h2h fix) true while a native song's bytes are on the road (Mesh.hush): every lane waits.
 var hushed: bool = false
+## (b176) Share's camera acts, phone to phone (scripts/logic/mesh/peek.gd): share sends this
+## phone's camera picture, look shows a near Hexy's. `peek_source` gives the newest camera JPEG.
+const PeekScript = preload("res://scripts/logic/mesh/peek.gd")
+var peek: RefCounted = PeekScript.new()
+var peek_source: Callable = Callable()
 var _gate_said: Dictionary = {}
 
 
@@ -250,10 +255,46 @@ func tick(peers: Variant) -> void:
 	_swap_retry_tick(Clock.now_ms())
 	world.tick(Clock.now_ms())
 	_chain_tick(Clock.now_ms())
+	_peek_tick(Clock.now_ms())
+
+
+## (b176) While sharing: the camera kept open, one small picture to the near Hexys every PEEK_MS.
+func _peek_tick(now: int) -> void:
+	if not bool(peek.sending):
+		return
+	if world.has_method("camera_only_on") and not bool(world.call("camera_only_on")):
+		world.call("camera_only", true)
+	if not peek.due(now) or not peek_source.is_valid():
+		return
+	var jpg: Variant = peek_source.call()
+	if not (jpg is PackedByteArray) or (jpg as PackedByteArray).is_empty():
+		return
+	var body: Dictionary = peek.frame_body(mesh.fabric_id, jpg, now)
+	if not body.is_empty():
+		mesh.emit_event(PeekScript.KIND_FRAME, body, 1)
+
+
+## (b176) share (the "live" cell) and look, each one tap on and one tap off.
+func peek_share(on: bool) -> void:
+	peek.sending = on
+	world.call("camera_only", on)
+	print("hexy proof: peek_share on=%s" % str(on))
+
+
+func peek_look(on: bool) -> void:
+	peek.watching = on
+	if on:
+		mesh.emit_event(PeekScript.KIND_ASK, PeekScript.ask_body(mesh.fabric_id), 1)
+	print("hexy proof: peek_look on=%s" % str(on))
 
 
 ## main.gd `_on_fabric_event`, the lanes' part. True when a lane took the kind.
 func _on_fabric_event(src: String, kind: String, body: Dictionary, _prov: String) -> bool:
+	if kind == PeekScript.KIND_FRAME or kind == PeekScript.KIND_ASK:
+		peek.on_event(src, kind, body, Clock.now_ms())
+		if kind == PeekScript.KIND_ASK and not bool(peek.sending):
+			spoke.emit("A Hexy near wants to look: tap share to send your camera.")
+		return true
 	# (h2h fix) a lane whose engine is native hears nothing: a peer's clock share would arm a
 	# chirp_sync leg back (the mic and speaker taken under the native round).
 	var lane: String = lane_of(kind)
@@ -318,9 +359,9 @@ func view() -> Dictionary:
 			"offset_ms": chirp_sync.rave_offset_ms(net.clock_peer(), chirp_sense.now_nanos()) if chirp_sync != null and net.clock_peer() != "" else NAN,
 			"chirp": chirp_sense.backend_name(), "reel": session_reel.state() if session_reel != null else {}},
 		"shot": rig,
-		"look": {"available": bool(world.available()), "looking": bool(world.looking()), "consented": bool(world.consented()),
-			"note": String(world.note())},
-		"live": {"sending": live_stream != null and bool(live_stream.sending())},
+		"look": {"available": true, "looking": bool(peek.watching),
+			"note": ("seeing a Hexy's camera" if not peek.newest(Clock.now_ms()).is_empty() else "waiting for a Hexy to share") if bool(peek.watching) else ""},
+		"live": {"sending": bool(peek.sending)},
 		"takes": takes(),
 		"said": _last_line,
 	}
@@ -358,12 +399,11 @@ func press(handle: String) -> void:
 			if cam_session != null:
 				cam_session.stop()
 		"look":
-			world.look()
+			# (b176) look shows a near Hexy's camera (it was this phone's own camera's caption)
+			peek_look(not bool(peek.watching))
 		"live":
-			if mesh.port_mesh != null and mesh.port_mesh.has_method("on_live_set"):
-				var why: String = String(mesh.port_mesh.on_live_set(live_stream == null or not live_stream.sending()))
-				if why != "":
-					_refuse("", why)
+			# (b176) share sends this phone's camera (it was a 440 Hz test tone on the live wire)
+			peek_share(not bool(peek.sending))
 
 
 ## (one tap per feature, owner 2026-11-10) THE TAKE SWAP AFTER A NATIVE SHOT. The shot is the

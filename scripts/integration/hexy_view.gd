@@ -698,6 +698,8 @@ func _attach_share_pipes() -> void:
 	share_pipes.name = "SharePipes"
 	share_pipes.model_of = func() -> Object: return model
 	share_pipes.clock_ms = func() -> int: return ring.clock_ms() if ring != null else Clock.now_ms()
+	share_pipes.screen_of = func() -> Object: return screen
+	share_pipes.shell_of = func() -> Object: return net_shell
 	add_child(share_pipes)
 
 
@@ -742,6 +744,9 @@ func _attach_net_shell() -> void:
 	net_shell = ring.mesh.net_shell
 	if not net_shell.is_inside_tree():
 		add_child(net_shell)
+	# (b176) Share's share: the newest camera picture (teach_find keeps it on the model)
+	net_shell.set("peek_source", func() -> PackedByteArray:
+		return model.get_meta("teach_look_jpeg", PackedByteArray()) if model != null else PackedByteArray())
 	net_shell.spoke.connect(func(line: String):
 		if model != null:
 			model.say(line, ring.clock_ms()))
