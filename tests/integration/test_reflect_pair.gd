@@ -82,7 +82,7 @@ func _run() -> void:
 	# and the middle cast cell are the face; the pair stays a reading (pair_dials, rf_pair).
 	check(face.hits.any(func(h): return h.action.get("do") == "rf_line"), "first phone draws the middle cast cell")
 	face.show_view(mb.face_view(7), 1.0)
-	check(face.hits.filter(func(h): return h.action.get("do") == "rf_gate").size() == 64, "second phone draws the 64 gates")
+	check(face.hits.filter(func(h): return h.action.get("do") == "rf_hour").size() == 12, "second phone draws the wheel (b176: hours; the gates are the Sun's and Moon's)")
 	check(Reflect.pair_dials({"X": 3, "peers": [{"id": "old", "linked": false, "hexagram": 37}]}).is_empty(), "unlinked peers cannot supply a pair dial")
 	check(Reflect.pair_dials({"X": 3, "peer_histories": {"peers": [{"figure": 37}]}}).is_empty(), "old received history cannot masquerade as a current figure advert")
 	check(Reflect.pair_dials({"X": null, "peers": a.peers()}).is_empty(), "missing own figure cannot become zero")

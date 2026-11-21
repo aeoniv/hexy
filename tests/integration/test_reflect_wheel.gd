@@ -81,14 +81,17 @@ func _face() -> void:
 	var cube: Control = s.get("cube")
 	var f: Control = cube.get("face")
 	var acts: Array = (f.get("hits") as Array).map(func(h): return String(h.action.get("do", "")))
-	check(acts.count("rf_gate") == 64 and acts.count("rf_hour") == 12 and acts.has("rf_line") and acts.count("rf_need") == 6,
-		"the face draws 64 gates, 12 hours, six needs and the middle cell")
+	check(acts.count("rf_gate") == 0 and acts.count("rf_hour") == 12 and acts.has("rf_line") and acts.count("rf_need") == 6,
+		"(b176) no gate wheel; the face draws 12 hours, six needs and the middle cell")
+	var glyphs: Array = cube.call("body_glyphs")
+	check(glyphs.size() == 2 and String(glyphs[0].kind) == "sun" and String(glyphs[1].kind) == "moon" and (glyphs[1].pts as PackedVector2Array).size() > 20,
+		"(b176) the Sun and the Moon are labelled by a sun mark and a crescent")
 	var texts: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text").map(func(it): return String(it["text"]))
-	check(texts.has("10") and not texts.has("later") and not texts.has("habit") and not texts.has("grow") and not texts.has("you") and not texts.has("hour") and not texts.has("hexy"),
-		"(gd7) gate numbers; no cells around the middle (later, habit, grow, you, hour, hexy)")
+	check(not texts.has("10") and not texts.has("later") and not texts.has("habit") and not texts.has("grow") and not texts.has("you") and not texts.has("hour") and not texts.has("hexy"),
+		"(b176) no gate numbers; (gd7) no cells around the middle (later, habit, grow, you, hour, hexy)")
 	check(not acts.has("rf_fore") and not acts.has("rf_tend") and not acts.has("rf_grow") and not acts.has("rf_dial"), "(gd7) no around-cell handles")
 	var gold: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text" and it["text"] == "10" and it["color"] == preload("res://ui/kit.gd").GOLD)
-	check(gold.size() == 1, "the Sun's gate is the gold number")
+	check(gold.is_empty(), "(b176) no gold gate number on the face")
 	check(m.chips_now().map(func(c): return String(c.label)) == ["cast"], "Reflect's chips are Reflect's: %s" % str(m.chips_now().map(func(c): return String(c.label))))
 	# no two gate numbers overlap
 	var boxes: Array = (f.get("items") as Array).filter(func(it): return it["type"] == "text" and String(it["text"]).is_valid_int() and int(it["text"]) >= 1 and int(it["text"]) <= 64).map(func(it): return (it["rect"] as Rect2).grow(-1.0))
@@ -99,8 +102,6 @@ func _face() -> void:
 				clash += "%s/%s " % [str(boxes[i]), str(boxes[j])]
 	check(clash == "", "no two numbers on the face overlap " + clash)
 	# tap through the face's own hits
-	t = _tap(s, cube, f, "rf_gate", 10, t)
-	check(m.chat_line(t).text.contains("Gate 10") and m.chat_line(t).text.contains("Sun"), "a gate tap explains it: " + m.chat_line(t).text)
 	t = _tap(s, cube, cube.get("face"), "rf_hour", 6, t)
 	check(m.chat_line(t).text.contains("the hour now"), "an hour tap explains it: " + m.chat_line(t).text)
 	for i in range(6):
@@ -119,7 +120,7 @@ func _face() -> void:
 	check(acts == ["rf_back"] or (acts.has("rf_back") and not acts.has("rf_gate")), "the future opens alone, with back: %s" % str(acts))
 	t = _tap(s, cube, f, "rf_back", null, t)
 	acts = ((cube.get("face") as Control).get("hits") as Array).map(func(h): return String(h.action.get("do", "")))
-	check(acts.has("rf_gate"), "back returns to the wheel")
+	check(acts.has("rf_hour"), "back returns to the wheel")
 	s.queue_free()
 	for p: String in [STORE, STORE.get_basename() + "_prev.cfg"]:
 		if FileAccess.file_exists(p):

@@ -1360,6 +1360,41 @@ func tile_at(p: Vector2) -> int:
 	return -1
 
 
+## (b176, owner) THE SUN AND THE MOON LABELLED on Reflect: a small sun mark (a disc ring and
+## eight rays) beside the Sun's circle and a crescent beside the Moon's, geometry only, in the
+## rings' native line. [{kind sun|moon, c, r, w, color, pts (moon: the crescent's outline)}].
+func body_glyphs() -> Array:
+	if model == null or int(model.get("state")) != 7 or bool(model.get("config_mode")):
+		return []
+	var out: Array = []
+	var gr: float = 6.0 * u
+	var w: float = Style.LINE_W * u
+	for b: Array in [["sun", sun_circle(), Kit.GOLD], ["moon", moon_circle(), Style.BRIGHT]]:
+		var cr: Dictionary = b[1]
+		if float(cr.r) <= 0.0:
+			continue
+		var c: Vector2 = Vector2(cr.c) + Vector2(float(cr.r) + gr * 3.0, -float(cr.r) * 0.7)
+		var g: Dictionary = {"kind": b[0], "c": c, "r": gr, "w": w, "color": b[2]}
+		if b[0] == "moon":
+			# the crescent: the outer arc of the disc and the inner arc of a disc shifted right
+			var pts: PackedVector2Array = PackedVector2Array()
+			for k in range(17):
+				pts.append(c + Vector2.from_angle(deg_to_rad(90.0 + 180.0 * float(k) / 16.0)) * gr * 1.6)
+			var off: Vector2 = Vector2(gr * 0.9, 0.0)
+			var rr: float = gr * 1.6 * 0.86
+			var top: Vector2 = pts[pts.size() - 1]
+			var bot: Vector2 = pts[0]
+			for k in range(17):
+				var t: float = float(k) / 16.0
+				var a: float = lerp_angle((top - c - off).angle(), (bot - c - off).angle(), t)
+				var q: Vector2 = c + off + Vector2.from_angle(a) * rr
+				pts.append(q)
+			pts.append(pts[0])
+			g["pts"] = pts
+		out.append(g)
+	return out
+
+
 ## (gd2) THE SCREEN'S NAME, small and quiet above the disc on every face (01 shows
 ## Connect's radar: Connect): {text, at (centre of the words), size}; {} in 08.
 func title_plan() -> Dictionary:
@@ -1575,6 +1610,14 @@ func _draw_face_ring() -> void:
 	for fig: Dictionary in birth_plan():
 		for bar: Dictionary in fig["bars"]:
 			face_ring_layer.draw_line(bar["a"], bar["b"], bar["color"], float(bar["w"]), true)
+	for g: Dictionary in body_glyphs():
+		if String(g.kind) == "sun":
+			face_ring_layer.draw_arc(g.c, float(g.r), 0.0, TAU, 24, g.color, float(g.w), true)
+			for k in range(8):
+				var d: Vector2 = Vector2.from_angle(TAU * float(k) / 8.0)
+				face_ring_layer.draw_line(Vector2(g.c) + d * float(g.r) * 1.45, Vector2(g.c) + d * float(g.r) * 1.95, g.color, float(g.w), true)
+		else:
+			face_ring_layer.draw_polyline(g.pts, g.color, float(g.w), true)
 	# (gd6 Reflect redesign, build 156) on Reflect the ring of 8 stays behind the wheel: no
 	# links across it, the ring and its dots faint
 	var reflect: bool = int(model.get("state")) == 7
