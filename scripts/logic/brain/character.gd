@@ -296,6 +296,7 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 	if dt <= 0.0:
 		dt = minf(maxf(float(now_ms - _last_tick_ms) / 1000.0, 0.0), MAX_STEP_SEC) if _last_tick_ms >= 0 else 0.0
 	tick(now_ms)
+	brain_lock.lock()
 	if fly_brain != null:
 		if halteres.is_empty() or dt_sec > 0.0 or prev_ms < 0:
 			for f in halteres:
@@ -311,42 +312,109 @@ func bus_tick(now_ms: int, dt_sec: float = -1.0, halteres: Array = []) -> void:
 				_queue.append([0, f])
 			_queue.append([1, float(now_ms - at) / 1000.0])
 	_queue.append([2, [now_ms, dt]])
+	brain_lock.unlock()
 	if not defer_brain:
 		pump(-1)
 
 
 ## Runs queued brain work in order until `budget_us` is spent (-1: all of it).
+## With the brain thread on, the steps and routed senses run there; this (the main thread)
+## runs only a beat's closing work, once every step before it is done.
 ## Returns how many items are still waiting.
 func pump(budget_us: int) -> int:
 	var t0: int = Time.get_ticks_usec()
-	while _queue_head < _queue.size():
-		var it: Array = _queue[_queue_head]
-		_queue_head += 1
-		var a: int = Time.get_ticks_usec()
-		match int(it[0]):
-			0:
-				route_sense(it[1] as Dictionary)
-			1:
-				fly_brain.bus_tick(float(it[1]))
-				_brain_steps += 1
-			2:
-				_close_beat(int(it[1][0]), float(it[1][1]))
-		var b: int = Time.get_ticks_usec()
-		pumped += 1
-		pump_worst_us = maxi(pump_worst_us, b - a)
-		if budget_us >= 0 and b - t0 >= budget_us:
+	while true:
+		brain_lock.lock()
+		if _queue_head >= _queue.size():
+			brain_lock.unlock()
 			break
+		var it: Array = _queue[_queue_head]
+		if _thread != null and int(it[0]) != 2:
+			brain_lock.unlock()
+			break
+		_queue_head += 1
+		_run_item(it)
+		_trim_queue()
+		brain_lock.unlock()
+		if budget_us >= 0 and Time.get_ticks_usec() - t0 >= budget_us:
+			break
+	return brain_waiting()
+
+
+func _run_item(it: Array) -> void:
+	var a: int = Time.get_ticks_usec()
+	match int(it[0]):
+		0:
+			route_sense(it[1] as Dictionary)
+		1:
+			fly_brain.bus_tick(float(it[1]))
+			_brain_steps += 1
+		2:
+			_close_beat(int(it[1][0]), float(it[1][1]))
+	pumped += 1
+	pump_worst_us = maxi(pump_worst_us, Time.get_ticks_usec() - a)
+
+
+func _trim_queue() -> void:
 	if _queue_head >= _queue.size():
 		_queue.clear()
 		_queue_head = 0
 	elif _queue_head > 256:
 		_queue = _queue.slice(_queue_head)
 		_queue_head = 0
-	return _queue.size() - _queue_head
 
 
 func brain_waiting() -> int:
-	return _queue.size() - _queue_head
+	brain_lock.lock()
+	var n: int = _queue.size() - _queue_head
+	brain_lock.unlock()
+	return n
+
+
+## (b180) THE BRAIN THREAD: the fly brain's steps on a core of their own. It takes one queued
+## step or routed sense at a time under brain_lock (the main thread holds the same lock while
+## the ring tick reads the brain), stops at a beat's close (the main thread's), and never
+## skips or merges an item. stop_thread() joins it.
+var brain_lock: Mutex = Mutex.new()
+var _thread: Thread = null
+var _thread_run: bool = false
+
+
+func start_thread() -> void:
+	if _thread != null:
+		return
+	defer_brain = true
+	_thread_run = true
+	_thread = Thread.new()
+	_thread.start(_thread_loop)
+
+
+func stop_thread() -> void:
+	if _thread == null:
+		return
+	brain_lock.lock()
+	_thread_run = false
+	brain_lock.unlock()
+	_thread.wait_to_finish()
+	_thread = null
+
+
+func _thread_loop() -> void:
+	while true:
+		brain_lock.lock()
+		if not _thread_run:
+			brain_lock.unlock()
+			return
+		var did: bool = false
+		if _queue_head < _queue.size() and int(_queue[_queue_head][0]) != 2:
+			var it: Array = _queue[_queue_head]
+			_queue_head += 1
+			_run_item(it)
+			_trim_queue()
+			did = true
+		brain_lock.unlock()
+		if not did:
+			OS.delay_msec(4)
 
 
 ## The beat's closing work, after its brain steps (was the tail of bus_tick).

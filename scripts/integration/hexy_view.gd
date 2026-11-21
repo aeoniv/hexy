@@ -572,8 +572,8 @@ func _pump_brain() -> void:
 	var ch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
 	if ch == null:
 		return
-	if not bool(ch.get("defer_brain")):
-		ch.set("defer_brain", true)
+	# (b180) the fly brain's steps on their own thread; the beats' closes here
+	ch.call("start_thread")
 	var left: int = int(ch.call("pump", BRAIN_BUDGET_US))
 	var now: int = Time.get_ticks_msec()
 	if now - _pump_said_ms > 5000:
@@ -810,6 +810,9 @@ func beat_step(now: int) -> void:
 
 
 func _exit_tree() -> void:
+	var bch: Variant = ring.brain.character if ring != null and ring.get("brain") != null else null
+	if bch != null:
+		bch.call("stop_thread")
 	if _pack_thread != null:
 		_pack_thread.wait_to_finish()
 		_pack_thread = null
@@ -895,7 +898,14 @@ func _spread_frame() -> void:
 
 
 func _step_ring(now: int) -> void:
+	# (b180) the brain thread waits while the tick reads the brain
+	var ch: Variant = ring.brain.character if ring.get("brain") != null else null
+	var lk: Mutex = ch.get("brain_lock") if ch != null else null
+	if lk != null:
+		lk.lock()
 	last = ring.tick(now)
+	if lk != null:
+		lk.unlock()
 	if not _off_sensed.is_empty():
 		last = last.duplicate()
 		last["sensed"] = _off_sensed + (last.get("sensed", []) as Array)
