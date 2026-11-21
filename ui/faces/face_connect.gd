@@ -486,7 +486,8 @@ func six_dots(at: Vector2, r: float, figure: int) -> void:
 ##   hexy proof: connect_radar heading=<deg> bump=<cell> goal=<deg|none> goal_src=<gps|ear|none> steer=<v>
 ##   hexy proof: connect_peers peers=<id:dist_m:bearing|?>,...
 ##   hexy proof: connect_compat rows=<key:harmonic|neutral|challenging|?>,... friend=<id|none> together=<activity|none>
-const ScreenModelProof = preload("res://scripts/integration/screen_model.gd")
+## The screen model is loaded on the first proof, never preloaded: it is off the first frame (test_boot_weight).
+const SCREEN_MODEL_PATH: String = "res://scripts/integration/screen_model.gd"
 const PROOF_MS: int = 1000
 var _proof_at: int = -PROOF_MS
 
@@ -495,7 +496,7 @@ func _proof(now_ms: int) -> void:
 	if now_ms - _proof_at < PROOF_MS and now_ms >= _proof_at:
 		return
 	_proof_at = now_ms
-	for l: String in ScreenModelProof.connect_proof_lines(view):
+	for l: String in (load(SCREEN_MODEL_PATH) as GDScript).connect_proof_lines(view):
 		print("hexy proof: " + l)
 
 

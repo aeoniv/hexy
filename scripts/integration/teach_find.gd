@@ -119,6 +119,14 @@ var _eye_ms: int = -1
 var _eye_frames: int = 0
 
 
+## (gd6, test_clean_exit) find_tenant is a Node made here, never in the tree: free it with
+## this node, or the app leaks it (and what it holds) at exit.
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and find_tenant != null and is_instance_valid(find_tenant):
+		find_tenant.drop()
+		find_tenant.free()
+
+
 func _ready() -> void:
 	preview = PictureSurfaceScript.new()
 	add_child(preview)
