@@ -445,6 +445,12 @@ func show_ball(box: Vector2, disc: Rect2, active: bool, pixel_scale: float = 1.0
 
 # -- (mascot) ------------------------------------------------------------------
 
+## (b178) The path's heading (screen px) and turn (-1 left .. 1 right) from the cube view.
+func set_travel(dir: Vector2, turn: float) -> void:
+	if lung != null:
+		lung.call("set_travel", dir, turn)
+
+
 ## (lung_wire) One tick's data for the wires (hexy_view hands the ring's tick).
 func wire_tick(tick: Dictionary) -> void:
 	wire.tick(LungWireScript.read(tick))

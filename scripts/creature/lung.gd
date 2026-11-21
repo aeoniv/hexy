@@ -9,9 +9,9 @@ extends RefCounted
 ## GROWTH (manifest "growth", cumulative): 0 pearl + halo; 1 + head, face,
 ## seg6; 2 + seg5; 3 + seg4; 4 + seg3; 5 + seg2, seg1, tail, tail_wisp, horns,
 ## whiskers, the four claws.
-## CLIPS: idle float_idle, resting coil_rest, active rise_active, finding
-## chase_pearl, listening listen, thinking think; happy (tap) and friend_turn
-## (a friend arriving) play once, then the state's own clip.
+## CLIPS (b178, authored, blended by lung_body.gd's AnimationTree): idle, active,
+## finding swim (it always travels its path); resting coil; listening, thinking
+## idle_hover; a tap (happy) and a friend arriving surge once, then the state's clip.
 
 const GROWTH: Array = [
 	["pearl", "pearl_halo"],
@@ -22,10 +22,12 @@ const GROWTH: Array = [
 	["seg2", "seg1", "tail", "tail_wisp", "horns", "whiskers", "clawFL", "clawFR", "clawBL", "clawBR"],
 ]
 const CLIPS: Dictionary = {
-	"idle": "float_idle", "resting": "coil_rest", "active": "rise_active", "finding": "chase_pearl",
-	"listening": "listen", "thinking": "think", "friend": "friend_turn",
+	"idle": "swim", "resting": "coil", "active": "swim", "finding": "swim",
+	"listening": "idle_hover", "thinking": "idle_hover", "friend": "surge",
 }
-const ONE_SHOT: Array[String] = ["happy", "friend_turn"]
+const ONE_SHOT: Array[String] = ["surge"]
+## The older one-shot names, each now the surge.
+const ONE_SHOT_OF: Dictionary = {"happy": "surge", "friend_turn": "surge"}
 ## Five or six lines yang: the rhythm is high, Hexy rises.
 const ACTIVE_OPEN: int = 5
 
@@ -70,4 +72,4 @@ static func clip_for(state: String, bits: int = 0) -> String:
 		return CLIPS["active"]
 	if state == "friend":
 		return CLIPS["idle"]
-	return String(CLIPS.get(state, "float_idle"))
+	return String(CLIPS.get(state, "swim"))

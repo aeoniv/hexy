@@ -62,6 +62,13 @@ func _initialize() -> void:
 	check(top < cube.centre.y - cube.inner and top < 120.0 * cube.u, "(b176) the page tiles sit in a row at the top (y %.0f)" % top)
 	var m3: Dictionary = marks[2]
 	check(cube.tile_at(cube.centre + Vector2(m3.c)) == int(m3.face), "(b176) a tap on a tile names its page")
+	var mc: Dictionary = cube.moon_circle()
+	var half: float = float(marks[0].r)
+	check(top - half >= cube.SYSTEM_EDGE_DP * cube.u, "(b178) the page row clears the status bar")
+	check(float(mc.r) <= 0.0 or top + half < float(mc.c.y) - float(mc.r), "(b178) the page row clears the Moon's circle")
+	check(float(marks[0].gap) >= 44.0 * cube.u - 0.01 or float(marks[0].gap) >= (cube.size.x - 48.0 * cube.u) / 6.0 - 0.01, "(b178) each tile's tap target is >= 44 dp wide (as room allows)")
+	check(half >= 5.0 * cube.u, "(b178) the tiles are visible marks, not dots (half %.1f px)" % half)
+	check(cube.handle_key_at(cube.centre + Vector2(m3.c)) == ["tile", int(m3.face)], "(b178) a press on a tile is a handle")
 	s.free()
 	quit(1 if failed else 0)
 

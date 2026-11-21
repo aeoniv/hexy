@@ -226,7 +226,9 @@ static func is_cell_hexagon(pts: PackedVector2Array, face_side: float) -> bool:
 	return true
 
 
-## The cube's three inner edges from the centre to alternate corners, and its top face.
+## The cube's three inner edges from the centre to alternate corners, its three visible faces
+## (rhombi c, p[o+2k], p[o+2k+1], p[o+2k+2]) and its top: the face whose centroid is highest
+## on screen (b178: lit, the other two shaded left / right so the cell reads as a solid cube).
 static func cube_lines(pts: PackedVector2Array, turn: int) -> Dictionary:
 	var c: Vector2 = Vector2.ZERO
 	for p in pts:
@@ -234,10 +236,27 @@ static func cube_lines(pts: PackedVector2Array, turn: int) -> Dictionary:
 	c /= 6.0
 	var o: int = turn % 2
 	var edges: Array = []
+	var faces: Array = []
 	for j in range(3):
 		edges.append([c, pts[(o + 2 * j) % 6]])
-	var top: PackedVector2Array = PackedVector2Array([c, pts[(o + 2) % 6], pts[(o + 3) % 6], pts[(o + 4) % 6]])
-	return {"c": c, "edges": edges, "top": top}
+		faces.append(PackedVector2Array([c, pts[(o + 2 * j) % 6], pts[(o + 2 * j + 1) % 6], pts[(o + 2 * j + 2) % 6]]))
+	var ti: int = 0
+	for j in range(3):
+		if _centroid(faces[j]).y < _centroid(faces[ti]).y:
+			ti = j
+	var top: PackedVector2Array = faces[ti]
+	var a: PackedVector2Array = faces[(ti + 1) % 3]
+	var b: PackedVector2Array = faces[(ti + 2) % 3]
+	var left: PackedVector2Array = a if _centroid(a).x <= _centroid(b).x else b
+	var right: PackedVector2Array = b if left == a else a
+	return {"c": c, "edges": edges, "top": top, "left": left, "right": right}
+
+
+static func _centroid(q: PackedVector2Array) -> Vector2:
+	var s: Vector2 = Vector2.ZERO
+	for p in q:
+		s += p
+	return s / float(maxi(q.size(), 1))
 
 
 func _cube_cell(pts: PackedVector2Array, fill: Color, stroke: Color, width: float) -> void:
@@ -245,8 +264,11 @@ func _cube_cell(pts: PackedVector2Array, fill: Color, stroke: Color, width: floa
 	if ink.a <= 0.0 or not is_cell_hexagon(pts, minf(size.x, size.y)):
 		return
 	var cl: Dictionary = cube_lines(pts, cube_turn)
-	items.append({"type": "cube_cell", "rect": Rect2(cl.c, Vector2.ZERO), "top": cl.top, "edges": cl.edges,
-		"fill": Color(ink, ink.a * 0.14), "color": Color(ink, ink.a * 0.55), "width": maxf(1.0, width * 0.6)})
+	var k: float = ink.a
+	items.append({"type": "cube_cell", "rect": Rect2(cl.c, Vector2.ZERO), "top": cl.top, "left": cl.left, "right": cl.right,
+		"edges": cl.edges, "fill": Style.a(Style.BRIGHT, 0.34 * k), "left_fill": Style.a(Style.LINE, 0.16 * k),
+		"right_fill": Style.a(Style.GROUND, 0.55 * k), "color": Style.a(Style.BRIGHT, 0.75 * k),
+		"width": maxf(1.0, width * 0.8)})
 
 
 ## A textured polygon (a shot's frame), drawn in _draw like every other item.
@@ -351,6 +373,8 @@ func _draw() -> void:
 			"rect":
 				Kit.round_rect(self, it["rect"], float(it["radius"]), it["fill"], it["stroke"], float(it["width"]), float(it["dash"]), float(it["gap"]))
 			"cube_cell":
+				draw_colored_polygon(it["right"], it["right_fill"])
+				draw_colored_polygon(it["left"], it["left_fill"])
 				draw_colored_polygon(it["top"], it["fill"])
 				for e: Array in it["edges"]:
 					draw_line(e[0], e[1], it["color"], float(it["width"]), true)

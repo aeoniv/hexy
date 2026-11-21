@@ -17,7 +17,7 @@ const EASE_S: float = 0.4
 const EX := Vector3(0.866025, 0.0, 0.5)
 const EY := Vector3(-0.109109, 0.975897, 0.188982)
 const EZ := Vector3(-0.487949, 0.218230, 0.845154)
-const TORUS_CENTER := Vector3(0.0, 0.76, 0.0)
+const TORUS_CENTER := Vector3(0.0, 0.76, 0.0)  # the rig's body height (rest)
 
 const TORUS_ORDER: Array[String] = ["pearl_2", "seg6", "head_2", "seg5", "seg4", "seg3", "seg2", "seg1", "tail1", "tail2"]
 const SPINE_CHAIN: Array[String] = ["head_2", "seg6", "seg5", "seg4", "seg3", "seg2", "seg1", "tail1", "tail2"]
@@ -39,17 +39,13 @@ const WIRE_BONES: Array[String] = [
 const WHISKER_L_NAMES: Array[String] = ["whisker.L1", "whisker.L2", "whisker.L3"]
 const WHISKER_R_NAMES: Array[String] = ["whisker.R1", "whisker.R2", "whisker.R3"]
 
-## State-specific 3D Yin-Yang Torus morphologies:
-const STATE_TORUS: Dictionary = {
-	"float_idle": {"r": 0.92, "h": 0.46, "rz": 0.28, "beta": 0.08, "phi": 0.0, "coil": 0.0},
-	"rise_active": {"r": 0.94, "h": 0.54, "rz": 0.32, "beta": 0.42, "phi": 0.8, "coil": 0.0},
-	"listen": {"r": 0.86, "h": 0.42, "rz": 0.30, "beta": -0.05, "phi": -0.5, "coil": 0.0},
-	"think": {"r": 0.90, "h": 0.50, "rz": 0.32, "beta": -0.38, "phi": 1.6, "coil": 0.0},
-	"chase_pearl": {"r": 0.92, "h": 0.48, "rz": 0.30, "beta": 0.24, "phi": 1.1, "coil": 0.0},
-	"friend_turn": {"r": 0.88, "h": 0.46, "rz": 0.32, "beta": 0.16, "phi": -0.8, "coil": 0.0},
-	"happy": {"r": 0.90, "h": 0.50, "rz": 0.32, "beta": 0.28, "phi": 0.6, "coil": 0.0},
-	"coil_rest": {"r": 0.62, "h": 0.62, "rz": 0.18, "beta": 0.0, "phi": 0.0, "coil": 1.0},
-}
+## (b178) The AUTHORED CLIPS the AnimationTree blends (tmp/hexy_rig/build_lung.py): swim (the
+## travelling S head to tail, 2 s), coil (rest, a slow breathing curl), surge (a burst, one
+## shot), turn_l / turn_r (banking), idle_hover. LOOPED are the looping ones.
+const TREE_CLIPS: Array[String] = ["swim", "coil", "surge", "turn_l", "turn_r", "idle_hover"]
+const LOOPED: Array[String] = ["swim", "coil", "turn_l", "turn_r", "idle_hover"]
+## How far the heading turns toward the camera (a 3/4 view while it travels across).
+const TOWARD_VIEW: float = 0.45
 
 ## Ancient Jade x Quantum Gold-Cyan Dihedral Facet Shader for the RD shells:
 ## Combines deep celadon-obsidian translucency with precision golden-cyan dihedral facet ridges.
@@ -177,8 +173,9 @@ var _head_cords: Array[MeshInstance3D] = []
 var _head_cord_mats: Array[StandardMaterial3D] = []
 var _head_tips: Array[MeshInstance3D] = []
 var _head_ve_pts: Array[Vector3] = []
-## Armillary / Bagua Astrolabe Rings on the Sacred Pearl:
+## Armillary / Bagua Astrolabe Rings on the Sun Pole (Pearl) & Silver-Sapphire Moon Pole:
 var _pearl_ve: MeshInstance3D = null
+var _moon_pole: Node3D = null
 ## Four Articulated RD Dragon Limbs with 4-Talon Golden Claws (FL, FR on seg5; BL, BR on seg2):
 var _limb_roots: Array[Node3D] = []
 var _limb_elbows: Array[Node3D] = []
@@ -187,14 +184,21 @@ var _meridian_mi: MeshInstance3D = null
 var _meridian_mesh: ImmediateMesh = null
 var _glass_mat: ShaderMaterial = null
 var _eye_mat: ShaderMaterial = null
-var _torus_r: float = 0.92
-var _torus_h: float = 0.46
-var _torus_rz: float = 0.28
-var _torus_beta: float = 0.08
-var _torus_phi: float = 0.0
-var _torus_coil: float = 0.0
-var _torus_ds: float = 0.785398
-var _local_phase: float = 0.0
+var tree: AnimationTree = null
+var _flow: float = 0.0
+var _rest: float = 0.0
+var _want_rest: float = 0.0
+var _active: float = 1.0
+var _want_active: float = 1.0
+var _turn: float = 0.0
+var _want_turn: float = 0.0
+var _surge_left: float = 0.0
+var _travel: Vector2 = Vector2.RIGHT
+var _travel_on: bool = false
+var _side: float = 1.0
+var _bone_c_local: Dictionary = {}
+var _model_off: Vector3 = Vector3.ZERO
+var _body_half: float = 1.0
 
 
 func _init() -> void:
@@ -216,8 +220,7 @@ func _init() -> void:
 	for a: Node in model.find_children("*", "AnimationPlayer", true, false):
 		anim = a
 		break
-	if anim != null:
-		anim.animation_finished.connect(_on_finished)
+	_setup_tree()
 	for k: Node in model.find_children("*", "Skeleton3D", true, false):
 		skel = k
 		break
@@ -232,6 +235,8 @@ func _init() -> void:
 				var mi: Node3D = _parts[BONE_MESH[b]] as Node3D
 				var m_rest: Transform3D = (_bone_g_rest[b] as Transform3D) * mi.transform
 				_mesh_c_rest[b] = m_rest.origin
+				_bone_c_local[b] = (_bone_g_rest[b] as Transform3D).affine_inverse() * m_rest.origin
+		_centre_body()
 	_rd_shells()
 	_setup_materials()
 	_build_head_ve_and_astrolabe()
@@ -252,6 +257,89 @@ func _init() -> void:
 	height = maxf(box.get_longest_axis_size(), 0.001)
 	process_priority = 100
 	apply()
+
+
+## (b178) The clip-first body: an AnimationTree over the glb's AnimationPlayer.
+## turn: BlendSpace1D turn_l (-1) .. swim (0) .. turn_r (1); active: idle_hover -> turn;
+## rest: active -> coil; surge: a one-shot over it all; speed: the wires' tempo.
+## Advanced by hand in _process so the procedural layers always come after it.
+func _setup_tree() -> void:
+	if anim == null:
+		return
+	for c: String in TREE_CLIPS:
+		if not anim.has_animation(c):
+			return
+		var a: Animation = anim.get_animation(c)
+		a.loop_mode = Animation.LOOP_LINEAR if LOOPED.has(c) else Animation.LOOP_NONE
+		# the face is the stage's (face_keys): the clips carry only the bones
+		for t in range(a.get_track_count() - 1, -1, -1):
+			if a.track_get_type(t) == Animation.TYPE_BLEND_SHAPE:
+				a.remove_track(t)
+	anim.stop()
+	var bt := AnimationNodeBlendTree.new()
+	var bs := AnimationNodeBlendSpace1D.new()
+	bs.min_space = -1.0
+	bs.max_space = 1.0
+	bs.sync = true
+	for pair: Array in [["turn_l", -1.0], ["swim", 0.0], ["turn_r", 1.0]]:
+		var n := AnimationNodeAnimation.new()
+		n.animation = StringName(pair[0])
+		bs.add_blend_point(n, float(pair[1]))
+	bt.add_node("turn", bs, Vector2(0, 0))
+	var hover := AnimationNodeAnimation.new()
+	hover.animation = &"idle_hover"
+	bt.add_node("hover", hover, Vector2(0, 200))
+	var coil := AnimationNodeAnimation.new()
+	coil.animation = &"coil"
+	bt.add_node("coil", coil, Vector2(200, 200))
+	var surge := AnimationNodeAnimation.new()
+	surge.animation = &"surge"
+	bt.add_node("surge_clip", surge, Vector2(400, 200))
+	bt.add_node("active", AnimationNodeBlend2.new(), Vector2(200, 0))
+	bt.add_node("rest", AnimationNodeBlend2.new(), Vector2(400, 0))
+	var one := AnimationNodeOneShot.new()
+	one.fadein_time = 0.12
+	one.fadeout_time = 0.35
+	bt.add_node("surge", one, Vector2(600, 0))
+	bt.add_node("speed", AnimationNodeTimeScale.new(), Vector2(800, 0))
+	bt.connect_node("active", 0, "hover")
+	bt.connect_node("active", 1, "turn")
+	bt.connect_node("rest", 0, "active")
+	bt.connect_node("rest", 1, "coil")
+	bt.connect_node("surge", 0, "rest")
+	bt.connect_node("surge", 1, "surge_clip")
+	bt.connect_node("speed", 0, "surge")
+	bt.connect_node("output", 0, "speed")
+	tree = AnimationTree.new()
+	tree.name = "LongTree"
+	tree.tree_root = bt
+	tree.callback_mode_process = AnimationMixer.ANIMATION_CALLBACK_MODE_PROCESS_MANUAL
+	anim.add_sibling(tree)
+	tree.anim_player = tree.get_path_to(anim) if tree.is_inside_tree() else NodePath("../" + String(anim.name))
+	tree.active = true
+	clip = "swim"
+
+
+## (b178) The model's rest body centred on the Lung's origin (its framing cube's centre) and
+## its half-length (the farthest segment centre from it, plus the head's reach).
+func _centre_body() -> void:
+	var x := Transform3D.IDENTITY
+	var n: Node = skel
+	while n != null and n != model:
+		if n is Node3D:
+			x = (n as Node3D).transform * x
+		n = n.get_parent()
+	var c := Vector3.ZERO
+	for v: Vector3 in _mesh_c_rest.values():
+		c += x * v
+	c /= float(maxi(_mesh_c_rest.size(), 1))
+	var far: float = 0.0
+	for v: Vector3 in _mesh_c_rest.values():
+		far = maxf(far, (x * v).distance_to(c))
+	_model_off = -c
+	_body_half = far + 0.18
+	if model != null:
+		model.position = _model_off
 
 
 ## (b173, owner: "hexy has the RD as head and body") the brain's activity 0..1 (wire glow).
@@ -530,7 +618,40 @@ func _build_head_ve_and_astrolabe() -> void:
 		_pearl_ve.mesh = astrolabe_mesh
 		pearl_mi.add_child(_pearl_ve)
 
-	# 5. Ancient Gold x Quantum Cyan Spinal Bus & Head-to-Pearl Neural Tether
+	# 5. Silver-Sapphire Moon Pole (Yin focal eye opposite the Golden Sun Pole / Pearl)
+	_moon_pole = Node3D.new()
+	_moon_pole.name = "MoonPole"
+	_moon_pole.position = TORUS_CENTER
+	var moon_orb_mat: StandardMaterial3D = Members.material(Color(0.76, 0.88, 1.0))
+	moon_orb_mat.emission_enabled = true
+	moon_orb_mat.emission = Color(0.42, 0.72, 1.0)
+	moon_orb_mat.emission_energy_multiplier = 1.65
+	Members.tip(_moon_pole, "MoonCore", Vector3.ZERO, 0.068, moon_orb_mat)
+	var st_moon := SurfaceTool.new()
+	st_moon.begin(Mesh.PRIMITIVE_LINES)
+	for ring_idx in range(2):
+		var col: Color = Color(0.78, 0.92, 1.0, 0.88) if ring_idx == 0 else Color(0.35, 0.75, 1.0, 0.72)
+		var rad: float = 0.092 + float(ring_idx) * 0.014
+		for s in range(16):
+			var a0: float = float(s) * TAU / 16.0
+			var a1: float = float(s + 1) * TAU / 16.0
+			var p0: Vector3 = Vector3(cos(a0) * rad, sin(a0) * rad, 0.0) if ring_idx == 0 else Vector3(cos(a0) * rad, 0.0, sin(a0) * rad)
+			var p1: Vector3 = Vector3(cos(a1) * rad, sin(a1) * rad, 0.0) if ring_idx == 0 else Vector3(cos(a1) * rad, 0.0, sin(a1) * rad)
+			st_moon.set_color(col)
+			st_moon.add_vertex(p0)
+			st_moon.add_vertex(p1)
+	var moon_rings := MeshInstance3D.new()
+	moon_rings.name = "MoonRings"
+	var mr_mesh: ArrayMesh = st_moon.commit()
+	mr_mesh.surface_set_material(0, cord_mat)
+	moon_rings.mesh = mr_mesh
+	_moon_pole.add_child(moon_rings)
+	if skel != null:
+		skel.add_child(_moon_pole)
+	else:
+		model.add_child(_moon_pole)
+
+	# 6. Ancient Gold x Quantum Cyan Spinal Bus & Head-to-Pearl Neural Tether
 	_meridian_mesh = ImmediateMesh.new()
 	_meridian_mi = MeshInstance3D.new()
 	_meridian_mi.name = "YinYangMeridian"
@@ -554,7 +675,7 @@ func _update_head_ve_geometry(flow_s: float, st_key: String) -> void:
 	# (b173) the brain breathes with the wires' activity (the fly brain's glow, the skill lit)
 	var breath: float = 0.025 * (1.0 + 1.5 * brain_glow) * sin(flow_s * 2.4)
 	var ext: float = VE_EXT + breath
-	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil_rest" else 0.0)
+	var fold: float = 0.035 * sin(flow_s * 1.5) + (0.16 if st_key == "coil" else 0.0)
 	_head_ve_pts.resize(12)
 	for i in range(6):
 		var a: int = VE_STRUT_PAIRS[i][0]
@@ -830,7 +951,7 @@ func apply() -> void:
 	if _head_ve != null:
 		_head_ve.visible = phase >= 1
 	_apply_moving_tint()
-	_apply_torus_pose(true)
+	_apply_layers(true)
 
 
 ## (b175) the growth phase is kept but the body is always the full seven-part form (phase 5's
@@ -891,9 +1012,7 @@ func _apply_moving_tint() -> void:
 			nm.emission = Color(0.20, 0.50, 0.98)
 
 	# 2. Synchronize the 6 Tensegrity VE Brain Struts & 24 Cords inside Hexy's RD Head!
-	var flow_now: float = (wire.torus_phase if wire != null else _local_phase) + _torus_phi
-	var st_now: String = clip if STATE_TORUS.has(clip) else _base_clip
-	_update_head_ve_geometry(flow_now, st_now)
+	_update_head_ve_geometry(_flow, clip)
 
 
 func shown() -> PackedStringArray:
@@ -905,43 +1024,39 @@ func shown() -> PackedStringArray:
 	return out
 
 
-## Symmetric bounding box of the phase's Yin-Yang Torus orbit in Lung local space.
+## (b178) The framing box in Lung local space: a cube around the body's centre (the model is
+## centred on the Lung's origin), so turning Hexy along its path never re-frames the camera.
 func drawn_bounds() -> AABB:
-	if phase <= 0:
-		return AABB(TORUS_CENTER - Vector3.ONE * 0.14, Vector3.ONE * 0.28)
-	var r_bound: float = lerpf(0.55, 1.08, float(clampi(phase, 1, 5) - 1) / 4.0)
-	return AABB(TORUS_CENTER - Vector3.ONE * r_bound, Vector3.ONE * (r_bound * 2.0))
+	var h: float = _body_half * 1.08
+	return AABB(-Vector3.ONE * h, Vector3.ONE * (h * 2.0))
 
 
-## The state's looping clip (a one-shot playing finishes first).
+## The state's clip mode (a one-shot surge playing finishes first).
 func play_state(state: String) -> void:
 	_base_clip = LungScript.clip_for(state, bits)
 	if state == "friend":
-		play_once("friend_turn")
+		play_once("surge")
 		return
 	if not LungScript.ONE_SHOT.has(clip):
 		_play(_base_clip)
 
 
 func play_once(c: String) -> void:
-	_play(c)
+	_play(String(LungScript.ONE_SHOT_OF.get(c, c)))
 
 
+## (b178) AUTHORED CLIPS: the clip names a mode of the AnimationTree (coil, idle_hover, swim;
+## surge fires its one-shot over whatever runs); the blend amounts ease toward it in _process.
 func _play(c: String) -> void:
-	if anim == null or not anim.has_animation(c) or c == clip:
+	if tree == null or anim == null or not anim.has_animation(c) or c == clip:
 		return
 	clip = c
-	var a: Animation = anim.get_animation(c)
-	a.loop_mode = Animation.LOOP_NONE if LungScript.ONE_SHOT.has(c) else Animation.LOOP_LINEAR
-	anim.play(c, EASE_S)
-	var st: Dictionary = STATE_TORUS.get(c, STATE_TORUS["float_idle"])
-	_torus_r = float(st["r"])
-	_torus_h = float(st["h"])
-	_torus_rz = float(st["rz"])
-	_torus_beta = float(st["beta"])
-	_torus_phi = float(st["phi"])
-	_torus_coil = float(st["coil"])
-	_apply_torus_pose(false)
+	if c == "surge":
+		tree.set("parameters/surge/request", AnimationNodeOneShot.ONE_SHOT_REQUEST_FIRE)
+		_surge_left = anim.get_animation("surge").length
+		return
+	_want_rest = 1.0 if c == "coil" else 0.0
+	_want_active = 0.0 if c == "idle_hover" else 1.0
 
 
 func _on_finished(c: StringName) -> void:
@@ -970,193 +1085,61 @@ func face_keys(lid: float, half: float, wide: float, happy: float, smile: float 
 		face.set_blend_shape_value(int(_keys["Open"]), clampf(op, 0.0, 1.0))
 
 
-## Evaluates a 3D point on the Yin-Yang Torus S-meridian in Skeleton3D space for arc coordinate s in [-PI, PI].
-func torus_world_point(s: float) -> Vector3:
-	var flow_s: float = (wire.torus_phase if wire != null else _local_phase) + _torus_phi
-	var beta_eff: float = _torus_beta + 0.10 * sin(flow_s * 0.5) + (wire.imu_roll if wire != null else 0.0)
-	var h_eff: float = _torus_h * (1.0 + 0.18 * (wire.imu_pitch if wire != null else 0.0))
-	var uvw: Vector3 = LungWireScript.torus_point(s, _torus_r, h_eff, _torus_rz, beta_eff, flow_s)
-	var p_swave: Vector3 = TORUS_CENTER + EX * uvw.x + EY * uvw.y + EZ * uvw.z
-	if _torus_coil <= 0.001:
-		return p_swave
-	# Resting Sanctuary Coil: circular Taijitu ring in the screen plane around the central Pearl
-	var u_norm: float = clampf(s / PI, -1.2, 1.2)
-	var ang: float = u_norm * 2.05 + 0.35 + flow_s * 0.15
-	var r_c: float = _torus_r
-	var p_coil: Vector3 = TORUS_CENTER + EX * (r_c * cos(ang)) + EY * (r_c * sin(ang) * 0.82) + EZ * (0.16 * sin(ang * 2.0))
-	return p_swave.lerp(p_coil, _torus_coil)
-
-
-## Lays the 3D Yin-Yang Torus S-meridian pose onto Skeleton3D so every RD segment (head, seg6..seg1, tail)
-## traces a non-overlapping Taijitu S-wave in 2D and a 3D toroidal helix around the Sacred Pearl.
-func _apply_torus_pose(sync_attachments: bool = false) -> void:
-	if skel == null or _mesh_c_rest.is_empty():
+## (b178) The few procedural layers over the clips: the parts that follow the bones (the
+## spinal bus, the Moon pole, the VE brain and the astrolabe), and the limbs' small gait.
+func _apply_layers(sync_attachments: bool = false) -> void:
+	if skel == null:
 		return
-	var st_key: String = clip if STATE_TORUS.has(clip) else _base_clip
-	var st: Dictionary = STATE_TORUS.get(st_key, STATE_TORUS["float_idle"])
-	_torus_r = lerpf(_torus_r, float(st["r"]), 0.22)
-	_torus_h = lerpf(_torus_h, float(st["h"]), 0.22)
-	_torus_rz = lerpf(_torus_rz, float(st["rz"]), 0.22)
-	_torus_beta = lerpf(_torus_beta, float(st["beta"]), 0.22)
-	_torus_phi = lerpf(_torus_phi, float(st["phi"]), 0.22)
-	_torus_coil = lerpf(_torus_coil, float(st["coil"]), 0.22)
-
-	if _bone.has("root"):
-		var ri: int = int(_bone["root"])
-		skel.set_bone_pose_position(ri, Vector3.ZERO)
-		skel.set_bone_pose_rotation(ri, Quaternion.IDENTITY)
-		skel.set_bone_pose_scale(ri, Vector3.ONE)
-	_g_pose["root"] = Transform3D.IDENTITY
-
-	var flow_s: float = (wire.torus_phase if wire != null else _local_phase) + _torus_phi
-	var w_tail: float = wire.tail if wire != null else 0.0
-	var surge: float = (wire.surge if wire != null else 0.32 * sin(flow_s * 2.2))
-	var is_rest_pose: bool = sync_attachments or flow_s == 0.0
-	var u_dorsal: Vector3 = (EY * 0.78 + EZ * 0.62).normalized()
-
-	if is_rest_pose:
-		for k in range(SPINE_CHAIN.size()):
-			var sk: float = PI - float(k) * _torus_ds
-			if k >= 7:
-				sk += w_tail * 0.15
-			var base_p: Vector3 = torus_world_point(sk)
-			if wire != null:
-				var whip: Vector2 = wire.imu_whip(k)
-				base_p += EX * (whip.x * 0.22) + EY * (whip.y * 0.22)
-			_node_pos[k] = base_p
-	else:
-		# 1. Follow-the-leader spine: each segment trails the head's exact path at a fixed arc-length delay
-		for k in range(SPINE_CHAIN.size()):
-			var delay: float = float(k) * _torus_ds
-			var sk: float = wrapf(PI - delay + flow_s * 0.75, -PI, PI)
-			if k >= 7:
-				sk += w_tail * 0.15
-			_node_pos[k] = torus_world_point(sk)
-
-		# 2. Travelling sine undulation head to tail + tail lag and whip
-		for k in range(SPINE_CHAIN.size()):
-			var p_prev: Vector3 = _node_pos[maxi(0, k - 1)]
-			var p_next: Vector3 = _node_pos[mini(SPINE_CHAIN.size() - 1, k + 1)]
-			var tang: Vector3 = (p_prev - p_next).normalized()
-			if tang.length_squared() < 0.001:
-				tang = EX
-			var norm_lat: Vector3 = u_dorsal.cross(tang).normalized()
-			if norm_lat.length_squared() < 0.001:
-				norm_lat = EX
-			var binorm: Vector3 = tang.cross(norm_lat).normalized()
-
-			# Serpentine travelling wave: wave moves backwards from head to tail (- float(k) * 0.75)
-			var wave_phase: float = flow_s * 3.4 - float(k) * 0.75
-			var a_lat: float = 0.012 if k == 0 else (0.024 + 0.024 * float(k) if k < 7 else 0.18 + 0.05 * float(k - 6))
-			var d_lat: float = a_lat * sin(wave_phase)
-			var d_vert: float = a_lat * 0.38 * cos(wave_phase)
-
-			# Tail lag and dynamic whip on tail1 (k=7) and tail2 (k=8)
-			var tail_extra: float = 0.0
-			if k >= 7:
-				tail_extra = sin(flow_s * 2.8 - float(k) * 0.9 + 0.4) * (0.08 if k == 7 else 0.16) * (1.0 + 0.4 * surge)
-
-			var whip: Vector2 = wire.imu_whip(k) if wire != null else Vector2.ZERO
-			_node_pos[k] += norm_lat * (d_lat + tail_extra) + binorm * d_vert + EX * (whip.x * 0.22) + EY * (whip.y * 0.22)
-
-	# Compute Pearl position inside the concave Yang Focal Eye above the right scoop (seg3..head)
-	var p_pearl: Vector3 = TORUS_CENTER
-	if phase > 0:
-		var beta_eff: float = _torus_beta + 0.10 * sin(flow_s * 0.5) + (wire.imu_roll if wire != null else 0.0)
-		var cb: float = cos(beta_eff)
-		var sb: float = sin(beta_eff)
-		if _torus_coil > 0.5:
-			p_pearl = TORUS_CENTER + EZ * 0.05
-		elif st_key == "chase_pearl":
-			var a_p: float = _torus_r * 1.12
-			var b_p: float = _torus_h * 0.42
-			p_pearl = TORUS_CENTER + EX * (a_p * cb - b_p * sb) + EY * (a_p * sb + b_p * cb) + EZ * 0.12
-		elif phase == 1:
-			p_pearl = _node_pos[0] + EX * (-0.36 * cb - 0.22 * sb) + EY * (-0.36 * sb + 0.22 * cb) + EZ * 0.08
-		else:
-			var a_eye: float = _torus_r * 0.48
-			var b_eye: float = _torus_h * 0.36
-			p_pearl = TORUS_CENTER + EX * (a_eye * cb - b_eye * sb) + EY * (a_eye * sb + b_eye * cb) + EZ * 0.08
-
-	# Center the active visible parts of the current growth phase around TORUS_CENTER
-	var vis_count: int = 0
-	if phase == 1:
-		vis_count = 2
-	elif phase == 2:
-		vis_count = 3
-	elif phase == 3:
-		vis_count = 4
-	elif phase == 4:
-		vis_count = 5
-	elif phase >= 5:
-		vis_count = SPINE_CHAIN.size()
-
-	if vis_count > 0:
-		var centroid: Vector3 = p_pearl
-		for k in range(vis_count):
-			centroid += _node_pos[k]
-		centroid /= float(vis_count + 1)
-		var shift: Vector3 = TORUS_CENTER - centroid
-		p_pearl += shift
-		for k in range(SPINE_CHAIN.size()):
-			_node_pos[k] += shift
-
-	_pearl_pos = p_pearl
-	_set_torus_bone("pearl_2", p_pearl, Basis.IDENTITY)
-
-	# Update and rotate the Head Tensegrity VE Brain & Pearl Bagua Astrolabe (Jitterbug pulse in think / moving_line)
+	if sync_attachments:
+		skel.force_update_all_bone_transforms()
+	for k in range(SPINE_CHAIN.size()):
+		var b: String = SPINE_CHAIN[k]
+		if _bone.has(b) and _bone_c_local.has(b):
+			_node_pos[k] = skel.get_bone_global_pose(int(_bone[b])) * (_bone_c_local[b] as Vector3)
+	if _bone.has("pearl_2"):
+		_pearl_pos = skel.get_bone_global_pose(int(_bone["pearl_2"])).origin
+	var flow_s: float = _flow
+	if _moon_pole != null:
+		_moon_pole.visible = phase >= 1
+		_moon_pole.position = _node_pos[3] * 2.0 - _pearl_pos
+		_moon_pole.rotation = Vector3(-flow_s * 0.55, flow_s * 0.90, flow_s * 0.35)
 	if _head_ve != null:
-		_update_head_ve_geometry(flow_s, st_key)
+		_update_head_ve_geometry(flow_s, clip)
 		_head_ve.rotation = Vector3(flow_s * 0.45, flow_s * 0.75, sin(flow_s * 0.6) * 0.25)
 	if _pearl_ve != null:
 		_pearl_ve.rotation = Vector3(flow_s * 0.7, -flow_s * 1.1, flow_s * 0.5)
+	_draw_meridian(SPINE_CHAIN.size() if phase >= 1 else 0, flow_s)
+	_animate_dragon_limbs(flow_s, clip)
 
-	var w_head: float = wire.head if wire != null else 0.0
-	var g_x: float = (wire.gaze_now().x if wire != null else gaze_x)
-	var vor: Vector2 = wire.vor_offset() if wire != null else Vector2.ZERO
 
-	for k in range(SPINE_CHAIN.size()):
-		var b_name: String = SPINE_CHAIN[k]
-		if not _bone.has(b_name) or not _mesh_c_rest.has(b_name):
-			continue
-		var p_k: Vector3 = _node_pos[k]
-		var p_prev: Vector3 = _node_pos[maxi(0, k - 1)]
-		var p_next: Vector3 = _node_pos[mini(SPINE_CHAIN.size() - 1, k + 1)]
-		var tang: Vector3 = (p_prev - p_next).normalized()
-		if tang.length_squared() < 0.001:
-			tang = EX
-		var b_target: Basis
-		if b_name == "head_2":
-			var f_head: Vector3 = (tang * 0.72 + EZ * 0.35 + EX * (0.22 * g_x + vor.x * 0.35) + EY * (0.18 * w_head + vor.y * 0.35)).normalized()
-			var bank_head: float = tang.dot(EX) * 0.20 + (0.18 if st_key == "listen" else 0.0) + vor.x * 0.25
-			var u_ref: Vector3 = (EY + EX * bank_head).normalized()
-			var x_h: Vector3 = u_ref.cross(f_head).normalized()
-			var y_h: Vector3 = f_head.cross(x_h).normalized()
-			b_target = Basis(x_h, y_h, f_head)
-		else:
-			var bank_k: float = clampf(-tang.x * 0.38 + (wire.imu_roll * 0.45 if wire != null else 0.0), -0.65, 0.65)
-			var u_banked: Vector3 = (u_dorsal + EX * bank_k).normalized()
-			var x_s: Vector3 = u_banked.cross(tang).normalized()
-			if x_s.length_squared() < 0.001:
-				x_s = EX
-			var y_s: Vector3 = tang.cross(x_s).normalized()
-			b_target = Basis(x_s, y_s, tang)
-		var seg_num: int = 7 - k
-		var breath_sc: float = 1.0 + 0.035 * sin(flow_s * 2.2 - float(k) * 0.65)
-		if seg_num >= 1 and seg_num <= 6 and moving_line == (seg_num - 1):
-			breath_sc *= 1.08 + 0.05 * sin(flow_s * 6.0)
-		_set_torus_bone(b_name, p_k, b_target, breath_sc)
+## (b178) Where Hexy travels on the screen, set by the cube view each frame: its direction
+## (screen px, y down) and the path's signed turn (-1 left .. 1 right). The body turns so the
+## head leads along the path, banks into the turn and the turn clips blend in.
+func set_travel(dir: Vector2, turn: float) -> void:
+	if dir.length_squared() < 1e-6:
+		return
+	_travel = dir.normalized()
+	_travel_on = true
+	_want_turn = clampf(turn, -1.0, 1.0)
 
-	_draw_meridian(vis_count, flow_s)
-	_animate_dragon_limbs(flow_s, st_key)
-	if sync_attachments:
-		skel.force_update_all_bone_transforms()
+
+## The Lung's basis heading along screen direction `d` (y down) for a camera at azimuth
+## `cam_yaw`, pitch `cam_pitch`; `side` +1 keeps the back up while heading right, -1 left.
+static func travel_basis(d: Vector2, side: float, cam_yaw: float = 0.45, cam_pitch: float = 0.22) -> Basis:
+	var dir := Vector3(sin(cam_yaw) * cos(cam_pitch), sin(cam_pitch), cos(cam_yaw) * cos(cam_pitch))
+	var sx: Vector3 = Vector3.UP.cross(dir).normalized()
+	var sy: Vector3 = dir.cross(sx).normalized()
+	var h: Vector3 = (sx * d.x - sy * d.y).normalized()
+	var fwd: Vector3 = (h + dir * TOWARD_VIEW).normalized()
+	var up: Vector3 = dir.cross(h) * side
+	up = (up - fwd * up.dot(fwd)).normalized()
+	return Basis(up.cross(fwd).normalized(), up, fwd)
 
 
 ## Animates the 4 articulated RD Dragon Limbs and 4-Talon Claws in a diagonal swimming/stepping gait.
 func _animate_dragon_limbs(flow_s: float, st_key: String) -> void:
-	var is_rest: bool = (st_key == "coil_rest")
-	var is_chase: bool = (st_key == "chase_pearl" or st_key == "rise_active")
+	var is_rest: bool = (st_key == "coil")
+	var is_chase: bool = (st_key == "swim" or st_key == "surge")
 	for i in range(_limb_roots.size()):
 		var side: float = 1.0 if (i % 2) == 0 else -1.0
 		var is_fore: bool = i < 2
@@ -1211,50 +1194,52 @@ func _draw_meridian(vis_count: int, flow_s: float) -> void:
 	_meridian_mesh.surface_end()
 
 
-func _set_torus_bone(b: String, p_target: Vector3, b_target: Basis, sc: float = 1.0) -> void:
-	if not _bone.has(b) or not _mesh_c_rest.has(b):
-		return
-	var c_rest: Vector3 = _mesh_c_rest[b]
-	var g_rest: Transform3D = _bone_g_rest[b]
-	var b_scaled: Basis = b_target.scaled(Vector3.ONE * sc)
-	var s_world := Transform3D(b_scaled, p_target - b_scaled * c_rest)
-	var g_pose: Transform3D = s_world * g_rest
-	_g_pose[b] = g_pose
-	var p_name: String = String(BONE_PARENT.get(b, "root"))
-	var g_parent: Transform3D = _g_pose.get(p_name, Transform3D.IDENTITY)
-	var l_pose: Transform3D = g_parent.affine_inverse() * g_pose
-	var bi: int = int(_bone[b])
-	skel.set_bone_pose_position(bi, l_pose.origin)
-	skel.set_bone_pose_rotation(bi, l_pose.basis.get_rotation_quaternion())
-	skel.set_bone_pose_scale(bi, l_pose.basis.get_scale())
-
-
-## Each frame, after the clip: the wires and Yin-Yang Torus flow on the model (no allocation).
+## Each frame: the AnimationTree advanced by hand, then the few procedural layers (no allocation).
 func _process(delta: float) -> void:
 	if model == null:
 		return
-	if wire == null:
-		_local_phase = wrapf(_local_phase + delta * 0.65, 0.0, TAU)
-		_apply_torus_pose(false)
-		return
 	var w = wire
-	if anim != null:
-		anim.speed_scale = w.speed
-	var s: float = w.stretch
-	model.scale = Vector3(1.0 - 0.04 * s, 1.0 - 0.04 * s, 1.0 + 0.12 * s)
-	model.position = Vector3(0.0, w.float_y * height, w.nudge * 0.06 * height - w.dip * 0.03 * height)
-	model.rotation = Vector3(w.lean_x, w.sway + w.chase_yaw, 0.0)
-	_apply_torus_pose(false)
-	var g: Vector2 = w.gaze_now() + w.vor_offset() * 0.5
+	var spd: float = w.speed if w != null else 1.0
+	_flow = wrapf(_flow + delta * spd * 1.6, 0.0, TAU * 8.0)
+	# ease in and out toward the mode (about half a second)
+	var k: float = 1.0 - exp(-delta * 4.0)
+	_rest = lerpf(_rest, _want_rest, k)
+	_active = lerpf(_active, _want_active, k)
+	_turn = lerpf(_turn, _want_turn, 1.0 - exp(-delta * 3.0))
+	if _surge_left > 0.0:
+		_surge_left -= delta * spd
+		if _surge_left <= 0.0:
+			_on_finished(&"surge")
+	if tree != null:
+		tree.set("parameters/rest/blend_amount", _rest)
+		tree.set("parameters/active/blend_amount", _active)
+		tree.set("parameters/turn/blend_position", _turn)
+		tree.set("parameters/speed/scale", spd)
+		tree.advance(delta)
+	# the path heading: the head leads, the back stays up, a side change is a banked turn
+	if _travel_on:
+		if _travel.x > 0.25:
+			_side = 1.0
+		elif _travel.x < -0.25:
+			_side = -1.0
+		var target: Quaternion = travel_basis(_travel, _side).get_rotation_quaternion()
+		var cur: Quaternion = basis.get_rotation_quaternion()
+		basis = Basis(cur.slerp(target, 1.0 - exp(-delta * 3.0)))
+	var off: Vector3 = _model_off
+	if w != null:
+		var s: float = w.stretch
+		model.scale = Vector3(1.0 - 0.04 * s, 1.0 - 0.04 * s, 1.0 + 0.12 * s)
+		model.rotation = Vector3(w.lean_x, w.sway + w.chase_yaw, 0.0)
+		off += Vector3(0.0, w.float_y * height, w.nudge * 0.06 * height - w.dip * 0.03 * height)
+	model.position = model.basis * off
+	_apply_layers(false)
+	# the head look-at: the gaze turns the head (and the eyes a little more)
+	var g: Vector2 = (w.gaze_now() + w.vor_offset() * 0.5) if w != null else Vector2(gaze_x, 0.0)
+	_bone_add("head_2", Vector3(g.y * 0.25, g.x * 0.35, 0.0))
 	_bone_add("eye.L", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
 	_bone_add("eye.R", Vector3(g.y * 0.3, g.x * 0.4, 0.0))
-	# 3-joint phase-delayed travelling spline wave on both whiskers + gyro lag
-	var flow_w: float = w.torus_phase * 3.0
-	for j in range(3):
-		var w_wave: float = w.whisker + 0.18 * sin(flow_w - float(j) * 0.85) - w.imu_roll * 0.25 * float(j + 1)
-		var w_pitch: float = 0.10 * cos(flow_w - float(j) * 0.85) - w.imu_pitch * 0.20 * float(j + 1)
-		_bone_add(WHISKER_L_NAMES[j], Vector3(w_pitch, w_wave, 0.0))
-		_bone_add(WHISKER_R_NAMES[j], Vector3(w_pitch, -w_wave, 0.0))
+	if w == null:
+		return
 	brain_glow = clampf(w.glow_now(), 0.0, 1.0)
 	var e: float = snappedf(0.5 + w.glow_now() + 0.4 * friend_glow, 0.02)
 	if e != _glow_last or moving_line >= 0:
