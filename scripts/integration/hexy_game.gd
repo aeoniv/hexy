@@ -1,6 +1,6 @@
 extends Node
-## THE GAME ON THE 64-HEXAGRAM BOARD (owner GO 2026-11-21): one cast.
-## Glue only: the cast is q6/cast.gd (Cast.Session), the readings q6/readings.gd.
+## THE GAME ON THE 64-HEXAGRAM BOARD (owner GO 2026-11-21): one cast, quests.
+## Glue only: the cast is q6/cast.gd (Cast.Session), the quest q6/quest.gd, the readings q6/readings.gd, the record journal/moves.gd.
 ##
 ##   start   a tap on Hexy (stage.hexy_cast_tap), a question typed in chat ("...?", "cast"),
 ##           or Hexy's offer when the rhythm dips (ring.rhythm_dip): the coil opens empty
@@ -8,12 +8,18 @@ extends Node
 ##           make three coins; the chat shows the cause, the coins, the line; the coil
 ##           lands it (lung_body.cast_land). Six and the cast is final.
 ##   result  both King Wen names and numbers, the moving lines, the reading, the line meanings
+##   quest   one next step for the weakest lens; [Done] [Skip]; done is checked by a sense
 ## Proof lines: hexy proof: game_cast_start src=.. / game_line n=.. v=.. / game_cast hex=.. rel=..
-##  
+##   / game_quest lens=.. / game_quest_end result=.. sensed=..
 
 const CastScript := preload("res://scripts/logic/q6/cast.gd")
+const QuestScript := preload("res://scripts/logic/q6/quest.gd")
+const MovesScript := preload("res://scripts/logic/journal/moves.gd")
+const GoalBearing := preload("res://scripts/integration/goal_bearing.gd")
 
 const META: String = "hexy_game"
+const DONE: String = "Done"
+const SKIP: String = "Skip"
 const CAST_CHIP: String = "Cast"
 const LATER: String = "Later"
 ## A shake ends after the reading stays calm this long (ms).
@@ -26,12 +32,17 @@ var stage_of: Callable = Callable()
 var accel_of: Callable = func() -> Vector3: return Input.get_accelerometer()
 var now_of: Callable = func() -> int: return Clock.now_ms()
 var has_motion: Callable = func() -> bool: return OS.has_feature("android") or OS.has_feature("ios")
+var moves = MovesScript.new()
 
 var session = null
+var quest: Dictionary = {}
+var quest_drop: String = ""
 var _offer_drop: String = ""
 var _result_drop: String = ""
 var _shake_mags: Array = []
 var _calm_ms: int = -1
+var _sense: Dictionary = {}
+var _quest_ms: int = -1
 var _last_ms: int = -1
 var _stage_bound: Object = null
 
@@ -92,12 +103,17 @@ func _close(id: String) -> void:
 
 
 func owns(id: String) -> bool:
-	return id != "" and (id == _offer_drop or id == _result_drop)
+	return id != "" and (id == quest_drop or id == _offer_drop or id == _result_drop)
 
 
 ## A chip on one of the game's bubbles.
 func chip(id: String, label: String) -> Dictionary:
-	if id == _offer_drop:
+	if id == quest_drop and not quest.is_empty():
+		if label == DONE:
+			return _quest_done(true)
+		if label == SKIP:
+			return _quest_end("skip", false)
+	elif id == _offer_drop:
 		_close(_offer_drop)
 		_offer_drop = ""
 		if label == CAST_CHIP:
@@ -109,6 +125,9 @@ func chip(id: String, label: String) -> Dictionary:
 func typed(text: String) -> bool:
 	var t: String = text.strip_edges()
 	var low: String = t.to_lower()
+	if low in ["quest", "next step", "what next", "what next?"]:
+		quest_now()
+		return true
 	if low in ["cast", "toss", "cast the coins"] or (t.ends_with("?") and t.length() >= 4):
 		start_cast("question", "" if low in ["cast", "toss", "cast the coins"] else t)
 		return true
@@ -178,10 +197,67 @@ func _finish() -> void:
 	print("hexy proof: game_cast hex=%d rel=%d moving=%d src=%s" % [int(r.number), int(r.relating_number), (r.moving_lines as Array).size(), String(session.source)])
 	var lines: Array[String] = CastScript.result_lines(r)
 	_result_drop = say(lines[0], [], lines.slice(1))
+	moves.add({"kind": "cast", "at": Clock.wall_now_ms(), "source": String(session.source), "question": String(session.question),
+		"throws": session.throws.duplicate(), "number": int(r.number), "relating_number": int(r.relating_number),
+		"moving": (r.moving_lines as Array).duplicate()})
 	var m: Object = _model()
 	var ro: Object = m.get_meta("reflect_ctl") if m != null and m.has_meta("reflect_ctl") else null
 	if ro != null and is_instance_valid(ro) and ro.has_method("take_cast"):
 		ro.call("take_cast", session.throws.duplicate())
+	give_quest(int(r.bits))
+
+
+# --- quests ----------------------------------------------------------------------------
+
+## The quest from your hexagram now (the rhythm's six lines).
+func quest_now() -> void:
+	var rh: Variant = _tick().get("rhythm")
+	if not (rh is Dictionary) or (rh as Dictionary).get("hex") == null:
+		say("Shake for a cast first: I have no hexagram of yours yet.")
+		start_cast("question")
+		return
+	give_quest(int((rh as Dictionary).hex))
+
+
+func give_quest(bits: int) -> void:
+	if not quest.is_empty():
+		_quest_end("skip", false)
+	var rh: Variant = _tick().get("rhythm")
+	var levels: Array = (rh as Dictionary).get("levels", []) if rh is Dictionary else []
+	var fr: Dictionary = GoalBearing.friend(_tick())
+	quest = QuestScript.pick(bits, levels, {"id": String(fr.get("id", "")), "name": String(fr.get("name", "A Hexy near"))} if not fr.is_empty() else {})
+	_quest_ms = now_of.call()
+	_sense = {"moving_s": 0.0, "still_s": 0.0, "steps": 0, "on": 0, "peer_near": false}
+	print("hexy proof: game_quest lens=%s check=%s" % [String(quest.lens), String(quest.check)])
+	quest_drop = say("Next step: " + String(quest.text), [DONE, SKIP])
+
+
+func _quest_done(tapped: bool) -> Dictionary:
+	var ok: bool = QuestScript.checked(quest, _sense_view())
+	if ok or not bool(has_motion.call()):
+		return _quest_end("done", ok)
+	if tapped:
+		say("Not sensed yet. Keep going; I will notice when it is done.")
+	return {}
+
+
+func _quest_end(result: String, sensed: bool) -> Dictionary:
+	print("hexy proof: game_quest_end result=%s sensed=%s lens=%s" % [result, str(sensed), String(quest.get("lens", ""))])
+	moves.add({"kind": "quest", "at": Clock.wall_now_ms(), "lens": String(quest.get("lens", "")), "text": String(quest.get("text", "")),
+		"result": result, "sensed": sensed, "hex": int(quest.get("hex", 0))})
+	_close(quest_drop)
+	if result == "done":
+		say("Done, and I felt it." if sensed else "Done.")
+	quest = {}
+	quest_drop = ""
+	return {"result": result, "sensed": sensed}
+
+
+func _sense_view() -> Dictionary:
+	var v: Dictionary = _sense.duplicate()
+	var n: int = int(v.get("steps", 0))
+	v["on_course_frac"] = float(v.get("on", 0)) / float(n) if n > 0 else 0.0
+	return v
 
 
 # --- senses, every frame -----------------------------------------------------------------
@@ -189,11 +265,25 @@ func _finish() -> void:
 func _process(_delta: float) -> void:
 	_bind_stage()
 	var now: int = now_of.call()
+	var dt: float = 0.0 if _last_ms < 0 else clampf(float(now - _last_ms) / 1000.0, 0.0, 0.5)
 	_last_ms = now
 	var a: Vector3 = accel_of.call()
 	var live: bool = a != Vector3.ZERO
+	var dev: float = absf(a.length() - CastScript.GRAVITY)
 	if casting() and live:
 		_shake_step(a.length(), now)
+	if (not quest.is_empty()) and live:
+		if dev > 1.5:
+			_sense["moving_s"] = float(_sense.moving_s) + dt
+		if dev < 0.4:
+			_sense["still_s"] = float(_sense.still_s) + dt
+		else:
+			_sense["still_s"] = 0.0 if dev > 1.0 else float(_sense.still_s)
+	if not quest.is_empty():
+		_walk_step(now)
+		_sense["peer_near"] = not GoalBearing.friend(_tick()).is_empty()
+	if not quest.is_empty() and QuestScript.checked(quest, _sense_view()):
+		_quest_end("done", true)
 
 
 func _shake_step(mag: float, now: int) -> void:
@@ -211,6 +301,24 @@ func _shake_step(mag: float, now: int) -> void:
 				shake(CastScript.shake_strength(_shake_mags), salt)
 				_shake_mags = []
 				_calm_ms = -1
+
+
+func _walk_step(now: int) -> void:
+	var r: Object = _ring()
+	var se: Object = r.get("senses") if r != null else null
+	if se == null or not se.has_method("step_instants_since"):
+		return
+	var n: int = (se.call("step_instants_since", _quest_ms) as Array).size()
+	var added: int = n - int(_sense.steps)
+	if added <= 0:
+		return
+	_sense["steps"] = n
+	var deg: Variant = quest.get("deg")
+	var hd: Variant = _tick().get("compass")
+	if deg != null and hd != null and QuestScript.Explore.on_course(float(hd), float(deg)):
+		_sense["on"] = int(_sense.on) + added
+	elif deg != null and hd == null:
+		_sense["on"] = int(_sense.on) + added  # no compass: steps alone count
 
 
 # --- the tap on Hexy and the rhythm's dip --------------------------------------------------
